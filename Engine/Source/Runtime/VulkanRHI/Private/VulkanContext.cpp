@@ -33,36 +33,51 @@ FVulkanContextCommon::~FVulkanContextCommon()
 
 void FVulkanContextCommon::NewPayload()
 {
+	EndPayload();
 	Payloads.Add(new FVulkanPayload(Queue));
 	CurrentPhase = EPhase::Wait;
+}
+
+void FVulkanContextCommon::EndPayload()
+{
+	if ((Payloads.Num() > 0) && (Payloads.Last()->CommandBuffers.Num() > 0))
+	{
+		FVulkanCommandBuffer* CommandBuffer = Payloads.Last()->CommandBuffers.Last();
+		checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
+
+		if (!CommandBuffer->IsOutsideRenderPass())
+		{
+			UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
+			CommandBuffer->EndRenderPass();
+		}
+
+		CommandBuffer->End();
+	}
 }
 
 // Complete recording of the current command list set, and appends the resulting
 // payloads to the given array. Resets the context so new commands can be recorded.
 void FVulkanContextCommon::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 {
+	EndPayload();
+
 	if (FVulkanPayload* ResetPayload = FlushResetQueryPools())
 	{
 		OutPayloads.Add(ResetPayload);
 	}
 
-	for (FVulkanPayload* Payload : Payloads)
-	{
-		for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
-		{
-			checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
-
-			if (!CommandBuffer->IsOutsideRenderPass())
-			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
-				CommandBuffer->EndRenderPass();
-			}
-
-			CommandBuffer->End();
-		}
-	}
-
 	OutPayloads.Append(MoveTemp(Payloads));
+
+	if (ContextSyncPoint.IsValid())
+	{
+		// If the last payload has no space for the ContextSyncPoint, then add a dummy payload
+		if ((OutPayloads.Num() == 0) || OutPayloads.Last()->SyncPoint.IsValid())
+		{
+			OutPayloads.Add(new FVulkanPayload(Queue));
+		}
+		OutPayloads.Last()->SyncPoint = ContextSyncPoint;
+		ContextSyncPoint = nullptr;
+	}
 }
 
 void FVulkanContextCommon::AddQueryPoolForReset(VkQueryPool QueryPool, uint32 Size)
@@ -77,7 +92,7 @@ FVulkanPayload* FVulkanContextCommon::FlushResetQueryPools()
 	FScopeLock ScopeLock(&Pool.CS);
 	if (PoolResets.Num())
 	{
-		FVulkanCommandBuffer* PoolResetCommandBuffer = PrepareNewCommandBuffer();
+		FVulkanCommandBuffer* PoolResetCommandBuffer = PrepareNewCommandBuffer(false);
 		const VkCommandBuffer CommandBufferHandle = PoolResetCommandBuffer->GetHandle();
 		for (FQueryPoolReset& QPR : PoolResets)
 		{
@@ -141,7 +156,7 @@ void FVulkanContextCommon::FreeUnusedCmdBuffers(bool bTrimMemory)
 #endif
 }
 
-FVulkanCommandBuffer* FVulkanContextCommon::PrepareNewCommandBuffer()
+FVulkanCommandBuffer* FVulkanContextCommon::PrepareNewCommandBuffer(bool bTransferLayoutMgr)
 {
 	FScopeLock ScopeLock(&Pool.CS);
 
@@ -153,17 +168,40 @@ FVulkanCommandBuffer* FVulkanContextCommon::PrepareNewCommandBuffer()
 		if (CmdBuffer->State == FVulkanCommandBuffer::EState::ReadyForBegin || CmdBuffer->State == FVulkanCommandBuffer::EState::NeedReset)
 		{
 			NewCommandBuffer = CmdBuffer;
-			NewCommandBuffer->Begin();
-			return NewCommandBuffer;
+			break;
 		}
 		else
 		{
-			check(CmdBuffer->State == FVulkanCommandBuffer::EState::Submitted);
+			check(CmdBuffer->IsSubmitted() || CmdBuffer->HasEnded());
 		}
 	}
 
-	// All cmd buffers are being executed still
-	NewCommandBuffer = Pool.Create();
+	// All cmd buffers are being executed still, create a new one
+	if (!NewCommandBuffer)
+	{
+		NewCommandBuffer = Pool.Create();
+	}
+
+	// Move the layout mgr forward to the new commandbuffer
+	// NOTE: LayoutMgr should be in context, but it will get removed soon anyhow
+	if (bTransferLayoutMgr && Payloads.Num())
+	{
+		FVulkanCommandBuffer* LastCommandBuffer = nullptr;
+		for (int32 PayloadIndex = Payloads.Num() - 1; PayloadIndex >= 0; --PayloadIndex)
+		{
+			if (Payloads[PayloadIndex]->CommandBuffers.Num())
+			{
+				LastCommandBuffer = Payloads[PayloadIndex]->CommandBuffers.Last();
+				break;
+			}
+		}
+
+		if (LastCommandBuffer)
+		{
+			LastCommandBuffer->GetLayoutManager().TransferTo(NewCommandBuffer->GetLayoutManager());
+		}
+	}
+
 	NewCommandBuffer->Begin();
 	return NewCommandBuffer;
 }

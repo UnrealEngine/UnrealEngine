@@ -550,6 +550,8 @@ void FVulkanDynamicRHI::Shutdown()
 
 		// Flush all pending deletes before destroying the device.
 		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+
+		ShutdownSubmissionPipe();
 	}
 
 	Device->Destroy();
@@ -1063,6 +1065,8 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHIDeviceIsIntegrated = (Device->GetDeviceProperties().deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
 		UE_LOG(LogVulkanRHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 #endif
+
+		InitializeSubmissionPipe();
 
 		FRenderResource::InitPreRHIResources();
 		GIsRHIInitialized = true;

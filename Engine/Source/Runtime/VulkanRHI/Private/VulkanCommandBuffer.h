@@ -77,16 +77,6 @@ public:
 		return CommandBufferHandle;
 	}
 
-	volatile uint64 GetFenceSignaledCounter() const
-	{
-		return FenceSignaledCounter;
-	}
-
-	volatile uint64 GetSubmittedTimelineValue() const
-	{
-		return SubmittedTimelineValue;
-	}
-
 	FVulkanLayoutManager& GetLayoutManager()
 	{
 		return LayoutManager;
@@ -144,9 +134,6 @@ private:
 	double SubmittedTime = 0.0f;
 
 	TArray<PendingQuery> PendingTimestampQueries;
-
-	volatile uint64 FenceSignaledCounter = 0;
-	volatile uint64 SubmittedTimelineValue = 0;
 
 	void ResetFenceStatus();
 

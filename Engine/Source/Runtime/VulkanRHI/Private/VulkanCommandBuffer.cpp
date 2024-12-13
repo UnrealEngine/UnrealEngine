@@ -248,8 +248,6 @@ void FVulkanCommandBuffer::ResetFenceStatus()
 		CurrentScissors.Empty();
 		CurrentStencilRef = 0;
 
-		++FenceSignaledCounter;
-
 		if (CurrentDescriptorPoolSetContainer)
 		{
 			//#todo-rco: Reset here?
@@ -316,29 +314,12 @@ void FVulkanCommandBufferPool::FreeUnusedCmdBuffers(FVulkanQueue* InQueue, bool 
 
 	const double CurrentTime = FPlatformTime::Seconds();
 
-	// In case Queue stores pointer to a cmdbuffer, do not delete it
-	FVulkanCommandBuffer* LastSubmittedCmdBuffer = nullptr;
-	uint64 LastSubmittedFenceCounter = 0;
-	InQueue->GetLastSubmittedInfo(LastSubmittedCmdBuffer, LastSubmittedFenceCounter);
-
-	// Deferred deletion queue caches pointers to cmdbuffers
-	VulkanRHI::FDeferredDeletionQueue2& DeferredDeletionQueue = Device.GetDeferredDeletionQueue();
-
 	for (int32 Index = CmdBuffers.Num() - 1; Index >= 0; --Index)
 	{
 		FVulkanCommandBuffer* CmdBuffer = CmdBuffers[Index];
-		if (CmdBuffer != LastSubmittedCmdBuffer &&
-			(CmdBuffer->State == FVulkanCommandBuffer::EState::ReadyForBegin || CmdBuffer->State == FVulkanCommandBuffer::EState::NeedReset) &&
+		if ((CmdBuffer->State == FVulkanCommandBuffer::EState::ReadyForBegin || CmdBuffer->State == FVulkanCommandBuffer::EState::NeedReset) &&
 			((CurrentTime - CmdBuffer->SubmittedTime) > CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING))
 		{
-			// Skip command buffer that contain unresolved compaction queries
-			if (Device.GetRayTracingCompactionRequestHandler() && Device.GetRayTracingCompactionRequestHandler()->IsUsingCmdBuffer(CmdBuffer))
-			{
-				continue;
-			}
-
-			DeferredDeletionQueue.OnCmdBufferDeleted(CmdBuffer);
-
 			CmdBuffer->FreeMemory();
 			CmdBuffers.RemoveAtSwap(Index, EAllowShrinking::No);
 			FreeCmdBuffers.Add(CmdBuffer);

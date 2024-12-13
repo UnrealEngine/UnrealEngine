@@ -652,14 +652,14 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 void FVulkanCommandListContext::RHIEndRenderPass()
 {
 	const bool bHasOcclusionQueries = (RenderPassInfo.NumOcclusionQueries > 0);
-	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
 
 	if (bHasOcclusionQueries)
 	{
-		EndOcclusionQueryBatch(CmdBuffer);
+		EndOcclusionQueryBatch();
 	}
 	
-	Device.GetRenderPassManager().EndRenderPass(CmdBuffer);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	Device.GetRenderPassManager().EndRenderPass(&CommandBuffer);
 
 	check(CurrentRenderPass);
 	CurrentRenderPass = nullptr;

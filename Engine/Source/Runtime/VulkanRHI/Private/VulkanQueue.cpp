@@ -19,7 +19,7 @@ FAutoConsoleVariableRef CVarVulkanWaitForIdleOnSubmit(
 	ECVF_Default
 	);
 
-static int32 GAllowTimelineSemaphores = 1;
+int32 GAllowTimelineSemaphores = 1;
 FAutoConsoleVariableRef CVarVulkanSubmissionAllowTimelineSemaphores(
 	TEXT("r.Vulkan.Submission.AllowTimelineSemaphores"),
 	GAllowTimelineSemaphores,
@@ -40,14 +40,13 @@ FAutoConsoleVariableRef CVarVulkanSubmissionAllowTimelineSemaphores(
 //);
 
 
-FVulkanQueue::FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex)
+FVulkanQueue::FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex, EVulkanQueueType InQueueType)
 	: Queue(VK_NULL_HANDLE)
 	, FamilyIndex(InFamilyIndex)
 	, QueueIndex(0)
+	, QueueType(InQueueType)
 	, Device(InDevice)
 	, bUseTimelineSemaphores(InDevice.GetOptionalExtensions().HasKHRTimelineSemaphore && GAllowTimelineSemaphores)
-	, LastSubmittedCmdBuffer(nullptr)
-	, LastSubmittedCmdBufferFenceCounter(0)
 	, LayoutManager(false, nullptr)
 {
 	VulkanRHI::vkGetDeviceQueue(Device.GetInstanceHandle(), FamilyIndex, QueueIndex, &Queue);
@@ -154,7 +153,6 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 	CommandBufferStorage.Reserve(NumCommandBuffers);
 	SubmitInfos.Reserve(NumPayloads);
 
-	FVulkanCommandBuffer* LastSubmittedCommandBuffer = nullptr;
 	for (FVulkanPayload* Payload : Payloads)
 	{
 		VkSubmitInfo& SubmitInfo = SubmitInfos.AddZeroed_GetRef();
@@ -189,10 +187,8 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 			{
 				CommandBufferStorage.Add(CommandBuffer->GetHandle());
 
-				CommandBuffer->SubmittedTimelineValue = NextTimelineSemaphoreValue;
 				CommandBuffer->State = FVulkanCommandBuffer::EState::Submitted;
 				CommandBuffer->SubmittedTime = FPlatformTime::Seconds();
-				LastSubmittedCommandBuffer = CommandBuffer;
 
 				// If we're tracking layouts for the queue, merge in the changes recorded in this command buffer's context
 				CommandBuffer->GetLayoutManager().TransferTo(LayoutManager);
@@ -260,11 +256,6 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 	{
 		PendingInterrupt.Enqueue(Payload);
 	}
-
-	if (LastSubmittedCmdBuffer)
-	{
-		UpdateLastSubmittedCommandBuffer(LastSubmittedCmdBuffer);
-	}
 }
 
 
@@ -288,7 +279,7 @@ void FVulkanQueue::Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFe
 	}
 }
 
-int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout, uint64 UpToValue)
+int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 {
 	if (bUseTimelineSemaphores)
 	{
@@ -341,24 +332,18 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout, uint64 UpToValue)
 				CommandBuffer->ResetFenceStatus();
 			}
 
-			delete Payload;
-		}
+			if (Payload->SyncPoint.IsValid())
+			{
+				Payload->SyncPoint->DispatchSubsequents();
+				Payload->SyncPoint = nullptr;
+			}
 
-		if (UpToValue && (UpToValue <= CompletedTimelineSemaphoreValue))
-		{
-			break;
+			delete Payload;
 		}
 
 	} while (bSuccess);
 
 	return NumPayloads;
-}
-
-void FVulkanQueue::UpdateLastSubmittedCommandBuffer(FVulkanCommandBuffer* CmdBuffer)
-{
-	FScopeLock ScopeLock(&CS);
-	LastSubmittedCmdBuffer = CmdBuffer;
-	LastSubmittedCmdBufferFenceCounter = CmdBuffer->GetFenceSignaledCounter();
 }
 
 void FVulkanQueue::FillSupportedStageBits()

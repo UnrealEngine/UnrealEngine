@@ -10,6 +10,9 @@ class FVulkanCommandListContext;
 class FVulkanBuffer;
 struct FVulkanRayTracingGeometryParameters;
 
+using FVulkanSyncPoint = FGraphEvent;
+using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
+
 class FVulkanRayTracingPlatform
 {
 public:
@@ -317,12 +320,11 @@ public:
 		: FVulkanQueryPool(InDevice, nullptr, InMaxQueries, VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, false)
 	{}
 
-	void EndBatch(FVulkanCommandBuffer* InCmdBuffer);
+	void EndBatch(FVulkanCommandListContext& CommandContext);
 	bool TryGetResults(uint32 NumResults);
 	void Reset(FVulkanCommandBuffer* InCmdBuffer);
 
-	FVulkanCommandBuffer* CmdBuffer = nullptr;
-	uint64 FenceSignaledCounter = 0;
+	FVulkanSyncPointRef SyncPoint;
 };
 
 // Manages all the pending BLAS compaction requests
@@ -343,8 +345,6 @@ public:
 
 	void Update(FVulkanCommandListContext& InCommandContext);
 
-	bool IsUsingCmdBuffer(FVulkanCommandBuffer* CmdBuffer);
-
 private:
 
 	FCriticalSection CS;
@@ -353,8 +353,7 @@ private:
 
 	// Keep references on FVulkanRayTracingGeometry until lifetime issue is found (this prevents cancellation)
 	TArray<TRefCountPtr<FVulkanRayTracingGeometry>> ActiveRequests;
-	FVulkanCommandBuffer* ActiveRequestsCmdBuffer = nullptr;
-	uint64 ActiveRequestsFenceCounter = MAX_uint64;
+	FVulkanSyncPointRef ActiveRequestsSyncPoint;
 
 	FVulkanRayTracingCompactedSizeQueryPool* QueryPool = nullptr;
 };

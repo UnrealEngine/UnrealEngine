@@ -621,7 +621,7 @@ void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandBuff
 	VkDeviceSize BufferOffsets[VulkanBindless::MaxNumSets];
 	FMemory::Memzero(BufferOffsets);
 
-	uint8* MappedPointer = SingleUseUBAllocator->Alloc(BlockSize, &CommandBuffer, 
+	uint8* MappedPointer = SingleUseUBAllocator->Alloc(BlockSize, CommandBuffer.GetOwner()->GetContext(),
 		LocalBufferBindingInfo[VulkanBindless::BindlessSingleUseUniformBufferSet], BufferOffsets[VulkanBindless::BindlessSingleUseUniformBufferSet]);
 
 	for (int32 StageIndex = 0; StageIndex < ShaderStage::MaxNumStages; ++StageIndex)
@@ -754,7 +754,7 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(FRHIDescriptorHandle Des
 				MemoryBarrier.dstAccessMask = VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT;
 				VulkanRHI::vkCmdPipelineBarrier2KHR(CmdBuffer->GetHandle(), &DependencyInfo);
 			}
-			Device->GetStagingManager().ReleaseBuffer(CmdBuffer, StagingBuffer);
+			Device->GetStagingManager().ReleaseBuffer(&Device->GetImmediateContext(), StagingBuffer);
 		}
 	}
 

@@ -968,7 +968,7 @@ void FVulkanRayTracingShaderTable::SetSlot(EShaderFrequency Frequency, uint32 Ds
 VkStridedDeviceAddressRegionKHR FVulkanRayTracingShaderTable::CommitRayGenShader(FVulkanCommandListContext& Context, uint32 SrcHandleIndex, TConstArrayView<uint8> SrcHandleData)
 {
 	VkStridedDeviceAddressRegionKHR RayGenRegion;
-	uint8* pMappedMemory = Context.GetTempBlockAllocator().Alloc(HandleSize, Context.GetActiveCmdBuffer(), &RayGenRegion);
+	uint8* pMappedMemory = Context.GetTempBlockAllocator().Alloc(HandleSize, Context, &RayGenRegion);
 
 	FMemory::Memcpy(pMappedMemory, &SrcHandleData[SrcHandleIndex * HandleSize], HandleSize);
 
@@ -1024,7 +1024,7 @@ void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
 	VkMemoryBarrier BarrierBefore = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT };
 	VulkanRHI::vkCmdPipelineBarrier(CommandBuffer.GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &BarrierBefore, 0, nullptr, 0, nullptr);
 
-	auto CommitBuffer = [Device = Device, &CommandBuffer](FVulkanShaderTableAllocation& Alloc)
+	auto CommitBuffer = [Device = Device, &Context](FVulkanShaderTableAllocation& Alloc)
 	{
 		if (Alloc.bIsDirty)
 		{
@@ -1060,9 +1060,9 @@ void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
 				RegionInfo.srcOffset = 0;
 				RegionInfo.dstOffset = 0;
 				RegionInfo.size = Alloc.Region.size;
-				VulkanRHI::vkCmdCopyBuffer(CommandBuffer.GetHandle(), StagingBuffer->GetHandle(), Alloc.LocalBuffer, 1, &RegionInfo);
+				VulkanRHI::vkCmdCopyBuffer(Context.GetCommandBuffer().GetHandle(), StagingBuffer->GetHandle(), Alloc.LocalBuffer, 1, &RegionInfo);
 
-				Device->GetStagingManager().ReleaseBuffer(&CommandBuffer, StagingBuffer);
+				Device->GetStagingManager().ReleaseBuffer(&Context, StagingBuffer);
 			}
 			else
 			{
@@ -1752,31 +1752,22 @@ const TArray<uint8>& FVulkanRayTracingPipelineState::GetShaderHandles(EShaderFre
 	return GetShaderData(Frequency).ShaderHandles;
 }
 
-void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandBuffer* InCmdBuffer)
+void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext& CommandContext)
 {
-	check(CmdBuffer == nullptr);
-	CmdBuffer = InCmdBuffer;
-	FenceSignaledCounter = InCmdBuffer->GetFenceSignaledCounter();
+	SyncPoint = CommandContext.GetContextSyncPoint();
 }
 
 void FVulkanRayTracingCompactedSizeQueryPool::Reset(FVulkanCommandBuffer* InCmdBuffer)
 {
 	VulkanRHI::vkCmdResetQueryPool(InCmdBuffer->GetHandle(), QueryPool, 0, MaxQueries);
-	FenceSignaledCounter = 0;
-	CmdBuffer = nullptr;
+	SyncPoint = nullptr;
 	check(QueryOutput.Num() == MaxQueries);
 	FMemory::Memzero(QueryOutput.GetData(), MaxQueries * sizeof(uint64));
 }
 
 bool FVulkanRayTracingCompactedSizeQueryPool::TryGetResults(uint32 NumResults)
 {
-	if (CmdBuffer == nullptr)
-	{
-		return false;
-	}
-
-	const uint64 FenceCurrentSignaledCounter = CmdBuffer->GetFenceSignaledCounter();
-	if (FenceSignaledCounter >= FenceCurrentSignaledCounter)
+	if (!SyncPoint.IsValid() || !SyncPoint->IsComplete())
 	{
 		return false;
 	}
@@ -1860,8 +1851,7 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 
 			ActiveBLASes.Empty(GVulkanRayTracingMaxBatchedCompaction);
 
-			ActiveRequestsCmdBuffer = &CmdBuffer;
-			ActiveRequestsFenceCounter = CmdBuffer.GetFenceSignaledCounter();
+			ActiveRequestsSyncPoint = InCommandContext.GetContextSyncPoint();
 		}
 
 		// Only one active batch at a time (otherwise track the offset for when we launch queries)
@@ -1870,15 +1860,14 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 	// If we have an active batch, wait until the compaction went through to launch another batch
 	else if (ActiveRequests.Num() > 0)
 	{
-		if (ActiveRequestsCmdBuffer)
+		if (ActiveRequestsSyncPoint.IsValid())
 		{
-			if (ActiveRequestsFenceCounter >= ActiveRequestsCmdBuffer->GetFenceSignaledCounter())
+			if (!ActiveRequestsSyncPoint->IsComplete())
 			{
 				return;
 			}
 
-			ActiveRequestsCmdBuffer = nullptr;
-			ActiveRequestsFenceCounter = MAX_uint64;
+			ActiveRequestsSyncPoint = nullptr;
 		}
 
 		ActiveRequests.Empty(GVulkanRayTracingMaxBatchedCompaction);
@@ -1906,28 +1895,20 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 		// clear out all of the pending requests, don't allow the array to shrink
 		PendingRequests.RemoveAt(0, ActiveRequests.Num(), EAllowShrinking::No);
 
-		FVulkanCommandBuffer* const CmdBuffer = InCommandContext.GetActiveCmdBuffer();
-
 		// Barrier here is not stricly necessary as it is added after the build.
 		// AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
 
 		// Write compacted size info from the selected requests
 		VulkanDynamicAPI::vkCmdWriteAccelerationStructuresPropertiesKHR(
-			CmdBuffer->GetHandle(),
+			InCommandContext.GetCommandBuffer().GetHandle(),
 			ActiveBLASes.Num(), ActiveBLASes.GetData(),
 			VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
 			QueryPool->GetHandle(),
 			0
 		);
 
-		QueryPool->EndBatch(CmdBuffer);
+		QueryPool->EndBatch(InCommandContext);
 	}
-}
-
-bool FVulkanRayTracingCompactionRequestHandler::IsUsingCmdBuffer(FVulkanCommandBuffer* CmdBuffer)
-{
-	FScopeLock Lock(&CS);
-	return (CmdBuffer == ActiveRequestsCmdBuffer) || (CmdBuffer == QueryPool->CmdBuffer);
 }
 
 
@@ -2072,7 +2053,10 @@ static FVulkanPipelineBarrier SetRayGenResources(FVulkanDevice& Device, FVulkanC
 			// Because Sync2 is a prereq to ray tracing, use the conveniently generic layout
 			const VkImageLayout TargetLayout = bReadOnly ? VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
 			const FVulkanImageLayout* OriginalLayout = CmdBuffer->GetLayoutManager().GetFullLayout(Texture->Image);
-			check(OriginalLayout);
+			if (!OriginalLayout)
+			{
+				return;
+			}
 
 			// If all the subresource are already in a correct layout for the desired RendOnly state, then skip the barrier
 			if (!OriginalLayout->AreAllSubresourcesSameLayout() ||

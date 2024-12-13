@@ -8,6 +8,7 @@
 
 #include "VulkanMemory.h"
 #include "VulkanResources.h"
+#include "VulkanQueue.h"
 #include "GPUProfiler.h"
 
 class FVulkanSamplerState;
@@ -229,7 +230,6 @@ namespace VulkanRHI
 			ReleaseResources(true);
 		}
 
-		void OnCmdBufferDeleted(FVulkanCommandBuffer* CmdBuffer);
 	private:
 		void EnqueueGenericResource(EType Type, uint64 Handle);
 
@@ -237,13 +237,13 @@ namespace VulkanRHI
 		{
 			EType StructureType;
 			uint32 FrameNumber;
-			uint64 FenceCounter;
-			FVulkanCommandBuffer* CmdBuffer;
-
 			uint64 Handle;
 			FVulkanAllocation Allocation;
 			FDeviceMemoryAllocation* DeviceMemoryAllocation;
 		};
+
+		void ReleaseResourcesImmediately(const TArray<FEntry>& InEntries);
+
 		FCriticalSection CS;
 		TArray<FEntry> Entries;
 	};
@@ -295,17 +295,17 @@ public:
 
 	inline FVulkanQueue* GetGraphicsQueue()
 	{
-		return GfxQueue;
+		return Queues[(int32)EVulkanQueueType::Graphics];
 	}
 
 	inline FVulkanQueue* GetComputeQueue()
 	{
-		return ComputeQueue;
+		return Queues[(int32)EVulkanQueueType::AsyncCompute];
 	}
 
 	inline FVulkanQueue* GetTransferQueue()
 	{
-		return TransferQueue;
+		return Queues[(int32)EVulkanQueueType::Transfer];
 	}
 
 	inline FVulkanQueue* GetPresentQueue()
@@ -594,10 +594,8 @@ private:
 
 	uint64 TimestampValidBitsMask = 0;
 
-	FVulkanQueue* GfxQueue;
-	FVulkanQueue* ComputeQueue;
-	FVulkanQueue* TransferQueue;
-	FVulkanQueue* PresentQueue;
+	FVulkanQueue* Queues[(int32)EVulkanQueueType::Count];
+	FVulkanQueue* PresentQueue = nullptr;  // points to an existing queue
 	bool bAsyncComputeQueue = false;
 	bool bPresentOnComputeQueue = false;
 

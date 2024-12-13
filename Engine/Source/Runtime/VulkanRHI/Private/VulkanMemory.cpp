@@ -25,7 +25,15 @@ THIRD_PARTY_INCLUDES_END
 
 // This 'frame number' should only be used for the deletion queue
 uint32 GVulkanRHIDeletionFrameNumber = 0;
-const uint32 NUM_FRAMES_TO_WAIT_FOR_RESOURCE_DELETE = 2;
+
+
+static int32 GVulkanNumFramesToWaitForResourceDelete = 2;
+static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForResourceDelete(
+	TEXT("r.Vulkan.NumFramesToWaitForResourceDelete"),
+	GVulkanNumFramesToWaitForResourceDelete,
+	TEXT("The number of frames to wait before deleting a resource. Used for debugging. (default:2)\n"),
+	ECVF_ReadOnly
+);
 
 #define UE_VK_MEMORY_MAX_SUB_ALLOCATION (64llu << 20llu) // set to 0 to disable
 
@@ -1992,7 +2000,8 @@ namespace VulkanRHI
 		}
 		if (!DeviceMemoryAllocation)
 		{
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Out of memory on Vulkan; MemoryTypeIndex=%d, AllocSize=%0.3fMB"), MemoryTypeIndex, (float)AllocationSize / 1048576.0f);
+			UE_LOG(LogVulkanRHI, Warning, TEXT("Out of memory on Vulkan; MemoryTypeIndex=%d, AllocSize=%0.3fMB"), MemoryTypeIndex, (float)AllocationSize / 1048576.0f);
+			return false;
 		}
 		if (bMapAllocation)
 		{
@@ -2972,6 +2981,7 @@ namespace VulkanRHI
 		SCOPED_NAMED_EVENT(FResourceHeapManager_AllocateBufferMemory, FColor::Cyan);
 		uint32 TypeIndex = 0;
 		VkResult Result = DeviceMemoryManager->GetMemoryTypeFromProperties(MemoryReqs.memoryTypeBits, MemoryPropertyFlags, &TypeIndex);
+		const bool bPreferBAR = VKHasAllFlags(MemoryPropertyFlags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		bool bMapped = VKHasAllFlags(MemoryPropertyFlags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
 		if ((Result != VK_SUCCESS) || !ResourceTypeHeaps[TypeIndex])
 		{
@@ -2987,7 +2997,7 @@ namespace VulkanRHI
 				MemoryPropertyFlags = MemoryPropertyFlags & ~VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT;
 			}
 
-			if (VKHasAllFlags(MemoryPropertyFlags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+			if (bPreferBAR)
 			{
 				// Try regular host memory if local+host is not available
 				MemoryPropertyFlags = MemoryPropertyFlags & ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
@@ -3012,6 +3022,11 @@ namespace VulkanRHI
 		if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 		{
 			// Try another memory type if the allocation failed
+			if (bPreferBAR)
+			{
+				// Try regular host memory if local+host is not available
+				MemoryPropertyFlags = MemoryPropertyFlags & ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+			}
 			VERIFYVULKANRESULT(DeviceMemoryManager->GetMemoryTypeFromPropertiesExcluding(MemoryReqs.memoryTypeBits, MemoryPropertyFlags, TypeIndex, &TypeIndex));
 			bMapped = (MemoryPropertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 			if (!ResourceTypeHeaps[TypeIndex])
@@ -4350,6 +4365,7 @@ namespace VulkanRHI
 					FreeStagingBuffers.RemoveAtSwap(Index, EAllowShrinking::No);
 					UsedStagingBuffers.Add(Buffer);
 					VULKAN_FILL_TRACK_INFO(Buffer->Track, __FILE__, __LINE__);
+					check(Buffer->GetHandle());
 					return Buffer;
 				}
 			}
@@ -4389,37 +4405,7 @@ namespace VulkanRHI
 		return StagingBuffer;
 	}
 
-	inline FStagingManager::FPendingItemsPerCmdBuffer* FStagingManager::FindOrAdd(FVulkanCommandBuffer* CmdBuffer)
-	{
-		for (int32 Index = 0; Index < PendingFreeStagingBuffers.Num(); ++Index)
-		{
-			if (PendingFreeStagingBuffers[Index].CmdBuffer == CmdBuffer)
-			{
-				return &PendingFreeStagingBuffers[Index];
-			}
-		}
-
-		FPendingItemsPerCmdBuffer& New = PendingFreeStagingBuffers.AddDefaulted_GetRef();
-		New.CmdBuffer = CmdBuffer;
-		return &New;
-	}
-
-	inline FStagingManager::FPendingItemsPerCmdBuffer::FPendingItems* FStagingManager::FPendingItemsPerCmdBuffer::FindOrAddItemsForFence(uint64 Fence)
-	{
-		for (int32 Index = 0; Index < PendingItems.Num(); ++Index)
-		{
-			if (PendingItems[Index].FenceCounter == Fence)
-			{
-				return &PendingItems[Index];
-			}
-		}
-
-		FPendingItems& New = PendingItems.AddDefaulted_GetRef();
-		New.FenceCounter = Fence;
-		return &New;
-	}
-
-	void FStagingManager::ReleaseBuffer(FVulkanCommandBuffer* CmdBuffer, FStagingBuffer*& StagingBuffer)
+	void FStagingManager::ReleaseBuffer(FVulkanContextCommon* Context, FStagingBuffer*& StagingBuffer)
 	{
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanStagingBuffer);
@@ -4428,12 +4414,10 @@ namespace VulkanRHI
 		FScopeLock Lock(&StagingLock);
 		UsedStagingBuffers.RemoveSingleSwap(StagingBuffer, EAllowShrinking::No);
 
-		if (CmdBuffer)
+		if (Context)
 		{
-			FPendingItemsPerCmdBuffer* ItemsForCmdBuffer = FindOrAdd(CmdBuffer);
-			FPendingItemsPerCmdBuffer::FPendingItems* ItemsForFence = ItemsForCmdBuffer->FindOrAddItemsForFence(CmdBuffer->GetFenceSignaledCounter());
-			check(StagingBuffer);
-			ItemsForFence->Resources.Add(StagingBuffer);
+			TArray<FStagingBuffer*>& BufferArray = PendingFreeStagingBuffers.FindOrAdd(Context->GetContextSyncPoint());
+			BufferArray.Add(StagingBuffer);
 		}
 		else
 		{
@@ -4452,22 +4436,18 @@ namespace VulkanRHI
 			Stats.TotalMemory += Buffer->BufferSize;
 			Stats.MemoryFlags |= Buffer->MemoryReadFlags|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 		}
-		for (int32 Index = 0; Index < PendingFreeStagingBuffers.Num(); ++Index)
+
+		for (auto& Pair : PendingFreeStagingBuffers)
 		{
-			FPendingItemsPerCmdBuffer& ItemPerCmdBuffer = PendingFreeStagingBuffers[Index];
-			for (int32 FenceIndex = 0; FenceIndex < ItemPerCmdBuffer.PendingItems.Num(); ++FenceIndex)
+			for (FStagingBuffer* StagingBuffer : Pair.Value)
 			{
-				FPendingItemsPerCmdBuffer::FPendingItems& ItemsPerFence = ItemPerCmdBuffer.PendingItems[FenceIndex];
-				for (int32 BufferIndex = 0; BufferIndex < ItemsPerFence.Resources.Num(); ++BufferIndex)
-				{
-					FStagingBuffer* Buffer = ItemsPerFence.Resources[BufferIndex];
-					Stats.BufferAllocations += 1;
-					Stats.UsedBufferMemory += Buffer->BufferSize;
-					Stats.TotalMemory += Buffer->BufferSize;
-					Stats.MemoryFlags |= Buffer->MemoryReadFlags|VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-				}
+				Stats.BufferAllocations += 1;
+				Stats.UsedBufferMemory += StagingBuffer->BufferSize;
+				Stats.TotalMemory += StagingBuffer->BufferSize;
+				Stats.MemoryFlags |= StagingBuffer->MemoryReadFlags | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 			}
 		}
+
 		for (int32 Index = 0; Index < FreeStagingBuffers.Num(); ++Index)
 		{
 			FFreeEntry& Entry = FreeStagingBuffers[Index];
@@ -4488,20 +4468,14 @@ namespace VulkanRHI
 			VULKAN_LOGMEMORY(TEXT("%6d 0x%016llx 0x%016llx %6d"), Index, (void*)Buffer->GetHandle(), (void*)Buffer->Allocation.GetBufferHandle(), Buffer->BufferSize);
 		}
 
-		VULKAN_LOGMEMORY(TEXT("Pending CmdBuffer   Fence   BufferHandle    ResourceAllocation Size"));
-		for (int32 Index = 0; Index < PendingFreeStagingBuffers.Num(); ++Index)
+		VULKAN_LOGMEMORY(TEXT("Pending Fence    BufferHandle       ResourceAllocation Size"));
+		int32 PendingFreeIndex = 0;
+		for (auto& Pair : PendingFreeStagingBuffers)
 		{
-			FPendingItemsPerCmdBuffer& ItemPerCmdBuffer = PendingFreeStagingBuffers[Index];
-			VULKAN_LOGMEMORY(TEXT("%6d %p"), Index, (void*)ItemPerCmdBuffer.CmdBuffer->GetHandle());
-			for (int32 FenceIndex = 0; FenceIndex < ItemPerCmdBuffer.PendingItems.Num(); ++FenceIndex)
+			for (FStagingBuffer* StagingBuffer : Pair.Value)
 			{
-				FPendingItemsPerCmdBuffer::FPendingItems& ItemsPerFence = ItemPerCmdBuffer.PendingItems[FenceIndex];
-				VULKAN_LOGMEMORY(TEXT("         Fence %p"), (void*)ItemsPerFence.FenceCounter);
-				for (int32 BufferIndex = 0; BufferIndex < ItemsPerFence.Resources.Num(); ++BufferIndex)
-				{
-					FStagingBuffer* Buffer = ItemsPerFence.Resources[BufferIndex];
-					VULKAN_LOGMEMORY(TEXT("                   0x%016llx 0x%016llx %6d"), (void*)Buffer->GetHandle(), (void*)Buffer->Allocation.GetBufferHandle(), Buffer->BufferSize);
-				}
+				VULKAN_LOGMEMORY(TEXT("%6d  %p 0x%016llx 0x%016llx %6d"), PendingFreeIndex++, Pair.Key.GetReference(),
+					(void*)StagingBuffer->GetHandle(), (void*)StagingBuffer->Allocation.GetBufferHandle(), StagingBuffer->BufferSize);
 			}
 		}
 
@@ -4516,29 +4490,23 @@ namespace VulkanRHI
 
 	void FStagingManager::ProcessPendingFreeNoLock(bool bImmediately, bool bFreeToOS)
 	{
-		int32 NumOriginalFreeBuffers = FreeStagingBuffers.Num();
-		for (int32 Index = PendingFreeStagingBuffers.Num() - 1; Index >= 0; --Index)
+		const int32 NumOriginalFreeBuffers = FreeStagingBuffers.Num();
+
+		TArray<FVulkanSyncPoint*> Completed;
+		for (auto& Pair : PendingFreeStagingBuffers)
 		{
-			FPendingItemsPerCmdBuffer& EntriesPerCmdBuffer = PendingFreeStagingBuffers[Index];
-			for (int32 FenceIndex = EntriesPerCmdBuffer.PendingItems.Num() - 1; FenceIndex >= 0; --FenceIndex)
+			if (bImmediately || Pair.Key->IsComplete())
 			{
-				FPendingItemsPerCmdBuffer::FPendingItems& PendingItems = EntriesPerCmdBuffer.PendingItems[FenceIndex];
-				if (bImmediately || PendingItems.FenceCounter < EntriesPerCmdBuffer.CmdBuffer->GetFenceSignaledCounter())
+				for (FStagingBuffer* StagingBuffer : Pair.Value)
 				{
-					for (int32 ResourceIndex = 0; ResourceIndex < PendingItems.Resources.Num(); ++ResourceIndex)
-					{
-						check(PendingItems.Resources[ResourceIndex]);
-						FreeStagingBuffers.Add({PendingItems.Resources[ResourceIndex], GFrameNumberRenderThread});
-					}
-
-					EntriesPerCmdBuffer.PendingItems.RemoveAtSwap(FenceIndex, EAllowShrinking::No);
+					FreeStagingBuffers.Add({ StagingBuffer, GFrameNumberRenderThread });
 				}
+				Completed.Add(Pair.Key);
 			}
-
-			if (EntriesPerCmdBuffer.PendingItems.Num() == 0)
-			{
-				PendingFreeStagingBuffers.RemoveAtSwap(Index, EAllowShrinking::No);
-			}
+		}
+		for (FVulkanSyncPoint* SyncPoint : Completed)
+		{
+			PendingFreeStagingBuffers.Remove(SyncPoint);
 		}
 
 		if (bFreeToOS)
@@ -4707,6 +4675,38 @@ namespace VulkanRHI
 		return false;
 	}
 
+	bool FFenceManager::WaitForAnyFence(TArrayView<FFence*> Fences, uint64 TimeInNanoseconds)
+	{
+		// Mostly used for waits on queues, inlinealloc to that size
+		TArray<VkFence, TInlineAllocator<(int32)EVulkanQueueType::Count>> FenceHandles;
+		for (FFence* Fence : Fences)
+		{
+			if (Fence && !Fence->IsSignaled())
+			{
+				check(UsedFences.Contains(Fence));
+				FenceHandles.Add(Fence->GetHandle());
+			}
+		}
+
+		const VkResult Result = VulkanRHI::vkWaitForFences(Device->GetInstanceHandle(), FenceHandles.Num(), FenceHandles.GetData(), false, TimeInNanoseconds);
+		switch (Result)
+		{
+		case VK_SUCCESS:
+			if (Fences.Num() == 1)
+			{
+				Fences[0]->State = FFence::EState::Signaled;
+			}
+			return true;
+		case VK_TIMEOUT:
+			break;
+		default:
+			VERIFYVULKANRESULT(Result);
+			break;
+		}
+
+		return false;
+	}
+
 	void FFenceManager::ResetFence(FFence* Fence)
 	{
 		if (Fence->State != FFence::EState::NotReady)
@@ -4748,7 +4748,6 @@ namespace VulkanRHI
 
 		FEntry Entry;
 		Entry.StructureType = Type;
-		Queue->GetLastSubmittedInfo(Entry.CmdBuffer, Entry.FenceCounter);
 		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
 		Entry.DeviceMemoryAllocation = 0;
 		Entry.Handle = Handle;
@@ -4774,7 +4773,6 @@ namespace VulkanRHI
 
 		FEntry Entry;
 		Entry.StructureType = EType::DeviceMemoryAllocation;
-		Queue->GetLastSubmittedInfo(Entry.CmdBuffer, Entry.FenceCounter);
 		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
 
 		Entry.Handle = 0;
@@ -4796,7 +4794,6 @@ namespace VulkanRHI
 
 		FEntry Entry;
 		Entry.StructureType = EType::ResourceAllocation;
-		Queue->GetLastSubmittedInfo(Entry.CmdBuffer, Entry.FenceCounter);
 		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
 
 		Entry.Handle = 0;
@@ -4817,91 +4814,107 @@ namespace VulkanRHI
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanDeletionQueue);
 #endif
-		FScopeLock ScopeLock(&CS);
 
+		if (bDeleteImmediately)
+		{
+			FScopeLock ScopeLock(&CS);
+			ReleaseResourcesImmediately(Entries);
+			Entries.Reset();
+		}
+		else
+		{
+			TArray<FEntry> TempEntries;
+			{
+				FScopeLock ScopeLock(&CS);
+				if (GVulkanNumFramesToWaitForResourceDelete)
+				{
+					TempEntries.Reserve(Entries.Num()/2);
+					for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
+					{
+						FEntry& Entry = Entries[Index];
+						if (GVulkanRHIDeletionFrameNumber > Entry.FrameNumber + GVulkanNumFramesToWaitForResourceDelete)
+						{
+							TempEntries.Add(Entry);
+							Entries.RemoveAtSwap(Index, EAllowShrinking::No);
+						}
+					}
+				}
+				else
+				{
+					TempEntries = MoveTemp(Entries);
+				}
+			}
+
+			if (TempEntries.Num())
+			{
+				FVulkanDynamicRHI::Get().EnqueueEndOfPipeTask([Device = Device, Array = MoveTemp(TempEntries)]()
+				{
+					Device->GetDeferredDeletionQueue().ReleaseResourcesImmediately(Array);
+				});
+			}
+		}
+	}
+
+	void FDeferredDeletionQueue2::ReleaseResourcesImmediately(const TArray<FEntry>& InEntries)
+	{
 		VkDevice DeviceHandle = Device->GetInstanceHandle();
 
 		// Traverse list backwards so the swap switches to elements already tested
-		for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
+		for (const FEntry& Entry : InEntries)
 		{
-			FEntry* Entry = &Entries[Index];
-			// #todo-rco: Had to add this check, we were getting null CmdBuffers on the first frame, or before first frame maybe
-			if (bDeleteImmediately ||
-				(GVulkanRHIDeletionFrameNumber > Entry->FrameNumber + NUM_FRAMES_TO_WAIT_FOR_RESOURCE_DELETE &&
-					(Entry->CmdBuffer == nullptr || Entry->FenceCounter < Entry->CmdBuffer->GetFenceSignaledCounter()))
-				)
+			switch (Entry.StructureType)
 			{
-				switch (Entry->StructureType)
-				{
-#define VKSWITCH(Type, ...)	case EType::Type: __VA_ARGS__; VulkanRHI::vkDestroy##Type(DeviceHandle, (Vk##Type)Entry->Handle, VULKAN_CPU_ALLOCATOR); break
-					VKSWITCH(RenderPass);
-					VKSWITCH(Buffer);
-					VKSWITCH(BufferView);
-					VKSWITCH(Image);
-					VKSWITCH(ImageView);
-					VKSWITCH(Pipeline, DEC_DWORD_STAT(STAT_VulkanNumPSOs));
-					VKSWITCH(PipelineLayout);
-					VKSWITCH(Framebuffer);
-					VKSWITCH(DescriptorSetLayout);
-					VKSWITCH(Sampler);
-					VKSWITCH(Semaphore);
-					VKSWITCH(ShaderModule);
-					VKSWITCH(Event);
+#define VKSWITCH(Type, ...)	case EType::Type: __VA_ARGS__; VulkanRHI::vkDestroy##Type(DeviceHandle, (Vk##Type)Entry.Handle, VULKAN_CPU_ALLOCATOR); break
+				VKSWITCH(RenderPass);
+				VKSWITCH(Buffer);
+				VKSWITCH(BufferView);
+				VKSWITCH(Image);
+				VKSWITCH(ImageView);
+				VKSWITCH(Pipeline, DEC_DWORD_STAT(STAT_VulkanNumPSOs));
+				VKSWITCH(PipelineLayout);
+				VKSWITCH(Framebuffer);
+				VKSWITCH(DescriptorSetLayout);
+				VKSWITCH(Sampler);
+				VKSWITCH(Semaphore);
+				VKSWITCH(ShaderModule);
+				VKSWITCH(Event);
 #undef VKSWITCH
-				case EType::ResourceAllocation:
-				{
-					FVulkanAllocation Allocation = Entry->Allocation;
-					Allocation.Own();
-					Device->GetMemoryManager().FreeVulkanAllocation(Allocation, EVulkanFreeFlag_DontDefer);
-					break;
-				}
-				case EType::DeviceMemoryAllocation:
-				{
-					check(Entry->DeviceMemoryAllocation);
-					Device->GetDeviceMemoryManager().Free(Entry->DeviceMemoryAllocation);
-					break;
-				}
-				case EType::AccelerationStructure:
-				{
-					VulkanDynamicAPI::vkDestroyAccelerationStructureKHR(DeviceHandle, (VkAccelerationStructureKHR)Entry->Handle, VULKAN_CPU_ALLOCATOR);
-					break;
-				}
-				case EType::BindlessHandle:
-				{
-					check(Device->SupportsBindless());
-					uint32 BindlessType = (uint32)(Entry->Handle >> 32);
-					check(BindlessType < MAX_uint8);
-					uint32 BindlessIndex = (uint32)(Entry->Handle & 0xFFFFFFFF);
-					FRHIDescriptorHandle DescriptorHandle((uint8)BindlessType, BindlessIndex);
-					Device->GetBindlessDescriptorManager()->Unregister(DescriptorHandle);
-					break;
-				}
-
-				default:
-					check(0);
-					break;
-				}
-				Entries.RemoveAtSwap(Index, EAllowShrinking::No);
-			}
-		}
-	}
-
-
-
-
-	void FDeferredDeletionQueue2::OnCmdBufferDeleted(FVulkanCommandBuffer* DeletedCmdBuffer)
-	{
-		FScopeLock ScopeLock(&CS);
-		for (int32 Index = 0; Index < Entries.Num(); ++Index)
-		{
-			FEntry& Entry = Entries[Index];
-			if (Entry.CmdBuffer == DeletedCmdBuffer)
+			case EType::ResourceAllocation:
 			{
-				Entry.CmdBuffer = nullptr;
+				FVulkanAllocation Allocation = Entry.Allocation;
+				Allocation.Own();
+				Device->GetMemoryManager().FreeVulkanAllocation(Allocation, EVulkanFreeFlag_DontDefer);
+				break;
+			}
+			case EType::DeviceMemoryAllocation:
+			{
+				check(Entry.DeviceMemoryAllocation);
+				FDeviceMemoryAllocation* DeviceMemoryAllocation = Entry.DeviceMemoryAllocation;
+				Device->GetDeviceMemoryManager().Free(DeviceMemoryAllocation);
+				break;
+			}
+			case EType::AccelerationStructure:
+			{
+				VulkanDynamicAPI::vkDestroyAccelerationStructureKHR(DeviceHandle, (VkAccelerationStructureKHR)Entry.Handle, VULKAN_CPU_ALLOCATOR);
+				break;
+			}
+			case EType::BindlessHandle:
+			{
+				check(Device->SupportsBindless());
+				uint32 BindlessType = (uint32)(Entry.Handle >> 32);
+				check(BindlessType < MAX_uint8);
+				uint32 BindlessIndex = (uint32)(Entry.Handle & 0xFFFFFFFF);
+				FRHIDescriptorHandle DescriptorHandle((uint8)BindlessType, BindlessIndex);
+				Device->GetBindlessDescriptorManager()->Unregister(DescriptorHandle);
+				break;
+			}
+
+			default:
+				check(0);
+				break;
 			}
 		}
 	}
-
 
 
 
@@ -4980,7 +4993,7 @@ namespace VulkanRHI
 		return NewBlock;
 	}
 
-	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer)
+	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanContextCommon& Context)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(BlockAlignment < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -4989,10 +5002,8 @@ namespace VulkanRHI
 		{
 			FReadScopeLock ScopeLock(RWLock);
 
-			if (CurrentBlock->Fences.Contains(CmdBuffer))
+			if (CurrentBlock->SyncPoints.Contains(Context.GetContextSyncPoint()))
 			{
-				CurrentBlock->Fences[CmdBuffer] = CmdBuffer->GetFenceSignaledCounter();
-
 				const uint32 AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 				if (AllocOffset + InSize < BlockSize)
 				{
@@ -5009,7 +5020,7 @@ namespace VulkanRHI
 			uint32 AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 			if (AllocOffset + InSize < BlockSize)
 			{
-				CurrentBlock->Fences.FindOrAdd(CmdBuffer) = CmdBuffer->GetFenceSignaledCounter();
+				CurrentBlock->SyncPoints.AddUnique(Context.GetContextSyncPoint());
 				return FInternalAlloc{ CurrentBlock, AllocOffset };
 			}
 
@@ -5024,7 +5035,7 @@ namespace VulkanRHI
 				CurrentBlock = AllocBlock();
 			}
 
-			CurrentBlock->Fences.FindOrAdd(CmdBuffer) = CmdBuffer->GetFenceSignaledCounter();
+			CurrentBlock->SyncPoints.AddUnique(Context.GetContextSyncPoint());
 
 			AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 			checkSlow(AllocOffset == 0);
@@ -5033,9 +5044,9 @@ namespace VulkanRHI
 		}
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanContextCommon& Context, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset)
 	{
-		FInternalAlloc Alloc = InternalAlloc(InSize, CmdBuffer);
+		FInternalAlloc Alloc = InternalAlloc(InSize, Context);
 
 		ZeroVulkanStruct(OutBindingInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT);
 		OutBindingInfo.address = Alloc.Block->BufferAddress;
@@ -5044,12 +5055,12 @@ namespace VulkanRHI
 		return Alloc.Block->MappedPointer + Alloc.Offset;
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanCommandBuffer* CmdBuffer, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon& Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
 
-		FInternalAlloc Alloc = InternalAlloc(InSize, CmdBuffer);
+		FInternalAlloc Alloc = InternalAlloc(InSize, Context);
 
 		OutAllocation.Reference(Alloc.Block->Allocation);
 		OutAllocation.VulkanHandle = (uint64)Alloc.Block->Buffer;
@@ -5066,13 +5077,13 @@ namespace VulkanRHI
 		return Alloc.Block->MappedPointer + Alloc.Offset;
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanContextCommon& Context, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
 		checkSlow(OutStridedDeviceAddressRegion);
 
-		FInternalAlloc Alloc = InternalAlloc(InSize, CmdBuffer);
+		FInternalAlloc Alloc = InternalAlloc(InSize, Context);
 		OutStridedDeviceAddressRegion->deviceAddress = Alloc.Block->BufferAddress + Alloc.Offset;
 		OutStridedDeviceAddressRegion->size = InSize;
 		OutStridedDeviceAddressRegion->stride = OutStridedDeviceAddressRegion->size;
@@ -5088,10 +5099,9 @@ namespace VulkanRHI
 			FTempMemoryBlock* Block = BusyBlocks[Index];
 
 			bool BlockReady = true;
-			for (auto& Pair : Block->Fences)
+			for (FVulkanSyncPointRef& SyncPoint : Block->SyncPoints)
 			{
-				FVulkanCommandBuffer* CmdBuffer = Pair.Key;
-				if (Pair.Value >= CmdBuffer->GetFenceSignaledCounter())
+				if (!SyncPoint->IsComplete())
 				{
 					BlockReady = false;
 					break;
@@ -5100,7 +5110,7 @@ namespace VulkanRHI
 
 			if (BlockReady)
 			{
-				Block->Fences.Empty();
+				Block->SyncPoints.Empty();
 				Block->CurrentOffset = 0;
 				BusyBlocks.RemoveAtSwap(Index, EAllowShrinking::No);
 				AvailableBlocks.Add(Block);

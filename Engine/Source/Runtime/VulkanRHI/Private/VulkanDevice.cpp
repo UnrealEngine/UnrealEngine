@@ -214,15 +214,12 @@ FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
 	, DeferredDeletionQueue(this)
 	, DefaultSampler(nullptr)
 	, Gpu(InGpu)
-	, GfxQueue(nullptr)
-	, ComputeQueue(nullptr)
-	, TransferQueue(nullptr)
-	, PresentQueue(nullptr)
 	, ImmediateContext(nullptr)
 	, ComputeContext(nullptr)
 	, PipelineStateCache(nullptr)
 {
 	RHI = InRHI;
+	FMemory::Memzero(Queues);
 	FMemory::Memzero(GpuProps);
 	FMemory::Memzero(FormatProperties);
 	FMemory::Memzero(PixelFormatComponentMapping);
@@ -399,7 +396,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	FVulkanPlatform::NotifyFoundDeviceLayersAndExtensions(Gpu, DeviceLayers, DeviceExtensions);
 
 	// Create Graphics Queue, here we submit command buffers for execution
-	GfxQueue = new FVulkanQueue(*this, GfxQueueFamilyIndex);
+	Queues[(int32)EVulkanQueueType::Graphics] = new FVulkanQueue(*this, GfxQueueFamilyIndex, EVulkanQueueType::Graphics);
 	if (ComputeQueueFamilyIndex == -1)
 	{
 		// If we didn't find a dedicated Queue, use the default one
@@ -413,13 +410,13 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 			bAsyncComputeQueue = true;
 		}
 	}
-	ComputeQueue = new FVulkanQueue(*this, ComputeQueueFamilyIndex);
+	Queues[(int32)EVulkanQueueType::AsyncCompute] = new FVulkanQueue(*this, ComputeQueueFamilyIndex, EVulkanQueueType::AsyncCompute);
 	if (TransferQueueFamilyIndex == -1)
 	{
 		// If we didn't find a dedicated Queue, use the default one
 		TransferQueueFamilyIndex = ComputeQueueFamilyIndex;
 	}
-	TransferQueue = new FVulkanQueue(*this, TransferQueueFamilyIndex);
+	Queues[(int32)EVulkanQueueType::Transfer] = new FVulkanQueue(*this, TransferQueueFamilyIndex, EVulkanQueueType::Transfer);
 
 	uint64 NumBits = QueueFamilyProps[GfxQueueFamilyIndex].timestampValidBits;
 	if (NumBits > 0)
@@ -1376,11 +1373,11 @@ void FVulkanDevice::InitGPU()
 	// always look in the saved directory (for the cache from previous run that wasn't moved over to stage directory)
 	CacheFilenames.Add(VulkanRHI::GetPipelineCacheFilename());
 
-	ImmediateContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *GfxQueue);
+	ImmediateContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *GetGraphicsQueue());
 
-	if (GfxQueue->GetFamilyIndex() != ComputeQueue->GetFamilyIndex() && GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0)
+	if (GetGraphicsQueue()->GetFamilyIndex() != GetComputeQueue()->GetFamilyIndex() && GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0)
 	{
-		ComputeContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *ComputeQueue);
+		ComputeContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *GetComputeQueue());
 	}
 	else
 	{
@@ -1393,7 +1390,7 @@ void FVulkanDevice::InitGPU()
 		int32 Num = FTaskGraphInterface::Get().GetNumWorkerThreads();
 		for (int32 Index = 0; Index < Num; Index++)
 		{
-			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(GVulkanRHI, *this, *GfxQueue, ImmediateContext);
+			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(GVulkanRHI, *this, *GetGraphicsQueue(), ImmediateContext);
 			CommandContexts.Add(CmdContext);
 		}
 	}
@@ -1528,12 +1525,11 @@ void FVulkanDevice::Destroy()
 
 	MemoryManager.Deinit();
 
-	delete TransferQueue;
-	TransferQueue = nullptr;
-	delete ComputeQueue;
-	ComputeQueue = nullptr;
-	delete GfxQueue;
-	GfxQueue = nullptr;
+	for (int32 QueueIndex = 0; QueueIndex < (int32)EVulkanQueueType::Count; ++QueueIndex)
+	{
+		delete Queues[QueueIndex];
+		Queues[QueueIndex] = nullptr;
+	}
 
 	FenceManager.Deinit();
 	DeviceMemoryManager.Deinit();
@@ -1624,7 +1620,7 @@ FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext()
 	FScopeLock Lock(&GContextCS);
 	if (CommandContexts.Num() == 0)
 	{
-		return new FVulkanCommandListContext(GVulkanRHI, *this, *GfxQueue, ImmediateContext);
+		return new FVulkanCommandListContext(GVulkanRHI, *this, *GetGraphicsQueue(), ImmediateContext);
 	}
 	return CommandContexts.Pop(EAllowShrinking::No);
 }
@@ -1694,7 +1690,8 @@ FGPUTimingCalibrationTimestamp FVulkanDevice::GetCalibrationTimestamp()
 
 void FVulkanDevice::ForEachQueue(TFunctionRef<void(FVulkanQueue&)> Callback)
 {
-	Callback(*GfxQueue);
-	Callback(*ComputeQueue);
-	Callback(*TransferQueue);
+	for (int32 QueueIndex = 0; QueueIndex < (int32)EVulkanQueueType::Count; ++QueueIndex)
+	{
+		Callback(*Queues[QueueIndex]);
+	}
 }

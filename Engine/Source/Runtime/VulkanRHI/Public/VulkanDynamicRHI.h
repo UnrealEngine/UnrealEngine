@@ -16,6 +16,7 @@ class FVulkanUniformBuffer;
 class FVulkanViewport;
 class FVulkanPayload;
 class IHeadMountedDisplayVulkanExtensions;
+class FVulkanThread;
 struct FRHITransientHeapAllocation;
 struct FVulkanPlatformCommandList;
 struct FOptionalVulkanInstanceExtensions
@@ -275,16 +276,22 @@ public:
 public:
 	static void SavePipelineCache();
 
-	void WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait=30.0f);
+	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
+	void EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FVulkanPayload&)> ModifyPayloadCallback = {});
 
 protected:
+	void InitializeSubmissionPipe();
+	void ShutdownSubmissionPipe();
 	bool ProcessSubmissionQueue();
-	void ProcessInterruptQueue(uint64 Timeout);
+	bool ProcessInterruptQueue(bool bWaitForProgress);
 
 	FCriticalSection SubmissionCS;
+	FVulkanThread* SubmissionThread = nullptr;
 	FCriticalSection InterruptCS;
+	FVulkanThread* InterruptThread = nullptr;
 	TQueue<FVulkanPlatformCommandList*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
 	TSet<VkSemaphore> SignaledSemaphores;
+	FGraphEventRef EopTask;
 
 	uint32 ApiVersion = 0;
 	VkInstance Instance;
@@ -301,8 +308,6 @@ protected:
 
 	void CreateInstance();
 	void SelectDevice();
-	void InitGPU(FVulkanDevice* Device);
-	void InitDevice(FVulkanDevice* Device);
 
 	friend class FVulkanCommandListContext;
 

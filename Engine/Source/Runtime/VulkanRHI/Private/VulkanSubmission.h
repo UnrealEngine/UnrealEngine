@@ -16,6 +16,14 @@ class FVulkanPendingComputeState;
 class FVulkanQueue;
 class FVulkanSwapChain;
 
+// NOTE: typedef to FGraphEvent for now, but eventually move all syncs inside a FVulkanSyncPoint class
+using FVulkanSyncPoint = FGraphEvent;
+using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
+
+static FVulkanSyncPointRef CreateVulkanSyncPoint()
+{
+	return FGraphEvent::CreateGraphEvent();
+}
 
 class FVulkanPayload
 {
@@ -37,9 +45,12 @@ protected:
 	TArray<FVulkanCommandBuffer*> CommandBuffers;
 	TArray<VulkanRHI::FSemaphore*> SignalSemaphores; // signaled after command buffers
 
-	// For completion tracking
+	// For internal completion tracking of the payload
 	uint64 TimelineSemaphoreValue = 0;
 	VulkanRHI::FFence* Fence = nullptr;
+
+	// Used to sync other CPU work to payload completion
+	FVulkanSyncPointRef SyncPoint;
 };
 
 struct FVulkanPlatformCommandList : public IRHIPlatformCommandList, public TArray<FVulkanPayload*>

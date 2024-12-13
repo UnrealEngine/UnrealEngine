@@ -9,9 +9,8 @@
 #include "VulkanConfiguration.h"
 #include "VulkanBarriers.h"
 
+class FVulkanDynamicRHI;
 class FVulkanDevice;
-class FVulkanCommandBuffer;
-class FVulkanCommandListContext;
 class FVulkanLayoutManager;
 class FVulkanPayload;
 
@@ -21,10 +20,19 @@ namespace VulkanRHI
 	class FSemaphore;
 }
 
+enum class EVulkanQueueType : uint8
+{
+	Graphics = 0,
+	AsyncCompute,
+	Transfer,
+
+	Count,
+};
+
 class FVulkanQueue
 {
 public:
-	FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex);
+	FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex, EVulkanQueueType InQueueType);
 	~FVulkanQueue();
 
 	inline uint32 GetFamilyIndex() const
@@ -42,13 +50,6 @@ public:
 		return Queue;
 	}
 
-	inline void GetLastSubmittedInfo(FVulkanCommandBuffer*& OutCmdBuffer, uint64& OutFenceCounter) const
-	{
-		FScopeLock ScopeLock(&CS);
-		OutCmdBuffer = LastSubmittedCmdBuffer;
-		OutFenceCounter = LastSubmittedCmdBufferFenceCounter;
-	}
-
 	inline VkPipelineStageFlags GetSupportedStageBits() const
 	{
 		return SupportedStages;
@@ -61,12 +62,17 @@ public:
 
 	void NotifyDeletedImage(VkImage Image);
 
-	uint64 GetLastSubmittedTimelineSemaphoreValue()
+	const VulkanRHI::FSemaphore* GetTimelineSemaphore() const
+	{
+		return TimelineSempahore;
+	}
+
+	uint64 GetLastSubmittedTimelineSemaphoreValue() const
 	{
 		return NextTimelineSemaphoreValue - 1;
 	}
 
-	uint64 GetCompletedTimelineSemaphoreValue()
+	uint64 GetCompletedTimelineSemaphoreValue() const
 	{
 		return CompletedTimelineSemaphoreValue;
 	}
@@ -77,15 +83,25 @@ public:
 	}
 
 	int32 SubmitQueuedPayloads(TSet<VkSemaphore>& SignaledSemas);
-	int32 ProcessInterruptQueue(uint64 Timeout, uint64 UpToValue = 0);
+	int32 ProcessInterruptQueue(uint64 Timeout);
 
 private:
 	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkSemaphore>& InOutSignaledSemas);
 	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
 
+	// Used by submission pipe which holds the proper locks to access this queue
+	FVulkanPayload* GetNextInterruptPayload()
+	{
+		FVulkanPayload* Payload = nullptr;
+		PendingInterrupt.Peek(Payload);
+		return Payload;
+	}
+	friend FVulkanDynamicRHI;
+
 	VkQueue Queue;
 	uint32 FamilyIndex;
 	uint32 QueueIndex;
+	EVulkanQueueType QueueType;
 	FVulkanDevice& Device;
 
 	const bool bUseTimelineSemaphores;
@@ -94,8 +110,6 @@ private:
 	uint64 CompletedTimelineSemaphoreValue = 1;
 
 	mutable FCriticalSection CS;
-	FVulkanCommandBuffer* LastSubmittedCmdBuffer;
-	uint64 LastSubmittedCmdBufferFenceCounter;
 	uint64 SubmitCounter;
 	VkPipelineStageFlags SupportedStages;
 
@@ -105,6 +119,5 @@ private:
 	// Last known layouts submitted on this queue, used for defrag
 	FVulkanLayoutManager LayoutManager;
 
-	void UpdateLastSubmittedCommandBuffer(FVulkanCommandBuffer* CmdBuffer);
 	void FillSupportedStageBits();
 };

@@ -11,6 +11,9 @@
 #include "VulkanSubmission.h"
 #include "VulkanQueue.h"
 
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+
 
 FVulkanPayload::~FVulkanPayload()
 {
@@ -24,6 +27,101 @@ FVulkanPayload::~FVulkanPayload()
 		Fence->GetOwner()->ReleaseFence(Fence);
 	}
 }
+
+
+
+class FVulkanThread final : private FRunnable
+{
+	typedef bool(FVulkanDynamicRHI::* FQueueFunc)();
+
+public:
+	FVulkanThread(TCHAR const* InName, EThreadPriority InPriority, FVulkanDynamicRHI* InRHI, FQueueFunc InFunc)
+		: RHI(InRHI)
+		, Event(FPlatformProcess::GetSynchEventFromPool(false))
+		, Func(InFunc)
+		, Thread(FRunnableThread::Create(this, InName, 0, InPriority))
+	{}
+
+	virtual ~FVulkanThread()
+	{
+		bExit = true;
+		Event->Trigger();
+
+		Thread->WaitForCompletion();
+		delete Thread;
+		Thread = nullptr;
+
+		FPlatformProcess::ReturnSynchEventToPool(Event);
+		Event = nullptr;
+	}
+
+	void Kick() const
+	{
+		Event->Trigger();
+	}
+
+	void Join() const
+	{
+		Thread->WaitForCompletion();
+	}
+
+	uint32 GetThreadID() const
+	{
+		return Thread->GetThreadID();
+	}
+
+protected:
+
+	virtual uint32 Run() override
+	{
+		while (!bExit)
+		{
+			// Process the queue until no more progress is made
+			while ((RHI->*Func)());
+
+			Event->Wait();
+		}
+
+		// :todo-jn: Drain any remaining work in the queue
+
+		return 0;
+	}
+
+	FVulkanDynamicRHI* RHI;
+	std::atomic<bool> bExit = false;
+	FEvent* Event;
+	FQueueFunc Func;
+	FRunnableThread* Thread = nullptr;
+};
+
+
+
+void FVulkanDynamicRHI::InitializeSubmissionPipe()
+{
+	// :todo-jn: SubmissionThread and InterruptThread
+}
+
+void FVulkanDynamicRHI::ShutdownSubmissionPipe()
+{
+	if (SubmissionThread)
+	{
+		delete SubmissionThread;
+		SubmissionThread = nullptr;
+	}
+
+	if (InterruptThread)
+	{
+		delete InterruptThread;
+		InterruptThread = nullptr;
+	}
+
+	if (EopTask)
+	{
+		ProcessInterruptQueueUntil(EopTask);
+		EopTask = nullptr;
+	}
+}
+
 
 void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
 {
@@ -81,17 +179,137 @@ bool FVulkanDynamicRHI::ProcessSubmissionQueue()
 	bool bProgress = false;
 	Device->ForEachQueue([&bProgress, &SignaledSemaphores=SignaledSemaphores](FVulkanQueue& Queue)
 	{
-		bProgress = Queue.SubmitQueuedPayloads(SignaledSemaphores) > 0;
+		bProgress |= Queue.SubmitQueuedPayloads(SignaledSemaphores) > 0;
+	});
+
+	// Wake up the interrupt thread to go wait on these new payloads
+	if (InterruptThread)
+	{
+		InterruptThread->Kick();
+	}
+
+	return bProgress;
+}
+
+bool FVulkanDynamicRHI::ProcessInterruptQueue(bool bWaitForProgress)
+{
+	if (bWaitForProgress)
+	{
+		const int32 NumQueues = (int32)EVulkanQueueType::Count;
+
+		// Pick up the next payload for each queue
+		// NOTE: we can hold on to these because we're holding InterruptCS or we're the interrupt thread.
+		FVulkanPayload* NextPayloads[NumQueues];
+		uint32 NumSyncs = 0;
+		Device->ForEachQueue([&NumSyncs, &NextPayloads](FVulkanQueue& Queue)
+		{
+			FVulkanPayload* Payload = Queue.GetNextInterruptPayload();
+			if (Payload)
+			{
+				NextPayloads[NumSyncs++] = Payload;
+			}
+		});
+
+		if (NumSyncs)
+		{
+			const uint64 Timeout = 10ULL * 1000 * 1000;
+
+			// Figure out if we wait on Fences or TimelineSemaphores
+			if (NextPayloads[0]->Fence)
+			{
+				VulkanRHI::FFence* Fences[NumQueues];
+				int32 NumFences = 0;
+				for (uint32 Index = 0; Index < NumSyncs; ++Index)
+				{
+					VulkanRHI::FFence* Fence = NextPayloads[Index]->Fence;
+					checkf(Fence, TEXT("Payloads should all use the same types of syncs!"));
+					if (!Fence->IsSignaled())
+					{
+						Fences[NumFences++] = Fence;
+					}
+				}
+
+				// if one of these fences is already signaled, then that guarantees progress (no wait necessary on this pass)
+				if (NumFences == NumSyncs)
+				{
+					Device->GetFenceManager().WaitForAnyFence(MakeArrayView<VulkanRHI::FFence*>(Fences, NumFences), Timeout);
+				}
+			}
+			else
+			{
+				VkSemaphore Semaphores[NumQueues];
+				uint64_t Values[NumQueues];
+				for (uint32 Index = 0; Index < NumSyncs; ++Index)
+				{
+					checkf(NextPayloads[Index]->TimelineSemaphoreValue > 0, TEXT("Payloads should all use the same types of syncs!"));
+					Semaphores[Index] = NextPayloads[Index]->Queue.GetTimelineSemaphore()->GetHandle();
+					Values[Index] = (uint64_t)NextPayloads[Index]->TimelineSemaphoreValue;
+				}
+
+				VkSemaphoreWaitInfo WaitInfo;
+				ZeroVulkanStruct(WaitInfo, VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO);
+				WaitInfo.flags = VK_SEMAPHORE_WAIT_ANY_BIT;
+				WaitInfo.semaphoreCount = NumSyncs;
+				WaitInfo.pSemaphores = Semaphores;
+				WaitInfo.pValues = Values;
+				VERIFYVULKANRESULT_EXPANDED(VulkanRHI::vkWaitSemaphoresKHR(Device->GetInstanceHandle(), &WaitInfo, (uint64_t)Timeout));
+			}
+		}
+	}
+
+	bool bProgress = false;
+	Device->ForEachQueue([&bProgress](FVulkanQueue& Queue)
+	{
+		bProgress |= Queue.ProcessInterruptQueue(0) > 0;
 	});
 	return bProgress;
 }
 
-void FVulkanDynamicRHI::ProcessInterruptQueue(uint64 Timeout)
+void FVulkanDynamicRHI::ProcessInterruptQueueUntil(FGraphEvent* GraphEvent)
 {
-	Device->ForEachQueue([Timeout](FVulkanQueue& Queue)
+	if (InterruptThread)
 	{
-		Queue.ProcessInterruptQueue(Timeout);
-	});
+		InterruptThread->Kick();
+		if (GraphEvent && !GraphEvent->IsComplete())
+		{
+			GraphEvent->Wait();
+		}
+	}
+	else if (GraphEvent)
+	{
+		// If we're waiting for an event, accumulate the idle time
+		UE::Stats::FThreadIdleStats::FScopeIdle IdleScope;
+
+		// If we have a sync point, keep processing until the sync point is signaled.
+		while (!GraphEvent->IsComplete())
+		{
+			if (InterruptCS.TryLock())
+			{
+				ProcessInterruptQueue(true);
+				InterruptCS.Unlock();
+			}
+			else
+			{
+				// Failed to get the lock. Another thread is processing the interrupt queue. Try again...
+				FPlatformProcess::SleepNoStats(0);
+			}
+		}
+	}
+	else
+	{
+		// Process until no more progress is being made, or skip if another thread is processing already
+		bool bProgress;
+		do
+		{
+			bProgress = false;
+			if (InterruptCS.TryLock())
+			{
+				bProgress = ProcessInterruptQueue(false);
+				InterruptCS.Unlock();
+			}
+
+		} while (bProgress);
+	}
 }
 
 void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
@@ -102,31 +320,49 @@ void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 		PendingPayloadsForSubmission.Enqueue(PlatformCmdList);
 	}
 
-	// :todo-jn: add submission thread
+	if (SubmissionThread)
+	{
+		SubmissionThread->Kick();
+	}
+	else
 	{
 		FScopeLock Lock(&SubmissionCS);
 		while (ProcessSubmissionQueue()) {};
 	}
 
-	// :todo-jn: add interrupt thread
-	{
-		if (InterruptCS.TryLock())
-		{
-			// Timeout==0 will complete all the payloads it can without waiting
-			ProcessInterruptQueue(0ULL);
-			InterruptCS.Unlock();
-		}
-	}
+	ProcessInterruptQueueUntil(nullptr);
 }
 
-void FVulkanDynamicRHI::WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait)
+void FVulkanDynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TUniqueFunction<void(FVulkanPayload&)> ModifyPayloadCallback)
 {
-	FVulkanQueue& Queue = CmdBuffer->GetOwner()->GetContext().Queue;
-	const uint64 Timeout = (uint64)(TimeInSecondsToWait * 1e9);
-	checkf(CmdBuffer->IsSubmitted(), TEXT("Attempting to wait on a command buffer that was not submitted!"));
-
+	FGraphEventArray Prereqs;
+	Prereqs.Reserve((int32)EVulkanQueueType::Count + 1);
+	if (EopTask.IsValid())
 	{
-		FScopeLock Lock(&InterruptCS);
-		Queue.ProcessInterruptQueue(Timeout, CmdBuffer->GetSubmittedTimelineValue());
+		Prereqs.Add(EopTask);
 	}
+
+	FVulkanPlatformCommandList* Payloads = new FVulkanPlatformCommandList;
+	Payloads->Reserve((int32)EVulkanQueueType::Count);
+
+	Device->ForEachQueue([&](FVulkanQueue& Queue)
+	{
+		FVulkanPayload* Payload = new FVulkanPayload(Queue);
+
+		Payload->SyncPoint = CreateVulkanSyncPoint();
+		Prereqs.Add(Payload->SyncPoint);
+
+		if (ModifyPayloadCallback)
+			ModifyPayloadCallback(*Payload);
+
+		Payloads->Add(Payload);
+	});
+
+	PendingPayloadsForSubmission.Enqueue(Payloads);
+
+	EopTask = FFunctionGraphTask::CreateAndDispatchWhenReady(
+		MoveTemp(TaskFunc),
+		QUICK_USE_CYCLE_STAT(FExecuteRHIThreadTask, STATGROUP_TaskGraphTasks),
+		&Prereqs
+	);
 }

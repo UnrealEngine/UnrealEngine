@@ -139,8 +139,7 @@ protected:
 
 	FCustomPresentRHIRef CustomPresent;
 
-	FVulkanCommandBuffer* LastFrameCommandBuffer = nullptr;
-	uint64 LastFrameFenceCounter = 0;
+	FVulkanSyncPointRef LastFrameSyncPoint;
 
 	EDeviceScreenOrientation CachedOrientation = EDeviceScreenOrientation::Unknown;
 	void OnSystemResolutionChanged(uint32 ResX, uint32 ResY);

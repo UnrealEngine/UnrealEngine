@@ -9,6 +9,7 @@
 #include "VulkanDevice.h"
 #include "VulkanPlatform.h"
 #include "VulkanRHIPrivate.h"
+#include "VulkanSubmission.h"
 #include "Engine/RendererSettings.h"
 #include "HAL/PlatformFramePacer.h"
 #include "IHeadMountedDisplayModule.h"
@@ -792,8 +793,6 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* GfxQueue, FVul
 {
 	check(CurrentImageIndex != -1);
 
-	//ensure(GfxQueue == PresentQueue);
-
 	VkPresentInfoKHR Info;
 	ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
 	VkSemaphore Semaphore = VK_NULL_HANDLE;
@@ -896,27 +895,27 @@ void FVulkanDevice::SetupPresentQueue(VkSurfaceKHR Surface)
 			return (bSupportsPresent == VK_TRUE);
 		};
 
-		bool bGfx = SupportsPresent(Gpu, GfxQueue);
+		bool bGfx = SupportsPresent(Gpu, GetGraphicsQueue());
 		if (!bGfx)
 		{
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("Cannot find a compatible Vulkan device that supports surface presentation.\n\n"), TEXT("Vulkan device not available"));
 			FPlatformMisc::RequestExitWithStatus(true, 1);
 		}
 
-		bool bCompute = SupportsPresent(Gpu, ComputeQueue);
-		if (TransferQueue->GetFamilyIndex() != GfxQueue->GetFamilyIndex() && TransferQueue->GetFamilyIndex() != ComputeQueue->GetFamilyIndex())
+		bool bCompute = SupportsPresent(Gpu, GetComputeQueue());
+		if (GetTransferQueue()->GetFamilyIndex() != GetGraphicsQueue()->GetFamilyIndex() && GetTransferQueue()->GetFamilyIndex() != GetComputeQueue()->GetFamilyIndex())
 		{
-			SupportsPresent(Gpu, TransferQueue);
+			SupportsPresent(Gpu, GetTransferQueue());
 		}
-		if (GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0 && ComputeQueue->GetFamilyIndex() != GfxQueue->GetFamilyIndex() && bCompute)
+		if (GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0 && GetComputeQueue()->GetFamilyIndex() != GetGraphicsQueue()->GetFamilyIndex() && bCompute)
 		{
 			//#todo-rco: Do other IHVs have a fast path here?
 			bPresentOnComputeQueue = (VendorId == EGpuVendorId::Amd);
-			PresentQueue = ComputeQueue;
+			PresentQueue = GetComputeQueue();
 		}
 		else
 		{
-			PresentQueue = GfxQueue;
+			PresentQueue = GetGraphicsQueue();
 		}
 	}
 }

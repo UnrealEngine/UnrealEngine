@@ -281,16 +281,12 @@ void FVulkanViewport::WaitForFrameEventCompletion()
 	{
 		static FCriticalSection CS;
 		FScopeLock ScopeLock(&CS);
-		if (LastFrameCommandBuffer && LastFrameCommandBuffer->IsSubmitted())
+		if (LastFrameSyncPoint.IsValid())
 		{
 			// If last frame's fence hasn't been signaled already, wait for it here
-			if (LastFrameFenceCounter == LastFrameCommandBuffer->GetFenceSignaledCounter())
+			if (!LastFrameSyncPoint->IsComplete())
 			{
-				if (!GWaitForIdleOnSubmit)
-				{
-					// The wait has already happened if GWaitForIdleOnSubmit is set
-					FVulkanDynamicRHI::Get().WaitForCmdBuffer(LastFrameCommandBuffer);
-				}
+				FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(LastFrameSyncPoint);
 			}
 		}
 	}
@@ -300,11 +296,9 @@ void FVulkanViewport::IssueFrameEvent()
 {
 	if (FVulkanPlatform::RequiresWaitingForFrameCompletionEvent())
 	{
-		// The fence we need to wait on next frame is already there in the command buffer
-		// that was just submitted in this frame's Present. Just grab that command buffer's
-		// info to use next frame in WaitForFrameEventCompletion.
-		FVulkanQueue* Queue = Device->GetGraphicsQueue();
-		Queue->GetLastSubmittedInfo(LastFrameCommandBuffer, LastFrameFenceCounter);
+		FVulkanCommandListContextImmediate& ImmediateContext = Device->GetImmediateContext();
+		LastFrameSyncPoint = ImmediateContext.GetContextSyncPoint();
+		Device->SubmitCommandsAndFlushGPU();
 	}
 }
 
@@ -1146,6 +1140,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 				// Skip present silently if image has not been acquired
 				return (int32)FVulkanSwapChain::EStatus::Healthy;
 			}
+		
 			return (int32)Viewport->SwapChain->Present(Queue, PresentQueue, Viewport->RenderingDoneSemaphores[Viewport->AcquiredImageIndex]);
 		};
 		if (SupportsStandardSwapchain() && !DoCheckedSwapChainJob(Context, SwapChainJob))

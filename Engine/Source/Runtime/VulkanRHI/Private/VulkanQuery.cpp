@@ -79,7 +79,6 @@ FVulkanQueryPool::~FVulkanQueryPool()
 	ResetEvent = VK_NULL_HANDLE;
 }
 
-
 bool FVulkanOcclusionQueryPool::CanBeReused()
 {
 	const uint64 NumWords = NumUsedQueries / 64;
@@ -98,7 +97,6 @@ bool FVulkanOcclusionQueryPool::CanBeReused()
 
 bool FVulkanOcclusionQueryPool::InternalTryGetResults(bool bWait)
 {
-	check(CmdBuffer);
 	check(State == EState::RHIT_PostEndBatch);
 
 	VkResult Result = VK_NOT_READY;
@@ -187,24 +185,11 @@ bool FVulkanOcclusionQueryPool::InternalTryGetResults(bool bWait)
 	return false;
 }
 
-void FVulkanOcclusionQueryPool::SetFence(FVulkanCommandBuffer* InCmdBuffer)
-{
-	check(InCmdBuffer);
-	CmdBuffer = InCmdBuffer;
-	FenceCounter = InCmdBuffer->GetFenceSignaledCounter();
-}
-
 void FVulkanOcclusionQueryPool::Reset(FVulkanCommandBuffer* InCmdBuffer, uint32 InFrameNumber)
 {
-/*
-	check(!InCmdBuffer || InCmdBuffer->GetFenceSignaledCounter() > FenceCounter);
-*/
 	//ensure(State == EState::Undefined || State == EState::RT_PostGetResults);
 	FMemory::Memzero(AcquiredIndices.GetData(), AcquiredIndices.GetAllocatedSize());
-/*
-	CmdBuffer = nullptr;
-	FenceCounter = UINT32_MAX;
-*/
+
 	NumUsedQueries = 0;
 	FrameNumber = InFrameNumber;
 /*
@@ -232,9 +217,6 @@ void FVulkanOcclusionQueryPool::Reset(FVulkanCommandBuffer* InCmdBuffer, uint32 
 void FVulkanCommandListContext::BeginOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer, uint32 NumQueriesInBatch)
 {
 	ensure(IsImmediate());
-/*
-	FScopeLock ScopeLock(&GOcclusionQueryCS);
-*/
 	checkf(!CurrentOcclusionQueryPool, TEXT("BeginOcclusionQueryBatch called without corresponding EndOcclusionQueryBatch!"));
 	CurrentOcclusionQueryPool = Device.AcquireOcclusionQueryPool(this, NumQueriesInBatch);
 	ensure(CmdBuffer->IsOutsideRenderPass());
@@ -346,12 +328,11 @@ void FVulkanDevice::ReleaseUnusedOcclusionQueryPools()
 	}
 }
 
-void FVulkanCommandListContext::EndOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer)
+void FVulkanCommandListContext::EndOcclusionQueryBatch()
 {
 	ensure(IsImmediate());
-	check(CmdBuffer);
 	checkf(CurrentOcclusionQueryPool, TEXT("EndOcclusionQueryBatch called without corresponding BeginOcclusionQueryBatch!"));
-	CurrentOcclusionQueryPool->EndBatch(CmdBuffer);
+	CurrentOcclusionQueryPool->EndBatch();
 	CurrentOcclusionQueryPool = nullptr;
 }
 
@@ -496,7 +477,7 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 			for (uint32 IssueIndex = 1; IssueIndex < Query->Pool->NumIssuedTimestamps; ++IssueIndex)
 			{
 				const FVulkanTimingQueryPool::FCmdBufferFence& StartQuerySyncPoint = Query->Pool->TimestampListHandles[TimestampIndex];
-				if (StartQuerySyncPoint.FenceCounter < StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
+				if (StartQuerySyncPoint.SyncPoint->IsComplete())
 				{
 					Query->Pool->ResultsBuffer->InvalidateMappedMemory();
 					const uint64* Data = Query->Pool->MappedPointer;
@@ -522,16 +503,11 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 				if (bBlocking)
 				{
 					const FVulkanTimingQueryPool::FCmdBufferFence& StartQuerySyncPoint = Query->Pool->TimestampListHandles[TimestampIndex];
-					bool bWaitForStart = StartQuerySyncPoint.FenceCounter == StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter();
-					if (bWaitForStart)
-					{
-						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-					}
 
 					// CPU wait for query results to be ready.
-					if (bWaitForStart && StartQuerySyncPoint.FenceCounter == StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
+					if (!StartQuerySyncPoint.SyncPoint->IsComplete())
 					{
-						WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
+						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(StartQuerySyncPoint.SyncPoint);
 					}
 				}
 
@@ -617,8 +593,7 @@ void FVulkanCommandListContext::RHIEndRenderQuery(FRHIRenderQuery* QueryRHI)
 		FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 		VulkanRHI::vkCmdWriteTimestamp(CommandBuffer.GetHandle(), QueryPipelineStage, Query->Pool->GetHandle(), QueryEndIndex);
 		CommandBuffer.AddPendingTimestampQuery(QueryEndIndex, 1, Query->Pool->GetHandle(), Query->Pool->ResultsBuffer->GetHandle(), true);
-		Query->Pool->TimestampListHandles[QueryEndIndex].CmdBuffer = &CommandBuffer;
-		Query->Pool->TimestampListHandles[QueryEndIndex].FenceCounter = CommandBuffer.GetFenceSignaledCounter();
+		Query->Pool->TimestampListHandles[QueryEndIndex].SyncPoint = GetContextSyncPoint();
 		Query->Pool->TimestampListHandles[QueryEndIndex].FrameCount = GetFrameCounter();
 		Query->Pool->NumIssuedTimestamps = FMath::Min<uint32>(Query->Pool->NumIssuedTimestamps + 1, Query->Pool->BufferSize);
 	}

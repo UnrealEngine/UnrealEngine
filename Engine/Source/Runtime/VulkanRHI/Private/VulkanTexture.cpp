@@ -126,7 +126,7 @@ void FVulkanTexture::InternalLockWrite(FVulkanContextCommon& Context, FVulkanTex
 		Barrier.Execute(CmdBuffer);
 	}
 
-	Surface->Device->GetStagingManager().ReleaseBuffer(CmdBuffer, StagingBuffer);
+	Surface->Device->GetStagingManager().ReleaseBuffer(&Context, StagingBuffer);
 }
 
 void FVulkanTexture::ErrorInvalidViewType() const

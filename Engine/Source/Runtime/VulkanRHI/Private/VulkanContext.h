@@ -61,7 +61,7 @@ public:
 
 		if (Payload.CommandBuffers.Num() == 0)
 		{
-			Payload.CommandBuffers.Add(PrepareNewCommandBuffer());
+			Payload.CommandBuffers.Add(PrepareNewCommandBuffer(true));
 		}
 
 		return *Payload.CommandBuffers.Last();
@@ -134,14 +134,36 @@ public:
 	FVulkanDevice& Device;
 	FVulkanQueue& Queue;
 
+	// Returns a sync point that will be triggered at the end of the current payload's accumulated work
+	FVulkanSyncPoint* AddSyncPoint()
+	{
+		FVulkanPayload& Payload = GetPayload(EPhase::Signal);
+		if (!Payload.SyncPoint.IsValid())
+		{
+			Payload.SyncPoint = CreateVulkanSyncPoint();
+		}
+		return Payload.SyncPoint;
+	}
+
+	// Returns a single sync point for the context that will be inserted when it is finalized
+	FVulkanSyncPoint* GetContextSyncPoint()
+	{
+		if (!ContextSyncPoint)
+		{
+			ContextSyncPoint = CreateVulkanSyncPoint();
+		}
+		return ContextSyncPoint;
+	}
+
 protected:
 	// Number of times EndFrame() has been called on this context
 	uint64 FrameCounter = 0;
 
 private:
-	FVulkanCommandBuffer* PrepareNewCommandBuffer();
+	FVulkanCommandBuffer* PrepareNewCommandBuffer(bool bTransferLayoutMgr);
 	FVulkanPayload* FlushResetQueryPools();
 	void NewPayload();
+	void EndPayload();
 
 	FVulkanCommandBufferPool Pool;
 	struct FQueryPoolReset
@@ -152,8 +174,9 @@ private:
 	TArray<FQueryPoolReset> PoolResets;
 
 	TArray<FVulkanPayload*> Payloads;
-
 	EPhase CurrentPhase = EPhase::Wait;
+
+	FVulkanSyncPointRef ContextSyncPoint;
 };
 
 
@@ -328,7 +351,7 @@ protected:
 	FVulkanCommandListContext* Immediate;
 
 	void BeginOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer, uint32 NumQueriesInBatch);
-	void EndOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer);
+	void EndOcclusionQueryBatch();
 
 	VulkanRHI::FTempBlockAllocator* TempBlockAllocator = nullptr;
 

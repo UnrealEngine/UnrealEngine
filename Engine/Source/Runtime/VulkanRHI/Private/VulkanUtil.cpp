@@ -141,8 +141,7 @@ void FVulkanGPUTiming::StartTiming(FVulkanCommandBuffer* CmdBuffer)
 		}
 
 		VulkanRHI::vkCmdWriteTimestamp(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Pool->GetHandle(), QueryStartIndex);
-		Pool->TimestampListHandles[QueryStartIndex].CmdBuffer = CmdBuffer;
-		Pool->TimestampListHandles[QueryStartIndex].FenceCounter = CmdBuffer->GetFenceSignaledCounter();
+		Pool->TimestampListHandles[QueryStartIndex].SyncPoint = Context->GetContextSyncPoint();
 		Pool->TimestampListHandles[QueryStartIndex].FrameCount = Context->GetFrameCounter();
 		Pool->TimestampListHandles[QueryStartIndex].Attempts = 0;
 		bIsTiming = true;
@@ -172,10 +171,8 @@ void FVulkanGPUTiming::EndTiming(FVulkanCommandBuffer* CmdBuffer)
 
 		VulkanRHI::vkCmdWriteTimestamp(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Pool->GetHandle(), QueryEndIndex);
 		CmdBuffer->AddPendingTimestampQuery(QueryStartIndex, 2, Pool->GetHandle(), Pool->ResultsBuffer->GetHandle(), false);
-		Pool->TimestampListHandles[QueryStartIndex].CmdBuffer = CmdBuffer;
-		Pool->TimestampListHandles[QueryStartIndex].FenceCounter = CmdBuffer->GetFenceSignaledCounter();
-		Pool->TimestampListHandles[QueryEndIndex].CmdBuffer = CmdBuffer;
-		Pool->TimestampListHandles[QueryEndIndex].FenceCounter = CmdBuffer->GetFenceSignaledCounter();
+		Pool->TimestampListHandles[QueryStartIndex].SyncPoint = Context->GetContextSyncPoint();
+		Pool->TimestampListHandles[QueryEndIndex].SyncPoint = Context->GetContextSyncPoint();
 		Pool->TimestampListHandles[QueryEndIndex].FrameCount = Context->GetFrameCounter();
 		Pool->TimestampListHandles[QueryEndIndex].Attempts = 0;
 		Pool->NumIssuedTimestamps = FMath::Min<uint32>(Pool->NumIssuedTimestamps + 1, Pool->BufferSize);
@@ -192,11 +189,7 @@ void FVulkanGPUTiming::DiscardExpiredQueries(bool bNeedSpace)
 	{
 		FVulkanTimingQueryPool::FCmdBufferFence& QuerySyncPoint = Pool->TimestampListHandles[QueryIndex];
 
-		if (!QuerySyncPoint.CmdBuffer)
-		{
-			return true;
-		}
-		if (QuerySyncPoint.FenceCounter < QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
+		if (QuerySyncPoint.SyncPoint->IsComplete())
 		{
 			const uint64 Availability = Pool->MappedPointer[QueryIndex * 2 + 1];
 			if (!Availability && (QuerySyncPoint.Attempts >= TIMING_QUERY_RETRIES))
@@ -214,10 +207,11 @@ void FVulkanGPUTiming::DiscardExpiredQueries(bool bNeedSpace)
 		{
 			// If the hold back for a query is the fence and the command buffer was submitted, take a shot at updating its status
 			FVulkanTimingQueryPool::FCmdBufferFence& QuerySyncPoint = Pool->TimestampListHandles[QueryIndex];
-			if ((QuerySyncPoint.FenceCounter >= QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter()) && QuerySyncPoint.CmdBuffer->IsSubmitted())
+			if (!QuerySyncPoint.SyncPoint->IsComplete())
 			{
-				FVulkanDynamicRHI::Get().WaitForCmdBuffer(QuerySyncPoint.CmdBuffer, 0.0f);
-				if (QuerySyncPoint.FenceCounter < QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
+				FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(nullptr);  // leave null, we don't want to force a wait on the SyncPoint
+
+				if (QuerySyncPoint.SyncPoint->IsComplete())
 				{
 					QueryExpired = CanBeDiscarded(QueryIndex);
 				}
@@ -256,15 +250,14 @@ void FVulkanGPUTiming::RefreshPendingQueries(FVulkanCommandBuffer& CmdBuffer)
 	{
 		FVulkanTimingQueryPool::FCmdBufferFence& QuerySyncPoint = Pool->TimestampListHandles[QueryIndex];
 
-		if (QuerySyncPoint.CmdBuffer && (QuerySyncPoint.FenceCounter < QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter()))
+		if (QuerySyncPoint.SyncPoint.IsValid() && QuerySyncPoint.SyncPoint->IsComplete())
 		{
 			Pool->ResultsBuffer->InvalidateMappedMemory();
 			const uint64 Availability = Pool->MappedPointer[QueryIndex * 2 + 1];
 
 			if (!Availability && (QuerySyncPoint.Attempts < TIMING_QUERY_RETRIES))
 			{
-				QuerySyncPoint.CmdBuffer = &CmdBuffer;
-				QuerySyncPoint.FenceCounter = CmdBuffer.GetFenceSignaledCounter();
+				// Keep the same QuerySyncPoint.SyncPoint
 				QuerySyncPoint.FrameCount = Context->GetFrameCounter();
 				++QuerySyncPoint.Attempts;
 
@@ -332,8 +325,7 @@ uint64 FVulkanGPUTiming::GetTiming(bool bGetCurrentResultsAndBlock)
 				}
 			}
 
-			if (EndQuerySyncPoint.FenceCounter < EndQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter() &&
-				StartQuerySyncPoint.FenceCounter < StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
+			if (EndQuerySyncPoint.SyncPoint->IsComplete() && StartQuerySyncPoint.SyncPoint->IsComplete())
 			{
 				Pool->ResultsBuffer->InvalidateMappedMemory();
 				StartTimeAvailability = Pool->MappedPointer[QueryStartIndex * 2 + 1];
@@ -364,22 +356,14 @@ uint64 FVulkanGPUTiming::GetTiming(bool bGetCurrentResultsAndBlock)
 				{
 					FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUQuery);
 
-					const bool bWaitForStart = StartQuerySyncPoint.FenceCounter >= StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter();
-					const bool bWaitForEnd = EndQuerySyncPoint.FenceCounter >= EndQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter();
-					if (bWaitForEnd || bWaitForStart)
-					{
-						// Need to submit the open command lists.
-						Device->SubmitCommandsAndFlushGPU();  // :todo-jn: deprecated
-					}
-
 					// CPU wait for query results to be ready.
-					if (bWaitForStart && StartQuerySyncPoint.FenceCounter >= StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
+					if (!StartQuerySyncPoint.SyncPoint->IsComplete())
 					{
-						FVulkanDynamicRHI::Get().WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
+						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(StartQuerySyncPoint.SyncPoint);
 					}
-					if (bWaitForEnd && EndQuerySyncPoint.FenceCounter >= EndQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
+					if (!EndQuerySyncPoint.SyncPoint->IsComplete())
 					{
-						FVulkanDynamicRHI::Get().WaitForCmdBuffer(EndQuerySyncPoint.CmdBuffer);
+						FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(EndQuerySyncPoint.SyncPoint);
 					}
 				}
 
@@ -755,20 +739,19 @@ void FVulkanDynamicRHI::RHIUnlockStagingBuffer(FRHIStagingBuffer* StagingBufferR
 
 void FVulkanGPUFence::Clear()
 {
-	CmdBuffer = nullptr;
-	FenceSignaledCounter = MAX_uint64;
+	SyncPoint = nullptr;
 }
 
 bool FVulkanGPUFence::Poll() const
 {
-	return (CmdBuffer && (FenceSignaledCounter < CmdBuffer->GetFenceSignaledCounter()));
+	return (SyncPoint.IsValid() && SyncPoint->IsComplete());
 }
 
 void FVulkanGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 {
 	if (!Poll())
 	{
-		FVulkanDynamicRHI::Get().WaitForCmdBuffer(CmdBuffer);
+		FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(SyncPoint);
 	}
 }
 

@@ -27,11 +27,13 @@ class FVulkanLayout;
 class FVulkanOcclusionQuery;
 struct FRHITransientHeapAllocation;
 struct FVulkanPendingBufferLock;
-
 class FVulkanView;
 class FVulkanViewableResource;
 class FVulkanShaderResourceView;
 class FVulkanUnorderedAccessView;
+
+using FVulkanSyncPoint = FGraphEvent;
+using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 
 namespace VulkanRHI
 {
@@ -842,11 +844,10 @@ public:
 		AllocatedQueries[Index] = nullptr;
 	}
 
-	inline void EndBatch(FVulkanCommandBuffer* InCmdBuffer)
+	void EndBatch()
 	{
 		ensure(State == EState::RHIT_PostBeginBatch);
 		State = EState::RHIT_PostEndBatch;
-		SetFence(InCmdBuffer);
 	}
 
 	bool CanBeReused();
@@ -888,10 +889,7 @@ protected:
 	TArray<FVulkanOcclusionQuery*> AllocatedQueries;
 	TArray<uint64> AcquiredIndices;
 	bool InternalTryGetResults(bool bWait);
-	void SetFence(FVulkanCommandBuffer* InCmdBuffer);
 
-	FVulkanCommandBuffer* CmdBuffer = nullptr;
-	uint64 FenceCounter = UINT64_MAX;
 	uint32 FrameNumber = UINT32_MAX;
 };
 
@@ -911,8 +909,7 @@ public:
 
 	struct FCmdBufferFence
 	{
-		FVulkanCommandBuffer* CmdBuffer;
-		uint64 FenceCounter;
+		FVulkanSyncPointRef SyncPoint;
 		uint64 FrameCount = UINT64_MAX;
 		uint32 Attempts = 0;
 	};
@@ -1261,8 +1258,7 @@ public:
 	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
 protected:
-	FVulkanCommandBuffer*	CmdBuffer = nullptr;
-	uint64				FenceSignaledCounter = MAX_uint64;
+	FVulkanSyncPointRef SyncPoint;
 
 	friend class FVulkanCommandListContext;
 };
