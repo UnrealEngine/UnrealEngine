@@ -29,8 +29,8 @@ class FViewExtension final : public FSceneViewExtensionBase
 		TUniquePtr<UE::Renderer::Private::IPathTracingSpatialTemporalDenoiser> SpatialTemporalDenoiserToSwap;
 
 		// Cached settings and CVar values
-		bool bPathTracingEnabled = false;
-		bool bDenoiserEnabled = true;
+		bool bIsActive = false;
+		int32 TimeoutCounter = 0;
 		EDenoiserRuntimeType RuntimeType;
 		FString RuntimeName;
 		FString AssetName;
