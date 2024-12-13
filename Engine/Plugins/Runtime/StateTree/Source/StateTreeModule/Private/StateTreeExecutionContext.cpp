@@ -4805,7 +4805,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		}
 		else if (NextState.Type == EStateTreeStateType::LinkedAsset)
 		{
-			if (NextLinkedStateAsset == nullptr)
+			if (NextLinkedStateAsset == nullptr || NextLinkedStateAsset->States.Num() == 0)
 			{
 				break;
 			}
