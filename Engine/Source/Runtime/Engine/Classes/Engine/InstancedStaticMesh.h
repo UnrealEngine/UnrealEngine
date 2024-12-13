@@ -539,7 +539,7 @@ protected:
 	float InstanceLODDistanceScale;
 
 #if RHI_RAYTRACING
-	ENGINE_API void SetupRayTracingDynamicInstances(int32 NumDynamicInstances, int32 LODIndex);
+	ENGINE_API void SetupRayTracingDynamicInstances(FRHICommandListBase& RHICmdList, int32 NumDynamicInstances, int32 LODIndex);
 
 	struct FRayTracingDynamicData
 	{

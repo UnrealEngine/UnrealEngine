@@ -1713,7 +1713,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 			}
 		}
 
-		SetupRayTracingDynamicInstances(SimulatedInstances, LODIndex);
+		SetupRayTracingDynamicInstances(Collector.GetRHICommandList(), SimulatedInstances, LODIndex);
 
 		ActiveInstances.AddZeroed(SimulatedInstances);
 
@@ -1951,7 +1951,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 }
 
 
-void FInstancedStaticMeshSceneProxy::SetupRayTracingDynamicInstances(int32 NumDynamicInstances, int32 LODIndex)
+void FInstancedStaticMeshSceneProxy::SetupRayTracingDynamicInstances(FRHICommandListBase& RHICmdList, int32 NumDynamicInstances, int32 LODIndex)
 {
 	if (NumDynamicInstances == RayTracingDynamicData.Num() && LODIndex == CachedRayTracingLODIndex)
 	{
@@ -1994,7 +1994,7 @@ void FInstancedStaticMeshSceneProxy::SetupRayTracingDynamicInstances(int32 NumDy
 		Initializer.bFastBuild = true;
 
 		DynamicData.DynamicGeometry.SetInitializer(MoveTemp(Initializer));
-		DynamicData.DynamicGeometry.InitResource(FRHICommandListImmediate::Get());
+		DynamicData.DynamicGeometry.InitResource(RHICmdList);
 	}
 }
 
