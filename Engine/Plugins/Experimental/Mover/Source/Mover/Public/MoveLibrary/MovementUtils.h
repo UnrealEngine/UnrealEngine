@@ -217,12 +217,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static bool IsAngularVelocityZero(const FRotator& AngularVelocity);
 
+	/**
+	 * Try to find an acceptable non-colliding location to place TestActor as close to possible to PlaceLocation. Expects PlaceLocation to be a valid location inside the level.
+	 * Returns true if a location without blocking collision is found, in which case PlaceLocation is overwritten with the new clear location.
+	 * Returns false if no suitable location could be found, in which case PlaceLocation is unmodified.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static bool FindTeleportSpot(const UMoverComponent* MoverComp, FVector& TestLocation, FRotator TestRotation);
+
+	/** @Return true if MoverComp's Actor would encroach at TestLocation on something that blocks it.  Sets OutProposedAdjustment that might result in an unblocked TestLocation. */
+	static bool TestEncroachment(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation, OUT FVector* OutProposedAdjustment=nullptr);
+
+
 	// Internal functions - not meant to be called outside of this library
 	
 	/** Internal function that other move functions use to perform all actual component movement and retrieve results
 	 *  Note: This function moves the character directly and should only be used if needed. Consider using something like TrySafeMoveUpdatedComponent.
 	 */
 	static bool TryMoveUpdatedComponent_Internal(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, EMoveComponentFlags MoveComponentFlags, FHitResult* OutHit, ETeleportType Teleport);
+
+	// Internal function for testing whether a Mover actor would encroach at a test location, and computes a proposed adjustment where they won't encrouch (if found).
+	static bool TestEncroachmentWithAdjustment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, OUT FVector& OutProposedAdjustment, const TArray<AActor*>& IgnoreActors);
 
 };
 

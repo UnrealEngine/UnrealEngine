@@ -3,7 +3,6 @@
 
 #include "DefaultMovementSet/InstantMovementEffects/BasicInstantMovementEffects.h"
 
-#include "Engine/World.h"
 #include "MoverComponent.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
@@ -96,10 +95,7 @@ bool FAsyncTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& Apply
 	FVector TeleportLocation = TargetLocation;
 	const FRotator TeleportRotation = bUseActorRotation ? ApplyEffectParams.UpdatedComponent->GetComponentRotation() : TargetRotation;
 
-	if (UWorld* World = ApplyEffectParams.UpdatedComponent->GetWorld())
-	{
-		World->FindTeleportSpot(ApplyEffectParams.UpdatedComponent->GetOwner(), OUT TeleportLocation, TeleportRotation);
-	}
+	UMovementUtils::FindTeleportSpot(ApplyEffectParams.MoverComp, OUT TeleportLocation, TeleportRotation);
 
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 
