@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Algo/ForEach.h"
 #include "Async/Mutex.h"
+#include "Containers/MpscQueue.h"
 #include "EventLoop/IEventLoop.h"
 #include "EventLoop/EventLoopTimer.h"
 #include "EventLoop/IEventLoopIOManager.h"
@@ -71,7 +72,7 @@ class TEventLoop final : public IEventLoop
 private:
 	IOManagerType IOManager;
 	TTimerManager<typename Traits::FTimerManagerTraits> TimerManager;
-	TQueue<FAsyncTask, EQueueMode::Mpsc> AsyncTasks;
+	TMpscQueue<FAsyncTask> AsyncTasks;
 	TArray<FOnShutdownComplete> ShutdownRequests;
 	FTimespan LoopTime;
 	TAtomic<uint32> EventLoopThreadId;
