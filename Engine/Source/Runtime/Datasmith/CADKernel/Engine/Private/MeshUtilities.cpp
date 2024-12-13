@@ -12,7 +12,7 @@
 
 namespace UE::CADKernel
 {
-	void ApplyExtractionContext(const FMeshExtractionContext& Context, FMeshDescription& MeshInOut)
+	void FCADKernelUtilities::ApplyExtractionContext(const FMeshExtractionContext& Context, FMeshDescription& MeshInOut)
 	{
 		using namespace MeshUtilities;
 
@@ -20,13 +20,20 @@ namespace UE::CADKernel
 		MeshWrapper->Complete();
 	}
 
-	void ApplyExtractionContext(const FMeshExtractionContext& Context, UE::Geometry::FDynamicMesh3& MeshInOut)
+	void FCADKernelUtilities::ApplyExtractionContext(const FMeshExtractionContext& Context, UE::Geometry::FDynamicMesh3& MeshInOut)
 	{
 		using namespace MeshUtilities;
 
 		TSharedPtr<FMeshWrapperAbstract> MeshWrapper = FMeshWrapperAbstract::MakeWrapper(Context, MeshInOut);
 		MeshWrapper->Complete();
 	}
+
+	void FCADKernelUtilities::RegisterAttributes(FMeshDescription& MeshInOut, bool bKeepExistingAttribute)
+	{
+		MeshUtilities::FCADKernelStaticMeshAttributes Attributes(MeshInOut);
+		Attributes.Register(bKeepExistingAttribute);
+	}
+
 
 	namespace MeshUtilities
 	{

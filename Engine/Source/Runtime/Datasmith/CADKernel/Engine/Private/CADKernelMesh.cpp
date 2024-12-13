@@ -34,14 +34,6 @@ namespace UE::CADKernel::Private
 			, MeshWrapper(InMeshWrapper)
 		{}
 
-		uint32 GetMaterialID(const FTopologicalFace& Face)
-		{
-			const uint32 Prefix = Face.GetMaterialId() != 0 ? PointerHash(TEXT("Material")) : PointerHash(TEXT("Color"));
-			const int32 MaterialID = Face.GetMaterialId() != 0 ? Face.GetMaterialId() : Face.GetColorId();
-
-			return HashCombine(Prefix, MaterialID);
-		}
-
 		void AddTrianglesFromFaceMesh(const FFaceMesh& FaceMesh)
 		{
 			const FTopologicalFace& Face = static_cast<const FTopologicalFace&>(FaceMesh.GetGeometricEntity());
@@ -52,7 +44,7 @@ namespace UE::CADKernel::Private
 				return;
 			}
 
-			const uint32 MaterialID = GetMaterialID(Face);
+			const uint32 MaterialID = Face.GetColorId();
 
 			const TArray<int32>& TriangleVertexIndices = FaceMesh.TrianglesVerticesIndex;
 

@@ -7,38 +7,9 @@
 
 #include "MeshDescription.h"
 #include "NaniteDefinitions.h"
-#include "StaticMeshAttributes.h"
 
 namespace UE::CADKernel::MeshUtilities
 {
-	class FCADKernelStaticMeshAttributes : public FStaticMeshAttributes
-	{
-	public:
-
-		explicit FCADKernelStaticMeshAttributes(FMeshDescription& InMeshDescription) : FStaticMeshAttributes(InMeshDescription) {}
-
-		virtual void Register(bool bKeepExistingAttribute = false) override;
-
-		bool IsValid() const
-		{
-			return GetVertexInstanceNormals().IsValid() &&
-				GetVertexInstanceTangents().IsValid() &&
-				GetVertexInstanceBinormalSigns().IsValid() &&
-				GetVertexInstanceColors().IsValid() &&
-				GetVertexInstanceUVs().IsValid() &&
-				GetPolygonGroupMaterialSlotNames().IsValid() &&
-				GetPolygonGroups().IsValid();
-		}
-
-		/**
-		 * Enable per-triangle integer attribute named PolyTriGroups (see ExtendedMeshAttribute::PolyTriGroups)
-		 * This integer defines the identifier of the PolyTriGroup containing the triangle.
-		 * In case of mesh coming from a CAD file, a PolyTriGroup is associated to a CAD topological face
-		 */
-		TPolygonAttributesRef<int32> GetPolygonGroups();
-		TPolygonAttributesConstRef<int32> GetPolygonGroups() const;
-	};
-
 	class FMeshDescriptionWrapper : public FMeshWrapperAbstract
 	{
 	public:

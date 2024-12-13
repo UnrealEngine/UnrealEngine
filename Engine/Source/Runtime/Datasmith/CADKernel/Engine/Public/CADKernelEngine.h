@@ -39,6 +39,7 @@ namespace UE::CADKernel
 	struct FTessellationContext : public FMeshExtractionContext
 	{
 		FCADKernelTessellationSettings TessellationSettings;
+		FTessellationContext() {};
 		FTessellationContext(const FCADKernelModelParameters& ModelParams, const FCADKernelMeshParameters& MeshParams, const FCADKernelRetessellationSettings& Settings);
 	};
 
@@ -52,6 +53,8 @@ namespace UE::CADKernel
 		/* Note: Meshes are expected to be in their native coordinates system and unit */
 		static void CADKERNELENGINE_API ApplyExtractionContext(const FMeshExtractionContext& Context, FMeshDescription& MeshInOut);
 		static void CADKERNELENGINE_API ApplyExtractionContext(const FMeshExtractionContext& Context, UE::Geometry::FDynamicMesh3& MeshInOut);
+		// Set the proper attributes for FMeshDescription created from CAD data.
+		static void CADKERNELENGINE_API RegisterAttributes(FMeshDescription& MeshInOut, bool bKeepExistingAttribute = false);
 	};
 
 	class FTechSoftLibrary
