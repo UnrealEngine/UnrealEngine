@@ -967,7 +967,7 @@ class FMappedFileHandleWindows final : public IMappedFileHandle
 	HANDLE Handle;
 	HANDLE MappingHandle;
 	FString DebugFilename;
-	int32 NumOutstandingRegions;
+	std::atomic<int32> NumOutstandingRegions;
 public:
 	FMappedFileHandleWindows(HANDLE InHandle, HANDLE InMappingHandle, int64 Size, const TCHAR* InDebugFilename)
 		: IMappedFileHandle(Size)
@@ -981,7 +981,18 @@ public:
 	}
 	~FMappedFileHandleWindows()
 	{
-		check(!NumOutstandingRegions); // can't delete the file before you delete all outstanding regions
+		// can't delete the file before you delete all outstanding regions
+		UE_CLOG(
+				NumOutstandingRegions.load(std::memory_order_relaxed),
+				LogHAL,
+#if UE_BUILD_SHIPPING
+				Error,
+#else
+				Fatal,
+#endif
+				TEXT("Cleaning mapped file with alive mapped regions: %s"),
+				*Filename);
+
 		CloseHandle(MappingHandle);
 		TRACE_PLATFORMFILE_BEGIN_CLOSE(Handle);
 		BOOL CloseResult = CloseHandle(Handle);
@@ -1024,14 +1035,14 @@ public:
 		}
 		const uint8* MapPtr = AlignedMapPtr + Offset - AlignedOffset;
 		FMappedFileRegionWindows* Result = new FMappedFileRegionWindows(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, DebugFilename, Offset, this);
-		NumOutstandingRegions++;
+		NumOutstandingRegions.fetch_add(1, std::memory_order_relaxed);
 		return Result;
 	}
 
 	void UnMap(FMappedFileRegionWindows* Region)
 	{
-		check(NumOutstandingRegions > 0);
-		NumOutstandingRegions--;
+		int32 OldNumOutstandingRegions = NumOutstandingRegions.fetch_sub(1, std::memory_order_relaxed);
+		check(OldNumOutstandingRegions > 0);
 	}
 };
 

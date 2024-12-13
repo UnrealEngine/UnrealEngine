@@ -598,7 +598,7 @@ public:
 	{
 		LLM_PLATFORM_SCOPE(ELLMTag::PlatformMMIO);
 		
-		int32 OldNumOutstandingRegions = NumOutstandingRegions.fetch_sub(1, std::memory_order_acq_rel);
+		int32 OldNumOutstandingRegions = NumOutstandingRegions.fetch_sub(1, std::memory_order_relaxed);
 		check(OldNumOutstandingRegions > 0);	
 		
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)Region->AlignedPtr));
