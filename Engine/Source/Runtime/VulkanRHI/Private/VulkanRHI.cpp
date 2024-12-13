@@ -856,8 +856,19 @@ void FVulkanDynamicRHI::InitInstance()
 		// Use this compatibility mode avoid known issues at launch time with latest drivers at the time of release 5.5.  This will:
 		// - disable inline ray tracing and use ray tracing pipelines everywhere (instead of a mix of both)
 		// - disable mesh shaders until issues can be resolved (holes in Nanite meshes)
-		// - force llvm compiler backend on Linux (see VulkanLinuxPlatform.cpp) to circumvent raytracing pipeline compilation crash
+		// - disable ray tracing for RADV driver prior to version 25 in Linux (raytracing pipeline compilation crash)
+
+		// :todo-jn: to be removed when the official minimum RADV version is set to 25.0.0 in BaseHardware.ini
 		const bool bUseAMDCompatibilityMode = GVulkanAMDCompatibilityMode && (Device->GetVendorId() == EGpuVendorId::Amd);
+		if (GVulkanAMDCompatibilityMode && 
+			(Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_MESA_RADV) &&
+			(Props.driverVersion < VK_MAKE_VERSION(25, 0, 0)))
+		{
+			GRHISupportsRayTracing = false;
+			GRHISupportsRayTracingShaders = false;
+			GRHISupportsInlineRayTracing = false;
+			UE_LOG(LogVulkanRHI, Warning, TEXT("Using MESA RADV version prior to 25.X, ray tracing disabled."));
+		}
 
 		if (GRHISupportsRayTracing)
 		{
@@ -877,6 +888,7 @@ void FVulkanDynamicRHI::InitInstance()
 			// Loose parameters are always placed in the shader record after the FVulkanHitGroupSystemParameters in Vulkan (see VulkanRayTracing.h and VulkanCommon.ush)
 			GRHIGlobals.RayTracing.SupportsLooseParamsInShaderRecord = true;
 		}
+
 #if VULKAN_ENABLE_DUMP_LAYER
 		// Disable RHI thread by default if the dump layer is enabled
 		GRHISupportsRHIThread = false;
