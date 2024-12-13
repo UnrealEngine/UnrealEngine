@@ -7985,14 +7985,10 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Queue up job that validates function attributes
-        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefVst, Function, FunctionDefinitionAst, Effects]()
+        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefVst, Function, FunctionDefinitionAst, Effects]
         {
             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
             DetectIncorrectOverrideAttribute(*Function);
-            DetectInaccessibleTypeDependencies(
-                *Function,
-                Function->_Signature.GetFunctionType(),
-                Function->GetDefineeAst()->GetMappedVstNode());
 
             // Check dependency on task class if async
             if (Effects[EEffect::suspends])
@@ -8011,6 +8007,24 @@ private:
                 }
             }
         });
+
+        {
+            // Queue up job that validates function dependency accessibility.
+            // This must occur late to ensure constructor function types are
+            // accurate (and not just bottom/top).
+            using VerseFN::UploadedAtFNVersion::DetectInaccessibleTypeDependenciesLate;
+            uint32_t UploadedAtFNVersion = _Context._Package->_UploadedAtFNVersion;
+            EDeferredPri DeferredPri = DetectInaccessibleTypeDependenciesLate(UploadedAtFNVersion)?
+                Deferred_FinalValidation :
+                Deferred_ValidateAttributes;
+            EnqueueDeferredTask(DeferredPri, [this, Function]
+            {
+                DetectInaccessibleTypeDependencies(
+                    *Function,
+                    Function->_Signature.GetFunctionType(),
+                    Function->GetDefineeAst()->GetMappedVstNode());
+            });
+        }
 
         if (Function->GetBodyAst())
         {
