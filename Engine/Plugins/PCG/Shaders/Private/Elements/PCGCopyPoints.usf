@@ -149,7 +149,7 @@ void Main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 
 	if (RotationInheritance == COPY_POINTS_INHERITANCE_MODE_Relative)
 	{
-	  OutRotation = QuatMultiply(SourceRotation, TargetRotation);
+	  OutRotation = QuatMultiply(TargetRotation, SourceRotation);
 	}
 	else if (RotationInheritance == COPY_POINTS_INHERITANCE_MODE_Source)
 	{
