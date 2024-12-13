@@ -434,9 +434,13 @@ void UNiagaraNodeFunctionCall::AllocateDefaultPins()
 		TArray<FNiagaraVariable> SwitchNodeInputs = Graph->FindStaticSwitchInputs();
 		for (FNiagaraVariable& Input : SwitchNodeInputs)
 		{
-			if (ensureMsgf(Input.IsValid(), TEXT("Static switch input %s on function call node %s is invalid"), *Input.GetName().ToString(), *GetPathName()))
+			if (Input.IsValid())
 			{
 				AddStaticSwitchInputPin(Input);
+			}
+			else
+			{
+				UE_LOG(LogNiagaraEditor, Warning, TEXT("Static switch input %s on function call node %s is invalid"), *Input.GetName().ToString(), *GetPathName());
 			}
 		}
 
