@@ -342,7 +342,7 @@ public:
 	inline int32 GetNumRefs() const { return NumRefs.load(std::memory_order_relaxed); }
 
 	// FRenderResource interface.
-	RENDERCORE_API virtual void ReleaseRHI();
+	RENDERCORE_API virtual void ReleaseRHI() override;
 
 	inline int32 GetNumShaders() const
 	{
