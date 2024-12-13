@@ -18,6 +18,8 @@
 
 #include "Interfaces/IMainFrameModule.h"
 #include "DesktopPlatformModule.h"
+#include "LevelEditor.h"
+#include "LevelEditorActions.h"
 #include "NewLevelDialogModule.h"
 
 #include "StreamingLevels/StreamingLevelCustomization.h"
@@ -394,6 +396,17 @@ void FStreamingLevelCollectionModel::CustomizeFileMainMenu(FMenuBuilder& InMenuB
 		InMenuBuilder.AddMenuEntry( Commands.World_AddExistingLevel );
 		InMenuBuilder.AddMenuEntry( Commands.World_AddSelectedActorsToNewLevel );
 		InMenuBuilder.AddMenuEntry( Commands.World_MergeSelectedLevels );
+	}
+	InMenuBuilder.EndSection();
+
+	InMenuBuilder.BeginSection("Options", LOCTEXT("OptionsLabel", "Options"));
+	{
+		FLevelEditorModule& LevelEditorModule = FModuleManager::Get().LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+		TSharedRef<FUICommandList> GlobalLevelCommandList = LevelEditorModule.GetGlobalLevelEditorActions();
+		InMenuBuilder.PushCommandList(GlobalLevelCommandList);
+
+		InMenuBuilder.AddMenuEntry(FLevelEditorCommands::Get().OnlyLoadVisibleInPIE);
+		InMenuBuilder.AddMenuEntry(FLevelEditorCommands::Get().LevelStreamingVolumePrevis);
 	}
 	InMenuBuilder.EndSection();
 }
