@@ -344,6 +344,8 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				{
 					CurrentMode->DoSimulationTick(SimTickParams, OutputState);
 				}
+
+				OutputState.MovementEndState.RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
 			}
 
 			QueueNextMode(OutputState.MovementEndState.NextModeName);
