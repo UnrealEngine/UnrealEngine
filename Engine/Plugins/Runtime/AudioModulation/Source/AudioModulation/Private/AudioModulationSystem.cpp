@@ -51,6 +51,51 @@ UE_TRACE_EVENT_BEGIN(Audio, ControlBusDeactivate)
 	UE_TRACE_EVENT_FIELD(uint32, ControlBusId)
 	UE_TRACE_EVENT_FIELD(double, Timestamp)
 UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, BusMixRegisterBus)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SourceId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, ModulatingSourceId)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, BusName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, BusMixActivate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SourceId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, BusMixUpdate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SourceId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32[], BusIds)
+	UE_TRACE_EVENT_FIELD(float[], BusValues)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, GeneratorUpdate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SourceId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32[], BusIds)
+	UE_TRACE_EVENT_FIELD(float, GeneratorValue)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, BusFinalValuesUpdate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SourceId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32[], BusIds)
+	UE_TRACE_EVENT_FIELD(float[], BusValues)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, ModulatingSourceDeactivate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SourceId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_END()
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 namespace AudioModulation
@@ -124,6 +169,24 @@ namespace AudioModulation
 			}
 
 			ManuallyActivatedBusMixes.Add(MoveTemp(BusMixHandle));
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			for (const FModulatorBusMixStageSettings& StageSetting : Settings.Stages)
+			{
+				UE_TRACE_LOG(Audio, BusMixRegisterBus, AudioChannel)
+					<< BusMixRegisterBus.DeviceId(AudioDeviceId)
+					<< BusMixRegisterBus.SourceId(StageSetting.BusSettings.GetId())
+					<< BusMixRegisterBus.Timestamp(FPlatformTime::Cycles64())
+					<< BusMixRegisterBus.ModulatingSourceId(Settings.GetId())
+					<< BusMixRegisterBus.BusName(*(StageSetting.BusSettings.GetName().ToString()));
+			}
+
+			UE_TRACE_LOG(Audio, BusMixActivate, AudioChannel)
+				<< BusMixActivate.DeviceId(AudioDeviceId)
+				<< BusMixActivate.SourceId(Settings.GetId())
+				<< BusMixActivate.Timestamp(FPlatformTime::Cycles64())
+				<< BusMixActivate.Name(*Settings.GetName().ToString());
+#endif
 		});
 	}
 
@@ -200,6 +263,13 @@ namespace AudioModulation
 			{
 				FModulatorBusMixProxy& MixProxy = MixHandle.FindProxy();
 				MixProxy.SetStopping();
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)
+					<< ModulatingSourceDeactivate.DeviceId(AudioDeviceId)
+					<< ModulatingSourceDeactivate.SourceId(BusMixId)
+					<< ModulatingSourceDeactivate.Timestamp(FPlatformTime::Cycles64());
+#endif
 			}
 		});
 	}
@@ -212,9 +282,16 @@ namespace AudioModulation
 
 		RunCommandOnProcessingThread([this]()
 		{
-			for (TPair<FBusMixId, FModulatorBusMixProxy>& Pair : RefProxies.BusMixes)
+			for (auto& [BusMixId, MixProxy] : RefProxies.BusMixes)
 			{
-				Pair.Value.SetStopping();
+				MixProxy.SetStopping();
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)
+					<< ModulatingSourceDeactivate.DeviceId(AudioDeviceId)
+					<< ModulatingSourceDeactivate.SourceId(BusMixId)
+					<< ModulatingSourceDeactivate.Timestamp(FPlatformTime::Cycles64());
+#endif
 			}
 		});
 	}
@@ -569,16 +646,82 @@ namespace AudioModulation
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
-			for (TPair<FBusId, FControlBusProxy>& Pair : RefProxies.Buses)
+			TMap<FGeneratorId, TSet<FBusId>> GeneratorIdToBusIdsMap;
+			TArray<FBusId, TInlineAllocator<32>> BusIdsFinalValues;
+			TArray<float, TInlineAllocator<32>> BusFinalValues;
+
+			const int32 NumBuses = RefProxies.Buses.Num();
+			BusIdsFinalValues.Reserve(NumBuses);
+			BusFinalValues.Reserve(NumBuses);
+
+			// Control Bus message trace
+			for (const auto& [BusId, ControlBusProxy] : RefProxies.Buses)
 			{
 				UE_TRACE_LOG(Audio, ControlBusUpdate, AudioChannel)
 					<< ControlBusUpdate.DeviceId(static_cast<uint32>(AudioDeviceId))
-					<< ControlBusUpdate.ControlBusId(static_cast<uint32>(Pair.Key))
+					<< ControlBusUpdate.ControlBusId(static_cast<uint32>(BusId))
 					<< ControlBusUpdate.Timestamp(FPlatformTime::Cycles64())
-					<< ControlBusUpdate.Name(*(Pair.Value.GetName().ToString()))
-					<< ControlBusUpdate.ParamName(*(Pair.Value.GetParameterName().ToString()))
-					<< ControlBusUpdate.Value(Pair.Value.GetValue());
+					<< ControlBusUpdate.Name(*(ControlBusProxy.GetName().ToString()))
+					<< ControlBusUpdate.ParamName(*(ControlBusProxy.GetParameterName().ToString()))
+					<< ControlBusUpdate.Value(ControlBusProxy.GetValue());
+
+				// Collect the final value of this control bus
+				BusIdsFinalValues.Emplace(BusId);
+				BusFinalValues.Emplace(ControlBusProxy.GetValue());
+
+				// Collect generators set in this control bus
+				for (const FGeneratorHandle& GeneratorHandle : ControlBusProxy.GetGeneratorHandles())
+				{
+					GeneratorIdToBusIdsMap.FindOrAdd(GeneratorHandle.GetId()).Emplace(BusId);
+				}
 			}
+
+			// Control Bus Mix message trace
+			for (const auto& [BusMixId, BusMixProxy] : RefProxies.BusMixes)
+			{
+				const int32 NumStages = BusMixProxy.Stages.Num();
+
+				TArray<FBusId, TInlineAllocator<32>> BusIds;
+				TArray<float,  TInlineAllocator<32>> BusMixCurrentValues;
+
+				BusIds.Reserve(NumStages);
+				BusMixCurrentValues.Reserve(NumStages);
+
+				for (const auto& [BusId, BusMixStageProxy] : BusMixProxy.Stages)
+				{
+					BusIds.Emplace(BusId);
+					BusMixCurrentValues.Emplace(BusMixStageProxy.Value.GetCurrentValue());
+				}
+
+				UE_TRACE_LOG(Audio, BusMixUpdate, AudioChannel)
+					<< BusMixUpdate.DeviceId(AudioDeviceId)
+					<< BusMixUpdate.SourceId(BusMixId)
+					<< BusMixUpdate.Timestamp(FPlatformTime::Cycles64())
+					<< BusMixUpdate.BusIds(BusIds.GetData(), BusIds.Num())
+					<< BusMixUpdate.BusValues(BusMixCurrentValues.GetData(), BusMixCurrentValues.Num());
+			}
+
+			// Generator message trace
+			for (const auto& [GeneratorId, BusIds] : GeneratorIdToBusIdsMap)
+			{
+				if (const FModulatorGeneratorProxy* FoundGeneratorProxyPtr = RefProxies.Generators.Find(GeneratorId))
+				{
+					UE_TRACE_LOG(Audio, GeneratorUpdate, AudioChannel)
+						<< GeneratorUpdate.DeviceId(AudioDeviceId)
+						<< GeneratorUpdate.SourceId(GeneratorId)
+						<< GeneratorUpdate.Timestamp(FPlatformTime::Cycles64())
+						<< GeneratorUpdate.BusIds(BusIds.Array().GetData(), BusIds.Num())
+						<< GeneratorUpdate.GeneratorValue(FoundGeneratorProxyPtr->GetValue());
+				}
+			}
+
+			// Bus Final values message trace
+			UE_TRACE_LOG(Audio, BusFinalValuesUpdate, AudioChannel)
+				<< BusFinalValuesUpdate.DeviceId(AudioDeviceId)
+				<< BusFinalValuesUpdate.SourceId(INDEX_NONE)
+				<< BusFinalValuesUpdate.Timestamp(FPlatformTime::Cycles64())
+				<< BusFinalValuesUpdate.BusIds(BusIdsFinalValues.GetData(), BusIdsFinalValues.Num())
+				<< BusFinalValuesUpdate.BusValues(BusFinalValues.GetData(), BusFinalValues.Num());
 		}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -802,6 +945,12 @@ namespace AudioModulation
 			FGeneratorHandle GeneratorHandle = FGeneratorHandle::Get(static_cast<FGeneratorId>(ModId), RefProxies.Generators);
 			if (UnregisterModulator<FGeneratorHandle>(GeneratorHandle, RefModulators.GeneratorMap, HandleId))
 			{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)
+					<< ModulatingSourceDeactivate.DeviceId(AudioDeviceId)
+					<< ModulatingSourceDeactivate.SourceId(ModId)
+					<< ModulatingSourceDeactivate.Timestamp(FPlatformTime::Cycles64());
+#endif
 				return;
 			}
 		});
