@@ -17,6 +17,7 @@
 #include "IAudioModulation.h"
 #include "ICurveEditorModule.h"
 #include "Insights/Views/ControlBusDashboardViewFactory.h"
+#include "Insights/Views/ModulationMatrixDashboardViewFactory.h"
 #include "Internationalization/Internationalization.h"
 #include "Layouts/SoundControlBusMixStageLayout.h"
 #include "Layouts/SoundControlModulationPatchLayout.h"
@@ -65,6 +66,7 @@ namespace
 			{
 				IAudioInsightsEditorModule& InsightsEditorModule = IAudioInsightsEditorModule::GetChecked();
 				InsightsEditorModule.RegisterDashboardViewFactory(MakeShared<AudioModulationEditor::FControlBusDashboardViewFactory>());
+				InsightsEditorModule.RegisterDashboardViewFactory(MakeShared<AudioModulationEditor::FModulationMatrixDashboardViewFactory>());
 
 				bIsModulationRegisteredInAudioInsights = true;
 			}
@@ -79,6 +81,7 @@ namespace
 			{
 				IAudioInsightsEditorModule& InsightsEditorModule = IAudioInsightsEditorModule::GetChecked();
 				InsightsEditorModule.UnregisterDashboardViewFactory("ControlBuses");
+				InsightsEditorModule.UnregisterDashboardViewFactory("ModulationMatrix");
 
 				bIsModulationRegisteredInAudioInsights = false;
 			}
