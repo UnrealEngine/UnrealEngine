@@ -357,11 +357,13 @@ namespace AudioModulationEditor
 					continue;
 				}
 
-				if (SelectedModulatingSourceTypeEnum != EModulatingSourceComboboxSelection::All &&
-					(SelectedModulatingSourceTypeEnum == EModulatingSourceComboboxSelection::BusMixes   && ModulationMatrixEntry.EntryType != EModulationMatrixEntryType::BusMix) ||
-					(SelectedModulatingSourceTypeEnum == EModulatingSourceComboboxSelection::Generators && ModulationMatrixEntry.EntryType != EModulationMatrixEntryType::Generator))
+				if (SelectedModulatingSourceTypeEnum != EModulatingSourceComboboxSelection::All)
 				{
-					EntriesToFilterOut.Emplace(Entry);
+					if ((SelectedModulatingSourceTypeEnum == EModulatingSourceComboboxSelection::BusMixes   && ModulationMatrixEntry.EntryType != EModulationMatrixEntryType::BusMix) ||
+						(SelectedModulatingSourceTypeEnum == EModulatingSourceComboboxSelection::Generators && ModulationMatrixEntry.EntryType != EModulationMatrixEntryType::Generator))
+					{
+						EntriesToFilterOut.Emplace(Entry);
+					}
 				}
 			}
 		}
