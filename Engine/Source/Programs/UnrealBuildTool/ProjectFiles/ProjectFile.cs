@@ -157,6 +157,15 @@ namespace UnrealBuildTool
 		public readonly List<Project> ProjectTargets = new List<Project>();
 
 		/// <summary>
+		/// Checks if a file is already contained
+		/// </summary>
+		/// <param name="File">Files to check</param>
+		public bool Contains(FileReference File)
+		{
+			return SourceFileMap.ContainsKey(File);
+		}
+
+		/// <summary>
 		/// Adds a list of files to this project, ignoring dupes
 		/// </summary>
 		/// <param name="FilesToAdd">Files to add</param>
