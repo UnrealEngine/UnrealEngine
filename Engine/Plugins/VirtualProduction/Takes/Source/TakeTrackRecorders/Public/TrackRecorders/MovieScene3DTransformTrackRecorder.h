@@ -40,6 +40,8 @@ public:
 };
 
 /** Structure used to buffer up transform keys. Keys are inserted into tracks in FinalizeTrack() */
+namespace UE::TrackRecorders
+{
 struct FBufferedTransformKeys
 {
 
@@ -273,6 +275,7 @@ struct FBufferedTransformKeys
 		}
 	}
 };
+}; // namespace UE::TrackRecorders
 
 UCLASS(BlueprintType)
 class TAKETRACKRECORDERS_API UMovieScene3DTransformTrackRecorder : public UMovieSceneTrackRecorder
@@ -312,7 +315,7 @@ private:
 	TWeakObjectPtr<UMovieScene3DTransformSection> MovieSceneSection;
 
 	/** Buffer of transform keys. Keys are inserted into tracks in FinalizeTrack() */
-	FBufferedTransformKeys BufferedTransforms;
+	UE::TrackRecorders::FBufferedTransformKeys BufferedTransforms;
 
 	/** The default transform this recording starts with */
 	TOptional<FTransform> DefaultTransform;
