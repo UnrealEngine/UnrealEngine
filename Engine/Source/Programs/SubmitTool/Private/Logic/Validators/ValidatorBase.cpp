@@ -405,7 +405,7 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 
 		if(bIncluded && (!Definition->RequireFileInHierarchy.IsEmpty() || !Definition->ExcludeWhenFileInHierarchy.IsEmpty()))
 		{
-			bIncluded = false;
+			bIncluded = Definition->RequireFileInHierarchy.IsEmpty();
 			FString CurrentDir = FPaths::GetPath(Filename);
 
 			while (!CurrentDir.IsEmpty() && IFileManager::Get().DirectoryExists(*CurrentDir))
