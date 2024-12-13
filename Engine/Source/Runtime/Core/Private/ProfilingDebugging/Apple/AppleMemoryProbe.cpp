@@ -10,6 +10,8 @@
 
 #include <Containers/Set.h>
 #include <mach/mach.h>
+#include <sys/types.h>
+#include <sys/mman.h>
 
 extern bool MemoryTrace_IsActive();
 
