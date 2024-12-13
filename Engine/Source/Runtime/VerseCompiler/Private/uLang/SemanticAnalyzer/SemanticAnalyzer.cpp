@@ -12306,7 +12306,7 @@ private:
                 AppendGlitch(Invocation,
                     EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("Dynamic cast must be to a type, instead got: %s.", NegativeType->AsCode().AsCString()));
-                return nullptr;
+                return ReplaceMapping(Invocation, TSRef<CExprError>::New());
             }
 
             // Unwrap CTypeVariables
