@@ -14,8 +14,6 @@
 
 DEFINE_LOG_CATEGORY(LogMassSim);
 
-UMassSimulationSubsystem::FOnSimulationStarted UMassSimulationSubsystem::OnSimulationStarted;
-
 namespace UE::Mass::Simulation
 {
 	bool bDoEntityCompaction = true;
