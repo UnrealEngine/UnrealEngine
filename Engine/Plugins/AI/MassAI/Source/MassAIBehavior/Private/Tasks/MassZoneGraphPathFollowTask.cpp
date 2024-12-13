@@ -110,6 +110,9 @@ EStateTreeRunStatus FMassZoneGraphPathFollowTask::EnterState(FStateTreeExecution
 	
 	if (TargetLocation->LaneHandle != LaneLocation.LaneHandle)
 	{
+		// @todo: Verbosity of this message was downgraded from 'Error' to 'Log' until we have time to investigate.
+		// MASSBEHAVIOR_LOG now outputs to the debug log in addition to the visual logger and some sample
+		// projects (e.g., CitySample) might spam.
 		MASSBEHAVIOR_LOG(Log, TEXT("Target is not on current lane, target lane is %s expected %s."), *TargetLocation->LaneHandle.ToString(), *LaneLocation.LaneHandle.ToString());
 		return EStateTreeRunStatus::Failed;
 	}
