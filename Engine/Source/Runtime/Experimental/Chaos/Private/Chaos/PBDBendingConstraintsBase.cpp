@@ -9,7 +9,7 @@
 bool bChaos_Bending_ISPC_Enabled = CHAOS_BENDING_ISPC_ENABLED_DEFAULT;
 FAutoConsoleVariableRef CVarChaosBendingISPCEnabled(TEXT("p.Chaos.Bending.ISPC"), bChaos_Bending_ISPC_Enabled, TEXT("Whether to use ISPC optimizations in Bending constraints"));
 
-bool bChaos_Bending_ISPCUseHWGather = false;
+bool bChaos_Bending_ISPCUseHWGather = USE_ISPC_UNOPTIMIZED_VECTORGATHER_DEFAULT;
 FAutoConsoleVariableRef CVarChaosBendingISPCUseHWGather(TEXT("p.Chaos.Bending.ISPCUseHWGather"), bChaos_Bending_ISPCUseHWGather, TEXT("Use (slower) HW gather when computing Bending constraints to see if this fixes the ISPC crash."));
 #endif
 
