@@ -31,9 +31,9 @@ struct VNativeRef : VCell
 
 	EType Type;
 
-	COREUOBJECT_API VValue Get(FAllocationContext Context);
+	COREUOBJECT_API FOpResult Get(FAllocationContext Context);
 
-	COREUOBJECT_API static VValue Get(FAllocationContext Context, void* Container, FProperty* Property);
+	COREUOBJECT_API static FOpResult Get(FAllocationContext Context, void* Container, FProperty* Property);
 
 	COREUOBJECT_API FOpResult Set(FAllocationContext Context, VValue Value);
 
