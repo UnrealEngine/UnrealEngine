@@ -15,7 +15,8 @@ public class PlainPropsUObject : ModuleRules
 				"Core",
 				"CoreUObject",
 				"CorePreciseFP",
-				"PlainProps",
+				"Engine",
+				"PlainProps"
 		});
 	}
 }

@@ -381,7 +381,11 @@ struct TSetBinding : IItemRangeBinding
 		static_assert(offsetof(TSetElement<T>, Value) == 0);
 		const TSparseArray<TSetElement<T>>& Elems = Ctx.Request.GetRange<TSparseArray<TSetElement<T>>>();
 
-		if (FExistingItemSlice LastRead = Ctx.Items.Slice)
+		if (Elems.IsEmpty())
+		{
+			Ctx.Items.SetAll(nullptr, 0, sizeof(TSetElement<T>));
+		}
+		else if (FExistingItemSlice LastRead = Ctx.Items.Slice)
 		{
 			// Continue partial response
 			const TSetElement<T>* NextElem = static_cast<const TSetElement<T>*>(LastRead.Data) + LastRead.Num + /* skip known invalid */ 1;
@@ -389,8 +393,7 @@ struct TSetBinding : IItemRangeBinding
 		}
 		else if (Elems.IsCompact())
 		{
-			int32 Num = Elems.Num();
-			Ctx.Items.SetAll(Num ? &Elems[0] : nullptr, Num);
+			Ctx.Items.SetAll(&Elems[0], Elems.Num());
 		}
 		else
 		{
