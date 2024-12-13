@@ -155,7 +155,7 @@ namespace HordeServer
 			byte[] ipBytes = ip.GetAddressBytes();
 			Array.Reverse(ipBytes);
 			uint ipUint = BitConverter.ToUInt32(ipBytes, 0);
-			return ipUint > ipRangeStart && ipUint <= ipRangeEnd;
+			return ipUint >= ipRangeStart && ipUint <= ipRangeEnd;
 		}
 
 		/// <summary>
