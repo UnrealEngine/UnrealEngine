@@ -1823,7 +1823,7 @@ void UWorld::CleanupActors()
 		// Don't compact actors array for levels that are currently in the process of being made visible as the
 		// code that spreads this work across several frames relies on the actor count not changing as it keeps
 		// an index into the array.
-		if( ensure(Level != nullptr) && (CurrentLevelPendingVisibility != Level) )
+		if( ensure(Level != nullptr) && !IsLevelMakingVisible(Level))
 		{
 			// Actor 0 (world info) and 1 (default brush) are special and should never be removed from the actor array even if NULL
 			const int32 FirstDynamicIndex = 2;

@@ -534,8 +534,7 @@ bool UWorldPartitionHLODRuntimeSubsystem::ShouldPerformWarmupForCell(const UWorl
 
 	// If processing for this cell in Add/RemoveFromWorld() has already started, it's too late for warmup
 	const ULevel* CellLevel = InCell->GetLevel();
-	const bool bCurrentlyProcessingLevel = CellLevel == World->GetCurrentLevelPendingVisibility() ||
-										   CellLevel == World->GetCurrentLevelPendingInvisibility();
+	const bool bCurrentlyProcessingLevel = World->IsLevelMakingVisible(CellLevel) || World->IsLevelMakingInvisible(CellLevel);
 	if (bCurrentlyProcessingLevel)
 	{
 		return false;

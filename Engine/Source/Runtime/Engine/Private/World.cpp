@@ -154,6 +154,26 @@ TRACE_DECLARE_INT_COUNTER(NumStreamingLevelsToConsider, TEXT("LevelStreamingProf
 
 #define LOCTEXT_NAMESPACE "World"
 
+static int32 GMaximumMakingVisibleLevels = 1;
+static FAutoConsoleVariableRef CVarMaximumMakingVisibleLevels(
+	TEXT("LevelStreaming.MaximumMakingVisibleLevels"),
+	GMaximumMakingVisibleLevels,
+	TEXT("Sets the maximum number of levels in the process of being made visible (default is 1). \n")
+	TEXT("Can be used in conjunction with incremental component pre-registration & asynchronous physics state creation \n")
+	TEXT("and set to a value greater than 1 to maximize the usage of the time limit allowed by s.LevelStreamingActorsUpdateTimeLimit \n")
+	TEXT("(see p.Chaos.EnableAsyncInitBody and LevelStreaming.AllowIncrementalPreRegisterComponents)."),
+	ECVF_Default);
+
+static int32 GMaximumMakingInvisibleLevels = 1;
+static FAutoConsoleVariableRef CVarMaximumMakingInvisibleLevels(
+	TEXT("LevelStreaming.MaximumMakingInvisibleLevels"),
+	GMaximumMakingInvisibleLevels,
+	TEXT("Sets the maximum number of levels in the process of being made invisible (default is 1). \n")
+	TEXT("Can be used in conjunction with incremental component pre-unregistration & asynchronous physics state destruction \n")
+	TEXT("and set to a value greater than 1 to maximize the usage of the time limit allowed by s.UnregisterComponentsTimeLimit \n")
+	TEXT("(see p.Chaos.EnableAsyncInitBody and LevelStreaming.AllowIncrementalPreUnregisterComponents)."),
+	ECVF_Default);
+
 static int32 bDisableRemapScriptActors = 0;
 FAutoConsoleVariableRef CVarDisableRemapScriptActors(TEXT("net.DisableRemapScriptActors"), bDisableRemapScriptActors, TEXT("When set, disables name remapping of compiled script actors (for networking)"));
 
@@ -3207,6 +3227,41 @@ const AServerStreamingLevelsVisibility* UWorld::GetServerStreamingLevelsVisibili
 	return ServerStreamingLevelsVisibility;
 }
 
+bool UWorld::IsLevelMakingVisible(const ULevel* InLevel) const
+{
+	const bool bIsMakingVisible = InLevel && (InLevel->GetPendingVisibilityState() == ELevelPendingVisibilityState::MakingVisible);
+	check(bIsMakingVisible == MakingVisibleLevels.Contains(InLevel));
+	return bIsMakingVisible;
+}
+
+bool UWorld::IsLevelMakingInvisible(const ULevel* InLevel) const
+{
+	const bool bIsMakingInvisible = InLevel && (InLevel->GetPendingVisibilityState() == ELevelPendingVisibilityState::MakingInvisible);
+	check(bIsMakingInvisible == MakingInvisibleLevels.Contains(InLevel));
+	return bIsMakingInvisible;
+}
+
+void UWorld::SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState)
+{
+	FLevelPendingVisibilityStateAccessor::SetPendingVisibilityState(InLevel, InState);
+
+	switch (InState)
+	{
+	case ELevelPendingVisibilityState::None:
+		MakingVisibleLevels.Remove(InLevel);
+		MakingInvisibleLevels.Remove(InLevel);
+		break;
+	case ELevelPendingVisibilityState::MakingVisible:
+		check(!MakingInvisibleLevels.Contains(InLevel));
+		MakingVisibleLevels.Add(InLevel);
+		break;
+	case ELevelPendingVisibilityState::MakingInvisible:
+		check(!MakingVisibleLevels.Contains(InLevel));
+		MakingInvisibleLevels.Add(InLevel);
+		break;
+	}
+}
+
 void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool bConsiderTimeLimit, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* InOwningLevelStreaming)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld);
@@ -3227,14 +3282,15 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	bool bExecuteNextStep = CurrentLevelPendingVisibility == Level || CurrentLevelPendingVisibility == NULL;
+	const bool bIsLevelMakingVisible = IsLevelMakingVisible(Level);
+	bool bExecuteNextStep = bIsLevelMakingVisible || (MakingVisibleLevels.Num() < FMath::Max<int32>(1, GMaximumMakingVisibleLevels));
 	bool bPerformedLastStep	= false;
 	const bool bIsGameWorld = IsGameWorld();
 
 	if (bExecuteNextStep)
 	{
 		// Once CurrentLevelPendingVisibility is set, don't call CanAddLoadedLevelToWorld as we must finish processing CurrentLevelPendingVisibility
-		if ((CurrentLevelPendingVisibility == nullptr) && !CanAddLoadedLevelToWorld(Level))
+		if (!bIsLevelMakingVisible && !CanAddLoadedLevelToWorld(Level))
 		{
 			bExecuteNextStep = false;
 		}
@@ -3267,10 +3323,13 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 		// Remove cumulated time since UpdateLevelStreaming
 		TimeLimit = FMath::Max<double>(0.0, TimeLimit - GAddToWorldTimeCumul);
+
+		// Make sure to test time limit (which includes GAddToWorldTimeCumul) before allowing to begin making visible a level
+		bExecuteNextStep = (!bConsiderTimeLimit || !IsTimeLimitExceeded(TEXT("computing time limit"), StartTime, Level, TimeLimit));
 	}
 
 	// Don't make this level visible if it's currently being made invisible
-	if( bExecuteNextStep && CurrentLevelPendingVisibility == NULL && CurrentLevelPendingInvisibility != Level )
+	if( bExecuteNextStep && !bIsLevelMakingVisible && !IsLevelMakingInvisible(Level) )
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_CurrentLevelPendingInvisibility);
 		TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("AddToWorld: "), Level->GetOutermost()->GetName()));
@@ -3282,8 +3341,8 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 			FLevelStreamingDelegates::OnLevelBeginMakingVisible.Broadcast(this, OwningLevelStreaming, Level);
 		}
 		
-		// Mark level as being the one in process of being made visible.
-		CurrentLevelPendingVisibility = Level;
+		// Mark level as being in process of being made visible.
+		SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::MakingVisible);
 		FLevelRegistrationAccessor::CreateAsyncRegisterLevelContext(Level);
 
 		// Add to the UWorld's array of levels, which causes it to be rendered et al.
@@ -3528,7 +3587,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		ResetLevelFlagsOnLevelAddedToWorld(Level);
 
 		// Finished making level visible - allow other levels to be added to the world.
-		CurrentLevelPendingVisibility = nullptr;
+		SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
 		FLevelRegistrationAccessor::DestroyAsyncRegisterLevelContext(Level);
 
 		if (bIsGameWorld && !Level->bClientOnlyVisible)
@@ -3678,7 +3737,7 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 	const bool bIsCandidateForRemoval = ULevelStreaming::AllowIncrementalRemovalWhilePendingVisibility() ? true : !bAllowIncrementalRemoval;
 	
 	// To be removed from the world a world must be visible and not pending being made visible (this may be redundent, but for safety)
-	if ( ((CurrentLevelPendingVisibility == nullptr) || (bIsCandidateForRemoval && (CurrentLevelPendingVisibility != Level))) && (Level->bIsVisible || Level->bIsBeingRemoved) )
+	if ( (!HasAnyLevelMakingVisible() || (bIsCandidateForRemoval && !IsLevelMakingVisible(Level))) && (Level->bIsVisible || Level->bIsBeingRemoved) )
 	{
 #if PERF_TRACK_DETAILED_ASYNC_STATS
 		// Keep track of timing.
@@ -3689,23 +3748,28 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 		if ( bAllowIncrementalRemoval && GLevelStreamingUnregisterComponentsTimeLimit > 0.0 )
 		{
 			bFinishRemovingLevel = false;
-			if (CurrentLevelPendingInvisibility == nullptr)
+			if (!IsLevelMakingInvisible(Level) && (MakingInvisibleLevels.Num() < FMath::Max<int32>(1, GMaximumMakingInvisibleLevels)))
 			{
-				TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()));
+				// Make sure to test time limit (which includes GRemoveFromWorldUnregisterComponentTimeCumul) before allowing to begin making invisible a level
+				double TimeLimit = FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldUnregisterComponentTimeCumul);
+				if (TimeLimit > 0.0)
+				{
+					TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("RemoveFromWorld: "), Level->GetPackage()->GetName()));
 
-				double StartTime = FPlatformTime::Seconds();
-				// Mark level as being the one in process of being made invisible. 
-				// This will prevent this level from being unloaded or made visible in the meantime
-				CurrentLevelPendingInvisibility = Level;
+					double StartTime = FPlatformTime::Seconds();
+					// Mark level as being in process of being made invisible. 
+					// This will prevent this level from being unloaded or made visible in the meantime
+					SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::MakingInvisible);
 
-				BeginRemoval();
+					BeginRemoval();
 
-				// Take into consideration time taken by BeginRemoval
-				double DeltaTime = (FPlatformTime::Seconds() - StartTime) * 1000;
-				GRemoveFromWorldUnregisterComponentTimeCumul += DeltaTime;
+					// Take into consideration time taken by BeginRemoval
+					double DeltaTime = (FPlatformTime::Seconds() - StartTime) * 1000;
+					GRemoveFromWorldUnregisterComponentTimeCumul += DeltaTime;
+				}
 			}
 
-			if (CurrentLevelPendingInvisibility == Level)
+			if (IsLevelMakingInvisible(Level))
 			{
 				double TimeLimit = FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldUnregisterComponentTimeCumul);
 				if (TimeLimit > 0.0)
@@ -3723,7 +3787,7 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 						if (Level->IncrementalUnregisterComponents(NumComponentsToUnregister, &Context))
 						{
 							// We're done, so the level can be removed
-							CurrentLevelPendingInvisibility = nullptr;
+							SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
 							bFinishRemovingLevel = true;
 							break;
 						}
@@ -3738,12 +3802,12 @@ void UWorld::RemoveFromWorld( ULevel* Level, bool bAllowIncrementalRemoval, FNet
 				}
 			}
 		}
-		else if (Level == CurrentLevelPendingInvisibility)
+		else if (IsLevelMakingInvisible(Level))
 		{
 			// Finish current level pending invisibility without time limit
 			check(Level->bIsBeingRemoved);
 			while (!Level->IncrementalUnregisterComponents(MAX_int32)) {}
-			CurrentLevelPendingInvisibility = nullptr;
+			SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
 			bFinishRemovingLevel = true;
 		}
 		else
@@ -4390,18 +4454,18 @@ void* UWorld::InternalGetStateStream(uint32 Id)
 
 bool UWorld::CanAddLoadedLevelToWorld(ULevel* Level) const
 {
-	if (CurrentLevelPendingVisibility == nullptr)
+	check(!IsLevelMakingVisible(Level))
+
+	// Allow world partition to decide wether a level should be added or not to the world
+	if (const IWorldPartitionCell* Cell = Level->GetWorldPartitionRuntimeCell())
 	{
-		// Allow world partition to decide wether a level should be added or not to the world
-		if (const IWorldPartitionCell* Cell = Level->GetWorldPartitionRuntimeCell())
+		const UWorld* OuterWorld = Cell->GetOuterWorld();
+		if (UWorldPartition* OuterWorldPartition = OuterWorld ? OuterWorld->GetWorldPartition() : nullptr)
 		{
-			const UWorld* OuterWorld = Cell->GetOuterWorld();
-			if (UWorldPartition* OuterWorldPartition = OuterWorld ? OuterWorld->GetWorldPartition() : nullptr)
-			{
-				return OuterWorldPartition->CanAddCellToWorld(Cell);
-			}
+			return OuterWorldPartition->CanAddCellToWorld(Cell);
 		}
 	}
+
 	return true;
 }
 
@@ -4513,6 +4577,30 @@ void UWorld::UpdateLevelStreaming()
 
 	// Store current number of pending unload levels, it may change in loop bellow
 	const int32 NumLevelsPendingPurge = FLevelStreamingGCHelper::GetNumLevelsPendingPurge();
+
+	{
+		// Make sure to respect the order of making visible and making invisible queues
+		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateLevelVisibilityPriority);
+		static constexpr int32 MaxPriority = MAX_int32;
+		int32 Priority = MaxPriority;
+		for (ULevel* Level : MakingVisibleLevels)
+		{
+			if (ULevelStreaming* StreamingLevel = ULevelStreaming::FindStreamingLevel(Level))
+			{
+				check(StreamingLevelsToConsider.GetStreamingLevels().Contains(StreamingLevel));
+				StreamingLevel->SetPriority(Priority--);
+			}
+		}
+
+		for (ULevel* Level : MakingInvisibleLevels)
+		{
+			if (ULevelStreaming* StreamingLevel = ULevelStreaming::FindStreamingLevel(Level))
+			{
+				check(StreamingLevelsToConsider.GetStreamingLevels().Contains(StreamingLevel));
+				StreamingLevel->SetPriority(Priority--);
+			}
+		}
+	}
 
 	{
 		UE::Private::World::FStreamingLevelsToConsiderIterationScope Scope(StreamingLevelsToConsider);
@@ -4869,7 +4957,7 @@ void UWorld::ConditionallyBuildStreamingData()
 
 bool UWorld::IsVisibilityRequestPending() const
 {
-	return (CurrentLevelPendingVisibility != nullptr || CurrentLevelPendingInvisibility != nullptr);
+	return HasAnyLevelMakingVisible() || HasAnyLevelMakingInvisible();
 }
 
 bool UWorld::AreAlwaysLoadedLevelsLoaded() const

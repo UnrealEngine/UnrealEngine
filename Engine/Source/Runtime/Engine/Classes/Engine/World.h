@@ -74,6 +74,7 @@ class FSceneView;
 struct FUniqueNetIdRepl;
 struct FEncryptionKeyResponse;
 struct FParticlePerfStats;
+enum class ELevelPendingVisibilityState : uint8;
 
 template<typename,typename> class TOctree2;
 
@@ -968,10 +969,24 @@ public:
 	bool HasStreamingLevelsToConsider() const { return StreamingLevelsToConsider.GetStreamingLevels().Num() > 0; }
 
 	/** Returns the level, if any, in the process of being made visible */
-	ULevel* GetCurrentLevelPendingVisibility() const { return CurrentLevelPendingVisibility; }
+	UE_DEPRECATED(5.6, "Use IsLevelMakingVisible instead.")
+	ULevel* GetCurrentLevelPendingVisibility() const { return nullptr; }
+
+	/** Returns true if the level is in the process of being made visible */
+	bool IsLevelMakingVisible(const ULevel* InLevel) const;
+
+	/** Returns true if any level is in the process of being made visible */
+	bool HasAnyLevelMakingVisible() const { return MakingVisibleLevels.Num() > 0; }
 
 	/** Returns the level, if any, in the process of being made invisible */
-	ULevel* GetCurrentLevelPendingInvisibility() const { return CurrentLevelPendingInvisibility; }
+	UE_DEPRECATED(5.6, "Use IsLevelMakingInvisible instead.")
+	ULevel* GetCurrentLevelPendingInvisibility() const { return nullptr; }
+
+	/** Returns true if the level is in the process of being made invisible */
+	bool IsLevelMakingInvisible(const ULevel* InLevel) const;
+
+	/** Returns true if any level is in the process of being made invisible */
+	bool HasAnyLevelMakingInvisible() const { return MakingInvisibleLevels.Num() > 0; }
 
 	/** Add a streaming level to the list of streamed levels to consider. */
 	void AddStreamingLevel(ULevelStreaming* StreamingLevelToAdd);
@@ -1030,6 +1045,9 @@ public:
 
 private:
 
+	/** Sets level's PendingVisibilityState */
+	void SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState);
+
 	/** Returns wether AddToWorld should be skipped on a given level */
 	bool CanAddLoadedLevelToWorld(ULevel* Level) const;
 
@@ -1039,13 +1057,13 @@ private:
 	/** Stores whether the game world supports for a client to use "making invisible" transaction requests to the server. */
 	mutable TOptional<bool> bSupportsMakingInvisibleTransactionRequests;
 
-	/** Pointer to the current level in the queue to be made visible, NULL if none are pending. */
+	/** Level(s) in the queue to be made visible. */
 	UPROPERTY(Transient)
-	TObjectPtr<class ULevel>								CurrentLevelPendingVisibility;
+	TArray<TObjectPtr<class ULevel>>						MakingVisibleLevels;
 
-	/** Pointer to the current level in the queue to be made invisible, NULL if none are pending. */
+	/** Level(s) in the queue to be made invisible. */
 	UPROPERTY(Transient)
-	TObjectPtr<class ULevel>								CurrentLevelPendingInvisibility;
+	TArray<TObjectPtr<class ULevel>>						MakingInvisibleLevels;
 
 	/** NetDriver for capturing network traffic to record demos */
 	UPROPERTY()

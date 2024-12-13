@@ -3893,6 +3893,11 @@ bool ULevel::IsMapBuildDataOwner() const
 	return bIsMapBuildDataOwner;
 }
 
+ELevelPendingVisibilityState ULevel::GetPendingVisibilityState() const
+{
+	return PendingVisibilityState;
+}
+
 UMapBuildDataRegistry* ULevel::GetOrCreateMapBuildData()
 {
 	if (!MapBuildData 
@@ -4986,7 +4991,7 @@ void ULevel::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
 
 bool ULevel::HasVisibilityChangeRequestPending() const
 {
-	return (OwningWorld && ( this == OwningWorld->GetCurrentLevelPendingVisibility() || this == OwningWorld->GetCurrentLevelPendingInvisibility() ) );
+	return (OwningWorld && ( OwningWorld->IsLevelMakingVisible(this) || OwningWorld->IsLevelMakingInvisible(this) ) );
 }
 
 #if WITH_EDITOR

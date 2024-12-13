@@ -390,6 +390,14 @@ enum class EActorPackagingScheme : uint8
 };
 #endif
 
+// Whether the level is in the process of being made visible or invisible (refer to bIsVisible when None).
+enum class ELevelPendingVisibilityState : uint8
+{
+	None,
+	MakingVisible,
+	MakingInvisible
+};
+
 //
 // The level object.  Contains the level's actor list, BSP information, and brush list.
 // Every Level has a World as its Outer and can be used as the PersistentLevel, however,
@@ -664,6 +672,12 @@ public:
 
 	UE_DEPRECATED(5.5, "This property shouldn't be used anymore.")
 	uint8										bHasCurrentActorCalledPreRegister:1;
+
+private:
+	/** Whether the level is in the process of being made visible or invisible (refer to bIsVisible when None). */
+	ELevelPendingVisibilityState				PendingVisibilityState:2;
+
+public:
 	/** The current stage for incrementally updating actor components in the level*/
 	EIncrementalComponentState					IncrementalComponentState;
 	/** Current index into actors array for updating components.							*/
@@ -848,6 +862,7 @@ private:
 	TSet<UActorComponent*> PreUnregisteringActorComponents;
 	TSet<UActorComponent*> PreRegisteringActorComponents;
 	friend struct FLevelRegistrationAccessor;
+	friend struct FLevelPendingVisibilityStateAccessor;
 
 protected:
 
@@ -1198,6 +1213,9 @@ public:
 	ENGINE_API UMapBuildDataRegistry* GetOrCreateMapBuildData();
 
 	ENGINE_API bool IsMapBuildDataOwner() const;
+
+	/** Returns level's pending visibility state */
+	ENGINE_API ELevelPendingVisibilityState GetPendingVisibilityState() const;
 
 	/** Sets whether this level is a lighting scenario and handles propagating the change. */
 	ENGINE_API void SetLightingScenario(bool bNewIsLightingScenario);
@@ -1587,6 +1605,17 @@ private:
 
 	friend class FRegisterComponentContext;
 	friend class UActorComponent;
+	friend class UWorld;
+};
+
+struct FLevelPendingVisibilityStateAccessor
+{
+private:
+	ENGINE_API static void SetPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState)
+	{
+		InLevel->PendingVisibilityState = InState;
+	}
+
 	friend class UWorld;
 };
 

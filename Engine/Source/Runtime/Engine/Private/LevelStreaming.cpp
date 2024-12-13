@@ -662,7 +662,7 @@ ELevelStreamingTargetState ULevelStreaming::DetermineTargetState() const
 	{
 	case ELevelStreamingState::MakingVisible:
 		ensure(LoadedLevel);
-		if (!ShouldBeVisible() && GetWorld()->GetCurrentLevelPendingVisibility() != LoadedLevel)
+		if (!ShouldBeVisible() && !World->IsLevelMakingVisible(LoadedLevel))
 		{
 			// Since level doesn't need to be visible anymore, change TargetState to ELevelStreamingTargetState::LoadedNotVisible.
 			// Next UpdateStreamingState will handle switching CurrentState to ELevelStreamingState::LoadedNotVisible.
@@ -853,7 +853,7 @@ bool ULevelStreaming::CanMakeInvisible()
 	// This is one hypothetical example. Detecting this will prevent any future case that could trigger an infinte loop in BlockTillLevelStreamingCompleted.
 	//
 	UWorld* World = GetWorld();
-	if (World && World->IsGameWorld() && LoadedLevel && (LoadedLevel == World->GetCurrentLevelPendingInvisibility()))
+	if (World && World->IsGameWorld() && LoadedLevel && World->IsLevelMakingInvisible(LoadedLevel))
 	{
 		return true;
 	}
@@ -878,7 +878,7 @@ bool ULevelStreaming::CanMakeVisible()
 	{
 		// Once the Level becomes the current pending visibility level, this function must return true or else it could
 		// block indefinitely if called inside UWorld::BlockTillLevelStreamingCompleted (same reason as CanMakeInvisible but with World's CurrentLevelPendingVisibility)
-		if (LoadedLevel == World->GetCurrentLevelPendingVisibility())
+		if (World->IsLevelMakingVisible(LoadedLevel))
 		{
 			return true;
 		}
@@ -931,7 +931,7 @@ void ULevelStreaming::UpdateNetVisibilityTransactionState(bool bInShouldBeVisibl
 			if (!bInShouldBeVisible && ShouldClientUseMakingInvisibleTransactionRequest())
 			{
 				// If this is a client request to make invisible, we will conditionally send a notification to the server before we make the level invisible
-				if (!LoadedLevel || (World->GetCurrentLevelPendingInvisibility() != LoadedLevel))
+				if (!LoadedLevel || !World->IsLevelMakingInvisible(LoadedLevel))
 				{
 					NetVisibilityState.bHasClientPendingRequest = true;
 					NetVisibilityState.PendingRequestType = ENetLevelVisibilityRequest::MakingInvisible;
@@ -940,7 +940,7 @@ void ULevelStreaming::UpdateNetVisibilityTransactionState(bool bInShouldBeVisibl
 			else if (bInShouldBeVisible && ShouldClientUseMakingVisibleTransactionRequest())
 			{
 				// If this is a client request to make visible, we will conditionally send a notification to the server before we make the level visible
-				if (!LoadedLevel || (World->GetCurrentLevelPendingVisibility() != LoadedLevel))
+				if (!LoadedLevel || !World->IsLevelMakingVisible(LoadedLevel))
 				{
 					NetVisibilityState.bHasClientPendingRequest = true;
 					NetVisibilityState.PendingRequestType = ENetLevelVisibilityRequest::MakingVisible;
@@ -1039,7 +1039,7 @@ void ULevelStreaming::UpdateStreamingState(bool& bOutUpdateAgain, bool& bOutRede
 				// Calling CanMakeVisible will trigger a request for visibility if necessary
 				if (!CanMakeVisible())
 				{
-					check(LoadedLevel != World->GetCurrentLevelPendingVisibility());
+					check(!World->IsLevelMakingVisible(LoadedLevel))
 					break;
 				}
 
@@ -1081,7 +1081,7 @@ void ULevelStreaming::UpdateStreamingState(bool& bOutUpdateAgain, bool& bOutRede
 			// We do not want to have any changes in flights when ending play, so before making invisible we wait for server acknowledgment
 			if (!CanMakeInvisible())
 			{
-				check(LoadedLevel != World->GetCurrentLevelPendingInvisibility());
+				check(!World->IsLevelMakingInvisible(LoadedLevel));
 				break;
 			}
 
@@ -1447,8 +1447,7 @@ void ULevelStreaming::PrepareLoadedLevel(ULevel* InLevel, UPackage* InLevelPacka
 
 	if (ensure(LevelOwningWorld))
 	{
-		ULevel* PendingLevelVisOrInvis = (LevelOwningWorld->GetCurrentLevelPendingVisibility() ? LevelOwningWorld->GetCurrentLevelPendingVisibility() : LevelOwningWorld->GetCurrentLevelPendingInvisibility());
-		if (PendingLevelVisOrInvis && PendingLevelVisOrInvis == LoadedLevel)
+		if (LoadedLevel && (LevelOwningWorld->IsLevelMakingVisible(LoadedLevel) || LevelOwningWorld->IsLevelMakingInvisible(LoadedLevel)))
 		{
 			// We can't change current loaded level if it's still processing visibility request
 			// On next UpdateLevelStreaming call this loaded package will be found in memory by RequestLevel function in case visibility request has finished
@@ -1573,8 +1572,7 @@ bool ULevelStreaming::RequestLevel(UWorld* PersistentWorld, bool bAllowLevelLoad
 	}
 
 	// Can not load new level now either, we're still processing visibility for this one
-	ULevel* PendingLevelVisOrInvis = (PersistentWorld->GetCurrentLevelPendingVisibility() ? PersistentWorld->GetCurrentLevelPendingVisibility() : PersistentWorld->GetCurrentLevelPendingInvisibility());
-    if (PendingLevelVisOrInvis && PendingLevelVisOrInvis == LoadedLevel)
+    if (LoadedLevel && (PersistentWorld->IsLevelMakingVisible(LoadedLevel) || PersistentWorld->IsLevelMakingInvisible(LoadedLevel)))
     {
 		UE_LOG(LogLevelStreaming, Verbose, TEXT("Delaying load of new level %s, because %s still processing visibility request."), *DesiredPackageName.ToString(), *CachedLoadedLevelPackageName.ToString());
 		return false;
@@ -2380,7 +2378,7 @@ EStreamingStatus ULevelStreaming::GetLevelStreamingStatus() const
 		{
 			return LEVEL_Visible;
 		}
-		else if ((CurrentState == ELevelStreamingState::MakingVisible) && (GetWorld()->GetCurrentLevelPendingVisibility() == LoadedLevel))
+		else if ((CurrentState == ELevelStreamingState::MakingVisible) && (GetWorld()->IsLevelMakingVisible(LoadedLevel)))
 		{
 			return LEVEL_MakingVisible;
 		}

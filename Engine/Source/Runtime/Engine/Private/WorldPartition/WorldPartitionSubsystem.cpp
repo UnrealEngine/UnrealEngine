@@ -1332,17 +1332,27 @@ void UWorldPartitionSubsystem::UpdateStreamingStateInternal(const UWorld* InWorl
 			Algo::Sort(PendingToActivateCells, [](const UWorldPartitionRuntimeCell* CellA, const UWorldPartitionRuntimeCell* CellB) { return CellA->SortCompare(CellB) < 0; });
 		}
 
-		const ULevel* CurrentPendingVisibility = World->GetCurrentLevelPendingVisibility();
-		const UWorldPartitionRuntimeCell* CurrentPendingVisibilityCell = CurrentPendingVisibility ? Cast<const UWorldPartitionRuntimeCell>(CurrentPendingVisibility->GetWorldPartitionRuntimeCell()) : nullptr;
-		auto SetCellsStreamingPriority = [CurrentPendingVisibilityCell](const TArray<const UWorldPartitionRuntimeCell*>& InCells, int32 InPriorityBias = 0)
+		auto SetCellsStreamingPriority = [World](const TArray<const UWorldPartitionRuntimeCell*>& InCells, int32 InPriorityBias = 0)
 		{
 			const int32 MaxPrio = InCells.Num() + InPriorityBias;
-			int32 Prio = MaxPrio;
-			for (const UWorldPartitionRuntimeCell* Cell : InCells)
+			int32 SortedPriority = MaxPrio;
+			if (World->HasAnyLevelMakingVisible())
 			{
-				// Make sure that the current pending visibility level is the most important so that level streaming update will process it right away
-				const int32 SortedPriority = (Cell == CurrentPendingVisibilityCell) ? MaxPrio + 1 : Prio--;
-				Cell->SetStreamingPriority(SortedPriority);
+				// Skip cells referencing current pending visible levels as their priority is already handled by UWorld::UpdateStreamingLevel
+				for (const UWorldPartitionRuntimeCell* Cell : InCells)
+				{
+					if (const ULevel* Level = Cell->GetLevel(); Level && (Level->GetPendingVisibilityState() != ELevelPendingVisibilityState::MakingVisible))
+					{
+						Cell->SetStreamingPriority(SortedPriority--);
+					}
+				}
+			}
+			else
+			{
+				for (const UWorldPartitionRuntimeCell* Cell : InCells)
+				{
+					Cell->SetStreamingPriority(SortedPriority--);
+				}
 			}
 		};
 
