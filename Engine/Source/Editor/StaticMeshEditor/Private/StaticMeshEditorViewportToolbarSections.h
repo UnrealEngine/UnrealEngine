@@ -19,4 +19,6 @@ TSharedRef<SWidget> GenerateShowMenuWidget(const TSharedPtr<SStaticMeshEditorVie
 void FillShowSubmenu(UToolMenu *InMenu);
 
 FText GetLODMenuLabel(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport);
+
+void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName);
 }

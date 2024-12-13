@@ -973,6 +973,7 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 				// Build the menu name our Camera menu will be using so we can extend it.
 				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
 				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
+				UE::StaticMeshEditor::ExtendCameraSubmenu(SubmenuName);
 
 				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}

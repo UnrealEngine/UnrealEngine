@@ -78,6 +78,16 @@ FText UE::StaticMeshEditor::GetLODMenuLabel(const TSharedPtr<SStaticMeshEditorVi
 	return Label;
 }
 
+void UE::StaticMeshEditor::ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
+{
+	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InCameraOptionsSubmenuName);
+
+	FToolMenuSection& PositioningSection =
+		Submenu->FindOrAddSection("Positioning", LOCTEXT("PositioningLabel", "Positioning"));
+
+	PositioningSection.AddEntry(UE::UnrealEd::CreateCameraSpeedMenu());
+}
+
 FToolMenuEntry UE::StaticMeshEditor::CreateLODSubmenu()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitDynamicEntry(
