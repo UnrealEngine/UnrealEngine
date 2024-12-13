@@ -21,11 +21,7 @@ inline Verse::VValue UVerseClass::LoadField(Verse::FAllocationContext Context, U
 	switch (Field->Type)
 	{
 		case EFieldType::FProperty:
-		{
-			FOpResult Ref = VNativeRef::Get(Context, Object, Field->UProperty);
-			V_DIE_UNLESS(Ref.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
-			return Ref.Value;
-		}
+			return VNativeRef::Get(Context, Object, Field->UProperty);
 		case EFieldType::FPropertyVar:
 			return VNativeRef::New(Context, Object, Field->UProperty);
 		case EFieldType::FVerseProperty:
