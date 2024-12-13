@@ -90,7 +90,7 @@ struct IPythonCommandMenu
 };
 #endif	// WITH_PYTHON
 
-class FPythonScriptPlugin 
+class FPythonScriptPlugin final
 	: public IPythonScriptPlugin
 	, public FSelfRegisteringExec
 	, public FEnumEditorUtils::INotifyOnEnumChanged
@@ -106,9 +106,12 @@ public:
 
 	//~ IPythonScriptPlugin interface
 	virtual bool IsPythonAvailable() const override;
+	virtual bool IsPythonConfigured() const override;
+	virtual bool IsPythonInitialized() const override;
 	virtual bool ExecPythonCommand(const TCHAR* InPythonCommand) override;
 	virtual bool ExecPythonCommandEx(FPythonCommandEx& InOutPythonCommand) override;
 	virtual FString GetInterpreterExecutablePath() const override;
+	virtual FSimpleMulticastDelegate& OnPythonConfigured() override;
 	virtual FSimpleMulticastDelegate& OnPythonInitialized() override;
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() override;
 
@@ -219,9 +222,10 @@ private:
 	FPyObjectPtr PyConsoleLocalDict;
 	FPyObjectPtr PyUnrealModule;
 	PyThreadState* PyMainThreadState = nullptr;
-	bool bInitialized = false;
+	bool bIsConfigured = false;
+	bool bIsInterpreterInitialized = false; // Python interpreter is available; may not yet have run startup scripts
+	bool bIsFullyInitialized = false; // Python interpreter is available, and start-up scripts have run
 	bool bIsEnabled = false;
-	bool bRanStartupScripts = false;
 
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
 	PyConfig ModulePyConfig;
@@ -229,6 +233,7 @@ private:
 #endif // 3.11 upgrade
 #endif	// WITH_PYTHON
 
+	FSimpleMulticastDelegate OnPythonConfiguredDelegate;
 	FSimpleMulticastDelegate OnPythonInitializedDelegate;
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
 };

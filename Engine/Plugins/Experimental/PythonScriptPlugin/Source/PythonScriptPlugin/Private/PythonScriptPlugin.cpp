@@ -668,6 +668,24 @@ bool FPythonScriptPlugin::IsPythonAvailable() const
 #endif
 }
 
+bool FPythonScriptPlugin::IsPythonConfigured() const
+{
+#if WITH_PYTHON
+	return bIsConfigured;
+#else
+	return false;
+#endif
+}
+
+bool FPythonScriptPlugin::IsPythonInitialized() const
+{
+#if WITH_PYTHON
+	return bIsFullyInitialized;
+#else
+	return false;
+#endif
+}
+
 bool FPythonScriptPlugin::ExecPythonCommand(const TCHAR* InPythonCommand)
 {
 	FPythonCommandEx PythonCommand;
@@ -687,7 +705,7 @@ bool FPythonScriptPlugin::ExecPythonCommandEx(FPythonCommandEx& InOutPythonComma
 	}
 
 #if WITH_PYTHON
-	if (!bInitialized)
+	if (!bIsInterpreterInitialized)
 	{
 		InOutPythonCommand.CommandResult =
 			TEXT("Attempt to execute python command before PythonScriptPlugin is initialized. Ensure your call is after OnPythonInitialized.");
@@ -800,6 +818,11 @@ FString FPythonScriptPlugin::GetInterpreterExecutablePath() const
 #endif	// WITH_PYTHON
 }
 
+FSimpleMulticastDelegate& FPythonScriptPlugin::OnPythonConfigured()
+{
+	return OnPythonConfiguredDelegate;
+}
+
 FSimpleMulticastDelegate& FPythonScriptPlugin::OnPythonInitialized()
 {
 	return OnPythonInitializedDelegate;
@@ -832,6 +855,10 @@ void FPythonScriptPlugin::OnPostEngineInit()
 	// IsPythonAvailable() will always return false prior to configuring bIsEnabled
 	bIsEnabled = UE::Python::Private::IsPythonEnabled();
 	
+	bIsConfigured = true;
+	OnPythonConfiguredDelegate.Broadcast();
+	OnPythonConfiguredDelegate.Clear();
+
 	if (!IsPythonAvailable())
 	{
 		return;
@@ -925,7 +952,7 @@ void FPythonScriptPlugin::InitializePython()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::InitializePython)
 
-	bInitialized = true;
+	bIsInterpreterInitialized = true;
 
 	FScopedSlowTask SlowTask(1, LOCTEXT("InitializingPython", "Initializing Python..."));
 	SlowTask.Visibility = ESlowTaskVisibility::Important; // this function can be very slow, users will benefit from our messages
@@ -1206,7 +1233,7 @@ void FPythonScriptPlugin::InitializePython()
 
 void FPythonScriptPlugin::ShutdownPython()
 {
-	if (!bInitialized)
+	if (!bIsInterpreterInitialized)
 	{
 		return;
 	}
@@ -1223,6 +1250,7 @@ void FPythonScriptPlugin::ShutdownPython()
 
 	// Notify any external listeners
 	OnPythonShutdownDelegate.Broadcast();
+	OnPythonShutdownDelegate.Clear();
 
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 
@@ -1272,9 +1300,10 @@ void FPythonScriptPlugin::ShutdownPython()
 
 	Py_Finalize();
 
-	bInitialized = false;
+	bIsConfigured = false;
+	bIsInterpreterInitialized = false;
+	bIsFullyInitialized = false;
 	bIsEnabled = false;
-	bRanStartupScripts = false;
 }
 
 void FPythonScriptPlugin::InitPipInstaller()
@@ -1366,7 +1395,7 @@ void FPythonScriptPlugin::RunPipInstaller()
 void FPythonScriptPlugin::RequestStubCodeGeneration()
 {
 	// Ignore requests made before the startup scripts have ran
-	if (!bRanStartupScripts)
+	if (!bIsFullyInitialized)
 	{
 		return;
 	}
@@ -1412,12 +1441,12 @@ void FPythonScriptPlugin::GenerateStubCode()
 
 void FPythonScriptPlugin::RunStartupScripts()
 {
-	if (bRanStartupScripts)
+	if (bIsFullyInitialized)
 	{
 		return;
 	}
 
-	bRanStartupScripts = true;
+	bIsFullyInitialized = true;
 
 	// Run start-up scripts now
 	TArray<FString> PySysPaths;
@@ -1462,6 +1491,7 @@ void FPythonScriptPlugin::RunStartupScripts()
 
 	// Notify any external listeners
 	OnPythonInitializedDelegate.Broadcast();
+	OnPythonInitializedDelegate.Clear();
 
 #if WITH_EDITOR
 	// Activate the Content Browser integration (now that editor subsystems are available)
