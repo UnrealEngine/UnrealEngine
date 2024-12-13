@@ -639,25 +639,26 @@ void FOnDemandIoStore::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&
 	TryEnterTickLoop();
 }
 
-void FOnDemandIoStore::Install(
+FOnDemandInstallRequest FOnDemandIoStore::Install(
 	FOnDemandInstallArgs&& Args,
 	FOnDemandInstallCompleted&& OnCompleted,
-	FOnDemandInstallProgressed&& OnProgress /*= nullptr*/,
-	const FOnDemandCancellationToken* CancellationToken)
+	FOnDemandInstallProgressed&& OnProgress)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	FSharedInstallRequest InstallRequest = MakeShared<FInstallRequest>();
-	InstallRequest->Args				= MoveTemp(Args);
-	InstallRequest->OnCompleted			= MoveTemp(OnCompleted);
-	InstallRequest->OnProgressed		= MoveTemp(OnProgress);
-	InstallRequest->CancellationToken	= CancellationToken;
+	
+	FSharedInternalInstallRequest InstallRequest = MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(
+		MoveTemp(Args),
+		MoveTemp(OnCompleted),
+		MoveTemp(OnProgress));
 
 	{
 		UE::TUniqueLock Lock(RequestMutex);
-		InstallRequests.Add(MoveTemp(InstallRequest));
+		InstallRequests.Add(InstallRequest);
 	}
 
 	TryEnterTickLoop();
+
+	return FOnDemandInstallRequest(AsWeak(), InstallRequest);
 }
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
@@ -1004,24 +1005,27 @@ bool FOnDemandIoStore::Tick()
 		}
 	}
 
-	TArray<FSharedInstallRequest> LocalInstallRequests;
+	FSharedInternalInstallRequest InstallRequest;
 	{
 		UE::TUniqueLock Lock(RequestMutex);
-		LocalInstallRequests = InstallRequests;
+		if (InstallRequests.IsEmpty() == false)
+		{
+			InstallRequests.StableSort(FOnDemandInternalInstallRequest::SortByPriority);
+			InstallRequest = InstallRequests.Pop(EAllowShrinking::No);
+		}
 	}
 
 	// Tick install request(s)
-	for (FSharedInstallRequest& Request : LocalInstallRequests)
+	if (InstallRequest.IsValid())
 	{
-		FOnDemandInstallResult Result = TickInstallRequest(*Request);
+		FOnDemandInstallResult Result = TickInstallRequest(*InstallRequest);
 
+		// If the error code is not unknown the the request has already been completed when cancelled 
+		EIoErrorCode Expected = EIoErrorCode::Unknown;
+		if (InstallRequest->ErrorCode.compare_exchange_strong(Expected, Result.Status.GetErrorCode()))
 		{
-			UE::TUniqueLock Lock(RequestMutex);
-			InstallRequests.Remove(Request);
+			CompleteInstallRequest(InstallRequest, MoveTemp(Result));
 		}
-
-		CompleteInstallRequest(*Request, MoveTemp(Result));
-
 		bTicked = true;
 	}
 
@@ -1240,14 +1244,14 @@ void FOnDemandIoStore::CompleteMountRequest(FMountRequest& Request, FOnDemandMou
 	}
 }
 
-FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallRequest& InstallRequest)
+FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalInstallRequest& InstallRequest)
 {
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Ticking install request, ContentHandle='%s'"),
 		*LexToString(InstallRequest.Args.ContentHandle));
 
 	FOnDemandInstallResult OutResult;
 	FIoStatus& Status					= OutResult.Status;
-	FOnDemandInstallProgress& Progress	= OutResult.Progress;
+	FOnDemandInstallProgress& Progress	= InstallRequest.Progress;
 
 	const double StartTime = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT
@@ -1257,10 +1261,8 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 
 	auto CheckAndSetCancelled = [&InstallRequest, &Status]() -> bool
 	{
-		if (InstallRequest.CancellationToken && InstallRequest.CancellationToken->IsCanceled())
+		if (InstallRequest.IsCancelRequested())
 		{
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Cancelling install request, ContentHandle='%s'"),
-				*LexToString(InstallRequest.Args.ContentHandle));
 			Status = FIoStatus(EIoErrorCode::Cancelled);
 			return true;
 		}
@@ -1550,32 +1552,49 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 	return OutResult;
 }
 
-void FOnDemandIoStore::CompleteInstallRequest(FInstallRequest& Request, FOnDemandInstallResult&& InstallResult)
+void FOnDemandIoStore::CompleteInstallRequest(FSharedInternalInstallRequest Request, FOnDemandInstallResult&& InstallResult)
 {
-	if (!Request.OnCompleted)
+	FOnDemandInstallRequest::EStatus Status = FOnDemandInstallRequest::EStatus::None;
+	switch (InstallResult.Status.GetErrorCode())
 	{
-		return;
+		case EIoErrorCode::Ok:
+			Status = FOnDemandInstallRequest::Ok;
+			break;
+		case EIoErrorCode::Cancelled:
+			Status = FOnDemandInstallRequest::Cancelled;
+			break;
+		default:
+			Status = FOnDemandInstallRequest::Error;
+			break;
 	}
 
-	if (EnumHasAnyFlags(Request.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread))
+	if (!Request->OnCompleted)
+	{
+		return Request->Status.store(Status);
+	}
+
+	if (EnumHasAnyFlags(Request->Args.Options, EOnDemandInstallOptions::CallbackOnGameThread))
 	{
 		ExecuteOnGameThread(
 			UE_SOURCE_LOCATION,
-			[OnCompleted = MoveTemp(Request.OnCompleted), InstallResult = MoveTemp(InstallResult)]() mutable
+			[Request, InstallResult = MoveTemp(InstallResult), Status]() mutable
 			{
+				FOnDemandInstallCompleted OnCompleted = MoveTemp(Request->OnCompleted);
 				OnCompleted(MoveTemp(InstallResult));
+				Request->Status.store(Status);
 			});
 	}
 	else
 	{
-		FOnDemandInstallCompleted OnCompleted = MoveTemp(Request.OnCompleted);
+		FOnDemandInstallCompleted OnCompleted = MoveTemp(Request->OnCompleted);
 		OnCompleted(MoveTemp(InstallResult));
+		Request->Status.store(Status);
 	}
 }
 
-void FOnDemandIoStore::ProgressInstallRequest(const FInstallRequest& Request, const FOnDemandInstallProgress& Progress)
+void FOnDemandIoStore::ProgressInstallRequest(const FOnDemandInternalInstallRequest& Request, const FOnDemandInstallProgress& Progress)
 {
-	if (!Request.OnProgressed)
+	if (!Request.OnProgress)
 	{
 		return;
 	}
@@ -1584,17 +1603,14 @@ void FOnDemandIoStore::ProgressInstallRequest(const FInstallRequest& Request, co
 	{
 		ExecuteOnGameThread(
 			UE_SOURCE_LOCATION,
-			[OnProgressed = Request.OnProgressed, Progress]()
+			[&Request, Progress]()
 			{
-				OnProgressed(Progress);
+				Request.OnProgress(Progress);
 			});
 	}
 	else
 	{
-		if (Request.OnProgressed)
-		{
-			Request.OnProgressed(Progress);
-		}
+		Request.OnProgress(Progress);
 	}
 }
 
@@ -1910,7 +1926,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Releasing content handle '%s'"), *LexToString(ContentHandle));
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Releasing content handle, %s"), *LexToString(ContentHandle));
 
 	UE::TUniqueLock Lock(ContainerMutex);
 	for (FSharedOnDemandContainer& Container : Containers)
@@ -1946,6 +1962,36 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 			OutContainers.Add(Container);
 			OutChunkEntryIndices.Add(MoveTemp(Indices));
 		}
+	}
+}
+
+void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
+{
+	check(InstallRequest.IsValid());
+
+	EIoErrorCode Expected = EIoErrorCode::Unknown;
+	if (InstallRequest->ErrorCode.compare_exchange_strong(Expected, EIoErrorCode::Cancelled) == false) 
+	{
+		// If the error code is not unknown the request will be completed in the tick loop 
+		return;
+	}
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Cancelling install request, %s"), *LexToString(*InstallRequest));
+
+	FOnDemandInstallResult InstallResult
+	{
+		.Status				= FIoStatus(EIoErrorCode::Cancelled),
+		.DurationInSeconds 	= FPlatformTime::Seconds() - InstallRequest->StartTime,
+		.Progress			= MoveTemp(InstallRequest->Progress)
+	};
+	CompleteInstallRequest(InstallRequest, MoveTemp(InstallResult));
+}
+
+void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, EOnDemandInstallPriority NewPriority)
+{
+	{
+		UE::TUniqueLock Lock(RequestMutex);
+		InstallRequest->Args.Priority = NewPriority;
 	}
 }
 
@@ -2004,7 +2050,7 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 
 FString LexToString(const FOnDemandInternalContentHandle& Handle)
 {
-	return FString::Printf(TEXT("0x%llX (%s)"), Handle.HandleId(), *Handle.DebugName);
+	return FString::Printf(TEXT("Id=0x%llX DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2038,6 +2084,73 @@ FOnDemandContentHandle FOnDemandContentHandle::Create(FStringView DebugName)
 FString LexToString(const FOnDemandContentHandle& Handle)
 {
 	return Handle.IsValid() ? LexToString(*Handle.Handle) : TEXT("Invalid");
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FString LexToString(const FOnDemandInternalInstallRequest& Request)
+{
+	return FString::Printf(TEXT("Id=0x%llX, DebugName='%s', ContentHandle='%s'"),
+		UPTRINT(&Request),
+		Request.Args.DebugName.IsEmpty()
+			? TEXT("NoName")
+			: *Request.Args.DebugName,
+		*LexToString(Request.Args.ContentHandle));
+}
+
+uint32 FOnDemandInternalInstallRequest::NextSeqNo = 0;
+
+///////////////////////////////////////////////////////////////////////////////
+FOnDemandInstallRequest::FOnDemandInstallRequest()
+{
+}
+
+FOnDemandInstallRequest::FOnDemandInstallRequest(FWeakOnDemandIoStore InIoStore, FSharedInternalInstallRequest InternalRequest)
+	: IoStore(InIoStore)
+	, Request(InternalRequest)
+{
+}
+
+FOnDemandInstallRequest::~FOnDemandInstallRequest()
+{
+	Cancel();
+}
+
+FOnDemandInstallRequest::FOnDemandInstallRequest(FOnDemandInstallRequest&& Other)
+	: Request(MoveTemp(Other.Request))
+{
+}
+
+FOnDemandInstallRequest& FOnDemandInstallRequest::operator=(FOnDemandInstallRequest&& Other)
+{
+	Request = MoveTemp(Other.Request);
+	return *this;
+}
+
+FOnDemandInstallRequest::EStatus FOnDemandInstallRequest::GetStatus() const
+{
+	return Request.IsValid() ? Request->Status.load(std::memory_order_relaxed) : EStatus::None; 
+}
+
+void FOnDemandInstallRequest::Cancel()
+{
+	if (IsPending())
+	{
+		if (TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
+		{
+			Pinned->CancelInstallRequest(Request);
+		}
+	}
+}
+
+void FOnDemandInstallRequest::UpdatePriority(EPriority NewPriority)
+{
+	if (IsPending())
+	{
+		if (TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
+		{
+			Pinned->UpdateInstallRequestPriority(Request, NewPriority);
+		}
+	}
 }
 
 } // namespace UE::IoStore

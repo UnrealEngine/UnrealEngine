@@ -31,7 +31,6 @@ enum class ELogOnDemandCacheUsage : uint8;
 using FSharedStreamingBackend		= TSharedPtr<class IOnDemandIoDispatcherBackend>;
 using FSharedPackageStoreBackend	= TSharedPtr<class IOnDemandPackageStoreBackend>;
 using FSharedInstallCache			= TSharedPtr<class IOnDemandInstallCache>;
-using FWeakOnDemandIoStore			= TWeakPtr<class FOnDemandIoStore, ESPMode::ThreadSafe>;
 
 ///////////////////////////////////////////////////////////////////////////////
 class FOnDemandInternalContentHandle
@@ -52,6 +51,46 @@ public:
 };
 
 FString LexToString(const FOnDemandInternalContentHandle& Handle);
+
+////////////////////////////////////////////////////////////////////////////////
+class FOnDemandInternalInstallRequest
+{
+public:
+	using EStatus = FOnDemandRequest::EStatus;
+
+	static uint32 NextSeqNo;
+
+	static bool SortByPriority(FSharedInternalInstallRequest LHS, FSharedInternalInstallRequest RHS)
+	{
+		if (LHS->Args.Priority == RHS->Args.Priority)
+		{
+			return LHS->SeqNo > RHS->SeqNo;
+		}
+		return static_cast<uint8>(LHS->Args.Priority) < static_cast<uint8>(RHS->Args.Priority);
+	};
+
+	FOnDemandInternalInstallRequest(
+		FOnDemandInstallArgs&& InArgs,
+		FOnDemandInstallCompleted&& InOnCompleted,
+		FOnDemandInstallProgressed&& InOnProgress)
+			: Args(MoveTemp(InArgs))
+			, OnCompleted(MoveTemp(InOnCompleted))
+			, OnProgress(MoveTemp(InOnProgress))
+	{ }
+
+	bool IsCancelRequested() const { return EIoErrorCode::Cancelled == ErrorCode.load(std::memory_order_relaxed); }
+
+	FOnDemandInstallArgs		Args;
+	FOnDemandInstallCompleted	OnCompleted;
+	FOnDemandInstallProgressed	OnProgress;
+	FOnDemandInstallProgress	Progress;
+	double						StartTime = FPlatformTime::Seconds();
+	uint32						SeqNo = NextSeqNo++;
+	std::atomic<EStatus>		Status{EStatus::Pending};
+	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};
+};
+
+FString LexToString(const FOnDemandInternalInstallRequest& Request);
 
 ///////////////////////////////////////////////////////////////////////////////
 enum class EOnDemandContainerFlags : uint8
@@ -265,16 +304,6 @@ class FOnDemandIoStore
 
 	using FSharedMountRequest	= TSharedRef<FMountRequest>;
 
-	struct FInstallRequest
-	{
-		FOnDemandInstallArgs				Args;
-		FOnDemandInstallCompleted			OnCompleted;
-		FOnDemandInstallProgressed			OnProgressed;
-		const FOnDemandCancellationToken*	CancellationToken = nullptr;
-	};
-
-	using FSharedInstallRequest	= TSharedRef<FInstallRequest>;
-
 	struct FPurgeRequest
 	{
 		FOnDemandPurgeArgs					Args;
@@ -295,14 +324,15 @@ public:
 	FOnDemandChunkInfo					GetInstalledChunkInfo(const FIoChunkId& ChunkId);
 	void								ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
+	void								CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
+	void								UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, EOnDemandInstallPriority NewPriority);
 
 	// IOnDemandIoStore interface
 	virtual void						Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted) override;
-	virtual void						Install(
+	virtual FOnDemandInstallRequest 	Install(
 											FOnDemandInstallArgs&& Args,
 											FOnDemandInstallCompleted&& OnCompleted,
-											FOnDemandInstallProgressed&& OnProgress = nullptr,
-											const FOnDemandCancellationToken* CancellationToken = nullptr) override;
+											FOnDemandInstallProgressed&& OnProgress = nullptr) override;
 	virtual void						Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) override;
 	virtual FIoStatus					Unmount(FStringView MountId) override;
 	virtual TIoStatusOr<uint64> 		GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const override;
@@ -327,9 +357,9 @@ private:
 	bool					Tick();
 	FIoStatus				TickMountRequest(FMountRequest& MountRequest);
 	void					CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
-	FOnDemandInstallResult	TickInstallRequest(const FInstallRequest& InstallRequest);
-	void					CompleteInstallRequest(FInstallRequest& InstallRequest, FOnDemandInstallResult&& InstallResult);
-	void					ProgressInstallRequest(const FInstallRequest& InstallRequest, const FOnDemandInstallProgress& Progress);
+	FOnDemandInstallResult	TickInstallRequest(FOnDemandInternalInstallRequest& InstallRequest);
+	void					CompleteInstallRequest(FSharedInternalInstallRequest InstallRequest, FOnDemandInstallResult&& InstallResult);
+	void					ProgressInstallRequest(const FOnDemandInternalInstallRequest& InstallRequest, const FOnDemandInstallProgress& Progress);
 	void					CompletePurgeRequest(FPurgeRequest& PurgeRequest, FOnDemandPurgeResult&& Result);
 	void					OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
 	static void				CreateContainersFromToc(
@@ -340,24 +370,24 @@ private:
 								const TArray<FString>& ExistingContainers,
 								TArray<FSharedOnDemandContainer>& Out);
 
-	FSharedInstallCache					InstallCache;
-	FSharedPackageStoreBackend			PackageStoreBackend;
-	FSharedStreamingBackend				StreamingBackend;
-	FDelegateHandle						OnMountPakHandle;
-	FDelegateHandle						OnServerPostForkHandle;
-	TArray<FSharedOnDemandContainer>	Containers;
-	TMap<FString, FIoBuffer>			PendingContainerHeaders;
-	mutable UE::FMutex					ContainerMutex;
+	FSharedInstallCache						InstallCache;
+	FSharedPackageStoreBackend				PackageStoreBackend;
+	FSharedStreamingBackend					StreamingBackend;
+	FDelegateHandle							OnMountPakHandle;
+	FDelegateHandle							OnServerPostForkHandle;
+	TArray<FSharedOnDemandContainer>		Containers;
+	TMap<FString, FIoBuffer>				PendingContainerHeaders;
+	mutable UE::FMutex						ContainerMutex;
 
-	TArray<FSharedMountRequest>			MountRequests;
-	TArray<FSharedInstallRequest>		InstallRequests;
-	TArray<FSharedPurgeRequest>			PurgeRequests;
-	UE::FMutex							RequestMutex;
+	TArray<FSharedMountRequest>				MountRequests;
+	TArray<FSharedInternalInstallRequest>	InstallRequests;
+	TArray<FSharedPurgeRequest>				PurgeRequests;
+	UE::FMutex								RequestMutex;
 
-	EOnDemandStreamingOptions			StreamingOptions = EOnDemandStreamingOptions::Enabled;
-	bool								bTicking = false;
-	bool								bTickRequested = false;
-	TFuture<void>						TickFuture;
+	EOnDemandStreamingOptions				StreamingOptions = EOnDemandStreamingOptions::Enabled;
+	bool									bTicking = false;
+	bool									bTickRequested = false;
+	TFuture<void>							TickFuture;
 };
 
 } // namespace UE::IoStore

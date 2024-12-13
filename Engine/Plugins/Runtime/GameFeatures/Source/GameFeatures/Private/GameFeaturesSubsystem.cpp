@@ -2,6 +2,7 @@
 
 #include "GameFeaturesSubsystem.h"
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Algo/TopologicalSort.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
@@ -2832,7 +2833,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 	TArray<UE::IoStore::FOnDemandInstallProgress> ProgressList;
 	int32 PendingInstalls = 0;
 	bool bIsComplete = false;
-	UE::IoStore::FOnDemandCancellationToken CancellationToken;
+	TArray<UE::IoStore::FOnDemandInstallRequest> InstallRequests;
 
 	FGameFeatureAssetStreamContext(FGameFeaturePluginStreamedAssetsRef&& InAssetRef)
 		: AssetRef(MoveTemp(InAssetRef))
@@ -2857,12 +2858,20 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 	virtual void Cancel() override
 	{
-		CancellationToken.Cancel();
+		for (UE::IoStore::FOnDemandInstallRequest& Request : InstallRequests)
+		{
+			Request.Cancel();
+		}
 	}
 
 	virtual FGameFeaturePluginStreamedAssetsRef GetAssetsRef() const override
 	{
 		return AssetRef;
+	}
+
+	bool IsCanceled()
+	{
+		return Algo::AnyOf(InstallRequests, [](const UE::IoStore::FOnDemandInstallRequest& R) { return R.IsCancelled(); });
 	}
 
 	void SetComplete()
@@ -2890,7 +2899,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 	void Start(TArrayView<FName> AssetPackageNames, EGameFeatureAssetStreamPriority Priority)
 	{
-		if (CancellationToken.IsCanceled())
+		if (IsCanceled())
 		{
 			SetCompleteCanceled();
 			return;
@@ -2963,7 +2972,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 	void StartByTag(TArrayView<FString> Tags, EGameFeatureAssetStreamPriority Priority)
 	{
-		if (CancellationToken.IsCanceled())
+		if (IsCanceled())
 		{
 			SetCompleteCanceled();
 			return;
@@ -2980,7 +2989,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 	void StartByTag(TArrayView<FString> PluginURLs, TArrayView<FString> Tags, EGameFeatureAssetStreamPriority Priority)
 	{
-		if (CancellationToken.IsCanceled())
+		if (IsCanceled())
 		{
 			SetCompleteCanceled();
 			return;
@@ -3077,6 +3086,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 		PendingInstalls = InstallArgList.Num();
 		ProgressList.Empty(PendingInstalls);
 
+		UE::IoStore::IOnDemandIoStore& IoStore = UE::IoStore::GetOnDemandIoStore();
 		for (UE::IoStore::FOnDemandInstallArgs& InstallArgs : InstallArgList)
 		{
 			const int32 RequestIndex = ProgressList.Emplace();
@@ -3086,7 +3096,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 
 			// TODO: convert Priority to IOStore priority here
 
-			UE::IoStore::GetOnDemandIoStore().Install(MoveTemp(InstallArgs),
+			InstallRequests.Add(IoStore.Install(MoveTemp(InstallArgs),
 				[Context = SharedThis(this), RequestIndex](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					Context->OnInstallComplete(OnDemandInstallResult, RequestIndex);
@@ -3094,8 +3104,7 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 				[Context = SharedThis(this), RequestIndex](const UE::IoStore::FOnDemandInstallProgress& InProgress)
 				{
 					Context->OnInstallProgress(InProgress, RequestIndex);
-				},
-				&CancellationToken);
+				}));
 		}
 	}
 

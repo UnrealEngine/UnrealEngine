@@ -1419,9 +1419,17 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 	// Required for callback lifetime safety
 	struct FIoStoreOnDemandContext
 	{
+		TArray<UE::IoStore::FOnDemandInstallRequest> InstallRequests;
 		int32 PendingInstalls = 0;
-		UE::IoStore::FOnDemandCancellationToken CancelToken;
 		bool bStateValid = true;
+
+		void Cancel()
+		{
+			for (UE::IoStore::FOnDemandInstallRequest& Request : InstallRequests)
+			{
+				Request.Cancel();
+			}
+		}
 	};
 	TSharedPtr<FIoStoreOnDemandContext> IoStoreOnDemandContext;
 
@@ -1454,7 +1462,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 		if (IoStoreOnDemandContext)
 		{
-			IoStoreOnDemandContext->CancelToken.Cancel();
+			IoStoreOnDemandContext->Cancel();
 			IoStoreOnDemandContext->bStateValid = false;
 			IoStoreOnDemandContext = nullptr;
 		}
@@ -1591,6 +1599,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 		IoStoreOnDemandContext = MakeShared<FIoStoreOnDemandContext>();
 		IoStoreOnDemandContext->PendingInstalls = MetaData.InstallBundlesWithAssetDependencies.Num();
 
+		UE::IoStore::IOnDemandIoStore& IoStore = UE::IoStore::GetOnDemandIoStore();
 		for (const FName InstallBundle : MetaData.InstallBundlesWithAssetDependencies)
 		{
 			UE::IoStore::FOnDemandInstallArgs InstallArgs;
@@ -1603,7 +1612,8 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			check(InstallArgs.ContentHandle.IsValid());
 
 			// This should be pretty small, so not going to worry about progress here.
-			UE::IoStore::GetOnDemandIoStore().Install(MoveTemp(InstallArgs),
+			IoStoreOnDemandContext->InstallRequests.Add(
+				IoStore.Install(MoveTemp(InstallArgs),
 				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
 					if (!LambdaOnDemandContext->bStateValid)
@@ -1620,10 +1630,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 						// IOStore errors aren't localized 
 						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, FText::AsCultureInvariant(StatusString));
-						if (!LambdaOnDemandContext->CancelToken.IsCanceled())
-						{
-							TryCancelState();
-						}
+						TryCancelState();
 					}
 
 					--IoStoreOnDemandContext->PendingInstalls;
@@ -1632,7 +1639,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 						bPluginDownloaded = Result.HasValue();
 						UpdateStateMachineImmediate();
 					}
-				}, nullptr, &IoStoreOnDemandContext->CancelToken);
+				}));
 		}
 	}
 
@@ -1763,7 +1770,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			BundleManager->CancelUpdateContent(PendingBundleDownloads);
 			if (IoStoreOnDemandContext)
 			{
-				IoStoreOnDemandContext->CancelToken.Cancel();
+				IoStoreOnDemandContext->Cancel();
 			}
 		}
 	}
@@ -2693,9 +2700,9 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 	// Required for callback lifetime safety
 	struct FIoStoreOnDemandContext
 	{
+		TArray<UE::IoStore::FOnDemandInstallRequest> InstallRequests;
 		TArray<FIoStoreOnDemandProgress> Progress;
 		int32 PendingInstalls = 0;
-		UE::IoStore::FOnDemandCancellationToken CancelToken;
 		bool bStateValid = true;
 	};
 
@@ -2714,7 +2721,10 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 
 		if (IoStoreOnDemandContext)
 		{
-			IoStoreOnDemandContext->CancelToken.Cancel();
+			for (UE::IoStore::FOnDemandInstallRequest& Request : IoStoreOnDemandContext->InstallRequests)
+			{
+				Request.Cancel();
+			}
 			IoStoreOnDemandContext->bStateValid = false;
 			IoStoreOnDemandContext = nullptr;
 		}
@@ -2763,6 +2773,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 		IoStoreOnDemandContext->Progress.Reserve(MetaData.InstallBundlesWithAssetDependencies.Num());
 
 		const TArray<EStreamingAssetInstallMode>& InstallModes = MaybeInstallModes.GetValue();
+		UE::IoStore::IOnDemandIoStore& IoStore = UE::IoStore::GetOnDemandIoStore();
 		for (int i = 0; const FName InstallBundle : MetaData.InstallBundlesWithAssetDependencies)
 		{
 			IoStoreOnDemandContext->Progress.Emplace(FIoStoreOnDemandProgress{InstallBundle});
@@ -2780,7 +2791,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 			InstallArgs.ContentHandle = UE::GameFeatures::GFPSharedInstallTracker.AddOnDemandContentHandle(
 				InstallBundle, UE::GameFeatures::EGFPInstallLevel::AssetStream);
 
-			UE::IoStore::GetOnDemandIoStore().Install(MoveTemp(InstallArgs),
+			IoStoreOnDemandContext->InstallRequests.Add(IoStore.Install(MoveTemp(InstallArgs),
 				// On Complete
 				[this, LambdaOnDemandContext = IoStoreOnDemandContext](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
 				{
@@ -2798,10 +2809,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 
 						// IOStore errors aren't localized 
 						Result = GetErrorResult(TEXT("IoStoreOnDemand.OnComplete."), ErrorCode, FText::AsCultureInvariant(StatusString));
-						if (!LambdaOnDemandContext->CancelToken.IsCanceled())
-						{
-							TryCancelState();
-						}
+						TryCancelState();
 					}
 
 					--IoStoreOnDemandContext->PendingInstalls;
@@ -2834,8 +2842,7 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 					const float OverallProgress = SumProgress.GetRelativeProgress();
 
 					StateProperties.OnFeatureStateProgressUpdate.ExecuteIfBound(OverallProgress);
-				},
-				&IoStoreOnDemandContext->CancelToken);
+				}));
 		}
 	}
 
@@ -2864,7 +2871,10 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 	{
 		if (IoStoreOnDemandContext)
 		{
-			IoStoreOnDemandContext->CancelToken.Cancel();
+			for (UE::IoStore::FOnDemandInstallRequest& InstallRequest : IoStoreOnDemandContext->InstallRequests)
+			{
+				InstallRequest.Cancel();
+			}
 		}
 	}
 };

@@ -19,7 +19,6 @@
 #define UE_API IOSTOREONDEMAND_API
 
 struct FAnalyticsEventAttribute;
-namespace UE::IoStore { class FOnDemandInternalContentHandle; }
 
 // Custom initialization allows users to control when
 // the system should be initialized.
@@ -32,6 +31,59 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogIas, Log, All);
 
 namespace UE::IoStore
 {
+
+using FWeakOnDemandIoStore			= TWeakPtr<class FOnDemandIoStore, ESPMode::ThreadSafe>;
+using FSharedInternalContentHandle	= TSharedPtr<class FOnDemandInternalContentHandle, ESPMode::ThreadSafe>;
+using FSharedInternalInstallRequest	= TSharedPtr<class FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>;
+
+/** Interface for on-demand request types. */
+class FOnDemandRequest
+{
+public:
+	/** Request status. */
+	enum EStatus : uint8
+	{
+		/** The request has not been issued. */
+		None,
+		/** The request is pending. */
+		Pending,
+		/** The request completed successfully. */
+		Ok,
+		/** The request was cancelled. */
+		Cancelled,
+		/** The request failed. */
+		Error
+	};
+	/** Request priority. */
+	enum EPriority : uint8
+	{
+		/** Below normal priority. */
+		Low,
+		/** Normal priority. */
+		Normal,
+		/** Above normal priority. */
+		High
+	};
+	/** Destructor. */
+	virtual ~FOnDemandRequest() = default;
+	/** Returns the current status. */
+	virtual EStatus GetStatus() const = 0;
+	/** Returns true if the request is invalid. */
+	bool IsNone() const { return EStatus::None == GetStatus(); }
+	/** Returns true if the request is pending. */
+	bool IsPending() const { return EStatus::Pending == GetStatus(); }
+	/** Returns true if the request was successful. */
+	bool IsOk() const { return EStatus::Ok == GetStatus(); }
+	/** Returns true if the request was cancelled. */
+	bool IsCancelled() const { return EStatus::Cancelled == GetStatus(); }
+	/** Returns true if the request was unsuccessful. */
+	bool IsError() const { return EStatus::Error == GetStatus(); }
+	/** Returns true if the request is completed. */
+	bool IsCompleted() const { return static_cast<uint8>(EStatus::Pending) < static_cast<uint8>(GetStatus()); }
+
+protected:
+	FOnDemandRequest() = default;
+};
 
 /**
  * Keeps referenced data pinned in the cache until released.
@@ -58,7 +110,7 @@ public:
 
 private:
 	friend class FOnDemandIoStore;
-	TSharedPtr<FOnDemandInternalContentHandle, ESPMode::ThreadSafe> Handle;
+	FSharedInternalContentHandle Handle;
 };
 
 /** Options for controlling the behavior of mounted container(s). */
@@ -128,6 +180,9 @@ enum class EOnDemandInstallOptions
 };
 ENUM_CLASS_FLAGS(EOnDemandInstallOptions);
 
+/** Install priority. */
+using EOnDemandInstallPriority = FOnDemandRequest::EPriority;
+
 /** Arguments for installing/downloading on-demand content. */
 struct FOnDemandInstallArgs 
 {
@@ -141,6 +196,10 @@ struct FOnDemandInstallArgs
 	FOnDemandContentHandle ContentHandle;
 	/** Install options. */
 	EOnDemandInstallOptions Options = EOnDemandInstallOptions::None;
+	/** Priority. */
+	EOnDemandInstallPriority Priority = EOnDemandInstallPriority::Low;
+	/** Optional debug name . */
+	FSharedString DebugName;
 };
 
 /** Holds information about progress for an install request. */
@@ -217,6 +276,36 @@ struct FOnDemandInstallResult
 /** Install completion callback. */
 using FOnDemandInstallCompleted = TUniqueFunction<void(FOnDemandInstallResult)>;
 
+/** A single-ownership handle to an install request. */
+class FOnDemandInstallRequest final
+	: public FOnDemandRequest
+{
+	friend class FOnDemandIoStore;
+public:
+	/** Creates an invalid install request. */
+	UE_API FOnDemandInstallRequest();
+	/** Move constructable. */;
+	UE_API FOnDemandInstallRequest(FOnDemandInstallRequest&&);
+	/** Move assignable. */
+	UE_API FOnDemandInstallRequest& operator=(FOnDemandInstallRequest&&);
+	/** Destructor. */
+	UE_API ~FOnDemandInstallRequest();
+	/** Returns the current request status. */
+	UE_API virtual EStatus GetStatus() const override;
+	/** Cancel the install request. */
+	UE_API void Cancel();
+	/** Update priority of the instlal request. */
+	UE_API void UpdatePriority(EPriority NewPriority);
+
+private:
+	FOnDemandInstallRequest(FWeakOnDemandIoStore IoStore, FSharedInternalInstallRequest InternalRequest);
+	FOnDemandInstallRequest(const FOnDemandInstallRequest&) = delete;
+	FOnDemandInstallRequest& operator=(const FOnDemandInstallRequest&) = delete;
+
+	FWeakOnDemandIoStore IoStore;	
+	FSharedInternalInstallRequest Request;
+};
+
 /** Arguments for purging on-demand content. */
 struct FOnDemandPurgeArgs
 {
@@ -273,29 +362,6 @@ struct FOnDemandCacheUsage
 	FOnDemandStreamingCacheUsage StreamingCache;
 };
 
-/** Token used for signalling an operation to be cancelled. */
-class FOnDemandCancellationToken
-{
-public:
-	UE_NONCOPYABLE(FOnDemandCancellationToken);
-	FOnDemandCancellationToken() = default;
-
-	/** Signal the operation to be cancelled. */
-	void Cancel()
-	{
-		bCanceled = true;
-	}
-
-	/** Returns whether an operation should be cancelled. */
-	bool IsCanceled() const
-	{
-		return bCanceled;
-	}
-
-private:
-	std::atomic<bool> bCanceled{ false };
-};
-
 /** Interface for recording analytics over a given time period */
 class IAnalyticsRecording
 {
@@ -346,11 +412,10 @@ public:
 	 * @param	OnProgress			Optional progress callback.
 	 * @param	CancellationToken	Optional cancellation token.
 	 **/
-	virtual void Install(
+	virtual FOnDemandInstallRequest Install(
 			FOnDemandInstallArgs&& Args,
 			FOnDemandInstallCompleted&& OnCompleted,
-			FOnDemandInstallProgressed&& OnProgress = nullptr,
-			const FOnDemandCancellationToken* CancellationToken = nullptr) = 0;
+			FOnDemandInstallProgressed&& OnProgress = nullptr) = 0;
 	/**
 	 * Purge the cache.
 	 * @param	Args		The purge arguments.
