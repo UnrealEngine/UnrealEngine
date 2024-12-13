@@ -29,13 +29,6 @@ FStorageServerIoDispatcherBackend::FStorageServerIoDispatcherBackend(FStorageSer
 	, NewRequestEvent(FPlatformProcess::GetSynchEventFromPool(false))
 	, BatchCompletedEvent(FPlatformProcess::GetSynchEventFromPool(false))
 {
-#if WITH_STORAGESERVER_IAS_CACHE
-	bool bUseIASCache = FParse::Param(FCommandLine::Get(), TEXT("ZenIASCache"));
-	if (bUseIASCache)
-	{
-		Cache = MakeShared<FStorageServerIASCache>(Connection);
-	}
-#endif
 }
 
 FStorageServerIoDispatcherBackend::~FStorageServerIoDispatcherBackend()
@@ -164,12 +157,6 @@ bool FStorageServerIoDispatcherBackend::Resolve(FIoRequestImpl* Request)
 		{
 			Request->SetResult(Result.ValueOrDie());
 			TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Result.ValueOrDie().GetSize());
-#if WITH_STORAGESERVER_IAS_CACHE
-			if (Cache.IsValid())
-			{
-				Cache->OptionalCacheWrite(Request, Result.ValueOrDie());
-			}
-#endif
 		}
 		else
 		{
@@ -366,13 +353,6 @@ void FStorageServerIoDispatcherBackend::FBatch::DoThreadedWork()
 		{
 			Request->SetResult(Result.ValueOrDie());
 			TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Result.ValueOrDie().GetSize());
-
-#if WITH_STORAGESERVER_IAS_CACHE
-			if (Owner.Cache.IsValid())
-			{
-				Owner.Cache->OptionalCacheWrite(Request, Result.ValueOrDie());
-			}
-#endif
 		}
 		else
 		{
