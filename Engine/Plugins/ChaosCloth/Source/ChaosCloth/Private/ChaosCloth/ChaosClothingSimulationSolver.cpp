@@ -1625,7 +1625,7 @@ void FClothingSimulationSolver::ApplyPreSimulationTransforms()
 
 	if (Evolution)
 	{
-		const TArray<uint32> ActiveGroups = Evolution->GetActiveGroups().Array();
+		const TArray<uint32> ActiveGroups = Evolution->GetActiveGroupsArray();
 		PhysicsParallelFor(ActiveGroups.Num(), [this, &ActiveGroups, &DeltaLocalSpaceLocation, MaxVelocitySquared](int32 ActiveGroupIndex)
 		{
 			const uint32 GroupId = ActiveGroups[ActiveGroupIndex];
@@ -1846,7 +1846,7 @@ void FClothingSimulationSolver::PreSubstep( const Softs::FSolverReal Interpolati
 
 	if (Evolution)
 	{
-		const TArray<uint32> ActiveGroups = Evolution->GetActiveGroups().Array();
+		const TArray<uint32> ActiveGroups = Evolution->GetActiveGroupsArray();
 		PhysicsParallelFor(ActiveGroups.Num(), [this, &ActiveGroups, InterpolationAlpha, bDetectSelfCollisions](int32 ActiveGroupIndex)
 		{
 			const uint32 GroupId = ActiveGroups[ActiveGroupIndex];
@@ -1979,7 +1979,7 @@ void FClothingSimulationSolver::UpdateSolverField()
 			SampleIndices.SetNum(NumActiveParticles, EAllowShrinking::No);
 
 			int32 SampleIndex = 0;
-			for (const uint32 GroupId : Evolution->GetActiveGroups())
+			for (const uint32 GroupId : Evolution->GetActiveGroupsArray())
 			{
 				for (const int32 SoftBodyId : Evolution->GetGroupActiveSoftBodies(GroupId))
 				{
@@ -2247,7 +2247,8 @@ FBoxSphereBounds FClothingSimulationSolver::CalculateBounds() const
 	{
 		// Calculate bounding box
 		Softs::FSolverAABB3 BoundingBox = Softs::FSolverAABB3::EmptyAABB();
-		for (const uint32 GroupId : Evolution->GetActiveGroups())
+		const TArray<uint32> ActiveGroupsArray = Evolution->GetActiveGroupsArray();
+		for (const uint32 GroupId : ActiveGroupsArray)
 		{
 			for (const int32 SoftBodyId : Evolution->GetGroupActiveSoftBodies(GroupId))
 			{
@@ -2287,7 +2288,7 @@ FBoxSphereBounds FClothingSimulationSolver::CalculateBounds() const
 		const Softs::FSolverVec3 Center = BoundingBox.Center();
 		Softs::FSolverReal SquaredRadius = (Softs::FSolverReal)0.;
 
-		for (const uint32 GroupId : Evolution->GetActiveGroups())
+		for (const uint32 GroupId : ActiveGroupsArray)
 		{
 			for (const int32 SoftBodyId : Evolution->GetGroupActiveSoftBodies(GroupId))
 			{

@@ -189,10 +189,24 @@ void FEvolution::Reset()
 	CollisionKinematicUpdate.Reset();
 }
 
+TArray<uint32> FEvolution::GetActiveGroupsArray() const
+{
+	TArray<uint32> ActiveGroups;
+	ActiveGroups.Reserve(Groups.Size());
+	for (uint32 GroupId = 0; GroupId < Groups.Size(); ++GroupId)
+	{
+		if (!Groups.ActiveSoftBodies.IsEmpty())
+		{
+			ActiveGroups.Add(GroupId);
+		}
+	}
+	return ActiveGroups;
+}
+
 int32 FEvolution::NumActiveParticles() const
 {
 	int32 Result = 0;
-	for (const uint32 GroupId : GetActiveGroups())
+	for (const uint32 GroupId : GetActiveGroupsArray())
 	{
 		for (const int32 SoftBodyId : GetGroupActiveSoftBodies(GroupId))
 		{
@@ -293,15 +307,10 @@ void FEvolution::ActivateSoftBody(int32 SoftBodyId, bool bActivate)
 	if (bActivate)
 	{
 		Groups.ActiveSoftBodies[SoftBodies.GroupId[SoftBodyId]].Add(SoftBodyId);
-		ActiveGroups.Add(SoftBodies.GroupId[SoftBodyId]);
 	}
 	else
 	{
 		Groups.ActiveSoftBodies[SoftBodies.GroupId[SoftBodyId]].Remove(SoftBodyId);
-		if (Groups.ActiveSoftBodies[SoftBodies.GroupId[SoftBodyId]].IsEmpty())
-		{
-			ActiveGroups.Remove(SoftBodies.GroupId[SoftBodyId]);
-		}
 	}
 }
 
@@ -401,7 +410,7 @@ void FEvolution::AdvanceOneTimeStep(const FSolverReal Dt, const FSolverReal Time
 			Private::EvolutionSolverDefault::MinNumIterations, MaxNumIterations);
 	NumUsedIterations = TimeDependentNumIterations;
 
-	const TArray<uint32> ActiveGroupsArray = ActiveGroups.Array();
+	const TArray<uint32> ActiveGroupsArray = GetActiveGroupsArray();
 
 	PhysicsParallelFor(ActiveGroupsArray.Num(),
 		[this, &ActiveGroupsArray, Dt, TimeDependentNumIterations](int32 ActiveGroupIndex)

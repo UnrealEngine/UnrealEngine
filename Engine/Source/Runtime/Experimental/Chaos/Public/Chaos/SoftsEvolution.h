@@ -93,7 +93,12 @@ public:
 	// Giving non-const access so data can be set freely, but do not add or remove particles here. Use AddSoftBody
 	FSolverParticles& GetParticles() { return Particles; }
 
-	const TSet<uint32>& GetActiveGroups() const { return ActiveGroups; }
+	UE_DEPRECATED(5.6, "Use GetActiveGroupsArray instead")
+	TSet<uint32> GetActiveGroups() const 
+	{
+		return TSet<uint32>(GetActiveGroupsArray());
+	}
+	CHAOS_API TArray<uint32> GetActiveGroupsArray() const;
 	CHAOS_API int32 NumActiveParticles() const;
 
 	const FEvolutionGroupContext& GetGroupContext(uint32 GroupId) const
@@ -108,7 +113,7 @@ public:
 	}
 
 	/** 
-	 * Add a SoftBody to a Group.
+	 * Add a SoftBody to a Group. Adding and removing soft bodies is not threadsafe.
 	 * 
 	 * @return SoftBodyId
 	 */
@@ -121,6 +126,7 @@ public:
 	int32 GetSoftBodyGroupId(int32 SoftBodyId) const { return SoftBodies.GroupId[SoftBodyId]; }
 	CHAOS_API void SetSoftBodyProperties(int32 SoftBodyId, const FCollectionPropertyConstFacade& PropertyCollection,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps);
+	// Activating/deactivating Soft Bodies in different groups is threadsafe. Activations within a group is not threadsafe.
 	CHAOS_API void ActivateSoftBody(int32 SoftBodyId, bool bActivate);
 	bool IsSoftBodyActive(int32 SoftBodyId) const { return SoftBodies.Status[SoftBodyId] == FSoftBodies::EStatus::Active; }
 	FSolverParticlesRange& GetSoftBodyParticles(int32 SoftBodyId) { return SoftBodies.ParticleRanges[SoftBodyId]; }
@@ -131,12 +137,13 @@ public:
 	FSolverReal GetLastLinearSolveError(int32 SoftBodyId) const { return SoftBodies.LinearSystems[SoftBodyId].GetLastSolveError(); }
 	
 	/**
-	 * Add Collision particle range to a group.
+	 * Add Collision particle range to a group. Adding and removing collision particle ranges is not threadsafe.
 	 * 
 	 * @return Particle range offset (unique id for this range)
 	 */
 	CHAOS_API int32 AddCollisionParticleRange(uint32 GroupId, int32 NumParticles, bool bEnable);
 	CHAOS_API void RemoveCollisionParticleRange(int32 CollisionRangeId);
+	// Activating/deactivating Collision Particle ranges in different groups is threadsafe. Activations within a group is not threadsafe.
 	CHAOS_API void ActivateCollisionParticleRange(int32 CollisionRangeId, bool bEnable);
 	const TSet<int32>& GetGroupActiveCollisionParticleRanges(uint32 GroupId) const { return Groups.ActiveCollisionParticleRanges[GroupId]; }
 	CHAOS_API TArray<FSolverCollisionParticlesRange> GetActiveCollisionParticles(uint32 GroupId) const;
@@ -521,7 +528,6 @@ private:
 
 	// Per-Group data
 	FGroups Groups;
-	TSet<uint32> ActiveGroups; // Groups with at least one active softbody
 
 	KinematicUpdateFunc KinematicUpdate;
 	CollisionKinematicUpdateFunc CollisionKinematicUpdate;
