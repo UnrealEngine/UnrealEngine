@@ -2649,7 +2649,7 @@ FToolMenuEntry CreateToolbarCameraSubmenu()
 					);
 
 					FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
-						"CameraOptions",
+						"Camera",
 						Label,
 						LOCTEXT("CameraSubmenuTooltip", "Camera options"),
 						FNewToolMenuDelegate::CreateLambda(

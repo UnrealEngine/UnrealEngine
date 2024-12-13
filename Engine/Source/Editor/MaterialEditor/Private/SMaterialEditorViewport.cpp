@@ -947,13 +947,13 @@ TSharedRef<FEditorViewportClient> SMaterialEditor3DPreviewViewport::MakeEditorVi
 
 TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 {
-	const FName MaterialEditorViewportToolbarName = "MaterialEditor.ViewportToolbar";
+	const FName ViewportToolbarName = "MaterialEditor.ViewportToolbar";
 
 	// Register the viewport toolbar if another viewport hasn't already (it's shared).
-	if (!UToolMenus::Get()->IsMenuRegistered(MaterialEditorViewportToolbarName))
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
 	{
 		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
-			MaterialEditorViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+			ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
 		);
 
 		ViewportToolbarMenu->StyleName = "ViewportToolbar";
@@ -970,24 +970,9 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 
 			// Add the "Camera" submenu.
 			{
-				// Create our grandparent menu.
-				if (!UToolMenus::Get()->IsMenuRegistered("UnrealEd.ViewportToolbar.Camera"))
-				{
-					UToolMenus::Get()->RegisterMenu("UnrealEd.ViewportToolbar.Camera");
-				}
-
-				// Create our parent menu.
-				if (!UToolMenus::Get()->IsMenuRegistered("MaterialEditor.ViewportToolbar.Camera"))
-				{
-					UToolMenus::Get()->RegisterMenu("MaterialEditor.ViewportToolbar.Camera", "UnrealEd.ViewportToolbar.Camera");
-				}
-
-				// Create our menu.
-				UToolMenus::Get()->RegisterMenu(
-					"MaterialEditor.ViewportToolbar.CameraOptions", "MaterialEditor.ViewportToolbar.Camera"
-				);
-
-				UE::UnrealEd::ExtendCameraSubmenu("MaterialEditor.ViewportToolbar.CameraOptions");
+				// Build the menu name our Camera menu will be using so we can extend it.
+				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
+				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 
 				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
 			}
@@ -1048,7 +1033,7 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 
 		})
 		[
-			UToolMenus::Get()->GenerateWidget(MaterialEditorViewportToolbarName, ViewportToolbarContext)
+			UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
 		];
 	// clang-format on
 

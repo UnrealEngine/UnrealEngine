@@ -321,7 +321,7 @@ public:
 
 	static void ExtendLevelToolbar()
 	{
-		if (UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar.CameraOptions"))
+		if (UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar.Camera"))
 		{
 			Submenu->AddDynamicSection(
 				"CinematicCameraExtensionDynamicSection",

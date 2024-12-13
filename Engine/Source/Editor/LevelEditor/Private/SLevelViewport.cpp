@@ -1980,14 +1980,14 @@ TSharedPtr<SWidget> SLevelViewport::MakeViewportToolbar()
 
 TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 {
+	const FName ViewportToolbarName = "LevelEditor.ViewportToolbar";
+
 	// Register the viewport toolbar if another viewport hasn't already (it's shared).
 	{
-		const FName LevelEditorViewportToolbarName = "LevelEditor.ViewportToolbar";
-
-		if (!UToolMenus::Get()->IsMenuRegistered(LevelEditorViewportToolbarName))
+		if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
 		{
 			UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
-				LevelEditorViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+				ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
 			);
 
 			ViewportToolbarMenu->StyleName = "LevelEditorViewportToolbar";
@@ -2010,24 +2010,21 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 
 				// Add the "Camera" submenu.
 				{
-
-					const FName GrandParentSubmenuName = "UnrealEd.ViewportToolbar.Camera";
-					const FName ParentSubmenuName = "LevelEditor.ViewportToolbar.Camera";
-					const FName SubmenuName = "LevelEditor.ViewportToolbar.CameraOptions";
-
-					// Create our grandparent menu.
-					if (!UToolMenus::Get()->IsMenuRegistered(GrandParentSubmenuName))
-					{
-						UToolMenus::Get()->RegisterMenu(GrandParentSubmenuName);
-					}
+					// This matches the name used in SLevelViewportToolBar::GenerateCameraMenu for
+					// the old level editor viewport toolbar camera menu.
+					const FName ParentSubmenuName = "LevelEditor.LevelViewportToolBar.Camera";
 
 					// Create our parent menu.
 					if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
 					{
-						UToolMenus::Get()->RegisterMenu(ParentSubmenuName, GrandParentSubmenuName);
+						UToolMenus::Get()->RegisterMenu(ParentSubmenuName);
 					}
 
-					// Create our menu.
+					// Build the menu name our Camera menu will be using so we can extend it and set
+					// the old viewport toolbar camera menu as our parent.
+					const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
+
+					// Register our submenu explicitly so we can set the old viewport toolbar's camera menu as our parent.
 					UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
 
 					// Extending using both Level Editor specific and UnrealEd generic entries
@@ -2160,7 +2157,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 		}
 	)
 	[
-		UToolMenus::Get()->GenerateWidget("LevelEditor.ViewportToolbar", ViewportToolbarContext)
+		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
 	];
 	// clang-format on
 

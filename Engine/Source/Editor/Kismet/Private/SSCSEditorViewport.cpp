@@ -397,11 +397,11 @@ TSharedPtr<SWidget> SSCSEditorViewport::MakeViewportToolbar()
 TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 {
 	// Register the viewport toolbar if another viewport hasn't already (it's shared).
-	const FName ViewportToolbarMenuName = "SCSEditor.ViewportToolbar";
-	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarMenuName))
+	const FName ViewportToolbarName = "SCSEditor.ViewportToolbar";
+	if (!UToolMenus::Get()->IsMenuRegistered(ViewportToolbarName))
 	{
 		UToolMenu* const ViewportToolbarMenu = UToolMenus::Get()->RegisterMenu(
-			ViewportToolbarMenuName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+			ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
 		);
 
 		ViewportToolbarMenu->StyleName = "ViewportToolbar";
@@ -421,25 +421,8 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 
 			// Add the "Camera" submenu.
 			{
-				const FName GrandParentSubmenuName = "UnrealEd.ViewportToolbar.Camera";
-				const FName ParentSubmenuName = "SCSEditor.ViewportToolbar.Camera";
-				const FName SubmenuName = "SCSEditor.ViewportToolbar.CameraOptions";
-
-				// Create our grandparent menu.
-				if (!UToolMenus::Get()->IsMenuRegistered(GrandParentSubmenuName))
-				{
-					UToolMenus::Get()->RegisterMenu(GrandParentSubmenuName);
-				}
-
-				// Create our parent menu.
-				if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
-				{
-					UToolMenus::Get()->RegisterMenu(ParentSubmenuName, GrandParentSubmenuName);
-				}
-
-				// Create our menu.
-				UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
-
+				// Build the menu name our Camera menu will be using so we can extend it.
+				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
 				UE::SCSEditor::Private::ExtendCameraSubmenu(SubmenuName, ViewportClient);
 
 				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu());
@@ -539,7 +522,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 		}
 	}
 
-	return UToolMenus::Get()->GenerateWidget(ViewportToolbarMenuName, ViewportToolbarContext);
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
 void SSCSEditorViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)

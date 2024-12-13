@@ -1231,25 +1231,8 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 
 			// Add the "Camera" submenu.
 			{
-				const FName GrandParentSubmenuName = "UnrealEd.ViewportToolbar.Camera";
-				const FName ParentSubmenuName = "NiagaraSystemEditor.ViewportToolbar.Camera";
-				const FName SubmenuName = "NiagaraSystemEditor.ViewportToolbar.CameraOptions";
-
-				// Create our grandparent menu.
-				if (!UToolMenus::Get()->IsMenuRegistered(GrandParentSubmenuName))
-				{
-					UToolMenus::Get()->RegisterMenu(GrandParentSubmenuName);
-				}
-
-				// Create our parent menu.
-				if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
-				{
-					UToolMenus::Get()->RegisterMenu(ParentSubmenuName, GrandParentSubmenuName);
-				}
-
-				// Create our menu.
-				UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
-
+				// Build the menu name our Camera menu will be using so we can extend it.
+				const FName SubmenuName = UToolMenus::JoinMenuPaths(ViewportToolbarName, "Camera");
 				UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
 				UE::NiagaraSystemEditor::Private::ExtendCameraSubmenu(SubmenuName);
 
