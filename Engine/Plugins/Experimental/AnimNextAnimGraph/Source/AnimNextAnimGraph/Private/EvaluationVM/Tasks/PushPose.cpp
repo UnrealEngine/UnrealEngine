@@ -3,6 +3,8 @@
 #include "EvaluationVM/Tasks/PushPose.h"
 #include "EvaluationVM/EvaluationVM.h"
 
+DEFINE_STAT(STAT_AnimNext_Task_PushPose);
+
 FAnimNextPushPoseTask::FAnimNextPushPoseTask(const FAnimNextGraphLODPose* InGraphPose)
 	: GraphPose(InGraphPose)
 {
@@ -21,6 +23,8 @@ FAnimNextPushPoseTask& FAnimNextPushPoseTask::operator=(const FAnimNextPushPoseT
 
 void FAnimNextPushPoseTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 {
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Task_PushPose);
+
 	using namespace UE::AnimNext;
 
 	FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(GraphPose->LODPose.IsAdditive());

@@ -9,9 +9,12 @@
 #include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRemapPose)
+DEFINE_STAT(STAT_AnimNext_RigUnit_RemapPose);
 
 FRigUnit_AnimNextRemapPose_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RigUnit_RemapPose);
+
 	using namespace UE::AnimNext;
 
 	if(!TargetAnimGraphRefPose.ReferencePose.IsValid())

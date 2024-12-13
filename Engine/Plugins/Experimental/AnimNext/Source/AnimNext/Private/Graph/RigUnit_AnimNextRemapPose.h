@@ -6,8 +6,11 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "RemapPoseData.h"
+#include "AnimNextStats.h"
 
 #include "RigUnit_AnimNextRemapPose.generated.h"
+
+DECLARE_CYCLE_STAT_EXTERN(TEXT("AnimNext RigUnit: Remap Pose"), STAT_AnimNext_RigUnit_RemapPose, STATGROUP_AnimNext, ANIMNEXT_API);
 
 /** Remaps an anim graph pose from to another skeletal mesh component. */
 USTRUCT(meta=(DisplayName="Remap Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port"))
