@@ -4,18 +4,18 @@ import { observable, action, makeObservable } from "mobx";
 import moment from "moment";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import backend from "../backend";
-import { DevicePoolType, GetDeviceResponse } from "../backend/Api";
-import dashboard from "../backend/Dashboard";
-import { useWindowSize } from "../base/utilities/hooks";
-import { getNiceTime } from "../base/utilities/timeUtils";
-import { Breadcrumbs } from "./Breadcrumbs";
+import backend from "../../backend";
+import { DevicePoolType, GetDeviceResponse } from "../../backend/Api";
+import dashboard from "../../backend/Dashboard";
+import { useWindowSize } from "../../base/utilities/hooks";
+import { getNiceTime } from "../../base/utilities/timeUtils";
+import { Breadcrumbs } from "../Breadcrumbs";
 import { DeviceEditor, DeviceHandler, DeviceStatus } from "./DeviceEditor";
 import { DeviceInfoModal } from "./DeviceInfoView";
 import { DevicePoolTelemetryModal } from "./DevicePoolTelemetry";
-import { TopNav } from "./TopNav";
-import { getHordeStyling } from "../styles/Styles";
-import { getHordeTheme } from "../styles/theme";
+import { TopNav } from "../TopNav";
+import { getHordeStyling } from "../../styles/Styles";
+import { getHordeTheme } from "../../styles/theme";
 
 const handler = new DeviceHandler();
 

@@ -15,7 +15,7 @@ import { AuditLogView } from './components/AuditLog';
 import { AutomationView } from './components/AutomationView';
 import { DashboardView } from './components/DashboardView';
 import { DebugView } from './components/DebugView';
-import { DeviceView } from './components/DeviceView';
+import { DeviceView } from './components/devices/DeviceView';
 import { ErrorDialog, ErrorHandler } from './components/ErrorHandler';
 import { JobRedirector } from './components/JobRedirector';
 import { LogView } from './components/LogView';

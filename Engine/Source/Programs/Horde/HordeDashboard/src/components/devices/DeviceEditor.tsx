@@ -1,11 +1,11 @@
 import { SpinnerSize, DialogType, IDropdownOption, MessageBarType, Text, Checkbox, DefaultButton, Dialog, DialogFooter, Dropdown, MessageBar, Modal, PrimaryButton, Spinner, Stack, TextField } from "@fluentui/react";
 import moment from "moment";
 import React, { useState } from "react";
-import backend from "../backend";
-import { GetDevicePlatformResponse, GetDevicePoolResponse, GetDeviceReservationResponse, GetDeviceResponse, GetUserResponse } from "../backend/Api";
-import dashboard from "../backend/Dashboard";
-import { PollBase } from "../backend/PollBase";
-import { getHordeStyling } from "../styles/Styles";
+import backend from "../../backend";
+import { GetDevicePlatformResponse, GetDevicePoolResponse, GetDeviceReservationResponse, GetDeviceResponse, GetUserResponse } from "../../backend/Api";
+import dashboard from "../../backend/Dashboard";
+import { PollBase } from "../../backend/PollBase";
+import { getHordeStyling } from "../../styles/Styles";
 
 type DeviceEditData = {
    // if defined, existing device

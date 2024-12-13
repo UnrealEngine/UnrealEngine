@@ -22,12 +22,26 @@ export const msecToElapsed = (millisec: number, includeMinutes: boolean = true, 
     let duration = "";
     const d = moment.duration(millisec);
 
+    let aggregatedHours = 0;
+
+    if (d.years()) {
+        aggregatedHours += d.years() * 365 * 24;
+    }
+
+    if (d.months()) {
+        aggregatedHours += d.months() * 31 * 24;
+    }
+
     if (d.days()) {
-        duration += `${d.days()}d `;
+        aggregatedHours += d.days() * 24;
     }
 
     if (d.hours()) {
-        duration += `${d.hours()}h `;
+        aggregatedHours += d.hours();
+    }
+
+    if (aggregatedHours) {
+        duration += `${aggregatedHours}h `;
     }
 
     if (includeMinutes) {

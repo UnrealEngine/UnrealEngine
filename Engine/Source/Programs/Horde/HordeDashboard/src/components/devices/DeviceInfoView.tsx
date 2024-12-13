@@ -3,33 +3,17 @@ import { observer } from "mobx-react-lite";
 import moment from "moment";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import backend from "../backend";
-import { DeviceStatus, DeviceTelemetryQuery, GetDeviceResponse, GetDeviceTelemetryResponse, GetDeviceUtilizationResponse, GetTelemetryInfoResponse, JobData } from "../backend/Api";
-import dashboard, { StatusColor } from "../backend/Dashboard";
-import { projectStore } from "../backend/ProjectStore";
-import { displayTimeZone } from "../base/utilities/timeUtils";
-import { getHordeStyling } from "../styles/Styles";
+import backend from "../../backend";
+import { DeviceStatus, DeviceTelemetryQuery, GetDeviceResponse, GetDeviceTelemetryResponse, GetDeviceUtilizationResponse, GetTelemetryInfoResponse, JobData } from "../../backend/Api";
+import dashboard, { StatusColor } from "../../backend/Dashboard";
+import { projectStore } from "../../backend/ProjectStore";
+import { displayTimeZone } from "../../base/utilities/timeUtils";
+import { getHordeStyling } from "../../styles/Styles";
 import { DeviceHandler } from "./DeviceEditor";
-import { DeviceStatusIcon } from "./StatusIcon";
+import { deviceHealthRateBar } from "./DeviceHealthWidgets"
+import { DeviceStatusIcon } from "../StatusIcon";
 
 const streamIdToFullname = new Map<string, string>();
-
-const RateBar = (rate: number, width: number, height: number): JSX.Element => {
-   const colors = dashboard.getStatusColors();
-   return (
-      <Stack horizontal>
-         <div style={{ backgroundColor: colors.get(StatusColor.Success), width: width, height: height, verticalAlign: 'middle', borderRadius: '6px', marginRight: '3px'}}>
-            <span
-               style={{
-                  width: `${rate}%`, height: '100%',
-                  backgroundColor: colors.get(StatusColor.Failure),
-                  display: 'inline-block', borderRadius: 'inherit'
-               }} />
-         </div>
-         <Label>{rate}% Failure Rate</Label>
-      </Stack>
-   );
-}
 
 export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetDeviceResponse | undefined, onEdit: (device: GetDeviceResponse) => void, onClose: () => void }> = observer(({ handler, deviceIn, onEdit, onClose }) => {
 
@@ -250,9 +234,7 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
       return <Stack />;
    }
 
-   let failureRate = jobState.telemetryItems.length == 0 ? 0 : Math.floor(jobState.telemetryItems.filter(item => !!item.job.problemTimeUtc).length / jobState.telemetryItems.length * 100);
-   
-
+   const failureRate = jobState.telemetryItems.length == 0? 0 : Math.floor(jobState.telemetryItems.filter(item => !!item.job.problemTimeUtc).length / jobState.telemetryItems.length * 100);
 
    return (<Modal isOpen={true} styles={{ main: { padding: 8, width: 1140, height: '800px', backgroundColor: '#FFFFFF' } }} className={hordeClasses.modal} onDismiss={() => { onClose() }}>
       <Stack styles={{ root: { paddingTop: 8, paddingLeft: 24, paddingRight: 12, paddingBottom: 8 } }}>
@@ -306,7 +288,7 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
                   <Stack styles={{ root: { paddingLeft: 4, paddingRight: 0, paddingBottom: 4 } }}>
                      <Stack>
                         <Label>Device Reservations History</Label>
-                        {!!failureRate && RateBar(failureRate, 70, 15)}
+                        {!!failureRate && deviceHealthRateBar(failureRate, 70, 15, `${failureRate}% Failure Rate`)}
                      </Stack>
 
                      {!jobState.telemetryItems.length && <Stack>
