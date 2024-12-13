@@ -237,16 +237,20 @@ namespace HordeAgent
 
 		static ISystemMetrics CreateSystemMetrics(DirectoryReference workingDir, ILogger logger)
 		{
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			try
 			{
-				try
+				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				{
 					return new WindowsSystemMetrics(workingDir);
 				}
-				catch (Exception e)
+				if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 				{
-					logger.LogError(e, "Unable to initialize system metric collector for telemetry. Disabling. Reason: {Message}", e.Message);
+					return new LinuxSystemMetrics(workingDir);
 				}
+			}
+			catch (Exception e)
+			{
+				logger.LogError(e, "Unable to initialize system metric collector for telemetry. Disabling. Reason: {Message}", e.Message);
 			}
 			return new DefaultSystemMetrics();
 		}
