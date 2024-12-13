@@ -565,13 +565,13 @@ namespace HordeAgent.Services
 
 			if (numLogicalCores > 0)
 			{
-				capabilities.Resources.Add("LogicalCores", numLogicalCores);
-				capabilities.Properties.Add($"LogicalCores={numLogicalCores}");
+				capabilities.Resources.Add(KnownResourceNames.LogicalCores, numLogicalCores);
+				capabilities.Properties.Add($"{KnownResourceNames.LogicalCores}={numLogicalCores}");
 			}
 
 			if (numPhysicalCores > 0)
 			{
-				capabilities.Properties.Add($"PhysicalCores={numPhysicalCores}");
+				capabilities.Properties.Add($"{KnownResourceNames.PhysicalCores}={numPhysicalCores}");
 			}
 		}
 

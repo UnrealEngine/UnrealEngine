@@ -8,9 +8,14 @@ namespace EpicGames.Horde.Agents
 	public static class KnownResourceNames
 	{
 		/// <summary>
-		/// Number of logical cores
+		/// Number of logical cores including SMT cores (hyper-threading)
 		/// </summary>
 		public const string LogicalCores = "LogicalCores";
+		
+		/// <summary>
+		/// Number of physical cores
+		/// </summary>
+		public const string PhysicalCores = "PhysicalCores";
 
 		/// <summary>
 		/// Amount of RAM, in GB
