@@ -2656,11 +2656,8 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 		{
 			RemoveAllDelegateListeners();
 }
-		else
+		else if (ensure(FirstModifiedFrame != INDEX_NONE && FirstModifiedState != INDEX_NONE))
 		{
-			check(FirstModifiedFrame != INDEX_NONE);
-			check(FirstModifiedState != INDEX_NONE);
-
 			const FStateTreeExecutionFrame* ChangedFrame = &Exec.ActiveFrames[FirstModifiedFrame];
 			FStateTreeStateHandle ChangedState = ChangedFrame->ActiveStates[FirstModifiedState];
 			TConstArrayView<FStateTreeExecutionFrame> DeactivatedFrames;
