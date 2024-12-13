@@ -583,7 +583,10 @@ void SEditorViewport::BindShowCommands( FUICommandList& OutCommandList )
 
 EVisibility SEditorViewport::OnGetViewportContentVisibility() const
 {
-	return GLevelEditorModeTools().IsViewportUIHidden() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+	FEditorModeTools* EditorModeTools = Client->GetModeTools();
+	const bool bIsViewportUIHidden = EditorModeTools && EditorModeTools->IsViewportUIHidden();
+
+	return bIsViewportUIHidden ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
 }
 
 void SEditorViewport::OnToggleRealtime()
