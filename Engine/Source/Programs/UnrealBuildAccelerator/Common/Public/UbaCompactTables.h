@@ -33,6 +33,9 @@ namespace uba
 		u64 GetPathCount() { return m_offsets.Size(); }
 		u64 GetSegmentCount() { return m_segmentOffsets.Size(); }
 
+		template<typename Func>
+		void TraversePaths(const Func& func) const;
+
 	private:
 		u32 InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen);
 		ReaderWriterLock m_lock;
@@ -94,6 +97,16 @@ namespace uba
 		HashMap<CasKey, Value, true> m_offsets;
 	};
 
+	template<typename Func>
+	void CompactPathTable::TraversePaths(const Func& func) const
+	{
+		for (auto i = m_offsets.ValuesBegin(), e = m_offsets.ValuesEnd(); i!=e; ++i)
+		{
+			StringBuffer path;
+			GetString(path, *i);
+			func(path);
+		}
+	}
 
 	template<typename Func>
 	void CompactCasKeyTable::TraverseOffsets(const CasKey& casKey, const Func& func) const

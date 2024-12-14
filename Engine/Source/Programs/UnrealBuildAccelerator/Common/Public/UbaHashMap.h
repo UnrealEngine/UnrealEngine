@@ -185,8 +185,8 @@ namespace uba
 			}
 		}
 
-		Value* ValuesBegin() { return m_values + 1; }
-		Value* ValuesEnd() { return m_values + m_nextAvailableEntry; }
+		Value* ValuesBegin() const { return m_values + 1; }
+		Value* ValuesEnd() const { return m_values + m_nextAvailableEntry; }
 
 		void Swap(HashMap& o)
 		{
