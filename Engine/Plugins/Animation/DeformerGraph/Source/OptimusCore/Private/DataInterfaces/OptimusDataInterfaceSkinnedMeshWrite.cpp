@@ -175,22 +175,32 @@ FComputeDataProviderRenderProxy* UOptimusSkinnedMeshWriteDataProvider::GetRender
 	return Proxy;
 }
 
-void UOptimusSkinnedMeshWriteDataProvider::SetDeformerInstance(UOptimusDeformerInstance* InInstance)
+bool UOptimusSkinnedMeshWriteDataProvider::RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
 {
 #if WITH_EDITORONLY_DATA
-	DeformerInstance = InInstance;
+	OnGeometryReadbackCompletedCallbacks.Add(InOnReadbackCompleted_AnyThread);
+#endif // WITH_EDITORONLY_DATA
+
+	return true;
+}
+
+void UOptimusSkinnedMeshWriteDataProvider::Abort_RenderThread()
+{
+#if WITH_EDITORONLY_DATA
+	// When deformer is aborting, we also want to clear our pending readbacks because they will no longer be fulfilled
+	GeometryReadbacks_RenderThread.Empty();
 #endif // WITH_EDITORONLY_DATA
 }
 #if WITH_EDITORONLY_DATA
 void UOptimusSkinnedMeshWriteDataProvider::SetupGeometryReadbackIfNeeded(FOptimusSkinnedMeshWriteDataProviderProxy* Proxy)
 {
 	// Process geometry readback requests if there is one
-	if (DeformerInstance->OnGeometryReadbackCompletedCallbacks.Num() > 0)
+	if (OnGeometryReadbackCompletedCallbacks.Num() > 0)
 	{
 		Proxy->RequestGeometryReadback_RenderThread = [
 			WeakThis = TWeakObjectPtr(this),
 			FrameNumber = GFrameNumber,
-			GeometryReadbackCallbacks = DeformerInstance->OnGeometryReadbackCompletedCallbacks
+			GeometryReadbackCallbacks = OnGeometryReadbackCompletedCallbacks
 		](
 			TArray<FComputeDataProviderRenderProxy::FReadbackData>& OutBufferReadbacks,
 			FSkeletalMeshObject* MeshObject,
@@ -245,7 +255,7 @@ void UOptimusSkinnedMeshWriteDataProvider::SetupGeometryReadbackIfNeeded(FOptimu
 			}
 		};
 
-		DeformerInstance->OnGeometryReadbackCompletedCallbacks.Reset();
+		OnGeometryReadbackCompletedCallbacks.Reset();
 	}	
 }
 #endif // WITH_EDITORONLY_DATA
@@ -260,15 +270,9 @@ void UOptimusSkinnedMeshWriteDataProvider::ProcessCompletedGeometryReadback_Rend
 		TSharedPtr<FGeometryReadback> Readback = *GeometryReadbacks_RenderThread.Peek();
 
 		// Stop processing if a buffer is not ready
-		if (Readback->Position.bShouldReadback && Readback->Position.ReadbackData.Num() == 0)
-		{
-			break;
-		}
-		if (Readback->Tangent.bShouldReadback && Readback->Tangent.ReadbackData.Num() == 0)
-		{
-			break;
-		}
-		if (Readback->Color.bShouldReadback && Readback->Color.ReadbackData.Num() == 0)
+		if ((Readback->Position.bShouldReadback && Readback->Position.ReadbackData.Num() == 0) ||
+			(Readback->Tangent.bShouldReadback && Readback->Tangent.ReadbackData.Num() == 0) ||
+			(Readback->Color.bShouldReadback && Readback->Color.ReadbackData.Num() == 0))
 		{
 			break;
 		}

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "IOptimusDeformerInstanceAccessor.h"
+#include "IOptimusDeformerGeometryReadbackProvider.h"
 #include "IOptimusOutputBufferWriter.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
@@ -18,10 +18,6 @@ class FRDGBufferUAV;
 class FSkeletalMeshObject;
 class FSkinedMeshWriteDataInterfaceParameters;
 class USkinnedMeshComponent;
-
-#if WITH_EDITORONLY_DATA
-struct FMeshDescription;
-#endif // WITH_EDITORONLY_DATA
 
 /** Compute Framework Data Interface for writing skinned mesh. */
 UCLASS(Category = ComputeFramework)
@@ -65,7 +61,7 @@ private:
 UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
 class UOptimusSkinnedMeshWriteDataProvider :
 	public UComputeDataProvider,
-	public IOptimusDeformerInstanceAccessor
+	public IOptimusDeformerGeometryReadbackProvider
 {
 	GENERATED_BODY()
 
@@ -78,18 +74,21 @@ public:
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
-
-	//~ Begin IOptimusDeformerInstanceAccessor Interface
-	void SetDeformerInstance(UOptimusDeformerInstance* InInstance) override;
-	//~ End IOptimusDeformerInstanceAccessor Interface
-
+	
+	
+	//~ Begin IOptimusDeformerGeometryReadbackProvider Interface
+	bool RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread) override;
+	void Abort_RenderThread() override;
+	//~ End IOptimusDeformerGeometryReadbackProvider Interface
+	
+	
 private:
 	// Served as persistent storage for the provider proxy, should not be used by the data provider itself
 	int32 LastLodIndexCachedByRenderProxy = 0;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TObjectPtr<UOptimusDeformerInstance> DeformerInstance = nullptr;
+	/** Readback requests for the current frame */
+	TArray<TFunction<void(const FMeshDescription&)>> OnGeometryReadbackCompletedCallbacks;
 
 	void SetupGeometryReadbackIfNeeded(class FOptimusSkinnedMeshWriteDataProviderProxy* Proxy);
 	void ProcessCompletedGeometryReadback_RenderThread();

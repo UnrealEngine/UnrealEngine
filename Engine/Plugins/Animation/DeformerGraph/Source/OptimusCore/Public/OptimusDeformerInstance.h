@@ -6,6 +6,8 @@
 #include "ComputeFramework/ComputeGraphInstance.h"
 #include "Engine/EngineTypes.h"
 #include "OptimusValue.h"
+#include "UObject/WeakInterfacePtr.h"
+#include "IOptimusDeformerGeometryReadbackProvider.h"
 
 #include "OptimusDeformerInstance.generated.h"
 
@@ -309,12 +311,6 @@ public:
 	
 	/** Used to see which buffers have valid data produced by dispatched instances and are safe to access for the current instance */	
 	EMeshDeformerOutputBuffer OutputBuffersFromPreviousInstances = EMeshDeformerOutputBuffer::None;
-	
-#if WITH_EDITORONLY_DATA
-	/** Readback requests for the current frame */
-	TArray<TFunction<void(const FMeshDescription&)>> OnGeometryReadbackCompletedCallbacks;
-#endif // WITH_EDITORONLY_DATA
-	
 protected:
 	friend class UOptimusDeformerDynamicInstanceManager;
 
@@ -355,6 +351,9 @@ private:
 
 	FOptimusPersistentBufferPoolPtr BufferPool;
 	FSceneInterface* Scene = nullptr;
+
+	// Data provider responsible for reading back the final deformed geometry after the deformer runs, only assigned when WITH_EDITORONLY_DATA
+	TWeakInterfacePtr<IOptimusDeformerGeometryReadbackProvider> WeakGeometryReadbackProvider = nullptr;
 
 	bool bCanBeActive = true;
 };

@@ -5,6 +5,7 @@
 #include "Components/MeshComponent.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "ComputeWorkerInterface.h"
+#include "IOptimusDeformerGeometryReadbackProvider.h"
 #include "IOptimusPersistentBufferProvider.h"
 #include "IOptimusValueProvider.h"
 #include "DataInterfaces/OptimusDataInterfaceGraph.h"
@@ -432,6 +433,15 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 			{
 				InstanceAccessor->SetDeformerInstance(this);
 			}
+#if WITH_EDITORONLY_DATA
+			if (Info.GraphType == EOptimusNodeGraphType::Update)
+			{
+				if (IOptimusDeformerGeometryReadbackProvider* GeometryReadbackProvider = Cast<IOptimusDeformerGeometryReadbackProvider>(DataProvider))
+				{
+					WeakGeometryReadbackProvider = GeometryReadbackProvider;
+				}
+			}
+#endif
 		}
 
 		// Schedule the setup graph to run.
@@ -488,9 +498,9 @@ void UOptimusDeformerInstance::AllocateResources()
 
 void UOptimusDeformerInstance::ReleaseResources()
 {
-	if (Scene || BufferPool)
+	if (Scene || BufferPool || WeakGeometryReadbackProvider.IsValid())
 	{
-		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool=MoveTemp(BufferPool), Scene = Scene, OwnerPointer = this] (FRHICommandListImmediate& InCmdList)
+		ENQUEUE_RENDER_COMMAND(OptimusReleaseResources)([BufferPool=MoveTemp(BufferPool), Scene = Scene, OwnerPointer = this, WeakGeometryReadbackProvider = WeakGeometryReadbackProvider] (FRHICommandListImmediate& InCmdList)
 		{
 			if (Scene)
 			{
@@ -500,6 +510,11 @@ void UOptimusDeformerInstance::ReleaseResources()
 			if (BufferPool)
 			{
 				BufferPool->ReleaseResources();
+			}
+
+			if (WeakGeometryReadbackProvider.IsValid())
+			{
+				WeakGeometryReadbackProvider->Abort_RenderThread();
 			}
 		});
 	}
@@ -575,10 +590,6 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 		// If we succesfully enqueued to the Immediate group then flush all work on that group now.
 		ComputeFramework::FlushWork(InDesc.Scene, ExecutionGroupName);
 	}
-#if WITH_EDITORONLY_DATA
-	// Avoid unbounded accumulation of callbacks;
-	OnGeometryReadbackCompletedCallbacks.Reset();
-#endif // WITH_EDITORONLY_DATA
 }
 
 EMeshDeformerOutputBuffer UOptimusDeformerInstance::GetOutputBuffers() const
@@ -599,11 +610,13 @@ EMeshDeformerOutputBuffer UOptimusDeformerInstance::GetOutputBuffers() const
 #if WITH_EDITORONLY_DATA
 bool UOptimusDeformerInstance::RequestReadbackDeformerGeometry(TFunction<void(const FMeshDescription&)> InOnReadbackCompleted_AnyThread)
 {
-	// These requests will be picked up by UOptimusSkinnedMeshWriteDataProvider if there is one, ignored otherwise
-	// See UOptimusSkinnedMeshWriteDataProvider::SetupGeometryReadbackIfNeeded()
-	OnGeometryReadbackCompletedCallbacks.Add(InOnReadbackCompleted_AnyThread);
+	if (WeakGeometryReadbackProvider.IsValid())
+	{
+		WeakGeometryReadbackProvider->RequestReadbackDeformerGeometry(InOnReadbackCompleted_AnyThread);
+		return true;
+	}
 
-	return true;
+	return false;
 }
 #endif // WITH_EDITORONLY_DATA
 
