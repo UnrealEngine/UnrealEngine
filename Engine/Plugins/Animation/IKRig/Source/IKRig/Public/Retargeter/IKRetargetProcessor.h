@@ -494,20 +494,29 @@ struct FBasePoseCopier
 	void CopyPoseFromSource(
 		const FName InRootBoneToCopy,
 		const FRetargetSkeleton& InSourceSkeleton,
-		const FRetargetSkeleton& InTargetSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
 		TArray<FTransform>& InOutSourcePose,
-		TArray<FTransform>& OutTargetPose);
-
-	int32 GetIndexOfRootBoneToCopy() const { return RootBoneToCopyIndex; };
+		TArray<FTransform>& OutTargetGlobalPose,
+		TArray<FTransform>& OutTargetInputLocalPose,
+		FIKRigLogger& Log);
 
 private:
+
+	void Initialize(
+		const FName InRootBoneToCopy,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
+		FIKRigLogger& Log);
 	
 	// mapping from source bones to target bone indices
 	// NOTE: this map will only contain bones with the same name in both skeletons that are below the RootBoneToCopy (if specified)
-	TArray< TPair<int32, int32> > SourceToTargetBoneIndexMap;
+	TMap<int32, int32> SourceToTargetBoneIndexMap;
+
+	// children of bones that are copied that need manually updated
+	TArray<int32> ChildrenToUpdate;
+
 	// the bone to start copying from (includes all children recursive)
 	FName RootBoneToCopy = NAME_None;
-	int32 RootBoneToCopyIndex = INDEX_NONE;
 };
 
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
