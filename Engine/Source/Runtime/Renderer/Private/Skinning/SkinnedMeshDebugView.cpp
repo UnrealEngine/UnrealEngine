@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AnimBankMeshDebugView.h"
-#include "Components/AnimBankMeshComponent.h"
+#include "SkinnedMeshDebugView.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
@@ -20,16 +20,16 @@
 
 #include "AnimationRuntime.h"
 
-TAutoConsoleVariable<bool> CVarAnimBankDebugDraw(
-	TEXT("r.AnimBank.DebugDraw"), false,
-	TEXT("Whether to enable animation bank mesh debug draw."),
+TAutoConsoleVariable<bool> CVarSkinnedMeshDebugDraw(
+	TEXT("r.InstancedSkinnedMeshes.DebugDraw"), false,
+	TEXT("Whether to enable instanced skinned mesh debug draw."),
 	ECVF_RenderThreadSafe
 );
 
-class FAnimBankMeshDrawLineVS : public FGlobalShader
+class FSkinnedMeshDrawLineVS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FAnimBankMeshDrawLineVS);
-	SHADER_USE_PARAMETER_STRUCT(FAnimBankMeshDrawLineVS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FSkinnedMeshDrawLineVS);
+	SHADER_USE_PARAMETER_STRUCT(FSkinnedMeshDrawLineVS, FGlobalShader);
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -52,10 +52,10 @@ class FAnimBankMeshDrawLineVS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-class FAnimBankMeshDrawLinePS : public FGlobalShader
+class FSkinnedMeshDrawLinePS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FAnimBankMeshDrawLinePS);
-	SHADER_USE_PARAMETER_STRUCT(FAnimBankMeshDrawLinePS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FSkinnedMeshDrawLinePS);
+	SHADER_USE_PARAMETER_STRUCT(FSkinnedMeshDrawLinePS, FGlobalShader);
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -74,33 +74,33 @@ class FAnimBankMeshDrawLinePS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-BEGIN_SHADER_PARAMETER_STRUCT(FAnimBankMeshDrawLineParameters, )
-	SHADER_PARAMETER_STRUCT_INCLUDE(FAnimBankMeshDrawLineVS::FParameters, VSParameters)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FAnimBankMeshDrawLinePS::FParameters, PSParameters)
+BEGIN_SHADER_PARAMETER_STRUCT(FSkinnedMeshDrawLineParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FSkinnedMeshDrawLineVS::FParameters, VSParameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FSkinnedMeshDrawLinePS::FParameters, PSParameters)
 END_SHADER_PARAMETER_STRUCT()
 
-IMPLEMENT_GLOBAL_SHADER(FAnimBankMeshDrawLineVS, "/Engine/Private/Skinning/AnimBankMeshDebug.usf", "LineVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FAnimBankMeshDrawLinePS, "/Engine/Private/Skinning/AnimBankMeshDebug.usf", "LinePS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FSkinnedMeshDrawLineVS, "/Engine/Private/Skinning/SkinnedMeshDebug.usf", "LineVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FSkinnedMeshDrawLinePS, "/Engine/Private/Skinning/SkinnedMeshDebug.usf", "LinePS", SF_Pixel);
 
 #if UE_ENABLE_DEBUG_DRAWING
 
-FAnimBankMeshDebugViewExtension::FAnimBankMeshDebugViewExtension(const FAutoRegister& AutoRegister)
+FSkinnedMeshDebugViewExtension::FSkinnedMeshDebugViewExtension(const FAutoRegister& AutoRegister)
 : FSceneViewExtensionBase(AutoRegister)
 {
 }
 
-void FAnimBankMeshDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
+void FSkinnedMeshDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
 {
 	if (PassId == EPostProcessingPass::VisualizeDepthOfField)
 	{
-		if (CVarAnimBankDebugDraw.GetValueOnAnyThread())
+		if (CVarSkinnedMeshDebugDraw.GetValueOnAnyThread())
 		{
-			InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FAnimBankMeshDebugViewExtension::PostProcessPass_RenderThread));
+			InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FSkinnedMeshDebugViewExtension::PostProcessPass_RenderThread));
 		}
 	}
 }
 
-FScreenPassTexture FAnimBankMeshDebugViewExtension::PostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)
+FScreenPassTexture FSkinnedMeshDebugViewExtension::PostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& InOutInputs)
 {
 	FScreenPassTextureSlice SceneColorSlice = InOutInputs.GetInput(EPostProcessMaterialInput::SceneColor);
 	check(SceneColorSlice.IsValid());
@@ -120,7 +120,7 @@ FScreenPassTexture FAnimBankMeshDebugViewExtension::PostProcessPass_RenderThread
 	return MoveTemp(Output);
 }
 
-void FAnimBankMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output)
+void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output)
 {
 	if (View.Family == nullptr || View.Family->Scene == nullptr)
 	{
@@ -142,7 +142,7 @@ void FAnimBankMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder,
 	TArray<FPrimitiveSceneInfo*> SkinnedPrimitives;
 	SkinningExtension->GetSkinnedPrimitives(SkinnedPrimitives);
 
-	TArray<FAnimBankMeshPrimitive> Primitives;
+	TArray<FSkinnedMeshPrimitive> Primitives;
 	Primitives.Reserve(SkinnedPrimitives.Num());
 
 	for (const FPrimitiveSceneInfo* SceneInfo : SkinnedPrimitives)
@@ -159,7 +159,7 @@ void FAnimBankMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder,
 
 		auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(SceneInfo->Proxy);
 
-		FAnimBankMeshPrimitive& Primitive = Primitives.AddDefaulted_GetRef();
+		FSkinnedMeshPrimitive& Primitive = Primitives.AddDefaulted_GetRef();
 		Primitive.Index = SceneInfo->GetPersistentIndex();
 		Primitive.BoneCount = SkinnedProxy->GetMaxBoneTransformCount();
 		Primitive.InstanceCount = SceneInfo->GetNumInstanceSceneDataEntries();
@@ -172,8 +172,8 @@ void FAnimBankMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder,
 
 	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
 
-	TShaderMapRef<FAnimBankMeshDrawLineVS> VertexShader(ShaderMap);
-	TShaderMapRef<FAnimBankMeshDrawLinePS> PixelShader(ShaderMap);
+	TShaderMapRef<FSkinnedMeshDrawLineVS> VertexShader(ShaderMap);
+	TShaderMapRef<FSkinnedMeshDrawLinePS> PixelShader(ShaderMap);
 
 	if (VertexShader.IsNull() || PixelShader.IsNull())
 	{
@@ -184,29 +184,13 @@ void FAnimBankMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder,
 
 	TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformParameters = GetSceneUniformBufferRef(GraphBuilder, View);
 
-	FAnimBankMeshDrawLineParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankMeshDrawLineParameters>();
+	FSkinnedMeshDrawLineParameters* PassParameters = GraphBuilder.AllocParameters<FSkinnedMeshDrawLineParameters>();
 	PassParameters->VSParameters.View = View.ViewUniformBuffer;
 	PassParameters->VSParameters.Scene = SceneUniformParameters;
 	PassParameters->PSParameters.RenderTargets[0] = Output.GetRenderTargetBinding();
 
-#if 0
-	// TODO: This feels very unnecessary to stub out - Upload Identity parameters
-	FBatchedPrimitiveParameters* BatchedPrimitiveParameters = GraphBuilder.AllocParameters<FBatchedPrimitiveParameters>();
-	{
-		FRDGBufferDesc PrimitiveDataBufferDesc = FRDGBufferDesc::CreateStructuredUploadDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
-		PrimitiveDataBufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
-
-		FBatchedPrimitiveShaderData ShaderData{};
-		FRDGBufferRef PrimitiveDataBuffer = GraphBuilder.CreateBuffer(PrimitiveDataBufferDesc, TEXT("SinglePrimitiveUniformView"));
-		GraphBuilder.QueueBufferUpload(PrimitiveDataBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
-
-		BatchedPrimitiveParameters->Data = GraphBuilder.CreateSRV(PrimitiveDataBuffer);
-	}
-	PassParameters->VSParameters.BatchedPrimitive = GraphBuilder.CreateUniformBuffer(BatchedPrimitiveParameters);
-#endif
-
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("RenderAnimBankDebug"),
+		RDG_EVENT_NAME("RenderSkinnedMeshDebug"),
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[VertexShader, PixelShader, PassParameters, ViewRect = ViewRect, Primitives = MoveTemp(Primitives)](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -226,7 +210,7 @@ void FAnimBankMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder,
 
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-			for (const FAnimBankMeshPrimitive& Primitive : Primitives)
+			for (const FSkinnedMeshPrimitive& Primitive : Primitives)
 			{
 				const uint32 BoneCount = Primitive.BoneCount;
 				const uint32 InstanceCount = Primitive.InstanceCount;

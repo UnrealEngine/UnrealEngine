@@ -13,7 +13,7 @@
 #include "PCGManagedResource.generated.h"
 
 class UActorComponent;
-class UAnimBankMeshComponent;
+class UInstancedSkinnedMeshComponent;
 class UInstancedStaticMeshComponent;
 class USplineMeshComponent;
 
@@ -305,7 +305,7 @@ protected:
 };
 
 UCLASS(BlueprintType)
-class PCG_API UPCGManagedAnimBankMeshComponent : public UPCGManagedComponent
+class PCG_API UPCGManagedISKMComponent : public UPCGManagedComponent
 {
 	GENERATED_BODY()
 
@@ -326,11 +326,11 @@ public:
 	virtual void ForgetComponent() override;
 	//~End UPCGManagedComponents interface
 
-	UAnimBankMeshComponent* GetComponent() const;
-	void SetComponent(UAnimBankMeshComponent* InComponent);
+	UInstancedSkinnedMeshComponent* GetComponent() const;
+	void SetComponent(UInstancedSkinnedMeshComponent* InComponent);
 
-	void SetDescriptor(const FAnimBankMeshComponentDescriptor& InDescriptor);
-	const FAnimBankMeshComponentDescriptor& GetDescriptor() const { return Descriptor; }
+	void SetDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor);
+	const FSkinnedMeshComponentDescriptor& GetDescriptor() const { return Descriptor; }
 
 	void SetRootLocation(const FVector& InRootLocation);
 
@@ -342,7 +342,7 @@ protected:
 	bool bHasDescriptor = false;
 
 	UPROPERTY()
-	FAnimBankMeshComponentDescriptor Descriptor;
+	FSkinnedMeshComponentDescriptor Descriptor;
 
 	UPROPERTY()
 	bool bHasRootLocation = false;
@@ -353,8 +353,8 @@ protected:
 	UPROPERTY()
 	FPCGCrc SettingsCrc;
 
-	// Cached raw pointer to anim bank mesh component
-	mutable UAnimBankMeshComponent* CachedRawComponentPtr = nullptr;
+	// Cached raw pointer to ISKM component
+	mutable UInstancedSkinnedMeshComponent* CachedRawComponentPtr = nullptr;
 };
 
 UCLASS(BlueprintType)

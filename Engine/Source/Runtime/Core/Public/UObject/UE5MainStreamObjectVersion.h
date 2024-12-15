@@ -374,7 +374,7 @@ struct FUE5MainStreamObjectVersion
 		VisualLoggerAddedSeparateWorldTime,
 
 		// Added support for InstanceDataManagerSerialization and changed format for the instances to FTransform3f
-		AnimBankInstanceDataSerializationV2,
+		SkinnedMeshInstanceDataSerializationV2,
 	
 		// Added new material compilation validation for runtime virtual textures
 		RuntimeVirtualTextureMaterialValidation,

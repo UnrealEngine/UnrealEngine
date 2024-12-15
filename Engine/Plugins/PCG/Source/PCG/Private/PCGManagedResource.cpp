@@ -8,7 +8,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "Components/AnimBankMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/Level.h"
 #include "UObject/Package.h"
@@ -879,16 +879,16 @@ void UPCGManagedISMComponent::SetComponent(UInstancedStaticMeshComponent* InComp
 	CachedRawComponentPtr = InComponent;
 }
 
-void UPCGManagedAnimBankMeshComponent::PostLoad()
+void UPCGManagedISKMComponent::PostLoad()
 {
 	Super::PostLoad();
 
 	if (!bHasDescriptor)
 	{
-		if (UAnimBankMeshComponent* ABMC = GetComponent())
+		if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 		{
-			FAnimBankMeshComponentDescriptor NewDescriptor;
-			NewDescriptor.InitFrom(ABMC);
+			FSkinnedMeshComponentDescriptor NewDescriptor;
+			NewDescriptor.InitFrom(ISKMC);
 
 			SetDescriptor(NewDescriptor);
 		}
@@ -898,19 +898,19 @@ void UPCGManagedAnimBankMeshComponent::PostLoad()
 	GetComponent();
 }
 
-void UPCGManagedAnimBankMeshComponent::ForgetComponent()
+void UPCGManagedISKMComponent::ForgetComponent()
 {
 	Super::ForgetComponent();
 	CachedRawComponentPtr = nullptr;
 }
 
-void UPCGManagedAnimBankMeshComponent::SetDescriptor(const FAnimBankMeshComponentDescriptor& InDescriptor)
+void UPCGManagedISKMComponent::SetDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor)
 {
 	bHasDescriptor = true;
 	Descriptor = InDescriptor;
 }
 
-bool UPCGManagedAnimBankMeshComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
+bool UPCGManagedISKMComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
 {
 	if (Super::ReleaseIfUnused(OutActorsToDelete) || !GetComponent())
 	{
@@ -928,16 +928,16 @@ bool UPCGManagedAnimBankMeshComponent::ReleaseIfUnused(TSet<TSoftObjectPtr<AActo
 	}
 }
 
-void UPCGManagedAnimBankMeshComponent::ResetComponent()
+void UPCGManagedISKMComponent::ResetComponent()
 {
-	if (UAnimBankMeshComponent* ABMC = GetComponent())
+	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{
-		ABMC->ClearInstances();
-		ABMC->UpdateBounds();
+		ISKMC->ClearInstances();
+		ISKMC->UpdateBounds();
 	}
 }
 
-void UPCGManagedAnimBankMeshComponent::MarkAsUsed()
+void UPCGManagedISKMComponent::MarkAsUsed()
 {
 	const bool bWasMarkedUnused = bIsMarkedUnused;
 	Super::MarkAsUsed();
@@ -947,12 +947,12 @@ void UPCGManagedAnimBankMeshComponent::MarkAsUsed()
 		return;
 	}
 
-	if (UAnimBankMeshComponent* ABMC = GetComponent())
+	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{
 		const bool bHasPreviousRootLocation = bHasRootLocation;
 
 		// Keep track of the current root location so if we reuse this later we are able to update this appropriately
-		if (USceneComponent* RootComponent = ABMC->GetAttachmentRoot())
+		if (USceneComponent* RootComponent = ISKMC->GetAttachmentRoot())
 		{
 			bHasRootLocation = true;
 			RootLocation = RootComponent->GetComponentLocation();
@@ -963,55 +963,55 @@ void UPCGManagedAnimBankMeshComponent::MarkAsUsed()
 			RootLocation = FVector::ZeroVector;
 		}
 
-		if (bHasPreviousRootLocation != bHasRootLocation || (ABMC->GetComponentLocation() - RootLocation).SquaredLength() > UE_DOUBLE_SMALL_NUMBER)
+		if (bHasPreviousRootLocation != bHasRootLocation || (ISKMC->GetComponentLocation() - RootLocation).SquaredLength() > UE_DOUBLE_SMALL_NUMBER)
 		{
 			// Reset the rotation/scale to be identity otherwise if the root component transform has changed, the final transform will be wrong
 			// Since this is technically 'moving' the ABM, we need to unregister it before moving otherwise we could get a warning that we're moving a component with static mobility
-			ABMC->UnregisterComponent();
-			ABMC->SetWorldTransform(FTransform(FQuat::Identity, RootLocation, FVector::OneVector));
-			ABMC->RegisterComponent();
+			ISKMC->UnregisterComponent();
+			ISKMC->SetWorldTransform(FTransform(FQuat::Identity, RootLocation, FVector::OneVector));
+			ISKMC->RegisterComponent();
 		}
 	}
 }
 
-void UPCGManagedAnimBankMeshComponent::MarkAsReused()
+void UPCGManagedISKMComponent::MarkAsReused()
 {
 	Super::MarkAsReused();
 
-	if (UAnimBankMeshComponent* ABMC = GetComponent())
+	if (UInstancedSkinnedMeshComponent* ISKMC = GetComponent())
 	{
 		// Reset the rotation/scale to be identity otherwise if the root component transform has changed, the final transform will be wrong
 		FVector TentativeRootLocation = RootLocation;
 
 		if (!bHasRootLocation)
 		{
-			if (USceneComponent* RootComponent = ABMC->GetAttachmentRoot())
+			if (USceneComponent* RootComponent = ISKMC->GetAttachmentRoot())
 			{
 				TentativeRootLocation = RootComponent->GetComponentLocation();
 			}
 		}
 
-		if ((ABMC->GetComponentLocation() - TentativeRootLocation).SquaredLength() > UE_DOUBLE_SMALL_NUMBER)
+		if ((ISKMC->GetComponentLocation() - TentativeRootLocation).SquaredLength() > UE_DOUBLE_SMALL_NUMBER)
 		{
 			// Since this is technically 'moving' the ABM, we need to unregister it before moving otherwise we could get a warning that we're moving a component with static mobility
-			ABMC->UnregisterComponent();
-			ABMC->SetWorldTransform(FTransform(FQuat::Identity, TentativeRootLocation, FVector::OneVector));
-			ABMC->RegisterComponent();
+			ISKMC->UnregisterComponent();
+			ISKMC->SetWorldTransform(FTransform(FQuat::Identity, TentativeRootLocation, FVector::OneVector));
+			ISKMC->RegisterComponent();
 		}
 	}
 }
 
-void UPCGManagedAnimBankMeshComponent::SetRootLocation(const FVector& InRootLocation)
+void UPCGManagedISKMComponent::SetRootLocation(const FVector& InRootLocation)
 {
 	bHasRootLocation = true;
 	RootLocation = InRootLocation;
 }
 
-UAnimBankMeshComponent* UPCGManagedAnimBankMeshComponent::GetComponent() const
+UInstancedSkinnedMeshComponent* UPCGManagedISKMComponent::GetComponent() const
 {
 	if (!CachedRawComponentPtr)
 	{
-		UAnimBankMeshComponent* GeneratedComponentPtr = Cast<UAnimBankMeshComponent>(GeneratedComponent.Get());
+		UInstancedSkinnedMeshComponent* GeneratedComponentPtr = Cast<UInstancedSkinnedMeshComponent>(GeneratedComponent.Get());
 
 		// Implementation note:
 		// There is no surefire way to make sure that we can use the raw pointer UNLESS it is from the same owner
@@ -1026,7 +1026,7 @@ UAnimBankMeshComponent* UPCGManagedAnimBankMeshComponent::GetComponent() const
 	return CachedRawComponentPtr;
 }
 
-void UPCGManagedAnimBankMeshComponent::SetComponent(UAnimBankMeshComponent* InComponent)
+void UPCGManagedISKMComponent::SetComponent(UInstancedSkinnedMeshComponent* InComponent)
 {
 	GeneratedComponent = InComponent;
 	CachedRawComponentPtr = InComponent;

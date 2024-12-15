@@ -5,21 +5,21 @@
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
-#include "PCGAnimBankMeshSpawnerDataInterface.generated.h"
+#include "PCGSkinnedMeshSpawnerDataInterface.generated.h"
 
-class FPCGAnimBankMeshSpawnerDataInterfaceParameters;
-class UPCGAnimBankMeshSpawnerSettings;
+class FPCGSkinnedMeshSpawnerDataInterfaceParameters;
+class UPCGSkinnedMeshSpawnerSettings;
 class UPCGSettings;
 
-/** Data Interface to marshal AnimBank Mesh Spawner settings to the GPU. */
+/** Data Interface to marshal Skinned Mesh Spawner settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
-class UPCGAnimBankMeshSpawnerDataInterface : public UPCGComputeDataInterface
+class UPCGSkinnedMeshSpawnerDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataInterface Interface
-	TCHAR const* GetClassName() const override { return TEXT("PCGAnimBankMeshSpawner"); }
+	TCHAR const* GetClassName() const override { return TEXT("PCGSkinnedMeshSpawner"); }
 	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
 	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
@@ -33,7 +33,7 @@ public:
 };
 
 UCLASS()
-class UPCGAnimBankMeshSpawnerDataProvider : public UComputeDataProvider
+class UPCGSkinnedMeshSpawnerDataProvider : public UComputeDataProvider
 {
 	GENERATED_BODY()
 
@@ -43,7 +43,7 @@ public:
 	//~ End UComputeDataProvider Interface
 
 	UPROPERTY()
-	TObjectPtr<const UPCGAnimBankMeshSpawnerSettings> Settings = nullptr;
+	TObjectPtr<const UPCGSkinnedMeshSpawnerSettings> Settings = nullptr;
 
 	UPROPERTY()
 	TArray<FUintVector4> AttributeIdOffsetStrides;
@@ -67,10 +67,10 @@ public:
 	int32 SelectedMeshAttributeId = INDEX_NONE;
 };
 
-class FPCGAnimBankMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy
+class FPCGSkinnedMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGAnimBankMeshSpawnerDataProviderProxy(
+	FPCGSkinnedMeshSpawnerDataProviderProxy(
 		const TArray<FUintVector4>& InAttributeIdOffsetStrides,
 		int32 InSelectorAttributeId,
 		const TArray<int32>& InPrimitiveStringKeys,
@@ -91,7 +91,7 @@ public:
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
-	using FParameters = FPCGAnimBankMeshSpawnerDataInterfaceParameters;
+	using FParameters = FPCGSkinnedMeshSpawnerDataInterfaceParameters;
 
 	TArray<FUintVector4> AttributeIdOffsetStrides;
 	TArray<float> SelectionCDF;

@@ -15,7 +15,7 @@
 #include "Animation/AnimBank.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "AnimationSequenceCompiler.h"
-#include "Components/AnimBankMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "AnimBankCompiler"
 
@@ -219,7 +219,7 @@ void FAnimBankCompilingManager::PostCompilation(UAnimBank* AnimBank)
 		AnimBank->InitResources();
 
 		FObjectCacheContextScope ObjectCacheScope;
-		for (UAnimBankMeshComponent* Component : ObjectCacheScope.GetContext().GetAnimBankMeshComponents(AnimBank))
+		for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(AnimBank))
 		{
 			Component->PostAssetCompilation();
 		}

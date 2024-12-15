@@ -1,26 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerByAttribute.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerByAttribute.h"
 
 #include "PCGContext.h"
 #include "PCGElement.h"
 #include "Data/PCGSpatialData.h"
-#include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
-#include "MeshSelectors/PCGAnimBankMeshSelector.h"
+#include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshInstanceDataPackerByAttribute)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshInstanceDataPackerByAttribute)
 
-#define LOCTEXT_NAMESPACE "PCGAnimBankMeshInstanceDataPackerByAttribute"
+#define LOCTEXT_NAMESPACE "PCGSkinnedMeshInstanceDataPackerByAttribute"
 
 #if WITH_EDITOR
-void UPCGAnimBankMeshInstanceDataPackerByAttribute::PostLoad()
+void UPCGSkinnedMeshInstanceDataPackerByAttribute::PostLoad()
 {
 	Super::PostLoad();
 }
 #endif // WITH_EDITOR
 
-void UPCGAnimBankMeshInstanceDataPackerByAttribute::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGAnimBankMeshInstanceList& InstanceList, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
+void UPCGSkinnedMeshInstanceDataPackerByAttribute::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGSkinnedMeshInstanceList& InstanceList, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	if (!InSpatialData || !InSpatialData->Metadata)
 	{
@@ -73,7 +73,7 @@ void UPCGAnimBankMeshInstanceDataPackerByAttribute::PackInstances_Implementation
 	PackCustomDataFromAccessors(InstanceList, std::move(SelectedAccessors), std::move(SelectedKeys), OutPackedCustomData);
 }
 
-bool UPCGAnimBankMeshInstanceDataPackerByAttribute::GetAttributeNames(TArray<FName>* OutNames)
+bool UPCGSkinnedMeshInstanceDataPackerByAttribute::GetAttributeNames(TArray<FName>* OutNames)
 {
 	if (OutNames)
 	{

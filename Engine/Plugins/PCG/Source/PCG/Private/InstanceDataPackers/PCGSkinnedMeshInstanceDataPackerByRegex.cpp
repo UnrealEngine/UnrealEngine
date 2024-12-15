@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerByRegex.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerByRegex.h"
 
 #include "PCGContext.h"
 #include "PCGElement.h"
 #include "Data/PCGSpatialData.h"
-#include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 
 #include "Internationalization/Regex.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshInstanceDataPackerByRegex)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshInstanceDataPackerByRegex)
 
-#define LOCTEXT_NAMESPACE "PCGAnimBankMeshInstanceDataPackerByRegex"
+#define LOCTEXT_NAMESPACE "PCGSkinnedMeshInstanceDataPackerByRegex"
 
-void UPCGAnimBankMeshInstanceDataPackerByRegex::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGAnimBankMeshInstanceList& InstanceList, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
+void UPCGSkinnedMeshInstanceDataPackerByRegex::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGSkinnedMeshInstanceList& InstanceList, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	if (!InSpatialData || !InSpatialData->Metadata)
 	{

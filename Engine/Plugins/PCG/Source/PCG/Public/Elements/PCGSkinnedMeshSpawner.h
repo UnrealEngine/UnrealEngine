@@ -5,25 +5,25 @@
 #include "PCGSettings.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 #include "Engine/CollisionProfile.h"
-#include "PCGAnimBankMeshSpawner.generated.h"
+#include "PCGSkinnedMeshSpawner.generated.h"
 
-class UPCGAnimBankMeshInstanceDataPackerBase;
-class UPCGAnimBankMeshSelector;
+class UPCGSkinnedMeshInstanceDataPackerBase;
+class UPCGSkinnedMeshSelector;
 class UPCGSpatialData;
 struct FPCGContext;
-struct FPCGAnimBankMeshInstanceList;
-struct FPCGAnimBankMeshPackedCustomData;
-struct FPCGAnimBankMeshSpawnerContext;
+struct FPCGSkinnedMeshInstanceList;
+struct FPCGSkinnedMeshPackedCustomData;
+struct FPCGSkinnedMeshSpawnerContext;
 
 class UAnimBank;
 
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
-class PCG_API UPCGAnimBankMeshSpawnerSettings : public UPCGSettings
+class PCG_API UPCGSkinnedMeshSpawnerSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGAnimBankMeshSpawnerSettings(const FObjectInitializer& ObjectInitializer);
+	UPCGSkinnedMeshSpawnerSettings(const FObjectInitializer& ObjectInitializer);
 
 	// ~Begin UPCGSettings interface
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
@@ -35,7 +35,7 @@ public:
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("AnimBankMeshSpawner")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SkinnedMeshSpawner")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
 	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
@@ -58,27 +58,27 @@ public:
 #endif
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetInstancePackerType(TSubclassOf<UPCGAnimBankMeshInstanceDataPackerBase> InInstancePackerType);
+	void SetInstancePackerType(TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InInstancePackerType);
 
 public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = MeshSelector)
-	TObjectPtr<UPCGAnimBankMeshSelector> MeshSelectorParameters;
+	TObjectPtr<UPCGSkinnedMeshSelector> MeshSelectorParameters;
 
 	/**
 	 * Defines the method of custom data packing for spawned anim bank meshes. Note, Rotators are treated as 3 floats, while Quaternions are
 	 * treated as 4 floats. You can see an attribute's type in the 'Attribute List View' window, and use an 'Attribute Cast' node to cast to the desired type.
 	 */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = InstanceDataPacker)
-	TSubclassOf<UPCGAnimBankMeshInstanceDataPackerBase> InstanceDataPackerType;
+	TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerType;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = InstanceDataPacker)
-	TObjectPtr<UPCGAnimBankMeshInstanceDataPackerBase> InstanceDataPackerParameters = nullptr;
+	TObjectPtr<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerParameters = nullptr;
 
 	/** Map an attribute directly to an anim bank descriptor property, the value of which will be overriden when generated.
 	 * Note: Currently only enabled using SelectByAttribute mesh selection.
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TArray<FPCGObjectPropertyOverrideDescription> AnimBankMeshComponentPropertyOverrides;
+	TArray<FPCGObjectPropertyOverrideDescription> SkinnedMeshComponentPropertyOverrides;
 
 	/** Sets the BoundsMin and BoundsMax attributes of each point to reflect the AnimBank mesh spawned at its location */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
@@ -110,7 +110,7 @@ private:
 	static TCHAR const* TemplateFilePath;
 };
 
-class PCG_API FPCGAnimBankMeshSpawnerElement : public IPCGElement
+class PCG_API FPCGSkinnedMeshSpawnerElement : public IPCGElement
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
@@ -122,9 +122,9 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual void AbortInternal(FPCGContext* Context) const override;
 	
-	void SpawnAnimBankMeshInstances(
-		FPCGAnimBankMeshSpawnerContext* Context,
-		const FPCGAnimBankMeshInstanceList& InstanceList,
+	void SpawnSkinnedMeshInstances(
+		FPCGSkinnedMeshSpawnerContext* Context,
+		const FPCGSkinnedMeshInstanceList& InstanceList,
 		AActor* TargetActor,
-		const FPCGAnimBankMeshPackedCustomData* InPackedCustomData) const;
+		const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const;
 };

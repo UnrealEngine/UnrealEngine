@@ -5,23 +5,20 @@
 #include "PCGPoint.h"
 #include "Data/PCGPointData.h"
 #include "Engine/CollisionProfile.h"
-#include "MeshSelectors/PCGAnimBankMeshDescriptor.h"
+#include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
 #include "Metadata/PCGMetadata.h"
-
-#include "MeshSelectors/PCGAnimBankMeshDescriptor.h"
-
-#include "PCGAnimBankMeshSelector.generated.h"
+#include "PCGSkinnedMeshSelector.generated.h"
 
 class UPCGPointData;
 class UPCGSpatialData;
 class UAnimBank;
 struct FPCGContext;
-struct FPCGAnimBankMeshSpawnerContext;
-class UPCGAnimBankMeshSpawnerSettings;
+struct FPCGSkinnedMeshSpawnerContext;
+class UPCGSkinnedMeshSpawnerSettings;
 
 USTRUCT(BlueprintType)
-struct FPCGAnimBankMeshInstance
+struct FPCGSkinnedMeshInstance
 {
 	GENERATED_BODY()
 
@@ -30,27 +27,27 @@ struct FPCGAnimBankMeshInstance
 };
 
 USTRUCT(BlueprintType)
-struct FPCGAnimBankMeshInstanceList
+struct FPCGSkinnedMeshInstanceList
 {
 	GENERATED_BODY()
 
-	explicit FPCGAnimBankMeshInstanceList(const FPCGSoftAnimBankMeshComponentDescriptor& InDescriptor)
+	explicit FPCGSkinnedMeshInstanceList(const FPCGSoftSkinnedMeshComponentDescriptor& InDescriptor)
 	: Descriptor(InDescriptor)
 	, AttributePartitionIndex(INDEX_NONE)
 	{}
 	
-	FPCGAnimBankMeshInstanceList() = default;
-	~FPCGAnimBankMeshInstanceList() = default;
-	FPCGAnimBankMeshInstanceList(const FPCGAnimBankMeshInstanceList&) = default;
-	FPCGAnimBankMeshInstanceList(FPCGAnimBankMeshInstanceList&&) = default;
-	FPCGAnimBankMeshInstanceList& operator=(const FPCGAnimBankMeshInstanceList&) = default;
-	FPCGAnimBankMeshInstanceList& operator=(FPCGAnimBankMeshInstanceList&&) = default;
+	FPCGSkinnedMeshInstanceList() = default;
+	~FPCGSkinnedMeshInstanceList() = default;
+	FPCGSkinnedMeshInstanceList(const FPCGSkinnedMeshInstanceList&) = default;
+	FPCGSkinnedMeshInstanceList(FPCGSkinnedMeshInstanceList&&) = default;
+	FPCGSkinnedMeshInstanceList& operator=(const FPCGSkinnedMeshInstanceList&) = default;
+	FPCGSkinnedMeshInstanceList& operator=(FPCGSkinnedMeshInstanceList&&) = default;
 
 	UPROPERTY(EditAnywhere, Category = Settings)
-	FPCGSoftAnimBankMeshComponentDescriptor Descriptor;
+	FPCGSoftSkinnedMeshComponentDescriptor Descriptor;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TArray<FPCGAnimBankMeshInstance> Instances;
+	TArray<FPCGSkinnedMeshInstance> Instances;
 
 	/** Tracks which partition the instance list belongs to. */
 	int64 AttributePartitionIndex;
@@ -63,7 +60,7 @@ struct FPCGAnimBankMeshInstanceList
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGAnimBankMeshSelector : public UObject 
+class UPCGSkinnedMeshSelector : public UObject 
 {
 	GENERATED_BODY()
 
@@ -73,10 +70,10 @@ public:
 	// ~End UObject interface
 
 	virtual bool SelectInstances(
-		FPCGAnimBankMeshSpawnerContext& Context,
-		const UPCGAnimBankMeshSpawnerSettings* Settings,
+		FPCGSkinnedMeshSpawnerContext& Context,
+		const UPCGSkinnedMeshSpawnerSettings* Settings,
 		const UPCGPointData* InPointData,
-		TArray<FPCGAnimBankMeshInstanceList>& OutMeshInstances,
+		TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
 		UPCGPointData* OutPointData) const;
 
 public:
@@ -90,7 +87,7 @@ public:
 	FPCGAttributePropertyInputSelector MeshAttribute;
 
 	UPROPERTY(EditAnywhere, Category = MeshSelector)
-	FPCGSoftAnimBankMeshComponentDescriptor TemplateDescriptor;
+	FPCGSoftSkinnedMeshComponentDescriptor TemplateDescriptor;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector, meta = (InlineEditConditionToggle))
 	bool bUseAttributeMaterialOverrides = false;

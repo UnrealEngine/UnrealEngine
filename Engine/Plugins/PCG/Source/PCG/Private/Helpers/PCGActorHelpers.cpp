@@ -11,7 +11,7 @@
 #include "EngineUtils.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
-#include "Components/AnimBankMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Animation/AnimBank.h"
@@ -237,13 +237,13 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	return Resource;
 }
 
-UPCGManagedAnimBankMeshComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGAnimBankMeshComponentBuilderParams& InParams, FPCGContext* OptionalContext)
+UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSkinnedMeshComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
 	check(InTargetActor && InSourceComponent);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedABMC);
 
-	FAnimBankMeshComponentDescriptor Descriptor(InParams.Descriptor);
+	FSkinnedMeshComponentDescriptor Descriptor(InParams.Descriptor);
 
 	const USkinnedAsset* SkinnedAsset = Descriptor.SkinnedAsset;
 	if (!SkinnedAsset)
@@ -251,25 +251,25 @@ UPCGManagedAnimBankMeshComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActo
 		return nullptr;
 	}
 
-	auto AddTagsToComponent = [InSourceComponent, &InParams](UAnimBankMeshComponent* ABMC)
+	auto AddTagsToComponent = [InSourceComponent, &InParams](UInstancedSkinnedMeshComponent* ISKMC)
 	{
-		ABMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-		ABMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+		ISKMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
+		ISKMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
 			
-		for (FName ComponentTag : InParams.Descriptor.ComponentTags)
+		for (const FName& ComponentTag : InParams.Descriptor.ComponentTags)
 		{
-			ABMC->ComponentTags.AddUnique(ComponentTag);
+			ISKMC->ComponentTags.AddUnique(ComponentTag);
 		}
 	};
 
 	if (!Descriptor.ComponentClass)
 	{
-		Descriptor.ComponentClass = UAnimBankMeshComponent::StaticClass();
+		Descriptor.ComponentClass = UInstancedSkinnedMeshComponent::StaticClass();
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedABMC::FindMatchingMABMC);
-		UPCGManagedAnimBankMeshComponent* MatchingResource = nullptr;
+		UPCGManagedISKMComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
 			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
@@ -280,20 +280,20 @@ UPCGManagedAnimBankMeshComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActo
 					return;
 				}
 
-				if (UPCGManagedAnimBankMeshComponent* Resource = Cast<UPCGManagedAnimBankMeshComponent>(InResource))
+				if (UPCGManagedISKMComponent* Resource = Cast<UPCGManagedISKMComponent>(InResource))
 				{
 					if (!Resource->GetSettingsCrc().IsValid() || Resource->GetSettingsCrc() != InParams.SettingsCrc || !Resource->CanBeUsed())
 					{
 						return;
 					}
 
-					if (UAnimBankMeshComponent* ABMC = Resource->GetComponent())
+					if (UInstancedSkinnedMeshComponent* ISKMC = Resource->GetComponent())
 					{
-						if (IsValid(ABMC) &&
-							ABMC->GetOwner() == InTargetActor &&
-							ABMC->GetNumCustomDataFloats() == InParams.NumCustomDataFloats &&
+						if (IsValid(ISKMC) &&
+							ISKMC->GetOwner() == InTargetActor &&
+							ISKMC->GetNumCustomDataFloats() == InParams.NumCustomDataFloats &&
 							Resource->GetDescriptor() == Descriptor &&
-							ABMC->HasAnyFlags(RF_Transient) == InParams.bTransient)
+							ISKMC->HasAnyFlags(RF_Transient) == InParams.bTransient)
 						{
 							MatchingResource = Resource;
 						}
@@ -307,11 +307,11 @@ UPCGManagedAnimBankMeshComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActo
 			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedABMC::MarkAsUsed);
 			MatchingResource->MarkAsUsed();
 
-			UAnimBankMeshComponent* ABMC = Cast<UAnimBankMeshComponent>(MatchingResource->GeneratedComponent.Get());
-			if (ensure(ABMC))
+			UInstancedSkinnedMeshComponent* ISKMC = Cast<UInstancedSkinnedMeshComponent>(MatchingResource->GeneratedComponent.Get());
+			if (ensure(ISKMC))
 			{
-				ABMC->Modify(!InSourceComponent->IsInPreviewMode());
-				AddTagsToComponent(ABMC);
+				ISKMC->Modify(!InSourceComponent->IsInPreviewMode());
+				AddTagsToComponent(ISKMC);
 			}
 
 			return MatchingResource;
@@ -331,24 +331,24 @@ UPCGManagedAnimBankMeshComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActo
 		ObjectFlags |= RF_Transient;
 	}
 
-	UAnimBankMeshComponent* ABMC = NewObject<UAnimBankMeshComponent>(InTargetActor, Descriptor.ComponentClass, MakeUniqueObjectName(InTargetActor, Descriptor.ComponentClass, FName(ComponentName)), ObjectFlags);
-	Descriptor.InitComponent(ABMC);
-	ABMC->SetNumCustomDataFloats(InParams.NumCustomDataFloats);
+	UInstancedSkinnedMeshComponent* ISKMC = NewObject<UInstancedSkinnedMeshComponent>(InTargetActor, Descriptor.ComponentClass, MakeUniqueObjectName(InTargetActor, Descriptor.ComponentClass, FName(ComponentName)), ObjectFlags);
+	Descriptor.InitComponent(ISKMC);
+	ISKMC->SetNumCustomDataFloats(InParams.NumCustomDataFloats);
 
-	ABMC->RegisterComponent();
-	InTargetActor->AddInstanceComponent(ABMC);
+	ISKMC->RegisterComponent();
+	InTargetActor->AddInstanceComponent(ISKMC);
 
-	if (!ABMC->AttachToComponent(InTargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
+	if (!ISKMC->AttachToComponent(InTargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
 	{
 		PCGLog::Component::LogComponentAttachmentFailedWarning(OptionalContext);
 	}
 	
-	// Implementation note: Because we've used the FAnimBankMeshComponentDescriptor here (Descriptor vs InParams.Descriptor) which takes care of the loading, we still need to apply tags manually.
-	AddTagsToComponent(ABMC);
+	// Implementation note: Because we've used the FSkinnedMeshComponentDescriptor here (Descriptor vs InParams.Descriptor) which takes care of the loading, we still need to apply tags manually.
+	AddTagsToComponent(ISKMC);
 
 	// Create managed resource on source component
-	UPCGManagedAnimBankMeshComponent* Resource = NewObject<UPCGManagedAnimBankMeshComponent>(InSourceComponent, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
-	Resource->SetComponent(ABMC);
+	UPCGManagedISKMComponent* Resource = NewObject<UPCGManagedISKMComponent>(InSourceComponent, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
+	Resource->SetComponent(ISKMC);
 	Resource->SetDescriptor(Descriptor);
 	if (InTargetActor->GetRootComponent())
 	{

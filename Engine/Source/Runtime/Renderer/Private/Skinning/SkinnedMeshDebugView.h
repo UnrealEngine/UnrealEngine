@@ -9,17 +9,17 @@
 
 #if UE_ENABLE_DEBUG_DRAWING
 
-struct FAnimBankMeshPrimitive
+struct FSkinnedMeshPrimitive
 {
 	FPersistentPrimitiveIndex Index;
 	uint32 BoneCount = 0;
 	uint32 InstanceCount = 0;
 };
 
-class FAnimBankMeshDebugViewExtension : public FSceneViewExtensionBase
+class FSkinnedMeshDebugViewExtension : public FSceneViewExtensionBase
 {
 public:
-	FAnimBankMeshDebugViewExtension(const FAutoRegister& AutoRegister);
+	FSkinnedMeshDebugViewExtension(const FAutoRegister& AutoRegister);
 
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
 
@@ -28,7 +28,7 @@ public:
 	void RenderSkeletons(class FRDGBuilder& GraphBuilder, const class FSceneView& View, const struct FScreenPassRenderTarget& Output);
 
 private:
-	inline static TSharedPtr<FAnimBankMeshDebugViewExtension, ESPMode::ThreadSafe> Instance;
+	inline static TSharedPtr<FSkinnedMeshDebugViewExtension, ESPMode::ThreadSafe> Instance;
 
 	struct FStaticConstructor
 	{
@@ -36,7 +36,7 @@ private:
 		{
 			FCoreDelegates::OnPostEngineInit.AddLambda([]()
 			{ 
-				Instance = FSceneViewExtensions::NewExtension<FAnimBankMeshDebugViewExtension>();
+				Instance = FSceneViewExtensions::NewExtension<FSkinnedMeshDebugViewExtension>();
 			});
 			FCoreDelegates::OnEnginePreExit.AddLambda([]()
 			{ 

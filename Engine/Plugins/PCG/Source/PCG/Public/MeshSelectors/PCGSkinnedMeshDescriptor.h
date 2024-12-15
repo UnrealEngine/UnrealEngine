@@ -6,7 +6,7 @@
 #include "Engine/DataTable.h"
 #include "Animation/AnimBank.h"
 
-#include "PCGAnimBankMeshDescriptor.generated.h"
+#include "PCGSkinnedMeshDescriptor.generated.h"
 
 USTRUCT()
 struct FPCGAnimBankDataRow : public FTableRowBase
@@ -26,14 +26,14 @@ struct FPCGAnimBankDataRow : public FTableRowBase
 /** Convenience PCG-side component descriptor so we can adjust defaults to the most common use cases. */
 // Implementation note: the tags don't really need to contribute to the hash, so we will retain the base class !=, == and ComputeHash implementations
 USTRUCT()
-struct FPCGSoftAnimBankMeshComponentDescriptor : public FSoftAnimBankMeshComponentDescriptor
+struct FPCGSoftSkinnedMeshComponentDescriptor : public FSoftSkinnedMeshComponentDescriptor
 {
 	GENERATED_BODY()
 
-	PCG_API FPCGSoftAnimBankMeshComponentDescriptor();
-	PCG_API explicit FPCGSoftAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor& Other);
-	PCG_API virtual void InitFrom(const UAnimBankMeshComponent* Component, bool bInitBodyInstance = true) override;
-	PCG_API virtual void InitComponent(UAnimBankMeshComponent* Component) const override;
+	PCG_API FPCGSoftSkinnedMeshComponentDescriptor();
+	PCG_API explicit FPCGSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& Other);
+	PCG_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true) override;
+	PCG_API virtual void InitComponent(UInstancedSkinnedMeshComponent* Component) const override;
 
 	PCG_API int32 GetOrAddBankIndex(const FSoftAnimBankItem& BankItem);
 

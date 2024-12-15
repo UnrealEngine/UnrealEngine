@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/PCGAnimBankMeshSpawner.h"
+#include "Elements/PCGSkinnedMeshSpawner.h"
 
 #include "PCGComponent.h"
 #include "PCGCustomVersion.h"
@@ -8,42 +8,42 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/DataInterfaces/PCGInstanceDataInterface.h"
-#include "Compute/DataInterfaces/Elements/PCGAnimBankMeshSpawnerDataInterface.h"
+#include "Compute/DataInterfaces/Elements/PCGSkinnedMeshSpawnerDataInterface.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
-#include "Elements/PCGAnimBankMeshSpawnerContext.h"
+#include "Elements/PCGSkinnedMeshSpawnerContext.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
-#include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
-#include "MeshSelectors/PCGAnimBankMeshSelector.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
-#include "Components/AnimBankMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Materials/MaterialInterface.h"
 #include "ShaderCompilerCore.h"
 #include "UObject/Package.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshSpawner)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSpawner)
 
-#define LOCTEXT_NAMESPACE "PCGAnimBankMeshSpawnerElement"
+#define LOCTEXT_NAMESPACE "PCGSkinnedMeshSpawnerElement"
 
-UPCGAnimBankMeshSpawnerSettings::UPCGAnimBankMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
+UPCGSkinnedMeshSpawnerSettings::UPCGSkinnedMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer)
 {
 	// Implementation note: this should not have been done here (it should have been null), as it causes issues with copy & paste
 	// when the thing to paste does not have that class for its instance.
 	// However, removing it makes it that any object actually using the instance created by default would be lost.
 	if (!this->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		MeshSelectorParameters = ObjectInitializer.CreateDefaultSubobject<UPCGAnimBankMeshSelector>(this, TEXT("DefaultSelectorInstance"));
+		MeshSelectorParameters = ObjectInitializer.CreateDefaultSubobject<UPCGSkinnedMeshSelector>(this, TEXT("DefaultSelectorInstance"));
 	}
 }
 
-TCHAR const* UPCGAnimBankMeshSpawnerSettings::TemplateFilePath = TEXT("/Plugin/PCG/Private/Elements/PCGAnimBankMeshSpawner.usf");
+TCHAR const* UPCGSkinnedMeshSpawnerSettings::TemplateFilePath = TEXT("/Plugin/PCG/Private/Elements/PCGSkinnedMeshSpawner.usf");
 
-bool UPCGAnimBankMeshSpawnerSettings::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
+bool UPCGSkinnedMeshSpawnerSettings::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSpawnerSettings::IsKernelValid);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSpawnerSettings::IsKernelValid);
 
 	if (!Super::IsKernelValid(InContext, bQuiet))
 	{
@@ -84,14 +84,14 @@ bool UPCGAnimBankMeshSpawnerSettings::IsKernelValid(FPCGContext* InContext, bool
 	return true;
 }
 
-FString UPCGAnimBankMeshSpawnerSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
+FString UPCGSkinnedMeshSpawnerSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
 	return TemplateFile;
 }
 
-bool UPCGAnimBankMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const
+bool UPCGSkinnedMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const
 {
 	check(OutputPin);
 	check(Binding);
@@ -119,11 +119,11 @@ bool UPCGAnimBankMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Ou
 	return true;
 }
 
-void UPCGAnimBankMeshSpawnerSettings::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
+void UPCGSkinnedMeshSpawnerSettings::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
 }
 
-int UPCGAnimBankMeshSpawnerSettings::ComputeKernelThreadCount(const UPCGDataBinding* Binding) const
+int UPCGSkinnedMeshSpawnerSettings::ComputeKernelThreadCount(const UPCGDataBinding* Binding) const
 {
 	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
 	const UPCGPin* Pin = Node->GetInputPin(PCGPinConstants::DefaultInputLabel);
@@ -132,16 +132,16 @@ int UPCGAnimBankMeshSpawnerSettings::ComputeKernelThreadCount(const UPCGDataBind
 }
 
 #if WITH_EDITOR
-void UPCGAnimBankMeshSpawnerSettings::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
+void UPCGSkinnedMeshSpawnerSettings::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
 {
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
-	TObjectPtr<UPCGAnimBankMeshSpawnerDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGAnimBankMeshSpawnerDataInterface>(InObjectOuter);
+	TObjectPtr<UPCGSkinnedMeshSpawnerDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGSkinnedMeshSpawnerDataInterface>(InObjectOuter);
 	NodeDI->Settings = this;
 	OutDataInterfaces.Add(NodeDI);
 }
 
-void UPCGAnimBankMeshSpawnerSettings::CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
+void UPCGSkinnedMeshSpawnerSettings::CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
 {
 	Super::CreateAdditionalOutputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
@@ -151,19 +151,19 @@ void UPCGAnimBankMeshSpawnerSettings::CreateAdditionalOutputDataInterfaces(FPCGG
 	OutDataInterfaces.Add(InstanceDI);
 }
 
-FText UPCGAnimBankMeshSpawnerSettings::GetDefaultNodeTitle() const
+FText UPCGSkinnedMeshSpawnerSettings::GetDefaultNodeTitle() const
 {
-	return LOCTEXT("NodeTitle", "AnimBank Mesh Spawner");
+	return LOCTEXT("NodeTitle", "Instanced Skinned Mesh Spawner");
 }
 
-void UPCGAnimBankMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
+void UPCGSkinnedMeshSpawnerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 {
 	check(InOutNode);
 	Super::ApplyDeprecation(InOutNode);
 }
 #endif
 
-TArray<FPCGPinProperties> UPCGAnimBankMeshSpawnerSettings::InputPinProperties() const
+TArray<FPCGPinProperties> UPCGSkinnedMeshSpawnerSettings::InputPinProperties() const
 {
 	// Note: If executing on the GPU, we need to prevent multiple connections on inputs, since it is not supported at this time.
 	// Also note: Since the ShouldExecuteOnGPU() is already tied to structural changes, we don't need to implement any logic for this in GetChangeTypeForProperty()
@@ -176,22 +176,22 @@ TArray<FPCGPinProperties> UPCGAnimBankMeshSpawnerSettings::InputPinProperties() 
 	return Properties;
 }
 
-FPCGElementPtr UPCGAnimBankMeshSpawnerSettings::CreateElement() const
+FPCGElementPtr UPCGSkinnedMeshSpawnerSettings::CreateElement() const
 {
-	return MakeShared<FPCGAnimBankMeshSpawnerElement>();
+	return MakeShared<FPCGSkinnedMeshSpawnerElement>();
 }
 
-FPCGContext* FPCGAnimBankMeshSpawnerElement::CreateContext()
+FPCGContext* FPCGSkinnedMeshSpawnerElement::CreateContext()
 {
-	return new FPCGAnimBankMeshSpawnerContext();
+	return new FPCGSkinnedMeshSpawnerContext();
 }
 
-bool FPCGAnimBankMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) const
+bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAnimBankMeshSpawnerElement::PrepareDataInternal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::PrepareDataInternal);
 	// TODO : time-sliced implementation
-	FPCGAnimBankMeshSpawnerContext* Context = static_cast<FPCGAnimBankMeshSpawnerContext*>(InContext);
-	const UPCGAnimBankMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGAnimBankMeshSpawnerSettings>();
+	FPCGSkinnedMeshSpawnerContext* Context = static_cast<FPCGSkinnedMeshSpawnerContext*>(InContext);
+	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings);
 
 	if (!Settings->MeshSelectorParameters)
@@ -225,30 +225,30 @@ bool FPCGAnimBankMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext)
 		
 		if (Context->DependenciesCrc.IsValid())
 		{
-			TArray<UPCGManagedAnimBankMeshComponent*> MABMCs;
-			Context->SourceComponent->ForEachManagedResource([&MABMCs, &Context, Settings](UPCGManagedResource* InResource)
+			TArray<UPCGManagedISKMComponent*> MISKMCs;
+			Context->SourceComponent->ForEachManagedResource([&MISKMCs, &Context, Settings](UPCGManagedResource* InResource)
 			{
-				if (UPCGManagedAnimBankMeshComponent* Resource = Cast<UPCGManagedAnimBankMeshComponent>(InResource))
+				if (UPCGManagedISKMComponent* Resource = Cast<UPCGManagedISKMComponent>(InResource))
 				{
 					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == Context->DependenciesCrc)
 					{
-						MABMCs.Add(Resource);
+						MISKMCs.Add(Resource);
 					}
 				}
 			});
 
-			for (UPCGManagedAnimBankMeshComponent* MABMC : MABMCs)
+			for (UPCGManagedISKMComponent* MISKMC : MISKMCs)
 			{
-				if (!MABMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+				if (!MISKMC->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
 				{
 					// TODO: Revisit if the stack is added to the managed components at creation
-					PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalABMCSpawn", "Identical AnimBank Mesh Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
+					PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalABMCSpawn", "Identical Instanced Skinned Mesh Component spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same mesh descriptor at same location, etc) or repeated nodes."), Context);
 				}
 
-				MABMC->MarkAsReused();
+				MISKMC->MarkAsReused();
 			}
 
-			if (!MABMCs.IsEmpty())
+			if (!MISKMCs.IsEmpty())
 			{
 				bSkippedDueToReuse = true;
 			}
@@ -309,7 +309,7 @@ bool FPCGAnimBankMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext)
 				Context->CurrentOutputPointData = OutputPointData;
 			}
 
-			FPCGAnimBankMeshSpawnerContext::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
+			FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
 			InstanceListData.TargetActor = TargetActor;
 			InstanceListData.SpatialData = PointData;
 
@@ -333,8 +333,8 @@ bool FPCGAnimBankMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext)
 		// If we need the output but would otherwise skip the resource creation, we don't need to run the instance packing part of the processing
 		if (!bSkippedDueToReuse)
 		{
-			TArray<FPCGAnimBankMeshPackedCustomData>& PackedCustomData = Context->MeshInstancesData.Last().PackedCustomData;
-			const TArray<FPCGAnimBankMeshInstanceList>& MeshInstances = Context->MeshInstancesData.Last().MeshInstances;
+			TArray<FPCGSkinnedMeshPackedCustomData>& PackedCustomData = Context->MeshInstancesData.Last().PackedCustomData;
+			const TArray<FPCGSkinnedMeshInstanceList>& MeshInstances = Context->MeshInstancesData.Last().MeshInstances;
 
 			if (PackedCustomData.Num() != MeshInstances.Num())
 			{
@@ -366,9 +366,9 @@ bool FPCGAnimBankMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext)
 	if (Context->CurrentInputIndex == Inputs.Num() && !AsyncLoadingContext->WasLoadRequested() && !Context->MeshInstancesData.IsEmpty() && !Settings->bSynchronousLoad)
 	{
 		TArray<FSoftObjectPath> ObjectsToLoad;
-		for (const FPCGAnimBankMeshSpawnerContext::FPackedInstanceListData& InstanceData : Context->MeshInstancesData)
+		for (const FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData& InstanceData : Context->MeshInstancesData)
 		{
-			for (const FPCGAnimBankMeshInstanceList& MeshInstanceList : InstanceData.MeshInstances)
+			for (const FPCGSkinnedMeshInstanceList& MeshInstanceList : InstanceData.MeshInstances)
 			{
 				if (!MeshInstanceList.Descriptor.SkinnedAsset.IsNull())
 				{
@@ -394,16 +394,16 @@ bool FPCGAnimBankMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext)
 	return true;
 }
 
-bool FPCGAnimBankMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
+bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAnimBankMeshSpawnerElement::Execute);
-	FPCGAnimBankMeshSpawnerContext* Context = static_cast<FPCGAnimBankMeshSpawnerContext*>(InContext);
-	const UPCGAnimBankMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGAnimBankMeshSpawnerSettings>();
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::Execute);
+	FPCGSkinnedMeshSpawnerContext* Context = static_cast<FPCGSkinnedMeshSpawnerContext*>(InContext);
+	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings && !Settings->ShouldExecuteOnGPU());
 
 	while(!Context->MeshInstancesData.IsEmpty())
 	{
-		const FPCGAnimBankMeshSpawnerContext::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
+		const FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData& InstanceList = Context->MeshInstancesData.Last();
 		check(Context->bSkippedDueToReuse || InstanceList.MeshInstances.Num() == InstanceList.PackedCustomData.Num());
 
 		const bool bTargetActorValid = (InstanceList.TargetActor && IsValid(InstanceList.TargetActor));
@@ -412,10 +412,10 @@ bool FPCGAnimBankMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) con
 		{
 			while (Context->CurrentDataIndex < InstanceList.MeshInstances.Num())
 			{
-				const FPCGAnimBankMeshInstanceList& MeshInstance = InstanceList.MeshInstances[Context->CurrentDataIndex];
+				const FPCGSkinnedMeshInstanceList& MeshInstance = InstanceList.MeshInstances[Context->CurrentDataIndex];
 				// We always have mesh instances, but if we are in re-use, we don't compute the packed custom data.
-				const FPCGAnimBankMeshPackedCustomData* PackedCustomData = InstanceList.PackedCustomData.IsValidIndex(Context->CurrentDataIndex) ? &InstanceList.PackedCustomData[Context->CurrentDataIndex] : nullptr;
-				SpawnAnimBankMeshInstances(Context, MeshInstance, InstanceList.TargetActor, PackedCustomData);
+				const FPCGSkinnedMeshPackedCustomData* PackedCustomData = InstanceList.PackedCustomData.IsValidIndex(Context->CurrentDataIndex) ? &InstanceList.PackedCustomData[Context->CurrentDataIndex] : nullptr;
+				SpawnSkinnedMeshInstances(Context, MeshInstance, InstanceList.TargetActor, PackedCustomData);
 
 				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
 				if (MeshInstance.Descriptor.SkinnedAsset && Settings->bApplyMeshBoundsToPoints)
@@ -473,7 +473,7 @@ bool FPCGAnimBankMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) con
 	return bFinishedExecution;
 }
 
-bool FPCGAnimBankMeshSpawnerElement::CanExecuteOnlyOnMainThread(FPCGContext* Context) const
+bool FPCGSkinnedMeshSpawnerElement::CanExecuteOnlyOnMainThread(FPCGContext* Context) const
 {
 	// PrepareData can call UPCGManagedComponent::MarkAsReused which registers the mesh component, which can go into Chaos code that asserts if not on main thread.
 	// TODO: We can likely re-enable multi-threading for PrepareData if we move the call to MarkAsReused to Execute. There should hopefully not be
@@ -481,10 +481,10 @@ bool FPCGAnimBankMeshSpawnerElement::CanExecuteOnlyOnMainThread(FPCGContext* Con
 	return !Context || Context->CurrentPhase == EPCGExecutionPhase::Execute || Context->CurrentPhase == EPCGExecutionPhase::PrepareData;
 }
 
-void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMeshSpawnerContext* Context, const FPCGAnimBankMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGAnimBankMeshPackedCustomData* InPackedCustomData) const
+void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGSkinnedMeshSpawnerContext* Context, const FPCGSkinnedMeshInstanceList& InstanceList, AActor* TargetActor, const FPCGSkinnedMeshPackedCustomData* InPackedCustomData) const
 {
 	// Populate the mesh component from the previously prepared entries
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAnimBankMeshSpawnerElement::Execute::PopulateAB);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::Execute::PopulateAB);
 
 	if (InstanceList.Instances.Num() == 0)
 	{
@@ -529,9 +529,9 @@ void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMesh
 		return;
 	}
 
-	const FPCGAnimBankMeshPackedCustomData& PackedCustomData = *InPackedCustomData;
+	const FPCGSkinnedMeshPackedCustomData& PackedCustomData = *InPackedCustomData;
 
-	FPCGAnimBankMeshComponentBuilderParams Params;
+	FPCGSkinnedMeshComponentBuilderParams Params;
 	Params.Descriptor = InstanceList.Descriptor;
 	Params.NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
 
@@ -541,30 +541,30 @@ void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMesh
 		Params.Descriptor.Mobility = SceneComponent->Mobility;
 	}
 
-	const UPCGAnimBankMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGAnimBankMeshSpawnerSettings>();
+	const UPCGSkinnedMeshSpawnerSettings* Settings = Context->GetInputSettings<UPCGSkinnedMeshSpawnerSettings>();
 	check(Settings);
 
 	Params.SettingsCrc = Settings->GetSettingsCrc();
 	ensure(Params.SettingsCrc.IsValid());
 
-	UPCGManagedAnimBankMeshComponent* MABMC = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, Context->SourceComponent.Get(), Params, Context);
+	UPCGManagedISKMComponent* MISKMC = UPCGActorHelpers::GetOrCreateManagedABMC(TargetActor, Context->SourceComponent.Get(), Params, Context);
 
-	check(MABMC);
-	MABMC->SetCrc(Context->DependenciesCrc);
+	check(MISKMC);
+	MISKMC->SetCrc(Context->DependenciesCrc);
 
 	// Keep track of all touched resources in the context, because if the execution is cancelled during the SMS execution
 	// we cannot easily guarantee that the state (esp. vs CRCs) is going to be entirely valid
-	Context->TouchedResources.Emplace(MABMC);
+	Context->TouchedResources.Emplace(MISKMC);
 
-	UAnimBankMeshComponent* ABMC = MABMC->GetComponent();
-	check(ABMC);
+	UInstancedSkinnedMeshComponent* ISKMC = MISKMC->GetComponent();
+	check(ISKMC);
 
-	const int32 PreExistingInstanceCount = ABMC->GetInstanceCount();
+	const int32 PreExistingInstanceCount = ISKMC->GetInstanceCount();
 	const int32 NewInstanceCount = InstanceList.Instances.Num();
 	const int32 NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
 
-	check((ABMC->GetNumCustomDataFloats() == 0 && PreExistingInstanceCount == 0) || ABMC->GetNumCustomDataFloats() == NumCustomDataFloats);
-	ABMC->SetNumCustomDataFloats(NumCustomDataFloats);
+	check((ISKMC->GetNumCustomDataFloats() == 0 && PreExistingInstanceCount == 0) || ISKMC->GetNumCustomDataFloats() == NumCustomDataFloats);
+	ISKMC->SetNumCustomDataFloats(NumCustomDataFloats);
 
 	TArray<FTransform> Transforms;
 	TArray<int32> BankIndices;
@@ -573,26 +573,26 @@ void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMesh
 	BankIndices.Reserve(NewInstanceCount);
 
 	// TODO: Remove allocs/copies
-	for (const FPCGAnimBankMeshInstance& Instance : InstanceList.Instances)
+	for (const FPCGSkinnedMeshInstance& Instance : InstanceList.Instances)
 	{
 		Transforms.Emplace(Instance.Transform);
 		BankIndices.Emplace(Instance.BankIndex);
 	}
 
 	// Populate the instances
-	TArray<FPrimitiveInstanceId> NewIds = ABMC->AddInstances(Transforms, BankIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
+	TArray<FPrimitiveInstanceId> NewIds = ISKMC->AddInstances(Transforms, BankIndices, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
 
 	// Copy new CustomData into the ABMC PerInstanceSMCustomData
 	if (NumCustomDataFloats > 0)
 	{
 		for (int32 NewIndex = 0; NewIndex < NewInstanceCount; ++NewIndex)
 		{
-			ABMC->SetCustomData(NewIds[NewIndex], MakeArrayView(&PackedCustomData.CustomData[NewIndex * NumCustomDataFloats], NumCustomDataFloats));
+			ISKMC->SetCustomData(NewIds[NewIndex], MakeArrayView(&PackedCustomData.CustomData[NewIndex * NumCustomDataFloats], NumCustomDataFloats));
 		}
 	}
 
-	ABMC->UpdateBounds();
-	ABMC->OptimizeInstanceData();
+	ISKMC->UpdateBounds();
+	ISKMC->OptimizeInstanceData();
 
 	{
 		PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("GenerationInfo", "Added {0} instances of '{1}' on actor '{2}'"),
@@ -600,20 +600,20 @@ void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMesh
 	}
 }
 
-void FPCGAnimBankMeshSpawnerElement::AbortInternal(FPCGContext* InContext) const
+void FPCGSkinnedMeshSpawnerElement::AbortInternal(FPCGContext* InContext) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAnimBankMeshSpawnerElement::AbortInternal);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSkinnedMeshSpawnerElement::AbortInternal);
 	// It is possible to Abort a ready task with no context yet
 	if (!InContext)
 	{
 		return;
 	}
 
-	FPCGAnimBankMeshSpawnerContext* Context = static_cast<FPCGAnimBankMeshSpawnerContext*>(InContext);
+	FPCGSkinnedMeshSpawnerContext* Context = static_cast<FPCGSkinnedMeshSpawnerContext*>(InContext);
 
 	// Any resources we've touched during the execution of this node can potentially be in a "not-quite complete state" especially if we have multiple sources of data writing to the same ISMC.
 	// In this case, we're aiming to mark the resources as "Unused" so they are picked up to be removed during the component's OnProcessGraphAborted, which is why we call Release here.
-	for (TWeakObjectPtr<UPCGManagedAnimBankMeshComponent> ManagedResource : Context->TouchedResources)
+	for (TWeakObjectPtr<UPCGManagedISKMComponent> ManagedResource : Context->TouchedResources)
 	{
 		if(ManagedResource.IsValid())
 		{
@@ -623,7 +623,7 @@ void FPCGAnimBankMeshSpawnerElement::AbortInternal(FPCGContext* InContext) const
 	}
 }
 
-void UPCGAnimBankMeshSpawnerSettings::PostLoad()
+void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 {
 	Super::PostLoad();
 
@@ -631,7 +631,7 @@ void UPCGAnimBankMeshSpawnerSettings::PostLoad()
 
 	if (!MeshSelectorParameters)
 	{
-		MeshSelectorParameters = NewObject<UPCGAnimBankMeshSelector>(this, UPCGAnimBankMeshSelector::StaticClass(), NAME_None, GetMaskedFlags(RF_PropagateToSubObjects));
+		MeshSelectorParameters = NewObject<UPCGSkinnedMeshSelector>(this, UPCGSkinnedMeshSelector::StaticClass(), NAME_None, GetMaskedFlags(RF_PropagateToSubObjects));
 	}
 	else
 	{
@@ -649,13 +649,13 @@ void UPCGAnimBankMeshSpawnerSettings::PostLoad()
 }
 
 #if WITH_EDITOR
-void UPCGAnimBankMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) 
+void UPCGSkinnedMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) 
 {
 	if (PropertyChangedEvent.Property)
 	{
 		const FName& PropertyName = PropertyChangedEvent.Property->GetFName();
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGAnimBankMeshSpawnerSettings, InstanceDataPackerType))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGSkinnedMeshSpawnerSettings, InstanceDataPackerType))
 		{
 			RefreshInstancePacker();
 		}
@@ -664,13 +664,13 @@ void UPCGAnimBankMeshSpawnerSettings::PostEditChangeProperty(FPropertyChangedEve
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-bool UPCGAnimBankMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) const
+bool UPCGSkinnedMeshSpawnerSettings::CanEditChange(const FProperty* InProperty) const
 {
 	return Super::CanEditChange(InProperty);
 }
 #endif
 
-void UPCGAnimBankMeshSpawnerSettings::SetInstancePackerType(TSubclassOf<UPCGAnimBankMeshInstanceDataPackerBase> InInstancePackerType) 
+void UPCGSkinnedMeshSpawnerSettings::SetInstancePackerType(TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InInstancePackerType)
 {
 	if (!InstanceDataPackerParameters || InInstancePackerType != InstanceDataPackerType)
 	{
@@ -683,7 +683,7 @@ void UPCGAnimBankMeshSpawnerSettings::SetInstancePackerType(TSubclassOf<UPCGAnim
 	}
 }
 
-void UPCGAnimBankMeshSpawnerSettings::RefreshInstancePacker()
+void UPCGSkinnedMeshSpawnerSettings::RefreshInstancePacker()
 {
 	if (InstanceDataPackerType)
 	{
@@ -699,7 +699,7 @@ void UPCGAnimBankMeshSpawnerSettings::RefreshInstancePacker()
 		}
 
 		const EObjectFlags Flags = GetMaskedFlags(RF_PropagateToSubObjects);
-		InstanceDataPackerParameters = NewObject<UPCGAnimBankMeshInstanceDataPackerBase>(this, InstanceDataPackerType, NAME_None, Flags);
+		InstanceDataPackerParameters = NewObject<UPCGSkinnedMeshInstanceDataPackerBase>(this, InstanceDataPackerType, NAME_None, Flags);
 	}
 	else
 	{
@@ -707,7 +707,7 @@ void UPCGAnimBankMeshSpawnerSettings::RefreshInstancePacker()
 	}
 }
 
-FPCGAnimBankMeshSpawnerContext::FPackedInstanceListData::FPackedInstanceListData() = default;
-FPCGAnimBankMeshSpawnerContext::FPackedInstanceListData::~FPackedInstanceListData() = default;
+FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData::FPackedInstanceListData() = default;
+FPCGSkinnedMeshSpawnerContext::FPackedInstanceListData::~FPackedInstanceListData() = default;
 
 #undef LOCTEXT_NAMESPACE

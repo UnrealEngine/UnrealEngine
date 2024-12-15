@@ -16,7 +16,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Misc/ScopeRWLock.h"
 #include "Components/ComponentInterfaceIterator.h"
-#include "Components/AnimBankMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "ObjectCache"
 
@@ -832,16 +832,16 @@ TObjectCacheIterator<USkinnedMeshComponent> FObjectCacheContext::GetSkinnedMeshC
 		[](USkinnedMeshComponent* Component, int32 ) { return Component->GetSkinnedAsset(); });
 }
 
-TObjectCacheIterator<UAnimBankMeshComponent> FObjectCacheContext::GetAnimBankMeshComponents()
+TObjectCacheIterator<UInstancedSkinnedMeshComponent> FObjectCacheContext::GetInstancedSkinnedMeshComponents()
 {
-	return AnimBankMeshCache.Get<TObjectIterator<UAnimBankMeshComponent>>();
+	return InstancedSkinnedMeshCache.Get<TObjectIterator<UInstancedSkinnedMeshComponent>>();
 }
 
-TObjectCacheIterator<UAnimBankMeshComponent> FObjectCacheContext::GetAnimBankMeshComponents(UAnimBank* InAnimBank)
+TObjectCacheIterator<UInstancedSkinnedMeshComponent> FObjectCacheContext::GetInstancedSkinnedMeshComponents(UAnimBank* InAnimBank)
 {
-	return AnimBankMeshCache.Get<TObjectIterator<UAnimBankMeshComponent>>(InAnimBank, 
-		[](UAnimBankMeshComponent* Component){ return Component->GetAnimBankItems().Num();  },
-		[](UAnimBankMeshComponent* Component, int32 Index)->const UAnimBank* { return Component->GetAnimBankItems()[Index].BankAsset; }
+	return InstancedSkinnedMeshCache.Get<TObjectIterator<UInstancedSkinnedMeshComponent>>(InAnimBank,
+		[](UInstancedSkinnedMeshComponent* Component){ return Component->GetAnimBankItems().Num();  },
+		[](UInstancedSkinnedMeshComponent* Component, int32 Index)->const UAnimBank* { return Component->GetAnimBankItems()[Index].BankAsset; }
 	);
 }
 

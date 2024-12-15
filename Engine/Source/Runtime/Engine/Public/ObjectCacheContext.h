@@ -20,7 +20,7 @@ class USkeletalMesh;
 class USkinnedAsset;
 class IPrimitiveComponent;
 class IStaticMeshComponent;
-class UAnimBankMeshComponent;
+class UInstancedSkinnedMeshComponent;
 class UAnimBank;
 
 /**
@@ -75,8 +75,8 @@ public:
 	ENGINE_API TObjectCacheIterator<IStaticMeshComponent>  GetStaticMeshComponents();
 	ENGINE_API TObjectCacheIterator<USkinnedMeshComponent> GetSkinnedMeshComponents();
 	ENGINE_API TObjectCacheIterator<USkinnedMeshComponent> GetSkinnedMeshComponents(USkinnedAsset* InSkinnedAsset);
-	ENGINE_API TObjectCacheIterator<UAnimBankMeshComponent> GetAnimBankMeshComponents();
-	ENGINE_API TObjectCacheIterator<UAnimBankMeshComponent> GetAnimBankMeshComponents(UAnimBank* InAnimBank);
+	ENGINE_API TObjectCacheIterator<UInstancedSkinnedMeshComponent> GetInstancedSkinnedMeshComponents();
+	ENGINE_API TObjectCacheIterator<UInstancedSkinnedMeshComponent> GetInstancedSkinnedMeshComponents(UAnimBank* InAnimBank);
 	ENGINE_API TObjectCacheIterator<IStaticMeshComponent>  GetStaticMeshComponents(UStaticMesh* InStaticMesh);
 	ENGINE_API TObjectCacheIterator<UMaterialInterface>    GetMaterialsAffectedByTexture(UTexture* InTexture);
 	ENGINE_API TObjectCacheIterator<UMaterialInterface>    GetMaterialsAffectedByTextureCollection(UTextureCollection* InTextureCollection);
@@ -120,7 +120,7 @@ private:
 	};
 
 	TComponentTypeCache<USkinnedMeshComponent, USkinnedAsset> SkinnedMeshCache;
-	TComponentTypeCache<UAnimBankMeshComponent, UAnimBank> AnimBankMeshCache;
+	TComponentTypeCache<UInstancedSkinnedMeshComponent, UAnimBank> InstancedSkinnedMeshCache;
 	TOptional<TArray<IPrimitiveComponent*>> PrimitiveComponents;
 	TComponentTypeCache<IStaticMeshComponent, UStaticMesh> StaticMeshCache;
 };

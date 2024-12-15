@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "PCGAnimBankMeshInstanceDataPackerBase.h"
+#include "PCGSkinnedMeshInstanceDataPackerBase.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
-#include "PCGAnimBankMeshInstanceDataPackerByAttribute.generated.h"
+#include "PCGSkinnedMeshInstanceDataPackerByAttribute.generated.h"
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGAnimBankMeshInstanceDataPackerByAttribute : public UPCGAnimBankMeshInstanceDataPackerBase 
+class UPCGSkinnedMeshInstanceDataPackerByAttribute : public UPCGSkinnedMeshInstanceDataPackerBase
 {
 	GENERATED_BODY()
 
@@ -18,7 +18,7 @@ public:
 	virtual void PostLoad() override;
 	// ~End UObject interface
 #endif
-	virtual void PackInstances_Implementation(UPARAM(ref) FPCGContext& Context, const UPCGSpatialData* InSpatialData, UPARAM(ref) const FPCGAnimBankMeshInstanceList& InstanceList, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const override;
+	virtual void PackInstances_Implementation(UPARAM(ref) FPCGContext& Context, const UPCGSpatialData* InSpatialData, UPARAM(ref) const FPCGSkinnedMeshInstanceList& InstanceList, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const override;
 	virtual bool GetAttributeNames(TArray<FName>* OutNames) override;
 
 public:

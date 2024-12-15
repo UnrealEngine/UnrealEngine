@@ -8,7 +8,7 @@
 #include "Animation/AnimBank.h"
 #include "InstanceDataSceneProxy.h"
 #include "InstanceData/InstanceDataManager.h"
-#include "AnimBankMeshComponent.generated.h"
+#include "InstancedSkinnedMeshComponent.generated.h"
 
 class FPrimitiveSceneProxy;
 class USkinnedMeshComponent;
@@ -18,7 +18,7 @@ class UAnimBank;
 struct FAnimBankRecordHandle;
 
 USTRUCT()
-struct FAnimBankMeshInstanceData
+struct FSkinnedMeshInstanceData
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -28,19 +28,19 @@ struct FAnimBankMeshInstanceData
 	UPROPERTY(EditAnywhere, Category = Animation)
 	uint32 BankIndex;
 
-	FAnimBankMeshInstanceData()
+	FSkinnedMeshInstanceData()
 	: Transform(FTransform3f::Identity)
 	, BankIndex(0)
 	{
 	}
 
-	FAnimBankMeshInstanceData(const FTransform3f& InTransform, uint32 InBankIndex)
+	FSkinnedMeshInstanceData(const FTransform3f& InTransform, uint32 InBankIndex)
 	: Transform(InTransform)
 	, BankIndex(InBankIndex)
 	{
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, FAnimBankMeshInstanceData& InstanceData)
+	friend FArchive& operator<<(FArchive& Ar, FSkinnedMeshInstanceData& InstanceData)
 	{
 		Ar << InstanceData.Transform;
 		Ar << InstanceData.BankIndex;
@@ -49,14 +49,14 @@ struct FAnimBankMeshInstanceData
 };
 
 UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,Collision,"Components|Activation",Physics), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
-class UAnimBankMeshComponent : public USkinnedMeshComponent
+class UInstancedSkinnedMeshComponent : public USkinnedMeshComponent
 {
 	GENERATED_UCLASS_BODY()
 	
 protected:
 	/** Array of instances, bulk serialized. */
 	UPROPERTY(EditAnywhere, SkipSerialization, DisplayName="Instances", Category=Instances, meta=(MakeEditWidget=true, EditFixedOrder))
-	TArray<FAnimBankMeshInstanceData> InstanceData;
+	TArray<FSkinnedMeshInstanceData> InstanceData;
 
 	/** Defines the number of floats that will be available per instance for custom data */
 	UPROPERTY(EditAnywhere, Category=Instances, AdvancedDisplay)
@@ -84,8 +84,8 @@ protected:
 
 public:
 
-	ENGINE_API UAnimBankMeshComponent(FVTableHelper& Helper);
-	virtual ~UAnimBankMeshComponent();
+	ENGINE_API UInstancedSkinnedMeshComponent(FVTableHelper& Helper);
+	virtual ~UInstancedSkinnedMeshComponent();
 
 	//~ Begin UObject Interface
 	virtual void Serialize(FArchive& Ar) override;
@@ -129,43 +129,42 @@ public:
 	//~ End USkinnedMeshComponent Interface
 
 public:
-
 	/** Add an instance to this component. Transform is given in local space of this component unless bWorldSpace is set. */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API FPrimitiveInstanceId AddInstance(const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace = false);
 
 	/** Add multiple instances to this component. Transform is given in local space of this component unless bWorldSpace is set. */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API TArray<FPrimitiveInstanceId> AddInstances(const TArray<FTransform>& Transforms, const TArray<int32>& BankIndices, bool bShouldReturnIds, bool bWorldSpace = false);
 
 	/** Update custom data for specific instance */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool SetCustomDataValue(FPrimitiveInstanceId InstanceId, int32 CustomDataIndex, float CustomDataValue);
 
 	/** Update all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats */
 	ENGINE_API bool SetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<const float> CustomDataFloats);
 
 	/** Update number of custom data entries per instance. This applies to all instances and will reallocate the full custom data buffer and reset all values to 0 */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void SetNumCustomDataFloats(int32 InNumCustomDataFloats);
 
 	/** Get the transform for the instance specified. Instance is returned in local space of this component unless bWorldSpace is set.  Returns True on success. */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool GetInstanceTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const;
 
 	/** Remove the instance specified. Returns True on success. */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool RemoveInstance(FPrimitiveInstanceId InstanceId);
 
 	/** Remove the instances specified. Returns True on success. */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void RemoveInstances(const TArray<FPrimitiveInstanceId>& InstancesToRemove);
 
 	/** Clear all instances being rendered by this component. */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void ClearInstances();
 
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API int32 AddAnimBankItem(const FAnimBankItem& BankItem);
 
 	/**
@@ -173,7 +172,7 @@ public:
 	 * Note that this reorders the instances and thus any indexing will change. By default resets the ID mapping to identity.
 	 *  @param bShouldRetainIdMap	If true, the id mapping is updated instead of reset to identity, this retains the validity of the IDs but adds some memory and storage cost (for the ID mapping).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Components|AnimBankMesh")
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void OptimizeInstanceData(bool bShouldRetainIdMap = false);
 
 	ENGINE_API bool IsEnabled() const;
@@ -187,10 +186,10 @@ public:
 protected:
 
 	/** Handle changes that must happen before the proxy is recreated. */
-	void PreApplyComponentInstanceData(struct FAnimBankMeshComponentInstanceData* ComponentInstanceData);
+	void PreApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* ComponentInstanceData);
 
 	/** Applies the cached component instance data to a newly blueprint constructed component. */
-	void ApplyComponentInstanceData(struct FAnimBankMeshComponentInstanceData* ComponentInstanceData);
+	void ApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* ComponentInstanceData);
 
 	FInstanceDataManagerSourceDataDesc GetComponentDesc(ERHIFeatureLevel::Type FeatureLevel);
 
@@ -212,38 +211,39 @@ protected:
 	bool RemoveInstanceInternal(int32 InstanceIndex, bool InstanceAlreadyRemoved);
 
 private:
-	void ApplyInheritedPerInstanceData(const UAnimBankMeshComponent* InArchetype);
-	bool ShouldInheritPerInstanceData(const UAnimBankMeshComponent* InArchetype) const;
+	void ApplyInheritedPerInstanceData(const UInstancedSkinnedMeshComponent* InArchetype);
+	bool ShouldInheritPerInstanceData(const UInstancedSkinnedMeshComponent* InArchetype) const;
 	bool ShouldInheritPerInstanceData() const;
 
 	/** Sets up new instance data to sensible defaults, creates physics counterparts if possible. */
-	void SetupNewInstanceData(FAnimBankMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 BankIndex);
+	void SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 BankIndex);
 
 	FInstanceDataManager InstanceDataManager;
 
-	friend class FAnimBankMeshSceneProxy;
-	friend class FAnimBankMeshObject;
-	friend struct FAnimBankMeshComponentInstanceData;
+	friend class FInstancedSkinnedMeshSceneProxy;
+	friend class FInstancedSkinnedMeshObject;
+	friend struct FInstancedSkinnedMeshComponentInstanceData;
+
 private:
 	void SetSkinnedAssetCallback();
 };
 
 /** Helper class used to preserve state across blueprint re-instancing */
 USTRUCT()
-struct FAnimBankMeshComponentInstanceData : public FSceneComponentInstanceData
+struct FInstancedSkinnedMeshComponentInstanceData : public FSceneComponentInstanceData
 {
 	GENERATED_BODY()
 
 public:
-	FAnimBankMeshComponentInstanceData() = default;
+	FInstancedSkinnedMeshComponentInstanceData() = default;
 	
-	FAnimBankMeshComponentInstanceData(const UAnimBankMeshComponent* InComponent)
+	FInstancedSkinnedMeshComponentInstanceData(const UInstancedSkinnedMeshComponent* InComponent)
 	: FSceneComponentInstanceData(InComponent)
 	, SkinnedAsset(InComponent->GetSkinnedAsset())
 	{
 	}
 
-	virtual ~FAnimBankMeshComponentInstanceData() = default;
+	virtual ~FInstancedSkinnedMeshComponentInstanceData() = default;
 
 	virtual bool ContainsData() const override
 	{
@@ -253,9 +253,9 @@ public:
 	virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase) override
 	{
 		// The Super::ApplyToComponent will cause the scene proxy to be recreated, so we must do what we can to make sure the state is ok before that.
-		CastChecked<UAnimBankMeshComponent>(Component)->PreApplyComponentInstanceData(this);
+		CastChecked<UInstancedSkinnedMeshComponent>(Component)->PreApplyComponentInstanceData(this);
 		Super::ApplyToComponent(Component, CacheApplyPhase);
-		CastChecked<UAnimBankMeshComponent>(Component)->ApplyComponentInstanceData(this);
+		CastChecked<UInstancedSkinnedMeshComponent>(Component)->ApplyComponentInstanceData(this);
 	}
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
@@ -269,7 +269,7 @@ public:
 	TObjectPtr<USkinnedAsset> SkinnedAsset = nullptr;
 
 	UPROPERTY()
-	TArray<FAnimBankMeshInstanceData> InstanceData;
+	TArray<FSkinnedMeshInstanceData> InstanceData;
 
 	TBitArray<> SelectedInstances;
 

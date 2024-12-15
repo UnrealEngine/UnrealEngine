@@ -5,13 +5,13 @@
 #include "PCGContext.h"
 #include "PCGManagedResource.h"
 #include "Async/PCGAsyncLoadingContext.h"
-#include "MeshSelectors/PCGAnimBankMeshSelector.h"
-#include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
+#include "MeshSelectors/PCGSkinnedMeshSelector.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 
 class AActor;
 class UPCGSpatialData;
 
-struct FPCGAnimBankMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadingContext
+struct FPCGSkinnedMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadingContext
 {
 	struct FPackedInstanceListData
 	{
@@ -19,8 +19,8 @@ struct FPCGAnimBankMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoad
 		~FPackedInstanceListData();
 		AActor* TargetActor = nullptr;
 		const UPCGSpatialData* SpatialData = nullptr;
-		TArray<FPCGAnimBankMeshInstanceList> MeshInstances;
-		TArray<FPCGAnimBankMeshPackedCustomData> PackedCustomData;
+		TArray<FPCGSkinnedMeshInstanceList> MeshInstances;
+		TArray<FPCGSkinnedMeshPackedCustomData> PackedCustomData;
 	};
 
 	TArray<FPackedInstanceListData> MeshInstancesData;
@@ -51,10 +51,10 @@ struct FPCGAnimBankMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoad
 
 	// Used for mesh property overrides
 	TArray<TArray<int32>> AttributeOverridePartition;
-	TArray<FPCGSoftAnimBankMeshComponentDescriptor> OverriddenDescriptors;
+	TArray<FPCGSoftSkinnedMeshComponentDescriptor> OverriddenDescriptors;
 
 	// Keeping track of all touched resources to allow for correct cleanup on abort
-	TArray<TWeakObjectPtr<UPCGManagedAnimBankMeshComponent>> TouchedResources;
+	TArray<TWeakObjectPtr<UPCGManagedISKMComponent>> TouchedResources;
 
 	TArray<FSoftObjectPath> PointBankValues;
 	TArray<int32> PointSequenceIndexValues;

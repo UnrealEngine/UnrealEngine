@@ -22,7 +22,7 @@ struct FPropertyChangedEvent;
 
 struct FReferenceSkeleton;
 class USkinnedAsset;
-class UAnimBankMeshComponent;
+class UInstancedSkinnedMeshComponent;
 class FAnimBankBuildAsyncCacheTask;
 
 struct FSkinnedAssetMapping
@@ -347,28 +347,28 @@ inline uint32 GetTypeHash(const TArray<FSoftAnimBankItem>& InBankItems)
 }
 
 USTRUCT()
-struct FAnimBankMeshComponentDescriptor
+struct FSkinnedMeshComponentDescriptor
 {
 	GENERATED_BODY()
 
-	ENGINE_API FAnimBankMeshComponentDescriptor();
-	ENGINE_API explicit FAnimBankMeshComponentDescriptor(ENoInit);
-	ENGINE_API explicit FAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor&);
-	ENGINE_API explicit FAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor&);
-	ENGINE_API virtual ~FAnimBankMeshComponentDescriptor();
+	ENGINE_API FSkinnedMeshComponentDescriptor();
+	ENGINE_API explicit FSkinnedMeshComponentDescriptor(ENoInit);
+	ENGINE_API explicit FSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor&);
+	ENGINE_API explicit FSkinnedMeshComponentDescriptor(const FSoftSkinnedMeshComponentDescriptor&);
+	ENGINE_API virtual ~FSkinnedMeshComponentDescriptor();
 
-	ENGINE_API UAnimBankMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
+	ENGINE_API UInstancedSkinnedMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
 
-	ENGINE_API virtual void InitFrom(const UAnimBankMeshComponent* Component, bool bInitBodyInstance = true);
+	ENGINE_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true);
 	ENGINE_API virtual uint32 ComputeHash() const;
-	ENGINE_API virtual void InitComponent(UAnimBankMeshComponent* ISMComponent) const;
+	ENGINE_API virtual void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const;
 
 	ENGINE_API void PostLoadFixup(UObject* Loader);
 
-	ENGINE_API bool operator!=(const FAnimBankMeshComponentDescriptor& Other) const;
-	ENGINE_API bool operator==(const FAnimBankMeshComponentDescriptor& Other) const;
+	ENGINE_API bool operator!=(const FSkinnedMeshComponentDescriptor& Other) const;
+	ENGINE_API bool operator==(const FSkinnedMeshComponentDescriptor& Other) const;
 
-	friend inline uint32 GetTypeHash(const FAnimBankMeshComponentDescriptor& Key)
+	friend inline uint32 GetTypeHash(const FSkinnedMeshComponentDescriptor& Key)
 	{
 		return Key.GetTypeHash();
 	}
@@ -390,7 +390,7 @@ public:
 	TEnumAsByte<EComponentMobility::Type> Mobility;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	TSubclassOf<UAnimBankMeshComponent> ComponentClass;
+	TSubclassOf<UInstancedSkinnedMeshComponent> ComponentClass;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "ComponentClass"))
 	TObjectPtr<class USkinnedAsset> SkinnedAsset;
@@ -400,28 +400,28 @@ public:
 };
 
 USTRUCT()
-struct FSoftAnimBankMeshComponentDescriptor
+struct FSoftSkinnedMeshComponentDescriptor
 {
 	GENERATED_BODY()
 
-	ENGINE_API FSoftAnimBankMeshComponentDescriptor();
-	ENGINE_API explicit FSoftAnimBankMeshComponentDescriptor(ENoInit);
-	ENGINE_API explicit FSoftAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor&);
-	ENGINE_API explicit FSoftAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor&);
-	ENGINE_API virtual ~FSoftAnimBankMeshComponentDescriptor();
+	ENGINE_API FSoftSkinnedMeshComponentDescriptor();
+	ENGINE_API explicit FSoftSkinnedMeshComponentDescriptor(ENoInit);
+	ENGINE_API explicit FSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor&);
+	ENGINE_API explicit FSoftSkinnedMeshComponentDescriptor(const FSoftSkinnedMeshComponentDescriptor&);
+	ENGINE_API virtual ~FSoftSkinnedMeshComponentDescriptor();
 
-	ENGINE_API UAnimBankMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
+	ENGINE_API UInstancedSkinnedMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
 
-	ENGINE_API virtual void InitFrom(const UAnimBankMeshComponent* Component, bool bInitBodyInstance = true);
+	ENGINE_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true);
 	ENGINE_API virtual uint32 ComputeHash() const;
-	ENGINE_API virtual void InitComponent(UAnimBankMeshComponent* ISMComponent) const;
+	ENGINE_API virtual void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const;
 
 	ENGINE_API void PostLoadFixup(UObject* Loader);
 
-	ENGINE_API bool operator!=(const FSoftAnimBankMeshComponentDescriptor& Other) const;
-	ENGINE_API bool operator==(const FSoftAnimBankMeshComponentDescriptor& Other) const;
+	ENGINE_API bool operator!=(const FSoftSkinnedMeshComponentDescriptor& Other) const;
+	ENGINE_API bool operator==(const FSoftSkinnedMeshComponentDescriptor& Other) const;
 
-	friend inline uint32 GetTypeHash(const FSoftAnimBankMeshComponentDescriptor& Key)
+	friend inline uint32 GetTypeHash(const FSoftSkinnedMeshComponentDescriptor& Key)
 	{
 		return Key.GetTypeHash();
 	}
@@ -443,7 +443,7 @@ public:
 	TEnumAsByte<EComponentMobility::Type> Mobility;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	TSubclassOf<UAnimBankMeshComponent> ComponentClass;
+	TSubclassOf<UInstancedSkinnedMeshComponent> ComponentClass;
 
 	UPROPERTY()
 	TSoftObjectPtr<class USkinnedAsset> SkinnedAsset;

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Elements/PCGAnimBankMeshSpawnerContext.h"
+#include "Elements/PCGSkinnedMeshSpawnerContext.h"
 
-void FPCGAnimBankMeshSpawnerContext::ResetInputIterationData()
+void FPCGSkinnedMeshSpawnerContext::ResetInputIterationData()
 {
 	bCurrentInputSetup = false;
 	bSelectionDone = false;

@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGAnimBankMeshSpawnerDataInterface.h"
+#include "PCGSkinnedMeshSpawnerDataInterface.h"
 
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
-#include "Elements/PCGAnimBankMeshSpawner.h"
+#include "Elements/PCGSkinnedMeshSpawner.h"
 
 #include "GlobalRenderResources.h"
 #include "RHIResources.h"
@@ -13,7 +13,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
-void UPCGAnimBankMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
+void UPCGSkinnedMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("ABSpawner_GetSelectorAttributeId"))
@@ -66,8 +66,8 @@ void UPCGAnimBankMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunc
 		.AddReturnType(EShaderFundamentalType::Uint); // Attribute id to output mesh path string key to
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FPCGAnimBankMeshSpawnerDataInterfaceParameters,)
-SHADER_PARAMETER_ARRAY(FUintVector4, AttributeIdOffsetStrides, [UPCGAnimBankMeshSpawnerDataInterface::MAX_ATTRIBUTES])
+BEGIN_SHADER_PARAMETER_STRUCT(FPCGSkinnedMeshSpawnerDataInterfaceParameters,)
+SHADER_PARAMETER_ARRAY(FUintVector4, AttributeIdOffsetStrides, [UPCGSkinnedMeshSpawnerDataInterface::MAX_ATTRIBUTES])
 	SHADER_PARAMETER_ARRAY(FIntVector4, PrimitiveStringKeys, [PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER])
 	SHADER_PARAMETER_ARRAY(FVector4f, PrimitiveMeshBoundsMin, [PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER])
 	SHADER_PARAMETER_ARRAY(FVector4f, PrimitiveMeshBoundsMax, [PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER])
@@ -79,12 +79,12 @@ SHADER_PARAMETER_ARRAY(FUintVector4, AttributeIdOffsetStrides, [UPCGAnimBankMesh
 	SHADER_PARAMETER(uint32, ApplyBounds)
 END_SHADER_PARAMETER_STRUCT()
 
-void UPCGAnimBankMeshSpawnerDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
+void UPCGSkinnedMeshSpawnerDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
 {
-	InOutBuilder.AddNestedStruct<FPCGAnimBankMeshSpawnerDataInterfaceParameters>(UID);
+	InOutBuilder.AddNestedStruct<FPCGSkinnedMeshSpawnerDataInterfaceParameters>(UID);
 }
 
-void UPCGAnimBankMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
+void UPCGSkinnedMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
@@ -170,13 +170,13 @@ void UPCGAnimBankMeshSpawnerDataInterface::GetHLSL(FString& OutHLSL, FString con
 	), TemplateArgs);
 }
 
-UComputeDataProvider* UPCGAnimBankMeshSpawnerDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UPCGSkinnedMeshSpawnerDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGAnimBankMeshSpawnerDataInterface::CreateDataProvider);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSpawnerDataInterface::CreateDataProvider);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
-	TObjectPtr<UPCGAnimBankMeshSpawnerDataProvider> DataProvider = NewObject<UPCGAnimBankMeshSpawnerDataProvider>();
-	DataProvider->Settings = CastChecked<UPCGAnimBankMeshSpawnerSettings>(Settings);
+	TObjectPtr<UPCGSkinnedMeshSpawnerDataProvider> DataProvider = NewObject<UPCGSkinnedMeshSpawnerDataProvider>();
+	DataProvider->Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(Settings);
 	
 	// If there were 0 input points for this execution, we will not have created any primitives, so check for null.
 	if (const FPCGSpawnerPrimitives* Primitives = Binding->MeshSpawnersToPrimitives.Find(Settings))
@@ -197,12 +197,12 @@ UComputeDataProvider* UPCGAnimBankMeshSpawnerDataInterface::CreateDataProvider(T
 	return DataProvider;
 }
 
-FComputeDataProviderRenderProxy* UPCGAnimBankMeshSpawnerDataProvider::GetRenderProxy()
+FComputeDataProviderRenderProxy* UPCGSkinnedMeshSpawnerDataProvider::GetRenderProxy()
 {
-	return new FPCGAnimBankMeshSpawnerDataProviderProxy(AttributeIdOffsetStrides, SelectorAttributeId, PrimitiveStringKeys, SelectionCDF, SelectedMeshAttributeId, PrimitiveMeshBounds);
+	return new FPCGSkinnedMeshSpawnerDataProviderProxy(AttributeIdOffsetStrides, SelectorAttributeId, PrimitiveStringKeys, SelectionCDF, SelectedMeshAttributeId, PrimitiveMeshBounds);
 }
 
-bool FPCGAnimBankMeshSpawnerDataProviderProxy::IsValid(FValidationData const& InValidationData) const
+bool FPCGSkinnedMeshSpawnerDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
 	if (InValidationData.ParameterStructSize != sizeof(FParameters))
 	{
@@ -212,7 +212,7 @@ bool FPCGAnimBankMeshSpawnerDataProviderProxy::IsValid(FValidationData const& In
 	return true;
 }
 
-void FPCGAnimBankMeshSpawnerDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
+void FPCGSkinnedMeshSpawnerDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
 {
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)

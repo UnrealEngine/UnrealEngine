@@ -38,7 +38,7 @@
 #include "Serialization/MemoryWriter.h"
 #endif
 
-#include "Components/AnimBankMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "AnimBank"
 
@@ -1397,17 +1397,17 @@ bool FSoftAnimBankItem::operator==(const FSoftAnimBankItem& Other) const
 	return BankAsset == Other.BankAsset && SequenceIndex == Other.SequenceIndex;
 }
 
-FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor()
+FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor()
 {
 	// Make sure we have proper defaults
-	InitFrom(UAnimBankMeshComponent::StaticClass()->GetDefaultObject<UAnimBankMeshComponent>());
+	InitFrom(UInstancedSkinnedMeshComponent::StaticClass()->GetDefaultObject<UInstancedSkinnedMeshComponent>());
 }
 
-FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor(ENoInit) {}
-FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor& InDescriptor) = default;
-FAnimBankMeshComponentDescriptor::~FAnimBankMeshComponentDescriptor() = default;
+FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor(ENoInit) {}
+FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor) = default;
+FSkinnedMeshComponentDescriptor::~FSkinnedMeshComponentDescriptor() = default;
 
-FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor& InDescriptor)
+FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor(const FSoftSkinnedMeshComponentDescriptor& InDescriptor)
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset.LoadSynchronous();
 	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FSoftAnimBankItem& BankItem) { return FAnimBankItem(BankItem); });
@@ -1417,14 +1417,14 @@ FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor(const FSoftAn
 	Hash = InDescriptor.Hash;
 }
 
-UAnimBankMeshComponent* FAnimBankMeshComponentDescriptor::CreateComponent(UObject* Outer, FName Name, EObjectFlags ObjectFlags) const
+UInstancedSkinnedMeshComponent* FSkinnedMeshComponentDescriptor::CreateComponent(UObject* Outer, FName Name, EObjectFlags ObjectFlags) const
 {
-	UAnimBankMeshComponent* Component = NewObject<UAnimBankMeshComponent>(Outer, ComponentClass, Name, ObjectFlags);
+	UInstancedSkinnedMeshComponent* Component = NewObject<UInstancedSkinnedMeshComponent>(Outer, ComponentClass, Name, ObjectFlags);
 	InitComponent(Component);
 	return Component;
 }
 
-void FAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent* Template, bool bInitBodyInstance)
+void FSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshComponent* Template, bool bInitBodyInstance)
 {
 	check(Template);
 
@@ -1434,9 +1434,9 @@ void FAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent* Te
 	BankItems = Template->GetAnimBankItems();
 }
 
-uint32 FAnimBankMeshComponentDescriptor::ComputeHash() const
+uint32 FSkinnedMeshComponentDescriptor::ComputeHash() const
 {
-	FAnimBankMeshComponentDescriptor& MutableSelf = *const_cast<FAnimBankMeshComponentDescriptor*>(this);
+	FSkinnedMeshComponentDescriptor& MutableSelf = *const_cast<FSkinnedMeshComponentDescriptor*>(this);
 	Hash = 0; // we don't want the hash to impact the calculation
 	
 	FArchiveCrc32 CrcArchive;
@@ -1446,24 +1446,24 @@ uint32 FAnimBankMeshComponentDescriptor::ComputeHash() const
 	return Hash;
 }
 
-void FAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent* Component) const
+void FSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshComponent* Component) const
 {
 	Component->SetSkinnedAsset(SkinnedAsset);
 	Component->Mobility = Mobility;
 	Component->SetAnimBankItems(BankItems);
 }
 
-void FAnimBankMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
+void FSkinnedMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
 {
 	check(Loader);
 }
 
-bool FAnimBankMeshComponentDescriptor::operator!=(const FAnimBankMeshComponentDescriptor& Other) const
+bool FSkinnedMeshComponentDescriptor::operator!=(const FSkinnedMeshComponentDescriptor& Other) const
 {
 	return !(*this == Other);
 }
 
-bool FAnimBankMeshComponentDescriptor::operator==(const FAnimBankMeshComponentDescriptor& Other) const
+bool FSkinnedMeshComponentDescriptor::operator==(const FSkinnedMeshComponentDescriptor& Other) const
 {
 	return
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
@@ -1473,17 +1473,17 @@ bool FAnimBankMeshComponentDescriptor::operator==(const FAnimBankMeshComponentDe
 		Mobility == Other.Mobility;
 }
 
-FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor()
+FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor()
 {
 	// Make sure we have proper defaults
-	InitFrom(UAnimBankMeshComponent::StaticClass()->GetDefaultObject<UAnimBankMeshComponent>());
+	InitFrom(UInstancedSkinnedMeshComponent::StaticClass()->GetDefaultObject<UInstancedSkinnedMeshComponent>());
 }
 
-FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor(ENoInit) {}
-FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor& InDescriptor) = default;
-FSoftAnimBankMeshComponentDescriptor::~FSoftAnimBankMeshComponentDescriptor() = default;
+FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor(ENoInit) {}
+FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor(const FSoftSkinnedMeshComponentDescriptor& InDescriptor) = default;
+FSoftSkinnedMeshComponentDescriptor::~FSoftSkinnedMeshComponentDescriptor() = default;
 
-FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor& InDescriptor)
+FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor)
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset;
 	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FAnimBankItem& BankItem) { return FSoftAnimBankItem(BankItem); });
@@ -1493,14 +1493,14 @@ FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor(const
 	Hash = InDescriptor.Hash;
 }
 
-UAnimBankMeshComponent* FSoftAnimBankMeshComponentDescriptor::CreateComponent(UObject* Outer, FName Name, EObjectFlags ObjectFlags) const
+UInstancedSkinnedMeshComponent* FSoftSkinnedMeshComponentDescriptor::CreateComponent(UObject* Outer, FName Name, EObjectFlags ObjectFlags) const
 {
-	UAnimBankMeshComponent* Component = NewObject<UAnimBankMeshComponent>(Outer, ComponentClass, Name, ObjectFlags);
+	UInstancedSkinnedMeshComponent* Component = NewObject<UInstancedSkinnedMeshComponent>(Outer, ComponentClass, Name, ObjectFlags);
 	InitComponent(Component);
 	return Component;
 }
 
-void FSoftAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent* Template, bool bInitBodyInstance)
+void FSoftSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshComponent* Template, bool bInitBodyInstance)
 {
 	check(Template);
 
@@ -1510,7 +1510,7 @@ void FSoftAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent
 	BankItems = Template->GetAnimBankItems();
 }
 
-uint32 FSoftAnimBankMeshComponentDescriptor::ComputeHash() const
+uint32 FSoftSkinnedMeshComponentDescriptor::ComputeHash() const
 {
 	Hash = 0; // we don't want the hash to impact the calculation
 	
@@ -1521,7 +1521,7 @@ uint32 FSoftAnimBankMeshComponentDescriptor::ComputeHash() const
 	return Hash;
 }
 
-void FSoftAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent* Component) const
+void FSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshComponent* Component) const
 {
 	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
 	Component->Mobility = Mobility;
@@ -1533,17 +1533,17 @@ void FSoftAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent*
 	Component->SetAnimBankItems(AnimBankItems);
 }
 
-void FSoftAnimBankMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
+void FSoftSkinnedMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
 {
 	check(Loader);
 }
 
-bool FSoftAnimBankMeshComponentDescriptor::operator!=(const FSoftAnimBankMeshComponentDescriptor& Other) const
+bool FSoftSkinnedMeshComponentDescriptor::operator!=(const FSoftSkinnedMeshComponentDescriptor& Other) const
 {
 	return !(*this == Other);
 }
 
-bool FSoftAnimBankMeshComponentDescriptor::operator==(const FSoftAnimBankMeshComponentDescriptor& Other) const
+bool FSoftSkinnedMeshComponentDescriptor::operator==(const FSoftSkinnedMeshComponentDescriptor& Other) const
 {
 	return
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision

@@ -5,7 +5,7 @@
 #include "PCGCrc.h"
 #include "Elements/PCGSplineMeshParams.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
-#include "MeshSelectors/PCGAnimBankMeshDescriptor.h"
+#include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/SplineMeshComponentDescriptor.h"
 #include "Engine/World.h"
@@ -21,12 +21,14 @@ struct FPCGContext;
 class UActorComponent;
 class UDataLayerInstance;
 class UInstancedStaticMeshComponent;
+class UInstancedSkinnedMeshComponent;
 class ULevel;
 class UMaterialInterface;
 class USplineMeshComponent;
 class UPCGComponent;
 class UPCGManagedISMComponent;
-class UPCGManagedAnimBankMeshComponent;
+class UPCGManagedISKMComponent;
+class UPCGManagedSkinnedMeshComponent;
 class UPCGManagedSplineMeshComponent;
 class UStaticMesh;
 class UWorld;
@@ -70,21 +72,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline bool operator==(const FPCGISMComponentBuilderParams& Other) const { return Descriptor == Other.Descriptor && NumCustomDataFloats == Other.NumCustomDataFloats && bAllowDescriptorChanges == Other.bAllowDescriptorChanges; }
 };
 
-struct FPCGAnimBankMeshComponentBuilderParams
+struct FPCGSkinnedMeshComponentBuilderParams
 {
-	FPCGAnimBankMeshComponentBuilderParams() = default;
+	FPCGSkinnedMeshComponentBuilderParams() = default;
 
-	FPCGSoftAnimBankMeshComponentDescriptor Descriptor;
+	FPCGSoftSkinnedMeshComponentDescriptor Descriptor;
 	int32 NumCustomDataFloats = 0;
 	FPCGCrc SettingsCrc;
 	bool bTransient = false;
 
-	friend inline uint32 GetTypeHash(const FPCGAnimBankMeshComponentBuilderParams& Key)
+	friend inline uint32 GetTypeHash(const FPCGSkinnedMeshComponentBuilderParams& Key)
 	{
 		return HashCombine(GetTypeHash(Key.Descriptor), 1 + Key.NumCustomDataFloats);
 	}
 
-	inline bool operator==(const FPCGAnimBankMeshComponentBuilderParams& Other) const { return Descriptor == Other.Descriptor && NumCustomDataFloats == Other.NumCustomDataFloats; }
+	inline bool operator==(const FPCGSkinnedMeshComponentBuilderParams& Other) const { return Descriptor == Other.Descriptor && NumCustomDataFloats == Other.NumCustomDataFloats; }
 };
 
 struct FPCGSplineMeshComponentBuilderParameters
@@ -123,7 +125,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	static UInstancedStaticMeshComponent* GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGISMComponentBuilderParams& Params, FPCGContext* OptionalContext = nullptr);
 	static UPCGManagedISMComponent* GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGISMComponentBuilderParams& Params, FPCGContext* OptionalContext = nullptr);
-	static UPCGManagedAnimBankMeshComponent* GetOrCreateManagedABMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGAnimBankMeshComponentBuilderParams& Params, FPCGContext* OptionalContext = nullptr);
+	static UPCGManagedISKMComponent* GetOrCreateManagedABMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGSkinnedMeshComponentBuilderParams& Params, FPCGContext* OptionalContext = nullptr);
 	static USplineMeshComponent* GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGSplineMeshComponentBuilderParameters& Params, FPCGContext* OptionalContext = nullptr);
 	static UPCGManagedSplineMeshComponent* GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGSplineMeshComponentBuilderParameters& Params, FPCGContext* OptionalContext = nullptr);
 

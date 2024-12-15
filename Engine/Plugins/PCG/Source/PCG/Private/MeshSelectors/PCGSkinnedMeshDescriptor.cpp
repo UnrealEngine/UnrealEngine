@@ -1,37 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MeshSelectors/PCGAnimBankMeshDescriptor.h"
-#include "Components/AnimBankMeshComponent.h"
+#include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshDescriptor)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshDescriptor)
 
-FPCGSoftAnimBankMeshComponentDescriptor::FPCGSoftAnimBankMeshComponentDescriptor()
-: FSoftAnimBankMeshComponentDescriptor()
+FPCGSoftSkinnedMeshComponentDescriptor::FPCGSoftSkinnedMeshComponentDescriptor()
+: FSoftSkinnedMeshComponentDescriptor()
 {
 	// Override defaults from base class
-	ComponentClass = UAnimBankMeshComponent::StaticClass();
+	ComponentClass = UInstancedSkinnedMeshComponent::StaticClass();
 	Mobility = EComponentMobility::Static;
 	// GW-TODO: bGenerateOverlapEvents = 0;
 	// GW-TODO: BodyInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 }
 
-FPCGSoftAnimBankMeshComponentDescriptor::FPCGSoftAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor& Other)
+FPCGSoftSkinnedMeshComponentDescriptor::FPCGSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& Other)
 	: Super(Other)
 {}
 
-void FPCGSoftAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent* Component, bool bInitBodyInstance)
+void FPCGSoftSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance)
 {
 	ComponentTags = Component->ComponentTags;
 	Super::InitFrom(Component, bInitBodyInstance);
 }
 
-void FPCGSoftAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent* ABMComponent) const
+void FPCGSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshComponent* ABMComponent) const
 {
 	ABMComponent->ComponentTags = ComponentTags;
 	Super::InitComponent(ABMComponent);
 }
 
-int32 FPCGSoftAnimBankMeshComponentDescriptor::GetOrAddBankIndex(const FSoftAnimBankItem& BankItem)
+int32 FPCGSoftSkinnedMeshComponentDescriptor::GetOrAddBankIndex(const FSoftAnimBankItem& BankItem)
 {
 	int32 BankIndex = INDEX_NONE;
 

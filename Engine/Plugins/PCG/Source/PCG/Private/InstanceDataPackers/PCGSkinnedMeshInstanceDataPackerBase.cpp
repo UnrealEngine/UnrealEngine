@@ -1,22 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "InstanceDataPackers/PCGAnimBankMeshInstanceDataPackerBase.h"
+#include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 
 #include "PCGElement.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
-#include "MeshSelectors/PCGAnimBankMeshSelector.h"
+#include "MeshSelectors/PCGSkinnedMeshSelector.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAnimBankMeshInstanceDataPackerBase)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshInstanceDataPackerBase)
 
-void UPCGAnimBankMeshInstanceDataPackerBase::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGAnimBankMeshInstanceList& InstanceList, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
+void UPCGSkinnedMeshInstanceDataPackerBase::PackInstances_Implementation(FPCGContext& Context, const UPCGSpatialData* InSpatialData, const FPCGSkinnedMeshInstanceList& InstanceList, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
-	PCGE_LOG_C(Error, GraphAndLog, &Context, NSLOCTEXT("PCGAnimBankMeshInstanceDataPackerBase", "AnimBankMeshInstanceDataPackerBaseFailed", "Unable to execute AnimBankMeshInstanceDataPacker pure virtual base function, override the PackInstances function or use a default implementation."));
+	PCGE_LOG_C(Error, GraphAndLog, &Context, NSLOCTEXT("PCGSkinnedMeshInstanceDataPackerBase", "SkinnedMeshInstanceDataPackerBaseFailed", "Unable to execute SkinnedMeshInstanceDataPacker pure virtual base function, override the PackInstances function or use a default implementation."));
 }
 
-bool UPCGAnimBankMeshInstanceDataPackerBase::AddTypeToPacking(int TypeId, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
+bool UPCGSkinnedMeshInstanceDataPackerBase::AddTypeToPacking(int TypeId, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	switch (TypeId)
 	{
@@ -45,7 +45,7 @@ bool UPCGAnimBankMeshInstanceDataPackerBase::AddTypeToPacking(int TypeId, FPCGAn
 	return true;
 }
 
-void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGAnimBankMeshInstanceList& InstanceList, const UPCGMetadata* Metadata, const TArray<FName>& AttributeNames, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
+void UPCGSkinnedMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGSkinnedMeshInstanceList& InstanceList, const UPCGMetadata* Metadata, const TArray<FName>& AttributeNames, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	if (!Metadata)
 	{
@@ -62,7 +62,7 @@ void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const 
 	PackCustomDataFromAttributes(InstanceList, Attributes, OutPackedCustomData);
 }
 
-void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGAnimBankMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
+void UPCGSkinnedMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGSkinnedMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	const UPCGPointData* PointData = InstanceList.PointData.Get();
 	for (const int32 Index : InstanceList.InstancePointIndices)
@@ -182,7 +182,7 @@ void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const 
 	}
 }
 
-void UPCGAnimBankMeshInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGAnimBankMeshInstanceList& InstanceList, TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors, TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys, FPCGAnimBankMeshPackedCustomData& OutPackedCustomData) const
+void UPCGSkinnedMeshInstanceDataPackerBase::PackCustomDataFromAccessors(const FPCGSkinnedMeshInstanceList& InstanceList, TArray<TUniquePtr<const IPCGAttributeAccessor>> Accessors, TArray<TUniquePtr<const IPCGAttributeAccessorKeys>> AccessorKeys, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
 	const int32 TotalNumCustomDataFloats = OutPackedCustomData.NumCustomDataFloats * InstanceList.Instances.Num();
 
