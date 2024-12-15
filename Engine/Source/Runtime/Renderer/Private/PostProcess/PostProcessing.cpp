@@ -32,6 +32,7 @@
 #include "PostProcess/PostProcessDOF.h"
 #include "PostProcess/PostProcessUpscale.h"
 #include "PostProcess/PostProcessHMD.h"
+#include "PostProcess/AlphaInvert.h"
 #include "PostProcess/PostProcessVisualizeComplexity.h"
 #if UE_ENABLE_DEBUG_DRAWING
 	#include "PostProcess/PostProcessCompositeDebugPrimitives.h"
@@ -468,6 +469,7 @@ void AddPostProcessingPasses(
 #endif
 		PrimaryUpscale,
 		SecondaryUpscale,
+		AlphaInvert,
 		MAX
 	};
 
@@ -524,7 +526,8 @@ void AddPostProcessingPasses(
 		TEXT("DebugPrimitive"),
 #endif
 		TEXT("PrimaryUpscale"),
-		TEXT("SecondaryUpscale")
+		TEXT("SecondaryUpscale"),
+		TEXT("AlphaInvert")
 	};
 
 	static_assert(static_cast<uint32>(EPass::MAX) == UE_ARRAY_COUNT(PassNames), "EPass does not match PassNames."); 
@@ -586,6 +589,7 @@ void AddPostProcessingPasses(
 #endif
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, (bApplyLensDistortion && !bApplyLensDistortionInTSR) || (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale && PrimaryViewRect.Size() != View.GetSecondaryViewRectSize()));
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
+	PassSequence.SetEnabled(EPass::AlphaInvert, EngineShowFlags.AlphaInvert && !PassSequence.IsEnabled(EPass::PrimaryUpscale)); // The primary upscale does an alpha invert, so if that is active we do not run the AlphaInvert pass (which would undo the invert).
 
 	const auto GetPostProcessMaterialInputs = [&](FScreenPassTexture InSceneColor)
 	{ 
@@ -2038,7 +2042,15 @@ void AddPostProcessingPasses(
 			AddUserSceneTextureDebugPass(GraphBuilder, View, ViewIndex, SceneColor);
 		}
 	}
-	#endif
+#endif
+
+	if (PassSequence.IsEnabled(EPass::AlphaInvert))
+	{
+		AlphaInvert::FAlphaInvertInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::AlphaInvert, PassInputs.OverrideOutput);
+		PassInputs.SceneColor = SceneColor;
+		SceneColor = AlphaInvert::AddAlphaInvertPass(GraphBuilder, View, PassInputs);
+	}
 }
 
 void AddDebugViewPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSceneUniformBuffer &SceneUniformBuffer, const FPostProcessingInputs& Inputs, const Nanite::FRasterResults* NaniteRasterResults)

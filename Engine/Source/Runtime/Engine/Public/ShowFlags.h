@@ -469,6 +469,7 @@ private:
 		SetVisualizeOutOfBoundsPixels(false);
 		SetHighResScreenshotMask(false);
 		SetHMDDistortion(false); // only effective if a HMD is in use
+		SetAlphaInvert(false);
 		SetStereoRendering(false);
 		SetDistanceCulledPrimitives(InitMode == ESFIM_Editor);
 		SetVisualizeLightCulling(false);

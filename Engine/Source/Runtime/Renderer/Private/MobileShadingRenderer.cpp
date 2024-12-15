@@ -35,6 +35,7 @@
 #include "PostProcess/PostProcessAmbientOcclusionMobile.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessTonemap.h"
+#include "PostProcess/AlphaInvert.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "SceneViewExtension.h"
@@ -1667,10 +1668,9 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 		}
 	}
 	
-	static auto CVarAlphaInvertPassLocal = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AlphaInvertPass"));
-	if(CVarAlphaInvertPassLocal != nullptr && CVarAlphaInvertPassLocal->GetBool())
+	if (ViewFamily.EngineShowFlags.AlphaInvert)
 	{
-		AddAlphaInvertPass(GraphBuilder, MainView, SceneTextures);
+		AlphaInvert::AddAlphaInvertPass(GraphBuilder, MainView, SceneTextures);
 	}
 }
 
