@@ -86,6 +86,7 @@ public class NiagaraEditor : ModuleRules
                 "UnrealEd",
                 "AppFramework",
 				"ToolWidgets",
+				"Sequencer",
             }
         );
 
