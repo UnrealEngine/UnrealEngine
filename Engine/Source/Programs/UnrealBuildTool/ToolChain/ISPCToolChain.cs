@@ -378,6 +378,60 @@ namespace UnrealBuildTool
 			return NormalizeCommandLinePath(Item.Location, RootPaths);
 		}
 
+		/// <summary>
+		/// Simple hash function for strings (can be chained)
+		/// </summary>
+		/// <param name="str">The string to hash</param>
+		/// <param name="hash">The hash input</param>
+		/// <returns>hash of input hash + string</returns>
+		protected static uint GetStringHash(string str, uint hash = 5381)
+		{
+			for (int idx = 0; idx < str.Length; idx++)
+			{
+				hash += (hash << 5) + str[idx];
+			}
+			return hash;
+		}
+
+		/// <summary>
+		/// Calculates hash bucket based on target and root paths
+		/// </summary>
+		/// <param name="target">Target rules</param>
+		/// <param name="rootPaths">Optional root paths. Should be null except in special scenario (using pch and vfs is disabled)</param>
+		/// <returns>bucket hash</returns>
+		public static uint GetCacheBucket(ReadOnlyTargetRules target, CppRootPaths? rootPaths)
+		{
+			uint cacheBucket = GetStringHash(target.Platform.ToString()); // Platform
+
+			cacheBucket = GetStringHash(target.Configuration.ToString(), cacheBucket); // Configuration
+
+			cacheBucket = GetStringHash(target.LinkType.ToString(), cacheBucket); // Modular or monolithic
+
+			cacheBucket = GetStringHash(target.Architecture.ToString(), cacheBucket); // arm64 or x64
+
+			if (target.StaticAnalyzer != StaticAnalyzer.None)
+			{
+				cacheBucket = GetStringHash(target.StaticAnalyzer.ToString(), cacheBucket); // If static analyzer
+			}
+			if (!target.bUseUnityBuild)
+			{
+				cacheBucket = GetStringHash("NU", cacheBucket); // Non-unity. There might be matching cache entries between unity and non unity but this will keep bucket size down
+			}
+			if (target.bMergeModules)
+			{
+				cacheBucket = GetStringHash("MM", cacheBucket); // Merged modules.. will modify all .obj files
+			}
+
+			if (rootPaths != null) // Usually if vfs is disabled and pch is enabled
+			{
+				foreach (var (id, vfs, local) in rootPaths)
+				{
+					cacheBucket = GetStringHash(local.FullName, cacheBucket);
+				}
+			}
+			return cacheBucket;
+		}
+
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
 		{
 			CPPOutput Result = new CPPOutput();

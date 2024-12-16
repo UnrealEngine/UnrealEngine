@@ -1852,6 +1852,10 @@ namespace UnrealBuildTool
 				BaseCompileAction.ToolChainVersion = $"{BaseCompileAction.ToolChainVersion} Compressed";
 			}
 
+			// Calculate cache bucket. We want to use as few buckets as possible per build but we also
+			// want to make sure that the buckets are not getting too big.
+			BaseCompileAction.CacheBucket = GetCacheBucket(Target, (!Target.bUseVFS && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None) ? CompileEnvironment.RootPaths : null);
+
 			return BaseCompileAction;
 		}
 
@@ -2406,6 +2410,7 @@ namespace UnrealBuildTool
 				CompileAction.PrerequisiteItems.UnionWith(CompileEnvironment.ForceIncludeFiles);
 				CompileAction.PrerequisiteItems.UnionWith(CompileEnvironment.AdditionalPrerequisites);
 				CompileAction.ArtifactMode = ArtifactMode.Enabled;
+				CompileAction.CacheBucket = GetCacheBucket(Target, null);
 
 				// Resource tool can run remotely if possible
 				CompileAction.bCanExecuteRemotely = true;
@@ -2615,6 +2620,7 @@ namespace UnrealBuildTool
 			CompileAction.bCanExecuteRemotely = false; // Incompatible with remote distribution
 			CompileAction.RootPaths = CompileEnvironment.RootPaths;
 			CompileAction.ArtifactMode = ArtifactMode.Enabled;
+			CompileAction.CacheBucket = GetCacheBucket(Target, null);
 		}
 
 		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment CompileEnvironment)
@@ -3055,6 +3061,8 @@ namespace UnrealBuildTool
 			{
 				LinkAction.CommandVersion = $"{LinkAction.CommandVersion} Compressed";
 			}
+
+			LinkAction.CacheBucket = GetCacheBucket(Target, null);
 
 			Logger.LogDebug("     Linking: {StatusDescription}", LinkAction.StatusDescription);
 			Logger.LogDebug("     Command: {CommandArguments}", LinkAction.CommandArguments);

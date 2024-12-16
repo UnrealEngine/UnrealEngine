@@ -678,6 +678,11 @@ namespace UnrealBuildTool
 
 		static uint GetActionCacheBucket(LinkedAction action)
 		{
+			if (action.CacheBucket != 0)
+			{
+				return action.CacheBucket;
+			}
+
 			if (action.Target == null)
 			{
 				return 0;

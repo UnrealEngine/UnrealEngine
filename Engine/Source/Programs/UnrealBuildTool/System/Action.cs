@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices.Marshalling;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -210,6 +211,13 @@ namespace UnrealBuildTool
 		/// Used to determine how much weight(CPU and Memory work) this action is.
 		/// </summary>
 		double Weight { get; }
+
+		/// <summary>
+		/// Used to determine which cache bucket should be used for this action
+		/// Using different cache buckets is an optimization where we want one build to use as few buckets as possible while 
+		/// two different builds should not use the same bucket if there is no chance their cache entries will be the same
+		/// </summary>
+		public uint CacheBucket { get; }
 	}
 
 	/// <summary>
@@ -353,6 +361,9 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public double Weight { get; set; } = 1.0;
 
+		/// <inheritdoc/>
+		public uint CacheBucket { get; set; }
+
 		IEnumerable<FileItem> IExternalAction.PrerequisiteItems => PrerequisiteItems;
 		IEnumerable<FileItem> IExternalAction.ProducedItems => ProducedItems;
 		IEnumerable<FileItem> IExternalAction.DeleteItems => DeleteItems;
@@ -396,6 +407,7 @@ namespace UnrealBuildTool
 			bUseActionHistory = InOther.bUseActionHistory;
 			bIsHighPriority = InOther.bIsHighPriority;
 			Weight = InOther.Weight;
+			CacheBucket = InOther.CacheBucket;
 		}
 
 		public Action(BinaryArchiveReader Reader)
@@ -427,7 +439,7 @@ namespace UnrealBuildTool
 			bUseActionHistory = Reader.ReadBool();
 			bIsHighPriority = Reader.ReadBool();
 			Weight = Reader.ReadDouble();
-
+			CacheBucket = Reader.ReadUnsignedInt();
 		}
 
 		/// <summary>
@@ -462,6 +474,7 @@ namespace UnrealBuildTool
 			Writer.WriteBool(bUseActionHistory);
 			Writer.WriteBool(bIsHighPriority);
 			Writer.WriteDouble(Weight);
+			Writer.WriteUnsignedInt(CacheBucket);
 		}
 
 		/// <summary>
@@ -592,6 +605,11 @@ namespace UnrealBuildTool
 				Action.Weight = Weight;
 			}
 
+			if (Object.TryGetUnsignedIntegerField("CacheBucket", out uint CacheBucket))
+			{
+				Action.CacheBucket = CacheBucket;
+			}
+
 			return Action;
 		}
 
@@ -661,6 +679,7 @@ namespace UnrealBuildTool
 			Writer.WriteValue("bShouldOutputLog", Action.bShouldOutputLog);
 			Writer.WriteValue("bProducesImportLibrary", Action.bProducesImportLibrary);
 			Writer.WriteValue("Weight", Action.Weight);
+			Writer.WriteValue("CacheBucket", Action.CacheBucket);
 
 			Writer.WriteArrayStart("PrerequisiteActions");
 			foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)
@@ -794,6 +813,7 @@ namespace UnrealBuildTool
 		public bool bUseActionHistory => Inner.bUseActionHistory;
 		public bool bIsHighPriority => IsHighPriority != 0;
 		public double Weight => Inner.Weight;
+		public uint CacheBucket => Inner.CacheBucket;
 
 		#endregion
 
