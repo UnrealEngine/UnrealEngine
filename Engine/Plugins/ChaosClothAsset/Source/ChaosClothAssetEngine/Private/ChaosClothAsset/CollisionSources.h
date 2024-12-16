@@ -17,7 +17,7 @@ namespace UE::Chaos::ClothAsset
 	class FCollisionSources final
 	{
 	public:
-		explicit FCollisionSources(USkinnedMeshComponent* InOwnerComponent);
+		explicit FCollisionSources(USkinnedMeshComponent* InOwnerComponent, bool bInCollideWithEnvironment = false);
 		~FCollisionSources();
 
 		void Add(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly = false);
@@ -27,6 +27,11 @@ namespace UE::Chaos::ClothAsset
 		void Remove(const USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset);
 
 		void Reset();
+
+		void SetCollideWithEnvironment(bool bCollide)
+		{
+			bCollideWithEnvironment = bCollide;
+		}
 
 	private:
 		friend class FCollisionSourcesProxy;
@@ -51,11 +56,13 @@ namespace UE::Chaos::ClothAsset
 			void ExtractCollisionData(const USkinnedMeshComponent& InOwnerComponent, FClothCollisionData& CollisionData);
 		};
 
-		void ExtractCollisionData(FClothCollisionData& CollisionData);
+		void ExtractNonEnvironmentalCollisionData(FClothCollisionData& CollisionData);
+		void ExtractEnvironmentalCollisionData(FClothCollisionData& CollisionData);
 
 		const TWeakObjectPtr<USkinnedMeshComponent> OwnerComponent;
 		TArray<FCollisionSource> CollisionSources;
 		int32 Version = INDEX_NONE;
+		bool bCollideWithEnvironment = false;
 	};
 
 	/**
@@ -74,6 +81,9 @@ namespace UE::Chaos::ClothAsset
 
 	protected:
 		FCollisionSources& CollisionSources;
+		FClothCollisionData NonEnvironmentalCollisionData;
+		FClothCollisionData EnvironmentalCollisionData;
+
 		FClothCollisionData CollisionData;
 		int32 Version = INDEX_NONE;
 	};

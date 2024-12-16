@@ -4,12 +4,14 @@
 #include "ChaosCloth/ChaosClothingSimulationCollider.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
+#include "PhysicsEngine/EnvironmentalCollisions.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
 namespace UE::Chaos::ClothAsset
 {
-	FCollisionSources::FCollisionSources(USkinnedMeshComponent* InOwnerComponent)
+	FCollisionSources::FCollisionSources(USkinnedMeshComponent* InOwnerComponent, bool bInCollideWithEnvironment)
 		: OwnerComponent(InOwnerComponent)
+		, bCollideWithEnvironment(bInCollideWithEnvironment)
 	{}
 
 	FCollisionSources::~FCollisionSources() = default;
@@ -95,7 +97,7 @@ namespace UE::Chaos::ClothAsset
 		++Version;
 	}
 
-	void FCollisionSources::ExtractCollisionData(FClothCollisionData& CollisionData)
+	void FCollisionSources::ExtractNonEnvironmentalCollisionData(FClothCollisionData& CollisionData)
 	{
 		CollisionData.Reset();
 		if (OwnerComponent.IsValid())
@@ -104,15 +106,42 @@ namespace UE::Chaos::ClothAsset
 			{
 				CollisionSource.ExtractCollisionData(*OwnerComponent, CollisionData);
 			}
+
+		}
+	}
+
+	void FCollisionSources::ExtractEnvironmentalCollisionData(FClothCollisionData& CollisionData)
+	{
+		CollisionData.Reset();
+		if (OwnerComponent.IsValid())
+		{
+			if (bCollideWithEnvironment)
+			{
+				FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(OwnerComponent.Get(), CollisionData);
+			}
 		}
 	}
 
 	void FCollisionSourcesProxy::ExtractCollisionData()
 	{
+		bool bCollisionDataChanged = false;
 		if (Version != CollisionSources.Version)
 		{
-			CollisionSources.ExtractCollisionData(CollisionData);
+			CollisionSources.ExtractNonEnvironmentalCollisionData(NonEnvironmentalCollisionData);
 			Version = CollisionSources.Version;
+			bCollisionDataChanged = true;
+		}
+
+		// EnvironmentalCollisionData changes every frame, so if we had some before, it's now stale.
+		bCollisionDataChanged |= !EnvironmentalCollisionData.IsEmpty();
+
+		CollisionSources.ExtractEnvironmentalCollisionData(EnvironmentalCollisionData);
+		bCollisionDataChanged |= !EnvironmentalCollisionData.IsEmpty();
+
+		if (bCollisionDataChanged)
+		{
+			CollisionData = NonEnvironmentalCollisionData;
+			CollisionData.Append(EnvironmentalCollisionData);
 		}
 	}
 

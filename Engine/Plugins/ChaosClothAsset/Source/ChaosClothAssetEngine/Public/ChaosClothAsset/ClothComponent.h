@@ -129,6 +129,15 @@ public:
 	/** Return all collision sources currently assigned to this component. */
 	UE::Chaos::ClothAsset::FCollisionSources& GetCollisionSources() const { return *CollisionSources; }
 
+	/** Set whether or not to collide with the environment. */
+	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collide Environment"))
+	void SetCollideWithEnvironment(bool bCollide);
+
+	/** Set whether or not to collision with the environment is enabled. */
+	UFUNCTION(BlueprintCallable, Category = "ClothComponent", Meta = (Keywords = "Chaos Cloth Collide Environment"))
+	bool GetCollideWithEnvironment() const { return bCollideWithEnvironment; }
+
+
 	/**
 	 * Return the property collections holding the runtime properties for this cloth component (one per LOD).
 	 * This might be different from the cloth asset's since the component's properties can be modified in code or in blueprints.
@@ -220,20 +229,19 @@ private:
 
 	friend UE::Chaos::ClothAsset::FClothComponentCacheAdapter;
 
-#if WITH_EDITORONLY_DATA
-	/** Cloth asset used by this component. */
-	UE_DEPRECATED(5.1, "This property isn't deprecated, but getter and setter must be used at all times to preserve correct operations.")
-	UPROPERTY(EditAnywhere, Transient, Setter = SetClothAsset, BlueprintSetter = SetClothAsset, Getter = GetClothAsset, BlueprintGetter = GetClothAsset, Category = ClothComponent)
-	TObjectPtr<UChaosClothAsset> ClothAsset;
-
-	/** Whether to run the simulation in editor. */
-	UPROPERTY(EditInstanceOnly, Transient, Category = ClothComponent)
-	uint8 bSimulateInEditor : 1;
-#endif
-
 	/* Solver dataflow asset used to advance in time */
 	UPROPERTY(EditAnywhere, Category = ClothComponent, meta=(EditConditionHides), AdvancedDisplay)
 	FDataflowSimulationAsset SimulationAsset;
+
+	/** Blend amount between the skinned (=0) and the simulated pose (=1). */
+	UPROPERTY(Interp, Category = ClothComponent)
+	float BlendWeight = 1.f;
+
+	/** This scale is applied to all cloth geometry (e.g., cloth meshes and collisions) in order to simulate in a different scale space than world.This scale is not applied to distance-based simulation parameters such as MaxDistance.
+	* This property is currently only read by the cloth solver when creating cloth actors, but may become animatable in the future.
+	*/
+	UPROPERTY(EditAnywhere, Category = ClothComponent, meta = (UIMin = 0.0, UIMax = 10.0, ClampMin = 0.0, ClampMax = 10000.0))
+	float ClothGeometryScale = 1.f;
 	
 	/** If enabled, and the parent is another Skinned Mesh Component (e.g. another Cloth Component, Poseable Mesh Component, Skeletal Mesh Component, ...etc.), use its pose. */
 	UPROPERTY(EditAnywhere, Category = ClothComponent)
@@ -263,18 +271,19 @@ private:
 	UPROPERTY(Interp, Category = ClothComponent)
 	uint8 bReset : 1;
 
-	/** Blend amount between the skinned (=0) and the simulated pose (=1). */
-	UPROPERTY(Interp, Category = ClothComponent)
-	float BlendWeight = 1.f;
+	/** Collide with the environment. */
+	UPROPERTY(EditAnywhere, Category = ClothComponent)
+	uint8 bCollideWithEnvironment : 1;
 
-	/** This scale is applied to all cloth geometry (e.g., cloth meshes and collisions) in order to simulate in a different scale space than world.This scale is not applied to distance-based simulation parameters such as MaxDistance.
-	* This property is currently only read by the cloth solver when creating cloth actors, but may become animatable in the future.
-	*/
-	UPROPERTY(EditAnywhere, Category = ClothComponent, meta = (UIMin = 0.0, UIMax = 10.0, ClampMin = 0.0, ClampMax = 10000.0))
-	float ClothGeometryScale = 1.f;
+#if WITH_EDITORONLY_DATA
+	/** Whether to run the simulation in editor. */
+	UPROPERTY(EditInstanceOnly, Transient, Category = ClothComponent)
+	uint8 bSimulateInEditor : 1;
 
-#if WITH_EDITOR
-	bool bTickOnceInEditor = false;
+	/** Cloth asset used by this component. */
+	UE_DEPRECATED(5.1, "This property isn't deprecated, but getter and setter must be used at all times to preserve correct operations.")
+	UPROPERTY(EditAnywhere, Transient, Setter = SetClothAsset, BlueprintSetter = SetClothAsset, Getter = GetClothAsset, BlueprintGetter = GetClothAsset, Category = ClothComponent)
+	TObjectPtr<UChaosClothAsset> ClothAsset;
 #endif
 
 	UPROPERTY(Transient)
@@ -290,4 +299,8 @@ private:
 
 	// External sources for collision
 	TUniquePtr<UE::Chaos::ClothAsset::FCollisionSources> CollisionSources;
+
+#if WITH_EDITOR
+	bool bTickOnceInEditor = false;
+#endif
 };

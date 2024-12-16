@@ -40,6 +40,7 @@ protected:
 
 	friend class USkeletalMeshComponent;
 	friend class FParallelClothTask;
+	friend struct FEnvironmentalCollisions;
 
 	/**
 	 * Create an actor for this simulation from the data in InAsset

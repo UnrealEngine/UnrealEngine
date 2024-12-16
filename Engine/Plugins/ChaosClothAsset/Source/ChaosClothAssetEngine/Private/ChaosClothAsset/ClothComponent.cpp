@@ -21,15 +21,16 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
 UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-#if WITH_EDITORONLY_DATA
-	, bSimulateInEditor(0)
-#endif
 	, bUseAttachedParentAsPoseComponent(1)  // By default use the parent component as leader pose component
 	, bWaitForParallelTask(0)
 	, bEnableSimulation(1)
 	, bSuspendSimulation(0)
 	, bBindToLeaderComponent(0)
-	, CollisionSources(MakeUnique<UE::Chaos::ClothAsset::FCollisionSources>(this))
+	, bCollideWithEnvironment(0)
+#if WITH_EDITORONLY_DATA
+	, bSimulateInEditor(0)
+#endif
+	, CollisionSources(MakeUnique<UE::Chaos::ClothAsset::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
 	PrimaryComponentTick.EndTickGroup = TG_PostPhysics;
 }
@@ -183,6 +184,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			bTickInEditor = bSimulateInEditor;
 		}
+		if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bCollideWithEnvironment))
+		{
+			CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
+		}
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -226,6 +231,9 @@ void UChaosClothComponent::OnRegister()
 
 	// Update render visibility, so that an empty LODs doesn't unnecessarily go to render
 	UpdateVisibility();
+
+	// Update CollisionSources
+	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
 
 	// Register the dataflow simulation interface
 	UE::Dataflow::RegisterSimulationInterface(this);
@@ -564,6 +572,12 @@ void UChaosClothComponent::RemoveCollisionSource(const USkinnedMeshComponent* So
 void UChaosClothComponent::ResetCollisionSources()
 {
 	CollisionSources->Reset();
+}
+
+void UChaosClothComponent::SetCollideWithEnvironment(bool bCollide)
+{
+	bCollideWithEnvironment = bCollide;
+	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
 }
 
 void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
