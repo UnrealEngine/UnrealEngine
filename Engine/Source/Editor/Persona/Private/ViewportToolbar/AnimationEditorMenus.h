@@ -5,6 +5,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "ToolMenuMisc.h"
 
+class FAnimationEditorPreviewScene;
 class FExtender;
 class IPreviewProfileController;
 class SAnimationEditorViewportTabBody;
@@ -50,4 +51,8 @@ void FillPhysicsSubmenu(UToolMenu* InMenu);
 TSharedRef<SWidget> GeneratePhysicsMenuWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab, const TSharedPtr<FExtender>& MenuExtender);
 
 void ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName);
+
+FToolMenuEntry CreatePlaybackSubmenu();
+TSharedRef<SWidget> GeneratePlaybackMenu(const TWeakPtr<FAnimationEditorPreviewScene>& InAnimationEditorPreviewScene, const TArray<TSharedPtr<FExtender>>& InExtenders);
+FText GetPlaybackMenuLabel(const TWeakPtr<FAnimationEditorPreviewScene>& InAnimationEditorPreviewScene);
 } // namespace UE::AnimationEditor

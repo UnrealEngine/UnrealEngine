@@ -254,12 +254,6 @@ public:
 	bool IsTrackingAttachedMeshLOD() const;
 	int32 GetLODSelection() const;
 
-	/** Function to set the current playback speed*/
-	void OnSetPlaybackSpeed(int32 PlaybackSpeedMode);
-
-	/** Function to return whether the supplied playback speed is the current active one */
-	bool IsPlaybackSpeedSelected(int32 PlaybackSpeedMode);
-
 	/** Function to get anim viewport widget */
 	TSharedPtr<class SEditorViewport> GetViewportWidget() const { return ViewportWidget; }
 
@@ -298,9 +292,6 @@ public:
 	/** Adjustable bone draw size */
 	void SetBoneDrawSize(float BoneDrawSize);
 	float GetBoneDrawSize() const;
-
-	void SetCustomAnimationSpeed(float AnimationSpeed);
-	float GetCustomAnimationSpeed() const;
 
 	void SetCustomTurnTableSpeed(float InCustomTurnTableSpeed);
 	float GetCustomTurnTableSpeed() const;

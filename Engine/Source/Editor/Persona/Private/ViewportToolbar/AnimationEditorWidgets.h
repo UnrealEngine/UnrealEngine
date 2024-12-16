@@ -18,7 +18,6 @@ public:
 	SLATE_BEGIN_ARGS(SCustomAnimationSpeedSetting)
 	{
 	}
-	SLATE_ARGUMENT(TWeakPtr<SAnimationEditorViewportTabBody>, AnimEditorViewport)
 	SLATE_ATTRIBUTE(float, CustomSpeed)
 	SLATE_EVENT(FOnCustomSpeedChanged, OnCustomSpeedChanged)
 SLATE_END_ARGS()
@@ -26,7 +25,6 @@ SLATE_END_ARGS()
 void Construct(const FArguments& InArgs);
 
 protected:
-	TWeakPtr<SAnimationEditorViewportTabBody> AnimViewportPtr;
 	TAttribute<float> CustomSpeed = 1.0f;
 	FOnCustomSpeedChanged OnCustomSpeedChanged;
 };

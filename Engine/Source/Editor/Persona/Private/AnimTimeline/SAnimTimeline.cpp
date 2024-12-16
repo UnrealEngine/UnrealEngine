@@ -134,8 +134,8 @@ void SAnimTimeline::Construct(const FArguments& InArgs, const TSharedRef<FAnimMo
 
 	TrackArea->SetOutliner(Outliner);
 
-	ColumnFillCoefficients[0] = 0.2f;
-	ColumnFillCoefficients[1] = 0.8f;
+	ColumnFillCoefficients[0] = 0.25f;
+	ColumnFillCoefficients[1] = 0.75f;
 
 	TAttribute<float> FillCoefficient_0, FillCoefficient_1;
 	{
@@ -262,7 +262,8 @@ void SAnimTimeline::Construct(const FArguments& InArgs, const TSharedRef<FAnimMo
 					// Transport controls
 					+SGridPanel::Slot(Column0, Row3, SGridPanel::Layer(10))
 					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Center)
+					.HAlign(HAlign_Fill)
+					.Layer(-1)
 					[
 						SNew(SAnimTimelineTransportControls, InModel->GetPreviewScene(), InModel->GetAnimSequenceBase())
 					]

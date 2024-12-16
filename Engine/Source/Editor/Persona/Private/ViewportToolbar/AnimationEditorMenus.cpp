@@ -378,6 +378,59 @@ void FillCharacterTimecodeMenu(UToolMenu* InMenu)
 	FToolMenuSection& TimecodeSection = InMenu->AddSection("Timecode", LOCTEXT("Timecode_Label", "Timecode"));
 	TimecodeSection.AddMenuEntry(Actions.ShowTimecode);
 }
+
+void FillPlaybackMenu(UToolMenu* InMenu)
+{
+	if (!InMenu)
+	{
+		return;
+	}
+
+	FToolMenuSection& PlaybackSpeedSection =
+		InMenu->FindOrAddSection("AnimViewportPlaybackSpeed", LOCTEXT("PlaybackMenu_SpeedLabel", "Playback Speed"));
+
+	const FAnimViewportPlaybackCommands& Actions = FAnimViewportPlaybackCommands::Get();
+	for (int32 PlaybackSpeedIndex = 0; PlaybackSpeedIndex < EAnimationPlaybackSpeeds::NumPlaybackSpeeds; ++PlaybackSpeedIndex)
+	{
+		PlaybackSpeedSection.AddMenuEntry(Actions.PlaybackSpeedCommands[PlaybackSpeedIndex]);
+	}
+
+	if (UAnimViewportContext* const AnimViewportContext = InMenu->FindContext<UAnimViewportContext>())
+	{
+		if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScenePinned =
+				AnimViewportContext->AnimationEditorPreviewScene.Pin())
+		{
+			TSharedPtr<SWidget> AnimSpeedWidget =
+				SNew(UE::AnimationEditor::SCustomAnimationSpeedSetting)
+					.CustomSpeed_Lambda(
+						[PreviewSceneWeak = PreviewScenePinned.ToWeakPtr()]()
+						{
+							if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScenePinned = PreviewSceneWeak.Pin())
+							{
+								return PreviewScenePinned->GetCustomAnimationSpeed();
+							}
+
+							return 0.0f;
+						}
+					)
+					.OnCustomSpeedChanged_Lambda(
+						[PreviewSceneWeak = PreviewScenePinned.ToWeakPtr()](float InCustomSpeed)
+						{
+							if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScenePinned = PreviewSceneWeak.Pin())
+							{
+								return PreviewScenePinned->SetCustomAnimationSpeed(InCustomSpeed);
+							}
+						}
+					);
+
+			PlaybackSpeedSection.AddEntry(
+				FToolMenuEntry::InitWidget(
+					"PlaybackSpeed", AnimSpeedWidget.ToSharedRef(), LOCTEXT("PlaybackMenu_Speed_Custom", "Custom Speed:")
+				)
+			);
+		}
+	}
+}
 } // namespace UE::AnimationEditor::Private
 
 TSharedRef<SWidget> UE::AnimationEditor::MakeFollowBoneWidget(
@@ -590,7 +643,6 @@ void UE::AnimationEditor::FillTurnTableSubmenu(UToolMenu* InMenu)
 		// clang-format off
 		TSharedPtr<SWidget> AnimSpeedWidget =
 			SNew(UE::AnimationEditor::SCustomAnimationSpeedSetting)
-			.AnimEditorViewport(AnimEditorViewportTab)
 			.CustomSpeed_Lambda(
 				[ViewportWeak = AnimEditorViewportTab.ToWeakPtr()]()
 				{
@@ -1412,6 +1464,111 @@ void UE::AnimationEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 			}
 		)
 	);
+}
+
+FText UE::AnimationEditor::GetPlaybackMenuLabel(const TWeakPtr<FAnimationEditorPreviewScene>& InAnimationEditorPreviewScene)
+{
+	FText Label = LOCTEXT("PlaybackError", "Error");
+	if (const TSharedPtr<FAnimationEditorPreviewScene>& AnimationEditorPreviewScene = InAnimationEditorPreviewScene.Pin())
+	{
+		for (int i = 0; i < EAnimationPlaybackSpeeds::NumPlaybackSpeeds; ++i)
+		{
+			if (AnimationEditorPreviewScene->IsPlaybackSpeedSelected(i))
+			{
+				const int32 NumFractionalDigits =
+					(i == EAnimationPlaybackSpeeds::Quarter || i == EAnimationPlaybackSpeeds::ThreeQuarters) ? 2 : 1;
+
+				const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions()
+																   .SetMinimumFractionalDigits(NumFractionalDigits)
+																   .SetMaximumFractionalDigits(NumFractionalDigits);
+
+				float CurrentValue = i == EAnimationPlaybackSpeeds::Type::Custom
+									   ? AnimationEditorPreviewScene->GetCustomAnimationSpeed()
+									   : EAnimationPlaybackSpeeds::Values[i];
+				Label = FText::Format(
+					LOCTEXT("AnimViewportPlaybackMenuLabel", "x{0}"), FText::AsNumber(CurrentValue, &FormatOptions)
+				);
+			}
+		}
+	}
+	return Label;
+}
+
+FToolMenuEntry UE::AnimationEditor::CreatePlaybackSubmenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitDynamicEntry(
+		"PlaybackMenu",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				if (UAnimViewportContext* const AnimViewportContext = InDynamicSection.FindContext<UAnimViewportContext>())
+				{
+					// Label updates based on currently selected LOD
+					const TAttribute<FText> Label = TAttribute<FText>::CreateLambda(
+						[PreviewSceneWeak = AnimViewportContext->AnimationEditorPreviewScene]()
+						{
+							return GetPlaybackMenuLabel(PreviewSceneWeak);
+						}
+					);
+
+					FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
+						"Playback",
+						Label,
+						LOCTEXT("PlaybackMenuTooltip", "Playback Speed Options. Control the time dilation of the scene's update."),
+						FNewToolMenuDelegate::CreateLambda(
+							[](UToolMenu* Submenu) -> void
+							{
+								UE::AnimationEditor::Private::FillPlaybackMenu(Submenu);
+							}
+						)
+					);
+
+					Entry.ToolBarData.ResizeParams.AllowClipping = false;
+				}
+			}
+		)
+	);
+
+	return Entry;
+}
+
+TSharedRef<SWidget> UE::AnimationEditor::GeneratePlaybackMenu(
+	const TWeakPtr<FAnimationEditorPreviewScene>& InAnimationEditorPreviewScene, const TArray<TSharedPtr<FExtender>>& InExtenders
+)
+{
+	// We generate a menu via UToolMenus, so we can use FillShowSubmenu call from both old and new toolbar
+	FName OldPlaybackMenuName = "AnimationEditor.OldViewportToolbar.PlaybackMenu";
+	if (!UToolMenus::Get()->IsMenuRegistered(OldPlaybackMenuName))
+	{
+		if (UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(OldPlaybackMenuName, NAME_None, EMultiBoxType::Menu, false))
+		{
+			Menu->AddDynamicSection(
+				"BaseSection",
+				FNewToolMenuDelegate::CreateLambda(
+					[](UToolMenu* InMenu)
+					{
+						UE::AnimationEditor::Private::FillPlaybackMenu(InMenu);
+					}
+				)
+			);
+		}
+	}
+
+	FToolMenuContext MenuContext;
+	{
+		TSharedPtr<FExtender> MenuExtender = FExtender::Combine(InExtenders);
+		MenuContext.AddExtender(MenuExtender);
+		UAnimViewportContext* const ContextObject = NewObject<UAnimViewportContext>();
+		MenuContext.AddObject(ContextObject);
+
+		if (TSharedPtr<FAnimationEditorPreviewScene> AnimationPreviewScenePinned = InAnimationEditorPreviewScene.Pin())
+		{
+			MenuContext.AppendCommandList(AnimationPreviewScenePinned->GetCommandList());
+			ContextObject->AnimationEditorPreviewScene = AnimationPreviewScenePinned;
+		}
+	}
+
+	return UToolMenus::Get()->GenerateWidget(OldPlaybackMenuName, MenuContext);
 }
 
 TSharedRef<SWidget> UE::AnimationEditor::CreateFollowModeMenuWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab

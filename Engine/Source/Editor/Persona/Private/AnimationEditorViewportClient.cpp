@@ -180,7 +180,6 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	, PreviewScenePtr(InPreviewScene)
 	, AssetEditorToolkitPtr(InAssetEditorToolkit)
 	, bRotateCameraToFollowBone(false)
-	, AnimationPlaybackSpeedMode(EAnimationPlaybackSpeeds::Normal)
 	, bFocusOnDraw(false)
 	, bFocusUsingCustomCamera(false)
 	, CachedScreenSize(0.0f)
@@ -2651,31 +2650,38 @@ void FAnimationViewportClient::SetAdvancedShowFlagsForScene(const bool bAdvanced
 }
 void FAnimationViewportClient::SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode)
 {
-	AnimationPlaybackSpeedMode = InMode;
-
-	if (GetWorld())
+	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
 	{
-		const float AnimationSpeed = (InMode == EAnimationPlaybackSpeeds::Custom)
-			? GetCustomAnimationSpeed()
-			: EAnimationPlaybackSpeeds::Values[AnimationPlaybackSpeedMode];
-		GetWorld()->GetWorldSettings()->TimeDilation = AnimationSpeed;
+		AnimationEditorPreviewScene->SetAnimationPlaybackSpeedMode(InMode);
 	}
 }
 
 EAnimationPlaybackSpeeds::Type FAnimationViewportClient::GetPlaybackSpeedMode() const
 {
-	return AnimationPlaybackSpeedMode;
+	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
+	{
+		return AnimationEditorPreviewScene->GetAnimationPlaybackSpeedMode();
+	}
+
+	return EAnimationPlaybackSpeeds::Type::Normal;
 }
 
 void FAnimationViewportClient::SetCustomAnimationSpeed(const float InCustomAnimationSpeed)
 {
-	CustomAnimationSpeed = InCustomAnimationSpeed;
-	SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Custom);
+	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
+	{
+		AnimationEditorPreviewScene->SetCustomAnimationSpeed(InCustomAnimationSpeed);
+	}
 }
 
 float FAnimationViewportClient::GetCustomAnimationSpeed() const
 {
-	return CustomAnimationSpeed;
+	if (FAnimationEditorPreviewScene* AnimationEditorPreviewScene = GetAnimPreviewScenePtr().Get())
+	{
+		return AnimationEditorPreviewScene->GetCustomAnimationSpeed();
+	}
+
+	return 0.0f;
 }
 
 TSharedPtr<class FAnimationEditorPreviewScene> FAnimationViewportClient::GetAnimPreviewScenePtr() const

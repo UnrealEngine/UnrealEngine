@@ -9,6 +9,12 @@
 #include "Animation/AnimSequence.h"
 #include "AnimPreviewInstance.h"
 #include "Modules/ModuleManager.h"
+#include "ToolMenu.h"
+#include "ToolMenus.h"
+#include "UICommandList_Pinnable.h"
+#include "ViewportToolbar/AnimViewportContext.h"
+#include "ViewportToolbar/AnimationEditorMenus.h"
+#include "Widgets/SBoxPanel.h"
 
 void SAnimTimelineTransportControls::Construct(const FArguments& InArgs, const TSharedRef<IPersonaPreviewScene>& InPreviewScene, UAnimSequenceBase* InAnimSequenceBase)
 {
@@ -32,10 +38,53 @@ void SAnimTimelineTransportControls::Construct(const FArguments& InArgs, const T
 	TransportControlArgs.OnGetPlaybackMode = FOnGetPlaybackMode::CreateSP(this, &SAnimTimelineTransportControls::GetPlaybackMode);
 	TransportControlArgs.OnGetRecording = FOnGetRecording::CreateSP(this, &SAnimTimelineTransportControls::IsRecording);
 
+	TSharedPtr<SHorizontalBox> HorizontalBox;
+	// clang-format off
 	ChildSlot
 	[
-		EditorWidgetsModule.CreateTransportControl(TransportControlArgs)
+		SAssignNew(HorizontalBox, SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Center)
+		.FillWidth(1.0)
+		[
+			EditorWidgetsModule.CreateTransportControl(TransportControlArgs)
+		]
 	];
+	// clang-format on
+
+	// Add Playback Speed widget - we need to retrieve the viewport tab and the viewport it hosts
+	if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScene =
+			StaticCastSharedPtr<FAnimationEditorPreviewScene>(WeakPreviewScene.Pin()))
+	{
+		const FName TimelinePlaybackMenu = "AnimationEditor.Timeline.PlaybackMenu";
+		if (!UToolMenus::Get()->IsMenuRegistered(TimelinePlaybackMenu))
+		{
+			if (UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(
+					TimelinePlaybackMenu, NAME_None, EMultiBoxType::SlimHorizontalToolBar, false
+				))
+			{
+				FToolMenuSection& UnnamedSection = Menu->AddSection(NAME_None);
+				UnnamedSection.AddEntry(UE::AnimationEditor::CreatePlaybackSubmenu());
+			}
+		}
+
+		FToolMenuContext MenuContext;
+		{
+			MenuContext.AppendCommandList(PreviewScene->GetCommandList());
+			UAnimViewportContext* const ContextObject = NewObject<UAnimViewportContext>();
+			ContextObject->AnimationEditorPreviewScene = PreviewScene;
+			MenuContext.AddObject(ContextObject);
+		}
+
+		// clang-format off
+		HorizontalBox->AddSlot()
+		.HAlign(HAlign_Right)
+		.FillWidth(0.4)
+		[
+			UToolMenus::Get()->GenerateWidget(TimelinePlaybackMenu, MenuContext)
+		];
+		// clang-format on
+	}
 }
 
 UAnimSingleNodeInstance* SAnimTimelineTransportControls::GetPreviewInstance() const

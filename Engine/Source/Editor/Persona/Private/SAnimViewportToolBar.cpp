@@ -849,50 +849,12 @@ TSharedRef<SWidget> SAnimViewportToolBar::GenerateViewportTypeMenu() const
 
 TSharedRef<SWidget> SAnimViewportToolBar::GeneratePlaybackMenu() const
 {
-	const FAnimViewportPlaybackCommands& Actions = FAnimViewportPlaybackCommands::Get();
-
-	TSharedPtr<FExtender> MenuExtender = FExtender::Combine(Extenders);
-
-	const bool bInShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder InMenuBuilder(bInShouldCloseWindowAfterMenuSelection, Viewport.Pin()->GetCommandList(), MenuExtender);
-
-	InMenuBuilder.PushCommandList(Viewport.Pin()->GetCommandList().ToSharedRef());
-	InMenuBuilder.PushExtender(MenuExtender.ToSharedRef());
+	if (const TSharedPtr<SAnimationEditorViewportTabBody>& ViewportTabPinned = Viewport.Pin())
 	{
-		// View modes
-		{
-			InMenuBuilder.BeginSection("AnimViewportPlaybackSpeed", LOCTEXT("PlaybackMenu_SpeedLabel", "Playback Speed") );
-			{
-				for(int32 PlaybackSpeedIndex = 0; PlaybackSpeedIndex < EAnimationPlaybackSpeeds::NumPlaybackSpeeds; ++PlaybackSpeedIndex)
-				{
-					InMenuBuilder.AddMenuEntry( Actions.PlaybackSpeedCommands[PlaybackSpeedIndex] );
-				}
-
-				TSharedPtr<SWidget> AnimSpeedWidget =
-					SNew(UE::AnimationEditor::SCustomAnimationSpeedSetting)
-						.AnimEditorViewport(Viewport)
-						.CustomSpeed_Lambda(
-							[Viewport = Viewport]()
-							{
-								return Viewport.Pin()->GetCustomAnimationSpeed();
-							}
-						)
-						.OnCustomSpeedChanged_Lambda(
-							[Viewport = Viewport](float CustomSpeed)
-							{
-								return Viewport.Pin()->SetCustomAnimationSpeed(CustomSpeed);
-							}
-						);
-
-				InMenuBuilder.AddWidget(AnimSpeedWidget.ToSharedRef(), LOCTEXT("PlaybackMenu_Speed_Custom", "Custom Speed:"));
-			}
-			InMenuBuilder.EndSection();
-		}
+		return UE::AnimationEditor::GeneratePlaybackMenu(ViewportTabPinned->GetPreviewScene(), Extenders);
 	}
-	InMenuBuilder.PopCommandList();
-	InMenuBuilder.PopExtender();
 
-	return InMenuBuilder.MakeWidget();
+	return SNullWidget::NullWidget;
 }
 
 void SAnimViewportToolBar::GenerateTurnTableMenu(FMenuBuilder& MenuBuilder) const
@@ -940,21 +902,9 @@ FSlateColor SAnimViewportToolBar::GetFontColor() const
 FText SAnimViewportToolBar::GetPlaybackMenuLabel() const
 {
 	FText Label = LOCTEXT("PlaybackError", "Error");
-	if (Viewport.IsValid())
+	if (const TSharedPtr<SAnimationEditorViewportTabBody>& ViewportTabPinned = Viewport.Pin())
 	{
-		for(int i = 0; i < EAnimationPlaybackSpeeds::NumPlaybackSpeeds; ++i)
-		{
-			if (Viewport.Pin()->IsPlaybackSpeedSelected(i))
-			{
-				const int32 NumFractionalDigits = (i == EAnimationPlaybackSpeeds::Quarter || i == EAnimationPlaybackSpeeds::ThreeQuarters) ? 2 : 1;
-
-				const FNumberFormattingOptions FormatOptions = FNumberFormattingOptions()
-					.SetMinimumFractionalDigits(NumFractionalDigits)
-					.SetMaximumFractionalDigits(NumFractionalDigits);
-
-				Label = FText::Format(LOCTEXT("AnimViewportPlaybackMenuLabel", "x{0}"), FText::AsNumber(EAnimationPlaybackSpeeds::Values[i], &FormatOptions));
-			}
-		}
+		return UE::AnimationEditor::GetPlaybackMenuLabel(ViewportTabPinned->GetPreviewScene());
 	}
 	return Label;
 }

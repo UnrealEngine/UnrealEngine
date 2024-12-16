@@ -10,7 +10,6 @@
 
 void UE::AnimationEditor::SCustomAnimationSpeedSetting::Construct(const FArguments& InArgs)
 {
-	AnimViewportPtr = InArgs._AnimEditorViewport;
 	CustomSpeed = InArgs._CustomSpeed;
 	OnCustomSpeedChanged = InArgs._OnCustomSpeedChanged;
 

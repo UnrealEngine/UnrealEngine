@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimationEditorTypes.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Misc/Guid.h"
 #include "InputCoreTypes.h"
@@ -23,54 +24,6 @@ struct FSkelMeshRenderSection;
 
 DECLARE_DELEGATE_OneParam(FOnBoneSizeSet, float);
 DECLARE_DELEGATE_RetVal(float, FOnGetBoneSize)
-
-//////////////////////////////////////////////////////////////////////////
-// ELocalAxesMode
-
-namespace ELocalAxesMode
-{
-	enum Type
-	{
-		None,
-		Selected,
-		All,
-		NumAxesModes
-	};
-};
-
-//////////////////////////////////////////////////////////////////////////
-// ELocalAxesMode
-
-namespace EDisplayInfoMode
-{
-	enum Type
-	{
-		None,
-		Basic,	
-		Detailed,
-		SkeletalControls,
-		NumInfoModes
-	};
-};
-
-namespace EAnimationPlaybackSpeeds
-{
-	enum Type
-	{
-		OneTenth = 0,
-		Quarter,
-		Half,
-		ThreeQuarters,
-		Normal,
-		Double,
-		FiveTimes,
-		TenTimes,
-		Custom,
-		NumPlaybackSpeeds
-	};
-
-	extern float Values[NumPlaybackSpeeds];
-};
 
 /////////////////////////////////////////////////////////////////////////
 // FAnimationViewportClient
@@ -213,7 +166,9 @@ public:
 	float GetBoneDrawSize() const;
 
 	/** Access CustomAnimationSpeed config option*/
+	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetCustomAnimationSpeed instead.")
 	void SetCustomAnimationSpeed(const float InCustomAnimationSpeed);
+	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetCustomAnimationSpeed instead.")
 	float GetCustomAnimationSpeed() const;
 
 	/** Function to set Bone Draw  mode for the EBoneDrawType */
@@ -297,9 +252,11 @@ public:
 	int32 GetShowMeshStats() const;
 
 	/** Set the playback speed mode */
+	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::SetAnimationPlaybackSpeedMode instead.")
 	void SetPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode);
 
 	/** Get the playback speed mode */
+	UE_DEPRECATED(5.6, "Animation Speed is now handled by FAnimationEditorPreviewScene. Please use FAnimationEditorPreviewScene::GetAnimationPlaybackSpeedMode instead.")
 	EAnimationPlaybackSpeeds::Type GetPlaybackSpeedMode() const;
 
 	/** Get the preview scene we are viewing */
@@ -373,9 +330,6 @@ private:
 
 	/** User selected color using color picker */
 	FLinearColor SelectedHSVColor;
-
-	/** Selected playback speed mode, used for deciding scale */
-	EAnimationPlaybackSpeeds::Type AnimationPlaybackSpeedMode;
 
 	/** Flag for displaying the UV data in the viewport */
 	bool bDrawUVs;
@@ -513,9 +467,6 @@ private:
 
 	/** @return array of AssetUserData interfaces from editable objects on associated asset toolkit. */
 	TArray<IInterface_AssetUserData*> GetEditedObjectsWithAssetUserData() const;
-	
-	/** Custom Animation speed in the viewport. Transient setting. */
-	float CustomAnimationSpeed = 1.0f;
 
 	/** Size to draw bones in the viewport. Transient setting. */
 	float BoneDrawSize=1.0f;

@@ -118,19 +118,25 @@ void FPersonaModeSharedData::Save(const TSharedRef<FAnimationViewportClient>& In
 	bShowBound = InFromViewport->IsSetShowBoundsChecked();
 	LocalAxesMode = InFromViewport->GetLocalAxesMode();
 	ViewportType = InFromViewport->ViewportType;
-	PlaybackSpeedMode = InFromViewport->GetPlaybackSpeedMode();
+
+	const TSharedRef<FAnimationEditorPreviewScene> AnimationEditorPreviewScene =
+		StaticCastSharedRef<FAnimationEditorPreviewScene>(InFromViewport->GetPreviewScene());
+	PlaybackSpeedMode = AnimationEditorPreviewScene->GetAnimationPlaybackSpeedMode();
 }
 
 void FPersonaModeSharedData::Restore(const TSharedRef<FAnimationViewportClient>& InToViewport)
-{	
+{
 	InToViewport->SetViewportType((ELevelViewportType)ViewportType);
 	InToViewport->SetViewLocation(ViewLocation);
 	InToViewport->SetViewRotation(ViewRotation);
 	InToViewport->SetShowBounds(bShowBound);
 	InToViewport->SetLocalAxesMode((ELocalAxesMode::Type)LocalAxesMode);
 	InToViewport->SetOrthoZoom(OrthoZoom);
-	InToViewport->SetPlaybackSpeedMode(PlaybackSpeedMode);
-	
+
+	const TSharedRef<FAnimationEditorPreviewScene> AnimationEditorPreviewScene =
+		StaticCastSharedRef<FAnimationEditorPreviewScene>(InToViewport->GetPreviewScene());
+	AnimationEditorPreviewScene->SetAnimationPlaybackSpeedMode(PlaybackSpeedMode);
+
 	if (bCameraLock)
 	{
 		InToViewport->SetLookAtLocation(LookAtLocation);

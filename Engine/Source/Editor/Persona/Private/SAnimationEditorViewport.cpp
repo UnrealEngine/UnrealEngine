@@ -1299,20 +1299,6 @@ void SAnimationEditorViewportTabBody::BindCommands()
 	//Bind LOD preview menu commands
 	const FAnimViewportPlaybackCommands& ViewportPlaybackCommands = FAnimViewportPlaybackCommands::Get();
 
-	CommandList.BeginGroup(TEXT("PlaybackSpeeds"));
-
-	//Create a menu item for each playback speed in EAnimationPlaybackSpeeds
-	for(int32 i = 0; i < int(EAnimationPlaybackSpeeds::NumPlaybackSpeeds); ++i)
-	{
-		CommandList.MapAction( 
-			ViewportPlaybackCommands.PlaybackSpeedCommands[i],
-			FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnSetPlaybackSpeed, i),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsPlaybackSpeedSelected, i));
-	}
-
-	CommandList.EndGroup();
-
 	CommandList.MapAction(
 		ViewportShowMenuCommands.MuteAudio,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnToggleMuteAudio),
@@ -1431,6 +1417,11 @@ void SAnimationEditorViewportTabBody::BindCommands()
 	}
 
 	PinnedCommands->BindCommandList(UICommandList.ToSharedRef());
+
+	if (TSharedPtr<FAnimationEditorPreviewScene> AnimationEditorPreviewScene = PreviewScenePtr.Pin())
+	{
+		PinnedCommands->BindCommandList(AnimationEditorPreviewScene->GetCommandList().ToSharedRef());
+	}
 }
 
 void SAnimationEditorViewportTabBody::OnSetTurnTableSpeed(int32 SpeedIndex)
@@ -1747,24 +1738,6 @@ float SAnimationEditorViewportTabBody::GetBoneDrawSize() const
 	return 0.0f;
 }
 
-void SAnimationEditorViewportTabBody::SetCustomAnimationSpeed(float InCusteomAnimationSpeed)
-{
-	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
-	{
-		AnimViewportClient->SetCustomAnimationSpeed(InCusteomAnimationSpeed);
-	}
-}
-
-float SAnimationEditorViewportTabBody::GetCustomAnimationSpeed() const
-{
-	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
-	{
-		return AnimViewportClient->GetCustomAnimationSpeed();
-	}
-
-	return 0.0f;
-}
-
 void SAnimationEditorViewportTabBody::SetCustomTurnTableSpeed(float InCustomTurnTableSpeed)
 {
 	CustomTurnTableSpeed = InCustomTurnTableSpeed;
@@ -1859,25 +1832,6 @@ bool SAnimationEditorViewportTabBody::IsAutoAlignFloor() const
 	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
 	{
 		return AnimViewportClient->IsAutoAlignFloor();
-	}
-
-	return false;
-}
-
-/** Function to set the current playback speed*/
-void SAnimationEditorViewportTabBody::OnSetPlaybackSpeed(int32 PlaybackSpeedMode)
-{
-	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
-	{
-		AnimViewportClient->SetPlaybackSpeedMode((EAnimationPlaybackSpeeds::Type)PlaybackSpeedMode);
-	}
-}
-
-bool SAnimationEditorViewportTabBody::IsPlaybackSpeedSelected(int32 PlaybackSpeedMode)
-{
-	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
-	{
-		return PlaybackSpeedMode == AnimViewportClient->GetPlaybackSpeedMode();
 	}
 
 	return false;

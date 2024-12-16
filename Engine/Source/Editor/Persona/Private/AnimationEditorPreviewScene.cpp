@@ -25,10 +25,12 @@
 #include "Factories/PreviewMeshCollectionFactory.h"
 #include "AnimPreviewAttacheInstance.h"
 #include "AnimCustomInstanceHelper.h"
+#include "AnimViewportPlaybackCommands.h"
 #include "Animation/PreviewCollectionInterface.h"
 #include "ScopedTransaction.h"
 #include "Preferences/PersonaOptions.h"
 #include "ISkeletonTreeItem.h"
+#include "UICommandList_Pinnable.h"
 #include "Engine/SkeletalMeshSocket.h"
 
 #define LOCTEXT_NAMESPACE "AnimationEditorPreviewScene"
@@ -101,6 +103,8 @@ FAnimationEditorPreviewScene::FAnimationEditorPreviewScene(const ConstructionVal
 	// Disable killing actors outside of the world
 	AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings(true);
 	WorldSettings->bEnableWorldBoundsChecks = false;
+
+	RegisterCommands();
 }
 
 FAnimationEditorPreviewScene::~FAnimationEditorPreviewScene()
@@ -1055,6 +1059,31 @@ TWeakObjectPtr<AWindDirectionalSource> FAnimationEditorPreviewScene::CreateWindA
 	return Wind;
 }
 
+void FAnimationEditorPreviewScene::OnSetPlaybackSpeed(int32 InPlaybackSpeedMode)
+{
+	SetAnimationPlaybackSpeedMode(static_cast<EAnimationPlaybackSpeeds::Type>(InPlaybackSpeedMode));
+}
+
+void FAnimationEditorPreviewScene::RegisterCommands()
+{
+	UICommandList = MakeShared<FUICommandList_Pinnable>();
+
+	FUICommandList_Pinnable& CommandList = *UICommandList;
+	FAnimViewportPlaybackCommands::Register();
+	const FAnimViewportPlaybackCommands& ViewportPlaybackCommands = FAnimViewportPlaybackCommands::Get();
+
+	// Create a menu item for each playback speed in EAnimationPlaybackSpeeds
+	for (int32 i = 0; i < static_cast<int>(EAnimationPlaybackSpeeds::NumPlaybackSpeeds); ++i)
+	{
+		CommandList.FUICommandList::MapAction(
+			ViewportPlaybackCommands.PlaybackSpeedCommands[i],
+			FExecuteAction::CreateRaw(this, &FAnimationEditorPreviewScene::OnSetPlaybackSpeed, i),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(this, &FAnimationEditorPreviewScene::IsPlaybackSpeedSelected, i)
+		);
+	}
+}
+
 void FAnimationEditorPreviewScene::EnableWind(bool bEnableWind)
 {
 	UWorld* World = GetWorld();
@@ -1301,6 +1330,40 @@ TOptional<float> FAnimationEditorPreviewScene::GetCurrentTime() const
 		return SkeletalMeshComponent->PreviewInstance->GetCurrentTime();
 	}
 	return {};
+}
+
+void FAnimationEditorPreviewScene::SetCustomAnimationSpeed(float InAnimationSpeed)
+{
+	CustomAnimationSpeed = InAnimationSpeed;
+	SetAnimationPlaybackSpeedMode(EAnimationPlaybackSpeeds::Custom);
+}
+
+float FAnimationEditorPreviewScene::GetCustomAnimationSpeed() const
+{
+	return CustomAnimationSpeed;
+}
+
+EAnimationPlaybackSpeeds::Type FAnimationEditorPreviewScene::GetAnimationPlaybackSpeedMode() const
+{
+	return AnimationPlaybackSpeedMode;
+}
+
+void FAnimationEditorPreviewScene::SetAnimationPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode)
+{
+	AnimationPlaybackSpeedMode = InMode;
+
+	if (GetWorld())
+	{
+		const float AnimationSpeed = (InMode == EAnimationPlaybackSpeeds::Custom)
+									   ? GetCustomAnimationSpeed()
+									   : EAnimationPlaybackSpeeds::Values[AnimationPlaybackSpeedMode];
+		GetWorld()->GetWorldSettings()->TimeDilation = AnimationSpeed;
+	}
+}
+
+bool FAnimationEditorPreviewScene::IsPlaybackSpeedSelected(int32 InPlaybackSpeedMode) const
+{
+	return InPlaybackSpeedMode == AnimationPlaybackSpeedMode;
 }
 
 #undef LOCTEXT_NAMESPACE

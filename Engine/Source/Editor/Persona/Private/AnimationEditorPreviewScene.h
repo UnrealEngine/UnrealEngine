@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AnimationEditorTypes.h"
 #include "CoreMinimal.h"
 #include "Textures/SlateIcon.h"
 #include "EditorUndoClient.h"
@@ -9,9 +10,12 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Engine/WindDirectionalSource.h"
 
+class FUICommandList_Pinnable;
 class IEditableSkeleton;
 class IPersonaToolkit;
 class UAnimSequence;
+
+
 
 class FAnimationEditorPreviewScene : public IPersonaPreviewScene, public FEditorUndoClient
 {
@@ -357,6 +361,24 @@ public:
 	/** Get the current time of the preview instance for the current animation sequence. */
 	TOptional<float> GetCurrentTime() const;
 
+	/** Set the current custom animation playback speed */
+	void SetCustomAnimationSpeed(float InAnimationSpeed);
+
+	/** Get the current custom animation playback speed */
+	float GetCustomAnimationSpeed() const;
+
+	/** Retrieve the current animation playback speed mode */
+	EAnimationPlaybackSpeeds::Type GetAnimationPlaybackSpeedMode() const;
+
+	/** Set the playback speed mode */
+	void SetAnimationPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode);
+
+	/** Function to return whether the supplied playback speed is the current active one */
+	bool IsPlaybackSpeedSelected(int32 InPlaybackSpeedMode) const;
+
+	/** Return the list of commands of the preview scene which are bound to delegates */
+	const TSharedPtr<FUICommandList_Pinnable>& GetCommandList() const { return UICommandList; }
+
 private:
 	/** Set preview mesh internal use only. The mesh should be verified by now. */
 	void SetPreviewMeshInternal(USkeletalMesh* NewPreviewMesh);
@@ -393,6 +415,11 @@ private:
 			OnRemoveAttachedComponentFilter.Unbind();
 		}
 	}
+
+	void OnSetPlaybackSpeed(int32 InPlaybackSpeedMode);
+
+	void RegisterCommands();
+
 private:
 	/** The one and only actor we have */
 	TObjectPtr<AActor> Actor;
@@ -509,4 +536,13 @@ private:
 
 	/** Should we display timecode in the preview viewport. */
 	bool bShowTimecode = true;
+
+	/** Custom Animation speed in the viewport. Transient setting. */
+	float CustomAnimationSpeed = 1.0f;
+
+	/** Selected playback speed mode, used for deciding scale */
+	EAnimationPlaybackSpeeds::Type AnimationPlaybackSpeedMode = EAnimationPlaybackSpeeds::Normal;
+
+	/** Commands that are bound to delegates*/
+	TSharedPtr<FUICommandList_Pinnable> UICommandList;
 };
