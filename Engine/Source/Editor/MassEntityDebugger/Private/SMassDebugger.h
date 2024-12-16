@@ -61,6 +61,7 @@ protected:
 	TSharedRef<SDockTab> SpawnProcessorsTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnProcessingTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnArchetypesTab(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnBreakpointsTab(const FSpawnTabArgs& Args);
 
 	void BindDelegates();
 	void OnEntityManagerInitialized(const FMassEntityManager& EntityManager);

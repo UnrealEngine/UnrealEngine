@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMassDebugger.h"
+#include "SMassBreakpointsView.h"
 #include "SMassProcessorsView.h"
 #include "SMassProcessingView.h"
 #include "SMassArchetypesView.h"
@@ -31,6 +32,7 @@ void FMassDebuggerCommands::RegisterCommands()
 namespace UE::Mass::Debugger::Private
 {
 	const FName ToolbarTabId("Toolbar");
+	const FName BreakpointsTabId("Breakpoints");
 	const FName ProcessorsTabId("Processors");
 	const FName ProcessingGraphTabId("Processing Graphs");
 	const FName ArchetypesTabId("Archetypes");
@@ -101,6 +103,10 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 		.SetDisplayName(LOCTEXT("ArchetypesTabTitle", "Archetypes"))
 		.SetGroup(AppMenuGroup);
 
+	TabManager->RegisterTabSpawner(BreakpointsTabId, FOnSpawnTab::CreateRaw(this, &SMassDebugger::SpawnBreakpointsTab))
+		.SetDisplayName(LOCTEXT("BreakpointsTabTitle", "Breakpoints"))
+		.SetGroup(AppMenuGroup);
+
 
 	// Default Layout
 	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("MassDebuggerLayout_v1.0")
@@ -124,6 +130,7 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 						->AddTab(ProcessorsTabId, ETabState::OpenedTab)
 						->AddTab(ProcessingGraphTabId, ETabState::OpenedTab)
 						->AddTab(ArchetypesTabId, ETabState::OpenedTab)
+						->AddTab(BreakpointsTabId, ETabState::OpenedTab)
 						->SetForegroundTab(ProcessorsTabId)
 				)
 			)
@@ -314,6 +321,17 @@ TSharedRef<SDockTab> SMassDebugger::SpawnArchetypesTab(const FSpawnTabArgs& Args
 		.TabRole(ETabRole::PanelTab);
 
 	TSharedPtr<SWidget> TabContent = SNew(SMassArchetypesView, DebuggerModel);
+	MajorTab->SetContent(TabContent.ToSharedRef());
+
+	return MajorTab;
+}
+
+TSharedRef<SDockTab> SMassDebugger::SpawnBreakpointsTab(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> MajorTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab);
+
+	TSharedPtr<SWidget> TabContent = SNew(SMassBreakpointsView, DebuggerModel);
 	MajorTab->SetContent(TabContent.ToSharedRef());
 
 	return MajorTab;
