@@ -32,6 +32,12 @@ DECLARE_STRUCTTYPEBITSET_EXPORTED(MASSENTITY_API, FMassSharedFragmentBitSet, FMa
 DECLARE_STRUCTTYPEBITSET_EXPORTED(MASSENTITY_API, FMassConstSharedFragmentBitSet, FMassConstSharedFragment);
 DECLARE_CLASSTYPEBITSET_EXPORTED(MASSENTITY_API, FMassExternalSubsystemBitSet, USubsystem);
 
+namespace UE::Mass
+{
+	template<typename T>
+	static constexpr bool TAlwaysFalse = false;
+}
+
 /** The type summarily describing a composition of an entity or an archetype. It contains information on both the
  *  fragments as well as tags */
 struct FMassArchetypeCompositionDescriptor
@@ -121,6 +127,15 @@ struct FMassArchetypeCompositionDescriptor
 			&& ConstSharedFragments.HasAll(OtherDescriptor.ConstSharedFragments);
 	}
 
+	void Append(const FMassArchetypeCompositionDescriptor& OtherDescriptor)
+	{
+		Fragments += OtherDescriptor.Fragments;
+		Tags += OtherDescriptor.Tags;
+		ChunkFragments += OtherDescriptor.ChunkFragments;
+		SharedFragments += OtherDescriptor.SharedFragments;
+		ConstSharedFragments += OtherDescriptor.ConstSharedFragments;
+	}
+
 	MASSENTITY_API static uint32 CalculateHash(const FMassFragmentBitSet& InFragments, const FMassTagBitSet& InTags
 		, const FMassChunkFragmentBitSet& InChunkFragments, const FMassSharedFragmentBitSet& InSharedFragmentBitSet
 		, const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet);
@@ -134,26 +149,17 @@ struct FMassArchetypeCompositionDescriptor
 
 	MASSENTITY_API void DebugOutputDescription(FOutputDevice& Ar) const;
 
-	template<UE::Mass::CFragment T>
-	FMassFragmentBitSet& GetContainer();
+	template<typename T>
+	auto& GetContainer() const;
 
-	template<UE::Mass::CTag T>
-	FMassTagBitSet& GetContainer();
-
-	template<UE::Mass::CChunkFragment T>
-	FMassChunkFragmentBitSet& GetContainer();
-
-	template<UE::Mass::CSharedFragment T>
-	FMassSharedFragmentBitSet& GetContainer();
-
-	template<UE::Mass::CConstSharedFragment T>
-	FMassConstSharedFragmentBitSet& GetContainer();
+	template<typename T>
+	auto& GetContainer();
 
 	template<typename T>
 	bool Contains() const;
 
 	template<typename T>
-	bool Add();
+	void Add();
 
 	FMassFragmentBitSet Fragments;
 	FMassTagBitSet Tags;
@@ -651,46 +657,76 @@ struct FMassArchetypeCreationParams
 //-----------------------------------------------------------------------------
 // INLINES
 //-----------------------------------------------------------------------------
-template<UE::Mass::CFragment T>
-FMassFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
+template<typename T>
+auto& FMassArchetypeCompositionDescriptor::GetContainer() const
 {
-	return Fragments;
+	if constexpr (std::is_same_v<FMassFragment, T>)
+	{
+		return Fragments;
+	}
+	else if constexpr (std::is_same_v<FMassTag, T>)
+	{
+		return Tags;
+	}
+	else if constexpr (std::is_same_v<FMassChunkFragment, T>)
+	{
+		return ChunkFragments;
+	}
+	else if constexpr (std::is_same_v<FMassSharedFragment, T>)
+	{
+		return SharedFragments;
+	}
+	else if constexpr (std::is_same_v<FMassConstSharedFragment, T>)
+	{
+		return ConstSharedFragments;
+	}
+	else
+    {
+        static_assert(UE::Mass::TAlwaysFalse<T>, "Unknown element type passed to GetContainer.");
+    }	
 }
 
-template<UE::Mass::CTag T>
-FMassTagBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
+template<typename T>
+auto& FMassArchetypeCompositionDescriptor::GetContainer()
 {
-	return Tags;
-}
-
-template<UE::Mass::CChunkFragment T>
-FMassChunkFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
-{
-	return ChunkFragments;
-}
-
-template<UE::Mass::CSharedFragment T>
-FMassSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
-{
-	return SharedFragments;
-}
-
-template<UE::Mass::CConstSharedFragment T>
-FMassConstSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
-{
-	return ConstSharedFragments;
+	if constexpr (std::is_same_v<FMassFragment, T>)
+	{
+		return Fragments;
+	}
+	else if constexpr (std::is_same_v<FMassTag, T>)
+	{
+		return Tags;
+	}
+	else if constexpr (std::is_same_v<FMassChunkFragment, T>)
+	{
+		return ChunkFragments;
+	}
+	else if constexpr (std::is_same_v<FMassSharedFragment, T>)
+	{
+		return SharedFragments;
+	}
+	else if constexpr (std::is_same_v<FMassConstSharedFragment, T>)
+	{
+		return ConstSharedFragments;
+	}
+	else
+    {
+        static_assert(UE::Mass::TAlwaysFalse<T>, "Unknown element type passed to GetContainer.");
+    }	
 }
 
 template<typename T>
 bool FMassArchetypeCompositionDescriptor::Contains() const
 {
-	return GetContainer<T>().template Contains<T>();
+	using FElementType = UE::Mass::TElementType<T>;
+	return GetContainer<FElementType>().template Contains<T>();
 }
 
 template<typename T>
-bool FMassArchetypeCompositionDescriptor::Add()
+void FMassArchetypeCompositionDescriptor::Add()
 {
-	return GetContainer<T>().template Add<T>();
+	using FElementType = UE::Mass::TElementType<T>;
+	GetContainer<FElementType>().template Add<T>();
 }
 
 inline SIZE_T FMassArchetypeSharedFragmentValues::GetAllocatedSize() const

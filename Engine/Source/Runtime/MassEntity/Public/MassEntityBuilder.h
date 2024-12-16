@@ -257,11 +257,13 @@ FEntityBuilder& FEntityBuilder::Add(TArgs&&... InArgs) requires (CElement<T> && 
 template<typename T, typename... TArgs>
 T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
+	using FElementType = UE::Mass::TElementType<T>;
+
 	State = EState::ReadyToCommit;
 
-	if (ensureMsgf(GetBitSetBuilder<T>().template Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
+	if (ensureMsgf(GetBitSetBuilder<FElementType>().template Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
 	{
-		GetBitSetBuilder<T>().template Add<T>();
+		GetBitSetBuilder<FElementType>().template Add<T>();
 		CachedArchetypeHandle = FMassArchetypeHandle();
 
 		return GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...)).template GetMutable<T>();
@@ -276,10 +278,12 @@ T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (CElement<T> && !(CTag
 template<typename T, typename... TArgs>
 T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
+	using FElementType = UE::Mass::TElementType<T>;
+
 	State = EState::ReadyToCommit;
 
 	FInstancedStruct* ElementFound = nullptr;
-	if (GetBitSetBuilder<T>().template Contains<T>())
+	if (GetBitSetBuilder<FElementType>().template Contains<T>())
 	{
 		// replace
 		ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
@@ -292,7 +296,7 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTa
 	}
 	else
 	{
-		GetBitSetBuilder<T>().template Add<T>();
+		GetBitSetBuilder<FElementType>().template Add<T>();
 		CachedArchetypeHandle = FMassArchetypeHandle();
 
 		ElementFound = &GetInstancedStructContainerInternal<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...));
@@ -304,7 +308,9 @@ T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (CElement<T> && !(CTa
 template<typename T>
 T* FEntityBuilder::Find() requires (CElement<T> && !(CTag<T> || CChunkFragment<T>))
 {
-	if (GetBitSetBuilder<T>().template Contains<T>())
+	using FElementType = UE::Mass::TElementType<T>;
+
+	if (GetBitSetBuilder<FElementType>().template Contains<T>())
 	{
 		FInstancedStruct* ElementFound = GetInstancedStructContainerInternal<T>().FindByPredicate([](const FInstancedStruct& Element)
 		{
