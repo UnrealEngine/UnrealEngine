@@ -82,7 +82,7 @@ namespace AudioWidgets
 		};
 
 		FAudioAnalyzerRack(const FRackConstructParams& Params);
-		virtual ~FAudioAnalyzerRack() = default;
+		virtual ~FAudioAnalyzerRack();
 
 		void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId);
 		void DestroyAnalyzers();
