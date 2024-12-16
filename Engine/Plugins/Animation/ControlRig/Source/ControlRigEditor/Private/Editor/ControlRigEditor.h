@@ -254,8 +254,6 @@ private:
 	void HandleToggleToolbarDrawSockets();
 	bool GetToolbarDrawAxesOnSelection() const;
 	void HandleToggleToolbarDrawAxesOnSelection();
-	TOptional<float> GetToolbarAxesScale() const;
-	void OnToolbarAxesScaleChanged(float InValue);
 	void HandleToggleSchematicViewport();
 	bool IsSchematicViewportActive() const;
 	EVisibility GetSchematicOverlayVisibility() const;
