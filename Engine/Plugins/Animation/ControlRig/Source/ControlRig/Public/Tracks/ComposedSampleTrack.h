@@ -32,6 +32,11 @@ public:
 		return {};
 	}
 
+	virtual FString GetChildTrackNameSuffix(int32 InChildTrackIndex) const override
+	{
+		return FSampleTrack<T>::GetChildTrackNameSuffix(InChildTrackIndex);
+	}
+
 	virtual ~FComposedSampleTrack() override {}
 
 	// returns the value of this track at a given time index
@@ -196,6 +201,9 @@ protected:
 
 template<>
 CONTROLRIG_API TArray<FSampleTrackBase::ETrackType> FComposedSampleTrack<FTransform3f>::GetChildTrackTypes() const;
+
+template<>
+CONTROLRIG_API FString FComposedSampleTrack<FTransform3f>::GetChildTrackNameSuffix(int32 InChildTrackIndex) const;
 
 template<>
 CONTROLRIG_API FTransform3f FComposedSampleTrack<FTransform3f>::GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const;

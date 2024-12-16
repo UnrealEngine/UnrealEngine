@@ -7,16 +7,21 @@
 /////// FSampleTrackIndex
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FSampleTrackIndex::FSampleTrackIndex()
+: bIsSingleton(false)
+{
+}
+
 FSampleTrackIndex::FSampleTrackIndex(int32 NumTracks)
-	: bIsSingleton(false)
+: bIsSingleton(false)
 {
 	Allocate(NumTracks);
 }
 
 FSampleTrackIndex::FSampleTrackIndex(const FSampleTrackContainer& InContainer)
-	: bIsSingleton(false)
+: bIsSingleton(false)
 {
-	Allocate(InContainer.NumTracks());
+	Update(InContainer);
 }
 
 int32& FSampleTrackIndex::GetSample(int32 InTrackIndex)
@@ -39,6 +44,11 @@ FSampleTrackIndex FSampleTrackIndex::MakeSingleton()
 	return Index;
 }
 
+void FSampleTrackIndex::Update(const FSampleTrackContainer& InContainer)
+{
+	Allocate(InContainer.NumTracks());
+}
+
 void FSampleTrackIndex::Allocate(int32 NumTracks)
 {
 	if(Samples.Num() >= NumTracks)
@@ -53,7 +63,7 @@ void FSampleTrackIndex::Allocate(int32 NumTracks)
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FSampleTrackBase::FSampleTrackBase()
-: Names({NAME_None})
+: Names()
 , TrackIndex(INDEX_NONE)
 , ReferencedTrackIndex(INDEX_NONE)
 , ReferencedTimeIndicesRange({INDEX_NONE,INDEX_NONE})
@@ -78,6 +88,16 @@ FSampleTrackBase::FSampleTrackBase(const FName& InName)
 , NumTimesInContainer(0)
 , Container(nullptr)
 {
+}
+
+const FName& FSampleTrackBase::GetName() const
+{
+	if(Names.IsEmpty())
+	{
+		static const FName NoneName(NAME_None);
+		return NoneName;
+	}
+	return Names[0];
 }
 
 int32 FSampleTrackBase::NumTimes() const

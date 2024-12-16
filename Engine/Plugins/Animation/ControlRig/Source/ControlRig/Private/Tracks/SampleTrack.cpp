@@ -77,3 +77,62 @@ int32 FSampleTrack<FInstancedStruct>::GetSizePerValue() const
 	}
 	return sizeof(FInstancedStruct);
 }
+
+template<>
+void FSampleTrack<FInstancedStruct>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory)
+{
+	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
+	check(StructProperty->Struct == GetScriptStruct());
+
+	FInstancedStruct Value(GetScriptStruct());
+	StructProperty->CopyCompleteValue(Value.GetMutableMemory(), InMemory);
+	AddSample(Value);
+}
+
+template<>
+void FSampleTrack<FInstancedStruct>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const
+{
+	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
+	check(StructProperty->Struct == GetScriptStruct());
+
+	const FInstancedStruct& Value = GetValueAtTimeIndex(InTimeIndex, InOutSampleTrackIndex);
+	StructProperty->CopyCompleteValue(OutMemory, Value.GetMemory());
+}
+
+template<>
+void FSampleTrack<TArray<FInstancedStruct>>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory)
+{
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(InProperty);
+	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(ArrayProperty->Inner);
+	check(StructProperty->Struct == GetScriptStruct());
+	FScriptArrayHelper ArrayHelper(ArrayProperty, InMemory);
+
+	TArray<FInstancedStruct> NewValues;
+	NewValues.Reserve(ArrayHelper.Num());
+	for(int32 Index = 0; Index < ArrayHelper.Num(); Index++)
+	{
+		FInstancedStruct Value(GetScriptStruct());
+		StructProperty->CopyCompleteValue(Value.GetMutableMemory(), ArrayHelper.GetElementPtr(Index));
+		NewValues.Add(Value);
+	}
+	AddSample(NewValues);
+}
+
+template<>
+void FSampleTrack<TArray<FInstancedStruct>>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const
+{
+	const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(InProperty);
+	const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(ArrayProperty->Inner);
+	check(StructProperty->Struct == GetScriptStruct());
+
+	const TArray<FInstancedStruct>& ValuesAtTime = GetValueAtTimeIndex(InTimeIndex, InOutSampleTrackIndex);
+
+	FScriptArrayHelper ArrayHelper(ArrayProperty, OutMemory);
+	ArrayHelper.Resize(ValuesAtTime.Num());
+
+	for(int32 Index = 0; Index < ValuesAtTime.Num(); Index++)
+	{
+		const FInstancedStruct& Value = ValuesAtTime[Index];
+		StructProperty->CopyCompleteValue(ArrayHelper.GetElementPtr(Index), Value.GetMemory());
+	}
+}

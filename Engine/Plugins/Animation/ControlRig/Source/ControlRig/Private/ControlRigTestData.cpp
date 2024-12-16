@@ -276,7 +276,7 @@ int32 UControlRigTestData::GetFrameIndexForTime(double InSeconds, bool bInput) c
 	return LastFrameIndex;
 }
 
-bool UControlRigTestData::StartRecording(UControlRig* InControlRig, double InRecordingDuration)
+bool UControlRigTestData::StartRecording(UControlRig* InControlRig)
 {
 	if(InControlRig == nullptr)
 	{
@@ -288,7 +288,6 @@ bool UControlRigTestData::StartRecording(UControlRig* InControlRig, double InRec
 	ClearDelegates(InControlRig);
 
 	EventQueue = InControlRig->EventQueue;
-	DesiredRecordingDuration = InRecordingDuration;
 	TimeAtStartOfRecording = FPlatformTime::Seconds();
 
 	PreConstructionHandle = InControlRig->OnPreConstruction_AnyThread().AddLambda(

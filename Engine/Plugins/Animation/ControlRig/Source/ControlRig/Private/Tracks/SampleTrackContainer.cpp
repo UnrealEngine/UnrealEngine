@@ -46,6 +46,16 @@ FSampleTrackHost& FSampleTrackHost::operator=(const FSampleTrackHost& InOther)
 	return *this;
 }
 
+void FSampleTrackHost::Reset()
+{
+	Container->Reset();
+}
+
+void FSampleTrackHost::Compact()
+{
+	Container->Compact();
+}
+
 bool FSampleTrackHost::Serialize(FArchive& InArchive)
 {
 	if(Container == nullptr)
@@ -300,6 +310,27 @@ void FSampleTrackContainer::SetForceToUseCompression(bool InForce)
 	bForceToUseCompression = InForce;
 }
 
+TSharedPtr<FSampleTrackBase> FSampleTrackContainer::AddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct)
+{
+	TSharedPtr<FSampleTrackBase> Track = MakeTrack(InTrackType);
+	Track->Names.Reset();
+	Track->Names.Add(InName);
+	Track->ScriptStruct = InScriptStruct;
+	AddTrack(Track);
+	return Track;
+}
+
+TSharedPtr<FSampleTrackBase> FSampleTrackContainer::FindOrAddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType,
+	const UScriptStruct* InScriptStruct)
+{
+	TSharedPtr<FSampleTrackBase> Track = FindTrack(InName);
+	if(!Track)
+	{
+		Track = AddTrack(InName, InTrackType, InScriptStruct);
+	}
+	return Track;
+}
+
 TSharedPtr<FSampleTrack<bool>> FSampleTrackContainer::AddBoolTrack(const FName& InName)
 {
 	TSharedPtr<FSampleTrack<bool>> Track = MakeShareable(new FSampleTrack<bool>(InName));
@@ -495,6 +526,30 @@ FVector2f FSampleTrackContainer::GetTimeRange() const
 	return {TimeSamples[0], TimeSamples.Last()};
 }
 
+void FSampleTrackContainer::GetTimeIndex(float InTime, int32& InOutTimeIndex) const
+{
+	if(TimeSamples.IsEmpty())
+	{
+		InOutTimeIndex = INDEX_NONE;
+		return;
+	}
+
+	InOutTimeIndex = FMath::Clamp(InOutTimeIndex, 0, TimeSamples.Num() - 1);
+	if(TimeSamples.Num() == 1)
+	{
+		return;
+	}
+
+	while(TimeSamples.IsValidIndex(InOutTimeIndex-1) && TimeSamples[InOutTimeIndex] > InTime)
+	{
+		InOutTimeIndex--;
+	}
+	while(TimeSamples.IsValidIndex(InOutTimeIndex+1) && TimeSamples[InOutTimeIndex+1] < InTime)
+	{
+		InOutTimeIndex++;
+	}
+}
+
 int32 FSampleTrackContainer::GetTrackIndex(const FName& InName) const
 {
 	if(const int32* Index = NameToIndex.Find(InName))
@@ -540,14 +595,17 @@ void FSampleTrackContainer::AddTrack(TSharedPtr<FSampleTrackBase> InTrack, bool 
 	if(InTrack->IsComposed() && bCreateChildTracks)
 	{
 		const TArray<FSampleTrackBase::ETrackType> ChildTrackTypes = InTrack->GetChildTrackTypes();
-		for(const FSampleTrackBase::ETrackType ChildTrackType : ChildTrackTypes)
+		for(int32 ChildTrackIndex = 0; ChildTrackIndex < ChildTrackTypes.Num(); ChildTrackIndex++)
 		{
-			FName ChildTrackName = TEXT("ChildTrack");
+			const FSampleTrackBase::ETrackType ChildTrackType = ChildTrackTypes[ChildTrackIndex];
+			
+			FName ChildTrackName = *(TEXT("ChildTrack_") + InTrack->GetChildTrackNameSuffix(ChildTrackIndex));
 			if(!InTrack->Names.IsEmpty())
 			{
-				ChildTrackName = *FString::Printf(TEXT("%s_Child_%d"), *InTrack->GetName().ToString(), ChildTrackIndices.Num());
+				ChildTrackName = *(InTrack->GetName().ToString() + TEXT("_") + InTrack->GetChildTrackNameSuffix(ChildTrackIndex));
 			}
 			TSharedPtr<FSampleTrackBase> ChildTrack = MakeTrack(ChildTrackType);
+			ChildTrack->Names.Reset();
 			ChildTrack->Names.Add(ChildTrackName);
 			AddTrack(ChildTrack);
 			ChildTrackIndices.Add(ChildTrack->GetTrackIndex());
@@ -885,6 +943,7 @@ void FSampleTrackContainer::RemoveRedundantTracks(bool bUpdateNameToIndexMap, fl
 
 			// merge the track
 			TrackA->Names.Append(TrackB->Names);
+			TrackA->Names.Remove(NAME_None);
 			MergedTracks[IndexB] = true;
 			OldTrackIndexToNewTrackIndex[IndexB] = IndexA;
 			NumTracksMerged++;

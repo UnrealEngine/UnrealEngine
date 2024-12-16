@@ -20,6 +20,9 @@ public:
 
 	FSampleTrackHost& operator =(const FSampleTrackHost& InOther);
 
+	virtual void Reset();
+	virtual void Compact();
+
 	/** By always returning false here, we can disable delta serialization */
 	virtual bool Identical(const FSampleTrackHost* Other, uint32 PortFlags) const { return false; }
 
@@ -57,6 +60,8 @@ public:
 	bool Serialize(FArchive& InArchive);
 	void SetForceToUseCompression(bool InForce = true);
 
+	TSharedPtr<FSampleTrackBase> AddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
+	TSharedPtr<FSampleTrackBase> FindOrAddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
 	TSharedPtr<FSampleTrack<bool>> AddBoolTrack(const FName& InName);
 	TSharedPtr<FSampleTrack<int32>> AddInt32Track(const FName& InName);
 	TSharedPtr<FSampleTrack<uint32>> AddUint32Track(const FName& InName);
@@ -91,6 +96,7 @@ public:
 
 	FVector2f GetTimeRange() const;
 	const TArray<float>& GetTimeSamples() const { return TimeSamples; }
+	void GetTimeIndex(float InTime, int32& InOutTimeIndex) const;
 
 	int32 GetTrackIndex(const FName& InName) const;
 	TSharedPtr<const FSampleTrackBase> GetTrack(int32 InIndex) const;

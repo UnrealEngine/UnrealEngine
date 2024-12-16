@@ -637,7 +637,8 @@ bool FControlRigEditor::RecordReplay(double InRecordingDuration)
 	
 	if(UControlRigReplay* Replay = ReplayStrongPtr.Get())
 	{
-		Replay->StartRecording(GetControlRig(), InRecordingDuration);
+		Replay->StartRecording(GetControlRig());
+		Replay->DesiredRecordingDuration = InRecordingDuration;
 	}
 	return true;
 }

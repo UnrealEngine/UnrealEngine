@@ -186,6 +186,21 @@ public:
 		AddSample(InstancedStructArray, InTolerance);
 	}
 
+	// helper to store a sample based on a given property
+	virtual void AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory) override
+	{
+		T Value;
+		InProperty->CopyCompleteValue(&Value, InMemory);
+		AddSample(Value);
+	}
+
+	// helper to retrieve a sample based on a given property
+	virtual void GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const override
+	{
+		const T& Value = GetValueAtTimeIndex(InTimeIndex, InOutSampleTrackIndex);
+		InProperty->CopyCompleteValue(OutMemory, &Value);
+	}
+
 	// returns the type of this track
 	virtual ETrackType GetTrackType() const override
 	{
@@ -795,3 +810,15 @@ CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::Serialize(FArchive& 
 
 template<>
 CONTROLRIG_API int32 FSampleTrack<FInstancedStruct>::GetSizePerValue() const;
+
+template<>
+CONTROLRIG_API void FSampleTrack<FInstancedStruct>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory);
+
+template<>
+CONTROLRIG_API void FSampleTrack<FInstancedStruct>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const;
+
+template<>
+CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory);
+
+template<>
+CONTROLRIG_API void FSampleTrack<TArray<FInstancedStruct>>::GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const;

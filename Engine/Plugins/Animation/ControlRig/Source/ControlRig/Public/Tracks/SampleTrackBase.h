@@ -12,10 +12,12 @@ class FSampleTrackContainer;
 struct CONTROLRIG_API FSampleTrackIndex
 {
 public:
+	FSampleTrackIndex();
 	explicit FSampleTrackIndex(int32 NumTracks);
 	explicit FSampleTrackIndex(const FSampleTrackContainer& InContainer);
 	int32& GetSample(int32 InTrackIndex);
 	static FSampleTrackIndex MakeSingleton();
+	void Update(const FSampleTrackContainer& InContainer);
 
 private:
 	void Allocate(int32 NumTracks);
@@ -75,7 +77,7 @@ public:
 	bool IsValid() const { return Mode != EMode_Invalid; }
 
 	// the first name of this track
-	const FName& GetName() const { return Names[0]; }
+	const FName& GetName() const;
 
 	// all names this track is using / this track represents
 	const TArray<FName>& GetAllNames() const { return Names; }
@@ -150,6 +152,15 @@ public:
 
 	// returns the required track types for the child tracks
 	virtual TArray<FSampleTrackBase::ETrackType> GetChildTrackTypes() const { return {}; }
+
+	// returns the name for a given child track
+	virtual FString GetChildTrackNameSuffix(int32 InChildTrackIndex) const { return TEXT("Child"); }
+
+	// helper to store a sample based on a given property
+	virtual void AddSampleFromProperty(const FProperty* InProperty, const uint8* InMemory) = 0;
+
+	// helper to retrieve a sample based on a given property
+	virtual void GetSampleForProperty(int32 InTimeIndex, FSampleTrackIndex& InOutSampleTrackIndex, const FProperty* InProperty, uint8* OutMemory) const = 0;
 
 protected:
 

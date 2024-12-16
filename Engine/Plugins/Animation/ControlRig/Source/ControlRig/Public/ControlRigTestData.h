@@ -57,8 +57,6 @@ public:
 
 	UControlRigTestData()
 		: LastFrameIndex(INDEX_NONE)
-		, DesiredRecordingDuration(0.0)
-		, TimeAtStartOfRecording(0.0)
 		, bIsApplyingOutputs(false)
 	{}
 
@@ -71,7 +69,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ControlRigTestData")
 	int32 GetFrameIndexForTime(double InSeconds, bool bInput = false) const;
 
-	virtual bool StartRecording(UControlRig* InControlRig, double InRecordingDuration = 0.0) override;
+	virtual bool StartRecording(UControlRig* InControlRig) override;
 	virtual bool StopRecording() override;
 	virtual bool StartReplay(UControlRig* InControlRig) override;
 	virtual bool StopReplay() override;
@@ -92,7 +90,5 @@ public:
 protected:
 
 	mutable int32 LastFrameIndex;
-	double DesiredRecordingDuration;
-	double TimeAtStartOfRecording;
 	bool bIsApplyingOutputs;
 };

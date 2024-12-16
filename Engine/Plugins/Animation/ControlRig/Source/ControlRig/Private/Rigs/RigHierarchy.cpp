@@ -993,7 +993,7 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 		ComponentIndexLookup.Reset();
 		ComponentIndexLookup.Reserve(InHierarchy->ElementComponents.Num());
 
-		for(int32 SourceComponentIndex = 0; SourceComponentIndex < ElementComponents.Num(); SourceComponentIndex++)
+		for(int32 SourceComponentIndex = 0; SourceComponentIndex < InHierarchy->ElementComponents.Num(); SourceComponentIndex++)
 		{
 			if(!InHierarchy->ElementComponents[SourceComponentIndex].IsValid())
 			{
@@ -1542,6 +1542,13 @@ int32 URigHierarchy::NumComponents(FRigElementKey InElement) const
 		return Element->NumComponents();
 	}
 	return 0;
+}
+
+TArray<FRigComponentKey> URigHierarchy::GetAllComponentKeys() const
+{
+	TArray<FRigComponentKey> Keys;
+	ComponentIndexLookup.GenerateKeyArray(Keys);
+	return Keys;
 }
 
 TArray<FRigComponentKey> URigHierarchy::GetComponentKeys(FRigElementKey InElement) const

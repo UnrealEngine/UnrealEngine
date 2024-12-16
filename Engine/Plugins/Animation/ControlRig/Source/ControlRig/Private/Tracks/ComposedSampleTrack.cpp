@@ -17,6 +17,31 @@ TArray<FSampleTrackBase::ETrackType> FComposedSampleTrack<FTransform3f>::GetChil
 }
 
 template<>
+FString FComposedSampleTrack<FTransform3f>::GetChildTrackNameSuffix(int32 InChildTrackIndex) const
+{
+	switch(InChildTrackIndex)
+	{
+		case 0:
+		{
+			return TEXT("Location");
+		}
+		case 1:
+		{
+			return TEXT("Rotation");
+		}
+		case 2:
+		{
+			return TEXT("Scale");
+		}
+		default:
+		{
+			break;
+		}
+	}
+	return FSampleTrack<FTransform3f>::GetChildTrackNameSuffix(InChildTrackIndex);
+}
+
+template<>
 FTransform3f FComposedSampleTrack<FTransform3f>::GetValueAtTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 {
 	check(ChildTracks.Num() == 3);

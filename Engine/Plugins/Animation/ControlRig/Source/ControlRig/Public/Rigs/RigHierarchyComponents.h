@@ -162,6 +162,7 @@ protected:
 	friend class FControlRigEditor;
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
+	friend struct FControlRigReplayTracks;
 };
 
 template<>
