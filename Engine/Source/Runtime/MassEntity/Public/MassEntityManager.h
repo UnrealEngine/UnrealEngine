@@ -619,13 +619,17 @@ public:
 		{
 			return GetFragmentDataStruct(EntityHandle, FragmentType);
 		}
-		if constexpr (std::is_same_v<T, FMassSharedFragment>)
+		else if constexpr (std::is_same_v<T, FMassSharedFragment>)
 		{
 			return GetSharedFragmentDataStruct(EntityHandle, FragmentType);
 		}
-		if constexpr (std::is_same_v<T, FMassConstSharedFragment>)
+		else if constexpr (std::is_same_v<T, FMassConstSharedFragment>)
 		{
 			return GetConstSharedFragmentDataStruct(EntityHandle, FragmentType);
+		}
+		else
+		{
+			static_assert(UE::Mass::TAlwaysFalse<T>, "Unsupported element type passed to GetElementDataStruct");
 		}
 	}
 
