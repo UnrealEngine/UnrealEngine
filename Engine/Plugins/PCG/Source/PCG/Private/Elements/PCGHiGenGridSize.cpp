@@ -152,6 +152,8 @@ bool FPCGHiGenGridSizeElement::ExecuteInternal(FPCGContext* Context) const
 	for (FPCGTaggedData& Data : Context->OutputData.TaggedData)
 	{
 		Data.Pin = PCGPinConstants::DefaultOutputLabel;
+		// Since data will downstream be used by potentially multiple partitions, we have to make sure that the data is flagged as used multiple times.
+		Data.bIsUsedMultipleTimes = true;
 	}
 
 	UPCGVolumeData* VolumeData = FPCGContext::NewObject_AnyThread<UPCGVolumeData>(Context);

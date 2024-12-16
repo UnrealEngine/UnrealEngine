@@ -30,6 +30,11 @@ static TAutoConsoleVariable<bool> CVarPCGAllowPerDataCaching(
 	false,
 	TEXT("Controls whether we test & split down inputs to check caching per input on primary loop nodes."));
 
+static TAutoConsoleVariable<bool> CVarPCGShouldVerifyIfOutputsAreUsedMultipleTimes(
+	TEXT("pcg.ShouldVerifyIfOutputsAreUsedMultipleTimes"),
+	true,
+	TEXT("Add small computation at the end of each node to detect if the data is used multiple times. Necessary for data stealing."));
+
 #if WITH_EDITOR
 #define PCG_ELEMENT_EXECUTION_BREAKPOINT() \
 	if (Context && Context->GetInputSettingsInterface() && Context->GetInputSettingsInterface()->bBreakDebugger) \
@@ -484,10 +489,25 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 	// Analyze if the output data is used multiple times, if the element requires it.
 	if (ShouldVerifyIfOutputsAreUsedMultipleTimes(Settings))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::ShouldVerifyIfOutputsAreUsedMultipleTimes);
+		
+		TSet<const UPCGData*> InputData;
+		TMap<const UPCGData*, int> OutputTaggedDataMap;
+		OutputTaggedDataMap.Reserve(Context->OutputData.TaggedData.Num());
 		for (FPCGTaggedData& OutputData : Context->OutputData.TaggedData)
 		{
-			// Enforce that pinless data is always used multiple times, or if the debug mode is enabled.
-			if (OutputData.bPinlessData || (Settings && Settings->CanBeDebugged() && Settings->bDebug))
+			OutputTaggedDataMap.FindOrAdd(OutputData.Data, 0) += 1;
+		}
+
+		for (const FPCGTaggedData& InputTaggedData: Context->InputData.TaggedData)
+		{
+			InputData.Add(InputTaggedData.Data);
+		}
+		
+		for (FPCGTaggedData& OutputData : Context->OutputData.TaggedData)
+		{
+			// Enforce that pinless data is always used multiple times, or if the debug mode is enabled, or was detected multiple times in the output.
+			if (OutputTaggedDataMap[OutputData.Data] > 1 || OutputData.bPinlessData || (Settings && Settings->CanBeDebugged() && Settings->bDebug))
 			{
 				OutputData.bIsUsedMultipleTimes = true;
 				continue;
@@ -496,24 +516,12 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 			// For data that are marked to be used multiple times, they are potentially not used multiple times if they are not passthrough
 			// (hence if they are not in the input). So set them back to false in that case. It will be set to true again by the executor
 			// if it is actually used in multiple places.
-			auto PassthroughPredicate = [&OutputData](const FPCGTaggedData& InputData) { return InputData.Data == OutputData.Data; };
-			if (OutputData.bIsUsedMultipleTimes && !Context->InputData.TaggedData.ContainsByPredicate(PassthroughPredicate))
+			if (OutputData.bIsUsedMultipleTimes && !InputData.Contains(OutputData.Data))
 			{
 #if !UE_BUILD_SHIPPING
 				OutputData.OriginatingNode = Context->Node;
 #endif //!UE_BUILD_SHIPPING
 				OutputData.bIsUsedMultipleTimes = false;
-			}
-			
-			// We also need to verify that the data is not used in other outputs.
-			auto SameDataDifferentTaggedData = [&OutputData](const FPCGTaggedData& OtherOutputData)
-			{
-				return (&OtherOutputData != &OutputData) && (OtherOutputData.Data == OutputData.Data);
-			};
-			
-			if (!OutputData.bIsUsedMultipleTimes && Context->OutputData.TaggedData.ContainsByPredicate(SameDataDifferentTaggedData))
-			{
-				OutputData.bIsUsedMultipleTimes = true;
 			}
 		}
 	}
@@ -956,6 +964,11 @@ bool IPCGElement::IsCacheableInstance(const UPCGSettingsInterface* InSettingsInt
 	{
 		return false;
 	}
+}
+
+bool IPCGElement::ShouldVerifyIfOutputsAreUsedMultipleTimes(const UPCGSettings* InSettings) const
+{
+	return CVarPCGShouldVerifyIfOutputsAreUsedMultipleTimes.GetValueOnAnyThread();
 }
 
 void IPCGElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const

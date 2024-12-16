@@ -229,10 +229,12 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
+		const int32 NumberOfIterations = LoopDataCollection[0].TaggedData.Num();
+
 		// Early out if the loop collection do not contain the same amount of entries
 		for (int LoopDataIndex = 1; LoopDataIndex < LoopDataCollection.Num(); ++LoopDataIndex)
 		{
-			if (LoopDataCollection[LoopDataIndex].TaggedData.Num() != LoopDataCollection[0].TaggedData.Num())
+			if (LoopDataCollection[LoopDataIndex].TaggedData.Num() != NumberOfIterations)
 			{
 				PCGE_LOG(Error, GraphAndLog, LOCTEXT("MismatchLoopCollections", "Data to loop on does not have the same number of entries for all pins!"));
 				return true;
@@ -248,12 +250,21 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 		FPCGDataCollection FixedDataCollection;
 		PrepareSubgraphData(Settings, Context, FixedInputDataCollection, FixedDataCollection);
 
+		// If we execute more than once, it's the same as if we were using the data multiple times for fixed input.
+		if (NumberOfIterations > 1)
+		{
+			for (FPCGTaggedData& TaggedData : FixedDataCollection.TaggedData)
+			{
+				TaggedData.bIsUsedMultipleTimes = true;
+			}
+		}
+
 		FPCGTaskId PreviousTaskId = InvalidPCGTaskId;
 		const bool bIsFeedbackLoop = !(FeedbackPinNames.IsEmpty());
 
 		// Dispatch the subgraph for each loop entries we have.
 		// Implementation note: even if the execution gets cancelled, these tasks would get cancelled because they are associated to the current source component
-		for (int EntryIndex = 0; EntryIndex < LoopDataCollection[0].TaggedData.Num(); ++EntryIndex)
+		for (int EntryIndex = 0; EntryIndex < NumberOfIterations; ++EntryIndex)
 		{
 			// The final input for a given loop iteration is going to be the fixed data + the entry at the current loop index in all the gathered loop collections
 			FPCGDataCollection InputDataCollection = FixedDataCollection;
