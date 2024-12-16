@@ -225,12 +225,16 @@ public:
 
 		FEntityIterator& operator=(const FEntityIterator&) = delete;
 		FEntityIterator& operator=(FEntityIterator&&) = delete;
-		FEntityIterator(const FEntityIterator&) = default;
-		FEntityIterator(FEntityIterator&&) = default;
 	private:
 		friend FMassExecutionContext;
 		FEntityIterator(FMassExecutionContext& InExecutionContext);
 		FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime);
+		/**
+		 * Iterator copying is disabled to avoid additional checks to detect if entity chunk being iterated on changed.
+		 * This decision is to be reconsidered when valid iterator-copying scenarios emerge. 
+		 */
+		FEntityIterator(const FEntityIterator&) = default;
+		FEntityIterator(FEntityIterator&&) = default;
 		
 
 #if WITH_MASSENTITY_DEBUG

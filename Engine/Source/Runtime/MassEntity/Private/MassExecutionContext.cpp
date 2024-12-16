@@ -6,8 +6,7 @@
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugger.h"
 #endif // WITH_MASSENTITY_DEBUG
-
-
+#include "MassTestableEnsures.h"
 
 //-----------------------------------------------------------------------------
 // FMassExecutionContext
@@ -173,7 +172,7 @@ void FMassExecutionContext::PopQuery(const FMassEntityQuery& InQuery)
 
 FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterator()
 {
-	if (!ensureMsgf(QueriesStack.Num(), TEXT("Attempting to create an Entity Iterator when no entity query is being executed.")))
+	if (!testableEnsureMsgf(QueriesStack.Num(), TEXT("Attempting to create an Entity Iterator when no entity query is being executed.")))
 	{
 		return FEntityIterator(*this);
 	}
