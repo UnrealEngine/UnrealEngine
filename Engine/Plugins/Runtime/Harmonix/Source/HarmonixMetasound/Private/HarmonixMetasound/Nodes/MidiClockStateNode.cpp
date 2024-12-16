@@ -215,12 +215,12 @@ namespace HarmonixMetasound
 		const int32 NextTick = MidiClockInPin->GetNextMidiTickToProcess();
 
 		bool HasTempoSpeedOrTimeSigChange = false;
-		if (MidiClockInPin->HasTempoChangesInBlock())
+		if (MidiClockInPin->GetTempoAtEndOfBlock() != *CurrentTempoOutPin)
 		{
 			HasTempoSpeedOrTimeSigChange = true;
 			*CurrentTempoOutPin = FMath::Max(kTinyTempoSpeed, MidiClockInPin->GetTempoAtEndOfBlock());
 		}
-		if (MidiClockInPin->HasSpeedChangesInBlock())
+		if (MidiClockInPin->GetSpeedAtEndOfBlock() != *CurrentSpeedOutPin)
 		{
 			HasTempoSpeedOrTimeSigChange = true;
 			*CurrentSpeedOutPin = FMath::Max(kTinyTempoSpeed, MidiClockInPin->GetSpeedAtEndOfBlock());
