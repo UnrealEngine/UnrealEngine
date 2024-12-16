@@ -71,6 +71,13 @@ void UPixelStreaming2Peer::BeginPlay()
 	Super::BeginPlay();
 }
 
+void UPixelStreaming2Peer::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	SoundGenerator = nullptr;
+}
+
 void UPixelStreaming2Peer::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Disconnect(FString(TEXT("UPixelStreaming2Peer::EndPlay called with reason: ")) + StaticEnum<EEndPlayReason::Type>()->GetNameStringByValue(EndPlayReason));
@@ -237,7 +244,7 @@ void UPixelStreaming2Peer::OnEndGenerate()
 void UPixelStreaming2Peer::ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames)
 {
 	// Sound generator has not been initialized yet.
-	if (SoundGenerator->GetSampleRate() == 0 || GetAudioComponent() == nullptr)
+	if (!SoundGenerator || SoundGenerator->GetSampleRate() == 0 || GetAudioComponent() == nullptr)
 	{
 		return;
 	}
@@ -268,8 +275,11 @@ void UPixelStreaming2Peer::OnConsumerAdded()
 
 void UPixelStreaming2Peer::OnConsumerRemoved()
 {
-	SoundGenerator->bShouldGenerateAudio = false;
-	SoundGenerator->EmptyBuffers();
+	if (SoundGenerator)
+	{
+		SoundGenerator->bShouldGenerateAudio = false;
+		SoundGenerator->EmptyBuffers();
+	}
 }
 
 void UPixelStreaming2Peer::OnSessionStateUpdate(const EpicRtcSessionState StateUpdate)

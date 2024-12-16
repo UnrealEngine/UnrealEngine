@@ -47,6 +47,7 @@ void UPixelStreaming2AudioComponent::BeginDestroy()
 {
 	Super::BeginDestroy();
 	Reset();
+	SoundGenerator = nullptr;
 }
 
 bool UPixelStreaming2AudioComponent::ListenTo(FString PlayerToListenTo)
@@ -114,13 +115,16 @@ void UPixelStreaming2AudioComponent::Reset()
 {
 	PlayerToHear = FString();
 	StreamerToHear = FString();
-	SoundGenerator->bShouldGenerateAudio = false;
+	if (SoundGenerator)
+	{
+		SoundGenerator->bShouldGenerateAudio = false;
+		SoundGenerator->EmptyBuffers();
+	}
 	if (AudioSink)
 	{
 		AudioSink->RemoveAudioConsumer(this);
 	}
 	AudioSink = nullptr;
-	SoundGenerator->EmptyBuffers();
 }
 
 bool UPixelStreaming2AudioComponent::IsListeningToPlayer()
@@ -136,7 +140,7 @@ bool UPixelStreaming2AudioComponent::WillListenToAnyPlayer()
 void UPixelStreaming2AudioComponent::ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames)
 {
 	// Sound generator has not been initialized yet.
-	if (SoundGenerator->GetSampleRate() == 0 || GetAudioComponent() == nullptr)
+	if (!SoundGenerator || SoundGenerator->GetSampleRate() == 0 || GetAudioComponent() == nullptr)
 	{
 		return;
 	}

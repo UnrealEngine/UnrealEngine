@@ -32,6 +32,7 @@ class UPixelStreaming2Peer : public USynthComponent, public IPixelStreaming2Audi
 protected:
 	// UObject overrides
 	virtual void BeginPlay() override;
+	virtual void BeginDestroy() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	// USynthComponent overrides
