@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
 #include "Delegates/IDelegateInstance.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/MallocLeakDetection.h"
 #include "HAL/ThreadSingleton.h"
 #include "Internationalization/TextCache.h"
@@ -3097,4 +3098,18 @@ TEST_CASE("UECore.PackageName")
 		FPackagePath Path = FPackagePath::FromLocalPath(FString("/Fake/Package/Path.lol"));
 		REQUIRE(FPackageName::EPackageLocationFilter::None == FPackageName::DoesPackageExistEx(Path, FPackageName::EPackageLocationFilter::IoDispatcher));
 	});
+}
+
+TEST_CASE("UECore.ConsoleManager")
+{
+	IConsoleManager& Manager = IConsoleManager::Get();
+	float Thing = 42.0f;
+	IConsoleVariable* const Variable = Manager.RegisterConsoleVariableRef(TEXT("WOWWEE"), Thing, TEXT("Halp!"));
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		Variable->Set(13.0f);
+	});
+
+	REQUIRE(Thing == 13.0f);
 }
