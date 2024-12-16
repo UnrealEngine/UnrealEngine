@@ -182,6 +182,10 @@ public:
 		UE_AUTORTFM_ONCOMMIT(this)
 		{
 			AtomicallySetFlags(RF_MirroredGarbage);
+
+			// If we explicitly marked the object as garbage, remove the async flag so it's visible to the GC
+			AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+
 			GUObjectArray.IndexToObject(InternalIndex)->SetGarbage();
 		};
 	}
