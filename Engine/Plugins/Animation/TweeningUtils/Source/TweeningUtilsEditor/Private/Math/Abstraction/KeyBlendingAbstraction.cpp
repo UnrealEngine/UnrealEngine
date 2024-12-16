@@ -1,0 +1,150 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Math/Abstraction/KeyBlendingAbstraction.h"
+
+#include "Containers/UnrealString.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/Text.h"
+#include "Math/Color.h"
+#include "Math/KeyBlendInfo.h"
+#include "Math/KeyBlendingFunctions.h"
+#include "Styling/SlateBrush.h"
+#include "Templates/SharedPointer.h"
+#include "TweeningUtilsCommands.h"
+#include "TweeningUtilsStyle.h"
+
+#define LOCTEXT_NAMESPACE "FStaticBlendFunctionData"
+
+namespace UE::TweeningUtilsEditor
+{
+struct FStaticBlendFunctionData
+{
+	using FBlendFunctionPtr = double(*)(const FKeyBlendInfo& InBlendInfo);
+	
+	const EBlendFunction Type;
+	const FBlendFunctionPtr EvaluationFunctionPtr;
+	const TWeakPtr<FUICommandInfo> Command; // Don't keep the command in a strong pointer case FTweeningUtilsCommands singleton gets destroyed
+	const FText Label;
+	const FText Abbreviation;
+	const FText Description;
+	const FString StyleBaseName;
+	
+	FStaticBlendFunctionData(
+		EBlendFunction InType,
+		FBlendFunctionPtr InEvaluationFunctionPtr,
+		TSharedPtr<FUICommandInfo> InCommand,
+		FText InLabel,
+		FText InAbbreviation,
+		FText InDescription
+		)
+		: Type(InType)
+		, EvaluationFunctionPtr(InEvaluationFunctionPtr)
+		, Command(MoveTemp(InCommand))
+		, Label(MoveTemp(InLabel))
+		, Abbreviation(MoveTemp(InAbbreviation))
+		, Description(MoveTemp(InDescription))
+		, StyleBaseName(FString::Printf(TEXT("TweeningUtils.%s"), InCommand ? *InCommand->GetCommandName().ToString() : TEXT("")))
+	{
+		check(InCommand.IsValid());
+	}
+	
+	const FSlateBrush* GetUntintedIconForTweenFunction() const
+	{
+		const FString StyleString = StyleBaseName + TEXT(".Icon");
+		return FTweeningUtilsStyle::Get().GetBrush(*StyleString);
+	}
+
+	FLinearColor GetTintColorForTweenFunction() const
+	{
+		const FString StyleString = StyleBaseName + TEXT(".Color");
+		return FTweeningUtilsStyle::Get().GetColor(*StyleString);
+	}
+};
+
+static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
+{
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 6, "Extend this array");
+	constexpr int32 Num = static_cast<int32>(EBlendFunction::Num);
+	static FStaticBlendFunctionData Data[Num] =
+	{
+		FStaticBlendFunctionData(
+			EBlendFunction::ControlsToTween, &Blend_ControlsToTween, FTweeningUtilsCommands::Get().SetControlsToTween,
+			LOCTEXT("ControlsToTween.Label", "Tween"),
+			LOCTEXT("ControlsToTween.Abbreviation", "TW"),
+			LOCTEXT("ControlsToTween.Description", "Interpolates between the previous and next keys")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::PushPull, &Blend_PushPull, FTweeningUtilsCommands::Get().SetTweenPushPull,
+			LOCTEXT("PushPull.Label", "Push / Pull"),
+			LOCTEXT("PushPull.Abbreviation", "PP"),
+			LOCTEXT("PushPull.Description", "Push or pull the values to the interpolation between the previous and next keys")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendNeighbor, &Blend_Neighbor, FTweeningUtilsCommands::Get().SetTweenBlendNeighbor,
+			LOCTEXT("BlendNeighbor.Label", "Blend Neighbor"),
+			LOCTEXT("BlendNeighbour.Abbreviation", "BN"),
+			LOCTEXT("BlendNeighbour.Description", "Blend to the next or previous values for selected keys.")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendRelative, &Blend_Relative, FTweeningUtilsCommands::Get().SetTweenBlendRelative,
+			LOCTEXT("BlendRelative.Label", "Blend Relative"),
+			LOCTEXT("BlendRelative.Abbreviation", "BR"),
+			LOCTEXT("BlendRelative.Description", "Blend relative to the next or previous value for selected keys")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendEase, &Blend_Ease, FTweeningUtilsCommands::Get().SetTweenBlendEase,
+			LOCTEXT("BlendEase.Label", "Blend Ease"),
+			LOCTEXT("BlendEase.Abbreviation", "BE"),
+			LOCTEXT("BlendEase.Description", "Blend with an ease falloff to the next or previous value for selected keys")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::SmoothRough, &Blend_SmoothRough, FTweeningUtilsCommands::Get().SetTweenSmoothRough,
+			LOCTEXT("SmoothRough.Label", "Smooth Rough"),
+			LOCTEXT("SmoothRough.Abbreviation", "SR"),
+			LOCTEXT("SmoothRough.Description", "Make selected keys smooth or rough")
+		)
+	};
+
+	const int32 Index = static_cast<int32>(InFunction);
+	return Data[Index];
+}
+	
+double EvaluateBlend(EBlendFunction InFunction, const FKeyBlendInfo& InBlendInfo)
+{
+	return GetFunctionData(InFunction).EvaluationFunctionPtr(InBlendInfo);
+}
+
+TSharedPtr<FUICommandInfo> GetCommandForBlendFunction(EBlendFunction InFunction)
+{
+	const TSharedPtr<FUICommandInfo> Command = GetFunctionData(InFunction).Command.Pin();
+	ensure(Command);
+	return Command;
+}
+
+const FSlateBrush* GetUntintedIconForTweenFunction(EBlendFunction InFunction)
+{
+	return GetFunctionData(InFunction).GetUntintedIconForTweenFunction();
+}
+
+FLinearColor GetTintColorForTweenFunction(EBlendFunction InFunction)
+{
+	return GetFunctionData(InFunction).GetTintColorForTweenFunction();
+}
+	
+FText GetLabelForBlendFunction(EBlendFunction InFunction)
+{
+	return GetFunctionData(InFunction).Label;
+}
+
+FText GetAbbreviationForBlendFunction(EBlendFunction InFunction)
+{
+	return GetFunctionData(InFunction).Abbreviation;
+}
+
+FText GetDescriptionForBlendFunction(EBlendFunction InFunction)
+{
+	return GetFunctionData(InFunction).Description;
+}
+}
+
+#undef LOCTEXT_NAMESPACE

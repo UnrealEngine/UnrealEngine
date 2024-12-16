@@ -1,0 +1,43 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+
+namespace UE::TweeningUtilsEditor
+{
+class FTweenModel;
+enum class ETweenScaleMode : uint8;
+	
+/**
+ * It bridges the STweenSlider, which acts as the view, and the model, FTweenModel, by interchanging data between them.
+ * Acts as view in a Model-View-Controller architecture.
+ */
+class TWEENINGUTILSEDITOR_API STweenView : public SCompoundWidget
+{
+public:
+
+	SLATE_BEGIN_ARGS(STweenView) {}
+		/** The icon to place in the slider button. */
+		SLATE_ATTRIBUTE(const FSlateBrush*, SliderIcon)
+		/** The main color. It tints the slider button and the points. */
+		SLATE_ATTRIBUTE(FLinearColor, SliderColor)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<FTweenModel>& InTweenModel);
+
+private:
+
+	/** The model that these controls are driving */
+	TSharedPtr<FTweenModel> TweenModel;
+	
+	ETweenScaleMode GetBarRenderMode() const;
+	
+	void OnDragStarted();
+	void OnDragEnded();
+	void OnDragValueUpdated(float Value);
+	void OnPointPicked(float Value);
+	float MapSliderValueToBlendValue(float Value);
+};
+}

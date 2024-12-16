@@ -11,10 +11,13 @@ public class TweeningUtilsEditor : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core", 
+			"CoreUObject",
 			"CurveEditor",
+			"Engine",
 			"InputCore",
 			"SlateCore",
-			"Slate"
+			"Slate",
+			"UnrealEd"
 		});
 		
 		PrivateDependencyModuleNames.AddRange(new string[]
