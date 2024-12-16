@@ -45,7 +45,7 @@ public:
 		OutOfDate = -1,
 		SurfaceLost = -2,
 	};
-	EStatus Present(FVulkanQueue* GfxQueue, FVulkanQueue* PresentQueue, VulkanRHI::FSemaphore* BackBufferRenderingDoneSemaphore);
+	EStatus Present(FVulkanQueue* PresentQueue, VulkanRHI::FSemaphore* BackBufferRenderingDoneSemaphore);
 
 	void RenderThreadPacing();
 	inline int8 DoesLockToVsync() { return LockToVsync; }
