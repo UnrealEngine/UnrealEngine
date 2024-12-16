@@ -173,7 +173,7 @@ FD3D12WorkGraphPipelineState::FD3D12WorkGraphPipelineState(FD3D12Device* Device,
 			CD3DX12_DXIL_LIBRARY_SUBOBJECT* LibrarySubobject = StateObjectDesc.CreateSubobject<CD3DX12_DXIL_LIBRARY_SUBOBJECT>();
 			CD3DX12_SHADER_BYTECODE ByteCode(D3D12Shader->Code.GetData(), D3D12Shader->Code.Num());
 			LibrarySubobject->SetDXILLibrary(&ByteCode);
-			LibrarySubobject->DefineExport(*PixelShaderName, TEXT("HWRasterizePS")); // todo: Store EntryPoint in pixel shader and use that. Using hard coded value for only use case here!
+			LibrarySubobject->DefineExport(*PixelShaderName, *D3D12Shader->EntryPoint);
 
 			CD3DX12_SUBOBJECT_TO_EXPORTS_ASSOCIATION_SUBOBJECT* ExportAssociationSubobject = StateObjectDesc.CreateSubobject<CD3DX12_SUBOBJECT_TO_EXPORTS_ASSOCIATION_SUBOBJECT>();
 			ExportAssociationSubobject->SetSubobjectToAssociate(*LocalRootSignatureSubobject);

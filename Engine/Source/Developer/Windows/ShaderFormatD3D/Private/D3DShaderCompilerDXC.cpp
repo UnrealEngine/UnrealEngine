@@ -1228,12 +1228,7 @@ bool CompileAndProcessD3DShaderDXC(
 			}
 			auto PostSRTWriterCallback = [&](FMemoryWriter& Ar)
 			{
-				if (bIsWorkGraphShader)
-				{
-					FString EntryPoint = Input.EntryPointName;
-					Ar << EntryPoint;
-				}
-				else if (bIsRayTracingShader)
+				if (bIsRayTracingShader)
 				{
 					Ar << RayEntryPoint;
 					Ar << RayAnyHitEntryPoint;
@@ -1294,6 +1289,16 @@ bool CompileAndProcessD3DShaderDXC(
 				{
 					uint8 IsSM6 = 1;
 					ShaderCode.AddOptionalData(EShaderOptionalDataKey::ShaderModel6, &IsSM6, 1);
+				}
+
+				// Store EntryPointName for possible use in work graph state object creation.
+				if (bIsWorkGraphShader || Input.Target.GetFrequency() == SF_Pixel)
+				{
+					TArray<uint8> NameData;
+					FMemoryWriter NameWriter(NameData);
+					FString Name = Input.EntryPointName;
+					NameWriter << Name;
+					ShaderCode.AddOptionalData(EShaderOptionalDataKey::EntryPoint, NameData.GetData(), NameData.Num());
 				}
 			};
 

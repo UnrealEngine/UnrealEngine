@@ -7,6 +7,23 @@
 #include "D3D12RHIPrivate.h"
 #include "RHICoreShader.h"
 
+// We don't store EntryPoint name in all shader types to avoid memory bloat.
+// Use template specialization to define which shader types need this.
+template <typename TShaderType>
+constexpr bool CanReadEntryPoint(const TShaderType& InShader) { return false; }
+template <typename TShaderType>
+static void ReadEntryPoint(FBufferReader& InReader, TShaderType& OutShader) {}
+
+// Work graph shaders need to store EntryPoint for state object linking.
+constexpr bool CanReadEntryPoint(const FD3D12WorkGraphShader& InShader) { return true; }
+static void ReadEntryPoint(FBufferReader& InReader, FD3D12WorkGraphShader& OutShader) { InReader << OutShader.EntryPoint; }
+
+// Pixels shaders need to store EntryPoint whenever work graphs are supported because they can be used in work graph graphics nodes.
+#if D3D12_RHI_WORKGRAPHS_GRAPHICS
+constexpr bool CanReadEntryPoint(const FD3D12PixelShader& InShader) { return true; }
+static void ReadEntryPoint(FBufferReader& InReader, FD3D12PixelShader& OutShader) { InReader << OutShader.EntryPoint; }
+#endif
+
 template <typename TShaderType>
 static inline bool ReadShaderOptionalData(FShaderCodeReader& InShaderCode, TShaderType& OutShader)
 {
@@ -59,6 +76,17 @@ static inline bool ReadShaderOptionalData(FShaderCodeReader& InShaderCode, TShad
 		check(ShaderBindingLayoutSize == sizeof(OutShader.ShaderBindingLayoutHash));
 		FBufferReader Ar((void*)ShaderBindingLayoutData, ShaderBindingLayoutSize, false);
 		Ar << OutShader.ShaderBindingLayoutHash;
+	}
+
+	if (CanReadEntryPoint(OutShader))
+	{
+		int32 NameSize = 0;
+		uint8 const* NameData = InShaderCode.FindOptionalDataAndSize(EShaderOptionalDataKey::EntryPoint, NameSize);
+		if (NameData && NameSize > 0)
+		{
+			FBufferReader Reader((void*)NameData, NameSize, false);
+			ReadEntryPoint(Reader, OutShader);
+		}
 	}
 
 	UE::RHICore::SetupShaderCodeValidationData(&OutShader, InShaderCode);
@@ -200,13 +228,7 @@ FComputeShaderRHIRef FD3D12DynamicRHI::RHICreateComputeShader(TArrayView<const u
 
 FWorkGraphShaderRHIRef FD3D12DynamicRHI::RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
 {
-	auto CustomSerialization = [](FMemoryReaderView& Ar, FD3D12WorkGraphShader* Shader, int32& Offset)
-	{
-		Ar << Shader->EntryPoint;
-		Offset = Ar.Tell();
-	};
-
-	FD3D12WorkGraphShader* Shader = InitStandardShaderWithCustomSerialization(new FD3D12WorkGraphShader(ShaderFrequency), Code, CustomSerialization);
+	FD3D12WorkGraphShader* Shader = InitStandardShader(new FD3D12WorkGraphShader(ShaderFrequency), Code);
 	if (Shader)
 	{
 		Shader->RootSignature = GetAdapter().GetRootSignature(Shader);

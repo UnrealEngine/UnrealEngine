@@ -749,6 +749,7 @@ enum class EShaderOptionalDataKey : uint8
 	Validation           = uint8('V'),
 	VendorExtension      = uint8('v'),
 	ShaderBindingLayout  = uint8('s'),
+	EntryPoint           = uint8('e'),
 };
 
 enum class EShaderResourceUsageFlags : uint8

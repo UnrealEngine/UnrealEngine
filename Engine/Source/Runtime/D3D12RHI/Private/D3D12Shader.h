@@ -148,6 +148,10 @@ class FD3D12PixelShader : public FRHIPixelShader, public FD3D12ShaderData
 {
 public:
 	enum { StaticFrequency = SF_Pixel };
+
+#if D3D12_RHI_WORKGRAPHS_GRAPHICS
+	FString EntryPoint;
+#endif
 };
 
 class FD3D12ComputeShader : public FRHIComputeShader, public FD3D12ShaderData
