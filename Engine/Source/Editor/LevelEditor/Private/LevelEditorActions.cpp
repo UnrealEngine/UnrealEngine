@@ -3104,19 +3104,27 @@ void FLevelEditorActionCallbacks::CopyActorFilePathtoClipboard_Clicked()
 			Result.Append(LINE_TERMINATOR);
 		}
 
-		const UPackage* Package = Actor->GetPackage();
-		const FString LocalFullPath(Package->GetLoadedPath().GetLocalFullPath());
+		const UPackage* SceneOutlinerPackage = Actor->GetSceneOutlinerTopParentPackage();
+		const FString LocalFullPath(SceneOutlinerPackage->GetLoadedPath().GetLocalFullPath());
+
 		if (SelectedActors.Num() > 1)
 		{
-			const FString& ActorLabel = Actor->GetActorLabel(false);
-			if (ActorLabel.Len())
+			const UPackage* ActorPackage = Actor->GetPackage();
+
+			// If the packages differ, it's probably an actor proxy, so we can't rely on the actor's name
+			if (SceneOutlinerPackage == ActorPackage)
 			{
-				Result.Append(ActorLabel);
+				const FString& ActorLabel = Actor->GetActorLabel(false);
+				if (ActorLabel.Len())
+				{
+					Result.Append(ActorLabel);
+				}
+				Result.Append(TEXT("("));
+				Result.Append(Actor->GetName());
+				Result.Append(TEXT("): "));
 			}
-			Result.Append(TEXT("("));
-			Result.Append(Actor->GetName());
-			Result.Append(TEXT("): "));
 		}
+
 		Result.Append(FPaths::ConvertRelativePathToFull(LocalFullPath));
 	}
 

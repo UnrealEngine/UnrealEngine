@@ -2657,7 +2657,14 @@ public:
 	ENGINE_API virtual AActor* GetSceneOutlinerParent() const;
 
 	/** Returns the actor package that should be used in the scene outliner */
+	UE_DEPRECATED(5.6, "Please use GetSceneOutlinerItemPackage or GetSceneOutlinerTopParentPackage instead.")
 	ENGINE_API virtual UPackage* GetSceneOutlinerPackage() const;
+
+	/** Returns the actor item package that should be used in the scene outliner */
+	ENGINE_API virtual UPackage* GetSceneOutlinerItemPackage() const;
+
+	/** Returns the actor top parent package that should be used in the scene outliner */
+	ENGINE_API virtual UPackage* GetSceneOutlinerTopParentPackage() const;
 
 	/** Called before editor copy, true allow export */
 	virtual bool ShouldExport() { return true; }

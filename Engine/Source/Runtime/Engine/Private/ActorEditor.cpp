@@ -1078,7 +1078,19 @@ AActor* AActor::GetSceneOutlinerParent() const
 	return GetAttachParentActor();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UPackage* AActor::GetSceneOutlinerPackage() const
+{
+	return GetSceneOutlinerItemPackage();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UPackage* AActor::GetSceneOutlinerItemPackage() const
+{
+	return GetExternalPackage();
+}
+
+UPackage* AActor::GetSceneOutlinerTopParentPackage() const
 {
 	return GetExternalPackage();
 }
