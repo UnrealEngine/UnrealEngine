@@ -26,7 +26,8 @@ public class CurveEditorTools : ModuleRules
 				"CoreUObject",
 				"AudioMixer",
 				"SignalProcessing",
-				"EditorStyle",
+				"EditorStyle", 
+				"TweeningUtilsEditor",
 			}
 		);
 	}

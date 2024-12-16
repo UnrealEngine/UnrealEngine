@@ -3,7 +3,8 @@
 #include "Modules/ModuleManager.h"
 #include "Framework/Commands/UICommandList.h"
 #include "ICurveEditorModule.h"
-#include "CurveEditorFocusExtension.h"
+#include "Extensions/CurveEditorFocusExtension.h"
+#include "Extensions/TweenEditorExtension.h"
 #include "CurveEditorToolCommands.h"
 #include "Tools/CurveEditorTransformTool.h"
 #include "Tools/CurveEditorRetimeTool.h"
@@ -22,6 +23,7 @@ class FCurveEditorToolsModule : public IModuleInterface, public TSharedFromThis<
 
 private:
 	static TSharedRef<ICurveEditorExtension> CreateFocusExtension(TWeakPtr<FCurveEditor> InCurveEditor);
+	static TSharedRef<ICurveEditorExtension> CreateTweenExtension(TWeakPtr<FCurveEditor> InCurveEditor);
 	static TUniquePtr<ICurveEditorToolExtension> CreateTransformToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
 	static TUniquePtr<ICurveEditorToolExtension> CreateRetimeToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
 	static TUniquePtr<ICurveEditorToolExtension> CreateMultiScaleToolExtension(TWeakPtr<FCurveEditor> InCurveEditor);
@@ -33,6 +35,8 @@ protected:
 
 private:
 	FDelegateHandle FocusExtensionsHandle;
+	FDelegateHandle TweenExtensionHandle;
+	
 	FDelegateHandle TransformToolHandle;
 	FDelegateHandle RetimeToolHandle;
 	FDelegateHandle MultiScaleToolHandle;
@@ -49,13 +53,13 @@ void FCurveEditorToolsModule::StartupModule()
 
 	// Register Editor Extensions
 	FocusExtensionsHandle = CurveEditorModule.RegisterEditorExtension(FOnCreateCurveEditorExtension::CreateStatic(&FCurveEditorToolsModule::CreateFocusExtension));
+	TweenExtensionHandle = CurveEditorModule.RegisterEditorExtension(FOnCreateCurveEditorExtension::CreateStatic(&FCurveEditorToolsModule::CreateTweenExtension));
 
 	// Register Tool Extensions
 	TransformToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateTransformToolExtension));
 	RetimeToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateRetimeToolExtension));
 	MultiScaleToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateMultiScaleToolExtension));
 	LatticeToolHandle = CurveEditorModule.RegisterToolExtension(FOnCreateCurveEditorToolExtension::CreateStatic(&FCurveEditorToolsModule::CreateLatticeToolExtensions));
-	
 
 	auto ToolbarExtender = ICurveEditorModule::FCurveEditorMenuExtender::CreateRaw(this, &FCurveEditorToolsModule::ExtendCurveEditorToolbarMenu);
 	auto& MenuExtenders = CurveEditorModule.GetAllToolBarMenuExtenders();
@@ -100,6 +104,7 @@ void FCurveEditorToolsModule::ShutdownModule()
 
 	// Unregister Editor Extensions
 	CurveEditorModule.UnregisterEditorExtension(FocusExtensionsHandle);
+	CurveEditorModule.UnregisterEditorExtension(TweenExtensionHandle);
 
 	// Unregister Tool Extensions
 	CurveEditorModule.UnregisterToolExtension(TransformToolHandle);
@@ -113,6 +118,11 @@ void FCurveEditorToolsModule::ShutdownModule()
 TSharedRef<ICurveEditorExtension> FCurveEditorToolsModule::CreateFocusExtension(TWeakPtr<FCurveEditor> InCurveEditor) 
 {
 	return MakeShared<FCurveEditorFocusExtension>(InCurveEditor);
+}
+
+TSharedRef<ICurveEditorExtension> FCurveEditorToolsModule::CreateTweenExtension(TWeakPtr<FCurveEditor> InCurveEditor)
+{
+	return MakeShared<UE::CurveEditor::FTweenEditorExtension>(InCurveEditor);
 }
 
 TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateTransformToolExtension(TWeakPtr<FCurveEditor> InCurveEditor)
