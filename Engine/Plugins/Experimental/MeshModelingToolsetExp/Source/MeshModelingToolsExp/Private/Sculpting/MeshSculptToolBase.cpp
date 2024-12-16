@@ -16,6 +16,7 @@
 #include "Generators/SphereGenerator.h"
 
 #include "ModelingToolTargetUtil.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshSculptToolBase)
 
@@ -152,6 +153,55 @@ void UMeshSculptToolBase::Setup()
 		[this](bool bOn) { UpdateTwoSidedSetting(bOn); });
 	ViewProperties->WatchProperty(ViewProperties->Image,
 		[this](UTexture2D* NewImage) { UpdateImageSetting(NewImage); });
+	
+	// add input behavior to click-drag while holding hotkey to adjust brush size and strength
+    {
+        BrushEditBehavior = NewObject<ULocalTwoAxisPropertyEditInputBehavior>(this);
+		
+        BrushEditBehavior->HorizontalProperty.GetValueFunc = [this]()
+        {
+        	if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+        	{
+        		return BrushProperties->BrushSize.AdaptiveSize;
+        	}
+            else
+            {
+                return BrushProperties->BrushSize.WorldRadius;
+            }
+        };
+        BrushEditBehavior->HorizontalProperty.SetValueFunc = [this](float NewValue)
+        {
+        	if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+        	{
+        		BrushProperties->BrushSize.AdaptiveSize = FMath::Clamp(NewValue, 0.f, 1.f);
+        	}
+        	else
+        	{
+        		BrushProperties->BrushSize.WorldRadius = FMath::Max(NewValue, 0.01f);
+        	}
+        	
+#if WITH_EDITOR
+        	FPropertyChangedEvent PropertyChangedEvent(USculptBrushProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USculptBrushProperties, BrushSize)));
+        	BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+        };
+		BrushEditBehavior->HorizontalProperty.MutateDeltaFunc = [this](float Delta)
+		{
+			// Scale delta if brush size is in world units.
+			return Delta * (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::World ? (CameraState.Position - LastBrushFrameWorld.Origin).Length() : 1.f);
+		};
+		BrushEditBehavior->HorizontalProperty.Name = LOCTEXT("BrushRadius", "Radius");
+		BrushEditBehavior->HorizontalProperty.bEnabled = true;
+    	
+        BrushEditBehavior->OnDragUpdated.AddWeakLambda(this, [this]()
+        {
+        	CalculateBrushRadius();
+        	NotifyOfPropertyChangeByTool(BrushProperties);
+        });
+        
+        BrushEditBehavior->Initialize();
+        AddInputBehavior(BrushEditBehavior.Get());
+    }
 }
 
 

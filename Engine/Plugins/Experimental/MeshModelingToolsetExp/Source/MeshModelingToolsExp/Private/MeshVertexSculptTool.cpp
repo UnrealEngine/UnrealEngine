@@ -21,6 +21,7 @@
 
 #include "BaseGizmos/BrushStampIndicator.h"
 #include "PreviewMesh.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 #include "Generators/RectangleMeshGenerator.h"
 
 #include "Changes/MeshVertexChange.h"
@@ -1283,6 +1284,16 @@ void UMeshVertexSculptTool::Render(IToolsContextRenderAPI* RenderAPI)
 }
 
 
+void UMeshVertexSculptTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
+{
+	Super::DrawHUD(Canvas, RenderAPI);
+	if (BrushEditBehavior.IsValid())
+	{
+		BrushEditBehavior->DrawHUD(Canvas, RenderAPI);	
+	}
+}
+
+
 void UMeshVertexSculptTool::OnTick(float DeltaTime)
 {
 	UMeshSculptToolBase::OnTick(DeltaTime);
@@ -1696,6 +1707,27 @@ void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 
 	SetActivePrimaryBrushType(BrushID);
 
+	if (BrushEditBehavior.IsValid())
+	{
+		// todo: Handle Kelvinlet brush props better. At the moment we are just disabling strength editing for Kelvinlet brush ops.
+		auto PropertySetSupportsStrength = [this]()
+		{
+			return PrimaryBrushOp->PropertySet.IsValid() && Cast<UBaseKelvinletBrushOpProps>(PrimaryBrushOp->PropertySet.Get()) == nullptr;
+		};
+	
+		if (PropertySetSupportsStrength())
+		{
+			BrushEditBehavior->VerticalProperty.Name = LOCTEXT("BrushStrength", "Strength");
+            BrushEditBehavior->VerticalProperty.GetValueFunc = [this](){ return PrimaryBrushOp->PropertySet->GetStrength(); };
+            BrushEditBehavior->VerticalProperty.SetValueFunc = [this](float NewValue){ PrimaryBrushOp->PropertySet->SetStrength(FMath::Clamp(NewValue, 0.f, 1.f)); };
+            BrushEditBehavior->VerticalProperty.bEnabled = true;
+		}
+		else
+		{
+			BrushEditBehavior->VerticalProperty.bEnabled = false;
+		}
+	}
+	
 	if (ensure(SculptProperties))
 	{
 		SculptProperties->bCanFreezeTarget = 

@@ -9,6 +9,8 @@
 #include "BaseBrushTool.generated.h"
 
 class UBrushStampIndicator;
+class ULocalTwoAxisPropertyEditInputBehavior;
+
 /**
  * Standard properties for a Brush-type Tool
  */
@@ -82,7 +84,7 @@ struct FBrushStampData
  * vertical and horizontal directions respectively.
  */
 UCLASS()
-class UBrushAdjusterInputBehavior : public UAnyButtonInputBehavior
+class UE_DEPRECATED(5.5, "UBrushAdjusterInputBehavior is deprecated, use UTwoAxisPropertyEditInputBehavior instead.") UBrushAdjusterInputBehavior : public UAnyButtonInputBehavior
 {
 	GENERATED_BODY()
 
@@ -242,7 +244,12 @@ protected:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ShutdownBrushStampIndicator();
 
 	// adjusts size and strength properties while holding hotkey during click/drag
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.5, "BrushAdjusterBehavior is deprecated, use BrushEditBehavior instead.")
 	TWeakObjectPtr<UBrushAdjusterInputBehavior> BrushAdjusterBehavior;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	TWeakObjectPtr<ULocalTwoAxisPropertyEditInputBehavior> BrushEditBehavior;
 
 private:
 	

@@ -9,7 +9,7 @@
 #include "InteractiveGizmoManager.h"
 #include "InteractiveTool.h"
 #include "GenericPlatform/GenericPlatformApplicationMisc.h"
-#include "BaseBehaviors/ClickDragBehavior.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 #include "BaseGizmos/BrushStampIndicator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BaseBrushTool)
@@ -225,39 +225,71 @@ void UBaseBrushTool::Setup()
 	// add input behavior to click-drag while holding hotkey to adjust brush size and strength
 	if (SupportsBrushAdjustmentInput())
 	{
-		BrushAdjusterBehavior = NewObject<UBrushAdjusterInputBehavior>(this);
-		BrushAdjusterBehavior->Initialize(this);
-		AddInputBehavior(BrushAdjusterBehavior.Get());
-
-		ULocalClickDragInputBehavior* BrushAdjusterClickDragBehavior = NewObject<ULocalClickDragInputBehavior>(this);
-		BrushAdjusterClickDragBehavior->Initialize();
-		BrushAdjusterClickDragBehavior->SetDefaultPriority(FInputCapturePriority().MakeHigher());
-		BrushAdjusterClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState&)
+		BrushEditBehavior = NewObject<ULocalTwoAxisPropertyEditInputBehavior>(this);
+		
+		BrushEditBehavior->HorizontalProperty.GetValueFunc = [this]()
 		{
-			return BrushAdjusterBehavior.IsValid() ? BrushAdjusterBehavior->IsBrushBeingAdjusted() : false;
-		};
-		BrushAdjusterClickDragBehavior->CanBeginClickDragFunc = [](const FInputDeviceRay&)
-		{
-			// fake screen hit
-			return FInputRayHit(0.f);
-		};
-		BrushAdjusterClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& PressPos)
-		{
-			if (BrushAdjusterBehavior.IsValid())
+			if (BrushProperties->bSpecifyRadius)
 			{
-				BrushAdjusterBehavior->OnDragStart(PressPos.ScreenPosition);
+				return BrushProperties->BrushRadius;
+			}
+			else
+			{
+				return BrushProperties->BrushSize;
 			}
 		};
-		BrushAdjusterClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& DragPos)
+		BrushEditBehavior->HorizontalProperty.SetValueFunc = [this](float NewValue)
 		{
-			if (BrushAdjusterBehavior.IsValid())
+			if (BrushProperties->bSpecifyRadius)
 			{
-				BrushAdjusterBehavior->OnDragUpdate(DragPos.ScreenPosition);
-				RecalculateBrushRadius();
-				NotifyOfPropertyChangeByTool(BrushProperties);
+				BrushProperties->BrushRadius = FMath::Max(NewValue, 0.01f);
+#if WITH_EDITOR
+				FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushRadius)));
+				BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+			}
+			else
+			{
+				BrushProperties->BrushSize = FMath::Clamp(NewValue, 0.f, 1.f);
+#if WITH_EDITOR
+				FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushSize)));
+				BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
 			}
 		};
-		AddInputBehavior(BrushAdjusterClickDragBehavior);
+		BrushEditBehavior->HorizontalProperty.MutateDeltaFunc = [this](float Delta)
+		{
+			// Scale delta if brush size is in world units.
+			return Delta * (BrushProperties->bSpecifyRadius ? LastBrushStamp.HitResult.Distance : 1.f);
+		};
+		BrushEditBehavior->HorizontalProperty.Name = LOCTEXT("BrushRadius", "Radius");
+		BrushEditBehavior->HorizontalProperty.EditRate = 0.001f;
+		BrushEditBehavior->HorizontalProperty.bEnabled = true;
+		
+		BrushEditBehavior->VerticalProperty.GetValueFunc = [this]()
+		{
+			return BrushProperties->BrushStrength;
+		};
+		BrushEditBehavior->VerticalProperty.SetValueFunc = [this](float NewValue)
+		{
+			BrushProperties->BrushStrength = FMath::Min(1.0f,FMath::Max(NewValue, 0.f));
+#if WITH_EDITOR
+			FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushStrength)));
+			BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+		};
+		BrushEditBehavior->VerticalProperty.Name = LOCTEXT("BrushStrength", "Strength");
+		BrushEditBehavior->VerticalProperty.EditRate = 0.005f;
+		BrushEditBehavior->VerticalProperty.bEnabled = true;
+		
+		BrushEditBehavior->OnDragUpdated.AddWeakLambda(this, [this]()
+		{
+			RecalculateBrushRadius();
+			NotifyOfPropertyChangeByTool(BrushProperties);
+		});
+		
+		BrushEditBehavior->Initialize();
+		AddInputBehavior(BrushEditBehavior.Get());
 	}
 }
 
@@ -476,16 +508,16 @@ void UBaseBrushTool::OnCancelDrag()
 
 bool UBaseBrushTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
-	if (BrushAdjusterBehavior.IsValid())
+	if (BrushEditBehavior.IsValid())
 	{
-		if (BrushAdjusterBehavior->IsBrushBeingAdjusted())
+		if (BrushEditBehavior->IsEditing())
 		{
 			return true;
 		}
 
 		// When not in adjustment mode, keep the brush & adjustment origin synchronized with
-		// the brush so that the initial BrushAdjuster HUD display tracks the brush stamp.
-		BrushAdjusterBehavior->OnDragStart(DevicePos.ScreenPosition);
+		// the brush so that the initial BrushEdit HUD display tracks the brush stamp.
+		BrushEditBehavior->ResetOrigin(DevicePos.ScreenPosition);
 	}
 	
 	FHitResult OutHit;
@@ -512,9 +544,9 @@ void UBaseBrushTool::Render(IToolsContextRenderAPI* RenderAPI)
 void UBaseBrushTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
 	Super::DrawHUD(Canvas, RenderAPI);
-	if (BrushAdjusterBehavior.IsValid())
+	if (BrushEditBehavior.IsValid())
 	{
-		BrushAdjusterBehavior->DrawHUD(Canvas, RenderAPI);	
+		BrushEditBehavior->DrawHUD(Canvas, RenderAPI);	
 	}
 }
 
@@ -534,9 +566,9 @@ void UBaseBrushTool::UpdateBrushStampIndicator()
 {
 	if (BrushStampIndicator)
 	{
-		if (BrushAdjusterBehavior.IsValid())
+		if (BrushEditBehavior.IsValid())
 		{
-			BrushStampIndicator->LineColor = BrushAdjusterBehavior->IsBrushBeingAdjusted() ? FLinearColor::White : FLinearColor::Green;	
+			BrushStampIndicator->LineColor = BrushEditBehavior->IsEditing() ? FLinearColor::White : FLinearColor::Green;	
 		}
 		
 		BrushStampIndicator->Update(BrushProperties->BrushRadius, LastBrushStamp.WorldPosition, LastBrushStamp.WorldNormal, BrushProperties->BrushFalloffAmount, BrushProperties->BrushStrength);

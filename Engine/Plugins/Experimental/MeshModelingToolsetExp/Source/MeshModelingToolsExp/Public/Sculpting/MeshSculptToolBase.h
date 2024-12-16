@@ -14,6 +14,7 @@
 #include "MeshSculptToolBase.generated.h"
 
 
+class ULocalTwoAxisPropertyEditInputBehavior;
 class UMaterialInstanceDynamic;
 class UCombinedTransformGizmo;
 class UTransformProxy;
@@ -567,6 +568,8 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UPreviewMesh> BrushIndicatorMesh;
 
+	
+	TWeakObjectPtr<ULocalTwoAxisPropertyEditInputBehavior> BrushEditBehavior;
 
 
 	//

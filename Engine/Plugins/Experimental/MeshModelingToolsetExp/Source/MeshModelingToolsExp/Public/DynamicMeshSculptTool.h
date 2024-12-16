@@ -26,6 +26,7 @@
 
 class UCombinedTransformGizmo;
 class UTransformProxy;
+class ULocalTwoAxisPropertyEditInputBehavior;
 class UMaterialInstanceDynamic;
 
 class FMeshVertexChangeBuilder;
@@ -274,6 +275,7 @@ public:
 
 	virtual void OnTick(float DeltaTime) override;
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
+	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -341,6 +343,8 @@ public:
 private:
 	UWorld* TargetWorld;		// required to spawn UPreviewMesh/etc
 	FViewCameraState CameraState;
+
+	TWeakObjectPtr<ULocalTwoAxisPropertyEditInputBehavior> BrushEditBehavior;
 
 	UPROPERTY()
 	TObjectPtr<UBrushStampIndicator> BrushIndicator;

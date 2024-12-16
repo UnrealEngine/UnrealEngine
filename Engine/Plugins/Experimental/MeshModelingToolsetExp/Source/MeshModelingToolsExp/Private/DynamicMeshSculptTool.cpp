@@ -32,6 +32,7 @@
 #include "Sculpting/KelvinletBrushOp.h"
 
 #include "InteractiveGizmoManager.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 #include "BaseGizmos/GizmoComponents.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "UObject/ObjectMacros.h"
@@ -302,6 +303,73 @@ void UDynamicMeshSculptTool::Setup()
 	}
 
 	UpdateBrushType(SculptProperties->PrimaryBrushType);
+
+	// add input behavior to click-drag while holding hotkey to adjust brush size and strength
+    {
+    	BrushEditBehavior = NewObject<ULocalTwoAxisPropertyEditInputBehavior>(this);
+		
+    	BrushEditBehavior->HorizontalProperty.GetValueFunc = [this]()
+    	{
+    		if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+    		{
+    			return BrushProperties->BrushSize.AdaptiveSize;
+    		}
+            else
+            {
+	            return BrushProperties->BrushSize.WorldRadius;
+            }
+    	};
+    	BrushEditBehavior->HorizontalProperty.SetValueFunc = [this](float NewValue)
+    	{
+    		if (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+    		{
+    			BrushProperties->BrushSize.AdaptiveSize = FMath::Clamp(NewValue, 0.f, 1.f);
+    		}
+    		else
+    		{
+    			BrushProperties->BrushSize.WorldRadius = FMath::Max(NewValue, 0.01f);
+    		}
+    		
+#if WITH_EDITOR
+    		FPropertyChangedEvent PropertyChangedEvent(UDynamicMeshBrushProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDynamicMeshBrushProperties, BrushSize)));
+    		BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+    	};
+		BrushEditBehavior->HorizontalProperty.MutateDeltaFunc = [this](float Delta)
+		{
+			// Scale delta if brush size is in world units.
+			return Delta * (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::World ? (CameraState.Position - LastBrushPosWorld).Length() : 1.f);
+		};
+		BrushEditBehavior->HorizontalProperty.Name = LOCTEXT("BrushRadius", "Radius");
+		BrushEditBehavior->HorizontalProperty.bEnabled = true;
+		
+    	BrushEditBehavior->VerticalProperty.GetValueFunc = [this]()
+    	{
+    		return SculptProperties->PrimaryBrushSpeed;
+    	};
+    	BrushEditBehavior->VerticalProperty.SetValueFunc = [this](float NewValue)
+    	{
+    		SculptProperties->PrimaryBrushSpeed = FMath::Clamp(NewValue, 0.f, 1.f);
+
+#if WITH_EDITOR
+    		FPropertyChangedEvent PropertyChangedEvent(UDynamicMeshBrushSculptProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDynamicMeshBrushSculptProperties, PrimaryBrushSpeed)));
+    		BrushProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+    	};
+		BrushEditBehavior->VerticalProperty.Name = LOCTEXT("BrushStrength", "Strength");
+		BrushEditBehavior->VerticalProperty.bEnabled = true;
+
+
+		
+    	BrushEditBehavior->OnDragUpdated.AddWeakLambda(this, [this]()
+    	{
+    		CalculateBrushRadius();
+    		NotifyOfPropertyChangeByTool(BrushProperties);
+    	});
+    	
+    	BrushEditBehavior->Initialize();
+    	AddInputBehavior(BrushEditBehavior.Get());
+    }
 }
 
 void UDynamicMeshSculptTool::Shutdown(EToolShutdownType ShutdownType)
@@ -1528,6 +1596,22 @@ void UDynamicMeshSculptTool::Render(IToolsContextRenderAPI* RenderAPI)
 	{
 		double FixedDimScale = ToolSceneQueriesUtil::CalculateDimensionFromVisualAngleD(RenderCameraState, LastBrushPosWorld, 1.5f);
 		BrushIndicatorMaterial->SetScalarParameterValue(TEXT("FalloffWidth"), FixedDimScale);
+
+		if (BrushEditBehavior.IsValid())
+		{
+			FLinearColor IndicatorColor;
+		
+			if (BrushEditBehavior->IsEditing())
+			{
+				IndicatorColor = FLinearColor::White;
+			}
+			else
+			{
+				BrushIndicatorMaterial->GetVectorParameterDefaultValue(TEXT("IndicatorColor"), IndicatorColor);
+			}
+			
+			BrushIndicatorMaterial->SetVectorParameterValue(TEXT("IndicatorColor"), IndicatorColor);
+		}
 	}
 
 	if (SculptProperties->PrimaryBrushType == EDynamicMeshSculptBrushType::FixedPlane)
@@ -1538,6 +1622,15 @@ void UDynamicMeshSculptTool::Render(IToolsContextRenderAPI* RenderAPI)
 		int NumGridLines = 10;
 		FFrame3d DrawFrame(GizmoProperties->Position, GizmoProperties->Rotation);
 		MeshDebugDraw::DrawSimpleFixedScreenAreaGrid(RenderCameraState, DrawFrame, NumGridLines, 45.0, GridThickness, GridColor, false, PDI, FTransform::Identity);
+	}
+}
+
+void UDynamicMeshSculptTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
+{
+	Super::DrawHUD(Canvas, RenderAPI);
+	if (BrushEditBehavior.IsValid())
+	{
+		BrushEditBehavior->DrawHUD(Canvas, RenderAPI);	
 	}
 }
 
