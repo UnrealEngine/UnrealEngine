@@ -1722,6 +1722,7 @@ TSharedRef<SWidget> SContentBrowser::CreateFavoritesView(const FContentBrowserCo
 			FavoritesSearch,
 			FavoritePathViewPtr.ToSharedRef())
 			.Label(LOCTEXT("Favorites", "Favorites"))
+			.Visibility(this, &SContentBrowser::GetFavoriteFolderVisibility)
 			.OnExpansionChanged(this, &SContentBrowser::SetFavoritesExpanded)
 			.IsEmpty_Lambda([PathView = FavoritePathViewPtr]
 			{
