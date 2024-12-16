@@ -524,8 +524,11 @@ public:
 	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance, const FCustomizableObjectInstanceDescriptor& Descriptor);
 
 	FUpdateContextPrivate(UCustomizableObjectInstance& InInstance);
+
 	~FUpdateContextPrivate();
 
+	bool IsContextValid() const;
+	
 	const TMap<FName, uint8>& GetMinLOD() const;
 
 	void SetMinLOD(const TMap<FName, uint8>& MinLOD);
@@ -594,6 +597,9 @@ public:
 
 	/** true if the Update has blocked Low Priority Tasks from launching. */
 	bool bLowPriorityTasksBlocked = false;
+
+	/** The Context has been successfully created. */
+	bool bValid = false; 
 
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
