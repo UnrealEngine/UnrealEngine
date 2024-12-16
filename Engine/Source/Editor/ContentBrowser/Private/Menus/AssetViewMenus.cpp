@@ -247,7 +247,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 								}
 
 								SizeSection.AddMenuEntry(
-									"ThumbnailSizeValue",
+									FName(FString::Printf(TEXT("ThumbnailSizeValue_%d"), EnumValue)),
 									SAssetView::ThumbnailSizeToDisplayName((EThumbnailSize)EnumValue),
 									FText::GetEmpty(),
 									FSlateIcon(),
