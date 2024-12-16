@@ -494,7 +494,7 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 	}
 };
 
-IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FHardwareRayTraceLightSamples)
+IMPLEMENT_MEGALIGHT_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FHardwareRayTraceLightSamples)
 
 IMPLEMENT_GLOBAL_SHADER(FHardwareRayTraceLightSamplesCS, "/Engine/Private/MegaLights/MegaLightsHardwareRayTracing.usf", "HardwareRayTraceLightSamplesCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FHardwareRayTraceLightSamplesRGS, "/Engine/Private/MegaLights/MegaLightsHardwareRayTracing.usf", "HardwareRayTraceLightSamplesRGS", SF_RayGen);
@@ -560,7 +560,7 @@ class FVolumeHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShade
 	}
 };
 
-IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FVolumeHardwareRayTraceLightSamples)
+IMPLEMENT_MEGALIGHT_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FVolumeHardwareRayTraceLightSamples)
 
 IMPLEMENT_GLOBAL_SHADER(FVolumeHardwareRayTraceLightSamplesCS, "/Engine/Private/MegaLights/MegaLightsVolumeHardwareRayTracing.usf", "VolumeHardwareRayTraceLightSamplesCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FVolumeHardwareRayTraceLightSamplesRGS, "/Engine/Private/MegaLights/MegaLightsVolumeHardwareRayTracing.usf", "VolumeHardwareRayTraceLightSamplesRGS", SF_RayGen);
@@ -1199,7 +1199,7 @@ void MegaLights::RayTraceLightSamples(
 
 				if (MegaLights::UseInlineHardwareRayTracing(ViewFamily))
 				{
-					FHardwareRayTraceLightSamplesCS::AddLumenRayTracingDispatchIndirect(
+					FHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
 						GraphBuilder,
 						RDG_EVENT_NAME("HardwareRayTraceLightSamples Inline"),
 						View,
@@ -1211,7 +1211,7 @@ void MegaLights::RayTraceLightSamples(
 				}
 				else
 				{
-					FHardwareRayTraceLightSamplesRGS::AddLumenRayTracingDispatchIndirect(
+					FHardwareRayTraceLightSamplesRGS::AddMegaLightRayTracingDispatchIndirect(
 						GraphBuilder,
 						RDG_EVENT_NAME("HardwareRayTraceLightSamples RayGen"),
 						View,
@@ -1243,7 +1243,7 @@ void MegaLights::RayTraceLightSamples(
 
 				if (MegaLights::UseInlineHardwareRayTracing(ViewFamily))
 				{
-					FVolumeHardwareRayTraceLightSamplesCS::AddLumenRayTracingDispatchIndirect(
+					FVolumeHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
 						GraphBuilder,
 						RDG_EVENT_NAME("VolumeHardwareRayTraceLightSamples Inline"),
 						View,
@@ -1255,7 +1255,7 @@ void MegaLights::RayTraceLightSamples(
 				}
 				else
 				{
-					FVolumeHardwareRayTraceLightSamplesRGS::AddLumenRayTracingDispatchIndirect(
+					FVolumeHardwareRayTraceLightSamplesRGS::AddMegaLightRayTracingDispatchIndirect(
 						GraphBuilder,
 						RDG_EVENT_NAME("VolumeHardwareRayTraceLightSamples RayGen"),
 						View,
@@ -1298,7 +1298,7 @@ void MegaLights::RayTraceLightSamples(
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FDebugMode>(bDebug);
 				PermutationVector = FHardwareRayTraceLightSamples::RemapPermutation(PermutationVector);
 
-				FHardwareRayTraceLightSamplesRGS::AddLumenRayTracingDispatchIndirect(
+				FHardwareRayTraceLightSamplesRGS::AddMegaLightRayTracingDispatchIndirect(
 					GraphBuilder,
 					RDG_EVENT_NAME("HardwareRayTraceLightSamples RayGen (material retrace)"),
 					View,
