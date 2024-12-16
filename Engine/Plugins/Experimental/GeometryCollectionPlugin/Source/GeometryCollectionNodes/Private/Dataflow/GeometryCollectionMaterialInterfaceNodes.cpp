@@ -3,6 +3,7 @@
 #include "Dataflow/GeometryCollectionMaterialInterfaceNodes.h"
 #include "Dataflow/DataflowCore.h"
 #include "GeometryCollection/GeometryCollection.h"
+#include "Materials/MaterialInterface.h"
 
 namespace UE::Dataflow
 {
