@@ -340,10 +340,6 @@ protected:
 	bool bStoringEndOfFile;
 	/** The current chunk index in the streamed chunks. */
 	int32 CurrentChunkIndex;
-	/** Whether or not to print the chunk fail message. */
-	int32 PrintChunkFailMessageCount = 0;
-	/** A counter of when we started the last request (for gauging latency) */
-	uint64 StartTimeInCycles = 0;
 	/** Number of bytes of padding used, overridden in some implementations. Defaults to 0. */
 	uint32 SrcBufferPadding;
 	/** Chunk Handle to ensure that this chunk of streamed audio is not deleted while we are using it. */

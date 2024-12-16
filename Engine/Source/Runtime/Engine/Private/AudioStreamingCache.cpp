@@ -18,6 +18,7 @@ AudioStreaming.cpp: Implementation of audio streaming classes.
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Audio/AudioDebug.h"
 #include "Audio/AudioDebugDraw.h"
+#include "IO/IoBuffer.h"
 
 DEFINE_LOG_CATEGORY(LogAudioStreamCaching);
 
@@ -185,6 +186,23 @@ static FAutoConsoleCommand GFlushAudioCacheCommand(
 	})
 );
 
+
+static const TCHAR* LexToString(const EAsyncIOPriorityAndFlags In)
+{
+#define CASE_TO_STRING(X) case X: return TEXT(#X)
+	switch (In & AIOP_PRIORITY_MASK)
+	{
+		CASE_TO_STRING(AIOP_MIN);
+		CASE_TO_STRING(AIOP_Low);
+		CASE_TO_STRING(AIOP_BelowNormal);
+		CASE_TO_STRING(AIOP_Normal);
+		CASE_TO_STRING(AIOP_High);
+		CASE_TO_STRING(AIOP_CriticalPath);
+		default: return TEXT("Unknown");
+	}
+#undef CASE_TO_STRING
+}
+
 static EAsyncIOPriorityAndFlags ToIoPriority(const int32 InValue)
 {
 	switch (InValue)
@@ -321,6 +339,39 @@ bool FAudioChunkCache::FChunkKey::operator==(const FChunkKey& Other) const
 #else
 	return (SoundWaveName == Other.SoundWaveName) && (ObjectKey == Other.ObjectKey) && (ChunkIndex == Other.ChunkIndex);
 #endif
+}
+
+void FAudioChunkCache::FCacheElement::WaitForAsyncLoadCompletion(bool bCancel)
+{
+#if WITH_EDITORONLY_DATA
+	if (DDCTask.IsValid() && !DDCTask->IsDone())
+	{
+		if (bCancel)
+		{
+			DDCTask->Cancel();
+		}
+
+		DDCTask->EnsureCompletion(false);
+	}
+#endif
+
+	if (Read.IsPending())
+	{
+		if (bCancel)
+		{
+			Read.Cancel();
+		}
+		else
+		{
+			static constexpr uint32 WaitTimeMs = 1000;
+			for (int32 Attempt = 0; Attempt < 10 && Read.WaitFor(WaitTimeMs); Attempt++)
+			{
+				UE_CLOG(Attempt % 5 == 0, LogAudioStreamCaching, Warning,
+					TEXT("Still Waiting for Sound: %s:%i"),*Key.SoundWaveName.ToString(), Key.ChunkIndex);
+			}
+		}
+		Read = {};
+	}
 }
 
 #if DEBUG_STREAM_CACHE
@@ -516,6 +567,15 @@ void FCachedAudioStreamingManager::RemoveMemoryCountedFeature(const FAudioStream
 	}
 }
 
+void FCachedAudioStreamingManager::HandleStarvation(const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected) 
+{
+	// If this sound wave is managed by a cache, use that to get the chunk:
+	if (FAudioChunkCache* Cache = GetCacheForWave(SoundWave))
+	{
+		Cache->HandleStarvation(SoundWave, ChunkIndex, InBytesProduced, InBytesExpected);
+	}
+}
+
 FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const FSoundWaveProxyPtr& SoundWave, uint32 ChunkIndex, bool bBlockForLoad, bool bForImmediatePlayback) const
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
@@ -578,7 +638,7 @@ FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const FSoundWaveP
 #endif
 			);
 
-			uint64 LookupIDForNextChunk = Cache->AddOrTouchChunk(NextChunkKey, SoundWaveData, [](EAudioChunkLoadResult) {}, ENamedThreads::AnyThread, false);
+			const uint64 LookupIDForNextChunk = Cache->AddOrTouchChunk(NextChunkKey, SoundWaveData, [](EAudioChunkLoadResult) {}, ENamedThreads::AnyThread, bForImmediatePlayback); 
 			if (LookupIDForNextChunk == InvalidAudioStreamCacheLookupID)
 			{
 				UE_LOG(LogAudioStreamCaching, Warning, TEXT("Failed to add follow-up chunk for %s. This should not happen with our current TrimMemory() logic"), *SoundWave->GetFName().ToString());
@@ -791,6 +851,21 @@ uint64 FAudioChunkCache::AddOrTouchChunk(const FChunkKey& InKey, const TSharedPt
 	if (FoundElement)
 	{
 		TouchElement(FoundElement);
+		if (FoundElement->Read.IsPending())
+		{
+			// Bump priority if we've changed from loading to playing.
+			const EAsyncIOPriorityAndFlags Priority = GetAsyncPriorityForChunk(InKey, bNeededForPlayback);
+			if (FoundElement->Priority < Priority)
+			{
+				UE_CLOG(FoundElement->WantsFilteredLogging(), LogAudioStreamCaching, Verbose,
+					TEXT("[%s] - Bumping priority of existing read, now we're in playback), chunk %d, ObjectKey=%s"),
+						*WriteToString<128>(FoundElement->Key.SoundWaveName), FoundElement->Key.ChunkIndex, *WriteToString<40>(FoundElement->Key.ObjectKey));
+
+				FoundElement->Read.UpdatePriority(Priority);
+				FoundElement->Priority = Priority;
+			}
+		}
+			
 		if (FoundElement->bIsLoaded)
 		{
 			ExecuteOnLoadCompleteCallback(EAudioChunkLoadResult::AlreadyLoaded, OnLoadCompleted, CallbackThread);
@@ -1872,6 +1947,12 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 	{
 		if (CacheElement->IsLoadInProgress())
 		{
+			// Update priority if it's already pending...		
+			if (CacheElement->Read.IsPending() && AsyncIOPriority > CacheElement->Priority)
+			{
+				CacheElement->Read.UpdatePriority(AsyncIOPriority);
+				CacheElement->Priority = AsyncIOPriority;
+			}
 			UE_CLOG(CacheElement->WantsFilteredLogging(), LogAudioTiming, Verbose, TEXT("[%s] - Waiting for async load while kicking async load, chunk %d, ObjectKey=%s"), *WriteToString<128>(CacheElement->Key.SoundWaveName), CacheElement->Key.ChunkIndex, *WriteToString<40>(CacheElement->Key.ObjectKey));
 			CacheElement->WaitForAsyncLoadCompletion(true);
 		}
@@ -1887,17 +1968,9 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 		NumberOfLoadsInFlight.Increment();
 		AddLoadCounters(AsyncIOPriority, 1);
 
-		FBulkDataIORequestCallBack AsyncFileCallBack = [this, OnLoadCompleted, CacheElement, InKey, ChunkDataSize, CallbackThread, AsyncIOPriority](bool bWasCancelled, IBulkDataIORequest*)
+		FBulkDataRequest::FCompletionCallback AsyncFileCallBack = [this, OnLoadCompleted, CacheElement, InKey, ChunkDataSize, CallbackThread, AsyncIOPriority](FBulkDataRequest::EStatus Status) 
 		{
-			// Take ownership of the read request and close the storage
-			IBulkDataIORequest* LocalReadRequest = (IBulkDataIORequest*)FPlatformAtomics::InterlockedExchangePtr((void* volatile*)&CacheElement->ReadRequest, (void*)0x1);
-
-			if (LocalReadRequest && (void*)LocalReadRequest != (void*)0x1)
-			{
-				// Delete the request to avoid hording space in pak cache
-				TGraphTask<FClearAudioChunkCacheReadRequestTask>::CreateTask().ConstructAndDispatchWhenReady(LocalReadRequest);
-			}
-
+			const bool bWasCancelled = Status == FBulkDataRequest::EStatus::Cancelled;
 			// Diagnostic logging.
 			const bool bMatched = CacheElement->Key == InKey;
 			UE_CLOG(CacheElement->WantsFilteredLogging(), LogAudioTiming, Verbose, TEXT("[%s] - AsyncReadComplete index %d, ObjectKey=%s"), *WriteToString<128>(CacheElement->Key.SoundWaveName), CacheElement->Key.ChunkIndex, *WriteToString<40>(CacheElement->Key.ObjectKey));
@@ -1907,7 +1980,8 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 			// Populate key and DataSize. The async read request was set up to write directly into CacheElement->ChunkData.
 			CacheElement->Key = InKey;
 			CacheElement->ChunkDataSize = ChunkDataSize;
-			CacheElement->bIsLoaded = true;
+			CacheElement->bIsLoaded = Status == FBulkDataRequest::EStatus::Ok;
+
 			if (bWasCancelled)
 			{
 				FMemory::Memzero(CacheElement->ChunkData, CacheElement->ChunkDataSize);
@@ -1929,7 +2003,7 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 		CacheElement->DebugInfo.TimeLoadStartedCycles = FPlatformTime::Cycles64();
 #endif
 
-		CacheElement->ReadRequest = nullptr;
+		CacheElement->Read = {};
 		if (Chunk->BulkData.IsBulkDataLoaded())
 		{
 			UE_CLOG(CacheElement->WantsFilteredLogging(), LogAudioTiming, Verbose, TEXT("[%s] - Chunk %d has bulk data loaded, , ObjectKey=%s"), *WriteToString<128>(CacheElement->Key.SoundWaveName), CacheElement->Key.ChunkIndex, *WriteToString<40>(CacheElement->Key.ObjectKey));
@@ -1949,7 +2023,7 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 #endif //DEBUG_STREAM_CACHE
 			
 			// Fire the callback (this will mark it load completed etc).
-			AsyncFileCallBack(false, nullptr);
+			AsyncFileCallBack(FBulkDataRequest::EStatus::Ok);
 		}
 		else
 		{
@@ -1965,23 +2039,17 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 #if !UE_BUILD_SHIPPING
 			UE_CLOG(CacheElement->bWantsExtraLogging, LogAudioStreamCaching, Display, TEXT("[%s] - CreateStreamingRequest: chunk %d, ObjectKey=%s"), *WriteToString<128>(CacheElement->Key.SoundWaveName), CacheElement->Key.ChunkIndex, *WriteToString<40>(CacheElement->Key.ObjectKey));
 #endif
+			
 			TRACE_IOSTORE_METADATA_SCOPE_TAG(InKey.SoundWaveName);
-			IBulkDataIORequest* LocalReadRequest = Chunk->BulkData.CreateStreamingRequest(0, ChunkDataSize, AsyncIOPriority | AIOP_FLAG_DONTCACHE, &AsyncFileCallBack, CacheElement->ChunkData);
-			if (!LocalReadRequest)
-			{
-				UE_LOG(LogAudioStreamCaching, Error, TEXT("Chunk load in audio LRU cache failed."));
-				OnLoadCompleted(EAudioChunkLoadResult::ChunkOutOfBounds);
-				NumberOfLoadsInFlight.Decrement();
-				AddLoadCounters(AsyncIOPriority, -1);
-			}
-			else if (FPlatformAtomics::InterlockedCompareExchangePointer((void* volatile*)&CacheElement->ReadRequest, LocalReadRequest, nullptr) == (void*)0x1)
-			{
-				// The request is completed before we can store it. Just delete it
-				TGraphTask<FClearAudioChunkCacheReadRequestTask>::CreateTask().ConstructAndDispatchWhenReady(LocalReadRequest);
-			}
+			FBulkDataBatchRequest::FBatchBuilder Builder = FBulkDataBatchRequest::NewBatch(1);
+			FIoBuffer Buffer(FIoBuffer::Wrap, CacheElement->ChunkData,CacheElement->ChunkDataSize);
+			Builder.Read(Chunk->BulkData, 0, CacheElement->ChunkDataSize, AsyncIOPriority | AIOP_FLAG_DONTCACHE, Buffer);
+			Builder.Issue(MoveTemp(AsyncFileCallBack), CacheElement->Read);
+			CacheElement->Priority = AsyncIOPriority;
 		}
 	}
 }
+
 
 EAsyncIOPriorityAndFlags FAudioChunkCache::GetAsyncPriorityForChunk(const FChunkKey& InKey, bool bNeededForPlayback)
 {
@@ -2035,6 +2103,39 @@ void FAudioChunkCache::SetCacheLookupIDForChunk(const FChunkKey& InChunkKey, uin
 }
 
 
+void FAudioChunkCache::HandleStarvation(
+	const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected)
+{
+	const FChunkKey Key(
+		SoundWave->GetSoundWaveData()
+		, ChunkIndex
+#if WITH_EDITOR
+		, (uint32)SoundWave->GetCurrentChunkRevision()
+#endif
+	);
+	if (FCacheElement* FoundElement = FindElementForKey(Key))
+	{
+		const float PercentProduced = InBytesExpected > 0.f ? InBytesProduced / InBytesExpected : 0.f;
+		const float Starvometer = 1.f - PercentProduced;
+		
+		// Stream is playing, and we're starving, crank priority of read
+		static constexpr EAsyncIOPriorityAndFlags StarvingPriority = AIOP_MAX;
+		if (FoundElement->Read.IsPending() && FoundElement->Priority != StarvingPriority)
+		{
+#if DEBUG_STREAM_CACHE
+			const float TimeStartedSecs = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64()-FoundElement->DebugInfo.TimeLoadStartedCycles);
+			UE_CLOG(FoundElement->WantsFilteredLogging(), LogAudioTiming, Verbose, TEXT("FAudioChunkCache::HandleStarvation Wave:%s, Chunk:%d, LoadRequested=-%.2f (secs), OldPriority=%s, NewPriority=%s, Starvometer=%2.f"),
+				*SoundWave->GetFName().ToString(), ChunkIndex, TimeStartedSecs, LexToString(FoundElement->Priority), LexToString(StarvingPriority), Starvometer);
+#endif //DEBUG_STREAM_CACHE
+
+			FoundElement->Read.UpdatePriority(AIOP_MAX);
+			FoundElement->Priority = StarvingPriority;
+		}
+		
+		return;
+	}
+	UE_LOG(LogAudioTiming, Verbose, TEXT("Decoder Starving waiting for Wave:%s, Chunk:%d (not in cache!)"), *SoundWave->GetFName().ToString(), ChunkIndex)
+}
 
 int32 FCachedAudioStreamingManager::RenderStatAudioStreaming(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 {

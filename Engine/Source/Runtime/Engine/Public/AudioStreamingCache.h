@@ -207,6 +207,8 @@ public:
 	TPair<int, int> DebugVisualDisplay(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation) const;
 	TPair<int, int> DebugBirdsEyeDisplay(UWorld* World, FViewport* Viewport, FCanvas* Canvas, int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation) const;
 
+	void HandleStarvation(const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected);
+
 	void IncrementCacheOverflowCounter()
 	{
 		CacheOverflowCount.Increment();
@@ -321,8 +323,8 @@ private:
 		TUniquePtr<FAsyncStreamDerivedChunkTask> DDCTask;
 #endif
 
-		// Handle to our async read request operation.
-		IBulkDataIORequest* ReadRequest;
+		FBulkDataBatchRequest Read;
+		EAsyncIOPriorityAndFlags Priority = AIOP_MIN;
 
 #if DEBUG_STREAM_CACHE
 		FCacheElementDebugInfo DebugInfo;
@@ -335,39 +337,11 @@ private:
 			, LessRecentElement(nullptr)
 			, CacheLookupID(InCacheIndex)
 			, bIsLoaded(false)
-			, ReadRequest(nullptr)
 		{
 		}
 
-		void WaitForAsyncLoadCompletion(bool bCancel)
-		{
-#if WITH_EDITORONLY_DATA
-			if (DDCTask.IsValid() && !DDCTask->IsDone())
-			{
-				if (bCancel)
-				{
-					DDCTask->Cancel();
-				}
-				
-				DDCTask->EnsureCompletion(false);
-			}
-#endif
-
-			// Take ownership and close the storage
-			IBulkDataIORequest* LocalReadRequest = (IBulkDataIORequest*)FPlatformAtomics::InterlockedExchangePtr((void* volatile*)&ReadRequest, (void*)0x1);
-
-			if (LocalReadRequest && (void*)LocalReadRequest != (void*)0x1)
-			{
-				if (bCancel)
-				{
-					LocalReadRequest->Cancel();
-				}
-				
-				LocalReadRequest->WaitCompletion();
-				delete LocalReadRequest;
-			}
-		}
-
+		void WaitForAsyncLoadCompletion(bool bCancel);
+	
 		bool IsLoadInProgress() const
 		{
 			return !bIsLoaded;
@@ -436,6 +410,9 @@ private:
 
 	// Number of async load operations we have currently in flight.
 	FThreadSafeCounter NumberOfLoadsInFlight;
+
+	// Time begin play came in. (so we can validate load times against load screen/vs level loads).
+	uint64 TimeOfBeginPlayCycles=0;
 
 	// Critical section: only used when we are modifying element positions in the cache. This only happens in TouchElement, EvictLeastRecentChunk, and TrimMemory.
 	// Individual cache elements should be thread safe to access.
@@ -586,6 +563,8 @@ protected:
 	virtual void AddMemoryCountedFeature(const FAudioStreamCacheMemoryHandle& Feature) override;
 	virtual void RemoveMemoryCountedFeature(const FAudioStreamCacheMemoryHandle& Feature) override;
 
+	virtual void HandleStarvation(const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected) override;
+	
 	/**
 	 * Returns which cache this sound wave should be in,
 	 * based on the size of this sound wave's chunk,

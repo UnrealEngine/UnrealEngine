@@ -20,7 +20,7 @@ namespace AudioDecompressPrivate
 #endif //WITH_AUDIO_DECODER_DIAGNOSTICS
 
 	static int32 bEnableRetainingNextPlayingChunkCVar = 0;
-	FAutoConsoleVariableRef CVarForceDecoderNegativeSamplesOnWave(
+	FAutoConsoleVariableRef CVarEnableRetainingNextPlayingChunk(
 		TEXT("au.streamcache.RetainNextChunk"),
 		bEnableRetainingNextPlayingChunkCVar,
 		TEXT("Keep a reference to next to play chunk" ),
@@ -73,7 +73,6 @@ IStreamedCompressedInfo::IStreamedCompressedInfo()
 	, StreamSeekBlockIndex(INDEX_NONE)
 	, StreamSeekBlockOffset(0)
 {
-	StartTimeInCycles = FPlatformTime::Cycles64();
 }
 
 IStreamedCompressedInfo::~IStreamedCompressedInfo() = default;
@@ -252,24 +251,24 @@ bool IStreamedCompressedInfo::StreamCompressedInfoInternal(const FSoundWaveProxy
 	// Get the zeroth chunk of data (should always be loaded)
 	CurrentChunkIndex = 0;
 	uint32 ChunkSize = 0;
-	const uint8* FirstChunk = GetLoadedChunk(StreamingSoundWave, CurrentChunkIndex, ChunkSize);
+	const uint8* ZerothChunk = GetLoadedChunk(StreamingSoundWave, CurrentChunkIndex, ChunkSize);
 
 	// If there is a seek-table present in the chunk, we'll need to parse that first.
 	if (InWaveProxy->GetSoundWaveData()->HasChunkSeekTable(CurrentChunkIndex))
 	{
 		uint32 SeekTableEnd = 0;
-		if (ensureMsgf(FStreamedAudioChunkSeekTable::Parse(FirstChunk, ChunkSize, SeekTableEnd, GetCurrentSeekTable()),
+		if (ensureMsgf(FStreamedAudioChunkSeekTable::Parse(ZerothChunk, ChunkSize, SeekTableEnd, GetCurrentSeekTable()),
 			TEXT("Failed to parse seektable in '%s' chunk=%d"), *StreamingSoundWave->GetFName().ToString(), CurrentChunkIndex))
 		{
 			ChunkSize -= SeekTableEnd;
-			FirstChunk += SeekTableEnd;
+			ZerothChunk += SeekTableEnd;
 		}
 	}
 	
 	bIsStreaming = true;
-	if (FirstChunk)
+	if (ZerothChunk)
 	{
-		bool HeaderReadResult = ReadCompressedInfo(FirstChunk, ChunkSize, QualityInfo);
+		bool HeaderReadResult = ReadCompressedInfo(ZerothChunk, ChunkSize, QualityInfo);
 		
 		// If we've read through the entirety of the zeroth chunk while parsing the header, move onto the next chunk.
 		if (SrcBufferOffset >= ChunkSize)
@@ -420,48 +419,14 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 		}
 		else
 		{
-			// Still not loaded, zero remainder of current buffer.
-			// For Chunk 1
-			//  For Load on Demand, this is expected, because it will likely wait for the first chunk to load.
-			//  For Prime on Load, it could happen if the load is still pending for the First Chunk.
-			//  For Retain on Load, it could also happen if the retained data has been purged for the cache. (or we're in the editor)
-			// For All other Chunks other than > 1
-			//  An underrun (starvation) has occured. Warn the user.
+			// We don't have a chunk yet. If we're just starting an on demand stream this is expected.
 			const ESoundWaveLoadingBehavior Behavior = StreamingSoundWave->GetLoadingBehavior();
-			const float TimeSoFar = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTimeInCycles);
-			if (CurrentChunkIndex == 1)
+			const bool bLoadOnDemandStarting = Behavior == ESoundWaveLoadingBehavior::LoadOnDemand && CurrentChunkIndex==1;
+			if (!bLoadOnDemandStarting)
 			{
-				switch(Behavior)
-				{
-				case ESoundWaveLoadingBehavior::RetainOnLoad:
-				{	// We don't inline in the editor, so don't warn.
-					const bool bIsEditor = GEngine ? GEngine->IsEditor() : false;
-					UE_CLOG(!bIsEditor, LogAudioStreamCaching, Verbose, TEXT("First Audio Chunk (%s) not loaded and we are 'RetainOnLoad'. Likely because the stream cache has purged it. FailCount=%d"),
-						*StreamingSoundWave->GetFName().ToString(), ++PrintChunkFailMessageCount);
-					break;
-				}
-				case ESoundWaveLoadingBehavior::PrimeOnLoad:
-				{
-					UE_LOG(LogAudioStreamCaching, Verbose, TEXT("First Audio Chunk (%s) not loaded and we are 'PrimeOnLoad'. Likely because the stream cache is still loading it. Attempt=%d"),
-						*StreamingSoundWave->GetFName().ToString(), ++PrintChunkFailMessageCount);
-					break;
-				}
-				case ESoundWaveLoadingBehavior::LoadOnDemand:
-				{
-					UE_LOG(LogAudioStreamCaching, VeryVerbose, TEXT("First Audio Chunk (%s) not loaded and we are 'LoadOnDemand'. This is expected while we load the first chunk. Attempt=%d"),
-						*StreamingSoundWave->GetFName().ToString(), ++PrintChunkFailMessageCount);
-					break;
-				}
-				default:
-					break;
-				}
+				IStreamingManager::Get().GetAudioStreamingManager().HandleStarvation(StreamingSoundWave, CurrentChunkIndex, OutNumBytesStreamed, BufferSize);
 			}
-			else // If we're mid play back, and we hit this point. We've underrun, log a warning.
-			{
-				UE_LOG(LogAudioStreamCaching, Verbose, TEXT("Chunk %d not yet loaded for playing SoundWave '%s'. Attempt=%d, LoadBehavior=%s, Latency=%2.2f secs, LikelyReason: Not loaded fast enough, IO Saturation." ),
-					CurrentChunkIndex, *StreamingSoundWave->GetFName().ToString(), ++PrintChunkFailMessageCount, EnumToString(Behavior), TimeSoFar);
-			}
-			
+			// Still not loaded, zero remainder of current buffer.
 			ZeroBuffer(Destination, BufferSize);
 			return false;
 		}
@@ -578,8 +543,7 @@ bool IStreamedCompressedInfo::StreamCompressedData(uint8* Destination, bool bLoo
 				}
 				else
 				{
-					UE_LOG(LogAudioStreamCaching, Warning, TEXT("Chunk %d not yet loaded for playing SoundWave '%s'. LikelyReason: Not loaded fast enough, IO Saturation."),
-						CurrentChunkIndex, *StreamingSoundWave->GetFName().ToString());
+					IStreamingManager::Get().GetAudioStreamingManager().HandleStarvation(StreamingSoundWave, CurrentChunkIndex, OutNumBytesStreamed, BufferSize);
 
 					SrcBufferDataSize = 0;
 					// this is zero padding, so don't include it in the OutNumBytesStreamed count

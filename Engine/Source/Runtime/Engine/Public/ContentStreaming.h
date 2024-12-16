@@ -561,6 +561,12 @@ struct IAudioStreamingManager : public IStreamingManager
 	 */
 	virtual void SetProfilingMode(bool bEnabled) = 0;
 
+	/**
+	 * In the event that the decoder playing back the chunks is in a starvation state due
+	 * to an outstanding chunk load, handle that here.
+	 */
+	virtual void HandleStarvation(const FSoundWaveProxyPtr& SoundWave, const uint32 ChunkIndex, const uint32 InBytesProduced, const uint32 InBytesExpected ) {}
+
 protected:
 	friend FAudioChunkHandle;
 	friend FAudioStreamCacheMemoryHandle;
