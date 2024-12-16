@@ -716,6 +716,21 @@ UGeometryCollectionComponent::UGeometryCollectionComponent(const FObjectInitiali
 #endif
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Disable warnings for implicit destruction of deprecated members.
+UGeometryCollectionComponent::~UGeometryCollectionComponent()
+{
+	if (!ensureMsgf(
+			!PhysicsProxy,
+			TEXT("Geometry collection %s destroyed while still attached to physics proxy. "
+				"BeginDestroy() might be overridden without a base class call."),
+			*GetName()))
+	{
+		// Clear callback to avoid use-after-destruction via dangling pointer.
+		PhysicsProxy->SetPostPhysicsSyncCallback(nullptr);
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 Chaos::FPhysicsSolver* UGeometryCollectionComponent::GetSolver(const UGeometryCollectionComponent& GeometryCollectionComponent)
 {
 	if(GeometryCollectionComponent.ChaosSolverActor)
@@ -4807,7 +4822,7 @@ void UGeometryCollectionComponent::OnDestroyPhysicsState()
 	if(PhysicsProxy)
 	{
 		// Clear physics sync callback
-		PhysicsProxy->SetPostPhysicsSyncCallback([]() {}); 
+		PhysicsProxy->SetPostPhysicsSyncCallback(nullptr); 
 
 		if (FPhysScene* PhysScene = GetInnerChaosScene())
 		{

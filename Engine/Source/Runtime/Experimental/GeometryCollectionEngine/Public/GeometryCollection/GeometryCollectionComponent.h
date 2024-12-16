@@ -586,6 +586,8 @@ class UGeometryCollectionComponent : public UMeshComponent, public IChaosNotifyH
 
 public:
 
+	GEOMETRYCOLLECTIONENGINE_API virtual ~UGeometryCollectionComponent();
+
 	// Collision profile name that indicates we should use the geometry collection's default collision profile.
 	GEOMETRYCOLLECTIONENGINE_API static FName DefaultCollisionProfileName;
 
@@ -1734,7 +1736,7 @@ private:
 
 	TArray<bool> EventsPlayed;
 
-	FGeometryCollectionPhysicsProxy* PhysicsProxy;
+	FGeometryCollectionPhysicsProxy* PhysicsProxy = nullptr;
 	TUniquePtr<FGeometryDynamicCollection> DynamicCollection;
 
 	// Temporary storage for body setup in order to initialise a dummy body instance
