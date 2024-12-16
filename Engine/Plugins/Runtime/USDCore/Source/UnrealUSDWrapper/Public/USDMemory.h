@@ -256,6 +256,16 @@ public:
 		return Get();
 	}
 
+	UsdObjectType* operator->()
+	{
+		return &Get();
+	}
+
+	const UsdObjectType* operator->() const
+	{
+		return &Get();
+	}
+
 private:
 	TOptional<UsdObjectType> StoredUsdObject;
 };
