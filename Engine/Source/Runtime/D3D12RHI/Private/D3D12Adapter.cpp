@@ -1172,10 +1172,6 @@ void FD3D12Adapter::InitializeDevices()
 #endif
 		}
 
-#if PLATFORM_WINDOWS
-		GSupportsEfficientAsyncCompute = false;
-#endif
-
 		if (bWithD3DDebug)
 		{
 			CreateD3DInfoQueue();
