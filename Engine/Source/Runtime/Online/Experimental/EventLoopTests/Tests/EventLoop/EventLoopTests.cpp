@@ -87,7 +87,6 @@ namespace UE::EventLoop
 				}
 
 				static constexpr bool bStorageAccessThreadChecksEnabled = true;
-				static constexpr EQueueMode QueueMode = EQueueMode::Mpsc;
 				using InternalHandleArryAllocatorType = TInlineAllocator<32>;
 				using FExternalHandle = FTimerHandle;
 
