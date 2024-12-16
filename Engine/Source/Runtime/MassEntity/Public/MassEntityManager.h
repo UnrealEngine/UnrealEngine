@@ -1168,6 +1168,9 @@ private:
 		UE::Mass::FSingleThreadedEntityStorage,
 		UE::Mass::FConcurrentEntityStorage>;
 	mutable FEntityStorageContainerType EntityStorage;
+#if WITH_MASSENTITY_DEBUG
+	UE::Mass::FStorageType* DebugEntityStoragePtr = nullptr;
+#endif // WITH_MASSENTITY_DEBUG
 
 	/** Never access directly, use GetOrMakeCreationContext instead. */
 	TWeakPtr<FEntityCreationContext> ActiveCreationContext;

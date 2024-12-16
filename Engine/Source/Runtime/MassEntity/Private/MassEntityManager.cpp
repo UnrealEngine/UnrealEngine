@@ -247,6 +247,9 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 	}
 
 	Visit(UE::Mass::Private::FEntityStorageInitializer{&EntityStorage}, InitializationParams);
+#if WITH_MASSENTITY_DEBUG
+	DebugEntityStoragePtr = &DebugGetEntityStorageInterface();
+#endif // WITH_MASSENTITY_DEBUG
 
 	for (TSharedPtr<FMassCommandBuffer>& CommandBuffer : DeferredCommandBuffers)
 	{
