@@ -5,7 +5,7 @@
 #include "Algo/Impl/BinaryHeap.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/IdentityFunctor.h"
-#include "Templates/Invoke.h"
+#include "Templates/Projection.h"
 #include "Templates/Less.h"
 #include "Templates/UnrealTemplate.h" // For GetData, GetNum
 
@@ -19,11 +19,11 @@ namespace AlgoImpl
 	 *
 	 * @param First			pointer to the first element to sort
 	 * @param Num			the number of items to sort
-	 * @param Projection	The projection to sort by when applied to the element.
+	 * @param Proj			The projection to sort by when applied to the element.
 	 * @param Predicate		predicate class
 	 */
 	template <typename T, typename IndexType, typename ProjectionType, typename PredicateType> 
-	void IntroSortInternal(T* First, IndexType Num, ProjectionType Projection, PredicateType Predicate)
+	void IntroSortInternal(T* First, IndexType Num, ProjectionType Proj, PredicateType Predicate)
 	{
 		struct FStack
 		{
@@ -48,7 +48,7 @@ namespace AlgoImpl
 			if ( Current.MaxDepth == 0 )
 			{
 				// We're too deep into quick sort, switch to heap sort
-				HeapSortInternal( Current.Min, Count, Projection, Predicate );
+				HeapSortInternal( Current.Min, Count, Proj, Predicate );
 				continue;
 			}
 
@@ -60,7 +60,7 @@ namespace AlgoImpl
 					T *Max, *Item;
 					for( Max=Current.Min, Item=Current.Min+1; Item<=Current.Max; Item++ )
 					{
-						if( Invoke( Predicate, Invoke( Projection, *Max ), Invoke( Projection, *Item ) ) )
+						if( Predicate( Proj( *Max ), Proj( *Item ) ) )
 						{
 							Max = Item;
 						}
@@ -78,8 +78,8 @@ namespace AlgoImpl
 				Inner.Max = Current.Max+1;
 				for( ; ; )
 				{
-					while( ++Inner.Min<=Current.Max && !Invoke( Predicate, Invoke( Projection, *Current.Min ), Invoke( Projection, *Inner.Min ) ) );
-					while( --Inner.Max> Current.Min && !Invoke( Predicate, Invoke( Projection, *Inner.Max ), Invoke( Projection, *Current.Min ) ) );
+					while( ++Inner.Min<=Current.Max && !Predicate( Proj( *Current.Min ), Proj( *Inner.Min ) ) );
+					while( --Inner.Max> Current.Min && !Predicate( Proj( *Inner.Max ), Proj( *Current.Min ) ) );
 					if( Inner.Min>Inner.Max )
 					{
 						break;
@@ -155,24 +155,28 @@ namespace Algo
 	 * Sort a range of elements by a projection using the projection's operator<. The sort is unstable.
 	 *
 	 * @param Range			The range to sort.
-	 * @param Projection	The projection to sort by when applied to the element.
+	 * @param Proj			The projection to sort by when applied to the element.
 	 */
 	template <typename RangeType, typename ProjectionType>
-	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Projection)
+	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Proj)
 	{
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Projection), TLess<>());
+		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), TLess<>());
 	}
 
 	/**
 	 * Sort a range of elements by a projection using a user-defined predicate class. The sort is unstable.
 	 *
 	 * @param Range			The range to sort.
-	 * @param Projection	The projection to sort by when applied to the element.
+	 * @param Proj			The projection to sort by when applied to the element.
 	 * @param Predicate		A binary predicate object, applied to the projection, used to specify if one element should precede another.
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Projection, PredicateType Predicate)
+	FORCEINLINE void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
 	{
-		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), MoveTemp(Projection), MoveTemp(Predicate));
+		AlgoImpl::IntroSortInternal(GetData(Range), GetNum(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Templates/Invoke.h"
+#endif
