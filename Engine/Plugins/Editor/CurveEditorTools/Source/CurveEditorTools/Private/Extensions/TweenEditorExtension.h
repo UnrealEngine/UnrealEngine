@@ -18,10 +18,10 @@ class FTweenEditorExtension : public ICurveEditorExtension, public FNoncopyable
 public:
 
 	explicit FTweenEditorExtension(TWeakPtr<FCurveEditor> InCurveEditor);
-	virtual ~FTweenEditorExtension() override;
 
 	//~ Begin ICurveEditorExtension Interface
 	virtual void BindCommands(TSharedRef<FUICommandList> InCommandList) override;
+	virtual TSharedPtr<FExtender> MakeToolbarExtender(const TSharedRef<FUICommandList>& InCommandList) override;
 	//~ End ICurveEditorExtension Interface
 
 private:
@@ -33,9 +33,6 @@ private:
 	const TSharedRef<TweeningUtilsEditor::FBuiltInTweenFunctionContainer> BlendFunctionContainer;
 	/** Created by BindCommands. */
 	TSharedPtr<TweeningUtilsEditor::FTweenToolbarController> ToolbarController;
-
-	/** Adds the tweening widgets to the toolbar. */
-	TSharedRef<FExtender> ExtendCurveEditorToolbarMenu(const TSharedRef<FUICommandList> InCommandList);
 
 	/** Makes sure that ToolbarController is created. */
 	TSharedPtr<TweeningUtilsEditor::FTweenToolbarController> GetOrCreateToolbarController(TSharedRef<FUICommandList> InCommandList);

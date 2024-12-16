@@ -34,6 +34,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformCrt.h"
 #include "ICurveEditorDragOperation.h"
+#include "ICurveEditorExtension.h"
 #include "ICurveEditorModule.h"
 #include "ICurveEditorToolExtension.h"
 #include "IPropertyRowGenerator.h"
@@ -1197,9 +1198,17 @@ TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 	// We combine this with the extender provided by the Curve Editor Module as that extender has been extended by tools
 	ICurveEditorModule& CurveEditorModule = FModuleManager::Get().LoadModuleChecked<ICurveEditorModule>("CurveEditor");
 	TArray<TSharedPtr<FExtender>> ToolbarExtenders;
+	const TSharedRef<FUICommandList> CommandListRef = GetCommands().ToSharedRef();
 	for (ICurveEditorModule::FCurveEditorMenuExtender& ExtenderCallback : CurveEditorModule.GetAllToolBarMenuExtenders())
 	{
-		ToolbarExtenders.Add(ExtenderCallback.Execute(GetCommands().ToSharedRef()));
+		ToolbarExtenders.Add(ExtenderCallback.Execute(CommandListRef));
+	}
+	for (const TSharedRef<ICurveEditorExtension>& Extension : CurveEditor->GetEditorExtensions())
+	{
+		if (const TSharedPtr<FExtender> OptionalExtender = Extension->MakeToolbarExtender(CommandListRef))
+		{
+			ToolbarExtenders.Add(OptionalExtender);
+		}
 	}
 	TSharedPtr<FExtender> Extender = FExtender::Combine(ToolbarExtenders);
 

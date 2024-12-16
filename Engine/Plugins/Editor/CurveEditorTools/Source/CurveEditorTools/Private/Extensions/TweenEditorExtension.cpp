@@ -15,32 +15,14 @@ namespace UE::CurveEditor
 FTweenEditorExtension::FTweenEditorExtension(TWeakPtr<FCurveEditor> InCurveEditor)
 	: WeakCurveEditor(InCurveEditor)
 	, BlendFunctionContainer(MakeShared<TweeningUtilsEditor::FBuiltInTweenFunctionContainer>())
-{
-	ICurveEditorModule::FCurveEditorMenuExtender ToolbarExtender = ICurveEditorModule::FCurveEditorMenuExtender::CreateRaw(
-		this, &FTweenEditorExtension::ExtendCurveEditorToolbarMenu
-		);
-	TArray<ICurveEditorModule::FCurveEditorMenuExtender>& MenuExtenders = ICurveEditorModule::Get().GetAllToolBarMenuExtenders();
-	MenuExtenders.Add(ToolbarExtender);
-}
-
-FTweenEditorExtension::~FTweenEditorExtension()
-{
-	TArray<ICurveEditorModule::FCurveEditorMenuExtender>& MenuExtenders = ICurveEditorModule::Get().GetAllToolBarMenuExtenders();
-	for (auto It = MenuExtenders.CreateIterator(); It; ++It)
-	{
-		if (It->IsBoundToObject(this))
-		{
-			It.RemoveCurrent();
-		}
-	}
-}
+{}
 
 void FTweenEditorExtension::BindCommands(TSharedRef<FUICommandList> InCommandList)
 {
 	GetOrCreateToolbarController(InCommandList);
 }
 
-TSharedRef<FExtender> FTweenEditorExtension::ExtendCurveEditorToolbarMenu(const TSharedRef<FUICommandList> InCommandList)
+TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRef<FUICommandList>& InCommandList)
 {
 	TSharedRef<FExtender> Extender = MakeShared<FExtender>();
 	
