@@ -130,6 +130,22 @@ enum class EMediaTextureSampleFormat
 namespace MediaTextureSampleFormat
 {
 	 MEDIA_API const TCHAR* EnumToString(const EMediaTextureSampleFormat InSampleFormat);
+
+	 static inline bool IsBlockCompressedFormat(EMediaTextureSampleFormat InSampleFormat)
+	 {
+		PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
+		switch (InSampleFormat)
+		{
+		case EMediaTextureSampleFormat::DXT1:
+		case EMediaTextureSampleFormat::DXT5:
+		case EMediaTextureSampleFormat::BC4:
+		case EMediaTextureSampleFormat::YCoCg_DXT5:
+		case EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4:
+		 return true;
+		}
+		PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
+		return false;
+	 }
 };
 
 /** Description of how the media texture sample is tiled (only used by tiled image sequences currently).*/
