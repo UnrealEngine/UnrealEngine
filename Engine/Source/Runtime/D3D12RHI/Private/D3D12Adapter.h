@@ -461,6 +461,8 @@ protected:
 
 	virtual void CreateRootDevice(bool bWithDebug);
 
+	void CreateD3DInfoQueue();
+
 	virtual void AllocateBuffer(FD3D12Device* Device,
 		const D3D12_RESOURCE_DESC& Desc,
 		uint32 Size,

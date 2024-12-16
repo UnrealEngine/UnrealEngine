@@ -474,19 +474,6 @@ static inline bool IsTransitionNeeded(D3D12_RESOURCE_STATES Before, D3D12_RESOUR
 	check(Before != D3D12_RESOURCE_STATE_CORRUPT && After != D3D12_RESOURCE_STATE_CORRUPT);
 	check(Before != D3D12_RESOURCE_STATE_TBD && After != D3D12_RESOURCE_STATE_TBD);
 
-	// Todo: verify that high level is taking care of this optimization
-// 	// Depth write is actually a suitable for read operations as a "normal" depth buffer.
-// 	if (Before == D3D12_RESOURCE_STATE_DEPTH_WRITE && After == D3D12_RESOURCE_STATE_DEPTH_READ)
-// 	{
-// 		{
-// 			if (GD3D12ExtraDepthTransitions)
-// 			{
-// 				After = D3D12_RESOURCE_STATE_DEPTH_WRITE;
-// 			}
-// 			return false;
-// 		}
-// 	}
-
 	// COMMON is an oddball state that doesn't follow the RESOURE_STATE pattern of 
 	// having exactly one bit set so we need to special case these
 	if (After == D3D12_RESOURCE_STATE_COMMON)
@@ -495,18 +482,6 @@ static inline bool IsTransitionNeeded(D3D12_RESOURCE_STATES Before, D3D12_RESOUR
 		check(Before != D3D12_RESOURCE_STATE_COMMON);
 		return true;
 	}
-
-	// Todo: verify that high level is taking care of this optimization
-	// We should avoid doing read-to-read state transitions. But when we do, we should avoid turning off already transitioned bits,
-	// e.g. VERTEX_BUFFER -> SHADER_RESOURCE is turned into VERTEX_BUFFER -> VERTEX_BUFFER | SHADER_RESOURCE.
-	// This reduces the number of resource transitions and ensures automatic states from resource bindings get properly combined.
-// 	D3D12_RESOURCE_STATES Combined = Before | After;
-// 	if ((Combined & (D3D12_RESOURCE_STATE_GENERIC_READ | D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT)) == Combined)
-// 	{
-// 		{
-// 			After = Combined;
-// 		}
-// 	}
 
 	return Before != After;
 }

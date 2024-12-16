@@ -797,22 +797,21 @@ void FD3D12DynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRH
 	Data->bCrossPipeline = bCrossPipeline;
 
 	// In DX12 we cannot perform resource barrier with graphics state on the AsyncCompute pipe
-	// this check is here to be able to force a crosspipe transition coming from AsyncCompute with graphics states to be processed in the Graphics pipe
+	// This check is here to be able to force a crosspipe transition coming from AsyncCompute with graphics states to be split and processed in the both the Async and Graphics pipe
+	// This case can be removed when using EB on DX12 
 	if (bAsyncToAllPipelines)
 	{
 		for (const FRHITransitionInfo& TransitionInfo : CreateInfo.TransitionInfos)
 		{
-			if (EnumHasAnyFlags(TransitionInfo.AccessAfter, ERHIAccess::SRVGraphics | ERHIAccess::UAVGraphics))
+			if (EnumHasAnyFlags(TransitionInfo.AccessAfter, ERHIAccess::SRVGraphics))
 			{
 				Data->bAsyncToAllPipelines = true;
-				// note that we are ignoring the ERHITransitionCreateFlags::NoFence flag for this specific case and forcing the fences creation, since we need fences between the pipes
-				Data->bCrossPipeline = true;
 				break;
 			}
 		}
 	}
 
-	if (Data->bCrossPipeline)
+	if ((Data->bCrossPipeline) || (Data->bAsyncToAllPipelines))
 	{
 		// Create one sync point per device, per source pipe
 		for (uint32 Index : FRHIGPUMask::All())

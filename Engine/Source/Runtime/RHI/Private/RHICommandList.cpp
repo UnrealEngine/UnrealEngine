@@ -2108,7 +2108,7 @@ void FRHICommandListBase::TransitionInternal(TConstArrayView<FRHITransitionInfo>
 		FMemMark Mark(MemStack);
 		FRHITransition* Transition = new (MemStack.Alloc(FRHITransition::GetTotalAllocationSize(), FRHITransition::GetAlignment())) FRHITransition(Pipeline, Pipeline, 
 			EnumHasAnyFlags(CreateFlags, ERHITransitionCreateFlags::AllowDuringRenderPass) ? ETransitionFlag::AllowDuringRenderPass : ETransitionFlag::None);
-		GDynamicRHI->RHICreateTransition(Transition, FRHITransitionCreateInfo(Pipeline, Pipeline, CreateFlags | ERHITransitionCreateFlags::NoSplit | ERHITransitionCreateFlags::NoFence, MakeArrayView(LocalTransitionInfo)));
+		GDynamicRHI->RHICreateTransition(Transition, FRHITransitionCreateInfo(Pipeline, Pipeline, CreateFlags | ERHITransitionCreateFlags::NoSplit, MakeArrayView(LocalTransitionInfo)));
 
 		GetComputeContext().RHIBeginTransitions(MakeArrayView((const FRHITransition**)&Transition, 1));
 		GetComputeContext().RHIEndTransitions(MakeArrayView((const FRHITransition**)&Transition, 1));
@@ -2119,7 +2119,7 @@ void FRHICommandListBase::TransitionInternal(TConstArrayView<FRHITransitionInfo>
 	}
 	else
 	{
-		FRHITransition* Transition = RHICreateTransition(FRHITransitionCreateInfo(Pipeline, Pipeline, CreateFlags | ERHITransitionCreateFlags::NoSplit | ERHITransitionCreateFlags::NoFence, Infos));
+		FRHITransition* Transition = RHICreateTransition(FRHITransitionCreateInfo(Pipeline, Pipeline, CreateFlags | ERHITransitionCreateFlags::NoSplit, Infos));
 		TrackResourceState(MakeArrayView((const FRHITransition**)&Transition, 1));
 		ALLOC_COMMAND(FRHICommandResourceTransition)(Transition);
 	}

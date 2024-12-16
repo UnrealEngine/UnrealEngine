@@ -22,7 +22,6 @@ D3D12_RESOURCE_STATES GetInitialResourceState(const D3D12_RESOURCE_DESC& InDesc,
 	{
 		State = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 	}
-	check(State != D3D12_RESOURCE_STATE_COMMON);
 	return State;
 }
 
