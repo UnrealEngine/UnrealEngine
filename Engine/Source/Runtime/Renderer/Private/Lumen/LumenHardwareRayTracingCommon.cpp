@@ -396,7 +396,6 @@ void SetLumenHardwareRayTracingSharedParameters(
 	SharedParameters->SceneTextures = SceneTextures;
 	SharedParameters->SceneTexturesStruct = View.GetSceneTextures().UniformBuffer;
 	SharedParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-	SharedParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
 
 	//SharedParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	checkf(View.HasRayTracingScene(), TEXT("TLAS does not exist. Verify that the current pass is represented in Lumen::AnyLumenHardwareRayTracingPassEnabled()."));
