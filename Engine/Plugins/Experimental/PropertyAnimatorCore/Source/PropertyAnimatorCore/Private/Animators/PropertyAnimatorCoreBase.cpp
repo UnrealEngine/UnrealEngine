@@ -4,13 +4,12 @@
 
 #include "Components/PropertyAnimatorCoreComponent.h"
 #include "GameFramework/Actor.h"
+#include "Logs/PropertyAnimatorCoreLog.h"
 #include "Properties/PropertyAnimatorCoreResolver.h"
 #include "Properties/Handlers/PropertyAnimatorCoreHandlerBase.h"
 #include "Settings/PropertyAnimatorCoreSettings.h"
 #include "Subsystems/PropertyAnimatorCoreSubsystem.h"
 #include "TimeSources/PropertyAnimatorCoreTimeSourceBase.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogPropertyAnimatorCoreBase, Log, All);
 
 UPropertyAnimatorCoreBase::FOnAnimatorUpdated UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate;
 UPropertyAnimatorCoreBase::FOnAnimatorUpdated UPropertyAnimatorCoreBase::OnAnimatorRemovedDelegate;
@@ -477,7 +476,7 @@ void UPropertyAnimatorCoreBase::OnAnimatorRemoved()
 
 void UPropertyAnimatorCoreBase::OnAnimatorEnabled()
 {
-	UE_LOG(LogPropertyAnimatorCoreBase
+	UE_LOG(LogPropertyAnimatorCore
 		, Log
 		, TEXT("%s : PropertyAnimator %s (%s) enabled")
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
@@ -487,7 +486,7 @@ void UPropertyAnimatorCoreBase::OnAnimatorEnabled()
 
 void UPropertyAnimatorCoreBase::OnAnimatorDisabled()
 {
-	UE_LOG(LogPropertyAnimatorCoreBase
+	UE_LOG(LogPropertyAnimatorCore
 		, Log
 		, TEXT("%s : PropertyAnimator %s (%s) disabled")
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")

@@ -4,6 +4,7 @@
 
 #include "Animators/PropertyAnimatorCoreBase.h"
 #include "Properties/PropertyAnimatorFloatContext.h"
+#include "Properties/PropertyAnimatorVectorContext.h"
 
 void UPropertyAnimatorPresetLocation::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
@@ -25,11 +26,17 @@ void UPropertyAnimatorPresetLocation::OnPresetApplied(UPropertyAnimatorCoreBase*
 
 	for (const FPropertyAnimatorCoreData& Property : InProperties)
 	{
-		if (UPropertyAnimatorFloatContext* Context = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorFloatContext>(Property))
+		if (UPropertyAnimatorFloatContext* FloatContext = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorFloatContext>(Property))
 		{
-			Context->SetMode(EPropertyAnimatorCoreMode::Additive);
-			Context->SetAmplitudeMin(-100.f);
-			Context->SetAmplitudeMax(100.f);
+			FloatContext->SetMode(EPropertyAnimatorCoreMode::Additive);
+			FloatContext->SetAmplitudeMin(-100.f);
+			FloatContext->SetAmplitudeMax(100.f);
+		}
+		else if (UPropertyAnimatorVectorContext* VectorContext = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorVectorContext>(Property))
+		{
+			VectorContext->SetMode(EPropertyAnimatorCoreMode::Additive);
+			VectorContext->SetAmplitudeMin(FVector(0, 0, -100.f));
+			VectorContext->SetAmplitudeMax(FVector(0, 0, 100.f));
 		}
 	}
 }

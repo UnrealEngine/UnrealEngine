@@ -3,6 +3,7 @@
 #include "Presets/PropertyAnimatorCorePropertyPreset.h"
 
 #include "Animators/PropertyAnimatorCoreBase.h"
+#include "Logs/PropertyAnimatorCoreLog.h"
 #include "Properties/PropertyAnimatorCoreContext.h"
 
 void UPropertyAnimatorCorePropertyPreset::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
@@ -20,6 +21,12 @@ void UPropertyAnimatorCorePropertyPreset::GetPresetProperties(const AActor* InAc
 
 void UPropertyAnimatorCorePropertyPreset::OnPresetApplied(UPropertyAnimatorCoreBase* InAnimator, const TSet<FPropertyAnimatorCoreData>& InProperties)
 {
+	if (PropertyPresets.IsEmpty())
+	{
+		UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Preset %s applied on %s animator with %i properties"), *GetPresetName().ToString(), *InAnimator->GetAnimatorOriginalName().ToString(), InProperties.Num())
+		return;
+	}
+	
 	for (const TPair<FString, TSharedRef<FPropertyAnimatorCorePresetArchive>>& PropertyPreset : PropertyPresets)
 	{
 		FPropertyAnimatorCoreData Property(InAnimator->GetAnimatorActor(), PropertyPreset.Key);
@@ -48,7 +55,14 @@ void UPropertyAnimatorCorePropertyPreset::OnPresetApplied(UPropertyAnimatorCoreB
 		{
 			if (UPropertyAnimatorCoreContext* Context = InAnimator->GetLinkedPropertyContext(Property))
 			{
-				Context->ImportPreset(this, PropertyPreset.Value);
+				if (Context->ImportPreset(this, PropertyPreset.Value))
+				{
+					UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Successfully imported preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorOriginalName().ToString(), *Property.GetPropertyDisplayName())
+				}
+				else
+				{
+					UE_LOG(LogPropertyAnimatorCore, Warning, TEXT("Failed to import preset %s on %s animator for property %s"), *GetPresetName().ToString(), *InAnimator->GetAnimatorOriginalName().ToString(), *Property.GetPropertyDisplayName())
+				}
 			}
 		}
 	}
@@ -99,9 +113,12 @@ bool UPropertyAnimatorCorePropertyPreset::ApplyPreset(UPropertyAnimatorCoreBase*
 		return false;
 	}
 
-	for (FPropertyAnimatorCoreData& SupportedProperty : SupportedProperties)
+	for (TSet<FPropertyAnimatorCoreData>::TIterator It(SupportedProperties); It; ++It)
 	{
-		InAnimator->LinkProperty(SupportedProperty);
+		if (!InAnimator->LinkProperty(*It))
+		{
+			It.RemoveCurrent();
+		}
 	}
 
 	InAnimator->SetAnimatorDisplayName(FName(InAnimator->GetAnimatorOriginalName().ToString() + TEXT("_") + GetPresetDisplayName()));

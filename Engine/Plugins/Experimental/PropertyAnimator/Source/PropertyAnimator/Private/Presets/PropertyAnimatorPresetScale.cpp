@@ -4,6 +4,7 @@
 
 #include "Animators/PropertyAnimatorCoreBase.h"
 #include "Properties/PropertyAnimatorFloatContext.h"
+#include "Properties/PropertyAnimatorVectorContext.h"
 
 void UPropertyAnimatorPresetScale::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
@@ -30,6 +31,12 @@ void UPropertyAnimatorPresetScale::OnPresetApplied(UPropertyAnimatorCoreBase* In
 			Context->SetMode(EPropertyAnimatorCoreMode::Absolute);
 			Context->SetAmplitudeMin(0.f);
 			Context->SetAmplitudeMax(1.f);
+		}
+		else if (UPropertyAnimatorVectorContext* VectorContext = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorVectorContext>(Property))
+		{
+			VectorContext->SetMode(EPropertyAnimatorCoreMode::Absolute);
+			VectorContext->SetAmplitudeMin(FVector::ZeroVector);
+			VectorContext->SetAmplitudeMax(FVector::OneVector);
 		}
 	}
 }

@@ -27,18 +27,3 @@ void UPropertyAnimatorPresetTextScale::GetPresetProperties(const AActor* InActor
 
 	OutProperties.Add(FPropertyAnimatorCoreData(TextRootComponent, ScaleProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
 }
-
-void UPropertyAnimatorPresetTextScale::OnPresetApplied(UPropertyAnimatorCoreBase* InAnimator, const TSet<FPropertyAnimatorCoreData>& InProperties)
-{
-	Super::OnPresetApplied(InAnimator, InProperties);
-
-	for (const FPropertyAnimatorCoreData& Property : InProperties)
-	{
-		if (UPropertyAnimatorFloatContext* Context = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorFloatContext>(Property))
-		{
-			Context->SetMode(EPropertyAnimatorCoreMode::Absolute);
-			Context->SetAmplitudeMin(0.f);
-			Context->SetAmplitudeMax(1.f);
-		}
-	}
-}

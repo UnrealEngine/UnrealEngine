@@ -27,18 +27,3 @@ void UPropertyAnimatorPresetTextRotation::GetPresetProperties(const AActor* InAc
 
 	OutProperties.Add(FPropertyAnimatorCoreData(TextRootComponent, RotationProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
 }
-
-void UPropertyAnimatorPresetTextRotation::OnPresetApplied(UPropertyAnimatorCoreBase* InAnimator, const TSet<FPropertyAnimatorCoreData>& InProperties)
-{
-	Super::OnPresetApplied(InAnimator, InProperties);
-
-	for (const FPropertyAnimatorCoreData& Property : InProperties)
-	{
-		if (UPropertyAnimatorFloatContext* Context = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorFloatContext>(Property))
-		{
-			Context->SetMode(EPropertyAnimatorCoreMode::Absolute);
-			Context->SetAmplitudeMin(-90.f);
-			Context->SetAmplitudeMax(90.f);
-		}
-	}
-}

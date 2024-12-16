@@ -27,22 +27,3 @@ void UPropertyAnimatorPresetTextVisibility::GetPresetProperties(const AActor* In
 
 	OutProperties.Add(FPropertyAnimatorCoreData(TextRootComponent, VisibilityProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
 }
-
-void UPropertyAnimatorPresetTextVisibility::OnPresetApplied(UPropertyAnimatorCoreBase* InAnimator, const TSet<FPropertyAnimatorCoreData>& InProperties)
-{
-	Super::OnPresetApplied(InAnimator, InProperties);
-
-	for (const FPropertyAnimatorCoreData& Property : InProperties)
-	{
-		if (UPropertyAnimatorCoreContext* Context = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorCoreContext>(Property))
-		{
-			if (FBoolConverterRule* ConverterRule = Context->GetConverterRule<FBoolConverterRule>())
-			{
-				ConverterRule->TrueConditions.Empty();
-
-				FBoolConverterCondition NewCondition(EBoolConverterComparison::Greater, 0);
-				ConverterRule->TrueConditions.Add(NewCondition);
-			}
-		}
-	}
-}

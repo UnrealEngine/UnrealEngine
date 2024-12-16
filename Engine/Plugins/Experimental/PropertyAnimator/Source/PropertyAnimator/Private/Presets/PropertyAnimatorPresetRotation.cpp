@@ -4,6 +4,7 @@
 
 #include "Animators/PropertyAnimatorCoreBase.h"
 #include "Properties/PropertyAnimatorFloatContext.h"
+#include "Properties/PropertyAnimatorRotatorContext.h"
 
 void UPropertyAnimatorPresetRotation::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
@@ -30,6 +31,12 @@ void UPropertyAnimatorPresetRotation::OnPresetApplied(UPropertyAnimatorCoreBase*
 			Context->SetMode(EPropertyAnimatorCoreMode::Absolute);
 			Context->SetAmplitudeMin(-90.f);
 			Context->SetAmplitudeMax(90.f);
+		}
+		else if (UPropertyAnimatorRotatorContext* RotatorContext = InAnimator->GetLinkedPropertyContext<UPropertyAnimatorRotatorContext>(Property))
+		{
+			RotatorContext->SetMode(EPropertyAnimatorCoreMode::Absolute);
+			RotatorContext->SetAmplitudeMin(FRotator(0, -90, 0));
+			RotatorContext->SetAmplitudeMax(FRotator(0, 90, 0));
 		}
 	}
 }
