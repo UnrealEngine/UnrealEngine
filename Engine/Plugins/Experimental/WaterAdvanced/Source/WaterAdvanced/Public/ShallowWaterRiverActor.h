@@ -56,15 +56,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Simulation", meta = (DisplayName = "Num Substeps"))
 	int NumSteps = 1;
 
-	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Source River Water Body"))
-	TObjectPtr<AWaterBody> SourceRiverWaterBody;
+	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Source River Water Bodies"))
+	TArray<TObjectPtr<AWaterBody>> SourceRiverWaterBodies;
 
-	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Sink River Water Body"))
-	TObjectPtr<AWaterBody> SinkRiverWaterBody;
+	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Sink River Water Bodies"))
+	TArray<TObjectPtr<AWaterBody>> SinkRiverWaterBodies;
 
-	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Additional River Water Bodies"))
-	TArray<TObjectPtr<AWaterBody>> AdditonalRiverWaterBodies;
-	
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Render State"))
 	TEnumAsByte<EShallowWaterRenderState> RenderState = EShallowWaterRenderState::WaterComponent;
 	
