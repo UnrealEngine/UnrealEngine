@@ -1199,26 +1199,13 @@ namespace UnrealBuildTool
 							// nvapi
 							"Reflex",
 
-							// Boost (some of these may not be needed, but it doesn't hurt to list)
-							"USDImporter",
-							"ChaosFlesh",
-							"Interchange",
-							"ChaosClothAssetEditor",
-							"GLTFExporter",
-							"InterchangeAudio",
-							"MetaHuman",
-							"DatasmithInterchange",
-							"InterchangeEditor",
-							"MeshPainting",
-
 							// DVP
 							"MediaIOFramework",
 							"Composure",
 
-							// Flite
-							"TextToSpeech",
-
 							// EOSSDK
+							"Fab",
+							"EOSReservedHooks",
 							"OnlineSubsystemEOS",
 							"OnlineServicesEOS",
 

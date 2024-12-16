@@ -43,7 +43,14 @@ public class Flite : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
-				return "Win64";
+				if (Target.Architecture == UnrealArch.Arm64)
+				{
+					return "WinArm64";
+				}
+				else
+				{
+					return "Win64";
+				}
 			}
 			else
 			{
