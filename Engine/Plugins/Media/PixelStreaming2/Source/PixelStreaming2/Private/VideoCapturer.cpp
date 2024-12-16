@@ -151,7 +151,7 @@ namespace UE::PixelStreaming2
 			switch (FinalFormat)
 			{
 				case PixelCaptureBufferFormat::FORMAT_RHI:
-					if (VideoProducer->IsFrameAlreadyCopied() && FinalScale == 1.0 && UE::PixelStreaming2::GetSimulcastParameters().Num() == 1)
+					if (VideoProducer->IsFrameAlreadyCopied() && FinalScale == 1.0)
 					{
 						// If we only have a single layer (and it's scale is 1), we can use the no copy capturer
 						// as we know the output from the media capture will already be the correct format and scale

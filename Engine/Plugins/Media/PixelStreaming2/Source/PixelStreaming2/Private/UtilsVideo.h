@@ -122,17 +122,20 @@ namespace UE::PixelStreaming2
 		if (UPixelStreaming2PluginSettings::CVarEncoderEnableSimulcast.GetValueOnAnyThread())
 		{
 			int MinBps = UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread();
-			int MaxBps = UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread();
-			int BpsRange = MaxBps - MinBps;
+			// We have to halve the maximum here due to the layer assignments max bitrates effectively summing to 2
+			// 1/3 + 2/3 + 3/3
+			int MaxBps = UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread() / 2;
 
-			// Bitrates assignment per layer. Effectively
-			// 0: 0 -> 1/4
-			// 1: 1/4 -> 1/2
-			// 2: 1/2 -> 1
+			int OneThird = MaxBps / 3;
+			int TwoThird = 2 * MaxBps / 3;
+			// Bitrates assignment per layer
+			// 0: 0 -> 1/3
+			// 1: 1/3 -> 2/3
+			// 2: 2/3 -> 3/3
 			TArray<TTuple<int, int>> Bitrates = {
-				{ MinBps, MinBps + (BpsRange / 4) },
-				{ MinBps + (BpsRange / 4), MinBps + (BpsRange / 2) },
-				{ MinBps + (BpsRange / 2), MaxBps }
+				{ MinBps, OneThird },
+				{ OneThird, TwoThird },
+				{ TwoThird, MaxBps }
 			};
 
 			for (int i = 0; i < NumSimulcastLayers; i++)
