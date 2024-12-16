@@ -117,6 +117,16 @@ const TArray<FString>& FBackgroundHttpRequestImpl::GetURLList() const
 	return URLList;
 }
 
+void FBackgroundHttpRequestImpl::SetExpectedResultSize(const uint64 ExpectedSize)
+{
+	ExpectedResultSize = ExpectedSize;
+}
+
+uint64 FBackgroundHttpRequestImpl::GetExpectedResultSize() const
+{
+	return ExpectedResultSize;
+}
+
 void FBackgroundHttpRequestImpl::SetCompleteNotification(FBackgroundHttpNotificationObjectPtr DownloadCompleteNotificationObjectIn)
 {
 	DownloadCompleteNotificationObject = DownloadCompleteNotificationObjectIn;

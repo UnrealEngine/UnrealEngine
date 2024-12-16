@@ -79,7 +79,7 @@ public:
 	// Priority is a value between 0.0 to 1.0, see NSURLSessionTaskPriorityDefault.
 	// HelperRef is optional shared reference to BackgroundHttpFileHashHelperRef.
 	// In case of HandleEventsForBackgroundURLSession this subsystem will create it's own reference.
-	static uint64 CreateOrFindDownload(const TArray<FString>& URLs, const float Priority, BackgroundHttpFileHashHelperRef HelperRef);
+	static uint64 CreateOrFindDownload(const TArray<FString>& URLs, const float Priority, BackgroundHttpFileHashHelperRef HelperRef, const uint64 ExpectedResultSize = 0);
 
 	static void PauseDownload(const uint64 DownloadId);
 

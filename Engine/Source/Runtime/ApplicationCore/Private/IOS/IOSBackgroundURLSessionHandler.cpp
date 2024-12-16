@@ -53,9 +53,10 @@ static void LogIOSBackgroundDownloadMessage(NSString* Message)
 
 @property (nonatomic, retain) NSMutableArray<__kindof NSURL*>* URLs;
 @property (nonatomic, retain) NSMutableArray<__kindof NSNumber*>* RetryCountPerURL;
+@property (nonatomic) uint64 ExpectedResultSize;
 
 // assumes all URL's have same content path but different domain
-+ (FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskDataWithURLs:(NSArray<__kindof NSURL*>*)URLs WithRetryCount:(NSInteger)RetryCount;
++ (FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskDataWithURLs:(NSArray<__kindof NSURL*>*)URLs WithRetryCount:(NSInteger)RetryCount WithExpectedResultSize:(uint64)ExpectedResultSize;
 + (FBackgroundNSURLSessionDownloadTaskData* _Nullable)TaskDataFromSerializedString:(NSString*)SerializedData;
 
 - (NSString*)ToSerializedString;
@@ -75,8 +76,9 @@ NSString* const SerializationKeyProtocolVersion = @"v";
 NSString* const SerializationKeyCDNs = @"c";
 NSString* const SerializationKeyPath = @"p";
 NSString* const SerializationKeyRetryCountPerURL = @"r";
+NSString* const SerializationKeyExpectedResultSize = @"s";
 
-+ (FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskDataWithURLs:(NSArray<__kindof NSURL*>*)URLs WithRetryCount:(NSInteger)RetryCount
++ (FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskDataWithURLs:(NSArray<__kindof NSURL*>*)URLs WithRetryCount:(NSInteger)RetryCount WithExpectedResultSize:(uint64)ExpectedResultSize
 {
 	FBackgroundNSURLSessionDownloadTaskData* Data = [[FBackgroundNSURLSessionDownloadTaskData alloc] init];
 
@@ -89,6 +91,7 @@ NSString* const SerializationKeyRetryCountPerURL = @"r";
 	}
 	NSAssert(Data.URLs.count > 0, @"URLs should be non empty");
 	NSAssert(Data.URLs.count == Data.RetryCountPerURL.count, @"URLs and RetryCountPerURL arrays should have same size");
+	Data.ExpectedResultSize = ExpectedResultSize;
 
 	return [Data autorelease];
 }
@@ -115,17 +118,19 @@ NSString* const SerializationKeyRetryCountPerURL = @"r";
 	NSMutableArray<__kindof NSString*>* CDNs = [Dict valueForKey:SerializationKeyCDNs];
 	NSString* Path = [Dict valueForKey:SerializationKeyPath];
 	NSArray<__kindof NSNumber*>* RetryCountPerURL = [Dict valueForKey:SerializationKeyRetryCountPerURL];
+	NSNumber* ExpectedResultSize = [Dict valueForKey:SerializationKeyExpectedResultSize]; // can be nil
 
 	if (Error != nil || Version == nil || Version.intValue != 1 || CDNs == nil || Path == nil || RetryCountPerURL == nil)
 	{
-		UE_DNLD_LOG(@"Failed to deserialize task state '%@' due to '%@', %u, %u, %u, %u, %u",
+		UE_DNLD_LOG(@"Failed to deserialize task state '%@' due to '%@', %u, %u, %u, %u, %u, %u",
 			SerializedData,
 			Error != nil ? Error.localizedDescription : @"",
 			Version == nil ? 1 : 0,
 			Version.intValue,
 			CDNs == nil ? 1 : 0,
 			Path == nil ? 1 : 0,
-			RetryCountPerURL == nil ? 1 : 0
+			RetryCountPerURL == nil ? 1 : 0,
+			ExpectedResultSize == nil ? 1 : 0
 		);
 		[Data release];
 		return nil;
@@ -139,6 +144,7 @@ NSString* const SerializationKeyRetryCountPerURL = @"r";
 	}
 	NSAssert(Data.URLs.count > 0, @"URLs should be non empty");
 	NSAssert(Data.URLs.count == Data.RetryCountPerURL.count, @"URLs and RetryCountPerURL arrays should have same size");
+	Data.ExpectedResultSize = ExpectedResultSize != nil ? ExpectedResultSize.unsignedLongLongValue : 0;
 
 	return [Data autorelease];
 }
@@ -173,6 +179,10 @@ NSString* const SerializationKeyRetryCountPerURL = @"r";
 	[Dict setValue:CDNs forKey:SerializationKeyCDNs];
 	[Dict setValue:Path forKey:SerializationKeyPath];
 	[Dict setValue:self.RetryCountPerURL forKey:SerializationKeyRetryCountPerURL];
+	if (self.ExpectedResultSize != 0)
+	{
+		[Dict setValue:[NSNumber numberWithUnsignedLongLong:self.ExpectedResultSize] forKey:SerializationKeyExpectedResultSize];
+	}
 
 	NSError* Error = nil;
 	NSData* Data = [NSJSONSerialization dataWithJSONObject:Dict options:NSJSONWritingSortedKeys error:&Error];
@@ -314,7 +324,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (NSURLSessionDownloadTask*)CreateDownloadForURL:(NSURL* _Nonnull)URL WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData;
 - (NSURLSessionDownloadTask*)CreateDownloadForResumeData:(NSData* _Nonnull)ResumeData WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData;
 
-- (NSUInteger)CreateOrFindDownloadForURLs:(NSArray<__kindof NSString*>*)URLStrings WithPriority:(float)Priority;
+- (NSUInteger)CreateOrFindDownloadForURLs:(NSArray<__kindof NSString*>*)URLStrings WithPriority:(float)Priority WithExpectedResultSize:(uint64)ExpectedResultSize;
 - (void)PauseDownload:(NSUInteger)DownloadId;
 - (void)ResumeDownload:(NSUInteger)DownloadId;
 - (void)CancelDownload:(NSUInteger)DownloadId;
@@ -838,7 +848,7 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 	return Task;
 }
 
-- (NSUInteger)CreateOrFindDownloadForURLs:(NSArray<__kindof NSString*>*)URLStrings WithPriority:(float)Priority
+- (NSUInteger)CreateOrFindDownloadForURLs:(NSArray<__kindof NSString*>*)URLStrings WithPriority:(float)Priority WithExpectedResultSize:(uint64)ExpectedResultSize
 {
 	if (_AllDownloadsFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
 	{
@@ -869,7 +879,7 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 	URLs = [self ReorderCDNsByReachability:URLs];
 
 	// Serialize current settings
-	FBackgroundNSURLSessionDownloadTaskData* TaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataWithURLs:URLs WithRetryCount:_RetryResumeDataLimit];
+	FBackgroundNSURLSessionDownloadTaskData* TaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataWithURLs:URLs WithRetryCount:_RetryResumeDataLimit WithExpectedResultSize:ExpectedResultSize];
 
 	// Check for existing download task, could be from previous app session.
 	UE_DNLD_LOG(@"Trying to find existing download for asset path '%@'", AssetPath);
@@ -1462,6 +1472,12 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 	NSURLSessionDownloadTask* Task = (NSURLSessionDownloadTask*)GenericTask;
 	NSString* LocalizedDescription = Error.localizedDescription;
 
+	NSNumber* CancelReason = [Error.userInfo objectForKey:NSURLErrorBackgroundTaskCancelledReasonKey];
+	if (CancelReason != nil)
+	{
+		LocalizedDescription = [NSString stringWithFormat:@"%@ (BackgroundTaskCancelledReason=%i)", LocalizedDescription, CancelReason.intValue];
+	}
+
 	const NSUInteger DownloadId = [self FindDownloadIdForTask:Task];
 	const bool bIsTrackedTask = DownloadId != InvalidDownloadId;
 
@@ -1557,6 +1573,39 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 		[[NSFileManager defaultManager] removeItemAtPath:DestinationPath error:nil];
 	}
 
+	// Check file size before attempting to move
+	bool bResultSizeIsCorrect = false;
+	FBackgroundNSURLSessionDownloadTaskData* TaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataFromSerializedString:Task.taskDescription];
+	if (TaskData != nil && TaskData.ExpectedResultSize > 0)
+	{
+		NSString* LocationPath = Location.path;
+
+		NSError* AttributesError = nil;
+		NSDictionary* Attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:LocationPath error:&AttributesError];
+
+		if (Attributes != nil && AttributesError == nil)
+		{
+			const UInt64 CurrentFileSize = [Attributes fileSize];
+			bResultSizeIsCorrect = CurrentFileSize == TaskData.ExpectedResultSize;
+
+			// Fail request if current size doesn't match expected size. 
+			if (!bResultSizeIsCorrect)
+			{
+				[self SetDownloadResult:HTTPStatusCodeErrorServer WithTempFile:nil ForDownload:Task];
+
+				UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu file '%@' size %llu doesn't match expected file size of %llu", Task.taskDescription, Task.taskIdentifier, LocationPath, CurrentFileSize, TaskData.ExpectedResultSize);
+				return;
+			}
+		}
+		else
+		{
+			[self SetDownloadResult:HTTPStatusCodeErrorServer WithTempFile:nil ForDownload:Task];
+
+			UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu can't access file attributes of '%@' due to '%@'", Task.taskDescription, Task.taskIdentifier, LocationPath, (AttributesError != nil ? AttributesError.localizedDescription : @"error is nil"));
+			return;
+		}
+	}
+
 	NSError* Error = nil;
 	[[NSFileManager defaultManager] moveItemAtURL:Location toURL:[NSURL fileURLWithPath:DestinationPath] error:&Error];
 
@@ -1568,13 +1617,13 @@ static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 	{
 		[self SetDownloadResult:HTTPStatusCodeErrorServer WithTempFile:nil ForDownload:Task];
 
-		UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu failed to move file to '%@' due to '%@'", Task.taskDescription, Task.taskIdentifier, DestinationPath, Error.localizedDescription);
+		UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu failed to move file to '%@' due to '%@', result size was correct %u", Task.taskDescription, Task.taskIdentifier, DestinationPath, Error.localizedDescription, bResultSizeIsCorrect ? 1 : 0);
 	}
 	else
 	{
 		[self SetDownloadResult:HTTPStatusCodeSuccessCreated WithTempFile:DestinationPath ForDownload:Task];
 
-		UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu move file to '%@', download finished", Task.taskDescription, Task.taskIdentifier, DestinationPath);
+		UE_DNLD_LOG(@"didFinishDownloadingToURL task '%@' with taskIdentifier %lu move file to '%@', result size was correct %u, download finished", Task.taskDescription, Task.taskIdentifier, DestinationPath, bResultSizeIsCorrect ? 1 : 0);
 	}
 }
 
@@ -1614,7 +1663,7 @@ void FBackgroundURLSessionHandler::AllowCellular(bool bAllow)
 	}
 }
 
-uint64 FBackgroundURLSessionHandler::CreateOrFindDownload(const TArray<FString>& URLs, const float Priority, BackgroundHttpFileHashHelperRef HelperRef)
+uint64 FBackgroundURLSessionHandler::CreateOrFindDownload(const TArray<FString>& URLs, const float Priority, BackgroundHttpFileHashHelperRef HelperRef, const uint64 ExpectedResultSize)
 {
 	@autoreleasepool
 	{
@@ -1625,7 +1674,7 @@ uint64 FBackgroundURLSessionHandler::CreateOrFindDownload(const TArray<FString>&
 		}
 
 		[[FBackgroundNSURLSession Shared] SetFileHashHelper:HelperRef];
-		return [[FBackgroundNSURLSession Shared] CreateOrFindDownloadForURLs:URLArray WithPriority:Priority];
+		return [[FBackgroundNSURLSession Shared] CreateOrFindDownloadForURLs:URLArray WithPriority:Priority WithExpectedResultSize:ExpectedResultSize];
 	}
 }
 

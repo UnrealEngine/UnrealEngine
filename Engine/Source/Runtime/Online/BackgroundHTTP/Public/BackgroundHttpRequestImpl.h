@@ -32,6 +32,8 @@ public:
     BACKGROUNDHTTP_API virtual void ResumeRequest() override;
     BACKGROUNDHTTP_API virtual void SetURLAsList(const TArray<FString>& URLs, int NumRetriesToAttempt) override;
 	BACKGROUNDHTTP_API virtual const TArray<FString>& GetURLList() const override;
+	BACKGROUNDHTTP_API virtual void SetExpectedResultSize(const uint64 ExpectedSize) override;
+	BACKGROUNDHTTP_API virtual uint64 GetExpectedResultSize() const override;
 	BACKGROUNDHTTP_API virtual void SetCompleteNotification(FBackgroundHttpNotificationObjectPtr DownloadCompleteNotificationObjectIn) override;
 	BACKGROUNDHTTP_API virtual void CompleteWithExistingResponseData(FBackgroundHttpResponsePtr BackgroundResponse) override;
 	BACKGROUNDHTTP_API virtual FBackgroundHttpRequestCompleteDelegate& OnProcessRequestComplete() override;
@@ -55,6 +57,7 @@ protected:
 	FString RequestID;
 	int NumberOfTotalRetries;
 	EBackgroundHTTPPriority RequestPriority;
+	uint64 ExpectedResultSize;
 	
 	struct FDownloadMetricsInfo
 	{

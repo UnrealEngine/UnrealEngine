@@ -115,6 +115,24 @@ public:
 	virtual const TArray<FString>& GetURLList() const = 0;
 
 	/**
+	* Sets expected result size for the request, might be used by the implementation
+	* to check file size before invoking completion notification. 
+	* Must be called before ProcessRequest.
+	*
+	* @param ExpectedSize expected file size in bytes, 0 to disable the check. Default value is 0.
+	*
+	*/
+	virtual void SetExpectedResultSize(const uint64 ExpectedSize) {}
+
+	/**
+	* Returns expected result size for the request, set by SetExpectedResultSize.
+	*
+	* @return Expected result size in bytes.
+	*
+	*/
+	virtual uint64 GetExpectedResultSize() const {return 0;}
+
+	/**
 	* Sets an FHTTPRequestDownloadNotificationObject to be mapped to this HTTPRequest.
 	* This request will keep the particular FHttpRequestDownloadNotificationObject reference until it completes.
 	* To use this function make sure you keep a reference to the supplied DownloadNotificationObject until you have created all the different
