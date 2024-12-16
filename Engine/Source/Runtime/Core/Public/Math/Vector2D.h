@@ -55,6 +55,9 @@ public:
 		T XY[2];
 	};
 
+	/** The number of components this vector type has. */
+	CORE_API static constexpr int32 NumComponents = 2;
+
 	/** Global 2D zero vector constant (0,0) */
 	CORE_API static const TVector2<T> ZeroVector;
 
@@ -405,6 +408,14 @@ public:
 	* @return Copy of the specified component.
 	*/
 	T Component(int32 Index) const;
+
+	/**
+	 * Tests if index is valid, i.e. greater than or equal to zero, and less than the number of components in the vector.
+	 *
+	 * @param Index Index to test.
+	 * @returns True if index is valid. False otherwise.
+	 */
+	bool IsValidIndex(int32 Index) const;
 
 public:
 
@@ -1063,15 +1074,13 @@ FORCEINLINE TVector2<T> TVector2<T>::operator/=(const TVector2<T>& V)
 template<typename T>
 FORCEINLINE T& TVector2<T>::operator[](int32 Index)
 {
-	check(Index>=0 && Index<2);
-	return ((Index == 0) ? X : Y);
+	return Component(Index);
 }
 
 template<typename T>
 FORCEINLINE T TVector2<T>::operator[](int32 Index) const
 {
-	check(Index>=0 && Index<2);
-	return ((Index == 0) ? X : Y);
+	return Component(Index);
 }
 
 template<typename T>
@@ -1218,6 +1227,7 @@ FORCEINLINE bool TVector2<T>::IsZero() const
 template<typename T>
 FORCEINLINE T& TVector2<T>::Component(int32 Index)
 {
+	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return XY[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1226,9 +1236,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 template<typename T>
 FORCEINLINE T TVector2<T>::Component(int32 Index) const
 {
+	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return XY[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+template<typename T>
+bool TVector2<T>::IsValidIndex(int32 Index) const
+{
+	return (Index >= 0) && (Index < NumComponents);
 }
 
 template<typename T>

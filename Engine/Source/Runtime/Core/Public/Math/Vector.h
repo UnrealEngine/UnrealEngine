@@ -72,6 +72,9 @@ public:
 		T XYZ[3];
 	};
 
+	/** The number of components this vector type has. */
+	CORE_API static constexpr int32 NumComponents = 3;
+
 	/** A zero vector (0,0,0) */
 	CORE_API static const TVector<T> ZeroVector;
 	
@@ -480,6 +483,13 @@ public:
     */
     T Component(int32 Index) const;
 
+	/**
+	 * Tests if index is valid, i.e. greater than or equal to zero, and less than the number of components in the vector.
+	 *
+	 * @param Index Index to test.
+	 * @returns True if index is valid. False otherwise.
+	 */
+	bool IsValidIndex(int32 Index) const;
 
     /** Get a specific component of the vector, given a specific axis by enum */
     T GetComponentForAxis(EAxis::Type Axis) const;
@@ -1623,19 +1633,13 @@ FORCEINLINE TVector<T> TVector<T>::operator/=(const TVector<T>& V)
 template<typename T>
 FORCEINLINE T& TVector<T>::operator[](int32 Index)
 {
-    checkSlow(Index >= 0 && Index < 3);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    return XYZ[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return Component(Index);
 }
 
 template<typename T>
 FORCEINLINE T TVector<T>::operator[](int32 Index)const
 {
-    checkSlow(Index >= 0 && Index < 3);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    return XYZ[Index];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return Component(Index);
 }
 
 template<typename T>
@@ -1928,6 +1932,7 @@ FORCEINLINE void TVector<T>::AddBounded(const TVector<T>& V, T Radius)
 template<typename T>
 FORCEINLINE T& TVector<T>::Component(int32 Index)
 {
+	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
     return XYZ[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1936,9 +1941,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 template<typename T>
 FORCEINLINE T TVector<T>::Component(int32 Index) const
 {
+	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
     return XYZ[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+template<typename T>
+bool TVector<T>::IsValidIndex(int32 Index) const
+{
+	return (Index >= 0) && (Index < NumComponents);
 }
 
 template<typename T>

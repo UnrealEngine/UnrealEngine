@@ -55,6 +55,9 @@ public:
 		T XYZW[4];
 	};
 
+	/** The number of components this vector type has. */
+	CORE_API static constexpr int32 NumComponents = 4;
+
 public:
 
 	/**
@@ -395,6 +398,14 @@ public:
 	const T& Component(int32 Index) const;
 
 	/**
+	 * Tests if index is valid, i.e. greater than or equal to zero, and less than the number of components in the vector.
+	 *
+	 * @param Index Index to test.
+	 * @returns True if index is valid. False otherwise.
+	 */
+	bool IsValidIndex(int32 Index) const;
+
+	/**
 	 * Error tolerant comparison.
 	 *
 	 * @param V Vector to compare against.
@@ -667,18 +678,14 @@ FORCEINLINE TVector4<T>::TVector4(const TIntVector4<IntType>& InVector)
 template<typename T>
 FORCEINLINE T& TVector4<T>::operator[](int32 ComponentIndex)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return XYZW[ ComponentIndex ];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return Component(ComponentIndex);
 }
 
 
 template<typename T>
 FORCEINLINE T TVector4<T>::operator[](int32 ComponentIndex) const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return XYZW[ ComponentIndex ];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return Component(ComponentIndex);
 }
 
 
@@ -755,6 +762,7 @@ FORCEINLINE TVector4<T> TVector4<T>::operator^(const TVector4<T>& V) const
 template<typename T>
 FORCEINLINE T& TVector4<T>::Component(int32 Index)
 {
+	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return XYZW[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -763,9 +771,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 template<typename T>
 FORCEINLINE const T& TVector4<T>::Component(int32 Index) const
 {
+	check(IsValidIndex(Index));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return XYZW[Index];
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+template<typename T>
+bool TVector4<T>::IsValidIndex(int32 Index) const
+{
+	return (Index >= 0) && (Index < NumComponents);
 }
 
 template<typename T>
