@@ -36,6 +36,7 @@ void VerseVM::Startup()
 #endif
 
 	// Register our property types
+	FVCellProperty::StaticClass();
 	FVValueProperty::StaticClass();
 	FVRestValueProperty::StaticClass();
 

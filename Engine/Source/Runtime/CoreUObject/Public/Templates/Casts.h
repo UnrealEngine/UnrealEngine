@@ -522,6 +522,7 @@ DECLARE_CAST_BY_FLAG(USparseDelegateFunction)
 DECLARE_CAST_BY_FLAG(FMulticastInlineDelegateProperty)
 DECLARE_CAST_BY_FLAG(FMulticastSparseDelegateProperty)
 DECLARE_CAST_BY_FLAG(FOptionalProperty)
+DECLARE_CAST_BY_FLAG(FVCellProperty)
 DECLARE_CAST_BY_FLAG(FVValueProperty)
 DECLARE_CAST_BY_FLAG(FVRestValueProperty)
 

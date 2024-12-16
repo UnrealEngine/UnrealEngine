@@ -383,7 +383,7 @@ enum EClassCastFlags : uint64
 	CASTCLASS_FVerseStringProperty			= 0x0800000000000000,
 	CASTCLASS_FUtf8StrProperty				= 0x1000000000000000,
 	CASTCLASS_FAnsiStrProperty				= 0x2000000000000000,
-	//										= 0x4000000000000000,
+	CASTCLASS_FVCellProperty				= 0x4000000000000000,
 	//										= 0x8000000000000000,
 };
 

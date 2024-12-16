@@ -26,6 +26,18 @@ struct FStructuredArchiveVisitor
 	{
 		Serialize(InSlot, InOutValue.Value);
 	}
+	template <typename CellType>
+	static void Serialize(FStructuredArchiveSlot InSlot, TWriteBarrier<CellType>& InOutValue)
+	{
+		FRunningContext RunningContext = FRunningContextPromise{};
+
+		VCell* Cell = InOutValue.Get();
+		FStructuredArchiveVisitor::Serialize(RunningContext, InSlot, Cell);
+		if (InSlot.GetUnderlyingArchive().IsLoading())
+		{
+			InOutValue.Set(RunningContext, &Cell->StaticCast<CellType>());
+		}
+	}
 
 	static void Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VValue& InOutValue);
 	static void Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VCell*& InOutCell);

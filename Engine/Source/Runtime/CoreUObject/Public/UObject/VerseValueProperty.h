@@ -9,56 +9,61 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
-// Specialization of the property type fundamentals for our two types
-template<>
-FORCEINLINE TCHAR const* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VValue>>::GetTypeName()
+template <>
+inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VCell>>::GetTypeName()
+{
+	return TEXT("Verse::TWriteBarrier<Verse::VCell>");
+}
+
+template <>
+inline const TCHAR* TPropertyTypeFundamentals<Verse::TWriteBarrier<Verse::VValue>>::GetTypeName()
 {
 	return TEXT("Verse::TWriteBarrier<Verse::VValue>");
 }
 
-template<>
-FORCEINLINE TCHAR const* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
+template <>
+inline const TCHAR* TPropertyTypeFundamentals<Verse::VRestValue>::GetTypeName()
 {
 	return TEXT("Verse::VRestValue");
 }
 
-template<>
-FORCEINLINE Verse::VRestValue TPropertyTypeFundamentals<Verse::VRestValue>::GetDefaultPropertyValue()
+template <>
+inline Verse::VRestValue TPropertyTypeFundamentals<Verse::VRestValue>::GetDefaultPropertyValue()
 {
 	return Verse::VRestValue(0);
 }
 
-template<>
-FORCEINLINE Verse::VRestValue* TPropertyTypeFundamentals<Verse::VRestValue>::InitializePropertyValue(void* A)
+template <>
+inline Verse::VRestValue* TPropertyTypeFundamentals<Verse::VRestValue>::InitializePropertyValue(void* A)
 {
 	return new (A) Verse::VRestValue(0);
 }
 
 // Template base class for the verse property types
 template <typename InTCppType>
-class TProperty_Verse : public TProperty<InTCppType, FProperty>
+class TFVersePropertyBase : public TProperty<InTCppType, FProperty>
 {
 public:
 	using Super = TProperty<InTCppType, FProperty>;
 	using TCppType = InTCppType;
 
-	TProperty_Verse(EInternal InInternal, FFieldClass* InClass)
+	TFVersePropertyBase(EInternal InInternal, FFieldClass* InClass)
 		: Super(EC_InternalUseOnlyConstructor, InClass)
 	{
 	}
 
-	TProperty_Verse(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
+	TFVersePropertyBase(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 		: Super(InOwner, InName, InObjectFlags)
 	{
 	}
 
-	TProperty_Verse(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
+	TFVersePropertyBase(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
 		: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FPropertyParamsBaseWithOffset&>(Prop))
 	{
 	}
 
 #if WITH_EDITORONLY_DATA
-	explicit TProperty_Verse(UField* InField)
+	explicit TFVersePropertyBase(UField* InField)
 		: Super(InField)
 	{
 	}
@@ -83,12 +88,27 @@ public:
 	// End of FProperty interface
 };
 
+class FVCellProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::VCell>>
+{
+	DECLARE_FIELD_API(FVCellProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VCell>>, CASTCLASS_FVCellProperty, COREUOBJECT_API)
+
+public:
+	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
+
+	/**
+	 * Constructor used for constructing compiled in properties
+	 * @param InOwner Owner of the property
+	 * @param Prop Pointer to the compiled in structure describing the property
+	 **/
+	COREUOBJECT_API FVCellProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop);
+};
+
 //
 // Metadata for a property of FVValueProperty type.
 //
-class FVValueProperty : public TProperty_Verse<Verse::TWriteBarrier<Verse::VValue>>
+class FVValueProperty : public TFVersePropertyBase<Verse::TWriteBarrier<Verse::VValue>>
 {
-	DECLARE_FIELD_API(FVValueProperty, TProperty_Verse<Verse::TWriteBarrier<Verse::VValue>>, CASTCLASS_FVValueProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FVValueProperty, TFVersePropertyBase<Verse::TWriteBarrier<Verse::VValue>>, CASTCLASS_FVValueProperty, COREUOBJECT_API)
 
 public:
 	COREUOBJECT_API FVValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
@@ -104,9 +124,9 @@ public:
 //
 // Metadata for a property of FVRestValueProperty type.
 //
-class FVRestValueProperty : public TProperty_Verse<Verse::VRestValue>
+class FVRestValueProperty : public TFVersePropertyBase<Verse::VRestValue>
 {
-	DECLARE_FIELD_API(FVRestValueProperty, TProperty_Verse<Verse::VRestValue>, CASTCLASS_FVRestValueProperty, COREUOBJECT_API)
+	DECLARE_FIELD_API(FVRestValueProperty, TFVersePropertyBase<Verse::VRestValue>, CASTCLASS_FVRestValueProperty, COREUOBJECT_API)
 
 public:
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);

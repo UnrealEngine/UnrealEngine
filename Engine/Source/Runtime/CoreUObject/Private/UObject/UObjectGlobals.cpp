@@ -6403,6 +6403,14 @@ namespace UECodeGen_Private
 			}
 			break;
 
+#if !WITH_VERSE_BPVM
+			case EPropertyGenFlags::VerseCell:
+			{
+				NewProp = NewFProperty<FVCellProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+			}
+			break;
+#endif
+
 			case EPropertyGenFlags::Utf8Str:
 			{
 				NewProp = NewFProperty<FUtf8StrProperty, FUtf8StrPropertyParams>(Outer, *PropBase);

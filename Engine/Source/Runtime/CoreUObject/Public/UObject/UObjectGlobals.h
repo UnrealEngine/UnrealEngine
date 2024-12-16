@@ -3515,6 +3515,7 @@ namespace UECodeGen_Private
 		Utf8Str           = 0x23,
 		AnsiStr           = 0x24,
 		VerseString       = 0x25,
+		VerseCell         = 0x26,
 
 		// Property-specific flags
 		NativeBool        = 0x40,
