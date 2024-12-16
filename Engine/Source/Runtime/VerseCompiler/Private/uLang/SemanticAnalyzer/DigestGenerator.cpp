@@ -42,6 +42,7 @@ public:
         , _bIncludeInternalDefinitions(bIncludeInternalDefinitions)
         , _bIncludeEpicInternalDefinitions(bIncludeEpicInternalDefinitions)
         , _CurrentModule(Package._RootModule->GetModule())
+        , _QualifyAll(false)
         , _CurrentGlitchAst(nullptr)
         , _Underscore(Program.GetSymbols()->AddChecked("__")) // temporarily, single underscore is a reserved name
         , _MaterialSymbol(Program.GetSymbols()->AddChecked("material"))
@@ -90,6 +91,25 @@ public:
     }
 
 private:
+
+    void AddQualifier(TSRef<Verse::Vst::Identifier> Name, const CDefinition& Definition) const
+    {
+        using namespace Verse::Vst;
+
+        if (!Definition._Qualifier.IsUnspecified())
+        {
+            TSRef<Node> Qualifier = GenerateForQualifier(Definition._Qualifier);
+            Name->AppendChild(Qualifier);
+        }
+        else if (_QualifyAll)
+        {
+            const CLogicalScope& EnclosingScope = Definition._EnclosingScope.GetLogicalScope();
+            {
+                TSRef<Node> Qualifier = GenerateForQualifier(EnclosingScope.AsQualifier());
+                Name->AppendChild(Qualifier);
+            }
+        }
+    }
 
     bool GenerateForScope(const CLogicalScope& Scope, const TSRef<Verse::Vst::Node>& Parent) const
     {
@@ -195,6 +215,7 @@ private:
         }
 
         TGuardValue<const CModule*> CurrentModuleGuard(_CurrentModule, &Module);
+        TGuardValue<bool> QualifyAllGuard(_QualifyAll, _Package._VersePath == "/UnrealEngine.com/Temporary" && _CurrentModule->AsNameStringView() == "SpatialMath");
 
         TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
 
@@ -217,11 +238,7 @@ private:
         // Generate definition for this module
         InnerClause->SetNewLineAfter(true);
         TSRef<Identifier> Name = TSRef<Identifier>::New(Module.AsNameStringView(), NullWhence());
-        if (!Module._Qualifier.IsUnspecified())
-        {
-            TSRef<Node> Qualifier = GenerateForQualifier(Module._Qualifier);
-            Name->AppendChild(Qualifier);
-        }
+        AddQualifier(Name, Module);
         TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
             NullWhence(),
             Name,
@@ -263,11 +280,7 @@ private:
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, ModuleAlias.GetAstNode());
 
         TSRef<Identifier> Name = TSRef<Identifier>::New(ModuleAlias.AsNameStringView(), NullWhence());
-        if (!ModuleAlias._Qualifier.IsUnspecified())
-        {
-            TSRef<Node> Qualifier = GenerateForQualifier(ModuleAlias._Qualifier);
-            Name->AppendChild(Qualifier);
-        }
+        AddQualifier(Name, ModuleAlias);
         TSRef<PrePostCall> Call = TSRef<PrePostCall>::New(NullWhence());
         TSRef<Identifier> ImportIdentifier = TSRef<Identifier>::New("import", NullWhence());
         ImportIdentifier->SetTag(PrePostCall::Op::Expression);
@@ -295,12 +308,7 @@ private:
         TGuardValue<const CAstNode*> GlitchAstGuard(_CurrentGlitchAst, TypeAlias.GetAstNode());
 
         TSRef<Identifier> Name = TSRef<Identifier>::New(TypeAlias.AsNameStringView(), NullWhence());
-        if (TypeAlias._Qualifier._Type == SQualifier::EType::NominalType)
-        {
-            TSRef<Node> Qualifier = GenerateForQualifier(TypeAlias._Qualifier);
-            Name->AppendChild(Qualifier);
-        }
-        
+        AddQualifier(Name, TypeAlias);  
         TSRef<Node> Type = GenerateForType(TypeAlias.GetPositiveAliasedType());
 
         TSRef<Definition> DefinitionVst = TSRef<Definition>::New(NullWhence(), Name, Type);
@@ -467,11 +475,7 @@ private:
 
         // Create the class/interface definition.
         TSRef<Identifier> Name = TSRef<Identifier>::New(DefinitionAst.AsNameStringView(), NullWhence());
-        if (!DefinitionAst._Qualifier.IsUnspecified())
-        {
-            TSRef<Node> Qualifier = GenerateForQualifier(DefinitionAst._Qualifier);
-            Name->AppendChild(Qualifier);
-        }
+        AddQualifier(Name, DefinitionAst);
         TSRef<Macro> ClassMacro = GenerateMacroForClassOrInterface(MacroName, MemberScope, SuperTypes, EffectsAttributable, ConstructorAccessLevel);
         TSRef<Definition> DefinitionVst = TSRef<Definition>::New(NullWhence(), Name, ClassMacro);
         DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
@@ -571,12 +575,7 @@ private:
         InnerClause->SetNewLineAfter(true); // If to use vertical format
         GenerateForScope(Enumeration, InnerClause);
         TSRef<Identifier> Name = TSRef<Identifier>::New(Enumeration.AsNameStringView(), NullWhence());
-        if (!Enumeration._Qualifier.IsUnspecified())
-        {
-            TSRef<Node> Qualifier = GenerateForQualifier(Enumeration._Qualifier);
-            Name->AppendChild(Qualifier);
-        }
-
+        AddQualifier(Name, Enumeration);
         TSRef<Identifier> EnumIdentifierVst = TSRef<Identifier>::New("enum", NullWhence());
         GenerateForAttributes(
             Enumeration._EffectAttributable,
@@ -675,12 +674,7 @@ private:
             ? _Program._IntrinsicSymbols.StripExtensionFieldOpName(Function.GetName())
             : Function.AsNameStringView()
             , NullWhence());
-        if (!Function._Qualifier.IsUnspecified())
-        {
-            TSRef<Node> Qualifier = GenerateForQualifier(Function._Qualifier);
-            FunctionName->AppendChild(Qualifier);
-        }
-
+        AddQualifier(FunctionName, Function);
         TSRef<Clause> ParameterList = GenerateForParameters(Function);
 
         switch (Function._ExtensionFieldAccessorKind)
@@ -811,11 +805,7 @@ private:
         // Create data definition
         CSymbol Name = DataDefinition.GetName();
         TSRef<Identifier> NameNode = TSRef<Identifier>::New(Name.AsStringView(), NullWhence());
-        if (!DataDefinition._Qualifier.IsUnspecified())
-        {
-            TSRef<Node> Qualifier = GenerateForQualifier(DataDefinition._Qualifier);
-            NameNode->AppendChild(Qualifier);
-        }
+        AddQualifier(NameNode, DataDefinition);
         TSPtr<Node> DecoratedNode;
         const CTypeBase* Type = DataDefinition.GetType();
         if (DataDefinition.IsVar())
@@ -1122,7 +1112,7 @@ private:
             if (Class.GetParentScope()->GetKind() != CScope::EKind::Function)
             {
                 TSRef<Identifier> Name = TSRef<Identifier>::New(GetDependencyName(*Class.Definition()), NullWhence());
-                if (bQualify)
+                if (bQualify || _QualifyAll)
                 {
                     if (const CModule* Module = Class.GetModule())
                     {
@@ -2288,6 +2278,7 @@ private:
     bool _bIncludeEpicInternalDefinitions;
     mutable TArray<CUTF8String> _Usings;
     mutable const CModule* _CurrentModule;
+    mutable bool _QualifyAll;
     mutable const CAstNode* _CurrentGlitchAst;
     CSymbol _Underscore;
     CSymbol _MaterialSymbol;
