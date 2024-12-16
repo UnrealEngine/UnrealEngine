@@ -166,7 +166,7 @@ private:
 	TFunction<void()> CascadingRetryTransactionWork;
 	FOpenHashThrottler OpenHashThrottler{
 		/* LogInterval            */ 10,   // Log every 10 seconds.
-		/* AdjustThrottleInterval */ 0.25, // Adjust throttling probabilities every 250ms.
+		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.
 		/* TargetFractionHashing  */ 0.1   // At most we want to spent 10% of the time hashing.
 	};
 };
