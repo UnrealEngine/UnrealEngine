@@ -120,12 +120,12 @@ void FLiveLinkSourceCollection::RemoveSource(FGuid InSourceGuid)
 
 			if (bRemovedSubject)
 			{
-				OnLiveLinkSubjectsChanged().Broadcast();
+				BroadcastOnGameThread(OnLiveLinkSubjectsChanged());
 			}
 
 			Sources.RemoveAtSwap(SourceIndex);
-			OnLiveLinkSourceRemoved().Broadcast(InSourceGuid);
-			OnLiveLinkSourcesChanged().Broadcast();
+			BroadcastOnGameThread(OnLiveLinkSourceRemoved(), InSourceGuid);
+			BroadcastOnGameThread(OnLiveLinkSourcesChanged());
 		}
 	}
 }
