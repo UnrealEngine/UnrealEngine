@@ -89,18 +89,6 @@ static const FText CouldNotCreateSourceFieldPathFormat = LOCTEXT("CouldNotCreate
 static const FText CouldNotCreateDestinationFieldPathFormat = LOCTEXT("CouldNotCreateDestinationFieldPath", "Couldn't create the destination field path '{0}'. {1}");
 static const FText PropertyPathIsInvalidFormat = LOCTEXT("PropertyPathIsInvalid", "The property path '{0}' is invalid.");
 
-void RenameObjectToTransientPackage(UObject* ObjectToRename)
-{
-	const ERenameFlags RenFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
-
-	ObjectToRename->SetFlags(RF_Transient);
-	ObjectToRename->ClearFlags(RF_Public | RF_Standalone | RF_ArchetypeObject);
-
-    // Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
-	FLinkerLoad::InvalidateExport(ObjectToRename);
-	ObjectToRename->Rename(nullptr, GetTransientPackage(), RenFlags);
-}
-
 FString PropertyPathToString(const UClass* InSelfContext, const UMVVMBlueprintView* BlueprintView, const FMVVMBlueprintPropertyPath& PropertyPath)
 {
 	if (!PropertyPath.IsValid())
@@ -370,7 +358,7 @@ void FMVVMViewBlueprintCompiler::CleanOldData(UWidgetBlueprintGeneratedClass* Cl
 
 		for (UObject* Child : Children)
 		{
-			RenameObjectToTransientPackage(Child);
+			FunctionGraphHelper::RenameObjectToTransientPackage(Child);
 		}
 
 		// Clean up the stale viewmodel instances.
@@ -397,7 +385,7 @@ void FMVVMViewBlueprintCompiler::CleanOldData(UWidgetBlueprintGeneratedClass* Cl
 					}
 					else
 					{
-						RenameObjectToTransientPackage(It->Value.Get());
+						FunctionGraphHelper::RenameObjectToTransientPackage(It->Value.Get());
 					}
 				}
 			}
@@ -1312,7 +1300,7 @@ void FMVVMViewBlueprintCompiler::CreatePublicFunctionsDeclaration(const FWidgetB
 	{
 		if (OldGraph)
 		{
-			RenameObjectToTransientPackage(OldGraph);
+			FunctionGraphHelper::RenameObjectToTransientPackage(OldGraph);
 		}
 	}
 	// During deserialization for undo/redo, the existing graphs can get renamed to leave room for the serialized objects with the same name. When this happens, we basically don't have
@@ -1322,7 +1310,7 @@ void FMVVMViewBlueprintCompiler::CreatePublicFunctionsDeclaration(const FWidgetB
 		UEdGraph* OldGraph = static_cast<UEdGraph*>(StaticFindObjectFastSafe(UEdGraph::StaticClass(), WidgetBlueprintCompilerContext.Blueprint, OldGraphName));
 		if (OldGraph)
 		{
-			RenameObjectToTransientPackage(OldGraph);
+			FunctionGraphHelper::RenameObjectToTransientPackage(OldGraph);
 		}
 	}
 	BlueprintView->TemporaryGraph.Reset();
@@ -1350,7 +1338,7 @@ void FMVVMViewBlueprintCompiler::CreatePublicFunctionsDeclaration(const FWidgetB
 
 				if (Setter.SetterGraph != nullptr)
 				{
-					RenameObjectToTransientPackage(Setter.SetterGraph);
+					FunctionGraphHelper::RenameObjectToTransientPackage(Setter.SetterGraph);
 					Setter.SetterGraph = nullptr;
 				}
 				bIsCreateVariableStepValid = false;

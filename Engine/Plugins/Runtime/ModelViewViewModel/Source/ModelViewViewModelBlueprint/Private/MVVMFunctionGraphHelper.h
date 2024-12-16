@@ -52,4 +52,7 @@ namespace UE::MVVM::FunctionGraphHelper
 	/** @return true when the entry node in the graph matches the function signature. */
 	bool IsFunctionEntryMatchSignature(const UEdGraph* FunctionGraph, const UFunction* FunctionSignature);
 
+	/** Moves the graph object to the transient package */
+	void RenameObjectToTransientPackage(UObject* ObjectToRename);
+
 } //namespace

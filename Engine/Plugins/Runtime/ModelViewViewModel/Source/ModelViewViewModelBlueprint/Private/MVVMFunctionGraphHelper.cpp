@@ -591,4 +591,16 @@ bool IsFunctionEntryMatchSignature(const UEdGraph* FunctionGraph, const UFunctio
 	return true;
 }
 
+void RenameObjectToTransientPackage(UObject* ObjectToRename)
+{
+	const ERenameFlags RenFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
+
+	ObjectToRename->SetFlags(RF_Transient);
+	ObjectToRename->ClearFlags(RF_Public | RF_Standalone | RF_ArchetypeObject);
+
+	// Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
+	FLinkerLoad::InvalidateExport(ObjectToRename);
+	ObjectToRename->Rename(nullptr, GetTransientPackage(), RenFlags);
+}
+
 } //namespace

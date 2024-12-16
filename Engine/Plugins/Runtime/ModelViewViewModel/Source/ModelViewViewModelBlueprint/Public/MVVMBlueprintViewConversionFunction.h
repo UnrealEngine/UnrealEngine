@@ -155,6 +155,8 @@ private:
 	void CreateWrapperGraphName();
 	void Reset();
 
+	bool IsConversionFunctionAsyncNode();
+
 private:
 
 	/**
