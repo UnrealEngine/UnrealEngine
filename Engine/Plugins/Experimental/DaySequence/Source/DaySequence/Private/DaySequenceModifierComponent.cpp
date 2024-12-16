@@ -91,7 +91,7 @@ namespace UE::DaySequence
 	
 	static TAutoConsoleVariable<bool> CVarModifierDisableWhenInvisible(
 		TEXT("DaySequence.Modifier.DisableWhenInvisible"),
-		true,
+		false,
 		TEXT("When true, day sequence modifier components will automatically disable when they are made invisible."),
 		ECVF_Default
 	);
