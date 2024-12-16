@@ -38,11 +38,11 @@ bool UMusicEnvironmentSubsystem::CanSpawnMetronome() const
 	return MetronomeType.IsValid();
 }
 
-TScriptInterface<IMusicEnvironmentMetronome> UMusicEnvironmentSubsystem::SpawnMetronome(UObject* Outer)
+TScriptInterface<IMusicEnvironmentMetronome> UMusicEnvironmentSubsystem::SpawnMetronome(UObject* Outer, FName Name)
 {
 	if (!MetronomeType.IsValid())
 	{
 		return nullptr;
 	}
-	return TScriptInterface<IMusicEnvironmentMetronome>(NewObject<UObject>(Outer, MetronomeType.Get()));
+	return TScriptInterface<IMusicEnvironmentMetronome>(NewObject<UObject>(Outer, MetronomeType.Get(), Name, RF_Transient));
 }

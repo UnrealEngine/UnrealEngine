@@ -25,9 +25,9 @@ namespace HarmonixMetasound
 UENUM()
 enum class EMidiFileQuantizeDirection : uint8
 {
-	Nearest,
-	Up,
-	Down
+	Nearest = 0,
+	Up = 1,
+	Down = 2
 };
 
 UENUM(BlueprintType)

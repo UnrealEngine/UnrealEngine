@@ -37,8 +37,8 @@ void UHarmonixMusicEnvironmentMetronome::Tick(float DeltaSecs)
 
 void UHarmonixMusicEnvironmentMetronome::Start(double FromSeconds)
 {
-	UE_LOG(LogMIDI, Log, TEXT("UHarmonixMusicEnvironmentMetronome: Starting Metronome at %f seconds"), FromSeconds);
-	
+	UE_LOG(LogMIDI, Verbose, TEXT("UHarmonixMusicEnvironmentMetronome: Starting Metronome at %f seconds"), FromSeconds);
+
 	if (!AudioComponent || !MusicClockComponent)
 	{
 		return;
@@ -57,8 +57,8 @@ void UHarmonixMusicEnvironmentMetronome::Seek(double ToSeconds)
 
 void UHarmonixMusicEnvironmentMetronome::Stop()
 {
-	UE_LOG(LogMIDI, Log, TEXT("UHarmonixMusicEnvironmentMetronome: Stopping Metronome"));
-	
+	UE_LOG(LogMIDI, Verbose, TEXT("UHarmonixMusicEnvironmentMetronome: Stopping Metronome"));
+
 	if (MusicClockComponent)
 	{
 		MusicClockComponent->Stop();
@@ -101,13 +101,31 @@ FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTime() const
 	FMusicalTime MusicalTime;
 	if (MusicClockComponent)
 	{
-		const FMidiSongPos& SongPos = MusicClockComponent->GetSongPos();
-		MusicalTime.TicksPerBeat = MusicalTime::TicksPerQuarterNote * 4 / SongPos.TimeSigDenominator;
-		MusicalTime.TicksPerBar = MusicalTime.TicksPerBeat * SongPos.TimeSigNumerator;
-		MusicalTime.Bar = FMath::FloorToInt32(SongPos.BarsIncludingCountIn);
-		MusicalTime.TickInBar = FMath::FloorToInt32(static_cast<float>(MusicalTime.TicksPerBar) * FMath::Fractional(SongPos.BarsIncludingCountIn));
+		return MusicClockComponent->GetMusicalTime();
 	}
 	return MusicalTime;
+}
+
+FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const
+{
+	FMusicalTime MusicalTime;
+	if (MusicClockComponent)
+	{
+		return MusicClockComponent->GetMusicalTimeWithSourceSpaceOffset(Offset);
+	}
+	return MusicalTime;
+}
+
+FMusicalTime UHarmonixMusicEnvironmentMetronome::Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction) const
+{
+	if (!MusicClockComponent)
+	{
+		return MusicalTime;
+	}
+	else
+	{
+		return MusicClockComponent->Quantize(MusicalTime, QuantizationInterval, Direction);
+	}
 }
 
 void UHarmonixMusicEnvironmentMetronome::BeginDestroy()
@@ -141,11 +159,11 @@ bool UHarmonixMusicEnvironmentMetronome::BuildAndStartMetasound(UWorld* InWorld)
 	{
 		return false;
 	}
-	AudioComponent = NewObject<UAudioComponent>(this);
+	AudioComponent = NewObject<UAudioComponent>(this, "MetronomeAudio", RF_Transient);
 	AudioComponent->SetUISound(true);
 	SourceBuilder->Audition(this, AudioComponent, {});
 
-	MusicClockComponent = NewObject<UMusicClockComponent>(this); 
+	MusicClockComponent = NewObject<UMusicClockComponent>(this, "MetronomeClock", RF_Transient);
 	MusicClockComponent->MetasoundOutputName = TEXT("MIDI Clock");
 	MusicClockComponent->ConnectToMetasoundOnAudioComponent(AudioComponent);
 	MusicClockComponent->Start();

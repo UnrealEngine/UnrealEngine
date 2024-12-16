@@ -41,13 +41,21 @@ struct FMusicalTime
 		return TicksPerBar > 0 && TicksPerBeat > 0;
 	}
 
-	float BeatInBar() const
+	double FractionalBeatInBar() const
 	{
-		return static_cast<float>(TickInBar) / static_cast<float>(TicksPerBeat);
+		if (!IsValid())
+		{
+			return 0.0;
+		}
+		return static_cast<double>(TickInBar) / static_cast<double>(TicksPerBeat);
 	}
 
 	double FractionalBar() const
 	{
+		if (!IsValid())
+		{
+			return 0.0;
+		}
 		return static_cast<double>(Bar) + (static_cast<double>(TickInBar) / static_cast<double>(TicksPerBar));
 	}
 

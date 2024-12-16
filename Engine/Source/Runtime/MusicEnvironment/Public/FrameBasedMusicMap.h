@@ -6,6 +6,7 @@
 #include "Misc/FrameRate.h"
 #include "Misc/MusicalTime.h"
 #include "UObject/Interface.h"
+#include "Sound/QuartzQuantizationUtilities.h"
 
 #include "FrameBasedMusicMap.generated.h"
 
@@ -46,6 +47,8 @@ namespace FrameBasedMusicMap
 	};
 
 	MUSICENVIRONMENT_API FText GetQuantizationName(int32 Quantization);
+	MUSICENVIRONMENT_API EQuartzCommandQuantization QuantiazationIntervalToQuartz(int32 Quantization);
+
 	extern MUSICENVIRONMENT_API TArray<TSharedPtr<int32>> QuantizationOptionsSource;
 
 	enum class EBarBeatFormat
@@ -312,6 +315,7 @@ public:
 	double GetFrame(int32 AtBar) const;
 	FFrameTime GetFrameTime(const FMusicalTime& MusicalTime) const;
 	FFrameTime GetFrameTime(int32 AtBar, float AtBeat) const;
+	FFrameTime GetFrameTime(double FractionalBar) const;
 	double GetSeconds(const FMusicalTime& MusicalTime) const;
 	double GetSeconds(int32 AtBar, float AtBeat = 0.0f) const;
 
@@ -330,18 +334,21 @@ public:
 	FFrameBasedTimeSignature GetTimeSignatureForFrame(double DecimalFrame) const;
 	FFrameBasedTimeSignature GetTimeSignatureForFrameTime(const FFrameTime& FrameTime) const;
 	FFrameBasedTimeSignature GetTimeSignatureForSeconds(double Seconds) const;
-
+	int32 GetBeatsInBar(int32 Bar) const;
+	int32 GetTicksInBar(int32 Bar) const;
+	
 	FFrameTime RemapFrameTime(FFrameTime SourceTime, const UFrameBasedMusicMap* OldMap) const;
 
 	FMusicalTime BarsToMusicalTime(double BarsFromStart) const;
 
 	enum class EQuantizeDirection
 	{
-		Nearest,
-		Ceiling,
-		Floor
+		Nearest = 0,
+		Ceiling = 1,
+		Floor = 2
 	};
 	FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction = EQuantizeDirection::Nearest) const;
+	int32 QuantizeToTick(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction = EQuantizeDirection::Nearest) const;
 
 	/**
 	* FMusicalTime Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const;

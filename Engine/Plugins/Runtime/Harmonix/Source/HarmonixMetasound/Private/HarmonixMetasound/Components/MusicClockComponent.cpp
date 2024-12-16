@@ -790,32 +790,54 @@ void UMusicClockComponent::MakeDefaultSongMap()
 	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, TimeSignatureNum, TimeSignatureDenom);
 }
 
-/*
-void UMusicClockComponent::OnTick(float DeltaSeconds, float InPlayRate)
-{
-
-}
-
-void UMusicClockComponent::OnStartPlaying(const FQualifiedFrameTime& InStartTime)
-{
-
-}
-
-void UMusicClockComponent::OnStopPlaying(const FQualifiedFrameTime& InStopTime)
-{
-
-}
-
 FMusicalTime UMusicClockComponent::GetMusicalTime() const
 {
 	FMusicalTime Result;
+	if (CurrentVideoRenderSongPos.TimeSigDenominator < 1)
+	{
+		return Result;
+	}
 	Result.Bar = CurrentVideoRenderSongPos.Timestamp.Bar - 1;
 	Result.TicksPerBeat = (MusicalTime::TicksPerQuarterNote * 4 / CurrentVideoRenderSongPos.TimeSigDenominator);
 	Result.TicksPerBar = Result.TicksPerBeat * CurrentVideoRenderSongPos.TimeSigNumerator;
 	Result.TickInBar = static_cast<int32>((CurrentVideoRenderSongPos.Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
 	return Result;
 }
-*/
+
+FMusicalTime UMusicClockComponent::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const
+{
+	FMusicalTime Result;
+	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
+	float CurrentTick = MapEvaluator.FractionalBarIncludingCountInToTick(CurrentVideoRenderSongPos.BarsIncludingCountIn);
+	
+	//float AdjustedTick = CurrentTick - (static_cast<float>(Offset.TickInBar * MapEvaluator.GetTicksPerQuarterNote()) / static_cast<float>(MusicalTime::TicksPerQuarterNote));
+	float OffsetTick = MapEvaluator.FractionalBarIncludingCountInToTick(static_cast<float>(Offset.FractionalBar()));
+	float AdjustedTick = CurrentTick - OffsetTick;
+
+	const FTimeSignature* TimeSignature = MapEvaluator.GetTimeSignatureAtTick(FMath::FloorToInt32(AdjustedTick));
+	FMusicTimestamp Timestamp = MapEvaluator.TickToMusicTimestamp(AdjustedTick);
+	Result.Bar = Timestamp.Bar - 1;
+	Result.TicksPerBeat = (MusicalTime::TicksPerQuarterNote * 4 / TimeSignature->Denominator);
+	Result.TicksPerBar = Result.TicksPerBeat * TimeSignature->Numerator;
+	Result.TickInBar = static_cast<int32>((Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
+	return Result;
+}
+
+FMusicalTime UMusicClockComponent::Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction) const
+{
+	FMusicalTime Result;
+	const ISongMapEvaluator& MapEvaluator = GetSongMaps();
+	float Tick = MapEvaluator.FractionalBarIncludingCountInToTick(static_cast<float>(MusicalTime.FractionalBar()));
+	int32 QuantizedTick = MapEvaluator.QuantizeTickToNearestSubdivision(FMath::FloorToInt32(Tick), (EMidiFileQuantizeDirection)Direction, (EMidiClockSubdivisionQuantization) FrameBasedMusicMap::QuantiazationIntervalToQuartz(QuantizationInterval));
+	FMusicTimestamp Timestamp = MapEvaluator.TickToMusicTimestamp(QuantizedTick);
+	const FTimeSignature* TimeSignature = MapEvaluator.GetTimeSignatureAtTick(QuantizedTick);
+	check(TimeSignature);
+	Result.Bar = Timestamp.Bar - 1;
+	Result.TicksPerBeat = (MusicalTime::TicksPerQuarterNote * 4 / TimeSignature->Denominator);
+	Result.TicksPerBar = Result.TicksPerBeat * TimeSignature->Numerator;
+	Result.TickInBar = static_cast<int32>((Timestamp.Beat - 1.0f) * static_cast<float>(Result.TicksPerBeat));
+	return Result;
+}
 
 void FMusicClockDriverBase::EnsureClockIsValidForGameFrame()
 {

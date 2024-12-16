@@ -35,7 +35,11 @@ public:
 
 	virtual float GetCurrentTempo() override;
 	virtual double GetCurrentPositionSeconds() override;
+
 	virtual FMusicalTime GetMusicalTime() const override;
+	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
+	virtual bool CanAuditionInEditor() const override { return true; }
 
 	virtual void BeginDestroy() override;
 	
@@ -44,9 +48,6 @@ protected:
 	virtual bool OnSetTempo(float Bpm) override;
 	
 private:
-	UPROPERTY(Transient)
-	TObjectPtr<AActor> Actor;
-	
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> AudioComponent;
 	UPROPERTY(Transient)

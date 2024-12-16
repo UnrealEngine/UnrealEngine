@@ -2,12 +2,13 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Delegates/DelegateCombinations.h"
+#include "Evaluation/IMovieSceneCustomClockSource.h"
 #include "Harmonix/MusicalTimebase.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
-#include "Delegates/DelegateCombinations.h"
+#include "MusicEnvironmentClockSource.h"
 #include "Templates/UniquePtr.h"
-#include "Evaluation/IMovieSceneCustomClockSource.h"
 
 #include "MusicClockComponent.generated.h"
 
@@ -50,7 +51,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockConnected);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMusicClockDisconnected);
 
 UCLASS(ClassGroup = (MetaSoundMusic), PrioritizeCategories = "MusicClock", meta = (BlueprintSpawnableComponent, DisplayName = "Music Clock", ScriptName = MusicClockComponent))
-class HARMONIXMETASOUND_API UMusicClockComponent : public UActorComponent/*, public IMovieSceneMusicClockSource*/
+class HARMONIXMETASOUND_API UMusicClockComponent : public UActorComponent, public IMusicEnvironmentClockSource
 {
 	GENERATED_BODY()
 
@@ -374,15 +375,12 @@ public:
 
 	const FMidiSongPos& GetRawUnsmoothedAudioRenderPos() const { return CurrentRawAudioRenderSongPos; }
 
-	// vvv BEGIN IMovieSceneMusicClockSource Implementation vvv
-	/*
-	virtual void OnTick(float DeltaSeconds, float InPlayRate) override;
-	virtual void OnStartPlaying(const FQualifiedFrameTime& InStartTime) override;
-	virtual void OnStopPlaying(const FQualifiedFrameTime& InStopTime) override;
+	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
 	virtual FMusicalTime GetMusicalTime() const override;
-	*/
-	// ^^^ END IMovieSceneMusicClockSource Implementation ^^^
-
+	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const;
+	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const;
+	virtual bool CanAuditionInEditor() const override { return false; }
+	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 
 public:
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction);

@@ -31,7 +31,7 @@ public:
 	bool CanSpawnMetronome() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Music|Clock")
-	virtual TScriptInterface<IMusicEnvironmentMetronome> SpawnMetronome(UObject* Outer);
+	virtual TScriptInterface<IMusicEnvironmentMetronome> SpawnMetronome(UObject* Outer, FName Name = NAME_None);
 
 private:
 	UPROPERTY(Transient)

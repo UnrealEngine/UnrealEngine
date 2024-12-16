@@ -36,7 +36,38 @@ namespace FrameBasedMusicMap
 		case EDottedQuantizationTicks::DottedHalfNote:			return LOCTEXT("DottedHalfNote", "Dotted Half Note");
 		case EDottedQuantizationTicks::DottedWholeNote:			return LOCTEXT("DottedWholeNote", "Dotted Whole Note");
 		}
-		return LOCTEXT("Unknown", "Unrecognized Qunatization Factor");
+		return LOCTEXT("Unknown", "Unrecognized Quantization Factor");
+	}
+
+	EQuartzCommandQuantization QuantiazationIntervalToQuartz(int32 Quantization)
+	{
+		switch (Quantization)
+		{
+		case ETripletQuantizationTicks::ThirtysecondNoteTriplet:	return EQuartzCommandQuantization::None; // quartz doesn't go this small.
+		case ETripletQuantizationTicks::SixteenthNoteTriplet:		return EQuartzCommandQuantization::SixteenthNoteTriplet;
+		case ETripletQuantizationTicks::EighthNoteTriplet:			return EQuartzCommandQuantization::EighthNoteTriplet;
+		case ETripletQuantizationTicks::QuarterNoteTriplet:			return EQuartzCommandQuantization::QuarterNoteTriplet;
+		case ETripletQuantizationTicks::HalfNoteTriplet:			return EQuartzCommandQuantization::HalfNoteTriplet;
+		case ETripletQuantizationTicks::WholeNoteTriplet:			return EQuartzCommandQuantization::None; // quartz doesn't support this division.
+
+		case EWholeQuantizationTicks::ThirtysecondNote:	return EQuartzCommandQuantization::ThirtySecondNote;
+		case EWholeQuantizationTicks::SixteenthNote:	return EQuartzCommandQuantization::SixteenthNote;
+		case EWholeQuantizationTicks::EighthNote:		return EQuartzCommandQuantization::EighthNote;
+		case EWholeQuantizationTicks::QuarterNote:		return EQuartzCommandQuantization::QuarterNote;
+		case EWholeQuantizationTicks::HalfNote:			return EQuartzCommandQuantization::HalfNote;
+		case EWholeQuantizationTicks::WholeNote:		return EQuartzCommandQuantization::WholeNote;
+		case EWholeQuantizationTicks::Bar:				return EQuartzCommandQuantization::Bar;
+		case EWholeQuantizationTicks::Beat:				return EQuartzCommandQuantization::Beat;
+
+
+		case EDottedQuantizationTicks::DottedThirtysecondNote:	return EQuartzCommandQuantization::None; // quartz doesn't support this division.
+		case EDottedQuantizationTicks::DottedSixteenthNote:		return EQuartzCommandQuantization::DottedSixteenthNote;
+		case EDottedQuantizationTicks::DottedEighthNote:		return EQuartzCommandQuantization::DottedEighthNote;
+		case EDottedQuantizationTicks::DottedQuarterNote:		return EQuartzCommandQuantization::DottedQuarterNote;
+		case EDottedQuantizationTicks::DottedHalfNote:			return EQuartzCommandQuantization::DottedHalfNote;
+		case EDottedQuantizationTicks::DottedWholeNote:			return EQuartzCommandQuantization::DottedWholeNote;
+		}
+		return EQuartzCommandQuantization::None;
 	}
 
 	TArray<TSharedPtr<int32>> QuantizationOptionsSource = {
@@ -132,6 +163,18 @@ FFrameTime UFrameBasedMusicMap::GetFrameTime(const FMusicalTime& MusicalTime) co
 FFrameTime UFrameBasedMusicMap::GetFrameTime(int32 AtBar, float AtBeat) const
 {
 	return FrameResolution.AsFrameTime(GetSeconds(AtBar, AtBeat));
+}
+
+FFrameTime UFrameBasedMusicMap::GetFrameTime(double FractionalBar) const
+{
+	if (IsEmpty())
+	{
+		return FFrameTime();
+	}
+
+	int32 Bar = FMath::FloorToInt32(FractionalBar);
+	float Beat =static_cast<float>(static_cast<double>(GetBeatsInBar(Bar)) * FMath::Fractional(FractionalBar));
+	return GetFrameTime(Bar, Beat);	
 }
 
 double UFrameBasedMusicMap::GetSeconds(const FMusicalTime& MusicalTime) const
@@ -240,6 +283,30 @@ FFrameBasedTimeSignature UFrameBasedMusicMap::GetTimeSignatureForSeconds(double 
 {
 	const FFrameBasedTimeSignaturePoint* Point = GetTimeSignaturePointForSeconds(Seconds);
 	return Point ? Point->TimeSignature : FFrameBasedTimeSignature();
+}
+
+int32 UFrameBasedMusicMap::GetBeatsInBar(int32 Bar) const
+{
+	if (BarMap.IsEmpty())
+	{
+		return 4;
+	}
+	
+	const FFrameBasedTimeSignaturePoint* TimeSignaturePoint = GetTimeSignaturePointForBar(Bar);
+	check(TimeSignaturePoint);
+	return TimeSignaturePoint->TimeSignature.Numerator;
+}
+
+int32 UFrameBasedMusicMap::GetTicksInBar(int32 Bar) const
+{
+	if (BarMap.IsEmpty())
+	{
+		return 4 * MusicalTime::TicksPerQuarterNote;
+	}
+	
+	const FFrameBasedTimeSignaturePoint* TimeSignaturePoint = GetTimeSignaturePointForBar(Bar);
+	check(TimeSignaturePoint);
+	return TimeSignaturePoint->TicksPerBar();	
 }
 
 const FFrameBasedTimeSignaturePoint* UFrameBasedMusicMap::GetTimeSignaturePointForTick(int32 Tick) const
@@ -393,6 +460,15 @@ FMusicalTime UFrameBasedMusicMap::BarsToMusicalTime(double BarsFromStart) const
 
 FMusicalTime UFrameBasedMusicMap::Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction) const
 {
+	int32 QuantizedTick = QuantizeToTick(MusicalTime, QuantizationInterval, Direction);
+
+	const FFrameBasedTimeSignaturePoint* TimeSignaturePoint = GetTimeSignaturePointForTick(QuantizedTick);
+
+	return TimeSignaturePoint->TickToMusicalTime(QuantizedTick);
+}
+
+int32 UFrameBasedMusicMap::QuantizeToTick(const FMusicalTime& MusicalTime, int32 QuantizationInterval, EQuantizeDirection Direction /*= EQuantizeDirection::Nearest*/) const
+{
 	int32 TicksInQuantizationInterval = QuantizationInterval;
 	switch (QuantizationInterval)
 	{
@@ -429,9 +505,7 @@ FMusicalTime UFrameBasedMusicMap::Quantize(const FMusicalTime& MusicalTime, int3
 
 	int32 FinalTick = TimeSignaturePoint->OnTick + QuantizedTicksInTimeSignature;
 
-	TimeSignaturePoint = GetTimeSignaturePointForTick(FinalTick);
-
-	return TimeSignaturePoint->TickToMusicalTime(FinalTick);
+	return FinalTick;
 }
 
 FMusicalTime UFrameBasedMusicMap::Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const
@@ -555,7 +629,7 @@ FString UFrameBasedMusicMap::MakeBarBeatString(double DecimalFrame, const FFrame
 	FMusicalTime MusicalTime = TimeSignature->TickToMusicalTime(Tick);
 	// for display to users... bars and beats are 1 based!
 	MusicalTime.Bar += (BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::Position ? 1 : 0);
-	double BeatAsDouble = FMath::RoundToDouble((MusicalTime.BeatInBar() + (BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::Position ? 1.0f : 0.0f)) * 100.0f);
+	double BeatAsDouble = FMath::RoundToDouble((static_cast<float>(MusicalTime.FractionalBeatInBar()) + (BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::Position ? 1.0f : 0.0f)) * 100.0f);
 	if (BeatAsDouble >= ((TimeSignature->TimeSignature.Numerator + (BarBeatFormat == FrameBasedMusicMap::EBarBeatFormat::Position ? 1 : 0)) * 100))
 	{
 		MusicalTime.Bar++;
