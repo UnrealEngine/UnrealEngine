@@ -55,9 +55,12 @@ public:
 
 	enum class EReplaceWidgetNamingMethod
 	{
-		// Will give the new widget the same name as the replaced widget
+		// Will give the new widget the same name as the replaced widget if the widget classes are compatible
 		// If it's using a generated name, the new generated name will be used and FBlueprintEditorUtils::ReplaceVariableReferences will be called
 		MaintainNameAndReferences,
+
+		// Same as MaintainNameAndReferences but doesn't check for matching classes or generated names
+		MaintainNameAndReferencesForUnmatchingClass,
 
 		// Will use the new widget's generated name and not make an effort to maintain references
 		UseNewGeneratedName
