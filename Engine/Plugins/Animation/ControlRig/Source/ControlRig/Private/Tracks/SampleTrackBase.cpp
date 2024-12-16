@@ -94,8 +94,8 @@ const FName& FSampleTrackBase::GetName() const
 {
 	if(Names.IsEmpty())
 	{
-		static const FName NoneName(NAME_None);
-		return NoneName;
+		static const FName InvalidName = FName(NAME_None);
+		return InvalidName;
 	}
 	return Names[0];
 }
