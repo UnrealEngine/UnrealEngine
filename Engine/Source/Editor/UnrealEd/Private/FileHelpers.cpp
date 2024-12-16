@@ -4801,7 +4801,7 @@ bool FEditorFileUtils::AutomaticCheckoutOrPromptToRevertPackages(const TArray<UP
 			// No need to check it out.
 			PackagesCheckedOutAlready.Add(PackageMap[PackageFilename]);
 		}
-		else if (State->IsCheckedOutOther() || !State->IsCurrent())
+		else if (!State->CanCheckout())
 		{
 			// Can't check it out.
 			PackagesCheckOutImpossible.Add(PackageMap[PackageFilename]);
