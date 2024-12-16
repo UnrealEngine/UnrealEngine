@@ -40,8 +40,8 @@ namespace uba
 	{
 		Bucket(u32 id_)
 		:	id(id_)
-		,	serverPathTable(CaseInsensitiveFs, 0, 0)
-		,	sendPathTable(CaseInsensitiveFs, 0, 0)
+		,	serverPathTable(CaseInsensitiveFs, 0, 0, CacheBucketVersion)
+		,	sendPathTable(CaseInsensitiveFs, 0, 0, CacheBucketVersion)
 		{
 		}
 
@@ -388,7 +388,8 @@ namespace uba
 
 	u64 CacheClient::MakeId(u32 bucketId)
 	{
-		return u64(bucketId) | ((u64(!CaseInsensitiveFs) + (RootPathsVersion << 1u) + (u64(!m_useRoots) << 2u)) << 32u);
+		constexpr u64 ForBackwardsCompatibility = 1;
+		return u64(bucketId) | ((u64(!CaseInsensitiveFs) + (ForBackwardsCompatibility << 1u) + (u64(!m_useRoots) << 2u) + (CacheBucketVersion << 3u)) << 32u);
 	}
 
 	bool CacheClient::FetchFromCache(CacheResult& outResult, RootsHandle rootsHandle, u32 bucketId, const ProcessStartInfo& info)
@@ -833,7 +834,7 @@ namespace uba
 		}
 		else
 		{
-			MemoryBlock block(4*1024*1024);
+			MemoryBlock block(512*1024*1024);
 			if (!fetcher.RetrieveFile(m_logger, m_client, statusFileCasKey, TC("CommandString"), destinationIsCompressed, &block))
 				return false;
 			BinaryReader reader(block.memory, 3, block.writtenSize); // Skipping bom

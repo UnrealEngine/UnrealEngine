@@ -7,7 +7,6 @@
 
 namespace uba
 {
-	static constexpr u8 RootPathsVersion = 1;
 	static constexpr u32 PathsPerRoot = IsWindows ? 4u : 1;
 
 	class RootPaths

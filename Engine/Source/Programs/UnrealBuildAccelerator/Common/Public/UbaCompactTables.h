@@ -15,7 +15,7 @@ namespace uba
 	class CompactPathTable
 	{
 	public:
-		CompactPathTable(bool caseSensitive, u64 reservePathCount, u64 reserveSegmentCount);
+		CompactPathTable(bool caseSensitive, u64 reservePathCount, u64 reserveSegmentCount, u32 version);
 
 		u32 Add(const tchar* str, u64 strLen);
 		u32 Add(const tchar* str, u64 strLen, u32& outRequiredPathTableSize);
@@ -26,6 +26,7 @@ namespace uba
 		u8* GetMemory();
 		u32 GetSize();
 		bool GetCaseInsensitive();
+		u32 GetVersion();
 
 		void ReadMem(BinaryReader& reader, bool populateLookup);
 		void Swap(CompactPathTable& other);
@@ -42,6 +43,7 @@ namespace uba
 		MemoryBlock m_pathTableMem;
 		HashMap<StringKey, u32, true> m_offsets;
 		HashMap<StringKey, u32, true> m_segmentOffsets;
+		u32 m_version;
 		bool m_caseInsensitive;
 	};
 

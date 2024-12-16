@@ -124,7 +124,7 @@ namespace uba
 
 	struct CacheServer::ConnectionBucket
 	{
-		ConnectionBucket(u64 i) : pathTable(IsCaseInsensitive(i), 0, 0), id(i) {}
+		ConnectionBucket(u64 i, u32 version) : pathTable(IsCaseInsensitive(i), 0, 0, version), id(i) {}
 		CompactPathTable pathTable;
 		CompactCasKeyTable casKeyTable;
 
@@ -141,7 +141,7 @@ namespace uba
 
 	struct CacheServer::Bucket
 	{
-		Bucket(u64 id) : m_pathTable(IsCaseInsensitive(id), 0, 0) {}
+		Bucket(u64 id, u32 version) : m_pathTable(IsCaseInsensitive(id), 0, 0, version) {}
 		ReaderWriterLock m_cacheEntryLookupLock;
 		UnorderedMap<CasKey, CacheEntries> m_cacheEntryLookup;
 
@@ -1071,7 +1071,7 @@ namespace uba
 			{
 				u64 pathReserveCount = pathTable.GetPathCount() + 1000; // Add extra reservation space for growth
 				u64 segmentReserveCount = pathTable.GetSegmentCount() + 1000;  // Add extra reservation space for growth
-				CompactPathTable newPathTable(pathTable.GetCaseInsensitive(), pathReserveCount, segmentReserveCount);
+				CompactPathTable newPathTable(pathTable.GetCaseInsensitive(), pathReserveCount, segmentReserveCount, pathTable.GetVersion());
 				oldToNewPathOffset.Init(memoryBlock, usedPathOffsets.CountSetBits());
 
 				StringBuffer<> temp;
@@ -1210,11 +1210,12 @@ namespace uba
 	CacheServer::ConnectionBucket& CacheServer::GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion)
 	{
 		u64 id = reader.Read7BitEncoded();
+		u32 bucketVersion = u32(id >> 35u);
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 		auto& connection = m_connections[connectionInfo.GetId()];
 		if (outClientVersion)
 			*outClientVersion = connection.clientVersion;
-		return connection.buckets.try_emplace(id, id).first->second;
+		return connection.buckets.try_emplace(id, id, bucketVersion).first->second;
 	}
 
 	CacheServer::Bucket& CacheServer::GetBucket(BinaryReader& reader)
@@ -1226,8 +1227,9 @@ namespace uba
 
 	CacheServer::Bucket& CacheServer::GetBucket(u64 id)
 	{
+		u32 bucketVersion = u32(id >> 35u);
 		SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
-		auto insres = m_buckets.try_emplace(id, id);
+		auto insres = m_buckets.try_emplace(id, id, bucketVersion);
 		auto& bucket = insres.first->second;
 		if (!insres.second)
 			return bucket;
@@ -1802,7 +1804,7 @@ namespace uba
 					if (lastUsed)
 						lastUsedTime = GetFileTimeAsTime(GetSystemTimeAsFileTime() - (m_creationTime + lastUsed));
 
-					writeLine(line.Clear().Appendf(TC("    #%u - %llu"), index++, kv.first));
+					writeLine(line.Clear().Appendf(TC("    #%u - %llu (Version %u)"), index++, kv.first, bucket.m_pathTable.GetVersion()));
 					writeLine(line.Clear().Appendf(TC("      PathTable: %llu (%s)"), bucket.m_pathTable.GetPathCount(), BytesToText(bucket.m_pathTable.GetSize()).str));
 					writeLine(line.Clear().Appendf(TC("      CasKeyTable: %llu (%s)"), bucket.m_cacheEntryLookup.size(), BytesToText(bucket.m_casKeyTable.GetSize()).str));
 					writeLine(line.Clear().Appendf(TC("      TotalEntries: %llu"), totalEntryCount));
@@ -1824,6 +1826,9 @@ namespace uba
 				{
 					Bucket& bucket = kv.second;
 					SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
+
+					writeLine(line.Clear().Appendf(TC("Bucket #%u"), bucket.index));
+
 					Set<TString> sortedPaths;
 
 					bucket.m_pathTable.TraversePaths([&](const StringView& path)
@@ -1833,7 +1838,7 @@ namespace uba
 						});
 
 					for (auto& path : sortedPaths)
-						writeLine(path);
+						writeLine(line.Clear().Append(TC("   ")).Append(path));
 				}
 		}
 		else if (command.Equals(TC("obliterate")))

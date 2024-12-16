@@ -68,7 +68,7 @@ namespace uba
 
 		if (!m_memoryBegin)
 		{
-			m_logger.Warning(TC("Failed to map view of trace mapping (%s)"), LastErrorToText().data);
+			m_logger.Warning(TC("Failed to map view of trace mapping '%s' (%s)"), namedTrace, LastErrorToText().data);
 			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 			return false;

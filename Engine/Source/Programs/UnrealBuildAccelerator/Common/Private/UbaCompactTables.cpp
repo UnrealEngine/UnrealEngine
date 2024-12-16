@@ -11,8 +11,9 @@ namespace uba
 	static constexpr u32 CasKeyArrayMaxSize = 16;
 
 
-	CompactPathTable::CompactPathTable(bool caseInsensitive, u64 reservePathCount, u64 reserveSegmentCount)
+	CompactPathTable::CompactPathTable(bool caseInsensitive, u64 reservePathCount, u64 reserveSegmentCount, u32 version)
 	:	m_caseInsensitive(caseInsensitive)
+	,	m_version(version)
 	{
 		m_offsets.Init(reservePathCount);
 		m_segmentOffsets.Init(reserveSegmentCount);
@@ -59,14 +60,34 @@ namespace uba
 		const tchar* seg = str;
 		u32 parentOffset = 0;
 		
-		for (const tchar* it = str + strLen - 1; it > str; --it)
+		if (m_version >= 2)
 		{
-			if (*it != PathSeparator)
-				continue;
+			for (const tchar* it = str + strLen - 1; it > str; --it)
+			{
+				if (*it != PathSeparator && *it != '.')
+					continue;
 
-			parentOffset = InternalAdd(str, stringKeyString, it - str);
-			seg = it + 1;
-			break;
+				parentOffset = InternalAdd(str, stringKeyString, it - str);
+
+				parentOffset = (parentOffset << 1);
+				if (*it == '.')
+					++parentOffset;
+
+
+				seg = it + 1;
+				break;
+			}
+		}
+		else
+		{
+			for (const tchar* it = str + strLen - 1; it > str; --it)
+			{
+				if (*it != PathSeparator)
+					continue;
+				parentOffset = InternalAdd(str, stringKeyString, it - str);
+				seg = it + 1;
+				break;
+			}
 		}
 
 		u64 segLen = strLen - (seg - str);
@@ -118,6 +139,7 @@ namespace uba
 		#endif
 
 		u32 offsets[256];
+		bool separators[256];
 		offsets[0] = u32(offset);
 		u32 offsetCount = 0;
 
@@ -129,6 +151,12 @@ namespace uba
 			UBA_ASSERT(offsetCount < sizeof_array(offsets));
 			reader.SetPosition(offset);
 			offset = (u32)reader.Read7BitEncoded();
+			separators[offsetCount] = 0;
+			if (m_version >= 2)
+			{
+				separators[offsetCount] = offset & 1;
+				offset >>= 1;
+			}
 			offsets[offsetCount] = u32(offset);
 		}
 
@@ -143,7 +171,7 @@ namespace uba
 					reader.SetPosition(strOffset);
 
 				if (!isFirst)
-					out.Append(PathSeparator);
+					out.Append(separators[i] ? '.' : PathSeparator);
 				isFirst = false;
 				reader.ReadString(out);
 			}
@@ -164,6 +192,11 @@ namespace uba
 	bool CompactPathTable::GetCaseInsensitive()
 	{
 		return m_caseInsensitive;
+	}
+
+	u32 CompactPathTable::GetVersion()
+	{
+		return m_version;
 	}
 
 	void CompactPathTable::ReadMem(BinaryReader& reader, bool populateLookup)

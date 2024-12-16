@@ -212,29 +212,32 @@ namespace uba
 
 	bool TestCompactPathTable(Logger& logger, const StringBufferBase& rootDir)
 	{
-		CompactPathTable table(CaseInsensitiveFs, 0, 0);
+		for (u32 version=0; version<CacheBucketVersion; ++version)
+		{
+			CompactPathTable table(CaseInsensitiveFs, 0, 0, version);
 
-		StringBuffer<> str;
-		str.Append("foo").EnsureEndsWithSlash().Append("bar");
-		u32 offset = table.Add(str.data, str.count);
+			StringBuffer<> str;
+			str.Append("foo").EnsureEndsWithSlash().Append("bar.h");
+			u32 offset = table.Add(str.data, str.count);
 
-		StringBuffer<> str2;
-		table.GetString(str2, offset);
-		if (!str.Equals(str2.data))
-			return false;
+			StringBuffer<> str2;
+			table.GetString(str2, offset);
+			if (!str.Equals(str2.data))
+				return false;
 
-		str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar");
-		offset = table.Add(str.data, str.count);
-		table.GetString(str2.Clear(), offset);
-		if (!str.Equals(str2.data))
-			return false;
+			str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar.h");
+			offset = table.Add(str.data, str.count);
+			table.GetString(str2.Clear(), offset);
+			if (!str.Equals(str2.data))
+				return false;
 
-		CompactPathTable table2(CaseInsensitiveFs, 0, 0);
-		BinaryReader reader(table.GetMemory(), 0, table.GetSize());
-		table2.ReadMem(reader, true);
-		u32 offset2 = table2.Add(str.data, str.count);
-		if (offset != offset2)
-			return false;
+			CompactPathTable table2(CaseInsensitiveFs, 0, 0, version);
+			BinaryReader reader(table.GetMemory(), 0, table.GetSize());
+			table2.ReadMem(reader, true);
+			u32 offset2 = table2.Add(str.data, str.count);
+			if (offset != offset2)
+				return false;
+		}
 		return true;
 	}
 
