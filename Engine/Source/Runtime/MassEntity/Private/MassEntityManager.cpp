@@ -779,8 +779,6 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 	// to update the manager's information on these entities (stored in FMassEntityManager::Entities)
 	for (FMassEntityHandle& Entity : EntityHandles)
 	{
-		check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
-
 		const UE::Mass::IEntityStorageInterface::EEntityState EntityState = GetEntityStorageInterface().GetEntityState(Entity.Index);
 		checkf(EntityState == UE::Mass::IEntityStorageInterface::EEntityState::Reserved, TEXT("Trying to build entities that are not reserved. Check all handles are reserved or consider using BatchCreateEntities"));
 
@@ -849,7 +847,6 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Inter
 
 	for (FMassEntityHandle Entity : ReservedEntities)
 	{
-		check(IsEntityValid(Entity));
 		const UE::Mass::IEntityStorageInterface::EEntityState EntityState = GetEntityStorageInterface().GetEntityState(Entity.Index);
 		checkf(EntityState == UE::Mass::IEntityStorageInterface::EEntityState::Reserved, TEXT("Trying to build entities that are not reserved. Check all handles are reserved or consider using BatchCreateEntities"));
 		
@@ -1917,24 +1914,26 @@ const FSharedStruct* FMassEntityManager::InternalGetSharedFragmentPtr(FMassEntit
 bool FMassEntityManager::IsEntityValid(FMassEntityHandle Entity) const
 {
 	return (Entity.Index != UE::Mass::Private::InvalidEntityIndex) 
-		&& GetEntityStorageInterface().IsValidIndex(Entity.Index) 
-		&& (GetEntityStorageInterface().GetSerialNumber(Entity.Index) == Entity.SerialNumber);
+		&& GetEntityStorageInterface().GetEntityState(Entity) != UE::Mass::IEntityStorageInterface::EEntityState::Invalid;
 }
 
 bool FMassEntityManager::IsEntityBuilt(FMassEntityHandle Entity) const
 {
-	CheckIfEntityIsValid(Entity);
-	const UE::Mass::IEntityStorageInterface::EEntityState CurrentState = GetEntityStorageInterface().GetEntityState(Entity.Index);
-	return CurrentState == UE::Mass::IEntityStorageInterface::EEntityState::Created;
+	return GetEntityStorageInterface().GetEntityState(Entity.Index) == UE::Mass::IEntityStorageInterface::EEntityState::Created;
+}
+
+bool FMassEntityManager::IsEntityReserved(FMassEntityHandle EntityHandle) const
+{
+	return GetEntityStorageInterface().GetEntityState(EntityHandle) == UE::Mass::IEntityStorageInterface::EEntityState::Reserved;
 }
 
 void FMassEntityManager::CheckIfEntityIsValid(FMassEntityHandle Entity) const
 {
-	checkf(IsEntityValid(Entity), TEXT("Invalid entity (ID: %d, SN:%d, %s)"), Entity.Index, Entity.SerialNumber,
-		   (Entity.Index == 0) ? TEXT("was never initialized") : TEXT("already destroyed"));
+	checkf(IsEntityValid(Entity), TEXT("Invalid entity (ID: %d, SN:%d, %s)"), Entity.Index, Entity.SerialNumber
+		, (Entity.Index == 0) ? TEXT("was never initialized") : TEXT("already destroyed"));
 }
 
-void FMassEntityManager::CheckIfEntityIsActive(FMassEntityHandle Entity) const
+FORCEINLINE void FMassEntityManager::CheckIfEntityIsActive(FMassEntityHandle Entity) const
 {
 	checkf(IsEntityBuilt(Entity), TEXT("Entity not yet created(ID: %d, SN:%d)"), Entity.Index, Entity.SerialNumber);
 }

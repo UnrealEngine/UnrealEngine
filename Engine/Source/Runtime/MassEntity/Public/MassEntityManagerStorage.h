@@ -54,12 +54,12 @@ namespace UE::Mass
 	public:
 		enum class EEntityState
 		{
-			/** Entity index refers to an entity that is free to be reserved or created */
-			Free,
+			/** Entity index is invalid or the serial number is out of date */
+			Invalid,
 			/** Entity index refers to a reserved entity */
 			Reserved,
 			/** Entity index refers to an entity assigned to an archetype */
-			Created
+			Created,
 		};
 		virtual ~IEntityStorageInterface() = default;
 
@@ -72,10 +72,16 @@ namespace UE::Mass
 		virtual void SetArchetypeFromShared(int32 Index, const TSharedPtr<FMassArchetypeData>& Archetype) = 0;
 
 		/**
-		 * Returns true if the given entity at index is currently reserved
-		 * False if free or assigned an archetype
+		 * @return EEntityState value indicating the current state of the entry indicated by the Index.
+		 *	Note that it's callers responsibility to ensure the Index is valid.
 		 */
 		virtual EEntityState GetEntityState(int32 Index) const = 0;
+
+		/**
+		 * @return EEntityState value indicating the validity of the handle, and if
+		 * 	the handle is valid, the state of the entry it indicates.
+		 */
+		virtual EEntityState GetEntityState(FMassEntityHandle EntityHandle) const = 0;
 
 		virtual int32 GetSerialNumber(int32 Index) const = 0;
 
@@ -143,6 +149,7 @@ namespace UE::Mass
 		virtual void SetArchetypeFromShared(int32 Index, TSharedPtr<FMassArchetypeData>&) override;
 		virtual void SetArchetypeFromShared(int32 Index, const TSharedPtr<FMassArchetypeData>&) override;
 		virtual EEntityState GetEntityState(int32 Index) const override;
+		virtual EEntityState GetEntityState(FMassEntityHandle EntityHandle) const override;
 		virtual int32 GetSerialNumber(int32 Index) const override;
 		virtual bool IsValidIndex(int32 Index) const override;
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
@@ -198,6 +205,7 @@ namespace UE::Mass
 		virtual void SetArchetypeFromShared(int32 Index, TSharedPtr<FMassArchetypeData>& Archetype) override;
 		virtual void SetArchetypeFromShared(int32 Index, const TSharedPtr<FMassArchetypeData>& Archetype) override;
 		virtual EEntityState GetEntityState(int32 Index) const override;
+		virtual EEntityState GetEntityState(FMassEntityHandle EntityHandle) const override;
 		virtual int32 GetSerialNumber(int32 Index) const override;
 		virtual bool IsValidIndex(int32 Index) const override;
 		virtual bool IsValidHandle(FMassEntityHandle EntityHandle) const override;
@@ -250,6 +258,7 @@ namespace UE::Mass
 		uint32 EntityCount = 0;
 		uint32 MaximumEntityCountShift = 0;
 		uint32 MaxEntitiesPerPage = 0;
+		uint32 MaxEntitiesPerPageLog2 = 0;
 		uint32 PageCount = 0;
 		/** ALWAYS acquire FreeListMutex before this one */
 		UE::FTransactionallySafeMutex PageAllocateMutex;

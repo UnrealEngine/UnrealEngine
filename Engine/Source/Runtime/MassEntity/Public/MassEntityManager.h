@@ -496,22 +496,34 @@ public:
 
 	void BatchSetEntityFragmentValues(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TArrayView<const FInstancedStruct> FragmentInstanceList);
 
-	// Return true if it is an valid built entity
+	/**
+	 * @return whether the given handle represents a valid and built entity
+	 *	 (i.e., the handle is valid and the entity represent has been constructed already)
+	 */
 	bool IsEntityActive(FMassEntityHandle EntityHandle) const 
 	{
 		return IsEntityValid(EntityHandle) && IsEntityBuilt(EntityHandle);
 	}
 
-	// Returns true if EntityHandle is valid
+	/**
+	 * @return whether the given entity handle is valid, i.e. it points
+	 *	 to a valid spot in the entity storage and the handle's serial number is up to date
+	 */
 	bool IsEntityValid(FMassEntityHandle EntityHandle) const;
 
-	// Returns true if EntityHandle is has been fully built (expecting a valid EntityHandle)
+	/** whether the entity handle represents an entity that has been fully built (expecting a valid EntityHandle) */
 	bool IsEntityBuilt(FMassEntityHandle EntityHandle) const;
 
-	// Asserts that IsEntityValid
+	/**
+	 * @return whether the given EntityHandle is valid and the entity it represents is in `Reserved` state
+	 *	 (i.e. it will also fail if the entity has already been `Created`)
+	 */
+	bool IsEntityReserved(FMassEntityHandle EntityHandle) const;
+
+	/** Asserts that IsEntityValid */
 	void CheckIfEntityIsValid(FMassEntityHandle EntityHandle) const;
 
-	// Asserts that IsEntityBuilt
+	/** Asserts that IsEntityBuilt */
 	void CheckIfEntityIsActive(FMassEntityHandle EntityHandle) const;
 
 	template<typename FragmentType>
