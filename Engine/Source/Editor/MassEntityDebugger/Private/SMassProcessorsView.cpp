@@ -2,6 +2,7 @@
 
 #include "SMassProcessorsView.h"
 #include "SMassProcessor.h"
+#include "SMassProcessorsWidget.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/SBoxPanel.h"
@@ -14,6 +15,7 @@ namespace UE::Mass::Debug::UI::Private
 	const FText MissingDebugData = FText::FromString(TEXT("Missing debug data"));
 }
 
+
 //----------------------------------------------------------------------//
 // SMassProcessorListTableRow
 //----------------------------------------------------------------------//
@@ -22,7 +24,8 @@ class SMassProcessorListTableRow : public STableRow<TSharedPtr<FMassDebuggerProc
 public:
 	using Super = STableRow<TSharedPtr<FMassDebuggerProcessorData>>;
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<FMassDebuggerProcessorData>& InEntryItem)
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<FMassDebuggerProcessorData>& InEntryItem
+		, TSharedRef<FMassDebuggerModel> DebuggerModel)
 	{
 		if (!InEntryItem.IsValid())
 		{
@@ -35,9 +38,11 @@ public:
 		
 		ChildSlot
 		[
-			SNew(STextBlock)
-			.Text(FText::FromString(Item->Label))
-			.TextStyle(FAppStyle::Get(), Item->bIsActive ? "NormalText" : "NormalText.Subdued")
+			SNew(SBox)
+			.Padding(2.0f)
+			[
+				SNew(SMassProcessorWidget, Item.ToSharedRef(), DebuggerModel)
+			]
 		];
 	}
 
@@ -86,7 +91,7 @@ public:
 	using FItemType = TSharedPtr<FMassDebuggerProcessorData>;
 
 	void Construct(const FArguments&, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<FMassDebuggerModel::FProcessorCollection>& InEntryItem
-		, const TSharedRef<SMassProcessorsView>& MainView)
+		, const TSharedRef<SMassProcessorsView>& MainView, TSharedRef<FMassDebuggerModel> DebuggerModel)
 	{
 		CollectionItem = InEntryItem;
 
@@ -99,6 +104,8 @@ public:
 			SNew(SVerticalBox)
 
 			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
 			[
 				SNew(STextBlock)
 				.Text(FText::FromName(CollectionItem->Label))
@@ -106,15 +113,16 @@ public:
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
+			.VAlign(VAlign_Top)
 			[
 				SAssignNew(ProcessorsListWidget, SMassProcessorCollectionListView, MainView)
 				.ListItemsSource(&CollectionItem->Container)
-				.SelectionMode(ESelectionMode::Multi)
+				.SelectionMode(ESelectionMode::None)
 				.OnSelectionChanged(MainView->OnProcessorSelectionChanged)
-				.OnGenerateRow_Lambda([](FItemType Item, const TSharedRef<STableViewBase>& OwnerTable)
-					{
-						return SNew(SMassProcessorListTableRow, OwnerTable, Item);
-					})
+				.OnGenerateRow_Lambda([DebuggerModel](FItemType Item, const TSharedRef<STableViewBase>& OwnerTable)
+				{
+					return SNew(SMassProcessorListTableRow, OwnerTable, Item, DebuggerModel);
+				})
 			]
 		];
 	}
@@ -130,52 +138,33 @@ void SMassProcessorsView::Construct(const FArguments& InArgs, const TSharedRef<F
 {
 	Initialize(InDebuggerModel);
 
-	ProcessorsBox = SNew(SVerticalBox);
-	for (TSharedPtr<FMassDebuggerProcessorData>& ProcessorData : DebuggerModel->SelectedProcessors)
-	{
-		ProcessorsBox->AddSlot()
-		[
-			SNew(SMassProcessor, ProcessorData)
-		];
-	}
 
-	OnProcessorSelectionChanged = FOnProcessorSelectionChanged::CreateSP(this, &SMassProcessorsView::ProcessorListSelectionChanged);
-	
 	ChildSlot
-		[
-			SNew(SSplitter)
-			.Orientation(Orient_Horizontal)
+	[
+		SNew(SSplitter)
+		.Orientation(Orient_Horizontal)
 			 
-			+ SSplitter::Slot()
-			.Value(.35f)
-			.MinSize(260.0f)
+		+ SSplitter::Slot()
+		.Value(.35f)
+		.MinSize(260.0f)
+		[
+			SNew(SScrollBox)
+			.Orientation(Orient_Vertical)
+			+ SScrollBox::Slot()
+			.VAlign(VAlign_Top)
 			[
-				SNew(SScrollBox)
-				.Orientation(Orient_Vertical)
-				+ SScrollBox::Slot()
-				[
-					SAssignNew(ProcessorCollectionsListWidget, SListView<TSharedPtr<FMassDebuggerModel::FProcessorCollection>>)
-					.ListItemsSource(&DebuggerModel->CachedProcessorCollections)
-					.SelectionMode(ESelectionMode::None)
-					.OnGenerateRow_Lambda([SharedThis = StaticCastSharedRef<SMassProcessorsView>(AsShared())]
-						(TSharedPtr<FMassDebuggerModel::FProcessorCollection> Item, const TSharedRef<STableViewBase>& OwnerTable)
-						{
-							return SNew(SMassProcessorCollectionTableRow, OwnerTable, Item, SharedThis);
-						})
-				]
+				SAssignNew(ProcessorCollectionsListWidget, SListView<TSharedPtr<FMassDebuggerModel::FProcessorCollection>>)
+				.ListItemsSource(&DebuggerModel->CachedProcessorCollections)
+				.SelectionMode(ESelectionMode::None)
+				.Orientation(Orient_Horizontal)
+				.OnGenerateRow_Lambda([SharedThis = StaticCastSharedRef<SMassProcessorsView>(AsShared()), InDebuggerModel]
+					(TSharedPtr<FMassDebuggerModel::FProcessorCollection> Item, const TSharedRef<STableViewBase>& OwnerTable)
+					{
+						return SNew(SMassProcessorCollectionTableRow, OwnerTable, Item, SharedThis, InDebuggerModel);
+					})
 			]
-			
-			+ SSplitter::Slot()
-			.Value(.7f)
-			[
-				SNew(SScrollBox)
-				.Orientation(Orient_Vertical)
-				+SScrollBox::Slot()
-				[
-					ProcessorsBox.ToSharedRef()
-				]
-			]
-		];
+		]
+	];
 
 	PopulateProcessorList();
 }
@@ -235,7 +224,6 @@ void SMassProcessorsView::OnProcessorsSelected(TConstArrayView<TSharedPtr<FMassD
 			Widget->ClearSelection();
 		}
 	}
-	ProcessorsBox->ClearChildren();
 
 	if (SelectedProcessors.Num())
 	{		
@@ -245,15 +233,6 @@ void SMassProcessorsView::OnProcessorsSelected(TConstArrayView<TSharedPtr<FMassD
 			{
 				Widget->SetItemSelection(SelectedProcessors, /*bSelected=*/true, ESelectInfo::OnMouseClick);
 			}
-		}
-
-		for (TSharedPtr<FMassDebuggerProcessorData>& ProcessorData : DebuggerModel->SelectedProcessors)
-		{
-			ProcessorsBox->AddSlot()
-				.AutoHeight()
-				[
-					SNew(SMassProcessor, ProcessorData)
-				];
 		}
 	}
 
@@ -276,19 +255,6 @@ void SMassProcessorsView::PopulateProcessorList()
 	DebuggerModel->ClearProcessorSelection();
 
 	ProcessorCollectionsListWidget->RequestListRefresh();
-
-	if (ProcessorsBox)
-	{
-		ProcessorsBox->ClearChildren();
-		for (TSharedPtr<FMassDebuggerProcessorData>& ProcessorData : DebuggerModel->SelectedProcessors)
-		{
-			ProcessorsBox->AddSlot()
-				.AutoHeight()
-				[
-					SNew(SMassProcessor, ProcessorData)
-				];
-		}
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

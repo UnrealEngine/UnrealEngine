@@ -2,7 +2,6 @@
 #pragma once
 
 #include "MassArchetypeTypes.h"
-#include "MassEntityHandle.h"
 #include "MassEntityQuery.h"
 #include "MassProcessorDependencySolver.h"
 #include "MassProcessingTypes.h"
@@ -14,6 +13,7 @@
 class UMassProcessor;
 struct FMassArchetypeHandle;
 struct FMassDebuggerModel;
+struct FMassEntityHandle;
 struct FMassEntityManager;
 class UWorld;
 
@@ -89,6 +89,7 @@ struct FMassDebuggerArchetypeData
 	/** Primary debug name, used for grouping derived archetypes. */
 	FString PrimaryDebugName;
 
+	/** Snapshot of all entity handles using this archetype when this struct was created */
 	TArray<FMassEntityHandle> EntityHandles;
 
 	/** True if the archetype is selected. */
@@ -110,7 +111,7 @@ public:
 	FString Label;
 	uint32 ProcessorHash = 0;
 	bool bIsActive = true;
-	const FMassEntityManager* EntityManager = nullptr;
+	TWeakPtr<const FMassEntityManager> EntityManager;
 	TWeakObjectPtr<const UMassProcessor> Processor;
 	EMassDebuggerProcessorSelection Selection = EMassDebuggerProcessorSelection::None;
 	TSharedPtr<FMassDebuggerQueryData> ProcessorRequirements;
@@ -166,6 +167,7 @@ struct FMassDebuggerModel
 	DECLARE_MULTICAST_DELEGATE(FOnRefresh);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnProcessorsSelected, TConstArrayView<TSharedPtr<FMassDebuggerProcessorData>>, ESelectInfo::Type);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnArchetypesSelected, TConstArrayView<TSharedPtr<FMassDebuggerArchetypeData>>, ESelectInfo::Type);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFragmentSelected, FName FragmentName);
 
 	FMassDebuggerModel();
 	~FMassDebuggerModel();
@@ -210,6 +212,7 @@ public:
 	FOnRefresh OnRefreshDelegate;
 	FOnProcessorsSelected OnProcessorsSelectedDelegate;
 	FOnArchetypesSelected OnArchetypesSelectedDelegate;
+	FOnFragmentSelected OnFragmentSelectedDelegate;
 
 	EMassDebuggerSelectionMode SelectionMode = EMassDebuggerSelectionMode::None;
 
@@ -240,8 +243,12 @@ public:
 
 	FDelegateHandle OnEntitySelectedHandle;
 
+	void SelectFragment(FName InFragementName);
+	FName GetSelectedFragment();
+
 protected:	
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> AllCachedProcessors;
+	FName SelectedFragmentName;
 
 public:
 	UE_DEPRECATED(5.6, "CachedProcessors property is now deprecated. Use CachedProcessorCollections instead. ")

@@ -15,7 +15,7 @@
 //----------------------------------------------------------------------//
 // SMassProcessor
 //----------------------------------------------------------------------//
-void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebuggerProcessorData> InProcessorData)
+void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebuggerProcessorData> InProcessorData, TSharedRef<FMassDebuggerModel> InDebuggerModel)
 {
 	ProcessorData = InProcessorData;
 	if (!ProcessorData)
@@ -24,18 +24,6 @@ void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 	}
 
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
-	Box->AddSlot()
-	.AutoHeight()
-	[
-		SNew(SBorder)
-		.Padding(FMargin(10, 5))
-		[
-			SNew(SRichTextBlock)
-			.Text(FText::FromString(ProcessorData->Label))
-			.DecoratorStyleSet(&FAppStyle::Get())
-			.TextStyle(FAppStyle::Get(), "LargeText")
-		]
-	];
 
 #if WITH_MASSENTITY_DEBUG
 	if (!ProcessorData->Description.IsEmpty())
@@ -71,7 +59,7 @@ void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		Box->AddSlot()
 		.AutoHeight()
 		[
-			SNew(SMassQuery, ProcessorData->ProcessorRequirements)
+			SNew(SMassQuery, ProcessorData->ProcessorRequirements, InDebuggerModel)
 		];
 	}
 
@@ -80,7 +68,7 @@ void SMassProcessor::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		Box->AddSlot()
 		.AutoHeight()
 		[
-			SNew(SMassQuery, QueryData)
+			SNew(SMassQuery, QueryData, InDebuggerModel)
 		];
 	}
 

@@ -148,7 +148,8 @@ FMassDebuggerProcessorData::FMassDebuggerProcessorData(const FMassEntityManager&
 {
 	SetProcessor(InProcessor);
 #if WITH_MASSENTITY_DEBUG
-	EntityManager = &InEntityManager;
+	EntityManager = InEntityManager.AsWeak();
+
 	// yeah, it's ugly. But it's debugging code, so... 
 	UMassProcessor& MutableProcessor = const_cast<UMassProcessor&>(InProcessor);
 	TConstArrayView<FMassEntityQuery*> ProcessorQueries = FMassDebugger::GetUpToDateProcessorQueries(InEntityManager, MutableProcessor);
@@ -772,6 +773,17 @@ void FMassDebuggerModel::OnEntitySelected(const FMassEntityManager& EntityManage
 	{
 		SelectArchetypes(MakeArrayView(DebuggerArchetypeData, 1), ESelectInfo::Direct);
 	}
+}
+
+void FMassDebuggerModel::SelectFragment(FName InFragementName)
+{
+	SelectedFragmentName = InFragementName;
+	OnFragmentSelectedDelegate.Broadcast(SelectedFragmentName);
+}
+
+FName FMassDebuggerModel::GetSelectedFragment()
+{
+	return SelectedFragmentName;
 }
 
 #undef LOCTEXT_NAMESPACE

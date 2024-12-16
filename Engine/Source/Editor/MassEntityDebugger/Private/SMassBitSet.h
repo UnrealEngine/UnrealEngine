@@ -4,12 +4,15 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
 #include "MassDebuggerStyle.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SBoxPanel.h"
 #include "MassProcessingTypes.h"
+#include "MassDebugger.h"
+#include "MassDebuggerModel.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
 
@@ -36,12 +39,12 @@ public:
 		SLATE_ATTRIBUTE(const FSlateBrush*, BackgroundBrush)
 	SLATE_END_ARGS()
 
-	void Construct(const SMassBitSet::FArguments& InArgs, const FString& Label, const TBitSet& BitSet)
+	void Construct(const SMassBitSet::FArguments& InArgs, TSharedRef<FMassDebuggerModel> DebuggerModel, const FString& Label, const TBitSet& BitSet)
 	{
-		Construct(InArgs, Label, MakeArrayView(&BitSet, 1));
+		Construct(InArgs, DebuggerModel, Label, MakeArrayView(&BitSet, 1));
 	}
 
-	void Construct(const SMassBitSet::FArguments& InArgs, const FString& Label, TConstArrayView<TBitSet> BitSets, TConstArrayView<const FSlateBrush*> InBrushes = TConstArrayView<const FSlateBrush*>())
+	void Construct(const SMassBitSet::FArguments& InArgs, TSharedRef<FMassDebuggerModel> DebuggerModel, const FString& Label, TConstArrayView<TBitSet> BitSets, TConstArrayView<const FSlateBrush*> InBrushes = TConstArrayView<const FSlateBrush*>())
 	{		
 		/*Content = TEXT("<LargeText>Large test</>, <RichTextBlock.Bold>Bold</>");
 		Content += BitSet.DebugGetStringDesc();*/
@@ -50,7 +53,7 @@ public:
 		for (int i = 0; i < BitSets.Num(); ++i)
 		{
 			const FSlateBrush* Brush = InBrushes.IsValidIndex(i) ? InBrushes[i] : InArgs._BackgroundBrush.Get();
-			AddBitSet(InArgs, ButtonBox, BitSets[i], Brush);
+			AddBitSet(InArgs, ButtonBox, BitSets[i], Brush, DebuggerModel);
 		}
 
 		ChildSlot
@@ -75,7 +78,8 @@ public:
 	}
 
 protected:
-	void AddBitSet(const SMassBitSet::FArguments& InArgs, TSharedRef<SWrapBox>& ButtonBox, const TBitSet& BitSet, const FSlateBrush* Brush)
+	void AddBitSet(const SMassBitSet::FArguments& InArgs, TSharedRef<SWrapBox>& ButtonBox, const TBitSet& BitSet, const FSlateBrush* Brush
+		, TSharedRef<FMassDebuggerModel> DebuggerModel)
 	{
 #if WITH_MASSENTITY_DEBUG
 		TArray<FName> TypeNames;
@@ -90,8 +94,16 @@ protected:
 				.ColorAndOpacity(InArgs._TextColor)
 				.BorderImage(Brush)
 				[
-					SNew(STextBlock)
-					.Text(FText::FromName(Name))
+					SNew(SButton)
+					.OnClicked_Lambda([Name, DebuggerModel]()
+					{
+						DebuggerModel->SelectFragment(Name);
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock)
+						.Text(FText::FromName(Name))
+					]
 				]
 			];
 		}
@@ -120,12 +132,13 @@ public:
 		SLATE_ATTRIBUTE(const FSlateBrush*, BackgroundBrush)
 	SLATE_END_ARGS()
 
-	void Construct(const SMassBitSetDiff::FArguments& InArgs, const FString& Label, const TBitSet& BaseBitSet, const TBitSet& BitSet, const EMassBitSetDiffPrune Prune)
+	void Construct(const SMassBitSetDiff::FArguments& InArgs, const FString& Label, const TBitSet& BaseBitSet, const TBitSet& BitSet
+		, const EMassBitSetDiffPrune Prune, TSharedRef<FMassDebuggerModel> DebuggerModel)
 	{
 		TSharedRef<SWrapBox> ButtonBox = SNew(SWrapBox).UseAllottedSize(true);
 		
 		const FSlateBrush* Brush = InArgs._BackgroundBrush.Get();
-		AddBitSet(InArgs, ButtonBox, BaseBitSet, BitSet, Brush, Prune);
+		AddBitSet(InArgs, ButtonBox, BaseBitSet, BitSet, Brush, Prune, DebuggerModel);
 
 		ChildSlot
 		[
@@ -137,8 +150,16 @@ public:
 				.MinDesiredWidth(150.0f)
 				.Padding(FMargin(0.0f, InArgs._SlotPadding.Get().Top, 0.0f, InArgs._SlotPadding.Get().Bottom))
 				[
-					SNew(STextBlock)
-					.Text(FText::FromString(Label))
+					SNew(SButton)
+					.OnClicked_Lambda([DebuggerModel, Label]()
+					{
+						DebuggerModel->SelectFragment(FName(*Label));
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(Label))
+					]
 				]
 			]
 			+ SHorizontalBox::Slot()
@@ -149,7 +170,8 @@ public:
 	}
 
 protected:
-	void AddBitSet(const SMassBitSetDiff::FArguments& InArgs, TSharedRef<SWrapBox>& ButtonBox, const TBitSet& BaseBitSet, const TBitSet& BitSet, const FSlateBrush* Brush, const EMassBitSetDiffPrune Prune)
+	void AddBitSet(const SMassBitSetDiff::FArguments& InArgs, TSharedRef<SWrapBox>& ButtonBox, const TBitSet& BaseBitSet, const TBitSet& BitSet
+		, const FSlateBrush* Brush, const EMassBitSetDiffPrune Prune, TSharedRef<FMassDebuggerModel> DebuggerModel)
 	{
 #if WITH_MASSENTITY_DEBUG
 		TBitSet CombinedBitSet = BaseBitSet + BitSet;
@@ -198,34 +220,42 @@ protected:
 			}
 			
 			ButtonBox->AddSlot()
-				.Padding(InArgs._SlotPadding)
+			.Padding(InArgs._SlotPadding)
+			[
+				SNew(SBorder)
+				.BorderImage(Brush)
+				.BorderBackgroundColor(BorderColor)
+				.ColorAndOpacity(TextColor)
+				.ToolTipText(Tooltip)
 				[
-					SNew(SBorder)
-					.BorderImage(Brush)
-					.BorderBackgroundColor(BorderColor)
-					.ColorAndOpacity(TextColor)
-					.ToolTipText(Tooltip)
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(3,0)
+					.VAlign(VAlign_Center)
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(3,0)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.Image(Icon)
-							.Visibility_Lambda([Icon] { return Icon != nullptr ? EVisibility::Visible : EVisibility::Collapsed; })
-							.DesiredSizeOverride(FVector2D(10.0f, 10.0f))
-						]
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
+						SNew(SImage)
+						.Image(Icon)
+						.Visibility_Lambda([Icon] { return Icon != nullptr ? EVisibility::Visible : EVisibility::Collapsed; })
+						.DesiredSizeOverride(FVector2D(10.0f, 10.0f))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SButton)
+						.OnClicked_Lambda([Name, DebuggerModel]()
+							{
+								DebuggerModel->SelectFragment(FName(*Name));
+								return FReply::Handled();
+							})
 						[
 							SNew(STextBlock)
-							.Text(FText::FromString(Name))
+								.Text(FText::FromString(Name))
 						]
 					]
-				];
+				]
+			];
 		}
 
 		if (SameCount > 0)
@@ -251,7 +281,7 @@ protected:
 namespace UE::Mass::Debugger::UI
 {
 	template<typename TBitSet>
-	void AddBitSet(TSharedRef<SVerticalBox>& Box, const TBitSet& BitSetAccess, const FString& Label, const FSlateBrush* Brush)
+	void AddBitSet(TSharedRef<SVerticalBox>& Box, const TBitSet& BitSetAccess, const FString& Label, const FSlateBrush* Brush, TSharedRef<FMassDebuggerModel> DebuggerModel)
 	{
 		if (BitSetAccess.IsEmpty() == false)
 		{
@@ -259,7 +289,7 @@ namespace UE::Mass::Debugger::UI
 			.AutoHeight()
 			.Padding(0, 8)
 			[
-				SNew(SMassBitSet<TBitSet>, Label, BitSetAccess)
+				SNew(SMassBitSet<TBitSet>, DebuggerModel, Label, BitSetAccess)
 				.BackgroundBrush(Brush)
 				.SlotPadding(5.0f)
 			];
@@ -267,7 +297,8 @@ namespace UE::Mass::Debugger::UI
 	}
 
 	template<typename TBitSet>
-	void AddBitSetDiff(TSharedRef<SVerticalBox>& Box, const TBitSet& BaseBitSet, const TBitSet& BitSet, const FString& Label, const FSlateBrush* Brush, const EMassBitSetDiffPrune Prune)
+	void AddBitSetDiff(TSharedRef<SVerticalBox>& Box, const TBitSet& BaseBitSet, const TBitSet& BitSet, const FString& Label, const FSlateBrush* Brush
+		, const EMassBitSetDiffPrune Prune, TSharedRef<FMassDebuggerModel> DebuggerModel)
 	{
 		if (BaseBitSet.IsEmpty() == false || BitSet.IsEmpty() == false)
 		{
@@ -275,7 +306,7 @@ namespace UE::Mass::Debugger::UI
 			.AutoHeight()
 			.Padding(0, 8)
 			[
-				SNew(SMassBitSetDiff<TBitSet>, Label, BaseBitSet, BitSet, Prune)
+				SNew(SMassBitSetDiff<TBitSet>, Label, BaseBitSet, BitSet, Prune, DebuggerModel)
 				.BackgroundBrush(Brush)
 				.SlotPadding(5.0f)
 			];

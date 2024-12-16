@@ -308,7 +308,7 @@ void SMassArchetypesView::RebuildSelectedView()
 	{
 		SelectedArchetypesView->AddSlot()
 			[
-				SNew(SMassArchetype, ArchetypeData, DiffBase, Prune)
+				SNew(SMassArchetype, ArchetypeData, DiffBase, Prune, DebuggerModel.ToSharedRef())
 			];
 	}
 }

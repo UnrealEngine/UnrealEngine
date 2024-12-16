@@ -6,20 +6,30 @@
 #include "SMassBitSet.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Styling/AppStyle.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
 
 //----------------------------------------------------------------------//
 // SMassArchetype
 //----------------------------------------------------------------------//
-void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebuggerArchetypeData> InArchetypeData, TSharedPtr<FMassDebuggerArchetypeData> InBaseArchetypeData, const EMassBitSetDiffPrune Prune)
+void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebuggerArchetypeData> InArchetypeData, TSharedPtr<FMassDebuggerArchetypeData> InBaseArchetypeData
+	, const EMassBitSetDiffPrune Prune, TSharedRef<FMassDebuggerModel> InDebuggerModel)
 {
 	if (!InArchetypeData)
 	{
 		return;
 	}
-	
+
 	ArchetypeData = InArchetypeData;
+	DebuggerModel = InDebuggerModel;
+
+	EntityHandles.Reserve(ArchetypeData->EntityHandles.Num());
+	for (FMassEntityHandle& Handle : ArchetypeData->EntityHandles)
+	{
+		EntityHandles.Add(MakeShared<FMassEntityHandle>(Handle));
+	}
 
 	const FMassDebuggerArchetypeData* BaseArchetypeDebugData = InBaseArchetypeData.Get();
 	const FMassDebuggerArchetypeData& ArchetypeDebugData = *InArchetypeData.Get();
@@ -28,33 +38,22 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 	{
 		BaseArchetypeDebugData = nullptr;
 	}
-	
-	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	const TArray<FText> LabelBits = {
 		LOCTEXT("MassArchetypeLabel", "Archetype")
 		, InArchetypeData->LabelLong
 	};
 
 	Box->AddSlot()
-	.AutoHeight()
-	.Padding(0, 4)
-	[
-		SNew(SRichTextBlock)
-		.Text(FText::Join(FText::FromString(TEXT(": ")), LabelBits))
-		.DecoratorStyleSet(&FAppStyle::Get())
-		.TextStyle(FAppStyle::Get(), "LargeText")
-	];
+		.AutoHeight()
+		.Padding(0, 4)
+		[
+			SNew(STextBlock)
+				.Text(InArchetypeData->HashLabel)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
+		];
 
-	Box->AddSlot()
-	.AutoHeight()
-	.Padding(0, 4)
-	[
-		SNew(STextBlock)
-		.Text(InArchetypeData->HashLabel)
-		.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
-	];
-	
 	FText ArchetypeDescription = FText::Format(LOCTEXT("ArchetypeDescrption", "EntitiesCount: {0}\
 		\nBytesPerEntity: {1}\
 		\nEntitiesCountPerChunk: {2}\
@@ -68,15 +67,15 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.AllocatedSize)
 		, FText::AsMemory(ArchetypeDebugData.ArchetypeStats.WastedEntityMemory)
 		, FText::AsNumber(float(ArchetypeDebugData.ArchetypeStats.WastedEntityMemory) * 100.f / ArchetypeDebugData.ArchetypeStats.AllocatedSize)
-		);
-	
+	);
+
 	Box->AddSlot()
-	.AutoHeight()
-	.Padding(0, 4)
-	[
-		SNew(STextBlock)
-		.Text(ArchetypeDescription)
-	];
+		.AutoHeight()
+		.Padding(0, 4)
+		[
+			SNew(STextBlock)
+				.Text(ArchetypeDescription)
+		];
 
 	if (ArchetypeDebugData.ArchetypeStats.EntitiesCount != 0 && ArchetypeDebugData.ArchetypeStats.ChunksCount != 0)
 	{
@@ -101,31 +100,122 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 	{
 		const FMassArchetypeCompositionDescriptor& ParentComposition = BaseArchetypeDebugData->Composition;
 
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.Fragments, Composition.Fragments, TEXT("Fragments"), Brush, Prune);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.Tags, Composition.Tags, TEXT("Tags"), Brush, Prune);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.ChunkFragments, Composition.ChunkFragments, TEXT("Chunk Fragments"), Brush, Prune);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.SharedFragments, Composition.SharedFragments, TEXT("Shared Fragments"), Brush, Prune);
-		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.ConstSharedFragments, Composition.ConstSharedFragments, TEXT("Const Shared Fragments"), Brush, Prune);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.Fragments, Composition.Fragments, TEXT("Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.Tags, Composition.Tags, TEXT("Tags"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.ChunkFragments, Composition.ChunkFragments, TEXT("Chunk Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.SharedFragments, Composition.SharedFragments, TEXT("Shared Fragments"), Brush, Prune, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSetDiff(Box, ParentComposition.ConstSharedFragments, Composition.ConstSharedFragments, TEXT("Const Shared Fragments"), Brush, Prune, InDebuggerModel);
 	}
 	else
 	{
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.Fragments, TEXT("Fragments"), Brush);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.Tags, TEXT("Tags"), Brush);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.ChunkFragments, TEXT("Chunk Fragments"), Brush);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.SharedFragments, TEXT("Shared Fragments"), Brush);
-		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.ConstSharedFragments, TEXT("Const Shared Fragments"), Brush);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.Fragments, TEXT("Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.Tags, TEXT("Tags"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.ChunkFragments, TEXT("Chunk Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.SharedFragments, TEXT("Shared Fragments"), Brush, InDebuggerModel);
+		UE::Mass::Debugger::UI::AddBitSet(Box, Composition.ConstSharedFragments, TEXT("Const Shared Fragments"), Brush, InDebuggerModel);
 	}
 
-	ChildSlot
-	[
-		SNew(SBorder)
-		.Padding(5.0f)
+	TSharedRef<SVerticalBox> MainBox = SNew(SVerticalBox);
+
+	MainBox->AddSlot()
+		.AutoHeight()
+		.Padding(0, 4)
+		[
+			SNew(SButton)
+				.OnClicked_Lambda([this, Box]() -> FReply
+				{
+					bBitSetsVisible = !bBitSetsVisible;
+					Box->SetVisibility(bBitSetsVisible ? EVisibility::Visible : EVisibility::Collapsed);
+					return FReply::Handled();
+				})
+				[
+					SNew(SRichTextBlock)
+					.Text(FText::Join(FText::FromString(TEXT(": ")), LabelBits))
+					.DecoratorStyleSet(&FAppStyle::Get())
+					.TextStyle(FAppStyle::Get(), "LargeText")
+				]
+		];
+
+	MainBox->AddSlot()
+		.AutoHeight()
+		.Padding(0, 4)
 		[
 			Box
-		]
-	];
-	
+		];
+
+	TSharedRef<SListView<TSharedPtr<FMassEntityHandle>>> ListViewWidget = SNew(SListView<TSharedPtr<FMassEntityHandle>>)
+		.ListItemsSource(&EntityHandles)
+		.OnGenerateRow(this, &SMassArchetype::OnGenerateRow)
+		.OnSelectionChanged(this, &SMassArchetype::OnEntitySelected);
+
+	MainBox->AddSlot()
+		.AutoHeight()
+		.Padding(0, 4)
+		[
+			SNew(SButton)
+				.Text(LOCTEXT("EntityList", "Entity List"))
+				.OnClicked_Lambda([this, ListViewWidget]() -> FReply
+				{
+					bEntitiesVisible = !bEntitiesVisible;
+					ListViewWidget->SetVisibility(bEntitiesVisible ? EVisibility::Visible : EVisibility::Collapsed);
+					return FReply::Handled();
+				})
+		];
+
+	MainBox->AddSlot()
+		.FillHeight(1.0f)
+		.Padding(0, 4)
+		[
+			ListViewWidget
+		];
+
+	ChildSlot
+		[
+			SNew(SBorder)
+				.Padding(5.0f)
+				[
+					MainBox
+				]
+		];
 }
 
-#undef LOCTEXT_NAMESPACE
+void SMassArchetype::OnEntitySelected(TSharedPtr<FMassEntityHandle> SelectedItem, ESelectInfo::Type SelectInfo)
+{
+	if (SelectedItem.IsValid() && DebuggerModel->Environment.IsValid())
+	{
+		FMassDebugger::SelectEntity(*(DebuggerModel->Environment->GetEntityManager()), *SelectedItem);
+	}
+}
+
+TSharedRef<ITableRow> SMassArchetype::OnGenerateRow(TSharedPtr<FMassEntityHandle> InItem, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	return SNew(STableRow<TSharedPtr<FMassEntityHandle>>, OwnerTable)
+	.Content()
+	[
+		SNew(SButton)
+		.Text(FText::FromString(InItem->DebugGetDescription()))
+		.OnClicked_Lambda([this, InItem]()
+		{
+			if (InItem.IsValid() && DebuggerModel->Environment.IsValid())
+			{
+				FMassDebugger::SelectEntity(*(DebuggerModel->Environment->GetEntityManager()), *InItem);
+			}
+			return FReply::Handled();
+		})
+		.OnHovered_Lambda([this, InItem]()
+		{
+			if (InItem.IsValid() && DebuggerModel->Environment.IsValid())
+			{
+				FMassDebugger::HighlightEntity(*(DebuggerModel->Environment->GetEntityManager()), *InItem);
+			}
+		})
+		.OnUnhovered_Lambda([this]()
+		{
+			if (DebuggerModel->Environment.IsValid())
+			{
+				FMassDebugger::HighlightEntity(*(DebuggerModel->Environment->GetEntityManager()), FMassEntityHandle());
+			}
+		})
+	];
+}
 
