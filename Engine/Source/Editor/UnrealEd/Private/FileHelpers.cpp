@@ -608,7 +608,7 @@ static bool SaveExternalPackages(UPackage* InPackage, TArray<UPackage*>& InOutPa
 
 	if (!bInAutosaving && (!FEditorFileUtils::ShouldSkipExternalObjectSave() || bInNewlyCreated))
 	{
-		InOutPackagesToSave = InPackage->GetExternalPackages();
+		InOutPackagesToSave.Append(InPackage->GetExternalPackages());
 
 		if (InOutPackagesToSave.Num())
 		{
