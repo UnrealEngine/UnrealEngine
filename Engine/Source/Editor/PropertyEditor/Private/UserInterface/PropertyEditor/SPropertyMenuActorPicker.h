@@ -18,6 +18,7 @@ public:
 		, _AllowPickingLevelInstanceContent(false)
 		, _ActorFilter()
 		, _DisplayUseSelected(true)
+		, _ShowTransient(false)
 	{}
 		SLATE_ARGUMENT( AActor*, InitialActor )
 		SLATE_ARGUMENT( bool, AllowClear )
@@ -27,6 +28,7 @@ public:
 		SLATE_EVENT( FOnActorSelected, OnSet )
 		SLATE_EVENT( FSimpleDelegate, OnClose )
 		SLATE_EVENT( FSimpleDelegate, OnUseSelected )
+		SLATE_ARGUMENT(bool, ShowTransient)
 	SLATE_END_ARGS()
 
 	/**
@@ -103,4 +105,7 @@ private:
 
 	/* Whether to display the 'Use Selected' item*/
 	bool bDisplayUseSelected;
+
+	/** Whether to show transient objects */
+	bool bShowTransient = false;
 };

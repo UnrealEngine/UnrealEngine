@@ -32,6 +32,7 @@ void SPropertyMenuActorPicker::Construct( const FArguments& InArgs )
 	OnClose = InArgs._OnClose;
 	OnUseSelected = InArgs._OnUseSelected;
 	bDisplayUseSelected = InArgs._DisplayUseSelected;
+	bShowTransient = InArgs._ShowTransient;
 
 	FMenuBuilder MenuBuilder(true, NULL);
 
@@ -92,6 +93,7 @@ void SPropertyMenuActorPicker::Construct( const FArguments& InArgs )
 		FSceneOutlinerInitializationOptions InitOptions;
 		InitOptions.Filters->AddFilterPredicate<FActorTreeItem>(ActorFilter);
 		InitOptions.bFocusSearchBoxWhenOpened = true;
+		InitOptions.bShowTransient = bShowTransient;
 
 		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0));
 		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::ActorInfo(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 10));
