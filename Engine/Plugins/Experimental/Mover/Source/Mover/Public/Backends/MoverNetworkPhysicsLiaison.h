@@ -202,7 +202,7 @@ public:
 	void PostPhysicsUpdate_External();
 
 	void ProcessInputs_Internal(int32 PhysicsStep, float DeltaTimeInSeconds, const FPhysicsMoverAsyncInput& Input) const;
-	void OnPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& SimOutput);
+	virtual void OnPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& SimOutput);
 	void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const;
 
 protected:
