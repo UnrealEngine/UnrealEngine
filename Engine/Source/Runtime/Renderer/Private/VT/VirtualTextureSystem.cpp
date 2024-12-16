@@ -373,6 +373,7 @@ FVirtualTextureSystem::~FVirtualTextureSystem()
 	UDebugDrawService::Unregister(DrawResidencyHudDelegateHandle);
 #endif
 
+	RemovePendingProducerDestroyedCallbacks();
 	DestroyPendingVirtualTextures(true);
 
 	check(AllocatedVTs.Num() == 0);
@@ -835,9 +836,22 @@ void FVirtualTextureSystem::AddProducerDestroyedCallback(const FVirtualTexturePr
 
 uint32 FVirtualTextureSystem::RemoveAllProducerDestroyedCallbacks(const void* Baton)
 {
-	check(!bUpdating);
 	UE::TScopeLock Lock(Mutex);
-	return Producers.RemoveAllCallbacks(Baton);
+	PendingRemoveProducerDestroyedCallbacks.Add(Baton);
+	return 0;
+}
+
+void FVirtualTextureSystem::RemovePendingProducerDestroyedCallbacks()
+{
+	UE::TScopeLock Lock(Mutex);
+	if (PendingRemoveProducerDestroyedCallbacks.Num())
+	{
+		for (const void* Baton : PendingRemoveProducerDestroyedCallbacks)
+		{
+			Producers.RemoveAllCallbacks(Baton);
+		}
+		PendingRemoveProducerDestroyedCallbacks.Reset();
+	}
 }
 
 FVirtualTextureProducer* FVirtualTextureSystem::FindProducer(const FVirtualTextureProducerHandle& Handle)
@@ -2784,6 +2798,7 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 		bFlushCaches = false;
 	}
 
+	RemovePendingProducerDestroyedCallbacks();
 	DestroyPendingVirtualTextures(false);
 
 	// Early out when no allocated VTs
@@ -2909,6 +2924,7 @@ void FVirtualTextureSystem::ReleasePendingResources()
 {
 	check(!bUpdating);
 	UE::TScopeLock Lock(Mutex);
+	RemovePendingProducerDestroyedCallbacks();
 	DestroyPendingVirtualTextures(true);
 	ReleasePendingSpaces();
 }
