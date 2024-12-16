@@ -66,7 +66,7 @@ public:
 	virtual const IRigVMGraphFunctionHost* GetRigVMGraphFunctionHost() const = 0;
 
 	// Returns the editor object corresponding with the supplied RigVM graph
-	virtual UObject* GetEditorObjectForRigVMGraph(URigVMGraph* InVMGraph) const = 0;
+	virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const = 0;
 
 	// Returns the RigVM graph corresponding with the supplied editor object
 	virtual URigVMGraph* GetRigVMGraphForEditorObject(UObject* InObject) const = 0;

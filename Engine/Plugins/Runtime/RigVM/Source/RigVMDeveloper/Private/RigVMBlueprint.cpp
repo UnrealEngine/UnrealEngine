@@ -423,7 +423,7 @@ const IRigVMGraphFunctionHost* URigVMBlueprint::GetRigVMGraphFunctionHost() cons
 	return GetRigVMBlueprintGeneratedClass();
 }
 
-UObject* URigVMBlueprint::GetEditorObjectForRigVMGraph(URigVMGraph* InVMGraph) const
+UObject* URigVMBlueprint::GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const
 {
 	if(InVMGraph)
 	{
@@ -2256,7 +2256,7 @@ URigVMController* URigVMBlueprint::GetTemplateController(bool bIsFunctionLibrary
 #endif
 }
 
-UEdGraph* URigVMBlueprint::GetEdGraph(URigVMGraph* InModel) const
+UEdGraph* URigVMBlueprint::GetEdGraph(const URigVMGraph* InModel) const
 {
 	return Cast<UEdGraph>(GetEditorObjectForRigVMGraph(InModel));
 }

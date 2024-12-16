@@ -10,6 +10,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor/RigVMEditorCommands.h"
 #include "Editor/RigVMExecutionStackCommands.h"
+#include "Widgets/SRigVMEditorGraphExplorer.h"
 #include "Editor/RigVMEditorStyle.h"
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "Editor/RigVMVariableDetailCustomization.h"
@@ -62,6 +63,7 @@ void FRigVMEditorModule::StartupModule()
 	if(IsRigVMEditorModuleBase())
 	{
 		FRigVMExecutionStackCommands::Register();
+		FRigVMEditorGraphExplorerCommands::Register();
 		FRigVMEditorCommands::Register();
 		FRigVMEditorStyle::Register();
 
@@ -174,6 +176,7 @@ void FRigVMEditorModule::ShutdownModule()
 			FRigVMEditorStyle::Unregister();
 			FEdGraphUtilities::UnregisterVisualNodeFactory(EdGraphPanelNodeFactory);
 			FEdGraphUtilities::UnregisterVisualPinFactory(EdGraphPanelPinFactory);
+			FRigVMEditorGraphExplorerCommands::Unregister();
 
 			FBlueprintEditorUtils::OnRefreshAllNodesEvent.Remove(RefreshAllNodesDelegateHandle);
 			FBlueprintEditorUtils::OnReconstructAllNodesEvent.Remove(ReconstructAllNodesDelegateHandle);

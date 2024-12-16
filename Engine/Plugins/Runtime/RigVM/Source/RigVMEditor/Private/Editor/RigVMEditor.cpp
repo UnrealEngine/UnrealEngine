@@ -50,6 +50,7 @@
 #include "Widgets/SRigVMBulkEditDialog.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ToolMenuContext.h"
+#include "Widgets/SRigVMEditorGraphExplorer.h"
 
 #define LOCTEXT_NAMESPACE "RigVMEditor"
 
@@ -1306,6 +1307,7 @@ void FRigVMEditor::RefreshEditors(ERefreshBlueprintEditorReason::Type Reason)
 		Reason = ERefreshBlueprintEditorReason::BlueprintCompiled;
 	}
 	FBlueprintEditor::RefreshEditors(Reason);
+	GraphExplorerWidget->Refresh();
 }
 
 void FRigVMEditor::SetupGraphEditorEvents(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents)
@@ -1524,6 +1526,11 @@ void FRigVMEditor::RedoAction()
 void FRigVMEditor::CreateDefaultTabContents(const TArray<UBlueprint*>& InBlueprints)
 {
 	FBlueprintEditor::CreateDefaultTabContents(InBlueprints);
+
+	if (IsEditingSingleBlueprint())
+	{
+		GraphExplorerWidget = SNew(SRigVMEditorGraphExplorer, SharedThis(this));
+	}
 }
 
 void FRigVMEditor::NewDocument_OnClicked(ECreatedDocumentType GraphType)
@@ -1541,7 +1548,6 @@ void FRigVMEditor::NewDocument_OnClicked(ECreatedDocumentType GraphType)
 						OpenDocument(NewGraph, FDocumentTracker::OpenNewDocument);
 						RenameNewlyAddedAction(FunctionNode->GetFName());
 					}
-
 				}
 			}
 		}

@@ -9,6 +9,7 @@
 #include "Editor/RigVMDetailsViewWrapperObject.h"
 #include "AssetRegistry/AssetData.h"
 
+class SRigVMEditorGraphExplorer;
 class FRigVMEditor;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FRigVMEditorClosed, const FRigVMEditor*, URigVMBlueprint*);
@@ -335,6 +336,8 @@ private:
 	/** Toolbox hosting widget */
 	TSharedPtr<SBorder> Toolbox;
 
+	TSharedPtr<SRigVMEditorGraphExplorer> GraphExplorerWidget;
+
 	bool bAnyErrorsLeft;
 	TMap<FString, FString> KnownInstructionLimitWarnings;
 	URigVMNode* HaltedAtNode;
@@ -371,4 +374,5 @@ protected:
 	FDelegateHandle PropertyChangedHandle;
 
 	friend class SRigVMExecutionStackView;
+	friend class SRigVMEditorGraphExplorer;
 };
