@@ -4,6 +4,7 @@
 #include "Dataflow/DataflowCore.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 
 namespace UE::Dataflow
 {
