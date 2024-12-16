@@ -3,19 +3,7 @@
 #include "AsyncMessageWorldSubsystem.h"
 #include "AsyncGameplayMessageSystem.h"
 #include "AsyncMessageSystemLogs.h"
-#include "HAL/IConsoleManager.h"
-
-static bool bAsyncMessageEnableWorldSubsystem = true;
-FAutoConsoleVariableRef CVar_AsyncMessageEnableWorldSubsystem(
-	TEXT("AsyncMessage.EnableWorldSubsystem"), bAsyncMessageEnableWorldSubsystem,
-	TEXT("When set to true, create an async message world subsystem."),
-	ECVF_Default);
-
-static bool bAsyncMessageEnableWorldSubsystemForEditor = false;
-FAutoConsoleVariableRef CVar_AsyncMessageEnableWorldSubsystemForEditor(
-	TEXT("AsyncMessage.EnableWorldSubsystemForEditor"), bAsyncMessageEnableWorldSubsystemForEditor,
-	TEXT("When set to true, create an async message world subsystem for editor worlds as well as gameplay ones."),
-	ECVF_Default);
+#include "AsyncMessageDeveloperSettings.h"
 
 void UAsyncMessageWorldSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
@@ -29,15 +17,29 @@ void UAsyncMessageWorldSubsystem::AddReferencedObjects(UObject* InThis, FReferen
 	}
 }
 
+namespace UE::Private
+{
+	static bool ShouldCreateWorldSubsystem(const UWorld* ForWorld)
+	{
+		if (!ForWorld)
+		{
+			return false;
+		}
+		const UAsyncMessageDeveloperSettings* Settings = GetDefault<UAsyncMessageDeveloperSettings>();
+	
+		// Let you disable for editor worlds
+		if (ForWorld->WorldType == EWorldType::Editor)
+		{
+			return Settings->GetShouldEnableWorldSubsystemInEditor();
+		}
+	
+		return Settings->GetShouldEnableWorldSubsystem();
+	}
+};
+
 bool UAsyncMessageWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
-	if (!bAsyncMessageEnableWorldSubsystem)
-	{
-		return false;
-	}
-
-	UWorld* World = Cast<UWorld>(Outer);
-	if (!bAsyncMessageEnableWorldSubsystemForEditor && World->WorldType == EWorldType::Editor)
+	if (!UE::Private::ShouldCreateWorldSubsystem(Cast<UWorld>(Outer)))
 	{
 		return false;
 	}
