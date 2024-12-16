@@ -7,6 +7,7 @@
 
 using namespace UE::GeometryFlow;
 
+DEFINE_LOG_CATEGORY(LogGeometryFlowGraph);
 
 namespace
 {
@@ -75,6 +76,26 @@ ENodeCachingStrategy FGraph::GetCachingStrategyForNode(FHandle NodeHandle) const
 		DefaultCachingStrategy : Found->CachingStrategy;
 }
 
+FGraph::FHandle FGraph::AddNodeOfType(
+	const FName TypeName,
+	const FString& Identifier,
+	ENodeCachingStrategy CachingStrategy)
+{
+	FHandle Handle;
+	Handle.Identifier = NodeCounter + 1;
+
+	if (AddNodeOfType(TypeName, Handle, Identifier, CachingStrategy) == ENodeAddResult::Success)
+	{
+		NodeCounter++;
+	}
+	else
+	{
+		Handle = FHandle(); // invalid handle.
+		UE_LOG(LogGeometryFlowGraph, Warning, TEXT("Unregisterd type '%s' : Failed to add node '%s' "), *TypeName.ToString() , *Identifier);
+	}
+
+	return Handle;
+}
 
 bool  FGraph::IsDependent(FHandle DependentNode, FHandle IndependentNode) const
 {

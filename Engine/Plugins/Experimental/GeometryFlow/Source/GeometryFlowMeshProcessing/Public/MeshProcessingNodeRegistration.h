@@ -2,13 +2,19 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+
 namespace UE
 {
 namespace GeometryFlow
 {
 
-	// Required registration of the geometry flow graph nodes in the MeshProcessing Module.
-	void RegisterMeshProcessingNodes();
+	struct FMeshProcessingNodeRegistration
+	{
+		// Required registration of the geometry flow graph nodes in the MeshProcessing Module.
+		GEOMETRYFLOWMESHPROCESSING_API static void RegisterNodes();
+	};
+
 
 }
 }

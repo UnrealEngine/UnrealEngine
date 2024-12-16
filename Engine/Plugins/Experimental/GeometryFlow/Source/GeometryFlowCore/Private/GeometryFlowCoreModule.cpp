@@ -3,7 +3,7 @@
 #include "GeometryFlowCoreModule.h"
 #include "Modules/ModuleManager.h"
 
-#include "GeometryFlowNodeFactory.h"
+#include "GeometryFlowCoreNodeRegistration.h"
 
 #define LOCTEXT_NAMESPACE "FGeometryFlowCoreModule"
 
@@ -12,7 +12,7 @@ void FGeometryFlowCoreModule::StartupModule()
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 
 		// Register the nodes defined by this module with the GeometryFlowNodeFactory.
-	UE::GeometryFlow::RegisterCoreNodes();
+	UE::GeometryFlow::FCoreNodeRegistration::RegisterNodes();
 }
 
 void FGeometryFlowCoreModule::ShutdownModule()

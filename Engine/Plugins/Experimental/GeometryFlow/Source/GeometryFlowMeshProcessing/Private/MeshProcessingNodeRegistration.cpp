@@ -50,7 +50,7 @@ namespace GeometryFlow
 {
 
 																			  
-void RegisterMeshProcessingNodes()
+void FMeshProcessingNodeRegistration::RegisterNodes()
 {
 
 	FString CategoryName("Data Types");

@@ -9,6 +9,8 @@
 
 class FProgressCancel;
 
+GEOMETRYFLOWCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogGeometryFlowGraph, Display, All);
+
 namespace UE
 {
 namespace GeometryFlow
@@ -132,22 +134,7 @@ public:
 	FHandle AddNodeOfType(
 		const FName TypeName,
 		const FString& Identifier = FString(""),
-		ENodeCachingStrategy CachingStrategy = ENodeCachingStrategy::Default)
-	{
-		FHandle Handle;
-		Handle.Identifier= NodeCounter + 1;
-
-		if (AddNodeOfType(TypeName, Handle, Identifier, CachingStrategy) == ENodeAddResult::Success)
-		{
-			NodeCounter++;
-		}
-		else
-		{
-			Handle = FHandle(); // invalid handle.
-		}
-
-		return Handle;
-	}
+		ENodeCachingStrategy CachingStrategy = ENodeCachingStrategy::Default);
 
 	// Note: once removed, any external handles to this node will be stale. 
 	void RemoveNode(const FHandle Handle)

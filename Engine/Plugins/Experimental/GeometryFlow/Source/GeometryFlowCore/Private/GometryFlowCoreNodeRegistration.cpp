@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "GeometryFlowCoreNodeRegistration.h"
 #include "GeometryFlowNodeFactory.h"
 #include "GeometryFlowCoreNodes.h"
 
@@ -23,7 +24,7 @@ namespace GeometryFlow
 																	  CategoryName);
 
 	// Register Core Nodes with the node factory
-	void RegisterCoreNodes()
+	void FCoreNodeRegistration::RegisterNodes()
 	{	
 		FString CategoryName("Basic Types");
 

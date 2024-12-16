@@ -2,13 +2,17 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+
 namespace UE
 {
 	namespace GeometryFlow
 	{
 
-		// Registration is required for serialization.
-		void RegisterMeshProcessingEditorNodes();
-
+		struct FMeshProcessingEditorNodeRegistration
+		{
+			// Registration is required for serialization.
+			GEOMETRYFLOWMESHPROCESSINGEDITOR_API static void  RegisterNodes();
+		};
 	}
 }

@@ -5,6 +5,9 @@
 #include "GeometryFlowNode.h"
 #include "CoreMinimal.h"
 
+
+class FLazySingleton;
+
 namespace UE
 {
 namespace GeometryFlow
@@ -12,7 +15,7 @@ namespace GeometryFlow
 
 	// Singleton used to create nodes UE::GeometryFlow::FGraph, introduced to help with serialization.  
 	// this contains an map between FNames and function pointers that can create the named nodes.
-	class GEOMETRYFLOWCORE_API FNodeFactory
+	class  FNodeFactory
 	{
 
 	public:
@@ -29,12 +32,10 @@ namespace GeometryFlow
 
 		FNodeFactory(const FNodeFactory&) = delete;
 	
-		static FNodeFactory& GetInstance()
-		{
-			// Meyers style singleton
-			static FNodeFactory Instance;
-			return Instance;
-		};
+	
+
+		GEOMETRYFLOWCORE_API static  FNodeFactory& GetInstance();
+		GEOMETRYFLOWCORE_API static  void TearDown();
 
 		// returns false if the NodeTypeName is already registered.
 		template <typename NodeType>
@@ -68,7 +69,7 @@ namespace GeometryFlow
 		}
 
 
-		bool CanMake(const FName NodeTypeName) const
+		GEOMETRYFLOWCORE_API bool CanMake(const FName NodeTypeName) const
 		{
 			return Factories.Contains(NodeTypeName);
 		}
@@ -85,19 +86,22 @@ namespace GeometryFlow
 			return Result;
 		}
 
-		const TMap<const FName, FNodeFactory::FNodeFactoryInfo>& GetFactories() const { return Factories;}
+		GEOMETRYFLOWCORE_API const TMap<const FName, FNodeFactory::FNodeFactoryInfo>& GetFactories() const { return Factories;}
 
 	protected:
 
 		TMap<const FName, FNodeFactoryInfo>  Factories;
 		
+		
+		friend FLazySingleton; // needed because the FNodeFactory constructor is protected.
 		FNodeFactory()
 		{}
+
+	
 	};
 
 	
-	// function that registers the core nodes defined in GeometryFlowCore (mostly POD source nodes)
-	void RegisterCoreNodes();
+
 }
 
 

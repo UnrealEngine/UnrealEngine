@@ -11,7 +11,7 @@ void FGeometryFlowMeshProcessingEditorModule::StartupModule()
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 
 	// Register the geometry nodes in this module with the node factory
-	UE::GeometryFlow::RegisterMeshProcessingEditorNodes();
+	UE::GeometryFlow::FMeshProcessingEditorNodeRegistration::RegisterNodes();
 }
 
 void FGeometryFlowMeshProcessingEditorModule::ShutdownModule()

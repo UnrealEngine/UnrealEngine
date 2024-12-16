@@ -19,6 +19,9 @@
 #include "MeshBakingNodes/BakeMeshMultiTextureNode.h"
 
 #include "MeshDecompositionNodes/MakeTriangleSetsNode.h"
+#include "MeshProcessingNodeRegistration.h"
+#include "MeshProcessingEditorNodeRegistration.h"
+#include "GeometryFlowCoreNodeRegistration.h"
 
 using namespace UE::Geometry;
 using namespace UE::GeometryFlow;
@@ -293,6 +296,13 @@ static bool IsSingleMaterialMesh(const FDynamicMesh3& Mesh, int32& UniqueMateria
 
 void FGenerateMeshLODGraph::BuildGraph(const FDynamicMesh3* SourceMeshHint)
 {
+	// does nothing if all the node types are already registered.
+	{
+		UE::GeometryFlow::FCoreNodeRegistration::RegisterNodes();
+		UE::GeometryFlow::FMeshProcessingNodeRegistration::RegisterNodes();
+		UE::GeometryFlow::FMeshProcessingEditorNodeRegistration::RegisterNodes();
+	}
+
 	// precompute hints (async?)
 	int32 UniqueMaterialID = 0;
 	bool bIsSingleMaterialMesh = (SourceMeshHint != nullptr) ? IsSingleMaterialMesh(*SourceMeshHint, UniqueMaterialID) : false;
