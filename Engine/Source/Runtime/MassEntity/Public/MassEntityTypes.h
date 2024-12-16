@@ -681,9 +681,9 @@ auto& FMassArchetypeCompositionDescriptor::GetContainer() const
 		return ConstSharedFragments;
 	}
 	else
-    {
-        static_assert(UE::Mass::TAlwaysFalse<T>, "Unknown element type passed to GetContainer.");
-    }	
+	{
+		static_assert(UE::Mass::TAlwaysFalse<T>, "Unknown element type passed to GetContainer.");
+	}
 }
 
 template<typename T>
@@ -710,9 +710,9 @@ auto& FMassArchetypeCompositionDescriptor::GetContainer()
 		return ConstSharedFragments;
 	}
 	else
-    {
-        static_assert(UE::Mass::TAlwaysFalse<T>, "Unknown element type passed to GetContainer.");
-    }	
+	{
+		static_assert(UE::Mass::TAlwaysFalse<T>, "Unknown element type passed to GetContainer.");
+	}
 }
 
 template<typename T>
