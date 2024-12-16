@@ -808,8 +808,6 @@ void SDataflowGraphEditor::InitGraphEditorMessageBar()
 
 	auto UpdateGraphForEvalEnabled = [this](bool bGraphEvalEnabled)
 	{
-		SetColorAndOpacity(bGraphEvalEnabled ? FLinearColor::White : FLinearColor(1.0f, 1.0f, 1.0f, 0.85f));
-
 		if (EdGraphObj)
 		{
 			for (UEdGraphNode* const Node : EdGraphObj->Nodes)

@@ -91,6 +91,7 @@ const FName FDataflowEditorToolkit::MembersWidgetTabId(TEXT("DataflowEditor_Memb
 FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor)
 	: FBaseCharacterFXEditorToolkit(InOwningAssetEditor, FName("DataflowEditor"))
 	, DataflowEditor(Cast< UDataflowEditor>(InOwningAssetEditor))
+	, bDataflowEnableGraphEval(true)
 {
 
 	// When saving, only prompt to checkout and save assets that are actually modified
@@ -302,10 +303,27 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 	SimulationScene = MakeShared<FDataflowSimulationScene>(PreviewSceneArgs, DataflowEditor);
 
 	SimulationSceneProfileIndexStorage = MakeShared<FDataflowSimulationSceneProfileIndexStorage>(SimulationScene.Get());
+
+	IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval"));
+	bDataflowEnableGraphEval = ConsoleVar ? ConsoleVar->GetBool() : true;
+
+	if (ConsoleVar)
+	{
+		GraphEvalCVarChangedDelegateHandle = ConsoleVar->OnChangedDelegate().AddLambda([this](IConsoleVariable* Var)
+		{
+			bDataflowEnableGraphEval = Var->GetBool();
+		});
+	}
+
 }
 
 FDataflowEditorToolkit::~FDataflowEditorToolkit()
 {
+	if (IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval")))
+	{
+		ConsoleVar->OnChangedDelegate().Remove(GraphEvalCVarChangedDelegateHandle);
+	}
+
 	if (SimulationScene && SimulationScene->GetPreviewSceneDescription())
 	{
 		SimulationScene->GetPreviewSceneDescription()->DataflowSimulationSceneDescriptionChanged.Remove(OnSimulationSceneChangedDelegateHandle);
@@ -1167,9 +1185,6 @@ TStatId FDataflowEditorToolkit::GetStatId() const
 void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp)
 {
 	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorToolkit::EvaluateNode(): Node [%s], Output [%s]"), Node ? *Node->GetName().ToString() : TEXT("nullptr"), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
-
-	const IConsoleVariable* const ConsoleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Dataflow.EnableGraphEval"));
-	const bool bDataflowEnableGraphEval = ConsoleVar ? ConsoleVar->GetBool() : true;
 
 	if (bDataflowEnableGraphEval)
 	{

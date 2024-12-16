@@ -239,4 +239,10 @@ private:
 	
 	/** Simulation default layout */
 	TSharedPtr<FTabManager::FLayout> ConstructionDefaultLayout;
+
+	/** Cached value of the p.Dataflow.EnableGraphEval cvar, to avoid calling FindConsoleVariable too often */
+	bool bDataflowEnableGraphEval;
+
+	/** Delegate for updating the cached value of p.Dataflow.EnableGraphEval */
+	FDelegateHandle GraphEvalCVarChangedDelegateHandle;
 };
