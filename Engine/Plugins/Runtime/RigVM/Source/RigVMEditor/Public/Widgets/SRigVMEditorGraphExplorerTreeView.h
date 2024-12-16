@@ -26,6 +26,10 @@ enum ERigVMExplorerElementType
 
 struct FRigVMExplorerElementKey
 {
+
+	FRigVMExplorerElementKey(const ERigVMExplorerElementType& InType, const FString& InName)
+		: Type(InType), Name(InName){}
+	
 	ERigVMExplorerElementType Type;
 	FString Name;
 
