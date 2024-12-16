@@ -10,6 +10,8 @@
 #define INVALID_GYM_VECTOR (FVector::ZeroVector)
 #define INVALID_GYM_ROTATOR (FRotator::ZeroRotator)
 
+class ILearningAgentsLearningComponentInterface;
+
 /**
  * The Gym Base abstract class handles the start and reset of entities training in a single gym.
  */
@@ -30,9 +32,6 @@ public:
 	void Reset();
 
 public:
-	UPROPERTY(EditDefaultsOnly, Category = "LearningAgents")
-	TObjectPtr<ULearningAgentsEntitiesManagerComponent> EntitiesManagerComponent;
-
 	/** Retrieves the current random stream used by the Gym.*/
 	UFUNCTION(BlueprintPure, Category = "LearningAgents")
 	void GetRandomStream(FRandomStream& OutRandomStream) const;
@@ -64,4 +63,9 @@ protected:
 	int32 RandomSeed = 1234;
 
 	TSharedPtr<FRandomStream> RandomStream; 
+
+	UPROPERTY()
+	TArray<TScriptInterface<ILearningAgentsLearningComponentInterface>> LearningComponents;
+
+	void PopulateLearningComponents();
 };

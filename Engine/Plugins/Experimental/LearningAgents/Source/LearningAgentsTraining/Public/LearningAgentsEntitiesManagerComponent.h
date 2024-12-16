@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "LearningAgentsLearningComponentInterface.h"
 #include "LearningAgentsEntitiesManagerComponent.generated.h"
 
 class ILearningAgentsEntityInterface;
@@ -48,7 +49,7 @@ struct FSpawnedEntitiesInfo
  * ULearningAgentsEntitiesManagerComponent handles the spawn and reset of multiple entity types during training.
  */
 UCLASS(ClassGroup=(LearningAgents), meta=(BlueprintSpawnableComponent))
-class LEARNINGAGENTSTRAINING_API ULearningAgentsEntitiesManagerComponent : public UActorComponent 
+class LEARNINGAGENTSTRAINING_API ULearningAgentsEntitiesManagerComponent : public UActorComponent, public ILearningAgentsLearningComponentInterface
 {
 	GENERATED_BODY()
 
@@ -58,10 +59,10 @@ public:
 	TArray<FEntityInfo> Entities;
 
 	/** Initializes the entities that the component manages. */
-	void InitializeEntities();
+	void InitializeLearningComponent();
 
 	/** Resets entities that the component manages. */
-	void ResetEntities();
+	void ResetLearningComponent();
 
 	/** Spawns a single pooled entity. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
@@ -75,6 +76,7 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	UPROPERTY(VisibleAnywhere, Category = "LearningAgents")
 	TMap<FName, FSpawnedEntitiesInfo> EntitiesPool;
 
 	void ProjectTransform(FTransform& Transform) const;

@@ -6,7 +6,7 @@
 #include "LearningAgentsGym.h"
 #include "LearningAgentsEntityInterface.h"
 
-void ULearningAgentsEntitiesManagerComponent::InitializeEntities()
+void ULearningAgentsEntitiesManagerComponent::InitializeLearningComponent()
 {
 	TObjectPtr<ALearningAgentsGymBase> Gym = Cast<ALearningAgentsGymBase>(GetOwner());
 	if (Gym)
@@ -29,14 +29,14 @@ void ULearningAgentsEntitiesManagerComponent::InitializeEntities()
 		{
 			for (TScriptInterface<ILearningAgentsEntityInterface>& Entity : UniqueTypeEntities.Value.SpawnedEntities)
 			{
-				Entity.GetInterface()->InitializeEntity(Gym);
+				ILearningAgentsEntityInterface::Execute_InitializeEntity(Entity.GetObject(), Gym);
 			}
 		}
 
 	}
 }
 
-void ULearningAgentsEntitiesManagerComponent::ResetEntities()
+void ULearningAgentsEntitiesManagerComponent::ResetLearningComponent()
 {
 	TObjectPtr<ALearningAgentsGymBase> Gym = Cast<ALearningAgentsGymBase>(GetOwner());
 	if (Gym)
@@ -58,12 +58,13 @@ void ULearningAgentsEntitiesManagerComponent::ResetEntities()
 						RandomizeTransform(RandomTransform, UniqueTypeEntities.Value.EntityInfo.EntitySpawnZOffset);
 						ActorEntity->SetActorTransform(RandomTransform);
 					}
-					UniqueTypeEntities.Value.SpawnedEntities[i].GetInterface()->ResetEntity(Gym);
-					UniqueTypeEntities.Value.SpawnedEntities[i].GetInterface()->Enable();
+
+					ILearningAgentsEntityInterface::Execute_ResetEntity(UniqueTypeEntities.Value.SpawnedEntities[i].GetObject(), Gym);
+					ILearningAgentsEntityInterface::Execute_EnableEntity(UniqueTypeEntities.Value.SpawnedEntities[i].GetObject());
 				}
 				else
 				{
-					UniqueTypeEntities.Value.SpawnedEntities[i].GetInterface()->Disable();
+					ILearningAgentsEntityInterface::Execute_DisableEntity(UniqueTypeEntities.Value.SpawnedEntities[i].GetObject());
 				}
 			}
 		}
@@ -103,7 +104,7 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 			{
 				return SpawnedEntities;
 			}
-			if (!Entity.GetInterface()->IsEnabled())
+			if (!ILearningAgentsEntityInterface::Execute_IsEntityEnabled(Entity.GetObject()))
 			{
 				if (TObjectPtr<AActor> ActorEntity = Cast<AActor>(Entity.GetObject()))
 				{
@@ -118,7 +119,7 @@ TArray<TScriptInterface<ILearningAgentsEntityInterface>> ULearningAgentsEntities
 					ActorEntity->SetActorTransform(Transform);
 				}
 
-				Entity.GetInterface()->Enable();
+				ILearningAgentsEntityInterface::Execute_EnableEntity(Entity.GetObject());
 				SpawnedEntities.Add(Entity);
 
 				SuccessfulSpawnCount++;

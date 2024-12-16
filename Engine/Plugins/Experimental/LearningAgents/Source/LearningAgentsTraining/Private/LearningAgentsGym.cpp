@@ -4,13 +4,11 @@
 #include "LearningAgentsGym.h"
 #include "LearningLog.h"
 #include "LearningAgentsEntityInterface.h"
-#include "LearningAgentsEntitiesManagerComponent.h"
+#include "LearningAgentsLearningComponentInterface.h"
 #include "Kismet/KismetMathLibrary.h"
 
 ALearningAgentsGymBase::ALearningAgentsGymBase()
 {
-	EntitiesManagerComponent = CreateDefaultSubobject<ULearningAgentsEntitiesManagerComponent>(TEXT("EntitiesManagerComponent"));
-
 	PrimaryActorTick.bCanEverTick = false;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 }
@@ -22,12 +20,19 @@ void ALearningAgentsGymBase::Initialize()
 		RandomStream = MakeShareable(new FRandomStream);
 		RandomStream->Initialize(RandomSeed);
 	}
-	EntitiesManagerComponent->InitializeEntities();
+	PopulateLearningComponents();
+	for (TScriptInterface<ILearningAgentsLearningComponentInterface>& LearningComponent : LearningComponents)
+	{
+		LearningComponent->InitializeLearningComponent();
+	}
 }
 
 void ALearningAgentsGymBase::Reset()
 {
-	EntitiesManagerComponent->ResetEntities();
+	for (TScriptInterface<ILearningAgentsLearningComponentInterface>& LearningComponent : LearningComponents)
+	{
+		LearningComponent->ResetLearningComponent();
+	}
 }
 
 void ALearningAgentsGymBase::GetRandomStream(FRandomStream& OutRandomStream) const
@@ -47,9 +52,24 @@ void ALearningAgentsGymBase::SetRandomStream(const TSharedPtr<FRandomStream>& In
 
 bool ALearningAgentsGymBase::IsMemberOfGym(TObjectPtr<AActor> Actor) const
 {
-	if (ILearningAgentsEntityTrainingInterface* EntityInterface = Cast<ILearningAgentsEntityTrainingInterface>(Actor))
+	if (Actor and Actor->Implements<ULearningAgentsEntityInterface>())
 	{
-		return EntityInterface->GetGym() == this;
+		return ILearningAgentsEntityInterface::Execute_GetGym(Actor) == this;
 	}
 	return false;
+}
+
+void ALearningAgentsGymBase::PopulateLearningComponents()
+{
+	TArray<TObjectPtr<UActorComponent>> AllComponents;
+	this->GetComponents(AllComponents);
+
+	for (TObjectPtr<UActorComponent> Component : AllComponents)
+	{
+		if (Component && Component->Implements<ULearningAgentsLearningComponentInterface>())
+		{
+			TScriptInterface<ILearningAgentsLearningComponentInterface> LearningComponentInterface = TScriptInterface<ILearningAgentsLearningComponentInterface>(Component);
+			LearningComponents.Add(LearningComponentInterface);
+		}
+	}
 }
