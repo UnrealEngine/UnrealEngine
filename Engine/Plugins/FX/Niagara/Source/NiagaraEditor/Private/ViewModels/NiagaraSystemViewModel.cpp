@@ -2095,7 +2095,7 @@ void FNiagaraSystemViewModel::IsolateEmitters(TArray<FGuid> EmitterHandlesIdsToI
 		}
 	}
 
-	GetSystem().SetIsolateEnabled(bAnyEmitterIsolated);
+	SetSystenIsolationEnabled(bAnyEmitterIsolated);
 }
 
 void FNiagaraSystemViewModel::CacheIsolatedEmitterState()
@@ -2114,6 +2114,21 @@ void FNiagaraSystemViewModel::RestoreIsolatedEmitterState()
 {
 	IsolateEmitters(CachedEmitterIsolationState);
 	CachedEmitterIsolationState.Empty();
+}
+
+void FNiagaraSystemViewModel::SetSystenIsolationEnabled(bool bIsolationEnabled)
+{
+	UNiagaraSystem* NiagaraSystem = &GetSystem();
+	NiagaraSystem->SetIsolateEnabled(bIsolationEnabled);
+
+	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+	{
+		UNiagaraComponent* Comp = *It;
+		if (::IsValid(Comp) && Comp->IsRegistered() && Comp->GetAsset() == NiagaraSystem)
+		{
+			Comp->MarkRenderStateDirty();
+		}
+	}
 }
 
 void FNiagaraSystemViewModel::DisableEmitters(TArray<FGuid> EmitterHandlesIdsToDisable)
@@ -2156,7 +2171,7 @@ void FNiagaraSystemViewModel::ToggleEmitterIsolation(TSharedRef<FNiagaraEmitterH
 		}
 	}
 
-	GetSystem().SetIsolateEnabled(bAnyEmitterIsolated);
+	SetSystenIsolationEnabled(bAnyEmitterIsolated);
 }
 
 void FNiagaraSystemViewModel::ResetEmitterHandleViewModelsAndTracks()
@@ -2241,7 +2256,8 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 			bAnyEmitterIsolated = true;
 		}
 	}
-	GetSystem().SetIsolateEnabled(bAnyEmitterIsolated);
+	SetSystenIsolationEnabled(bAnyEmitterIsolated);
+
 	OnEmitterHandleViewModelsChangedDelegate.Broadcast();
 }
 

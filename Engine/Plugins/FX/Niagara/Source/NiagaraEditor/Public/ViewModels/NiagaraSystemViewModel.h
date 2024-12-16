@@ -356,7 +356,9 @@ public:
 
 	void CacheIsolatedEmitterState();
 	void RestoreIsolatedEmitterState();
-	
+
+	void SetSystenIsolationEnabled(bool bIsolationEnabled);
+
 	/** Disable the supplied emitters. */
 	NIAGARAEDITOR_API void DisableEmitters(TArray<FGuid> EmitterHandlesIdsToDisable);
 
