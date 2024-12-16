@@ -630,6 +630,7 @@ public:
 		else
 		{
 			static_assert(UE::Mass::TAlwaysFalse<T>, "Unsupported element type passed to GetElementDataStruct");
+			return {};
 		}
 	}
 
