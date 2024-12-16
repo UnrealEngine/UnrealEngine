@@ -80,7 +80,7 @@ namespace Metasound
 				PluginNodeMissingPrompt,
 				InDefaultInterface,
 				{ NodeCategories::Trigger },
-				{ },
+				{ METASOUND_LOCTEXT("TriggerRouteKeyword_Select", "select") },
 				FNodeDisplayStyle()
 			};
 
