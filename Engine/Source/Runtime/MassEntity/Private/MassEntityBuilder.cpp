@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityBuilder.h"
-
 #include "MassCommandBuffer.h"
 #include "MassCommands.h"
 #include "MassEntityManager.h"
@@ -10,6 +9,56 @@
 
 namespace UE::Mass
 {
+	namespace Private
+	{
+		struct FEntityBuilderHelper
+		{
+			template<typename T>
+			static void AppendFromEntity(FEntityBuilder& Builder, const FMassEntityHandle SourceEntityHandle, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
+			{
+				const auto& SourceContainer = ArchetypeComposition.GetContainer<T>();
+				TArray<FInstancedStruct>& ElementInstanceContainer = Builder.GetInstancedStructContainerInternal<T>();
+
+				// remove all the existing entries that match SourceContainer, and then just copy.
+
+				for (auto Iterator = SourceContainer.GetIndexIterator(); Iterator; ++Iterator)
+				{
+					// @todo we could use an iterator that can fetch the type by simply calling Iterator.GetType()
+					TNotNull<const UScriptStruct*> ElementType = SourceContainer.GetTypeAtIndex(*Iterator);
+					const int32 FoundIndex = ElementInstanceContainer.IndexOfByPredicate([&ElementType](const FInstancedStruct& ExistingElement)
+					{
+						return ExistingElement.GetScriptStruct() == ElementType;
+					});
+					if (FoundIndex != INDEX_NONE)
+					{
+						ElementInstanceContainer.RemoveAtSwap(FoundIndex, EAllowShrinking::No);
+					}
+				}
+				CopyFromEntity<T>(Builder, SourceEntityHandle, ArchetypeComposition);
+			}
+
+			template<typename T>
+			static void CopyFromEntity(FEntityBuilder& Builder, const FMassEntityHandle SourceEntityHandle, const FMassArchetypeCompositionDescriptor& ArchetypeComposition)
+			{
+				const auto& SourceContainer = ArchetypeComposition.GetContainer<T>();
+				TArray<FInstancedStruct>& ElementInstanceContainer = Builder.GetInstancedStructContainerInternal<T>();
+
+				ElementInstanceContainer.Reserve(ElementInstanceContainer.Num() + SourceContainer.CountStoredTypes());
+
+				for (auto Iterator = SourceContainer.GetIndexIterator(); Iterator; ++Iterator)
+				{
+					// @todo we could use an iterator that can fetch the type by simply calling Iterator.GetType()
+					TNotNull<const UScriptStruct*> Type = SourceContainer.GetTypeAtIndex(*Iterator);
+					FConstStructView SourceElementView = Builder.EntityManager->GetElementDataStruct<T>(SourceEntityHandle, Type);
+
+					// this happening is practically impossible, so testing only in debug
+					checkSlow(SourceElementView.IsValid());
+					ElementInstanceContainer.Emplace(SourceElementView);
+				}
+			}
+		};
+	}
+
 //-----------------------------------------------------------------------------
 // FEntityBuilder
 //-----------------------------------------------------------------------------
@@ -166,16 +215,94 @@ void FEntityBuilder::Reprepare()
 	}
 }
 
-void FEntityBuilder::Reset()
+void FEntityBuilder::Reset(const bool bReleaseEntityHandleIfReserved)
 {
-	ConditionallyReleaseEntityHandle();
+	if (bReleaseEntityHandleIfReserved)
+	{
+		ConditionallyReleaseEntityHandle();
+	}
 
-	State = EState::Empty;
+	if (State != EState::Empty)
+	{
+		InvalidateCachedData();
 
-	Composition.Reset();
-	Fragments.Reset();
-	SharedFragments.Reset();
-	ConstSharedFragments.Reset();
+		State = EState::Empty;
+
+		Composition.Reset();
+		Fragments.Reset();
+		SharedFragments.Reset();
+		ConstSharedFragments.Reset();
+	}
+}
+
+bool FEntityBuilder::SetReservedEntityHandle(const FMassEntityHandle ReservedEntityHandle)
+{
+	if (!ensureMsgf(ReservedEntityHandle.IsValid() && EntityManager->IsEntityReserved(ReservedEntityHandle), TEXT("Input ReservedEntityHandle is expected to be valid and represent a reserved entity")))
+	{
+		return false;
+	}
+
+	if (EntityHandle.IsValid() && EntityManager->IsEntityReserved(EntityHandle))
+	{
+		checkf(IsCommitted() == false, TEXT("We only expect to be here when the entity builder has not been `Committed` yet"));
+		EntityManager->ReleaseReservedEntity(EntityHandle);
+	}
+
+	EntityHandle = ReservedEntityHandle;
+	return true;
+}
+
+bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle)
+{
+	if (!testableEnsureMsgf(EntityManager->IsEntityActive(SourceEntityHandle)
+		, TEXT("%hs expecting a valid, built entity as input"), __FUNCTION__))
+	{
+		return false;
+	}
+	if (State == EState::Empty)
+	{
+		// copying is significantly more efficient (no lookups for existing data) 
+		return CopyDataFromEntity(SourceEntityHandle);
+	}
+
+	InvalidateCachedData();
+
+	const FMassArchetypeHandle ArchetypeHandle = EntityManager->GetArchetypeForEntity(SourceEntityHandle);
+	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager->GetArchetypeComposition(ArchetypeHandle);
+
+	Private::FEntityBuilderHelper::AppendFromEntity<FMassFragment>(*this, SourceEntityHandle, ArchetypeComposition);
+	Private::FEntityBuilderHelper::AppendFromEntity<FMassSharedFragment>(*this, SourceEntityHandle, ArchetypeComposition);
+	Private::FEntityBuilderHelper::AppendFromEntity<FMassConstSharedFragment>(*this, SourceEntityHandle, ArchetypeComposition);
+
+	Composition.Append(ArchetypeComposition);
+
+	State = Composition.IsEmpty() ? EState::Empty : EState::ReadyToCommit;
+
+	return true;
+}
+
+bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle)
+{
+	if (!testableEnsureMsgf(EntityManager->IsEntityActive(SourceEntityHandle)
+		, TEXT("%hs expecting a valid, built entity as input"), __FUNCTION__))
+	{
+		return false;
+	}
+
+	Reset(/*bReleaseEntityHandleIfReserved=*/false);
+	
+	const FMassArchetypeHandle ArchetypeHandle = EntityManager->GetArchetypeForEntity(SourceEntityHandle);
+	const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager->GetArchetypeComposition(ArchetypeHandle);
+
+	Private::FEntityBuilderHelper::CopyFromEntity<FMassFragment>(*this, SourceEntityHandle, ArchetypeComposition);
+	Private::FEntityBuilderHelper::CopyFromEntity<FMassSharedFragment>(*this, SourceEntityHandle, ArchetypeComposition);
+	Private::FEntityBuilderHelper::CopyFromEntity<FMassConstSharedFragment>(*this, SourceEntityHandle, ArchetypeComposition);
+
+	Composition = ArchetypeComposition;
+
+	State = Composition.IsEmpty() ? EState::Empty : EState::ReadyToCommit;
+
+	return true;
 }
 
 FMassEntityHandle FEntityBuilder::GetEntityHandle() const
@@ -211,6 +338,12 @@ void FEntityBuilder::CacheArchetypeHandle()
 	}
 }
 
+void FEntityBuilder::InvalidateCachedData()
+{
+	CachedArchetypeHandle = {};
+	CachedSharedFragmentValues.Reset();
+}
+
 FMassArchetypeHandle FEntityBuilder::GetArchetypeHandle()
 {
 	CacheArchetypeHandle();
@@ -230,7 +363,7 @@ void FEntityBuilder::CacheSharedFragmentValue()
 		for (FInstancedStruct& ConstSharedFragmentInstance : ConstSharedFragments)
 		{
 			check(ConstSharedFragmentInstance.IsValid());
-			const FSharedStruct& ConstSharedStruct = EntityManager->GetOrCreateSharedFragment(*ConstSharedFragmentInstance.GetScriptStruct(), ConstSharedFragmentInstance.GetMemory());
+			const FConstSharedStruct& ConstSharedStruct = EntityManager->GetOrCreateConstSharedFragment(*ConstSharedFragmentInstance.GetScriptStruct(), ConstSharedFragmentInstance.GetMemory());
 			CachedSharedFragmentValues.AddConstSharedFragment(ConstSharedStruct);
 		}
 

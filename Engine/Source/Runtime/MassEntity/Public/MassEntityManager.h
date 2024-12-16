@@ -612,6 +612,23 @@ public:
 			: FConstStructView();
 	}
 
+	template<typename T>
+	FConstStructView GetElementDataStruct(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> FragmentType) const
+	{
+		if constexpr (std::is_same_v<T, FMassFragment>)
+		{
+			return GetFragmentDataStruct(EntityHandle, FragmentType);
+		}
+		if constexpr (std::is_same_v<T, FMassSharedFragment>)
+		{
+			return GetSharedFragmentDataStruct(EntityHandle, FragmentType);
+		}
+		if constexpr (std::is_same_v<T, FMassConstSharedFragment>)
+		{
+			return GetConstSharedFragmentDataStruct(EntityHandle, FragmentType);
+		}
+	}
+
 	uint32 GetArchetypeDataVersion() const { return ArchetypeDataVersion; }
 
 	/**

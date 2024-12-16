@@ -12,6 +12,10 @@ struct FMassEntityManager;
 
 namespace UE::Mass
 {
+	namespace Private
+	{
+		struct FEntityBuilderHelper;
+	}
 
 /**
  * FEntityBuilder is a utility struct that provides a convenient way to create and configure entities
@@ -85,8 +89,33 @@ struct MASSENTITY_API FEntityBuilder
 	/** if the builder is in "Committed" state it will roll back to ReadyToSubmit and reset the stored entity handle */
 	void Reprepare();
 
-	/** Resets the builder to its initial state, discarding all previous entity configurations. */
-	void Reset();
+	/**
+	 * Resets the builder to its initial state, discarding all previous entity configurations.
+	 * @param bReleaseEntityHandleIfReserved configures what to do with the reserved entity handle, if it's valid.
+	 */
+	void Reset(const bool bReleaseEntityHandleIfReserved = true);
+
+	/**
+	 * Stores ReservedEntityHandle as the cached EntityHandle. The ReservedEntityHandle is expected to be valid
+	 * and represent a reserved entity. These expectations will be checked via ensures.
+	 * If the existing EntityHandle also represents a valid, reserved entity, that handle will be released.
+	 * @return whether the ReservedEntityHandle has been stored.
+	 */
+	bool SetReservedEntityHandle(const FMassEntityHandle ReservedEntityHandle);
+
+	/**
+	 * Appends all element types and values stored by the entity indicated by SourceEntityHandle.
+	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
+	 * @return whether the operation was successful
+	 */
+	bool AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle);
+
+	/**
+	 * Copies all element types and values stored by the entity indicated by SourceEntityHandle. Any existing builder data will be overridden
+	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
+	 * @return whether the operation was successful
+	 */
+	bool CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle);
 
 	/**
 	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
@@ -150,8 +179,11 @@ struct MASSENTITY_API FEntityBuilder
 	bool IsCommitted() const;
 
 protected:
+	friend Private::FEntityBuilderHelper;
+
 	void CacheSharedFragmentValue();
 	void CacheArchetypeHandle();
+	void InvalidateCachedData();
 
 private:
 	TSharedRef<FMassEntityManager> EntityManager;

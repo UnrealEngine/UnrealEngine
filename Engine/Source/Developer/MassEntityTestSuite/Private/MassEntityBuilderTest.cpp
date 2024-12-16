@@ -181,7 +181,7 @@ namespace UE::Mass::Test::EntityBuilder
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FOneliner, "System.Mass.EntityBuilder.OneLiner");
 
-	struct FCopy : FEntityTestBase
+	struct FCopyBuilder : FEntityTestBase
 	{
 		virtual bool InstantTest() override
 		{
@@ -216,7 +216,7 @@ namespace UE::Mass::Test::EntityBuilder
 			return true;
 		}
 	};
-	IMPLEMENT_AI_INSTANT_TEST(FCopy, "System.Mass.EntityBuilder.Copy");
+	IMPLEMENT_AI_INSTANT_TEST(FCopyBuilder, "System.Mass.EntityBuilder.Copy");
 
 	struct FOverride : FEntityTestBase
 	{
@@ -490,6 +490,115 @@ namespace UE::Mass::Test::EntityBuilder
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FSyncBuildingAsyncSubmission, "System.Mass.EntityBuilder.SyncBuildingAsyncSubmission");
+
+	struct FAllElementsUsed : FEntityTestBase
+	{
+		FMassEntityHandle OriginalEntity;
+		const int32 TestIntValue = 17;
+		const float TestFloatValue = 3.1415f;
+		const float TestSharedFloatValue = 2.71828f;
+		const int32 TestSharedIntValue = 1009;
+
+		virtual bool SetUp() override
+		{
+			if (FEntityTestBase::SetUp())
+			{
+				// quick builder just to create an entity with known properties
+				FEntityBuilder Builder(EntityManager.ToSharedRef());
+				Builder.Add<FTestFragment_Int>(TestIntValue);
+				Builder.Add<FTestFragment_Float>(TestFloatValue);
+				Builder.Add<FTestTag_B>();
+				Builder.Add<FTestSharedFragment_Float>(TestSharedFloatValue);
+				Builder.Add<FTestConstSharedFragment_Int>(TestSharedIntValue);
+
+				OriginalEntity = Builder.Commit();
+
+				return true;
+			}
+			return false;
+		}
+
+		virtual bool InstantTest() override
+		{
+			FMassArchetypeCompositionDescriptor PredictedComposition;
+			PredictedComposition.Add<FTestFragment_Int>();
+			PredictedComposition.Add<FTestFragment_Float>();
+			PredictedComposition.Add<FTestTag_B>();
+			PredictedComposition.Add<FTestSharedFragment_Float>();
+			PredictedComposition.Add<FTestConstSharedFragment_Int>();
+
+			// testing composition
+			const FMassArchetypeHandle ArchetypeHandle = EntityManager->GetArchetypeForEntity(OriginalEntity);
+			const FMassArchetypeCompositionDescriptor& ArchetypeComposition = EntityManager->GetArchetypeComposition(ArchetypeHandle);
+			AITEST_TRUE("Resulting archetype composition matches prediction", ArchetypeComposition.IsEquivalent(PredictedComposition));
+
+			return TestEntity(OriginalEntity);
+		}
+
+		bool TestEntity(const FMassEntityHandle TestedEntity) const
+		{
+			{
+				FTestFragment_Int* IntFragmentInstance = EntityManager->GetFragmentDataPtr<FTestFragment_Int>(TestedEntity);
+				AITEST_NOT_NULL("Created entity has the int fragment", IntFragmentInstance);
+				AITEST_EQUAL("Resulting Int fragment value", IntFragmentInstance->Value, TestIntValue);
+			}
+			{
+				FTestFragment_Float* FloatFragmentInstance = EntityManager->GetFragmentDataPtr<FTestFragment_Float>(TestedEntity);
+				AITEST_NOT_NULL("Created entity has the int fragment", FloatFragmentInstance);
+				AITEST_EQUAL("Resulting Int fragment value", FloatFragmentInstance->Value, TestFloatValue);
+			}
+			{
+				FTestSharedFragment_Float* SharedFragmentInstance = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Float>(TestedEntity);
+				AITEST_NOT_NULL("Created entity has the int fragment", SharedFragmentInstance);
+				AITEST_EQUAL("Resulting Int fragment value", SharedFragmentInstance->Value, TestSharedFloatValue);
+			}
+			{
+				FTestConstSharedFragment_Int* ConstSharedFragmentInstance = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(TestedEntity);
+				AITEST_NOT_NULL("Created entity has the int fragment", ConstSharedFragmentInstance);
+				AITEST_EQUAL("Resulting Int fragment value", ConstSharedFragmentInstance->Value, TestSharedIntValue);
+			}
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FAllElementsUsed, "System.Mass.EntityBuilder.AllElements");
+
+	struct FCopyEntity : FAllElementsUsed
+	{
+		virtual bool InstantTest() override
+		{
+			FEntityBuilder Builder(EntityManager.ToSharedRef());
+			Builder.CopyDataFromEntity(OriginalEntity);
+
+			const FMassEntityHandle NewEntityHandle = Builder.Commit();
+
+			AITEST_TRUE("Source and target entities are in the same archetype"
+				, EntityManager->GetArchetypeForEntity(OriginalEntity) == EntityManager->GetArchetypeForEntity(NewEntityHandle));
+
+			return TestEntity(NewEntityHandle);
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FCopyEntity, "System.Mass.EntityBuilder.CopyEntity");
+
+	struct FAppendFromEntity : FAllElementsUsed
+	{
+		virtual bool InstantTest() override
+		{
+			FEntityBuilder Builder(EntityManager.ToSharedRef());
+			// adding something the appending won't add, just to remove it later and test the result
+			Builder.Add<FTestTag_A>();
+			Builder.AppendDataFromEntity(OriginalEntity);
+
+			const FMassEntityHandle NewEntityHandle = Builder.Commit();
+
+			EntityManager->RemoveTagFromEntity(NewEntityHandle, FTestTag_A::StaticStruct());
+
+			AITEST_TRUE("Source and target entities are in the same archetype"
+				, EntityManager->GetArchetypeForEntity(OriginalEntity) == EntityManager->GetArchetypeForEntity(NewEntityHandle));
+
+			return TestEntity(NewEntityHandle);
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FAppendFromEntity, "System.Mass.EntityBuilder.Append");
 } // UE::Mass::Test::EntityBuilder
 
 UE_ENABLE_OPTIMIZATION_SHIP
