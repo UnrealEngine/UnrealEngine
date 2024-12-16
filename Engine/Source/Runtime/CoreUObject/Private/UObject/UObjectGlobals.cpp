@@ -3839,7 +3839,8 @@ void UObject::PostInitProperties()
 	FOverridableManager::Get().ClearOverrides(*this);
 }
 
-// UObjects can be reconstructed after use, which can upset the validator.
+// Construct the UObject in the open with memory validation disabled as UObjects can be 
+// reconstructed, and the re-initialization of the object can upset the AutoRTFM memory validator.
 UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
 UObject::UObject()
 {
@@ -3857,7 +3858,9 @@ UObject::UObject()
 	const_cast<FObjectInitializer&>(ObjectInitializer).FinalizeSubobjectClassInitialization();
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
+// Construct the UObject in the open with memory validation disabled as UObjects can be 
+// reconstructed, and the re-initialization of the object can upset the AutoRTFM memory validator.
+UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
 UObject::UObject(const FObjectInitializer& ObjectInitializer)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE

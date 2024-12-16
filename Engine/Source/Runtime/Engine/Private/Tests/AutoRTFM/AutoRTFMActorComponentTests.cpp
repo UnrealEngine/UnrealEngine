@@ -11,6 +11,7 @@
 #include "AutoRTFMTestLevel.h"
 #include "AutoRTFMTestObject.h"
 #include "AutoRTFMTestPrimitiveComponent.h"
+#include "AutoRTFMTestCameraShake.h"
 #include "Chaos/Core.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/LevelStreamingPersistent.h"
@@ -125,6 +126,7 @@ protected:
 			FString Desc = FString::Printf(TEXT("SKIPPED test '%s'. AutoRTFM disabled."), GetData(TestName));
 			ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, Desc));
 		}
+
 		return true;
 	}
 
@@ -512,6 +514,27 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructObject)
 
 	TestTrueExpr(nullptr == New);
 	TestTrueExpr(123 == Old->ActorCategory);
+}
+
+AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructCameraShake) // SOL-7529
+{
+	FName Name = TEXT("ShakyMcShakeface");
+	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
+	UAutoRTFMTestCameraShake* Old = NewObject<UAutoRTFMTestCameraShake>(Outer, Name);
+	TestTrueExpr(1.0 == Old->ShakeScale);
+	Old->ShakeScale = 123;
+
+	UAutoRTFMTestCameraShake* New = nullptr;
+
+	AutoRTFM::Testing::Abort([&]
+		{
+			// Reconstruct the object by using the same name, then immediately abort.
+			New = NewObject<UAutoRTFMTestCameraShake>(Outer, Name);
+			AutoRTFM::AbortTransaction();
+		});
+
+	TestTrueExpr(nullptr == New);
+	TestTrueExpr(123 == Old->ShakeScale);
 }
 
 }  // anonymous namespace
