@@ -226,3 +226,4 @@ TSharedRef<ITableRow> SMassArchetype::OnGenerateRow(TSharedPtr<FMassEntityHandle
 	];
 }
 
+#undef LOCTEXT_NAMESPACE

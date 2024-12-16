@@ -295,3 +295,4 @@ const FSlateBrush* SMassProcessorWidget::GetBorderByFragmentSelection()
 	return AccessColor[HighestAccess];
 }
 
+#undef LOCTEXT_NAMESPACE
