@@ -69264,6 +69264,13 @@
     <File Name="Engine/Plugins/Animation/RigLogic/Content/Test/DNA/rl_unit_behavior_test.dna" Hash="680c9da2a561a7dc149e60757a4cd150863d0f2c" />
     <File Name="Engine/Plugins/Animation/RigLogic/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
+    <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/BlendEase.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
+    <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/BlendNeighbor.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
+    <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/BlendRelative.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
+    <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/ControlsToTween.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
+    <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/OvershootMode.svg" Hash="14cdc97ddd441107750384072bd393048e4f04d7" />
+    <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/PushPull.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
+    <File Name="Engine/Plugins/Animation/TweeningUtils/Resources/Icons/SmoothRough.svg" Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" />
     <File Name="Engine/Plugins/AudioGameplay/Content/FilteredGameplayTagContainerTestTags.uasset" Hash="1134025939d0e4d26303e0e29fd293fa6fd3789e" />
     <File Name="Engine/Plugins/AudioGameplay/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
     <File Name="Engine/Plugins/AudioGameplayVolume/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
