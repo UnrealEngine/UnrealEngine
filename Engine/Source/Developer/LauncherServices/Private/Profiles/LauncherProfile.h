@@ -595,6 +595,15 @@ public:
 		return Id;
 	}
 
+	virtual void AssignId() override
+	{
+		if (!Id.IsValid())
+		{
+			Id = FGuid::NewGuid();
+		}
+	}
+
+
 	virtual FString GetFileName() const override
 	{
 		//toupper for filename so that filepaths can be compared the same on case sensitive and case-insensitive platforms

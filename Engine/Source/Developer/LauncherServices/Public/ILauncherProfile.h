@@ -488,6 +488,11 @@ public:
 	/** Sets all profile settings to their defaults. */
 	virtual void SetDefaults( ) = 0;
 
+	/** 
+	 * Ensures this profile has an Id, if it doesn't already have one
+	 */
+	virtual void AssignId() = 0;
+
 	/**
 	 * Updates the name of the profile.
 	 *
