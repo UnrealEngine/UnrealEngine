@@ -10,6 +10,7 @@
 #include "Stats/StatsTrace.h"
 #include "TickTaskManagerInterface.h"
 #include "Async/ParallelFor.h"
+#include "Misc/Fork.h"
 #include "Misc/TimeGuard.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/RemoteObjectTransfer.h"
@@ -511,6 +512,8 @@ class FTickTaskSequencer
 	bool				bLogTicks;
 	/** If true, log tick prerequisites when logging ticks */
 	bool				bLogTicksShowPrerequistes;
+	/** If true, tick everything from the main game thread */
+	bool				bSingleThreadMode = false;
 
 public:
 
@@ -522,26 +525,37 @@ public:
 	}
 
 	/** Return true if we should be running in single threaded mode, ala dedicated server */
-	FORCEINLINE static bool SingleThreadedMode()
+	static bool SingleThreadedMode()
 	{
-		static TOptional<bool> bSingleThreaded;
-		if (!bSingleThreaded.IsSet())
+#if DEFAULT_FORK_PROCESS_MULTITHREAD
+		// In a Forked multithread process ignore FPlatformProcess::SupportsMultithreading because the parent process never supports multithreading and the function will always return false
+		if (FForkProcessHelper::SupportsMultithreadingPostFork())
 		{
-			if (FForkProcessHelper::IsForkedMultithreadInstance())
-			{
-				bSingleThreaded = false;
-			}
-			else if (!FApp::ShouldUseThreadingForPerformance() || IsRunningDedicatedServer() || FPlatformMisc::NumberOfCores() < 3 || !FPlatformProcess::SupportsMultithreading())
-			{
-				bSingleThreaded = true;
-			}
-			else
-			{
-				bSingleThreaded = false;
-			}
+			// Stay in single-thread mode until the forked process decides it's safe to run in multithread
+			return FForkProcessHelper::IsForkedMultithreadInstance() == false;
 		}
-		return *bSingleThreaded;
-	}
+		else
+#endif
+		{
+			auto IsSingleThreadOnce = []()
+			{
+				// Are we a dedicated server that supports multithreading
+				if (FApp::IsMultithreadServer() && FPlatformProcess::SupportsMultithreading())
+				{
+					return false;
+				}
+				else if (!FApp::ShouldUseThreadingForPerformance() || IsRunningDedicatedServer() || FPlatformMisc::NumberOfCores() < 3 || !FPlatformProcess::SupportsMultithreading())
+				{
+					return true;
+				}
+
+				return false;
+			};
+
+			static const bool bIsSingleThread = IsSingleThreadOnce();
+			return bIsSingleThread;
+		}
+	};
 
 	/** Accessor that will return a valid task pointer or null if not actually scheduled */
 	FORCEINLINE static FTickGraphTask* GetGraphTask(const FTickFunction* TickFunction)
@@ -802,7 +816,7 @@ public:
 
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ReleaseTickGroup);
-			if (SingleThreadedMode() || CVarAllowAsyncTickDispatch.GetValueOnGameThread() == 0)
+			if (bSingleThreadMode || CVarAllowAsyncTickDispatch.GetValueOnGameThread() == 0)
 			{
 				DispatchTickGroup(ENamedThreads::GameThread, WorldTickGroup);
 			}
@@ -814,7 +828,7 @@ public:
 			}
 		}
 
-		if (bBlockTillComplete || SingleThreadedMode())
+		if (bBlockTillComplete || bSingleThreadMode)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ReleaseTickGroup_Block);
 			for (ETickingGroup Block = WaitForTickGroup; Block <= WorldTickGroup; Block = ETickingGroup(Block + 1))
@@ -824,7 +838,7 @@ public:
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(TickCompletionEvents);
 					FTaskGraphInterface::Get().WaitUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread);
-					if (SingleThreadedMode() || Block == TG_NewlySpawned || CVarAllowAsyncTickCleanup.GetValueOnGameThread() == 0 || TickCompletionEvents[Block].Num() < 50)
+					if (bSingleThreadMode || Block == TG_NewlySpawned || CVarAllowAsyncTickCleanup.GetValueOnGameThread() == 0 || TickCompletionEvents[Block].Num() < 50)
 					{
 						ResetTickGroup(Block);
 					}
@@ -853,12 +867,15 @@ public:
 		bLogTicks = !!CVarLogTicks.GetValueOnGameThread();
 		bLogTicksShowPrerequistes = !!CVarLogTicksShowPrerequistes.GetValueOnGameThread();
 
+		// Always cache the setting at the start of the tick process because in some rare cases (forking) the process can switch from single-thread to multi-thread mid-tick
+		bSingleThreadMode = SingleThreadedMode();
+
 		if (bLogTicks)
 		{
 			UE_LOG(LogTick, Log, TEXT("tick %6llu ---------------------------------------- Start Frame"),(uint64)GFrameCounter);
 		}
 
-		if (SingleThreadedMode())
+		if (bSingleThreadMode)
 		{
 			bAllowConcurrentTicks = false;
 		}

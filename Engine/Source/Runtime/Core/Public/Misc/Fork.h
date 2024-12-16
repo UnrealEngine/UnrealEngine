@@ -6,7 +6,13 @@
 #include "HAL/PlatformAffinity.h"
 
 #ifndef DEFAULT_SERVER_FAKE_FORKS
+	// Defines if the server process should always simulate forking even on platforms that do not support it.
 	#define DEFAULT_SERVER_FAKE_FORKS 0
+#endif
+
+#ifndef DEFAULT_FORK_PROCESS_MULTITHREAD
+	// Defines if forked child processes should support multithreading by default
+	#define DEFAULT_FORK_PROCESS_MULTITHREAD 0
 #endif
 
 class FRunnable;

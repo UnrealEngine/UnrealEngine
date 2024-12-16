@@ -14,6 +14,11 @@
 #include "Misc/NetworkVersion.h"
 #include "Misc/SecureHash.h"
 
+#ifndef UE_DEFAULT_MULTITHREAD_SERVER
+	// Controls if the dedicated server should enable multithreading or not
+	#define UE_DEFAULT_MULTITHREAD_SERVER 0
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogApp, Log, All);
 
 /* FApp static initialization
@@ -300,6 +305,12 @@ bool FApp::ShouldUseThreadingForPerformance()
 	// Enable at runtime for experimentation by passing "useperfthreads" as a command line arg.
 	static bool bForceUsePerfThreads = FParse::Param(FCommandLine::Get(), TEXT("useperfthreads"));
 	return !OnlyOneThread || bForceUsePerfThreads;
+}
+
+bool FApp::IsMultithreadServer()
+{
+	static bool bIsMultithreadServer = IsRunningDedicatedServer() && UE_DEFAULT_MULTITHREAD_SERVER;
+	return bIsMultithreadServer;
 }
 
 FTimecode FApp::GetTimecode()

@@ -495,6 +495,11 @@ public:
 	static CORE_API bool ShouldUseThreadingForPerformance();
 
 	/**
+	 * Returns if the application is a dedicated server and wants to be multi-threaded.
+	 */
+	static CORE_API bool IsMultithreadServer();
+
+	/**
 	 * Checks whether application is in benchmark mode.
 	 *
 	 * @return true if application is in benchmark mode, false otherwise.

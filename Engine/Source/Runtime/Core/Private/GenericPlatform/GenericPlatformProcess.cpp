@@ -24,6 +24,7 @@
 #include "Async/TaskGraphInterfaces.h"
 
 #ifndef DEFAULT_NO_THREADING
+	// By default we assume the platform supports multithreading
 	#define DEFAULT_NO_THREADING 0
 #endif
 
