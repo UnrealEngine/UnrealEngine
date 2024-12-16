@@ -537,6 +537,20 @@ namespace Jupiter.Controllers
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
 
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
+			if (buildRecord == null)
+			{
+				throw new NotImplementedException($"No build found for namespace {ns} bucket {bucket} name {buildId}");
+			}
+
+			// build is finalized, we should not modify it
+			if (buildRecord.IsFinalized)
+			{
+				return BadRequest($"Build {buildId} is already finalized - it is read only.");
+			}
+
+			BlockContext blockContext = BlockContext.FromObject(buildRecord.BuildObject);
+
 			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
 			await _buildStore.PutBuildPartAsync(ns, bucket, buildId, partId, partName, ttl);
 
@@ -546,18 +560,45 @@ namespace Jupiter.Controllers
 				{
 					using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
 
-					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+					List<Task<BlobId?>> addBlockToContextTasks = new List<Task<BlobId?>>();
+					void OnBlobFound(BlobId blobId)
+					{
+						addBlockToContextTasks.Add(Task.Run(async () =>
+						{
+							BlobId? metadataBlob = await _blockStore.GetBlockMetadataAsync(ns, blobId);
+							if (metadataBlob != null)
+							{
+								return metadataBlob;
+							}
+
+							return null;
+						}));
+					}
+
+					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, OnBlobFound, cancellationToken: HttpContext.RequestAborted);
 
 					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
 					missingHashes.AddRange(missingBlobs);
 					ContentHash[] missingArray = missingHashes.ToArray();
 					scope.SetAttribute("NeedsCount", missingArray.Length);
 
+					await Task.WhenAll(addBlockToContextTasks);
+
 					if (missingHashes.Count == 0)
 					{
 						using TelemetrySpan _ = _tracer.StartActiveSpan("build.finalize").SetAttribute("operation.name", "build.finalize");
 						
-						await DoFinalizeBuildPartAsync(ns, bucket, buildId, payloadObject, cancellationToken: HttpContext.RequestAborted);
+						List<BlobId> blockMetadataIds = new List<BlobId>();
+						foreach (Task<BlobId?> addBlockToContextTask in addBlockToContextTasks)
+						{
+							BlobId? b = await addBlockToContextTask;
+							if (b != null)
+							{
+								blockMetadataIds.Add(b);
+							}
+						}
+
+						await DoFinalizeBuildPartAsync(ns, blockContext, blockMetadataIds, cancellationToken: HttpContext.RequestAborted);
 					}
 
 					return Ok(new PutObjectResponse(missingArray));
@@ -584,25 +625,56 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
+				BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
+				if (buildRecord == null)
+				{
+					throw new NotImplementedException($"No build found for namespace {ns} bucket {bucket} name {buildId}");
+				}
+
+				// build is finalized, we should not modify it
+				if (buildRecord.IsFinalized)
+				{
+					return BadRequest($"Build {buildId} is already finalized - it is read only.");
+				}
+
+				BlockContext blockContext = BlockContext.FromObject(buildRecord.BuildObject);
+
+				List<Task<BlobId?>> addBlockToContextTasks = new List<Task<BlobId?>>();
+				void OnBlobFound(BlobId blobId)
+				{
+					addBlockToContextTasks.Add(Task.Run(async () =>
+					{
+						BlobId? metadataBlob = await _blockStore.GetBlockMetadataAsync(ns, blobId);
+						if (metadataBlob != null)
+						{
+							return metadataBlob;
+						}
+
+						return null;
+					}));
+				}
+
 				RefId refId = RefId.FromName($"{buildId}/{partId}");
-				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.FinalizeAsync(ns, bucket, refId, hash, HttpContext.RequestAborted);
+				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.FinalizeAsync(ns, bucket, refId, hash, OnBlobFound, HttpContext.RequestAborted);
 				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
 				missingHashes.AddRange(missingBlobs);
 
+				await Task.WhenAll(addBlockToContextTasks);
 				if (missingHashes.Count == 0)
 				{
 					using TelemetrySpan _ = _tracer.StartActiveSpan("build.finalize").SetAttribute("operation.name", "build.finalize");
 
-					(RefRecord _, BlobContents? blob) = await _refService.GetAsync(ns, bucket, refId, doLastAccessTracking: false, cancellationToken: HttpContext.RequestAborted);
-					if (blob == null)
+					List<BlobId> blockMetadataIds = new List<BlobId>();
+					foreach (Task<BlobId?> addBlockToContextTask in addBlockToContextTasks)
 					{
-						throw new InvalidOperationException("No blob when attempting to finalize");
+						BlobId? b = await addBlockToContextTask;
+						if (b != null)
+						{
+							blockMetadataIds.Add(b);
+						}
 					}
 
-					byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
-					CbObject partObject = new CbObject(blobContents);
-
-					await DoFinalizeBuildPartAsync(ns, bucket, buildId, partObject, HttpContext.RequestAborted);
+					await DoFinalizeBuildPartAsync(ns, blockContext, blockMetadataIds, cancellationToken: HttpContext.RequestAborted);
 				}
 
 				return Ok(new PutObjectResponse(missingHashes.ToArray()));
@@ -617,35 +689,13 @@ namespace Jupiter.Controllers
 			}
 		}
 
-		private async Task DoFinalizeBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObject partObject, CancellationToken cancellationToken)
+		private async Task DoFinalizeBuildPartAsync(NamespaceId ns, BlockContext blockContext, List<BlobId> blockMetadataIds, CancellationToken cancellationToken)
 		{
-			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildId);
-			if (buildRecord == null)
+			await Parallel.ForEachAsync(blockMetadataIds, cancellationToken, async (metadataBlobId, token) =>
 			{
-				throw new NotImplementedException($"No build found for namespace {ns} bucket {bucket} name {buildId}");
-			}
-
-			// no need to finalize again
-			if (buildRecord.IsFinalized)
-			{
-				return;
-			}
-
-			BlockContext blockContext = BlockContext.FromObject(buildRecord.BuildObject);
-			{
-				using TelemetrySpan _ = _tracer.StartActiveSpan("BuildService.ResolveReferences").SetAttribute("operation.name", "BuildService.ResolveReferences");
-				IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, partObject, cancellationToken: cancellationToken);
-
-				await Parallel.ForEachAsync(references, cancellationToken, async (blobId, token) =>
-				{
-					BlobId? metadataBlob = await _blockStore.GetBlockMetadataAsync(ns, blobId);
-					if (metadataBlob != null)
-					{
-						// this is a valid block because it has metadata submitted
-						await _blockStore.AddBlockToContextAsync(ns, blockContext, metadataBlob);
-					}
-				});
-			}
+				// this is a valid block because it has metadata submitted
+				await _blockStore.AddBlockToContextAsync(ns, blockContext, metadataBlobId);
+			});
 		}
 
 		#endregion
