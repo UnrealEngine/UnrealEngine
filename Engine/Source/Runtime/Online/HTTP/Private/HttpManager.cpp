@@ -745,6 +745,8 @@ void FHttpManager::UpdateUrlPatternsToMockFailure(IConsoleVariable* CVar)
 	TArray<FString> UrlPatternsToMockFailureStrings;
 	UrlPatternsToMockFailureStr.ParseIntoArray(UrlPatternsToMockFailureStrings, TEXT(" "));
 
+	UrlPatternsToMockFailure.Empty();
+
 	for (const FString& UrlPatternToMockFailureString : UrlPatternsToMockFailureStrings)
 	{
 		TArray<FString> UrlPattern;

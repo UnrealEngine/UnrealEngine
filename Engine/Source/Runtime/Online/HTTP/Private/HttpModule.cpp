@@ -270,12 +270,19 @@ bool FHttpModule::HandleHTTPCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 
 bool FHttpModule::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 {
-	// Ignore any execs that don't start with HTTP
-	if (FParse::Command(&Cmd, TEXT("HTTP")))
+	if (FCString::Strnicmp(Cmd, TEXT("HTTP."), 5) == 0)
 	{
-		return HandleHTTPCommand( Cmd, Ar );
+		// It's changing console variable
+		return false;
 	}
-	return false;
+
+	if (!FParse::Command(&Cmd, TEXT("HTTP")))
+	{
+		// Ignore any execs that don't start with HTTP
+		return false;
+	}
+
+	return HandleHTTPCommand(Cmd, Ar);
 }
 
 FHttpModule& FHttpModule::Get()
