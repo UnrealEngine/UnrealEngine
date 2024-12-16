@@ -181,10 +181,12 @@ void SMassArchetype::Construct(const FArguments& InArgs, TSharedPtr<FMassDebugge
 
 void SMassArchetype::OnEntitySelected(TSharedPtr<FMassEntityHandle> SelectedItem, ESelectInfo::Type SelectInfo)
 {
+#if WITH_MASSENTITY_DEBUG
 	if (SelectedItem.IsValid() && DebuggerModel->Environment.IsValid())
 	{
 		FMassDebugger::SelectEntity(*(DebuggerModel->Environment->GetEntityManager()), *SelectedItem);
 	}
+#endif
 }
 
 TSharedRef<ITableRow> SMassArchetype::OnGenerateRow(TSharedPtr<FMassEntityHandle> InItem, const TSharedRef<STableViewBase>& OwnerTable)
@@ -192,6 +194,7 @@ TSharedRef<ITableRow> SMassArchetype::OnGenerateRow(TSharedPtr<FMassEntityHandle
 	return SNew(STableRow<TSharedPtr<FMassEntityHandle>>, OwnerTable)
 	.Content()
 	[
+#if WITH_MASSENTITY_DEBUG
 		SNew(SButton)
 		.Text(FText::FromString(InItem->DebugGetDescription()))
 		.OnClicked_Lambda([this, InItem]()
@@ -216,6 +219,10 @@ TSharedRef<ITableRow> SMassArchetype::OnGenerateRow(TSharedPtr<FMassEntityHandle
 				FMassDebugger::HighlightEntity(*(DebuggerModel->Environment->GetEntityManager()), FMassEntityHandle());
 			}
 		})
+#else
+		SNew(STextBlock)
+			.Text(LOCTEXT("MassEntityDebuggingNotEnabled", "Mass Entity Debugging Not Enabled for this configuration"))
+#endif
 	];
 }
 

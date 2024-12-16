@@ -42,13 +42,17 @@ void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassD
 
 FReply SMassBreakpointsView::HandleAddWriteBreakpointClicked()
 {
-	FMassDebugger::BreakOnFragmentWriteForSelectedEntity(DebuggerModel->GetSelectedFragment());
+#if WITH_MASSENTITY_DEBUG
+	FMassDebugger::BreakOnFragmentWriteForSelectedEntity(DebuggerModel->GetSelectedFragment()); 
+#endif
 	return FReply::Handled();
 }
 
 FReply SMassBreakpointsView::ClearBreakpointsClicked()
 {
+#if WITH_MASSENTITY_DEBUG
 	FMassDebugger::ClearAllBreakpoints();
+#endif
 	return FReply::Handled();
 }
 
