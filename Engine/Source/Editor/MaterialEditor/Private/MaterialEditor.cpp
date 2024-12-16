@@ -994,8 +994,11 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 	if (Generator.IsValid() && MaterialEditorInstance)
 	{
 		UpdateGenerator();
-
 	}
+
+	// Register for pre/post world cleanup
+	OnWorldCleanupDelegateHandle = FWorldDelegates::OnWorldCleanup.AddSP(this, &FMaterialEditor::OnWorldCleanup);
+	OnPostWorldCleanupDelegateHandle = FWorldDelegates::OnPostWorldCleanup.AddSP(this, &FMaterialEditor::OnPostWorldCleanup);
 
 	if (OriginalMaterial->bUsedAsSpecialEngineMaterial)
 	{
@@ -1070,6 +1073,18 @@ FMaterialEditor::FMaterialEditor()
 FMaterialEditor::~FMaterialEditor()
 {
 	bDestructing = true;
+
+	if (OnWorldCleanupDelegateHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupDelegateHandle);
+		OnWorldCleanupDelegateHandle.Reset();
+	}
+
+	if (OnPostWorldCleanupDelegateHandle.IsValid())
+	{
+		FWorldDelegates::OnPostWorldCleanup.Remove(OnPostWorldCleanupDelegateHandle);
+		OnPostWorldCleanupDelegateHandle.Reset();
+	}
 
 	// Notify other editors if this material editor has a post process named output, which may affect their preview
 	NotifyUserSceneTextureLoadOrUnload();
@@ -6738,9 +6753,9 @@ void FMaterialEditor::CreateDerivedMaterialInstancesPreviews()
 	TArray<FString> DisplayNames;
 	DisplayNames.Push(OriginalMaterial->GetName());
 
-	if (MaterialStatsManager->GetProvideDerivedMIFlag())
+	const int32 MaxCount = CVarMaterialEdMaxDerivedMaterialInstances.GetValueOnGameThread();
+	if (MaterialStatsManager->GetProvideDerivedMIFlag() && MaxCount != 0)
 	{
-		const int32 MaxCount = CVarMaterialEdMaxDerivedMaterialInstances.GetValueOnGameThread();
 		// TODO consider a mode where we load all MaterialChildList also
 
 		for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
@@ -8037,6 +8052,25 @@ void FMaterialEditor::CleanUnusedExpressions()
 
 		SetMaterialDirty();
 	}
+}
+
+void FMaterialEditor::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	// no-op if there are no derived materials used
+	if (DerivedMaterialInstances.Num() == 0 && OriginalDerivedMaterialInstances.Num() == 0)
+	{
+		return;
+	}
+
+	DerivedMaterialInstances.Empty();
+	OriginalDerivedMaterialInstances.Empty();
+	// will free all referenced resources via FMaterial::DeleteMaterialsOnRenderThread
+	MaterialStatsManager->SetMaterial(bStatsFromPreviewMaterial ? Material : OriginalMaterial, {});
+}
+
+void FMaterialEditor::OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	MaterialStatsManager->SignalMaterialChanged();
 }
 
 bool FMaterialEditor::CheckExpressionRemovalWarnings(const TArray<UEdGraphNode*>& NodesToRemove)

@@ -924,6 +924,16 @@ private:
 	void CleanUnusedExpressions();
 
 	/**
+	 * Cleans up any referenced resources.
+	 */
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+
+	/**
+	 * Refreshes editor after world cleanup.
+	 */
+	void OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+
+	/**
 	 * Perform a deep copy of all expressions within the given graph.
 	 *
 	 * @param	CopyGraph, graph whose expression's need a deep copy
@@ -1084,4 +1094,8 @@ private:
 	TArray< FAssetData > FunctionChildList;
 
 	TSharedPtr<class IPropertyRowGenerator> Generator;
+
+	/** Delegate handles for FWorldDelegates registrations. */
+	FDelegateHandle OnWorldCleanupDelegateHandle;
+	FDelegateHandle OnPostWorldCleanupDelegateHandle;
 };
