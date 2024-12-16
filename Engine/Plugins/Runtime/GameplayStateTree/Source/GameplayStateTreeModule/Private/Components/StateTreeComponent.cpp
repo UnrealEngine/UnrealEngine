@@ -9,8 +9,8 @@
 #include "Engine/World.h"
 #include "Tasks/AITask.h"
 
-#define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG(GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
-#define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG((Condition), GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
+#define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG_ALWAYS_UELOG(GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
+#define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG_ALWAYS_UELOG((Condition), GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
 
 namespace UE::GameplayStateTree::Private
 {
@@ -18,7 +18,7 @@ namespace UE::GameplayStateTree::Private
 	static FAutoConsoleVariableRef CVarRuntimeValidationContext(
 		TEXT("StateTree.Component.ScheduledTickEnabled"),
 		bScheduledTickAllowed,
-		TEXT("True if the scheduled tick feature is enabled for StateTreeCompoenent. A ScheduledTick StateTree can sleep or delayed for better performance.")
+		TEXT("True if the scheduled tick feature is enabled for StateTreeComponent. A ScheduledTick StateTree can sleep or delayed for better performance.")
 	);
 }
 
