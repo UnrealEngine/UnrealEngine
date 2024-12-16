@@ -58,6 +58,8 @@ struct FTransactionallySafeRWLockDefinition
 
 	~FTransactionallySafeRWLockDefinition()
 	{
+		ensure(State.IsValid());
+
 		if (AutoRTFM::IsTransactional())
 		{
 			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
