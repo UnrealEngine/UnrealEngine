@@ -80,7 +80,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 				//-TODO:
 			}
 
-			Position += IntegratePosition(AgeData[i], Mass, Drag, InitialVelocity, Wind, Acceleration);
+			Position += IntegratePosition(FMath::Max(AgeData[i], UE_KINDA_SMALL_NUMBER), Mass, Drag, InitialVelocity, Wind, Acceleration);
 			PreviousPosition += IntegratePosition(PreviousAgeData[i], Mass, Drag, InitialVelocity, Wind, Acceleration);
 
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PositionVariableOffset, i, Position);

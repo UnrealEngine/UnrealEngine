@@ -159,7 +159,8 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 	}
 	
 	// Simulate
-	SolveVelocitiesAndForces_IntegratePosition(ModuleData, Particle.Age, Particle.Position);
+	// Note we need to ensure velocity aligned sprites work we need to make sure Age & PreviousAge != 0.0
+	SolveVelocitiesAndForces_IntegratePosition(ModuleData, max(Particle.Age, UE_KINDA_SMALL_NUMBER), Particle.Position);
 	SolveVelocitiesAndForces_IntegratePosition(ModuleData, Particle.PreviousAge, Particle.PreviousPosition);
 		
 	Particle.Velocity = (Particle.Position - Particle.PreviousPosition) * Particle.InvDeltaTime;
