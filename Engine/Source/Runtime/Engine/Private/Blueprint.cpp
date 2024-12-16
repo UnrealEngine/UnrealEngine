@@ -876,6 +876,12 @@ void UBlueprint::DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld,
 void UBlueprint::PreSaveCook(FObjectPreSaveContext ObjectSaveContext)
 {
 	using namespace UE::Cook;
+	static bool bIgnoreBlueprintCookDependencies = FParse::Param(FCommandLine::Get(), TEXT("IgnoreBlueprintCookDependencies"));
+	if (bIgnoreBlueprintCookDependencies)
+	{
+		return;
+	}
+	
 	ObjectSaveContext.AddCookBuildDependency(
 		UE::Private::BlueprintDependencies::RecordCookDependencies(this));
 }
