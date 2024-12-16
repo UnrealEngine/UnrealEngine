@@ -590,10 +590,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Verse declarations
 				if (scriptStruct.IsVerseField)
 				{
-					// TODO: When VNI gets deprecated, V_DECLARE_STRUCT_RUNTIME_TRAITS will be needed for both VMs and not just BPVM.
-					builder.Append("#if WITH_VERSE_BPVM\r\n");
-					builder.Append("V_DECLARE_STRUCT_RUNTIME_TRAITS(, ").Append(scriptStruct.SourceName).Append(", \"").AppendVerseUEPackageName(scriptStruct).Append("\", \"").AppendVerseName(scriptStruct).Append("\")\r\n");
-					builder.Append("#endif // WITH_VERSE_BPVM\r\n");
+					if (!scriptStruct.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
+					{
+						builder.Append("namespace verse { using ").Append(scriptStruct.EngineName).Append(" = ::").Append(scriptStruct.SourceName).Append("; }\r\n");
+					}
+					builder.Append("V_DECLARE_IMPORTED_STRUCT(").Append(scriptStruct.SourceName).Append(", \"").AppendVerseUEPackageName(scriptStruct).Append("\", \"").AppendVerseName(scriptStruct).Append("\")\r\n");
 					builder.Append("\r\n");
 				}
 			}
@@ -651,6 +652,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\r\n");
 			}
 
+			// Verse declarations
+			if (enumObj.IsVerseField)
+			{
+				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(enumObj.SourceName).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").AppendVerseName(enumObj).Append("\")\r\n");
+				builder.Append("\r\n");
+			}
 			return builder;
 		}
 
@@ -818,6 +825,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Forward declare the StaticClass specialization in the header
 			builder.Append("template<> ").Append(Module.Api).Append("UClass* StaticClass<class ").Append(classObj.SourceName).Append(">();\r\n");
 			builder.Append("\r\n");
+
+			// Verse declarations
+			if (classObj.IsVerseField)
+			{
+				if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
+				{
+					builder.Append("namespace verse { using ").Append(classObj.EngineName).Append(" = ::").Append(classObj.SourceName).Append("; }\r\n");
+				}
+				builder.Append("\r\n");
+			}
 			return builder;
 		}
 

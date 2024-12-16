@@ -37,6 +37,10 @@ namespace EpicGames.UHT.Parsers
 				{
 					fieldObj.VerseModule = kvp.Value.ToString();
 				}
+				else if (key.Equals("noalias", StringComparison.OrdinalIgnoreCase))
+				{
+					fieldObj.FieldExportFlags |= UhtFieldExportFlags.NoVerseAlias;
+				}
 				else
 				{
 					fieldObj.LogError($"Verse specifier option '{key}' is unknown");
