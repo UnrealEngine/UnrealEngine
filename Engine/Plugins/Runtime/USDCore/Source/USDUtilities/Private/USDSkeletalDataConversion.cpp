@@ -1779,11 +1779,20 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 
 	SkelMeshImportData.Wedges.Reserve((NumExistingFaces + NumFaces) * 6);
 
+	uint32 NumSkippedPolygons = 0;
+
 	uint32 NumProcessedFaceVertexIndices = 0;
 	for (uint32 PolygonIndex = NumExistingFaces, LocalIndex = 0; PolygonIndex < NumExistingFaces + NumFaces; ++PolygonIndex, ++LocalIndex)
 	{
 		const uint32 NumOriginalFaceVertices = FaceCounts[LocalIndex];
 		const uint32 NumFinalFaceVertices = 3;
+
+		// Skip "polygon" if it has less than 3 vertices
+		if (NumOriginalFaceVertices < 3)
+		{
+			++NumSkippedPolygons;
+			continue;
+		}
 
 		// Manage materials
 		int32 LocalMaterialIndex = 0;
@@ -1921,6 +1930,17 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 		}
 
 		NumProcessedFaceVertexIndices += NumOriginalFaceVertices;
+	}
+
+	if (NumSkippedPolygons > 0)
+	{
+		UE_LOG(
+			LogUsd,
+			Warning,
+			TEXT("Ignoring %d polygons with less than 3 vertices from mesh '%s'"),
+			NumSkippedPolygons,
+			*UsdToUnreal::ConvertPath(UsdMesh.GetPrim().GetPrimPath())
+		);
 	}
 
 	// Convert joint influences into the SkeletalMeshImportData
