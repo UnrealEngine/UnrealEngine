@@ -59,7 +59,11 @@ void FFloatArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 			Array.Empty();
 		}
 
-        ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(VertexBufferRHI, 4, PF_R32_FLOAT);
+        ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_FLOAT));
 
 		UE_LOG(LogFleshDeformerBuffers, Log,
 			TEXT("FFloatArrayBufferWithSRV - '%s' - Buffer size: %d, Array num: %d"),
@@ -129,7 +133,11 @@ void FHalfArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 		RHICmdList.UnlockBuffer(VertexBufferRHI);
         Array.Empty();
 
-        ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(FFloat16), PF_R16F);
+        ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R16F));
 
 		UE_LOG(LogFleshDeformerBuffers, Log,
 			TEXT("FHalfArrayBufferWithSRV - '%s' - Buffer size: %d, Array num: %d"),
@@ -330,7 +338,11 @@ void FIndexArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
         Array.Empty();
 
 		EPixelFormat Format = PF_R32_UINT;
-        ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(uint32), Format);
+        ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(Format));
 
 		UE_LOG(LogFleshDeformerBuffers, Log,
 			TEXT("FIndexArrayBufferWithSRV - '%s' - Data stride: %d, Buffer size: %d, Input array size: %d"),

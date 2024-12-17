@@ -1013,7 +1013,7 @@ public:
 		
 		if (!DecodedTextureUAV)
 		{
-			DecodedTextureUAV = RHICmdList.CreateUnorderedAccessView(DecodedTextureRef);
+			DecodedTextureUAV = RHICmdList.CreateUnorderedAccessView(DecodedTextureRef, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(DecodedTextureRef));
 		}
 		
 		{

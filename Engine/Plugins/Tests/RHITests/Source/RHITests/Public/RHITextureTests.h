@@ -25,7 +25,11 @@ public:
 			// Test clear whole resource to zero
 			for (uint32 Mip = 0; Mip < TextureRHI->GetNumMips(); ++Mip)
 			{
-				FUnorderedAccessViewRHIRef MipUAV = RHICmdList.CreateUnorderedAccessView(TextureRHI, Mip);
+				FUnorderedAccessViewRHIRef MipUAV = RHICmdList.CreateUnorderedAccessView(
+					TextureRHI, 
+					FRHIViewDesc::CreateTextureUAV()
+						.SetDimensionFromTexture(TextureRHI)
+						.SetMipLevel(Mip));
 
 				ValueType ZerosValue;
 				FMemory::Memset(&ZerosValue, 0, sizeof(ZerosValue));
@@ -77,7 +81,11 @@ public:
 			// Clear the selected mip index to the provided value
 			
 			RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::CopySrc, ERHIAccess::UAVCompute));
-			FUnorderedAccessViewRHIRef SpecificMipUAV = RHICmdList.CreateUnorderedAccessView(TextureRHI, MipIndex);
+			FUnorderedAccessViewRHIRef SpecificMipUAV = RHICmdList.CreateUnorderedAccessView(
+				TextureRHI, 
+				FRHIViewDesc::CreateTextureUAV()
+					.SetDimensionFromTexture(TextureRHI)
+					.SetMipLevel(MipIndex));
 			(RHICmdList.*ClearPtr)(SpecificMipUAV, ClearValue);
 
 			RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
@@ -261,8 +269,12 @@ public:
 
 			if (Texture && SRVFormat != PF_Unknown)
 			{
-				FRHITextureSRVCreateInfo ViewInfo(0, 1, SRVFormat);
-				FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(Texture, ViewInfo);
+				FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(
+					Texture, 
+					FRHIViewDesc::CreateTextureSRV()
+						.SetDimensionFromTexture(Texture)
+						.SetFormat(SRVFormat)
+						.SetMipRange(0, 1));
 				bResult = (SRV != nullptr);
 			}
 

@@ -919,7 +919,11 @@ FTextureReferenceRHIRef FVulkanDynamicRHI::RHICreateTextureReference(FRHICommand
 	// If the referenced texture is configured for bindless, make sure we also create an SRV to use for bindless.
 	if (ReferencedTexture && ReferencedTexture->GetDefaultBindlessHandle().IsValid())
 	{
-		FShaderResourceViewRHIRef BindlessView = RHICmdList.CreateShaderResourceView(ReferencedTexture, 0u);
+		FShaderResourceViewRHIRef BindlessView = RHICmdList.CreateShaderResourceView(
+			ReferencedTexture,
+			FRHIViewDesc::CreateTextureSRV()
+				.SetDimensionFromTexture(ReferencedTexture)
+				.SetMipRange(0, 1));
 		return new FVulkanTextureReference(ReferencedTexture, ResourceCast(BindlessView.GetReference()));
 	}
 #endif

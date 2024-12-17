@@ -108,7 +108,11 @@ private:
 
 			if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 			{
-				NewData.PositionComponentSRV = RHICmdList.CreateShaderResourceView(InVertexBuffer->VertexBufferRHI, 4, PF_R32_FLOAT);
+				NewData.PositionComponentSRV = RHICmdList.CreateShaderResourceView(
+					InVertexBuffer->VertexBufferRHI, 
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_R32_FLOAT));
 				NewData.ColorComponentsSRV = GNullColorVertexBuffer.VertexBufferSRV;
 				NewData.TangentsSRV = GNullColorVertexBuffer.VertexBufferSRV;
 				NewData.TextureCoordinatesSRV = GNullColorVertexBuffer.VertexBufferSRV;

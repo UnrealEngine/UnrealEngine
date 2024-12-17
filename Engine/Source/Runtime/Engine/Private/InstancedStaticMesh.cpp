@@ -313,7 +313,11 @@ public:
 		RHICmdList.UnlockBuffer(VertexBufferRHI);
 
 		// Create a view of the buffer
-		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+		ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_FLOAT));
 	}
 };
 
@@ -423,7 +427,11 @@ void FStaticMeshInstanceBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 			// Make sure we still create custom data SRV on platforms that do not support/use MVF 
 			if (InstanceCustomDataSRV == nullptr)
 			{
-				InstanceCustomDataSRV = RHICmdList.CreateShaderResourceView(InstanceCustomDataBuffer.VertexBufferRHI, 4, PF_R32_FLOAT);
+				InstanceCustomDataSRV = RHICmdList.CreateShaderResourceView(
+					InstanceCustomDataBuffer.VertexBufferRHI, 
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_R32_FLOAT));
 			}
 		}
 		else
@@ -484,7 +492,11 @@ void FStaticMeshInstanceBuffer::CreateVertexBuffer(FRHICommandListBase& RHICmdLi
 	
 	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
-		OutInstanceSRV = RHICmdList.CreateShaderResourceView(OutVertexBufferRHI, InStride, InFormat);
+		OutInstanceSRV = RHICmdList.CreateShaderResourceView(
+			OutVertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(static_cast<EPixelFormat>(InFormat)));
 	}
 }
 

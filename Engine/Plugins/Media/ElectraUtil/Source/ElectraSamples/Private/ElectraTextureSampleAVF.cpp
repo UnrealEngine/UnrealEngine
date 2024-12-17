@@ -255,8 +255,18 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(YTex, 0, 1, PF_G8);
-						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(UVTex, 0, 1, PF_R8G8);
+						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(
+							YTex, 
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetMipRange(0, 1)
+								.SetFormat(PF_G8));
+						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(
+							UVTex, 
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetMipRange(0, 1)
+								.SetFormat(PF_R8G8));
 
 						SetShaderParametersLegacyPS(RHICmdList, PixelShader, FIntPoint(YWidth, YHeight), Y_SRV, UV_SRV, FIntPoint(YWidth, YHeight), YUVMtx, EncodingType, ColorSpaceMtx, false);
 					}
@@ -272,8 +282,18 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(YTex, 0, 1, PF_G16);
-						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(UVTex, 0, 1, PF_G16R16);
+						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(
+							YTex, 
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetMipRange(0, 1)
+								.SetFormat(PF_G16));
+						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(
+							UVTex, 
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetMipRange(0, 1)
+								.SetFormat(PF_G16R16));
 						
 						// Update shader uniform parameters.
 						SetShaderParametersLegacyPS(RHICmdList, PixelShader, FIntPoint(YWidth, YHeight), Y_SRV, UV_SRV, FIntPoint(YWidth, YHeight), YUVMtx, ColorSpaceMtx, EncodingType);

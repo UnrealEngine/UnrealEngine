@@ -137,7 +137,11 @@ public:
 
 		RHICmdList.UnlockBuffer(VertexBufferRHI);
 
-		SRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+		SRV = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_FLOAT));
 	}
 
 	virtual void ReleaseRHI() override

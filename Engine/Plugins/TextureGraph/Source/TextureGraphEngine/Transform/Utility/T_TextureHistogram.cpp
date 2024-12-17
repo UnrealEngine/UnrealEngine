@@ -136,7 +136,7 @@ public:
 
 			if (!RenderTargetUAV)
 			{
-				RenderTargetUAV = RHI.CreateUnorderedAccessView(Target);
+				RenderTargetUAV = RHI.CreateUnorderedAccessView(Target, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Target));
 				RHI.Transition(FRHITransitionInfo(Target, ERHIAccess::Unknown, ERHIAccess::UAVMask));
 			}
 

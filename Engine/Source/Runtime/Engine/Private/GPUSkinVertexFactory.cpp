@@ -194,7 +194,11 @@ FVertexBufferAndSRV FBoneBufferPoolPolicy::CreateResource(FRHICommandListBase& R
 	FVertexBufferAndSRV Buffer;
 	FRHIResourceCreateInfo CreateInfo(TEXT("FBoneBufferPoolPolicy"));
 	Buffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer( BufferSize, (BUF_Dynamic | BUF_ShaderResource), CreateInfo );
-	Buffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView( Buffer.VertexBufferRHI, sizeof(FVector4f), PF_A32B32G32R32F );
+	Buffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+		Buffer.VertexBufferRHI, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_A32B32G32R32F));
 	return Buffer;
 }
 
@@ -215,7 +219,11 @@ FVertexBufferAndSRV FClothBufferPoolPolicy::CreateResource(FRHICommandListBase& 
 	FVertexBufferAndSRV Buffer;
 	FRHIResourceCreateInfo CreateInfo(TEXT("FClothBufferPoolPolicy"));
 	Buffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer( BufferSize, (BUF_Dynamic | BUF_ShaderResource), CreateInfo );
-	Buffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView( Buffer.VertexBufferRHI, sizeof(FVector2f), PF_G32R32F );
+	Buffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+		Buffer.VertexBufferRHI, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_G32R32F));
 	return Buffer;
 }
 

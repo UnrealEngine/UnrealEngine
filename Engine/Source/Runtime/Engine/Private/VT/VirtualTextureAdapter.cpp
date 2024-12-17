@@ -328,7 +328,11 @@ public:
 		SourceSRVs.Reserve(SourceTexture->GetNumMips());
 		for (uint32 MipIndex = 0; MipIndex < SourceTexture->GetNumMips(); ++MipIndex)
 		{
-			SourceSRVs.Add(RHICmdList.CreateShaderResourceView(SourceTexture, MipIndex));
+			SourceSRVs.Add(RHICmdList.CreateShaderResourceView(
+				SourceTexture,
+				FRHIViewDesc::CreateTextureSRV()
+					.SetDimensionFromTexture(SourceTexture)
+					.SetMipRange(MipIndex, 1)));
 		}
 	}
 

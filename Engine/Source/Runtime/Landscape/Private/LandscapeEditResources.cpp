@@ -56,7 +56,12 @@ void FLandscapeTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 
 	if (bCreateSRV)
 	{
-		TextureSRV = RHICmdList.CreateShaderResourceView(TextureRHI, /*MipLevel = */0, static_cast<uint8>(NumMips), Format);
+		TextureSRV = RHICmdList.CreateShaderResourceView(
+			TextureRHI,
+			FRHIViewDesc::CreateTextureSRV()
+				.SetDimensionFromTexture(TextureRHI)
+				.SetMipRange(0, static_cast<uint8>(NumMips))
+				.SetFormat(Format));
 	}
 }
 
@@ -137,7 +142,12 @@ void FLandscapeTexture2DArrayResource::InitRHI(FRHICommandListBase& RHICmdList)
 
 	if (bCreateSRV)
 	{
-		TextureSRV = RHICmdList.CreateShaderResourceView(TextureRHI, /*MipLevel = */0, static_cast<uint8>(NumMips), Format);
+		TextureSRV = RHICmdList.CreateShaderResourceView(
+			TextureRHI,
+			FRHIViewDesc::CreateTextureSRV()
+				.SetDimensionFromTexture(TextureRHI)
+				.SetMipRange(0, static_cast<uint8>(NumMips))
+				.SetFormat(Format));
 	}
 }
 

@@ -1857,7 +1857,7 @@ void DrawDynamicMeshPassPrivate(
 
 		if (IsUniformBufferStaticSlotValid(SceneArgs.BatchedPrimitiveSlot))
 		{
-			FShaderResourceViewRHIRef BatchedPrimitiveSRV = RHICmdList.CreateShaderResourceView(SceneArgs.PrimitiveIdsBuffer);
+			FShaderResourceViewRHIRef BatchedPrimitiveSRV = RHICmdList.CreateShaderResourceView(SceneArgs.PrimitiveIdsBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(SceneArgs.PrimitiveIdsBuffer));
 			SceneArgs.PrimitiveIdsBuffer = nullptr;
 			FRHIShaderResourceView* SRV = BatchedPrimitiveSRV.GetReference();
 			FUniformBufferRHIRef UBRef = RHICreateUniformBuffer(&SRV, GDynamicBatchedPrimitiveLayout.LayoutRHI, UniformBuffer_SingleFrame, EUniformBufferValidation::None);

@@ -409,7 +409,11 @@ void FPrimitiveIdDummyBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	uint32* Vertices = (uint32*)RHICmdList.LockBuffer(VertexBufferRHI, 0, sizeof(uint32), RLM_WriteOnly);
 	Vertices[0] = 0;
 	RHICmdList.UnlockBuffer(VertexBufferRHI);
-	VertexBufferSRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(uint32), PF_R32_UINT);
+	VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+		VertexBufferRHI,
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_R32_UINT));
 }
 
 TGlobalResource<FPrimitiveIdDummyBuffer> GPrimitiveIdDummy;

@@ -970,7 +970,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::InitRHI(FRHICommandListBase& RHICmdList
 		uint32* PackedData = (uint32*)RHICmdList.LockBuffer(BufferTriangleUniformSamplerProbAliasRHI, 0, SizeByte, RLM_WriteOnly);
 		NDISkelMeshLocal::PackProbAlias(PackedData, triangleSampler);
 		RHICmdList.UnlockBuffer(BufferTriangleUniformSamplerProbAliasRHI);
-		BufferTriangleUniformSamplerProbAliasSRV = RHICmdList.CreateShaderResourceView(BufferTriangleUniformSamplerProbAliasRHI, sizeof(uint32), PF_R32_UINT);
+		BufferTriangleUniformSamplerProbAliasSRV = RHICmdList.CreateShaderResourceView(
+			BufferTriangleUniformSamplerProbAliasRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 #if STATS
 		GPUMemoryUsage += SizeByte;
 #endif
@@ -991,7 +995,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::InitRHI(FRHICommandListBase& RHICmdList
 		{
 			CreateInfo.ResourceArray = &SampleRegionsProbAlias;
 			SampleRegionsProbAliasBuffer = RHICmdList.CreateVertexBuffer(SampleRegionsProbAlias.Num() * SampleRegionsProbAlias.GetTypeSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
-			SampleRegionsProbAliasSRV = RHICmdList.CreateShaderResourceView(SampleRegionsProbAliasBuffer, sizeof(uint32), PF_R32_UINT);
+			SampleRegionsProbAliasSRV = RHICmdList.CreateShaderResourceView(
+				SampleRegionsProbAliasBuffer, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
 #if STATS
 			GPUMemoryUsage += SampleRegionsProbAlias.Num() * SampleRegionsProbAlias.GetTypeSize();
 #endif
@@ -1004,7 +1012,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::InitRHI(FRHICommandListBase& RHICmdList
 		CreateInfo.DebugName = (TEXT("SampleRegionsTriangleIndicesBuffer"));
 		CreateInfo.ResourceArray = &SampleRegionsTriangleIndicies;
 		SampleRegionsTriangleIndicesBuffer = RHICmdList.CreateVertexBuffer(SampleRegionsTriangleIndicies.Num() * SampleRegionsTriangleIndicies.GetTypeSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
-		SampleRegionsTriangleIndicesSRV = RHICmdList.CreateShaderResourceView(SampleRegionsTriangleIndicesBuffer, sizeof(int32), PF_R32_UINT);
+		SampleRegionsTriangleIndicesSRV = RHICmdList.CreateShaderResourceView(
+			SampleRegionsTriangleIndicesBuffer, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 #if STATS
 		GPUMemoryUsage += SampleRegionsTriangleIndicies.Num() * SampleRegionsTriangleIndicies.GetTypeSize();
 #endif
@@ -1012,7 +1024,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::InitRHI(FRHICommandListBase& RHICmdList
 		CreateInfo.DebugName = (TEXT("SampleRegionsVerticesBuffer"));
 		CreateInfo.ResourceArray = &SampleRegionsVertices;
 		SampleRegionsVerticesBuffer = RHICmdList.CreateVertexBuffer(SampleRegionsVertices.Num() * SampleRegionsVertices.GetTypeSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
-		SampleRegionsVerticesSRV = RHICmdList.CreateShaderResourceView(SampleRegionsVerticesBuffer, sizeof(int32), PF_R32_UINT);
+		SampleRegionsVerticesSRV = RHICmdList.CreateShaderResourceView(
+			SampleRegionsVerticesBuffer, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 #if STATS
 		GPUMemoryUsage += SampleRegionsVertices.Num() * SampleRegionsVertices.GetTypeSize();
 #endif
@@ -1045,7 +1061,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::InitRHI(FRHICommandListBase& RHICmdList
 			AccumulatedMatrixOffset += Section.BoneMap.Num();
 		}
 		RHICmdList.UnlockBuffer(BufferTriangleMatricesOffsetRHI);
-		BufferTriangleMatricesOffsetSRV = RHICmdList.CreateShaderResourceView(BufferTriangleMatricesOffsetRHI, sizeof(uint32), PF_R32_UINT);
+		BufferTriangleMatricesOffsetSRV = RHICmdList.CreateShaderResourceView(
+			BufferTriangleMatricesOffsetRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 #if STATS
 		GPUMemoryUsage += VertexCount * sizeof(uint32);
 #endif
@@ -1062,7 +1082,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::InitRHI(FRHICommandListBase& RHICmdList
 		CreateInfo.ResourceArray = &FilteredAndUnfilteredBonesArray;
 
 		FilteredAndUnfilteredBonesBuffer = RHICmdList.CreateVertexBuffer(FilteredAndUnfilteredBonesArray.Num() * FilteredAndUnfilteredBonesArray.GetTypeSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
-		FilteredAndUnfilteredBonesSRV = RHICmdList.CreateShaderResourceView(FilteredAndUnfilteredBonesBuffer, sizeof(uint16), PF_R16_UINT);
+		FilteredAndUnfilteredBonesSRV = RHICmdList.CreateShaderResourceView(
+			FilteredAndUnfilteredBonesBuffer,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R16_UINT));
 	}
 	else
 	{
@@ -1141,10 +1165,18 @@ void FSkeletalMeshGpuDynamicBufferProxy::InitRHI(FRHICommandListBase& RHICmdList
 	{
 		FRHIResourceCreateInfo CreateInfo(TEXT("SkeletalMeshGpuDynamicBuffer"));
 		Buffer.SectionBuffer = RHICmdList.CreateVertexBuffer(sizeof(FVector4f) * 3 * SectionBoneCount, BUF_ShaderResource | BUF_Dynamic, CreateInfo);
-		Buffer.SectionSRV = RHICmdList.CreateShaderResourceView(Buffer.SectionBuffer, sizeof(FVector4f), PF_A32B32G32R32F);
+		Buffer.SectionSRV = RHICmdList.CreateShaderResourceView(
+			Buffer.SectionBuffer, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_A32B32G32R32F));
 
 		Buffer.SamplingBuffer = RHICmdList.CreateVertexBuffer(sizeof(FVector4f) * 3 * (SamplingBoneCount + SamplingSocketCount), BUF_ShaderResource | BUF_Dynamic, CreateInfo);
-		Buffer.SamplingSRV = RHICmdList.CreateShaderResourceView(Buffer.SamplingBuffer, sizeof(FVector4f), PF_A32B32G32R32F);
+		Buffer.SamplingSRV = RHICmdList.CreateShaderResourceView(
+			Buffer.SamplingBuffer, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_A32B32G32R32F));
 
 #if STATS
 		GPUMemoryUsage += sizeof(FVector4f) * 3 * SectionBoneCount;

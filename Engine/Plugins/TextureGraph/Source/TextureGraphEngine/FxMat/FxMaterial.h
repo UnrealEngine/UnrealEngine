@@ -342,7 +342,7 @@ public:
 
 			if (!RenderTargetUAV)
 			{
-				RenderTargetUAV = RHI.CreateUnorderedAccessView(Target);
+				RenderTargetUAV = RHI.CreateUnorderedAccessView(Target, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Target));
 
 				/// These access flags are taken from UE4 where and match what ERHIAccess::ERWNoBarrier was 
 				/// defined as. The definition has been discarded in UE5

@@ -30,7 +30,7 @@ void FMorphTargetVertexInfoBuffers::InitRHI(FRHICommandListBase& RHICmdList)
 	void* BufferPtr = RHICmdList.LockBuffer(MorphDataBuffer, 0, BufferSize, RLM_WriteOnly);
 	FMemory::ParallelMemcpy(BufferPtr, MorphData.GetData(), BufferSize, EMemcpyCachePolicy::StoreUncached);
 	RHICmdList.UnlockBuffer(MorphDataBuffer);
-	MorphDataSRV = RHICmdList.CreateShaderResourceView(MorphDataBuffer);
+	MorphDataSRV = RHICmdList.CreateShaderResourceView(MorphDataBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(MorphDataBuffer));
 
 	if (bEmptyMorphCPUDataOnInitRHI)
 	{

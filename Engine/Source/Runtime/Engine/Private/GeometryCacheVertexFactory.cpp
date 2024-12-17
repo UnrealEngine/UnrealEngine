@@ -127,7 +127,11 @@ public:
 		DummyContents[1] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		RHICmdList.UnlockBuffer(VertexBufferRHI);
 
-		SRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+		SRV = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_FLOAT));
 	}
 
 	virtual void ReleaseRHI() override
@@ -152,7 +156,11 @@ public:
 		DummyContents[1] = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		RHICmdList.UnlockBuffer(VertexBufferRHI);
 
-		SRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(FPackedNormal), PF_R8G8B8A8_SNORM);
+		SRV = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R8G8B8A8_SNORM));
 	}
 
 	virtual void ReleaseRHI() override
@@ -280,7 +288,11 @@ void FGeometryCacheVertexVertexFactory::CreateManualVertexFetchUniformBuffer(
 
 	if (PoistionBuffer != NULL)
 	{
-		OutUserData.PositionSRV = RHICmdList.CreateShaderResourceView(PoistionBuffer->VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+		OutUserData.PositionSRV = RHICmdList.CreateShaderResourceView(
+			PoistionBuffer->VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_FLOAT));
 		// Position will need per-component fetch since we don't have R32G32B32 pixel format
 		ManualVertexFetchParameters.Position = OutUserData.PositionSRV;
 	}
@@ -291,7 +303,11 @@ void FGeometryCacheVertexVertexFactory::CreateManualVertexFetchUniformBuffer(
 
 	if (Data.TangentBasisComponents[0].VertexBuffer != NULL)
 	{
-		OutUserData.TangentXSRV = RHICmdList.CreateShaderResourceView(Data.TangentBasisComponents[0].VertexBuffer->VertexBufferRHI, sizeof(FPackedNormal), PF_R8G8B8A8_SNORM);
+		OutUserData.TangentXSRV = RHICmdList.CreateShaderResourceView(
+			Data.TangentBasisComponents[0].VertexBuffer->VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R8G8B8A8_SNORM));
 		ManualVertexFetchParameters.TangentX = OutUserData.TangentXSRV;
 	}
 	else
@@ -301,7 +317,11 @@ void FGeometryCacheVertexVertexFactory::CreateManualVertexFetchUniformBuffer(
 
 	if (Data.TangentBasisComponents[1].VertexBuffer != NULL)
 	{
-		OutUserData.TangentZSRV = RHICmdList.CreateShaderResourceView(Data.TangentBasisComponents[1].VertexBuffer->VertexBufferRHI, sizeof(FPackedNormal), PF_R8G8B8A8_SNORM);
+		OutUserData.TangentZSRV = RHICmdList.CreateShaderResourceView(
+			Data.TangentBasisComponents[1].VertexBuffer->VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R8G8B8A8_SNORM));
 		ManualVertexFetchParameters.TangentZ = OutUserData.TangentZSRV;
 	}
 	else
@@ -311,7 +331,11 @@ void FGeometryCacheVertexVertexFactory::CreateManualVertexFetchUniformBuffer(
 
 	if (Data.ColorComponent.VertexBuffer)
 	{
-		OutUserData.ColorSRV = RHICmdList.CreateShaderResourceView(Data.ColorComponent.VertexBuffer->VertexBufferRHI, sizeof(FColor), PF_B8G8R8A8);
+		OutUserData.ColorSRV = RHICmdList.CreateShaderResourceView(
+			Data.ColorComponent.VertexBuffer->VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_B8G8R8A8));
 		ManualVertexFetchParameters.Color = OutUserData.ColorSRV;
 	}
 	else
@@ -322,7 +346,11 @@ void FGeometryCacheVertexVertexFactory::CreateManualVertexFetchUniformBuffer(
 
 	if (MotionBlurBuffer)
 	{
-		OutUserData.MotionBlurDataSRV = RHICmdList.CreateShaderResourceView(MotionBlurBuffer->VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+		OutUserData.MotionBlurDataSRV = RHICmdList.CreateShaderResourceView(
+			MotionBlurBuffer->VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_FLOAT));
 		ManualVertexFetchParameters.MotionBlurData = OutUserData.MotionBlurDataSRV;
 	}
 	else if (PoistionBuffer != NULL)
@@ -337,7 +365,11 @@ void FGeometryCacheVertexVertexFactory::CreateManualVertexFetchUniformBuffer(
 	if (Data.TextureCoordinates.Num())
 	{
 		checkf(Data.TextureCoordinates.Num() <= 1, TEXT("We're assuming FGeometryCacheSceneProxy uses only one TextureCoordinates vertex buffer"));
-		OutUserData.TexCoordsSRV = RHICmdList.CreateShaderResourceView(Data.TextureCoordinates[0].VertexBuffer->VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+		OutUserData.TexCoordsSRV = RHICmdList.CreateShaderResourceView(
+			Data.TextureCoordinates[0].VertexBuffer->VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_FLOAT));
 		// TexCoords will need per-component fetch since we don't have R32G32 pixel format
 		ManualVertexFetchParameters.TexCoords = OutUserData.TexCoordsSRV;
 	}

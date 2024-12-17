@@ -63,7 +63,11 @@ void FSubUVBoundingGeometryBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	if (Vertices->Num() > 0)
 	{
 		VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("FSubUVBoundingGeometryBuffer"), EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Static, MakeConstArrayView(*Vertices));
-		ShaderResourceView = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(FVector2f), PF_G32R32F);
+		ShaderResourceView = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_G32R32F));
 	}
 }
 

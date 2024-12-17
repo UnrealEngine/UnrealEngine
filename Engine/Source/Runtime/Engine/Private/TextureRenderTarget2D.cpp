@@ -567,7 +567,7 @@ void FTextureRenderTarget2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 
 		if (EnumHasAnyFlags(TexCreateFlags, ETextureCreateFlags::UAV))
 		{
-			UnorderedAccessViewRHI = RHICmdList.CreateUnorderedAccessView(RenderTargetTextureRHI);
+			UnorderedAccessViewRHI = RHICmdList.CreateUnorderedAccessView(RenderTargetTextureRHI, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(RenderTargetTextureRHI));
 		}
 
 		SetGPUMask(FRHIGPUMask::All());

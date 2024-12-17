@@ -31,7 +31,11 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 		PositionBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(PositionSize, Usage, CreateInfo);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
-			PositionBufferSRV = RHICmdList.CreateShaderResourceView(PositionBuffer.VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+			PositionBufferSRV = RHICmdList.CreateShaderResourceView(
+				PositionBuffer.VertexBufferRHI, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_FLOAT));
 		}
 
 	}
@@ -43,7 +47,11 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 		TangentBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(TangentSize, Usage, CreateInfo);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
-			TangentBufferSRV = RHICmdList.CreateShaderResourceView(TangentBuffer.VertexBufferRHI, sizeof(FPackedNormal), PF_R8G8B8A8_SNORM);
+			TangentBufferSRV = RHICmdList.CreateShaderResourceView(
+				TangentBuffer.VertexBufferRHI, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8G8B8A8_SNORM));
 		}
 	}
 
@@ -54,7 +62,11 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 		TexCoordBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(TexCoordSize, Usage, CreateInfo);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
-			TexCoordBufferSRV = RHICmdList.CreateShaderResourceView(TexCoordBuffer.VertexBufferRHI, sizeof(FVector2f), PF_G32R32F);
+			TexCoordBufferSRV = RHICmdList.CreateShaderResourceView(
+				TexCoordBuffer.VertexBufferRHI, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_G32R32F));
 		}
 	}
 
@@ -65,7 +77,11 @@ void FPaperSpriteVertexBuffer::CreateBuffers(FRHICommandListBase& RHICmdList, in
 		ColorBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(ColorSize, Usage, CreateInfo);
 		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 		{
-			ColorBufferSRV = RHICmdList.CreateShaderResourceView(ColorBuffer.VertexBufferRHI, sizeof(FColor), PF_R8G8B8A8);
+			ColorBufferSRV = RHICmdList.CreateShaderResourceView(
+				ColorBuffer.VertexBufferRHI,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R8G8B8A8));
 		}
 	}
 

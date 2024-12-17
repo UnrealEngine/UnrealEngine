@@ -191,14 +191,30 @@ void FParticleSortBuffers::InitRHI(FRHICommandListBase& RHICmdList)
 		FRHIResourceCreateInfo CreateInfo(TEXT("PartialSortKeyBuffer"));
 
 		KeyBuffers[BufferIndex] = RHICmdList.CreateVertexBuffer( BufferSize * sizeof(uint32), BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
-		KeyBufferSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView( KeyBuffers[BufferIndex], /*Stride=*/ sizeof(uint32), PF_R32_UINT );
-		KeyBufferUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView( KeyBuffers[BufferIndex], PF_R32_UINT );
+		KeyBufferSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
+			KeyBuffers[BufferIndex],
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
+		KeyBufferUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+			KeyBuffers[BufferIndex],
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 
 		CreateInfo.DebugName = TEXT("PartialSortVertexBuffer");
 		VertexBuffers[BufferIndex] = RHICmdList.CreateVertexBuffer( BufferSize * sizeof(uint32), BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
 
-		VertexBufferSortSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(VertexBuffers[BufferIndex], /*Stride=*/ sizeof(uint32), PF_R32_UINT);
-		VertexBufferSortUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(VertexBuffers[BufferIndex], PF_R32_UINT);
+		VertexBufferSortSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
+			VertexBuffers[BufferIndex],
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
+		VertexBufferSortUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+			VertexBuffers[BufferIndex],
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 	}
 }
 

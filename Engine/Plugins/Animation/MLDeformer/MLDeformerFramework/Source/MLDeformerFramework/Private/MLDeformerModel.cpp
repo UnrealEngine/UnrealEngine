@@ -37,7 +37,11 @@ namespace UE::MLDeformer
 			RHICmdList.UnlockBuffer(VertexBufferRHI);
 			VertexMap.Empty();
 
-			ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(VertexBufferRHI, 4, PF_R32_UINT);
+			ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
+				VertexBufferRHI, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
 		}
 		else
 		{

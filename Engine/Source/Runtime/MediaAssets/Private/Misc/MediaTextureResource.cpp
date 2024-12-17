@@ -1107,8 +1107,16 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
 						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 						FIntPoint TexDim = InputTexture->GetSizeXY();
-						TempSRV0 = RHICmdList.CreateShaderResourceView(InputTexture, 0, 1, PF_G8);								// note: RHI does provide "magic" to select Y vs. UV planes based on the pixel format (D3D/DXGI)
-						TempSRV1 = RHICmdList.CreateShaderResourceView(InputTexture, 0, 1, PF_R8G8);
+						TempSRV0 = RHICmdList.CreateShaderResourceView(
+							InputTexture,
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(InputTexture)
+								.SetFormat(PF_G8)); // note: RHI does provide "magic" to select Y vs. UV planes based on the pixel format (D3D/DXGI)
+						TempSRV1 = RHICmdList.CreateShaderResourceView(
+							InputTexture,
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(InputTexture)
+								.SetFormat(PF_R8G8));
 						SetShaderParametersLegacyPS(RHICmdList, ConvertShader, TexDim, TempSRV0, TempSRV1, OutputDim, YUVMtx, Sample->GetEncodingType(), ColorSpaceMtx, SampleFormat == EMediaTextureSampleFormat::CharNV21, Sample->GetToneMapMethod());
 					}
 					else
@@ -1135,8 +1143,16 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
 						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(InputTexture, 0, 1, PF_G16);		// note: RHI does provide "magic" to select Y vs. UV planes based on the pixel format (D3D/DXGI)
-						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(InputTexture, 0, 1, PF_G16R16);
+						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(
+							InputTexture,
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(InputTexture)
+								.SetFormat(PF_G16)); // note: RHI does provide "magic" to select Y vs. UV planes based on the pixel format (D3D/DXGI)
+						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(
+							InputTexture,
+							FRHIViewDesc::CreateTextureSRV()
+								.SetDimensionFromTexture(InputTexture)
+								.SetFormat(PF_G16R16));
 						SetShaderParametersLegacyPS(RHICmdList, ConvertShader, TexDim, Y_SRV, UV_SRV, OutputDim, YUVMtx, ColorSpaceMtx, Sample->GetEncodingType(), Sample->GetToneMapMethod());
 					}
 					else
@@ -1200,7 +1216,11 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 					TShaderMapRef<FYUVY416ConvertPS> ConvertShader(ShaderMap);
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-					FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(InputTexture, 0, 1, (Sample->GetFormat() == EMediaTextureSampleFormat::Y416) ? PF_A16B16G16R16 : PF_A32B32G32R32F);
+					FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(
+						InputTexture,
+						FRHIViewDesc::CreateTextureSRV()
+							.SetDimensionFromTexture(InputTexture)
+							.SetFormat((Sample->GetFormat() == EMediaTextureSampleFormat::Y416) ? PF_A16B16G16R16 : PF_A32B32G32R32F));
 
 					SetShaderParametersLegacyPS(RHICmdList, ConvertShader, SRV, YUVMtx, Sample->GetEncodingType(), ColorSpaceMtx,
 												InputTexture->GetFormat() == PF_A8R8G8B8, Sample->GetToneMapMethod());
@@ -1248,7 +1268,11 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 					TShaderMapRef<FARGB16BigConvertPS> ConvertShader(ShaderMap);
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-					FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(InputTexture, 0, 1, PF_R16G16B16A16_UINT);
+					FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(
+						InputTexture,
+						FRHIViewDesc::CreateTextureSRV()
+							.SetDimensionFromTexture(InputTexture)
+							.SetFormat(PF_R16G16B16A16_UINT));
 
 					SetShaderParametersLegacyPS(RHICmdList, ConvertShader, SRV, OutputDim, Sample->GetEncodingType(), ColorSpaceMtx, Sample->GetToneMapMethod());
 				}

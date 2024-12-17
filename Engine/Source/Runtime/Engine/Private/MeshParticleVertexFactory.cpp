@@ -58,7 +58,11 @@ public:
 	{
 		FRHIResourceCreateInfo CreateInfo(TEXT("FDummyPrevTransformBuffer"));
 		VB = RHICmdList.CreateVertexBuffer(sizeof(FVector4f) * 3, BUF_Static | BUF_ShaderResource, CreateInfo);
-		SRV = RHICmdList.CreateShaderResourceView(VB, sizeof(FVector4f), PF_A32B32G32R32F);
+		SRV = RHICmdList.CreateShaderResourceView(
+			VB,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_A32B32G32R32F));
 	}
 
 	virtual void ReleaseRHI()

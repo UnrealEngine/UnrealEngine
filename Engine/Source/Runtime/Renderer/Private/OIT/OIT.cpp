@@ -289,8 +289,16 @@ public:
 
 		FRHIResourceCreateInfo CreateInfo(DebugName);
 		IndexBufferRHI = RHICmdList.CreateBuffer(NumIndices * BytesPerElement, BUF_UnorderedAccess | BUF_ShaderResource | BUF_IndexBuffer, BytesPerElement /*Stride*/, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-		SortedIndexUAV = RHICmdList.CreateUnorderedAccessView(IndexBufferRHI, Format);
-		SourceIndexSRV = RHICmdList.CreateShaderResourceView(SourceIndexBuffer->IndexBufferRHI, BytesPerElement, Format);
+		SortedIndexUAV = RHICmdList.CreateUnorderedAccessView(
+			IndexBufferRHI,
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(Format));
+		SourceIndexSRV = RHICmdList.CreateShaderResourceView(
+			SourceIndexBuffer->IndexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(Format));
 	}
 
 	virtual void ReleaseRHI() override

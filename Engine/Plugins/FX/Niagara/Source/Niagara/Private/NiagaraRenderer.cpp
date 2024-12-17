@@ -69,7 +69,11 @@ public:
 
 		RHICmdList.UnlockBuffer(Buffer);
 
-		SRV = RHICmdList.CreateShaderResourceView(Buffer, NumBytes, PixelFormat);
+		SRV = RHICmdList.CreateShaderResourceView(
+			Buffer, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PixelFormat));
 	}
 
 	virtual void ReleaseRHI() override
@@ -144,7 +148,7 @@ public:
 				return;
 		}
 
-		SRV = RHICmdList.CreateShaderResourceView(Texture, 0);
+		SRV = RHICmdList.CreateShaderResourceView(Texture, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Texture));
 	}
 
 	virtual void ReleaseRHI() override

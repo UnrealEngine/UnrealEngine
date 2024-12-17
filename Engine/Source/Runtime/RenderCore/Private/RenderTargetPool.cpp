@@ -96,12 +96,16 @@ FPooledRenderTarget* FRenderTargetPool::CreateRenderTarget(FRHICommandListBase& 
 				? Desc.UAVFormat
 				: Desc.Format;
 
-			Result->RenderTargetItem.UAV = RHICmdList.CreateUnorderedAccessView(Result->GetRHI(), 0, (uint8)AliasFormat, 0, 0);
+			Result->RenderTargetItem.UAV = RHICmdList.CreateUnorderedAccessView(
+				Result->GetRHI(),
+				FRHIViewDesc::CreateTextureUAV()
+					.SetDimensionFromTexture(Result->GetRHI())
+					.SetFormat(AliasFormat));
 		}
 		else
 		{
 			checkf(Desc.UAVFormat == PF_Unknown || Desc.UAVFormat == Desc.Format, TEXT("UAV aliasing is not supported by the current RHI."));
-			Result->RenderTargetItem.UAV = RHICmdList.CreateUnorderedAccessView(Result->GetRHI(), 0);
+			Result->RenderTargetItem.UAV = RHICmdList.CreateUnorderedAccessView(Result->GetRHI(), FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Result->GetRHI()));
 		}
 	}
 

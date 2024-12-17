@@ -406,7 +406,11 @@ FSkeletalMeshConnectivityProxy::InitRHI(FRHICommandListBase& RHICmdList)
 	const int32 BufferSize = AdjacencyResource.Num();
 
 	AdjacencyBuffer = RHICmdList.CreateVertexBuffer(BufferSize, BUF_ShaderResource | BUF_Static, CreateInfo);
-	AdjacencySrv = RHICmdList.CreateShaderResourceView(AdjacencyBuffer, sizeof(uint32), PF_R32_UINT);
+	AdjacencySrv = RHICmdList.CreateShaderResourceView(
+		AdjacencyBuffer, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_R32_UINT));
 
 #if STATS
 	check(GpuMemoryUsage == 0);

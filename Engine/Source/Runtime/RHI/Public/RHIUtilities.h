@@ -137,8 +137,8 @@ struct FTextureRWBuffer
 		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
 
 		Buffer = RHICreateTexture(Desc);
-		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, 0);
-		SRV = RHICmdList.CreateShaderResourceView(Buffer, 0);
+		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Buffer));
+		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
 	}
 
 	void Initialize3D(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, uint32 SizeZ, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
@@ -152,8 +152,8 @@ struct FTextureRWBuffer
 		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
 
 		Buffer = RHICreateTexture(Desc);
-		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, 0);
-		SRV = RHICmdList.CreateShaderResourceView(Buffer, 0);
+		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Buffer));
+		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
 	}
 
 	void Release()
@@ -233,8 +233,18 @@ struct FRWBuffer
 		CreateInfo.OwnerName = OwnerName;
 		CreateInfo.ResourceArray = InResourceArray;
 		Buffer = RHICmdList.CreateBuffer(NumBytes, BUF_VertexBuffer | BUF_UnorderedAccess | BUF_ShaderResource | AdditionalUsage, 0, InResourceState, CreateInfo);
-		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, UE_PIXELFORMAT_TO_UINT8(Format));
-		SRV = RHICmdList.CreateShaderResourceView(Buffer, BytesPerElement, UE_PIXELFORMAT_TO_UINT8(Format));
+		
+		UAV = RHICmdList.CreateUnorderedAccessView(
+			Buffer,
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(Format));
+
+		SRV = RHICmdList.CreateShaderResourceView(
+			Buffer,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(Format));
 	}
 
 	void Initialize(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 BytesPerElement, uint32 NumElements, EPixelFormat Format, EBufferUsageFlags AdditionalUsage = BUF_None, FResourceArrayUploadInterface* InResourceArray = nullptr)
@@ -280,8 +290,7 @@ struct FTextureReadBuffer2D
 			.SetBulkData(InBulkData);
 
 		Buffer = RHICreateTexture(Desc);
-		
-		SRV = RHICmdList.CreateShaderResourceView(Buffer, 0);
+		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
 	}
 
 	void Release()
@@ -307,7 +316,12 @@ struct FReadBuffer
 		FRHIResourceCreateInfo CreateInfo(InDebugName);
 		CreateInfo.ResourceArray = InResourceArray;
 		Buffer = RHICmdList.CreateVertexBuffer(NumBytes, BUF_ShaderResource | AdditionalUsage, ERHIAccess::SRVMask, CreateInfo);
-		SRV = RHICmdList.CreateShaderResourceView(Buffer, BytesPerElement, UE_PIXELFORMAT_TO_UINT8(Format));
+
+		SRV = RHICmdList.CreateShaderResourceView(
+			Buffer, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(Format));
 	}
 
 	void Release()
@@ -341,8 +355,15 @@ struct FRWBufferStructured
 		NumBytes = BytesPerElement * NumElements;
 		FRHIResourceCreateInfo CreateInfo(InDebugName);
 		Buffer = RHICmdList.CreateStructuredBuffer(BytesPerElement, NumBytes, BUF_UnorderedAccess | BUF_ShaderResource | AdditionalUsage, InitialState, CreateInfo);
-		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, bUseUavCounter, bAppendBuffer);
-		SRV = RHICmdList.CreateShaderResourceView(Buffer);
+		
+		UAV = RHICmdList.CreateUnorderedAccessView(
+			Buffer,
+			FRHIViewDesc::CreateBufferUAV()
+				.SetTypeFromBuffer(Buffer)
+				.SetAtomicCounter(bUseUavCounter)
+				.SetAppendBuffer(bAppendBuffer));
+		
+		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Buffer));
 	}
 
 	void Release()
@@ -368,7 +389,7 @@ struct FByteAddressBuffer
 		check( NumBytes % 4 == 0 );
 		FRHIResourceCreateInfo CreateInfo(InDebugName);
 		Buffer = RHICmdList.CreateStructuredBuffer(4, NumBytes, BUF_ShaderResource | BUF_ByteAddressBuffer | AdditionalUsage, ERHIAccess::SRVMask, CreateInfo);
-		SRV = RHICmdList.CreateShaderResourceView(Buffer);
+		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw));
 	}
 
 	void Release()
@@ -387,7 +408,7 @@ struct FRWByteAddressBuffer : public FByteAddressBuffer
 	void Initialize(FRHICommandListBase& RHICmdList, const TCHAR* DebugName, uint32 InNumBytes, EBufferUsageFlags AdditionalUsage = BUF_None)
 	{
 		FByteAddressBuffer::Initialize(RHICmdList, DebugName, InNumBytes, BUF_UnorderedAccess | AdditionalUsage);
-		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, false, false);
+		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Raw));
 	}
 
 	void Release()

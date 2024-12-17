@@ -267,10 +267,18 @@ struct FNDIArrayInstanceData_RenderThread
 			const ERHIAccess DefaultAccess = IsReadOnly() ? ERHIAccess::SRVCompute : ERHIAccess::UAVCompute;
 			ArrayBuffer = RHICmdList.CreateBuffer(ArrayNumBytes, BufferUsage, TypeStride, DefaultAccess, CreateInfo);
 
-			ArraySRV = RHICmdList.CreateShaderResourceView(ArrayBuffer, TypeStride, PixelFormat);
+			ArraySRV = RHICmdList.CreateShaderResourceView(
+				ArrayBuffer, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PixelFormat));
 			if ( !IsReadOnly() )
 			{
-				ArrayUAV = RHICmdList.CreateUnorderedAccessView(ArrayBuffer, PixelFormat);
+				ArrayUAV = RHICmdList.CreateUnorderedAccessView(
+					ArrayBuffer, 
+					FRHIViewDesc::CreateBufferUAV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PixelFormat));
 			}
 		}
 

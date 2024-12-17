@@ -176,7 +176,11 @@ void FSkeletalMeshAttributeVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList
 	FResourceArrayInterface* ResourceArray = ValueData->GetResourceArray();
 	FRHIResourceCreateInfo CreateInfo(TEXT("SkeletalMeshAttributeVertexBuffer"), ResourceArray);
 	ValueBuffer.VertexBufferRHI = RHICmdList.CreateVertexBuffer(ResourceArray->GetResourceDataSize(), BUF_Static | BUF_ShaderResource, CreateInfo);
-	ValueBuffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(ValueBuffer.VertexBufferRHI, ComponentStride, PixelFormat);
+	ValueBuffer.VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+		ValueBuffer.VertexBufferRHI,
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(static_cast<EPixelFormat>(PixelFormat)));
 }
 
 

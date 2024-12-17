@@ -447,7 +447,11 @@ namespace NDIStaticMeshLocal
 				if (bCanCreateIndexSRV)
 				{
 					bool b32Bit = GpuInitializeData.LODResource->IndexBuffer.Is32Bit();
-					MeshIndexBufferSRV = RHICmdList.CreateShaderResourceView(IndexBufferRHIRef, b32Bit ? 4 : 2, b32Bit ? PF_R32_UINT : PF_R16_UINT);
+					MeshIndexBufferSRV = RHICmdList.CreateShaderResourceView(
+						IndexBufferRHIRef, 
+						FRHIViewDesc::CreateBufferSRV()
+							.SetType(FRHIViewDesc::EBufferType::Typed)
+							.SetFormat(b32Bit ? PF_R32_UINT : PF_R16_UINT));
 				}
 				else
 				{

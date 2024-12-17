@@ -92,7 +92,11 @@ void FLidarPointCloudRenderBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	FRHIResourceCreateInfo CreateInfo(TEXT("FLidarPointCloudRenderBuffer"));
 	Buffer = RHICmdList.CreateVertexBuffer(sizeof(uint32) * Capacity, BUF_ShaderResource | BUF_Dynamic, CreateInfo);
-	SRV = RHICmdList.CreateShaderResourceView(Buffer, sizeof(uint32), PF_R32_FLOAT);
+	SRV = RHICmdList.CreateShaderResourceView(
+		Buffer,
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_R32_FLOAT));
 
 	FLidarPointCloudVertexFactoryUniformShaderParameters UniformParameters;
 	UniformParameters.VertexFetch_Buffer = SRV;
@@ -332,7 +336,11 @@ void FLidarPointCloudVertexFactory::FPointCloudVertexBuffer::InitRHI(FRHICommand
 	const uint32 BufferSize = NumPoints * 4 * sizeof(FLidarPointCloudPoint);
 	FRHIResourceCreateInfo CreateInfo(TEXT("FPointCloudVertexBuffer"));
 	VertexBufferRHI = RHICmdList.CreateBuffer(BufferSize, BUF_ShaderResource | BUF_Static | BUF_VertexBuffer, sizeof(FLidarPointCloudPoint), ERHIAccess::VertexOrIndexBuffer, CreateInfo);
-	VertexBufferSRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+	VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+		VertexBufferRHI, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_R32_FLOAT));
 	void* Buffer = RHICmdList.LockBuffer(VertexBufferRHI, 0, BufferSize, RLM_WriteOnly);
 
 	FLidarPointCloudPoint* Dest = (FLidarPointCloudPoint*)Buffer;

@@ -298,11 +298,11 @@ void FSkeletalMeshHalfEdgeBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	//    the RHI will takeover ownership of the streamed buffer and becomes usable
 	if (ensure(VertexToEdgeBufferRHI))
 	{
-		VertexToEdgeBufferSRV = RHICmdList.CreateShaderResourceView(VertexToEdgeBufferRHI);
+		VertexToEdgeBufferSRV = RHICmdList.CreateShaderResourceView(VertexToEdgeBufferRHI, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(VertexToEdgeBufferRHI));
 	}
 	if (ensure(EdgeToTwinEdgeBufferRHI))
 	{
-		EdgeToTwinEdgeBufferSRV = RHICmdList.CreateShaderResourceView(EdgeToTwinEdgeBufferRHI);
+		EdgeToTwinEdgeBufferSRV = RHICmdList.CreateShaderResourceView(EdgeToTwinEdgeBufferRHI, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(EdgeToTwinEdgeBufferRHI));
 	}
 }
 

@@ -98,11 +98,14 @@ public:
 				CreateInfo);
 			BufferSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
 				Buffers[BufferIndex],
-				/*Stride=*/ sizeof(uint32),
-				/*Format=*/ PF_R32_UINT );
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
 			BufferUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
 				Buffers[BufferIndex],
-				/*Format=*/ PF_R32_UINT );
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
 		}
 	}
 
@@ -190,8 +193,10 @@ public:
 				/*Usage=*/ BUF_Volatile | BUF_ShaderResource,
 				CreateInfo);
 			SortParametersBufferSRV = RHICmdList.CreateShaderResourceView(
-				SortParametersBufferRHI, /*Stride=*/ sizeof(uint32), PF_R32_UINT 
-				);
+				SortParametersBufferRHI,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
 	}
 
 	/**
@@ -736,12 +741,28 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 	{
 		FRHIResourceCreateInfo CreateInfo(TEXT("KeysBuffer"));
 		KeysBufferRHI[BufferIndex] = RHICmdList.CreateVertexBuffer(BufferSize, BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
-		KeysBufferSRV[BufferIndex] = RHICmdList.CreateShaderResourceView(KeysBufferRHI[BufferIndex], /*Stride=*/ sizeof(uint32), PF_R32_UINT);
-		KeysBufferUAV[BufferIndex] = RHICmdList.CreateUnorderedAccessView(KeysBufferRHI[BufferIndex], PF_R32_UINT);
+		KeysBufferSRV[BufferIndex] = RHICmdList.CreateShaderResourceView(
+			KeysBufferRHI[BufferIndex],
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
+		KeysBufferUAV[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+			KeysBufferRHI[BufferIndex], 
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 		CreateInfo.DebugName = TEXT("ValuesBuffer");
 		ValuesBufferRHI[BufferIndex] = RHICmdList.CreateVertexBuffer(BufferSize, BUF_Static | BUF_ShaderResource | BUF_UnorderedAccess, CreateInfo);
-		ValuesBufferSRV[BufferIndex] = RHICmdList.CreateShaderResourceView(ValuesBufferRHI[BufferIndex], /*Stride=*/ sizeof(uint32), PF_R32_UINT);
-		ValuesBufferUAV[BufferIndex] = RHICmdList.CreateUnorderedAccessView(ValuesBufferRHI[BufferIndex], PF_R32_UINT);
+		ValuesBufferSRV[BufferIndex] = RHICmdList.CreateShaderResourceView(
+			ValuesBufferRHI[BufferIndex],
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
+		ValuesBufferUAV[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+			ValuesBufferRHI[BufferIndex], 
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 	}
 
 	// Upload initial keys and values to the GPU.

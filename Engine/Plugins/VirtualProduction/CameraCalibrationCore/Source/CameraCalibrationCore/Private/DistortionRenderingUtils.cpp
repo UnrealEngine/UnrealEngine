@@ -93,7 +93,7 @@ namespace DistortionRenderingUtils
 				// Create an SRV for the input buffer of image points
 				FRHIResourceCreateInfo CreateInfo(TEXT("ImagePointsInitialData"), &InputPointsResourceArray);
 				FBufferRHIRef InputPointsBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FVector2f), BufferSize, BUF_Static | BUF_ShaderResource, CreateInfo);
-				FShaderResourceViewRHIRef InputPointsSRV = RHICmdList.CreateShaderResourceView(InputPointsBuffer);
+				FShaderResourceViewRHIRef InputPointsSRV = RHICmdList.CreateShaderResourceView(InputPointsBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(InputPointsBuffer));
 				Parameters.InputPoints = InputPointsSRV;
 
 				// Create a RWBuffer to use as a UAV for the output buffer of undistorted points

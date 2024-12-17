@@ -30,7 +30,11 @@ public:
 		FMemory::Memzero(BufferData, sizeof(uint32));
 		RHICmdList.UnlockBuffer(VertexBufferRHI);
 
-		VertexBufferSRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(uint32), PF_R32_UINT);
+		VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 	}
 
 	virtual void ReleaseRHI() override

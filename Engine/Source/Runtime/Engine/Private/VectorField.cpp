@@ -1091,7 +1091,7 @@ public:
 
 			if (GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 			{
-				VolumeTextureUAV = RHICmdList.CreateUnorderedAccessView(VolumeTextureRHI);
+				VolumeTextureUAV = RHICmdList.CreateUnorderedAccessView(VolumeTextureRHI, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(VolumeTextureRHI));
 			}
 		}
 	}

@@ -145,7 +145,11 @@ void FSkinWeightLookupVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 
 		if (bSRV)
 		{
-			SRVValue = RHICmdList.CreateShaderResourceView(VertexBufferRHI, PixelFormatStride, PixelFormat);
+			SRVValue = RHICmdList.CreateShaderResourceView(
+				VertexBufferRHI,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PixelFormat));
 		}
 	}
 }
@@ -440,7 +444,11 @@ void FSkinWeightDataVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 
 	if (bSRV)
 	{
-		SRVValue = RHICmdList.CreateShaderResourceView(VertexBufferRHI, GetPixelFormatStride(), GetPixelFormat());
+		SRVValue = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(GetPixelFormat()));
 	}
 }
 

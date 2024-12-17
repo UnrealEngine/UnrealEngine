@@ -218,7 +218,11 @@ public:
 		{
 			NewSection->PositionBuffer.InitResource(RHICmdList);
 			NewSection->PositionBuffer.InitRHIWith(RHICmdList, Args.PositionData);
-			NewSection->PositionBufferSRV = RHICmdList.CreateShaderResourceView(NewSection->PositionBuffer.VertexBufferRHI, sizeof(float), PF_R32_FLOAT);
+			NewSection->PositionBufferSRV = RHICmdList.CreateShaderResourceView(
+				NewSection->PositionBuffer.VertexBufferRHI, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_FLOAT));
 		}
 
 		// TEXTURE COORDS BUFFER
@@ -227,7 +231,11 @@ public:
 			if (Args.UVData.Num())
 			{
 				NewSection->UVBuffer.InitRHIWith(RHICmdList, Args.UVData);
-				NewSection->UVBufferSRV = RHICmdList.CreateShaderResourceView(NewSection->UVBuffer.VertexBufferRHI, 8, PF_G32R32F);
+				NewSection->UVBufferSRV = RHICmdList.CreateShaderResourceView(
+					NewSection->UVBuffer.VertexBufferRHI,
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_G32R32F));
 			}
 		}
 
@@ -241,7 +249,11 @@ public:
 
 			if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 			{
-				NewSection->TangentXZBufferSRV = RHICmdList.CreateShaderResourceView(NewSection->TangentXZBuffer.VertexBufferRHI, 4, PF_R8G8B8A8_SNORM);
+				NewSection->TangentXZBufferSRV = RHICmdList.CreateShaderResourceView(
+					NewSection->TangentXZBuffer.VertexBufferRHI,
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_R8G8B8A8_SNORM));
 			}
 		}
 
@@ -251,7 +263,11 @@ public:
 			if (Args.ColorData.Num())
 			{
 				NewSection->ColorBuffer.InitRHIWith(RHICmdList, Args.ColorData);
-				NewSection->ColorBufferSRV = RHICmdList.CreateShaderResourceView(NewSection->ColorBuffer.VertexBufferRHI, 4, PF_R8G8B8A8);
+				NewSection->ColorBufferSRV = RHICmdList.CreateShaderResourceView(
+					NewSection->ColorBuffer.VertexBufferRHI,
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_R8G8B8A8));
 			}
 		}
 

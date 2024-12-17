@@ -485,7 +485,11 @@ namespace NDIDynamicMeshLocal
 
 				IndexBuffer.InitResource(RHICmdList);
 				IndexBuffer.IndexBufferRHI = IndexPooledBuffer->GetRHI();
-				IndexBufferSRV = RHICmdList.CreateShaderResourceView(IndexBuffer.IndexBufferRHI, sizeof(uint32), EPixelFormat::PF_R32_UINT);
+				IndexBufferSRV = RHICmdList.CreateShaderResourceView(
+					IndexBuffer.IndexBufferRHI, 
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(EPixelFormat::PF_R32_UINT));
 			}
 
 			if (NumVertices > 0)

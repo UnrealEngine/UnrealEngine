@@ -1024,16 +1024,20 @@ public:
 		(*Texture)->DisableLifetimeExtension();
 	}
 
-	FShaderResourceViewRHIRef CreateSRVNoLifetimeExtension(FRHICommandList& RHICmdList, FRHITexture* Texture, const FRHITextureSRVCreateInfo& Desc)
+	FShaderResourceViewRHIRef CreateSRVNoLifetimeExtension(FRHICommandList& RHICmdList, FRHITexture* Texture, FRHIViewDesc::FTextureSRV::FInitializer const& CreateInfo)
 	{
-		FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(Texture, Desc);
+		FShaderResourceViewRHIRef SRV = RHICmdList.CreateShaderResourceView(Texture, CreateInfo);
 		SRV->DisableLifetimeExtension();
 		return SRV;
 	}
 
 	FUnorderedAccessViewRHIRef CreateUAVNoLifetimeExtension(FRHICommandList& RHICmdList, FRHITexture* Texture, uint32 MipLevel)
 	{
-		FUnorderedAccessViewRHIRef UAV = RHICmdList.CreateUnorderedAccessView(Texture, MipLevel);
+		FUnorderedAccessViewRHIRef UAV = RHICmdList.CreateUnorderedAccessView(
+			Texture,
+			FRHIViewDesc::CreateTextureUAV()
+				.SetDimensionFromTexture(Texture)
+				.SetMipLevel(uint8(MipLevel)));
 		UAV->DisableLifetimeExtension();
 		return UAV;
 	}

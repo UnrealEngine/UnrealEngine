@@ -426,7 +426,11 @@ void FColorVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	VertexBufferRHI = CreateRHIBuffer(RHICmdList);
 	if (VertexBufferRHI && RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
 	{
-		ColorComponentsSRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, 4, PF_R8G8B8A8);
+		ColorComponentsSRV = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R8G8B8A8));
 	}
 }
 

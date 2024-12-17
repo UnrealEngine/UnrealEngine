@@ -162,7 +162,11 @@ void FMorphVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 
 	VertexBufferRHI = RHICmdList.CreateVertexBuffer(Size, Flags, CreateInfo);
 	VertexBufferRHI->SetOwnerName(GetOwnerName());
-	SRVValue = RHICmdList.CreateShaderResourceView(VertexBufferRHI, 4, PF_R32_FLOAT);
+	SRVValue = RHICmdList.CreateShaderResourceView(
+		VertexBufferRHI, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_R32_FLOAT));
 
 	if (!bUseGPUMorphTargets)
 	{
@@ -176,7 +180,11 @@ void FMorphVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	}
 	else
 	{
-		UAVValue = RHICmdList.CreateUnorderedAccessView(VertexBufferRHI, PF_R32_UINT);
+		UAVValue = RHICmdList.CreateUnorderedAccessView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 		bNeedsInitialClear = true;
 	}
 

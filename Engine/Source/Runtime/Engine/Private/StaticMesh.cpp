@@ -291,7 +291,11 @@ void FStaticMeshSectionAreaWeightedTriangleSamplerBuffer::InitRHI(FRHICommandLis
 		}
 		RHICmdList.UnlockBuffer(BufferSectionTriangleRHI);
 
-		BufferSectionTriangleSRV = RHICmdList.CreateShaderResourceView(BufferSectionTriangleRHI, sizeof(SectionTriangleInfo), PF_R32G32_UINT);
+		BufferSectionTriangleSRV = RHICmdList.CreateShaderResourceView(
+			BufferSectionTriangleRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32G32_UINT));
 	}
 }
 

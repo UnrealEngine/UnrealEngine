@@ -345,7 +345,11 @@ void FWaterViewExtension::UpdateGPUBuffers()
 					ERHIAccess::SRVMask,
 					MakeConstArrayView(WaterAuxDataBuffer)
 				);
-				WaterGPUData->AuxDataSRV = RHICmdList.CreateShaderResourceView(WaterGPUData->AuxDataBuffer, sizeof(FVector4f), PF_A32B32G32R32F);
+				WaterGPUData->AuxDataSRV = RHICmdList.CreateShaderResourceView(
+					WaterGPUData->AuxDataBuffer, 
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_A32B32G32R32F));
 				
 				WaterGPUData->WaterBodyDataBuffer = UE::RHIResourceUtils::CreateBufferFromArray(
 					RHICmdList,
@@ -354,7 +358,11 @@ void FWaterViewExtension::UpdateGPUBuffers()
 					ERHIAccess::SRVMask,
 					MakeConstArrayView(WaterBodyDataBuffer)
 				);
-				WaterGPUData->WaterBodyDataSRV = RHICmdList.CreateShaderResourceView(WaterGPUData->WaterBodyDataBuffer, sizeof(FVector4f), PF_A32B32G32R32F);
+				WaterGPUData->WaterBodyDataSRV = RHICmdList.CreateShaderResourceView(
+					WaterGPUData->WaterBodyDataBuffer, 
+					FRHIViewDesc::CreateBufferSRV()
+						.SetType(FRHIViewDesc::EBufferType::Typed)
+						.SetFormat(PF_A32B32G32R32F));
 			}
 		);
 

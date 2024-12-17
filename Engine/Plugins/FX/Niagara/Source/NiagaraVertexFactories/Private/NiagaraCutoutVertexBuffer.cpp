@@ -28,7 +28,11 @@ void FNiagaraCutoutVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		void* BufferData = RHICmdList.LockBuffer(VertexBufferRHI, 0, DataSize, RLM_WriteOnly);
 		FMemory::Memcpy(BufferData, Data.GetData(), DataSize);
 		RHICmdList.UnlockBuffer(VertexBufferRHI);
-		VertexBufferSRV = RHICmdList.CreateShaderResourceView(VertexBufferRHI, sizeof(FVector2f), PF_G32R32F);
+		VertexBufferSRV = RHICmdList.CreateShaderResourceView(
+			VertexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_G32R32F));
 
 		Data.Empty();
 	}

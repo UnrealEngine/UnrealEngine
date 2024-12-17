@@ -280,7 +280,11 @@ struct FNiagaraRibbonIndexBuffer final : FIndexBuffer
 		if (IsRayTracingAllowed())
 		{
 			const uint32 IndexStride = IndexBufferRHI->GetDesc().Stride;
-			SRV = RHICmdList.CreateShaderResourceView(IndexBufferRHI, IndexStride, IndexStride == 2 ? PF_R16_UINT : PF_R32_UINT);
+			SRV = RHICmdList.CreateShaderResourceView(
+				IndexBufferRHI, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(IndexStride == 2 ? PF_R16_UINT : PF_R32_UINT));
 		}
 	#endif
 	}
@@ -293,9 +297,17 @@ struct FNiagaraRibbonIndexBuffer final : FIndexBuffer
 		FRHIResourceCreateInfo CreateInfo(TEXT("NiagaraRibbonIndexBuffer"));
 		IndexBufferRHI = RHICmdList.CreateIndexBuffer(sizeof(uint32), sizeof(uint32) * NumElements, BUF_Static | BUF_UnorderedAccess | BUF_ShaderResource, ERHIAccess::VertexOrIndexBuffer, CreateInfo);
 	#if RHI_RAYTRACING
-		SRV = RHICmdList.CreateShaderResourceView(IndexBufferRHI, sizeof(uint32), PF_R32_UINT);
+		SRV = RHICmdList.CreateShaderResourceView(
+			IndexBufferRHI, 
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 	#endif
-		UAV = RHICmdList.CreateUnorderedAccessView(IndexBufferRHI, PF_R32_UINT);
+		UAV = RHICmdList.CreateUnorderedAccessView(
+			IndexBufferRHI, 
+			FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
 	}
 
 	virtual void ReleaseRHI() override
@@ -449,8 +461,16 @@ bool FNiagaraRibbonGpuBuffer::Allocate(FRHICommandListBase& RHICmdList, uint32 N
 
 			NumBytes = ElementBytes * NumElements;
 			Buffer = RHICmdList.CreateVertexBuffer(NumBytes, UsageFlags, InResourceState, CreateInfo);
-			SRV = RHICmdList.CreateShaderResourceView(Buffer, ElementBytes, UE_PIXELFORMAT_TO_UINT8(PixelFormat));
-			UAV = bGpuReadOnly ? nullptr : RHICmdList.CreateUnorderedAccessView(Buffer, UE_PIXELFORMAT_TO_UINT8(PixelFormat));
+			SRV = RHICmdList.CreateShaderResourceView(
+				Buffer, 
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PixelFormat));
+			UAV = bGpuReadOnly ? nullptr : RHICmdList.CreateUnorderedAccessView(
+				Buffer, 
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PixelFormat));
 			return true;
 		}
 	}

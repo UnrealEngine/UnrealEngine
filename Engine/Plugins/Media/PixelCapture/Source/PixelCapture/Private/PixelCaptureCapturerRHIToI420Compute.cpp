@@ -82,9 +82,9 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 	StagingTextureU = RHICreateTexture(StagingDescUV);
 	StagingTextureV = RHICreateTexture(StagingDescUV);
 
-	TextureYUAV = RHICmdList.CreateUnorderedAccessView(TextureY);
-	TextureUUAV = RHICmdList.CreateUnorderedAccessView(TextureU);
-	TextureVUAV = RHICmdList.CreateUnorderedAccessView(TextureV);
+	TextureYUAV = RHICmdList.CreateUnorderedAccessView(TextureY, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureY));
+	TextureUUAV = RHICmdList.CreateUnorderedAccessView(TextureU, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureU));
+	TextureVUAV = RHICmdList.CreateUnorderedAccessView(TextureV, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureV));
 
 	int32 OutWidth, OutHeight;
 	RHICmdList.MapStagingSurface(StagingTextureY, nullptr, MappedY, OutWidth, OutHeight);

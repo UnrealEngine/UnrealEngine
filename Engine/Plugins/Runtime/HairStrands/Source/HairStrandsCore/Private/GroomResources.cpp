@@ -179,7 +179,11 @@ void CreateBuffer(FRHICommandListBase& RHICmdList, const TArray<typename FormatT
 	void* BufferData = RHICmdList.LockBuffer(OutBuffer.VertexBufferRHI, 0, DataSizeInBytes, RLM_WriteOnly);
 	FMemory::Memcpy(BufferData, InData.GetData(), DataSizeInBytes);
 	RHICmdList.UnlockBuffer(OutBuffer.VertexBufferRHI);
-	OutBuffer.ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(OutBuffer.VertexBufferRHI, FormatType::SizeInByte, FormatType::Format);
+	OutBuffer.ShaderResourceViewRHI = RHICmdList.CreateShaderResourceView(
+		OutBuffer.VertexBufferRHI, 
+		FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(FormatType::Format));
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
