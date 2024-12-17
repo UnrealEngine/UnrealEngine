@@ -457,8 +457,6 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObj
 	{
 		FWorldLocations& WorldLocations = ReplicationSystem->GetReplicationSystemInternal()->GetWorldLocations();
 		WorldLocations.InitObjectInfoCache(ObjectIndex);
-		ForceUpdateWorldLocation(RefHandle, ObjectIndex);
-
 	}
 
 	// Set prioritizer
