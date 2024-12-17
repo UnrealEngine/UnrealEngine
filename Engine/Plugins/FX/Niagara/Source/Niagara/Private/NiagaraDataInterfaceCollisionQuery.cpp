@@ -525,7 +525,6 @@ bool UNiagaraDataInterfaceCollisionQuery::AppendCompileHash(FNiagaraCompileHashV
 	InVisitor->UpdatePOD(TEXT("NiagaraCollisionDI_DistanceField"), IsDistanceFieldEnabled());
 	InVisitor->UpdateShaderFile(NDICollisionQueryLocal::CommonShaderFile);
 	InVisitor->UpdateShaderFile(NDICollisionQueryLocal::TemplateShaderFile);
-	InVisitor->UpdateShaderParameters<FShaderParameters>();
 	InVisitor->UpdateShaderParameters<FGlobalDistanceFieldParameters2>();
 
 	return true;
@@ -535,15 +534,11 @@ bool UNiagaraDataInterfaceCollisionQuery::AppendCompileHash(FNiagaraCompileHashV
 
 void UNiagaraDataInterfaceCollisionQuery::BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const
 {
-	ShaderParametersBuilder.AddNestedStruct<FShaderParameters>();
 	ShaderParametersBuilder.AddIncludedStruct<FGlobalDistanceFieldParameters2>();
 }
 
 void UNiagaraDataInterfaceCollisionQuery::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
 {
-	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->SystemLWCTile = Context.GetSystemLWCTile();	//-OPT: Seems like a lot of DIs might want tile
-
 	FGlobalDistanceFieldParameters2* ShaderGDFParameters = Context.GetParameterIncludedStruct<FGlobalDistanceFieldParameters2>();
 	if (Context.IsStructBound(ShaderGDFParameters))
 	{

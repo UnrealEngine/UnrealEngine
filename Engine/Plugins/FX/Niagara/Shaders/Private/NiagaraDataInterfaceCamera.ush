@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-float3 {ParameterName}_SystemLWCTile;
 int {ParameterName}_SplitscreenMode;
 
 void GetFieldOfView_{ParameterName}(out float Out_FieldOfViewAngle)
@@ -22,7 +21,7 @@ void GetTAAJitter_{ParameterName}(out float2 Out_CurrentJitter, out float2 Out_P
 void GetCameraPropertiesCPUASC47GPU_{ParameterName}(out float3 Out_CameraPositionWorld, out float3 Out_ViewForwardVector, out float3 Out_ViewUpVector, out float3 Out_ViewRightVector)
 {
 	FLWCVector3 CameraPos = PrimaryView.TileOffset.WorldCameraOrigin;
-	LWCSetTile(CameraPos, LWCGetTile(CameraPos) - {ParameterName}_SystemLWCTile); // convert to simulation space
+	LWCSetTile(CameraPos, LWCGetTile(CameraPos) - GetEngineOwnerLWCTile()); // convert to simulation space
 	Out_CameraPositionWorld = LWCToFloat(CameraPos);
 	Out_ViewForwardVector = View.ViewForward;
 	Out_ViewUpVector = View.ViewUp;
@@ -33,7 +32,7 @@ void GetViewPropertiesGPU_{ParameterName}(out float3 Out_ViewPositionWorld, out 
 	out float4 Out_ScreenToViewSpace, out float2 Out_Current_TAAJitter, out float2 Out_Previous_TAAJitter, out float3 Out_PreViewTranslation, out float4 Out_BufferSizeAndInverseSize, out float2 Out_ViewportOffset)
 {
 	FLWCVector3 ViewPos = PrimaryView.TileOffset.WorldViewOrigin;
-	LWCSetTile(ViewPos, LWCGetTile(ViewPos) - {ParameterName}_SystemLWCTile); // convert to simulation space
+	LWCSetTile(ViewPos, LWCGetTile(ViewPos) - GetEngineOwnerLWCTile()); // convert to simulation space
 	Out_ViewPositionWorld.xyz = LWCToFloat(ViewPos);
 	Out_ViewForwardVector = View.ViewForward;
 	Out_ViewUpVector = View.ViewUp;
@@ -73,7 +72,7 @@ void GetViewSpaceTransformsGPU_{ParameterName}(out float4x4 Out_TranslatedWorldT
 
 void ApplyPreViewTranslationToPositionGPU_{ParameterName}(in float3 In_WorldPosition, out float4 Out_TranslatedPosition)
 {
-	FLWCVector3 LwcPos = MakeLWCVector3({ParameterName}_SystemLWCTile, In_WorldPosition);
+	FLWCVector3 LwcPos = MakeLWCVector3(GetEngineOwnerLWCTile(), In_WorldPosition);
 	float3 ResolvedLwcPos = LWCToFloat(LWCAdd(LwcPos, PrimaryView.TileOffset.PreViewTranslation));
 	Out_TranslatedPosition = float4(ResolvedLwcPos, 1);
 }
@@ -82,6 +81,6 @@ void RemovePreViewTranslationFromPositionGPU_{ParameterName}(in float4 In_Transl
 {
 	FLWCVector3 TranslatedPos = LWCPromote(In_TranslatedPosition.xyz / In_TranslatedPosition.w);
 	FLWCVector3 WorldPos = LWCSubtract(TranslatedPos, PrimaryView.TileOffset.PreViewTranslation);
-	WorldPos.Tile -= {ParameterName}_SystemLWCTile;
+	WorldPos.Tile -= GetEngineOwnerLWCTile();
 	Out_WorldPosition = LWCToFloat(WorldPos);
 }

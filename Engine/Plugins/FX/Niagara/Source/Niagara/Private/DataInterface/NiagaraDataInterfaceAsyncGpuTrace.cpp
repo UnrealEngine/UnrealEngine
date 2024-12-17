@@ -24,7 +24,6 @@ namespace NDIAsyncGpuTraceLocal
 	static const TCHAR* TemplateShaderFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceAsyncGpuTraceTemplate.ush");
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters,)
-		SHADER_PARAMETER(FVector3f,											SystemLWCTile)
 		SHADER_PARAMETER(uint32,											MaxRayTraceCount)
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<FNiagaraAsyncGpuTrace>,		RWRayRequests)
 		SHADER_PARAMETER(uint32,											RayRequestsOffset)
@@ -411,7 +410,6 @@ void UNiagaraDataInterfaceAsyncGpuTrace::BuildShaderParameters(FNiagaraShaderPar
 void UNiagaraDataInterfaceAsyncGpuTrace::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
 {
 	NDIAsyncGpuTraceLocal::FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<NDIAsyncGpuTraceLocal::FShaderParameters>();
-	ShaderParameters->SystemLWCTile = Context.GetSystemLWCTile();
 
 	const bool bRWRayRequestsBound = Context.IsResourceBound(&ShaderParameters->RWRayRequests);
 	const bool bIntersectionResultsBound = Context.IsResourceBound(&ShaderParameters->IntersectionResults);

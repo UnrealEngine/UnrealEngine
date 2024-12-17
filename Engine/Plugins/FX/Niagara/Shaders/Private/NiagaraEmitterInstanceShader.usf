@@ -65,6 +65,8 @@ bool NiagaraAny(bool3 b) { return b.x || b.y || b.z; }
 bool NiagaraAny(bool4 b) { return b.x || b.y || b.z || b.w; }
 #endif
 
+#define GetEngineOwnerLWCTile() Engine_Owner_LWCTile.xyz
+
 /* -----------------------------------------------------------------
  * GPU simulation utility functions
  * -----------------------------------------------------------------

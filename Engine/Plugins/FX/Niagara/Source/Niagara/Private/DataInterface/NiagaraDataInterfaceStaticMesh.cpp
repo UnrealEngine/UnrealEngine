@@ -93,7 +93,6 @@ namespace NDIStaticMeshLocal
 		SHADER_PARAMETER(FVector3f,				MeshBoundsWSCenter)
 		SHADER_PARAMETER(FVector3f,				MeshBoundsWSExtents)
 		SHADER_PARAMETER(FVector3f,				OwnerToMeshVector)
-		SHADER_PARAMETER(FVector3f,				SystemLWCTile)
 
 		SHADER_PARAMETER_SRV(Buffer<int>,		UvMappingBuffer)
 		SHADER_PARAMETER(uint32,				UvMappingBufferLength)
@@ -3235,8 +3234,6 @@ void UNiagaraDataInterfaceStaticMesh::SetShaderParameters(const FNiagaraDataInte
 	ShaderParameters->MeshBoundsWSCenter = WorldBounds.GetCenter();
 	ShaderParameters->MeshBoundsWSExtents = WorldBounds.GetExtent();
 	ShaderParameters->OwnerToMeshVector = InstanceData.OwnerToMeshVector;
-
-	ShaderParameters->SystemLWCTile = Context.GetSystemLWCTile();
 
 	if (InstanceData.UvMappingBuffer)
 	{

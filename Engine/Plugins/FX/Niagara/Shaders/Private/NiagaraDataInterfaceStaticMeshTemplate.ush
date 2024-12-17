@@ -37,7 +37,6 @@ float3			{ParameterName}_PreSkinnedLocalBoundsExtents;
 float3			{ParameterName}_MeshBoundsWSCenter;
 float3			{ParameterName}_MeshBoundsWSExtents;
 float3			{ParameterName}_OwnerToMeshVector;
-float3			{ParameterName}_SystemLWCTile;
 
 #if DISTATICMESH_ALLOWDISTANCEFIELD
 int				{ParameterName}_InstanceDistanceFieldIndex;
@@ -780,7 +779,7 @@ void QueryDistanceField_{ParameterName}(bool bExecute, float3 WorldPosition, boo
 	{
 		// Needs to be a smidge over 0.0 for DistanceToNearestSurfaceForObject to query the SDF
 		MaxDistance = max(0.001f, MaxDistance);
-		const FDFVector3 LWCWorldPosition = DFFromTileOffset_Hack(MakeLWCVector3({ParameterName}_SystemLWCTile, WorldPosition));
+		const FDFVector3 LWCWorldPosition = DFFromTileOffset_Hack(MakeLWCVector3(GetEngineOwnerLWCTile(), WorldPosition));
 		OutDistance = DistanceToNearestSurfaceForObject(DFIndex, LWCWorldPosition, MaxDistance);
 	}
 #else

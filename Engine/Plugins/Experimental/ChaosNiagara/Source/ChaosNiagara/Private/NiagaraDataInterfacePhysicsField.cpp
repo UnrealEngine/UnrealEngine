@@ -49,7 +49,6 @@ namespace NDIPhysicsFieldLocal
 		SHADER_PARAMETER(int, 				ClipmapCount)
 		SHADER_PARAMETER(int,				TargetCount)
 		SHADER_PARAMETER_ARRAY(FIntVector4, FieldTargets, [MAX_PHYSICS_FIELD_TARGETS])
-		SHADER_PARAMETER(FVector3f,			SystemLWCTile)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static const TCHAR* TemplateShaderFilePath = TEXT("/Plugin/Experimental/ChaosNiagara/NiagaraDataInterfacePhysicsField.ush");
@@ -740,7 +739,6 @@ void UNiagaraDataInterfacePhysicsField::SetShaderParameters(const FNiagaraDataIn
 			ShaderInstanceParameters->FieldTargets[i] = FIntVector4(0, 0, 0, 0);
 		}
 	}
-	ShaderInstanceParameters->SystemLWCTile = Context.GetSystemLWCTile();
 }
 
 void UNiagaraDataInterfacePhysicsField::ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance)

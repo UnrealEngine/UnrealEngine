@@ -31,7 +31,6 @@ class UNiagaraDataInterfaceCamera : public UNiagaraDataInterface
 	GENERATED_UCLASS_BODY()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
-		SHADER_PARAMETER(FVector3f, SystemLWCTile)
 		SHADER_PARAMETER(int32, SplitscreenMode)
 	END_SHADER_PARAMETER_STRUCT();
 

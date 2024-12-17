@@ -27,10 +27,6 @@ class UNiagaraDataInterfaceCollisionQuery : public UNiagaraDataInterface
 {
 	GENERATED_UCLASS_BODY()
 
-	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
-		SHADER_PARAMETER(FVector3f,	SystemLWCTile)
-	END_SHADER_PARAMETER_STRUCT()
-
 public:
 	//UObject Interface
 	NIAGARA_API virtual void PostInitProperties() override;

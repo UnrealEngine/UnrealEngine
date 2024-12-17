@@ -76,7 +76,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters,)
 	SHADER_PARAMETER_SRV(Buffer<float4>,	MeshScaleBuffer)
 	SHADER_PARAMETER_SRV(Buffer<uint32>,	PhysicsTypeBuffer)
 	SHADER_PARAMETER_SRV(Buffer<uint32>,	DFIndexBuffer)
-	SHADER_PARAMETER(FVector3f,				SystemLWCTile)
 	SHADER_PARAMETER(FVector3f,				CombinedBBoxWorldMin)
 	SHADER_PARAMETER(FVector3f,				CombinedBBoxWorldMax)
 END_SHADER_PARAMETER_STRUCT()
@@ -1998,8 +1997,6 @@ void UNiagaraDataInterfaceRigidMeshCollisionQuery::SetShaderParameters(const FNi
 		UE::FXRenderingUtils::DistanceFields::SetupObjectBufferParameters(Context.GetGraphBuilder(), ShaderDistanceFieldObjectParameters, PrimaryView);
 		UE::FXRenderingUtils::DistanceFields::SetupAtlasParameters(Context.GetGraphBuilder(), ShaderDistanceFieldAtlasParameters, PrimaryView);
 	}
-
-	ShaderParameters->SystemLWCTile = Context.GetSystemLWCTile();
 }
 
 #if WITH_EDITOR

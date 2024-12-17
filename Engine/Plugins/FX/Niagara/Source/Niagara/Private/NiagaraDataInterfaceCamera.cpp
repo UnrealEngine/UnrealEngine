@@ -438,7 +438,6 @@ void UNiagaraDataInterfaceCamera::SetShaderParameters(const FNiagaraDataInterfac
 	FCameraDataInterface_InstanceDataRT& InstanceData = DataInterfaceProxy.SystemInstancesToInstanceData_RT.FindChecked(Context.GetSystemInstanceID());
 	
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->SystemLWCTile = Context.GetSystemLWCTile();
 	ShaderParameters->SplitscreenMode = static_cast<int32>(InstanceData.SplitscreenMode);
 }
 

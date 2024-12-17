@@ -24,12 +24,11 @@ int				{ParameterName}_ClipmapExponent;
 int				{ParameterName}_ClipmapCount;
 int				{ParameterName}_TargetCount;
 int4			{ParameterName}_FieldTargets[MAX_PHYSICS_FIELD_TARGETS];
-float3			{ParameterName}_SystemLWCTile;
 
 float3 PhysicsVectorField_{ParameterName}(in float3 WorldPosition, in int TargetIndex, in bool bUseClipmap)
 {
 	// LWC_TODO: fix this when the physics field functions are lwc ready
-	FLWCVector3 SamplePos = MakeLWCVector3({ParameterName}_SystemLWCTile, WorldPosition);
+	FLWCVector3 SamplePos = MakeLWCVector3(GetEngineOwnerLWCTile(), WorldPosition);
 
 	if ( {ParameterName}_bClipmapAvailable && bUseClipmap )
 	{
@@ -48,7 +47,7 @@ float3 PhysicsVectorField_{ParameterName}(in float3 WorldPosition, in int Target
 float PhysicsScalarField_{ParameterName}(in float3 WorldPosition, in int TargetIndex, in bool bUseClipmap)
 {
 	// LWC_TODO: fix this when the physics field functions are lwc ready
-	FLWCVector3 SamplePos = MakeLWCVector3({ParameterName}_SystemLWCTile, WorldPosition);
+	FLWCVector3 SamplePos = MakeLWCVector3(GetEngineOwnerLWCTile(), WorldPosition);
 
 	if ( {ParameterName}_bClipmapAvailable && bUseClipmap )
 	{
@@ -67,7 +66,7 @@ float PhysicsScalarField_{ParameterName}(in float3 WorldPosition, in int TargetI
 int PhysicsIntegerField_{ParameterName}(in float3 WorldPosition, in int TargetIndex, in bool bUseClipmap)
 {
 	// LWC_TODO: fix this when the physics field functions are lwc ready
-	FLWCVector3 SamplePos = MakeLWCVector3({ParameterName}_SystemLWCTile, WorldPosition);
+	FLWCVector3 SamplePos = MakeLWCVector3(GetEngineOwnerLWCTile(), WorldPosition);
 
 	if ( {ParameterName}_bClipmapAvailable && bUseClipmap )
 	{

@@ -36,7 +36,6 @@ namespace NDIVirtualTextureLocal
 		SHADER_PARAMETER_ARRAY(FUintVector4,		PageTableUniforms, [2])
 		SHADER_PARAMETER_ARRAY(FVector4f,			UVUniforms, [3])
 		SHADER_PARAMETER(FVector2f,					WorldHeightUnpack)
-		SHADER_PARAMETER(FVector3f,					SystemLWCTile)
 		SHADER_PARAMETER_SAMPLER(SamplerState,		SharedSampler)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -440,7 +439,6 @@ void UNiagaraDataInterfaceVirtualTexture::SetShaderParameters(const FNiagaraData
 		ShaderParameters->WorldHeightUnpack		= FVector2f::ZeroVector;
 		ShaderParameters->SharedSampler			= TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
-	ShaderParameters->SystemLWCTile	= Context.GetSystemLWCTile();
 	
 	if ( bLayerValid[0] == false )
 	{

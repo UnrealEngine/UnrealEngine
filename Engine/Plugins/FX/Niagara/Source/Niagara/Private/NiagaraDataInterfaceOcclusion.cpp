@@ -227,7 +227,6 @@ void UNiagaraDataInterfaceOcclusion::BuildShaderParameters(FNiagaraShaderParamet
 void UNiagaraDataInterfaceOcclusion::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
 {
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->SystemLWCTile = Context.GetSystemLWCTile();
 
 	if (Context.IsResourceBound(&ShaderParameters->CloudVolumetricTexture))
 	{
