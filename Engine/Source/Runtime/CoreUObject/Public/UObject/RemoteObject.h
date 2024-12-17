@@ -8,10 +8,18 @@
 
 class UObject;
 
+/**
+ * Remote objects are unique UObjects that are referenced by a local server instance but their memory is actually owned by (exists on) another server.
+ * 
+ * It's possible that an object is remote but its memory hasn't been freed yet (UObject with EInternalObjectFlags::Remote flag that hasn't been GC'd yet). 
+ * In such case any attempt to access that object through TObjectPtr will result in its memory being migrated from a remote server to a local server. 
+ * Remote object memory is freed in the next GC pass after the object has been migrated and any existing references to that object (must be referenced by TObjectPtr) 
+ * will be updated by GC to point to the remote object's FRemoteObjectStub. 
+ */
 namespace UE::RemoteObject
 {
 	/**
-	* Returns a unique id associated with this process
+	* Returns a unique id associated with this (server) process
 	*/
 	COREUOBJECT_API FRemoteServerId GetGlobalServerId();
 
@@ -20,6 +28,7 @@ namespace UE::RemoteObject
 namespace UE::RemoteObject::Handle
 {
 	// Structure that holds basic information about a remote object
+	// This is what FObjectPtr that references a remote object actually points to after the remote object's memory has been claimed by GC
 	struct FRemoteObjectStub
 	{
 		FRemoteObjectId Id;

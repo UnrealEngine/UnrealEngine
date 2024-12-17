@@ -197,6 +197,12 @@ public:
 
 	FORCEINLINE bool IsResolved() const { return IsObjectHandleResolved(Handle); }
 
+	/**
+	 * FObjectPtr::IsRemote is only used when UE_WITH_REMOTE_OBJECT_HANDLE is true, and is mutually exclusive with other uses of unresolved FObjectPtr.
+	 * When using UE_WITH_REMOTE_OBJECT_HANDLE, unresolved FObjectPtrs mean the object is not locally available and is present on another server, see @RemoteObject.h
+	*/
+	FORCEINLINE bool IsRemote() const { return !IsResolved(); }
+
 	// Gets the PathName of the object without resolving the object reference.
 	// @TODO OBJPTR: Deprecate this.
 	FString GetPath() const { return GetPathName(); }
@@ -723,6 +729,7 @@ public:
 	FORCEINLINE bool operator!() const { return ObjectPtr_Private::IsObjectPtrNull<T>(ObjectPtr); }
 	explicit FORCEINLINE operator bool() const { return !ObjectPtr_Private::IsObjectPtrNull<T>(ObjectPtr); }
 	FORCEINLINE bool IsResolved() const { return ObjectPtr.IsResolved(); }
+	FORCEINLINE bool IsRemote() const { return ObjectPtr.IsRemote(); }
 	FORCEINLINE FString GetPath() const { return ObjectPtr.GetPath(); }
 	FORCEINLINE FString GetPathName() const { return ObjectPtr.GetPathName(); }
 	FORCEINLINE FName GetFName() const { return ObjectPtr.GetFName(); }

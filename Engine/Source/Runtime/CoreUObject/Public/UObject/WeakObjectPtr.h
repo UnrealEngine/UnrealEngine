@@ -311,6 +311,19 @@ public:
 	* Returns true if this weak pointer resolves to the specified object
 	*/
 	COREUOBJECT_API bool HasSameObject(const UObject* Other) const;
+
+	/**
+	* Returns true if the object this weak pointer represents is owned by another server
+	*/
+	FORCEINLINE bool IsRemote() const
+	{
+		return UE::RemoteObject::Handle::IsRemote(ObjectRemoteId);
+	}
+#else
+	FORCEINLINE bool IsRemote() const
+	{
+		return false;
+	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Hash function. */

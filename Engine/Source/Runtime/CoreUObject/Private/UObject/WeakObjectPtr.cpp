@@ -189,7 +189,7 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 
 	if (ResolvedObject)
 	{		
-		if (IsRemote(ResolvedObject))
+		if (UE::RemoteObject::Handle::IsRemote(ResolvedObject))
 		{
 			// Object memory is still on this server but it's marked as remote so we need to resolve it
 			ResolvedObject = ResolveObject(ResolvedObject, ERemoteReferenceType::Weak);

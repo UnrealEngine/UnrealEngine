@@ -265,6 +265,11 @@ public:
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
+	FORCEINLINE bool IsRemote() const
+	{
+		return WeakPtr.IsRemote();
+	}
+
 	/**
 	 * Weak object pointer serialization, this forwards to FArchive::operator<<(struct FWeakObjectPtr&) or an override
 	 */
