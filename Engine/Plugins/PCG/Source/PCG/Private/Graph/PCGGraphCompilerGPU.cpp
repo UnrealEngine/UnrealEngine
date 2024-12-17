@@ -7,9 +7,11 @@
 #include "PCGPin.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeKernelSource.h"
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/DataInterfaces/PCGCustomKernelDataInterface.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
 #include "Compute/DataInterfaces/PCGDataCollectionUploadDataInterface.h"
+#include "Compute/DataInterfaces/PCGDataLabelResolverDataInterface.h"
 #include "Compute/DataInterfaces/PCGDebugDataInterface.h"
 #include "Compute/DataInterfaces/PCGLandscapeDataInterface.h"
 #include "Compute/DataInterfaces/PCGTextureDataInterface.h"
@@ -700,6 +702,28 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			// Record strings.
 			Settings->AddStaticCreatedStrings(InOutComputeGraph->StringTable);
 
+			// Create all the data index remaps for input pins.
+			auto GetDataLabels = [Settings, InOutComputeGraph](const TArray<FPCGPinProperties>& PinProperties)
+			{
+				for (const FPCGPinProperties& PinProps : PinProperties)
+				{
+					TArray<FString> DataLabels;
+					Settings->GetDataLabels(PinProps.Label, DataLabels);
+
+					if (!DataLabels.IsEmpty())
+					{
+						FPCGPinDataLabels& PinDataLabels = InOutComputeGraph->DataLabelsStaticTable.FindOrAdd(Settings);
+						ensure(!PinDataLabels.PinToDataLabels.Contains(PinProps.Label));
+
+						FPCGDataLabels& Labels = PinDataLabels.PinToDataLabels.Add(PinProps.Label);
+						Labels.Labels = MoveTemp(DataLabels);
+					}
+				}
+			};
+
+			GetDataLabels(Settings->AllInputPinProperties());
+			GetDataLabels(Settings->AllOutputPinProperties());
+
 			// Create all the output data interfaces.
 			for (const FPCGPinProperties& OutputPinProperties : Settings->AllOutputPinProperties())
 			{
@@ -899,12 +923,29 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			InOutComputeGraph->StaticMeshSpawners.Add(Settings);
 		}
 
-		// One data interface may be connected to multiple downstream pins. Because each entry in these arrays produces its own bindings and graph edges,
-		// we also need to specify the pin label to uniquely describe each edge.
-		TArray<TPair</*DataInterfaceIndex=*/int, /*PinLabel=*/FName>> InputDataInterfaceIndexAndPin;
-		TArray<TPair</*DataInterfaceIndex=*/int, /*PinLabel=*/FName>> OutputDataInterfaceIndexAndPin;
-		InputDataInterfaceIndexAndPin.Reserve(Settings->InputPinProperties().Num());
-		OutputDataInterfaceIndexAndPin.Reserve(Settings->OutputPinProperties().Num());
+		// A given data interface may be connected to multiple downstream pins. Because each entry in these arrays produces its own bindings and graph edges,
+		// we also need to specify the prefix to uniquely describe each edge.
+		TArray<TPair</*DataInterfaceIndex=*/int, /*DataInterfacePrefix=*/FName>> InputDataInterfaceIndexAndPrefix;
+		TArray<TPair</*DataInterfaceIndex=*/int, /*DataInterfacePrefix=*/FName>> OutputDataInterfaceIndexAndPrefix;
+		InputDataInterfaceIndexAndPrefix.Reserve(Settings->InputPinProperties().Num());
+		OutputDataInterfaceIndexAndPrefix.Reserve(Settings->OutputPinProperties().Num());
+
+		auto CreateDataResolverDataInterface = [&InOutContext, Settings, InOutComputeGraph](TArray<TPair</*DataInterfaceIndex=*/int, /*DataInterfacePrefix=*/FName>>& InOutDataInterfaceIndexAndPrefix, FName PinLabel)
+		{
+			// Add data label resolver DI if this pin uses any data labels.
+			const FPCGPinDataLabels* PinDataLabels = InOutComputeGraph->GetDataLabelsStaticTable().Find(Settings);
+			const FPCGDataLabels* DataLabels = PinDataLabels ? PinDataLabels->PinToDataLabels.Find(PinLabel) : nullptr;
+
+			if (DataLabels && !DataLabels->Labels.IsEmpty())
+			{
+				UPCGDataLabelResolverDataInterface* Resolver = InOutContext.NewObject_AnyThread<UPCGDataLabelResolverDataInterface>(InOutComputeGraph);
+				Resolver->InputPinLabel = PinLabel;
+				Resolver->ConsumerSettings = Settings;
+
+				const int ResolverIndex = InOutComputeGraph->DataInterfaces.Add(Resolver);
+				InOutDataInterfaceIndexAndPrefix.Emplace(ResolverIndex, PCGComputeHelpers::GetDataLabelResolverName(PinLabel));
+			}
+		};
 
 		// Setup input pin DIs.
 		for (const FPCGGraphTaskInput& Input : InCompiledTasks[TaskId].Inputs)
@@ -939,7 +980,8 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				continue;
 			}
 
-			InputDataInterfaceIndexAndPin.Emplace(Index, Input.DownstreamPin->Label);
+			InputDataInterfaceIndexAndPrefix.Emplace(Index, Input.DownstreamPin->Label);
+			CreateDataResolverDataInterface(InputDataInterfaceIndexAndPrefix, Input.DownstreamPin->Label);
 		}
 
 		// Setup output pin DIs. Always bind a DI to every output pin, so kernel always has something to write to.
@@ -964,7 +1006,8 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				continue;
 			}
 
-			OutputDataInterfaceIndexAndPin.Emplace(Index, OutputPinProperties.Label);
+			OutputDataInterfaceIndexAndPrefix.Emplace(Index, OutputPinProperties.Label);
+			CreateDataResolverDataInterface(OutputDataInterfaceIndexAndPrefix, OutputPinProperties.Label);
 		}
 
 		// Kernel data interface.
@@ -974,7 +1017,9 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 
 			const int32 KernelDIIndex = InOutComputeGraph->DataInterfaces.Num();
 			InOutComputeGraph->DataInterfaces.Add(KernelDI);
-			InputDataInterfaceIndexAndPin.Emplace(KernelDIIndex, NAME_None);
+
+			// Kernel DI functions don't need a prefix.
+			InputDataInterfaceIndexAndPrefix.Emplace(KernelDIIndex, NAME_None);
 		}
 
 		// Additional DIs created by settings.
@@ -998,21 +1043,23 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 
 			for (TObjectPtr<UComputeDataInterface> DataInterface : AdditionalInputDIs)
 			{
+				// TODO: This could also produce a prefix?
 				const int32 DataInterfaceIndex = AddAdditionalDataInterface(DataInterface);
 
 				if (DataInterfaceIndex != INDEX_NONE)
 				{
-					InputDataInterfaceIndexAndPin.Emplace(DataInterfaceIndex, NAME_None);
+					InputDataInterfaceIndexAndPrefix.Emplace(DataInterfaceIndex, NAME_None);
 				}
 			}
 
 			for (TObjectPtr<UComputeDataInterface> DataInterface : AdditionalOutputDIs)
 			{
+				// TODO: This could also produce a prefix?
 				const int32 DataInterfaceIndex = AddAdditionalDataInterface(DataInterface);
 
 				if (DataInterfaceIndex != INDEX_NONE)
 				{
-					OutputDataInterfaceIndexAndPin.Emplace(DataInterfaceIndex, NAME_None);
+					OutputDataInterfaceIndexAndPrefix.Emplace(DataInterfaceIndex, NAME_None);
 				}
 			}
 		}
@@ -1026,7 +1073,9 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 
 			const int32 DebugDIIndex = InOutComputeGraph->DataInterfaces.Num();
 			InOutComputeGraph->DataInterfaces.Add(DebugDI);
-			OutputDataInterfaceIndexAndPin.Emplace(DebugDIIndex, NAME_None);
+
+			// TODO: Maybe debug DI should be prefixed with 'Debug', e.g. 'Debug_WriteValue()'.
+			OutputDataInterfaceIndexAndPrefix.Emplace(DebugDIIndex, NAME_None);
 		}
 
 		InOutComputeGraph->bLogDataDescriptions |= Settings->bDumpDataDescriptions;
@@ -1038,7 +1087,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		{
 			const UComputeDataInterface* DataInterface = nullptr;
 			int32 DataInterfaceBindingIndex = INDEX_NONE;
-			FName PinLabel = NAME_None; // Required to uniquely identify this binding if this data interface is connected to multiple pins.
+			FName Prefix = NAME_None;
 			FString BindingFunctionName = TEXT("");
 		};
 
@@ -1066,7 +1115,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			{
 				FInterfaceBinding& Binding = KernelWithBindings.InputDataBindings.Emplace_GetRef();
 				Binding.DataInterface = DataInterface;
-				Binding.PinLabel = InDataInterfaceIndex.Value;
+				Binding.Prefix = InDataInterfaceIndex.Value;
 				Binding.BindingFunctionName = Functions[FuncIndex].Name;
 				Binding.DataInterfaceBindingIndex = FuncIndex;
 			}
@@ -1082,19 +1131,19 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			{
 				FInterfaceBinding& Binding = KernelWithBindings.OutputDataBindings.Emplace_GetRef();
 				Binding.DataInterface = DataInterface;
-				Binding.PinLabel = InDataInterfaceIndex.Value;
+				Binding.Prefix = InDataInterfaceIndex.Value;
 				Binding.BindingFunctionName = Functions[FuncIndex].Name;
 				Binding.DataInterfaceBindingIndex = FuncIndex;
 			}
 		};
 
 		// Bind data interfaces.
-		for (const TPair<int, FName>& InputDataInterfaceIndex : InputDataInterfaceIndexAndPin)
+		for (const TPair<int, FName>& InputDataInterfaceIndex : InputDataInterfaceIndexAndPrefix)
 		{
 			SetupAllInputBindings(InputDataInterfaceIndex);
 		}
 
-		for (const TPair<int, FName>& OutputDataInterfaceIndex : OutputDataInterfaceIndexAndPin)
+		for (const TPair<int, FName>& OutputDataInterfaceIndex : OutputDataInterfaceIndexAndPrefix)
 		{
 			SetupAllOutputBindings(OutputDataInterfaceIndex);
 		}
@@ -1107,7 +1156,8 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			KernelSource->EntryPoint = TEXT("Main");
 			KernelSource->GroupSize = FIntVector(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
-			KernelSource->SetSource(Settings->GetCookedKernelSource(InOutComputeGraph->AttributeStaticTable));
+			// TODO: Instead of passing a half-baked compute graph into this virtual call, we should pass in a compilation context per compute graph.
+			KernelSource->SetSource(Settings->GetCookedKernelSource(InOutComputeGraph));
 
 			if (Settings->bDumpCookedHLSL)
 			{
@@ -1160,8 +1210,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 		{
 			TArray<FInterfaceBinding>& Bindings = bInEdgesAreInputs ? KernelWithBindings.InputDataBindings : KernelWithBindings.OutputDataBindings;
 
-			// Add all graph edges for bindings. This is somewhat odd but likely what we'll do vs the more finegrained interface
-			// definitions in optimus, but we need to see.
+			// Add all graph edges for bindings, which means include all functions that the data interfaces expose.
 			for (int BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
 			{
 				FInterfaceBinding& Binding = Bindings[BindingIndex];
@@ -1177,7 +1226,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				UComputeDataInterface* DataInterface = InOutComputeGraph->DataInterfaces[Edge.DataInterfaceIndex];
 				check(DataInterface);
 
-				if (Binding.PinLabel != NAME_None)
+				if (Binding.Prefix != NAME_None)
 				{
 					TArray<FShaderFunctionDefinition> DataInterfaceFunctions;
 					if (bInEdgesAreInputs)
@@ -1191,7 +1240,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 
 					Edge.BindingFunctionNameOverride = FString::Format(
 						TEXT("{0}_{1}"),
-						{ Binding.PinLabel.ToString(), DataInterfaceFunctions[Edge.DataInterfaceBindingIndex].Name }
+						{ Binding.Prefix.ToString(), DataInterfaceFunctions[Edge.DataInterfaceBindingIndex].Name }
 					);
 				}
 			}

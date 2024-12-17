@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGGrassMapUnpackerCS.h"
 #include "PCGSubsystem.h"
+#include "Compute/PCGComputeCommon.h"
 #include "Data/PCGLandscapeData.h"
 #include "Data/PCGTextureData.h"
 #include "Helpers/PCGHelpers.h"
@@ -473,18 +474,37 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 	// 5. Emit texture data objects.
 
-	for (UPCGTextureData* TextureData : Context->TextureDatas)
+	for (int DataIndex = 0; DataIndex < Context->GrassTypes.Num(); ++DataIndex)
 	{
+		check(Context->TextureDatas.IsValidIndex(DataIndex));
+		UPCGTextureData* TextureData = Context->TextureDatas[DataIndex];
+		check(TextureData);
+
 		if (!TextureData->IsSuccessfullyInitialized())
 		{
 			PCGE_LOG(Warning, LogOnly, LOCTEXT("TextureInitFailed", "Data could not be retrieved for this texture, initialization failed."));
 			continue;
 		}
 
-		Context->OutputData.TaggedData.Emplace_GetRef().Data = TextureData;
+		FPCGTaggedData& OutTaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
+		OutTaggedData.Data = TextureData;
+		
+		FString GrassTypeName = TEXT("");
 
-		// TODO: Tag data with grass type name, if we can get it.
-		// TODO: Also output attribute set for grass type varieties object paths?
+		if (ULandscapeGrassType* GrassType = Context->GrassTypes[DataIndex].Get())
+		{
+			GrassType->GetName(GrassTypeName);
+		}
+
+		if (!GrassTypeName.IsEmpty())
+		{
+			OutTaggedData.Tags.Add(PCGComputeHelpers::GetPrefixedDataLabel(GrassTypeName));
+		}
+		else
+		{
+			PCGE_LOG(Warning, LogOnly, LOCTEXT("MissingGrassName",
+				"Grass type name was missing, data could not be labeled. Make sure all GrassTypes in your landscape material have an asset associated."));
+		}
 	}
 
 	return true;

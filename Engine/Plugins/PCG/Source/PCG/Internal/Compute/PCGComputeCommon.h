@@ -82,6 +82,8 @@ namespace PCGComputeConstants
 	// Used to represent invalid/removed points. We use a value slightly less than max float,
 	// as not all platforms support float infinity in shaders.
 	constexpr float INVALID_DENSITY = 3.402823e+38f;
+
+	constexpr TCHAR DataLabelTagPrefix[] = { TEXT("PCG_DATA_LABEL") };
 }
 
 namespace PCGComputeHelpers
@@ -116,4 +118,10 @@ namespace PCGComputeHelpers
 
 	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex);
 	int32 GetMetadataAttributeIndexFromAttributeId(int32 InAttributeId);
+
+	/** Produces the data label prefixed with PCGComputeConstants::DataLabelTagPrefix. */
+	FString GetPrefixedDataLabel(const FString& InLabel);
+
+	/** Produces the data interface name of a data label resolver. */
+	FString GetDataLabelResolverName(FName InPinLabel);
 }

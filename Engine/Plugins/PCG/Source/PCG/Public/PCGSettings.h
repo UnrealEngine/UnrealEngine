@@ -514,7 +514,7 @@ public:
 	/** [EXPERIMENTAL] Produces the node specific portion of kernel shader source text, including the main entry point.
 	* Note: This API function is subject to change without deprecation.
 	*/
-	virtual FString GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const { return TEXT(""); }
+	virtual FString GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const { return TEXT(""); }
 
 	/** [EXPERIMENTAL] Get all the attributes read or written by this node for which we know the name and type statically. In cases that only the
 	* attribute name used by the node is known (example: user specifies SM Spawner instance data attributes by name only, not type), the attribute
@@ -559,6 +559,11 @@ public:
 	*/
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
 	virtual void CreateAdditionalOutputDataInterfaces(TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
+
+	/** [EXPERIMENTAL] Get any data labels that are used statically by this node.
+	* Note: This API function is subject to change without deprecation.
+	*/
+	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
 
 	/** [EXPERIMENTAL] Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing.
 	* Note: This API function is subject to change without deprecation.

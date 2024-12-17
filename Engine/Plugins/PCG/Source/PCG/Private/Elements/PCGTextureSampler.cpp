@@ -6,6 +6,7 @@
 #include "PCGContext.h"
 #include "PCGCrc.h"
 #include "PCGSubsystem.h"
+#include "Compute/PCGComputeCommon.h"
 #include "Data/PCGRenderTargetData.h"
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
@@ -174,9 +175,11 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
+	UTexture2DArray* TextureArray = Cast<UTexture2DArray>(Texture);
 	uint32 TextureArrayIndex = 0;
+	const bool bIsTextureArray = TextureArray != nullptr;
 
-	if (UTexture2DArray* TextureArray = Cast<UTexture2DArray>(Texture))
+	if (bIsTextureArray)
 	{
 #if WITH_EDITOR
 		const int32 ArraySize = TextureArray->SourceTextures.Num();
@@ -287,7 +290,12 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	check(BaseTextureData);
 
 	// Commit to adding texture data.
-	Context->OutputData.TaggedData.Emplace_GetRef().Data = BaseTextureData;
+	FPCGTaggedData& OutTaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
+	OutTaggedData.Data = BaseTextureData;
+
+	// Tag the data with a label (based on the asset name) in order to reference this texture data downstream via name rather than data index.
+	const FString DataLabel = bIsTextureArray ? FString::Format(TEXT("{0}_{1}"), { Settings->Texture.GetAssetName(), TextureArrayIndex }) : Settings->Texture.GetAssetName();
+	OutTaggedData.Tags.Add(PCGComputeHelpers::GetPrefixedDataLabel(DataLabel));
 
 	BaseTextureData->bUseDensitySourceChannel = Settings->bUseDensitySourceChannel;
 	BaseTextureData->ColorChannel = Settings->ColorChannel;

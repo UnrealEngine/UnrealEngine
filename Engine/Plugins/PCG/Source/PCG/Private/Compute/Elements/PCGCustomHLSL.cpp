@@ -648,6 +648,22 @@ bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
 {
 	return false;
 }
+
+void UPCGCustomHLSLSettings::GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const
+{
+	// Matches against {PinName}_AnyFunction('{DataLabel}'...
+	const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?'([a-zA-Z0-9_].*?)'"), { *InPinLabel.ToString() });
+	const FString Source = ShaderFunctions + TEXT("\n") + ShaderSource;
+
+	// First capture: Data label (supports a - z, A - Z, 0 - 9, and underscores).
+	constexpr int LabelCaptureGroup = 1;
+
+	FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), Source);
+	while (ModuleMatcher.FindNext())
+	{
+		OutDataLabels.AddUnique(ModuleMatcher.GetCaptureGroup(LabelCaptureGroup));
+	}
+}
 #endif //WITH_EDITOR
 
 const FPCGPinPropertiesGPU* UPCGCustomHLSLSettings::GetOutputPinPropertiesGPU(const FName& InPinLabel) const
@@ -665,6 +681,8 @@ void UPCGCustomHLSLSettings::UpdateDeclarations()
 	UpdateInputDeclarations();
 	UpdateOutputDeclarations();
 	UpdateHelperDeclarations();
+
+	// TODO: Should data labels be explained/exemplified in the declarations?
 }
 
 void UPCGCustomHLSLSettings::UpdateInputDeclarations()
@@ -1797,8 +1815,10 @@ bool UPCGCustomHLSLSettings::ProcessShaderSource(FString* InOutSource, FText* Ou
 	return true;
 }
 
-FString UPCGCustomHLSLSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
+FString UPCGCustomHLSLSettings::GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const
 {
+	check(InComputeGraph);
+
 	const FIntVector GroupSize(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
 	FString Source = ShaderSource;
@@ -1819,10 +1839,49 @@ FString UPCGCustomHLSLSettings::GetCookedKernelSource(const FPCGKernelAttributeT
 	for (const FPCGKernelAttributeKey& AttributeKey : KernelAttributeKeys)
 	{
 		const FString SourceDefinition = PCGHLSLElement::GetKernelAttributeKeyAsString(AttributeKey);
-		const FString AttributeIndexAsString = FString::FromInt(InAttributeStaticTable.GetAttributeId(AttributeKey));
+		const FString AttributeIndexAsString = FString::FromInt(InComputeGraph->GetAttributeStaticTable().GetAttributeId(AttributeKey));
 
 		Source.ReplaceInline(*SourceDefinition, *AttributeIndexAsString);
 		Functions.ReplaceInline(*SourceDefinition, *AttributeIndexAsString);
+	}
+
+	// We inject data IDs directly into the source. They will get remapped to data indices using a label resolver data interface.
+	if (const FPCGPinDataLabels* PinToDataLabels = InComputeGraph->GetDataLabelsStaticTable().Find(this))
+	{
+		for (const TPair<FName, FPCGDataLabels>& Pair : PinToDataLabels->PinToDataLabels)
+		{
+			const FName PinLabel = Pair.Key;
+			const TArray<FString>& DataLabels = Pair.Value.Labels;
+
+			for (int DataId = 0; DataId < DataLabels.Num(); ++DataId)
+			{
+				const FString& DataLabel = DataLabels[DataId];
+				const FString ReplacementStr = FString::Format(TEXT("{0}_GetDataIndexFromIdInternal(/*DataId=*/{1})"),
+					{ 
+						PCGComputeHelpers::GetDataLabelResolverName(PinLabel),
+						FString::FromInt(DataId)
+					});
+
+				// Matches against {PinName}_AnyFunction('{DataLabel}'...
+				// First capture group is the data label, so that we can find & replace it by index.
+				const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { *PinLabel.ToString(), DataLabel });
+
+				auto ReplaceDataLabels = [&Pattern, &ReplacementStr](FString& InOutSource)
+				{
+					FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), InOutSource);
+					while (ModuleMatcher.FindNext())
+					{
+						const int32 DataLabelCharIndexStart = ModuleMatcher.GetCaptureGroupBeginning(1);
+						const int32 DataLabelCharIndexEnd = ModuleMatcher.GetCaptureGroupEnding(1);
+
+						InOutSource = InOutSource.Left(DataLabelCharIndexStart) + ReplacementStr + InOutSource.RightChop(DataLabelCharIndexEnd);
+					}
+				};
+
+				ReplaceDataLabels(Source);
+				ReplaceDataLabels(Functions);
+			}
+		}
 	}
 
 	FString ShaderPathName = GetPathName();

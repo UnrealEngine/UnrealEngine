@@ -84,7 +84,7 @@ bool UPCGSkinnedMeshSpawnerSettings::IsKernelValid(FPCGContext* InContext, bool 
 	return true;
 }
 
-FString UPCGSkinnedMeshSpawnerSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
+FString UPCGSkinnedMeshSpawnerSettings::GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));

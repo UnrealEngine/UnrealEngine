@@ -374,4 +374,14 @@ namespace PCGComputeHelpers
 	{
 		return InAttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS ? (InAttributeId - PCGComputeConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;
 	}
+
+	FString GetPrefixedDataLabel(const FString& InLabel)
+	{
+		return FString::Format(TEXT("{0}:{1}"), { PCGComputeConstants::DataLabelTagPrefix, InLabel });
+	}
+
+	FString GetDataLabelResolverName(FName InPinLabel)
+	{
+		return FString::Format(TEXT("{0}_DataResolver"), { *InPinLabel.ToString() });
+	}
 }

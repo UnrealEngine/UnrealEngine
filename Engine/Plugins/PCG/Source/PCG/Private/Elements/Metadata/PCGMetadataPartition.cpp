@@ -130,7 +130,7 @@ bool UPCGMetadataPartitionSettings::IsKernelValid(FPCGContext* InContext, bool b
 	return true;
 }
 
-FString UPCGMetadataPartitionSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
+FString UPCGMetadataPartitionSettings::GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(PCGMetadataPartitionSettings::TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));

@@ -27,7 +27,7 @@ FText UPCGCopyPointsSettings::GetNodeTooltipText() const
 }
 #endif
 
-FString UPCGCopyPointsSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
+FString UPCGCopyPointsSettings::GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
