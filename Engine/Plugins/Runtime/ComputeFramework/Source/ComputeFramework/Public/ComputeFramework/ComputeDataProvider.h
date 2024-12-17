@@ -10,6 +10,7 @@
 class FComputeDataProviderRenderProxy;
 struct FComputeKernelPermutationVector;
 class FRDGBuilder;
+class FRDGExternalAccessQueue;
 
 /**
  * Compute Framework Data Provider.
@@ -78,7 +79,9 @@ public:
 	/** Setup needed to allocate resources. */
 	struct FAllocationData
 	{
-		int32 NumGraphKernels;
+		int32 NumGraphKernels = 0;
+		/** Queue for AllocateResources() to add any resources that need to be externally (non-RDG) managed at the end of compute graph execution. */
+		FRDGExternalAccessQueue& ExternalAccessQueue;
 	};
 
 	// todo: Fix up derived classes to implement new AllocateResources().

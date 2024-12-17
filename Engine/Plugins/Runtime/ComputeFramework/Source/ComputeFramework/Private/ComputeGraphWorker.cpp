@@ -112,6 +112,8 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 	SubmitDescs.Reset();
 	Shaders.Reset();
 
+	FRDGExternalAccessQueue ExternalAccessQueue;
+
 	TArray<FGraphInvocation> const& GraphInvocations = *FoundGraphInvocations;
 	for (int32 GraphIndex = 0; GraphIndex < GraphInvocations.Num(); ++GraphIndex)
 	{
@@ -208,7 +210,7 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 		}
 
 		// Allocate RDG resources for all the data providers in the graph.
-		FComputeDataProviderRenderProxy::FAllocationData AllocationData { NumKernels };
+		FComputeDataProviderRenderProxy::FAllocationData AllocationData { NumKernels, ExternalAccessQueue };
 		for (int32 DataProviderIndex = 0; DataProviderIndex < GraphInvocation.DataProviderRenderProxies.Num(); ++DataProviderIndex)
 		{
 			FComputeDataProviderRenderProxy* DataProvider = GraphInvocation.DataProviderRenderProxies[DataProviderIndex];
@@ -350,6 +352,8 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 			}
 		}
 	}
+
+	ExternalAccessQueue.Submit(GraphBuilder);
 
 	// Release any graph resources at the end of graph execution.
 	GraphBuilder.AddPostExecuteCallback(
