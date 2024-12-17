@@ -381,6 +381,9 @@ class TFuture
 	template <typename>
 	friend class TPromise;
 
+	template <typename>
+	friend class TFutureBase;
+
 	using BaseType = TFutureBase<UE::Core::Private::TInternalFutureState_T<ResultType>>;
 
 public:
