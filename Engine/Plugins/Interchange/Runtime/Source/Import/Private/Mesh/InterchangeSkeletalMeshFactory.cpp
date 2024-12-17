@@ -2227,6 +2227,13 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 	SkeletalMeshFactoryNode->SetCustomReferenceObject(FSoftObjectPath(SkeletalMesh));
 
 	ImportAssetResult.ImportedObject = SkeletalMesh;
+
+	//Release the promise so we unlock the skeletalmesh properties
+	if (SkeletalMeshLockPropertiesEvent)
+	{
+		SkeletalMeshLockPropertiesEvent->Trigger();
+		SkeletalMeshLockPropertiesEvent = nullptr;
+	}
 #endif
 
 	return ImportAssetResult;
@@ -2254,12 +2261,6 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 	{
 		//We must call the Update of the asset source file in the main thread because UAssetImportData::Update execute some delegate we do not control
 		USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(Arguments.ImportedObject);
-		//Release the promise so we unlock the skeletalmesh properties
-		if (SkeletalMeshLockPropertiesEvent)
-		{
-			SkeletalMeshLockPropertiesEvent->Trigger();
-			SkeletalMeshLockPropertiesEvent = nullptr;
-		}
 
 		UAssetImportData* ImportDataPtr = SkeletalMesh->GetAssetImportData();
 		UE::Interchange::FFactoryCommon::FUpdateImportAssetDataParameters UpdateImportAssetDataParameters(SkeletalMesh
