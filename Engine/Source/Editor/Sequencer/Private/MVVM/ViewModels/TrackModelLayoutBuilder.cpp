@@ -158,10 +158,12 @@ void FTrackModelLayoutBuilder::RefreshLayout(TSharedPtr<FSectionModel> InSection
 	if (UMovieSceneSection* SectionObject = InSection->GetSection())
 	{
 		InSection->SetLayoutChannelProxy(SectionObject->GetChannelProxy().AsWeak());
+		InSection->SetLayoutRowIndex(SectionObject->GetRowIndex());
 	}
 	else
 	{
 		InSection->SetLayoutChannelProxy(nullptr);
+		InSection->SetLayoutRowIndex(-1);
 	}
 
 	// Reset everything

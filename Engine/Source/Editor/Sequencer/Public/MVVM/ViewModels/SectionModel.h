@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Channels/MovieSceneChannelHandle.h"
+#include "MovieSceneSection.h"
 #include "MVVM/ViewModels/ViewModel.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "MVVM/Extensions/ILayerBarExtension.h"
@@ -94,13 +95,19 @@ public:
 	/** Returns whether this section model needs to be rebuilt, ie. the channel proxy is no longer valid */
 	bool NeedsLayout() const
 	{
-		return !PreviousLayoutChannelProxy.Pin().IsValid();
+		return !PreviousLayoutChannelProxy.Pin().IsValid() || (GetSection() && GetSection()->GetRowIndex() != PreviousLayoutRowIndex);
 	}
 
 	/** Set the channel proxy that was most recently used to layout this section model */
 	void SetLayoutChannelProxy(TWeakPtr<FMovieSceneChannelProxy> InPreviousLayoutChannelProxy)
 	{
 		PreviousLayoutChannelProxy = InPreviousLayoutChannelProxy;
+	}
+
+	/** Set the row index that was most recently used to layout this section model */
+	void SetLayoutRowIndex(int32 InRowIndex)
+	{
+		PreviousLayoutRowIndex = InRowIndex;
 	}
 
 public:
@@ -154,6 +161,7 @@ private:
 	TRange<FFrameNumber> LayerBarRange;
 
 	TWeakPtr<FMovieSceneChannelProxy> PreviousLayoutChannelProxy;
+	int32 PreviousLayoutRowIndex = -1;
 };
 
 struct FOverlappingSections
