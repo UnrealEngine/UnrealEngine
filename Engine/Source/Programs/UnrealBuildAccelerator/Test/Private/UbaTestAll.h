@@ -20,6 +20,14 @@
 namespace uba
 {
 
+#if 0
+	#define UBA_TEST_EXTRA \
+		UBA_TEST(TestSharedReservedMemory)
+#else
+	#define UBA_TEST_EXTRA
+#endif
+
+
 #define UBA_ALLPLATFORM_TESTS \
 		UBA_TEST(TestTime) \
 		UBA_TEST(TestEvents) \
@@ -47,7 +55,7 @@ namespace uba
 		UBA_TEST(TestRootPaths) \
 		UBA_TEST(TestRegisterChanges) \
 		UBA_TEST(TestRegisterChangesRemote) \
-
+		UBA_TEST_EXTRA \
 
 #define UBA_POSIX_TESTS \
 		UBA_TEST(TestDetouredClang) \

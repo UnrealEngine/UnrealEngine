@@ -543,4 +543,34 @@ namespace uba
 	{
 		return RunRemote(logger, testRootDir, CheckAttributes);
 	}
+
+	bool TestSharedReservedMemory(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
+			{
+				StringBuffer<MaxPath> testApp;
+				GetTestAppPath(logger, testApp);
+
+				ProcessStartInfo processInfo;
+				processInfo.application = testApp.data;
+				processInfo.workingDir = workingDir;
+				processInfo.arguments = L"-sleep=100000";
+				Vector<ProcessHandle> processes;
+
+				for (u32 i=0; i!=128; ++i)
+					processes.push_back(runProcess(processInfo));
+
+				for (auto& process : processes)
+				{
+					if (!process.WaitForExit(100000))
+						return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
+					u32 exitCode = process.GetExitCode();
+					if (exitCode != 0)
+						return false;
+				}
+
+				return true;
+			});
+	}
+
 }
