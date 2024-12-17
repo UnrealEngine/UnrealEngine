@@ -6,6 +6,7 @@
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
 #include "Editor/WidgetCompilerLog.h"
+#include "EnhancedInputSubsystems.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "InputAction.h"
@@ -45,7 +46,11 @@ void UCommonBoundActionBar::OnWidgetRebuilt()
 	{
 		if (GameInstance->GetGameViewportClient())
 		{
+			GameInstance->GetGameViewportClient()->OnPlayerAdded().RemoveAll(this);
+			GameInstance->GetGameViewportClient()->OnPlayerRemoved().RemoveAll(this);
+
 			GameInstance->GetGameViewportClient()->OnPlayerAdded().AddUObject(this, &UCommonBoundActionBar::HandlePlayerAdded);
+			GameInstance->GetGameViewportClient()->OnPlayerRemoved().AddUObject(this, &UCommonBoundActionBar::HandlePlayerRemoved);
 		}
 
 		for (const ULocalPlayer* LocalPlayer : GameInstance->GetLocalPlayers())
@@ -105,16 +110,26 @@ void UCommonBoundActionBar::HandleBoundActionsUpdated(bool bFromOwningPlayer)
 {
 	if (bFromOwningPlayer || !bDisplayOwningPlayerActionsOnly)
 	{
-		if (!bIsRefreshQueued)
-		{
-			bIsRefreshQueued = true;
+		UpdateDisplay();
+	}
+}
 
-			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float InDelta)
+void UCommonBoundActionBar::HandleInputMappingsRebuiltUpdated()
+{
+	UpdateDisplay();
+}
+
+void UCommonBoundActionBar::UpdateDisplay()
+{
+	if (!bIsRefreshQueued)
+	{
+		bIsRefreshQueued = true;
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float InDelta)
 			{
 				HandleDeferredDisplayUpdate();
 				return false;
 			}));
-		}
 	}
 }
 
@@ -336,6 +351,12 @@ void UCommonBoundActionBar::HandlePlayerAdded(int32 PlayerIdx)
 	HandleBoundActionsUpdated(NewPlayer == GetOwningLocalPlayer());
 }
 
+void UCommonBoundActionBar::HandlePlayerRemoved(int32 PlayerIdx)
+{
+	const ULocalPlayer* RemovedPlayer = GetGameInstance()->GetLocalPlayerByIndex(PlayerIdx);
+	HandleBoundActionsUpdated(RemovedPlayer == GetOwningLocalPlayer());
+}
+
 void UCommonBoundActionBar::HandledInputTypeUpdated(ECommonInputType InputType)
 {
 	if (!bIsRefreshQueued)
@@ -367,6 +388,19 @@ void UCommonBoundActionBar::MonitorPlayerActions(const ULocalPlayer* NewPlayer)
 	if (UCommonInputSubsystem* InputSubsystem = UCommonInputSubsystem::Get(NewPlayer))
 	{
 		InputSubsystem->OnInputMethodChangedNative.AddUObject(this, &UCommonBoundActionBar::HandledInputTypeUpdated);
+	}
+
+	if (CommonUI::IsEnhancedInputSupportEnabled())
+	{
+		// need to check the owning player here rather than the in the callback because the dynamic delegates can't have extra params. So just don't subscribe if not needed
+		const bool bFromOwningPlayer = NewPlayer == GetOwningLocalPlayer();
+		if (bFromOwningPlayer || !bDisplayOwningPlayerActionsOnly)
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(NewPlayer))
+			{
+				EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &UCommonBoundActionBar::HandleInputMappingsRebuiltUpdated);
+			}
+		}
 	}
 }
 

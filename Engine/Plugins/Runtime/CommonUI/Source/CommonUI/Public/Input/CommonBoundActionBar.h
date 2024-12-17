@@ -48,8 +48,12 @@ protected:
 private:
 	void HandledInputTypeUpdated(ECommonInputType InputType);
 	void HandleBoundActionsUpdated(bool bFromOwningPlayer);
+	UFUNCTION()
+	void HandleInputMappingsRebuiltUpdated();
+	void UpdateDisplay();
 	void HandleDeferredDisplayUpdate();
 	void HandlePlayerAdded(int32 PlayerIdx);
+	void HandlePlayerRemoved(int32 PlayerIdx);
 	
 	void MonitorPlayerActions(const ULocalPlayer* NewPlayer);
 
