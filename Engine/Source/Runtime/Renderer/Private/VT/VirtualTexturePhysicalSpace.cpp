@@ -175,23 +175,19 @@ void FVirtualTexturePhysicalSpace::InitRHI(FRHICommandListBase& RHICmdList)
 		FRHITexture* TextureRHI = PooledRenderTarget[Layer]->GetRHI();
 
 		// Create sRGB and non-sRGB shader resource views into the physical texture
-		FRHITextureSRVCreateInfo SRVCreateInfo;
-		SRVCreateInfo.Format = FormatSRV;
-		SRVCreateInfo.SRGBOverride = SRGBO_ForceDisable;
 		TextureSRV[Layer] = RHICmdList.CreateShaderResourceView(
 			TextureRHI,
 			FRHIViewDesc::CreateTextureSRV()
 				.SetDimensionFromTexture(TextureRHI)
-				.SetFormat(SRVCreateInfo.Format)
-				.SetDisableSRGB(SRVCreateInfo.SRGBOverride == SRGBO_ForceDisable));
+				.SetFormat(FormatSRV)
+				.SetDisableSRGB(true));
 
-		SRVCreateInfo.SRGBOverride = SRGBO_Default;
 		TextureSRV_SRGB[Layer] = RHICmdList.CreateShaderResourceView(
 			TextureRHI,
 			FRHIViewDesc::CreateTextureSRV()
 				.SetDimensionFromTexture(TextureRHI)
-				.SetFormat(SRVCreateInfo.Format)
-				.SetDisableSRGB(SRVCreateInfo.SRGBOverride == SRGBO_ForceDisable));
+				.SetFormat(FormatSRV)
+				.SetDisableSRGB(false));
 	}
 
 	INC_MEMORY_STAT_BY(STAT_TotalPhysicalMemory, GetSizeInBytes());

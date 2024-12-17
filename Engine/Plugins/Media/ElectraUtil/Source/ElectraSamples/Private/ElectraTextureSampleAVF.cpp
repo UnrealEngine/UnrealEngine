@@ -258,13 +258,13 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(
 							YTex, 
 							FRHIViewDesc::CreateTextureSRV()
-								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetDimensionFromTexture(YTex)
 								.SetMipRange(0, 1)
 								.SetFormat(PF_G8));
 						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(
 							UVTex, 
 							FRHIViewDesc::CreateTextureSRV()
-								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetDimensionFromTexture(UVTex)
 								.SetMipRange(0, 1)
 								.SetFormat(PF_R8G8));
 
@@ -285,13 +285,13 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef & InDstTexture, CV
 						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(
 							YTex, 
 							FRHIViewDesc::CreateTextureSRV()
-								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetDimensionFromTexture(YTex)
 								.SetMipRange(0, 1)
 								.SetFormat(PF_G16));
 						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(
 							UVTex, 
 							FRHIViewDesc::CreateTextureSRV()
-								.SetDimensionFromTexture(GetTextureInternal(0))
+								.SetDimensionFromTexture(UVTex)
 								.SetMipRange(0, 1)
 								.SetFormat(PF_G16R16));
 						
