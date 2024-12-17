@@ -40,54 +40,26 @@ struct FFileIoStoreContainerFilePartition
 	std::atomic<int32> StartedReadRequestsCount = 0;
 };
 
-class FFileIoStoreBlockSignatures
+struct FFileIoStoreBlockSignatureTable
 {
-	static constexpr uint32 MinBlockSize = 4;
+	TArray<FSHAHash> Hashes;
 
-public:
-	bool IsValidBlockSignature(const FSHAHash& Signature, uint32 BlockIndex, FSHAHash& OutExpectedSignature) const
+	void AddRef()
 	{
-		const uint32 Offset = BlockIndex * BlockSize;
-		ensure(Data.IsValid() && Offset <= DataSize - BlockSize);
+		++RefCount;
+	}
 
-		if (FMemory::Memcmp(Data.Get() + Offset, &Signature, BlockSize) != 0)
+	void Release()
+	{
+		if (--RefCount == 0)
 		{
-			FMemory::Memcpy(&OutExpectedSignature, Data.Get() + Offset, BlockSize);
-			return false;
+			delete this;
 		}
-
-		return true;
-	}
-
-	bool IsValidBlockSignature(const FSHAHash& Signature, uint32 BlockIndex) const
-	{
-		FSHAHash Tmp;
-		return IsValidBlockSignature(Signature, BlockIndex, Tmp);
-	}
-
-	uint32 GetAllocatedSize() const { return DataSize; }
-
-	static TSharedPtr<FFileIoStoreBlockSignatures, ESPMode::ThreadSafe> Create(TConstArrayView<FSHAHash> BlockSignatures, uint32 BlockSize);
-
-	static uint32 GetValidSignatureBlockSize(uint32 BlockSize)
-	{
-		BlockSize += BlockSize % 2;
-		return FMath::Max(MinBlockSize, FMath::Min(BlockSize, static_cast<uint32>(sizeof(FSHAHash))));
 	}
 
 private:
-	FFileIoStoreBlockSignatures(TUniquePtr<uint8[]>&& InData, uint32 InDataSize, uint32 InBlockSize)
-		: Data(MoveTemp(InData))
-		, DataSize(InDataSize)
-		, BlockSize(InBlockSize)
-	{ }
-
-	TUniquePtr<uint8[]> Data;
-	uint32				DataSize = 0;
-	uint32				BlockSize = 0;
+	std::atomic<int64> RefCount = 0;
 };
-
-using FSharedBlockSignatures = TSharedPtr<FFileIoStoreBlockSignatures, ESPMode::ThreadSafe>;
 
 struct FFileIoStoreContainerFile
 {
@@ -106,7 +78,7 @@ struct FFileIoStoreContainerFile
 	FGuid EncryptionKeyGuid;
 	FAES::FAESKey EncryptionKey;
 	EIoContainerFlags ContainerFlags;
-	FSharedBlockSignatures BlockSignatures;
+	TRefCountPtr<FFileIoStoreBlockSignatureTable> BlockSignatureTable;
 	TArray<FFileIoStoreContainerFilePartition> Partitions;
 	uint32 ContainerInstanceId = 0;
 
@@ -172,7 +144,8 @@ struct FFileIoStoreCompressedBlock
 	FFileIoStoreCompressionContext* CompressionContext = nullptr;
 	uint8* CompressedDataBuffer = nullptr;
 	FAES::FAESKey EncryptionKey;
-	FSharedBlockSignatures BlockSignatures;
+	TRefCountPtr<FFileIoStoreBlockSignatureTable> BlockSignatureTable;
+	const FSHAHash* SignatureHash = nullptr;
 	bool bFailed = false;
 	bool bCancelled = false;
 };
