@@ -274,6 +274,7 @@ namespace uba
 	bool MapViewCommit(void* address, u64 size)
 	{
 #if PLATFORM_WINDOWS
+		ExtendedTimerScope ts(KernelStats::GetCurrent().virtualAlloc);
 		return ::VirtualAlloc(address, size, MEM_COMMIT, PAGE_READWRITE);
 #else
 		return true;

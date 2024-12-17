@@ -684,6 +684,7 @@ namespace uba
 					breadcrumbs = reader.ReadLongString();
 			}
 
+			process.isReuse = true;
 			process.exitCode = 0u;
 			process.stop = time;
 			process.bitmapDirty = true;

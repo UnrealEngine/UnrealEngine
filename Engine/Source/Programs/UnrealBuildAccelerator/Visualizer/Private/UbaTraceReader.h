@@ -27,6 +27,7 @@ namespace uba
 			bool bitmapDirty = true;
 			bool cacheFetch = false;
 			bool isRemote = false;
+			bool isReuse = false;
 			u64 createFilesTime = 0;
 			u64 writeFilesTime = 0;
 			Vector<u8> stats;
