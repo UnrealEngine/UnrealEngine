@@ -334,6 +334,7 @@ void FMassProcessingPhaseManager::Start(const TSharedRef<FMassEntityManager>& In
 		{
 			for (const FMassProcessingPhase& Phase : SharedThis->ProcessingPhases)
 			{
+				OutProcessors.Add(Phase.DebugGetPhaseProcessor());
 				OutProcessors.Append(Phase.DebugGetPhaseProcessor()->GetChildProcessorsView());
 			}
 		}
