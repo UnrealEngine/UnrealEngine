@@ -151,6 +151,7 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 
 	if (const UInstancedStaticMeshComponent* ISMTemplate = Cast<UInstancedStaticMeshComponent>(Template))
 	{
+		InstanceMinDrawDistance = ISMTemplate->InstanceMinDrawDistance;
 		InstanceStartCullDistance = ISMTemplate->InstanceStartCullDistance;
 		InstanceEndCullDistance = ISMTemplate->InstanceEndCullDistance;
 		bUseGpuLodSelection = ISMTemplate->bUseGpuLodSelection;
@@ -231,6 +232,7 @@ bool FISMComponentDescriptorBase::operator==(const FISMComponentDescriptorBase& 
 	RayTracingGroupCullingPriority == Other.RayTracingGroupCullingPriority &&
 	bHasCustomNavigableGeometry == Other.bHasCustomNavigableGeometry &&
 	CustomDepthStencilWriteMask == Other.CustomDepthStencilWriteMask &&
+	InstanceMinDrawDistance == Other.InstanceMinDrawDistance &&
 	InstanceStartCullDistance == Other.InstanceStartCullDistance &&
 	InstanceEndCullDistance == Other.InstanceEndCullDistance &&
 	VirtualTextureCullMips == Other.VirtualTextureCullMips &&
@@ -363,6 +365,7 @@ void FISMComponentDescriptorBase::InitComponent(UInstancedStaticMeshComponent* I
 	ISMComponent->bHasCustomNavigableGeometry = bHasCustomNavigableGeometry;
 	ISMComponent->CustomDepthStencilWriteMask = CustomDepthStencilWriteMask;
 	ISMComponent->BodyInstance.CopyBodyInstancePropertiesFrom(&BodyInstance);
+	ISMComponent->InstanceMinDrawDistance = InstanceMinDrawDistance;
 	ISMComponent->InstanceStartCullDistance = InstanceStartCullDistance;
 	ISMComponent->InstanceEndCullDistance = InstanceEndCullDistance;
 	ISMComponent->VirtualTextureCullMips = VirtualTextureCullMips;

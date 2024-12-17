@@ -934,6 +934,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FInstancedSt
 	}
 #endif
 
+	MinDrawDistance = InProxyDesc.InstanceMinDrawDistance;
 	EndCullDistance = InProxyDesc.InstanceEndCullDistance;
 }
 
@@ -1600,7 +1601,7 @@ bool FSceneProxy::GetInstanceDrawDistanceMinMax(FVector2f& OutDistanceMinMax) co
 {
 	if (EndCullDistance > 0)
 	{
-		OutDistanceMinMax = FVector2f(0.0f, float(EndCullDistance));
+		OutDistanceMinMax = FVector2f(float(MinDrawDistance), float(EndCullDistance));
 		return true;
 	}
 	else

@@ -222,6 +222,7 @@ struct FInstancingUserData
 	class FInstancedStaticMeshRenderData* RenderData;
 	class FStaticMeshRenderData* MeshRenderData;
 
+	int32 MinDrawDistance;
 	int32 StartCullDistance;
 	int32 EndCullDistance;
 

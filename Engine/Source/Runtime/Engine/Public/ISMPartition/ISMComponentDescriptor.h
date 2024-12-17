@@ -82,7 +82,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	FBodyInstance BodyInstance;
-		
+	
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 InstanceMinDrawDistance;
+
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	int32 InstanceStartCullDistance;
 

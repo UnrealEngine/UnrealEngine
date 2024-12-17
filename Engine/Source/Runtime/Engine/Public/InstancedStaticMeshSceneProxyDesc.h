@@ -22,6 +22,7 @@ struct FInstancedStaticMeshSceneProxyDesc : public FStaticMeshSceneProxyDesc
 	bool bHasSelectedInstances = false;
 #endif
 
+	int32 InstanceMinDrawDistance = 0;
 	int32 InstanceStartCullDistance = 0;
 	int32 InstanceEndCullDistance = 0;
 	float InstanceLODDistanceScale = 1.0f;

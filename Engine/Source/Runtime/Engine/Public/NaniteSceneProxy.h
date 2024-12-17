@@ -553,6 +553,7 @@ protected:
 	FTextureResource* MeshPaintTextureResource = nullptr;
 	FUintVector2 MeshPaintTextureDescriptor = FUintVector2(0, 0);
 
+	uint32 MinDrawDistance = 0;
 	uint32 EndCullDistance = 0;
 
 	/** Minimum LOD index to use.  Clamped to valid range [0, NumLODs - 1]. */

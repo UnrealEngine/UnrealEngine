@@ -12,8 +12,7 @@
 
 FPrimitiveUniformShaderParametersBuilder& FPrimitiveUniformShaderParametersBuilder::InstanceDrawDistance(FVector2f DistanceMinMax)
 {
-	// Only scale the far distance by scalability parameters
-	DistanceMinMax.Y *= GetCachedScalabilityCVars().ViewDistanceScale;
+	DistanceMinMax *= GetCachedScalabilityCVars().ViewDistanceScale;
 	Parameters.InstanceDrawDistanceMinMaxSquared = FMath::Square(DistanceMinMax);
 	bHasInstanceDrawDistanceCull = true;
 	return *this;

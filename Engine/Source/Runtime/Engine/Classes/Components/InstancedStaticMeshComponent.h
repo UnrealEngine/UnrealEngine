@@ -145,6 +145,10 @@ class UInstancedStaticMeshComponent : public UStaticMeshComponent, public ISMIns
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
 	float InstanceLODDistanceScale = 1.f;
 
+	/** Distance from camera at which each instance begins to draw. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Culling)
+	int32 InstanceMinDrawDistance;
+
 	/** Distance from camera at which each instance begins to fade out. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Culling)
 	int32 InstanceStartCullDistance;

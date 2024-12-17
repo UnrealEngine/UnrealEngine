@@ -1318,7 +1318,8 @@ void FInstancedStaticMeshSceneProxyDesc::InitializeFromInstancedStaticMeshCompon
 	bHasSelectedInstances = InComponent->SelectedInstances.Find(true) != INDEX_NONE;
 #endif
 
-	InstanceStartCullDistance = InComponent->InstanceStartCullDistance ;
+	InstanceMinDrawDistance = InComponent->InstanceMinDrawDistance;
+	InstanceStartCullDistance = InComponent->InstanceStartCullDistance;
 	InstanceEndCullDistance = InComponent->InstanceEndCullDistance;
 	InstanceLODDistanceScale = InComponent->InstanceLODDistanceScale;
 	bUseGpuLodSelection = InComponent->bUseGpuLodSelection;
@@ -1398,6 +1399,7 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 
 	// Copy the parameters for LOD - all instances
 	UserData_AllInstances.MeshRenderData = InProxyDesc.GetStaticMesh()->GetRenderData();
+	UserData_AllInstances.MinDrawDistance = InProxyDesc.InstanceMinDrawDistance;
 	UserData_AllInstances.StartCullDistance = InProxyDesc.InstanceStartCullDistance;
 	UserData_AllInstances.EndCullDistance = InProxyDesc.InstanceEndCullDistance;
 	UserData_AllInstances.LODDistanceScale = 1.0f;
@@ -1574,7 +1576,7 @@ bool FInstancedStaticMeshSceneProxy::GetInstanceDrawDistanceMinMax(FVector2f& Ou
 {
 	if (UserData_AllInstances.EndCullDistance > 0)
 	{
-		OutDistanceMinMax = FVector2f(0.0f, float(UserData_AllInstances.EndCullDistance));
+		OutDistanceMinMax = FVector2f(float(UserData_AllInstances.MinDrawDistance), float(UserData_AllInstances.EndCullDistance));
 		return true;
 	}
 	else
@@ -1754,7 +1756,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 
 		OutDistanceToInstanceCenter = float(VToInstanceCenter.Size());
 		OutInstanceRadius = float(InstanceWorldBounds.SphereRadius);
-		OutDistanceToInstanceStart = (OutDistanceToInstanceCenter - OutInstanceRadius);
+		OutDistanceToInstanceStart = FMath::Abs(OutDistanceToInstanceCenter - OutInstanceRadius);
 	};
 
 	if (CVarRayTracingRenderInstancesCulling.GetValueOnRenderThread() > 0)
@@ -1762,16 +1764,20 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 		// whether to use angular culling instead of distance, angle is halved as it is compared against the projection of the radius rather than the diameter
 		const float CullAngle = FMath::Min(CVarRayTracingInstancesCullAngle.GetValueOnRenderThread(), 179.9f) * 0.5f;
 
-		if (CullAngle < 0.0f)
+		const float UserNearCullDistance = UserData_AllInstances.MinDrawDistance;
+		const float UserFarCullDistance = UserData_AllInstances.EndCullDistance;
+		if (CullAngle < 0.0f || UserFarCullDistance > 0.0f)
 		{
 			//
 			//  Distance based culling
 			//    Check nodes for being within minimum distances
 			//
-			const float BVHCullRadius = CVarRayTracingInstancesCullClusterRadius.GetValueOnRenderThread();
+			const float Inf = std::numeric_limits<float>::infinity();
+
+			const float BVHFarCullRadius = FMath::Min(UserFarCullDistance > 0 ? UserFarCullDistance : Inf, CVarRayTracingInstancesCullClusterRadius.GetValueOnRenderThread());
 			const float BVHLowScaleThreshold = CVarRayTracingInstancesLowScaleThreshold.GetValueOnRenderThread();
 			const float BVHLowScaleRadius = CVarRayTracingInstancesLowScaleCullRadius.GetValueOnRenderThread();
-			const bool ApplyGeneralCulling = BVHCullRadius > 0.0f;
+			const bool ApplyGeneralCulling = BVHFarCullRadius > 0.0f;
 			const bool ApplyLowScaleCulling = BVHLowScaleThreshold > 0.0f && BVHLowScaleRadius > 0.0f;
 
 			for (uint32 InstanceIndex = 0; InstanceIndex < InstanceCount; InstanceIndex++)
@@ -1780,7 +1786,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 				GetDistanceToInstance(InstanceIndex, InstanceRadius, DistanceToInstanceCenter, DistanceToInstanceStart);
 
 				// Cull instance based on distance
-				if (DistanceToInstanceStart > BVHCullRadius && ApplyGeneralCulling)
+				if ((DistanceToInstanceStart < UserNearCullDistance || DistanceToInstanceStart >= BVHFarCullRadius) && ApplyGeneralCulling)
 					continue;
 
 				// Special culling for small scale objects
