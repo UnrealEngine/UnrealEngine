@@ -1001,6 +1001,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	const bool bUseFarField = LumenReflections::UseFarField(*View.Family);
 	const float NearFieldMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 
+	ReflectionTracingParameters.ReflectionTracingViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, ReflectionTracingParameters.ReflectionDownsampleFactor);
 	ReflectionTracingParameters.ReflectionTracingViewSize = ViewSize;
 	ReflectionTracingParameters.ReflectionTracingBufferSize = BufferSize;
 	ReflectionTracingParameters.ReflectionTracingBufferInvSize = FVector2f(1.0f) / BufferSize;
@@ -1470,6 +1471,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	const bool bUseFarField = LumenReflections::UseFarField(*View.Family);
 	const float NearFieldMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 
+	ReflectionTracingParameters.ReflectionTracingViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, ReflectionTracingParameters.ReflectionDownsampleFactor);
 	ReflectionTracingParameters.ReflectionTracingViewSize = ViewSize;
 	ReflectionTracingParameters.ReflectionTracingBufferSize = BufferSize;
 	ReflectionTracingParameters.ReflectionTracingBufferInvSize = FVector2f(1.0f) / BufferSize;

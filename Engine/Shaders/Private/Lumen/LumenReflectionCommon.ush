@@ -16,7 +16,6 @@
 
 #define FLOAT_32_MAX float(+3.402823466e+38f)
 
-uint2 ReflectionTracingViewSize;
 uint2 ReflectionTracingBufferSize;
 
 // Downsample factor from full res to tracing res
@@ -66,7 +65,7 @@ float2 GetScreenTileJitter()
 
 float2 GetScreenUVFromReflectionTracingCoord(uint2 ReflectionTracingCoord)
 {
-	float2 ScreenCoord = ReflectionTracingCoord * ReflectionDownsampleFactor + View.ViewRectMin.xy + GetScreenTileJitter() + 0.5f;
+	float2 ScreenCoord = ReflectionTracingCoord * ReflectionDownsampleFactor + GetScreenTileJitter() + 0.5f;
 	// ScreenUV can be outside of valid viewport, since viewport is downsampled with DivideAndRoundUp
 	ScreenCoord = min(ScreenCoord, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f);
 	return ScreenCoord * View.BufferSizeAndInvSize.zw;
@@ -168,30 +167,33 @@ uint2 GetReflectionClearScreenCoord(uint TileIndex, uint2 ThreadIndex, inout FRe
 {
 	OutTileData = UnpackTileData(ReflectionClearTileData[TileIndex]);
 	uint2 TileOffset = OutTileData.Coord;
-	return TileOffset * REFLECTION_THREADGROUP_SIZE_2D + ThreadIndex;
+	return TileOffset * REFLECTION_THREADGROUP_SIZE_2D + ThreadIndex + View.ViewRectMin.xy;
 }
 
 uint2 GetReflectionResolveScreenCoord(uint TileIndex, uint2 ThreadIndex, inout FReflectionTileData OutTileData)
 {
 	OutTileData = UnpackTileData(ReflectionResolveTileData[TileIndex]);
 	uint2 TileOffset = OutTileData.Coord;
-	return TileOffset * REFLECTION_THREADGROUP_SIZE_2D + ThreadIndex;
+	return TileOffset * REFLECTION_THREADGROUP_SIZE_2D + ThreadIndex + View.ViewRectMin.xy;
 }
 
 Buffer<uint> ReflectionTracingTileData;
+
+uint2 ReflectionTracingViewMin;
+uint2 ReflectionTracingViewSize;
 
 uint3 GetReflectionTracingScreenCoord(uint TileIndex, uint ThreadIndex, inout FReflectionTileData OutTileData)
 {
 	OutTileData = UnpackTileData(ReflectionTracingTileData[TileIndex]);
 	uint2 TileOffset = OutTileData.Coord;
-	return uint3(TileOffset * REFLECTION_THREADGROUP_SIZE_2D + uint2(ThreadIndex % REFLECTION_THREADGROUP_SIZE_2D, ThreadIndex / REFLECTION_THREADGROUP_SIZE_2D), OutTileData.ClosureIndex);
+	return uint3(TileOffset * REFLECTION_THREADGROUP_SIZE_2D + uint2(ThreadIndex % REFLECTION_THREADGROUP_SIZE_2D, ThreadIndex / REFLECTION_THREADGROUP_SIZE_2D) + ReflectionTracingViewMin, OutTileData.ClosureIndex);
 }
 
 uint2 GetReflectionTracingScreenCoordZOrder(uint TileIndex, uint ThreadIndex, inout FReflectionTileData OutTileData)
 {
 	OutTileData = UnpackTileData(ReflectionTracingTileData[TileIndex]);
 	uint2 TileOffset = OutTileData.Coord;
-	return TileOffset * REFLECTION_THREADGROUP_SIZE_2D + ZOrder2D(ThreadIndex, log2(REFLECTION_THREADGROUP_SIZE_2D));
+	return TileOffset * REFLECTION_THREADGROUP_SIZE_2D + ZOrder2D(ThreadIndex, log2(REFLECTION_THREADGROUP_SIZE_2D)) + ReflectionTracingViewMin;
 }
 
 Buffer<uint> CompactedTraceTexelAllocator;

@@ -257,7 +257,7 @@ void LumenReflectionDenoiserTemporalCS(
 	FReflectionTileData TileData;
 	const uint2 ReflectionScreenCoord = GetReflectionResolveScreenCoord(GroupId, GroupThreadId, TileData);
 
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord + View.ViewRectMinAndSize.xy, TileData);
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord, TileData);
 	bool bIsOverflow = TileData.ClosureIndex > 0;
 
 	FDebug Debug;

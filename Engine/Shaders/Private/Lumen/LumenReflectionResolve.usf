@@ -62,7 +62,7 @@ void LumenReflectionResolveCS(
 {
 	FReflectionTileData TileData;
 	uint2 ScreenCoord = GetReflectionResolveScreenCoord(GroupId, GroupThreadId, TileData);
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ScreenCoord + View.ViewRectMinAndSize.xy, TileData);
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ScreenCoord, TileData);
 	const bool bIsOverflow = TileData.ClosureIndex > 0;
 
 #if DEBUG_MODE
@@ -287,7 +287,7 @@ void LumenReflectionResolveCS(
 					int2 NeighborScreenCoord = (int2)(ScreenCoord + NeighborOffset + 0.5f);
 
 					int2 NeighborTracingCoord = NeighborScreenCoord / DOWNSAMPLE_FACTOR;
-					if (all(and(NeighborTracingCoord >= 0, NeighborTracingCoord < ReflectionTracingViewSize)))
+					if (all(and(NeighborTracingCoord >= ReflectionTracingViewMin, NeighborTracingCoord < ReflectionTracingViewMin + ReflectionTracingViewSize)))
 					{
 						int3 NeighborTracingCoord_Flatten = int3(NeighborTracingCoord, Coord.ClosureIndex);
 

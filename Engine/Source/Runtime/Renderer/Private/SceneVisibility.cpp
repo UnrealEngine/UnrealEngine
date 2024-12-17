@@ -5155,7 +5155,6 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 		{
 			NewPrevViewInfo.ViewRect = View.ViewRect;
 			NewPrevViewInfo.ViewMatrices = View.ViewMatrices;
-			NewPrevViewInfo.ViewRect = View.ViewRect;
 		}
 
 		if ( ViewState )
