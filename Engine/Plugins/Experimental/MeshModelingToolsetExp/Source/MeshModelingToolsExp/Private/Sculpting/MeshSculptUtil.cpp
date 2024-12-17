@@ -359,10 +359,13 @@ void UE::SculptUtil::PrecalculateNormalsROI(const FDynamicMesh3* Mesh, const TAr
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PrecalculateNormalsROI_FIND);
 			ParallelFor(TriangleROI.Num(), [&](int i) {
-				FIndex3i TriElems = Normals->GetTriangle(TriangleROI[i]);
-				ROIFlags[TriElems.A] = true;
-				ROIFlags[TriElems.B] = true;
-				ROIFlags[TriElems.C] = true;
+				if (Normals->IsSetTriangle(TriangleROI[i]))
+				{
+					FIndex3i TriElems = Normals->GetTriangle(TriangleROI[i]);
+					ROIFlags[TriElems.A] = true;
+					ROIFlags[TriElems.B] = true;
+					ROIFlags[TriElems.C] = true;
+				}
 			});
 		}
 	}
