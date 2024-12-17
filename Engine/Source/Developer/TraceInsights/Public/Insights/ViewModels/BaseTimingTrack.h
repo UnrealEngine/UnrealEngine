@@ -35,6 +35,7 @@ class FTooltipDrawState;
 class ITimingEvent;
 class ITimingEventRelation;
 class ITimingEventFilter;
+struct FTimingViewLayout;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -147,8 +148,7 @@ protected:
 		, Flags(ETimingTrackFlags::IsVisible | ETimingTrackFlags::IsDirty)
 	{}
 
-	virtual ~FBaseTimingTrack()
-	{}
+	virtual ~FBaseTimingTrack();
 
 public:
 	virtual void Reset()
@@ -262,18 +262,89 @@ public:
 	// Called back from the timing view when an event is selected.
 	virtual void OnEventSelected(const ITimingEvent& InSelectedEvent) const {}
 
-	// Called to initialize the tooltip's content with info from a timing event.
+	/**
+	 * Called to initialize the tooltip's content with info from a timing event.
+	 *
+	 * @note In most cases, this should begin by calling `InOutTooltip.ResetContent()` before adding
+	 *       any content to the tooltip. However, in case the track may be used as a child track,
+	 *       the tooltip content should not be reset, and instead should only be appended to
+	 *       (because the parent track will reset the tooltip's content.)
+	 *       This is because other child tracks may want to append to the tooltip's content,
+	 *       and their appended content should not be reset.
+	 */
 	virtual void InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const {}
 
 	// Called back from the timing view when an event is copied to the clipboard with Ctrl+C.
 	virtual void OnClipboardCopyEvent(const ITimingEvent& InSelectedEvent) const {}
 
-	TSharedPtr<FBaseTimingTrack> GetChildTrack() const { return ChildTrack; }
-	void SetChildTrack(TSharedPtr<FBaseTimingTrack> InTrack) { ChildTrack = InTrack; };
+	// Adding children to tracks is a two-step process:
+	//
+	//  1. add the child track into the parent track using `AddChildTrack`
+	//  2. set the child track's parent track using `SetParentTrack`
+	//
+	// Both steps are needed to ensure the track renders properly.
+	// If a track is a child track, it must not also be added as a docked or scrollable track
+	// into the view.
+	//
+	// Note that child tracks do not respect the order established with `SetOrder`.
+	// Instead, you can reorder the elements individually in `GetChildTracks()`.
+
+	/** Gets a view into the array of child tracks, for enumeration and reordering. */
+	TArrayView<const TSharedRef<FBaseTimingTrack>> GetChildTracks() const { return ChildTracks; }
+	TArrayView<TSharedRef<FBaseTimingTrack>> GetChildTracks() { return ChildTracks; }
+
+	/**
+	 * Adds a child track to this track.
+	 * Note that this operation is idempotent. Calling this with the same track twice will only
+	 * add the track once.
+	 *
+	 * @note This invalidates the result of `GetChildTracks`.
+	 */
+	void AddChildTrack(TSharedRef<FBaseTimingTrack> Track);
+
+	/**
+	 * Removes the provided track from this track's child tracks.
+	 *
+	 * @note This invalidates the result of `GetChildTracks`.
+	 */
+	void RemoveChildTrack(TSharedRef<FBaseTimingTrack> Track);
+
+	// The reason why FindChildTrackOfType does not consider the inheritance hierarchy is because
+	// if it did, downstream inheritors of specific public track types could break plugins defining
+	// them. Certain parts of Insights assume that there exists at least one instance of a child
+	// track of a given type (e.g. there must be at most one FContextSwitchesTimingTrack per
+	// FCpuCoreTimingTrack.)
+
+	/**
+	 * Returns the first child track with the same type name.
+	 * Note that the type name is matched exactly (without considering inheritance.)
+	 * You should generally prefer the templated version over this.
+	 */
+	TSharedPtr<FBaseTimingTrack> FindChildTrackOfType(FName TrackTypeName);
+
+	/**
+	 * Returns the first child track of the given type.
+	 * Note that the type is matched exactly (without considering inheritance.)
+	 * `T` must belong to the SimpleRTTI hierarchy.
+	 */
+	template<typename T>
+	TSharedPtr<T> FindChildTrackOfType()
+	{
+		return StaticCastSharedPtr<T>(FindChildTrackOfType(T::GetStaticTypeName()));
+	}
 
 	void SetParentTrack(TWeakPtr<FBaseTimingTrack> InTrack) { ParentTrack = InTrack; }
 	TWeakPtr<FBaseTimingTrack> GetParentTrack() const { return ParentTrack; }
 	bool IsChildTrack() const { return ParentTrack.IsValid(); }
+
+	float GetChildTracksTopHeight(const FTimingViewLayout& Layout) const;
+	void UpdateChildTracksPosY(const FTimingViewLayout& Layout);
+
+	// Legacy API supporting a single track. Do not use in new code.
+	UE_DEPRECATED(5.6, "Loop over GetChildTracks instead")
+	TSharedPtr<FBaseTimingTrack> GetChildTrack() const;
+	UE_DEPRECATED(5.6, "Use AddChildTrack/RemoveChildTrack instead")
+	void SetChildTrack(TSharedPtr<FBaseTimingTrack> InTrack);
 
 	virtual void SetFilterConfigurator(TSharedPtr<UE::Insights::FFilterConfigurator> InFilterConfigurator) {}
 
@@ -288,7 +359,10 @@ protected:
 	static uint64 GenerateId() { return IdGenerator++; }
 
 protected:
+	UE_DEPRECATED(5.6, "Use the ChildTracks array instead")
 	TSharedPtr<FBaseTimingTrack> ChildTrack;
+
+	TArray<TSharedRef<FBaseTimingTrack>> ChildTracks;
 	TWeakPtr<FBaseTimingTrack> ParentTrack;
 
 private:

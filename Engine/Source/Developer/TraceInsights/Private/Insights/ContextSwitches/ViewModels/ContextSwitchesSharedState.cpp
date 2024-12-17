@@ -487,11 +487,11 @@ void FContextSwitchesSharedState::AddContextSwitchesChildTracks()
 	for (const TPair<uint32, TSharedPtr<TimingProfiler::FCpuTimingTrack>>& MapEntry : CpuTracks)
 	{
 		const TSharedPtr<TimingProfiler::FCpuTimingTrack>& CpuTrack = MapEntry.Value;
-		if (CpuTrack.IsValid() && !CpuTrack->GetChildTrack().IsValid())
+		if (CpuTrack.IsValid() && !CpuTrack->FindChildTrackOfType<FContextSwitchesTimingTrack>().IsValid())
 		{
-			TSharedPtr<FContextSwitchesTimingTrack> ContextSwitchesTrack = MakeShared<FContextSwitchesTimingTrack>(*this, TEXT("Context Switches"), CpuTrack->GetTimelineIndex(), CpuTrack->GetThreadId());
+			TSharedRef<FContextSwitchesTimingTrack> ContextSwitchesTrack = MakeShared<FContextSwitchesTimingTrack>(*this, TEXT("Context Switches"), CpuTrack->GetTimelineIndex(), CpuTrack->GetThreadId());
 			ContextSwitchesTrack->SetParentTrack(CpuTrack);
-			CpuTrack->SetChildTrack(ContextSwitchesTrack);
+			CpuTrack->AddChildTrack(ContextSwitchesTrack);
 		}
 	}
 }
@@ -519,9 +519,12 @@ void FContextSwitchesSharedState::RemoveContextSwitchesChildTracks()
 	for (const TPair<uint32, TSharedPtr<TimingProfiler::FCpuTimingTrack>>& MapEntry : CpuTracks)
 	{
 		const TSharedPtr<TimingProfiler::FCpuTimingTrack>& CpuTrack = MapEntry.Value;
-		if (CpuTrack.IsValid() && CpuTrack->GetChildTrack().IsValid() && CpuTrack->GetChildTrack()->Is<FContextSwitchesTimingTrack>())
+		if (CpuTrack.IsValid())
 		{
-			CpuTrack->SetChildTrack(nullptr);
+			if (TSharedPtr<FContextSwitchesTimingTrack> ChildTrack = CpuTrack->FindChildTrackOfType<FContextSwitchesTimingTrack>())
+			{
+				CpuTrack->RemoveChildTrack(ChildTrack.ToSharedRef());
+			}
 		}
 	}
 }
@@ -660,19 +663,14 @@ void FContextSwitchesSharedState::Command_NavigateToCpuThreadEvent_Execute()
 				if (ThreadTimingTrack.IsValid() && ThreadTimingTrack->IsVisible())
 				{
 					TimingView->SelectTimingTrack(ThreadTimingTrack, true);
-					TSharedPtr<FBaseTimingTrack> ChildTrack = ThreadTimingTrack->GetChildTrack();
-					if (ChildTrack && ChildTrack->IsKindOf("FContextSwitchesTimingTrack"))
+					if (TSharedPtr<FContextSwitchesTimingTrack> ContextSwitchesTrack = ThreadTimingTrack->FindChildTrackOfType<FContextSwitchesTimingTrack>())
 					{
-						TSharedPtr<FContextSwitchesTimingTrack> ContextSwitchesTrack = StaticCastSharedPtr<FContextSwitchesTimingTrack>(ChildTrack);
-						if (ContextSwitchesTrack.IsValid())
-						{
-							TSharedPtr<const ITimingEvent> FoundEvent = ContextSwitchesTrack->SearchEvent(
-								FTimingEventSearchParameters(CpuCoreEvent.GetStartTime(), CpuCoreEvent.GetEndTime(), ETimingEventSearchFlags::StopAtFirstMatch));
+						TSharedPtr<const ITimingEvent> FoundEvent = ContextSwitchesTrack->SearchEvent(
+							FTimingEventSearchParameters(CpuCoreEvent.GetStartTime(), CpuCoreEvent.GetEndTime(), ETimingEventSearchFlags::StopAtFirstMatch));
 
-							if (FoundEvent.IsValid())
-							{
-								TimingView->SelectTimingEvent(FoundEvent, true);
-							}
+						if (FoundEvent.IsValid())
+						{
+							TimingView->SelectTimingEvent(FoundEvent, true);
 						}
 					}
 				}

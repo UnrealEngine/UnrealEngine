@@ -65,9 +65,9 @@ void FTimingEventsTrack::Reset()
 
 void FTimingEventsTrack::PreUpdate(const ITimingTrackUpdateContext& Context)
 {
-	if (ChildTrack.IsValid())
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->PreUpdate(Context);
+		Track->PreUpdate(Context);
 	}
 
 	if (IsDirty() || Context.GetViewport().IsHorizontalViewportDirty())
@@ -177,14 +177,7 @@ void FTimingEventsTrack::UpdateTrackHeight(const ITimingTrackUpdateContext& Cont
 		DesiredTrackHeight = Viewport.GetLayout().ComputeTrackHeight(NumLanes);
 	}
 
-	if (ChildTrack.IsValid() && ChildTrack->GetHeight() > 0.0f)
-	{
-		if (DesiredTrackHeight == 0.0f)
-		{
-			DesiredTrackHeight += 1.0f + 2.0f * Viewport.GetLayout().TimelineDY;
-		}
-		DesiredTrackHeight += ChildTrack->GetHeight() + Viewport.GetLayout().ChildTimelineDY;
-	}
+	DesiredTrackHeight += GetChildTracksTopHeight(Viewport.GetLayout());
 
 	if (CurrentTrackHeight < DesiredTrackHeight)
 	{
@@ -218,9 +211,9 @@ void FTimingEventsTrack::UpdateTrackHeight(const ITimingTrackUpdateContext& Cont
 
 void FTimingEventsTrack::PostUpdate(const ITimingTrackUpdateContext& Context)
 {
-	if (ChildTrack.IsValid())
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->PostUpdate(Context);
+		Track->PostUpdate(Context);
 	}
 
 	FBaseTimingTrack::PostUpdate(Context);
@@ -246,9 +239,9 @@ void FTimingEventsTrack::PostUpdate(const ITimingTrackUpdateContext& Context)
 
 void FTimingEventsTrack::Draw(const ITimingTrackDrawContext& Context) const
 {
-	if (ChildTrack.IsValid())
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->Draw(Context);
+		Track->Draw(Context);
 	}
 
 	DrawEvents(Context, 1.0f);
@@ -263,9 +256,9 @@ void FTimingEventsTrack::Draw(const ITimingTrackDrawContext& Context) const
 
 void FTimingEventsTrack::PostDraw(const ITimingTrackDrawContext& Context) const
 {
-	if (ChildTrack.IsValid())
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->PostDraw(Context);
+		Track->PostDraw(Context);
 	}
 }
 
@@ -339,19 +332,21 @@ void FTimingEventsTrack::DrawHeader(const ITimingTrackDrawContext& Context) cons
 
 void FTimingEventsTrack::DrawEvent(const ITimingTrackDrawContext& Context, const ITimingEvent& InTimingEvent, EDrawEventMode InDrawMode) const
 {
-	if (ChildTrack.IsValid() && InTimingEvent.CheckTrack(ChildTrack.Get()))
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->DrawEvent(Context, InTimingEvent, InDrawMode);
+		if (InTimingEvent.CheckTrack(&Track.Get()))
+		{
+			Track->DrawEvent(Context, InTimingEvent, InDrawMode);
+			return;
+		}
 	}
-	else if (InTimingEvent.CheckTrack(this) && InTimingEvent.Is<FTimingEvent>())
+
+	if (InTimingEvent.CheckTrack(this) && InTimingEvent.Is<FTimingEvent>())
 	{
 		const FTimingEvent& TrackEvent = InTimingEvent.As<FTimingEvent>();
 		const FTimingViewLayout& Layout = Context.GetViewport().GetLayout();
 		float Y = TrackEvent.GetTrack()->GetPosY();
-		if (ChildTrack.IsValid() && ChildTrack->GetHeight() > 0.0f)
-		{
-			Y += ChildTrack->GetHeight() + Layout.ChildTimelineDY;
-		}
+		Y += GetChildTracksTopHeight(Layout);
 		Y += Layout.GetLaneY(TrackEvent.GetDepth());
 
 		const FTimingViewDrawHelper& Helper = *static_cast<const FTimingViewDrawHelper*>(&Context.GetHelper());
@@ -365,17 +360,20 @@ const TSharedPtr<const ITimingEvent> FTimingEventsTrack::GetEvent(float InPosX, 
 {
 	const FTimingViewLayout& Layout = Viewport.GetLayout();
 
-	float TopLaneY = GetPosY() + 1.0f + Layout.TimelineDY;
+	float TopLaneY = GetPosY() + Layout.TimelineDY;
 	float TrackLanesHeight = GetHeight();
-	if (ChildTrack.IsValid() && ChildTrack->GetHeight() > 0.0f)
+
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		const float HeaderDY = InPosY - ChildTrack->GetPosY();
-		if (HeaderDY >= 0.0f && HeaderDY < (ChildTrack->GetHeight() + Layout.ChildTimelineDY))
+		float HeaderDY = InPosY - Track->GetPosY();
+		float TrackHeightWithPadding = Track->GetHeight() + Layout.ChildTimelineDY;
+		if (HeaderDY >= 0.0f && HeaderDY < TrackHeightWithPadding)
 		{
-			return ChildTrack->GetEvent(InPosX, InPosY, Viewport);
+			return Track->GetEvent(InPosX, InPosY, Viewport);
 		}
-		TopLaneY += ChildTrack->GetHeight() + Layout.ChildTimelineDY;
-		TrackLanesHeight -= ChildTrack->GetHeight();
+
+		TopLaneY += TrackHeightWithPadding;
+		TrackLanesHeight -= TrackHeightWithPadding;
 	}
 
 	const float DY = InPosY - TopLaneY;

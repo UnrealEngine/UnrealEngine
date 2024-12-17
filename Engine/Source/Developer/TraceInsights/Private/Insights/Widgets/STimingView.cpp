@@ -1203,10 +1203,7 @@ void STimingView::UpdatePositionForScrollableTracks()
 void STimingView::SetTrackPosY(FBaseTimingTrack& Track, float TrackPosY) const
 {
 	Track.SetPosY(TrackPosY);
-	if (Track.GetChildTrack().IsValid())
-	{
-		SetTrackPosY(*Track.GetChildTrack(), TrackPosY);
-	}
+	Track.UpdateChildTracksPosY(Viewport.GetLayout());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3867,16 +3864,20 @@ const TSharedPtr<FBaseTimingTrack> STimingView::GetTrackAt(float InPosX, float I
 
 static bool EventBelongsToTrack(const ITimingEvent& Event, const FBaseTimingTrack* Track)
 {
-	const FBaseTimingTrack* Current = Track;
-	while (Current != nullptr)
+	if (Track == nullptr)
 	{
-		if (&Event.GetTrack().Get() == Current)
+		return false;
+	}
+
+	for (const TSharedRef<FBaseTimingTrack>& ChildTrack : Track->GetChildTracks())
+	{
+		if (EventBelongsToTrack(Event, &*ChildTrack))
 		{
 			return true;
 		}
-		Current = Current->GetChildTrack().Get();
 	}
-	return false;
+
+	return &Event.GetTrack().Get() == Track;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

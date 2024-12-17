@@ -234,8 +234,6 @@ const TSharedPtr<const ITimingEvent> FContextSwitchesTimingTrack::GetEvent(doubl
 
 void FContextSwitchesTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const
 {
-	InOutTooltip.ResetContent();
-
 	if (!InTooltipEvent.CheckTrack(this) || !InTooltipEvent.Is<FContextSwitchTimingEvent>())
 	{
 		return;

@@ -86,14 +86,7 @@ struct TRACEINSIGHTS_API FTimingViewLayout
 		}
 		else //if (NumLanes > 0)
 		{
-			const float TrackHeight = (EventH + EventDY) * (float)NumLanes - EventDY;
-
-			if (TrackHeight < FTimingViewLayout::RealMinTimelineH)
-			{
-				return FTimingViewLayout::RealMinTimelineH;
-			}
-
-			return TrackHeight;
+			return (EventH + EventDY) * (float)NumLanes - EventDY;
 		}
 	}
 

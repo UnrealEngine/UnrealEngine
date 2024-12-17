@@ -238,9 +238,9 @@ void FCpuCoreTimingTrack::Draw(const ITimingTrackDrawContext& Context) const
 
 void FCpuCoreTimingTrack::PostDraw(const ITimingTrackDrawContext& Context) const
 {
-	if (ChildTrack.IsValid())
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->PostDraw(Context);
+		Track->PostDraw(Context);
 	}
 
 	const TSharedPtr<const ITimingEvent> SelectedEventPtr = Context.GetSelectedEvent();

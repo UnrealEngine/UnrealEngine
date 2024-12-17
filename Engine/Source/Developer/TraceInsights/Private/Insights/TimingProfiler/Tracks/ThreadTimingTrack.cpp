@@ -619,9 +619,9 @@ void FThreadTimingTrackImpl::BuildFilteredDrawState(ITimingEventsTrackDrawStateB
 
 void FThreadTimingTrackImpl::PostDraw(const ITimingTrackDrawContext& Context) const
 {
-	if (ChildTrack.IsValid())
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->PostDraw(Context);
+		Track->PostDraw(Context);
 	}
 
 	const TSharedPtr<const ITimingEvent> SelectedEventPtr = Context.GetSelectedEvent();
@@ -674,7 +674,10 @@ void FThreadTimingTrackImpl::PostDraw(const ITimingTrackDrawContext& Context) co
 
 void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const
 {
-	InOutTooltip.ResetContent();
+	if (!IsChildTrack())
+	{
+		InOutTooltip.ResetContent();
+	}
 
 	if (InTooltipEvent.CheckTrack(this) && InTooltipEvent.Is<FThreadTrackEvent>())
 	{
@@ -748,9 +751,12 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 
 		PostInitTooltip(InOutTooltip, TooltipEvent, *Session.Get(), TimerName);
 	}
-	else if (ChildTrack.IsValid())
+	else
 	{
-		ChildTrack->InitTooltip(InOutTooltip, InTooltipEvent);
+		for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
+		{
+			Track->InitTooltip(InOutTooltip, InTooltipEvent);
+		}
 	}
 
 	InOutTooltip.UpdateLayout();
@@ -800,30 +806,20 @@ const TSharedPtr<const ITimingEvent> FThreadTimingTrackImpl::GetEvent(float InPo
 
 	const FTimingViewLayout& Layout = Viewport.GetLayout();
 
-	float TopLaneY = 0.0f;
-	float TrackLanesHeight = 0.0f;
-	if (ChildTrack.IsValid() && ChildTrack->GetHeight() > 0.0f)
+	float TopLaneY = GetPosY() + Layout.TimelineDY;
+	float TrackLanesHeight = GetHeight();
+
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		const float HeaderDY = InPosY - ChildTrack->GetPosY();
-		if (HeaderDY >= 0.0f && HeaderDY < ChildTrack->GetHeight())
+		float HeaderDY = InPosY - Track->GetPosY();
+		float TrackHeightWithPadding = Track->GetHeight() + Layout.ChildTimelineDY;
+		if (HeaderDY >= 0.0f && HeaderDY < TrackHeightWithPadding)
 		{
-			return ChildTrack->GetEvent(InPosX, InPosY, Viewport);
+			return Track->GetEvent(InPosX, InPosY, Viewport);
 		}
-		TopLaneY = GetPosY() + 1.0f + Layout.TimelineDY + ChildTrack->GetHeight() + Layout.ChildTimelineDY;
-		TrackLanesHeight = GetHeight() - ChildTrack->GetHeight() - 1.0f - 2.0f * Layout.TimelineDY - Layout.ChildTimelineDY;
-	}
-	else
-	{
-		if (IsChildTrack())
-		{
-			TopLaneY = GetPosY();
-			TrackLanesHeight = GetHeight();
-		}
-		else
-		{
-			TopLaneY = GetPosY() + 1.0f + Layout.TimelineDY;
-			TrackLanesHeight = GetHeight() - 1.0f - 2.0f * Layout.TimelineDY;
-		}
+
+		TopLaneY += TrackHeightWithPadding;
+		TrackLanesHeight -= TrackHeightWithPadding;
 	}
 
 	const float DY = InPosY - TopLaneY;
@@ -1004,9 +1000,9 @@ void FThreadTimingTrackImpl::BuildContextMenu(FMenuBuilder& MenuBuilder)
 		MenuBuilder.EndSection();
 	}
 
-	if (ChildTrack.IsValid())
+	for (const TSharedRef<FBaseTimingTrack>& Track : GetChildTracks())
 	{
-		ChildTrack->BuildContextMenu(MenuBuilder);
+		Track->BuildContextMenu(MenuBuilder);
 	}
 }
 

@@ -377,9 +377,9 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 					{
 						// Create the GPU Work track and attach it to the GPU queue track.
 						const FString WorkTrackName = FString::Printf(TEXT("GPU%u - %s %u - WORK"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
-						TSharedPtr<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
-						Track->SetChildTrack(WorkTrack);
+						TSharedRef<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
 						WorkTrack->SetParentTrack(Track);
+						Track->AddChildTrack(WorkTrack);
 					}
 				}
 				else
@@ -824,8 +824,8 @@ void FThreadTimingSharedState::AddGpuWorkChildTracks()
 		{
 			// Create the GPU Work track and attach it to the GPU queue track.
 			const FString WorkTrackName = FString::Printf(TEXT("GPU%u - %s %u - WORK"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
-			TSharedPtr<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
-			(*TrackPtrPtr)->SetChildTrack(WorkTrack);
+			TSharedRef<FGpuQueueWorkTimingTrack> WorkTrack = MakeShared<FGpuQueueWorkTimingTrack>(*this, WorkTrackName, QueueInfo.WorkTimelineIndex, QueueInfo.Id);
+			(*TrackPtrPtr)->AddChildTrack(WorkTrack);
 			WorkTrack->SetParentTrack(*TrackPtrPtr);
 		}
 	});
@@ -837,8 +837,11 @@ void FThreadTimingSharedState::RemoveGpuWorkChildTracks()
 {
 	for (auto& Pair : GpuTracks)
 	{
-		TSharedPtr<FGpuQueueTimingTrack> Track = Pair.Value;
-		Track->SetChildTrack(nullptr);
+		const TSharedPtr<FGpuQueueTimingTrack>& Track = Pair.Value;
+		if (TSharedPtr<FGpuQueueWorkTimingTrack> WorkTrack = Track->FindChildTrackOfType<FGpuQueueWorkTimingTrack>())
+		{
+			Track->RemoveChildTrack(WorkTrack.ToSharedRef());
+		}
 	}
 }
 
