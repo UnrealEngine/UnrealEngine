@@ -463,7 +463,7 @@ namespace uba
 		if (!entryCount)
 		{
 			if (m_reportMissReason)
-				m_logger.Info(TC("Cache miss on %s because no entry with key %s was found in bucket %u"), info.GetDescription(), CasKeyString(cmdKey).str, bucketId);
+				m_logger.Info(TC("Cache miss on %s because no entry with key %s was found in bucket %u (%llu)"), info.GetDescription(), CasKeyString(cmdKey).str, bucketId, MakeId(bucketId));
 			return false;
 		}
 

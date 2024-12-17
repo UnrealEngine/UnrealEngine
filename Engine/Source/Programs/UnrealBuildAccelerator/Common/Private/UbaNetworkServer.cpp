@@ -302,11 +302,14 @@ namespace uba
 			{
 				if (server.m_onConnectionFunction)
 					server.m_onConnectionFunction(clientUid, clientId);
-				server.m_logger.Detail(TC("Client %u (%s) connected on connection %s"), clientId, GuidToString(clientUid).str, GuidToString(connectionUid).str);
+				if (server.m_logConnections)
+					server.m_logger.Detail(TC("Client %u (%s) connected on connection %s"), clientId, GuidToString(clientUid).str, GuidToString(connectionUid).str);
 			}
 			else
-				server.m_logger.Detail(TC("Client %u (%s) additional connection %s connected"), clientId, GuidToString(clientUid).str, GuidToString(connectionUid).str);
-
+			{
+				if (server.m_logConnections)
+					server.m_logger.Detail(TC("Client %u (%s) additional connection %s connected"), clientId, GuidToString(clientUid).str, GuidToString(connectionUid).str);
+			}
 
 			return true;
 		}
@@ -398,7 +401,8 @@ namespace uba
 				SCOPED_READ_LOCK(m_server.m_onDisconnectFunctionsLock, l);
 				for (auto& entry : m_server.m_onDisconnectFunctions)
 					entry.function(m_client->uid, m_client->id);
-				m_server.m_logger.Detail(TC("Client %u (%s) disconnected"), m_client->id, GuidToString(m_client->uid).str);
+				if (m_server.m_logConnections)
+					m_server.m_logger.Detail(TC("Client %u (%s) disconnected"), m_client->id, GuidToString(m_client->uid).str);
 			}
 			m_disconnected = true;
 		}
@@ -633,6 +637,7 @@ namespace uba
 			m_logger.Detail(TC("Adjusted msg size to %u to stay inside limits"), fixedSendSize);
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutMs = info.receiveTimeoutSeconds * 1000;
+		m_logConnections = info.logConnections;
 
 		m_workerFunctions[SystemServiceId].toString = GetMessageTypeToName;
 		m_workerFunctions[SystemServiceId].func = [this](const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)

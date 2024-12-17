@@ -136,7 +136,11 @@ namespace uba
 	struct CacheServer::Connection
 	{
 		u32 clientVersion;
-		UnorderedMap<u64, ConnectionBucket> buckets;
+		UnorderedMap<u64, ConnectionBucket> storeBuckets;
+		u64 storeEntryCount = 0;
+		UnorderedSet<u64> fetchBuckets;
+		u64 fetchEntryCount = 0;
+		u64 fetchEntryHitCount = 0;
 	};
 
 	struct CacheServer::Bucket
@@ -1202,9 +1206,35 @@ namespace uba
 
 	void CacheServer::OnDisconnected(u32 clientId)
 	{
+		u64 fetchBucketsCount = 0;
+		u64 fetchEntryCount = 0;
+		u64 storeBucketsCount = 0;
+		u64 storeEntryCount = 0;
+		u64 fetchEntryHitCount = 0;
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
-		m_connections.erase(clientId);
+		auto it = m_connections.find(clientId);
+		if (it != m_connections.end())
+		{
+			auto& conn = it->second;
+			fetchBucketsCount = conn.fetchBuckets.size();
+			fetchEntryCount = conn.fetchEntryCount;
+			fetchEntryHitCount = conn.fetchEntryHitCount;
+			storeBucketsCount = conn.storeBuckets.size();
+			storeEntryCount = conn.storeEntryCount;
+			m_connections.erase(it);
+		}
+		u64 activeCount = m_connections.size();
 		lock.Leave();
+
+		StringBuffer<> log;
+		log.Appendf(TC("Client %u disconnected (%llu active). "), clientId, activeCount);
+		if (fetchBucketsCount)
+			log.Appendf(TC("Fetched %llu (%llu hits) from %llu bucket(s)"), fetchEntryCount, fetchEntryHitCount, fetchBucketsCount);
+		if (fetchBucketsCount && storeBucketsCount)
+			log.Append(TC(", "));
+		if (storeBucketsCount)
+			log.Appendf(TC("Stored %llu to %llu bucket(s)"), storeEntryCount, storeBucketsCount);
+		m_logger.Log(LogEntryType_Info, log.data, log.count);
 	}
 
 	CacheServer::ConnectionBucket& CacheServer::GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion)
@@ -1214,8 +1244,11 @@ namespace uba
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 		auto& connection = m_connections[connectionInfo.GetId()];
 		if (outClientVersion)
+		{
+			++connection.storeEntryCount; // We know this is the store entry call
 			*outClientVersion = connection.clientVersion;
-		return connection.buckets.try_emplace(id, id, bucketVersion).first->second;
+		}
+		return connection.storeBuckets.try_emplace(id, id, bucketVersion).first->second;
 	}
 
 	CacheServer::Bucket& CacheServer::GetBucket(BinaryReader& reader)
@@ -1269,6 +1302,9 @@ namespace uba
 			auto& connection = insres.first->second;
 			connection.clientVersion = clientVersion;
 			m_peakConnectionCount = Max(m_peakConnectionCount, u32(m_connections.size()));
+
+			m_logger.Info(TC("Client %u connected (v%u)"), connectionInfo.GetId(), clientVersion);
+
 			return true;
 		}
 		case CacheMessageType_StorePathTable:
@@ -1323,22 +1359,14 @@ namespace uba
 			return HandleFetchCasTable(reader, writer);
 
 		case CacheMessageType_FetchEntries:
-		{
-			SCOPED_READ_LOCK(m_connectionsLock, lock);
-			u32 clientVersion = m_connections[connectionInfo.GetId()].clientVersion;
-			lock.Leave();
-			return HandleFetchEntries(reader, writer, clientVersion);
-		}
+			return HandleFetchEntries(reader, writer, connectionInfo.GetId());
+
 		case CacheMessageType_ExecuteCommand:
 			return HandleExecuteCommand(reader, writer);
 
 		case CacheMessageType_ReportUsedEntry:
-		{
-			SCOPED_READ_LOCK(m_connectionsLock, lock);
-			u32 clientVersion = m_connections[connectionInfo.GetId()].clientVersion;
-			lock.Leave();
-			return HandleReportUsedEntry(reader, writer, clientVersion);
-		}
+			return HandleReportUsedEntry(reader, writer, connectionInfo.GetId());
+
 		case CacheMessageType_RequestShutdown:
 		{
 			TString reason = reader.ReadString();
@@ -1595,10 +1623,19 @@ namespace uba
 		return true;
 	}
 
-	bool CacheServer::HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientVersion)
+	bool CacheServer::HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader);
 		CasKey cmdKey = reader.ReadCasKey();
+
+		u32 clientVersion;
+		{
+			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			auto& conn = m_connections[clientId];
+			conn.fetchBuckets.insert(bucket.index);
+			++conn.fetchEntryCount;
+			clientVersion = conn.clientVersion;
+		}
 
 		++m_cacheKeyFetchCount;
 
@@ -1616,11 +1653,19 @@ namespace uba
 		return cacheEntries.Write(writer, clientVersion, false);
 	}
 
-	bool CacheServer::HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientVersion)
+	bool CacheServer::HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader);
 		CasKey cmdKey = reader.ReadCasKey();
 		u64 entryId = reader.Read7BitEncoded();
+
+		u32 clientVersion;
+		{
+			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			auto& conn = m_connections[clientId];
+			++conn.fetchEntryHitCount;
+			clientVersion = conn.clientVersion;
+		}
 
 		++m_cacheKeyHitCount;
 

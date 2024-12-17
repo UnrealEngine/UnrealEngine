@@ -36,6 +36,7 @@ namespace uba
 		u32 workerCount = 0; // Zero means it will use the number of logical cores as worker count
 		u32 sendSize = SendDefaultSize;
 		u32 receiveTimeoutSeconds = 0;
+		bool logConnections = true;
 	};
 
 	struct MessageInfo
@@ -154,6 +155,7 @@ namespace uba
 		u32 m_createdWorkerCount = 0;
 		u32 m_maxCreatedWorkerCount = 0;
 		bool m_workersEnabled = true;
+		bool m_logConnections = true;
 
 		ReaderWriterLock m_addConnectionsLock;
 		List<Thread> m_addConnections;

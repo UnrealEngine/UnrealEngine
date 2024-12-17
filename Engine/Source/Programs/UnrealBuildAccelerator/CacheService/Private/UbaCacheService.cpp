@@ -221,6 +221,7 @@ namespace uba
 		NetworkBackendTcp networkBackend(logWriter);
 		NetworkServerCreateInfo nsci(logWriter);
 		//nsci.workerCount = 4;
+		nsci.logConnections = false; // Let the cache server report instead
 		bool ctorSuccess = true;
 		NetworkServer networkServer(ctorSuccess, nsci);
 		if (!ctorSuccess)
