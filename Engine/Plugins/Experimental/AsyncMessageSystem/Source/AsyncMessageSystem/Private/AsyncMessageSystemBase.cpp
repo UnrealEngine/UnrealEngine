@@ -2,10 +2,15 @@
 
 #include "AsyncMessageSystemBase.h"
 
+#include "AsyncMessageDeveloperSettings.h"
 #include "AsyncMessageSystemLogs.h"
 #include "CoreGlobals.h"
 #include "Misc/App.h"
 #include "NativeGameplayTags.h"
+
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+#include "Misc/AssertionMacros.h"
+#endif
 
 FAsyncMessageSystemBase::~FAsyncMessageSystemBase()
 {
@@ -32,7 +37,42 @@ void FAsyncMessageSystemBase::UnbindListener(const FAsyncMessageHandle& HandleTo
 
 bool FAsyncMessageSystemBase::QueueMessageForBroadcast(const FAsyncMessageId MessageId, FConstStructView PayloadData)
 {
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+	const UAsyncMessageDeveloperSettings* Settings = GetDefault<UAsyncMessageDeveloperSettings>();
+	
+	// If this message is configured to have its stack trace dumped when queued, then do so
+	if (Settings && Settings->ShouldDebugMessageOnQueue(MessageId))
+	{
+		const uint32 ThreadQueuedFrom = FPlatformTLS::GetCurrentThreadId();
+		const FString Heading = FString::Printf(TEXT("=== Message '%s' queued from thread %u ==="), *MessageId.ToString(), ThreadQueuedFrom);
+		
+		FDebug::DumpStackTraceToLog(*Heading, ELogVerbosity::Display);
+
+		// Print the BP callstack if desired
+		if (Settings->ShouldPrintScriptCallstackOnMessageQueue())
+		{
+			PrintScriptCallstack();	
+		}
+		
+		// Note: In case you forgot to enable the printing of the Blueprint VM callstack, you can use these commands
+		// in the "immediate" window to print it instead:
+		// 
+		// In editor builds:
+		//		{,,UnrealEditor-Core}::PrintScriptCallstack()
+		// In a game/client build:
+		//		::PrintScriptCallstack()
+
+		// Also allow for users to easily configure breakpointers when these messages are queued, making it easy
+		// to track down where and why the messages are being broadcast.
+		if (Settings->ShouldTriggerBreakPointOnMessageQueue())
+		{
+			UE_DEBUG_BREAK();	
+		}
+	}
+#endif	// ENABLE_ASYNC_MESSAGES_DEBUG
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::QueueMessageForBroadcast);
+	
 	return QueueMessageForBroadcast_Impl(MessageId, MoveTemp(PayloadData));
 }
 

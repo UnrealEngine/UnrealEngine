@@ -415,3 +415,17 @@ FAsyncMessageHandle FAsyncMessageSystemBase::BindListener(
 
 	return bWasSuccessfullyBound ? NewListenerHandle : FAsyncMessageHandle::Invalid;
 }
+
+// A pre-processor define which will allow you to log the callstack of messages when they are queued.
+// This can be helpful when debugging a build to see what messages are being queued and from where,
+// since it can be hard to determine that information from the listener.
+//
+// By default, this will be enabled in the editor and non-shipping bulids.
+//
+// If you would like to enable this in a shipping build, then add a define to your game's .build.cs file:
+//		PublicDefinitions.Add("ENABLE_ASYNC_MESSAGES_DEBUG=1");
+//
+// It is not recommended that you log out on every message, because it will add significant performance cost.
+#ifndef ENABLE_ASYNC_MESSAGES_DEBUG
+	#define ENABLE_ASYNC_MESSAGES_DEBUG WITH_EDITOR || !UE_BUILD_SHIPPING
+#endif

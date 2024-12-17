@@ -11,3 +11,28 @@ bool UAsyncMessageDeveloperSettings::GetShouldEnableWorldSubsystemInEditor() con
 {
 	return bEnableWorldSubsystemInEditor;
 }
+
+bool UAsyncMessageDeveloperSettings::ShouldDebugMessageOnQueue(const FAsyncMessageId& Message) const
+{
+	if (!bMessageQueueDebugEnabled)
+	{
+		return false;
+	}
+
+	if (bEnabledDebuggingForAllQueuedMessages)
+	{
+		return true;
+	}
+
+	return EnabledDebugMessages.Contains(Message);
+}
+
+bool UAsyncMessageDeveloperSettings::ShouldTriggerBreakPointOnMessageQueue() const
+{
+	return bTriggerDebugBreakpointWhenMessageQueued;
+}
+
+bool UAsyncMessageDeveloperSettings::ShouldPrintScriptCallstackOnMessageQueue() const
+{
+	return bPrintScriptCallstackWhenMessageQueued;
+}
