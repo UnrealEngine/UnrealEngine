@@ -659,6 +659,7 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	EPropertyBagResult SetValueObject(const FName Name, UObject* InValue);
 	EPropertyBagResult SetValueClass(const FName Name, UClass* InValue);
 	EPropertyBagResult SetValueSoftPath(const FName Name, const FSoftObjectPath& InValue);
+	EPropertyBagResult SetValueSoftPath(const FName Name, const UObject* InValue);
 
 	/**
 	 * Sets property value from a serialized representation of the value. If the string value provided
@@ -711,6 +712,7 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	EPropertyBagResult SetValueObject(const FPropertyBagPropertyDesc& Desc, UObject* InValue);
 	EPropertyBagResult SetValueClass(const FPropertyBagPropertyDesc& Desc, UClass* InValue);
 	EPropertyBagResult SetValueSoftPath(const FPropertyBagPropertyDesc& Desc, const FSoftObjectPath& InValue);
+	EPropertyBagResult SetValueSoftPath(const FPropertyBagPropertyDesc& Desc, const UObject* InValue);
 
 	/** Sets enum value specified type. */
 	template <typename T>
@@ -955,6 +957,7 @@ public:
 	EPropertyBagResult SetValueObject(const int32 Index, UObject* InValue);
 	EPropertyBagResult SetValueClass(const int32 Index, UClass* InValue);
 	EPropertyBagResult SetValueSoftPath(const int32 Index, const FSoftObjectPath& InValue);
+	EPropertyBagResult SetValueSoftPath(const int32 Index, const UObject* InValue);
 
 	/** Sets enum value specified type. */
 	template <typename T>

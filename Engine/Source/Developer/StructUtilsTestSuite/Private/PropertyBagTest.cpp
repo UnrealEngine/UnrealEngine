@@ -243,6 +243,82 @@ struct FTest_Class : FAITestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FTest_Class, "System.StructUtils.PropertyBag.Class");
 
+struct FTest_SubclassOf : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName PropertyName = GET_MEMBER_NAME_CHECKED(FTestStructWithSubClassOf, ClassProperty);
+		const UScriptStruct& Struct = *FTestStructWithSubClassOf::StaticStruct();
+		const FClassProperty& Property = *CastFieldChecked<FClassProperty>(Struct.FindPropertyByName(PropertyName));
+
+		FInstancedPropertyBag Bag;
+		Bag.AddProperty(PropertyName, &Property);
+		const FPropertyBagPropertyDesc* BagPropertyDesc = Bag.FindPropertyDescByName(PropertyName);
+		AITEST_NOT_NULL(TEXT("Expecting to find inserted property"), BagPropertyDesc);
+
+#if WITH_EDITOR // FPropertyBagPropertyDesc::MetaClass is in WITH_EDITORONLY_DATA
+		AITEST_NOT_NULL(TEXT("Created bag property MetaClass pointer"), BagPropertyDesc->MetaClass.Get());
+		AITEST_EQUAL(TEXT("Created bag property MetaClass type"), BagPropertyDesc->MetaClass->GetFName(), Property.MetaClass->GetFName());
+#endif // WITH_EDITOR
+
+		AITEST_NOT_NULL(TEXT("Created bag property ValueTypeObject pointer"), BagPropertyDesc->ValueTypeObject.Get());
+		AITEST_EQUAL(TEXT("Created bag property ValueTypeObject type"), BagPropertyDesc->ValueTypeObject->GetFName(), Property.MetaClass->GetFName());
+
+		const FString ResultSuccess = UEnum::GetValueAsString(EPropertyBagResult::Success);
+
+		EPropertyBagResult SetResult = Bag.SetValueClass(PropertyName, UBagTestObject1::StaticClass());
+		AITEST_EQUAL(TEXT("SetValueClass result for allowed class")
+			, FStringView(UEnum::GetValueAsString(SetResult))
+			, FStringView(ResultSuccess));
+
+		SetResult = Bag.SetValueClass(PropertyName, UClass::StaticClass());
+		AITEST_NOT_EQUAL(TEXT("SetValueClass result for non-allowed class")
+			, FStringView(UEnum::GetValueAsString(SetResult))
+			, FStringView(ResultSuccess));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_SubclassOf, "System.StructUtils.PropertyBag.SubclassOf");
+
+struct FTest_SoftClassPtr : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const FName PropertyName = GET_MEMBER_NAME_CHECKED(FTestStructWithSubClassOf, SoftClassProperty);
+		const UScriptStruct& Struct = *FTestStructWithSubClassOf::StaticStruct();
+		const FSoftClassProperty& Property = *CastFieldChecked<FSoftClassProperty>(Struct.FindPropertyByName(PropertyName));
+
+		FInstancedPropertyBag Bag;
+		Bag.AddProperty(PropertyName, &Property);
+		const FPropertyBagPropertyDesc* BagPropertyDesc = Bag.FindPropertyDescByName(PropertyName);
+		AITEST_NOT_NULL(TEXT("Expecting to find inserted property"), BagPropertyDesc);
+
+#if WITH_EDITOR // FPropertyBagPropertyDesc::MetaClass is in WITH_EDITORONLY_DATA
+		AITEST_NOT_NULL(TEXT("Created bag property MetaClass pointer"), BagPropertyDesc->MetaClass.Get());
+		AITEST_EQUAL(TEXT("Created bag property MetaClass type"), BagPropertyDesc->MetaClass->GetFName(), Property.MetaClass->GetFName());
+#endif // WITH_EDITOR
+
+		AITEST_NOT_NULL(TEXT("Created bag property ValueTypeObject pointer"), BagPropertyDesc->ValueTypeObject.Get());
+		AITEST_EQUAL(TEXT("Created bag property ValueTypeObject type"), BagPropertyDesc->ValueTypeObject->GetFName(), Property.MetaClass->GetFName());
+
+		const FString ResultSuccess = UEnum::GetValueAsString(EPropertyBagResult::Success);
+
+		EPropertyBagResult SetResult = Bag.SetValueSoftPath(PropertyName, UBagTestObject1::StaticClass());
+		AITEST_EQUAL(TEXT("SetValueSoftPath result for allowed class")
+			, FStringView(UEnum::GetValueAsString(SetResult))
+			, FStringView(ResultSuccess));
+
+		SetResult = Bag.SetValueSoftPath(PropertyName, UClass::StaticClass());
+		AITEST_NOT_EQUAL(TEXT("SetValueSoftPath result for non-allowed class")
+			, FStringView(UEnum::GetValueAsString(SetResult))
+			, FStringView(ResultSuccess));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_SoftClassPtr, "System.StructUtils.PropertyBag.SoftClassPtr");
+
 struct FTest_Enum : FAITestBase
 {
 	virtual bool InstantTest() override

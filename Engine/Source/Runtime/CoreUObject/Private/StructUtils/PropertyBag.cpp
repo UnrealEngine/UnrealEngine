@@ -202,7 +202,7 @@ namespace UE::StructUtils::Private
 		{
 			if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InSourceProperty))
 			{
-				return ClassProperty->PropertyClass;
+				return ClassProperty->MetaClass;
 			}
 
 			return ObjectProperty->PropertyClass;
@@ -211,7 +211,7 @@ namespace UE::StructUtils::Private
 		{
 			if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InSourceProperty))
 			{
-				return SoftClassProperty->PropertyClass;
+				return SoftClassProperty->MetaClass;
 			}
 
 			return SoftObjectProperty->PropertyClass;
@@ -1206,6 +1206,8 @@ namespace UE::StructUtils::Private
 		}
 		else
 		{
+			check(Desc->ValueType == EPropertyBagPropertyType::Class
+				|| Desc->ValueType == EPropertyBagPropertyType::SoftClass);
 			const UClass* Class = Cast<UClass>(InValue);
 			const UClass* PropClass = nullptr;
 
@@ -1229,7 +1231,7 @@ namespace UE::StructUtils::Private
 		return EPropertyBagResult::Success;
 	}
 
-	EPropertyBagResult SetPropertyValueAsSoftPath(const FPropertyBagPropertyDesc* Desc, void* Address, const FSoftObjectPath& InValue)
+	EPropertyBagResult SetPropertyValueAsSoftPath(const FPropertyBagPropertyDesc* Desc, void* Address, const FSoftObjectPath& InPath, const UObject* InObject = nullptr)
 	{
 		if (Desc == nullptr || Desc->CachedProperty == nullptr)
 		{
@@ -1253,7 +1255,35 @@ namespace UE::StructUtils::Private
 		check(SoftObjectProperty->PropertyClass);
 		check(Desc->ValueTypeObject);
 
-		SoftObjectProperty->SetPropertyValue(Address, FSoftObjectPtr(InValue));
+		// Can perform extra validation when source object is provided
+		if (InObject)
+		{
+			if (Desc->ValueType == EPropertyBagPropertyType::SoftObject)
+			{
+				if (CanCastTo(InObject->GetClass(), SoftObjectProperty->PropertyClass) == false)
+				{
+					return EPropertyBagResult::TypeMismatch;
+				}
+			}
+			else
+			{
+				check(Desc->ValueType == EPropertyBagPropertyType::SoftClass);
+				const UClass* Class = CastChecked<UClass>(InObject);
+				const UClass* PropClass = nullptr;
+
+				if (const FSoftClassProperty* SoftClassProperty = CastFieldChecked<FSoftClassProperty>(Desc->CachedProperty))
+				{
+					PropClass = SoftClassProperty->MetaClass;
+				}
+			
+				if (!Class || !PropClass || !Class->IsChildOf(PropClass))
+				{
+					return EPropertyBagResult::TypeMismatch;
+				}
+			}
+		}
+
+		SoftObjectProperty->SetPropertyValue(Address, FSoftObjectPtr(InPath));
 
 		return EPropertyBagResult::Success;
 	}
@@ -1454,6 +1484,10 @@ FPropertyBagPropertyDesc::FPropertyBagPropertyDesc(const FName InName, const FPr
 	if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InSourceProperty))
 	{
 		MetaClass = ClassProperty->MetaClass;
+	}
+	else if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InSourceProperty))
+	{
+		MetaClass = SoftClassProperty->MetaClass;
 	}
 
 	if (const TMap<FName, FString>* SourcePropertyMetaData = InSourceProperty->GetMetaDataMap())
@@ -2479,6 +2513,12 @@ EPropertyBagResult FInstancedPropertyBag::SetValueSoftPath(const FName Name, con
 	return UE::StructUtils::Private::SetPropertyValueAsSoftPath(Desc, GetMutableValueAddress(Desc), InValue);
 }
 
+EPropertyBagResult FInstancedPropertyBag::SetValueSoftPath(const FName Name, const UObject* InValue)
+{
+	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
+	return UE::StructUtils::Private::SetPropertyValueAsSoftPath(Desc, GetMutableValueAddress(Desc), InValue, InValue);
+}
+
 EPropertyBagResult FInstancedPropertyBag::SetValueSerializedString(const FName Name, const FString& InValue)
 {
 	const FPropertyBagPropertyDesc* Desc = FindPropertyDescByName(Name);
@@ -2665,6 +2705,15 @@ EPropertyBagResult FInstancedPropertyBag::SetValueSoftPath(const FPropertyBagPro
 		return EPropertyBagResult::PropertyNotFound;
 	}
 	return UE::StructUtils::Private::SetPropertyValueAsSoftPath(&Desc, GetMutableValueAddress(&Desc), InValue);
+}
+
+EPropertyBagResult FInstancedPropertyBag::SetValueSoftPath(const FPropertyBagPropertyDesc& Desc, const UObject* InValue)
+{
+	if (!OwnsPropertyDesc(Desc))
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+	return UE::StructUtils::Private::SetPropertyValueAsSoftPath(&Desc, GetMutableValueAddress(&Desc), InValue, InValue);
 }
 
 TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> FInstancedPropertyBag::GetMutableArrayRef(const FName Name)
@@ -3277,6 +3326,11 @@ EPropertyBagResult FPropertyBagArrayRef::SetValueClass(const int32 Index, UClass
 EPropertyBagResult FPropertyBagArrayRef::SetValueSoftPath(const int32 Index, const FSoftObjectPath& InValue)
 {
 	return UE::StructUtils::Private::SetPropertyValueAsSoftPath(&ValueDesc, GetMutableAddress(Index), InValue);
+}
+
+EPropertyBagResult FPropertyBagArrayRef::SetValueSoftPath(const int32 Index, const UObject* InValue)
+{
+	return UE::StructUtils::Private::SetPropertyValueAsSoftPath(&ValueDesc, GetMutableAddress(Index), InValue, InValue);
 }
 
 //----------------------------------------------------------------//

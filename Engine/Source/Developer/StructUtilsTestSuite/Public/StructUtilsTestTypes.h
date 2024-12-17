@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Templates/SubclassOf.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtilsTestTypes.generated.h"
 
@@ -206,4 +207,16 @@ class UTestObjectWithInstanceStruct : public UObject
 public:
 	UPROPERTY()
 	FInstancedStruct Value;
+};
+
+USTRUCT()
+struct FTestStructWithSubClassOf
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSubclassOf<UBagTestObject1> ClassProperty;
+
+	UPROPERTY()
+	TSoftClassPtr<UBagTestObject1> SoftClassProperty;
 };
