@@ -272,7 +272,7 @@ FTicketPerf::FSample FTicketPerf::GetSample() const
 	static uint64 Freq;
 	if (Freq == 0)
 	{
-		Freq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle());
+		Freq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 	}
 
 	auto ToMs = [] (uint64 Value) { return uint32((Value * 1000ull) / Freq); };

@@ -1408,7 +1408,7 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 		static uint64 Base = 0;
 		if (Freq == 0)
 		{
-			Freq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle());
+			Freq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 			Base = FPlatformTime::Cycles64();
 		}
 		uint64 NowBig = ((FPlatformTime::Cycles64() - Base) * 1000) / Freq;

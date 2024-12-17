@@ -1515,7 +1515,7 @@ FGovernor::FGovernor()
 ////////////////////////////////////////////////////////////////////////////////
 void FGovernor::Set(uint32 Allowance, uint32 Ops, uint32 Seconds)
 {
-	int64 CycleFreq	= int64(1.0 / FPlatformTime::GetSecondsPerCycle());
+	int64 CycleFreq	= int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 	return Set(Allowance, Ops, Seconds, CycleFreq);
 }
 
@@ -1868,7 +1868,7 @@ uint32 FServiceThread::Run()
 {
 	LLM_SCOPE_BYTAG(Ias);
 
-	int64 CycleFreq	= int64(1.0 / FPlatformTime::GetSecondsPerCycle());
+	int64 CycleFreq	= int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 
 	while (RunCount.load(std::memory_order_relaxed))
 	{

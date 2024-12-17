@@ -52,7 +52,7 @@ void LatencyTest(FStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArr
 		Result = Ok ? int32(Cycles) : -1;
 	}
 
-	int64 Freq = int64(1.0 / FPlatformTime::GetSecondsPerCycle());
+	int64 Freq = int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 	for (int32& Result : OutResults)
 	{
 		if (Result == -1)

@@ -195,7 +195,8 @@ int32 FWaiter::Wait(TArrayView<FWaiter> Waiters, int32 TimeoutMs)
 	timeval* TimeValPtr = (TimeoutMs >= 0 ) ? &TimeVal : nullptr;
 	if (TimeoutMs > 0)
 	{
-		TimeVal = { TimeoutMs >> 10, TimeoutMs & ((1 << 10) - 1) };
+		int32 TimeoutUs = TimeoutMs << 10;
+		TimeVal = { TimeoutMs >> 10, TimeoutUs & ((1 << 20) - 1) };
 	}
 
 	fd_set FdSetRead;	FD_ZERO(&FdSetRead);

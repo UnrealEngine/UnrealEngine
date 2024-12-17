@@ -724,7 +724,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 FThrottler::FThrottler()
 {
-	CycleFreq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle());
+	CycleFreq = uint64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 	CycleLast = FPlatformTime::Cycles64() - CycleFreq;
 	CycleIdle = CycleFreq * 8;
 }
