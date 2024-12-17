@@ -549,15 +549,6 @@
 							]
 						},
 						{
-							"name": "Virtualization",
-							"display": "Value",
-							"metrics": [
-								{
-									"id": "core-content-virtualization"
-								}
-							]
-						},
-						{
 							"name": "Content Size By Mount Point",
 							"display": "Value",
 							"metrics": [
@@ -567,20 +558,20 @@
 							]
 						},
 						{
+							"name": "Virtualization",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-virtualization"
+								}
+							]
+						},
+						{
 							"name": "Virtualization By Mount Point",
 							"display": "Value",
 							"metrics": [
 								{
 									"id": "core-content-virtualization-mp"
-								}
-							]
-						},
-						{
-							"name": "Content Event Count",
-							"display": "Value",
-							"metrics": [
-								{
-									"id": "core-content-events"
 								}
 							]
 						}

@@ -552,7 +552,8 @@
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Name",
 			"property": "$.Payload.TotalFileSize",
 			"function": "Sum",
-			"interval": "00:05:00"
+			"interval": "00:05:00",
+			"topN": 25
 		},
 		{
 			"id": "core-content-virtualization",
@@ -560,7 +561,7 @@
 			"groupBy": "$.Payload.Build_BranchName",
 			"property": "$.Payload.VirtualizedPercent",
 			"function": "Average",
-			"interval": "00:05:00"
+			"interval": "00:05:00",
 		},
 		{
 			"id": "core-content-virtualization-mp",
@@ -568,7 +569,8 @@
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Name",
 			"property": "$.Payload.VirtualizedPercent",
 			"function": "Average",
-			"interval": "00:05:00"
+			"interval": "00:05:00",
+			"bottomN": 25
 		},
 		{
 			"id": "horde-incremental-build-jobs",
