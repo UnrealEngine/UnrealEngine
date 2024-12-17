@@ -5,6 +5,7 @@
 #include "RendererInterface.h"
 #include "RenderGraphDefinitions.h"
 #include "RayTracingDefinitions.h"
+#include "RayTracingShaderBindingLayout.h"
 #include "RHIDefinitions.h"
 #include "ShaderCore.h"
 
@@ -40,12 +41,6 @@ namespace RayTracing
 	struct FGatherInstancesTaskData;
 
 	void OnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views, const FViewFamilyInfo& ViewFamily);
-
-	// Get shader resource table desc used for all raytracing shaders which is shared between all shaders in the RTPSO
-	const FShaderBindingLayout* GetShaderBindingLayout(EShaderPlatform ShaderPlatform);
-
-	// Setup the runtime static uniform buffer bindings on the command list if enabled
-	TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FViewInfo& View, FRHIUniformBuffer* SceneUniformBuffer, FRHICommandList& RHICmdList);
 
 	FGatherInstancesTaskData* CreateGatherInstancesTaskData(
 		FSceneRenderingBulkObjectAllocator& InAllocator,
