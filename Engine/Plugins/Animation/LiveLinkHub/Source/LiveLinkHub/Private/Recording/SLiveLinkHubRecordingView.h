@@ -20,7 +20,6 @@ class FLiveLinkHub;
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub.RecordingView"
 
-DECLARE_DELEGATE_RetVal(bool, FOnGetIsRecording);
 
 /**
  * Utility base class for all content that is displayed in an entire major tab.
@@ -28,8 +27,11 @@ DECLARE_DELEGATE_RetVal(bool, FOnGetIsRecording);
 class SLiveLinkHubRecordingView : public SCompoundWidget
 {
 public:
+	DECLARE_DELEGATE_RetVal(bool, FSimplePredicate);
+
 	SLATE_BEGIN_ARGS(SLiveLinkHubRecordingView) {}
-		SLATE_EVENT(FOnGetIsRecording, IsRecording)
+		SLATE_EVENT(FSimplePredicate, CanRecord)
+		SLATE_EVENT(FSimplePredicate, IsRecording)
 		SLATE_EVENT(FSimpleDelegate, OnStartRecording)
 		SLATE_EVENT(FSimpleDelegate, OnStopRecording)
 	SLATE_END_ARGS()
@@ -40,6 +42,7 @@ public:
 		*/
 	void Construct(const FArguments& InArgs)
 	{
+		CanRecordDelegate = InArgs._CanRecord;
 		IsRecordingDelegate = InArgs._IsRecording;
 		OnStartRecordingDelegate = InArgs._OnStartRecording;
 		OnStopRecordingDelegate = InArgs._OnStopRecording;
@@ -104,13 +107,14 @@ public:
 
 	bool CanRecord() const
 	{
-		const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-		return !LiveLinkHubModule.GetPlaybackController()->IsInPlayback();
+		return CanRecordDelegate.Execute();
 	}
 
 private:
-	/** Delegate used to know if the hub is current recording. */
-	FOnGetIsRecording IsRecordingDelegate;
+	/** Delegate used to know if the hub can begin recording. */
+	FSimplePredicate CanRecordDelegate;
+	/** Delegate used to know if the hub is currently recording. */
+	FSimplePredicate IsRecordingDelegate;
 	/** Delegate used to notice the hub that we should start recording. */
 	FSimpleDelegate OnStartRecordingDelegate;
 	/** Delegate used to notice the hub that we should stop recording. */

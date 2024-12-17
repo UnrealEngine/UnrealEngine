@@ -40,4 +40,9 @@ public:
 	virtual FOnSessionStringChanged& OnSessionNameChanged() = 0;
 	virtual FOnSessionStringChanged& OnSlateNameChanged() = 0;
 	virtual FOnSessionIntChanged& OnTakeNumberChanged() = 0;
+
+	virtual bool IsRecording() const = 0;
+
+	virtual FSimpleMulticastDelegate& OnRecordingStarted() = 0;
+	virtual FSimpleMulticastDelegate& OnRecordingStopped() = 0;
 };

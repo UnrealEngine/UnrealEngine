@@ -18,6 +18,12 @@ class ULiveLinkHubSessionData : public UObject
 public:
 	GENERATED_BODY()
 
+	ULiveLinkHubSessionData()
+	{
+		RecordingSessionName = TEXT("DefaultSession");
+		RecordingTakeNumber = 1;
+	}
+
 	/** Live link hub sources. */
 	UPROPERTY()
 	TArray<FLiveLinkSourcePreset> Sources;

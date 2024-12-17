@@ -14,6 +14,7 @@
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkSourceSettings.h"
+#include "Recording/LiveLinkHubRecordingController.h"
 #include "Settings/LiveLinkHubSettings.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub.SessionManager"
@@ -314,6 +315,29 @@ public:
 	{
 		return OnTakeNumberChangedDelegate;
 	}
+
+	virtual bool IsRecording() const override
+	{
+		const FLiveLinkHubModule& LiveLinkHubModule =
+			FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+
+		if (TSharedPtr<FLiveLinkHubRecordingController> RecordingController = LiveLinkHubModule.GetRecordingController())
+		{
+			return RecordingController->IsRecording();
+		}
+
+		return false;
+	}
+
+	virtual FSimpleMulticastDelegate& OnRecordingStarted() override
+	{
+		return OnRecordingStartedDelegate;
+	}
+
+	virtual FSimpleMulticastDelegate& OnRecordingStopped() override
+	{
+		return OnRecordingStoppedDelegate;
+	}
 	//~ End ILiveLinkRecordingSessionInfo interface
 
 private:
@@ -426,6 +450,12 @@ private:
 
 	/** Delegate triggered when the recording take number is changed. */
 	FOnSessionIntChanged OnTakeNumberChangedDelegate;
+
+	/** Delegate triggered when recording begins. */
+	FSimpleMulticastDelegate OnRecordingStartedDelegate;
+
+	/** Delegate triggered when recording ends. */
+	FSimpleMulticastDelegate OnRecordingStoppedDelegate;
 
 	/** Critical section used to synchronize access to the current session. */
 	mutable FCriticalSection CurrentSessionCS;
