@@ -971,6 +971,15 @@ namespace UE::Learning::Observation
 					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
 					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
 
+				switch (NetworkSettings.WeightInitialization)
+				{
+				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
+				case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
+					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
+				default: UE_LEARNING_NOT_IMPLEMENTED();
+				}
+
 				BuilderEncoders.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.EncodingSize, LinearLayerSettings));
 			}
 
@@ -1000,6 +1009,15 @@ namespace UE::Learning::Observation
 				LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
 					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
 					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+				switch (NetworkSettings.WeightInitialization)
+				{
+				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
+				case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
+					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
+				default: UE_LEARNING_NOT_IMPLEMENTED();
+				}
 
 				BuilderQueryLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings));
 				BuilderKeyLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings));
@@ -1042,6 +1060,15 @@ namespace UE::Learning::Observation
 				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
 				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
 
+			switch (NetworkSettings.WeightInitialization)
+			{
+			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
+			case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
+				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
+			default: UE_LEARNING_NOT_IMPLEMENTED();
+			}
+
 			OutElement = Builder.MakeAggregateSet(
 				Parameters.MaxNum,
 				Parameters.ValueEncodingSize,
@@ -1068,6 +1095,15 @@ namespace UE::Learning::Observation
 			LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
 				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
 				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+			switch (NetworkSettings.WeightInitialization)
+			{
+			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type = 
+				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
+			case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
+				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
+			default: UE_LEARNING_NOT_IMPLEMENTED();
+			}
 
 			OutElement = Builder.MakeSequence({
 				BuilderSubElement,

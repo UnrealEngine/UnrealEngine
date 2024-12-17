@@ -603,6 +603,13 @@ namespace UE::Learning::Action
 		const FSchema& SchemaB,
 		const FSchemaElement SchemaElementB);
 
+	/** Network weight initialization type */
+	enum class EWeightInitialization : uint8
+	{
+		KaimingGaussian = 0,
+		KaimingUniform = 1,
+	};
+
 	/**
 	 * Settings for building a network from a schema.
 	 */
@@ -610,6 +617,9 @@ namespace UE::Learning::Action
 	{
 		// If to use compressed linear layers. This reduces the memory usage by half at the cost of some small impact on quality and evaluation speed.
 		bool bUseCompressedLinearLayers = false;
+
+		// Which weight initialization to use.
+		EWeightInitialization WeightInitialization = EWeightInitialization::KaimingGaussian;
 	};
 
 	/**
