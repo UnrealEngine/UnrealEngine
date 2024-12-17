@@ -1408,6 +1408,10 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 	}
 }
 
+#if RHI_RAYTRACING
+extern void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const FViewInfo& View, FSceneTextures& SceneTextures, FRayTracingPickingFeedback& PickingFeedback);
+#endif // RHI_RAYTRACING
+
 void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	if (!ViewFamily.EngineShowFlags.Rendering)
@@ -3327,7 +3331,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				for (const FViewInfo& View : Views)
 				{
 					FRayTracingPickingFeedback PickingFeedback = {};
-					RenderRayTracingDebug(GraphBuilder, View, SceneTextures, PickingFeedback);
+					RenderRayTracingDebug(GraphBuilder, *Scene, View, SceneTextures, PickingFeedback);
 
 					OnGetOnScreenMessages.AddLambda([this, PickingFeedback](FScreenMessageWriter& ScreenMessageWriter)->void
 						{

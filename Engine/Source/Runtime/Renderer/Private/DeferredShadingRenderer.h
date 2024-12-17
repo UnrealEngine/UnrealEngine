@@ -1095,16 +1095,6 @@ private:
 		FRDGTextureRef& OutSkyLightTexture,
 		FRDGTextureRef& OutHitDistanceTexture);
 
-	void RenderRayTracingPrimaryRaysView(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		FRDGTextureRef* InOutColorTexture,
-		FRDGTextureRef* InOutRayHitDistanceTexture,
-		int32 SamplePerPixel,
-		int32 HeightFog,
-		float ResolutionFraction,
-		ERayTracingPrimaryRaysFlag Flags);
-
 	void RenderRayTracingTranslucency(FRDGBuilder& GraphBuilder, FRDGTextureMSAA SceneColorTexture);
 
 	void RenderRayTracingTranslucencyView(
@@ -1138,8 +1128,6 @@ private:
 	void SetupRayTracingRenderingData(FRDGBuilder& GraphBuilder);
 
 	/** Debug ray tracing functions. */
-	void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSceneTextures& SceneTextures, FRayTracingPickingFeedback& PickingFeedback);
-	void RenderRayTracingBarycentrics(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorOutputTexture, bool bVisualizeProceduralPrimitives);
 	void RayTracingDisplayPicking(const FRayTracingPickingFeedback& PickingFeedback, FScreenMessageWriter& Writer);
 
 	bool SetupRayTracingPipelineStatesAndSBT(FRDGBuilder& GraphBuilder, bool bAnyLumenHardwareInlineRayTracingPassEnabled, bool& bOutIsUsingFallbackRTPSO);

@@ -101,9 +101,10 @@ void FDeferredShadingSceneRenderer::PrepareRayTracingTranslucency(const FViewInf
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderRayTracingPrimaryRaysView(
+void RenderRayTracingPrimaryRaysView(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
+	const FSceneTextures& SceneTextures,
 	FRDGTextureRef* InOutColorTexture,
 	FRDGTextureRef* InOutRayHitDistanceTexture,
 	int32 SamplePerPixel,
@@ -111,7 +112,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracingPrimaryRaysView(
 	float ResolutionFraction,
 	ERayTracingPrimaryRaysFlag Flags)
 {
-	const FSceneTextures& SceneTextures = GetActiveSceneTextures();
 	const FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 
 	int32 UpscaleFactor = int32(1.0f / ResolutionFraction);
@@ -129,7 +129,6 @@ void FDeferredShadingSceneRenderer::RenderRayTracingPrimaryRaysView(
 		if(*InOutColorTexture == nullptr) 
 		{
 			*InOutColorTexture = GraphBuilder.CreateTexture(Desc, TEXT("RayTracingPrimaryRays"));
-			
 		}
 
 		Desc.Format = PF_R16F;
@@ -166,7 +165,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingPrimaryRaysView(
 	PassParameters->LumenGIVolumeStruct = GraphBuilder.CreateUniformBuffer(LumenUniforms);
 
 	PassParameters->SceneTextures = SceneTextureParameters;
-	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
+	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
 
 	PassParameters->SceneColorTexture = GetIfProduced(SceneTextures.Color.Resolve, FRDGSystemTextures::Get(GraphBuilder).Black);
 
@@ -190,7 +189,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingPrimaryRaysView(
 		RDG_EVENT_NAME("RayTracingPrimaryRays %dx%d", RayTracingResolution.X, RayTracingResolution.Y),
 		PassParameters,
 		ERDGPassFlags::Compute,
-		[PassParameters, this, &View, RayGenShader, RayTracingResolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[PassParameters, &View, RayGenShader, RayTracingResolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		FRHIShaderBindingTable* SBT = View.RayTracingSBT;
 		FRayTracingPipelineState* Pipeline = View.RayTracingMaterialPipeline;
