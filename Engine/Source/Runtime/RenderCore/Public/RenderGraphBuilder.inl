@@ -43,7 +43,6 @@ inline FRDGTextureRef FRDGBuilder::CreateTexture(
 	const TCHAR* Name,
 	ERDGTextureFlags Flags)
 {
-	// RDG no longer supports the legacy transient resource API.
 	FRDGTextureDesc OverrideDesc = Desc;
 
 #if !UE_BUILD_SHIPPING
@@ -68,10 +67,14 @@ inline FRDGBufferRef FRDGBuilder::CreateBuffer(
 	const TCHAR* Name,
 	ERDGBufferFlags Flags)
 {
-	// RDG no longer supports the legacy transient resource API.
 	FRDGBufferDesc OverrideDesc = Desc;
 
-	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCreateBuffer(Desc, Name, Flags));
+	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCreateBuffer(OverrideDesc, Name, Flags));
+
+	// Clamp the buffer size to that which is permissible, otherwise it's a guaranteed crash.
+	OverrideDesc.BytesPerElement = FMath::Clamp<uint32>(OverrideDesc.BytesPerElement, 1u, static_cast<uint32>(GetMaxBufferDimension()));
+	OverrideDesc.NumElements     = FMath::Clamp<uint32>(OverrideDesc.NumElements,     1u, static_cast<uint32>(GetMaxBufferDimension()));
+
 	FRDGBufferRef Buffer = Buffers.Allocate(Allocators.Root, Name, OverrideDesc, Flags);
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCreateBuffer(Buffer));
 	IF_RDG_ENABLE_TRACE(Trace.AddResource(Buffer));

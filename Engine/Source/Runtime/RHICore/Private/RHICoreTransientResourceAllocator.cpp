@@ -8,6 +8,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RHICommandList.h"
 #include "RHICoreNvidiaAftermath.h"
+#include "RHICore.h"
 
 static bool GRHITransientAllocatorSeparateAsyncComputeHeap = false;
 static FAutoConsoleVariableRef CVarRHITransientAllocatorSeparateAsyncComputeHeap(
@@ -676,8 +677,14 @@ FRHITransientTexture* FRHITransientResourceHeapAllocator::CreateTextureInternal(
 
 		Texture = Heap->CreateTexture(CreateInfo, DebugName, Fences, CurrentCycle, TextureSize, TextureAlignment, CreateTextureFunction);
 	}
-	
-	check(Texture);
+
+	if (!Texture)
+	{
+		UE_LOG(LogRHICore, Fatal,
+			TEXT("Transient allocator failed to allocate Texture %s. Extent: (%u, %u), Depth: %u, ArraySize: %u, NumMips: %u. Allocation Size: %u, Allocation Alignment %u."),
+			DebugName, CreateInfo.Extent.X, CreateInfo.Extent.Y, CreateInfo.Depth, CreateInfo.ArraySize, CreateInfo.NumMips, TextureSize, TextureAlignment);
+	}
+
 	IF_RHICORE_TRANSIENT_ALLOCATOR_DEBUG(ActiveResources.Emplace(Texture));
 	return Texture;
 }
@@ -720,8 +727,14 @@ FRHITransientBuffer* FRHITransientResourceHeapAllocator::CreateBufferInternal(
 
 		Buffer = Heap->CreateBuffer(CreateInfo, DebugName, Fences, CurrentCycle, BufferSize, BufferAlignment, CreateBufferFunction);
 	}
-	
-	check(Buffer);
+
+	if (!Buffer)
+	{
+		UE_LOG(LogRHICore, Fatal,
+			TEXT("Transient allocator failed to allocate Buffer %s. Size: %u, Stride: %u. Allocation Size: %u, Allocation Alignment %u."),
+			DebugName, CreateInfo.Size, CreateInfo.Stride, BufferSize, BufferAlignment);
+	}
+
 	IF_RHICORE_TRANSIENT_ALLOCATOR_DEBUG(ActiveResources.Emplace(Buffer));
 	return Buffer;
 }
