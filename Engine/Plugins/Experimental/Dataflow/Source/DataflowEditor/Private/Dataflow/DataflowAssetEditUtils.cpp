@@ -4,18 +4,19 @@
 
 #include "HAL/PlatformApplicationMisc.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowSchema.h"
 #include "ScopedTransaction.h"
 #include "PropertyBagDetails.h"
 
 
 #define LOCTEXT_NAMESPACE "DataflowAssetEditUtils"
 
-namespace UE::Dataflow::EditAssetUtils
+namespace UE::Dataflow
 {
-	namespace Private
+	namespace EditAssetUtils::Private
 	{
 		static const TCHAR* DataflowVariableClipboardPrefix = TEXT("DataflowVariable_");
-
+		
 		enum class EChangeResult
 		{
 			None,
@@ -88,7 +89,7 @@ namespace UE::Dataflow::EditAssetUtils
 			return false;
 		}
 
-		/** Generate a Dataflow asset variable unique name from a BaseName*/
+		/** Generate a Dataflow asset variable unique name from a BaseName */
 		static FName GenerateUniqueVariableName(const UDataflow& DataflowAsset, FName BaseName)
 		{
 			int32 Counter = 1;
@@ -111,49 +112,55 @@ namespace UE::Dataflow::EditAssetUtils
 	// VARIABLES FUNCTIONS
 	// 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	FName AddNewVariable(UDataflow* DataflowAsset, FName BaseName)
+	FName FEditAssetUtils::AddNewVariable(UDataflow* DataflowAsset, FName BaseName)
 	{
+		using namespace EditAssetUtils::Private;
+
 		const FText TransactionName{ LOCTEXT("AddNewDataflowVariable", "Add New Dataflow Variable") };
 
 		FName UniqueVariableName;
 
 		auto AddNewVariableInternal =
-			[&BaseName, &UniqueVariableName](UDataflow& DataflowAsset) -> Private::EChangeResult
+			[&BaseName, &UniqueVariableName](UDataflow& DataflowAsset) -> EChangeResult
 			{
-				UniqueVariableName = Private::GenerateUniqueVariableName(DataflowAsset, BaseName);
+				UniqueVariableName = GenerateUniqueVariableName(DataflowAsset, BaseName);
 				DataflowAsset.Variables.AddProperty(UniqueVariableName, EPropertyBagPropertyType::Int32);
 				FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, UniqueVariableName);
-				return Private::EChangeResult::Changed;
+				return EChangeResult::Changed;
 			};
 
-		Private::ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, AddNewVariableInternal);
+		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, AddNewVariableInternal);
 
 		return UniqueVariableName;
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	void DeleteVariable(UDataflow* DataflowAsset, FName VariableName)
+	void FEditAssetUtils::DeleteVariable(UDataflow* DataflowAsset, FName VariableName)
 	{
+		using namespace EditAssetUtils::Private;
+
 		const FText TransactionName{ LOCTEXT("DeleteDataflowVariable", "Delete Dataflow Variable") };
 
 		auto DeleteVariableInternal =
-			[&VariableName](UDataflow& DataflowAsset) -> Private::EChangeResult
+			[&VariableName](UDataflow& DataflowAsset) -> EChangeResult
 			{
 				DataflowAsset.Variables.RemovePropertyByName(VariableName);
 				FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, VariableName);
-				return Private::EChangeResult::Changed;
+				return EChangeResult::Changed;
 			};
 
-		Private::ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, DeleteVariableInternal);
+		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, DeleteVariableInternal);
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	void RenameVariable(UDataflow* DataflowAsset, FName OldVariableName, FName NewVariableName)
+	void FEditAssetUtils::RenameVariable(UDataflow* DataflowAsset, FName OldVariableName, FName NewVariableName)
 	{
+		using namespace EditAssetUtils::Private;
+
 		const FText TransactionName{ LOCTEXT("RenameDataflowVariable", "Rename Dataflow Variable") };
 
 		auto SetVariableNameInternal =
-			[OldVariableName, NewVariableName](UDataflow& DataflowAsset) -> Private::EChangeResult
+			[OldVariableName, NewVariableName](UDataflow& DataflowAsset) -> EChangeResult
 			{
 				auto ChangePropertyNameLambda =
 					[NewVariableName](FPropertyBagPropertyDesc& PropertyDesc)
@@ -161,26 +168,28 @@ namespace UE::Dataflow::EditAssetUtils
 						PropertyDesc.Name = NewVariableName;
 					};
 
-				const bool bModified = Private::ModifyVariable(DataflowAsset, OldVariableName, ChangePropertyNameLambda);
-				return (bModified) ? Private::EChangeResult::Changed : Private::EChangeResult::None;
+				const bool bModified = ModifyVariable(DataflowAsset, OldVariableName, ChangePropertyNameLambda);
+				return (bModified) ? EChangeResult::Changed : EChangeResult::None;
 			};
 
-		Private::ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, SetVariableNameInternal);
+		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, SetVariableNameInternal);
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	FName DuplicateVariable(UDataflow* DataflowAsset, FName VariableName)
+	FName FEditAssetUtils::DuplicateVariable(UDataflow* DataflowAsset, FName VariableName)
 	{
+		using namespace EditAssetUtils::Private;
+
 		const FText TransactionName = FText::Format(LOCTEXT("DuplicateDataflowVariable", "Duplicate Dataflow Variable: {0}"), FText::FromName(VariableName));
 		
 		FName NewVariableName;
 
 		auto DuplicateVariableInternal =
-			[VariableName, &NewVariableName](UDataflow& DataflowAsset) -> Private::EChangeResult
+			[VariableName, &NewVariableName](UDataflow& DataflowAsset) -> EChangeResult
 			{
 				if (const FPropertyBagPropertyDesc* PropertyDescPtr = DataflowAsset.Variables.FindPropertyDescByName(VariableName))
 				{
-					NewVariableName = Private::GenerateUniqueVariableName(DataflowAsset, VariableName);
+					NewVariableName = GenerateUniqueVariableName(DataflowAsset, VariableName);
 
 					// make sure the name is unique and the GUID is invalidated to avoid copying it as is 
 					FPropertyBagPropertyDesc NewDesc(*PropertyDescPtr);
@@ -188,24 +197,26 @@ namespace UE::Dataflow::EditAssetUtils
 					NewDesc.ID.Invalidate();
 					DataflowAsset.Variables.AddProperties(MakeConstArrayView(&NewDesc, 1));
 					FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, NewVariableName);
-					return Private::EChangeResult::Changed;
+					return EChangeResult::Changed;
 				}
-				return Private::EChangeResult::None;
+				return EChangeResult::None;
 			};
 
-		Private::ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, DuplicateVariableInternal);
+		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, DuplicateVariableInternal);
 
 		return NewVariableName;
 	}
 
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	void SetVariableType(UDataflow* DataflowAsset, FName VariableName, const FEdGraphPinType& PinType)
+	void FEditAssetUtils::SetVariableType(UDataflow* DataflowAsset, FName VariableName, const FEdGraphPinType& PinType)
 	{
+		using namespace EditAssetUtils::Private;
+
 		const FText TransactionName{ LOCTEXT("ChangeDataflowVariableType", "Change Dataflow Variable Type") };
 
 		auto SetVariableTypeInternal =
-			[VariableName, &PinType](UDataflow& DataflowAsset) -> Private::EChangeResult
+			[VariableName, &PinType](UDataflow& DataflowAsset) -> EChangeResult
 			{
 				auto ChangePropertyTypeLambda =
 					[VariableName, &PinType](FPropertyBagPropertyDesc& PropertyDesc)
@@ -213,20 +224,22 @@ namespace UE::Dataflow::EditAssetUtils
 						UE::StructUtils::SetPropertyDescFromPin(PropertyDesc, PinType);
 					};
 
-				const bool bModified = Private::ModifyVariable(DataflowAsset, VariableName, ChangePropertyTypeLambda);
-				return (bModified) ? Private::EChangeResult::Changed : Private::EChangeResult::None;
+				const bool bModified = ModifyVariable(DataflowAsset, VariableName, ChangePropertyTypeLambda);
+				return (bModified) ? EChangeResult::Changed : EChangeResult::None;
 			};
 
-		Private::ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, SetVariableTypeInternal);
+		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, SetVariableTypeInternal);
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	void SetVariableValue(UDataflow* DataflowAsset, FName VariableName, const FInstancedPropertyBag& SourceBag)
+	void FEditAssetUtils::SetVariableValue(UDataflow* DataflowAsset, FName VariableName, const FInstancedPropertyBag& SourceBag)
 	{
+		using namespace EditAssetUtils::Private;
+
 		const FText TransactionName{ LOCTEXT("ChangeDataflowVariableValue", "Change Dataflow Variable Value") };
 
 		auto SetVariableValueInternal =
-			[VariableName, &SourceBag](UDataflow& DataflowAsset) -> Private::EChangeResult
+			[VariableName, &SourceBag](UDataflow& DataflowAsset) -> EChangeResult
 			{
 				if (const FPropertyBagPropertyDesc* SourceDesc = SourceBag.FindPropertyDescByName(VariableName))
 				{
@@ -236,20 +249,22 @@ namespace UE::Dataflow::EditAssetUtils
 						if (Result == EPropertyBagResult::Success)
 						{
 							FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, VariableName);
-							return Private::EChangeResult::Changed;
+							return EChangeResult::Changed;
 						}
 					}
 				}
-				return Private::EChangeResult::None;
+				return EChangeResult::None;
 			};
 
 		// do we need a transction in that case ? 
-		Private::ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, SetVariableValueInternal);
+		ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, SetVariableValueInternal);
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	void CopyVariableToClipboard(UDataflow* DataflowAsset, FName VariableName)
+	void FEditAssetUtils::CopyVariableToClipboard(UDataflow* DataflowAsset, FName VariableName)
 	{
+		using namespace EditAssetUtils::Private;
+
 		if (DataflowAsset)
 		{
 			// no transaction needed in that case as we write to an external system 
@@ -261,7 +276,7 @@ namespace UE::Dataflow::EditAssetUtils
 
 				if (!ClipboardPayload.IsEmpty())
 				{
-					ClipboardPayload = Private::DataflowVariableClipboardPrefix + ClipboardPayload;
+					ClipboardPayload = DataflowVariableClipboardPrefix + ClipboardPayload;
 					FPlatformApplicationMisc::ClipboardCopy(ClipboardPayload.GetCharArray().GetData());
 				}
 			}
@@ -269,18 +284,20 @@ namespace UE::Dataflow::EditAssetUtils
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
-	FName PasteVariableFromClipboard(UDataflow* DataflowAsset)
+	FName FEditAssetUtils::PasteVariableFromClipboard(UDataflow* DataflowAsset)
 	{
+		using namespace EditAssetUtils::Private;
+
 		FString ClipboardPayload;
 		FPlatformApplicationMisc::ClipboardPaste(ClipboardPayload);
 
-		if (!ensure(ClipboardPayload.StartsWith(Private::DataflowVariableClipboardPrefix, ESearchCase::CaseSensitive)))
+		if (!ensure(ClipboardPayload.StartsWith(DataflowVariableClipboardPrefix, ESearchCase::CaseSensitive)))
 		{
 			return NAME_None;
 		}
 
 		FStringOutputDevice Errors;
-		const TCHAR* ImportPayload = ClipboardPayload.GetCharArray().GetData() + FCString::Strlen(Private::DataflowVariableClipboardPrefix);
+		const TCHAR* ImportPayload = ClipboardPayload.GetCharArray().GetData() + FCString::Strlen(DataflowVariableClipboardPrefix);
 
 		FPropertyBagPropertyDesc PropertyDesc;
 		FPropertyBagPropertyDesc::StaticStruct()->ImportText(ImportPayload, &PropertyDesc, nullptr, PPF_None, &Errors, FPropertyBagPropertyDesc::StaticStruct()->GetName());
@@ -290,20 +307,20 @@ namespace UE::Dataflow::EditAssetUtils
 			if (DataflowAsset)
 			{
 				// make sure the name is unique and the GUID is invalidated to avoid copying it as is 
-				PropertyDesc.Name = Private::GenerateUniqueVariableName(*DataflowAsset, PropertyDesc.Name);
+				PropertyDesc.Name = GenerateUniqueVariableName(*DataflowAsset, PropertyDesc.Name);
 				PropertyDesc.ID.Invalidate();
 
 				const FText TransactionName = FText::Format(LOCTEXT("PasteDataflowVariable", "Paste Dataflow Variable: {0}"), FText::FromName(PropertyDesc.Name));
 
 				auto PasteVariableInternal =
-					[&PropertyDesc](UDataflow& DataflowAsset) -> Private::EChangeResult
+					[&PropertyDesc](UDataflow& DataflowAsset) -> EChangeResult
 					{
 						DataflowAsset.Variables.AddProperties(MakeConstArrayView(&PropertyDesc, 1));
 						FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, PropertyDesc.Name);
-						return Private::EChangeResult::Changed;
+						return EChangeResult::Changed;
 					};
 
-				Private::ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, PasteVariableInternal);
+				ChangeDataflowAssetWithTransaction(DataflowAsset, TransactionName, PasteVariableInternal);
 				return PropertyDesc.Name;
 			}
 		}

@@ -350,36 +350,36 @@ void FEdGraphSchemaAction_DataflowVariable::RenameVariable(FText NewName)
 		{
 			NewVariableName = FName(FString::Format(TEXT("{0}|{1}"), { VariableCategory, NewName.ToString() }));
 		}
-		UE::Dataflow::EditAssetUtils::RenameVariable(DataflowAsset, FullVariableName, NewVariableName);
+		UE::Dataflow::FEditAssetUtils::RenameVariable(DataflowAsset, FullVariableName, NewVariableName);
 	}
 }
 
 void FEdGraphSchemaAction_DataflowVariable::CopyVariableToClipboard()
 {
-	UE::Dataflow::EditAssetUtils::CopyVariableToClipboard(GetDataflowAsset(), GetFullVariableName());
+	UE::Dataflow::FEditAssetUtils::CopyVariableToClipboard(GetDataflowAsset(), GetFullVariableName());
 }
 
 void FEdGraphSchemaAction_DataflowVariable::PasteVariableFromClipboard()
 {
-	UE::Dataflow::EditAssetUtils::PasteVariableFromClipboard(GetDataflowAsset());
+	UE::Dataflow::FEditAssetUtils::PasteVariableFromClipboard(GetDataflowAsset());
 }
 
 void FEdGraphSchemaAction_DataflowVariable::SetVariableType(const FEdGraphPinType& PinType)
 {
 	if (UDataflow* DataflowAsset = GetDataflowAsset())
 	{
-		UE::Dataflow::EditAssetUtils::SetVariableType(DataflowAsset, FullVariableName, PinType);
+		UE::Dataflow::FEditAssetUtils::SetVariableType(DataflowAsset, FullVariableName, PinType);
 	}
 }
 
 void FEdGraphSchemaAction_DataflowVariable::DeleteVariable()
 {
-	UE::Dataflow::EditAssetUtils::DeleteVariable(GetDataflowAsset(), GetFullVariableName());
+	UE::Dataflow::FEditAssetUtils::DeleteVariable(GetDataflowAsset(), GetFullVariableName());
 }
 
 void FEdGraphSchemaAction_DataflowVariable::DuplicateVariable()
 {
-	UE::Dataflow::EditAssetUtils::DuplicateVariable(GetDataflowAsset(), GetFullVariableName());
+	UE::Dataflow::FEditAssetUtils::DuplicateVariable(GetDataflowAsset(), GetFullVariableName());
 }
 
 /** Execute this action, given the graph and schema, and possibly a pin that we were dragged from. Returns a node that was created by this action (if any). */

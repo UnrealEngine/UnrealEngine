@@ -334,7 +334,7 @@ bool SDataflowGraphEditor::CanRenameNode() const
 
 void SDataflowGraphEditor::AddNewVariable() const
 {
-	UE::Dataflow::EditAssetUtils::AddNewVariable(DataflowAsset.Get());
+	UE::Dataflow::FEditAssetUtils::AddNewVariable(DataflowAsset.Get());
 }
 
 void SDataflowGraphEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
