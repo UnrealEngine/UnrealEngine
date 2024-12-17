@@ -145,42 +145,43 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>& Assets, co
 	if (Assets.Num() > 0)
 	{
 		auto IsNotRedirector = [](const FAssetData& InAssetData) { return !InAssetData.IsRedirector(); };
-		int32 NumUserFacingAsset = Algo::CountIf(Assets, IsNotRedirector);
+		const int32 NumUserFacingAsset = Algo::CountIf(Assets, IsNotRedirector);
+		const FAssetData* AssetData = nullptr;
 
 		if (NumUserFacingAsset == 1)
 		{
-			const FAssetData& AssetData = *Algo::FindByPredicate(Assets, IsNotRedirector);
+			AssetData = Algo::FindByPredicate(Assets, IsNotRedirector);
+		}
+		else
+		{
+			AssetData = &Assets[0];
+		}
 
-			TempAssetName = RetrieveAssetName(AssetData);
-			TempAssetPath = RetrieveAssetPath(AssetData);
-			TempAssetType = AssetData.AssetClassPath.ToString();
-			TempAssetTypeName = RetrieveAssetTypeName(AssetData);
+		TempAssetName = RetrieveAssetName(*AssetData);
+		TempAssetPath = RetrieveAssetPath(*AssetData);
+		TempAssetTypeName = RetrieveAssetTypeName(*AssetData);
+		TempAssetColor = FColor::White;
+
+		if (NumUserFacingAsset > 1)
+		{
+			TempAssetType = SSourceControlCommon::GetDefaultMultipleAsset().ToString();
+
+			for (int32 i = 1; i < Assets.Num(); ++i)
+			{
+				TempAssetName += TEXT(";") + RetrieveAssetName(Assets[i]);
+			}			
+		}
+		else
+		{
+			TempAssetType = AssetData->AssetClassPath.ToString();
 
 			const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-			const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetData.GetClass()).Pin();
+			const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetData->GetClass()).Pin();
 
 			if (AssetTypeActions.IsValid())
 			{
 				TempAssetColor = AssetTypeActions->GetTypeColor();
 			}
-			else
-			{
-				TempAssetColor = FColor::White;
-			}
-		}
-		else
-		{
-			TempAssetName = RetrieveAssetName(Assets[0]);
-			TempAssetPath = RetrieveAssetPath(Assets[0]);
-			TempAssetTypeName = RetrieveAssetTypeName(Assets[0]);
-
-			for (int32 i = 1; i < Assets.Num(); ++i)
-			{
-				TempAssetName += TEXT(";") + RetrieveAssetName(Assets[i]);
-			}
-
-			TempAssetType = SSourceControlCommon::GetDefaultMultipleAsset().ToString();
-			TempAssetColor = FColor::White;
 		}
 
 		// Beautify the package name
