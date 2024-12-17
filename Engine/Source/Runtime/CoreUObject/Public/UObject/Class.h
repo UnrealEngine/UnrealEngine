@@ -4320,6 +4320,36 @@ template<> struct TBaseStructure<FFallbackStruct>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+template<> struct TBaseStructure<FInterpCurveFloat>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FInterpCurveVector2D>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FInterpCurveVector>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FInterpCurveQuat>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FInterpCurveTwoVectors>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FInterpCurveLinearColor>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
 template<> struct TBaseStructure<FInterpCurvePointFloat>
 {
 	static COREUOBJECT_API UScriptStruct* Get();

@@ -35,6 +35,7 @@ public:
 	float LoopKeyOffset;
 
 public:
+	using ElementType = T;
 
 	/** Default constructor. */
 	FInterpCurve() 
