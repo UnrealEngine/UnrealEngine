@@ -65575,6 +65575,7 @@
     <File Name="Engine/Extras/P4VUtils/Binaries/Win64/wpfgfx_cor3.dll" Hash="56cf969ac976d26abab42d11575031617fdb3036" IsExecutable="true" />
     <File Name="Engine/Extras/Perforce/p4ignore" Hash="b3770b3ea125d14a8f9fdcccf8a80cf7da7757f2" />
     <File Name="Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe" Hash="680863d8b1a3ca82d66357ef67158ff40604f3f2" IsExecutable="true" />
+    <File Name="Engine/Extras/RoboMerge/v3/.npmrc" Hash="e5b9b5cc9d5a7c0e3c205cc6c8aa60b87ef95226" />
     <File Name="Engine/Extras/RoboMerge/v3/Dockerfile.p4docker" Hash="0d7aaafc41e86013725f1436802b02f188f3b827" />
     <File Name="Engine/Extras/RoboMerge/v3/certs/placeholder.pem" Hash="8aef6628c864f0446a57bb7af3ba51337c0e8263" />
     <File Name="Engine/Extras/RoboMerge/v3/documentation/RoboMergeUsageDocumentation.pdf" Hash="3c3a4cf8da43956bea1051d1838978621462b92c" />
@@ -163323,6 +163324,7 @@
     <Blob Hash="e5b8412c9c02ec2a6dabc917595dfd3cc9ac4377" Size="2558" PackHash="17d175a8af56ea0e3cd2c94bbc88a7ce0d21efe2" PackOffset="193459" />
     <Blob Hash="e5b8581c5509c6bb897e074fd3843c8eae1d216e" Size="102579" PackHash="55c730f36f75fb5313395624797d1c8a05847bf4" PackOffset="1007699" />
     <Blob Hash="e5b92edea56d1b415822adb50d22fe8db50b9f8d" Size="660" PackHash="925443f1387080258b73483ffec860c4832e6d94" PackOffset="2056613" />
+    <Blob Hash="e5b9b5cc9d5a7c0e3c205cc6c8aa60b87ef95226" Size="94" PackHash="1eb2ee4e52a8d3f06871004eb021e10f9dd4c6e6" PackOffset="8" />
     <Blob Hash="e5b9c8a8fced553a28811e25f3e69f05992d5845" Size="3870" PackHash="489e7a7a618dc9b5868fc246af0c1ed3595ded9a" PackOffset="482401" />
     <Blob Hash="e5b9cdd2dcb02169b756fd82a78db7825a18915a" Size="283484" PackHash="333c33adb7040a144dfaded20316e0b2f70952c1" PackOffset="969130" />
     <Blob Hash="e5bb81cdcabb746d4e053f487da52cc24af9933b" Size="1132122" PackHash="c904d40dc83bff4033f5844c48c5eda18aa0f98d" PackOffset="108641" />
@@ -171168,6 +171170,7 @@
     <Pack Hash="1e88c8cc42dd6b32818ec813fe86f1d63529dc03" Size="2097022" CompressedSize="831975" RemotePath="UnrealEngine-32566973" />
     <Pack Hash="1e8ef22f91768f30c7ab376688e497d95ca40ecc" Size="4565118" CompressedSize="1064336" RemotePath="UnrealEngine-38305390" />
     <Pack Hash="1e962a767e338adf323fb761c63175fb20a98110" Size="162952" CompressedSize="23661" RemotePath="UnrealEngine-34716899" />
+    <Pack Hash="1eb2ee4e52a8d3f06871004eb021e10f9dd4c6e6" Size="102" CompressedSize="115" RemotePath="UnrealEngine-38872510" />
     <Pack Hash="1eb62ae7feec4adaa170ed9f2295bf7252d07fd7" Size="1984366" CompressedSize="304820" RemotePath="UnrealEngine-31085240" />
     <Pack Hash="1ebe0fe519312be439264c6e305e76682d415472" Size="11603690" CompressedSize="2517093" RemotePath="UnrealEngine-30898419" />
     <Pack Hash="1ebe4106d5d2a180b044a09bb81a7fe11bb4bf5d" Size="2010488" CompressedSize="258343" RemotePath="UnrealEngine-38434640" />
