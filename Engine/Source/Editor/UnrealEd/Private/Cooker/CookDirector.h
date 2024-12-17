@@ -98,6 +98,15 @@ public:
 	void BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message,
 		ECookBroadcastTiming Timing = ECookBroadcastTiming::Immediate);
 
+	/**
+	 * Increment the current heartbeat number, send a heartbeat message to all CookWorkers, and return the number in
+	 * the broadcast. This number can then be queried for whether the CookWorkers have acknowledged it in a round trip
+	 * message.
+	 */
+	int32 InsertBroadcastFence();
+	/** Report whether all CookWorkers have acknowledged a previously inserted fence.. */
+	bool IsBroadcastFencePassed(int32 Fence, TArray<FWorkerId>* OutPendingWorkers);
+
 	/** Periodic tick function. Sends/Receives messages to CookWorkers. */
 	void TickFromSchedulerThread();
 	/** Periodic display function, called from CookOnTheFlyServer.UpdateDisplay. */
@@ -135,6 +144,8 @@ public:
 		FString WorkerCommandLine;
 	};
 	FLaunchInfo GetLaunchInfo(FWorkerId WorkerId, int32 ProfileId);
+
+	FString GetDisplayName(const FWorkerId& WorkerId, int32 PreferredWidth = -1) const;
 
 	/** The message CookWorkerServer sends to the remote process once it is ready to connect. */
 	const FInitialConfigMessage& GetInitialConfigMessage();
@@ -241,7 +252,6 @@ private:
 
 	TArray<TRefCountPtr<FCookWorkerServer>> CopyRemoteWorkers() const;
 	void DisplayRemainingPackages() const;
-	FString GetDisplayName(const FWorkerId& WorkerId, int32 PreferredWidth = -1) const;
 	FString GetDisplayName(const FCookWorkerServer& RemoteWorker, int32 PreferredWidth=-1) const;
 	const TRefCountPtr<FCookWorkerServer>* FindRemoteWorkerInLock(const FWorkerId& WorkerId) const;
 

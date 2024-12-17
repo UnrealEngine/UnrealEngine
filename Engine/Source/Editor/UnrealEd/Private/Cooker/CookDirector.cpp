@@ -684,6 +684,37 @@ void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& 
 	}
 }
 
+int32 FCookDirector::InsertBroadcastFence()
+{
+	int32 LocalHeartbeatNumber = HeartbeatNumber;
+
+	// We need to Tick, and have the Tick function send and update the heartbeat number, so that any preceding
+	// messages get sent before the heartbeat.
+	bForceNextHeartbeat = true;
+	TickFromSchedulerThread();
+
+	return LocalHeartbeatNumber;
+}
+
+bool FCookDirector::IsBroadcastFencePassed(int32 Fence, TArray<FWorkerId>* OutPendingWorkers)
+{
+	bool bHasPendingWorker = false;
+	FScopeLock CommunicationScopeLock(&CommunicationLock);
+	for (TPair<int32, TRefCountPtr<FCookWorkerServer>>& Pair : RemoteWorkers)
+	{
+		FCookWorkerServer* RemoteWorker = Pair.Value.GetReference();
+		if (RemoteWorker->GetLastReceivedHeartbeatNumber() < Fence)
+		{
+			bHasPendingWorker = true;
+			if (OutPendingWorkers)
+			{
+				OutPendingWorkers->Add(RemoteWorker->GetWorkerId());
+			}
+		}
+	}
+	return !bHasPendingWorker;
+}
+
 void FCookDirector::TickFromSchedulerThread()
 {
 	double CurrentTime = FPlatformTime::Seconds();

@@ -1813,12 +1813,18 @@ void UCookOnTheFlyServer::SetLoadBusy(bool bInLoadBusy)
 
 void UCookOnTheFlyServer::SetIdleStatus(UE::Cook::FTickStackData& StackData, EIdleStatus InStatus)
 {
+	if (InStatus == EIdleStatus::Active)
+	{
+		PhaseTransitionFence = -1;
+	}
+
 	if (InStatus == IdleStatus)
 	{
 		return;
 	}
 
 	IdleStatusStartTime = StackData.LoopStartTime;
+	IdleStatusLastReportTime = IdleStatusStartTime;
 	IdleStatus = InStatus;
 }
 
@@ -2484,6 +2490,14 @@ UCookOnTheFlyServer::ECookAction UCookOnTheFlyServer::DecideNextCookAction(UE::C
 
 	if (IsCookByTheBookMode() && GetCookPhase() != ECookPhase::BuildDependencies)
 	{
+		bool bCompleted;
+		PumpPhaseTransitionFence(bCompleted);
+		if (!bCompleted)
+		{
+			SetIdleStatus(StackData, EIdleStatus::Idle);
+			return ECookAction::WaitForAsync;
+		}
+
 		return ECookAction::KickBuildDependencies;
 	}
 
@@ -4924,6 +4938,50 @@ void UCookOnTheFlyServer::PumpBuildDependencySaves(UE::Cook::FTickStackData& Sta
 	}
 }
 
+void UCookOnTheFlyServer::PumpPhaseTransitionFence(bool& bOutComplete)
+{
+	using namespace UE::Cook;
+
+	if (!CookDirector)
+	{
+		bOutComplete = true;
+		return;
+	}
+
+	if (PhaseTransitionFence == -1)
+	{
+		PhaseTransitionFence = CookDirector->InsertBroadcastFence();
+	}
+
+	TArray<FWorkerId> PendingWorkers;
+	if (CookDirector->IsBroadcastFencePassed(PhaseTransitionFence, &PendingWorkers))
+	{
+		bOutComplete = true;
+		PhaseTransitionFence = -1;
+		return;
+	}
+
+	double CurrentTime = FPlatformTime::Seconds();
+	constexpr float ReportPeriod = 60.f;
+	if (IdleStatusLastReportTime + ReportPeriod < CurrentTime)
+	{
+		TStringBuilder<256> WorkerStr;
+		for (FWorkerId WorkerId: PendingWorkers)
+		{
+			WorkerStr << CookDirector->GetDisplayName(WorkerId) << TEXT(", ");
+		}
+		check(WorkerStr.Len() >= 0);
+		WorkerStr.RemoveSuffix(2); // Remove ", "
+
+		UE_LOG(LogCook, Display,
+			TEXT("Waiting on MPCook fence, but { %s } has not responded to a heartbeat request for %.1f seconds. Continuing to wait..."),
+			*WorkerStr, CurrentTime - IdleStatusStartTime);
+		IdleStatusLastReportTime = CurrentTime;
+	}
+
+	bOutComplete = false;
+}
+
 void UCookOnTheFlyServer::KickBuildDependencies(UE::Cook::FTickStackData& StackData)
 {
 	using namespace UE::Cook;
@@ -5637,6 +5695,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 
 	IdleStatus = EIdleStatus::Done;
 	IdleStatusStartTime = FPlatformTime::Seconds();
+	IdleStatusLastReportTime = IdleStatusStartTime;
 
 	if (!IsCookOnTheFlyMode() && !IsCookingInEditor() &&
 		FPlatformMisc::SupportsMultithreadedFileHandles() && // Preloading moves file handles between threads

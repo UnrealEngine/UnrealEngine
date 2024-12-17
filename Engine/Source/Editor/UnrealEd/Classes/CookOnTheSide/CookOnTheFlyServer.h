@@ -551,6 +551,13 @@ private:
 	void KickBuildDependencies(UE::Cook::FTickStackData& StackData);
 
 	/**
+	 * Send a fence to CookWorkers if not already sent since the last phase transition or non-idle action.
+	 * Return bOutCompleted=true only when the fence has been passed.
+	 * This is a Noop in MPCook; no fence is used and the function sets bOutComplete=true whenever called.
+	 */
+	void PumpPhaseTransitionFence(bool& bOutComplete);
+
+	/**
 	 * Inspect the given package and queue it for saving if necessary.
 	 *
 	 * @param PackageData			The PackageData to be considered for saving.
@@ -1647,9 +1654,11 @@ private:
 	double PollNextTimeSeconds = 0.;
 	double PollNextTimeIdleSeconds = 0.;
 	double IdleStatusStartTime = 0.0;
+	double IdleStatusLastReportTime = 0.0;
 	uint32 CookedPackageCountSinceLastGC = 0;
 	float WaitForAsyncSleepSeconds = 0.0f;
 	float DisplayUpdatePeriodSeconds = 0.0f;
+	int32 PhaseTransitionFence = -1;
 	EIdleStatus IdleStatus = EIdleStatus::Done;
 	TUniquePtr<UE::Cook::FODSCClientData> ODSCClientData;
 
