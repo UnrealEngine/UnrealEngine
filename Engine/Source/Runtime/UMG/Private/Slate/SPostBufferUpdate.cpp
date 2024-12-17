@@ -113,7 +113,8 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 			}
 		}
 
-		FRDGTexture* Texture = RegisterExternalTexture(GraphBuilder, SlatePostBuffer->GetRenderTargetResource()->GetTextureRHI(), TEXT("SlatePostProcessTexture"));
+		// Force the first barrier to be immediate to handle edge case where a prior slate render batch can be referencing an older version of this resource.
+		FRDGTexture* Texture = RegisterExternalTexture(GraphBuilder, SlatePostBuffer->GetRenderTargetResource()->GetTextureRHI(), TEXT("SlatePostProcessTexture"), ERDGTextureFlags::ForceImmediateFirstBarrier);
 
 		ActivePostBuffers[SlatePostBufferIndex] = FActivePostBuffer
 		{
