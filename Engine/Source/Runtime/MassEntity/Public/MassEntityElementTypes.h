@@ -37,8 +37,41 @@ struct FMassConstSharedFragment
 	GENERATED_BODY()
 };
 
-USTRUCT()
-struct FMassRelationship
+namespace UE::Mass
 {
-	GENERATED_BODY()
-};
+	template<typename T>
+	bool IsA(const UStruct* /*Struct*/)
+	{
+		return false;
+	}
+
+	template<>
+	inline bool IsA<FMassFragment>(const UStruct* Struct)
+	{
+		return Struct && Struct->IsChildOf(FMassFragment::StaticStruct());
+	}
+
+	template<>
+	inline bool IsA<FMassTag>(const UStruct* Struct)
+	{
+		return Struct && Struct->IsChildOf(FMassTag::StaticStruct());
+	}
+
+	template<>
+	inline bool IsA<FMassChunkFragment>(const UStruct* Struct)
+	{
+		return Struct && Struct->IsChildOf(FMassChunkFragment::StaticStruct());
+	}
+
+	template<>
+	inline bool IsA<FMassSharedFragment>(const UStruct* Struct)
+	{
+		return Struct && Struct->IsChildOf(FMassSharedFragment::StaticStruct());
+	}
+
+	template<>
+	inline bool IsA<FMassConstSharedFragment>(const UStruct* Struct)
+	{
+		return Struct && Struct->IsChildOf(FMassConstSharedFragment::StaticStruct());
+	}
+}

@@ -267,35 +267,43 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 	FMassTagBitSet Tags;
 	FMassChunkFragmentBitSet ChunkFragments;
 	FMassSharedFragmentBitSet LocalSharedFragments;
+	FMassConstSharedFragmentBitSet LocalConstSharedFragments;
 
 	for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
 	{
-		if (StructIt->IsChildOf(FMassFragment::StaticStruct()))
+		if (UE::Mass::IsA<FMassFragment>(*StructIt))
 		{
 			if (*StructIt != FMassFragment::StaticStruct())
 			{
 				Fragments.Add(**StructIt);
 			}
 		}
-		else if (StructIt->IsChildOf(FMassTag::StaticStruct()))
+		else if (UE::Mass::IsA<FMassTag>(*StructIt))
 		{
 			if (*StructIt != FMassTag::StaticStruct())
 			{
 				Tags.Add(**StructIt);
 			}
 		}
-		else if (StructIt->IsChildOf(FMassChunkFragment::StaticStruct()))
+		else if (UE::Mass::IsA<FMassChunkFragment>(*StructIt))
 		{
 			if (*StructIt != FMassChunkFragment::StaticStruct())
 			{
 				ChunkFragments.Add(**StructIt);
 			}
 		}
-		else if (StructIt->IsChildOf(FMassSharedFragment::StaticStruct()))
+		else if (UE::Mass::IsA<FMassSharedFragment>(*StructIt))
 		{
 			if (*StructIt != FMassSharedFragment::StaticStruct())
 			{
 				LocalSharedFragments.Add(**StructIt);
+			}
+		}
+		else if (UE::Mass::IsA<FMassConstSharedFragment>(*StructIt))
+		{
+			if (*StructIt != FMassConstSharedFragment::StaticStruct())
+			{
+				LocalConstSharedFragments.Add(**StructIt);
 			}
 		}
 	}
@@ -565,15 +573,15 @@ void FMassEntityManager::InternalAppendFragmentsAndTagsToArchetypeCompositionDes
 {
 	for (const UScriptStruct* Type : FragmentsAndTagsList)
 	{
-		if (Type->IsChildOf(FMassFragment::StaticStruct()))
+		if (UE::Mass::IsA<FMassFragment>(Type))
 		{
 			InOutComposition.Fragments.Add(*Type);
 		}
-		else if (Type->IsChildOf(FMassTag::StaticStruct()))
+		else if (UE::Mass::IsA<FMassTag>(Type))
 		{
 			InOutComposition.Tags.Add(*Type);
 		}
-		else if (Type->IsChildOf(FMassChunkFragment::StaticStruct()))
+		else if (UE::Mass::IsA<FMassChunkFragment>(Type))
 		{
 			InOutComposition.ChunkFragments.Add(*Type);
 		}
@@ -1308,8 +1316,8 @@ void FMassEntityManager::SwapTagsForEntity(FMassEntityHandle Entity, const UScri
 
 	CheckIfEntityIsActive(Entity);
 
-	checkf((OldTagType != nullptr) && OldTagType->IsChildOf(FMassTag::StaticStruct()), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(OldTagType));
-	checkf((NewTagType != nullptr) && NewTagType->IsChildOf(FMassTag::StaticStruct()), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(NewTagType));
+	checkf(UE::Mass::IsA<FMassTag>(OldTagType), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(OldTagType));
+	checkf(UE::Mass::IsA<FMassTag>(NewTagType), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(NewTagType));
 	
 	TSharedPtr<FMassArchetypeData>& CurrentArchetype = GetEntityStorageInterface().GetArchetypeAsShared(Entity.Index);
 	check(CurrentArchetype);
@@ -1333,7 +1341,7 @@ void FMassEntityManager::SwapTagsForEntity(FMassEntityHandle Entity, const UScri
 void FMassEntityManager::AddTagToEntity(FMassEntityHandle Entity, const UScriptStruct* TagType)
 {
 	CHECK_SYNC_API();
-	checkf((TagType != nullptr) && TagType->IsChildOf(FMassTag::StaticStruct()), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(TagType));
+	checkf(UE::Mass::IsA<FMassTag>(TagType), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(TagType));
 
 	CheckIfEntityIsActive(Entity);
 	
@@ -1366,7 +1374,7 @@ void FMassEntityManager::AddTagToEntity(FMassEntityHandle Entity, const UScriptS
 void FMassEntityManager::RemoveTagFromEntity(FMassEntityHandle Entity, const UScriptStruct* TagType)
 {
 	CHECK_SYNC_API();
-	checkf((TagType != nullptr) && TagType->IsChildOf(FMassTag::StaticStruct()), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(TagType));
+	checkf(UE::Mass::IsA<FMassTag>(TagType), TEXT("%hs works only with tags while '%s' is not one."), __FUNCTION__, *GetPathNameSafe(TagType));
 
 	CheckIfEntityIsActive(Entity);
 
@@ -1449,7 +1457,7 @@ bool FMassEntityManager::RemoveConstSharedFragmentFromEntity(const FMassEntityHa
 {
 	CHECK_SYNC_API();
 
-	if (!ensureMsgf(ConstSharedFragmentType.IsChildOf(FMassConstSharedFragment::StaticStruct()), TEXT("%hs parameter ConstSharedFragmentType is expected to be a FMassConstSharedFragment"), __FUNCTION__))
+	if (!ensureMsgf(UE::Mass::IsA<FMassConstSharedFragment>(&ConstSharedFragmentType), TEXT("%hs parameter ConstSharedFragmentType is expected to be a FMassConstSharedFragment"), __FUNCTION__))
 	{
 		return false;
 	}
@@ -1542,7 +1550,7 @@ bool FMassEntityManager::RemoveSharedFragmentFromEntity(const FMassEntityHandle 
 {
 	CHECK_SYNC_API();
 
-	if (!ensureMsgf(SharedFragmentType.IsChildOf(FMassSharedFragment::StaticStruct()), TEXT("%hs parameter SharedFragmentType is expected to be a FMassSharedFragment"), __FUNCTION__))
+	if (!ensureMsgf(UE::Mass::IsA<FMassSharedFragment>(&SharedFragmentType), TEXT("%hs parameter SharedFragmentType is expected to be a FMassSharedFragment"), __FUNCTION__))
 	{
 		return false;
 	}

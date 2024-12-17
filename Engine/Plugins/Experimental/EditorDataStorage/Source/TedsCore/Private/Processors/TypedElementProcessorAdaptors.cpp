@@ -82,11 +82,11 @@ namespace UE::Editor::DataStorage
 
 			bool HasColumn(const UScriptStruct* ColumnType) const
 			{
-				if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+				if (UE::Mass::IsA<FMassTag>(ColumnType))
 				{
 					return Context.DoesArchetypeHaveTag(*ColumnType);
 				}
-				if (ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+				if (UE::Mass::IsA<FMassFragment>(ColumnType))
 				{
 					return Context.DoesArchetypeHaveFragment(*ColumnType);
 				}
@@ -102,11 +102,11 @@ namespace UE::Editor::DataStorage
 				FMassArchetypeHandle Archetype = Manager.GetArchetypeForEntity(Entity);
 				const FMassArchetypeCompositionDescriptor& Composition = Manager.GetArchetypeComposition(Archetype);
 
-				if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+				if (UE::Mass::IsA<FMassTag>(ColumnType))
 				{
 					return Composition.Tags.Contains(*ColumnType);
 				}
-				if (ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+				if (UE::Mass::IsA<FMassFragment>(ColumnType))
 				{
 					return Composition.Fragments.Contains(*ColumnType);
 				}
@@ -132,7 +132,7 @@ namespace UE::Editor::DataStorage
 			{
 				for (const UScriptStruct* ColumnType : ColumnTypes)
 				{
-					if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+					if (UE::Mass::IsA<FMassTag>(ColumnType))
 					{
 						if (this->Context.DoesArchetypeHaveTag(*ColumnType))
 						{
@@ -141,7 +141,7 @@ namespace UE::Editor::DataStorage
 					}
 					else
 					{
-						checkf(ColumnType->IsChildOf(FMassFragment::StaticStruct()),
+						checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 							TEXT("Given struct type is not a valid fragment or tag type."));
 						if (this->Context.DoesArchetypeHaveFragment(*ColumnType))
 						{
@@ -157,13 +157,13 @@ namespace UE::Editor::DataStorage
 			{
 				for (const UScriptStruct* ColumnType : ColumnTypes)
 				{
-					if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+					if (UE::Mass::IsA<FMassTag>(ColumnType))
 					{
 						Descriptor.Tags.Add(*ColumnType);
 					}
 					else
 					{
-						checkf(ColumnType->IsChildOf(FMassFragment::StaticStruct()),
+						checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 							TEXT("Given struct type is not a valid fragment or tag type."));
 						Descriptor.Fragments.Add(*ColumnType);
 
@@ -279,7 +279,7 @@ namespace UE::Editor::DataStorage
 
 			void* AddColumnUninitialized(RowHandle Row, const UScriptStruct* ObjectType, ObjectCopyOrMove Relocator)
 			{
-				checkf(ObjectType->IsChildOf(FMassFragment::StaticStruct()), TEXT("Column [%s] can not be a tag"), *ObjectType->GetName());
+				checkf(UE::Mass::IsA<FMassFragment>(ObjectType), TEXT("Column [%s] can not be a tag"), *ObjectType->GetName());
 		
 				struct FAddValueColumn
 				{

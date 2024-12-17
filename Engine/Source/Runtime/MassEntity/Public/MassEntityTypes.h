@@ -243,17 +243,14 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 
 	FORCEINLINE bool ContainsType(const UScriptStruct* FragmentType) const
 	{
-		if (FragmentType)
+		if (UE::Mass::IsA<FMassSharedFragment>(FragmentType))
 		{
-			if (FragmentType->IsChildOf(FMassSharedFragment::StaticStruct()))
-			{
-				return SharedFragmentBitSet.Contains(*FragmentType);
-			}
+			return SharedFragmentBitSet.Contains(*FragmentType);
+		}
 
-			if (FragmentType->IsChildOf(FMassConstSharedFragment::StaticStruct()))
-			{
-				return ConstSharedFragmentBitSet.Contains(*FragmentType);
-			}
+		if (UE::Mass::IsA<FMassConstSharedFragment>(FragmentType))
+		{
+			return ConstSharedFragmentBitSet.Contains(*FragmentType);
 		}
 
 		return false;
@@ -262,11 +259,11 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	template<typename T>
 	FORCEINLINE bool ContainsType() const
 	{
-		if constexpr (TIsDerivedFrom<T, FMassConstSharedFragment>::IsDerived)
+		if constexpr (UE::Mass::CConstSharedFragment<T>)
 		{
 			return ConstSharedFragmentBitSet.Contains(*T::StaticStruct());
 		}
-		else if constexpr (TIsDerivedFrom<T, FMassSharedFragment>::IsDerived)
+		else if constexpr (UE::Mass::CSharedFragment<T>)
 		{
 			return SharedFragmentBitSet.Contains(*T::StaticStruct());
 		}

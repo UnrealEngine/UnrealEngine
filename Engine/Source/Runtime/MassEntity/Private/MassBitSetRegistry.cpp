@@ -9,7 +9,7 @@ namespace UE::Mass
 		: StructTracker(FMassFragment::StaticStruct()
 			, [](const UStruct* Struct)
 				{
-					return Struct !=  nullptr;
+					return UE::Mass::IsA<FMassFragment>(Struct);
 				})
 	{	
 	}
@@ -19,7 +19,7 @@ namespace UE::Mass
 		: StructTracker(FMassTag::StaticStruct()
 			, [](const UStruct* Struct)
 				{
-					return Struct && (Struct->GetStructureSize() == 1);
+					return UE::Mass::IsA<FMassTag>(Struct);
 				})
 	{	
 	}

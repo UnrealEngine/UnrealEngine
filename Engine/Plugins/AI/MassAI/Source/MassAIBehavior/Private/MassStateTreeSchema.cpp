@@ -29,9 +29,9 @@ bool UMassStateTreeSchema::IsExternalItemAllowed(const UStruct& InStruct) const
 {
 	// Allow only WorldSubsystems and fragments as external data.
 	return InStruct.IsChildOf(UWorldSubsystem::StaticClass())
-			|| InStruct.IsChildOf(FMassFragment::StaticStruct())
-			|| InStruct.IsChildOf(FMassSharedFragment::StaticStruct())
-			|| InStruct.IsChildOf(FMassConstSharedFragment::StaticStruct());
+			|| UE::Mass::IsA<FMassFragment>(&InStruct)
+			|| UE::Mass::IsA<FMassSharedFragment>(&InStruct)
+			|| UE::Mass::IsA<FMassConstSharedFragment>(&InStruct);
 }
 
 bool UMassStateTreeSchema::Link(FStateTreeLinker& Linker)

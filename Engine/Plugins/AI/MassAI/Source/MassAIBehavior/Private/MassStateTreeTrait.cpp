@@ -73,7 +73,7 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 					bIssuesFound = bIssuesFound || !Subsystem;
 				}
 			}
-			else if (ItemDesc.Struct->IsChildOf(FMassFragment::StaticStruct()))
+			else if (UE::Mass::IsA<FMassFragment>(ItemDesc.Struct))
 			{
 				const UScriptStruct& FragmentType = *CastChecked<UScriptStruct>(ItemDesc.Struct);
 				if (BuildContext.HasFragment(FragmentType) == false)
@@ -83,7 +83,7 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 					bIssuesFound = true;
 				}
 			}
-			else if (ItemDesc.Struct->IsChildOf(FMassSharedFragment::StaticStruct()))
+			else if (UE::Mass::IsA<FMassSharedFragment>(ItemDesc.Struct))
 			{
 				const UScriptStruct& FragmentType = *CastChecked<UScriptStruct>(ItemDesc.Struct);
 				if (BuildContext.HasSharedFragment(FragmentType) == false)
@@ -93,7 +93,7 @@ bool UMassStateTreeTrait::ValidateTemplate(const FMassEntityTemplateBuildContext
 					bIssuesFound = true;
 				}
 			}
-			else if (ItemDesc.Struct->IsChildOf(FMassConstSharedFragment::StaticStruct()))
+			else if (UE::Mass::IsA<FMassConstSharedFragment>(ItemDesc.Struct))
 			{
 				const UScriptStruct& FragmentType = *CastChecked<UScriptStruct>(ItemDesc.Struct);
 				if (BuildContext.HasConstSharedFragment(FragmentType) == false)

@@ -31,8 +31,8 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 		{
 			continue;
 		}
-		
-		if (DataDesc.Struct->IsChildOf(FMassFragment::StaticStruct()))
+
+		if (UE::Mass::IsA<FMassFragment>(DataDesc.Struct))
 		{
 			const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(DataDesc.Struct);
 			FStructView Fragment = EntityView.GetFragmentDataStruct(ScriptStruct);
@@ -51,7 +51,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 				}
 			}
 		}
-		else if (DataDesc.Struct->IsChildOf(FMassSharedFragment::StaticStruct()))
+		else if (UE::Mass::IsA<FMassSharedFragment>(DataDesc.Struct))
 		{
 			const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(DataDesc.Struct);
 			FStructView Fragment = EntityView.GetSharedFragmentDataStruct(ScriptStruct);
@@ -70,7 +70,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 				}
 			}
 		}
-		else if (DataDesc.Struct->IsChildOf(FMassConstSharedFragment::StaticStruct()))
+		else if (UE::Mass::IsA<FMassConstSharedFragment>(DataDesc.Struct))
 		{
 			const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(DataDesc.Struct);
 			FConstStructView Fragment = EntityView.GetConstSharedFragmentDataStruct(ScriptStruct);

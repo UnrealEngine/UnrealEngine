@@ -16,9 +16,10 @@ UMassObserverRegistry::UMassObserverRegistry()
 void UMassObserverRegistry::RegisterObserver(const UScriptStruct& ObservedType, const EMassObservedOperation Operation, TSubclassOf<UMassProcessor> ObserverClass)
 {
 	check(ObserverClass);
-	checkSlow(ObservedType.IsChildOf(FMassFragment::StaticStruct()) || ObservedType.IsChildOf(FMassTag::StaticStruct()));
+	const bool bIsFragment = UE::Mass::IsA<FMassFragment>(&ObservedType);
+	checkSlow(bIsFragment || UE::Mass::IsA<FMassTag>(&ObservedType));
 
-	if (ObservedType.IsChildOf(FMassFragment::StaticStruct()))
+	if (bIsFragment)
 	{
 		(*FragmentObservers[(uint8)Operation]).FindOrAdd(&ObservedType).ClassCollection.AddUnique(ObserverClass);
 	}

@@ -21,7 +21,7 @@ namespace UE::Editor::DataStorage::Legacy
 	void* FCommandBuffer::GetQueuedDataColumn(
 		RowHandle Row, const UScriptStruct* ColumnType)
 	{
-		checkf(ColumnType->IsChildOf(FMassFragment::StaticStruct()),
+		checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 			TEXT("Trying to get the column '%s' which isn't a data column."), *ColumnType->GetName());
 
 		void* const* StoredData = PendingColumns.Find(PendingColumnMappingKey(Row, ColumnType));
@@ -126,7 +126,7 @@ namespace UE::Editor::DataStorage::Legacy
 	void* FCommandBuffer::Queue_AddDataColumnCommandUnitialized(
 		RowHandle Row, const UScriptStruct* ColumnType, ColumnCopyOrMoveCallback Relocator)
 	{
-		checkf(ColumnType->IsChildOf(FMassFragment::StaticStruct()),
+		checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 			TEXT("Trying to queue a data column creation for '%s' which isn't a data column."), *ColumnType->GetName());
 
 		PendingColumnMappingKey Key(Row, ColumnType);
@@ -225,11 +225,11 @@ namespace UE::Editor::DataStorage::Legacy
 		if (ColumnType)
 		{
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-			if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+			if (UE::Mass::IsA<FMassTag>(ColumnType))
 			{
 				MassEntityManager.AddTagToEntity(Entity, ColumnType);
 			}
-			else if (ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+			else if (UE::Mass::IsA<FMassFragment>(ColumnType))
 			{
 				FStructView Column = MassEntityManager.GetFragmentDataStruct(Entity, ColumnType);
 				// Only add if not already added to avoid asserts from Mass.
@@ -247,7 +247,7 @@ namespace UE::Editor::DataStorage::Legacy
 	{
 		if (ColumnType)
 		{
-			checkf(ColumnType->IsChildOf(FMassFragment::StaticStruct()),
+			checkf(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Trying to create a data column for '%s' from a deferred command that isn't a data column."), *ColumnType->GetName());
 
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
@@ -305,11 +305,11 @@ namespace UE::Editor::DataStorage::Legacy
 		if (ColumnType)
 		{
 			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-			if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+			if (UE::Mass::IsA<FMassTag>(ColumnType))
 			{
 				MassEntityManager.RemoveTagFromEntity(Entity, ColumnType);
 			}
-			else if (ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+			else if (UE::Mass::IsA<FMassFragment>(ColumnType))
 			{
 				MassEntityManager.RemoveFragmentFromEntity(Entity, ColumnType);
 			}

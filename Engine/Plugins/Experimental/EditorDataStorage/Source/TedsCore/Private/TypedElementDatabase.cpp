@@ -46,12 +46,10 @@ FAutoConsoleCommandWithOutputDevice PrintSupportedColumnsConsoleCommand(
 	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& Output)
 		{
 			Output.Log(TEXT("The Editor Data Storage supports the following columns:"));
-			
-			UScriptStruct* FragmentTypeInfo = FMassFragment::StaticStruct();
-			UScriptStruct* TagTypeInfo = FMassTag::StaticStruct();
+
 			for (TObjectIterator<UScriptStruct> It; It; ++It)
 			{
-				if (It->IsChildOf(FragmentTypeInfo) || It->IsChildOf(TagTypeInfo))
+				if (UE::Mass::IsA<FMassFragment>(*It) || UE::Mass::IsA<FMassTag>(*It))
 				{
 					int32 StructureSize = It->GetStructureSize();
 					if (StructureSize >= 1024 * 1024)
@@ -86,12 +84,12 @@ namespace UE::Editor::DataStorage::Private
 
 		for (const UScriptStruct* ColumnType : Columns)
 		{
-			if (ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+			if (UE::Mass::IsA<FMassFragment>(ColumnType))
 			{
 				Fragments.Add(*ColumnType);
 				Result.bMustUpdateFragments = true;
 			}
-			else if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+			else if (UE::Mass::IsA<FMassTag>(ColumnType))
 			{
 				Tags.Add(*ColumnType);
 				Result.bMustUpdateTags = true;
@@ -512,7 +510,7 @@ void UEditorDataStorage::AddColumnData(RowHandle Row, const UScriptStruct* Colum
 	const ColumnCreationCallbackRef& Initializer,
 	ColumnCopyOrMoveCallback Relocator)
 {
-	if (ActiveEditorEntityManager && ColumnType && ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+	if (ActiveEditorEntityManager && UE::Mass::IsA<FMassFragment>(ColumnType))
 	{
 		if (IsRowAssigned(Row))
 		{
@@ -553,8 +551,7 @@ void UEditorDataStorage::RemoveColumn(RowHandle Row, const UScriptStruct* Column
 const void* UEditorDataStorage::GetColumnData(RowHandle Row, const UScriptStruct* ColumnType) const
 {
 	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-	if (ActiveEditorEntityManager &&
-		ColumnType && ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+	if (ActiveEditorEntityManager && UE::Mass::IsA<FMassFragment>(ColumnType))
 	{
 		if (ActiveEditorEntityManager->IsEntityActive(Entity))
 		{
@@ -779,11 +776,11 @@ bool UEditorDataStorage::HasColumns(RowHandle Row, TConstArrayView<const UScript
 			const UScriptStruct* const* ColumnTypesEnd = ColumnTypes.end();
 			for (const UScriptStruct* const* ColumnType = ColumnTypes.begin(); ColumnType != ColumnTypesEnd && bHasAllColumns; ++ColumnType)
 			{
-				if ((*ColumnType)->IsChildOf(FMassFragment::StaticStruct()))
+				if (UE::Mass::IsA<FMassFragment>(*ColumnType))
 				{
 					bHasAllColumns = Composition.Fragments.Contains(**ColumnType);
 				}
-				else if ((*ColumnType)->IsChildOf(FMassTag::StaticStruct()))
+				else if (UE::Mass::IsA<FMassTag>(*ColumnType))
 				{
 					bHasAllColumns = Composition.Tags.Contains(**ColumnType);
 				}
@@ -825,12 +822,12 @@ bool UEditorDataStorage::HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPt
 			{
 				if (ColumnType->IsValid())
 				{
-					if ((*ColumnType)->IsChildOf(FMassFragment::StaticStruct()))
+					if (UE::Mass::IsA<FMassFragment>(ColumnType->Get()))
 					{
 						bHasAllColumns = Composition.Fragments.Contains(**ColumnType);
 						continue;
 					}
-					else if ((*ColumnType)->IsChildOf(FMassTag::StaticStruct()))
+					else if (UE::Mass::IsA<FMassTag>(ColumnType->Get()))
 					{
 						bHasAllColumns = Composition.Tags.Contains(**ColumnType);
 						continue;
@@ -935,11 +932,11 @@ bool UEditorDataStorage::MatchesColumns(RowHandle Row, const UE::Editor::DataSto
 			{
 				if (ColumnType.IsValid())
 				{
-					if (ColumnType->IsChildOf(FMassFragment::StaticStruct()))
+					if (UE::Mass::IsA<FMassFragment>(ColumnType.Get()))
 					{
 						return Composition.Fragments.Contains(*ColumnType);
 					}
-					else if (ColumnType->IsChildOf(FMassTag::StaticStruct()))
+					else if (UE::Mass::IsA<FMassTag>(ColumnType.Get()))
 					{
 						return Composition.Tags.Contains(*ColumnType);
 					}

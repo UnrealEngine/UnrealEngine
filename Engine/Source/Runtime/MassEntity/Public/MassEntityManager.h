@@ -529,7 +529,7 @@ public:
 	template<typename FragmentType>
 	FragmentType& GetFragmentDataChecked(FMassEntityHandle EntityHandle) const
 	{
-		static_assert(TIsDerivedFrom<FragmentType, FMassFragment>::IsDerived
+		static_assert(UE::Mass::CFragment<FragmentType>
 			, "Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types.");
 		return *((FragmentType*)InternalGetFragmentDataChecked(EntityHandle, FragmentType::StaticStruct()));
 	}
@@ -537,14 +537,14 @@ public:
 	template<typename FragmentType>
 	FragmentType* GetFragmentDataPtr(FMassEntityHandle EntityHandle) const
 	{
-		static_assert(TIsDerivedFrom<FragmentType, FMassFragment>::IsDerived
+		static_assert(UE::Mass::CFragment<FragmentType>
 			, "Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types.");
 		return (FragmentType*)InternalGetFragmentDataPtr(EntityHandle, FragmentType::StaticStruct());
 	}
 
 	FStructView GetFragmentDataStruct(FMassEntityHandle EntityHandle, const UScriptStruct* FragmentType) const
 	{
-		checkf((FragmentType != nullptr) && FragmentType->IsChildOf(FMassFragment::StaticStruct())
+		checkf(UE::Mass::IsA<FMassFragment>(FragmentType)
 			, TEXT("GetFragmentDataStruct called with an invalid fragment type '%s'"), *GetPathNameSafe(FragmentType));
 		return FStructView(FragmentType, static_cast<uint8*>(InternalGetFragmentDataPtr(EntityHandle, FragmentType)));
 	}
@@ -552,7 +552,7 @@ public:
 	template<typename ConstSharedFragmentType>
 	ConstSharedFragmentType* GetConstSharedFragmentDataPtr(FMassEntityHandle EntityHandle) const
 	{
-		static_assert(TIsDerivedFrom<ConstSharedFragmentType, FMassConstSharedFragment>::IsDerived, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
+		static_assert(UE::Mass::CConstSharedFragment<ConstSharedFragmentType>, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		const FConstSharedStruct* ConstSharedStruct = InternalGetConstSharedFragmentPtr(EntityHandle, ConstSharedFragmentType::StaticStruct());
 		return (ConstSharedFragmentType*)(ConstSharedStruct ? ConstSharedStruct->GetMemory() : nullptr);
 	}
@@ -567,7 +567,7 @@ public:
 
 	FConstStructView GetConstSharedFragmentDataStruct(FMassEntityHandle EntityHandle, const UScriptStruct* ConstSharedFragmentType) const
 	{
-		checkf((ConstSharedFragmentType != nullptr) && ConstSharedFragmentType->IsChildOf(FMassConstSharedFragment::StaticStruct())
+		checkf(UE::Mass::IsA<FMassConstSharedFragment>(ConstSharedFragmentType)
 			, TEXT("GetConstSharedFragmentDataStruct called with an invalid fragment type '%s'"), *GetPathNameSafe(ConstSharedFragmentType));
 		const FConstSharedStruct* ConstSharedStruct = InternalGetConstSharedFragmentPtr(EntityHandle, ConstSharedFragmentType);
 		return ConstSharedStruct
@@ -578,7 +578,7 @@ public:
 	template<typename SharedFragmentType>
 	TConstArrayView<FSharedStruct> GetSharedFragmentsOfType()
 	{
-		static_assert(TIsDerivedFrom<SharedFragmentType, FMassSharedFragment>::IsDerived
+		static_assert(UE::Mass::CSharedFragment<SharedFragmentType>
 			, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 
 		TArray<FSharedStruct>* InstancesOfType = SharedFragmentsContainer.Find(SharedFragmentType::StaticStruct());
@@ -588,7 +588,7 @@ public:
 	template<typename SharedFragmentType>
 	SharedFragmentType* GetSharedFragmentDataPtr(FMassEntityHandle EntityHandle) const
 	{
-		static_assert(TIsDerivedFrom<SharedFragmentType, FMassSharedFragment>::IsDerived
+		static_assert(UE::Mass::CSharedFragment<SharedFragmentType>
 			, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		const FSharedStruct* FragmentPtr = InternalGetSharedFragmentPtr(EntityHandle, SharedFragmentType::StaticStruct());
 		return (SharedFragmentType*)(FragmentPtr ? FragmentPtr->GetMemory() : nullptr);
@@ -604,7 +604,7 @@ public:
 
 	FConstStructView GetSharedFragmentDataStruct(FMassEntityHandle EntityHandle, const UScriptStruct* SharedFragmentType) const
 	{
-		checkf((SharedFragmentType != nullptr) && SharedFragmentType->IsChildOf(FMassSharedFragment::StaticStruct())
+		checkf(UE::Mass::IsA<FMassSharedFragment>(SharedFragmentType)
 			, TEXT("GetSharedFragmentDataStruct called with an invalid fragment type '%s'"), *GetPathNameSafe(SharedFragmentType));
 		const FSharedStruct* FragmentPtr = InternalGetSharedFragmentPtr(EntityHandle, SharedFragmentType);
 		return FragmentPtr
@@ -671,7 +671,7 @@ public:
 	UE_DEPRECATED(5.5, "This method will no longer be exposed. Use GetOrCreateConstSharedFragment instead.")
 	const FConstSharedStruct& GetOrCreateConstSharedFragmentByHash(const uint32 Hash, const T& Fragment)
 	{
-		static_assert(TIsDerivedFrom<T, FMassConstSharedFragment>::IsDerived, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
+		static_assert(UE::Mass::CConstSharedFragment<T>, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		return ConstSharedFragmentsContainer.FindOrAdd(Hash, T::StaticStruct(), reinterpret_cast<const uint8*>(&Fragment));
 	}
 
@@ -679,7 +679,7 @@ private:
 	template<typename T>
 	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, const T& Fragment)
 	{
-		static_assert(TIsDerivedFrom<T, FMassSharedFragment>::IsDerived, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
+		static_assert(UE::Mass::CSharedFragment<T>, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		return SharedFragmentsContainer.FindOrAdd(Hash, T::StaticStruct(), reinterpret_cast<const uint8*>(&Fragment));
 	}
 
@@ -696,7 +696,7 @@ private:
 	template<typename T, typename... TArgs>
 	const FConstSharedStruct& GetOrCreateConstSharedFragmentByHash(const uint32 Hash, TArgs&&... InArgs)
 	{
-		static_assert(TIsDerivedFrom<T, FMassConstSharedFragment>::IsDerived, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
+		static_assert(UE::Mass::CConstSharedFragment<T>, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		return ConstSharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
 	}
 
@@ -722,7 +722,7 @@ public:
 	UE_DEPRECATED(5.5, "This method will no longer be exposed. Use GetOrCreateSharedFragment instead.")
 	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, TArgs&&... InArgs)
 	{
-		static_assert(TIsDerivedFrom<T, FMassSharedFragment>::IsDerived, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
+		static_assert(UE::Mass::CSharedFragment<T>, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		return SharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
 	}
 
@@ -751,7 +751,7 @@ public:
 	template<typename T>
 	const FConstSharedStruct& GetOrCreateConstSharedFragment(const T& Fragment)
 	{
-		static_assert(TIsDerivedFrom<T, FMassConstSharedFragment>::IsDerived,
+		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Fragment));
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -784,7 +784,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<typename T>
 	const FSharedStruct& GetOrCreateSharedFragment(const T& Fragment)
 	{
-		static_assert(TIsDerivedFrom<T, FMassSharedFragment>::IsDerived,
+		static_assert(UE::Mass::CSharedFragment<T>,
 			"Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Fragment));
 		return GetOrCreateSharedFragmentByHash(Hash, Fragment);
@@ -815,7 +815,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<typename T, typename... TArgs>
 	const FConstSharedStruct& GetOrCreateConstSharedFragment(TArgs&&... InArgs)
 	{
-		static_assert(TIsDerivedFrom<T, FMassConstSharedFragment>::IsDerived,
+		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		T Struct(Forward<TArgs>(InArgs)...);
 		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Struct));
@@ -849,7 +849,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<typename T, typename... TArgs>
 	const FSharedStruct& GetOrCreateSharedFragment(TArgs&&... InArgs)
 	{
-		static_assert(TIsDerivedFrom<T, FMassSharedFragment>::IsDerived,
+		static_assert(UE::Mass::CSharedFragment<T>,
 			"Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		T Struct(Forward<TArgs>(InArgs)...);
 		const uint32 Hash = UE::StructUtils::GetStructCrc32(FConstStructView::Make(Struct));
@@ -934,7 +934,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<typename T, typename... TArgs>
 	const FConstSharedStruct& GetOrCreateConstSharedFragment(const FConstStructView HashingHelperStruct, TArgs&&... InArgs)
 	{
-		static_assert(TIsDerivedFrom<T, FMassConstSharedFragment>::IsDerived,
+		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		T Fragment(Forward<TArgs>(InArgs)...);
 		const uint32 Hash = UE::StructUtils::GetStructCrc32(HashingHelperStruct);
@@ -981,7 +981,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	template<typename T, typename... TArgs>
 	const FSharedStruct& GetOrCreateSharedFragment(const FConstStructView HashingHelperStruct, TArgs&&... InArgs)
 	{
-		static_assert(TIsDerivedFrom<T, FMassSharedFragment>::IsDerived,
+		static_assert(UE::Mass::CSharedFragment<T>,
 			"Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
 		T Fragment(Forward<TArgs>(InArgs)...);
 		const uint32 Hash = UE::StructUtils::GetStructCrc32(HashingHelperStruct);

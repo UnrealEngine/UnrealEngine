@@ -694,7 +694,7 @@ namespace UE::Editor::DataStorage
 					if (ensureMsgf(Type.IsValid(), TEXT("Provided query selection type can not be null.")) &&
 						ensureMsgf(
 							Type->IsChildOf(FColumn::StaticStruct()) ||
-							Type->IsChildOf(FMassFragment::StaticStruct()),
+							UE::Mass::IsA<FMassFragment>(Type.Get()),
 							TEXT("Provided query selection type '%s' is not based on FColumn or another supported base type."),
 							*Type->GetStructPathName().ToString()))
 					{
@@ -798,11 +798,11 @@ namespace UE::Editor::DataStorage
 						continue;
 					}
 
-					if (Operand->Type->IsChildOf(FMassTag::StaticStruct()))
+					if (UE::Mass::IsA<FMassTag>(Operand->Type.Get()))
 					{
 						NativeQuery.AddTagRequirement(*(Operand->Type), Presence);
 					}
-					else if (Operand->Type->IsChildOf(FMassFragment::StaticStruct()))
+					else if (UE::Mass::IsA<FMassFragment>(Operand->Type.Get()))
 					{
 						NativeQuery.AddRequirement(Operand->Type.Get(), EMassFragmentAccess::None, Presence);
 					}

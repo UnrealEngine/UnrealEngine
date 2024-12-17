@@ -51,9 +51,9 @@ struct MASSENTITY_API FMassEntityView
 	template<typename T>
 	T& GetFragmentData() const
 	{
-		static_assert(!std::is_base_of_v<FMassTag, T>,
+		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(std::is_base_of_v<FMassTag, T> || std::is_base_of_v<FMassFragment, T>,
+		static_assert(UE::Mass::CFragment<T>,
 			"Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types.");
 
 		return *((T*)GetFragmentPtrChecked(*T::StaticStruct()));
@@ -63,9 +63,9 @@ struct MASSENTITY_API FMassEntityView
 	template<typename T>
 	T* GetFragmentDataPtr() const
 	{
-		static_assert(!std::is_base_of_v<FMassTag, T>,
+		static_assert(!UE::Mass::CTag<T>,
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
-		static_assert(std::is_base_of_v<FMassTag, T> || std::is_base_of_v<FMassFragment, T>,
+		static_assert(UE::Mass::CFragment<T>,
 			"Given struct doesn't represent a valid fragment type. Make sure to inherit from FMassFragment or one of its child-types.");
 
 		return (T*)GetFragmentPtr(*T::StaticStruct());
@@ -81,8 +81,8 @@ struct MASSENTITY_API FMassEntityView
 	template<typename T>
 	const T* GetConstSharedFragmentDataPtr() const
 	{
-		static_assert(std::is_base_of_v<FMassConstSharedFragment, T>,
-			"Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
+		static_assert(UE::Mass::CConstSharedFragment<T>,
+			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 
 		return (const T*)GetConstSharedFragmentPtr(*T::StaticStruct());
 	}
@@ -91,7 +91,7 @@ struct MASSENTITY_API FMassEntityView
 	template<typename T>
 	const T& GetConstSharedFragmentData() const
 	{
-		static_assert(std::is_base_of_v<FMassConstSharedFragment, T>,
+		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 
 		return *((const T*)GetConstSharedFragmentPtrChecked(*T::StaticStruct()));
@@ -99,32 +99,32 @@ struct MASSENTITY_API FMassEntityView
 
 	FConstStructView GetConstSharedFragmentDataStruct(const UScriptStruct* FragmentType) const
 	{
-		check(FragmentType && FragmentType->IsChildOf(FMassConstSharedFragment::StaticStruct()));
+		check(UE::Mass::IsA<FMassConstSharedFragment>(FragmentType));
 		return FConstStructView(FragmentType, static_cast<const uint8*>(GetConstSharedFragmentPtr(*FragmentType)));
 	}
 
 	/** will fail a check if the viewed entity doesn't have the given shared fragment */
-	template<typename T UE_REQUIRES(std::is_base_of_v<FMassSharedFragment, T>)>
+	template<UE::Mass::CSharedFragment T>
 	T& GetSharedFragmentData() const
 	{
 		return *((T*)GetSharedFragmentPtrChecked(*T::StaticStruct()));
 	}
 
 	/** if the viewed entity doesn't have the given shared fragment the function will return null */
-	template<typename T UE_REQUIRES(std::is_base_of_v<FMassSharedFragment, T>)>
+	template<UE::Mass::CSharedFragment T>
 	T* GetSharedFragmentDataPtr() const
 	{
 		return (T*)GetSharedFragmentPtr(*T::StaticStruct());
 	}
 
-	template<typename T UE_REQUIRES(std::is_base_of_v<FMassConstSharedFragment, T>)>
+	template<UE::Mass::CConstSharedFragment T>
 	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentDataPtr instead")
 	T* GetSharedFragmentDataPtr() const
 	{
 		return const_cast<T*>(GetConstSharedFragmentDataPtr<T>());
 	}
 
-	template<typename T UE_REQUIRES(std::is_base_of_v<FMassConstSharedFragment, T>)>
+	template<UE::Mass::CConstSharedFragment T>
 	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentData instead")
 	T& GetSharedFragmentData() const
 	{
@@ -135,14 +135,14 @@ struct MASSENTITY_API FMassEntityView
 
 	FStructView GetSharedFragmentDataStruct(const UScriptStruct* FragmentType) const
 	{
-		check(FragmentType && FragmentType->IsChildOf(FMassSharedFragment::StaticStruct()));
+		check(UE::Mass::IsA<FMassSharedFragment>(FragmentType));
 		return FStructView(FragmentType, static_cast<uint8*>(GetSharedFragmentPtr(*FragmentType)));
 	}
 
 	template<typename T>
 	bool HasTag() const
 	{
-		static_assert(std::is_base_of_v<FMassTag, T>, "Given struct doesn't represent a valid tag type. Make sure to inherit from FMassTag or one of its child-types.");
+		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid tag type. Make sure to inherit from FMassTag or one of its child-types.");
 		return HasTag(*T::StaticStruct());
 	}
 

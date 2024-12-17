@@ -141,7 +141,7 @@ struct FMassEntityTemplateBuildContext
 	 */
 	void RemoveTag(const UScriptStruct& TagType)
 	{
-		checkf(TagType.IsChildOf(FMassTag::StaticStruct()), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
+		checkf(UE::Mass::IsA<FMassTag>(&TagType), TEXT("Given struct doesn't represent a valid mass tag type. Make sure to inherit from FMassTag or one of its child-types."));
 		RemovedTypes.Add({&TagType
 #if WITH_EDITORONLY_DATA
 			, TraitsData.Last().Trait
@@ -229,14 +229,14 @@ struct FMassEntityTemplateBuildContext
 	template<typename T>
 	void RequireFragment()
 	{
-		static_assert(TIsDerivedFrom<T, FMassTag>::IsDerived == false, "Given struct type is a valid fragment type.");
+		static_assert(UE::Mass::CTag<T> == false, "Given struct type is a valid fragment type.");
 		AddDependency(T::StaticStruct());
 	}
 
 	template<typename T>
 	void RequireTag()
 	{
-		static_assert(TIsDerivedFrom<T, FMassTag>::IsDerived, "Given struct type is not a valid tag type.");
+		static_assert(UE::Mass::CTag<T>, "Given struct type is not a valid tag type.");
 		AddDependency(T::StaticStruct());
 	}
 

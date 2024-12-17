@@ -280,9 +280,10 @@ bool FMassObserverManager::OnCompositionChanged(const FMassEntityHandle Entity, 
 
 void FMassObserverManager::OnFragmentOrTagOperation(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection, const EMassObservedOperation Operation)
 {
-	check(FragmentOrTagType.IsChildOf(FMassFragment::StaticStruct()) || FragmentOrTagType.IsChildOf(FMassTag::StaticStruct()));
+	const bool bIsFragment = UE::Mass::IsA<FMassFragment>(&FragmentOrTagType);
+	check(bIsFragment || UE::Mass::IsA<FMassTag>(&FragmentOrTagType));
 
-	if (FragmentOrTagType.IsChildOf(FMassFragment::StaticStruct()))
+	if (bIsFragment)
 	{
 		if (ObservedFragments[(uint8)Operation].Contains(FragmentOrTagType))
 		{
@@ -326,11 +327,12 @@ void FMassObserverManager::HandleSingleEntityImpl(const UScriptStruct& FragmentT
 
 void FMassObserverManager::AddObserverInstance(const UScriptStruct& FragmentOrTagType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor)
 {
-	checkSlow(FragmentOrTagType.IsChildOf(FMassFragment::StaticStruct()) || FragmentOrTagType.IsChildOf(FMassTag::StaticStruct()));
+	const bool bIsFragment = UE::Mass::IsA<FMassFragment>(&FragmentOrTagType);
+	checkSlow(bIsFragment || UE::Mass::IsA<FMassTag>(&FragmentOrTagType));
 
 	FMassRuntimePipeline* Pipeline = nullptr;
 
-	if (FragmentOrTagType.IsChildOf(FMassFragment::StaticStruct()))
+	if (bIsFragment)
 	{
 		Pipeline = &(*FragmentObservers[(uint8)Operation]).FindOrAdd(&FragmentOrTagType);
 		ObservedFragments[(uint8)Operation].Add(FragmentOrTagType);
@@ -351,12 +353,12 @@ void FMassObserverManager::AddObserverInstance(const UScriptStruct& FragmentOrTa
 
 void FMassObserverManager::RemoveObserverInstance(const UScriptStruct& FragmentOrTagType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor)
 {
-	if (!ensure(FragmentOrTagType.IsChildOf(FMassFragment::StaticStruct()) || FragmentOrTagType.IsChildOf(FMassTag::StaticStruct())))
+	const bool bIsFragmentObserver = UE::Mass::IsA<FMassFragment>(&FragmentOrTagType);
+
+	if (!ensure(bIsFragmentObserver || UE::Mass::IsA<FMassTag>(&FragmentOrTagType)))
 	{
 		return;
 	}
-
-	bool bIsFragmentObserver = FragmentOrTagType.IsChildOf(FMassFragment::StaticStruct());
 
 	TMap<TObjectPtr<const UScriptStruct>, FMassRuntimePipeline>& ObserversMap =
 		bIsFragmentObserver ? *FragmentObservers[(uint8)Operation] : *TagObservers[(uint8)Operation];

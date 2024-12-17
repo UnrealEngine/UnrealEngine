@@ -108,7 +108,7 @@ bool Mass::EQS::Utils::TestChunkForAnyTags(const TArray<FInstancedStruct>& Tags,
 	{
 		const UScriptStruct* TagScriptStruct = Tag.GetScriptStruct();
 #if !UE_BUILD_SHIPPING
-		if (!ensureMsgf(TagScriptStruct && TagScriptStruct->IsChildOf(FMassTag::StaticStruct()), TEXT("Non Tag Element Detected in Enviroment Query Mass-Entity-Tags-Test. Likely left empty.")))
+		if (!ensureMsgf(UE::Mass::IsA<FMassTag>(TagScriptStruct), TEXT("Non Tag Element Detected in Environment Query Mass-Entity-Tags-Test. Likely left empty.")))
 		{
 			continue;
 		}
@@ -128,7 +128,7 @@ bool Mass::EQS::Utils::TestChunkForAllTags(const TArray<FInstancedStruct>& Tags,
 	{
 		const UScriptStruct* TagScriptStruct = Tag.GetScriptStruct();
 #if !UE_BUILD_SHIPPING
-		if (!ensureMsgf(TagScriptStruct && TagScriptStruct->IsChildOf(FMassTag::StaticStruct()), TEXT("Non Tag Element Detected in Enviroment Query Mass-Entity-Tags-Test. Likely left empty.")))
+		if (!ensureMsgf(UE::Mass::IsA<FMassTag>(TagScriptStruct), TEXT("Non Tag Element Detected in Environment Query Mass-Entity-Tags-Test. Likely left empty.")))
 		{
 			continue;
 		}
@@ -148,7 +148,7 @@ bool Mass::EQS::Utils::TestChunkForNoTags(const TArray<FInstancedStruct>& Tags, 
 	{
 		const UScriptStruct* TagScriptStruct = Tag.GetScriptStruct();
 #if !UE_BUILD_SHIPPING
-		if (!ensureMsgf(TagScriptStruct && TagScriptStruct->IsChildOf(FMassTag::StaticStruct()), TEXT("Non Tag Element Detected in Enviroment Query Mass-Entity-Tags-Test. Likely left empty.")))
+		if (!ensureMsgf(UE::Mass::IsA<FMassTag>(TagScriptStruct), TEXT("Non Tag Element Detected in Environment Query Mass-Entity-Tags-Test. Likely left empty.")))
 		{
 			continue;
 		}

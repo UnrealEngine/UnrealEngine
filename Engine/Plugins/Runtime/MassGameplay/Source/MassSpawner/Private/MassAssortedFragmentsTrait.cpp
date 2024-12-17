@@ -12,7 +12,7 @@ void UMassAssortedFragmentsTrait::BuildTemplate(FMassEntityTemplateBuildContext&
 		{
 			const UScriptStruct* Type = Fragment.GetScriptStruct();
 			CA_ASSUME(Type);
-			if (Type->IsChildOf(FMassFragment::StaticStruct()))
+			if (UE::Mass::IsA<FMassFragment>(Type))
 			{
 				BuildContext.AddFragment(Fragment);
 			}
@@ -25,18 +25,14 @@ void UMassAssortedFragmentsTrait::BuildTemplate(FMassEntityTemplateBuildContext&
 	
 	for (const FInstancedStruct& Tag : Tags)
 	{
-		if (Tag.IsValid())
+		const UScriptStruct* Type = Tag.GetScriptStruct();
+		if (UE::Mass::IsA<FMassTag>(Type))
 		{
-			const UScriptStruct* Type = Tag.GetScriptStruct();
-			CA_ASSUME(Type);
-			if (Type->IsChildOf(FMassTag::StaticStruct()))
-			{
-				BuildContext.AddTag(*Type);
-			}
-			else
-			{
-				UE_LOG(LogMass, Error, TEXT("Struct type %s is not a child of FMassTag"), *GetPathNameSafe(Type));
-			}
+			BuildContext.AddTag(*Type);
+		}
+		else
+		{
+			UE_LOG(LogMass, Error, TEXT("Struct type %s is not a child of FMassTag"), *GetPathNameSafe(Type));
 		}
 	}
 }
