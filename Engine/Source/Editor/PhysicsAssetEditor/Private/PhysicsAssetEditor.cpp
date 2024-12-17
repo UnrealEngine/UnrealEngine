@@ -4421,9 +4421,12 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 			// Block selection broadcast until we have selected all, as this can be an expensive operation
 			FScopedBulkSelection BulkSelection(SharedData);
 
-			// clear selection
-			SharedData->ClearSelectedBody();
-			SharedData->ClearSelectedConstraints();
+			if (!SharedData->IsGroupSelectionActive())
+			{
+				// clear selection
+				SharedData->ClearSelectedBody();
+				SharedData->ClearSelectedConstraints();
+			}
 
 			bool bBoneSelected = false;
 			TArray<FPhysicsAssetEditorSharedData::FSelection> SelectedPrimitives;

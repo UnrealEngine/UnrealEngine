@@ -1057,6 +1057,16 @@ void FPhysicsAssetEditorSharedData::SetSelectedBodies(const TArray<FSelection>& 
 	}
 }
 
+void FPhysicsAssetEditorSharedData::SetGroupSelectionActive(const bool bIsActive)
+{
+	bIsGroupSelectionActive = bIsActive;
+}
+
+bool FPhysicsAssetEditorSharedData::IsGroupSelectionActive() const
+{
+	return bIsGroupSelectionActive;
+}
+
 bool FPhysicsAssetEditorSharedData::IsBodySelected(const FSelection& Body) const
 {
 	return SelectedBodies.Contains(Body);

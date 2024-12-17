@@ -72,8 +72,11 @@ private:
 	/** Scales a collision body */
 	void ModifyPrimitiveSize(int32 BodyIndex, EAggCollisionShape::Type PrimType, int32 PrimIndex, FVector DeltaSize);
 
+	/** Returns true if input events should be considered part of a group selection operation. */
+	bool IsGroupSelectionActive() const;
+
 	/** Called when no scene proxy is hit, deselects everything */
-	void HitNothing(FEditorViewportClient* InViewportClient);
+	void HitNothing(FEditorViewportClient* InViewportClient, const bool bGroupSelect = false);
 
 	void CycleTransformMode();
 

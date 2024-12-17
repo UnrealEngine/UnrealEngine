@@ -187,6 +187,9 @@ public:
 	void DeleteCurrentConstraint();
 
 
+	void SetGroupSelectionActive(const bool bIsActive);
+	bool IsGroupSelectionActive() const;
+
 	/** Center of Mass editing */
 	void ClearSelectedCoMs();
 	void SetSelectedCoM(const FSelection& InSelectedCoM, const bool bSelected);
@@ -455,6 +458,7 @@ public:
 	/** Manipulation (rotate, translate, scale) */
 	bool bManipulating;
 
+	bool bIsGroupSelectionActive = false;
 	bool bShouldUpdatedSelectedCoMs = false;
 
 	/** when true, we dont broadcast every selection change - allows for bulk changes without so much overhead */

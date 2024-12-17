@@ -622,6 +622,8 @@ void FPhysicsAssetEditorEditMode::Tick(FEditorViewportClient* ViewportClient, fl
 		}	
 	}
 
+	SharedData->SetGroupSelectionActive(ViewportClient && (ViewportClient->IsCtrlPressed() || ViewportClient->IsShiftPressed()));
+
 	UpdateCoM();
 }
 
@@ -863,26 +865,26 @@ bool FPhysicsAssetEditorEditMode::HandleClick(FEditorViewportClient* InViewportC
 			{
 				HPhysicsAssetEditorEdBoneProxy* BoneProxy = (HPhysicsAssetEditorEdBoneProxy*)HitProxy;
 
-				SharedData->HitBone(BoneProxy->BodyIndex, BoneProxy->PrimType, BoneProxy->PrimIndex, InViewportClient->IsCtrlPressed() || InViewportClient->IsShiftPressed());
+				SharedData->HitBone(BoneProxy->BodyIndex, BoneProxy->PrimType, BoneProxy->PrimIndex, IsGroupSelectionActive());
 				return true;
 			}
 			else if (HitProxy && HitProxy->IsA(HPhysicsAssetEditorEdConstraintProxy::StaticGetType()))
 			{
 				HPhysicsAssetEditorEdConstraintProxy* ConstraintProxy = (HPhysicsAssetEditorEdConstraintProxy*)HitProxy;
 
-				SharedData->HitConstraint(ConstraintProxy->ConstraintIndex, InViewportClient->IsCtrlPressed() || InViewportClient->IsShiftPressed());
+				SharedData->HitConstraint(ConstraintProxy->ConstraintIndex, IsGroupSelectionActive());
 				return true;
 			}
 			else if (HitProxy && HitProxy->IsA(HPhysicsAssetEditorEdCoMProxy::StaticGetType()))
 			{
 				HPhysicsAssetEditorEdCoMProxy* CoMProxy = (HPhysicsAssetEditorEdCoMProxy*)HitProxy;
 
-				SharedData->HitCoM(CoMProxy->BodyIndex, InViewportClient->IsCtrlPressed() || InViewportClient->IsShiftPressed());
+				SharedData->HitCoM(CoMProxy->BodyIndex, IsGroupSelectionActive());
 				return true;
 			}
 			else
 			{
-				HitNothing(InViewportClient);
+				HitNothing(InViewportClient, IsGroupSelectionActive());
 			}
 		}
 		else if (Click.GetKey() == EKeys::RightMouseButton)
@@ -1214,9 +1216,14 @@ void FPhysicsAssetEditorEditMode::ModifyPrimitiveSize(int32 BodyIndex, EAggColli
 	}
 }
 
-void FPhysicsAssetEditorEditMode::HitNothing(FEditorViewportClient* InViewportClient)
+bool FPhysicsAssetEditorEditMode::IsGroupSelectionActive() const
 {
-	if (InViewportClient->IsCtrlPressed() == false)	//we only want to deselect if Ctrl is not used
+	return SharedData && SharedData->IsGroupSelectionActive();
+}
+
+void FPhysicsAssetEditorEditMode::HitNothing(FEditorViewportClient* InViewportClient, const bool bGroupSelect)
+{
+	if (!bGroupSelect)	//we only want to de-select if input was not part of a group select.
 	{
 		SharedData->ClearSelectedBody();
 		SharedData->ClearSelectedConstraints();
