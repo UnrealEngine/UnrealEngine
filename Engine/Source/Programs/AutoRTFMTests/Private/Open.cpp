@@ -187,6 +187,9 @@ TEST_CASE("Open.ReturnValue")
         REQUIRE(42 == Value);
     }
 
+#if !UE_BUILD_DEBUG
+	// jira SOL-7541: std::string only under debug+linux hits a stdlib
+	// missing function in the closed!
     SECTION("char*")
     {
         std::string Value = "<unassigned>";
@@ -199,6 +202,7 @@ TEST_CASE("Open.ReturnValue")
         REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
         REQUIRE("meow" == Value);
     }
+#endif //!UE_BUILD_DEBUG
     
     SECTION("tuple")
     {

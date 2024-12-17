@@ -2202,13 +2202,16 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		AutoRTFM::Testing::Abort([&]
 		{
+			AutoRTFM::OnAbort([&]
+			{
+				REQUIRE(!Mutex.IsLocked());
+			});
+
 			Mutex.Lock();
 
 			AutoRTFM::OnAbort([&]
 			{
 				REQUIRE(Mutex.IsLocked());
-				Mutex.Unlock();
-				REQUIRE(!Mutex.IsLocked());
 			});
 
 			AutoRTFM::AbortTransaction();
@@ -2221,20 +2224,11 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 				REQUIRE(!Mutex.IsLocked());
 			});
 			
-			Mutex.Lock();
-
-			AutoRTFM::AbortTransaction();
-		});
-
-		AutoRTFM::Testing::Abort([&]
-		{
 			REQUIRE(Mutex.TryLock());
 
 			AutoRTFM::OnAbort([&]
 			{
 				REQUIRE(Mutex.IsLocked());
-				Mutex.Unlock();
-				REQUIRE(!Mutex.IsLocked());
 			});
 
 			AutoRTFM::AbortTransaction();
