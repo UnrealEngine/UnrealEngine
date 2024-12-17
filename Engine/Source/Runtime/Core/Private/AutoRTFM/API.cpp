@@ -588,10 +588,6 @@ AUTORTFM_CORE_API void RTFM_autortfm_did_free(void* Ptr)
 	AutoRTFM::InternalUnreachable();
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_check_consistency_assuming_no_races()
-{
-}
-
 }  // anonymous namespace
 
 // The AutoRTFM public API.
@@ -1013,19 +1009,12 @@ extern "C" void autortfm_did_free(void* Ptr)
 	}
 }
 
-extern "C" void autortfm_check_consistency_assuming_no_races()
-{
-	if (autortfm_is_closed())
-	{
-		return RTFM_autortfm_check_consistency_assuming_no_races();
-	}
-
-    if (FContext::Get()->IsTransactional())
-    {
-        AutoRTFM::InternalUnreachable();
-    }
-}
-
+// If running with AutoRTFM enabled, then perform an ABI check between the
+// AutoRTFM compiler and the AutoRTFM runtime, to ensure that memory is being
+// laid out in an identical manner between the AutoRTFM runtime and the AutoRTFM
+// compiler pass. Should not be called manually by the user, a call to this will
+// be injected by the compiler into a global constructor in the AutoRTFM compiled
+// code.
 extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const size_t Size)
 {
     struct FConstants final

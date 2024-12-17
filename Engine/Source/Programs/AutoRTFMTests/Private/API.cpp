@@ -85,68 +85,6 @@ TEST_CASE("API.autortfm_abort_transaction")
     REQUIRE(true == AfterNest);
 }
 
-TEST_CASE("API.autortfm_abort_if_transactional")
-{
-    // Calling this outwith any transaction won't abort the program.
-    autortfm_abort_if_transactional();
-
-    bool BeforeNest = false;
-    bool InNest = false;
-    bool AfterNest = false;
-    
-    AutoRTFM::Commit([&]
-    {
-        BeforeNest = true;
-
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-        {
-            // Because we are aborting this won't actually occur!
-            InNest = true;
-
-            autortfm_abort_if_transactional();
-        });
-
-        REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-
-        AfterNest = true;
-    });
-
-    REQUIRE(true == BeforeNest);
-    REQUIRE(false == InNest);
-    REQUIRE(true == AfterNest);
-}
-
-TEST_CASE("API.autortfm_abort_if_closed")
-{
-    // Calling this outwith any transaction won't abort the program.
-    autortfm_abort_if_closed();
-
-    bool BeforeNest = false;
-    bool InNest = false;
-    bool AfterNest = false;
-
-    REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
-    {
-        BeforeNest = true;
-
-        AutoRTFM::Open([&]
-        {
-            InNest = true;
-
-            // This won't abort because we aren't closed!
-            autortfm_abort_if_closed();
-        });
-
-        AfterNest = true;
-
-        autortfm_abort_if_closed();
-    }));
-
-    REQUIRE(false == BeforeNest);
-    REQUIRE(true == InNest);
-    REQUIRE(false == AfterNest);
-}
-
 TEST_CASE("API.autortfm_open")
 {
     int Answer = 6 * 9;
@@ -384,14 +322,6 @@ TEST_CASE("API.autortfm_did_allocate")
     }
 }
 
-TEST_CASE("API.autortfm_check_consistency_assuming_no_races")
-{
-    AutoRTFM::Commit([&]
-    {
-        autortfm_check_consistency_assuming_no_races();
-    });
-}
-
 TEST_CASE("API.ETransactionResult")
 {
     int Answer = 6 * 9;
@@ -409,14 +339,6 @@ TEST_CASE("API.ETransactionResult")
         AutoRTFM::AbortTransaction();
     }));
 
-    REQUIRE(42 == Answer);
-
-    REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
-    {
-        Answer = 13;
-        AutoRTFM::AbortIfTransactional();
-    }));
-    
     REQUIRE(42 == Answer);
 }
 
@@ -633,68 +555,6 @@ TEST_CASE("API.Abort")
     REQUIRE(true == BeforeNest);
     REQUIRE(false == InNest);
     REQUIRE(true == AfterNest);
-}
-
-TEST_CASE("API.AbortIfTransactional")
-{
-    // Calling this outwith any transaction won't abort the program.
-    AutoRTFM::AbortIfTransactional();
-
-    bool BeforeNest = false;
-    bool InNest = false;
-    bool AfterNest = false;
-    
-    AutoRTFM::Commit([&]
-    {
-        BeforeNest = true;
-
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-        {
-            // Because we are aborting this won't actually occur!
-            InNest = true;
-
-            AutoRTFM::AbortIfTransactional();
-        });
-
-        REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-
-        AfterNest = true;
-    });
-
-    REQUIRE(true == BeforeNest);
-    REQUIRE(false == InNest);
-    REQUIRE(true == AfterNest);
-}
-
-TEST_CASE("API.AbortIfClosed")
-{
-    // Calling this outwith any transaction won't abort the program.
-    AutoRTFM::AbortIfClosed();
-
-    bool BeforeNest = false;
-    bool InNest = false;
-    bool AfterNest = false;
-
-    REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
-    {
-        BeforeNest = true;
-
-        AutoRTFM::Open([&]
-        {
-            InNest = true;
-
-            // This won't abort because we aren't closed!
-            AutoRTFM::AbortIfClosed();
-        });
-
-        AfterNest = true;
-
-        AutoRTFM::AbortIfClosed();
-    }));
-
-    REQUIRE(false == BeforeNest);
-    REQUIRE(true == InNest);
-    REQUIRE(false == AfterNest);
 }
 
 TEST_CASE("API.Open")
@@ -1099,14 +959,6 @@ TEST_CASE("API.DidAllocate")
     {
         REQUIRE(I == BumpAllocator[I]);
     }
-}
-
-TEST_CASE("API.CheckConsistencyAssumingNoRaces")
-{
-    AutoRTFM::Commit([&]
-    {
-        AutoRTFM::ForTheRuntime::CheckConsistencyAssumingNoRaces();
-    });
 }
 
 TEST_CASE("API.IsOnCurrentTransactionStack")

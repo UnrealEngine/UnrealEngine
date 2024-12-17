@@ -25,7 +25,7 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 		{
 			AutoRTFM::ForTheRuntime::StartTransaction();
 			AutoRTFM::RecordOpenWrite(&valueB);
-			valueB=10;
+			valueB = 10;
 			AutoRTFM::AbortTransaction();
 
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
@@ -535,7 +535,8 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen3_Illegal")
 		AutoRTFM::Open([&]()
 		{
 			AutoRTFM::ForTheRuntime::StartTransaction();
-			AutoRTFM::ForTheRuntime::WriteMemory(&value, 10);
+			AutoRTFM::RecordOpenWrite(&value);
+			value = 10;
 			AutoRTFM::ForTheRuntime::CommitTransaction();
 			REQUIRE(value == 10);
 		});
@@ -553,8 +554,10 @@ TEST_CASE("OpenAPI.WriteMemory1")
 		AutoRTFM::Open([&]()
 		{
 			AutoRTFM::ForTheRuntime::StartTransaction();
+			
+			AutoRTFM::RecordOpenWrite(&value1);
+			value1 = sourceValue;
 
-			AutoRTFM::ForTheRuntime::WriteMemory(&value1, &sourceValue);
 			AutoRTFM::ForTheRuntime::CommitTransaction();
 		});
 		REQUIRE(value1 == 10);
@@ -570,7 +573,10 @@ TEST_CASE("OpenAPI.StackWriteAbortInTheOpen2")
 		AutoRTFM::Open([&]()
 		{
 			AutoRTFM::ForTheRuntime::StartTransaction();
-			AutoRTFM::ForTheRuntime::WriteMemory(&value, 10); // Illegal to write to value because it's in the inner-most closed-nest
+
+			// Illegal to write to value because it's in the inner-most closed-nest
+			AutoRTFM::RecordOpenWrite(&value);
+			value = 10;
 
 			AutoRTFM::AbortTransaction();
 		});
@@ -604,7 +610,8 @@ TEST_CASE("OpenAPI.WriteTrivialStructure")
 		{
 			AutoRTFM::ForTheRuntime::StartTransaction();
 
-			AutoRTFM::ForTheRuntime::WriteMemory(&data, &data2);
+			AutoRTFM::RecordOpenWrite(&data);
+			data = data2;
 			REQUIRE(data.A == 9);
 			REQUIRE(data.B == 8.0);
 			REQUIRE(data.C == 7.0f);
@@ -649,8 +656,9 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 		AutoRTFM::Open([&]()
 			{
 				AutoRTFM::ForTheRuntime::StartTransaction();
-
-				AutoRTFM::ForTheRuntime::WriteMemory(&data, &data2);
+				
+				AutoRTFM::RecordOpenWrite(&data);
+				data = data2;
 				REQUIRE(data.A == 9);
 				REQUIRE(data.B == 8.0);
 				REQUIRE(data.C == 7.0f);
@@ -660,8 +668,9 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 				REQUIRE(data.E[2] == 777);
 				REQUIRE(data.E[3] == 666);
 				REQUIRE(data.E[4] == 555);
-					
-				AutoRTFM::ForTheRuntime::WriteMemory(&data, &data3);
+
+				AutoRTFM::RecordOpenWrite(&data);
+				data = data3;
 				REQUIRE(data.A == 19);
 				REQUIRE(data.B == 28.0);
 				REQUIRE(data.C == 37.0f);

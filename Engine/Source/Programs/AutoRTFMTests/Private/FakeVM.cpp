@@ -113,7 +113,8 @@ AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, in
 				case EOpcodeType::WriteToValue:
 				{
 					const int Arg = Value - Opcodes[i].Value;
-					AutoRTFM::ForTheRuntime::WriteMemory(&Value, &Arg);
+					AutoRTFM::RecordOpenWrite(&Value);
+					Value = Arg;
 					break;
 				}
 				}

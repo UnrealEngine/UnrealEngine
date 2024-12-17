@@ -236,30 +236,6 @@ static UE_AUTORTFM_FORCEINLINE autortfm_status autortfm_get_context_status() { r
 #endif
 
 #if UE_AUTORTFM_ENABLED
-static UE_AUTORTFM_FORCEINLINE void autortfm_abort_if_transactional(void)
-{
-	if (autortfm_is_transactional())
-	{
-		autortfm_abort_transaction();
-	}
-}
-#else
-static UE_AUTORTFM_FORCEINLINE void autortfm_abort_if_transactional(void) { }
-#endif
-
-#if UE_AUTORTFM_ENABLED
-static UE_AUTORTFM_FORCEINLINE void autortfm_abort_if_closed(void)
-{
-	if (autortfm_is_closed())
-	{
-		autortfm_abort_transaction();
-	}
-}
-#else
-static UE_AUTORTFM_FORCEINLINE void autortfm_abort_if_closed(void) { }
-#endif
-
-#if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API void autortfm_open(void (*work)(void* arg), void* arg, const void* return_address);
 #else
 static UE_AUTORTFM_FORCEINLINE void autortfm_open(void (*work)(void* arg), void* arg, const void* /* return_address */) { work(arg); }
@@ -377,28 +353,6 @@ UE_AUTORTFM_API void autortfm_did_free(void* ptr);
 static UE_AUTORTFM_FORCEINLINE void autortfm_did_free(void* ptr)
 {
 	UE_AUTORTFM_UNUSED(ptr);
-}
-#endif
-
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_check_consistency_assuming_no_races(void);
-#else
-static UE_AUTORTFM_FORCEINLINE void autortfm_check_consistency_assuming_no_races(void) { }
-#endif
-
-// If running with AutoRTFM enabled, then perform an ABI check between the
-// AutoRTFM compiler and the AutoRTFM runtime, to ensure that memory is being
-// laid out in an identical manner between the AutoRTFM runtime and the AutoRTFM
-// compiler pass. Should not be called manually by the user, a call to this will
-// be injected by the compiler into a global constructor in the AutoRTFM compiled
-// code.
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_check_abi(void* ptr, size_t size);
-#else
-static UE_AUTORTFM_FORCEINLINE void autortfm_check_abi(void* ptr, size_t size)
-{
-	UE_AUTORTFM_UNUSED(ptr);
-	UE_AUTORTFM_UNUSED(size);
 }
 #endif
 
@@ -623,18 +577,6 @@ static UE_AUTORTFM_FORCEINLINE ETransactionResult AbortTransaction()
 static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction()
 {
 	return static_cast<ETransactionResult>(autortfm_cascading_abort_transaction());
-}
-
-// Abort if running in a transaction.
-static UE_AUTORTFM_FORCEINLINE void AbortIfTransactional()
-{
-    autortfm_abort_if_transactional();
-}
-
-// Abort if running in closed code.
-static UE_AUTORTFM_FORCEINLINE void AbortIfClosed()
-{
-    autortfm_abort_if_closed();
 }
 
 namespace Detail
@@ -1206,51 +1148,6 @@ namespace ForTheRuntime
 	// Reserved for future.
 	template<typename Type> static UE_AUTORTFM_FORCEINLINE void RecordOpenRead(Type*) {}
 
-	// WriteMemory first records the memory span as written (see RecordOpenWrite) and then copies the specified value into it.
-	static UE_AUTORTFM_FORCEINLINE void WriteMemory(void* DestPtr, void const* SrcPtr, size_t Size)
-	{
-		RecordOpenWrite(DestPtr, Size);
-		UE_AUTORTFM_MEMCPY(DestPtr, SrcPtr, Size);
-	}
-
-	// WriteMemory first records the memory span as written (see RecordOpenWrite) and then copies the specified value into it.
-	template<typename Type> static UE_AUTORTFM_FORCEINLINE void WriteMemory(Type* DestPtr, Type const* SrcPtr)
-	{
-		if constexpr (std::is_trivially_copyable<Type>::value)
-		{
-			RecordOpenWrite(DestPtr, sizeof(Type));
-			*DestPtr = *SrcPtr;
-		}
-		else
-		{
-			WriteMemory(DestPtr, SrcPtr, sizeof(Type));
-		}
-	}
-
-	// WriteMemory first records the memory span as written (see RecordOpenWrite) and then copies the specified value into it.
-	template<typename Type> static UE_AUTORTFM_FORCEINLINE void WriteMemory(Type* DestPtr, Type const SrcValue)
-	{
-		if constexpr (std::is_trivially_copyable<Type>::value)
-		{
-			RecordOpenWrite(DestPtr, sizeof(Type));
-			*DestPtr = SrcValue;
-		}
-		else
-		{
-			WriteMemory(DestPtr, &SrcValue, sizeof(Type));
-		}
-	}
-
-	// If running in a transaction, then perform a consistency check of the
-	// transaction's read-write set. If possible, this compares the read-write set's
-	// expected values with the actual values in global memory. Does nothing when
-	// called outside of a transaction. May do nothing if debugging features aren't
-	// enabled in the autortfm runtime.
-	static UE_AUTORTFM_FORCEINLINE void CheckConsistencyAssumingNoRaces()
-	{
-		autortfm_check_consistency_assuming_no_races();
-	}
-
 } // namespace ForTheRuntime
 
 } // namespace AutoRTFM
@@ -1328,7 +1225,6 @@ namespace AutoRTFM::Private
 // Runs a block of code in the open, non-transactionally. Anything performed in the open will not be undone if a transaction fails.
 // Calls should be written like this: UE_AUTORTFM_OPEN { ... code ... };
 #define UE_AUTORTFM_OPEN  UE_AUTORTFM_OPEN_IMPL
-#define UE_AUTORTFM_OPEN2 UE_AUTORTFM_OPEN_IMPL
 
 #define UE_AUTORTFM_OPEN_NO_VALIDATION UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
 
@@ -1337,19 +1233,16 @@ namespace AutoRTFM::Private
 // The macro arguments are the capture specification for the lambda.
 // Calls should be written like this: UE_AUTORTFM_ONABORT(=) { ... code ... };
 #define UE_AUTORTFM_ONABORT(...)  UE_AUTORTFM_ONABORT_IMPL(__VA_ARGS__)
-#define UE_AUTORTFM_ONABORT2(...) UE_AUTORTFM_ONABORT_IMPL(__VA_ARGS__)
 
 // Runs a block of code if a transaction commits successfully.
 // In non-transactional code paths the block of code will be executed immediately.
 // The macro arguments are the capture specification for the lambda.
 // Calls should be written like this: UE_AUTORTFM_ONCOMMIT(=) { ... code ... };
 #define UE_AUTORTFM_ONCOMMIT(...)  UE_AUTORTFM_ONCOMMIT_IMPL(__VA_ARGS__)
-#define UE_AUTORTFM_ONCOMMIT2(...) UE_AUTORTFM_ONCOMMIT_IMPL(__VA_ARGS__)
 
 // Runs a block of code in the closed, transactionally, within a new transaction.
 // Calls should be written like this: UE_AUTORTFM_TRANSACT { ... code ... };
 #define UE_AUTORTFM_TRANSACT  UE_AUTORTFM_TRANSACT_IMPL
-#define UE_AUTORTFM_TRANSACT2 UE_AUTORTFM_TRANSACT_IMPL
 
 #define UE_AUTORTFM_CONCAT_IMPL(A, B) A ## B
 #define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)

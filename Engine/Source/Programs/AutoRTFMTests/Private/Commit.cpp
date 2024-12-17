@@ -82,7 +82,6 @@ TEST_CASE("Commit.Large")
                 m[i + j].push_back(i + j);
             }
         }
-        AutoRTFM::ForTheRuntime::CheckConsistencyAssumingNoRaces();
     });
 }
 
