@@ -7,39 +7,12 @@
 #include "UObject/GCObject.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowSEditorInterface.h"
-#include "SGraphPin.h"
 
 #include "DataflowSNode.generated.h"
 
 class UDataflowEdNode;
 class SCheckBox;
-
-//
-// SDataflowPin
-//
-
-class SDataflowPin : public SGraphPin
-{
-public:
-	SLATE_BEGIN_ARGS(SDataflowPin)
-		: _IsPinInvalid(false)
-		, _PinColorOverride(FLinearColor::White)
-		, _bIsPinColorOverriden(false)
-	{}
-		SLATE_ATTRIBUTE(bool, IsPinInvalid)
-		SLATE_ATTRIBUTE(FLinearColor, PinColorOverride)
-		SLATE_ATTRIBUTE(bool, bIsPinColorOverriden)
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs, UEdGraphPin* InPin);
-
-	virtual FSlateColor GetPinColor() const override;
-
-private:
-	TAttribute<bool> bIsPinInvalid;
-	TAttribute<FLinearColor> PinColorOverride;
-	TAttribute<bool> bIsPinColorOverriden;
-};
+class SImage;
 
 //
 // SDataflowEdNode
