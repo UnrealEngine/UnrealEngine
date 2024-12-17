@@ -21,7 +21,7 @@ namespace EpicGames.UBA.Impl
 		static extern void ProcessStartInfo_Destroy(nint server);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint CacheClient_Create(nint session, bool reportMissReason, string crypto);
+		static extern nint CacheClient_Create(nint session, bool reportMissReason, string crypto, string hint);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern bool CacheClient_Connect(nint cacheClient, string host, int port);
@@ -71,10 +71,10 @@ namespace EpicGames.UBA.Impl
 		}
 		#endregion
 
-		public CacheClientImpl(ISessionServer server, bool reportMissReason, string crypto)
+		public CacheClientImpl(ISessionServer server, bool reportMissReason, string crypto, string hint)
 		{
 			_sessionServer = server;
-			_handle = CacheClient_Create(_sessionServer.GetHandle(), reportMissReason, crypto);
+			_handle = CacheClient_Create(_sessionServer.GetHandle(), reportMissReason, crypto, hint);
 		}
 
 		public bool Connect(string host, int port)

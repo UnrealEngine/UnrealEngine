@@ -58,10 +58,11 @@ namespace EpicGames.UBA
 		/// <param name="session">The session</param>
 		/// <param name="reportMissReason">Output reason for cache miss to log.</param>
 		/// <param name="crypto">Enable crypto by using a 32 character crypto string (representing a 16 byte value)</param>
+		/// <param name="hint">string that will show in cache server log</param>
 		/// <returns>The ICacheClient</returns>
-		public static ICacheClient CreateCacheClient(ISessionServer session, bool reportMissReason, string crypto = "")
+		public static ICacheClient CreateCacheClient(ISessionServer session, bool reportMissReason, string crypto = "", string hint = "")
 		{
-			return new CacheClientImpl(session, reportMissReason, crypto);
+			return new CacheClientImpl(session, reportMissReason, crypto, hint);
 		}
 	}
 }
