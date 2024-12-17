@@ -5,6 +5,7 @@
 
 #include "AnimNode_RigidBodyWithControl.h"
 #include "PhysicsControlPoseData.h"
+#include "PhysicsControlHelpers.h"
 
 #include "ControlRig.h"
 #include "Rigs/RigHierarchy.h"
@@ -308,13 +309,14 @@ void FRigPhysicsSolver::InstantiatePhysicsJoints()
 					}
 				}
 			}
-
 			const FRigPhysicsComponent* ParentPhysicsComponent =
 				Cast<FRigPhysicsComponent>(Hierarchy->FindComponent(ParentBodyComponentKey));
 			if (!ParentPhysicsComponent)
 			{
 				continue;
 			}
+
+			ChildBodyRecord.ParentBodyComponentKey = ParentBodyComponentKey;
 
 			const FRigBodyRecord* ParentRecord = nullptr;
 			ImmediatePhysics::FActorHandle* ParentActorHandle = nullptr;
@@ -362,7 +364,7 @@ void FRigPhysicsSolver::InstantiatePhysicsJoints()
 
 			// Danny TODO The linear limit is likely implemented as a box limit (check) - it's just
 			// not exposed as one. We should change this.
-			ConstraintSettings.LinearLimit = PhysicsJoint.LinearLimit.Length();
+			ConstraintSettings.LinearLimit = PhysicsJoint.LinearLimit;
 			Chaos::EJointMotionType LinearMotionType = GetMotionTypeFromLimitValue(ConstraintSettings.LinearLimit);
 			ConstraintSettings.LinearMotionTypes = { LinearMotionType, LinearMotionType, LinearMotionType };
 
@@ -386,6 +388,65 @@ void FRigPhysicsSolver::InstantiatePhysicsJoints()
 
 			ChildBodyRecord.JointHandle = Simulation->CreateJoint(
 				ConstraintSettings, ChildActorHandle, ParentActorHandle);
+
+			// Now set up the drive, if requested
+			const FRigPhysicsDrive& Drive = PhysicsJoint.Drive;
+			if (ChildBodyRecord.JointHandle && Drive.bEnable)
+			{
+				float AngularSpring;
+				float AngularDamping;
+				const float MaxTorque = Drive.MaxTorque;
+
+				float LinearSpring;
+				float LinearDamping;
+				const float MaxForce = Drive.MaxForce;
+
+				UE::PhysicsControl::ConvertStrengthToSpringParams(
+					AngularSpring, AngularDamping,
+					Drive.AngularStrength, Drive.AngularDampingRatio, Drive.AngularExtraDamping);
+				UE::PhysicsControl::ConvertStrengthToSpringParams(
+					LinearSpring, LinearDamping,
+					Drive.LinearStrength, Drive.LinearDampingRatio, Drive.LinearExtraDamping);
+
+				if (Chaos::FPBDJointConstraintHandle* Constraint = ChildBodyRecord.JointHandle->GetConstraint())
+				{
+					Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
+
+					// Linear
+					Settings.LinearDriveForceMode = Chaos::EJointForceMode::Acceleration;
+					const bool bLinearPositionDriveEnabled = LinearSpring > 0;
+					const bool bLinearVelocityDriveEnabled = LinearDamping > 0;
+					Settings.bLinearPositionDriveEnabled = { 
+						bLinearPositionDriveEnabled, bLinearPositionDriveEnabled, bLinearPositionDriveEnabled};
+					Settings.bLinearVelocityDriveEnabled = {
+						bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled};
+
+					// Angular
+					Settings.AngularDriveForceMode = Chaos::EJointForceMode::Acceleration;
+					// SLERP is generally better, but doesn't work if anything is locked
+					if (ConstraintSettings.AngularMotionTypes[0] == Chaos::EJointMotionType::Locked ||
+						ConstraintSettings.AngularMotionTypes[0] == Chaos::EJointMotionType::Locked ||
+						ConstraintSettings.AngularMotionTypes[0] == Chaos::EJointMotionType::Locked)
+					{
+						Settings.bAngularSwingPositionDriveEnabled = AngularSpring > 0;
+						Settings.bAngularTwistPositionDriveEnabled = AngularSpring > 0;
+						Settings.bAngularSwingVelocityDriveEnabled = AngularDamping > 0;
+						Settings.bAngularTwistVelocityDriveEnabled = AngularDamping > 0;
+					}
+					else
+					{
+						Settings.bAngularSLerpPositionDriveEnabled = AngularSpring > 0;
+						Settings.bAngularSLerpVelocityDriveEnabled = AngularDamping > 0;
+					}
+
+					Constraint->SetSettings(Settings);
+					Constraint->SetDriveParams(
+						Chaos::FVec3(LinearSpring), Chaos::FVec3(LinearDamping), Chaos::FVec3(MaxForce),
+						Chaos::FVec3(AngularSpring), Chaos::FVec3(AngularDamping), Chaos::FVec3(MaxTorque));
+
+					// The target will be set in the pre-physics update
+				}
+			}
 		}
 	}
 }
@@ -506,7 +567,8 @@ void FRigPhysicsSolver::SetBodyKinematicTarget(
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::UpdatePrePhysics(FRigVMExecuteContext& ExecuteContext, const FSimulationSpaceData& SimulationSpaceData)
+void FRigPhysicsSolver::UpdatePrePhysics(
+	FRigVMExecuteContext& ExecuteContext, const double DeltaTime, const FSimulationSpaceData& SimulationSpaceData)
 {
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
@@ -594,6 +656,95 @@ void FRigPhysicsSolver::UpdatePrePhysics(FRigVMExecuteContext& ExecuteContext, c
 					FTransform KinematicTargetTM = ConvertComponentSpaceTransformToSimSpace(KinematicTargetCS);
 					Record.ActorHandle->SetKinematicTarget(KinematicTargetTM);
 				}
+
+				// Now update the joint targets
+				if (Record.JointHandle)
+				{
+					if (Chaos::FPBDJointConstraintHandle* Constraint = Record.JointHandle->GetConstraint())
+					{
+						const Chaos::FPBDJointSettings& Settings = Constraint->GetSettings();
+
+						if (Settings.AngularDriveStiffness.SquaredLength() > 0 ||
+							Settings.AngularDriveDamping.SquaredLength() > 0 ||
+							Settings.LinearDriveStiffness.SquaredLength() > 0 ||
+							Settings.LinearDriveDamping.SquaredLength() > 0)
+						{
+							// Multiplier on the velocity calculated from the current and previous target
+							float TargetVelocityMultiplier = 1.0f;
+
+							FRigElementKey ChildSourceKey;
+							if (const FRigPhysicsComponent* ChildPhysicsComponent = Cast<FRigPhysicsComponent>(
+								Hierarchy->FindComponent(ComponentKey)))
+							{
+								ChildSourceKey = ChildPhysicsComponent->BodySolverSettings.SourceBone;
+								if (!ChildSourceKey.IsValid())
+								{
+									ChildSourceKey = ComponentKey.ElementKey;
+								}
+								TargetVelocityMultiplier = 
+									ChildPhysicsComponent->Joint.Drive.SkeletalAnimationVelocityMultiplier;
+							}
+
+							FRigElementKey ParentSourceKey;
+							if (const FRigPhysicsComponent* ParentPhysicsComponent = Cast<FRigPhysicsComponent>(
+								Hierarchy->FindComponent(Record.ParentBodyComponentKey)))
+							{
+								ParentSourceKey = ParentPhysicsComponent->BodySolverSettings.SourceBone;
+								if (!ParentSourceKey.IsValid())
+								{
+									ParentSourceKey = Record.ParentBodyComponentKey.ElementKey;
+								}
+							}
+
+							if (!ChildSourceKey.IsValid() || !ParentSourceKey.IsValid())
+							{
+								continue;
+							}
+
+							// Note that the drive operates between a parent and child part, so we
+							// don't need to worry about global/component (etc) space.
+							const FTransform ChildTM = Hierarchy->GetGlobalTransform(ChildSourceKey);
+							const FTransform ParentTM = Hierarchy->GetGlobalTransform(ParentSourceKey);
+
+							const FTransform ComponentSpaceParentFrameTM = Settings.ConnectorTransforms[1] * ParentTM;
+							const FTransform ComponentSpaceChildFrameTM = Settings.ConnectorTransforms[0] * ChildTM;
+
+							const FTransform DriveTargetTM = 
+								ComponentSpaceChildFrameTM * ComponentSpaceParentFrameTM.Inverse();
+
+							Constraint->SetLinearDrivePositionTarget(DriveTargetTM.GetTranslation());
+							Constraint->SetAngularDrivePositionTarget(DriveTargetTM.GetRotation());
+
+							if (Record.PreviousDriveTargetUpdateCounter + 1 == UpdateCounter && 
+								TargetVelocityMultiplier > 0)
+							{
+								if (DeltaTime > SMALL_NUMBER)
+								{
+									const FTransform DriveTargetTMDelta = 
+										Record.PreviousDriveTargetTM.Inverse() * DriveTargetTM;
+									const FVector Velocity = DriveTargetTMDelta.GetTranslation() / DeltaTime;
+									const FVector AngularVelocity = 
+										DriveTargetTMDelta.GetRotation().GetShortestArcWith(
+											FQuat::Identity).ToRotationVector() / DeltaTime;
+									if (!Velocity.ContainsNaN() && !AngularVelocity.ContainsNaN())
+									{
+										Constraint->SetLinearDriveVelocityTarget(
+											Velocity * TargetVelocityMultiplier);
+										Constraint->SetAngularDriveVelocityTarget(
+											AngularVelocity * TargetVelocityMultiplier);
+									}
+								}
+							}
+							else
+							{
+								Constraint->SetLinearDriveVelocityTarget(Chaos::FVec3(0));
+								Constraint->SetAngularDriveVelocityTarget(Chaos::FVec3(0));
+							}
+							BodyRecordPair.Value.PreviousDriveTargetUpdateCounter = UpdateCounter;
+							BodyRecordPair.Value.PreviousDriveTargetTM = DriveTargetTM;
+						}
+					}
+				}
 			}
 		}
 	}
@@ -636,6 +787,7 @@ void FRigPhysicsSolver::UpdatePostPhysics()
 					else
 					{
 						FTransform TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(TargetSimSpaceTM);
+						// Danny TODO should we be "updating" the children here or not? 
 						Hierarchy->SetGlobalTransform(TargetElementKey, TargetComponentSpaceTM);
 					}
 				}
@@ -720,11 +872,13 @@ void FRigPhysicsSolver::StepSimulation(FRigVMExecuteContext& ExecuteContext, dou
 		SimulationSpaceData.LinearAcceleration,
 		SimulationSpaceData.AngularAcceleration);
 
-	UpdatePrePhysics(ExecuteContext, SimulationSpaceData);
+	UpdatePrePhysics(ExecuteContext, DeltaTime, SimulationSpaceData);
 
 	Simulation->Simulate(
 		DeltaTime, SolverSettings.MaxDeltaTime, SolverSettings.MaxTimeSteps, 
 		SimulationSpaceData.Gravity, &ChaosJointSolverSettings);
 
 	UpdatePostPhysics();
+
+	++UpdateCounter;
 }

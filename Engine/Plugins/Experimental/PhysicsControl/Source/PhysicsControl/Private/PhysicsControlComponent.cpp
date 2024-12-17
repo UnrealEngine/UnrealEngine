@@ -3,7 +3,7 @@
 #include "PhysicsControlComponent.h"
 #include "PhysicsControlLog.h"
 #include "PhysicsControlRecord.h"
-#include "PhysicsControlComponentHelpers.h"
+#include "PhysicsControlHelpers.h"
 #include "PhysicsControlOperatorNameGeneration.h"
 
 #include "PhysicsEngine/ConstraintInstance.h"

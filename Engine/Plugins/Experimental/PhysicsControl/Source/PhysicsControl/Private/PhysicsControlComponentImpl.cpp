@@ -2,7 +2,7 @@
 
 #include "PhysicsControlComponent.h"
 #include "PhysicsControlLog.h"
-#include "PhysicsControlComponentHelpers.h"
+#include "PhysicsControlHelpers.h"
 
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BodyInstance.h"

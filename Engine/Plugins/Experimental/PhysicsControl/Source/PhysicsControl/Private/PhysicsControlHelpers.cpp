@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PhysicsControlComponentHelpers.h"
+#include "PhysicsControlHelpers.h"
 #include "PhysicsControlData.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 

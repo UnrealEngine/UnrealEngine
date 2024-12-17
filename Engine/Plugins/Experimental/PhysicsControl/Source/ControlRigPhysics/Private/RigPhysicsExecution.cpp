@@ -53,9 +53,10 @@ FRigUnit_StepPhysicsSolver_Execute()
 			{
 				double DeltaTime = DeltaTimeOverride > 0 ? DeltaTimeOverride : ExecuteContext.GetDeltaTime();
 				PhysicsSolver->StepSimulation(ExecuteContext, DeltaTime);
-				if (bEnableVisualization)
+				if (VisualizationSettings.bEnableVisualization)
 				{
-					PhysicsSolver->Draw(ExecuteContext.GetDrawInterface(), ExecuteContext.GetWorld());
+					PhysicsSolver->Draw(
+						ExecuteContext.GetDrawInterface(), VisualizationSettings, ExecuteContext.GetWorld());
 				}
 			}
 		}

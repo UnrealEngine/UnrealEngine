@@ -17,6 +17,22 @@ class FRigElementKeyRedirector;
 
 const float RigPhysicsDefaultShapeSize = 10.0f;
 
+USTRUCT(BlueprintType)
+struct FRigPhysicsVisualizationSettings
+{
+	GENERATED_BODY()
+
+	/* Enable visualization (includes enabling low-level chaos debug draw) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization)
+	bool bEnableVisualization = true;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization)
+	float LineThickness = 1.0f;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization)
+	int32 ShapeDetail = 16;
+};
+
 /** 
  * Specifies what space a kinematic target is defined in 
  * Danny TODO this is much better than the similar mechanism in PCC and RBWC (which has a 
@@ -435,6 +451,85 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsDynamics
 	FVector MomentsOfInertiaOverride = FVector(1.0f, 1.0f, 1.0f);
 };
 
+// This represents the motor drive associated with a physics joint, that can drive the bodies
+// towards a target pose.
+USTRUCT(BlueprintType)
+struct CONTROLRIGPHYSICS_API FRigPhysicsDrive
+{
+	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsDrive& Data)
+	{
+		Ar << Data.bEnable;
+		Ar << Data.LinearStrength;
+		Ar << Data.LinearDampingRatio;
+		Ar << Data.LinearExtraDamping;
+		Ar << Data.MaxForce;
+		Ar << Data.AngularStrength;
+		Ar << Data.AngularDampingRatio;
+		Ar << Data.AngularExtraDamping;
+		Ar << Data.MaxTorque;
+		Ar << Data.SkeletalAnimationVelocityMultiplier;
+		return Ar;
+	}
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsDrive)
+	bool bEnable = true;
+
+	/** The strength used to drive linear motion */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float LinearStrength = 0.0f;
+
+	/**
+	 * The amount of damping associated with the linear strength. A value of 1 Results in critically
+	 * damped motion where the control drives as quickly as possible to the target without overshooting.
+	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float LinearDampingRatio = 1.0f;
+
+	/**
+	 * The amount of additional linear damping. This is added to the damping that comes from LinearDampingRatio
+	 * and can be useful when you want damping even when LinearStrength is zero.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float LinearExtraDamping = 0.0f;
+
+	/** The maximum force used to drive the linear motion. Zero indicates no limit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float MaxForce = 0.0;
+
+	/** The strength used to drive angular motion */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float AngularStrength = 0.0f;
+
+	/**
+	 * The amount of damping associated with the angular strength. A value of 1 Results in critically
+	 * damped motion where the control drives as quickly as possible to the target without overshooting.
+	 * Values > 1 result in more damped motion, and values below 1 result in faster, but more "wobbly" motion.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float AngularDampingRatio = 1.0f;
+
+	/**
+	 * The amount of additional angular damping. This is added to the damping that comes from AngularDampingRatio
+	 * and can be useful when you want damping even when AngularStrength is zero.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float AngularExtraDamping = 0.0f;
+
+	/** The maximum torque used to drive the angular motion. Zero indicates no limit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ClampMin = "0.0"))
+	float MaxTorque = 0.0f;
+
+	/**
+	 * The amount of skeletal animation velocity to use in the targets
+	 * Danny TODO implement - this requires tracking/calculating the velocity
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
+	float SkeletalAnimationVelocityMultiplier = 1.0f;
+};
+
 /**
  * This represents an "articulation" - a general purpose "character joint" consisting of
  *   * A linear limit (a linear constraint), which is normally used to pin two bones together
@@ -499,10 +594,11 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsJoint
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsJoint)
 	FTransform ExtraChildOffset;
 
+	// 0 locks the movement. -ve makes the movement free
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsJoint)
-	FVector LinearLimit = FVector::ZeroVector;
+	float LinearLimit = 0.0f;
 
-	// Angular limit in degrees (twist, swing1, swing2)
+	// Angular limit in degrees (twist, swing1, swing2). -ve indicates the movement is free
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsJoint)
 	FVector AngularLimit = FVector::ZeroVector;
 
@@ -511,9 +607,9 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsJoint
 	bool bDisableCollision = true;
 
 	// The amount of linear projection to reduce joint separation when the linear constraint is
-	// locked or has a hard limit.
+	// locked or has a hard limit. A value of one will apply full projection, but can introduce artefacts.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsJoint, meta = (ClampMin = 0, ClampMax = 1))
-	float LinearProjectionAmount = 1.0f;
+	float LinearProjectionAmount = 0.5f;
 
 	// The amount of angular projection to reduce joint separation when the angular constraint is
 	// locked or has a hard limit. Note that projecting back to angular limits will often break the
@@ -525,6 +621,10 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsJoint
 	// body, making the joint behave in one direction.
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PhysicsJoint, meta = (ClampMin = 0))
 	float ParentInverseMassScale = 1.0f;
+
+	// Optional motor/drive associated with the physics joint
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl, meta = (ShowOnlyInnerProperties))
+	FRigPhysicsDrive Drive;
 };
 
 /**

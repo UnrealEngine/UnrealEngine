@@ -83,7 +83,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+	virtual void Execute() override;
 
 	/*
 	 * The solver to relate this new physics element to
@@ -97,9 +97,8 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnitMutable
 	UPROPERTY(meta = (Input))
 	float DeltaTimeOverride;
 
-	/* Enable visualization (includes enabling low-level chaos debug draw) */
 	UPROPERTY(meta = (Input))
-	bool bEnableVisualization = true;
+	FRigPhysicsVisualizationSettings VisualizationSettings;
 };
 
 /**

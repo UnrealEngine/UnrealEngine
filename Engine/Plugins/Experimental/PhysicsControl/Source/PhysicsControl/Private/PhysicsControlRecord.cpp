@@ -2,7 +2,7 @@
 
 #include "PhysicsControlRecord.h"
 #include "PhysicsControlLog.h"
-#include "PhysicsControlComponentHelpers.h"
+#include "PhysicsControlHelpers.h"
 
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/BodyInstance.h"

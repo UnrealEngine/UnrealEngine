@@ -5,7 +5,7 @@
 #include "PhysicsControlOperatorNameGeneration.h"
 #include "PhysicsControlLog.h"
 #include "PhysicsControlAsset.h"
-#include "PhysicsControlComponentHelpers.h"
+#include "PhysicsControlHelpers.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"

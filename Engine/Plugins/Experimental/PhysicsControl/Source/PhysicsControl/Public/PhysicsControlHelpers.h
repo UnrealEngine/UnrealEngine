@@ -20,7 +20,7 @@ namespace PhysicsControl
 /** 
  * Converts strength/damping ratio/extra damping into spring stiffness/damping 
  */
-void ConvertStrengthToSpringParams(
+PHYSICSCONTROL_API void ConvertStrengthToSpringParams(
 	FVector& OutSpring, FVector& OutDamping, 
 	const FVector& InStrength, const FVector& InDampingRatio, const FVector& InExtraDamping);
 
@@ -29,7 +29,7 @@ void ConvertStrengthToSpringParams(
  * Approximations will be made if (a) the linear drive has different values for the x/y/z axes, or (b)
  * the constraint profile is set to use twist/swing instead of slerp for the angular drive.
  */
-void ConvertConstraintProfileToControlData(
+PHYSICSCONTROL_API void ConvertConstraintProfileToControlData(
 	FPhysicsControlData& OutControlData, const FConstraintProfileProperties& InProfileProperties);
 
 /** 
@@ -38,14 +38,14 @@ void ConvertConstraintProfileToControlData(
  * body instance corresponding to that bone will be returned. Otherwise it will return nullptr if 
  * the bone can't be found.
  */
-FBodyInstance* GetBodyInstance(UPrimitiveComponent* Component, const FName BoneName);
+PHYSICSCONTROL_API FBodyInstance* GetBodyInstance(UPrimitiveComponent* Component, const FName BoneName);
 
 /**
  * Attempts to find the parent physical bone given a skeletal mesh and starting bone. This walks up
  * the hierarchy, ignoring non-physical bones, until either a physical bone is found, or it has reached
  * the root without finding a physical bone.
  */
-FName GetPhysicalParentBone(USkeletalMeshComponent* SkeletalComponent, FName BoneName);
+PHYSICSCONTROL_API FName GetPhysicalParentBone(USkeletalMeshComponent* SkeletalComponent, FName BoneName);
 
 /**
  * Converts strength/damping ratio/extra damping into spring stiffness/damping.
@@ -68,7 +68,7 @@ void ConvertStrengthToSpringParams(
  * as much damping into the damping ratio term as possible, without letting it go above 1.
  */
 template<typename TOut>
-static void ConvertSpringToStrengthParams(
+void ConvertSpringToStrengthParams(
 	TOut& OutStrength, TOut& OutDampingRatio, TOut& OutExtraDamping,
 	const double InSpring, const double InDamping)
 {

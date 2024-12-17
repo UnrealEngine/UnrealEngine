@@ -35,12 +35,26 @@ struct FRigBodyRecord
 {
 	GENERATED_BODY()
 
+	// Things that are set during instantiation
 	ImmediatePhysics::FActorHandle* ActorHandle = nullptr;
 	ImmediatePhysics::FJointHandle* JointHandle = nullptr;
+	// When we have a joint, this is the key for the parent body. Note that the child body component
+	// key is stored as the lookup key for the records, so we don't need to duplicate it here.
+	FRigComponentKey                ParentBodyComponentKey;
+
+	// Things that are updated as the simulation progresses
+
+	// The target for when this body is kinematic
+	FTransform                      KinematicTarget;
+	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
+
+	// Desired state of the physics body - this will be written to the simulation during UpdatePrePhysics
 	FPhysicsControlModifierData     BodyData;
 
-	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
-	FTransform                      KinematicTarget;
+	// The drive works with velocities so we store the previous target transform, and when it was stored.
+	FTransform                      PreviousDriveTargetTM;
+	// This is stored from the main solver update counter, marking when the previous drive TM was valid.
+	uint64                          PreviousDriveTargetUpdateCounter = 0;
 };
 
 
@@ -78,7 +92,10 @@ public:
 	void StepSimulation(FRigVMExecuteContext& ExecuteContext, double DeltaTime);
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
-	void Draw(FRigVMDrawInterface* DI, const UWorld* DebugWorld) const;
+	void Draw(
+		FRigVMDrawInterface*                    DI,
+		const FRigPhysicsVisualizationSettings& VisualizationSettings,
+		const UWorld*                           DebugWorld) const;
 
 private:
 	// Used by the world-space to simulation-space motion transfer system in Component- or
@@ -129,7 +146,8 @@ private:
 	// change our records (apart from resetting pointers to actors etc).
 	void DestroyPhysicsSimulation();
 
-	void UpdatePrePhysics(FRigVMExecuteContext& ExecuteContext, const FSimulationSpaceData& SimulationSpaceData);
+	void UpdatePrePhysics(
+		FRigVMExecuteContext& ExecuteContext, const double DeltaTime, const FSimulationSpaceData& SimulationSpaceData);
 	void UpdatePostPhysics();
 
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
@@ -161,12 +179,20 @@ private:
 	FRigPhysicsSolverSettings SolverSettings;
 	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
 
+	// Used to store things like collision shapes.
 	TArray<ImmediatePhysics::FActorHandle*> AdditionalActorHandles;
 
 	Chaos::FPBDJointSolverSettings ChaosJointSolverSettings;
 
 	FSimulationSpaceState SimulationSpaceState;
 
+	// This is incremented at the end of each simulation step, used to identify when previously
+	// calculated values are valid
+	// Note that the universe will roll over before a uint64 does
+	uint64 UpdateCounter = 0;
+
+	// This will be set to false after instantiation, which can happen manually during construction,
+	// or be postponed until there is a simulation step.
 	bool bNeedToInstantiate = true;
 };
 
