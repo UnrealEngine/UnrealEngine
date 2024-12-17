@@ -574,6 +574,15 @@
 									"id": "core-content-virtualization-mp"
 								}
 							]
+						},
+						{
+							"name": "Content Event Count",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-content-events"
+								}
+							]
 						}
 					]
 				},
