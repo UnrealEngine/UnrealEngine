@@ -1408,7 +1408,7 @@ public:
 	uint16 ShadingModelMaskInView;
 
 	/** Informations from the previous frame to use for this view. */
-	FPreviousViewInfo PrevViewInfo;
+	FPreviousViewInfo& PrevViewInfo = *Allocator.Create<FPreviousViewInfo>();
 
 	/** An intermediate number of visible static meshes.  Doesn't account for occlusion until after FinishOcclusionQueries is called. */
 	int32 NumVisibleStaticMeshElements;

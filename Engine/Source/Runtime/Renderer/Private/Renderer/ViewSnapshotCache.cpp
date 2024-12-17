@@ -41,9 +41,6 @@ public:
 		TArray<FPrimitiveUniformShaderParameters> NullDynamicPrimitiveShaderData;
 		FMemory::Memset(&Result->ParallelMeshDrawCommandPasses, 0, sizeof(Result->ParallelMeshDrawCommandPasses));
 
-		// Null out the previous view info reference.
-		FMemory::Memset(&Result->PrevViewInfo, 0, sizeof(uintptr_t));
-
 		// Ensure the internal state is maintained, needed because we've just Memcpy'd the member data.
 		static_assert(std::is_trivially_destructible_v<FGPUScenePrimitiveCollector> != 0, "The destructor is not invoked properly because of FMemory::Memcpy(*Result, *this) above");
 		Result->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(InView->DynamicPrimitiveCollector);
