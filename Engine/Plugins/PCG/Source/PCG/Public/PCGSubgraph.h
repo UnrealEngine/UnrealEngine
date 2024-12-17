@@ -123,6 +123,11 @@ protected:
 public:
 	virtual UPCGGraphInterface* GetSubgraphInterface() const override;
 	virtual bool IsDynamicGraph() const override;
+
+	/** Used to filter the subgraph list based on the graph configuration. */
+	UFUNCTION()
+	bool SubgraphAssetFilter(const FAssetData& AssetData) const;
+
 protected:
 	virtual void SetSubgraphInternal(UPCGGraphInterface* InGraph) override;
 	//~End UPCGBaseSubgraphSettings interface

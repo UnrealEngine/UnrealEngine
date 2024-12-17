@@ -44,7 +44,7 @@ namespace PCGPinIdHelpers
 }
 
 UENUM(meta = (Bitflags))
-enum class EPCGChangeType : uint8
+enum class EPCGChangeType : uint32
 {
 	None = 0,
 	Cosmetic = 1 << 0,
@@ -57,6 +57,8 @@ enum class EPCGChangeType : uint8
 	GenerationGrid = 1 << 6,
 	/** Change to any shader source code. */
 	ShaderSource = 1 << 7,
+	/** Changes in the graph customization that will impact the editor. */
+	GraphCustomization = 1 << 8,
 };
 ENUM_CLASS_FLAGS(EPCGChangeType);
 
@@ -100,7 +102,7 @@ enum class EPCGDataType : uint32
 	Param = 1 << 27 UMETA(DisplayName = "Attribute Set"),
 
 	// Combination of Param and Point, necessary for named-based serialization of enums.
-	PointOrParam = Point | Param,
+	PointOrParam = Point | Param UMETA(DisplayName = "Point or Attribute Set"),
 
 	Settings = 1 << 28 UMETA(Hidden),
 	Other = 1 << 29,
@@ -131,7 +133,7 @@ enum class EPCGExclusiveDataType : uint8
 	Settings UMETA(Hidden),
 	Other,
 	Any,
-	PointOrParam,
+	PointOrParam UMETA(DisplayName = "Point or Attribute Set"),
 	DynamicMesh
 };
 

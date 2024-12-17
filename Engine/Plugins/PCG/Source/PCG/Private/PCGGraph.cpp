@@ -19,6 +19,8 @@
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
 
+#include "AssetRegistry/AssetData.h"
+
 #if WITH_EDITOR
 #include "CoreGlobals.h"
 #include "Editor.h"
@@ -271,6 +273,22 @@ bool UPCGGraphInterface::VerifyAndUpdateIfGraphParameterValueChanged(const FProp
 		return false;
 	}
 }
+
+bool UPCGGraphInterface::VerifyIfGraphCustomizationChanged(const FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* PropertyNode = PropertyChangedEvent.PropertyChain.GetHead();
+	while (PropertyNode)
+	{
+		if (PropertyNode->GetValue() && PropertyNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGGraph, GraphCustomization))
+		{
+			return true;
+		}
+
+		PropertyNode = PropertyNode->GetNextNode();
+	}
+
+	return false;
+}
 #endif // WITH_EDITOR
 
 EPCGChangeType UPCGGraphInterface::GetChangeTypeForGraphParameterChange(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName)
@@ -372,6 +390,10 @@ UPCGGraph::UPCGGraph(const FObjectInitializer& ObjectInitializer)
 	// Force the user parameters to have an empty property bag. It is necessary to catch the first
 	// add property into the undo/redo history.
 	UserParameters.MigrateToNewBagStruct(UPropertyBag::GetOrCreateFromDescs({}));
+
+#if WITH_EDITOR
+	GraphCustomization.Graph = this;
+#endif
 }
 
 void UPCGGraph::PostLoad()
@@ -468,6 +490,8 @@ void UPCGGraph::PostLoad()
 	{
 		FixInvalidEdges();
 	}
+
+	GraphCustomization.Graph = this;
 #endif // WITH_EDITOR
 }
 
@@ -1687,6 +1711,10 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	{
 		NotifyGraphChanged(EPCGChangeType::Cosmetic);
 	}
+	else if (VerifyIfGraphCustomizationChanged(PropertyChangedEvent))
+	{
+		NotifyGraphChanged(EPCGChangeType::GraphCustomization);
+	}
 	else if (VerifyAndUpdateIfGraphParameterValueChanged(PropertyChangedEvent))
 	{
 		// Handled in the function
@@ -2016,6 +2044,10 @@ void UPCGGraphInstance::PostEditChangeChainProperty(FPropertyChangedChainEvent& 
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FPCGOverrideInstancedPropertyBag, PropertiesIDsOverridden))
 	{
 		// Changes to this property will be caught by the update on override status, and "OnGraphParametersChanged" will be called accordingly.
+	}
+	else if (VerifyIfGraphCustomizationChanged(PropertyChangedEvent))
+	{
+		OnGraphChangedDelegate.Broadcast(this, EPCGChangeType::GraphCustomization);
 	}
 	else if (VerifyAndUpdateIfGraphParameterValueChanged(PropertyChangedEvent))
 	{
@@ -2562,6 +2594,23 @@ void FPCGOverrideInstancedPropertyBag::MigrateToNewBagInstance(const FInstancedP
 			continue;
 		}
 	}
+}
+
+bool UPCGGraphInstance::GraphAssetFilter(const FAssetData& AssetData) const
+{
+#if WITH_EDITOR
+	if (UPCGSubgraphSettings* SubgraphSettings = Cast<UPCGSubgraphSettings>(GetOuter()))
+	{
+		return SubgraphSettings->SubgraphAssetFilter(AssetData);
+	}
+	// TODO : add filtering on PCG components?
+	else
+	{
+		return false;
+	}
+#else
+	return false;
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

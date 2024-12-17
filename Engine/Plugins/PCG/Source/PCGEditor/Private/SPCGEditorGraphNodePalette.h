@@ -6,6 +6,8 @@
 
 #include "SGraphPalette.h"
 
+class FPCGEditor;
+
 class SPCGEditorGraphNodePaletteItem : public SGraphPaletteItem
 {
 public:
@@ -27,8 +29,10 @@ public:
 	SLATE_BEGIN_ARGS(SPCGEditorGraphNodePalette) {};
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, TSharedPtr<FPCGEditor> InPCGEditor);
 	virtual ~SPCGEditorGraphNodePalette();
+
+	void RequestRefresh();
 
 protected:
 	//~ Begin SGraphPalette Interface
@@ -48,6 +52,7 @@ private:
 	
 	int32 GetTypeValue() const;
 	
+	TWeakPtr<FPCGEditor> PCGEditor;
 	EPCGElementType ElementType = EPCGElementType::All;
 	bool bNeedsRefresh = false;
 };

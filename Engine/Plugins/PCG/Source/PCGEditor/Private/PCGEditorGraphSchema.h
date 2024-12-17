@@ -3,6 +3,10 @@
 #pragma once
 
 #include "EdGraph/EdGraphSchema.h"
+
+#include "PCGEditorCommon.h"
+#include "Editor/PCGGraphCustomization.h"
+
 #include "ConnectionDrawingPolicy.h"
 
 #include "PCGEditorGraphSchema.generated.h"
@@ -11,13 +15,24 @@ enum class EPCGElementType : uint8;
 
 class UPCGEditorGraph;
 
+struct FPCGActionsFilter
+{
+	explicit FPCGActionsFilter(const UEdGraph* InEdGraph, EPCGElementType InElementFilterType = EPCGElementType::All);
+
+	bool Accepts(const FText& InCategory) const;
+
+	EPCGElementType FilterType = EPCGElementType::All;
+	const UPCGEditorGraph* Graph = nullptr;
+	FPCGGraphEditorCustomization Customization;
+};
+
 UCLASS()
 class UPCGEditorGraphSchema : public UEdGraphSchema
 {
 	GENERATED_BODY()
 
 public:
-	void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const EPCGElementType InPCGElementTypeFilter) const;
+	void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
 
 	//~ Begin EdGraphSchema Interface
 	virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
@@ -33,13 +48,14 @@ public:
 	//~ End EdGraphSchema Interface
 
 private:
-	void GetNativeElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const UEdGraph* CurrentGraph = nullptr) const;
-	void GetBlueprintElementActions(FGraphActionMenuBuilder& ActionMenuBuilder) const;
-	void GetSubgraphElementActions(FGraphActionMenuBuilder& ActionMenuBuilder) const;
-	void GetSettingsElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, bool bIsContextual) const;
-	void GetExtraElementActions(FGraphActionMenuBuilder& ActionMenuBuilder) const;
-	void GetNamedRerouteUsageActions(FGraphActionMenuBuilder& ActionMenuBuilder, const UEdGraph* CurrentGraph = nullptr) const;
-	void GetDataAssetActions(FGraphActionMenuBuilder& ActionMenuBuilder) const;
+	void GetGraphActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const;
+	void GetNativeElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
+	void GetBlueprintElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
+	void GetSubgraphElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
+	void GetSettingsElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const;
+	void GetExtraElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
+	void GetNamedRerouteUsageActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
+	void GetDataAssetActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
 
 	virtual bool TryCreateConnectionInternal(UEdGraphPin* A, UEdGraphPin* B, bool bAddConversionNodeIfNeeded) const;
 };

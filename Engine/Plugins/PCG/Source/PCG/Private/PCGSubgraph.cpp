@@ -11,6 +11,8 @@
 #include "Helpers/PCGSettingsHelpers.h"
 
 #include "Algo/Find.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubgraph)
 
@@ -329,6 +331,57 @@ FString UPCGSubgraphSettings::GetAdditionalTitleInformation() const
 void UPCGSubgraphSettings::SetSubgraphInternal(UPCGGraphInterface* InGraph)
 {
 	SubgraphInstance->SetGraph(InGraph);
+}
+
+bool UPCGSubgraphSettings::SubgraphAssetFilter(const FAssetData& AssetData) const
+{
+#if WITH_EDITOR
+	// Need access to this graph to get the customization
+	UPCGGraph* Graph = GetOuter() ? Cast<UPCGGraph>(GetOuter()->GetOuter()) : nullptr;
+
+	if (!Graph || !Graph->GraphCustomization.FiltersSubgraphs())
+	{
+		return false;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+	auto AssetTest = [Graph, &AssetRegistryModule](const FAssetData& AssetData) -> bool
+	{
+		FSoftObjectPath PathToTest;
+		if (AssetData.IsInstanceOf<UPCGGraphInstance>())
+		{
+			PathToTest = FSoftObjectPath(AssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Graph)));
+		}
+		else
+		{
+			PathToTest = AssetData.GetSoftObjectPath();
+		}
+
+		// Check if this is accepted by the filter, or recurse a level otherwise
+		if (Graph->GraphCustomization.FilterSubgraph(PathToTest))
+		{
+			// Get parent path and recurse
+			FAssetData CurrentAsset = AssetData;
+			if (AssetData.IsInstanceOf<UPCGGraphInstance>())
+			{
+				CurrentAsset = AssetRegistryModule.Get().GetAssetByObjectPath(PathToTest);
+			}
+
+			// Refused by the filter
+			return true;
+		}
+		else
+		{
+			// Accepted by the filter
+			return false;
+		}
+	};
+
+	return AssetTest(AssetData);
+#else
+	return false; // always accept.
+#endif
 }
 
 void UPCGSubgraphSettings::PostLoad()

@@ -6,7 +6,7 @@
 
 class UPCGNode;
 class UPCGPin;
-enum class EPCGChangeType : uint8;
+enum class EPCGChangeType : uint32;
 enum class EPCGNodeTitleType : uint8;
 struct FPCGPinProperties;
 

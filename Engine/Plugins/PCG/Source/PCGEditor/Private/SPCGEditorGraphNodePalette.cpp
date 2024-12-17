@@ -5,6 +5,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "PCGGraph.h"
 
+#include "PCGEditor.h"
+#include "PCGEditorGraph.h"
 #include "PCGEditorGraphSchema.h"
 #include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorUtils.h"
@@ -37,9 +39,10 @@ FText SPCGEditorGraphNodePaletteItem::GetItemTooltip() const
 	return ActionPtr.Pin()->GetTooltipDescription();
 }
 
-void SPCGEditorGraphNodePalette::Construct(const FArguments& InArgs)
+void SPCGEditorGraphNodePalette::Construct(const FArguments& InArgs, TSharedPtr<FPCGEditor> InPCGEditor)
 {
 	const UEnum* PCGElementTypeEnum = StaticEnum<EPCGElementType>();
+	PCGEditor = InPCGEditor;
 	
 	this->ChildSlot
 	[
@@ -99,6 +102,11 @@ SPCGEditorGraphNodePalette::~SPCGEditorGraphNodePalette()
 	}
 }
 
+void SPCGEditorGraphNodePalette::RequestRefresh()
+{
+	bNeedsRefresh = true;
+}
+
 TSharedRef<SWidget> SPCGEditorGraphNodePalette::OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData)
 {
 	return SNew(SPCGEditorGraphNodePaletteItem, InCreateData);
@@ -124,7 +132,7 @@ void SPCGEditorGraphNodePalette::CollectAllActions(FGraphActionListBuilderBase& 
 	const UPCGEditorGraphSchema* PCGSchema = GetDefault<UPCGEditorGraphSchema>();
 
 	FGraphActionMenuBuilder ActionMenuBuilder;
-	PCGSchema->GetPaletteActions(ActionMenuBuilder, ElementType);
+	PCGSchema->GetPaletteActions(ActionMenuBuilder, FPCGActionsFilter(PCGEditor.Pin()->GetPCGEditorGraph(), ElementType));
 	OutAllActions.Append(ActionMenuBuilder);
 }
 

@@ -2724,7 +2724,7 @@ void FPCGEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 
 TSharedRef<SPCGEditorGraphNodePalette> FPCGEditor::CreatePaletteWidget()
 {
-	return SNew(SPCGEditorGraphNodePalette);
+	return SNew(SPCGEditorGraphNodePalette, SharedThis(this));
 }
 
 TSharedRef<SPCGEditorGraphDebugObjectTree> FPCGEditor::CreateDebugObjectTreeWidget()
@@ -2951,6 +2951,14 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 		// Flush the shader file cache in case we are editing engine or data interface shaders.
 		// We could make the user do this manually, but that makes iterating on data interfaces really painful.
 		FlushShaderFileCache();
+	}
+
+	if (!!(ChangeType & EPCGChangeType::GraphCustomization))
+	{
+		if (PaletteWidget)
+		{
+			PaletteWidget->RequestRefresh();
+		}		
 	}
 }
 

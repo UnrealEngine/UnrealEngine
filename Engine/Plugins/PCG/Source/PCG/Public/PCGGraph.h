@@ -6,6 +6,7 @@
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "Compute/PCGCompilerDiagnostic.h"
+#include "Editor/PCGGraphCustomization.h"
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGGraphParameterExtension.h"
 
@@ -14,6 +15,7 @@
 
 #include "PCGGraph.generated.h"
 
+struct FAssetData;
 class UPCGGraphInterface;
 class UPCGGraphCompilationData;
 #if WITH_EDITOR
@@ -133,11 +135,15 @@ protected:
 	virtual bool IsTemplatePropertyEnabled() const { return false; }
 
 	bool VerifyAndUpdateIfGraphParameterValueChanged(const FPropertyChangedChainEvent& PropertyChangedEvent);
+	bool VerifyIfGraphCustomizationChanged(const FPropertyChangedChainEvent& PropertyChangedEvent);
 #endif // WITH_EDITOR
 
 public:
 
 #if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = Customization)
+	FPCGGraphEditorCustomization GraphCustomization;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "IsExportToLibraryEnabled", EditConditionHides))
 	bool bExposeToLibrary = false;
 
@@ -235,6 +241,7 @@ class PCG_API UPCGGraph : public UPCGGraphInterface
 	friend class FPCGEditor;
 	friend class FPCGSubgraphHelpers;
 #endif // WITH_EDITOR
+	friend class UPCGSubgraphSettings;
 
 	GENERATED_BODY()
 
@@ -594,7 +601,11 @@ public:
 	bool IsPropertyOverridden(const FProperty* InProperty) const { return ParametersOverrides.IsPropertyOverridden(InProperty); }
 	bool IsPropertyOverriddenAndNotDefault(const FProperty* InProperty) const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable)
+	/** Because subgraph nodes hold graph instances, delegation of the selection can't be done elsewhere, so this function gets called when the dialog is opened and will forward to the graph customization if filtering is applied. */
+	UFUNCTION()
+	bool GraphAssetFilter(const FAssetData& AssetData) const;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (GetAssetFilter = "GraphAssetFilter"))
 	TObjectPtr<UPCGGraphInterface> Graph;
 
 	UPROPERTY(EditAnywhere, Category = Instance, meta = (NoResetToDefault))

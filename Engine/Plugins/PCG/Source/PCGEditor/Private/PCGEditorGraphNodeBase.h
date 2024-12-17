@@ -11,7 +11,7 @@
 #include "PCGEditorGraphNodeBase.generated.h"
 
 struct FPCGPreconfiguredInfo;
-enum class EPCGChangeType : uint8;
+enum class EPCGChangeType : uint32;
 
 class UPCGComponent;
 class UPCGGraph;
