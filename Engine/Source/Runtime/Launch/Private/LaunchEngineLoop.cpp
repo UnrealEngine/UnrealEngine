@@ -4662,6 +4662,13 @@ bool FEngineLoop::LoadStartupCoreModules()
 
 #endif //(WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
+#if WITH_EDITOR
+	if (!IsRunningDedicatedServer())
+	{
+		FModuleManager::Get().LoadModule(TEXT("MaterialEditor"));
+	}
+#endif // WITH_EDITOR
+
 #if WITH_ENGINE
 	// Load runtime client modules (which are also needed at cook-time)
 	if( !IsRunningDedicatedServer() )
