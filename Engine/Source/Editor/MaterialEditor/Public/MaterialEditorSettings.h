@@ -114,7 +114,7 @@ public:
 
 	/** The amount of weight placed on the search items title". */
 	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Node Title Weight"))
-	float ContextMenuNodeTitleWeight = 20.0f;
+	float ContextMenuNodeTitleWeight = 25.0f;
 
 	/** The amount of weight placed on search items keyword. */
 	UPROPERTY(config, EditAnywhere, Category = "Context Menu", meta = (DisplayName = "Keyword Weight"))
