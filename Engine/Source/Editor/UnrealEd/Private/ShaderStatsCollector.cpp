@@ -166,7 +166,8 @@ void FShaderStatsAggregator::ClientTick(UE::Cook::FMPCollectorClientTickContext&
 		Writer.BeginObject();
 
 		FShaderCompilerStats LocalStats;
-		GShaderCompilingManager->GetLocalStats(LocalStats);
+		// Temporarily disable shader stats aggregation for multi-process cooks due to message sizes exceeding limits.
+		// GShaderCompilingManager->GetLocalStats(LocalStats);
 		LocalStats.WriteToCompactBinary(Writer);
 
 		Writer.EndObject();
