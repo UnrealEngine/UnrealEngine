@@ -864,7 +864,7 @@ void FVulkanDynamicRHI::InitInstance()
 		const bool bUseAMDCompatibilityMode = GVulkanAMDCompatibilityMode && (Device->GetVendorId() == EGpuVendorId::Amd);
 		if (GVulkanAMDCompatibilityMode && 
 			(Device->GetOptionalExtensionProperties().PhysicalDeviceDriverProperties.driverID == VK_DRIVER_ID_MESA_RADV) &&
-			(Props.driverVersion < VK_MAKE_VERSION(25, 0, 0)))
+			(Props.driverVersion < VK_MAKE_VERSION(24, 3, 2)))
 		{
 			GRHISupportsRayTracing = false;
 			GRHISupportsRayTracingShaders = false;
