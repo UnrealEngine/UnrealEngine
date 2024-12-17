@@ -135,7 +135,11 @@ float SConsoleVariablesEditorListValueInput_Float::GetInputValue() const
 
 void SConsoleVariablesEditorListValueInput_Float::OnSliderAffected(const float InValue, const bool bPrintCommand)
 {
-	check (Item.IsValid());
+	if (!Item.IsValid())
+	{
+		return;
+	}
+	
 	const TSharedPtr<FConsoleVariablesEditorListRow> PinnedItem = Item.Pin();
 					
 	const FString ValueAsString = FString::SanitizeFloat(InValue);
@@ -244,7 +248,11 @@ int32 SConsoleVariablesEditorListValueInput_Int::GetInputValue() const
 
 void SConsoleVariablesEditorListValueInput_Int::OnSliderAffected(const int32 InValue, const bool bPrintCommand)
 {
-	check (Item.IsValid());
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
 	const TSharedPtr<FConsoleVariablesEditorListRow> PinnedItem = Item.Pin();
 					
 	const FString ValueAsString = FString::FromInt(InValue);
@@ -403,7 +411,10 @@ SConsoleVariablesEditorListValueInput_Bool::~SConsoleVariablesEditorListValueInp
 
 void SConsoleVariablesEditorListValueInput_Bool::SetInputValue(const FString& InValueAsString)
 {
-	check (Item.IsValid());
+	if (!Item.IsValid())
+	{
+		return;
+	}
 
 	const TSharedPtr<FConsoleVariablesEditorListRow> PinnedItem = Item.Pin();
 	
