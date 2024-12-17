@@ -449,6 +449,9 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports inlined callbacks */
 		bool SupportsInlinedCallbacks = false;
 
+		/** Whether or not the RHI supports persistent SBTs */
+		bool SupportsPersistentSBTs = false;
+
 		/** Wether an extra uniform buffer parameter is required when loose parameters are present, or if they are stored directly in the shader record. */
 		bool SupportsLooseParamsInShaderRecord = false;
 
