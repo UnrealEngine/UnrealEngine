@@ -74,6 +74,10 @@ struct FNamedFilmbackPreset
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Filmback")
 	FString Name;
 
+	/** Display name for the preset. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Filmback")
+	FText DisplayName;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Filmback")
 	FCameraFilmbackSettings FilmbackSettings;
 };

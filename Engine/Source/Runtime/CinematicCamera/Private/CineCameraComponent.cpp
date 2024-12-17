@@ -620,7 +620,7 @@ FText UCineCameraComponent::GetFilmbackText() const
 	{
 		return FText::Format(
 			LOCTEXT("PresetFormat","FilmbackPreset: {0} | Zoom: {1}mm | Av: {2} | Squeeze: {3}"),
-			FText::FromString(Preset->Name),
+			Preset->DisplayName,
 			FText::AsNumber(CurrentFocalLength),
 			FText::AsNumber(CurrentAperture),
 			FText::AsNumber(LensSettings.SqueezeFactor)
