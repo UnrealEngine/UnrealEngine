@@ -80,7 +80,7 @@ namespace uba
 		m_useCacheHit = info.useCacheHit;
 		m_useRoots = info.useRoots;
 
-		m_client.RegisterOnConnected([this]()
+		m_client.RegisterOnConnected([this, hint = info.hint]()
 			{
 				u32 retryCount = 0;
 				while (retryCount < 10)
@@ -88,6 +88,7 @@ namespace uba
 					StackBinaryWriter<1024> writer;
 					NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_Connect, writer);
 					writer.WriteU32(CacheNetworkVersion);
+					writer.WriteString(hint);
 					StackBinaryReader<1024> reader;
 					u64 sendTime = GetTime();
 					if (!msg.Send(reader))

@@ -1290,6 +1290,10 @@ namespace uba
 			if (clientVersion < 3 || clientVersion > CacheNetworkVersion)
 				return m_logger.Error(TC("Different network versions. Client: %u, Server: %u. Disconnecting"), clientVersion, CacheNetworkVersion);
 
+			TString hint;
+			if (reader.GetLeft())
+				hint = reader.ReadString();
+
 			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 			if (m_isRunningMaintenance)
 			{
@@ -1303,7 +1307,7 @@ namespace uba
 			connection.clientVersion = clientVersion;
 			m_peakConnectionCount = Max(m_peakConnectionCount, u32(m_connections.size()));
 
-			m_logger.Info(TC("Client %u connected (v%u)"), connectionInfo.GetId(), clientVersion);
+			m_logger.Info(TC("Client %u connected (v%u) %s"), connectionInfo.GetId(), clientVersion, hint.c_str());
 
 			return true;
 		}

@@ -38,6 +38,7 @@ namespace uba
 		bool validateCacheWritesOutput = false; // Set to true to validate cas of all output files before sent to cache
 		bool useRoots = true; // Set this to false to allow paths that are not under roots and to not fix them up
 		bool useCacheHit = true; // Set this to false to ignore found cache hits.. this is for debugging/testing only
+		const tchar* hint = TC(""); // Hint will show up in cache server log
 	};
 
 	struct CacheResult
