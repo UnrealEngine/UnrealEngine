@@ -508,6 +508,15 @@ export class BranchDefs {
 					}
 				}
 			}
+
+			if (def.changelistParser) {
+				try {
+					await import(`./changelistparsers/${def.changelistParser}`)
+				}
+				catch {
+					outErrors.push(`'${def.name}' specifies custom parser '${def.changelistParser}' but unable to import it`)
+				}
+			}
 		}
 
 		// Check branchspecs for valid branches
