@@ -273,7 +273,7 @@ namespace uba
 						success = false;
 						return;
 					}
-					ScopedCriticalSection _(cs);
+					SCOPED_CRITICAL_SECTION(cs, _);
 					allExternalImports.insert(symbolFile.imports.begin(), symbolFile.imports.end());
 				});
 			if (!success)
@@ -294,7 +294,7 @@ namespace uba
 						success = false;
 						return;
 					}
-					ScopedCriticalSection _(cs);
+					SCOPED_CRITICAL_SECTION(cs, _);
 					allInternalImports.insert(symbolFile.imports.begin(), symbolFile.imports.end());
 					allExports.insert(symbolFile.exports.begin(), symbolFile.exports.end());
 				});
