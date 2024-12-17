@@ -162,13 +162,27 @@ namespace HordeServer.Telemetry.Metrics
 
 				if (result.Matches != null && result.Matches.Count > 0)
 				{
-
 					foreach (Json.Path.Node match in result.Matches)
 					{
 						JsonValue? value = match.Value as JsonValue;
 						if (value != null && value.TryGetValue(out double doubleValue))
 						{
 							values.Add(doubleValue);
+						}
+						else if (value != null && value.TryGetValue(out string? stringValue))
+						{
+							if (Double.TryParse(stringValue!, out double numericValue))
+							{
+								values.Add(numericValue);
+							}
+							else
+							{
+								_logger.LogWarning("Unabled to parse string to double for metric {MetricId}", metric.Id);
+							}
+						}
+						else
+						{
+							_logger.LogWarning("Value for property is not a string or number for metric {MetricId}", metric.Id);
 						}
 					}
 				}
