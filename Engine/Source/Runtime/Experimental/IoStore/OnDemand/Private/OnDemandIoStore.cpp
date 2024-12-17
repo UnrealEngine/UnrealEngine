@@ -2112,7 +2112,6 @@ FOnDemandInstallRequest::FOnDemandInstallRequest(FWeakOnDemandIoStore InIoStore,
 
 FOnDemandInstallRequest::~FOnDemandInstallRequest()
 {
-	Cancel();
 }
 
 FOnDemandInstallRequest::FOnDemandInstallRequest(FOnDemandInstallRequest&& Other)
