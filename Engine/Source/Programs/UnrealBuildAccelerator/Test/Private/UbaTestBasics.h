@@ -396,7 +396,7 @@ namespace uba
 		bool success = true;
 		StringBuffer<> temp;
 		u32 rootPos = ~0u;
-		paths.NormalizeString(logger, str, sizeof_array(str), [&](const tchar* str, u64 strLen, u32 rp)
+		bool res = paths.NormalizeString(logger, str, sizeof_array(str), [&](const tchar* str, u64 strLen, u32 rp)
 			{
 				if (rp != ~0u)
 				{
@@ -414,6 +414,8 @@ namespace uba
 				}
 			}, false, TC(""));
 
+		if (!res)
+			return false;
 		if (!success)
 			return false;
 
@@ -422,6 +424,28 @@ namespace uba
 		newStr.Append(root.c_str()).Append(temp);
 		if (!newStr.Equals(str))
 			return false;
+
+		#if PLATFORM_WINDOWS
+		const tchar str2[] = TC("file://e:/temp/");
+		bool foundPath = false;
+		res = paths.NormalizeString(logger, str2, sizeof_array(str2), [&](const tchar* str, u64 strLen, u32 rp)
+			{
+				if (rp != ~0)
+				{
+					if (str[0] != RootPaths::RootStartByte + PathsPerRoot) // Add one for windows because second entry is backslash
+						success = false;
+					foundPath = true;
+				}
+				else
+				{
+					if (!((strLen == 1 && (!str[0] || str[0] == '/')) || (strLen == 6 && Equals(str, TC("file:/"), 6, false))))
+						success = false;
+				}
+
+			}, false, TC(""));
+		if (!res || !foundPath || !success)
+			return false;
+		#endif
 
 		return true;
 	}

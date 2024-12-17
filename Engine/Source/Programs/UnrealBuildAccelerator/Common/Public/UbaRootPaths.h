@@ -86,7 +86,7 @@ namespace uba
 		
 			if (absPathChars == strEnd)
 			{
-				func(searchPos, strEnd - searchPos, ~0u);
+				func(searchPos, strEnd - searchPos, ~0u); // Yes, this contains the terminating character too which is a bit weird
 				return true;
 			}
 
@@ -104,7 +104,23 @@ namespace uba
 			auto root = FindRoot(path);
 			if (!root)
 			{
-				if (allowPathsWithoutRoot || InternalFindRoot(m_ignoredRoots, path))
+				bool skip = allowPathsWithoutRoot;
+#if PLATFORM_WINDOWS
+				if (str + 2 <= absPathChars)
+				{
+					CharType driveLetter = absPathChars[-2];
+					if (!(driveLetter >= 'a' && driveLetter <= 'z' || driveLetter >= 'A' && driveLetter <= 'Z')) // Not a drive
+						skip = true;
+					else if (str + 3 <= absPathChars && absPathChars[0] == '/' && absPathChars[1] == '/')
+					{
+						CharType preDrive = absPathChars[-3];
+						if (preDrive >= 'a' && preDrive <= 'z' || preDrive >= 'A' && preDrive <= 'Z')  // http://, https:// or file://
+							skip = true;
+					}
+				}
+#endif
+
+				if (skip || InternalFindRoot(m_ignoredRoots, path))
 				{
 					u32 len = u32(absPathChars - searchPos) + 1;
 					destPos += len;
