@@ -34,6 +34,11 @@ using FRegisters = TArray<TTuple<TWriteBarrier<VUniqueString>, VValue>>;
 
 struct FFrame
 {
+	explicit FFrame(FAccessContext Context, VUniqueString& Name)
+		: Name{Context, &Name}
+	{
+	}
+
 	explicit FFrame(FAccessContext Context, VUniqueString& Name, VUniqueString& FilePath, FRegisters Registers)
 		: Name{Context, &Name}
 		, FilePath{Context, &FilePath}
@@ -54,7 +59,12 @@ struct FFrame
 	FRegisters Registers;
 };
 
-COREUOBJECT_API void ForEachStackFrame(FRunningContext, const FOp&, VFrame&, TFunctionRef<void(const FLocation*, FFrame)>);
+COREUOBJECT_API void ForEachStackFrame(
+	FRunningContext,
+	const FOp&,
+	VFrame&,
+	const FNativeFrame*,
+	TFunctionRef<void(const FLocation*, FFrame)>);
 } // namespace Debugger
 } // namespace Verse
 

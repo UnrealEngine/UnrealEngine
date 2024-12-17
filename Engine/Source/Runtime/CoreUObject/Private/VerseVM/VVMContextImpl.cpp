@@ -831,9 +831,10 @@ FNativeFrame FContextImpl::MakeNewNativeFrame(EEnterVMMode Mode)
 	return {
 		.FailureContext = FailureContext,
 		.Task = Task,
+		.Callee = nullptr,
 		.CallerPC = nullptr,
 		.CallerFrame = nullptr,
-		.PreviousNativeFrame = nullptr};
+		.PreviousNativeFrame = _NativeFrame};
 }
 
 void FNativeFrame::Start(FRunningContext Context) const

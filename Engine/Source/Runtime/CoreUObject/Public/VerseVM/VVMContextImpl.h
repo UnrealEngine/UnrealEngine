@@ -43,6 +43,7 @@ struct FTransaction;
 struct VCell;
 struct VFailureContext;
 struct VFrame;
+struct VNativeFunction;
 struct VTask;
 struct VValue;
 
@@ -86,7 +87,7 @@ struct FNativeFrame
 {
 	VFailureContext* FailureContext;
 	VTask* Task;
-
+	const VNativeFunction* Callee;
 	const FOp* CallerPC;
 	VFrame* CallerFrame;
 	FNativeFrame* PreviousNativeFrame;
@@ -429,7 +430,7 @@ struct FContextImpl
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
-	void PushNativeFrame(VFailureContext*, const FOp*, VFrame*, VTask*, const TFunctor&);
+	void PushNativeFrame(VFailureContext*, const VNativeFunction* Callee, const FOp*, VFrame*, VTask*, const TFunctor&);
 
 	COREUOBJECT_API void StartComputationWatchdog();
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }

@@ -1688,7 +1688,7 @@ class FInterpreter
 				[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
 
 			FNativeCallResult Result{FNativeCallResult::Error};
-			Context.PushNativeFrame(FailureContext(), State.PC, State.Frame, TaskContext, [&] {
+			Context.PushNativeFrame(FailureContext(), NativeFunction, State.PC, State.Frame, TaskContext, [&] {
 				Result = (*NativeFunction->Thunk)(Context, Self, Args);
 			});
 			OP_RESULT_HELPER(Result);
@@ -3814,6 +3814,7 @@ public:
 
 			FAccessContext(Context).PushNativeFrame(
 				NativeFrame->FailureContext,
+				NativeCallee,
 				CallerSpec.PC,
 				CallerSpec.Frame,
 				Task, [&] {
