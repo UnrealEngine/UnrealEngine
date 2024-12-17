@@ -21,6 +21,8 @@ namespace ActorSoundParameterInterfaceConsoleVariables
 
 void UActorSoundParameterInterface::Fill(const AActor* OwningActor, TArray<FAudioParameter>& OutParams)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(UActorSoundParameterInterface_Fill);
+
 	TArray<const AActor*> Actors;
 	TArray<const UActorComponent*> Components;
 
@@ -56,6 +58,8 @@ void UActorSoundParameterInterface::Fill(const AActor* OwningActor, TArray<FAudi
 
 void UActorSoundParameterInterface::GetImplementers(const AActor* InActor, TArray<const AActor*>& OutActors, TArray<const UActorComponent*>& OutComponents)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(UActorSoundParameterInterface_GetImplementers);
+
 	if (!InActor)
 	{
 		return;
