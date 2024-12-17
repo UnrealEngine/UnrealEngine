@@ -131,6 +131,11 @@ namespace Jupiter
 		public bool RequirePrivatePortForEnumeration { get; set; } = true;
 
 		public long InlineBlobMaxSize { get; set; } = 32 * 1024; // default to 32 kb blobs max
+
+		/// <summary>
+		/// Used to force a more parallel resolve than normal (which has no limits). Can be used to go wider then the number of threads which improves how quickly the finalize for a ref can be done, especially useful for refs with a lot of dependencies
+		/// </summary>
+		public int RefFinalizeResolveMaxParallel { get; set; } = -1;
 	}
 
 	public class MongoSettings
