@@ -1560,6 +1560,7 @@ namespace uba
 				m_storage.PrintSummary(logger);
 				m_client.PrintSummary(logger);
 				KernelStats::GetGlobal().Print(logger, true);
+				PrintContentionSummary(logger);
 				if (extraInfo)
 					extraInfo(logger);
 			});
@@ -1970,6 +1971,7 @@ namespace uba
 					m_storage.PrintSummary(logger);
 					m_client.PrintSummary(logger);
 					KernelStats::GetGlobal().Print(logger, true);
+					PrintContentionSummary(logger);
 				});
 			m_trace.SessionSummary(0, writer.GetData(), writer.GetPosition());
 

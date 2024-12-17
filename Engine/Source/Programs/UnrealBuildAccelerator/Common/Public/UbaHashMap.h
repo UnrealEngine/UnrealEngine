@@ -6,6 +6,11 @@
 
 namespace uba
 {
+	// Hash map that contains three parts
+	//  1. Lookup table indexed with hashed key. Points to index in entry table
+	//  2. Entry table. Contains actual key and an index to next entry. Entry table order is stable during rehash
+	//  3. Value table. Matches entry table ordering.
+
 	template<typename Key, typename Value, bool AllowGrow = false>
 	struct HashMap
 	{
@@ -26,13 +31,13 @@ namespace uba
 			reserveCount = Max(reserveCount + 1, 4ull);
 			m_memory = &mem;
 			UBA_ASSERT(!AllowGrow);
-			InternalInit(reserveCount, GetLookupCount(reserveCount));
+			InternalInit(reserveCount, RoundUpPow2(reserveCount));
 		}
 
 		void Init(u64 reserveCount = 4)
 		{
 			reserveCount = Max(reserveCount + 1, 4ull);
-			u64 lookupCount = GetLookupCount(reserveCount);
+			u64 lookupCount = RoundUpPow2(reserveCount);
 
 			u64 lookupSize = lookupCount*sizeof(u32);
 			u64 entriesSize = sizeof(Entry)*(reserveCount+1);
@@ -208,19 +213,6 @@ private:
 			m_values = (Value*)m_memory->AllocateNoLock(m_reserveCount*sizeof(Value), alignof(Value), TC(""));
 		}
 
-		u32 GetLookupCount(u64 reserveCount)
-		{
-			u32 v = u32(reserveCount);
-			v--;
-			v |= v >> 1;
-			v |= v >> 2;
-			v |= v >> 4;
-			v |= v >> 8;
-			v |= v >> 16;
-			v++;
-			return v;
-		}
-
 		u64 GetNextReserveCount(u64 reserveCount)
 		{
 			if (reserveCount < 50'000)
@@ -240,6 +232,10 @@ private:
 		bool m_ownsMemory = false;
 	};
 
+	// Hash map that contains two parts
+	//  1. Lookup table indexed with hashed key. Points to index in entry table
+	//  2. Entry table. Contains actual key and value and an index to next entry. Entry table order is stable during rehash
+
 	template<typename Key, typename Value>
 	struct HashMap2
 	{
@@ -252,14 +248,7 @@ private:
 
 		void Init(MemoryBlock& memory, u64 maxSize)
 		{
-			u32 v = u32(maxSize);
-			v--;
-			v |= v >> 1;
-			v |= v >> 2;
-			v |= v >> 4;
-			v |= v >> 8;
-			v |= v >> 16;
-			v++;
+			u32 v = RoundUpPow2(maxSize);
 			u32 lookupSize = v;// << 1u;
 			mask = lookupSize - 1;
 			nextAvailableEntry = 1;

@@ -565,6 +565,8 @@ namespace uba
 			m_isRunningMaintenance = true;
 			lock2.Leave();
 
+			PrintContentionSummary(m_logger);
+
 			auto g = MakeGuard([&]()
 				{
 					SCOPED_WRITE_LOCK(m_connectionsLock, lock2);

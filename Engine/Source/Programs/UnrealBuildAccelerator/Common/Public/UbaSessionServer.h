@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaHashMap.h"
 #include "UbaNetwork.h"
 #include "UbaSession.h"
 #include "UbaSessionServerCreateInfo.h"

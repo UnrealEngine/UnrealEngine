@@ -254,6 +254,7 @@ namespace uba
 					m_storage.PrintSummary(logger);
 					m_server.PrintSummary(logger);
 					KernelStats::GetGlobal().Print(logger, true);
+					PrintContentionSummary(logger);
 				});
 			m_trace.SessionSummary(0, writer.GetData(), writer.GetPosition());
 		}
@@ -2061,6 +2062,8 @@ namespace uba
 	{
 		Session::PrintSessionStats(logger);
 
+		if (m_nameToHashLookup.size())
+			logger.Info(TC("  NameToHashLookup    %7u %9s"), u32(m_nameToHashLookup.size()), BytesToText(m_nameToHashTableMem.writtenSize).str);
 		logger.Info(TC("  Remote processes finished    %8u"), m_finishedRemoteProcessCount);
 		logger.Info(TC("  Remote processes returned    %8u"), m_returnedRemoteProcessCount);
 		logger.Info(TC(""));

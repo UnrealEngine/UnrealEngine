@@ -686,7 +686,7 @@ namespace uba
 	void PrintContentionSummary(Logger& logger)
 	{
 	#if UBA_TRACK_CONTENTION
-		logger.Info(TC("Contention summary:"));
+		logger.Info(TC("  ------- Contention summary -------"));
 		List<ContentionTracker*> list;
 		for (auto& ct : GetContentionTrackerList())
 			if (TimeToMs(ct.time) > 1)
@@ -703,8 +703,10 @@ namespace uba
 			StringBuffer<512> fn;
 			fn.Append(ct->file);
 			StringBuffer<256> s;
-			s.Append(TC("  ")).AppendFileName(fn.data).Append(':').AppendValue(ct->line).Append(TC(" - ")).AppendValue(ct->count).Append(TC(" calls in ")).Append(TimeToText(ct->time).str);
+			s.Append(TC("  ")).AppendFileName(fn.data).Append(':').AppendValue(ct->line).Append(TC(" - ")).AppendValue(ct->count).Append(TC(" (")).Append(TimeToText(ct->time).str).Append(')');
 			logger.Info(s.data);
+			ct->count = 0;
+			ct->time = 0;
 		}
 	#endif
 	}

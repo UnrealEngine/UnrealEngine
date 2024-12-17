@@ -1940,48 +1940,24 @@ namespace uba
 		}
 		else if (m_sessionSelectedIndex != ~0u)
 		{
-			int width = 290;
+			SetActiveFont(m_popupFont);
+			DrawTextLogger logger(m_hwnd, hdc, m_popupFont.height, m_tooltipBackgroundBrush);
+			logger.AddTextOffset(-10); // Remove spaces in the front
+			logger.AddWidth(3);
+			logger.AddSpace(2);
 
-			Vector<TString> summary = m_traceView.sessions[m_sessionSelectedIndex].summary;
+			Vector<TString>& summary = m_traceView.sessions[m_sessionSelectedIndex].summary;
 			if (summary.empty())
 			{
 				if (m_traceView.finished)
-					summary.push_back(L" Session summary not available on this trace version");
+					logger.Info(L" Session summary not available on this trace version");
 				else
-					summary.push_back(L" Session summary not available until session is done");
-				summary.push_back(L"");
-				width = 380;
+					logger.Info(L" Session summary not available until session is done");
 			}
-
-			int height = int(summary.size())*m_popupFont.height;
-
-			POINT p;
-			GetCursorPos(&p);
-			ScreenToClient(m_hwnd, &p);
-			RECT r;
-			r.left = p.x;
-			r.top = p.y;
-			r.right = r.left + width;
-			r.bottom = r.top + height;
-
-			if (r.right > clientRect.right)
-				OffsetRect(&r, -width, 0);
-			if (r.bottom > clientRect.bottom)
-			{
-				OffsetRect(&r, 0, -height);
-				if (r.top < 0)
-					OffsetRect(&r, 0, -r.top);
-			}
-			FillRect(hdc, &r, m_tooltipBackgroundBrush);
-
-			r.top += 5;
-			SetActiveFont(m_popupFont);
-
 			for (auto& line : summary)
-			{
-				DrawTextW(hdc, line.c_str(), int(line.size()), &r, DT_SINGLELINE);
-				r.top += m_popupFont.height;
-			}
+				logger.Log(LogEntryType_Info, line.c_str(), u32(line.size()));
+			logger.AddSpace(3);
+			logger.DrawAtCursor();
 		}
 		else if (m_statsSelected)
 		{

@@ -277,6 +277,19 @@ namespace uba
 		return v;
 	}
 
+	inline u32 RoundUpPow2(u64 value)
+	{
+		u32 v = u32(value);
+		v--;
+		v |= v >> 1;
+		v |= v >> 2;
+		v |= v >> 4;
+		v |= v >> 8;
+		v |= v >> 16;
+		v++;
+		return v;
+	}
+
 	bool SupportsHugePages();
 	u64 GetHugePageCount();
 }
