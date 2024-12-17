@@ -26,6 +26,8 @@ namespace uba
 		if (!firstArgEnd)
 			return false;
 		return InternalExpand(firstArgBegin, firstArgEnd);
+	#else
+		return false;
 	#endif
 	}
 
