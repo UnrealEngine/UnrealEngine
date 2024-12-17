@@ -42,7 +42,8 @@ public:
 	static void InitializeBasePluginIniFile(const FString& PluginInstalledFilename);
 
 	/** Method to process ini files for the plugin during activation */
-	void InitializeHierarchicalPluginIniFiles(const FString& PluginInstalledFilename) const;
+	static void InitializeHierarchicalPluginIniFiles(const FString& PluginInstalledFilename);
+	static void InitializeHierarchicalPluginIniFiles(const TArrayView<FString>& PluginInstalledFilenames);
 
 	UFUNCTION(BlueprintCallable, Category = "GameFeature")
 	static void GetPluginName(const UGameFeatureData* GFD, FString& PluginName);

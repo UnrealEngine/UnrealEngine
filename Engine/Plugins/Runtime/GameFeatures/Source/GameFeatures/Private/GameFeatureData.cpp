@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameFeatureData.h"
+#include "Algo/Accumulate.h"
 #include "AssetRegistry/AssetData.h"
 #include "Engine/AssetManager.h"
 #include "GameFeaturesSubsystem.h"
@@ -172,7 +173,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 	}
 }
 
-void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& PluginInstalledFilename) const
+void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& PluginInstalledFilename)
 {
 	static bool bUseNewDynamicLayers = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewDynamicLayers"))->GetInt() != 0;
 	if (bUseNewDynamicLayers)
@@ -574,6 +575,64 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 					ReloadConfigs(Config);
 				}
 			}
+		}
+	}
+}
+
+void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const TArrayView<FString>& PluginInstalledFilenames)
+{
+	static bool bUseNewDynamicLayers = IConsoleManager::Get().FindConsoleVariable(TEXT("ini.UseNewDynamicLayers"))->GetInt() != 0;
+	if (bUseNewDynamicLayers)
+	{
+		TArray<FName> PluginNames;
+		PluginNames.Reserve(PluginInstalledFilenames.Num());
+		for (const FString& PluginInstalledFilename : PluginInstalledFilenames)
+		{
+			PluginNames.Emplace(*FPaths::GetBaseFilename(PluginInstalledFilename));
+		}
+
+		if (UE_GET_LOG_VERBOSITY(LogGameFeatures) >= ELogVerbosity::Verbose)
+		{
+			FString PluginList = FString::Printf(TEXT("[%s]"), *Algo::Accumulate(PluginInstalledFilenames, FString(), [](FString InResult, const FString& InName)
+			{
+				InResult = InResult.IsEmpty() ? InName : InResult + "," + InName;
+				return InResult;
+			}));
+			UE_LOG(LogGameFeatures, Verbose, TEXT("Loading GameFeature config modification for %s"), *PluginList);
+		}
+
+		UE::DynamicConfig::PerformDynamicConfig("InitializeHierarchicalPluginIniFiles", [&PluginNames](FConfigModificationTracker* ChangeTracker)
+			{
+				// set which sections to track for cvars, with their priority
+				ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByPluginLowPriority;
+				ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByPluginHighPriority;
+
+				// apply plugin modifications from this plugin to the everything
+				FConfigCacheIni::AddMultiplePluginsToAllBranches(PluginNames, ChangeTracker);
+			});
+
+		UE::DynamicConfig::PerformDynamicConfig("InitializeHierarchicalPluginIniFiles", [&PluginNames](FConfigModificationTracker* ChangeTracker)
+			{
+				{
+					// set which sections to track for cvars, with their priority
+					ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByHotfix;
+					ChangeTracker->CVars.Add(TEXT("ConsoleVariables_HighPriority")).CVarPriority = (int)ECVF_SetByHotfix;
+
+					for (const FName PluginName : PluginNames)
+					{
+						// give hotfix a chance to run at that point
+#define HOTFIX_BRANCH(Ini) UE::DynamicConfig::HotfixPluginForBranch.Broadcast(PluginName, #Ini, ChangeTracker);
+						ENUMERATE_KNOWN_INI_FILES(HOTFIX_BRANCH);
+#undef HOTFIX_BRANCH
+					}
+				}
+			});
+	}
+	else
+	{
+		for (const FString& PluginInstalledFilename : PluginInstalledFilenames)
+		{
+			InitializeHierarchicalPluginIniFiles(PluginInstalledFilename);
 		}
 	}
 }

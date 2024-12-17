@@ -260,9 +260,6 @@ DECLARE_DELEGATE_OneParam(FGameFeatureStateTransitionCanceled, UGameFeaturePlugi
 /** A request for other state machine dependencies */
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FGameFeaturePluginRequestStateMachineDependencies, const FString& /*DependencyPluginURL*/, TArray<UGameFeaturePluginStateMachine*>& /*OutDependencyMachines*/);
 
-/** A request to update the state machine and process states */
-DECLARE_DELEGATE(FGameFeaturePluginRequestUpdateStateMachine);
-
 /** A request to update progress for the current state */
 DECLARE_DELEGATE_OneParam(FGameFeatureStateProgressUpdate, float Progress);
 
@@ -305,6 +302,12 @@ struct FGameFeaturePluginStateMachineProperties
 
 	TArray<FName> AddedPrimaryAssetTypes;
 
+	/** Batch Processing handle if requested for batch processed */
+	FDelegateHandle BatchProcessingHandle;
+
+	/** Tracks if the current state was batch processed */
+	bool bWasBatchProcessed : 1 = false;
+
 	/** The data asset describing this game feature */
 	UPROPERTY(Transient)
 	TObjectPtr<UGameFeatureData> GameFeatureData = nullptr;
@@ -338,6 +341,10 @@ struct FGameFeaturePluginStateMachineProperties
 
 	/** Whether this machine is allowed to be asynchronous */
 	bool AllowAsyncLoading() const;
+
+	bool CanBatchProcess() const;
+	bool IsWaitingForBatchProcessing() const;
+	bool WasBatchProcessed() const;
 };
 
 /** Input and output information for a state's UpdateState */
@@ -402,6 +409,10 @@ struct FGameFeaturePluginState
 	void UpdateStateMachineImmediate() const;
 
 	void UpdateProgress(float Progress) const;
+
+	virtual bool CanBatchProcess() const;
+	bool IsWaitingForBatchProcessing() const;
+	bool WasBatchProcessed() const;
 
 protected:
 	/** Builds an end FResult with some minimal error information with overrides for common types we 
@@ -563,6 +574,12 @@ public:
 	/** Sets that the state machine is in an unrecoverable error. Used when the GFD is missing as that can't be recovered from. */
 	void SetUnrecoverableError();
 
+	/** Request to exclude this plugin from batch processing, for e.g. if the plugin is a dependency and has batch processing enabled */
+	void ExcludeFromBatchProcessing();
+
+	/** Helper static function to trigger state specific batch processing functions */
+	static void BatchProcess(EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> GFPSMs);	
+
 private:
 	/** Returns true if the specified state is not a transition state */
 	bool IsValidTransitionState(EGameFeaturePluginState InState) const;
@@ -579,6 +596,18 @@ private:
 	/** Update Progress for current state */
 	void UpdateCurrentStateProgress(float Progress);
 
+	/** Helper to register the state machine with the manager as a state machine in transiton */
+	void RegisterAsTransitioningStateMachine();
+
+	/** Helper to unregister the state machine with the manager as a state machine in transiton */
+	void UnregisterAsTransitioningStateMachine();
+	
+	/** Adds a batching request for current state if state can be batched */
+	void CheckAddBatchingRequestForCurrentState();
+
+	/** Cancels batching re1quest for current state if one exists */
+	void CheckAndCancelBatchingRequestForCurrentState();
+
 	/** Information about the current state */
 	FGameFeaturePluginStateInfo CurrentStateInfo;
 
@@ -594,4 +623,7 @@ private:
 
 	/** True when the state machine can not transition out of the current error state or if requested to would likely fail */
 	bool bIsInUnrecoverableError = false;
+
+	/** True when we are registered as a state machine with in flight transitions */
+	bool bRegisteredAsTransitioningGFPSM;
 };

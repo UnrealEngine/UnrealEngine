@@ -198,6 +198,10 @@ GAMEFEATURES_API DECLARE_LOG_CATEGORY_EXTERN(LogGameFeatures, Log, All);
 /** Notification that a game feature plugin install/register/load/unload has finished */
 DECLARE_DELEGATE_OneParam(FGameFeaturePluginChangeStateComplete, const UE::GameFeatures::FResult& /*Result*/);
 
+/** A request to update the state machine and process states */
+DECLARE_DELEGATE(FGameFeaturePluginRequestUpdateStateMachine);
+DECLARE_MULTICAST_DELEGATE(FNotifyGameFeaturePluginRequestUpdateStateMachine)
+
 using FGameFeaturePluginLoadComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginDeactivateComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginUnloadComplete = FGameFeaturePluginChangeStateComplete;
@@ -256,6 +260,9 @@ struct FBuiltInGameFeaturePluginBehaviorOptions
 
 	/** Log Warning if loading this GFP forces dependencies to be created, useful for catching GFP load filtering bugs */
 	bool bLogWarningOnForcedDependencyCreation = false;
+
+	/** Batch process GFPs if/when possible (could be used when processing multiple plugins)*/
+	bool bBatchProcess = false;
 
 	/** Log Error if loading this GFP forces dependencies to be created, useful for catching GFP load filtering bugs */
 	bool bLogErrorOnForcedDependencyCreation = false;
@@ -415,12 +422,16 @@ struct FGameFeatureProtocolOptions : public TUnion<FInstallBundlePluginProtocolO
 	{
 		return TUnion<FInstallBundlePluginProtocolOptions, FNull>::operator==(Other) &&
 			bForceSyncLoading == Other.bForceSyncLoading &&
+			bBatchProcess == Other.bBatchProcess &&
 			bLogWarningOnForcedDependencyCreation == Other.bLogWarningOnForcedDependencyCreation &&
 			bLogErrorOnForcedDependencyCreation == Other.bLogErrorOnForcedDependencyCreation;
 	}
 
 	/** Force this GFP to load synchronously even if async loading is allowed */
 	bool bForceSyncLoading : 1;
+
+	/** Batch process GFPs if/when possible (could be used when processing multiple plugins)*/
+	bool bBatchProcess : 1;
 
 	/** Log Warning if loading this GFP forces dependencies to be created, useful for catching GFP load filtering bugs */
 	bool bLogWarningOnForcedDependencyCreation : 1;
@@ -872,10 +883,41 @@ private:
 		const UGameFeatureData* GameFeatureData = nullptr, 
 		FGameFeatureStateChangeContext* StateChangeContext = nullptr);
 
+	/** Registers a state machine that is in transition and running */
+	void RegisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM);
+
+	/** Unregisters a state machine that was in transition is no longer running */
+	void UnregisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM);
+
+	/** Adds a batching request for a given state so we can start listening for when state machines have arrived at a fence */
+	FDelegateHandle AddBatchingRequest(EGameFeaturePluginState State, FGameFeaturePluginRequestUpdateStateMachine UpdateDelegate);
+
+	/** Cancels an existing batching request */
+	void CancelBatchingRequest(EGameFeaturePluginState State, FDelegateHandle DelegateHandle);
+
+	void EnableTick();
+	void DisableTick();
+	bool Tick(float DeltaTime);
+
+	bool TickBatchProcessing();
+
 private:
 	/** The list of all game feature plugin state machine objects */
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UGameFeaturePluginStateMachine>> GameFeaturePluginStateMachines;
+
+	/** The tick handle if currently registered for a tick */
+	FTSTicker::FDelegateHandle TickHandle;
+
+	/** State machine currently in transition, used to limit search space when checking a batch processing fence or similar */
+	TArray<UGameFeaturePluginStateMachine*> RunningStateMachines;
+
+	/** Active fences */
+	struct FGameFeatureBatchProcessingFence
+	{
+		FNotifyGameFeaturePluginRequestUpdateStateMachine NotifyUpdateStateMachines;
+	};
+	TMap<EGameFeaturePluginState, FGameFeatureBatchProcessingFence> BatchProcessingFences;
 
 	/** Game feature plugin state machine objects that are being terminated. Used to prevent GC until termination is complete. */
 	UPROPERTY(Transient)

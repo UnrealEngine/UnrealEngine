@@ -325,6 +325,7 @@ bool FInstallBundlePluginProtocolOptions::operator==(const FInstallBundlePluginP
 
 FGameFeatureProtocolOptions::FGameFeatureProtocolOptions()
 	: bForceSyncLoading(false)
+	, bBatchProcess(false)
 	, bLogWarningOnForcedDependencyCreation(false)
 	, bLogErrorOnForcedDependencyCreation(false)
 { 
@@ -341,6 +342,7 @@ FGameFeatureProtocolOptions::FGameFeatureProtocolOptions(const FInstallBundlePlu
 
 FGameFeatureProtocolOptions::FGameFeatureProtocolOptions(FNull InOptions)
 	: bForceSyncLoading(false)
+	, bBatchProcess(false)
 	, bLogWarningOnForcedDependencyCreation(false)
 	, bLogErrorOnForcedDependencyCreation(false)
 {
@@ -479,6 +481,12 @@ void UGameFeaturesSubsystem::Deinitialize()
 	}
 	GameSpecificPolicies = nullptr;
 	bInitializedPolicyManager = false;
+
+	if (TickHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(MoveTemp(TickHandle));
+		TickHandle.Reset();
+	}
 }
 
 void UGameFeaturesSubsystem::OnAssetManagerCreated()
@@ -1982,6 +1990,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 				ProtocolOptions.bForceSyncLoading = BehaviorOptions.bForceSyncLoading;
 				ProtocolOptions.bLogWarningOnForcedDependencyCreation = BehaviorOptions.bLogWarningOnForcedDependencyCreation;
 				ProtocolOptions.bLogErrorOnForcedDependencyCreation = BehaviorOptions.bLogErrorOnForcedDependencyCreation;
+				ProtocolOptions.bBatchProcess = BehaviorOptions.bBatchProcess;
 				UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions);
 
 				EBuiltInAutoState InitialAutoState = (BehaviorOptions.AutoStateOverride != EBuiltInAutoState::Invalid) ? 
@@ -3783,6 +3792,127 @@ void UGameFeaturesSubsystem::CallbackObservers(EObserverCallback CallbackType, c
 	default:
 		UE_LOG(LogGameFeatures, Fatal, TEXT("Unkown EObserverCallback!"));
 	}
+}
+
+void UGameFeaturesSubsystem::RegisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM)
+{
+	check(!RunningStateMachines.Contains(GFPSM));
+	RunningStateMachines.Add(GFPSM);
+}
+
+void UGameFeaturesSubsystem::UnregisterRunningStateMachine(UGameFeaturePluginStateMachine* GFPSM)
+{
+	verify(RunningStateMachines.Remove(GFPSM) == 1);
+}
+
+FDelegateHandle UGameFeaturesSubsystem::AddBatchingRequest(EGameFeaturePluginState State, FGameFeaturePluginRequestUpdateStateMachine UpdateDelegate)
+{
+	// Adding first?
+	if (BatchProcessingFences.IsEmpty())
+	{
+		EnableTick();
+	}
+
+	FGameFeatureBatchProcessingFence& Fence = BatchProcessingFences.FindOrAdd(State);
+	return Fence.NotifyUpdateStateMachines.Add(UpdateDelegate);
+}
+
+void UGameFeaturesSubsystem::CancelBatchingRequest(EGameFeaturePluginState State, FDelegateHandle DelegateHandle)
+{
+	FGameFeatureBatchProcessingFence& Fence = BatchProcessingFences[State];
+	Fence.NotifyUpdateStateMachines.Remove(DelegateHandle);
+}
+
+void UGameFeaturesSubsystem::EnableTick()
+{
+	if (!TickHandle.IsValid())
+	{
+		TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UGameFeaturesSubsystem::Tick));
+		UE_LOG(LogGameFeatures, Verbose, TEXT("UGameFeaturesSubsystem enabled tick [InFlightTransitions:%d]"), RunningStateMachines.Num());
+	}
+}
+
+void UGameFeaturesSubsystem::DisableTick()
+{
+	if (TickHandle.IsValid())
+	{
+		TickHandle.Reset();
+		UE_LOG(LogGameFeatures, Verbose, TEXT("UGameFeaturesSubsystem disabled tick [InFlightTransitions:%d]"), RunningStateMachines.Num());
+	}
+}
+
+bool UGameFeaturesSubsystem::Tick(float DeltaTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_GameFeaturesSubsystem_Tick);
+
+	bool bContinueTicking = TickBatchProcessing();
+	if (!bContinueTicking)
+	{
+		DisableTick();
+		return false;
+	}
+
+	return true;
+}
+
+bool UGameFeaturesSubsystem::TickBatchProcessing()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_GameFeaturesSubsystem_TickFences);
+
+	// No fences?
+	if (BatchProcessingFences.IsEmpty())
+	{
+		return false;
+	}
+
+	// Find the closest fence to process.
+	EGameFeaturePluginState CurrentFence = EGameFeaturePluginState::MAX;
+	for (std::underlying_type<EGameFeaturePluginState>::type iState = 0;
+		iState < EGameFeaturePluginState::MAX;
+		++iState)
+	{
+		if (BatchProcessingFences.Contains((EGameFeaturePluginState)iState))
+		{
+			CurrentFence = (EGameFeaturePluginState)(iState);
+			break;
+		}
+	}
+
+	check(CurrentFence != EGameFeaturePluginState::MAX);
+
+	// Check for in flight transitions on state machines to be included in fence
+	TArray<UGameFeaturePluginStateMachine*> AtFence;
+	AtFence.Reserve(RunningStateMachines.Num());
+	bool bAreAnyGFPSMsPendingAtFence = false;
+	for (UGameFeaturePluginStateMachine* GFPSM : RunningStateMachines)
+	{
+		if (GFPSM->GetProperties().IsWaitingForBatchProcessing() && GFPSM->GetCurrentState() == CurrentFence)
+		{
+			AtFence.Add(GFPSM);
+		}
+		if (GFPSM->GetDestination().MinState >= CurrentFence && GFPSM->GetCurrentState() < CurrentFence)
+		{
+			bAreAnyGFPSMsPendingAtFence = true;
+			break;
+		}
+	}
+
+	if (!bAreAnyGFPSMsPendingAtFence)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_GameFeaturesSubsystem_FenceComplete);
+
+		FGameFeatureBatchProcessingFence& Fence = BatchProcessingFences[CurrentFence];
+
+		UGameFeaturePluginStateMachine::BatchProcess(CurrentFence, AtFence);
+
+		Fence.NotifyUpdateStateMachines.Broadcast();
+
+		BatchProcessingFences.Remove(CurrentFence);
+
+		return BatchProcessingFences.IsEmpty();
+	}
+
+	return true;
 }
 
 TSet<FString> UGameFeaturesSubsystem::GetActivePluginNames() const

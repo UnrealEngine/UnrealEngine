@@ -108,6 +108,10 @@ namespace UE::GameFeatures
 		true,
 		TEXT("Enable experimental asset streaming"));
 
+	static TAutoConsoleVariable<bool> CVarEnableBatchProcessing(TEXT("GameFeaturePlugin.EnableBatchProcessing"),
+		false,
+		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
+
 	bool ShouldDeferLocalizationDataLoad()
 	{
 		// Note: We don't defer localization data loading in the editor, as the editor only needs to mount plugins to use them
@@ -553,6 +557,23 @@ void FGameFeaturePluginState::UpdateProgress(float Progress) const
 	StateProperties.OnFeatureStateProgressUpdate.ExecuteIfBound(Progress);
 }
 
+bool FGameFeaturePluginState::CanBatchProcess() const
+{
+	// Batch processing is tick driven so is technically "async". 
+	// Hence if we are sync loading, avoid using batch processing since it could impact order of operations.
+	return UseAsyncLoading();
+}
+
+bool FGameFeaturePluginState::IsWaitingForBatchProcessing() const
+{
+	return StateProperties.IsWaitingForBatchProcessing();
+}
+
+bool FGameFeaturePluginState::WasBatchProcessed() const
+{
+	return StateProperties.WasBatchProcessed();
+}
+
 void FGameFeaturePluginState::CleanupDeferredUpdateCallbacks() const
 {
 	if (TickHandle.IsValid())
@@ -733,6 +754,11 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 	void TransitionDependency(UGameFeaturePluginStateMachine* Dependency)
 	{
 		bool bSetDestination = false;
+
+		if (TransitionPolicy::ExcludeDepedenciesFromBatchProcessing())
+		{
+			Dependency->ExcludeFromBatchProcessing();
+		}
 		
 		if (TransitionPolicy::ShouldWaitForDependencies())
 		{
@@ -2622,6 +2648,11 @@ struct FWaitingForDependenciesTransitionPolicy
 		return EGameFeaturePluginState::ErrorWaitingForDependencies;
 	}
 
+	static bool ExcludeDepedenciesFromBatchProcessing()
+	{
+		return false;
+	}
+
 	static bool ShouldWaitForDependencies()
 	{
 		return true;
@@ -3406,6 +3437,11 @@ struct FDeactivatingDependenciesTransitionPolicy
 		return EGameFeaturePluginState::ErrorDeactivatingDependencies;
 	}
 
+	static bool ExcludeDepedenciesFromBatchProcessing()
+	{
+		return false;
+	}
+
 	static bool ShouldWaitForDependencies()
 	{
 		return UE::GameFeatures::CVarWaitForDependencyDeactivation.GetValueOnGameThread();
@@ -3562,6 +3598,11 @@ struct FActivatingDependenciesTransitionPolicy
 		return EGameFeaturePluginState::ErrorActivatingDependencies;
 	}
 
+	static bool ExcludeDepedenciesFromBatchProcessing()
+	{
+		return true;
+	}
+
 	static bool ShouldWaitForDependencies()
 	{
 		return true;
@@ -3580,22 +3621,34 @@ struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 {
 	FGameFeaturePluginState_Activating(FGameFeaturePluginStateMachineProperties& InStateProperties) : FGameFeaturePluginState(InStateProperties) {}
 
+	bool CanBatchProcess() const override
+	{
+		return FGameFeaturePluginState::CanBatchProcess() && AllowIniLoading();
+	}
+
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Activating);
 		check(GEngine);
 		check(StateProperties.GameFeatureData);
 
-		FGameFeatureActivatingContext Context;
-
-		if (AllowIniLoading())
+		if (IsWaitingForBatchProcessing())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Activating_InitIni);
-			StateProperties.GameFeatureData->InitializeHierarchicalPluginIniFiles(StateProperties.PluginInstalledFilename);
+			return;
+		}
+
+		if(!WasBatchProcessed())
+		{
+			if (AllowIniLoading())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Activating_InitIni);
+				StateProperties.GameFeatureData->InitializeHierarchicalPluginIniFiles(StateProperties.PluginInstalledFilename);
+			}
 		}
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Activating_SendEvents);
+			FGameFeatureActivatingContext Context;
 			UGameFeaturesSubsystem::Get().OnGameFeatureActivating(StateProperties.GameFeatureData, StateProperties.PluginName, Context, StateProperties.PluginIdentifier);
 		}
 
@@ -3609,6 +3662,25 @@ struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 		}
 
 		StateStatus.SetTransition(EGameFeaturePluginState::Active);
+	}
+
+	static void BatchProcess(TConstArrayView<UGameFeaturePluginStateMachine*> GFPs)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_BatchProcess_OnFenceCompleteActivating);
+		UGameFeaturesSubsystem& GFPSubSys = UGameFeaturesSubsystem::Get();
+
+		TArray<FString> PluginInstalledFilenames;
+		PluginInstalledFilenames.Reserve(GFPs.Num());
+
+		for (const UGameFeaturePluginStateMachine* GFPSM : GFPs)
+		{
+			PluginInstalledFilenames.Emplace(GFPSM->GetProperties().PluginInstalledFilename);
+		}
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_BatchActivating_InitIni);
+			UGameFeatureData::InitializeHierarchicalPluginIniFiles(PluginInstalledFilenames);
+		}
 	}
 };
 
@@ -3641,11 +3713,64 @@ struct FGameFeaturePluginState_Active : public FDestinationGameFeaturePluginStat
   State Machine
 =========================================================
 */
+namespace UE::GameFeatures
+{
+	/** Helper classes that look for existence of batch processing functions on states so we can identify these compile time */
+	template<class T, class = void>
+	struct TBatchProcessHelperWrapper
+	{
+		static bool ImplementsBatchProcess()
+		{
+			return false;
+		}
+		static void BatchProcess(TConstArrayView<UGameFeaturePluginStateMachine*>)
+		{
+			check(!"Not implemented");
+		}
+	};
+
+	template<class T>
+	struct TBatchProcessHelperWrapper<T, std::enable_if_t<std::is_invocable_r<void, decltype(T::BatchProcess), TConstArrayView<UGameFeaturePluginStateMachine*>>::value>>
+	{
+		static bool ImplementsBatchProcess()
+		{
+			return true;
+		}
+
+		static void BatchProcess(TConstArrayView<UGameFeaturePluginStateMachine*> GFPSMs)
+		{
+			T::BatchProcess(GFPSMs);
+		}
+	};
+
+	struct FBatchProcessHelperFunctors
+	{
+		using FImplementsBatchProcessPtr = bool(*)();
+		using FBatchProcessPtr = void (*)(TConstArrayView<UGameFeaturePluginStateMachine*>);
+
+		FBatchProcessHelperFunctors(FImplementsBatchProcessPtr InImplementsBatchProcessPtr, FBatchProcessPtr InBatchProcessPtr)
+			: ImplementsBatchProcess(InImplementsBatchProcessPtr)
+			, BatchProcess(InBatchProcessPtr)
+		{
+
+		}
+		
+		FImplementsBatchProcessPtr ImplementsBatchProcess = nullptr;
+		FBatchProcessPtr BatchProcess = nullptr;
+	};
+
+	#define GAME_FEATURE_PLUGIN_STATE_MAKE_BATCH_PROCESS_FN(inEnum, inText) FBatchProcessHelperFunctors(&TBatchProcessHelperWrapper<FGameFeaturePluginState_##inEnum>::ImplementsBatchProcess, &TBatchProcessHelperWrapper<FGameFeaturePluginState_##inEnum>::BatchProcess), 
+	static TStaticArray<FBatchProcessHelperFunctors, EGameFeaturePluginState::MAX> BatchProcessingHelperFunctors = {
+		GAME_FEATURE_PLUGIN_STATE_LIST(GAME_FEATURE_PLUGIN_STATE_MAKE_BATCH_PROCESS_FN)
+	};
+	#undef GAME_FEATURE_PLUGIN_STATE_MAKE_BATCH_PROCESS_FN
+}
 
 UGameFeaturePluginStateMachine::UGameFeaturePluginStateMachine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, CurrentStateInfo(EGameFeaturePluginState::Uninitialized)
 	, bInUpdateStateMachine(false)
+	, bRegisteredAsTransitioningGFPSM(false)
 {
 
 }
@@ -3666,6 +3791,7 @@ void UGameFeaturePluginStateMachine::InitStateMachine(FGameFeaturePluginIdentifi
 	GAME_FEATURE_PLUGIN_STATE_LIST(GAME_FEATURE_PLUGIN_STATE_MAKE_STATE)
 #undef GAME_FEATURE_PLUGIN_STATE_MAKE_STATE
 
+	CheckAddBatchingRequestForCurrentState();
 	AllStates[CurrentStateInfo.State]->BeginState();
 }
 
@@ -4071,6 +4197,8 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 		DoCallbacks(Result, InState, InState + 1);
 	};
 
+	RegisterAsTransitioningStateMachine();
+
 	bool bKeepProcessing = false;
 	int32 NumTransitions = 0;
 	const int32 MaxTransitions = 10000;
@@ -4095,12 +4223,14 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_EndState);
 				AllStates[CurrentState]->EndState();
+				CheckAndCancelBatchingRequestForCurrentState();
 			}
 			CurrentStateInfo = FGameFeaturePluginStateInfo(StateStatus.TransitionToState);
 			CurrentState = StateStatus.TransitionToState;
 			check(CurrentState != EGameFeaturePluginState::MAX);
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_BeginState);
+				CheckAddBatchingRequestForCurrentState();
 				AllStates[CurrentState]->BeginState();
 			}
 
@@ -4156,15 +4286,26 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 				DoCallback(StateStatus.TransitionResult, CurrentState);
 			}
 
+			if (!bKeepProcessing)
+			{
+				UnregisterAsTransitioningStateMachine();
+			}
+
 			if (CurrentState == EGameFeaturePluginState::Terminal)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(GFP_UpdateStateMachine_FinishTerm);
+
+				UnregisterAsTransitioningStateMachine();
 
 				check(bKeepProcessing == false);
 				// Now that callbacks are done this machine can be cleaned up
 				UGameFeaturesSubsystem::Get().FinishTermination(this);
 				MarkAsGarbage();
 			}
+		}
+		else if(!IsRunning())
+		{
+			UnregisterAsTransitioningStateMachine();
 		}
 
 		// Log our final state if we've finished transitioning
@@ -4199,6 +4340,91 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 void UGameFeaturePluginStateMachine::UpdateCurrentStateProgress(float Progress)
 {
 	CurrentStateInfo.Progress = Progress;
+}
+
+void UGameFeaturePluginStateMachine::RegisterAsTransitioningStateMachine()
+{
+	if (bRegisteredAsTransitioningGFPSM)
+	{
+		return;
+	}
+
+	UGameFeaturesSubsystem::Get().RegisterRunningStateMachine(this);
+	bRegisteredAsTransitioningGFPSM = true;
+}
+
+void UGameFeaturePluginStateMachine::UnregisterAsTransitioningStateMachine()
+{
+	if (!bRegisteredAsTransitioningGFPSM)
+	{
+		return;
+	}
+
+	UGameFeaturesSubsystem::Get().UnregisterRunningStateMachine(this);
+	bRegisteredAsTransitioningGFPSM = false;
+}
+
+void UGameFeaturePluginStateMachine::CheckAddBatchingRequestForCurrentState()
+{
+	check(!StateProperties.BatchProcessingHandle.IsValid());
+
+	const bool bCanBatchProcess =
+		UE::GameFeatures::BatchProcessingHelperFunctors[CurrentStateInfo.State].ImplementsBatchProcess() &&
+		StateProperties.CanBatchProcess() &&
+		AllStates[CurrentStateInfo.State]->CanBatchProcess();
+	
+	if (bCanBatchProcess)
+	{
+		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' awaiting batch processing of state (%s)"), *GetGameFeatureName(), *UE::GameFeatures::ToString(CurrentStateInfo.State));
+		StateProperties.BatchProcessingHandle = UGameFeaturesSubsystem::Get().AddBatchingRequest(
+			CurrentStateInfo.State,
+			StateProperties.OnRequestUpdateStateMachine);
+	}
+}
+
+void UGameFeaturePluginStateMachine::CheckAndCancelBatchingRequestForCurrentState()
+{
+	// Reset batch processing state.
+	StateProperties.bWasBatchProcessed = false;
+
+	// If we are currently awaiting batch processing, cancel and update the state machine.
+	if (StateProperties.IsWaitingForBatchProcessing())
+	{
+		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' cancelled batch processing of state (%s)"), *GetGameFeatureName(), *UE::GameFeatures::ToString(CurrentStateInfo.State));
+		UGameFeaturesSubsystem::Get().CancelBatchingRequest(
+			CurrentStateInfo.State,
+			StateProperties.BatchProcessingHandle);
+
+		StateProperties.BatchProcessingHandle.Reset();
+		UpdateStateMachine();
+	}
+}
+
+/* static */ void UGameFeaturePluginStateMachine::BatchProcess(EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> GFPSMs)
+{
+	UE::GameFeatures::BatchProcessingHelperFunctors[State].BatchProcess(GFPSMs);
+	for (UGameFeaturePluginStateMachine* GFPSM : GFPSMs)
+	{
+		GFPSM->StateProperties.BatchProcessingHandle.Reset();
+		GFPSM->StateProperties.bWasBatchProcessed = true;
+	}
+}
+
+void UGameFeaturePluginStateMachine::ExcludeFromBatchProcessing()
+{
+	// Ensure protocol options are updated to reflect the exclusion of this state machine from batch processing.
+	if (StateProperties.ProtocolOptions.bBatchProcess)
+	{
+		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' excluded from batch processing"), *GetGameFeatureName());
+
+		FGameFeatureProtocolOptions NewOptions = StateProperties.ProtocolOptions;
+		NewOptions.bBatchProcess = false;
+
+		bool bOutDidUpdate = false;
+		TryUpdatePluginProtocolOptions(NewOptions, bOutDidUpdate);
+		check(bOutDidUpdate);
+		CheckAndCancelBatchingRequestForCurrentState();
+	}	
 }
 
 FGameFeaturePluginStateMachineProperties::FGameFeaturePluginStateMachineProperties(
@@ -4387,6 +4613,21 @@ bool FGameFeaturePluginStateMachineProperties::AllowAsyncLoading() const
 	return
 		!ProtocolOptions.bForceSyncLoading &&
 		(!IsRunningCommandlet() || UE::GameFeatures::CVarForceAsyncLoad.GetValueOnGameThread());
+}
+
+bool FGameFeaturePluginStateMachineProperties::CanBatchProcess() const
+{
+	return ProtocolOptions.bBatchProcess && UE::GameFeatures::CVarEnableBatchProcessing.GetValueOnGameThread();
+}
+
+bool FGameFeaturePluginStateMachineProperties::IsWaitingForBatchProcessing() const
+{
+	return BatchProcessingHandle.IsValid();
+}
+
+bool FGameFeaturePluginStateMachineProperties::WasBatchProcessed() const
+{
+	return bWasBatchProcessed;
 }
 
 #undef LOCTEXT_NAMESPACE 
