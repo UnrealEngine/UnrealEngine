@@ -271,6 +271,9 @@ RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix) throw()
 }
 
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(strtol, (RTFM_StringToInt<long, char, strtol>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(strtoll, (RTFM_StringToInt<long long, char, strtoll>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(strtoul, (RTFM_StringToInt<unsigned long, char, strtoul>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(strtoull, (RTFM_StringToInt<unsigned long long, char, strtoull>));
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(strtof, (RTFM_StringToFloat<float, char, strtof>));
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(strtod, (RTFM_StringToFloat<double, char, strtod>));
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstod, (RTFM_StringToFloat<double, wchar_t, wcstod>));

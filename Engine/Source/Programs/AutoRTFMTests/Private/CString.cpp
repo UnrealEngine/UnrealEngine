@@ -1087,6 +1087,21 @@ TEST_CASE("CString.strtol")
 	CheckStringToNumberFunction(strtol, "42.5abc", 10);
 }
 
+TEST_CASE("CString.strtoll")
+{
+	CheckStringToNumberFunction(strtoll, "42.5abc", 10);
+}
+
+TEST_CASE("CString.strtoul")
+{
+	CheckStringToNumberFunction(strtoul, "42.5abc", 10);
+}
+
+TEST_CASE("CString.strtoull")
+{
+	CheckStringToNumberFunction(strtoull, "42.5abc", 10);
+}
+
 TEST_CASE("CString.wcstol")
 {
 	CheckStringToNumberFunction(wcstol, L"42abc", 10);
