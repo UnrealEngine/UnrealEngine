@@ -436,7 +436,6 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 			UE_LOG(LogLandscape, Display, TEXT("Landscape Nanite out of date. Map requires resaving. Actor: '%s' Package: '%s'"), *GetActorNameOrLabel(), *GetPackage()->GetName());
 		}
 
-		TArray<ULandscapeComponent*> StableOrderComponents(LandscapeComponents);
 		ULandscapeSubsystem* Subsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
 		FGraphEventArray UpdateDependencies;
 		for (int32 i = 0; i < NumNewNaniteComponents; ++i)
@@ -445,21 +444,7 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 
 			if (bNaniteContentDirty)
 			{
-				const int32 StartComponentIndex = i * NaniteMaxComponents;
-				const int32 EndComponentIndex = FMath::Min(LandscapeComponents.Num(), (i + 1) * NaniteMaxComponents);
-				const int32 NumComponents = EndComponentIndex - StartComponentIndex;
-
-				TArrayView<ULandscapeComponent*> StableOrderComponentsView = TArrayView<ULandscapeComponent*>(&StableOrderComponents[StartComponentIndex], LandscapeComponents.Num() - StartComponentIndex);
-
-				ULandscapeComponent** MinComponent = Algo::MinElementBy(StableOrderComponentsView,
-					[](const ULandscapeComponent* Component) { return Component->GetSectionBase(); },
-					[](const FIntPoint& A, const FIntPoint& B) { return (A.Y == B.Y) ? (A.X < B.X) : (A.Y < B.Y); }
-				);
-				check(MinComponent);
-				Algo::Sort(StableOrderComponentsView, FCompareULandscapeComponentClosest((*MinComponent)->GetSectionBase()));
-
-				TArrayView<ULandscapeComponent*> ComponentsToExport(StableOrderComponentsView.GetData(), NumComponents);
-				FGraphEventRef ComponentProcessTask = NaniteComponents[i]->InitializeForLandscapeAsync(this, NaniteContentId, Subsystem->IsMultithreadedNaniteBuildEnabled(), ComponentsToExport, i);
+				FGraphEventRef ComponentProcessTask = NaniteComponents[i]->InitializeForLandscapeAsync(this, NaniteContentId, Subsystem->IsMultithreadedNaniteBuildEnabled(), GatherSourceComponentsForNaniteComponent(i), i);
 				SingleProxyDependencies.Add(ComponentProcessTask);
 			}
 
@@ -4461,6 +4446,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	// Fix for nanite components that have lost their link to their source landscape components
+	for (int32 i = 0; i < NaniteComponents.Num(); ++i)
+	{
+		if (NaniteComponents[i] && NaniteComponents[i]->GetSourceLandscapeComponents().Num() == 0)
+		{
+			NaniteComponents[i]->SetSourceLandscapeComponents(GatherSourceComponentsForNaniteComponent(i));
+		}
+	}
+
 	// Handle Nanite representation invalidation on load: 
 	if (!HasAnyFlags(RF_ClassDefaultObject) && !FPlatformProperties::RequiresCookedData())
 	{
@@ -6559,6 +6553,31 @@ void ALandscapeProxy::UpdateNaniteSharedPropertiesFromActor()
 			NaniteComponent->UpdatedSharedPropertiesFromActor();
 		}
 	}
+}
+
+TArray<ULandscapeComponent*> ALandscapeProxy::GatherSourceComponentsForNaniteComponent(int32 NaniteComponentIndex) const
+{
+	const int32 StartComponentIndex = NaniteComponentIndex * NaniteMaxComponents;
+	const int32 EndComponentIndex = FMath::Min(LandscapeComponents.Num(), (NaniteComponentIndex + 1) * NaniteMaxComponents);
+	const int32 NumComponents = EndComponentIndex - StartComponentIndex;
+
+	if (NumComponents <= 0 || !LandscapeComponents.IsValidIndex(StartComponentIndex))
+	{
+		return TArray<ULandscapeComponent*>();
+	}
+
+	TArrayView<const TObjectPtr<ULandscapeComponent>> ComponentsView(&LandscapeComponents[StartComponentIndex], LandscapeComponents.Num() - StartComponentIndex);
+	TArray<ULandscapeComponent*> Result(ComponentsView);
+
+	ULandscapeComponent**const MinComponent = Algo::MinElementBy(Result,
+		[](const ULandscapeComponent* Component) { return Component->GetSectionBase(); },
+		[](const FIntPoint& A, const FIntPoint& B) { return (A.Y == B.Y) ? (A.X < B.X) : (A.Y < B.Y); }
+	);
+	check(MinComponent);
+
+	Algo::Sort(Result, FCompareULandscapeComponentClosest((*MinComponent)->GetSectionBase()));
+	Result.SetNum(NumComponents);
+	return Result;
 }
 
 void ALandscapeProxy::InvalidatePhysicalMaterial()
