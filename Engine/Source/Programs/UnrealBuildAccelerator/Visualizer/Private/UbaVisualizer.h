@@ -135,6 +135,7 @@ namespace uba
 		void StopDragToScroll();
 		void SaveSettings();
 		void DirtyBitmaps(bool full);
+		void PrintCacheWriteStats(Logger& logger, u32 processId);
 
 		struct Font
 		{
