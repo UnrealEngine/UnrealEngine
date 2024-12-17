@@ -1150,7 +1150,7 @@ class UEdGraphSchema : public UObject
 	 * @param	InGraph				Graph to set the category for
 	 * @param	InCategory			Pipe "|" separated category for the graph.
 	 */
-	virtual FReply TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) { return FReply::Unhandled(); }
+	virtual FReply TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) const { return FReply::Unhandled(); }
 
 	/** Called when asset(s) are dropped onto a graph background. */
 	virtual void DroppedAssetsOnGraph(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraph* Graph) const {}

@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DragAndDrop/GraphNodeDragDropOp.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Framework/Commands/Commands.h"
 #include "RigVMModel/RigVMGraph.h"
+#include "SRigVMEditorGraphExplorerTreeView.h"
 
 class SRigVMEditorGraphExplorerTreeView;
 //
@@ -21,6 +23,31 @@ class FMenuBuilder;
 class SSearchBox;
 //
 
+class FRigVMGraphExplorerDragDropOp : public FGraphNodeDragDropOp
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FRigVMExplorerDragDropOp, FGraphNodeDragDropOp)
+
+	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint);
+
+	const FRigVMExplorerElementKey& GetElement() const
+	{
+		return Element;
+	}
+
+	TObjectPtr<URigVMBlueprint> GetBlueprint() const
+	{
+		return SourceBlueprint;
+	}
+
+	virtual void Construct() override;
+
+private:
+
+	FRigVMExplorerElementKey Element;
+	TObjectPtr<URigVMBlueprint> SourceBlueprint;
+};
+
 class FRigVMEditorGraphExplorerCommands : public TCommands<FRigVMEditorGraphExplorerCommands>
 {
 public:
@@ -29,7 +56,9 @@ public:
 	TSharedPtr<FUICommandInfo> OpenGraph;
 	TSharedPtr<FUICommandInfo> OpenGraphInNewTab;
 	TSharedPtr<FUICommandInfo> CreateGraph;
-	TSharedPtr<FUICommandInfo> DeleteGraph;
+	TSharedPtr<FUICommandInfo> CreateFunction;
+	TSharedPtr<FUICommandInfo> AddFunctionVariant;
+	TSharedPtr<FUICommandInfo> PasteFunction;
 
 	void RegisterCommands() override;
 };
@@ -62,16 +91,22 @@ private:
 	TArray<const URigVMGraph*> GetRootGraphs() const;
 	TArray<const URigVMGraph*> GetChildrenGraphs(const FString& InParentGraphPath) const;
 	TArray<URigVMNode*> GetEventNodesInGraph(const FString& InParentGraphPath) const;
+	TArray<URigVMLibraryNode*> GetFunctions() const;
 	FText GetGraphDisplayName(const FString& InGraphPath) const;
 	FText GetEventDisplayName(const FString& InNodePath) const;
 	const FSlateBrush* GetGraphIcon(const FString& InGraphPath) const;
 	FText GetGraphTooltip(const FString& InGraphPath) const;
 	void OnGraphClicked(const FString& InGraphPath);
 	void OnEventClicked(const FString& InEventPath);
+	void OnFunctionClicked(const FString& InGraphPath);
 	void OnGraphDoubleClicked(const FString& InGraphPath);
 	void OnEventDoubleClicked(const FString& InEventPath);
+	void OnFunctionDoubleClicked(const FString& InFunctionPath);
+	bool OnSetFunctionCategory(const FString& InFunctionPath, const FString& InCategory);
+	FString OnGetFunctionCategory(const FString& InPath) const;
 	
 	TSharedPtr<SWidget> OnContextMenuOpening();
+	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	
 	void OnCopy();
 	bool CanCopy() const;
@@ -79,6 +114,8 @@ private:
 	bool CanCut() const;
 	void OnPasteGeneric();
 	bool CanPasteGeneric() const;
+	void OnPasteFunction();
+	bool CanPasteFunction() const;
 
 
 
@@ -88,18 +125,26 @@ private:
 
 	// Command functions
 	void OnOpenGraph(bool bOnNewTab = false);
-	bool CanOpenGraph();
+	bool CanOpenGraph() const;
 
 	void OnCreateGraph();
-	bool CanCreateGraph();
+	bool CanCreateGraph() const;
+
+	void OnCreateFunction();
+	bool CanCreateFunction() const;
+
+	void OnAddFunctionVariant();
+	bool CanAddFunctionVariant() const;
 	
 	void OnDeleteEntry();
-	bool CanDeleteEntry();
+	bool CanDeleteEntry() const;
 
 	void OnRenameEntry();
-	bool CanRenameEntry();
+	bool CanRenameEntry() const;
 	bool OnRenameGraph(const FString& InOldPath, const FString& InNewPath);
-	bool OnCanRenameGraph(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage);
+	bool OnCanRenameGraph(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const;
+	bool OnRenameFunction(const FString& InOldPath, const FString& InNewPath);
+	bool OnCanRenameFunction(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const;
 
 	void OnFindReference(bool bSearchAllBlueprints);
 	bool CanFindReference() const;

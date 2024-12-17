@@ -308,7 +308,7 @@ public:
 	virtual TSharedPtr<FEdGraphSchemaAction> MakeActionFromVariableDescription(const UEdGraph* InEdGraph, const FBPVariableDescription& Variable) const override;
 	virtual FText GetGraphCategory(const UEdGraph* InGraph) const override;
 	virtual EGraphType GetGraphType(const UEdGraph* TestEdGraph) const override;
-	virtual FReply TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) override;
+	virtual FReply TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) const override;
 	virtual bool TryDeleteGraph(UEdGraph* GraphToDelete) const override;
 	virtual bool TryRenameGraph(UEdGraph* GraphToRename, const FName& InNewName) const override;
 	virtual bool TryToGetChildEvents(const UEdGraph* Graph, const int32 SectionId, TArray<TSharedPtr<FEdGraphSchemaAction>>& Actions, const FText& ParentCategory) const override;

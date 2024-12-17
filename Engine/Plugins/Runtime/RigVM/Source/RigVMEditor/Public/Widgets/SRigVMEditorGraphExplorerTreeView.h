@@ -16,7 +16,10 @@ class URigVMGraph;
 
 enum ERigVMExplorerElementType
 {
+	Invalid,
 	Section,
+	FunctionCategory,
+	VariableCategory,
 	Graph,
 	Event,
 	Function,
@@ -26,6 +29,8 @@ enum ERigVMExplorerElementType
 
 struct FRigVMExplorerElementKey
 {
+	FRigVMExplorerElementKey()
+		: Type(ERigVMExplorerElementType::Invalid), Name(FString()){}
 
 	FRigVMExplorerElementKey(const ERigVMExplorerElementType& InType, const FString& InName)
 		: Type(InType), Name(InName){}
@@ -44,45 +49,62 @@ struct FRigVMExplorerElementKey
 	}
 };
 
-DECLARE_DELEGATE_RetVal(TArray<const URigVMGraph*>, FOnGetRootGraphs);
-DECLARE_DELEGATE( FOnCreateGraph);
-DECLARE_DELEGATE_RetVal_OneParam(TArray<const URigVMGraph*>, FOnGetChildrenGraphs, const FString&);
-DECLARE_DELEGATE_RetVal_OneParam(TArray<URigVMNode*>, FOnGetEventNodesInGraph, const FString&);
-DECLARE_DELEGATE_RetVal_OneParam(FText, FOnGetGraphDisplayName, const FString&);
-DECLARE_DELEGATE_RetVal_OneParam(FText, FOnGetEventDisplayName, const FString&);
-DECLARE_DELEGATE_RetVal_OneParam(FText, FOnGetGraphTooltip, const FString&);
-DECLARE_DELEGATE_RetVal_OneParam(const FSlateBrush*, FOnGetGraphIcon, const FString&);
-DECLARE_DELEGATE_OneParam(FOnGraphClicked, const FString&);
-DECLARE_DELEGATE_OneParam(FOnEventClicked, const FString&);
-DECLARE_DELEGATE_OneParam(FOnGraphDoubleClicked, const FString&);
-DECLARE_DELEGATE_OneParam(FOnEventDoubleClicked, const FString&);
-DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnRenameGraph, const FString&, const FString&);
-DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnCanRenameGraph, const FString&, const FString&, FText&);
-DECLARE_DELEGATE_RetVal(TSharedPtr<SWidget>, FOnRequestContextMenu);
-DECLARE_DELEGATE_RetVal(bool, FOnHasContextMenu);
 
-typedef STreeView<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FOnSelectionChanged FOnGraphExplorerSelectionChanged;
+DECLARE_DELEGATE_RetVal(TArray<const URigVMGraph*>, FRigVMGraphExplorer_OnGetRootGraphs);
+DECLARE_DELEGATE( FRigVMGraphExplorer_OnCreateGraph);
+DECLARE_DELEGATE( FRigVMGraphExplorer_OnCreateFunction);
+DECLARE_DELEGATE_RetVal_OneParam(TArray<const URigVMGraph*>, FRigVMGraphExplorer_OnGetChildrenGraphs, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(TArray<URigVMNode*>, FRigVMGraphExplorer_OnGetEventNodesInGraph, const FString&);
+DECLARE_DELEGATE_RetVal(TArray<URigVMLibraryNode*>, FRigVMGraphExplorer_OnGetFunctions);
+DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetGraphDisplayName, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetEventDisplayName, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetGraphTooltip, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(const FSlateBrush*, FRigVMGraphExplorer_OnGetGraphIcon, const FString&);
+DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnGraphClicked, const FString&);
+DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnEventClicked, const FString&);
+DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnFunctionClicked, const FString&);
+DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnGraphDoubleClicked, const FString&);
+DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnEventDoubleClicked, const FString&);
+DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnFunctionDoubleClicked, const FString&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnRenameGraph, const FString&, const FString&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnRenameFunction, const FString&, const FString&);
+DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMGraphExplorer_OnCanRenameGraph, const FString&, const FString&, FText&);
+DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMGraphExplorer_OnCanRenameFunction, const FString&, const FString&, FText&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnSetFunctionCategory, const FString&, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(FString, FRigVMGraphExplorer_OnGetFunctionCategory, const FString&);
+DECLARE_DELEGATE_RetVal(TSharedPtr<SWidget>, FRigVMGraphExplorer_OnRequestContextMenu);
+
+typedef STreeView<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FOnSelectionChanged FRigVMGraphExplorer_OnSelectionChanged;
 
 struct FRigVMEditorGraphExplorerTreeDelegates
 {
 public:
-	FOnGetRootGraphs OnGetRootGraphs;
-	FOnGetChildrenGraphs OnGetChildrenGraphs;
-	FOnGetEventNodesInGraph OnGetEventNodesInGraph;
-	FOnGetGraphDisplayName OnGetGraphDisplayName;
-	FOnGetGraphDisplayName OnGetEventDisplayName;
-	FOnGetGraphTooltip OnGetGraphTooltip;
-	FOnGetGraphIcon OnGetGraphIcon;
-	FOnGraphDoubleClicked OnGraphClicked;
-	FOnEventDoubleClicked OnEventClicked;
-	FOnGraphDoubleClicked OnGraphDoubleClicked;
-	FOnEventDoubleClicked OnEventDoubleClicked;
-	FOnCreateGraph OnCreateGraph;
-	FOnRenameGraph OnRenameGraph;
-	FOnCanRenameGraph OnCanRenameGraph;
-	FOnGraphExplorerSelectionChanged OnSelectionChanged;
-	FOnRequestContextMenu OnRequestContextMenu;
-	FOnHasContextMenu OnHasContextMenu;
+	FRigVMGraphExplorer_OnGetRootGraphs OnGetRootGraphs;
+	FRigVMGraphExplorer_OnGetChildrenGraphs OnGetChildrenGraphs;
+	FRigVMGraphExplorer_OnGetEventNodesInGraph OnGetEventNodesInGraph;
+	FRigVMGraphExplorer_OnGetFunctions OnGetFunctions;
+	FRigVMGraphExplorer_OnGetGraphDisplayName OnGetGraphDisplayName;
+	FRigVMGraphExplorer_OnGetGraphDisplayName OnGetEventDisplayName;
+	FRigVMGraphExplorer_OnGetGraphTooltip OnGetGraphTooltip;
+	FRigVMGraphExplorer_OnGetGraphIcon OnGetGraphIcon;
+	FRigVMGraphExplorer_OnGraphClicked OnGraphClicked;
+	FRigVMGraphExplorer_OnEventClicked OnEventClicked;
+	FRigVMGraphExplorer_OnFunctionClicked OnFunctionClicked;
+	FRigVMGraphExplorer_OnGraphDoubleClicked OnGraphDoubleClicked;
+	FRigVMGraphExplorer_OnEventDoubleClicked OnEventDoubleClicked;
+	FRigVMGraphExplorer_OnFunctionDoubleClicked OnFunctionDoubleClicked;
+	FRigVMGraphExplorer_OnCreateGraph OnCreateGraph;
+	FRigVMGraphExplorer_OnCreateFunction OnCreateFunction;
+	FRigVMGraphExplorer_OnRenameGraph OnRenameGraph;
+	FRigVMGraphExplorer_OnCanRenameGraph OnCanRenameGraph;
+	FRigVMGraphExplorer_OnRenameFunction OnRenameFunction;
+	FRigVMGraphExplorer_OnCanRenameFunction OnCanRenameFunction;
+	FRigVMGraphExplorer_OnSetFunctionCategory OnSetFunctionCategory;
+	FRigVMGraphExplorer_OnGetFunctionCategory OnGetFunctionCategory;
+	
+	FRigVMGraphExplorer_OnSelectionChanged OnSelectionChanged;
+	FRigVMGraphExplorer_OnRequestContextMenu OnRequestContextMenu;
+	FOnDragDetected OnDragDetected;
 
 	FRigVMEditorGraphExplorerTreeDelegates()
 	{
@@ -113,6 +135,15 @@ public:
 			return OnGetEventNodesInGraph.Execute(InParentPath);
 		}
 		return TArray<URigVMNode*>();
+	}
+
+	TArray<URigVMLibraryNode*> GetFunctions() const
+	{
+		if (OnGetFunctions.IsBound())
+		{
+			return OnGetFunctions.Execute();
+		}
+		return TArray<URigVMLibraryNode*>();
 	}
 
 	FText GetGraphDisplayName(const FString& InPath) const
@@ -167,6 +198,14 @@ public:
 		}
 	}
 
+	void FunctionClicked(const FString& InPath) const
+	{
+		if (OnFunctionClicked.IsBound())
+		{
+			OnFunctionClicked.Execute(InPath);
+		}
+	}
+
 	void GraphDoubleClicked(const FString& InPath) const
 	{
 		if (OnGraphDoubleClicked.IsBound())
@@ -183,11 +222,27 @@ public:
 		}
 	}
 
+	void FunctionDoubleClicked(const FString& InPath) const
+	{
+		if (OnFunctionDoubleClicked.IsBound())
+		{
+			OnFunctionDoubleClicked.Execute(InPath);
+		}
+	}
+
 	void CreateGraph() const
 	{
 		if (OnCreateGraph.IsBound())
 		{
 			OnCreateGraph.Execute();
+		}
+	}
+
+	void CreateFunction() const
+	{
+		if (OnCreateFunction.IsBound())
+		{
+			OnCreateFunction.Execute();
 		}
 	}
 
@@ -206,6 +261,40 @@ public:
 			return OnCanRenameGraph.Execute(InOldPath, InNewPath, OutErrorMessage);
 		}
 		return false;
+	}
+
+	void RenameFunction(const FString& InOldPath, const FString& InNewPath) const
+	{
+		if (OnRenameFunction.IsBound())
+		{
+			OnRenameFunction.Execute(InOldPath, InNewPath);
+		}
+	}
+
+	bool CanRenameFunction(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const
+	{
+		if (OnCanRenameFunction.IsBound())
+		{
+			return OnCanRenameFunction.Execute(InOldPath, InNewPath, OutErrorMessage);
+		}
+		return false;
+	}
+
+	void SetFunctionCategory(const FString& InPath, const FString& InCategory) const
+	{
+		if (OnSetFunctionCategory.IsBound())
+		{
+			OnSetFunctionCategory.Execute(InPath, InCategory);
+		}
+	}
+
+	FString GetFunctionCategory(const FString& InPath) const
+	{
+		if (OnGetFunctionCategory.IsBound())
+		{
+			return OnGetFunctionCategory.Execute(InPath);
+		}
+		return FString(); 
 	}
 
 	void HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Selection, ESelectInfo::Type SelectInfo)
@@ -227,15 +316,6 @@ public:
 		return nullptr;
 	}
 
-	bool HasContextMenu()
-	{
-		if (OnHasContextMenu.IsBound())
-		{
-			return OnHasContextMenu.Execute();
-		}
-		return false;
-	}
-	
 private:
 
 	bool bSuspendSelectionDelegate = false;

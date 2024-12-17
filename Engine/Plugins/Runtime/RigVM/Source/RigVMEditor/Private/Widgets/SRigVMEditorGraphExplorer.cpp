@@ -14,12 +14,71 @@
 // Ick.
 #include "GraphActionNode.h"
 #include "GraphEditorActions.h"
+#include "SPinTypeSelector.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
-
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "RigVMGraphExplorer"
 
+
+TSharedRef<FRigVMGraphExplorerDragDropOp> FRigVMGraphExplorerDragDropOp::New(const ::FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint)
+{
+	TSharedRef<FRigVMGraphExplorerDragDropOp> Operation = MakeShared<FRigVMGraphExplorerDragDropOp>();
+	Operation->Element = InElement;
+	Operation->SourceBlueprint = InBlueprint;
+	Operation->Construct();
+	return Operation;
+}
+
+void FRigVMGraphExplorerDragDropOp::Construct()
+{
+	// Create the drag-drop decorator window
+	CursorDecoratorWindow = SWindow::MakeCursorDecorator();
+	const bool bShowImmediately = false;
+	FSlateApplication::Get().AddWindow(CursorDecoratorWindow.ToSharedRef(), bShowImmediately);
+
+	const FSlateBrush* PrimarySymbol = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.NewNode"));
+	const FSlateBrush* SecondarySymbol = nullptr;
+	FSlateColor PrimaryColor = FLinearColor::White;
+	FSlateColor SecondaryColor = FLinearColor::White;
+
+	//Create feedback message with the function name.
+	TSharedRef<SWidget> TypeImage = SPinTypeSelector::ConstructPinTypeImage(PrimarySymbol, PrimaryColor, SecondarySymbol, SecondaryColor, TSharedPtr<SToolTip>());
+
+	CursorDecoratorWindow->ShowWindow();
+	CursorDecoratorWindow->SetContent
+	(
+		SNew(SBorder)
+		. BorderImage(FAppStyle::GetBrush("Graph.ConnectorFeedback.Border"))
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(3.0f)
+			[
+				SNew(SScaleBox)
+				.Stretch(EStretch::ScaleToFit)
+				[
+					TypeImage
+				]
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(3.0f)
+			.MaxWidth(500)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.WrapTextAt( 480 )
+				.Text( FText::FromString(GetElement().Name ))
+			]
+		]
+	);
+}
 
 FRigVMEditorGraphExplorerCommands::FRigVMEditorGraphExplorerCommands()
 	: TCommands<FRigVMEditorGraphExplorerCommands>(
@@ -34,6 +93,9 @@ void FRigVMEditorGraphExplorerCommands::RegisterCommands()
 	UI_COMMAND(OpenGraph, "Open Graph", "Opens up this graph in the editor.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(OpenGraphInNewTab, "Open Graph In New Tab", "Opens up this graph in a new tab.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CreateGraph, "Add New Graph", "Create a new graph and show it in the editor.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(CreateFunction, "Add New Function", "Create a new function and show it in the editor.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(AddFunctionVariant, "Add Variant (Experimental)", "Creates a new variant of a function.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PasteFunction, "Paste Function", "Pastes the function.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 
@@ -95,6 +157,16 @@ void SRigVMEditorGraphExplorer::RegisterCommands()
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCreateGraph)
 			);
 
+		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateFunction,
+			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateFunction),
+			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCreateFunction)
+			);
+
+		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().AddFunctionVariant,
+			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnAddFunctionVariant),
+			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanAddFunctionVariant)
+			);
+
 		ToolKitCommandList->MapAction(FGenericCommands::Get().Rename,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRenameEntry),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanRenameEntry));
@@ -111,6 +183,11 @@ void SRigVMEditorGraphExplorer::RegisterCommands()
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnPasteGeneric),
 			FCanExecuteAction(), FIsActionChecked(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanPasteGeneric));
+
+		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().PasteFunction,
+			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnPasteFunction),
+			FCanExecuteAction(), FIsActionChecked(),
+			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanPasteFunction));
 
 		ToolKitCommandList->MapAction(FGenericCommands::Get().Delete,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnDeleteEntry),
@@ -151,23 +228,32 @@ void SRigVMEditorGraphExplorer::CreateWidgets()
 
 
 	FRigVMEditorGraphExplorerTreeDelegates Delegates;
-	Delegates.OnGetRootGraphs = FOnGetRootGraphs::CreateSP(this, &SRigVMEditorGraphExplorer::GetRootGraphs);
-	Delegates.OnGetChildrenGraphs = FOnGetChildrenGraphs::CreateSP(this, &SRigVMEditorGraphExplorer::GetChildrenGraphs);
-	Delegates.OnGetEventNodesInGraph = FOnGetEventNodesInGraph::CreateSP(this, &SRigVMEditorGraphExplorer::GetEventNodesInGraph);
-	Delegates.OnGetGraphDisplayName = FOnGetGraphDisplayName::CreateSP(this, &SRigVMEditorGraphExplorer::GetGraphDisplayName);
-	Delegates.OnGetEventDisplayName = FOnGetEventDisplayName::CreateSP(this, &SRigVMEditorGraphExplorer::GetEventDisplayName);
-	Delegates.OnGetGraphIcon = FOnGetGraphIcon::CreateSP(this, &SRigVMEditorGraphExplorer::GetGraphIcon);
-	Delegates.OnGetGraphTooltip = FOnGetGraphTooltip::CreateSP(this, &SRigVMEditorGraphExplorer::GetGraphTooltip);
-	Delegates.OnGraphClicked = FOnGraphClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnGraphClicked);
-	Delegates.OnEventClicked = FOnEventClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnEventClicked);
-	Delegates.OnGraphDoubleClicked = FOnGraphDoubleClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnGraphDoubleClicked);
-	Delegates.OnEventDoubleClicked = FOnEventDoubleClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnEventDoubleClicked);
-	Delegates.OnCreateGraph = FOnCreateGraph::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateGraph);
-	Delegates.OnRenameGraph = FOnRenameGraph::CreateSP(this, &SRigVMEditorGraphExplorer::OnRenameGraph);
-	Delegates.OnCanRenameGraph = FOnCanRenameGraph::CreateSP(this, &SRigVMEditorGraphExplorer::OnCanRenameGraph);
-	Delegates.OnRequestContextMenu = FOnRequestContextMenu::CreateSP(this, &SRigVMEditorGraphExplorer::OnContextMenuOpening);
+	Delegates.OnGetRootGraphs = FRigVMGraphExplorer_OnGetRootGraphs::CreateSP(this, &SRigVMEditorGraphExplorer::GetRootGraphs);
+	Delegates.OnGetChildrenGraphs = FRigVMGraphExplorer_OnGetChildrenGraphs::CreateSP(this, &SRigVMEditorGraphExplorer::GetChildrenGraphs);
+	Delegates.OnGetEventNodesInGraph = FRigVMGraphExplorer_OnGetEventNodesInGraph::CreateSP(this, &SRigVMEditorGraphExplorer::GetEventNodesInGraph);
+	Delegates.OnGetFunctions = FRigVMGraphExplorer_OnGetFunctions::CreateSP(this, &SRigVMEditorGraphExplorer::GetFunctions);
+	Delegates.OnGetGraphDisplayName = FRigVMGraphExplorer_OnGetGraphDisplayName::CreateSP(this, &SRigVMEditorGraphExplorer::GetGraphDisplayName);
+	Delegates.OnGetEventDisplayName = FRigVMGraphExplorer_OnGetEventDisplayName::CreateSP(this, &SRigVMEditorGraphExplorer::GetEventDisplayName);
+	Delegates.OnGetGraphIcon = FRigVMGraphExplorer_OnGetGraphIcon::CreateSP(this, &SRigVMEditorGraphExplorer::GetGraphIcon);
+	Delegates.OnGetGraphTooltip = FRigVMGraphExplorer_OnGetGraphTooltip::CreateSP(this, &SRigVMEditorGraphExplorer::GetGraphTooltip);
+	Delegates.OnGraphClicked = FRigVMGraphExplorer_OnGraphClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnGraphClicked);
+	Delegates.OnEventClicked = FRigVMGraphExplorer_OnEventClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnEventClicked);
+	Delegates.OnFunctionClicked = FRigVMGraphExplorer_OnFunctionClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnFunctionClicked);
+	Delegates.OnGraphDoubleClicked = FRigVMGraphExplorer_OnGraphDoubleClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnGraphDoubleClicked);
+	Delegates.OnEventDoubleClicked = FRigVMGraphExplorer_OnEventDoubleClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnEventDoubleClicked);
+	Delegates.OnFunctionDoubleClicked = FRigVMGraphExplorer_OnFunctionDoubleClicked::CreateSP(this, &SRigVMEditorGraphExplorer::OnFunctionDoubleClicked);
+	Delegates.OnCreateGraph = FRigVMGraphExplorer_OnCreateGraph::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateGraph);
+	Delegates.OnCreateFunction = FRigVMGraphExplorer_OnCreateFunction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateFunction);
+	Delegates.OnRenameGraph = FRigVMGraphExplorer_OnRenameGraph::CreateSP(this, &SRigVMEditorGraphExplorer::OnRenameGraph);
+	Delegates.OnRenameFunction = FRigVMGraphExplorer_OnRenameFunction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRenameFunction);
+	Delegates.OnCanRenameGraph = FRigVMGraphExplorer_OnCanRenameGraph::CreateSP(this, &SRigVMEditorGraphExplorer::OnCanRenameGraph);
+	Delegates.OnCanRenameFunction = FRigVMGraphExplorer_OnCanRenameFunction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCanRenameFunction);
+	Delegates.OnSetFunctionCategory = FRigVMGraphExplorer_OnSetFunctionCategory::CreateSP(this, &SRigVMEditorGraphExplorer::OnSetFunctionCategory);
+	Delegates.OnGetFunctionCategory = FRigVMGraphExplorer_OnGetFunctionCategory::CreateSP(this, &SRigVMEditorGraphExplorer::OnGetFunctionCategory);
+	Delegates.OnRequestContextMenu = FRigVMGraphExplorer_OnRequestContextMenu::CreateSP(this, &SRigVMEditorGraphExplorer::OnContextMenuOpening);
+	Delegates.OnDragDetected = FOnDragDetected::CreateSP(this, &SRigVMEditorGraphExplorer::OnDragDetected);
 	
-	Delegates.OnSelectionChanged = FOnGraphExplorerSelectionChanged::CreateSP(this, &SRigVMEditorGraphExplorer::HandleSelectionChanged);
+	Delegates.OnSelectionChanged = FRigVMGraphExplorer_OnSelectionChanged::CreateSP(this, &SRigVMEditorGraphExplorer::HandleSelectionChanged);
 	
 	SAssignNew(TreeView, SRigVMEditorGraphExplorerTreeView)
 		.RigTreeDelegates(Delegates)
@@ -251,6 +337,7 @@ void SRigVMEditorGraphExplorer::BuildAddNewMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.BeginSection("AddNewItem", LOCTEXT("AddOperations", "Add New"));
 	MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().CreateGraph);
+	MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().PasteFunction);
 	
 	MenuBuilder.EndSection();
 }
@@ -342,6 +429,20 @@ TArray<URigVMNode*> SRigVMEditorGraphExplorer::GetEventNodesInGraph(const FStrin
 	}
 
 	return Events;
+}
+
+TArray<URigVMLibraryNode*> SRigVMEditorGraphExplorer::GetFunctions() const
+{
+	TArray<URigVMLibraryNode*> Functions;
+	
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return Functions;
+	}
+
+	FRigVMClient* RigVMClient = Editor->GetRigVMBlueprint()->GetRigVMClient();
+	return RigVMClient->GetFunctionLibrary()->GetFunctions();
 }
 
 FText SRigVMEditorGraphExplorer::GetGraphDisplayName(const FString& InGraphPath) const
@@ -467,6 +568,32 @@ void SRigVMEditorGraphExplorer::OnEventClicked(const FString& InEventPath)
 	CurrentInspector->ShowDetailsForObjects(TArray<UObject*>());
 }
 
+void SRigVMEditorGraphExplorer::OnFunctionClicked(const FString& InFunctionPath)
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return;
+	}
+
+	FRigVMClient* RigVMClient = Editor->GetRigVMBlueprint()->GetRigVMClient();
+	URigVMFunctionLibrary* FunctionLibrary = RigVMClient->GetFunctionLibrary();
+	
+	if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*InFunctionPath))
+	{
+		const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
+		if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(FunctionNode->GetContainedGraph()))
+		{
+			FGraphDisplayInfo DisplayInfo;
+			const UEdGraphSchema* Schema = EdGraph->GetSchema();
+			check(Schema != nullptr);
+			Schema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
+			TSharedRef<SKismetInspector> CurrentInspector = Editor->GetInspector();
+			CurrentInspector->ShowDetailsForSingleObject(EdGraph, SKismetInspector::FShowDetailsOptions(DisplayInfo.PlainName));
+		}
+	}
+}
+
 void SRigVMEditorGraphExplorer::OnGraphDoubleClicked(const FString& InGraphPath)
 {
 	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
@@ -501,6 +628,70 @@ void SRigVMEditorGraphExplorer::OnEventDoubleClicked(const FString& InEventPath)
 	{
 		Blueprint->OnRequestJumpToHyperlink().Execute(ModelNode);
 	}
+}
+
+void SRigVMEditorGraphExplorer::OnFunctionDoubleClicked(const FString& InFunctionPath)
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return;
+	}
+
+	FRigVMClient* RigVMClient = Editor->GetRigVMBlueprint()->GetRigVMClient();
+	URigVMFunctionLibrary* FunctionLibrary = RigVMClient->GetFunctionLibrary();
+	
+	if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*InFunctionPath))
+	{
+		const URigVMEdGraphSchema* EdSchema = GetDefault<URigVMEdGraphSchema>();
+		if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(FunctionNode->GetContainedGraph()))
+		{
+			Editor->JumpToHyperlink(EdGraph);
+		}
+	}
+}
+
+bool SRigVMEditorGraphExplorer::OnSetFunctionCategory(const FString& InFunctionPath, const FString& InCategory)
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor.IsValid())
+	{
+		return false;
+	}
+
+	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
+	if (URigVMFunctionLibrary* Library = Editor->GetRigVMBlueprint()->GetLocalFunctionLibrary())
+	{
+		if (URigVMLibraryNode* Function = Library->FindFunction(*InFunctionPath))
+		{
+			if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(Function->GetContainedGraph()))
+			{
+				Schema->TrySetGraphCategory(EdGraph, FText::FromString(InCategory));
+				return true;
+			}
+		}
+	}
+	
+	return false;
+}
+
+FString SRigVMEditorGraphExplorer::OnGetFunctionCategory(const FString& InFunctionPath) const
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor.IsValid())
+	{
+		return FString();
+	}
+
+	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
+	if (URigVMFunctionLibrary* Library = Editor->GetRigVMBlueprint()->GetLocalFunctionLibrary())
+	{
+		if (URigVMLibraryNode* Function = Library->FindFunction(*InFunctionPath))
+		{
+			return Function->GetNodeCategory();
+		}
+	}
+	return FString();
 }
 
 TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
@@ -538,7 +729,6 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 				MenuBuilder.AddMenuEntry(FGraphEditorCommands::Get().FindReferences);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
-				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 				MenuBuilder.EndSection();
 				break;
@@ -546,6 +736,20 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 			case Event:
 			{
 				return nullptr;
+				break;
+			}
+			case Function:
+			{
+				MenuBuilder.BeginSection("BasicOperations");
+				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraph);
+				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraphInNewTab);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+				MenuBuilder.AddMenuEntry(FGraphEditorCommands::Get().FindReferences);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().AddFunctionVariant);
+				MenuBuilder.EndSection();
 				break;
 			}
 		}
@@ -559,31 +763,125 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 	return MenuBuilder.MakeWidget();
 }
 
+FReply SRigVMEditorGraphExplorer::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	TArray<FRigVMExplorerElementKey> DraggedElements = TreeView->GetSelectedKeys();
+	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && DraggedElements.Num() > 0)
+	{
+		if (RigVMEditor.IsValid() && DraggedElements.Num() == 1)
+		{
+			TSharedRef<FRigVMGraphExplorerDragDropOp> DragDropOp = FRigVMGraphExplorerDragDropOp::New(MoveTemp(DraggedElements[0]), RigVMEditor.Pin()->GetRigVMBlueprint());
+			DragDropOp->OnPerformDropToGraph.BindSP(RigVMEditor.Pin().Get(), &FRigVMEditor::OnGraphNodeDropToPerform);
+			return FReply::Handled().BeginDragDrop(DragDropOp);
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
 void SRigVMEditorGraphExplorer::OnCopy()
 {
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return;
+	}
+	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
+	if (Selection.Num() != 1 || Selection[0].Type != Function)
+	{
+		return;
+	}
+
+	FString OutputString;
+	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
+	URigVMBlueprint* Blueprint = Editor->GetRigVMBlueprint();
+	URigVMFunctionLibrary* FunctionLibrary = Blueprint->GetLocalFunctionLibrary();
+	if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*Selection[0].Name))
+	{
+		if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(FunctionNode->GetContainedGraph()))
+		{
+			Blueprint->ExportGraphToText(EdGraph, OutputString);
+		}
+	}
+
+	if (!OutputString.IsEmpty())
+	{
+		FPlatformApplicationMisc::ClipboardCopy(OutputString.GetCharArray().GetData());
+	}
 }
 
 bool SRigVMEditorGraphExplorer::CanCopy() const
 {
+	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
+	if (Selection.Num() == 1 && Selection[0].Type == Function)
+	{
+		return true;
+	}
 	return false;
 }
 
 void SRigVMEditorGraphExplorer::OnCut()
 {
+	OnCopy();
+	OnDeleteEntry();
 }
 
 bool SRigVMEditorGraphExplorer::CanCut() const
 {
-	return false;
+	return CanCopy() && CanDeleteEntry();
 }
 
 void SRigVMEditorGraphExplorer::OnPasteGeneric()
 {
+	// prioritize pasting as a member variable if possible
+	// if (CanPasteVariable())
+	// {
+	// 	OnPasteVariable();
+	// }
+	// else if (CanPasteLocalVariable())
+	// {
+	// 	OnPasteLocalVariable();
+	// }
+	// else 
+	if (CanPasteFunction())
+	{
+		OnPasteFunction();
+	}
 }
 
 bool SRigVMEditorGraphExplorer::CanPasteGeneric() const
 {
-	return false;
+	return //CanPasteVariable() 
+	//|| CanPasteLocalVariable() 
+	CanPasteFunction() ;
+}
+
+void SRigVMEditorGraphExplorer::OnPasteFunction()
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return;
+	}
+
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+	Editor->GetRigVMBlueprint()->TryImportGraphFromText(ClipboardText);
+}
+
+bool SRigVMEditorGraphExplorer::CanPasteFunction() const
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return false;
+	}
+
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+	return Editor->GetRigVMBlueprint()->CanImportGraphFromText(ClipboardText);
 }
 
 void SRigVMEditorGraphExplorer::OnToggleShowEmptySections()
@@ -627,7 +925,7 @@ void SRigVMEditorGraphExplorer::OnOpenGraph(bool bOnNewTab)
 }
 
 
-bool SRigVMEditorGraphExplorer::CanOpenGraph()
+bool SRigVMEditorGraphExplorer::CanOpenGraph() const
 {
 	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
 	return RigVMEditor.IsValid() && Selection.Num() == 1 && Selection[0].Type == ERigVMExplorerElementType::Graph;
@@ -644,7 +942,7 @@ void SRigVMEditorGraphExplorer::OnCreateGraph()
 }
 
 
-bool SRigVMEditorGraphExplorer::CanCreateGraph()
+bool SRigVMEditorGraphExplorer::CanCreateGraph() const
 {
 	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
 	if (Editor)
@@ -653,6 +951,63 @@ bool SRigVMEditorGraphExplorer::CanCreateGraph()
 	}
 
 	return false;
+}
+
+void SRigVMEditorGraphExplorer::OnCreateFunction()
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+	if (Editor)
+	{
+		Editor->NewDocument_OnClicked(FBlueprintEditor::CGT_NewFunctionGraph);
+	}
+}
+
+bool SRigVMEditorGraphExplorer::CanCreateFunction() const
+{
+	return true;
+}
+
+void SRigVMEditorGraphExplorer::OnAddFunctionVariant()
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+
+	if (!Editor)
+	{
+		return;
+	}
+	
+	TArray<FRigVMExplorerElementKey> Selected = TreeView->GetSelectedKeys();
+	if (Selected.Num() != 1 || Selected[0].Type != Function)
+	{
+		return;
+	}
+
+	URigVMFunctionLibrary* FunctionLibrary = Editor->GetRigVMBlueprint()->GetLocalFunctionLibrary();
+	if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*Selected[0].Name))
+	{
+		if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(FunctionNode->GetContainedGraph()))
+		{
+			Editor->AddNewFunctionVariant(EdGraph);
+		}
+	}
+}
+
+bool SRigVMEditorGraphExplorer::CanAddFunctionVariant() const
+{
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+
+	if (!Editor)
+	{
+		return false;
+	}
+	
+	TArray<FRigVMExplorerElementKey> Selected = TreeView->GetSelectedKeys();
+	if (Selected.Num() != 1 || Selected[0].Type != Function)
+	{
+		return false;
+	}
+
+	return true;
 }
 
 void SRigVMEditorGraphExplorer::OnDeleteEntry()
@@ -675,6 +1030,20 @@ void SRigVMEditorGraphExplorer::OnDeleteEntry()
 					}
 					break;
 				}
+				case ERigVMExplorerElementType::Function:
+				{
+					if (URigVMFunctionLibrary* Library = Editor->GetRigVMBlueprint()->GetLocalFunctionLibrary())
+					{
+						if (URigVMLibraryNode* Function = Library->FindFunction(*Key.Name))
+						{
+							if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(Function->GetContainedGraph()))
+							{
+								Schema->TryDeleteGraph(EdGraph);
+							}
+						}
+					}
+					break;
+				}
 			}
 		}
 	}
@@ -683,7 +1052,7 @@ void SRigVMEditorGraphExplorer::OnDeleteEntry()
 }
 
 
-bool SRigVMEditorGraphExplorer::CanDeleteEntry()
+bool SRigVMEditorGraphExplorer::CanDeleteEntry() const
 {
 	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
 
@@ -698,11 +1067,13 @@ bool SRigVMEditorGraphExplorer::CanDeleteEntry()
 		switch (Key.Type)
 		{
 			case ERigVMExplorerElementType::Section:
+			case ERigVMExplorerElementType::Event:
 				{
 					return false;
 					break;
 				}
 			case ERigVMExplorerElementType::Graph:
+			case ERigVMExplorerElementType::Function:
 				{
 					break;
 				}
@@ -733,7 +1104,7 @@ void SRigVMEditorGraphExplorer::OnRenameEntry()
 }
 
 
-bool SRigVMEditorGraphExplorer::CanRenameEntry()
+bool SRigVMEditorGraphExplorer::CanRenameEntry() const
 {
 	return true;
 }
@@ -756,7 +1127,7 @@ bool SRigVMEditorGraphExplorer::OnRenameGraph(const FString& InOldPath, const FS
 	return bResult;
 }
 
-bool SRigVMEditorGraphExplorer::OnCanRenameGraph(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage)
+bool SRigVMEditorGraphExplorer::OnCanRenameGraph(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const
 {
 	bool bResult = false;
 	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
@@ -774,6 +1145,50 @@ bool SRigVMEditorGraphExplorer::OnCanRenameGraph(const FString& InOldPath, const
 			NewPath = FString::Printf(TEXT("%s%s"), *Prefix, *InNewPath);
 		}
 		if (Editor->GetRigVMBlueprint()->GetRigVMClient()->GetModel(NewPath))
+		{
+			OutErrorMessage = FText::FromString(TEXT("Name already in use."));
+			bResult = false;
+		}
+		else
+		{
+			bResult = true;
+		}
+	}
+
+	return bResult;
+}
+
+bool SRigVMEditorGraphExplorer::OnRenameFunction(const FString& InOldPath, const FString& InNewPath)
+{
+	bool bResult = false;
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+
+	if (Editor)
+	{
+		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
+		URigVMFunctionLibrary* FunctionLibrary = Editor->GetRigVMBlueprint()->GetLocalFunctionLibrary();
+		if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*InOldPath))
+		{
+			if (UEdGraph* EdGraph = Editor->GetRigVMBlueprint()->GetEdGraph(FunctionNode->GetContainedGraph()))
+			{
+				bResult = Schema->TryRenameGraph(EdGraph, *InNewPath);
+			}
+		}
+	}
+
+	Refresh();
+	return bResult;
+}
+
+bool SRigVMEditorGraphExplorer::OnCanRenameFunction(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const
+{
+	bool bResult = false;
+	TSharedPtr<FRigVMEditor> Editor = RigVMEditor.Pin();
+
+	if (Editor)
+	{
+		
+		if (Editor->GetRigVMBlueprint()->GetRigVMClient()->GetFunctionLibrary()->FindFunction(*InNewPath))
 		{
 			OutErrorMessage = FText::FromString(TEXT("Name already in use."));
 			bResult = false;

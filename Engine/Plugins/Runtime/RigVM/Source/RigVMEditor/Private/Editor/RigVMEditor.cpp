@@ -3628,6 +3628,45 @@ void FRigVMEditor::SwapAssetReferences()
 	SwapFunctionsDialog->ShowNormal();
 }
 
+void FRigVMEditor::OnGraphNodeDropToPerform(TSharedPtr<FGraphNodeDragDropOp> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition,
+	const FVector2D& InScreenPosition)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+
+	if (InDragDropOp->IsOfType<FRigVMGraphExplorerDragDropOp>())
+	{
+		TSharedPtr<FRigVMGraphExplorerDragDropOp> ExplorerOp = StaticCastSharedPtr<FRigVMGraphExplorerDragDropOp>(InDragDropOp);
+
+		if (ExplorerOp->GetElement().Type == Function && FocusedGraphEdPtr.IsValid())
+		{
+			if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
+			{
+				if (URigVMBlueprint* SourceRigBlueprint = ExplorerOp->GetBlueprint())
+				{
+					if (URigVMLibraryNode* FunctionDefinitionNode = SourceRigBlueprint->GetRigVMClient()->GetFunctionLibrary()->FindFunction(*ExplorerOp->GetElement().Name))
+					{
+						if(URigVMController* TargetController = TargetRigBlueprint->GetController(InGraph))
+						{
+#if WITH_EDITOR
+							if(SourceRigBlueprint != TargetRigBlueprint)
+							{
+								if(!SourceRigBlueprint->IsFunctionPublic(FunctionDefinitionNode->GetFName()))
+								{
+									FRigVMGraphFunctionIdentifier FunctionIdentifier = FunctionDefinitionNode->GetFunctionIdentifier();
+									TargetRigBlueprint->BroadcastRequestLocalizeFunctionDialog(FunctionIdentifier);
+									FunctionDefinitionNode = TargetRigBlueprint->GetLocalFunctionLibrary()->FindPreviouslyLocalizedFunction(FunctionIdentifier);
+								}
+							}
+#endif
+							TargetController->AddFunctionReferenceNode(FunctionDefinitionNode, InNodePosition, FString(), true, true);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 void FRigVMEditor::UpdateGraphCompilerErrors()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()

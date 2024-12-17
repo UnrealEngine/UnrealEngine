@@ -1523,7 +1523,7 @@ EGraphType URigVMEdGraphSchema::GetGraphType(const UEdGraph* TestEdGraph) const
 	return Super::GetGraphType(TestEdGraph);
 }
 
-FReply URigVMEdGraphSchema::TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory)
+FReply URigVMEdGraphSchema::TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) const
 {
 	if (const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>((UEdGraph*)InGraph))
 	{
