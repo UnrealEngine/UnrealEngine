@@ -144,19 +144,28 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 
 		for (TSoftObjectPtr<ALandscapeProxy> LandscapeProxyPtr : LandscapeData->Landscapes)
 		{
-			if (LandscapeProxyPtr.Get())
+			ALandscapeProxy* LandscapeProxy = LandscapeProxyPtr.Get();
+
+			if (!LandscapeProxy)
 			{
-				Context->LandscapeProxy = LandscapeProxyPtr.Get();
-				break;
+				continue;
 			}
-		}
 
-		if (ALandscape* Landscape = Context->LandscapeProxy.Get() ? Context->LandscapeProxy->GetLandscapeActor() : nullptr)
-		{
-			TArray<ULandscapeComponent*> AllLandscapeComponents;
-			Landscape->GetComponents<ULandscapeComponent>(AllLandscapeComponents);
+			if (!Context->LandscapeProxy.Get())
+			{
+				Context->LandscapeProxy = LandscapeProxy;
+			}
+			else
+			{
+				// TODO: In order to support multiple-material we need to do a dispatch of one landscape grass exporter per LS proxy.
+				if (Context->LandscapeProxy->LandscapeMaterial != LandscapeProxy->LandscapeMaterial)
+				{
+					PCGLog::LogErrorOnGraph(LOCTEXT("LandscapeMaterialMismatch", "Encountered multiple landscape materials on the same landscape. Only one landscape material per landscape is supported at this time."), Context);
+					return true;
+				}
+			}
 
-			for (ULandscapeComponent* LandscapeComponent : AllLandscapeComponents)
+			for (ULandscapeComponent* LandscapeComponent : LandscapeProxy->LandscapeComponents)
 			{
 				if (!ensure(LandscapeComponent))
 				{
@@ -347,8 +356,6 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 			const FVector GrassMapExtent = Context->GrassMapBounds.GetExtent() * 2;
 			const uint32 NumTilesX = FMath::RoundToInt(GrassMapExtent.X / LandscapeComponentExtent);
 			const uint32 NumTilesY = FMath::RoundToInt(GrassMapExtent.Y / LandscapeComponentExtent);
-
-			check(NumTilesX * NumTilesY == Context->LandscapeComponents.Num());
 
 			// Each corner of a quad in the landscape corresponds to one texel in the grass map.
 			const uint32 LandscapeComponentResolution = Context->LandscapeProxy->ComponentSizeQuads + 1;
