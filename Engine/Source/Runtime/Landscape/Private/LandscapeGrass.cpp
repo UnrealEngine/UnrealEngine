@@ -2350,6 +2350,7 @@ void ALandscapeProxy::FlushGrassComponents(const TSet<ULandscapeComponent*>* Onl
 					Used->ClearInstances();
 					Used->DetachFromComponent(FDetachmentTransformRules(EDetachmentRule::KeepRelative, false));
 					Used->DestroyComponent();
+					FoliageComponents.RemoveSwap(Used);
 				}
 				Iter.RemoveCurrent();
 			}
