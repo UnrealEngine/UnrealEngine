@@ -1543,9 +1543,9 @@ void FRenderThreadCommandPipe::EnqueueAndLaunch(const TCHAR* Name, uint32& SpecI
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(*Command.SpecId, Command.Name, EventScope, RenderCommandsChannel, true);
 				FScopeCycleCounter Scope(Command.StatId, true);
-				Command.Function(RHICmdList);
 
-				// Release the command immediately to match destruction order with task version.
+				UE::FInheritedContextScope InheritedContextScope = Command.RestoreInheritedContext();
+				Command.Function(RHICmdList);
 				Command.Function = {};
 			}
 			ConsumeCommands.Reset();
@@ -1984,7 +1984,9 @@ void FRenderCommandPipe::EnqueueAndLaunch(FFunctionVariant&& FunctionVariant, co
 	
 			for (FCommand& Command : PoppedQueue)
 			{
+				UE::FInheritedContextScope InheritedContextScope = Command.RestoreInheritedContext();
 				ExecuteCommand(MoveTemp(Command.Function), Command.Name, *Command.SpecId);
+				Command.Function = {};
 			}
 	
 			UE::RenderCommandPipe::ReplayingPipe = PreviousReplayingPipe;

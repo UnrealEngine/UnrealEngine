@@ -344,14 +344,16 @@ private:
 
 	RENDERCORE_API void EnqueueAndLaunch(const TCHAR* Name, uint32& SpecId, TStatId StatId, TUniqueFunction<void(FRHICommandListImmediate&)>&& Function);
 
-	struct FCommand
+	struct FCommand : public UE::FInheritedContextBase
 	{
 		FCommand(const TCHAR* InName, uint32& OutSpecId, TStatId InStatId, TUniqueFunction<void(FRHICommandListImmediate&)>&& InFunction)
 			: Name(InName)
 			, SpecId(&OutSpecId)
 			, StatId(InStatId)
 			, Function(MoveTemp(InFunction))
-		{}
+		{
+			CaptureInheritedContext();
+		}
 
 		const TCHAR* Name;
 		uint32* SpecId;
@@ -526,13 +528,15 @@ private:
 		ExecuteCommand(FFunctionVariant(TInPlaceType<FEmptyFunction>(), MoveTemp(Function)), CommandName, CommandSpecId);
 	}
 
-	struct FCommand
+	struct FCommand : public UE::FInheritedContextBase
 	{
 		FCommand(FFunctionVariant&& InFunction, const TCHAR* InName, uint32& InOutSpecId)
 			: Function(MoveTemp(InFunction))
 			, Name(InName)
 			, SpecId(&InOutSpecId)
-		{}
+		{
+			CaptureInheritedContext();
+		}
 
 		FFunctionVariant Function;
 		const TCHAR* Name;
