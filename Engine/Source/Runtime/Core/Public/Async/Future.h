@@ -38,10 +38,7 @@ class FFutureState
 public:
 
 	/** Default constructor. */
-	FFutureState()
-		: CompletionEvent(FPlatformProcess::GetSynchEventFromPool(true))
-	{
-	}
+	FFutureState() = default;
 
 	/**
 	 * Create and initialize a new instance with a callback.
@@ -50,15 +47,7 @@ public:
 	 */
 	FFutureState(TUniqueFunction<void()>&& InCompletionCallback)
 		: CompletionCallback(MoveTemp(InCompletionCallback))
-		, CompletionEvent(FPlatformProcess::GetSynchEventFromPool(true))
 	{
-	}
-
-	/** Destructor. */
-	~FFutureState()
-	{
-		FPlatformProcess::ReturnSynchEventToPool(CompletionEvent);
-		CompletionEvent = nullptr;
 	}
 
 public:
@@ -140,7 +129,7 @@ private:
 	TUniqueFunction<void()> CompletionCallback;
 
 	/** Holds an event signaling that the result is available. */
-	FEvent* CompletionEvent;
+	FPooledSyncEvent CompletionEvent{ true };
 
 	/** Whether the asynchronous result is available. */
 	TAtomic<bool> bComplete{ false };
