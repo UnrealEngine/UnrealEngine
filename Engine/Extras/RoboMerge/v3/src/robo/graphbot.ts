@@ -496,7 +496,7 @@ export class GraphBot implements BotEventHandler {
 
 	private _runningBots = false
 	private lastError?: {nodeBot: string, error: string}
-	private timeout: NodeJS.Timer | null = null
+	private timeout: ReturnType<typeof setTimeout> | null = null
 	private _shutdownCb: Function | null = null
 
 	private crashRequested: string | null = null

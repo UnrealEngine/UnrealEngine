@@ -749,7 +749,7 @@ export function parseTargetsAndFlags(graph: Graph, botname: BotName, tokens: str
 // kind of odd to do this before computing implicit, but shouldn't do any harm
 	for (const auto of automaticTargets) {
 		if (!targets.has(auto)) {
-			targets.set(auto, 'normal' || forcedMode)
+			targets.set(auto, forcedMode ?? 'normal')
 		}
 	}
 
