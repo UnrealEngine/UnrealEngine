@@ -166,7 +166,7 @@ bool ULandscapeNaniteComponent::IsHLODRelevant() const
 
 #if WITH_EDITOR
 
-FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, bool bInIsAsync, const TArrayView<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
+FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, bool bInIsAsync, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
 {
 	UE_LOG(LogLandscape, VeryVerbose, TEXT("InitializeForLandscapeAsync actor: '%s' package:'%s'"), *Landscape->GetActorNameOrLabel(), *Landscape->GetPackage()->GetName());
 
@@ -514,23 +514,58 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 void ULandscapeNaniteComponent::UpdateMaterials()
 {
-	if ( !GetLandscapeActor() || !GetLandscapeActor()->IsNaniteEnabled() )
+	if ( !GetLandscapeActor() || !GetLandscapeActor()->IsNaniteEnabled() || !GetStaticMesh())
 	{
 		return;
 	}
+
+	if (GetStaticMesh()->GetStaticMaterials().Num() < SourceLandscapeComponents.Num())
+	{
+		return;
+	}
+
+	bool bApplyResults = false;
 	
+	// Re-use existing static materials
+	TArray<FStaticMaterial> StaticMaterials = GetStaticMesh()->GetStaticMaterials();
+	bool bMaterialsRequiredUpdate = false;
 	TArray<TObjectPtr<ULandscapeComponent>>& LandscapeComponents = GetLandscapeProxy()->LandscapeComponents;
 	for (int32 SourceComponentIndex = 0; SourceComponentIndex < SourceLandscapeComponents.Num(); ++SourceComponentIndex)
 	{
 		TObjectPtr<ULandscapeComponent>* SourceLandscapeComponent = Algo::Find(LandscapeComponents, SourceLandscapeComponents[SourceComponentIndex]);
 		if (SourceLandscapeComponent && (*SourceLandscapeComponent)->GetMaterialInstanceCount() > 0)
 		{
-			GetStaticMesh()->SetMaterial(SourceComponentIndex, (*SourceLandscapeComponent)->GetMaterialInstance(0));
+			StaticMaterials[SourceComponentIndex].MaterialInterface = (*SourceLandscapeComponent)->GetMaterialInstance(0);
+			bApplyResults = true;
 		}
+	}
+
+	if (bApplyResults)
+	{
+		GetStaticMesh()->SetStaticMaterials(StaticMaterials);
+
+#if WITH_EDITOR
+		bool bRequiresPostEdit = !GetStaticMesh()->HasAnyFlags(RF_NeedPostLoad) && !HasAnyFlags(RF_NeedPostLoad) && !HasAnyFlags(RF_NeedPostLoadSubobjects);
+		if (bRequiresPostEdit)
+		{
+			if (GetStaticMesh()->IsCompiling())
+			{
+				FStaticMeshCompilingManager::Get().FinishCompilation({ GetStaticMesh() });
+			}
+			GetStaticMesh()->PostEditChange();
+		}
+#endif
 	}
 }
 
-bool ULandscapeNaniteComponent::InitializeForLandscape(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArrayView<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
+void ULandscapeNaniteComponent::SetSourceLandscapeComponents(const TArray<ULandscapeComponent*>& InSourceLandscapeComponents)
+{
+	SourceLandscapeComponents.Reset();
+	Algo::Transform(InSourceLandscapeComponents, SourceLandscapeComponents, [](ULandscapeComponent* Component){return TObjectPtr<ULandscapeComponent>(Component);});
+	UpdateMaterials();
+}
+
+bool ULandscapeNaniteComponent::InitializeForLandscape(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
 {
 	FGraphEventRef GraphEvent = InitializeForLandscapeAsync(Landscape, NewProxyContentId, /*bInIsAsync = */false, InComponentsToExport, InNaniteComponentIndex);
 	while (!GraphEvent->IsComplete())
