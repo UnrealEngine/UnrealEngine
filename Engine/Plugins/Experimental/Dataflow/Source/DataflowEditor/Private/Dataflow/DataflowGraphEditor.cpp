@@ -12,7 +12,7 @@
 #include "Dataflow/DataflowSCommentNode.h"
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowXml.h"
-#include "Dataflow/DataflowSNode.h"
+#include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Dataflow/DataflowSelectionNodes.h"
 #include "Dataflow/DataflowSchema.h"
 #include "HAL/PlatformApplicationMisc.h"

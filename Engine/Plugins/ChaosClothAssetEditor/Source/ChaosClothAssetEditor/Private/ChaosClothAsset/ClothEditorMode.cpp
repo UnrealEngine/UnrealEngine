@@ -58,7 +58,7 @@
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
-#include "Dataflow/DataflowSNode.h"
+#include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "DynamicMesh/NonManifoldMappingSupport.h"
