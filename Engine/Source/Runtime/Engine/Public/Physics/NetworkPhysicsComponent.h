@@ -855,24 +855,26 @@ private:
 	/** Setup data type and history in async input and trigger the creation of data history in the async component */
 	ENGINE_API void CreateAsyncDataHistory();
 
-	/** Set number of inputs to send over the network with each message, clamped to 1 as minimum 
-	* From owning client to server and server to owning client. */
-	void SetNumberOfInputsToNetwork(uint16 NumInputs)
+	/** Set default number of inputs to send over the network with each message, clamped to 1 as minimum 
+	* From owning client to server.
+	* NOTE: this will be overridden if np2.Resim.DynamicInputScaling.Enabled is enabled. */
+	void SetNumberOfInputsToNetwork(const uint16 NumInputs)
 	{
-		InputsToNetwork = FMath::Max((uint16)(NumInputs), (uint16)1);
+		InputsToNetwork_OwnerDefault = FMath::Max(NumInputs, static_cast<uint16>(1));
+		InputsToNetwork_Owner = InputsToNetwork_OwnerDefault;
 	}
 
 	/** Set number of inputs to send over the network with each message, clamped to 1 as minimum.
-	* From server to remote clients. */
-	void SetNumberOfRemoteInputsToNetwork(uint16 NumInputs)
+	* From server to remote clients (simulated proxies) */
+	void SetNumberOfRemoteInputsToNetwork(const uint16 NumInputs)
 	{
-		InputsToNetworkRemote = FMath::Max((uint16)(NumInputs), (uint16)1);
+		InputsToNetwork_Simulated = FMath::Max(NumInputs, static_cast<uint16>(1));
 	}
 
 	/** Set number of states to send over the network with each message, clamped to 1 as minimum */
-	void SetNumberOfStatesToNetwork(uint16 NumInputs)
+	void SetNumberOfStatesToNetwork(const uint16 NumInputs)
 	{
-		StatesToNetwork = FMath::Max((uint16)(NumInputs), (uint16)1);
+		StatesToNetwork = FMath::Max(NumInputs, static_cast<uint16>(1));
 	}
 
 public:
@@ -910,11 +912,15 @@ private:
 	// Helper for the creation of state data and history with correct derived type
 	TUniquePtr<FNetworkPhysicsDataHelper> StateHelper;
 
-	// Send last N number of inputs each replication call from owning client to server and server to owning client
-	uint16 InputsToNetwork = 3;
+	// The number of inputs the owning client should send to the server with each RPC, replicated from the server. This is dynamically scaled based on when there are holes in the inputs buffer if np2.Resim.DynamicInputScaling.Enabled is enabled
+	UPROPERTY( Replicated )
+	uint16 InputsToNetwork_Owner = 3;
+
+	// The default value for number for InputsToNetwork_Owner, acts as the initial value and the cap when dynamically adjusting InputsToNetwork_Owner
+	uint16 InputsToNetwork_OwnerDefault = 3;
 
 	// Send last N number of inputs each replication call from server to remote clients
-	uint16 InputsToNetworkRemote = 2;
+	uint16 InputsToNetwork_Simulated = 2;
 
 	// Send last N number of states each replication call from server to remote clients
 	uint16 StatesToNetwork = 1;
@@ -1027,6 +1033,14 @@ public:
 	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
 	UE_DEPRECATED(5.5, "Deprecated, use FAsyncNetworkPhysicsComponent::GetCurrentInputDecay instead.")
 		ENGINE_API const float GetCurrentInputDecay(FNetworkPhysicsData* PhysicsData);
+
+private:
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Deprecated, use InputsToNetwork_Owner instead")
+		uint16 InputsToNetwork = 3;
+	UE_DEPRECATED(5.6, "Deprecated, use InputsToNetwork_Simulated instead")
+		uint16 InputsToNetworkRemote = 2;
+#endif
 };
 
 /** DEPRECATED UE 5.4 */
@@ -1042,10 +1056,10 @@ FORCEINLINE void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* Hi
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType>>();
 	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::StatesType>>();
 
-	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetwork);
+	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetwork_OwnerDefault);
 	ReplicatedInputs.Owner = this;
 
-	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetworkRemote);
+	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::InputsType>>(InputsToNetwork_Simulated);
 	ReplicatedRemoteInputs.Owner = this;
 
 	ReplicatedStates.History = MakeUnique<TNetRewindHistory<typename PhysicsTraits::StatesType>>(StatesToNetwork);
@@ -1067,10 +1081,10 @@ FORCEINLINE void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* H
 {
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType>>();
 
-	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetwork);
+	ReplicatedInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetwork_OwnerDefault);
 	ReplicatedInputs.Owner = this;
 
-	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetworkRemote);
+	ReplicatedRemoteInputs.History = MakeUnique<TNetRewindHistory<InputsType>>(InputsToNetwork_Simulated);
 	ReplicatedRemoteInputs.Owner = this;
 
 	ReplicatedImportantInput.History = MakeUnique<TNetRewindHistory<InputsType>>(1);
@@ -1090,6 +1104,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<ENetMode> NetMode;
 	TOptional<ENetRole> NetRole;
 	TOptional<int32> NetworkPhysicsTickOffset;
+	TOptional<uint16> InputsToNetwork_Owner;
 	TOptional<EPhysicsReplicationMode> PhysicsReplicationMode;
 	TOptional<TObjectPtr<UActorComponent>> ActorComponent;
 	TOptional<FString> ActorName;
@@ -1114,6 +1129,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 		NetMode.Reset();
 		NetRole.Reset();
 		NetworkPhysicsTickOffset.Reset();
+		InputsToNetwork_Owner.Reset();
 		PhysicsReplicationMode.Reset();
 		ActorComponent.Reset();
 		ActorName.Reset();
@@ -1143,6 +1159,8 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 
 struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 {
+	TOptional<uint16> InputsToNetwork_Owner;
+
 	TUniquePtr<Chaos::FBaseRewindHistory> InputData;
 	TUniquePtr<Chaos::FBaseRewindHistory> StateData;
 
@@ -1151,6 +1169,8 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 
 	void Reset()
 	{
+		InputsToNetwork_Owner.Reset();
+
 		if (InputData)
 		{
 			InputData->ResetFast();
@@ -1240,6 +1260,9 @@ private:
 	/** Populate state data in AsyncOutput to send over the network */
 	void SendStateData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep);
 
+	/** Update function on the server to manage how many inputs the owning client should send with each RPC */
+	void UpdateDynamicInputScaling();
+
 private:
 	friend UNetworkPhysicsComponent;
 
@@ -1279,10 +1302,17 @@ private:
 	// Local temporary states data used by pre/post process inputs functions
 	TUniquePtr<FNetworkPhysicsData> StateData;
 
-	// Send last N number of inputs each replication call to patch up holes due to packet loss
-	uint16 InputsToNetwork = 3;
+	// Send last N number of inputs each replication call
+	uint16 InputsToNetwork_OwnerDefault = 3; // Default value for owning client
+	uint16 InputsToNetwork_Owner = 3; // From owning client, i.e. autonomous proxy or client owning an actor with bIsRelayingLocalInputs enabled
+	uint16 InputsToNetwork_Simulated = 2; // To simulated proxies
+	
+	// Properties for dynamic scaling of inputs
+	float TimeOfLastDynamicInputScaling = 0.0f;
+	float DynamicInputScalingAverageInputs = 0.0f;
+	int32 MissingInputCount = 0;
 
-	// Send last N number of states each replication call to patch up holes due to packet loss
+	// Send last N number of states each replication call
 	uint16 StatesToNetwork = 1;
 
 	// Cache predicted states and then compare incoming states via FNetworkPhysicsData::CompareData to trigger a resim if they desync

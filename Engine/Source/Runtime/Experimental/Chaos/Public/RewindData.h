@@ -238,7 +238,7 @@ public :
 
 				const int32 DeltaFrame = FMath::Abs(ExtractFrame - DataHistory[MinFrameIndex].LocalFrame);
 
-				ExtractedData.LocalFrame = ExtractFrame;
+				// Don't update LocalFrame here so that it can be used to check if this data was grabbed from the correct frame or not
 				ExtractedData.ServerFrame = DataHistory[MinFrameIndex].ServerFrame + DeltaFrame;
 				ExtractedData.InputFrame = INDEX_NONE; // Clear InputFrame since this history entry is now altered and doesn't correspond to the source entry with the same InputFrame
 
