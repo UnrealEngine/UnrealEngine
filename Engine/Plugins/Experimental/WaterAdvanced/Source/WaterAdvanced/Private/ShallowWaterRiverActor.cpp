@@ -830,7 +830,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 {
 	if (BakedSimMaterial == nullptr)
 	{
-		BakedSimMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/M_SW_River_Inst.M_SW_River_Inst"));
+		BakedSimMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/M_SW_River_Layered_Inst.M_SW_River_Layered_Inst"));
 	}
 	
 	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
