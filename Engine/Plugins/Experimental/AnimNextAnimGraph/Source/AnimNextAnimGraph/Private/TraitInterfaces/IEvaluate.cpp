@@ -112,7 +112,6 @@ namespace UE::AnimNext
 		FMemMark Mark(MemStack);
 
 		FChildrenArray Children;
-		Children.Reserve(16);
 
 		FEvaluateTraversalContext TraversalContext(EvaluationProgram);
 		TraversalContext.BindTo(GraphRootPtr);
