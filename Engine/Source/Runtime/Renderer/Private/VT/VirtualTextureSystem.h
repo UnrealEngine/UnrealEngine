@@ -201,7 +201,6 @@ private:
 	void AllocateResources(FRDGBuilder& GraphBuilder);
 	void DestroyPendingVirtualTextures(bool bForceDestroyAll);
 	void ReleasePendingSpaces();
-	void RemovePendingProducerDestroyedCallbacks();
 
 	void RequestTilesForRegionInternal(const IAllocatedVirtualTexture* AllocatedVT, const FVector2D& InScreenSpaceSize, const FVector2D& InViewportPosition, const FVector2D& InViewportSize, const FVector2D& InUV0, const FVector2D& InUV1, int32 InMipLevel);
 	void RequestTilesInternal(const IAllocatedVirtualTexture* AllocatedVT, int32 InMipLevel);
@@ -252,7 +251,6 @@ private:
 	FVirtualTextureProducerCollection Producers;
 
 	TArray<IAllocatedVirtualTexture*> PendingDeleteAllocatedVTs;
-	TArray<const void*> PendingRemoveProducerDestroyedCallbacks;
 
 	TMap<FAllocatedVTDescription, FAllocatedVirtualTexture*> AllocatedVTs;
 	TArray<IAllocatedVirtualTexture*> AllocatedVTsToMap;
