@@ -80,14 +80,7 @@ namespace UE::Mass
 				: EEntityState::Reserved;
 		}
 
-		return EEntityState::Invalid;
-	}
-
-	IEntityStorageInterface::EEntityState FSingleThreadedEntityStorage::GetEntityState(FMassEntityHandle EntityHandle) const
-	{
-		return IsValidHandle(EntityHandle)
-			? GetEntityState(EntityHandle.Index)
-			: EEntityState::Invalid;
+		return EEntityState::Free;	
 	}
 
 	int32 FSingleThreadedEntityStorage::GetSerialNumber(int32 Index) const
@@ -246,7 +239,6 @@ namespace UE::Mass
 		check(FMath::IsPowerOfTwo(InInitializationParams.MaxEntitiesPerPage));
 		check(FMath::IsPowerOfTwo(InInitializationParams.MaxEntityCount));
 		MaxEntitiesPerPage = InInitializationParams.MaxEntitiesPerPage;
-		MaxEntitiesPerPageLog2 = FMath::FloorLog2(MaxEntitiesPerPage);
 		MaximumEntityCountShift = FMath::FloorLog2(InInitializationParams.MaxEntityCount);
 		checkf(MaximumEntityCountShift < 32, TEXT("Invalid maximum entity count, cannot exceed 31 bits"));
 
@@ -301,13 +293,13 @@ namespace UE::Mass
 		LookupEntity(Index).CurrentArchetype = Archetype;
 	}
 
-	IEntityStorageInterface::EEntityState FConcurrentEntityStorage::GetEntityState(const int32 Index) const
+	IEntityStorageInterface::EEntityState FConcurrentEntityStorage::GetEntityState(int32 Index) const
 	{
 		//
 		// || Archetype || bIsAllocated || Result    |
-		//  |  nullptr   |      0       |  Invalid   |
-		//  |  nullptr   |      1       |  Reserved  |
-		//  | !nullptr   |      1       |  Created   |
+		//  |  nullptr   |      0       |  Free     |
+		//  |  nullptr   |      1       |  Reserved |
+		//  | !nullptr   |      1       |  Created  |
 		//
 	
 		const FEntityData& EntityData = LookupEntity(Index);
@@ -317,21 +309,7 @@ namespace UE::Mass
 		}
 		return EntityData.bIsAllocated
 			? EEntityState::Reserved
-			: EEntityState::Invalid;
-	}
-
-	IEntityStorageInterface::EEntityState FConcurrentEntityStorage::GetEntityState(const FMassEntityHandle EntityHandle) const
-	{
-		if (EntityHandle.Index >= 0)
-		{
-			const uint32 PageIndex = static_cast<uint32>(EntityHandle.Index) >> MaxEntitiesPerPageLog2;
-			if (PageIndex < PageCount)
-			{
-				return GetEntityState(EntityHandle.Index);
-			}
-		}
-
-		return EEntityState::Invalid;
+			: EEntityState::Free;
 	}
 
 	int32 FConcurrentEntityStorage::GetSerialNumber(int32 Index) const
@@ -344,7 +322,7 @@ namespace UE::Mass
 		// Page Index is which page in the array of pages we need to access
 		if (Index >= 0)
 		{
-			const uint32 PageIndex = static_cast<uint32>(Index) >> MaxEntitiesPerPageLog2;
+			const uint32 PageIndex = static_cast<uint32>(Index) >> FMath::FloorLog2(MaxEntitiesPerPage);
 			return PageIndex < PageCount;
 		}
 		return false;
@@ -618,7 +596,7 @@ namespace UE::Mass
 	{
 		check(Index >= 0);
 		// PageIndex is which Page in the array of pages we need to access
-		const uint32 PageIndex = static_cast<uint32>(Index) >> MaxEntitiesPerPageLog2;
+		const uint32 PageIndex = static_cast<uint32>(Index) >> FMath::FloorLog2(MaxEntitiesPerPage);
 
 		// Convert the entity index into the index with respect to the page
 		const uint32 EntityOffset = (PageIndex * MaxEntitiesPerPage);
