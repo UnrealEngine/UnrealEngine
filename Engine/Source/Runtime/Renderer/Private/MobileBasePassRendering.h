@@ -98,6 +98,7 @@ extern void SetupMobileDirectionalLightUniformParameters(
 	FMobileDirectionalLightShaderParameters& Parameters);
 
 extern void SetupMobileSkyReflectionUniformParameters(
+	const FScene* Scene,
 	class FSkyLightSceneProxy* SkyLight,
 	FMobileReflectionCaptureShaderParameters& Parameters);
 

@@ -283,7 +283,11 @@ public:
 
 		if (MobileReflectionCaptureParam.IsBound())
 		{
-			if (Scene && Scene->SkyLight && Scene->SkyLight->ProcessedTexture && Scene->SkyLight->ProcessedTexture->TextureRHI)
+			if (Scene &&
+				(
+					(Scene->SkyLight && Scene->SkyLight->ProcessedTexture && Scene->SkyLight->ProcessedTexture->TextureRHI)
+					|| Scene->CanSampleSkyLightRealTimeCaptureData()
+				))
 			{
 				SetUniformBufferParameter(BatchedParameters, MobileReflectionCaptureParam, Scene->UniformBuffers.MobileSkyReflectionUniformBuffer);
 			}

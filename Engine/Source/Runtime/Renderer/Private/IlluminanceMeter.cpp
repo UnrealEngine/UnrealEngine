@@ -120,7 +120,7 @@ FScreenPassTexture ProcessAndRenderIlluminanceMeter(FRDGBuilder& GraphBuilder, c
 	// 0- Get source cubemap and allocate cube map transient resources
 
 	FTextureRHIRef SkyLightTextureRHI = GBlackTextureCube->TextureRHI;
-	if (SkyLight->bRealTimeCaptureEnabled && Scene->ConvolvedSkyRenderTargetReadyIndex >= 0)
+	if (Scene && Scene->CanSampleSkyLightRealTimeCaptureData())
 	{
 		// Cannot blend with this capture mode as of today.
 		SkyLightTextureRHI = Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]->GetRHI();

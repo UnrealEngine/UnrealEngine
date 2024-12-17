@@ -653,10 +653,15 @@ void FMobileSceneRenderer::InitViews(
 	// Finalize and set the scene textures config.
 	FSceneTexturesConfig::Set(SceneTexturesConfig);
 
+	bool bShouldRenderSkyAtmosphere = false;
 	if (bRendererOutputFinalSceneColor)
 	{
+		// This must happen before we start initialising and using views (allocating Scene->SkyIrradianceEnvironmentMap).
+		UpdateSkyIrradianceGpuBuffer(GraphBuilder, ViewFamily.EngineShowFlags, Scene->SkyLight, Scene->SkyIrradianceEnvironmentMap);
+
 		// Initialise Sky/View resources before the view global uniform buffer is built.
-		if (ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags))
+		bShouldRenderSkyAtmosphere = ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags);
+		if (bShouldRenderSkyAtmosphere)
 		{
 			InitSkyAtmosphereForViews(RHICmdList, GraphBuilder);
 		}
@@ -1217,6 +1222,25 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			PendingRDGResources.CommitToSceneAndViewUniformBuffers(GraphBuilder, /* out */ ExternalAccessQueue);
 		}
 
+		// Run local fog volume initialization before base pass and volumetric fog for all the culled instance instance data to be ready.
+		InitLocalFogVolumesForViews(Scene, Views, ViewFamily, GraphBuilder, ShouldRenderVolumetricFog(), bUseHalfResLocalFogVolume);
+
+		if (bRendererOutputFinalSceneColor && Views.Num() > 0)
+		{
+			FViewInfo& MainView = Views[0];
+			const bool bRealTimeSkyCaptureEnabled = (bShouldRenderSkyAtmosphere || MainView.SkyMeshBatches.Num() > 0) && Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && ViewFamily.EngineShowFlags.SkyLighting;
+			if (bRealTimeSkyCaptureEnabled)
+			{
+				// We must execute the submit for transition of SkyAtmosphere resources to happen (see CommitToSceneAndViewUniformBuffers) and avoid validation error.
+				ExternalAccessQueue.Submit(GraphBuilder);
+
+				const bool bShouldRenderVolumetricCloud = false; // Not supported on the mobile renderer.
+				Scene->AllocateAndCaptureFrameSkyEnvMap(GraphBuilder, *this, MainView, bShouldRenderSkyAtmosphere, bShouldRenderVolumetricCloud, InstanceCullingManager, ExternalAccessQueue);
+
+				UpdateSkyReflectionUniformBuffer(GraphBuilder.RHICmdList);
+			}
+		}
+
 		// Hair update
 		if (IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()) && RendererOutput != ERendererOutput::DepthPrepassOnly)
 		{
@@ -1250,14 +1274,25 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
 		GraphBuilder.AddDispatchHint();
 
-		// Run local fog volume initialization before base pass and volumetric fog for all the culled instance instance data to be ready.
-		InitLocalFogVolumesForViews(Scene, Views, ViewFamily, GraphBuilder, ShouldRenderVolumetricFog(), bUseHalfResLocalFogVolume);
-
 		if (ShouldRenderVolumetricFog())
 		{
 			ComputeVolumetricFog(GraphBuilder, SceneTextures);
 		}
 		ExternalAccessQueue.Submit(GraphBuilder);
+
+//		if (bRendererOutputFinalSceneColor && Views.Num() > 0)
+//		{
+//			FViewInfo& MainView = Views[0];
+//			const bool bRealTimeSkyCaptureEnabled = (bShouldRenderSkyAtmosphere || MainView.SkyMeshBatches.Num() > 0) && Scene->SkyLight && Scene->SkyLight->bRealTimeCaptureEnabled && ViewFamily.EngineShowFlags.SkyLighting;
+//			if (bRealTimeSkyCaptureEnabled)
+//			{
+//				const bool bShouldRenderVolumetricCloud = false; // Not supported on the mobile renderer.
+//				Scene->AllocateAndCaptureFrameSkyEnvMap(GraphBuilder, *this, MainView, bShouldRenderSkyAtmosphere, bShouldRenderVolumetricCloud, InstanceCullingManager, ExternalAccessQueue);
+//				ExternalAccessQueue.Submit(GraphBuilder);
+//
+//				UpdateSkyReflectionUniformBuffer(GraphBuilder.RHICmdList);
+//			}
+//		}
 
 		// Custom depth
 		// bShouldRenderCustomDepth has been initialized in InitViews on mobile platform
@@ -2502,10 +2537,16 @@ void FMobileSceneRenderer::UpdateSkyReflectionUniformBuffer(FRHICommandListBase&
 {
 	FSkyLightSceneProxy* SkyLight = nullptr;
 	if (Scene->SkyLight
-		&& Scene->SkyLight->ProcessedTexture
-		&& Scene->SkyLight->ProcessedTexture->TextureRHI
-		// Don't use skylight reflection if it is a static sky light for keeping coherence with PC.
-		&& !Scene->SkyLight->bHasStaticLighting)
+		&& 
+		(
+			(
+				Scene->SkyLight->ProcessedTexture && Scene->SkyLight->ProcessedTexture->TextureRHI
+				// Don't use skylight reflection if it is a static sky light for keeping coherence with PC.
+				&& !Scene->SkyLight->bHasStaticLighting
+			)
+			||
+			Scene->CanSampleSkyLightRealTimeCaptureData()
+		))
 	{
 		SkyLight = Scene->SkyLight;
 	}
@@ -2517,7 +2558,7 @@ void FMobileSceneRenderer::UpdateSkyReflectionUniformBuffer(FRHICommandListBase&
 	}
 
 	FMobileReflectionCaptureShaderParameters Parameters;
-	SetupMobileSkyReflectionUniformParameters(SkyLight, Parameters);
+	SetupMobileSkyReflectionUniformParameters(Scene, SkyLight, Parameters);
 	Scene->UniformBuffers.MobileSkyReflectionUniformBuffer.UpdateUniformBufferImmediate(RHICmdList, Parameters);
 }
 

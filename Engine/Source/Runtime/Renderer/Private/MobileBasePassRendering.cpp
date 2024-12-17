@@ -479,36 +479,47 @@ void SetupMobileDirectionalLightUniformParameters(
 	}
 }
 
-void SetupMobileSkyReflectionUniformParameters(FSkyLightSceneProxy* SkyLight, FMobileReflectionCaptureShaderParameters& Parameters)
+void SetupMobileSkyReflectionUniformParameters(const FScene* Scene, FSkyLightSceneProxy* SkyLight, FMobileReflectionCaptureShaderParameters& Parameters)
 {
-	float Brightness = 0.f;
-	float SkyMaxMipIndex = 0.f;
-	FTexture* CaptureTexture = GBlackTextureCube;
-	FTexture* CaptureTextureBlend = GBlackTextureCube;
-	float BlendFraction = 0.f;
-
+	Parameters.Texture				= GBlackTextureCube->TextureRHI;
+	Parameters.TextureSampler		= GBlackTextureCube->SamplerStateRHI;
+	Parameters.TextureBlend			= GBlackTextureCube->TextureRHI;
+	Parameters.TextureBlendSampler	= GBlackTextureCube->SamplerStateRHI;
+ 
 	bool bSkyLightIsDynamic = false;
-	if (SkyLight && SkyLight->ProcessedTexture)
-	{
-		check(SkyLight->ProcessedTexture->IsInitialized());
-		CaptureTexture = SkyLight->ProcessedTexture;
-		SkyMaxMipIndex = FMath::Log2(static_cast<float>(CaptureTexture->GetSizeX()));
-		Brightness = SkyLight->AverageBrightness;
-		bSkyLightIsDynamic = !SkyLight->bHasStaticLighting && !SkyLight->bWantsStaticShadowing;
+	float Brightness = 0.f;
+	float BlendFraction = 0.f;
+	bool bIsRealTimeCapture = Scene && Scene->CanSampleSkyLightRealTimeCaptureData();
 
-		BlendFraction = SkyLight->BlendFraction;
-		if (BlendFraction > 0.0 && SkyLight->BlendDestinationProcessedTexture)
+	if (bIsRealTimeCapture)
+	{
+		bSkyLightIsDynamic			= SkyLight && !SkyLight->bHasStaticLighting && !SkyLight->bWantsStaticShadowing;
+		Parameters.Texture			= Scene->ConvolvedSkyRenderTarget[Scene->ConvolvedSkyRenderTargetReadyIndex]->GetRHI();
+		Parameters.TextureSampler	= TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	}
+	else
+	{
+		if (SkyLight && SkyLight->ProcessedTexture)
 		{
-			CaptureTextureBlend = SkyLight->BlendDestinationProcessedTexture;
+			check(SkyLight->ProcessedTexture->IsInitialized());
+			Parameters.Texture			= SkyLight->ProcessedTexture->TextureRHI;
+			Parameters.TextureSampler	= SkyLight->ProcessedTexture->SamplerStateRHI;
+			Brightness					= SkyLight->AverageBrightness;
+			bSkyLightIsDynamic			= SkyLight && !SkyLight->bHasStaticLighting && !SkyLight->bWantsStaticShadowing;
+
+			BlendFraction = SkyLight->BlendFraction;
+			if (BlendFraction > 0.0 && SkyLight->BlendDestinationProcessedTexture)
+			{
+				Parameters.TextureBlend			= SkyLight->BlendDestinationProcessedTexture->TextureRHI;
+				Parameters.TextureBlendSampler	= SkyLight->BlendDestinationProcessedTexture->SamplerStateRHI;
+			}
 		}
 	}
-	
+
+	float SkyMaxMipIndex = FMath::Log2(static_cast<float>(Parameters.Texture->GetDesc().Extent.X));
+
 	//To keep ImageBasedReflectionLighting coherence with PC, use AverageBrightness instead of InvAverageBrightness to calculate the IBL contribution
-	Parameters.Params = FVector4f(Brightness, SkyMaxMipIndex, bSkyLightIsDynamic ? 1.0f : 0.0f, BlendFraction);
-	Parameters.Texture = CaptureTexture->TextureRHI;
-	Parameters.TextureSampler = CaptureTexture->SamplerStateRHI;
-	Parameters.TextureBlend = CaptureTextureBlend->TextureRHI;
-	Parameters.TextureBlendSampler = CaptureTextureBlend->SamplerStateRHI;
+	Parameters.Params = FVector4f(Brightness, SkyMaxMipIndex, bIsRealTimeCapture ? 2.0 : (bSkyLightIsDynamic ? 1.0f : 0.0f), BlendFraction);
 }
 
 void FMobileSceneRenderer::RenderMobileBasePass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams, const FInstanceCullingDrawParams* SkyPassInstanceCullingDrawParams)

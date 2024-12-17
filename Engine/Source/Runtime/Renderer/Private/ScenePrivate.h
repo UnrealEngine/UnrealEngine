@@ -3071,6 +3071,9 @@ public:
 	/** Previous frame SkyLight state. */
 	bool bCachedShouldRenderSkylightInBasePass;
 
+	/** Previous frame was using skylight realtime capture or not */
+	bool bCachedSkyLightRealTimeCapture;
+
 	/** True if a change to SkyLight / Lighting has occurred that requires static draw lists to be updated. */
 	bool bScenesPrimitivesNeedStaticMeshElementUpdate;
 
@@ -3102,6 +3105,9 @@ public:
 
 	/** The index of the ConvolvedSkyRenderTarget to use when rendering meshes. -1 when not initialised. */
 	int32 ConvolvedSkyRenderTargetReadyIndex;
+
+	/** Return true if the real time sky light captured data is ready to be sampled */
+	bool CanSampleSkyLightRealTimeCaptureData() const;
 
 	struct FRealTimeSlicedReflectionCapture
 	{
@@ -3142,6 +3148,11 @@ public:
 
 	/** Used to track the order that skylights were enabled in. */
 	TArray<FSkyLightSceneProxy*> SkyLightStack;
+
+	/** Mobile renderer: used to readback the sky irradiance in order to set it onto the view constant UB */
+	TQueue<TSharedPtr<FRHIGPUBufferReadback>> MobileSkyLightRealTimeCaptureIrradianceReadBackQueries;
+	/** Mobile renderer: store a ready-to-copy to view UB sky irradiance environment map */
+	FVector4f MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap[SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT];
 
 	/** The directional light to use for simple dynamic lighting, if any. */
 	FLightSceneInfo* SimpleDirectionalLight;

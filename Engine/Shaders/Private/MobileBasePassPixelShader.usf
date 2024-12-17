@@ -1132,7 +1132,13 @@ void Main(
 #endif
 
 #if !MATERIALBLENDING_MODULATE
-	OutColor.rgb *= ResolvedView.PreExposure;
+#if MATERIAL_IS_SKY
+	// Dynamic capture exposure is 1 as of today.
+	const float ViewPreExposure = View.RealTimeReflectionCapture > 0.0f ? View.RealTimeReflectionCapturePreExposure : View.PreExposure;
+#else
+	const float ViewPreExposure = View.PreExposure;
+#endif
+	OutColor.rgb *= ViewPreExposure;
 #endif
 
 #if MATERIAL_IS_SKY

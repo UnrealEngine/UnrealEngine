@@ -1602,6 +1602,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	World(InWorld)
 ,	FXSystem(nullptr)
 ,	bCachedShouldRenderSkylightInBasePass(false)
+,	bCachedSkyLightRealTimeCapture(false)
 ,	bScenesPrimitivesNeedStaticMeshElementUpdate(false)
 ,   PathTracingInvalidationCounter(0)
 #if RHI_RAYTRACING
@@ -1648,6 +1649,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 {
 	FMemory::Memzero(MobileDirectionalLights);
 	FMemory::Memzero(AtmosphereLights);
+	FMemory::Memzero(MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap);
 
 	FullWorldName = World->GetFullName();
 
@@ -1771,6 +1773,12 @@ FScene::~FScene()
 #endif // RHI_RAYTRACING
 
 	delete SceneLightInfoUpdates;
+
+	TSharedPtr<FRHIGPUBufferReadback> It;
+	while (MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Dequeue(It))
+	{
+		It.Reset();
+	}
 }
 
 // Helpers for internal templates
@@ -5478,6 +5486,12 @@ void FScene::UpdateAllPrimitiveSceneInfos(FRDGBuilder& GraphBuilder, EUpdateAllP
 	Update(GraphBuilder, Parameters);
 }
 
+bool FScene::CanSampleSkyLightRealTimeCaptureData() const
+{
+	// We need a sky light, with bRealTimeCaptureEnabled (only true if supported by the platform settings) and if the captured data is ready.
+	return SkyLight && SkyLight->bRealTimeCaptureEnabled && ConvolvedSkyRenderTargetReadyIndex >= 0;
+}
+
 class FSceneComputeUpdates : public ISceneComputeUpdates
 {
 public:
@@ -6549,6 +6563,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
 		}
 
+		const bool bLastFrameSkyLightRealTimeCapture = bCachedSkyLightRealTimeCapture;
+		bCachedSkyLightRealTimeCapture = CanSampleSkyLightRealTimeCaptureData();
+		if (bCachedSkyLightRealTimeCapture != bLastFrameSkyLightRealTimeCapture)
+		{
+			// When real time capture on the sky light is toggled, we also need to recreate draw list for parameters.
+			UE_CLOG(!GIsEditor, LogRenderer, Log, TEXT("Forcing update for all mesh draw commands: SkyLight real-time capture change"));
+			bScenesPrimitivesNeedStaticMeshElementUpdate = true;
+		}
 
 		bool bVariableRateShadingToggled = GVRSImageManager.GetNeedStaticMeshUpdate();
 

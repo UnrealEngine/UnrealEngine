@@ -251,8 +251,15 @@ static bool UseSkyReflectionCapture(const FScene* RenderScene)
 {
 	return RenderScene
 		&& RenderScene->SkyLight
-		&& RenderScene->SkyLight->ProcessedTexture
-		&& RenderScene->SkyLight->ProcessedTexture->TextureRHI;
+		&& 
+		(
+			(
+				   RenderScene->SkyLight->ProcessedTexture
+				&& RenderScene->SkyLight->ProcessedTexture->TextureRHI
+			)
+			||
+			RenderScene->CanSampleSkyLightRealTimeCaptureData()
+		);
 }
 
 const FLightSceneInfo* MobileBasePass::GetDirectionalLightInfo(const FScene* Scene, const FPrimitiveSceneProxy* PrimitiveSceneProxy)

@@ -21,6 +21,7 @@
 #include "GPUScene.h"
 #include "ScreenPass.h"
 #include "SkyAtmosphereRendering.h"
+#include "MobileBasePassRendering.h"
 
 #if WITH_EDITOR
 #include "CanvasTypes.h"
@@ -74,7 +75,7 @@ class FDownsampleCubeFaceCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::ES3_1; }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -107,7 +108,7 @@ class FConvolveSpecularFaceCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::ES3_1; }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -141,7 +142,7 @@ class FComputeSkyEnvMapDiffuseIrradianceCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5; }
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::ES3_1; }
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -296,6 +297,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCaptureSkyMeshReflectionPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOpaqueBasePassUniformParameters, BasePass)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FMobileCaptureSkyMeshReflectionPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, BasePass)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -602,76 +610,153 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				const bool bUseDepthBuffer = CVarRealTimeReflectionCaptureDepthBuffer.GetValueOnRenderThread() > 0;
 				FRDGTextureRef CubeDepthTexture = nullptr;
 
+				const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
 				if (bExecuteSky)
 				{
 					if(MainView.bSceneHasSkyMaterial || bShouldRenderSkyAtmosphere)
 					{
 						// If there are any mesh tagged as IsSky then we render them only, otherwise we simply render the sky atmosphere itself.
-						if (MainView.bSceneHasSkyMaterial)
+						if (MainView.bSceneHasSkyMaterial)	// TODO skypass using FMobileBasePassUniformParameters
 						{
-							RDG_EVENT_SCOPE(GraphBuilder, "Capture Sky Materials", CubeFace);
-							auto* PassParameters = GraphBuilder.AllocParameters<FCaptureSkyMeshReflectionPassParameters>();
-							PassParameters->View = CubeView.GetShaderParameters();
-							PassParameters->RenderTargets = SkyRC.RenderTargets;
-							PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, 0);
-
-							// Setup the depth buffer
-							if (bUseDepthBuffer)
+							if (bIsMobilePlatform)
 							{
-								FRDGTextureDesc CubeDepthTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidth, CubeWidth), PF_DepthStencil,
-									MainView.GetSceneTexturesConfig().DepthClearValue,
-									TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
-								CubeDepthTexture = GraphBuilder.CreateTexture(CubeDepthTextureDesc, TEXT("SkyLight.CubeDepthTexture"));
-								PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(CubeDepthTexture, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilNop);
-							}
-
-							AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
-							[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, Scene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-							{
-								FMeshPassProcessorRenderState DrawRenderState;
-
-								FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(Scene->DefaultBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite)
-									: FExclusiveDepthStencil::Type(Scene->DefaultBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);
-								SetupBasePassState(BasePassDepthStencilAccess_Sky, false, DrawRenderState);
-
-								FSkyPassMeshProcessor PassMeshProcessor(Scene, Scene->GetFeatureLevel(), nullptr, DrawRenderState, DynamicMeshPassContext);
-								const int32 SkyRealTimeReflectionOnlyMeshBatcheCount = MainView.SkyMeshBatches.Num();
-								for (int32 MeshBatchIndex = 0; MeshBatchIndex < SkyRealTimeReflectionOnlyMeshBatcheCount; ++MeshBatchIndex)
+								RDG_EVENT_SCOPE(GraphBuilder, "Capture Sky Materials", CubeFace);
+								auto* PassParameters = GraphBuilder.AllocParameters<FMobileCaptureSkyMeshReflectionPassParameters>();
+								PassParameters->View = CubeView.GetShaderParameters();
+								PassParameters->RenderTargets = SkyRC.RenderTargets;
+								const EMobileBasePass BasePass = EMobileBasePass::DepthPrePass;
+								PassParameters->BasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, MainView, BasePass, EMobileSceneTextureSetupMode::SceneDepth);
+					
+								// Setup the depth buffer
+								if (bUseDepthBuffer)
 								{
-									FSkyMeshBatch& SkyMeshBatch = MainView.SkyMeshBatches[MeshBatchIndex];
-									if (!SkyMeshBatch.bVisibleInRealTimeSkyCapture)
-									{
-										continue;
-									}
-
-									const FMeshBatch* MeshBatch = SkyMeshBatch.Mesh;
-									const FPrimitiveSceneProxy* PrimitiveSceneProxy = SkyMeshBatch.Proxy;
-									const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
-
-									// Real time sky light capture cannot render dynamic meshes for now.
-									// For those to be rendered we would need to specify a view to the PassMeshProcessor creation above.
-									// Dynamic draws uses temporary per frame & per view data (appended at the end of the GPUScene buffer).
-									// But the view is transient and data on it can morph, and correct data would need to be added to FGPUScenePrimitiveCollector (see UploadDynamicPrimitiveShaderDataForViewInternal)
-									bool bSkipDynamicMesh = false;
-									for (auto& Element : MeshBatch->Elements)
-									{
-										if (Element.PrimitiveIdMode == PrimID_DynamicPrimitiveShaderData)
-										{
-											bSkipDynamicMesh = true;
-										}
-									}
-									if (bSkipDynamicMesh)
-									{
-										continue;
-									}
-
-									const uint64 DefaultBatchElementMask = ~0ull;
-									PassMeshProcessor.AddMeshBatch(*MeshBatch, DefaultBatchElementMask, PrimitiveSceneProxy);
+									FRDGTextureDesc CubeDepthTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidth, CubeWidth), PF_DepthStencil,
+										MainView.GetSceneTexturesConfig().DepthClearValue,
+										TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
+									CubeDepthTexture = GraphBuilder.CreateTexture(CubeDepthTextureDesc, TEXT("SkyLight.CubeDepthTexture"));
+									PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(CubeDepthTexture, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 								}
-							});
+					
+								AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
+								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, Scene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+								{
+									FMeshPassProcessorRenderState DrawRenderState;
+					
+									DrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
+									if (bUseDepthBuffer)
+									{
+										DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
+										DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
+									}
+									else
+									{
+										DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthNop_StencilWrite);
+										DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
+									}
+					
+									FSkyPassMeshProcessor PassMeshProcessor(Scene, Scene->GetFeatureLevel(), nullptr, DrawRenderState, DynamicMeshPassContext);
+									const int32 SkyRealTimeReflectionOnlyMeshBatcheCount = MainView.SkyMeshBatches.Num();
+									for (int32 MeshBatchIndex = 0; MeshBatchIndex < SkyRealTimeReflectionOnlyMeshBatcheCount; ++MeshBatchIndex)
+									{
+										FSkyMeshBatch& SkyMeshBatch = MainView.SkyMeshBatches[MeshBatchIndex];
+										if (!SkyMeshBatch.bVisibleInRealTimeSkyCapture)
+										{
+											continue;
+										}
+					
+										const FMeshBatch* MeshBatch = SkyMeshBatch.Mesh;
+										const FPrimitiveSceneProxy* PrimitiveSceneProxy = SkyMeshBatch.Proxy;
+										const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
+					
+										// Real time sky light capture cannot render dynamic meshes for now.
+										// For those to be rendered we would need to specify a view to the PassMeshProcessor creation above.
+										// Dynamic draws uses temporary per frame & per view data (appended at the end of the GPUScene buffer).
+										// But the view is transient and data on it can morph, and correct data would need to be added to FGPUScenePrimitiveCollector (see UploadDynamicPrimitiveShaderDataForViewInternal)
+										bool bSkipDynamicMesh = false;
+										for (auto& Element : MeshBatch->Elements)
+										{
+											if (Element.PrimitiveIdMode == PrimID_DynamicPrimitiveShaderData)
+											{
+												bSkipDynamicMesh = true;
+											}
+										}
+										if (bSkipDynamicMesh)
+										{
+											continue;
+										}
+					
+										const uint64 DefaultBatchElementMask = ~0ull;
+										PassMeshProcessor.AddMeshBatch(*MeshBatch, DefaultBatchElementMask, PrimitiveSceneProxy);
+									}
+								});
+							}
+							else
+							{
+								RDG_EVENT_SCOPE(GraphBuilder, "Capture Sky Materials", CubeFace);
+								auto* PassParameters = GraphBuilder.AllocParameters<FCaptureSkyMeshReflectionPassParameters>();
+								PassParameters->View = CubeView.GetShaderParameters();
+								PassParameters->RenderTargets = SkyRC.RenderTargets;
+								PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, MainView, 0);
+					
+								// Setup the depth buffer
+								if (bUseDepthBuffer)
+								{
+									FRDGTextureDesc CubeDepthTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidth, CubeWidth), PF_DepthStencil,
+										MainView.GetSceneTexturesConfig().DepthClearValue,
+										TexCreate_DepthStencilTargetable | TexCreate_ShaderResource);
+									CubeDepthTexture = GraphBuilder.CreateTexture(CubeDepthTextureDesc, TEXT("SkyLight.CubeDepthTexture"));
+									PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(CubeDepthTexture, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilNop);
+								}
+					
+								AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
+								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, Scene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+								{
+									FMeshPassProcessorRenderState DrawRenderState;
+
+									FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(Scene->DefaultBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite)
+										: FExclusiveDepthStencil::Type(Scene->DefaultBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);
+									SetupBasePassState(BasePassDepthStencilAccess_Sky, false, DrawRenderState);
+					
+									FSkyPassMeshProcessor PassMeshProcessor(Scene, Scene->GetFeatureLevel(), nullptr, DrawRenderState, DynamicMeshPassContext);
+									const int32 SkyRealTimeReflectionOnlyMeshBatcheCount = MainView.SkyMeshBatches.Num();
+									for (int32 MeshBatchIndex = 0; MeshBatchIndex < SkyRealTimeReflectionOnlyMeshBatcheCount; ++MeshBatchIndex)
+									{
+										FSkyMeshBatch& SkyMeshBatch = MainView.SkyMeshBatches[MeshBatchIndex];
+										if (!SkyMeshBatch.bVisibleInRealTimeSkyCapture)
+										{
+											continue;
+										}
+					
+										const FMeshBatch* MeshBatch = SkyMeshBatch.Mesh;
+										const FPrimitiveSceneProxy* PrimitiveSceneProxy = SkyMeshBatch.Proxy;
+										const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
+					
+										// Real time sky light capture cannot render dynamic meshes for now.
+										// For those to be rendered we would need to specify a view to the PassMeshProcessor creation above.
+										// Dynamic draws uses temporary per frame & per view data (appended at the end of the GPUScene buffer).
+										// But the view is transient and data on it can morph, and correct data would need to be added to FGPUScenePrimitiveCollector (see UploadDynamicPrimitiveShaderDataForViewInternal)
+										bool bSkipDynamicMesh = false;
+										for (auto& Element : MeshBatch->Elements)
+										{
+											if (Element.PrimitiveIdMode == PrimID_DynamicPrimitiveShaderData)
+											{
+												bSkipDynamicMesh = true;
+											}
+										}
+										if (bSkipDynamicMesh)
+										{
+											continue;
+										}
+					
+										const uint64 DefaultBatchElementMask = ~0ull;
+										PassMeshProcessor.AddMeshBatch(*MeshBatch, DefaultBatchElementMask, PrimitiveSceneProxy);
+									}
+								});
+								}
 						}
-						else
+						else if(!bIsMobilePlatform)	// The SkyAtmosphere full screen pass shader is not compiled on mobile, a sky dome is required.
 						{
+							// TODO: mobile should never get there
 							RDG_EVENT_SCOPE(GraphBuilder, "Capture Sky Raw", CubeFace);
 							FSceneTextureShaderParameters SceneTextures = CreateSceneTextureShaderParameters(GraphBuilder, &SceneRenderer.GetActiveSceneTextures(), SceneRenderer.FeatureLevel, ESceneTextureSetupMode::SceneDepth);
 							SceneRenderer.RenderSkyAtmosphereInternal(GraphBuilder, SceneTextures, SkyRC);
@@ -906,7 +991,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		// ForceImmediateFirstBarrier is required because the RHI resource is used as an SRV outside of RDG prior to this UAV pass. Without
 		// the flag, RDG will split the transition to UAV to the start of the graph, which results in a validation error. With the flag, RDG
 		// will transition to UAV at the start of the pass instead.
-		FRDGBuffer* SkyIrradianceEnvironmentMapRDG = GraphBuilder.RegisterExternalBuffer(SkyIrradianceEnvironmentMap, ERDGBufferFlags::ForceImmediateFirstBarrier);
+		FRDGBuffer* SkyIrradianceEnvironmentMapRDG = GraphBuilder.RegisterExternalBuffer(SkyIrradianceEnvironmentMap, ERDGBufferFlags::ForceImmediateFirstBarrier); // TODO SkyIrradianceEnvironmentMap is nullptr
 		GraphBuilder.UseInternalAccessMode(SkyIrradianceEnvironmentMapRDG);
 
 		TShaderMapRef<FComputeSkyEnvMapDiffuseIrradianceCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));
@@ -929,7 +1014,55 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		const FIntVector NumGroups = FIntVector(1, 1, 1);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ComputeSkyEnvMapDiffuseIrradianceCS"), ComputeShader, PassParameters, NumGroups);
 
+		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
+		if (bIsMobilePlatform)
+		{
+			TSharedPtr<FRHIGPUBufferReadback> NewReadBack = MakeShared<FRHIGPUBufferReadback>(TEXT("MobileSkyLightRealTimeCaptureIrradianceReadBack"));
+			AddEnqueueCopyPass(GraphBuilder, NewReadBack.Get(), SkyIrradianceEnvironmentMapRDG, SkyIrradianceEnvironmentMapRDG->GetSize());
+
+			FScene* Scene = MainView.Family->Scene->GetRenderScene();
+			Scene->MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Enqueue(NewReadBack);
+		}
+
 		ExternalAccessQueue.Add(SkyIrradianceEnvironmentMapRDG, ERHIAccess::SRVMask, ERHIPipeline::All);
+	};
+
+
+	auto Mobile_ReadBackSkyIrradianceEnvironmentMap = [&]()
+	{
+		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
+		if (bIsMobilePlatform)
+		{
+			FScene* Scene = MainView.Family->Scene->GetRenderScene();
+
+			// Add a readback real tiem capture irradiance buffer
+
+			TSharedPtr<FRHIGPUBufferReadback> AvailableReadback;
+			Scene->MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Peek(AvailableReadback);
+			if (AvailableReadback.IsValid() && AvailableReadback->IsReady())
+			{
+				// Update the irradiance as soon as possible
+				Scene->MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Dequeue(AvailableReadback);
+
+				// Access the data and copy to a frame transient buffer for rendering pass.
+				uint64 SizeBytes = AvailableReadback->GetGPUSizeBytes();
+				void* SrcSkyIrradianceEnvironmentMap = AvailableReadback->Lock(SizeBytes);
+				if (SrcSkyIrradianceEnvironmentMap == nullptr)
+				{
+					// Reset to 0 in case this happens...
+					//SkyLight->IrradianceEnvironmentMap.R = TSHVector<3>();
+					//SkyLight->IrradianceEnvironmentMap.G = TSHVector<3>();
+					//SkyLight->IrradianceEnvironmentMap.B = TSHVector<3>();
+					// Keep the last value
+				}
+				else
+				{
+					check(sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap) <= SizeBytes);
+					memcpy(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap, SrcSkyIrradianceEnvironmentMap, sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap));
+				}
+			}
+			// else, we keep the last value
+		}
 	};
 
 	const uint32 LastMipLevel = CubeMipCount - 1;
@@ -990,6 +1123,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 		// 0.015ms
 		RenderCubeFaces_DiffuseIrradiance(ConvolvedSkyRenderTarget[ConvolvedSkyRenderTargetReadyIndex]);
+
+		Mobile_ReadBackSkyIrradianceEnvironmentMap();
 
 		// Reset Scene time slicing state so that it starts from the beginning if/when we get out of non-time-sliced.
 		Capture.State = -1; // Value of -1 indicates this is the first time-sliced iteration.
@@ -1142,6 +1277,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 			// Update the sky irradiance SH buffer.
 			RenderCubeFaces_DiffuseIrradiance(ConvolvedSkyRenderTarget[ConvolvedSkyRenderTargetWorkIndex]);
 		}
+
+		Mobile_ReadBackSkyIrradianceEnvironmentMap();
 
 #if DEBUG_TIME_SLICE
 		}

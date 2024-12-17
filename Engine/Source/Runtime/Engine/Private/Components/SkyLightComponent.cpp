@@ -89,7 +89,7 @@ FAutoConsoleVariableRef CVarSkylightIntensityMultiplier(
 
 static bool FeatureLevelSupportsRealTimeReflectionCapture(FStaticFeatureLevel FeatureLevel)
 {
-	return FeatureLevel > ERHIFeatureLevel::ES3_1;
+	return FeatureLevel >= ERHIFeatureLevel::ES3_1;
 }
 
 void OnChangeSkylightRealTimeReflectionCapture(IConsoleVariable* Var)
