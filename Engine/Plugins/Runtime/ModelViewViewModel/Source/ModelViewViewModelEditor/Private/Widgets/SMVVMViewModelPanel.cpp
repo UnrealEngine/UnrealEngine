@@ -11,6 +11,7 @@
 #include "MVVMEditorSubsystem.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
 #include "ToolMenus.h"
 #include "View/MVVMViewModelContextResolver.h"
 #include "ViewModelFieldDragDropOp.h"
@@ -217,6 +218,9 @@ void SMVVMViewModelPanel::Construct(const FArguments& InArgs, TSharedPtr<FWidget
 		ExtensionAddeddHandle = WidgetBlueprint->OnExtensionAdded.AddSP(this, &SMVVMViewModelPanel::HandleViewUpdated);
 	}
 
+	WidgetBlueprintTransactionHandle = WidgetBlueprintEditor->GetOnWidgetBlueprintTransaction().AddSP(this, &SMVVMViewModelPanel::FillViewModel);
+
+
 	CreateCommandList();
 
 	FToolMenuContext GenerateWidgetContext;
@@ -320,6 +324,14 @@ SMVVMViewModelPanel::~SMVVMViewModelPanel()
 		{
 			// bind to check if the view is enabled
 			CurrentBlueprintView->OnViewModelsUpdated.Remove(ViewModelsUpdatedHandle);
+		}
+	}
+
+	if (WidgetBlueprintTransactionHandle.IsValid())
+	{
+		if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin())
+		{
+			WidgetBlueprintEditor->GetOnWidgetBlueprintTransaction().Remove(WidgetBlueprintTransactionHandle);
 		}
 	}
 }
@@ -677,6 +689,18 @@ void SMVVMViewModelPanel::HandleDeleteViewModel()
 	}
 
 	TArray<UE::PropertyViewer::SPropertyViewer::FSelectedItem> Items = ViewModelTreeView->GetSelectedItems();
+	if (Items.Num() == 0)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveViewModel", "Remove viewmodel"));
+	UMVVMBlueprintView* BpView = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetView(WidgetBP);
+	if (BpView != nullptr)
+	{
+		BpView->Modify();
+	}
+
 	for (UE::PropertyViewer::SPropertyViewer::FSelectedItem& SelectedItem : Items)
 	{
 		if (SelectedItem.bIsContainerSelected)

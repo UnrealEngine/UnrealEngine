@@ -124,6 +124,7 @@ private:
 	TWeakObjectPtr<UMVVMBlueprintView> WeakBlueprintView;
 	FDelegateHandle ViewModelsUpdatedHandle;
 	FDelegateHandle ExtensionAddeddHandle;
+	FDelegateHandle WidgetBlueprintTransactionHandle;
 
 	TStrongObjectPtr<UMVVMBlueprintViewModelContextWrapper> ModelContextWrapper;
 
