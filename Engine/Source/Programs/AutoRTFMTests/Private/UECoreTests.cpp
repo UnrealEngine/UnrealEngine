@@ -1471,6 +1471,38 @@ TEST_CASE("UECore.TransactionallySafeReadScopeLock")
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == InnerResult);
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 	}
+
+	SECTION("TReadScopeLock, destruct, memzero, reconstruct")
+	{
+		FTransactionallySafeRWLock RWLock;
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				{
+					// Read-lock and then unlock
+					UE::TReadScopeLock Lock(RWLock);
+				}
+				RWLock.~FTransactionallySafeRWLock();
+				memset(&RWLock, 0, sizeof(RWLock));
+				new (&RWLock) FTransactionallySafeRWLock();
+			});
+		}
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				{
+					// Read-Lock and then unlock
+					UE::TReadScopeLock Lock(RWLock);
+				}
+				RWLock.~FTransactionallySafeRWLock();
+				memset(&RWLock, 0, sizeof(RWLock));
+				new (&RWLock) FTransactionallySafeRWLock();
+				AutoRTFM::AbortTransaction();
+			});
+		}
+	}
 }
 
 TEST_CASE("UECore.TransactionallySafeRWLockTryWriteLock")
@@ -1692,6 +1724,38 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == InnerResult);
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("TWriteScopeLock, destruct, memzero, reconstruct")
+	{
+		FTransactionallySafeRWLock RWLock;
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				{
+					// Write-lock and then unlock
+					UE::TWriteScopeLock Lock(RWLock);
+				}
+				RWLock.~FTransactionallySafeRWLock();
+				memset(&RWLock, 0, sizeof(RWLock));
+				new (&RWLock) FTransactionallySafeRWLock();
+			});
+		}
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				{
+					// Write-lock and then unlock
+					UE::TWriteScopeLock Lock(RWLock);
+				}
+				RWLock.~FTransactionallySafeRWLock();
+				memset(&RWLock, 0, sizeof(RWLock));
+				new (&RWLock) FTransactionallySafeRWLock();
+				AutoRTFM::AbortTransaction();
+			});
+		}
 	}
 }
 
