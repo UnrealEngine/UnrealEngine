@@ -9,14 +9,14 @@ DECLARE_CYCLE_STAT(TEXT("TickableGameObjects Time"), STAT_TickableGameObjectsTim
 void FTickableObjectBase::FTickableStatics::QueueTickableObjectForAdd(FTickableObjectBase* InTickable)
 {
 	// This only needs to lock the new object queue
-	FScopeLock NewTickableObjectsLock(&NewTickableObjectsCritical);
+	UE::TScopeLock NewTickableObjectsLock(NewTickableObjectsCritical);
 	NewTickableObjects.Add(InTickable, ETickableTickType::NewObject);
 }
 
 void FTickableObjectBase::FTickableStatics::SetTickTypeForTickableObject(FTickableObjectBase* InTickable, ETickableTickType NewTickType)
 {
-	FScopeLock TickableObjectsLock(&TickableObjectsCritical);
-	FScopeLock NewTickableObjectsLock(&NewTickableObjectsCritical);
+	UE::TScopeLock TickableObjectsLock(TickableObjectsCritical);
+	UE::TScopeLock NewTickableObjectsLock(NewTickableObjectsCritical);
 	
 	// Existing entries should never be set to new object
 	check(NewTickType != ETickableTickType::NewObject);
@@ -64,7 +64,7 @@ void FTickableObjectBase::FTickableStatics::StartTicking()
 {
 	check(!bIsTickingObjects);
 
-	FScopeLock NewTickableObjectsLock(&NewTickableObjectsCritical);
+	UE::TScopeLock NewTickableObjectsLock(NewTickableObjectsCritical);
 
 	for (TPair<FTickableObjectBase*, ETickableTickType> Pair : NewTickableObjects)
 	{
@@ -105,7 +105,7 @@ void FTickableObjectBase::FTickableStatics::FinishTicking()
 
 void FTickableObjectBase::SimpleTickObjects(FTickableStatics& Statics, TFunctionRef<void(FTickableObjectBase*)> TickFunc)
 {
-	FScopeLock LockTickableObjects(&Statics.TickableObjectsCritical);
+	UE::TScopeLock LockTickableObjects(Statics.TickableObjectsCritical);
 
 	Statics.StartTicking();
 
@@ -171,7 +171,7 @@ void FTickableGameObject::TickObjects(UWorld* World, const ELevelTick LevelTickT
 
 	{
 		// It's a long lock but it's ok, the only thing we can block here is the GC worker thread that destroys UObjects
-		FScopeLock LockTickableObjects(&Statics.TickableObjectsCritical);
+		UE::TScopeLock LockTickableObjects(Statics.TickableObjectsCritical);
 
 		Statics.StartTicking();
 

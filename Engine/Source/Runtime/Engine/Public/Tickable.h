@@ -10,6 +10,7 @@
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Engine/EngineBaseTypes.h"
 
 /**
@@ -49,13 +50,13 @@ protected:
 	struct FTickableStatics
 	{
 		/** This critical section should be locked during entire tick process */
-		FCriticalSection TickableObjectsCritical;
+		FTransactionallySafeCriticalSection TickableObjectsCritical;
 
 		/** List of objects that are fully ticking */
 		TArray<FTickableObjectBase::FTickableObjectEntry> TickableObjects;
 
 		/** Lock for modifying new list, this is automatically acquired by functions below */
-		FCriticalSection NewTickableObjectsCritical;
+		FTransactionallySafeCriticalSection NewTickableObjectsCritical;
 
 		/** Set of objects that have not yet been queried for tick type */
 		TMap<FTickableObjectBase*, ETickableTickType> NewTickableObjects;
