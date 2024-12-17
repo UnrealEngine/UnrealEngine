@@ -134,6 +134,7 @@ namespace HordeServer.Server
 			{
 				response.ServerUrl = settings.OidcAuthority;
 				response.ClientId = settings.OidcClientId;
+				response.Scopes = settings.OidcApiRequestedScopes;
 			}
 			response.LocalRedirectUrls = settings.OidcLocalRedirectUrls;
 			return response;

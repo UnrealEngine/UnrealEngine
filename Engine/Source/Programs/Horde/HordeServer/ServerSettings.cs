@@ -215,6 +215,11 @@ namespace HordeServer
 		public string[] OidcClaimHordePerforceUserMapping { get; set; } = [];
 		
 		/// <summary>
+		/// API scopes to request when acquiring OIDC access tokens
+		/// </summary>
+		public string[] OidcApiRequestedScopes { get; set; } = [];
+		
+		/// <summary>
 		/// Add common scopes and mappings to above OIDC config fields
 		/// Provided as a workaround since .NET config will only *merge* array entries when combining multiple config sources.
 		/// Due to this unwanted behavior, having hard-coded defaults makes such fields unchangeable.
@@ -236,6 +241,7 @@ namespace HordeServer
 			IReadOnlyList<string> defaultScopes = ["profile", "email", "openid"];
 			IReadOnlyList<string> defaultMappings = ["preferred_username", "email"];
 			IReadOnlyList<string> defaultEmailMapping = ["email"];
+			IReadOnlyList<string> defaultApiScopes = ["offline_access", "openid"];
 			
 			if (OidcAddDefaultScopesAndMappings)
 			{
@@ -244,6 +250,7 @@ namespace HordeServer
 				OidcClaimEmailMapping = OidcClaimEmailMapping.Concat(defaultEmailMapping).ToArray();
 				OidcClaimHordeUserMapping = OidcClaimHordeUserMapping.Concat(defaultMappings).ToArray();
 				OidcClaimHordePerforceUserMapping = OidcClaimHordePerforceUserMapping.Concat(defaultMappings).ToArray();
+				OidcApiRequestedScopes = OidcApiRequestedScopes.Concat(defaultApiScopes).ToArray();
 			}
 		}
 

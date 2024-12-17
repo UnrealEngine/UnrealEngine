@@ -129,6 +129,11 @@ namespace EpicGames.Horde.Server
 		/// Optional redirect url provided to OIDC login for external tools (typically to a local server)
 		/// </summary>
 		public string[]? LocalRedirectUrls { get; set; }
+
+		/// <summary>
+		/// Optional OIDC scopes for authorizing API requests from external tools
+		/// </summary>
+		public string[]? Scopes { get; set; }
 	}
 
 	/// <summary>

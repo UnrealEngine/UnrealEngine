@@ -449,6 +449,10 @@ namespace EpicGames.Horde
 			values[$"Providers:{oidcProvider}:ServerUri"] = authConfig.ServerUrl;
 			values[$"Providers:{oidcProvider}:ClientId"] = authConfig.ClientId;
 			values[$"Providers:{oidcProvider}:RedirectUri"] = localRedirectUrl;
+			if (authConfig.Scopes is { Length: > 0 })
+			{
+				values[$"Providers:{oidcProvider}:Scopes"] = String.Join(" ", authConfig.Scopes);
+			}
 
 			ConfigurationBuilder builder = new();
 			builder.AddInMemoryCollection(values);

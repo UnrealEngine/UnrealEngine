@@ -2,10 +2,8 @@
 
 using EpicGames.OIDC;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -114,6 +112,10 @@ namespace OidcToken
 						values[$"{nameof(OidcTokenOptions.Providers)}:{hordeAuthConfig.ProfileName}:{nameof(ProviderInfo.ServerUri)}"] = hordeAuthConfig.ServerUrl;
 						values[$"{nameof(OidcTokenOptions.Providers)}:{hordeAuthConfig.ProfileName}:{nameof(ProviderInfo.ClientId)}"] = hordeAuthConfig.ClientId;
 						values[$"{nameof(OidcTokenOptions.Providers)}:{hordeAuthConfig.ProfileName}:{nameof(ProviderInfo.RedirectUri)}"] = hordeAuthConfig.LocalRedirectUrls![0];
+						if (hordeAuthConfig.Scopes is { Length: > 0 })
+						{
+							values[$"{nameof(OidcTokenOptions.Providers)}:{hordeAuthConfig.ProfileName}:{nameof(ProviderInfo.Scopes)}"] = String.Join(" ", hordeAuthConfig.Scopes);
+						}
 						serviceConfig = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 					}
 					else
@@ -152,6 +154,7 @@ namespace OidcToken
 			public string ServerUrl { get; set; } = null!;
 			public string ClientId { get; set; } = null!;
 			public List<string> LocalRedirectUrls { get; set; } = new List<string>();
+			public string[]? Scopes { get; set; }
 
 			public bool IsAnonymous() => Method.Equals("Anonymous", StringComparison.OrdinalIgnoreCase);
 		}
