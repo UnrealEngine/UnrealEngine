@@ -3254,9 +3254,9 @@ struct TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
 		if (MarkStack.TryMarkNonNull(InCell) && bTrackHistory)
 		{
 			Verse::FAbstractVisitor::FReferrerContext* VisitorContext = GetContext();
-			if (VisitorContext != nullptr && VisitorContext->GetReferrer().IsCell())
+			if (VisitorContext != nullptr && VisitorContext->GetReferrer().IsVerseCell())
 			{
-				const Verse::VCell* Referencer = VisitorContext->GetReferrer().AsCell();
+				const Verse::VCell* Referencer = VisitorContext->GetReferrer().AsVerseCell();
 				GetContextHistoryReferences(Context, FReferenceToken(Referencer), 0).Add(FGCDirectReference(InCell, FName(ElementName)));
 			}
 		}
@@ -3266,7 +3266,7 @@ struct TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
 	{
 		UE::GC::GDetailedStats.IncreaseObjectRefStats(InObject);
 		Verse::FAbstractVisitor::FReferrerContext* VisitorContext = GetContext();
-		const Verse::VCell* Referencer = VisitorContext != nullptr && VisitorContext->GetReferrer().IsCell() ? VisitorContext->GetReferrer().AsCell() : nullptr;
+		const Verse::VCell* Referencer = VisitorContext != nullptr && VisitorContext->GetReferrer().IsVerseCell() ? VisitorContext->GetReferrer().AsVerseCell() : nullptr;
 		if (ValidateReference(InObject, PermanentPool, FReferenceToken(Referencer), FMemberId(0)))
 		{
 			FReferenceMetadata Metadata(GUObjectArray.ObjectToIndex(InObject));
@@ -3482,7 +3482,7 @@ public:
 			{
 				using VisitorType = TVerseDebugReachabilityVisitor<Options>;
 				VisitorType Visitor(Context, bTrackHistory, PermanentPool, MarkStack);
-				typename VisitorType::FReferrerContext VisitorContext(Visitor, typename VisitorType::FReferrerToken(ReferencingObject));
+				typename VisitorType::FReferrerContext VisitorContext(Visitor, FReferenceToken(ReferencingObject));
 				while (Verse::VCell* LocalCell = MarkStack.Pop())
 				{
 					LocalCell->VisitReferences(Visitor);

@@ -544,7 +544,7 @@ struct FVCellSerializeContextBatchBuilder : FAbstractVisitor
 			return;
 		}
 
-		VCell* Source = GetContext()->GetReferrer().AsCell();
+		VCell* Source = GetContext()->GetReferrer().AsVerseCell();
 		Stack.Emplace(Source, Target, 0, 0);
 	}
 

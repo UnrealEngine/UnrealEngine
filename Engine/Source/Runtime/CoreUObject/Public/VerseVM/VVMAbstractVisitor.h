@@ -6,6 +6,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "UObject/ReferenceToken.h"
 #include "VVMCell.h"
 #include "VVMValue.h"
 #include "VVMWriteBarrier.h"
@@ -21,41 +22,18 @@ struct COREUOBJECT_API FAbstractVisitor
 
 	static constexpr bool bIsAbstractVisitor = true;
 
-	enum class EReferrerType
-	{
-		Cell,
-		UObject,
-	};
-
-	// The referrer token represents the cell or object that is currently being visited
-	struct FReferrerToken
-	{
-		FReferrerToken(VCell* Cell);
-		FReferrerToken(UObject* Object);
-
-		EReferrerType GetType() const;
-		bool IsCell() const;
-		VCell* AsCell() const;
-		bool IsUObject() const;
-		UObject* AsUObject() const;
-
-	private:
-		static constexpr uint64 EncodingBits = 0b1;
-		uint64 EncodedBits{0};
-	};
-
 	// A stack based context to maintain the chain of referrers
 	struct FReferrerContext
 	{
-		FReferrerContext(FAbstractVisitor& InVisitor, FReferrerToken InReferrer);
+		FReferrerContext(FAbstractVisitor& InVisitor, FReferenceToken InReferrer);
 		~FReferrerContext();
 
-		FReferrerToken GetReferrer() const { return Referrer; }
+		FReferenceToken GetReferrer() const { return Referrer; }
 		FReferrerContext* GetPrevious() const { return Previous; }
 
 	private:
 		FAbstractVisitor& Visitor;
-		FReferrerToken Referrer;
+		FReferenceToken Referrer;
 		FReferrerContext* Previous;
 	};
 

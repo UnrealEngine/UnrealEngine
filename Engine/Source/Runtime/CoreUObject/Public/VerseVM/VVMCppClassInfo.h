@@ -7,6 +7,7 @@
 #include "Containers/StringFwd.h"
 #include "HAL/Platform.h"
 #include "Templates/Function.h"
+#include "UObject/ReferenceToken.h"
 #include "VerseVM/VVMOpResult.h"
 #include <type_traits>
 
@@ -74,7 +75,7 @@ public:                                                                         
 			This->StaticCast<CellType>().VisitInheritedAndNonInheritedReferences(Visitor);                                                                                         \
 		},                                                                                                                                                                         \
 		[](::Verse::VCell* This, ::Verse::FAbstractVisitor& Visitor) -> void {                                                                                                     \
-			::Verse::FAbstractVisitor::FReferrerContext Context(Visitor, This);                                                                                                    \
+			::Verse::FAbstractVisitor::FReferrerContext Context(Visitor, FReferenceToken(This));                                                                                   \
 			This->StaticCast<CellType>().VisitInheritedAndNonInheritedReferences(Visitor);                                                                                         \
 		},                                                                                                                                                                         \
 		[](::Verse::VCell* This) -> void {                                                                                                                                         \
