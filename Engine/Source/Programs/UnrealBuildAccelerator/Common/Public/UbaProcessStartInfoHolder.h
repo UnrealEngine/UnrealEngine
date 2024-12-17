@@ -127,5 +127,7 @@ namespace uba
 		TString logFileStr;
 		TString breadcrumbsStr;
 		float weight = 1.0f;
+
+		bool InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd);
 	};
 }

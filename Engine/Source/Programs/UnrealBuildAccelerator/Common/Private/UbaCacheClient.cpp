@@ -1060,20 +1060,13 @@ namespace uba
 
 	bool CacheClient::FetchCasTable(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
 	{
-		auto hasEnoughData = [&bucket, requiredCasTableOffset](u32 tableSize)
-			{
-				u32 neededSize = requiredCasTableOffset + 4;
-				if (neededSize > tableSize)
-					return false;
-				BinaryReader r(bucket.serverCasKeyTable.GetMemory(), requiredCasTableOffset, tableSize);
-				u8 bytesNeeded = Get7BitEncodedCount(r.Read7BitEncoded());
-				neededSize = requiredCasTableOffset + bytesNeeded + sizeof(CasKey);
-				return neededSize <= tableSize;
-			};
-
-		if (hasEnoughData(bucket.availableCasKeyTableSize))
+		if (HasEnoughData(bucket, requiredCasTableOffset, bucket.availableCasKeyTableSize))
 			return true;
+		return FetchCasTable2(bucket, stats, requiredCasTableOffset);
+	}
 
+	bool CacheClient::FetchCasTable2(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
+	{
 		TimerScope ts2(stats.fetchCasTable);
 
 		StackBinaryReader<SendMaxSize> reader;
@@ -1084,7 +1077,7 @@ namespace uba
 			while (true)
 			{
 				u32 tableSize = bucket.serverCasKeyTable.GetSize();
-				if (hasEnoughData(tableSize))
+				if (HasEnoughData(bucket, requiredCasTableOffset, tableSize))
 				{
 					if (!messageSent)
 						return true;
@@ -1126,6 +1119,17 @@ namespace uba
 
 		bucket.availableCasKeyTableSize = bucket.serverCasKeyTable.GetSize();
 		return true;
+	}
+
+	bool CacheClient::HasEnoughData(Bucket& bucket, u32 requiredCasTableOffset, u32 tableSize)
+	{
+		u32 neededSize = requiredCasTableOffset + 4;
+		if (neededSize > tableSize)
+			return false;
+		BinaryReader r(bucket.serverCasKeyTable.GetMemory(), requiredCasTableOffset, tableSize);
+		u8 bytesNeeded = Get7BitEncodedCount(r.Read7BitEncoded());
+		neededSize = requiredCasTableOffset + bytesNeeded + sizeof(CasKey);
+		return neededSize <= tableSize;
 	}
 
 	bool CacheClient::ReportUsedEntry(Vector<ProcessLogLine>& outLogLines, bool ownedLogLines, Bucket& bucket, const CasKey& cmdKey, u32 entryId)

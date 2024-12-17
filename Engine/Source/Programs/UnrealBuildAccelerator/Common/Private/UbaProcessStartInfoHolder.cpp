@@ -12,7 +12,6 @@ namespace uba
 			return false;
 
 		const tchar* argsBegin = argumentsStr.c_str();
-		const tchar* argsEnd = argsBegin + argumentsStr.size();
 
 		// Check if application is repeated as first argument, in that case consume it
 		const tchar* firstArgBegin = argsBegin;
@@ -26,6 +25,17 @@ namespace uba
 			firstArgEnd = TStrchr(firstArgBegin, ' ');
 		if (!firstArgEnd)
 			return false;
+		return InternalExpand(firstArgBegin, firstArgEnd);
+	#endif
+	}
+
+	bool ProcessStartInfoHolder::InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd)
+	{
+		// Separate function to hide away large stack object
+	#if PLATFORM_WINDOWS
+		const tchar* argsBegin = argumentsStr.c_str();
+		const tchar* argsEnd = argsBegin + argumentsStr.size();
+
 		StringBuffer<32*1024> commands;
 		commands.Append(firstArgBegin, firstArgEnd - firstArgBegin);
 		if (commands.Contains(application))
