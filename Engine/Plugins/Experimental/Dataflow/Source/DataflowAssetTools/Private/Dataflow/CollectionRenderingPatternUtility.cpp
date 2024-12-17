@@ -102,12 +102,13 @@ namespace UE::Dataflow
 					MaterialIDAttrib->SetValue(TriangleID, FacadeMaterialID[TriangleID] - StartMaterials);
 				}
 
-				const int32 NumUVLayers = UVs[0].Num();
+				const int32 NumUVLayers = Remapping.Num() > 0 ? UVs[Remapping[0]].Num() : 0;
 
 				if (NumUVLayers > 0)
 				{
-					for (const TArray<FVector2f>& VertexUVs : UVs)
+					for (int32 VertexIndex = StartVertices; VertexIndex < LastVertexIndex; ++VertexIndex)
 					{
+						const TArray<FVector2f>& VertexUVs = UVs[VertexIndex];
 						check(NumUVLayers == VertexUVs.Num());
 					}
 

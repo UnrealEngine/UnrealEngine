@@ -4,6 +4,7 @@
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Modules/ModuleManager.h"
 #include "MeshResizing/BaseBodyDataflowNodes.h"
+#include "MeshResizing/MeshWarpNode.h"
 
 namespace UE::MeshResizing
 {
@@ -21,6 +22,8 @@ namespace UE::MeshResizing
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("MeshResizing", FColorScheme::NodeHeader, FColorScheme::NodeBody);
 
 			RegisterBaseBodyDataflowNodes();
+
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshWarpNode);
 		}
 
 	}  // End namespace Private
