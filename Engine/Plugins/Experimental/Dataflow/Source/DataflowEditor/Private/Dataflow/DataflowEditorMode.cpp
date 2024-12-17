@@ -22,7 +22,7 @@
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
-#include "Dataflow/DataflowSNode.h"
+#include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Dataflow/DataflowToolTarget.h"
 #include "Dataflow/DataflowToolRegistry.h"
 #include "EditorModeManager.h"
