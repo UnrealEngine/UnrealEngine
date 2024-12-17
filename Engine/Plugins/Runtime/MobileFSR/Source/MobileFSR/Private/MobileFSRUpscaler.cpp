@@ -431,7 +431,7 @@ FScreenPassTexture AddCASPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 	return MoveTemp(OutputTexture);
 }
 
-DECLARE_GPU_STAT(MobileFSRUpscaler)
+DECLARE_GPU_STAT(MobileFSRUpscaler);
 
 FMobileFSRUpscaler::FMobileFSRUpscaler(bool bInIsEASUPass) : bIsEASUPass(bInIsEASUPass)
 {
