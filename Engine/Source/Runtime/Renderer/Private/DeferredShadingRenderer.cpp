@@ -766,7 +766,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 	if (ShaderBindingMode != ERayTracingShaderBindingMode::Disabled)
 	{
 		// Path tracer doesn't support persistent SBT yet because it doesn't use the shader binding layout yet
-		ERayTracingShaderBindingTableLifetime SBTLifetime = bIsPathTracing ? ERayTracingShaderBindingTableLifetime::Transient : ERayTracingShaderBindingTableLifetime::Persistent;
+		ERayTracingShaderBindingTableLifetime SBTLifetime = ERayTracingShaderBindingTableLifetime::Persistent;
 		const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 		Scene->RayTracingSBT.CheckPersistentRHI(
 			GraphBuilder.RHICmdList,

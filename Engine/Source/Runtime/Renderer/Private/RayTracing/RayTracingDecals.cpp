@@ -213,6 +213,11 @@ public:
 		return ERayTracingPayloadType::Decals;
 	}
 
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
+
 	void GetShaderBindings(
 		const FScene* Scene,
 		ERHIFeatureLevel::Type FeatureLevel,
@@ -323,6 +328,11 @@ public:
 	{
 		return ERayTracingPayloadType::Decals;
 	}
+
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
 };
 
 using FRayTracingDecalMaterialCHS = TRayTracingDecalMaterial<false>;
@@ -358,6 +368,11 @@ class FDefaultOpaqueMeshDecalHitGroup : public FGlobalShader
 		return ERayTracingPayloadType::Decals;
 	}
 
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
+
 	using FParameters = FEmptyShaderParameters;
 };
 
@@ -376,6 +391,11 @@ class FDefaultHiddenMeshDecalHitGroup : public FGlobalShader
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
 		return ERayTracingPayloadType::Decals;
+	}
+
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
 	}
 
 	using FParameters = FEmptyShaderParameters;

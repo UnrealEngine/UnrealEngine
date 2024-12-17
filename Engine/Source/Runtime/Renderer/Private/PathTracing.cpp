@@ -1214,6 +1214,11 @@ class FPathTracingRG : public FGlobalShader
 	{
 		return ERayTracingPayloadType::PathTracingMaterial | ERayTracingPayloadType::Decals;
 	}
+			
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RadianceTexture)
@@ -1304,6 +1309,11 @@ class FPathTracingDebugRG : public FGlobalShader
 	{
 		return ERayTracingPayloadType::PathTracingMaterial | ERayTracingPayloadType::Decals;
 	}
+		
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
@@ -1321,6 +1331,9 @@ class FPathTracingDebugRG : public FGlobalShader
 	
 		// scene decals
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
+
+		// scene uniform buffer
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 
 		// Skylight
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingSkylight, SkylightParameters)
@@ -1366,6 +1379,11 @@ class FPathTracingInitExtinctionCoefficientRG : public FGlobalShader
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
 		return ERayTracingPayloadType::PathTracingMaterial;
+	}
+			
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1627,6 +1645,11 @@ public:
 		// The simplest solution is probably to remove FDecalShaderPayload and use the PT payload everywhere
 		return ERayTracingPayloadType::Decals;
 	}
+			
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
 
 	void GetShaderBindings(
 		const FScene* Scene,
@@ -1828,6 +1851,11 @@ public:
 			return ERayTracingPayloadType::PathTracingMaterial;
 		}
 	}
+			
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
 };
 
 using FPathTracingDefaultMS  = TPathTracingDefaultMS<false>;
@@ -1948,6 +1976,11 @@ public:
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
 		return ERayTracingPayloadType::PathTracingMaterial;
+	}
+			
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
 	}
 };
 
@@ -2165,6 +2198,11 @@ public:
 			return ERayTracingPayloadType::PathTracingMaterial;
 		}
 	}
+			
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
 };
 
 
@@ -2224,6 +2262,11 @@ class TPathTracingDefaultHitGroup : public FGlobalShader
 		{
 			return ERayTracingPayloadType::PathTracingMaterial;
 		}
+	}
+			
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
 	}
 
 	using FParameters = FEmptyShaderParameters;
@@ -3040,6 +3083,13 @@ void PreparePathTracingRTPSO()
 				Initializer.SetMissShaderTable(MissShaderTable);
 				Initializer.SetHitGroupTable(HitGroupTable);
 				Initializer.MaxPayloadSizeInBytes = RayGenShaderTable[0]->RayTracingPayloadSize;
+
+				const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(GMaxRHIShaderPlatform);
+				if (ShaderBindingLayout)
+				{
+					Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
+				}
+
 				FRayTracingPipelineState* PipelineState = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
 				NumValidPermutations++;
 			}
@@ -3180,6 +3230,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		);
 
 		PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
+		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 
 		TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap);
 		ClearUnusedGraphResources(RayGenShader, PassParameters);
@@ -3191,6 +3242,9 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
+				
+				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), RHICmdList);
+
 				RHICmdList.RayTraceDispatch(
 					View.RayTracingMaterialPipeline,
 					RayGenShader.GetRayTracingShader(),
@@ -3354,6 +3408,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
+
+				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), RHICmdList);
 
 				RHICmdList.RayTraceDispatch(
 					View.RayTracingMaterialPipeline,
@@ -3932,6 +3988,9 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 								{
 									FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 									SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);
+									
+									TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, PassParameters->Scene->GetRHI(), RHICmdList);
+
 									if (bUseIndirectDispatch && PassParameters->FirstBounce > 0)
 									{
 										PassParameters->PathTracingIndirectArgs->MarkResourceAsUsed();
