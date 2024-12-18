@@ -18,6 +18,9 @@
 #include "Misc/DataValidation.h"
 #endif // WITH_EDITOR
 
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/Character.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsDrivenSwimmingMode)
 
 #define LOCTEXT_NAMESPACE "PhysicsDrivenSwimmingMode"
@@ -49,6 +52,40 @@ EDataValidationResult UPhysicsDrivenSwimmingMode::IsDataValid(FDataValidationCon
 	return Result;
 }
 #endif // WITH_EDITOR
+
+void UPhysicsDrivenSwimmingMode::SetTargetHeightOverride(float InTargetHeight)
+{
+	TargetHeightOverride = InTargetHeight;
+	TargetHeight = InTargetHeight;
+}
+
+void UPhysicsDrivenSwimmingMode::ClearTargetHeightOverride()
+{
+	TargetHeightOverride.Reset();
+	
+	if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
+	{
+		TargetHeight = -CharacterOwner->GetMesh()->GetRelativeLocation().Z;
+	}
+	else
+	{
+		TargetHeight = GetDefault<UPhysicsDrivenSwimmingMode>(GetClass())->TargetHeight;
+	}
+}
+
+void UPhysicsDrivenSwimmingMode::OnRegistered(const FName ModeName)
+{
+	Super::OnRegistered(ModeName);
+
+	if (TargetHeightOverride.IsSet())
+	{
+		TargetHeight = TargetHeightOverride.GetValue();
+	}
+	else if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
+	{
+		TargetHeight = -CharacterOwner->GetMesh()->GetRelativeLocation().Z;
+	}
+}
 
 void UPhysicsDrivenSwimmingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {

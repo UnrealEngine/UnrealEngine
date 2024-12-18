@@ -16,6 +16,8 @@
 #include "Misc/DataValidation.h"
 #endif // WITH_EDITOR
 
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/Character.h"
 #include "MoveLibrary/MovementUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsDrivenFallingMode)
@@ -49,6 +51,40 @@ EDataValidationResult UPhysicsDrivenFallingMode::IsDataValid(FDataValidationCont
 	return Result;
 }
 #endif // WITH_EDITOR
+
+void UPhysicsDrivenFallingMode::SetTargetHeightOverride(float InTargetHeight)
+{
+	TargetHeightOverride = InTargetHeight;
+	TargetHeight = InTargetHeight;
+}
+
+void UPhysicsDrivenFallingMode::ClearTargetHeightOverride()
+{
+	TargetHeightOverride.Reset();
+	 
+	if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
+	{
+		TargetHeight = -CharacterOwner->GetMesh()->GetRelativeLocation().Z;
+	}
+	else
+	{
+		TargetHeight = GetDefault<UPhysicsDrivenFallingMode>(GetClass())->TargetHeight;
+	}
+}
+
+void UPhysicsDrivenFallingMode::OnRegistered(const FName ModeName)
+{
+	Super::OnRegistered(ModeName);
+
+	if (TargetHeightOverride.IsSet())
+	{
+		TargetHeight = TargetHeightOverride.GetValue();
+	}
+	else if (const ACharacter* CharacterOwner = GetTypedOuter<ACharacter>())
+	{
+		TargetHeight = -CharacterOwner->GetMesh()->GetRelativeLocation().Z;
+	}
+}
 
 void UPhysicsDrivenFallingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {

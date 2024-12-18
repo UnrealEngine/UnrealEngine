@@ -39,7 +39,7 @@ protected:
 		if (T* MovementMode = MoverComp->FindMode_Mutable<T>())
 		{
 			const float ColliderOffset = -MoverComp->GetPrimaryVisualComponent()->GetRelativeLocation().Z - OldHalfHeight;
-			MovementMode->TargetHeight = NewHalfHeight + ColliderOffset;
+			MovementMode->SetTargetHeightOverride(NewHalfHeight + ColliderOffset);
 		}
 	}
 };
