@@ -246,6 +246,7 @@ static void PreInit()
 
 	// Unexpected memory validation errors should be full assertions.
 	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);
+	AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(false);
 
 	// Ensure GCachedScalabilityCVars.bInitialized is set (required by some mesh components)
 	FTaskTagScope::SwapTag(ETaskTag::EGameThread);

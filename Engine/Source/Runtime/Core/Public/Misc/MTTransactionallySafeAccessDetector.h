@@ -31,44 +31,8 @@
 // this means we correctly handle that case.
 struct FRWTransactionallySafeAccessDetectorDefinition
 {
-	// Always open because the constructor arguments will create the underlying state.
-	UE_AUTORTFM_ALWAYS_OPEN FRWTransactionallySafeAccessDetectorDefinition() : State(MakeShared<FState>())
+	FRWTransactionallySafeAccessDetectorDefinition() : State(MakeShared<FState>())
 	{
-		if (AutoRTFM::IsTransactional())
-		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
-				{
-					AutoRTFM::PushOnAbortHandler(this, [this]
-						{
-							this->~FRWTransactionallySafeAccessDetectorDefinition();
-						});
-				});
-
-			ensure(AutoRTFM::EContextStatus::OnTrack == Status);
-		}
-	}
-
-	~FRWTransactionallySafeAccessDetectorDefinition()
-	{
-		if (AutoRTFM::IsTransactional())
-		{
-			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
-				{
-					AutoRTFM::PopOnAbortHandler(this);
-
-					// We explicitly copy the state here for the case that `this` was stack
-					// allocated and has already died before the on-commit is hit.
-					AutoRTFM::OnCommit([State = this->State]
-						{
-							ensure((0 == State->ReadLockCount) && (0 == State->WriteLockCount));
-						});
-				});
-
-			ensure(AutoRTFM::EContextStatus::OnTrack == Status);
-		}
-
-		// As the State was constructed in the open, it must be released in the open.
-		AutoRTFM::Open([&] { State = nullptr; });
 	}
 
 	// All the definitions in here are private because we do not want arbitrary code
@@ -228,6 +192,18 @@ private:
 		unsigned ReadLockCount = 0;
 
 		unsigned WriteLockCount = 0;
+		
+		// Constructor is always open because FRWAccessDetector is not transactionally safe.
+		UE_AUTORTFM_ALWAYS_OPEN
+		FState() = default;
+		
+		// Destructor is always open because FRWAccessDetector is not transactionally safe.
+		UE_AUTORTFM_ALWAYS_OPEN
+		~FState()
+		{
+			ensure(0 == ReadLockCount);
+			ensure(0 == WriteLockCount);
+		}
 	};
 
 	UE_AUTORTFM_NOAUTORTFM static void ReleaseAccess(TSharedPtr<FState> State)

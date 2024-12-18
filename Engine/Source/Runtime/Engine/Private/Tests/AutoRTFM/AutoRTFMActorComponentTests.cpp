@@ -411,7 +411,6 @@ AUTORTFM_ACTOR_COMPONENT_TEST(USkeletalMeshComponent)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 }
 
-
 // Test aborting a call to AAutoRTFMTestActor::CreateComponentFromTemplate().
 // See: SOL-7002
 AUTORTFM_ACTOR_COMPONENT_TEST(CreateComponentFromTemplate)
@@ -495,20 +494,20 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WorldBlockTillLevelStreamingCompleted)
 	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
 }
 
-AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructObject)
+AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActor)
 {
 	FName Name = TEXT("MyObjectToBeReplaced");
 	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
-	AActor* Old = NewObject<AActor>(Outer, Name);
+	AAutoRTFMTestActor* Old = NewObject<AAutoRTFMTestActor>(Outer, Name);
 	TestTrueExpr(0 == Old->ActorCategory);
 	Old->ActorCategory = 123;
 
-	AActor* New = nullptr;
+	AAutoRTFMTestActor* New = nullptr;
 
 	AutoRTFM::Testing::Abort([&]
 		{
 			// Reconstruct the object by using the same name, then immediately abort.
-			New = NewObject<AActor>(Outer, Name);
+			New = NewObject<AAutoRTFMTestActor>(Outer, Name);
 			AutoRTFM::AbortTransaction();
 		});
 

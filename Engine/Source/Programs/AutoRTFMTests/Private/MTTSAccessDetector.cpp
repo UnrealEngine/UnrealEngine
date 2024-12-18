@@ -2,7 +2,7 @@
 
 #include "Catch2Includes.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
-#include <AutoRTFM/AutoRTFM.h>
+#include <AutoRTFM/AutoRTFMTesting.h>
 #include <atomic>
 #include <thread>
 
@@ -904,6 +904,70 @@ TEST_CASE("MTTransactionallySafeAccessDetector")
 				AutoRTFM::AbortTransaction();
 			});
 		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("UE_MT_SCOPED_READ_ACCESS, destruct, memzero, reconstruct")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				{
+					// Read-lock and then unlock
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				Detector.~FRWTransactionallySafeAccessDetector();
+				memset(&Detector, 0, sizeof(Detector));
+				new (&Detector) FRWTransactionallySafeAccessDetector();
+			});
+		}
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				{
+					// Read-lock and then unlock
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				Detector.~FRWTransactionallySafeAccessDetector();
+				memset(&Detector, 0, sizeof(Detector));
+				new (&Detector) FRWTransactionallySafeAccessDetector();
+				AutoRTFM::AbortTransaction();
+			});
+		}
+	}
+
+	SECTION("UE_MT_SCOPED_WRITE_ACCESS, destruct, memzero, reconstruct")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				{
+					// Write-lock and then unlock
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				Detector.~FRWTransactionallySafeAccessDetector();
+				memset(&Detector, 0, sizeof(Detector));
+				new (&Detector) FRWTransactionallySafeAccessDetector();
+			});
+		}
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				{
+					// Write-lock and then unlock
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				Detector.~FRWTransactionallySafeAccessDetector();
+				memset(&Detector, 0, sizeof(Detector));
+				new (&Detector) FRWTransactionallySafeAccessDetector();
+				AutoRTFM::AbortTransaction();
+			});
+		}
 	}
 }
 

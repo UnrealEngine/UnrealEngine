@@ -1168,6 +1168,38 @@ TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 
 		REQUIRE(42 == Lambda());
 	}
+
+	SECTION("TScopeLock, destruct, memzero, reconstruct")
+	{
+		FTransactionallySafeCriticalSection CriticalSection;
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				{
+					// Lock and then unlock
+					UE::TScopeLock Lock(CriticalSection);
+				}
+				CriticalSection.~FTransactionallySafeCriticalSection();
+				memset(&CriticalSection, 0, sizeof(CriticalSection));
+				new (&CriticalSection) FTransactionallySafeCriticalSection();
+			});
+		}
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				{
+					// Lock and then unlock
+					UE::TScopeLock Lock(CriticalSection);
+				}
+				CriticalSection.~FTransactionallySafeCriticalSection();
+				memset(&CriticalSection, 0, sizeof(CriticalSection));
+				new (&CriticalSection) FTransactionallySafeCriticalSection();
+				AutoRTFM::AbortTransaction();
+			});
+		}
+	}
 }
 
 TEST_CASE("UECore.TransactionallySafeRWScopeLock")
