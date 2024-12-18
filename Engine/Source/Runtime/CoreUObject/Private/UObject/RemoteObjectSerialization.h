@@ -54,8 +54,22 @@ namespace UE::RemoteObject::Serialization
 		const FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter) const;
 	};
 
+	/**
+	* Serializes an object and its subobject (or if the object is a default subobject, its parent and the parent's subobjects)
+	* @param Object Object to be serialized
+	* @param OutObjects All objects that have been serialized (Object and its subobjects and/or parent)
+	* @return Remote object data representing the serialized objects
+	*/
 	FRemoteObjectData* SerializeObjectData(UObject* Object, TSet<UObject*>& OutObjects);
-	void DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<UObject*>& OutReceivedObjects);
+
+	/**
+	* Deserializes remote object data
+	* @param ObjectData to be deserialized
+	* @param OutReceivedObjects All deserialized objects
+	* @return Index of an object in OutReceivedObjects that was the main object the migration request was triggered for 
+	* (usually 0 but if a migration requests a default subobject then its parent is also migrated and the return value will be > 0)
+	*/
+	int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<UObject*>& OutReceivedObjects);
 
 } // namespace UE::RemoveObject::Serialization
 
