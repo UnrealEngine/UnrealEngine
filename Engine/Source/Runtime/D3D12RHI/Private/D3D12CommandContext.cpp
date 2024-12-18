@@ -812,6 +812,7 @@ void FD3D12DynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRH
 			if (EnumHasAnyFlags(TransitionInfo.AccessAfter, ERHIAccess::SRVGraphics))
 			{
 				Data->bAsyncToAllPipelines = true;
+				Data->bCrossPipeline = false;
 				break;
 			}
 		}
