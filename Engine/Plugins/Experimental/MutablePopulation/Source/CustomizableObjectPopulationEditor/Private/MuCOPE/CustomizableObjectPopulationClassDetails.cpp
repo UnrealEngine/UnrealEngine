@@ -935,7 +935,7 @@ void SPopulationClassConstraint::FillConstraintTypesOptions()
 
 TArray<EPopulationConstraintType> SPopulationClassConstraint::GetConstrinatTypes()
 {
-	switch (PopulationClass->CustomizableObject->GetParameterType(ParameterIndex))
+	switch (PopulationClass->CustomizableObject->GetPrivate()->GetParameterType(ParameterIndex))
 	{
 	case EMutableParameterType::None:
 		break;
@@ -1134,7 +1134,7 @@ void SPopulationClassConstraint::BuildDiscreteWidget()
 	//];
 	
 	// Filling combobox options
-	if (ParameterIndex > -1 && PopulationClass->CustomizableObject->GetIntParameterNumOptions(ParameterIndex) > 0)
+	if (ParameterIndex > -1 && PopulationClass->CustomizableObject->GetPrivate()->GetEnumParameterNumValues(ParameterIndex) > 0)
 	{
 		ParameterOptions.Empty();
 
@@ -1162,9 +1162,9 @@ void SPopulationClassConstraint::BuildDiscreteWidget()
 			]
 		];
 
-		for (int i = 0; i < PopulationClass->CustomizableObject->GetIntParameterNumOptions(ParameterIndex); ++i)
+		for (int i = 0; i < PopulationClass->CustomizableObject->GetPrivate()->GetEnumParameterNumValues(ParameterIndex); ++i)
 		{
-			FString ParameterOption = PopulationClass->CustomizableObject->GetIntParameterAvailableOption(ParameterIndex, i);
+			FString ParameterOption = PopulationClass->CustomizableObject->GetPrivate()->GetIntParameterAvailableOption(ParameterIndex, i);
 
 			ParameterOptions.Add(MakeShareable(new FString(ParameterOption)));
 			if (ParameterOption == PopulationClass->Characteristics[CharactericticIndex].Constraints[ConstraintIndex].DiscreteValue)

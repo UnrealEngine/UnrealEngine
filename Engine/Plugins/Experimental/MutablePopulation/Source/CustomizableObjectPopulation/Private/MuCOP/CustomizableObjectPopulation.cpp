@@ -539,8 +539,8 @@ void CompileIntSamplers(
 		// If the parameter is block listed
 		const bool bIsBlocklisted = IsAnyTagInList(ParamTags, PopulationClass->Blocklist);
 
-		const int32 ParamIndex = PopulationClass->CustomizableObject->FindParameter(IntParamName);
-		const int32 NumOptions = PopulationClass->CustomizableObject->GetIntParameterNumOptions(ParamIndex);
+		const int32 ParamIndex = PopulationClass->CustomizableObject->GetPrivate()->FindParameter(IntParamName);
+		const int32 NumOptions = PopulationClass->CustomizableObject->GetPrivate()->GetEnumParameterNumValues(ParamIndex);
 
 		TArray<FString> Options;
 		TArray<TArray<FString>> OptionTags;
@@ -551,7 +551,7 @@ void CompileIntSamplers(
 		// Gather information about options, name and tags.
 		for (int32 I = 0; I < NumOptions; ++I)
 		{
-			FString OptionName = PopulationClass->CustomizableObject->GetIntParameterAvailableOption(ParamIndex, I);
+			FString OptionName = PopulationClass->CustomizableObject->GetPrivate()->GetIntParameterAvailableOption(ParamIndex, I);
 			Options[I] = OptionName;
 
 			if (ParamTagsFound)
@@ -674,7 +674,7 @@ FCustomizableObjectPopulationClassGenerator CompilePopulationClass(UCustomizable
 
 	for (int32 I = 0; I < NumParameters; ++I)
 	{
-		const EMutableParameterType ParamType = ClassObject->GetParameterType(I);
+		const EMutableParameterType ParamType = ClassObject->GetPrivate()->GetParameterType(I);
 
 		switch (ParamType)
 		{

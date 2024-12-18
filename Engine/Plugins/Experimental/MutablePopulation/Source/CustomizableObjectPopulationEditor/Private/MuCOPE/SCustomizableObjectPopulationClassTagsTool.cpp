@@ -440,12 +440,12 @@ void SCustomizableObjectPopulationClassTagsTool::GenerateParameterOptionsManager
 		{
 			if (SelectedParameter == PopulationClass->CustomizableObject->GetParameterName(i))
 			{
-				if (PopulationClass->CustomizableObject->GetIntParameterNumOptions(i) > 0)
+				if (PopulationClass->CustomizableObject->GetPrivate()->GetEnumParameterNumValues(i) > 0)
 				{
-					for (int32 j = 0; j < PopulationClass->CustomizableObject->GetIntParameterNumOptions(i); ++j)
+					for (int32 j = 0; j < PopulationClass->CustomizableObject->GetPrivate()->GetEnumParameterNumValues(i); ++j)
 					{
 						TSharedPtr<SHorizontalBox> VerticalWidget = SNew(SHorizontalBox);
-						FString ParameterOptionName = PopulationClass->CustomizableObject->GetIntParameterAvailableOption(i, j);
+						FString ParameterOptionName = PopulationClass->CustomizableObject->GetPrivate()->GetIntParameterAvailableOption(i, j);
 
 						VerticalWidget->AddSlot()
 						.AutoWidth()
