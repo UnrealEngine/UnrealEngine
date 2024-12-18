@@ -4,6 +4,7 @@
 #include "MoverTypes.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "MoverLog.h"
+#include "UObject/ObjectKey.h"
 
 #define LOCTEXT_NAMESPACE "MoverData"
 
@@ -34,29 +35,34 @@ FMoverDataStructBase::FMoverDataStructBase()
 FMoverDataStructBase* FMoverDataStructBase::Clone() const
 {
 	// If child classes don't override this, collections will not work
-	checkf(false, TEXT("FMoverDataStructBase::Clone() being called erroneously. This should always be overridden in derived types!"));
+	checkf(false, TEXT("%hs is being called erroneously on [%s]. This must be overridden in derived types!"), __FUNCTION__, *GetScriptStruct()->GetName());
 	return nullptr;
 }
 
 UScriptStruct* FMoverDataStructBase::GetScriptStruct() const
 {
-	checkf(false, TEXT("FMoverDataStructBase::GetScriptStruct() being called erroneously. This should always be overridden in derived types!"));
+	checkf(false, TEXT("%hs is being called erroneously. This must be overridden in derived types!"), __FUNCTION__);
 	return FMoverDataStructBase::StaticStruct();
 }
 
-
 bool FMoverDataStructBase::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
 {
-	checkf(false, TEXT("FMoverDataStructBase::ShouldReconcile being called erroneously. This should always be overridden in derived types that comprise STATE data (sync/aux)!"));
+	checkf(false, TEXT("%hs is being called erroneously on [%s]. This must be overridden in derived types that comprise STATE data (sync/aux) "
+					"or INPUT data for use with physics-based movement"), __FUNCTION__, *GetScriptStruct()->GetName());
 	return false;
 }
 
 void FMoverDataStructBase::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
 {
-	checkf(false, TEXT("FMoverDataStructBase::Interpolate being called erroneously. This should always be overridden in derived types that comprise STATE data (sync/aux)!"));
+	checkf(false, TEXT("%hs is being called erroneously on [%s]. This must be overridden in derived types that comprise STATE data (sync/aux) "
+					"or INPUT data for use with physics-based movement"), __FUNCTION__, *GetScriptStruct()->GetName());
 }
 
-
+void FMoverDataStructBase::Merge(const FMoverDataStructBase& From)
+{
+	checkf(false, TEXT("%hs is being called erroneously on [%s]. This must be overridden in derived types that comprise INPUT data for use with physics-based movement"),
+		__FUNCTION__, *GetScriptStruct()->GetName());
+}
 
 
 FMoverDataCollection::FMoverDataCollection()
@@ -164,21 +170,48 @@ bool FMoverDataCollection::ShouldReconcile(const FMoverDataCollection& Other) co
 
 void FMoverDataCollection::Interpolate(const FMoverDataCollection& From, const FMoverDataCollection& To, float Pct)
 {
+	TSet<TObjectKey<UScriptStruct>> InterpolatedTypes;
+	
 	// Piece-wise interpolation of matching data blocks
-	for (int32 i = 0; i < From.DataArray.Num(); ++i)
+	for (const TSharedPtr<FMoverDataStructBase>& FromElement : From.DataArray)
 	{
-		const FMoverDataStructBase* FromElement = From.DataArray[i].Get();
-		
+		InterpolatedTypes.Add(FromElement->GetScriptStruct());
 		if (const FMoverDataStructBase* ToElement = To.FindDataByType(FromElement->GetScriptStruct()))
 		{
 			FMoverDataStructBase* InterpElement = FindOrAddDataByType(FromElement->GetScriptStruct());
 			InterpElement->Interpolate(*FromElement, *ToElement, Pct);
 		}
+		else
+		{
+			// If only present in From, add the block directly to this collection
+			AddOrOverwriteData(FromElement);
+		}
 	}
 
-	// TODO: What if From or To have any block types that are unique to them?
+	// Add any types present only in To as well
+	for (const TSharedPtr<FMoverDataStructBase>& ToElement : To.DataArray)
+	{
+		if (!InterpolatedTypes.Contains(ToElement->GetScriptStruct()))
+		{
+			AddOrOverwriteData(ToElement);
+		}
+	}
+}
 
-
+void FMoverDataCollection::Merge(const FMoverDataCollection& From)
+{
+	for (const TSharedPtr<FMoverDataStructBase>& FromElement : From.DataArray)
+	{
+		if (FMoverDataStructBase* ExistingElement = FindDataByType(FromElement->GetScriptStruct()))
+		{
+			ExistingElement->Merge(*FromElement);
+		}
+		else
+		{
+			// If only present in the previous block, copy it into this block
+			AddOrOverwriteData(FromElement);
+		}
+	}
 }
 
 

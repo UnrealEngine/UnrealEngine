@@ -141,16 +141,26 @@ struct MOVER_API FMoverDataStructBase
 	/** If derived classes hold any object references, override this function and add them to the collector. */
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) {}
 
-	/** Checks if the contained data is equal, within reason. MUST be override by types that compose STATE data (sync or aux). 
-	 *   AuthorityState is guaranteed to be the same concrete type as 'this'.
+	/**
+	 * Checks if the contained data is equal, within reason.
+	 * AuthorityState is guaranteed to be the same concrete type as 'this'.
+	 * Override for: All types that compose STATE data (sync or aux) and types that compose INPUT data for physics-based movement
 	 */
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const;
 
-	/** Interpolates contained data between a starting and ending block. MUST be override by types that compose STATE data (sync or aux). 
+	/**
+	 * Interpolates contained data between a starting and ending block.
 	 * From and To are guaranteed to be the same concrete type as 'this'.
+	 * Override for: All types that compose STATE data (sync or aux) and types that compose INPUT data for physics-based movement  
 	 */
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct);
 
+	/**
+	 * Merges contained data from a previous frame with that of the current frame. For more information, see the comments on FNetworkPhysicsData::MergeData.
+	 * From is guaranteed to be the same concrete type as 'this'.
+	 * Override for: Types that compose INPUT data for physics-based movement
+	 */
+	virtual void Merge(const FMoverDataStructBase& From);
 };
 
 template<>
@@ -197,6 +207,9 @@ struct MOVER_API FMoverDataCollection
 	/** Make this collection a piece-wise interpolation between 2 collections */
 	void Interpolate(const FMoverDataCollection& From, const FMoverDataCollection& To, float Pct);
 
+	/** Merge a previous frame's collection with this collection */
+	void Merge(const FMoverDataCollection& From);
+	
 	/** Exposes references to GC system */
 	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 
