@@ -5,9 +5,8 @@
 #include "IPCGAttributeAccessorTpl.h"
 
 #include "Metadata/PCGMetadata.h"
-
-template <typename T> class FPCGMetadataAttribute;
-
+#include "Metadata/PCGMetadataAttributeTpl.h"
+#include "Metadata/PCGMetadataLayer.h"
 
 /**
 * Templated accessor class for attributes. Will wrap around a typed attribute.
@@ -21,21 +20,31 @@ public:
 	using Super = IPCGAttributeAccessorT<FPCGAttributeAccessor<T>>;
 
 	// Can't write if metadata is null
-	FPCGAttributeAccessor(FPCGMetadataAttribute<T>* InAttribute, UPCGMetadata* InMetadata, bool bForceReadOnly = false)
-		: Super(/*bInReadOnly=*/ InMetadata == nullptr || bForceReadOnly)
+	FPCGAttributeAccessor(FPCGMetadataAttribute<T>* InAttribute, FPCGMetadataLayer* InMetadataLayer, bool bForceReadOnly = false)
+		: Super(/*bInReadOnly=*/ InMetadataLayer == nullptr || bForceReadOnly)
 		, Attribute(InAttribute)
-		, Metadata(InMetadata)
+		, MetadataLayer(InMetadataLayer)
 	{
-		check(InAttribute);
+		check(InAttribute && (!InMetadataLayer || InAttribute->GetMetadataLayer() == InMetadataLayer));
 	}
 
-	FPCGAttributeAccessor(const FPCGMetadataAttribute<T>* InAttribute, const UPCGMetadata* InMetadata, bool bForceReadOnly = false)
+	FPCGAttributeAccessor(const FPCGMetadataAttribute<T>* InAttribute, const FPCGMetadataLayer* InMetadataLayer, bool bForceReadOnly = false)
 		: Super(/*bInReadOnly=*/ true)
 		, Attribute(const_cast<FPCGMetadataAttribute<T>*>(InAttribute))
-		, Metadata(const_cast<UPCGMetadata*>(InMetadata))
+		, MetadataLayer(const_cast<FPCGMetadataLayer*>(InMetadataLayer))
 	{
-		check(InAttribute);
+		check(InAttribute && (!InMetadataLayer || InAttribute->GetMetadataLayer() == InMetadataLayer));
 	}
+
+	UE_DEPRECATED(5.6, "Use the FPCGMetadataLayer version")
+	FPCGAttributeAccessor(FPCGMetadataAttribute<T>* InAttribute, UPCGMetadata* InMetadata, bool bForceReadOnly = false)
+		: FPCGAttributeAccessor(InAttribute, InMetadata->GetDefaultMetadataLayer(), bForceReadOnly)
+	{}
+
+	UE_DEPRECATED(5.6, "Use the FPCGMetadataLayer version")
+	FPCGAttributeAccessor(FPCGMetadataAttribute<T>* InAttribute, const UPCGMetadata* InMetadata, bool bForceReadOnly = false)
+		: FPCGAttributeAccessor(InAttribute, InMetadata->GetConstDefaultMetadataLayer(), bForceReadOnly)
+	{}
 
 	bool GetRangeImpl(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys) const
 	{
@@ -131,7 +140,7 @@ public:
 		for (int EntryIndex = 0; EntryIndex < EntryKeysView.Num(); ++EntryIndex)
 		{
 			PCGMetadataEntryKey& EntryKey = *EntryKeysView[EntryIndex];
-			if (EntryKey == PCGInvalidEntryKey || (EntryKey < Metadata->GetItemKeyCountForParent() && !bCanReuseEntryKeys))
+			if (EntryKey == PCGInvalidEntryKey || (EntryKey < MetadataLayer->GetItemKeyCountForParent() && !bCanReuseEntryKeys))
 			{
 				EntriesToSet.Add(&EntryKey);
 			}
@@ -140,7 +149,7 @@ public:
 		if (!EntriesToSet.IsEmpty())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::Prepare::AddEntriesInPlace);
-			Metadata->AddEntriesInPlace(EntriesToSet);
+			MetadataLayer->AddEntriesInPlace(EntriesToSet);
 		}
 
 		if (bPreallocateValues && ensure(!bWasPrepared))
@@ -168,6 +177,6 @@ public:
 
 private:
 	FPCGMetadataAttribute<T>* Attribute = nullptr;
-	UPCGMetadata* Metadata = nullptr;
+	FPCGMetadataLayer* MetadataLayer = nullptr;
 	bool bWasPrepared = false;
 };

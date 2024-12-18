@@ -80,6 +80,9 @@ struct FPCGCustomVersion
 		// Attributes and tags can now contain spaces and will no longer be parsed by spaces.
 		AttributesAndTagsCanContainSpaces = 23,
 
+		// MultiLevelMetadata
+		MultiLevelMetadata = 24,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

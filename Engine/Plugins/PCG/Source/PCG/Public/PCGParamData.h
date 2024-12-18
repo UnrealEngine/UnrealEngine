@@ -29,11 +29,8 @@ public:
 	virtual UPCGParamData* DuplicateData(FPCGContext* Context, bool bInitializeMetadata = true) const override;
 	// ~End UPCGData interface
 
-	UFUNCTION(BlueprintCallable, Category = Metadata)
-	virtual const UPCGMetadata* ConstMetadata() const override{ return Metadata; }
-
-	UFUNCTION(BlueprintCallable, Category = Metadata)
-	virtual UPCGMetadata* MutableMetadata() override { return Metadata; }
+	virtual FPCGMetadataLayerID GetDefaultMetadataLayerID() const override { return PCGMetadataLayerID::Elements; }
+	virtual TArray<FPCGMetadataLayerID> GetAllSupportedMetadataLayerIDs() const override { return {PCGMetadataLayerID::Data, PCGMetadataLayerID::Elements}; }
 
 	/** Returns the entry for the given name */
 	UFUNCTION(BlueprintCallable, Category = Params)
@@ -59,10 +56,6 @@ public:
 	UPCGParamData* FilterParamsByKey(int64 InKey) const { return FilterParamsByKey(nullptr, InKey); }
 
 	UPCGParamData* FilterParamsByKey(FPCGContext* Context, int64 InKey) const;
-
-	// Not accessible through blueprint to make sure the constness is preserved
-	UPROPERTY(VisibleAnywhere, Category = Metadata)
-	TObjectPtr<UPCGMetadata> Metadata = nullptr;
 
 protected:
 	UPROPERTY()

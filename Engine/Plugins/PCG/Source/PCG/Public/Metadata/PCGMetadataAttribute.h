@@ -6,6 +6,7 @@
 
 #include "UObject/ObjectPtr.h" // IWYU pragma: keep
 
+class FPCGMetadataLayer;
 class UPCGMetadata;
 
 namespace PCGMetadataAttributeConstants
@@ -20,9 +21,16 @@ class PCG_API FPCGMetadataAttributeBase
 {
 public:
 	FPCGMetadataAttributeBase() = default;
+	FPCGMetadataAttributeBase(FPCGMetadataLayer* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
+
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
 	FPCGMetadataAttributeBase(UPCGMetadata* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
 
 	virtual ~FPCGMetadataAttributeBase() = default;
+	
+	virtual void Serialize(FPCGMetadataLayer* InMetadata, FArchive& InArchive);
+
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
 	virtual void Serialize(UPCGMetadata* InMetadata, FArchive& InArchive);
 
 	/** Unparents current attribute by flattening the values, entries, etc. */
@@ -32,11 +40,17 @@ public:
 
 	/** Remove all entries, values and parenting. */
 	virtual void Reset() = 0;
-
-	const UPCGMetadata* GetMetadata() const { return Metadata; }
+	
+	const UPCGMetadata* GetMetadata() const;
+	const FPCGMetadataLayer* GetMetadataLayer() const { return Metadata; }
+	
 	int16 GetTypeId() const { return TypeId; }
 
+	virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataLayer* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const = 0;
+
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
 	virtual FPCGMetadataAttributeBase* Copy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const = 0;
+	
 	virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 Type) const = 0;
 
 	virtual PCGMetadataValueKey GetValueKeyOffsetForChild() const = 0;
@@ -102,7 +116,7 @@ protected:
 	TMap<PCGMetadataEntryKey, PCGMetadataValueKey> EntryToValueKeyMap;
 	mutable FRWLock EntryMapLock;
 
-	TObjectPtr<UPCGMetadata> Metadata = nullptr;
+	FPCGMetadataLayer* Metadata = nullptr;
 	const FPCGMetadataAttributeBase* Parent = nullptr;
 	int16 TypeId = 0;
 	bool bAllowsInterpolation = false;

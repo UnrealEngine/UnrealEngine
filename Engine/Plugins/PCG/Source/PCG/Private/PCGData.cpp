@@ -82,9 +82,9 @@ void UPCGData::PostEditImport()
 
 void UPCGData::Flatten()
 {
-	if (UPCGMetadata* Metadata = MutableMetadata())
+	if (UPCGMetadata* ThisMetadata = MutableMetadata())
 	{
-		Metadata->FlattenImpl();
+		ThisMetadata->FlattenImpl();
 	}
 }
 

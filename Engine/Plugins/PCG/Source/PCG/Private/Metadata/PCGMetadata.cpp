@@ -3,73 +3,300 @@
 #include "Metadata/PCGMetadata.h"
 
 #include "PCGContext.h"
+#include "PCGCustomVersion.h"
 #include "PCGData.h"
 #include "PCGPoint.h"
-#include "Elements/Metadata/PCGMetadataElementCommon.h"
-#include "Helpers/PCGPropertyHelpers.h"
-#include "Metadata/PCGAttributePropertySelector.h"
-#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
-#include "Algo/AnyOf.h"
 #include "Algo/Transform.h"
-#include "Async/ParallelFor.h"
 #include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadata)
+
+////////////////////////////
+// UPCGMetadata
+////////////////////////////
+
+template <typename Func, typename ...Args>
+decltype(auto) UPCGMetadata::WithMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs)
+{
+	if (FPCGMetadataLayer* FoundMetadataLayer = GetMetadataLayer(InMetadataLayerID))
+	{
+		return Invoke(InFunc, *FoundMetadataLayer, std::forward<Args>(InArgs)...);
+	}
+	else
+	{
+		UE_LOG(LogPCG, Error, TEXT("Failed to find MetadataLayer with id %s"), *InMetadataLayerID.DebugName.ToString());
+		
+		using ReturnType = std::invoke_result_t<Func, FPCGMetadataLayer&, Args...>;
+		if constexpr (!std::is_same_v<ReturnType, void>)
+		{
+			return ReturnType{};
+		}
+	}
+}
+
+template <typename Func>
+decltype(auto) UPCGMetadata::WithMetadataLayer_Lambda(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc)
+{
+	if (FPCGMetadataLayer* FoundMetadataLayer = GetMetadataLayer(InMetadataLayerID))
+	{
+		return InFunc(FoundMetadataLayer);
+	}
+	else
+	{
+		UE_LOG(LogPCG, Error, TEXT("Failed to find layer with id %s"), *InMetadataLayerID.DebugName.ToString());
+		
+		using ReturnType = std::invoke_result_t<Func, FPCGMetadataLayer*>;
+		if constexpr (!std::is_same_v<ReturnType, void>)
+		{
+			return ReturnType{};
+		}
+	}
+}
+
+template <typename Func, typename ...Args>
+decltype(auto) UPCGMetadata::WithConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs) const
+{
+	if (const FPCGMetadataLayer* FoundMetadataLayer = GetConstMetadataLayer(InMetadataLayerID))
+	{
+		return Invoke(InFunc, *FoundMetadataLayer, std::forward<Args>(InArgs)...);
+	}
+	else
+	{
+		UE_LOG(LogPCG, Error, TEXT("Failed to find layer with id %s"), *InMetadataLayerID.DebugName.ToString());
+		
+		using ReturnType = typename std::invoke_result_t<Func, FPCGMetadataLayer&, Args...>;
+		if constexpr (!std::is_same_v<ReturnType, void>)
+		{
+			return ReturnType{};
+		}
+	}
+}
+
+template <typename Func>
+void UPCGMetadata::ForEachValidUniqueConstMetadataLayer(Func InFunc) const
+{
+	auto Apply = [this, &InFunc](const FPCGMetadataLayerID& LayerID)
+	{
+		if (LayerID == DefaultLayer && !LayerID.IsDefault())
+		{
+			return;
+		}
+		
+		const FPCGMetadataLayer* CurrentMetadataLayer = MetadataLayers[LayerID].Get();
+		if (!CurrentMetadataLayer)
+		{
+			return;
+		}
+		
+		InFunc(LayerID, *CurrentMetadataLayer);
+	};
+
+	// Always check the default first
+	Apply(PCGMetadataLayerID::Default);
+	
+	for (const auto& It : MetadataLayers)
+	{
+		if (It.Key.IsDefault())
+		{
+			continue;
+		}
+
+		Apply(It.Key);
+	}
+}
+
+template <typename Func>
+void UPCGMetadata::ForEachValidUniqueMetadataLayer(Func InFunc)
+{	
+	auto Apply = [this, &InFunc](const FPCGMetadataLayerID& LayerID)
+	{
+		if (LayerID == DefaultLayer && !LayerID.IsDefault())
+		{
+			return;
+		}
+		
+		FPCGMetadataLayer* CurrentMetadataLayer = MetadataLayers[LayerID].Get();
+		if (!CurrentMetadataLayer)
+		{
+			return;
+		}
+		
+		InFunc(LayerID, *CurrentMetadataLayer);
+	};
+	
+	// Always check the default first
+	Apply(PCGMetadataLayerID::Default);
+	
+	for (const auto& It : MetadataLayers)
+	{
+		if (It.Key.IsDefault())
+		{
+			continue;
+		}
+
+		Apply(It.Key);
+	}
+}
+
+FPCGMetadataLayer* UPCGMetadata::GetMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID)
+{
+	return FindOrCreateMetadataLayer(InMetadataLayerID);
+}
+
+const FPCGMetadataLayer* UPCGMetadata::GetConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID) const
+{
+	const TSharedPtr<FPCGMetadataLayer>* FoundMetadataLayer = MetadataLayers.Find(InMetadataLayerID);
+	return FoundMetadataLayer ? FoundMetadataLayer->Get() : nullptr;
+}
+
+FPCGMetadataLayer* UPCGMetadata::FindOrCreateMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID)
+{
+	TSharedPtr<FPCGMetadataLayer>* FoundMetadataLayer = MetadataLayers.Find(InMetadataLayerID);
+	if(!ensure(FoundMetadataLayer))
+	{
+		return nullptr;
+	}
+
+	if (!FoundMetadataLayer->IsValid())
+	{
+		UE::TScopeLock<UE::FSpinLock> Lock(MetadataLayersSpinLock);
+		
+		FoundMetadataLayer = MetadataLayers.Find(InMetadataLayerID);
+		if (!FoundMetadataLayer->IsValid())
+		{
+			CreateMetadataLayer_Unsafe(InMetadataLayerID);
+		}
+		
+	}
+
+	return FoundMetadataLayer->Get();
+}
+
+FPCGMetadataLayer* UPCGMetadata::CreateMetadataLayer_Unsafe(const FPCGMetadataLayerID& InMetadataLayerID)
+{
+	check(MetadataLayers.Contains(InMetadataLayerID) && !MetadataLayers[InMetadataLayerID].IsValid());
+	if (!InMetadataLayerID.IsDefault() && InMetadataLayerID == DefaultLayer)
+	{
+		// Nothing to do
+	}
+	else if (!MetadataLayers[InMetadataLayerID].IsValid())
+	{
+		MetadataLayers[InMetadataLayerID] = MakeShared<FPCGMetadataLayer>(this, InMetadataLayerID);
+	}
+	
+	return MetadataLayers[InMetadataLayerID].Get();
+}
+
+UPCGMetadata::UPCGMetadata(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// Always initialize the default level
+	SetupLayer(PCGMetadataLayerID::Default, /*bIsDefault=*/true);
+	CreateMetadataLayer_Unsafe(PCGMetadataLayerID::Default);
+}
+
+void UPCGMetadata::SetupLayer(FPCGMetadataLayerID LayerID, bool bIsDefault)
+{
+	check(!MetadataLayers.Contains(LayerID));
+	if (bIsDefault && !LayerID.IsDefault())
+	{
+		check(MetadataLayers.Contains(PCGMetadataLayerID::Default) && MetadataLayers[PCGMetadataLayerID::Default].IsValid());
+		// If the default level is not Default, we need to change it
+		if (!DefaultLayer.IsDefault())
+		{
+			check(MetadataLayers.Contains(DefaultLayer) && MetadataLayers[DefaultLayer] == MetadataLayers[PCGMetadataLayerID::Default]);
+			MetadataLayers[DefaultLayer].Reset();
+		}
+		
+		DefaultLayer = LayerID;
+		// Map the default layer to the DefaultID layer and update layer to the not-default layerID.
+		MetadataLayers.Emplace(LayerID, MetadataLayers[PCGMetadataLayerID::Default])->LayerID = LayerID;
+	}
+	else
+	{
+		MetadataLayers.Emplace(LayerID);
+	}
+}
+
+void UPCGMetadata::SetupLayersFromPCGDataType(const TSubclassOf<UPCGData>& PCGDataType)
+{
+	const UPCGData* CDO = *PCGDataType ? CastChecked<const UPCGData>(PCGDataType->GetDefaultObject()) : nullptr;
+	if (CDO)
+	{
+		SetupLayersFromOtherMetadataIfNeeded(CDO->ConstMetadata());
+	}
+}
 
 void UPCGMetadata::Serialize(FArchive& InArchive)
 {
 	Super::Serialize(InArchive);
 
-	int32 NumAttributes = (InArchive.IsLoading() ? 0 : Attributes.Num());
-	// We need to keep track of the max attribute Id, since it won't necessary be equal to the number of attributes + 1.
-	int64 MaxAttributeId = -1;
+	InArchive.UsingCustomVersion(FPCGCustomVersion::GUID);
 
-	InArchive << NumAttributes;
-
+	TArray<FPCGMetadataLayerID> LayerIDs;
+	
 	if (InArchive.IsLoading())
 	{
-		for (int32 AttributeIndex = 0; AttributeIndex < NumAttributes; ++AttributeIndex)
+		if (InArchive.CustomVer(FPCGCustomVersion::GUID) < FPCGCustomVersion::MultiLevelMetadata)
 		{
-			FName AttributeName = NAME_None;
-			InArchive << AttributeName;
+			const UPCGData* Outer = Cast<const UPCGData>(GetOuter());
+			FPCGMetadataLayer* DefaultMetadataLayer = GetDefaultMetadataLayer();
+			check(DefaultMetadataLayer);
+			DefaultMetadataLayer->Serialize(InArchive);
+		}
+		else
+		{
+			FPCGMetadataLayerID ArchiveDefaultLevel;
+			InArchive << ArchiveDefaultLevel;
 
-			int32 AttributeTypeId = 0;
-			InArchive << AttributeTypeId;
-
-			FPCGMetadataAttributeBase* SerializedAttribute = PCGMetadataAttribute::AllocateEmptyAttributeFromType(static_cast<int16>(AttributeTypeId));
-			if (ensure(SerializedAttribute))
+			if (ArchiveDefaultLevel != DefaultLayer)
 			{
-				SerializedAttribute->Name = AttributeName;
-				SerializedAttribute->Serialize(this, InArchive);
-				Attributes.Add(AttributeName, SerializedAttribute);
-				MaxAttributeId = FMath::Max(SerializedAttribute->AttributeId, MaxAttributeId);
+				UE_LOG(LogPCG, Warning, TEXT("Mismatch between default metadata levels while loading. "
+								 "You should make sure to update the serialized metadata with the new default. "
+								 "Serialized level: %s ; Current level: %s"),
+								 *ArchiveDefaultLevel.DebugName.ToString(), *DefaultLayer.DebugName.ToString());
+			}
+			
+			InArchive << LayerIDs;
+			
+			for (const FPCGMetadataLayerID& LayerID : LayerIDs)
+			{
+				bool bIsValid = false;
+				InArchive << bIsValid;
+				
+				// If the layer is the default layer, nothing to do.
+				if (!LayerID.IsDefault())
+				{
+					FPCGMetadataLayer* NewMetadataLayer = FindOrCreateMetadataLayer(LayerID);
+					check(NewMetadataLayer);
+					if (bIsValid)
+					{
+						NewMetadataLayer->Serialize(InArchive);
+					}
+				}
 			}
 		}
 	}
 	else
 	{
-		for (auto& AttributePair : Attributes)
+		MetadataLayers.GetKeys(LayerIDs);
+		// Sort the layers to always serialize in the same order.
+		LayerIDs.Sort();
+
+		InArchive << DefaultLayer;
+		InArchive << LayerIDs;
+		for (const FPCGMetadataLayerID& LayerID : LayerIDs)
 		{
-			InArchive << AttributePair.Key;
-			
-			int32 AttributeTypeId = AttributePair.Value->GetTypeId();
-			InArchive << AttributeTypeId;
+			bool bIsValid = MetadataLayers[LayerID].IsValid();
+			InArchive << bIsValid;
 
-			AttributePair.Value->Serialize(this, InArchive);
+			// Don't serialize the default level
+			if (bIsValid &&  !LayerID.IsDefault())
+			{
+				MetadataLayers[LayerID]->Serialize(InArchive);
+			}
 		}
-	}
-
-	InArchive << ParentKeys;
-
-	// Finally, initialize non-serialized members
-	if (InArchive.IsLoading())
-	{
-		// The next attribute id need to be bigger than the max attribute id of all attributes (or we could have collisions).
-		// Therefore by construction, it should never be less than the number of attributes (but can be greater).
-		NextAttributeId = MaxAttributeId + 1;
-		check(NextAttributeId >= Attributes.Num());
-		ItemKeyOffset = (Parent ? Parent->GetItemCountForChild() : 0);
 	}
 }
 
@@ -77,71 +304,21 @@ void UPCGMetadata::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 {
 	const UPCGData* Data = Cast<UPCGData>(GetOuter());
 	check(Data);
+	
+	TArray<FPCGMetadataLayerID> LayerIDs;
+	MetadataLayers.GetKeys(LayerIDs);
+	LayerIDs.Sort();
 
-	// Sort attributes so we have a consistent processing path
-	TArray<FName> AttributeNames;
-
+	for (const FPCGMetadataLayerID& LayerID : LayerIDs)
 	{
-		AttributeLock.ReadLock();
-		AttributeNames.Reserve(Attributes.Num());
+		bool bIsValid = MetadataLayers[LayerID].IsValid();
+		Ar << bIsValid;
 
-		for (const TPair<FName, FPCGMetadataAttributeBase*>& Attribute : Attributes)
+		if (bIsValid)
 		{
-			AttributeNames.Add(Attribute.Key);
+			MetadataLayers[LayerID]->AddToCrc(Ar, Data, bFullDataCrc);
 		}
-		AttributeLock.ReadUnlock();
-
-		Algo::Sort(AttributeNames, [this](const FName& A, const FName& B) { return A.LexicalLess(B); });
 	}
-
-	// Add attributes to CRC
-	for (FName AttributeName : AttributeNames)
-	{
-		Ar << AttributeName;
-
-		FPCGAttributePropertyInputSelector InputSource;
-		InputSource.SetAttributeName(AttributeName);
-
-		TUniquePtr<const IPCGAttributeAccessor> InputAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Data, InputSource);
-		TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(Data, InputSource);
-
-		auto Callback = [&InputAccessor, &InputKeys, &Ar](auto&& Dummy)
-		{
-			using AttributeType = std::decay_t<decltype(Dummy)>;
-			TArray<AttributeType> Values;
-			if constexpr (std::is_trivially_copyable_v<AttributeType>)
-			{
-				Values.SetNumUninitialized(InputKeys->GetNum());
-			}
-			else
-			{
-				Values.SetNum(InputKeys->GetNum());
-			}
-			
-			InputAccessor->GetRange<AttributeType>(Values, 0, *InputKeys);
-
-			for (AttributeType& Value : Values)
-			{
-				// Add value to Crc
-				PCG::Private::Serialize(Ar, Value);
-			}
-		};
-
-		PCGMetadataAttribute::CallbackWithRightType(InputAccessor->GetUnderlyingType(), Callback);
-	}
-}
-
-void UPCGMetadata::BeginDestroy()
-{
-	FWriteScopeLock ScopeLock(AttributeLock);
-	for (TPair<FName, FPCGMetadataAttributeBase*>& AttributeEntry : Attributes)
-	{
-		delete AttributeEntry.Value;
-		AttributeEntry.Value = nullptr;
-	}
-	Attributes.Reset();
-
-	Super::BeginDestroy();
 }
 
 void UPCGMetadata::Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent)
@@ -154,20 +331,30 @@ void UPCGMetadata::Initialize(const UPCGMetadata* InParent, bool bAddAttributesF
 
 void UPCGMetadata::InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
 {
-	if (Parent || Attributes.Num() != 0)
+	return InitializeWithAttributeFilter(InParent, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, InMatchOperator);
+}
+
+void UPCGMetadata::InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+{
+	if (Parent)
 	{
-		// Already initialized; note that while that might be construed as a warning, there are legit cases where this is correct
+		// Already initialized; note that while that might be constructed as a warning, there are legit cases where this is correct
 		return;
 	}
 
-	Parent = ((InParent != this) ? InParent : nullptr);
-	ItemKeyOffset = Parent ? Parent->GetItemCountForChild() : 0;
-
-	// If we have been given an include list which is empty, then don't bother adding any attributes
-	const bool bSkipAddingAttributesFromParent = (InFilterMode == EPCGMetadataFilterMode::IncludeAttributes) && (InFilteredAttributes.Num() == 0);
-	if (!bSkipAddingAttributesFromParent)
+	if (InParent != this && InParent)
 	{
-		AddAttributesFiltered(InParent, InFilteredAttributes, InFilterMode, InMatchOperator);
+		SetupLayersFromOtherMetadataIfNeeded(InParent);
+		Parent = InParent;
+		
+		TMap<FPCGMetadataLayerID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByLayer(InFilteredAttributes);
+		
+		InParent->ForEachValidUniqueConstMetadataLayer([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
+		{
+			TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(LayerID);
+			FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
+			CurrentMetadataLayer->InitializeWithAttributeFilter(&OtherMetadataLayer, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator);
+		});
 	}
 }
 
@@ -178,146 +365,70 @@ void UPCGMetadata::InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const 
 
 void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
 {
+	InitializeAsCopyWithAttributeFilter(InMetadataToCopy, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, EntriesToCopy);
+}
+
+void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
+{
 	if (!InMetadataToCopy)
 	{
 		return;
 	}
-
+	
 	check(InMetadataToCopy);
-	if (Parent || Attributes.Num() != 0)
+	
+	if (Parent)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Metadata has already been initialized or already contains attributes"));
+		UE_LOG(LogPCG, Error, TEXT("Metadata has already been initialized."));
 		return;
 	}
 
-	const bool bSkipAttributesInFilterList = (InFilterMode == EPCGMetadataFilterMode::ExcludeAttributes);
-
-	// If we have a partial copy, it will flatten the metadata, so we don't need a parent.
-	// Otherwise, we keep the parent hierarchy.
-	const bool bPartialCopy = EntriesToCopy && EntriesToCopy->Num() <= InMetadataToCopy->GetItemCountForChild();
-	TArray<PCGMetadataEntryKey> NewEntryKeys;
-	TArray<PCGMetadataValueKey> NewValueKeys;
-	if (bPartialCopy)
+	SetupLayersFromOtherMetadataIfNeeded(InMetadataToCopy);
+		
+	TMap<FPCGMetadataLayerID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByLayer(InFilteredAttributes);
+	InMetadataToCopy->ForEachValidUniqueConstMetadataLayer([this, &FilteredAttributeSplit, InFilterMode, &EntriesToCopy](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
 	{
-		const int32 Count = EntriesToCopy->Num();
-		NewEntryKeys.SetNumUninitialized(Count);
-		NewValueKeys.SetNumUninitialized(Count);
-		ParentKeys.SetNumUninitialized(Count);
-		for (int32 j = 0; j < Count; ++j)
-		{
-			NewEntryKeys[j] = PCGMetadataEntryKey(j);
-			ParentKeys[j] = -1;
-		}
-
-		ItemKeyOffset = 0;
-	}
-	else
-	{
-		ParentKeys = InMetadataToCopy->ParentKeys;
-		ItemKeyOffset = InMetadataToCopy->ItemKeyOffset;
-		Parent = InMetadataToCopy->Parent;
-		OtherParents = InMetadataToCopy->OtherParents;
-	}
-
-	// Copy attributes
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InMetadataToCopy->Attributes)
-	{
-		const bool bAttributeInFilterList = InFilteredAttributes.Contains(OtherAttribute.Key);
-		const bool bSkipThisAttribute = (bSkipAttributesInFilterList == bAttributeInFilterList);
-
-		if (!bSkipThisAttribute)
-		{
-			// Don't copy entries if we have a partial copy, we will set them all after.
-			FPCGMetadataAttributeBase* Attribute = CopyAttribute(OtherAttribute.Value, OtherAttribute.Key, /*bKeepParent=*/false, /*bCopyEntries=*/!bPartialCopy, /*bCopyValues=*/true);
-
-			if (bPartialCopy && OtherAttribute.Value && Attribute)
-			{
-				OtherAttribute.Value->GetValueKeys(*EntriesToCopy, NewValueKeys);
-				Attribute->SetValuesFromValueKeys(NewEntryKeys, NewValueKeys);
-			}
-		}
-	}
+		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(LayerID);
+		FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
+		CurrentMetadataLayer->InitializeAsCopyWithAttributeFilter(&OtherMetadataLayer, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, EntriesToCopy);
+	});
 }
 
 void UPCGMetadata::AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+{
+	AddAttributesFiltered(InOther, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, InMatchOperator);
+}
+
+void UPCGMetadata::AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
 {
 	if (!InOther)
 	{
 		return;
 	}
+	
+	TMap<FPCGMetadataLayerID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByLayer(InFilteredAttributes);
 
-	TArray<FString> InFilteredAttributesStrings;
-	if (InMatchOperator != EPCGStringMatchingOperator::Equal)
+	InOther->ForEachValidUniqueConstMetadataLayer([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator, InOther](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
 	{
-		Algo::Transform(InFilteredAttributes, InFilteredAttributesStrings, [](const FName& InFilteredAttribute) {return InFilteredAttribute.ToString(); });
-	}
-
-	auto IsAttributeInFilterList = [&InFilteredAttributes, &InFilteredAttributesStrings, InMatchOperator](FName OtherAttributeName) -> bool
-	{
-		if (InMatchOperator == EPCGStringMatchingOperator::Equal)
+		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(LayerID);
+		FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
+				
+		if (CurrentMetadataLayer->AddAttributesFiltered(&OtherMetadataLayer, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator))
 		{
-			return InFilteredAttributes.Contains(OtherAttributeName);
-		}
-		else
-		{
-			const FString OtherAttributeString = OtherAttributeName.ToString();
-			if (InMatchOperator == EPCGStringMatchingOperator::Substring)
+			if (InOther != Parent)
 			{
-				return Algo::AnyOf(InFilteredAttributesStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.Contains(InAttribute); });
-			}
-			else if (InMatchOperator == EPCGStringMatchingOperator::Matches)
-			{
-				return Algo::AnyOf(InFilteredAttributesStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.MatchesWildcard(InAttribute); });
-			}
-			else
-			{
-				checkNoEntry();
-				return false;
+				OtherParents.Add(InOther);
 			}
 		}
-	};
-
-	bool bAttributeAdded = false;
-
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InOther->Attributes)
-	{
-		// Skip this attribute if it is in an exclude list, or if it is not in an include list
-		const bool bAttributeInFilterList = IsAttributeInFilterList(OtherAttribute.Key);
-		const bool bSkipAttributesInFilterList = InFilterMode == EPCGMetadataFilterMode::ExcludeAttributes;
-		const bool bSkipThisAttribute = bSkipAttributesInFilterList == bAttributeInFilterList;
-
-		if(bSkipThisAttribute || !OtherAttribute.Value)
-		{
-			continue;
-		}
-		else if (HasAttribute(OtherAttribute.Key))
-		{
-			// If both the current attribute and the other attribute have the same type - nothing to do
-			// If the current attribute can be broadcasted to the other but not the other way around - change the type
-			// If none of this is true - do nothing
-			const FPCGMetadataAttributeBase* Attribute = GetConstAttribute(OtherAttribute.Key);
-			check(Attribute);
-
-			if(Attribute->GetTypeId() != OtherAttribute.Value->GetTypeId() && 
-				!PCG::Private::IsBroadcastable(OtherAttribute.Value->GetTypeId(), Attribute->GetTypeId()) &&
-				PCG::Private::IsBroadcastable(Attribute->GetTypeId(), OtherAttribute.Value->GetTypeId()))
-			{
-				ChangeAttributeType(OtherAttribute.Key, OtherAttribute.Value->GetTypeId());
-			}
-		}
-		else if (CopyAttribute(OtherAttribute.Value, OtherAttribute.Key, /*bKeepParent=*/InOther == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false))
-		{
-			bAttributeAdded = true;
-		}
-	}
-
-	if (InOther != Parent && bAttributeAdded)
-	{
-		OtherParents.Add(InOther);
-	}
+	});
 }
 
-void UPCGMetadata::AddAttribute(const UPCGMetadata* InOther, FName AttributeName)
+void UPCGMetadata::BP_AddAttribute(const UPCGMetadata* InOther, FName AttributeName)
+{
+	AddAttribute(InOther, AttributeName);
+}
+
+void UPCGMetadata::AddAttribute(const UPCGMetadata* InOther, FPCGAttributeIdentifier AttributeName)
 {
 	if (!InOther || !InOther->HasAttribute(AttributeName) || HasAttribute(AttributeName))
 	{
@@ -345,20 +456,19 @@ void UPCGMetadata::CopyAttributes(const UPCGMetadata* InOther)
 		return;
 	}
 
-	for (const TPair<FName, FPCGMetadataAttributeBase*> OtherAttribute : InOther->Attributes)
+	InOther->ForEachValidUniqueConstMetadataLayer([this](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
 	{
-		if (HasAttribute(OtherAttribute.Key))
-		{
-			continue;
-		}
-		else
-		{
-			CopyAttribute(OtherAttribute.Value, OtherAttribute.Key, /*bKeepParent=*/false, /*bCopyEntries=*/true, /*bCopyValues=*/true);
-		}
-	}
+		FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
+		CurrentMetadataLayer->CopyAttributes(&OtherMetadataLayer);
+	});
 }
 
-void UPCGMetadata::CopyAttribute(const UPCGMetadata* InOther, FName AttributeToCopy, FName NewAttributeName)
+void UPCGMetadata::BP_CopyAttribute(const UPCGMetadata* InOther, FName AttributeToCopy, FName NewAttributeName)
+{
+	CopyAttribute(InOther, AttributeToCopy, NewAttributeName); 
+}
+
+void UPCGMetadata::CopyAttribute(const UPCGMetadata* InOther, FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName)
 {
 	if (!InOther)
 	{
@@ -379,7 +489,7 @@ void UPCGMetadata::CopyAttribute(const UPCGMetadata* InOther, FName AttributeToC
 		UE_LOG(LogPCG, Error, TEXT("Mismatch in copy attributes since the entries do not match"));
 		return;
 	}
-
+	
 	CopyAttribute(InOther->GetConstAttribute(AttributeToCopy), NewAttributeName, /*bKeepParent=*/false, /*bCopyEntries=*/true, /*bCopyValues=*/true);
 }
 
@@ -429,134 +539,39 @@ void UPCGMetadata::FlattenImpl()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::FlattenImpl);
 	Modify();
 
-	const int32 NumEntries = GetItemCountForChild();
-
-	AttributeLock.WriteLock();
-	for (auto& AttributePair : Attributes)
-	{
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-		check(Attribute);
-
-		// For all stored entries (from the root), we need to make sure that entries that should have a concrete value have it
-		// Optimization notes:
-		// - we could skip entries that existed prior to attribute existence, etc.
-		// - we could skip entries that have no parent, but that would require checking against the parent entries in the parent hierarchy
-		for (int64 EntryKey = 0; EntryKey < NumEntries; ++EntryKey)
-		{
-			// Get value using value inheritance as expected
-			PCGMetadataValueKey ValueKey = Attribute->GetValueKey(EntryKey);
-			if (ValueKey != PCGDefaultValueKey)
-			{
-				// Set concrete non-default value
-				Attribute->SetValueFromValueKey(EntryKey, ValueKey);
-			}
-		}
-
-		// Finally, flatten values
-		Attribute->Flatten();
-	}
-	AttributeLock.WriteUnlock();
+	ForEachValidUniqueMetadataLayer([](const FPCGMetadataLayerID& LayerID, FPCGMetadataLayer& MetadataLayer) { MetadataLayer.FlattenImpl();});
 
 	Parent = nullptr;
-	ParentKeys.Reset();
-	ParentKeys.Init(PCGInvalidEntryKey, NumEntries);
-	ItemKeyOffset = 0;
 }
 
 bool UPCGMetadata::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::FlattenAndCompress);
-
-	// No keys or no parents, nothing to do
-	if (Attributes.IsEmpty())
-	{
-		return false;
-	}
-
-	Modify();
-
-	AttributeLock.WriteLock();
-	for (auto& AttributePair : Attributes)
-	{
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-		check(Attribute);
-
-		Attribute->FlattenAndCompress(InEntryKeysToKeep);
-	}
-	AttributeLock.WriteUnlock();
+	
+	ForEachValidUniqueMetadataLayer([&InEntryKeysToKeep](const FPCGMetadataLayerID& LayerID, FPCGMetadataLayer& MetadataLayer) { MetadataLayer.FlattenAndCompress(InEntryKeysToKeep);});
 
 	Parent = nullptr;
-	ParentKeys.Reset();
-	ParentKeys.Init(PCGInvalidEntryKey, InEntryKeysToKeep.Num());
-	ItemKeyOffset = 0;
-
 	return true;
 }
 
-void UPCGMetadata::AddAttributeInternal(FName AttributeName, FPCGMetadataAttributeBase* Attribute)
+FPCGMetadataAttributeBase* UPCGMetadata::GetMutableAttribute(FPCGAttributeIdentifier AttributeName)
 {
-	// This call assumes we have a write lock on the attribute map.
-	Attributes.Add(AttributeName, Attribute);
+	return WithMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::GetMutableAttribute, AttributeName.Name);
 }
 
-void UPCGMetadata::RemoveAttributeInternal(FName AttributeName)
+const FPCGMetadataAttributeBase* UPCGMetadata::GetConstAttribute(FPCGAttributeIdentifier AttributeName) const
 {
-	Attributes.Remove(AttributeName);
+	return WithConstMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::GetConstAttribute, AttributeName.Name);
 }
 
-FPCGMetadataAttributeBase* UPCGMetadata::GetMutableAttribute(FName AttributeName)
+bool UPCGMetadata::BP_HasAttribute(FName AttributeName) const
 {
-	FPCGMetadataAttributeBase* Attribute = nullptr;
-
-	AttributeLock.ReadLock();
-	if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
-	{
-		Attribute = *FoundAttribute;
-
-		// Also when accessing an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-		SetLastCachedSelectorOnOwner(AttributeName);
-	}
-	AttributeLock.ReadUnlock();
-
-	return Attribute;
+	return HasAttribute(AttributeName);
 }
 
-const FPCGMetadataAttributeBase* UPCGMetadata::GetConstAttribute(FName AttributeName) const
+bool UPCGMetadata::HasAttribute(FPCGAttributeIdentifier AttributeName) const
 {
-	const FPCGMetadataAttributeBase* Attribute = nullptr;
-
-	AttributeLock.ReadLock();
-	if (const FPCGMetadataAttributeBase* const* FoundAttribute = Attributes.Find(AttributeName))
-	{
-		Attribute = *FoundAttribute;
-	}
-	AttributeLock.ReadUnlock();
-
-	return Attribute;
-}
-
-const FPCGMetadataAttributeBase* UPCGMetadata::GetConstAttributeById(int32 InAttributeId) const
-{
-	const FPCGMetadataAttributeBase* Attribute = nullptr;
-
-	AttributeLock.ReadLock();
-	for (const auto& AttributePair : Attributes)
-	{
-		if (AttributePair.Value && AttributePair.Value->AttributeId == InAttributeId)
-		{
-			Attribute = AttributePair.Value;
-			break;
-		}
-	}
-	AttributeLock.ReadUnlock();
-
-	return Attribute;
-}
-
-bool UPCGMetadata::HasAttribute(FName AttributeName) const
-{
-	FReadScopeLock ScopeLock(AttributeLock);
-	return Attributes.Contains(AttributeName);
+	return WithConstMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::HasAttribute, AttributeName.Name);
 }
 
 bool UPCGMetadata::HasCommonAttributes(const UPCGMetadata* InMetadata) const
@@ -565,27 +580,28 @@ bool UPCGMetadata::HasCommonAttributes(const UPCGMetadata* InMetadata) const
 	{
 		return false;
 	}
-
+	
 	bool bHasCommonAttribute = false;
-
-	AttributeLock.ReadLock();
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
+	ForEachValidUniqueConstMetadataLayer([InMetadata, &bHasCommonAttribute](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer)
 	{
-		if (InMetadata->HasAttribute(AttributePair.Key))
+		if (bHasCommonAttribute)
 		{
-			bHasCommonAttribute = true;
-			break;
+			return;
 		}
-	}
-	AttributeLock.ReadUnlock();
+		
+		const FPCGMetadataLayer* OtherMetadataLayer = InMetadata->GetConstMetadataLayer(LayerID);
+		bHasCommonAttribute = OtherMetadataLayer && MetadataLayer.HasCommonAttributes(OtherMetadataLayer);
+	});
 
 	return bHasCommonAttribute;
 }
 
 int32 UPCGMetadata::GetAttributeCount() const
 {
-	FReadScopeLock ScopeLock(AttributeLock);
-	return Attributes.Num();
+	int32 Count = 0;
+	ForEachValidUniqueConstMetadataLayer([&Count](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer) { Count += MetadataLayer.GetAttributeCount(); });
+	
+	return Count;
 }
 
 void UPCGMetadata::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const
@@ -593,550 +609,218 @@ void UPCGMetadata::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetad
 	AttributeNames.Reset();
 	AttributeTypes.Reset();
 
-	AttributeLock.ReadLock();
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& Attribute : Attributes)
-	{
-		check(Attribute.Value && Attribute.Value->Name == Attribute.Key);
-		AttributeNames.Add(Attribute.Key);
+	ForEachValidUniqueConstMetadataLayer([&AttributeNames, &AttributeTypes](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer) { MetadataLayer.GetAttributes(AttributeNames, AttributeTypes); });
+}
 
-		if (Attribute.Value->GetTypeId() < static_cast<uint16>(EPCGMetadataTypes::Unknown))
-		{
-			AttributeTypes.Add(static_cast<EPCGMetadataTypes>(Attribute.Value->GetTypeId()));
-		}
-		else
-		{
-			AttributeTypes.Add(EPCGMetadataTypes::Unknown);
-		}
-	}
-	AttributeLock.ReadUnlock();
+void UPCGMetadata::GetAllAttributes(TArray<FPCGAttributeIdentifier>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const
+{
+	AttributeNames.Reset();
+	AttributeTypes.Reset();
+
+	TArray<FName> SubAttributeNames;
+
+	ForEachValidUniqueConstMetadataLayer([&AttributeNames, &AttributeTypes, &SubAttributeNames](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer)
+	{
+		SubAttributeNames.Empty();
+		MetadataLayer.GetAttributes(SubAttributeNames, AttributeTypes);
+		Algo::Transform(SubAttributeNames, AttributeNames, [&LayerID](const FName Name) { return FPCGAttributeIdentifier(Name, LayerID);});
+	});
 }
 
 FName UPCGMetadata::GetLatestAttributeNameOrNone() const
 {
-	FName LatestAttributeName = NAME_None;
-	int64 MaxAttributeId = -1;
-	
-	AttributeLock.ReadLock();
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& It : Attributes)
-	{
-		if (It.Value && (It.Value->AttributeId > MaxAttributeId))
-		{
-			MaxAttributeId = It.Value->AttributeId;
-			LatestAttributeName = It.Key;
-		}
-	}
-	AttributeLock.ReadUnlock();
-
-	return LatestAttributeName;
+	const FPCGMetadataLayer* DefaultMetadataLayer = GetConstDefaultMetadataLayer();
+	check(DefaultMetadataLayer);
+	return DefaultMetadataLayer->GetLatestAttributeNameOrNone();
 }
 
-bool UPCGMetadata::ParentHasAttribute(FName AttributeName) const
+bool UPCGMetadata::ParentHasAttribute(FPCGAttributeIdentifier AttributeName) const
 {
 	return Parent && Parent->HasAttribute(AttributeName);
 }
 
-UPCGMetadata* UPCGMetadata::CreateInteger32Attribute(FName AttributeName, int32 DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<int32>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
+#define PCG_IMPL_CREATE_TYPED_ATTRIBUTE(FuncName, ArgType) \
+UPCGMetadata* UPCGMetadata::FuncName(FName AttributeName, ArgType DefaultValue, bool bAllowsInterpolation, bool bOverrideParent) \
+{ \
+	CreateAttribute<std::remove_const_t<std::remove_reference_t<ArgType>>>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent); \
+	return this; \
 }
 
-UPCGMetadata* UPCGMetadata::CreateInteger64Attribute(FName AttributeName, int64 DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateInteger32Attribute, int32)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateInteger64Attribute, int64)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateFloatAttribute, float)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateDoubleAttribute, double)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateVectorAttribute, FVector)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateVector4Attribute, FVector4)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateVector2Attribute, FVector2D)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateRotatorAttribute, FRotator)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateQuatAttribute, FQuat)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateTransformAttribute, FTransform)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateStringAttribute, FString)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateNameAttribute, FName)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateBoolAttribute, bool)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateSoftObjectPathAttribute, const FSoftObjectPath&)
+PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateSoftClassPathAttribute, const FSoftClassPath&)
+
+#undef PCG_IMPL_CREATE_TYPED_ATTRIBUTE
+
+bool UPCGMetadata::CreateAttributeFromProperty(FPCGAttributeIdentifier AttributeName, const UObject* Object, const FProperty* InProperty)
 {
-	CreateAttribute<int64>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
+	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	return FoundMetadataLayer ? FoundMetadataLayer->CreateAttributeFromProperty(AttributeName.Name, Object, InProperty) : false;
 }
 
-UPCGMetadata* UPCGMetadata::CreateFloatAttribute(FName AttributeName, float DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
+bool UPCGMetadata::CreateAttributeFromDataProperty(FPCGAttributeIdentifier AttributeName, const void* Data, const FProperty* InProperty)
 {
-	CreateAttribute<float>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
+	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	return FoundMetadataLayer ? FoundMetadataLayer->CreateAttributeFromDataProperty(AttributeName.Name, Data, InProperty) : false;
 }
 
-UPCGMetadata* UPCGMetadata::CreateDoubleAttribute(FName AttributeName, double DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
+bool UPCGMetadata::SetAttributeFromProperty(FPCGAttributeIdentifier AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* InProperty, bool bCreate)
 {
-	CreateAttribute<double>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
+	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	return FoundMetadataLayer ? FoundMetadataLayer->SetAttributeFromProperty(AttributeName.Name, EntryKey, Object, InProperty, bCreate) : false;
 }
 
-UPCGMetadata* UPCGMetadata::CreateVectorAttribute(FName AttributeName, FVector DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
+bool UPCGMetadata::SetAttributeFromDataProperty(FPCGAttributeIdentifier AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* InProperty, bool bCreate)
 {
-	CreateAttribute<FVector>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
+	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	return FoundMetadataLayer ? FoundMetadataLayer->SetAttributeFromDataProperty(AttributeName.Name, EntryKey, Data, InProperty, bCreate) : false;
 }
 
-UPCGMetadata* UPCGMetadata::CreateVector4Attribute(FName AttributeName, FVector4 DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
+bool UPCGMetadata::BP_CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent)
 {
-	CreateAttribute<FVector4>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
+	return CopyExistingAttribute(AttributeToCopy, NewAttributeName, bKeepParent);
 }
 
-UPCGMetadata* UPCGMetadata::CreateVector2Attribute(FName AttributeName, FVector2D DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FVector2D>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateRotatorAttribute(FName AttributeName, FRotator DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FRotator>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateQuatAttribute(FName AttributeName, FQuat DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FQuat>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateTransformAttribute(FName AttributeName, FTransform DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FTransform>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateStringAttribute(FName AttributeName, FString DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FString>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateNameAttribute(FName AttributeName, FName DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FName>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateBoolAttribute(FName AttributeName, bool DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<bool>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateSoftObjectPathAttribute(FName AttributeName, const FSoftObjectPath& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FSoftObjectPath>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-UPCGMetadata* UPCGMetadata::CreateSoftClassPathAttribute(FName AttributeName, const FSoftClassPath& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	CreateAttribute<FSoftClassPath>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	return this;
-}
-
-namespace PCGMetadata
-{
-	template<typename DataType>
-	bool CreateAttributeFromPropertyHelper(UPCGMetadata* Metadata, FName AttributeName, const DataType* DataPtr, const FProperty* InProperty)
-	{
-		if (!InProperty || !DataPtr || !Metadata)
-		{
-			return false;
-		}
-
-		auto CreateAttribute = [AttributeName, Metadata](auto&& PropertyValue) -> bool
-		{
-			using PropertyType = std::decay_t<decltype(PropertyValue)>;
-			FPCGMetadataAttributeBase* BaseAttribute = Metadata->FindOrCreateAttribute<PropertyType>(AttributeName, PropertyValue, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/true);
-			
-			return (BaseAttribute != nullptr);
-		};
-
-		return PCGPropertyHelpers::GetPropertyValueWithCallback(DataPtr, InProperty, CreateAttribute);
-	}
-
-	template<typename DataType>
-	bool SetAttributeFromPropertyHelper(UPCGMetadata* Metadata, FName AttributeName, PCGMetadataEntryKey& EntryKey, const DataType* DataPtr, const FProperty* InProperty, bool bCreate)
-	{
-		if (!InProperty || !DataPtr || !Metadata)
-		{
-			return false;
-		}
-
-		// Check if an attribute already exists or not if we ask to create a new one
-		if (!bCreate && !Metadata->HasAttribute(AttributeName))
-		{
-			return false;
-		}
-
-		auto CreateAttributeAndSet = [AttributeName, Metadata, bCreate, &EntryKey](auto&& PropertyValue) -> bool
-		{
-			using PropertyType = std::remove_const_t<std::remove_reference_t<decltype(PropertyValue)>>;
-
-			FPCGMetadataAttributeBase* BaseAttribute = Metadata->GetMutableAttribute(AttributeName);
-
-			if (!BaseAttribute && bCreate)
-			{
-				// Interpolation is disabled and no parent override.
-				BaseAttribute = Metadata->CreateAttribute<PropertyType>(AttributeName, PropertyValue, false, false);
-			}
-
-			if (!BaseAttribute)
-			{
-				return false;
-			}
-
-			// Allow to set the value if both type matches or if we can construct AttributeType from PropertyType.
-			return PCGMetadataAttribute::CallbackWithRightType(BaseAttribute->GetTypeId(), [&EntryKey, &PropertyValue, BaseAttribute, Metadata](auto AttributeValue) -> bool
-				{
-					using AttributeType = decltype(AttributeValue);
-					FPCGMetadataAttribute<AttributeType>* Attribute = static_cast<FPCGMetadataAttribute<AttributeType>*>(BaseAttribute);
-
-					// Special cased because FSoftObjectPath currently has a deprecated constructor from FName which generates compile warnings.
-					constexpr bool bAssigningNameToSoftObjectPath = std::is_same_v<AttributeType, FSoftObjectPath> && std::is_same_v<PropertyType, FName>;
-
-					if constexpr (std::is_same_v<AttributeType, PropertyType>)
-					{
-						Metadata->InitializeOnSet(EntryKey);
-						Attribute->SetValue(EntryKey, PropertyValue);
-						return true;
-					}
-					else if constexpr (std::is_constructible_v<AttributeType, PropertyType> && !bAssigningNameToSoftObjectPath)
-					{
-						Metadata->InitializeOnSet(EntryKey);
-						Attribute->SetValue(EntryKey, AttributeType(PropertyValue));
-						return true;
-					}
-					else
-					{
-						return false;
-					}
-				});
-		};
-
-		return PCGPropertyHelpers::GetPropertyValueWithCallback(DataPtr, InProperty, CreateAttributeAndSet);
-	}
-}
-
-bool UPCGMetadata::CreateAttributeFromProperty(FName AttributeName, const UObject* Object, const FProperty* InProperty)
-{
-	return PCGMetadata::CreateAttributeFromPropertyHelper<UObject>(this, AttributeName, Object, InProperty);
-}
-
-bool UPCGMetadata::CreateAttributeFromDataProperty(FName AttributeName, const void* Data, const FProperty* InProperty)
-{
-	return PCGMetadata::CreateAttributeFromPropertyHelper<void>(this, AttributeName, Data, InProperty);
-}
-
-bool UPCGMetadata::SetAttributeFromProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* InProperty, bool bCreate)
-{
-	return PCGMetadata::SetAttributeFromPropertyHelper<UObject>(this, AttributeName, EntryKey, Object, InProperty, bCreate);
-}
-
-bool UPCGMetadata::SetAttributeFromDataProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* InProperty, bool bCreate)
-{
-	return PCGMetadata::SetAttributeFromPropertyHelper<void>(this, AttributeName, EntryKey, Data, InProperty, bCreate);
-}
-
-bool UPCGMetadata::CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent)
+bool UPCGMetadata::CopyExistingAttribute(FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName, bool bKeepParent)
 {
 	return CopyAttribute(AttributeToCopy, NewAttributeName, bKeepParent, /*bCopyEntries=*/true, /*bCopyValues=*/true) != nullptr;
 }
 
-FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
+FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
 {
-	const FPCGMetadataAttributeBase* OriginalAttribute = nullptr;
-
-	AttributeLock.ReadLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToCopy))
-	{
-		OriginalAttribute = *AttributeFound;
-	}
-	AttributeLock.ReadUnlock();
-
-	if (!OriginalAttribute && Parent)
-	{
-		OriginalAttribute = Parent->GetConstAttribute(AttributeToCopy);
-	}
-
-	if (!OriginalAttribute)
-	{
-		UE_LOG(LogPCG, Warning, TEXT("Attribute %s does not exist, therefore cannot be copied"), *AttributeToCopy.ToString());
-		return nullptr;
-	}
-
-	return CopyAttribute(OriginalAttribute, NewAttributeName, bKeepParent, bCopyEntries, bCopyValues);
+	return WithMetadataLayer_Lambda(AttributeToCopy.MetadataLayer, [&](FPCGMetadataLayer* MetadataLayer) { return MetadataLayer->CopyAttribute(AttributeToCopy.Name, NewAttributeName, bKeepParent, bCopyEntries, bCopyValues); });
 }
 
-FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
+FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FPCGAttributeIdentifier NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
 {
 	check(OriginalAttribute);
-	check(OriginalAttribute->GetMetadata()->GetRoot() == GetRoot() || !bKeepParent);
-	FPCGMetadataAttributeBase* NewAttribute = OriginalAttribute->Copy(NewAttributeName, this, bKeepParent, bCopyEntries, bCopyValues);
+	const FPCGMetadataLayer* OriginalMetadataLayer = OriginalAttribute->GetMetadataLayer();
+	check(OriginalMetadataLayer);
+	const UPCGMetadata* RootMetadata = GetRoot();
+	check((RootMetadata && RootMetadata->MetadataLayers.Contains(OriginalMetadataLayer->LayerID) && RootMetadata->MetadataLayers[OriginalMetadataLayer->LayerID].Get() == OriginalMetadataLayer->GetRoot()) || !bKeepParent);
 
-	if (NewAttribute)
+	FPCGMetadataAttributeBase* Attribute = WithMetadataLayer_Lambda(NewAttributeName.MetadataLayer, [&](FPCGMetadataLayer* MetadataLayer) -> FPCGMetadataAttributeBase*
 	{
-		AttributeLock.WriteLock();
-		NewAttribute->AttributeId = NextAttributeId++;
-		AddAttributeInternal(NewAttributeName, NewAttribute);
+		// TODO: Maybe the operation needs to be handled differently? 
+		if (OriginalMetadataLayer->LayerID != MetadataLayer->LayerID)
+		{
+			// UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Can't copy across levels."));
+			// return nullptr;
+		}
 
-		// Also when creating an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-		SetLastCachedSelectorOnOwner(NewAttributeName);
-
-		AttributeLock.WriteUnlock();
+		return MetadataLayer->CopyAttribute(OriginalAttribute, NewAttributeName.Name, bKeepParent, bCopyEntries, bCopyValues);
+	});
+	
+	if (!Attribute)
+	{
+		UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Metadata level not existing in current metadata or copy failed."));
 	}
 
-	return NewAttribute;
+	return Attribute;
 }
 
-bool UPCGMetadata::RenameAttribute(FName AttributeToRename, FName NewAttributeName)
+bool UPCGMetadata::BP_RenameAttribute(FName AttributeToRename, FName NewAttributeName)
 {
-	if (!FPCGMetadataAttributeBase::IsValidName(NewAttributeName))
-	{
-		UE_LOG(LogPCG, Error, TEXT("New attribute name %s is not valid"), *NewAttributeName.ToString());
-		return false;
-	}
-
-	bool bRenamed = false;
-	AttributeLock.WriteLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToRename))
-	{
-		FPCGMetadataAttributeBase* Attribute = *AttributeFound;
-		RemoveAttributeInternal(AttributeToRename);
-		Attribute->Name = NewAttributeName;
-		AddAttributeInternal(NewAttributeName, Attribute);
-
-		// Also when renaming an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-		SetLastCachedSelectorOnOwner(NewAttributeName);
-		
-		bRenamed = true;
-	}
-	AttributeLock.WriteUnlock();
-
-	if (!bRenamed)
-	{
-		UE_LOG(LogPCG, Warning, TEXT("Attribute %s does not exist and therefore cannot be renamed"), *AttributeToRename.ToString());
-	}
-
-	return bRenamed;
+	return RenameAttribute(AttributeToRename, NewAttributeName);
 }
 
-void UPCGMetadata::ClearAttribute(FName AttributeToClear)
+bool UPCGMetadata::RenameAttribute(FPCGAttributeIdentifier AttributeToRename, FName NewAttributeName)
 {
-	FPCGMetadataAttributeBase* Attribute = nullptr;
-
-	AttributeLock.ReadLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToClear))
+	if (FPCGMetadataLayer* FoundMetadataLayer = GetMetadataLayer(AttributeToRename.MetadataLayer))
 	{
-		Attribute = *AttributeFound;
-	}
-	AttributeLock.ReadUnlock();
-
-	// If the attribute exists, then we can lose all the entries
-	// If it doesn't but it exists in the parent hierarchy, then we must create a new attribute.
-	if (Attribute)
-	{
-		Attribute->ClearEntries();
-	}
-}
-
-void UPCGMetadata::DeleteAttribute(FName AttributeToDelete)
-{
-	FPCGMetadataAttributeBase* Attribute = nullptr;
-
-	// If it's a local attribute, then just delete it
-	AttributeLock.WriteLock();
-	if (FPCGMetadataAttributeBase** AttributeFound = Attributes.Find(AttributeToDelete))
-	{
-		Attribute = *AttributeFound;
-		RemoveAttributeInternal(AttributeToDelete);
-	}
-	AttributeLock.WriteUnlock();
-
-	if (Attribute)
-	{
-		delete Attribute;
+		return FoundMetadataLayer->RenameAttribute(AttributeToRename.Name, NewAttributeName);
 	}
 	else
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Attribute %s does not exist and therefore cannot be deleted"), *AttributeToDelete.ToString());
+		return false;
 	}
 }
 
-bool UPCGMetadata::ChangeAttributeType(FName AttributeName, int16 AttributeNewType)
+void UPCGMetadata::BP_ClearAttribute(FName AttributeToClear)
 {
-	FPCGMetadataAttributeBase* Attribute = GetMutableAttribute(AttributeName);
+	ClearAttribute(AttributeToClear);
+}
 
-	if (!Attribute)
-	{
-		UE_LOG(LogPCG, Error, TEXT("Attribute '%s' does not exist and therefore cannot change its type"), *AttributeName.ToString());
-		return false;
-	}
+void UPCGMetadata::ClearAttribute(FPCGAttributeIdentifier AttributeToClear)
+{
+	return WithMetadataLayer(AttributeToClear.MetadataLayer, &FPCGMetadataLayer::ClearAttribute, AttributeToClear.Name);
+}
 
-	if (Attribute->GetTypeId() == AttributeNewType)
-	{
-		// Nothing to do, attribute is already the type we want
-		return true;
-	}
+void UPCGMetadata::BP_DeleteAttribute(FName AttributeToDelete)
+{
+	DeleteAttribute(AttributeToDelete);
+}
 
-	if (FPCGMetadataAttributeBase* NewAttribute = Attribute->CopyToAnotherType(AttributeNewType))
-	{
-		NewAttribute->AttributeId = Attribute->AttributeId;
+void UPCGMetadata::DeleteAttribute(FPCGAttributeIdentifier AttributeToDelete)
+{
+	return WithMetadataLayer(AttributeToDelete.MetadataLayer, &FPCGMetadataLayer::DeleteAttribute, AttributeToDelete.Name);
+}
 
-		AttributeLock.WriteLock();
-		RemoveAttributeInternal(AttributeName);
-		AddAttributeInternal(AttributeName, NewAttribute);
-		AttributeLock.WriteUnlock();
-
-		delete Attribute;
-		Attribute = nullptr;
-	}
-
-	return true;
+bool UPCGMetadata::ChangeAttributeType(FPCGAttributeIdentifier AttributeName, int16 AttributeNewType)
+{
+	return WithMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::ChangeAttributeType, AttributeName.Name, AttributeNewType);
 }
 
 int64 UPCGMetadata::GetItemCountForChild() const
 {
-	FReadScopeLock ScopeLock(ItemLock);
-	return ParentKeys.Num() + ItemKeyOffset;
+	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetItemCountForChild);
 }
 
 int64 UPCGMetadata::GetLocalItemCount() const
 {
-	FReadScopeLock ScopeLock(ItemLock);
-	return ParentKeys.Num();
+	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetLocalItemCount);
 }
 
 int64 UPCGMetadata::AddEntry(int64 ParentEntry)
 {
-	FWriteScopeLock ScopeLock(ItemLock);
-	return ParentKeys.Add(ParentEntry) + ItemKeyOffset;
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntry, ParentEntry);
 }
 
 TArray<int64> UPCGMetadata::AddEntries(TArrayView<const int64> ParentEntryKeys)
 {
-	TArray<int64> Result;
-	Result.Reserve(ParentEntryKeys.Num());
-
-	FWriteScopeLock ScopeLock(ItemLock);
-	ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
-	for (const int64 ParentEntry : ParentEntryKeys)
-	{
-		Result.Add(ParentKeys.Add(ParentEntry) + ItemKeyOffset);
-	}
-
-	return Result;
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntries, ParentEntryKeys);
 }
 
 void UPCGMetadata::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 {
-	FWriteScopeLock ScopeLock(ItemLock);
-	ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
-	for (int64* ParentEntry : ParentEntryKeys)
-	{
-		*ParentEntry = ParentKeys.Add(*ParentEntry) + ItemKeyOffset;
-	}
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntriesInPlace, ParentEntryKeys);
 }
 
 int64 UPCGMetadata::AddEntryPlaceholder()
 {
-	FReadScopeLock ScopeLock(ItemLock);
-	return ParentKeys.Num() + DelayedEntriesIndex.IncrementExchange() + ItemKeyOffset;
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntryPlaceholder);
 }
 
 void UPCGMetadata::AddDelayedEntries(const TArray<TTuple<int64, int64>>& AllEntries)
 {
-	FWriteScopeLock ScopeLock(ItemLock);
-	ParentKeys.AddUninitialized(AllEntries.Num());
-	for (const TTuple<int64, int64>& Entry : AllEntries)
-	{
-		int64 Index = Entry.Get<0>() - ItemKeyOffset;
-		check(Index < ParentKeys.Num());
-		ParentKeys[Index] = Entry.Get<1>();
-	}
-
-	DelayedEntriesIndex.Exchange(0);
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddDelayedEntries, AllEntries);
 }
 
 bool UPCGMetadata::InitializeOnSet(PCGMetadataEntryKey& InOutKey, PCGMetadataEntryKey InParentKeyA, const UPCGMetadata* InParentMetadataA, PCGMetadataEntryKey InParentKeyB, const UPCGMetadata* InParentMetadataB)
 {
-	if (InOutKey == PCGInvalidEntryKey)
-	{
-		if (InParentKeyA != PCGInvalidEntryKey && Parent == InParentMetadataA)
-		{
-			InOutKey = AddEntry(InParentKeyA);
-			return true;
-		}
-		else if (InParentKeyB != PCGInvalidEntryKey && Parent == InParentMetadataB)
-		{
-			InOutKey = AddEntry(InParentKeyB);
-			return true;
-		}
-		else
-		{
-			InOutKey = AddEntry();
-			return false;
-		}
-	}
-	else if(InOutKey < ItemKeyOffset)
-	{
-		InOutKey = AddEntry(InOutKey);
-		return false;
-	}
-	else
-	{
-		return false;
-	}
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::InitializeOnSet, InOutKey, InParentKeyA, InParentMetadataA ? InParentMetadataA->GetConstMetadataLayer(PCGMetadataLayerID::Default) : nullptr, InParentKeyB, InParentMetadataB ? InParentMetadataB->GetConstMetadataLayer(PCGMetadataLayerID::Default) : nullptr);
 }
 
 PCGMetadataEntryKey UPCGMetadata::GetParentKey(PCGMetadataEntryKey LocalItemKey) const
 {
-	if (LocalItemKey < ItemKeyOffset)
-	{
-		// Key is already in parent referential
-		return LocalItemKey;
-	}
-	else
-	{
-		FReadScopeLock ScopeLock(ItemLock);
-		if (LocalItemKey - ItemKeyOffset < ParentKeys.Num())
-		{
-			return ParentKeys[LocalItemKey - ItemKeyOffset];
-		}
-		else
-		{
-			UE_LOG(LogPCG, Warning, TEXT("Invalid metadata key - check for entry key not properly initialized"));
-			return PCGInvalidEntryKey;
-		}
-	}
+	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetParentKey, LocalItemKey);
 }
 
 void UPCGMetadata::GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask) const
 {
-	auto GetParentKey_Unsafe = [this](PCGMetadataEntryKey& LocalItemKey) -> void
-	{
-		if (LocalItemKey < ItemKeyOffset)
-		{
-			// Key is already in parent referential
-			return;
-		}
-		else if (LocalItemKey - ItemKeyOffset < ParentKeys.Num())
-		{
-			LocalItemKey = ParentKeys[LocalItemKey - ItemKeyOffset];
-		}
-		else
-		{
-			UE_LOG(LogPCG, Warning, TEXT("Invalid metadata key - check for entry key not properly initialized"));
-			LocalItemKey = PCGInvalidEntryKey;
-		}
-	};
-
-	FReadScopeLock ScopeLock(ItemLock);
-	if (Mask && ensure(LocalItemKeys.Num() == Mask->Num()))
-	{
-		for (TConstSetBitIterator<> It(*Mask); It; ++It)
-		{
-			GetParentKey_Unsafe(LocalItemKeys[It.GetIndex()]);
-		}
-	}
-	else
-	{
-		for (PCGMetadataEntryKey& LocalItemKey : LocalItemKeys)
-		{
-			GetParentKey_Unsafe(LocalItemKey);
-		}
-	}
+	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetParentKeys, LocalItemKeys, Mask);
 }
 
 void UPCGMetadata::MergePointAttributes(const FPCGPoint& InPointA, const FPCGPoint& InPointB, FPCGPoint& OutPoint, EPCGMetadataOp Op)
@@ -1156,122 +840,33 @@ void UPCGMetadata::MergeAttributes(PCGMetadataEntryKey InKeyA, const UPCGMetadat
 
 void UPCGMetadata::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const UPCGMetadata* InMetadataA, const UPCGMetadata* InMetadataSubsetA, PCGMetadataEntryKey InKeyB, const UPCGMetadata* InMetadataB, const UPCGMetadata* InMetadataSubsetB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op)
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::MergeAttributesSubset);
-	// Early out: nothing to do if both input metadata are null / points have no assigned metadata
-	if (!InMetadataA && !InMetadataB)
-	{
-		return;
-	}
+	// TODO Support more levels?
+	const FPCGMetadataLayer* InMetadataLayerA = InMetadataA->GetConstMetadataLayer(PCGMetadataLayerID::Default);
+	const FPCGMetadataLayer* InMetadataLayerSubsetA = InMetadataSubsetA->GetConstMetadataLayer(PCGMetadataLayerID::Default);
+	const FPCGMetadataLayer* InMetadataLayerB = InMetadataB->GetConstMetadataLayer(PCGMetadataLayerID::Default);
+	const FPCGMetadataLayer* InMetadataLayerSubsetB = InMetadataSubsetB->GetConstMetadataLayer(PCGMetadataLayerID::Default);
 
-	// For each attribute in the current metadata, query the values from point A & B, apply operation on the result and finally store in the out point.
-	InitializeOnSet(OutKey, InKeyA, InMetadataA, InKeyB, InMetadataB);
-
-	AttributeLock.ReadLock();
-	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
-	{
-		const FName& AttributeName = AttributePair.Key;
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-
-		// Get attribute from A
-		const FPCGMetadataAttributeBase* AttributeA = nullptr;
-		if (InMetadataA && ((InMetadataA == InMetadataSubsetA) || (InMetadataSubsetA && InMetadataSubsetA->HasAttribute(AttributeName))))
-		{
-			AttributeA = InMetadataA->GetConstAttribute(AttributeName);
-		}
-
-		if (AttributeA && AttributeA->GetTypeId() != Attribute->GetTypeId())
-		{
-			UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
-			AttributeA = nullptr;
-		}
-
-		// Get attribute from B
-		const FPCGMetadataAttributeBase* AttributeB = nullptr;
-		if (InMetadataB && ((InMetadataB == InMetadataSubsetB) || (InMetadataSubsetB && InMetadataSubsetB->HasAttribute(AttributeName))))
-		{
-			AttributeB = InMetadataB->GetConstAttribute(AttributeName);
-		}
-
-		if (AttributeB && AttributeB->GetTypeId() != Attribute->GetTypeId())
-		{
-			UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
-			AttributeB = nullptr;
-		}
-
-		if (AttributeA || AttributeB)
-		{
-			Attribute->SetValue(OutKey, AttributeA, InKeyA, AttributeB, InKeyB, Op);
-		}
-	}
-	AttributeLock.ReadUnlock();
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::MergeAttributesSubset, InKeyA, InMetadataLayerA, InMetadataLayerSubsetA, InKeyB, InMetadataLayerB, InMetadataLayerSubsetB, OutKey, Op); 
 }
 
 void UPCGMetadata::ResetWeightedAttributes(PCGMetadataEntryKey& OutKey)
 {
-	InitializeOnSet(OutKey);
-
-	AttributeLock.ReadLock();
-	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
-	{
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-		
-		if (Attribute && Attribute->AllowsInterpolation())
-		{
-			Attribute->SetZeroValue(OutKey);
-		}
-	}
-	AttributeLock.ReadUnlock();
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::ResetWeightedAttributes, OutKey);
 }
 
 void UPCGMetadata::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, const UPCGMetadata* InMetadata, float Weight, bool bSetNonInterpolableAttributes, PCGMetadataEntryKey& OutKey)
 {
-	if (!InMetadata)
-	{
-		return;
-	}
-
-	bool bHasSetParent = InitializeOnSet(OutKey, InKey, InMetadata);
-
-	const bool bShouldSetNonInterpolableAttributes = bSetNonInterpolableAttributes && !bHasSetParent;
-
-	AttributeLock.ReadLock();
-	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
-	{
-		const FName& AttributeName = AttributePair.Key;
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-
-		if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
-		{
-			if (OtherAttribute->GetTypeId() != Attribute->GetTypeId())
-			{
-				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
-				continue;
-			}
-
-			if (Attribute->AllowsInterpolation())
-			{
-				Attribute->AccumulateValue(OutKey, OtherAttribute, InKey, Weight);
-			}
-			else if (bShouldSetNonInterpolableAttributes)
-			{
-				Attribute->SetValue(OutKey, OtherAttribute, InKey);
-			}
-		}
-	}
-	AttributeLock.ReadUnlock();
+	// TODO: Support other levels?
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AccumulateWeightedAttributes, InKey, InMetadata ? InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default) : nullptr, Weight, bSetNonInterpolableAttributes, OutKey);
 }
 
 void UPCGMetadata::ComputePointWeightedAttribute(FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const UPCGMetadata* InMetadata)
 {
-	TArray<TPair<PCGMetadataEntryKey, float>, TInlineAllocator<4>> InWeightedKeys;
-	InWeightedKeys.Reserve(InWeightedPoints.Num());
-
-	for (const TPair<const FPCGPoint*, float>& WeightedPoint : InWeightedPoints)
+	// TODO: Support other levels?
+	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&](FPCGMetadataLayer* MetadataLayer)
 	{
-		InWeightedKeys.Emplace(WeightedPoint.Key->MetadataEntry, WeightedPoint.Value);
-	}
-
-	ComputeWeightedAttribute(OutPoint.MetadataEntry, MakeArrayView(InWeightedKeys), InMetadata);
+		PCGMetadataHelpers::ComputePointWeightedAttribute(MetadataLayer, OutPoint, InWeightedPoints, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default));
+	});
 }
 
 void UPCGMetadata::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const UPCGMetadata* InMetadata)
@@ -1281,35 +876,13 @@ void UPCGMetadata::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const T
 		return;
 	}
 
-	// Could ensure that InitializeOnSet returns false...
-	AttributeLock.ReadLock();
-	for (const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
-	{
-		const FName& AttributeName = AttributePair.Key;
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-
-		if (!Attribute->AllowsInterpolation())
-		{
-			continue;
-		}
-
-		if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
-		{
-			if (OtherAttribute->GetTypeId() != Attribute->GetTypeId())
-			{
-				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
-				continue;
-			}
-
-			Attribute->SetWeightedValue(OutKey, OtherAttribute, InWeightedKeys);
-		}
-	}
-	AttributeLock.ReadUnlock();
+	// TODO: Support other levels?
+	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::ComputeWeightedAttribute, OutKey, InWeightedKeys, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default));
 }
 
 int64 UPCGMetadata::GetItemKeyCountForParent() const
 {
-	return ItemKeyOffset;
+	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetItemKeyCountForParent);
 }
 
 void UPCGMetadata::SetAttributes(PCGMetadataEntryKey InKey, const UPCGMetadata* InMetadata, PCGMetadataEntryKey& OutKey)
@@ -1319,30 +892,11 @@ void UPCGMetadata::SetAttributes(PCGMetadataEntryKey InKey, const UPCGMetadata* 
 		return;
 	}
 
-	if (InitializeOnSet(OutKey, InKey, InMetadata))
+	// TODO: Support other levels?
+	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&InKey, InMetadataLayer = InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default), &OutKey](FPCGMetadataLayer* MetadataLayer)
 	{
-		// Early out; we don't need to do anything else at this point
-		return;
-	}
-
-	AttributeLock.ReadLock();
-	for(const TPair<FName, FPCGMetadataAttributeBase*>& AttributePair : Attributes)
-	{
-		const FName& AttributeName = AttributePair.Key;
-		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
-
-		if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
-		{
-			if (OtherAttribute->GetTypeId() != Attribute->GetTypeId())
-			{
-				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
-				continue;
-			}
-
-			Attribute->SetValue(OutKey, OtherAttribute, InKey);
-		}
-	}
-	AttributeLock.ReadUnlock();
+		return MetadataLayer->SetAttributes(InKey, InMetadataLayer, OutKey);
+	});
 }
 
 void UPCGMetadata::SetPointAttributes(const TArrayView<const FPCGPoint>& InPoints, const UPCGMetadata* InMetadata, const TArrayView<FPCGPoint>& OutPoints, FPCGContext* OptionalContext)
@@ -1352,24 +906,11 @@ void UPCGMetadata::SetPointAttributes(const TArrayView<const FPCGPoint>& InPoint
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::SetPointAttributes);
-
-	check(InPoints.Num() == OutPoints.Num());
-
-	// Extract the metadata entry keys from the in & out points
-	TArray<PCGMetadataEntryKey, TInlineAllocator<256>> InKeys;
-	TArray<PCGMetadataEntryKey, TInlineAllocator<256>> OutKeys;
-
-	Algo::Transform(InPoints, InKeys, [](const FPCGPoint& Point) { return Point.MetadataEntry; });
-	Algo::Transform(OutPoints, OutKeys, [](const FPCGPoint& Point) { return Point.MetadataEntry; });
-
-	SetAttributes(InKeys, InMetadata, OutKeys, OptionalContext);
-
-	// Write back the keys on the points
-	for (int KeyIndex = 0; KeyIndex < OutKeys.Num(); ++KeyIndex)
+	// TODO: Support other levels?
+	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&](FPCGMetadataLayer* MetadataLayer)
 	{
-		OutPoints[KeyIndex].MetadataEntry = OutKeys[KeyIndex];
-	}
+		PCGMetadataHelpers::SetPointAttributes(MetadataLayer, InPoints, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default), OutPoints, OptionalContext);
+	});
 }
 
 void UPCGMetadata::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const UPCGMetadata* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys, FPCGContext* OptionalContext)
@@ -1379,132 +920,11 @@ void UPCGMetadata::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& In
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::SetAttributes);
-
-	check(!InOutOptionalKeys || (InOriginalKeys.Num() == InOutOptionalKeys->Num()));
-
-	// There are a few things we can do to optimize here -
-	// basically, we don't need to set attributes more than once for a given <in, out> pair
-	TArray<PCGMetadataEntryKey, TInlineAllocator<256>> InKeys;
-	TArray<PCGMetadataEntryKey, TInlineAllocator<256>> OutKeys;
-
-	if (InOutOptionalKeys)
+	// TODO: Support other levels?
+	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&](FPCGMetadataLayer* MetadataLayer)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::SetAttributes::CreateDeduplicatedKeys);
-		TMap<TPair<PCGMetadataEntryKey, PCGMetadataEntryKey>, int> PairMapping;
-
-		for (int KeyIndex = 0; KeyIndex < InOriginalKeys.Num(); ++KeyIndex)
-		{
-			PCGMetadataEntryKey InKey = InOriginalKeys[KeyIndex];
-			PCGMetadataEntryKey& OutKey = (*InOutOptionalKeys)[KeyIndex];
-
-			if (int* MatchingPairIndex = PairMapping.Find(TPair<PCGMetadataEntryKey, PCGMetadataEntryKey>(InKey, OutKey)))
-			{
-				OutKey = *MatchingPairIndex;
-			}
-			else
-			{
-				int NewIndex = InKeys.Add(InKey);
-
-				PairMapping.Emplace(TPair<PCGMetadataEntryKey, PCGMetadataEntryKey>(InKey, OutKey), NewIndex);
-				OutKeys.Add(OutKey);
-				OutKey = NewIndex;
-			}
-		}
-	}
-	else
-	{
-		InKeys.Append(InOriginalKeys);
-		OutKeys.Init(PCGInvalidEntryKey, InOriginalKeys.Num());
-	}
-
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::SetAttributes::InitializeOnSet);
-
-		for (int32 KeyIndex = 0; KeyIndex < InKeys.Num(); ++KeyIndex)
-		{
-			InitializeOnSet(OutKeys[KeyIndex], InKeys[KeyIndex], InMetadata);
-		}
-	}
-
-	AttributeLock.ReadLock();
-	int32 AttributeOffset = 0;
-	const int32 DefaultAttributesPerDispatch = 64;
-	int32 AttributesPerDispatch = OptionalContext ? DefaultAttributesPerDispatch : 1;
-	if (OptionalContext && OptionalContext->AsyncState.NumAvailableTasks > 0)
-	{
-		AttributesPerDispatch = FMath::Min(OptionalContext->AsyncState.NumAvailableTasks, AttributesPerDispatch);
-	}
-
-	while (AttributeOffset < Attributes.Num())
-	{
-		TArray<FName> AttributeNames;
-		TArray<EPCGMetadataTypes> AttributeTypes;
-		GetAttributes(AttributeNames, AttributeTypes);
-
-		const int32 AttributeCountInCurrentDispatch = FMath::Min(AttributesPerDispatch, Attributes.Num() - AttributeOffset);
-		ParallelFor(AttributeCountInCurrentDispatch, [this, OptionalContext, AttributeOffset, InMetadata, &AttributeNames, &InKeys, &OutKeys](int32 WorkerIndex)
-		{
-			const FName AttributeName = AttributeNames[AttributeOffset + WorkerIndex];
-			FPCGMetadataAttributeBase* Attribute = Attributes[AttributeName];
-
-			if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
-			{
-				if (!PCG::Private::IsBroadcastableOrConstructible(OtherAttribute->GetTypeId(), Attribute->GetTypeId()))
-				{
-					PCGE_LOG_C(Error, GraphAndLog, OptionalContext, FText::Format(NSLOCTEXT("PCGMetadata", "TypeMismatch", "Metadata type mismatch with attribute '{0}'"), FText::FromName(AttributeName)));
-					return;
-				}
-
-				if (Attribute == OtherAttribute)
-				{
-					TArray<PCGMetadataValueKey> ValueKeys;
-					Attribute->GetValueKeys(TArrayView<const PCGMetadataEntryKey>(InKeys), ValueKeys);
-					Attribute->SetValuesFromValueKeys(OutKeys, ValueKeys);
-				}
-				else
-				{
-					// Create accessor for the other attribute
-					TUniquePtr<const IPCGAttributeAccessor> OtherAttributeAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(OtherAttribute, InMetadata);
-
-					TArrayView<PCGMetadataEntryKey> InKeysView(InKeys);
-					FPCGAttributeAccessorKeysEntries OtherAttributeKeys(InKeysView);
-
-					if (!OtherAttributeAccessor)
-					{
-						return;
-					}
-
-					auto GetAndSetValues = [Attribute, &OutKeys, &OtherAttributeAccessor, &OtherAttributeKeys](auto Dummy) -> bool
-					{
-						using Type = decltype(Dummy);
-
-						auto SetValues = [Attribute, &OutKeys](const TArrayView<Type>& View, const int32 Start, const int32 Range)
-						{
-							TArrayView<PCGMetadataEntryKey> Keys(OutKeys.GetData() + Start, Range);
-							static_cast<FPCGMetadataAttribute<Type>*>(Attribute)->SetValues(Keys, View);
-						};
-
-						return PCGMetadataElementCommon::ApplyOnAccessorRange<Type>(OtherAttributeKeys, *OtherAttributeAccessor, SetValues, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
-					};
-
-					PCGMetadataAttribute::CallbackWithRightType(Attribute->GetTypeId(), GetAndSetValues);
-				}
-			}
-		});
-
-		AttributeOffset += AttributeCountInCurrentDispatch;
-	}
-	AttributeLock.ReadUnlock();
-
-	if (InOutOptionalKeys)
-	{
-		// Finally, copy back the actual out keys to the original out keys
-		for (PCGMetadataEntryKey& OutKey : *InOutOptionalKeys)
-		{
-			OutKey = OutKeys[OutKey];
-		}
-	}
+		return MetadataLayer->SetAttributes(InOriginalKeys, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default), InOutOptionalKeys, OptionalContext);
+	});
 }
 
 void UPCGMetadata::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InKeys, const UPCGMetadata* InMetadata, const TArrayView<PCGMetadataEntryKey>& OutKeys, FPCGContext* OptionalContext)
@@ -1563,5 +983,25 @@ void UPCGMetadata::SetLastCachedSelectorOnOwner(FName AttributeName)
 		FPCGAttributePropertyInputSelector Selector;
 		Selector.SetAttributeName(AttributeName);
 		OwnerData->SetLastSelector(Selector);
+	}
+}
+
+void UPCGMetadata::SetupLayersFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata)
+{
+	// Only do this if our outer is not a PCG data and we are not setuped.
+	// To be used with caution, only with floating metadata.
+	if (!OtherMetadata || OtherMetadata->DefaultLayer.IsDefault() || !DefaultLayer.IsDefault() || (GetOuter() && GetOuter()->IsA<UPCGData>()))
+	{
+		return;
+	}
+
+	for (const auto& It : OtherMetadata->MetadataLayers)
+	{
+		if (MetadataLayers.Contains(It.Key))
+		{
+			continue;
+		}
+		
+		SetupLayer(It.Key, It.Key == OtherMetadata->DefaultLayer);
 	}
 }

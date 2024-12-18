@@ -3,9 +3,12 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "PCGMetadataCommon.h" // IWYU pragma: keep
 #include "PCGMetadataAttributeTraits.h"
+#include "PCGMetadataCommon.h" // IWYU pragma: keep
 #include "Metadata/PCGMetadataAttributeTpl.h"
+#include "Metadata/PCGMetadataLayer.h"
+
+#include "Misc/SpinLock.h"
 
 #include "PCGMetadata.generated.h"
 
@@ -15,18 +18,29 @@ struct FPCGContext;
 UCLASS(BlueprintType)
 class PCG_API UPCGMetadata : public UObject
 {
+	friend FPCGMetadataLayer;
+	
 	GENERATED_BODY()
 
 public:
-
+	UPCGMetadata(const FObjectInitializer& ObjectInitializer);
+	
 	//~ Begin UObject interface
 	virtual void Serialize(FArchive& InArchive) override;
-	virtual void BeginDestroy() override;
 	//~ End UObject interface
+
+	/** To be called by the outer pcg data to initialize the layers supported for this data. Can mark this one as default, will override previously set default. */
+	void SetupLayer(FPCGMetadataLayerID LayerID, bool bIsDefault);
+
+	/** If we have floating metadata, setup it to match a given data type. */
+	template <typename DataType, std::enable_if_t<std::is_base_of_v<UPCGData, DataType>, int> = 0>
+	void SetupLayersFromPCGDataType() { SetupFromPCGDataType(DataType::StaticClass()); }
+
+	void SetupLayersFromPCGDataType(const TSubclassOf<UPCGData>& PCGDataType);
 
 	/** Initializes the metadata from a parent metadata, if any (can be null). Copies attributes and values. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	void Initialize(const UPCGMetadata* InParent) { InitializeWithAttributeFilter(InParent, TSet<FName>()); }
+	void Initialize(const UPCGMetadata* InParent) { InitializeWithAttributeFilter(InParent, TSet<FPCGAttributeIdentifier>()); }
 
 	/** Initializes the metadata from a parent metadata, if any (can be null) with the option to not add attributes from the parent. */
 	void Initialize(const UPCGMetadata* InParent, bool bAddAttributesFromParent);
@@ -39,6 +53,8 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	
+	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 
 	/** Initializes the metadata from a parent metadata by copying all attributes to it.
 	* @param InMetadataToCopy Metadata to copy from
@@ -53,10 +69,11 @@ public:
 	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
 	*/
 	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
+	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	void AddAttributes(const UPCGMetadata* InOther) { AddAttributesFiltered(InOther, TSet<FName>()); }
+	void AddAttributes(const UPCGMetadata* InOther) { AddAttributesFiltered(InOther, TSet<FPCGAttributeIdentifier>()); }
 
 	/**
 	 * Creates missing attributes from another metadata if they are not currently present - note that this does not copy values.
@@ -67,20 +84,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 
+	void AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	
 	/** Creates missing attribute from another metadata if it is not currently present - note that this does not copy values */
-	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	void AddAttribute(const UPCGMetadata* InOther, FName AttributeName);
+	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "Add Attribute"))
+	void BP_AddAttribute(const UPCGMetadata* InOther, FName AttributeName);
+	
+	void AddAttribute(const UPCGMetadata* InOther, FPCGAttributeIdentifier AttributeName);
 
 	/** Copies attributes from another metadata, including entries & values. Warning: this is intended when dealing with the same data set */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata|Advanced")
 	void CopyAttributes(const UPCGMetadata* InOther);
 
 	/** Copies an attribute from another metadata, including entries & values. Warning: this is intended when dealing with the same data set */
-	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata|Advanced")
-	void CopyAttribute(const UPCGMetadata* InOther, FName AttributeToCopy, FName NewAttributeName);
+	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata|Advanced", meta = (DisplayName = "Copy Attribute"))
+	void BP_CopyAttribute(const UPCGMetadata* InOther, FName AttributeToCopy, FName NewAttributeName);
 
+	void CopyAttribute(const UPCGMetadata* InOther, FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName);
+	
 	/** Copies another attribute, with options to keep its parent and copy entries/values */
-	FPCGMetadataAttributeBase* CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
+	FPCGMetadataAttributeBase* CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FPCGAttributeIdentifier NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
 
 	/** Returns this metadata's parent */
 	TWeakObjectPtr<const UPCGMetadata> GetParentPtr() const { return Parent; }
@@ -98,6 +121,7 @@ public:
 	/** Unparents current metadata, flatten attribute and only keep the entries specified. Return true if something has changed and keys needs be updated. */
 	bool FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep);
 
+	// TODO: Will be moved at the end of the class before commit, as they are functions planned to be deprecated.
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	UPARAM(DisplayName = "Metadata") UPCGMetadata* CreateInteger32Attribute(FName AttributeName, int32 DefaultValue, bool bAllowsInterpolation, bool bOverrideParent = true);
 
@@ -149,7 +173,7 @@ public:
 	* @param Property: The property to set from
 	* @returns true if the attribute creation succeeded
 	*/
-	bool CreateAttributeFromProperty(FName AttributeName, const UObject* Object, const FProperty* Property);
+	bool CreateAttributeFromProperty(FPCGAttributeIdentifier AttributeName, const UObject* Object, const FProperty* Property);
 
 	/** Creates an attribute given a property.
 	* @param AttributeName: Target attribute to create
@@ -157,7 +181,7 @@ public:
 	* @param Property: The property to set from
 	* @returns true if the attribute creation succeeded
 	*/
-	bool CreateAttributeFromDataProperty(FName AttributeName, const void* Data, const FProperty* Property);
+	bool CreateAttributeFromDataProperty(FPCGAttributeIdentifier AttributeName, const void* Data, const FProperty* Property);
 
 	/** Set an attribute given a property and its value.
 	* @param AttributeName: Target attribute to set the property's value to
@@ -167,7 +191,7 @@ public:
 	* @param bCreate: If true and the attribute doesn't exists, it will create an attribute based on the property type
 	* @returns true if the attribute creation (if required) and the value set succeeded
 	*/
-	bool SetAttributeFromProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* Property, bool bCreate);
+	bool SetAttributeFromProperty(FPCGAttributeIdentifier AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* Property, bool bCreate);
 
 	/** Set an attribute given a property and its value.
 	* @param AttributeName: Target attribute to set the property's value to
@@ -177,15 +201,16 @@ public:
 	* @param bCreate: If true and the attribute doesn't exists, it will create an attribute based on the property type
 	* @returns true if the attribute creation (if required) and the value set succeeded
 	*/
-	bool SetAttributeFromDataProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* Property, bool bCreate);
+	bool SetAttributeFromDataProperty(FPCGAttributeIdentifier AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* Property, bool bCreate);
+	// End of move
 
 	/** Get attributes */
-	FPCGMetadataAttributeBase* GetMutableAttribute(FName AttributeName);
-	const FPCGMetadataAttributeBase* GetConstAttribute(FName AttributeName) const;
-	const FPCGMetadataAttributeBase* GetConstAttributeById(int32 AttributeId) const;
+	FPCGMetadataAttributeBase* GetMutableAttribute(FPCGAttributeIdentifier AttributeName);
+	const FPCGMetadataAttributeBase* GetConstAttribute(FPCGAttributeIdentifier AttributeName) const;
 
-	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	bool HasAttribute(FName AttributeName) const;
+	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "Has Attribute"))
+	bool BP_HasAttribute(FName AttributeName) const;
+	bool HasAttribute(FPCGAttributeIdentifier AttributeName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	bool HasCommonAttributes(const UPCGMetadata* InMetadata) const;
@@ -195,39 +220,49 @@ public:
 	int32 GetAttributeCount() const;
 
 	template <typename T>
-	FPCGMetadataAttribute<T>* GetMutableTypedAttribute(FName AttributeName);
+	FPCGMetadataAttribute<T>* GetMutableTypedAttribute(FPCGAttributeIdentifier AttributeName);
 
 	template <typename T>
-	FPCGMetadataAttribute<T>* GetMutableTypedAttribute_Unsafe(FName AttributeName);
+	FPCGMetadataAttribute<T>* GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName);
 
 	template <typename T>
-	const FPCGMetadataAttribute<T>* GetConstTypedAttribute(FName AttributeName) const;
+	const FPCGMetadataAttribute<T>* GetConstTypedAttribute(FPCGAttributeIdentifier AttributeName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const;
+
+	void GetAllAttributes(TArray<FPCGAttributeIdentifier>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const;
 
 	/** Returns name of the most recently created attribute, or none if no attributes are present. */
 	FName GetLatestAttributeNameOrNone() const;
 
 	/** Delete/Hide attribute */
 	// Due to stream inheriting, we might want to consider "hiding" parent stream and deleting local streams only
-	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	void DeleteAttribute(FName AttributeName);
+	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "DeleteAttribute"))
+	void BP_DeleteAttribute(FName AttributeName);
 
+	void DeleteAttribute(FPCGAttributeIdentifier AttributeName);
+	
 	/** Copy attribute */
-	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	bool CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent = true);
+	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "CopyExistingAttribute"))
+	bool BP_CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent = true);
+	
+	bool CopyExistingAttribute(FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName, bool bKeepParent = true);
 
 	/** Rename attribute */
-	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	bool RenameAttribute(FName AttributeToRename, FName NewAttributeName);
+	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "RenameAttribute"))
+	bool BP_RenameAttribute(FName AttributeToRename, FName NewAttributeName);
 
+	bool RenameAttribute(FPCGAttributeIdentifier AttributeToRename, FName NewAttributeName);
+	
 	/** Clear/Reinit attribute */
-	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
-	void ClearAttribute(FName AttributeToClear);
+	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "ClearAttributeW"))
+	void BP_ClearAttribute(FName AttributeToClear);
+	
+	void ClearAttribute(FPCGAttributeIdentifier AttributeToClear);
 
 	/** Change type of an attribute */
-	bool ChangeAttributeType(FName AttributeName, int16 AttributeNewType);
+	bool ChangeAttributeType(FPCGAttributeIdentifier AttributeName, int16 AttributeNewType);
 
 	/** Adds a unique entry key to the metadata */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
@@ -273,6 +308,7 @@ public:
 	void SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const UPCGMetadata* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys = nullptr, FPCGContext* OptionalContext = nullptr);
 	void SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InKeys, const UPCGMetadata* InMetadata, const TArrayView<PCGMetadataEntryKey>& OutKeys, FPCGContext* OptionalContext = nullptr);
 
+	// TODO: Will be moved at the end of the class before commit, as they are functions planned to be deprecated.
 	/** Attributes operations - shorthand for points */
 	void MergePointAttributes(const FPCGPoint& InPointA, const FPCGPoint& InPointB, FPCGPoint& OutPoint, EPCGMetadataOp Op);
 	void MergePointAttributesSubset(const FPCGPoint& InPointA, const UPCGMetadata* InMetadataA, const UPCGMetadata* InMetadataSubetA, const FPCGPoint& InPointB, const UPCGMetadata* InMetadataB, const UPCGMetadata* InMetadataSubsetb, FPCGPoint& OutPoint, EPCGMetadataOp Op);
@@ -305,6 +341,7 @@ public:
 
 	void ComputePointWeightedAttribute(FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const UPCGMetadata* InMetadata);
 	void ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const UPCGMetadata* InMetadata);
+	 // End of move
 
 	int64 GetItemKeyCountForParent() const;
 	int64 GetLocalItemCount() const;
@@ -319,7 +356,7 @@ public:
 	* Return a typed attribute pointer, of the requested type T.
 	*/
 	template<typename T>
-	FPCGMetadataAttribute<T>* CreateAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent);
+	FPCGMetadataAttribute<T>* CreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent);
 
 	/**
 	* Find or create an attribute. Follows CreateAttribute signature.
@@ -328,7 +365,7 @@ public:
 	* Return a typed attribute pointer, of the requested type T.
 	*/
 	template<typename T>
-	FPCGMetadataAttribute<T>* FindOrCreateAttribute(FName AttributeName, const T& DefaultValue = T{}, bool bAllowsInterpolation = true, bool bOverrideParent = true, bool bOverwriteIfTypeMismatch = true);
+	FPCGMetadataAttribute<T>* FindOrCreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue = T{}, bool bAllowsInterpolation = true, bool bOverrideParent = true, bool bOverwriteIfTypeMismatch = true);
 
 	// Need this gymnastic for those 2 functions, because blueprints doesn't support default arguments for Arrays, and we don't want to force c++ user to provide OptionalNewEntriesOrder.
 
@@ -348,21 +385,50 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "Initialize As Copy With Attribute Filter", AutoCreateRefTerm = "InFilteredAttributes,InOptionalEntriesToCopy"))
 	void K2_InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, const TArray<int64>& InOptionalEntriesToCopy, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes)
 	{
-		return InitializeAsCopyWithAttributeFilter(InMetadataToCopy, InFilteredAttributes, InFilterMode, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr);
+		return InitializeAsCopyWithAttributeFilter(InMetadataToCopy, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr);
 	}
 
 	/** Computes Crc from all attributes & keys from outer's data. */
 	void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const;
 
+	/** Expected to be used when metadata layers are already setup. */
+	FPCGMetadataLayer* GetMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID);
+	
+	/** Expected to be used when metadata layer are already setup. */
+	const FPCGMetadataLayer* GetConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID) const;
+
+	FPCGMetadataLayer* GetDefaultMetadataLayer() { return GetMetadataLayer(PCGMetadataLayerID::Default); }
+	const FPCGMetadataLayer* GetConstDefaultMetadataLayer() const { return GetConstMetadataLayer(PCGMetadataLayerID::Default); }
+
+private:
+	// Utility functions to forward calls to FPCGMetadataLayer.
+	template <typename Func, typename ...Args>
+	decltype(auto) WithMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs);
+	
+	template <typename Func>
+	decltype(auto) WithMetadataLayer_Lambda(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc);
+
+	template <typename Func, typename ...Args>
+	decltype(auto) WithConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs) const;
+
+	template <typename Func>
+	void ForEachValidUniqueConstMetadataLayer(Func InFunc) const;
+
+	template <typename Func>
+	void ForEachValidUniqueMetadataLayer(Func InFunc);
+
 protected:
-	FPCGMetadataAttributeBase* CopyAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
+	FPCGMetadataLayer* FindOrCreateMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID);
+	
+	FPCGMetadataLayer* CreateMetadataLayer_Unsafe(const FPCGMetadataLayerID& InMetadataLayerID);
+	
+	FPCGMetadataAttributeBase* CopyAttribute(FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
 
-	bool ParentHasAttribute(FName AttributeName) const;
-
-	void AddAttributeInternal(FName AttributeName, FPCGMetadataAttributeBase* Attribute);
-	void RemoveAttributeInternal(FName AttributeName);
+	bool ParentHasAttribute(FPCGAttributeIdentifier AttributeName) const;
 
 	void SetLastCachedSelectorOnOwner(FName AttributeName);
+
+	void SetupLayersFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata);
 
 	UPROPERTY()
 	TObjectPtr<const UPCGMetadata> Parent;
@@ -372,141 +438,36 @@ protected:
 	UPROPERTY()
 	TSet<TWeakObjectPtr<const UPCGMetadata>> OtherParents;
 
-	TMap<FName, FPCGMetadataAttributeBase*> Attributes;
-	PCGMetadataAttributeKey NextAttributeId = 0;
-
-	TArray<PCGMetadataEntryKey> ParentKeys;
-	int64 ItemKeyOffset = 0;
-
-	mutable FRWLock AttributeLock;
-	mutable FRWLock ItemLock;
-
-	TAtomic<int64> DelayedEntriesIndex = 0;
+	FPCGMetadataLayerID DefaultLayer = PCGMetadataLayerID::Default;
+	TMap<FPCGMetadataLayerID, TSharedPtr<FPCGMetadataLayer>> MetadataLayers;
+	UE::FSpinLock MetadataLayersSpinLock;
 };
 
 template<typename T>
-FPCGMetadataAttribute<T>* UPCGMetadata::CreateAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
+FPCGMetadataAttribute<T>* UPCGMetadata::CreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
 {
-	if (!FPCGMetadataAttributeBase::IsValidName(AttributeName))
-	{
-		UE_LOG(LogPCG, Error, TEXT("Attribute name '%s' is invalid"), *AttributeName.ToString());
-		return nullptr;
-	}
-
-	const FPCGMetadataAttributeBase* ParentAttribute = nullptr;
-
-	if (bOverrideParent && Parent)
-	{
-		ParentAttribute = Parent->GetConstAttribute(AttributeName);
-	}
-
-	if (ParentAttribute && (ParentAttribute->GetTypeId() != PCG::Private::MetadataTypes<T>::Id))
-	{
-		// Can't parent if the types do not match
-		ParentAttribute = nullptr;
-	}
-
-	FPCGMetadataAttribute<T>* NewAttribute = new FPCGMetadataAttribute<T>(this, AttributeName, ParentAttribute, DefaultValue, bAllowsInterpolation);
-
-	{
-		FWriteScopeLock WriteLock(AttributeLock);
-
-		if (FPCGMetadataAttributeBase** ExistingAttribute = Attributes.Find(AttributeName))
-		{
-			delete NewAttribute;
-			if ((*ExistingAttribute)->GetTypeId() != PCG::Private::MetadataTypes<T>::Id)
-			{
-				UE_LOG(LogPCG, Error, TEXT("Attribute %s already exists but is not the right type. Abort."), *AttributeName.ToString());
-				return nullptr;
-			}
-			else
-			{
-				UE_LOG(LogPCG, Warning, TEXT("Attribute %s already exists"), *AttributeName.ToString());
-				NewAttribute = static_cast<FPCGMetadataAttribute<T>*>(*ExistingAttribute);
-			}
-		}
-		else
-		{
-			NewAttribute->AttributeId = NextAttributeId++;
-			AddAttributeInternal(AttributeName, NewAttribute);
-
-			// Also when creating an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-			SetLastCachedSelectorOnOwner(AttributeName);
-		}
-	}
-
-	return NewAttribute;
+	FPCGMetadataLayer* FoundSubMetadata = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	check(FoundSubMetadata);
+	return FoundSubMetadata->CreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent);
 }
 
 template<typename T>
-FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute_Unsafe(FName AttributeName)
+FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName)
 {
-	FPCGMetadataAttribute<T>* Attribute = nullptr;
-
-	if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
-	{
-		FPCGMetadataAttributeBase* BaseAttribute = *FoundAttribute;
-		if (BaseAttribute && BaseAttribute->GetTypeId() == PCG::Private::MetadataTypes<T>::Id)
-		{
-			Attribute = static_cast<FPCGMetadataAttribute<T>*>(BaseAttribute);
-		}
-	}
-
-	return Attribute;
+	FPCGMetadataLayer* FoundSubMetadata = GetMetadataLayer(AttributeName.MetadataLayer);
+	return FoundSubMetadata ? FoundSubMetadata->GetMutableTypedAttribute_Unsafe<T>(AttributeName.Name) : nullptr;
 }
 
 template<typename T>
-FPCGMetadataAttribute<T>* UPCGMetadata::FindOrCreateAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent, bool bOverwriteIfTypeMismatch)
+FPCGMetadataAttribute<T>* UPCGMetadata::FindOrCreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent, bool bOverwriteIfTypeMismatch)
 {
-	{
-		FReadScopeLock ScopeLock(AttributeLock);
-		if (FPCGMetadataAttribute<T>* Attribute = GetMutableTypedAttribute_Unsafe<T>(AttributeName))
-		{
-			return Attribute;
-		}
-	}
-
-	FWriteScopeLock ScopeLock(AttributeLock);
-	if (FPCGMetadataAttribute<T>* Attribute = GetMutableTypedAttribute_Unsafe<T>(AttributeName))
-	{
-		return Attribute;
-	}
-
-	// If an attribute with this name exists here, there is a type mismatch.
-	if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
-	{
-		if (bOverwriteIfTypeMismatch)
-		{
-			delete *FoundAttribute;
-			RemoveAttributeInternal(AttributeName);
-		}
-		else
-		{
-			return nullptr;
-		}
-	}
-
-	// A new attribute will be created.
-	if (!FPCGMetadataAttributeBase::IsValidName(AttributeName))
-	{
-		UE_LOG(LogPCG, Error, TEXT("Attribute name '%s' is invalid"), *AttributeName.ToString());
-		return nullptr;
-	}
-
-	// Parent is const and therefore should be safe
-	const FPCGMetadataAttributeBase* ParentAttribute = (bOverrideParent && Parent) ? Parent->GetConstTypedAttribute<T>(AttributeName) : nullptr;
-	FPCGMetadataAttribute<T>* NewAttribute = new FPCGMetadataAttribute<T>(this, AttributeName, ParentAttribute, DefaultValue, bAllowsInterpolation);
-	NewAttribute->AttributeId = NextAttributeId++;
-	AddAttributeInternal(AttributeName, NewAttribute);
-
-	// Also when creating an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-	SetLastCachedSelectorOnOwner(AttributeName);
-
-	return NewAttribute;
+	FPCGMetadataLayer* FoundSubMetadata = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	check(FoundSubMetadata);
+	return FoundSubMetadata->FindOrCreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent, bOverwriteIfTypeMismatch);
 }
 
 template <typename T>
-FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute(FName AttributeName)
+FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute(FPCGAttributeIdentifier AttributeName)
 {
 	FPCGMetadataAttributeBase* BaseAttribute = GetMutableAttribute(AttributeName);
 	return (BaseAttribute && (BaseAttribute->GetTypeId() == PCG::Private::MetadataTypes<T>::Id))
@@ -515,7 +476,7 @@ FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute(FName Attribute
 }
 
 template <typename T>
-const FPCGMetadataAttribute<T>* UPCGMetadata::GetConstTypedAttribute(FName AttributeName) const
+const FPCGMetadataAttribute<T>* UPCGMetadata::GetConstTypedAttribute(FPCGAttributeIdentifier AttributeName) const
 {
 	const FPCGMetadataAttributeBase* BaseAttribute = GetConstAttribute(AttributeName);
 	return (BaseAttribute && (BaseAttribute->GetTypeId() == PCG::Private::MetadataTypes<T>::Id))

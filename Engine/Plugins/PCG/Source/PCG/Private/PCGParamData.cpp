@@ -17,6 +17,10 @@ UPCGParamData::UPCGParamData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	Metadata = ObjectInitializer.CreateDefaultSubobject<UPCGMetadata>(this, TEXT("Metadata"));
+	for (const FPCGMetadataLayerID& MetadataLevel : UPCGParamData::GetAllSupportedMetadataLayerIDs())
+	{
+		Metadata->SetupLayer(MetadataLevel, MetadataLevel == UPCGParamData::GetDefaultMetadataLayerID());
+	}
 }
 
 void UPCGParamData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const

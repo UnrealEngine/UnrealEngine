@@ -4,10 +4,12 @@
 
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
+#include "Metadata/PCGMetadataCommon.h"
 
 #include "HAL/Platform.h"
 
 class FPCGMetadataAttributeBase;
+class FPCGMetadataLayer;
 class UPCGData;
 class UPCGMetadata;
 struct FPCGContext;
@@ -17,7 +19,12 @@ template <typename FuncType> class TFunction;
 namespace PCGMetadataHelpers
 {
 	PCG_API bool HasSameRoot(const UPCGMetadata* Metadata1, const UPCGMetadata* Metadata2);
+	PCG_API bool HasSameRoot(const FPCGMetadataLayer* Metadata1, const FPCGMetadataLayer* Metadata2);
 	PCG_API const UPCGMetadata* GetParentMetadata(const UPCGMetadata* Metadata);
+	PCG_API const FPCGMetadataLayer* GetParentMetadata(const FPCGMetadataLayer* Metadata);
+
+	// Utility function to break circular dependency for UPCGMetadata deprecation in PCGMetadataAttributeTpl.
+	PCG_API FPCGMetadataLayer* GetDefaultMetadataLayer(UPCGMetadata* InMetadata);
 
 	// Helpers functions to cast in spatial/param and return metadata. Nullptr if data doesn't have metadata
 	PCG_API const UPCGMetadata* GetConstMetadata(const UPCGData* InData);
@@ -58,4 +65,8 @@ namespace PCGMetadataHelpers
 
 	/** Copy all the attributes coming from Source Data into Target Data. */
 	PCG_API bool CopyAllAttributes(const UPCGData* SourceData, UPCGData* TargetData, FPCGContext* OptionalContext = nullptr);
+
+	PCG_API void SetPointAttributes(FPCGMetadataLayer* InOutMetadata, const TArrayView<const FPCGPoint>& InPoints, const FPCGMetadataLayer* InMetadata, const TArrayView<FPCGPoint>& OutPoints, FPCGContext* OptionalContext = nullptr);
+
+	PCG_API void ComputePointWeightedAttribute(FPCGMetadataLayer* InOutMetadata, FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const FPCGMetadataLayer* InMetadata);
 }

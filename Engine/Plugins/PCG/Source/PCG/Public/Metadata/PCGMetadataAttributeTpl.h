@@ -11,6 +11,7 @@
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Misc/ScopeRWLock.h"
 
+class FPCGMetadataLayer;
 class UPCGMetadata;
 
 template<typename T>
@@ -20,7 +21,8 @@ class FPCGMetadataAttribute : public FPCGMetadataAttributeBase
 	friend class FPCGMetadataAttribute;
 
 public:
-	FPCGMetadataAttribute(UPCGMetadata* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
+	/** TODO: All deprecated versions taking a UPCGMetadata will be added at the end of this declaration. For the review, it will be in place for "clarity" */
+	FPCGMetadataAttribute(FPCGMetadataLayer* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
 		: FPCGMetadataAttributeBase(InMetadata, InName, InParent, bInAllowsInterpolation)
 		, DefaultValue(InDefaultValue)
 	{
@@ -35,13 +37,18 @@ public:
 		}
 	}
 
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
+	FPCGMetadataAttribute(UPCGMetadata* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
+		: FPCGMetadataAttribute(PCGMetadataHelpers::GetDefaultMetadataLayer(InMetadata), InName, InParent, InDefaultValue, bAllowsInterpolation)
+	{}
+
 	// This constructor is used only during serialization
 	FPCGMetadataAttribute()
 	{
 		TypeId = PCG::Private::MetadataTypes<T>::Id;
 	}
 
-	virtual void Serialize(UPCGMetadata* InMetadata, FArchive& InArchive) override
+	virtual void Serialize(FPCGMetadataLayer* InMetadata, FArchive& InArchive) override
 	{
 		FPCGMetadataAttributeBase::Serialize(InMetadata, InArchive);
 
@@ -187,21 +194,42 @@ public:
 
 	const FPCGMetadataAttribute* GetParent() const { return static_cast<const FPCGMetadataAttribute*>(Parent); }
 
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
 	FPCGMetadataAttribute* TypedCopy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true)
+	{
+		return static_cast<FPCGMetadataAttribute*>(TypedCopy(NewName, PCGMetadataHelpers::GetDefaultMetadataLayer(InMetadata), bKeepParent, bCopyEntries, bCopyValues));
+	}
+	
+	FPCGMetadataAttribute* TypedCopy(FName NewName, FPCGMetadataLayer* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true)
 	{
 		return static_cast<FPCGMetadataAttribute*>(Copy(NewName, InMetadata, bKeepParent, bCopyEntries, bCopyValues));
 	}
 
-	virtual FPCGMetadataAttributeBase* Copy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
+	virtual FPCGMetadataAttribute* Copy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override
+	{
+		return static_cast<FPCGMetadataAttribute*>(Copy(NewName, PCGMetadataHelpers::GetDefaultMetadataLayer(InMetadata), bKeepParent, bCopyEntries, bCopyValues));
+	}
+	
+	virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataLayer* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const override
 	{
 		return CopyInternal<T>(NewName, InMetadata, bKeepParent, bCopyEntries, bCopyValues);
 	}
 
 	virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 TargetType) const override;
 
-	// TODO: add enable if only on compatible types, but this has some repercussion on using metadata on types that aren't normally supported.
 	template<typename U>
+	UE_DEPRECATED(5.6, "Do not use anymore, use CopyToAnotherType")
 	FPCGMetadataAttributeBase* CopyInternal(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries, bool bCopyValues) const
+	{
+		return CopyInternal<U>(NewName, PCGMetadataHelpers::GetDefaultMetadataLayer(InMetadata), bKeepParent, bCopyEntries, bCopyValues);
+	}
+
+protected:
+	// TODO: add enable if only on compatible types, but this has some repercussion on using metadata on types that aren't normally supported.
+	// TODO: The UPCGMetadata version was exposed, but should have not, mark the FPCGMetadataLayer version protected. Will be moved at the end, before commit.
+	template<typename U>
+	FPCGMetadataAttributeBase* CopyInternal(FName NewName, FPCGMetadataLayer* InMetadata, bool bKeepParent, bool bCopyEntries, bool bCopyValues) const
 	{
 		// If we copy an attribute where we don't want to keep the parent, while copying entries and/or values, we'll lose data.
 		// In that case, we will copy all the data from this attribute and all its ancestors.
@@ -227,10 +255,10 @@ public:
 		TArray<const FPCGMetadataAttribute<T>*, TInlineAllocator<2>> Parents = { this };
 		if (!bKeepParent && (bCopyEntries || bCopyValues))
 		{
-			const UPCGMetadata* CurrentMetadata = Metadata.Get();
+			const FPCGMetadataLayer* CurrentMetadata = Metadata;
 			const FPCGMetadataAttribute<T>* Current = this;
 
-			const UPCGMetadata* ParentMetadata = PCGMetadataHelpers::GetParentMetadata(CurrentMetadata);
+			const FPCGMetadataLayer* ParentMetadata = PCGMetadataHelpers::GetParentMetadata(CurrentMetadata);
 			while(ParentMetadata && Current->Parent)
 			{
 				CurrentMetadata = ParentMetadata;
@@ -293,6 +321,7 @@ public:
 		return AttributeCopy;
 	}
 
+public:
 	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey) override
 	{
 		check(ItemKey != PCGInvalidEntryKey);

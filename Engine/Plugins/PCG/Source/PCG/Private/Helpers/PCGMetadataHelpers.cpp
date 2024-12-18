@@ -18,6 +18,16 @@ namespace PCGMetadataHelpers
 	{
 		return Metadata1 && Metadata2 && Metadata1->GetRoot() == Metadata2->GetRoot();
 	}
+	
+	bool HasSameRoot(const FPCGMetadataLayer* Metadata1, const FPCGMetadataLayer* Metadata2)
+	{
+		return Metadata1 && Metadata2 && Metadata1->GetRoot() == Metadata2->GetRoot();
+	}
+	
+	FPCGMetadataLayer* GetDefaultMetadataLayer(UPCGMetadata* InMetadata)
+	{
+		return InMetadata ? InMetadata->GetDefaultMetadataLayer() : nullptr;
+	}
 
 	const UPCGMetadata* GetParentMetadata(const UPCGMetadata* Metadata)
 	{
@@ -28,6 +38,12 @@ namespace PCGMetadataHelpers
 		// which is going to cause some issues.
 		//check(Parent.IsExplicitlyNull() || Parent.IsValid());
 		return Parent.Get();
+	}
+
+	const FPCGMetadataLayer* GetParentMetadata(const FPCGMetadataLayer* Metadata)
+	{
+		check(Metadata);
+		return Metadata->GetParent();
 	}
 
 	const UPCGMetadata* GetConstMetadata(const UPCGData* InData)
@@ -379,6 +395,49 @@ namespace PCGMetadataHelpers
 
 		return CopyAttributes(TargetData, SourceData, AttributeSelectors, /*bSameOrigin=*/false, OptionalContext);
 	}
+
+	void ComputePointWeightedAttribute(FPCGMetadataLayer* InOutMetadata, FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const FPCGMetadataLayer* InMetadata)
+	{
+		check(InOutMetadata);
+		TArray<TPair<PCGMetadataEntryKey, float>, TInlineAllocator<4>> InWeightedKeys;
+		InWeightedKeys.Reserve(InWeightedPoints.Num());
+
+		for (const TPair<const FPCGPoint*, float>& WeightedPoint : InWeightedPoints)
+		{
+			InWeightedKeys.Emplace(WeightedPoint.Key->MetadataEntry, WeightedPoint.Value);
+		}
+
+		InOutMetadata->ComputeWeightedAttribute(OutPoint.MetadataEntry, MakeArrayView(InWeightedKeys), InMetadata);
+	}
+
+	void SetPointAttributes(FPCGMetadataLayer* InOutMetadata, const TArrayView<const FPCGPoint>& InPoints, const FPCGMetadataLayer* InMetadata, const TArrayView<FPCGPoint>& OutPoints, FPCGContext* OptionalContext)
+	{
+		check(InOutMetadata);
+		if (!InMetadata || InMetadata->GetAttributeCount() == 0 || InOutMetadata->GetAttributeCount() == 0)
+		{
+			return;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGMetadataHelpers::SetPointAttributes);
+
+		check(InPoints.Num() == OutPoints.Num());
+
+		// Extract the metadata entry keys from the in & out points
+		TArray<PCGMetadataEntryKey, TInlineAllocator<256>> InKeys;
+		TArray<PCGMetadataEntryKey, TInlineAllocator<256>> OutKeys;
+
+		Algo::Transform(InPoints, InKeys, [](const FPCGPoint& Point) { return Point.MetadataEntry; });
+		Algo::Transform(OutPoints, OutKeys, [](const FPCGPoint& Point) { return Point.MetadataEntry; });
+
+		InOutMetadata->SetAttributes(InKeys, InMetadata, OutKeys, OptionalContext);
+
+		// Write back the keys on the points
+		for (int KeyIndex = 0; KeyIndex < OutKeys.Num(); ++KeyIndex)
+		{
+			OutPoints[KeyIndex].MetadataEntry = OutKeys[KeyIndex];
+		}
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

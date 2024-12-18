@@ -6,6 +6,7 @@
 #include "PCGModule.h"
 #include "PCGParamData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGSpatialData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataCommon.h"
@@ -15,6 +16,8 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
 #include "Algo/IndexOf.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "PCGMetadataPartitionCommon"
 
@@ -523,7 +526,7 @@ namespace PCGMetadataPartitionCommon
 
 			if (InSpatialData)
 			{
-				UPCGSpatialData* NewData = FPCGContext::NewObject_AnyThread<UPCGSpatialData>(InOptionalContext);
+				UPCGSpatialData* NewData = FPCGContext::NewObject_AnyThread<UPCGSpatialData>(InOptionalContext, GetTransientPackage(), InSpatialData->GetClass());
 				NewData->InitializeFromData(InSpatialData);
 				NewMetadata = NewData->Metadata;
 				PartitionedData.Add(NewData);
@@ -600,7 +603,7 @@ namespace PCGMetadataPartitionCommon
 			{
 				if (InSpatialData)
 				{
-					UPCGSpatialData* NewData = FPCGContext::NewObject_AnyThread<UPCGSpatialData>(InOptionalContext);
+					UPCGSpatialData* NewData = FPCGContext::NewObject_AnyThread<UPCGSpatialData>(InOptionalContext, GetTransientPackage(), InSpatialData->GetClass());
 					NewData->InitializeFromData(InSpatialData);
 					OutputData = NewData;
 					OutMetadata = NewData->Metadata;

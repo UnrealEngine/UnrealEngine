@@ -154,12 +154,6 @@ public:
 
 	virtual UPCGDifferenceData* Subtract(FPCGContext* InContext, const UPCGSpatialData* InOther) const;
 
-	UFUNCTION(BlueprintCallable, Category = Metadata)
-	virtual const UPCGMetadata* ConstMetadata() const override { return Metadata; }
-
-	UFUNCTION(BlueprintCallable, Category = Metadata)
-	virtual UPCGMetadata* MutableMetadata() override { return Metadata; }
-
 	UFUNCTION(BlueprintCallable, Category = Metadata, meta=(DeprecatedFunction, DeprecationMessage = "The Create Empty Metadata function is not needed anymore - it can safely be removed"))
 	UPCGMetadata* CreateEmptyMetadata();
 
@@ -178,10 +172,6 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	bool bKeepZeroDensityPoints = false;
-
-	// Not accessible through blueprint to make sure the constness is preserved
-	UPROPERTY(VisibleAnywhere, Category = Metadata)
-	TObjectPtr<UPCGMetadata> Metadata = nullptr;
 
 protected:
 	UE_DEPRECATED(5.5, "Call/Implement version with FPCGContext parameter")

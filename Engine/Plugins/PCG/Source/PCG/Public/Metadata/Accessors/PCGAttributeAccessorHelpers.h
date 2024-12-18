@@ -68,6 +68,7 @@ namespace PCGAttributeAccessorHelpers
 	* Creates a const accessor to an attribute without requiring a selector.
 	*/
 	PCG_API TUniquePtr<const IPCGAttributeAccessor> CreateConstAccessor(const FPCGMetadataAttributeBase* InAttribute, const UPCGMetadata* InMetadata, bool bQuiet = false);
+	PCG_API TUniquePtr<const IPCGAttributeAccessor> CreateConstAccessor(const FPCGMetadataAttributeBase* InAttribute, const FPCGMetadataLayer* InMetadata, bool bQuiet = false);
 
 	/**
 	* Creates an accessor to the property or attribute pointed at by the InSelector.
@@ -90,6 +91,7 @@ namespace PCGAttributeAccessorHelpers
 	* Creates an accessor to an attribute without requiring a selector.
 	*/
 	PCG_API TUniquePtr<IPCGAttributeAccessor> CreateAccessor(FPCGMetadataAttributeBase* InAttribute, UPCGMetadata* InMetadata, bool bQuiet = false);
+	PCG_API TUniquePtr<IPCGAttributeAccessor> CreateAccessor(FPCGMetadataAttributeBase* InAttribute, FPCGMetadataLayer* InMetadata, bool bQuiet = false);
 
 	PCG_API TUniquePtr<const IPCGAttributeAccessorKeys> CreateConstKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector);
 	PCG_API TUniquePtr<IPCGAttributeAccessorKeys> CreateKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector);

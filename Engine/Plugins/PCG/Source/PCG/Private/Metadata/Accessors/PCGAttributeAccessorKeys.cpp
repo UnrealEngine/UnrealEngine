@@ -21,17 +21,24 @@ FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(PCGMetadataEn
 }
 
 FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(const UPCGMetadata* Metadata, bool bAddDefaultValueIfEmpty)
+	: FPCGAttributeAccessorKeysEntries(Metadata ? Metadata->GetConstDefaultMetadataLayer() : nullptr, bAddDefaultValueIfEmpty)
+{}
+
+FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(UPCGMetadata* Metadata, bool bAddDefaultValueIfEmpty)
+	: FPCGAttributeAccessorKeysEntries(Metadata ? Metadata->GetDefaultMetadataLayer() : nullptr, bAddDefaultValueIfEmpty)
+{}
+
+FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(const FPCGMetadataLayer* Metadata, bool bAddDefaultValueIfEmpty)
 	: IPCGAttributeAccessorKeys(/*bInReadOnly=*/ true)
 {
 	InitializeFromMetadata(Metadata, bAddDefaultValueIfEmpty);
 	Entries = TArrayView<PCGMetadataEntryKey>(ExtractedEntries);
 }
 
-FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(UPCGMetadata* Metadata, bool bAddDefaultValueIfEmpty)
+FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(FPCGMetadataLayer* Metadata, bool bAddDefaultValueIfEmpty)
 	: IPCGAttributeAccessorKeys(/*bInReadOnly=*/ false)
 {
 	InitializeFromMetadata(Metadata, bAddDefaultValueIfEmpty);
-
 	Entries = TArrayView<PCGMetadataEntryKey>(ExtractedEntries);
 }
 
@@ -49,7 +56,7 @@ FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(const TArrayV
 
 }
 
-void FPCGAttributeAccessorKeysEntries::InitializeFromMetadata(const UPCGMetadata* Metadata, bool bAddDefaultValueIfEmpty)
+void FPCGAttributeAccessorKeysEntries::InitializeFromMetadata(const FPCGMetadataLayer* Metadata, bool bAddDefaultValueIfEmpty)
 {
 	if (!Metadata)
 	{

@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGCrc.h"
 #include "Metadata/PCGAttributePropertySelector.h"
+#include "Metadata/PCGMetadataCommon.h"
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SubclassOf.h"
@@ -72,9 +73,19 @@ public:
 	// ~End UObject interface
 
 	// Metadata ops, to be implemented if data supports Metadata
-	virtual UPCGMetadata* MutableMetadata() { return nullptr; }
-	virtual const UPCGMetadata* ConstMetadata() const { return nullptr; }
+	UFUNCTION(BlueprintCallable, Category = Metadata)
+	virtual const UPCGMetadata* ConstMetadata() const { return Metadata; }
+
+	UFUNCTION(BlueprintCallable, Category = Metadata)
+	virtual UPCGMetadata* MutableMetadata() { return Metadata; }
+
 	virtual void Flatten();
+	virtual FPCGMetadataLayerID GetDefaultMetadataLayerID() const { return PCGMetadataLayerID::Data; }
+	virtual TArray<FPCGMetadataLayerID> GetAllSupportedMetadataLayerIDs() const { return {PCGMetadataLayerID::Data}; }
+
+	// Not accessible through blueprint to make sure the constness is preserved.
+	UPROPERTY(VisibleAnywhere, Category = Metadata)
+	TObjectPtr<UPCGMetadata> Metadata = nullptr;
 
 protected:
 	/** Computes Crc for this and any connected data. */
