@@ -31,11 +31,11 @@ namespace VerseFN
         inline bool EnforceSnippetNameValidity(const uint32_t CurrentVersion)              { return CurrentVersion >= 3200; }
         inline bool EnableCastableSubtype(const uint32_t CurrentVersion)                   { return CurrentVersion >= 3200; }
         inline bool EnforceCorrectQualifiedNames(const uint32_t CurrentVersion)            { return CurrentVersion >= 3300; }
-        inline bool RelaxInstancedReferenceSemantics(const uint32_t CurrentVersion)        { return CurrentVersion >= 3300; }
         inline bool StrictConstructorFunctionInvocation(const uint32_t CurrentVersion)     { return CurrentVersion >= 3300; }
         inline bool EnforceUECaseInsensitiveNames(const uint32_t CurrentVersion)           { return CurrentVersion >= 3300; }
         inline bool AttributesRequireComputes(const uint32_t CurrentVersion)               { return CurrentVersion >= 3300; }
         inline bool DisallowNonClassEditableSubtypes(const uint32_t CurrentVersion)        { return CurrentVersion >= 3400; }
+		inline bool RelaxInstancedReferenceSemantics(const uint32_t CurrentVersion)        { return CurrentVersion >= 3400; }
         inline bool DetectInaccessibleTypeDependenciesLate(const uint32_t CurrentVersion)  { return CurrentVersion >= 3400; }
     }
 }
