@@ -59,14 +59,16 @@ private:
 
 	struct FPerfectHashMap
 	{
-		TArray<int32> TocChunkHashSeeds;
-		TArray<FIoChunkId> TocChunkIds;
-		TArray<FIoOffsetAndLength> TocOffsetAndLengths;
+		TConstArrayView<int32> TocChunkHashSeeds;
+		TConstArrayView<FIoChunkId> TocChunkIds;
+		TConstArrayView<FIoOffsetAndLength> TocOffsetAndLengths;
 	};
 	FPerfectHashMap PerfectHashMap;
 	TMap<FIoChunkId, FIoOffsetAndLength> TocImperfectHashMapFallback;
 	FFileIoStoreContainerFile ContainerFile;
 	FIoContainerId ContainerId;
+	// Owns the data for ArrayViews in ContainerFile and in PerfectHash map
+	FIoStoreTocResourceStorage DataContainer;
 	int32 Order;
 	bool bClosed = false;
 	bool bHasPerfectHashMap = false;
