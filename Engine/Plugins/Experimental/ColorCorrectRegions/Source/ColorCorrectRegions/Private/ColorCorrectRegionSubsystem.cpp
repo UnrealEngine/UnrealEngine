@@ -263,7 +263,7 @@ void UColorCorrectRegionsSubsystem::Tick(float DeltaTime)
 
 void UColorCorrectRegionsSubsystem::TransferStates()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TEXT("CCR.TransferStates"));
+	TRACE_CPUPROFILER_EVENT_SCOPE(CCR.TransferStates);
 
 	TArray<FColorCorrectRenderProxyPtr> TempProxiesPriority;
 	TArray<FColorCorrectRenderProxyPtr> TempProxiesDistance;
