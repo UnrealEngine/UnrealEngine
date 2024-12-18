@@ -56,7 +56,7 @@ namespace
 		TEXT(" Adjust the intensity of the overlap for visualization\n"),
 		ECVF_RenderThreadSafe | ECVF_Scalability);
 
-	DECLARE_GPU_STAT(NeuralPostProcessing)
+	DECLARE_GPU_STAT(NeuralPostProcessing);
 }
 
 static FIntPoint ClampOverlap(FIntPoint TileOverlap,FIntPoint BufferSizeXY)
