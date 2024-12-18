@@ -1843,6 +1843,7 @@ namespace JobDriver.Execution
 			{
 			}
 
+			newEnvVars["UE_HORDE_LEASEID"] = LeaseId.ToString();
 			newEnvVars["UE_HORDE_JOBID"] = JobId.ToString();
 			newEnvVars["UE_HORDE_BATCHID"] = BatchId.ToString();
 			newEnvVars["UE_HORDE_STEPID"] = step.StepId.ToString();
