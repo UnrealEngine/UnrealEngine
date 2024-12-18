@@ -3094,6 +3094,7 @@ private:
 
 		FShaderBundleRHIRef HWShaderBundle;
 		FShaderBundleRHIRef SWShaderBundle;
+		FShaderBundleRHIRef SWShaderBundleAsync;
 
 		const FMaterialRenderProxy* FixedMaterialProxy = nullptr;
 		const FMaterialRenderProxy* HiddenMaterialProxy = nullptr;
@@ -3372,19 +3373,21 @@ private:
 			const bool bShowDrawEvents	= GShowMaterialDrawEvents != 0;
 			const bool bBundleEmulation	= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
+			FShaderBundleRHIRef ShaderBundleToUse = RHICmdList.IsAsyncCompute() ? SWShaderBundleAsync : SWShaderBundle;
+
 			if (DispatchList.Indirections.Num() > 0)
 			{
 				Parameters.IndirectArgs->MarkResourceAsUsed();
 
-				if (SWShaderBundle != nullptr)
+				if (ShaderBundleToUse != nullptr)
 				{
 					auto RecordDispatches = [&](FRHICommandDispatchComputeShaderBundle& Command)
 					{
-						Command.ShaderBundle	= SWShaderBundle;
+						Command.ShaderBundle	= ShaderBundleToUse;
 						Command.bEmulated		= bBundleEmulation;
 						Command.RecordArgBuffer	= Parameters.IndirectArgs->GetIndirectRHICallBuffer();
 
-						Command.Dispatches.SetNum(SWShaderBundle->NumRecords);
+						Command.Dispatches.SetNum(ShaderBundleToUse->NumRecords);
 
 						for (FRHIShaderBundleComputeDispatch& Dispatch : Command.Dispatches)
 						{
@@ -4662,6 +4665,7 @@ void FRenderer::PrepareRasterizerPasses(
 	Context.MetaBufferData.SetNumZeroed(RasterBinCount);
 
 	Context.SWShaderBundle = nullptr;
+	Context.SWShaderBundleAsync = nullptr;
 	Context.HWShaderBundle = nullptr;
 
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
@@ -4702,6 +4706,12 @@ void FRenderer::PrepareRasterizerPasses(
 			BundleCreateInfo.Mode = ERHIShaderBundleMode::CS;
 			Context.SWShaderBundle = RHICreateShaderBundle(BundleCreateInfo);
 			check(Context.SWShaderBundle != nullptr);
+
+			if (CVarNaniteEnableAsyncRasterization.GetValueOnRenderThread() != 0)
+			{
+				Context.SWShaderBundleAsync = RHICreateShaderBundle(BundleCreateInfo);
+				check(Context.SWShaderBundleAsync != nullptr);
+			}
 		}
 
 		// HW shader bundle
@@ -5862,7 +5872,6 @@ FRasterContext InitRasterContext(
 	if (CVarNaniteComputeRasterization.GetValueOnRenderThread() != 0)
 	{
 		bAsyncCompute = bAsyncCompute
-			&& (CVarNaniteBundleRaster.GetValueOnRenderThread() == 0) // TODO: Async compute is not 100% stable yet
 			&& GSupportsEfficientAsyncCompute
 			&& (CVarNaniteEnableAsyncRasterization.GetValueOnRenderThread() != 0) 
 			&& EnumHasAnyFlags(GRHIMultiPipelineMergeableAccessMask, ERHIAccess::UAVMask)
