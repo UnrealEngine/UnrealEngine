@@ -2696,6 +2696,10 @@ void ULandscapeHeightfieldCollisionComponent::PreSave(FObjectPreSaveContext Obje
 #if WITH_EDITOR
 bool ULandscapeHeightfieldCollisionComponent::NeedsLoadForClient() const
 {
+	if (IsTemplate())
+	{
+		return true;
+	}
 	ALandscapeProxy* Proxy = GetLandscapeProxy();
 	if (ensure(Proxy))
 	{
@@ -2707,6 +2711,10 @@ bool ULandscapeHeightfieldCollisionComponent::NeedsLoadForClient() const
 
 bool ULandscapeHeightfieldCollisionComponent::NeedsLoadForServer() const
 {
+	if (IsTemplate())
+	{
+		return true;
+	}
 	ALandscapeProxy* Proxy = GetLandscapeProxy();
 	if (ensure(Proxy))
 	{

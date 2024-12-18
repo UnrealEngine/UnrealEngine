@@ -163,7 +163,7 @@ FMassEntityManager::~FMassEntityManager()
 
 void FMassEntityManager::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
-	SIZE_T MyExtraSize = GetEntityStorageInterface().GetAllocatedSize()
+	SIZE_T MyExtraSize = (bInitialized ? GetEntityStorageInterface().GetAllocatedSize() : 0)
 		+ FragmentHashToArchetypeMap.GetAllocatedSize()
 		+ FragmentTypeToArchetypeMap.GetAllocatedSize();
 
