@@ -139,7 +139,7 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(FRDGBuilder& G
 	return ColorBuffer;
 }
 
-FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccesQueue, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInLodJustChanged, TCHAR const* InBufferName)
+FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccesQueue, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName)
 {
 	if (InMeshObject->IsCPUSkinned())
 	{
@@ -172,15 +172,6 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(FR
 
 		DeformerGeometry.PositionSRV = DeformerGeometry.Position->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_R32_FLOAT));
 
-		// Avoid using position buffer from the last time this LOD was active to compute motion vectors,
-		// the position delta between that previous position (could be from any time ago) and the current position can be any crazy value that is not meaningful
-		// instead lets just set the motion vector to zero here
-		if (bInLodJustChanged)
-		{
-			DeformerGeometry.PrevPosition = DeformerGeometry.Position;
-			DeformerGeometry.PrevPositionSRV = DeformerGeometry.PositionSRV;
-		}
-		
 		DeformerGeometry.PositionUpdatedFrame = Frame;
 		
 #if RHI_RAYTRACING
@@ -204,6 +195,16 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(FR
 	ExternalAccesQueue.AddUnique(PositionBuffer, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
 
 	return PositionBuffer;
+}
+
+FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInLodJustChanged, TCHAR const* InBufferName)
+{
+	FRDGExternalAccessQueue Queue;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRDGBuffer* Buffer = AllocateVertexFactoryPositionBuffer(GraphBuilder, Queue, InMeshObject, InLodIndex, InBufferName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Queue.Submit(GraphBuilder);
+	return Buffer;
 }
 
 FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryTangentBuffer(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccesQueue, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName)
@@ -243,6 +244,16 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryTangentBuffer(FRD
 	return TangentBuffer;
 }
 
+FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryTangentBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName)
+{
+	FRDGExternalAccessQueue Queue;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRDGBuffer* Buffer = AllocateVertexFactoryTangentBuffer(GraphBuilder, Queue, InMeshObject, InLodIndex, InBufferName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Queue.Submit(GraphBuilder);
+	return Buffer;
+}
+
 FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryColorBuffer(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccesQueue, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName)
 {
 	if (InMeshObject->IsCPUSkinned())
@@ -279,12 +290,17 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryColorBuffer(FRDGB
 	return ColorBuffer;
 }
 
-void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FSkeletalMeshObject* InMeshObject, int32 InLodIndex)
+FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryColorBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName)
 {
-	UpdateVertexFactoryBufferOverrides(FRHICommandListImmediate::Get(), InMeshObject, InLodIndex);
+	FRDGExternalAccessQueue Queue;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRDGBuffer* Buffer = AllocateVertexFactoryColorBuffer(GraphBuilder, Queue, InMeshObject, InLodIndex, InBufferName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Queue.Submit(GraphBuilder);
+	return Buffer;
 }
 
-void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex)
+void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInvalidatePreviousPosition)
 {
 	if (InMeshObject->IsCPUSkinned())
 	{
@@ -303,7 +319,7 @@ void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHIComman
 	{
 		Desc.StreamBuffers[FGPUSkinPassthroughVertexFactory::VertexPosition] = DeformerGeometry.Position->GetRHI();
 		Desc.SRVs[FGPUSkinPassthroughVertexFactory::Position] = DeformerGeometry.PositionSRV;
-		Desc.SRVs[FGPUSkinPassthroughVertexFactory::PreviousPosition] = DeformerGeometry.PrevPositionSRV;
+		Desc.SRVs[FGPUSkinPassthroughVertexFactory::PreviousPosition] = bInvalidatePreviousPosition ? nullptr : DeformerGeometry.PrevPositionSRV;
 		bAssignedAttributes = true;
 	}
 	if (DeformerGeometry.TangentSRV)
@@ -337,6 +353,20 @@ void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHIComman
 			TargetVertexFactory->SetVertexAttributes(RHICmdList, BaseVertexFactory, Desc);
 		}
 	}
+}
+
+void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UpdateVertexFactoryBufferOverrides(RHICmdList, InMeshObject, InLodIndex, false);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FSkeletalMeshDeformerHelpers::UpdateVertexFactoryBufferOverrides(FSkeletalMeshObject* InMeshObject, int32 InLodIndex)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UpdateVertexFactoryBufferOverrides(FRHICommandListImmediate::Get(), InMeshObject, InLodIndex);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FSkeletalMeshDeformerHelpers::ResetVertexFactoryBufferOverrides(FSkeletalMeshObject* InMeshObject, int32 LODIndex)

@@ -72,7 +72,7 @@ public:
 	 * Ownership is handled by the MeshObject.
 	 * If we call this more than once for the same MeshObject in the same frame then we return the allocation from the first call.
 	 */
-	ENGINE_API static FRDGBuffer* AllocateVertexFactoryPositionBuffer(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccesQueue, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInLodJustChanged, TCHAR const* InBufferName);
+	ENGINE_API static FRDGBuffer* AllocateVertexFactoryPositionBuffer(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccesQueue, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName);
 
 	/**
 	 * Allocate and bind a new tangent buffer and return it for writing.
@@ -92,10 +92,7 @@ public:
 	 * Update all of the MeshObject's passthrough vertex factories with the currently allocated vertex buffers. 
 	 * Usually call this after all AllocateVertexFactory*() functions for a frame.
 	 */
-	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
-
-	UE_DEPRECATED(5.4, "UpdateVertexFactoryBufferOverrides requires a command list.")
-	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInvalidatePreviousPosition);
 
 	/** 
 	 * Release all of the the buffers that have been allocated through the AllocateVertexFactory*() functions.
@@ -104,4 +101,23 @@ public:
 	ENGINE_API static void ResetVertexFactoryBufferOverrides(FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
 
 #pragma endregion SetInternals
+
+#pragma region Deprecated
+
+	UE_DEPRECATED(5.6, "AllocateVertexFactoryPositionBuffer requires a FRDGExternalAccessQueue.")
+	ENGINE_API static FRDGBuffer* AllocateVertexFactoryPositionBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInLodJustChanged, TCHAR const* InBufferName);
+
+	UE_DEPRECATED(5.6, "AllocateVertexFactoryTangentBuffer requires a FRDGExternalAccessQueue.")
+	ENGINE_API static FRDGBuffer* AllocateVertexFactoryTangentBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName);
+
+	UE_DEPRECATED(5.6, "AllocateVertexFactoryColorBuffer requires a FRDGExternalAccessQueue.")
+	ENGINE_API static FRDGBuffer* AllocateVertexFactoryColorBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, TCHAR const* InBufferName);
+
+	UE_DEPRECATED(5.6, "UpdateVertexFactoryBufferOverrides requires a bInvalidatePreviousPosition flag.")
+	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+
+	UE_DEPRECATED(5.4, "UpdateVertexFactoryBufferOverrides requires a command list.")
+	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+
+#pragma endregion Deprecated
 };
