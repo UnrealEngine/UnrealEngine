@@ -162,7 +162,7 @@ private:
 PACKAGE_SCOPE:
 
 	/** Critical sections for thread safe operation of session lists */
-	mutable FCriticalSection SessionLock;
+	mutable FTransactionallySafeCriticalSection SessionLock;
 
 	/** Current session settings */
 	TArray<FNamedOnlineSession> Sessions;
@@ -187,13 +187,13 @@ PACKAGE_SCOPE:
 	// IOnlineSession
 	class FNamedOnlineSession* AddNamedSession(FName SessionName, const FOnlineSessionSettings& SessionSettings) override
 	{
-		FScopeLock ScopeLock(&SessionLock);
+		UE::TScopeLock ScopeLock(SessionLock);
 		return &Sessions.Emplace_GetRef(SessionName, SessionSettings);
 	}
 
 	class FNamedOnlineSession* AddNamedSession(FName SessionName, const FOnlineSession& Session) override
 	{
-		FScopeLock ScopeLock(&SessionLock);
+		UE::TScopeLock ScopeLock(SessionLock);
 		return &Sessions.Emplace_GetRef(SessionName, Session);
 	}
 
@@ -231,7 +231,7 @@ public:
 
 	FNamedOnlineSession* GetNamedSession(FName SessionName) override
 	{
-		FScopeLock ScopeLock(&SessionLock);
+		UE::TScopeLock ScopeLock(SessionLock);
 		for (int32 SearchIndex = 0; SearchIndex < Sessions.Num(); SearchIndex++)
 		{
 			if (Sessions[SearchIndex].SessionName == SessionName)
@@ -244,7 +244,7 @@ public:
 
 	virtual void RemoveNamedSession(FName SessionName) override
 	{
-		FScopeLock ScopeLock(&SessionLock);
+		UE::TScopeLock ScopeLock(SessionLock);
 		for (int32 SearchIndex = 0; SearchIndex < Sessions.Num(); SearchIndex++)
 		{
 			if (Sessions[SearchIndex].SessionName == SessionName)
@@ -257,7 +257,7 @@ public:
 
 	virtual EOnlineSessionState::Type GetSessionState(FName SessionName) const override
 	{
-		FScopeLock ScopeLock(&SessionLock);
+		UE::TScopeLock ScopeLock(SessionLock);
 		for (int32 SearchIndex = 0; SearchIndex < Sessions.Num(); SearchIndex++)
 		{
 			if (Sessions[SearchIndex].SessionName == SessionName)
@@ -271,7 +271,7 @@ public:
 
 	virtual bool HasPresenceSession() override
 	{
-		FScopeLock ScopeLock(&SessionLock);
+		UE::TScopeLock ScopeLock(SessionLock);
 		for (int32 SearchIndex = 0; SearchIndex < Sessions.Num(); SearchIndex++)
 		{
 			if (Sessions[SearchIndex].SessionSettings.bUsesPresence)

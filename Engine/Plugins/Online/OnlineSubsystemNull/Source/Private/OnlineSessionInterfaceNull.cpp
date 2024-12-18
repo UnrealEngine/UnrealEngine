@@ -262,7 +262,7 @@ bool FOnlineSessionNull::CreateSession(const FUniqueNetId& HostingPlayerId, FNam
 
 bool FOnlineSessionNull::NeedsToAdvertise()
 {
-	FScopeLock ScopeLock(&SessionLock);
+	UE::TScopeLock ScopeLock(SessionLock);
 
 	bool bResult = false;
 	for (int32 SessionIdx=0; SessionIdx < Sessions.Num(); SessionIdx++)
@@ -1065,7 +1065,7 @@ void FOnlineSessionNull::AppendSessionSettingsToPacket(FNboSerializeToBufferNull
 void FOnlineSessionNull::OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLength, uint64 ClientNonce)
 {
 	// Iterate through all registered sessions and respond for each one that can be joinable
-	FScopeLock ScopeLock(&SessionLock);
+	UE::TScopeLock ScopeLock(SessionLock);
 	for (int32 SessionIndex = 0; SessionIndex < Sessions.Num(); SessionIndex++)
 	{
 		FNamedOnlineSession* Session = &Sessions[SessionIndex];
@@ -1255,13 +1255,13 @@ void FOnlineSessionNull::OnLANSearchTimeout()
 
 int32 FOnlineSessionNull::GetNumSessions()
 {
-	FScopeLock ScopeLock(&SessionLock);
+	UE::TScopeLock ScopeLock(SessionLock);
 	return Sessions.Num();
 }
 
 void FOnlineSessionNull::DumpSessionState()
 {
-	FScopeLock ScopeLock(&SessionLock);
+	UE::TScopeLock ScopeLock(SessionLock);
 
 	for (int32 SessionIdx=0; SessionIdx < Sessions.Num(); SessionIdx++)
 	{
