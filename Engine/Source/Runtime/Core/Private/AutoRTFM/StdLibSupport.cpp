@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
+#include <charconv>
 #if (defined(__AUTORTFM) && __AUTORTFM)
 #include "ContextInlines.h"
 #include "Utils.h"
@@ -283,6 +285,129 @@ UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstol, (RTFM_StringToInt<long, wcha
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstoll, (RTFM_StringToInt<long long, wchar_t, wcstoll>));
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstoul, (RTFM_StringToInt<unsigned long, wchar_t, wcstoul>));
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstoull, (RTFM_StringToInt<unsigned long long, wchar_t, wcstoull>));
+
+template<typename T, std::to_chars_result FN(char*, char*, T)>
+std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value)
+{
+    AutoRTFM::RecordOpenWrite(First, Last - First);
+    return FN(First, Last, Value);
+}
+
+template<typename T, std::to_chars_result FN(char*, char*, T, int)>
+std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, int Base)
+{
+    AutoRTFM::RecordOpenWrite(First, Last - First);
+    return FN(First, Last, Value, Base);
+}
+
+template<typename T, std::to_chars_result FN(char*, char*, T, std::chars_format)>
+std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, std::chars_format Format)
+{
+    AutoRTFM::RecordOpenWrite(First, Last - First);
+    return FN(First, Last, Value, Format);
+}
+
+template<typename T, std::to_chars_result FN(char*, char*, T, std::chars_format, int Precision)>
+std::to_chars_result RTFM_ToChars(char* First, char* Last, T Value, std::chars_format Format, int Precision)
+{
+    AutoRTFM::RecordOpenWrite(First, Last - First);
+    return FN(First, Last, Value, Format, Precision);
+}
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, int Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<int, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, unsigned int Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<unsigned int, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, int8_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<int8_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, uint8_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<uint8_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, int16_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<int16_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, uint16_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<uint16_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, int32_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<int32_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, uint32_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<uint32_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, int64_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<int64_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, uint64_t Value, int Base),
+    std::to_chars,
+    (RTFM_ToChars<uint64_t, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, float Value),
+    std::to_chars,
+    (RTFM_ToChars<float, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, float Value, std::chars_format Format),
+    std::to_chars,
+    (RTFM_ToChars<float, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, float Value, std::chars_format Format, int Precision),
+    std::to_chars,
+    (RTFM_ToChars<float, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, double Value),
+    std::to_chars,
+    (RTFM_ToChars<double, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, double Value, std::chars_format Format),
+    std::to_chars,
+    (RTFM_ToChars<double, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, double Value, std::chars_format Format, int Precision),
+    std::to_chars,
+    (RTFM_ToChars<double, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, long double Value),
+    std::to_chars,
+    (RTFM_ToChars<long double, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, long double Value, std::chars_format Format),
+    std::to_chars,
+    (RTFM_ToChars<long double, std::to_chars>));
+
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    std::to_chars_result(char* First, char* Last, long double Value, std::chars_format Format, int Precision),
+    std::to_chars,
+    (RTFM_ToChars<long double, std::to_chars>));
 
 #if PLATFORM_WINDOWS
 template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, _locale_t)>

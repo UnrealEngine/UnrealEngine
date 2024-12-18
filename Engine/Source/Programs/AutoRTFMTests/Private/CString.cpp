@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "CoreGlobals.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/FeedbackContext.h"
 #include <AutoRTFM/AutoRTFM.h>
 #include <catch_amalgamated.hpp>
+#include <charconv>
 #include <cstring>
+#include <system_error>
 
 #ifdef __clang__
 #define CLANG_BEGIN_DISABLE_OPTIMIZATIONS _Pragma("clang optimize off")
@@ -149,6 +152,56 @@ void CheckStringToNumberFunction(RESULT Function(const CHAR*, CHAR**, ADDITIONAL
 
 			REQUIRE(ExpectValue == GotValue);
 		}
+	}
+}
+
+// CheckStdToChars calls std::to_chars with (char*, char*, ARGS...) outside a
+// transaction, in an aborted transaction and committed transaction.
+// The value returned and the string buffer content is expected to match the
+// values when called outside the transaction.
+template<typename ... ARGS>
+void CheckStdToChars(ARGS ... Args)
+{
+	static constexpr size_t BufferOffset = 2;
+	static constexpr size_t BufferSize = 32;
+	char ExpectedBuffer[]
+	{
+		'#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#',
+		'#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '\0',
+	};
+	static_assert(sizeof(ExpectedBuffer) == BufferSize);
+	const std::to_chars_result ExpectedResult = std::to_chars(&ExpectedBuffer[BufferOffset], &ExpectedBuffer[BufferSize-1], Args...);
+
+	char Buffer[]
+	{
+		'#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#',
+		'#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '#', '\0',
+	};
+	static_assert(sizeof(Buffer) == BufferSize);
+
+	SECTION("With Abort")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			std::to_chars_result Result = std::to_chars(&Buffer[BufferOffset], &Buffer[BufferSize-1], Args...);
+			REQUIRE(Result.ec == ExpectedResult.ec);
+			REQUIRE(Result.ptr - Buffer == ExpectedResult.ptr - ExpectedBuffer);
+			REQUIRE(std::string_view(Buffer) == std::string_view(ExpectedBuffer));
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(std::string_view(Buffer) == "###############################");
+	}
+
+	SECTION("With Commit")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			std::to_chars_result Result = std::to_chars(&Buffer[BufferOffset], &Buffer[BufferSize-1], Args...);
+			REQUIRE(Result.ec == ExpectedResult.ec);
+			REQUIRE(Result.ptr - Buffer == ExpectedResult.ptr - ExpectedBuffer);
+			REQUIRE(std::string_view(Buffer) == std::string_view(ExpectedBuffer));
+		});
+		REQUIRE(std::string_view(Buffer) == std::string_view(ExpectedBuffer));
 	}
 }
 
@@ -1120,6 +1173,29 @@ TEST_CASE("CString.wcstoul")
 TEST_CASE("CString.wcstoull")
 {
 	CheckStringToNumberFunction(wcstoull, L"42abc", 10);
+}
+
+TEST_CASE("std::to_chars")
+{
+	CheckStdToChars(/* value */ static_cast<int>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<unsigned int>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<int8_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<uint8_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<int16_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<uint16_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<int32_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<uint32_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<int64_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<uint64_t>(42), /* base */ 8);
+	CheckStdToChars(/* value */ static_cast<float>(42.24f));
+	CheckStdToChars(/* value */ static_cast<float>(42.24f), /* fmt */ std::chars_format::hex);
+	CheckStdToChars(/* value */ static_cast<float>(42.24f), /* fmt */ std::chars_format::hex, /* precision */ 3);
+	CheckStdToChars(/* value */ static_cast<double>(42.24));
+	CheckStdToChars(/* value */ static_cast<double>(42.24), /* fmt */ std::chars_format::hex);
+	CheckStdToChars(/* value */ static_cast<double>(42.24), /* fmt */ std::chars_format::hex, /* precision */ 3);
+	CheckStdToChars(/* value */ static_cast<long double>(42.24));
+	CheckStdToChars(/* value */ static_cast<long double>(42.24), /* fmt */ std::chars_format::hex);
+	CheckStdToChars(/* value */ static_cast<long double>(42.24), /* fmt */ std::chars_format::hex, /* precision */ 3);
 }
 
 #if PLATFORM_WINDOWS
