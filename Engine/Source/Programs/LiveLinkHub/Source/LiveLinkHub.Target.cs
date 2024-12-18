@@ -62,7 +62,7 @@ public class LiveLinkHubTarget : TargetRules
 
 		if (bEnableCaptureManagerPlugin)
 		{
-			OptionalPlugins.AddRange(new string[]
+			EnablePlugins.AddRange(new string[]
 			{
 				"CaptureManagerApp",
 				"CaptureManagerCore"
