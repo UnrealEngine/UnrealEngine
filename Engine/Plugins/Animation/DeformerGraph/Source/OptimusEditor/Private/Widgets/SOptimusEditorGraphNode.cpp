@@ -8,12 +8,10 @@
 #include "OptimusEditorStyle.h"
 
 #include "IOptimusNodeAdderPinProvider.h"
-#include "OptimusActionStack.h"
 #include "OptimusNode.h"
 #include "OptimusNodeGraph.h"
 #include "OptimusNodePin.h"
 
-#include "Editor.h"
 #include "GraphEditorSettings.h"
 #include "IDocumentation.h"
 #include "OptimusComponentSource.h"
@@ -684,42 +682,7 @@ void SOptimusEditorGraphNode::EndUserInteraction() const
 	UOptimusEditorGraph* Graph = Cast<UOptimusEditorGraph>(GraphNode->GetGraph());
 	if (ensure(Graph))
 	{
-#if WITH_EDITOR
-		// Cancel the current transaction created by SNodePanel::OnMouseMove so that the
-		// only transaction recorded is the one we place on the action stack.
-		if (GEditor)
-		{
-			GEditor->CancelTransaction(0);
-		}
-#endif
-
-		const TSet<UOptimusEditorGraphNode*> &SelectedNodes = Graph->GetSelectedNodes();
-
-		if (SelectedNodes.Num() == 0)
-		{
-			return;
-		}
-
-		FString ActionTitle;
-		if (SelectedNodes.Num() == 1)
-		{
-			ActionTitle = TEXT("Move Node");
-		}
-		else
-		{
-			ActionTitle = FString::Printf(TEXT("Move %d Nodes"), SelectedNodes.Num());
-		}
-
-		FOptimusActionScope Scope(*Graph->GetModelGraph()->GetActionStack(), ActionTitle);
-		for (UOptimusEditorGraphNode* SelectedNode : SelectedNodes)
-		{
-			FVector2D Position(SelectedNode->NodePosX, SelectedNode->NodePosY);
-			// It is possible that the model node is deleted during drag
-			if (SelectedNode->ModelNode)
-			{
-				SelectedNode->ModelNode->SetGraphPosition(Position);
-			}
-		}
+		Graph->HandleGraphNodeMoved();
 	}
 }
 

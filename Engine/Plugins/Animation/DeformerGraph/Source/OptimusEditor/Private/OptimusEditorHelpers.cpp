@@ -1,22 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusEditorHelpers.h"
+
+#include "GraphEditorSettings.h"
+#include "OptimusEditorGraph.h"
 #include "EdGraph/EdGraphPin.h"
-#include "OptimusEditorGraphNode.h"
+#include "EdGraph/EdGraphNode.h"
 
 #include "OptimusNode.h"
 #include "OptimusNodePin.h"
+#include "OptimusNodeGraph.h"
+#include "Layout/SlateRect.h"
 
 UOptimusNode* OptimusEditor::GetModelNodeFromGraphPin(const UEdGraphPin* InGraphPin)
 {
-	UOptimusEditorGraphNode* GraphNode = Cast<UOptimusEditorGraphNode>(InGraphPin->GetOwningNode());
-
-	if (ensure(GraphNode != nullptr) && ensure(GraphNode->ModelNode != nullptr))
-	{
-		return GraphNode->ModelNode;
-	}
-
-	return nullptr;
+	return FindModelNodeFromGraphNode(InGraphPin->GetOwningNode());
 }
 
 UOptimusNodePin* OptimusEditor::GetModelPinFromGraphPin(const UEdGraphPin* InGraphPin)
@@ -29,6 +27,22 @@ UOptimusNodePin* OptimusEditor::GetModelPinFromGraphPin(const UEdGraphPin* InGra
 	}
 
 	return nullptr;
+}
+
+UOptimusNode* OptimusEditor::FindModelNodeFromGraphNode(const UEdGraphNode* InGraphNode)
+{
+	if (!InGraphNode)
+	{
+		return nullptr;
+	}
+	
+	UOptimusEditorGraph* EditorGraph = Cast<UOptimusEditorGraph>(InGraphNode->GetGraph());
+	if (!ensure(EditorGraph))
+	{
+		return nullptr;
+	}
+
+	return EditorGraph->FindModelNodeFromGraphNode(InGraphNode);
 }
 
 FName OptimusEditor::GetAdderPinName(EEdGraphPinDirection InDirection)
@@ -63,6 +77,20 @@ bool OptimusEditor::IsAdderPinType(const FEdGraphPinType& InPinType)
 		return true;
 	}
 	return false;
+}
+
+UOptimusNode* OptimusEditor::CreateCommentNode(UOptimusEditorGraph* InEditorGraph, const FVector2D& InPosition)
+{
+	const FVector2D DefaultSize(400, 100);
+	FSlateRect Rect;
+	if (!InEditorGraph->GetBoundsForSelectedNodes(Rect))
+	{
+		Rect = FSlateRect(InPosition.X, InPosition.Y, InPosition.X+DefaultSize.X, InPosition.Y+DefaultSize.Y);
+	}
+
+	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
+	constexpr bool bCreatedFromUI = true;
+	return InEditorGraph->GetModelGraph()->AddCommentNode(Rect.GetTopLeft(), Rect.GetSize(), GraphEditorSettings->DefaultCommentNodeTitleColor, bCreatedFromUI);	
 }
 
 

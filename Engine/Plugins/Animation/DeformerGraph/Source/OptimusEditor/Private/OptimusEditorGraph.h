@@ -13,6 +13,8 @@ struct FSlateBrush;
 class UOptimusNode;
 class UOptimusDeformer;
 class UOptimusEditorGraphNode;
+class FSlateRect;
+class FOptimusEditor;
 
 UCLASS()
 class UOptimusEditorGraph : public UEdGraph
@@ -28,10 +30,19 @@ public:
 
 	UOptimusNodeGraph* GetModelGraph() const { return NodeGraph; }
 
-	UOptimusEditorGraphNode* FindGraphNodeFromModelNode(const UOptimusNode* Node);
+	UEdGraphNode* FindGraphNodeFromModelNode(const UOptimusNode* InModelNode);
+	UOptimusNode* FindModelNodeFromGraphNode(const UEdGraphNode* InGraphNode);
+	
+	UOptimusEditorGraphNode* FindOptimusGraphNodeFromModelNode(const UOptimusNode* InModelNode);
 
-	const TSet<UOptimusEditorGraphNode*> &GetSelectedNodes() const { return SelectedNodes; }
+	const TSet<UEdGraphNode*> &GetSelectedNodes() const { return SelectedNodes; }
+	
+	const TArray<UOptimusNode*> GetSelectedModelNodes() const;
 
+	void HandleGraphNodeMoved();
+
+	bool GetBoundsForSelectedNodes(FSlateRect& Rect);
+	
 	// Do a visual refresh of the node.
 	void RefreshVisualNode(UOptimusEditorGraphNode *InGraphNode);
 
@@ -41,7 +52,7 @@ public:
 protected:
 	friend class FOptimusEditor;
 
-	void SetSelectedNodes(const TSet<UOptimusEditorGraphNode*>& InSelectedNodes)
+	void SetSelectedNodes(const TSet<UEdGraphNode*>& InSelectedNodes)
 	{
 		SelectedNodes = InSelectedNodes;
 	}
@@ -57,9 +68,16 @@ private:
 		UObject *InSubject
 		);
 
-	UOptimusEditorGraphNode* AddGraphNodeFromModelNode(UOptimusNode* InModelNode);
+	UEdGraphNode* AddGraphNodeFromModelNode(UOptimusNode* InModelNode);
+
+	bool RemoveGraphNode(UEdGraphNode* NodeToRemove, bool bBreakAllLinks = true);
 
 	TObjectPtr<UOptimusNodeGraph> NodeGraph;
 
-	TSet<UOptimusEditorGraphNode*> SelectedNodes;
+	TSet<UEdGraphNode*> SelectedNodes;
+
+	TMap<TWeakObjectPtr<UEdGraphNode>, TWeakObjectPtr<UOptimusNode>> GraphNodeToModelNodeMap;
+	TMap<TWeakObjectPtr<UOptimusNode>, TWeakObjectPtr<UEdGraphNode>> ModelNodeToGraphNodeMap;
+
+	TWeakPtr<FOptimusEditor> WeakEditor;
 };

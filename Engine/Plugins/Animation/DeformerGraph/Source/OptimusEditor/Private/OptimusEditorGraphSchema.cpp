@@ -246,6 +246,17 @@ void UOptimusEditorGraphSchema::GetGraphActions(
 		IoActionBuilder.AddAction(Action);
 	}
 	
+	// Comment nodes
+	{
+		TSharedPtr< FOptimusGraphSchemaAction_NewCommentNode> Action(
+			new FOptimusGraphSchemaAction_NewCommentNode(
+				{},
+				FText::FromName(TEXT("Comment")),
+				/* Tooltip */{}, 0, /* Keywords */{}
+		));
+		
+		IoActionBuilder.AddAction(Action);
+	}	
 }
 
 
@@ -444,16 +455,9 @@ void UOptimusEditorGraphSchema::GetGraphContextActions(
 
 bool UOptimusEditorGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* InGraph, UEdGraphNode* InNode) const
 {
-	UOptimusEditorGraphNode* GraphNode = Cast<UOptimusEditorGraphNode>(InNode);
+	UOptimusEditorGraph* Graph = Cast<UOptimusEditorGraph>(InNode->GetGraph());
 
-	if (GraphNode)
-	{
-		UOptimusEditorGraph* Graph = Cast<UOptimusEditorGraph>(GraphNode->GetGraph());
-
-		return Graph->GetModelGraph()->RemoveNode(GraphNode->ModelNode);
-	}
-
-	return false;
+	return Graph->GetModelGraph()->RemoveNode(Graph->FindModelNodeFromGraphNode(InNode));
 }
 
 void UOptimusEditorGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, FGraphDisplayInfo& DisplayInfo) const

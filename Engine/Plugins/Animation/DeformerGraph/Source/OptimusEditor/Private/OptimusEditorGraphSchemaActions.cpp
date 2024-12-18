@@ -5,6 +5,7 @@
 #include "OptimusComponentSource.h"
 #include "OptimusEditorGraph.h"
 #include "OptimusEditorGraphNode.h"
+#include "OptimusEditorHelpers.h"
 #include "OptimusFunctionNodeGraph.h"
 
 #include "OptimusNode.h"
@@ -30,7 +31,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewNode::PerformAction(
 
  		// FIXME: Automatic connection from the given pin.
 
-		UOptimusEditorGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
+		UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
 		if (GraphNode && bInSelectNewNode)
 		{
 			Graph->SelectNodeSet({GraphNode});
@@ -57,7 +58,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewConstantValueNode::PerformAction(
 
 		// FIXME: Automatic connection from the given pin.
 
-		UOptimusEditorGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
+		UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
 		if (GraphNode && bInSelectNewNode)
 		{
 			Graph->SelectNodeSet({GraphNode});
@@ -84,7 +85,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewDataInterfaceNode::PerformAction(
 
 		// FIXME: Automatic connection from the given pin.
 
-		UOptimusEditorGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
+		UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
 		if (GraphNode && bInSelectNewNode)
 		{
 			Graph->SelectNodeSet({GraphNode});
@@ -106,13 +107,33 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewLoopTerminalNodes::PerformAction(UEdG
 
 		if (ensure(Nodes.Num() == 2))
 		{
-			UOptimusEditorGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(Nodes[0]);
+			UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(Nodes[0]);
 			if (GraphNode && bInSelectNewNode)
 			{
 				Graph->SelectNodeSet({GraphNode});
 			}
 			return GraphNode;
 		}
+	}
+
+	return nullptr;
+}
+
+UEdGraphNode* FOptimusGraphSchemaAction_NewCommentNode::PerformAction(UEdGraph* InParentGraph, UEdGraphPin* FromPin, const FVector2D Location,
+	bool bInSelectNewNode)
+{
+	UOptimusEditorGraph* Graph = Cast<UOptimusEditorGraph>(InParentGraph);
+	
+	if (ensure(Graph != nullptr))
+	{
+		UOptimusNode* ModelNode = OptimusEditor::CreateCommentNode(Graph, Location);
+
+		UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
+		if (GraphNode && bInSelectNewNode)
+		{
+			Graph->SelectNodeSet({GraphNode});
+		}
+		return GraphNode;	
 	}
 
 	return nullptr;
@@ -128,7 +149,7 @@ UEdGraphNode* FOptimusGraphSchemaAction_NewFunctionReferenceNode::PerformAction(
 
 		// FIXME: Automatic connection from the given pin.
 
-		UOptimusEditorGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
+		UEdGraphNode* GraphNode = Graph->FindGraphNodeFromModelNode(ModelNode);
 		if (GraphNode && bInSelectNewNode)
 		{
 			Graph->SelectNodeSet({GraphNode});

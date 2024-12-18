@@ -105,6 +105,21 @@ struct FOptimusGraphSchemaAction_NewLoopTerminalNodes : public FEdGraphSchemaAct
 };
 
 USTRUCT()
+struct FOptimusGraphSchemaAction_NewCommentNode : public FEdGraphSchemaAction
+{
+	GENERATED_BODY()
+
+	// Inherit the base class's constructors
+	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+	
+	static FName StaticGetTypeId() { static FName Type("FOptimusGraphSchemaAction_CommentNode"); return Type; }
+	FName GetTypeId() const override { return StaticGetTypeId(); }
+
+	// FEdGraphSchemaAction overrides
+	UEdGraphNode* PerformAction(class UEdGraph* InParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bInSelectNewNode = true) override;
+};
+
+USTRUCT()
 struct FOptimusGraphSchemaAction_NewFunctionReferenceNode: 
 	public FEdGraphSchemaAction
 {

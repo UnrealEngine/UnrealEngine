@@ -154,6 +154,20 @@ public:
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
+	UOptimusNode* AddCommentNode(
+		const FVector2D& InPosition,
+		const FVector2D& InSize,
+		const FLinearColor& InColor
+	);
+	
+	UOptimusNode* AddCommentNode(
+    		const FVector2D& InPosition,
+    		const FVector2D& InSize,
+    		const FLinearColor& InColor,
+    		bool bCreatedFromUI
+    );
+
+	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
 	UOptimusNode* AddFunctionReferenceNode(
 		TSoftObjectPtr<UOptimusFunctionNodeGraph> InFunctionGraph,
 		const FVector2D& InPosition

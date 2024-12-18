@@ -9,6 +9,7 @@
 #include "OptimusNodePin.h"
 #include "IOptimusNodeAdderPinProvider.h"
 #include "OptimusDataTypeRegistry.h"
+#include "OptimusNode_Comment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusNodeActions)
 
@@ -84,6 +85,41 @@ bool FOptimusNodeAction_MoveNode::Undo(IOptimusPathResolver* InRoot)
 	}
 
 	return Node->SetGraphPositionDirect(OldPosition);
+}
+
+
+
+FOptimusCommentNodeAction_ResizeNode::FOptimusCommentNodeAction_ResizeNode(
+	UOptimusNode_Comment* InNode,
+	const FVector2D& InNewSize)
+{
+	NodePath = InNode->GetNodePath();
+	OldSize = InNode->GetSize();	
+	NewSize = InNewSize;
+	
+	SetTitlef(TEXT("Resize Comment Node"));
+}
+
+bool FOptimusCommentNodeAction_ResizeNode::Do(IOptimusPathResolver* InRoot)
+{
+	UOptimusNode_Comment* Node = Cast<UOptimusNode_Comment>(InRoot->ResolveNodePath(NodePath));
+	if (!Node)
+	{
+		return false;
+	}
+
+	return Node->SetSizeDirect(NewSize);
+}
+
+bool FOptimusCommentNodeAction_ResizeNode::Undo(IOptimusPathResolver* InRoot)
+{
+	UOptimusNode_Comment* Node = Cast<UOptimusNode_Comment>(InRoot->ResolveNodePath(NodePath));
+	if (!Node)
+	{
+		return false;
+	}
+
+	return Node->SetSizeDirect(OldSize);
 }
 
 

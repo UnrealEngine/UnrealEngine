@@ -33,6 +33,7 @@ enum class EOptimusGlobalNotifyType;
 struct FGraphAppearanceInfo;
 struct FOptimusCompilerDiagnostic;
 enum class EOptimusGraphNotifyType;
+class FSlateRect;
 
 
 class FOptimusEditor :
@@ -168,6 +169,8 @@ private:
 	
 	void ConvertToSubGraph();
 	bool CanConvertToSubGraph() const;
+
+	void OnCreateComment();	
 	
 	// ----------------------------------------------------------------------------------------
 	// Graph event listeners
@@ -212,6 +215,8 @@ public:
 	// KILL ME
 	TSharedPtr<SGraphEditor> GetGraphEditorWidget() const { return GraphEditorWidget; }
 
+	bool GetBoundsForSelectedNodes(FSlateRect& Rect);
+	
 private:
 	void CreateMessageLog();
 	void HandleMessageTokenClicked(const TSharedRef<class IMessageToken>& InMessageToken);

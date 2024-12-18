@@ -34,6 +34,7 @@
 #include "OptimusFunctionNodeGraph.h"
 #include "OptimusFunctionNodeGraphHeader.h"
 #include "OptimusNodeSubGraph.h"
+#include "OptimusNode_Comment.h"
 #include "Nodes/OptimusNode_CustomComputeKernel.h"
 #include "Nodes/OptimusNode_FunctionReference.h"
 #include "Nodes/OptimusNode_GraphTerminal.h"
@@ -588,6 +589,29 @@ TArray<UOptimusNode*> UOptimusNodeGraph::AddLoopTerminalNodes(const FVector2D& I
 	AddedNodes.Add(AddReturnNodeAction->GetNode(GetActionStack()->GetGraphCollectionRoot()));
 	
 	return AddedNodes;
+}
+
+UOptimusNode* UOptimusNodeGraph::AddCommentNode(const FVector2D& InPosition, const FVector2D& InSize,const FLinearColor& InColor)
+{
+	return AddCommentNode(InPosition, InSize, InColor, false);
+	
+}
+
+UOptimusNode* UOptimusNodeGraph::AddCommentNode(const FVector2D& InPosition, const FVector2D& InSize, const FLinearColor& InColor,
+	bool bCreatedFromUI)
+{
+	return AddNodeInternal(UOptimusNode_Comment::StaticClass(), InPosition,
+		[InColor, InSize, bCreatedFromUI](UOptimusNode *InNode)
+		{
+			UOptimusNode_Comment* CommentNode = CastChecked<UOptimusNode_Comment>(InNode);
+			CommentNode->SetSizeDirect(InSize);
+			CommentNode->CommentColor = InColor;
+			CommentNode->FontSize = 18;
+			CommentNode->Comment = TEXT("Comment");
+#if WITH_EDITOR
+			CommentNode->bCreatedFromUI = bCreatedFromUI;
+#endif
+		});	
 }
 
 UOptimusNode* UOptimusNodeGraph::AddFunctionReferenceNode(TSoftObjectPtr<UOptimusFunctionNodeGraph> InFunctionGraph, const FVector2D& InPosition)

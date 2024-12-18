@@ -5,6 +5,7 @@
 #include "OptimusEditorGraphNode.h"
 
 #include "OptimusNode.h"
+#include "OptimusNode_Comment.h"
 #include "OptimusNodeGraph.h"
 #include "OptimusNodeLink.h"
 #include "OptimusNodePin.h"
@@ -12,7 +13,13 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Styling/AppStyle.h"
 #include "GraphEditAction.h"
+#include "OptimusActionStack.h"
+#include "OptimusEditorHelpers.h"
 #include "OptimusEditorStyle.h"
+#include "Editor.h"
+#include "OptimusEditor.h"
+#include "OptimusEditorGraphNode_Comment.h"
+#include "Layout/SlateRect.h"
 
 
 UOptimusEditorGraph::UOptimusEditorGraph()
@@ -26,13 +33,11 @@ void UOptimusEditorGraph::InitFromNodeGraph(UOptimusNodeGraph* InNodeGraph)
 	NodeGraph = InNodeGraph;
 
 	// Create all the nodes.
-	TMap<UOptimusNode*, UOptimusEditorGraphNode*> NodeMap;
 	for (UOptimusNode* ModelNode : InNodeGraph->GetAllNodes())
 	{
 		if (ensure(ModelNode != nullptr))
 		{
-			UOptimusEditorGraphNode* GraphNode = AddGraphNodeFromModelNode(ModelNode);
-			NodeMap.Add(ModelNode, GraphNode);
+			UEdGraphNode* GraphNode = AddGraphNodeFromModelNode(ModelNode);
 		}
 	}
 
@@ -44,8 +49,8 @@ void UOptimusEditorGraph::InitFromNodeGraph(UOptimusNodeGraph* InNodeGraph)
 			continue;
 		}
 
-		UOptimusEditorGraphNode* OutputGraphNode = NodeMap.FindRef(Link->GetNodeOutputPin()->GetOwningNode());
-		UOptimusEditorGraphNode* InputGraphNode = NodeMap.FindRef(Link->GetNodeInputPin()->GetOwningNode());
+		UEdGraphNode* OutputGraphNode = FindGraphNodeFromModelNode(Link->GetNodeOutputPin()->GetOwningNode());
+		UEdGraphNode* InputGraphNode = FindGraphNodeFromModelNode(Link->GetNodeInputPin()->GetOwningNode());
 
 		if (OutputGraphNode == nullptr || InputGraphNode == nullptr)
 		{
@@ -86,6 +91,87 @@ void UOptimusEditorGraph::Reset()
 	NotifyGraphChanged();
 }
 
+
+const TArray<UOptimusNode*> UOptimusEditorGraph::GetSelectedModelNodes() const
+{
+	TArray<UOptimusNode*> SelectedModelNodes;
+
+	for (UEdGraphNode* GraphNode: GetSelectedNodes())
+	{
+		if (UOptimusNode* ModelNode = OptimusEditor::FindModelNodeFromGraphNode(GraphNode))
+		{
+			SelectedModelNodes.Add(ModelNode);
+		}
+	}
+	
+	return SelectedModelNodes;
+}
+
+void UOptimusEditorGraph::HandleGraphNodeMoved()
+{
+#if WITH_EDITOR
+	// Cancel the current transaction created by SNodePanel::OnMouseMove so that the
+	// only transaction recorded is the one we place on the action stack.
+	if (GEditor)
+	{
+		GEditor->CancelTransaction(0);
+	}
+#endif
+
+	
+	if (SelectedNodes.Num() == 0)
+	{
+		return;
+	}
+	
+	TSet<UEdGraphNode*> MovedNodes;
+	for (UEdGraphNode* SelectedNode : SelectedNodes)
+	{
+		MovedNodes.Add(SelectedNode);
+		if (UOptimusEditorGraphNode_Comment* CommentNode = Cast<UOptimusEditorGraphNode_Comment>(SelectedNode))
+		{
+			for (FCommentNodeSet::TConstIterator NodeIt(CommentNode->GetNodesUnderComment()); NodeIt; ++NodeIt)
+			{
+				if (UEdGraphNode* NodeUnderComment = Cast<UEdGraphNode>(*NodeIt))
+				{
+					MovedNodes.Add(NodeUnderComment);
+				}
+			}
+		}
+	}
+	
+	FString ActionTitle;
+	if (MovedNodes.Num() == 1)
+	{
+		ActionTitle = TEXT("Move Node");
+	}
+	else
+	{
+		ActionTitle = FString::Printf(TEXT("Move %d Nodes"), MovedNodes.Num());
+	}
+	
+	FOptimusActionScope Scope(*GetModelGraph()->GetActionStack(), ActionTitle);
+	for (UEdGraphNode* MovedNode : MovedNodes)
+	{
+		FVector2D Position(MovedNode->NodePosX, MovedNode->NodePosY);
+		// It is possible that the model node is deleted during drag
+		UOptimusNode* ModelNode = OptimusEditor::FindModelNodeFromGraphNode(MovedNode);
+		if (ModelNode)
+		{
+			ModelNode->SetGraphPosition(Position);
+		}
+	}
+}
+
+bool UOptimusEditorGraph::GetBoundsForSelectedNodes(FSlateRect& Rect)
+{
+	if (!WeakEditor.IsValid())
+	{
+		return false;
+	}
+
+	return WeakEditor.Pin()->GetBoundsForSelectedNodes(Rect);
+}
 
 void UOptimusEditorGraph::RefreshVisualNode(UOptimusEditorGraphNode* InGraphNode)
 {
@@ -184,13 +270,11 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		{
 			const UOptimusNode* ModelNode = Cast<UOptimusNode>(InSubject);
 
-			UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelNode);
+			UEdGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelNode);
 
 			if (ensure(GraphNode))
 			{
-				RemoveNode(GraphNode, true);
-
-				GraphNode->ModelNode = nullptr;
+				RemoveGraphNode(GraphNode);
 			}
 		    break;
 		}
@@ -199,8 +283,8 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		case EOptimusGraphNotifyType::LinkRemoved:
 		{
 			const UOptimusNodeLink *ModelNodeLink = Cast<UOptimusNodeLink>(InSubject);
-			const UOptimusEditorGraphNode* OutputGraphNode = FindGraphNodeFromModelNode(ModelNodeLink->GetNodeOutputPin()->GetOwningNode());
-			const UOptimusEditorGraphNode* InputGraphNode = FindGraphNodeFromModelNode(ModelNodeLink->GetNodeInputPin()->GetOwningNode());
+			const UOptimusEditorGraphNode* OutputGraphNode = FindOptimusGraphNodeFromModelNode(ModelNodeLink->GetNodeOutputPin()->GetOwningNode());
+			const UOptimusEditorGraphNode* InputGraphNode = FindOptimusGraphNodeFromModelNode(ModelNodeLink->GetNodeInputPin()->GetOwningNode());
 
 			if (ensure(OutputGraphNode) && ensure(InputGraphNode))
 			{
@@ -225,7 +309,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		case EOptimusGraphNotifyType::NodeDisplayNameChanged:
 		{
 			const UOptimusNode* ModelNode = Cast<UOptimusNode>(InSubject);
-			UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelNode);
+			UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelNode);
 
 			GraphNode->SyncGraphNodeNameWithModelNodeName();
 		}
@@ -234,12 +318,18 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		case EOptimusGraphNotifyType::NodePositionChanged:
 		{
 			const UOptimusNode* ModelNode = Cast<UOptimusNode>(InSubject);
-			UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelNode);
+			UEdGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelNode);
 
 			if (ensure(GraphNode))
 			{
 				GraphNode->NodePosX = FMath::RoundToInt(ModelNode->GetGraphPosition().X);
 				GraphNode->NodePosY = FMath::RoundToInt(ModelNode->GetGraphPosition().Y);
+			}
+
+			if (UOptimusEditorGraphNode_Comment* CommentGraphNode = Cast<UOptimusEditorGraphNode_Comment>(GraphNode))
+			{
+				// Notify slate graph node widget
+				CommentGraphNode->OnPositionChanged();
 			}
 		    break;
 		}
@@ -247,7 +337,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		case EOptimusGraphNotifyType::NodeDiagnosticLevelChanged:
 		{
 			const UOptimusNode* ModelNode = Cast<UOptimusNode>(InSubject);
-			UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelNode);
+			UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelNode);
 
 			GraphNode->SyncDiagnosticStateWithModelNode();
 
@@ -259,7 +349,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		    const UOptimusNodePin* ModelPin = Cast<UOptimusNodePin>(InSubject);
 		    if (ensure(ModelPin))
 		    {
-			    UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelPin->GetOwningNode());
+			    UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelPin->GetOwningNode());
 
 			    if (ensure(GraphNode))
 			    {
@@ -274,7 +364,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 			const UOptimusNodePin* ModelPin = Cast<UOptimusNodePin>(InSubject);
 			if (ensure(ModelPin))
 			{
-				UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelPin->GetOwningNode());
+				UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelPin->GetOwningNode());
 
 				if (ensure(GraphNode))
 				{
@@ -289,7 +379,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 			const UOptimusNodePin* ModelPin = Cast<UOptimusNodePin>(InSubject);
 			if (ensure(ModelPin))
 			{
-				UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelPin->GetOwningNode());
+				UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelPin->GetOwningNode());
 
 				if (ensure(GraphNode))
 				{
@@ -304,7 +394,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		    const UOptimusNodePin* ModelPin = Cast<UOptimusNodePin>(InSubject);
 		    if (ensure(ModelPin))
 		    {
-			    UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelPin->GetOwningNode());
+			    UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelPin->GetOwningNode());
 
 			    if (ensure(GraphNode))
 			    {
@@ -322,7 +412,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 			const UOptimusNodePin *ModelPin = Cast<UOptimusNodePin>(InSubject);
 			if (ensure(ModelPin))
 			{
-			    UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelPin->GetOwningNode());
+			    UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelPin->GetOwningNode());
 
 				if (ensure(GraphNode))
 				{
@@ -341,7 +431,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 		    const UOptimusNodePin* ModelPin = Cast<UOptimusNodePin>(InSubject);
 		    if (ensure(ModelPin))
 		    {
-			    UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelPin->GetOwningNode());
+			    UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelPin->GetOwningNode());
 
 			    if (ensure(GraphNode))
 			    {
@@ -356,7 +446,7 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 			const UOptimusNodePin* ModelPin = Cast<UOptimusNodePin>(InSubject);
 			if (ensure(ModelPin))
 			{
-				UOptimusEditorGraphNode* GraphNode = FindGraphNodeFromModelNode(ModelPin->GetOwningNode());
+				UOptimusEditorGraphNode* GraphNode = FindOptimusGraphNodeFromModelNode(ModelPin->GetOwningNode());
 
 				if (ensure(GraphNode))
 				{
@@ -369,36 +459,68 @@ void UOptimusEditorGraph::HandleNodeGraphModified(EOptimusGraphNotifyType InNoti
 }
 
 
-UOptimusEditorGraphNode* UOptimusEditorGraph::AddGraphNodeFromModelNode(UOptimusNode* InModelNode)
+UEdGraphNode* UOptimusEditorGraph::AddGraphNodeFromModelNode(UOptimusNode* InModelNode)
 {
-	FGraphNodeCreator<UOptimusEditorGraphNode> NodeCreator(*this);
+	UEdGraphNode* GraphNode = nullptr;
+	
+	const bool bIsCreatedFromUI = InModelNode->IsCreatedFromUI();
+	
+	if (UOptimusNode_Comment* CommentNode = Cast<UOptimusNode_Comment>(InModelNode))
+	{
+		FGraphNodeCreator<UOptimusEditorGraphNode_Comment> NodeCreator(*this);
 
-	UOptimusEditorGraphNode* GraphNode = NodeCreator.CreateNode(false);
-	GraphNode->Construct(InModelNode);
-	NodeCreator.Finalize();
+		UOptimusEditorGraphNode_Comment* CommentGraphNode = bIsCreatedFromUI ?
+			NodeCreator.CreateUserInvokedNode(false) :
+			NodeCreator.CreateNode(false);
+		
+		CommentGraphNode->Construct(CommentNode);
+		NodeCreator.Finalize();
 
+		GraphNode = CommentGraphNode;
+	}
+	else
+	{
+		FGraphNodeCreator<UOptimusEditorGraphNode> NodeCreator(*this);
+
+		UOptimusEditorGraphNode* OptimusGraphNode = bIsCreatedFromUI ?
+			NodeCreator.CreateUserInvokedNode(false) :
+			NodeCreator.CreateNode(false);
+		
+		OptimusGraphNode->Construct(InModelNode);
+		NodeCreator.Finalize();
+
+		GraphNode = OptimusGraphNode;
+	}
+
+		
+	GraphNodeToModelNodeMap.Add(GraphNode, InModelNode);
+	ModelNodeToGraphNodeMap.Add(InModelNode, GraphNode);
+	
 	return GraphNode;
 }
 
-
-UOptimusEditorGraphNode* UOptimusEditorGraph::FindGraphNodeFromModelNode(const UOptimusNode* ModelNode)
+bool UOptimusEditorGraph::RemoveGraphNode(UEdGraphNode* NodeToRemove, bool bBreakAllLinks)
 {
-	if (!ModelNode)
-	{
-		return nullptr;
-	}
+	UOptimusNode* ModelNode = GraphNodeToModelNodeMap[NodeToRemove].Get(); 
 
-	// FIXME: Store this info in a map.
-	for (UEdGraphNode* Node : Nodes)
-	{
-		UOptimusEditorGraphNode *GraphNode = Cast<UOptimusEditorGraphNode>(Node);
-		ensure(GraphNode);
+	ModelNodeToGraphNodeMap.Remove(ModelNode);
+	GraphNodeToModelNodeMap.Remove(NodeToRemove);
+	
+	return RemoveNode(NodeToRemove, bBreakAllLinks);
+}
 
-		if (GraphNode && GraphNode->ModelNode == ModelNode)
-		{
-			return GraphNode;
-		}
-	}
 
-	return nullptr;
+UOptimusEditorGraphNode* UOptimusEditorGraph::FindOptimusGraphNodeFromModelNode(const UOptimusNode* InModelNode)
+{
+	return Cast<UOptimusEditorGraphNode>(FindGraphNodeFromModelNode(InModelNode));
+}
+
+UEdGraphNode* UOptimusEditorGraph::FindGraphNodeFromModelNode(const UOptimusNode* InModelNode)
+{
+	return ModelNodeToGraphNodeMap.FindRef(InModelNode).Get();
+}
+
+UOptimusNode* UOptimusEditorGraph::FindModelNodeFromGraphNode(const UEdGraphNode* InGraphNode)
+{
+	return GraphNodeToModelNodeMap.FindRef(InGraphNode).Get();
 }

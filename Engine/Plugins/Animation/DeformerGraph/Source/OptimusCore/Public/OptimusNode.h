@@ -209,6 +209,7 @@ public:
 	virtual void PostLoadNodeSpecificData();
 #if WITH_EDITOR
 	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	bool IsCreatedFromUI() const {return bCreatedFromUI;}
 #endif
 	
 protected:
@@ -454,7 +455,12 @@ private:
 
 	// A sentinel to indicate we're doing node construction.
 	bool bConstructingNode = false;
-
+	
+#if WITH_EDITOR
+	// Optionally one can mark this node as created from UI during node creation for the Editor
+	// to do special things when the node is spawned
+	bool bCreatedFromUI = false;
+#endif
 	/// Cached pin lookups
 	mutable TMap<TArray<FName>, UOptimusNodePin*> CachedPinLookup;
 };

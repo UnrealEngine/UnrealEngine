@@ -10,6 +10,7 @@
 class UOptimusNode;
 class UOptimusNodePin;
 class IOptimusNodeAdderPinProvider;
+class UOptimusNode_Comment;
 
 USTRUCT()
 struct FOptimusNodeAction_RenameNode : 
@@ -70,6 +71,32 @@ private:
 	FVector2D OldPosition;
 };
 
+USTRUCT()
+struct FOptimusCommentNodeAction_ResizeNode :
+	public FOptimusAction
+{
+	GENERATED_BODY()
+
+public:
+	FOptimusCommentNodeAction_ResizeNode() = default;
+
+	FOptimusCommentNodeAction_ResizeNode(
+		UOptimusNode_Comment* InNode,
+		const FVector2D& InNewSize
+	);
+
+protected:
+	bool Do(IOptimusPathResolver* InRoot) override;
+	bool Undo(IOptimusPathResolver* InRoot) override;
+
+private:
+	// The path of the node to be resized
+	FString NodePath;
+
+	FVector2D OldSize;
+
+	FVector2D NewSize;
+};
 
 USTRUCT()
 struct FOptimusNodeAction_SetPinValue :
