@@ -147,7 +147,10 @@ namespace UnrealGameSync.Controls
 					continue;
 				}
 
-				views.Add(item.Value);
+				if ( String.IsNullOrEmpty( item.Value ) == false )
+				{
+					views.Add(item.Value);
+				}
 			}
 
 			return views.ToArray();
