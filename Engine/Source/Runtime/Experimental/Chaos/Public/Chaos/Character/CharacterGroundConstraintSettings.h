@@ -24,6 +24,7 @@ namespace Chaos
 		FReal AssumedOnGroundHeight = 2.0;			/// Below this height the character is assumed to be on the ground and can apply force/torque to reach the target position and facing
 		FReal MotionTargetMassBias = 1.0;			/// Scaling factor applied to reduce the mass of the ground body in the linear motion target constraint
 		FReal RadialForceMotionTargetScaling = 1.0; /// Scale the radial force to always reach this fraction of the motion target
+		FReal MaxCharacterGroundMassRatio = -1.0f;	/// Maximum ratio for the mass of character mass to ground mass. A negative value indicates no mass conditioning is applied
 		void* UserData = nullptr;
 	};
 

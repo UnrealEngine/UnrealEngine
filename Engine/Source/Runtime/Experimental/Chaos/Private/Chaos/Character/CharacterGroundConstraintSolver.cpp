@@ -90,6 +90,27 @@ namespace Chaos
 			ImpulseData.Reset();
 
 			//////////////////////////////////////////////////////////////////////////
+			// Mass conditioning
+
+			FReal CharacterInvM = BodyData.CharacterBody.InvM();
+			FSolverVec3 CharacterInvILocal = BodyData.CharacterBody.InvILocal();
+
+			FReal GroundInvM = 0.0;
+
+			const bool bTwoBody = BodyData.GroundBody.IsValid();
+			if (bTwoBody && Settings.MaxCharacterGroundMassRatio > 0.0f && BodyData.GroundBody.InvM() > 0.0f)
+			{
+				GroundInvM = BodyData.GroundBody.InvM();
+				const FReal Ratio = GroundInvM / CharacterInvM;
+				if (Ratio > Settings.MaxCharacterGroundMassRatio)
+				{
+					const FReal OldInvM = CharacterInvM;
+					CharacterInvM = GroundInvM / Settings.MaxCharacterGroundMassRatio;
+					CharacterInvILocal *= FSolverReal(CharacterInvM / OldInvM);
+				}
+			}
+
+			//////////////////////////////////////////////////////////////////////////
 			// Normal constraint
 
 			const FVec3 Character_X = BodyData.CharacterBody.X();
@@ -106,9 +127,8 @@ namespace Chaos
 			FVec3 InitialError = FVec3(PC_Init - PG_Init);
 			FVec3 ProjectedError = InitialError + CharacterLinearDisplacement;
 
-			const FReal CharacterInvM = BodyData.CharacterBody.InvM();
 			FReal TwoBodyEffectiveMass = 1.0 / CharacterInvM;
-			FReal GroundInvM = 0.0;
+			
 			FMatrix33 GroundInvI(0.0);
 			FVec3 GroundNormal = Data.GroundNormal;
 			FVec3 GroundOffset = FVec3(ForceInitToZero);
@@ -119,7 +139,6 @@ namespace Chaos
 			FVec3 Ground_P(ForceInitToZero);
 			FRotation3 Ground_Q(FRotation3::Identity);
 
-			const bool bTwoBody = BodyData.GroundBody.IsValid();
 			if (bTwoBody)
 			{
 				Ground_X = BodyData.GroundBody.X();
@@ -172,7 +191,7 @@ namespace Chaos
 
 			//////////////////////////////////////////////////////////////////////////
 			// Upright constraint
-			const Chaos::FMatrix33 CharacterInvInertia = Utilities::ComputeWorldSpaceInertia(Character_Q, BodyData.CharacterBody.InvILocal());
+			const Chaos::FMatrix33 CharacterInvInertia = Utilities::ComputeWorldSpaceInertia(Character_Q, CharacterInvILocal);
 			ConstraintData.CharacterInvI = FSolverMatrix33(CharacterInvInertia);
 			ConstraintData.VerticalAxis = FSolverVec3(Settings.VerticalAxis);
 			ConstraintData.CharacterVerticalAxis = FSolverVec3(Character_Q.RotateVector(Settings.VerticalAxis));

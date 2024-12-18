@@ -72,6 +72,16 @@ namespace ChaosTest
 
 		Constraint.ClearDirtyFlags();
 
+		Constraint.SetMaxCharacterGroundMassRatio(1.5);
+		EXPECT_EQ(Constraint.GetMaxCharacterGroundMassRatio(), 1.5);
+		EXPECT_TRUE(Constraint.IsDirty());
+		EXPECT_FALSE(Constraint.IsDirty(EChaosPropertyFlags::CharacterGroundConstraintDynamicData));
+		EXPECT_TRUE(Constraint.IsDirty(EChaosPropertyFlags::CharacterGroundConstraintSettings));
+		EXPECT_FALSE(Constraint.IsDirty(EChaosPropertyFlags::CharacterParticleProxy));
+		EXPECT_FALSE(Constraint.IsDirty(EChaosPropertyFlags::GroundParticleProxy));
+
+		Constraint.ClearDirtyFlags();
+
 		FSingleParticlePhysicsProxy* CharacterProxy = FSingleParticlePhysicsProxy::Create(FGeometryParticle::CreateParticle());
 		FSingleParticlePhysicsProxy* GroundProxy = FSingleParticlePhysicsProxy::Create(FGeometryParticle::CreateParticle());
 
@@ -99,6 +109,7 @@ namespace ChaosTest
 		EXPECT_FALSE(RemoteData.HasCharacterGroundConstraintSettings());
 
 		Constraint.SetTargetHeight(15.0);
+		Constraint.SetMaxCharacterGroundMassRatio(1.2);
 		Constraint.SyncRemoteData(Manager, 0, RemoteData);
 
 		ASSERT_TRUE(RemoteData.HasCharacterGroundConstraintSettings());
@@ -106,6 +117,7 @@ namespace ChaosTest
 		const FCharacterGroundConstraintSettings& Settings = RemoteData.GetCharacterGroundConstraintSettings(Manager, 0);
 
 		EXPECT_EQ(Settings.TargetHeight, 15.0);
+		EXPECT_EQ(Settings.MaxCharacterGroundMassRatio, 1.2);
 
 		Constraint.ClearDirtyFlags();
 		RemoteData.Clear(Manager, 0);
