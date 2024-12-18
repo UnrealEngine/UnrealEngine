@@ -26,15 +26,15 @@ namespace uba
 				delete m_memory;
 		}
 
-		void Init(MemoryBlock& mem, u64 reserveCount)
+		void Init(MemoryBlock& mem, u64 reserveCount, const tchar* hint = TC(""))
 		{
 			reserveCount = Max(reserveCount + 1, 4ull);
 			m_memory = &mem;
 			UBA_ASSERT(!AllowGrow);
-			InternalInit(reserveCount, RoundUpPow2(reserveCount));
+			InternalInit(reserveCount, RoundUpPow2(reserveCount), hint);
 		}
 
-		void Init(u64 reserveCount = 4)
+		void Init(u64 reserveCount = 4, const tchar* hint = TC(""))
 		{
 			reserveCount = Max(reserveCount + 1, 4ull);
 			u64 lookupCount = RoundUpPow2(reserveCount);
@@ -46,7 +46,7 @@ namespace uba
 			m_memory->Init(lookupSize + entriesSize + valuesSize);
 			m_ownsMemory = true;
 
-			InternalInit(reserveCount, lookupCount);
+			InternalInit(reserveCount, lookupCount, hint);
 		}
 
 		bool IsInitialized()
@@ -202,15 +202,15 @@ namespace uba
 		}
 
 private:
-		void InternalInit(u64 reserveCount, u64 lookupCount)
+		void InternalInit(u64 reserveCount, u64 lookupCount, const tchar* hint)
 		{
 			m_mask = u32(lookupCount - 1);
 			m_nextAvailableEntry = 1;
 			m_reserveCount = u32(reserveCount);
 			// This code relies on that allocated memory is zeroed out
-			m_lookup = (u32*)m_memory->AllocateNoLock(lookupCount*sizeof(u32), 1, TC(""));
-			m_entries = (Entry*)m_memory->AllocateNoLock(m_reserveCount*sizeof(Entry), alignof(Entry), TC(""));
-			m_values = (Value*)m_memory->AllocateNoLock(m_reserveCount*sizeof(Value), alignof(Value), TC(""));
+			m_lookup = (u32*)m_memory->AllocateNoLock(lookupCount*sizeof(u32), 1, hint);
+			m_entries = (Entry*)m_memory->AllocateNoLock(m_reserveCount*sizeof(Entry), alignof(Entry), hint);
+			m_values = (Value*)m_memory->AllocateNoLock(m_reserveCount*sizeof(Value), alignof(Value), hint);
 		}
 
 		u64 GetNextReserveCount(u64 reserveCount)
@@ -246,7 +246,7 @@ private:
 			u32 next; // If this is 0 it means that it is unused, ~0u means it is the end of a chain, otherwise offset into entry array
 		};
 
-		void Init(MemoryBlock& memory, u64 maxSize)
+		void Init(MemoryBlock& memory, u64 maxSize, const tchar* hint = TC(""))
 		{
 			u32 v = RoundUpPow2(maxSize);
 			u32 lookupSize = v;// << 1u;
@@ -254,8 +254,8 @@ private:
 			nextAvailableEntry = 1;
 
 			// This code relies on that AllocateNoLockd memory is zeroed out
-			lookup = (u32*)memory.AllocateNoLock(lookupSize*sizeof(u32), 1, TC(""));
-			entries = (Entry*)memory.AllocateNoLock((maxSize+1)*sizeof(Entry), alignof(Entry), TC(""));
+			lookup = (u32*)memory.AllocateNoLock(lookupSize*sizeof(u32), 1, hint);
+			entries = (Entry*)memory.AllocateNoLock((maxSize+1)*sizeof(Entry), alignof(Entry), hint);
 		}
 
 		Value& Insert(const Key& key)
