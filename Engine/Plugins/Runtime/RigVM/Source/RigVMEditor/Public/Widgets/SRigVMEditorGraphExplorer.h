@@ -15,6 +15,7 @@ class SRigVMEditorGraphExplorerTreeView;
 class URigVMGraph;
 class URigVMEdGraph;
 class FRigVMEditor;
+class URigVMBlueprint;
 class SGraphActionMenu;
 struct FCreateWidgetForActionData;
 class FRigVMEditorGraphExplorerTreeElement;
