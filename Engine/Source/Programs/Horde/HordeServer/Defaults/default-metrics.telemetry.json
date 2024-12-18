@@ -544,7 +544,7 @@
 			"groupBy": "$.Payload.Build_BranchName",
 			"property": "$.Payload.TotalFileSize",
 			"function": "Sum",
-			"interval": "00:05:00"
+			"interval": "03:00:00"
 		},
 		{
 			"id": "core-content-totalsize-mp",
@@ -552,7 +552,7 @@
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Name",
 			"property": "$.Payload.TotalFileSize",
 			"function": "Sum",
-			"interval": "00:05:00",
+			"interval": "03:00:00",
 			"topN": 25
 		},
 		{
@@ -561,7 +561,7 @@
 			"groupBy": "$.Payload.Build_BranchName",
 			"property": "$.Payload.VirtualizedPercent",
 			"function": "Average",
-			"interval": "00:05:00",
+			"interval": "03:00:00"
 		},
 		{
 			"id": "core-content-virtualization-mp",
@@ -569,7 +569,7 @@
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.Name",
 			"property": "$.Payload.VirtualizedPercent",
 			"function": "Average",
-			"interval": "00:05:00",
+			"interval": "03:00:00",
 			"bottomN": 25
 		},
 		{

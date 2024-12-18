@@ -558,15 +558,6 @@
 							]
 						},
 						{
-							"name": "Virtualization",
-							"display": "Value",
-							"metrics": [
-								{
-									"id": "core-content-virtualization"
-								}
-							]
-						},
-						{
 							"name": "Virtualization By Mount Point",
 							"display": "Value",
 							"metrics": [
