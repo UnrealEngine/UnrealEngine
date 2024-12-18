@@ -71,7 +71,7 @@ internal class FakeHordeClient(FakeHordeRpcServer server) : IHordeClient
 internal class FakeHordeRpcServer
 {
 	public readonly TaskCompletionSource<bool> CreateSessionReceived = new();
-	public readonly TaskCompletionSource<bool> UpdateSessionReceived = new();
+	public readonly Channel<RpcUpdateSessionRequest> UpdateSessionRequests = Channel.CreateUnbounded<RpcUpdateSessionRequest>();
 	
 	/// <summary>
 	/// Last status reported by the agent during a session update
@@ -147,7 +147,7 @@ internal class FakeHordeRpcServer
 		
 		async Task OnRequest(RpcUpdateSessionRequest request)
 		{
-			UpdateSessionReceived.TrySetResult(true);
+			await UpdateSessionRequests.Writer.WriteAsync(request, cancellationToken);
 			LastReportedStatus = request.Status;
 			
 			switch (request.Status)

@@ -317,6 +317,8 @@ namespace HordeAgent.Leases
 				// Get the new agent status to be reported back to server
 				if (stopping)
 				{
+					// If stopping, ensure capabilities are updated one last time
+					_capabilities = await _capabilitiesService.GetCapabilitiesAsync(_session.WorkingDir);
 					updateSessionRequest.Status = RpcAgentStatus.Stopping;
 				}
 				else if (_unhealthy)

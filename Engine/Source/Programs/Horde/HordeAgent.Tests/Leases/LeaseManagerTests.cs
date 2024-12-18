@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -24,11 +25,12 @@ using OpenTelemetry.Trace;
 
 namespace HordeAgent.Tests.Leases;
 
-public class CapabilitiesServiceStub(RpcAgentCapabilities? capabilities = null) : ICapabilitiesService
+public class FakeCapabilitiesService : ICapabilitiesService
 {
+	public RpcAgentCapabilities Capabilities { get; set; } = new ();
 	public Task<RpcAgentCapabilities> GetCapabilitiesAsync(DirectoryReference? workingDir)
 	{
-		return Task.FromResult(capabilities ?? new RpcAgentCapabilities());
+		return Task.FromResult(Capabilities);
 	}
 }
 
@@ -51,17 +53,23 @@ public class SessionStub(AgentId agentId, SessionId sessionId, DirectoryReferenc
 
 internal class TestHandlerFactory : LeaseHandlerFactory<TestTask>
 {
-	public override LeaseHandler<TestTask> CreateHandler(RpcLease lease)
+	private readonly LeaseResult _result = new((byte[]?)null);
+	
+	public TestHandlerFactory(LeaseResult? leaseResult = null)
 	{
-		return new Handler(lease);
+		_result = leaseResult ?? _result;
 	}
 	
-	private class Handler(RpcLease rpcLease) : LeaseHandler<TestTask>(rpcLease)
+	public override LeaseHandler<TestTask> CreateHandler(RpcLease lease)
+	{
+		return new Handler(lease, _result);
+	}
+	
+	private class Handler(RpcLease rpcLease, LeaseResult leaseResult) : LeaseHandler<TestTask>(rpcLease)
 	{
 		protected override Task<LeaseResult> ExecuteAsync(ISession session, LeaseId leaseId, TestTask message, Tracer tracer, ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogInformation("Executed TestTask");
-			LeaseResult leaseResult = new((byte[]?)null);
 			return Task.FromResult(leaseResult);
 		}
 	}
@@ -75,7 +83,7 @@ public sealed class LeaseManagerTests
 	
 	public LeaseManagerTests()
 	{
-		_hordeServer= new FakeHordeRpcServer(CreateConsoleLogger<FakeHordeRpcServer>());
+		_hordeServer = new FakeHordeRpcServer(CreateConsoleLogger<FakeHordeRpcServer>());
 		_leaseManager = CreateLeaseManager(_hordeServer.GetHordeClient());
 	}
 	
@@ -92,6 +100,26 @@ public sealed class LeaseManagerTests
 		};
 		
 		Assert.AreEqual(new SessionResult(SessionOutcome.BackOff, SessionReason.Completed), await runTask);
+	}
+	
+	[TestMethod]
+	public async Task UpdateSession_SendsCapabilitiesInFinalUpdate_WhenSessionTerminates_Async()
+	{
+		using CancellationTokenSource cts = new(5000);
+		LeaseResult leaseResult = new (new SessionResult((_, _) => Task.CompletedTask));
+		RpcAgentCapabilities fooCaps = new();
+		fooCaps.Properties.Add("foo");
+		FakeCapabilitiesService capsService = new () { Capabilities = fooCaps };
+		
+		LeaseManager leaseManager = CreateLeaseManager(_hordeServer.GetHordeClient(), capsService, leaseResult);
+		_hordeServer.ScheduleTestLease();
+		SessionResult sessionResult = await leaseManager.RunAsync(cts.Token);
+		_hordeServer.UpdateSessionRequests.Writer.Complete();
+		
+		List<RpcUpdateSessionRequest> requests = await _hordeServer.UpdateSessionRequests.Reader.ReadAllAsync(cts.Token).ToListAsync(cts.Token);
+		Assert.AreEqual(3, requests.Count);
+		Assert.IsTrue(requests[2].Capabilities.Properties.Contains("foo"));
+		Assert.AreEqual(new SessionResult(SessionOutcome.RunCallback, SessionReason.Completed), sessionResult);
 	}
 	
 	[TestMethod]
@@ -130,7 +158,7 @@ public sealed class LeaseManagerTests
 	}
 	
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope")]
-	private static LeaseManager CreateLeaseManager(IHordeClient hordeClient)
+	private static LeaseManager CreateLeaseManager(IHordeClient hordeClient, FakeCapabilitiesService? capsService = null, LeaseResult? leaseResult = null)
 	{
 		DirectoryReference tempWorkingDir = new(Path.Join(Path.GetTempPath(), Path.GetRandomFileName()));
 		AgentSettings settings = new() { WriteStepOutputToLogger = true };
@@ -140,10 +168,10 @@ public sealed class LeaseManagerTests
 
 		return new LeaseManager(
 			session,
-			new CapabilitiesServiceStub(),
+			capsService ?? new FakeCapabilitiesService(),
 			statusService,
 			new DefaultSystemMetrics(),
-			new List<LeaseHandlerFactory>() { new TestHandlerFactory() },
+			new List<LeaseHandlerFactory>() { new TestHandlerFactory(leaseResult) },
 			new LeaseLoggerFactory(settingsOptions, CreateConsoleLogger<LeaseLoggerFactory>()),
 			settingsOptions,
 			TracerProvider.Default.GetTracer("TestTracer"),
