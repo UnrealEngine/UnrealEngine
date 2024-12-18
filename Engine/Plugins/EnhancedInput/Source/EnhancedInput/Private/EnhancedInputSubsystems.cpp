@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EnhancedInputSubsystems.h"
-#include "EnhancedInputModule.h"
+
 #include "Components/InputComponent.h"
-#include "Engine/LocalPlayer.h"
 #include "EnhancedInputDeveloperSettings.h"
-#include "Engine/Canvas.h"
-#include "Engine/World.h"
+#include "EnhancedInputModule.h"
 #include "EnhancedInputWorldProcessor.h"
+#include "Engine/Canvas.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "InputMappingContext.h"
@@ -271,14 +272,7 @@ bool UEnhancedInputWorldSubsystem::InputKey(const FInputKeyParams& Params)
 {
 	if (PlayerInput)
 	{
-
-#if !UE_BUILD_SHIPPING
-		if (GetDefault<UEnhancedInputDeveloperSettings>()->bShouldLogAllWorldSubsystemInputs)
-		{
-			UE_LOG(LogWorldSubsystemInput, VeryVerbose, TEXT("EI %s World Subsystem InputKey : [%s]"), LexToString(GetWorld()->WorldType), *Params.Key.ToString());
-		}
-#endif
-
+		UE_LOG(LogWorldSubsystemInput, VeryVerbose, TEXT("EI %s World Subsystem InputKey : [%s]"), LexToString(GetWorld()->WorldType), *Params.Key.ToString());
 		return PlayerInput->InputKey(Params);
 	}
 

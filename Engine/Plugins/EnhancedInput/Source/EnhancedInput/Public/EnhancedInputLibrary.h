@@ -6,13 +6,11 @@
 
 #include "EnhancedInputLibrary.generated.h"
 
-class IEnhancedInputSubsystemInterface;
+class APlayerController;
 enum class EInputActionValueType : uint8;
 struct FEnhancedActionKeyMapping;
 struct FInputActionValue;
-
-class APlayerController;
-class UEnhancedPlayerInput;
+class IEnhancedInputSubsystemInterface;
 class UInputAction;
 class UInputMappingContext;
 class UPlayerMappableKeySettings;
@@ -47,11 +45,7 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Input", meta = (Keywords = "construct build", NativeMakeFunc))
 	static FInputActionValue MakeInputActionValueOfType(double X, double Y, double Z, const EInputActionValueType ValueType);
-
-	UE_DEPRECATED(5.1, "This version of MakeInputActionValue has been deprecated, please use MakeInputActionValueOfType")
-	UFUNCTION(BlueprintPure, Category = "Input", meta = (Keywords = "construct build", NativeMakeFunc, DeprecatedFunction, DeprecatedMessage="This version of MakeInputActionValue has been deprecated, please use MakeInputActionValueOfType"))
-	static FInputActionValue MakeInputActionValue(double X, double Y, double Z, const FInputActionValue& MatchValueType);
-
+	
 	/**
 	* Returns the Player Mappable Key Settings owned by the Action Key Mapping or by the referenced Input Action, or nothing based of the Setting Behavior.
 	*/

@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InputTriggers.h"
+
 #include "EnhancedInputModule.h"
 #include "EnhancedPlayerInput.h"
 #include "HAL/IConsoleManager.h"
-
-#if WITH_EDITOR
 #include "Misc/DataValidation.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputTriggers)
 
@@ -481,29 +479,5 @@ EDataValidationResult UInputTriggerCombo::IsDataValid(FDataValidationContext& Co
 	return Result;
 }
 #endif // WITH_EDITOR
-
-void UInputTriggerCombo::PostLoad()
-{
-	Super::PostLoad();
-	
-	// start fix up in case it's an old version that just has the cancel input action
-#if WITH_EDITORONLY_DATA
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	if (!CancelActions.IsEmpty())
-	{
-		for (const TObjectPtr<const UInputAction>& InputAction : CancelActions)
-		{
-			// use default settings but set cancel action
-			FInputCancelAction InputCancelAction;
-			InputCancelAction.CancelAction = InputAction;
-			InputCancelActions.Add(InputCancelAction);
-		}
-		CancelActions.Empty();
-	}
-		
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITORONLY_DATA
-}
 
 #undef LOCTEXT_NAMESPACE

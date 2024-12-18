@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EnhancedActionKeyMapping.h"
-#include "PlayerMappableKeySettings.h"
+
 #include "HAL/IConsoleManager.h"
-#if WITH_EDITOR
 #include "Internationalization/Text.h"
 #include "Misc/DataValidation.h"
-#endif
+#include "PlayerMappableKeySettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedActionKeyMapping)
 
@@ -39,31 +38,12 @@ UPlayerMappableKeySettings* FEnhancedActionKeyMapping::GetPlayerMappableKeySetti
 	return nullptr;
 }
 
-#if WITH_EDITORONLY_DATA
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FEnhancedActionKeyMapping::FEnhancedActionKeyMapping(const UInputAction* InAction /*= nullptr*/, const FKey InKey /*= EKeys::Invalid*/)
-	: PlayerMappableOptions(InAction)
-	, Action(InAction)
-	, Key(InKey)
-	, bShouldBeIgnored(false)
-	, bHasAlwaysTickTrigger(false)
-	, bIsPlayerMappable(false)
-{}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#else
-
 FEnhancedActionKeyMapping::FEnhancedActionKeyMapping(const UInputAction* InAction /*= nullptr*/, const FKey InKey /*= EKeys::Invalid*/)
 	: Action(InAction)
 	, Key(InKey)
 	, bShouldBeIgnored(false)
 	, bHasAlwaysTickTrigger(false)
 {}
-
-#endif	// WITH_EDITORONLY_DATA
-
-
 
 FName FEnhancedActionKeyMapping::GetMappingName() const
 {

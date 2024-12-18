@@ -108,8 +108,6 @@ public:
 	/** UFUNCTION helper to be used as en edit condition for displaying input mode query releated properties. */
 	UFUNCTION()
 	static bool ShouldShowInputModeQuery();
-	
-	virtual void PostLoad() override;
 
 	/**
 	* Mapping accessors.
@@ -131,10 +129,6 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Mapping")
 	void UnmapKey(const UInputAction* Action, FKey Key);
-
-	UE_DEPRECATED(5.1, "UnmapAction has been deprecated, please use UnmapAllKeysFromAction instead.")
-	UFUNCTION(BlueprintCallable, Category = "Mapping", meta=(DeprecatedFunction, DeprecatedMessage="UnmapAction has been deprecated, please use UnmapAllKeysFromAction instead."))
-	void UnmapAction(const UInputAction* Action) { UnmapAllKeysFromAction(Action); }
 	
 	/**
 	* Unmap all key maps to an action within the mapping context.

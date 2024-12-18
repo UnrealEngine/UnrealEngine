@@ -5,13 +5,13 @@
 #include "Engine/DeveloperSettingsBackedByCVars.h"
 #include "Engine/PlatformSettings.h"
 #include "GameplayTagContainer.h"
+
 #include "EnhancedInputDeveloperSettings.generated.h"
 
 class UInputMappingContext;
 class UEnhancedInputUserSettings;
 class UEnhancedPlayerMappableKeyProfile;
 class UEnhancedPlayerInput;
-enum class EPlayerMappableKeySlot : uint8;
 
 /** Represents a single input mapping context and the priority that it should be applied with */
 USTRUCT()
@@ -134,8 +134,8 @@ public:
  	 * If true then the Enhanced Input world subsystem will log all input that is being processed by it (keypresses, analog values, etc)
  	 * Note: This can produce A LOT of logs, so only use this if you are debugging something. Does nothing in shipping builds
  	 */
-	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input|World Subsystem", meta=(editCondition = "bEnableWorldSubsystem", ConsoleVariable="EnhancedInput.bShouldLogAllWorldSubsystemInputs"))
-	uint8 bShouldLogAllWorldSubsystemInputs : 1;
+	UE_DEPRECATED(5.6, "bShouldLogAllWorldSubsystemInputs is deprecated, use the log category on VeryVerbose for LogWorldSubsystemInput instead.")
+	uint8 bShouldLogAllWorldSubsystemInputs : 1 = false;
 
 	/**
 	 * This value will be used to populate the default InputModeQuery on Input Mapping Contexts.

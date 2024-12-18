@@ -2,16 +2,17 @@
 
 #include "EnhancedInputLibrary.h"
 
+#include "Engine/LocalPlayer.h"
 #include "EnhancedActionKeyMapping.h"
 #include "EnhancedInputComponent.h"
+#include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputModule.h"
 #include "EnhancedInputSubsystems.h"
-#include "UObject/UObjectIterator.h"
 #include "GameFramework/Actor.h"
-#include "EnhancedInputModule.h"	// For LogEnhancedInput
-#include "EnhancedInputDeveloperSettings.h"
-#include "InputTriggers.h"
 #include "GameFramework/PlayerController.h"
+#include "InputTriggers.h"
+#include "PlayerMappableKeySettings.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedInputLibrary)
 
@@ -80,12 +81,6 @@ void UEnhancedInputLibrary::BreakInputActionValue(FInputActionValue InActionValu
 	Type = InActionValue.GetValueType();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FInputActionValue UEnhancedInputLibrary::MakeInputActionValue(double X, double Y, double Z, const FInputActionValue& MatchValueType)
-{
-	return FInputActionValue(MatchValueType.GetValueType(), FVector(X, Y, Z));
-}
-
 UPlayerMappableKeySettings* UEnhancedInputLibrary::GetPlayerMappableKeySettings(const FEnhancedActionKeyMapping& ActionKeyMapping)
 {
 	return ActionKeyMapping.GetPlayerMappableKeySettings();
@@ -100,8 +95,6 @@ bool UEnhancedInputLibrary::IsActionKeyMappingPlayerMappable(const FEnhancedActi
 {
 	return ActionKeyMapping.IsPlayerMappable();
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FInputActionValue UEnhancedInputLibrary::MakeInputActionValueOfType(double X, double Y, double Z, const EInputActionValueType ValueType)
 {

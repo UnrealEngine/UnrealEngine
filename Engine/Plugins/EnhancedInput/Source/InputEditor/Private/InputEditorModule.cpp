@@ -311,18 +311,6 @@ void FAssetTypeActions_InputAction::GetCreateContextFromActionsMenu(TArray<TWeak
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-class UE_DEPRECATED(5.3, "PlayerMappableInputConfig has been deprecated, please use UEnhancedInputUserSettings instead") FAssetTypeActions_PlayerMappableInputConfig : public FAssetTypeActions_DataAsset
-{
-public:
-	virtual FText GetName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_PlayerMappableInputConfig", "Player Mappable Input Config (Deprecated)"); }
-	virtual uint32 GetCategories() override { return FInputEditorModule::GetInputAssetsCategory(); }
-	virtual FColor GetTypeColor() const override { return FColor(127, 255, 255); }
-	virtual FText GetAssetDescription(const FAssetData& AssetData) const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_PlayerBindableInputConfigDesc", "Represents one set of Player Mappable controller/keymappings"); }
-	virtual UClass* GetSupportedClass() const override { return UPlayerMappableInputConfig::StaticClass(); }
-};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 /** Custom style set for Enhanced Input */
 class FEnhancedInputSlateStyle final : public FSlateStyleSet
 {
@@ -372,9 +360,6 @@ void FInputEditorModule::StartupModule()
 	{
 		RegisterAssetTypeActions(AssetTools, MakeShareable(new FAssetTypeActions_InputAction));
 		RegisterAssetTypeActions(AssetTools, MakeShareable(new FAssetTypeActions_InputContext));
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RegisterAssetTypeActions(AssetTools, MakeShareable(new FAssetTypeActions_PlayerMappableInputConfig));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Make a new style set for Enhanced Input, which will register any custom icons for the types in this plugin

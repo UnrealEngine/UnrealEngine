@@ -6,11 +6,10 @@
 
 #include "EnhancedActionKeyMapping.generated.h"
 
+enum class EDataValidationResult : uint8;
 class UInputModifier;
 class UInputTrigger;
 class UPlayerMappableKeySettings;
-
-enum class EDataValidationResult : uint8;
 
 /**
 * Defines which Player Mappable Key Setting to use for a Action Key Mapping.
@@ -24,52 +23,6 @@ enum class EPlayerMappableKeySettingBehaviors : uint8
 	OverrideSettings,
 	//Don't use any Settings even if one is specified in the Input Action.
 	IgnoreSettings
-};
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-/**
- * A struct that represents player facing mapping options for an action key mapping.
- * Use this to set a unique FName for the mapping option to save it, as well as some FText options
- * for use in UI.
- */
-USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.3, "FPlayerMappableKeyOptions has been deprecated. Please use UPlayerMappableKeySettings instead.") FPlayerMappableKeyOptions
-{
-	GENERATED_BODY()
-
-public:
-	
-	FPlayerMappableKeyOptions(const UInputAction* InAction = nullptr)
-	{
-		if (InAction)
-		{
-			const FString& ActionName = InAction->GetName();
-			Name = FName(*ActionName);
-			DisplayName = FText::FromString(ActionName);
-		}
-		else
-		{
-			Name = NAME_None;
-			DisplayName = FText::GetEmpty();
-		}
-	};
-
-	/** Metadata that can used to store any other related items to this key mapping such as icons, ability assets, etc. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|PlayerMappable")
-	TObjectPtr<UObject> Metadata = nullptr;
-	
-	/** A unique name for this player mapping to be saved with. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|PlayerMappable")
-	FName Name;
-	
-	/** The localized display name of this key mapping. Use this when displaying the mappings to a user. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|PlayerMappable")
-	FText DisplayName;
-
-	/** The category that this player mapping is in */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input|PlayerMappable")
-	FText DisplayCategory = FText::GetEmpty();
 };
 
 /**
@@ -115,15 +68,6 @@ struct ENHANCEDINPUT_API FEnhancedActionKeyMapping
 	
 	/** Identical comparison, including Triggers and Modifiers current inner values. */
 	bool operator==(const FEnhancedActionKeyMapping& Other) const;
-
-#if WITH_EDITORONLY_DATA
-
-	/** Options for making this a player mappable keymapping */
-	UE_DEPRECATED(5.3, "PlayerMappableOptions has been deprecated, please use PlayerMappableKeySettings instead.")
-	UPROPERTY(EditAnywhere, Category = "Input|PlayerMappable", meta = (editCondition = "bIsPlayerMappable", DisplayAfter = "bIsPlayerMappable", DeprecatedProperty, DeprecationMessage="PlayerMappableOptions has been deprecated, please use the PlayerMappableKeySettings instead"))
-	FPlayerMappableKeyOptions PlayerMappableOptions;
-
-#endif	// WITH_EDITORONLY_DATA
 	
 	/**
 	* Trigger qualifiers. If any trigger qualifiers exist the mapping will not trigger unless:
@@ -170,15 +114,6 @@ struct ENHANCEDINPUT_API FEnhancedActionKeyMapping
 	 */
 	UPROPERTY(Transient)
 	uint8 bHasAlwaysTickTrigger : 1;
-
-#if WITH_EDITORONLY_DATA
-
-	/** If true then this ActionKeyMapping will be exposed as a player mappable key */
-	UE_DEPRECATED(5.3, "bIsPlayerMappable has been deprecated, please use SettingBehavior instead.")
-	UPROPERTY(EditAnywhere, Category = "Input|PlayerMappable", meta=(DeprecatedProperty, DeprecationMessage="bIsPlayerMappable has been deprecated, please use the SettingBehavior instead"))
-	uint8 bIsPlayerMappable : 1;
-
-#endif	// WITH_EDITORONLY_DATA
 
 protected:
 
@@ -264,5 +199,3 @@ public:
 	}
 
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

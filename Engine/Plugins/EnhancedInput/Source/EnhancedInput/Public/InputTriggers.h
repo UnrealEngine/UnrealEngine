@@ -550,14 +550,6 @@ public:
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
-
-#if  WITH_EDITORONLY_DATA
-	// Actions that will cancel the combo if they are triggered.
-	UE_DEPRECATED(5.2, "CancelActions has been deprecated as of 5.2. Please use InputCancelActions instead.")
-	TArray<TObjectPtr<const UInputAction>> CancelActions;
-#endif
-
-	virtual void PostLoad() override;
 	
 	/**
 	 * List of input actions that need to be completed (according to Combo Step Completion States) to trigger this action.
