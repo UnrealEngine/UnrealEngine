@@ -31,8 +31,10 @@ namespace UnrealBuildTool.Rules
 					PrivateDependencyModuleNames.AddRange(new string[]
 					{
 						"ImageCore",
-						"OpenColorIOLib",
 					});
+
+					PrivateDefinitions.Add("OpenColorIO_SKIP_IMPORTS");
+					AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenColorIOLib");
 
 					bIsSupported = true;
 				}

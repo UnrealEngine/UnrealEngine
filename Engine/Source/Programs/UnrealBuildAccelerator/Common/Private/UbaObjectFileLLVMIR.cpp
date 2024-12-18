@@ -960,9 +960,7 @@ namespace uba
 					record.keepAsIs = true;
 
 				// win64
-				if (name == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA"
-				 || name == "?ROLE_INTERCHANGE_SCENE@OpenColorIO_v2_3@@3PEBDEB"
-					)
+				if (name == "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA")
 					record.keepAsIs = true;
 			}
 		}

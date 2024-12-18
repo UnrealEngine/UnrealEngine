@@ -1,13 +1,32 @@
 #!/bin/bash
 
-OCIO_VERSION="2.3.1"
+OCIO_VERSION="2.4.1"
 OCIO_LIB_NAME="OpenColorIO-$OCIO_VERSION"
 
-SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
-UE_ENGINE_DIR=`cd $SCRIPT_DIR/../../..; pwd`
+UE_MODULE_LOCATION=`cd $(dirname "$BASH_SOURCE"); pwd`
+UE_ENGINE_DIR=`cd $UE_MODULE_LOCATION/../../..; pwd`
 UE_THIRD_PARTY_DIR="$UE_ENGINE_DIR/Source/ThirdParty"
 
-cd $SCRIPT_DIR
+IMATH_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.1.9/include"
+IMATH_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/Imath/Deploy/Imath-3.1.9/Unix/$ARCH_NAME/lib/libImath-3_1.a"
+ZLIB_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/zlib/1.3/include"
+ZLIB_LIBRARY_PATH="$UE_THIRD_PARTY_DIR/zlib/1.3/lib/Unix/$ARCH_NAME/Release/libz.a"
+
+ARCH_NAME=$1
+if [ -z "$ARCH_NAME" ]
+then
+    echo "Arch: 'x86_64-unknown-linux-gnu' or 'aarch64-unknown-linux-gnueabi'"
+    exit 1
+fi
+
+# Specify all of the include/bin/lib directory variables so that CMake can
+# compute relative paths correctly for the imported targets.
+INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/OpenColorIO"
+INSTALL_INCLUDEDIR=include
+INSTALL_BIN_DIR="bin/Unix/$ARCH_NAME"
+INSTALL_LIB_DIR="lib/Unix/$ARCH_NAME"
+
+cd $UE_MODULE_LOCATION
 
 # Remove previously extracted build library folder
 if [ -d "$OCIO_LIB_NAME" ]; then
@@ -19,18 +38,10 @@ git clone --depth 1 --branch v$OCIO_VERSION https://github.com/AcademySoftwareFo
 
 cd $OCIO_LIB_NAME
 
-ARCH_NAME=$1
-if [ -z "$ARCH_NAME" ]
-then
-    echo "Arch: 'x86_64-unknown-linux-gnu' or 'aarch64-unknown-linux-gnueabi'"
-    exit 1
-fi
-
-TOOLCHAIN_NAME=v22_clang-16.0.6-centos7
+TOOLCHAIN_NAME=v23_clang-18.1.0-rockylinux8
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_DIR/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 CXX_FLAGS="-fvisibility=hidden -nostdinc++ -I$UE_THIRD_PARTY_DIR/Unix/LibCxx/include  -I$UE_THIRD_PARTY_DIR/Unix/LibCxx/include/c++/v1"
 LINKER_FLAGS="-nodefaultlibs -L$UE_THIRD_PARTY_DIR/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
-
 
 # Determine whether we're cross compiling for an architecture that doesn't
 # match the host. This is the way that CMake determines the value for the
@@ -71,35 +82,40 @@ fi
 _EOF_
 ) > /tmp/__cmake_toolchain.cmake
 
-# Configure OCIO cmake and launch a release build
-echo "Configuring build..."
-cmake -S . -B build \
-    -DCMAKE_BUILD_TYPE="Release" \
+CMAKE_ARGS=(
     -DCMAKE_TOOLCHAIN_FILE="/tmp/__cmake_toolchain.cmake" \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-    -DBUILD_SHARED_LIBS=ON \
+    -DBUILD_SHARED_LIBS=OFF \
     -DCMAKE_CXX_STANDARD=11 \
     -DOCIO_BUILD_APPS=OFF \
-    -DOCIO_BUILD_GPU_TESTS=OFF \
-    -DOCIO_BUILD_NUKE=OFF \
     -DOCIO_BUILD_DOCS=OFF \
+    -DOCIO_BUILD_GPU_TESTS=OFF \
     -DOCIO_BUILD_TESTS=OFF \
     -DOCIO_BUILD_PYTHON=OFF \
-    -DZLIB_LIBRARY="$UE_THIRD_PARTY_DIR/zlib/1.3/lib/Unix/$ARCH_NAME/Release/libz.a"\
-    -DZLIB_INCLUDE_DIR="$UE_THIRD_PARTY_DIR/zlib/1.3/include"\
-    -Dexpat_STATIC_LIBRARY=ON \
+    -DImath_INCLUDE_DIR="$IMATH_INCLUDE_DIR" \
+    -DImath_LIBRARY="$IMATH_LIBRARY_PATH" \
+    -DZLIB_INCLUDE_DIR="$ZLIB_INCLUDE_DIR" \
+    -DZLIB_LIBRARY="$ZLIB_LIBRARY_PATH" \
     -DEXPAT_CXX_FLAGS="$CXX_FLAGS" \
-    -Dyaml-cpp_STATIC_LIBRARY=ON \
     -Dyaml-cpp_CXX_FLAGS="$CXX_FLAGS" \
-    -Dpystring_STATIC_LIBRARY=ON \
     -Dpystring_CXX_FLAGS="$CXX_FLAGS" \
-    -DCMAKE_INSTALL_PREFIX:PATH=./install
+    -DCMAKE_INSTALL_PREFIX="$INSTALL_LOCATION" \
+    -DCMAKE_INSTALL_INCLUDEDIR="$INSTALL_INCLUDEDIR" \
+    -DCMAKE_INSTALL_BINDIR="$INSTALL_BIN_DIR" \
+    -DCMAKE_INSTALL_LIBDIR="$INSTALL_LIB_DIR"
+)
+
+# Configure OCIO cmake and launch a release build
+NUM_CPU=`grep -c ^processor /proc/cpuinfo`
+
+echo "Configuring build..."
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${CMAKE_ARGS[@]}"
 
 echo "Building Release build..."
-NUM_CPU=`grep -c ^processor /proc/cpuinfo`
-cmake --build build --config Release --target install # -- -j $NUM_CPU
+cmake --build build --config Release -j$NUM_CPU
 
-#echo "Copying library build files..."
-target="../../../../Binaries/ThirdParty/OpenColorIO/Unix/$ARCH_NAME"
-mkdir -p $target
-cp build/install/lib/libOpenColorIO.so.2.3.1 $target/libOpenColorIO.so.2.3
+echo "Installing Release build..."
+cmake --install build --config Release
+
+echo "Copying external static library dependencies..."
+cp build/ext/dist/lib/Unix/$ARCH_NAME/*.a $INSTALL_LOCATION/$INSTALL_LIB_DIR

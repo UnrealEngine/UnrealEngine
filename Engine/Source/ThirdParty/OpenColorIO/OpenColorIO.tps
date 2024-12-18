@@ -3,7 +3,7 @@
   <Name>OpenColorIO </Name>
   <!-- Software Name and Version  -->
 <!-- Software Name: OpenColorIO
-    Version: v2.3 -->
+    Version: v2.4 -->
 <!-- Notes:
  -->
   <Location>Engine/Source/ThirdParty/OpenColorIO</Location>

@@ -20,54 +20,43 @@ public class OpenColorIOLib : ModuleRules
 		bool bIsPlatformAdded = false;
 
 		string PlatformDir = Target.Platform.ToString();
-		string EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
-		string BinaryDir = Path.Combine(EngineDir, "Binaries", "ThirdParty", "OpenColorIO");
 		string DeployDir = Path.Combine(ModuleDirectory, "Deploy", "OpenColorIO");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeployDir, "include"));
+		
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "Imath");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			string Arch = Target.Architecture.WindowsLibDir;
-			string DLLName = "OpenColorIO_2_3.dll";
-			string LibDirectory = Path.Combine(BinaryDir, PlatformDir, Arch);
 
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "libexpatMD.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "libminizip-ng.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "pystring.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "yaml-cpp.lib"));
 			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, Arch, "OpenColorIO.lib"));
-			RuntimeDependencies.Add(
-				Path.Combine(ProjectBinariesDir, DLLName),
-				Path.Combine(LibDirectory, DLLName)
-			);
 
 			bIsPlatformAdded = true;
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
 			string Arch = Target.Architecture.LinuxName;
-			string SOName = "libOpenColorIO.so";
-			string LibDirectory = Path.Combine(BinaryDir, "Unix", Arch);
-
-			PublicAdditionalLibraries.Add(Path.Combine(LibDirectory, SOName));
-			RuntimeDependencies.Add(
-				Path.Combine(ProjectBinariesDir, SOName),
-				Path.Combine(LibDirectory, SOName)
-			);
-			//@todo: Test removing the following dependencies on linux - should not be needed?
-			RuntimeDependencies.Add(
-				Path.Combine(ProjectBinariesDir, "libOpenColorIO.so.2.3"),
-				Path.Combine(LibDirectory, "libOpenColorIO.so.2.3")
-			);
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", "Unix", Arch, "libexpat.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", "Unix", Arch, "libminizip-ng.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", "Unix", Arch, "libpystring.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", "Unix", Arch, "libyaml-cpp.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", "Unix", Arch, "libOpenColorIO.a"));
 
 			bIsPlatformAdded = true;
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			string LibDirectory = Path.Combine(BinaryDir, PlatformDir);
-			string DylibName = "libOpenColorIO.2.3.dylib";
-
-			PublicAdditionalLibraries.Add(Path.Combine(LibDirectory, DylibName));
-			RuntimeDependencies.Add(
-				Path.Combine(LibDirectory, DylibName)
-			);
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, "libexpat.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, "libminizip-ng.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, "libpystring.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, "libyaml-cpp.a"));
+			PublicAdditionalLibraries.Add(Path.Combine(DeployDir, "lib", PlatformDir, "libOpenColorIO.a"));
 
 			bIsPlatformAdded = true;
 		}
