@@ -11,6 +11,7 @@
 
 #define TITLE_FILE_ENUMERATE_TAG "[enumeratefiles]"
 #define TITLE_FILE_GET_ENUMERATED_TAG "[getenumeratedfiles]"
+#define TITLE_FILE_GET_ENUMERATED_SKIP_EOS_PLATFORM_FAULT_TAG "[getenumeratedfiles][skip_eos_platform_fault]"
 #define TITLE_FILE_READ_TAG "[readfile]"
 
 // These variables must match what is defined in the backend for every implementation that the test is going to run on
@@ -87,7 +88,7 @@ TITLE_FILE_TEST_CASE("GetEnumeratedFiles - Invalid user", TITLE_FILE_GET_ENUMERA
 	RunToCompletion();
 }
 
-TITLE_FILE_TEST_CASE("GetEnumeratedFiles - Invalid state", TITLE_FILE_GET_ENUMERATED_TAG)
+TITLE_FILE_TEST_CASE("GetEnumeratedFiles - Invalid state", TITLE_FILE_GET_ENUMERATED_SKIP_EOS_PLATFORM_FAULT_TAG)
 {
 	DestroyCurrentServiceModule();
 

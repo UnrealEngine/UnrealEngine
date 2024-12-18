@@ -7,6 +7,7 @@
 
 #define SESSIONS_TAGS "[suite_sessions]"
 #define SESSIONS_UPDATESESSIONSETTINGS_TAG SESSIONS_TAGS "[updatesessionsettings]"
+#define SESSIONS_UPDATESESSIONSETTINGS_SKIP_TAG SESSIONS_TAGS "[updatesessionsettings][skip_UserNumToLogin]"
 #define UPDATESESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAGS __VA_ARGS__)
 
 UPDATESESSIONS_TEST_CASE("If I call UpdateSessionSettings with an invalid account id, I get an error", SESSIONS_UPDATESESSIONSETTINGS_TAG)
@@ -126,7 +127,7 @@ UPDATESESSIONS_TEST_CASE("If I call UpdateSessionSettings with an unregistered s
 	RunToCompletion();
 }
 
-UPDATESESSIONS_TEST_CASE("If I call UpdateSessionSettings with valid data, the operation completes successfully", SESSIONS_UPDATESESSIONSETTINGS_TAG)
+UPDATESESSIONS_TEST_CASE("If I call UpdateSessionSettings with valid data, the operation completes successfully", SESSIONS_UPDATESESSIONSETTINGS_SKIP_TAG)
 {
 	DestroyCurrentServiceModule();
 

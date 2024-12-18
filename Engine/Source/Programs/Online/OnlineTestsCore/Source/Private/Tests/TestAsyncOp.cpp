@@ -14,6 +14,7 @@
 #include "HAL/PlatformTLS.h"
 
 #define ASYNCOP_TAG "[AsyncOp]"
+#define ASYNCOP_SKIP_EOS_PLATFORM_FAULT_TAG "[AsyncOp][skip_eos_platform_fault]"
 #define ASYNCOP_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, ASYNCOP_TAG __VA_ARGS__)
 
 struct FTestOp
@@ -306,7 +307,7 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 	RunToCompletion();
 }
 
-ASYNCOP_TEST_CASE("Verify that the cache error setting works)")
+ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS_PLATFORM_FAULT_TAG)
 {
 	DestroyCurrentServiceModule();
 	FTestPipeline& TestPipeline = GetPipeline();

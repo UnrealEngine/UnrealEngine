@@ -8,6 +8,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_STARTMATCHMAKING_TAG SESSIONS_TAG "[startmatchmaking]"
+#define EG_SESSIONS_STARTMATCHMAKING_SKIP_TAG SESSIONS_TAG "[startmatchmaking][skip_UserNumToLogin]"
 #define EG_SESSIONS_STARTMATCHMAKINGEOS_TAG SESSIONS_TAG "[startmatchmaking][.EOS]"
 #define EG_SESSIONS_STARTMATCHMAKINGEOSNULL_TAG SESSIONS_TAG "[startmatchmaking][.EOS][.NULL]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
@@ -173,7 +174,7 @@ SESSIONS_TEST_CASE("If I call StartMatchmaking with session override id less tha
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call StartMatchmaking with name already in use, I get an error", EG_SESSIONS_STARTMATCHMAKING_TAG)
+SESSIONS_TEST_CASE("If I call StartMatchmaking with name already in use, I get an error", EG_SESSIONS_STARTMATCHMAKING_SKIP_TAG)
 {
 	DestroyCurrentServiceModule();
 

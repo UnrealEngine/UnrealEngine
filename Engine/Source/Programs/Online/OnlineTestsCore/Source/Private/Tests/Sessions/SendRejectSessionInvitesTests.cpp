@@ -9,6 +9,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_SENDREJECTSESSIONINVITE_TAG SESSIONS_TAG "[sendrejectsesssioninvite]"
+#define EG_SESSIONS_SENDREJECTSESSIONINVITE_SKIP_TAG SESSIONS_TAG "[sendrejectsesssioninvite][skip_UserNumToLogin]"
 #define EG_SESSIONS_SENDREJECTSESSIONINVITEEOS_TAG SESSIONS_TAG "[sendrejectsesssioninvite][.EOS]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
@@ -49,7 +50,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty session name, I ge
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call SendSessionInvite with a valid session name but unregistered, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_TAG)
+SESSIONS_TEST_CASE("If I call SendSessionInvite with a valid session name but unregistered, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_SKIP_TAG)
 {
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -70,7 +71,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with a valid session name but un
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty target users, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_TAG)
+SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty target users, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_SKIP_TAG)
 {
 	DestroyCurrentServiceModule();
 
@@ -111,7 +112,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty target users, I ge
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call SendSessionInvite with an invalid target users, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_TAG)
+SESSIONS_TEST_CASE("If I call SendSessionInvite with an invalid target users, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_SKIP_TAG)
 {
 	DestroyCurrentServiceModule();
 

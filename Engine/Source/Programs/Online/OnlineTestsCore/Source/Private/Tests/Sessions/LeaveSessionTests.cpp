@@ -5,6 +5,7 @@
 
 #define SESSIONS_TAG "[suite_sessions]"
 #define SESSIONS_LEAVESESSION_TAG SESSIONS_TAG "[leavesesssion]"
+#define SESSIONS_LEAVESESSION_SKIP_TAG SESSIONS_TAG "[leavesesssion][skip_UserNumToLogin]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
 SESSIONS_TEST_CASE("If I call LeaveSession with an invalid account id, I get an error", SESSIONS_LEAVESESSION_TAG)
@@ -61,7 +62,7 @@ SESSIONS_TEST_CASE("If I call LeaveSession with an unregistered session name, I 
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call LeaveSession with valid data, the operation completes successfully", SESSIONS_LEAVESESSION_TAG)
+SESSIONS_TEST_CASE("If I call LeaveSession with valid data, the operation completes successfully", SESSIONS_LEAVESESSION_SKIP_TAG)
 {
 	DestroyCurrentServiceModule();
 
