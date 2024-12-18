@@ -169,6 +169,8 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 	const EPCGCopyPointsInheritanceMode ColorInheritance = Settings->ColorInheritance;
 	const EPCGCopyPointsInheritanceMode SeedInheritance = Settings->SeedInheritance;
 	const EPCGCopyPointsMetadataInheritanceMode AttributeInheritance = Settings->AttributeInheritance;
+	const bool bApplyTargetRotationToPositions = Settings->bApplyTargetRotationToPositions;
+	const bool bApplyTargetScaleToPositions = Settings->bApplyTargetScaleToPositions;
 
 	const TArray<FPCGTaggedData> Sources = Context->InputData.GetInputsByPin(PCGCopyPointsConstants::SourcePointsLabel);
 	const TArray<FPCGTaggedData> Targets = Context->InputData.GetInputsByPin(PCGCopyPointsConstants::TargetPointsLabel);
@@ -363,26 +365,40 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 
 			OutPoint = SourcePoint;
 
-			// Set the position, rotation and scale as relative by default.
-			OutPoint.Transform = SourcePoint.Transform * TargetPoint.Transform;
+			FTransform SourceTransform(SourcePoint.Transform.GetLocation());
+			FTransform TargetTransform(TargetPoint.Transform.GetLocation());
 
 			// Set Rotation, Scale, and Color based on inheritance mode
-			if (RotationInheritance == EPCGCopyPointsInheritanceMode::Source)
+			if (RotationInheritance != EPCGCopyPointsInheritanceMode::Target)
+			{
+				SourceTransform.SetRotation(SourcePoint.Transform.GetRotation());
+			}
+
+			if (RotationInheritance != EPCGCopyPointsInheritanceMode::Source || bApplyTargetRotationToPositions)
+			{
+				TargetTransform.SetRotation(TargetPoint.Transform.GetRotation());
+			}
+
+			if (ScaleInheritance != EPCGCopyPointsInheritanceMode::Target)
+			{ 
+				SourceTransform.SetScale3D(SourcePoint.Transform.GetScale3D());
+			}
+			
+			if (ScaleInheritance != EPCGCopyPointsInheritanceMode::Source || bApplyTargetScaleToPositions)
+			{
+				TargetTransform.SetScale3D(TargetPoint.Transform.GetScale3D());
+			}
+
+			OutPoint.Transform = SourceTransform * TargetTransform;
+
+			if (RotationInheritance == EPCGCopyPointsInheritanceMode::Source && bApplyTargetRotationToPositions)
 			{
 				OutPoint.Transform.SetRotation(SourcePoint.Transform.GetRotation());
 			}
-			else if (RotationInheritance == EPCGCopyPointsInheritanceMode::Target)
-			{
-				OutPoint.Transform.SetRotation(TargetPoint.Transform.GetRotation());
-			}
 
-			if (ScaleInheritance == EPCGCopyPointsInheritanceMode::Source)
-			{ 
-				OutPoint.Transform.SetScale3D(SourcePoint.Transform.GetScale3D());
-			}
-			else if (ScaleInheritance == EPCGCopyPointsInheritanceMode::Target)
+			if (ScaleInheritance == EPCGCopyPointsInheritanceMode::Source && bApplyTargetScaleToPositions)
 			{
-				OutPoint.Transform.SetScale3D(TargetPoint.Transform.GetScale3D());
+				OutPoint.Transform.SetScale3D(SourcePoint.Transform.GetScale3D());
 			}
 
 			if (ColorInheritance == EPCGCopyPointsInheritanceMode::Relative)

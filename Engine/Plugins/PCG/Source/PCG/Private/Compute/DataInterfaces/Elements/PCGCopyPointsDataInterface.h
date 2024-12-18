@@ -47,9 +47,11 @@ public:
 class FPCGCopyPointsDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGCopyPointsDataProviderProxy(uint32 InRotationInheritance, uint32 InScaleInheritance, uint32 InColorInheritance, uint32 InSeedInheritance, uint32 InAttributeInheritance, uint32 bInCopyEachSourceOnEveryTarget)
+	FPCGCopyPointsDataProviderProxy(uint32 InRotationInheritance, uint32 InApplyTargetRotationToPositions, uint32 InScaleInheritance, uint32 InApplyTargetScaleToPositions, uint32 InColorInheritance, uint32 InSeedInheritance, uint32 InAttributeInheritance, uint32 bInCopyEachSourceOnEveryTarget)
 		: RotationInheritance(InRotationInheritance)
+		, ApplyTargetRotationToPositions(InApplyTargetRotationToPositions)
 		, ScaleInheritance(InScaleInheritance)
+		, ApplyTargetScaleToPositions(InApplyTargetScaleToPositions)
 		, ColorInheritance(InColorInheritance)
 		, SeedInheritance(InSeedInheritance)
 		, AttributeInheritance(InAttributeInheritance)
@@ -65,7 +67,9 @@ protected:
 	using FParameters = FPCGCopyPointsDataInterfaceParameters;
 
 	uint32 RotationInheritance = 0;
+	uint32 ApplyTargetRotationToPositions = 0;
 	uint32 ScaleInheritance = 0;
+	uint32 ApplyTargetScaleToPositions = 0;
 	uint32 ColorInheritance = 0;
 	uint32 SeedInheritance = 0;
 	uint32 AttributeInheritance = 0;

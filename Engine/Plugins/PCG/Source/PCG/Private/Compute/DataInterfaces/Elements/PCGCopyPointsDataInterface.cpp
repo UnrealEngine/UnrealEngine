@@ -20,7 +20,15 @@ void UPCGCopyPointsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefin
 		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
 
 	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("GetApplyTargetRotationToPositions"))
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
+
+	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetScaleInheritance"))
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
+
+	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("GetApplyTargetScaleToPositions"))
 		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint));
 
 	OutFunctions.AddDefaulted_GetRef()
@@ -42,7 +50,9 @@ void UPCGCopyPointsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefin
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGCopyPointsDataInterfaceParameters,)
 	SHADER_PARAMETER(uint32, RotationInheritance)
+	SHADER_PARAMETER(uint32, ApplyTargetRotationToPositions)
 	SHADER_PARAMETER(uint32, ScaleInheritance)
+	SHADER_PARAMETER(uint32, ApplyTargetScaleToPositions)
 	SHADER_PARAMETER(uint32, ColorInheritance)
 	SHADER_PARAMETER(uint32, SeedInheritance)
 	SHADER_PARAMETER(uint32, AttributeInheritance)
@@ -63,14 +73,18 @@ void UPCGCopyPointsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDat
 
 	OutHLSL += FString::Format(TEXT(
 		"uint {DataInterfaceName}_RotationInheritance;\n"
+		"uint {DataInterfaceName}_ApplyTargetRotationToPositions;\n"
 		"uint {DataInterfaceName}_ScaleInheritance;\n"
+		"uint {DataInterfaceName}_ApplyTargetScaleToPositions;\n"
 		"uint {DataInterfaceName}_ColorInheritance;\n"
 		"uint {DataInterfaceName}_SeedInheritance;\n"
 		"uint {DataInterfaceName}_AttributeInheritance;\n"
 		"uint {DataInterfaceName}_bCopyEachSourceOnEveryTarget;\n"
 		"\n"
 		"uint GetRotationInheritance_{DataInterfaceName}() { return {DataInterfaceName}_RotationInheritance; }\n"
+		"uint GetApplyTargetRotationToPositions_{DataInterfaceName}() { return {DataInterfaceName}_ApplyTargetRotationToPositions; }\n"
 		"uint GetScaleInheritance_{DataInterfaceName}() { return {DataInterfaceName}_ScaleInheritance; }\n"
+		"uint GetApplyTargetScaleToPositions_{DataInterfaceName}() { return {DataInterfaceName}_ApplyTargetScaleToPositions; }\n"
 		"uint GetColorInheritance_{DataInterfaceName}() { return {DataInterfaceName}_ColorInheritance; }\n"
 		"uint GetSeedInheritance_{DataInterfaceName}() { return {DataInterfaceName}_SeedInheritance; }\n"
 		"uint GetAttributeInheritance_{DataInterfaceName}() { return {DataInterfaceName}_AttributeInheritance; }\n"
@@ -90,7 +104,9 @@ FComputeDataProviderRenderProxy* UPCGCopyPointsDataProvider::GetRenderProxy()
 {
 	return new FPCGCopyPointsDataProviderProxy(
 		static_cast<uint32>(Settings->RotationInheritance),
+		static_cast<uint32>((Settings->RotationInheritance != EPCGCopyPointsInheritanceMode::Source || Settings->bApplyTargetRotationToPositions) ? 1 : 0),
 		static_cast<uint32>(Settings->ScaleInheritance),
+		static_cast<uint32>((Settings->ScaleInheritance != EPCGCopyPointsInheritanceMode::Source || Settings->bApplyTargetScaleToPositions) ? 1 : 0),
 		static_cast<uint32>(Settings->ColorInheritance),
 		static_cast<uint32>(Settings->SeedInheritance),
 		static_cast<uint32>(Settings->AttributeInheritance),
@@ -115,7 +131,9 @@ void FPCGCopyPointsDataProviderProxy::GatherDispatchData(FDispatchData const& In
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.RotationInheritance = RotationInheritance;
+		Parameters.ApplyTargetRotationToPositions = ApplyTargetRotationToPositions;
 		Parameters.ScaleInheritance = ScaleInheritance;
+		Parameters.ApplyTargetScaleToPositions = ApplyTargetScaleToPositions;
 		Parameters.ColorInheritance = ColorInheritance;
 		Parameters.SeedInheritance = SeedInheritance;
 		Parameters.AttributeInheritance = AttributeInheritance;

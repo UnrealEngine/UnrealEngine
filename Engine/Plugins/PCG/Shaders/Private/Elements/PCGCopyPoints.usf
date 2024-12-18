@@ -134,22 +134,26 @@ void Main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 	float3 TargetScale = Target_GetScale(TargetDataIndex, TargetPointIndexInData);
 	float4 TargetColor = Target_GetColor(TargetDataIndex, TargetPointIndexInData);
 	uint TargetSeed = Target_GetSeed(TargetDataIndex, TargetPointIndexInData);
-	
-	float3 OutPosition = TargetPosition + (QuatRotateVector(TargetRotation, (SourcePosition * TargetScale)));
+
+	const uint RotationInheritance = GetRotationInheritance();
+	const uint ApplyTargetRotationToPositions = GetApplyTargetRotationToPositions();
+	const uint ScaleInheritance = GetScaleInheritance();
+	const uint ApplyTargetScaleToPositions = GetApplyTargetScaleToPositions();
+	const uint ColorInheritance = GetColorInheritance();
+	const uint SeedInheritance = GetSeedInheritance();
+	const uint AttributeInheritance = GetAttributeInheritance();
+
+	float3 ScaleForPosition = ApplyTargetScaleToPositions > 0 ? TargetScale : float3(1, 1, 1);
+
+	float3 OutPosition = TargetPosition + (ApplyTargetRotationToPositions > 0 ? QuatRotateVector(TargetRotation, (SourcePosition * ScaleForPosition)) : (SourcePosition * ScaleForPosition));
 	float4 OutRotation = float4(0, 0, 0, 1);
 	float3 OutScale = (float3)0;
 	float4 OutColor = (float4)0;
 	uint OutSeed = 0;
 
-	const uint RotationInheritance = GetRotationInheritance();
-	const uint ScaleInheritance = GetScaleInheritance();
-	const uint ColorInheritance = GetColorInheritance();
-	const uint SeedInheritance = GetSeedInheritance();
-	const uint AttributeInheritance = GetAttributeInheritance();
-
 	if (RotationInheritance == COPY_POINTS_INHERITANCE_MODE_Relative)
 	{
-	  OutRotation = QuatMultiply(TargetRotation, SourceRotation);
+		OutRotation = QuatMultiply(TargetRotation, SourceRotation);
 	}
 	else if (RotationInheritance == COPY_POINTS_INHERITANCE_MODE_Source)
 	{
