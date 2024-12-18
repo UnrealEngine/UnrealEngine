@@ -5,6 +5,7 @@
 #include "RigPhysicsComponent.h"
 #include "RigPhysicsSolver.h"
 #include "PhysicsControlData.h"
+#include "RigPhysicsExecution.h"
 
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 
@@ -14,7 +15,7 @@
  * Adds a new physics control as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta = (DisplayName = "Add Physics Control Component", Keywords = "Construction,Create,New,Joint,Control,Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Add Physics Control Component", Keywords = "Construction,Create,New,Joint,Control,Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnitMutable
 {
 	GENERATED_BODY()

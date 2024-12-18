@@ -14,7 +14,7 @@
  * Adds a new physics solver
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Construction,Create,New,Simulation,Physics", Varying))
+USTRUCT(meta=(Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName="Spawn Physics Solver", Keywords="Construction,Create,New,Simulation,Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -53,7 +53,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnitMutable
  * requested. Explicit instantiation allows the timing to be controlled, as allocations etc may cause some
  * delays.
  */
-USTRUCT(meta = (DisplayName = "Instantiate physics", Keywords = "Physics"))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Instantiate physics", Keywords = "Physics"))
 struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -72,30 +72,28 @@ struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnitMutabl
 /**
  * Steps the specified physics solver
  */
-USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate,Physics"))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Step Physics Solver", Keywords = "Simulate,Physics"))
 struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
-	FRigUnit_StepPhysicsSolver()
-	{
-		DeltaTimeOverride = -1.0f;
-	}
-
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
-	/*
-	 * The solver to relate this new physics element to
-	 */
+	// The solver to relate this new physics element to
 	UPROPERTY(meta = (Input))
 	FRigPhysicsSolverID SolverID;
-
-	/*
-	 * Normally the execute context time will be used, but if this is positive then it will override it.
-	 */
+	
+	// If this is zero, then the execute context time will be used. If this is positive then it will
+	// override the delta time. A negative value will prevent the solver from stepping, but there will
+	// still be update costs associated with the node.
 	UPROPERTY(meta = (Input))
-	float DeltaTimeOverride;
+	float DeltaTimeOverride = 0.0f;
+
+	// How much of the simulation is combined with the input bone. This currently happens in
+	// component space. Note that the simulation will continue to run, even if alpha = 0
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0f;
 
 	UPROPERTY(meta = (Input))
 	FRigPhysicsVisualizationSettings VisualizationSettings;
@@ -105,7 +103,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnitMutable
  * Adds a new physics body as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
-USTRUCT(meta = (DisplayName = "Add Physics Body Component", Keywords = "Construction,Create,New,Joint,Body,Skeleton,Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Add Physics Body Component", Keywords = "Construction,Create,New,Joint,Body,Skeleton,Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -164,7 +162,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsBody : public FRigUnitMutable
  * Sets what bone is used as a source transform for the physics body. This is used as a kinematic target, and when
  * initializing the simulation.
  */
-USTRUCT(meta = (DisplayName = "Set Source Bone", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Source Bone", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySourceBone : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -182,7 +180,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySourceBone : public
 /**
  * Sets what bone is targeted by the simulation - i.e. where the simulation output is written to.
  */
-USTRUCT(meta = (DisplayName = "Set Target Bone", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Target Bone", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyTargetBone : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -203,7 +201,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyTargetBone : public
  * Danny TODO - Note that the sparse data does not get displayed correctly, so this is largely 
  * unusable - the flags that enable/disable all end up getting reset if the user attempts to change them.
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Data", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Physics Body Data", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -221,7 +219,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodySparseData : public
 /**
  * Sets the kinematic target for a body - note that this won't actually make the body kinematic
  */
-USTRUCT(meta = (DisplayName = "Set Kinematic Target", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Kinematic Target", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -243,7 +241,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : p
  * Sets the movement type for this body. 
  * Danny TODO explain the different between kinematic and static
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Movement Type", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Physics Body Movement Type", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -261,7 +259,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : publ
 /**
  * Sets what collision is used for this body
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Collision Type", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Physics Body Collision Type", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -279,7 +277,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : pub
 /**
  * Sets the multiplier on gravity that should be applied to the body.
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Gravity Multiplier", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Physics Body Gravity Multiplier", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -298,7 +296,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyGravityMultiplier :
  * Controls the amount that the simulation is blended back into the target bones. 
  * Danny TODO implement
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Physics Blend Weight", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Physics Body Physics Blend Weight", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -317,7 +315,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyPhysicsBlendWeight 
  * Danny TODO I think this is redundant given the ability to specify the space when kinematic 
  * targets are set. Investigate propagating that into the rest of Physics Control.
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Use Skeletal Animation", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Physics Body Use Skeletal Animation", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimation : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -337,7 +335,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUseSkeletalAnimatio
  * necessary when either kinematic targets are being used, or when the target bone differs from the source bone.
  * Danny TODO - check the implementation, and also can we auto-calculate this at runtime?
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Update Kinematic From Simulation", Keywords = "Physics", Varying))
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Set Physics Body Update Kinematic From Simulation", Keywords = "Physics", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation : public FRigUnitMutable
 {
 	GENERATED_BODY()

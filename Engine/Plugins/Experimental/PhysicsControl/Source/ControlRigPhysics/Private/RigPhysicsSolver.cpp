@@ -568,7 +568,7 @@ void FRigPhysicsSolver::SetBodyKinematicTarget(
 
 //======================================================================================================================
 void FRigPhysicsSolver::UpdatePrePhysics(
-	FRigVMExecuteContext& ExecuteContext, const double DeltaTime, const FSimulationSpaceData& SimulationSpaceData)
+	FRigVMExecuteContext& ExecuteContext, const float DeltaTime, const FSimulationSpaceData& SimulationSpaceData)
 {
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
@@ -753,8 +753,13 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 //======================================================================================================================
 // Note that we read back into a target bone, which may have been specified explicitly, or will
 // otherwise default to the physics element parent.
-void FRigPhysicsSolver::UpdatePostPhysics()
+void FRigPhysicsSolver::UpdatePostPhysics(float Alpha)
 {
+	if (Alpha == 0.0f)
+	{
+		return;
+	}
+
 	bool bGotInvalidSimulationData = false;
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
@@ -787,6 +792,20 @@ void FRigPhysicsSolver::UpdatePostPhysics()
 					else
 					{
 						FTransform TargetComponentSpaceTM = ConvertSimSpaceTransformToComponentSpace(TargetSimSpaceTM);
+						if (Alpha < 0.999f)
+						{
+							// Danny TODO Note that this uses Alpha to blend in component space.
+							// This can cause joint separation. We probably want an option to blend
+							// in local (joint) space, perhaps splitting the alpha into orientation
+							// and position.
+							FTransform CurrentTM = Hierarchy->GetGlobalTransform(TargetElementKey);
+							FQuat TargetQ = FQuat::Slerp(
+								CurrentTM.GetRotation(), TargetComponentSpaceTM.GetRotation(), Alpha);
+							FVector TargetT = FMath::Lerp(
+								CurrentTM.GetTranslation(), TargetComponentSpaceTM.GetTranslation(), Alpha);
+							TargetComponentSpaceTM.SetRotation(TargetQ);
+							TargetComponentSpaceTM.SetTranslation(TargetT);
+						}
 						// Danny TODO should we be "updating" the children here or not? 
 						Hierarchy->SetGlobalTransform(TargetElementKey, TargetComponentSpaceTM);
 					}
@@ -829,10 +848,21 @@ void FRigPhysicsSolver::UpdatePostPhysics()
 }
 
 //======================================================================================================================
-void FRigPhysicsSolver::StepSimulation(FRigVMExecuteContext& ExecuteContext, double DeltaTime)
+void FRigPhysicsSolver::StepSimulation(
+	FRigVMExecuteContext& ExecuteContext, const float DeltaTimeOverride, const float Alpha)
 {
+	float PhysicsDeltaTime = ExecuteContext.GetDeltaTime();
+	if (DeltaTimeOverride > 0.0f)
+	{
+		PhysicsDeltaTime = DeltaTimeOverride;
+	}
+	else if (DeltaTimeOverride < 0.0f)
+	{
+		PhysicsDeltaTime = 0.0f;
+	}
+
 	// We need to know about the simulation space etc before we can instantiate anything into the right place
-	FSimulationSpaceData SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(DeltaTime);
+	FSimulationSpaceData SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(PhysicsDeltaTime);
 
 	// We instantiate when we do the first simulation - this makes sure any changes applied by
 	// the user have been made. It also means there is no overhead if physics is never stepped.
@@ -872,13 +902,16 @@ void FRigPhysicsSolver::StepSimulation(FRigVMExecuteContext& ExecuteContext, dou
 		SimulationSpaceData.LinearAcceleration,
 		SimulationSpaceData.AngularAcceleration);
 
-	UpdatePrePhysics(ExecuteContext, DeltaTime, SimulationSpaceData);
+	UpdatePrePhysics(ExecuteContext, PhysicsDeltaTime, SimulationSpaceData);
 
-	Simulation->Simulate(
-		DeltaTime, SolverSettings.MaxDeltaTime, SolverSettings.MaxTimeSteps, 
-		SimulationSpaceData.Gravity, &ChaosJointSolverSettings);
+	if (PhysicsDeltaTime > 0.0f)
+	{
+		Simulation->Simulate(
+			PhysicsDeltaTime, SolverSettings.MaxDeltaTime, SolverSettings.MaxTimeSteps,
+			SimulationSpaceData.Gravity, &ChaosJointSolverSettings);
+	}
 
-	UpdatePostPhysics();
+	UpdatePostPhysics(Alpha);
 
 	++UpdateCounter;
 }

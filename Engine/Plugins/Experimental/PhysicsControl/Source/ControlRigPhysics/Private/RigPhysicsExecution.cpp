@@ -51,8 +51,7 @@ FRigUnit_StepPhysicsSolver_Execute()
 		{
 			if (FRigPhysicsSolver* PhysicsSolver = Cast<FRigPhysicsSolver>(ControlRig->GetPhysicsSolver(SolverID)))
 			{
-				double DeltaTime = DeltaTimeOverride > 0 ? DeltaTimeOverride : ExecuteContext.GetDeltaTime();
-				PhysicsSolver->StepSimulation(ExecuteContext, DeltaTime);
+				PhysicsSolver->StepSimulation(ExecuteContext, DeltaTimeOverride, Alpha);
 				if (VisualizationSettings.bEnableVisualization)
 				{
 					PhysicsSolver->Draw(

@@ -88,8 +88,11 @@ public:
 	// This will initialise/create the simulation and then create everything we need in it. 
 	void Instantiate();
 
-	// Integrates the simulation forwards by DeltaTime
-	void StepSimulation(FRigVMExecuteContext& ExecuteContext, double DeltaTime);
+	// Integrates the simulation forwards.
+	// If DeltaTimeOverride is +ve, then that value is used.
+	// If it is zero, then delta time is taken from the execute context
+	// If it is negative, then the simulation isn't stepped.
+	void StepSimulation(FRigVMExecuteContext& ExecuteContext, const float DeltaTimeOverride, const float Alpha);
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
 	void Draw(
@@ -147,8 +150,8 @@ private:
 	void DestroyPhysicsSimulation();
 
 	void UpdatePrePhysics(
-		FRigVMExecuteContext& ExecuteContext, const double DeltaTime, const FSimulationSpaceData& SimulationSpaceData);
-	void UpdatePostPhysics();
+		FRigVMExecuteContext& ExecuteContext, const float DeltaTime, const FSimulationSpaceData& SimulationSpaceData);
+	void UpdatePostPhysics(const float Alpha);
 
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 

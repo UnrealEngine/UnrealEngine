@@ -26,10 +26,10 @@ struct FRigPhysicsVisualizationSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization)
 	bool bEnableVisualization = true;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	float LineThickness = 1.0f;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	int32 ShapeDetail = 16;
 };
 
@@ -90,7 +90,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionShape
 	/** Offset used when generating contact points. This allows you to smooth out
 	the Minkowski sum by radius R. Useful for making objects slide smoothly
 	on top of irregularities  */
-	UPROPERTY(Category = Shape, EditAnywhere)
+	UPROPERTY(Category = Shape, EditAnywhere, meta = (ClampMin = "0.0"))
 	float RestOffset = 0.0f;
 
 	UPROPERTY(Category = Shape, EditAnywhere)
@@ -144,7 +144,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionSphere : public FRigPhysicsColl
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
 	FTransform TM;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes, meta = (ClampMin = "0.0"))
 	float Radius = RigPhysicsDefaultShapeSize;
 };
 
@@ -167,11 +167,11 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionCapsule : public FRigPhysicsCol
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
 	FTransform TM;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes, meta = (ClampMin = "0.0"))
 	float Radius = RigPhysicsDefaultShapeSize;
 
 	// This is the length of the core part of the capsule. The total length will be Length + 2 * Radius
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Shapes, meta = (ClampMin = "0.0"))
 	float Length = RigPhysicsDefaultShapeSize;
 };
 
@@ -213,7 +213,7 @@ struct FRigPhysicsSimulationSpaceSettings
 	GENERATED_BODY()
 
 	// Overall multiplier on the effects of simulation space movement on the simulation
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float SpaceMovementAmount = 1.0f;
 
 	// Multiplier on the components of vertical velocity of the simulation space that is passed to the simulation.
