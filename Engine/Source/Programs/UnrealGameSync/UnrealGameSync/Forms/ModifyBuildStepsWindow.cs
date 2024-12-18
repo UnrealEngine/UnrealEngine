@@ -135,7 +135,7 @@ namespace UnrealGameSync
 			}
 			else
 			{
-				TextRenderer.DrawText(e.Graphics, e.Header.Text, BuildStepList.Font, e.Bounds, ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+				TextRenderer.DrawText(e.Graphics, e.Header.Text, BuildStepList.Font, e.Bounds, Theme.TextColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 			}
 		}
 
