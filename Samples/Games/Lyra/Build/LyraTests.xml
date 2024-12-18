@@ -9,7 +9,7 @@
 	<!-- @TODO: Can we derive these somehow instead of hardcoding them? Will be an issue when turned into a launcher sample. -->
 	<Property Name="ProjectName" Value="Lyra" />
 	<Property Name="ProjectPath" Value="Samples/Games/Lyra" />
-	<Option Name="TargetName" DefaultValue="LyraGame" Restrict="LyraGame|LyraGameEOS" Description="The project target configuration we're building, like if we're building Lyra with EOS (Epic Online Services) compiled in." />
+	<Option Name="TargetName" DefaultValue="LyraGame" Restrict="LyraGame|LyraGameEOS|LyraGameSteam|LyraGameSteamEOS" Description="The project target configuration we're building, like if we're building Lyra with EOS (Epic Online Services) compiled in." />
 	
 
 	<Property Name="Versioned" Value="$(IsBuildMachine)" />
