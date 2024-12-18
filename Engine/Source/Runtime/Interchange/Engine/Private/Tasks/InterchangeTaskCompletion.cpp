@@ -219,6 +219,11 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 				{
 					if (UObject* Asset = AssetInfo.ImportedObject)
 					{
+						if (Asset->HasAnyFlags(RF_MirroredGarbage))
+						{
+							continue;
+						}
+
 						if (!AsyncHelper->TaskData.ReimportObject)
 						{
 							//Notify the asset registry, only when we have created the asset
