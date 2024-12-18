@@ -64,11 +64,11 @@ public:
 	 */
 	 void UnregisterAgentComponent(UMassAgentComponent& AgentComp);
 
-	 /**
-	  * Same as UnregisterAgentComponent, but on top of that it tells the system it will never register again
-	  * @param AgentComp the component to shutdown from the system
-	  */
-	 void ShutdownAgentComponent(UMassAgentComponent& AgentComp);
+	/**
+	 * Same as UnregisterAgentComponent, but on top of that it tells the system it will never register again
+	 * @param AgentComp the component to shutdown from the system
+	 */
+	void ShutdownAgentComponent(UMassAgentComponent& AgentComp);
 
 	/** lets the system know given agent is a puppet (an unreal-side representation of a mass entity) */
 	void MakePuppet(UMassAgentComponent& AgentComp);

@@ -564,7 +564,7 @@ TArray<FMassEntityHandle> FMassDebugger::GetEntitiesOfArchetype(const FMassArche
 	return EntitiesOfArchetype;
 }
 
-TConstArrayView<struct UMassCompositeProcessor::FDependencyNode> FMassDebugger::GetProcessingGraph(const UMassCompositeProcessor& GraphOwner)
+TConstArrayView<UMassCompositeProcessor::FDependencyNode> FMassDebugger::GetProcessingGraph(const UMassCompositeProcessor& GraphOwner)
 {
 	return GraphOwner.FlatProcessingGraph;
 }
