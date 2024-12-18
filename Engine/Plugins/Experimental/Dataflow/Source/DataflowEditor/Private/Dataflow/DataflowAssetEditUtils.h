@@ -2,15 +2,20 @@
 
 #pragma once
 
+#include "Math/MathFwd.h"
 #include "UObject/NameTypes.h"
+#include "Templates/SharedPointer.h"
 
 ///////////////////////////////////////////////////////////
 
-class UDataflow;
 struct FEdGraphPinType;
-
+struct FDataflowNode;
 struct FInstancedPropertyBag;
 struct FPropertyBagPropertyDesc;
+class UDataflow;
+class UEdGraph;
+class UDataflowEdNode;
+class UEdGraphPin;
 
 /**
 * Set to functions to modify a dataflow asset programmatically 
@@ -22,6 +27,31 @@ namespace UE::Dataflow
 
 	struct FEditAssetUtils
 	{
+		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+		//
+		// Nodes API
+		//
+		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+		/**
+		* Add a new node to the graph
+		* @param EdGraph	Main Graph or Subgraph to add the node to 
+		* @param Location	Location on the graph where to place the node 
+		* @param NodeName	Name to give to the node ( if the name is not unique a unique name will be created out of the parameter one) 
+		* @param TypeName	Name of the type of the node to add
+		* @param FromPin	Pin to connect automatically to the node
+		* @return the newly created EdGraphNode
+		*/
+		static UDataflowEdNode* AddNewNode(UEdGraph* EdGraph, const FVector2D& Location, const FName NodeName, const FName NodeTypeName, UEdGraphPin* FromPin);
+
+		/**
+		* Duplicate a node
+		* @param EdGraph			Main Graph or Subgraph to duplicate the node in 
+		* @param NodeToDuplicate	Node to duplicate
+		* @param Location			Location on the graph where to place the node 
+		* @return the newly created EdGraphNode
+		*/
+		static UDataflowEdNode* DuplicateNode(UEdGraph* EdGraph, TSharedPtr<FDataflowNode> NodeToDuplicate, const FVector2D& Location);
+
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		//
 		// Variables API
