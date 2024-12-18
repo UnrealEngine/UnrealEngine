@@ -17,6 +17,8 @@ public class IntelExtensionsFramework : ModuleRules
 			string LibrariesDir = ThirdPartyDir;
 
 			PublicDefinitions.Add("INTEL_EXTENSIONS=1");
+			PublicDefinitions.Add("INTEL_GPU_CRASH_DUMPS=1");
+			PublicDefinitions.Add("INTEL_BREADCRUMBS_USE_BREADCRUMB_PTRS=1");
 
 			PublicSystemIncludePaths.Add(IncludeDir);
 			PublicAdditionalLibraries.Add(Path.Combine(LibrariesDir, "igdext64.lib"));
@@ -24,6 +26,8 @@ public class IntelExtensionsFramework : ModuleRules
 		else
 		{
 			PublicDefinitions.Add("INTEL_EXTENSIONS=0");
+			PublicDefinitions.Add("INTEL_GPU_CRASH_DUMPS=0");
+			PublicDefinitions.Add("INTEL_BREADCRUMBS_USE_BREADCRUMB_PTRS=0");
 		}
 	}
 }

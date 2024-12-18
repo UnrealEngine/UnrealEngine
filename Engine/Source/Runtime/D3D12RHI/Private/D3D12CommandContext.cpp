@@ -168,6 +168,9 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 	#if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::D3D12::BeginBreadcrumb(AftermathHandle(), Breadcrumb);
 	#endif
+	#if INTEL_GPU_CRASH_DUMPS
+		UE::RHICore::Intel::GPUCrashDumps::D3D12::BeginBreadcrumb(GraphicsCommandList().Get(), Breadcrumb);
+	#endif
 	
 		const TCHAR* NameStr = nullptr;
 		FRHIBreadcrumb::FBuffer Buffer;
@@ -265,6 +268,9 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 
 	#if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::D3D12::EndBreadcrumb(AftermathHandle(), Breadcrumb);
+	#endif
+	#if INTEL_GPU_CRASH_DUMPS
+		UE::RHICore::Intel::GPUCrashDumps::D3D12::EndBreadcrumb(GraphicsCommandList().Get(), Breadcrumb);
 	#endif
 
 		FD3D12DiagnosticBuffer* DiagBuffer = Device->GetQueue(QueueType).DiagnosticBuffer.Get();

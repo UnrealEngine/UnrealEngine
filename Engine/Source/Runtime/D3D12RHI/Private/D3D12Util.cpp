@@ -914,6 +914,9 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 		});
 	}
 #endif
+#if INTEL_GPU_CRASH_DUMPS
+	UE::RHICore::Intel::GPUCrashDumps::OnGPUCrash();
+#endif
 
 #if PLATFORM_WINDOWS
 	ForEachDevice(nullptr, [&](FD3D12Device* Device)

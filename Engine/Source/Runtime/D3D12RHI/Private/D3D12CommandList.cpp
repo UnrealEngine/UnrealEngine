@@ -208,6 +208,10 @@ FD3D12CommandList::FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, F
 	Interfaces.AftermathHandle = UE::RHICore::Nvidia::Aftermath::D3D12::RegisterCommandList(Interfaces.CommandList);
 #endif
 
+#if INTEL_GPU_CRASH_DUMPS
+	Interfaces.IntelCommandListHandle = UE::RHICore::Intel::GPUCrashDumps::D3D12::RegisterCommandList( Interfaces.GraphicsCommandList );
+#endif
+
 #if NAME_OBJECTS
 	FString Name = FString::Printf(TEXT("FD3D12CommandList (GPU %d)"), Device->GetGPUIndex());
 	SetName(Interfaces.CommandList, Name.GetCharArray().GetData());

@@ -583,11 +583,16 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 	if (!bDeviceCreated)
 	{
 #if INTEL_EXTENSIONS
-		// Enable Intel App Discovery
 		if (IsRHIDeviceIntel() && UE::RHICore::AllowVendorDevice())
 		{
+			// Enable Intel App Discovery
 			EnableIntelAppDiscovery(GRHIDeviceId);
+
+#if INTEL_GPU_CRASH_DUMPS
+			UE::RHICore::Intel::GPUCrashDumps::InitializeBeforeDeviceCreation(GRHIDeviceId);
+#endif
 		}
+
 #endif
 
 		// Creating the Direct3D device.

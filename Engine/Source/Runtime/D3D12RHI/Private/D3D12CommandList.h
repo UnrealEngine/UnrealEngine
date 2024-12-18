@@ -181,6 +181,9 @@ private:
 #if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::D3D12::FCommandList AftermathHandle = nullptr;
 #endif
+#if INTEL_GPU_CRASH_DUMPS
+		uint64 IntelCommandListHandle = 0;
+#endif
 	} Interfaces;
 
 public:

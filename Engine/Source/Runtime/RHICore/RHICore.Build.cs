@@ -16,5 +16,6 @@ public class RHICore : ModuleRules
 		}
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "NVAftermath");
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "IntelExtensionsFramework");
 	}
 }

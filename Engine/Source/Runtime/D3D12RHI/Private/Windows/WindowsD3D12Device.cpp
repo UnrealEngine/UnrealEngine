@@ -227,41 +227,48 @@ static INTCExtensionAppInfo1 GetIntelApplicationInfo()
 
 INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExtensionInfo& INTCExtensionInfo)
 {
-	const INTCExtensionVersion AtomicsRequiredVersion = { 4, 8, 0 };
-
 	if (FAILED(INTC_LoadExtensionsLibrary(false)))
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Failed to load Intel Extensions Library"));
+		UE_LOG(LogD3D12RHI, Log, TEXT("Failed to load Intel Extensions Library!"));
+		return nullptr;
 	}
 
 	INTCExtensionVersion* SupportedExtensionsVersions = nullptr;
 	uint32_t SupportedExtensionsVersionCount = 0;
-	if (SUCCEEDED(INTC_D3D12_GetSupportedVersions(Device, nullptr, &SupportedExtensionsVersionCount)))
+	if( SUCCEEDED( INTC_D3D12_GetSupportedVersions( Device, nullptr, &SupportedExtensionsVersionCount ) ) )
 	{
-		SupportedExtensionsVersions = new INTCExtensionVersion[SupportedExtensionsVersionCount]{};
-	}
+		SupportedExtensionsVersions = new INTCExtensionVersion[ SupportedExtensionsVersionCount ]{};
 
-	if (SUCCEEDED(INTC_D3D12_GetSupportedVersions(Device, SupportedExtensionsVersions, &SupportedExtensionsVersionCount)) && SupportedExtensionsVersions != nullptr)
-	{
-		for (uint32_t i = 0; i < SupportedExtensionsVersionCount; i++)
+		if( SUCCEEDED( INTC_D3D12_GetSupportedVersions( Device, SupportedExtensionsVersions, &SupportedExtensionsVersionCount ) ) && SupportedExtensionsVersions != nullptr )
 		{
-			CA_SUPPRESS(6385);
-			if ((SupportedExtensionsVersions[i].HWFeatureLevel >= AtomicsRequiredVersion.HWFeatureLevel) &&
-				(SupportedExtensionsVersions[i].APIVersion >= AtomicsRequiredVersion.APIVersion) &&
-				(SupportedExtensionsVersions[i].Revision >= AtomicsRequiredVersion.Revision))
+			// We have the list of supported versions, now find the lowest common version that supports the required features	
+			for( uint32_t i = 0; i < SupportedExtensionsVersionCount; i++ )
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions loaded requested version: %u.%u.%u"),
-					SupportedExtensionsVersions[i].HWFeatureLevel,
-					SupportedExtensionsVersions[i].APIVersion,
-					SupportedExtensionsVersions[i].Revision);
-
-				INTCExtensionInfo.RequestedExtensionVersion = SupportedExtensionsVersions[i];
-				break;
+				CA_SUPPRESS( 6385 );
+				if( MatchIntelExtensionVersion( SupportedExtensionsVersions[ i ] ) )
+				{
+					INTCExtensionInfo.RequestedExtensionVersion = SupportedExtensionsVersions[ i ];
+				}
 			}
 		}
 	}
 
+	// No need for this table anymore
+	if (SupportedExtensionsVersions != nullptr)
+	{
+		delete[] SupportedExtensionsVersions;
+	}
+
+	// No version matched means we cannot use the Intel Extensions
+	if (INTCExtensionInfo.RequestedExtensionVersion.HWFeatureLevel == 0 &&
+		INTCExtensionInfo.RequestedExtensionVersion.APIVersion == 0 )
+	{
+		UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework not supported by driver. Please check if a driver update is available."));
+		return nullptr;
+	}
+
 	INTCExtensionContext* IntelExtensionContext = nullptr;
+	
 	// Fill in registration information for this workload (App name and Engine name)
 	INTCExtensionAppInfo1 AppInfo = GetIntelApplicationInfo();
 
@@ -269,7 +276,10 @@ INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExt
 
 	if (SUCCEEDED(hr))
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework enabled."));
+		UE_LOG( LogD3D12RHI, Log, TEXT( "Intel Extensions Framework enabled (version: %u.%u.%u)." ),
+			INTCExtensionInfo.RequestedExtensionVersion.HWFeatureLevel,
+			INTCExtensionInfo.RequestedExtensionVersion.APIVersion,
+			INTCExtensionInfo.RequestedExtensionVersion.Revision );
 	}
 	else
 	{
@@ -293,10 +303,6 @@ INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExt
 		}
 	}
 
-	if (SupportedExtensionsVersions != nullptr)
-	{
-		delete[] SupportedExtensionsVersions;
-	}
 
 	return IntelExtensionContext;
 }
@@ -1605,14 +1611,14 @@ void FD3D12DynamicRHI::Init()
 #if INTEL_EXTENSIONS
 	if (IsRHIDeviceIntel() && UE::RHICore::AllowVendorDevice())
 	{
-		// Create a new context to support extension methods INTC_*
-		if (GDX12INTCAtomicUInt64Emulation)
+		if( GDX12INTCAtomicUInt64Emulation )
 		{
 			bHasVendorSupportForAtomic64 = GDX12INTCAtomicUInt64Emulation;
-
-			INTCExtensionInfo INTCExtensionInfo{};
-			IntelExtensionContext = CreateIntelExtensionsContext(GetAdapter().GetD3DDevice(), INTCExtensionInfo);
 		}
+		
+		// Create a new Intel Extensions Device Extension Context to support DX12 extension calls
+		INTCExtensionInfo INTCExtensionInfo{};
+		IntelExtensionContext = CreateIntelExtensionsContext(GetAdapter().GetD3DDevice(), INTCExtensionInfo);
 
 		if (GRHISupportsMeshShadersTier0 || GRHISupportsMeshShadersTier1)
 		{
