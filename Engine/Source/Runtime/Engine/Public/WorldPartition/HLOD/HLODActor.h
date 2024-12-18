@@ -90,8 +90,18 @@ protected:
 	ENGINE_API virtual void PreRegisterAllComponents() override;
 	ENGINE_API virtual void BeginPlay() override;
 	ENGINE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	ENGINE_API virtual bool SupportsIncrementalPreRegisterComponents() const override;
-	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const override;
+	ENGINE_API virtual bool SupportsIncrementalPreRegisterComponents() const override
+	{
+		return false;
+	}
+	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const override
+	{
+		return false;
+	}
+	ENGINE_API virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const override
+	{
+		return false;
+	}
 	virtual bool IsRuntimeOnly() const override { return true; }
 #if WITH_EDITOR
 	ENGINE_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
@@ -151,15 +161,5 @@ private:
 	TObjectPtr<const UHLODLayer> SubActorsHLODLayer_DEPRECATED;
 #endif	
 };
-
-FORCEINLINE bool AWorldPartitionHLOD::SupportsIncrementalPreRegisterComponents() const
-{
-	return false;
-}
-
-FORCEINLINE bool AWorldPartitionHLOD::SupportsIncrementalPreUnregisterComponents() const
-{
-	return false;
-}
 
 DEFINE_ACTORDESC_TYPE(AWorldPartitionHLOD, FHLODActorDesc);

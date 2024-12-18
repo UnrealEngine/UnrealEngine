@@ -1511,10 +1511,16 @@ private:
 	ENGINE_API const IWorldPartitionCell* GetWorldPartitionRuntimeCell() const;
 
 	/** Whether actor supports incremental pre-register of components. */
-	ENGINE_API virtual bool SupportsIncrementalPreRegisterComponents() const;
+	ENGINE_API virtual bool SupportsIncrementalPreRegisterComponents() const
+	{
+		return true;
+	}
 
 	/** Whether actor supports incremental pre-unregister of components. */
-	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const;
+	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const
+	{
+		return true;
+	}
 
 	/** Incrementally pre-registers components associated with this actor (used during level streaming). */
 	ENGINE_API void IncrementalPreRegisterComponents();
@@ -4953,16 +4959,6 @@ FORCEINLINE_DEBUGGABLE bool AActor::IsNetMode(ENetMode Mode) const
 		return (InternalGetNetMode() == Mode);
 	}
 #endif
-}
-
-FORCEINLINE bool AActor::SupportsIncrementalPreRegisterComponents() const
-{
-	return true;
-}
-
-FORCEINLINE bool AActor::SupportsIncrementalPreUnregisterComponents() const
-{
-	return true;
 }
 
 #if WITH_EDITOR
