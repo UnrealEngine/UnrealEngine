@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Fonts/CompositeFont.h"
+#include "Fonts/FontCache.h"
 #include "SlateGlobals.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -258,7 +259,7 @@ const UObject* FFontData::GetFontFaceAsset() const
 
 FFontRasterizationSettings FFontData::GetFontRasterizationSettings() const
 {
-	if (FontFaceAsset)
+	if (FontFaceAsset && IsSlateSdfTextFeatureEnabled())
 	{
 		const IFontFaceInterface* FontFace = CastChecked<const IFontFaceInterface>(FontFaceAsset);
 		return FontFace->GetRasterizationSettings();

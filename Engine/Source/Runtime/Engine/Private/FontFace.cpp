@@ -308,7 +308,7 @@ FString UFontFace::GetCookedFilename() const
 void UFontFace::UpdateDeviceRasterizationSettings()
 {
 	DeviceRasterizationSettings = FFontRasterizationSettings();
-	if (bEnableDistanceFieldRendering && GetDefault<UUserInterfaceSettings>()->bEnableDistanceFieldFontRasterization && IsSlateSdfTextFeatureEnabled())
+	if (bEnableDistanceFieldRendering && GetDefault<UUserInterfaceSettings>()->bEnableDistanceFieldFontRasterization)
 	{
 		DeviceRasterizationSettings.Mode = GetDeviceFontFaceDistanceFieldRasterizationMode();
 		if (PlatformRasterizationModeOverrides.IsSet())

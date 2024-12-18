@@ -73,11 +73,33 @@ FAutoConsoleVariableRef CVarFlushFontCache(
 	TEXT("Flush the font cache."));
 #endif
 
-static TAutoConsoleVariable<bool> CVarSlateSdfTextEnable(TEXT("SlateSdfText.Enable"), true, TEXT("Enables MSDF-based text rendering in Slate"));
+static bool bSlateSdfTextEnable = true;
+
+void OnSlateSdfTextEnablementChanged(IConsoleVariable* Var);
+
+FAutoConsoleVariableRef CVarSlateSdfTextEnable(
+	TEXT("UI.SlateSDFText.Enable"),
+	bSlateSdfTextEnable,
+	TEXT("Enables signed distance field-based text rendering in Slate"),
+	FConsoleVariableDelegate::CreateStatic(OnSlateSdfTextEnablementChanged));
+
+
+FAutoConsoleVariableShadow ShadowCVarSlateSdfTextEnable(TEXT("SlateSdfText.Enable"), TEXT("UI.SlateSDFText.Enable"));
 
 bool IsSlateSdfTextFeatureEnabled()
 {
-	return CVarSlateSdfTextEnable.GetValueOnAnyThread();
+	return bSlateSdfTextEnable;
+}
+
+void OnSlateSdfTextEnablementChanged(IConsoleVariable*)
+{
+	if (FSlateApplicationBase::IsInitialized())
+	{
+		if (const FSlateRenderer* Renderer = FSlateApplicationBase::Get().GetRenderer())
+		{
+			Renderer->GetFontCache()->RequestFlushCache(TEXT("Value of UI.SlateSDFText.Enable changed."));
+		}
+	}
 }
 
 ETextShapingMethod GetDefaultTextShapingMethod()
