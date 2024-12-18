@@ -91,6 +91,37 @@ FRecordedStateTreeTransitionResult::FRecordedStateTreeTransitionResult(const FSt
 	SourceRootState = Transition.SourceRootState;
 }
 
+
+//----------------------------------------------------------------------//
+// FStateTreeExecutionState
+//----------------------------------------------------------------------//
+UE::StateTree::FActiveStatePath FStateTreeExecutionState::GetActiveStatePath() const
+{
+	int32 NewNum = 0;
+	for (const FStateTreeExecutionFrame& Frame : ActiveFrames)
+	{
+		NewNum += Frame.ActiveStates.Num();
+	}
+
+	if (NewNum == 0 || ActiveFrames[0].StateTree == nullptr)
+	{
+		return UE::StateTree::FActiveStatePath();
+	}
+
+	TArray<UE::StateTree::FActiveStatePath::FElement> Elements;
+	Elements.Reserve(NewNum);
+
+	for (const FStateTreeExecutionFrame& Frame : ActiveFrames)
+	{
+		for (int32 StateIndex = 0; StateIndex < Frame.ActiveStates.Num(); ++StateIndex)
+		{
+			Elements.Emplace(Frame.ActiveStates.States[StateIndex], Frame.ActiveStates.StateIds[StateIndex]);
+		}
+	}
+
+	return UE::StateTree::FActiveStatePath(ActiveFrames[0].StateTree, MoveTemp(Elements));
+}
+
 //----------------------------------------------------------------------//
 // FStateTreeExecutionFrame
 //----------------------------------------------------------------------//
@@ -166,6 +197,10 @@ float FStateTreeScheduledTick::GetTickRate() const
 	return NextDeltaTime;
 }
 
+
+//----------------------------------------------------------------------//
+// FStateTreeDelegateActiveListeners
+//----------------------------------------------------------------------//
 FStateTreeDelegateActiveListeners::FActiveListener::FActiveListener(FStateTreeDelegateListener InListener, FSimpleDelegate InDelegate, TNotNull<const UStateTree*> InFrameStateTree, FStateTreeStateHandle InFrameRootState, FStateTreeStateHandle InOwningState, FStateTreeIndex16 InOwningNodeIndex)
 	: FrameStateTree(InFrameStateTree)
 	, Delegate(MoveTemp(InDelegate))

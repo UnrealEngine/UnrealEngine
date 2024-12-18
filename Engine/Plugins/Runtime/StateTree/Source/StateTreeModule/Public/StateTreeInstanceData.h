@@ -272,6 +272,9 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 		return GlobalParameters.GetMutableValue();
 	}
 
+	/** @return a unique number used to make active frame id and active state id. */
+	uint32 GenerateUniqueId();
+
 	/** Note, called by FStateTreeInstanceData. */
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
@@ -313,6 +316,10 @@ protected:
 	/** Global parameters */
 	UPROPERTY(Transient)
 	FInstancedPropertyBag GlobalParameters;
+
+	/** Unique id.  */
+	UPROPERTY(Transient)
+	uint32 UniqueIdGenerator = 0;
 
 	/** Used to detect if we are using the instance data on multiple threads at the same time. */
 	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(AccessDetector)

@@ -328,6 +328,23 @@ void FStateTreeInstanceStorage::SetGlobalParameters(const FInstancedPropertyBag&
 	GlobalParameters = Parameters;
 }
 
+uint32 FStateTreeInstanceStorage::GenerateUniqueId()
+{
+	uint32 NewId = ++UniqueIdGenerator;
+	if (NewId == 0)
+	{
+#if WITH_STATETREE_TRACE && DO_ENSURE
+		ensureAlwaysMsgf(false, TEXT("The unique id overflow. Id:%d Serial:%d"), ExecutionState.InstanceDebugId.Id, ExecutionState.InstanceDebugId.SerialNumber);
+#elif WITH_STATETREE_TRACE
+	UE_LOG(LogStateTree, Error, TEXT("The unique id overflow. Id:%d Serial:%d"), ExecutionState.InstanceDebugId.Id, ExecutionState.InstanceDebugId.SerialNumber);
+#else
+	UE_LOG(LogStateTree, Error, TEXT("The unique id overflow."));
+#endif
+		NewId = ++UniqueIdGenerator;
+	}
+	return NewId;
+}
+
 void FStateTreeInstanceStorage::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddPropertyReferencesWithStructARO(TBaseStructure<FStateTreeInstanceStorage>::Get(), this);
