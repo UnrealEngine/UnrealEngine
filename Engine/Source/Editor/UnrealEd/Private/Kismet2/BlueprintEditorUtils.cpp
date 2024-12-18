@@ -852,6 +852,11 @@ UClass* FBlueprintEditorUtils::FindFirstNativeClass(UClass* Class)
 	return Class;
 }
 
+const UClass* FBlueprintEditorUtils::FindFirstNativeClass(const UClass* Class)
+{
+	return FindFirstNativeClass(const_cast<UClass*>(Class));
+}
+
 bool FBlueprintEditorUtils::IsNativeSignature(const UFunction* Fn)
 {
 	if(UClass* OwningClass = Fn->GetOwnerClass())

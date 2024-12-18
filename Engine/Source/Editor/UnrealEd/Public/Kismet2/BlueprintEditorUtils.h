@@ -685,6 +685,7 @@ public:
 
 	/** return find first native class in the hierarchy */
 	static UNREALED_API UClass* FindFirstNativeClass(UClass* Class);
+	static UNREALED_API const UClass* FindFirstNativeClass(const UClass* Class);
 
 	/** returns true if this blueprints signature (inc. visibility) was determined by UHT, rather than the blueprint compiler */
 	static UNREALED_API bool IsNativeSignature(const UFunction* Fn);
