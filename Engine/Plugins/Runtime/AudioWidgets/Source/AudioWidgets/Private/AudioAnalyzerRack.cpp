@@ -50,6 +50,8 @@ namespace AudioWidgets
 	{
 		if (TabManager.IsValid())
 		{
+			TabManager->UnregisterAllTabSpawners();
+			TabManager->SetOnPersistLayout(nullptr);
 			TabManager->CloseAllAreas();
 		}
 	}
@@ -83,6 +85,8 @@ namespace AudioWidgets
 	{
 		if (TabManager.IsValid())
 		{
+			TabManager->UnregisterAllTabSpawners();
+			TabManager->SetOnPersistLayout(nullptr);
 			TabManager->CloseAllAreas();
 		}
 
@@ -169,6 +173,7 @@ namespace AudioWidgets
 			{
 				if (TSharedPtr<FTabManager> PinnedTabManager = AnalyzerRackTabManager.Pin())
 				{
+					PinnedTabManager->SetOnPersistLayout(nullptr);
 					PinnedTabManager->CloseAllAreas();
 				}
 			}));
