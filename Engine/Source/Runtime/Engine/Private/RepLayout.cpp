@@ -601,8 +601,8 @@ static FORCEINLINE bool CompareObject(
 	// This saves us from having to add referenced objects during GC
 	FObjectPropertyBase* ObjProperty = CastFieldChecked<FObjectPropertyBase>(Cmd.Property);
 
-	UObject* ObjectA = ObjProperty->GetObjectPropertyValue(A);
-	UObject* ObjectB = ObjProperty->GetObjectPropertyValue(B);
+	TObjectPtr<UObject> ObjectA = ObjProperty->GetObjectPtrPropertyValue(A);
+	TObjectPtr<UObject> ObjectB = ObjProperty->GetObjectPtrPropertyValue(B);
 
 	return ObjectA == ObjectB;
 }
