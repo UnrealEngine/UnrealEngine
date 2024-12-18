@@ -166,12 +166,15 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			// Label text
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
+			.MinWidth(ToolBarStyle.ComboContentMinWidth)
+			.MaxWidth(ToolBarStyle.ComboContentMaxWidth)
 			.Padding(TAttribute<FMargin>::CreateLambda(
 				[Label, ToolBarStyle]() -> FMargin
 				{
 					return Label.Get().IsEmpty() ? FMargin(0) : ToolBarStyle.LabelPadding;
 				}
 			))
+			.HAlign(ToolBarStyle.ComboContentHorizontalAlignment)
 			.VAlign(VAlign_Center)	// Center the label text horizontally
 			[
 				SNew(STextBlock)

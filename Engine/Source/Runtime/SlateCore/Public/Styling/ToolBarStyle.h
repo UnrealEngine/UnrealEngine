@@ -162,6 +162,20 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	float ButtonContentFillWidth = 1.0f;
 	FToolBarStyle& SetButtonContentFillWidth(float InButtonContentFillWidth) { ButtonContentFillWidth = InButtonContentFillWidth; return *this; }
 
+	/** Min width that label text block slot in combo buttons should have. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	float ComboContentMinWidth;
+	FToolBarStyle& SetComboLabelMinWidth(float InComboContentMinWidth) { ComboContentMinWidth = InComboContentMinWidth; return *this; }
+	
+	/** Max width that label text block slot in combo buttons should have. 0 means no max. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	float ComboContentMaxWidth;
+	FToolBarStyle& SetComboLabelMaxWidth(float InComboContentMaxWidth) { ComboContentMaxWidth = InComboContentMaxWidth; return *this; }
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	TEnumAsByte<EHorizontalAlignment> ComboContentHorizontalAlignment;
+	FToolBarStyle& SetComboContentHorizontalAlignment(EHorizontalAlignment InAlignment) { ComboContentHorizontalAlignment = InAlignment; return *this; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FMargin IconPaddingWithVisibleLabel;
 	FToolBarStyle& SetIconPaddingWithVisibleLabel(const FMargin& InIconPaddingWithVisibleLabel) { IconPaddingWithVisibleLabel = InIconPaddingWithVisibleLabel; return *this; }

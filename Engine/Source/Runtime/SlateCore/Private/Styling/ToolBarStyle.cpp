@@ -33,6 +33,9 @@ FToolBarStyle::FToolBarStyle()
 	, WrapButtonIndex(-1)
 	, IconSize(16, 16)
 	, bShowLabels(true)
+	, ComboContentMinWidth(0)
+	, ComboContentMaxWidth(0)
+	, ComboContentHorizontalAlignment(HAlign_Fill)
 {}
 
 FToolBarStyle::FToolBarStyle(const FToolBarStyle&) = default;
