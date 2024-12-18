@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -39,8 +39,7 @@ public:
 	// @todo: store session
 	/** Connect using the clients URL. Set bCleanSession = false to resume previous session. */
 	virtual TFuture<EMQTTConnectReturnCode> Connect(bool bCleanSession = true) = 0;
-	
-	//virtual TCancellablePromise<bool> Connect();
+
 	virtual TFuture<void> Disconnect() = 0;
 
 	/** Return true if the entire operation was successful (depends on QoS) */

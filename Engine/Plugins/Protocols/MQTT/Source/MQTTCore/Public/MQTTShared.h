@@ -14,28 +14,6 @@ class IMQTTClient;
 struct FMQTTClientMessage;
 class ISocketSubsystem;
 
-template <typename ResultType>
-class TCancellablePromise
-	: public TPromise<ResultType>
-{
-public:
-	~TCancellablePromise();
-	
-	bool IsStateValid()
-	{
-		return this->GetState().IsValid();
-	}
-};
-
-template <typename ResultType>
-TCancellablePromise<ResultType>::~TCancellablePromise()
-{
-	if(!IsStateValid())
-	{
-		this->SetValue({});
-	}
-}
-
 UENUM(BlueprintType)
 enum class EMQTTScheme : uint8
 {
