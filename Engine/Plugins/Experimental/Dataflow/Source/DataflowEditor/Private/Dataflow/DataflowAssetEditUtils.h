@@ -13,8 +13,9 @@ struct FDataflowNode;
 struct FInstancedPropertyBag;
 struct FPropertyBagPropertyDesc;
 class UDataflow;
-class UEdGraph;
 class UDataflowEdNode;
+class UEdGraph;
+class UEdGraphNode;
 class UEdGraphPin;
 
 /**
@@ -46,11 +47,21 @@ namespace UE::Dataflow
 		/**
 		* Duplicate a node
 		* @param EdGraph			Main Graph or Subgraph to duplicate the node in 
-		* @param NodeToDuplicate	Node to duplicate
+		* @param NodeToDuplicate	List of nodes to duplicate
 		* @param Location			Location on the graph where to place the node 
 		* @return the newly created EdGraphNode
 		*/
-		static UDataflowEdNode* DuplicateNode(UEdGraph* EdGraph, TSharedPtr<FDataflowNode> NodeToDuplicate, const FVector2D& Location);
+		static void DuplicateNodes(UEdGraph* EdGraph, const TArray<UEdGraphNode*>& NodesToDuplicate, const FVector2D& Location, TArray<UEdGraphNode*>& OutDuplicatedNodes);
+
+		/**
+		* Copy a list of nodes and their connection to the clipboard
+		*/
+		static void CopyNodesToClipboard(const TArray<const UEdGraphNode*>& NodesToCopy, int32& OutNumCopiedNodes);
+
+		/**
+		* Attempt to paste nodes from the clipboard
+		*/
+		static void PasteNodesFromClipboard(UEdGraph* EdGraph, const FVector2D& Location, TArray<UEdGraphNode*>& OutPastedNodes);
 
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		//
