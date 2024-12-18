@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextRigVMAsset.h"
 #include "RigVMRuntimeDataRegistry.h"
@@ -63,6 +63,18 @@ void UAnimNextRigVMAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context
 		}
 	}
 #endif // WITH_EDITOR
+}
+
+void UAnimNextRigVMAsset::PreDuplicate(FObjectDuplicationParameters& DupParams)
+{
+	Super::PreDuplicate(DupParams);
+
+#if WITH_EDITORONLY_DATA
+	if (EditorData)
+	{
+		EditorData->PreDuplicate(DupParams);
+	}
+#endif
 }
 
 TArray<FRigVMExternalVariable> UAnimNextRigVMAsset::GetExternalVariablesImpl(bool bFallbackToBlueprint) const

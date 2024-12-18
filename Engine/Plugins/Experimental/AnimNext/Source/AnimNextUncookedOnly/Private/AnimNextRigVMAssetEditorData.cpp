@@ -213,7 +213,12 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 		BuildData->ClearInvalidReferences();
 	}
 
-	// delay compilation until the package has been loaded
+	// Mark this as being dirty so that we recompile when needed
+	bVMRecompilationRequired = true;
+
+	// Queue compilation once the package has been fully loaded
+	// This is necessary in case we have external packages that haven't post-loaded yet
+	// However, if we are duplicating the asset OnEndLoadPackage won't be called
 	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UAnimNextRigVMAssetEditorData::HandlePackageDone);
 }
 
@@ -244,11 +249,6 @@ void UAnimNextRigVMAssetEditorData::PostTransacted(const FTransactionObjectEvent
 	{
 		BroadcastModified(EAnimNextEditorDataNotifType::UndoRedo, this);
 	}
-}
-
-void UAnimNextRigVMAssetEditorData::PostDuplicate(EDuplicateMode::Type DuplicateMode)
-{
-	Initialize(/*bRecompileVM*/true);
 }
 
 void UAnimNextRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -41,7 +41,8 @@ protected:
 	// UObject interface
 	virtual void BeginDestroy() override;
 	virtual void PostLoad() override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override; 
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 
 public:
 	// Get public variable defaults property bag

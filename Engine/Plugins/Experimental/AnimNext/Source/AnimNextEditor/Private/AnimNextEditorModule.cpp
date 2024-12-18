@@ -805,6 +805,13 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 			if(EditorData)
 			{
+				// If we are dirty, make sure to reconstruct our nodes and recompile as needed
+				if (EditorData->bVMRecompilationRequired)
+				{
+					EditorData->ReconstructAllNodes();
+					EditorData->RecompileVMIfRequired();
+				}
+
 				EditorData->InteractionBracketFinished.RemoveAll(&InContext.WorkspaceEditor.Get());
 				EditorData->InteractionBracketFinished.AddSPLambda(&InContext.WorkspaceEditor.Get(), [WeakWorkspaceEditor](UAnimNextRigVMAssetEditorData* InEditorData)
 				{
