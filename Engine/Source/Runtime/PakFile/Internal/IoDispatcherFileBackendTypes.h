@@ -40,6 +40,27 @@ struct FFileIoStoreContainerFilePartition
 	std::atomic<int32> StartedReadRequestsCount = 0;
 };
 
+struct FFileIoStoreBlockSignatureTable
+{
+	TArray<FSHAHash> Hashes;
+
+	void AddRef()
+	{
+		++RefCount;
+	}
+
+	void Release()
+	{
+		if (--RefCount == 0)
+		{
+			delete this;
+		}
+	}
+
+private:
+	std::atomic<int64> RefCount = 0;
+};
+
 struct FFileIoStoreContainerFile
 {
 	FFileIoStoreContainerFile() = default;
@@ -52,12 +73,12 @@ struct FFileIoStoreContainerFile
 	uint64 PartitionSize = 0;
 	uint64 CompressionBlockSize = 0;
 	TArray<FName> CompressionMethods;
-	TConstArrayView<FIoStoreTocCompressedBlockEntry> CompressionBlocks;
+	TArray<FIoStoreTocCompressedBlockEntry> CompressionBlocks;
 	FString FilePath;
 	FGuid EncryptionKeyGuid;
 	FAES::FAESKey EncryptionKey;
 	EIoContainerFlags ContainerFlags;
-	TConstArrayView<FSHAHash> BlockSignatureTable;
+	TRefCountPtr<FFileIoStoreBlockSignatureTable> BlockSignatureTable;
 	TArray<FFileIoStoreContainerFilePartition> Partitions;
 	uint32 ContainerInstanceId = 0;
 
@@ -123,7 +144,7 @@ struct FFileIoStoreCompressedBlock
 	FFileIoStoreCompressionContext* CompressionContext = nullptr;
 	uint8* CompressedDataBuffer = nullptr;
 	FAES::FAESKey EncryptionKey;
-	TConstArrayView<FSHAHash> BlockSignatureTable;
+	TRefCountPtr<FFileIoStoreBlockSignatureTable> BlockSignatureTable;
 	const FSHAHash* SignatureHash = nullptr;
 	bool bFailed = false;
 	bool bCancelled = false;

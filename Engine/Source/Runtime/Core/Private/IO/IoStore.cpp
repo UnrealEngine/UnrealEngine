@@ -2,7 +2,6 @@
 
 #include "IO/IoStore.h"
 
-#include "Async/MappedFileHandle.h"
 #include "Containers/Map.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
@@ -159,7 +158,7 @@ public:
 
 	[[nodiscard]] FIoStatus Read(const TCHAR* TocFilePath, const TMap<FGuid, FAES::FAESKey>& DecryptionKeys)
 	{
-		FIoStatus TocStatus = FIoStoreTocResourceView::Read(TocFilePath, EIoStoreTocReadOptions::ReadAll, Toc, TocStorage);
+		FIoStatus TocStatus = FIoStoreTocResource::Read(TocFilePath, EIoStoreTocReadOptions::ReadAll, Toc);
 		if (!TocStatus.IsOk())
 		{
 			return TocStatus;
@@ -203,8 +202,12 @@ public:
 		return TocStatus;
 	}
 
+	FIoStoreTocResource& GetTocResource()
+	{
+		return Toc;
+	}
 
-	const FIoStoreTocResourceView& GetTocResource() const
+	const FIoStoreTocResource& GetTocResource() const
 	{
 		return Toc;
 	}
@@ -257,15 +260,14 @@ private:
 		IndexToFileName.Add(TocEntryIndex, FString(Filename));
 	}
 
-	FIoStoreTocResourceView Toc;
-	FIoStoreTocResourceStorage TocStorage;
+	FIoStoreTocResource Toc;
 	FIoDirectoryIndexReader DirectoryIndexReader;
 	FAES::FAESKey DecryptionKey;
 	TMap<FIoChunkId, int32> ChunkIdToIndex;
 	TMap<int32, FString> IndexToFileName;
 };
 
-FIoStoreTocChunkInfo FIoStoreTocResourceView::GetTocChunkInfo(int32 TocEntryIndex) const
+FIoStoreTocChunkInfo FIoStoreTocResource::GetTocChunkInfo(int32 TocEntryIndex) const
 {
 	const FIoStoreTocEntryMeta& Meta = ChunkMetas[TocEntryIndex];
 	const FIoOffsetAndLength& OffsetLength = ChunkOffsetLengths[TocEntryIndex];
@@ -409,7 +411,7 @@ public:
 			return TocStatus;
 		}
 
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 
 		IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 		ContainerFileAccessors.Reserve(TocResource.Header.PartitionCount);
@@ -465,7 +467,7 @@ public:
 
 	void EnumerateChunks(TFunction<bool(FIoStoreTocChunkInfo&&)>&& Callback) const
 	{
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 
 		for (int32 ChunkIndex = 0; ChunkIndex < TocResource.ChunkIds.Num(); ++ChunkIndex)
 		{
@@ -492,7 +494,7 @@ public:
 
 	TIoStatusOr<FIoStoreTocChunkInfo> GetChunkInfo(const uint32 TocEntryIndex) const
 	{
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 
 		if (TocEntryIndex < uint32(TocResource.ChunkIds.Num()))
 		{
@@ -532,7 +534,7 @@ public:
 		const uint64 RequestedOffset = Options.GetOffset();
 		const uint64 ResolvedOffset = OffsetAndLength->GetOffset() + RequestedOffset;
 		const uint64 ResolvedSize = RequestedOffset <= OffsetAndLength->GetLength() ? FMath::Min(Options.GetSize(), OffsetAndLength->GetLength() - RequestedOffset) : 0;
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 		const uint64 CompressionBlockSize = TocResource.Header.CompressionBlockSize;
 		const int32 FirstBlockIndex = int32(ResolvedOffset / CompressionBlockSize);
 		const int32 LastBlockIndex = int32((Align(ResolvedOffset + ResolvedSize, CompressionBlockSize) - 1) / CompressionBlockSize);
@@ -576,7 +578,7 @@ public:
 					{
 						uint8* CompressedSource = State->CompressedBuffer.GetData() + CompressedSourceOffset;
 						uint8* UncompressedDestination = State->UncompressedBuffer->Data() + UncompressedDestinationOffset;
-						const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+						const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 						const FIoStoreTocCompressedBlockEntry& CompressionBlock = TocResource.CompressionBlocks[BlockIndex];
 						const uint32 RawSize = Align(CompressionBlock.GetCompressedSize(), FAES::AESBlockSize);
 						const uint32 UncompressedSize = CompressionBlock.GetUncompressedSize();
@@ -671,7 +673,7 @@ public:
 			ResolvedSize = FMath::Min(Options.GetSize(), OffsetAndLength->GetLength() - RequestedOffset);
 		}
 
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 		const uint64 CompressionBlockSize = TocResource.Header.CompressionBlockSize;
 		FIoBuffer UncompressedBuffer(ResolvedSize);
 		if (ResolvedSize == 0)
@@ -817,7 +819,7 @@ public:
 		}
 
 		// Find what compressed blocks this read straddles.
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 		const uint64 CompressionBlockSize = TocResource.Header.CompressionBlockSize;
 		int32 FirstBlockIndex = int32(ResolvedOffset / CompressionBlockSize);
 		int32 LastBlockIndex = int32((Align(ResolvedOffset + ResolvedSize, CompressionBlockSize) - 1) / CompressionBlockSize);
@@ -898,7 +900,7 @@ public:
 
 	bool TocChunkContainsBlockIndex(const int32 TocEntryIndex, const int32 BlockIndex) const
 	{
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 		const FIoOffsetAndLength& OffsetLength = TocResource.ChunkOffsetLengths[TocEntryIndex];
 
 		const uint64 CompressionBlockSize = TocResource.Header.CompressionBlockSize;
@@ -927,7 +929,7 @@ public:
 		}
 
 		// Find what compressed blocks this chunk straddles.
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 		const uint64 CompressionBlockSize = TocResource.Header.CompressionBlockSize;
 		int32 FirstBlockIndex = int32(OffsetAndLength->GetOffset() / CompressionBlockSize);
 		int32 LastBlockIndex = int32((Align(OffsetAndLength->GetOffset() + OffsetAndLength->GetLength(), CompressionBlockSize) - 1) / CompressionBlockSize);
@@ -952,7 +954,7 @@ public:
 
 	void EnumerateCompressedBlocks(TFunction<bool(const FIoStoreTocCompressedBlockInfo&)>&& Callback) const
 	{
-		const FIoStoreTocResourceView& TocResource = TocReader.GetTocResource();
+		const FIoStoreTocResource& TocResource = TocReader.GetTocResource();
 
 		for (int32 BlockIndex = 0; BlockIndex < TocResource.CompressionBlocks.Num(); ++BlockIndex)
 		{
@@ -1101,180 +1103,21 @@ void FIoStoreReader::GetContainerFilePaths(TArray<FString>& OutPaths)
 	Impl->GetContainerFilePaths(OutPaths);
 }
 
-static TAutoConsoleVariable<bool> CVarIoStoreAllowMemoryMappedUtoc(
-	TEXT("IoStore.AllowMemoryMappedUtoc"),
-	true,
-	TEXT("Allow IoStore to memory map utoc containers instead of loading thier content as a whole into memory.")
-	);
-
-FIoStoreTocResourceStorage::FIoStoreTocResourceStorage(const TCHAR* TocFilePath)
-{
-	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-
-	// try memory mapping first
-	if (FPlatformProperties::SupportsMemoryMappedFiles() && CVarIoStoreAllowMemoryMappedUtoc.GetValueOnAnyThread())
-	{
-		FOpenMappedResult Result = Ipf.OpenMappedEx(TocFilePath, IPlatformFile::EOpenReadFlags::None);
-		if (Result.HasValue())
-		{
-			FMappedFile Mapped;
-			Mapped.MappedFile = Result.StealValue();
-			Data.Emplace<FMappedFile>(MoveTemp(Mapped));
-		}
-	}
-	// then try to open file directly and own all read blocks.
-	if (Data.IsType<FEmptyVariantState>())
-	{
-		FFileOpenResult Result = Ipf.OpenRead(TocFilePath, IPlatformFile::EOpenReadFlags::None);
-		if (Result.HasValue())
-		{
-			FReadBlocks Blocks;
-			Blocks.File = Result.StealValue();
-			Data.Emplace<FReadBlocks>(MoveTemp(Blocks));
-		}
-	}
-}
-
-uint64 FIoStoreTocResourceStorage::GetAllocatedSize() const
-{
-	auto Visitor = [](auto&& V) -> int64
-	{
-		using ValueType = std::decay_t<decltype(V)>;
-		if constexpr (std::is_same_v<ValueType, FReadBlocks>)
-		{
-			return V.Blocks.GetAllocatedSize();
-		}
-		else if constexpr (std::is_same_v<ValueType, FMappedFile>)
-		{
-			return sizeof(*V.MappedFile) + V.MappedRegions.GetAllocatedSize() + V.OwnedRegions.GetAllocatedSize();
-		}
-		else
-		{
-			return 0ll;
-		}
-	};
-	return sizeof(this) + Visit(Visitor, Data);
-}
-
-TConstArrayView<uint8> FIoStoreTocResourceStorage::ChopBytes(FReadBlocks& Blocks, int32 Size)
-{
-	if (Size <= 0)
-	{
-		return TConstArrayView<uint8>();
-	}
-	auto& Range = Blocks.Blocks.AddDefaulted_GetRef();
-	Range.SetNumUninitialized(Size);
-	if (Blocks.File->Read(Range.GetData(), Size))
-	{
-		return MakeConstArrayView(Range);
-	}
-	Blocks.Blocks.Pop();
-	Blocks.File->SeekFromEnd();
-	return TConstArrayView<uint8>();
-}
-
-TConstArrayView<uint8> FIoStoreTocResourceStorage::ChopBytes(FMappedFile& MappedFile, int32 Size)
-{
-	if (Size <= 0)
-	{
-		return TConstArrayView<uint8>();
-	}
-	TUniquePtr<IMappedFileRegion> Region(MappedFile.MappedFile->MapRegion(MappedFile.Cursor, Size));
-	const int32 ActualSize = static_cast<int32>(Region->GetMappedSize());
-	ensureAlways(ActualSize == Size);
-	// optimization for small regions
-	if (ActualSize < FPlatformMemory::GetConstants().OsAllocationGranularity)
-	{
-		auto& Range = MappedFile.OwnedRegions.Emplace_GetRef(Region->GetMappedPtr(), ActualSize);
-		Region.Reset(); // intentionally drop mapped Region to let the OS to unload the page
-		MappedFile.Cursor += ActualSize;
-		MappedFile.bLastReadBlockWasOwned = true;
-		return MakeConstArrayView(Range);
-	}
-	else
-	{
-		auto& Range = MappedFile.MappedRegions.Add_GetRef(MoveTemp(Region));
-		MappedFile.Cursor += ActualSize;
-		MappedFile.bLastReadBlockWasOwned = false;
-		return TConstArrayView<uint8>(Range->GetMappedPtr(), ActualSize);
-	}
-}
-
-void FIoStoreTocResourceStorage::ReleaseOwnershipOfLastBlock()
-{
-	auto Visitor = [](auto&& V)
-	{
-		using ValueType = std::decay_t<decltype(V)>;
-		auto NoShrink = EAllowShrinking::No;
-		if constexpr (std::is_same_v<ValueType, FReadBlocks>)
-		{
-			V.Blocks.Pop(NoShrink);
-		}
-		else if constexpr (std::is_same_v<ValueType, FMappedFile>)
-		{
-			if (V.bLastReadBlockWasOwned)
-			{
-				V.OwnedRegions.Pop(NoShrink);
-			}
-			else
-			{
-				V.MappedRegions.Pop(NoShrink);
-			}
-		}
-	};
-	Visit(Visitor, Data);
-}
-
-void FIoStoreTocResourceStorage::FinalizeRead()
-{
-	auto Visitor = [](auto&& V)
-	{
-		using ValueType = std::decay_t<decltype(V)>;
-		if constexpr (std::is_same_v<ValueType, FReadBlocks>)
-		{
-			V.File.Reset();
-		}
-	};
-	Visit(Visitor, Data);
-}
-
-FIoStoreTocResourceView FIoStoreTocResourceView::BuildViewFromResource(const FIoStoreTocResource& Resource)
-{
-	FIoStoreTocResourceView View;
-	View.Header = Resource.Header;
-	View.ChunkIds = MakeConstArrayView(Resource.ChunkIds);
-	View.ChunkOffsetLengths = MakeConstArrayView(Resource.ChunkOffsetLengths);
-	View.ChunkPerfectHashSeeds = MakeConstArrayView(Resource.ChunkPerfectHashSeeds);
-	View.ChunkIndicesWithoutPerfectHash = MakeConstArrayView(Resource.ChunkIndicesWithoutPerfectHash);
-	View.CompressionBlocks = MakeConstArrayView(Resource.CompressionBlocks);
-
-	View.CompressionMethods = Resource.CompressionMethods;
-	View.SignatureHash = Resource.SignatureHash;
-	View.ChunkBlockSignatures = MakeConstArrayView(Resource.ChunkBlockSignatures);
-	View.DirectoryIndexBuffer = MakeConstArrayView(Resource.DirectoryIndexBuffer);
-	View.ChunkMetas = Resource.ChunkMetas;
-
-	return View;
-}
-
-FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResourceView& OutTocResource, FIoStoreTocResourceStorage& OutTocStorage)
+FIoStatus FIoStoreTocResource::Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResource& OutTocResource)
 {
 	check(TocFilePath != nullptr);
 
-	FIoStoreTocResourceStorage TocStorage(TocFilePath);
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+	TUniquePtr<IFileHandle>	TocFileHandle(Ipf.OpenRead(TocFilePath, /* allowwrite */ false));
 
-	if (!TocStorage.IsLoaded())
+	if (!TocFileHandle)
 	{
 		return FIoStatusBuilder(EIoErrorCode::FileOpenFailed) << TEXT("Failed to open IoStore TOC file '") << TocFilePath << TEXT("'");
 	}
 
 	// Header
 	FIoStoreTocHeader& Header = OutTocResource.Header;
-	if (TArray<FIoStoreTocHeader> HeaderView = TocStorage.ChopArray<FIoStoreTocHeader>(1); !HeaderView.IsEmpty())
-	{
-		FPlatformMemory::Memcpy(&Header, HeaderView.GetData(), HeaderView.NumBytes());
-	}
-	else
+	if (!TocFileHandle->Read(reinterpret_cast<uint8*>(&Header), sizeof(FIoStoreTocHeader)))
 	{
 		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to read IoStore TOC file '") << TocFilePath << TEXT("'");
 	}
@@ -1304,11 +1147,38 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Too new TOC header version while reading '") << TocFilePath << TEXT("'");
 	}
 
+	const uint64 TotalTocSize = TocFileHandle->Size() - sizeof(FIoStoreTocHeader);
+	const uint64 TocMetaSize = Header.TocEntryCount * sizeof(FIoStoreTocEntryMeta);
+
+	const uint64 DefaultTocSize = TotalTocSize - (Header.DirectoryIndexSize + TocMetaSize);
+	uint64 TocSize = DefaultTocSize;
+
+	if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadTocMeta))
+	{
+		TocSize = TotalTocSize; // Meta data is at the end of the TOC file
+	}
+	else if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadDirectoryIndex))
+	{
+		TocSize = DefaultTocSize + Header.DirectoryIndexSize;
+	}
+
+	TUniquePtr<uint8[]> TocBuffer = MakeUnique<uint8[]>(TocSize);
+
+	if (TocSize != 0 && !TocFileHandle->Read(TocBuffer.Get(), TocSize))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc) << TEXT("Failed to read IoStore TOC file '") << TocFilePath << TEXT("'");
+	}
+
 	// Chunk IDs
-	OutTocResource.ChunkIds = TocStorage.ChopView<FIoChunkId>(Header.TocEntryCount);
+	const uint8* DataPtr = TocBuffer.Get();
+	const FIoChunkId* ChunkIds = reinterpret_cast<const FIoChunkId*>(DataPtr);
+	OutTocResource.ChunkIds = MakeArrayView<FIoChunkId const>(ChunkIds, Header.TocEntryCount);
+	DataPtr += Header.TocEntryCount * sizeof(FIoChunkId);
 
 	// Chunk offsets
-	OutTocResource.ChunkOffsetLengths = TocStorage.ChopView<FIoOffsetAndLength>(Header.TocEntryCount);
+	const FIoOffsetAndLength* ChunkOffsetLengths = reinterpret_cast<const FIoOffsetAndLength*>(DataPtr);
+	OutTocResource.ChunkOffsetLengths = MakeArrayView<FIoOffsetAndLength const>(ChunkOffsetLengths, Header.TocEntryCount);
+	DataPtr += Header.TocEntryCount * sizeof(FIoOffsetAndLength);
 
 	// Chunk perfect hash map
 	uint32 PerfectHashSeedsCount = 0;
@@ -1324,30 +1194,38 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 	}
 	if (PerfectHashSeedsCount)
 	{
-		OutTocResource.ChunkPerfectHashSeeds = TocStorage.ChopView<int32>(PerfectHashSeedsCount);
+		const int32* ChunkPerfectHashSeeds = reinterpret_cast<const int32*>(DataPtr);
+		OutTocResource.ChunkPerfectHashSeeds = MakeArrayView<int32 const>(ChunkPerfectHashSeeds, PerfectHashSeedsCount);
+		DataPtr += PerfectHashSeedsCount * sizeof(int32);
 	}
 	if (ChunksWithoutPerfectHashCount)
 	{
-		OutTocResource.ChunkIndicesWithoutPerfectHash = TocStorage.ChopView<int32>(ChunksWithoutPerfectHashCount);
+		const int32* ChunkIndicesWithoutPerfectHash = reinterpret_cast<const int32*>(DataPtr);
+		OutTocResource.ChunkIndicesWithoutPerfectHash = MakeArrayView<int32 const>(ChunkIndicesWithoutPerfectHash, ChunksWithoutPerfectHashCount);
+		DataPtr += ChunksWithoutPerfectHashCount * sizeof(int32);
 	}
 
 	// Compression blocks
-	OutTocResource.CompressionBlocks = TocStorage.ChopView<FIoStoreTocCompressedBlockEntry>(Header.TocCompressedBlockEntryCount);
+	const FIoStoreTocCompressedBlockEntry* CompressionBlocks = reinterpret_cast<const FIoStoreTocCompressedBlockEntry*>(DataPtr);
+	OutTocResource.CompressionBlocks = MakeArrayView<FIoStoreTocCompressedBlockEntry const>(CompressionBlocks, Header.TocCompressedBlockEntryCount);
+	DataPtr += Header.TocCompressedBlockEntryCount * sizeof(FIoStoreTocCompressedBlockEntry);
 
 	// Compression methods
+	OutTocResource.CompressionMethods.Reserve(Header.CompressionMethodNameCount + 1);
+	OutTocResource.CompressionMethods.Add(NAME_None);
+
+	const ANSICHAR* AnsiCompressionMethodNames = reinterpret_cast<const ANSICHAR*>(DataPtr);
+	for (uint32 CompressonNameIndex = 0; CompressonNameIndex < Header.CompressionMethodNameCount; CompressonNameIndex++)
 	{
-		OutTocResource.CompressionMethods.Reserve(Header.CompressionMethodNameCount + 1);
-		OutTocResource.CompressionMethods.Add(NAME_None);
-		TArray<ANSICHAR> AnsiCompressionMethodNamesBlock = TocStorage.ChopArray<ANSICHAR>(Header.CompressionMethodNameCount * Header.CompressionMethodNameLength);
-		const ANSICHAR* AnsiCompressionMethodNames = reinterpret_cast<const ANSICHAR*>(AnsiCompressionMethodNamesBlock.GetData());
-		for (uint32 CompressonNameIndex = 0; CompressonNameIndex < Header.CompressionMethodNameCount; CompressonNameIndex++)
-		{
-			const ANSICHAR* AnsiCompressionMethodName = AnsiCompressionMethodNames + CompressonNameIndex * Header.CompressionMethodNameLength;
-			OutTocResource.CompressionMethods.Add(FName(AnsiCompressionMethodName));
-		}
+		const ANSICHAR* AnsiCompressionMethodName = AnsiCompressionMethodNames + CompressonNameIndex * Header.CompressionMethodNameLength;
+		OutTocResource.CompressionMethods.Add(FName(AnsiCompressionMethodName));
 	}
+	DataPtr += Header.CompressionMethodNameCount * Header.CompressionMethodNameLength;
 
 	// Chunk block signatures
+	const uint8* SignatureBuffer = reinterpret_cast<const uint8*>(DataPtr);
+	const uint8* DirectoryIndexBuffer = SignatureBuffer;
+
 	const bool bIsSigned = EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Signed);
 	if (IsSigningEnabled() || bIsSigned)
 	{
@@ -1356,27 +1234,23 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 			return FIoStatus(EIoErrorCode::SignatureError, TEXT("Missing signature"));
 		}
 
-		const int32 HashSize = TocStorage.ChopArray<int32>(1)[0];
+		const int32* HashSize = reinterpret_cast<const int32*>(SignatureBuffer);
+		TArrayView<const uint8> TocSignature = MakeArrayView<const uint8>(reinterpret_cast<const uint8*>(HashSize + 1), *HashSize);
+		TArrayView<const uint8> BlockSignature = MakeArrayView<const uint8>(TocSignature.GetData() + *HashSize, *HashSize);
 
-		TArray<uint8> BothSignatures;
-		BothSignatures.Reserve(2 * HashSize);
-		BothSignatures.Append(TocStorage.ChopArray<uint8>(HashSize));
-		BothSignatures.Append(TocStorage.ChopArray<uint8>(HashSize));
+		TArrayView<const uint8> BothSignatures = MakeArrayView<const uint8>(TocSignature.GetData(), *HashSize * 2);
 		FSHA1::HashBuffer(BothSignatures.GetData(), BothSignatures.Num(), OutTocResource.SignatureHash.Hash);
 
-		TArrayView<uint8> TocSignature = MakeArrayView(BothSignatures.GetData(), HashSize);
-		TArrayView<uint8> BlockSignature = MakeArrayView(BothSignatures.GetData() + HashSize, HashSize);
+		TArrayView<const FSHAHash> ChunkBlockSignatures = MakeArrayView<const FSHAHash>(reinterpret_cast<const FSHAHash*>(BlockSignature.GetData() + *HashSize), Header.TocCompressedBlockEntryCount);
 
-		OutTocResource.ChunkBlockSignatures = TocStorage.ChopView<FSHAHash>(Header.TocCompressedBlockEntryCount);
+		// Adjust address to meta data
+		DirectoryIndexBuffer = reinterpret_cast<const uint8*>(ChunkBlockSignatures.GetData() + ChunkBlockSignatures.Num());
+
+		OutTocResource.ChunkBlockSignatures = ChunkBlockSignatures;
 
 		if (IsSigningEnabled())
 		{
-			FIoStatus SignatureStatus = ValidateContainerSignature(
-				GetPublicSigningKey(),
-				Header,
-				OutTocResource.ChunkBlockSignatures,
-				TocSignature,
-				BlockSignature);
+			FIoStatus SignatureStatus = ValidateContainerSignature(GetPublicSigningKey(), Header, OutTocResource.ChunkBlockSignatures, TocSignature, BlockSignature);
 			if (!SignatureStatus.IsOk())
 			{
 				return SignatureStatus;
@@ -1389,18 +1263,18 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		EnumHasAnyFlags(Header.ContainerFlags, EIoContainerFlags::Indexed) &&
 		Header.DirectoryIndexSize > 0)
 	{
-		OutTocResource.DirectoryIndexBuffer = TocStorage.ChopView<uint8>(Header.DirectoryIndexSize);
+		OutTocResource.DirectoryIndexBuffer = MakeArrayView<const uint8>(DirectoryIndexBuffer, Header.DirectoryIndexSize);
 	}
 
 	// Meta
 	if (EnumHasAnyFlags(ReadOptions, EIoStoreTocReadOptions::ReadTocMeta))
 	{
+		const uint8* TocMeta = (uint8*)DirectoryIndexBuffer + Header.DirectoryIndexSize;
+
 		if (Header.Version >= static_cast<uint8>(EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash))
 		{
-			// TODO adunchev: for now just chop into temp array and move ownership,
-			// but later maybe deprecate "Version < ReplaceIoChunkHashWithIoHash"
-			// and do a proper direct Chop into a view?
-			OutTocResource.ChunkMetas = TocStorage.ChopArray<FIoStoreTocEntryMeta>(Header.TocEntryCount);
+			const FIoStoreTocEntryMeta* ChunkMetas = reinterpret_cast<const FIoStoreTocEntryMeta*>(TocMeta);
+			OutTocResource.ChunkMetas = MakeArrayView<FIoStoreTocEntryMeta const>(ChunkMetas, Header.TocEntryCount);
 		}
 		else
 		{
@@ -1409,7 +1283,8 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 				uint8 ChunkHash[32];
 				FIoStoreTocEntryMetaFlags Flags;
 			};
-			TArray<FIoStoreTocEntryMetaOld> OldChunkMetas = TocStorage.ChopArray<FIoStoreTocEntryMetaOld>(Header.TocEntryCount);
+			const FIoStoreTocEntryMetaOld* ChunkMetas = reinterpret_cast<const FIoStoreTocEntryMetaOld*>(TocMeta);
+			TConstArrayView<FIoStoreTocEntryMetaOld> OldChunkMetas = MakeArrayView<FIoStoreTocEntryMetaOld const>(ChunkMetas, Header.TocEntryCount);
 			OutTocResource.ChunkMetas.Reserve(OldChunkMetas.Num());
 			for (const FIoStoreTocEntryMetaOld& OldChunkMeta : OldChunkMetas)
 			{
@@ -1426,49 +1301,7 @@ FIoStatus FIoStoreTocResourceView::Read(const TCHAR* TocFilePath, EIoStoreTocRea
 		Header.PartitionSize = MAX_uint64;
 	}
 
-	TocStorage.FinalizeRead();
-	OutTocStorage = MoveTemp(TocStorage);
-
 	return FIoStatus::Ok;
-}
-
-FIoStoreTocChunkInfo FIoStoreTocResource::GetTocChunkInfo(int32 TocEntryIndex) const
-{
-	FIoStoreTocResourceView View = FIoStoreTocResourceView::BuildViewFromResource(*this);
-	return View.GetTocChunkInfo(TocEntryIndex);
-}
-
-FIoStoreTocResource FIoStoreTocResource::BuildResourceFromMappedView(const FIoStoreTocResourceView& View)
-{
-	FIoStoreTocResource Resource;
-	Resource.Header = View.Header;
-	Resource.ChunkIds = View.ChunkIds;
-	Resource.ChunkOffsetLengths = View.ChunkOffsetLengths;
-	Resource.ChunkPerfectHashSeeds = View.ChunkPerfectHashSeeds;
-	Resource.ChunkIndicesWithoutPerfectHash = View.ChunkIndicesWithoutPerfectHash;
-	Resource.CompressionBlocks = View.CompressionBlocks;
-
-	Resource.CompressionMethods = View.CompressionMethods;
-	Resource.SignatureHash = View.SignatureHash;
-	Resource.ChunkBlockSignatures = View.ChunkBlockSignatures;
-	Resource.DirectoryIndexBuffer = View.DirectoryIndexBuffer;
-	Resource.ChunkMetas = View.ChunkMetas;
-
-	return Resource;
-}
-
-FIoStatus FIoStoreTocResource::Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResource& OutTocResource)
-{
-	FIoStoreTocResourceView View;
-	FIoStoreTocResourceStorage Storage;
-	FIoStatus Status = FIoStoreTocResourceView::Read(TocFilePath, ReadOptions, View, Storage);
-
-	if (Status.IsOk())
-	{
-		OutTocResource = BuildResourceFromMappedView(View);
-	}
-
-	return Status;
 }
 
 TIoStatusOr<uint64> FIoStoreTocResource::Write(

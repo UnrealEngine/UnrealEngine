@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "Async/MappedFileHandle.h"
 #include "Containers/Array.h"
-#include "Experimental/ConcurrentLinearAllocator.h"
 #include "HAL/Platform.h"
 #include "HAL/UnrealMemory.h"
 #include "IO/IoContainerId.h"
@@ -14,7 +12,6 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
 #include "Misc/SecureHash.h"
-#include "Misc/TVariant.h"
 #include "UObject/NameTypes.h"
 
 CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogIoStore, Log, All);
@@ -175,102 +172,6 @@ enum class EIoStoreTocReadOptions
 };
 ENUM_CLASS_FLAGS(EIoStoreTocReadOptions);
 
-
-struct FIoStoreTocResourceStorage
-{
-	FIoStoreTocResourceStorage() = default;
-	CORE_API explicit FIoStoreTocResourceStorage(const TCHAR* TocFilePath);
-
-	bool IsLoaded() const { return !Data.IsType<FEmptyVariantState>(); }
-	CORE_API uint64 GetAllocatedSize() const;
-
-	template<typename T>
-	TConstArrayView<T> ChopView(int32 Num)
-	{
-		const int32 RequestedSize = Num * static_cast<int32>(sizeof(T));
-		TConstArrayView<uint8> Bytes = ChopBytes(RequestedSize);
-		check(RequestedSize == Bytes.Num());
-		return TConstArrayView<T>(reinterpret_cast<const T*>(Bytes.GetData()), Num);
-	}
-
-	template<typename T>
-	TArray<T> ChopArray(int32 Num)
-	{
-		TArray<T> Result(ChopView<T>(Num));
-		if (!Result.IsEmpty())
-		{
-			ReleaseOwnershipOfLastBlock();
-		}
-		return Result;
-	}
-
-	CORE_API void FinalizeRead();
-
-private:
-	CORE_API void ReleaseOwnershipOfLastBlock();
-
-	struct FIOStoreAllocationTag
-	{
-		static constexpr uint32 BlockSize = 64 * 1024;
-		static constexpr bool AllowOversizedBlocks = true;
-		static constexpr bool RequiresAccurateSize = true;
-		static constexpr bool InlineBlockAllocation = false;
-		static constexpr const char* TagName = "IOStoreLinear";
-
-		using Allocator = TBlockAllocationLockFreeCache<BlockSize, FOsAllocator>;
-	};
-	using FDataAllocator = TConcurrentLinearArrayAllocator<FIOStoreAllocationTag>;
-	using FLocalAllocator = TInlineAllocator<10>;
-	struct FMappedFile
-	{
-		TUniquePtr<IMappedFileHandle> MappedFile;
-		TArray<TUniquePtr<IMappedFileRegion>, FLocalAllocator> MappedRegions;
-		TArray<TArray<uint8, FDataAllocator>, FLocalAllocator> OwnedRegions;
-		int32 Cursor = 0;
-		bool bLastReadBlockWasOwned = false;
-	};
-	struct FReadBlocks
-	{
-		TUniquePtr<IFileHandle> File;
-		TArray<TArray<uint8, FDataAllocator>, FLocalAllocator> Blocks;
-	};
-
-	static CORE_API TConstArrayView<uint8> ChopBytes(FMappedFile& File, int32 Size);
-	static CORE_API TConstArrayView<uint8> ChopBytes(FReadBlocks& File, int32 Size);
-
-	TConstArrayView<uint8> ChopBytes(FEmptyVariantState&, int32 Size)
-	{
-		return {};
-	}
-
-	TConstArrayView<uint8> ChopBytes(int32 Size)
-	{
-		return Visit([this, Size](auto&& Value) { return ChopBytes(Value, Size); }, Data);
-	}
-
-	TVariant<FEmptyVariantState, FMappedFile, FReadBlocks> Data;
-};
-
-struct FIoStoreTocResourceView
-{
-	FIoStoreTocHeader Header;
-	TConstArrayView<FIoChunkId> ChunkIds;
-	TConstArrayView<FIoOffsetAndLength> ChunkOffsetLengths;
-	TConstArrayView<int32> ChunkPerfectHashSeeds;
-	TConstArrayView<int32> ChunkIndicesWithoutPerfectHash;
-	TConstArrayView<FIoStoreTocCompressedBlockEntry> CompressionBlocks;
-
-	TArray<FName> CompressionMethods;
-	FSHAHash SignatureHash;
-	TConstArrayView<FSHAHash> ChunkBlockSignatures;
-	TConstArrayView<uint8> DirectoryIndexBuffer;
-	TArray<FIoStoreTocEntryMeta> ChunkMetas;
-
-	[[nodiscard]] CORE_API static FIoStoreTocResourceView BuildViewFromResource(const struct FIoStoreTocResource& Resource);
-	[[nodiscard]] CORE_API static FIoStatus Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResourceView& OutTocResource, FIoStoreTocResourceStorage& OutTocResourceStorage);
-	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
-};
-
 /**
  * Container TOC data.
  */
@@ -293,18 +194,18 @@ struct FIoStoreTocResource
 	TArray<FName> CompressionMethods;
 
 	FSHAHash SignatureHash;
-
+	
 	TArray<FSHAHash> ChunkBlockSignatures;
 
 	TArray<uint8> DirectoryIndexBuffer; 
-
+	
 	TArray<FIoStoreTocEntryMeta> ChunkMetas;
 
 	[[nodiscard]] CORE_API FIoStoreTocChunkInfo GetTocChunkInfo(int32 TocEntryIndex) const;
 
-	[[nodiscard]] CORE_API static FIoStoreTocResource BuildResourceFromMappedView(const FIoStoreTocResourceView& View);
 	[[nodiscard]] CORE_API static FIoStatus Read(const TCHAR* TocFilePath, EIoStoreTocReadOptions ReadOptions, FIoStoreTocResource& OutTocResource);
+
 	[[nodiscard]] CORE_API static TIoStatusOr<uint64> Write(const TCHAR* TocFilePath, FIoStoreTocResource& TocResource, uint32 CompressionBlockSize, uint64 MaxPartitionSize, const FIoContainerSettings& ContainerSettings);
 
-	[[nodiscard]] CORE_API static uint64 HashChunkIdWithSeed(int32 Seed, const FIoChunkId& ChunkId);
+	CORE_API static uint64 HashChunkIdWithSeed(int32 Seed, const FIoChunkId& ChunkId);
 };

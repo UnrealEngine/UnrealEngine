@@ -319,7 +319,7 @@ uint32 FIoDirectoryIndexWriter::AddFile(const FStringView& FileName, uint32 Dire
 class FIoDirectoryIndexReaderImpl
 {
 public:
-	FIoStatus Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey)
+	FIoStatus Initialize(TArray<uint8>& InBuffer, FAES::FAESKey InDecryptionKey)
 	{
 		if (InBuffer.Num() == 0)
 		{
@@ -328,16 +328,11 @@ public:
 
 		if (InDecryptionKey.IsValid())
 		{
-			TArray<uint8, TInlineAllocator<2048>> Bytes(InBuffer); // temp buffer for dencryption
-			FAES::DecryptData(Bytes.GetData(), Bytes.Num(), InDecryptionKey);
-			FMemoryReaderView Ar(MakeArrayView<const uint8>(Bytes.GetData(), Bytes.Num()));
-			Ar << DirectoryIndex;
+			FAES::DecryptData(InBuffer.GetData(), InBuffer.Num(), InDecryptionKey);
 		}
-		else
-		{
-			FMemoryReaderView Ar(MakeArrayView<const uint8>(InBuffer.GetData(), InBuffer.Num()));
-			Ar << DirectoryIndex;
-		}
+
+		FMemoryReaderView Ar(MakeArrayView<const uint8>(InBuffer.GetData(), InBuffer.Num()));
+		Ar << DirectoryIndex;
 
 		return FIoStatus::Ok;
 	}
@@ -471,7 +466,7 @@ FIoDirectoryIndexReader::~FIoDirectoryIndexReader()
 	delete Impl;
 }
 
-FIoStatus FIoDirectoryIndexReader::Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey)
+FIoStatus FIoDirectoryIndexReader::Initialize(TArray<uint8>& InBuffer, FAES::FAESKey InDecryptionKey)
 {
 	return Impl->Initialize(InBuffer, InDecryptionKey);
 }

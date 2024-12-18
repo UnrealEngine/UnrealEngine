@@ -726,7 +726,12 @@ FFileIoStoreReader::~FFileIoStoreReader()
 
 uint64 FFileIoStoreReader::GetTocAllocatedSize() const
 {
-	return DataContainer.GetAllocatedSize() + TocImperfectHashMapFallback.GetAllocatedSize();
+	return TocImperfectHashMapFallback.GetAllocatedSize() +
+		PerfectHashMap.TocOffsetAndLengths.GetAllocatedSize() +
+		PerfectHashMap.TocChunkIds.GetAllocatedSize() +
+		PerfectHashMap.TocChunkHashSeeds.GetAllocatedSize() +
+		ContainerFile.CompressionBlocks.GetAllocatedSize() +
+		(ContainerFile.BlockSignatureTable.IsValid() ? ContainerFile.BlockSignatureTable->Hashes.GetAllocatedSize() : 0);
 }
 
 FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrder)
@@ -745,9 +750,9 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 
 	UE_LOG(LogIoDispatcher, Display, TEXT("Reading toc: %s"), InTocFilePath);
 
-	FIoStoreTocResourceView TocResource;
-	FIoStoreTocResourceStorage TocStorage;
-	FIoStatus Status = FIoStoreTocResourceView::Read(InTocFilePath, EIoStoreTocReadOptions::Default, TocResource, TocStorage);
+	TUniquePtr<FIoStoreTocResource> TocResourcePtr = MakeUnique<FIoStoreTocResource>();
+	FIoStoreTocResource& TocResource = *TocResourcePtr;
+	FIoStatus Status = FIoStoreTocResource::Read(InTocFilePath, EIoStoreTocReadOptions::Default, TocResource);
 	if (!Status.IsOk())
 	{
 		return Status;
@@ -800,16 +805,15 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 	ContainerFile.CompressionBlocks		= MoveTemp(TocResource.CompressionBlocks);
 	ContainerFile.ContainerFlags		= TocResource.Header.ContainerFlags;
 	ContainerFile.EncryptionKeyGuid		= TocResource.Header.EncryptionKeyGuid;
-	ContainerFile.BlockSignatureTable	= MoveTemp(TocResource.ChunkBlockSignatures);
+	ContainerFile.BlockSignatureTable	= new FFileIoStoreBlockSignatureTable();
+	ContainerFile.BlockSignatureTable->Hashes = MoveTemp(TocResource.ChunkBlockSignatures);
 	ContainerFile.ContainerInstanceId	= ++GlobalContainerInstanceId;
 
 	Stats.OnTocMounted(GetTocAllocatedSize());
 
 	UE_LOG(LogIoDispatcher, Display, TEXT("Toc loaded : %s, Id=%s, Order=%d, EntryCount=%u, SignatureHash=%s"),
 		InTocFilePath, *LexToString(TocResource.Header.ContainerId), InOrder, TocResource.Header.TocEntryCount, *TocResource.SignatureHash.ToString());
-
-	// Hold onto the handle and mapped regions
-	DataContainer = MoveTemp(TocStorage);
+	
 	ContainerId = TocResource.Header.ContainerId;
 	Order = InOrder;
 	return FIoStatus::Ok;
@@ -829,10 +833,11 @@ FIoStatus FFileIoStoreReader::Close()
 
 	Stats.OnTocUnmounted(GetTocAllocatedSize());
 
-	PerfectHashMap = FFileIoStoreReader::FPerfectHashMap();
+	PerfectHashMap.TocChunkHashSeeds.Empty();
+	PerfectHashMap.TocChunkIds.Empty();
+	PerfectHashMap.TocOffsetAndLengths.Empty();
 	TocImperfectHashMapFallback.Empty();
 	ContainerFile = FFileIoStoreContainerFile();
-	DataContainer = FIoStoreTocResourceStorage();
 	ContainerId = FIoContainerId();
 	Order = INDEX_NONE;
 	bClosed = true;
@@ -994,7 +999,7 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader() const
 			const uint64 BlockSize = Align(CompressionBlockEntry->GetCompressedSize(), FAES::AESBlockSize);
 			if (bSigned)
 			{
-				const FSHAHash& SignatureHash = ContainerFile.BlockSignatureTable[CompressedBlockIndex];
+				const FSHAHash& SignatureHash = ContainerFile.BlockSignatureTable->Hashes[CompressedBlockIndex];
 				FSHAHash BlockHash;
 				FSHA1::HashBuffer(BlockData, BlockSize, BlockHash.Hash);
 				if (SignatureHash != BlockHash)
@@ -2116,9 +2121,9 @@ void FFileIoStore::ReadBlocks(FFileIoStoreResolvedRequest& ResolvedRequest)
 			CompressedBlock->CompressionMethod = ContainerFile->CompressionMethods[CompressionBlockEntry.GetCompressionMethodIndex()];
 			if (EnumHasAnyFlags(ContainerFile->ContainerFlags, EIoContainerFlags::Signed))
 			{
-				check(!ContainerFile->BlockSignatureTable.IsEmpty());
+				check(ContainerFile->BlockSignatureTable);
 				CompressedBlock->BlockSignatureTable = ContainerFile->BlockSignatureTable;
-				CompressedBlock->SignatureHash = &ContainerFile->BlockSignatureTable[CompressedBlockIndex];
+				CompressedBlock->SignatureHash = &ContainerFile->BlockSignatureTable->Hashes[CompressedBlockIndex];
 			}
 			CompressedBlock->RawSize = Align(CompressionBlockEntry.GetCompressedSize(), FAES::AESBlockSize); // The raw blocks size is always aligned to AES blocks size;
 

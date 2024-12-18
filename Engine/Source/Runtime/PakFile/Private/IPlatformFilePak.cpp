@@ -100,9 +100,8 @@ static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 	UE_LOG(LogPakFile, Display, TEXT("Checking container file \"%s\"..."), InContainerPath);
 	double StartTime = FPlatformTime::Seconds();
 
-	FIoStoreTocResourceView TocResource;
-	FIoStoreTocResourceStorage TocResourceStorage;
-	FIoStatus Status = FIoStoreTocResourceView::Read(InContainerPath, EIoStoreTocReadOptions::Default, TocResource, TocResourceStorage);
+	FIoStoreTocResource TocResource;
+	FIoStatus Status = FIoStoreTocResource::Read(InContainerPath, EIoStoreTocReadOptions::Default, TocResource);
 	if (!Status.IsOk())
 	{
 		UE_LOG(LogPakFile, Error, TEXT("Failed reading toc file \"%s\"."), InContainerPath);

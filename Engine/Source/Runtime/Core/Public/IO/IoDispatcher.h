@@ -455,7 +455,7 @@ class FIoDirectoryIndexReader
 public:
 	CORE_API FIoDirectoryIndexReader();
 	CORE_API ~FIoDirectoryIndexReader();
-	CORE_API FIoStatus Initialize(TConstArrayView<uint8> InBuffer, FAES::FAESKey InDecryptionKey);
+	CORE_API FIoStatus Initialize(TArray<uint8>& InBuffer, FAES::FAESKey InDecryptionKey);
 
 	CORE_API const FString& GetMountPoint() const;
 	CORE_API FIoDirectoryIndexHandle GetChildDirectory(FIoDirectoryIndexHandle Directory) const;
