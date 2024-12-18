@@ -26,6 +26,10 @@ public:
 	virtual TSharedPtr<ITweenFunction> GetFunction(int32 InIndex) const = 0;
 	/** @return The number of functions contained. */
 	virtual int32 NumFunctions() const = 0;
+	/** @return The index of InFunction if found and INDEX_NONE if not. */
+	TWEENINGUTILSEDITOR_API int32 IndexOf(const TSharedRef<ITweenFunction>& InFunction) const;
+	/** @return Whether InIndex is a valid argument for GetFunction. */
+	bool IsValidIndex(int32 InIndex) const { return InIndex >= 0 && InIndex < NumFunctions(); }
 
 	/** @return The command that is used to select the function */
 	virtual TSharedPtr<FUICommandInfo> GetCommandForFunction(const TSharedRef<ITweenFunction>& InFunction) const = 0;

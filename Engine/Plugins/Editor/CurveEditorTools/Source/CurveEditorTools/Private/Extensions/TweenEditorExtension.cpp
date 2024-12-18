@@ -19,7 +19,7 @@ FTweenEditorExtension::FTweenEditorExtension(TWeakPtr<FCurveEditor> InCurveEdito
 
 void FTweenEditorExtension::BindCommands(TSharedRef<FUICommandList> InCommandList)
 {
-	GetOrCreateToolbarController(InCommandList);
+	InitControllers(InCommandList);
 }
 
 TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRef<FUICommandList>& InCommandList)
@@ -30,35 +30,44 @@ TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRe
 		[this, WeakCommandList = InCommandList.ToWeakPtr()](FToolBarBuilder& ToolbarBuilder)
 		{
 			const TSharedPtr<FUICommandList> CommandListPin = WeakCommandList.Pin();
-			if (ensure(CommandListPin) && GetOrCreateToolbarController(CommandListPin.ToSharedRef()))
+			if (ensure(CommandListPin) && InitControllers(CommandListPin.ToSharedRef()))
 			{
 				ToolbarBuilder.BeginSection("Tween");
-				ToolbarController->AddToToolbar(ToolbarBuilder);
+				TweenControllers->ToolbarController.AddToToolbar(ToolbarBuilder);
 				ToolbarBuilder.EndSection();
 			}
 		}));
 	
 	return Extender;
 }
+	
+FTweenEditorExtension::FTweenControllers::FTweenControllers(
+	const TSharedRef<TweeningUtilsEditor::FFunctionBasedTweenModel>& InTweenModel,
+	const TSharedRef<FUICommandList>& InCommandList,
+	const TSharedRef<TweeningUtilsEditor::ITweenFunctionContainer>& InTweenFunctions
+	)
+	: ToolbarController(InTweenModel, InCommandList, InTweenFunctions)
+	, CycleFunctionController(InTweenModel, InTweenFunctions, InCommandList)
+	, MouseSlidingController(InTweenModel, InCommandList)
+{}
 
-TSharedPtr<TweeningUtilsEditor::FTweenToolbarController> FTweenEditorExtension::GetOrCreateToolbarController(TSharedRef<FUICommandList> InCommandList)
+bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommandList)
 {
-	if (ToolbarController)
+	if (TweenControllers)
 	{
-		return ToolbarController;
+		return true;
 	}
 
 	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin(); ensure(CurveEditorPin))
 	{
 		using namespace TweeningUtilsEditor;
-		
 		const TSharedRef<TTransactionalTweenModelProxy<FCurveTweenModel>> TweenModel = MakeShared<TTransactionalTweenModelProxy<FCurveTweenModel>>(
 			WeakCurveEditor,
 			BlendFunctionContainer->GetFunction(0).ToSharedRef()
 			);
-		ToolbarController = MakeShared<FTweenToolbarController>(TweenModel, InCommandList, BlendFunctionContainer);
+		TweenControllers.Emplace(TweenModel, InCommandList, BlendFunctionContainer);
+		return true;
 	}
-	
-	return ToolbarController;
+	return false;
 }
 }

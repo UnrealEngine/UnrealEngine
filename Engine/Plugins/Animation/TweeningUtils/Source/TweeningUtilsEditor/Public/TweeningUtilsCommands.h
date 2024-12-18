@@ -18,6 +18,9 @@ public:
 	TSharedPtr<FUICommandInfo> SetTweenSmoothRough;
 	TSharedPtr<FUICommandInfo> ToggleOvershootMode;
 
+	TSharedPtr<FUICommandInfo> DragAnimSliderTool;
+	TSharedPtr<FUICommandInfo> ChangeAnimSliderTool;
+
 	FTweeningUtilsCommands();
 
 	//~ Begin TCommands Interface

@@ -1,0 +1,47 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MouseSlidingController.h"
+#include "Templates/SharedPointer.h"
+
+class FUICommandInfo;
+class FUICommandList;
+
+namespace UE::TweeningUtilsEditor
+{
+class FTweenModel;
+
+/** Specialization that sends blend values to a tween model based on how far the mouse is moved. */
+class TWEENINGUTILSEDITOR_API FTweenMouseSlidingController : public FMouseSlidingController
+{
+public:
+	
+	/**
+	 * Version that allows you to specify every detail
+	 * @param InMaxSlideWidthAttr The total size of the "invisible" slider. The mouse can be moved left and right InMaxSlideWidthAttr.Get / 2.0 before being clamped.
+	 * @param InModel The tween model that the sliding will update.
+	 * @param InCommandList The command list to bind / unbind the command with.
+	 * @param InDragSliderCommand The command that triggers detection of mouse movement.
+	 */
+	explicit FTweenMouseSlidingController(
+		TAttribute<float> InMaxSlideWidthAttr,
+		const TSharedRef<FTweenModel>& InModel,
+		const TSharedRef<FUICommandList>& InCommandList,
+		TSharedPtr<FUICommandInfo> InDragSliderCommand
+		);
+	/**
+	 * Version that defaults to using the commands from FTweeningUtilsCommands.
+	 * The slider width is based on the size of the slider in the toolbar(= value from FTweeningUtilsStyle).
+	 */
+	explicit FTweenMouseSlidingController(
+		const TSharedRef<FTweenModel>& InModel,
+		const TSharedRef<FUICommandList>& InCommandList
+	);
+
+private:
+	
+	/** Does the actual blending. */
+	const TSharedRef<FTweenModel>& TweenModel;
+};
+}
