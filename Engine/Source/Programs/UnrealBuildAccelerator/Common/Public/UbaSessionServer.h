@@ -171,7 +171,7 @@ namespace uba
 		ReaderWriterLock m_customCasKeysLock;
 		UnorderedMap<StringKey, CustomCasKey> m_customCasKeys;
 
-		HashMap<StringKey, CasKey, true> m_nameToHashLookup;
+		UnorderedMap<StringKey, CasKey> m_nameToHashLookup;
 		ReaderWriterLock m_nameToHashLookupLock;
 		Atomic<bool> m_nameToHashInitialized;
 
