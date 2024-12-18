@@ -315,19 +315,6 @@ const bool FAdvancedPreviewScene::HandleViewportInput(FViewport* InViewport, FIn
 	return bResult;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-const bool FAdvancedPreviewScene::HandleViewportInput(FViewport* InViewport, int32 ControllerId, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad)
-{
-	return HandleViewportInput(InViewport, FInputDeviceId::CreateFromInternalId(ControllerId), Key, Delta, DeltaTime, NumSamples, bGamepad);
-}
-
-const bool FAdvancedPreviewScene::HandleInputKey(FViewport* InViewport, int32 ControllerId, FKey Key, EInputEvent Event, float AmountDepressed, bool Gamepad)
-{
-	FInputKeyEventArgs Args(InViewport, ControllerId, Key, Event, AmountDepressed, false);
-	return HandleInputKey(Args);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 const bool FAdvancedPreviewScene::HandleInputKey(const FInputKeyEventArgs& EventArgs)
 {
 	if (EventArgs.Event == IE_Pressed)
