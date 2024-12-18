@@ -144,6 +144,8 @@ bool FDatasmithMeshExporterImpl::WriteMeshFile(const FDatasmithMeshExporterOptio
 		return false;
 	}
 
+	int32 LegacyMeshCount = 0;
+	*Archive << LegacyMeshCount; // the legacy importer expect a mesh count on the first bytes. Just in case a new file would end up parsed by the legacy code...
 	OutHash = Pack.Serialize(*Archive);
 
 	return !Archive->IsError();

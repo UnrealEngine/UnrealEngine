@@ -168,9 +168,6 @@ FMD5Hash FDatasmithPackedMeshes::Serialize(FArchive& Ar, bool bCompressed)
 	// | CustomVersions  | v0 | internal structures use them, we have to pass them along
 	// | Mesh buffer     | v0 | may be compressed, the actual payload
 
-	int32 AntiLegacy = 0;
-	Ar << AntiLegacy;
-
 	const TCHAR* StaticGuard = TEXT("FDatasmithPackedMeshes");
 	FString Guard = Ar.IsLoading() ? TEXT("") : StaticGuard;
 	Ar << Guard;
@@ -360,7 +357,6 @@ FDatasmithPackedMeshes GetDatasmithMeshFromFile(const FString& MeshPath)
 	}
 	else
 	{
-		Archive->Seek(0);
 		Result.Serialize(*Archive);
 
 		if (Archive->IsError())
