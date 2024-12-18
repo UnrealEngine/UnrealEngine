@@ -36,10 +36,15 @@ public:
 	virtual float GetCurrentTempo() override;
 	virtual double GetCurrentPositionSeconds() override;
 
+
+	// vvv BEGIN  IMusicEnvironmentClockSource Implementation vvv
 	virtual FMusicalTime GetMusicalTime() const override;
+	virtual int32 GetAbsoluteTickPosition() const override;
 	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
+	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const override;
 	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const override;
 	virtual bool CanAuditionInEditor() const override { return true; }
+	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 
 	virtual void BeginDestroy() override;
 	

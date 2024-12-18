@@ -177,6 +177,17 @@ FFrameTime UFrameBasedMusicMap::GetFrameTime(double FractionalBar) const
 	return GetFrameTime(Bar, Beat);	
 }
 
+FFrameTime UFrameBasedMusicMap::GetFrameTime(int32 AtTick) const
+{
+	if (IsEmpty())
+	{
+		return FFrameTime();
+	}
+
+	FMusicalTime MusicalTime = GetMusicalTime(AtTick);
+	return GetFrameTime(MusicalTime);
+}
+
 double UFrameBasedMusicMap::GetSeconds(const FMusicalTime& MusicalTime) const
 {
 	if (IsEmpty())

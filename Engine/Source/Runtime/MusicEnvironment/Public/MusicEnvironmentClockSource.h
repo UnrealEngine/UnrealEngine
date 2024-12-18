@@ -25,8 +25,9 @@ class MUSICENVIRONMENT_API IMusicEnvironmentClockSource
 
 public:
 	virtual FMusicalTime GetMusicalTime() const = 0;
-	//virtual FMusicalTime GetBarOneBeatOneMusicalTime() const = 0; // returns bar 0 beat 0 But ticks per beat and ticks per bar are the initial tempo!
+	virtual int32 GetAbsoluteTickPosition() const = 0;
 	virtual FMusicalTime GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const = 0;
+	virtual int32 GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& SourceOffset) const = 0;
 	virtual FMusicalTime Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction = UFrameBasedMusicMap::EQuantizeDirection::Nearest) const = 0;
 	virtual bool CanAuditionInEditor() const = 0;
 };

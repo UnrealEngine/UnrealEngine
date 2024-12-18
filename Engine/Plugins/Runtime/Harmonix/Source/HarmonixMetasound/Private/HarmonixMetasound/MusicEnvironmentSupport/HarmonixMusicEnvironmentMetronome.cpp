@@ -106,6 +106,15 @@ FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTime() const
 	return MusicalTime;
 }
 
+int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPosition() const
+{
+	if (MusicClockComponent)
+	{
+		return MusicClockComponent->GetAbsoluteTickPosition();
+	}
+	return 0;
+}
+
 FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTimeWithSourceSpaceOffset(const FMusicalTime& Offset) const
 {
 	FMusicalTime MusicalTime;
@@ -114,6 +123,15 @@ FMusicalTime UHarmonixMusicEnvironmentMetronome::GetMusicalTimeWithSourceSpaceOf
 		return MusicClockComponent->GetMusicalTimeWithSourceSpaceOffset(Offset);
 	}
 	return MusicalTime;
+}
+
+int32 UHarmonixMusicEnvironmentMetronome::GetAbsoluteTickPositionWithSourceSpaceOffset(const FMusicalTime& Offset) const
+{
+	if (MusicClockComponent)
+	{
+		return MusicClockComponent->GetAbsoluteTickPositionWithSourceSpaceOffset(Offset);
+	}
+	return 0;
 }
 
 FMusicalTime UHarmonixMusicEnvironmentMetronome::Quantize(const FMusicalTime& MusicalTime, int32 QuantizationInterval, UFrameBasedMusicMap::EQuantizeDirection Direction) const

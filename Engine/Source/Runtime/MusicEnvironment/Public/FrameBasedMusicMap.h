@@ -316,6 +316,8 @@ public:
 	FFrameTime GetFrameTime(const FMusicalTime& MusicalTime) const;
 	FFrameTime GetFrameTime(int32 AtBar, float AtBeat) const;
 	FFrameTime GetFrameTime(double FractionalBar) const;
+	FFrameTime GetFrameTime(int32 AtTick) const;
+
 	double GetSeconds(const FMusicalTime& MusicalTime) const;
 	double GetSeconds(int32 AtBar, float AtBeat = 0.0f) const;
 
