@@ -1161,7 +1161,7 @@ static bool ShutDownZenServerProcessLockingDataDir(const FString& DataPath, doub
 			return true;
 		}
 		uint32_t Pid = 0;
-		if (!ZenServerState::FindRunningProcessId(*GetServiceExecutableName(), &Pid))
+		if (!ZenServerState::FindRunningProcessId(LockFileState.ExecutablePath.IsEmpty() ? *GetServiceExecutableName() : *LockFileState.ExecutablePath, &Pid))
 		{
 			if (!ZenLockFileData::IsLockFileLocked(*LockFilePath, true))
 			{

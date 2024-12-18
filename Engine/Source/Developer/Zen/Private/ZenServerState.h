@@ -93,10 +93,11 @@ private:
 struct ZenLockFileData
 {
 	uint32 ProcessId = 0;
-	FString DataDir;
-	uint16 EffectivePort = 0;
 	FCbObjectId SessionId;
+	uint16 EffectivePort = 0;
 	bool IsReady = false;
+	FString DataDir;
+	FString ExecutablePath;
 	bool IsValid = false;
 
 	static bool IsLockFileLocked(const TCHAR* FileName, bool bAttemptCleanUp = false);
