@@ -68,6 +68,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked Sim Material"))
 	TObjectPtr <class UMaterialInstance> BakedSimMaterial;
 
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked Sim River To Lake Transition Material"))
+	TObjectPtr <class UMaterialInstance> BakedSimRiverToLakeTransitionMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked Sim River To Ocean Transition Material"))
+	TObjectPtr <class UMaterialInstance> BakedSimRiverToOceanTransitionMaterial;
+
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Smoothing Width"))
 	int SmoothingWidth = 2;
 
@@ -110,6 +116,8 @@ public:
 
 	void UpdateRenderState();
 
+	void SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID);
+
 #if WITH_EDITOR
 	void Rebuild();
 
@@ -141,6 +149,12 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
 	TObjectPtr <UMaterialInterface> OriginalWaterBodyMaterial;
+
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	TObjectPtr <UMaterialInterface> OriginalWaterBodyRiverToLakeTransitionMaterial;
+
+	UPROPERTY(BlueprintReadOnly, VisibleDefaultsOnly, Category = "Shallow Water")
+	TObjectPtr <UMaterialInterface> OriginalWaterBodyRiverToOceanTransitionMaterial;
 
 	bool QueryWaterAtSplinePoint(TObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
 	
