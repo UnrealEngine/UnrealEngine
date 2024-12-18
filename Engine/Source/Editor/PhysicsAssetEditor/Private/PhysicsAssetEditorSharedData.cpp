@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsAssetEditorSharedData.h"
+#include "Animation/MirrorDataTable.h"
 #include "PhysicsAssetEditorPhysicsHandleComponent.h"
 #include "PhysicsAssetRenderUtils.h"
 #include "PhysicsEngine/RigidBodyIndexPair.h"
@@ -566,6 +567,28 @@ struct FMirrorInfo
 	}
 };
 
+template<typename GeometryElementType> void MirrorPrimitives(TArray< GeometryElementType >& PrimitiveCollection)
+{
+	static const FQuat ArtistMirrorConvention(1, 0, 0, 0);	//used to be (0 0 1 0)
+															// how Epic Maya artists rig the right and left orientation differently.  todo: perhaps move to cvar W
+	
+	for (GeometryElementType& Primitive : PrimitiveCollection)
+	{
+		Primitive.Rotation = (Primitive.Rotation.Quaternion() * ArtistMirrorConvention).Rotator();
+		Primitive.Center = -Primitive.Center;
+		Primitive.SetName(UMirrorDataTable::GetSettingsMirrorName(Primitive.GetName()));
+	}
+}
+
+template<> void MirrorPrimitives<FKSphereElem>(TArray< FKSphereElem >& PrimitiveCollection)
+{
+	for (FKSphereElem& Primitive : PrimitiveCollection)
+	{
+		Primitive.Center = -Primitive.Center;
+		Primitive.SetName(UMirrorDataTable::GetSettingsMirrorName(Primitive.GetName()));
+	}
+}
+
 void FPhysicsAssetEditorSharedData::Mirror()
 {
 	USkeletalMesh* EditorSkelMesh = PhysicsAsset->GetPreviewMesh();
@@ -615,37 +638,19 @@ void FPhysicsAssetEditorSharedData::Mirror()
 			{
 				UBodySetup * SrcBody = PhysicsAsset->SkeletalBodySetups[MirrorInfo.BodyIndex];
 				const FScopedTransaction Transaction(NSLOCTEXT("PhysicsAssetEditor", "MirrorBody", "MirrorBody"));
-				MakeNewBody(MirrorBoneIndex, false);
+				RecreateBody(MirrorBoneIndex, false); // Create a new body at the same index as the one being replaced. This ensures that all references to this body via index remain valid.
 
-				int32 MirrorBodyIndex = PhysicsAsset->FindControllingBodyIndex(EditorSkelMesh, MirrorBoneIndex);
-
-				UBodySetup * DestBody = PhysicsAsset->SkeletalBodySetups[MirrorBodyIndex];
+				const int32 MirrorBodyIndex = PhysicsAsset->FindControllingBodyIndex(EditorSkelMesh, MirrorBoneIndex);
+				UBodySetup* const DestBody = PhysicsAsset->SkeletalBodySetups[MirrorBodyIndex];
 				DestBody->Modify();
 				DestBody->CopyBodyPropertiesFrom(SrcBody);
-				
-				FQuat ArtistMirrorConvention(1,0,0,0);   //used to be (0 0 1 0)
-														 // how Epic Maya artists rig the right and left orientation differently.  todo: perhaps move to cvar W
 
-				for (FKSphylElem& Sphyl : DestBody->AggGeom.SphylElems)
-				{
-					Sphyl.Rotation	= (Sphyl.Rotation.Quaternion()*ArtistMirrorConvention).Rotator();
-					Sphyl.Center = -Sphyl.Center;
-				}
-				for (FKBoxElem& Box : DestBody->AggGeom.BoxElems)
-				{
-					Box.Rotation	= (Box.Rotation.Quaternion()*ArtistMirrorConvention).Rotator();
-					Box.Center		= -Box.Center;
-				}
-				for (FKSphereElem& Sphere : DestBody->AggGeom.SphereElems)
-				{
-					Sphere.Center = -Sphere.Center;
-				}
-				for (FKTaperedCapsuleElem& TaperedCapsule : DestBody->AggGeom.TaperedCapsuleElems)
-				{
-					TaperedCapsule.Rotation	= (TaperedCapsule.Rotation.Quaternion()*ArtistMirrorConvention).Rotator();
-					TaperedCapsule.Center	= -TaperedCapsule.Center;
-				}
-				int32 MirrorConstraintIndex = PhysicsAsset->FindConstraintIndex(DestBody->BoneName);
+				MirrorPrimitives(DestBody->AggGeom.SphylElems);
+				MirrorPrimitives(DestBody->AggGeom.BoxElems);
+				MirrorPrimitives(DestBody->AggGeom.SphereElems);
+				MirrorPrimitives(DestBody->AggGeom.TaperedCapsuleElems);
+
+				const int32 MirrorConstraintIndex = PhysicsAsset->FindConstraintIndex(DestBody->BoneName);
 				if(PhysicsAsset->ConstraintSetup.IsValidIndex(MirrorConstraintIndex) && PhysicsAsset->ConstraintSetup.IsValidIndex(MirrorInfo.ConstraintIndex))
 				{
 					UPhysicsConstraintTemplate * FromConstraint = PhysicsAsset->ConstraintSetup[MirrorInfo.ConstraintIndex];
@@ -2454,6 +2459,36 @@ void FPhysicsAssetEditorSharedData::InitConstraintSetup(UPhysicsConstraintTempla
 
 	// Disable collision between constrained bodies by default.
 	SetCollisionBetween(ChildBodyIndex, ParentBodyIndex, false);
+}
+
+void FPhysicsAssetEditorSharedData::RecreateBody(const int32 NewBoneIndex, const bool bAutoSelect)
+{
+	RecreateBody(GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams, NewBoneIndex, bAutoSelect);
+}
+
+void FPhysicsAssetEditorSharedData::RecreateBody(const FPhysAssetCreateParams& BodyData, const int32 BoneIndex, const bool bAutoSelect)
+{
+	USkeletalMesh* EditorSkelMesh = PhysicsAsset->GetPreviewMesh();
+	if (EditorSkelMesh == nullptr)
+	{
+		return;
+	}
+	
+	PhysicsAsset->Modify();
+
+	const FName BoneName = EditorSkelMesh->GetRefSkeleton().GetBoneName(BoneIndex);
+	const int32 BodyIndex = PhysicsAsset->FindBodyIndex(BoneName);
+
+	FPhysicsAssetUtils::RecreateBody(PhysicsAsset, BoneName, BodyData, BodyIndex); // Create a new physics body setup at the same index as the original body setup.
+
+	BroadcastHierarchyChanged();
+
+	if (bAutoSelect)
+	{
+		SetSelectedBodyAnyPrimitive(BodyIndex, true);
+	}
+
+	RefreshPhysicsAssetChange(PhysicsAsset);
 }
 
 void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSelect)

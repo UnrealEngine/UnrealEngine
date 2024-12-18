@@ -219,7 +219,7 @@ namespace FPhysicsAssetUtils
 	 * @param	InBodyName			Name of the new body
 	 * @return	The Index of the newly created body.
 	 */
-	PHYSICSUTILITIES_API int32 CreateNewBody(UPhysicsAsset* PhysAsset, FName InBodyName, const FPhysAssetCreateParams& Params);
+	PHYSICSUTILITIES_API int32 CreateNewBody(UPhysicsAsset* const PhysAsset, const FName InBodyName, const FPhysAssetCreateParams& Params);
 	
 	/** 
 	 * Destroys the specified body
@@ -227,7 +227,17 @@ namespace FPhysicsAssetUtils
 	 * @param	PhysAsset			The PhysicsAsset for which the body should be destroyed
 	 * @param	BodyIndex			Index of the body to destroy
 	 */
-	PHYSICSUTILITIES_API void DestroyBody(UPhysicsAsset* PhysAsset, int32 BodyIndex);
+	PHYSICSUTILITIES_API void DestroyBody(UPhysicsAsset* const PhysAsset, const int32 BodyIndex);
+
+	/**
+	 * Initialize a new BodySetup at a specified index in the physics asset and create a default BodyInstance if there is not one for this body already.
+	 *
+	 * @param	PhysAsset			The PhysicsAsset to create the body for
+	 * @param	InBodyName			Name of the new body
+	 * @param	Params				Parameters used when configuring the body
+	 * @param	BodyIndex			Index of the body to initialize in the Physics Asset
+	 */
+	PHYSICSUTILITIES_API void RecreateBody(UPhysicsAsset* const PhysAsset, const FName InBodyName, const FPhysAssetCreateParams& Params, const int32 BodyIndex);
 
 	/**
 	* Whether or not Constraints are allowed to be created (due to asset list filtering)

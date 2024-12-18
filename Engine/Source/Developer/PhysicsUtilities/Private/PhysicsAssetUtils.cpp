@@ -32,11 +32,96 @@
 
 namespace FPhysicsAssetUtils
 {
-	static const float	DefaultPrimSize = 15.0f;
-	static const float	MinPrimSize = 0.5f;
 
-	// Forward declarations
-	bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, const FBoneVertInfo& Info, const FSkinnedBoneTriangleCache& TriangleCache);
+static const float	DefaultPrimSize = 15.0f;
+static const float	MinPrimSize = 0.5f;
+
+// Forward declarations
+bool CreateCollisionFromBoneInternal(UBodySetup* bs, USkeletalMesh* skelMesh, int32 BoneIndex, const FPhysAssetCreateParams& Params, const FBoneVertInfo& Info, const FSkinnedBoneTriangleCache& TriangleCache);
+
+// File Scope Utility Functions //
+void RemoveBodyFromCollisionTableInternal(UPhysicsAsset* const PhysAsset, const int32 BodyIndex, const bool bDecrementFollowingIndices)
+{
+	check(PhysAsset);
+
+	if (PhysAsset)
+	{
+		// First we must correct the CollisionDisableTable.
+		// All elements which refer to bodyIndex are removed.
+		// All elements which refer to a body with index >bodyIndex are adjusted. 
+
+		TMap<FRigidBodyIndexPair, bool> NewCDT;
+		for (int32 i = 1; i < PhysAsset->SkeletalBodySetups.Num(); i++)
+		{
+			for (int32 j = 0; j < i; j++)
+			{
+				FRigidBodyIndexPair Key(j, i);
+
+				// If there was an entry for this pair, and it doesn't refer to the removed body, we need to add it to the new CDT.
+				if (PhysAsset->CollisionDisableTable.Find(Key))
+				{
+					if (i != BodyIndex && j != BodyIndex)
+					{
+						int32 NewI = i;
+						int32 NewJ = j;
+
+						if (bDecrementFollowingIndices)
+						{
+							// Decrement index of all bodies with index greater than the supplied BodyIndex. This is useful when the BodyIndex is going to be removed from the physics asset.
+							if (NewI > BodyIndex) { --NewI; }
+							if (NewJ > BodyIndex) { --NewJ; }
+						}
+
+						FRigidBodyIndexPair NewKey(NewJ, NewI);
+						NewCDT.Add(NewKey, 0);
+					}
+				}
+			}
+		}
+
+		PhysAsset->CollisionDisableTable = NewCDT;
+	}
+}
+
+void RemoveBodyConstraintsInternal(UPhysicsAsset* const PhysAsset, const int32 BodyIndex)
+{
+	// Now remove any constraints that were attached to this body.
+	// This is a bit yuck and slow...
+	TArray<int32> Constraints;
+	PhysAsset->BodyFindConstraints(BodyIndex, Constraints);
+
+	while (Constraints.Num() > 0)
+	{
+		DestroyConstraint(PhysAsset, Constraints[0]);
+		PhysAsset->BodyFindConstraints(BodyIndex, Constraints);
+	}
+}
+
+void CreateNewBodyAtIndexInternal(UPhysicsAsset* const PhysAsset, const FName InBodyName, const FPhysAssetCreateParams& Params, const int32 BodyIndex)
+{
+	USkeletalBodySetup* NewBodySetup = NewObject<USkeletalBodySetup>(PhysAsset, NAME_None, RF_Transactional);
+	// make default to be use complex as simple 
+	NewBodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+	// newly created bodies default to simulating
+	NewBodySetup->PhysicsType = PhysType_Default;
+
+	NewBodySetup->BoneName = InBodyName;
+
+	PhysAsset->SkeletalBodySetups[BodyIndex] = NewBodySetup;
+
+	PhysAsset->UpdateBodySetupIndexMap();
+	PhysAsset->UpdateBoundsBodiesArray();
+
+	if (Params.bDisableCollisionsByDefault)
+	{
+		for (int i = 0; i < PhysAsset->SkeletalBodySetups.Num(); ++i)
+		{
+			PhysAsset->DisableCollision(i, BodyIndex);
+		}
+	}
+}
+
+// Externally Accessible Functions //
 
 /** Returns INDEX_NONE if no children in the visual asset or if more than one parent */
 static int32 GetChildIndex(int32 BoneIndex, USkeletalMesh* SkelMesh, const TArray<FBoneVertInfo>& Infos)
@@ -1379,8 +1464,7 @@ void DestroyConstraint(UPhysicsAsset* PhysAsset, int32 ConstraintIndex)
 	PhysAsset->ConstraintSetup.RemoveAt(ConstraintIndex);
 }
 
-
-int32 CreateNewBody(UPhysicsAsset* PhysAsset, FName InBodyName, const FPhysAssetCreateParams& Params)
+int32 CreateNewBody(UPhysicsAsset* const PhysAsset, const FName InBodyName, const FPhysAssetCreateParams& Params)
 {
 	check(PhysAsset);
 
@@ -1390,72 +1474,25 @@ int32 CreateNewBody(UPhysicsAsset* PhysAsset, FName InBodyName, const FPhysAsset
 		return BodyIndex; // if we already have one for this name - just return that.
 	}
 
-	USkeletalBodySetup* NewBodySetup = NewObject<USkeletalBodySetup>(PhysAsset, NAME_None, RF_Transactional);
-	// make default to be use complex as simple 
-	NewBodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-	// newly created bodies default to simulating
-	NewBodySetup->PhysicsType = PhysType_Default;
+	BodyIndex = PhysAsset->SkeletalBodySetups.AddDefaulted();
+	CreateNewBodyAtIndexInternal(PhysAsset, InBodyName, Params, BodyIndex);
 
-	int32 BodySetupIndex = PhysAsset->SkeletalBodySetups.Add( NewBodySetup );
-	NewBodySetup->BoneName = InBodyName;
-
-	PhysAsset->UpdateBodySetupIndexMap();
-	PhysAsset->UpdateBoundsBodiesArray();
-
-	if (Params.bDisableCollisionsByDefault)
-	{
-		for (int i = 0; i < PhysAsset->SkeletalBodySetups.Num(); ++i)
-		{
-			PhysAsset->DisableCollision(i, BodySetupIndex);
-		}
-	}
-	// Return index of new body.
-	return BodySetupIndex;
+	return BodyIndex; // Return index of new body.
 }
 
-void DestroyBody(UPhysicsAsset* PhysAsset, int32 bodyIndex)
+void RecreateBody(UPhysicsAsset* const PhysAsset, const FName InBodyName, const FPhysAssetCreateParams& Params, const int32 BodyIndex)
 {
-	check(PhysAsset);
+	RemoveBodyFromCollisionTableInternal(PhysAsset, BodyIndex, false);
+	RemoveBodyConstraintsInternal(PhysAsset, BodyIndex);
+	PhysAsset->SkeletalBodySetups[BodyIndex] = TObjectPtr<USkeletalBodySetup>(); // Reset TObjectPtr to body setup that will be replaced.
+	CreateNewBodyAtIndexInternal(PhysAsset, InBodyName, Params, BodyIndex);
+}
 
-	// First we must correct the CollisionDisableTable.
-	// All elements which refer to bodyIndex are removed.
-	// All elements which refer to a body with index >bodyIndex are adjusted. 
-
-	TMap<FRigidBodyIndexPair,bool> NewCDT;
-	for(int32 i=1; i<PhysAsset->SkeletalBodySetups.Num(); i++)
-	{
-		for(int32 j=0; j<i; j++)
-		{
-			FRigidBodyIndexPair Key(j,i);
-
-			// If there was an entry for this pair, and it doesn't refer to the removed body, we need to add it to the new CDT.
-			if( PhysAsset->CollisionDisableTable.Find(Key) )
-			{
-				if(i != bodyIndex && j != bodyIndex)
-				{
-					int32 NewI = (i > bodyIndex) ? i-1 : i;
-					int32 NewJ = (j > bodyIndex) ? j-1 : j;
-
-					FRigidBodyIndexPair NewKey(NewJ, NewI);
-					NewCDT.Add(NewKey, 0);
-				}
-			}
-		}
-	}
-
-	PhysAsset->CollisionDisableTable = NewCDT;
-
-	// Now remove any constraints that were attached to this body.
-	// This is a bit yuck and slow...
-	TArray<int32> Constraints;
-	PhysAsset->BodyFindConstraints(bodyIndex, Constraints);
-
-	while(Constraints.Num() > 0)
-	{
-		DestroyConstraint( PhysAsset, Constraints[0] );
-		PhysAsset->BodyFindConstraints(bodyIndex, Constraints);
-	}
-
+void DestroyBody(UPhysicsAsset* const PhysAsset, const int32 bodyIndex)
+{
+	RemoveBodyFromCollisionTableInternal(PhysAsset, bodyIndex, true);
+	RemoveBodyConstraintsInternal(PhysAsset, bodyIndex);
+	
 	// Remove pointer from array. Actual objects will be garbage collected.
 	PhysAsset->SkeletalBodySetups.RemoveAt(bodyIndex);
 
