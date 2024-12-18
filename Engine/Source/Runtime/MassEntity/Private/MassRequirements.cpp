@@ -145,6 +145,13 @@ void FMassFragmentRequirements::SortRequirements()
 	SharedFragmentRequirements.Sort(FScriptStructSortOperator());
 }
 
+bool FMassFragmentRequirements::IsGameThreadOnlySharedFragment(TNotNull<const UScriptStruct*> SharedFragmentType) const
+{
+	return true;
+	// @todo always returning true at the moment, in near future it will be more like:
+	// return CachedEntityManager->GetTypeTraits(SharedFragmentType).IsGameThreadOnly();	
+}
+
 FORCEINLINE void FMassFragmentRequirements::CacheProperties() const
 {
 	if (bPropertiesCached == false)
