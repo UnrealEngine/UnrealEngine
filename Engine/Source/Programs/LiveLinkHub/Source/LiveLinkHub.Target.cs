@@ -57,6 +57,9 @@ public class LiveLinkHubTarget : TargetRules
 			"AppleARKitFaceSupport",
 			"XInputDevice",
 
+			"LiveLinkDevice",
+			"LiveLinkExampleDevice",
+
 			"LiveLinkOpenVR",
 		});
 
