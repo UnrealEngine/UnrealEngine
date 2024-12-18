@@ -4154,15 +4154,18 @@ FTransform URigHierarchy::GetTransform(FRigTransformElement* InTransformElement,
 
 #if WITH_EDITOR
 	{
-		FScopeLock Lock(&ExecuteContextLock);
-		if(bRecordTransformsAtRuntime && ExecuteContext != nullptr)
+		if(bRecordTransformsAtRuntime)
 		{
-			ReadTransformsAtRuntime.Emplace(
-				ExecuteContext->GetPublicData<>().GetInstructionIndex(),
-				ExecuteContext->GetSlice().GetIndex(),
-				InTransformElement->GetIndex(),
-				InTransformType
-			);
+			FScopeLock Lock(&ExecuteContextLock);
+			if (ExecuteContext != nullptr)
+			{
+				ReadTransformsAtRuntime.Emplace(
+					ExecuteContext->GetPublicData<>().GetInstructionIndex(),
+					ExecuteContext->GetSlice().GetIndex(),
+					InTransformElement->GetIndex(),
+					InTransformType
+				);
+			}			
 		}
 	}
 	
@@ -4311,49 +4314,51 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 
 	// lock execute context scope
 	{
-		FScopeLock Lock(&ExecuteContextLock);
-	
-		if(bRecordTransformsAtRuntime && ExecuteContext)
+		if(bRecordTransformsAtRuntime)
 		{
-			const FRigVMExecuteContext& PublicData = ExecuteContext->GetPublicData<>();
-			const FRigVMSlice& Slice = ExecuteContext->GetSlice();
-			WrittenTransformsAtRuntime.Emplace(
-				PublicData.GetInstructionIndex(),
-				Slice.GetIndex(),
-				InTransformElement->GetIndex(),
-				InTransformType
-			);
-
-			// if we are setting a control / null parent after a child here - let's let the user know
-			if(InTransformElement->IsA<FRigControlElement>() || InTransformElement->IsA<FRigNullElement>())
+			FScopeLock Lock(&ExecuteContextLock);
+			if (ExecuteContext)
 			{
-				if(const UWorld* World = GetWorld())
-				{
-					// only fire these notes if we are inside the asset editor
-					if(World->WorldType == EWorldType::EditorPreview)
-					{
-						for (FRigBaseElement* Child : GetChildren(InTransformElement))
-						{
-							const bool bChildFound = WrittenTransformsAtRuntime.ContainsByPredicate([Child](const TInstructionSliceElement& Entry) -> bool
-							{
-								return Entry.Get<2>() == Child->GetIndex();
-							});
+				const FRigVMExecuteContext& PublicData = ExecuteContext->GetPublicData<>();
+				const FRigVMSlice& Slice = ExecuteContext->GetSlice();
+				WrittenTransformsAtRuntime.Emplace(
+					PublicData.GetInstructionIndex(),
+					Slice.GetIndex(),
+					InTransformElement->GetIndex(),
+					InTransformType
+				);
 
-							if(bChildFound)
+				// if we are setting a control / null parent after a child here - let's let the user know
+				if(InTransformElement->IsA<FRigControlElement>() || InTransformElement->IsA<FRigNullElement>())
+				{
+					if(const UWorld* World = GetWorld())
+					{
+						// only fire these notes if we are inside the asset editor
+						if(World->WorldType == EWorldType::EditorPreview)
+						{
+							for (FRigBaseElement* Child : GetChildren(InTransformElement))
 							{
-								const FControlRigExecuteContext& CRContext = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
-								if(CRContext.GetLog())
+								const bool bChildFound = WrittenTransformsAtRuntime.ContainsByPredicate([Child](const TInstructionSliceElement& Entry) -> bool
 								{
-									static constexpr TCHAR MessageFormat[] = TEXT("Setting transform of parent (%s) after setting child (%s).\nThis may lead to unexpected results.");
-									const FString& Message = FString::Printf(
-										MessageFormat,
-										*InTransformElement->GetName(),
-										*Child->GetName());
-									CRContext.Report(
-										EMessageSeverity::Info,
-										ExecuteContext->GetPublicData<>().GetFunctionName(),
-										ExecuteContext->GetPublicData<>().GetInstructionIndex(),
-										Message);
+									return Entry.Get<2>() == Child->GetIndex();
+								});
+
+								if(bChildFound)
+								{
+									const FControlRigExecuteContext& CRContext = ExecuteContext->GetPublicData<FControlRigExecuteContext>();
+									if(CRContext.GetLog())
+									{
+										static constexpr TCHAR MessageFormat[] = TEXT("Setting transform of parent (%s) after setting child (%s).\nThis may lead to unexpected results.");
+										const FString& Message = FString::Printf(
+											MessageFormat,
+											*InTransformElement->GetName(),
+											*Child->GetName());
+										CRContext.Report(
+											EMessageSeverity::Info,
+											ExecuteContext->GetPublicData<>().GetFunctionName(),
+											ExecuteContext->GetPublicData<>().GetInstructionIndex(),
+											Message);
+									}
 								}
 							}
 						}
@@ -4492,15 +4497,18 @@ FTransform URigHierarchy::GetControlOffsetTransform(FRigControlElement* InContro
 
 	// lock execute context scope
 	{
-		FScopeLock Lock(&ExecuteContextLock);
-		if(bRecordTransformsAtRuntime && ExecuteContext)
+		if(bRecordTransformsAtRuntime) 
 		{
-			ReadTransformsAtRuntime.Emplace(
-				ExecuteContext->GetPublicData<>().GetInstructionIndex(),
-				ExecuteContext->GetSlice().GetIndex(),
-				InControlElement->GetIndex(),
-				InTransformType
-			);
+			FScopeLock Lock(&ExecuteContextLock);
+			if (ExecuteContext)
+			{
+				ReadTransformsAtRuntime.Emplace(
+					ExecuteContext->GetPublicData<>().GetInstructionIndex(),
+					ExecuteContext->GetSlice().GetIndex(),
+					InControlElement->GetIndex(),
+					InTransformType
+				);
+			}
 		}
 	}
 	
@@ -4582,15 +4590,18 @@ void URigHierarchy::SetControlOffsetTransform(FRigControlElement* InControlEleme
 
 	// lock execute context scope
 	{
-		FScopeLock Lock(&ExecuteContextLock);
-		if(bRecordTransformsAtRuntime && ExecuteContext)
+		if(bRecordTransformsAtRuntime)
 		{
-			WrittenTransformsAtRuntime.Emplace(
-				ExecuteContext->GetPublicData<>().GetInstructionIndex(),
-				ExecuteContext->GetSlice().GetIndex(),
-				InControlElement->GetIndex(),
-				InTransformType
-			);
+			FScopeLock Lock(&ExecuteContextLock);
+			if (ExecuteContext)
+			{
+				WrittenTransformsAtRuntime.Emplace(
+					ExecuteContext->GetPublicData<>().GetInstructionIndex(),
+					ExecuteContext->GetSlice().GetIndex(),
+					InControlElement->GetIndex(),
+					InTransformType
+				);
+			}
 		}
 	}
 	

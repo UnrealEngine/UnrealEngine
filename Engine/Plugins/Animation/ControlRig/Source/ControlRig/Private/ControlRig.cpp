@@ -948,6 +948,12 @@ bool UControlRig::Execute(const FName& InEventName)
 				bRecordTransformsAtRuntime = false;
 			}
 		}
+		
+		if (IsNativeRig())
+		{
+			bRecordTransformsAtRuntime = false;
+		}
+		
 		RecordTransformsPerInstructionGuard = MakeShared<TGuardValue<bool>>(Hierarchy->bRecordTransformsAtRuntime, bRecordTransformsAtRuntime);
 		ResetRecordedTransforms(InEventName);
 #endif

@@ -5184,6 +5184,7 @@ private:
 	
 	friend class URigHierarchyController;
 	friend class UControlRig;
+	friend class UFKControlRig;
 	friend class UModularRig;
 	friend class FControlRigEditor;
 	friend struct FRigBaseElement;
