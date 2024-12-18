@@ -98,6 +98,8 @@ TAutoConsoleVariable<bool> CVarMutableAsyncCook(
 
 #endif
 
+static const FString s_EmptyString;
+
 #if WITH_EDITORONLY_DATA
 
 namespace UE::Mutable::Private
@@ -152,14 +154,6 @@ void UCustomizableObjectPrivate::UpdateVersionId()
 FGuid UCustomizableObjectPrivate::GetVersionId() const
 {
 	return GetPublic()->VersionId;
-}
-
-
-void UCustomizableObject::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 
@@ -1322,13 +1316,7 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 
 int32 UCustomizableObject::FindState( const FString& Name ) const
 {
-	int32 Result = -1;
-	if (Private->GetModel())
-	{
-		Result = Private->GetModel()->FindState(Name);
-	}
-
-	return Result;
+	return GetPrivate()->FindState(Name);
 }
 
 
@@ -1378,35 +1366,32 @@ int32 UCustomizableObject::GetStateParameterCount( int32 StateIndex ) const
 
 int32 UCustomizableObject::GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const
 {
-	int32 Result = 0;
-
-	if (Private->GetModel())
-	{
-		Result = Private->GetModel()->GetStateParameterIndex(StateIndex, ParameterIndex);
-	}
-
-	return Result;
+	return GetPrivate()->GetStateParameterIndex(StateIndex, ParameterIndex);
 }
 
 
 int32 UCustomizableObject::GetStateParameterCount(const FString& StateName) const
 {
-	int32 StateIndex = FindState(StateName);
-	
+	int32 StateIndex = GetPrivate()->FindState(StateName);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return GetStateParameterCount(StateIndex);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 
 FString UCustomizableObject::GetStateParameterName(const FString& StateName, int32 ParameterIndex) const
 {
-	int32 StateIndex = FindState(StateName);
-	
+	int32 StateIndex = GetPrivate()->FindState(StateName);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return GetStateParameterName(StateIndex, ParameterIndex);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FString UCustomizableObject::GetStateParameterName(int32 StateIndex, int32 ParameterIndex) const
 {
-	return GetParameterName(GetStateParameterIndex(StateIndex, ParameterIndex));
+	return GetParameterName(GetPrivate()->GetStateParameterIndex(StateIndex, ParameterIndex));
 }
 
 
@@ -1490,6 +1475,173 @@ FName UCustomizableObjectPrivate::GetComponentName(FCustomizableObjectComponentI
 }
 
 
+#if WITH_EDITORONLY_DATA
+EMutableCompileMeshType UCustomizableObjectPrivate::GetMeshCompileType() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->MeshCompileType;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+const TArray<TSoftObjectPtr<UCustomizableObject>>& UCustomizableObjectPrivate::GetWorkingSet() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->WorkingSet;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::IsAssetUserDataMergeEnabled() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bEnableAssetUserDataMerge;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::IsTableMaterialsParentCheckDisabled() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bDisableTableMaterialsParentCheck;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::IsRealTimeMorphTargetsEnabled() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bEnableRealTimeMorphTargets;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::IsClothingEnabled() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bEnableClothing;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::Is16BitBoneWeightsEnabled() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bEnable16BitBoneWeights;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::IsAltSkinWeightProfilesEnabled() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bEnableAltSkinWeightProfiles;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::IsPhysicsAssetMergeEnabled() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bEnablePhysicsAssetMerge;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+
+bool UCustomizableObjectPrivate::IsEnabledAnimBpPhysicsAssetsManipulation() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO Remove >5.6
+	return GetPublic()->bEnableAnimBpPhysicsAssetsManipualtion;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+#endif
+
+
+const FString& UCustomizableObjectPrivate::GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const
+{
+	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
+	{
+		if (K >= 0 && K < GetEnumParameterNumValues(ParamIndex))
+		{
+			return ParameterProperties[ParamIndex].PossibleValues[K].Name;
+		}
+		else
+		{
+			UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of IntParameterNumOptions bounds at GetIntParameterAvailableOption at CO %s."), K, *GetName());
+		}
+	}
+	else
+	{
+		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at GetIntParameterAvailableOption at CO %s."), ParamIndex, *GetName());
+	}
+
+	return s_EmptyString;
+}
+
+
+int32 UCustomizableObjectPrivate::GetEnumParameterNumValues(int32 ParamIndex) const
+{
+	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
+	{
+		return ParameterProperties[ParamIndex].PossibleValues.Num();
+	}
+	else
+	{
+		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at GetIntParameterNumOptions at CO %s."), ParamIndex, *GetName());
+	}
+
+	return 0;
+}
+
+
+FString UCustomizableObjectPrivate::FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const
+{
+	if (ParamIndex >= 0 && ParamIndex < ParameterProperties.Num())
+	{
+		const TArray<FMutableModelParameterValue> & PossibleValues = ParameterProperties[ParamIndex].PossibleValues;
+
+		const int32 MinValueIndex = !PossibleValues.IsEmpty() ? PossibleValues[0].Value : 0;
+		ParamValue = ParamValue - MinValueIndex;
+
+		if (PossibleValues.IsValidIndex(ParamValue))
+		{
+			return PossibleValues[ParamValue].Name;
+		}
+	}
+	else
+	{
+		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at FindIntParameterValueName at CO %s."), ParamIndex, *GetName());
+	}
+
+	return FString();
+}
+
+
+int32 UCustomizableObjectPrivate::FindState(const FString& Name) const
+{
+	int32 Result = -1;
+	if (GetModel())
+	{
+		Result = GetModel()->FindState(Name);
+	}
+
+	return Result;
+}
+
+
+int32 UCustomizableObjectPrivate::GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const
+{
+	int32 Result = 0;
+
+	if (GetModel())
+	{
+		Result = GetModel()->GetStateParameterIndex(StateIndex, ParameterIndex);
+	}
+
+	return Result;
+}
+
+
 FName UCustomizableObject::GetComponentName(int32 ComponentIndex) const
 {
 	return GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
@@ -1525,7 +1677,7 @@ EMutableParameterType UCustomizableObjectPrivate::GetParameterType(int32 ParamIn
 
 EMutableParameterType UCustomizableObject::GetParameterTypeByName(const FString& Name) const
 {
-	const int32 Index = FindParameter(Name); 
+	const int32 Index = GetPrivate()->FindParameter(Name); 
 	if (GetPrivate()->ParameterProperties.IsValidIndex(Index))
 	{
 		return GetPrivate()->ParameterProperties[Index].Type;
@@ -1547,9 +1699,7 @@ EMutableParameterType UCustomizableObject::GetParameterTypeByName(const FString&
 }
 
 
-static const FString s_EmptyString;
-
-const FString & UCustomizableObject::GetParameterName(int32 ParamIndex) const
+const FString& UCustomizableObject::GetParameterName(int32 ParamIndex) const
 {
 	if (ParamIndex >= 0 && ParamIndex < GetPrivate()->ParameterProperties.Num())
 	{
@@ -1573,7 +1723,7 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 
 		TArray<int32> TypedParametersCount;
 		TypedParametersCount.SetNum(static_cast<int32>(mu::EParameterType::Count));
-
+		
 		ParameterProperties.Reset(NumParameters);
 		ParameterPropertiesLookupTable.Empty(NumParameters);
 		for (int32 Index = 0; Index < NumParameters; ++Index)
@@ -1655,52 +1805,65 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 }
 
 
-int32 UCustomizableObject::GetParameterDescriptionCount(const FString& ParamName) const
+int32 UCustomizableObject::GetIntParameterNumOptions(int32 ParamIndex) const
 {
-	return 0;
+	return GetPrivate()->GetEnumParameterNumValues(ParamIndex);
 }
 
 
-int32 UCustomizableObject::GetIntParameterNumOptions(int32 ParamIndex) const
+int32 UCustomizableObject::GetEnumParameterNumValues(const FString& ParamName) const
 {
-	if (ParamIndex >= 0 && ParamIndex < GetPrivate()->ParameterProperties.Num())
+	if (int32 ParamIndex = GetPrivate()->FindParameter(ParamName))
 	{
-		return GetPrivate()->ParameterProperties[ParamIndex].PossibleValues.Num();
+		return GetPrivate()->GetEnumParameterNumValues(ParamIndex);
 	}
 	else
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at GetIntParameterNumOptions at CO %s."), ParamIndex, *GetName());
+		return 0;
+	}
+}
+
+
+const FString& UCustomizableObject::GetEnumParameterValue(const FString& ParamName, int32 ValueIndex) const
+{
+	if (int32 ParamIndex = GetPrivate()->FindParameter(ParamName))
+	{
+		return GetPrivate()->GetIntParameterAvailableOption(ParamIndex, ValueIndex);
+	}
+	else
+	{
+		return s_EmptyString;
+	}
+}
+
+
+bool UCustomizableObject::ContainsEnumParameterValue(const FString& ParameterName, const FString Value) const
+{
+	int32 ParamIndex = GetPrivate()->FindParameter(ParameterName);
+	if (ParamIndex == INDEX_NONE)
+	{
+		return false;
 	}
 
-	return 0;
+	return GetPrivate()->FindIntParameterValue(ParamIndex, Value) != INDEX_NONE;
 }
 
 
 const FString& UCustomizableObject::GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const
 {
-	if (ParamIndex >= 0 && ParamIndex < GetPrivate()->ParameterProperties.Num())
-	{
-		if (K >= 0 && K < GetIntParameterNumOptions(ParamIndex))
-		{
-			return GetPrivate()->ParameterProperties[ParamIndex].PossibleValues[K].Name;
-		}
-		else
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of IntParameterNumOptions bounds at GetIntParameterAvailableOption at CO %s."), K, *GetName());
-		}
-	}
-	else
-	{
-		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at GetIntParameterAvailableOption at CO %s."), ParamIndex, *GetName());
-	}
-
-	return s_EmptyString;
+	return GetPrivate()->GetIntParameterAvailableOption(ParamIndex, K);
 }
 
 
 int32 UCustomizableObject::FindParameter(const FString& Name) const
 {
 	return GetPrivate()->FindParameter(Name);
+}
+
+
+bool UCustomizableObject::ContainsParameter(const FString& ParameterName) const
+{
+	return GetPrivate()->FindParameter(ParameterName) != INDEX_NONE;
 }
 
 
@@ -1766,24 +1929,7 @@ int32 UCustomizableObjectPrivate::FindIntParameterValue(int32 ParamIndex, const 
 
 FString UCustomizableObject::FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const
 {
-	if (ParamIndex >= 0 && ParamIndex < GetPrivate()->ParameterProperties.Num())
-	{
-		const TArray<FMutableModelParameterValue> & PossibleValues = GetPrivate()->ParameterProperties[ParamIndex].PossibleValues;
-
-		const int32 MinValueIndex = !PossibleValues.IsEmpty() ? PossibleValues[0].Value : 0;
-		ParamValue = ParamValue - MinValueIndex;
-
-		if (PossibleValues.IsValidIndex(ParamValue))
-		{
-			return PossibleValues[ParamValue].Name;
-		}
-	}
-	else
-	{
-		UE_LOG(LogMutable, Warning, TEXT("Index [%d] out of ParameterProperties bounds at FindIntParameterValueName at CO %s."), ParamIndex, *GetName());
-	}
-
-	return FString();
+	return GetPrivate()->FindIntParameterValueName(ParamIndex, ParamValue);
 }
 
 
@@ -1800,9 +1946,9 @@ FMutableParamUIMetadata UCustomizableObject::GetParameterUIMetadata(const FStrin
 }
 
 
-FMutableParamUIMetadata UCustomizableObject::GetIntParameterOptionUIMetadata(const FString& ParamName, const FString& OptionName) const
+FMutableParamUIMetadata UCustomizableObject::GetEnumParameterValueUIMetadata(const FString& ParamName, const FString& OptionName) const
 {
-	const int32 ParameterIndex = FindParameter(ParamName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(ParamName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		return {};
@@ -1818,9 +1964,16 @@ FMutableParamUIMetadata UCustomizableObject::GetIntParameterOptionUIMetadata(con
 	return IntegerParameterUIData ? IntegerParameterUIData->ParamUIMetadata : FMutableParamUIMetadata();
 }
 
-ECustomizableObjectGroupType UCustomizableObject::GetIntParameterGroupType(const FString& ParamName) const
+
+FMutableParamUIMetadata UCustomizableObject::GetIntParameterOptionUIMetadata(const FString& ParamName, const FString& OptionName) const
 {
-	const int32 ParameterIndex = FindParameter(ParamName);
+	return GetEnumParameterValueUIMetadata(ParamName, OptionName);
+}
+
+
+ECustomizableObjectGroupType UCustomizableObject::GetEnumParameterGroupType(const FString& ParamName) const
+{
+	const int32 ParameterIndex = GetPrivate()->FindParameter(ParamName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		return ECustomizableObjectGroupType::COGT_TOGGLE;
@@ -1835,6 +1988,13 @@ ECustomizableObjectGroupType UCustomizableObject::GetIntParameterGroupType(const
 	return ParameterData->IntegerParameterGroupType;
 }
 
+
+ECustomizableObjectGroupType UCustomizableObject::GetIntParameterGroupType(const FString& ParamName) const
+{
+	return GetEnumParameterGroupType(ParamName);
+}
+
+
 FMutableStateUIMetadata UCustomizableObject::GetStateUIMetadata(const FString& StateName) const
 {
 	const FMutableStateData* StateData = Private->GetModelResources().StateUIDataMap.Find(StateName);
@@ -1843,22 +2003,28 @@ FMutableStateUIMetadata UCustomizableObject::GetStateUIMetadata(const FString& S
 
 
 #if WITH_EDITOR
-TArray<TSoftObjectPtr<UDataTable>> UCustomizableObject::GetIntParameterOptionDataTable(const FString& ParamName, const FString& OptionName)
+TArray<TSoftObjectPtr<UDataTable>> UCustomizableObject::GetEnumParameterValueDataTable(const FString& ParamName, const FString& ValueName)
 {
 	const FModelResources& ModelResources = GetPrivate()->GetModelResources();
-	if (const TSet<TSoftObjectPtr<UDataTable>>* Result = ModelResources.IntParameterOptionDataTable.Find(MakeTuple(ParamName, OptionName)))
+	if (const TSet<TSoftObjectPtr<UDataTable>>* Result = ModelResources.IntParameterOptionDataTable.Find(MakeTuple(ParamName, ValueName)))
 	{
 		return Result->Array();
 	}
 	
 	return {};
 }
+
+
+TArray<TSoftObjectPtr<UDataTable>> UCustomizableObject::GetIntParameterOptionDataTable(const FString& ParamName, const FString& OptionName)
+{
+	return GetEnumParameterValueDataTable(ParamName, OptionName);
+}
 #endif
 
 
 float UCustomizableObject::GetFloatParameterDefaultValue(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent float parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
@@ -1876,9 +2042,9 @@ float UCustomizableObject::GetFloatParameterDefaultValue(const FString& InParame
 }
 
 
-int32 UCustomizableObject::GetIntParameterDefaultValue(const FString& InParameterName) const
+int32 UCustomizableObject::GetEnumParameterDefaultValue(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent integer parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
@@ -1896,9 +2062,15 @@ int32 UCustomizableObject::GetIntParameterDefaultValue(const FString& InParamete
 }
 
 
+int32 UCustomizableObject::GetIntParameterDefaultValue(const FString& InParameterName) const
+{
+	return GetEnumParameterDefaultValue(InParameterName);
+}
+
+
 bool UCustomizableObject::GetBoolParameterDefaultValue(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent boolean parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
@@ -1918,7 +2090,7 @@ bool UCustomizableObject::GetBoolParameterDefaultValue(const FString& InParamete
 
 FLinearColor UCustomizableObject::GetColorParameterDefaultValue(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent color parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
@@ -1941,7 +2113,7 @@ FLinearColor UCustomizableObject::GetColorParameterDefaultValue(const FString& I
 
 FTransform UCustomizableObject::GetTransformParameterDefaultValue(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent color parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
@@ -1978,7 +2150,7 @@ void UCustomizableObject::GetProjectorParameterDefaultValue(const FString& InPar
 
 FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultValue(const FString& InParameterName) const 
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent projector [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
@@ -2003,7 +2175,7 @@ FCustomizableObjectProjector UCustomizableObject::GetProjectorParameterDefaultVa
 
 FName UCustomizableObject::GetTextureParameterDefaultValue(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent texture parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
@@ -2023,23 +2195,30 @@ FName UCustomizableObject::GetTextureParameterDefaultValue(const FString& InPara
 
 bool UCustomizableObject::IsParameterMultidimensional(const FString& InParameterName) const
 {
-	const int32 ParameterIndex = FindParameter(InParameterName);
+	const int32 ParameterIndex = GetPrivate()->FindParameter(InParameterName);
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
 		return false;
 	}
 
-	return IsParameterMultidimensional(ParameterIndex);
+	return GetPrivate()->IsParameterMultidimensional(ParameterIndex);
 }
 
 
 bool UCustomizableObject::IsParameterMultidimensional(const int32& InParamIndex) const
 {
+	return GetPrivate()->IsParameterMultidimensional(InParamIndex);
+}
+
+
+bool UCustomizableObjectPrivate::IsParameterMultidimensional(const int32& InParamIndex) const
+{
 	check(InParamIndex != INDEX_NONE);
-	if (Private->GetModel())
+	
+	if (const TSharedPtr<const mu::FModel>& Model = GetModel())
 	{
-		return Private->GetModel()->IsParameterMultidimensional(InParamIndex);
+		return Model->IsParameterMultidimensional(InParamIndex);
 	}
 
 	return false;
@@ -2487,12 +2666,12 @@ FCompilationOptions UCustomizableObjectPrivate::GetCompileOptions() const
 
 	Options.EmbeddedDataBytesLimit = EmbeddedDataBytesLimit;
 	Options.CustomizableObjectNumBoneInfluences = ICustomizableObjectModule::Get().GetNumBoneInfluences();
-	Options.bRealTimeMorphTargetsEnabled = GetPublic()->bEnableRealTimeMorphTargets;
-	Options.bClothingEnabled = GetPublic()->bEnableClothing;
-	Options.b16BitBoneWeightsEnabled = GetPublic()->bEnable16BitBoneWeights;
-	Options.bSkinWeightProfilesEnabled = GetPublic()->bEnableAltSkinWeightProfiles;
-	Options.bPhysicsAssetMergeEnabled = GetPublic()->bEnablePhysicsAssetMerge;
-	Options.bAnimBpPhysicsManipulationEnabled = GetPublic()->bEnableAnimBpPhysicsAssetsManipualtion;
+	Options.bRealTimeMorphTargetsEnabled = IsRealTimeMorphTargetsEnabled();
+	Options.bClothingEnabled = IsClothingEnabled();
+	Options.b16BitBoneWeightsEnabled = Is16BitBoneWeightsEnabled();
+	Options.bSkinWeightProfilesEnabled = IsAltSkinWeightProfilesEnabled();
+	Options.bPhysicsAssetMergeEnabled = IsPhysicsAssetMergeEnabled();
+	Options.bAnimBpPhysicsManipulationEnabled = IsEnabledAnimBpPhysicsAssetsManipulation();
 	Options.ImageTiling = ImageTiling;
 
 	return Options;

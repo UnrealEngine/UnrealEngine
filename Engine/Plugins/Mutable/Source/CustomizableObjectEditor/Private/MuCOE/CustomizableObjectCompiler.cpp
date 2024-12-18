@@ -522,7 +522,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 		GenerationContext.NoNameNodeObjectArray.AddUnique(LocalRootNodeObject);
 	}
 
-	if ((Object->MeshCompileType == EMutableCompileMeshType::Full) || GenerationContext.Options.bIsCooking)
+	if ((Object->GetPrivate()->GetMeshCompileType() == EMutableCompileMeshType::Full) || GenerationContext.Options.bIsCooking)
 	{
 		if (LocalRootNodeObject->ParentObject!=nullptr && GenerationContext.Options.bIsCooking)
 		{
@@ -553,13 +553,13 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 			return nullptr;
 		}
 
-		if ((Object->MeshCompileType == EMutableCompileMeshType::AddWorkingSetNoChildren) ||
-			(Object->MeshCompileType == EMutableCompileMeshType::AddWorkingSetAndChildren))
+		if ((Object->GetPrivate()->GetMeshCompileType() == EMutableCompileMeshType::AddWorkingSetNoChildren) ||
+			(Object->GetPrivate()->GetMeshCompileType() == EMutableCompileMeshType::AddWorkingSetAndChildren))
 		{
-			const int32 MaxIndex = Object->WorkingSet.Num();
+			const int32 MaxIndex = Object->GetPrivate()->GetWorkingSet().Num();
 			for (int32 i = 0; i < MaxIndex; ++i)
 			{
-				if (UCustomizableObject* WorkingSetObject = GenerationContext.LoadObject(Object->WorkingSet[i], true))
+				if (UCustomizableObject* WorkingSetObject = GenerationContext.LoadObject(Object->GetPrivate()->GetWorkingSet()[i], true))
 				{
 					ArrayCustomizableObject.Reset();
 
@@ -572,8 +572,8 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 			}
 		}
 
-		if ((Object->MeshCompileType == EMutableCompileMeshType::LocalAndChildren) ||
-			(Object->MeshCompileType == EMutableCompileMeshType::AddWorkingSetAndChildren))
+		if ((Object->GetPrivate()->GetMeshCompileType() == EMutableCompileMeshType::LocalAndChildren) ||
+			(Object->GetPrivate()->GetMeshCompileType() == EMutableCompileMeshType::AddWorkingSetAndChildren))
 		{
 			TArray<UCustomizableObjectNodeObjectGroup*> GroupNodes;
 			Object->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeObjectGroup>(GroupNodes);
@@ -1253,13 +1253,13 @@ mu::Ptr<mu::Node> FCustomizableObjectCompiler::Export(UCustomizableObject* Objec
 	FSlateNotificationManager::Get().AddNotification(Info);
 
 	FCompilationOptions CompilerOptions = InCompilerOptions;
-	CompilerOptions.bRealTimeMorphTargetsEnabled = Object->bEnableRealTimeMorphTargets;
-	CompilerOptions.bClothingEnabled = Object->bEnableClothing;
-	CompilerOptions.b16BitBoneWeightsEnabled = Object->bEnable16BitBoneWeights;
-	CompilerOptions.bSkinWeightProfilesEnabled = Object->bEnableAltSkinWeightProfiles;
-	CompilerOptions.bPhysicsAssetMergeEnabled = Object->bEnablePhysicsAssetMerge;
-	CompilerOptions.bAnimBpPhysicsManipulationEnabled = Object->bEnableAnimBpPhysicsAssetsManipualtion;
-
+	CompilerOptions.bRealTimeMorphTargetsEnabled = Object->GetPrivate()->IsRealTimeMorphTargetsEnabled();
+	CompilerOptions.bClothingEnabled = Object->GetPrivate()->IsClothingEnabled();
+	CompilerOptions.b16BitBoneWeightsEnabled = Object->GetPrivate()->Is16BitBoneWeightsEnabled();
+	CompilerOptions.bSkinWeightProfilesEnabled = Object->GetPrivate()->IsAltSkinWeightProfilesEnabled();
+	CompilerOptions.bPhysicsAssetMergeEnabled = Object->GetPrivate()->IsPhysicsAssetMergeEnabled();
+	CompilerOptions.bAnimBpPhysicsManipulationEnabled = Object->GetPrivate()->IsEnabledAnimBpPhysicsAssetsManipulation();
+	
 	FMutableGraphGenerationContext GenerationContext(Object, this, CompilerOptions);
 
 	GenerationContext.bSkipParticipatingObjectsPass = true;

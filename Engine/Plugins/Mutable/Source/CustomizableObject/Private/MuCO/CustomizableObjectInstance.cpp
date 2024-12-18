@@ -749,7 +749,7 @@ bool UCustomizableObjectInstance::IsParameterRelevant(const FString& ParamName) 
 	}
 
 	// This should have been precalculated in the last update if the appropriate flag in the instance was set.
-	int32 ParameterIndexInObject = CustomizableObject->FindParameter(ParamName);
+	int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
 	return GetPrivate()->RelevantParameters.Contains(ParameterIndexInObject);
 }
 
@@ -2815,7 +2815,7 @@ void UCustomizableObjectInstance::SetDefaultValue(const FString& ParamName)
 		return;
 	}
 
-	Descriptor.SetDefaultValue(CustomizableObject->FindParameter(ParamName));
+	Descriptor.SetDefaultValue(CustomizableObject->GetPrivate()->FindParameter(ParamName));
 }
 
 void UCustomizableObjectInstance::SetDefaultValues()

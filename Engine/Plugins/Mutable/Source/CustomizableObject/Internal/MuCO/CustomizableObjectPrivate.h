@@ -58,6 +58,110 @@ struct FCustomizableObjectInstanceDescriptor;
 
 FGuid CUSTOMIZABLEOBJECT_API GenerateIdentifier(const UCustomizableObject& CustomizableObject);
 
+
+// A USTRUCT version of FMeshToMeshVertData in SkeletalMeshTypes.h
+// We are taking advantage of the padding data to store from which asset this data comes from
+// maintaining the same memory footprint than the original.
+USTRUCT()
+struct FCustomizableObjectMeshToMeshVertData
+{
+	GENERATED_USTRUCT_BODY()
+
+	FCustomizableObjectMeshToMeshVertData() = default;
+
+	explicit FCustomizableObjectMeshToMeshVertData(const FMeshToMeshVertData& Original)
+		: Weight(Original.Weight)
+	{
+		for (int32 i = 0; i < 4; ++i)
+		{
+			PositionBaryCoordsAndDist[i] = Original.PositionBaryCoordsAndDist[i];
+			NormalBaryCoordsAndDist[i] = Original.NormalBaryCoordsAndDist[i];
+			TangentBaryCoordsAndDist[i] = Original.TangentBaryCoordsAndDist[i];
+			SourceMeshVertIndices[i] = Original.SourceMeshVertIndices[i];
+		}
+	}
+		
+
+	explicit operator FMeshToMeshVertData() const
+	{
+		FMeshToMeshVertData ReturnValue;
+
+		for (int32 i = 0; i < 4; ++i)
+		{
+			ReturnValue.PositionBaryCoordsAndDist[i] = PositionBaryCoordsAndDist[i];
+			ReturnValue.NormalBaryCoordsAndDist[i] = NormalBaryCoordsAndDist[i];
+			ReturnValue.TangentBaryCoordsAndDist[i] = TangentBaryCoordsAndDist[i];
+			ReturnValue.SourceMeshVertIndices[i] = SourceMeshVertIndices[i];
+		}
+		ReturnValue.Weight = Weight;
+		ReturnValue.Padding = 0;
+
+		return ReturnValue;
+	}
+
+	
+	// Barycentric coords and distance along normal for the position of the final vert
+	UPROPERTY()
+	float PositionBaryCoordsAndDist[4] = {0.f};
+
+	// Barycentric coords and distance along normal for the location of the unit normal endpoint
+	// Actual normal = ResolvedNormalPosition - ResolvedPosition
+	UPROPERTY()
+	float NormalBaryCoordsAndDist[4] = {0.f};
+
+	// Barycentric coords and distance along normal for the location of the unit Tangent endpoint
+	// Actual normal = ResolvedNormalPosition - ResolvedPosition
+	UPROPERTY()
+	float TangentBaryCoordsAndDist[4] = {0.f};
+
+	// Contains the 3 indices for verts in the source mesh forming a triangle, the last element
+	// is a flag to decide how the skinning works, 0xffff uses no simulation, and just normal
+	// skinning, anything else uses the source mesh and the above skin data to get the final position
+	UPROPERTY()
+	uint16	 SourceMeshVertIndices[4] = {0u, 0u, 0u, 0u};
+
+	UPROPERTY()
+	float Weight = 0.0f;
+
+	// Non serialized, unused padding. This is present in the FMeshToMeshVertData struct as Padding for alignment.
+	uint32 UnusedPadding = 0;
+
+	/**
+	 * Serializer
+	 *
+	 * @param Ar - archive to serialize with
+	 * @param V - vertex to serialize
+	 * @return archive that was used
+	 */
+	friend FArchive& operator<<(FArchive& Ar, FCustomizableObjectMeshToMeshVertData& V)
+	{
+		Ar << V.PositionBaryCoordsAndDist[0];
+		Ar << V.PositionBaryCoordsAndDist[1];
+		Ar << V.PositionBaryCoordsAndDist[2];
+		Ar << V.PositionBaryCoordsAndDist[3];
+		Ar << V.NormalBaryCoordsAndDist[0];
+		Ar << V.NormalBaryCoordsAndDist[1];
+		Ar << V.NormalBaryCoordsAndDist[2];
+		Ar << V.NormalBaryCoordsAndDist[3];
+		Ar << V.TangentBaryCoordsAndDist[0];
+		Ar << V.TangentBaryCoordsAndDist[1];
+		Ar << V.TangentBaryCoordsAndDist[2];
+		Ar << V.TangentBaryCoordsAndDist[3];
+
+		Ar << V.SourceMeshVertIndices[0];
+		Ar << V.SourceMeshVertIndices[1];
+		Ar << V.SourceMeshVertIndices[2];
+		Ar << V.SourceMeshVertIndices[3];
+
+		Ar << V.Weight;
+
+		return Ar;
+	}
+};
+static_assert(sizeof(FCustomizableObjectMeshToMeshVertData) == sizeof(float)*4*3 + sizeof(uint16)*4 + sizeof(float) + sizeof(uint32));
+template<> struct TCanBulkSerialize<FCustomizableObjectMeshToMeshVertData> { enum { Value = true }; };
+
+
 // Warning! MutableCompiledDataHeader must be the first data serialized in a stream
 struct MutableCompiledDataStreamHeader
 {
@@ -1067,7 +1171,7 @@ struct FModelResources
 	 * Index with CustomizableObject Component index
 	 */
 	UPROPERTY()
-	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
+	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;	
 
 	/** Skeletons used by the compiled mu::FModel. */
 	UPROPERTY()
@@ -1484,6 +1588,40 @@ public:
 	void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
 
 	FName GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
+
+#if WITH_EDITORONLY_DATA
+	EMutableCompileMeshType GetMeshCompileType() const;
+	
+	const TArray<TSoftObjectPtr<UCustomizableObject>>& GetWorkingSet() const;
+
+	bool IsAssetUserDataMergeEnabled() const;
+	
+	bool IsTableMaterialsParentCheckDisabled() const;
+
+	bool IsRealTimeMorphTargetsEnabled() const;
+
+	bool IsClothingEnabled() const;
+	
+	bool Is16BitBoneWeightsEnabled() const;
+	
+	bool IsAltSkinWeightProfilesEnabled() const;
+	
+	bool IsPhysicsAssetMergeEnabled() const;
+	
+	bool IsEnabledAnimBpPhysicsAssetsManipulation() const;
+#endif
+	
+	const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
+
+	int32 GetEnumParameterNumValues(int32 ParamIndex) const;
+
+	FString FindIntParameterValueName(int32 ParamIndex, int32 ParamValue) const;
+
+	int32 FindState(const FString& Name) const;
+
+	int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
+
+	bool IsParameterMultidimensional(const int32& InParamIndex) const;
 	
 	/** Cache of generated SkeletalMeshes */
 	FMeshCache MeshCache;

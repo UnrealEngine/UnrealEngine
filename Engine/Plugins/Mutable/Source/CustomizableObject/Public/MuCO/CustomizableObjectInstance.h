@@ -381,7 +381,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	const FString& GetIntParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 
-	/** Set the currently selected option value for the given parameter, by parameter index and option name. */
+	UE_DEPRECATED(5.6, "Use ParameterName signature instead")
 	void SetIntParameterSelectedOption(int32 IntParamIndex, const FString& SelectedOption, int32 RangeIndex = -1);
 
 	/** Set the currently selected option value for the given parameter, by parameter name and option name. */
@@ -431,7 +431,6 @@ public:
 	/** Sets the transform value "TransformValue" of a transform parameter with name "TransformParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
-	
 	
 	/** Sets the projector values of a projector parameter with index "ProjectorParamIndex". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
