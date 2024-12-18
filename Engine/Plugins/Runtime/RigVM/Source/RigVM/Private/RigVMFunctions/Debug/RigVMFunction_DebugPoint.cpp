@@ -19,12 +19,12 @@ FRigVMFunction_DebugPoint_Execute()
 	{
 		case ERigUnitDebugPointMode::Point:
 		{
-			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, DrawVector, Scale, Color);
+			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, DrawVector, Scale, Color, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 		case ERigUnitDebugPointMode::Vector:
 		{
-			ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, Center, DrawVector, Color, Thickness);
+			ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, Center, DrawVector, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 	}
@@ -60,12 +60,12 @@ FRigVMFunction_DebugPointMutable_Execute()
 	{
 		case ERigUnitDebugPointMode::Point:
 		{
-			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, DrawVector, Scale, Color);
+			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, DrawVector, Scale, Color, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 		case ERigUnitDebugPointMode::Vector:
 		{
-			ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, Center, DrawVector, Color, Thickness);
+			ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, Center, DrawVector, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 	}

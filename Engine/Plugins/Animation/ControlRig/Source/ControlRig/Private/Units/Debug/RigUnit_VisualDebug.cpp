@@ -8,7 +8,7 @@
 
 FRigUnit_VisualDebugVector_Execute()
 {
-	FRigUnit_VisualDebugVectorItemSpace::StaticExecute(ExecuteContext, Value, bEnabled, Mode, Color, Thickness, Scale, FRigElementKey(BoneSpace, ERigElementType::Bone));
+	FRigUnit_VisualDebugVectorItemSpace::StaticExecute(ExecuteContext, Value, bEnabled, Mode, Color, Thickness, Scale, FRigElementKey(BoneSpace, ERigElementType::Bone), DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigUnit_VisualDebugVector::GetUpgradeInfo() const
@@ -44,12 +44,12 @@ FRigUnit_VisualDebugVectorItemSpace_Execute()
 	{
 		case ERigUnitVisualDebugPointMode::Point:
 		{
-			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, Value, Thickness, Color);
+			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, Value, Thickness, Color, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 		case ERigUnitVisualDebugPointMode::Vector:
 		{
-			ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, FVector::ZeroVector, Value * Scale, Color, Thickness);
+			ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, FVector::ZeroVector, Value * Scale, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 		default:
@@ -61,7 +61,7 @@ FRigUnit_VisualDebugVectorItemSpace_Execute()
 
 FRigUnit_VisualDebugQuat_Execute()
 {
-	FRigUnit_VisualDebugQuatItemSpace::StaticExecute(ExecuteContext, Value, bEnabled, Thickness, Scale, FRigElementKey(BoneSpace, ERigElementType::Bone));
+	FRigUnit_VisualDebugQuatItemSpace::StaticExecute(ExecuteContext, Value, bEnabled, Thickness, Scale, FRigElementKey(BoneSpace, ERigElementType::Bone), DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigUnit_VisualDebugVectorItemSpace::GetUpgradeInfo() const
@@ -97,12 +97,12 @@ FRigUnit_VisualDebugQuatItemSpace_Execute()
     FTransform Transform = FTransform::Identity;
     Transform.SetRotation(Value);
 
-	FRigUnit_VisualDebugTransformItemSpace::StaticExecute(ExecuteContext, Transform, bEnabled, Thickness, Scale, Space);
+	FRigUnit_VisualDebugTransformItemSpace::StaticExecute(ExecuteContext, Transform, bEnabled, Thickness, Scale, Space, DebugDrawSettings);
 }
 
 FRigUnit_VisualDebugTransform_Execute()
 {
-	FRigUnit_VisualDebugTransformItemSpace::StaticExecute(ExecuteContext, Value, bEnabled, Thickness, Scale, FRigElementKey(BoneSpace, ERigElementType::Bone));
+	FRigUnit_VisualDebugTransformItemSpace::StaticExecute(ExecuteContext, Value, bEnabled, Thickness, Scale, FRigElementKey(BoneSpace, ERigElementType::Bone), DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigUnit_VisualDebugQuatItemSpace::GetUpgradeInfo() const
@@ -156,5 +156,5 @@ FRigUnit_VisualDebugTransformItemSpace_Execute()
 		WorldOffset = ExecuteContext.Hierarchy->GetGlobalTransform(Space);
 	}
 
-	ExecuteContext.GetDrawInterface()->DrawAxes(WorldOffset, Value, Scale, Thickness);
+	ExecuteContext.GetDrawInterface()->DrawAxes(WorldOffset, Value, Scale, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 }

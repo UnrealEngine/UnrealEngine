@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DynamicMeshBuilder.h"
+#include "Engine/EngineTypes.h"
 #include "RigVMDrawInstruction.generated.h"
 
 class FMaterialRenderProxy;
@@ -26,42 +27,43 @@ struct RIGVM_API FRigVMDrawInstruction
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
-	FName Name;
+	FName Name = NAME_None;
 
 	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
-	TEnumAsByte<ERigVMDrawSettings::Primitive> PrimitiveType;
+	TEnumAsByte<ERigVMDrawSettings::Primitive> PrimitiveType = ERigVMDrawSettings::Points;
 
 	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
 	TArray<FVector> Positions;
 
 	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
-	FLinearColor Color;
+	FLinearColor Color = FLinearColor::Red;
 
 	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
-	float Thickness;
+	float Thickness = 0.f;
 
 	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
-	FTransform Transform;
+	FTransform Transform = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
+	TEnumAsByte<ESceneDepthPriorityGroup> DepthPriority = ESceneDepthPriorityGroup::SDPG_Foreground;
+
+	UPROPERTY(EditAnywhere, Category = "DrawInstruction")
+	float Lifetime = -1.f;
 
 	// This is to draw cone, they're not UPROPERTY
 	TArray<FDynamicMeshVertex> MeshVerts;
 	TArray<uint32> MeshIndices;
 	FMaterialRenderProxy* MaterialRenderProxy = nullptr;
 
-	FRigVMDrawInstruction()
-		: Name(NAME_None)
-		, PrimitiveType(ERigVMDrawSettings::Points)
-		, Color(FLinearColor::Red)
-		, Thickness(0.f)
-		, Transform(FTransform::Identity)
-	{}
+	FRigVMDrawInstruction() = default;
 
-	FRigVMDrawInstruction(ERigVMDrawSettings::Primitive InPrimitiveType, const FLinearColor& InColor, float InThickness = 0.f, FTransform InTransform = FTransform::Identity)
-		: Name(NAME_None)
-		, PrimitiveType(InPrimitiveType)
+	FRigVMDrawInstruction(ERigVMDrawSettings::Primitive InPrimitiveType, const FLinearColor& InColor, float InThickness = 0.f, FTransform InTransform = FTransform::Identity, ESceneDepthPriorityGroup InDepthPriority = ESceneDepthPriorityGroup::SDPG_Foreground, float InLifetime = -1.f)
+		: PrimitiveType(InPrimitiveType)
 		, Color(InColor)
 		, Thickness(InThickness)
 		, Transform(InTransform)
+		, DepthPriority(InDepthPriority)
+		, Lifetime(InLifetime)
 	{}
 
 	bool IsValid() const

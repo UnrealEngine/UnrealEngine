@@ -11,5 +11,5 @@ FRigVMFunction_DebugLineNoSpace_Execute()
 		return;
 	}
 
-	ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, A, B, Color, Thickness);
+	ExecuteContext.GetDrawInterface()->DrawLine(WorldOffset, A, B, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 }

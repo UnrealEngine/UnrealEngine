@@ -16,7 +16,8 @@ FRigUnit_DebugRectangle_Execute()
 		Thickness,
 		FRigElementKey(Space, ERigElementType::Bone), 
 		WorldOffset, 
-		bEnabled);
+		bEnabled,
+		DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigUnit_DebugRectangle::GetUpgradeInfo() const
@@ -60,7 +61,7 @@ FRigUnit_DebugRectangleItemSpace_Execute()
 		DrawTransform = DrawTransform * ExecuteContext.Hierarchy->GetGlobalTransform(Space);
 	}
 
-	ExecuteContext.GetDrawInterface()->DrawRectangle(WorldOffset, DrawTransform, Scale, Color, Thickness);
+	ExecuteContext.GetDrawInterface()->DrawRectangle(WorldOffset, DrawTransform, Scale, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 }
 
 FRigUnit_DebugArc_Execute()
@@ -76,7 +77,8 @@ FRigUnit_DebugArc_Execute()
 		Detail,
 		FRigElementKey(Space, ERigElementType::Bone), 
 		WorldOffset, 
-		bEnabled);
+		bEnabled,
+		DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigUnit_DebugArc::GetUpgradeInfo() const
@@ -126,5 +128,5 @@ FRigUnit_DebugArcItemSpace_Execute()
 		DrawTransform = DrawTransform * ExecuteContext.Hierarchy->GetGlobalTransform(Space);
 	}
 
-	ExecuteContext.GetDrawInterface()->DrawArc(WorldOffset, DrawTransform, Radius, FMath::DegreesToRadians(MinimumDegrees), FMath::DegreesToRadians(MaximumDegrees), Color, Thickness, Detail);
+	ExecuteContext.GetDrawInterface()->DrawArc(WorldOffset, DrawTransform, Radius, FMath::DegreesToRadians(MinimumDegrees), FMath::DegreesToRadians(MaximumDegrees), Color, Thickness, Detail, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 }

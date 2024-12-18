@@ -18,18 +18,18 @@ FRigVMFunction_DebugTransformMutableNoSpace_Execute()
 	{
 		case ERigUnitDebugTransformMode::Axes:
 		{
-			ExecuteContext.GetDrawInterface()->DrawAxes(WorldOffset, DrawTransform, Scale, Thickness);
+			ExecuteContext.GetDrawInterface()->DrawAxes(WorldOffset, DrawTransform, Scale, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 		case ERigUnitDebugTransformMode::Point:
 		{
-			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, DrawTransform.GetLocation(), Scale, Color);
+			ExecuteContext.GetDrawInterface()->DrawPoint(WorldOffset, DrawTransform.GetLocation(), Scale, Color, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 		case ERigUnitDebugTransformMode::Box:
 		{
 			DrawTransform.SetScale3D(DrawTransform.GetScale3D() * Scale);
-			ExecuteContext.GetDrawInterface()->DrawBox(WorldOffset, DrawTransform, Color, Thickness);
+			ExecuteContext.GetDrawInterface()->DrawBox(WorldOffset, DrawTransform, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 			break;
 		}
 	}
@@ -52,7 +52,8 @@ FRigVMFunction_DebugTransformArrayMutableNoSpace_Execute()
 			Thickness,
 			Scale,
 			WorldOffset, 
-			bEnabled);
+			bEnabled,
+			DebugDrawSettings);
 	}
 
 	if(ParentIndices.Num() == Transforms.Num())
@@ -66,7 +67,9 @@ FRigVMFunction_DebugTransformArrayMutableNoSpace_Execute()
 					Transforms[Index].GetTranslation(),
 					Transforms[ParentIndices[Index]].GetTranslation(),
 					Color,
-					Thickness
+					Thickness,
+					DebugDrawSettings.DepthPriority,
+					DebugDrawSettings.Lifetime
 				);
 			}
 		}

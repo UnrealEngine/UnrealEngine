@@ -18,7 +18,8 @@ FRigUnit_DebugBezier_Execute()
 		Detail, 
 		FRigElementKey(Space, ERigElementType::Bone), 
 		WorldOffset, 
-		bEnabled);
+		bEnabled,
+		DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigUnit_DebugBezier::GetUpgradeInfo() const

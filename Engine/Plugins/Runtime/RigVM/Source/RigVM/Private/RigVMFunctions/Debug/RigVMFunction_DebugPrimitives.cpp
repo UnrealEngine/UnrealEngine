@@ -13,7 +13,8 @@ FRigVMFunction_DebugRectangle_Execute()
 		Scale,
 		Thickness,
 		WorldOffset, 
-		bEnabled);
+		bEnabled,
+		DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigVMFunction_DebugRectangle::GetUpgradeInfo() const
@@ -37,7 +38,7 @@ FRigVMFunction_DebugRectangleNoSpace_Execute()
 		return;
 	}
 
-	ExecuteContext.GetDrawInterface()->DrawRectangle(WorldOffset, Transform, Scale, Color, Thickness);
+	ExecuteContext.GetDrawInterface()->DrawRectangle(WorldOffset, Transform, Scale, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 }
 
 FRigVMFunction_DebugArc_Execute()
@@ -52,7 +53,8 @@ FRigVMFunction_DebugArc_Execute()
 		Thickness,
 		Detail,
 		WorldOffset, 
-		bEnabled);
+		bEnabled,
+		DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigVMFunction_DebugArc::GetUpgradeInfo() const
@@ -79,7 +81,7 @@ FRigVMFunction_DebugArcNoSpace_Execute()
 		return;
 	}
 
-	ExecuteContext.GetDrawInterface()->DrawArc(WorldOffset, Transform, Radius, FMath::DegreesToRadians(MinimumDegrees), FMath::DegreesToRadians(MaximumDegrees), Color, Thickness, Detail);
+	ExecuteContext.GetDrawInterface()->DrawArc(WorldOffset, Transform, Radius, FMath::DegreesToRadians(MinimumDegrees), FMath::DegreesToRadians(MaximumDegrees), Color, Thickness, Detail, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 }
 
 FRigVMFunction_DebugBoxNoSpace_Execute()
@@ -92,5 +94,5 @@ FRigVMFunction_DebugBoxNoSpace_Execute()
 	FTransform Transform = FTransform::Identity;
 	Transform.SetTranslation(Box.GetCenter());
 	Transform.SetScale3D(Box.GetSize());
-	ExecuteContext.GetDrawInterface()->DrawBox(WorldOffset, Transform, Color, Thickness);
+	ExecuteContext.GetDrawInterface()->DrawBox(WorldOffset, Transform, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 }

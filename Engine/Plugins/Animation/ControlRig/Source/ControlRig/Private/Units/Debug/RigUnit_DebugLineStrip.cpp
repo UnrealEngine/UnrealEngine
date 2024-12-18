@@ -15,7 +15,8 @@ FRigUnit_DebugLineStrip_Execute()
 		Thickness,
 		FRigElementKey(Space, ERigElementType::Bone), 
 		WorldOffset, 
-		bEnabled);
+		bEnabled,
+		DebugDrawSettings);
 }
 
 FRigVMStructUpgradeInfo FRigUnit_DebugLineStrip::GetUpgradeInfo() const
@@ -48,11 +49,11 @@ FRigUnit_DebugLineStripItemSpace_Execute()
 		{
 			PointsTransformed.Add(Transform.TransformPosition(Point));
 		}
-		ExecuteContext.GetDrawInterface()->DrawLineStrip(WorldOffset, PointsTransformed, Color, Thickness);
+		ExecuteContext.GetDrawInterface()->DrawLineStrip(WorldOffset, PointsTransformed, Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 	}
 	else
 	{
-		ExecuteContext.GetDrawInterface()->DrawLineStrip(WorldOffset, TArrayView<const FVector>(Points.GetData(), Points.Num()), Color, Thickness);
+		ExecuteContext.GetDrawInterface()->DrawLineStrip(WorldOffset, TArrayView<const FVector>(Points.GetData(), Points.Num()), Color, Thickness, DebugDrawSettings.DepthPriority, DebugDrawSettings.Lifetime);
 	}
 }
 

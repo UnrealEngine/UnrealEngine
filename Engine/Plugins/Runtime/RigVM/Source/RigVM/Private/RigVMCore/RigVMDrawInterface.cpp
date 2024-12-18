@@ -18,68 +18,68 @@ void FRigVMDrawInterface::DrawInstruction(const FRigVMDrawInstruction& InInstruc
 	Instructions.Add(InInstruction);
 }
 
-void FRigVMDrawInterface::DrawPoint(const FTransform& WorldOffset, const FVector& Position, float Size, const FLinearColor& Color)
+void FRigVMDrawInterface::DrawPoint(const FTransform& WorldOffset, const FVector& Position, float Size, const FLinearColor& Color, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Points, Color, Size, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Points, Color, Size, WorldOffset, DepthPriority, Lifetime);
 	Instruction.Positions.Add(Position);
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawPoints(const FTransform& WorldOffset, const TArrayView<const FVector>& Points, float Size, const FLinearColor& Color)
+void FRigVMDrawInterface::DrawPoints(const FTransform& WorldOffset, const TArrayView<const FVector>& Points, float Size, const FLinearColor& Color, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Points, Color, Size, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Points, Color, Size, WorldOffset, DepthPriority, Lifetime);
 	Instruction.Positions.Append(Points.GetData(), Points.Num());
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawLine(const FTransform& WorldOffset, const FVector& LineStart, const FVector& LineEnd, const FLinearColor& Color, float Thickness)
+void FRigVMDrawInterface::DrawLine(const FTransform& WorldOffset, const FVector& LineStart, const FVector& LineEnd, const FLinearColor& Color, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, WorldOffset, DepthPriority, Lifetime);
 	Instruction.Positions.Add(LineStart);
 	Instruction.Positions.Add(LineEnd);
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawLines(const FTransform& WorldOffset, const TArrayView<const FVector>& Positions, const FLinearColor& Color, float Thickness)
+void FRigVMDrawInterface::DrawLines(const FTransform& WorldOffset, const TArrayView<const FVector>& Positions, const FLinearColor& Color, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, WorldOffset, DepthPriority, Lifetime);
 	Instruction.Positions.Append(Positions.GetData(), Positions.Num());
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawLineStrip(const FTransform& WorldOffset, const TArrayView<const FVector>& Positions, const FLinearColor& Color, float Thickness)
+void FRigVMDrawInterface::DrawLineStrip(const FTransform& WorldOffset, const TArrayView<const FVector>& Positions, const FLinearColor& Color, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::LineStrip, Color, Thickness, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::LineStrip, Color, Thickness, WorldOffset, DepthPriority, Lifetime);
 	Instruction.Positions.Append(Positions.GetData(), Positions.Num());
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawBox(const FTransform& WorldOffset, const FTransform& Transform, const FLinearColor& Color, float Thickness)
+void FRigVMDrawInterface::DrawBox(const FTransform& WorldOffset, const FTransform& Transform, const FLinearColor& Color, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -88,7 +88,7 @@ void FRigVMDrawInterface::DrawBox(const FTransform& WorldOffset, const FTransfor
 
 	FTransform DrawTransform = Transform * WorldOffset;
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, DrawTransform);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, DrawTransform, DepthPriority, Lifetime);
 
 	Instruction.Positions.Add(FVector(0.5f, 0.5f, 0.5f));
 	Instruction.Positions.Add(FVector(0.5f, -0.5f, 0.5f));
@@ -120,7 +120,7 @@ void FRigVMDrawInterface::DrawBox(const FTransform& WorldOffset, const FTransfor
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const FTransform& Transform, float Size, float Thickness)
+void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const FTransform& Transform, float Size, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -132,7 +132,7 @@ void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const FTransfo
 	DrawLine(WorldOffset, Transform.GetLocation(), Transform.TransformPosition(FVector(0.f, 0.f, Size)), FLinearColor::Blue, Thickness);
 }
 
-void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const TArrayView<const FTransform>& Transforms, float Size, float Thickness)
+void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const TArrayView<const FTransform>& Transforms, float Size, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -144,9 +144,9 @@ void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const TArrayVi
 		return;
 	}
 
-	FRigVMDrawInstruction InstructionX(ERigVMDrawSettings::Lines, FLinearColor::Red, Thickness, WorldOffset);
-	FRigVMDrawInstruction InstructionY(ERigVMDrawSettings::Lines, FLinearColor::Green, Thickness, WorldOffset);
-	FRigVMDrawInstruction InstructionZ(ERigVMDrawSettings::Lines, FLinearColor::Blue, Thickness, WorldOffset);
+	FRigVMDrawInstruction InstructionX(ERigVMDrawSettings::Lines, FLinearColor::Red, Thickness, WorldOffset, DepthPriority, Lifetime);
+	FRigVMDrawInstruction InstructionY(ERigVMDrawSettings::Lines, FLinearColor::Green, Thickness, WorldOffset, DepthPriority, Lifetime);
+	FRigVMDrawInstruction InstructionZ(ERigVMDrawSettings::Lines, FLinearColor::Blue, Thickness, WorldOffset, DepthPriority, Lifetime);
 
 	InstructionX.Positions.Reserve(Transforms.Num() * 2);
 	InstructionY.Positions.Reserve(Transforms.Num() * 2);
@@ -168,14 +168,14 @@ void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const TArrayVi
 }
 
 void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const FTransform& Transform,
-	const FLinearColor& InColor, float Size, float Thickness)
+	const FLinearColor& InColor, float Size, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, InColor, Thickness, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, InColor, Thickness, WorldOffset, DepthPriority, Lifetime);
 
 	Instruction.Positions.Reserve(6);
 	Instruction.Positions.Add(Transform.GetLocation());
@@ -189,7 +189,7 @@ void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const FTransfo
 }
 
 void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const TArrayView<const FTransform>& Transforms,
-	const FLinearColor& InColor, float Size, float Thickness)
+	const FLinearColor& InColor, float Size, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -201,7 +201,7 @@ void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const TArrayVi
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, InColor, Thickness, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, InColor, Thickness, WorldOffset, DepthPriority, Lifetime);
 
 	Instruction.Positions.Reserve(Transforms.Num() * 6);
 
@@ -218,7 +218,7 @@ void FRigVMDrawInterface::DrawAxes(const FTransform& WorldOffset, const TArrayVi
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawRectangle(const FTransform& WorldOffset, const FTransform& Transform, float Size, const FLinearColor& Color, float Thickness)
+void FRigVMDrawInterface::DrawRectangle(const FTransform& WorldOffset, const FTransform& Transform, float Size, const FLinearColor& Color, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -227,7 +227,7 @@ void FRigVMDrawInterface::DrawRectangle(const FTransform& WorldOffset, const FTr
 
 	FTransform DrawTransform = Transform * WorldOffset;
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::LineStrip, Color, Thickness, DrawTransform);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::LineStrip, Color, Thickness, DrawTransform, DepthPriority, Lifetime);
 
 	float Extent = Size * 0.5f;
 	Instruction.Positions.Reserve(5);
@@ -240,7 +240,7 @@ void FRigVMDrawInterface::DrawRectangle(const FTransform& WorldOffset, const FTr
 	Instructions.Add(Instruction);
 }
 
-void FRigVMDrawInterface::DrawArc(const FTransform& WorldOffset, const FTransform& Transform, float Radius, float MinimumAngle, float MaximumAngle, const FLinearColor& Color, float Thickness, int32 Detail)
+void FRigVMDrawInterface::DrawArc(const FTransform& WorldOffset, const FTransform& Transform, float Radius, float MinimumAngle, float MaximumAngle, const FLinearColor& Color, float Thickness, int32 Detail, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -251,7 +251,7 @@ void FRigVMDrawInterface::DrawArc(const FTransform& WorldOffset, const FTransfor
 	
 	FTransform DrawTransform = Transform * WorldOffset;
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::LineStrip, Color, Thickness, DrawTransform);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::LineStrip, Color, Thickness, DrawTransform, DepthPriority, Lifetime);
 	Instruction.Positions.Reserve(Count);
 
 	FVector V = FVector(Radius, 0.f, 0.f);
@@ -274,13 +274,13 @@ void FRigVMDrawInterface::DrawArc(const FTransform& WorldOffset, const FTransfor
 }
 
 void FRigVMDrawInterface::DrawCircle(const FTransform& WorldOffset, const FTransform& Transform, float Radius,
-	const FLinearColor& Color, float Thickness, int32 Detail)
+	const FLinearColor& Color, float Thickness, int32 Detail, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	DrawArc(WorldOffset, Transform, Radius, 0, TWO_PI, Color, Thickness, Detail);
 }
 
 void FRigVMDrawInterface::DrawSphere(const FTransform& WorldOffset, const FTransform& Transform, float Radius, 
-	const FLinearColor& Color, float Thickness, int32 Detail)
+	const FLinearColor& Color, float Thickness, int32 Detail, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	// Circles are drawn in the XY plane
 	FTransform R1(FQuat(FVector(1.f, 0.f, 0.f), HALF_PI));
@@ -291,7 +291,7 @@ void FRigVMDrawInterface::DrawSphere(const FTransform& WorldOffset, const FTrans
 }
 
 void FRigVMDrawInterface::DrawHemisphere(const FTransform& WorldOffset, const FTransform& Transform, float Radius,
-	const FLinearColor& Color, float Thickness, int32 Detail)
+	const FLinearColor& Color, float Thickness, int32 Detail, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	// Circles are drawn in the XY plane
 	FTransform R1(FQuat(FVector(1.f, 0.f, 0.f), HALF_PI));
@@ -302,7 +302,7 @@ void FRigVMDrawInterface::DrawHemisphere(const FTransform& WorldOffset, const FT
 }
 
 void FRigVMDrawInterface::DrawCapsule(const FTransform& WorldOffset, const FTransform& Transform,
-	float Radius, float Length, const FLinearColor& Color, float Thickness, int32 Detail)
+	float Radius, float Length, const FLinearColor& Color, float Thickness, int32 Detail, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	FTransform T1(FVector(0, 0, Length * 0.5));
 	FTransform T2(FQuat(FVector(0.f, 1.f, 0.f), PI), FVector(0, 0, -Length * 0.5));
@@ -325,7 +325,9 @@ void FRigVMDrawInterface::DrawCapsule(const FTransform& WorldOffset, const FTran
 }
 
 
-void FRigVMDrawInterface::DrawCone(const FTransform& WorldOffset, const FTransform& ConeOffset, float Angle1, float Angle2, uint32 NumSides, bool bDrawSideLines, const FLinearColor& SideLineColor, FMaterialRenderProxy* const MaterialRenderProxy, float SideLineThickness)
+void FRigVMDrawInterface::DrawCone(const FTransform& WorldOffset, const FTransform& ConeOffset, float Angle1, float Angle2, uint32 NumSides,
+	bool bDrawSideLines, const FLinearColor& SideLineColor, FMaterialRenderProxy* const MaterialRenderProxy, float SideLineThickness,
+	ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -343,6 +345,8 @@ void FRigVMDrawInterface::DrawCone(const FTransform& WorldOffset, const FTransfo
 	MeshInstruction.MeshVerts = MeshVerts;
 	MeshInstruction.MeshIndices = MeshIndices;
 	MeshInstruction.MaterialRenderProxy = MaterialRenderProxy;
+	MeshInstruction.DepthPriority = DepthPriority;
+	MeshInstruction.Lifetime = Lifetime;
 	Instructions.Add(MeshInstruction);
 
 	if (bDrawSideLines)
@@ -362,14 +366,14 @@ void FRigVMDrawInterface::DrawCone(const FTransform& WorldOffset, const FTransfo
 }
 
 void FRigVMDrawInterface::DrawArrow(const FTransform& WorldOffset, const FVector& Direction, const FVector& Side,
-	const FLinearColor& Color, float Thickness)
+	const FLinearColor& Color, float Thickness, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
 
-	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, WorldOffset);
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Lines, Color, Thickness, WorldOffset, DepthPriority, Lifetime);
 
 	Instruction.Positions.SetNum(6);
 	Instruction.Positions[0] = FVector::ZeroVector;
@@ -383,7 +387,7 @@ void FRigVMDrawInterface::DrawArrow(const FTransform& WorldOffset, const FVector
 }
 
 void FRigVMDrawInterface::DrawPlane(const FTransform& WorldOffset, const FVector2D& Scale, const FLinearColor& MeshColor,
-	bool bDrawLines, const FLinearColor& LineColor, FMaterialRenderProxy* const MaterialRenderProxy)
+	bool bDrawLines, const FLinearColor& LineColor, FMaterialRenderProxy* const MaterialRenderProxy, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	if (!IsEnabled())
 	{
@@ -403,12 +407,14 @@ void FRigVMDrawInterface::DrawPlane(const FTransform& WorldOffset, const FVector
 	};
 	MeshInstruction.MeshIndices = { 0, 1, 2, 2, 3, 0 };
 	MeshInstruction.MaterialRenderProxy = MaterialRenderProxy;
+	MeshInstruction.DepthPriority = DepthPriority;
+	MeshInstruction.Lifetime = Lifetime;
 
 	Instructions.Add(MeshInstruction);
 
 	if (bDrawLines)
 	{
-		FRigVMDrawInstruction LinesInstruction(ERigVMDrawSettings::LineStrip, LineColor, 0.f, WorldOffset);
+		FRigVMDrawInstruction LinesInstruction(ERigVMDrawSettings::LineStrip, LineColor, 0.f, WorldOffset, DepthPriority, Lifetime);
 
 		LinesInstruction.Positions.Reserve(5);
 		LinesInstruction.Positions.Add(FVector(MeshInstruction.MeshVerts[0].Position));
