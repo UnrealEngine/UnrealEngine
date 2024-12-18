@@ -57,8 +57,6 @@ UVolumetricCloudComponent::UVolumetricCloudComponent(const FObjectInitializer& O
 	, bRenderInMainPass(true)
 	, VolumetricCloudSceneProxy(nullptr)
 {
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> VolumetricCloudDefaultMaterialRef(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
-	Material = VolumetricCloudDefaultMaterialRef.Object;
 }
 
 UVolumetricCloudComponent::~UVolumetricCloudComponent()
@@ -139,6 +137,20 @@ void UVolumetricCloudComponent::Serialize(FArchive& Ar)
 	{
 		ReflectionViewSampleCountScaleValue = ReflectionViewSampleCountScale_DEPRECATED;
 		ShadowReflectionViewSampleCountScaleValue = ShadowReflectionViewSampleCountScale_DEPRECATED;
+	}
+}
+
+void UVolumetricCloudComponent::OnRegister()
+{
+	Super::OnRegister();
+
+	// Only load and assign a default the material if none is assigned.
+	// This prevent the loading of default the material in game, and provide a default material in editor when drag and dropping the component.
+	if (Material == nullptr)
+	{
+		// This is a similar behavior to material on meshes: a default material is always assigned if none are set.
+		check(IsInGameThread());
+		Material = LoadObject<UMaterialInterface>(NULL, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
 	}
 }
 

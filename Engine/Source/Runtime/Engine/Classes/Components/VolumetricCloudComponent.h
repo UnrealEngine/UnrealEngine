@@ -202,6 +202,7 @@ protected:
 	//~ Begin UActorComponent Interface.
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	virtual void DestroyRenderState_Concurrent() override;
+	virtual void OnRegister() override;
 	//~ End UActorComponent Interface.
 
 public:
