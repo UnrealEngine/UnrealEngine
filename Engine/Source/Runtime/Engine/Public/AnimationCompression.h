@@ -35,11 +35,11 @@ ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogAnimationCompression, Display, All);
 #define Quant11BitFactor  (1023.f)
 #define Quant11BitOffs    (1023)
 
-//@TODO: Explore different scales
-inline static constexpr int32 LogScale = 7;
-
 namespace AnimationCompressionUtils
 {
+	//@TODO: Explore different scales
+	inline static constexpr int32 LogScale = 7;
+
 	template<typename ValueType>
 	inline ValueType UnalignedRead(const void* Ptr)
 	{
@@ -907,7 +907,7 @@ public:
 			const uint16* RESTRICT TypedKeyData = (const uint16*)KeyData;
 			if (FormatFlags & 1)
 			{
-				Out.X = FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(*TypedKeyData++);
+				Out.X = FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(*TypedKeyData++);
 			}
 			else
 			{
@@ -916,7 +916,7 @@ public:
 
 			if (FormatFlags & 2)
 			{
-				Out.Y = FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(*TypedKeyData++);
+				Out.Y = FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(*TypedKeyData++);
 			}
 			else
 			{
@@ -925,7 +925,7 @@ public:
 
 			if (FormatFlags & 4)
 			{
-				Out.Z = FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(*TypedKeyData++);
+				Out.Z = FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(*TypedKeyData++);
 			}
 			else
 			{
@@ -1090,7 +1090,7 @@ public:
 			const uint16* RESTRICT TypedKeyData = (const uint16*)KeyData;
 			if (FormatFlags & 1)
 			{
-				Out.X = FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(*TypedKeyData++);
+				Out.X = FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(*TypedKeyData++);
 			}
 			else
 			{
@@ -1099,7 +1099,7 @@ public:
 
 			if (FormatFlags & 2)
 			{
-				Out.Y = FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(*TypedKeyData++);
+				Out.Y = FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(*TypedKeyData++);
 			}
 			else
 			{
@@ -1108,7 +1108,7 @@ public:
 
 			if (FormatFlags & 4)
 			{
-				Out.Z = FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(*TypedKeyData++);
+				Out.Z = FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(*TypedKeyData++);
 			}
 			else
 			{

@@ -154,24 +154,24 @@ protected:
 
 			if (bHasX)
 			{
-				X = FAnimationCompression_PerTrackUtils::CompressFixed16(V.X, LogScale);
+				X = FAnimationCompression_PerTrackUtils::CompressFixed16(V.X, AnimationCompressionUtils::LogScale);
 				AppendBytes(&X, sizeof(X));
 			}
 			if (bHasY)
 			{
-				Y = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Y, LogScale);
+				Y = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Y, AnimationCompressionUtils::LogScale);
 				AppendBytes(&Y, sizeof(Y));
 			}
 			if (bHasZ)
 			{
-				Z = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Z, LogScale);
+				Z = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Z, AnimationCompressionUtils::LogScale);
 				AppendBytes(&Z, sizeof(Z));
 			}
 
 			const FVector3f DecompressedV(
-				bHasX ? FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(X) : 0.0f,
-				bHasY ? FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(Y) : 0.0f,
-				bHasZ ? FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(Z) : 0.0f);
+				bHasX ? FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(X) : 0.0f,
+				bHasY ? FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(Y) : 0.0f,
+				bHasZ ? FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(Z) : 0.0f);
 
 			const float Error = (V - DecompressedV).Size();
 			MaxError = FMath::Max(MaxError, Error);
@@ -637,24 +637,24 @@ protected:
 
 			if (bHasX)
 			{
-				X = FAnimationCompression_PerTrackUtils::CompressFixed16(V.X, LogScale);
+				X = FAnimationCompression_PerTrackUtils::CompressFixed16(V.X, AnimationCompressionUtils::LogScale);
 				AppendBytes(&X, sizeof(X));
 			}
 			if (bHasY)
 			{
-				Y = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Y, LogScale);
+				Y = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Y, AnimationCompressionUtils::LogScale);
 				AppendBytes(&Y, sizeof(Y));
 			}
 			if (bHasZ)
 			{
-				Z = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Z, LogScale);
+				Z = FAnimationCompression_PerTrackUtils::CompressFixed16(V.Z, AnimationCompressionUtils::LogScale);
 				AppendBytes(&Z, sizeof(Z));
 			}
 
 			const FVector3f DecompressedV(
-				bHasX ? FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(X) : 0.0f,
-				bHasY ? FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(Y) : 0.0f,
-				bHasZ ? FAnimationCompression_PerTrackUtils::DecompressFixed16<LogScale>(Z) : 0.0f);
+				bHasX ? FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(X) : 0.0f,
+				bHasY ? FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(Y) : 0.0f,
+				bHasZ ? FAnimationCompression_PerTrackUtils::DecompressFixed16<AnimationCompressionUtils::LogScale>(Z) : 0.0f);
 
 			const float Error = (V - DecompressedV).Size();
 			MaxError = FMath::Max(MaxError, Error);
