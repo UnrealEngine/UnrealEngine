@@ -689,7 +689,7 @@ namespace UnrealBuildTool
 			}
 			string? hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
 			string? stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
-			return $"{hordeUrl}/job/{jobId}?step={stepId}";
+			return $"{hordeUrl}job/{jobId}?step={stepId}";
 		}
 
 		HashSet<uint> _usedBuckets = new();
