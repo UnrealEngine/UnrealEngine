@@ -158,6 +158,8 @@ public:
 	/** Logs all the content browser aliases */
 	void LogAliases() const;
 
+	void SetFilterShouldMatchCollectionContent(bool bInFilterShouldMatchCollectionContent);
+
 protected:
 	virtual void BuildRootPathVirtualTree() override;
 
@@ -242,4 +244,7 @@ private:
 
 	/** Delegate broadcast after all aliases removed to give chance for systems to re-add aliases */
 	FSimpleMulticastDelegate RebuildAliasesDelegate;
+
+	/** If true, EnumerateItemsMatchingFilter will include aliases of items contained in collections included in the filter */
+	bool bFilterShouldMatchCollectionContent = true;
 };

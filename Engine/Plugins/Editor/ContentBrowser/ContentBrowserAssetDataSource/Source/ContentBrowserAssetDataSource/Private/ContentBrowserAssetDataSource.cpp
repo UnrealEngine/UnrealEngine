@@ -567,7 +567,7 @@ bool UContentBrowserAssetDataSource::CreatePathFilter(FAssetFilterInputParams& P
 	return true;
 }
 
-bool UContentBrowserAssetDataSource::CreateAssetFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FSubPathEnumerationFunc* GetSubPackagePathsFunc)
+bool UContentBrowserAssetDataSource::CreateAssetFilter(FAssetFilterInputParams& Params, FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter, FSubPathEnumerationFunc* GetSubPackagePathsFunc, FCollectionEnumerationFunc* GetCollectionObjectPathsFunc)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UContentBrowserAssetDataSource::CreateAssetFilter);
 
@@ -651,7 +651,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (Params.CollectionFilter)
 			{
 				TArray<FSoftObjectPath> ObjectPathsForCollections;
-				if (GetObjectPathsForCollections(Params.CollectionFilter->Collections, Params.CollectionFilter->bIncludeChildCollections, ObjectPathsForCollections) && ObjectPathsForCollections.Num() == 0)
+				if (GetObjectPathsForCollections(Params.CollectionFilter->Collections, Params.CollectionFilter->bIncludeChildCollections, GetCollectionObjectPathsFunc, ObjectPathsForCollections) &&
+					ObjectPathsForCollections.Num() == 0)
 				{
 					// If we had collections but they contained no objects then we can bail as nothing will pass the filter
 					return false;
@@ -1285,7 +1286,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (Params.CollectionFilter)
 			{
 				TArray<FSoftObjectPath> ObjectPathsForCollections;
-				if (GetObjectPathsForCollections(Params.CollectionFilter->Collections, Params.CollectionFilter->bIncludeChildCollections, ObjectPathsForCollections) && ObjectPathsForCollections.Num() == 0)
+				if (GetObjectPathsForCollections(Params.CollectionFilter->Collections, Params.CollectionFilter->bIncludeChildCollections, nullptr, ObjectPathsForCollections) &&
+					ObjectPathsForCollections.Num() == 0)
 				{
 					// If we had collections but they contained no objects then we can bail as nothing will pass the filter
 					return false;
@@ -3143,7 +3145,7 @@ bool UContentBrowserAssetDataSource::IsKnownContentPath(const FName InPackagePat
 	return CurrentNode->NextNodes.Contains(TEXT('/'));
 }
 
-bool UContentBrowserAssetDataSource::GetObjectPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, TArray<FSoftObjectPath>& OutObjectPaths)
+bool UContentBrowserAssetDataSource::GetObjectPathsForCollections(TArrayView<const FCollectionRef> InCollections, const bool bIncludeChildCollections, FCollectionEnumerationFunc* GetCollectionObjectPathsFunc, TArray<FSoftObjectPath>& OutObjectPaths)
 {
 	if (InCollections.Num() > 0)
 	{
@@ -3153,7 +3155,17 @@ bool UContentBrowserAssetDataSource::GetObjectPathsForCollections(TArrayView<con
 		{
 			if (Collection.Container)
 			{
-				Collection.Container->GetObjectsInCollection(Collection.Name, Collection.Type, OutObjectPaths, CollectionRecursionMode);
+				if (GetCollectionObjectPathsFunc != nullptr)
+				{
+					(*GetCollectionObjectPathsFunc)(Collection, CollectionRecursionMode, [&OutObjectPaths](const FSoftObjectPath& ObjectPath)
+						{
+							OutObjectPaths.Add(ObjectPath);
+						});
+				}
+				else
+				{
+					Collection.Container->GetObjectsInCollection(Collection.Name, Collection.Type, OutObjectPaths, CollectionRecursionMode);
+				}
 			}
 		}
 

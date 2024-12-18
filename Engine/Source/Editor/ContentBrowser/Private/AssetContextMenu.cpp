@@ -458,9 +458,6 @@ void FAssetContextMenu::RegisterContextMenu(const FName MenuName)
 
 void FAssetContextMenu::AddMenuOptions(UToolMenu* InMenu)
 {
-	UContentBrowserDataMenuContext_FileMenu* Context = InMenu->FindContext<UContentBrowserDataMenuContext_FileMenu>();
-	const bool bCanBeModified = !Context || Context->bCanBeModified;
-
 	// Add any type-specific context menu options
 	AddAssetTypeMenuOptions(InMenu);
 
@@ -480,10 +477,7 @@ void FAssetContextMenu::AddMenuOptions(UToolMenu* InMenu)
 	AddReferenceMenuOptions(InMenu);
 
 	// Add collection options
-	if (bCanBeModified)
-	{
-		AddCollectionMenuOptions(InMenu);
-	}
+	AddCollectionMenuOptions(InMenu);
 }
 
 void FAssetContextMenu::SetSelectedItems(TArrayView<const FContentBrowserItem> InSelectedItems)

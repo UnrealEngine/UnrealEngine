@@ -11,6 +11,7 @@
 #include "AssetToolsModule.h"
 #include "CollectionManagerModule.h"
 #include "IAssetTools.h"
+#include "ICollectionContainer.h"
 #include "IContentBrowserDataModule.h"
 #include "Misc/PackageName.h"
 
@@ -130,8 +131,34 @@ void UContentBrowserAliasDataSource::CompileFilter(const FName InPath, const FCo
 					PathTree.EnumerateSubPaths(Path, Callback, bRecursive);
 				};
 
+			auto CustomCollectionEnumeration = [this](const FCollectionRef& Collection, ECollectionRecursionFlags::Flags RecursionMode, TFunctionRef<void(const FSoftObjectPath&)> Callback)
+				{
+					if (!bFilterShouldMatchCollectionContent)
+					{
+						return;
+					}
+
+					TArray<FSoftObjectPath> ObjectPaths;
+					Collection.Container->GetObjectsInCollection(Collection.Name, Collection.Type, ObjectPaths, RecursionMode);
+
+					for (const FSoftObjectPath& ObjectPath : ObjectPaths)
+					{
+						if (const TArray<FName>* FoundAliases = AliasesForObjectPath.Find(ObjectPath))
+						{
+							for (const FName Alias : *FoundAliases)
+							{
+								if (const FAliasData* AliasData = AllAliases.Find(FContentBrowserUniqueAlias(ObjectPath, Alias)))
+								{
+									Callback(FSoftObjectPath::ConstructFromPackageAsset(AliasData->PackageName, AliasData->AssetData.AssetName));
+								}
+							}
+						}
+					}
+				};
+
 			UContentBrowserAssetDataSource::FSubPathEnumerationFunc CustomSubPathEnumerationRef = CustomSubPathEnumeration;
-			UContentBrowserAssetDataSource::CreateAssetFilter(Params, InPath, InFilter, OutCompiledFilter, &CustomSubPathEnumerationRef);
+			UContentBrowserAssetDataSource::FCollectionEnumerationFunc CustomCollectionEnumerationRef = CustomCollectionEnumeration;
+			UContentBrowserAssetDataSource::CreateAssetFilter(Params, InPath, InFilter, OutCompiledFilter, &CustomSubPathEnumerationRef, &CustomCollectionEnumerationRef);
 		}
 	}
 }
@@ -750,6 +777,11 @@ void UContentBrowserAliasDataSource::LogAliases() const
 	}
 }
 
+void UContentBrowserAliasDataSource::SetFilterShouldMatchCollectionContent(bool bInFilterShouldMatchCollectionContent)
+{
+	bFilterShouldMatchCollectionContent = bInFilterShouldMatchCollectionContent;
+}
+
 void UContentBrowserAliasDataSource::OnAssetUpdated(const FAssetData& InAssetData)
 {
 	ReconcileAliasesFromMetaData(InAssetData);
@@ -955,6 +987,11 @@ bool UContentBrowserAliasDataSource::UpdateThumbnail(const FContentBrowserItemDa
 
 bool UContentBrowserAliasDataSource::TryGetCollectionId(const FContentBrowserItemData& InItem, FSoftObjectPath& OutCollectionId)
 {
+	if (TSharedPtr<const FContentBrowserAssetFileItemDataPayload> AssetPayload = ContentBrowserAssetData::GetAssetFileItemPayload(this, InItem))
+	{
+		OutCollectionId = AssetPayload->GetAssetData().GetSoftObjectPath();
+		return true;
+	}
 	return false;
 }
 
