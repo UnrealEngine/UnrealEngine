@@ -29,7 +29,7 @@ namespace PCGGeneratedResourcesLogging
 	void LogCleanupUnusedManagedResourcesResource(const UPCGComponent* InComponent, UPCGManagedResource* Resource);
 	void LogCleanupUnusedManagedResourcesFinished(const UPCGComponent* InComponent, const TArray<UPCGManagedResource*>& GeneratedResources);
 
-	void LogManagedActorsRelease(const UPCGManagedResource* InResource, const TSet<TSoftObjectPtr<AActor>>& ActorsToDelete, bool bHardRelease, bool bOnlyMarkedForCleanup);
+	void LogManagedActorsRelease(const UPCGManagedResource* InResource, const TArray<TSoftObjectPtr<AActor>>& ActorsToDelete, bool bHardRelease, bool bOnlyMarkedForCleanup);
 
 	void LogManagedResourceSoftRelease(UPCGManagedResource* InResource);
 	void LogManagedResourceHardRelease(UPCGManagedResource* InResource);

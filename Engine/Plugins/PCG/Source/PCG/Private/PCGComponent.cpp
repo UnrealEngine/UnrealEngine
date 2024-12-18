@@ -94,7 +94,7 @@ namespace PCGComponent
 				{
 					if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
 					{
-						for (const TSoftObjectPtr<AActor>& ManagedActor : ManagedActors->GeneratedActors)
+						for (const TSoftObjectPtr<AActor>& ManagedActor : ManagedActors->GetConstGeneratedActors())
 						{
 							if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ManagedActor.ToSoftObjectPath()))
 							{
@@ -309,7 +309,7 @@ void UPCGComponent::AddComponentsToManagedResources(const TArray<UActorComponent
 
 void UPCGComponent::AddActorsToManagedResources(const TArray<AActor*>& InActors)
 {
-	TSet<TSoftObjectPtr<AActor>> ValidActors;
+	TArray<TSoftObjectPtr<AActor>> ValidActors;
 
 	for (AActor* Actor : InActors)
 	{
@@ -321,7 +321,7 @@ void UPCGComponent::AddActorsToManagedResources(const TArray<AActor*>& InActors)
 				Actor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
 			}
 
-			ValidActors.Add(Actor);
+			ValidActors.AddUnique(Actor);
 		}
 	}
 
@@ -331,7 +331,7 @@ void UPCGComponent::AddActorsToManagedResources(const TArray<AActor*>& InActors)
 	}
 
 	UPCGManagedActors* ManagedResource = NewObject<UPCGManagedActors>(this);
-	ManagedResource->GeneratedActors = ValidActors;
+	ManagedResource->GetMutableGeneratedActors() = std::move(ValidActors);
 
 	AddToManagedResources(ManagedResource);
 }
@@ -979,7 +979,7 @@ void UPCGComponent::PurgeUnlinkedResources(const AActor* InActor)
 			}
 			else if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
 			{
-				for (const TSoftObjectPtr<AActor>& GeneratedActor : ManagedActors->GeneratedActors)
+				for (const TSoftObjectPtr<AActor>& GeneratedActor : ManagedActors->GetConstGeneratedActors())
 				{
 					ActorsToDelete.Remove(GeneratedActor);
 				}
@@ -1850,7 +1850,7 @@ void UPCGComponent::PostLoad()
 		if (GeneratedActors_DEPRECATED.Num() > 0)
 		{
 			UPCGManagedActors* ManagedActors = NewObject<UPCGManagedActors>(this);
-			ManagedActors->GeneratedActors = GeneratedActors_DEPRECATED;
+			ManagedActors->GetMutableGeneratedActors() = GeneratedActors_DEPRECATED.Array();
 			GeneratedResources.Add(ManagedActors);
 			GeneratedActors_DEPRECATED.Reset();
 		}
@@ -3800,7 +3800,7 @@ TArray<TSoftObjectPtr<AActor>> UPCGComponent::GetManagedActorPaths(AActor* InAct
 		{
 			if (UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(ManagedResource))
 			{
-				ManagedActorPaths.Append(ManagedActors->GeneratedActors);
+				ManagedActorPaths.Append(ManagedActors->GetConstGeneratedActors());
 			}
 		}
 	});

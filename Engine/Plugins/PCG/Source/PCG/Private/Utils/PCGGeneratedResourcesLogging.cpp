@@ -41,11 +41,11 @@ namespace PCGGeneratedResourcesLogging
 			UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         Managed actors (%d):"),
 				(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
 				(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-				ManagedActors->GeneratedActors.Num());
+				ManagedActors->GetConstGeneratedActors().Num());
 
 			const int32 MaxPrint = CVarGenResourcesLoggingMaxPrintCount.GetValueOnAnyThread();
 			int32 Count = 0;
-			for (const TSoftObjectPtr<AActor>& Actor : ManagedActors->GeneratedActors)
+			for (const TSoftObjectPtr<AActor>& Actor : ManagedActors->GetConstGeneratedActors())
 			{
 				if (Count++ >= MaxPrint)
 				{
@@ -58,14 +58,14 @@ namespace PCGGeneratedResourcesLogging
 						(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
 						(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 						*Actor->GetFName().ToString(),
-						Count, ManagedActors->GeneratedActors.Num());
+						Count, ManagedActors->GetConstGeneratedActors().Num());
 				}
 				else
 				{
 					UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- NULL (%d/%d)"),
 						(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
 						(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-						Count, ManagedActors->GeneratedActors.Num());
+						Count, ManagedActors->GetConstGeneratedActors().Num());
 				}
 			}
 		}
@@ -338,7 +338,7 @@ namespace PCGGeneratedResourcesLogging
 #endif
 	}
 
-	void LogManagedActorsRelease(const UPCGManagedResource* InResource, const TSet<TSoftObjectPtr<AActor>>& ActorsToDelete, bool bHardRelease, bool bOnlyMarkedForCleanup)
+	void LogManagedActorsRelease(const UPCGManagedResource* InResource, const TArray<TSoftObjectPtr<AActor>>& ActorsToDelete, bool bHardRelease, bool bOnlyMarkedForCleanup)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())

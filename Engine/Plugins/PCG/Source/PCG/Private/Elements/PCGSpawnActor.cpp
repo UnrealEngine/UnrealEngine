@@ -857,14 +857,15 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	UPCGSubsystem* Subsystem = (Context->SourceComponent.Get() ? Context->SourceComponent->GetSubsystem() : nullptr);
 
 	// Try to reuse actors if they are preexisting
-	TArray<UPCGManagedActors*> ReusedManagedActorsResources;
+	UPCGManagedActors* ReusedManagedActorsResource = nullptr;
 	FPCGCrc InputDependenciesCrc;
 	if (CVarAllowActorReuse.GetValueOnAnyThread())
 	{
 		FPCGDataCollection SingleInputCollection;
-		SingleInputCollection.TaggedData.Add(Output);
-		// TODO: review this, it might make more sense to do a full data crc here
-		SingleInputCollection.ComputeCrcs(/*bFullDataCrc=*/false);
+		SingleInputCollection.TaggedData.Emplace_GetRef().Data = PointData;
+		// Need to do a full CRC here as the PointData might not be the original input (if there was some partitioning because of spawning by attribute). 
+		// Since it is spawning by attribute, all point data will be different.
+		SingleInputCollection.ComputeCrcs(/*bFullDataCrc=*/true);
 
 		GetDependenciesCrc(SingleInputCollection, Settings, Context->SourceComponent.Get(), InputDependenciesCrc);
 
@@ -877,13 +878,19 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 
 		if (InputDependenciesCrc.IsValid())
 		{
-			Context->SourceComponent->ForEachManagedResource([&ReusedManagedActorsResources, &InputDependenciesCrc, &Context](UPCGManagedResource* InResource)
+			Context->SourceComponent->ForEachManagedResource([&ReusedManagedActorsResource, &InputDependenciesCrc, &Context, NumPoints = Points.Num()](UPCGManagedResource* InResource)
 			{
+				if (ReusedManagedActorsResource)
+				{
+					return;
+				}
+
 				if (UPCGManagedActors* Resource = Cast<UPCGManagedActors>(InResource))
 				{
-					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == InputDependenciesCrc)
+					// We can only re-use the resource if it matches the number of points (if actor failed to spawned for whatever reason, we won't know which point is associated with the fail)
+					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == InputDependenciesCrc && Resource->GetConstGeneratedActors().Num() == NumPoints)
 					{
-						ReusedManagedActorsResources.Add(Resource);
+						ReusedManagedActorsResource = Resource;
 					}
 				}
 			});
@@ -893,24 +900,29 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	TArray<AActor*> ProcessedActors;
 	const bool bActorsHavePCGComponents = (UPCGSpawnActorSettings::GetGraphInterfaceFromActorSubclass(InTemplateActorClass) != nullptr);
 
-	if (!ReusedManagedActorsResources.IsEmpty())
+	if (ReusedManagedActorsResource)
 	{
 		// If the actors are fully independent, we might need to make sure to call Generate if the underlying graph has changed - e.g. if the actor is dirty
-		for (UPCGManagedActors* ManagedActors : ReusedManagedActorsResources)
+		ReusedManagedActorsResource->MarkAsReused();
+
+		// If we're in the no-merge case, keep track of these actors to generate.
+		// Also set to the output data the actor reference.
+		if (Settings->Option == EPCGSpawnActorOption::NoMerging)
 		{
-			check(ManagedActors);
-			if (!ManagedActors->IsMarkedUnused() && Settings->bWarnOnIdenticalSpawn)
+			const TArray<TSoftObjectPtr<AActor>>& GeneratedActors = ReusedManagedActorsResource->GetConstGeneratedActors();
+			for (int32 i = 0; i < GeneratedActors.Num(); ++i)
 			{
-				// TODO: Revisit if the stack is added to the managed actors at creation
-				PCGLog::LogWarningOnGraph(LOCTEXT("IdenticalActorSpawn", "Identical actor spawn occurred. It may be beneficial to re-check graph logic for identical spawn conditions (same actor at same location, etc) or repeated nodes."), Context);
-			}
+				const TSoftObjectPtr<AActor>& ManagedActorPtr = GeneratedActors[i];
 
-			ManagedActors->MarkAsReused();
+				// Write to out data the actor reference
+				if (OutPointData && ActorReferenceAttribute)
+				{
+					FPCGPoint& OutPoint = OutPointData->GetMutablePoints()[i + OutPointOffset];
+					OutPointData->Metadata->InitializeOnSet(OutPoint.MetadataEntry);
+					ActorReferenceAttribute->SetValue(OutPoint.MetadataEntry, ManagedActorPtr.ToSoftObjectPath());
+				}
 
-			// There's no setup to be done, just generation if we're in the no-merge case, so keep track of these actors only in this case
-			if (bActorsHavePCGComponents && Settings->Option == EPCGSpawnActorOption::NoMerging)
-			{
-				for (TSoftObjectPtr<AActor>& ManagedActorPtr : ManagedActors->GeneratedActors)
+				if (bActorsHavePCGComponents)
 				{
 					if (AActor* ManagedActor = ManagedActorPtr.Get())
 					{
@@ -979,7 +991,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 				}
 			}
 
-			ManagedActors->GeneratedActors.Add(GeneratedActor);
+			ManagedActors->GetMutableGeneratedActors().AddUnique(GeneratedActor);
 
 			if (bActorsHavePCGComponents)
 			{

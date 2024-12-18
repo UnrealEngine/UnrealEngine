@@ -73,7 +73,22 @@ void UPCGManagedActors::PostEditImport()
 	// In this case, the managed actors won't be copied along the actor/component,
 	// So we just have to "forget" the actors, leaving the ownership to the original actor only.
 	Super::PostEditImport();
-	GeneratedActors.Reset();
+	GeneratedActorsArray.Reset();
+}
+
+void UPCGManagedActors::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!GeneratedActors.IsEmpty())
+	{
+		GeneratedActorsArray = GeneratedActors.Array();
+		GeneratedActors.Reset();
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
 }
 
 bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
@@ -84,10 +99,10 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 
 	if (!Super::Release(bShouldDeleteActors, OutActorsToDelete))
 	{
-		PCGGeneratedResourcesLogging::LogManagedActorsRelease(this, GeneratedActors, bHardRelease, /*bOnlyMarkedForCleanup=*/true);
+		PCGGeneratedResourcesLogging::LogManagedActorsRelease(this, GeneratedActorsArray, bHardRelease, /*bOnlyMarkedForCleanup=*/true);
 
 		// Mark actors as potentially-to-be-cleaned-up
-		for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActors)
+		for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 		{
 			if (GeneratedActor.IsValid())
 			{
@@ -102,7 +117,7 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 	if (bMarkedTransientOnLoad)
 	{
 		// Here, instead of adding the actors to be deleted (which has the side effect of potentially emptying the package, which leads to its deletion, we will hide the actors instead
-		for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActors)
+		for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 		{
 			// In rare cases where the actor wouldn't be currently loaded (in WP) we must make sure it is done here
 			if (AActor* Actor = GeneratedActor.LoadSynchronous())
@@ -117,15 +132,15 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 	else
 #endif // WITH_EDITOR
 	{
-		OutActorsToDelete.Append(GeneratedActors);
+		OutActorsToDelete.Append(GeneratedActorsArray);
 	}
 
-	PCGGeneratedResourcesLogging::LogManagedActorsRelease(this, GeneratedActors, bHardRelease, /*bOnlyMarkedForCleanup=*/false);
+	PCGGeneratedResourcesLogging::LogManagedActorsRelease(this, GeneratedActorsArray, bHardRelease, /*bOnlyMarkedForCleanup=*/false);
 
 	// Cleanup recursively
 	TInlineComponentArray<UPCGComponent*, 1> ComponentsToCleanup;
 
-	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActors)
+	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 	{
 		if (GeneratedActor.IsValid())
 		{
@@ -146,7 +161,7 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 	if (!bMarkedTransientOnLoad)
 #endif
 	{
-		GeneratedActors.Reset();
+		GeneratedActorsArray.Reset();
 	}
 	
 	return true;
@@ -154,14 +169,14 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 
 bool UPCGManagedActors::ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete)
 {
-	return Super::ReleaseIfUnused(OutActorsToDelete) || GeneratedActors.IsEmpty();
+	return Super::ReleaseIfUnused(OutActorsToDelete) || GeneratedActorsArray.IsEmpty();
 }
 
 bool UPCGManagedActors::MoveResourceToNewActor(AActor* NewActor)
 {
 	check(NewActor);
 
-	for (TSoftObjectPtr<AActor>& Actor : GeneratedActors)
+	for (TSoftObjectPtr<AActor>& Actor : GeneratedActorsArray)
 	{
 		if (!Actor.IsValid())
 		{
@@ -178,7 +193,7 @@ bool UPCGManagedActors::MoveResourceToNewActor(AActor* NewActor)
 		}
 	}
 
-	GeneratedActors.Empty();
+	GeneratedActorsArray.Empty();
 
 	return true;
 }
@@ -194,7 +209,7 @@ void UPCGManagedActors::MarkAsReused()
 {
 	Super::MarkAsReused();
 
-	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActors)
+	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 	{
 		if (GeneratedActor.IsValid())
 		{
@@ -210,7 +225,7 @@ bool UPCGManagedActors::IsManaging(const UObject* InObject) const
 		return false;
 	}
 
-	return Algo::AnyOf(GeneratedActors, [InObject](const TSoftObjectPtr<AActor>& SoftGeneratedActor)
+	return Algo::AnyOf(GeneratedActorsArray, [InObject](const TSoftObjectPtr<AActor>& SoftGeneratedActor)
 		{
 			const AActor* GeneratedActor = SoftGeneratedActor.Get();
 			return GeneratedActor && GeneratedActor == InObject;
@@ -222,7 +237,7 @@ void UPCGManagedActors::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 {
 	const bool bNowTransient = (NewEditingMode == EPCGEditorDirtyMode::Preview);
 
-	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActors)
+	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 	{
 		// Make sure to load if needed because we need to affect the actors regardless of the current WP state
 		if (GeneratedActor.LoadSynchronous() != nullptr)

@@ -428,7 +428,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 
 				if (UPCGManagedActors* Resource = Cast<UPCGManagedActors>(InResource))
 				{
-					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == ResourceCrc && Resource->GeneratedActors.Num() == 1 && Resource->GeneratedActors.Array()[0].IsValid())
+					if (Resource->GetCrc().IsValid() && Resource->GetCrc() == ResourceCrc && Resource->GetConstGeneratedActors().Num() == 1 && Resource->GetConstGeneratedActors()[0].IsValid())
 					{
 						ReusableResource = Resource;
 					}
@@ -441,7 +441,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	if (ReusableResource)
 	{
 		ReusableResource->MarkAsReused();
-		GeneratedActor = ReusableResource->GeneratedActors.Array()[0].Get();
+		GeneratedActor = ReusableResource->GetConstGeneratedActors()[0].Get();
 		ensure(GeneratedActor->Tags.Contains(PCGHelpers::DefaultPCGActorTag));
 	}
 	else
@@ -484,7 +484,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				ManagedActors->SetCrc(ResourceCrc);
 			}
-			ManagedActors->GeneratedActors.Add(GeneratedActor);
+			ManagedActors->GetMutableGeneratedActors().AddUnique(GeneratedActor);
 			ManagedActors->bSupportsReset = !Settings->bDeleteActorsBeforeGeneration;
 
 			SourceComponent->AddToManagedResources(ManagedActors);

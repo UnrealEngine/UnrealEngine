@@ -90,6 +90,7 @@ class PCG_API UPCGManagedActors : public UPCGManagedResource
 public:
 	//~Begin UObject interface
 	virtual void PostEditImport() override;
+	virtual void PostLoad() override;
 	//~End UObject interface
 
 	//~Begin UPCGManagedResource interface
@@ -106,8 +107,8 @@ public:
 #endif
 	//~End UPCGManagedResource interface
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = GeneratedData)
-	TSet<TSoftObjectPtr<AActor>> GeneratedActors;
+	const TArray<TSoftObjectPtr<AActor>>& GetConstGeneratedActors() const { return GeneratedActorsArray; }
+	TArray<TSoftObjectPtr<AActor>>& GetMutableGeneratedActors() { return GeneratedActorsArray; }
 
 	/** Controls whether the resource will be removed at the beginning of the generation instead of being kept until the end, in the eventuality it is reused. 
 	* In practice, this means that the actors will be deleted as part of the initial cleanup in the generation instead of being removed at the end.
@@ -115,6 +116,14 @@ public:
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = GeneratedData)
 	bool bSupportsReset = true;
+
+	UE_DEPRECATED(5.6, "Generated Actors is now an array, you must use the Getter/Setter, as this set won't be used anymore.")
+	UPROPERTY(meta = (DeprecatedProperty))
+	TSet<TSoftObjectPtr<AActor>> GeneratedActors;
+	
+private:
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = GeneratedData, meta = (AllowPrivateAccess = "true", DisplayName = "GeneratedActors"))
+	TArray<TSoftObjectPtr<AActor>> GeneratedActorsArray;
 };
 
 UCLASS(Abstract)
