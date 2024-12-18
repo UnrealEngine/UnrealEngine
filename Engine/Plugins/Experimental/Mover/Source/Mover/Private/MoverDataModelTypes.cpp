@@ -111,6 +111,34 @@ void FCharacterDefaultInputs::ToString(FAnsiStringBuilderBase& Out) const
 	Out.Appendf("bIsJumpPressed: %i\tbIsJumpJustPressed: %i\n", bIsJumpPressed, bIsJumpJustPressed);
 }
 
+bool FCharacterDefaultInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FCharacterDefaultInputs& TypedAuthority = static_cast<const FCharacterDefaultInputs&>(AuthorityState);
+	return *this != TypedAuthority;
+}
+
+void FCharacterDefaultInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	const FCharacterDefaultInputs& TypedFrom = static_cast<const FCharacterDefaultInputs&>(From);
+	const FCharacterDefaultInputs& TypedTo = static_cast<const FCharacterDefaultInputs&>(To);
+	
+	// Note, this ignores movement base as this is not used by the physics mover
+	const FCharacterDefaultInputs* ClosestInputs = Pct < 0.5f ? &TypedFrom : &TypedTo;
+	bIsJumpJustPressed = ClosestInputs->bIsJumpJustPressed;
+	bIsJumpPressed = ClosestInputs->bIsJumpPressed;
+	SuggestedMovementMode = ClosestInputs->SuggestedMovementMode;
+
+	SetMoveInput(ClosestInputs->GetMoveInputType(), FMath::Lerp(TypedFrom.GetMoveInput(), TypedTo.GetMoveInput(), Pct));
+	OrientationIntent = FMath::Lerp(TypedFrom.OrientationIntent, TypedTo.OrientationIntent, Pct);
+	ControlRotation = FMath::Lerp(TypedFrom.ControlRotation, TypedTo.ControlRotation, Pct);
+}
+
+void FCharacterDefaultInputs::Merge(const FMoverDataStructBase& From)
+{
+	const FCharacterDefaultInputs& TypedFrom = static_cast<const FCharacterDefaultInputs&>(From);
+	bIsJumpJustPressed |= TypedFrom.bIsJumpJustPressed;
+	bIsJumpPressed |= TypedFrom.bIsJumpPressed;
+}
 
 
 // FMoverDefaultSyncState //////////////////////////////////////////////////////////////

@@ -94,18 +94,31 @@ public:
 
 	virtual ~FCharacterDefaultInputs() {}
 
+	bool operator==(const FCharacterDefaultInputs& Other) const
+	{
+		return MoveInputType == Other.MoveInputType
+			&& MoveInput == Other.MoveInput
+			&& OrientationIntent == Other.OrientationIntent
+			&& ControlRotation == Other.ControlRotation
+			&& SuggestedMovementMode == Other.SuggestedMovementMode
+			&& bUsingMovementBase == Other.bUsingMovementBase
+			&& MovementBase == Other.MovementBase
+			&& MovementBaseBoneName == Other.MovementBaseBoneName
+			&& bIsJumpJustPressed == Other.bIsJumpJustPressed
+			&& bIsJumpPressed == Other.bIsJumpPressed;
+	}
+	
+	bool operator!=(const FCharacterDefaultInputs& Other) const { return !operator==(Other); }
+	
 	// @return newly allocated copy of this FCharacterDefaultInputs. Must be overridden by child classes
 	virtual FMoverDataStructBase* Clone() const override;
-
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
-
 	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
-
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Super::AddReferencedObjects(Collector); }
-
-
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
 };
 
 template<>

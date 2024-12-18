@@ -45,8 +45,28 @@ void FMovementSettingsInputs::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
 
-	Out.Appendf("MaxSpeed=%.2f\n", MaxSpeed);
-	Out.Appendf("Acceleration=%.2f\n", Acceleration);
+	Out.Appendf("MaxSpeed=%.2f | ", MaxSpeed);
+	Out.Appendf("Acceleration=%.2f", Acceleration);
+}
+
+bool FMovementSettingsInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FMovementSettingsInputs& TypedAuthority = static_cast<const FMovementSettingsInputs&>(AuthorityState);
+	return !FMath::IsNearlyEqual(Acceleration, TypedAuthority.Acceleration) || !FMath::IsNearlyEqual(MaxSpeed, TypedAuthority.MaxSpeed);
+}
+
+void FMovementSettingsInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	const FMovementSettingsInputs& TypedFrom = static_cast<const FMovementSettingsInputs&>(From);
+	const FMovementSettingsInputs& TypedTo = static_cast<const FMovementSettingsInputs&>(To);
+
+	MaxSpeed = FMath::Lerp(TypedFrom.MaxSpeed, TypedTo.MaxSpeed, Pct);;
+	Acceleration = FMath::Lerp(TypedFrom.Acceleration, TypedTo.Acceleration, Pct);
+
+}
+
+void FMovementSettingsInputs::Merge(const FMoverDataStructBase& From)
+{
 }
 
 
@@ -74,4 +94,22 @@ void FMoverAIInputs::ToString(FAnsiStringBuilderBase& Out) const
 	Super::ToString(Out);
 
 	Out.Appendf("ROVVelDelta: X=%.2f Y=%.2f Z=%.2f\n", RVOVelocityDelta.X, RVOVelocityDelta.Y, RVOVelocityDelta.Z);
+}
+
+bool FMoverAIInputs::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	const FMoverAIInputs& TypedAuthority = static_cast<const FMoverAIInputs&>(AuthorityState);
+	return TypedAuthority.RVOVelocityDelta != RVOVelocityDelta;
+}
+
+void FMoverAIInputs::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	const FMoverAIInputs& TypedFrom = static_cast<const FMoverAIInputs&>(From);
+	const FMoverAIInputs& TypedTo = static_cast<const FMoverAIInputs&>(To);
+
+	RVOVelocityDelta = FMath::Lerp(TypedFrom.RVOVelocityDelta, TypedTo.RVOVelocityDelta, Pct);
+}
+
+void FMoverAIInputs::Merge(const FMoverDataStructBase& From)
+{
 }

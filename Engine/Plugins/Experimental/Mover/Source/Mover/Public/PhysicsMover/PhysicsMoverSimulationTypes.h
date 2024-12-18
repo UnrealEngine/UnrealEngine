@@ -126,16 +126,14 @@ public:
 
 	virtual ~FMovementSettingsInputs() {}
 
-	// @return newly allocated copy of this FMovementSettingsInputs. Must be overridden by child classes
 	virtual FMoverDataStructBase* Clone() const override;
-
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
-
 	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
-
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Super::AddReferencedObjects(Collector); }
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
 };
 
 template<>
@@ -143,7 +141,6 @@ struct TStructOpsTypeTraits< FMovementSettingsInputs > : public TStructOpsTypeTr
 {
 	enum
 	{
-		WithNetSerializer = true,
 		WithCopy = true
 	};
 };
@@ -171,16 +168,14 @@ public:
 
 	virtual ~FMoverAIInputs() {}
 
-	// @return newly allocated copy of this FMoverAIInputs. Must be overridden by child classes
 	virtual FMoverDataStructBase* Clone() const override;
-
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
-
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
-
 	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
-
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Super::AddReferencedObjects(Collector); }
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
 };
 
 template<>
@@ -188,7 +183,6 @@ struct TStructOpsTypeTraits< FMoverAIInputs > : public TStructOpsTypeTraitsBase2
 {
 	enum
 	{
-		WithNetSerializer = true,
 		WithCopy = true
 	};
 };
