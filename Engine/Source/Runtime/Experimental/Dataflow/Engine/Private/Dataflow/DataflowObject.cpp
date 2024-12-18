@@ -221,6 +221,30 @@ TObjectPtr<UDataflowEdNode> UDataflow::FindEdNodeByDataflowNodeGuid(const FGuid&
 	return TObjectPtr<UDataflowEdNode>(nullptr);
 }
 
+UDataflow* UDataflow::GetDataflowAssetFromEdGraph(UEdGraph* EdGraph)
+{
+	// main graph is the dataflow asset
+	UDataflow* DataflowAsset = Cast<UDataflow>(EdGraph);
+	if (!DataflowAsset && EdGraph)
+	{
+		UEdGraph* EdParentGraph = Cast<UEdGraph>(EdGraph->GetOuter());
+		DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(EdParentGraph);
+	}
+	return DataflowAsset;
+}
+
+const UDataflow* UDataflow::GetDataflowAssetFromEdGraph(const UEdGraph* EdGraph)
+{
+	// main graph is the dataflow asset
+	const UDataflow* DataflowAsset = Cast<const UDataflow>(EdGraph);
+	if (!DataflowAsset && EdGraph)
+	{
+		const UEdGraph* EdParentGraph = Cast<const UEdGraph>(EdGraph->GetOuter());
+		DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(EdParentGraph);
+	}
+	return DataflowAsset;
+}
+
 #if WITH_EDITOR
 bool UDataflow::CanEditChange(const FProperty* InProperty) const
 {

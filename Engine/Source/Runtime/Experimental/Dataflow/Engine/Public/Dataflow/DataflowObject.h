@@ -166,6 +166,13 @@ public:
 
 	const UE::Dataflow::FTimestamp& GetRenderingTimestamp() const { return LastModifiedRenderTarget; }
 
+	/**
+	* Find the Dataflow asset from a sepcific graph/subgraph
+	*/
+	DATAFLOWENGINE_API static UDataflow* GetDataflowAssetFromEdGraph(UEdGraph* EdGraph);
+	DATAFLOWENGINE_API static const UDataflow* GetDataflowAssetFromEdGraph(const UEdGraph* EdGraph);
+
+
 #if WITH_EDITORONLY_DATA
 
 	/*
