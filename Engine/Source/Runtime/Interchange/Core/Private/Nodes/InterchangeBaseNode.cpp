@@ -26,10 +26,22 @@ namespace UE
 			static FAttributeKey AttributeKey(TEXT("__DSPL_LBL_"));
 			return AttributeKey;
 		}
+		
+		const FAttributeKey& FBaseNodeStaticData::NamespaceKey()
+		{
+			static FAttributeKey AttributeKey(TEXT("__Namespace_"));
+			return AttributeKey;
+		}
 
 		const FAttributeKey& FBaseNodeStaticData::ParentIDKey()
 		{
 			static FAttributeKey AttributeKey(TEXT("__PARENT_UID_"));
+			return AttributeKey;
+		}
+
+		const FAttributeKey& FBaseNodeStaticData::DesiredChildIndexKey()
+		{
+			static FAttributeKey AttributeKey(TEXT("__DESIRED_CHILD_INDEX_"));
 			return AttributeKey;
 		}
 
@@ -314,6 +326,11 @@ FString UInterchangeBaseNode::GetUniqueID() const
 	ensure(bIsInitialized);
 	FString UniqueID;
 	Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::UniqueIDKey()).Get(UniqueID);
+	FString Namespace;
+	if (GetNamespace(Namespace))
+	{
+		UniqueID = Namespace + UniqueID;
+	}
 	return UniqueID;
 }
 
@@ -332,6 +349,40 @@ bool UInterchangeBaseNode::SetDisplayLabel(const FString& DisplayLabel)
 	if (IsAttributeStorageResultSuccess(Result))
 	{
 		UE::Interchange::FAttributeStorage::TAttributeHandle<FString> Handle = Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey());
+		return Handle.IsValid();
+	}
+	return false;
+}
+
+bool UInterchangeBaseNode::GetNamespace(FString& OutNamespace) const
+{
+	if (!Attributes->ContainAttribute(UE::Interchange::FBaseNodeStaticData::NamespaceKey()))
+	{
+		return false;
+	}
+	UE::Interchange::FAttributeStorage::TAttributeHandle<FString> Handle = Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::NamespaceKey());
+	if (Handle.IsValid())
+	{
+		UE::Interchange::EAttributeStorageResult Result = Handle.Get(OutNamespace);
+		return IsAttributeStorageResultSuccess(Result);
+	}
+	return false;
+}
+
+bool UInterchangeBaseNode::SetNamespace(const FString& InNamespace)
+{
+	if(InNamespace.IsEmpty())
+	{
+		if(Attributes->ContainAttribute(UE::Interchange::FBaseNodeStaticData::NamespaceKey()))
+		{
+			Attributes->UnregisterAttribute(UE::Interchange::FBaseNodeStaticData::NamespaceKey());
+		}
+		return !Attributes->ContainAttribute(UE::Interchange::FBaseNodeStaticData::NamespaceKey());
+	}
+	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::NamespaceKey(), InNamespace);
+	if (IsAttributeStorageResultSuccess(Result))
+	{
+		UE::Interchange::FAttributeStorage::TAttributeHandle<FString> Handle = Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::NamespaceKey());
 		return Handle.IsValid();
 	}
 	return false;
@@ -360,6 +411,34 @@ bool UInterchangeBaseNode::SetParentUid(const FString& ParentUid)
 	if(IsAttributeStorageResultSuccess(Result))
 	{
 		UE::Interchange::FAttributeStorage::TAttributeHandle<FString> Handle = Attributes->GetAttributeHandle<FString>(UE::Interchange::FBaseNodeStaticData::ParentIDKey());
+		return Handle.IsValid();
+	}
+	return false;
+}
+
+int32 UInterchangeBaseNode::GetDesiredChildIndex() const
+{
+	if (!Attributes->ContainAttribute(UE::Interchange::FBaseNodeStaticData::DesiredChildIndexKey()))
+	{
+		return INDEX_NONE;
+	}
+
+	int32 ChildIndex;
+	UE::Interchange::FAttributeStorage::TAttributeHandle<int32> Handle = Attributes->GetAttributeHandle<int32>(UE::Interchange::FBaseNodeStaticData::DesiredChildIndexKey());
+	if (Handle.IsValid())
+	{
+		Handle.Get(ChildIndex);
+		return ChildIndex;
+	}
+	return INDEX_NONE;
+}
+
+bool UInterchangeBaseNode::SetDesiredChildIndex(const int32& ChildIndex)
+{
+	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::DesiredChildIndexKey(), ChildIndex);
+	if (IsAttributeStorageResultSuccess(Result))
+	{
+		UE::Interchange::FAttributeStorage::TAttributeHandle<int32> Handle = Attributes->GetAttributeHandle<int32>(UE::Interchange::FBaseNodeStaticData::DesiredChildIndexKey());
 		return Handle.IsValid();
 	}
 	return false;

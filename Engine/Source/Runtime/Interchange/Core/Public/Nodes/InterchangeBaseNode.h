@@ -32,6 +32,7 @@
 class FArchive;
 class FAssetRegistryTagsContext;
 class UInterchangeBaseNode;
+class UInterchangeBaseNodeContainer;
 struct FFrame;
 
 /**
@@ -156,7 +157,9 @@ namespace UE::Interchange
 	{
 		static INTERCHANGECORE_API const FAttributeKey& UniqueIDKey();
 		static INTERCHANGECORE_API const FAttributeKey& DisplayLabelKey();
+		static INTERCHANGECORE_API const FAttributeKey& NamespaceKey();
 		static INTERCHANGECORE_API const FAttributeKey& ParentIDKey();
+		static INTERCHANGECORE_API const FAttributeKey& DesiredChildIndexKey();
 		static INTERCHANGECORE_API const FAttributeKey& IsEnabledKey();
 		static INTERCHANGECORE_API const FAttributeKey& TargetAssetIDsKey();
 		static INTERCHANGECORE_API const FAttributeKey& ClassTypeAttributeKey();
@@ -437,16 +440,29 @@ public:
 	INTERCHANGECORE_API bool SetDisplayLabel(const FString& DisplayName);
 
 	/**
+	 * Namespace is a prefix added when calling GetUniqueId().
+	 * If the attribute exist it will fill Namespace and return true.
+	 * If the attribute do not exist, it will not touch OutNamespace and return false.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
+	INTERCHANGECORE_API bool GetNamespace(FString& Namespace) const;
+
+	/**
 	 * Return the parent unique ID. If the attribute does not exist, returns InvalidNodeUid().
+	 * 
+	 * Use UInterchangeBaseNodeContainer::SetNodeParentUid function to create a parent hierarchy. This will ensure the container cache is always in sync
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
 	INTERCHANGECORE_API FString GetParentUid() const;
 
 	/**
-	 * Set the parent unique ID.
+	 * Return the desired child index. If the attribute do not exist it will return INDEX_NONE.
+	 * The interchange node container will use this to re-order children if attribute are specified.
+	 * 
+	 * Use UInterchangeBaseNodeContainer::SetNodeDesiredChildIndex function to set this node child index. This will ensure the container cache is always in sync
 	 */
-	UE_DEPRECATED(5.1, "This function should not be use - Use UInterchangeBaseNodeContainer::SetNodeParentUid function to create a parent hierarchy. This will ensure the container cache is always in sync")
-	INTERCHANGECORE_API bool SetParentUid(const FString& ParentUid);
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
+	INTERCHANGECORE_API int32 GetDesiredChildIndex() const;
 
 	/**
 	 * Get the number of target assets relating to this object.
@@ -541,6 +557,23 @@ public:
 	}
 
 protected:
+
+	/**
+	 * Return true if the Namespace attribute is added, false otherwise.
+	 */
+	bool SetNamespace(const FString& InNamespace);
+
+	/**
+	 * Set the desired child index. Only the container should set the desired child index
+	 */
+	bool SetDesiredChildIndex(const int32& ChildIndex);
+
+	/**
+	 * Set the parent unique ID.
+	 * Use UInterchangeBaseNodeContainer::SetNodeParentUid function to create a parent hierarchy. This will ensure the container cache is always in sync
+	 */
+	bool SetParentUid(const FString& ParentUid);
+
 	/** The storage use to store the Key value attribute for this node. */
 	TSharedPtr<UE::Interchange::FAttributeStorage, ESPMode::ThreadSafe> Attributes;
 
@@ -550,4 +583,6 @@ protected:
 	 * This tracks the IDs of asset nodes which are the target of factories
 	 */
 	mutable UE::Interchange::TArrayAttributeHelper<FString> TargetNodes;
+
+	friend UInterchangeBaseNodeContainer;
 };

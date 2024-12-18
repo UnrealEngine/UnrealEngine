@@ -22,6 +22,7 @@ UInterchangeBaseNodeContainer::UInterchangeBaseNodeContainer()
 
 FString UInterchangeBaseNodeContainer::AddNode(UInterchangeBaseNode* Node)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::AddNode)
 	if (!Node)
 	{
 		return UInterchangeBaseNode::InvalidNodeUid();
@@ -53,6 +54,7 @@ FString UInterchangeBaseNodeContainer::AddNode(UInterchangeBaseNode* Node)
 
 void UInterchangeBaseNodeContainer::ReplaceNode(const FString& NodeUniqueID, UInterchangeFactoryBaseNode* NewNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::ReplaceNode)
 	if (GetFactoryNode(NodeUniqueID)) //Check existance and confirm it is FactoryNode
 	{
 		Nodes.Remove(NodeUniqueID);
@@ -67,6 +69,76 @@ bool UInterchangeBaseNodeContainer::IsNodeUidValid(const FString& NodeUniqueID) 
 		return false;
 	}
 	return Nodes.Contains(NodeUniqueID);
+}
+
+void UInterchangeBaseNodeContainer::SetNamespace(const FString& Namespace, UClass* TargetClass)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::SetNamespace)
+	TMap<FString, FString> UniqueIdSwap;
+	UniqueIdSwap.Reserve(Nodes.Num());
+	//Change the asset unique ID
+	for (auto& NodeKeyValue : Nodes)
+	{
+		UInterchangeBaseNode* Node = NodeKeyValue.Value;
+		if(TargetClass && !Node->GetClass()->IsChildOf(TargetClass))
+		{
+			continue;
+		}
+		const FString NodeUniqueId = Node->GetUniqueID();
+		Node->SetNamespace(Namespace);
+		UniqueIdSwap.Add(NodeUniqueId, Node->GetUniqueID());
+	}
+
+	//Update all Attributes
+	for (auto& NodeKeyValue : Nodes)
+	{
+		UInterchangeBaseNode* Node = NodeKeyValue.Value;
+		const FString NodeUniqueId = Node->GetUniqueID();
+		TArray<UE::Interchange::FAttributeKey> AttributeKeys;
+		Node->GetAttributeKeys(AttributeKeys);
+		for (const UE::Interchange::FAttributeKey& AttributeKey : AttributeKeys)
+		{
+			if (Node->GetAttributeType(AttributeKey) != UE::Interchange::EAttributeTypes::String)
+			{
+				continue;
+			}
+			if (AttributeKey == UE::Interchange::FBaseNodeStaticData::UniqueIDKey())
+			{
+				continue;
+			}
+			FString AttributeValue;
+			if (!Node->GetStringAttribute(AttributeKey.Key, AttributeValue))
+			{
+				continue;
+			}
+			for(const TPair<FString, FString>& OldAndNewUid : UniqueIdSwap)
+			{
+				//Replace any reference to the new unique ids.
+				if (AttributeValue.Equals(OldAndNewUid.Key))
+				{
+					Node->AddStringAttribute(AttributeKey.Key, OldAndNewUid.Value);
+					break;
+				}
+			}
+		}
+	}
+
+	//Update the container keys. Remove and re-add each node we remap.
+	for (const TPair<FString, FString>& OldUidToNewUid : UniqueIdSwap)
+	{
+		if (OldUidToNewUid.Key == UInterchangeBaseNode::InvalidNodeUid())
+		{
+			continue;
+		}
+		UInterchangeBaseNode* ToReplaceNode = Nodes.FindRef(OldUidToNewUid.Key);
+		if (!ToReplaceNode)
+		{
+			continue;
+		}
+		
+		Nodes.Remove(OldUidToNewUid.Key);
+		AddNode(ToReplaceNode);
+	}
 }
 
 void UInterchangeBaseNodeContainer::IterateNodes(TFunctionRef<void(const FString&, UInterchangeBaseNode*)> IterationLambda) const
@@ -101,6 +173,7 @@ void UInterchangeBaseNodeContainer::GetRoots(TArray<FString>& RootNodes) const
 
 void UInterchangeBaseNodeContainer::GetNodes(const UClass* ClassNode, TArray<FString>& OutNodes) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::GetNodes)
 	OutNodes.Empty();
 	IterateNodes([&ClassNode, &OutNodes](const FString& NodeUid, UInterchangeBaseNode* Node)
 	{
@@ -113,45 +186,41 @@ void UInterchangeBaseNodeContainer::GetNodes(const UClass* ClassNode, TArray<FSt
 
 const UInterchangeBaseNode* UInterchangeBaseNodeContainer::GetNode(const FString& NodeUniqueID) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::GetNode)
 	if (NodeUniqueID == UInterchangeBaseNode::InvalidNodeUid())
 	{
 		return nullptr;
 	}
-	if (!Nodes.Contains(NodeUniqueID))
-	{
-		return nullptr;
-	}
-	UInterchangeBaseNode* Node = Nodes.FindChecked(NodeUniqueID);
+	UInterchangeBaseNode* Node = Nodes.FindRef(NodeUniqueID);
 	return Node;
 }
 
 UInterchangeFactoryBaseNode* UInterchangeBaseNodeContainer::GetFactoryNode(const FString& NodeUniqueID) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::GetFactoryNode)
 	if (NodeUniqueID == UInterchangeBaseNode::InvalidNodeUid())
 	{
 		return nullptr;
 	}
-	if (!Nodes.Contains(NodeUniqueID))
-	{
-		return nullptr;
-	}
-	UInterchangeFactoryBaseNode* FactoryNode = Cast< UInterchangeFactoryBaseNode>(Nodes.FindChecked(NodeUniqueID));
+	UInterchangeFactoryBaseNode* FactoryNode = Cast< UInterchangeFactoryBaseNode>(Nodes.FindRef(NodeUniqueID));
 	return FactoryNode;
 }
 
 bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::SetNodeParentUid)
 	const bool bClearParent = NewParentNodeUid == UInterchangeBaseNode::InvalidNodeUid();
 
-	if (!Nodes.Contains(NodeUniqueID))
+	UInterchangeBaseNode* Node = Nodes.FindRef(NodeUniqueID);
+	if (!Node)
 	{
 		return false;
 	}
+
 	if (!bClearParent && !Nodes.Contains(NewParentNodeUid))
 	{
 		return false;
 	}
-	UInterchangeBaseNode* Node = Nodes.FindChecked(NodeUniqueID);
 
 	// Remove from previous parent
 	const FString PreviousParent = Node->GetParentUid();
@@ -170,9 +239,7 @@ bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID
 	}
 	else
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Node->SetParentUid(NewParentNodeUid);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		//Update the children cache
 		TArray<FString>& Children = ChildrenCache.FindOrAdd(NewParentNodeUid);
@@ -185,6 +252,30 @@ bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID
 bool UInterchangeBaseNodeContainer::ClearNodeParentUid(const FString& NodeUniqueID)
 {
 	return SetNodeParentUid(NodeUniqueID, UInterchangeBaseNode::InvalidNodeUid());
+}
+
+bool UInterchangeBaseNodeContainer::SetNodeDesiredChildIndex(const FString& NodeUniqueID, const int32& NewNodeChildIndex)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::SetNodeDesiredChildIndex)
+	UInterchangeBaseNode* Node = Nodes.FindRef(NodeUniqueID);
+	if (!Node)
+	{
+		return false;
+	}
+	int32 OldNodeChildIndex = Node->GetDesiredChildIndex();
+	if (OldNodeChildIndex != NewNodeChildIndex)
+	{
+		Node->SetDesiredChildIndex(NewNodeChildIndex);
+		FString ParentNodeUid = Node->GetParentUid();
+		if (ParentNodeUid != UInterchangeBaseNode::InvalidNodeUid())
+		{
+			if (TArray<FString>* ParentChildrenCache = ChildrenCache.Find(ParentNodeUid))
+			{
+				InternalReorderChildren(*ParentChildrenCache);
+			}
+		}
+	}
+	return true;
 }
 
 int32 UInterchangeBaseNodeContainer::GetNodeChildrenCount(const FString& NodeUniqueID) const
@@ -200,6 +291,7 @@ int32 UInterchangeBaseNodeContainer::GetNodeChildrenCount(const FString& NodeUni
 
 TArray<FString> UInterchangeBaseNodeContainer::GetNodeChildrenUids(const FString& NodeUniqueID) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::GetNodeChildrenUids)
 	if (TArray<FString>* CacheChildrenPtr = GetCachedNodeChildrenUids(NodeUniqueID))
 	{
 		return *CacheChildrenPtr;
@@ -214,6 +306,8 @@ TArray<FString> UInterchangeBaseNodeContainer::GetNodeChildrenUids(const FString
 			CacheChildren.Add(NodeKeyValue.Key);
 		}
 	}
+	//Reorder the children cache
+	InternalReorderChildren(CacheChildren);
 	return CacheChildren;
 }
 
@@ -303,6 +397,7 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 
 void UInterchangeBaseNodeContainer::SaveToFile(const FString& Filename)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::SaveToFile)
 	FLargeMemoryWriter Ar;
 	SerializeNodeContainerData(Ar);
 	uint8* ArchiveData = Ar.GetData();
@@ -313,6 +408,7 @@ void UInterchangeBaseNodeContainer::SaveToFile(const FString& Filename)
 
 void UInterchangeBaseNodeContainer::LoadFromFile(const FString& Filename)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::LoadFromFile)
 	//All sub object should be gone with the reset
 	Nodes.Reset();
 	TArray64<uint8> Buffer;
@@ -331,6 +427,7 @@ void UInterchangeBaseNodeContainer::LoadFromFile(const FString& Filename)
 
 void UInterchangeBaseNodeContainer::ComputeChildrenCache()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::ComputeChildrenCache)
 	ResetChildrenCache();
 	for (const auto& NodeKeyValue : Nodes)
 	{
@@ -345,6 +442,53 @@ void UInterchangeBaseNodeContainer::ComputeChildrenCache()
 			Children.Add(NodeKeyValue.Key);
 		}
 	}
+	for (TPair<FString, TArray<FString>>& ParentChildrenCache : ChildrenCache)
+	{
+		InternalReorderChildren(ParentChildrenCache.Value);
+	}
+}
+
+void UInterchangeBaseNodeContainer::InternalReorderChildren(TArray<FString>& Children) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::InternalReorderChildren)
+	bool bSortChildren = false;
+	const int32 ChildrenCount = Children.Num();
+	TMap<int32, FString> NodeChildIndexCache;
+	NodeChildIndexCache.Reserve(ChildrenCount);
+	for(int32 ChildIndex = 0; ChildIndex < ChildrenCount; ++ChildIndex)
+	{
+		const FString& ChildUid = Children[ChildIndex];
+		const UInterchangeBaseNode* Node = GetNode(ChildUid);
+		int32 ChildDesiredIndex = Node ? Node->GetDesiredChildIndex() : INDEX_NONE;
+		if (ChildDesiredIndex != INDEX_NONE)
+		{
+			bSortChildren = true;
+		}
+		else
+		{
+			//Keep the order for the INDEX_NONE item
+			ChildDesiredIndex = ChildrenCount + ChildIndex;
+		}
+		NodeChildIndexCache.FindOrAdd(ChildDesiredIndex) = ChildUid;
+	}
+
+	//If no indexes was specified, do not sort the children
+	if (!bSortChildren)
+	{
+		return;
+	}
+
+	NodeChildIndexCache.KeySort([](const int32& ChildA, const int32& ChildB)
+	{
+		return ChildA < ChildB;
+	});
+
+	Children.Reset();
+
+	for (const TPair<int32, FString>& ChildData : NodeChildIndexCache)
+	{
+		Children.Add(ChildData.Value);
+	}
 }
 
 UInterchangeBaseNode* UInterchangeBaseNodeContainer::GetNodeChildrenInternal(const FString& NodeUniqueID, int32 ChildIndex)
@@ -355,22 +499,20 @@ UInterchangeBaseNode* UInterchangeBaseNodeContainer::GetNodeChildrenInternal(con
 		return nullptr;
 	}
 
-	if (Nodes.Contains(ChildrenUids[ChildIndex]))
-	{
-		UInterchangeBaseNode* Node = Nodes.FindChecked(ChildrenUids[ChildIndex]);
-		return Node;
-	}
-
-	return nullptr;
+	return Nodes.FindRef(ChildrenUids[ChildIndex]);
 }
 
 bool UInterchangeBaseNodeContainer::GetIsAncestor(const FString& NodeUniqueID, const FString& AncestorUID) const
 {
 	FString CurrentNodeUID = NodeUniqueID;
 
-	while (CurrentNodeUID != UInterchangeBaseNode::InvalidNodeUid() && Nodes.Contains(CurrentNodeUID))
+	while (CurrentNodeUID != UInterchangeBaseNode::InvalidNodeUid())
 	{
-		UInterchangeBaseNode* Node = Nodes.FindChecked(CurrentNodeUID);
+		UInterchangeBaseNode* Node = Nodes.FindRef(CurrentNodeUID);
+		if (!Node)
+		{
+			break;
+		}
 		const FString& ParentUID = Node->GetParentUid();
 
 		if (AncestorUID == ParentUID)

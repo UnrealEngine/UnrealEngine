@@ -68,6 +68,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API bool IsNodeUidValid(const FString& NodeUniqueID) const;
 
+	/**
+	 * Set a namespace to all node of the target class in this container. A valid node namespace is prefix to the unique ID in UInterchangeBaseNode::GetUniqueId().
+	 * After adding the namespace this function will find any string attribute in all the node that reference the node unique ID and replace the attribute value with the new unique id.
+	 * The last step is to remap the node container with the new Ids.
+	 * 
+	 * @Param Namespace - Is the new namespace you want to set. Pass an empty string to remove an existing namespace.
+	 * @Param TargetClass - Optional, this parameter represent the node class we want to apply the namespace on. If null all node will be tagged with the namespace
+	 * 
+	 * @Note - Changing all node namespace wont work since some node class use a combinaison of the unique ID in there attributes and we cannot change those attribute
+	 *         in a generic way.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
+	INTERCHANGECORE_API void SetNamespace(const FString& Namespace, UClass* TargetClass);
+
 	/** Unordered iteration of the all nodes. */
 	INTERCHANGECORE_API void IterateNodes(TFunctionRef<void(const FString&, UInterchangeBaseNode*)> IterationLambda) const;
 
@@ -169,6 +183,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API bool ClearNodeParentUid(const FString& NodeUniqueID);
 
+	/** Set the desired child index of the node. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
+	INTERCHANGECORE_API bool SetNodeDesiredChildIndex(const FString& NodeUniqueID, const int32& NewNodeDesiredChildIndex);
+
 	/** Get the number of children the node has. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API int32 GetNodeChildrenCount(const FString& NodeUniqueID) const;
@@ -220,7 +238,9 @@ public:
 
 private:
 
-	INTERCHANGECORE_API UInterchangeBaseNode* GetNodeChildrenInternal(const FString& NodeUniqueID, int32 ChildIndex);
+	void InternalReorderChildren(TArray<FString>& Children) const;
+
+	UInterchangeBaseNode* GetNodeChildrenInternal(const FString& NodeUniqueID, int32 ChildIndex);
 
 	/** Flat List of the nodes. Since the nodes are variable size, we store a pointer. */
 	UPROPERTY(VisibleAnywhere, Category = "Interchange | Node Container")
