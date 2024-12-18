@@ -441,11 +441,17 @@ FRDGTextureDesc FVariableRateShadingImageManager::GetSRIDesc(const FSceneViewFam
 	const FIntRect FamilyViewRect = ViewInfo->GetFamilyViewRect(); // May vary from the size of the scene textures if using constrained aspect ratios
 	const FIntPoint SRISize = FMath::DivideAndRoundUp(FamilyViewRect.Size(), GetSRITileSize(bSoftwareVRS));
 
+	ETextureCreateFlags Flags = TexCreate_UAV | TexCreate_ShaderResource | TexCreate_DisableDCC;
+	if (GRHIGlobals.VariableRateShading.SupportsAttachment)
+	{
+		Flags |= TexCreate_Foveation;
+	}
+
 	return FRDGTextureDesc::Create2D(
 		SRISize,
 		bSoftwareVRS ? PF_R8_UINT : GRHIVariableRateShadingImageFormat,
 		FClearValueBinding::None,
-		TexCreate_Foveation | TexCreate_UAV | TexCreate_ShaderResource | TexCreate_DisableDCC);
+		Flags);
 }
 
 int32 FVariableRateShadingImageManager::GetNumberOfSupportedRates()
