@@ -44,7 +44,7 @@ void UEditorGizmoRegistryCategoryEntry::DeregisterGizmoType(UInteractiveGizmoBui
 	else
 	{
 		UE_LOG(LogEditorInteractiveGizmoRegistry, Warning,
-			TEXT("UInteractiveGizmoRegistry::DeregisterEditorGizmoType: gizmo type not found in registry %s for category %d"), *InGizmoBuilder->GetName(), *CategoryName);
+			TEXT("UInteractiveGizmoRegistry::DeregisterEditorGizmoType: gizmo type not found in registry %s for category %s"), *InGizmoBuilder->GetName(), *CategoryName);
 	}
 }
 

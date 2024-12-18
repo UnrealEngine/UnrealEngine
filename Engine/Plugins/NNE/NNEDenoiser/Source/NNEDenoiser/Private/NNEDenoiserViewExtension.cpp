@@ -408,7 +408,7 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	}
 	else
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create denoiser from asset %d!"), *AssetName);
+		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create denoiser from asset %s!"), *AssetName);
 	}
 
 	TUniquePtr<FGenericDenoiser> TemporalDenoiser = CreateNNEDenoiserFromAsset<UNNEDenoiserTemporalAsset, FNNEDenoiserTemporalInputMappingData, FNNEDenoiserTemporalOutputMappingData>(TemporalAssetName, RuntimeType, RuntimeName, MaximumTileSizeOverride);
@@ -420,7 +420,7 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	}
 	else
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create temporal denoiser from asset %d!"), *TemporalAssetName);
+		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create temporal denoiser from asset %s!"), *TemporalAssetName);
 	}
 }
 

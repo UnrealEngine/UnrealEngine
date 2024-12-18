@@ -226,7 +226,7 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 
 				if (CellDescInstance.ContentBundleID.IsValid())
 				{
-					StreamingData.DebugName += FString::Printf(TEXT("_c%x"), *UContentBundleDescriptor::GetContentBundleCompactString(CellDescInstance.ContentBundleID));
+					StreamingData.DebugName += FString::Printf(TEXT("_c%s"), *UContentBundleDescriptor::GetContentBundleCompactString(CellDescInstance.ContentBundleID));
 				}
 
 				if (CellDescInstance.bIsSpatiallyLoaded)

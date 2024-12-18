@@ -1185,7 +1185,7 @@ namespace UE::RivermaxCore::Private
 		const rmx_status Status = CachedAPI->rmx_input_determine_mem_layout(&StreamParameters);
 		if (Status != RMX_OK)
 		{
-			OutErrorMessage = FString::Printf(TEXT("Could not determine memory layout for input stream using IP %d. Status: %d."), *Options.InterfaceAddress, Status);
+			OutErrorMessage = FString::Printf(TEXT("Could not determine memory layout for input stream using IP %s. Status: %d."), *Options.InterfaceAddress, Status);
 			return false;
 		}
 
@@ -1195,7 +1195,7 @@ namespace UE::RivermaxCore::Private
 
 		if (BufferConfiguration.HeaderMemory->length <= 0)
 		{
-			OutErrorMessage = FString::Printf(TEXT("Header data split not supported for device with IP %d. Can't initialize stream."), *Options.InterfaceAddress);
+			OutErrorMessage = FString::Printf(TEXT("Header data split not supported for device with IP %s. Can't initialize stream."), *Options.InterfaceAddress);
 			return false;
 		}
 		

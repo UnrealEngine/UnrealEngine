@@ -5131,7 +5131,7 @@ void FRecastNavMeshGenerator::ConfigureBuildProperties(FRecastBuildConfig& OutCo
 		if (WalkableClimbVx < RequiredClimbVx)
 		{
 			// This is a log since we need to let the user decide which one of the parameters needs to be changed (if any).
-			UE_LOG(LogNavigationDataBuild, Log, TEXT("%s: AgentMaxStepHeight (%f) for resolution %i is not high enough in steep slopes (AgentMaxSlope is %f). "
+			UE_LOG(LogNavigationDataBuild, Log, TEXT("%s: AgentMaxStepHeight (%f) for resolution %s is not high enough in steep slopes (AgentMaxSlope is %f). "
 				"Use AgentMaxStepHeight bigger than %f or a smaller AgentMaxSlope to avoid undesirable navmesh holes in steep slopes. "
 				"This can also be avoided by using smaller CellSize and CellHeight."),
 				*GetNameSafe(DestNavMesh), MaxStepHeight,

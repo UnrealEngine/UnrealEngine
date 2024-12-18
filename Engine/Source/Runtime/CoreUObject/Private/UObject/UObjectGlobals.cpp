@@ -3658,7 +3658,7 @@ UObject* StaticAllocateObject
 				if (FPlatformProperties::RequiresCookedData())
 				{
 					ensureAlwaysMsgf(!Obj->HasAnyFlags(RF_NeedLoad|RF_WasLoaded),
-						TEXT("Replacing a loaded public object is not supported with cooked data: %s (Flags=0x%08x, InternalObjectFlags=0x%08x)"),
+						TEXT("Replacing a loaded public object is not supported with cooked data: %s (Outer=%s, Flags=0x%08x, InternalObjectFlags=0x%08x)"),
 						*Obj->GetFullName(),
 						InOuter ? *InOuter->GetFullName() : TEXT("NULL"),
 						(int32)Obj->GetFlags(),

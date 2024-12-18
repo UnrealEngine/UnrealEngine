@@ -308,7 +308,11 @@ namespace UE::Core::Private
 				case TEXT('X'):
 				case TEXT('x'):
 				case TEXT('u'):
-					if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg> || std::is_pointer_v<Arg>))
+					if constexpr (bIsTCharPtr<Arg>)
+					{
+						return {StatusDNeedsIntegerArg, CurArgPos};
+					}
+					else if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg> || std::is_pointer_v<Arg>))
 					{
 						return {StatusDNeedsIntegerArg, CurArgPos};
 					}

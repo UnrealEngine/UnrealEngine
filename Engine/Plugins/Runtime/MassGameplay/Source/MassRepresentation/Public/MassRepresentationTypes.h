@@ -410,7 +410,7 @@ struct FMassISMCSharedDataMap
 	FMassISMCSharedData* GetAndMarkDirty(const FISMCSharedDataKey OwnerKey)
 	{
 		const int32* DataIndex = Map.Find(OwnerKey);
-		if (ensureMsgf(DataIndex, TEXT("%hs Failed to find OwnerKey %u"), __FUNCTION__, *GetNameSafe(OwnerKey.ResolveObjectPtrEvenIfGarbage())))
+		if (ensureMsgf(DataIndex, TEXT("%hs Failed to find OwnerKey %s"), __FUNCTION__, *GetNameSafe(OwnerKey.ResolveObjectPtrEvenIfGarbage())))
 		{
 			DirtyData[*DataIndex] = true;
 			return &Data[*DataIndex];

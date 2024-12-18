@@ -1603,7 +1603,7 @@ bool FNiagaraPlatformSetCVarCondition::Evaluate(const UDeviceProfile* DeviceProf
 		}
 		else
 		{
-			ensureMsgf(false, TEXT("CVar % is of an unsupported type for FNiagaraPlatformSetCVarCondition. Supported types are Bool, Int and Float. This should not be possible unless the CVar's type has been chagned."), *CVarName.ToString());
+			ensureMsgf(false, TEXT("CVar %s is of an unsupported type for FNiagaraPlatformSetCVarCondition. Supported types are Bool, Int and Float. This should not be possible unless the CVar's type has been chagned."), *CVarName.ToString());
 		}
 	}
 	else

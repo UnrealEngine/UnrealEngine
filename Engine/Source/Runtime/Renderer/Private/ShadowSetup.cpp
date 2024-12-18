@@ -1974,7 +1974,7 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 		else
 		{
 			checkf(ViewArray.Num(),
-				TEXT("bWholeSceneShadow=%d, CascadeSettings.ShadowSplitIndex=%d, bDirectionalLight=%s"),
+				TEXT("bWholeSceneShadow=%s, CascadeSettings.ShadowSplitIndex=%d, bDirectionalLight=%s"),
 				bWholeSceneShadow ? TEXT("true") : TEXT("false"),
 				CascadeSettings.ShadowSplitIndex,
 				bDirectionalLight ? TEXT("true") : TEXT("false"));
@@ -2183,7 +2183,7 @@ uint64 FProjectedShadowInfo::AddSubjectPrimitive_AnyThread(
 		else
 		{
 			checkf(ViewArray.Num(),
-				TEXT("bWholeSceneShadow=%d, CascadeSettings.ShadowSplitIndex=%d, bDirectionalLight=%s"),
+				TEXT("bWholeSceneShadow=%s, CascadeSettings.ShadowSplitIndex=%d, bDirectionalLight=%s"),
 				bWholeSceneShadow ? TEXT("true") : TEXT("false"),
 				CascadeSettings.ShadowSplitIndex,
 				bDirectionalLight ? TEXT("true") : TEXT("false"));

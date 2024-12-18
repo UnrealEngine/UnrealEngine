@@ -12015,7 +12015,7 @@ void UCharacterMovementComponent::ConvertRootMotionServerIDsToLocalIDs(const FRo
 		{
 			if (LocalRootMotionSource.IsValid())
 			{
-				UE_LOG(LogRootMotion, Warning, TEXT("- LocalRootMotionSource(%d)"), *LocalRootMotionSource->ToSimpleString());
+				UE_LOG(LogRootMotion, Warning, TEXT("- LocalRootMotionSource(%s)"), *LocalRootMotionSource->ToSimpleString());
 			}
 		}
 
@@ -12024,7 +12024,7 @@ void UCharacterMovementComponent::ConvertRootMotionServerIDsToLocalIDs(const FRo
 		{
 			if (ServerRootMotionSource.IsValid())
 			{
-				UE_LOG(LogRootMotion, Warning, TEXT("- ServerRootMotionSource(%d)"), *ServerRootMotionSource->ToSimpleString());
+				UE_LOG(LogRootMotion, Warning, TEXT("- ServerRootMotionSource(%s)"), *ServerRootMotionSource->ToSimpleString());
 			}
 		}
 	}

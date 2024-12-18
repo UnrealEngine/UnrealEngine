@@ -513,7 +513,7 @@ bool FQueryEvaluator::EvalExpr(FGameplayTagContainer const& Tags, bool bSkip)
 		return EvalNoExprMatch(Tags, bSkip);
 	}
 
-	ensureAlwaysMsgf(false, TEXT("Encounted invalid query expression type: %d"), *UEnum::GetValueAsString(ExprType));
+	ensureAlwaysMsgf(false, TEXT("Encounted invalid query expression type: %s"), *UEnum::GetValueAsString(ExprType));
 	return false;
 }
 

@@ -134,7 +134,7 @@ namespace MfMedia
 #if MFMEDIA_PLATFORM_SUPPORTS_ONLY_H264
 			if ((SubType != MFVideoFormat_H264) && (SubType == MFVideoFormat_H264_ES))
 			{
-				UE_LOG(LogMfMedia, Warning, TEXT("Unsupported video type %s (%s) \"%i\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+				UE_LOG(LogMfMedia, Warning, TEXT("Unsupported video type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				return NULL;
 			}
 #else

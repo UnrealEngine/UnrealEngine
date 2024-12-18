@@ -172,7 +172,7 @@ void Harmonix::LogStructRecursive(void* PropPtr, const UScriptStruct* ScriptStru
 				int idx = 0;
 				while (void* ElemPtr = ArrayProp->GetValueAddressAtIndex_Direct(InnerStruct, PropValuePtr, idx))
 				{
-					UE_LOG(LogPropertyUtility, Log, TEXT("Idx: %d"), *Property->GetName(), idx);
+					UE_LOG(LogPropertyUtility, Log, TEXT("Property: %s Idx: %d"), *Property->GetName(), idx);
 					LogStructRecursive(ElemPtr, InnerStruct->Struct);
 					++idx;
 				}
@@ -182,7 +182,7 @@ void Harmonix::LogStructRecursive(void* PropPtr, const UScriptStruct* ScriptStru
 				int idx = 0;
 				while (void* ElemPtr = ArrayProp->GetValueAddressAtIndex_Direct(InnerStruct, PropValuePtr, idx))
 				{
-					UE_LOG(LogPropertyUtility, Log, TEXT("Idx: %d"), *Property->GetName(), idx);
+					UE_LOG(LogPropertyUtility, Log, TEXT("Property: %s Idx: %d"), *Property->GetName(), idx);
 					LogPropertyValue(ElemPtr, ArrayProp->Inner);
 				}
 			}
