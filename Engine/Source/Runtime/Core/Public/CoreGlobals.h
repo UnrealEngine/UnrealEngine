@@ -663,7 +663,7 @@ ENUM_CLASS_FLAGS(ETaskTag);
 
 
 /**
- * This class can be used to Tag an execution context aka Thead or Job and allows us to later querry the state when we are in the callstack
+ * This class can be used to Tag an execution context aka Thead or Job and allows us to later query the state when we are in the callstack
  * It is usually used for the IsInRendering/GamethreadFunctions.
  *
  * @param CtorSignature InTag the Tag to use
@@ -697,15 +697,8 @@ public:
 	*/
 	static ETaskTag CORE_API SwapTag(ETaskTag Tag);
 
-protected:
-	CORE_API FTaskTagScope(bool InTagOnlyIfNone, ETaskTag InTag);
-
 public:
-	FTaskTagScope(ETaskTag InTag = ETaskTag::ENone) : FTaskTagScope(false, InTag)
-	{
-
-	}
-
+	CORE_API FTaskTagScope(ETaskTag InTag);
 	CORE_API ~FTaskTagScope();
 
 	static CORE_API ETaskTag GetCurrentTag();
@@ -722,9 +715,8 @@ public:
 class FOptionalTaskTagScope : public FTaskTagScope
 {
 public:
-	FOptionalTaskTagScope(ETaskTag InTag = ETaskTag::ENone) : FTaskTagScope(true, InTag)
+	FOptionalTaskTagScope(ETaskTag InTag = ETaskTag::ENone) : FTaskTagScope(InTag)
 	{
-
 	}
 };
 

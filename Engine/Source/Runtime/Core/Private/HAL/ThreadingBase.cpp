@@ -78,13 +78,17 @@ void FTaskTagScope::SetTagStaticInit()
 	ActiveTaskTag = ETaskTag::EStaticInit;
 }
 
-FTaskTagScope::FTaskTagScope(bool InTagOnlyIfNone, ETaskTag InTag) : Tag(InTag), TagOnlyIfNone(InTagOnlyIfNone)
+FTaskTagScope::FTaskTagScope(ETaskTag InTag) : Tag(InTag)
 {
 	checkf(Tag != ETaskTag::ENone, TEXT("None cannot be used as a Tag"));
 	checkf(Tag != ETaskTag::EParallelThread, TEXT("Parallel cannot be used on it's own"));
 
+	TagOnlyIfNone = true; // Now defaults to always optional
 	if (ActiveTaskTag == ETaskTag::EStaticInit)
 	{
+		// Allow overwrite only from EStaticInit -> EGameThread
+		TagOnlyIfNone = Tag != ETaskTag::EGameThread;
+
 		checkf(Tag == ETaskTag::EGameThread, TEXT("The Gamethread can only be tagged on the inital thread of the application"));
 #if !IS_RUNNING_GAMETHREAD_ON_EXTERNAL_THREAD
 #	if PLATFORM_WINDOWS && DO_CHECK
