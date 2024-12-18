@@ -223,6 +223,8 @@ bool UProxyBackendNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 		EnableExecuteRPCFunctions(false);
 	}
 
+	SetReplicateTransactionally(false);
+
 	return bSuccess;
 }
 
@@ -316,6 +318,8 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 			RegisterGameServer(Port);
 		}
 	}
+
+	SetReplicateTransactionally(false);
 
 	return bSuccess;
 }
