@@ -27,7 +27,7 @@
 
 namespace uba
 {
-	static constexpr u32 CacheFileVersion = 6;
+	static constexpr u32 CacheFileVersion = 7;
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
@@ -343,6 +343,13 @@ namespace uba
 			auto& cacheEntries = insres.first->second;
 			cacheEntries.Read(m_logger, reader, databaseVersion);
 			outStats.totalCacheEntryCount += cacheEntries.entries.size();
+
+			if (databaseVersion < 7)
+			{
+				cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, cacheEntries.sharedInputCasKeyOffsets);
+				for (auto& entry : cacheEntries.entries)
+					cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, entry.extraInputCasKeyOffsets);
+			}
 		}
 		return true;
 	}
@@ -746,12 +753,11 @@ namespace uba
 		u64 deleteCacheEntriesStartTime = GetTime();
 		do
 		{
-			bool checkInputsForDeletes = m_checkInputsForDeletedCas && !deletedCasFiles.empty();
-
 			oldest = 0;
 			oldestUsedTime = 0;
 			totalEntryCount = 0;
 
+			// Traverse all buckets in parallel
 			m_server.ParallelFor(workerCountToUseForBuckets, sortedBuckets, [&](auto& it)
 			{
 				Bucket& bucket = **it;
@@ -759,22 +765,24 @@ namespace uba
 				if (!context)
 					context = bucket.m_maintenanceContext = new Bucket::MaintenanceContext;
 
+				// Traverse all deleted cas files and create a bit table which has the bit of caskeytable offset set to true if deleted
+				// This is created to make fast lookup further down
 				bool foundDeletedCasKey = false;
 				for (auto& cas : deletedCasFiles)
-					bucket.m_casKeyTable.TraverseOffsets(cas, [&](u32 casKeyOffset)
+					bucket.m_casKeyTable.TraverseOffsets(cas, [&](u32 casKeyOffset) // There can be multiple offsets since caskey can be the same but path different
 						{
 							EnsureBucketContextInitialized(bucket);
 							foundDeletedCasKey = true;
 							context->deletedOffsets.Set(casKeyOffset);
 						});
 
-				if (!foundDeletedCasKey)
-					checkInputsForDeletes = false;
-
 				auto& deletedOffsets = context->deletedOffsets;
 
 				ReaderWriterLock keysToEraseLock;
 				Vector<CasKey> keysToErase;
+
+
+				// Check if we need to change expiration time. This is only done first iteration (to prevent very long maintenance times)
 
 				u64 bucketExpirationTimeSeconds = m_expirationTimeSeconds;
 
@@ -806,11 +814,14 @@ namespace uba
 				bucket.totalEntryCount = 0;
 				bucket.totalEntrySize = 0;
 
+				// Loop through all cache entries in parallel
 				m_server.ParallelFor(workerCountToUse, bucket.m_cacheEntryLookup, [&, touchedCas = Vector<Atomic<bool>*>()](auto& li) mutable
 				{
 					CacheEntries& entries = li->second;
 
-					// There is currently no idea saving more than 256kb worth of entries per lookup key (because that is what fetch max returns).. so let's wipe out
+					bool checkInputsForDeletes = foundDeletedCasKey && m_checkInputsForDeletedCas && entries.hasInputsThatAreOutputs;
+
+					// There is currently no idea keeping more than 256kb worth of entries per lookup key (because that is what fetch max returns).. so let's wipe out
 					// all the entries that overflow that number
 					u64 capacityLeft = SendMaxSize - 32 - entries.GetSharedSize();
 
@@ -887,6 +898,7 @@ namespace uba
 							}
 						}
 
+						// We must always traverse this to collect output cas keys.. since if this entry is not deleted we will set cas keys as used
 						if (!deleteEntry)
 						{
 							// Traverse outputs and check if cas files exists for each output, if not, delete entry.
@@ -1474,6 +1486,7 @@ namespace uba
 		CacheEntry newEntry;
 		cacheEntries.BuildInputs(newEntry, inputs);
 
+		// Check if there already is an entry with exactly the same inputs
 		List<CacheEntry>::iterator matchingEntry = cacheEntries.entries.end();
 		for (auto i=cacheEntries.entries.begin(), e=cacheEntries.entries.end(); i!=e; ++i)
 		{
@@ -1489,6 +1502,7 @@ namespace uba
 			bool shouldOverwrite = false;
 			Map<TString, CasKey> existing;
 
+			// Collect all outputs from entry with matching inputs
 			BinaryReader r2(matchingEntry->outputCasKeyOffsets.data(), 0, matchingEntry->outputCasKeyOffsets.size());
 			while (r2.GetLeft())
 			{
@@ -1499,6 +1513,7 @@ namespace uba
 				existing.try_emplace(path.data, casKey);
 			}
 
+			// Traverse outputs and log out the mismatching output, then remove the old entry
 			reader.SetPosition(outputStartOffset);
 			u64 left = outputCount;
 			while (left--)
@@ -1531,6 +1546,7 @@ namespace uba
 		Set<u32> outputs;
 		u64 bytesForOutput = 0;
 
+		// Check if all content for output caskeys exist on the server.. We don't want to publish the entry before server has all cas keys
 		bool hasAllContent = true;
 		reader.SetPosition(outputStartOffset);
 		u64 left = outputCount;
@@ -1560,6 +1576,7 @@ namespace uba
 			}
 		}
 
+		// Write outputs into buffer for entry
 		newEntry.outputCasKeyOffsets.resize(bytesForOutput);
 		BinaryWriter w2(newEntry.outputCasKeyOffsets.data(), 0, newEntry.outputCasKeyOffsets.size());
 		for (u32 output : outputs)
@@ -1589,6 +1606,14 @@ namespace uba
 				newEntry.logLinesType = LogLinesType_Owned;
 				newEntry.logLines = std::move(logLines);
 			}
+		}
+
+		// Let's check if any inputs are cas files.. this is an optimization for maintenance...
+		// We never have to check inputs against deleted cas files if they never existed
+		{
+			if (cacheEntries.entries.empty())
+				cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, cacheEntries.sharedInputCasKeyOffsets);
+			cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, newEntry.extraInputCasKeyOffsets);
 		}
 
 		// If cache server has all content we can put the new cache entry directly in the lookup.. otherwise we'll have to wait until client has uploaded content
@@ -1845,6 +1870,7 @@ namespace uba
 					u64 mostEntries = 0;
 					u64 lastUsed = 0;
 					u64 totalEntryCount = 0;
+					u64 totalCountHasOutputAsInput = 0;
 					for (auto& kv2 : bucket.m_cacheEntryLookup)
 					{
 						CacheEntries& entries = kv2.second;
@@ -1853,6 +1879,8 @@ namespace uba
 						for (auto& entry : entries.entries)
 							lastUsed = Max(lastUsed, entry.lastUsedTime);
 						totalEntryCount += entries.entries.size();
+						if (entries.hasInputsThatAreOutputs)
+							++totalCountHasOutputAsInput;
 					}
 					lock2.Leave();
 					u64 lastUsedTime = 0;
@@ -1861,9 +1889,11 @@ namespace uba
 
 					writeLine(line.Clear().Appendf(TC("    #%u - %llu (v%u)"), index++, kv.first, bucket.m_pathTable.GetVersion()));
 					writeLine(line.Clear().Appendf(TC("      PathTable: %llu (%s)"), bucket.m_pathTable.GetPathCount(), BytesToText(bucket.m_pathTable.GetSize()).str));
-					writeLine(line.Clear().Appendf(TC("      CasKeyTable: %llu (%s)"), bucket.m_cacheEntryLookup.size(), BytesToText(bucket.m_casKeyTable.GetSize()).str));
-					writeLine(line.Clear().Appendf(TC("      TotalEntries: %llu"), totalEntryCount));
+					writeLine(line.Clear().Appendf(TC("      CasKeyTable: %llu (%s)"), bucket.m_casKeyTable.GetKeyCount(), BytesToText(bucket.m_casKeyTable.GetSize()).str));
+					writeLine(line.Clear().Appendf(TC("      Keys: %llu"), bucket.m_cacheEntryLookup.size()));
+					writeLine(line.Clear().Appendf(TC("      KeysWithInputsFromOutputs: %llu"), totalCountHasOutputAsInput));
 					writeLine(line.Clear().Appendf(TC("      KeyMostEntries: %llu"), mostEntries));
+					writeLine(line.Clear().Appendf(TC("      TotalEntries: %llu"), totalEntryCount));
 					writeLine(line.Clear().Appendf(TC("      LastEntryUsed: %s ago"), TimeToText(lastUsedTime, true).str));
 				}
 			}
@@ -1928,5 +1958,19 @@ namespace uba
 
 		DeleteFileW(tempFile.data);
 		return true;
+	}
+
+	bool CacheServer::CheckIfInputsAreOutputs(CompactCasKeyTable& table, const Vector<u8>& inputData)
+	{
+		bool inputsAreOutputs = false;
+		BinaryReader inputReader(inputData.data(), 0, inputData.size());
+		while (inputReader.GetLeft())
+		{
+			u32 casKeyOffset = u32(inputReader.Read7BitEncoded());
+			CasKey casKey;
+			table.GetKey(casKey, casKeyOffset);
+			inputsAreOutputs |= m_storage.HasBeenSeen(casKey);
+		}
+		return inputsAreOutputs;
 	}
 }

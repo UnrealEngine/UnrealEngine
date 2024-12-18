@@ -160,6 +160,7 @@ namespace uba
 		bool StoreCasKey(CasKey& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKeyOverride, bool fileIsCompressed);
 		bool IsFileVerified(const StringKey& fileNameKey);
 		void ReportFileInfoWeak(const StringKey& fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize);
+		bool HasBeenSeen(const CasKey& casKey);
 
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override;
 		bool WriteCompressed(WriteResult& out, const StringKey& fromKey, const tchar* from, const tchar* toFile);

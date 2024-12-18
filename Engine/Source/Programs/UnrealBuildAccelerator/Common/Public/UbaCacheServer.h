@@ -8,6 +8,7 @@
 
 namespace uba
 {
+	class CompactCasKeyTable;
 	class NetworkServer;
 	class StorageServer;
 	struct BinaryReader;
@@ -83,6 +84,8 @@ namespace uba
 		bool HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer);
+
+		bool CheckIfInputsAreOutputs(CompactCasKeyTable& table, const Vector<u8>& inputData);
 
 		MutableLogger m_logger;
 		NetworkServer& m_server;

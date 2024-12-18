@@ -733,6 +733,13 @@ namespace uba
 				bool is64Bit = true;
 
 				CasKey key = CalculateCasKey(data, fileSize, false, nullptr, application.c_str());
+				CasKey uncompressedKey;
+				if (fileSize > sizeof(CompressedObjFileHeader))
+				{
+					auto& hdr = *(CompressedObjFileHeader*)data;
+					if (hdr.IsValid())
+						uncompressedKey = hdr.casKey;
+				}
 
 				if (data[0] != 'M' || data[1] != 'Z')
 					is64Bit = false;
@@ -745,6 +752,8 @@ namespace uba
 				logger.Info(TC("  Is64Bit: %s"), (is64Bit ? TC("true") : TC("false")));
 				logger.Info(TC("  Size: %llu"), fileSize);
 				logger.Info(TC("  CasKey: %s"), CasKeyString(key).str);
+				if (uncompressedKey != CasKeyZero)
+					logger.Info(TC("  CasKey (uncompressed): %s"), CasKeyString(uncompressedKey).str);
 				return true;
 			}
 		}
@@ -1176,6 +1185,7 @@ namespace uba
 			storageServer.PrintSummary(logger);
 			networkServer.PrintSummary(logger);
 			KernelStats::GetGlobal().Print(logger, true);
+			PrintContentionSummary(logger);
 		}
 		logger.EndScope();
 

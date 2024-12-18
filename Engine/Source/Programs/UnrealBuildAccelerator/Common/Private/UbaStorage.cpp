@@ -2063,15 +2063,18 @@ namespace uba
 				u8* fileMem = scope.MapView(TC("StoreCasFile"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
 				if (!fileMem)
 					return false;
-				fileEntry.casKey = CalculateCasKey(fileMem, externalMapping.size, m_storeCompressed);
+				if (fileSize > sizeof(CompressedObjFileHeader) && ((CompressedObjFileHeader*)fileMem)->IsValid())
+					fileEntry.casKey = ((CompressedObjFileHeader*)fileMem)->casKey;
+				else
+					fileEntry.casKey = CalculateCasKey(fileMem, externalMapping.size, m_storeCompressed);
 			}
-			else if (fileIsCompressed)
+			else if (fileIsCompressed && fileSize > sizeof(CompressedObjFileHeader))
 			{
-				UBA_ASSERT(fileSize > sizeof(CompressedObjFileHeader));
 				CompressedObjFileHeader header(CasKeyZero);
 				if (!ReadFile(m_logger, fileName, fileHandle, &header, sizeof(header)))
 					return m_logger.Error(TC("Failed to read header of compressed file %s (%s)"), fileName, LastErrorToText().data);
-				UBA_ASSERT(header.IsValid());
+				if (!header.IsValid())
+					return m_logger.Error(TC("File was expected to be compressed but was not %s (%s)"), fileName, LastErrorToText().data);
 				fileEntry.casKey = AsCompressed(header.casKey, m_storeCompressed);
 			}
 			else
@@ -2115,6 +2118,12 @@ namespace uba
 		if (fileEntry.verified)
 			return;
 		fileEntry.verified = fileEntry.lastWritten == verifiedLastWriteTime && fileEntry.size == verifiedSize && fileEntry.casKey != CasKeyInvalid;
+	}
+
+	bool StorageImpl::HasBeenSeen(const CasKey& casKey)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		return m_casLookup.find(casKey) != m_casLookup.end();
 	}
 
 	bool StorageImpl::StoreCasKey(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool fileIsCompressed)

@@ -274,7 +274,7 @@ namespace uba
 			{
 				bool shouldValidate = (m_validateCacheWritesInput && !isOutput) || (m_validateCacheWritesOutput && isOutput);
 				bool deferCreation = true;
-				bool fileIsCompressed = IsFileCompressed(info, path);
+				bool fileIsCompressed = IsFileCompressed(info, path, isOutput);
 
 				if (isOutput)
 				{
@@ -527,7 +527,7 @@ namespace uba
 					if (m_useDirectoryPreParsing)
 						PreparseDirectory(fileNameKey, path);
 
-					bool fileIsCompressed = IsFileCompressed(info, path);
+					bool fileIsCompressed = IsFileCompressed(info, path, false);
 					m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero, fileIsCompressed);
 					UBA_ASSERT(localCasKey == CasKeyZero || IsCompressed(localCasKey));
 				}
@@ -772,7 +772,7 @@ namespace uba
 					else
 					{
 						DowngradedLogger logger(m_logger.m_writer, TC("UbaCacheClientDownload"));
-						bool destinationIsCompressed = IsFileCompressed(info, path);
+						bool destinationIsCompressed = IsFileCompressed(info, path, true);
 						if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed))
 							return logger.Error(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription());
 					}
@@ -1283,14 +1283,17 @@ namespace uba
 		return true;
 	}
 
-	bool CacheClient::IsFileCompressed(const ProcessStartInfo& info, const StringView& filename)
+	bool CacheClient::IsFileCompressed(const ProcessStartInfo& info, const StringView& filename, bool isOutput)
 	{
 		if (!m_session.ShouldStoreObjFilesCompressed())
 			return false;
 		auto rules = info.rules;
 		if (!rules)
 			rules = m_session.GetRules(info);
-		return rules->StoreFileCompressed(filename);
+		if (isOutput)
+			return rules->StoreFileCompressed(filename);
+		else
+			return rules->ShouldDecompressFiles(filename);
 	}
 
 	void CacheClient::PreparseDirectory(const StringKey& fileNameKey, const StringBufferBase& filePath)

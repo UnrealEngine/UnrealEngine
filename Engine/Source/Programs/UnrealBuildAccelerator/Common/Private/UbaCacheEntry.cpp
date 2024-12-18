@@ -48,6 +48,8 @@ namespace uba
 		u64 size = GetSharedSize();
 		for (auto& entry : entries)
 			size += GetEntrySize(entry, clientVersion, toDisk);
+		if (toDisk)
+			size += sizeof(hasInputsThatAreOutputs);
 		return size;
 	}
 
@@ -151,6 +153,9 @@ namespace uba
 			++entryCount;
 		}
 
+		if (toDisk)
+			writer.WriteBool(hasInputsThatAreOutputs);
+
 		return true;
 	}
 
@@ -227,6 +232,9 @@ namespace uba
 			}
 
 		}
+
+		if (databaseVersion >= 7)
+			hasInputsThatAreOutputs = reader.ReadBool();
 
 		return true;
 	}
