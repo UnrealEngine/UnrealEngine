@@ -222,6 +222,7 @@ namespace uba
 		NetworkServerCreateInfo nsci(logWriter);
 		//nsci.workerCount = 4;
 		nsci.logConnections = false; // Let the cache server report instead
+		nsci.receiveTimeoutSeconds = 2*60*60; // Two hours timeout
 		bool ctorSuccess = true;
 		NetworkServer networkServer(ctorSuccess, nsci);
 		if (!ctorSuccess)

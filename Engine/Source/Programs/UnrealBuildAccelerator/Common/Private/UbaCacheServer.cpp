@@ -141,6 +141,7 @@ namespace uba
 		UnorderedSet<u64> fetchBuckets;
 		u64 fetchEntryCount = 0;
 		u64 fetchEntryHitCount = 0;
+		u64 connectTime = 0;
 	};
 
 	struct CacheServer::Bucket
@@ -1213,6 +1214,7 @@ namespace uba
 		u64 storeBucketsCount = 0;
 		u64 storeEntryCount = 0;
 		u64 fetchEntryHitCount = 0;
+		u64 connectTime = 0;
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 		auto it = m_connections.find(clientId);
 		if (it != m_connections.end())
@@ -1223,13 +1225,14 @@ namespace uba
 			fetchEntryHitCount = conn.fetchEntryHitCount;
 			storeBucketsCount = conn.storeBuckets.size();
 			storeEntryCount = conn.storeEntryCount;
+			connectTime = conn.connectTime;
 			m_connections.erase(it);
 		}
 		u64 activeCount = m_connections.size();
 		lock.Leave();
 
 		StringBuffer<> log;
-		log.Appendf(TC("Client %u disconnected (%llu active). "), clientId, activeCount);
+		log.Appendf(TC("Client %u disconnected after %s (%llu active). "), clientId, TimeToText(connectTime - GetTime()).str, activeCount);
 		if (fetchBucketsCount)
 			log.Appendf(TC("Fetched %llu (%llu hits) from %llu bucket(s)"), fetchEntryCount, fetchEntryHitCount, fetchBucketsCount);
 		if (fetchBucketsCount && storeBucketsCount)
@@ -1307,6 +1310,7 @@ namespace uba
 			auto insres = m_connections.try_emplace(connectionInfo.GetId());
 			auto& connection = insres.first->second;
 			connection.clientVersion = clientVersion;
+			connection.connectTime = GetTime();
 			m_peakConnectionCount = Max(m_peakConnectionCount, u32(m_connections.size()));
 
 			m_logger.Info(TC("Client %u connected (v%u) %s"), connectionInfo.GetId(), clientVersion, hint.c_str());

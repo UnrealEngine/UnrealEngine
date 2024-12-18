@@ -31,7 +31,7 @@ namespace uba
 	#endif
 	}
 
-	bool ProcessStartInfoHolder::InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd)
+	UBA_NOINLINE bool ProcessStartInfoHolder::InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd)
 	{
 		// Separate function to hide away large stack object
 	#if PLATFORM_WINDOWS

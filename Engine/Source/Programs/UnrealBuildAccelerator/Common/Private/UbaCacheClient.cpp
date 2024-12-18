@@ -1065,7 +1065,7 @@ namespace uba
 		return FetchCasTable2(bucket, stats, requiredCasTableOffset);
 	}
 
-	bool CacheClient::FetchCasTable2(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
+	UBA_NOINLINE bool CacheClient::FetchCasTable2(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
 	{
 		TimerScope ts2(stats.fetchCasTable);
 
