@@ -9,7 +9,7 @@ class USkeletalMeshComponent;
 
 /** Saves internal SkeletalMesh (transient) state that gets lost at reconstruction for Blueprint created components. */
 USTRUCT()
-struct ENGINE_API FSkeletalMeshComponentInstanceData : public FSceneComponentInstanceData
+struct FSkeletalMeshComponentInstanceData : public FSceneComponentInstanceData
 {
 	GENERATED_BODY()
 	
