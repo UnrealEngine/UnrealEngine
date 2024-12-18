@@ -579,7 +579,7 @@ extern "C"
 		scheduler->GetStats(outQueued, outActiveLocal, outActiveRemote, outFinished);
 	}
 
-	uba::CacheClient* CacheClient_Create(uba::SessionServer* session, bool reportMissReason, const uba::tchar* crypto)
+	uba::CacheClient* CacheClient_Create(uba::SessionServer* session, bool reportMissReason, const uba::tchar* crypto, const uba::tchar* hint)
 	{
 		using namespace uba;
 		LogWriter& writer = session->GetLogWriter();
@@ -617,6 +617,8 @@ extern "C"
 
 		CacheClientCreateInfo info{writer, storage, *networkClient, *session};
 		info.Apply(GetConfig());
+		if (hint && *hint)
+			info.hint = hint;
 
 		info.reportMissReason |= reportMissReason;
 		return new CacheClient(info);
