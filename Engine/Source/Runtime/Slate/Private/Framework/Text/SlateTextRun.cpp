@@ -44,20 +44,16 @@ int16 FSlateTextRun::GetMaxHeight( float Scale ) const
 
 FVector2D FSlateTextRun::Measure( int32 BeginIndex, int32 EndIndex, float Scale, const FRunTextContext& TextContext ) const 
 {
-	const FVector2D ShadowOffsetToApply((EndIndex == Range.EndIndex) ? FMath::Abs(Style.ShadowOffset.X * Scale) : 0.0f, FMath::Abs(Style.ShadowOffset.Y * Scale));
-
-	// Offset the measured shaped text by the outline since the outline was not factored into the size of the text
-	// Need to add the outline offsetting to the beginning and the end because it surrounds both sides.
-	const float ScaledOutlineSize = Style.Font.OutlineSettings.OutlineSize * Scale;
-	const FVector2D OutlineSizeToApply((BeginIndex == Range.BeginIndex ? ScaledOutlineSize : 0) + (EndIndex == Range.EndIndex ? ScaledOutlineSize : 0), ScaledOutlineSize);
-
+	const FVector2d OutlineSize = GetOutlineSize(BeginIndex, EndIndex, Scale);
+	const FVector2d ShadowSize = GetShadowSize(BeginIndex, EndIndex, Scale);
+	
 	if (EndIndex - BeginIndex == 0)
 	{
-		return FVector2D(0, GetMaxHeight(Scale)) + ShadowOffsetToApply + OutlineSizeToApply;
+		return FVector2D(0, GetMaxHeight(Scale) + OutlineSize.Y + ShadowSize.Y) + OutlineSize + ShadowSize;
 	}
-
+	
 	// Use the full text range (rather than the run range) so that text that spans runs will still be shaped correctly
-	return ShapedTextCacheUtil::MeasureShapedText(TextContext.ShapedTextCache, FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, TextContext, Style.Font), FTextRange(BeginIndex, EndIndex), **Text) + ShadowOffsetToApply + OutlineSizeToApply;
+	return ShapedTextCacheUtil::MeasureShapedText(TextContext.ShapedTextCache, FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, TextContext, Style.Font), FTextRange(BeginIndex, EndIndex), **Text) + OutlineSize + ShadowSize;
 }
 
 int8 FSlateTextRun::GetKerning(int32 CurrentIndex, float Scale, const FRunTextContext& TextContext) const
@@ -70,6 +66,27 @@ int8 FSlateTextRun::GetKerning(int32 CurrentIndex, float Scale, const FRunTextCo
 
 	// Use the full text range (rather than the run range) so that text that spans runs will still be shaped correctly
 	return ShapedTextCacheUtil::GetShapedGlyphKerning(TextContext.ShapedTextCache, FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, TextContext, Style.Font), PreviousIndex, **Text);
+}
+
+FVector2d FSlateTextRun::GetOutlineSize(int32 StartIndex, int32 EndIndex, float Scale) const
+{
+	// Offset the measured shaped text by the outline since the outline was not factored into the size of the text
+	// Need to add the outline offsetting to the beginning and the end because it surrounds both sides.
+	const float ScaledOutlineSize = Style.Font.OutlineSettings.OutlineSize * Scale;
+
+	return FVector2D((StartIndex == Range.BeginIndex ? ScaledOutlineSize : 0) + (EndIndex == Range.EndIndex ? ScaledOutlineSize : 0), ScaledOutlineSize);
+}
+
+FVector2d FSlateTextRun::GetShadowSize(int32 StartIndex, int32 EndIndex, float Scale) const
+{
+	// For positive values of ShadowOffset, add the shadow's width if we're measuring the end of the text run
+	// For negative offsets, add if we're measuring the beginning
+	if ((Style.ShadowOffset.X > 0 && (EndIndex == Range.EndIndex)) || (Style.ShadowOffset.X < 0 && (StartIndex == Range.BeginIndex)))
+	{
+		return FVector2d(FMath::Abs(Style.ShadowOffset.X * Scale), FMath::Abs(Style.ShadowOffset.Y * Scale));
+	}
+
+	return FVector2d(0.0f, FMath::Abs(Style.ShadowOffset.Y * Scale));
 }
 
 TSharedRef< ILayoutBlock > FSlateTextRun::CreateBlock( int32 BeginIndex, int32 EndIndex, FVector2D Size, const FLayoutBlockTextContext& TextContext, const TSharedPtr< IRunRenderer >& Renderer )

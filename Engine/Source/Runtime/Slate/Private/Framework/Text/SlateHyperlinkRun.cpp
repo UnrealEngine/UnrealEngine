@@ -46,20 +46,35 @@ int16 FSlateHyperlinkRun::GetMaxHeight( float Scale ) const
 
 FVector2D FSlateHyperlinkRun::Measure( int32 StartIndex, int32 EndIndex, float Scale, const FRunTextContext& TextContext ) const 
 {
-	const FVector2D ShadowOffsetToApply((EndIndex == Range.EndIndex) ? FMath::Abs(Style.TextStyle.ShadowOffset.X * Scale) : 0.0f, FMath::Abs(Style.TextStyle.ShadowOffset.Y * Scale));
-
-	if ( EndIndex - StartIndex == 0 )
+	const FVector2d OutlineSize = GetOutlineSize(StartIndex, EndIndex, Scale);
+	const FVector2d ShadowSize = GetShadowSize(StartIndex, EndIndex, Scale);
+	
+	if (EndIndex - StartIndex == 0)
 	{
-		return FVector2D( ShadowOffsetToApply.X * Scale, GetMaxHeight( Scale ) );
+		return FVector2D(0, GetMaxHeight(Scale)) + OutlineSize + ShadowSize;
 	}
-
+	
 	// Use the full text range (rather than the run range) so that text that spans runs will still be shaped correctly
-	return ShapedTextCacheUtil::MeasureShapedText(TextContext.ShapedTextCache, FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, TextContext, Style.TextStyle.Font), FTextRange(StartIndex, EndIndex), **Text) + ShadowOffsetToApply;
+	return ShapedTextCacheUtil::MeasureShapedText(TextContext.ShapedTextCache, FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, TextContext, Style.TextStyle.Font), FTextRange(StartIndex, EndIndex), **Text) + OutlineSize + ShadowSize;
 }
 
 int8 FSlateHyperlinkRun::GetKerning( int32 CurrentIndex, float Scale, const FRunTextContext& TextContext ) const 
 {
 	return 0;
+}
+
+FVector2d FSlateHyperlinkRun::GetOutlineSize(int32 StartIndex, int32 EndIndex, float Scale) const
+{
+	// Offset the measured shaped text by the outline since the outline was not factored into the size of the text
+	// Need to add the outline offsetting to the beginning and the end because it surrounds both sides.
+	const float ScaledOutlineSize = Style.TextStyle.Font.OutlineSettings.OutlineSize * Scale;
+
+	return FVector2D((StartIndex == Range.BeginIndex ? ScaledOutlineSize : 0) + (EndIndex == Range.EndIndex ? ScaledOutlineSize : 0), ScaledOutlineSize);
+}
+
+FVector2d FSlateHyperlinkRun::GetShadowSize(int32 StartIndex, int32 EndIndex, float Scale) const
+{
+	return FVector2d((EndIndex == Range.EndIndex) ? FMath::Abs(Style.TextStyle.ShadowOffset.X * Scale) : 0.0f, FMath::Abs(Style.TextStyle.ShadowOffset.Y * Scale));
 }
 
 TSharedRef< ILayoutBlock > FSlateHyperlinkRun::CreateBlock( int32 StartIndex, int32 EndIndex, FVector2D Size, const FLayoutBlockTextContext& TextContext, const TSharedPtr< IRunRenderer >& Renderer )
