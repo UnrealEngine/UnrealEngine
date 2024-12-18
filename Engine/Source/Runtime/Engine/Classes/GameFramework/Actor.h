@@ -1510,6 +1510,12 @@ private:
 	ENGINE_API TArray<const UDataLayerInstance*> GetDataLayerInstancesInternal(bool bUseLevelContext, bool bIncludeParentDataLayers = true) const;
 	ENGINE_API const IWorldPartitionCell* GetWorldPartitionRuntimeCell() const;
 
+	/** Whether actor supports incremental pre-register of components. */
+	ENGINE_API virtual bool SupportsIncrementalPreRegisterComponents() const;
+
+	/** Whether actor supports incremental pre-unregister of components. */
+	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const;
+
 	/** Incrementally pre-registers components associated with this actor (used during level streaming). */
 	ENGINE_API void IncrementalPreRegisterComponents();
 
@@ -4947,6 +4953,16 @@ FORCEINLINE_DEBUGGABLE bool AActor::IsNetMode(ENetMode Mode) const
 		return (InternalGetNetMode() == Mode);
 	}
 #endif
+}
+
+FORCEINLINE bool AActor::SupportsIncrementalPreRegisterComponents() const
+{
+	return true;
+}
+
+FORCEINLINE bool AActor::SupportsIncrementalPreUnregisterComponents() const
+{
+	return true;
 }
 
 #if WITH_EDITOR

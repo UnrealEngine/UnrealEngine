@@ -5735,6 +5735,11 @@ static USceneComponent* GetNonPreRegisteredParent(UActorComponent* Component)
 
 void AActor::IncrementalPreUnregisterComponents()
 {
+	if (!SupportsIncrementalPreUnregisterComponents())
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(AActor::IncrementalPreUnregisterComponents);
 
 	TInlineComponentArray<UActorComponent*> Components;
@@ -5762,6 +5767,11 @@ void AActor::IncrementalPreUnregisterComponents()
 
 void AActor::IncrementalPreRegisterComponents()
 {
+	if (!SupportsIncrementalPreRegisterComponents())
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(AActor::IncrementalPreRegisterComponents);
 
 	// First call PreRegisterAllComponents (IncrementalPreRegisterComponents includes PreRegisterAllComponents)
