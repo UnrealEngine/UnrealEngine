@@ -124,6 +124,7 @@ public class UnrealEd : ModuleRules
 				"ImageWrapper",
 				"ImageWriteQueue",
 				"InputCore",
+				"JsonObjectGraph",
 				"LauncherServices",
 				"MaterialEditor",
 				"MessageLog",

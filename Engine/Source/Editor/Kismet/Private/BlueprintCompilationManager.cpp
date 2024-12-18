@@ -134,6 +134,7 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	bool IsGeneratedClassLayoutReady() const;
 	void GetDefaultValue(const UClass* ForClass, const FProperty* Property, FString& OutDefaultValueAsString) const;
 	void VerifyNoQueuedRequests(const TArray<FCompilerData>& CurrentlyCompilingBPs);
+	void SaveConstructionHashes(const TArray<FCompilerData>& CurrentlyCompilingBPs);
 
 	static void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass, EReparentClassOptions Options);
 	static void BuildDSOMap(UObject* OldObject, UObject* NewObject, const TMap<UClass*, UClass*>& InOldToNewClassMap, TMap<UObject*, UObject*>& OutOldToNewDSO);
@@ -167,6 +168,7 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	// Data stored for reinstancing, which finishes much later than compilation,
 	// populated by FlushCompilationQueueImpl, cleared by FlushReinstancingQueueImpl:
 	TMap<TObjectPtr<UClass>, TObjectPtr<UClass>> ClassesToReinstance;
+	TMap<TObjectPtr<const UClass>, FBlake3Hash> ClassHashes;
 	
 	// Map to old default values, useful for providing access to this data throughout
 	// the compilation process:
@@ -222,6 +224,7 @@ void FBlueprintCompilationManagerImpl::AddReferencedObjects(FReferenceCollector&
 	}
 
 	Collector.AddReferencedObjects(ClassesToReinstance);
+	Collector.AddReferencedObjects(ClassHashes);
 	Collector.AddReferencedObjects(OldCDOs);
 }
 
@@ -583,6 +586,20 @@ namespace UE::Kismet::BlueprintCompilationManager::Private
 			TEXT("BP.bForceAllDependenciesToRecompile"), bForceAllDependenciesToRecompile,
 			TEXT("If true all dependencies will be bytecode-compiled even when all referenced functions have no signature changes. Intended for compiler development/debugging purposes."),
 			ECVF_Default);
+
+		/** 
+		 * Flag to disable skipping of reinstancing logic when a class is not observabling changed
+		 * by compilation. This can only work when compiling in place (e.g. reusing UClasses) - so
+		 * can't be done for asset reload, live coding, or verse 
+		 */
+		static bool bAllowFastReinstancing = true;
+		static FAutoConsoleVariableRef CVarAllowFastReinstancing(
+			TEXT("BP.bAllowFastReinstancing"), bAllowFastReinstancing,
+			TEXT("True by default, this flag enables a fast path in the logic that updates class \
+				objects at runtime (Reinstancing). When this flag is set we check class layout and \
+				construction data for a match, if the layout and construction data match then we \
+				don't replace instances of the class."),
+			ECVF_Default);
 	}
 }
 
@@ -889,6 +906,9 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		CurrentlyCompilingBPs.Sort( HierarchyDepthSortFn );
 
 		SlowTask.EnterProgressFrame();
+
+		// store off construction hashes, in case we can do fast reinstancing:
+		SaveConstructionHashes(CurrentlyCompilingBPs);
 
 		// STAGE IV: Set UBlueprint flags (bBeingCompiled, bIsRegeneratingOnLoad)
 		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
@@ -1934,6 +1954,7 @@ void FBlueprintCompilationManagerImpl::FlushReinstancingQueueImpl(bool bFindAndR
 	// we can finalize reinstancing now:
 	if (ClassesToReinstance.Num() == 0)
 	{
+		ClassHashes.Reset();
 		return;
 	}
 
@@ -1951,7 +1972,9 @@ void FBlueprintCompilationManagerImpl::FlushReinstancingQueueImpl(bool bFindAndR
 		Options.bArchetypesAreUpToDate = true;
 		Options.bReplaceReferencesToOldCDOs = bFindAndReplaceCDOReferences;
 		Options.OldToNewTemplates = OldToNewTemplates;
+		Options.ConstructionVersioningData = ClassHashes.Num() > 0 ? &ClassHashes : nullptr;
 		FBlueprintCompileReinstancer::BatchReplaceInstancesOfClass(ClassesToReinstanceOwned, Options);
+		ClassHashes.Reset();
 
 		// Special case when we run on ALT, we want to cleanup all classes flagged for reinstantiation right away.
 		const bool bIsInActualAsyncLoadingThread = IsInAsyncLoadingThread() && !IsInGameThread();
@@ -2055,6 +2078,49 @@ void FBlueprintCompilationManagerImpl::VerifyNoQueuedRequests(const TArray<FComp
 		ensureMsgf(false, 
 			TEXT("Blueprints requested compilation while compiling other blueprints: %s\nWhile Compiling: %s"),
 			*QueuedBlueprints, *CompilingBlueprints);
+	}
+}
+
+void FBlueprintCompilationManagerImpl::SaveConstructionHashes(const TArray<FCompilerData>& CurrentlyCompilingBPs)
+{
+	if( !UE::Kismet::BlueprintCompilationManager::Private::ConsoleVariables::bAllowFastReinstancing )
+	{
+		return;
+	}
+
+	// Don't do fast reinstancing for override serialization types, they
+	// are currently relying on reinstancing to propagate edits. This 
+	// requires that we do slow reconstruction/replacement:
+	for (const FCompilerData& CompilerData : CurrentlyCompilingBPs)
+	{
+		UBlueprint* BP = CompilerData.BP;
+		if(const UClass* OriginalClass = BP->GeneratedClass)
+		{
+			if( const UObject* CDO = OriginalClass->ClassDefaultObject )
+			{
+				if( FOverridableManager::Get().IsEnabled(*CDO) )
+				{
+					return;
+				}
+			}
+		}
+	}
+
+	for (const FCompilerData& CompilerData : CurrentlyCompilingBPs)
+	{
+		UBlueprint* BP = CompilerData.BP;
+		if(const UClass* OriginalClass = BP->GeneratedClass)
+		{
+			if(OriginalClass->ClassDefaultObject)
+			{
+				// if there are no instances, no need to calculate the class hash:
+				FBlake3Hash ConstructionHash = FBlueprintCompileReinstancer::CalculateConstructionHashIfNecessary(OriginalClass);
+				if(ConstructionHash != FBlake3Hash())
+				{
+					ClassHashes.Add(OriginalClass, ConstructionHash);
+				}
+			}
+		}
 	}
 }
 
