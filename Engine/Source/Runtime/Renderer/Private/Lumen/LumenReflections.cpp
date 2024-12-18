@@ -1371,6 +1371,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("Spatial"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				ReflectionTileParameters.ResolveIndirectArgs,
