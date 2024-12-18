@@ -58,11 +58,6 @@ public:
 
 	virtual void Reset() override;
 
-	int32 AddTimeSample(float InTime);
-	int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
-	void GetTimeIndex(float InTime, int32& InOutTimeIndex) const;
-	const TArray<float>& GetTimeSamples() const;
-
 	void StoreHierarchy(
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigElementKey>& InKeys = TArrayView<FRigElementKey>(),

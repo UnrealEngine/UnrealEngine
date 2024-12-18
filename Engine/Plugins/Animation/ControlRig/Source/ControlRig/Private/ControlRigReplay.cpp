@@ -37,31 +37,6 @@ void FControlRigReplayTracks::Reset()
 	ParentIndices.Reset();
 }
 
-int32 FControlRigReplayTracks::AddTimeSample(float InTime)
-{
-	return GetContainer()->AddTimeSample(InTime);
-}
-
-int32 FControlRigReplayTracks::AddTimeSampleFromDeltaTime(float InDeltaTime)
-{
-	if(GetContainer()->GetTimeSamples().IsEmpty())
-	{
-		return GetContainer()->AddTimeSample(0.f);
-	}
-	const float LastTime = GetContainer()->GetTimeSamples().Last();
-	return GetContainer()->AddTimeSample(LastTime + InDeltaTime);
-}
-
-void FControlRigReplayTracks::GetTimeIndex(float InTime, int32& InOutTimeIndex) const
-{
-	GetContainer()->GetTimeIndex(InTime, InOutTimeIndex);
-}
-
-const TArray<float>& FControlRigReplayTracks::GetTimeSamples() const
-{
-	return GetContainer()->GetTimeSamples();
-}
-
 void FControlRigReplayTracks::StoreHierarchy(URigHierarchy* InHierarchy, const TArrayView<FRigElementKey>& InKeys, bool bStorePose,
 	bool bStoreComponents, bool bStoreMetadata)
 {
@@ -1072,7 +1047,7 @@ UControlRigReplay* UControlRigReplay::CreateNewAsset(FString InDesiredPackagePat
 
 FVector2D UControlRigReplay::GetTimeRange() const
 {
-	return FVector2D(Tracks.GetContainer()->GetTimeRange());
+	return FVector2D(Tracks.GetTimeRange());
 }
 
 bool UControlRigReplay::StartRecording(UControlRig* InControlRig)

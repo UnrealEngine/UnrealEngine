@@ -30,7 +30,19 @@ public:
 
 	const FSampleTrackContainer* GetContainer() const;
 	FSampleTrackContainer* GetContainer();
-	
+
+	int32 AddTimeSample(float InAbsoluteTime, float InDeltaTime);
+	int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
+	int32 GetNumTimes() const;
+	FVector2f GetTimeRange() const;
+	void GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
+	float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	float GetAbsoluteTime(int32 InTimeIndex) const;
+	float GetDeltaTime(int32 InTimeIndex) const;
+	float GetLastAbsoluteTime() const;
+	float GetLastDeltaTime() const;
+
 private:
 
 	TUniquePtr<FSampleTrackContainer> Container;
@@ -62,6 +74,21 @@ public:
 
 	TSharedPtr<FSampleTrackBase> AddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
 	TSharedPtr<FSampleTrackBase> FindOrAddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
+
+	template<typename T>
+	TSharedPtr<FSampleTrack<T>> AddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr)
+	{
+		check(FSampleTrack<T>().GetTrackType() == InTrackType);
+		return StaticCastSharedPtr<FSampleTrack<T>>(AddTrack(InName, InTrackType, InScriptStruct));
+	}
+	
+	template<typename T>
+	TSharedPtr<FSampleTrack<T>> FindOrAddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr)
+	{
+		check(FSampleTrack<T>().GetTrackType() == InTrackType);
+		return StaticCastSharedPtr<FSampleTrack<T>>(FindOrAddTrack(InName, InTrackType, InScriptStruct));
+	}
+	
 	TSharedPtr<FSampleTrack<bool>> AddBoolTrack(const FName& InName);
 	TSharedPtr<FSampleTrack<int32>> AddInt32Track(const FName& InName);
 	TSharedPtr<FSampleTrack<uint32>> AddUint32Track(const FName& InName);
@@ -94,9 +121,15 @@ public:
 		return Tracks.Num();
 	}
 
+	int32 GetNumTimes() const;
 	FVector2f GetTimeRange() const;
-	const TArray<float>& GetTimeSamples() const { return TimeSamples; }
-	void GetTimeIndex(float InTime, int32& InOutTimeIndex) const;
+	void GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
+	float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	float GetAbsoluteTime(int32 InTimeIndex) const;
+	float GetDeltaTime(int32 InTimeIndex) const;
+	float GetLastAbsoluteTime() const;
+	float GetLastDeltaTime() const;
 
 	int32 GetTrackIndex(const FName& InName) const;
 	TSharedPtr<const FSampleTrackBase> GetTrack(int32 InIndex) const;
@@ -212,7 +245,8 @@ public:
 		return FindArrayTrack<FInstancedStruct>(InName);
 	}
 	
-	int32 AddTimeSample(float InTimeSample);
+	int32 AddTimeSample(float InAbsoluteTime, float InDeltaTime);
+	int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
 
 	// returns true if all tracks are complete / singleton tracks
 	// without references and without atlases
@@ -230,9 +264,6 @@ public:
 	
 	// removes all tracks with no data in them or nullptr tracks
 	void RemoveInvalidTracks(bool bUpdateNameToIndexMap = true);
-
-	// removes the time indices from all tracks at which we haven't stored any data 
-	void RemoveObsoleteTimes();
 
 	// combines tracks that have the exact same data in them
 	void RemoveRedundantTracks(bool bUpdateNameToIndexMap = true, float InTolerance = KINDA_SMALL_NUMBER);
@@ -268,7 +299,10 @@ private:
 	void UpdateNameToIndexMap();
 
 	TMap<FName, int32> NameToIndex;
-	TArray<float> TimeSamples;
 	TArray<TSharedPtr<FSampleTrackBase>> Tracks;
 	bool bForceToUseCompression;
+	mutable FSampleTrackIndex TimeSampleTrackIndex;
+
+	static const FLazyName AbsoluteTimeName;
+	static const FLazyName DeltaTimeName;
 };

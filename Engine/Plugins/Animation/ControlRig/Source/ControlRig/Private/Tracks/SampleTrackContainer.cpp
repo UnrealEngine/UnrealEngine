@@ -80,12 +80,71 @@ FSampleTrackContainer* FSampleTrackHost::GetContainer()
 	return Container.Get();
 }
 
+int32 FSampleTrackHost::AddTimeSample(float InAbsoluteTime, float InDeltaTime)
+{
+	return GetContainer()->AddTimeSample(InAbsoluteTime, InDeltaTime);
+}
+
+int32 FSampleTrackHost::AddTimeSampleFromDeltaTime(float InDeltaTime)
+{
+	return GetContainer()->AddTimeSampleFromDeltaTime(InDeltaTime);
+}
+
+int32 FSampleTrackHost::GetNumTimes() const
+{
+	return GetContainer()->GetNumTimes();
+}
+
+FVector2f FSampleTrackHost::GetTimeRange() const
+{
+	return GetContainer()->GetTimeRange();
+}
+
+void FSampleTrackHost::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const
+{
+	return GetContainer()->GetTimeIndex(InAbsoluteTime, InOutTrackIndex);
+}
+
+float FSampleTrackHost::GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const
+{
+	return GetContainer()->GetAbsoluteTime(InTimeIndex, InOutTrackIndex);
+}
+
+float FSampleTrackHost::GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const
+{
+	return GetContainer()->GetDeltaTime(InTimeIndex, InOutTrackIndex);
+}
+
+float FSampleTrackHost::GetAbsoluteTime(int32 InTimeIndex) const
+{
+	return GetContainer()->GetAbsoluteTime(InTimeIndex);
+}
+
+float FSampleTrackHost::GetDeltaTime(int32 InTimeIndex) const
+{
+	return GetContainer()->GetDeltaTime(InTimeIndex);
+}
+
+float FSampleTrackHost::GetLastAbsoluteTime() const
+{
+	return GetContainer()->GetLastAbsoluteTime();
+}
+
+float FSampleTrackHost::GetLastDeltaTime() const
+{
+	return GetContainer()->GetLastDeltaTime();
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////// FSampleTrackContainer
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+const FLazyName FSampleTrackContainer::AbsoluteTimeName = FLazyName(TEXT("AbsoluteTime"));
+const FLazyName FSampleTrackContainer::DeltaTimeName = FLazyName(TEXT("DeltaTime"));
+
 FSampleTrackContainer::FSampleTrackContainer()
 : bForceToUseCompression(false)
+, TimeSampleTrackIndex(FSampleTrackIndex::MakeSingleton())
 {
 }
 
@@ -95,14 +154,13 @@ FSampleTrackContainer::~FSampleTrackContainer()
 
 void FSampleTrackContainer::Reset()
 {
-	TimeSamples.Reset();
 	NameToIndex.Reset();
 	Tracks.Reset();
+	TimeSampleTrackIndex = FSampleTrackIndex::MakeSingleton();
 }
 
 void FSampleTrackContainer::Shrink()
 {
-	TimeSamples.Shrink();
 	NameToIndex.Shrink();
 
 	for(const TSharedPtr<FSampleTrackBase>& Track : Tracks)
@@ -118,7 +176,6 @@ void FSampleTrackContainer::Shrink()
 void FSampleTrackContainer::Compact(float InTolerance)
 {
 	RemoveInvalidTracks(false);
-	RemoveObsoleteTimes();
 	RemoveRedundantTracks(false, InTolerance);
 	MergeTypedTracks(false, InTolerance);
 	ConvertTracksToSampled();
@@ -130,8 +187,6 @@ void FSampleTrackContainer::Compact(float InTolerance)
 
 void FSampleTrackContainer::Reserve(int32 InNum)
 {
-	TimeSamples.Reserve(InNum);
-
 	for(const TSharedPtr<FSampleTrackBase>& Track : Tracks)
 	{
 		Track->Reserve(InNum, InNum);
@@ -207,8 +262,6 @@ bool FSampleTrackContainer::Serialize(FArchive& InArchive)
 		}
 	}
 	
-	(*InnerArchive) << TimeSamples;
-
 	int32 NumTracks = Tracks.Num();
 	(*InnerArchive) << NumTracks;
 	
@@ -519,34 +572,105 @@ TSharedPtr<FSampleTrack<TArray<FInstancedStruct>>> FSampleTrackContainer::AddStr
 
 FVector2f FSampleTrackContainer::GetTimeRange() const
 {
-	if(TimeSamples.IsEmpty())
+	const TSharedPtr<const FSampleTrack<float>> AbsoluteTimeTrack = FindTrack<float>(AbsoluteTimeName);
+	if(!AbsoluteTimeTrack.IsValid() || AbsoluteTimeTrack->NumSamples() == 0)
 	{
 		return FVector2f::ZeroVector;
 	}
-	return {TimeSamples[0], TimeSamples.Last()};
+	return {
+		AbsoluteTimeTrack->GetValueAtSampleIndex(0),
+		AbsoluteTimeTrack->GetValueAtSampleIndex(AbsoluteTimeTrack->NumSamples()-1)
+	};
 }
 
-void FSampleTrackContainer::GetTimeIndex(float InTime, int32& InOutTimeIndex) const
+int32 FSampleTrackContainer::GetNumTimes() const
 {
-	if(TimeSamples.IsEmpty())
+	const TSharedPtr<const FSampleTrack<float>> AbsoluteTimeTrack = FindTrack<float>(AbsoluteTimeName);
+	if(!AbsoluteTimeTrack.IsValid() || AbsoluteTimeTrack->NumTimes() == 0)
 	{
-		InOutTimeIndex = INDEX_NONE;
+		return 0;
+	}
+	return AbsoluteTimeTrack->NumTimes(); 
+}
+
+float FSampleTrackContainer::GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const
+{
+	const TSharedPtr<const FSampleTrack<float>> AbsoluteTimeTrack = FindTrack<float>(AbsoluteTimeName);
+	if(!AbsoluteTimeTrack.IsValid() || AbsoluteTimeTrack->NumTimes() == 0)
+	{
+		return 0.f;
+	}
+	return AbsoluteTimeTrack->GetValueAtTimeIndex(InTimeIndex, InOutTrackIndex); 
+}
+
+float FSampleTrackContainer::GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const
+{
+	const TSharedPtr<const FSampleTrack<float>> DeltaTimeTrack = FindTrack<float>(DeltaTimeName);
+	if(!DeltaTimeTrack.IsValid() || DeltaTimeTrack->NumTimes() == 0)
+	{
+		return 0.f;
+	}
+	return DeltaTimeTrack->GetValueAtTimeIndex(InTimeIndex, InOutTrackIndex); 
+}
+
+float FSampleTrackContainer::GetAbsoluteTime(int32 InTimeIndex) const
+{
+	return GetAbsoluteTime(InTimeIndex, TimeSampleTrackIndex);
+}
+
+float FSampleTrackContainer::GetDeltaTime(int32 InTimeIndex) const
+{
+	return GetDeltaTime(InTimeIndex, TimeSampleTrackIndex);
+}
+
+float FSampleTrackContainer::GetLastAbsoluteTime() const
+{
+	const TSharedPtr<const FSampleTrack<float>> AbsoluteTimeTrack = FindTrack<float>(AbsoluteTimeName);
+	if(!AbsoluteTimeTrack.IsValid() || AbsoluteTimeTrack->NumSamples() == 0)
+	{
+		return 0.f;
+	}
+	return AbsoluteTimeTrack->GetValueAtSampleIndex(AbsoluteTimeTrack->NumSamples()-1);
+}
+
+float FSampleTrackContainer::GetLastDeltaTime() const
+{
+	const TSharedPtr<const FSampleTrack<float>> DeltaTimeTrack = FindTrack<float>(DeltaTimeName);
+	if(!DeltaTimeTrack.IsValid() || DeltaTimeTrack->NumSamples() == 0)
+	{
+		return 0.f;
+	}
+	return DeltaTimeTrack->GetValueAtSampleIndex(DeltaTimeTrack->NumSamples()-1);
+}
+
+void FSampleTrackContainer::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const
+{
+	const TSharedPtr<const FSampleTrack<float>> AbsoluteTimeTrack = FindTrack<float>(AbsoluteTimeName);
+	check(AbsoluteTimeTrack.IsValid() && AbsoluteTimeTrack->NumTimes() > 0);
+
+	int32& InOutTimeIndex = InOutTrackIndex.GetSample(AbsoluteTimeTrack->GetTrackIndex());
+
+	if(AbsoluteTimeTrack->GetMode() == FSampleTrackBase::EMode_Singleton)
+	{
+		InOutTimeIndex = 0;
 		return;
 	}
 
-	InOutTimeIndex = FMath::Clamp(InOutTimeIndex, 0, TimeSamples.Num() - 1);
-	if(TimeSamples.Num() == 1)
-	{
-		return;
-	}
+	const int32 NumSamples = AbsoluteTimeTrack->NumSamples();
+	InOutTimeIndex = FMath::Clamp(InOutTimeIndex, 0, NumSamples - 1);
 
-	while(TimeSamples.IsValidIndex(InOutTimeIndex-1) && TimeSamples[InOutTimeIndex] > InTime)
+	while((InOutTimeIndex > 1) && AbsoluteTimeTrack->GetValueAtSampleIndex(InOutTimeIndex) > InAbsoluteTime - SMALL_NUMBER)
 	{
 		InOutTimeIndex--;
 	}
-	while(TimeSamples.IsValidIndex(InOutTimeIndex+1) && TimeSamples[InOutTimeIndex+1] < InTime)
+	while((InOutTimeIndex < NumSamples - 1) && AbsoluteTimeTrack->GetValueAtSampleIndex(InOutTimeIndex+1) <= InAbsoluteTime + SMALL_NUMBER)
 	{
 		InOutTimeIndex++;
+	}
+
+	if(AbsoluteTimeTrack->GetMode() == FSampleTrackBase::EMode_Sampled)
+	{
+		InOutTimeIndex = AbsoluteTimeTrack->TimeIndices[InOutTimeIndex];
 	}
 }
 
@@ -790,73 +914,6 @@ void FSampleTrackContainer::RemoveInvalidTracks(bool bUpdateNameToIndexMap)
 		{
 			UpdateNameToIndexMap();
 		}
-	}
-}
-
-void FSampleTrackContainer::RemoveObsoleteTimes()
-{
-	TArray<bool> RemoveTimeIndexArray;
-	RemoveTimeIndexArray.SetNumUninitialized(TimeSamples.Num());
-	int32 NumTimesToRemove = TimeSamples.Num();
-
-	for(int32 Index = 0; Index < RemoveTimeIndexArray.Num(); Index++)
-	{
-		RemoveTimeIndexArray[Index] = true;
-		for(const TSharedPtr<FSampleTrackBase>& Track : Tracks)
-		{
-			if(Track->StoresValueForTimeIndex(Index))
-			{
-				if(RemoveTimeIndexArray[Index])
-				{
-					NumTimesToRemove--;
-					RemoveTimeIndexArray[Index] = false;
-				}
-			}
-		}
-	}
-
-	if(NumTimesToRemove == 0)
-	{
-		return;
-	}
-
-	TArray<float> NewTimeSamples;
-	NewTimeSamples.Reserve(TimeSamples.Num() - NumTimesToRemove);
-	TArray<int32> OldIndexToNewIndex;
-	OldIndexToNewIndex.Reserve(TimeSamples.Num());
-	for(int32 Index = 0; Index < RemoveTimeIndexArray.Num(); Index++)
-	{
-		// don't allow to remove the first time sample
-		if(Index == 0)
-		{
-			verify(!RemoveTimeIndexArray[Index]);
-		}
-		
-		if(RemoveTimeIndexArray[Index])
-		{
-			const int32 LastIndex = OldIndexToNewIndex.Last();
-			OldIndexToNewIndex.Add(LastIndex);
-		}
-		else
-		{
-			NewTimeSamples.Add(TimeSamples[Index]);
-			if(OldIndexToNewIndex.IsEmpty())
-			{
-				OldIndexToNewIndex.Add(0);
-			}
-			else
-			{
-				const int32 LastIndex = OldIndexToNewIndex.Last();
-				OldIndexToNewIndex.Add(LastIndex + 1);
-			}
-		}
-	}
-	
-	TimeSamples = MoveTemp(NewTimeSamples);
-
-	for(const TSharedPtr<FSampleTrackBase>& Track : Tracks)
-	{
-		Track->RemoveObsoleteTimes(NumTimesToRemove, RemoveTimeIndexArray, OldIndexToNewIndex);
 	}
 }
 
@@ -1171,9 +1228,20 @@ void FSampleTrackContainer::UpdateNameToIndexMap()
 	}
 }
 
-int32 FSampleTrackContainer::AddTimeSample(float InTimeSample)
+int32 FSampleTrackContainer::AddTimeSample(float InAbsoluteTime, float InDeltaTime)
 {
-	return TimeSamples.Add(InTimeSample);
+	const TSharedPtr<FSampleTrack<float>> AbsoluteTimeTrack = FindOrAddTrack<float>(AbsoluteTimeName, FSampleTrackBase::ETrackType_Float);
+	const TSharedPtr<FSampleTrack<float>> DeltaTimeTrack = FindOrAddTrack<float>(DeltaTimeName, FSampleTrackBase::ETrackType_Float);
+	const int32 AddedIndex = AbsoluteTimeTrack->NumTimes();
+	AbsoluteTimeTrack->AddSample(InAbsoluteTime);
+	DeltaTimeTrack->AddSample(InDeltaTime);
+	return AddedIndex;
+}
+
+int32 FSampleTrackContainer::AddTimeSampleFromDeltaTime(float InDeltaTime)
+{
+	const float LastTime = GetLastAbsoluteTime() + GetLastDeltaTime();
+	return AddTimeSample(LastTime, InDeltaTime);
 }
 
 bool FSampleTrackContainer::IsEditable() const
