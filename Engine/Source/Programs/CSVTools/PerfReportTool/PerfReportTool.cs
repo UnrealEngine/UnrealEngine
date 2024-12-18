@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.243.1";
+        private static string VersionString = "4.244.0";
 
         public static string Get() { return VersionString; }
     };
@@ -153,7 +153,7 @@ namespace PerfReportTool
 			"  -reverseTable [0|1]: Reverses the order of summary tables (set 0 to force off)\n" +
 			"  -sortTrailingDigitsAsNumeric : detects trailing digits and pads them when sorting summary table\n"+
 			"  -scrollableTable [0|1]: makes the summary table scrollable, with frozen first rows and columns (set 0 to force off)\n" +
-			"  -colorizeTable [off|budget|auto]: selects the table colorization mode. If omitted, uses the default in the summary\n" +
+			"  -colorizeTable <off|budget|auto>: selects the table colorization mode. If omitted, uses the default in the summary\n" +
 			"     xml table if set.\n" +
 			"  -maxSummaryTableStringLength <n>: strings longer than this will get truncated\n" +
 			"  -allowDuplicateCSVs : doesn't remove duplicate CSVs (Note: can cause summary table cache file locking issues)\n" +
@@ -177,6 +177,9 @@ namespace PerfReportTool
 			"  -transposeCollatedTable : write the collated summary table transposed (disables min/max columns)\n" +
 			"  -externalMetadataSources <list of paths>: specify paths for external metadata key=value text files\n" +
 			"	   these resolve from existing metadata to form the final path. e.g D:\\ExtMeta\\{{platform}}\\{{buildversion}}.txt\n" +
+			"  -collatedStringVisibility <show|hide|auto> : sets visibility of strings in collated summary tables (default=auto)\n" +
+			"  -collatedDateVisibility <hide|newest|oldest> : sets visibility of dates in collated summary tables (default=newest)\n" +
+
 			"Diff rows\n" +
 			"  -addDiffRows : adds diff rows after the first two rows\n" +
 			"  -sortColumnsByDiff : sorts columns by the max of its diff scores (use with -addDiffRows).\n" +
@@ -882,26 +885,12 @@ namespace PerfReportTool
 			// If -colorizeTable isn't specified then we use the default from the xml.
 			// If -colorizeTable isn't specified and it's not set in the summary table xml it uses the default set in the class initializer.
 			TableColorizeMode colorizeMode = tableInfo.tableColorizeMode;
-			string colorizeArg = GetArg("colorizeTable","").ToLower();
 			if ( GetBoolArg("autoColorizeTable")) // Legacy support for the -autoColorizeTable arg
 			{
 				colorizeMode = TableColorizeMode.Auto;
 			}
-			if ( colorizeArg != "" )
-			{
-				if (colorizeArg == "auto")
-				{
-					colorizeMode = TableColorizeMode.Auto;
-				}
-				else if (colorizeArg == "off")
-				{
-					colorizeMode = TableColorizeMode.Off;
-				}
-				else if (colorizeArg == "budget")
-				{
-					colorizeMode = TableColorizeMode.Budget;
-				}
-			}
+			colorizeMode = GetEnumArg("colorizeTable", colorizeMode);
+
 
 			bool addMinMaxColumns = !GetBoolArg("noSummaryMinMax") && !bTransposeCollatedSummaryTable;
 
@@ -920,7 +909,9 @@ namespace PerfReportTool
 			SummaryTable filteredTable = table.SortAndFilter(tableInfo.columnFilterList, tableInfo.rowSortList, bReverseTable, weightByColumnName, additionalColumnFilters, bSortTrailingDigitsAsNumeric);
 			if (bCollated)
 			{
-				filteredTable = filteredTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns);
+				StringCollationVisibility stringCollationVisibility = GetEnumArg("collatedStringVisibility", tableInfo.stringCollationVisibility);
+				DateCollationVisibility dateCollationVisibility = GetEnumArg("collatedDateVisibility", tableInfo.dateCollationVisibility);
+				filteredTable = filteredTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns, stringCollationVisibility, dateCollationVisibility);
 			}
 			if (bToCSV)
 			{

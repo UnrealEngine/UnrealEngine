@@ -958,6 +958,15 @@ namespace PerfReportTool
 				attributeValue = xmlVariableMappings.ResolveVariables(attributeValue);
 			}
 
+			if (typeof(T).IsEnum)
+			{
+#nullable enable
+				if (attributeValue != null && Enum.TryParse(typeof(T), attributeValue, true, out object? result))
+#nullable disable
+				{
+					return (T)result;
+				}
+			}
 			try
 			{
 				switch (Type.GetTypeCode(typeof(T)))

@@ -3,9 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using System.IO;
 using System.Diagnostics;
 
@@ -281,6 +279,18 @@ namespace CSVStats
         {
 			return commandLine.GetBoolArg(key, defaultValue);
         }
+
+		protected T GetEnumArg<T>(string key, T defaultValue) where T : System.Enum
+		{
+			string str = GetArg(key, null);
+#nullable enable
+			if ( str != null && Enum.TryParse(typeof(T), str, true, out object? result) )
+#nullable disable
+			{
+				return (T)result;
+			}
+			return defaultValue;
+		}
 
 		protected bool? GetOptionalBoolArg(string key)
 		{
