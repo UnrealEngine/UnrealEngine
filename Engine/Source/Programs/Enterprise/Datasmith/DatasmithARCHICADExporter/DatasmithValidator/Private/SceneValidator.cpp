@@ -294,13 +294,13 @@ void FSceneValidator::CheckTexturesFiles()
                 }
                 else
                 {
-                    AddMessage(kBug, TEXT("Texture Name=\"%s\", Label=\"%s\", Path=\"%s\" - Relative path whitout reference path"), Texture->GetName(), Texture->GetLabel(), *TextureFile);
+                    AddMessage(kBug, TEXT("Texture Name=\"%s\", Label=\"%s\", Path=\"%s\" - Relative path without reference path"), Texture->GetName(), Texture->GetLabel(), *TextureFile);
                     Reported = true;
                 }
             }
             if (!Reported && !FPaths::FileExists(TextureFile))
             {
-                AddMessage(kBug, TEXT("Texture Name=\"%s\", Label=\"%s\", Path=\"%s\" - File not found"), *TextureFile);
+                AddMessage(kBug, TEXT("Texture Name=\"%s\", Label=\"%s\", Path=\"%s\" - File not found"), Texture->GetName(), Texture->GetLabel(), *TextureFile);
             }
         }
     }

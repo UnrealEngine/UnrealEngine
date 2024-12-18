@@ -81,8 +81,8 @@ class FSceneValidator : public ISceneValidator
 
 	void AddElements(const IDatasmithElement& InElement, FMapNameToUsage* IOMap = nullptr);
 
-	template < typename FmtType, typename... Types >
-	void AddMessage(TInfoLevel Level, const FmtType& Fmt, Types... Args)
+	template < typename... Types >
+	void AddMessage(TInfoLevel Level, UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		AddMessageImpl(Level, FString::Printf(Fmt, Args...));
 	}
