@@ -399,12 +399,19 @@ TUniquePtr<FMultiEndpointHttpClient> FMultiEndpointHttpClient::Create(const FMul
 
 void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)
 {
+	FIoOffsetAndLength DefaultChunkRange(0,0);
+	Get(Endpoint, RelativeUrl, DefaultChunkRange, MoveTemp(OnResponse));
+}
+
+void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse)
+{
 	FConnection& Connection = GetConnection(Endpoint);
 
 	IssueRequest(FRequest
 	{
 		.OnResponse		= MoveTemp(OnResponse),
 		.RelativeUrl	= FAnsiString(RelativeUrl),
+		.Range			= ChunkRange,
 		.Connection		= Connection,
 		.StartTime		= FPlatformTime::Cycles64(),
 		.Host			= Connection.CurrentHost
@@ -509,9 +516,15 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 		}
 	};
 
-	EventLoop.Send(
-		EventLoop.Get(Url, ConnectionPool),
-		MoveTemp(HttpSink));
+	UE::IoStore::HTTP::FRequest HttpRequest = EventLoop.Get(Url, ConnectionPool);
+
+	if (Request.Range.GetOffset() > 0 || Request.Range.GetLength() > 0)
+	{
+		HttpRequest.Header(ANSITEXTVIEW("Range"),
+			WriteToAnsiString<64>(ANSITEXTVIEW("bytes="), Request.Range.GetOffset(), ANSITEXTVIEW("-"), Request.Range.GetOffset() + Request.Range.GetLength() - 1));
+	}
+
+	EventLoop.Send(MoveTemp(HttpRequest), MoveTemp(HttpSink));
 }
 
 void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
