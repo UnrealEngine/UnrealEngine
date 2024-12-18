@@ -525,12 +525,16 @@ namespace UnrealVS
 					continue;
 				toOpen.Add(item.File);
 			}
+
 			ThreadHelper.JoinableTaskFactory.Run(async delegate
 			{
 				await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
 				foreach (var f in toOpen)
-					UnrealVSPackage.Instance.DTE.ExecuteCommand("File.OpenFile", "\"" + f + "\"");
+				{
+					VsShellUtilities.OpenDocument(UnrealVSPackage.Instance, f);
+				}
 			});
+
 			return toOpen.Count != 0;
 		}
 
