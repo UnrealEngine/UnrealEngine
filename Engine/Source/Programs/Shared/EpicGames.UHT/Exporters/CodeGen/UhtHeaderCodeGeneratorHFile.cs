@@ -594,7 +594,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("namespace verse { using ").Append(scriptStruct.EngineName).Append(" = ::").Append(scriptStruct.SourceName).Append("; }\r\n");
 					}
-					builder.Append("V_DECLARE_IMPORTED_STRUCT(").Append(scriptStruct.SourceName).Append(", \"").AppendVerseUEPackageName(scriptStruct).Append("\", \"").AppendVerseName(scriptStruct).Append("\")\r\n");
+					builder.Append("V_DECLARE_STRUCT_RUNTIME_TRAITS(, ").Append(scriptStruct.SourceName).Append(", \"").AppendVerseUEPackageName(scriptStruct).Append("\", \"").AppendVerseName(scriptStruct).Append("\")\r\n");
 					builder.Append("\r\n");
 				}
 			}
