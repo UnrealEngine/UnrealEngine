@@ -3589,7 +3589,9 @@ void FConsoleManager::LoadAllPlatformCVars(FName PlatformName, const FString& De
 	{
 		// make sure the named cvar exists
 		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
-		if (CVar == nullptr)
+		// @todo: disabling shadow cvars as this is crashing in one case, and likely aren't needed for other platforms
+		// but will debug this after checking in to unblock users
+		if (CVar == nullptr || CVar->IsShadowObject())
 		{
 			return;
 		}
