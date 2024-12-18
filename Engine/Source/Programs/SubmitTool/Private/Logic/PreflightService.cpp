@@ -18,6 +18,7 @@
 #include "Logic/TagService.h"
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
+#include "Telemetry/TelemetryService.h"
 #include "Parameters/SubmitToolParameters.h"
 
 FPreflightService::FPreflightService(
@@ -561,6 +562,11 @@ void FPreflightService::StartPreflight()
 	if(!StartPreflightUrl.IsEmpty())
 	{
 		UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Starting preflight with URL: \"%s\""), *StartPreflightUrl);
+
+		FTelemetryService::Get()->CustomEvent(TEXT("SubmitTool.PreflightLaunched"), MakeAnalyticsEventAttributeArray(
+			TEXT("PreflightURL"), StartPreflightUrl,
+			TEXT("Stream"), StreamName
+		));
 
 		FPlatformProcess::LaunchURL(*StartPreflightUrl, nullptr, nullptr);
 		State = EPreflightServiceState::Idle;
