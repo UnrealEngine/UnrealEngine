@@ -175,6 +175,10 @@ public:
 	/** Points to the most recently used Linker for serialization by CreateExport() */
 	FLinkerLoad* SerializedExportLinker;
 #if WITH_EDITORONLY_DATA
+	/** The absolute offset of the start of the serialized script properties for the serialized object, or -1. */
+	UE_INTERNAL int64 SerializedObjectScriptStartOffset = -1;
+	/** The absolute offset of the end of the serialized script properties for the serialized object, or -1. */
+	UE_INTERNAL int64 SerializedObjectScriptEndOffset = -1;
 	/** Path to the property currently being serialized */
 	UE_INTERNAL UE::FPropertyPathName SerializedPropertyPath;
 	/** True when SerializedPropertyPath is being tracked during serialization. */

@@ -46,6 +46,22 @@ UClass* CreateInstanceDataObjectClass(const FPropertyPathNameTree* PropertyTree,
 /** Copy whether each property was set by serialization from one IDO to another. */
 void CopyPropertyValueSerializedData(const FFieldVariant& OldField, void* OldDataPtr, const FFieldVariant& NewField, void* NewDataPtr);
 
+/** Returns whether the object is an IDO. */
+UE_API bool IsInstanceDataObject(const UObject* Object);
+
+/**
+ * Creates an IDO for Owner and serializes it from Archive.
+ *
+ * Creates an IDO class containing the union of the fields in Owner and any associated unknown property tree.
+ *
+ * @param Owner   Object from which to construct an InstanceDataObject.
+ * @param Archive   Archive from which to serialize script properties for the object.
+ * @param StartOffset   Offset to seek Archive to before serializing script properties for the object.
+ * @param EndOffset   Offset to expect Archive to be at after serializing script properties for the object.
+ * @return The InstanceDataObject for Owner.
+ */
+UE_API UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 StartOffset, int64 EndOffset);
+
 /** Returns the IDO for the object if it has one, otherwise returns the object. */
 UE_API UObject* ResolveInstanceDataObject(UObject* Object);
 

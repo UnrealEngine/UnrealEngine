@@ -249,7 +249,7 @@ namespace UE
 	static const FName NAME_IDOMapKey(ANSITEXTVIEW("Key"));
 	static const FName NAME_IDOMapValue(ANSITEXTVIEW("Value"));
 
-	bool bEnableIDOSupport = false;
+	bool bEnableIDOSupport = true;
 	FAutoConsoleVariableRef EnableIDOSupportCVar(
 		TEXT("IDO.Enable"),
 		bEnableIDOSupport,
@@ -289,9 +289,14 @@ namespace UE
 
 	bool IsInstanceDataObjectSupportEnabled(const UObject* InObject)
 	{
-		if(!IsInstanceDataObjectSupportEnabled() || !InObject)
+		if (!IsInstanceDataObjectSupportEnabled() || !InObject)
 		{
 			return false;
+		}
+
+		if (IsInstanceDataObject(InObject))
+		{
+			return true;
 		}
 
 		// Property bag placeholder objects are always enabled for IDO support
@@ -302,7 +307,7 @@ namespace UE
 
 		// Assume that if this object has an IDO that it's enabled. This assumption is important for objects
 		// that were reparented into the transient package but still need their loose properties CPFUOed to new instances
-		if (UE::FPropertyBagRepository::Get().HasInstanceDataObject(InObject))
+		if (FPropertyBagRepository::Get().HasInstanceDataObject(InObject))
 		{
 			return true;
 		}
@@ -832,12 +837,10 @@ namespace UE
 	void CopyTaggedProperties(const UObject* Source, UObject* Dest)
 	{
 		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		TGuardValue<bool> ImpersonatePropertiesScope(SerializeContext->bImpersonateProperties, true);
 
-		const bool bIsCDO = Source->HasAnyFlags(RF_ClassDefaultObject);
-		
 		// Track only initialized properties when copying. This is required to skip uninitialized properties
 		// during saving and to mark initialized properties during loading.
+		const bool bIsCDO = Source->HasAnyFlags(RF_ClassDefaultObject);
 		TGuardValue<bool> ScopedTrackInitializedProperties(SerializeContext->bTrackInitializedProperties, !bIsCDO);
 		TGuardValue<bool> ScopedTrackSerializedProperties(SerializeContext->bTrackSerializedProperties, false);
 		TGuardValue<bool> ScopedTrackUnknownProperties(SerializeContext->bTrackUnknownProperties, false);
@@ -846,16 +849,22 @@ namespace UE
 		TArray<uint8> Buffer;
 		Buffer.Reserve(Source->GetClass()->GetStructureSize());
 
-		FObjectWriter Writer(Buffer);
-		FSerializingDefaultsScope WriterDefaultsScope(Writer, Source);
-		Writer.ArNoDelta = true;
-		Source->GetClass()->SerializeTaggedProperties(Writer, (uint8*)Source, Source->GetClass(), nullptr);
+		{
+			FObjectWriter Writer(Buffer);
+			FSerializingDefaultsScope WriterDefaultsScope(Writer, Source);
+			Writer.ArNoDelta = true;
+			TGuardValue<bool> ImpersonatePropertiesScope(SerializeContext->bImpersonateProperties, IsInstanceDataObject(Source));
+			Source->GetClass()->SerializeTaggedProperties(Writer, (uint8*)Source, Source->GetClass(), nullptr);
+		}
 
-		FObjectReader Reader(Buffer);
-		FSerializingDefaultsScope ReaderDefaultsScope(Reader, Dest);
-		Reader.ArMergeOverrides = true;
-		Reader.ArPreserveArrayElements = true;
-		Dest->GetClass()->SerializeTaggedProperties(Reader, (uint8*)Dest, Dest->GetClass(), nullptr);
+		{
+			FObjectReader Reader(Buffer);
+			FSerializingDefaultsScope ReaderDefaultsScope(Reader, Dest);
+			Reader.ArMergeOverrides = true;
+			Reader.ArPreserveArrayElements = true;
+			TGuardValue<bool> ImpersonatePropertiesScope(SerializeContext->bImpersonateProperties, IsInstanceDataObject(Dest));
+			Dest->GetClass()->SerializeTaggedProperties(Reader, (uint8*)Dest, Dest->GetClass(), nullptr);
+		}
 	}
 
 	static void SetClassFlags(UClass* IDOClass, const UClass* OwnerClass)
@@ -1015,11 +1024,21 @@ namespace UE
 		}
 	}
 
-	UObject* ResolveInstanceDataObject(UObject* Object)
-	{
-		UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
-		return InstanceDataObject ? InstanceDataObject : Object;
-	}
+bool IsInstanceDataObject(const UObject* Object)
+{
+	return Object && Object->GetClass()->UObject::IsA(UInstanceDataObjectClass::StaticClass());
+}
+
+UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 StartOffset, int64 EndOffset)
+{
+	return FPropertyBagRepository::Get().CreateInstanceDataObject(Owner, Ar, StartOffset, EndOffset);
+}
+
+UObject* ResolveInstanceDataObject(UObject* Object)
+{
+	UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
+	return InstanceDataObject ? InstanceDataObject : Object;
+}
 
 } // UE
 

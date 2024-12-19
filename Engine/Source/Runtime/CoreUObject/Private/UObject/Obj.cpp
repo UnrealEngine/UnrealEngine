@@ -1890,8 +1890,15 @@ namespace UE::Private
 
 void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 {
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
+#if WITH_EDITORONLY_DATA
+	if (SerializeContext->SerializedObject == this)
+	{
+		SerializeContext->SerializedObjectScriptStartOffset = UnderlyingArchive.Tell();
+	}
+#endif
 	UnderlyingArchive.MarkScriptSerializationStart(this);
 	if( HasAnyFlags(RF_ClassDefaultObject) )
 	{
@@ -1962,6 +1969,12 @@ void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 		UnderlyingArchive.StopSerializingDefaults();
 	}
 	UnderlyingArchive.MarkScriptSerializationEnd(this);
+#if WITH_EDITORONLY_DATA
+	if (SerializeContext->SerializedObject == this)
+	{
+		SerializeContext->SerializedObjectScriptEndOffset = UnderlyingArchive.Tell();
+	}
+#endif
 }
 
 

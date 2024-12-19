@@ -1934,6 +1934,9 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 				}
 				else if (Tag.Size != Loaded)
 				{
+					checkf(Tag.Size > 0, TEXT("Invalid property tag size %d in %s of %s of type %s. Package: %s. Property: '%s'. Type: '%s'."),
+						Tag.Size, *Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), *UnderlyingArchive.GetArchiveName(),
+						Property ? *Property->GetName() : TEXT(""), *GetFullName());
 					UnderlyingArchive.Seek(StartOfProperty + Tag.Size);
 				}
 			}
@@ -6080,9 +6083,15 @@ bool UClass::ImplementsInterface( const class UClass* SomeInterface ) const
  */
 void UClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot)
 {
-	// tell the archive that it's allowed to load data for transient properties
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 
+#if WITH_EDITORONLY_DATA
+	if (SerializeContext->SerializedObject == Object)
+	{
+		SerializeContext->SerializedObjectScriptStartOffset = UnderlyingArchive.Tell();
+	}
+#endif
 	UnderlyingArchive.MarkScriptSerializationStart(Object);
 	UnderlyingArchive.StartSerializingDefaults();
 
@@ -6103,6 +6112,12 @@ void UClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot S
 	}
 	UnderlyingArchive.StopSerializingDefaults();
 	UnderlyingArchive.MarkScriptSerializationEnd(Object);
+#if WITH_EDITORONLY_DATA
+	if (SerializeContext->SerializedObject == Object)
+	{
+		SerializeContext->SerializedObjectScriptEndOffset = UnderlyingArchive.Tell();
+	}
+#endif
 }
 
 void UClass::SerializeSparseClassData(FStructuredArchive::FSlot Slot)

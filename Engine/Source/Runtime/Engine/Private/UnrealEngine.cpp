@@ -128,6 +128,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Misc/DelayedAutoRegister.h"
 #include <exception>
 #include "AssetCompilingManager.h"
+#include "UObject/UObjectSerializeContext.h"
 
 #if UE_WITH_IRIS
 #include "Iris/IrisConfig.h"
@@ -17390,8 +17391,7 @@ public:
 		}
 #endif // USE_STABLE_LOCALIZATION_KEYS
 
-		UE::FScopedIDOSerializationContext IDOSaveContext(SrcObject, *this);
-
+		UE::FScopedObjectSerializeContext ObjectSerializeContext(SrcObject, *this);
 		SrcObject->Serialize(*this);
 	}
 
@@ -17458,9 +17458,7 @@ public:
 		}
 #endif // USE_STABLE_LOCALIZATION_KEYS
 
-		// Enable IDO, if needed
-		UE::FScopedIDOSerializationContext IDOLoadContext(Obj, *this);
-		
+		UE::FScopedObjectSerializeContext ObjectSerializeContext(Obj, *this);
 		Obj->Serialize(*this);
 	}
 
@@ -17558,9 +17556,7 @@ public:
 		}
 #endif // USE_STABLE_LOCALIZATION_KEYS
 
-		// Enable IDO, if needed
-		UE::FScopedIDOSerializationContext IDOLoadContext(DstObject, *this);
-		
+		UE::FScopedObjectSerializeContext ObjectSerializeContext(DstObject, *this);
 		DstObject->Serialize(*this);
 	}
 
@@ -17907,8 +17903,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			}
 		#endif // USE_STABLE_LOCALIZATION_KEYS
 
-			UE::FScopedIDOSerializationContext IDOSaveContext(OldInstance, SubObjWriter);
-
+			UE::FScopedObjectSerializeContext ObjectSerializeContext(OldInstance, SubObjWriter);
 			OldInstance->Serialize(SubObjWriter);
 		}
 	}

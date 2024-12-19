@@ -3,7 +3,6 @@
 
 #include "UObject/SavePackage.h"
 #include "UObject/LinkerLoad.h"
-#include "UObject/PropertyBagRepository.h"
 
 #if UE_WITH_SAVEPACKAGE
 #include "AssetRegistry/AssetData.h"
@@ -43,11 +42,13 @@
 #include "UObject/ObjectRedirector.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/SavePackage/PackageHarvester.h"
 #include "UObject/SavePackage/SaveContext.h"
 #include "UObject/SavePackage/SavePackageUtilities.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectSerializeContext.h"
 
 #if ENABLE_COOK_STATS
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -2133,7 +2134,7 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 		SCOPED_SAVETIMER(UPackage_Save_SaveExport);
 		SCOPED_SAVETIMER_TEXT(*WriteToString<128>(GetClassTraceScope(Export.Object), TEXT("_SaveSerialize")));
 
-		UE::FScopedIDOSerializationContext IDOSaveContext(Export.Object, Linker);
+		UE::FScopedObjectSerializeContext ObjectSerializeContext(Export.Object, Linker);
 
 		Export.SerialOffset = ExportsArchive.Tell();
 		Linker.CurrentlySavingExport = FPackageIndex::FromExport(ExportIndex);
@@ -2203,7 +2204,7 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 		{
 			SCOPED_SAVETIMER(UPackage_Save_SaveExport);
 
-			UE::FScopedIDOSerializationContext IDOSaveContext(Export.Object, ExportsRecord.GetUnderlyingArchive());
+			UE::FScopedObjectSerializeContext ObjectSerializeContext(Export.Object, ExportsRecord.GetUnderlyingArchive());
 
 			// Save the object data.
 			Export.SerialOffset = Linker->Tell();

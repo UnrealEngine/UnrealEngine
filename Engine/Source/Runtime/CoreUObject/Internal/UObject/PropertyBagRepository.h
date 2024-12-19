@@ -64,12 +64,13 @@ public:
 	 * Creates an InstanceDataObject class containing the union of the fields in the owner and its associated
 	 * unknown property tree.
 	 *
-	 * @param Owner		Object from which to construct an InstanceDataObject.
-	 * @param Archive	Archive to serialize the IDO from. May be the linker for the Owner.
-	 * @param Offset	Offset to seek Archive to before serializing the object. Ignored if Archive is the linker.
-	 * @return			The InstanceDataObject object, UClass derived from associated unknown property tree.
+	 * @param Owner			Object from which to construct an InstanceDataObject.
+	 * @param Archive		Archive from which to serialize script properties for the object.
+	 * @param StartOffset	Offset to seek Archive to before serializing script properties for the object.
+	 * @param EndOffset		Offset to expect the Archive to be at after serializing script properties for the object.
+	 * @return				The InstanceDataObject object, UClass derived from associated unknown property tree.
 	 */
-	UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 Offset);
+	UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset);
 	UObject* DuplicateInstanceDataObject(UObject* SourceOwner, UObject* DestOwner);
 
 	// called at the end of postload to copy data from Owner to its IDO
@@ -156,33 +157,5 @@ private:
 };
 
 #endif // WITH_EDITORONLY_DATA
-
-// construct this context in the same scope as an object is being serialized to support InstanceDataObjects.
-// if saving, this will simply set flags. If loading, an IDO will be constructed at the end of the scope when needed
-struct FScopedIDOSerializationContext
-{
-#if WITH_EDITORONLY_DATA
-	COREUOBJECT_API FScopedIDOSerializationContext(UObject* Object, FArchive& Archive);
-	COREUOBJECT_API ~FScopedIDOSerializationContext();
-
-private:
-	FArchive& Archive;
-	UObject* const Object;
-	const int64 PreSerializeOffset;
-	UObject* SavedSerializedObject;
-	bool bSavedTrackSerializedPropertyPath;
-	bool bSavedTrackInitializedProperties;
-	bool bSavedTrackSerializedProperties;
-	bool bSavedTrackUnknownProperties;
-	bool bSavedTrackUnknownEnumNames;
-	bool bSavedImpersonateProperties;
-	bool bCreateIDO;
-#else
-	inline FScopedIDOSerializationContext(UObject* Object, FArchive& Archive) {}
-#endif
-
-	FScopedIDOSerializationContext(const FScopedIDOSerializationContext&) = delete;
-	FScopedIDOSerializationContext& operator=(const FScopedIDOSerializationContext&) = delete;
-};
 
 } // UE

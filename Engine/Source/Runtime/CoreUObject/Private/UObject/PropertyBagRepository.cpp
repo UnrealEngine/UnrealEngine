@@ -18,6 +18,7 @@
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectSerializeContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -784,7 +785,7 @@ FString FPropertyBagRepository::GetReferencerName() const
 	return TEXT("FPropertyBagRepository");
 }
 
-UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 PreSerializeOffset)
+UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset)
 {
 	FPropertyBagRepositoryLock LockRepo(this);
 	FPropertyBagAssociationData& BagData = AssociatedData.FindOrAdd(Owner);
@@ -793,118 +794,39 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 		return BagData.InstanceDataObject;
 	}
 
+	// TODO: Should the IDO or its class be in another package?
+	UObject* Outer = GetTransientPackage();
+
+	// Construct the class for the IDO.
 	TSharedPtr<FPropertyPathNameTree> PropertyTree = FUnknownPropertyTree(Owner).Find();
 	const FUnknownEnumNames EnumNames(Owner);
 	const FUnknownEnumNames* EnumNamesPtr = !EnumNames.IsEmpty() ? &EnumNames : nullptr;
-	// construct InstanceDataObject class
-	// TODO: should we put the InstanceDataObject or its class in a package?
-	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree.Get(), EnumNamesPtr, Owner->GetClass(), GetTransientPackage());
+	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree.Get(), EnumNamesPtr, Owner->GetClass(), Outer);
 
-	BagData.bNeedsFixup = StructContainsLooseProperties(InstanceDataObjectClass);
-
-	UObject* Outer = GetTransientPackage();
-
-	// construct InstanceDataObject object
+	// Construct the IDO.
 	FStaticConstructObjectParameters Params(InstanceDataObjectClass);
 	Params.SetFlags |= EObjectFlags::RF_Transactional;
 	Params.Name = MakeUniqueObjectName(Outer, Params.Class, Owner->GetFName());
 	Params.Outer = Outer;
-	UObject* InstanceDataObjectObject = StaticConstructObject_Internal(Params);
-	BagData.InstanceDataObject = InstanceDataObjectObject;
-	InstanceDataObjectToOwner.Add(InstanceDataObjectObject, Owner);
-	
-	// setup load context to mark properties the that were set by serialization
-	FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-	TGuardValue<bool> ScopedTrackSerializedProperties(LoadContext->bTrackSerializedProperties, true);
-	// enable impersonation so that the IDO gets loaded instead of Owner
-	TGuardValue<bool> ScopedImpersonateProperties(LoadContext->bImpersonateProperties, true);
+	UObject* InstanceDataObject = StaticConstructObject_Internal(Params);
 
-	if (FLinkerLoad* Linker = Owner->GetLinker(); Linker == &Archive)
+	// Load the IDO.
+	const int64 OffsetToRestore = Archive.Tell();
+	FScopedObjectSerializeContext ObjectSerializeContext(InstanceDataObject, Archive);
+	Archive.Seek(StartOffset);
 	{
-		Owner->SetFlags(RF_NeedLoad);
-		{
-			FGuardValue_Bitfield(Linker->ArMergeOverrides, true);
-			Linker->Preload(Owner);
-		}
+		FGuardValue_Bitfield(Archive.ArMergeOverrides, true);
+		InstanceDataObject->SerializeScriptProperties(Archive);
 	}
-	else
-	{
-		const int64 PostSerializeOffset = Archive.Tell();
-		Archive.Seek(PreSerializeOffset);
+	ensureMsgf(Archive.Tell() == EndOffset,
+		TEXT("Serializing %s into its IDO consumed %" INT64_FMT " bytes when %" INT64_FMT " bytes were expected."),
+		*Owner->GetPathName(), Archive.Tell() - StartOffset, EndOffset - StartOffset);
+	Archive.Seek(OffsetToRestore);
 
-		{
-			FGuardValue_Bitfield(Archive.ArMergeOverrides, true);
-			Owner->Serialize(Archive);
-		}
-
-		if (!ensureMsgf(Archive.Tell() == PostSerializeOffset,
-						TEXT("Serializing %s into its IDO consumed %" INT64_FMT " bytes when %" INT64_FMT " bytes were expected."),
-						*Owner->GetPathName(), Archive.Tell() - PreSerializeOffset, PostSerializeOffset - PreSerializeOffset))
-		{
-			Archive.Seek(PostSerializeOffset);
-		}
-	}
-
+	InstanceDataObjectToOwner.Add(InstanceDataObject, Owner);
+	BagData.InstanceDataObject = InstanceDataObject;
+	BagData.bNeedsFixup = StructContainsLooseProperties(InstanceDataObjectClass);
 	return BagData.InstanceDataObject;
-}
-
-FScopedIDOSerializationContext::FScopedIDOSerializationContext(UObject* InObject, FArchive& InArchive)
-	: Archive(InArchive)
-	, Object(InObject)
-	, PreSerializeOffset(InArchive.Tell())
-{
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-
-	// Save the parts of the serialize context that are modified below.
-	SavedSerializedObject = SerializeContext->SerializedObject;
-	bSavedTrackSerializedPropertyPath = SerializeContext->bTrackSerializedPropertyPath;
-	bSavedTrackInitializedProperties = SerializeContext->bTrackInitializedProperties;
-	bSavedTrackSerializedProperties = SerializeContext->bTrackSerializedProperties;
-	bSavedTrackUnknownProperties = SerializeContext->bTrackUnknownProperties;
-	bSavedTrackUnknownEnumNames = SerializeContext->bTrackUnknownEnumNames;
-	bSavedImpersonateProperties = SerializeContext->bImpersonateProperties;
-
-	// Disable if cooking because extra data within impersonated objects will not be understood outside of the editor.
-	const bool bHasIDOSupport = !InArchive.IsCooking() && IsInstanceDataObjectSupportEnabled(InObject);
-
-	const bool bIsLoading = InArchive.IsLoading();
-
-	bCreateIDO = bIsLoading && bHasIDOSupport && !SerializeContext->bImpersonateProperties &&
-		!InObject->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists);
-
-	SerializeContext->SerializedObject = InObject;
-
-	// Enable tracking any property or enum that does not match the current schema when creating an IDO.
-	SerializeContext->bTrackSerializedPropertyPath = bCreateIDO;
-	SerializeContext->bTrackUnknownProperties = bCreateIDO;
-	SerializeContext->bTrackUnknownEnumNames = bCreateIDO;
-
-	UObject* TargetObject = SerializeContext->bImpersonateProperties ? ResolveInstanceDataObject(InObject) : InObject;
-	SerializeContext->bTrackInitializedProperties = bIsLoading && FInitializedPropertyValueState(TargetObject).IsTracking();
-	SerializeContext->bTrackSerializedProperties = bIsLoading && FSerializedPropertyValueState(TargetObject).IsTracking();
-
-	if (!bIsLoading)
-	{
-		SerializeContext->bImpersonateProperties = bHasIDOSupport;
-	}
-}
-
-FScopedIDOSerializationContext::~FScopedIDOSerializationContext()
-{
-	if (bCreateIDO)
-	{
-		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, Archive, PreSerializeOffset);
-	}
-
-	// Restore the parts of the serialize context that the constructor modified.
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	SerializeContext->SerializedObject = SavedSerializedObject;
-	SerializeContext->bTrackSerializedPropertyPath = bSavedTrackSerializedPropertyPath;
-	SerializeContext->bTrackInitializedProperties = bSavedTrackInitializedProperties;
-	SerializeContext->bTrackSerializedProperties = bSavedTrackSerializedProperties;
-	SerializeContext->bTrackUnknownProperties = bSavedTrackUnknownProperties;
-	SerializeContext->bTrackUnknownEnumNames = bSavedTrackUnknownEnumNames;
-	SerializeContext->bImpersonateProperties = bSavedImpersonateProperties;
 }
 
 // Not sure this is necessary.

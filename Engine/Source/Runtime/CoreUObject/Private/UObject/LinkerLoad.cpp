@@ -23,6 +23,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectSerializeContext.h"
 #include "Misc/PackageName.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Misc/PackageAccessTrackingOps.h"
@@ -415,7 +416,6 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 FScopedCreateImportCounter::FScopedCreateImportCounter(FLinkerLoad* Linker, int32 Index)
 {
 	LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-	check(LoadContext);
 
 	// Remember the old linker and index
 	PreviousLinker = LoadContext->SerializedImportLinker;
@@ -444,7 +444,6 @@ struct FScopedCreateExportCounter
 	FScopedCreateExportCounter(FLinkerLoad* Linker, int32 Index)
 	{
 		LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(LoadContext);
 
 		// Remember the old linker and index
 		PreviousLinker = LoadContext->SerializedExportLinker;
@@ -699,16 +698,13 @@ void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject
 			// If the object was in the ObjLoaded queue (exported, but not yet serialized), swap out for our new object
 			FUObjectSerializeContext* LoadContext = InLoadContext ? InLoadContext
 				: FUObjectThreadContext::Get().GetSerializeContext();
-			if (LoadContext)
+			if (!LoadContext->PRIVATE_PatchNewObjectIntoExport(OldObject, NewObject))
 			{
-				if (!LoadContext->PRIVATE_PatchNewObjectIntoExport(OldObject, NewObject))
+				// Make sure the new object gets PostLoad called on it if it needs it:
+				// it wasn't in the queue so add it ObjLoaded list
+				if (OldObjectFlags & RF_NeedPostLoad)
 				{
-					// Make sure the new object gets PostLoad called on it if it needs it:
-					// it wasn't in the queue so add it ObjLoaded list
-					if (OldObjectFlags & RF_NeedPostLoad)
-					{
-						LoadContext->AddLoadedObject(NewObject);
-					}
+					LoadContext->AddLoadedObject(NewObject);
 				}
 			}
 		}
@@ -3181,7 +3177,6 @@ void FLinkerLoad::GatherImportDependencies(int32 ImportIndex, TSet<FDependencyRe
 	}
 
 	FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-	check(LoadContext);
 
 	BeginLoad(LoadContext, TEXT("GatherImportDependencies"));
 
@@ -3385,7 +3380,6 @@ FLinkerLoad::EVerifyResult FLinkerLoad::VerifyImport(int32 ImportIndex)
 
 						// now, fake our Import to be what the redirector pointed to
 						Import.XObject = Redir->DestinationObject;
-						check(CurrentLoadContext);
 						CurrentLoadContext->IncrementImportCount();
 						FLinkerManager::Get().AddLoaderWithNewImports(this);
 					}
@@ -3855,19 +3849,16 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 #if WITH_EDITOR
 				else
 				{
+					// If we're serializing a redirector's destination object, validate/create the outer package object if it's a missing type. If this import
+					// represents a non-native type object that's no longer valid, this will allow exports of that type to still be serialized to a property bag,
+					// by creating a placeholder type object in its place. This way we won't lose any previously-serialized data for exports missing their type.
 					const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-					if (ensure(SerializeContext))
+					const UObjectRedirector* Redirector = Cast<UObjectRedirector>(SerializeContext->SerializedObject);
+					if (Redirector && Redirector->IsSerializingDestinationObject() && TryCreatePlaceholderClassImport(ImportIndex))
 					{
-						// If we're serializing a redirector's destination object, validate/create the outer package object if it's a missing type. If this import
-						// represents a non-native type object that's no longer valid, this will allow exports of that type to still be serialized to a property bag,
-						// by creating a placeholder type object in its place. This way we won't lose any previously-serialized data for exports missing their type.
-						const UObjectRedirector* Redirector = Cast<UObjectRedirector>(SerializeContext->SerializedObject);
-						if (Redirector && Redirector->IsSerializingDestinationObject() && TryCreatePlaceholderClassImport(ImportIndex))
-						{
-							// We don't need to do a package search for the import below since we've just created it. Return false to signal that there is no failure.
-							check(Import.XObject);
-							return false;
-						}
+						// We don't need to do a package search for the import below since we've just created it. Return false to signal that there is no failure.
+						check(Import.XObject);
+						return false;
 					}
 				}
 #endif
@@ -4082,7 +4073,6 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 				// except if we are looking for _the_ package...in which case we are looking for TmpPkg, so we are done
 				Import.XObject = TmpPkg;
 				FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-				check(CurrentLoadContext);
 				CurrentLoadContext->IncrementImportCount();
 				FLinkerManager::Get().AddLoaderWithNewImports(this);
 				return false;
@@ -4141,7 +4131,6 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 				{
 					Import.XObject = FindObject;
 					FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-					check(CurrentLoadContext);
 					CurrentLoadContext->IncrementImportCount();
 					FLinkerManager::Get().AddLoaderWithNewImports(this);
 				}
@@ -4645,8 +4634,6 @@ void FLinkerLoad::Preload( UObject* Object )
 	// Preload the object if necessary.
 	if (Object->HasAnyFlags(RF_NeedLoad))
 	{
-		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-
 		if (Object->GetLinker() == this)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerLoad::Preload);
@@ -4655,7 +4642,8 @@ void FLinkerLoad::Preload( UObject* Object )
 #endif // LOADTIMEPROFILERTRACE_ENABLED
 
 			UClass* Cls = Cast<UClass>(Object);
-			checkf(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME, TEXT("Invalid call to FLinkerLoad::Preload while using the EDL. '%s' should have been reported via GetPreloadDependencies instead."), *Object->GetPathName());
+			checkf(!GEventDrivenLoaderEnabled || !bLockoutLegacyOperations || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME,
+				TEXT("Invalid call to FLinkerLoad::Preload while using the EDL. '%s' should have been reported via GetPreloadDependencies instead."), *Object->GetPathName());
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 			bool const bIsNonNativeObject = !Object->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn);
 			// we can determine that this is a blueprint class/struct by checking if it 
@@ -4731,13 +4719,13 @@ void FLinkerLoad::Preload( UObject* Object )
 				bool bSerializeOnlyScriptProperties = false;
 				const bool bDoesSavedClassMatchActualClass = DoesSavedClassMatchActualClass(ExportIndex);
 				FGuardValue_Bitfield(bIsLoadingToPropertyBagObject, UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object));
-				if(UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
+				if (UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 				{
 					if (bIsLoadingToPropertyBagObject || !bDoesSavedClassMatchActualClass)
 					{
 						// note: script start/end offsets are relative to the export's offset in the file
 						StartPos += Export.ScriptSerializationStartOffset;
-						ExpectedSerialSize = Export.ScriptSerializationEndOffset;
+						ExpectedSerialSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
 						bSerializeOnlyScriptProperties = true;	// signals that we can safely narrow the load to SerializeScriptProperties()
 					}
 				}
@@ -4785,8 +4773,7 @@ void FLinkerLoad::Preload( UObject* Object )
 						ESoftObjectPathSerializeType::AlwaysSerialize);
 #endif
 
-					// Toggle support for IDOs
-					UE::FScopedIDOSerializationContext IDOLoadContext(Object, *this);
+					UE::FScopedObjectSerializeContext ObjectSerializeScope(Object, *this);
 
 					if (Object->HasAnyFlags(RF_ClassDefaultObject))
 					{
@@ -4813,11 +4800,6 @@ void FLinkerLoad::Preload( UObject* Object )
 							return;
 						}
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-						
-						check(CurrentLoadContext);
-						// Maintain the current SerializedObject.
-						UObject* PrevSerializedObject = CurrentLoadContext->SerializedObject;
-						CurrentLoadContext->SerializedObject = Object;
 
 #if WITH_EDITOR && WITH_TEXT_ARCHIVE_SUPPORT
 						if (IsTextFormat())
@@ -4842,26 +4824,18 @@ void FLinkerLoad::Preload( UObject* Object )
 						}
 
 						Object->SetFlags(RF_LoadCompleted);
-						CurrentLoadContext->SerializedObject = PrevSerializedObject;
 					}
 					else
 					{
-
 #if WITH_EDITOR
 						static const FName NAME_UObjectSerialize = FName(TEXT("UObject::Serialize, Name, ClassName"));
 						FArchive::FScopeAddDebugData P(*this, NAME_UObjectSerialize);
 						FArchive::FScopeAddDebugData N(*this, Object->GetFName());
 						FArchive::FScopeAddDebugData C(*this, Object->GetClass()->GetFName());
-#endif
-						check(CurrentLoadContext);
-#if WITH_EDITOR
+
 						SCOPED_LOADTIMER_TEXT(*WriteToString<128>(GetClassTraceScope(Object), TEXTVIEW("_LoadSerialize")));
 						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL(*Object->GetFullName(), AssetLoadTimeChannel);
 #endif
-
-						// Maintain the current SerializedObject.
-						UObject* PrevSerializedObject = CurrentLoadContext->SerializedObject;
-						CurrentLoadContext->SerializedObject = Object;
 
 #if WITH_EDITOR && WITH_TEXT_ARCHIVE_SUPPORT
 						if (IsTextFormat())
@@ -4907,7 +4881,6 @@ void FLinkerLoad::Preload( UObject* Object )
 						check(!bIsSerializingScriptProperties);
 #endif
 						Object->SetFlags(RF_LoadCompleted);
-						CurrentLoadContext->SerializedObject = PrevSerializedObject;
 					}
 				}
 
@@ -5042,8 +5015,7 @@ void FLinkerLoad::Preload( UObject* Object )
 				{
 					Object->SetFlags(RF_NeedPostLoad|RF_WasLoaded);
 					check(LinkerRoot && LinkerRoot == Object->GetOutermost());
-					check(CurrentLoadContext);
-					CurrentLoadContext->AddLoadedObject(Object);
+					FUObjectThreadContext::Get().GetSerializeContext()->AddLoadedObject(Object);
 				}
 			}
 		}
@@ -5300,7 +5272,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 			// will find and return an existing object if one exists and only create a new one if there doesn't.
 			Export.Object = CreatePackage( *Export.ObjectName.ToString() );
 			check(Export.Object);
-			check(CurrentLoadContext);
 			CurrentLoadContext->IncrementForcedExportCount();
 			FLinkerManager::Get().AddLoaderWithForcedExports(this);
 		}
@@ -5458,7 +5429,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 			// Mark that we need to dissociate forced exports later on if we are a forced export.
 			if (Export.bForcedExport)
 			{
-				check(CurrentLoadContext);
 				CurrentLoadContext->IncrementForcedExportCount();
 				FLinkerManager::Get().AddLoaderWithForcedExports(this);
 			}
@@ -5473,7 +5443,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 
 				// If this object was allocated but never loaded (components created by a constructor) make sure it gets loaded
 				// Don't do this for any packages that have previously fully loaded as they may have in memory changes
-				check(CurrentLoadContext);
 				CurrentLoadContext->AddLoadedObject(Export.Object);
 				if (!Export.Object->HasAnyFlags(RF_LoadCompleted) && (!LinkerRoot->IsFullyLoaded() || IsBlueprintFinalizationPending()))
 				{
@@ -5505,7 +5474,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				LoadClass = UObjectRedirector::StaticClass();
 				// Create new import for UObjectRedirector class
 				FObjectImport& RedirectorImport = ImportMap.Emplace_GetRef(UObjectRedirector::StaticClass());
-				check(CurrentLoadContext);
 				CurrentLoadContext->IncrementImportCount();
 				FLinkerManager::Get().AddLoaderWithNewImports(this);				
 				Export.ClassIndex = FPackageIndex::FromImport(ImportMap.Num() - 1);
@@ -5527,7 +5495,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				Export.Object = ActualObjectWithTheName;
 				Export.Object->SetLinker(this, Index);
 				Export.Object->SetFlags(RF_NeedLoad|RF_NeedPostLoad|RF_NeedPostLoadSubobjects|RF_WasLoaded);
-				check(CurrentLoadContext);
 				CurrentLoadContext->AddLoadedObject(Export.Object);
 				return ActualObjectWithTheName;
 			}
@@ -5708,7 +5675,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 				// so add the object to the list of objects that need to be loaded, which will be processed
 				// in EndLoad()
 				Export.Object->SetLinker( this, Index );
-				check(CurrentLoadContext);
 				CurrentLoadContext->AddLoadedObject(Export.Object);
 			}
 		}
@@ -5750,7 +5716,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 						// fully regenerated before another (there is no changing 
 						// that); so dependencies need to be recompiled later (with
 						// all the regenerated classes in place)
-						FScopedClassDependencyGather DependencyHelper(ClassObject, FUObjectThreadContext::Get().GetSerializeContext());
+						FScopedClassDependencyGather DependencyHelper(ClassObject, CurrentLoadContext);
 #endif //WITH_EDITOR
 
 						ClassObject->Bind();
@@ -5773,7 +5739,6 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 			// Mark that we need to dissociate forced exports later on.
 			if( Export.bForcedExport )
 			{
-				check(CurrentLoadContext);
 				CurrentLoadContext->IncrementForcedExportCount();
 				FLinkerManager::Get().AddLoaderWithForcedExports(this);
 			}
@@ -5920,7 +5885,6 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 						{
 							// Associate import and indicate that we associated an import for later cleanup.
 							Import.XObject = FindObject;
-							check(CurrentLoadContext);
 							CurrentLoadContext->IncrementImportCount();
 							FLinkerManager::Get().AddLoaderWithNewImports(this);
 						}
@@ -5970,7 +5934,6 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 					}
 				}
 #endif
-				check(CurrentLoadContext);
 				CurrentLoadContext->IncrementImportCount();
 				FLinkerManager::Get().AddLoaderWithNewImports(this);
 			}
@@ -6193,7 +6156,6 @@ void FLinkerLoad::Detach()
 	if (!FPlatformProperties::HasEditorOnlyData())
 	{
 		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(CurrentLoadContext);
 		CurrentLoadContext->RemoveDelayedLinkerClosePackage(this);
 	}
 
@@ -6441,13 +6403,16 @@ void FLinkerLoad::MarkScriptSerializationStart( const UObject* Obj )
 		if (ExportMap.IsValidIndex(Index))
 		{
 			FObjectExport& Export = ExportMap[Index];
+			const int64 RelativeSerialOffset = Tell() - Export.SerialOffset;
 			if (!UseUnversionedPropertySerialization() && UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 			{
-				checkf(Export.ScriptSerializationStartOffset == (Tell() - Export.SerialOffset), TEXT("Serialized script property start offset does not match offset during deserialization"));
+				checkf(Export.ScriptSerializationStartOffset == RelativeSerialOffset,
+					TEXT("Serialized script property start offset %" INT64_FMT " does not match offset during deserialization %" INT64_FMT " for object %s in %s."),
+					Export.ScriptSerializationStartOffset, RelativeSerialOffset, *Export.ObjectName.ToString(), *LinkerRoot->GetName());
 			}
 			else
 			{
-				Export.ScriptSerializationStartOffset = Tell() - Export.SerialOffset;
+				Export.ScriptSerializationStartOffset = RelativeSerialOffset;
 			}
 		}
 	}
@@ -6467,13 +6432,16 @@ void FLinkerLoad::MarkScriptSerializationEnd( const UObject* Obj )
 		if (ExportMap.IsValidIndex(Index))
 		{
 			FObjectExport& Export = ExportMap[Index];
+			const int64 RelativeSerialOffset = Tell() - Export.SerialOffset;
 			if (!UseUnversionedPropertySerialization() && UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 			{
-				checkf(Export.ScriptSerializationEndOffset == (Tell() - Export.SerialOffset), TEXT("Serialized script property end offset does not match offset during deserialization"));
+				checkf(Export.ScriptSerializationEndOffset == RelativeSerialOffset,
+					TEXT("Serialized script property end offset %" INT64_FMT " does not match offset during deserialization %" INT64_FMT " for object %s in %s."),
+					Export.ScriptSerializationEndOffset, RelativeSerialOffset, *Export.ObjectName.ToString(), *LinkerRoot->GetName());
 			}
 			else
 			{
-				Export.ScriptSerializationEndOffset = Tell() - Export.SerialOffset;
+				Export.ScriptSerializationEndOffset = RelativeSerialOffset;
 			}
 		}
 	}
@@ -6602,7 +6570,6 @@ UObject* FLinkerLoad::GetArchetypeFromLoader(const UObject* Obj)
 	if (GEventDrivenLoaderEnabled)
 	{
 		FUObjectSerializeContext* CurrentLoadContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(CurrentLoadContext);
 		check(!TemplateForGetArchetypeFromLoader || CurrentLoadContext->SerializedObject == Obj);
 		return TemplateForGetArchetypeFromLoader;
 	}
