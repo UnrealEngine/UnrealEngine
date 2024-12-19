@@ -57,7 +57,6 @@ namespace MoverComponentConstants
 
 static constexpr float ROTATOR_TOLERANCE = (1e-3);
 
-
 UMoverComponent::UMoverComponent()
 {
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
@@ -90,9 +89,10 @@ void UMoverComponent::InitializeComponent()
 		// Instantiate out sister backend component that will actually talk to the system driving the simulation
 		if (BackendClass)
 		{
-			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(GetOwner(), BackendClass, TEXT("BackendLiaisonComponent"));
-			BackendLiaisonComp = CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp);
-			if (BackendLiaisonComp.Get())
+			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
+			BackendLiaisonComp.SetObject(NewLiaisonComp);
+			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
+			if (BackendLiaisonComp)
 			{
 				NewLiaisonComp->RegisterComponent();
 				NewLiaisonComp->InitializeComponent();
@@ -111,7 +111,7 @@ void UMoverComponent::InitializeComponent()
 
 void UMoverComponent::UninitializeComponent()
 {
-	if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.Get()))
+	if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.GetObject()))
 	{
 		LiaisonAsComp->DestroyComponent();
 		BackendLiaisonComp = nullptr;
@@ -265,7 +265,6 @@ void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContex
 
 	CachedLastProducedInputCmd = *Cmd;
 	bHasValidLastProducedInput = true;
-
 }
 
 void UMoverComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
@@ -704,10 +703,9 @@ bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 		}
 		
 		// Search Layered Moves
-		for (auto LayeredMoveFromSyncStateIt = CachedLastSyncState.LayeredMoves.GetActiveMovesIterator(); LayeredMoveFromSyncStateIt; ++LayeredMoveFromSyncStateIt)
+		for (const TSharedPtr<FLayeredMoveBase>& LayeredMove :  CachedLastSyncState.LayeredMoves.GetActiveMoves())
 		{
-			const TSharedPtr<FLayeredMoveBase> LayeredMoveFromSyncState = *LayeredMoveFromSyncStateIt;
-			if (LayeredMoveFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
+			if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
 			{
 				return true;
 			}
@@ -1435,6 +1433,15 @@ void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffe
 	ModeFSM->QueueInstantMovementEffect(InstantMovementEffect);
 }
 
+UBaseMovementMode* UMoverComponent::FindMovementModeByName(FName MovementModeName) const
+{
+	if (const TObjectPtr<UBaseMovementMode>* FoundMode = MovementModes.Find(MovementModeName))
+	{
+		return *FoundMode;
+	}
+	return nullptr;
+}
+
 void UMoverComponent::K2_FindActiveLayeredMove(bool& DidSucceed, int32& TargetAsRawBytes) const
 {
 	// This will never be called, the exec version below will be hit instead
@@ -1497,23 +1504,11 @@ DEFINE_FUNCTION(UMoverComponent::execK2_FindActiveLayeredMove)
 	}
 }
 
-const FLayeredMoveBase* UMoverComponent::FindActiveLayeredMoveByType(const UScriptStruct* DataStructType) const
+const FLayeredMoveBase* UMoverComponent::FindActiveLayeredMoveByType(const UScriptStruct* LayeredMoveStructType) const
 {
 	if (bHasValidCachedState)
 	{
-		for (auto it = CachedLastSyncState.LayeredMoves.GetActiveMovesIterator(); it; ++it)
-		{
-			UStruct* CandidateStruct = it->Get()->GetScriptStruct();
-			while (CandidateStruct)
-			{
-				if (DataStructType == CandidateStruct)
-				{
-					return it->Get();
-				}
-
-				CandidateStruct = CandidateStruct->GetSuperStruct();
-			}
-		}
+		return CachedLastSyncState.LayeredMoves.FindActiveMove(LayeredMoveStructType);
 	}
 
 	return nullptr;
@@ -1947,15 +1942,7 @@ FName UMoverComponent::GetMovementModeName() const
 
 const UBaseMovementMode* UMoverComponent::GetMovementMode() const
 {
-	if (bHasValidCachedState)
-	{
-		if (const TObjectPtr<UBaseMovementMode>* CurrentMode = MovementModes.Find(CachedLastSyncState.MovementMode))
-		{
-			return CurrentMode->Get();
-		}
-	}
-
-	return nullptr;
+	return GetActiveModeInternal(UBaseMovementMode::StaticClass());
 }
 
 UPrimitiveComponent* UMoverComponent::GetMovementBase() const
@@ -2076,14 +2063,49 @@ const UObject* UMoverComponent::FindSharedSettings_BP(TSubclassOf<UObject> Share
 	return nullptr;
 }
 
-UBaseMovementMode* UMoverComponent::FindMode_Mutable(const UClass* ByType, bool bRequireExactClass) const
+UBaseMovementMode* UMoverComponent::FindMode_Mutable(TSubclassOf<UBaseMovementMode> ModeType, bool bRequireExactClass) const
 {
-	for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
+	if (ModeType)
 	{
-		if ( (!bRequireExactClass && Element.Value->IsA(ByType)) || 
-		     (Element.Value->GetClass() == ByType) )
+		for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& NameModePair : MovementModes)
 		{
-			return Element.Value.Get();
+			if ( (!bRequireExactClass && NameModePair.Value->IsA(ModeType)) || 
+				 (NameModePair.Value->GetClass() == ModeType) )
+			{
+				return NameModePair.Value.Get();
+			}
+		}		
+	}
+
+	return nullptr;
+}
+
+UBaseMovementMode* UMoverComponent::FindMode_Mutable(TSubclassOf<UBaseMovementMode> ModeType, FName ModeName, bool bRequireExactClass) const
+{
+	if (!ModeName.IsNone())
+	{
+		if (const TObjectPtr<UBaseMovementMode>* FoundMode = MovementModes.Find(ModeName))
+		{
+			if ((!bRequireExactClass && FoundMode->IsA(ModeType)) || FoundMode->GetClass() == ModeType)
+			{
+				return *FoundMode;
+			} 
+		}
+	}
+	return nullptr;
+}
+
+UBaseMovementMode* UMoverComponent::GetActiveModeInternal(TSubclassOf<UBaseMovementMode> ModeType, bool bRequireExactClass) const
+{
+	if (bHasValidCachedState)
+	{
+		if (const TObjectPtr<UBaseMovementMode>* CurrentMode = MovementModes.Find(CachedLastSyncState.MovementMode))
+		{
+			if ((!bRequireExactClass && CurrentMode->IsA(ModeType)) ||
+				CurrentMode->GetClass() == ModeType)
+			{
+				return CurrentMode->Get();
+			}
 		}
 	}
 

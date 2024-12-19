@@ -84,7 +84,10 @@ struct MOVER_API FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	uint8 Priority;
 	
-	// This move will expire after a set amount of time if > 0. If 0, it will be ticked only once, regardless of time step. It will need to be manually ended if < 0. 
+	/**
+	 * This move will expire after a set amount of time if > 0. If 0, it will be ticked only once, regardless of time step. It will need to be manually ended if < 0.
+	 * Note: If changed after starting to a value beneath the current lifetime of the move, it will immediately finish (so if your move finishes early, setting this to 0 is equivalent to returning true from IsFinished())
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	float DurationMs;
 
@@ -100,7 +103,7 @@ struct MOVER_API FLayeredMoveBase
 	 * Check Layered Move for a gameplay tag.
 	 *
 	 * @param TagToFind			Tag to check on the Mover systems
-	 * @param bExactMatch		If true, the tag has to be exactly present, if false then TagToFind will include it's parent tags while matching
+	 * @param bExactMatch		If true, the tag has to be exactly present, if false then TagToFind will include its parent tags while matching
 	 * 
 	 * @return True if the TagToFind was found
 	 */
@@ -185,6 +188,13 @@ struct MOVER_API FLayeredMoveGroup
 
 	bool HasAnyMoves() const { return (!ActiveLayeredMoves.IsEmpty() || !QueuedLayeredMoves.IsEmpty()); }
 
+	/** @return True if there is at least one layered move of MoveType that's either active or queued */
+	template <typename MoveType UE_REQUIRES(std::is_base_of_v<FLayeredMoveBase, MoveType>)>
+	bool HasMove() const
+	{
+		return !FindActiveMove<MoveType>() && !FindQueuedMove<MoveType>();
+	}
+
 	// Generates active layered move list (by calling FlushMoveArrays) and returns the an array of all currently active layered moves
 	TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves(const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard);
 
@@ -206,12 +216,25 @@ struct MOVER_API FLayeredMoveGroup
 	/** Get a simplified string representation of this group. Typically for debugging. */
 	FString ToSimpleString() const;
 
-	/** Const access to active moves */
-	TArray<TSharedPtr<FLayeredMoveBase>>::TConstIterator GetActiveMovesIterator() const;
-	
-	/** Const access to queued moves */
-	TArray<TSharedPtr<FLayeredMoveBase>>::TConstIterator GetQueuedMovesIterator() const;
+	const TArray<TSharedPtr<FLayeredMoveBase>>& GetActiveMoves() const { return ActiveLayeredMoves; }
+	const TArray<TSharedPtr<FLayeredMoveBase>>& GetQueuedMoves() const { return QueuedLayeredMoves; }
 
+	/** Returns the first active layered move of the specified type, if one exists */
+	template <typename MoveType UE_REQUIRES(std::is_base_of_v<FLayeredMoveBase, MoveType>)>
+	const MoveType* FindActiveMove() const
+	{
+		return static_cast<const MoveType*>(FindActiveMove(MoveType::StaticStruct()));
+	}
+	const FLayeredMoveBase* FindActiveMove(const UScriptStruct* LayeredMoveStructType) const;
+
+	/** Returns the first queued layered move of the specified type, if one exists */
+	template <typename MoveType UE_REQUIRES(std::is_base_of_v<FLayeredMoveBase, MoveType>)>
+	const MoveType* FindQueuedMove() const
+	{
+		return static_cast<const MoveType*>(FindQueuedMove(MoveType::StaticStruct()));
+	}
+	const FLayeredMoveBase* FindQueuedMove(const UScriptStruct* LayeredMoveStructType) const;
+	
 	// Resets residual velocity related settings
 	void ResetResidualVelocity();
 

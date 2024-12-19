@@ -147,9 +147,9 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 		{
 			const FMoverSyncState& SyncState = MyMoverComponent->GetSyncState();
 
-			for (auto it = SyncState.LayeredMoves.GetActiveMovesIterator(); it; ++it)
+			for (const TSharedPtr<FLayeredMoveBase>& ActiveMove : SyncState.LayeredMoves.GetActiveMoves())
 			{
-				DataPack.ActiveLayeredMoves.Add(*it->Get()->ToSimpleString());
+				DataPack.ActiveLayeredMoves.Add(ActiveMove->ToSimpleString());
 			}
 
 			for (auto it = SyncState.MovementModifiers.GetActiveModifiersIterator(); it; ++it)

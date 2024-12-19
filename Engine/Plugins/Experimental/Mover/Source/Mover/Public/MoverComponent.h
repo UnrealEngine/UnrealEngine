@@ -324,7 +324,7 @@ public:	// Queries
 	// Get the current movement mode name
 	UFUNCTION(BlueprintPure, Category = Mover)
 	FName GetMovementModeName() const;
-
+	
 	// Get the current movement mode 
 	UFUNCTION(BlueprintPure, Category = Mover)
 	const UBaseMovementMode* GetMovementMode() const;
@@ -369,13 +369,13 @@ public:	// Queries
 
 	/** Find settings object by type. Returns null if there is none of that type */
 	const IMovementSettingsInterface* FindSharedSettings(const UClass* ByType) const { return FindSharedSettings_Mutable(ByType); }
-	template<class T>
-	const T* FindSharedSettings() const { return Cast<const T>(FindSharedSettings(T::StaticClass())); }
+	template<typename SettingsT = IMovementSettingsInterface UE_REQUIRES(std::is_base_of_v<IMovementSettingsInterface, SettingsT>)>
+	const SettingsT* FindSharedSettings() const { return Cast<const SettingsT>(FindSharedSettings(SettingsT::StaticClass())); }
 
 	/** Find mutable settings object by type. Returns null if there is none of that type */
 	IMovementSettingsInterface* FindSharedSettings_Mutable(const UClass* ByType) const;
-	template<class T>
-	T* FindSharedSettings_Mutable() const { return Cast<T>(FindSharedSettings_Mutable(T::StaticClass())); }
+	template<typename SettingsT = IMovementSettingsInterface UE_REQUIRES(std::is_base_of_v<IMovementSettingsInterface, SettingsT>)>
+	SettingsT* FindSharedSettings_Mutable() const { return Cast<SettingsT>(FindSharedSettings_Mutable(SettingsT::StaticClass())); }
 
 	/** Find mutable settings object by type. Returns null if there is none of that type */
 	UFUNCTION(BlueprintPure, Category = Mover,  meta=(DeterminesOutputType="SharedSetting", DisplayName="Find Shared Settings Mutable"))
@@ -385,14 +385,30 @@ public:	// Queries
 	UFUNCTION(BlueprintPure, Category = Mover,  meta=(DeterminesOutputType="SharedSetting", DisplayName="Find Shared Settings"))
 	const UObject* FindSharedSettings_BP(UPARAM(meta = (MustImplement = "MovementSettingsInterface")) TSubclassOf<UObject> SharedSetting) const;
 
-	/** Find movement mode by type. Returns null if there is none of that type */
-	UBaseMovementMode* FindMode_Mutable(const UClass* ByType, bool bRequireExactClass=false) const;
-	template<class T>
-	T* FindMode_Mutable(bool bRequireExactClass=false) const { return Cast<T>(FindMode_Mutable(T::StaticClass(), bRequireExactClass)); }
+	/** Gets the currently active movement mode, provided it is of the given type. Returns nullptr if there is no active mode yet, or if it's of a different type. */
+	template<typename ModeT = UBaseMovementMode UE_REQUIRES(std::is_base_of_v<UBaseMovementMode, ModeT>)>
+	const ModeT* GetActiveMode(bool bRequireExactClass = false) const { return Cast<ModeT>(GetActiveModeInternal(ModeT::StaticClass(), bRequireExactClass)); }
 
+	/** Gets the currently active movement mode, provided it is of the given type. Returns nullptr if there is no active mode yet, or if it's of a different type. */
+	template<typename ModeT = UBaseMovementMode UE_REQUIRES(std::is_base_of_v<UBaseMovementMode, ModeT>)>
+	ModeT* GetActiveMode_Mutable(bool bRequireExactClass = false) const { return Cast<ModeT>(GetActiveModeInternal(ModeT::StaticClass(), bRequireExactClass)); }
+
+	/** Find the first movement mode on this component with the given type, optionally of the given type exactly. Returns null if there is none of that type */
+	template<typename ModeT = UBaseMovementMode UE_REQUIRES(std::is_base_of_v<UBaseMovementMode, ModeT>)>
+	ModeT* FindMode_Mutable(bool bRequireExactClass = false) const { return Cast<ModeT>(FindMode_Mutable(ModeT::StaticClass(), NAME_None, bRequireExactClass)); }
+	UBaseMovementMode* FindMode_Mutable(TSubclassOf<UBaseMovementMode> ModeType, bool bRequireExactClass = false) const;
+
+	/** Find the movement mode on this component the given name and type, optionally of the given type exactly. Returns null if there is no mode by that name, or if it's of a different type. */
+	template<typename ModeT = UBaseMovementMode UE_REQUIRES(std::is_base_of_v<UBaseMovementMode, ModeT>)>
+	ModeT* FindMode_Mutable(FName MovementModeName, bool bRequireExactClass = false) const { return Cast<ModeT>(FindMode_Mutable(ModeT::StaticClass(), MovementModeName, bRequireExactClass)); }
+	UBaseMovementMode* FindMode_Mutable(TSubclassOf<UBaseMovementMode> ModeType, FName ModeName, bool bRequireExactClass = false) const;
+	
 	UFUNCTION(BlueprintPure, Category = Mover,  meta=(DeterminesOutputType="MovementMode"))
 	UBaseMovementMode* FindMovementMode(TSubclassOf<UBaseMovementMode> MovementMode) const;
 
+	UFUNCTION(BlueprintPure, Category = Mover)
+	UBaseMovementMode* FindMovementModeByName(FName MovementModeName) const;
+	
 	/**
 	 * Retrieves an active layered move, by writing to a target instance if it is the matching type. Note: Writing to the struct returned will not modify the active struct.
 	 * @param DidSucceed			Flag indicating whether data was actually written to target struct instance
@@ -406,17 +422,8 @@ public:	// Queries
 	const FLayeredMoveBase* FindActiveLayeredMoveByType(const UScriptStruct* DataStructType) const;
 
 	/** Find a layered move of a specific type in this components active layered moves. If not found, null will be returned. */
-	template <typename T>
-	const T* FindActiveLayeredMoveByType() const
-	{
-		if (const FLayeredMoveBase* FoundData = FindActiveLayeredMoveByType(T::StaticStruct()))
-		{
-			return static_cast<const T*>(FoundData);
-		}
-
-		return nullptr;
-	}
-
+	template <typename MoveT = FLayeredMoveBase UE_REQUIRES(std::is_base_of_v<FLayeredMoveBase, MoveT>)>
+	const MoveT* FindActiveLayeredMoveByType() const { return static_cast<const MoveT*>(FindActiveLayeredMoveByType(MoveT::StaticStruct())); }
 	
 	/**
 	 * Retrieves Movement modifier by writing to a target instance if it is the matching type. Note: Writing to the struct returned will not modify the active struct.
@@ -439,16 +446,8 @@ public:	// Queries
 	const FMovementModifierBase* FindMovementModifierByType(const UScriptStruct* DataStructType) const;
 	
 	/** Find a movement modifier of a specific type in this components movement modifiers. If not found, null will be returned. */
-	template <typename T>
-	const T* FindMovementModifierByType() const
-	{
-		if (const FMovementModifierBase* FoundData = FindMovementModifierByType(T::StaticStruct()))
-		{
-			return static_cast<const T*>(FoundData);
-		}
-
-		return nullptr;
-	}
+	template <typename ModifierT = FMovementModifierBase UE_REQUIRES(std::is_base_of_v<FMovementModifierBase, ModifierT>)>
+	const ModifierT* FindMovementModifierByType() const { return static_cast<const ModifierT*>(FindMovementModifierByType(ModifierT::StaticStruct())); }
 	
 	/**
  	 * Check Mover systems for a gameplay tag.
@@ -514,6 +513,8 @@ protected:
 	/** internal function to perform post-sim scheduling to optionally support simple based movement */
 	void UpdateBasedMovementScheduling(const FMoverTickEndData& SimOutput);
 
+	UBaseMovementMode* GetActiveModeInternal(TSubclassOf<UBaseMovementMode> ModeType, bool bRequireExactClass = false) const;
+
 	TObjectPtr<UPrimitiveComponent> MovementBaseDependency;	// used internally for based movement scheduling management
 	
 	/** internal function to ensure SharedSettings array matches what's needed by the list of Movement Modes */
@@ -547,7 +548,8 @@ protected:
 	FMoverTimeStep CachedLastSimTickTimeStep;	// Saved timestep info from our last simulation tick, used during rollback handling. This will rewind during corrections.
 	FMoverTimeStep CachedNewestSimTickTimeStep;	// Saved timestep info from the newest (farthest-advanced) simulation tick. This will not rewind during corrections.
 
-	TWeakInterfacePtr<IMoverBackendLiaisonInterface> BackendLiaisonComp;
+	UPROPERTY(Transient)
+	TScriptInterface<IMoverBackendLiaisonInterface> BackendLiaisonComp;
 
 	/** Tick function that may be called anytime after this actor's movement step, useful as a way to support based movement on objects that are not */
 	FMoverDynamicBasedMovementTickFunction BasedMovementTickFunction;

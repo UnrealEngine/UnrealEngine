@@ -255,14 +255,28 @@ FString FLayeredMoveGroup::ToSimpleString() const
 	return FString::Printf(TEXT("FLayeredMoveGroup. Active: %i Queued: %i"), ActiveLayeredMoves.Num(), QueuedLayeredMoves.Num());
 }
 
-TArray<TSharedPtr<FLayeredMoveBase>>::TConstIterator FLayeredMoveGroup::GetActiveMovesIterator() const
+const FLayeredMoveBase* FLayeredMoveGroup::FindActiveMove(const UScriptStruct* LayeredMoveStructType) const
 {
-	return ActiveLayeredMoves.CreateConstIterator();
+	for (const TSharedPtr<FLayeredMoveBase>& ActiveMove : ActiveLayeredMoves)
+	{
+		if (ActiveMove && ActiveMove->GetScriptStruct()->IsChildOf(LayeredMoveStructType))
+		{
+			return ActiveMove.Get();
+		}
+	}
+	return nullptr;
 }
 
-TArray<TSharedPtr<FLayeredMoveBase>>::TConstIterator FLayeredMoveGroup::GetQueuedMovesIterator() const
+const FLayeredMoveBase* FLayeredMoveGroup::FindQueuedMove(const UScriptStruct* LayeredMoveStructType) const
 {
-	return QueuedLayeredMoves.CreateConstIterator();
+	for (const TSharedPtr<FLayeredMoveBase>& QueuedMove : QueuedLayeredMoves)
+	{
+		if (QueuedMove && QueuedMove->GetScriptStruct()->IsChildOf(LayeredMoveStructType))
+		{
+			return QueuedMove.Get();
+		}
+	}
+	return nullptr;
 }
 
 void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs)
