@@ -132,6 +132,7 @@ namespace UE::Learning::Action
 		ELU = 0,
 		ReLU = 1,
 		TanH = 2,
+		GELU = 3,
 	};
 
 	struct FSchemaEncodingParameters
