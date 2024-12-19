@@ -166,6 +166,9 @@ private:
 
 	/** A shared pointer to the global instance of the Memory Profiler manager. */
 	static TSharedPtr<FMemoryProfilerManager> Instance;
+
+	/** If the tab is registered in the tab manager. */
+	bool bIsTabRegistered = false;
 };
 
 } // namespace UE::Insights::MemoryProfiler
