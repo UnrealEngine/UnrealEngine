@@ -27,7 +27,7 @@ struct RIGLOGICANIMNEXT_API FAnimNextRigLogicTask : public FAnimNextEvaluationTa
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextRigLogicTask)
 
-	static FAnimNextRigLogicTask Make();
+	static FAnimNextRigLogicTask Make(UE::AnimNext::FRigLogicTrait::FInstanceData* InstanceData);
 
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
@@ -52,4 +52,6 @@ struct RIGLOGICANIMNEXT_API FAnimNextRigLogicTask : public FAnimNextEvaluationTa
 
 	void UpdateBlendShapeCurves(const FCachedIndexedCurve& MorphTargetCurves, const TArrayView<const float> BlendShapeValues, FBlendedCurve& OutputCurves) const;
 	void UpdateAnimMapCurves(const FCachedIndexedCurve& MaskMultiplierCurves, const TArrayView<const float> AnimMapOutputs, FBlendedCurve& OutputCurves) const;
+
+	UE::AnimNext::FRigLogicTrait::FInstanceData* TraitInstanceData = nullptr;
 };

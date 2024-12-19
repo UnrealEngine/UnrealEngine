@@ -11,7 +11,7 @@ class IDNAReader;
 class USkeleton;
 class USkeletalMesh;
 
-struct FDNAIndexMapping
+struct RIGLOGICMODULE_API FDNAIndexMapping
 {
 	template <typename T>
 	struct TArrayWrapper
@@ -40,6 +40,8 @@ struct FDNAIndexMapping
 	TArray<FMeshPoseBoneIndex> JointsMapDNAIndicesToMeshPoseBoneIndices;
 	TArray<FCachedIndexedCurve> MorphTargetCurvesPerLOD;
 	TArray<FCachedIndexedCurve> MaskMultiplierCurvesPerLOD;
+
+	void Init(const IDNAReader* DNAReader, const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh);
 
 	void MapControlCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton);
 	void MapNeuralNetworkMaskCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton);

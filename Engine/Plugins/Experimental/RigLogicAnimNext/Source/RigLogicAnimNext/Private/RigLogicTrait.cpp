@@ -43,7 +43,7 @@ namespace UE::AnimNext
 			// TODO: Only add the task in case we want to actually want to apply facial animation for the current LOD.
 			//if (LODLevel < LODThreshold)
 			{
-				Context.AppendTask(FAnimNextRigLogicTask::Make());
+				Context.AppendTask(FAnimNextRigLogicTask::Make(InstanceData));
 			}
 		}
 	}

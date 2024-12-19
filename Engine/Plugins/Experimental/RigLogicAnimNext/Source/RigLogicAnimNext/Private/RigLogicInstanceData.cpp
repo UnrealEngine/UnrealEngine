@@ -50,10 +50,10 @@ namespace UE::AnimNext
 		if (CachedRigRuntimeContext != SharedRigRuntimeContext)
 		{
 			CachedRigRuntimeContext = SharedRigRuntimeContext;
-			RigInstance = TUniquePtr<FRigInstance>(new FRigInstance(CachedRigRuntimeContext->RigLogic.Get()));
 		}
 
-		CachedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
+		CachedDNAIndexMapping = MakeShared<FDNAIndexMapping>();
+		CachedDNAIndexMapping->Init(DNAAsset->GetBehaviorReader().Get(), Skeleton, SkeletalMesh);
 
 		InitBoneIndexMapping(ReferencePose);
 		InitSparseAndDenseDriverJointMapping(ReferencePose);

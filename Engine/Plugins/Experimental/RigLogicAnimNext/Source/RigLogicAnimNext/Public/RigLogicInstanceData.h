@@ -37,9 +37,6 @@ namespace UE::AnimNext
 		/** Cached pointer to the DNA index mapping which is originally owned by UDNAAsset. */
 		TSharedPtr<FDNAIndexMapping> CachedDNAIndexMapping;
 
-		/** Actually cloned RigLogic instance owned by this class. */
-		TUniquePtr<FRigInstance> RigInstance;
-
 		/** Bone index mapping from a RigLogic joint index to the reference skeleton bone index, one per LOD level. */
 		TArray<TArray<FRigLogicBoneMapping>> RigLogicToSkeletonBoneIndexMappingPerLOD;
 

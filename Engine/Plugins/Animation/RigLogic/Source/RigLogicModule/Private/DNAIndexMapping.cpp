@@ -220,3 +220,14 @@ void FDNAIndexMapping::MapMaskMultipliers(const IDNAReader* DNAReader, const USk
 		}
 	}
 }
+
+void FDNAIndexMapping::Init(const IDNAReader* DNAReader, const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh)
+{
+	SkeletonGuid = Skeleton->GetGuid();
+	MapControlCurves(DNAReader, Skeleton);
+	MapNeuralNetworkMaskCurves(DNAReader, Skeleton);
+	MapJoints(DNAReader, SkeletalMesh);
+	MapDriverJoints(DNAReader, SkeletalMesh);
+	MapMorphTargets(DNAReader, Skeleton, SkeletalMesh);
+	MapMaskMultipliers(DNAReader, Skeleton);
+}
