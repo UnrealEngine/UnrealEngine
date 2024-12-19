@@ -111,5 +111,16 @@ namespace UE::Dataflow
 		* Paste a variable from clipboard and return its name
 		*/
 		static FName PasteVariableFromClipboard(UDataflow* DataflowAsset);
+
+		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+		//
+		// SubGraph API
+		//
+		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+		/**
+		* Add a new subgraph to teh Dataflow Asset and return its name
+		*/
+		static FName AddNewSubGraph(UDataflow* DataflowAsset, FName BaseName);
 	};
 }
