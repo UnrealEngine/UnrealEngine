@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -12,6 +13,7 @@ class SWidget;
 struct FLinearColor;
 struct FSlateBrush;
 struct FSlateIcon;
+template<typename OptionalType> struct TOptional;
 
 namespace UE::TweeningUtilsEditor
 {
@@ -44,8 +46,14 @@ public:
 		);
 	~FTweenToolbarController();
 	
-	/** Extends the toolbar. Safe to call multiple times (although typically you'll call this exactly once). */
-	void AddToToolbar(FToolBarBuilder& ToolbarBuilder) const;
+	/**
+	 * Extends the toolbar. Safe to call multiple times (although typically you'll call this exactly once).
+	 * 
+	 * @param ToolbarBuilder The toolbar to add the widgets to
+	 * @param InOverrideSliderPosition Optional override for the where the slider is visually placed (does not affect functionality). Range [-1,1].
+	 *	Useful e.g. in conjunction with FTweenMouseSlidingController (while pressing U+LMB, give the user a visual association).
+	 */
+	void AddToToolbar(FToolBarBuilder& ToolbarBuilder, TAttribute<TOptional<float>> InOverrideSliderPosition = {}) const;
 
 private:
 

@@ -88,6 +88,9 @@ struct FTweenWidgetArgs
 	TAttribute<FLinearColor> SliderColor;
 	/** Affects how the normalized values are supposed to be interpreted */
 	TAttribute<ETweenScaleMode> ScaleRenderModeAttr;
+	
+	/** If set, an indication where to position the slider. Range [-1,1]. If unset, defaults to 0. Ignored if the user is dragging the slider. */
+	TAttribute<TOptional<float>> OverrideSliderPositionAttr;
 };
 
 /** Gets geometry of the background bar. */

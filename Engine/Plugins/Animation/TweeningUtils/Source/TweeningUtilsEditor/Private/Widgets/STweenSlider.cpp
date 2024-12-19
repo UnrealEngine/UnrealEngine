@@ -2,6 +2,7 @@
 
 #include "Widgets/STweenSlider.h"
 
+#include "Framework/DelayedDrag.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Widgets/SToolTip.h"
@@ -58,11 +59,19 @@ struct FSliderWidgetData
 	TSharedPtr<SToolTip> ToolTip;
 };
 
-/** Converts [0,1] range to [-1,1] range. */
-static float SliderValueToBlendValue(float InSliderValue)
+/** Converts [0,1] to [-1,1] */
+static float AsymmetricToSymmetric(float InValue) { return InValue * 2.0 - 1.0; }
+/** Converts [-1,1] to [0,1] */
+static float SymmetricToAsymmetric(float InValue) { return (InValue + 1) / 2.0; }
+	
+static float GetSliderPosition(const FTweenWidgetArgs& InWidgetArgs, float InFallback)
 {
-	return InSliderValue * 2.0 - 1.0;
+	const bool bHasOverride = InWidgetArgs.OverrideSliderPositionAttr.IsBound() || InWidgetArgs.OverrideSliderPositionAttr.IsSet();
+	const TOptional<float> OverrideValue = bHasOverride
+		? InWidgetArgs.OverrideSliderPositionAttr.Get() : TOptional<float>();
+	return OverrideValue ? SymmetricToAsymmetric(*OverrideValue) : InFallback;
 }
+
 	
 void STweenSlider::Construct(const FArguments& InArgs)
 {
@@ -80,6 +89,7 @@ void STweenSlider::Construct(const FArguments& InArgs)
 	WidgetArgs.SliderIconAttr = InArgs._SliderIcon;
 	WidgetArgs.SliderColor = InArgs._SliderColor;
 	WidgetArgs.ScaleRenderModeAttr = InArgs._ScaleRenderMode;
+	WidgetArgs.OverrideSliderPositionAttr = InArgs._OverrideSliderPosition;
 
 	Pimpl->ToolTip = SNew(SToolTip)
 		.Text(this, &STweenSlider::GetToolTipText)
@@ -228,7 +238,7 @@ void STweenSlider::OnFinishedPointerInput()
 		// When OnFinishedPointerInput is called, we know the final mouse position for the frame.
 		OnSliderChangedDelegate.ExecuteIfBound(
 			// Convert [0,1] range to [-1,1] range.
-			SliderValueToBlendValue(Pimpl->TargetSliderPosition)
+			AsymmetricToSymmetric(Pimpl->TargetSliderPosition)
 			);
 	}
 }
@@ -276,17 +286,21 @@ int32 STweenSlider::OnPaint(
 	TArray<float> NormalizedPositions;
 	FTweenSliderDrawArgs DrawArgs;
 	
-	GetBarGeometry(InAllottedGeometry, WidgetArgs, DrawArgs.BarArea);
-	GetSliderButtonGeometry(Pimpl->AnimatedCurrentSliderPosition, InAllottedGeometry, WidgetArgs, DrawArgs.SliderArea, DrawArgs.IconArea);
-	GetDrawnPointGeometry(
-		InAllottedGeometry, WidgetArgs, HoverState, bIsMouseButtonDown, DrawArgs.Points, DrawArgs.PointTypes, NormalizedPositions
-		);
-	
 	DrawArgs.bDrawButtonPressed = bIsDragging
 		|| (bIsMouseButtonDown && HoverState.bIsSliderHovered)
 		|| (bIsMouseButtonDown && HoverState.HoveredPointIndex);
 	DrawArgs.bIsDragging = bIsDragging;
 	DrawArgs.HoverState = HoverState;
+	
+	const float SliderPosition = DrawArgs.bDrawButtonPressed
+		? Pimpl->AnimatedCurrentSliderPosition : GetSliderPosition(WidgetArgs, Pimpl->AnimatedCurrentSliderPosition);
+	GetBarGeometry(InAllottedGeometry, WidgetArgs, DrawArgs.BarArea);
+	GetSliderButtonGeometry(
+		SliderPosition, InAllottedGeometry, WidgetArgs, DrawArgs.SliderArea, DrawArgs.IconArea
+		);
+	GetDrawnPointGeometry(
+		InAllottedGeometry, WidgetArgs, HoverState, bIsMouseButtonDown, DrawArgs.Points, DrawArgs.PointTypes, NormalizedPositions
+		);
 	
 	if (bIsDragging)
 	{
@@ -336,7 +350,7 @@ void STweenSlider::HandlePickValueOfCurrentlyHoveredPoint(const FGeometry& InGeo
 	if (PointValues.IsValidIndex(HoverIndex))
 	{
 		OnPointValuePickedDelegate.ExecuteIfBound(
-			SliderValueToBlendValue(PointValues[HoverIndex])
+			AsymmetricToSymmetric(PointValues[HoverIndex])
 			);
 	}
 }
@@ -354,7 +368,7 @@ FText STweenSlider::GetToolTipText() const
 		const bool bRoundUpper = 1 - Value < RoundThreshold;
 		const float AdjustedValue = bRoundLower ? 0.0 : bRoundUpper ? 1.0 : Value;
 		
-		return MapSliderValueToBlendValueDelegate.Execute(SliderValueToBlendValue(AdjustedValue));
+		return MapSliderValueToBlendValueDelegate.Execute(AsymmetricToSymmetric(AdjustedValue));
 	};
 	
 	const int32 HoveredIndex = Pimpl->HoverState.HoveredPointIndex.Get(INDEX_NONE);

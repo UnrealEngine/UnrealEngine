@@ -5,6 +5,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+template<typename OptionalType> struct TOptional;
+
 namespace UE::TweeningUtilsEditor
 {
 class FTweenModel;
@@ -23,6 +25,8 @@ public:
 		SLATE_ATTRIBUTE(const FSlateBrush*, SliderIcon)
 		/** The main color. It tints the slider button and the points. */
 		SLATE_ATTRIBUTE(FLinearColor, SliderColor)
+		/** If set, an indication where to position the slider. Range [-1,1]. If unset, defaults to 0. Ignored if the user is dragging the slider. */
+		SLATE_ATTRIBUTE(TOptional<float>, OverrideSliderPosition)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FTweenModel>& InTweenModel);

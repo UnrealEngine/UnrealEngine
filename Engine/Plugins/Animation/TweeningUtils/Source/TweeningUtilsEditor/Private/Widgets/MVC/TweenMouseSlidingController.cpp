@@ -34,8 +34,8 @@ FTweenMouseSlidingController::FTweenMouseSlidingController(
 	, TweenModel(InModel)
 {
 	OnStartSliding().AddSP(TweenModel, &FTweenModel::StartBlendOperation);
-	OnStopSliding().AddSP(TweenModel, &FTweenModel::StopBlendOperation);
-	OnUpdateSliding().AddSP(TweenModel, &FTweenModel::BlendValues);
+	OnStopSliding().AddRaw(this, &FTweenMouseSlidingController::OnSliderEndMove);
+	OnUpdateSliding().AddRaw(this, &FTweenMouseSlidingController::OnSliderMove);
 }
 
 FTweenMouseSlidingController::FTweenMouseSlidingController(const TSharedRef<FTweenModel>& InModel, const TSharedRef<FUICommandList>& InCommandList)
@@ -46,4 +46,16 @@ FTweenMouseSlidingController::FTweenMouseSlidingController(const TSharedRef<FTwe
 		FTweeningUtilsCommands::Get().DragAnimSliderTool
 	)
 {}
+
+void FTweenMouseSlidingController::OnSliderEndMove()
+{
+	CurrentSliderPosition.Reset();
+	TweenModel->StopBlendOperation();
+}
+	
+void FTweenMouseSlidingController::OnSliderMove(float InValue)
+{
+	CurrentSliderPosition = InValue;
+	TweenModel->BlendValues(InValue);
+}
 }

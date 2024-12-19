@@ -3,11 +3,13 @@
 #pragma once
 
 #include "ETweenScaleMode.h"
+#include "Styling/SlateWidgetStyleAsset.h" // Required by SLATE_STYLE_ARGUMENT
 #include "TweeningUtilsStyle.h"
 #include "TweenSliderStyle.h"
-#include "Framework/DelayedDrag.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SLeafWidget.h"
+
+template<typename T> struct TOptional;
 
 namespace UE::TweeningUtilsEditor
 {
@@ -26,9 +28,9 @@ struct FSliderWidgetData;
 class TWEENINGUTILSEDITOR_API STweenSlider : public SLeafWidget
 {
 public:
-
-	DECLARE_DELEGATE_OneParam(FSliderChangedDelegate, float);
-	DECLARE_DELEGATE_RetVal_OneParam(float, FMapSliderValueToBlendValue, float);
+	
+	DECLARE_DELEGATE_OneParam(FSliderChangedDelegate, float /*Value*/); // Value's range is [-1,1].
+	DECLARE_DELEGATE_RetVal_OneParam(float, FMapSliderValueToBlendValue, float /*Value*/); // Value's range is [-1,1].
 
 	SLATE_BEGIN_ARGS(STweenSlider)
 		: _Style(&FTweeningUtilsStyle::Get().GetWidgetStyle<FTweenSliderStyle>("TweenSlider"))
@@ -50,6 +52,9 @@ public:
 		SLATE_ATTRIBUTE(FLinearColor, SliderColor)
 		/** Affects how the scale is rendered. Events keep returning the -1 to 1 mode - you should compute the scale yourself.*/
 		SLATE_ATTRIBUTE(ETweenScaleMode, ScaleRenderMode)
+
+		/** If set, an indication where to position the slider. If unset, defaults to 0. Ignored if the user is dragging the slider. Range [-1,1]. */
+		SLATE_ATTRIBUTE(TOptional<float>, OverrideSliderPosition)
 		
 		/** Invoked when the slider begins being dragged. */
 		SLATE_EVENT(FSimpleDelegate, OnSliderDragStarted)

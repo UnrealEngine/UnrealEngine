@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "MouseSlidingController.h"
 #include "Templates/SharedPointer.h"
 
@@ -39,9 +40,18 @@ public:
 		const TSharedRef<FUICommandList>& InCommandList
 	);
 
+	/** @return The current slider position that is being driven by the mouse. Range [-1,1]. */
+	const TOptional<float>& GetCurrentSliderPosition() const { return CurrentSliderPosition; }
+
 private:
 	
 	/** Does the actual blending. */
-	const TSharedRef<FTweenModel>& TweenModel;
+	const TSharedRef<FTweenModel> TweenModel;
+
+	/** The current slider position that is being driven by the mouse. Range [-1,1]. */
+	TOptional<float> CurrentSliderPosition;
+
+	void OnSliderEndMove();
+	void OnSliderMove(float InValue);
 };
 }

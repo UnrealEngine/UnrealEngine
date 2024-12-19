@@ -54,7 +54,7 @@ FTweenToolbarController::~FTweenToolbarController()
 	CommandList->UnmapAction(FTweeningUtilsCommands::Get().ToggleOvershootMode);
 }
 
-void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder) const
+void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, TAttribute<TOptional<float>> InOverrideSliderPosition) const
 {
 	ToolBarBuilder.SetLabelVisibility(EVisibility::Visible);
 	ToolBarBuilder.AddComboButton(
@@ -70,6 +70,7 @@ void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder) cons
 		SNew(STweenView, TweenModel)
 		.SliderIcon(TAttribute<const FSlateBrush*>::CreateRaw(this, &FTweenToolbarController::GetIconForSlider))
 		.SliderColor(TAttribute<FLinearColor>::CreateRaw(this, &FTweenToolbarController::GetColorForSlider))
+		.OverrideSliderPosition(MoveTemp(InOverrideSliderPosition))
 		);
 	ToolBarBuilder.AddToolBarButton(FTweeningUtilsCommands::Get().ToggleOvershootMode);
 }

@@ -30,6 +30,7 @@ void STweenView::Construct(const FArguments& InArgs, const TSharedRef<FTweenMode
 			SNew(STweenSlider)
 			.SliderIcon(InArgs._SliderIcon)
 			.SliderColor(InArgs._SliderColor)
+			.OverrideSliderPosition(InArgs._OverrideSliderPosition)
 			.ScaleRenderMode(this, &STweenView::GetBarRenderMode)
 			.OnSliderDragStarted(this, &STweenView::OnDragStarted)
 			.OnSliderDragEnded(this, &STweenView::OnDragEnded)

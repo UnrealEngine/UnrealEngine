@@ -60,8 +60,6 @@ private:
 	 * - True: -1.0 to 1.0 maps to -200% to +200%
 	 */
 	ETweenScaleMode ScaleMode = ETweenScaleMode::Normalized;
-	
-	TOptional<float> CurrentBlendValue;
 };
 }
 

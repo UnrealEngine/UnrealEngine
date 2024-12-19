@@ -24,6 +24,7 @@ void FTweenEditorExtension::BindCommands(TSharedRef<FUICommandList> InCommandLis
 
 TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRef<FUICommandList>& InCommandList)
 {
+	using namespace TweeningUtilsEditor;
 	TSharedRef<FExtender> Extender = MakeShared<FExtender>();
 	
 	Extender->AddToolBarExtension("Tangents", EExtensionHook::After, InCommandList, FToolBarExtensionDelegate::CreateLambda(
@@ -32,8 +33,15 @@ TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRe
 			const TSharedPtr<FUICommandList> CommandListPin = WeakCommandList.Pin();
 			if (ensure(CommandListPin) && InitControllers(CommandListPin.ToSharedRef()))
 			{
+				// Visually move the slider widget when the user uses the U+LMB button command to indirectly move the mouse
+				TAttribute<TOptional<float>> OverrideSliderPosition =
+					TAttribute<TOptional<float>>::CreateLambda([this]()
+					{
+						return TweenControllers->MouseSlidingController.GetCurrentSliderPosition();
+					});
+				
 				ToolbarBuilder.BeginSection("Tween");
-				TweenControllers->ToolbarController.AddToToolbar(ToolbarBuilder);
+				TweenControllers->ToolbarController.AddToToolbar(ToolbarBuilder, MoveTemp(OverrideSliderPosition));
 				ToolbarBuilder.EndSection();
 			}
 		}));
