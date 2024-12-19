@@ -95,39 +95,6 @@ export void InitBendingConstraintsIsBuckled(const uniform FVector3f X[],
 	}
 }
 
-export void InitBendingConstraintsIsBuckledHWGather(const uniform FVector3f X[],
-									const uniform FIntVector4 Constraints[],
-									const uniform float RestAngles[],
-									uniform bool IsBuckled[],
-									const uniform float BucklingRatio,
-									const uniform int32 NumConstraints)
-{
-	foreach(i = 0 ... NumConstraints)
-	{
-		const varying FIntVector4 Constraint = VectorLoad(&Constraints[extract(i,0)]);
-
-		const varying int32 Index1 = Constraint.V[0];
-		const varying int32 Index2 = Constraint.V[1];
-		const varying int32 Index3 = Constraint.V[2];
-		const varying int32 Index4 = Constraint.V[3];
-		
-		#pragma ignore warning(perf)
-		const varying FVector3f X1 = X[Index1];
-		#pragma ignore warning(perf)
-		const varying FVector3f X2 = X[Index2];
-		#pragma ignore warning(perf)
-		const varying FVector3f X3 = X[Index3];
-		#pragma ignore warning(perf)
-		const varying FVector3f X4 = X[Index4];
-
-		const varying float RestAngle = RestAngles[i];
-		const varying float BucklingAngle = BucklingRatio * (FLOAT_PI - abs(RestAngle));
-
-		const varying float Angle = CalcAngle(X1, X2, X3, X4);
-		IsBuckled[i] = FLOAT_PI - abs(Angle) < BucklingAngle;
-	}
-}
-
 export void InitBendingConstraintsIsBuckledWithMaps(const uniform FVector3f X[],
 									const uniform FIntVector4 Constraints[],
 									const uniform float RestAngles[],
@@ -150,43 +117,6 @@ export void InitBendingConstraintsIsBuckledWithMaps(const uniform FVector3f X[],
 		const varying FVector3f X2 = VectorGather(&X[Index2]);
 		const varying FVector3f X3 = VectorGather(&X[Index3]);
 		const varying FVector3f X4 = VectorGather(&X[Index4]);
-		
-		#pragma ignore warning(perf)
-		const varying float BucklingRatio = BucklingRatioTable[BucklingRatioIndex];
-		const varying float RestAngle = RestAngles[i];
-		const varying float BucklingAngle = BucklingRatio * (FLOAT_PI - abs(RestAngle));
-
-		const varying float Angle = CalcAngle(X1, X2, X3, X4);
-		IsBuckled[i] = FLOAT_PI - abs(Angle) < BucklingAngle;
-	}
-}
-
-export void InitBendingConstraintsIsBuckledWithMapsHWGather(const uniform FVector3f X[],
-									const uniform FIntVector4 Constraints[],
-									const uniform float RestAngles[],
-									uniform bool IsBuckled[],
-									const uniform uint8 BucklingRatioIndices[],
-									const uniform float BucklingRatioTable[],
-									const uniform int32 NumConstraints)
-{
-	foreach(i = 0 ... NumConstraints)
-	{
-		const varying FIntVector4 Constraint = VectorLoad(&Constraints[extract(i,0)]);
-
-		const varying int32 Index1 = Constraint.V[0];
-		const varying int32 Index2 = Constraint.V[1];
-		const varying int32 Index3 = Constraint.V[2];
-		const varying int32 Index4 = Constraint.V[3];
-		const varying int8 BucklingRatioIndex = BucklingRatioIndices[i];
-		
-		#pragma ignore warning(perf)
-		const varying FVector3f X1 = X[Index1];
-		#pragma ignore warning(perf)
-		const varying FVector3f X2 = X[Index2];
-		#pragma ignore warning(perf)
-		const varying FVector3f X3 = X[Index3];
-		#pragma ignore warning(perf)
-		const varying FVector3f X4 = X[Index4];
 		
 		#pragma ignore warning(perf)
 		const varying float BucklingRatio = BucklingRatioTable[BucklingRatioIndex];
@@ -261,73 +191,6 @@ export void ApplyBendingConstraints(uniform FVector4f PandInvM[],
 	}
 }
 
-export void ApplyBendingConstraintsHWGather(uniform FVector4f PandInvM[],
-									const uniform FIntVector4 Constraints[],
-									const uniform float RestAngles[],
-									const uniform bool IsBuckled[],
-									const uniform float Stiffness,
-									const uniform float BucklingStiffness,
-									const uniform int32 NumConstraints)
-{
-
-	foreach(i = 0 ... NumConstraints)
-	{
-		const varying FIntVector4 Constraint = VectorLoad(&Constraints[extract(i,0)]);
-
-		const varying int32 i1 = Constraint.V[0];
-		const varying int32 i2 = Constraint.V[1];
-		const varying int32 i3 = Constraint.V[2];
-		const varying int32 i4 = Constraint.V[3];
-		
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM2 = PandInvM[i2];
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM3 = PandInvM[i3];
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM1 = PandInvM[i1];
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM4 = PandInvM[i4];
-
-		varying FVector3f P1, P2, P3, P4;
-		varying float M1, M2, M3, M4;
-
-		UnzipPandInvM(PandInvM1, P1, M1);
-		UnzipPandInvM(PandInvM2, P2, M2);
-		UnzipPandInvM(PandInvM3, P3, M3);
-		UnzipPandInvM(PandInvM4, P4, M4);
-
-
-		varying FVector3f Grad1, Grad2, Grad3, Grad4;
-		const varying float Angle = CalcGradientsAndAngle(P1, P2, P3, P4, Grad1, Grad2, Grad3, Grad4);
-
-		const varying float Denom = M1 * VectorSizeSquared(Grad1) + M2 * VectorSizeSquared(Grad2) + M3 * VectorSizeSquared(Grad3) + M4 * VectorSizeSquared(Grad4);
-		
-		const varying float RestAngle = RestAngles[i];
-		const varying float StiffnessValue = select(IsBuckled[i], BucklingStiffness, Stiffness);
-
-		const varying float Delta = clamp(StiffnessValue * (Angle - RestAngle), -SingleStepAngleLimit, SingleStepAngleLimit);
-
-		const varying float S = SafeDivide(Delta, Denom);
-
-		if (M1 > 0)
-		{
-			VectorScatter(&PandInvM[i1], SetVector4(P1 - S * M1 * Grad1, M1));
-		}
-		if (M2 > 0)
-		{
-			VectorScatter(&PandInvM[i2], SetVector4(P2 - S * M2 * Grad2, M2));
-		}
-		if (M3 > 0)
-		{
-			VectorScatter(&PandInvM[i3], SetVector4(P3 - S * M3 * Grad3, M3));
-		}
-		if (M4 > 0)
-		{
-			VectorScatter(&PandInvM[i4], SetVector4(P4 - S * M4 * Grad4, M4));
-		}
-	}
-}
-
 export void ApplyBendingConstraintsWithMaps(uniform FVector4f PandInvM[],
 											const uniform FIntVector4 Constraints[],
 											const uniform float RestAngles[],
@@ -356,84 +219,6 @@ export void ApplyBendingConstraintsWithMaps(uniform FVector4f PandInvM[],
 		const varying FVector4f PandInvM3 = VectorGather(&PandInvM[i3]);
 		const varying FVector4f PandInvM1 = VectorGather(&PandInvM[i1]);
 		const varying FVector4f PandInvM4 = VectorGather(&PandInvM[i4]);
-
-		varying FVector3f P1, P2, P3, P4;
-		varying float M1, M2, M3, M4;
-
-		UnzipPandInvM(PandInvM1, P1, M1);
-		UnzipPandInvM(PandInvM2, P2, M2);
-		UnzipPandInvM(PandInvM3, P3, M3);
-		UnzipPandInvM(PandInvM4, P4, M4);
-
-
-		varying FVector3f Grad1, Grad2, Grad3, Grad4;
-		const varying float Angle = CalcGradientsAndAngle(P1, P2, P3, P4, Grad1, Grad2, Grad3, Grad4);
-
-		const varying float Denom = M1 * VectorSizeSquared(Grad1) + M2 * VectorSizeSquared(Grad2) + M3 * VectorSizeSquared(Grad3) + M4 * VectorSizeSquared(Grad4);
-		
-		#pragma ignore warning(perf)
-		const varying float Stiffness = StiffnessTable[StiffnessIndex];
-		#pragma ignore warning(perf)
-		const varying float BucklingStiffness = BucklingStiffnessTable[BucklingStiffnessIndex];
-
-		const varying float RestAngle = RestAngles[i];
-		const varying float StiffnessValue = select(IsBuckled[i], BucklingStiffness, Stiffness);
-
-		const varying float Delta = clamp(StiffnessValue * (Angle - RestAngle), -SingleStepAngleLimit, SingleStepAngleLimit);
-
-		const varying float S = SafeDivide(Delta, Denom);
-
-		if (M1 > 0)
-		{
-			VectorScatter(&PandInvM[i1], SetVector4(P1 - S * M1 * Grad1, M1));
-		}
-		if (M2 > 0)
-		{
-			VectorScatter(&PandInvM[i2], SetVector4(P2 - S * M2 * Grad2, M2));
-		}
-		if (M3 > 0)
-		{
-			VectorScatter(&PandInvM[i3], SetVector4(P3 - S * M3 * Grad3, M3));
-		}
-		if (M4 > 0)
-		{
-			VectorScatter(&PandInvM[i4], SetVector4(P4 - S * M4 * Grad4, M4));
-		}
-	}
-}
-
-export void ApplyBendingConstraintsWithMapsHWGather(uniform FVector4f PandInvM[],
-											const uniform FIntVector4 Constraints[],
-											const uniform float RestAngles[],
-											const uniform bool IsBuckled[],
-											const uniform bool StiffnessHasMap,
-											const uniform uint8 StiffnessIndices[],
-											const uniform float StiffnessTable[],
-											const uniform bool BucklingStiffnessHasMap,
-											const uniform uint8 BucklingStiffnessIndices[],
-											const uniform float BucklingStiffnessTable[],
-											const uniform int32 NumConstraints)
-{
-
-	foreach(i = 0 ... NumConstraints)
-	{
-		const varying FIntVector4 Constraint = VectorLoad(&Constraints[extract(i,0)]);
-
-		const varying int32 i1 = Constraint.V[0];
-		const varying int32 i2 = Constraint.V[1];
-		const varying int32 i3 = Constraint.V[2];
-		const varying int32 i4 = Constraint.V[3];
-		const varying int8 StiffnessIndex = StiffnessHasMap ? StiffnessIndices[i] : 0;
-		const varying int8 BucklingStiffnessIndex = BucklingStiffnessHasMap ? BucklingStiffnessIndices[i] : 0;		
-		
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM2 = PandInvM[i2];
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM3 = PandInvM[i3];
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM1 = PandInvM[i1];
-		#pragma ignore warning(perf)
-		const varying FVector4f PandInvM4 = PandInvM[i4];
 
 		varying FVector3f P1, P2, P3, P4;
 		varying float M1, M2, M3, M4;

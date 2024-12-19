@@ -26,31 +26,6 @@ export void GetFaceNormals(uniform FVector3f Normals[],
 	}
 }
 
-export void GetFaceNormalsHWGather(uniform FVector3f Normals[],
-							const uniform FVector3f Points[],
-							const uniform FIntVector Elements[],
-							const uniform int32 NumElements)
-{
-	foreach(i = 0 ... NumElements)
-	{
-		const varying FIntVector Tri = VectorLoad(&Elements[extract(i, 0)]);
-		
-		#pragma ignore warning(perf)
-		const varying FVector3f p0 = Points[Tri.V[0]];
-		#pragma ignore warning(perf)
-		const varying FVector3f p1 = Points[Tri.V[1]];
-		#pragma ignore warning(perf)
-		const varying FVector3f p2 = Points[Tri.V[2]];
-
-		const varying FVector3f p10 = p1 - p0;
-		const varying FVector3f p20 = p2 - p0;
-		const varying FVector3f Cross = VectorCross(p20, p10);
-		const varying FVector3f CrossNormalized = VectorGetSafeNormal(Cross);
-
-		VectorStore(&Normals[extract(i, 0)], CrossNormalized);
-	}
-}
-
 struct TArrayInt
 {
 	int32 *Data;

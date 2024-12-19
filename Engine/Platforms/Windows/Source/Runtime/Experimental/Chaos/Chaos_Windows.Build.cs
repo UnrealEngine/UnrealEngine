@@ -9,7 +9,8 @@ namespace UnrealBuildTool.Rules
     {
         public Chaos_Windows(ReadOnlyTargetRules Target) : base(Target)
         {
-			PublicDefinitions.Add("USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING=0");
+			// Disabling the optimized VectorGather call because it is causing crashes on PC.
+			PublicDefinitions.Add("USE_ISPC_OPTIMIZED_VECTORGATHER=0");
 		}
     }
 }

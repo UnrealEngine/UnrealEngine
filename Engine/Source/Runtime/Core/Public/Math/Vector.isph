@@ -12,6 +12,11 @@
 #define EXPLICIT_VECTOR2 0
 #endif
 
+// Opt-out of VectorGather optimization
+#ifndef USE_ISPC_OPTIMIZED_VECTORGATHER
+#define USE_ISPC_OPTIMIZED_VECTORGATHER 1
+#endif
+
 struct FVector2f
 {
 #if EXPLICIT_VECTOR2 == 0
@@ -606,6 +611,7 @@ inline varying FVector3f VectorGather(const uniform FVector3f *varying SrcPtr)
 {
 	varying FVector3f Result;
 
+#if USE_ISPC_OPTIMIZED_VECTORGATHER
 	if (((1 << TARGET_WIDTH) - 1 ^ lanemask()) == 0)
 	{
 #if TARGET_WIDTH == 4
@@ -616,6 +622,7 @@ inline varying FVector3f VectorGather(const uniform FVector3f *varying SrcPtr)
 #endif
 	}
 	else
+#endif
 	{
 		#pragma ignore warning(perf)
 		Result = *SrcPtr;
@@ -671,7 +678,8 @@ inline void VectorScatter(uniform FVector3f *varying DstPtr, const varying FVect
 inline varying FVector4d VectorGather(const uniform FVector4d *varying SrcPtr)
 {
 	varying FVector4d Result;
-
+	
+#if USE_ISPC_OPTIMIZED_VECTORGATHER
 	if(((1<<TARGET_WIDTH)-1 ^ lanemask()) == 0)
 	{
 #if TARGET_WIDTH == 4
@@ -682,6 +690,7 @@ inline varying FVector4d VectorGather(const uniform FVector4d *varying SrcPtr)
 #endif
 	}
 	else
+#endif
 	{
 		#pragma ignore warning(perf)
 		Result = *SrcPtr;
@@ -693,7 +702,8 @@ inline varying FVector4d VectorGather(const uniform FVector4d *varying SrcPtr)
 inline varying FVector4f VectorGather(const uniform FVector4f *varying SrcPtr)
 {
 	varying FVector4f Result;
-
+	
+#if USE_ISPC_OPTIMIZED_VECTORGATHER
 	if(((1<<TARGET_WIDTH)-1 ^ lanemask()) == 0)
 	{
 #if TARGET_WIDTH == 4
@@ -704,6 +714,7 @@ inline varying FVector4f VectorGather(const uniform FVector4f *varying SrcPtr)
 #endif
 	}
 	else
+#endif
 	{
 		#pragma ignore warning(perf)
 		Result = *SrcPtr;
@@ -759,7 +770,8 @@ inline void VectorScatter(uniform FVector4f *varying DstPtr, const varying FVect
 inline varying FIntVector VectorGather(const uniform FIntVector *varying SrcPtr)
 {
 	varying FIntVector Result;
-
+	
+#if USE_ISPC_OPTIMIZED_VECTORGATHER
 	if (((1 << TARGET_WIDTH) - 1 ^ lanemask()) == 0)
 	{
 #if TARGET_WIDTH == 4
@@ -770,6 +782,7 @@ inline varying FIntVector VectorGather(const uniform FIntVector *varying SrcPtr)
 #endif
 	}
 	else
+#endif
 	{
 		#pragma ignore warning(perf)
 		Result = *SrcPtr;
