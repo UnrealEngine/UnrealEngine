@@ -96,8 +96,6 @@ struct FNativeFrame
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
-
-	COREUOBJECT_API bool HasStarted() const;
 };
 
 // One must have a FContext to talk to Verse VM objects on some thread. Each thread should only have one
@@ -520,8 +518,6 @@ private:
 	COREUOBJECT_API void AcknowledgeHandshakeRequestWhileHoldingLock();
 
 	COREUOBJECT_API void ClearManualStackScanRequestWhileHoldingLock();
-
-	COREUOBJECT_API FNativeFrame MakeNewNativeFrame(EEnterVMMode Mode);
 
 	template <typename Function>
 	static void AttachedOrDetachedDebuggerOrProfilerImpl(Function F);

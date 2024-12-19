@@ -805,35 +805,6 @@ void FContextImpl::AttachedSamplingProfiler()
 	});
 }
 
-FNativeFrame FContextImpl::MakeNewNativeFrame(EEnterVMMode Mode)
-{
-	extern FOpErr StopInterpreterSentry;
-	FAllocationContext Context(this, EIsInHandshake::No);
-
-	// This FailureContext doesn't care about `IncomingEffectToken` here, since we bail out if we fail.
-	VFailureContext* FailureContext;
-	VTask* Task;
-	if (_NativeFrame)
-	{
-		Task = _NativeFrame->Task;
-		FailureContext = Mode == EEnterVMMode::NewTransaction ? &VFailureContext::New(Context, Task, _NativeFrame->FailureContext, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry) : _NativeFrame->FailureContext;
-	}
-	else
-	{
-		// We're at top level - create a new outer task/failure
-		Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-		FailureContext = &VFailureContext::New(Context, Task, nullptr, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
-	}
-
-	return {
-		.FailureContext = FailureContext,
-		.Task = Task,
-		.Callee = nullptr,
-		.CallerPC = nullptr,
-		.CallerFrame = nullptr,
-		.PreviousNativeFrame = _NativeFrame};
-}
-
 void FNativeFrame::Start(FRunningContext Context) const
 {
 	FailureContext->Transaction.Start(Context);
@@ -845,11 +816,6 @@ void FNativeFrame::CommitIfNoAbort(FRunningContext Context) const
 	{
 		FailureContext->Transaction.Commit(Context);
 	}
-}
-
-bool FNativeFrame::HasStarted() const
-{
-	return FailureContext->Transaction.bHasStarted;
 }
 
 void FContextImpl::StartComputationWatchdog()

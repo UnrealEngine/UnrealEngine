@@ -193,7 +193,7 @@ namespace Verse
  */
 
 // This is used as a special PC to get the interpreter to break out of its loop.
-FOpErr StopInterpreterSentry;
+COREUOBJECT_API FOpErr StopInterpreterSentry;
 // This is used as a special PC to get the interpreter to throw a runtime error from the watchdog.
 FOpErr ThrowRuntimeErrorSentry;
 

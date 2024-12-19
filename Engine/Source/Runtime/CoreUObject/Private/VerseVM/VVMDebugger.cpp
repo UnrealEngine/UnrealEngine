@@ -33,7 +33,7 @@ void Verse::SetDebugger(FDebugger* Arg)
 
 namespace Verse
 {
-extern FOpErr StopInterpreterSentry;
+COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
 namespace
 {

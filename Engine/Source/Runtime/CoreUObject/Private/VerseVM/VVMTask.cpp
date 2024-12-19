@@ -2,12 +2,12 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMTask.h"
-#include "VVMFailureContext.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/VVMBytecodeEmitter.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFrame.h"
 
 namespace Verse
@@ -305,7 +305,7 @@ void VTask::InitializeGlobals(FAllocationContext Context)
 
 VTask::FCallerSpec VTask::MakeFrameForSpawn(FAllocationContext Context)
 {
-	extern FOpErr StopInterpreterSentry;
+	COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 
 	VFrame& EndTaskFrame = VFrame::New(Context, &StopInterpreterSentry, nullptr, nullptr, *EndTaskHelper.Procedure);
 	return {
