@@ -21,8 +21,16 @@ struct OPENCOLORIO_API FOpenColorIOColorSpace
 	GENERATED_BODY()
 
 public:
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Default constructor. */
-	FOpenColorIOColorSpace();
+	FOpenColorIOColorSpace() = default;
+	~FOpenColorIOColorSpace() = default;
+	FOpenColorIOColorSpace(const FOpenColorIOColorSpace&) = default;
+	FOpenColorIOColorSpace(FOpenColorIOColorSpace&&) = default;
+	FOpenColorIOColorSpace& operator=(const FOpenColorIOColorSpace&) = default;
+	FOpenColorIOColorSpace& operator=(FOpenColorIOColorSpace&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Create and initialize a new instance.
@@ -34,8 +42,11 @@ public:
 	FString ColorSpaceName;
 
 	/** The index of the ColorSpace in the config */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=ColorSpace)
-	int32 ColorSpaceIndex;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "ColorSpaceIndex has been deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "ColorSpaceIndex has been deprecated."))
+	int32 ColorSpaceIndex_DEPRECATED = INDEX_NONE;
+#endif
 
 	/** 
 	 * The family of this ColorSpace as specified in the configuration file. 
@@ -48,7 +59,7 @@ public:
 	static const TCHAR* FamilyDelimiter;
 
 public:
-	bool operator==(const FOpenColorIOColorSpace& Other) const { return Other.ColorSpaceIndex == ColorSpaceIndex && Other.ColorSpaceName == ColorSpaceName; }
+	bool operator==(const FOpenColorIOColorSpace& Other) const { return Other.ColorSpaceName == ColorSpaceName; }
 	bool operator!=(const FOpenColorIOColorSpace& Other) const { return !operator==(Other); }
 
 	/**

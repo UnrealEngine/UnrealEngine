@@ -199,7 +199,6 @@ void FOpenColorIOColorSpaceCustomization::PopulateSubMenu(FMenuBuilder& InMenuBu
 		for (int32 i = 0; i < ConfigWrapper->GetNumColorSpaces(); ++i)
 		{
 			FOpenColorIOColorSpace ColorSpace;
-			ColorSpace.ColorSpaceIndex = i;
 			ColorSpace.ColorSpaceName = ConfigWrapper->GetColorSpaceName(i);
 			ColorSpace.FamilyName = ConfigWrapper->GetColorSpaceFamilyName(*ColorSpace.ColorSpaceName);
 
@@ -265,7 +264,6 @@ TSharedRef<SWidget> FOpenColorIOColorSpaceCustomization::HandleSourceComboButton
 			for (int32 i = 0; i < ColorSpaceCount; ++i)
 			{
 				FOpenColorIOColorSpace ColorSpace;
-				ColorSpace.ColorSpaceIndex = i;
 				ColorSpace.ColorSpaceName = ConfigWrapper->GetColorSpaceName(i);
 				ColorSpace.FamilyName = ConfigWrapper->GetColorSpaceFamilyName(*ColorSpace.ColorSpaceName);
 

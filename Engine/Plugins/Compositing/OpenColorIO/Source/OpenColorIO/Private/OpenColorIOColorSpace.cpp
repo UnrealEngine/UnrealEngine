@@ -14,13 +14,8 @@
 
 const TCHAR* FOpenColorIOColorSpace::FamilyDelimiter = TEXT("/");
 
-FOpenColorIOColorSpace::FOpenColorIOColorSpace()
-	: ColorSpaceIndex(INDEX_NONE)
-{ }
-
 FOpenColorIOColorSpace::FOpenColorIOColorSpace(const FString& InColorSpaceName, int32 InColorSpaceIndex, const FString& InFamilyName)
 	: ColorSpaceName(InColorSpaceName)
-	, ColorSpaceIndex(InColorSpaceIndex)
 	, FamilyName(InFamilyName)
 { }
 
@@ -35,12 +30,11 @@ FString FOpenColorIOColorSpace::ToString() const
 
 bool FOpenColorIOColorSpace::IsValid() const
 {
-	return ColorSpaceIndex != INDEX_NONE && !ColorSpaceName.IsEmpty();
+	return !ColorSpaceName.IsEmpty();
 }
 
 void FOpenColorIOColorSpace::Reset()
 {
-	ColorSpaceIndex = INDEX_NONE;
 	ColorSpaceName.Reset();
 	FamilyName.Reset();
 }

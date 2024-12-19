@@ -211,7 +211,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 			// This will make sure that all colorspaces are up to date in case an index, family or name is changed.
 			for (const FOpenColorIOColorSpace& ExistingColorSpace : ColorSpacesToBeReloaded)
 			{
-				int ColorSpaceIndex = Config->GetColorSpaceIndex(*ExistingColorSpace.ColorSpaceName);
+				int32 ColorSpaceIndex = Config->GetColorSpaceIndex(*ExistingColorSpace.ColorSpaceName);
 				if (ColorSpaceIndex < 0)
 				{
 					// Name not found, therefore we don't need to re-add this colorspace.
@@ -220,7 +220,6 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 				}
 
 				FOpenColorIOColorSpace ColorSpace;
-				ColorSpace.ColorSpaceIndex = ColorSpaceIndex;
 				ColorSpace.ColorSpaceName = ExistingColorSpace.ColorSpaceName;
 				ColorSpace.FamilyName = Config->GetColorSpaceFamilyName(*ExistingColorSpace.ColorSpaceName);
 				DesiredColorSpaces.Add(ColorSpace);
