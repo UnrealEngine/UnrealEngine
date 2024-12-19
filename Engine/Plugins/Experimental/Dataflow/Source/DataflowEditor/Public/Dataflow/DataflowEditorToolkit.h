@@ -13,12 +13,15 @@
 #include "Dataflow/DataflowConstructionViewport.h"
 #include "Dataflow/DataflowSimulationViewport.h"
 
+class FDocumentTracker;
 class FEditorViewportTabContent;
 class IDetailsView;
 class FTabManager;
+class FTabInfo;
 class IStructureDetailsView;
 class IToolkitHost;
 class UDataflow;
+class UDataflowSubGraph;
 class USkeletalMesh;
 class SDataflowGraphEditor;
 class FDataflowConstructionScene;
@@ -82,6 +85,10 @@ public:
 		return TEXT("FDataflowEditorToolkit");
 	}
 	// End of FSerializableObject interface
+
+	void OpenSubGraphTab(FName SubGraphName);
+	void SetSubGraphTabActiveState(TSharedPtr<SDataflowGraphEditor> SubGraphEditor, bool bActive);
+
 protected:
 
 	UDataflowEditor* DataflowEditor = nullptr;
@@ -106,6 +113,7 @@ private:
 	
 	// Spawning of all the additional tabs (viewport,details ones are coming from the base asset toolkit)
 	TSharedRef<SDockTab> SpawnTab_GraphCanvas(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_SubGraphTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_NodeDetails(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_SkeletonView(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_SelectionView(const FSpawnTabArgs& Args);
@@ -142,6 +150,7 @@ private:
 
 	// List of all the tab names ids that will be used to identify the editor widgets
 	static const FName GraphCanvasTabId;
+	static const FName SubGraphCanvasTabId;
 	static const FName NodeDetailsTabId;
 	static const FName SkeletonViewTabId;
 	static const FName SelectionViewTabId_1;
@@ -183,11 +192,12 @@ private:
 	TSharedRef<class IDetailCustomization> CustomizeAssetViewer() const;
 
 	// Utility factory functions to build the widgets
-	TSharedRef<SDataflowGraphEditor> CreateGraphEditorWidget(UDataflow* ObjectToEdit, TSharedPtr<IStructureDetailsView> PropertiesEditor);
+	TSharedRef<SDataflowGraphEditor> CreateGraphEditorWidget(UEdGraph* GraphToEdit, TSharedPtr<IStructureDetailsView> PropertiesEditor);
     TSharedPtr<IDetailsView> CreateAssetDetailsEditorWidget(const TArray<UObject*>& ObjectsToEdit);
 	TSharedPtr<SWidget> CreateSimulationVisualizationWidget();
     TSharedPtr<IStructureDetailsView> CreateNodeDetailsEditorWidget(UObject* ObjectToEdit);
 	TSharedPtr<SDataflowMembersWidget> CreateDataflowMembersWidget();
+	TSharedRef<SGraphEditor> CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph);
 
 	/** Create the simulation viewport client */
 	void CreateSimulationViewportClient();
@@ -245,4 +255,9 @@ private:
 
 	/** Delegate for updating the cached value of p.Dataflow.EnableGraphEval */
 	FDelegateHandle GraphEvalCVarChangedDelegateHandle;
+
+	TWeakPtr<SDataflowGraphEditor> ActiveSubGraphEditorWeakPtr;
+
+	/** Document tracker for dynamic tabs ( like subgraphs ) */
+	TSharedPtr<FDocumentTracker> DocumentManager;
 };

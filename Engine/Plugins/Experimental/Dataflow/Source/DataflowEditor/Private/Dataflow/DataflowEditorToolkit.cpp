@@ -23,6 +23,7 @@
 #include "Dataflow/DataflowEditorModule.h"
 #include "Dataflow/DataflowEditorModeUILayer.h"
 #include "Dataflow/DataflowEditorUtil.h"
+#include "Dataflow/DataflowEditorSubGraphTabSummoner.h"
 #include "Dataflow/DataflowConstructionViewport.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowGraphEditor.h"
@@ -63,6 +64,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "GeometryCache.h"
 #include "ToolMenus.h"
+#include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditorToolkit"
 
@@ -73,6 +75,7 @@ FAutoConsoleVariableRef CVARDataflowEnableSkeletonView(TEXT("p.Dataflow.Editor.E
 	TEXT("Deprecated Tool! Allows the Dataflow editor to create a skeleton view that reflects the hierarchy and selection state of the construction viewport.[def:false]"));
 
 const FName FDataflowEditorToolkit::GraphCanvasTabId(TEXT("DataflowEditor_GraphCanvas"));
+const FName FDataflowEditorToolkit::SubGraphCanvasTabId(TEXT("DataflowEditor_SubGraphTab"));
 const FName FDataflowEditorToolkit::NodeDetailsTabId(TEXT("DataflowEditor_NodeDetails"));
 const FName FDataflowEditorToolkit::PreviewSceneTabId(TEXT("DataflowEditor_PreviewScene"));
 const FName FDataflowEditorToolkit::SkeletonViewTabId(TEXT("DataflowEditor_SkeletonView"));
@@ -152,6 +155,7 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.1f)	// Relative height of (Dataflow Graph Editor, Outliner) vs (Tools Panel, Construction Viewport, Preview Viewport)
 						->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
+						->AddTab(SubGraphCanvasTabId, ETabState::OpenedTab)
 						->SetExtensionId("MembersWidgetArea")
 						->SetHideTabWell(false)
 						->SetForegroundTab(MembersWidgetTabId)
@@ -161,6 +165,7 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)	// Relative height of (Dataflow Graph Editor, Outliner) vs (Tools Panel, Construction Viewport, Preview Viewport)
 						->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
+						->AddTab(SubGraphCanvasTabId, ETabState::OpenedTab)
 						->SetExtensionId("GraphEditorArea")
 						->SetHideTabWell(false)
 						->SetForegroundTab(GraphCanvasTabId)
@@ -239,6 +244,7 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)	// Relative height of (Dataflow Graph Editor, Outliner) vs (Tools Panel, Construction Viewport, Preview Viewport)
 						->AddTab(GraphCanvasTabId, ETabState::OpenedTab)
+						->AddTab(SubGraphCanvasTabId, ETabState::OpenedTab)
 						->SetExtensionId("GraphEditorArea")
 						->SetHideTabWell(false)
 						->SetForegroundTab(GraphCanvasTabId)
@@ -314,7 +320,6 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 			bDataflowEnableGraphEval = Var->GetBool();
 		});
 	}
-
 }
 
 FDataflowEditorToolkit::~FDataflowEditorToolkit()
@@ -1204,9 +1209,9 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 	}
 }
 
-TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget(UDataflow* DataflowToEdit, TSharedPtr<IStructureDetailsView> InNodeDetailsEditor)
+TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget(UEdGraph* GraphToEdit, TSharedPtr<IStructureDetailsView> InNodeDetailsEditor)
 {
-	ensure(DataflowToEdit);
+	ensure(GraphToEdit);
 	using namespace UE::Dataflow;
 
 	const FDataflowEditorCommands::FGraphEvaluationCallback Evaluate =
@@ -1234,8 +1239,11 @@ TSharedRef<SDataflowGraphEditor> FDataflowEditorToolkit::CreateGraphEditorWidget
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FDataflowEditorToolkit::OnNodeTitleCommitted);
 	InEvents.OnNodeSingleClicked = SGraphEditor::FOnNodeSingleClicked::CreateSP(this, &FDataflowEditorToolkit::OnNodeSingleClicked);
 
-	TSharedRef<SDataflowGraphEditor> NewGraphEditor = SNew(SDataflowGraphEditor, DataflowToEdit)
-		.GraphToEdit(DataflowToEdit)
+	UDataflow* DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(GraphToEdit);
+	check(DataflowAsset);
+
+	TSharedRef<SDataflowGraphEditor> NewGraphEditor = SNew(SDataflowGraphEditor, DataflowAsset)
+		.GraphToEdit(GraphToEdit)
 		.GraphEvents(InEvents)
 		.DetailsView(InNodeDetailsEditor)
 		.EvaluateGraph(Evaluate)
@@ -1356,6 +1364,27 @@ TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_GraphCanvas(const FSpawnTa
 		.Label(LOCTEXT("DataflowEditor_Dataflow_TabTitle", "Dataflow Graph"))
 		[
 			GraphEditor.ToSharedRef()
+		];
+
+	return SpawnedTab;
+}
+
+TSharedRef<SDockTab> FDataflowEditorToolkit::SpawnTab_SubGraphTab(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == SubGraphCanvasTabId);
+
+	TSharedPtr<SWidget> SubgraphEditor = SNullWidget::NullWidget;
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
+		{
+			SubgraphEditor = CreateGraphEditorWidget(DataflowAsset, NodeDetailsEditor);
+		}
+	}
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+		.Label(LOCTEXT("DataflowEditor_Subgraph_TabTitle", "Dataflow Graph"))
+		[
+			SubgraphEditor.ToSharedRef()
 		];
 
 	return SpawnedTab;
@@ -1621,6 +1650,12 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 		.SetGroup(EditorMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"));
 
+	InTabManager->RegisterTabSpawner(SubGraphCanvasTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_SubGraphTab))
+		.SetDisplayName(LOCTEXT("SubgraphTab", "Dataflow Subgraph"))
+		.SetGroup(EditorMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"))
+		.SetMenuType(ETabSpawnerMenuType::Hidden); // hide it from menus as those tabs can only be open by the toolkit itself 
+
 	InTabManager->RegisterTabSpawner(NodeDetailsTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_NodeDetails))
 		.SetDisplayName(LOCTEXT("NodeDetailsTab", "Node Details"))
 		.SetGroup(EditorMenuCategory.ToSharedRef())
@@ -1681,6 +1716,19 @@ void FDataflowEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& 
 	InTabManager->RegisterTabSpawner(MembersWidgetTabId, FOnSpawnTab::CreateSP(this, &FDataflowEditorToolkit::SpawnTab_MembersWidget))
 		.SetDisplayName(LOCTEXT("MembersWidgetTabDisplayName", "Dataflow Members"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef());
+
+
+	// Create a document manager to be able to spawn subgraph tabs
+	DocumentManager = MakeShareable(new FDocumentTracker(SubGraphCanvasTabId));
+	DocumentManager->Initialize(SharedThis(this));
+	DocumentManager->SetTabManager(InTabManager);
+
+	TSharedPtr<FDataflowEditorSubGraphTabSummoner> SubGraphTabSummoner = 
+		MakeShareable( new FDataflowEditorSubGraphTabSummoner(
+			SharedThis(this),
+			FDataflowEditorSubGraphTabSummoner::FOnCreateGraphEditorWidget::CreateSP(this, &FDataflowEditorToolkit::CreateSubGraphEditorWidget)
+		));
+	DocumentManager->RegisterDocumentFactory(SubGraphTabSummoner);
 }
 
 void FDataflowEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -1739,6 +1787,47 @@ void FDataflowEditorToolkit::OnTabClosed(TSharedRef<SDockTab> Tab)
 	{
 		ViewListeners.Remove(SkeletonEditorView.Get());
 	}
+}
+
+void FDataflowEditorToolkit::SetSubGraphTabActiveState(TSharedPtr<SDataflowGraphEditor> SubGraphEditor, bool bActive)
+{
+	if (bActive)
+	{
+		ActiveSubGraphEditorWeakPtr = SubGraphEditor;
+	}
+	else
+	{
+		// only reset to null if this was th previously active subgraph
+		if (ActiveSubGraphEditorWeakPtr == SubGraphEditor)
+		{
+			ActiveSubGraphEditorWeakPtr.Reset();
+		}
+	}
+}
+
+void FDataflowEditorToolkit::OpenSubGraphTab(FName SubGraphName)
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		ensure(EditorContent);
+		if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
+		{
+			if (UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByName(SubGraphName))
+			{
+				TSharedRef<FTabPayload_UObject> Payload = FTabPayload_UObject::Make(SubGraph);
+				DocumentManager->OpenDocument(Payload, FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
+			}
+		}
+	}
+}
+
+TSharedRef<SGraphEditor> FDataflowEditorToolkit::CreateSubGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UDataflowSubGraph* InGraph)
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		return CreateGraphEditorWidget(InGraph, NodeDetailsEditor);
+	}
+	return SNew(SGraphEditor);
 }
 
 FName FDataflowEditorToolkit::GetToolkitFName() const
