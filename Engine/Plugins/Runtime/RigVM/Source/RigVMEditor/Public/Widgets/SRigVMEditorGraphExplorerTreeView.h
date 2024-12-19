@@ -53,9 +53,11 @@ struct FRigVMExplorerElementKey
 DECLARE_DELEGATE_RetVal(TArray<const URigVMGraph*>, FRigVMGraphExplorer_OnGetRootGraphs);
 DECLARE_DELEGATE( FRigVMGraphExplorer_OnCreateGraph);
 DECLARE_DELEGATE( FRigVMGraphExplorer_OnCreateFunction);
+DECLARE_DELEGATE( FRigVMGraphExplorer_OnCreateVariable);
 DECLARE_DELEGATE_RetVal_OneParam(TArray<const URigVMGraph*>, FRigVMGraphExplorer_OnGetChildrenGraphs, const FString&);
 DECLARE_DELEGATE_RetVal_OneParam(TArray<URigVMNode*>, FRigVMGraphExplorer_OnGetEventNodesInGraph, const FString&);
 DECLARE_DELEGATE_RetVal(TArray<URigVMLibraryNode*>, FRigVMGraphExplorer_OnGetFunctions);
+DECLARE_DELEGATE_RetVal(TArray<FRigVMGraphVariableDescription>, FRigVMGraphExplorer_OnGetVariables);
 DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetGraphDisplayName, const FString&);
 DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetEventDisplayName, const FString&);
 DECLARE_DELEGATE_RetVal_OneParam(FText, FRigVMGraphExplorer_OnGetGraphTooltip, const FString&);
@@ -63,16 +65,25 @@ DECLARE_DELEGATE_RetVal_OneParam(const FSlateBrush*, FRigVMGraphExplorer_OnGetGr
 DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnGraphClicked, const FString&);
 DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnEventClicked, const FString&);
 DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnFunctionClicked, const FString&);
+DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnVariableClicked, const FString&);
 DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnGraphDoubleClicked, const FString&);
 DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnEventDoubleClicked, const FString&);
 DECLARE_DELEGATE_OneParam(FRigVMGraphExplorer_OnFunctionDoubleClicked, const FString&);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnRenameGraph, const FString&, const FString&);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnRenameFunction, const FString&, const FString&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnRenameVariable, const FString&, const FString&);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMGraphExplorer_OnCanRenameGraph, const FString&, const FString&, FText&);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMGraphExplorer_OnCanRenameFunction, const FString&, const FString&, FText&);
+DECLARE_DELEGATE_RetVal_ThreeParams(bool, FRigVMGraphExplorer_OnCanRenameVariable, const FString&, const FString&, FText&);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnSetFunctionCategory, const FString&, const FString&);
 DECLARE_DELEGATE_RetVal_OneParam(FString, FRigVMGraphExplorer_OnGetFunctionCategory, const FString&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnSetVariableCategory, const FString&, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(FString, FRigVMGraphExplorer_OnGetVariableCategory, const FString&);
 DECLARE_DELEGATE_RetVal(TSharedPtr<SWidget>, FRigVMGraphExplorer_OnRequestContextMenu);
+DECLARE_DELEGATE_RetVal_OneParam(FEdGraphPinType, FRigVMGraphExplorer_OnGetVariablePinType, const FString&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FRigVMGraphExplorer_OnSetVariablePinType, const FString&, const FEdGraphPinType&);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FRigVMGraphExplorer_OnIsVariablePublic, const FString&);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FRigVMGraphExplorer_OnToggleVariablePublic, const FString&);
 
 typedef STreeView<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FOnSelectionChanged FRigVMGraphExplorer_OnSelectionChanged;
 
@@ -83,6 +94,7 @@ public:
 	FRigVMGraphExplorer_OnGetChildrenGraphs OnGetChildrenGraphs;
 	FRigVMGraphExplorer_OnGetEventNodesInGraph OnGetEventNodesInGraph;
 	FRigVMGraphExplorer_OnGetFunctions OnGetFunctions;
+	FRigVMGraphExplorer_OnGetVariables OnGetVariables;
 	FRigVMGraphExplorer_OnGetGraphDisplayName OnGetGraphDisplayName;
 	FRigVMGraphExplorer_OnGetGraphDisplayName OnGetEventDisplayName;
 	FRigVMGraphExplorer_OnGetGraphTooltip OnGetGraphTooltip;
@@ -90,17 +102,27 @@ public:
 	FRigVMGraphExplorer_OnGraphClicked OnGraphClicked;
 	FRigVMGraphExplorer_OnEventClicked OnEventClicked;
 	FRigVMGraphExplorer_OnFunctionClicked OnFunctionClicked;
+	FRigVMGraphExplorer_OnVariableClicked OnVariableClicked;
 	FRigVMGraphExplorer_OnGraphDoubleClicked OnGraphDoubleClicked;
 	FRigVMGraphExplorer_OnEventDoubleClicked OnEventDoubleClicked;
 	FRigVMGraphExplorer_OnFunctionDoubleClicked OnFunctionDoubleClicked;
 	FRigVMGraphExplorer_OnCreateGraph OnCreateGraph;
 	FRigVMGraphExplorer_OnCreateFunction OnCreateFunction;
+	FRigVMGraphExplorer_OnCreateVariable OnCreateVariable;
 	FRigVMGraphExplorer_OnRenameGraph OnRenameGraph;
 	FRigVMGraphExplorer_OnCanRenameGraph OnCanRenameGraph;
 	FRigVMGraphExplorer_OnRenameFunction OnRenameFunction;
 	FRigVMGraphExplorer_OnCanRenameFunction OnCanRenameFunction;
+	FRigVMGraphExplorer_OnRenameVariable OnRenameVariable;
+	FRigVMGraphExplorer_OnCanRenameVariable OnCanRenameVariable;
 	FRigVMGraphExplorer_OnSetFunctionCategory OnSetFunctionCategory;
 	FRigVMGraphExplorer_OnGetFunctionCategory OnGetFunctionCategory;
+	FRigVMGraphExplorer_OnSetVariableCategory OnSetVariableCategory;
+	FRigVMGraphExplorer_OnGetVariableCategory OnGetVariableCategory;
+	FRigVMGraphExplorer_OnGetVariablePinType OnGetVariablePinType;
+	FRigVMGraphExplorer_OnSetVariablePinType OnSetVariablePinType;
+	FRigVMGraphExplorer_OnIsVariablePublic OnIsVariablePublic;
+	FRigVMGraphExplorer_OnToggleVariablePublic OnToggleVariablePublic;
 	
 	FRigVMGraphExplorer_OnSelectionChanged OnSelectionChanged;
 	FRigVMGraphExplorer_OnRequestContextMenu OnRequestContextMenu;
@@ -144,6 +166,15 @@ public:
 			return OnGetFunctions.Execute();
 		}
 		return TArray<URigVMLibraryNode*>();
+	}
+
+	TArray<FRigVMGraphVariableDescription> GetVariables() const
+	{
+		if (OnGetVariables.IsBound())
+		{
+			return OnGetVariables.Execute();
+		}
+		return TArray<FRigVMGraphVariableDescription>();
 	}
 
 	FText GetGraphDisplayName(const FString& InPath) const
@@ -206,6 +237,14 @@ public:
 		}
 	}
 
+	void VariableClicked(const FString& InPath) const
+	{
+		if (OnVariableClicked.IsBound())
+		{
+			OnVariableClicked.Execute(InPath);
+		}
+	}
+
 	void GraphDoubleClicked(const FString& InPath) const
 	{
 		if (OnGraphDoubleClicked.IsBound())
@@ -246,6 +285,14 @@ public:
 		}
 	}
 
+	void CreateVariable() const
+	{
+		if (OnCreateVariable.IsBound())
+		{
+			OnCreateVariable.Execute();
+		}
+	}
+
 	void RenameGraph(const FString& InOldPath, const FString& InNewPath) const
 	{
 		if (OnRenameGraph.IsBound())
@@ -280,6 +327,23 @@ public:
 		return false;
 	}
 
+	void RenameVariable(const FString& InOldName, const FString& InNewName) const
+	{
+		if (OnRenameVariable.IsBound())
+		{
+			OnRenameVariable.Execute(InOldName, InNewName);
+		}
+	}
+
+	bool CanRenameVariable(const FString& InOldName, const FString& InNewName, FText& OutErrorMessage) const
+	{
+		if (OnCanRenameVariable.IsBound())
+		{
+			return OnCanRenameVariable.Execute(InOldName, InNewName, OutErrorMessage);
+		}
+		return false;
+	}
+
 	void SetFunctionCategory(const FString& InPath, const FString& InCategory) const
 	{
 		if (OnSetFunctionCategory.IsBound())
@@ -293,6 +357,23 @@ public:
 		if (OnGetFunctionCategory.IsBound())
 		{
 			return OnGetFunctionCategory.Execute(InPath);
+		}
+		return FString(); 
+	}
+
+	void SetVariableCategory(const FString& InPath, const FString& InCategory) const
+	{
+		if (OnSetVariableCategory.IsBound())
+		{
+			OnSetVariableCategory.Execute(InPath, InCategory);
+		}
+	}
+
+	FString GetVariableCategory(const FString& InPath) const
+	{
+		if (OnGetVariableCategory.IsBound())
+		{
+			return OnGetVariableCategory.Execute(InPath);
 		}
 		return FString(); 
 	}
@@ -314,6 +395,42 @@ public:
 			return OnRequestContextMenu.Execute();
 		}
 		return nullptr;
+	}
+
+	FEdGraphPinType GetVariablePinType(const FString& InVariable)
+	{
+		if (OnGetVariablePinType.IsBound())
+		{
+			return OnGetVariablePinType.Execute(InVariable);
+		}
+		return FEdGraphPinType();
+	}
+
+	bool SetVariablePinType(const FString& InVariable, const FEdGraphPinType& InType)
+	{
+		if (OnSetVariablePinType.IsBound())
+		{
+			return OnSetVariablePinType.Execute(InVariable, InType);
+		}
+		return false;
+	}
+
+	bool IsVariablePublic(const FString& InVariable)
+	{
+		if (OnIsVariablePublic.IsBound())
+		{
+			return OnIsVariablePublic.Execute(InVariable);
+		}
+		return false;
+	}
+
+	bool ToggleVariablePublic(const FString& InVariable)
+	{
+		if (OnToggleVariablePublic.IsBound())
+		{
+			return OnToggleVariablePublic.Execute(InVariable);
+		}
+		return false;
 	}
 
 private:

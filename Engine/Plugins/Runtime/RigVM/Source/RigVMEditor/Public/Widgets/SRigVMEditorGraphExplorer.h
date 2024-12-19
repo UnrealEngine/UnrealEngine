@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GraphEditorDragDropAction.h"
 #include "DragAndDrop/GraphNodeDragDropOp.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -24,10 +25,10 @@ class FMenuBuilder;
 class SSearchBox;
 //
 
-class FRigVMGraphExplorerDragDropOp : public FGraphNodeDragDropOp
+class FRigVMGraphExplorerDragDropOp : public FGraphEditorDragDropAction 
 {
 public:
-	DRAG_DROP_OPERATOR_TYPE(FRigVMExplorerDragDropOp, FGraphNodeDragDropOp)
+	DRAG_DROP_OPERATOR_TYPE(FRigVMExplorerDragDropOp, FGraphEditorDragDropAction)
 
 	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint);
 
@@ -42,6 +43,9 @@ public:
 	}
 
 	virtual void Construct() override;
+
+	virtual FReply DroppedOnPanel(const TSharedRef<SWidget>& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph) override;
+	virtual FReply DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition) override;
 
 private:
 
@@ -58,8 +62,10 @@ public:
 	TSharedPtr<FUICommandInfo> OpenGraphInNewTab;
 	TSharedPtr<FUICommandInfo> CreateGraph;
 	TSharedPtr<FUICommandInfo> CreateFunction;
+	TSharedPtr<FUICommandInfo> CreateVariable;
 	TSharedPtr<FUICommandInfo> AddFunctionVariant;
 	TSharedPtr<FUICommandInfo> PasteFunction;
+	TSharedPtr<FUICommandInfo> PasteVariable;
 
 	void RegisterCommands() override;
 };
@@ -81,6 +87,7 @@ public:
 	void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
+	bool bNeedsRefresh;
 	
 	void RegisterCommands();
 	void CreateWidgets();
@@ -93,18 +100,26 @@ private:
 	TArray<const URigVMGraph*> GetChildrenGraphs(const FString& InParentGraphPath) const;
 	TArray<URigVMNode*> GetEventNodesInGraph(const FString& InParentGraphPath) const;
 	TArray<URigVMLibraryNode*> GetFunctions() const;
+	TArray<FRigVMGraphVariableDescription> GetVariables() const;
 	FText GetGraphDisplayName(const FString& InGraphPath) const;
 	FText GetEventDisplayName(const FString& InNodePath) const;
 	const FSlateBrush* GetGraphIcon(const FString& InGraphPath) const;
 	FText GetGraphTooltip(const FString& InGraphPath) const;
 	void OnGraphClicked(const FString& InGraphPath);
 	void OnEventClicked(const FString& InEventPath);
-	void OnFunctionClicked(const FString& InGraphPath);
+	void OnFunctionClicked(const FString& InFunctionPath);
+	void OnVariableClicked(const FString& InVariable);
 	void OnGraphDoubleClicked(const FString& InGraphPath);
 	void OnEventDoubleClicked(const FString& InEventPath);
 	void OnFunctionDoubleClicked(const FString& InFunctionPath);
 	bool OnSetFunctionCategory(const FString& InFunctionPath, const FString& InCategory);
 	FString OnGetFunctionCategory(const FString& InPath) const;
+	bool OnSetVariableCategory(const FString& InVariable, const FString& InCategory);
+	FString OnGetVariableCategory(const FString& InVariable) const;
+	FEdGraphPinType OnGetVariablePinType(const FString& InVariableName);
+	bool OnSetVariablePinType(const FString& InVariableName, const FEdGraphPinType& InType);
+	bool OnIsVariablePublic(const FString& InVariableName) const;
+	bool OnToggleVariablePublic(const FString& InVariableName) const;
 	
 	TSharedPtr<SWidget> OnContextMenuOpening();
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
@@ -113,10 +128,14 @@ private:
 	bool CanCopy() const;
 	void OnCut();
 	bool CanCut() const;
+	void OnDuplicate();
+	bool CanDuplicate() const;
 	void OnPasteGeneric();
 	bool CanPasteGeneric() const;
 	void OnPasteFunction();
 	bool CanPasteFunction() const;
+	void OnPasteVariable();
+	bool CanPasteVariable() const;
 
 
 
@@ -134,6 +153,9 @@ private:
 	void OnCreateFunction();
 	bool CanCreateFunction() const;
 
+	void OnCreateVariable();
+	bool CanCreateVariable() const;
+
 	void OnAddFunctionVariant();
 	bool CanAddFunctionVariant() const;
 	
@@ -146,6 +168,8 @@ private:
 	bool OnCanRenameGraph(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const;
 	bool OnRenameFunction(const FString& InOldPath, const FString& InNewPath);
 	bool OnCanRenameFunction(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const;
+	bool OnRenameVariable(const FString& InOldName, const FString& InNewName);
+	bool OnCanRenameVariable(const FString& InOldName, const FString& InNewName, FText& OutErrorMessage) const;
 
 	void OnFindReference(bool bSearchAllBlueprints);
 	bool CanFindReference() const;

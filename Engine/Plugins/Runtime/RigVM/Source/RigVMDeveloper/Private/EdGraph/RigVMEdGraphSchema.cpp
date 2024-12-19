@@ -2051,7 +2051,41 @@ bool URigVMEdGraphSchema::CanVariableBeDropped(UEdGraph* InGraph, FProperty* InV
 	return ExternalVariable.IsValid(true /* allow nullptr */);
 }
 
-bool URigVMEdGraphSchema::RequestVariableDropOnPanel(UEdGraph* InGraph, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition)
+bool URigVMEdGraphSchema::RequestFunctionDropOnPanel(UEdGraph* InGraph, const FRigVMGraphFunctionIdentifier& InFunction, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const
+{
+	if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
+	{
+		if(URigVMController* TargetController = TargetRigBlueprint->GetController(InGraph))
+		{
+			FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(InFunction);
+			if (IRigVMClientHost* SourceClientHost = Cast<IRigVMClientHost>(InFunction.HostObject.ResolveObject()))
+			{
+				if (IRigVMGraphFunctionHost* SourceFunctionHost = SourceClientHost->GetRigVMGraphFunctionHost())
+				{
+					if (FRigVMGraphFunctionStore* SourceStore = SourceFunctionHost->GetRigVMGraphFunctionStore())
+					{
+#if WITH_EDITOR
+						if(InFunction.HostObject != TargetRigBlueprint->GetRigVMBlueprintGeneratedClass())
+						{
+							if (!SourceStore->IsFunctionPublic(InFunction))
+							{
+								TargetRigBlueprint->BroadcastRequestLocalizeFunctionDialog(InFunction);
+								URigVMLibraryNode* FunctionDefinitionNode = TargetRigBlueprint->GetLocalFunctionLibrary()->FindPreviouslyLocalizedFunction(InFunction);
+								Header = FunctionDefinitionNode->GetFunctionHeader();
+							}
+						}
+#endif
+					}
+				}
+			}
+			return TargetController->AddFunctionReferenceNodeFromDescription(Header, InDropPosition, FString(), true, true) != nullptr;
+		}
+	}
+	
+	return false;
+}
+
+bool URigVMEdGraphSchema::RequestVariableDropOnPanel(UEdGraph* InGraph, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const
 {
 #if WITH_EDITOR
 	if (CanVariableBeDropped(InGraph, InVariableToDrop))
@@ -2069,7 +2103,7 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPanel(UEdGraph* InGraph, FPropert
 	return false;
 }
 
-bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition)
+bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const
 {
 #if WITH_EDITOR
 	if (CanVariableBeDropped(InGraph, InVariableToDrop))

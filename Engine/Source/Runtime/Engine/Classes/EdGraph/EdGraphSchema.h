@@ -1276,7 +1276,7 @@ class UEdGraphSchema : public UObject
 	 * @param	InScreenPosition The position inside of the screen
 	 * @return the response to rejection or performing the drop
 	 */
-	virtual bool RequestVariableDropOnPanel(UEdGraph* InGraph, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) { return false; }
+	virtual bool RequestVariableDropOnPanel(UEdGraph* InGraph, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const { return false; }
 
 	/**
 	 * Request to drop a variable on a node
@@ -1287,7 +1287,7 @@ class UEdGraphSchema : public UObject
 	 * @param	InScreenPosition The position inside of the screen
 	 * @return the response to rejection or performing the drop
 	 */
-	virtual bool RequestVariableDropOnNode(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphNode* InNode, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) { return false; }
+	virtual bool RequestVariableDropOnNode(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphNode* InNode, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const { return false; }
 
 	/**
 	 * Request to drop a variable on a pin
@@ -1298,7 +1298,7 @@ class UEdGraphSchema : public UObject
 	 * @param	InScreenPosition The position inside of the screen
 	 * @return the response to rejection or performing the drop
 	 */
-	virtual bool RequestVariableDropOnPin(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) { return false; }
+	virtual bool RequestVariableDropOnPin(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const { return false; }
 
 	/**
 	 * Returns true if the types and directions of two pins are schema compatible. Handles

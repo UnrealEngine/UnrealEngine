@@ -1,16 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SRigVMEditorGraphExplorerTreeView.h"
+
+#include "SPinTypeSelector.h"
 #include "Editor/RigVMEditor.h"
 #include "Widgets/SRigVMEditorGraphExplorer.h"
 
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMEditorGraphExplorerTreeView"
 
 static const FText GraphsSectionName = LOCTEXT("Graphs", "Graphs");
 static const FText FunctionsSectionName = LOCTEXT("Functions", "Functions");
+static const FText VariablesSectionName = LOCTEXT("Variables", "Variables");
 
 void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
                                               const TSharedRef<STableViewBase>& InOwnerTable,
@@ -23,7 +27,7 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 
 	FSlateFontInfo NameFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
 
-	if (InElement->Key.Type == ERigVMExplorerElementType::Section)
+	if (InElement->Key.Type == Section)
 	{
 		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::Construct(
 		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
@@ -71,8 +75,8 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 			
 		], InOwnerTable);
 	}
-	else if(InElement->Key.Type == ERigVMExplorerElementType::FunctionCategory
-		|| InElement->Key.Type == ERigVMExplorerElementType::VariableCategory)
+	else if(InElement->Key.Type == FunctionCategory
+		|| InElement->Key.Type == VariableCategory)
 	{
 		int32 LastSeparator;
 		InElement->Key.Name.FindLastChar('|', LastSeparator);
@@ -97,6 +101,92 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 				.OnTextCommitted(this, &SRigVMEditorGraphExplorerItem::OnNameCommitted)
 			]
 		], InOwnerTable);
+	}
+	else if (InElement->Key.Type == Variable)
+	{
+		// TArray<TSharedPtr<IPinTypeSelectorFilter>> CustomPinTypeFilters;
+		// if (BlueprintEditorPtr.IsValid())
+		// {
+		// 	BlueprintEditorPtr.Pin()->GetPinTypeSelectorFilters(CustomPinTypeFilters);
+		// }
+		
+		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::Construct(
+		   STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
+		   .ShowWires(false)
+		   .OnDragDetected(Delegates.OnDragDetected)
+		   .Content()
+		   [
+			   // if (ActionAccessSpecifier != EAccessSpecifier::None && GraphAction->GetTypeId() != FEdGraphSchemaAction_K2LocalVar::StaticGetTypeId())
+			   // {
+				  //  CreateAccessSpecifierLambda();
+			   // }
+
+			   SNew(SHorizontalBox)
+			   +SHorizontalBox::Slot()
+				   .FillWidth(0.6f)
+				   .VAlign(VAlign_Center)
+				   .Padding(3.0f, 0.0f)
+				   [
+					   CreateTextSlotWidget(InElement->Key, InTreeView->FilterText)
+				   ]
+
+				+SHorizontalBox::Slot()
+				   .FillWidth(0.4f)
+				   .HAlign(HAlign_Left)
+				   .VAlign(VAlign_Center)
+				   [
+						SNew(SPinTypeSelector, FGetPinTypeTree::CreateUObject(GetDefault<UEdGraphSchema_K2>(), &UEdGraphSchema_K2::GetVariableTypeTree))
+						.Schema(GetDefault<URigVMEdGraphSchema>())
+						.TargetPinType_Lambda([this, InElement]() { return Delegates.GetVariablePinType(InElement->Key.Name); })
+						.OnPinTypeChanged_Lambda([this, InElement](const FEdGraphPinType& InType) { Delegates.SetVariablePinType(InElement->Key.Name, InType); })
+						.TypeTreeFilter(ETypeTreeFilter::None)
+						.SelectorType(SPinTypeSelector::ESelectorType::Partial)
+						//.CustomFilters(CustomPinTypeFilters)
+				   ]
+
+				+SHorizontalBox::Slot()
+				   .AutoWidth()
+				   .Padding(FMargin(6.0f, 0.0f, 3.0f, 0.0f))
+				   .HAlign(HAlign_Right)
+				   .VAlign(VAlign_Center)
+				   [
+					   SNew(SBorder)
+					   .Padding(0.0f)
+					   .BorderImage(FStyleDefaults::GetNoBrush())
+					   [
+						   SNew(SCheckBox)
+						   .ToolTipText_Lambda([this, InElement]()
+						   {
+						   	FText ToolTipText = FText::GetEmpty();
+						   	if (Delegates.IsVariablePublic(InElement->Key.Name))
+							{
+								ToolTipText = LOCTEXT("VariablePrivacy_is_public_Tooltip", "Variable is public and is editable on each instance of this Blueprint.");
+							}
+							else
+							{
+								ToolTipText = LOCTEXT("VariablePrivacy_not_public_Tooltip", "Variable is not public and will not be editable on an instance of this Blueprint.");
+							}
+							return ToolTipText;
+						   })
+						   .OnCheckStateChanged_Lambda([this, InElement](ECheckBoxState) { Delegates.ToggleVariablePublic(InElement->Key.Name); })
+						   .IsChecked_Lambda([this, InElement]() { return Delegates.IsVariablePublic(InElement->Key.Name) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						   .Style(FAppStyle::Get(), "TransparentCheckBox")
+						   [
+							   SNew(SImage)
+							   .Image_Lambda([this, InElement]()
+							   {
+								   if (Delegates.IsVariablePublic(InElement->Key.Name))
+								   {
+									   return FAppStyle::GetBrush( "Kismet.VariableList.HideForInstance" );
+								   }
+							   		return FAppStyle::GetBrush( "Kismet.VariableList.ExposeForInstance" );
+							   })
+							   .ColorAndOpacity(FSlateColor::UseForeground())
+						   ]
+					   ]
+				   ]
+
+		   ], InOwnerTable);
 	}
 	else
 	{
@@ -192,15 +282,16 @@ FText SRigVMEditorGraphExplorerItem::GetDisplayText() const
 
 	switch (Element->Key.Type)
 	{
-		case ERigVMExplorerElementType::Graph:
+		case Graph:
 			{
 				return Delegates.GetGraphDisplayName(Element->Key.Name);
 			}
-		case ERigVMExplorerElementType::Event:
+		case Event:
 			{
 				return Delegates.GetEventDisplayName(Element->Key.Name);
 			}
-		case ERigVMExplorerElementType::Function:
+		case Function:
+		case Variable:
 			{
 				return FText::FromString(Element->Key.Name);
 			}
@@ -220,11 +311,11 @@ FText SRigVMEditorGraphExplorerItem::GetItemTooltip() const
 
 	switch (Element->Key.Type)
 	{
-		case ERigVMExplorerElementType::Graph:
+		case Graph:
 			{
 				return Delegates.GetGraphTooltip(Element->Key.Name);
 			}
-		case ERigVMExplorerElementType::Event:
+		case Event:
 			{
 				return Delegates.GetEventDisplayName(Element->Key.Name);
 			}
@@ -260,6 +351,11 @@ bool SRigVMEditorGraphExplorerItem::OnVerifyNameChanged(const FText& InText, FTe
 				return Delegates.CanRenameFunction(OldKey.Name, *NewName, OutErrorMessage);
 				break;
 			}
+		case Variable:
+			{
+				return Delegates.CanRenameVariable(OldKey.Name, *NewName, OutErrorMessage);
+				break;
+			}
 	}
 	return false;
 }
@@ -285,6 +381,7 @@ void SRigVMEditorGraphExplorerItem::OnNameCommitted(const FText& InText, ETextCo
 					break;
 				}
 			case FunctionCategory:
+			case VariableCategory:
 				{
 					int32 LastSeparator;
 					FString OldCategoryPath = Element->Key.Name;
@@ -303,14 +400,23 @@ void SRigVMEditorGraphExplorerItem::OnNameCommitted(const FText& InText, ETextCo
 					for (int32 i=0; i<SubElements.Num(); ++i)
 					{
 						TSharedPtr<FRigVMEditorGraphExplorerTreeElement> SubElement = SubElements[i];
-						if (SubElement->Key.Type == ERigVMExplorerElementType::Function)
+						if (SubElement->Key.Type == Function || SubElement->Key.Type == Variable)
 						{
-							FString Category = Delegates.GetFunctionCategory(SubElement->Key.Name);
+							FString Category = OldKey.Type == FunctionCategory ?
+								Delegates.GetFunctionCategory(SubElement->Key.Name)
+									: Delegates.GetVariableCategory(SubElement->Key.Name);
 							Category.RemoveFromStart(OldCategoryPath);
 							Category.InsertAt(0, NewCategoryPath);
 							Category.RemoveFromStart(TEXT("|"));
 							Category.RemoveFromEnd(TEXT("|"));
-							Delegates.SetFunctionCategory(SubElement->Key.Name, Category);
+							if (OldKey.Type == FunctionCategory)
+							{
+								Delegates.SetFunctionCategory(SubElement->Key.Name, Category);
+							}
+							else if (OldKey.Type == VariableCategory)
+							{
+								Delegates.SetVariableCategory(SubElement->Key.Name, Category);
+							}
 						}
 						SubElements.Append(SubElement->Children);
 					}
@@ -324,6 +430,11 @@ void SRigVMEditorGraphExplorerItem::OnNameCommitted(const FText& InText, ETextCo
 			case Function:
 				{
 					Delegates.RenameFunction(OldKey.Name, *NewName);
+					break;
+				}
+			case Variable:
+				{
+					Delegates.RenameVariable(OldKey.Name, *NewName);
 					break;
 				}
 		}
@@ -358,7 +469,6 @@ void SRigVMEditorGraphExplorerTreeView::Construct(const FArguments& InArgs)
 	STreeView<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments SuperArgs;
 	SuperArgs.SelectionMode(ESelectionMode::Single);
 	SuperArgs.TreeItemsSource(&RootElements);
-	SuperArgs.SelectionMode(ESelectionMode::Multi);
 	SuperArgs.OnGenerateRow(this, &SRigVMEditorGraphExplorerTreeView::MakeTableRowWidget);
 	SuperArgs.OnGetChildren(this, &SRigVMEditorGraphExplorerTreeView::HandleGetChildrenForTree);
 	SuperArgs.HighlightParentNodesForSelection(true);
@@ -400,7 +510,7 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 		{
 			// GRAPHS section
 			{
-				FRigVMExplorerElementKey SectionKey(ERigVMExplorerElementType::Section, GraphsSectionName.ToString());
+				FRigVMExplorerElementKey SectionKey(Section, GraphsSectionName.ToString());
 				TSharedPtr<FRigVMEditorGraphExplorerTreeElement> SectionItem = MakeShared<FRigVMEditorGraphExplorerTreeElement>(SectionKey, SharedThis(this));
 				ElementMap.Add(SectionKey, SectionItem);
 				RootElements.Add(SectionItem);
@@ -436,7 +546,7 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 					for (const URigVMNode* EventNode : EventNodes)
 					{
 					
-						FRigVMExplorerElementKey EventKey(ERigVMExplorerElementType::Event, EventNode->GetNodePath());
+						FRigVMExplorerElementKey EventKey(Event, EventNode->GetNodePath());
 						ParentMap.Add(EventKey, Key);
 						TSharedPtr<FRigVMEditorGraphExplorerTreeElement> EventItem = MakeShared<FRigVMEditorGraphExplorerTreeElement>(EventKey, SharedThis(this));
 						ElementMap.Add(EventKey, EventItem);
@@ -452,7 +562,7 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 
 			// FUNCTIONS section
 			{
-				FRigVMExplorerElementKey SectionKey(ERigVMExplorerElementType::Section, FunctionsSectionName.ToString());
+				FRigVMExplorerElementKey SectionKey(Section, FunctionsSectionName.ToString());
 				TSharedPtr<FRigVMEditorGraphExplorerTreeElement> SectionItem = MakeShared<FRigVMEditorGraphExplorerTreeElement>(SectionKey, SharedThis(this));
 				ElementMap.Add(SectionKey, SectionItem);
 				RootElements.Add(SectionItem);
@@ -473,7 +583,7 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 							CategoryParentPath.Append(TEXT("|"));
 						}
 						CategoryParentPath.Append(SingleCategory);
-						FRigVMExplorerElementKey ParentKey(ERigVMExplorerElementType::FunctionCategory, CategoryParentPath);
+						FRigVMExplorerElementKey ParentKey(FunctionCategory, CategoryParentPath);
 						TSharedPtr<FRigVMEditorGraphExplorerTreeElement> ParentItem = FindElement(ParentKey);
 						if (!ParentItem)
 						{
@@ -487,6 +597,55 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 					}
 					
 					FRigVMExplorerElementKey Key(ERigVMExplorerElementType::Function, Function->GetNodePath());
+				
+					TSharedPtr<FRigVMEditorGraphExplorerTreeElement> NewItem = MakeShared<FRigVMEditorGraphExplorerTreeElement>(Key, SharedThis(this));
+					ElementMap.Add(Key, NewItem);
+					ParentMap.Add(Key, PreviousParentItem->Key);
+					PreviousParentItem->Children.Add(NewItem);
+					SetItemExpansion(NewItem, true);
+				}
+			}
+
+			// VARIABLES section
+			{
+				FRigVMExplorerElementKey SectionKey(Section, VariablesSectionName.ToString());
+				TSharedPtr<FRigVMEditorGraphExplorerTreeElement> SectionItem = MakeShared<FRigVMEditorGraphExplorerTreeElement>(SectionKey, SharedThis(this));
+				ElementMap.Add(SectionKey, SectionItem);
+				RootElements.Add(SectionItem);
+				SetItemExpansion(SectionItem, true);
+
+				TArray<FRigVMGraphVariableDescription> Variables = Delegates.GetVariables();
+				for (const FRigVMGraphVariableDescription& Variable : Variables)
+				{
+					const FString Category = Variable.Category.ToString();
+					TSharedPtr<FRigVMEditorGraphExplorerTreeElement> PreviousParentItem = SectionItem;
+					if (!Category.Equals(UEdGraphSchema_K2::VR_DefaultCategory.ToString()))
+					{
+						TArray<FString> SingleCategories;
+						Category.ParseIntoArray(SingleCategories, TEXT("|"));
+						FString CategoryParentPath;
+						for (const FString& SingleCategory : SingleCategories)
+						{
+							if (!CategoryParentPath.IsEmpty())
+							{
+								CategoryParentPath.Append(TEXT("|"));
+							}
+							CategoryParentPath.Append(SingleCategory);
+							FRigVMExplorerElementKey ParentKey(VariableCategory, CategoryParentPath);
+							TSharedPtr<FRigVMEditorGraphExplorerTreeElement> ParentItem = FindElement(ParentKey);
+							if (!ParentItem)
+							{
+								ParentItem = MakeShared<FRigVMEditorGraphExplorerTreeElement>(ParentKey, SharedThis(this));
+								ElementMap.Add(ParentKey, ParentItem);
+								ParentMap.Add(ParentKey, PreviousParentItem->Key);
+								PreviousParentItem->Children.Add(ParentItem);
+								SetItemExpansion(ParentItem, true);
+							}
+							PreviousParentItem = ParentItem;
+						}
+					}
+					
+					FRigVMExplorerElementKey Key(ERigVMExplorerElementType::Variable, Variable.Name.ToString());
 				
 					TSharedPtr<FRigVMEditorGraphExplorerTreeElement> NewItem = MakeShared<FRigVMEditorGraphExplorerTreeElement>(Key, SharedThis(this));
 					ElementMap.Add(Key, NewItem);
@@ -517,6 +676,14 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 						case Event:
 							{
 								DisplayName = Delegates.GetEventDisplayName(InElement->Key.Name);
+								break;
+							}
+						case Function:
+						case Variable:
+						case FunctionCategory:
+						case VariableCategory:
+							{
+								DisplayName = FText::FromString(InElement->Key.Name);
 								break;
 							}
 						}
@@ -685,7 +852,7 @@ void SRigVMEditorGraphExplorerTreeView::OnItemClicked(TSharedPtr<FRigVMEditorGra
 	{
 		case Section:
 			{
-				FRigVMExplorerElementKey SectionKey(ERigVMExplorerElementType::Section, InElement->Key.Name);
+				FRigVMExplorerElementKey SectionKey(Section, InElement->Key.Name);
 				TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Section = ElementMap.FindChecked(SectionKey);
 				SetItemExpansion(Section, !IsItemExpanded(Section));
 				break;
@@ -698,10 +865,17 @@ void SRigVMEditorGraphExplorerTreeView::OnItemClicked(TSharedPtr<FRigVMEditorGra
 		case Event:
 			{
 				Delegates.EventClicked(InElement->Key.Name);
+				break;
 			}
 		case Function:
 			{
 				Delegates.FunctionClicked(InElement->Key.Name);
+				break;
+			}
+		case Variable:
+			{
+				Delegates.VariableClicked(InElement->Key.Name);
+				break;
 			}
 	}
 }
@@ -711,6 +885,7 @@ void SRigVMEditorGraphExplorerTreeView::OnItemDoubleClicked(TSharedPtr<FRigVMEdi
 	switch(InElement->Key.Type)
 	{
 		case Section:
+		case Variable:
 			{
 				break;
 			}
@@ -740,6 +915,11 @@ FReply SRigVMEditorGraphExplorerTreeView::OnAddButtonClickedOnSection(const FRig
 	else if (InSectionKey.Name == FunctionsSectionName.ToString())
 	{
 		Delegates.CreateFunction();
+		return FReply::Handled();
+	}
+	else if (InSectionKey.Name == VariablesSectionName.ToString())
+	{
+		Delegates.CreateVariable();
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();

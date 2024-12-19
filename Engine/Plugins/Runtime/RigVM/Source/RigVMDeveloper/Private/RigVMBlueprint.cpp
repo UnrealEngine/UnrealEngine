@@ -2691,6 +2691,7 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetMemberVariables() con
 		FRigVMGraphVariableDescription NewVariable;
 		NewVariable.Name = BPVariable.VarName;
 		NewVariable.DefaultValue = BPVariable.DefaultValue;
+		NewVariable.Category = BPVariable.Category;
 		FString CPPType;
 		UObject* CPPTypeObject;
 		RigVMTypeUtils::CPPTypeFromPinType(BPVariable.VarType, CPPType, &CPPTypeObject);

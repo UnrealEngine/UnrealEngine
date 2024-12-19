@@ -9,7 +9,7 @@
 #include "Editor/RigVMDetailsViewWrapperObject.h"
 #include "AssetRegistry/AssetData.h"
 
-class FGraphNodeDragDropOp;
+class FRigVMGraphExplorerDragDropOp;
 class SRigVMEditorGraphExplorer;
 class FRigVMEditor;
 
@@ -281,6 +281,8 @@ public:
 	virtual FSlateIcon GetEventQueueIcon(const TArray<FName>& InEventQueue) const;
 	FSlateIcon GetEventQueueIcon() const;
 
+	virtual void OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition);
+
 protected:
 
 	void SetExecutionMode(const ERigVMEditorExecutionModeType InExecutionMode);
@@ -317,7 +319,6 @@ protected:
 	virtual void SwapFunctionForAssets(const TArray<FAssetData>& InAssets, bool bSetupUndo);
 	virtual void SwapAssetReferences();
 
-	virtual void OnGraphNodeDropToPerform(TSharedPtr<FGraphNodeDragDropOp> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition);
 
 	/** Once the log is collected update the graph */
 	void UpdateGraphCompilerErrors();

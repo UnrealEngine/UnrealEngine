@@ -2160,6 +2160,7 @@ void FRigVMEditor::OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrapperOb
 					}
 				}
 				RefreshMyBlueprint();
+				GraphExplorerWidget->Refresh();
 				GetRigVMBlueprint()->RequestAutoVMRecompilation();
 			}
 			else if (PropertyPath == TEXT("CPPType") || PropertyPath == TEXT("CPPTypeObject"))
@@ -3628,8 +3629,7 @@ void FRigVMEditor::SwapAssetReferences()
 	SwapFunctionsDialog->ShowNormal();
 }
 
-void FRigVMEditor::OnGraphNodeDropToPerform(TSharedPtr<FGraphNodeDragDropOp> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition,
-	const FVector2D& InScreenPosition)
+void FRigVMEditor::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -3637,30 +3637,25 @@ void FRigVMEditor::OnGraphNodeDropToPerform(TSharedPtr<FGraphNodeDragDropOp> InD
 	{
 		TSharedPtr<FRigVMGraphExplorerDragDropOp> ExplorerOp = StaticCastSharedPtr<FRigVMGraphExplorerDragDropOp>(InDragDropOp);
 
-		if (ExplorerOp->GetElement().Type == Function && FocusedGraphEdPtr.IsValid())
+		if (FocusedGraphEdPtr.IsValid())
 		{
-			if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
+			const URigVMEdGraphSchema* Schema = CastChecked<URigVMEdGraphSchema>(GetRigVMBlueprint()->GetRigVMEdGraphSchemaClass()->GetDefaultObject());
+			if (ExplorerOp->GetElement().Type == Function)
 			{
-				if (URigVMBlueprint* SourceRigBlueprint = ExplorerOp->GetBlueprint())
+				if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
 				{
-					if (URigVMLibraryNode* FunctionDefinitionNode = SourceRigBlueprint->GetRigVMClient()->GetFunctionLibrary()->FindFunction(*ExplorerOp->GetElement().Name))
+					if (URigVMLibraryNode* LibraryNode = ExplorerOp->GetBlueprint()->GetLocalFunctionLibrary()->FindFunction(*ExplorerOp->GetElement().Name))
 					{
-						if(URigVMController* TargetController = TargetRigBlueprint->GetController(InGraph))
-						{
-#if WITH_EDITOR
-							if(SourceRigBlueprint != TargetRigBlueprint)
-							{
-								if(!SourceRigBlueprint->IsFunctionPublic(FunctionDefinitionNode->GetFName()))
-								{
-									FRigVMGraphFunctionIdentifier FunctionIdentifier = FunctionDefinitionNode->GetFunctionIdentifier();
-									TargetRigBlueprint->BroadcastRequestLocalizeFunctionDialog(FunctionIdentifier);
-									FunctionDefinitionNode = TargetRigBlueprint->GetLocalFunctionLibrary()->FindPreviouslyLocalizedFunction(FunctionIdentifier);
-								}
-							}
-#endif
-							TargetController->AddFunctionReferenceNode(FunctionDefinitionNode, InNodePosition, FString(), true, true);
-						}
+						Schema->RequestFunctionDropOnPanel(InGraph, LibraryNode->GetFunctionIdentifier(), InNodePosition, InScreenPosition);
 					}
+				}
+			}
+			else if (ExplorerOp->GetElement().Type == Variable)
+			{
+				if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
+				{
+					FProperty* Property = TargetRigBlueprint->SkeletonGeneratedClass->FindPropertyByName(*ExplorerOp->GetElement().Name);
+					Schema->RequestVariableDropOnPanel(InGraph, Property, InNodePosition, InScreenPosition);
 				}
 			}
 		}
