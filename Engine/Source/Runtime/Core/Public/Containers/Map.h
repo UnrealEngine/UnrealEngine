@@ -19,9 +19,6 @@
 
 #define ExchangeB(A,B) {bool T=A; A=B; B=T;}
 
-template <typename KeyType, typename ValueType>
-using TPair = TTuple<KeyType, ValueType>;
-
 /** An initializer type for pairs that's passed to the pair set when adding a new pair. */
 template <typename KeyInitType, typename ValueInitType>
 class TPairInitializer

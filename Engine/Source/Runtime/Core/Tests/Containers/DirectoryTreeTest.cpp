@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Additional tests are present in Core/Private/DirectoryTree.cpp
-
 #if WITH_TESTS
 
 #include "Containers/DirectoryTree.h"
@@ -604,16 +602,41 @@ TEST_CASE_NAMED(FDirectoryTreeAPITests, "System::Core::Containers::DirectoryTree
 
 	// Testing accessors
 	{
-		// GetChildren
+		// GetChildren and Iteration
 		TDirectoryTree<FMoveConstructOnly> Tree;
 		bool bExists;
 		TArray<FString> Children;
+		TArray<FString> IterKeys;
+		TArray<FMoveConstructOnly*> IterValues;
+		TArray<FString> PtrIterKeys;
+		TArray<FMoveConstructOnly*> PtrIterValues;
+
+		auto ReadIterPairs = [&Tree, &IterKeys, &IterValues, &PtrIterKeys, &PtrIterValues]()
+			{
+				IterKeys.Reset();
+				IterValues.Reset();
+				for (TDirectoryTree<FMoveConstructOnly>::FIterator Iter(Tree.CreateIterator()); Iter; ++Iter)
+				{
+					IterKeys.Emplace(Iter->Key);
+					IterValues.Add(&Iter->Value);
+				}
+				PtrIterKeys.Reset();
+				PtrIterValues.Reset();
+				for (TDirectoryTree<FMoveConstructOnly>::FPointerIterator PtrIter(Tree.CreateIteratorForImplied()); PtrIter; ++PtrIter)
+				{
+					PtrIterKeys.Emplace(PtrIter->Key);
+					PtrIterValues.Add(PtrIter->Value);
+				}
+			};
 
 		Children.Reset();
 		bExists = Tree.TryGetChildren(TEXTVIEW(""), Children,
 			EDirectoryTreeGetFlags::None);
 		CHECK_MESSAGE(TEXT("GetChildrenEmpty, Root, !ImpliedParent"),
 			bExists == false && Children.IsEmpty());
+
+		CHECK_MESSAGE(TEXT("Iterate, Empty"), !Tree.CreateIterator());
+		CHECK_MESSAGE(TEXT("IterateImplied, Empty"), !Tree.CreateIteratorForImplied());
 
 		Children.Reset();
 		bExists = Tree.TryGetChildren(TEXTVIEW(""), Children,
@@ -637,6 +660,12 @@ TEST_CASE_NAMED(FDirectoryTreeAPITests, "System::Core::Containers::DirectoryTree
 			EDirectoryTreeGetFlags::None);
 		CHECK_MESSAGE(TEXT("GetChildrenRoot, !ImpliedParent, !ImpliedChildren"),
 			bExists == true && Children.IsEmpty());
+
+		ReadIterPairs();
+		CHECK_MESSAGE(TEXT("Iterate, RootNodeOnly"),
+			IterKeys.Num() == 1 && IterKeys[0] == TEXTVIEW("") && IterValues[0] && IterValues[0]->Value == 1);
+		CHECK_MESSAGE(TEXT("IterateImplied, RootNodeOnly"),
+			PtrIterKeys.Num() == 1 && PtrIterKeys[0] == TEXTVIEW("") && PtrIterValues[0] && PtrIterValues[0]->Value == 1);
 
 		Tree.Empty();
 		Tree.FindOrAdd(TEXTVIEW("/")).Value = 1;
@@ -669,6 +698,12 @@ TEST_CASE_NAMED(FDirectoryTreeAPITests, "System::Core::Containers::DirectoryTree
 		CHECK_MESSAGE(TEXT("GetChildrenRoot, ImpliedParent, !ImpliedChildren"),
 			bExists == true && UnorderedEquals(Children, { TEXT("/") }));
 
+		ReadIterPairs();
+		CHECK_MESSAGE(TEXT("Iterate, RootNodeOnlyWithPath"),
+			IterKeys.Num() == 1 && IterKeys[0] == TEXTVIEW("/") && IterValues[0] && IterValues[0]->Value == 1);
+		CHECK_MESSAGE(TEXT("IterateImplied, RootNodeOnlyWithPath"),
+			PtrIterKeys.Num() == 1 && PtrIterKeys[0] == TEXTVIEW("/") && PtrIterValues[0] && PtrIterValues[0]->Value == 1);
+
 		Tree.Empty();
 		Tree.FindOrAdd(TEXTVIEW("/Root/Child")).Value = 1;
 
@@ -697,6 +732,14 @@ TEST_CASE_NAMED(FDirectoryTreeAPITests, "System::Core::Containers::DirectoryTree
 		CHECK_MESSAGE(TEXT("GetChildrenRootImpliedChild, ImpliedParent, !ImpliedChildren, Recursive"),
 			bExists == true && UnorderedEquals(Children, { TEXT("/Root/Child") }));
 
+		ReadIterPairs();
+		CHECK_MESSAGE(TEXT("Iterate, RootChildSingleNode"),
+			IterKeys.Num() == 1 && IterKeys[0] == TEXTVIEW("/Root/Child") && IterValues[0] && IterValues[0]->Value == 1);
+		CHECK_MESSAGE(TEXT("IterateImplied, RootChildSingleNode"),
+			PtrIterKeys.Num() == 3 && PtrIterKeys[0] == TEXTVIEW("/") && !PtrIterValues[0]
+			&& PtrIterKeys[1] == TEXTVIEW("/Root") && !PtrIterValues[1]
+			&& PtrIterKeys[2] == TEXTVIEW("/Root/Child") && PtrIterValues[2] && PtrIterValues[2]->Value == 1);
+
 		Tree.FindOrAdd(TEXTVIEW("/Root/Child2")).Value = 1;
 
 		Tree.Empty();
@@ -717,6 +760,98 @@ TEST_CASE_NAMED(FDirectoryTreeAPITests, "System::Core::Containers::DirectoryTree
 		Tree.FindOrAdd(TEXTVIEW("/Stem/F_AddedRoot")).Value = 1;
 		Tree.FindOrAdd(TEXTVIEW("/Stem/F_AddedRoot/ImpliedChild/AddedChild")).Value = 1;
 
+		TArray<const TCHAR*> ExpectedAdded = {
+			TEXT("/Stem/A_OtherChild"),
+			TEXT("/Stem/B_ImpliedRoot/AddedChild"),
+			TEXT("/Stem/B_ImpliedRoot/AddedChild/Child"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild/AddedChild"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild/AddedChild/AddedChild"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild/AddedChild/ImpliedChild/AddedChild"),
+			TEXT("/Stem/C_MiddleRoot/MiddlePath/ImpliedChild/AddedChild"),
+			TEXT("/Stem/C_MiddleRoot/MiddlePath/ImpliedChild/AddedChild/Child"),
+			TEXT("/Stem/D_MiddleRoot/MiddlePath/AddedChild"),
+			TEXT("/Stem/D_MiddleRoot/MiddlePath/AddedChild/Child"),
+			TEXT("/Stem/E_AddedRoot"),
+			TEXT("/Stem/E_AddedRoot/AddedChild"),
+			TEXT("/Stem/E_AddedRoot/ImpliedChild/AddedChild"),
+			TEXT("/Stem/E_AddedRoot/ImpliedChild/AddedChild/ImpliedChild/AddedChild"),
+			TEXT("/Stem/F_AddedRoot"),
+			TEXT("/Stem/F_AddedRoot/ImpliedChild/AddedChild")
+		};
+		TArray<const TCHAR*> ExpectedImplied = {
+			TEXT("/"),
+			TEXT("/Stem"),
+			TEXT("/Stem/A_OtherChild"),
+			TEXT("/Stem/B_ImpliedRoot"),
+			TEXT("/Stem/B_ImpliedRoot/AddedChild"),
+			TEXT("/Stem/B_ImpliedRoot/AddedChild/Child"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild/AddedChild"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild/AddedChild/AddedChild"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild/AddedChild/ImpliedChild"),
+			TEXT("/Stem/B_ImpliedRoot/ImpliedChild/AddedChild/ImpliedChild/AddedChild"),
+			TEXT("/Stem/C_MiddleRoot"),
+			TEXT("/Stem/C_MiddleRoot/MiddlePath"),
+			TEXT("/Stem/C_MiddleRoot/MiddlePath/ImpliedChild"),
+			TEXT("/Stem/C_MiddleRoot/MiddlePath/ImpliedChild/AddedChild"),
+			TEXT("/Stem/C_MiddleRoot/MiddlePath/ImpliedChild/AddedChild/Child"),
+			TEXT("/Stem/D_MiddleRoot"),
+			TEXT("/Stem/D_MiddleRoot/MiddlePath"),
+			TEXT("/Stem/D_MiddleRoot/MiddlePath/AddedChild"),
+			TEXT("/Stem/D_MiddleRoot/MiddlePath/AddedChild/Child"),
+			TEXT("/Stem/E_AddedRoot"),
+			TEXT("/Stem/E_AddedRoot/AddedChild"),
+			TEXT("/Stem/E_AddedRoot/ImpliedChild"),
+			TEXT("/Stem/E_AddedRoot/ImpliedChild/AddedChild"),
+			TEXT("/Stem/E_AddedRoot/ImpliedChild/AddedChild/ImpliedChild"),
+			TEXT("/Stem/E_AddedRoot/ImpliedChild/AddedChild/ImpliedChild/AddedChild"),
+			TEXT("/Stem/F_AddedRoot"),
+			TEXT("/Stem/F_AddedRoot/ImpliedChild"),
+			TEXT("/Stem/F_AddedRoot/ImpliedChild/AddedChild")
+		};
+		ReadIterPairs();
+
+		// Make sure the ranged for interface, which forwards to CreateIterator(), compiles correctly
+		TArray<FString> RangedForKeys;
+		TArray<FMoveConstructOnly*> RangedForValues;
+		for (TPair<FStringView, FMoveConstructOnly&> Pair : Tree)
+		{
+			RangedForKeys.Emplace(Pair.Key);
+			RangedForValues.Add(&Pair.Value);
+		}
+		// Make sure the const iterators work correctly
+		TArray<FString> ConstItKeys;
+		TArray<const FMoveConstructOnly*> ConstItValues;
+		TArray<FString> ConstItImpliedKeys;
+		TArray<const FMoveConstructOnly*> ConstItImpliedValues;
+		for (TDirectoryTree<FMoveConstructOnly>::FConstIterator ConstIt(Tree.CreateConstIterator()); ConstIt; ++ConstIt)
+		{
+			ConstItKeys.Emplace(ConstIt->Key);
+			ConstItValues.Add(&ConstIt->Value);
+		}
+		for (TDirectoryTree<FMoveConstructOnly>::FConstPointerIterator ConstIt(Tree.CreateConstIteratorForImplied()); ConstIt; ++ConstIt)
+		{
+			ConstItImpliedKeys.Emplace(ConstIt->Key);
+			ConstItImpliedValues.Add(ConstIt->Value);
+		}
+		CHECK_MESSAGE(TEXT("Iterate, ComplicatedTree1"), UnorderedEquals(IterKeys, ExpectedAdded));
+		CHECK_MESSAGE(TEXT("IterateImplied, ComplicatedTree1"), UnorderedEquals(PtrIterKeys, ExpectedImplied));
+		CHECK_MESSAGE(TEXT("RangedFor, ComplicatedTree1"), UnorderedEquals(RangedForKeys, ExpectedAdded));
+		CHECK_MESSAGE(TEXT("CreateConstIterator, ComplicatedTree1"), UnorderedEquals(ConstItKeys, ExpectedAdded));
+		CHECK_MESSAGE(TEXT("CreateConstIteratorForImplied, ComplicatedTree1"), UnorderedEquals(ConstItImpliedKeys, ExpectedImplied));
+
+		for (FMoveConstructOnly* Value : RangedForValues)
+		{
+			CHECK_MESSAGE(TEXT("RangedForValues, ComplicatedTree1"), Value && Value->Value == 1);
+		}
+		for (const FMoveConstructOnly* Value : ConstItValues)
+		{
+			CHECK_MESSAGE(TEXT("ConstItValues, ComplicatedTree1"), Value && Value->Value == 1);
+		}
+		for (const FMoveConstructOnly* Value : ConstItImpliedValues)
+		{
+			CHECK_MESSAGE(TEXT("ConstItImpliedValues, ComplicatedTree1"), !Value || Value->Value == 1);
+		}
 
 		// Case: Requested path is an implied path that is a stored child in the tree.
 		Children.Reset();

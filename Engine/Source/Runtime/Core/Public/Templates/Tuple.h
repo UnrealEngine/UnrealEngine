@@ -42,6 +42,9 @@ class FArchive;
 template <typename... Types>
 struct TTuple;
 
+template <typename KeyType, typename ValueType>
+using TPair = TTuple<KeyType, ValueType>;
+
 template <typename... Types>
 TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args);
 
