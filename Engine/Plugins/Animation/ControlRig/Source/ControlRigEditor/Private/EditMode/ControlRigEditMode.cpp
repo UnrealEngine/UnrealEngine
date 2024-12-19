@@ -3871,6 +3871,7 @@ void FControlRigEditMode::RegisterPendingFocusMode()
 			PendingFocusHandle = UseFocusMode->OnChangedDelegate().AddLambda(OnFocusModeChanged);
 		}		
 		OnFocusModeChanged(UseFocusMode);
+		UseFocusMode->ClearFlags(ECVF_SetByDeviceProfile);
 	}
 }
 

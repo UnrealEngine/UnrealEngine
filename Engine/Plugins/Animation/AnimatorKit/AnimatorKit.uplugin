@@ -37,5 +37,11 @@
 			"Enabled": true 
 		}
 	],
-	"NoCode": true
+	"Modules" : [
+		{
+			"Name" : "AnimatorKitSettings",
+			"Type" : "Editor",
+			"LoadingPhase" : "PostEngineInit"
+		}
+	]
 }
