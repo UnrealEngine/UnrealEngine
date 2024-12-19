@@ -214,8 +214,11 @@ public:
 
 	static FORCEINLINE_DEBUGGABLE const FName GetLanguage(const FStaticShaderPlatform Platform)
 	{
-		check(IsValid(Platform));
-		return Infos[Platform].Language;
+		if(IsValid(Platform))
+		{
+			return Infos[Platform].Language;
+		}
+		return NAME_None;
 	}
 
 	static FORCEINLINE_DEBUGGABLE const ERHIFeatureLevel::Type GetMaxFeatureLevel(const FStaticShaderPlatform Platform)
