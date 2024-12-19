@@ -281,9 +281,9 @@ FString FFieldPath::ToString() const
 	FString Result;
 	if (UStruct* Owner = ResolvedOwner.Get())
 	{
-		if (ResolvedField)
+		if (FField* LocalResolvedField = GetTyped(FField::StaticClass()))
 		{
-			Result = ResolvedField->GetPathName();
+			Result = LocalResolvedField->GetPathName();
 		}
 		else
 		{
