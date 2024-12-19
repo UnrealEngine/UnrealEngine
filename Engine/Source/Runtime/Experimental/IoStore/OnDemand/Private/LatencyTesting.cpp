@@ -11,14 +11,12 @@
 namespace UE::IoStore
 {
 
-void LatencyTest(FStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArrayView<int32> OutResults)
+void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArrayView<int32> OutResults)
 {
 	using namespace HTTP;
 
-	auto AnsiUrl = StringCast<ANSICHAR>(InUrl.GetData(), InUrl.Len());
-
 	FConnectionPool::FParams PoolParams;
-	PoolParams.SetHostFromUrl(AnsiUrl);
+	PoolParams.SetHostFromUrl(InUrl);
 	PoolParams.ConnectionCount = 1;
 	FConnectionPool Pool(PoolParams);
 
@@ -64,6 +62,12 @@ void LatencyTest(FStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArr
 	TAnsiStringBuilder<512> ConnectionDesc;
 	Pool.Describe(ConnectionDesc);
 	UE_LOG(LogIas, Log, TEXT("Testing endpoint %s"), ANSI_TO_TCHAR(ConnectionDesc.ToString()));
+}
+
+void LatencyTest(FStringView InUrl, FStringView InPath, uint32 InTimeOutMs, TArrayView<int32> OutResults)
+{
+	auto AnsiUrl = StringCast<ANSICHAR>(InUrl.GetData(), InUrl.Len());
+	LatencyTest(AnsiUrl, InPath, InTimeOutMs, OutResults);
 }
 
 } // namespace UE::IoStore

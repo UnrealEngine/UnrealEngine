@@ -56,6 +56,7 @@ namespace UE::IoStore
 
 extern FString GIasOnDemandTocExt;
 void LatencyTest(FStringView, FStringView, uint32, TArrayView<int32>);
+void LatencyTest(FAnsiStringView, FStringView, uint32, TArrayView<int32>);
 
 ///////////////////////////////////////////////////////////////////////////////
 /** Note that GIasHttpPrimaryEndpoint has no effect after initial start up */
