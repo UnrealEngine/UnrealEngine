@@ -7,6 +7,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MultiServerBeaconHost)
 
+extern int32 GMultiServerAllowRemoteObjectReferences;
+
 AMultiServerBeaconHost::AMultiServerBeaconHost(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer)
 {
@@ -39,6 +41,7 @@ bool AMultiServerBeaconHost::InitHost()
 				NetDriver->InitialConnectTimeout = BeaconConnectionInitialTimeout;
 				NetDriver->ConnectionTimeout = BeaconConnectionTimeout;
 				NetDriver->SetReplicateTransactionally(false);
+				NetDriver->SetUsingRemoteObjectReferences(!!UE_WITH_REMOTE_OBJECT_HANDLE && GMultiServerAllowRemoteObjectReferences);
 				return true;
 			}
 			else

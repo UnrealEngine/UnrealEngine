@@ -2245,6 +2245,15 @@ public:
 		bReplicateTransactionally = bInReplicateTransactionally;
 	}
 
+	/** Returns true if references to UObjects should be serialized as FRemoteObjectReference */
+	bool IsUsingRemoteObjectReferences() const { return bUseRemoteObjectRefs; }
+
+	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not references to UObjects (either from TObjectPtr or TWeakObjectPtr) are serialized as FRemoteObjectReference */
+	void SetUsingRemoteObjectReferences(bool bValue)
+	{
+		bUseRemoteObjectRefs = bValue;
+	}
+
 protected:
 	
 	/** Stream of random numbers to be used by this instance of UNetDriver */
@@ -2383,4 +2392,7 @@ private:
 
 	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not property replication happens within a transaction */
 	bool bReplicateTransactionally = true;
+
+	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not references to UObjects (either from TObjectPtr or TWeakObjectPtr) are serialized as FRemoteObjectReference */
+	bool bUseRemoteObjectRefs = false;
 };

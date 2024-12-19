@@ -827,6 +827,42 @@ UObject* FRemoteObjectReference::Resolve() const
 	return ToObjectPtr().Get();
 }
 
+bool FRemoteObjectReference::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+{
+	// Serialize remote object id
+	Ar << *this;
+
+	// Serialize the pathname of the object if possible which will then be used on the receiving end to find assets loaded by both servers in memory
+	FString PathName;
+	if (Ar.IsSaving() && ObjectId.IsValid())
+	{		
+		if (UObject* ExistingObject = StaticFindObjectFastInternal(ObjectId))
+		{
+			PathName = ExistingObject->GetPathName();
+		}
+	}
+
+	Ar << PathName;
+
+	if (Ar.IsLoading() && PathName.Len())
+	{
+		// We currently can't differentiate between assets that exist on both servers which we don't want to migrate
+		// so try to find the object in memory first by its id and if it doesn't exist try to find the object by pathname
+		// and if such object does exist use its remote id to resolve this reference to avoid migrating the asset from another server
+		UObject* ExistingObject = StaticFindObjectFastInternal(ObjectId);
+		if (!ExistingObject)
+		{
+			ExistingObject = StaticFindObject(UObject::StaticClass(), nullptr, *PathName);
+			if (ExistingObject)
+			{
+				ObjectId = FRemoteObjectId(ExistingObject);
+			}
+		}
+	}
+	bOutSuccess = true;
+	return bOutSuccess;
+}
+
 FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref)
 {
 	Ar << Ref.ObjectId;

@@ -9,6 +9,8 @@
 #include "UObject/LinkerPlaceholderExportObject.h"
 #include "UObject/LinkerPlaceholderClass.h"
 #include "UObject/PropertyHelper.h"
+#include "UObject/RemoteObjectTransfer.h"
+#include "UObject/CoreNet.h"
 
 /*-----------------------------------------------------------------------------
 	FObjectProperty.
@@ -332,6 +334,28 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		}
 	}
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+bool FObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+{
+	const bool bUseRemoteObjectReference = Map && Map->IsUsingRemoteObjectReferences() && HasAnyPropertyFlags(CPF_TObjectPtr);
+	if (bUseRemoteObjectReference)
+	{
+		TObjectPtr<UObject>* ObjectPtr = GetPropertyValuePtr(Data);
+
+		FRemoteObjectReference RemoteReference(*ObjectPtr);
+		bool bResult = false;
+		RemoteReference.NetSerialize(Ar, Map, bResult);
+
+		if (Ar.IsLoading())
+		{
+			*ObjectPtr = TObjectPtr<UObject>(RemoteReference.ToObjectPtr());
+		}
+		return bResult;
+	}
+	return Super::NetSerializeItem(Ar, Map, Data, MetaData);
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 const TCHAR* FObjectProperty::ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const
 {

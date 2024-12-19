@@ -7,6 +7,7 @@
 #include "UObject/CoreNet.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
+#include "UObject/RemoteObjectTransfer.h"
 #include "Misc/EngineNetworkCustomVersion.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCoreNet, Log, All);
@@ -440,6 +441,10 @@ FArchive& FNetBitWriter::operator<<(class FName& N)
 
 FArchive& FNetBitWriter::operator<<(UObject*& Object)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_CLOG(PackageMap->IsUsingRemoteObjectReferences(), LogCoreNet, Warning, TEXT("Sending raw object reference when NetDriver expects remote references (%s)"), *GetFullNameSafe(Object));
+#endif
+
 	PackageMap->SerializeObject(*this, UObject::StaticClass(), Object);
 	return *this;
 }
@@ -491,11 +496,29 @@ FArchive& FNetBitWriter::operator<<(FSoftObjectPtr& Value)
 
 FArchive& FNetBitWriter::operator<<(FObjectPtr& Value)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (PackageMap->IsUsingRemoteObjectReferences())
+	{
+		FRemoteObjectReference RemoteReference(Value);
+		bool bResult = false;
+		RemoteReference.NetSerialize(*this, PackageMap, bResult);
+		return *this;
+	}
+#endif
 	return FArchiveUObject::SerializeObjectPtr(*this, Value);
 }
 
 FArchive& FNetBitWriter::operator<<(struct FWeakObjectPtr& WeakObjectPtr)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (PackageMap->IsUsingRemoteObjectReferences())
+	{
+		FRemoteObjectReference RemoteReference(WeakObjectPtr);
+		bool bResult = false;
+		RemoteReference.NetSerialize(*this, PackageMap, bResult);
+		return *this;
+	}
+#endif
 	return FArchiveUObject::SerializeWeakObjectPtr(*this, WeakObjectPtr);
 }
 
@@ -523,6 +546,10 @@ FNetBitReader::~FNetBitReader() = default;
 
 FArchive& FNetBitReader::operator<<(UObject*& Object)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_CLOG(PackageMap->IsUsingRemoteObjectReferences(), LogCoreNet, Warning, TEXT("Received raw object reference when NetDriver expects remote references (%s)"), *GetFullNameSafe(Object));
+#endif
+
 	PackageMap->SerializeObject(*this, UObject::StaticClass(), Object);
 	return *this;
 }
@@ -594,11 +621,31 @@ FArchive& FNetBitReader::operator<<(FSoftObjectPtr& Value)
 
 FArchive& FNetBitReader::operator<<(FObjectPtr& Value)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (PackageMap->IsUsingRemoteObjectReferences())
+	{
+		FRemoteObjectReference RemoteReference;
+		bool bResult = false;
+		RemoteReference.NetSerialize(*this, PackageMap, bResult);
+		Value = RemoteReference.ToObjectPtr();
+		return *this;
+	}
+#endif
 	return FArchiveUObject::SerializeObjectPtr(*this, Value);
 }
 
 FArchive& FNetBitReader::operator<<(struct FWeakObjectPtr& WeakObjectPtr)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (PackageMap->IsUsingRemoteObjectReferences())
+	{
+		FRemoteObjectReference RemoteReference;
+		bool bResult = false;
+		RemoteReference.NetSerialize(*this, PackageMap, bResult);
+		WeakObjectPtr = RemoteReference.ToWeakPtr();
+		return *this;
+	}
+#endif
 	return FArchiveUObject::SerializeWeakObjectPtr(*this, WeakObjectPtr);
 }
 

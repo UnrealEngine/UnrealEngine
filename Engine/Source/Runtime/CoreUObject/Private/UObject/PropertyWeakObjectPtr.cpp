@@ -5,6 +5,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/LinkerPlaceholderExportObject.h"
 #include "UObject/LinkerPlaceholderClass.h"
+#include "UObject/RemoteObjectTransfer.h"
+#include "UObject/CoreNet.h"
 
 /*-----------------------------------------------------------------------------
 	FWeakObjectProperty.
@@ -103,6 +105,28 @@ void FWeakObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 		}
 	}
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+bool FWeakObjectProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData) const
+{
+	const bool bUseRemoteObjectReference = Map && Map->IsUsingRemoteObjectReferences();
+	if (bUseRemoteObjectReference)
+	{
+		FWeakObjectPtr* WeakPtr = GetPropertyValuePtr(Data);
+
+		FRemoteObjectReference RemoteReference(FObjectPtr(WeakPtr->GetRemoteId()));
+		bool bResult = false;
+		RemoteReference.NetSerialize(Ar, Map, bResult);
+
+		if (Ar.IsLoading())
+		{
+			*WeakPtr = RemoteReference.ToWeakPtr();
+		}
+		return bResult;
+	}
+	return Super::NetSerializeItem(Ar, Map, Data, MetaData);
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 UObject* FWeakObjectProperty::GetObjectPropertyValue(const void* PropertyValueAddress) const
 {

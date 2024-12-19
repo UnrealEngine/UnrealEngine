@@ -232,6 +232,7 @@ class UPackageMap : public UObject
 	virtual UObject*		GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const bool bIgnoreMustBeMapped ) { return NULL; }
 	virtual FNetworkGUID	GetNetGUIDFromObject( const UObject* InObject) const { return FNetworkGUID(); }
 	virtual bool			IsGUIDBroken( const FNetworkGUID& NetGUID, const bool bMustBeRegistered ) const { return false; }
+	virtual bool			IsUsingRemoteObjectReferences() const { return false; }
 
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 

@@ -13,6 +13,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MultiServerBeaconClient)
 
+int32 GMultiServerAllowRemoteObjectReferences = 1;
+static FAutoConsoleVariableRef CVarMultiServerAllowRemoteObjectReferences(
+	TEXT("multiserver.AllowRemoteObjectReferences"),
+	GMultiServerAllowRemoteObjectReferences,
+	TEXT("Whether references to UObjects are replicated as remote object references between servers"));
+
 AMultiServerBeaconClient::AMultiServerBeaconClient() :
 	Super()
 {
@@ -115,6 +121,16 @@ void AMultiServerBeaconClient::ClientPeerConnected_Implementation(const FString&
 void AMultiServerBeaconClient::OnFailure()
 {
 	Super::OnFailure();
+}
+
+bool AMultiServerBeaconClient::InitBase()
+{
+	if (Super::InitBase() && NetDriver)
+	{
+		NetDriver->SetUsingRemoteObjectReferences(!!UE_WITH_REMOTE_OBJECT_HANDLE && GMultiServerAllowRemoteObjectReferences);
+		return true;
+	}
+	return false;
 }
 
 void AMultiServerBeaconClient::ServerUpdateLevelVisibility_Implementation(const FUpdateLevelVisibilityLevelInfo& LevelVisibility)

@@ -31,6 +31,10 @@ public:
 	virtual void OnFailure() override;
 //~ End AOnlineBeaconClient interface
 
+//~ Begin AOnlineBeacon interface
+	virtual bool InitBase() override;
+//~ End AOnlineBeacon interface
+
 	/**
 	 * Attempt to connect to another specified MultiServer node.
 	 * AOnlineBeaconClient::OnFailure will be called immediately if there's a problem

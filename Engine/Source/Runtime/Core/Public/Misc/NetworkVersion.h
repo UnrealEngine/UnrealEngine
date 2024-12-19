@@ -45,6 +45,7 @@ enum class EEngineNetworkRuntimeFeatures : uint16
 {
 	None = 0,
 	IrisEnabled = 1 << None, // Are we running the Iris or Generic replication system
+	UseRemoteObjectReferences = 1 << IrisEnabled, // Are UObjects being serialized as remote object references
 };
 ENUM_CLASS_FLAGS(EEngineNetworkRuntimeFeatures);
 

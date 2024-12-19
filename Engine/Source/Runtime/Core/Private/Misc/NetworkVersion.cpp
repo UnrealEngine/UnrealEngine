@@ -339,4 +339,8 @@ void FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(EEngineNetworkRuntime
 	{
 		OutVerboseDescription.Append(TEXT("GenericReplication"));
 	}
+	if (EnumHasAnyFlags(FeaturesBitflag, EEngineNetworkRuntimeFeatures::UseRemoteObjectReferences))
+	{
+		OutVerboseDescription.Append(TEXT(", UseRemoteObjectReferences"));
+	}
 }

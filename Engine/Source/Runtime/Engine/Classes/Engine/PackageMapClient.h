@@ -456,6 +456,7 @@ public:
 	ENGINE_API virtual bool SerializeNewActor( FArchive& Ar, class UActorChannel *Channel, class AActor*& Actor) override;
 	
 	ENGINE_API virtual bool WriteObject( FArchive& Ar, UObject* InOuter, FNetworkGUID NetGUID, FString ObjName ) override;
+	ENGINE_API virtual bool IsUsingRemoteObjectReferences() const override;
 
 	// UPackageMapClient Connection specific methods
 

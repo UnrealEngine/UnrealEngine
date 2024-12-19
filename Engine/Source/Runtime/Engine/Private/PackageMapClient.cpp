@@ -466,6 +466,18 @@ bool UPackageMapClient::WriteObject( FArchive& Ar, UObject* ObjOuter, FNetworkGU
 	return true;
 }
 
+bool UPackageMapClient::IsUsingRemoteObjectReferences() const
+{
+	if (Connection)
+	{
+		if (UNetDriver* Driver = Connection->Driver.Get())
+		{
+			return Driver->IsUsingRemoteObjectReferences();
+		}
+	}
+	return false;
+}
+
 /**
  *	Standard method of serializing a new actor.
  *		For static actors, this will just be a single call to SerializeObject, since they can be referenced by their path name.

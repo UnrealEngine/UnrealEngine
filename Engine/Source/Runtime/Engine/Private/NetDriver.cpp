@@ -2304,6 +2304,12 @@ EEngineNetworkRuntimeFeatures UNetDriver::GetNetworkRuntimeFeatures() const
 		EnumAddFlags(NetDriverFeatures, EEngineNetworkRuntimeFeatures::IrisEnabled);
 	}
 
+	const bool bWithRemoteObjectReferences = !!UE_WITH_REMOTE_OBJECT_HANDLE;
+	if (bWithRemoteObjectReferences && bUseRemoteObjectRefs)	
+	{
+		EnumAddFlags(NetDriverFeatures, EEngineNetworkRuntimeFeatures::UseRemoteObjectReferences);
+	}
+
 	return NetDriverFeatures;
 }
 
