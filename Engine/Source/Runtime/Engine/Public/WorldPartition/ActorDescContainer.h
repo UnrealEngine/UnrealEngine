@@ -211,6 +211,7 @@ private:
 	void RemoveChildActorFromParentMap(FWorldPartitionActorDesc* ActorDesc);
 
 	void PropagateActorToWorldUpdate(FWorldPartitionActorDesc* ActorDesc);
+	void PropagateActorToWorldUpdateInternal(FWorldPartitionActorDesc* ActorDesc, TSet<FGuid>& CycleDetector);
 
 	static FUObjectAnnotationSparse<FDeletedObjectPlaceholderAnnotation, true> DeletedObjectPlaceholdersAnnotation;
 
