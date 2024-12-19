@@ -10,10 +10,7 @@ namespace Verse
 
 FLocalAllocator::~FLocalAllocator()
 {
-	if (bGTrue)
-	{
-		V_DIE("Should never destruct Verse local allocators");
-	}
+	V_DIE_IF_MSG(bGTrue, "Should never destruct Verse local allocators");
 }
 
 } // namespace Verse

@@ -1219,10 +1219,7 @@ class FInterpreter
 			return *RationalSource;
 		}
 
-		if (!Source.IsInt())
-		{
-			V_DIE("Unsupported operands were passed to a Rational operation!");
-		}
+		V_DIE_UNLESS_MSG(Source.IsInt(), "Unsupported operands were passed to a Rational operation!");
 
 		return VRational::New(Context, Source.AsInt(), VInt(Context, 1));
 	}
@@ -1368,7 +1365,6 @@ class FInterpreter
 		}
 
 		V_DIE("Unsupported operands were passed to a `Mul` operation!");
-		VERSE_UNREACHABLE();
 	}
 
 	template <typename OpType>

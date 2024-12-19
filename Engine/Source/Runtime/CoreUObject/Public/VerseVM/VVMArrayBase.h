@@ -391,7 +391,6 @@ public:
 			return FString(*Utf8String);
 		}
 		V_DIE("Couldn't convert Array to String!");
-		return FString();
 	}
 
 	FUtf8StringView AsStringView() const
@@ -405,7 +404,6 @@ public:
 			return FUtf8StringView(GetData<UTF8CHAR>(), Num());
 		}
 		V_DIE("Couldn't convert Array to String!");
-		return FUtf8StringView();
 	}
 
 	bool Equals(const FUtf8StringView String) const

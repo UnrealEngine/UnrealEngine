@@ -137,10 +137,7 @@ FContextImpl::FContextImpl()
 
 FContextImpl::~FContextImpl()
 {
-	if (bGTrue)
-	{
-		V_DIE("Contexts should be pooled, never destroyed");
-	}
+	V_DIE_IF_MSG(bGTrue, "Contexts should be pooled, never destroyed");
 }
 
 void FContextImpl::ValidateUnclaimedContext()

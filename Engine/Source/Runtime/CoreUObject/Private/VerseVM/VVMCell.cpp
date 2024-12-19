@@ -88,21 +88,18 @@ bool VCell::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<
 {
 	V_DIE("VCell subtype without `EqualImpl` override called! Either this type should have an override "
 		  "if comparable OR a non-comparable type is being compared which is an error.");
-	return false;
 }
 
 uint32 VCell::GetTypeHashImpl()
 {
 	V_DIE("VCell subtype without `GetTypeHashImpl` override called! Either this type should have an override "
 		  "if hashable OR a non-hashable type is being hashed which is an error.");
-	return 0;
 }
 
 VValue VCell::MeltImpl(FAllocationContext Context)
 {
 	V_DIE("VCell subtype without `MeltImpl` override called! Either this type should have an override "
 		  "or an invalid subtype is being melted.");
-	return VValue();
 }
 
 FOpResult VCell::FreezeImpl(FAllocationContext Context)
@@ -115,7 +112,6 @@ FOpResult VCell::FreezeImpl(FAllocationContext Context)
 bool VCell::SubsumesImpl(FAllocationContext, VValue)
 {
 	V_DIE("VCell subtype without `SubsumesImpl` override called!");
-	return false;
 }
 
 void VCell::VisitMembersImpl(FAllocationContext, FDebuggerVisitor&)
