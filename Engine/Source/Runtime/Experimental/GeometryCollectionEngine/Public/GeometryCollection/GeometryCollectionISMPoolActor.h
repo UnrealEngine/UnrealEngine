@@ -21,7 +21,9 @@ private:
 
 public:
 	/** Returns ISMPoolComp subobject **/
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UGeometryCollectionISMPoolComponent* GetISMPoolComp() const { return ISMPoolComp; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 
