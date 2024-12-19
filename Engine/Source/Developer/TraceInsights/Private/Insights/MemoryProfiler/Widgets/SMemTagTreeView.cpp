@@ -4,6 +4,7 @@
 
 #include "DesktopPlatformModule.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/ConfigCacheIni.h"
 #include "SlateOptMacros.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorPicker.h"
@@ -22,6 +23,7 @@
 #include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTag.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTracker.h"
+#include "Insights/MemoryProfiler/ViewModels/MemTagBudget.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagNode.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagTableViewPresets.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
@@ -63,6 +65,7 @@ void SMemTagTreeView::Construct(const FArguments& InArgs, TSharedPtr<SMemoryProf
 	ApplyViewPreset(*(*GetAvailableViewPresets())[0]);
 
 	UpdateSelectionStatsText();
+	InitBudgetOptions();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -144,7 +147,22 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SMemTagTreeView::ConstructExtraToolbar()
 {
-	return ConstructTracksMiniToolbar();
+	TSharedPtr<SVerticalBox> Box = SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	[
+		ConstructTracksMiniToolbar()
+	]
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.Padding(FMargin(0.0f, 4.0f, 0.0f, 0.0f))
+	[
+		ConstructBudgetSettingsToolbar()
+	];
+
+	return Box;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -264,7 +282,7 @@ FText SMemTagTreeView::TagSet_GetSelectedText() const
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SMemTagTreeView::ConstructTracksMiniToolbar()
 {
-	TSharedRef<SWidget> Widget = SNew(SHorizontalBox)
+	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
 
 	+ SHorizontalBox::Slot()
 	.VAlign(VAlign_Center)
@@ -348,7 +366,95 @@ TSharedRef<SWidget> SMemTagTreeView::ConstructTracksMiniToolbar()
 		.ToolTip(LOCTEXT("LargeHeight_ToolTip", "Change height of LLM Tag Graph tracks to Large."))
 	];
 
-	return Widget;
+	return Box;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SWidget> SMemTagTreeView::ConstructBudgetSettingsToolbar()
+{
+	float constexpr TopPadding = 0.0f;
+
+	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(0.0f, TopPadding, 4.0f, 0.0f)
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("BudgetFileText", "Budget File:"))
+	]
+
+	+ SHorizontalBox::Slot()
+	.FillWidth(1.0f)
+	.VAlign(VAlign_Center)
+	.Padding(0.0f, TopPadding, 0.0f, 0.0f)
+	[
+		SAssignNew(BudgetFileComboBox, SComboBox<TSharedPtr<FMemTagBudgetFileDesc>>)
+		.ToolTipText(this, &SMemTagTreeView::BudgetFile_GetTooltipText)
+		.OptionsSource(&AvailableBudgetFiles)
+		.OnSelectionChanged(this, &SMemTagTreeView::BudgetFile_OnSelectionChanged)
+		.OnGenerateWidget(this, &SMemTagTreeView::BudgetFile_OnGenerateWidget)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::BudgetFile_GetSelectedText)
+		]
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(6.0f, TopPadding, 4.0f, 0.0f)
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("BudgetModeText", "Mode:"))
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(0.0f, TopPadding, 0.0f, 0.0f)
+	[
+		SAssignNew(BudgetModeComboBox, SComboBox<TSharedPtr<FMemTagBudgetModeDesc>>)
+		.ToolTipText(this, &SMemTagTreeView::BudgetMode_GetTooltipText)
+		.OptionsSource(&AvailableBudgetModes)
+		.OnSelectionChanged(this, &SMemTagTreeView::BudgetMode_OnSelectionChanged)
+		.OnGenerateWidget(this, &SMemTagTreeView::BudgetMode_OnGenerateWidget)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::BudgetMode_GetSelectedText)
+		]
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(6.0f, TopPadding, 4.0f, 0.0f)
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("PlatformModeText", "Platform:"))
+	]
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(0.0f, TopPadding, 0.0f, 0.0f)
+	[
+		SAssignNew(BudgetPlatformComboBox, SComboBox<TSharedPtr<FMemTagBudgetPlatformDesc>>)
+		.ToolTipText(this, &SMemTagTreeView::BudgetPlatform_GetTooltipText)
+		.OptionsSource(&AvailableBudgetPlatforms)
+		.OnSelectionChanged(this, &SMemTagTreeView::BudgetPlatform_OnSelectionChanged)
+		.OnGenerateWidget(this, &SMemTagTreeView::BudgetPlatform_OnGenerateWidget)
+		[
+			SNew(STextBlock)
+			.Text(this, &SMemTagTreeView::BudgetPlatform_GetSelectedText)
+		]
+	];
+
+	return Box;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -749,6 +855,8 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 					MemTagNode.SetParentTagNode(ParentNodePtr);
 				}
 			}
+
+			ApplyBudgetToNodes();
 		}
 
 		const auto& TagSets = SharedState.GetTagSets();
@@ -894,11 +1002,11 @@ void SMemTagTreeView::UpdateStatsInternal()
 				continue;
 			}
 			FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
-			MemTagNode.ResetAggregatedStats();
 
 			FMemoryTag* MemTag = MemTagNode.GetMemTag();
 			if (!MemTag)
 			{
+				MemTagNode.ResetAggregatedStats();
 				continue;
 			}
 
@@ -917,6 +1025,10 @@ void SMemTagTreeView::UpdateStatsInternal()
 			{
 				MemTagNode.GetStats().SizeA = CurrentStats.SizeA;
 			}
+			else
+			{
+				MemTagNode.GetStats().SizeA = 0;
+			}
 
 			CurrentStats.SizeB = std::numeric_limits<int64>::max();
 			MemoryProvider->EnumerateTagSamples(MemTag->GetTrackerId(), MemTag->GetId(), TimeMarkerB, TimeMarkerB, true,
@@ -930,6 +1042,10 @@ void SMemTagTreeView::UpdateStatsInternal()
 			if (CurrentStats.SizeB != std::numeric_limits<int64>::max())
 			{
 				MemTagNode.GetStats().SizeB = CurrentStats.SizeB;
+			}
+			else
+			{
+				MemTagNode.GetStats().SizeB = 0;
 			}
 
 			CurrentStats.SampleCount = 0;
@@ -956,7 +1072,17 @@ void SMemTagTreeView::UpdateStatsInternal()
 				MemTagNode.GetStats().SizeMax = CurrentStats.SizeMax;
 				MemTagNode.GetStats().SizeAverage = CurrentStats.SizeAverage / CurrentStats.SampleCount;
 			}
+			else
+			{
+				MemTagNode.GetStats().SampleCount = 0;
+				MemTagNode.GetStats().SizeMin = 0;
+				MemTagNode.GetStats().SizeMax = 0;
+				MemTagNode.GetStats().SizeAverage = 0;
+			}
 		}
+
+		UpdateSelectionStatsText();
+		UpdateAggregatedValuesRec(*Root);
 	}
 }
 
@@ -1199,7 +1325,7 @@ void SMemTagTreeView::LoadReportXML()
 	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (ProfilerWindow.IsValid())
 	{
-		TArray<FString> OutFiles;
+		TArray<FString> Files;
 		bool bOpened = false;
 
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
@@ -1218,15 +1344,15 @@ void SMemTagTreeView::LoadReportXML()
 				DefaultFile, // Not actually used. See FDesktopPlatformWindows::FileDialogShared implementation. :(
 				LOCTEXT("LoadReportXML_FileFilter", "XML files (*.xml)|*.xml|All files (*.*)|*.*").ToString(),
 				EFileDialogFlags::None,
-				OutFiles
+				Files
 			);
 		}
 
-		if (bOpened == true && OutFiles.Num() == 1)
+		if (bOpened && Files.Num() == 1)
 		{
 			FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
 			SharedState.RemoveAllMemTagGraphTracks();
-			SharedState.CreateTracksFromReport(OutFiles[0]);
+			SharedState.CreateTracksFromReport(Files[0]);
 		}
 	}
 }
@@ -1610,6 +1736,461 @@ void SMemTagTreeView::SetEditableColor(FLinearColor NewColor)
 void SMemTagTreeView::ColorPickerCancelled(FLinearColor OriginalColor)
 {
 	SetEditableColor(OriginalColor);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Budget File
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::BudgetFile_OnSelectionChanged(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile, ESelectInfo::Type SelectInfo)
+{
+	if (InBudgetFile.IsValid() &&
+		InBudgetFile->Type == FMemTagBudgetFileDesc::EType::OpenFileDialog)
+	{
+		TArray<FString> Files;
+		bool bOpened = false;
+
+		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+		if (DesktopPlatform != nullptr)
+		{
+			FSlateApplication::Get().CloseToolTip();
+
+			const FString DefaultPath(FPaths::RootDir() / TEXT("Engine/Programs/UnrealInsights/Config"));
+
+			bOpened = DesktopPlatform->OpenFileDialog
+			(
+				FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+				LOCTEXT("LoadBudgetFile_FileDesc", "Open the Memory Budget .xml file...").ToString(),
+				DefaultPath,
+				FString(),
+				LOCTEXT("LoadBudgetFile_FileFilter", "XML files (*.xml)|*.xml|All files (*.*)|*.*").ToString(),
+				EFileDialogFlags::None,
+				Files
+			);
+		}
+
+		if (bOpened && Files.Num() == 1)
+		{
+			InBudgetFile = MakeShared<FMemTagBudgetFileDesc>(FPaths::GetCleanFilename(Files[0]), Files[0]);
+			bool bIsAlreadyAvailable = false;
+			for (int32 BudgetFileIndex = 0; BudgetFileIndex < AvailableBudgetFiles.Num() - 1; ++BudgetFileIndex)
+			{
+				if (*InBudgetFile == *AvailableBudgetFiles[BudgetFileIndex])
+				{
+					InBudgetFile = AvailableBudgetFiles[BudgetFileIndex];
+					bIsAlreadyAvailable = true;
+				}
+			}
+			if (!bIsAlreadyAvailable)
+			{
+				AvailableBudgetFiles.Insert(InBudgetFile, AvailableBudgetFiles.Num() - 1);
+			}
+			BudgetFileComboBox->SetSelectedItem(InBudgetFile);
+		}
+		else
+		{
+			// No file opened, revert combo box selection
+			InBudgetFile = SelectedBudgetFile;
+			BudgetFileComboBox->SetSelectedItem(SelectedBudgetFile);
+		}
+	}
+
+	if (InBudgetFile.IsValid())
+	{
+		if (!SelectedBudgetFile.IsValid() || *SelectedBudgetFile != *InBudgetFile)
+		{
+			SelectedBudgetFile = InBudgetFile;
+			CurrentBudget = MakeShared<FMemTagBudget>(InBudgetFile->Name);
+			if (!CurrentBudget->LoadFromFile(InBudgetFile->FileName))
+			{
+				// error
+			}
+			OnBudgetChanged();
+		}
+	}
+	else if (SelectedBudgetFile.IsValid())
+	{
+		SelectedBudgetFile = nullptr;
+		CurrentBudget = nullptr;
+		OnBudgetChanged();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> SMemTagTreeView::BudgetFile_OnGenerateWidget(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile)
+{
+	if (InBudgetFile.IsValid())
+	{
+		if (InBudgetFile->Type == FMemTagBudgetFileDesc::EType::NamedBudgetFile)
+		{
+			return SNew(STextBlock)
+				.Text(FText::FromString(FString::Printf(TEXT("%s (%s)"), *InBudgetFile->Name, *InBudgetFile->FileName)));
+				//.Text(FText::FromString(InBudgetFile->Name))
+				//.ToolTip(FSlateApplicationBase::Get().MakeToolTip(FText::FromString(InBudgetFile->FileName)));
+		}
+		else if (InBudgetFile->Type == FMemTagBudgetFileDesc::EType::OpenFileDialog)
+		{
+			return SNew(STextBlock)
+				.Text(LOCTEXT("BudgetFileComboBox_OpenFileOption", "Open file..."));
+		}
+	}
+	return SNew(SBox);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemTagTreeView::BudgetFile_GetSelectedText() const
+{
+	if (SelectedBudgetFile.IsValid())
+	{
+		if (SelectedBudgetFile->Type == FMemTagBudgetFileDesc::EType::NamedBudgetFile)
+		{
+			return FText::FromString(*SelectedBudgetFile->Name);
+		}
+		else if (SelectedBudgetFile->Type == FMemTagBudgetFileDesc::EType::OpenFileDialog)
+		{
+			return LOCTEXT("BudgetFileComboBox_OpenFileOption2", "Choose budget file...");
+		}
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemTagTreeView::BudgetFile_GetTooltipText() const
+{
+	return LOCTEXT("BudgetFileComboBox_Tooltip", "Choose the current memory budget file");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Budget Mode
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::BudgetMode_OnSelectionChanged(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode, ESelectInfo::Type SelectInfo)
+{
+	if (InBudgetMode.IsValid())
+	{
+		if (!SelectedBudgetMode.IsValid() || !SelectedBudgetMode->Name.Equals(InBudgetMode->Name, ESearchCase::IgnoreCase))
+		{
+			SelectedBudgetMode = InBudgetMode;
+			ApplyBudgetToNodes();
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> SMemTagTreeView::BudgetMode_OnGenerateWidget(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode)
+{
+	return SNew(STextBlock)
+		.Text(FText::FromString(InBudgetMode->Name));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemTagTreeView::BudgetMode_GetSelectedText() const
+{
+	if (SelectedBudgetMode.IsValid())
+	{
+		return FText::FromString(SelectedBudgetMode->Name);
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemTagTreeView::BudgetMode_GetTooltipText() const
+{
+	return LOCTEXT("BudgetModeComboBox_Tooltip", "Choose the current memory budget mode");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Budget Platform
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::BudgetPlatform_OnSelectionChanged(TSharedPtr<FMemTagBudgetPlatformDesc> InBudgetPlatform, ESelectInfo::Type SelectInfo)
+{
+	if (InBudgetPlatform.IsValid())
+	{
+		if (!SelectedBudgetPlatform.IsValid() || !SelectedBudgetPlatform->Name.Equals(InBudgetPlatform->Name, ESearchCase::IgnoreCase))
+		{
+			SelectedBudgetPlatform = InBudgetPlatform;
+			ApplyBudgetToNodes();
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> SMemTagTreeView::BudgetPlatform_OnGenerateWidget(TSharedPtr<FMemTagBudgetPlatformDesc> InBudgetPlatform)
+{
+	return SNew(STextBlock)
+		.Text(FText::FromString(InBudgetPlatform->Name));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemTagTreeView::BudgetPlatform_GetSelectedText() const
+{
+	if (SelectedBudgetPlatform.IsValid())
+	{
+		return FText::FromString(SelectedBudgetPlatform->Name);
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemTagTreeView::BudgetPlatform_GetTooltipText() const
+{
+	return LOCTEXT("BudgetPlatformComboBox_Tooltip", "Choose the current memory budget platform");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Budget
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::InitBudgetOptions()
+{
+	CurrentBudget.Reset();
+
+	AvailableBudgetFiles.Reset();
+
+	FConfigFile* Settings = GConfig->FindConfigFileWithBaseName(TEXT("UnrealInsightsSettings"));
+	if (Settings != nullptr)
+	{
+		const FConfigSection* Section = Settings->FindSection(TEXT("Insights.MemoryProfiler"));
+		if (Section != nullptr)
+		{
+			FName KeyName(TEXT("BudgetFilePath"));
+			for (FConfigSection::TConstKeyIterator It(*Section, KeyName); It; ++It)
+			{
+				const FString& ValueString = It.Value().GetValue();
+
+				FString Label;
+				FParse::Value(*ValueString, TEXT("Label="), Label);
+
+				FString Path;
+				FParse::Value(*ValueString, TEXT("Path="), Path);
+
+				FString FullPath = FPaths::Combine(*FPaths::RootDir(), Path);
+				if (FPaths::FileExists(FullPath))
+				{
+					AvailableBudgetFiles.Insert(MakeShared<FMemTagBudgetFileDesc>(Label, FullPath), 0);
+					UE_LOG(LogMemoryProfiler, Log, TEXT("Budget file found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
+				}
+				else
+				{
+					UE_LOG(LogMemoryProfiler, Warning, TEXT("Budget file not found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogMemoryProfiler, Log, TEXT("Couldn't find Insights.MemoryProfiler config section"));
+		}
+	}
+	else
+	{
+		UE_LOG(LogMemoryProfiler, Log, TEXT("Couldn't find UnrealInsightsSettings config"));
+	}
+
+	AvailableBudgetFiles.Add(MakeShared<FMemTagBudgetFileDesc>()); // open file dialog
+
+	AvailableBudgetModes.Reset();
+	AvailableBudgetPlatforms.Reset();
+	AvailablePlatforms.Reset();
+
+	if (AvailableBudgetFiles.Num() > 1)
+	{
+		BudgetFileComboBox->SetSelectedItem(AvailableBudgetFiles[0]);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::OnBudgetChanged()
+{
+	bIsLoadingBudget = true;
+
+	// Save the selected Budget Mode.
+	TSharedPtr<FMemTagBudgetModeDesc> PrevSelectedBudgetMode = SelectedBudgetMode;
+
+	// Save the selected Budget Platform.
+	TSharedPtr<FMemTagBudgetPlatformDesc> PrevSelectedBudgetPlatform = SelectedBudgetPlatform;
+
+	AvailableBudgetModes.Reset();
+	AvailableBudgetPlatforms.Reset();
+	AvailablePlatforms.Reset();
+
+	if (CurrentBudget.IsValid())
+	{
+		// The "default" budget platform is always the first one.
+		AvailableBudgetPlatforms.Add(MakeShared<FMemTagBudgetPlatformDesc>(TEXT("Default")));
+		AvailablePlatforms.Add(AvailableBudgetPlatforms[0]->Name);
+
+		// Add modes and platforms available in the current budget.
+		for (const auto& BudgetMode : CurrentBudget->GetModes())
+		{
+			const FString& ModeName = BudgetMode->GetName();
+			AvailableBudgetModes.Add(MakeShared<FMemTagBudgetModeDesc>(ModeName));
+
+			TArray<FString> Platforms;
+			BudgetMode->GetPlatforms(Platforms);
+			for (const FString& Platform : Platforms)
+			{
+				bool bIsAlreadyInSet = false;
+				AvailablePlatforms.Add(Platform, &bIsAlreadyInSet);
+				if (!bIsAlreadyInSet)
+				{
+					AvailableBudgetPlatforms.Add(MakeShared<FMemTagBudgetPlatformDesc>(Platform));
+				}
+			}
+		}
+	}
+
+	// Restore selection for Budget Mode.
+	if (PrevSelectedBudgetMode.IsValid())
+	{
+		bool bFound = false;
+		for (const auto& BudgetMode : AvailableBudgetModes)
+		{
+			if (PrevSelectedBudgetMode->Name.Equals(BudgetMode->Name, ESearchCase::CaseSensitive))
+			{
+				BudgetModeComboBox->SetSelectedItem(BudgetMode);
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			if (AvailableBudgetModes.Num() > 0)
+			{
+				// Select first available mode.
+				BudgetModeComboBox->SetSelectedItem(AvailableBudgetModes[0]);
+			}
+			else
+			{
+				BudgetModeComboBox->ClearSelection();
+			}
+		}
+	}
+	if (!SelectedBudgetMode.IsValid() && AvailableBudgetModes.Num() > 0)
+	{
+		// Select the first available budget mode.
+		BudgetModeComboBox->SetSelectedItem(AvailableBudgetModes[0]);
+	}
+
+	// Restore selection for Budget Platform.
+	if (PrevSelectedBudgetPlatform.IsValid())
+	{
+		bool bFound = false;
+		for (const auto& BudgetPlatform : AvailableBudgetPlatforms)
+		{
+			if (PrevSelectedBudgetPlatform->Name.Equals(BudgetPlatform->Name, ESearchCase::CaseSensitive))
+			{
+				BudgetPlatformComboBox->SetSelectedItem(BudgetPlatform);
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			if (AvailableBudgetPlatforms.Num() > 0)
+			{
+				// Select the first available platform.
+				BudgetPlatformComboBox->SetSelectedItem(AvailableBudgetPlatforms[0]);
+			}
+			else
+			{
+				BudgetPlatformComboBox->ClearSelection();
+			}
+		}
+	}
+	if (!SelectedBudgetPlatform.IsValid() && AvailableBudgetPlatforms.Num() > 0)
+	{
+		// Select the first available platform.
+		BudgetPlatformComboBox->SetSelectedItem(AvailableBudgetPlatforms[0]);
+	}
+
+	bIsLoadingBudget = false;
+	ApplyBudgetToNodes();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::ApplyBudgetToNodes()
+{
+	if (bIsLoadingBudget)
+	{
+		return;
+	}
+
+	if (!CurrentBudget.IsValid())
+	{
+		ResetBudgetForAllNodes();
+		return;
+	}
+
+	const FMemTagBudgetMode* FoundBudgetMode = SelectedBudgetMode.IsValid() ? CurrentBudget->FindMode(SelectedBudgetMode->Name) : nullptr;
+	if (!FoundBudgetMode)
+	{
+		ResetBudgetForAllNodes();
+		return;
+	}
+	const FMemTagBudgetMode& BudgetMode = *FoundBudgetMode;
+
+	const FMemTagBudgetValueSet& DefaultValues = BudgetMode.GetDefaultValues();
+	const FMemTagBudgetValueSet* PlatformOverrides = SelectedBudgetPlatform.IsValid() ? BudgetMode.FindPlatform(SelectedBudgetPlatform->Name) : nullptr;
+
+	for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
+	{
+		if (!NodePtr->Is<FMemTagNode>())
+		{
+			continue;
+		}
+		FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
+		FMemoryTag* MemoryTag = MemTagNode.GetMemTag();
+		if (!MemoryTag)
+		{
+			continue;
+		}
+		if (PlatformOverrides)
+		{
+			const int64* ValuePtr = PlatformOverrides->FindValue(MemoryTag->GetStatFullName());
+			if (ValuePtr)
+			{
+				MemTagNode.GetStats().SizeBudget = *ValuePtr;
+				continue;
+			}
+		}
+		// DefaultValues
+		{
+			const int64* ValuePtr = DefaultValues.FindValue(MemoryTag->GetStatFullName());
+			if (ValuePtr)
+			{
+				MemTagNode.GetStats().SizeBudget = *ValuePtr;
+				continue;
+			}
+		}
+		MemTagNode.GetStats().SizeBudget = 0;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemTagTreeView::ResetBudgetForAllNodes()
+{
+	for (const FTableTreeNodePtr& NodePtr : TableRowNodes)
+	{
+		if (!NodePtr->Is<FMemTagNode>())
+		{
+			continue;
+		}
+		FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
+		MemTagNode.GetStats().SizeBudget = 0;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

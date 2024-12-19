@@ -66,6 +66,7 @@ public:
 	void InvalidateContent();
 
 protected:
+	TSharedRef<SWidget> CreateCellWidget(FName ColumnId);
 	FSlateColor GetBackgroundColorAndOpacity() const;
 	FSlateColor GetBackgroundColorAndOpacity(double Time) const;
 	FSlateColor GetOutlineColorAndOpacity() const;

@@ -1,0 +1,73 @@
+<MemoryBudget>
+
+	<!-- 1 KiB = 2^10 Bytes; 1 KB = 1000 Bytes -->
+	<!-- 1 MiB = 2^20 Bytes; 1 MB = 10^6 Bytes -->
+	<!-- 1 GiB = 2^30 Bytes; 1 GB = 10^9 Bytes -->
+
+	<budget name="Default">
+
+		<tag name="Animation"                     mem-max="50 MiB"/>
+		<tag name="AsyncLoading"                  mem-max="225 MiB"/>
+		<tag name="Audio"                         mem-max="180 MiB"/>
+		<tag name="FName"                         mem-max="6 MiB"/>
+		<tag name="GC"                            mem-max="20 MiB"/>
+		<tag name="Materials"                     mem-max="30 MiB"/>
+		<tag name="Meshes"                        mem-max="150 MiB"/>
+		<tag name="Meshes/StaticMesh"             mem-max="20 MiB"/>
+		<tag name="Niagara"                       mem-max="100 MiB"/>
+		<tag name="Particles"                     mem-max="100 MiB"/>
+		<tag name="Physics"                       mem-max="500 MiB"/>
+		<tag name="RHIMisc"                       mem-max="50 MiB"/>
+		<tag name="RenderTargets"                 mem-max="750 MiB"/>
+		<tag name="SceneRender"                   mem-max="50 MiB"/>
+		<tag name="Shaders"                       mem-max="100 MiB"/>
+		<tag name="Stats"                         mem-max="5 MiB"/>
+		<tag name="TextureMetaData"               mem-max="5 MiB"/>
+		<tag name="Textures"                      mem-max="2 GiB"/>
+		<tag name="UI"                            mem-max="100 MiB"/>
+		<tag name="UObject"                       mem-max="250 MiB"/>
+
+		<platform name="Platform 1">
+			<tag name="Animation"                     mem-max="100 MiB"/>
+			<tag name="Audio"                         mem-max="200 MiB"/>
+			<tag name="Meshes"                        mem-max="300 MiB"/>
+			<tag name="Textures"                      mem-max="3 GiB"/>
+		</platform>
+
+		<platform name="Platform 2">
+			<tag name="Animation"                     mem-max="10 MiB"/>
+			<tag name="Audio"                         mem-max="50 MiB"/>
+			<tag name="Meshes"                        mem-max="100 MiB"/>
+			<tag name="Textures"                      mem-max="1 GiB"/>
+		</platform>
+	</budget>
+
+	<budget name="Empty">
+	</budget>
+
+	<budget name="Test1">
+		<tag name="Animation"                     mem-max="0"/>
+		<tag name="Audio"                         mem-max="123"/>
+		<tag name="Meshes"                        mem-max="2000"/>
+		<tag name="Textures"                      mem-max="1 GiB"/>
+		<platform name="Platform 1">
+			<tag name="Animation"                     mem-max="100"/>
+			<tag name="Audio"                         mem-max="1 KB"/>
+			<tag name="Meshes"                        mem-max="3 KB"/>
+			<tag name="Textures"                      mem-max="2 GB"/>
+		</platform>
+	</budget>
+
+	<budget name="Test2">
+		<tag name="Audio"                         mem-max="1 MiB"/>
+		<platform name="Platform 2">
+			<tag name="Animation"                     mem-max="2 KiB"/>
+		</platform>
+		<platform name="Platform 3">
+			<tag name="Animation"                     mem-max="3 KiB"/>
+			<tag name="Audio"                         mem-max="3 MiB"/>
+			<tag name="Textures"                      mem-max="3 GiB"/>
+		</platform>
+	</budget>
+
+</MemoryBudget>

@@ -12,10 +12,64 @@
 namespace UE::Insights::MemoryProfiler
 {
 
+class FMemTagBudget;
 class FMemTagNode;
 class FMemoryGraphTrack;
 class FMemorySharedState;
 class SMemoryProfilerWindow;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FMemTagBudgetFileDesc
+{
+	enum class EType
+	{
+		NamedBudgetFile,
+		OpenFileDialog
+	};
+
+	FMemTagBudgetFileDesc()
+		: Type(EType::OpenFileDialog)
+	{
+	}
+
+	FMemTagBudgetFileDesc(const FString& InName, const FString& InFileName)
+		: Type(EType::NamedBudgetFile)
+		, Name(InName)
+		, FileName(InFileName)
+	{
+	}
+
+	bool operator==(const FMemTagBudgetFileDesc& Other) const
+	{
+		return (Type == Other.Type)
+			&& Name.Equals(Other.Name, ESearchCase::IgnoreCase)
+			&& FileName.Equals(Other.FileName, ESearchCase::IgnoreCase);
+	}
+
+	bool operator!=(const FMemTagBudgetFileDesc& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	EType Type;
+	FString Name;
+	FString FileName;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FMemTagBudgetModeDesc
+{
+	FString Name;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FMemTagBudgetPlatformDesc
+{
+	FString Name;
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
@@ -114,8 +168,8 @@ protected:
 	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
 
 private:
-	TSharedRef<SWidget> ConstructFilteringWidgetArea();
 	TSharedRef<SWidget> ConstructTracksMiniToolbar();
+	TSharedRef<SWidget> ConstructBudgetSettingsToolbar();
 
 	void UpdateSelectionStatsText();
 	FText GetNumSelectedTagsText() const { return NumSelectedTagsText; }
@@ -197,6 +251,29 @@ private:
 	void SetEditableColor(FLinearColor NewColor);
 	void ColorPickerCancelled(FLinearColor OriginalColor);
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Budgets
+
+	void BudgetFile_OnSelectionChanged(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> BudgetFile_OnGenerateWidget(TSharedPtr<FMemTagBudgetFileDesc> InBudgetFile);
+	FText BudgetFile_GetSelectedText() const;
+	FText BudgetFile_GetTooltipText() const;
+
+	void BudgetMode_OnSelectionChanged(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> BudgetMode_OnGenerateWidget(TSharedPtr<FMemTagBudgetModeDesc> InBudgetMode);
+	FText BudgetMode_GetSelectedText() const;
+	FText BudgetMode_GetTooltipText() const;
+
+	void BudgetPlatform_OnSelectionChanged(TSharedPtr<FMemTagBudgetPlatformDesc> InPlatform, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> BudgetPlatform_OnGenerateWidget(TSharedPtr<FMemTagBudgetPlatformDesc> InPlatform);
+	FText BudgetPlatform_GetSelectedText() const;
+	FText BudgetPlatform_GetTooltipText() const;
+
+	void InitBudgetOptions();
+	void OnBudgetChanged();
+	void ApplyBudgetToNodes();
+	void ResetBudgetForAllNodes();
+
 private:
 	/** A weak pointer to the Memory Insights window. */
 	TWeakPtr<SMemoryProfilerWindow> ProfilerWindowWeakPtr;
@@ -231,6 +308,25 @@ private:
 	FText SelectionDiffText;
 
 	FLinearColor EditableColorValue;
+
+	//////////////////////////////////////////////////
+
+	TSharedPtr<FMemTagBudget> CurrentBudget;
+
+	TSharedPtr<SComboBox<TSharedPtr<FMemTagBudgetFileDesc>>> BudgetFileComboBox;
+	TSharedPtr<SComboBox<TSharedPtr<FMemTagBudgetModeDesc>>> BudgetModeComboBox;
+	TSharedPtr<SComboBox<TSharedPtr<FMemTagBudgetPlatformDesc>>> BudgetPlatformComboBox;
+
+	TArray<TSharedPtr<FMemTagBudgetFileDesc>> AvailableBudgetFiles;
+	TArray<TSharedPtr<FMemTagBudgetModeDesc>> AvailableBudgetModes;
+	TArray<TSharedPtr<FMemTagBudgetPlatformDesc>> AvailableBudgetPlatforms;
+	TSet<FString> AvailablePlatforms;
+
+	TSharedPtr<FMemTagBudgetFileDesc> SelectedBudgetFile;
+	TSharedPtr<FMemTagBudgetModeDesc> SelectedBudgetMode;
+	TSharedPtr<FMemTagBudgetPlatformDesc> SelectedBudgetPlatform;
+
+	bool bIsLoadingBudget = false;
 
 	//////////////////////////////////////////////////
 

@@ -50,7 +50,7 @@ void STableTreeViewCell::Construct(const FArguments& InArgs, const TSharedRef<IT
 
 TSharedRef<SWidget> STableTreeViewCell::GenerateWidgetForColumn(const FArguments& InArgs)
 {
-	if (InArgs._IsNameColumn)
+	if (InArgs._ColumnPtr.IsValid() && InArgs._ColumnPtr->IsHierarchy())
 	{
 		return GenerateWidgetForNameColumn(InArgs);
 	}
@@ -133,6 +133,12 @@ FText STableTreeViewCell::GetValueAsText() const
 
 TSharedRef<SWidget> STableTreeViewCell::GenerateWidgetForTableColumn(const FArguments& InArgs)
 {
+	TSharedPtr<SWidget> CustomWidget = ColumnPtr->GetValueFormatter()->GenerateCustomWidget(*ColumnPtr, *TableTreeNodePtr);
+	if (CustomWidget.IsValid())
+	{
+		return CustomWidget.ToSharedRef();
+	}
+
 	TSharedRef<STextBlock> TextBox = SNew(STextBlock)
 		.TextStyle(FInsightsCoreStyle::Get(), TEXT("TreeTable.NormalText"))
 		.ColorAndOpacity(this, &STableTreeViewCell::GetNormalTextColorAndOpacity)
@@ -150,12 +156,8 @@ TSharedRef<SWidget> STableTreeViewCell::GenerateWidgetForTableColumn(const FArgu
 
 	TSharedPtr<IToolTip> ColumnToolTip = ColumnPtr->GetValueFormatter()->GetCustomTooltip(*ColumnPtr, *TableTreeNodePtr);
 
-	return
-		SNew(SHorizontalBox)
+	return SNew(SBox)
 		.ToolTip(ColumnToolTip)
-
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
 		.HAlign(ColumnPtr->GetHorizontalAlignment())
 		.VAlign(VAlign_Center)
 		.Padding(FMargin(2.0f, 0.0f, 2.0f, 0.0f))

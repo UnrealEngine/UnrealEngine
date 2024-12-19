@@ -128,7 +128,7 @@ FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValue(const TOptional<FTa
 		const int64 Value = InValue.GetValue().Int64;
 		if (Value == int64(uint32(~0)))
 		{
-			return LOCTEXT("AsUInt32InfinteNumber_Inf", "∞");
+			return LOCTEXT("AsUInt32InfiniteNumber_Inf", "∞");
 		}
 		return FText::AsNumber(Value);
 	}
@@ -144,7 +144,7 @@ FText FInt64ValueFormatterAsUInt32InfinteNumber::FormatValueForTooltip(const TOp
 		const int64 Value = InValue.GetValue().Int64;
 		if (Value == int64(uint32(~0)))
 		{
-			return FText::Format(LOCTEXT("AsUInt32InfinteNumber_Inf_Fmt", "{0} (∞)"), FText::AsNumber(Value));
+			return FText::Format(LOCTEXT("AsUInt32InfiniteNumber_Inf_Fmt", "{0} (∞)"), FText::AsNumber(Value));
 		}
 		return FText::AsNumber(Value);
 	}

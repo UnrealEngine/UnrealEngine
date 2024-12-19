@@ -3,6 +3,7 @@
 #include "MemTagTable.h"
 
 #include "Styling/StyleColors.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
@@ -16,7 +17,6 @@
 // TraceInsights
 #include "Insights/MemoryProfiler/ViewModels/MemTagNode.h"
 #include "Insights/MemoryProfiler/ViewModels/MemTagNodeGroupingAndSorting.h"
-#include "Insights/MemoryProfiler/ViewModels/MemTagTable.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::FMemTagTable"
 
@@ -85,6 +85,60 @@ void FMemTagTable::AddDefaultColumns()
 				}
 			}
 			return GetNodeValue(Node);
+		}
+	};
+
+	class FBudgetedMemoryValueFormatter : public FInt64ValueFormatterAsMemory
+	{
+	public:
+		FBudgetedMemoryValueFormatter()
+		{
+			GetFormattingOptions().MaximumFractionalDigits = 2;
+		}
+		virtual ~FBudgetedMemoryValueFormatter() {}
+
+		virtual TSharedPtr<SWidget> GenerateCustomWidget(const FTableColumn& Column, const FBaseTreeNode& Node) const override
+		{
+			return SNew(SBox)
+				.ToolTip(GetCustomTooltip(Column, Node))
+				.HAlign(Column.GetHorizontalAlignment())
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2.0f, 0.0f, 2.0f, 0.0f))
+				[
+					SNew(STextBlock)
+					.Text_Lambda([this, &Column, &Node]()
+						{
+							return FormatValue(Column.GetValue(Node));
+						})
+					.ColorAndOpacity_Lambda([&Column, &Node]
+						{
+							if (Node.Is<FMemTagNode>())
+							{
+								TOptional<FTableCellValue> Value = Column.GetValue(Node);
+								if (Value.IsSet())
+								{
+									const FMemTagNode& MemTagNode = Node.As<FMemTagNode>();
+									if (MemTagNode.GetSizeBudget() != 0)
+									{
+										int64 SizeValue = Value.GetValue().AsInt64();
+										if (SizeValue > MemTagNode.GetSizeBudget())
+										{
+											return FLinearColor(1.0f, 0.3f, 0.3f, 1.0f);
+										}
+										else
+										{
+											return FLinearColor(0.1f, 0.5f, 0.1f, 1.0f);
+										}
+									}
+									else
+									{
+										return FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+									}
+								}
+							}
+							return FLinearColor(1.0f, 0.7f, 0.3f, 1.0f);
+						})
+				];
 		}
 	};
 
@@ -238,7 +292,7 @@ void FMemTagTable::AddDefaultColumns()
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagSizeAValueGetter>();
 		Column.SetValueGetter(Getter);
 
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FBudgetedMemoryValueFormatter>();
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
@@ -289,7 +343,7 @@ void FMemTagTable::AddDefaultColumns()
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagSizeAValueGetter>();
 		Column.SetValueGetter(Getter);
 
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FBudgetedMemoryValueFormatter>();
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
@@ -324,7 +378,7 @@ void FMemTagTable::AddDefaultColumns()
 
 		Column.SetDataType(ETableCellDataType::Int64);
 
-		class FMemTagSizeBValueGetter : public FAggregatedValueGetter
+		class FMemTagSizeDiffValueGetter : public FAggregatedValueGetter
 		{
 		public:
 			virtual const TOptional<FTableCellValue> GetNodeValue(const FBaseTreeNode& Node) const override
@@ -337,10 +391,11 @@ void FMemTagTable::AddDefaultColumns()
 				return TOptional<FTableCellValue>();
 			}
 		};
-		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagSizeBValueGetter>();
+		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagSizeDiffValueGetter>();
 		Column.SetValueGetter(Getter);
 
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		TSharedRef<FInt64ValueFormatterAsMemory> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		Formatter->GetFormattingOptions().MaximumFractionalDigits = 2;
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
@@ -442,7 +497,7 @@ void FMemTagTable::AddDefaultColumns()
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagSizeMinValueGetter>();
 		Column.SetValueGetter(Getter);
 
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FBudgetedMemoryValueFormatter>();
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
@@ -493,7 +548,7 @@ void FMemTagTable::AddDefaultColumns()
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagSizeMaxValueGetter>();
 		Column.SetValueGetter(Getter);
 
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FBudgetedMemoryValueFormatter>();
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
@@ -544,7 +599,7 @@ void FMemTagTable::AddDefaultColumns()
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagSizeAverageValueGetter>();
 		Column.SetValueGetter(Getter);
 
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FBudgetedMemoryValueFormatter>();
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
@@ -572,7 +627,8 @@ void FMemTagTable::AddDefaultColumns()
 
 		Column.SetFlags(ETableColumnFlags::ShouldBeVisible |
 						ETableColumnFlags::CanBeHidden |
-						ETableColumnFlags::CanBeFiltered);
+						ETableColumnFlags::CanBeFiltered |
+						ETableColumnFlags::IsDynamic);
 
 		Column.SetHorizontalAlignment(HAlign_Right);
 		Column.SetInitialWidth(100.0f);
@@ -587,7 +643,10 @@ void FMemTagTable::AddDefaultColumns()
 				if (Node.Is<FMemTagNode>())
 				{
 					const FMemTagNode& MemTagNode = Node.As<FMemTagNode>();
-					return FTableCellValue(MemTagNode.GetSizeBudget());
+					if (MemTagNode.GetSizeBudget() != 0)
+					{
+						return FTableCellValue(MemTagNode.GetSizeBudget());
+					}
 				}
 				return TOptional<FTableCellValue>();
 			}
@@ -595,7 +654,8 @@ void FMemTagTable::AddDefaultColumns()
 		TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagBudgetValueGetter>();
 		Column.SetValueGetter(Getter);
 
-		TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		TSharedRef<FInt64ValueFormatterAsMemory> Formatter = MakeShared<FInt64ValueFormatterAsMemory>();
+		Formatter->GetFormattingOptions().MaximumFractionalDigits = 2;
 		Column.SetValueFormatter(Formatter);
 
 		TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByInt64Value>(ColumnRef);
@@ -605,7 +665,7 @@ void FMemTagTable::AddDefaultColumns()
 		//TSharedRef<IFilterValueConverter> Converter = MakeShared<FMemoryFilterValueConverter>();
 		//Column.SetValueConverter(Converter);
 
-		Column.SetAggregation(ETableColumnAggregation::Sum);
+		//Column.SetAggregation(ETableColumnAggregation::Sum);
 
 		AddColumn(ColumnRef);
 	}

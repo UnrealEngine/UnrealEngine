@@ -20,8 +20,6 @@ namespace UE::Insights
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-
 void STableTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 {
 	OnShouldBeEnabled = InArgs._OnShouldBeEnabled;
@@ -44,15 +42,13 @@ void STableTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> STableTreeViewRow::GenerateWidgetForColumn(const FName& ColumnId)
 {
-	TSharedPtr<FTableColumn> ColumnPtr = TablePtr->FindColumnChecked(ColumnId);
-
-	return
-		SNew(SOverlay)
+	return SNew(SOverlay)
 		.Visibility(EVisibility::SelfHitTestInvisible)
 
-		+SOverlay::Slot()
+		+ SOverlay::Slot()
 		.Padding(0.0f)
 		[
 			SNew(SImage)
@@ -60,7 +56,7 @@ TSharedRef<SWidget> STableTreeViewRow::GenerateWidgetForColumn(const FName& Colu
 			.ColorAndOpacity(this, &STableTreeViewRow::GetBackgroundColorAndOpacity)
 		]
 
-		+SOverlay::Slot()
+		+ SOverlay::Slot()
 		.Padding(0.0f)
 		[
 			SNew(SImage)
@@ -68,19 +64,28 @@ TSharedRef<SWidget> STableTreeViewRow::GenerateWidgetForColumn(const FName& Colu
 			.ColorAndOpacity(this, &STableTreeViewRow::GetOutlineColorAndOpacity)
 		]
 
-		+SOverlay::Slot()
+		+ SOverlay::Slot()
 		[
-			SNew(STableTreeViewCell, SharedThis(this))
-			.Visibility(this, &STableTreeViewRow::IsColumnVisible, ColumnId)
-			.TablePtr(TablePtr)
-			.ColumnPtr(ColumnPtr)
-			.TableTreeNodePtr(TableTreeNodePtr)
-			.HighlightText(HighlightText)
-			.IsNameColumn(ColumnPtr->IsHierarchy())
-			.OnSetHoveredCell(this, &STableTreeViewRow::OnSetHoveredCell)
+			CreateCellWidget(ColumnId)
 		];
 }
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SWidget> STableTreeViewRow::CreateCellWidget(FName ColumnId)
+{
+	TSharedRef<FTableColumn> ColumnPtr = TablePtr->FindColumnChecked(ColumnId);
+
+	return SNew(STableTreeViewCell, SharedThis(this))
+		.Visibility(this, &STableTreeViewRow::IsColumnVisible, ColumnId)
+		.TablePtr(TablePtr)
+		.ColumnPtr(ColumnPtr.ToSharedPtr())
+		.TableTreeNodePtr(TableTreeNodePtr)
+		.HighlightText(HighlightText)
+		.OnSetHoveredCell(this, &STableTreeViewRow::OnSetHoveredCell);
+}
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

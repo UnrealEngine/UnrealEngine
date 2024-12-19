@@ -4,6 +4,8 @@
 
 #include "CoreTypes.h"
 
+#include "Misc/Optional.h"
+
 #include "InsightsCore/Table/ViewModels/TableCellValue.h"
 
 namespace UE::Insights
