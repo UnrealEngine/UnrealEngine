@@ -180,7 +180,7 @@ void USmartObjectZoneAnnotations::TickAnnotation(const float DeltaTime, FZoneGra
 void USmartObjectZoneAnnotations::DebugDraw(FZoneGraphAnnotationSceneProxy* DebugProxy)
 {
 	UZoneGraphSubsystem* ZoneGraph = UWorld::GetSubsystem<UZoneGraphSubsystem>(GetWorld());
-	if (ZoneGraph == nullptr)
+	if (ZoneGraph == nullptr || SmartObjectSubsystem == nullptr)
 	{
 		return;
 	}
