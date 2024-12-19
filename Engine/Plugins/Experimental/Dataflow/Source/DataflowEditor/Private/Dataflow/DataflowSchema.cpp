@@ -45,6 +45,7 @@ void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphN
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().AddOptionPin);
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().RemoveOptionPin);
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().EvaluateNode);
+				Section.AddSeparator(TEXT("ActionsSeparator"));
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().FreezeNodes, FText::FromString("Freeze"));
 				Section.AddMenuEntry(FDataflowEditorCommands::Get().UnfreezeNodes, FText::FromString("Unfreeze"));
 			}
