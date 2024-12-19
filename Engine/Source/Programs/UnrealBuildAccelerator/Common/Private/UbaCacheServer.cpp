@@ -1365,7 +1365,6 @@ namespace uba
 
 			u64 id = connectionBucket.id;
 			Bucket& bucket = GetBucket(id);
-			connectionBucket.index = bucket.index;
 
 			SCOPED_WRITE_LOCK(bucket.m_cacheEntryLookupLock, lock3);
 			auto insres = bucket.m_cacheEntryLookup.try_emplace(cmdKey);
@@ -1423,6 +1422,7 @@ namespace uba
 		u64 outputStartOffset = reader.GetPosition();
 		u64 id = connectionBucket.id;
 		Bucket& bucket = GetBucket(id);
+		connectionBucket.index = bucket.index;
 
 		while (reader.GetLeft())
 		{
