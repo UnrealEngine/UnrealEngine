@@ -488,10 +488,12 @@ struct FSaveRangeContext
 
 struct alignas(16) IItemRangeBinding
 {
-	// Try living without virtual destructor and trivially destructible members
 	virtual void ReadItems(FSaveRangeContext& Ctx) const = 0;
 	virtual void MakeItems(FLoadRangeContext& Ctx) const = 0;
-	virtual const char* GetId() const = 0;
+
+	// Try living without virtual destructor and trivially destructible members
+	explicit IItemRangeBinding(FConcreteTypenameId RangeBindName) : BindName(RangeBindName) {}
+	const FConcreteTypenameId BindName;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -533,7 +535,10 @@ struct alignas(16) ILeafRangeBinding
 	virtual void		SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const = 0;
 	virtual void		LoadLeaves(void* Range, FLeafRangeLoadView Leaves) const = 0;
 	virtual bool		DiffLeaves(const void* RangeA, const void* RangeB) const = 0;
-	virtual const char* GetId() const = 0;
+
+	explicit ILeafRangeBinding(FConcreteTypenameId RangeBindName) : BindName(RangeBindName) {}
+	const FConcreteTypenameId BindName;
+
 	template<typename SizeType>
 	static bool Diff(SizeType NumA, SizeType NumB, const void* A, const void* B, SIZE_T ItemSize)
 	{
@@ -554,11 +559,11 @@ public:
 	PLAINPROPS_API FRangeBinding(const IItemRangeBinding& Binding, ERangeSizeType SizeType);
 	PLAINPROPS_API FRangeBinding(const ILeafRangeBinding& Binding, ERangeSizeType SizeType);
 	
-	bool						IsLeafBinding() const		{ return !!(LeafMask & Handle); }
-	const IItemRangeBinding&	AsItemBinding() const		{ check(!IsLeafBinding()); return *reinterpret_cast<IItemRangeBinding*>(Handle & BindMask); }
-	const ILeafRangeBinding&	AsLeafBinding() const		{ check( IsLeafBinding()); return *reinterpret_cast<ILeafRangeBinding*>(Handle & BindMask); }
-	ERangeSizeType				GetSizeType() const			{ return static_cast<ERangeSizeType>(Handle & SizeMask); }
-	const char*					GetId() const				{ return IsLeafBinding() ? AsLeafBinding().GetId() : AsItemBinding().GetId(); }
+	bool						IsLeafBinding() const					{ return !!(LeafMask & Handle); }
+	const IItemRangeBinding&	AsItemBinding() const					{ check(!IsLeafBinding()); return *reinterpret_cast<IItemRangeBinding*>(Handle & BindMask); }
+	const ILeafRangeBinding&	AsLeafBinding() const					{ check( IsLeafBinding()); return *reinterpret_cast<ILeafRangeBinding*>(Handle & BindMask); }
+	ERangeSizeType				GetSizeType() const						{ return static_cast<ERangeSizeType>(Handle & SizeMask); }
+	FConcreteTypenameId			GetBindName() const						{ return IsLeafBinding() ? AsLeafBinding().BindName : AsItemBinding().BindName; }
 	inline bool	operator==(FRangeBinding O) const { return Handle == O.Handle; }
 };
 
@@ -567,6 +572,16 @@ struct TRangeBind{ using Type = void; };
 
 template<typename T>
 using RangeBind = typename TRangeBind<T>::Type;
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FDualTypeId
+{
+	FTypeId		BindType;
+	FTypeId		DeclType;
+
+	bool IsLowered() const { return BindType != DeclType; }
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -582,7 +597,8 @@ struct FMemberBinding
 	FOptionalSchemaId				InnermostSchema;	// Enum or struct schema
 	TConstArrayView<FRangeBinding>	RangeBindings;		// Non-empty -> Range
 
-	PLAINPROPS_API FTypeId			IndexParameterName(FIdIndexerBase& Ids) const;
+	// @pre InnermostSchema isn't type-erased / lowered
+	PLAINPROPS_API FDualTypeId		IndexParameterName(FIdIndexerBase& Ids) const;
 };
 
 class FSchemaBindings : public IStructBindIds
@@ -608,7 +624,7 @@ private:
 // Lookup default instances when delta-saving struct ranges
 struct IDefaultStructs
 {
-	virtual const void* Get(FStructSchemaId Id) = 0;
+	virtual const void* Get(FStructSchemaId BindId) = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -728,7 +744,7 @@ FDualStructSchemaId GetStructDualId()
 template<class Ids, typename Ctti>
 FTypeId IndexCttiName()
 {
-	FTypenameId Name = Ids::IndexTypename(Ctti::Name);
+	FTypenameId Name{Ids::IndexTypename(Ctti::Name)};
 	FScopeId Namespace = NoId;
 	if constexpr (Ctti::Namespace[0] != '\0')
 	{
@@ -749,7 +765,7 @@ template<class Ids, Arithmetic T>
 FTypeId IndexArithmeticName()
 {
 	static constexpr FUnpackedLeafType Leaf = ReflectArithmetic<T>;
-	return { NoId, Ids::IndexTypename(ToAnsiView(ArithmeticName<Leaf.Type, Leaf.Width>)) };
+	return { NoId, FTypenameId(Ids::IndexTypename(ToAnsiView(ArithmeticName<Leaf.Type, Leaf.Width>))) };
 }
 
 template<class Ids, ETypename, Arithmetic Leaf>
@@ -785,7 +801,7 @@ FTypeId IndexParameterName()
 		else
 		{
 			using Typename = TTypename<T>;
-			FTypeId RangeBindName = { IndexNamespaceId<Ids, Typename>(), Ids::IndexTypename(ToAnsiView(Typename::RangeBindName)) };
+			FTypeId RangeBindName = { IndexNamespaceId<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::BindName))) };
 			return Ids::GetIndexer().MakeParametricType(RangeBindName, {ItemParam, SizeParam});
 		}
 	}
@@ -883,7 +899,7 @@ struct TScopedStructBinding : FDualStructSchemaId, CustomBinding
 	}
 };
 
-// Scoped schema binding for native type
+// Specialization for schemabound structs
 template<class T, class Runtime>
 struct TScopedStructBinding<T, Runtime, void>
 {
@@ -979,21 +995,22 @@ struct TInnermostType<RangeBinding, 1>
 	using Type = typename RangeBinding::ItemType;
 };
 
-template<typename RangeBinding, uint32 N>
-TConstArrayView<FRangeBinding> GetRangeBindings()
+template<typename RangeBinding, typename Ids, uint32 N>
+TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 {
-	static_assert(N != 0);
-
 	struct FOnce
 	{
-		FOnce() : Binding(Instance, RangeSizeOf(typename RangeBinding::SizeType{})) {}
+		FOnce(FAnsiStringView RangeBindName)
+		: Instance(Ids::IndexTypename(RangeBindName))
+		, Binding(Instance, RangeSizeOf(typename RangeBinding::SizeType{}))
+		{}
 		RangeBinding Instance;
 		FRangeBinding Binding;
 	};
 
 	if constexpr (N == 1)
 	{
-		static FOnce Static;
+		static FOnce Static(ToAnsiView(RangeBinding::BindName));
 		return MakeArrayView(&Static.Binding, N);
 	}
 	else
@@ -1003,9 +1020,10 @@ TConstArrayView<FRangeBinding> GetRangeBindings()
 
 		struct FNestedOnce : FOnce
 		{
-			FNestedOnce() 
+			FNestedOnce()
+			: FOnce(ToAnsiView(InnerRangeBinding::BindName))
 			{
-				FMemory::Memcpy(NestedBindings, GetRangeBindings<InnerRangeBinding, N - 1>().GetData(), sizeof(NestedBindings));
+				FMemory::Memcpy(NestedBindings, GetRangeBindings<InnerRangeBinding, Ids,  N - 1>().GetData(), sizeof(NestedBindings));
 			}
 			
 			uint8 NestedBindings[sizeof(FRangeBinding) * (N - 1)] = {};
@@ -1045,7 +1063,7 @@ FMemberBinding BindMember(uint64 Offset)
 			constexpr uint32 NumRangeBindings = CountRangeBindings<RangeBinding>();
 			using InnermostType = typename TInnermostType<RangeBinding, NumRangeBindings>::Type;
 
-			Out.RangeBindings = GetRangeBindings<RangeBinding, NumRangeBindings>();
+			Out.RangeBindings = GetRangeBindings<RangeBinding, Ids, NumRangeBindings>();
 			Out.InnermostType = BindInnermostType<InnermostType, Ids>(Out.InnermostSchema);
 		}
 		else

@@ -341,15 +341,19 @@ inline FTypeId IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOption
 	return Ids.MakeLeafParameter(Leaf);
 }
 
-FTypeId	FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
+FDualTypeId	FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
 {
-	FTypeId Out = IndexInnermost(Ids, InnermostType, InnermostSchema);
+	FTypeId BindType = IndexInnermost(Ids, InnermostType, InnermostSchema);
+	FTypeId DeclType = BindType;
 	for (FRangeBinding Range : ReverseIterate(RangeBindings))
 	{
 		FTypeId SizeType = Ids.MakeRangeParameter(Range.GetSizeType());
-		Out = Ids.MakeAnonymousParametricType({ Out, SizeType });
+		FTypeId RangeBindName = {NoId, FTypenameId(Range.GetBindName())};
+		DeclType = Ids.MakeAnonymousParametricType({DeclType, SizeType});
+		BindType = Ids.MakeParametricType(RangeBindName, {BindType, SizeType});
 	}
-	return Out;
+	
+	return {BindType, DeclType};
 }
 
 FSchemaBindings::~FSchemaBindings()

@@ -67,6 +67,7 @@ struct FStructSchemaBuilder
 struct FEnumSchemaBuilder
 {
 	const FEnumDeclaration&						Declaration;
+	const FDebugIds&							Debug;
 	FEnumSchemaId								Id;
 	TOptional<ELeafWidth>						NotedWidth;
 	TSet<uint64>								NotedConstants;
@@ -112,7 +113,7 @@ FORCEINLINE FEnumSchemaBuilder&	FSchemasBuilder::NoteEnum(FEnumSchemaId Id)
 {
 	checkf(!bBuilt, TEXT("Noted new members after building"));
 	checkf(Id.Idx < uint32(DeclaredEnums.Num()) && DeclaredEnums[Id.Idx], TEXT("Undeclared enum '%s' noted"), *Debug.Print(Id));
-	return GetOrEmplace(EnumIndices, Id, Enums, *DeclaredEnums[Id.Idx], Id);
+	return GetOrEmplace(EnumIndices, Id, Enums, *DeclaredEnums[Id.Idx], Debug, Id);
 }
 
 FORCEINLINE FStructSchemaBuilder& FSchemasBuilder::NoteStruct(FStructSchemaId BindId)
@@ -402,8 +403,10 @@ FBuiltEnumSchema FEnumSchemaBuilder::Build() const
 		}
 	}
 	
-	check(	NotedConstants.Num() == Out.Constants.Num() || 
-			NotedConstants.Num() == Out.Constants.Num() + (Out.Mode == EEnumMode::Flag) );
+	checkf(	NotedConstants.Num() == Out.Constants.Num() || 
+			NotedConstants.Num() == Out.Constants.Num() + (Out.Mode == EEnumMode::Flag),
+			TEXT("Noted %d constants but included %d in fla%c enum %s"), 
+			NotedConstants.Num(), Out.Constants.Num(), "tg"[Out.Mode == EEnumMode::Flag], *Debug.Print(Id));
 	return Out;
 }
 
@@ -432,7 +435,7 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value)
 			for (int32 Idx = NumValidated, Num = NotedConstants.Num(); Idx < Num; ++Idx)
 			{
 				uint64 Flag = NotedConstants.Get(FSetElementId::FromInteger(Idx));
-				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant), TEXT("Enum flag %d is undeclared"), Flag);
+				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant), TEXT("Enum flag %d is undeclared in %s"), Flag, *Debug.Print(Id));
 			}
 		}
 	}
@@ -442,7 +445,7 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value)
 		NotedConstants.FindOrAdd(Value, /* out */ &bValidated);
 		if (!bValidated)
 		{
-			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant), TEXT("Enum value %d is undeclared"), Value);
+			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant), TEXT("Enum value %d is undeclared in %s"), Value, *Debug.Print(Id));
 		}
 	}
 }

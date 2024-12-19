@@ -11,7 +11,7 @@ namespace PlainProps
 //		 E.g. Saving E::All in E { A=1, B=2, All=A|B }, adding C=4, All=A|B|C and loading will load A|B
 //		 It's impossible to know if a user set A|B or All when saving though, we only have the value 3.
 //		 To really know, we'd need to instead save an enum oplog, i.e. {set A, set B} or {set All}
-static TConstArrayView<FEnumerator> StripAliases(TConstArrayView<FEnumerator> In, EEnumMode Mode, TArray<FEnumerator, TInlineAllocator<64>>& OutTmp)
+static TConstArrayView<FEnumerator> StripAliases(TArray<FEnumerator, TInlineAllocator<64>>& OutTmp, TConstArrayView<FEnumerator> In, EEnumMode Mode, const FDebugIds& Debug)
 {
 	TBitArray<> Aliases;
 	if (Mode == EEnumMode::Flag)
@@ -21,7 +21,7 @@ static TConstArrayView<FEnumerator> StripAliases(TConstArrayView<FEnumerator> In
 		for (FEnumerator E : In)
 		{
 			bool bAlias = E.Constant ? (Seen & E.Constant) == E.Constant : bSeen0;
-			checkf(bAlias || FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator"));
+			checkf(bAlias || FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator, %s is %llx"), *Debug.Print(E.Name), E.Constant);
 			
 			Aliases.Add(bAlias);
 			Seen |= E.Constant;
@@ -151,7 +151,7 @@ const FEnumDeclaration& FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Typ
 	TArray<FEnumerator, TInlineAllocator<64>> Tmp;
 	if (Policy == EEnumAliases::Strip)
 	{
-		Enumerators = StripAliases(Enumerators, Mode, /* out */ Tmp);
+		Enumerators = StripAliases(/* out */ Tmp, Enumerators, Mode, Debug);
 	}
 
 	FEnumDeclaration Header{Type, Mode, IntCastChecked<uint16>(Enumerators.Num())};
@@ -174,6 +174,12 @@ void FDeclarations::DropStructRef(FStructSchemaId DeclId)
 	{
 		Ptr.Reset();
 	}
+}
+
+const FStructDeclaration*
+FDeclarations::Find(FStructSchemaId Id) const
+{
+	return Id.Idx < uint32(DeclaredStructs.Num()) ? DeclaredStructs[Id.Idx].Get() : nullptr;
 }
 
 #if DO_CHECK

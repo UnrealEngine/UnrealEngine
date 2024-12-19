@@ -7,10 +7,13 @@
 #include "PlainPropsIndex.h"
 #include "PlainPropsTypes.h"
 #include "Containers/Map.h"
+#include "UObject/DynamicallyTypedValue.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptDelegateFwd.h"
 
 struct FFieldPath;
+struct FReferencePropertyValue;
+struct FVerseFunction;
 
 namespace PlainProps::UE
 {
@@ -74,6 +77,17 @@ struct FCommonTypenameIds
 	FConcreteTypenameId			Map;
 	FConcreteTypenameId			Set;
 	FConcreteTypenameId			Pair;
+	FConcreteTypenameId			LeafArray;
+	FConcreteTypenameId			TrivialArray;
+	FConcreteTypenameId			NonTrivialArray;
+	FConcreteTypenameId			StaticArray;
+	FConcreteTypenameId			TrivialOptional;
+	FConcreteTypenameId			IntrusiveOptional;
+	FConcreteTypenameId			NonIntrusiveOptional;
+	FConcreteTypenameId			String;
+	FConcreteTypenameId			Utf8String;
+	FConcreteTypenameId			AnsiString;
+	FConcreteTypenameId			VerseString;
 };
 
 struct FCommonStructIds
@@ -94,6 +108,9 @@ struct FCommonStructIds
 	FStructSchemaId				MulticastDelegate;
 	FStructSchemaId				MulticastInlineDelegate;
 	FStructSchemaId				MulticastSparseDelegate;
+	FStructSchemaId				VerseFunction;
+	FStructSchemaId				DynamicallyTypedValue;
+	FStructSchemaId				ReferencePropertyValue;
 };
 
 struct FCommonMemberIds
@@ -200,6 +217,44 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 	static bool		Diff(const Type& A, const Type& B);
 };
 
+//////////////////////////////////////////////////////////////////////////
+
+struct FVerseFunctionBinding : ICustomBinding
+{
+	using Type =  FVerseFunction;
+	const FMemberId MemberIds[1];
+
+	FVerseFunctionBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Value} {}
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool		Diff(const Type& A, const Type& B);
+};
+
+struct FDynamicallyTypedValueBinding : ICustomBinding
+{
+	using Type = ::UE::FDynamicallyTypedValue;
+	const FMemberId MemberIds[1];
+
+	FDynamicallyTypedValueBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Value} {}
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool		Diff(const Type& A, const Type& B);
+};
+
+
+struct FReferencePropertyBinding : ICustomBinding
+{
+	using Type = FReferencePropertyValue;
+	const FMemberId MemberIds[1];
+
+	FReferencePropertyBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Value} {}
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool		Diff(const Type& A, const Type& B);
+};
 
 } // namespace PlainProps::UE
 
@@ -208,4 +263,7 @@ namespace PlainProps
 template<> struct TCustomBind<FFieldPath> { using Type = UE::FFieldPathBinding; };
 template<> struct TCustomBind<FScriptDelegate> { using Type = UE::FDelegateBinding; };
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMulticastInlineDelegateBinding; };
+template<> struct TCustomBind<::UE::FDynamicallyTypedValue> { using Type = UE::FDynamicallyTypedValueBinding; };
+template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FReferencePropertyBinding; };
+template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 }

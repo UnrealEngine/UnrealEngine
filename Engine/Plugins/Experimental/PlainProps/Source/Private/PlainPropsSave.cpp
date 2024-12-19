@@ -199,16 +199,32 @@ FBuiltRange* SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, 
 	return Allocator.GetAllocatedRange();
 }
 
-[[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FSaveContext& Ctx, FStructSchemaId Id)
+inline const FStructDeclaration& GetDeclaration(const FSaveContext& Ctx, FStructSchemaId BindId)
 {
-	if (Ctx.Defaults && Ctx.Declarations.Get(Id).Occupancy == EMemberPresence::AllowSparse)
+	// BindId is usually DeclId, unless it's been type-erased/lowered
+	if (const FStructDeclaration* Out = Ctx.Declarations.Find(BindId))
 	{
-		FDefaultStruct Default = { Id, Ctx.Defaults->Get(Id) };
+		return *Out;
+	}
+
+	if (const FStructDeclaration* Out = Ctx.Customs.FindDeclaration(BindId))
+	{
+		return *Out;
+	}
+	
+	return Ctx.Declarations.Get(Ctx.Schemas.GetStruct(BindId).DeclId);
+}
+
+[[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FSaveContext& Ctx, FStructSchemaId BindId)
+{
+	if (Ctx.Defaults && GetDeclaration(Ctx, BindId).Occupancy == EMemberPresence::AllowSparse)
+	{
+		FDefaultStruct Default = { BindId, Ctx.Defaults->Get(BindId) };
 		return SaveNonLeafRange<FInternalStructRangeDeltaSaver>(Range, ItemBinding, Ctx, Default);
 	}
 	else
 	{
-		return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, Id);
+		return SaveNonLeafRange<FInternalStructRangeSaver>(Range, ItemBinding, Ctx, BindId);
 	}
 }
 

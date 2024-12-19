@@ -1201,7 +1201,7 @@ void PrintDiff(FUtf8Builder& Out, const FDiffPath& Diff, const FDebugIds& Names)
 		}
 		else if (Node.Type.IsRange())
 		{
-			Out << Node.Meta.Range.GetId();	
+			Names.AppendString(Out, FTypenameId(Node.Meta.Range.GetBindName()));	
 		}
 		else if (FOptionalEnumSchemaId Enum = Node.Meta.Leaf)
 		{

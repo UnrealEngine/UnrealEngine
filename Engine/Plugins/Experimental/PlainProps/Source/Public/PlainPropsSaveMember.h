@@ -107,7 +107,7 @@ struct TRangeSerializer
 
 	template<class Ids>
 	TRangeSerializer(TCustomInit<Ids> Init, TConstArrayView<FMemberId> Names)
-	: Bindings(GetRangeBindings<RangeBinding, NumRanges>().GetData())
+	: Bindings(GetRangeBindings<RangeBinding, Ids, NumRanges>().GetData())
 	{
 		for (uint16 Idx = 0; Idx < NumRanges; ++Idx)
 		{

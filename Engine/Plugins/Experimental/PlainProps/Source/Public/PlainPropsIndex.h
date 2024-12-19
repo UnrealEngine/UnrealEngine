@@ -71,7 +71,8 @@ public:
 	virtual uint32						NumNames() const = 0;
 	uint32								NumEnums() const									{ return Enums.Num(); }
 	uint32								NumStructs() const									{ return Structs.Num(); }
-
+	
+	FConcreteTypenameId					IndexRangeBindName(const char* Name)				{ return InitParameterName(Name); }
 protected:
 	FNestedScopeIndexer					NestedScopes;
 	FParametricTypeIndexer				ParametricTypes;

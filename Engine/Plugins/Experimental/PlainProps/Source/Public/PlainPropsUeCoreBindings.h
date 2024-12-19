@@ -14,6 +14,9 @@
 #include "PlainPropsStringUtil.h"
 #include "UObject/NameTypes.h"
 
+namespace Verse { class FNativeString; }
+using FVerseString = Verse::FNativeString;
+
 PP_REFLECT_STRUCT_TEMPLATE(, TTuple, void, Key, Value); // Todo handle TTuple and higher arities
 
 namespace UE::Math
@@ -120,6 +123,8 @@ struct TArrayBinding : IItemRangeBinding
 	using SizeType = int32;
 	using ItemType = T;
 	using ArrayType = TArray<T, Allocator>;
+	using IItemRangeBinding::IItemRangeBinding;
+	inline static constexpr std::string_view BindName = TTypename<ArrayType>::RangeBindName;
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -142,8 +147,6 @@ struct TArrayBinding : IItemRangeBinding
 		const ArrayType& Array = Ctx.Request.GetRange<ArrayType>();
 		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()));
 	}
-
-	virtual const char* GetId() const override { return "Array"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -154,7 +157,9 @@ struct TStringBinding : ILeafRangeBinding
 	using SizeType = int32;
 	using ItemType = char8_t;
 	using CharType = typename StringType::ElementType;
-
+	using ILeafRangeBinding::ILeafRangeBinding;
+	inline static constexpr std::string_view BindName = TTypename<StringType>::RangeBindName;
+	
 	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
 	{
 		const TArray<CharType>& Src = static_cast<const StringType*>(Range)->GetCharArray();
@@ -208,10 +213,8 @@ struct TStringBinding : ILeafRangeBinding
 		const StringType& A = *static_cast<const StringType*>(RangeA);
 		const StringType& B = *static_cast<const StringType*>(RangeB);
 		// Case-sensitive unnormalized comparison
-		return Diff(A.Len(), B.Len(), A.GetCharArray().GetData(), B.GetCharArray().GetData(), sizeof(TCHAR));
+		return Diff(A.Len(), B.Len(), GetData(A), GetData(B), sizeof(CharType));
 	}
-
-	virtual const char* GetId() const override { return "String"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -221,6 +224,8 @@ struct TUniquePtrBinding : IItemRangeBinding
 {
 	using SizeType = bool;
 	using ItemType = T;
+	using IItemRangeBinding::IItemRangeBinding;
+	inline static constexpr std::string_view BindName = "UniquePtr";
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -253,8 +258,6 @@ struct TUniquePtrBinding : IItemRangeBinding
 		const TUniquePtr<T>& Ptr = Ctx.Request.GetRange<TUniquePtr<T>>();
 		Ctx.Items.SetAll(Ptr.Get(), Ptr ? 1 : 0);
 	}
-
-	virtual const char* GetId() const override { return "UniquePtr"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -264,6 +267,8 @@ struct TOptionalBinding : IItemRangeBinding
 {
 	using SizeType = bool;
 	using ItemType = T;
+	using IItemRangeBinding::IItemRangeBinding;
+	inline static constexpr std::string_view BindName = "Optional";
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -298,8 +303,6 @@ struct TOptionalBinding : IItemRangeBinding
 		check(!Opt || reinterpret_cast<const T*>(&Opt) == &Opt.GetValue());
 		Ctx.Items.SetAll(reinterpret_cast<const T*>(Opt ? &Opt : nullptr), Opt ? 1 : 0);
 	}
-	
-	virtual const char* GetId() const override { return "Optional"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -310,6 +313,8 @@ struct TSetBinding : IItemRangeBinding
 	using SizeType = int32;
 	using ItemType = T;
 	using SetType = TSet<T, KeyFuncs, SetAllocator>;
+	using IItemRangeBinding::IItemRangeBinding;
+	inline static constexpr std::string_view BindName = TTypename<SetType>::RangeBindName;
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
@@ -411,8 +416,6 @@ struct TSetBinding : IItemRangeBinding
 		for (; Elems.IsValidIndex(Idx + Num); ++Num) {}
 		return { &Elems[Idx], static_cast<uint64>(Num) };
 	}
-
-	virtual const char* GetId() const override { return "Set"; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -463,7 +466,12 @@ struct TPairBinding : ICustomBinding
 
 template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
 struct TMapBinding : public TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>
-{};
+{
+	using MapType = TMap<K, V, SetAllocator, KeyFuncs>;
+	using Super = TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>;
+	using Super::Super;
+	inline static constexpr std::string_view BindName = TTypename<MapType>::RangeBindName;
+};
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -936,6 +944,8 @@ template <> struct TTypename<FGuid>					{ inline static constexpr std::string_vi
 template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
 template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
 template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "String"; };
+template <> struct TTypename<FUtf8String>			{ inline static constexpr std::string_view RangeBindName = "Utf8String"; };
+template <> struct TTypename<FAnsiString>			{ inline static constexpr std::string_view RangeBindName = "AnsiString"; };
 
 template <typename K, typename V>
 struct TTypename<TPair<K,V>>
@@ -952,7 +962,6 @@ template<typename T, typename Allocator>
 struct TTypename<TArray<T, Allocator>>
 {
 	inline static constexpr std::string_view RangeBindName = Concat<UeArrayName, ShortTypename<Allocator>>;
-	inline static constexpr std::string_view Namespace;
 };
 
 template<>
@@ -978,14 +987,12 @@ template <typename T, typename KeyFuncs, typename SetAllocator>
 struct TTypename<TSet<T, KeyFuncs, SetAllocator>>
 {
 	inline static constexpr std::string_view RangeBindName = Concat<UeSetName, ShortTypename<KeyFuncs>, ShortTypename<SetAllocator>>;
-	inline static constexpr std::string_view Namespace;
 };
 
 template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
 struct TTypename<TMap<K, V, SetAllocator, KeyFuncs>>
 {
 	inline static constexpr std::string_view RangeBindName = Concat<UeMapName, ShortTypename<SetAllocator>, ShortTypename<KeyFuncs>>;
-	inline static constexpr std::string_view Namespace;
 };
 
 template<>
@@ -1000,6 +1007,7 @@ struct TRangeBind<TArray<T, Allocator>>
 template<> struct TRangeBind<FString> { using Type = UE::TStringBinding<FString>; };
 template<> struct TRangeBind<FAnsiString> {	using Type = UE::TStringBinding<FAnsiString>; };
 template<> struct TRangeBind<FUtf8String> {	using Type = UE::TStringBinding<FUtf8String>; };
+template<> struct TRangeBind<FVerseString> { using Type = UE::TStringBinding<FVerseString>; };
 
 template<typename T>
 struct TRangeBind<TUniquePtr<T>>
