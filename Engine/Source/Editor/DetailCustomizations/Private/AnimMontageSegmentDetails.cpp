@@ -695,7 +695,7 @@ void SAnimationSegmentViewport::Tick( const FGeometry& AllottedGeometry, const d
 		const float End = EndTimeAttribute.Get().Get(0.f);
 		const float PlayRate = PlayRateAttribute.Get().Get(0.f);
 
-		if (Component->PreviewInstance->GetCurrentTime() > End || Component->PreviewInstance->GetCurrentTime() < Start)
+		if (Component->PreviewInstance && (Component->PreviewInstance->GetCurrentTime() > End || Component->PreviewInstance->GetCurrentTime() < Start))
 		{
 			const float NewStart = PlayRate > 0.f ? Start : End;
 			Component->PreviewInstance->SetPosition(NewStart, false);

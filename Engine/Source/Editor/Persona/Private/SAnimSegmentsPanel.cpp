@@ -224,9 +224,13 @@ FString	SAnimSegmentsPanel::GetAnimSegmentName(int32 AnimSegmentIndex) const
 			{
 				TitleLabel = AssetName;
 			}
-
-			return TitleLabel;
 		}
+		else
+		{
+			TitleLabel = LOCTEXT("UnboundAnimSequence", "Unbound Animation Sequence").ToString();
+		}
+
+		return TitleLabel;
 	}
 	return FString();
 }
