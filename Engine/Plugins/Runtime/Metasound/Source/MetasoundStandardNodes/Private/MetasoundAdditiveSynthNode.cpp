@@ -4,6 +4,7 @@
 #include "DSP/SineWaveTableOsc.h"
 #include "MetasoundFacade.h"
 #include "Internationalization/Text.h"
+#include "MetasoundAudioBuffer.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundParamHelper.h"

@@ -49,40 +49,31 @@ namespace Metasound::Frontend
 		// should the class originate from one).
 		FNodeClassInfo(const FMetasoundFrontendClassMetadata& InMetadata);
 
-		UE_DEPRECATED(5.4, "Use constructor that takes an FTopLevelAssetPath instead.")
-		FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FSoftObjectPath& InAssetPath);
-
 		// Constructor used to generate NodeClassInfo from an asset
 		FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FTopLevelAssetPath& InAssetPath);
-
-		UE_DEPRECATED(5.4, "NodeClassInfo no longer supports directly loading an asset from its stored path.")
-		UObject* LoadAsset() const;
 	};
 
-	struct METASOUNDFRONTEND_API FNodeRegistryKey
+	struct METASOUNDFRONTEND_API FNodeClassRegistryKey
 	{
 		EMetasoundFrontendClassType Type = EMetasoundFrontendClassType::Invalid;
 		FMetasoundFrontendClassName ClassName;
 		FMetasoundFrontendVersionNumber Version;
 
-		FNodeRegistryKey() = default;
-		FNodeRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion);
-		FNodeRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion);
-		FNodeRegistryKey(const FNodeClassMetadata& InNodeMetadata);
-		FNodeRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata);
-		FNodeRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass);
-		FNodeRegistryKey(const FNodeClassInfo& InClassInfo);
-		FNodeRegistryKey(const FAssetKey& AssetKey);
+		FNodeClassRegistryKey() = default;
+		FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion);
+		FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion);
+		FNodeClassRegistryKey(const FNodeClassMetadata& InNodeMetadata);
+		FNodeClassRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata);
+		FNodeClassRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass);
+		FNodeClassRegistryKey(const FNodeClassInfo& InClassInfo);
+		FNodeClassRegistryKey(const FAssetKey& AssetKey);
 
-		UE_DEPRECATED(5.4, "Implicit String ctor is no longer supported.")
-		FNodeRegistryKey(const FString& InKeyString);
-
-		FORCEINLINE friend bool operator==(const FNodeRegistryKey& InLHS, const FNodeRegistryKey& InRHS)
+		FORCEINLINE friend bool operator==(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
 		{
 			return (InLHS.Type == InRHS.Type) && (InLHS.ClassName == InRHS.ClassName) && (InLHS.Version == InRHS.Version);
 		}
 
-		FORCEINLINE friend bool operator<(const FNodeRegistryKey& InLHS, const FNodeRegistryKey& InRHS)
+		FORCEINLINE friend bool operator<(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
 		{
 			if (static_cast<uint8>(InLHS.Type) == static_cast<uint8>(InRHS.Type))
 			{
@@ -97,36 +88,17 @@ namespace Metasound::Frontend
 			return static_cast<uint8>(InLHS.Type) < static_cast<uint8>(InRHS.Type);
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FNodeRegistryKey& InKey)
+		friend FORCEINLINE uint32 GetTypeHash(const FNodeClassRegistryKey& InKey)
 		{
 			const int32 Hash = HashCombineFast(static_cast<uint32>(InKey.Type), GetTypeHash(InKey.ClassName));
 			return HashCombineFast(Hash, GetTypeHash(InKey.Version));
 		}
 
-		UE_DEPRECATED(5.4, "Implicit String IsEmpty() check is no longer valid. Use IsValid() instead.")
-		bool IsEmpty() const
-		{
-			return !IsValid();
-		}
-
 		// Returns invalid (default constructed) key
-		static const FNodeRegistryKey& GetInvalid();
+		static const FNodeClassRegistryKey& GetInvalid();
 
 		// Returns whether or not instance is valid or not
 		bool IsValid() const;
-
-		UE_DEPRECATED(5.4, "Implicit cast to FString from FNodeRegistryKey is deprecated, use ToString().")
-		FORCEINLINE operator FString() const
-		{
-			return ToString();
-		}
-
-		UE_DEPRECATED(5.4, "Implicit cast to TCHAR* is deprecated, use ToString().")
-		FORCEINLINE const TCHAR* operator*() const
-		{
-			static const FString DeprecatedString;
-			return *DeprecatedString;
-		}
 
 		// Resets the key back to an invalid default state
 		void Reset();
@@ -139,12 +111,13 @@ namespace Metasound::Frontend
 
 		// Parses string representation of key into registry key.  For debug and deserialization use only.
 		// Returns true if parsed successfully.
-		static bool Parse(const FString& InKeyString, FNodeRegistryKey& OutKey);
+		static bool Parse(const FString& InKeyString, FNodeClassRegistryKey& OutKey);
 	};
+	using FNodeRegistryKey = FNodeClassRegistryKey;
 
-	struct METASOUNDFRONTEND_API FGraphRegistryKey
+	struct METASOUNDFRONTEND_API FGraphClassRegistryKey
 	{
-		FNodeRegistryKey NodeKey;
+		FNodeClassRegistryKey NodeKey;
 		FTopLevelAssetPath AssetPath;
 
 		FString ToString() const;
@@ -154,15 +127,16 @@ namespace Metasound::Frontend
 
 		bool IsValid() const;
 
-		FORCEINLINE friend bool operator==(const FGraphRegistryKey& InLHS, const FGraphRegistryKey& InRHS)
+		FORCEINLINE friend bool operator==(const FGraphClassRegistryKey& InLHS, const FGraphClassRegistryKey& InRHS)
 		{
 			return (InLHS.NodeKey == InRHS.NodeKey) && (InLHS.AssetPath == InRHS.AssetPath);
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FGraphRegistryKey& InKey)
+		friend FORCEINLINE uint32 GetTypeHash(const FGraphClassRegistryKey& InKey)
 		{
 			const int32 Hash = HashCombineFast(GetTypeHash(InKey.NodeKey), GetTypeHash(InKey.AssetPath));
 			return Hash;
 		}
 	};
+	using FGraphRegistryKey = FGraphClassRegistryKey;
 } // namespace Metasound::Frontend

@@ -194,11 +194,6 @@ namespace Metasound
 					return DataTypeEntry->CreateInputNode(MoveTemp(InputParams));
 				}
 
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FInputNodeRegistryEntry>(DataTypeEntry);
-				}
-
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -234,11 +229,6 @@ namespace Metasound
 					return DataTypeEntry->CreateConstructorInputNode(MoveTemp(InputParams));
 				}
 
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FConstructorInputNodeRegistryEntry>(DataTypeEntry);
-				}
-
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -268,11 +258,6 @@ namespace Metasound
 					return DataTypeEntry->CreateOutputNode(MoveTemp(InParams));
 				}
 
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FOutputNodeRegistryEntry>(DataTypeEntry);
-				}
-
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -300,11 +285,6 @@ namespace Metasound
 				virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexNodeConstructorParams&& InParams) const override
 				{
 					return DataTypeEntry->CreateConstructorOutputNode(MoveTemp(InParams));
-				}
-
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FConstructorOutputNodeRegistryEntry>(DataTypeEntry);
 				}
 
 			private:
@@ -337,11 +317,6 @@ namespace Metasound
 					return DataTypeEntry->CreateLiteralNode(MoveTemp(InParams));
 				}
 
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FLiteralNodeRegistryEntry>(DataTypeEntry);
-				}
-
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -370,11 +345,6 @@ namespace Metasound
 				virtual TUniquePtr<INode> CreateNode(FDefaultLiteralNodeConstructorParams&& InParams) const override
 				{
 					return DataTypeEntry->CreateVariableNode(MoveTemp(InParams));
-				}
-
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FVariableNodeRegistryEntry>(DataTypeEntry);
 				}
 
 			private:
@@ -406,11 +376,6 @@ namespace Metasound
 					return DataTypeEntry->CreateVariableMutatorNode(InParams);
 				}
 
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FVariableMutatorNodeRegistryEntry>(DataTypeEntry);
-				}
-
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -440,11 +405,6 @@ namespace Metasound
 					return DataTypeEntry->CreateVariableAccessorNode(InParams);
 				}
 
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FVariableAccessorNodeRegistryEntry>(DataTypeEntry);
-				}
-
 			private:
 				
 				TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe> DataTypeEntry;
@@ -472,11 +432,6 @@ namespace Metasound
 				virtual TUniquePtr<INode> CreateNode(const FNodeInitData& InParams) const override
 				{
 					return DataTypeEntry->CreateVariableDeferredAccessorNode(InParams);
-				}
-
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FVariableDeferredAccessorNodeRegistryEntry>(DataTypeEntry);
 				}
 
 			private:

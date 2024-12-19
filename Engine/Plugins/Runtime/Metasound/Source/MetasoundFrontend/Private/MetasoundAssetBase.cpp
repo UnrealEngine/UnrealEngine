@@ -22,10 +22,11 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendDocumentVersioning.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
+#include "MetasoundFrontendNodeClassRegistryPrivate.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendRegistries.h"
-#include "MetasoundFrontendRegistryContainerImpl.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundFrontendTransform.h"
 #include "MetasoundGlobals.h"
@@ -104,11 +105,6 @@ namespace Metasound
 				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
 				{
 					return FrontendClass;
-				}
-
-				virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-				{
-					return MakeUnique<FDocumentNodeRegistryEntryForSerialization>(*this);
 				}
 
 				virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const override
@@ -360,7 +356,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(Metasound::Frontend::FMe
 	CacheRegistryMetadata();
 #endif // WITH_EDITOR
 
-	GraphRegistryKey = FRegistryContainerImpl::Get().RegisterGraph(Owner);
+	GraphRegistryKey = FNodeClassRegistry::Get().RegisterGraph(Owner);
 	if (GraphRegistryKey.IsValid())
 	{
 #if WITH_EDITORONLY_DATA
@@ -437,7 +433,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName CookPlatformNa
 
 		if (GraphRegistryKey.IsValid())
 		{
-			FRegistryContainerImpl::Get().UnregisterNode(GraphRegistryKey.NodeKey);
+			FNodeClassRegistry::Get().UnregisterNode(GraphRegistryKey.NodeKey);
 			GraphRegistryKey = { };
 		}
 
@@ -449,7 +445,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName CookPlatformNa
 		const FTopLevelAssetPath AssetPath = DocInterface->GetAssetPathChecked();
 		TUniquePtr<INodeRegistryEntry> RegistryEntry = MakeUnique<AssetBasePrivate::FDocumentNodeRegistryEntryForSerialization>(Document, AssetPath);
 
-		const FNodeRegistryKey NodeKey = FRegistryContainerImpl::Get().RegisterNode(MoveTemp(RegistryEntry));
+		const FNodeClassRegistryKey NodeKey = FNodeClassRegistry::Get().RegisterNode(MoveTemp(RegistryEntry));
 		GraphRegistryKey = FGraphRegistryKey { NodeKey, AssetPath };
 	}
 
@@ -485,7 +481,7 @@ void FMetasoundAssetBase::OnNotifyBeginDestroy()
 	{
 		if (GraphRegistryKey.IsValid())
 		{
-			FRegistryContainerImpl::Get().UnregisterNode(GraphRegistryKey.NodeKey);
+			FNodeClassRegistry::Get().UnregisterNode(GraphRegistryKey.NodeKey);
 			GraphRegistryKey = { };
 		}
 	}
@@ -510,7 +506,7 @@ void FMetasoundAssetBase::UnregisterGraphWithFrontend()
 		UObject* OwningAsset = GetOwningAsset();
 		if (ensureAlways(OwningAsset))
 		{
-			const bool bSuccess = FRegistryContainerImpl::Get().UnregisterGraph(GraphRegistryKey, OwningAsset);
+			const bool bSuccess = FNodeClassRegistry::Get().UnregisterGraph(GraphRegistryKey, OwningAsset);
 			if (!bSuccess)
 			{
 				UE_LOG(LogMetaSound, Verbose, TEXT("Failed to unregister node with key %s for asset %s. No registry entry exists with that key."), *GraphRegistryKey.ToString(), *GetOwningAssetName());
@@ -905,7 +901,7 @@ const Metasound::Frontend::FGraphRegistryKey& FMetasoundAssetBase::GetGraphRegis
 	return GraphRegistryKey;
 }
 
-const Metasound::Frontend::FNodeRegistryKey& FMetasoundAssetBase::GetRegistryKey() const
+const Metasound::Frontend::FNodeClassRegistryKey& FMetasoundAssetBase::GetRegistryKey() const
 {
 	return GraphRegistryKey.NodeKey;
 }

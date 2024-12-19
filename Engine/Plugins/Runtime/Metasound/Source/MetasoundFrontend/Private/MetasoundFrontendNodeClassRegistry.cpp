@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetasoundFrontendRegistryContainerImpl.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
+#include "MetasoundFrontendNodeClassRegistryPrivate.h"
 
 #include "Algo/ForEach.h"
 #include "Algo/Transform.h"
-#include "Containers/UnrealString.h"
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Containers/Set.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/Guid.h"
@@ -17,21 +18,16 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptInterface.h"
 
-#include "MetasoundAssetBase.h"
-#include "MetasoundAssetManager.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentBuilder.h"
-#include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundFrontendProxyDataCache.h"
-#include "MetasoundFrontendRegistryContainerImpl.h"
 #include "MetasoundFrontendRegistryTransaction.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLog.h"
 #include "MetasoundRouter.h"
 #include "MetasoundTrace.h"
-
 
 namespace Metasound::Frontend
 {
@@ -205,11 +201,11 @@ namespace Metasound::Frontend
 		};
 
 
-		// FDocumentNodeRegistryEntry encapsulates a node registry entry for a FGraph
-		class FDocumentNodeRegistryEntry : public INodeRegistryEntry
+		// FDocumentNodeClassRegistryEntry encapsulates a node registry entry for a FGraph
+		class FDocumentNodeClassRegistryEntry : public INodeClassRegistryEntry
 		{
 		public:
-			FDocumentNodeRegistryEntry(const FMetasoundFrontendGraphClass& InGraphClass, const TSet<FMetasoundFrontendVersion>& InInterfaces, FNodeClassInfo&& InNodeClassInfo, TSharedPtr<const IGraph> InGraph)
+			FDocumentNodeClassRegistryEntry(const FMetasoundFrontendGraphClass& InGraphClass, const TSet<FMetasoundFrontendVersion>& InInterfaces, FNodeClassInfo&& InNodeClassInfo, TSharedPtr<const IGraph> InGraph)
 			: FrontendClass(InGraphClass)
 			, Interfaces(InInterfaces)
 			, ClassInfo(MoveTemp(InNodeClassInfo))
@@ -218,9 +214,9 @@ namespace Metasound::Frontend
 				FrontendClass.Metadata.SetType(EMetasoundFrontendClassType::External);
 			}
 
-			FDocumentNodeRegistryEntry(const FDocumentNodeRegistryEntry&) = default;
+			FDocumentNodeClassRegistryEntry(const FDocumentNodeClassRegistryEntry&) = default;
 
-			virtual ~FDocumentNodeRegistryEntry() = default;
+			virtual ~FDocumentNodeClassRegistryEntry() = default;
 
 			virtual const FNodeClassInfo& GetClassInfo() const override
 			{
@@ -249,11 +245,6 @@ namespace Metasound::Frontend
 				return FrontendClass;
 			}
 
-			virtual TUniquePtr<INodeRegistryEntry> Clone() const override
-			{
-				return MakeUnique<FDocumentNodeRegistryEntry>(*this);
-			}
-
 			virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const override
 			{
 				return &Interfaces;
@@ -273,12 +264,125 @@ namespace Metasound::Frontend
 		};
 	} // namespace RegistryPrivate
 
-	void FRegistryContainerImpl::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, FNodeClassInfo&& InNodeClassInfo)
+
+
+
+
+	FNodeClassRegistryTransaction::FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FNodeClassRegistryTransaction::FTimeType InTimestamp)
+	: Type(InType)
+	, NodeClassInfo(InNodeClassInfo)
+	, Timestamp(InTimestamp)
+	{
+	}
+
+	FNodeClassRegistryTransaction::ETransactionType FNodeClassRegistryTransaction::GetTransactionType() const
+	{
+		return Type;
+	}
+
+	const FNodeClassInfo& FNodeClassRegistryTransaction::GetNodeClassInfo() const
+	{
+		return NodeClassInfo;
+	}
+
+	FNodeClassRegistryKey FNodeClassRegistryTransaction::GetNodeRegistryKey() const
+	{
+		return FNodeClassRegistryKey(NodeClassInfo);
+	}
+
+	FNodeClassRegistryTransaction::FTimeType FNodeClassRegistryTransaction::GetTimestamp() const
+	{
+		return Timestamp;
+	}
+
+	namespace NodeClassRegistryKey
+	{
+		FNodeClassRegistryKey CreateKey(EMetasoundFrontendClassType InType, const FString& InFullClassName, int32 InMajorVersion, int32 InMinorVersion)
+		{
+			if (InType == EMetasoundFrontendClassType::Graph)
+			{
+				// No graphs are registered. Any registered graph should be registered as an external node.
+				InType = EMetasoundFrontendClassType::External;
+			}
+
+			FMetasoundFrontendClassName ClassName;
+			FMetasoundFrontendClassName::Parse(InFullClassName, ClassName);
+			return FNodeClassRegistryKey(InType, ClassName, InMajorVersion, InMinorVersion);
+		}
+
+		const FNodeClassRegistryKey& GetInvalid()
+		{
+			return FNodeClassRegistryKey::GetInvalid();
+		}
+
+		bool IsValid(const FNodeClassRegistryKey& InKey)
+		{
+			return InKey.IsValid();
+		}
+
+		bool IsEqual(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
+		{
+			return InLHS == InRHS;
+		}
+
+		bool IsEqual(const FMetasoundFrontendClassMetadata& InLHS, const FMetasoundFrontendClassMetadata& InRHS)
+		{
+			if (InLHS.GetClassName() == InRHS.GetClassName())
+			{
+				if (InLHS.GetType() == InRHS.GetType())
+				{
+					if (InLHS.GetVersion() == InRHS.GetVersion())
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		bool IsEqual(const FNodeClassInfo& InLHS, const FMetasoundFrontendClassMetadata& InRHS)
+		{
+			if (InLHS.ClassName == InRHS.GetClassName())
+			{
+				if (InLHS.Type == InRHS.GetType())
+				{
+					if (InLHS.Version == InRHS.GetVersion())
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		FNodeClassRegistryKey CreateKey(const FNodeClassMetadata& InNodeMetadata)
+		{
+			return FNodeClassRegistryKey(InNodeMetadata);
+		}
+
+		FNodeClassRegistryKey CreateKey(const FMetasoundFrontendClassMetadata& InNodeMetadata)
+		{
+			checkf(InNodeMetadata.GetType() != EMetasoundFrontendClassType::Graph, TEXT("Cannot create key from 'graph' type. Likely meant to use CreateKey overload that is provided FMetasoundFrontendGraphClass"));
+			return FNodeClassRegistryKey(InNodeMetadata);
+		}
+
+		FNodeClassRegistryKey CreateKey(const FMetasoundFrontendGraphClass& InGraphClass)
+		{
+			return FNodeClassRegistryKey(InGraphClass);
+		}
+
+		FNodeClassRegistryKey CreateKey(const FNodeClassInfo& InClassInfo)
+		{
+			return FNodeClassRegistryKey(InClassInfo);
+		}
+	} // namespace NodeClassRegistryKey
+	  
+	void FNodeClassRegistry::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, FNodeClassInfo&& InNodeClassInfo)
 	{
 		using namespace RegistryPrivate;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FRegistryContainerImpl::BuildAndRegisterGraphFromDocument);
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Metasound::FRegistryContainerImpl::BuildAndRegisterGraphFromDocument asset %s"), *InNodeClassInfo.AssetPath.ToString()));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::BuildAndRegisterGraphFromDocument);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Metasound::FNodeClassRegistry::BuildAndRegisterGraphFromDocument asset %s"), *InNodeClassInfo.AssetPath.ToString()));
 
 		// Use the asset class id for the graph id because it should be locally unique. Unlike other ids, it is regenerated on asset duplicate. 
 		TUniquePtr<FFrontendGraph> FrontendGraph = FFrontendGraphBuilder::CreateGraph(InDocument, InProxyDataCache, InNodeClassInfo.AssetPath.ToString(), /*GraphId=*/InNodeClassInfo.AssetClassID);
@@ -289,9 +393,9 @@ namespace Metasound::Frontend
 
 		TSharedPtr<const FGraph> GraphToRegister = MakeShareable<const FGraph>(FrontendGraph.Release());
 
-		TUniquePtr<INodeRegistryEntry> RegistryEntry = MakeUnique<FDocumentNodeRegistryEntry>(InDocument.RootGraph, InDocument.Interfaces, MoveTemp(InNodeClassInfo), GraphToRegister);
+		TUniquePtr<INodeClassRegistryEntry> RegistryEntry = MakeUnique<FDocumentNodeClassRegistryEntry>(InDocument.RootGraph, InDocument.Interfaces, MoveTemp(InNodeClassInfo), GraphToRegister);
 
-		const FNodeRegistryKey RegistryKey = RegisterNodeInternal(MoveTemp(RegistryEntry));
+		const FNodeClassRegistryKey RegistryKey = RegisterNodeInternal(MoveTemp(RegistryEntry));
 
 		// Key must use the asset path provided to class info and *NOT* that of the
 		// document's owning DocumentInterface object, as that may be a built transient object
@@ -300,19 +404,19 @@ namespace Metasound::Frontend
 		RegisterGraphInternal(GraphKey, GraphToRegister);
 	}
 
-	FRegistryContainerImpl* FRegistryContainerImpl::LazySingleton = nullptr;
+	FNodeClassRegistry* FNodeClassRegistry::LazySingleton = nullptr;
 
-	FRegistryContainerImpl& FRegistryContainerImpl::Get()
+	FNodeClassRegistry& FNodeClassRegistry::Get()
 	{
 		if (!LazySingleton)
 		{
-			LazySingleton = new Metasound::Frontend::FRegistryContainerImpl();
+			LazySingleton = new Metasound::Frontend::FNodeClassRegistry();
 		}
 
 		return *LazySingleton;
 	}
 
-	void FRegistryContainerImpl::Shutdown()
+	void FNodeClassRegistry::Shutdown()
 	{
 		if (nullptr != LazySingleton)
 		{
@@ -321,16 +425,16 @@ namespace Metasound::Frontend
 		}
 	}
 
-	FRegistryContainerImpl::FRegistryContainerImpl()
-	: TransactionBuffer(MakeShared<FNodeRegistryTransactionBuffer>())
+	FNodeClassRegistry::FNodeClassRegistry()
+	: TransactionBuffer(MakeShared<FNodeClassRegistryTransactionBuffer>())
 	, AsyncRegistrationPipe( UE_SOURCE_LOCATION )
 	{
 	}
 
-	void FRegistryContainerImpl::RegisterPendingNodes()
+	void FNodeClassRegistry::RegisterPendingNodes()
 	{
 		METASOUND_LLM_SCOPE;
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FRegistryContainerImpl::RegisterPendingNodes);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FNodeClassRegistry::RegisterPendingNodes);
 		{
 			FScopeLock ScopeLock(&LazyInitCommandCritSection);
 
@@ -349,7 +453,7 @@ namespace Metasound::Frontend
 		}
 	}
 
-	bool FRegistryContainerImpl::EnqueueInitCommand(TUniqueFunction<void()>&& InFunc)
+	bool FNodeClassRegistry::EnqueueInitCommand(TUniqueFunction<void()>&& InFunc)
 	{
 
 		FScopeLock ScopeLock(&LazyInitCommandCritSection);
@@ -362,17 +466,17 @@ namespace Metasound::Frontend
 		return true;
 	}
 
-	void FRegistryContainerImpl::SetObjectReferencer(TUniquePtr<IObjectReferencer> InReferencer)
+	void FNodeClassRegistry::SetObjectReferencer(TUniquePtr<IObjectReferencer> InReferencer)
 	{
 		FScopeLock LockActiveReg(&ActiveRegistrationTasksCriticalSection);
 		checkf(ActiveRegistrationTasks.IsEmpty(), TEXT("Object Referencer cannot be set while registry is actively being manipulated"));
 		ObjectReferencer = MoveTemp(InReferencer);
 	}
 
-	TUniquePtr<Metasound::INode> FRegistryContainerImpl::CreateNode(const FNodeRegistryKey& InKey, const Metasound::FNodeInitData& InInitData) const
+	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData& InInitData) const
 	{
 		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InInitData](const INodeRegistryEntry& Entry)
+		auto CreateNodeLambda = [&Node, &InInitData](const INodeClassRegistryEntry& Entry)
 		{ 
 			Node = Entry.CreateNode(InInitData); 
 		};
@@ -387,10 +491,10 @@ namespace Metasound::Frontend
 		return MoveTemp(Node);
 	}
 
-	TUniquePtr<Metasound::INode> FRegistryContainerImpl::CreateNode(const FNodeRegistryKey& InKey, FDefaultLiteralNodeConstructorParams&& InParams) const
+	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, FDefaultLiteralNodeConstructorParams&& InParams) const
 	{
 		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InParams](const INodeRegistryEntry& Entry)
+		auto CreateNodeLambda = [&Node, &InParams](const INodeClassRegistryEntry& Entry)
 		{ 
 			Node = Entry.CreateNode(MoveTemp(InParams)); 
 		};
@@ -403,10 +507,10 @@ namespace Metasound::Frontend
 		return MoveTemp(Node);
 	}
 
-	TUniquePtr<Metasound::INode> FRegistryContainerImpl::CreateNode(const FNodeRegistryKey& InKey, FDefaultNamedVertexNodeConstructorParams&& InParams) const
+	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, FDefaultNamedVertexNodeConstructorParams&& InParams) const
 	{
 		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InParams](const INodeRegistryEntry& Entry) 
+		auto CreateNodeLambda = [&Node, &InParams](const INodeClassRegistryEntry& Entry) 
 		{ 
 			Node = Entry.CreateNode(MoveTemp(InParams)); 
 		};
@@ -419,10 +523,10 @@ namespace Metasound::Frontend
 		return MoveTemp(Node);
 	}
 
-	TUniquePtr<Metasound::INode> FRegistryContainerImpl::CreateNode(const FNodeRegistryKey& InKey, FDefaultNamedVertexWithLiteralNodeConstructorParams&& InParams) const
+	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, FDefaultNamedVertexWithLiteralNodeConstructorParams&& InParams) const
 	{
 		TUniquePtr<INode> Node;
-		auto CreateNodeLambda = [&Node, &InParams](const INodeRegistryEntry& Entry)
+		auto CreateNodeLambda = [&Node, &InParams](const INodeClassRegistryEntry& Entry)
 		{ 
 			Node = Entry.CreateNode(MoveTemp(InParams));
 		};
@@ -435,36 +539,36 @@ namespace Metasound::Frontend
 		return MoveTemp(Node);
 	}
 
-	TArray<::Metasound::Frontend::FConverterNodeInfo> FRegistryContainerImpl::GetPossibleConverterNodes(const FName& FromDataType, const FName& ToDataType)
+	TArray<::Metasound::Frontend::FConverterNodeInfo> FNodeClassRegistry::GetPossibleConverterNodes(const FName& FromDataType, const FName& ToDataType)
 	{
-		FConverterNodeRegistryKey InKey = { FromDataType, ToDataType };
-		if (!ConverterNodeRegistry.Contains(InKey))
+		FConverterNodeClassRegistryKey InKey = { FromDataType, ToDataType };
+		if (!ConverterNodeClassRegistry.Contains(InKey))
 		{
 			return TArray<FConverterNodeInfo>();
 		}
 		else
 		{
-			return ConverterNodeRegistry[InKey].PotentialConverterNodes;
+			return ConverterNodeClassRegistry[InKey].PotentialConverterNodes;
 		}
 	}
 
-	TUniquePtr<FNodeRegistryTransactionStream> FRegistryContainerImpl::CreateTransactionStream()
+	TUniquePtr<FNodeClassRegistryTransactionStream> FNodeClassRegistry::CreateTransactionStream()
 	{
-		return MakeUnique<FNodeRegistryTransactionStream>(TransactionBuffer);
+		return MakeUnique<FNodeClassRegistryTransactionStream>(TransactionBuffer);
 	}
 
-	FGraphRegistryKey FRegistryContainerImpl::RegisterGraph(const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface)
+	FGraphRegistryKey FNodeClassRegistry::RegisterGraph(const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface)
 	{
 		using namespace UE;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FRegistryContainerImpl::RegisterGraph);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::RegisterGraph);
 
 		check(InDocumentInterface);
 		check(IsInGameThread());
 
 		const FMetasoundFrontendDocument& Document = InDocumentInterface->GetConstDocument();
 		const FTopLevelAssetPath AssetPath = InDocumentInterface->GetAssetPathChecked();
-		const FGraphRegistryKey RegistryKey { FNodeRegistryKey(Document.RootGraph), AssetPath };
+		const FGraphRegistryKey RegistryKey { FNodeClassRegistryKey(Document.RootGraph), AssetPath };
 
 		if (!RegistryKey.IsValid())
 		{
@@ -473,7 +577,7 @@ namespace Metasound::Frontend
 			return RegistryKey;
 		}
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FRegistryContainerImpl::RegisterGraph key:%s, asset %s"), *RegistryKey.ToString(), *AssetPath.ToString()));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FNodeClassRegistry::RegisterGraph key:%s, asset %s"), *RegistryKey.ToString(), *AssetPath.ToString()));
 
 		// Wait for any async tasks that are in flight which correspond to the same graph prior to building, even if this is a synchronous call.
 		WaitForAsyncGraphRegistration(RegistryKey);
@@ -518,8 +622,8 @@ namespace Metasound::Frontend
 		// can be queried by transaction ID
 		FNodeClassInfo NodeClassInfo(Document.RootGraph, AssetPath);
 		{
-			FNodeRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeRegistryTransaction(FNodeRegistryTransaction::ETransactionType::NodeRegistration, NodeClassInfo, Timestamp));
+			FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, NodeClassInfo, Timestamp));
 		}
 
 		if (bAsync)
@@ -528,11 +632,11 @@ namespace Metasound::Frontend
 				UE_SOURCE_LOCATION,
 				[RegistryKey, ClassInfo = MoveTemp(NodeClassInfo), RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache)]() mutable
 				{
-					FRegistryContainerImpl& Registry = FRegistryContainerImpl::Get();
+					FNodeClassRegistry& Registry = FNodeClassRegistry::Get();
 					// Unregister the graph before re-registering
 					Registry.UnregisterGraphInternal(RegistryKey);
 					Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, MoveTemp(ClassInfo));
-					Registry.RemoveRegistrationTask(RegistryKey, FNodeRegistryTransaction::ETransactionType::NodeRegistration);
+					Registry.RemoveRegistrationTask(RegistryKey, FNodeClassRegistryTransaction::ETransactionType::NodeRegistration);
 					Registry.RemoveDocumentReference(RegistryDocInterface);
 				}
 			);
@@ -540,7 +644,7 @@ namespace Metasound::Frontend
 			AddDocumentReference(RegistryDocInterface);
 			AddRegistrationTask(RegistryKey, FActiveRegistrationTaskInfo
 			{
-				FNodeRegistryTransaction::ETransactionType::NodeRegistration,
+				FNodeClassRegistryTransaction::ETransactionType::NodeRegistration,
 				BuildAndRegisterTask,
 				AssetPath
 			});
@@ -556,13 +660,13 @@ namespace Metasound::Frontend
 		return RegistryKey;
 	}
 
-	void FRegistryContainerImpl::AddRegistrationTask(const FGraphRegistryKey& InKey, FActiveRegistrationTaskInfo&& TaskInfo)
+	void FNodeClassRegistry::AddRegistrationTask(const FGraphRegistryKey& InKey, FActiveRegistrationTaskInfo&& TaskInfo)
 	{
 		FScopeLock LockActiveReg(&ActiveRegistrationTasksCriticalSection);
 		ActiveRegistrationTasks.FindOrAdd(InKey.NodeKey).Add(MoveTemp(TaskInfo));
 	}
 
-	void FRegistryContainerImpl::RemoveRegistrationTask(const FGraphRegistryKey& InKey, FNodeRegistryTransaction::ETransactionType TransactionType)
+	void FNodeClassRegistry::RemoveRegistrationTask(const FGraphRegistryKey& InKey, FNodeClassRegistryTransaction::ETransactionType TransactionType)
 	{
 		FScopeLock LockActiveReg(&ActiveRegistrationTasksCriticalSection);
 
@@ -593,18 +697,18 @@ namespace Metasound::Frontend
 			const bool bIsCooking = IsRunningCookCommandlet();
 			if (ensureMsgf(!bIsCooking,
 				TEXT("Failed to find active %s tasks for the graph '%s': Async registration is not supported while cooking"),
-				*FNodeRegistryTransaction::LexToString(TransactionType),
+				*FNodeClassRegistryTransaction::LexToString(TransactionType),
 				*InKey.ToString()))
 			{
 				UE_LOG(LogMetaSound, Warning,
 					TEXT("Failed to find active %s tasks for the graph '%s'."),
-					*FNodeRegistryTransaction::LexToString(TransactionType),
+					*FNodeClassRegistryTransaction::LexToString(TransactionType),
 					*InKey.ToString());
 			}
 		}
 	}
 
-	void FRegistryContainerImpl::AddDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface)
+	void FNodeClassRegistry::AddDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface)
 	{
 		FScopeLock LockActiveReg(&ObjectReferencerCriticalSection);
 		if (UObject* Object = DocumentInterface.GetObject())
@@ -616,7 +720,7 @@ namespace Metasound::Frontend
 		}
 	}
 
-	void FRegistryContainerImpl::RemoveDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface)
+	void FNodeClassRegistry::RemoveDocumentReference(TScriptInterface<IMetaSoundDocumentInterface> DocumentInterface)
 	{
 		FScopeLock LockActiveReg(&ObjectReferencerCriticalSection);
 		if (UObject* Object = DocumentInterface.GetObject())
@@ -628,7 +732,7 @@ namespace Metasound::Frontend
 		}
 	}
 
-	void FRegistryContainerImpl::RegisterGraphInternal(const FGraphRegistryKey& InKey, TSharedPtr<const FGraph> InGraph)
+	void FNodeClassRegistry::RegisterGraphInternal(const FGraphRegistryKey& InKey, TSharedPtr<const FGraph> InGraph)
 	{
 		using namespace RegistryPrivate;
 
@@ -644,11 +748,11 @@ namespace Metasound::Frontend
 		RegisteredGraphs.Add(InKey, InGraph);
 	}
 
-	bool FRegistryContainerImpl::UnregisterGraphInternal(const FGraphRegistryKey& InKey)
+	bool FNodeClassRegistry::UnregisterGraphInternal(const FGraphRegistryKey& InKey)
 	{
 		using namespace RegistryPrivate;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*InKey.ToString(TEXT("FRegistryContainerImpl::UnregisterGraphInternal")));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*InKey.ToString(TEXT("FNodeClassRegistry::UnregisterGraphInternal")));
 
 		FScopeLock Lock(&RegistryMapsCriticalSection);
 		{
@@ -682,13 +786,13 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	bool FRegistryContainerImpl::UnregisterGraph(const FGraphRegistryKey& InRegistryKey, const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface)
+	bool FNodeClassRegistry::UnregisterGraph(const FGraphRegistryKey& InRegistryKey, const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface)
 	{
 		using namespace UE;
 		using namespace RegistryPrivate;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FRegistryContainerImpl::UnregisterGraph);
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*InRegistryKey.ToString(TEXT("FRegistryContainerImpl::UnregisterGraph")));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::UnregisterGraph);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*InRegistryKey.ToString(TEXT("FNodeClassRegistry::UnregisterGraph")));
 
 		check(IsInGameThread());
 		check(InDocumentInterface);
@@ -711,8 +815,8 @@ namespace Metasound::Frontend
 
 		// Store update to unregistered node in history so nodes can be queried by transaction ID
 		{
-			FNodeRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeRegistryTransaction(FNodeRegistryTransaction::ETransactionType::NodeUnregistration, NodeClassInfo, Timestamp));
+			FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, NodeClassInfo, Timestamp));
 		}
 
 		// Async registration is only available if:
@@ -728,14 +832,14 @@ namespace Metasound::Frontend
 
 			Tasks::FTask UnregisterTask = AsyncRegistrationPipe.Launch(UE_SOURCE_LOCATION, [RegistryKey = InRegistryKey]()
 			{
-				FRegistryContainerImpl& Registry = FRegistryContainerImpl::Get();
+				FNodeClassRegistry& Registry = FNodeClassRegistry::Get();
 				Registry.UnregisterGraphInternal(RegistryKey);
-				Registry.RemoveRegistrationTask(RegistryKey, FNodeRegistryTransaction::ETransactionType::NodeUnregistration);
+				Registry.RemoveRegistrationTask(RegistryKey, FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration);
 			});
 
 			AddRegistrationTask(InRegistryKey, FActiveRegistrationTaskInfo
 			{
-				FNodeRegistryTransaction::ETransactionType::NodeUnregistration,
+				FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration,
 				UnregisterTask,
 				InRegistryKey.AssetPath
 			});
@@ -748,7 +852,7 @@ namespace Metasound::Frontend
 		return true;
 	}
 
-	TSharedPtr<const Metasound::FGraph> FRegistryContainerImpl::GetGraph(const FGraphRegistryKey& InKey) const
+	TSharedPtr<const Metasound::FGraph> FNodeClassRegistry::GetGraph(const FGraphRegistryKey& InKey) const
 	{
 		WaitForAsyncGraphRegistration(InKey);
 
@@ -769,7 +873,7 @@ namespace Metasound::Frontend
 		return Graph;
 	}
 
-	FNodeRegistryKey FRegistryContainerImpl::RegisterNodeInternal(TUniquePtr<INodeRegistryEntry>&& InEntry)
+	FNodeClassRegistryKey FNodeClassRegistry::RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry)
 	{
 		using namespace RegistryPrivate;
 
@@ -780,15 +884,15 @@ namespace Metasound::Frontend
 			return { };
 		}
 
-		const FNodeRegistryKey Key = FNodeRegistryKey(InEntry->GetClassInfo());
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Key.ToString(TEXT("FRegistryContainerImpl::RegisterNodeInternal")))
+		const FNodeClassRegistryKey Key = FNodeClassRegistryKey(InEntry->GetClassInfo());
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Key.ToString(TEXT("FNodeClassRegistry::RegisterNodeInternal")))
 
-		TSharedRef<INodeRegistryEntry, ESPMode::ThreadSafe> Entry(InEntry.Release());
+		TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe> Entry(InEntry.Release());
 		{
 			FScopeLock Lock(&RegistryMapsCriticalSection);
 
 			// check to see if an identical node was already registered, and log
-			if (const TSharedRef<INodeRegistryEntry>* ExistingEntry = RegisteredNodes.Find(Key))
+			if (const TSharedRef<INodeClassRegistryEntry>* ExistingEntry = RegisteredNodes.Find(Key))
 			{
 				const FNodeClassInfo& ClassInfo = (*ExistingEntry)->GetClassInfo();
 				UE_LOG(LogMetaSound, Error,
@@ -805,35 +909,35 @@ namespace Metasound::Frontend
 		return Key;
 	}
 
-	FNodeRegistryKey FRegistryContainerImpl::RegisterNode(TUniquePtr<INodeRegistryEntry>&& InEntry)
+	FNodeClassRegistryKey FNodeClassRegistry::RegisterNode(TUniquePtr<INodeClassRegistryEntry>&& InEntry)
 	{
 		const FNodeClassInfo ClassInfo = InEntry->GetClassInfo();
-		const FNodeRegistryKey Key = RegisterNodeInternal(MoveTemp(InEntry));
+		const FNodeClassRegistryKey Key = RegisterNodeInternal(MoveTemp(InEntry));
 
 		if (Key.IsValid())
 		{
 			// Store update to newly registered node in history so nodes
 			// can be queried by transaction ID
-			const FNodeRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeRegistryTransaction(FNodeRegistryTransaction::ETransactionType::NodeRegistration, ClassInfo, Timestamp));
+			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, ClassInfo, Timestamp));
 		}
 
 		return Key;
 	}
 
-	FNodeRegistryKey FRegistryContainerImpl::RegisterNodeTemplate(TUniquePtr<INodeRegistryTemplateEntry>&& InEntry)
+	FNodeClassRegistryKey FNodeClassRegistry::RegisterNodeTemplate(TUniquePtr<INodeTemplateRegistryEntry>&& InEntry)
 	{
 		METASOUND_LLM_SCOPE;
 
-		FNodeRegistryKey Key;
+		FNodeClassRegistryKey Key;
 
 		if (InEntry.IsValid())
 		{
-			TSharedRef<INodeRegistryTemplateEntry, ESPMode::ThreadSafe> Entry(InEntry.Release());
+			TSharedRef<INodeTemplateRegistryEntry, ESPMode::ThreadSafe> Entry(InEntry.Release());
 
-			FNodeRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+			FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
 
-			Key = FNodeRegistryKey(Entry->GetClassInfo());
+			Key = FNodeClassRegistryKey(Entry->GetClassInfo());
 
 			{
 				FScopeLock Lock(&RegistryMapsCriticalSection);
@@ -850,24 +954,24 @@ namespace Metasound::Frontend
 			// Store update to newly registered node in history so nodes
 			// can be queried by transaction ID
 
-			TransactionBuffer->AddTransaction(FNodeRegistryTransaction(FNodeRegistryTransaction::ETransactionType::NodeRegistration, Entry->GetClassInfo(), Timestamp));
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeRegistration, Entry->GetClassInfo(), Timestamp));
 		}
 
 		return Key;
 	}
 
-	bool FRegistryContainerImpl::UnregisterNodeInternal(const FNodeRegistryKey& InKey, FNodeClassInfo* OutClassInfo)
+	bool FNodeClassRegistry::UnregisterNodeInternal(const FNodeClassRegistryKey& InKey, FNodeClassInfo* OutClassInfo)
 	{
 		METASOUND_LLM_SCOPE;
 
 		if (InKey.IsValid())
 		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FRegistryContainerImpl::UnregisterNodeInternal key %s"), *InKey.ToString()))
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FNodeClassRegistry::UnregisterNodeInternal key %s"), *InKey.ToString()))
 
 			FScopeLock Lock(&RegistryMapsCriticalSection);
-			if (const TSharedRef<INodeRegistryEntry, ESPMode::ThreadSafe>* EntryPtr = RegisteredNodes.Find(InKey))
+			if (const TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe>* EntryPtr = RegisteredNodes.Find(InKey))
 			{
-				const TSharedRef<INodeRegistryEntry>& Entry = *EntryPtr;
+				const TSharedRef<INodeClassRegistryEntry>& Entry = *EntryPtr;
 				if (OutClassInfo)
 				{
 					*OutClassInfo = Entry->GetClassInfo();
@@ -887,13 +991,13 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	bool FRegistryContainerImpl::UnregisterNode(const FNodeRegistryKey& InKey)
+	bool FNodeClassRegistry::UnregisterNode(const FNodeClassRegistryKey& InKey)
 	{
 		FNodeClassInfo ClassInfo;
 		if (UnregisterNodeInternal(InKey, &ClassInfo))
 		{
-			const FNodeRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
-			TransactionBuffer->AddTransaction(FNodeRegistryTransaction(FNodeRegistryTransaction::ETransactionType::NodeUnregistration, ClassInfo, Timestamp));
+			const FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, ClassInfo, Timestamp));
 
 			return true;
 		}
@@ -901,17 +1005,17 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	bool FRegistryContainerImpl::UnregisterNodeTemplate(const FNodeRegistryKey& InKey)
+	bool FNodeClassRegistry::UnregisterNodeTemplate(const FNodeClassRegistryKey& InKey)
 	{
 		METASOUND_LLM_SCOPE;
 
 		if (InKey.IsValid())
 		{
-			if (const INodeRegistryTemplateEntry* Entry = FindNodeTemplateEntry(InKey))
+			if (const INodeTemplateRegistryEntry* Entry = FindNodeTemplateEntry(InKey))
 			{
-				FNodeRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
+				FNodeClassRegistryTransaction::FTimeType Timestamp = FPlatformTime::Cycles64();
 
-				TransactionBuffer->AddTransaction(FNodeRegistryTransaction(FNodeRegistryTransaction::ETransactionType::NodeUnregistration, Entry->GetClassInfo(), Timestamp));
+				TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeUnregistration, Entry->GetClassInfo(), Timestamp));
 
 				{
 					FScopeLock Lock(&RegistryMapsCriticalSection);
@@ -924,14 +1028,14 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	bool FRegistryContainerImpl::RegisterConversionNode(const FConverterNodeRegistryKey& InNodeKey, const FConverterNodeInfo& InNodeInfo)
+	bool FNodeClassRegistry::RegisterConversionNode(const FConverterNodeClassRegistryKey& InNodeKey, const FConverterNodeInfo& InNodeInfo)
 	{
-		if (!ConverterNodeRegistry.Contains(InNodeKey))
+		if (!ConverterNodeClassRegistry.Contains(InNodeKey))
 		{
-			ConverterNodeRegistry.Add(InNodeKey);
+			ConverterNodeClassRegistry.Add(InNodeKey);
 		}
 
-		FConverterNodeRegistryValue& ConverterNodeList = ConverterNodeRegistry[InNodeKey];
+		FConverterNodeClassRegistryValue& ConverterNodeList = ConverterNodeClassRegistry[InNodeKey];
 
 		if (ensureAlways(!ConverterNodeList.PotentialConverterNodes.Contains(InNodeInfo)))
 		{
@@ -945,7 +1049,7 @@ namespace Metasound::Frontend
 		}
 	}
 
-	bool FRegistryContainerImpl::IsNodeRegistered(const FNodeRegistryKey& InKey) const
+	bool FNodeClassRegistry::IsNodeRegistered(const FNodeClassRegistryKey& InKey) const
 	{
 		auto IsNodeRegisteredInternal = [this, &InKey]() -> bool
 		{
@@ -964,7 +1068,7 @@ namespace Metasound::Frontend
 		}
 	}
 
-	bool FRegistryContainerImpl::IsGraphRegistered(const FGraphRegistryKey& InKey) const
+	bool FNodeClassRegistry::IsGraphRegistered(const FGraphRegistryKey& InKey) const
 	{
 		WaitForAsyncGraphRegistration(InKey);
 
@@ -974,10 +1078,10 @@ namespace Metasound::Frontend
 		}
 	}
 
-	bool FRegistryContainerImpl::IsNodeNative(const FNodeRegistryKey& InKey) const
+	bool FNodeClassRegistry::IsNodeNative(const FNodeClassRegistryKey& InKey) const
 	{
 		bool bIsNative = false;
-		auto SetIsNative = [&bIsNative](const INodeRegistryEntry& Entry) 
+		auto SetIsNative = [&bIsNative](const INodeClassRegistryEntry& Entry) 
 		{ 
 			bIsNative = Entry.IsNative();
 		};
@@ -987,16 +1091,16 @@ namespace Metasound::Frontend
 			return bIsNative;
 		}
 
-		if (const INodeRegistryTemplateEntry* TemplateEntry = FindNodeTemplateEntry(InKey))
+		if (const INodeTemplateRegistryEntry* TemplateEntry = FindNodeTemplateEntry(InKey))
 		{
 			return true;
 		}
 		return false;
 	}
 
-	bool FRegistryContainerImpl::FindFrontendClassFromRegistered(const FNodeRegistryKey& InKey, FMetasoundFrontendClass& OutClass)
+	bool FNodeClassRegistry::FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass)
 	{
-		auto SetFrontendClass = [&OutClass](const INodeRegistryEntry& Entry)
+		auto SetFrontendClass = [&OutClass](const INodeClassRegistryEntry& Entry)
 		{
 			OutClass = Entry.GetFrontendClass();
 		};
@@ -1006,7 +1110,7 @@ namespace Metasound::Frontend
 			return true;
 		}
 
-		if (const INodeRegistryTemplateEntry* Entry = FindNodeTemplateEntry(InKey))
+		if (const INodeTemplateRegistryEntry* Entry = FindNodeTemplateEntry(InKey))
 		{
 			OutClass = Entry->GetFrontendClass();
 			return true;
@@ -1015,33 +1119,11 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	const TSet<FMetasoundFrontendVersion>* FRegistryContainerImpl::FindImplementedInterfacesFromRegistered(const Metasound::Frontend::FNodeRegistryKey& InKey) const
-	{
-		static bool bHasWarningBeenIssued = false;
-		if (!bHasWarningBeenIssued)
-		{
-			// This function is known to be thread-unsafe and should not longer be used.
-			// This implementation exists to support deprecated usage. 
-			UE_LOG(LogMetaSound, Warning, TEXT("Accessing non-thread-safe implementation of FindImplementedInterfacesFromRegistered(...) is known to cause crashes. Please update your code to use the non-deprecated version of this function with the same name"));
-			bHasWarningBeenIssued = true;
-		}
-
-		const TSet<FMetasoundFrontendVersion>* Interfaces = nullptr;
-		AccessNodeEntryThreadSafe(InKey, 
-			[&Interfaces](const INodeRegistryEntry& Entry)
-			{
-				Interfaces = Entry.GetImplementedInterfaces();
-			}
-		);
-
-		return Interfaces;
-	}
-
-	bool FRegistryContainerImpl::FindImplementedInterfacesFromRegistered(const Metasound::Frontend::FNodeRegistryKey& InKey, TSet<FMetasoundFrontendVersion>& OutInterfaceVersions) const 
+	bool FNodeClassRegistry::FindImplementedInterfacesFromRegistered(const Metasound::Frontend::FNodeClassRegistryKey& InKey, TSet<FMetasoundFrontendVersion>& OutInterfaceVersions) const 
 	{
 		bool bDidCopy = false;
 
-		auto CopyImplementedInterfaces = [&OutInterfaceVersions, &bDidCopy](const INodeRegistryEntry& Entry)
+		auto CopyImplementedInterfaces = [&OutInterfaceVersions, &bDidCopy](const INodeClassRegistryEntry& Entry)
 		{
 			if (const TSet<FMetasoundFrontendVersion>* Interfaces = Entry.GetImplementedInterfaces())
 			{
@@ -1055,27 +1137,7 @@ namespace Metasound::Frontend
 		return bDidCopy;
 	}
 
-	bool FRegistryContainerImpl::FindNodeClassInfoFromRegistered(const Metasound::Frontend::FNodeRegistryKey& InKey, FNodeClassInfo& OutInfo)
-	{
-		auto CopyClassInfo = [&OutInfo](const INodeRegistryEntry& Entry)
-		{
-			OutInfo = Entry.GetClassInfo();
-		};
-		if (AccessNodeEntryThreadSafe(InKey, CopyClassInfo))
-		{
-			return true;
-		}
-
-		if (const INodeRegistryTemplateEntry* Entry = FindNodeTemplateEntry(InKey))
-		{
-			OutInfo = Entry->GetClassInfo();
-			return true;
-		}
-
-		return false;
-	}
-
-	bool FRegistryContainerImpl::FindInputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeRegistryKey& OutKey)
+	bool FNodeClassRegistry::FindInputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey)
 	{
 		FMetasoundFrontendClass Class;
 		switch (InAccessType)
@@ -1084,7 +1146,7 @@ namespace Metasound::Frontend
 			{
 				if (IDataTypeRegistry::Get().GetFrontendInputClass(InDataTypeName, Class))
 				{
-					OutKey = FNodeRegistryKey(Class.Metadata);
+					OutKey = FNodeClassRegistryKey(Class.Metadata);
 					return true;
 				}
 			}
@@ -1094,7 +1156,7 @@ namespace Metasound::Frontend
 			{
 				if (IDataTypeRegistry::Get().GetFrontendConstructorInputClass(InDataTypeName, Class))
 				{
-					OutKey = FNodeRegistryKey(Class.Metadata);
+					OutKey = FNodeClassRegistryKey(Class.Metadata);
 					return true;
 				}
 			}
@@ -1111,18 +1173,18 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	bool FRegistryContainerImpl::FindVariableNodeRegistryKeyForDataType(const FName& InDataTypeName, FNodeRegistryKey& OutKey)
+	bool FNodeClassRegistry::FindVariableNodeRegistryKeyForDataType(const FName& InDataTypeName, FNodeClassRegistryKey& OutKey)
 	{
 		FMetasoundFrontendClass Class;
 		if (IDataTypeRegistry::Get().GetFrontendLiteralClass(InDataTypeName, Class))
 		{
-			OutKey = FNodeRegistryKey(Class.Metadata);
+			OutKey = FNodeClassRegistryKey(Class.Metadata);
 			return true;
 		}
 		return false;
 	}
 
-	bool FRegistryContainerImpl::FindOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeRegistryKey& OutKey)
+	bool FNodeClassRegistry::FindOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey)
 	{
 		FMetasoundFrontendClass Class;
 		switch (InAccessType)
@@ -1131,7 +1193,7 @@ namespace Metasound::Frontend
 			{
 				if (IDataTypeRegistry::Get().GetFrontendOutputClass(InDataTypeName, Class))
 				{
-					OutKey = FNodeRegistryKey(Class.Metadata);
+					OutKey = FNodeClassRegistryKey(Class.Metadata);
 					return true;
 				}
 			}
@@ -1141,7 +1203,7 @@ namespace Metasound::Frontend
 			{
 				if (IDataTypeRegistry::Get().GetFrontendConstructorOutputClass(InDataTypeName, Class))
 				{
-					OutKey = FNodeRegistryKey(Class.Metadata);
+					OutKey = FNodeClassRegistryKey(Class.Metadata);
 					return true;
 				}
 			}
@@ -1151,10 +1213,10 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	void FRegistryContainerImpl::IterateRegistry(Metasound::FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType) const
+	void FNodeClassRegistry::IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType) const
 	{
 		UE_LOG(LogMetaSound, Warning, TEXT("Calling FMetasoundRegistryContainer::IterateRegistry(...) is not threadsafe. Please use Metasound::Frontend::ISearchEngine instead"));
-		auto WrappedFunc = [&](const TPair<FNodeRegistryKey, TSharedPtr<INodeRegistryEntry, ESPMode::ThreadSafe>>& Pair)
+		auto WrappedFunc = [&](const TPair<FNodeClassRegistryKey, TSharedPtr<INodeClassRegistryEntry, ESPMode::ThreadSafe>>& Pair)
 		{
 			InIterFunc(Pair.Value->GetFrontendClass());
 		};
@@ -1167,7 +1229,7 @@ namespace Metasound::Frontend
 		else
 		{
 			// Only call function on classes of certain type.
-			auto IsMatchingClassType = [&](const TPair<FNodeRegistryKey, TSharedPtr<INodeRegistryEntry, ESPMode::ThreadSafe>>& Pair)
+			auto IsMatchingClassType = [&](const TPair<FNodeClassRegistryKey, TSharedPtr<INodeClassRegistryEntry, ESPMode::ThreadSafe>>& Pair)
 			{
 				return Pair.Value->GetClassInfo().Type == InClassType;
 			};
@@ -1175,12 +1237,12 @@ namespace Metasound::Frontend
 		}
 	}
 
-	bool FRegistryContainerImpl::AccessNodeEntryThreadSafe(const FNodeRegistryKey& InKey, TFunctionRef<void(const INodeRegistryEntry&)> InFunc) const
+	bool FNodeClassRegistry::AccessNodeEntryThreadSafe(const FNodeClassRegistryKey& InKey, TFunctionRef<void(const INodeClassRegistryEntry&)> InFunc) const
 	{
 		auto TryAccessNodeEntry = [this, &InKey, &InFunc]() -> bool
 		{
 			FScopeLock Lock(&RegistryMapsCriticalSection);
-			if (const TSharedRef<INodeRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredNodes.Find(InKey))
+			if (const TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredNodes.Find(InKey))
 			{
 				InFunc(*(*Entry));
 				return true;
@@ -1200,10 +1262,10 @@ namespace Metasound::Frontend
 		}
 	}
 
-	const INodeRegistryTemplateEntry* FRegistryContainerImpl::FindNodeTemplateEntry(const FNodeRegistryKey& InKey) const
+	const INodeTemplateRegistryEntry* FNodeClassRegistry::FindNodeTemplateEntry(const FNodeClassRegistryKey& InKey) const
 	{
 		FScopeLock Lock(&RegistryMapsCriticalSection);
-		if (const TSharedRef<INodeRegistryTemplateEntry, ESPMode::ThreadSafe>* Entry = RegisteredNodeTemplates.Find(InKey))
+		if (const TSharedRef<INodeTemplateRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredNodeTemplates.Find(InKey))
 		{
 			return &Entry->Get();
 		}
@@ -1211,12 +1273,12 @@ namespace Metasound::Frontend
 		return nullptr;
 	}
 
-	void FRegistryContainerImpl::WaitForAsyncGraphRegistration(const FGraphRegistryKey& InKey) const
+	void FNodeClassRegistry::WaitForAsyncGraphRegistration(const FGraphRegistryKey& InKey) const
 	{
 		WaitForAsyncRegistrationInternal(InKey.NodeKey, &InKey.AssetPath);
 	}
 
-	void FRegistryContainerImpl::WaitForAsyncRegistrationInternal(const FNodeRegistryKey& InRegistryKey, const FTopLevelAssetPath* InAssetPath) const
+	void FNodeClassRegistry::WaitForAsyncRegistrationInternal(const FNodeClassRegistryKey& InRegistryKey, const FTopLevelAssetPath* InAssetPath) const
 	{
 		using namespace UE::Tasks;
 
@@ -1241,11 +1303,62 @@ namespace Metasound::Frontend
 
 		for (const FTask& Task : TasksToWaitFor)
 		{
-			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FRegistryContainerImpl::WaitForRegistrationTaskToComplete);
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::WaitForRegistrationTaskToComplete);
 			if (Task.IsValid())
 			{
 				Task.Wait();
 			}
 		}
 	}
+
+	INodeClassRegistry* INodeClassRegistry::Get()
+	{
+		return &Metasound::Frontend::FNodeClassRegistry::Get();
+	}
+
+	void INodeClassRegistry::ShutdownMetasoundFrontend()
+	{
+		Metasound::Frontend::FNodeClassRegistry::Shutdown();
+	}
+
+	bool INodeClassRegistry::GetFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass)
+	{
+		INodeClassRegistry* Registry = INodeClassRegistry::Get();
+
+		if (ensure(nullptr != Registry))
+		{
+			return Registry->FindFrontendClassFromRegistered(InKey, OutClass);
+		}
+
+		return false;
+	}
+
+
+	bool INodeClassRegistry::GetInputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey)
+	{
+		if (INodeClassRegistry* Registry = INodeClassRegistry::Get())
+		{
+			return Registry->FindInputNodeRegistryKeyForDataType(InDataTypeName, InAccessType, OutKey);
+		}
+		return false;
+	}
+
+	bool INodeClassRegistry::GetVariableNodeRegistryKeyForDataType(const FName& InDataTypeName, FNodeClassRegistryKey& OutKey)
+	{
+		if (INodeClassRegistry* Registry = INodeClassRegistry::Get())
+		{
+			return Registry->FindVariableNodeRegistryKeyForDataType(InDataTypeName, OutKey);
+		}
+		return false;
+	}
+
+	bool INodeClassRegistry::GetOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InVertexAccessType, FNodeClassRegistryKey& OutKey)
+	{
+		if (INodeClassRegistry* Registry = INodeClassRegistry::Get())
+		{
+			return Registry->FindOutputNodeRegistryKeyForDataType(InDataTypeName, InVertexAccessType, OutKey);
+		}
+		return false;
+	}
+
 } // namespace Metasound::Frontend

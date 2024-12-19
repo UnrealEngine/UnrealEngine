@@ -8,6 +8,7 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundStandardNodesCategories.h"
 #include "MetasoundStandardNodesNames.h"
+#include "MetasoundTime.h"
 #include "MetasoundAudioBuffer.h"
 #include "Internationalization/Text.h"
 #include "MetasoundParamHelper.h"

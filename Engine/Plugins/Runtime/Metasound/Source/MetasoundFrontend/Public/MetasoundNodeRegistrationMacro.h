@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDocument.h"
-#include "MetasoundFrontendRegistries.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundLog.h"
 #include "MetasoundNodeInterface.h"
 
@@ -80,8 +80,6 @@ namespace Metasound
 				return FrontendClass;
 			}
 
-			virtual TUniquePtr<INodeRegistryEntry> Clone() const override = 0;
-
 			virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const override
 			{
 				return nullptr;
@@ -109,11 +107,6 @@ namespace Metasound
 			virtual TUniquePtr<INode> CreateNode(const FNodeInitData& InParams) const override
 			{
 				return MakeUnique<FNodeType>(InParams);
-			}
-
-			virtual TUniquePtr<Frontend::INodeRegistryEntry> Clone() const override
-			{
-				return MakeUnique<FNodeRegistryEntry>(*this);
 			}
 		};
 

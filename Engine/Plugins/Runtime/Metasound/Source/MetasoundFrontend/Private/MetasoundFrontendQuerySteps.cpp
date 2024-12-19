@@ -5,9 +5,9 @@
 #include "Algo/MaxElement.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
+#include "MetasoundFrontendNodeClassRegistryPrivate.h"
 #include "MetasoundFrontendQuery.h"
-#include "MetasoundFrontendRegistryContainer.h"
-#include "MetasoundFrontendRegistryContainerImpl.h"
 #include "MetasoundFrontendRegistryTransaction.h"
 #include "MetasoundLog.h"
 
@@ -18,7 +18,7 @@ namespace Metasound
 	public:
 		FNodeClassRegistrationEventsPimpl()
 		{
-			TransactionStream = Frontend::FRegistryContainerImpl::Get().CreateTransactionStream();
+			TransactionStream = Frontend::FNodeClassRegistry::Get().CreateTransactionStream();
 		}
 
 		virtual void Stream(TArray<FFrontendQueryValue>& OutValues) override
@@ -27,7 +27,7 @@ namespace Metasound
 
 			auto AddEntry = [&OutValues](const FNodeRegistryTransaction& InTransaction)
 			{
-				OutValues.Emplace(TInPlaceType<FNodeRegistryTransaction>(), InTransaction);
+				OutValues.Emplace(TInPlaceType<FNodeClassRegistryTransaction>(), InTransaction);
 			};
 
 			if (TransactionStream.IsValid())
@@ -37,7 +37,7 @@ namespace Metasound
 		}
 
 	private:
-		TUniquePtr<Frontend::FNodeRegistryTransactionStream> TransactionStream;
+		TUniquePtr<Frontend::FNodeClassRegistryTransactionStream> TransactionStream;
 	};
 
 	FNodeClassRegistrationEvents::FNodeClassRegistrationEvents()

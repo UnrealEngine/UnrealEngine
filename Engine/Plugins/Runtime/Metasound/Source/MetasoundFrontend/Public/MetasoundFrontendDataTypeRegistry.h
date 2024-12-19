@@ -16,6 +16,8 @@
 
 namespace Metasound
 {
+	class IDataChannel;
+
 	namespace Frontend
 	{
 		using IParameterAssignmentFunction = TUniqueFunction<void(const void*,void*)>;

@@ -3,7 +3,6 @@
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundAssetManager.h"
 
-
 namespace Metasound::Frontend
 {
 	namespace NodeClassInfoPrivate
@@ -16,24 +15,6 @@ namespace Metasound::Frontend
 		, Type(InMetadata.GetType())
 		, Version(InMetadata.GetVersion())
 	{
-	}
-
-	FNodeClassInfo::FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FSoftObjectPath& InAssetPath)
-		: ClassName(InClass.Metadata.GetClassName())
-		, Type(EMetasoundFrontendClassType::External) // Overridden as it is considered the same as an external class in registries
-		, AssetClassID(FGuid(ClassName.Name.ToString()))
-		, Version(InClass.Metadata.GetVersion())
-	{
-		using namespace NodeClassInfoPrivate;
-
-		ensure(AssetPath.TrySetPath(InAssetPath.ToString()));
-		ensure(!AssetPath.IsNull());
-
-#if WITH_EDITORONLY_DATA
-		Algo::Transform(InClass.Interface.Inputs, InputTypes, GetVertexTypeName);
-		Algo::Transform(InClass.Interface.Outputs, OutputTypes, GetVertexTypeName);
-		bIsPreset = InClass.PresetOptions.bIsPreset;
-#endif // WITH_EDITORONLY_DATA
 	}
 
 	FNodeClassInfo::FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FTopLevelAssetPath& InAssetPath)
@@ -54,86 +35,76 @@ namespace Metasound::Frontend
 #endif // WITH_EDITORONLY_DATA
 	}
 
-	UObject* FNodeClassInfo::LoadAsset() const
-	{
-		return nullptr;
-	}
-
-	FNodeRegistryKey::FNodeRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion)
 		: Type(InType)
 		, ClassName(InClassName)
 		, Version({ InMajorVersion, InMinorVersion })
 	{
 	}
 
-	FNodeRegistryKey::FNodeRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion)
 		: Type(InType)
 		, ClassName(InClassName)
 		, Version(InVersion)
 	{
 	}
 
-	FNodeRegistryKey::FNodeRegistryKey(const FNodeClassMetadata& InNodeMetadata)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(const FNodeClassMetadata& InNodeMetadata)
 		: Type(EMetasoundFrontendClassType::External) // Overridden as it is considered the same as an external class in registries
 		, ClassName(InNodeMetadata.ClassName)
 		, Version({ InNodeMetadata.MajorVersion, InNodeMetadata.MinorVersion })
 	{
 	}
 
-	FNodeRegistryKey::FNodeRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata)
 		: Type(InNodeMetadata.GetType())
 		, ClassName(InNodeMetadata.GetClassName())
 		, Version(InNodeMetadata.GetVersion())
 	{
-		checkf(InNodeMetadata.GetType() != EMetasoundFrontendClassType::Graph, TEXT("Cannot create key from 'graph' type. Likely meant to use FNodeRegistryKey ctor that is provided FMetasoundFrontendGraphClass"));
+		checkf(InNodeMetadata.GetType() != EMetasoundFrontendClassType::Graph, TEXT("Cannot create key from 'graph' type. Likely meant to use FNodeClassRegistryKey ctor that is provided FMetasoundFrontendGraphClass"));
 	}
 
-	FNodeRegistryKey::FNodeRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass)
 		: Type(EMetasoundFrontendClassType::External) // Type overridden as all graphs are considered the same as an external class in the registry
 		, ClassName(InGraphClass.Metadata.GetClassName())
 		, Version(InGraphClass.Metadata.GetVersion())
 	{
 	}
 
-	FNodeRegistryKey::FNodeRegistryKey(const FNodeClassInfo& InClassInfo)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(const FNodeClassInfo& InClassInfo)
 		: Type(InClassInfo.Type)
 		, ClassName(InClassInfo.ClassName)
 		, Version(InClassInfo.Version)
 	{
-		checkf(InClassInfo.Type != EMetasoundFrontendClassType::Graph, TEXT("Cannot create key from 'graph' type. Likely meant to use FNodeRegistryKey ctor that is provided FMetasoundFrontendGraphClass"));
+		checkf(InClassInfo.Type != EMetasoundFrontendClassType::Graph, TEXT("Cannot create key from 'graph' type. Likely meant to use FNodeClassRegistryKey ctor that is provided FMetasoundFrontendGraphClass"));
 	}
 
-	FNodeRegistryKey::FNodeRegistryKey(const FString& InKeyString)
-	{
-		Parse(InKeyString, *this);
-	}
-
-	FNodeRegistryKey::FNodeRegistryKey(const FAssetKey& AssetKey)
+	FNodeClassRegistryKey::FNodeClassRegistryKey(const FAssetKey& AssetKey)
 		: Type(EMetasoundFrontendClassType::External)
 		, ClassName(AssetKey.ClassName)
 		, Version(AssetKey.Version)
 	{
 	}
 
-	const FNodeRegistryKey& FNodeRegistryKey::GetInvalid()
+	const FNodeClassRegistryKey& FNodeClassRegistryKey::GetInvalid()
 	{
-		static const FNodeRegistryKey InvalidKey;
+		static const FNodeClassRegistryKey InvalidKey;
 		return InvalidKey;
 	}
 
-	bool FNodeRegistryKey::IsValid() const
+	bool FNodeClassRegistryKey::IsValid() const
 	{
 		return Type != EMetasoundFrontendClassType::Invalid && ClassName.IsValid() && Version.IsValid();
 	}
 
-	void FNodeRegistryKey::Reset()
+	void FNodeClassRegistryKey::Reset()
 	{
 		Type = EMetasoundFrontendClassType::Invalid;
 		ClassName = { };
 		Version = { };
 	}
 
-	FString FNodeRegistryKey::ToString() const
+	FString FNodeClassRegistryKey::ToString() const
 	{
 		TStringBuilder<128> KeyStringBuilder;
 		KeyStringBuilder.Append(LexToString(Type));
@@ -146,7 +117,7 @@ namespace Metasound::Frontend
 		return KeyStringBuilder.ToString();
 	}
 
-	FString FNodeRegistryKey::ToString(const FString& InScopeHeader) const
+	FString FNodeClassRegistryKey::ToString(const FString& InScopeHeader) const
 	{
 		checkf(InScopeHeader.Len() < 128, TEXT("Scope text is limited to 128 characters"));
 
@@ -159,7 +130,7 @@ namespace Metasound::Frontend
 		return Builder.ToString();
 	}
 
-	bool FNodeRegistryKey::Parse(const FString& InKeyString, FNodeRegistryKey& OutKey)
+	bool FNodeClassRegistryKey::Parse(const FString& InKeyString, FNodeClassRegistryKey& OutKey)
 	{
 		TArray<FString> Tokens;
 		InKeyString.ParseIntoArray(Tokens, TEXT("_"));
@@ -179,7 +150,7 @@ namespace Metasound::Frontend
 						Version.Major = FCString::Atoi(*MajorVersionString);
 						Version.Minor = FCString::Atoi(*MinorVersionString);
 
-						OutKey = FNodeRegistryKey(Type, ClassName, Version.Major, Version.Minor);
+						OutKey = FNodeClassRegistryKey(Type, ClassName, Version.Major, Version.Minor);
 						return true;
 					}
 				}
@@ -189,7 +160,7 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	FString FGraphRegistryKey::ToString() const
+	FString FGraphClassRegistryKey::ToString() const
 	{
 		TStringBuilder<256> Builder;
 		Builder.Append(NodeKey.ToString());
@@ -200,7 +171,7 @@ namespace Metasound::Frontend
 		return Builder.ToString();
 	}
 
-	FString FGraphRegistryKey::ToString(const FString& InScopeHeader) const
+	FString FGraphClassRegistryKey::ToString(const FString& InScopeHeader) const
 	{
 		TStringBuilder<512> Builder;
 		Builder.Append(InScopeHeader);
@@ -210,7 +181,7 @@ namespace Metasound::Frontend
 		return Builder.ToString();
 	}
 
-	bool FGraphRegistryKey::IsValid() const
+	bool FGraphClassRegistryKey::IsValid() const
 	{
 		return NodeKey.IsValid() && AssetPath.IsValid();
 	}
