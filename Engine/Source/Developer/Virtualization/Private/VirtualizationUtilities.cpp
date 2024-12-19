@@ -197,7 +197,7 @@ bool TryFindProject(const FString& PackagePath, const FString& Extension, FStrin
 	// Early out if there is not a single content directory in the path
 	if (ContentIndex == INDEX_NONE)
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("'%s' is not under a content directory"), *PackagePath);
+		UE_LOG(LogVirtualization, Verbose, TEXT("'%s' is not under a content directory"), *PackagePath);
 		return false;
 	}
 
@@ -254,7 +254,7 @@ bool TryFindProject(const FString& PackagePath, const FString& Extension, FStrin
 	}
 
 	// We found one or more content directories but none of them contained a project file
-	UE_LOG(LogVirtualization, Warning, TEXT("Failed to find project file for '%s'"), *PackagePath);
+	UE_LOG(LogVirtualization, Verbose, TEXT("Failed to find project file for '%s'"), *PackagePath);
 
 	return false;
 }
