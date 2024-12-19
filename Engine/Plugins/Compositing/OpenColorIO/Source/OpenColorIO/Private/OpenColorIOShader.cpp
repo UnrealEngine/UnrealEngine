@@ -14,14 +14,14 @@ FOpenColorIOPixelShader::FOpenColorIOPixelShader(const FOpenColorIOShaderType::C
 	: FGlobalShader(Initializer)
 {
 	constexpr bool bShouldBindEverything = true;
-	const FShaderParametersMetadata& ShaderParametersMetadata =
+	const TSharedRef<const FShaderParametersMetadata>& ShaderParametersMetadata =
 		static_cast<const FOpenColorIOShaderType::FParameters*>(Initializer.Parameters)->ShaderParamMetadata;
 
 	Bindings.BindForLegacyShaderParameters(
 		this,
 		Initializer.PermutationId,
 		Initializer.ParameterMap,
-		ShaderParametersMetadata,
+		ShaderParametersMetadata.Get(),
 		bShouldBindEverything
 	);
 }

@@ -48,11 +48,9 @@ class FOpenColorIOShaderType : public FShaderType
 public:
 	struct FParameters : public FShaderType::FParameters
 	{
-		const FShaderParametersMetadata& ShaderParamMetadata;
+		TSharedRef<const FShaderParametersMetadata> ShaderParamMetadata;
 
-		FParameters(
-			const FShaderParametersMetadata& InShaderParamMetadata
-		)
+		FParameters(const TSharedRef<const FShaderParametersMetadata>& InShaderParamMetadata)
 			: ShaderParamMetadata(InShaderParamMetadata)
 		{
 		}

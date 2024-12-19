@@ -227,6 +227,11 @@ void FOpenColorIOTransformResource::SetupResource(ERHIFeatureLevel::Type InFeatu
 	AssetPath = InAssetPath;
 	ShaderParametersMetadata = TSharedPtr<FShaderParametersMetadata>(InShaderParameterMetadata);
 
+	if (!ShaderParametersMetadata.IsValid())
+	{
+		UE_LOG(LogOpenColorIO, Error, TEXT("OpenColorIO shader transform resource is expecting a valid shader parameter metadata for compilation."));
+	}
+
 	SetFeatureLevel(InFeatureLevel);
 }
 

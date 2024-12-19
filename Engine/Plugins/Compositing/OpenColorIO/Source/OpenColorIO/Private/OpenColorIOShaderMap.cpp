@@ -164,7 +164,7 @@ void FOpenColorIOShaderType::BeginCompileShader(
 	{
 		return;
 	}
-	NewJob->ShaderParameters = MakeShared<const FParameters, ESPMode::ThreadSafe>(*InColorTransform->GetShaderParamMetadata());
+	NewJob->ShaderParameters = MakeShared<const FParameters, ESPMode::ThreadSafe>(InColorTransform->GetShaderParamMetadata().ToSharedRef());
 	NewJob->Input.SharedEnvironment = InCompilationEnvironment;
 	NewJob->Input.Target = InTarget;
 	NewJob->Input.ShaderFormat = LegacyShaderPlatformToShaderFormat(InPlatform);
