@@ -2,6 +2,7 @@
 
 #include "Cluster/Controller/DisplayClusterClusterNodeCtrlEditor.h"
 
+#include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Config/IPDisplayClusterConfigManager.h"
 
 #include "Network/Service/ClusterEventsBinary/DisplayClusterClusterEventsBinaryService.h"
@@ -20,6 +21,21 @@ FDisplayClusterClusterNodeCtrlEditor::FDisplayClusterClusterNodeCtrlEditor(const
 
 FDisplayClusterClusterNodeCtrlEditor::~FDisplayClusterClusterNodeCtrlEditor()
 {
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+// IDisplayClusterProtocolClusterSync
+//////////////////////////////////////////////////////////////////////////////////////////////
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetEventsData(TArray<TSharedPtr<FDisplayClusterClusterEventJson, ESPMode::ThreadSafe>>& OutJsonEvents, TArray<TSharedPtr<FDisplayClusterClusterEventBinary, ESPMode::ThreadSafe>>& OutBinaryEvents)
+{
+	if (IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr())
+	{
+		ClusterMgr->ExportEventsData(OutJsonEvents, OutBinaryEvents);
+		return EDisplayClusterCommResult::Ok;
+	}
+
+	return EDisplayClusterCommResult::InternalError;
 }
 
 
