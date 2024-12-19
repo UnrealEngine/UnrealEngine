@@ -155,6 +155,7 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 void UShallowWaterRiverComponent::Rebuild()
 {	
 	bIsInitialized = false;
+	bTickInitialize = false;
 
 	if (NiagaraRiverSimulation == nullptr)
 	{

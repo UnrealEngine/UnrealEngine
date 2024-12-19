@@ -137,8 +137,8 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 						if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC))
 						{
 							ShallowWaterComponent->RenderState = EShallowWaterRenderState::LiveSim;
-							ShallowWaterComponent->UpdateRenderState();
 							ShallowWaterComponent->Rebuild();
+							ShallowWaterComponent->UpdateRenderState();	
 							ShallowWaterComponent->ReregisterComponent();
 						}
 					}
