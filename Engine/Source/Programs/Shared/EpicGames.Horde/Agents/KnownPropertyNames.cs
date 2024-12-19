@@ -91,4 +91,9 @@ public static class KnownPropertyNames
 	/// Whether the agent is trusted
 	/// </summary>
 	public const string Trusted = "Trusted";
+	
+	/// <summary>
+	/// ID of current lease
+	/// </summary>
+	public const string LeaseId = "LeaseId";
 }
