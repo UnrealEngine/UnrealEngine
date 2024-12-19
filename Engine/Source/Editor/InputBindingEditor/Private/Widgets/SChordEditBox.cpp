@@ -13,6 +13,7 @@
 #include "SlotBase.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
+#include "Styling/StyleColors.h"
 #include "Types/SlateEnums.h"
 #include "Types/SlateStructs.h"
 #include "UObject/NameTypes.h"
@@ -229,7 +230,7 @@ TSharedRef<SWidget> SChordEditBox::OnGetContentForConflictPopup()
 				[
 					SNew( STextBlock )
 						.WrapTextAt(200.0f)
-						.ColorAndOpacity( FLinearColor( .75f, 0.0f, 0.0f, 1.0f ) )
+						.ColorAndOpacity( FStyleColors::Warning )
 						.Text( this, &SChordEditBox::GetNotificationMessage )
 						.Visibility( this, &SChordEditBox::GetNotificationVisibility )
 				]
