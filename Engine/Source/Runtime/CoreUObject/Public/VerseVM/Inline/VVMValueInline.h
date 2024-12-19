@@ -195,7 +195,7 @@ inline VValue VValue::Melt(FAllocationContext Context, VValue Value)
 	return Value;
 }
 
-inline VValue VValue::Freeze(FAllocationContext Context, VValue Value)
+inline FOpResult VValue::Freeze(FAllocationContext Context, VValue Value)
 {
 	if (Value.IsPlaceholder())
 	{
@@ -205,7 +205,7 @@ inline VValue VValue::Freeze(FAllocationContext Context, VValue Value)
 	{
 		return Value.AsCell().Freeze(Context);
 	}
-	return Value;
+	V_RETURN(Value);
 }
 
 } // namespace Verse

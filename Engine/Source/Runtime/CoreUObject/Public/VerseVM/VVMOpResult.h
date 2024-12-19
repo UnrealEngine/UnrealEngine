@@ -8,27 +8,27 @@
 #include "VVMValue.h"
 
 #define V_RETURN(...)                             \
-	return                                        \
+	return ::Verse::FOpResult                     \
 	{                                             \
 		::Verse::FOpResult::Return, (__VA_ARGS__) \
 	}
 #define V_REQUIRE_CONCRETE(...)                                                          \
 	if (VValue MaybePlaceholderVal = (__VA_ARGS__); MaybePlaceholderVal.IsPlaceholder()) \
 	{                                                                                    \
-		return {::Verse::FOpResult::Block, MaybePlaceholderVal};                         \
+		return ::Verse::FOpResult{::Verse::FOpResult::Block, MaybePlaceholderVal};       \
 	}
-#define V_FAIL_IF(...)                     \
-	if (__VA_ARGS__)                       \
-	{                                      \
-		return {::Verse::FOpResult::Fail}; \
+#define V_FAIL_IF(...)                                       \
+	if (__VA_ARGS__)                                         \
+	{                                                        \
+		return ::Verse::FOpResult{::Verse::FOpResult::Fail}; \
 	}
-#define V_FAIL_UNLESS(...)                 \
-	if (!(__VA_ARGS__))                    \
-	{                                      \
-		return {::Verse::FOpResult::Fail}; \
+#define V_FAIL_UNLESS(...)                                   \
+	if (!(__VA_ARGS__))                                      \
+	{                                                        \
+		return ::Verse::FOpResult{::Verse::FOpResult::Fail}; \
 	}
 #define V_YIELD()                 \
-	return                        \
+	return ::Verse::FOpResult     \
 	{                             \
 		::Verse::FOpResult::Yield \
 	}

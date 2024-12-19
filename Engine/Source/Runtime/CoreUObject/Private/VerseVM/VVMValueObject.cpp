@@ -137,7 +137,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-VValue VValueObject::FreezeImpl(FAllocationContext Context)
+FOpResult VValueObject::FreezeImpl(FAllocationContext Context)
 {
 	V_DIE_UNLESS(IsStruct());
 
@@ -153,9 +153,11 @@ VValue VValueObject::FreezeImpl(FAllocationContext Context)
 	VRestValue* TargetData = NewObject.GetFieldData(*EmergentType.CppClassInfo);
 	for (uint64 I = 0; I < NumIndexedFields; ++I)
 	{
-		TargetData[I].Set(Context, VValue::Freeze(Context, Data[I].Get(Context)));
+		FOpResult Result = VValue::Freeze(Context, Data[I].Get(Context));
+		V_DIE_UNLESS(Result.Kind == FOpResult::Return); // Verse objects should always contain valid data.
+		TargetData[I].Set(Context, Result.Value);
 	}
-	return VValue(NewObject);
+	V_RETURN(NewObject);
 }
 
 } // namespace Verse

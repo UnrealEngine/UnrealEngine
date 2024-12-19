@@ -61,7 +61,7 @@ void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 	}
 }
 
-VValue VMutableArray::FreezeImpl(FAllocationContext Context)
+FOpResult VMutableArray::FreezeImpl(FAllocationContext Context)
 {
 	EArrayType ArrayType = GetArrayType();
 	VArray& FrozenArray = VArray::New(Context, Num(), ArrayType);
@@ -76,10 +76,12 @@ VValue VMutableArray::FreezeImpl(FAllocationContext Context)
 	{
 		for (uint32 I = 0; I < Num(); ++I)
 		{
-			FrozenArray.SetValue(Context, I, VValue::Freeze(Context, GetValue(I)));
+			FOpResult Result = VValue::Freeze(Context, GetValue(I));
+			V_DIE_UNLESS(Result.Kind == FOpResult::Return); // Values inside a Verse-native array should always be valid.
+			FrozenArray.SetValue(Context, I, Result.Value);
 		}
 	}
-	return FrozenArray;
+	V_RETURN(FrozenArray);
 }
 
 } // namespace Verse

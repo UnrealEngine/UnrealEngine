@@ -46,7 +46,7 @@ protected:
 	COREUOBJECT_API bool EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
-	COREUOBJECT_API VValue FreezeImpl(FAllocationContext Context);
+	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context);
 };
 
 } // namespace Verse

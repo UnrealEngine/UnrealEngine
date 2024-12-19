@@ -1562,9 +1562,12 @@ class FInterpreter
 	FOpResult FreezeImpl(OpType& Op)
 	{
 		VValue Value = GetOperand(Op.Value);
-		VValue Result = VValue::Freeze(Context, Value);
-		DEF(Op.Dest, Result);
-		return {FOpResult::Return};
+		FOpResult Result = VValue::Freeze(Context, Value);
+		if (Result.Kind == FOpResult::Return)
+		{
+			DEF(Op.Dest, Result.Value);
+		}
+		return Result.Kind;
 	}
 
 	template <typename OpType>
@@ -2046,14 +2049,14 @@ class FInterpreter
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 
-		VUniqueString& FieldName = *Op.Name.Get();
-		VValue FieldValue;
 		// NOTE: (yiliang.siew) We handle both the case where the native operand may be wrapped or not.
 		// It would be wrapped if we tried to load a field during construction. (i.e. in a `block` of a constructor.)
 		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); ObjectWrapper)
 		{
 			ObjectOperand = ObjectWrapper->WrappedObject();
 		}
+
+		VUniqueString& FieldName = *Op.Name.Get();
 		if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object) // Handles both `VValueObject`s and `VNativeStruct`s.
 		{
 			VCell& Cell = ObjectOperand.AsCell();
@@ -2090,7 +2093,7 @@ class FInterpreter
 			}
 
 			FCacheCase CacheCase;
-			FieldValue = Object->LoadField(Context, FieldName, &CacheCase);
+			VValue FieldValue = Object->LoadField(Context, FieldName, &CacheCase);
 
 			if constexpr (std::is_same_v<OpType, FOpLoadField>)
 			{
@@ -2127,17 +2130,15 @@ class FInterpreter
 			DEF(Op.Dest, FieldValue);
 			return {FOpResult::Return};
 		}
-		else if (UObject* UEObject = ObjectOperand.ExtractUObject())
+
+		if (UObject* UEObject = ObjectOperand.ExtractUObject())
 		{
-			FieldValue = UVerseClass::LoadField(Context, UEObject, FieldName);
+			VValue FieldValue = UVerseClass::LoadField(Context, UEObject, FieldName);
+			DEF(Op.Dest, FieldValue);
+			return {FOpResult::Return};
 		}
-		else
-		{
-			V_DIE("Unsupported operand to a `LoadField` operation when loading: %s!", *FieldName.AsString());
-		}
-		V_DIE_UNLESS(FieldValue);
-		DEF(Op.Dest, FieldValue);
-		return {FOpResult::Return};
+
+		V_DIE("Unsupported operand to a `LoadField` operation when loading: %s!", *FieldName.AsString());
 	}
 
 	template <typename OpType>

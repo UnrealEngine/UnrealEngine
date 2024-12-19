@@ -93,7 +93,7 @@ public:                                                                         
 		[](::Verse::FAllocationContext Context, ::Verse::VCell* This) -> ::Verse::VValue {                                                                                         \
 			return This->StaticCast<CellType>().MeltImpl(Context);                                                                                                                 \
 		},                                                                                                                                                                         \
-		[](::Verse::FAllocationContext Context, ::Verse::VCell* This) -> ::Verse::VValue {                                                                                         \
+		[](::Verse::FAllocationContext Context, ::Verse::VCell* This) -> ::Verse::FOpResult {                                                                                      \
 			return This->StaticCast<CellType>().FreezeImpl(Context);                                                                                                               \
 		},                                                                                                                                                                         \
 		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VValue InputValue) -> bool {                                                                        \
@@ -165,7 +165,7 @@ struct VCppClassInfo
 	bool (*Equal)(FAllocationContext Context, VCell* This, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 (*GetTypeHash)(VCell* This);
 	VValue (*Melt)(FAllocationContext Context, VCell* This);
-	VValue (*Freeze)(FAllocationContext Context, VCell* This);
+	FOpResult (*Freeze)(FAllocationContext Context, VCell* This);
 	bool (*Subsumes)(FAllocationContext Context, VCell* This, VValue);
 	void (*VisitMembers)(FAllocationContext Context, VCell* This, FDebuggerVisitor& Visitor);
 	void (*AppendToString)(VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);

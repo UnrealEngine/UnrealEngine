@@ -60,7 +60,7 @@ VValue VCell::Melt(FAllocationContext Context)
 	return GetEmergentType()->CppClassInfo->Melt(Context, this);
 }
 
-VValue VCell::Freeze(FAllocationContext Context)
+FOpResult VCell::Freeze(FAllocationContext Context)
 {
 	return GetEmergentType()->CppClassInfo->Freeze(Context, this);
 }
@@ -105,12 +105,11 @@ VValue VCell::MeltImpl(FAllocationContext Context)
 	return VValue();
 }
 
-VValue VCell::FreezeImpl(FAllocationContext Context)
+FOpResult VCell::FreezeImpl(FAllocationContext Context)
 {
 	V_DIE("VCell subtype '%s' without `FreezeImpl` override called! Either this type should have an override "
 		  "or an invalid subtype is being frozen.",
 		GetCppClassInfo()->Name);
-	return VValue();
 }
 
 bool VCell::SubsumesImpl(FAllocationContext, VValue)

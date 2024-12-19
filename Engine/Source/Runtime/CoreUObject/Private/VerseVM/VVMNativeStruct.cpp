@@ -130,7 +130,7 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 	return VValue(NewObject);
 }
 
-VValue VNativeStruct::FreezeImpl(FAllocationContext Context)
+FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context)
 {
 	// First make a native copy, then run the freeze process on top of that
 	VNativeStruct& NewObject = Duplicate(Context);
@@ -141,16 +141,18 @@ VValue VNativeStruct::FreezeImpl(FAllocationContext Context)
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
 	for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
 	{
-		VValue FreezeResult;
 		switch (It->Value.Type)
 		{
 			case EFieldType::FProperty:
 				// C++ copy constructor is responsible for freezing native fields.
 				break;
 			case EFieldType::FVerseProperty:
-				FreezeResult = VValue::Freeze(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
-				It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FreezeResult);
+			{
+				FOpResult FreezeResult = VValue::Freeze(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
+				V_DIE_UNLESS(FreezeResult.Kind == FOpResult::Return); // Verse properties should always contain valid data.
+				It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FreezeResult.Value);
 				break;
+			}
 			case EFieldType::Offset:
 			case EFieldType::FPropertyVar:
 			case EFieldType::Constant:
@@ -159,7 +161,7 @@ VValue VNativeStruct::FreezeImpl(FAllocationContext Context)
 		}
 	}
 
-	return VValue(NewObject);
+	V_RETURN(NewObject);
 }
 
 } // namespace Verse

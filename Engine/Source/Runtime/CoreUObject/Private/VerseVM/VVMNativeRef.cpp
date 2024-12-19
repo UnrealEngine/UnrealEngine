@@ -433,11 +433,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 
 #undef OP_RESULT_HELPER
 
-VValue VNativeRef::FreezeImpl(FAllocationContext Context)
+FOpResult VNativeRef::FreezeImpl(FAllocationContext Context)
 {
-	FOpResult Result = Get(Context);
-	V_DIE_UNLESS(Result.Kind == FOpResult::Return); // TODO(johnstiles): what does it mean to freeze an exception?  #jira SOL-6023
-	return Result.Value;
+	return Get(Context);
 }
 
 template <typename TVisitor>

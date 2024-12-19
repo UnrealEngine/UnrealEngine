@@ -73,7 +73,7 @@ struct VCell
 
 	COREUOBJECT_API bool Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API VValue Melt(FAllocationContext Context);
-	COREUOBJECT_API VValue Freeze(FAllocationContext Context);
+	COREUOBJECT_API FOpResult Freeze(FAllocationContext Context);
 	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
 	COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
 	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
@@ -136,7 +136,7 @@ protected:
 	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 
 	// Override this if your cell is a mutable representation and requires deep copying.
-	COREUOBJECT_API VValue FreezeImpl(FAllocationContext Context);
+	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context);
 
 	// Override this if your cell represents a type that can be used in casts.
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);

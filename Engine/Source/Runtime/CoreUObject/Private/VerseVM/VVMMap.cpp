@@ -307,12 +307,23 @@ VValue VMapBase::FreezeMeltImpl(FAllocationContext Context, TranslationFunc&& Fu
 
 VValue VMapBase::MeltImpl(FAllocationContext Context)
 {
-	return FreezeMeltImpl<VMutableMap>(Context, [](FAllocationContext Context, VValue Value) { return VValue::Melt(Context, Value); });
+	return FreezeMeltImpl<VMutableMap>(
+		Context,
+		[](FAllocationContext Context, VValue Value) {
+			return VValue::Melt(Context, Value);
+		});
 }
 
-VValue VMutableMap::FreezeImpl(FAllocationContext Context)
+FOpResult VMutableMap::FreezeImpl(FAllocationContext Context)
 {
-	return FreezeMeltImpl<VMap>(Context, [](FAllocationContext Context, VValue Value) { return VValue::Freeze(Context, Value); });
+	VValue MapCopy = FreezeMeltImpl<VMap>(
+		Context,
+		[](FAllocationContext Context, VValue Value) {
+			FOpResult Result = VValue::Freeze(Context, Value);
+			V_DIE_UNLESS(Result.Kind == FOpResult::Return); // Map values should always be valid.
+			return Result.Value;
+		});
+	V_RETURN(MapCopy);
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VMap);

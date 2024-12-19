@@ -90,7 +90,7 @@ struct VValue
 
 	// This may return a placeholder which is suspended upon as a FOpResult::Block result would be.
 	static VValue Melt(FAllocationContext Context, VValue Value);
-	static VValue Freeze(FAllocationContext Context, VValue Value);
+	static FOpResult Freeze(FAllocationContext Context, VValue Value);
 
 	static VValue Decode(uint64 EncodedBits)
 	{
