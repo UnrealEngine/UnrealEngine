@@ -195,6 +195,9 @@ public:
 	/** Predicate function that can be used to sort instances by struct name */
 	static bool SortPredicate(const TSharedPtr<FStructViewerNode>& InA, const TSharedPtr<FStructViewerNode>& InB);
 
+	/** Sorts the array of nodes either by a custom sort function, or by using the default one (::SortPredicate) */
+	static void SortNodes(TArray<TSharedPtr<FStructViewerNode>>& Nodes, const TSharedPtr<IPropertyHandle>& PropertyHandle = { });
+
 	/** Check whether this struct is restricted for the specific context */
 	bool IsRestricted() const;
 

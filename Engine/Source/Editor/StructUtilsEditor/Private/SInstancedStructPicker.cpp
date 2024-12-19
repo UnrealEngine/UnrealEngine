@@ -309,6 +309,7 @@ TSharedRef<SWidget> SInstancedStructPicker::GenerateStructPicker()
 	Options.DisplayMode = bShowTreeView ? EStructViewerDisplayMode::TreeView : EStructViewerDisplayMode::ListView;
 	Options.bAllowViewOptions = !bHideViewOptions;
 	Options.SelectedStruct = SelectedStruct;
+	Options.PropertyHandle = StructProperty;
 
 	const FOnStructPicked OnPicked(FOnStructPicked::CreateSP(this, &SInstancedStructPicker::StructPicked));
 

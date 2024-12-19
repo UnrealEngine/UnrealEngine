@@ -1887,7 +1887,7 @@ void SStructViewer::Populate()
 		StructViewer::Helpers::GetStructList(InitOptions, RootTreeItems, *TextFilterPtr, bShowUnloadedStructs, GetCurrentDeveloperViewType(), ShowingInternalStructs, InternalStructs, InternalPaths);
 
 		// Sort the list alphabetically.
-		RootTreeItems.Sort(&FStructViewerNode::SortPredicate);
+		FStructViewerNode::SortNodes(RootTreeItems, InitOptions.PropertyHandle);
 
 		// Scroll to selected struct
 		for (const TSharedPtr<FStructViewerNode>& Node : RootTreeItems)

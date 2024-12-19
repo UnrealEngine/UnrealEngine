@@ -191,7 +191,7 @@ void FStructViewerNode::SortChildrenRecursive()
 
 void FStructViewerNode::SortChildren()
 {
-	ChildNodes.Sort(&SortPredicate);
+	SortNodes(ChildNodes, PropertyHandle);
 }
 
 bool FStructViewerNode::SortPredicate(const TSharedPtr<FStructViewerNode>& InA, const TSharedPtr<FStructViewerNode>& InB)
@@ -203,6 +203,67 @@ bool FStructViewerNode::SortPredicate(const TSharedPtr<FStructViewerNode>& InA, 
 	const FString& BString = InB->GetStructName();
 
 	return AString < BString;
+}
+
+void FStructViewerNode::SortNodes(TArray<TSharedPtr<FStructViewerNode>>& Nodes, const TSharedPtr<IPropertyHandle>& PropertyHandle)
+{
+	if (PropertyHandle.IsValid())
+	{
+		static const FName SortFunctionMetaName = "SortFunction";
+
+		const FString& FunctionName = PropertyHandle->GetMetaData(SortFunctionMetaName);
+
+		if (!FunctionName.IsEmpty())
+		{
+			const UFunction* Function = nullptr;
+
+			// Fully-qualified function name
+			if (UE::String::FindFirstChar(FunctionName, TEXT('.')) != INDEX_NONE)
+			{
+				Function = FindObject<UFunction>(nullptr, *FunctionName, true);
+			}
+			else
+			{
+				TArray<UObject*> Containers;
+				PropertyHandle->GetOuterObjects(Containers);
+
+				for (const UObject* Container : Containers)
+				{
+					Function = Container ? Container->FindFunction(FName(FunctionName)) : nullptr;
+					if (Function)
+					{
+						break;
+					}
+				}
+			}
+
+			if (ensureMsgf(Function && Function->HasAnyFunctionFlags(EFunctionFlags::FUNC_Static), TEXT("Invalid SortFunction: %s"), *FunctionName))
+			{
+				DECLARE_DELEGATE_RetVal_TwoParams(bool, FStructViewerUserCompare, const UScriptStruct*, const UScriptStruct*);
+
+				UObject* Container = Function->GetOuterUClass()->GetDefaultObject();
+				FStructViewerUserCompare CompareFunc = FStructViewerUserCompare::CreateUFunction(Container, Function->GetFName());
+
+				Nodes.Sort([&CompareFunc](const TSharedPtr<FStructViewerNode>& InA, const TSharedPtr<FStructViewerNode>& InB)
+				{
+					check(InA.IsValid() && InB.IsValid());
+
+					const UScriptStruct* AStruct = InA->GetStruct();
+					const UScriptStruct* BStruct = InB->GetStruct();
+					if (AStruct && BStruct)
+					{
+						return CompareFunc.Execute(InA->GetStruct(), InB->GetStruct());
+					}
+
+					return SortPredicate(InA, InB);
+				});
+
+				return;
+			}
+		}
+	}
+
+	Nodes.Sort(&SortPredicate);
 }
 
 bool FStructViewerNode::IsRestricted() const
