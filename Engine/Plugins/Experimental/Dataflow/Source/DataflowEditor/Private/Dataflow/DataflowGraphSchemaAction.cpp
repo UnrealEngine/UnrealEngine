@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSNode.h"
+#include "Dataflow/DataflowAssetEditUtils.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "PropertyBagDetails.h"
@@ -49,224 +50,17 @@ TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> FAssetSchemaAc
 	return TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode>(nullptr);
 }
 
-static FName GetNodeUniqueName(UDataflow* Dataflow, FString NodeBaseName)
-{
-	FString Left, Right;
-	int32 NameIndex = 1;
-
-	// Check if NodeBaseName already ends with "_dd"
-	if (NodeBaseName.Split(TEXT("_"), &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
-	{
-		if (Right.IsNumeric())
-		{
-			NameIndex = FCString::Atoi(*Right);
-
-			NodeBaseName = Left;
-		}
-	}
-
-	FName NodeUniqueName{ NodeBaseName };
-	while (Dataflow->GetDataflow()->FindBaseNode(FName(NodeUniqueName)) != nullptr)
-	{
-		NodeUniqueName = FName(NodeBaseName + FString::Printf(TEXT("_%02d"), NameIndex));
-		NameIndex++;
-	}
-
-	return NodeUniqueName;
-}
-
-static UDataflowEdNode* CreateNode(UDataflow* Dataflow, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode, const FName NodeUniqueName, const FName NodeTypeName, TSharedPtr<FDataflowNode> DataflowNodeToDuplicate, bool bCopySettings = false)
-{
-	if (UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance())
-	{
-		if (TSharedPtr<FDataflowNode> DataflowNode =
-			Factory->NewNodeFromRegisteredType(
-				*Dataflow->GetDataflow(),
-				{ FGuid::NewGuid(), NodeTypeName, NodeUniqueName, Dataflow }))
-		{
-			if (UDataflowEdNode* EdNode = NewObject<UDataflowEdNode>(Dataflow, UDataflowEdNode::StaticClass(), NodeUniqueName))
-			{
-				Dataflow->Modify();
-				if (FromPin != nullptr)
-				{
-					FromPin->Modify();
-				}
-
-				Dataflow->AddNode(EdNode, true, bSelectNewNode);
-
-				// Copy properties from DataflowNodeToDuplicate to DataflowNode
-				if (bCopySettings)
-				{
-					SDataflowEdNode::CopyDataflowNodeSettings(DataflowNodeToDuplicate, DataflowNode);
-				}
-
-				EdNode->CreateNewGuid();
-				EdNode->PostPlacedNewNode();
-
-				EdNode->SetDataflowGraph(Dataflow->GetDataflow());
-				EdNode->SetDataflowNodeGuid(DataflowNode->GetGuid());
-				EdNode->AllocateDefaultPins();
-
-				EdNode->AutowireNewNode(FromPin);
-
-				EdNode->NodePosX = Location.X;
-				EdNode->NodePosY = Location.Y;
-
-				EdNode->SetFlags(RF_Transactional);
-
-				return EdNode;
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-//
-//  Created the EdGraph node and bind the guids to the Dataflow's node. 
-//
 UEdGraphNode* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
 {
-	if (UDataflow* Dataflow = Cast<UDataflow>(ParentGraph))
+	// by default use the type name 
+	const FString NodeBaseName = GetMenuDescription().ToString();
+	UEdGraphNode* NewNode = UE::Dataflow::FEditAssetUtils::AddNewNode(ParentGraph, Location, FName(NodeBaseName), NodeTypeName, FromPin);
+
+	if (NewNode && bSelectNewNode)
 	{
-		// by default use the type name and check if it is unique in the context of the graph
-		// if not, then generate a unique name 
-		const FString NodeBaseName = GetMenuDescription().ToString();
-		FName NodeUniqueName{ NodeBaseName };
-		int32 NameIndex = 0;
-		while (Dataflow->GetDataflow()->FindBaseNode(FName(NodeUniqueName)) != nullptr)
-		{
-			NodeUniqueName = FName(NodeBaseName + FString::Printf(TEXT("_%d"), NameIndex));
-			NameIndex++;
-		}
-
-		return CreateNode(Dataflow, FromPin, Location, bSelectNewNode, NodeUniqueName, NodeTypeName, nullptr);
+		ParentGraph->SelectNodeSet({ NewNode },  /*bFromUI*/true);
 	}
-
-	return nullptr;
-}
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-TSharedPtr<FAssetSchemaAction_Dataflow_DuplicateNode_DataflowEdNode> FAssetSchemaAction_Dataflow_DuplicateNode_DataflowEdNode::CreateAction(UEdGraph* ParentGraph, const FName& InNodeTypeName)
-{
-	if (UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance())
-	{
-		const UE::Dataflow::FFactoryParameters& Param = Factory->GetParameters(InNodeTypeName);
-		if (Param.IsValid())
-		{
-			const FText ToolTip = FText::FromString(Param.ToolTip.IsEmpty() ? FString("Add a Dataflow node.") : Param.ToolTip);
-			const FText NodeName = FText::FromString(Param.DisplayName.ToString());
-			const FText Category = FText::FromString(Param.Category.ToString().IsEmpty() ? FString("Dataflow") : Param.Category.ToString());
-			const FText Tags = FText::FromString(Param.Tags);
-			TSharedPtr<FAssetSchemaAction_Dataflow_DuplicateNode_DataflowEdNode> NewNodeAction(
-				new FAssetSchemaAction_Dataflow_DuplicateNode_DataflowEdNode(InNodeTypeName, Category, NodeName, ToolTip, Tags));
-			return NewNodeAction;
-		}
-	}
-	return TSharedPtr<FAssetSchemaAction_Dataflow_DuplicateNode_DataflowEdNode>(nullptr);
-}
-
-//
-//   
-//
-UEdGraphNode* FAssetSchemaAction_Dataflow_DuplicateNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
-{
-	if (UDataflow* Dataflow = Cast<UDataflow>(ParentGraph))
-	{
-		FString NodeToDuplicateName = DataflowNodeToDuplicate->GetName().ToString();
-
-		// Check if that is unique, if not then make it unique with an index postfix
-		FName NodeUniqueName = GetNodeUniqueName(Dataflow, NodeToDuplicateName);
-
-		return CreateNode(Dataflow, FromPin, Location, bSelectNewNode, NodeUniqueName, NodeTypeName, DataflowNodeToDuplicate, /*bCopySettings=*/true);
-	}
-
-	return nullptr;
-}
-
-/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-TSharedPtr<FAssetSchemaAction_Dataflow_PasteNode_DataflowEdNode> FAssetSchemaAction_Dataflow_PasteNode_DataflowEdNode::CreateAction(UEdGraph* ParentGraph, const FName& InNodeTypeName)
-{
-	if (UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance())
-	{
-		const UE::Dataflow::FFactoryParameters& Param = Factory->GetParameters(InNodeTypeName);
-		if (Param.IsValid())
-		{
-			const FText ToolTip = FText::FromString(Param.ToolTip.IsEmpty() ? FString("Add a Dataflow node.") : Param.ToolTip);
-			const FText NodeName = FText::FromString(Param.DisplayName.ToString());
-			const FText Category = FText::FromString(Param.Category.ToString().IsEmpty() ? FString("Dataflow") : Param.Category.ToString());
-			const FText Tags = FText::FromString(Param.Tags);
-			TSharedPtr<FAssetSchemaAction_Dataflow_PasteNode_DataflowEdNode> NewNodeAction(
-				new FAssetSchemaAction_Dataflow_PasteNode_DataflowEdNode(InNodeTypeName, Category, NodeName, ToolTip, Tags));
-			return NewNodeAction;
-		}
-	}
-	return TSharedPtr<FAssetSchemaAction_Dataflow_PasteNode_DataflowEdNode>(nullptr);
-}
-
-static UDataflowEdNode* CreateNodeFromPaste(UDataflow* Dataflow, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode, const FName NodeUniqueName, const FName NodeTypeName, FString NodeProperties)
-{
-	if (UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance())
-	{
-		if (TSharedPtr<FDataflowNode> DataflowNode =
-			Factory->NewNodeFromRegisteredType(
-				*Dataflow->GetDataflow(),
-				{ FGuid::NewGuid(), NodeTypeName, NodeUniqueName, Dataflow }))
-		{
-			if (UDataflowEdNode* EdNode = NewObject<UDataflowEdNode>(Dataflow, UDataflowEdNode::StaticClass(), NodeUniqueName))
-			{
-				Dataflow->Modify();
-
-				Dataflow->AddNode(EdNode, true, bSelectNewNode);
-
-				// Copy properties to DataflowNode
-				if (!NodeProperties.IsEmpty())
-				{
-					DataflowNode->TypedScriptStruct()->ImportText(*NodeProperties, DataflowNode.Get(), nullptr, EPropertyPortFlags::PPF_None, nullptr, DataflowNode->TypedScriptStruct()->GetName(), true);
-				}
-				// Do any post-import fixup.
-				FArchive Ar;
-				Ar.SetIsLoading(true);
-				DataflowNode->PostSerialize(Ar);
-
-				EdNode->CreateNewGuid();
-				EdNode->PostPlacedNewNode();
-
-				EdNode->SetDataflowGraph(Dataflow->GetDataflow());
-				EdNode->SetDataflowNodeGuid(DataflowNode->GetGuid());
-				EdNode->AllocateDefaultPins();
-
-				EdNode->NodePosX = Location.X;
-				EdNode->NodePosY = Location.Y;
-
-				EdNode->SetFlags(RF_Transactional);
-
-				return EdNode;
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-//
-//   
-//
-UEdGraphNode* FAssetSchemaAction_Dataflow_PasteNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
-{
-	if (UDataflow* Dataflow = Cast<UDataflow>(ParentGraph))
-	{
-		FString NodeToDuplicateName = NodeName.ToString();
-
-		// Check if that is unique, if not then make it unique with an index postfix
-		FName NodeUniqueName = GetNodeUniqueName(Dataflow, NodeToDuplicateName);
-
-		return CreateNodeFromPaste(Dataflow, FromPin, Location, bSelectNewNode, NodeUniqueName, NodeTypeName, NodeProperties);
-	}
-
-	return nullptr;
+	return NewNode;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
