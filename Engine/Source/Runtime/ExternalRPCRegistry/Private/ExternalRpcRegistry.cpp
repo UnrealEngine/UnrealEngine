@@ -86,12 +86,24 @@ bool UExternalRpcRegistry::IsEnabled()
 	return false;
 }
 
+void UExternalRpcRegistry::OnEngineInitComplete()
+{
+	bIsFEngineLoopInitComplete = true;
+}
+
+void UExternalRpcRegistry::BindEngineInitCompleteDelegate()
+{
+	FCoreDelegates::OnFEngineLoopInitComplete.AddUObject(this, &UExternalRpcRegistry::OnEngineInitComplete);
+}
+
+
 UExternalRpcRegistry* UExternalRpcRegistry::GetInstance()
 {
 #if WITH_RPC_REGISTRY
 	if (ObjectInstance == nullptr)
 	{		
 		ObjectInstance = NewObject<UExternalRpcRegistry>();
+		ObjectInstance->BindEngineInitCompleteDelegate();
 		FString InCommandLineValue;
 		if (FParse::Value(FCommandLine::Get(), TEXT("enabledrpccategories="), InCommandLineValue))
 		{
