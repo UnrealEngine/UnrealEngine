@@ -95,7 +95,7 @@ namespace UnrealGameSync
 
 		public ApplicationThemeManager()
 		{
-			UpdateDefaultTheme();
+			//UpdateDefaultTheme();
 		}
 		
 		public void Dispose()
