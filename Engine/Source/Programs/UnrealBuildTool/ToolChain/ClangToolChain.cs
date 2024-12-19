@@ -1309,6 +1309,7 @@ namespace UnrealBuildTool
 				CompileEnvironment.bAllowRemotelyCompiledPCHs;
 
 			CompileAction.ArtifactMode = ArtifactMode.Enabled;
+			CompileAction.CacheBucket = GetCacheBucket(TargetRules, null);
 
 			if (CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 			{
