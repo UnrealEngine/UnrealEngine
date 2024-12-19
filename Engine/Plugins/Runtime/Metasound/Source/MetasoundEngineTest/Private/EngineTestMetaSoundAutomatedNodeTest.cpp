@@ -795,7 +795,7 @@ namespace Metasound::EngineTest{
 
 	void CreateVariables(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData)
 	{
-		using namespace VertexDataPrivate;
+		using namespace MetasoundVertexDataPrivate;
 
 		// There is currently no easy way to instantiate variables. The only way
 		// they are instantiated is within the TVariableNode's IOperator. In order

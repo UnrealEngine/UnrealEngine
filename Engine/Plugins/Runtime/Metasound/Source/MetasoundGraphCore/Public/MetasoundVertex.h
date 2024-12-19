@@ -15,58 +15,6 @@ namespace Metasound
 	/** Name of a given vertex.  Only unique for a given node interface. */
 	using FVertexName = FName;
 
-	namespace VertexPrivate
-	{
-		// Forward declare for friendship
-		class FInputInterfaceConfigurationBuilder;
-		class FOutputInterfaceConfigurationBuilder;
-
-		struct FPrivateAccessTag;
-
-		/** Contains a list of sub-interface spans where the span indices
-		 * refer to vertex indices of an array containing vertices. */
-		struct FSubInterfaceLayout
-		{
-			struct FInstance
-			{
-				int32 Begin = 0;
-				int32 End = 0; //< Inclusive. 
-			};
-
-			FName SubInterfaceName;
-			TArray<FInstance> Instances;
-		};
-
-		/** Functor for finding vertices with equal names */
-		template<typename VertexType>
-		struct TEqualVertexName
-		{
-			const FVertexName& NameRef;
-
-			TEqualVertexName(const FVertexName& InName)
-			: NameRef(InName)
-			{
-			}
-
-			FORCEINLINE bool operator()(const VertexType& InOther) const
-			{
-				return InOther.VertexName == NameRef;
-			}
-		};
-
-		/** constexpr count of the number of a instances of type T in a parameter pack */
-		template<typename T>
-		struct TNumOfTypeInPack
-		{
-			template<typename ... Ts>
-			static constexpr uint32 Get()
-			{
-				constexpr uint32 Num = ((std::is_base_of_v<T, Ts> ? 1 : 0) + ...);
-				return Num;
-			}
-		};
-	}
-
 	// Vertex metadata
 	struct FDataVertexMetadata
 	{
@@ -247,7 +195,6 @@ namespace Metasound
 		}
 	};
 
-
 	/** FEnvironmentVertex
 	 *
 	 * A vertex for environment variables. 
@@ -283,13 +230,48 @@ namespace Metasound
 		friend bool METASOUNDGRAPHCORE_API operator<(const FEnvironmentVertex& InLHS, const FEnvironmentVertex& InRHS);
 	};
 
-	/** TVertexInterfaceImpls encapsulates multiple related data vertices. It 
+	/** TVertexInterfaceGroups encapsulates multiple related data vertices. It 
 	 * requires that each vertex in the group have a unique FVertexName.
 	 */
 	template<typename VertexType>
-	class TVertexInterfaceImpl
+	class TVertexInterfaceGroup
 	{
-		using FEqualVertexName = VertexPrivate::TEqualVertexName<VertexType>;
+		// Determine if the vertex type is a supported vertex type.
+		template<typename T>
+		struct TIsSupportedVertexType
+		{
+		private:
+			static constexpr bool bIsDerivedFromFInputDataVertex = std::is_base_of<FInputDataVertex, T>::value;
+			static constexpr bool bIsDerivedFromFOutputDataVertex = std::is_base_of<FOutputDataVertex, T>::value;
+			static constexpr bool bIsDerivedFromFEnvironmentVertex = std::is_base_of<FEnvironmentVertex, T>::value;
+			static constexpr bool bIsSupportedVertexType = bIsDerivedFromFInputDataVertex || bIsDerivedFromFOutputDataVertex || bIsDerivedFromFEnvironmentVertex;
+		public:
+			static constexpr bool Value = bIsSupportedVertexType;
+		};
+
+		static_assert(TIsSupportedVertexType<VertexType>::Value, "VertexType must be derived from FInputDataVertex, FOutputDataVertex, or FEnvironmentVertex");
+		
+		using FContainerType = TArray<VertexType>;
+
+		struct FEqualVertexNamePredicate
+		{
+			const FVertexName& NameRef;
+
+			FEqualVertexNamePredicate(const FVertexName& InName)
+			: NameRef(InName)
+			{
+			}
+
+			FEqualVertexNamePredicate(const VertexType& InVertex)
+			: NameRef(InVertex.VertexName)
+			{
+			}
+
+			bool operator()(const VertexType& InOther) const
+			{
+				return InOther.VertexName == NameRef;
+			}
+		};
 
 		void AddOrUpdateVertex(VertexType&& InVertex)
 		{
@@ -302,18 +284,36 @@ namespace Metasound
 				Vertices.Add(MoveTemp(InVertex));
 			}
 		}
+
+		// Required for end of recursion.
+		void CopyInputs()
+		{
+		}
+
+		// Recursive call used to unpack a template parameter pack. This stores
+		// each object in the template parameter pack into the groups internal
+		// storage.
+		//
+		// Assume that InputType is either a sublcass of FDataVertex
+		// and that VertexType is either FInputDataVertex or FOutputDataVertex
+		template<typename CurrentVertexType, typename... RemainingVertexTypes>
+		void CopyInputs(CurrentVertexType&& InInput, RemainingVertexTypes&&... InRemainingInputs)
+		{
+			// Create vertex out of vertex model
+			AddOrUpdateVertex(MoveTemp(InInput));
+			CopyInputs(InRemainingInputs...);
+		}
+
+
 	public:
 
-		using RangedForConstIteratorType = typename TArray<VertexType>::RangedForConstIteratorType;
-
-		TVertexInterfaceImpl() = default;
+		using RangedForConstIteratorType = typename FContainerType::RangedForConstIteratorType;
 		
-		/** TVertexInterfaceImpl constructor with variadic list of vertex
+		/** TVertexInterfaceGroup constructor with variadic list of vertex
 		 * models.
 		 */
 		template<typename... VertexTypes>
-		UE_DEPRECATED(5.6, "Use the constructors of derived classes instead (FInputVertexInterface, FOutputVertexInterface, etc).")
-		explicit TVertexInterfaceImpl(VertexTypes&&... InVertices)
+		explicit TVertexInterfaceGroup(VertexTypes&&... InVertices)
 		{
 			static_assert(
 				(std::is_constructible_v<VertexType, VertexTypes&&> && ...),
@@ -323,8 +323,7 @@ namespace Metasound
 			// over allocation.
 			Vertices.Reserve(sizeof...(VertexTypes));
 
-			// Unfold parameter pack and add t
-			(AddOrUpdateVertex(Forward<VertexTypes>(InVertices)), ...);
+			CopyInputs(Forward<VertexTypes>(InVertices)...);
 		}
 
 		/** Add a vertex to the group. */
@@ -341,26 +340,26 @@ namespace Metasound
 		/** Remove a vertex by key. */
 		bool Remove(const FVertexName& InKey)
 		{
-			int32 NumRemoved = Vertices.RemoveAll(FEqualVertexName(InKey));
+			int32 NumRemoved = Vertices.RemoveAll(FEqualVertexNamePredicate(InKey));
 			return (NumRemoved > 0);
 		}
 
 		/** Returns true if the group contains a vertex with a matching key. */
 		bool Contains(const FVertexName& InKey) const
 		{
-			return Vertices.ContainsByPredicate(FEqualVertexName(InKey));
+			return Vertices.ContainsByPredicate(FEqualVertexNamePredicate(InKey));
 		}
 
 		/** Find a vertex with a given VertexName */
 		VertexType* Find(const FVertexName& InKey)
 		{
-			return Vertices.FindByPredicate(FEqualVertexName(InKey));
+			return Vertices.FindByPredicate(FEqualVertexNamePredicate(InKey));
 		}
 
 		/** Find a vertex with a given VertexName */
 		const VertexType* Find(const FVertexName& InKey) const
 		{
-			return Vertices.FindByPredicate(FEqualVertexName(InKey));
+			return Vertices.FindByPredicate(FEqualVertexNamePredicate(InKey));
 		}
 
 		/** Return the sort order index of a vertex with the given name.
@@ -371,7 +370,7 @@ namespace Metasound
 		 */
 		int32 GetSortOrderIndex(const FVertexName& InKey) const
 		{
-			return Vertices.IndexOfByPredicate(FEqualVertexName(InKey));
+			return Vertices.IndexOfByPredicate(FEqualVertexNamePredicate(InKey));
 		}
 
 		/** Return the vertex for a given vertex key. */
@@ -401,296 +400,31 @@ namespace Metasound
 		}
 
 		/** Compare whether two vertex groups are equal. */
-		friend bool operator==(const TVertexInterfaceImpl<VertexType>& InLHS, const TVertexInterfaceImpl<VertexType>& InRHS)
+		friend bool operator==(const TVertexInterfaceGroup<VertexType>& InLHS, const TVertexInterfaceGroup<VertexType>& InRHS)
 		{
 			return InLHS.Vertices == InRHS.Vertices;
 		}
 
 		/** Compare whether two vertex groups are unequal. */
-		friend bool operator!=(const TVertexInterfaceImpl<VertexType>& InLHS, const TVertexInterfaceImpl<VertexType>& InRHS)
+		friend bool operator!=(const TVertexInterfaceGroup<VertexType>& InLHS, const TVertexInterfaceGroup<VertexType>& InRHS)
 		{
 			return !(InLHS == InRHS);
 		}
 
-	protected:
-
-		TArray<VertexType> Vertices;
-	};
-
-	template<typename VertexType>
-	using TVertexInterfaceGroup UE_DEPRECATED(5.6, "Use TVertexInterfaceImpl instead") = TVertexInterfaceImpl<VertexType>;
-
-	/** Declare the beginning of a sub interface in a vertex interface declaration. */
-	struct FBeginSubInterface
-	{
-		FName Name; //< Name of the sub interface. 
-	};
-
-	/** Declare the ending of a sub interface in a vertex interface declaration. */
-	struct FEndSubInterface
-	{
-	};
-
-	namespace VertexPrivate
-	{
-		/** Interface Declaration Builders create vertex interfaces from a template
-		 * parameter pack. This allows developers to express their node interfaces 
-		 * as declarations as opposed to requiring them to sequentially construct
-		 * their interfaces.  
-		 *
-		 * For example, we can do:
-		 * 
-		 *  FInputVertexInterface Interface
-		 *  {
-		 *  	TInputDataVertex<float>(...),
-		 *  	FBeginSubInterface(...),
-		 *  		TInputDataVertex<int32>(...),
-		 *  	FEndSubInterface(...),
-		 *  	TInputDataVertex<float>(...)
-		 *  };
-		 *
-		 * As opposed to:
-		 *  FInputVertexInterface Interface;
-		 * 
-		 * 	Interface.Add(TInputDataVertex<float>(...));
-		 * 	Interface.Add(FBeginSubInterface(...));
-	     * 	Interface.Add(TInputDataVertex<int32>(...));
-		 * 	Interface.Add(FEndSubInterface(...));
-		 * 	Interface.Add(TInputDataVertex<float>(...);
-		 *
-		 * 
-		 * An essential element of the builders is that they use member function 
-		 * overloading of Add(...) to handle the variety of different objects which
-		 * might be used to describe an interface. 
-		 *
-		 * The builders also size memory allocations exactly to remove any addition
-		 * slack. In general, there can be many interfaces in memory and minimizing
-		 * their memory footprint is important. 
-		 */
-
-		/** Base class for an interface builder which supports sub interfaces. */
-		class METASOUNDGRAPHCORE_API FSubInterfaceDeclarationBuilder
-		{
-		public:
-			FSubInterfaceDeclarationBuilder(TArray<FSubInterfaceLayout>& OutSubInterfaceLayouts);
-			virtual ~FSubInterfaceDeclarationBuilder();
-
-			// Handler for the beginning of a sub interface. 
-			void Add(FBeginSubInterface&& InSubInterface);
-
-			// Handler for the ending of a sub interface. 
-			void Add(FEndSubInterface&& InSubInterface);
-
-			// Allocate memory for a known number of sub interfaces.
-			void ReserveSubInterfaces(int32 Num);
-
-		protected:
-			// Called when a vertex is added to adjust internal counters. 
-			void OnVertexAdded(const FVertexName& InVertexName);
-
-		private:
-
-			void PushSubInterfaceDeclaration(const FName& InName);
-			void PopSubInterfaceDeclaration();
-
-			uint32 CurrentNumVertices = 0;
-			TArray<FSubInterfaceLayout>* SubInterfaces;
-			int32 CurrentSubInterfaceIndex = INDEX_NONE;
-		};
-
-		/** Interface builder for FInputVertexInterface declarations. */
-		class METASOUNDGRAPHCORE_API FInputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
-		{
-		public:
-			FInputVertexInterfaceDeclarationBuilder(TArray<FInputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
-			template<typename... ArgTypes>
-			void Build(ArgTypes&&... InArgs)
-			{
-				// Size vertices exactly to avoid wasted memory in array allocations
-				constexpr uint32 NumVertices = TNumOfTypeInPack<FInputDataVertex>::Get<ArgTypes...>();
-				if constexpr (NumVertices > 0)
-				{
-					Vertices.Reserve(NumVertices);
-				}
-
-				// Size sub interfaces exactly to avoid wasted memory in array allocations
-				constexpr uint32 NumSubInterfaces = TNumOfTypeInPack<FBeginSubInterface>::Get<ArgTypes...>();
-				if constexpr (NumSubInterfaces > 0)
-				{
-					ReserveSubInterfaces(NumSubInterfaces);
-				}
-
-				// Add all the elements of the vertex interface. This uses a fold expression
-				// to call Add(...) on each input. The various overloads of the Add(...) method
-				// then assemble the appropriate structures.
-				(Add(Forward<ArgTypes>(InArgs)), ...);
-			}
-
-		private:
-
-			using FSubInterfaceDeclarationBuilder::Add; // Unhide Add(...) function overloads in FSubInterfaceDeclarationBuilder
-			void Add(FInputDataVertex&& InVertex);
-
-			TArray<FInputDataVertex>& Vertices;
-		};
-
-		/** Interface builder for FOutputVertexInterface declarations. */
-		class METASOUNDGRAPHCORE_API FOutputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
-		{
-		public:
-			FOutputVertexInterfaceDeclarationBuilder(TArray<FOutputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
-
-			template<typename... ArgTypes>
-			void Build(ArgTypes&&... InArgs)
-			{
-				// Size vertices exactly to avoid wasted memory in array allocations
-				constexpr uint32 NumVertices = TNumOfTypeInPack<FOutputDataVertex>::Get<ArgTypes...>();
-				if constexpr (NumVertices > 0)
-				{
-					Vertices.Reserve(NumVertices);
-				}
-
-				// Size sub interfaces exactly to avoid wasted memory in array allocations
-				constexpr uint32 NumSubInterfaces = TNumOfTypeInPack<FBeginSubInterface>::Get<ArgTypes...>();
-				if constexpr (NumSubInterfaces > 0)
-				{
-					ReserveSubInterfaces(NumSubInterfaces);
-				}
-
-				// Add all the elements of the vertex interface. This uses a fold expression
-				// to call Add(...) on each input. The various overloads of the Add(...) method
-				// then assemble the appropriate structures.
-				(Add(Forward<ArgTypes>(InArgs)), ...);
-			}
-
-		private:
-			using FSubInterfaceDeclarationBuilder::Add; // Unhide Add(...) function overloads in FSubInterfaceDeclarationBuilder
-			void Add(FOutputDataVertex&& InVertex);
-
-			TArray<FOutputDataVertex>& Vertices;
-		};
-
-		/** Interface builder for FEnvironmentInterface declarations. */
-		class METASOUNDGRAPHCORE_API FEnvironmentDeclarationBuilder 
-		{
-		public:
-			FEnvironmentDeclarationBuilder(TArray<FEnvironmentVertex>& OutVertices);
-
-			template<typename... ArgTypes>
-			void Build(ArgTypes&&... InArgs)
-			{
-				// Size vertices exactly to avoid wasted memory in array allocations
-				constexpr uint32 NumVertices = TNumOfTypeInPack<FEnvironmentVertex>::Get<ArgTypes...>();
-				if constexpr (NumVertices > 0)
-				{
-					Vertices.Reserve(NumVertices);
-				}
-
-				// Add all the elements of the vertex interface. 
-				(Vertices.Emplace(MoveTemp(InArgs)), ...);
-			}
-		private:
-
-			TArray<FEnvironmentVertex>& Vertices;
-		};
-	}
-
-	/** Interface representing the inputs of a node. */
-	class METASOUNDGRAPHCORE_API FInputVertexInterface : public TVertexInterfaceImpl<FInputDataVertex>
-	{
-	public:
-		FInputVertexInterface() = default;
-
-		/** Construct an FInputVertexInterface from a parameter pack. This allows 
-		 * node interfaces to be declared in a single function.
-		 *
-		 * For example:
-		 * 
-		 *  FInputVertexInterface Interface
-		 *  {
-		 *  	TInputDataVertex<float>(...),
-		 *  	FBeginSubInterface(...),
-		 *  		TInputDataVertex<int32>(...),
-		 *  	FEndSubInterface(...),
-		 *  	TInputDataVertex<float>(...)
-		 *  };
-		 */
-		template<typename... ArgTypes>
-		explicit FInputVertexInterface(ArgTypes && ... InArgs)
-		{
-			VertexPrivate::FInputVertexInterfaceDeclarationBuilder InterfaceBuilder(Vertices, SubInterfaces);
-			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
-		}
-
-		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FInputDataVertex>)> Callable) const;
-		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FInputDataVertex>)> Callable);
-		TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
-
-	private:
-		friend class VertexPrivate::FInputInterfaceConfigurationBuilder;
-		const VertexPrivate::FSubInterfaceLayout* FindSubInterfaceLayout(const FName& InName) const;
-
-		TArray<VertexPrivate::FSubInterfaceLayout> SubInterfaces;
-	};
-
-	/** Interface representing the outputs of a node. */
-	class METASOUNDGRAPHCORE_API FOutputVertexInterface : public TVertexInterfaceImpl<FOutputDataVertex>
-	{
-	public:
-		FOutputVertexInterface() = default;
-
-		/** Construct an FOutputVertexInterface from a parameter pack. This allows 
-		 * node interfaces to be declared in a single function.
-		 *
-		 * For example:
-		 * 
-		 *  FOutputVertexInterface Interface
-		 *  {
-		 *  	TOutputDataVertex<float>(...),
-		 *  	FBeginSubInterface(...),
-		 *  		TOutputDataVertex<int32>(...),
-		 *  	FEndSubInterface(...),
-		 *  	TOutputDataVertex<float>(...)
-		 *  };
-		 */
-		template<typename... ArgTypes>
-		explicit FOutputVertexInterface(ArgTypes && ... InArgs)
-		{
-			VertexPrivate::FOutputVertexInterfaceDeclarationBuilder InterfaceBuilder(Vertices, SubInterfaces);
-			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
-		}
-
-		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FOutputDataVertex>)> Callable) const;
-		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FOutputDataVertex>)> Callable);
-
-		TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
-
 	private:
 
-		friend class VertexPrivate::FOutputInterfaceConfigurationBuilder;
-
-		const VertexPrivate::FSubInterfaceLayout* FindSubInterfaceLayout(const FName& InName) const;
-
-		TArray<VertexPrivate::FSubInterfaceLayout> SubInterfaces;
+		FContainerType Vertices;
 	};
 
-	/** Interface representing the environment variables used by a node. */
-	class METASOUNDGRAPHCORE_API FEnvironmentVertexInterface : public TVertexInterfaceImpl<FEnvironmentVertex>
-	{
-	public:
-		FEnvironmentVertexInterface() = default;
+	
+	/** FInputVertexInterface is a TVertexInterfaceGroup which holds FInputDataVertexes. */
+	typedef TVertexInterfaceGroup<FInputDataVertex> FInputVertexInterface;
 
-		template<typename... ArgTypes>
-		explicit FEnvironmentVertexInterface(ArgTypes && ... InArgs)
-		{
-			VertexPrivate::FEnvironmentDeclarationBuilder InterfaceBuilder(Vertices);
-			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
-		}
-	};
+	/** FOutputVertexInterface is a TVertexInterfaceGroup which holds FOutputDataVertexes. */
+	typedef TVertexInterfaceGroup<FOutputDataVertex> FOutputVertexInterface;
+
+	/** FEnvironmentVertexInterface is a TVertexInterfaceGroup which holds FEnvironmentVertexes. */
+	typedef TVertexInterfaceGroup<FEnvironmentVertex> FEnvironmentVertexInterface;
 
 	/** FVertexInterface provides access to a collection of input and output vertex
 	 * interfaces. 
@@ -755,44 +489,6 @@ namespace Metasound
 			FInputVertexInterface InputInterface;
 			FOutputVertexInterface OutputInterface;
 			FEnvironmentVertexInterface EnvironmentInterface;
-	};
-
-	/** A description of a sub interface which is used when declaring a FClassVertexInterface */
-	struct FSubInterfaceDescription
-	{
-		FName SubInterfaceName;
-		uint32 Min; 		//< Minimum number of instances of the sub interface. 
-		uint32 Max; 		//< Maximum number of instances of the sub interface. 
-		uint32 NumDefault; 	//< Default number of instances of the sub interface if desired num is unspecified. 
-	};
-
-	/** A sub interface configuration is used to create a FVertexInterface from 
-	 * a FClassVertexInterface. */
-	struct FSubInterfaceConfiguration
-	{
-		FName SubInterfaceName;
-		uint32 Num;
-	};
-
-	/** FClassVertexInterface describes the interface of a node class. It is an 
-	 * immutable factory for FVertexInterfaces. */
-	class METASOUNDGRAPHCORE_API FClassVertexInterface
-	{
-	public:
-		FClassVertexInterface() = default;
-		FClassVertexInterface(FVertexInterface InInterface);
-		FClassVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
-		FClassVertexInterface(TArray<FSubInterfaceDescription> InSubInterfactDescriptions, FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
-
-		/** Create a FVertexInterface with the given configuration. */
-		FVertexInterface CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations) const;
-
-	private:
-
-		TArray<FSubInterfaceDescription> SubInterfaces;
-		FInputVertexInterface Inputs;
-		FOutputVertexInterface Outputs;
-		FEnvironmentVertexInterface Environment;
 	};
 
 	/**

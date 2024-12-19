@@ -2,20 +2,13 @@
 
 #include "MetasoundVertexData.h"
 
-#include "Containers/Array.h"
-#include "Containers/ArrayView.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundLog.h"
 #include "MetasoundThreadLocalDebug.h"
-#include "MetasoundVertex.h"
-#include "MetasoundVertexPrivate.h"
-#include "Templates/Function.h"
-
-#include <type_traits>
 
 namespace Metasound
 {
-	namespace VertexDataPrivate
+	namespace MetasoundVertexDataPrivate
 	{
 		template<typename VertexType>
 		using TBindingType = std::conditional_t<std::is_same_v<VertexType, FInputDataVertex>, FInputBinding, FOutputBinding>;
@@ -231,9 +224,8 @@ namespace Metasound
 				CheckAccessTypeCompatibility(Vertex, *Data);
 			}
 		}
-
 		template<typename VertexType>
-		void EmplaceBindings(TArray<TBindingType<VertexType>>& InArray, const TVertexInterfaceImpl<VertexType>& InVertexInterface)
+		void EmplaceBindings(TArray<TBindingType<VertexType>>& InArray, const TVertexInterfaceGroup<VertexType>& InVertexInterface)
 		{
 			for (const VertexType& DataVertex : InVertexInterface)
 			{
@@ -422,53 +414,6 @@ namespace Metasound
 				}
 			}
 		}
-
-		// Implementation for iterating over all sub interfaces on a FVertexInterfaceData
-		template<typename BindingType>
-		void ForEachSubInterfaceBindingImpl(const VertexPrivate::FSubInterfaceLayout& InSubInterfaceLayout, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, BindingType&)> InApplyFunc, TArrayView<BindingType> InOutBindings)
-		{
-			using namespace VertexPrivate;
-
-			// In some scenarios, we need to determine if the number of vertices match the expected num. For instance if binding an array of data references,
-			// we need to check that the array size matches the number of sub interfaces.  
-			if ((InExpectedNumSubInterfaceInstances != INDEX_NONE) && (InSubInterfaceLayout.Instances.Num() != InExpectedNumSubInterfaceInstances))
-			{
-				UE_LOG(LogMetaSound, Verbose, TEXT("Number of instances of sub interface '%s' is %d, expected %d. This may result in unbound vertex data."), *InSubInterfaceLayout.SubInterfaceName.ToString(), InSubInterfaceLayout.Instances.Num(), InExpectedNumSubInterfaceInstances);
-			}
-
-			if (InSubInterfaceLayout.Instances.Num() > 0)
-			{
-				// The first sub interface will contain the original vertex name. 
-				// Find the offset of the original vertex name so it can be located
-				// in subsequent sub interface instances. 
-				const FSubInterfaceLayout::FInstance& FirstInstance = InSubInterfaceLayout.Instances[0];
-				TArrayView<BindingType> FirstSubInterface = InOutBindings.Slice(FirstInstance.Begin, FirstInstance.End - FirstInstance.Begin);
-				const uint32 Offset = FirstSubInterface.IndexOfByPredicate([&InVertexName](const BindingType& Binding) { return Binding.GetVertex().VertexName == InVertexName; });
-
-				if (Offset != INDEX_NONE)
-				{
-					const TArray<FSubInterfaceLayout::FInstance>& Instances = InSubInterfaceLayout.Instances;
-
-					uint32 MaxSubInterfaceIndex = static_cast<uint32>(Instances.Num());
-					if (INDEX_NONE != InExpectedNumSubInterfaceInstances)
-					{
-						MaxSubInterfaceIndex = FMath::Min(MaxSubInterfaceIndex, InExpectedNumSubInterfaceInstances);
-					}
-
-					for (uint32 SubInterfaceIndex = 0; SubInterfaceIndex < MaxSubInterfaceIndex; SubInterfaceIndex++)
-					{
-						const FSubInterfaceLayout::FInstance& Instance = Instances[SubInterfaceIndex];
-						uint32 Pos = Instance.Begin + Offset;
-						check(Pos < static_cast<uint32>(InOutBindings.Num()));
-						InApplyFunc(SubInterfaceIndex, InOutBindings[Pos]);
-					}
-				}
-				else
-				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to find vertex with name '%s' in sub interface with name '%s'."), *InVertexName.ToString(), *InSubInterfaceLayout.SubInterfaceName.ToString());
-				}
-			}
-		}
 	}
 
 	FInputVertexInterfaceData::FInputVertexInterfaceData()
@@ -478,9 +423,8 @@ namespace Metasound
 
 	FInputVertexInterfaceData::FInputVertexInterfaceData(const FInputVertexInterface& InVertexInterface)
 	: bIsVertexInterfaceFrozen(true)
-	, SubInterfaces(InVertexInterface.GetSubInterfaces(VertexPrivate::FPrivateAccessTag{})) 
 	{
-		VertexDataPrivate::EmplaceBindings(Bindings, InVertexInterface);
+		MetasoundVertexDataPrivate::EmplaceBindings(Bindings, InVertexInterface);
 	}
 
 	bool FInputVertexInterfaceData::IsVertexInterfaceFrozen() const
@@ -491,7 +435,6 @@ namespace Metasound
 	void FInputVertexInterfaceData::SetIsVertexInterfaceFrozen(bool bInFreezeVertices)
 	{
 		bIsVertexInterfaceFrozen = bInFreezeVertices;
-		checkf(bIsVertexInterfaceFrozen || SubInterfaces.Num() == 0, TEXT("Interfaces containing sub interfaces cannot be unfrozen"));
 	}
 
 	void FInputVertexInterfaceData::BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference)
@@ -501,8 +444,7 @@ namespace Metasound
 
 	void FInputVertexInterfaceData::BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference)
 	{
-		using namespace VertexDataPrivate;
-
+		using namespace MetasoundVertexDataPrivate;
 		auto CreateBinding = [&]()
 		{
 			FInputDataVertex Vertex(InVertexName, InOutDataReference.GetDataTypeName(), FDataVertexMetadata{}, DataReferenceAccessTypeToVertexAccessType(InOutDataReference.GetAccessType()));
@@ -515,17 +457,6 @@ namespace Metasound
 		Apply(InVertexName, CreateBinding, BindData);
 	}
 
-	uint32 FInputVertexInterfaceData::GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const
-	{
-		using namespace VertexPrivate;
-
-		if (const FSubInterfaceLayout* Layout = FindSubInterface(InSubInterfaceName))
-		{
-			return Layout->Instances.Num();
-		}
-		return 0;
-	}
-
 	void FInputVertexInterfaceData::Bind(const FInputVertexInterfaceData& InVertexData)
 	{
 		Bind(const_cast<FInputVertexInterfaceData&>(InVertexData));
@@ -533,32 +464,32 @@ namespace Metasound
 
 	void FInputVertexInterfaceData::Bind(FInputVertexInterfaceData& InVertexData)
 	{
-		VertexDataPrivate::Bind(IsVertexInterfaceFrozen(), Bindings, InVertexData.Bindings);
+		MetasoundVertexDataPrivate::Bind(IsVertexInterfaceFrozen(), Bindings, InVertexData.Bindings);
 	}
 
 	void FInputVertexInterfaceData::SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference)
 	{
-		VertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, MoveTemp(InDataReference));
+		MetasoundVertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, MoveTemp(InDataReference));
 	}
 
 	void FInputVertexInterfaceData::SetVertex(const FVertexName& InVertexName, const FAnyDataReference& InDataReference)
 	{
-		VertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, InDataReference);
+		MetasoundVertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, InDataReference);
 	}
 
 	void FInputVertexInterfaceData::Set(const FDataReferenceCollection& InCollection)
 	{
-		VertexDataPrivate::Set(Bindings, InCollection);
+		MetasoundVertexDataPrivate::Set(Bindings, InCollection);
 	}
 
 	FDataReferenceCollection FInputVertexInterfaceData::ToDataReferenceCollection() const
 	{
-		return VertexDataPrivate::ToDataReferenceCollection(Bindings);
+		return MetasoundVertexDataPrivate::ToDataReferenceCollection(Bindings);
 	}
 
 	bool FInputVertexInterfaceData::IsVertexBound(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::IsVertexBound(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::IsVertexBound(Bindings, InVertexName);
 	}
 
 	const FInputDataVertex& FInputVertexInterfaceData::GetVertex(const FVertexName& InVertexName) const
@@ -592,30 +523,17 @@ namespace Metasound
 
 	EDataReferenceAccessType FInputVertexInterfaceData::GetVertexDataAccessType(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::GetVertexDataAccessType(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::GetVertexDataAccessType(Bindings, InVertexName);
 	}
 
 	bool FInputVertexInterfaceData::AreAllVerticesBound() const
 	{
-		return VertexDataPrivate::AreAllVerticesBound(Bindings);
+		return MetasoundVertexDataPrivate::AreAllVerticesBound(Bindings);
 	}
 
 	const FAnyDataReference* FInputVertexInterfaceData::FindDataReference(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::FindDataReference(Bindings, InVertexName);
-	}
-
-	TArray<const FAnyDataReference*> FInputVertexInterfaceData::FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const
-	{
-		TArray<const FAnyDataReference*> References;
-		auto GetRef = [&References](uint32 InIndex, const FInputBinding& InBinding)
-		{
-			check(References.Num() == InIndex); // This check will be false if the references array 
-												// is not being built in the correct order. 
-			References.Add(InBinding.GetDataReference());
-		};
-		ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, INDEX_NONE, GetRef);
-		return References;
+		return MetasoundVertexDataPrivate::FindDataReference(Bindings, InVertexName);
 	}
 
 	void FInputVertexInterfaceData::Apply(const FVertexName& InVertexName, TFunctionRef<FInputBinding ()> InCreateFunc, TFunctionRef<void (FInputBinding&)> InBindFunc)
@@ -636,44 +554,14 @@ namespace Metasound
 		}
 	}
 
-	void FInputVertexInterfaceData::ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FInputBinding&)> InApplyFunc)
-	{
-		using namespace VertexPrivate;
-		using namespace VertexDataPrivate;
-
-		if (const FSubInterfaceLayout* Layout = FindSubInterface(InSubInterfaceName))
-		{
-			ForEachSubInterfaceBindingImpl<FInputBinding>(*Layout, InVertexName, InExpectedNumSubInterfaceInstances, InApplyFunc, Bindings);
-		}
-		else
-		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
-		}
-	}
-
-	void FInputVertexInterfaceData::ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FInputBinding&)> InApplyFunc) const
-	{
-		using namespace VertexPrivate;
-		using namespace VertexDataPrivate;
-
-		if (const FSubInterfaceLayout* Layout = FindSubInterface(InSubInterfaceName))
-		{
-			ForEachSubInterfaceBindingImpl<const FInputBinding>(*Layout, InVertexName, InExpectedNumSubInterfaceInstances, InApplyFunc, Bindings);
-		}
-		else
-		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
-		}
-	}
-
 	FInputVertexInterfaceData::FInputBinding* FInputVertexInterfaceData::Find(const FVertexName& InVertexName)
 	{
-		return VertexDataPrivate::Find(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::Find(Bindings, InVertexName);
 	}
 
 	const FInputVertexInterfaceData::FInputBinding* FInputVertexInterfaceData::Find(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::Find(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::Find(Bindings, InVertexName);
 	}
 
 	FInputVertexInterfaceData::FInputBinding* FInputVertexInterfaceData::FindChecked(const FVertexName& InVertexName)
@@ -690,11 +578,6 @@ namespace Metasound
 		return Binding;
 	}
 
-	const VertexPrivate::FSubInterfaceLayout* FInputVertexInterfaceData::FindSubInterface(const FName& InSubInterfaceName) const
-	{
-		return SubInterfaces.FindByPredicate([&InSubInterfaceName](const VertexPrivate::FSubInterfaceLayout& InLayout) { return InLayout.SubInterfaceName == InSubInterfaceName; });
-	}
-
 	FOutputVertexInterfaceData::FOutputVertexInterfaceData()
 	: bIsVertexInterfaceFrozen(false)
 	{
@@ -702,9 +585,8 @@ namespace Metasound
 
 	FOutputVertexInterfaceData::FOutputVertexInterfaceData(const FOutputVertexInterface& InVertexInterface)
 	: bIsVertexInterfaceFrozen(true)
-	, SubInterfaces(InVertexInterface.GetSubInterfaces(VertexPrivate::FPrivateAccessTag{})) 
 	{
-		VertexDataPrivate::EmplaceBindings(Bindings, InVertexInterface);
+		MetasoundVertexDataPrivate::EmplaceBindings(Bindings, InVertexInterface);
 	}
 
 	bool FOutputVertexInterfaceData::IsVertexInterfaceFrozen() const
@@ -715,7 +597,6 @@ namespace Metasound
 	void FOutputVertexInterfaceData::SetIsVertexInterfaceFrozen(bool bInFreezeVertices)
 	{
 		bIsVertexInterfaceFrozen = bInFreezeVertices;
-		checkf(bIsVertexInterfaceFrozen || SubInterfaces.Num() == 0, TEXT("Interfaces containing sub interfaces cannot be unfrozen"));
 	}
 
 	void FOutputVertexInterfaceData::BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference)
@@ -725,7 +606,7 @@ namespace Metasound
 
 	void FOutputVertexInterfaceData::BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference)
 	{
-		using namespace VertexDataPrivate;
+		using namespace MetasoundVertexDataPrivate;
 		auto CreateBinding = [&]()
 		{
 			FOutputDataVertex Vertex(InVertexName, InOutDataReference.GetDataTypeName(), FDataVertexMetadata{}, DataReferenceAccessTypeToVertexAccessType(InOutDataReference.GetAccessType()));
@@ -738,17 +619,6 @@ namespace Metasound
 		Apply(InVertexName, CreateBinding, BindData);
 	}
 
-	uint32 FOutputVertexInterfaceData::GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const
-	{
-		using namespace VertexPrivate;
-
-		if (const FSubInterfaceLayout* Layout = FindSubInterface(InSubInterfaceName))
-		{
-			return Layout->Instances.Num();
-		}
-		return 0;
-	}
-
 	void FOutputVertexInterfaceData::Bind(const FOutputVertexInterfaceData& InVertexData)
 	{
 		Bind(const_cast<FOutputVertexInterfaceData&>(InVertexData));
@@ -756,32 +626,32 @@ namespace Metasound
 
 	void FOutputVertexInterfaceData::Bind(FOutputVertexInterfaceData& InVertexData)
 	{
-		VertexDataPrivate::Bind(IsVertexInterfaceFrozen(), Bindings, InVertexData.Bindings);
+		MetasoundVertexDataPrivate::Bind(IsVertexInterfaceFrozen(), Bindings, InVertexData.Bindings);
 	}
 
 	void FOutputVertexInterfaceData::SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference)
 	{
-		VertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, MoveTemp(InDataReference));
+		MetasoundVertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, MoveTemp(InDataReference));
 	}
 
 	void FOutputVertexInterfaceData::SetVertex(const FVertexName& InVertexName, const FAnyDataReference& InDataReference)
 	{
-		VertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, InDataReference);
+		MetasoundVertexDataPrivate::SetVertex(IsVertexInterfaceFrozen(), Bindings, InVertexName, InDataReference);
 	}
 
 	void FOutputVertexInterfaceData::Set(const FDataReferenceCollection& InCollection)
 	{
-		VertexDataPrivate::Set(Bindings, InCollection);
+		MetasoundVertexDataPrivate::Set(Bindings, InCollection);
 	}
 
 	FDataReferenceCollection FOutputVertexInterfaceData::ToDataReferenceCollection() const
 	{
-		return VertexDataPrivate::ToDataReferenceCollection(Bindings);
+		return MetasoundVertexDataPrivate::ToDataReferenceCollection(Bindings);
 	}
 
 	bool FOutputVertexInterfaceData::IsVertexBound(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::IsVertexBound(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::IsVertexBound(Bindings, InVertexName);
 	}
 
 	const FOutputDataVertex& FOutputVertexInterfaceData::GetVertex(const FVertexName& InVertexName) const
@@ -815,30 +685,17 @@ namespace Metasound
 
 	EDataReferenceAccessType FOutputVertexInterfaceData::GetVertexDataAccessType(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::GetVertexDataAccessType(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::GetVertexDataAccessType(Bindings, InVertexName);
 	}
 
 	bool FOutputVertexInterfaceData::AreAllVerticesBound() const
 	{
-		return VertexDataPrivate::AreAllVerticesBound(Bindings);
+		return MetasoundVertexDataPrivate::AreAllVerticesBound(Bindings);
 	}
 
 	const FAnyDataReference* FOutputVertexInterfaceData::FindDataReference(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::FindDataReference(Bindings, InVertexName);
-	}
-
-	TArray<const FAnyDataReference*> FOutputVertexInterfaceData::FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const
-	{
-		TArray<const FAnyDataReference*> References;
-		auto GetRef = [&References](uint32 InIndex, const FOutputBinding& InBinding)
-		{
-			check(References.Num() == InIndex); // This check will be false if the references array 
-												// is not being built in the correct order. 
-			References.Add(InBinding.GetDataReference());
-		};
-		ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, INDEX_NONE, GetRef);
-		return References;
+		return MetasoundVertexDataPrivate::FindDataReference(Bindings, InVertexName);
 	}
 
 	void FOutputVertexInterfaceData::Apply(const FVertexName& InVertexName, TFunctionRef<FOutputBinding ()> InCreateFunc, TFunctionRef<void (FOutputBinding&)> InBindFunc)
@@ -859,42 +716,14 @@ namespace Metasound
 		}
 	}
 
-	void FOutputVertexInterfaceData::ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FOutputBinding&)> InApplyFunc)
-	{
-		using namespace VertexPrivate;
-
-		if (const FSubInterfaceLayout* Layout = FindSubInterface(InSubInterfaceName))
-		{
-			ForEachSubInterfaceBindingImpl<FOutputBinding>(*Layout, InVertexName, InExpectedNumSubInterfaceInstances, InApplyFunc, Bindings);
-		}
-		else
-		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
-		}
-	}
-
-	void FOutputVertexInterfaceData::ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FOutputBinding&)> InApplyFunc) const
-	{
-		using namespace VertexPrivate;
-
-		if (const FSubInterfaceLayout* Layout = FindSubInterface(InSubInterfaceName))
-		{
-			ForEachSubInterfaceBindingImpl<const FOutputBinding>(*Layout, InVertexName, InExpectedNumSubInterfaceInstances, InApplyFunc, Bindings);
-		}
-		else
-		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find sub interface with name '%s'."), *InSubInterfaceName.ToString());
-		}
-	}
-
 	FOutputVertexInterfaceData::FOutputBinding* FOutputVertexInterfaceData::Find(const FVertexName& InVertexName)
 	{
-		return VertexDataPrivate::Find(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::Find(Bindings, InVertexName);
 	}
 
 	const FOutputVertexInterfaceData::FOutputBinding* FOutputVertexInterfaceData::Find(const FVertexName& InVertexName) const
 	{
-		return VertexDataPrivate::Find(Bindings, InVertexName);
+		return MetasoundVertexDataPrivate::Find(Bindings, InVertexName);
 	}
 
 	FOutputVertexInterfaceData::FOutputBinding* FOutputVertexInterfaceData::FindChecked(const FVertexName& InVertexName)
@@ -909,11 +738,6 @@ namespace Metasound
 		const FOutputBinding* Binding = Find(InVertexName);
 		checkf(nullptr != Binding, TEXT("Attempt to access vertex \"%s\" which does not exist on interface."), *InVertexName.ToString());
 		return Binding;
-	}
-
-	const VertexPrivate::FSubInterfaceLayout* FOutputVertexInterfaceData::FindSubInterface(const FName& InSubInterfaceName) const
-	{
-		return SubInterfaces.FindByPredicate([&InSubInterfaceName](const VertexPrivate::FSubInterfaceLayout& InLayout) { return InLayout.SubInterfaceName == InSubInterfaceName; });
 	}
 
 	FVertexInterfaceData::FVertexInterfaceData(const FVertexInterface& InVertexInterface)
@@ -956,21 +780,21 @@ namespace Metasound
 
 	void GetVertexInterfaceDataState(const FInputVertexInterfaceData& InVertexInterface, TArray<FVertexDataState>& OutState)
 	{
-		VertexDataPrivate::GetVertexInterfaceDataState(InVertexInterface.Bindings, OutState);
+		MetasoundVertexDataPrivate::GetVertexInterfaceDataState(InVertexInterface.Bindings, OutState);
 	}
 
 	void GetVertexInterfaceDataState(const FOutputVertexInterfaceData& InVertexInterface, TArray<FVertexDataState>& OutState)
 	{
-		VertexDataPrivate::GetVertexInterfaceDataState(InVertexInterface.Bindings, OutState);
+		MetasoundVertexDataPrivate::GetVertexInterfaceDataState(InVertexInterface.Bindings, OutState);
 	}
 
 	void CompareVertexInterfaceDataToPriorState(const FInputVertexInterfaceData& InCurrentInterface, const TArray<FVertexDataState>& InPriorState, TSortedVertexNameMap<FAnyDataReference>& OutUpdates)
 	{
-		VertexDataPrivate::CompareVertexInterfaceDataToPriorState(InCurrentInterface.Bindings, InPriorState, OutUpdates);
+		MetasoundVertexDataPrivate::CompareVertexInterfaceDataToPriorState(InCurrentInterface.Bindings, InPriorState, OutUpdates);
 	}
 
 	void CompareVertexInterfaceDataToPriorState(const FOutputVertexInterfaceData& InCurrentInterface, const TArray<FVertexDataState>& InPriorState, TSortedVertexNameMap<FAnyDataReference>& OutUpdates)
 	{
-		VertexDataPrivate::CompareVertexInterfaceDataToPriorState(InCurrentInterface.Bindings, InPriorState, OutUpdates);
+		MetasoundVertexDataPrivate::CompareVertexInterfaceDataToPriorState(InCurrentInterface.Bindings, InPriorState, OutUpdates);
 	}
 }
