@@ -159,6 +159,7 @@ void UDeviceProfile::ValidateTextureLODGroups()
 void UDeviceProfile::HandleCVarsChanged()
 {
 	OnCVarsUpdated().ExecuteIfBound();
+	FScopeLock Lock(&CVarsLock);
 	ConsolidatedCVars.Reset();
 }
 
@@ -288,7 +289,10 @@ FString UDeviceProfile::GetCVarValue(const FString& CVarName) const
 
 bool UDeviceProfile::GetConsolidatedCVarValue(const TCHAR* CVarName, FString& OutString, bool bCheckDefaults /*=false*/) const
 {
+	FScopeLock Lock(&CVarsLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FString* FoundValue = GetConsolidatedCVars().Find(CVarName);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if(FoundValue)
 	{
 		OutString = *FoundValue;
@@ -372,6 +376,7 @@ const TMap<FString, FString>& UDeviceProfile::GetConsolidatedCVars() const
 	};
 
 	// First build our own CVar map
+	FScopeLock Lock(&CVarsLock);
 	if(ConsolidatedCVars.Num() == 0)
 	{
 		BuildCVarMap(this, ConsolidatedCVars);
@@ -386,6 +391,21 @@ const TMap<FString, FString>& UDeviceProfile::GetConsolidatedCVars() const
 	}
 
 	return ConsolidatedCVars;
+}
+
+void UDeviceProfile::ForEachConsolidatedCVar(const TFunctionRef<bool(const FString&, const FString&)>& FuncRef) const
+{
+	FScopeLock Lock(&CVarsLock);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const TMap<FString, FString>& ConsolidatedCvars = GetConsolidatedCVars();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	for (const TPair<FString, FString>& Pair : ConsolidatedCvars)
+	{
+		if (!FuncRef(Pair.Key, Pair.Value))
+		{
+			return;
+		}
+	}	
 }
 
 #endif

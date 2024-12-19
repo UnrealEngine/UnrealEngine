@@ -134,8 +134,16 @@ public:
 
 	/** Lazily generate a consolidated list of CVars, recursing up the device profile hierarchy 
 	 *  This will not include any cvars from the device's selected fragments.
+	 *  This is _not_ thread-safe (for thread-safety use ForEachConsolidatedCVar or GetConsolidatedCVarValue API instead)
 	*/
+	UE_DEPRECATED(5.6, "GetConsolidatedCVars is no longer supported due to being non-thread safe, use ForEachConsolidatedCvar or GetConsolidatedCVarValue instead")
 	ENGINE_API const TMap<FString, FString>& GetConsolidatedCVars() const;
+
+	/** 
+	 * Iterates over all consolidated string key-value CVar pairs held in this device profile, or in any parent device profile.
+	 * @param	FuncRef		Iteration function (returning false will early out and stop subsequent calls)
+	 */
+	ENGINE_API void ForEachConsolidatedCVar(const TFunctionRef<bool(const FString&, const FString&)>& FuncRef) const;
 
 	/** 
 	 * Get the string value of a CVar that is held in this device profile, or in any parent device profile.
@@ -171,6 +179,7 @@ private:
 private:
 	/** Consolidated CVars, lazy initialized - access via GetConsolidatedCVars */
 	mutable TMap<FString, FString> ConsolidatedCVars;
+	mutable FCriticalSection CVarsLock;
 
 #endif
 
