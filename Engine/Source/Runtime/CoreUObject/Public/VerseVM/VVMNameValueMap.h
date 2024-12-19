@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/StringView.h"
+#include "Misc/Optional.h"
 #include "VerseVM/Inline/VVMMutableArrayInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 
@@ -56,16 +57,35 @@ struct VNameValueMap
 		NameAndValues->AddValue(Context, Value);
 	}
 
-	VValue Lookup(FUtf8StringView Name) const
+	TOptional<VValue> RemoveValue(FUtf8StringView Name)
+	{
+		uint32 Index = IndexOf(Name);
+		if (Index == INDEX_NONE)
+		{
+			return {};
+		}
+
+		VValue RemovedValue = NameAndValues->GetValue(2 * Index + 1);
+		NameAndValues->RemoveRange(2 * Index, 2);
+		return RemovedValue;
+	}
+
+	uint32 IndexOf(FUtf8StringView Name) const
 	{
 		for (uint32 Index = 0, End = Num(); Index < End; ++Index)
 		{
 			if (GetName(Index).AsStringView().Equals(Name))
 			{
-				return GetValue(Index);
+				return Index;
 			}
 		}
-		return VValue();
+		return INDEX_NONE;
+	}
+
+	VValue Lookup(FUtf8StringView Name) const
+	{
+		uint32 Index = IndexOf(Name);
+		return Index != INDEX_NONE ? GetValue(Index) : VValue();
 	}
 
 	template <typename CellType>

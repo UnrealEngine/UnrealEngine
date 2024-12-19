@@ -22,6 +22,55 @@ void VMutableArray::Reset(FAllocationContext Context)
 	SetBufferWithStoreBarrier(Context, VBuffer());
 }
 
+void VMutableArray::RemoveRange(uint32 StartIndex, uint32 Count)
+{
+	checkSlow(Num() - StartIndex >= Count);
+
+	uint32 Remainder = Num() - StartIndex - Count;
+	if (Remainder > 0)
+	{
+		// Copy the remainder of the array to close the gap
+		uint8* Data = GetData<uint8>();
+		const EArrayType ArrayType = GetArrayType();
+		switch (ArrayType)
+		{
+			case EArrayType::VValue:
+			{
+				// Since VValues can contain pointers, and GC might run concurrently
+				// we make sure to copy entire VValues at a time so no element is in an invalid state at any time
+				// (assuming we run on a 64-bit processor which is true for all platforms currently supported by UE)
+				// GC might see the same element twice but that doesn't hurt
+				checkSlow(IsAligned(Data, sizeof(VValue)));
+				static_assert(sizeof(VValue) == sizeof(uint64), "");
+				uint64* Dst = BitCast<uint64*>(Data) + StartIndex;
+				uint64* Src = Dst + Count;
+				for (uint32 Index = 0; Index < Remainder; ++Index)
+				{
+					Dst[Index] = Src[Index];
+				}
+				break;
+			}
+			case EArrayType::Int32:
+			case EArrayType::Char8:
+			case EArrayType::Char32:
+			case EArrayType::None:
+			default:
+			{
+				// All other types aren't of interest to GC so just move them as we please
+				uint32 ElementSize = ::Verse::ByteLength(ArrayType);
+				uint8* Dst = Data + StartIndex * ElementSize;
+				uint8* Src = Dst + Count * ElementSize;
+				FMemory::Memmove(Dst, Src, Remainder * ElementSize);
+				break;
+			}
+		}
+	}
+
+	// Now, shrink the buffer
+	// No fence is needed since it doesn't matter if GC sees the old or new state
+	Buffer.Get().GetHeader()->NumValues -= Count;
+}
+
 void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 {
 	if (!Buffer && Array.Num())

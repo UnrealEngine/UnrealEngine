@@ -23,6 +23,8 @@ public:
 
 	void AddValue(FAllocationContext Context, VValue Value);
 
+	COREUOBJECT_API void RemoveRange(uint32 StartIndex, uint32 Count);
+
 	template <typename T>
 	void Append(FAllocationContext Context, VArrayBase& Array);
 	void Append(FAllocationContext Context, VArrayBase& Array);

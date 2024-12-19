@@ -784,7 +784,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 
 		// Setup the CDO
 
-		check(UeClass->GetDefaultObject(false) == nullptr);
+		checkf(UeClass->GetDefaultObject(false) == nullptr, TEXT("Class `%s` instantiated twice!"), *UeClass->GetName());
 		UObject* CDO = UeClass->GetDefaultObject();
 		V_DIE_UNLESS(CDO);
 		FOpResult InitResult = InitInstance(Context, *UeClass->Shape, CDO);

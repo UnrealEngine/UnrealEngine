@@ -4,9 +4,9 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Async/ExternalMutex.h"
-#include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMType.h"
+#include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 class UVerseStruct;
@@ -22,10 +22,10 @@ struct VTupleType : VType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	VArray& GetUEMangledName() const { return *UEMangledName.Get(); }
+	VUniqueString& GetUEMangledName() const { return *UEMangledName.Get(); }
 	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope);
 
-	static VTupleType& New(FAllocationContext Context, FUtf8StringView UEMangledName, TArrayView<VPropertyType*> ElementTypes)
+	static VTupleType& New(FAllocationContext Context, VUniqueString& UEMangledName, TArrayView<VPropertyType*> ElementTypes)
 	{
 		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VTupleType) + ElementTypes.Num() * sizeof(TWriteBarrier<VPropertyType>))) VTupleType(Context, UEMangledName, ElementTypes);
 	}
@@ -35,10 +35,10 @@ struct VTupleType : VType
 	const TWriteBarrier<VPropertyType>* GetElementTypes() const { return (TWriteBarrier<VPropertyType>*)((const char*)this + sizeof(*this)); }
 
 private:
-	VTupleType(FAllocationContext Context, FUtf8StringView InUEMangledName, TArrayView<VPropertyType*> ElementTypes)
+	VTupleType(FAllocationContext Context, VUniqueString& InUEMangledName, TArrayView<VPropertyType*> ElementTypes)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, NumElements(ElementTypes.Num())
-		, UEMangledName(Context, &VArray::New(Context, InUEMangledName))
+		, UEMangledName(Context, InUEMangledName)
 	{
 		TWriteBarrier<VPropertyType>* ElementStorage = GetElementTypes();
 		for (uint32 Index = 0; Index < NumElements; ++Index)
@@ -49,7 +49,7 @@ private:
 
 	COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, VPackage* Scope);
 
-	TWriteBarrier<VArray> UEMangledName;
+	TWriteBarrier<VUniqueString> UEMangledName;
 
 	struct FUStructMapKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VPackage>, TWriteBarrier<VValue>, /*bInAllowDuplicateKeys*/ false>
 	{
