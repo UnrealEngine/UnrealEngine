@@ -207,6 +207,8 @@ void InjectMainPS(
 	out float4 OutColor1 : SV_Target1
 	)
 {
+	ResolvedView = ResolveView();
+
 	OutColor0 = 0;
 	OutColor1 = 0;
 
