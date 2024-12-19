@@ -2036,7 +2036,7 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 		// than the new FirstLODAvailable. This is an artifact of our LOD management system setting MinLOD.
 		if (!OperationData->MeshChangedPerInstanceComponent[InstanceComponentIndex] && bHadSkeletalMesh) 
 		{
-			int32 MinLOD = OperationData->GetMinLOD()[ComponentName];
+			const int32 MinLOD = OperationData->GetMinLOD()[ComponentName];
 			for (int32 LODIndex = OperationData->FirstLODAvailable[ComponentName]; LODIndex < MinLOD; ++LODIndex)
 			{
 				TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderData = (*SkeletalMeshPtr)->GetResourceForRendering()->LODRenderData;
@@ -3585,10 +3585,6 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 		SkeletalMesh->SetSupportRayTracing(false);
 	}
 	
-	// Set Min LOD
-	SkeletalMesh->SetMinLod(FMath::Max(CustomizableObject.LODSettings.MinLOD.GetDefault(), static_cast<int32>(OperationData->FirstLODAvailable[ComponentName])));
-	SkeletalMesh->SetQualityLevelMinLod(CustomizableObject.LODSettings.MinQualityLevelLOD);
-
 	SkeletalMesh->SetHasVertexColors(false);
 
 	// Set the default Physics Assets
@@ -3717,6 +3713,10 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 		RefSkeletalMeshData.SkeletalMeshLODSettings->SetLODSettingsToMesh(SkeletalMesh);
 #endif
 	}
+
+	// Set Min LOD (Override the Reference Skeletal Mesh LOD Settings)
+	SkeletalMesh->SetMinLod(FMath::Max(CustomizableObject.LODSettings.MinLOD.GetDefault(), static_cast<int32>(OperationData->FirstLODAvailable[ComponentName])));
+	SkeletalMesh->SetQualityLevelMinLod(CustomizableObject.LODSettings.MinQualityLevelLOD);
 
 	// Set up unreal's default material, will be replaced when building materials
 	{

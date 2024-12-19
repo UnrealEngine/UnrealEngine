@@ -157,6 +157,8 @@ static void CVarMutableSinkFunction()
 	{
 		UCustomizableObjectSystemPrivate* PrivateSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 
+		// Store the quality level set in the scalability settings so we can later determine what the MinLOD should be used by mutable.
+		// Does not seem to be triggered when changing the visibility quality directly.
 		static const IConsoleVariable* CVarSkeletalMeshMinLodQualityLevelCVarName = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMesh.MinLodQualityLevel"));
 		PrivateSystem->SkeletalMeshMinLodQualityLevel = CVarSkeletalMeshMinLodQualityLevelCVarName ? CVarSkeletalMeshMinLodQualityLevelCVarName->GetInt() : INDEX_NONE;
 	}
@@ -1771,7 +1773,7 @@ namespace impl
 			else
 			{
 				FirstResidentLOD = FirstLODAvailable;
-				RequestedLOD = FMath::Min(RequestedLOD, static_cast<uint8>(FirstLODAvailable - 1));
+				RequestedLOD = FMath::Min(RequestedLOD, static_cast<uint8>(NumLODsAvailable - 1));
 			}
 		}
 		
