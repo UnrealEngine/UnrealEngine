@@ -101,12 +101,14 @@ private:
             TSRef<Node> Qualifier = GenerateForQualifier(Definition._Qualifier);
             Name->AppendChild(Qualifier);
         }
-        else if (_QualifyAll)
+        else
         {
             const CLogicalScope& EnclosingScope = Definition._EnclosingScope.GetLogicalScope();
+            SQualifier Qualifier = EnclosingScope.AsQualifier();
+            if (Qualifier._Type == SQualifier::EType::NominalType && Qualifier._Definition->Definition() && Qualifier._Definition->Definition()->AsNameStringView() == "SpatialMath")
             {
-                TSRef<Node> Qualifier = GenerateForQualifier(EnclosingScope.AsQualifier());
-                Name->AppendChild(Qualifier);
+                TSRef<Node> NodeQualifier = GenerateForQualifier(Qualifier);
+                Name->AppendChild(NodeQualifier);
             }
         }
     }
@@ -215,7 +217,7 @@ private:
         }
 
         TGuardValue<const CModule*> CurrentModuleGuard(_CurrentModule, &Module);
-        TGuardValue<bool> QualifyAllGuard(_QualifyAll, _Package._VersePath == "/UnrealEngine.com/Temporary" && _CurrentModule->AsNameStringView() == "SpatialMath");
+        TGuardValue<bool> QualifyAllGuard(_QualifyAll, _Package._VersePath == "/Verse.org" && _CurrentModule->AsNameStringView() == "SpatialMath");
 
         TSRef<Clause> InnerClause = TSRef<Clause>::New(NullWhence(), Clause::EForm::HasSemicolonOrNewline);
 
@@ -1112,6 +1114,15 @@ private:
             if (Class.GetParentScope()->GetKind() != CScope::EKind::Function)
             {
                 TSRef<Identifier> Name = TSRef<Identifier>::New(GetDependencyName(*Class.Definition()), NullWhence());
+
+                if (const CModule* Module = Class.GetModule())
+                {
+                    if (Module->AsNameStringView() == "SpatialMath")
+                    {
+                        bQualify = true;
+                    }
+                }
+
                 if (bQualify || _QualifyAll)
                 {
                     if (const CModule* Module = Class.GetModule())
