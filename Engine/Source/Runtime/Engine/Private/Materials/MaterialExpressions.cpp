@@ -14096,7 +14096,7 @@ void UMaterialExpressionPinBase::PreEditChange(FProperty* PropertyAboutToChange)
 
 void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.MemberProperty && GraphNode && SubgraphExpression->GraphNode)
+	if (PropertyChangedEvent.MemberProperty && GraphNode && SubgraphExpression && SubgraphExpression->GraphNode)
 	{
 		Modify();
 		Material->Modify();
