@@ -230,7 +230,7 @@ namespace Metasound
 			}
 
 			// Set any remaining inputs to their default values.
-			for (const MetasoundVertexDataPrivate::FInputBinding& Binding : InputData)
+			for (const VertexDataPrivate::FInputBinding& Binding : InputData)
 			{
 				// Only create data reference if something does not already exist. 
 				if (!Binding.IsBound())
@@ -357,7 +357,7 @@ namespace Metasound
 
 			Frontend::IDataTypeRegistry& DataTypeRegistry = Frontend::IDataTypeRegistry::Get();
 
-			for (MetasoundVertexDataPrivate::FInputBinding& Binding : InOutInterface)
+			for (VertexDataPrivate::FInputBinding& Binding : InOutInterface)
 			{
 				if (const FAnyDataReference* Ref = Binding.GetDataReference())
 				{
@@ -394,7 +394,7 @@ namespace Metasound
 			// can be assigned appropriately
 			const IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
 
-			for (const MetasoundVertexDataPrivate::FInputBinding& Binding : InputData)
+			for (const VertexDataPrivate::FInputBinding& Binding : InputData)
 			{
 				// Only assign inputs that are writable. 
 				if (EDataReferenceAccessType::Write == Binding.GetAccessType())

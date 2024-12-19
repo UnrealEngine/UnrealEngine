@@ -11,6 +11,7 @@
 #include "MetasoundLog.h"
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundVertex.h"
+#include "Traits/ElementType.h"
 
 #include <type_traits>
 
@@ -20,7 +21,7 @@
 
 namespace Metasound
 {
-	namespace MetasoundVertexDataPrivate
+	namespace VertexDataPrivate
 	{
 		// Tests to see that the access type of the data reference is compatible 
 		// with the access type of the vertex.
@@ -55,8 +56,86 @@ namespace Metasound
 		{
 			static constexpr EVertexAccessType VertexAccess = EVertexAccessType::Value;
 		};
-		
 
+		/** TGetReferencDataTypeT is a template trait which determines the underlying
+		 * type stored in a data reference
+		 */
+		template<typename ...>
+		struct TGetReferenceDataTypeT
+		{
+			static_assert("Invalid template parameter. This must be instantiated with a TDataReadReference<>, TDataWriteReference or TDataValueReference");
+		};
+
+		template<typename DataType>
+		struct TGetReferenceDataTypeT<TDataReadReference<DataType>>
+		{
+			using Type = DataType;
+		};
+
+		template<typename DataType>
+		struct TGetReferenceDataTypeT<TDataWriteReference<DataType>>
+		{
+			using Type = DataType;
+		};
+
+		template<typename DataType>
+		struct TGetReferenceDataTypeT<TDataValueReference<DataType>>
+		{
+			using Type = DataType;
+		};
+		
+		/** TGetReferencDataType is the underlying type stored in a data reference */
+		template<typename T>
+		using TGetReferenceDataType = typename TGetReferenceDataTypeT<T>::Type;
+
+		/** TFactoryFacace is a factory for data types which uses the class template
+		 * type to determine which flavor of DataReference to create. 
+		 */
+		template<typename Type>
+		struct TFactoryFacade
+		{
+			static Type CreateWithLiteral(const FOperatorSettings& InSettings, const FLiteral& InLiteral)
+			{
+				return TDataTypeLiteralFactory<Type>::CreateExplicitArgs(InSettings, InLiteral);
+			}
+
+			template<typename ... ArgTypes>
+			static Type CreateWithArgs(ArgTypes&&... Args)
+			{
+				return Type(Forward<ArgTypes>(Args)...);
+			}
+		};
+
+		template<typename DataType>
+		struct TFactoryFacade<TDataReadReference<DataType>>
+		{
+			static TDataReadReference<DataType> CreateWithLiteral(const FOperatorSettings& InSettings, const FLiteral& InLiteral)
+			{
+				return TDataReadReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, InLiteral);
+			}
+
+			template<typename ... ArgTypes>
+			static TDataReadReference<DataType> CreateWithArgs(ArgTypes&&... Args)
+			{
+				return TDataReadReference<DataType>::CreateNew(Forward<ArgTypes>(Args)...);
+			}
+		};
+
+		template<typename DataType>
+		struct TFactoryFacade<TDataWriteReference<DataType>>
+		{
+			static TDataWriteReference<DataType> CreateWithLiteral(const FOperatorSettings& InSettings, const FLiteral& InLiteral)
+			{
+				return TDataWriteReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, InLiteral);
+			}
+
+			template<typename ... ArgTypes>
+			static TDataWriteReference<DataType> CreateWithArgs(ArgTypes&&... Args)
+			{
+				return TDataWriteReference<DataType>::CreateNew(Forward<ArgTypes>(Args)...);
+			}
+		};
+		
 		// An input binding which connects an FInputVertex to a IDataReference
 		class METASOUNDGRAPHCORE_API FInputBinding
 		{
@@ -66,29 +145,16 @@ namespace Metasound
 			FInputBinding(const FInputDataVertex& InVertex);
 			FInputBinding(const FVertexName& InVertexName, FAnyDataReference&& InReference);
 
-			template<typename DataType>
-			void BindRead(TDataReadReference<DataType>& InOutDataReference)
+			template<typename DataReferenceType>
+			void BindRead(DataReferenceType& InOutDataReference)
 			{
 				if (Data.IsSet())
 				{
-					InOutDataReference = Data->GetDataReadReference<DataType>();
+					InOutDataReference = Data->GetAs<DataReferenceType>();
 				}
 				else
 				{
-					Set(InOutDataReference);
-				}
-			}
-
-			template<typename DataType>
-			void BindRead(TDataWriteReference<DataType>& InOutDataReference)
-			{
-				if (Data.IsSet())
-				{
-					InOutDataReference = Data->GetDataWriteReference<DataType>();
-				}
-				else
-				{
-					Set(TDataReadReference<DataType>(InOutDataReference));
+					Set(TDataReadReference<TGetReferenceDataType<DataReferenceType>>(InOutDataReference));
 				}
 			}
 
@@ -130,106 +196,47 @@ namespace Metasound
 
 			FDataReferenceID GetDataReferenceID() const;
 
-			// Get data read reference assuming data is bound and read or write accessible.
-			template<typename DataType>
-			TDataReadReference<DataType> GetDataReadReference() const
+			// Get the bound data reference. This assumes the data reference exists
+			// and is convertible to the AsType.
+			template<typename AsType>
+			AsType GetDataReferenceAs() const
 			{
 				check(Data.IsSet());
-				return Data->GetDataReadReference<DataType>();
+				return Data->GetAs<AsType>();
 			}
 
-			// Get the bound data read reference if it exists. Otherwise create and 
-			// return a data read reference by constructing one using the Vertex's 
+			// Get the bound data reference if it exists. Otherwise create and 
+			// return a data reference by constructing one using the Vertex's 
 			// default literal.
-			template< typename DataType > 
-			TDataReadReference<DataType> GetOrCreateDefaultDataReadReference(const FOperatorSettings& InSettings) const
+			template<typename AsType>
+			AsType GetOrCreateDefaultAs(const FOperatorSettings& InSettings) const
 			{
 				if (Data.IsSet())
 				{
-					return Data->GetDataReadReference<DataType>();
+					return GetDataReferenceAs<AsType>();
 				}
 				else
 				{
-					return TDataReadReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, Vertex.GetDefaultLiteral());
+					return TFactoryFacade<AsType>::CreateWithLiteral(InSettings, Vertex.GetDefaultLiteral());
 				}
 			}
 
-			// Get the bound data read reference if it exists. Otherwise create and 
-			// return a data read reference by constructing one the supplied constructor 
+			// Get the bound data reference if it exists. Otherwise create and 
+			// return a data reference by constructing one the supplied constructor 
 			// arguments.
-			template<typename DataType, typename ... ConstructorArgTypes>
-			TDataReadReference<DataType> GetOrConstructDataReadReference(ConstructorArgTypes&&... ConstructorArgs) const
+			template<typename AsType, typename ... ArgTypes>
+			AsType GetOrConstructAs(ArgTypes&&... Args) const
 			{
 				if (Data.IsSet())
 				{
-					return Data->GetDataReadReference<DataType>();
+					return GetDataReferenceAs<AsType>();
 				}
-
-				return TDataReadReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
-			}
-
-			// Get data write reference assuming data is bound and write accessible.
-			template<typename DataType> 
-			TDataWriteReference<DataType> GetDataWriteReference() const
-			{
-				check(Data.IsSet());
-				return Data->GetDataWriteReference<DataType>();
-			}
-
-			// Get the bound data write reference if it exists. Otherwise create and 
-			// return a data write reference by constructing one using the Vertex's 
-			// default literal.
-			template< typename DataType > 
-			TDataWriteReference<DataType> GetOrCreateDefaultDataWriteReference(const FOperatorSettings& InSettings) const
-			{
-				if (Data.IsSet())
+				else
 				{
-					return Data->GetDataWriteReference<DataType>();
+					return TFactoryFacade<AsType>::CreateWithArgs(Forward<ArgTypes>(Args)...);
 				}
-				return TDataWriteReferenceLiteralFactory<DataType>::CreateExplicitArgs(InSettings, Vertex.GetDefaultLiteral());
 			}
 
-			// Get the bound data write reference if it exists. Otherwise create and 
-			// return a data write reference by constructing one the supplied constructor 
-			// arguments.
-			template<typename DataType, typename ... ConstructorArgTypes>
-			TDataWriteReference<DataType> GetOrConstructDataWriteReference(ConstructorArgTypes&&... ConstructorArgs) const
-			{
-				if (Data.IsSet())
-				{
-					return Data->GetDataWriteReference<DataType>();
-				}
-				return TDataWriteReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
-			}
-
-			// Gets the value of the bound data reference if it exists. Returns
-			// nullptr if not bound.
-			template<typename DataType>
-			const DataType* GetValue() const
-			{
-				if (Data.IsSet())
-				{
-					return Data->GetValue<DataType>();
-				}
-				return nullptr;
-			}
-
-
-			// Gets the value of the bound data reference if it exists. Otherwise
-			// create and return a value by constructing one using the Vertex's 
-			// default literal.
-			template<typename DataType>
-			DataType GetOrCreateDefaultValue(const FOperatorSettings& InSettings) const
-			{
-				if (Data.IsSet())
-				{
-					if (const DataType* Value = Data->GetValue<DataType>())
-					{
-						return *Value;
-					}
-				}
-				return TDataTypeLiteralFactory<DataType>::CreateExplicitArgs(InSettings, Vertex.GetDefaultLiteral());
-			}
 
 			// Set the value with a constant value reference.
 			template<typename DataType>
@@ -247,18 +254,6 @@ namespace Metasound
 		};
 
 
-		// Factory for creating a new FInputBinding from a IDataReference derived class and a vertex name.
-		struct FInputBindingFactory
-		{
-			template<typename DataReferenceType>
-			static FInputBinding CreateBinding(const FVertexName& InVertexName, const DataReferenceType& InRef)
-			{
-				FInputDataVertex Vertex(InVertexName, InRef.GetDataTypeName(), FDataVertexMetadata{}, TGetVertexAccess<DataReferenceType>::VertexAccess);
-				return FInputBinding(Vertex);
-			}
-		};
-
-
 		// Binds an IDataReference to a FOutputDataVertex
 		class METASOUNDGRAPHCORE_API FOutputBinding
 		{
@@ -273,22 +268,10 @@ namespace Metasound
 				Set(InOutDataReference);
 			}
 
-			template<typename DataType>
-			void BindRead(TDataReadReference<DataType>& InOutDataReference)
+			template<typename DataReferenceType>
+			void BindRead(DataReferenceType& InOutDataReference)
 			{
-				Set(InOutDataReference);
-			}
-
-			template<typename DataType>
-			void BindRead(TDataValueReference<DataType>& InOutDataReference)
-			{
-				Set(TDataReadReference<DataType>(InOutDataReference));
-			}
-
-			template<typename DataType>
-			void BindRead(TDataWriteReference<DataType>& InOutDataReference)
-			{
-				Set(TDataReadReference<DataType>(InOutDataReference));
+				Set(TDataReadReference<TGetReferenceDataType<DataReferenceType>>(InOutDataReference));
 			}
 
 			template<typename DataType>
@@ -323,59 +306,29 @@ namespace Metasound
 
 			FDataReferenceID GetDataReferenceID() const;
 
-			// Get data read reference assuming data is bound and read or write accessible.
-			template<typename DataType>
-			TDataReadReference<DataType> GetDataReadReference() const
+			// Get the bound data reference. This assumes the data reference exists
+			// and is convertible to the AsType.
+			template<typename AsType>
+			AsType GetDataReferenceAs() const
 			{
 				check(Data.IsSet());
-				return Data->GetDataReadReference<DataType>();
+				return Data->GetAs<AsType>();
 			}
 
-			// Get the bound data read reference if it exists. Otherwise create and 
-			// return a data read reference by constructing one the supplied constructor 
+			// Get the bound data reference if it exists. Otherwise create and 
+			// return a data reference by constructing one the supplied constructor 
 			// arguments.
-			template<typename DataType, typename ... ConstructorArgTypes>
-			TDataReadReference<DataType> GetOrConstructDataReadReference(ConstructorArgTypes&&... ConstructorArgs) const
+			template<typename AsType, typename ... ArgTypes>
+			AsType GetOrConstructAs(ArgTypes&&... Args) const
 			{
 				if (Data.IsSet())
 				{
-					return Data->GetDataReadReference<DataType>();
+					return GetDataReferenceAs<AsType>();
 				}
-
-				return TDataReadReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
-			}
-
-			// Get data write reference assuming data is bound and write accessible.
-			template<typename DataType> 
-			TDataWriteReference<DataType> GetDataWriteReference() const
-			{
-				check(Data.IsSet());
-				return Data->GetDataWriteReference<DataType>();
-			}
-
-			// Get the bound data write reference if it exists. Otherwise create and 
-			// return a data write reference by constructing one the supplied constructor 
-			// arguments.
-			template<typename DataType, typename ... ConstructorArgTypes>
-			TDataWriteReference<DataType> GetOrConstructDataWriteReference(ConstructorArgTypes&&... ConstructorArgs) const
-			{
-				if (Data.IsSet())
+				else
 				{
-					return Data->GetDataWriteReference<DataType>();
+					return TFactoryFacade<AsType>::CreateWithArgs(Forward<ArgTypes>(Args)...);
 				}
-				return TDataWriteReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
-			}
-
-			// Gets the value of the bound data reference if it exists. Returns
-			// nullptr if not bound.
-			template<typename DataType>
-			const DataType* GetValue() const
-			{
-				if (Data.IsSet())
-				{
-					return Data->GetValue<DataType>();
-				}
-				return nullptr;
 			}
 
 			// Set the value with a constant value reference.
@@ -392,13 +345,41 @@ namespace Metasound
 			TOptional<FAnyDataReference> Data;
 		};
 
-		// Factory for creating FOutputBinding from an IDataReference derived object.
-		struct FOutputBindingFactory
+
+		// Functor for creating a new FInputBinding from a IDataReference derived class and a vertex name.
+		template<typename DataReferenceType>
+		struct TCreateInputBinding
 		{
-			template<typename DataReferenceType>
-			static FOutputBinding CreateBinding(const FVertexName& InVertexName, const DataReferenceType& InRef)
+			const FVertexName& VertexName;
+			DataReferenceType& Ref;
+
+			TCreateInputBinding(const FVertexName& InVertexName, DataReferenceType& InRef)
+			: VertexName(InVertexName)
+			, Ref(InRef)
+			{}
+
+			FInputBinding operator()() const
 			{
-				FOutputDataVertex Vertex(InVertexName, InRef.GetDataTypeName(), FDataVertexMetadata{}, TGetVertexAccess<DataReferenceType>::VertexAccess);
+				FInputDataVertex Vertex(VertexName, Ref.GetDataTypeName(), FDataVertexMetadata{}, TGetVertexAccess<std::decay_t<DataReferenceType>>::VertexAccess);
+				return FInputBinding(Vertex);
+			}
+		};
+
+		// Functor for creating a new FOutputBinding from a IDataReference derived class and a vertex name.
+		template<typename DataReferenceType>
+		struct TCreateOutputBinding
+		{
+			const FVertexName& VertexName;
+			DataReferenceType& Ref;
+
+			TCreateOutputBinding(const FVertexName& InVertexName, DataReferenceType& InRef)
+			: VertexName(InVertexName)
+			, Ref(InRef)
+			{}
+
+			FOutputBinding operator()() const
+			{
+				FOutputDataVertex Vertex(VertexName, Ref.GetDataTypeName(), FDataVertexMetadata{}, TGetVertexAccess<std::decay_t<DataReferenceType>>::VertexAccess);
 				return FOutputBinding(Vertex);
 			}
 		};
@@ -477,7 +458,7 @@ namespace Metasound
 	/** An input vertex interface with optionally bound data references. */
 	class METASOUNDGRAPHCORE_API FInputVertexInterfaceData
 	{
-		using FInputBinding = MetasoundVertexDataPrivate::FInputBinding;
+		using FInputBinding = VertexDataPrivate::FInputBinding;
 
 	public:
 
@@ -528,28 +509,20 @@ namespace Metasound
 		template<typename DataType>
 		void BindReadVertex(const FVertexName& InVertexName, TDataReadReference<DataType>& InOutDataReference)
 		{
-			auto CreateBinding = [&]()
-			{
-				return MetasoundVertexDataPrivate::FInputBindingFactory::CreateBinding(InVertexName, InOutDataReference);
-			};
-
+			using namespace VertexDataPrivate;
 			auto BindData = [&](FInputBinding& Binding) { Binding.BindRead(InOutDataReference); };
 			
-			Apply(InVertexName, CreateBinding, BindData);
+			Apply(InVertexName, TCreateInputBinding(InVertexName, InOutDataReference), BindData);
 		}
 		
 		/** Bind a read vertex from a write reference. */
 		template<typename DataType>
 		void BindReadVertex(const FVertexName& InVertexName, TDataWriteReference<DataType>& InOutDataReference)
 		{
-			auto CreateBinding = [&]()
-			{
-				return MetasoundVertexDataPrivate::FInputBindingFactory::CreateBinding(InVertexName, InOutDataReference);
-			};
-
-			auto BindData = [&](FInputBinding& Binding) { Binding.BindRead(InOutDataReference); };
+			using namespace VertexDataPrivate;
 			
-			Apply(InVertexName, CreateBinding, BindData);
+			auto BindData = [&](FInputBinding& Binding) { Binding.BindRead(InOutDataReference); };
+			Apply(InVertexName, TCreateInputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
 		/** Bind a write vertex from a write reference. Slated for deprecation. */
@@ -563,20 +536,78 @@ namespace Metasound
 		template<typename DataType>
 		void BindWriteVertex(const FVertexName& InVertexName, TDataWriteReference<DataType>& InOutDataReference)
 		{
-			auto CreateBinding = [&]()
-			{
-				return MetasoundVertexDataPrivate::FInputBindingFactory::CreateBinding(InVertexName, InOutDataReference);
-			};
-
+			using namespace VertexDataPrivate;
 			auto BindData = [&](FInputBinding& Binding) { Binding.BindWrite(InOutDataReference); };
-			
-			Apply(InVertexName, CreateBinding, BindData);
+			Apply(InVertexName, TCreateInputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
 		/** Bind a vertex with a any data reference. Slated for deprecation. */
 		void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
 		/** Bind a vertex with a any data reference. */
 		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
+
+		/** Return the number of instances of a particular sub interface. */
+		uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
+
+		/** Bind the vertices of a sub interface vertex. 
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void BindSubInterfaceVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
+		{
+			auto BindData = [&InOutDataReferences](uint32 Index, FInputBinding& Binding)
+			{
+				Binding.Bind(InOutDataReferences[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InOutDataReferences.Num(), BindData);
+		}
+
+		/** Bind the vertices of a sub interface vertex as write references
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void BindSubInterfaceWriteVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
+		{
+			auto BindData = [&InOutDataReferences](uint32 Index, FInputBinding& Binding)
+			{
+				Binding.BindWrite(InOutDataReferences[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InOutDataReferences.Num(), BindData);
+		}
+
+		/** Bind the vertices of a sub interface vertex as read references
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void BindSubInterfaceReadVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
+		{
+			auto BindData = [&InOutDataReferences](uint32 Index, FInputBinding& Binding)
+			{
+				Binding.BindRead(InOutDataReferences[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InOutDataReferences.Num(), BindData);
+		}
+
+		/** Bind the vertices of a sub interface vertex as value references
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void SetSubInterfaceValues(const FName& InSubInterfaceName, const FName& InVertexName, const RangeType& InValues)
+		{
+			auto BindData = [&InValues](uint32 Index, FInputBinding& Binding)
+			{
+				Binding.SetValue<TElementType_T<RangeType>>(InValues[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InValues.Num(), BindData);
+		}
 
 		/** Bind vertex data using other vertex data. Slated for deprecation. */
 		void Bind(const FInputVertexInterfaceData& InOutInputVertexData);
@@ -644,7 +675,11 @@ namespace Metasound
 		const DataType* GetValue(const FVertexName& InVertexName) const
 		{
 			const FInputBinding* Binding = FindChecked(InVertexName);
-			return Binding->GetValue<DataType>();
+			if (Binding->IsBound())
+			{
+				return Binding->GetDataReferenceAs<const DataType*>();
+			}
+			return nullptr;
 		}
 
 		/**  Gets the value of the bound data reference if it exists. Otherwise
@@ -654,7 +689,7 @@ namespace Metasound
 		DataType GetOrCreateDefaultValue(const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
 		{
 			const FInputBinding* Binding = FindChecked(InVertexName);
-			return Binding->GetOrCreateDefaultValue<DataType>(InSettings);
+			return Binding->GetOrCreateDefaultAs<DataType>(InSettings);
 		}
 
 		/** Get data read reference assuming data is bound and read or write accessible. */
@@ -662,7 +697,7 @@ namespace Metasound
 		TDataReadReference<DataType> GetDataReadReference(const FVertexName& InVertexName) const
 		{
 			const FInputBinding* Binding = FindChecked(InVertexName);
-			return Binding->GetDataReadReference<DataType>();
+			return Binding->GetDataReferenceAs<TDataReadReference<DataType>>();
 		}
 
 		/** Get the bound data read reference if it exists. Otherwise create and 
@@ -674,7 +709,7 @@ namespace Metasound
 		{
 			if (const FInputBinding* Binding = Find(InVertexName))
 			{
-				return Binding->GetOrCreateDefaultDataReadReference<DataType>(InSettings);
+				return Binding->GetOrCreateDefaultAs<TDataReadReference<DataType>>(InSettings);
 			}
 			else
 			{
@@ -693,7 +728,7 @@ namespace Metasound
 		{
 			if (const FInputBinding* Binding = Find(InVertexName))
 			{
-				return Binding->GetOrConstructDataReadReference<DataType>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
+				return Binding->GetOrConstructAs<TDataReadReference<DataType>>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
 			}
 			else
 			{
@@ -709,7 +744,7 @@ namespace Metasound
 		TDataWriteReference<DataType> GetDataWriteReference(const FVertexName& InVertexName) const
 		{
 			const FInputBinding* Binding = FindChecked(InVertexName);
-			return Binding->GetDataWriteReference<DataType>();
+			return Binding->GetDataReferenceAs<TDataWriteReference<DataType>>();
 		}
 
 		/** Get the bound data write reference if it exists. Otherwise create and 
@@ -721,7 +756,7 @@ namespace Metasound
 		{
 			if (const FInputBinding* Binding = Find(InVertexName))
 			{
-				return Binding->GetOrCreateDefaultDataWriteReference<DataType>(InSettings);
+				return Binding->GetOrCreateDefaultAs<TDataWriteReference<DataType>>(InSettings);
 			}
 			else
 			{
@@ -740,7 +775,7 @@ namespace Metasound
 		{
 			if (const FInputBinding* Binding = Find(InVertexName))
 			{
-				return Binding->GetOrConstructDataWriteReference<DataType>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
+				return Binding->GetOrConstructAs<TDataWriteReference<DataType>>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
 			}
 			else
 			{
@@ -749,12 +784,75 @@ namespace Metasound
 
 			return TDataWriteReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
 		}
+
+		/** Get or create an array of data references for all instances of a sub interface vertex.
+		 * @param InSubInterfaceName - Name of the sub interface
+		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
+		 * @param InSettings         - Operator settings to use if creating a data reference.
+		 */
+		template<typename DataReferenceType>
+		TArray<DataReferenceType> GetOrCreateDefaultSubInterfaceAs(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
+		{
+			TArray<DataReferenceType> References;
+			auto GetOrCreateDefault = [&References, &InSettings](uint32 InIndex, const FInputBinding& InBinding)
+			{
+				check(References.Num() == InIndex); // This check will be false if the references array 
+													// is not being built in the correct order. 
+				References.Add(InBinding.GetOrCreateDefaultAs<DataReferenceType>(InSettings));
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, INDEX_NONE, GetOrCreateDefault);
+			return References;
+		}
+
+		/** Get or create an array of data read references for all instances of a sub interface vertex.
+		 * @param InSubInterfaceName - Name of the sub interface
+		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
+		 * @param InSettings         - Operator settings to use if creating a data reference.
+		 */
+		template<typename DataType>
+		TArray<TDataReadReference<DataType>> GetOrCreateDefaultSubInterfaceDataReadReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
+		{
+			return GetOrCreateDefaultSubInterfaceAs<TDataReadReference<DataType>>(InSubInterfaceName, InVertexName, InSettings);
+		}
+
+		/** Get or create an array of data write references for all instances of a sub interface vertex.
+		 * @param InSubInterfaceName - Name of the sub interface
+		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
+		 * @param InSettings         - Operator settings to use if creating a data reference.
+		 */
+		template<typename DataType>
+		TArray<TDataWriteReference<DataType>> GetOrCreateDefaultSubInterfaceDataWriteReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
+		{
+			return GetOrCreateDefaultSubInterfaceAs<TDataWriteReference<DataType>>(InSubInterfaceName, InVertexName, InSettings);
+		}
+
+		/** Get or create an array of values for all instances of a sub interface vertex.
+		 * @param InSubInterfaceName - Name of the sub interface
+		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
+		 * @param InSettings         - Operator settings to use if creating a data reference.
+		 */
+		template<typename DataType>
+		TArray<DataType> GetOrCreateDefaultSubInterfaceValues(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
+		{
+			return GetOrCreateDefaultSubInterfaceAs<DataType>(InSubInterfaceName, InVertexName, InSettings);
+		}
+
+		/** Find data references bound to the sub interface vertices. If there is
+		 * no bound data for a sub interface instance, the array element will be
+		 * a nullptr. 
+		 *
+		 * @param InSubInterfaceName - Name of the sub interface
+		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
+		 */
+		TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
 	
 	private:
 		friend METASOUNDGRAPHCORE_API void GetVertexInterfaceDataState(const FInputVertexInterfaceData& InVertexInterface, TArray<FVertexDataState>& OutState);
 		friend METASOUNDGRAPHCORE_API void CompareVertexInterfaceDataToPriorState(const FInputVertexInterfaceData& InCurrentInterface, const TArray<FVertexDataState>& InPriorState, TSortedVertexNameMap<FAnyDataReference>& OutUpdates);
 
 		void Apply(const FVertexName& InVertexName, TFunctionRef<FInputBinding ()> InCreateFunc, TFunctionRef<void (FInputBinding&)> InApplyFunc);
+		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FInputBinding&)> InApplyFunc);
+		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FInputBinding&)> InApplyFunc) const;
 
 		FInputBinding* Find(const FVertexName& InVertexName);
 		const FInputBinding* Find(const FVertexName& InVertexName) const;
@@ -762,15 +860,18 @@ namespace Metasound
 		FInputBinding* FindChecked(const FVertexName& InVertexName);
 		const FInputBinding* FindChecked(const FVertexName& InVertexName) const;
 
+		const VertexPrivate::FSubInterfaceLayout* FindSubInterface(const FName& InSubInterfaceName) const;
+		
 		bool bIsVertexInterfaceFrozen = false;
 		TArray<FInputBinding> Bindings;
+		TArray<VertexPrivate::FSubInterfaceLayout> SubInterfaces;
 	};
 
 
 	/** An output vertex interface with optionally bound data references. */
 	class METASOUNDGRAPHCORE_API FOutputVertexInterfaceData
 	{
-		using FOutputBinding = MetasoundVertexDataPrivate::FOutputBinding;
+		using FOutputBinding = VertexDataPrivate::FOutputBinding;
 
 	public:
 
@@ -806,14 +907,9 @@ namespace Metasound
 		template<typename DataType>
 		void BindValueVertex(const FVertexName& InVertexName, const TDataValueReference<DataType>& InOutDataReference)
 		{
-			auto CreateBinding = [&]()
-			{
-				return MetasoundVertexDataPrivate::FOutputBindingFactory::CreateBinding(InVertexName, InOutDataReference);
-			};
-
+			using namespace VertexDataPrivate;
 			auto BindData = [&](FOutputBinding& Binding) { Binding.BindValue(InOutDataReference); };
-
-			Apply(InVertexName, CreateBinding, BindData);
+			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
 		/** Bind a read vertex from a value reference. */
@@ -834,14 +930,9 @@ namespace Metasound
 		template<typename DataType>
 		void BindReadVertex(const FVertexName& InVertexName, TDataReadReference<DataType>& InOutDataReference)
 		{
-			auto CreateBinding = [&]()
-			{
-				return MetasoundVertexDataPrivate::FOutputBindingFactory::CreateBinding(InVertexName, InOutDataReference);
-			};
-
+			using namespace VertexDataPrivate;
 			auto BindData = [&](FOutputBinding& Binding) { Binding.BindRead(InOutDataReference); };
-
-			Apply(InVertexName, CreateBinding, BindData);
+			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
 		/** Bind a read vertex from a write reference. Slated for deprecation. */
@@ -855,14 +946,9 @@ namespace Metasound
 		template<typename DataType>
 		void BindReadVertex(const FVertexName& InVertexName, TDataWriteReference<DataType>& InOutDataReference)
 		{
-			auto CreateBinding = [&]()
-			{
-				return MetasoundVertexDataPrivate::FOutputBindingFactory::CreateBinding(InVertexName, InOutDataReference);
-			};
-
+			using namespace VertexDataPrivate;
 			auto BindData = [&](FOutputBinding& Binding) { Binding.BindRead(InOutDataReference); };
-
-			Apply(InVertexName, CreateBinding, BindData);
+			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
 		/** Bind a write vertex from a write reference. Slated for deprecation. */
@@ -876,20 +962,86 @@ namespace Metasound
 		template<typename DataType>
 		void BindWriteVertex(const FVertexName& InVertexName, TDataWriteReference<DataType>& InOutDataReference)
 		{
-			auto CreateBinding = [&]()
-			{
-				return MetasoundVertexDataPrivate::FOutputBindingFactory::CreateBinding(InVertexName, InOutDataReference);
-			};
-
+			using namespace VertexDataPrivate;
 			auto BindData = [&](FOutputBinding& Binding) { Binding.BindWrite(InOutDataReference); };
-
-			Apply(InVertexName, CreateBinding, BindData);
+			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
 		/** Bind a vertex with a any data reference. Slated for deprecation. */
 		void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
 		/** Bind a vertex with a any data reference. */
 		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
+
+		/** Return the number of instances of a particular sub interface. */
+		uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
+
+		/** Bind the vertices of a sub interface vertex. 
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void BindSubInterfaceVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
+		{
+			using namespace VertexDataPrivate;
+
+			auto BindData = [&InOutDataReferences](uint32 Index, FOutputBinding& Binding)
+			{
+				Binding.Bind(InOutDataReferences[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InOutDataReferences.Num(), BindData);
+		}
+
+		/** Bind the vertices of a sub interface vertex as write references
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void BindSubInterfaceWriteVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
+		{
+			using namespace VertexDataPrivate;
+
+			auto BindData = [&InOutDataReferences](uint32 Index, FOutputBinding& Binding)
+			{
+				Binding.BindWrite(InOutDataReferences[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InOutDataReferences.Num(), BindData);
+		}
+
+		/** Bind the vertices of a sub interface vertex as read references
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void BindSubInterfaceReadVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
+		{
+			using namespace VertexDataPrivate;
+
+			auto BindData = [&InOutDataReferences](uint32 Index, FOutputBinding& Binding)
+			{
+				Binding.BindRead(InOutDataReferences[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InOutDataReferences.Num(), BindData);
+		}
+
+		/** Bind the vertices of a sub interface vertex as value references
+		 * @param InSubInterfaceName  - Name of sub interface.
+		 * @param InVertexName        - Name of prototype vertex on sub interface.
+		 * @param InOutDataReferences - An indexable sequence container of data references. 
+		 */
+		template<typename RangeType>
+		void SetSubInterfaceValues(const FName& InSubInterfaceName, const FName& InVertexName, const RangeType& InValues)
+		{
+			using namespace VertexDataPrivate;
+
+			auto BindData = [&InValues](uint32 Index, FOutputBinding& Binding)
+			{
+				Binding.SetValue<TElementType_T<RangeType>>(InValues[Index]);
+			};
+			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InValues.Num(), BindData);
+		}
 
 		/** Bind vertex data using other vertex data. Slated for deprecation. */
 		void Bind(const FOutputVertexInterfaceData& InOutOutputVertexData);
@@ -957,7 +1109,14 @@ namespace Metasound
 		const DataType* GetValue(const FVertexName& InVertexName) const
 		{
 			const FOutputBinding* Binding = FindChecked(InVertexName);
-			return Binding->GetValue<DataType>();
+			if (Binding->IsBound())
+			{
+				return Binding->GetDataReferenceAs<const DataType*>();
+			}
+			else
+			{
+				return nullptr;
+			}
 		}
 
 
@@ -966,7 +1125,7 @@ namespace Metasound
 		TDataReadReference<DataType> GetDataReadReference(const FVertexName& InVertexName) const
 		{
 			const FOutputBinding* Binding = FindChecked(InVertexName);
-			return Binding->GetDataReadReference<DataType>();
+			return Binding->GetDataReferenceAs<TDataReadReference<DataType>>();
 		}
 
 		/** Get the bound data read reference if it exists. Otherwise create and 
@@ -978,7 +1137,7 @@ namespace Metasound
 		{
 			if (const FOutputBinding* Binding = Find(InVertexName))
 			{
-				return Binding->GetOrConstructDataReadReference<DataType>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
+				return Binding->GetOrConstructAs<TDataReadReference<DataType>>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
 			}
 			else
 			{
@@ -994,7 +1153,7 @@ namespace Metasound
 		TDataWriteReference<DataType> GetDataWriteReference(const FVertexName& InVertexName) const
 		{
 			const FOutputBinding* Binding = FindChecked(InVertexName);
-			return Binding->GetDataWriteReference<DataType>();
+			return Binding->GetDataReferenceAs<TDataWriteReference<DataType>>();
 		}
 
 		/** Get the bound data write reference if it exists. Otherwise create and 
@@ -1006,7 +1165,7 @@ namespace Metasound
 		{
 			if (const FOutputBinding* Binding = Find(InVertexName))
 			{
-				return Binding->GetOrConstructDataWriteReference<DataType>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
+				return Binding->GetOrConstructAs<TDataWriteReference<DataType>>(Forward<ConstructorArgTypes>(ConstructorArgs)...);
 			}
 			else
 			{
@@ -1015,21 +1174,35 @@ namespace Metasound
 
 			return TDataWriteReference<DataType>::CreateNew(Forward<ConstructorArgTypes>(ConstructorArgs)...);
 		}
+
+
+		/** Find data references bound to the sub interface vertices. If there is
+		 * no bound data for a sub interface instance, the array element will be
+		 * a nullptr. 
+		 *
+		 * @param InSubInterfaceName - Name of the sub interface
+		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
+		 */
+		TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
 	
 	private:
 		friend METASOUNDGRAPHCORE_API void GetVertexInterfaceDataState(const FOutputVertexInterfaceData& InVertexInterface, TArray<FVertexDataState>& OutState);
 		friend METASOUNDGRAPHCORE_API void CompareVertexInterfaceDataToPriorState(const FOutputVertexInterfaceData& InCurrentInterface, const TArray<FVertexDataState>& InPriorState, TSortedVertexNameMap<FAnyDataReference>& OutUpdates);
 
 		void Apply(const FVertexName& InVertexName, TFunctionRef<FOutputBinding ()> InCreateFunc, TFunctionRef<void (FOutputBinding&)> InBindFunc);
+		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FOutputBinding&)> InApplyFunc);
+		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FOutputBinding&)> InApplyFunc) const;
 
 		FOutputBinding* Find(const FVertexName& InVertexName);
 		const FOutputBinding* Find(const FVertexName& InVertexName) const;
+		const VertexPrivate::FSubInterfaceLayout* FindSubInterface(const FName& InSubInterfaceName) const;
 
 		FOutputBinding* FindChecked(const FVertexName& InVertexName);
 		const FOutputBinding* FindChecked(const FVertexName& InVertexName) const;
 
 		bool bIsVertexInterfaceFrozen = false;
 		TArray<FOutputBinding> Bindings;
+		TArray<VertexPrivate::FSubInterfaceLayout> SubInterfaces;
 	};
 
 	/** A vertex interface with optionally bound data. */

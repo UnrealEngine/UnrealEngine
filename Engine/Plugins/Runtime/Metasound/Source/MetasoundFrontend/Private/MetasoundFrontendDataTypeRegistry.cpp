@@ -1226,7 +1226,7 @@ namespace Metasound
 
 		void CreateDefaults(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData)
 		{
-			using namespace MetasoundVertexDataPrivate;
+			using namespace VertexDataPrivate;
 
 			auto VertexAccessTypeToDataReferenceAccessType = [](EVertexAccessType InVertexAccessType) -> EDataReferenceAccessType
 			{
