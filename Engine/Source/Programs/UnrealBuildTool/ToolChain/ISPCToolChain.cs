@@ -414,7 +414,10 @@ namespace UnrealBuildTool
 
 			cacheBucket = GetStringHash(target.LinkType.ToString(), cacheBucket); // Modular or monolithic
 
-			cacheBucket = GetStringHash(target.Architecture.ToString(), cacheBucket); // arm64 or x64
+			if (!target.Architectures.bIsMultiArch)
+			{
+				cacheBucket = GetStringHash(target.Architecture.ToString(), cacheBucket); // arm64 or x64
+			}
 
 			if (target.StaticAnalyzer != StaticAnalyzer.None)
 			{
