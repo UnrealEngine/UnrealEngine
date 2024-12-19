@@ -8,7 +8,7 @@
 #include "DataflowSubGraph.generated.h"
 
 UCLASS(MinimalAPI)
-class UDataflowSubgraph : public UEdGraph
+class UDataflowSubGraph : public UEdGraph
 {
 	GENERATED_UCLASS_BODY()
 

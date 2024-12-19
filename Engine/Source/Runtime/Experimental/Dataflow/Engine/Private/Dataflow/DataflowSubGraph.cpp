@@ -2,6 +2,6 @@
 
 #include "Dataflow/DataflowSubGraph.h"
 
-UDataflowSubgraph::UDataflowSubgraph(class FObjectInitializer const& ObjectInitializer)
+UDataflowSubGraph::UDataflowSubGraph(class FObjectInitializer const& ObjectInitializer)
 	: UEdGraph(ObjectInitializer)
 {}
