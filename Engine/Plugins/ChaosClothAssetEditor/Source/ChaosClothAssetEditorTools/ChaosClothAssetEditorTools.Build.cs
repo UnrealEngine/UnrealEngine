@@ -34,6 +34,7 @@ public class ChaosClothAssetEditorTools : ModuleRules
 				"EditorInteractiveToolsFramework",
 				"ModelingComponentsEditorOnly", // Static/skeletal mesh tool targets
 				"ModelingComponents",
+				"MeshModelingTools",
 				"MeshModelingToolsExp",
 				"EditorStyle",
 				"EditorSubsystem",

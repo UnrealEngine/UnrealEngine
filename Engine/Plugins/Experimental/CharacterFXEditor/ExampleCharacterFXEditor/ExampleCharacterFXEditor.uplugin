@@ -27,6 +27,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MeshModelingToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MeshModelingToolsetExp",
 			"Enabled": true
 		}

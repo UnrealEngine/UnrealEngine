@@ -38,6 +38,7 @@ public class HairModelingToolset : ModuleRules
 				"ModelingComponents",
 				"ModelingOperators",
 				"ModelingOperatorsEditorOnly",
+				"MeshModelingTools",
 				"MeshModelingToolsExp",
 				"HairStrandsCore",
 				"ModelingToolsEditorMode"
