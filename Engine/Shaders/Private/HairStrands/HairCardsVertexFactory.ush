@@ -50,7 +50,7 @@ struct FVertexFactoryInput
   #endif
 	float4 UVs		 : ATTRIBUTE3;
 	float4 Materials : ATTRIBUTE4;
-	float4 VertexColors : ATTRIBUTE5;
+	float4 VertexColors : ATTRIBUTE6;
 #endif
 
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
