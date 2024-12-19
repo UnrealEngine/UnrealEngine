@@ -45,6 +45,9 @@ namespace uba
 		StringBufferBase& Append(const char* str, u32 charCount);
 		#endif
 
+		template<typename Container, typename Func>
+		StringBufferBase& Join(const Container& c, const Func& f, const tchar* separator = TC(","));
+
 		tchar operator[](u64 i) const { return data[i]; }
 		tchar& operator[](u64 i) { return data[i]; }
 
@@ -123,4 +126,18 @@ namespace uba
 		LastErrorToText(u32 lastError);
 		operator const tchar* () const { return data; };
 	};
+
+	template<typename Container, typename Func>
+	StringBufferBase& StringBufferBase::Join(const Container& c, const Func& f, const tchar* separator)
+	{
+		bool isFirst = true;
+		for (auto& e : c)
+		{
+			if (!isFirst)
+				Append(separator);
+			isFirst = false;
+			f(e);
+		}
+		return *this;
+	}
 }
