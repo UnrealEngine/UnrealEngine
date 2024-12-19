@@ -19,7 +19,7 @@ namespace uLang
 class CEnumeration;
 }
 
-UENUM()
+UENUM(Flags)
 enum class EVerseEnumFlags : uint32
 {
 	None = 0x00000000u,
