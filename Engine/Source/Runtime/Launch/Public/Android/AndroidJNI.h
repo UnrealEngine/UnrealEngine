@@ -102,6 +102,7 @@ public:
 	static jfieldID InputDeviceInfo_Name;
 	static jfieldID InputDeviceInfo_Descriptor;
 	static jfieldID InputDeviceInfo_FeedbackMotorCount;
+	static jfieldID InputDeviceInfo_IsExternal;
 
 	// IDs related to google play services
 	static jclass GoogleServicesClassID;

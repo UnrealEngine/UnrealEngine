@@ -24,7 +24,10 @@
 TArray<TouchInput> FAndroidInputInterface::TouchInputStack = TArray<TouchInput>();
 FCriticalSection FAndroidInputInterface::TouchInputCriticalSection;
 
-FAndroidGamepadDeviceMapping FAndroidInputInterface::DeviceMapping[MAX_NUM_CONTROLLERS];
+TInputDeviceMap<FString> FAndroidInputInterface::InternalDeviceIdMappings;
+TMap<int32, FAndroidInputDeviceInfo> FAndroidInputInterface::InputDeviceInfoMap;
+TMap<FInputDeviceId, FAndroidGamepadDeviceMapping> FAndroidInputInterface::GameControllerDataMap;
+TArray<int32> FAndroidInputInterface::GameControllerIdMapping;
 
 int32 FAndroidInputInterface::CurrentVibeIntensity;
 int32 FAndroidInputInterface::MaxVibeTime = 1000;
@@ -34,10 +37,6 @@ FForceFeedbackValues FAndroidInputInterface::VibeValues;
 bool FAndroidInputInterface::bAllowControllers = true;
 bool FAndroidInputInterface::bBlockAndroidKeysOnControllers = false;
 bool FAndroidInputInterface::bControllersBlockDeviceFeedback = false;
-
-FAndroidControllerData FAndroidInputInterface::OldControllerData[MAX_NUM_CONTROLLERS];
-FAndroidControllerData FAndroidInputInterface::NewControllerData[MAX_NUM_CONTROLLERS];
-FAndroidControllerVibeState FAndroidInputInterface::ControllerVibeState[MAX_NUM_CONTROLLERS];
 
 FGamepadKeyNames::Type FAndroidInputInterface::ButtonMapping[MAX_NUM_CONTROLLER_BUTTONS];
 float FAndroidInputInterface::InitialButtonRepeatDelay;
@@ -115,12 +114,157 @@ bool AndroidThunkCpp_InitGameControllerManager()
 	return false;
 }
 
-JNI_METHOD void Java_com_epicgames_unreal_GameControllerManager_nativeOnInputDeviceStateEvent(JNIEnv* env, jobject thiz, jint device_id, jint state)
+JNI_METHOD void Java_com_epicgames_unreal_GameControllerManager_nativeOnInputDeviceStateEvent(JNIEnv* env, jobject thiz, jint device_id, jint state, jint type)
 {
 	InputDeviceStateEvent StateEvent = static_cast<InputDeviceStateEvent>(state);
-	FAndroidInputInterface::HandleInputDeviceStateEvent(device_id, StateEvent);
+	InputDeviceType DeviceType = static_cast<InputDeviceType>(type);
+	FAndroidInputInterface::HandleInputDeviceStateEvent(device_id, StateEvent, DeviceType);
 }
 
+void FAndroidGamepadDeviceMapping::Init(const FString& DeviceName)
+{
+	// Use device name to decide on mapping scheme
+	if (DeviceName.StartsWith(TEXT("Amazon")))
+	{
+		if (DeviceName.StartsWith(TEXT("Amazon Fire Game Controller")))
+		{
+			SupportsHat = true;
+		}
+		else if (DeviceName.StartsWith(TEXT("Amazon Fire TV Remote")))
+		{
+			SupportsHat = false;
+		}
+		else
+		{
+			SupportsHat = false;
+		}
+	}
+	else if (DeviceName.StartsWith(TEXT("NVIDIA Corporation NVIDIA Controller")))
+	{
+		SupportsHat = true;
+	}
+	else if (DeviceName.StartsWith(TEXT("Samsung Game Pad EI-GP20")))
+	{
+		SupportsHat = true;
+		MapL1R1ToTriggers = true;
+		RightStickZRZ = false;
+		RightStickRXRY = true;
+	}
+	else if (DeviceName.StartsWith(TEXT("Mad Catz C.T.R.L.R")))
+	{
+		SupportsHat = true;
+	}
+	else if (DeviceName.StartsWith(TEXT("Generic X-Box pad")))
+	{
+		ControllerClass = ControllerClassType::XBoxWired;
+		SupportsHat = true;
+		TriggersUseThresholdForClick = true;
+
+		// different mapping before Android 12
+		if (FAndroidMisc::GetAndroidBuildVersion() < 31)
+		{
+			RightStickZRZ = false;
+			RightStickRXRY = true;
+			MapZRZToTriggers = true;
+			LTAnalogRangeMinimum = -1.0f;
+			RTAnalogRangeMinimum = -1.0f;
+		}
+	}
+	else if (DeviceName.StartsWith(TEXT("Xbox Wired Controller")))
+	{
+		ControllerClass = ControllerClassType::XBoxWired;
+		SupportsHat = true;
+		TriggersUseThresholdForClick = true;
+	}
+	else if (DeviceName.StartsWith(TEXT("Xbox Wireless Controller"))
+		|| DeviceName.StartsWith(TEXT("Xbox Elite Wireless Controller")))
+	{
+		ControllerClass = ControllerClassType::XBoxWireless;
+		SupportsHat = true;
+		TriggersUseThresholdForClick = true;
+
+		if (GAndroidOldXBoxWirelessFirmware == 1)
+		{
+			// Apply mappings for older firmware before 3.1.1221.0
+			ButtonRemapping = ButtonRemapType::XBox;
+			MapL1R1ToTriggers = false;
+			MapZRZToTriggers = true;
+			RightStickZRZ = false;
+			RightStickRXRY = true;
+		}
+	}
+	else if (DeviceName.StartsWith(TEXT("SteelSeries Stratus XL")))
+	{
+		SupportsHat = true;
+		TriggersUseThresholdForClick = true;
+
+		// For some reason the left trigger is at 0.5 when at rest so we have to adjust for that.
+		LTAnalogRangeMinimum = 0.5f;
+	}
+	else if (DeviceName.StartsWith(TEXT("PS4 Wireless Controller")))
+	{
+		ControllerClass = ControllerClassType::PlaystationWireless;
+		if (DeviceName.EndsWith(TEXT(" (v2)")) && FAndroidMisc::GetCPUVendor() != TEXT("Sony")
+			&& FAndroidMisc::GetAndroidBuildVersion() < 10)
+		{
+			// Only needed for non-Sony devices with v2 firmware
+			ButtonRemapping = ButtonRemapType::PS4;
+		}
+		SupportsHat = true;
+		RightStickZRZ = true;
+	}
+	else if (DeviceName.StartsWith(TEXT("PS5 Wireless Controller")))
+	{
+		//FAndroidMisc::GetAndroidBuildVersion() actually returns the API Level instead of the Android Version
+		bool bUseNewPS5Mapping = FAndroidMisc::GetAndroidBuildVersion() > 30;
+		ButtonRemapping = bUseNewPS5Mapping ? ButtonRemapType::PS5New : ButtonRemapType::PS5;
+		ControllerClass = ControllerClassType::PlaystationWireless;
+		SupportsHat = true;
+		RightStickZRZ = true;
+		MapRXRYToTriggers = !bUseNewPS5Mapping;
+		LTAnalogRangeMinimum = bUseNewPS5Mapping ? 0.0f : -1.0f;
+		RTAnalogRangeMinimum = bUseNewPS5Mapping ? 0.0f : -1.0f;
+	}
+	else if (DeviceName.StartsWith(TEXT("glap QXPGP001")))
+	{
+		SupportsHat = true;
+	}
+	else if (DeviceName.StartsWith(TEXT("STMicroelectronics Lenovo GamePad")))
+	{
+		SupportsHat = true;
+	}
+	else if (DeviceName.StartsWith(TEXT("Razer")))
+	{
+		SupportsHat = true;
+		if (DeviceName.StartsWith(TEXT("Razer Kishi V2 Pro XBox360")))
+		{
+			ControllerClass = ControllerClassType::XBoxWired;
+			SupportsHat = true;
+			TriggersUseThresholdForClick = true;
+
+			// different mapping before Android 12
+			if (FAndroidMisc::GetAndroidBuildVersion() < 31)
+			{
+				RightStickZRZ = false;
+				RightStickRXRY = true;
+				MapZRZToTriggers = true;
+				LTAnalogRangeMinimum = -1.0f;
+				RTAnalogRangeMinimum = -1.0f;
+			}
+		}
+		else if (DeviceName.StartsWith(TEXT("Razer Kishi V2")))
+		{
+			ControllerClass = ControllerClassType::XBoxWired;
+			TriggersUseThresholdForClick = true;
+		}
+	}
+	else if (DeviceName.StartsWith(TEXT("Luna")))
+	{
+		TriggersUseThresholdForClick = true;
+	}
+
+	ResetRuntimeData();
+}
 
 TSharedRef< FAndroidInputInterface > FAndroidInputInterface::Create(const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, const TSharedPtr< ICursor >& InCursor)
 {
@@ -183,10 +327,9 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 	CurrentVibeIntensity = 0;
 	FMemory::Memset(VibeValues, 0);
 	
-	FMemory::Memset(DeviceMapping, 0);
-	FMemory::Memset(OldControllerData, 0);
-	FMemory::Memset(NewControllerData, 0);
-	FMemory::Memset(ControllerVibeState, 0);
+	InputDeviceInfoMap.Empty();
+	GameControllerDataMap.Empty();
+	GameControllerIdMapping.Empty();
 
 	if (AndroidEnableInputDeviceListener)
 	{
@@ -198,57 +341,83 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 	}
 }
 
+// all game controller data will be kept for future reconnections
 void FAndroidInputInterface::ResetGamepadAssignments()
 {
-	for (int32 DeviceIndex = 0; DeviceIndex < MAX_NUM_CONTROLLERS; DeviceIndex++)
+	TArray<int32> GameControllerToRemove;
+	for (const TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
 	{
-		if (DeviceMapping[DeviceIndex].DeviceState == MappingState::Valid)
+		const FAndroidInputDeviceInfo& DeviceInfo = KVPair.Value;
+		if (DeviceInfo.DeviceType == InputDeviceType::GameController)
 		{
-			MapControllerToPlayer(DeviceIndex, EInputDeviceConnectionState::Disconnected);
+			if ((DeviceInfo.DeviceState == MappingState::Valid))
+			{
+				MapControllerToPlayer(DeviceInfo.Descriptor, EInputDeviceConnectionState::Disconnected);
+			}
+			GameControllerToRemove.Push(KVPair.Key);
 		}
+	}
 
-		DeviceMapping[DeviceIndex].DeviceInfo.DeviceId = 0;
-		DeviceMapping[DeviceIndex].DeviceState = MappingState::Unassigned;
+	for (int32 DeviceId : GameControllerToRemove)
+	{
+		InputDeviceInfoMap.Remove(DeviceId);
 	}
 }
 
 void FAndroidInputInterface::ResetGamepadAssignmentToController(int32 ControllerId)
 {
-	if (ControllerId < 0 || ControllerId >= MAX_NUM_CONTROLLERS)
-		return;
-
-	if (DeviceMapping[ControllerId].DeviceState == MappingState::Valid)
+	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
+	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
 	{
-		MapControllerToPlayer(ControllerId, EInputDeviceConnectionState::Disconnected);
-	}
+		if (DeviceInfo->DeviceState == MappingState::Valid)
+		{
+			MapControllerToPlayer(DeviceInfo->Descriptor, EInputDeviceConnectionState::Disconnected);
+		}
 
-	DeviceMapping[ControllerId].DeviceInfo.DeviceId = 0;
-	DeviceMapping[ControllerId].DeviceState = MappingState::Unassigned;
+		InputDeviceInfoMap.Remove(DeviceInfo->DeviceId);
+	}
 }
 
 bool FAndroidInputInterface::IsControllerAssignedToGamepad(int32 ControllerId)
 {
-	if (ControllerId < 0 || ControllerId >= MAX_NUM_CONTROLLERS)
-		return false;
-
-	MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
-	return (DeviceMapping[ControllerId].DeviceState > PotentState);
+	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
+	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
+	{
+		MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
+		return (DeviceInfo->DeviceState >= PotentState);
+	}
+	return false;
 }
 
-FString FAndroidInputInterface::GetGamepadControllerName(int32 ControllerId)
+const FInputDeviceId FAndroidInputInterface::GetMappedInputDeviceId(int32 ControllerId)
 {
-	if (ControllerId < 0 || ControllerId >= MAX_NUM_CONTROLLERS)
+	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
+	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
 	{
-		return FString(TEXT("None"));
+		MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
+		if (DeviceInfo->DeviceState >= PotentState)
+		{
+			return InternalDeviceIdMappings.FindDeviceId(DeviceInfo->Descriptor);
+		}
 	}
 
-	MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
-	if (DeviceMapping[ControllerId].DeviceState < PotentState)
-	{
-		return FString(TEXT("None"));
-	}
+	return INPUTDEVICEID_NONE;
+}
 
-	return DeviceMapping[ControllerId].DeviceInfo.Name;
+const FString& FAndroidInputInterface::GetGamepadControllerName(int32 ControllerId)
+{
+	static const FString NoName(TEXT("None"));
+
+	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
+	if (GetInputDeviceByControllerId(ControllerId, &DeviceInfo))
+	{
+		MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
+		if (DeviceInfo->DeviceState >= PotentState)
+		{
+			return DeviceInfo->Name;
+		}
+	}
+	return NoName;
 }
 
 void FAndroidInputInterface::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
@@ -269,12 +438,29 @@ void FAndroidInputInterface::AddExternalInputDevice(TSharedPtr<IInputDevice> Inp
 	}
 }
 
-void FAndroidInputInterface::MapControllerToPlayer(int32 ControllerId, EInputDeviceConnectionState State)
+void FAndroidInputInterface::MapControllerToPlayer(const FString& ControllerDescriptor, EInputDeviceConnectionState State)
 {
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+
+	FInputDeviceId DeviceId = InternalDeviceIdMappings.GetOrCreateDeviceId(ControllerDescriptor);
+	check(DeviceId != INPUTDEVICEID_NONE);
+
 	FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
-	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-	DeviceMapper.RemapControllerIdToPlatformUserAndDevice(ControllerId, OUT PlatformUserId, OUT DeviceId);
+	if (State == EInputDeviceConnectionState::Connected)
+	{
+		PlatformUserId = DeviceMapper.GetUserForInputDevice(DeviceId);
+		if (PlatformUserId != PLATFORMUSERID_NONE)
+		{
+			return;
+		}
+		PlatformUserId = DeviceMapper.GetPlatformUserForNewlyConnectedDevice();
+	}
+	else if (State == EInputDeviceConnectionState::Disconnected)
+	{
+		PlatformUserId = DeviceMapper.GetUserForInputDevice(DeviceId);
+	}
+	check(PlatformUserId != PLATFORMUSERID_NONE);
+
 	DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, State);
 }
 
@@ -317,24 +503,30 @@ void FAndroidInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FF
 	}
 
 	// If didn't already assign feedback and active controller has feedback support use it, if enabled
-	if (!bDidFeedback && IsControllerAssignedToGamepad(ControllerId) && GAndroidUseControllerFeedback != 0 && DeviceMapping[ControllerId].DeviceInfo.FeedbackMotorCount > 0)
+	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
+	FAndroidGamepadDeviceMapping* DeviceData = nullptr;
+	bool Succeeded = GetInputDeviceByControllerId(ControllerId, &DeviceInfo, &DeviceData);
+	if (Succeeded && !bDidFeedback &&
+		IsControllerAssignedToGamepad(ControllerId) &&
+		GAndroidUseControllerFeedback != 0 &&
+		DeviceInfo->FeedbackMotorCount > 0)
 	{
 		switch (ChannelType)
 		{
 			case FForceFeedbackChannelType::LEFT_LARGE:
-				ControllerVibeState[ControllerId].VibeValues.LeftLarge = Value;
+				DeviceData->ControllerVibeState.VibeValues.LeftLarge = Value;
 				break;
 
 			case FForceFeedbackChannelType::LEFT_SMALL:
-				ControllerVibeState[ControllerId].VibeValues.LeftSmall = Value;
+				DeviceData->ControllerVibeState.VibeValues.LeftSmall = Value;
 				break;
 
 			case FForceFeedbackChannelType::RIGHT_LARGE:
-				ControllerVibeState[ControllerId].VibeValues.RightLarge = Value;
+				DeviceData->ControllerVibeState.VibeValues.RightLarge = Value;
 				break;
 
 			case FForceFeedbackChannelType::RIGHT_SMALL:
-				ControllerVibeState[ControllerId].VibeValues.RightSmall = Value;
+				DeviceData->ControllerVibeState.VibeValues.RightSmall = Value;
 				break;
 
 			default:
@@ -394,9 +586,15 @@ void FAndroidInputInterface::SetForceFeedbackChannelValues(int32 ControllerId, c
 	}
 
 	// If didn't already assign feedback and active controller has feedback support use it, if enabled
-	if (!bDidFeedback && IsControllerAssignedToGamepad(ControllerId) && GAndroidUseControllerFeedback != 0 && DeviceMapping[ControllerId].DeviceInfo.FeedbackMotorCount > 0)
+	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
+	FAndroidGamepadDeviceMapping* DeviceData = nullptr;
+	bool Succeeded = GetInputDeviceByControllerId(ControllerId, &DeviceInfo, &DeviceData);
+	if (Succeeded && !bDidFeedback && 
+		IsControllerAssignedToGamepad(ControllerId) &&
+		GAndroidUseControllerFeedback != 0 &&
+		DeviceInfo->FeedbackMotorCount > 0)
 	{
-		ControllerVibeState[ControllerId].VibeValues = Values;
+		DeviceData->ControllerVibeState.VibeValues = Values;
 		bDidFeedback = true;
 	}
 
@@ -430,11 +628,12 @@ extern bool AndroidThunkCpp_IsGamepadAttached();
 bool FAndroidInputInterface::IsGamepadAttached() const
 {
 	// Check for gamepads that have already been validated
-	for (int32 DeviceIndex = 0; DeviceIndex < MAX_NUM_CONTROLLERS; DeviceIndex++)
+	for (TPair<int32, FAndroidInputDeviceInfo> KVP : InputDeviceInfoMap)
 	{
-		FAndroidGamepadDeviceMapping& CurrentDevice = DeviceMapping[DeviceIndex];
+		const FAndroidInputDeviceInfo& CurrentDevice = KVP.Value;
 
-		if (CurrentDevice.DeviceState == MappingState::Valid)
+		if ((CurrentDevice.DeviceType == InputDeviceType::GameController) &&
+			(CurrentDevice.DeviceState == MappingState::Valid))
 		{
 			return true;
 		}
@@ -506,17 +705,15 @@ void FAndroidInputInterface::UpdateVibeMotors()
 	}
 }
 
-void FAndroidInputInterface::UpdateControllerVibeMotors(int32 ControllerId)
+void FAndroidInputInterface::UpdateControllerVibeMotors(int32 DeviceId, ControllerClassType ControllerClass, FAndroidControllerVibeState& State)
 {
-	FAndroidControllerVibeState& State = ControllerVibeState[ControllerId];
-
 	// Turn off vibe if not in focus
 	bool bActive = State.LeftIntensity > 0 || State.RightIntensity > 0;
 	if (!FAppEventManager::GetInstance()->IsGameInFocus())
 	{
 		if (bActive)
 		{
-			AndroidThunkCpp_SetInputDeviceVibrators(DeviceMapping[ControllerId].DeviceInfo.DeviceId, 0, MaxVibeTime, 0, MaxVibeTime);
+			AndroidThunkCpp_SetInputDeviceVibrators(DeviceId, 0, MaxVibeTime, 0, MaxVibeTime);
 			State.LeftIntensity = 0;
 			State.RightIntensity = 0;
 		}
@@ -527,7 +724,7 @@ void FAndroidInputInterface::UpdateControllerVibeMotors(int32 ControllerId)
 	float MaxRight;
 
 	// Use largest vibration state as value for controller type
-	switch (DeviceMapping[ControllerId].ControllerClass)
+	switch (ControllerClass)
 	{
 		case ControllerClassType::PlaystationWireless:
 //			DS4 maybe should use this?  PS5 seems correct with generic
@@ -549,7 +746,7 @@ void FAndroidInputInterface::UpdateControllerVibeMotors(int32 ControllerId)
 
 	// if previously active and overtime, current state is off
 	double CurrentTime = FPlatformTime::Seconds();
-	bool bOvertime = 1000 * (CurrentTime - ControllerVibeState[ControllerId].LastVibeUpdateTime) >= MaxVibeTime;
+	bool bOvertime = 1000 * (CurrentTime - State.LastVibeUpdateTime) >= MaxVibeTime;
 	if (bActive && bOvertime)
 	{
 		State.LeftIntensity = 0;
@@ -559,7 +756,7 @@ void FAndroidInputInterface::UpdateControllerVibeMotors(int32 ControllerId)
 	// update if not already active at same level
 	if (State.LeftIntensity != LeftIntensity || State.RightIntensity != RightIntensity)
 	{
-		AndroidThunkCpp_SetInputDeviceVibrators(DeviceMapping[ControllerId].DeviceInfo.DeviceId, LeftIntensity, MaxVibeTime, RightIntensity, MaxVibeTime);
+		AndroidThunkCpp_SetInputDeviceVibrators(DeviceId, LeftIntensity, MaxVibeTime, RightIntensity, MaxVibeTime);
 		State.LeftIntensity = LeftIntensity;
 		State.RightIntensity = RightIntensity;
 		State.LastVibeUpdateTime = CurrentTime;
@@ -1033,249 +1230,122 @@ void FAndroidInputInterface::SendControllerEvents()
 	// Update device vibe motor with latest values (only one motor so look at combination of all values to pick state)
 	UpdateVibeMotors();
 
-	// Check for gamepads needing validation if enabled
+	// Check for gamepads needing activating/validation if enabled
 	if (bAllowControllers)
 	{
 		MappingState StateToCheck = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
 		MappingState StateSwitchTo = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
 
-		for (int32 DeviceIndex = 0; DeviceIndex < MAX_NUM_CONTROLLERS; DeviceIndex++)
+		TArray<int32> DeviceToRemove;
+		for (TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
 		{
-			FAndroidGamepadDeviceMapping& CurrentDevice = DeviceMapping[DeviceIndex];
+			FAndroidInputDeviceInfo& CurrentDevice = KVPair.Value;
 			if (CurrentDevice.DeviceState == StateToCheck)
 			{
 				// Query for the device type from Java side
-				if (AndroidThunkCpp_GetInputDeviceInfo(CurrentDevice.DeviceInfo.DeviceId, CurrentDevice.DeviceInfo))
+				if (AndroidThunkCpp_GetInputDeviceInfo(CurrentDevice.DeviceId, CurrentDevice))
 				{
-					// It is possible this is actually a previously assigned controller if it disconnected and reconnected (device ID can change)
-					int32 FoundMatch = -1;
-					for (int32 DeviceScan = 0; DeviceScan < MAX_NUM_CONTROLLERS; DeviceScan++)
+					// Ensure for not recording duplicated devices, even though a previously assigned controller will be removed when disconnected.
+					for (const TPair<int32, FAndroidInputDeviceInfo>& Pair : InputDeviceInfoMap)
 					{
-						if (DeviceMapping[DeviceScan].DeviceState < StateSwitchTo)
+						if (Pair.Value.DeviceState < StateSwitchTo) // bypass all ToActivate devices
 							continue;
 
-						if (DeviceMapping[DeviceScan].DeviceInfo.Descriptor.Equals(CurrentDevice.DeviceInfo.Descriptor))
+						if (Pair.Value.Descriptor.Equals(CurrentDevice.Descriptor))
 						{
-							FoundMatch = DeviceScan;
-							break;
+							DeviceToRemove.Push(Pair.Key);
+							UE_LOG(LogAndroid, Error, TEXT("Found input device with same descriptor! DeviceId = %d, DeviceName=%s, Descriptor=%s"),
+								Pair.Key, *(Pair.Value.Name), *(Pair.Value.Descriptor));
 						}
 					}
 
-					// Deal with new controller
-					if (FoundMatch == -1)
+					CurrentDevice.DeviceState = StateSwitchTo;
+
+					if (CurrentDevice.DeviceType == InputDeviceType::GameController)
 					{
-						CurrentDevice.DeviceState = StateSwitchTo;
-
-						// Generic mappings
-						CurrentDevice.ControllerClass = ControllerClassType::Generic;
-						CurrentDevice.ButtonRemapping = ButtonRemapType::Normal;
-						CurrentDevice.LTAnalogRangeMinimum = 0.0f;
-						CurrentDevice.RTAnalogRangeMinimum = 0.0f;
-						CurrentDevice.bTriggersUseThresholdForClick = false;
-						CurrentDevice.bSupportsHat = true;
-						CurrentDevice.bMapL1R1ToTriggers = false;
-						CurrentDevice.bMapZRZToTriggers = false;
-						CurrentDevice.bRightStickZRZ = true;
-						CurrentDevice.bRightStickRXRY = false;
-						CurrentDevice.bMapRXRYToTriggers = false;
-
-						// Use device name to decide on mapping scheme
-						if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Amazon")))
+						FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(CurrentDevice.Descriptor);
+						if (InputDeviceId == INPUTDEVICEID_NONE)
 						{
-							if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Amazon Fire Game Controller")))
-							{
-								CurrentDevice.bSupportsHat = true;
-							}
-							else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Amazon Fire TV Remote")))
-							{
-								CurrentDevice.bSupportsHat = false;
-							}
-							else
-							{
-								CurrentDevice.bSupportsHat = false;
-							}
+							FAndroidGamepadDeviceMapping DeviceData(CurrentDevice.Name);
+							InputDeviceId = InternalDeviceIdMappings.GetOrCreateDeviceId(CurrentDevice.Descriptor);
+							GameControllerDataMap.Add(InputDeviceId, DeviceData);
 						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("NVIDIA Corporation NVIDIA Controller")))
-						{
-							CurrentDevice.bSupportsHat = true;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Samsung Game Pad EI-GP20")))
-						{
-							CurrentDevice.bSupportsHat = true;
-							CurrentDevice.bMapL1R1ToTriggers = true;
-							CurrentDevice.bRightStickZRZ = false;
-							CurrentDevice.bRightStickRXRY = true;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Mad Catz C.T.R.L.R")))
-						{
-							CurrentDevice.bSupportsHat = true;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Generic X-Box pad")))
-						{
-							CurrentDevice.ControllerClass = ControllerClassType::XBoxWired;
-							CurrentDevice.bSupportsHat = true;
-							CurrentDevice.bTriggersUseThresholdForClick = true;
-
-							// different mapping before Android 12
-							if (FAndroidMisc::GetAndroidBuildVersion() < 31)
-							{
-								CurrentDevice.bRightStickZRZ = false;
-								CurrentDevice.bRightStickRXRY = true;
-								CurrentDevice.bMapZRZToTriggers = true;
-								CurrentDevice.LTAnalogRangeMinimum = -1.0f;
-								CurrentDevice.RTAnalogRangeMinimum = -1.0f;
-							}
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Xbox Wired Controller")))
-						{
-							CurrentDevice.ControllerClass = ControllerClassType::XBoxWired;
-							CurrentDevice.bSupportsHat = true;
-							CurrentDevice.bTriggersUseThresholdForClick = true;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Xbox Wireless Controller"))
-									|| CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Xbox Elite Wireless Controller")))
-						{
-							CurrentDevice.ControllerClass = ControllerClassType::XBoxWireless;
-							CurrentDevice.bSupportsHat = true;
-							CurrentDevice.bTriggersUseThresholdForClick = true;
-
-							if (GAndroidOldXBoxWirelessFirmware == 1)
-							{
-								// Apply mappings for older firmware before 3.1.1221.0
-								CurrentDevice.ButtonRemapping = ButtonRemapType::XBox;
-								CurrentDevice.bMapL1R1ToTriggers = false;
-								CurrentDevice.bMapZRZToTriggers = true;
-								CurrentDevice.bRightStickZRZ = false;
-								CurrentDevice.bRightStickRXRY = true;
-							}
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("SteelSeries Stratus XL")))
-						{
-							CurrentDevice.bSupportsHat = true;
-							CurrentDevice.bTriggersUseThresholdForClick = true;
-
-							// For some reason the left trigger is at 0.5 when at rest so we have to adjust for that.
-							CurrentDevice.LTAnalogRangeMinimum = 0.5f;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("PS4 Wireless Controller")))
-						{
-							CurrentDevice.ControllerClass = ControllerClassType::PlaystationWireless;
-							if (CurrentDevice.DeviceInfo.Name.EndsWith(TEXT(" (v2)")) && FAndroidMisc::GetCPUVendor() != TEXT("Sony")
-								&& FAndroidMisc::GetAndroidBuildVersion() < 10)
-							{
-								// Only needed for non-Sony devices with v2 firmware
-								CurrentDevice.ButtonRemapping = ButtonRemapType::PS4;
-							}
-							CurrentDevice.bSupportsHat = true;
-							CurrentDevice.bRightStickZRZ = true;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("PS5 Wireless Controller")))
-						{
-							//FAndroidMisc::GetAndroidBuildVersion() actually returns the API Level instead of the Android Version
-							bool bUseNewPS5Mapping = FAndroidMisc::GetAndroidBuildVersion() > 30;
-							CurrentDevice.ButtonRemapping = bUseNewPS5Mapping ? ButtonRemapType::PS5New : ButtonRemapType::PS5;
-							CurrentDevice.ControllerClass = ControllerClassType::PlaystationWireless;
-							CurrentDevice.bSupportsHat = true;
-							CurrentDevice.bRightStickZRZ = true;
-							CurrentDevice.bMapRXRYToTriggers = !bUseNewPS5Mapping;
-							CurrentDevice.LTAnalogRangeMinimum = bUseNewPS5Mapping ? 0.0f : -1.0f;
-							CurrentDevice.RTAnalogRangeMinimum = bUseNewPS5Mapping ? 0.0f : -1.0f;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("glap QXPGP001")))
-						{
-							CurrentDevice.bSupportsHat = true;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("STMicroelectronics Lenovo GamePad")))
-						{
-							CurrentDevice.bSupportsHat = true;
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Razer")))
-						{
-							CurrentDevice.bSupportsHat = true;
-							if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Razer Kishi V2 Pro XBox360")))
-							{
-								CurrentDevice.ControllerClass = ControllerClassType::XBoxWired;
-								CurrentDevice.bSupportsHat = true;
-								CurrentDevice.bTriggersUseThresholdForClick = true;
-
-								// different mapping before Android 12
-								if (FAndroidMisc::GetAndroidBuildVersion() < 31)
-								{
-									CurrentDevice.bRightStickZRZ = false;
-									CurrentDevice.bRightStickRXRY = true;
-									CurrentDevice.bMapZRZToTriggers = true;
-									CurrentDevice.LTAnalogRangeMinimum = -1.0f;
-									CurrentDevice.RTAnalogRangeMinimum = -1.0f;
-								}
-							}
-							else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Razer Kishi V2")))
-							{
-								CurrentDevice.ControllerClass = ControllerClassType::XBoxWired;
-								CurrentDevice.bTriggersUseThresholdForClick = true;
-							}
-						}
-						else if (CurrentDevice.DeviceInfo.Name.StartsWith(TEXT("Luna")))
-						{
-							CurrentDevice.bTriggersUseThresholdForClick = true;
-						}
-
-						if (CurrentDevice.DeviceState == MappingState::Valid)
-						{
-							MapControllerToPlayer(DeviceIndex, EInputDeviceConnectionState::Connected);
-						}
-
-						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Assigned new gamepad controller %d: DeviceId=%d, ControllerId=%d, DeviceName=%s, Descriptor=%s"),
-							DeviceIndex, CurrentDevice.DeviceInfo.DeviceId, CurrentDevice.DeviceInfo.ControllerId, *CurrentDevice.DeviceInfo.Name, *CurrentDevice.DeviceInfo.Descriptor);
-						continue;
 					}
-					else
-					{
-						// Already assigned this controller so reconnect it
-						DeviceMapping[FoundMatch].DeviceInfo.DeviceId = CurrentDevice.DeviceInfo.DeviceId;
-						CurrentDevice.DeviceInfo.DeviceId = 0;
-						CurrentDevice.DeviceState = MappingState::Unassigned;
 
-						// Transfer state back to this controller
-						NewControllerData[FoundMatch] = NewControllerData[DeviceIndex];
-						NewControllerData[FoundMatch].DeviceId = FoundMatch;
-						OldControllerData[FoundMatch].DeviceId = FoundMatch;
-
-						if (DeviceMapping[FoundMatch].DeviceState == MappingState::Valid)
-						{
-							MapControllerToPlayer(FoundMatch, EInputDeviceConnectionState::Connected);
-						}
-
-						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Reconnected gamepad controller %d: DeviceId=%d, ControllerId=%d, DeviceName=%s, Descriptor=%s"),
-							FoundMatch, DeviceMapping[FoundMatch].DeviceInfo.DeviceId, CurrentDevice.DeviceInfo.ControllerId, *CurrentDevice.DeviceInfo.Name, *CurrentDevice.DeviceInfo.Descriptor);
-					}
+					UE_LOG(LogAndroid, Log, TEXT("New input device recorded: ControllerId = %d, DeviceId=%d, ControllerNumber=%d, DeviceName=%s, Descriptor=%s"),
+						FindControllerId(CurrentDevice.DeviceId), CurrentDevice.DeviceId, CurrentDevice.ControllerId, *CurrentDevice.Name, *CurrentDevice.Descriptor);
 				}
 				else
 				{
-					// Did not find match so clear the assignment
-					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Failed to assign gamepad controller %d: DeviceId=%d"), DeviceIndex, CurrentDevice.DeviceInfo.DeviceId);
+					// Couldn't get the device info from Java side. Discard this device.
+					DeviceToRemove.Push(KVPair.Key);
+					UE_LOG(LogAndroid, Error, TEXT("Failed to assign gamepad controller %d: DeviceId=%d"), FindControllerId(KVPair.Key), CurrentDevice.DeviceId);
 				}
-
 			}
+		}
+
+		if (DeviceToRemove.Num() > 0)
+		{
+			for (int32 DeviceId : DeviceToRemove)
+			{
+				InputDeviceInfoMap.Remove(DeviceId);
+			}
+
+			DumpInputDevices();
 		}
 	}
 
 	for(int i = 0; i < FAndroidInputInterface::TouchInputStack.Num(); ++i)
 	{
 		TouchInput Touch = FAndroidInputInterface::TouchInputStack[i];
-		int32 ControllerId = FindExistingDevice(Touch.DeviceId);
-		ControllerId = (ControllerId == -1) ? 0 : ControllerId;
+		FAndroidInputDeviceInfo* TouchDeviceInfo = InputDeviceInfoMap.Find(Touch.DeviceId);
+		if (TouchDeviceInfo == nullptr)
+		{
+			continue;
+		}
+
+		if (AndroidEnableInputDeviceListener && TouchDeviceInfo->DeviceState == MappingState::ToValidate)
+		{
+			TouchDeviceInfo->DeviceState = MappingState::Valid;
+
+			if (TouchDeviceInfo->IsExternal == false)
+			{
+				// It's the built-in touch screen, map it to the default input device id which is already bound to the primary user id.
+				FInputDeviceId InputDeviceId = InternalDeviceIdMappings.MapDefaultInputDevice(TouchDeviceInfo->Descriptor);
+				check(InputDeviceId != INPUTDEVICEID_NONE);
+			}
+			else
+			{
+				MapControllerToPlayer(TouchDeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
+			}
+
+			UE_LOG(LogAndroid, Log, TEXT("Touch Screen state changed to Valid, DeviceId = %d"), Touch.DeviceId);
+
+			DumpInputDevices();
+		}
+
+		const FInputDeviceId TouchInputDeviceId = InternalDeviceIdMappings.FindDeviceId(TouchDeviceInfo->Descriptor);
+		if (TouchInputDeviceId == INPUTDEVICEID_NONE)
+		{
+			continue;
+		}
+
+		FInputDeviceScope InputScope(nullptr, *(TouchDeviceInfo->Name), TouchInputDeviceId.GetId(), TouchDeviceInfo->Descriptor);
+
+		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+		FPlatformUserId PlatformUserId = DeviceMapper.GetUserForInputDevice(TouchInputDeviceId);
 
 		// send input to handler
 		switch ( Touch.Type )
 		{
 		case TouchBegan:
-			MessageHandler->OnTouchStarted(nullptr, Touch.Position, 1.0f, Touch.Handle, ControllerId);
+			MessageHandler->OnTouchStarted(nullptr, Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
 			break;
 		case TouchEnded:
-			MessageHandler->OnTouchEnded(Touch.Position, Touch.Handle, ControllerId);
+			MessageHandler->OnTouchEnded(Touch.Position, Touch.Handle, PlatformUserId, TouchInputDeviceId);
 			break;
 		case TouchMoved:
-			MessageHandler->OnTouchMoved(Touch.Position, 1.0f, Touch.Handle, ControllerId);
+			MessageHandler->OnTouchMoved(Touch.Position, 1.0f, Touch.Handle, PlatformUserId, TouchInputDeviceId);
 			break;
 		}
 	}
@@ -1283,60 +1353,65 @@ void FAndroidInputInterface::SendControllerEvents()
 	// Extract differences in new and old states and send messages
 	if (bAllowControllers)
 	{
-		for (int32 ControllerIndex = 0; ControllerIndex < MAX_NUM_CONTROLLERS; ControllerIndex++)
+		for (TPair<int32, FAndroidInputDeviceInfo>& KVPair : InputDeviceInfoMap)
 		{
+			const FAndroidInputDeviceInfo& DeviceInfo = KVPair.Value;
 			// Skip unassigned or invalid controllers (treat first one as special case)
-			if (ControllerIndex > 0 && (DeviceMapping[ControllerIndex].DeviceState !=  MappingState::Valid))
+			if ((DeviceInfo.DeviceState != MappingState::Valid) || (DeviceInfo.DeviceType != InputDeviceType::GameController))
 			{
 				continue;
 			}
-
-			FAndroidControllerData& OldControllerState = OldControllerData[ControllerIndex];
-			FAndroidControllerData& NewControllerState = NewControllerData[ControllerIndex];
 			
-			IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();		            			
-			FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerIndex);
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			DeviceMapper.RemapControllerIdToPlatformUserAndDevice(NewControllerState.DeviceId, OUT UserId, OUT DeviceId);
+			const FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(DeviceInfo.Descriptor);
+			check(InputDeviceId != INPUTDEVICEID_NONE);
+
+			FInputDeviceScope InputScope(nullptr, *(DeviceInfo.Name), InputDeviceId.GetId(), DeviceInfo.Descriptor);
+
+			FAndroidGamepadDeviceMapping* DeviceData = GameControllerDataMap.Find(InputDeviceId);
+			FAndroidControllerData& OldControllerState = DeviceData->OldControllerData;
+			FAndroidControllerData& NewControllerState = DeviceData->NewControllerData;
+			
+			IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+			FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
 
 			// Send controller events any time we have a large enough input threshold similarly to PC/Console (see: XInputInterface.cpp)
 			const float RepeatDeadzone = 0.24f;
 
 			if (NewControllerState.LXAnalog != OldControllerState.LXAnalog || FMath::Abs(NewControllerState.LXAnalog) >= RepeatDeadzone)
 			{
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogX, UserId, DeviceId, NewControllerState.LXAnalog);
+				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogX, UserId, InputDeviceId, NewControllerState.LXAnalog);
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 1] = NewControllerState.LXAnalog >= RepeatDeadzone;
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 0] = NewControllerState.LXAnalog <= -RepeatDeadzone;
 			}
 			if (NewControllerState.LYAnalog != OldControllerState.LYAnalog || FMath::Abs(NewControllerState.LYAnalog) >= RepeatDeadzone)
 			{
 				//LOGD("    Sending updated LeftAnalogY value of %f", NewControllerState.LYAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogY, UserId, DeviceId, NewControllerState.LYAnalog);
+				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftAnalogY, UserId, InputDeviceId, NewControllerState.LYAnalog);
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 2] = NewControllerState.LYAnalog >= RepeatDeadzone;
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 3] = NewControllerState.LYAnalog <= -RepeatDeadzone;
 			}
 			if (NewControllerState.RXAnalog != OldControllerState.RXAnalog || FMath::Abs(NewControllerState.RXAnalog) >= RepeatDeadzone)
 			{
 				//LOGD("    Sending updated RightAnalogX value of %f", NewControllerState.RXAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogX, UserId, DeviceId, NewControllerState.RXAnalog);
+				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogX, UserId, InputDeviceId, NewControllerState.RXAnalog);
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 5] = NewControllerState.RXAnalog >= RepeatDeadzone;
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 4] = NewControllerState.RXAnalog <= -RepeatDeadzone;
 			}
 			if (NewControllerState.RYAnalog != OldControllerState.RYAnalog || FMath::Abs(NewControllerState.RYAnalog) >= RepeatDeadzone)
 			{
 				//LOGD("    Sending updated RightAnalogY value of %f", NewControllerState.RYAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogY, UserId, DeviceId, NewControllerState.RYAnalog);
+				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightAnalogY, UserId, InputDeviceId, NewControllerState.RYAnalog);
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 6] = NewControllerState.RYAnalog >= RepeatDeadzone;
 				NewControllerState.ButtonStates[MAX_NUM_PHYSICAL_CONTROLLER_BUTTONS + 7] = NewControllerState.RYAnalog <= -RepeatDeadzone;
 			}
 			
-			const bool bUseTriggerThresholdForClick = DeviceMapping[ControllerIndex].bTriggersUseThresholdForClick;
+			const bool UseTriggerThresholdForClick = DeviceData->TriggersUseThresholdForClick;
 			if (NewControllerState.LTAnalog != OldControllerState.LTAnalog)
 			{
 				//LOGD("    Sending updated LeftTriggerAnalog value of %f", NewControllerState.LTAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftTriggerAnalog, UserId, DeviceId, NewControllerState.LTAnalog);
+				MessageHandler->OnControllerAnalog(FGamepadKeyNames::LeftTriggerAnalog, UserId, InputDeviceId, NewControllerState.LTAnalog);
 
-				if (bUseTriggerThresholdForClick)
+				if (UseTriggerThresholdForClick)
 				{
 					// Handle the trigger theshold "virtual" button state
 					//check(ButtonMapping[10] == FGamepadKeyNames::LeftTriggerThreshold);
@@ -1346,9 +1421,9 @@ void FAndroidInputInterface::SendControllerEvents()
 			if (NewControllerState.RTAnalog != OldControllerState.RTAnalog)
 			{
 				//LOGD("    Sending updated RightTriggerAnalog value of %f", NewControllerState.RTAnalog);
-				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightTriggerAnalog, UserId, DeviceId, NewControllerState.RTAnalog);
+				MessageHandler->OnControllerAnalog(FGamepadKeyNames::RightTriggerAnalog, UserId, InputDeviceId, NewControllerState.RTAnalog);
 
-				if (bUseTriggerThresholdForClick)
+				if (UseTriggerThresholdForClick)
 				{
 					// Handle the trigger theshold "virtual" button state
 					//check(ButtonMapping[11] == FGamepadKeyNames::RightTriggerThreshold);
@@ -1366,12 +1441,12 @@ void FAndroidInputInterface::SendControllerEvents()
 					if (NewControllerState.ButtonStates[ButtonIndex])
 					{
 						//LOGD("    Sending joystick button down %d (first)", ButtonMapping[ButtonIndex]);
-						MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, DeviceId, false);
+						MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, InputDeviceId, false);
 					}
 					else
 					{
 						//LOGD("    Sending joystick button up %d", ButtonMapping[ButtonIndex]);
-						MessageHandler->OnControllerButtonReleased(ButtonMapping[ButtonIndex], UserId, DeviceId, false);
+						MessageHandler->OnControllerButtonReleased(ButtonMapping[ButtonIndex], UserId, InputDeviceId, false);
 					}
 
 					if (NewControllerState.ButtonStates[ButtonIndex])
@@ -1383,7 +1458,7 @@ void FAndroidInputInterface::SendControllerEvents()
 				else if (NewControllerState.ButtonStates[ButtonIndex] && NewControllerState.NextRepeatTime[ButtonIndex] <= CurrentTime)
 				{
 					// Send button repeat events
-					MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, DeviceId, true);
+					MessageHandler->OnControllerButtonPressed(ButtonMapping[ButtonIndex], UserId, InputDeviceId, true);
 
 					// Set the button's NextRepeatTime to the ButtonRepeatDelay
 					NewControllerState.NextRepeatTime[ButtonIndex] = CurrentTime + ButtonRepeatDelay;
@@ -1393,9 +1468,9 @@ void FAndroidInputInterface::SendControllerEvents()
 			// send controller force feedback updates if enabled
 			if (GAndroidUseControllerFeedback != 0)
 			{
-				if (DeviceMapping[ControllerIndex].DeviceInfo.FeedbackMotorCount > 0)
+				if (DeviceInfo.FeedbackMotorCount > 0)
 				{
-					UpdateControllerVibeMotors(ControllerIndex);
+					UpdateControllerVibeMotors(DeviceInfo.DeviceId, DeviceData->ControllerClass, DeviceData->ControllerVibeState);
 				}
 			}
 
@@ -1491,83 +1566,182 @@ void FAndroidInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEv
 	FAndroidInputInterface::TouchInputStack.Append(InTouchEvents);
 }
 
-int32 FAndroidInputInterface::FindExistingDevice(int32 deviceId)
+int32 FAndroidInputInterface::FindControllerId(int32 DeviceId)
 {
 	if (!bAllowControllers)
 	{
-		return -1;
+		return INDEX_NONE;
 	}
 	
 	// Treat non-positive devices ids special
-	if (deviceId < 1)
-		return -1;
+	if (DeviceId < 1)
+		return INDEX_NONE;
 
-	for (int32 ControllerIndex = 0; ControllerIndex < MAX_NUM_CONTROLLERS; ControllerIndex++)
-	{
-		if (DeviceMapping[ControllerIndex].DeviceInfo.DeviceId == deviceId && DeviceMapping[ControllerIndex].DeviceState == MappingState::Valid)
-		{
-			return ControllerIndex;
-		}
-	}
-
-	// Did not find it
-	return -1;
+	return GameControllerIdMapping.Find(DeviceId);
 }
 
-FAndroidGamepadDeviceMapping* FAndroidInputInterface::GetDeviceMapping(int32 ControllerId)
+ControllerClassType FAndroidInputInterface::GetControllerClass(int32 ControllerId) const
 {
-	if (ControllerId < 0 || ControllerId >= MAX_NUM_CONTROLLERS)
+	ControllerClassType Result = ControllerClassType::Generic;
+	
+	FAndroidGamepadDeviceMapping* OutDeviceData;
+	if (GetInputDeviceByControllerId(ControllerId, nullptr, &OutDeviceData))
 	{
-		return nullptr;
-	}
-	return &DeviceMapping[ControllerId];
-}
-
-int32 FAndroidInputInterface::GetControllerIndex(int32 deviceId)
-{
-	if (!bAllowControllers)
-	{
-		return -1;
+		return OutDeviceData->ControllerClass;
 	}
 	
-	// Treat non-positive device ids special (always controller 0)
-	if (deviceId < 1)
-		return 0;
+	return Result;
+}
 
-	// Look for this deviceId in controllers discovered
-	int32 UnassignedIndex = -1;
-	for (int32 ControllerIndex = 0; ControllerIndex < MAX_NUM_CONTROLLERS; ControllerIndex++)
+// This function can be used to check if a device ID is valid when passing both OutDeviceInfo and OutDeviceData with nullptr
+bool FAndroidInputInterface::GetInputDeviceByDeviceId(int32 DeviceId, FAndroidInputDeviceInfo** OutDeviceInfo, FAndroidGamepadDeviceMapping** OutDeviceData)
+{
+	FAndroidInputDeviceInfo* DeviceInfo = InputDeviceInfoMap.Find(DeviceId);
+	if (DeviceInfo == nullptr)
 	{
-		if (DeviceMapping[ControllerIndex].DeviceState == MappingState::Unassigned)
-		{
-			if (UnassignedIndex == -1)
-				UnassignedIndex = ControllerIndex;
-			continue;
-		}
+		return false;
+	}
 
-		if (DeviceMapping[ControllerIndex].DeviceInfo.DeviceId == deviceId)
+	if (OutDeviceInfo != nullptr)
+	{
+		*OutDeviceInfo = DeviceInfo;
+	}
+
+	if ((OutDeviceData != nullptr) && (DeviceInfo->DeviceType == InputDeviceType::GameController))
+	{
+		FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(DeviceInfo->Descriptor);
+		if (InputDeviceId == INPUTDEVICEID_NONE)
 		{
-			return ControllerIndex;
+			return false;
+		}
+		*OutDeviceData = GameControllerDataMap.Find(InputDeviceId);
+		if (*OutDeviceData == nullptr)
+		{
+			return false;
 		}
 	}
 
-	// Haven't seen this one before, make sure there is room for a new one
-	if (UnassignedIndex == -1)
-		return -1;
-
-	// Register it
-	DeviceMapping[UnassignedIndex].DeviceInfo.DeviceId = deviceId;
-	OldControllerData[UnassignedIndex].DeviceId = UnassignedIndex;
-	NewControllerData[UnassignedIndex].DeviceId = UnassignedIndex;
-
-	// Mark it for validation later
-	MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
-	DeviceMapping[UnassignedIndex].DeviceState = PotentState;
-
-	return UnassignedIndex;
+	return true;
 }
 
-void FAndroidInputInterface::HandleInputDeviceStateEvent(int32 DeviceID, InputDeviceStateEvent StateEvent)
+// This function can be used to check if a controller ID is valid when passing both OutDeviceInfo and OutDeviceData with nullptr
+bool FAndroidInputInterface::GetInputDeviceByControllerId(int32 ControllerId, FAndroidInputDeviceInfo** OutDeviceInfo, FAndroidGamepadDeviceMapping** OutDeviceData)
+{
+	if (GameControllerIdMapping.IsValidIndex(ControllerId))
+	{
+		return GetInputDeviceByDeviceId(GameControllerIdMapping[ControllerId], OutDeviceInfo, OutDeviceData);
+	}
+	return false;
+}
+
+void FAndroidInputInterface::AddPendingInputDevice(int32 DeviceId, InputDeviceType DeviceType)
+{
+	if (InputDeviceInfoMap.Contains(DeviceId))
+	{
+		return; // a changed device will return here, nothing needs to be updated at the native side.
+	}
+
+	// newly connected device is saved for now and will be validated in the next frame
+	FAndroidInputDeviceInfo& AddedDeviceInfo = InputDeviceInfoMap.Add(DeviceId);
+	AddedDeviceInfo.DeviceState = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
+	AddedDeviceInfo.DeviceType = DeviceType;
+	AddedDeviceInfo.DeviceId = DeviceId;
+
+	if (DeviceType == InputDeviceType::GameController)
+	{
+		int32 UnassignedId = -1;
+		for (int32 ControllerId = 0; ControllerId < GameControllerIdMapping.Num(); ++ControllerId)
+		{
+			int32 MappedDeviceId = GameControllerIdMapping[ControllerId];
+			if (MappedDeviceId == DeviceId)
+			{
+				return;
+			}
+			if ((UnassignedId == -1) && (!InputDeviceInfoMap.Contains(MappedDeviceId)))
+			{
+				UnassignedId = ControllerId;
+			}
+		}
+
+		if (UnassignedId == -1)
+		{
+			GameControllerIdMapping.Push(DeviceId);
+		}
+		else
+		{
+			GameControllerIdMapping[UnassignedId] = DeviceId;
+		}
+	}
+}
+
+void FAndroidInputInterface::RemoveInputDevice(int32 DeviceId)
+{
+	FAndroidInputDeviceInfo* DeviceInfo = InputDeviceInfoMap.Find(DeviceId);
+	if (DeviceInfo == nullptr)
+	{
+		UE_LOG(LogAndroid, Error, TEXT("Nonexistent input device removed, DeviceId = %d"), DeviceId);
+		return;
+	}
+
+	if (DeviceInfo->DeviceState == MappingState::Valid)
+	{
+		ExecuteOnGameThread(TEXT("Broadcast the EInputDeviceConnectionState::Disconnected status"), 
+			[Descriptor = DeviceInfo->Descriptor]()
+			{
+				MapControllerToPlayer(Descriptor, EInputDeviceConnectionState::Disconnected);
+			});
+	}
+
+	if (DeviceInfo->DeviceType == InputDeviceType::GameController)
+	{
+		FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(DeviceInfo->Descriptor);
+		check(InputDeviceId != INPUTDEVICEID_NONE);
+		// keep the game controller data for future reconnections since the FInputDeviceId won't change
+		FAndroidGamepadDeviceMapping* GameControllerData = GameControllerDataMap.Find(InputDeviceId);
+		check(GameControllerData != nullptr);
+		GameControllerData->ResetRuntimeData();
+	}
+
+	InputDeviceInfoMap.Remove(DeviceId);
+}
+
+void FAndroidInputInterface::DumpInputDevices()
+{
+#if UE_BUILD_DEVELOPMENT
+	UE_LOG(LogAndroid, Log, TEXT("===== Dump Input Devices ====="));
+
+	for (TPair<int32, FAndroidInputDeviceInfo> KVP : InputDeviceInfoMap)
+	{
+		const FAndroidInputDeviceInfo& Info = KVP.Value;
+		FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(Info.Descriptor);
+		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
+		UE_LOG(LogAndroid, Log, TEXT("DeviceInfo, DeviceId = %03d, Type = %d, State = %d, IsExternal = %d, InputDeviceId = %02d, UserId = %02d, Name = %s"),
+			Info.DeviceId, Info.DeviceType, Info.DeviceState, Info.IsExternal, InputDeviceId.GetId(), UserId.GetInternalId(), *Info.Name);
+	}
+	
+	UE_LOG(LogAndroid, Log, TEXT("---"));
+
+	for (TPair<FInputDeviceId, FAndroidGamepadDeviceMapping> KVP : GameControllerDataMap)
+	{
+		FInputDeviceId InputDeviceId = KVP.Key;
+		const FAndroidGamepadDeviceMapping& Data = KVP.Value;
+		UE_LOG(LogAndroid, Log, TEXT("DeviceData, InputDeviceId = %02d, ControllerClass = %d, ButtonRemapping = %d"),
+			InputDeviceId.GetId(), Data.ControllerClass, Data.ButtonRemapping);
+	}
+
+	UE_LOG(LogAndroid, Log, TEXT("---"));
+
+	for (int32 DeviceId : GameControllerIdMapping)
+	{
+		UE_LOG(LogAndroid, Log, TEXT("ControllerId, DeviceId = %03d"), DeviceId);
+	}
+
+	UE_LOG(LogAndroid, Log, TEXT("=============================="));
+#endif //UE_BUILD_DEVELOPMENT
+}
+
+void FAndroidInputInterface::HandleInputDeviceStateEvent(int32 DeviceId, InputDeviceStateEvent StateEvent, InputDeviceType DeviceType)
 {
 	if (!AndroidEnableInputDeviceListener)
 	{
@@ -1579,63 +1753,34 @@ void FAndroidInputInterface::HandleInputDeviceStateEvent(int32 DeviceID, InputDe
 	switch (StateEvent)
 	{
 	case InputDeviceStateEvent::Added:
+		// falls through
 	case InputDeviceStateEvent::Changed:
-		if (GetControllerIndex(DeviceID) < 0)
-		{
-			UE_LOG(LogAndroid, Error, TEXT("Gamepad connected but failed to add, DeviceID = %d"), DeviceID);
-		}
+		AddPendingInputDevice(DeviceId, DeviceType);
 		break;
 	case InputDeviceStateEvent::Removed:
-		{
-			int32 ControllerIndex = -1;
-			for (int32 Index = 0; Index < MAX_NUM_CONTROLLERS; Index++)
-			{
-				if (DeviceMapping[Index].DeviceInfo.DeviceId == DeviceID && DeviceMapping[Index].DeviceState > MappingState::Unassigned)
-				{
-					ControllerIndex = Index;
-					break;
-				}
-			}
-
-			if (ControllerIndex > -1)
-			{
-				if (DeviceMapping[ControllerIndex].DeviceState == MappingState::Valid)
-				{
-					ExecuteOnGameThread(TEXT("Broadcast the EInputDeviceConnectionState::Disconnected status"), [ControllerIndex]()
-						{
-							MapControllerToPlayer(ControllerIndex, EInputDeviceConnectionState::Disconnected);
-						});
-				}
-
-				DeviceMapping[ControllerIndex].DeviceState = MappingState::Unassigned;
-				DeviceMapping[ControllerIndex].DeviceInfo.DeviceId = 0;
-				FMemory::Memset(NewControllerData[ControllerIndex], 0);
-				FMemory::Memset(OldControllerData[ControllerIndex], 0);
-			}
-			else
-			{
-				UE_LOG(LogAndroid, Error, TEXT("Nonexistent gamepad removed, DeviceID = %d"), DeviceID);
-			}
-
-			break;
-		}
+		RemoveInputDevice(DeviceId);
+		DumpInputDevices();
+		break;
 	}
 }
 
-void FAndroidInputInterface::JoystickAxisEvent(int32 deviceId, int32 axisId, float axisValue)
+void FAndroidInputInterface::JoystickAxisEvent(int32 DeviceId, int32 AxisId, float AxisValue)
 {
 	FScopeLock Lock(&TouchInputCriticalSection);
 
-	// Get the controller index matching deviceId (if there is one)
-	deviceId = GetControllerIndex(deviceId);
-	if (deviceId == -1)
-		return;
-
-	if (AndroidEnableInputDeviceListener && DeviceMapping[deviceId].DeviceState == MappingState::ToValidate)
+	FAndroidInputDeviceInfo* DeviceInfo;
+	FAndroidGamepadDeviceMapping* DeviceData;
+	if (!GetInputDeviceByDeviceId(DeviceId, &DeviceInfo, &DeviceData))
 	{
-		MapControllerToPlayer(deviceId, EInputDeviceConnectionState::Connected);
-		DeviceMapping[deviceId].DeviceState = MappingState::Valid;
-		//UE_LOG(LogAndroid, Log, TEXT("Gamepad state change from ToValidate to Valid, DeviceID = %d"), deviceId);
+		AddPendingInputDevice(DeviceId, InputDeviceType::GameController);
+		return;
+	}
+
+	if (AndroidEnableInputDeviceListener && DeviceInfo->DeviceState == MappingState::ToValidate)
+	{
+		MapControllerToPlayer(DeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
+		DeviceInfo->DeviceState = MappingState::Valid;
+		UE_LOG(LogAndroid, Log, TEXT("Gamepad state changed to Valid, DeviceId = %d"), DeviceId);
 	}
 
 	auto RemapTriggerFunction = [](const float Minimum, const float Value)
@@ -1650,109 +1795,109 @@ void FAndroidInputInterface::JoystickAxisEvent(int32 deviceId, int32 axisId, flo
 	};
 
 	// Deal with left stick and triggers (generic)
-	switch (axisId)
+	switch (AxisId)
 	{
-		case AMOTION_EVENT_AXIS_X:			NewControllerData[deviceId].LXAnalog =  axisValue; return;
-		case AMOTION_EVENT_AXIS_Y:			NewControllerData[deviceId].LYAnalog = -axisValue; return;
+		case AMOTION_EVENT_AXIS_X:			DeviceData->NewControllerData.LXAnalog =  AxisValue; return;
+		case AMOTION_EVENT_AXIS_Y:			DeviceData->NewControllerData.LYAnalog = -AxisValue; return;
 		case AMOTION_EVENT_AXIS_LTRIGGER:
 			{
-				if (!(DeviceMapping->bMapZRZToTriggers || DeviceMapping->bMapRXRYToTriggers))
+				if (!(DeviceData->MapZRZToTriggers || DeviceData->MapRXRYToTriggers))
 				{
-					NewControllerData[deviceId].LTAnalog = RemapTriggerFunction(DeviceMapping[deviceId].LTAnalogRangeMinimum, axisValue);
+					DeviceData->NewControllerData.LTAnalog = RemapTriggerFunction(DeviceData->LTAnalogRangeMinimum, AxisValue);
 					return;
 				}
 			}
 		case AMOTION_EVENT_AXIS_RTRIGGER:
 			{
-				if (!(DeviceMapping->bMapZRZToTriggers || DeviceMapping->bMapRXRYToTriggers))
+				if (!(DeviceData->MapZRZToTriggers || DeviceData->MapRXRYToTriggers))
 				{
-					NewControllerData[deviceId].RTAnalog = RemapTriggerFunction(DeviceMapping[deviceId].RTAnalogRangeMinimum, axisValue);
+					DeviceData->NewControllerData.RTAnalog = RemapTriggerFunction(DeviceData->RTAnalogRangeMinimum, AxisValue);
 					return;
 				}
 			}
 	}
 
 	// Deal with right stick Z/RZ events
-	if (DeviceMapping[deviceId].bRightStickZRZ)
+	if (DeviceData->RightStickZRZ)
 	{
-		switch (axisId)
+		switch (AxisId)
 		{
-			case AMOTION_EVENT_AXIS_Z:		NewControllerData[deviceId].RXAnalog =  axisValue; return;
-			case AMOTION_EVENT_AXIS_RZ:		NewControllerData[deviceId].RYAnalog = -axisValue; return;
+			case AMOTION_EVENT_AXIS_Z:		DeviceData->NewControllerData.RXAnalog =  AxisValue; return;
+			case AMOTION_EVENT_AXIS_RZ:		DeviceData->NewControllerData.RYAnalog = -AxisValue; return;
 		}
 	}
 
 	// Deal with right stick RX/RY events
-	if (DeviceMapping[deviceId].bRightStickRXRY)
+	if (DeviceData->RightStickRXRY)
 	{
-		switch (axisId)
+		switch (AxisId)
 		{
-			case AMOTION_EVENT_AXIS_RX:		NewControllerData[deviceId].RXAnalog =  axisValue; return;
-			case AMOTION_EVENT_AXIS_RY:		NewControllerData[deviceId].RYAnalog = -axisValue; return;
+			case AMOTION_EVENT_AXIS_RX:		DeviceData->NewControllerData.RXAnalog =  AxisValue; return;
+			case AMOTION_EVENT_AXIS_RY:		DeviceData->NewControllerData.RYAnalog = -AxisValue; return;
 		}
 	}
 
 	// Deal with Z/RZ mapping to triggers
-	if (DeviceMapping[deviceId].bMapZRZToTriggers)
+	if (DeviceData->MapZRZToTriggers)
 	{
-		switch (axisId)
+		switch (AxisId)
 		{
-			case AMOTION_EVENT_AXIS_Z:		NewControllerData[deviceId].LTAnalog = RemapTriggerFunction(DeviceMapping[deviceId].LTAnalogRangeMinimum, axisValue); return;
-			case AMOTION_EVENT_AXIS_RZ:		NewControllerData[deviceId].RTAnalog = RemapTriggerFunction(DeviceMapping[deviceId].RTAnalogRangeMinimum, axisValue); return;
+			case AMOTION_EVENT_AXIS_Z:		DeviceData->NewControllerData.LTAnalog = RemapTriggerFunction(DeviceData->LTAnalogRangeMinimum, AxisValue); return;
+			case AMOTION_EVENT_AXIS_RZ:		DeviceData->NewControllerData.RTAnalog = RemapTriggerFunction(DeviceData->RTAnalogRangeMinimum, AxisValue); return;
 		}
 	}
 
-	if (DeviceMapping[deviceId].bMapRXRYToTriggers)
+	if (DeviceData->MapRXRYToTriggers)
 	{
-		switch (axisId)
+		switch (AxisId)
 		{
-			case AMOTION_EVENT_AXIS_RX:		NewControllerData[deviceId].LTAnalog = RemapTriggerFunction(DeviceMapping[deviceId].LTAnalogRangeMinimum, axisValue); return;
-			case AMOTION_EVENT_AXIS_RY:		NewControllerData[deviceId].RTAnalog = RemapTriggerFunction(DeviceMapping[deviceId].RTAnalogRangeMinimum, axisValue); return;
+			case AMOTION_EVENT_AXIS_RX:		DeviceData->NewControllerData.LTAnalog = RemapTriggerFunction(DeviceData->LTAnalogRangeMinimum, AxisValue); return;
+			case AMOTION_EVENT_AXIS_RY:		DeviceData->NewControllerData.RTAnalog = RemapTriggerFunction(DeviceData->RTAnalogRangeMinimum, AxisValue); return;
 		}
 	}
 
 	// Deal with hat (convert to DPAD buttons)
-	if (DeviceMapping[deviceId].bSupportsHat)
+	if (DeviceData->SupportsHat)
 	{
 		// Apply a small dead zone to hats
-		const float deadZone = 0.2f;
+		const float DeadZone = 0.2f;
 
-		switch (axisId)
+		switch (AxisId)
 		{
 			case AMOTION_EVENT_AXIS_HAT_X:
 				// AMOTION_EVENT_AXIS_HAT_X translates to KEYCODE_DPAD_LEFT and AKEYCODE_DPAD_RIGHT
-				if (axisValue > deadZone)
+				if (AxisValue > DeadZone)
 				{
-					NewControllerData[deviceId].ButtonStates[14] = false;	// DPAD_LEFT released
-					NewControllerData[deviceId].ButtonStates[15] = true;	// DPAD_RIGHT pressed
+					DeviceData->NewControllerData.ButtonStates[14] = false;	// DPAD_LEFT released
+					DeviceData->NewControllerData.ButtonStates[15] = true;	// DPAD_RIGHT pressed
 				}
-				else if (axisValue < -deadZone)
+				else if (AxisValue < -DeadZone)
 				{
-					NewControllerData[deviceId].ButtonStates[14] = true;	// DPAD_LEFT pressed
-					NewControllerData[deviceId].ButtonStates[15] = false;	// DPAD_RIGHT released
+					DeviceData->NewControllerData.ButtonStates[14] = true;	// DPAD_LEFT pressed
+					DeviceData->NewControllerData.ButtonStates[15] = false;	// DPAD_RIGHT released
 				}
 				else
 				{
-					NewControllerData[deviceId].ButtonStates[14] = false;	// DPAD_LEFT released
-					NewControllerData[deviceId].ButtonStates[15] = false;	// DPAD_RIGHT released
+					DeviceData->NewControllerData.ButtonStates[14] = false;	// DPAD_LEFT released
+					DeviceData->NewControllerData.ButtonStates[15] = false;	// DPAD_RIGHT released
 				}
 				return;
 			case AMOTION_EVENT_AXIS_HAT_Y:
 				// AMOTION_EVENT_AXIS_HAT_Y translates to KEYCODE_DPAD_UP and AKEYCODE_DPAD_DOWN
-				if (axisValue > deadZone)
+				if (AxisValue > DeadZone)
 				{
-					NewControllerData[deviceId].ButtonStates[12] = false;	// DPAD_UP released
-					NewControllerData[deviceId].ButtonStates[13] = true;	// DPAD_DOWN pressed
+					DeviceData->NewControllerData.ButtonStates[12] = false;	// DPAD_UP released
+					DeviceData->NewControllerData.ButtonStates[13] = true;	// DPAD_DOWN pressed
 				}
-				else if (axisValue < -deadZone)
+				else if (AxisValue < -DeadZone)
 				{
-					NewControllerData[deviceId].ButtonStates[12] = true;	// DPAD_UP pressed
-					NewControllerData[deviceId].ButtonStates[13] = false;	// DPAD_DOWN released
+					DeviceData->NewControllerData.ButtonStates[12] = true;	// DPAD_UP pressed
+					DeviceData->NewControllerData.ButtonStates[13] = false;	// DPAD_DOWN released
 				}
 				else
 				{
-					NewControllerData[deviceId].ButtonStates[12] = false;	// DPAD_UP released
-					NewControllerData[deviceId].ButtonStates[13] = false;	// DPAD_DOWN released
+					DeviceData->NewControllerData.ButtonStates[12] = false;	// DPAD_UP released
+					DeviceData->NewControllerData.ButtonStates[13] = false;	// DPAD_DOWN released
 				}
 				return;
 		}
@@ -1763,175 +1908,179 @@ void FAndroidInputInterface::JoystickButtonEvent(int32 deviceId, int32 buttonId,
 {
 	FScopeLock Lock(&TouchInputCriticalSection);
 
-	// Get the controller index matching deviceId (if there is one)
-	deviceId = GetControllerIndex(deviceId);
-	if (deviceId == -1)
-		return;
-
-	if (AndroidEnableInputDeviceListener && DeviceMapping[deviceId].DeviceState == MappingState::ToValidate)
+	FAndroidInputDeviceInfo* DeviceInfo;
+	FAndroidGamepadDeviceMapping* DeviceData;
+	if (!GetInputDeviceByDeviceId(deviceId, &DeviceInfo, &DeviceData))
 	{
-		MapControllerToPlayer(deviceId, EInputDeviceConnectionState::Connected);
-		DeviceMapping[deviceId].DeviceState = MappingState::Valid;
-		//UE_LOG(LogAndroid, Log, TEXT("Gamepad state change from ToValidate to Valid, DeviceID = %d"), deviceId);
+		AddPendingInputDevice(deviceId, InputDeviceType::GameController);
+		return;
 	}
 
-	//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("JoystickButtonEvent[%d]: %d"), (int)DeviceMapping[deviceId].ButtonRemapping, buttonId);
+	if (AndroidEnableInputDeviceListener && DeviceInfo->DeviceState == MappingState::ToValidate)
+	{
+		MapControllerToPlayer(DeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
+		DeviceInfo->DeviceState = MappingState::Valid;
+		UE_LOG(LogAndroid, Log, TEXT("Gamepad state changed to Valid, DeviceId = %d"), deviceId);
+		DumpInputDevices();
+	}
 
-	if (DeviceMapping[deviceId].ControllerClass == ControllerClassType::PlaystationWireless)
+	//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("JoystickButtonEvent[%d]: %d"), (int)DeviceData->ButtonRemapping, buttonId);
+
+	if (DeviceData->ControllerClass == ControllerClassType::PlaystationWireless)
 	{
 		if (buttonId == 3002)
 		{
-			NewControllerData[deviceId].ButtonStates[7] = buttonDown;  // Touchpad = Special Left
+			DeviceData->NewControllerData.ButtonStates[7] = buttonDown;  // Touchpad = Special Left
 			return;
 		}
 	}
 
 	// Deal with button remapping
-	switch (DeviceMapping[deviceId].ButtonRemapping)
+	switch (DeviceData->ButtonRemapping)
 	{
 		case ButtonRemapType::Normal:
 			switch (buttonId)
 			{
 				case AKEYCODE_BUTTON_A:
-				case AKEYCODE_DPAD_CENTER:   NewControllerData[deviceId].ButtonStates[0] = buttonDown; break;
-				case AKEYCODE_BUTTON_B:      NewControllerData[deviceId].ButtonStates[1] = buttonDown; break;
-				case AKEYCODE_BUTTON_X:      NewControllerData[deviceId].ButtonStates[2] = buttonDown; break;
-				case AKEYCODE_BUTTON_Y:      NewControllerData[deviceId].ButtonStates[3] = buttonDown; break;
-				case AKEYCODE_BUTTON_L1:     NewControllerData[deviceId].ButtonStates[4] = buttonDown;
-											 if (DeviceMapping[deviceId].bMapL1R1ToTriggers)
+				case AKEYCODE_DPAD_CENTER:   DeviceData->NewControllerData.ButtonStates[0] = buttonDown; break;
+				case AKEYCODE_BUTTON_B:      DeviceData->NewControllerData.ButtonStates[1] = buttonDown; break;
+				case AKEYCODE_BUTTON_X:      DeviceData->NewControllerData.ButtonStates[2] = buttonDown; break;
+				case AKEYCODE_BUTTON_Y:      DeviceData->NewControllerData.ButtonStates[3] = buttonDown; break;
+				case AKEYCODE_BUTTON_L1:     DeviceData->NewControllerData.ButtonStates[4] = buttonDown;
+											 if (DeviceData->MapL1R1ToTriggers)
 											 {
-												 NewControllerData[deviceId].ButtonStates[10] = buttonDown;
+												 DeviceData->NewControllerData.ButtonStates[10] = buttonDown;
 											 }
 											 break;
-				case AKEYCODE_BUTTON_R1:     NewControllerData[deviceId].ButtonStates[5] = buttonDown;
-											 if (DeviceMapping[deviceId].bMapL1R1ToTriggers)
+				case AKEYCODE_BUTTON_R1:     DeviceData->NewControllerData.ButtonStates[5] = buttonDown;
+											 if (DeviceData->MapL1R1ToTriggers)
 											 {
-												 NewControllerData[deviceId].ButtonStates[11] = buttonDown;
+												 DeviceData->NewControllerData.ButtonStates[11] = buttonDown;
 											 }
 											 break;
 				case AKEYCODE_BUTTON_START:
-				case AKEYCODE_MENU:          NewControllerData[deviceId].ButtonStates[6] = buttonDown;
+				case AKEYCODE_MENU:          DeviceData->NewControllerData.ButtonStates[6] = buttonDown;
 											 if (!bBlockAndroidKeysOnControllers)
 											 {
-												 NewControllerData[deviceId].ButtonStates[17] = buttonDown;
+												 DeviceData->NewControllerData.ButtonStates[17] = buttonDown;
 											 }
 											 break;
 				case AKEYCODE_BUTTON_SELECT:
-				case AKEYCODE_BACK:          NewControllerData[deviceId].ButtonStates[7] = buttonDown;
+				case AKEYCODE_BACK:          DeviceData->NewControllerData.ButtonStates[7] = buttonDown;
 											 if (!bBlockAndroidKeysOnControllers)
 											 {
-												 NewControllerData[deviceId].ButtonStates[16] = buttonDown;
+												 DeviceData->NewControllerData.ButtonStates[16] = buttonDown;
 											 }
 											 break;
-				case AKEYCODE_BUTTON_THUMBL: NewControllerData[deviceId].ButtonStates[8] = buttonDown; break;
-				case AKEYCODE_BUTTON_THUMBR: NewControllerData[deviceId].ButtonStates[9] = buttonDown; break;
-				case AKEYCODE_BUTTON_L2:     NewControllerData[deviceId].ButtonStates[10] = buttonDown; break;
-				case AKEYCODE_BUTTON_R2:     NewControllerData[deviceId].ButtonStates[11] = buttonDown; break;
-				case AKEYCODE_DPAD_UP:       NewControllerData[deviceId].ButtonStates[12] = buttonDown; break;
-				case AKEYCODE_DPAD_DOWN:     NewControllerData[deviceId].ButtonStates[13] = buttonDown; break;
-				case AKEYCODE_DPAD_LEFT:     NewControllerData[deviceId].ButtonStates[14] = buttonDown; break;
-				case AKEYCODE_DPAD_RIGHT:    NewControllerData[deviceId].ButtonStates[15] = buttonDown; break;
+				case AKEYCODE_BUTTON_THUMBL: DeviceData->NewControllerData.ButtonStates[8] = buttonDown; break;
+				case AKEYCODE_BUTTON_THUMBR: DeviceData->NewControllerData.ButtonStates[9] = buttonDown; break;
+				case AKEYCODE_BUTTON_L2:     DeviceData->NewControllerData.ButtonStates[10] = buttonDown; break;
+				case AKEYCODE_BUTTON_R2:     DeviceData->NewControllerData.ButtonStates[11] = buttonDown; break;
+				case AKEYCODE_DPAD_UP:       DeviceData->NewControllerData.ButtonStates[12] = buttonDown; break;
+				case AKEYCODE_DPAD_DOWN:     DeviceData->NewControllerData.ButtonStates[13] = buttonDown; break;
+				case AKEYCODE_DPAD_LEFT:     DeviceData->NewControllerData.ButtonStates[14] = buttonDown; break;
+				case AKEYCODE_DPAD_RIGHT:    DeviceData->NewControllerData.ButtonStates[15] = buttonDown; break;
 			}
 			break;
 
 		case ButtonRemapType::XBox:
 			switch (buttonId)
 			{
-				case AKEYCODE_BUTTON_A:      NewControllerData[deviceId].ButtonStates[0] = buttonDown; break; // A
-				case AKEYCODE_BUTTON_B:      NewControllerData[deviceId].ButtonStates[1] = buttonDown; break; // B
-				case AKEYCODE_BUTTON_C:      NewControllerData[deviceId].ButtonStates[2] = buttonDown; break; // X
-				case AKEYCODE_BUTTON_X:      NewControllerData[deviceId].ButtonStates[3] = buttonDown; break; // Y
-				case AKEYCODE_BUTTON_Y:      NewControllerData[deviceId].ButtonStates[4] = buttonDown; break; // L1
-				case AKEYCODE_BUTTON_Z:      NewControllerData[deviceId].ButtonStates[5] = buttonDown; break; // R1
-				case AKEYCODE_BUTTON_R1:     NewControllerData[deviceId].ButtonStates[6] = buttonDown;
+				case AKEYCODE_BUTTON_A:      DeviceData->NewControllerData.ButtonStates[0] = buttonDown; break; // A
+				case AKEYCODE_BUTTON_B:      DeviceData->NewControllerData.ButtonStates[1] = buttonDown; break; // B
+				case AKEYCODE_BUTTON_C:      DeviceData->NewControllerData.ButtonStates[2] = buttonDown; break; // X
+				case AKEYCODE_BUTTON_X:      DeviceData->NewControllerData.ButtonStates[3] = buttonDown; break; // Y
+				case AKEYCODE_BUTTON_Y:      DeviceData->NewControllerData.ButtonStates[4] = buttonDown; break; // L1
+				case AKEYCODE_BUTTON_Z:      DeviceData->NewControllerData.ButtonStates[5] = buttonDown; break; // R1
+				case AKEYCODE_BUTTON_R1:     DeviceData->NewControllerData.ButtonStates[6] = buttonDown;
 											 if (!bBlockAndroidKeysOnControllers)
 											 {
-												 NewControllerData[deviceId].ButtonStates[17] = buttonDown; // Menu
+												 DeviceData->NewControllerData.ButtonStates[17] = buttonDown; // Menu
 											 }
 											 break;
-				case AKEYCODE_BUTTON_L1:     NewControllerData[deviceId].ButtonStates[7] = buttonDown;
+				case AKEYCODE_BUTTON_L1:     DeviceData->NewControllerData.ButtonStates[7] = buttonDown;
 											 if (!bBlockAndroidKeysOnControllers)
 											 {
-												 NewControllerData[deviceId].ButtonStates[16] = buttonDown; // View
+												 DeviceData->NewControllerData.ButtonStates[16] = buttonDown; // View
 											 }
 											 break;
-				case AKEYCODE_BUTTON_L2:     NewControllerData[deviceId].ButtonStates[8] = buttonDown; break; // ThumbL
-				case AKEYCODE_BUTTON_R2:     NewControllerData[deviceId].ButtonStates[9] = buttonDown; break; // ThumbR
+				case AKEYCODE_BUTTON_L2:     DeviceData->NewControllerData.ButtonStates[8] = buttonDown; break; // ThumbL
+				case AKEYCODE_BUTTON_R2:     DeviceData->NewControllerData.ButtonStates[9] = buttonDown; break; // ThumbR
 			}
 			break;
 
 		case ButtonRemapType::PS4:
 			switch (buttonId)
 			{
-				case AKEYCODE_BUTTON_B:      NewControllerData[deviceId].ButtonStates[0] = buttonDown; break; // Cross
-				case AKEYCODE_BUTTON_C:      NewControllerData[deviceId].ButtonStates[1] = buttonDown; break; // Circle
-				case AKEYCODE_BUTTON_A:      NewControllerData[deviceId].ButtonStates[2] = buttonDown; break; // Square
-				case AKEYCODE_BUTTON_X:      NewControllerData[deviceId].ButtonStates[3] = buttonDown; break; // Triangle
-				case AKEYCODE_BUTTON_Y:      NewControllerData[deviceId].ButtonStates[4] = buttonDown; break; // L1
-				case AKEYCODE_BUTTON_Z:      NewControllerData[deviceId].ButtonStates[5] = buttonDown; break; // R1
-				case AKEYCODE_BUTTON_L2:     NewControllerData[deviceId].ButtonStates[6] = buttonDown;
+				case AKEYCODE_BUTTON_B:      DeviceData->NewControllerData.ButtonStates[0] = buttonDown; break; // Cross
+				case AKEYCODE_BUTTON_C:      DeviceData->NewControllerData.ButtonStates[1] = buttonDown; break; // Circle
+				case AKEYCODE_BUTTON_A:      DeviceData->NewControllerData.ButtonStates[2] = buttonDown; break; // Square
+				case AKEYCODE_BUTTON_X:      DeviceData->NewControllerData.ButtonStates[3] = buttonDown; break; // Triangle
+				case AKEYCODE_BUTTON_Y:      DeviceData->NewControllerData.ButtonStates[4] = buttonDown; break; // L1
+				case AKEYCODE_BUTTON_Z:      DeviceData->NewControllerData.ButtonStates[5] = buttonDown; break; // R1
+				case AKEYCODE_BUTTON_L2:     DeviceData->NewControllerData.ButtonStates[6] = buttonDown;
 											 if (!bBlockAndroidKeysOnControllers)
 											 {
-											 	NewControllerData[deviceId].ButtonStates[17] = buttonDown; // Options
+											 	DeviceData->NewControllerData.ButtonStates[17] = buttonDown; // Options
 											 }
 											 break;
-				case AKEYCODE_MENU:          NewControllerData[deviceId].ButtonStates[7] = buttonDown;
+				case AKEYCODE_MENU:          DeviceData->NewControllerData.ButtonStates[7] = buttonDown;
 											 if (!bBlockAndroidKeysOnControllers)
 											 {
-												 NewControllerData[deviceId].ButtonStates[16] = buttonDown; // Touchpad
+												 DeviceData->NewControllerData.ButtonStates[16] = buttonDown; // Touchpad
 											 }
 											 break;
-				case AKEYCODE_BUTTON_SELECT: NewControllerData[deviceId].ButtonStates[8] = buttonDown; break; // ThumbL
-				case AKEYCODE_BUTTON_START:  NewControllerData[deviceId].ButtonStates[9] = buttonDown; break; // ThumbR
-				case AKEYCODE_BUTTON_L1:     NewControllerData[deviceId].ButtonStates[10] = buttonDown; break; // L2
-				case AKEYCODE_BUTTON_R1:     NewControllerData[deviceId].ButtonStates[11] = buttonDown; break; // R2
+				case AKEYCODE_BUTTON_SELECT: DeviceData->NewControllerData.ButtonStates[8] = buttonDown; break; // ThumbL
+				case AKEYCODE_BUTTON_START:  DeviceData->NewControllerData.ButtonStates[9] = buttonDown; break; // ThumbR
+				case AKEYCODE_BUTTON_L1:     DeviceData->NewControllerData.ButtonStates[10] = buttonDown; break; // L2
+				case AKEYCODE_BUTTON_R1:     DeviceData->NewControllerData.ButtonStates[11] = buttonDown; break; // R2
 			}
 			break;
 		case ButtonRemapType::PS5:
 			switch (buttonId)
 			{
-				case AKEYCODE_BUTTON_B:      NewControllerData[deviceId].ButtonStates[0] = buttonDown; break; // Cross
-				case AKEYCODE_BUTTON_C:      NewControllerData[deviceId].ButtonStates[1] = buttonDown; break; // Circle
-				case AKEYCODE_BUTTON_A:      NewControllerData[deviceId].ButtonStates[2] = buttonDown; break; // Square
-				case AKEYCODE_BUTTON_X:      NewControllerData[deviceId].ButtonStates[3] = buttonDown; break; // Triangle
-				case AKEYCODE_BUTTON_Y:      NewControllerData[deviceId].ButtonStates[4] = buttonDown; break; // L1
-				case AKEYCODE_BUTTON_Z:      NewControllerData[deviceId].ButtonStates[5] = buttonDown; break; // R1
-				case AKEYCODE_BUTTON_R2:     NewControllerData[deviceId].ButtonStates[6] = buttonDown;
+				case AKEYCODE_BUTTON_B:      DeviceData->NewControllerData.ButtonStates[0] = buttonDown; break; // Cross
+				case AKEYCODE_BUTTON_C:      DeviceData->NewControllerData.ButtonStates[1] = buttonDown; break; // Circle
+				case AKEYCODE_BUTTON_A:      DeviceData->NewControllerData.ButtonStates[2] = buttonDown; break; // Square
+				case AKEYCODE_BUTTON_X:      DeviceData->NewControllerData.ButtonStates[3] = buttonDown; break; // Triangle
+				case AKEYCODE_BUTTON_Y:      DeviceData->NewControllerData.ButtonStates[4] = buttonDown; break; // L1
+				case AKEYCODE_BUTTON_Z:      DeviceData->NewControllerData.ButtonStates[5] = buttonDown; break; // R1
+				case AKEYCODE_BUTTON_R2:     DeviceData->NewControllerData.ButtonStates[6] = buttonDown;
 					if (!bBlockAndroidKeysOnControllers)
 					{
-						NewControllerData[deviceId].ButtonStates[17] = buttonDown; // Options
+						DeviceData->NewControllerData.ButtonStates[17] = buttonDown; // Options
 					}
 					break;
-				case AKEYCODE_BUTTON_THUMBL:          NewControllerData[deviceId].ButtonStates[7] = buttonDown;
+				case AKEYCODE_BUTTON_THUMBL:          DeviceData->NewControllerData.ButtonStates[7] = buttonDown;
 					if (!bBlockAndroidKeysOnControllers)
 					{
-						NewControllerData[deviceId].ButtonStates[16] = buttonDown; // Touchpad
+						DeviceData->NewControllerData.ButtonStates[16] = buttonDown; // Touchpad
 					}
 					break;
-				case AKEYCODE_BUTTON_SELECT: NewControllerData[deviceId].ButtonStates[8] = buttonDown; break; // ThumbL
-				case AKEYCODE_BUTTON_START:  NewControllerData[deviceId].ButtonStates[9] = buttonDown; break; // ThumbR
-				case AKEYCODE_BUTTON_L1:     NewControllerData[deviceId].ButtonStates[10]= buttonDown; break; // L2
-				case AKEYCODE_BUTTON_R1:     NewControllerData[deviceId].ButtonStates[11] = buttonDown; break; // R2
+				case AKEYCODE_BUTTON_SELECT: DeviceData->NewControllerData.ButtonStates[8] = buttonDown; break; // ThumbL
+				case AKEYCODE_BUTTON_START:  DeviceData->NewControllerData.ButtonStates[9] = buttonDown; break; // ThumbR
+				case AKEYCODE_BUTTON_L1:     DeviceData->NewControllerData.ButtonStates[10]= buttonDown; break; // L2
+				case AKEYCODE_BUTTON_R1:     DeviceData->NewControllerData.ButtonStates[11] = buttonDown; break; // R2
 			}
 			break;
 		case ButtonRemapType::PS5New:
 			switch (buttonId)
 			{
-				case AKEYCODE_BUTTON_A:		NewControllerData[deviceId].ButtonStates[0] = buttonDown; break; // Cross
-				case AKEYCODE_BUTTON_B:		NewControllerData[deviceId].ButtonStates[1] = buttonDown; break; // Circle
-				case AKEYCODE_BUTTON_X:		NewControllerData[deviceId].ButtonStates[2] = buttonDown; break; // Triangle
-				case AKEYCODE_BUTTON_Y:		NewControllerData[deviceId].ButtonStates[3] = buttonDown; break; // Square
-				case AKEYCODE_BUTTON_L1:	NewControllerData[deviceId].ButtonStates[4] = buttonDown; break; // L1
-				case AKEYCODE_BUTTON_R1:	NewControllerData[deviceId].ButtonStates[5] = buttonDown; break; // R1
-				case AKEYCODE_BUTTON_THUMBL:NewControllerData[deviceId].ButtonStates[8] = buttonDown; break; // L3
-				case AKEYCODE_BUTTON_THUMBR:NewControllerData[deviceId].ButtonStates[9] = buttonDown; break; // R3
-				case AKEYCODE_BUTTON_L2:	NewControllerData[deviceId].ButtonStates[10] = buttonDown; break; // L2
-				case AKEYCODE_BUTTON_R2:	NewControllerData[deviceId].ButtonStates[11] = buttonDown; break; // R2
-				case 3002:		NewControllerData[deviceId].ButtonStates[16] = buttonDown; break; // Touchpad
-				case AKEYCODE_BUTTON_START:	NewControllerData[deviceId].ButtonStates[6] = buttonDown; // Options
+				case AKEYCODE_BUTTON_A:		DeviceData->NewControllerData.ButtonStates[0] = buttonDown; break; // Cross
+				case AKEYCODE_BUTTON_B:		DeviceData->NewControllerData.ButtonStates[1] = buttonDown; break; // Circle
+				case AKEYCODE_BUTTON_X:		DeviceData->NewControllerData.ButtonStates[2] = buttonDown; break; // Triangle
+				case AKEYCODE_BUTTON_Y:		DeviceData->NewControllerData.ButtonStates[3] = buttonDown; break; // Square
+				case AKEYCODE_BUTTON_L1:	DeviceData->NewControllerData.ButtonStates[4] = buttonDown; break; // L1
+				case AKEYCODE_BUTTON_R1:	DeviceData->NewControllerData.ButtonStates[5] = buttonDown; break; // R1
+				case AKEYCODE_BUTTON_THUMBL:DeviceData->NewControllerData.ButtonStates[8] = buttonDown; break; // L3
+				case AKEYCODE_BUTTON_THUMBR:DeviceData->NewControllerData.ButtonStates[9] = buttonDown; break; // R3
+				case AKEYCODE_BUTTON_L2:	DeviceData->NewControllerData.ButtonStates[10] = buttonDown; break; // L2
+				case AKEYCODE_BUTTON_R2:	DeviceData->NewControllerData.ButtonStates[11] = buttonDown; break; // R2
+				case 3002:		DeviceData->NewControllerData.ButtonStates[16] = buttonDown; break; // Touchpad
+				case AKEYCODE_BUTTON_START:	DeviceData->NewControllerData.ButtonStates[6] = buttonDown; // Options
 					if (!bBlockAndroidKeysOnControllers)
 					{
-						NewControllerData[deviceId].ButtonStates[17] = buttonDown; // Options
+						DeviceData->NewControllerData.ButtonStates[17] = buttonDown; // Options
 					}
 					break;
 			}
@@ -1940,16 +2089,20 @@ void FAndroidInputInterface::JoystickButtonEvent(int32 deviceId, int32 buttonId,
 }
 
 
-int32 FAndroidInputInterface::GetAlternateKeyEventForMouse(int32 deviceID, int32 buttonID)
+int32 FAndroidInputInterface::GetAlternateKeyEventForMouse(int32 deviceId, int32 buttonId)
 {
 	FScopeLock Lock(&TouchInputCriticalSection);
-	const int32 ControllerIndex = FindExistingDevice(deviceID);
-	if(ControllerIndex != -1
-		&& buttonID == 0
-		&& DeviceMapping[ControllerIndex].DeviceState == Valid
-		&& DeviceMapping[ControllerIndex].ControllerClass == PlaystationWireless)
+
+	if (buttonId == 0)
 	{
-		return 3002;
+		FAndroidInputDeviceInfo* Info;
+		FAndroidGamepadDeviceMapping* data;
+		if (GetInputDeviceByDeviceId(deviceId, &Info, &data) &&
+			Info->DeviceState == MappingState::Valid &&
+			data->ControllerClass == ControllerClassType::PlaystationWireless)
+		{
+			return 3002;
+		}
 	}
 	return 0;
 }

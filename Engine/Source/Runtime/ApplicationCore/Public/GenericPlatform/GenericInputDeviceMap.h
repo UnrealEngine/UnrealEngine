@@ -29,7 +29,7 @@ public:
 	* If one does not exist yet, such as for a newly connected device,
 	* then create one from the IPlatformInputDeviceMapper.
 	*/
-	[[nodiscard]] FInputDeviceId GetOrCreateDeviceId(const TDeviceKeyType DeviceKey)
+	[[nodiscard]] FInputDeviceId GetOrCreateDeviceId(const TDeviceKeyType& DeviceKey)
 	{
 		FInputDeviceId OutDeviceId = INPUTDEVICEID_NONE;
 		
@@ -54,11 +54,25 @@ public:
 	}
 
 	/**
+	* Maps a DeviceKey to the default FInputDeviceId which has the internal value 0.
+	* Returns the default FInputDeviceId for straightforward use.
+	*/
+	[[nodiscard]] FInputDeviceId MapDefaultInputDevice(const TDeviceKeyType& DeviceKey)
+	{
+		FInputDeviceId OutDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+
+		MappedDeviceIds.Add(DeviceKey, OutDeviceId);
+		MappedIdToKey.Add(OutDeviceId, DeviceKey);
+
+		return OutDeviceId;
+	}
+
+	/**
 	* Returns the FInputDeviceId for the given device key.
 	* 
 	* Returns FInputDeviceId::Invalid if it is not yet mapped.
 	*/
-	[[nodiscard]] FInputDeviceId FindDeviceId(const TDeviceKeyType DeviceKey) const
+	[[nodiscard]] FInputDeviceId FindDeviceId(const TDeviceKeyType& DeviceKey) const
 	{
 		FInputDeviceId OutDeviceId = INPUTDEVICEID_NONE;
 
@@ -74,7 +88,7 @@ public:
 	/**
 	* Returns the FInputDeviceId associated with the given device key. Asserts if not found.
 	*/
-	[[nodiscard]] FInputDeviceId FindDeviceIdChecked(const TDeviceKeyType DeviceKey) const
+	[[nodiscard]] FInputDeviceId FindDeviceIdChecked(const TDeviceKeyType& DeviceKey) const
 	{
 		return MappedDeviceIds.FindChecked(DeviceKey);
 	}

@@ -23,13 +23,19 @@ public class GameControllerManager
 
 	private ArrayList<Integer> listDeviceId = new ArrayList<Integer>();
 
+	enum InputDeviceType
+	{
+		Unknown,
+		TouchScreen,
+		GameController,
+	}
+
 	enum InputDeviceState
 	{
 		Added,
 		Removed,
-		Changed
-	};
-
+		Changed,
+	}
 
     public GameControllerManager(InputManager inputMgr)
     {
@@ -41,8 +47,6 @@ public class GameControllerManager
         return inputManager;
     }
 
-	private native void nativeOnZeroInputDevices();
-
     public void scanDevices()
     {
         int[] deviceIds = inputManager.getInputDeviceIds();
@@ -52,7 +56,7 @@ public class GameControllerManager
 		{
 			if (listDeviceId.indexOf(deviceId) == -1)
 			{
-				onInputDeviceAdded(deviceId);
+				handleInputDeviceAdded(deviceId);
 			}
 		}
 
@@ -74,7 +78,7 @@ public class GameControllerManager
 
 			if (!found)
 			{
-				nativeOnInputDeviceStateEvent(prevId, InputDeviceState.Removed.ordinal());
+				handleInputDeviceRemoved(prevId, false);
 				listDeviceId.remove(index--);
 
 				Log.debug("scanDevices removes device: " + prevId);
@@ -112,6 +116,22 @@ public class GameControllerManager
         }
     }
 
+	private static boolean isTouchScreen(int deviceId)
+	{
+		InputDevice inputDevice = InputDevice.getDevice(deviceId);
+		if (inputDevice != null)
+		{
+			int inputDeviceSources = inputDevice.getSources();
+			int maskTouchScreen = InputDevice.SOURCE_ANY & InputDevice.SOURCE_TOUCHSCREEN;
+			if ((inputDevice.isVirtual() == false) &&
+				((inputDeviceSources & maskTouchScreen) != 0))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
     private static boolean isGameController(int deviceId) 
 	{
         InputDevice inputDevice = InputDevice.getDevice(deviceId);
@@ -146,60 +166,76 @@ public class GameControllerManager
         return false;
     }
 
-	private native void nativeOnInputDeviceStateEvent(int deviceId, int state);
+	private native void nativeOnInputDeviceStateEvent(int deviceId, int state, int type);
+
+	private InputDeviceType GetDeviceType(int deviceId)
+	{
+		if (isTouchScreen(deviceId))
+		{
+			return InputDeviceType.TouchScreen;
+		}
+		if (isGameController(deviceId))
+		{
+			return InputDeviceType.GameController;
+		}
+		return InputDeviceType.Unknown;
+	}
+
+	private void handleInputDeviceAdded(int deviceId)
+	{
+		if (listDeviceId.indexOf(deviceId) == -1)
+		{
+			listDeviceId.add(deviceId);
+		}
+		
+		InputDeviceType deviceType = GetDeviceType(deviceId);
+		if (deviceType != InputDeviceType.Unknown)
+		{
+			nativeOnInputDeviceStateEvent(deviceId, InputDeviceState.Added.ordinal(), deviceType.ordinal());
+		}
+	}
+
+	private void handleInputDeviceRemoved(int deviceId, boolean removeFromList)
+	{
+		if (removeFromList)
+		{
+			for (int index = 0; index < listDeviceId.size(); ++index)
+			{
+				if (listDeviceId.get(index) == deviceId)
+				{
+					listDeviceId.remove(index);
+					break;
+				}
+			}
+		}
+
+		// the device has been removed. use Unknown for the type parameter.
+		nativeOnInputDeviceStateEvent(deviceId, InputDeviceState.Removed.ordinal(), InputDeviceType.Unknown.ordinal());
+	}
 
     public void onInputDeviceAdded(int deviceId)
     {
 	    Log.debug("onInputDeviceAdded, id: " + deviceId);
-
-		if (listDeviceId.indexOf(deviceId) != -1)
-		{
-			Log.warn("adding an input device already existed, id: " + deviceId);
-			return;
-		}
-
-        if (!isGameController(deviceId))
-		{
-            return;
-		}
-			
-		listDeviceId.add(deviceId);
-		nativeOnInputDeviceStateEvent(deviceId, InputDeviceState.Added.ordinal());
-	    Log.debug("nativeOnInputDeviceStateEvent, id: " + deviceId);
+		handleInputDeviceAdded(deviceId);
     }
 
     public void onInputDeviceRemoved(int deviceId)
     {
         Log.debug("onInputDeviceRemoved, id: " + deviceId);
-
-		for (int index = 0; index < listDeviceId.size(); ++index)
-		{
-			if (listDeviceId.get(index) == deviceId)
-			{
-				listDeviceId.remove(index);
-				nativeOnInputDeviceStateEvent(deviceId, InputDeviceState.Removed.ordinal());
-				Log.debug("nativeOnInputDeviceStateEvent, id: " + deviceId);
-				break;
-			}
-		}
+		handleInputDeviceRemoved(deviceId, true);
     }
 
     public void onInputDeviceChanged(int deviceId)
     {
         Log.debug("onInputDeviceChanged, id: " + deviceId);
-		
-        if (!isGameController(deviceId))
-		{
-            return;
-		}
 
 		if (listDeviceId.indexOf(deviceId) == -1)
 		{
 			Log.warn("The changed input device wasn't recorded before, id: " + deviceId);
 			listDeviceId.add(deviceId);
 		}
-		
-		nativeOnInputDeviceStateEvent(deviceId, InputDeviceState.Changed.ordinal());
-		Log.debug("nativeOnInputDeviceStateEvent, id: " + deviceId);
+
+		InputDeviceType deviceType = GetDeviceType(deviceId);
+		nativeOnInputDeviceStateEvent(deviceId, InputDeviceState.Changed.ordinal(), deviceType.ordinal());
     }
 }

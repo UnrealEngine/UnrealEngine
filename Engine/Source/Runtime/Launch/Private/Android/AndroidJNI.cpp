@@ -167,6 +167,7 @@ void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 	InputDeviceInfo_Name = FJavaWrapper::FindField(Env, InputDeviceInfoClass, "name", "Ljava/lang/String;", bIsOptional);
 	InputDeviceInfo_Descriptor = FJavaWrapper::FindField(Env, InputDeviceInfoClass, "descriptor", "Ljava/lang/String;", bIsOptional);
 	InputDeviceInfo_FeedbackMotorCount = FJavaWrapper::FindField(Env, InputDeviceInfoClass, "feedbackMotorCount", "I", bIsOptional);
+	InputDeviceInfo_IsExternal = FJavaWrapper::FindField(Env, InputDeviceInfoClass, "isExternal", "Z", bIsOptional);
 
 	/** GooglePlay services */
 	FindGooglePlayMethods(Env);
@@ -567,6 +568,7 @@ jfieldID FJavaWrapper::InputDeviceInfo_ControllerId;
 jfieldID FJavaWrapper::InputDeviceInfo_Name;
 jfieldID FJavaWrapper::InputDeviceInfo_Descriptor;
 jfieldID FJavaWrapper::InputDeviceInfo_FeedbackMotorCount;
+jfieldID FJavaWrapper::InputDeviceInfo_IsExternal;
 
 jclass FJavaWrapper::GoogleServicesClassID;
 jobject FJavaWrapper::GoogleServicesThis;
@@ -728,7 +730,7 @@ bool AndroidThunkCpp_GetInputDeviceInfo(int32 deviceId, FAndroidInputDeviceInfo 
 			results.Descriptor = FJavaHelper::FStringFromLocalRef(Env, (jstring)Env->GetObjectField(*deviceInfo, FJavaWrapper::InputDeviceInfo_Descriptor));
 
 			results.FeedbackMotorCount = (int32)Env->GetIntField(*deviceInfo, FJavaWrapper::InputDeviceInfo_FeedbackMotorCount);
-
+			results.IsExternal = (bool)Env->GetBooleanField(*deviceInfo, FJavaWrapper::InputDeviceInfo_IsExternal);
 			return true;
 		}
 	}

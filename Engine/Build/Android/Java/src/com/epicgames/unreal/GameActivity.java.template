@@ -5626,8 +5626,9 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		public String name;
 		public String descriptor;
 		public int feedbackMotorCount;
+		public boolean isExternal;
 
-		InputDeviceInfo(int did, int vid, int pid, int cid, String inName, String inDescriptor, int fmcount)
+		InputDeviceInfo(int did, int vid, int pid, int cid, String inName, String inDescriptor, int fmcount, boolean external)
 		{
 			deviceId = did;
 			vendorId = vid;
@@ -5636,6 +5637,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 			name = inName;
 			descriptor = inDescriptor;
 			feedbackMotorCount = fmcount;
+			isExternal = external;
 		}
 	}
 
@@ -5654,6 +5656,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 				// requires 4.1 (Jellybean)
 				String descriptor = ANDROID_BUILD_VERSION >= 16 ? inputDevice.getDescriptor() : Integer.toString(deviceId);
+
+				boolean isExternal = (ANDROID_BUILD_VERSION >= 29) ? inputDevice.isExternal() : false;
 				
 				// supported on 12.0 onward
 				if (ANDROID_BUILD_VERSION >= 31)
@@ -5677,16 +5681,16 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 					{
 						if (deviceInfo.IsMatch(vendorId, productId))
 						{
-							return new InputDeviceInfo(deviceId, vendorId, productId, controllerNumber, deviceInfo.name, descriptor, feedbackMotorCount);
+							return new InputDeviceInfo(deviceId, vendorId, productId, controllerNumber, deviceInfo.name, descriptor, feedbackMotorCount, isExternal);
 						}
 					}
 				}
 
 				// use device name as fallback (may be generic like "Bluetooth HID" so not always useful)
-				return new InputDeviceInfo(deviceId, vendorId, productId, controllerNumber, inputDevice.getName(), descriptor, feedbackMotorCount);
+				return new InputDeviceInfo(deviceId, vendorId, productId, controllerNumber, inputDevice.getName(), descriptor, feedbackMotorCount, isExternal);
 			}
 		}
-		return new InputDeviceInfo(deviceId, 0, 0, -1, "Unknown", "Unknown", 0);
+		return new InputDeviceInfo(deviceId, 0, 0, -1, "Unknown", "Unknown", 0, false);
 	}
 
 	private boolean UpdateVibrator(Vibrator vibrator, int intensity, long duration)
