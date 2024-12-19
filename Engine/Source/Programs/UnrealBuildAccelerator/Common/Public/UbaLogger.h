@@ -31,6 +31,7 @@ namespace uba
 		void Debug(const tchar* format, ...);
 		void Logf(LogEntryType type, const tchar* format, ...);
 		void LogArg(LogEntryType type, const tchar* format, va_list& args);
+		void Log(LogEntryType type, const StringView& str);
 
 		virtual void BeginScope() = 0;
 		virtual void EndScope() = 0;
@@ -46,6 +47,7 @@ namespace uba
 		virtual void EndScope() { m_writer.EndScope(); }
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) { m_writer.Log(type, str, strLen, m_prefix, m_prefixLen); }
 
+		using Logger::Log;
 		LogWriter& m_writer;
 		const tchar* m_prefix;
 		u32 m_prefixLen;
@@ -55,6 +57,7 @@ namespace uba
 	{
 		MutableLogger(LogWriter& writer, const tchar* prefix) : LoggerWithWriter(writer, prefix) {}
 		virtual void Log(LogEntryType type, const tchar* str, u32 strLen) override { if (!isMuted) LoggerWithWriter::Log(type, str, strLen); }
+		using LoggerWithWriter::Log;
 		Atomic<u32> isMuted;
 	};
 

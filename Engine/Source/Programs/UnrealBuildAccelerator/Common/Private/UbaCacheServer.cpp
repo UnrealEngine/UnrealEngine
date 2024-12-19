@@ -1251,7 +1251,7 @@ namespace uba
 			log.Append(TC(", "));
 		if (storeBucketsCount)
 			log.Appendf(TC("Stored %llu to %llu bucket(s)"), storeEntryCount, storeBucketsCount);
-		m_logger.Log(LogEntryType_Info, log.data, log.count);
+		m_logger.Log(LogEntryType_Info, log);
 	}
 
 	CacheServer::ConnectionBucket& CacheServer::GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion)
@@ -1325,7 +1325,13 @@ namespace uba
 			connection.connectTime = GetTime();
 			m_peakConnectionCount = Max(m_peakConnectionCount, u32(m_connections.size()));
 
-			m_logger.Info(TC("Client %u connected (v%u) %s"), connectionInfo.GetId(), clientVersion, hint.c_str());
+			StringBuffer<> logStr;
+			logStr.Appendf(TC("Client %u connected"), connectionInfo.GetId());
+			if (clientVersion != CacheNetworkVersion)
+				logStr.Appendf(TC(" (v%u)"), clientVersion);
+			if (!hint.empty())
+				logStr.Appendf(TC(" %s"), hint.c_str());
+			m_logger.Log(LogEntryType_Info, logStr);
 
 			return true;
 		}

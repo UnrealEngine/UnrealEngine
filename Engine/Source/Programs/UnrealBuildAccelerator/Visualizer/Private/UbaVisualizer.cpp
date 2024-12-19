@@ -202,6 +202,7 @@ namespace uba
 		HBRUSH backgroundBrush;
 		COLORREF textColor;
 		bool isFirst = true;
+		using Logger::Log;
 	};
 
 	class WriteTextLogger : public Logger
@@ -1914,7 +1915,7 @@ namespace uba
 					logger.Info(L"  ---------------- Log ----------------");
 					logger.AddTextOffset(14);
 					for (auto& line : logLines)
-						logger.Log(LogEntryType_Info, line.c_str(), u32(line.size()));
+						logger.Log(LogEntryType_Info, line);
 				}
 			}
 			logger.AddSpace(3);
@@ -1955,7 +1956,7 @@ namespace uba
 					logger.Info(L" Session summary not available until session is done");
 			}
 			for (auto& line : summary)
-				logger.Log(LogEntryType_Info, line.c_str(), u32(line.size()));
+				logger.Log(LogEntryType_Info, line);
 			logger.AddSpace(3);
 			logger.DrawAtCursor();
 		}

@@ -274,7 +274,7 @@ namespace uba
 		if (isRefresh)
 			str.Append(TC("(Refresh) "));
 		str.Append(dirPath).Append('\n');
-		m_debugLogger->Log(LogEntryType_Info, str.data, str.count);
+		m_debugLogger->Log(LogEntryType_Info, str);
 		#endif
 
 

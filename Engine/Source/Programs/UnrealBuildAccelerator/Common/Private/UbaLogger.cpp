@@ -204,6 +204,11 @@ namespace uba
 		Log(type, buf.data(), u32(len));
 	}
 
+	void Logger::Log(LogEntryType type, const StringView& str)
+	{
+		Log(type, str.data, str.count);
+	}
+
 	LoggerWithWriter::LoggerWithWriter(LogWriter& writer, const tchar* prefix)
 	:	m_writer(writer)
 	,	m_prefix(prefix)

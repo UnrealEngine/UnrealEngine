@@ -1027,8 +1027,8 @@ namespace uba
 			else
 				reader.SkipRecord(entry.id);
 
-#if UBA_LOG_STREAM
-			//logger.Log(LogEntryType_Info, blob.c_str(), blob.size());
+			#if UBA_LOG_STREAM
+			//logger.Log(LogEntryType_Info, blob);
 			#endif
 		}
 
