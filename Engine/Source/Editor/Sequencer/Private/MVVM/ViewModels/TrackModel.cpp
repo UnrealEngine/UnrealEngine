@@ -202,7 +202,7 @@ void FTrackModel::ForceUpdate()
 		FScopedViewModelListHead RecycledModels(AsShared(), EViewModelListType::Recycled);
 		GetChildrenForList(&SectionList).MoveChildrenTo<IRecyclableExtension>(RecycledModels.GetChildren(), IRecyclableExtension::CallOnRecycle);
 
-		bool bNeedsLayout = false;
+		bool bNeedsLayout = NumRows != PreviousLayoutNumRows;
 
 		// Add all sections directly to this track row
 		for (UMovieSceneSection* Section : Track->GetAllSections())
@@ -286,6 +286,8 @@ void FTrackModel::ForceUpdate()
 		{
 			const int32 RowIndex = It.GetIndex();
 
+			RowModels[RowIndex].bNeedsLayout = NumRows != PreviousLayoutNumRows;
+
 			TSharedPtr<FTrackRowModel> TrackRowModel = TrackRowModelStorage->FindModelForTrackRow(Track, RowIndex);
 			if (!TrackRowModel)
 			{
@@ -348,6 +350,8 @@ void FTrackModel::ForceUpdate()
 			//       we fixup row indices
 		}
 	}
+
+	PreviousLayoutNumRows = NumRows;
 }
 
 FOutlinerSizing FTrackModel::GetOutlinerSizing() const

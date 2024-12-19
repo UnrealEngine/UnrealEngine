@@ -169,6 +169,8 @@ private:
 	TSharedPtr<ISequencerTrackEditor> TrackEditor;
 
 	bool bNeedsUpdate;
+
+	int32 PreviousLayoutNumRows = -1;
 };
 
 } // namespace Sequencer
