@@ -2112,6 +2112,11 @@ void UControlRig::SetControlValueImpl(const FName& InControlName, const FRigCont
 		// Store the value to apply it after the backwards solve
 		FRigSetControlValueInfo Info = {InValue, bNotify, Context, bSetupUndo, bPrintPythonCommnds, bFixEulerFlips};
 		ControlValues.Add(ControlElement->GetKey(), Info);
+		if (Context.SetKey == EControlRigSetKey::Always && IsInGameThread())
+		{
+			// Force evaluation to set keys in game thread
+			Evaluate_AnyThread();
+		}
 	}
 	else
 	{
