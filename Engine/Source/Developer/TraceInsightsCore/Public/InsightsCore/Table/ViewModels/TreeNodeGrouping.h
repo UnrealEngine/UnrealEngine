@@ -38,7 +38,9 @@ public:
 	virtual FText GetTitleName() const = 0;
 	virtual FText GetDescription() const = 0;
 
-	virtual FName GetBrushName() const = 0;
+	UE_DEPRECATED(5.6, "GetBrushName() is not used")
+	virtual FName GetBrushName() const { return NAME_None; }
+
 	virtual const FSlateBrush* GetIcon() const = 0;
 
 	virtual FName GetColumnId() const = 0;
@@ -59,6 +61,8 @@ class TRACEINSIGHTSCORE_API FTreeNodeGrouping : public ITreeNodeGrouping
 	INSIGHTS_DECLARE_RTTI(FTreeNodeGrouping, ITreeNodeGrouping)
 
 public:
+	FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon);
+	UE_DEPRECATED(5.6, "BrushName is not used")
 	FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FName InBrushName, const FSlateBrush* InIcon);
 	virtual ~FTreeNodeGrouping() {}
 
@@ -66,7 +70,9 @@ public:
 	virtual FText GetTitleName() const override { return TitleName; }
 	virtual FText GetDescription() const override { return Description; }
 
-	virtual FName GetBrushName() const override { return BrushName; }
+	UE_DEPRECATED(5.6, "GetBrushName() is not used")
+	virtual FName GetBrushName() const override;
+
 	virtual const FSlateBrush* GetIcon() const override { return Icon; }
 
 	virtual FName GetColumnId() const override { return NAME_None; }
@@ -78,6 +84,7 @@ protected:
 	FText ShortName;
 	FText TitleName;
 	FText Description;
+	UE_DEPRECATED(5.6, "BrushName is not used")
 	FName BrushName;
 	const FSlateBrush* Icon;
 };

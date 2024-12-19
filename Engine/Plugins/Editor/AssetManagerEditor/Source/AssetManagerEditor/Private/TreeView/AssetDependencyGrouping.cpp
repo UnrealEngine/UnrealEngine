@@ -20,7 +20,6 @@ FAssetDependencyGrouping::FAssetDependencyGrouping()
 		LOCTEXT("Grouping_ByAssetDependency_ShortName", "Asset Dependency"),
 		LOCTEXT("Grouping_ByAssetDependency_TitleName", "By Asset Dependency"),
 		LOCTEXT("Grouping_ByAssetDependency_Desc", "Group assets based on their dependency."),
-		TEXT("Icons.Group.TreeItem"),
 		nullptr)
 {
 }
@@ -127,7 +126,6 @@ FPluginDependencyGrouping::FPluginDependencyGrouping()
 		LOCTEXT("Grouping_ByPluginDependency_ShortName", "Plugin Dependency"),
 		LOCTEXT("Grouping_ByPluginDependency_TitleName", "By Plugin Dependency"),
 		LOCTEXT("Grouping_ByPluginDependency_Desc", "Group assets based on their plugin. Each plugin group node will all show the dependent plugins."),
-		TEXT("Icons.Group.TreeItem"),
 		nullptr)
 {
 }

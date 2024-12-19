@@ -34,7 +34,6 @@ FMemAllocGroupingByTag::FMemAllocGroupingByTag(const TraceServices::IAllocations
 		LOCTEXT("Grouping_ByTag_ShortName", "Tag"),
 		LOCTEXT("Grouping_ByTag_TitleName", "By Tag"),
 		LOCTEXT("Grouping_Tag_Desc", "Creates a tree based on Tag hierarchy."),
-		TEXT("Icons.Group.TreeItem"),
 		nullptr)
 	, TagProvider(InTagProvider)
 {

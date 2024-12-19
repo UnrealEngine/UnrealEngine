@@ -28,7 +28,6 @@ FMemAllocGroupingBySwapPage::FMemAllocGroupingBySwapPage(const TraceServices::IA
 		LOCTEXT("Grouping_BySwap_ShortName", "Swap"),
 		LOCTEXT("Grouping_BySwap_TitleName", "By Swap"),
 		LOCTEXT("Grouping_BySwap_Desc", "Creates a tree based on swap state."),
-		TEXT("Icons.Group.TreeItem"),
 		nullptr)
 	, AllocProvider(InAllocProvider)
 {
