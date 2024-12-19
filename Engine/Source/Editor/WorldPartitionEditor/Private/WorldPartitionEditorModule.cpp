@@ -57,6 +57,9 @@
 #include "Framework/Docking/LayoutExtender.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Filters/CustomClassFilterData.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "SourceControlOperations.h"
 
 #include "Styling/AppStyle.h"
 #include "WorldPartition/ContentBundle/SContentBundleBrowser.h"
@@ -1016,6 +1019,145 @@ void FWorldPartitionEditorModule::RegisterWorldPartitionTabs(TSharedPtr<FTabMana
 void FWorldPartitionEditorModule::RegisterWorldPartitionLayout(FLayoutExtender& Extender)
 {
 	Extender.ExtendLayout(FTabId("LevelEditorSelectionDetails"), ELayoutExtensionPosition::After, FTabManager::FTab(WorldPartitionEditorTabId, ETabState::ClosedTab));
+}
+
+static bool ShouldRepairWorldDataLayers(UWorld* World)
+{
+	AWorldDataLayers* WorldDataLayers = World ? World->PersistentLevel->GetWorldDataLayers() : nullptr;
+	if (WorldDataLayers &&
+		WorldDataLayers->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated) &&
+		!World->GetPackage()->HasAnyPackageFlags(PKG_NewlyCreated) &&
+		!FPackageName::DoesPackageExist(WorldDataLayers->GetPackage()->GetName()) &&
+		FPackageName::DoesPackageExist(World->GetPackage()->GetName()))
+	{
+		return true;
+	}
+	return false;
+}
+
+bool FWorldPartitionEditorModule::HasErrors(UWorld* World) const
+{
+	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
+	{
+		if (ShouldRepairWorldDataLayers(World))
+		{
+			return true;
+		}
+
+		bool bHasErrors = false;
+
+		WorldPartition->ForEachActorDescContainerInstanceBreakable([&bHasErrors](UActorDescContainerInstance* ActorDescContainerInstance)
+		{
+			if (ActorDescContainerInstance->GetContainer()->HasInvalidActors())
+			{
+				bHasErrors = true;
+			}
+			return !bHasErrors;
+		});
+
+		return bHasErrors;
+	}
+
+	return false;
+}
+
+void FWorldPartitionEditorModule::RepairErrors(UWorld* World)
+{
+	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
+	{
+		if (ShouldRepairWorldDataLayers(World))
+		{
+			TSet<UPackage*> PackagesToSave;
+			PackagesToSave.Add(World->PersistentLevel->GetWorldDataLayers()->GetPackage());
+			PackagesToSave.Add(World->GetPackage());
+			if (PackagesToSave.Num())
+			{
+				FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
+				SaveParams.bCheckDirty = false;
+				SaveParams.bPromptToSave = false;
+				SaveParams.bIsExplicitSave = true;
+				FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave.Array(), SaveParams);
+			}
+		}
+
+		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+		ISourceControlProvider& SourceControlProvider = SourceControlModule.GetProvider();
+
+		TArray<FAssetData> InvalidActorAssets;
+		WorldPartition->ForEachActorDescContainerInstance([&InvalidActorAssets](UActorDescContainerInstance* ActorDescContainerInstance)
+		{
+			for (const FAssetData& InvalidActor : ActorDescContainerInstance->GetContainer()->GetInvalidActors())
+			{
+				InvalidActorAssets.Add(InvalidActor);
+			}
+			ActorDescContainerInstance->GetContainer()->ClearInvalidActors();
+		});
+
+		FlushAsyncLoading();
+
+		TArray<FString> ActorFilesToDelete;
+		TArray<FString> ActorFilesToRevert;
+		{
+			FScopedSlowTask SlowTask(InvalidActorAssets.Num(), LOCTEXT("UpdatingSourceControlStatus", "Updating source control status..."));
+			SlowTask.MakeDialogDelayed(1.0f);
+
+			for (const FAssetData& InvalidActorAsset : InvalidActorAssets)
+			{
+				FPackagePath PackagePath;
+				if (FPackagePath::TryFromPackageName(InvalidActorAsset.PackageName, PackagePath))
+				{
+					if (UPackage* ExistingPackage = FindObject<UPackage>(nullptr, *InvalidActorAsset.PackageName.ToString()))
+					{
+						ResetLoaders(ExistingPackage);
+					}
+
+					const FString ActorFile = PackagePath.GetLocalFullPath();
+					FSourceControlStatePtr SCState = SourceControlProvider.GetState(ActorFile, EStateCacheUsage::ForceUpdate);
+
+					if (SCState.IsValid() && SCState->IsSourceControlled())
+					{
+						if (SCState->IsAdded())
+						{
+							ActorFilesToRevert.Add(ActorFile);
+						}
+						else
+						{
+							if (SCState->IsCheckedOut())
+							{
+								ActorFilesToRevert.Add(ActorFile);
+							}
+
+							ActorFilesToDelete.Add(ActorFile);
+						}
+					}
+					else
+					{
+						IFileManager::Get().Delete(*ActorFile, false, true);
+					}
+				}
+
+				SlowTask.EnterProgressFrame(1);
+			}
+		}
+
+		if (ActorFilesToRevert.Num() || ActorFilesToDelete.Num())
+		{
+			FScopedSlowTask SlowTask(ActorFilesToRevert.Num() + ActorFilesToDelete.Num(), LOCTEXT("DeletingFiles", "Deleting files..."));
+			SlowTask.MakeDialogDelayed(1.0f);
+
+			if (ActorFilesToRevert.Num())
+			{
+				SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), ActorFilesToRevert);
+				SlowTask.EnterProgressFrame(ActorFilesToRevert.Num());
+			}
+
+			if (ActorFilesToDelete.Num())
+			{
+				SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), ActorFilesToDelete);
+				SlowTask.EnterProgressFrame(ActorFilesToDelete.Num());
+			}
+		}
+	}
 }
 
 FString UWorldPartitionConvertOptions::ToCommandletArgs() const

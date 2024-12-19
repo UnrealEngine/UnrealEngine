@@ -46,9 +46,6 @@
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
-#include "ISourceControlModule.h"
-#include "ISourceControlProvider.h"
-#include "SourceControlOperations.h"
 #include "EditorLevelUtils.h"
 #include "EditorViewportCommands.h"
 #include "Misc/ScopedSlowTask.h"
@@ -1383,22 +1380,9 @@ bool FActorBrowsingMode::CanPaste() const
 
 bool FActorBrowsingMode::HasErrors() const
 {
-	if (RepresentingWorld.IsValid() && !bRepresentingWorldGameWorld && bRepresentingWorldPartitionedWorld)
+	if (RepresentingWorld.IsValid() && !bRepresentingWorldGameWorld && bRepresentingWorldPartitionedWorld && WorldPartitionEditorModule)
 	{
-		if (UWorldPartition* const WorldPartition = RepresentingWorld->GetWorldPartition())
-		{
-			bool bHasErrors = 0;
-
-			WorldPartition->ForEachActorDescContainerInstance([&bHasErrors](UActorDescContainerInstance* ActorDescContainerInstance)
-			{
-				if (ActorDescContainerInstance->GetContainer()->HasInvalidActors())
-				{
-					bHasErrors = true;
-				}
-			});
-
-			return bHasErrors;
-		}
+		return WorldPartitionEditorModule->HasErrors(RepresentingWorld.Get());
 	}
 
 	return false;
@@ -1411,88 +1395,9 @@ FText FActorBrowsingMode::GetErrorsText() const
 
 void FActorBrowsingMode::RepairErrors() const
 {
-	if (RepresentingWorld.IsValid() && !bRepresentingWorldGameWorld && bRepresentingWorldPartitionedWorld)
+	if (RepresentingWorld.IsValid() && !bRepresentingWorldGameWorld && bRepresentingWorldPartitionedWorld && WorldPartitionEditorModule)
 	{
-		if (UWorldPartition* const WorldPartition = RepresentingWorld->GetWorldPartition())
-		{
-			ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
-			ISourceControlProvider& SourceControlProvider = SourceControlModule.GetProvider();
-
-			TArray<FAssetData> InvalidActorAssets;
-			WorldPartition->ForEachActorDescContainerInstance([&InvalidActorAssets](UActorDescContainerInstance* ActorDescContainerInstance)
-			{
-				for (const FAssetData& InvalidActor : ActorDescContainerInstance->GetContainer()->GetInvalidActors())
-				{
-					InvalidActorAssets.Add(InvalidActor);
-				}
-				ActorDescContainerInstance->GetContainer()->ClearInvalidActors();
-			});
-
-			FlushAsyncLoading();
-
-			TArray<FString> ActorFilesToDelete;
-			TArray<FString> ActorFilesToRevert;
-			{
-				FScopedSlowTask SlowTask(InvalidActorAssets.Num(), LOCTEXT("UpdatingSourceControlStatus", "Updating source control status..."));
-				SlowTask.MakeDialogDelayed(1.0f);
-
-				for (const FAssetData& InvalidActorAsset : InvalidActorAssets)
-				{
-					FPackagePath PackagePath;
-					if (FPackagePath::TryFromPackageName(InvalidActorAsset.PackageName, PackagePath))
-					{
-						if (UPackage* ExistingPackage = FindObject<UPackage>(nullptr, *InvalidActorAsset.PackageName.ToString()))
-						{
-							ResetLoaders(ExistingPackage);
-						}
-
-						const FString ActorFile = PackagePath.GetLocalFullPath();
-						FSourceControlStatePtr SCState = SourceControlProvider.GetState(ActorFile, EStateCacheUsage::ForceUpdate);
-
-						if (SCState.IsValid() && SCState->IsSourceControlled())
-						{
-							if (SCState->IsAdded())
-							{
-								ActorFilesToRevert.Add(ActorFile);
-							}
-							else
-							{
-								if (SCState->IsCheckedOut())
-								{
-									ActorFilesToRevert.Add(ActorFile);
-								}
-
-								ActorFilesToDelete.Add(ActorFile);
-							}
-						}
-						else
-						{
-							IFileManager::Get().Delete(*ActorFile, false, true);
-						}
-					}
-
-					SlowTask.EnterProgressFrame(1);
-				}
-			}
-
-			if (ActorFilesToRevert.Num() || ActorFilesToDelete.Num())
-			{
-				FScopedSlowTask SlowTask(ActorFilesToRevert.Num() + ActorFilesToDelete.Num(), LOCTEXT("DeletingFiles", "Deleting files..."));
-				SlowTask.MakeDialogDelayed(1.0f);
-
-				if (ActorFilesToRevert.Num())
-				{
-					SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), ActorFilesToRevert);
-					SlowTask.EnterProgressFrame(ActorFilesToRevert.Num());
-				}
-	
-				if (ActorFilesToDelete.Num())
-				{
-					SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), ActorFilesToDelete);
-					SlowTask.EnterProgressFrame(ActorFilesToDelete.Num());
-				}
-			}
-		}
+		WorldPartitionEditorModule->RepairErrors(RepresentingWorld.Get());
 	}
 }
 
