@@ -3032,6 +3032,13 @@ namespace UnrealGameSync
 		{
 			UpdateBuildSteps();
 			UpdateStatusPanel();
+			UpdatePerforceSettings();
+		}
+
+		// Note this should be changed to be done on a global level as it's unecessary to do this per workspace tab
+		private void UpdatePerforceSettings()
+		{
+			((PerforceSettings)_perforceSettings).PreferNativeClient = _settings.SyncOptions.UseNativeClient ?? true;
 		}
 
 		[return: NotNullIfNotNull("text")]
