@@ -2212,21 +2212,21 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 				UBA_ASSERTF((flProtect == PAGE_WRITECOPY ? PAGE_READONLY : flProtect) == fi.fileMapDesiredAccess, L"Code path not implemented (%ls)", HandleToName(hFile));
 			}
 			mdh->fileObject = dh.fileObject;
+
+			u64 maxSize = ToLargeInteger(dwMaximumSizeHigh, dwMaximumSizeLow).QuadPart;
+
 			if (MemoryFile* mf = fi.memoryFile)
 			{
-				LARGE_INTEGER li;
-				li.HighPart = dwMaximumSizeHigh;
-				li.LowPart = dwMaximumSizeLow;
-				if (!(flProtect & MEM_RESERVE) && li.QuadPart)
+				if (!(flProtect & MEM_RESERVE) && maxSize)
 				{
-					mf->EnsureCommitted(*mdh, li.QuadPart);
+					mf->EnsureCommitted(*mdh, maxSize);
 					if (!mf->writtenSize && (flProtect & PAGE_READWRITE)) // TODO: Maybe we should always set writtenSize?
-						mf->writtenSize = li.QuadPart;
+						mf->writtenSize = maxSize;
 				}
 			}
 			InterlockedIncrement(&dh.fileObject->refCount);
 			HANDLE res = makeDetouredHandle(mdh);
-			DEBUG_LOG_DETOURED(L"CreateFileMappingW", L"(%ls) File %llu %ls -> %llu", (fi.memoryFile ? L"MEMORYFILE" : L"FILEMAP"), uintptr_t(hFile), HandleToName(hFile), uintptr_t(res));
+			DEBUG_LOG_DETOURED(L"CreateFileMappingW", L"(%ls) File %llu Protect %u Size %llu (%ls) -> %llu", (fi.memoryFile ? L"MEMORYFILE" : L"FILEMAP"), uintptr_t(hFile), flProtect, maxSize, HandleToName(hFile), uintptr_t(res));
 			SetLastError(ERROR_SUCCESS);
 			return res;
 		}
@@ -2360,7 +2360,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			if (fi.memoryFile && (dwDesiredAccess & FILE_MAP_WRITE)) // We assume changes will happen
 				fi.memoryFile->isReported = false;
 
-			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), HandleToName(hFileMappingObject), u64(mem));
+			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu Size %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), u64(mem));
 
 			SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
 			++g_mappedFileTable.m_memLookup[mem];

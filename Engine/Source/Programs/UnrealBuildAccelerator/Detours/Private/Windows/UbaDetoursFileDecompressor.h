@@ -140,13 +140,13 @@ namespace uba
 			preload.fileInfo = &findIt->second;
 		}
 
-		void Start(const wchar_t* cmdLine)
+		void Start(const wchar_t* cmdLine, bool preprocess)
 		{
 			Oodle_SetUsageWarnings(Oodle_UsageWarnings_Disabled);
 
 			m_isEnabled = true;
 
-			if (true)
+			if (!preprocess)
 				return;
 
 			TimerScope ts(g_stats.preparseObjFiles);
