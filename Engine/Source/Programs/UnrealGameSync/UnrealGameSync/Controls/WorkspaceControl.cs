@@ -3273,7 +3273,7 @@ namespace UnrealGameSync
 					}
 				}
 
-				Color textColor = ApplicationTheme.IsColorLight(badgeColor) ? Color.Black : Color.White;
+				Color textColor = Color.White;
 				TextRenderer.DrawText(graphics, badgeText, _badgeFont, badgeRect, textColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
 			}
 		}
