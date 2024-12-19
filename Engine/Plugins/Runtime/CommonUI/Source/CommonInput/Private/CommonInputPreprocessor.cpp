@@ -117,6 +117,20 @@ bool FCommonInputPreprocessor::HandleMouseButtonDoubleClickEvent(FSlateApplicati
 	return false;
 }
 
+bool FCommonInputPreprocessor::HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent)
+{
+	const ECommonInputType InputType = GetInputType(InWheelEvent);
+	if (IsRelevantInput(SlateApp, InWheelEvent, InputType))
+	{
+		if (IsInputMethodBlocked(InputType))
+		{
+			return true;
+		}
+		RefreshCurrentInputMethod(InputType);
+	}
+	return false;
+}
+
 void FCommonInputPreprocessor::SetInputTypeFilter(ECommonInputType InputType, FName InReason, bool InFilter)
 {
 	TMap<FName, bool>& Reasons = FilterInputTypeWithReasons[(uint8)InputType];
