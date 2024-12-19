@@ -74,13 +74,13 @@ private:
 	/** Stops Execution if the Tree is no longer running */
 	void ConditionallyStop();
 
-	TOptional<FAvaTransitionExecutionContext> UpdateContext();
+	bool UpdateContext(TOptional<FAvaTransitionExecutionContext>& OutContext);
 
 	bool ValidateTransitionScene();
 
 	void UpdateTransitionLayers(const IAvaTransitionBehavior* InBehavior);
 
-	TOptional<FAvaTransitionExecutionContext> MakeContext(IAvaTransitionBehavior* InBehavior);
+	bool MakeContext(IAvaTransitionBehavior* InBehavior, TOptional<FAvaTransitionExecutionContext>& OutContext);
 
 	/** The Behavior this Instance is based on */
 	TWeakInterfacePtr<IAvaTransitionBehavior> BehaviorWeak;
