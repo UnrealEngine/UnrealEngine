@@ -231,6 +231,10 @@ uint  AtlasMIPIndex;
 uint  AtlasSourceTextureMIPBias;
 uint  AtlasFormat;
 
+uint  ForceUpdate;
+uint  ResetOnChange;
+uint  ClearAtlas;
+
 SamplerState AtlasSampler;
 Texture2D<float4> AtlasTexture;
 RWTexture2D<float4> OutputTexture;
@@ -297,6 +301,19 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		else  
 		{ Print(Context, TEXT("Unknown"), FontOrange); }
 		Newline(Context);
+
+		Print(Context, TEXT("Force Update     : "), FontSilver);
+		PrintBool(Context, ForceUpdate);
+		Newline(Context);
+
+		Print(Context, TEXT("Reset On Change  : "), FontSilver);
+		PrintBool(Context, ResetOnChange);
+		Newline(Context);
+
+		Print(Context, TEXT("Clear Atlas      : "), FontSilver);
+		PrintBool(Context, ClearAtlas);
+		Newline(Context);
+
 	}
 
 	// Draw atlas
@@ -306,7 +323,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const float OutputRatio = OutputResolution.y / float(OutputResolution.x);
 
 	const float ScaleFactor = 0.25f;
-	const uint2 DisplayAtlasOffset     = uint2(50, 220);
+	const uint2 DisplayAtlasOffset     = uint2(50, 250);
 	const uint2 DisplayAtlasResolution = uint2(OutputResolution.x * ScaleFactor, OutputResolution.x * ScaleFactor * AtlasResolution.y / AtlasResolution.x);
 	if (all(Coord > DisplayAtlasOffset) && all(Coord < DisplayAtlasOffset + DisplayAtlasResolution))
 	{
