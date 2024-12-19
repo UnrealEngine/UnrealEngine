@@ -295,7 +295,7 @@ struct FHairGroupPlatformData
 		{
 			for (const FLOD& LOD : LODs)
 			{
-				if (LOD.IsValid()) return LOD.BulkData.BoundingBox;
+				if (LOD.IsValid()) return LOD.BulkData.Header.BoundingBox;
 			}
 			return FBox();
 		}
@@ -318,6 +318,7 @@ struct FHairGroupPlatformData
 				Total += BulkData.Positions.GetAllocatedSize();
 				Total += BulkData.Normals.GetAllocatedSize();
 				Total += BulkData.UVs.GetAllocatedSize();
+				Total += BulkData.VertexColors.GetAllocatedSize();
 				Total += BulkData.Indices.GetAllocatedSize();
 				Total += InterpolationBulkData.Interpolation.GetAllocatedSize();
 				Total += ::GetDataSize(GuideBulkData);
@@ -356,7 +357,7 @@ struct FHairGroupPlatformData
 		{
 			for (const FLOD& LOD : LODs)
 			{
-				if (LOD.IsValid()) return LOD.BulkData.BoundingBox;
+				if (LOD.IsValid()) return LOD.BulkData.Header.BoundingBox;
 			}
 			return FBox();
 		}
@@ -379,6 +380,7 @@ struct FHairGroupPlatformData
 				Total += BulkData.Positions.GetAllocatedSize();
 				Total += BulkData.Normals.GetAllocatedSize();
 				Total += BulkData.UVs.GetAllocatedSize();
+				Total += BulkData.VertexColors.GetAllocatedSize();
 				Total += BulkData.Indices.GetAllocatedSize();
 				return Total;
 			}

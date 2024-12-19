@@ -715,6 +715,7 @@ struct FHairCardsRestResource : public FHairCommonResource
 	FHairCardsVertexBuffer NormalsBuffer;
 	FHairCardsVertexBuffer UVsBuffer;
 	FHairCardsVertexBuffer MaterialsBuffer;
+	FHairCardsVertexBuffer VertexColorsBuffer;
 
 	TArray<FSamplerStateRHIRef> Samplers;
 	TArray<FTextureReferenceRHIRef> Textures;
@@ -819,6 +820,7 @@ struct FHairMeshesRestResource : public FHairCommonResource
 		Total += BulkData.Normals.GetAllocatedSize();
 		Total += BulkData.Indices.GetAllocatedSize();
 		Total += BulkData.UVs.GetAllocatedSize();
+		Total += BulkData.VertexColors.GetAllocatedSize();
 		return Total;
 	}
 
@@ -832,6 +834,7 @@ struct FHairMeshesRestResource : public FHairCommonResource
 
 	FHairCardsVertexBuffer NormalsBuffer;
 	FHairCardsVertexBuffer UVsBuffer;
+	FHairCardsVertexBuffer VertexColorsBuffer;
 
 	TArray<FSamplerStateRHIRef> Samplers;
 	TArray<FTextureReferenceRHIRef>	Textures;

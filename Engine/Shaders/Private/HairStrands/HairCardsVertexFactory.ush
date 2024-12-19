@@ -50,6 +50,7 @@ struct FVertexFactoryInput
   #endif
 	float4 UVs		 : ATTRIBUTE3;
 	float4 Materials : ATTRIBUTE4;
+	float4 VertexColors : ATTRIBUTE5;
 #endif
 
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
@@ -81,6 +82,7 @@ struct FVertexFactoryIntermediates
 	half3x3 TangentToLocal;
 	half3x3 TangentToWorld;
 	half TangentToWorldSign;
+	half4 VertexColors;
 	float2 HairPrimitiveUV;
 	float2 HairPrimitiveRootUV;
 	float2 HairPrimitiveLength;
@@ -113,19 +115,29 @@ struct FHairCardsPoint
 	float  CardLength;
 	float  GroupIndex;
 	float4 Materials;
+	half4  VertexColors;
 };
 
 FHairCardsPoint GetVertexPosition(FVertexFactoryInput Input)
 {
+	half4 VertexColors = 0;
 #if MANUAL_VERTEX_FETCH
 	const uint VertexFetchId = GetHairVertexFetchId(Input);
 	const float4 Data = HairCardsVF.PositionBuffer[VertexFetchId];
 	const float4 UVs  = HairCardsVF.UVsBuffer[VertexFetchId];
 	const float4 Materials = HairCardsVF.MaterialsBuffer[VertexFetchId];
+	if (HasHairCardsVertexColor())
+	{
+		VertexColors = HairCardsVF.VertexColorsBuffer[VertexFetchId] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE; // Swizzle vertex color.
+	}
 #else
 	const float4 Data = Input.Position;
 	const float4 UVs  = Input.UVs;
 	const float4 Materials = Input.Materials;
+	if (HasHairCardsVertexColor())
+	{
+		VertexColors = Input.VertexColors FCOLOR_COMPONENT_SWIZZLE; // Swizzle vertex color.
+	}
 #endif
 
 	const uint EncodedW = asuint(Data.w);
@@ -137,6 +149,7 @@ FHairCardsPoint GetVertexPosition(FVertexFactoryInput Input)
 	Out.CardLength	= f16tof32(EncodedW & 0xFFFF);
 	Out.GroupIndex	= (EncodedW>>16u);
 	Out.Materials	= float4(Materials.xyz*Materials.xyz, Materials.w); // Decoding (cheap) sRGB -> linear color
+	Out.VertexColors= VertexColors;
 	return Out;
 }
 
@@ -186,6 +199,9 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	Result.HairPrimitiveLength = Interpolants.HairPrimitiveLength;
 	Result.HairPrimitiveGroupIndex = Interpolants.HairPrimitiveGroupIndex;
 	Result.HairPrimitiveMaterial = Interpolants.HairPrimitiveMaterial;
+
+	Result.VertexColor = GetColor(Interpolants);
+
 #if NUM_TEX_COORD_INTERPOLATORS
 	UNROLL
 	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++)
@@ -231,6 +247,8 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 		Result.PositionInstanceSpace = VertexFactoryGetInstanceSpacePosition(Input, Intermediates);
 	}
 	Result.PositionPrimitiveSpace = Result.PositionInstanceSpace; // No support for instancing, so instance == primitive
+	
+	Result.VertexColor = Intermediates.VertexColors;
 
 	// does not handle instancing!
 	Result.TangentToWorld = Intermediates.TangentToWorld;
@@ -295,6 +313,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.HairPrimitiveLength		= CardsPoint.CardLength; 
 	Intermediates.HairPrimitiveGroupIndex	= CardsPoint.GroupIndex;
 	Intermediates.HairPrimitiveMaterial		= CardsPoint.Materials;
+	Intermediates.VertexColors				= CardsPoint.VertexColors;
 
 	float TangentSign;
 	Intermediates.TangentToLocal = CalcTangentToLocal(Input, TangentSign);
@@ -347,6 +366,7 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
 
 	SetTangents(Interpolants, Intermediates.TangentToWorld[0], Intermediates.TangentToWorld[2], Intermediates.TangentToWorldSign);
+	SetColor(Interpolants, Intermediates.VertexColors);
 
 #if INSTANCED_STEREO
 	Interpolants.EyeIndex = 0;

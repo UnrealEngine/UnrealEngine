@@ -7,13 +7,14 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Vertex factory Flags
-#define EHairCardsVFlags_InvertedUV  0x1
-#define EHairCardsVFlags_Texture0    0x2
-#define EHairCardsVFlags_Texture1    0x4
-#define EHairCardsVFlags_Texture2    0x8
-#define EHairCardsVFlags_Texture3    0x10
-#define EHairCardsVFlags_Texture4    0x20
-#define EHairCardsVFlags_Texture5    0x40
+#define EHairCardsVFlags_Texture0    0x1
+#define EHairCardsVFlags_Texture1    0x2
+#define EHairCardsVFlags_Texture2    0x4
+#define EHairCardsVFlags_Texture3    0x8
+#define EHairCardsVFlags_Texture4    0x10
+#define EHairCardsVFlags_Texture5    0x20
+#define EHairCardsVFlags_InvertedUV  0x40
+#define EHairCardsVFlags_VertexColor 0x80
 
 // Attribute index
 #define EHairCardsVFAttribute_Depth        0
@@ -87,12 +88,13 @@ uint GetHairCardChannelIndex(uint InLayoutIndex, uint InAttribute)
 // uint GetHairCardChannelIndex(uint In)	{ return ((HairCards.AttributeChannelIndex) >> (In*2u) & 0x3u); }
 
 float2 GetAtlasUV(float2 In) 				{ return float2(In.x, (HairCardsVF.Flags & EHairCardsVFlags_InvertedUV) ? 1 - In.y : In.y); }
+bool HasHairCardsVertexColor() 				{ return (HairCardsVF.Flags & EHairCardsVFlags_VertexColor); }
 
 bool HasTextureBound(uint In)
 {
 	// HairCardsVF.Flags stores InverttUV on the first bit, texture bound after
 	const uint TextureIndex = GetHairCardTextureIndex(HairCardsVF.LayoutIndex, In);
-	return (TextureIndex < HairCardsVF.TextureCount) && (HairCardsVF.Flags & (1u << (TextureIndex + 1))) != 0;
+	return (TextureIndex < HairCardsVF.TextureCount) && (HairCardsVF.Flags & (1u << TextureIndex)) != 0;
 }
 
 // Generic attribute texture fetches

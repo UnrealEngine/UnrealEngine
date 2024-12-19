@@ -35,6 +35,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FHairCardsVertexFactoryUniformShaderParamet
 	SHADER_PARAMETER_SRV(Buffer<float4>, NormalsBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float4>, UVsBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float4>, MaterialsBuffer)
+	SHADER_PARAMETER_SRV(Buffer<float4>, VertexColorsBuffer)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, Texture0Texture) 
 	SHADER_PARAMETER_SAMPLER(SamplerState,      Texture0Sampler)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, Texture1Texture)

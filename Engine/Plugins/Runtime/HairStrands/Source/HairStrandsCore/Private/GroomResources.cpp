@@ -1008,6 +1008,7 @@ FHairCardsRestResource::FHairCardsRestResource(const FHairCardsBulkData& InBulkD
 	NormalsBuffer(),
 	UVsBuffer(),
 	MaterialsBuffer(),
+	VertexColorsBuffer(),
 	BulkData(InBulkData)
 {
 
@@ -1024,6 +1025,10 @@ void FHairCardsRestResource::InternalAllocate()
 	CreateBuffer<FHairCardsNormalFormat>(RHICmdList, BulkData.Normals, NormalsBuffer, ToHairResourceDebugName(TEXT("Hair.CardsRest_NormalBuffer"), ResourceName), OwnerName, InitialAccess);
 	CreateBuffer<FHairCardsUVFormat>(RHICmdList, BulkData.UVs, UVsBuffer, ToHairResourceDebugName(TEXT("Hair.CardsRest_UVBuffer"), ResourceName), OwnerName, InitialAccess);
 	CreateBuffer<FHairCardsMaterialFormat>(RHICmdList, BulkData.Materials, MaterialsBuffer, ToHairResourceDebugName(TEXT("Hair.CardsRest_MaterialBuffer"), ResourceName), OwnerName, InitialAccess);
+	if (BulkData.Header.bVertexColor)
+	{
+		CreateBuffer<FHairCardsMaterialFormat>(RHICmdList, BulkData.VertexColors, VertexColorsBuffer, ToHairResourceDebugName(TEXT("Hair.CardsRest_VertexColorBuffer"), ResourceName), OwnerName, InitialAccess);
+	}
 }
 
 void FHairCardsRestResource::InternalRelease()
@@ -1038,6 +1043,10 @@ void FHairCardsRestResource::InitResource(FRHICommandListBase& RHICmdList)
 	NormalsBuffer.InitResource(RHICmdList);
 	UVsBuffer.InitResource(RHICmdList);
 	MaterialsBuffer.InitResource(RHICmdList);
+	if (BulkData.Header.bVertexColor)
+	{
+		VertexColorsBuffer.InitResource(RHICmdList);
+	}
 }
 
 void FHairCardsRestResource::ReleaseResource()
@@ -1048,6 +1057,10 @@ void FHairCardsRestResource::ReleaseResource()
 	NormalsBuffer.ReleaseResource();
 	UVsBuffer.ReleaseResource();
 	MaterialsBuffer.ReleaseResource();
+	if (BulkData.Header.bVertexColor)
+	{
+		VertexColorsBuffer.ReleaseResource();
+	}
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -1098,6 +1111,7 @@ FHairMeshesRestResource::FHairMeshesRestResource(const FHairMeshesBulkData& InBu
 	IndexBuffer(InBulkData.Indices, InOwnerName),
 	NormalsBuffer(),
 	UVsBuffer(),
+	VertexColorsBuffer(),
 	BulkData(InBulkData)
 {
 	check(BulkData.GetNumVertices() > 0);
@@ -1114,6 +1128,10 @@ void FHairMeshesRestResource::InternalAllocate()
 	CreateBuffer<FHairCardsPositionFormat>(RHICmdList, BulkData.Positions, RestPositionBuffer, ToHairResourceDebugName(TEXT("Hair.MeshesRest_Positions"), ResourceName), OwnerName, InitialAccess);
 	CreateBuffer<FHairCardsNormalFormat>(RHICmdList, BulkData.Normals, NormalsBuffer, ToHairResourceDebugName(TEXT("Hair.MeshesRest_Normals"), ResourceName), OwnerName, InitialAccess);
 	CreateBuffer<FHairCardsUVFormat>(RHICmdList, BulkData.UVs, UVsBuffer, ToHairResourceDebugName(TEXT("Hair.MeshesRest_UVs"), ResourceName), OwnerName, InitialAccess);
+	if (BulkData.Header.bVertexColor)
+	{
+		CreateBuffer<FHairCardsMaterialFormat>(RHICmdList, BulkData.VertexColors, VertexColorsBuffer, ToHairResourceDebugName(TEXT("Hair.MeshesRest_VertexColors"), ResourceName), OwnerName, InitialAccess);
+	}
 }
 
 void FHairMeshesRestResource::InternalRelease()
@@ -1128,6 +1146,10 @@ void FHairMeshesRestResource::InitResource(FRHICommandListBase& RHICmdList)
 	RestPositionBuffer.InitResource(RHICmdList);
 	NormalsBuffer.InitResource(RHICmdList);
 	UVsBuffer.InitResource(RHICmdList);
+	if (BulkData.Header.bVertexColor)
+	{
+		VertexColorsBuffer.InitResource(RHICmdList);
+	}
 }
 
 void FHairMeshesRestResource::ReleaseResource()
@@ -1137,7 +1159,10 @@ void FHairMeshesRestResource::ReleaseResource()
 	RestPositionBuffer.ReleaseResource();
 	NormalsBuffer.ReleaseResource();
 	UVsBuffer.ReleaseResource();
-
+	if (BulkData.Header.bVertexColor)
+	{
+		VertexColorsBuffer.ReleaseResource();
+	}
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

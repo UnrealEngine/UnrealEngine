@@ -13,8 +13,10 @@ void FHairCardsBulkData::Serialize(FArchive& Ar)
 	Ar << Normals;
 	Ar << UVs;
 	Ar << Materials;
+	Ar << VertexColors;
 	Ar << Indices;
-	Ar << BoundingBox;
+	Ar << Header.BoundingBox;
+	Ar << Header.bVertexColor;
 }
 
 FArchive& operator<<(FArchive& Ar, FHairCardsInterpolationVertex& CardInterpVertex)
@@ -40,8 +42,10 @@ void FHairMeshesBulkData::Serialize(FArchive& Ar)
 	Ar << Positions;
 	Ar << Normals;
 	Ar << UVs;
+	Ar << VertexColors;
 	Ar << Indices;
-	Ar << BoundingBox;
+	Ar << Header.BoundingBox;
+	Ar << Header.bVertexColor;
 }
 
 
