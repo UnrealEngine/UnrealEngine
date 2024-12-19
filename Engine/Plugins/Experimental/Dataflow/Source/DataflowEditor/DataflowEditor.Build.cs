@@ -48,8 +48,6 @@ namespace UnrealBuildTool.Rules
 					"LevelEditor",
 					"MeshDescription",
 					"MeshConversion",
-					"MeshModelingTools",
-					"MeshModelingToolsEditorOnly",
 					"MeshModelingToolsEditorOnlyExp",
 					"MeshModelingToolsExp",
 					"ModelingComponentsEditorOnly",
