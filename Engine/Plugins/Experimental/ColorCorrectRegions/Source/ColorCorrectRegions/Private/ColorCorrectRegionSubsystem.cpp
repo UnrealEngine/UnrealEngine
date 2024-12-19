@@ -62,7 +62,7 @@ namespace
 	FColorCorrectRenderProxyPtr CreateRenderStateForCCActor(TWeakObjectPtr<AColorCorrectRegion> InActorWeakPtr)
 	{
 		TStrongObjectPtr<AColorCorrectRegion> InActor = InActorWeakPtr.Pin();
-		if (!InActor.IsValid())
+		if (!InActor.IsValid() || !IsValid(InActor->GetWorld()))
 		{
 			return nullptr;
 		}
