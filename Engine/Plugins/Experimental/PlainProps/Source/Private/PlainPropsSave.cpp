@@ -284,7 +284,7 @@ FBuiltRange* SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, 
 
 static void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FLeafMemberBinding Member)
 {
-	FUnpackedLeafType Type = { ToLeafType(Member.Leaf.Type), Member.Leaf.Width };
+	FUnpackedLeafType Type = ToUnpackedLeafType(Member.Leaf);
 	Out.AddLeaf(Name, Type, Member.Enum, SaveLeaf(At(Struct, Member.Offset), Member.Leaf));
 }
 

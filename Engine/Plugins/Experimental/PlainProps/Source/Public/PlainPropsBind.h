@@ -177,6 +177,16 @@ struct FUnpackedLeafBindType
 	}
 };
 
+inline static constexpr FUnpackedLeafType ToUnpackedLeafType(FUnpackedLeafBindType Leaf)
+{
+	if (Leaf.Type == ELeafBindType::BitfieldBool)
+	{
+		return { ELeafType::Bool, ELeafWidth::B8 };
+	}
+	
+	return { ToLeafType(Leaf.Type), Leaf.Width };
+}
+
 // @pre Type != ELeafBindType::BitfieldBool
 inline FUnpackedLeafType UnpackNonBitfield(FLeafBindType Packed)
 {
