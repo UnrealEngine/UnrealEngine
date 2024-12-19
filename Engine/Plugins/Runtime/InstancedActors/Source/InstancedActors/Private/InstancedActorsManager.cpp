@@ -133,6 +133,82 @@ namespace UE::InstancedActors
 		}
 	} // anonymous
 
+	template <>
+	bool PassesBoundsTest<FSphere>(const FSphere& QueryBounds, EBoundsTestType BoundsTestType, const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform)
+	{
+		switch (BoundsTestType)
+		{
+		case EBoundsTestType::Intersect:
+			{
+				// Cheap test first
+				if (QueryBounds.IsInside(InstanceTransform.GetLocation()))
+				{
+					return true;
+				}
+				
+				const FBox& InstancedActorBounds = InstanceHandle.GetInstanceActorData()->GetCachedLocalBounds();
+				const FSphere TransformedSphere = QueryBounds.TransformBy(InstanceTransform.Inverse());
+				return FMath::SphereAABBIntersection(TransformedSphere, InstancedActorBounds);
+			}
+			break;
+		case EBoundsTestType::Enclosed:
+			{
+				// Cheap test first
+				if (!QueryBounds.IsInside(InstanceTransform.GetLocation()))
+				{
+					return false;
+				}
+				
+				const FBox& InstancedActorBounds = InstanceHandle.GetInstanceActorData()->GetCachedLocalBounds();
+				const FSphere TransformedSphere = QueryBounds.TransformBy(InstanceTransform.Inverse());
+				return QueryBounds.IsInside(InstancedActorBounds.Min) && QueryBounds.IsInside(InstancedActorBounds.Max);
+			}
+			break;
+		default:
+			ensureMsgf(false, TEXT("Unexpected BoundsTestType: %i"), (int)BoundsTestType);
+			break;
+		}
+
+		return false;
+	}
+
+	template <>
+	bool PassesBoundsTest<FBox>(const FBox& QueryBounds, EBoundsTestType BoundsTestType, const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform)
+	{
+		switch (BoundsTestType)
+		{
+		case EBoundsTestType::Intersect:
+			{
+				// Cheap test first
+				if (QueryBounds.IsInside(InstanceTransform.GetLocation()))
+				{
+					return true;
+				}
+				
+				const FBox InstancedActorBounds = InstanceHandle.GetInstanceActorData()->GetCachedLocalBounds().TransformBy(InstanceTransform);
+				return QueryBounds.Intersect(InstancedActorBounds);
+			}
+			break;
+		case EBoundsTestType::Enclosed:
+			{
+				// Cheap test first
+				if (!QueryBounds.IsInside(InstanceTransform.GetLocation()))
+				{
+					return false;
+				}
+				
+				const FBox InstancedActorBounds = InstanceHandle.GetInstanceActorData()->GetCachedLocalBounds().TransformBy(InstanceTransform);
+				return QueryBounds.IsInside(InstancedActorBounds);
+			}
+			break;
+		default:
+			ensureMsgf(false, TEXT("Unexpected BoundsTestType: %i"), (int)BoundsTestType);
+			break;
+		}
+		
+		return false;
+	}
+
 } // namespace InstancedActors
 
 //-----------------------------------------------------------------------------
@@ -864,7 +940,7 @@ bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation, 
 			UE::Mass::Utils::CreateEntityCollections(*MassEntityManager, InstanceData->Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
 
 			FMassExecutionContext ExecutionContext(*MassEntityManager);
-			InstancedActorLocationQuery.ForEachEntityChunkInCollections(EntityCollections, ExecutionContext, [InstanceData, &IterationContext, &InstanceHandle, &Operation, &bContinue](FMassExecutionContext& Context)
+			InstancedActorLocationQuery.ForEachEntityChunkInCollections(EntityCollections, ExecutionContext, [&IterationContext, &InstanceHandle, &Operation, &bContinue](FMassExecutionContext& Context)
 				{
 					if (!bContinue)
 					{
@@ -965,48 +1041,17 @@ bool AInstancedActorsManager::ForEachInstance(const TBoundsType& QueryBounds, FI
 	return ForEachInstance(QueryBounds, Operation, IterationContext);
 }
 
-template <>
-bool AInstancedActorsManager::ForEachInstance<FSphere>(const FSphere& QueryBounds, FInstanceOperationFunc Operation, FInstancedActorsIterationContext& IterationContext, TOptional<FInstancedActorDataPredicateFunc> InstancedActorDataPredicate) const
+template <typename TBoundsType>
+bool AInstancedActorsManager::ForEachInstance(const TBoundsType& QueryBounds, FInstanceOperationFunc Operation, FInstancedActorsIterationContext& IterationContext, TOptional<FInstancedActorDataPredicateFunc> InstancedActorDataPredicate) const
 {
 	return ForEachInstance([&QueryBounds, &Operation](const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext)
 		{
-			// Cheap test first.
-			if (QueryBounds.IsInside(InstanceTransform.GetLocation()))
+			if (UE::InstancedActors::PassesBoundsTest(QueryBounds, UE::InstancedActors::EBoundsTestType::Intersect, InstanceHandle, InstanceTransform))
 			{
 				return Operation(InstanceHandle, InstanceTransform, IterationContext);
 			}
-
-			// More expensive bounds test.
-			const FBox& InstancedActorBounds = InstanceHandle.InstancedActorData->CachedLocalBounds;
-			const FSphere TransformedSphere = QueryBounds.TransformBy(InstanceTransform.Inverse());
-			if (FMath::SphereAABBIntersection(TransformedSphere, InstancedActorBounds))
-			{
-				return Operation(InstanceHandle, InstanceTransform, IterationContext);
-			}
-
-			return true; },
-		IterationContext, InstancedActorDataPredicate);
-}
-
-template <>
-bool AInstancedActorsManager::ForEachInstance<FBox>(const FBox& QueryBounds, FInstanceOperationFunc Operation, FInstancedActorsIterationContext& IterationContext, TOptional<FInstancedActorDataPredicateFunc> InstancedActorDataPredicate) const
-{
-	return ForEachInstance([&QueryBounds, &Operation](const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext)
-		{
-			// Cheap test first.
-			if (QueryBounds.IsInside(InstanceTransform.GetLocation()))
-			{
-				return Operation(InstanceHandle, InstanceTransform, IterationContext);
-			}
-
-			// More expensive bounds test.
-			const FBox InstancedActorBounds = InstanceHandle.InstancedActorData->CachedLocalBounds.TransformBy(InstanceTransform);
-			if (QueryBounds.Intersect(InstancedActorBounds))
-			{
-				return Operation(InstanceHandle, InstanceTransform, IterationContext);
-			}
-
-			return true; },
+			return true;
+		},
 		IterationContext, InstancedActorDataPredicate);
 }
 

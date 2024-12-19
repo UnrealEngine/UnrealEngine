@@ -25,17 +25,29 @@ class UInstancedStaticMeshComponent;
 
 namespace UE::InstancedActors
 {
-	enum EInsideBoundsTestResult
+	enum class EInsideBoundsTestResult
 	{
 		NotInside,
 		OverlapLocation,
 		OverlapBounds
+	};
+	
+	enum class EBoundsTestType
+	{
+		Intersect,
+		Enclosed,
+		
+		Default = Intersect
 	};
 
 	namespace CVars
 	{
 		extern INSTANCEDACTORS_API bool bEnablePersistence;
 	}
+
+	template <typename TBoundsType>
+	bool PassesBoundsTest(const TBoundsType& QueryBounds, EBoundsTestType BoundsTestType, const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform);
+
 } // UE::InstancedActors
 
 DECLARE_STATS_GROUP(TEXT("InstanceActor Rendering"), STATGROUP_InstancedActorsRendering, STATCAT_Advanced);
@@ -140,10 +152,6 @@ public:
 
 	/**
 	 * Predicate taking a UInstancedActorsData and returns true if IAD matches search criteria, false otherwise.
-	 * @param InstanceHandle	Handle to the current instance in the iteration
-	 * @param InstanceTransform If entities have been spawned, this will be taken from the Mass transform fragment, else from UInstancedActorsData::InstanceTransforms
-	 * @param InterationContext Provides useful functionality while iterating instances like safe instance deletion
-	 * @return Return true to continue iteration to subsequent instances, false to break iteration.
 	 */
 	using FInstancedActorDataPredicateFunc = TFunctionRef<bool(const UInstancedActorsData& InstancedActorData)>;
 

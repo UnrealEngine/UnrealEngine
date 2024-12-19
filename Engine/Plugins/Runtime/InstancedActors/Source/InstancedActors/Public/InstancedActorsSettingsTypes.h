@@ -124,6 +124,9 @@ struct INSTANCEDACTORS_API FInstancedActorsSettings : public FTableRowBase
 	uint8 bOverride_bIgnoreModifierVolumes : 1 = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta=(InlineEditConditionToggle), Category=InstancedActors)
+	uint8 bOverride_bModifierVolumeCheckFullyEnclosed : 1 = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta=(InlineEditConditionToggle), Category=InstancedActors)
 	uint8 bOverride_bControlPhysicsState : 1 = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta=(InlineEditConditionToggle), Category=InstancedActors)
@@ -216,6 +219,10 @@ struct INSTANCEDACTORS_API FInstancedActorsSettings : public FTableRowBase
 	/** Completely disable modifier volumes for this type of instance. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta = (EditCondition = "bOverride_bIgnoreModifierVolumes"), Category=InstancedActors)
 	bool bIgnoreModifierVolumes = false;
+
+	/** By default, modifier volumes will do a bounds intersection test against instances. If this is true, modifiers will instead do a fully-enclosed bounds test */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta = (EditCondition = "bOverride_bModifierVolumeCheckFullyEnclosed"), Category=InstancedActors)
+	bool bModifierVolumeCheckFullyEnclosed = false;
 	
 	/** Gameplay Tags that can be used in Modifier queries */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta = (EditCondition = "bOverride_GameplayTags"), Category=InstancedActors)

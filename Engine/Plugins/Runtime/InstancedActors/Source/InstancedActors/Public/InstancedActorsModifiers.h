@@ -82,15 +82,19 @@ public:
 	template<typename TBoundsType>
 	void ModifyAllInstancesInBounds(const TBoundsType& Bounds, AInstancedActorsManager& Manager, FInstancedActorsIterationContext& IterationContext)
 	{
-		Manager.ForEachInstance(Bounds, [this](const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext)
+		UE::InstancedActors::EBoundsTestType InstancedActorsDataBoundsTestType{UE::InstancedActors::EBoundsTestType::Default};
+		
+		Manager.ForEachInstance([this, &Bounds, &InstancedActorsDataBoundsTestType](const FInstancedActorsInstanceHandle& InstanceHandle, const FTransform& InstanceTransform, FInstancedActorsIterationContext& IterationContext)
 		{
-			ModifyInstance(InstanceHandle, InstanceTransform, IterationContext);
-	
+			if (UE::InstancedActors::PassesBoundsTest(Bounds, InstancedActorsDataBoundsTestType, InstanceHandle, InstanceTransform))
+			{
+				return ModifyInstance(InstanceHandle, InstanceTransform, IterationContext);
+			}
 			return true;
 		}, 
 		IterationContext,
-		/*Predicate*/TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc>([this](const UInstancedActorsData& InstancedActorData)
-		{
+		/*Predicate*/TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc>([this, &InstancedActorsDataBoundsTestType](const UInstancedActorsData& InstancedActorData)
+		{			
 			// Allow settings to stop modifiers affect this instance type.
 			const FInstancedActorsSettings* Settings = InstancedActorData.GetSettingsPtr<const FInstancedActorsSettings>();
 			if (Settings && Settings->bOverride_bIgnoreModifierVolumes && Settings->bIgnoreModifierVolumes)
@@ -98,12 +102,17 @@ public:
 				return false;
 			}
 
-			if (!InstanceTagsQuery.IsEmpty())
+			if (InstanceTagsQuery.IsEmpty() || InstancedActorData.GetCombinedTags().MatchesQuery(InstanceTagsQuery))
 			{
-				return InstancedActorData.GetCombinedTags().MatchesQuery(InstanceTagsQuery);
+				// modify the EBoundsTestType for this set of Entities that are associated with this IAD, if the settings require it
+				InstancedActorsDataBoundsTestType = (Settings != nullptr && Settings->bModifierVolumeCheckFullyEnclosed)
+					? UE::InstancedActors::EBoundsTestType::Enclosed
+					: UE::InstancedActors::EBoundsTestType::Intersect;
+
+				return true;
 			}
-			
-			return true;
+
+			return false;
 		}));
 	}
 

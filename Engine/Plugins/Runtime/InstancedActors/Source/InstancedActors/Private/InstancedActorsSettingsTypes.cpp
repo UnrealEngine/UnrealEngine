@@ -133,6 +133,7 @@ void FInstancedActorsSettings::OverrideIfDefault(FConstStructView InOverrideSett
 	IASETTINGS_OVERRIDE_IF_DEFAULT(ActorClass);
 	IASETTINGS_OVERRIDE_IF_DEFAULT(bCanBeDamaged);
 	IASETTINGS_OVERRIDE_IF_DEFAULT(bIgnoreModifierVolumes);
+	IASETTINGS_OVERRIDE_IF_DEFAULT(bModifierVolumeCheckFullyEnclosed);
 	IASETTINGS_OVERRIDE_IF_DEFAULT(bControlPhysicsState);
 	IASETTINGS_OVERRIDE_IF_DEFAULT(GameplayTags);
 	
@@ -159,6 +160,7 @@ FString FInstancedActorsSettings::DebugToString(bool bOverridesOnly) const
 	IASETTINGS_UOBJECT_SETTING_TO_STRING(ActorClass);
 	IASETTINGS_SETTING_TO_STRING(bCanBeDamaged);
 	IASETTINGS_SETTING_TO_STRING(bIgnoreModifierVolumes);
+	IASETTINGS_SETTING_TO_STRING(bModifierVolumeCheckFullyEnclosed);
 	IASETTINGS_SETTING_TO_STRING(bControlPhysicsState);
 	DisplaySettings(SettingsString, GameplayTags, bOverridesOnly, bOverride_GameplayTags, TEXT("GameplayTags"));
 
