@@ -592,9 +592,9 @@ private:
 	void TransferWeightsFromSameMeshAndLOD();
 
 	void ApplyTranferredWeightsAsTransaction(
-		const UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* TransferredSkinWeights,
-		const TArray<int32>& VertexSubset,
-		FDynamicMesh3& TargetMesh);
+		const UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* InTransferredSkinWeights,
+		const TArray<int32>& InVertexSubset,
+		const FDynamicMesh3& InTargetMesh);
 	
 	UPROPERTY()
 	TObjectPtr<UPreviewMesh> SourcePreviewMesh = nullptr;
