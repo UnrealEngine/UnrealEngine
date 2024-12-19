@@ -320,6 +320,9 @@ private:
 	/** Initializes the inline add tag widget and makes in visible. */
 	void ShowInlineAddTagWidget(const EGameplayTagAdd Mode, TSharedPtr<FGameplayTagNode> InTagNode = TSharedPtr<FGameplayTagNode>());
 
+	/** Returns true if the passed in node is the root node, and there is only one node on the root level */
+	bool IsNodeSingleRoot(const TSharedPtr<FGameplayTagNode>& InNode) const;
+
 	FText GetHighlightText() const;
 	
 	/** Creates a dropdown menu to provide additional functionality for tags (renaming, deletion, search for references, etc.) */
