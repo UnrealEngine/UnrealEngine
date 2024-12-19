@@ -35,13 +35,17 @@ public:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DisplayName = "Collection", DataflowPassthrough  = "Collection"))
 	FManagedArrayCollection Collection;
 
-	/** Managed array collection to be used to store datas */
+	/** SkeletalMesh used to transfer the skinning weights. Will be stored onto the groom asset */
 	UPROPERTY(EditAnywhere, Category="Skinning")
 	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 
-	/** Managed array collection to be used to store datas */
+	/** LOD used to transfer the weights */
 	UPROPERTY(EditAnywhere, Category="Skinning", meta = (DisplayName = "LOD Index"))
 	int32 LODIndex = 0;
+	
+	/** Group index on which the dats will be transfered. -1 will transfer on all the groups */
+	UPROPERTY(EditAnywhere, Category="Groups", meta = (DisplayName = "Group Index"))
+	int32 GroupIndex = INDEX_NONE;
 
 	/** The relative transform between the skeletal mesh and the groom asset. */
 	UPROPERTY(EditAnywhere, Category = "Skinning")

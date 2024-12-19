@@ -32,6 +32,8 @@ public:
 	DATAFLOWNODES_API TArray<FName> GetTargetGroupNames() const;
 
 	DATAFLOWNODES_API TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const;
+	
+	DATAFLOWNODES_API TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters(const FName& TargetGroup) const;
 
 private:
 

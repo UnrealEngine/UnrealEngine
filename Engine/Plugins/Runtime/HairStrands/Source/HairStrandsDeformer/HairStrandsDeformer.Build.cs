@@ -19,7 +19,9 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"ComputeFramework",
 					"OptimusCore",
-					"HairStrandsCore"
+					"HairStrandsCore",
+					"HairStrandsSolver", 
+					"Chaos",
 				});
 
 			PrivateIncludePathModuleNames.AddRange(

@@ -1,0 +1,170 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Plugin/ComputeFramework/Private/ComputeKernelCommon.ush"
+
+uint {DataInterfaceName}_NumSolverPoints;
+uint {DataInterfaceName}_NumSolverCurves;
+uint {DataInterfaceName}_NumSolverObjects;
+
+uint {DataInterfaceName}_NumDynamicPoints;
+uint {DataInterfaceName}_NumDynamicCurves;
+
+uint {DataInterfaceName}_NumKinematicPoints;
+uint {DataInterfaceName}_NumKinematicCurves;
+
+Buffer<uint> {DataInterfaceName}_ObjectCurveOffsets;
+Buffer<uint> {DataInterfaceName}_ObjectPointOffsets;
+
+Buffer<uint> {DataInterfaceName}_ObjectNumCurves;
+Buffer<uint> {DataInterfaceName}_ObjectNumPoints;
+
+Buffer<int> {DataInterfaceName}_PointObjectIndices;
+Buffer<int> {DataInterfaceName}_CurveObjectIndices;
+
+Buffer<int> {DataInterfaceName}_DynamicPointIndices;
+Buffer<int> {DataInterfaceName}_DynamicCurveIndices;
+
+Buffer<int> {DataInterfaceName}_KinematicPointIndices;
+Buffer<int> {DataInterfaceName}_KinematicCurveIndices;
+
+Buffer<uint> {DataInterfaceName}_ObjectDistanceLods;
+
+// Interface functions
+
+uint ReadNumSolverPoints_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_NumSolverPoints;
+}
+
+uint ReadNumSolverCurves_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_NumSolverCurves;
+}
+
+uint ReadNumSolverObjects_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_NumSolverObjects;
+}
+
+uint ReadNumDynamicPoints_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_NumDynamicPoints;
+}
+
+uint ReadNumDynamicCurves_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_NumDynamicCurves;
+}
+
+uint ReadNumKinematicPoints_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_NumKinematicPoints;
+}
+
+uint ReadNumKinematicCurves_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_NumKinematicCurves;
+}
+
+uint ReadObjectPointOffset_{DataInterfaceName}(uint ObjectIndex)
+{
+	if (ObjectIndex < ({DataInterfaceName}_NumSolverObjects+1))
+	{
+		return {DataInterfaceName}_ObjectPointOffsets[ObjectIndex];
+	}
+	return 0;
+}
+
+uint ReadObjectCurveOffset_{DataInterfaceName}(uint ObjectIndex)
+{
+	if (ObjectIndex < ({DataInterfaceName}_NumSolverObjects+1))
+	{
+		return {DataInterfaceName}_ObjectCurveOffsets[ObjectIndex];
+	}
+	return 0;
+}
+
+uint ReadObjectNumPoints_{DataInterfaceName}(uint ObjectIndex)
+{
+	if (ObjectIndex < {DataInterfaceName}_NumSolverObjects)
+	{
+		return {DataInterfaceName}_ObjectNumPoints[ObjectIndex];
+	}
+	return 0;
+}
+
+uint ReadObjectNumCurves_{DataInterfaceName}(uint ObjectIndex)
+{
+	if (ObjectIndex < {DataInterfaceName}_NumSolverObjects)
+	{
+		return {DataInterfaceName}_ObjectNumCurves[ObjectIndex];
+	}
+	return 0;
+}
+
+uint ReadObjectDistanceLod_{DataInterfaceName}(uint ObjectIndex)
+{
+	if (ObjectIndex < {DataInterfaceName}_NumSolverObjects)
+	{
+		return {DataInterfaceName}_ObjectDistanceLods[ObjectIndex];
+	}
+	return 0;
+}
+
+int ReadPointObjectIndex_{DataInterfaceName}(uint PointIndex)
+{
+	if (PointIndex < {DataInterfaceName}_NumSolverPoints)
+	{
+		return {DataInterfaceName}_PointObjectIndices[PointIndex];
+	}
+	return -1;
+}
+
+int ReadCurveObjectIndex_{DataInterfaceName}(uint CurveIndex)
+{
+	if (CurveIndex < {DataInterfaceName}_NumSolverCurves)
+	{
+		return {DataInterfaceName}_CurveObjectIndices[CurveIndex];
+	}
+	return -1;
+}
+
+int ReadDynamicPointIndex_{DataInterfaceName}(uint PointIndex)
+{
+	if (PointIndex < {DataInterfaceName}_NumDynamicPoints)
+	{
+		return {DataInterfaceName}_DynamicPointIndices[PointIndex];
+	}
+	return -1;
+}
+
+int ReadKinematicPointIndex_{DataInterfaceName}(uint PointIndex)
+{
+	if (PointIndex < {DataInterfaceName}_NumKinematicPoints)
+	{
+		return {DataInterfaceName}_KinematicPointIndices[PointIndex];
+	}
+	return -1;
+}
+
+int ReadDynamicCurveIndex_{DataInterfaceName}(uint CurveIndex)
+{
+	if (PointIndex < {DataInterfaceName}_NumDynamicCurves)
+	{
+		return {DataInterfaceName}_DynamicCurveIndices[PointIndex];
+	}
+	return -1;
+}
+
+int ReadKinematicCurveIndex_{DataInterfaceName}(uint CurveIndex)
+{
+	if (CurveIndex < {DataInterfaceName}_NumKinematicCurves)
+	{
+		return {DataInterfaceName}_KinematicCurveIndices[CurveIndex];
+	}
+	return -1;
+}
+
+
+
+

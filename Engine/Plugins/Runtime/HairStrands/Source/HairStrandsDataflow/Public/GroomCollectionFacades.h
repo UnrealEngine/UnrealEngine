@@ -41,6 +41,7 @@ namespace UE::Groom
 		static const FName EdgesGroup;
 		static const FName ObjectsGroup;
 		static const FName PointsGroup;
+		static const FName VerticesGroup;
 		
 		/** Groom collection attribute names */
 		static const FName CurvePointOffsetsAttribute;
@@ -49,6 +50,7 @@ namespace UE::Groom
 		static const FName PointRestPositionsAttribute;
 		static const FName PointCurveIndicesAttribute;
 		static const FName CurveObjectIndicesAttribute;
+		static const FName VertexLinearColorsAttribute;
 
 		FGroomCollectionFacade(FManagedArrayCollection& InCollection);
 		FGroomCollectionFacade(const FManagedArrayCollection& InCollection);
@@ -73,6 +75,9 @@ namespace UE::Groom
 
 		/** Get the number of edges */
 		int32 GetNumEdges() const { return EdgeRestOrientations.Num(); }
+
+		/** Get the number of vertices */
+		int32 GetNumVertices() const { return VertexLinearColors.Num(); }
 		
 		/** Get the point rest positions */
 		const TArray<FVector3f>& GetPointRestPositions() const { return PointRestPositions.Get().GetConstArray(); }
@@ -91,6 +96,9 @@ namespace UE::Groom
 
 		/** Get the curve object indices */
 		const TArray<int32>& GetCurveObjectIndices() const { return CurveObjectIndices.Get().GetConstArray(); }
+
+		/** Get the curve object indices */
+		const TArray<FLinearColor>& GetVertexLinearColors() const { return VertexLinearColors.Get().GetConstArray(); }
 		
 		/** Set the point rest positions */
 		void SetPointRestPositions(const TArray<FVector3f>& InPointRestPositions) { PointRestPositions.Modify() = InPointRestPositions; UpdateEdgeRestOrientations(); }	
@@ -101,9 +109,15 @@ namespace UE::Groom
 		/** Set the object curve offsets */
 		void SetObjectCurveOffsets(const TArray<int32>& InObjectCurveOffsets) { ObjectCurveOffsets.Modify() = InObjectCurveOffsets; UpdateCurveObjectIndices(); }
 		
+		/** Set the vertex linear colors */
+		void SetVertexLinearColors(const TArray<FLinearColor>& InVertexLinearColors) { VertexLinearColors.Modify() = InVertexLinearColors; }
+		
 		/** Initialize the curve vertices from point positions and objects offsets */
 		void InitGroomCollection(const TArray<FVector3f>& InPointRestPositions,
 			const TArray<int32>& InCurvePointOffsets, const TArray<int32>& InObjectCurveOffsets);
+
+		/** Get the managed array collection */
+		const FManagedArrayCollection& GetManagedArrayCollection() const {return ConstCollection;}
 		
 	protected :
 		
@@ -139,6 +153,9 @@ namespace UE::Groom
 
 		/** Groom curves object index */
 		TManagedArrayAccessor<int32> CurveObjectIndices;
+
+		/** Groom vertices linear color*/
+		TManagedArrayAccessor<FLinearColor> VertexLinearColors;
 	};
 	
 	/**
@@ -184,17 +201,16 @@ namespace UE::Groom
 
 		FGroomGuidesFacade(FManagedArrayCollection& InCollection);
 		FGroomGuidesFacade(const FManagedArrayCollection& InCollection);
-		
-		static const FName VerticesGroup;
 
+		static const FName ObjectMeshLODsAttribute;
+		static const FName ObjectSkeletalMeshesAttribute;
 		static const FName VertexKinematicWeightsAttribute;
 		static const FName PointBoneIndicesAttribute;
 		static const FName PointBoneWeightsAttribute;
 		static const FName ObjectPointSamplesAttribute;
 		static const FName CurveStrandIndicesAttribute;
-		static const FName CurveLevelIndicesAttribute;
-		static const FName PointInterpIndicesAttribute;
-		static const FName PointInterpWeightsAttribute;
+		static const FName CurveParentIndicesAttribute;
+		static const FName CurveLodIndicesAttribute;
 		
 		/** Create the facade attributes. */
 		void DefineFacadeSchema();
@@ -202,14 +218,8 @@ namespace UE::Groom
 		/** Is the Facade defined on the collection? */
 		bool IsFacadeValid() const;
 
-		/** Check if the facade have skinning attributes*/
-		bool HasSkinningAttributes() const;
-
 		/** Init facade collection attributes */
 		void InitFacadeCollection();
-
-		/** Get the number of Vertices */
-		int32 GetNumVertices() const { return VertexKinematicWeights.Num(); }
 
 		/** Get the editable groom types */
 		static const TArray<FEditableType>& GetEditableGroom(const FEditableGroomGroup& GroomGroup)
@@ -221,10 +231,10 @@ namespace UE::Groom
 		const TArray<float>& GetVertexKinematicWeights() const { return VertexKinematicWeights.Get().GetConstArray(); }
 		
 		/** Get the point bone indices */
-		const TArray<int32>& GetPointBoneIndices(const int32 PointIndex) const { return PointBoneIndices.Get()[PointIndex]; }
+		const FIntVector4& GetPointBoneIndices(const int32 PointIndex) const { return PointBoneIndices.Get()[PointIndex]; }
 
 		/** Get the point bone weights*/
-		const TArray<float>& GetPointBoneWeights(const int32 PointIndex) const { return PointBoneWeights.Get()[PointIndex]; }
+		const FVector4f& GetPointBoneWeights(const int32 PointIndex) const { return PointBoneWeights.Get()[PointIndex]; }
 
 		/** Get the object point samples */
 		const TArray<int32>& GetObjectPointSamples() const { return ObjectPointSamples.Get().GetConstArray(); }
@@ -232,20 +242,32 @@ namespace UE::Groom
 		/** Get the guide strand indices */
 		const TArray<int32>& GetCurveStrandIndices() const { return CurveStrandIndices.Get().GetConstArray(); }
 
+		/** Get the guide parent indices */
+		const TArray<int32>& GetCurveParentIndices() const { return CurveParentIndices.Get().GetConstArray(); }
+		
+		/** Get the guide lod indices */
+		const TArray<int32>& GetCurveLodIndices() const { return CurveLodIndices.Get().GetConstArray(); }
+
 		/** Set the vertex kinematic weights */
 		void SetVertexKinematicWeights(const TArray<float>& InKinematicWeights) { VertexKinematicWeights.Modify() = InKinematicWeights; }
 
 		/** Set the point bone indices */
-		void SetPointBoneIndices(const int32 PointIndex, const TArray<int32>& InBoneIndices) { return PointBoneIndices.ModifyAt(PointIndex,InBoneIndices); }
+		void SetPointBoneIndices(const int32 PointIndex, const FIntVector4& InBoneIndices) { return PointBoneIndices.ModifyAt(PointIndex,InBoneIndices); }
 
 		/** Set the point bone weights*/
-		void SetPointBoneWeights(const int32 PointIndex, const TArray<float>& InBoneWeights) { return PointBoneWeights.ModifyAt(PointIndex, InBoneWeights); }
+		void SetPointBoneWeights(const int32 PointIndex, const FVector4f& InBoneWeights) { return PointBoneWeights.ModifyAt(PointIndex, InBoneWeights); }
 		
 		/** Set the object point samples */
 		void SetObjectPointSamples(const TArray<int32>& NumPointSamples) { ObjectPointSamples.Modify() = NumPointSamples; }
 		
 		/** Set the guide strand indices */
         void SetCurveStrandIndices(const TArray<int32>& StrandIndices) { CurveStrandIndices.Modify() = StrandIndices; }
+
+		/** Set the guide parent indices */
+		void SetCurveParentIndices(const TArray<int32>& ParentIndices) { CurveParentIndices.Modify() = ParentIndices; }
+
+		/** Set the guide lod indices */
+		void SetCurveLodIndices(const TArray<int32>& LodIndices) { CurveLodIndices.Modify() = LodIndices; }
 
 		/** Resize the geometry groups (vertex, points, edges) based on a new total number of points */
 		void ResizePointsGroups(const int32 NumPoints) const;
@@ -256,10 +278,10 @@ namespace UE::Groom
 		TManagedArrayAccessor<float> VertexKinematicWeights;
 
 		/** Point bone indices */
-		TManagedArrayAccessor<TArray<int32>> PointBoneIndices;
+		TManagedArrayAccessor<FIntVector4> PointBoneIndices;
 
 		/** Point bone weights */
-		TManagedArrayAccessor<TArray<float>> PointBoneWeights;
+		TManagedArrayAccessor<FVector4f> PointBoneWeights;
 
 		/** Object point samples */
 		TManagedArrayAccessor<int32> ObjectPointSamples;
@@ -267,13 +289,10 @@ namespace UE::Groom
 		/** Strand index from which the guide has been generated */
 		TManagedArrayAccessor<int32> CurveStrandIndices;
 
-		// /** Level index for the curves hierarchy */
-		// TManagedArrayAccessor<int32> CurveLevelIndices;
-		//
-		// /** Point (Level L) to point (Level L+1) interpolation indices+coords */
-		// TManagedArrayAccessor<FVector4f> PointInterpIndices;
-		//
-		// /** Point (Level L) to point (Level L+1) interpolation weights */
-		// TManagedArrayAccessor<FVector4f> PointInterpWeights;
+		/** Parent guide indices */
+		TManagedArrayAccessor<int32> CurveParentIndices;
+
+		/** Lod guide indices */
+		TManagedArrayAccessor<int32> CurveLodIndices;
 	};
 }

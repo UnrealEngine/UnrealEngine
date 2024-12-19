@@ -57,6 +57,35 @@ TArray<UE::Dataflow::FRenderingParameter> FDataflowAddScalarVertexPropertyCallba
 	return UniqueParameters;
 }
 
+TArray<UE::Dataflow::FRenderingParameter> FDataflowAddScalarVertexPropertyCallbackRegistry::GetRenderingParameters(const FName& TargetGroup) const
+{
+	TArray<UE::Dataflow::FRenderingParameter> UniqueParameters;
+
+	for (const TPair<FName, TUniquePtr<IDataflowAddScalarVertexPropertyCallbacks>>& CallbacksEntry : AllCallbacks)
+	{
+		const TArray<UE::Dataflow::FRenderingParameter> RenderingParameters = CallbacksEntry.Value->GetRenderingParameters();
+		const TArray<FName> TargetGroups = CallbacksEntry.Value->GetTargetGroupNames();
+		if(RenderingParameters.Num() == TargetGroups.Num())
+		{
+			for(int32 TargetIndex = 0, NumTargets = TargetGroups.Num(); TargetIndex < NumTargets; ++TargetIndex)
+			{
+				if(TargetGroups[TargetIndex] == TargetGroup)
+				{
+					UniqueParameters.AddUnique(RenderingParameters[TargetIndex]);
+				}
+			}
+		}
+		else
+		{
+			for (const UE::Dataflow::FRenderingParameter& RenderingParameter : CallbacksEntry.Value->GetRenderingParameters())
+			{
+				UniqueParameters.AddUnique(RenderingParameter);
+			}
+		}
+	}
+	return UniqueParameters;
+}
+
 
 //
 // Deprecated class
@@ -123,7 +152,7 @@ FDataflowCollectionAddScalarVertexPropertyNode::FDataflowCollectionAddScalarVert
 
 TArray<UE::Dataflow::FRenderingParameter> FDataflowCollectionAddScalarVertexPropertyNode::GetRenderParametersImpl() const
 {
-	return FDataflowAddScalarVertexPropertyCallbackRegistry::Get().GetRenderingParameters();
+	return FDataflowAddScalarVertexPropertyCallbackRegistry::Get().GetRenderingParameters(TargetGroup.Name);
 }
 
 
