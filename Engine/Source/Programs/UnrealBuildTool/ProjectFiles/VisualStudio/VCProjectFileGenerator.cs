@@ -1057,7 +1057,10 @@ namespace UnrealBuildTool
 											TargetType TargetType = TargetType.Game;
 											if (ProjectTarget.TargetRules != null)
 											{
-												TargetType = ProjectTarget.TargetRules.Type;
+												if (!ProjectTarget.TargetRules.IsTestTarget)
+												{
+													TargetType = ProjectTarget.TargetRules.Type;
+												}
 											}
 
 											string SolutionConfigName =
