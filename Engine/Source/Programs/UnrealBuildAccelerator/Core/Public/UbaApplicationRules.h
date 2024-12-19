@@ -19,7 +19,7 @@ namespace uba
 
 		// Some kernel functions are not detoured and can't handle detoured handles (pipe system for example)
 		// This function can be used to prevent uba from detouring handles. Defaults to not detour pipes
-		virtual bool CanDetour(const tchar* file) const
+		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const
 		{
 			if constexpr (IsWindows)
 			{
@@ -175,4 +175,11 @@ namespace uba
 
 	const RulesRec* GetApplicationRules();
 	u32 GetApplicationHash(const StringView& str);
+
+	enum SpecialRulesIndex
+	{
+		SpecialRulesIndex_ClExe = 2,
+		SpecialRulesIndex_LinkExe = 3,
+		SpecialRulesIndex_LdExePlatform1 = 15,
+	};
 }

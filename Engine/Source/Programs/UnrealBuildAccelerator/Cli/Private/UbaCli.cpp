@@ -730,7 +730,10 @@ namespace uba
 					return logger.Error(TC("Failed to open file %s"), application.c_str());
 				u64 fileSize = fa.GetSize();
 				u8* data = fa.GetData();
-				bool is64Bit = true;
+				bool is64Bit = false;
+				bool isArm64 = false;
+				bool isX64 = false;
+				bool isDotnet = false;
 
 				CasKey key = CalculateCasKey(data, fileSize, false, nullptr, application.c_str());
 				CasKey uncompressedKey;
@@ -741,15 +744,23 @@ namespace uba
 						uncompressedKey = hdr.casKey;
 				}
 
-				if (data[0] != 'M' || data[1] != 'Z')
-					is64Bit = false;
-				else
+				if (data[0] == 'M' && data[1] == 'Z')
 				{
 					u32 offset = *(u32*)(data + 0x3c);
-					is64Bit = *(u32*)(data + offset) == 0x00004550;
+					u32* signaturePos = (u32*)(data + offset);
+					is64Bit = *signaturePos == 0x00004550;
+					if (is64Bit)
+					{
+						u16 machine = *(u16*)(signaturePos + 1);
+						isX64 = machine == 0x8664;
+						isArm64 = machine == 0xaa64;
+						if (fileSize > offset + 0x18 + 0x70 + 4)
+							isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
+					}
 				}
 				logger.Info(TC("%s"), application.c_str());
 				logger.Info(TC("  Is64Bit: %s"), (is64Bit ? TC("true") : TC("false")));
+				logger.Info(TC("  Arch: %s"), (isX64 ? TC("x64") : (isArm64 ? TC("arm64") : (isDotnet ? TC(".net") : TC("unknown")))));
 				logger.Info(TC("  Size: %llu"), fileSize);
 				logger.Info(TC("  CasKey: %s"), CasKeyString(key).str);
 				if (uncompressedKey != CasKeyZero)
@@ -1134,7 +1145,7 @@ namespace uba
 		{
 			StringBuffer<512> sdkbin;
 			//sdkbin.count = GetEnvironmentVariable(TC("WindowsSdkVerBinPath"), sdkbin.data, sdkbin.capacity);
-			sdkbin.Append(TC("C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.22621.0\\x64;"));
+			sdkbin.Append(TC(";C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.22621.0\\x64"));
 			if (sdkbin.count)
 			{
 				StringBuffer<4096> temp;

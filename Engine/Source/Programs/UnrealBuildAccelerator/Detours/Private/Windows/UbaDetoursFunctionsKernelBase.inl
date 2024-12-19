@@ -1047,7 +1047,7 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 	DETOURED_CALL(GetFileAttributesExW);
 	if (t_disallowDetour != 0 || !lpFileName || wcschr(lpFileName, ',') != nullptr || Contains(lpFileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
 	{
-		UBA_ASSERT(!g_runningRemote);
+		//UBA_ASSERTF(!g_runningRemote, TC("GetFileAttributesExW can't handle this path when running remote: %s"), lpFileName);
 		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", lpFileName);
 		TimerScope ts(g_kernelStats.getFileInfo);
 		return True_GetFileAttributesExW(lpFileName, fInfoLevelId, lpFileInformation);
@@ -1275,6 +1275,18 @@ DWORD Detoured_GetModuleFileNameExW(HANDLE hProcess, HMODULE hModule, LPWSTR lpF
 		return True_GetModuleFileNameExW(hProcess, hModule, lpFilename, nSize);
 	}
 	return Detoured_GetModuleFileNameW(hModule, lpFilename, nSize);
+}
+
+BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *phModule)
+{
+	StringBuffer<> path;
+	if (lpModuleName && IsAbsolutePath(lpModuleName))
+	{
+		FixPath(path, lpModuleName);
+		DevirtualizePath(path);
+		lpModuleName = path.data;
+	}
+	return True_GetModuleHandleExW(dwFlags, lpModuleName, phModule);
 }
 
 BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)
@@ -2640,6 +2652,16 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 
 	if (!g_rules->AllowLoadLibrary(lpLibFileName))
 		return 0;
+
+	if (IsKnownSystemFile(lpLibFileName))
+	{
+		SuppressCreateFileDetourScope cfs;
+		const tchar* fileName = lpLibFileName;
+		if (auto lastSeparator = TStrrchr(fileName, PathSeparator))
+			fileName = lastSeparator + 1;
+		DEBUG_LOG_TRUE(L"LoadLibraryExW", L"%ls (%s)", lpLibFileName, fileName);
+		return True_LoadLibraryExW(fileName, hFile, dwFlags);
+	}
 
 	if (HMODULE res = Shared_LoadLibrary(lpLibFileName, hFile, dwFlags))
 		return res;

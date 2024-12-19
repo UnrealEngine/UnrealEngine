@@ -5,6 +5,17 @@
 
 namespace uba
 {
+	class ApplicationRulesDotnet : public ApplicationRules
+	{
+		using Super = ApplicationRules;
+
+	public:
+		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const override
+		{
+			return !isRunningRemote || TStrchr(file, ',') == 0;
+		}
+	};
+
 	class ApplicationRulesVC : public ApplicationRules
 	{
 		using Super = ApplicationRules;
@@ -25,7 +36,7 @@ namespace uba
 				return 1024 * 1024 * 1024;
 			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
 		}
-		virtual bool CanDetour(const tchar* file) const override
+		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const override
 		{
 			if (file[0] == '\\' && file[1] == '\\' && !Contains(file, TC("vctip_"))) // This might be too aggressive but will cover pipes etc.. might need revisit
 				return false;
@@ -593,10 +604,11 @@ namespace uba
 
 		static RulesRec rules[]
 		{
-			{ ApplicationHash(TC("")),							new ApplicationRules() },		 // Must be index 0
+			{ ApplicationHash(TC("")),							new ApplicationRules() },
+			{ ApplicationHash(TC("dotnet")),					new ApplicationRulesDotnet() }, // Fallback for non-specificied dotnet applications
 #if PLATFORM_WINDOWS
-			{ ApplicationHash(TC("cl.exe")),					new ApplicationRulesClExe() },	 // Must be index 1
-			{ ApplicationHash(TC("link.exe")),					new ApplicationRulesLinkExe() }, // Must be index 2
+			{ ApplicationHash(TC("cl.exe")),					new ApplicationRulesClExe() },	 // Must be index 2
+			{ ApplicationHash(TC("link.exe")),					new ApplicationRulesLinkExe() }, // Must be index 3
 			{ ApplicationHash(TC("lib.exe")),					new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("cvtres.exe")),				new ApplicationRulesLinkExe() },
 			{ ApplicationHash(TC("mt.exe")),					new ApplicationRulesVcLink() },
@@ -608,7 +620,7 @@ namespace uba
 			{ ApplicationHash(TC("ispc.exe")),					new ApplicationRulesISPCExe() },
 			{ ApplicationHash(TC("radlink.exe")),				new ApplicationRulesVcLink() },
 			{ 3340509542,										new ApplicationRulesClangPlusPlusExePlatform1() },
-			{ 4113554641,										new ApplicationRulesLdExePlatform1() },
+			{ 4113554641,										new ApplicationRulesLdExePlatform1() }, // Must be index 15
 			{ 1752955744,										new ApplicationRulesLdExePlatform1() },
 			{ 238360161,										new ApplicationRulesClangPlusPlusExePlatform2() },
 			{ 2119756440,										new ApplicationRulesLldExePlatform2() },

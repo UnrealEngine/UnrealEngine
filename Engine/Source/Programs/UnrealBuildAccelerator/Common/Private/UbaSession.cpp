@@ -1564,6 +1564,8 @@ namespace uba
 		
 		auto rules = GetApplicationRules();
 		
+		bool isDotnet = false;
+
 		while (true)
 		{
 			exeName.MakeLower();
@@ -1580,8 +1582,10 @@ namespace uba
 			}
 
 			if (!exeName.Equals(TC("dotnet.exe")))
-				return rules[0].rules;
+				return rules[isDotnet].rules;
 			
+			isDotnet = true;
+
 			u32 firstArgumentStart = 0;
 			u32 firstArgumentEnd = 0;
 			bool quoted = false;
@@ -1592,6 +1596,7 @@ namespace uba
 				{
 					if (c == '\\')
 						firstArgumentStart = i + 1;
+					firstArgumentEnd = i + 1;
 					if ((quoted && c != '"') || (!quoted && c != ' ' && c != '\t'))
 						continue;
 					firstArgumentEnd = i;
@@ -1604,7 +1609,7 @@ namespace uba
 						++firstArgumentStart;
 						continue;
 					}
-					if (c == '"')
+					else if (c == '"')
 					{
 						++firstArgumentStart;
 						quoted = true;
@@ -1614,7 +1619,7 @@ namespace uba
 			}
 			exeName.Clear().Append(si.arguments + firstArgumentStart, firstArgumentEnd - firstArgumentStart);
 		}
-		return rules[0].rules;
+		return rules[isDotnet].rules;
 	}
 
 	const tchar* Session::GetTempPath()

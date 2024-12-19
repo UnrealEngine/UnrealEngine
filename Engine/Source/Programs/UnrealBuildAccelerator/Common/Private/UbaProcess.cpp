@@ -97,6 +97,7 @@ namespace uba
 		bool is64Bit = true;
 		bool isX64 = false;
 		bool isArm64 = false;
+		bool isDotnet = false;
 	};
 
 	bool GetImageInfo(ImageInfo& out, Logger& logger, const tchar* application, bool calculateCas)
@@ -114,9 +115,7 @@ namespace uba
 			out.key = ToCasKey(hasher, false);
 		}
 
-		if (data[0] != 'M' || data[1] != 'Z')
-			out.is64Bit = false;
-		else
+		if (data[0] == 'M' && data[1] == 'Z')
 		{
 			u32 offset = *(u32*)(data + 0x3c);
 			u32* signaturePos = (u32*)(data + offset);
@@ -124,6 +123,8 @@ namespace uba
 			u16 machine = *(u16*)(signaturePos + 1);
 			out.isX64 = machine == 0x8664;
 			out.isArm64 = machine == 0xaa64;
+			if (out.fileSize > offset + 0x18 + 0x70 + 4)
+				out.isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
 		}
 		return fa.Close();
 	}
@@ -233,7 +234,7 @@ namespace uba
 		// If running remote we can't use mspdbsrv (not supported yet).. so instead embed information in .obj file
 		// TODO: This should be placed somewhere else it feels like.
 		#if PLATFORM_WINDOWS
-		if (runningRemote && (m_startInfo.rules->index == 1 || m_startInfo.rules->index == 2))
+		if (runningRemote && (m_startInfo.rules->index == SpecialRulesIndex_ClExe || m_startInfo.rules->index == SpecialRulesIndex_LinkExe))
 		{
 			tchar* pos = nullptr;
 			if (Contains(m_startInfo.argumentsStr.data(), L"/FS ", true, (const tchar**)&pos))
@@ -299,6 +300,8 @@ namespace uba
 					err.Appendf(TC("Failed to load %s"), m_realApplication.c_str());
 				else if (!imageInfo.is64Bit)
 					err.Append(TC("Doesn't seem to be a 64-bit executable"));
+				else if (imageInfo.isDotnet)
+					err.Append(TC("Dotnet binary"));
 				else if (!imageInfo.isArm64 && !imageInfo.isX64)
 					err.Append(TC("Unknown image architecture"));
 				else if (!machineIsArm && imageInfo.isArm64)

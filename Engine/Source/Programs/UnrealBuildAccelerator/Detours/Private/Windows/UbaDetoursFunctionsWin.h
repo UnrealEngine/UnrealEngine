@@ -68,6 +68,7 @@
 	DETOURED_FUNCTION(GetVolumePathNameW) \
 	DETOURED_FUNCTION(GetModuleFileNameW) \
 	DETOURED_FUNCTION(GetModuleFileNameExW) \
+	DETOURED_FUNCTION(GetModuleHandleExW) \
 	DETOURED_FUNCTION(GetFileAttributesW) \
 	DETOURED_FUNCTION(SetFileAttributesW) \
 	DETOURED_FUNCTION(GetFileAttributesExW) \

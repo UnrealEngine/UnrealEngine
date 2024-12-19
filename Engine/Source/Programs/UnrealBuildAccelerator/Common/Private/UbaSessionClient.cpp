@@ -2223,7 +2223,7 @@ namespace uba
 			return true;
 
 		const tchar* errorPos = nullptr;
-		if (rules->index == 1)
+		if (rules->index == SpecialRulesIndex_ClExe)
 		{
 			if (!Contains(line, TC("C1083"), false, &errorPos))
 				return true;

@@ -793,7 +793,7 @@ void PreInit(const DetoursPayload& payload)
 	}
 
 	// Special cl.exe handling..  this is needed for compiles using pch files where this address _must_ be available.
-	if (payload.rulesIndex == 1) // cl.exe
+	if (payload.rulesIndex == SpecialRulesIndex_ClExe)
 	{
 		g_clExeBaseReservedMemory = VirtualAlloc((void*)g_clExeBaseAddress, g_clExeBaseAddressSize, MEM_RESERVE, PAGE_READWRITE);
 		DEBUG_LOG(L"Reserving %llu bytes at 0x%llx for cl.exe", g_clExeBaseAddressSize, g_clExeBaseAddress);
@@ -943,6 +943,12 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		DEBUG_LOG(L"ExeDir: %ls", g_virtualApplicationDir.data);
 		DEBUG_LOG(L"ExeDir (true): %ls", g_exeDir.data);
 		DEBUG_LOG(L"Rules: %u (%u)", g_rules->index, GetApplicationRules()[g_rules->index].hash);
+		if (g_runningRemote)
+		{
+			StringBuffer<256> computerName;
+			GetComputerNameW(computerName);
+			DEBUG_LOG(L"Remote: %s", computerName.data);
+		}
 		LogVfsInfo();
 	}
 	#endif
@@ -983,7 +989,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	if (payload.storeObjFilesCompressed && g_rules->ShouldDecompressFiles(StringView()))
 	{
-		bool preprocess = g_rules->index == 14;
+		bool preprocess = g_rules->index == SpecialRulesIndex_LdExePlatform1;
 		g_fileDecompressor.Start(cmdLine, preprocess);
 	}
 }
