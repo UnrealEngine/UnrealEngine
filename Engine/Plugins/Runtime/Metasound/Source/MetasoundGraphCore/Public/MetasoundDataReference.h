@@ -541,6 +541,123 @@ namespace Metasound
 	 */
 	class FAnyDataReference : public IDataReference
 	{
+		/** TGetAs allows for template specialization of data retrieval and conversion
+		 * rules for the various flavors of data referencing. The default implementation
+		 * assumes we are attempting to retrieve the value stored in the data reference. 
+		 */
+		template<typename ResultType>
+		struct TGetAs
+		{
+		private:
+			using DataType = typename std::decay_t<std::remove_pointer_t<ResultType>>;
+
+			// Only deref a pointer if the returned type is specifically requested to be
+			// a non-pointer. 
+			static ResultType DerefPointerIfNonPointerResultType(const DataType* InData)
+			{
+				if constexpr (std::is_pointer_v<ResultType>)
+				{
+					return InData;
+				}
+				else
+				{
+					check(InData != nullptr);
+					return *InData;
+				}
+			};
+
+		public:
+		
+			// Return a the underlying data by value or by const pointer depending
+			// upon the template parameter ResultType
+			static ResultType Get(EDataReferenceAccessType InAccessType, const IDataReference& InRef)
+			{
+				check(IsDataReferenceOfType<DataType>(InRef));
+
+				const DataType* DataPtr = nullptr;
+				switch (InAccessType)
+				{
+					case EDataReferenceAccessType::Read:
+					{
+						DataPtr = static_cast<const TDataReadReference<DataType>*>(&InRef)->Get();
+						break;
+					}
+					case EDataReferenceAccessType::Write:
+					{
+						DataPtr = static_cast<const TDataWriteReference<DataType>*>(&InRef)->Get();
+						break;
+					}
+					case EDataReferenceAccessType::Value:
+					{
+						DataPtr = static_cast<const TDataValueReference<DataType>*>(&InRef)->Get();
+						break;
+					}
+					default:
+					{
+						checkNoEntry();
+						DataPtr = static_cast<const DataType*>(InRef.GetRaw());
+					}
+				}
+
+				return DerefPointerIfNonPointerResultType(DataPtr);
+			}
+		};
+
+		/* Template specialization for retrieving data reference as a TDataReadReference<DataType> */
+		template<typename DataType>
+		struct TGetAs<TDataReadReference<DataType>>
+		{
+			static TDataReadReference<DataType> Get(EDataReferenceAccessType InAccessType, const IDataReference& InRef)
+			{
+				check(IsDataReferenceOfType<DataType>(InRef));
+				switch (InAccessType)
+				{
+					case EDataReferenceAccessType::Read:
+					{
+						return *static_cast<const TDataReadReference<DataType>*>(&InRef);
+					}
+					case EDataReferenceAccessType::Write:
+					{
+						return *static_cast<const TDataWriteReference<DataType>*>(&InRef);
+					}
+					case EDataReferenceAccessType::Value:
+					{
+						return *static_cast<const TDataValueReference<DataType>*>(&InRef);
+					}
+					default:
+					{
+						checkNoEntry();
+						return *static_cast<const TDataReadReference<DataType>*>(&InRef);
+					}
+				}
+			}
+		};
+
+		/* Template specialization for retrieving data reference as a TDataValueReference<DataType> */
+		template<typename DataType>
+		struct TGetAs<TDataValueReference<DataType>>
+		{
+			static TDataValueReference<DataType> Get(EDataReferenceAccessType InAccessType, const IDataReference& InRef)
+			{
+				check(IsDataReferenceOfType<DataType>(InRef));
+				checkf(EDataReferenceAccessType::Value== InAccessType, TEXT("Invalid attempt to convert a data ref with \"%s\" access to \"%s\" access"), *LexToString(InAccessType), *LexToString(EDataReferenceAccessType::Value));
+				return *static_cast<const TDataValueReference<DataType>*>(&InRef);
+			}
+		};
+
+		/* Template specialization for retrieving data reference as a TDataWriteReference<DataType> */
+		template<typename DataType>
+		struct TGetAs<TDataWriteReference<DataType>>
+		{
+			static TDataWriteReference<DataType> Get(EDataReferenceAccessType InAccessType, const IDataReference& InRef)
+			{
+				checkf(IsDataReferenceOfType<DataType>(InRef), TEXT("Attempt to get data reference with underlying type \"%s\" when actual underlying type is \"%s\"."), *GetMetasoundDataTypeString<DataType>(), *InRef.GetDataTypeName().ToString());
+				checkf(EDataReferenceAccessType::Write == InAccessType, TEXT("Invalid attempt to convert a data ref with \"%s\" access to \"%s\" access"), *LexToString(InAccessType), *LexToString(EDataReferenceAccessType::Write));
+				return *static_cast<const TDataWriteReference<DataType>*>(&InRef);
+			}
+		};
+
+
 		// Private constructor. 
 		FAnyDataReference(EDataReferenceAccessType InAccessType, const IDataReference& InDataRef)
 		: AccessType(InAccessType)
@@ -624,6 +741,17 @@ namespace Metasound
 			return DataRefPtr->GetRaw();
 		}
 
+		/** Return the data in the specified format. The template argument
+		 * can be any of the support TData*Reference<> types, the underlying DataType
+		 * or a const DataType* pointer. 
+		 */
+		template<typename ReturnType>
+		ReturnType GetAs() const
+		{
+			check(DataRefPtr.IsValid());
+			return TGetAs<ReturnType>::Get(AccessType, *DataRefPtr);
+		}
+
 		/** Returns the current value of a reference. 
 		 *
 		 * This method's behavior is undefined and an assert will be called if
@@ -634,26 +762,7 @@ namespace Metasound
 		{
 			if (DataRefPtr.IsValid())
 			{
-				check(IsDataReferenceOfType<DataType>(*DataRefPtr));
-				switch (AccessType)
-				{
-					case EDataReferenceAccessType::Read:
-					{
-						return static_cast<const TDataReadReference<DataType>*>(DataRefPtr.Get())->Get();
-					}
-					case EDataReferenceAccessType::Write:
-					{
-						return static_cast<const TDataWriteReference<DataType>*>(DataRefPtr.Get())->Get();
-					}
-					case EDataReferenceAccessType::Value:
-					{
-						return static_cast<const TDataValueReference<DataType>*>(DataRefPtr.Get())->Get();
-					}
-					default:
-					{
-						checkNoEntry();
-					}
-				}
+				return GetAs<const DataType*>();
 			}
 			return nullptr;
 		}
@@ -692,30 +801,7 @@ namespace Metasound
 		TDataValueReference<DataType> GetDataValueReference() const
 		{
 			check(DataRefPtr.IsValid());
-			check(IsDataReferenceOfType<DataType>(*DataRefPtr));
-
-			switch (AccessType)
-			{
-				case EDataReferenceAccessType::Value:
-				{
-					return *static_cast<const TDataValueReference<DataType>*>(DataRefPtr.Get());
-				}
-				case EDataReferenceAccessType::Write:
-				{
-					checkf(false, TEXT("Retrieving a value reference from a write reference is not supported."));
-					return ValueCast<DataType>(*static_cast<const TDataWriteReference<DataType>*>(DataRefPtr.Get()));
-				}
-				case EDataReferenceAccessType::Read:
-				{
-					checkf(false, TEXT("Retrieving a value reference from a read reference is not supported."));
-					return ValueCast<DataType>(*static_cast<const TDataReadReference<DataType>*>(DataRefPtr.Get()));
-				}
-				default:
-				{
-					checkf(false, TEXT("Unknown data reference access type."));
-					return *static_cast<const TDataValueReference<DataType>*>(DataRefPtr.Get());
-				}
-			}
+			return GetAs<TDataValueReference<DataType>>();
 		}
 
 		/** Get access to a TDataReadReference. 
@@ -731,29 +817,7 @@ namespace Metasound
 		template<typename DataType>
 		TDataReadReference<DataType> GetDataReadReference() const
 		{
-			check(DataRefPtr.IsValid());
-			check(IsDataReferenceOfType<DataType>(*DataRefPtr));
-
-			switch (AccessType)
-			{
-				case EDataReferenceAccessType::Read:
-				{
-					return *static_cast<const TDataReadReference<DataType>*>(DataRefPtr.Get());
-				}
-				case EDataReferenceAccessType::Write:
-				{
-					return *static_cast<const TDataWriteReference<DataType>*>(DataRefPtr.Get());
-				}
-				case EDataReferenceAccessType::Value:
-				{
-					return *static_cast<const TDataValueReference<DataType>*>(DataRefPtr.Get());
-				}
-				default:
-				{
-					checkNoEntry();
-					return *static_cast<const TDataReadReference<DataType>*>(DataRefPtr.Get());
-				}
-			}
+			return GetAs<TDataReadReference<DataType>>();
 		}
 
 		/** Get access to a TDataWriteReference. 
@@ -769,13 +833,7 @@ namespace Metasound
 		template<typename DataType>
 		TDataWriteReference<DataType> GetDataWriteReference() const
 		{
-			checkf(DataRefPtr.IsValid(), TEXT("FAnyDataReference is in an invalid state"));
-
-			checkf(IsDataReferenceOfType<DataType>(*DataRefPtr), TEXT("Attempt to get data reference with underlying type \"%s\" when actual underlying type is \"%s\"."), *GetMetasoundDataTypeString<DataType>(), *GetDataTypeName().ToString());
-
-			checkf(EDataReferenceAccessType::Write == AccessType, TEXT("Invalid attempt to convert a data ref with \"%s\" access to \"%s\" access"), *LexToString(GetAccessType()), *LexToString(EDataReferenceAccessType::Write));
-
-			return *static_cast<const TDataWriteReference<DataType>*>(DataRefPtr.Get());
+			return GetAs<TDataWriteReference<DataType>>();
 		}
 
 	private:
