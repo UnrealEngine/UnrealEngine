@@ -63,16 +63,8 @@ void SIKRetargetAssetBrowser::Construct(
 
 void SIKRetargetAssetBrowser::RefreshView()
 {
-	FAssetPickerConfig AssetPickerConfig;
-	
-	// assign "referencer" asset for project filtering
-    if (EditorController.IsValid())
-    {
-    	const TObjectPtr<UObject> Referencer = EditorController.Pin()->AssetController->GetAsset();
-    	AssetPickerConfig.AdditionalReferencingAssets.Add(FAssetData(Referencer));
-    }
-
 	// setup filtering
+	FAssetPickerConfig AssetPickerConfig;
 	AssetPickerConfig.Filter.ClassPaths.Add(UAnimSequence::StaticClass()->GetClassPathName());
 	AssetPickerConfig.Filter.ClassPaths.Add(UAnimMontage::StaticClass()->GetClassPathName());
 	AssetPickerConfig.Filter.ClassPaths.Add(UPoseAsset::StaticClass()->GetClassPathName());

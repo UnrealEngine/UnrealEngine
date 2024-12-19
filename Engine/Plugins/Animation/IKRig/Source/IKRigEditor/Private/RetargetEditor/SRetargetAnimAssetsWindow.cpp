@@ -781,13 +781,8 @@ void SRetargetExporterAssetBrowser::Construct(const FArguments& InArgs, const TS
 
 void SRetargetExporterAssetBrowser::RefreshView()
 {
-	FAssetPickerConfig AssetPickerConfig;
-	
-	// assign "referencer" asset for project filtering
-	// TODO validate this works in UEFN
-	AssetPickerConfig.AdditionalReferencingAssets.Add(FAssetData(RetargetWindow->GetSettings()));
-	
 	// setup filtering
+	FAssetPickerConfig AssetPickerConfig;
 	AssetPickerConfig.Filter.ClassPaths.Add(UAnimBlueprint::StaticClass()->GetClassPathName());
 	AssetPickerConfig.Filter.ClassPaths.Add(UAnimSequence::StaticClass()->GetClassPathName());
 	AssetPickerConfig.Filter.ClassPaths.Add(UAnimMontage::StaticClass()->GetClassPathName());
