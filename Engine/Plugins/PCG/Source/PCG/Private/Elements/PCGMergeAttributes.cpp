@@ -44,9 +44,8 @@ FName UPCGMergeAttributesSettings::GetDynamicInputPinsBaseLabel() const
 TArray<FPCGPinProperties> UPCGMergeAttributesSettings::StaticInputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& InputPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/true);
-	InputPinProperty.SetRequiredPin();
-
+	// Do not explicitly mark the static input pin as required, as data on any input pin should prevent culling.
+	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
 	return PinProperties;
 }
 

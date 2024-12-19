@@ -26,6 +26,7 @@ public:
 	virtual bool HasDynamicPins() const override { return true; }
 
 protected:
+	TArray<FPCGPinProperties> StaticInputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface

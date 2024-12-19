@@ -18,6 +18,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif // WITH_EDITOR
 
+TArray<FPCGPinProperties> UPCGGatherSettings::StaticInputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties;
+	// Do not explicitly mark the static input pin as required, as data on any input pin should prevent culling.
+	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Any);
+	return PinProperties;
+}
+
 TArray<FPCGPinProperties> UPCGGatherSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;

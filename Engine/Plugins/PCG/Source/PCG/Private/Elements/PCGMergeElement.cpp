@@ -37,7 +37,10 @@ FName UPCGMergeSettings::GetDynamicInputPinsBaseLabel() const
 
 TArray<FPCGPinProperties> UPCGMergeSettings::StaticInputPinProperties() const
 {
-	return DefaultPointInputPinProperties();
+	TArray<FPCGPinProperties> Properties;
+	// Do not explicitly mark the static input pin as required, as data on any input pin should prevent culling.
+	Properties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+	return Properties;
 }
 
 #if WITH_EDITOR
