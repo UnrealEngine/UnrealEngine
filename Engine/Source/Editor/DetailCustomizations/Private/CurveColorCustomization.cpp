@@ -149,9 +149,12 @@ void FCurveColorCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStr
 		}
 		else
 		{
-			CurveWidget->SetCurveOwner(this);
+			CurveWidget->SetCurveOwner(this, InStructPropertyHandle->IsEditable());
 			CurveWidget->SetPropertyUtils(StructCustomizationUtils.GetPropertyUtilities());
 		}
+
+		const FSimpleDelegate OnPropertyReset = FSimpleDelegate::CreateSP(this, &FCurveColorCustomization::HandleCurveColorReset);
+		StructPropertyHandle->SetOnPropertyResetToDefault(OnPropertyReset);
 	}
 	else
 	{
@@ -519,6 +522,11 @@ void FCurveColorCustomization::DestroyPopOutWindow()
 		CurveEditorWindow.Pin()->RequestDestroyWindow();
 		CurveEditorWindow.Reset();
 	}
+}
+
+void FCurveColorCustomization::HandleCurveColorReset()
+{
+	CurveWidget->SetCurveOwner(this, StructPropertyHandle->IsEditable());
 }
 
 #undef LOCTEXT_NAMESPACE

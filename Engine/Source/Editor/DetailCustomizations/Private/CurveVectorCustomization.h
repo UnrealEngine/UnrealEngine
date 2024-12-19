@@ -109,6 +109,11 @@ private:
 	 */
 	void DestroyPopOutWindow();
 
+	/**
+	 * Reset the curve view models of the curve editor to be this, after resetting the property
+	 */
+	void HandleCurveVectorReset();
+
 private:
 	/** Cached RuntimeCurveLinearColor struct handle */
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;

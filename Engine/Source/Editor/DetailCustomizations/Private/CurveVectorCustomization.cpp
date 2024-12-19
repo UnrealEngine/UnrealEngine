@@ -152,6 +152,9 @@ void FCurveVectorCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InSt
 			CurveWidget->SetCurveOwner(this, InStructPropertyHandle->IsEditable());
 			CurveWidget->SetPropertyUtils(StructCustomizationUtils.GetPropertyUtilities());
 		}
+
+		const FSimpleDelegate OnPropertyReset = FSimpleDelegate::CreateSP(this, &FCurveVectorCustomization::HandleCurveVectorReset);
+		StructPropertyHandle->SetOnPropertyResetToDefault(OnPropertyReset);
 	}
 	else
 	{
@@ -503,6 +506,11 @@ void FCurveVectorCustomization::DestroyPopOutWindow()
 		CurveEditorWindow.Pin()->RequestDestroyWindow();
 		CurveEditorWindow.Reset();
 	}
+}
+
+void FCurveVectorCustomization::HandleCurveVectorReset()
+{
+	CurveWidget->SetCurveOwner(this, StructPropertyHandle->IsEditable());
 }
 
 #undef LOCTEXT_NAMESPACE
