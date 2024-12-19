@@ -157,7 +157,7 @@ bool FJointStateBase::IsInSync(const FPBDJointConstraintHandle& Handle, const FF
 
 
 bool bCVarRewindDataOptimization = true;
-FAutoConsoleVariableRef CVarRewindDataOptimization(TEXT("p.Resim.RewindDataOptimization"), bCVarRewindDataOptimization, TEXT("Default value for RewinData optimization, note that this can be overridden at runtime by API calls. Effect: Only alter the minimum required properties during a resim for particles not marked for FullResim"));
+FAutoConsoleVariableRef CVarRewindDataOptimization(TEXT("p.Resim.RewindDataOptimization"), bCVarRewindDataOptimization, TEXT("Default value for RewinData optimization, note that this can be overridden at runtime by API calls. Effect: Only alter the minimum required properties during a resim for particles not marked for FullResim and only cache data during the PostPushData phase and lower memory allocation for the history cache to 1/3 of non-optimized flow."));
 
 FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRewindDataOptimization, int32 InCurrentFrame)
 	: Managers(NumFrames + 1)	//give 1 extra for saving at head
@@ -424,6 +424,10 @@ bool FRewindData::RewindToFrame(int32 Frame)
 
 	BlockResimFrame = bResimAllowRewindToResimulatedFrames ? Frame : CurFrame;
 
+	ResimFrame = Frame;
+	CurFrame = Frame;
+	bNeedsSave = false;
+
 	auto RewindHelper = [RewindFrameAndPhase, CurFrameAndPhase, this](auto Obj, bool bResimAsFollower, auto& Property, const auto& RewindFunc) -> bool
 	{
 		if (bResimAsFollower)
@@ -439,7 +443,11 @@ bool FRewindData::RewindToFrame(int32 Frame)
 			//If we're rewinding an object that needs to save head (during resim when we get back to latest frame and phase we need to check for desync)
 			if (!Property.IsClean(RewindFrameAndPhase))
 			{
-				CopyDataFromObject(Property.WriteAccessMonotonic(CurFrameAndPhase, PropertiesPool), *Obj);
+				if (!bRewindDataOptimization)
+				{
+					// When not using optimized RewindData cache the current state in Phase::PrePushData on rewind.
+					CopyDataFromObject(Property.WriteAccessMonotonic(CurFrameAndPhase, PropertiesPool), *Obj);
+				}
 				RewindFunc(Obj, *Property.Read(RewindFrameAndPhase, PropertiesPool));
 
 				return true;
@@ -461,18 +469,7 @@ bool FRewindData::RewindToFrame(int32 Frame)
 		History.CachePreCorrectionState(*PTParticle);
 
 		// Todo: This should be set by bubble resimulation so that Dynamic and Sleeping particles outside of relevancy of resim doesn't actually resimulate as dynamic particles.
-		switch (PTParticle->ObjectState())
-		{
-		case EObjectStateType::Dynamic:
-		case EObjectStateType::Sleeping:
-			PTParticle->SetResimType(EResimType::FullResim);
-			break;
-		default:
-
-			PTParticle->SetResimType(EResimType::ResimAsFollower);
-			break;
-		}
-
+		DirtyParticleInfo.bResimAsFollower = PTParticle->ObjectState() != EObjectStateType::Dynamic && PTParticle->ObjectState() != EObjectStateType::Sleeping;
 		const bool bResimAsFollower = DirtyParticleInfo.bResimAsFollower;
 
 		bool bAnyChange = RewindHelper(PTParticle, bResimAsFollower, History.ParticlePositionRotation, [](auto Particle, const auto& Data) {Particle->SetXR(Data); });
@@ -486,6 +483,10 @@ bool FRewindData::RewindToFrame(int32 Frame)
 		bAnyChange |= RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.Dynamics, [](auto Particle, const auto& Data) {Particle->SetDynamics(Data); });
 		bAnyChange |= RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.DynamicsMisc, [this](auto Particle, const auto& Data) {Solver->SetParticleDynamicMisc(Particle, Data); });
 		bAnyChange |= RewindHelper(PTParticle->CastToRigidParticle(), bResimAsFollower, History.MassProps, [](auto Particle, const auto& Data) {Particle->SetMassProps(Data); });
+
+		// Todo: This should be set by bubble resimulation so that Dynamic and Sleeping particles outside of relevancy of resim doesn't actually resimulate as dynamic particles.
+		// Set this after rewinding, since ResimType gets overwritten if NonFrequentData is cached
+		PTParticle->SetResimType(bResimAsFollower ? EResimType::ResimAsFollower : EResimType::FullResim);
 
 		if (!bResimAsFollower)
 		{
@@ -522,16 +523,12 @@ bool FRewindData::RewindToFrame(int32 Frame)
 	}
 #endif
 
-	ResimFrame = Frame;
-	CurFrame = Frame;
-	bNeedsSave = false;
-
 	return true;
 }
 
 void FRewindData::StepNonResimParticles(const int32 Frame)
 {
-	const FFrameAndPhase FrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
+	const FFrameAndPhase FrameAndPhase{ Frame, FFrameAndPhase::PostPushData };
 	auto RewindHelper = [FrameAndPhase, this](auto Obj, auto& Property, const auto& RewindFunc) -> bool
 	{
 		if (auto Val = Property.Read(FrameAndPhase, PropertiesPool))
@@ -740,7 +737,7 @@ void FRewindData::FinishFrame()
 						//Anything saved on upcoming frame (was done during rewind) can be removed since we are now at head
 						Info.ClearPhaseAndFuture(FutureFrame);
 					}
-					else
+					else if (!bRewindDataOptimization)
 					{
 						//solver doesn't affect dynamics, so no reason to test if they desynced from original sim
 						//question: should we skip all other properties? dynamics is a commonly changed one but might be worth skipping everything solver skips
@@ -800,6 +797,7 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 {
 	FramesSaved = FMath::Min(FramesSaved + 1, static_cast<int32>(Managers.Capacity()));
 
+	const bool bHasResimCache = ResimCache != nullptr;
 	const int32 EarliestFrame = CurFrame - FramesSaved;
 	const FFrameAndPhase FrameAndPhase{ CurFrame, FFrameAndPhase::PostCallbacks };
 
@@ -822,7 +820,7 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 				auto Handle = Info.GetObjectPtr();
 				Info.bResimAsFollower = Handle->ResimType() == EResimType::ResimAsFollower;
 
-				if (IsResim() && !Info.bResimAsFollower)
+				if (!bRewindDataOptimization && IsResim() && !Info.bResimAsFollower)
 				{
 					DesyncIfNecessary</*bSkipDynamics=*/false>(Info, FrameAndPhase);
 				}
@@ -843,20 +841,23 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 	};
 
 	TArray<FGeometryParticleHandle*> DesyncedParticles;
-	if (IsResim())
+	if (IsResim() && bHasResimCache)
 	{
 		DesyncedParticles.Reserve(DirtyParticles.Num());
 	}
 
 	AdvanceHelper(DirtyParticles,
-		[&DesyncedParticles](FGeometryParticleHandle* DesyncedHandle)
+		[&DesyncedParticles, bHasResimCache](FGeometryParticleHandle* DesyncedHandle)
 		{
-			DesyncedParticles.Add(DesyncedHandle);
+			if (bHasResimCache)
+			{
+				DesyncedParticles.Add(DesyncedHandle);
+			}
 		},
 
 		[this, FrameAndPhase](FDirtyParticleInfo& Info, FGeometryParticleHandle* Handle)
 		{
-			if (Info.DirtyDynamics == CurFrame && !IsResimAndInSync(*Handle))
+			if (!bRewindDataOptimization && Info.DirtyDynamics == CurFrame && !IsResimAndInSync(*Handle))
 			{
 				//we only need to check the cast because right now there's no property system on PT, so any time a sim callback touches a particle we just mark it as dirty dynamics
 				if (auto Rigid = Handle->CastToRigidParticle())
@@ -873,7 +874,7 @@ void FRewindData::AdvanceFrameImp(IResimCacheBase* ResimCache)
 	//TODO: if joint is desynced we should desync particles as well
 	//If particle of joint is desynced, we need to make sure the joint is reconsidered too for optimization, though maybe not "desynced"
 
-	if (IsResim() && ResimCache)
+	if (IsResim() && bHasResimCache)
 	{
 		ResimCache->SetDesyncedParticles(MoveTemp(DesyncedParticles));
 	}
@@ -966,6 +967,14 @@ void FRewindData::PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,cons
 			break;
 		}
 
+		if (bRewindDataOptimization)
+		{
+			/** When using optimization, add and mark particle as dirty and then rely on FRewindData::CacheCurrentDirtyData() to cache PostPushData */
+			FDirtyParticleInfo& Info = FindOrAddDirtyObj(*PTParticle, Proxy->IsInitialized() ? INDEX_NONE : CurFrame);
+			Info.LastDirtyFrame = CurFrame;
+			break;
+		}
+
 		const bool bKeepRecording = CopyHelper(PTParticle, [PTParticle, &DirtyPropHelper](FGeometryParticleStateBase& Latest)
 		{
 			DirtyPropHelper(Latest.ParticlePositionRotation, EChaosPropertyFlags::XR, *PTParticle);
@@ -1010,6 +1019,14 @@ void FRewindData::PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,cons
 		FPBDJointConstraintHandle* Joint = JointProxy->GetHandle();
 		if (Joint == nullptr)
 		{
+			break;
+		}
+
+		if (bRewindDataOptimization)
+		{
+			/** When using optimization, add and mark joint as dirty and then rely on FRewindData::CacheCurrentDirtyData() to cache PostPushData */
+			FDirtyJointInfo& Info = FindOrAddDirtyObj(*Joint, Proxy->IsInitialized() ? INDEX_NONE : CurFrame);
+			Info.LastDirtyFrame = CurFrame;
 			break;
 		}
 
@@ -1102,7 +1119,6 @@ void FRewindData::MarkDirtyFromPT(FGeometryParticleHandle& Handle)
 			Data->CopyFrom(Handle);
 		}
 	}
-	
 
 	if (auto Kinematic = Handle.CastToKinematicParticle())
 	{
@@ -1360,6 +1376,19 @@ void FRewindData::PushStateAtFrame(FGeometryParticleHandle& Handle, int32 Frame,
 
 void FRewindData::PushPTDirtyData(TPBDRigidParticleHandle<FReal, 3>& Handle, const int32 SrcDataIdx)
 {
+	if (bRewindDataOptimization)
+	{
+		/** When using optimization, mark particle as dirty and then rely on FRewindData::CacheCurrentDirtyData() to cache PostPushData 
+		* If this is a new entry in the dirty particles collection, cache it here since CacheCurrentDirtyData for PostPushData has already happened this frame */
+
+		if (FDirtyParticleInfo* Info = FindDirtyObj(Handle))
+		{
+			// Mark particle as dirty so it doesn't get cleared from the dirty particles
+			Info->LastDirtyFrame = CurFrame;
+			return;
+		}
+	}
+
 	const bool bRecordingHistory = !IsResimAndInSync(Handle);
 
 	FDirtyParticleInfo& Info = FindOrAddDirtyObj(Handle);
@@ -1401,6 +1430,79 @@ void FRewindData::PushPTDirtyData(TPBDRigidParticleHandle<FReal, 3>& Handle, con
 		{
 			PreDynamicMisc->CopyFrom(Handle);	//everything is immutable except object state
 			PreDynamicMisc->SetObjectState(Handle.PreObjectState());
+		}
+	}
+}
+
+void FRewindData::CacheCurrentDirtyData(FFrameAndPhase::EParticleHistoryPhase CurrentPhase)
+{
+	if (bRewindDataOptimization && CurrentPhase != FFrameAndPhase::PostPushData)
+	{
+		// Don't cache any other phase than PostPushData when using optimization
+		return;
+	}
+
+	const FFrameAndPhase FrameAndPhase { CurFrame, CurrentPhase };
+
+	auto DirtyPropHelper = [this, FrameAndPhase](auto& Property, const EChaosPropertyFlags PropName, const auto& Object)
+		{
+			const bool bRecordingHistory = !IsResimAndInSync(Object);
+
+			if (bRecordingHistory || Property.IsClean(FrameAndPhase))
+			{
+				if (auto* Data = Property.WriteAccessNonDecreasing(FrameAndPhase, PropertiesPool))
+				{
+					CopyDataFromObject(*Data, Object);
+				}
+			}
+		};
+
+	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
+	{
+		if (FGeometryParticleHandle* Geometry = DirtyParticleInfo.GetObjectPtr())
+		{
+			if (IsResim())
+			{
+				if (!DirtyParticleInfo.bResimAsFollower)
+				{
+					// Check if particle differ from the currently cached history for this frame, if so, clear the history and mark particle as desynced so it will cache data during resimulation
+					DesyncIfNecessary</*bSkipDynamics=*/false>(DirtyParticleInfo, FrameAndPhase);
+				}
+
+				if (Geometry->SyncState() == ESyncState::InSync)
+				{
+					/* No need to cache data in history if the particle is still in sync during resimulation */
+					continue;
+				}
+			}
+
+			FGeometryParticleStateBase& Latest = DirtyParticleInfo.GetHistory();
+
+			DirtyPropHelper(Latest.ParticlePositionRotation, EChaosPropertyFlags::XR, *Geometry);
+			DirtyPropHelper(Latest.NonFrequentData, EChaosPropertyFlags::NonFrequentData, *Geometry);
+
+			if (auto Kinematic = Geometry->CastToKinematicParticle())
+			{
+				DirtyPropHelper(Latest.Velocities, EChaosPropertyFlags::Velocities, *Kinematic);
+				DirtyPropHelper(Latest.KinematicTarget, EChaosPropertyFlags::KinematicTarget, *Kinematic);
+
+				if (auto Rigid = Kinematic->CastToRigidParticle())
+				{
+					DirtyPropHelper(Latest.Dynamics, EChaosPropertyFlags::Dynamics, *Rigid);
+					DirtyPropHelper(Latest.DynamicsMisc, EChaosPropertyFlags::DynamicMisc, *Rigid);
+					DirtyPropHelper(Latest.MassProps, EChaosPropertyFlags::MassProps, *Rigid);
+				}
+			}
+		}
+	}
+
+	for (FDirtyJointInfo& DirtyJointInfo : DirtyJoints)
+	{
+		if (const FPBDJointConstraintHandle* Joint = DirtyJointInfo.GetObjectPtr())
+		{
+			FJointStateBase& Latest = DirtyJointInfo.GetHistory();
+
+			DirtyPropHelper(Latest.JointSettings, EChaosPropertyFlags::JointSettings, *Joint);
 		}
 	}
 }

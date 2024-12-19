@@ -627,8 +627,11 @@ public:
 		SetGeometry(Other.GetGeometry());
 		SetUniqueIdx(Other.UniqueIdx());
 		SetSpatialIdx(Other.SpatialIdx());
+
+		// Todo, can these be removed?
 		SetResimType(Other.ResimType());
 		SetEnabledDuringResim(Other.EnabledDuringResim());
+
 #if CHAOS_DEBUG_NAME
 		SetDebugName(Other.DebugName());
 #endif
@@ -639,9 +642,7 @@ public:
 	{
 		return GetGeometry() == Other.GetGeometry()
 			&& UniqueIdx() == Other.UniqueIdx()
-			&& SpatialIdx() == Other.SpatialIdx()
-			&& ResimType() == Other.ResimType()
-			&& EnabledDuringResim() == Other.EnabledDuringResim();
+			&& SpatialIdx() == Other.SpatialIdx();
 	}
 
 	bool operator==(const FParticleNonFrequentData& Other) const

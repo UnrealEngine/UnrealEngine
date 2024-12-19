@@ -1884,6 +1884,11 @@ namespace Chaos
 
 		ProcessSinglePushedData_Internal(PushData);
 
+		if (FRewindData* RewindData = GetRewindData())
+		{
+			RewindData->CacheCurrentDirtyData(FFrameAndPhase::PostPushData);
+		}
+
 		//run any commands passed in. These don't generate outputs and are a one off so just do them here
 		//note: commands run before sim callbacks. This is important for sub-stepping since we want each sub-step to have a consistent view
 		//so for example if the user deletes a floor surface, we want all sub-steps to see that in the same way

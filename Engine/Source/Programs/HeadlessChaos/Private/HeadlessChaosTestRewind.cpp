@@ -39,9 +39,18 @@ namespace ChaosTest {
 		// Make a solver
 		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 		auto* Solver = Module->CreateSolver(nullptr,/*AsyncDt=*/-1);
-                InitSolverSettings(Solver);
+		InitSolverSettings(Solver);
 
-		Solver->EnableRewindCapture(RewindHistorySize, !!Optimization);
+		/** int32 Optimization starts at 0 and iterate up to 2
+		* 0 = No optimizations
+		* 1 = CollisionResimCache
+		* 2 = Optimized RewindData */
+
+		Solver->EnableRewindCapture(RewindHistorySize, Optimization == 1); // Use CollisionResimCache optimization as optimization 1
+		if (Chaos::FRewindData* RewindData = Solver->GetRewindData())
+		{
+			RewindData->SetRewindDataOptimization(Optimization == 2); // Use optimized RewindData in as optimization 2
+		}
 		Solver->SetThreadingMode_External(EThreadingModeTemp::SingleThread);
 		OutSimDt = DtSizes[StepMode];
 		if (StepMode > 0)
@@ -57,7 +66,7 @@ namespace ChaosTest {
 		template <typename TLambda>
 		static void TestEmpty(const TLambda& Lambda, int32 RewindHistorySize = 200)
 		{
-			for (int Optimization = 0; Optimization < 2; ++Optimization)
+			for (int Optimization = 0; Optimization < 3; ++Optimization)
 			{
 				for (int DtMode = 0; DtMode < 4; ++DtMode)
 				{
@@ -1454,7 +1463,7 @@ namespace ChaosTest {
 		TRewindHelper::TestDynamicSphere([](auto* Solver, FReal SimDt, int32 Optimization, auto Proxy, auto Sphere)
 			{
 				FRewindCallbackTestHelper* Helper = RegisterCallbackHelper(Solver);
-				Helper->ProcessInputsFunc = [Proxy, RewindData = Solver->GetRewindData()](const int32 PhysicsStep, bool bIsResimming)
+				Helper->ProcessInputsFunc = [Proxy, RewindData = Solver->GetRewindData(), Optimization](const int32 PhysicsStep, bool bIsResimming)
 					{
 						if (PhysicsStep == 3)
 						{
@@ -1462,8 +1471,24 @@ namespace ChaosTest {
 							Proxy->GetPhysicsThreadAPI()->SetAngularAcceleration(FVec3(0, 0, 10) + Proxy->GetPhysicsThreadAPI()->AngularAcceleration());
 						}
 
-					for (int32 Step = 0; Step < PhysicsStep; ++Step)
+						for (int32 Step = 0; Step < PhysicsStep; ++Step)
 						{
+							if (Optimization != 2) // Optimization 2 does not cache data in PrePushData so no need to check that phase
+							{
+								//Before push no force or torque at all
+								FGeometryParticleState PrePushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PrePushData);
+								EXPECT_EQ(PrePushState.Acceleration()[2], 0);
+								EXPECT_EQ(PrePushState.AngularAcceleration()[2], 0);
+							}
+
+							{
+								//After push (but before callback) only see GT force, and no torque
+								FGeometryParticleState PostPushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PostPushData);
+								EXPECT_EQ(PostPushState.Acceleration()[2], 1);	//GT always sets force of 1
+								EXPECT_EQ(PostPushState.AngularAcceleration()[2], 0);	//GT never sets torque
+							}
+
+							if (Optimization != 2) // Optimization 2 does not cache data in PostCallbacks so no need to check that phase
 							{
 							FGeometryParticleState State = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PostCallbacks);
 								if (Step == 3)
@@ -1477,24 +1502,9 @@ namespace ChaosTest {
 									EXPECT_EQ(State.AngularAcceleration()[2], 0);	//GT never sets torque
 								}
 							}
+						}
+					};
 
-							{
-								//Before push no force or torque at all
-							FGeometryParticleState PrePushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PrePushData);
-								EXPECT_EQ(PrePushState.Acceleration()[2], 0);
-								EXPECT_EQ(PrePushState.AngularAcceleration()[2], 0);
-							}
-
-							{
-								//After push (but before callback) only see GT force, and no torque
-							FGeometryParticleState PostPushState = RewindData->GetPastStateAtFrame(*Proxy->GetHandle_LowLevel(), Step, FFrameAndPhase::EParticleHistoryPhase::PostPushData);
-								EXPECT_EQ(PostPushState.Acceleration()[2], 1);	//GT always sets force of 1
-								EXPECT_EQ(PostPushState.AngularAcceleration()[2], 0);	//GT never sets torque
-							}
-
-					}
-				};
-				
 				auto& Particle = Proxy->GetGameThreadAPI();
 				Particle.SetGravityEnabled(false);
 

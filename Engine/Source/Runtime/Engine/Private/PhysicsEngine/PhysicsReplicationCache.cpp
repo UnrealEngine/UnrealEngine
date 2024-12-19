@@ -246,8 +246,8 @@ void FPhysicsReplicationCacheAsync::PopulateReplicationCache_Internal()
 			if (Chaos::FPBDRigidParticleHandle* Handle = Interface.GetRigidParticle(PhysicsObject))
 			{
 				FRigidBodyState& ReplicationState = ReplicationCacheData.GetState();
-				ReplicationState.Position = Handle->GetP(); // Note, X is not yet updated in PostSolve_Internal so using P which is up to date
-				ReplicationState.Quaternion = Handle->GetQ(); // Note, R is not yet updated in PostSolve_Internal so using Q which is up to date
+				ReplicationState.Position = Handle->GetX();
+				ReplicationState.Quaternion = Handle->GetR();
 				ReplicationState.LinVel = Handle->GetV();
 				ReplicationState.AngVel = FMath::RadiansToDegrees(Handle->GetW());
 				ReplicationState.Flags = Handle->ObjectState() == Chaos::EObjectStateType::Sleeping ? ERigidBodyFlags::Sleeping : 0;

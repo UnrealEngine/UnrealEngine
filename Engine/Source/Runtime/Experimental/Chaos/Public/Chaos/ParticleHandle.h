@@ -567,7 +567,6 @@ public:
 		SetGeometry(Chaos::FImplicitObjectPtr(InData.GetGeometry()));
 		SetUniqueIdx(InData.UniqueIdx());
 		SetSpatialIdx(InData.SpatialIdx());
-		SetResimType(InData.ResimType());
 		SetParticleID(InData.ParticleID());
 	}
 

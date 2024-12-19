@@ -779,11 +779,13 @@ private:
 			const FFrameAndPhase& LatestFrameAndPhase = Buffer[Prev].FrameAndPhase;
 			if (bEnsureMonotonic)
 			{
-				ensure(LatestFrameAndPhase < FrameAndPhase);	//Must write in monotonic growing order so that x_{n+1} > x_n
+				//Must write in monotonic growing order so that x_{n+1} > x_n
+				ensureMsgf(LatestFrameAndPhase < FrameAndPhase, TEXT("WriteAccessImp<bEnsureMonotonic = true> trying to write to already written FrameAndPhase: %d/%d >= %d/%d"), LatestFrameAndPhase.Frame, LatestFrameAndPhase.Phase, FrameAndPhase.Frame, FrameAndPhase.Phase);
 			}
 			else
 			{
-				ensure(LatestFrameAndPhase <= FrameAndPhase);	//Must write in growing order so that x_{n+1} >= x_n
+				//Must write in growing order so that x_{n+1} >= x_n
+				ensureMsgf(LatestFrameAndPhase <= FrameAndPhase, TEXT("WriteAccessImp<bEnsureMonotonic = false> trying to write to already written FrameAndPhase: %d/%d > %d/%d"), LatestFrameAndPhase.Frame, LatestFrameAndPhase.Phase, FrameAndPhase.Frame, FrameAndPhase.Phase);
 				if (LatestFrameAndPhase == FrameAndPhase)
 				{
 					//Already wrote once for this FrameAndPhase so skip
@@ -1067,6 +1069,7 @@ inline int32 ComputeCircularSize(int32 NumFrames) { return NumFrames * FFrameAnd
 
 struct FGeometryParticleStateBase
 {
+	UE_DEPRECATED(5.6, "Use the constructor that takes a @param bCacheOnePhase")
 	explicit FGeometryParticleStateBase(int32 NumFrames)
 	: ParticlePositionRotation(ComputeCircularSize(NumFrames))
 	, NonFrequentData(ComputeCircularSize(NumFrames))
@@ -1079,7 +1082,20 @@ struct FGeometryParticleStateBase
 	, TargetVelocities(ComputeCircularSize(NumFrames))
 	, TargetStates(ComputeCircularSize(NumFrames))
 	{
+	}
 
+	explicit FGeometryParticleStateBase(int32 NumFrames, bool bCacheOnePhase)
+		: ParticlePositionRotation(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, NonFrequentData(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, Velocities(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, Dynamics(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, DynamicsMisc(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, MassProps(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, KinematicTarget(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, TargetPositions(NumFrames)
+		, TargetVelocities(NumFrames)
+		, TargetStates(NumFrames)
+	{
 	}
 
 	FGeometryParticleStateBase(const FGeometryParticleStateBase& Other) = delete;
@@ -1123,9 +1139,6 @@ struct FGeometryParticleStateBase
 		DynamicsMisc.ClearEntryAndFuture(FrameAndPhase);
 		MassProps.ClearEntryAndFuture(FrameAndPhase);
 		KinematicTarget.ClearEntryAndFuture(FrameAndPhase);
-		TargetPositions.ClearEntryAndFuture(FrameAndPhase);
-		TargetVelocities.ClearEntryAndFuture(FrameAndPhase);
-		TargetStates.ClearEntryAndFuture(FrameAndPhase);
 	}
 
 	void ExtractHistoryState(int32& PositionValidCount, int32& VelocityValidCount, int32& PositionNextIterator, int32& VelocityNextIterator) const
@@ -1324,9 +1337,16 @@ private:
 
 struct FJointStateBase
 {
+	UE_DEPRECATED(5.6, "Use the constructor that takes a @param bCacheOnePhase")
 	explicit FJointStateBase(int32 NumFrames)
 		: JointSettings(ComputeCircularSize(NumFrames))
 		, JointProxies(ComputeCircularSize(NumFrames))
+	{
+	}
+
+	explicit FJointStateBase(int32 NumFrames, bool bCacheOnePhase)
+		: JointSettings(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
+		, JointProxies(bCacheOnePhase ? NumFrames : ComputeCircularSize(NumFrames))
 	{
 	}
 
@@ -1622,6 +1642,7 @@ public:
 	/** Check if a resim cache based on IResimCacheBase (FEvolutionResimCache by default) is being used. Read FPhysicsSolverBase.SetUseCollisionResimCache() for more info. */
 	bool GetUseCollisionResimCache() const;
 
+	/** Called just before physics is solved */
 	template <typename CreateCache>
 	void AdvanceFrame(FReal DeltaTime, const CreateCache& CreateCacheFunc)
 	{
@@ -1675,12 +1696,21 @@ public:
 	//Number of particles that we're currently storing history for
 	int32 GetNumDirtyParticles() const { return DirtyParticles.Num(); }
 
+	/** Called just before Proxy::PushToPhysicsState is called */
 	void PushGTDirtyData(const FDirtyPropertiesManager& SrcManager,const int32 SrcDataIdx,const FDirtyProxy& Dirty, const FShapeDirtyData* ShapeDirtyData);
 
+	/** Called post solve but just before PQ are applied to XR */
 	void PushPTDirtyData(TPBDRigidParticleHandle<FReal,3>& Rigid,const int32 SrcDataIdx);
 
+	/** Call this to mark specific particle as dirty and cache its current data, expected to be called at the start of OnPreSimulate_Internal, it caches data in FFrameAndPhase::PostPushData */
 	void CHAOS_API MarkDirtyFromPT(FGeometryParticleHandle& Handle);
+	
+	/** Call this to mark specific joint as dirty and cache its current data, expected to be called at the start of OnPreSimulate_Internal, it caches data in FFrameAndPhase::PostPushData */
 	void CHAOS_API MarkDirtyJointFromPT(FPBDJointConstraintHandle& Handle);
+
+	/** Caches data for all particles and joints marked dirty in RewindData 
+	* @param CurrentPhase Data gets cached under this phase for the current frame, be sure to call this from the corresponding phase during physics */
+	void CacheCurrentDirtyData(FFrameAndPhase::EParticleHistoryPhase CurrentPhase);
 
 	void CHAOS_API SpawnProxyIfNeeded(FSingleParticlePhysicsProxy& Proxy);
 
@@ -1783,8 +1813,8 @@ private:
 		bool bResimAsSlave = true;
 		bool bResimAsFollower = true;	//Indicates the particle will always resim in the exact same way from game thread data
 
-		TDirtyObjectInfo(FDirtyPropertiesPool& InPropertiesPool, TObj& InObj, const int32 CurFrame, const int32 NumFrames)
-			: History(NumFrames)
+		TDirtyObjectInfo(FDirtyPropertiesPool& InPropertiesPool, TObj& InObj, const int32 CurFrame, const int32 NumFrames, const bool bCacheOnePhase)
+			: History(NumFrames, bCacheOnePhase)
 			, ObjPtr(&InObj)
 			, PropertiesPool(&InPropertiesPool)
 			, LastDirtyFrame(CurFrame)
@@ -1872,6 +1902,11 @@ private:
 		return FindDirtyObjImp(DirtyParticles, Handle);
 	}
 
+	FDirtyJointInfo* FindDirtyObj(const FPBDJointConstraintHandle& Handle)
+	{
+		return FindDirtyObjImp(DirtyJoints, Handle);
+	}
+
 	template <typename TDirtyObjs, typename TObj>
 	auto& FindOrAddDirtyObjImp(TDirtyObjs & DirtyObjs, TObj & Handle, const int32 InitializedOnFrame = INDEX_NONE)
 	{
@@ -1881,7 +1916,7 @@ private:
 		}
 
 		using TDirtyObj = decltype(NoRefHelper(DirtyObjs.GetDenseAt(0)));
-		TDirtyObj& Info = DirtyObjs.Add(&Handle, TDirtyObj(PropertiesPool, Handle, CurFrame, Managers.Capacity()));
+		TDirtyObj& Info = DirtyObjs.Add(&Handle, TDirtyObj(PropertiesPool, Handle, CurFrame, Managers.Capacity(), bRewindDataOptimization));
 		Info.InitializedOnStep = InitializedOnFrame;
 		return Info;
 	}
