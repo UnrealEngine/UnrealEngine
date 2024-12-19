@@ -58,32 +58,32 @@ namespace UE::Dataflow::Private
 
 		virtual void OnCopy(FEdGraphSchemaAction& InAction) const
 		{
-			if (TAction* VariableAction = AsTypedAction(InAction))
+			if (TAction* TypedAction = AsTypedAction(InAction))
 			{
-				VariableAction->CopyVariableToClipboard();
+				TypedAction->CopyItemToClipboard();
 			}
 		}
 		virtual void OnPaste(FEdGraphSchemaAction& InAction) const override
 		{
-			if (TAction* VariableAction = AsTypedAction(InAction))
+			if (TAction* TypedAction = AsTypedAction(InAction))
 			{
-				VariableAction->PasteVariableFromClipboard();
+				TypedAction->PasteItemFromClipboard();
 			}
 		}
 
 		virtual void OnDuplicate(FEdGraphSchemaAction& InAction) const override
 		{
-			if (TAction* VariableAction = AsTypedAction(InAction))
+			if (TAction* TypedAction = AsTypedAction(InAction))
 			{
-				VariableAction->DuplicateVariable();
+				TypedAction->DuplicateItem();
 			}
 		}
 
 		virtual void OnDelete(FEdGraphSchemaAction& InAction) const override
 		{
-			if (TAction* VariableAction = AsTypedAction(InAction))
+			if (TAction* TypedAction = AsTypedAction(InAction))
 			{
-				VariableAction->DeleteVariable();
+				TypedAction->DeleteItem();
 			}
 		}
 

@@ -21,6 +21,7 @@ namespace UE::Dataflow
 	{
 		NONE = 0,
 		VARIABLES,
+		SUBGRAPHS,
 	};
 }
 
@@ -85,14 +86,14 @@ public:
 	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) override;
 	// End of FEdGraphSchemaAction interface
 
-	bool CanRenameVariable(FText NewName) const;
-	void RenameVariable(FText NewName);
+	bool CanRenameItem(FText NewName) const;
+	void RenameItem(FText NewName);
 	void SetVariableType(const FEdGraphPinType& PinType);
 
-	void CopyVariableToClipboard();
-	void PasteVariableFromClipboard();
-	void DeleteVariable();
-	void DuplicateVariable();
+	void CopyItemToClipboard();
+	void PasteItemFromClipboard();
+	void DeleteItem();
+	void DuplicateItem();
 
 	UDataflow* GetDataflowAsset() const;
 
@@ -147,4 +148,56 @@ private:
 	FGraphSchemaActionDragDropAction_DataflowVariable();
 
 	TSharedPtr<FEdGraphSchemaAction_DataflowVariable> VariableAction;
+};
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+* Action that refers to a dataflow subgraph
+* It is used to display the variables in the SDataflowMembersWidget
+*/
+USTRUCT()
+struct FEdGraphSchemaAction_DataflowSubGraph : public FEdGraphSchemaAction
+{
+	GENERATED_USTRUCT_BODY()
+
+public:
+	FEdGraphSchemaAction_DataflowSubGraph();
+
+	FEdGraphSchemaAction_DataflowSubGraph(IDataflowInstanceInterface* InDataflowInstanceInterface, FName SubGraphName);
+
+	// Simple type info
+	static FName StaticGetTypeId() { static FName Type("FEdGraphSchemaAction_DataflowSubGraph"); return Type; }
+	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
+
+	const FName GetSubgraphName() const
+	{
+		return SubGraphName;
+	}
+
+	// FEdGraphSchemaAction interface
+	virtual bool IsAVariable() const { return false; }
+	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) override;
+	// End of FEdGraphSchemaAction interface
+
+	bool CanRenameItem(FText NewName) const;
+	void RenameItem(FText NewName);
+
+	void CopyItemToClipboard();
+	void PasteItemFromClipboard();
+	void DeleteItem();
+	void DuplicateItem();
+
+	UDataflow* GetDataflowAsset() const;
+
+private:
+	/** Name of the subgraph */
+	FName SubGraphName;
+
+	/**
+	* interface from where to read the variable information
+	* this allow access to the dataflow asset as well as the override from the asset using this dataflow asset
+	*/
+	IDataflowInstanceInterface* DataflowInstanceInterface = nullptr;;
 };

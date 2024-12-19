@@ -155,14 +155,14 @@ TSharedRef<SWidget> SDataflowVariablePaletteItem::CreateTextSlotWidget(FCreateWi
 
 bool SDataflowVariablePaletteItem::OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage)
 {
-	return VariableAction ? VariableAction->CanRenameVariable(InNewText) : false;
+	return VariableAction ? VariableAction->CanRenameItem(InNewText) : false;
 }
 
 void SDataflowVariablePaletteItem::OnNameTextCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)
 {
 	if (VariableAction)
 	{
-		VariableAction->RenameVariable(InNewText);
+		VariableAction->RenameItem(InNewText);
 	}
 }
 

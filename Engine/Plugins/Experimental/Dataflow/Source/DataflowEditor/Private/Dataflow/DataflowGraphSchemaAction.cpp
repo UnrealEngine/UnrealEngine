@@ -116,7 +116,7 @@ UDataflow* FEdGraphSchemaAction_DataflowVariable::GetDataflowAsset() const
 	return nullptr;
 }
 
-bool FEdGraphSchemaAction_DataflowVariable::CanRenameVariable(FText NewName) const
+bool FEdGraphSchemaAction_DataflowVariable::CanRenameItem(FText NewName) const
 {
 	if (const UDataflow* DataflowAsset = GetDataflowAsset())
 	{
@@ -131,7 +131,7 @@ bool FEdGraphSchemaAction_DataflowVariable::CanRenameVariable(FText NewName) con
 	return false;
 }
 
-void FEdGraphSchemaAction_DataflowVariable::RenameVariable(FText NewName)
+void FEdGraphSchemaAction_DataflowVariable::RenameItem(FText NewName)
 {
 	if (UDataflow* DataflowAsset = GetDataflowAsset())
 	{
@@ -148,12 +148,12 @@ void FEdGraphSchemaAction_DataflowVariable::RenameVariable(FText NewName)
 	}
 }
 
-void FEdGraphSchemaAction_DataflowVariable::CopyVariableToClipboard()
+void FEdGraphSchemaAction_DataflowVariable::CopyItemToClipboard()
 {
 	UE::Dataflow::FEditAssetUtils::CopyVariableToClipboard(GetDataflowAsset(), GetFullVariableName());
 }
 
-void FEdGraphSchemaAction_DataflowVariable::PasteVariableFromClipboard()
+void FEdGraphSchemaAction_DataflowVariable::PasteItemFromClipboard()
 {
 	UE::Dataflow::FEditAssetUtils::PasteVariableFromClipboard(GetDataflowAsset());
 }
@@ -166,12 +166,12 @@ void FEdGraphSchemaAction_DataflowVariable::SetVariableType(const FEdGraphPinTyp
 	}
 }
 
-void FEdGraphSchemaAction_DataflowVariable::DeleteVariable()
+void FEdGraphSchemaAction_DataflowVariable::DeleteItem()
 {
 	UE::Dataflow::FEditAssetUtils::DeleteVariable(GetDataflowAsset(), GetFullVariableName());
 }
 
-void FEdGraphSchemaAction_DataflowVariable::DuplicateVariable()
+void FEdGraphSchemaAction_DataflowVariable::DuplicateItem()
 {
 	UE::Dataflow::FEditAssetUtils::DuplicateVariable(GetDataflowAsset(), GetFullVariableName());
 }
@@ -214,5 +214,77 @@ TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> FGraphSchemaAction
 	Operation->Construct();
 	return Operation;
 }
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph()
+	: FEdGraphSchemaAction()
+{
+}
+
+FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(IDataflowInstanceInterface* InDataflowInstanceInterface, FName InSubgraphName)
+	: FEdGraphSchemaAction(
+		FText::GetEmpty(),
+		LOCTEXT("Description", "Description"),
+		LOCTEXT("Tooltip", "Tooltip"),
+		/*InGrouping*/0,
+		/*Keywords*/FText::GetEmpty(),
+		(int32)UE::Dataflow::ESchemaActionSectionID::SUBGRAPHS)
+	, SubGraphName(InSubgraphName)
+	, DataflowInstanceInterface(InDataflowInstanceInterface)
+{
+}
+
+UEdGraphNode* FEdGraphSchemaAction_DataflowSubGraph::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
+{
+	// NOT YET IMPLEMENTED
+	// Should drop a node that represents the subgraph
+	return nullptr;
+}
+
+bool FEdGraphSchemaAction_DataflowSubGraph::CanRenameItem(FText NewName) const
+{
+	if (const UDataflow* DataflowAsset = GetDataflowAsset())
+	{
+		const bool bSubGraphAlreadyExists = (nullptr != DataflowAsset->FindSubGraphByName(FName(NewName.ToString())));
+		return !bSubGraphAlreadyExists;
+	}
+	return false;
+}
+
+void FEdGraphSchemaAction_DataflowSubGraph::RenameItem(FText NewName)
+{
+	// NOT YET IMPLEMENTED
+}
+
+void FEdGraphSchemaAction_DataflowSubGraph::CopyItemToClipboard()
+{
+	// NOT YET IMPLEMENTED
+}
+
+void FEdGraphSchemaAction_DataflowSubGraph::PasteItemFromClipboard()
+{
+	// NOT YET IMPLEMENTED
+}
+
+void FEdGraphSchemaAction_DataflowSubGraph::DeleteItem()
+{
+	// NOT YET IMPLEMENTED
+}
+
+void FEdGraphSchemaAction_DataflowSubGraph::DuplicateItem()
+{
+	// NOT YET IMPLEMENTED
+}
+
+UDataflow* FEdGraphSchemaAction_DataflowSubGraph::GetDataflowAsset() const
+{
+	if (DataflowInstanceInterface)
+	{
+		return DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset();
+	}
+	return nullptr;
+}
+
 
 #undef LOCTEXT_NAMESPACE
