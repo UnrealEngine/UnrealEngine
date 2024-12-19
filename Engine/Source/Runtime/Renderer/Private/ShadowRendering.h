@@ -521,7 +521,7 @@ public:
 	float GetShaderMaxSlopeDepthBias() const { return ShaderMaxSlopeDepthBias; }
 	float GetShaderReceiverDepthBias() const;
 
-	void SetStateForView(FRHICommandList& RHICmdList) const;
+	void SetStateForView(FRHICommandList& RHICmdList, bool bRequiresBorderClamp = false) const;
 
 	/** Get view rect excluding border area */
 	FIntRect GetInnerViewRect() const
