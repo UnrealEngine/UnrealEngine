@@ -195,7 +195,7 @@ namespace Chaos
 
 		// Enable improved midphase distribution among worker threads. Without this the midphase and narrowphase run on whatever thread the
 		// broadphas eoverlap was detected on which tends to give poor distribution.
-		bool bChaosMidPhaseRedistributionEnabled = true;
+		bool bChaosMidPhaseRedistributionEnabled = false;
 		FAutoConsoleVariableRef CVarChaosSolverMidPhaseRedistributionEnabled(TEXT("p.Chaos.BroadPhase.MidPhaseRedistributionEnabled"), bChaosMidPhaseRedistributionEnabled, TEXT(""));
 	}
 	using namespace CVars;
