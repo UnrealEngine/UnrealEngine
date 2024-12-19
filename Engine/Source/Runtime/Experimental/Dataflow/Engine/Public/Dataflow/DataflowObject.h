@@ -24,6 +24,7 @@ class FArchive;
 class UDataflow;
 class UObject;
 class UDataflowEdNode;
+class UDataflowSubGraph;
 class UMaterial;
 namespace UE::Dataflow { class FGraph; }
 
@@ -172,6 +173,13 @@ public:
 	DATAFLOWENGINE_API static UDataflow* GetDataflowAssetFromEdGraph(UEdGraph* EdGraph);
 	DATAFLOWENGINE_API static const UDataflow* GetDataflowAssetFromEdGraph(const UEdGraph* EdGraph);
 
+	/** Find a SubGraph by name */
+	DATAFLOWENGINE_API const UDataflowSubGraph* FindSubGraphByName(FName Name) const;
+	DATAFLOWENGINE_API UDataflowSubGraph* FindSubGraphByName(FName Name);
+
+	/** Add a SubGraph to the asset */
+	DATAFLOWENGINE_API void AddSubGraph(UDataflowSubGraph* SubGraph);
+	DATAFLOWENGINE_API void RemoveSubGraph(UDataflowSubGraph* SubGraph);
 
 #if WITH_EDITORONLY_DATA
 
@@ -209,6 +217,13 @@ private:
 	/** Used to disable per-node serialization when serializing a transaction */
 	bool bEnablePerNodeTransactionSerialization = true;
 #endif
+
+private:
+	/** 
+	* List of Dataflow SubGraphs 
+	* in editor they also exists in the SubGraphs parent class property
+	*/
+	TArray<TObjectPtr<UDataflowSubGraph>> DataflowSubGraphs; 
 
 private:
 	/** Broadcasts a notification just before the dataflow is destroyed. */

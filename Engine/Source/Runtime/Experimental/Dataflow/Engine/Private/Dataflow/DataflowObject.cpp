@@ -5,6 +5,8 @@
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowObjectInterface.h"
+#include "Dataflow/DataflowSubGraph.h"
+
 #if WITH_EDITOR
 #include "EdGraph/EdGraphPin.h"
 #endif
@@ -243,6 +245,57 @@ const UDataflow* UDataflow::GetDataflowAssetFromEdGraph(const UEdGraph* EdGraph)
 		DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(EdParentGraph);
 	}
 	return DataflowAsset;
+}
+
+const UDataflowSubGraph* UDataflow::FindSubGraphByName(FName Name) const
+{
+	for (const UDataflowSubGraph* SubGraph : DataflowSubGraphs)
+	{
+		if (SubGraph->GetFName() == Name)
+		{
+			return SubGraph;
+		}
+	}
+	return nullptr;
+}
+
+UDataflowSubGraph* UDataflow::FindSubGraphByName(FName Name)
+{
+	for (UDataflowSubGraph* SubGraph : DataflowSubGraphs)
+	{
+		if (SubGraph->GetFName() == Name)
+		{
+			return SubGraph;
+		}
+	}
+	return nullptr;
+}
+
+void UDataflow::AddSubGraph(UDataflowSubGraph* SubGraph)
+{
+	if (ensure(SubGraph))
+	{
+		if (ensure(SubGraph->IsInOuter(this)))
+		{
+#if WITH_EDITORONLY_DATA
+			SubGraphs.AddUnique(SubGraph);
+#endif
+			DataflowSubGraphs.AddUnique(SubGraph);
+			Modify();
+		}
+	}	
+}
+
+void UDataflow::RemoveSubGraph(UDataflowSubGraph* SubGraph)
+{
+	if (ensure(SubGraph))
+	{
+#if WITH_EDITORONLY_DATA
+			SubGraphs.Remove(SubGraph);
+#endif
+			DataflowSubGraphs.Remove(SubGraph);
+			Modify();
+	}
 }
 
 #if WITH_EDITOR
