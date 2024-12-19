@@ -70,6 +70,7 @@ namespace UnrealGameSync
 		public const int DefaultSyncErrorRetryDelay = 0;
 
 		public const bool DefaultUseFastSync = false;
+		public const bool DefaultUseNativeLibrary = true;
 
 		public int? NumThreads { get; set; }
 
@@ -80,6 +81,8 @@ namespace UnrealGameSync
 		public int? SyncErrorRetryDelay { get; set; }
 
 		public bool? UseFastSync { get; set; }
+
+		public bool? UseNativeClient { get; set; }
 
 		public PerforceSyncOptions Clone()
 		{

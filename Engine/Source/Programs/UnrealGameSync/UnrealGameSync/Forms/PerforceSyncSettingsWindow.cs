@@ -28,6 +28,7 @@ namespace UnrealGameSync
 			numericUpDownSyncErrorRetryDelay.Value = syncOptions.SyncErrorRetryDelay ?? PerforceSyncOptions.DefaultSyncErrorRetryDelay;
 
 			FastSyncCheckBox.Checked = syncOptions.UseFastSync ?? false;
+			UseNativeLibraryCheckBox.Checked = syncOptions.UseNativeClient ?? PerforceSyncOptions.DefaultUseNativeLibrary;
 		}
 
 		private void OkButton_Click(object sender, EventArgs e)
@@ -37,6 +38,7 @@ namespace UnrealGameSync
 			_settings.SyncOptions.NumSyncErrorRetries = GetValueIfNotDefault((int)numericUpDownRetriesOnSyncError.Value, PerforceSyncOptions.DefaultNumSyncErrorRetries);
 			_settings.SyncOptions.SyncErrorRetryDelay = GetValueIfNotDefault((int)numericUpDownSyncErrorRetryDelay.Value, PerforceSyncOptions.DefaultSyncErrorRetryDelay);
 			_settings.SyncOptions.UseFastSync = FastSyncCheckBox.Checked;
+			_settings.SyncOptions.UseNativeClient = UseNativeLibraryCheckBox.Checked;
 			_settings.Save(_logger);
 
 			DialogResult = System.Windows.Forms.DialogResult.OK;
@@ -61,6 +63,7 @@ namespace UnrealGameSync
 			numericUpDownRetriesOnSyncError.Value = PerforceSyncOptions.DefaultNumSyncErrorRetries;
 			numericUpDownSyncErrorRetryDelay.Value = PerforceSyncOptions.DefaultSyncErrorRetryDelay;
 			FastSyncCheckBox.Checked = PerforceSyncOptions.DefaultUseFastSync;
+			UseNativeLibraryCheckBox.Checked = PerforceSyncOptions.DefaultUseNativeLibrary;
 		}
 	}
 }

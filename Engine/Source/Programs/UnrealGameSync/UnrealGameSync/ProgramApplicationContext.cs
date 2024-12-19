@@ -130,6 +130,8 @@ namespace UnrealGameSync
 				_settings.Save(_logger);
 			}
 
+			((PerforceSettings)_defaultPerforceSettings).PreferNativeClient = _settings.SyncOptions.UseNativeClient ?? PerforceSyncOptions.DefaultUseNativeLibrary;
+
 			// Register the update listener
 			updateMonitor.OnUpdateAvailable += OnUpdateAvailableCallback;
 
