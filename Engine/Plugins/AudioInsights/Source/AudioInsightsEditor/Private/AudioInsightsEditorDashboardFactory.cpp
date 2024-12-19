@@ -258,6 +258,15 @@ namespace UE::Audio::Insights
 			UnregisterTabSpawners();
 			SaveLayoutToConfig();
 
+			for (const auto& KVP : DashboardViewFactories)
+			{
+				if (TSharedPtr<SDockTab> DashboardTab = DashboardTabManager->FindExistingLiveTab(KVP.Key))
+				{
+					// Explicitly close each dashboard tab. This will give a chance for it to close any undocked sub-managed tabs of its own:
+					DashboardTab->RequestCloseTab();
+				}
+			}
+
 			DashboardTabManager->CloseAllAreas();
 
 			DashboardTabManager.Reset();
