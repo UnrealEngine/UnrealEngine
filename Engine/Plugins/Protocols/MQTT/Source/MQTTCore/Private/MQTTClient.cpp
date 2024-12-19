@@ -115,7 +115,7 @@ TFuture<void> FMQTTClient::Disconnect()
 		// Set immediately to prevent multiple requests
 		Connection->SetState(EMQTTState::Disconnecting);
 		return Connection->QueueOperation<FMQTTDisconnectOperation>(FMQTTDisconnectPacket())
-			.Next([Self = TWeakPtr<FMQTTClient, ESPMode::ThreadSafe>(AsShared())](int32)
+			.Next([Self = TWeakPtr<FMQTTClient, ESPMode::ThreadSafe>(AsShared())]()
 			{
 				if (!Self.IsValid())
 				{
@@ -166,7 +166,7 @@ TFuture<bool> FMQTTClient::Publish(const FString& InTopic, const TArray<uint8>& 
 		{
 		case EMQTTQualityOfService::Once:
 			return Connection->QueueOperation<FMQTTPublishOperationQoS0>(MoveTemp(PublishPacket))
-			.Next([Self = TWeakPtr<FMQTTClient, ESPMode::ThreadSafe>(AsShared())](auto /*InResponse*/)
+			.Next([Self = TWeakPtr<FMQTTClient, ESPMode::ThreadSafe>(AsShared())]()
 			{
 				if(!Self.IsValid())
 				{

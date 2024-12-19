@@ -130,7 +130,7 @@ void UMQTTClientObject::Disconnect(const FOnDisconnectDelegate& InOnDisconnect)
 	{
 		const FGuid ClientId = MQTTClient->GetClientId();
 		MQTTClient->Disconnect()
-		.Next([&](int32)
+		.Next([&]()
 		{
 			if(IsValid(this))
 			{

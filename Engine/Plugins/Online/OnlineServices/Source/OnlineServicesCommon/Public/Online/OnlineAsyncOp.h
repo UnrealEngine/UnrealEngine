@@ -469,7 +469,7 @@ public:
 				if constexpr (TOnlineAsyncOpCallableTraits<CallableType>::bAsyncResult)
 				{
 					Callable(*PinnedOperation, MoveTempIfPossible(LastResult))
-						.Next([this, WeakOperation](const int& Value)
+						.Next([this, WeakOperation]()
 						{
 							TSharedPtr<TOnlineAsyncOp<OpType>> PinnedOperation2 = WeakOperation.Pin();
 							if (PinnedOperation2)
@@ -498,7 +498,7 @@ public:
 				if constexpr (TOnlineAsyncOpCallableTraits<CallableType>::bAsyncResult)
 				{
 					Callable(*PinnedOperation)
-						.Next([this, WeakOperation](const int& Value)
+						.Next([this, WeakOperation]()
 						{
 							TSharedPtr<TOnlineAsyncOp<OpType>> PinnedOperation2 = WeakOperation.Pin();
 							if (PinnedOperation2)
