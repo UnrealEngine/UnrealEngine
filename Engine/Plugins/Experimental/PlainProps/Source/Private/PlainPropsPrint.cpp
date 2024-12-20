@@ -1158,6 +1158,25 @@ FString FDebugIds::Print(FOptionalMemberId Name) const
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
+FString FDebugIds::Print(FScopeId Scope) const
+{
+	TUtf8StringBuilder<128> Out;
+	AppendString(Out, Scope);
+	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
+}
+
+FString FDebugIds::Print(FTypenameId Typename) const
+{
+	TUtf8StringBuilder<128> Out;
+	AppendString(Out, Typename);
+	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
+}
+
+FString FDebugIds::Print(FConcreteTypenameId Typename) const
+{
+	return Print(FTypenameId(Typename));
+}
+
 FString FDebugIds::Print(FTypeId Type) const
 {
 	TUtf8StringBuilder<128> Out;

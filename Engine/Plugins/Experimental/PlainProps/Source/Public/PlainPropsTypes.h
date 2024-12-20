@@ -443,6 +443,9 @@ public:
 	PLAINPROPS_API FString				Print(FNameId Name) const;
 	PLAINPROPS_API FString				Print(FMemberId Name) const;
 	PLAINPROPS_API FString				Print(FOptionalMemberId Name) const;
+	PLAINPROPS_API FString				Print(FScopeId Scope) const;
+	PLAINPROPS_API FString				Print(FTypenameId Typename) const;
+	PLAINPROPS_API FString				Print(FConcreteTypenameId Typename) const;
 	PLAINPROPS_API FString				Print(FTypeId Type) const;
 	PLAINPROPS_API FString				Print(FEnumSchemaId Name) const;
 	PLAINPROPS_API FString				Print(FStructSchemaId Name) const;
