@@ -241,6 +241,11 @@ void UControlRigTestData::Serialize(FArchive& Ar)
 			}
 		}
 	}
+
+	if (EventQueue.IsEmpty())
+	{
+		EventQueue = {FRigUnit_BeginExecution::EventName};
+	}
 }
 
 FVector2D UControlRigTestData::GetTimeRange() const

@@ -5006,6 +5006,7 @@ private:
 	void OnMetadataChanged(const FRigElementKey& InKey, const FName& InName);
 	void OnMetadataTagChanged(const FRigElementKey& InKey, const FName& InTag, bool bAdded);
 
+public:
 	/** Returns a metadata ptr to the given element's metadata. If the meta data, with the same name, doesn't exist already a new entry
 	    is created for that element. If the name matches but the type differs, the existing metadata is destroyed and a new one with the
 	    matching type is created instead.

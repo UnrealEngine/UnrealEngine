@@ -371,6 +371,7 @@ protected:
 	FSimpleMulticastDelegate RequestNavigateToConnectorWarningDelegate;
 	TSharedPtr<SSchematicGraphPanel> SchematicViewport;
 	bool bSchematicViewPortIsHidden;
+	FTimerHandle RecordReplayTimerHandle;
 
 	static const TArray<FName> ForwardsSolveEventQueue;
 	static const TArray<FName> BackwardsSolveEventQueue;

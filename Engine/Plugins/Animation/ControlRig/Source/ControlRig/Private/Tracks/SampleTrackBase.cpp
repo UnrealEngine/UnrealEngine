@@ -133,6 +133,8 @@ int32 FSampleTrackBase::NumSamples() const
 
 bool FSampleTrackBase::GetSampleIndexForTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const
 {
+	InTimeIndex = FMath::Clamp(InTimeIndex, 0, NumTimes() - 1);
+	
 	int32& SampleIndex = InOutIndex.GetSample(TrackIndex);
 	
 	switch(Mode)
@@ -497,7 +499,7 @@ const TArray<int32>& FSampleTrackBase::GetChildTracks() const
 
 int32 FSampleTrackBase::RemoveObsoleteTimes(int32 InNumSamplesToRemove, const TArray<bool>& InRemoveIndexMap, const TArray<int32>& InNewIndexMap)
 {
-	if(!IsValid() || IsReferenced())
+	if(!IsValid() || IsReferenced() || GetMode() == EMode_Singleton)
 	{
 		return 0;
 	}

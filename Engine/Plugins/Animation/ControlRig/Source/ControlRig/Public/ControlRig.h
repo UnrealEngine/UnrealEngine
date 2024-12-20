@@ -41,6 +41,7 @@ class USkeletalMesh;
 class USkeletalMeshComponent;
 class AActor;
 class UTransformableControlHandle;
+class UControlRigReplay;
 
 struct FReferenceSkeleton;
 struct FRigUnit;
@@ -908,6 +909,17 @@ private:
 	TSubclassOf<UControlRig> InteractionRigClass_DEPRECATED;
 #endif
 
+public:
+	int32 GetReplayTimeIndex() const;
+	void SetReplayTimeIndex(int32 InReplayTimeIndex);
+	void DisableReplay();
+	bool IsReplayEnabled() const;
+	void SetReplay(UControlRigReplay* InReplay);
+
+private:
+	int32 ReplayTimeIndex;
+	TObjectPtr<UControlRigReplay> Replay;
+
 	friend class FControlRigBlueprintCompilerContext;
 	friend struct FRigHierarchyRef;
 	friend class FControlRigEditor;
@@ -933,6 +945,7 @@ private:
 	friend class UModularRig;
 	friend class UModularRigController;
 	friend struct FControlRigHierarchyMappings;
+	friend class UControlRigReplay;
 };
 
 class CONTROLRIG_API FControlRigBracketScope

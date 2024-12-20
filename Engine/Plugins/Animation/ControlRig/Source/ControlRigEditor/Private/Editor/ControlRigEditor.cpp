@@ -101,6 +101,7 @@
 #include "Types/ISlateMetaData.h"
 #include "Kismet2/KismetDebugUtilities.h"
 #include "Kismet2/WatchedPin.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "ToolMenus.h"
 #include "Styling/AppStyle.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -762,15 +763,34 @@ bool FControlRigEditor::RecordReplay(double InRecordingDuration)
 	static const FString Folder = TEXT("/Game/Animation/ControlRig/NoCook/");
 	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_Replay"), *Folder, *GetControlRigBlueprint()->GetName());
 
-	if(const UControlRigReplay* Replay = UControlRigReplay::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName(), UControlRigTestData::StaticClass()))
+	if(const UControlRigReplay* Replay = UControlRigReplay::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName(), UControlRigReplay::StaticClass()))
 	{
 		SetReplayAssetPath(Replay->GetPathName());
 	}
-	
+
+
 	if(UControlRigReplay* Replay = ReplayStrongPtr.Get())
 	{
-		Replay->StartRecording(GetControlRig());
 		Replay->DesiredRecordingDuration = InRecordingDuration;
+
+		// 3 second preroll
+		TSharedPtr<int32> TimeLeft = MakeShared<int32>(4);
+		GEditor->GetTimerManager()->SetTimer(RecordReplayTimerHandle, FTimerDelegate::CreateLambda([this, Replay, TimeLeft]()
+		{
+			int32& SecondsLeft = *TimeLeft.Get();
+			SecondsLeft--;
+
+			if(SecondsLeft == 0)
+			{
+				Replay->StartRecording(GetControlRig());
+				GEditor->GetTimerManager()->ClearTimer(RecordReplayTimerHandle);
+			}
+			else
+			{
+				static constexpr TCHAR PrintStringFormat[] = TEXT("Recording starts in... %d");
+				UKismetSystemLibrary::PrintString(GetPreviewScene()->GetWorld(), FString::Printf(PrintStringFormat, SecondsLeft), true, false, FLinearColor::Red, 1.f);
+			}
+		}), 1.f, true, 0.01f);
 	}
 	return true;
 }
@@ -912,7 +932,7 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 				{
 					if(ReplayStrongPtr.IsValid())
 					{
-						return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording();
+						return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording() && !RecordReplayTimerHandle.IsValid();
 					}
 					return true;
 				})),
@@ -931,7 +951,7 @@ void FControlRigEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSe
 					{
 						if(ReplayStrongPtr.IsValid())
 						{
-							return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording();
+							return !ReplayStrongPtr->IsReplaying() && !ReplayStrongPtr->IsRecording() && !RecordReplayTimerHandle.IsValid();
 						}
 						return true;
 					})

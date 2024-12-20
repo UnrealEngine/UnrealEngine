@@ -100,7 +100,7 @@ FVector2f FSampleTrackHost::GetTimeRange() const
 	return GetContainer()->GetTimeRange();
 }
 
-void FSampleTrackHost::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const
+int32 FSampleTrackHost::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const
 {
 	return GetContainer()->GetTimeIndex(InAbsoluteTime, InOutTrackIndex);
 }
@@ -118,6 +118,11 @@ float FSampleTrackHost::GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOut
 float FSampleTrackHost::GetAbsoluteTime(int32 InTimeIndex) const
 {
 	return GetContainer()->GetAbsoluteTime(InTimeIndex);
+}
+
+int32 FSampleTrackHost::GetTimeIndex(float InAbsoluteTime) const
+{
+	return GetContainer()->GetTimeIndex(InAbsoluteTime);
 }
 
 float FSampleTrackHost::GetDeltaTime(int32 InTimeIndex) const
@@ -643,7 +648,7 @@ float FSampleTrackContainer::GetLastDeltaTime() const
 	return DeltaTimeTrack->GetValueAtSampleIndex(DeltaTimeTrack->NumSamples()-1);
 }
 
-void FSampleTrackContainer::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const
+int32 FSampleTrackContainer::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const
 {
 	const TSharedPtr<const FSampleTrack<float>> AbsoluteTimeTrack = FindTrack<float>(AbsoluteTimeName);
 	check(AbsoluteTimeTrack.IsValid() && AbsoluteTimeTrack->NumTimes() > 0);
@@ -653,7 +658,7 @@ void FSampleTrackContainer::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex
 	if(AbsoluteTimeTrack->GetMode() == FSampleTrackBase::EMode_Singleton)
 	{
 		InOutTimeIndex = 0;
-		return;
+		return InOutTimeIndex;
 	}
 
 	const int32 NumSamples = AbsoluteTimeTrack->NumSamples();
@@ -672,6 +677,12 @@ void FSampleTrackContainer::GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex
 	{
 		InOutTimeIndex = AbsoluteTimeTrack->TimeIndices[InOutTimeIndex];
 	}
+	return InOutTimeIndex;
+}
+
+int32 FSampleTrackContainer::GetTimeIndex(float InAbsoluteTime) const
+{
+	return GetTimeIndex(InAbsoluteTime, TimeSampleTrackIndex);
 }
 
 int32 FSampleTrackContainer::GetTrackIndex(const FName& InName) const

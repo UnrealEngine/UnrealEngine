@@ -57,6 +57,12 @@ public:
 	virtual bool Serialize(FArchive& InArchive) override;
 
 	virtual void Reset() override;
+	bool IsEmpty() const;
+
+	void StoreRigVMEvent(const FName& InEvent);
+	FName GetRigVMEvent(int32 InTimeIndex) const;
+	void StoreInteraction(uint8 InInteractionMode, const TArray<FRigElementKey>& InElementsBeingInteracted);
+	TTuple<uint8, TArray<FRigElementKey>> GetInteraction(int32 InTimeIndex) const;
 
 	void StoreHierarchy(
 		URigHierarchy* InHierarchy,
@@ -108,8 +114,11 @@ private:
 	const FName& GetTrackName(const FRigComponentKey& InComponentKey) const;
 	const FName& GetTrackName(const FRigElementKey& InElementKey, const FName& InMetadataName) const;
 	const FName& GetTrackName(const FProperty* InProperty) const;
-	static FSampleTrackBase::ETrackType GetTrackTypeFromMetadata(ERigMetadataType InMetadataType);
+	static FSampleTrackBase::ETrackType GetTrackTypeFromMetadataType(ERigMetadataType InMetadataType);
+	static ERigMetadataType GetMetadataTypeFromTrackType(FSampleTrackBase::ETrackType InTrackType);
 	static FSampleTrackBase::ETrackType GetTrackTypeFromProperty(const FProperty* InProperty) ;
+
+	const TArray<FRigElementKey> GetElementKeys() const;
 
 	void StorePose(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
 	bool RestorePose(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
@@ -122,9 +131,10 @@ private:
 
 	void StoreMetaData(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
 	bool RestoreMetaData(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
+	const TArray<FName> GetMetadataNames(int32 InTimeIndex, FSampleTrackIndex& OutSampleTrackIndex, const FRigElementKey& InElementKey, TReportFunction InReportFunction = nullptr) const;
 
 	void StoreMetaData(URigHierarchy* InHierarchy, FRigBaseElement* InElement, FRigBaseMetadata* InMetadata);
-	bool RestoreMetaData(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, FRigBaseMetadata* InMetadata, TReportFunction InReportFunction) const;
+	bool RestoreMetaData(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, const FName& InMetadataName, TReportFunction InReportFunction) const;
 
 	static bool ForEachElement(URigHierarchy* InHierarchy, const TArrayView<FRigElementKey>& InKeys, TFunction<void(FRigBaseElement*, bool&)> InFunction);
 	static bool ForEachComponent(URigHierarchy* InHierarchy, const TArrayView<FRigComponentKey>& InKeys, TFunction<void(FRigBaseComponent*, bool&)> InFunction);
@@ -136,7 +146,18 @@ private:
 	mutable TMap<TTuple<FRigElementKey, FName>, FName> MetadataToTrackName;
 	mutable TMap<FName, FName> PropertyNameToTrackName;
 	mutable FSampleTrackIndex SampleTrackIndex;
-	TArray<int32> ParentIndices;
+	bool bIsInput = true;
+
+	static inline const FLazyName RigVMEventName = FLazyName(TEXT("RigVMEvent"));
+	static inline const FLazyName InteractionTypeName = FLazyName(TEXT("InteractionType"));
+	static inline const FLazyName ElementsBeingInteractedName = FLazyName(TEXT("ElementsBeingInteracted"));
+	static inline const FLazyName TopologyHashName = FLazyName(TEXT("TopologyHash"));
+	static inline const FLazyName MetadataVersionName = FLazyName(TEXT("MetadataVersion"));
+	static inline const FLazyName ElementKeysName = FLazyName(TEXT("ElementKeys"));
+	static inline const FLazyName ParentIndicesName = FLazyName(TEXT("ParentIndices"));
+	static inline const FLazyName VariableNamesName = FLazyName(TEXT("VariableNames"));
+
+	friend class UControlRigReplay;
 };
 
 template<>
@@ -159,11 +180,18 @@ public:
 
 	UControlRigReplay()
 		: Tolerance(0.001)
+		, bValidateHierarchyTopology(true)
+		, bValidatePose(true)
+		, bValidateMetadata(true)
+		, bValidateVariables(true)
 		, EnableTest(true)
 		, TimeAtStartOfRecording(0.0)
 		, TimeOfLastFrame(0.0)
-		, DesiredRecordingDuration(0.0)
-	{}
+		, DesiredRecordingDuration(-1.0)
+	{
+		InputTracks.bIsInput = true;
+		OutputTracks.bIsInput = false;
+	}
 
 	virtual void BeginDestroy() override;
 
@@ -179,16 +207,28 @@ public:
 	FSoftObjectPath ControlRigObjectPath;
 
 	UPROPERTY(EditAnywhere, Category = "ControlRigReplay")
-	FControlRigReplayTracks Tracks;
-	
+	FControlRigReplayTracks InputTracks;
+
+	UPROPERTY(EditAnywhere, Category = "ControlRigReplay")
+	FControlRigReplayTracks OutputTracks;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
 	double Tolerance;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
-	TArray<int32> FramesToSkip;
+	bool bValidateHierarchyTopology;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
-	TArray<FName> EventQueue;
+	bool bValidatePose;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
+	bool bValidateMetadata;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
+	bool bValidateVariables;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
+	TArray<int32> FramesToSkip;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay", AssetRegistrySearchable)
 	bool EnableTest;
@@ -222,6 +262,11 @@ public:
 	virtual bool IsValidForTesting() const;
 
 	virtual bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const;
+	virtual bool ValidateExpectedResults(
+		int32 InPlaybackTimeIndex,
+		FSampleTrackIndex& OutSampleTrackIndex,
+		UControlRig* InSubject,
+		TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const;
 
 protected:
 
@@ -235,6 +280,8 @@ protected:
 	double TimeAtStartOfRecording;
 	double TimeOfLastFrame;
 	double DesiredRecordingDuration;
+	bool bFirstPlayThrough = false;
+	bool bStoreVariablesDuringPreEvent = false;
 
 	friend class FControlRigEditor;
 };

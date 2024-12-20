@@ -35,10 +35,11 @@ public:
 	int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
 	int32 GetNumTimes() const;
 	FVector2f GetTimeRange() const;
-	void GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
+	int32 GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
 	float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
 	float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
 	float GetAbsoluteTime(int32 InTimeIndex) const;
+	int32 GetTimeIndex(float InAbsoluteTime) const;
 	float GetDeltaTime(int32 InTimeIndex) const;
 	float GetLastAbsoluteTime() const;
 	float GetLastDeltaTime() const;
@@ -123,7 +124,8 @@ public:
 
 	int32 GetNumTimes() const;
 	FVector2f GetTimeRange() const;
-	void GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
+	int32 GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
+	int32 GetTimeIndex(float InAbsoluteTime) const;
 	float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
 	float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
 	float GetAbsoluteTime(int32 InTimeIndex) const;

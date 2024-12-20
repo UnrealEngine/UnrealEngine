@@ -38,6 +38,7 @@
 #include "RigVMCore/RigVMAssetUserData.h"
 #include "ModularRig.h"
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
+#include "ControlRigReplay.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRig)
 
@@ -95,6 +96,7 @@ UControlRig::UControlRig(const FObjectInitializer& ObjectInitializer)
 	, bRecordSelectionPoseForConstructionMode(true)
 	, bIsClearingTransientControls(false)
 #endif
+	, ReplayTimeIndex(INDEX_NONE)
 {
 	EventQueue.Add(FRigUnit_BeginExecution::EventName);
 
@@ -1633,6 +1635,40 @@ bool UControlRig::SupportsBackwardsSolve() const
 
 void UControlRig::AdaptEventQueueForEvaluate(TArray<FName>& InOutEventQueueToRun)
 {
+	if(IsReplayEnabled())
+	{
+		check(Replay);
+
+		// find all events at this particular frame
+		const int32 NumTimes = Replay->InputTracks.GetNumTimes();
+
+		int32 TimeIndex = GetReplayTimeIndex();
+		if(TimeIndex >= NumTimes || TimeIndex < 0)
+		{
+			TimeIndex = 0;
+			SetReplayTimeIndex(TimeIndex);
+		}
+		const double TimeAtIndex = Replay->InputTracks.GetAbsoluteTime(TimeIndex);
+
+		InOutEventQueueToRun.Reset();
+		while(TimeIndex < NumTimes)
+		{
+			const FName EventFromReplay = Replay->InputTracks.GetRigVMEvent(TimeIndex);
+			InOutEventQueueToRun.Add(EventFromReplay);
+
+			// also queue up the next event to run immediately if it was recorded at the same time
+			if(TimeIndex != NumTimes - 1)
+			{
+				if(FMath::IsNearlyEqual(TimeAtIndex, Replay->InputTracks.GetAbsoluteTime(++TimeIndex)))
+				{
+					continue;
+				}
+			}
+			break;
+		}
+		return;
+	}
+	
 	Super::AdaptEventQueueForEvaluate(InOutEventQueueToRun);
 
 	for (int32 i=0; i<InOutEventQueueToRun.Num(); ++i)
@@ -3723,6 +3759,37 @@ uint32 UControlRig::GetShapeLibraryHash() const
 		Hash = HashCombine(Hash, GetTypeHash(ShapeLibrary.GetUniqueID()));
 	}
 	return Hash;
+}
+
+int32 UControlRig::GetReplayTimeIndex() const
+{
+	return ReplayTimeIndex;
+}
+
+void UControlRig::SetReplayTimeIndex(int32 InReplayTimeIndex)
+{
+	ReplayTimeIndex = InReplayTimeIndex;
+}
+
+void UControlRig::DisableReplay()
+{
+	SetReplayTimeIndex(INDEX_NONE);
+	Replay = nullptr;
+}
+
+bool UControlRig::IsReplayEnabled() const
+{
+	return GetReplayTimeIndex() != INDEX_NONE && Replay != nullptr;
+}
+
+void UControlRig::SetReplay(UControlRigReplay* InReplay)
+{
+	if(InReplay == nullptr)
+	{
+		DisableReplay();
+		return;
+	}
+	Replay = InReplay;
 }
 
 #endif
