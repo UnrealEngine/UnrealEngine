@@ -11,13 +11,6 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
 
-// #cad_import: This is ugly :-(
-#define RECTIFY_STRUTC_SIZE(Struct, StructName) \
-{ \
-	TechSoft::TUniqueObject<StructName> OtherStruct; \
-	Struct.m_usStructSize = OtherStruct->m_usStructSize; \
-}
-
 namespace UE::CADKernel
 {
 	bool FTechSoftLibrary::bIsInitialized = false;
@@ -164,8 +157,6 @@ namespace UE::CADKernel
 			return nullptr;
 		}
 
-		RECTIFY_STRUTC_SIZE(TopoShellData, A3DTopoShellData)
-
 		A3DTopoShell* TopoShellPtr = nullptr;
 		if (A3DTopoShellCreate(&TopoShellData, &TopoShellPtr) != A3DStatus::A3D_SUCCESS)
 		{
@@ -180,8 +171,6 @@ namespace UE::CADKernel
 		{
 			return nullptr;
 		}
-
-		RECTIFY_STRUTC_SIZE(SurfaceNurbsData, A3DSurfNurbsData)
 
 		A3DSurfNurbs* SurfaceNurbsPtr = nullptr;
 		if (A3DSurfNurbsCreate(&SurfaceNurbsData, &SurfaceNurbsPtr) != A3DStatus::A3D_SUCCESS)
@@ -262,8 +251,6 @@ namespace UE::CADKernel
 			return nullptr;
 		}
 
-		RECTIFY_STRUTC_SIZE(TopoFaceData, A3DTopoFaceData)
-
 		A3DTopoFace* TopoFacePtr = nullptr;
 		if (A3DTopoFaceCreate(&TopoFaceData, &TopoFacePtr) != A3DStatus::A3D_SUCCESS)
 		{
@@ -278,8 +265,6 @@ namespace UE::CADKernel
 		{
 			return nullptr;
 		}
-
-		RECTIFY_STRUTC_SIZE(TopoLoopData, A3DTopoLoopData)
 
 		A3DTopoLoop* TopoLoopPtr = nullptr;
 		if (A3DTopoLoopCreate(&TopoLoopData, &TopoLoopPtr) != A3DStatus::A3D_SUCCESS)
@@ -307,8 +292,6 @@ namespace UE::CADKernel
 			return nullptr;
 		}
 
-		RECTIFY_STRUTC_SIZE(TopoEdgeData, A3DTopoEdgeData)
-
 		A3DTopoEdge* TopoEdgePtr = nullptr;
 		if (A3DTopoEdgeCreate(&TopoEdgeData, &TopoEdgePtr) != A3DStatus::A3D_SUCCESS)
 		{
@@ -324,8 +307,6 @@ namespace UE::CADKernel
 			return nullptr;
 		}
 
-		RECTIFY_STRUTC_SIZE(TopoCoEdgeData, A3DTopoCoEdgeData)
-
 		A3DTopoCoEdge* TopoCoEdgePtr = nullptr;
 		if (A3DTopoCoEdgeCreate(&TopoCoEdgeData, &TopoCoEdgePtr) != A3DStatus::A3D_SUCCESS)
 		{
@@ -340,8 +321,6 @@ namespace UE::CADKernel
 		{
 			return nullptr;
 		}
-
-		RECTIFY_STRUTC_SIZE(CurveNurbsData, A3DCrvNurbsData)
 
 		A3DCrvNurbs* CurveNurbsPtr = nullptr;
 		if (A3DCrvNurbsCreate(&CurveNurbsData, &CurveNurbsPtr) != A3DStatus::A3D_SUCCESS)

@@ -183,9 +183,7 @@ namespace UE::CADKernel::TechSoft
 			return (IndexerType)INDEX_NONE;
 		}
 
-		CADKERNELENGINE_API void InitializeData()
-		{
-		}
+		CADKERNELENGINE_API void InitializeData();
 
 		CADKERNELENGINE_API A3DStatus GetData(IndexerType AsmModelFilePtr)
 		{

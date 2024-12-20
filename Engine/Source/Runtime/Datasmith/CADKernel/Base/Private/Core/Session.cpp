@@ -11,16 +11,34 @@ namespace UE::CADKernel
 FSession FSession::Session(0.01);
 #endif
 
-void FSession::SaveDatabase(const TCHAR* FileName)
+bool FSession::SaveDatabase(const TCHAR* FileName)
 {
 	TSharedPtr<FCADKernelArchive> Archive = FCADKernelArchive::CreateArchiveWriter(*this, FileName);
 	if (!Archive.IsValid())
 	{
 		FMessage::Printf(Log, TEXT("The archive file %s is corrupted\n"), FileName);
+		return false;
 	}
 
-	Database.Serialize(*Archive.Get());
+	Database.Serialize(*Archive);
 	Archive->Close();
+
+	return true;
+}
+
+bool FSession::SaveDatabase(TArray<uint8>& Bytes)
+{
+	TSharedPtr<FCADKernelArchive> Archive = MakeShared<FCADKernelArchive>(*this, Bytes);
+	if (!Archive.IsValid())
+	{
+		FMessage::Printf(Log, TEXT("The archive is corrupted\n"));
+		return false;
+	}
+
+	Database.Serialize(*Archive);
+	Archive->Close();
+
+	return true;
 }
 
 TSharedPtr<FModel> FSession::GetModelAsShared()
@@ -64,27 +82,56 @@ void FSession::SaveDatabase(const TCHAR* FileName, const TArray<TSharedPtr<FEnti
 	Archive->Close();
 }
 
-void FSession::LoadDatabase(const TCHAR* FilePath)
+bool FSession::LoadDatabase(const TCHAR* FilePath)
 {
 	TGuardValue<double> GeometricToleranceGuard(GeometricTolerance, 0.01);
+
 	TSharedPtr<FCADKernelArchive> Archive = FCADKernelArchive::CreateArchiveReader(*this, FilePath);
 	if (!Archive.IsValid())
 	{
 		FMessage::Printf(Log, TEXT("The archive file %s is corrupted\n"), FilePath);
-		return;
+		return false;
 	}
 
 	FModel& Model = GetModel();
 
-	Database.Deserialize(*Archive.Get());
+	Database.Deserialize(*Archive);
 	FModel* ArchiveModel = Archive->ArchiveModel;
 
-	if(ArchiveModel != nullptr)
+	if (ArchiveModel != nullptr)
 	{
 		ArchiveModel->Empty();
 		Database.RemoveEntity(*ArchiveModel);
 	}
 	Archive->Close();
+
+	return true;
+}
+
+bool FSession::LoadDatabase(const TArray<uint8>& Bytes)
+{
+	TGuardValue<double> GeometricToleranceGuard(GeometricTolerance, 0.01);
+
+	TSharedPtr<FCADKernelArchive> Archive = MakeShared<FCADKernelArchive>(*this, Bytes);
+	if (!Archive.IsValid())
+	{
+		FMessage::Printf(Log, TEXT("The archive buffer is corrupted\n"));
+		return false;
+	}
+
+	FModel& Model = GetModel();
+
+	Database.Deserialize(*Archive);
+	FModel* ArchiveModel = Archive->ArchiveModel;
+
+	if (ArchiveModel != nullptr)
+	{
+		ArchiveModel->Empty();
+		Database.RemoveEntity(*ArchiveModel);
+	}
+	Archive->Close();
+
+	return true;
 }
 
 void FSession::AddDatabase(const TArray<uint8>& InRawData)

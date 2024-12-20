@@ -6,6 +6,7 @@
 #include "CADKernelEnginePrivate.h"
 #include "MeshUtilities.h"
 
+#include "Core/Session.h"
 #include "Topo/Body.h"
 #include "Topo/Model.h"
 #include "Topo/Shell.h"
@@ -38,6 +39,22 @@ namespace UE::CADKernel
 
 	bool FCADKernelUtilities::Save(TSharedPtr<UE::CADKernel::FModel>& Model, const FString& FilePath)
 	{
+		TSharedPtr<FSession> Session = FEntity::MakeShared<FSession>(0.01);
+		Session->GetModel().Copy(*Model);
+
+		return Session->SaveDatabase(*FilePath);
+	}
+
+	bool FCADKernelUtilities::Load(TSharedPtr<UE::CADKernel::FModel>& Model, const FString& FilePath)
+	{
+		TSharedPtr<FSession> Session = FEntity::MakeShared<FSession>(0.01);
+
+		if (Session->LoadDatabase(*FilePath))
+		{
+			Model->Copy(Session->GetModel());
+			return true;
+		}
+
 		return false;
 	}
 

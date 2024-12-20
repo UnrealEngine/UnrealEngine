@@ -66,7 +66,7 @@ public:
 	 * Mandatory: all entity have to have a defined ID
 	 * Use SpawnEntityIdent if needed
 	 */
-	void SaveDatabase(const TCHAR* FilePath);
+	bool SaveDatabase(const TCHAR* FilePath);
 
 	/**
 	 * Save a selection and all the dependencies as a FAchive in a file
@@ -110,7 +110,10 @@ public:
 	 * Load and add a database in the current session database
 	 * Entity ID is set for all loaded entities
 	 */
-	void LoadDatabase(const TCHAR* FilePath);
+	bool LoadDatabase(const TCHAR* FilePath);
+
+	bool SaveDatabase(TArray<uint8>& Bytes);
+	bool LoadDatabase(const TArray<uint8>& Bytes);
 
 	/**
 	 * Add a database defined by a RawData in the current session database

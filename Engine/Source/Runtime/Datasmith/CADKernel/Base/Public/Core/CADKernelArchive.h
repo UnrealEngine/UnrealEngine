@@ -7,6 +7,7 @@
 #include "HAL/FileManager.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace UE::CADKernel
 {
@@ -18,6 +19,8 @@ class FCADKernelArchive
 {
 public:
 	TUniquePtr<FMemoryReader> MemoryReader;
+	TUniquePtr<FMemoryArchive> MemoryArchive;
+	TSharedPtr<FArchive> ArchivePtr;
 	FArchive& Archive;
 	FSession& Session;
 	FModel* ArchiveModel = nullptr;
@@ -32,8 +35,22 @@ public:
 	 * Archive reader constructor
 	 */
 	FCADKernelArchive(FSession& InSession, const TArray<uint8>& InRawData)
-		: MemoryReader(MakeUnique<FMemoryReader>(InRawData, true))
-		, Archive(*MemoryReader)
+		: MemoryArchive(MakeUnique<FMemoryReader>(InRawData, true))
+		, Archive(*MemoryArchive)
+		, Session(InSession)
+	{
+	}
+
+	FCADKernelArchive(FSession& InSession, TArray<uint8>& InRawData)
+		: MemoryArchive(MakeUnique<FMemoryWriter>(InRawData, true))
+		, Archive(*MemoryArchive)
+		, Session(InSession)
+	{
+	}
+
+	FCADKernelArchive(FSession& InSession, FArchive* InArchive)
+		: ArchivePtr(MakeShareable<FArchive>(InArchive))
+		, Archive(*InArchive)
 		, Session(InSession)
 	{
 	}
@@ -46,18 +63,40 @@ public:
 			FMessage::Printf(Log, TEXT("The archive file %s is corrupted\n"), FileName);
 			return TSharedPtr<FCADKernelArchive>();
 		}
-		return MakeShared<FCADKernelArchive>(InSession, *Ar);
+		return MakeShared<FCADKernelArchive>(InSession, Ar);
 	}
 
 	static TSharedPtr<FCADKernelArchive> CreateArchiveReader(FSession& InSession, const TCHAR* FileName)
 	{
 		FArchive* Ar = IFileManager::Get().CreateFileReader(FileName);
-		if (Ar == nullptr)
+		if (!Ar)
 		{
 			FMessage::Printf(Log, TEXT("The archive file %s is corrupted\n"), FileName);
 			return TSharedPtr<FCADKernelArchive>();
 		}
-		return MakeShared<FCADKernelArchive>(InSession, *Ar);
+		return MakeShared<FCADKernelArchive>(InSession, Ar);
+	}
+
+	static TSharedPtr<FCADKernelArchive> CreateArchiveWriter(FSession& InSession, TArray<uint8>& InRawData)
+	{
+		FArchive* Ar = new FMemoryWriter(InRawData, true);
+		if (!Ar)
+		{
+			FMessage::Printf(Log, TEXT("The archive is corrupted\n"));
+			return TSharedPtr<FCADKernelArchive>();
+		}
+		return MakeShared<FCADKernelArchive>(InSession, Ar);
+	}
+
+	static TSharedPtr<FCADKernelArchive> CreateArchiveReader(FSession& InSession, const TArray<uint8>& InRawData)
+	{
+		FArchive* Ar = new FMemoryReader(InRawData, true);
+		if (!Ar)
+		{
+			FMessage::Printf(Log, TEXT("The archive buffer is corrupted\n"));
+			return TSharedPtr<FCADKernelArchive>();
+		}
+		return MakeShared<FCADKernelArchive>(InSession, Ar);
 	}
 
 	template<typename EntityType>
