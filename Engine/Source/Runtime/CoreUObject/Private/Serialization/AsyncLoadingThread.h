@@ -472,16 +472,13 @@ public:
 	}
 
 	/** Gets the current state of async loading */
-	static bool GetIsInAsyncLoadingTick()
+	UE_AUTORTFM_ALWAYS_OPEN static bool GetIsInAsyncLoadingTick()
 	{
-		bool Result = false;
-		UE_AUTORTFM_OPEN{ Result = !!AsyncLoadingTickCounter.GetValue(); };
-		return Result;
+		return !!AsyncLoadingTickCounter.GetValue();
 	}
 
-	FORCEINLINE bool IsAsyncLoadingPackages() override
+	UE_AUTORTFM_ALWAYS_OPEN FORCEINLINE bool IsAsyncLoadingPackages() override
 	{
-		FPlatformMisc::MemoryBarrier();
 		return QueuedPackagesCounter.GetValue() != 0 || ExistingAsyncPackagesCounter.GetValue() != 0;
 	}
 
