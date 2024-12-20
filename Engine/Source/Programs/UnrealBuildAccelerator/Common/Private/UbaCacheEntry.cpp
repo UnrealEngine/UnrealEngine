@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaCacheEntry.h"
+#include "UbaCompactTables.h"
 #include "UbaFile.h"
 #include "UbaHashMap.h"
+#include "UbaStorage.h"
 #include <algorithm>
 
 namespace uba
@@ -49,7 +51,7 @@ namespace uba
 		for (auto& entry : entries)
 			size += GetEntrySize(entry, clientVersion, toDisk);
 		if (toDisk)
-			size += sizeof(hasInputsThatAreOutputs);
+			size += sizeof(u32) + inputsThatAreOutputs.size()*sizeof(u32);
 		return size;
 	}
 
@@ -154,12 +156,15 @@ namespace uba
 		}
 
 		if (toDisk)
-			writer.WriteBool(hasInputsThatAreOutputs);
-
+		{
+			writer.WriteU32(u32(inputsThatAreOutputs.size()));
+			for (u32 offset : inputsThatAreOutputs)
+				writer.WriteU32(offset);
+		}
 		return true;
 	}
 
-	bool CacheEntries::Read(Logger& logger, BinaryReader& reader, u32 databaseVersion)
+	bool CacheEntries::ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion, StorageImpl& storage, CompactCasKeyTable& table)
 	{
 		if (databaseVersion == 3)
 		{
@@ -233,8 +238,22 @@ namespace uba
 
 		}
 
-		if (databaseVersion >= 7)
-			hasInputsThatAreOutputs = reader.ReadBool();
+		if (databaseVersion < 8)
+		{
+			if (databaseVersion == 7)
+				reader.ReadBool();
+			PopulateInputsThatAreOutputs(sharedInputCasKeyOffsets, storage, table);
+			for (auto& entry : entries)
+				PopulateInputsThatAreOutputs(entry.extraInputCasKeyOffsets, storage, table);
+		}
+
+		if (databaseVersion >= 8)
+		{
+			u32 count = reader.ReadU32();
+			inputsThatAreOutputs.reserve(count);
+			while (count--)
+				inputsThatAreOutputs.insert(reader.ReadU32());
+		}
 
 		return true;
 	}
@@ -449,6 +468,13 @@ namespace uba
 		if (entries.empty())
 			return;
 
+		UnorderedSet<u32> itao(inputsThatAreOutputs.size());
+		for (u32 offset : inputsThatAreOutputs)
+			if (auto o = oldToNewCasKeyOffset.Find(offset))
+				itao.insert(*o);
+		inputsThatAreOutputs.swap(itao);
+
+
 		auto convertOffsets = [&](Vector<u8>& offsets)
 			{
 				temp.clear();
@@ -618,6 +644,32 @@ namespace uba
 			logger.Detail(TC("A: %u B: %u"), a, b);
 		}
 		UBA_ASSERT(false);
+	}
+
+	void CacheEntries::PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table)
+	{
+		// one entry that is ~0u is equal to test all inputs
+		if (inputsThatAreOutputs.size() == 1 && *inputsThatAreOutputs.begin() == ~0u)
+			return;
+
+		u32 insertCount = 0;
+		BinaryReader inputReader(inputData.data(), 0, inputData.size());
+		while (inputReader.GetLeft())
+		{
+			u32 casKeyOffset = u32(inputReader.Read7BitEncoded());
+			CasKey casKey;
+			table.GetKey(casKey, casKeyOffset);
+			if (storage.HasBeenSeen(casKey))
+				if (inputsThatAreOutputs.insert(casKeyOffset).second)
+					++insertCount;
+		}
+
+		// If there are lots of inputs that are outputs this is most likely a link step and we switch to always check inputs
+		if (insertCount > 5)
+		{
+			inputsThatAreOutputs.clear();
+			inputsThatAreOutputs.insert(~0u);
+		}
 	}
 
 	void CacheEntries::Flatten(Vector<u8>& out, const CacheEntry& entry)

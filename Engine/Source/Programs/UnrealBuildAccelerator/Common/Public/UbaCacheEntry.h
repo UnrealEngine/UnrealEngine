@@ -8,6 +8,8 @@
 
 namespace uba
 {
+	class CompactCasKeyTable;
+	class StorageImpl;
 	template<typename Key, typename Value> struct HashMap2;
 
 	enum LogLinesType : u8
@@ -40,13 +42,13 @@ namespace uba
 		Vector<u8> sharedLogLines;
 		u32 idCounter = 0;
 		u32 primaryId = ~0u; // Id of entry that shared offsets was made from
-		bool hasInputsThatAreOutputs = false;
+		UnorderedSet<u32> inputsThatAreOutputs;
 
 		u64 GetSharedSize();
 		u64 GetEntrySize(CacheEntry& entry, u32 clientVersion, bool toDisk);
 		u64 GetTotalSize(u32 clientVersion, bool toDisk);
 		bool Write(BinaryWriter& writer, u32 clientVersion, bool toDisk);
-		bool Read(Logger& logger, BinaryReader& reader, u32 databaseVersion);
+		bool ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion, StorageImpl& storage, CompactCasKeyTable& table);
 		void BuildInputs(CacheEntry& entry, const Set<u32>& inputs);
 		void UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2);
 
@@ -60,6 +62,8 @@ namespace uba
 		void BuildRangesFromExcludedT(CacheEntry& entry, const Container& sortedExcludedInputs);
 
 		void ValidateEntry(Logger& logger, CacheEntry& entry, Vector<u8>& inputCasKeyOffsets);
+
+		void PopulateInputsThatAreOutputs(const Vector<u8>& inputData, StorageImpl& storage, CompactCasKeyTable& table);
 	};
 
 

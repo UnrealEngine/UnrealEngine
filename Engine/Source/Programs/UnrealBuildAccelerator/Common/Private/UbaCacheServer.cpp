@@ -27,7 +27,7 @@
 
 namespace uba
 {
-	static constexpr u32 CacheFileVersion = 7;
+	static constexpr u32 CacheFileVersion = 8;
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
@@ -342,15 +342,8 @@ namespace uba
 			auto insres = bucket.m_cacheEntryLookup.try_emplace(reader.ReadCasKey());
 			UBA_ASSERT(insres.second);
 			auto& cacheEntries = insres.first->second;
-			cacheEntries.Read(m_logger, reader, databaseVersion);
+			cacheEntries.ReadFromDisk(m_logger, reader, databaseVersion, m_storage, bucket.m_casKeyTable);
 			outStats.totalCacheEntryCount += cacheEntries.entries.size();
-
-			if (databaseVersion < 7)
-			{
-				cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, cacheEntries.sharedInputCasKeyOffsets);
-				for (auto& entry : cacheEntries.entries)
-					cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, entry.extraInputCasKeyOffsets);
-			}
 		}
 		return true;
 	}
@@ -662,12 +655,7 @@ namespace uba
 
 		struct CasFileInfo { CasFileInfo(u32 s = 0) : size(s) {} u32 size; Atomic<bool> isUsed; }; // These are compressed cas, should never be over 4gb
 
-		// Existing cas entries can be more than 2 million entries.. which uses a lot of memory
-		constexpr u64 existingCasMemoryReserveSize = 512*1024*1024;
 		MemoryBlock existingCasMemoryBlock;
-		if (!existingCasMemoryBlock.Init(existingCasMemoryReserveSize, nullptr, true))
-			existingCasMemoryBlock.Init(existingCasMemoryReserveSize);
-
 		HashMap<CasKey, CasFileInfo> existingCas;
 
 
@@ -683,6 +671,12 @@ namespace uba
 			SCOPED_WRITE_LOCK(m_storage.m_casLookupLock, lookupLock);
 			
 			totalCasCount = m_storage.m_casLookup.size();
+
+			// Existing cas entries can be more than 2 million entries.. which uses a lot of memory
+			u64 existingCasMemoryReserveSize = existingCas.GetMemoryNeeded(totalCasCount);
+			if (!existingCasMemoryBlock.Init(existingCasMemoryReserveSize, nullptr, true))
+				existingCasMemoryBlock.Init(existingCasMemoryReserveSize);
+
 			existingCas.Init(existingCasMemoryBlock, totalCasCount, TC("ExistingCas"));
 
 			for (auto i=m_storage.m_casLookup.begin(), e=m_storage.m_casLookup.end(); i!=e;)
@@ -826,7 +820,27 @@ namespace uba
 				{
 					CacheEntries& entries = li->second;
 
-					bool checkInputsForDeletes = foundDeletedCasKey && m_checkInputsForDeletedCas && entries.hasInputsThatAreOutputs;
+					bool checkInputsForDeletes = false;
+
+					// Check the inputsThatAreOutputs if any of those are deleted, if they are, then we need to checkInputsForDeletes
+					// This is an optimization since most build steps only have 1-2 inputs that are outputs
+					if (foundDeletedCasKey && m_checkInputsForDeletedCas && !entries.inputsThatAreOutputs.empty())
+					{
+						checkInputsForDeletes = *entries.inputsThatAreOutputs.begin() == ~0u;
+						if (!checkInputsForDeletes)
+						{
+							for (auto i=entries.inputsThatAreOutputs.begin(), e=entries.inputsThatAreOutputs.end(); i!=e;)
+							{
+								if (!deletedOffsets.IsSet(*i))
+								{
+									++i;
+									continue;
+								}
+								i = entries.inputsThatAreOutputs.erase(i);
+								checkInputsForDeletes = true;
+							}
+						}
+					}
 
 					// There is currently no idea keeping more than 256kb worth of entries per lookup key (because that is what fetch max returns).. so let's wipe out
 					// all the entries that overflow that number
@@ -851,19 +865,26 @@ namespace uba
 					{
 						auto& entry = *i;
 						bool deleteEntry = false;
+						u64 neededSize = 0;
 
-						u64 neededSize = entries.GetEntrySize(entry, CacheNetworkVersion, false);
-						if (neededSize > capacityLeft)
+						// Only need to check these things on first iteration.
+						if (deleteIteration == 0)
 						{
-							deleteEntry = true;
-							capacityLeft = 0;
-							++overflowedEntryCount;
-						}
+							// Check if this entry is outside capacity of network message
+							neededSize = entries.GetEntrySize(entry, CacheNetworkVersion, false);
+							if (neededSize > capacityLeft)
+							{
+								deleteEntry = true;
+								capacityLeft = 0;
+								++overflowedEntryCount;
+							}
 
-						if (!deleteEntry && entry.creationTime < lastUseTimeLimit && entry.lastUsedTime < lastUseTimeLimit)
-						{
-							deleteEntry = true;
-							++expiredEntryCount;
+							// Check if entry has expired
+							if (!deleteEntry && entry.creationTime < lastUseTimeLimit && entry.lastUsedTime < lastUseTimeLimit)
+							{
+								deleteEntry = true;
+								++expiredEntryCount;
+							}
 						}
 
 						// This is an attempt at removing entries that has inputs that depends on other entries outputs.
@@ -1013,15 +1034,15 @@ namespace uba
 		existingCasMemoryBlock.Deinit();
 
 		if (overflowedEntryCount)
-			m_logger.Detail(TC("  Found %llu overflowed cache entries"), overflowedEntryCount.load());
+			m_logger.Detail(TC("  Found %s overflowed cache entries"), CountToText(overflowedEntryCount.load()).str);
 		if (expiredEntryCount)
-			m_logger.Detail(TC("  Found %llu expired cache entries"), expiredEntryCount.load());
+			m_logger.Detail(TC("  Found %s expired cache entries"), CountToText(expiredEntryCount.load()).str);
 		if (missingOutputEntryCount)
-			m_logger.Detail(TC("  Found %llu cache entries with missing output cas"), missingOutputEntryCount.load());
+			m_logger.Detail(TC("  Found %s cache entries with missing output cas"), CountToText(missingOutputEntryCount.load()).str);
 		if (missingInputEntryCount)
-			m_logger.Detail(TC("  Found %llu cache entries with missing input cas"), missingInputEntryCount.load());
+			m_logger.Detail(TC("  Found %s cache entries with missing input cas"), CountToText(missingInputEntryCount.load()).str);
 
-		m_logger.Detail(TC("  Deleted %llu cas files and %llu cache entries over %u buckets (%s)"), deletedCasCount, deleteEntryCount.load(), u32(m_buckets.size()), TimeToText(GetTime() - deleteCacheEntriesStartTime).str);
+		m_logger.Detail(TC("  Deleted %s cas files and %s cache entries over %u buckets (%s)"), CountToText(deletedCasCount).str, CountToText(deleteEntryCount.load()).str, u32(m_buckets.size()), TimeToText(GetTime() - deleteCacheEntriesStartTime).str);
 
 		m_bucketIsOverflowing = false;
 
@@ -1209,7 +1230,7 @@ namespace uba
 		u64 oldestTime = oldest ? GetFileTimeAsTime(now - (m_creationTime + oldest)) : 0;
 		u64 longestUnused = oldestUsedTime ? GetFileTimeAsTime(now - (m_creationTime + oldestUsedTime)) : 0;
 		u64 duration = GetTime() - startTime;
-		m_logger.Info(TC("Maintenance done! (%s) CasFiles: %s (%s) Buckets: %llu Entries: %s Oldest: %s LongestUnused: %s MaintenanceMem: %s/%s"), TimeToText(duration).str, CountToText(totalCasCount - deletedCasCount).str, BytesToText(totalCasSize).str, m_buckets.size(), CountToText(totalEntryCount.load()).str, TimeToText(oldestTime, true).str, TimeToText(longestUnused, true).str, BytesToText(maxCommittedMemory).str, BytesToText(m_maintenanceReserveSize).str);
+		m_logger.Info(TC("Maintenance done! (%s) CasFiles: %s (%s) Buckets: %llu Entries: %s Oldest: %s LongestUnused: %s MaxMaintenanceMem: %s/%s"), TimeToText(duration).str, CountToText(totalCasCount - deletedCasCount).str, BytesToText(totalCasSize).str, m_buckets.size(), CountToText(totalEntryCount.load()).str, TimeToText(oldestTime, true).str, TimeToText(longestUnused, true).str, BytesToText(maxCommittedMemory).str, BytesToText(m_maintenanceReserveSize).str);
 		
 		m_longestMaintenance = Max(m_longestMaintenance, duration);
 
@@ -1614,8 +1635,8 @@ namespace uba
 		// We never have to check inputs against deleted cas files if they never existed
 		{
 			if (cacheEntries.entries.empty())
-				cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, cacheEntries.sharedInputCasKeyOffsets);
-			cacheEntries.hasInputsThatAreOutputs |= CheckIfInputsAreOutputs(bucket.m_casKeyTable, newEntry.extraInputCasKeyOffsets);
+				cacheEntries.PopulateInputsThatAreOutputs(cacheEntries.sharedInputCasKeyOffsets, m_storage, bucket.m_casKeyTable);
+			cacheEntries.PopulateInputsThatAreOutputs(newEntry.extraInputCasKeyOffsets, m_storage, bucket.m_casKeyTable);
 		}
 
 		// If cache server has all content we can put the new cache entry directly in the lookup.. otherwise we'll have to wait until client has uploaded content
@@ -1881,7 +1902,7 @@ namespace uba
 						for (auto& entry : entries.entries)
 							lastUsed = Max(lastUsed, entry.lastUsedTime);
 						totalEntryCount += entries.entries.size();
-						if (entries.hasInputsThatAreOutputs)
+						if (!entries.inputsThatAreOutputs.empty())
 							++totalCountHasOutputAsInput;
 					}
 					lock2.Leave();
@@ -1960,19 +1981,5 @@ namespace uba
 
 		DeleteFileW(tempFile.data);
 		return true;
-	}
-
-	bool CacheServer::CheckIfInputsAreOutputs(CompactCasKeyTable& table, const Vector<u8>& inputData)
-	{
-		bool inputsAreOutputs = false;
-		BinaryReader inputReader(inputData.data(), 0, inputData.size());
-		while (inputReader.GetLeft())
-		{
-			u32 casKeyOffset = u32(inputReader.Read7BitEncoded());
-			CasKey casKey;
-			table.GetKey(casKey, casKeyOffset);
-			inputsAreOutputs |= m_storage.HasBeenSeen(casKey);
-		}
-		return inputsAreOutputs;
 	}
 }

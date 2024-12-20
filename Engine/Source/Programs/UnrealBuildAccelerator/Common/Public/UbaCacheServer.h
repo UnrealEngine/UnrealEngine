@@ -37,7 +37,7 @@ namespace uba
 		// Set to zero to never expire
 		u64 expirationTimeSeconds = 2*24*60*60;
 
-		// The amount of reserved memory used per core when doing maintenance
+		// The amount of reserved memory used per bucket when doing maintenance
 		u64 maintenanceReserveSize = 128ull * 1024 * 1024;
 
 		// Max size of cas bucket. When within 2mb it will start decreasing expiry time by one hour
@@ -84,8 +84,6 @@ namespace uba
 		bool HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer);
-
-		bool CheckIfInputsAreOutputs(CompactCasKeyTable& table, const Vector<u8>& inputData);
 
 		MutableLogger m_logger;
 		NetworkServer& m_server;

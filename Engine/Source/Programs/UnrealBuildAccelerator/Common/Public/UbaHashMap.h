@@ -201,6 +201,13 @@ namespace uba
 			memcpy(&o, temp, sizeof(HashMap));
 		}
 
+		u64 GetMemoryNeeded(u64 reserveCount)
+		{
+			reserveCount = Max(reserveCount + 1, 4ull);
+			u64 lookupCount = RoundUpPow2(reserveCount);
+			return lookupCount*sizeof(u32) + reserveCount*sizeof(Entry) + reserveCount*sizeof(Value) + 256; // Add some padding for alignment between tables
+		}
+
 private:
 		void InternalInit(u64 reserveCount, u64 lookupCount, const tchar* hint)
 		{
