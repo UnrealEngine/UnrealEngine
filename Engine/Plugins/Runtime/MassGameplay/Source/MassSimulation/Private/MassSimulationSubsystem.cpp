@@ -150,13 +150,11 @@ void UMassSimulationSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void UMassSimulationSubsystem::RegisterDynamicProcessor(UMassProcessor& Processor)
 {
-	checkf(!IsDuringMassProcessing(), TEXT("Unable to add dynamic processors to Mass during processing."));
 	PhaseManager->RegisterDynamicProcessor(Processor);
 }
 
 void UMassSimulationSubsystem::UnregisterDynamicProcessor(UMassProcessor& Processor)
 {
-	checkf(!IsDuringMassProcessing(), TEXT("Unable to remove dynamic processors to Mass during processing."));
 	PhaseManager->UnregisterDynamicProcessor(Processor);
 }
 

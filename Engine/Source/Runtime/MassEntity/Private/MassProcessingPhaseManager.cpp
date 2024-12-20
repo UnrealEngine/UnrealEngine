@@ -294,6 +294,17 @@ void FMassProcessingPhaseManager::Deinitialize()
 	{
 		GraphBuildState.Reset();
 	}
+
+	// manually deque all the queues, since there's no guarantee that this
+	// FMassProcessingPhaseManager instance is getting destroyed right after this call
+	FDynamicProcessorOperation DummyElement;
+	for (TMpscQueue<FDynamicProcessorOperation>& Queue : PendingDynamicProcessors)
+	{	
+		while (Queue.Dequeue(DummyElement))
+		{
+			// empty on purpose
+		}
+	}
 }
 
 const FGraphEventRef& FMassProcessingPhaseManager::TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime
@@ -471,6 +482,12 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 	}
 
 	const int32 PhaseAsInt = int32(Phase.Phase);
+
+	if (PendingDynamicProcessors[PhaseAsInt].IsEmpty() == false)
+	{
+		HandlePendingDynamicProcessorOperations(PhaseAsInt);
+	}
+
 	if (Owner.IsValid()
 		&& ensure(Phase.Phase != EMassProcessingPhase::MAX)
 		&& (ProcessingGraphBuildStates[PhaseAsInt].bNewArchetypes || ProcessingGraphBuildStates[PhaseAsInt].bProcessorsNeedRebuild)
@@ -524,31 +541,71 @@ FString FMassProcessingPhaseManager::GetName() const
 
 void FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Processor)
 {
-	if (Processor.IsInitialized() == false)
+	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
+		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
+	{
+		PendingDynamicProcessors[int32(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Add);
+	}
+}
+
+void FMassProcessingPhaseManager::RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor)
+{
+	if (Processor->IsInitialized() == false)
 	{
 		check(EntityManager->GetOwner());
-		Processor.CallInitialize(EntityManager->GetOwner(), EntityManager.ToSharedRef());
+		Processor->CallInitialize(EntityManager->GetOwner(), EntityManager.ToSharedRef());
 	}
-	DynamicProcessors.Add(&Processor);
-	Processor.MarkAsDynamic();
-	ProcessingGraphBuildStates[uint32(Processor.GetProcessingPhase())].bProcessorsNeedRebuild = true;
+	DynamicProcessors.Add(Processor);
+	Processor->MarkAsDynamic();
 }
 
 void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Processor)
 {
-	int32 Index;
-	if (DynamicProcessors.Find(&Processor, Index))
+	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
+		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
 	{
-		DynamicProcessors.RemoveAt(Index);
-		ProcessingGraphBuildStates[uint32(Processor.GetProcessingPhase())].bProcessorsNeedRebuild = true;
+		PendingDynamicProcessors[int32(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Remove);
+	}
+}
+
+void FMassProcessingPhaseManager::UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor)
+{
+	int32 Index = INDEX_NONE;
+	if (DynamicProcessors.Find(Processor, Index))
+	{
+		DynamicProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		ProcessingGraphBuildStates[int32(Processor->GetProcessingPhase())].bProcessorsNeedRebuild = true;
 
 		// it's possible that the given dynamic processor is a part of processing graph at the moment
 		// we need to store the information about its removal and use it when rebuilding the graph next time around.
-		RemovedDynamicProcessors.Add(&Processor);
+		RemovedDynamicProcessors.Add(Processor);
 	}
 	else
 	{
-		checkf(false, TEXT("Unable to remove Processor '%s', as it was never added or already removed."), *Processor.GetName());
+		checkf(false, TEXT("Unable to remove Processor '%s', as it was never added or already removed."), *Processor->GetName());
+	}
+}
+
+void FMassProcessingPhaseManager::HandlePendingDynamicProcessorOperations(const int32 PhaseIndex)
+{
+	bool bWorkDone = false;
+	FDynamicProcessorOperation Operation;
+	while (PendingDynamicProcessors[PhaseIndex].Dequeue(Operation))
+	{
+		if (Operation.Get<1>() == EDynamicProcessorOperationType::Add)
+		{
+			RegisterDynamicProcessorInternal(Operation.Get<0>().Get());
+		}
+		else
+		{
+			UnregisterDynamicProcessorInternal(Operation.Get<0>().Get());
+		}
+		bWorkDone = true;
+	}
+
+	if (bWorkDone)
+	{
+		ProcessingGraphBuildStates[PhaseIndex].bProcessorsNeedRebuild = bWorkDone;
 	}
 }
 

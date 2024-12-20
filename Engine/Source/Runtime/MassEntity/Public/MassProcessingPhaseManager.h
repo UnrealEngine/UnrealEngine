@@ -8,6 +8,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "UObject/Object.h"
 #include "UObject/GCObject.h"
+#include "Containers/MpscQueue.h"
 #include "Engine/EngineBaseTypes.h"
 #include "MassProcessingTypes.h"
 #include "MassProcessor.h"
@@ -207,6 +208,10 @@ protected:
 	}
 	// End of FGCObject interface
 
+	void RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
+	void UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
+	void HandlePendingDynamicProcessorOperations(const int32 PhaseIndex);
+
 	/** Override this function if you want to modify how the phase tick functions get executed. */
 	virtual void EnableTickFunctions(const UWorld& World);
 
@@ -235,6 +240,14 @@ protected:
 	TArray<FMassProcessingPhaseConfig> ProcessingPhasesConfig;
 	TArray<TObjectPtr<UMassProcessor>> DynamicProcessors;
 	TArray<TWeakObjectPtr<UMassProcessor>> RemovedDynamicProcessors;
+	enum class EDynamicProcessorOperationType : uint8
+	{
+		Add,
+		Remove
+	};
+	/** using TStrongObjectPtr to not worry about GC while the processor instances are waiting in PendingDynamicProcessors */
+	using FDynamicProcessorOperation = TPair<TStrongObjectPtr<UMassProcessor>, EDynamicProcessorOperationType>;
+	TMpscQueue<FDynamicProcessorOperation> PendingDynamicProcessors[(uint8)EMassProcessingPhase::MAX];
 
 	TSharedPtr<FMassEntityManager> EntityManager;
 
