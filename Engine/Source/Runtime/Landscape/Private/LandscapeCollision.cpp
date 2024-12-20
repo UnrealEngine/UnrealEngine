@@ -410,10 +410,6 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 
 				TUniquePtr<Chaos::FPerShapeData> NewShape = Chaos::FShapeInstanceProxy::Make(ShapeArray.Num(), ChaosHeightFieldFromCooked);
 
-				FBodyCollisionData BodyCollisionData;
-				FBodyInstance::BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, GetCollisionEnabled(), false);
-				const FBodyCollisionFlags& CollisionFlags = BodyCollisionData.CollisionFlags;
-
 				// Setup filtering
 				FCollisionFilterData QueryFilterData, SimFilterData;
 				CreateShapeFilterData(static_cast<uint8>(GetCollisionObjectType()), FMaskFilter(0), GetOwner()->GetUniqueID(), GetCollisionResponseToChannels(),
@@ -426,14 +422,6 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 				NewShape->SetQueryData(QueryFilterData);
 				NewShape->SetSimData(SimFilterData);
 				NewShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
-
-				const bool bNewQueryShape = CollisionFlags.bEnableQueryCollision;
-				const bool bNewSimShape = CollisionFlags.bEnableSimCollisionSimple;
-				const bool bNewProbeShape = CollisionFlags.bEnableProbeCollision;
-
-				NewShape->SetIsProbe(bNewProbeShape);
-				NewShape->SetSimEnabled(bNewSimShape);
-				NewShape->SetQueryEnabled(bNewQueryShape);
 
 				Geoms.Emplace(MoveTemp(ChaosHeightFieldFromCooked));
 				ShapeArray.Emplace(MoveTemp(NewShape));
@@ -456,10 +444,6 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 					NewSimpleShape->SetQueryData(QueryFilterDataSimple);
 					NewSimpleShape->SetSimData(SimFilterDataSimple);
 					NewSimpleShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
-
-					NewSimpleShape->SetIsProbe(bNewProbeShape);
-					NewSimpleShape->SetSimEnabled(bNewSimShape);
-					NewSimpleShape->SetQueryEnabled(bNewQueryShape);
 
 					Geoms.Emplace(MoveTemp(ChaosSimpleHeightFieldFromCooked));
 					ShapeArray.Emplace(MoveTemp(NewSimpleShape));
@@ -486,10 +470,6 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 					NewEditorShape->SetQueryData(QueryFilterDataEd);
 					NewEditorShape->SetSimData(SimFilterDataEd);
 					NewEditorShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
-
-					NewEditorShape->SetIsProbe(bNewProbeShape);
-					NewEditorShape->SetSimEnabled(bNewSimShape);
-					NewEditorShape->SetQueryEnabled(bNewQueryShape);
 
 					Geoms.Emplace(MoveTemp(ChaosEditorHeightFieldFromCooked));
 					ShapeArray.Emplace(MoveTemp(NewEditorShape));
