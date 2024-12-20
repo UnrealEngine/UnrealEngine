@@ -21,8 +21,8 @@ struct MASSSMARTOBJECTS_API FMassBehaviorEntityContext
 {
 	FMassBehaviorEntityContext() = delete;
 
-	FMassBehaviorEntityContext(const FMassEntityView InEntityView, USmartObjectSubsystem& InSubsystem)
-		: EntityView(InEntityView)
+	FMassBehaviorEntityContext(FMassEntityView&& InEntityView, USmartObjectSubsystem& InSubsystem)
+		: EntityView(MoveTemp(InEntityView))
 		, SmartObjectSubsystem(InSubsystem)
 	{}
 

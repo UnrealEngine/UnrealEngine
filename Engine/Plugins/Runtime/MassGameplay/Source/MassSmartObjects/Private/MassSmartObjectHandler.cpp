@@ -49,8 +49,7 @@ namespace UE::Mass::SmartObject
 		UMassSignalSubsystem* SignalSubsystem = Payload.SignalSubsystem.Get();
 		if (SmartObjectSubsystem != nullptr && EntityManager != nullptr && SignalSubsystem != nullptr && EntityManager->IsEntityActive(Payload.Entity))
 		{
-			const FMassEntityView EntityView(*EntityManager, Payload.Entity);
-			const FMassBehaviorEntityContext Context(EntityView, *SmartObjectSubsystem);
+			const FMassBehaviorEntityContext Context(FMassEntityView(*EntityManager, Payload.Entity), *SmartObjectSubsystem);
 
 			StopInteraction(EntityManager->Defer(), Context, ClaimHandle, EMassSmartObjectInteractionStatus::Aborted);
 			if (EntityManager->IsProcessing() == false)
@@ -208,8 +207,7 @@ bool FMassSmartObjectHandler::StartUsingSmartObject(
 	User.InteractionHandle = ClaimHandle;
 
 	// Activate behavior
-	const FMassEntityView EntityView(ExecutionContext.GetEntityManagerChecked(), Entity);
-	const FMassBehaviorEntityContext Context(EntityView, SmartObjectSubsystem);
+	const FMassBehaviorEntityContext Context(FMassEntityView(ExecutionContext.GetEntityManagerChecked(), Entity), SmartObjectSubsystem);
 	BehaviorDefinition->Activate(ExecutionContext.Defer(), Context);
 
 	return true;
@@ -265,8 +263,7 @@ void FMassSmartObjectHandler::StopUsingSmartObject(const FMassEntityHandle Entit
 	}
 #endif
 
-	const FMassEntityView EntityView(ExecutionContext.GetEntityManagerChecked(), Entity);
-	const FMassBehaviorEntityContext Context(EntityView, SmartObjectSubsystem);
+	const FMassBehaviorEntityContext Context(FMassEntityView(ExecutionContext.GetEntityManagerChecked(), Entity), SmartObjectSubsystem);
 	UE::Mass::SmartObject::StopInteraction(ExecutionContext.Defer(), Context, User.InteractionHandle, NewStatus);
 }
 
@@ -290,8 +287,7 @@ void FMassSmartObjectHandler::ReleaseSmartObject(const FMassEntityHandle Entity,
 	}
 #endif
 
-	const FMassEntityView EntityView(ExecutionContext.GetEntityManagerChecked(), Entity);
-	const FMassBehaviorEntityContext Context(EntityView, SmartObjectSubsystem);
+	const FMassBehaviorEntityContext Context(FMassEntityView(ExecutionContext.GetEntityManagerChecked(), Entity), SmartObjectSubsystem);
 
 	SmartObjectSubsystem.UnregisterSlotInvalidationCallback(ClaimHandle);
 
