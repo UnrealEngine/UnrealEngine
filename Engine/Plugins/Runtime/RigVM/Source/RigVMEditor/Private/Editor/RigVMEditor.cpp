@@ -3644,9 +3644,12 @@ void FRigVMEditor::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDra
 			{
 				if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
 				{
-					if (URigVMLibraryNode* LibraryNode = ExplorerOp->GetBlueprint()->GetLocalFunctionLibrary()->FindFunction(*ExplorerOp->GetElement().Name))
+					if (URigVMFunctionLibrary* Library = ExplorerOp->GetBlueprint()->GetLocalFunctionLibrary())
 					{
-						Schema->RequestFunctionDropOnPanel(InGraph, LibraryNode->GetFunctionIdentifier(), InNodePosition, InScreenPosition);
+						if (URigVMLibraryNode* LibraryNode = Library->FindFunction(*ExplorerOp->GetElement().Name))
+						{
+							Schema->RequestFunctionDropOnPanel(InGraph, LibraryNode->GetFunctionIdentifier(), InNodePosition, InScreenPosition);
+						}
 					}
 				}
 			}
