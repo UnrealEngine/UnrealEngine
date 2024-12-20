@@ -195,6 +195,17 @@ void FDisplayClusterViewportConfigurationHelpers_Visibility::UpdateHideList_ICVF
 				{
 					ViewportIt->GetVisibilitySettingsImpl().AppendVisibilityComponentsList(EDisplayClusterViewport_VisibilityMode::Hide, OuterComponentsList);
 				}
+
+				if (const UDisplayClusterConfigurationData* ConfigData = ConfigurationRootActor->GetConfigData())
+				{
+					// Hide actors from specific viewports.
+					if (const UDisplayClusterConfigurationViewport* SourceViewport = ConfigData->GetViewport(ViewportIt->ClusterNodeId, ViewportIt->ViewportId))
+					{
+						TSet<FPrimitiveComponentId> ViewportSpecificComponentList;
+						UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(InConfiguration, SourceViewport->RenderSettings.HiddenContent, ViewportSpecificComponentList);
+						ViewportIt->GetVisibilitySettingsImpl().AppendVisibilityComponentsList(EDisplayClusterViewport_VisibilityMode::Hide, ViewportSpecificComponentList);
+					}
+				}
 			}
 		}
 	}

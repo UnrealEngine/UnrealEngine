@@ -9,6 +9,7 @@
 
 #include "DisplayClusterConfigurationStrings.h"
 #include "DisplayClusterConfigurationTypes_Base.h"
+#include "DisplayClusterConfigurationTypes_ICVFX.h"
 #include "DisplayClusterConfigurationTypes_Media.h"
 #include "DisplayClusterConfigurationTypes_PostRender.h"
 #include "DisplayClusterConfigurationTypes_Postprocess.h"
@@ -136,6 +137,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Configuration")
 	FDisplayClusterConfigurationViewport_Overscan Overscan;
 
+	/** Override actor visibility for this viewport. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Configuration")
+	FDisplayClusterConfigurationICVFX_VisibilityList HiddenContent;
+	
 	// Media settings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Media", ShowOnlyInnerProperties))
 	FDisplayClusterConfigurationMediaViewport Media;
