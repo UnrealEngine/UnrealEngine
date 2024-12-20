@@ -3,6 +3,7 @@
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/Flanger.h"
 #include "Internationalization/Text.h"
+#include "MetasoundAudioBuffer.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeRegistrationMacro.h"
