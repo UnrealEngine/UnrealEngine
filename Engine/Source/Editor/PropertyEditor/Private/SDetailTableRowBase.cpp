@@ -113,9 +113,7 @@ void SDetailTableRowBase::PopulateContextMenu(UToolMenu* ToolMenu)
 				 NSLOCTEXT("PropertyView", "ExpandAll", "Expand All"),
 				NSLOCTEXT("PropertyView", "ExpandAll_ToolTip", "Expands this item and all children"),
 				FSlateIcon(),
-				ExpandAllAction,
-				EUserInterfaceActionType::Button,
-				TEXT("DetailsContextMenu_ExpandAll"));
+				ExpandAllAction);
 		}
 	}
 }
