@@ -26,10 +26,7 @@ namespace Chaos
 		}
 		void FProcessMidPhaseTask::Process()
 		{
-			if (!BroadPhaseContext.Overlaps.IsEmpty())
-			{
-				SpatialAccelerationBroadPhase.ProcessMidPhases(Dt, BroadPhaseContext);
-			}
+			SpatialAccelerationBroadPhase.ProcessMidPhases(Dt, BroadPhaseContext);
 		}
 	}
 }

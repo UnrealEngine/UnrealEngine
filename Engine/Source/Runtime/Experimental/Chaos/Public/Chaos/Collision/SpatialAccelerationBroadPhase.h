@@ -461,8 +461,12 @@ namespace Chaos
 			check(NumContextTask <= NumActiveBroadphaseContexts);
 			for (int32 ContextIndex = 0; ContextIndex < NumContextTask; ContextIndex++)
 			{
-				const FGraphEventRef ProcessMidPhaseTask = TGraphTask<Private::FProcessMidPhaseTask>::CreateTask().ConstructAndDispatchWhenReady(*this, BroadphaseContexts[ContextIndex], Dt);
-				ProcessMidPhaseTasks.Add(ProcessMidPhaseTask);
+				// Accessing the overlaps array is safe here, all overlaps have been finished to be computed at this point
+				if (!BroadphaseContexts[ContextIndex].Overlaps.IsEmpty())
+				{
+					const FGraphEventRef ProcessMidPhaseTask = TGraphTask<Private::FProcessMidPhaseTask>::CreateTask().ConstructAndDispatchWhenReady(*this, BroadphaseContexts[ContextIndex], Dt);
+					ProcessMidPhaseTasks.Add(ProcessMidPhaseTask);
+				}
 			}
 			FTaskGraphInterface::Get().WaitUntilTasksComplete(ProcessMidPhaseTasks);
 		}
