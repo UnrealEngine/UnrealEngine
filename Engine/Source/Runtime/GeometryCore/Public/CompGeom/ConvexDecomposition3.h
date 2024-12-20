@@ -290,6 +290,11 @@ public:
 		// Whether to attempt to merge boundary edges before processing
 		bool bMergeEdges = true;
 
+		// If greater than zero, we can 'inflate' the input shape by this amount along any degenerate axes in cases where the hull failed to construct due to the input being coplanar/colinear
+		// Note: If passed to the FConvexDecomposition3 constructor, will also set the similar ThickenAfterHullFailure 
+		// member, which applies to generated parts of the decomposition.
+		double ThickenInputAfterHullFailure = 0.0;
+
 		// CustomPreprocess takes the mesh to process, and that mesh's bounding box, and updates the mesh in place
 		// Applied after discarding attributes and applying Merge Edges (if enabled)
 		// Can be used e.g. to simplify/repair/solidify the input
@@ -298,6 +303,7 @@ public:
 
 	FConvexDecomposition3(const FDynamicMesh3& SourceMesh, const FPreprocessMeshOptions& Options)
 	{
+		ThickenAfterHullFailure = Options.ThickenInputAfterHullFailure;
 		InitializeFromMesh(SourceMesh, Options);
 	}
 
@@ -664,7 +670,7 @@ public:
 		}
 
 		// Helper to create hull after InternalGeo is set
-		bool ComputeHull(bool bComputePlanes = true);
+		bool ComputeHull(bool bComputePlanes = true, double ThickenAfterHullFailureInLocalSpace = 0.0);
 
 		// Helper to compute volumes, centroid, bounds, etc after the convex part is initialized
 		void ComputeStats();

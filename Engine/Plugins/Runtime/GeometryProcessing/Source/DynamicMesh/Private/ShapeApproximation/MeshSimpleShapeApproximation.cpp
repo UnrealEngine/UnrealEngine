@@ -390,6 +390,16 @@ void FMeshSimpleShapeApproximation::Generate_ConvexHullDecompositions(FSimpleSha
 		const FDynamicMesh3& SourceMesh = *SourceMeshes[idx];
 		FConvexDecomposition3::FPreprocessMeshOptions PreprocessOptions;
 		PreprocessOptions.bMergeEdges = true;
+
+		// Hull thickening allows us to compute decompositions planar inputs
+		PreprocessOptions.ThickenInputAfterHullFailure = ConvexDecompositionMinPartThickness;
+		// If protecting negative space, we also clamp thickening to at most half of the tolerance value so that we keep within the tolerance distance of the input shape
+		if (bConvexDecompositionProtectNegativeSpace)
+		{
+			PreprocessOptions.ThickenInputAfterHullFailure = FMath::Min(PreprocessOptions.ThickenInputAfterHullFailure, NegativeSpaceTolerance * .5);
+		}
+		PreprocessOptions.ThickenInputAfterHullFailure = FMath::Max(PreprocessOptions.ThickenInputAfterHullFailure, FMathd::ZeroTolerance);
+
 		PreprocessOptions.CustomPreprocess = [this](FDynamicMesh3& ProcessMesh, const FAxisAlignedBox3d& Bounds) -> void
 		{
 			// for solid inputs, flip orientation if the initial volume is negative
@@ -436,7 +446,7 @@ void FMeshSimpleShapeApproximation::Generate_ConvexHullDecompositions(FSimpleSha
 			Decomposition.MaxConvexEdgePlanes = 4;
 			Decomposition.bSplitDisconnectedComponents = false;
 			Decomposition.ConvexEdgeAngleMoreSamplesThreshold = 180;
-			Decomposition.ThickenAfterHullFailure = FMath::Max(FMathd::ZeroTolerance, NegativeSpaceTolerance * .01);
+			Decomposition.ThickenAfterHullFailure = PreprocessOptions.ThickenInputAfterHullFailure;
 			
 			Decomposition.InitializeNegativeSpace(Settings);
 
