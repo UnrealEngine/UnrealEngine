@@ -986,7 +986,8 @@ static bool EndsWithDelimitedSuffix(FName EnumName, FName ValueName)
 static bool DenyMaxValue(FName Enum)
 {
 	static const FName AllowsMax[] = {
-		"ESlateBrushMirrorType" };
+		"ESlateBrushMirrorType", 
+		"EFortFeedbackAddressee" };
 	return !Algo::Find(AllowsMax, Enum);
 }
 
@@ -3649,31 +3650,37 @@ static bool IncludeClass(UClass* Class)
 	static const FName Exclusions[] = { "GameFeaturePluginStateMachine" };
 	static const FName SuperExclusions[] = { "LevelScriptActor" };
 
-	UStruct* Super = Class->GetInheritanceSuper();
-	return !Algo::Find(Exclusions, Class->GetFName()) && (!Super || !Algo::Find(SuperExclusions, Super->GetFName()));
-}
+	if (!ShouldBind(Class) || !!Algo::Find(Exclusions, Class->GetFName()))
+	{
+		return false;
+	}
 
-static bool Include(EObjectFlags Flags, UClass* Class)
-{	
-	static constexpr EObjectFlags SkipFlags = RF_InheritableComponentTemplate;
-	return !(SkipFlags & Flags) && ShouldBind(Class) && IncludeClass(Class);
+	for (UStruct* Super = Class->GetInheritanceSuper(); Super; Super = Super->GetInheritanceSuper())
+	{
+		if (!!Algo::Find(SuperExclusions, Super->GetFName()))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 static int32 Roundtrip()
 {
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Gathering all non-empty UObjects...");
+	static constexpr EObjectFlags SkipFlags = RF_ClassDefaultObject | RF_MirroredGarbage | RF_InheritableComponentTemplate;
 	TArray<FInstance> Instances;
-	for (TObjectIterator<UObject> It; It; ++It)
+	for (TObjectIterator<UObject> It(SkipFlags); It; ++It)
 	{
 		UObject* Object = *It;
-		if (Include(Object->GetFlags(), Object->GetClass()))
+		if (IncludeClass(Object->GetClass()))
 		{
 			Instances.Add({*It});
 		}
 	}
 
 	// Create CDOs if needed and then clones for PP and TPS tests
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Cloning all UObjects...");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Cloning {Num} UObjects...", Instances.Num());
 	for (FInstance& Instance : Instances)
 	{
 		Instance.Init();
@@ -3694,7 +3701,7 @@ static int32 Roundtrip()
 	}
 
 	// Save
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving all UObjects to PlainProps...");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps...");
 	FMemoryBatch Doc;
 	TCustomPropertyBindings<FMemoryPropertyBatch> FlatBindings(Doc.Properties, GUE.Customs);
 	TCustomPropertyBindings<FMemoryPropertyBatch> DeltaBindings(Doc.Properties, GUE.DeltaCustoms);
@@ -3708,7 +3715,7 @@ static int32 Roundtrip()
 	}
 
 	// Load
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading all UObjects from PlainProps...");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from PlainProps...");
 	FMemoryBatchLoader Batch(DeltaBindings.Overlay, MakeMemoryView(Doc.Data), Doc.RuntimeIds);
 	for (const FInstance& Instance : Instances)
 	{
@@ -3716,7 +3723,7 @@ static int32 Roundtrip()
 	}
 
 	// Diff original vs PlainProps
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing all instances...");
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects...");
 	FDiffContext FlatCtx	= { GUE.Types, GUE.Schemas, FlatBindings.Overlay };
 	FDiffContext DeltaCtx	= { GUE.Types, GUE.Schemas, DeltaBindings.Overlay };
 	FDiffPath Path;
@@ -3776,10 +3783,14 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 {
 	if (int32 LoadIdx = Params.Find("-load="); LoadIdx != INDEX_NONE)
 	{
+		// Some interesting assets:
+		// - /BRRoot/BRRoot.BRRoot
+		// - /Game/Maps/FrontEnd.Front
+
 		// todo: split and load Assets
 		const TCHAR* Assets = &Params[LoadIdx + 6];
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading {Assets}...", Assets);
-		FSoftObjectPath("/BRRoot/BRRoot.BRRoot").LoadAsync({});
+		FSoftObjectPath("/Game/Maps/FrontEnd.FrontEnd").LoadAsync({});
 	}
 	else // load all .umaps in asset registry
 	{
