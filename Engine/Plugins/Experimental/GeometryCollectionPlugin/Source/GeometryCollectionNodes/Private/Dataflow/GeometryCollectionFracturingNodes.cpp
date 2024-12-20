@@ -807,7 +807,6 @@ void FMeshCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 		Out->IsA(&TransformSelection) ||
 		Out->IsA(&NewGeometryTransformSelection))
 	{
-#if WITH_EDITORONLY_DATA
 		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
 		//
 		// If not connected select everything by default
@@ -844,8 +843,12 @@ void FMeshCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 		{
 			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
 
+			FDynamicMesh3 LocalMesh; // can be used for local storage of a converted static mesh
+			TArray<const FDynamicMesh3*> UseMeshes;
+
 			if (TObjectPtr<UStaticMesh> InCuttingMesh = GetValue(Context, &CuttingStaticMesh))
 			{
+#if WITH_EDITORONLY_DATA
 				if (FMeshDescription* MeshDescription = bUseHiRes ? InCuttingMesh->GetHiResMeshDescription() : InCuttingMesh->GetMeshDescription(LODLevel))
 				{
 					// If HiRes is empty then use LoRes
@@ -856,110 +859,122 @@ void FMeshCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 
 					if (MeshDescription->Vertices().Num() > 0)
 					{
-						TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
-						NewMesh->Reset();
+						FMeshDescriptionToDynamicMesh ConverterToDynamicMesh;
+						ConverterToDynamicMesh.Convert(MeshDescription, LocalMesh);
+						UseMeshes.Add(&LocalMesh);
+					}
 
-						UE::Geometry::FDynamicMesh3& DynCuttingMesh = NewMesh->GetMeshRef();
+				}
+#else
+				// TODO: for runtime usage, could try to fallback to the render mesh (if available on CPU)
+				ensureMsgf(false, TEXT("FMeshCutterDataflowNode's Static Mesh support is currently editor-only."));
+#endif
+			}
+
+			const TArray<TObjectPtr<UDynamicMesh>>& InDynamicMeshes = GetValue(Context, &CuttingDynamicMeshes);
+			for (TObjectPtr<UDynamicMesh> MeshObj : InDynamicMeshes)
+			{
+				if (MeshObj && MeshObj->GetMeshPtr())
+				{
+					UseMeshes.Add(MeshObj->GetMeshPtr());
+				}
+			}
+
+			if (UseMeshes.Num() > 0)
+			{
+				const int32 InRandomSeed = GetValue(Context, &RandomSeed);
+				const int32 InNumberToScatter = GetValue(Context, &NumberToScatter);
+				const int32 InGridX = GetValue(Context, &GridX);
+				const int32 InGridY = GetValue(Context, &GridY);
+				const int32 InGridZ = GetValue(Context, &GridZ);
+				const float InVariability = GetValue(Context, &Variability);
+				const float InMinScaleFactor = GetValue(Context, &MinScaleFactor);
+				const float InMaxScaleFactor = GetValue(Context, &MaxScaleFactor);
+				const float InRollRange = GetValue(Context, &RollRange);
+				const float InPitchRange = GetValue(Context, &PitchRange);
+				const float InYawRange = GetValue(Context, &YawRange);
+				const FTransform InTransform = GetValue(Context, &Transform);
+				const float InChanceToFracture = GetValue(Context, &ChanceToFracture);
+				const float InCollisionSampleSpacing = GetValue(Context, &CollisionSampleSpacing);
+
+				// Note: per-cut mesh selection is not currently a dataflow input
+				const EMeshCutterPerCutMeshSelection InPerCutMeshSelection = PerCutMeshSelection;
+
+				TArray<FTransform> MeshTransforms;
+
+				if (CutDistribution == EMeshCutterCutDistribution::SingleCut)
+				{
+					MeshTransforms.Add(InTransform);
+				}
+				else
+				{
+					FFractureEngineFracturing::GenerateMeshTransforms(MeshTransforms,
+						InBoundingBox,
+						InRandomSeed,
+						CutDistribution,
+						InNumberToScatter,
+						InGridX,
+						InGridY,
+						InGridZ,
+						InVariability,
+						InMinScaleFactor,
+						InMaxScaleFactor,
+						bRandomOrientation,
+						InRollRange,
+						InPitchRange,
+						InYawRange);
+				}
+
+				int32 ResultGeometryIndex = FFractureEngineFracturing::MeshArrayCutter(MeshTransforms,
+					InCollection,
+					InTransformSelection,
+					UseMeshes,
+					InPerCutMeshSelection,
+					InRandomSeed,
+					InChanceToFracture,
+					SplitIslands,
+					InCollisionSampleSpacing);
+
+				FDataflowTransformSelection NewSelection;
+				FDataflowTransformSelection OriginalSelection;
+
+				if (ResultGeometryIndex != INDEX_NONE)
+				{
+					if (InCollection.HasAttribute("TransformIndex", FGeometryCollection::GeometryGroup))
+					{
+						const TManagedArray<int32>& TransformIndices = InCollection.GetAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup);
+
+						NewSelection.Initialize(TransformIndices.Num(), false);
+						OriginalSelection.Initialize(TransformIndices.Num(), false);
+
+						// The newly fractured pieces are added to the end of the transform array (starting position is ResultGeometryIndex)
+						for (int32 Idx = ResultGeometryIndex; Idx < TransformIndices.Num(); ++Idx)
 						{
-							FMeshDescriptionToDynamicMesh ConverterToDynamicMesh;
-							ConverterToDynamicMesh.Convert(MeshDescription, DynCuttingMesh);
+							int32 BoneIdx = TransformIndices[Idx];
+							NewSelection.SetSelected(BoneIdx);
 						}
 
-						const int32 InRandomSeed = GetValue(Context, &RandomSeed);
-						const int32 InNumberToScatter = GetValue(Context, &NumberToScatter);
-						const int32 InGridX = GetValue(Context, &GridX);
-						const int32 InGridY = GetValue(Context, &GridY);
-						const int32 InGridZ = GetValue(Context, &GridZ);
-						const float InVariability = GetValue(Context, &Variability);
-						const float InMinScaleFactor = GetValue(Context, &MinScaleFactor);
-						const float InMaxScaleFactor = GetValue(Context, &MaxScaleFactor);
-						const float InRollRange = GetValue(Context, &RollRange);
-						const float InPitchRange = GetValue(Context, &PitchRange);
-						const float InYawRange = GetValue(Context, &YawRange);
-						const FTransform InTransform = GetValue(Context, &Transform);
-						const float InChanceToFracture = GetValue(Context, &ChanceToFracture);
-						const float InCollisionSampleSpacing = GetValue(Context, &CollisionSampleSpacing);
-
-						TArray<FTransform> MeshTransforms;
-
-						if (CutDistribution == EMeshCutterCutDistribution::SingleCut)
+						for (int32 Idx = 0; Idx < InTransformSelection.Num(); ++Idx)
 						{
-							MeshTransforms.Add(InTransform);
-						}
-						else
-						{
-							FFractureEngineFracturing::GenerateMeshTransforms(MeshTransforms,
-								InBoundingBox,
-								InRandomSeed,
-								CutDistribution,
-								InNumberToScatter,
-								InGridX,
-								InGridY,
-								InGridZ,
-								InVariability,
-								InMinScaleFactor,
-								InMaxScaleFactor,
-								bRandomOrientation,
-								InRollRange,
-								InPitchRange,
-								InYawRange);
-						}
-
-						int32 ResultGeometryIndex = FFractureEngineFracturing::MeshCutter(MeshTransforms,
-							InCollection,
-							InTransformSelection,
-							DynCuttingMesh,
-							InTransform,
-							InRandomSeed,
-							InChanceToFracture,
-							SplitIslands,
-							InCollisionSampleSpacing);
-
-						FDataflowTransformSelection NewSelection;
-						FDataflowTransformSelection OriginalSelection;
-
-						if (ResultGeometryIndex != INDEX_NONE)
-						{
-							if (InCollection.HasAttribute("TransformIndex", FGeometryCollection::GeometryGroup))
+							if (InTransformSelection.IsSelected(Idx))
 							{
-								const TManagedArray<int32>& TransformIndices = InCollection.GetAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup);
-
-								NewSelection.Initialize(TransformIndices.Num(), false);
-								OriginalSelection.Initialize(TransformIndices.Num(), false);
-
-								// The newly fractured pieces are added to the end of the transform array (starting position is ResultGeometryIndex)
-								for (int32 Idx = ResultGeometryIndex; Idx < TransformIndices.Num(); ++Idx)
-								{
-									int32 BoneIdx = TransformIndices[Idx];
-									NewSelection.SetSelected(BoneIdx);
-								}
-
-								for (int32 Idx = 0; Idx < InTransformSelection.Num(); ++Idx)
-								{
-									if (InTransformSelection.IsSelected(Idx))
-									{
-										OriginalSelection.SetSelected(Idx);
-									}
-								}
+								OriginalSelection.SetSelected(Idx);
 							}
 						}
-
-						SetValue(Context, MoveTemp(InCollection), &Collection);
-						SetValue(Context, OriginalSelection, &TransformSelection);
-						SetValue(Context, NewSelection, &NewGeometryTransformSelection);
-
-						return;
 					}
 				}
+
+				SetValue(Context, MoveTemp(InCollection), &Collection);
+				SetValue(Context, OriginalSelection, &TransformSelection);
+				SetValue(Context, NewSelection, &NewGeometryTransformSelection);
+
+				return;
 			}
 		}
 
 		SafeForwardInput(Context, &Collection, &Collection);
 		SetValue(Context, InTransformSelection, &TransformSelection);
 		SetValue(Context, FDataflowTransformSelection(), &NewGeometryTransformSelection);
-#else
-		ensureMsgf(false, TEXT("FMeshCutterDataflowNode is an editor only node."));
-#endif
 	}
 }
 

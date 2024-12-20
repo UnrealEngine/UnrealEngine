@@ -34,6 +34,17 @@ enum class EMeshCutterCutDistribution : uint8
 	Grid UMETA(DisplayName = "Grid"),
 };
 
+UENUM(BlueprintType)
+enum class EMeshCutterPerCutMeshSelection : uint8
+{
+	// Use all cut meshes for every cut
+	All,
+	// Choose which cut mesh to use from the mesh array randomly, per cut
+	Random,
+	// Choose which cut mesh to use from the mesh array sequentially, starting with the first mesh and cycling through, per cut
+	Sequential,
+};
+
 struct FUniformFractureSettings
 {
 	FTransform Transform;
@@ -191,9 +202,18 @@ public:
 
 	static int32 MeshCutter(TArray<FTransform>& MeshTransforms,
 		FManagedArrayCollection& InOutCollection,
-		FDataflowTransformSelection InTransformSelection,
+		const FDataflowTransformSelection& InTransformSelection,
 		const UE::Geometry::FDynamicMesh3& InDynCuttingMesh,
-		const FTransform& InTransform,
+		const int32 InRandomSeed,
+		const float InChanceToFracture,
+		const bool InSplitIslands,
+		const float InCollisionSampleSpacing);
+
+	static int32 MeshArrayCutter(TArray<FTransform>& MeshTransforms,
+		FManagedArrayCollection& InOutCollection,
+		const FDataflowTransformSelection& InTransformSelection,
+		TArrayView<const UE::Geometry::FDynamicMesh3*> InDynCuttingMeshes,
+		const EMeshCutterPerCutMeshSelection PerCutMeshSelection,
 		const int32 InRandomSeed,
 		const float InChanceToFracture,
 		const bool InSplitIslands,

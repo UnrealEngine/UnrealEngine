@@ -1004,11 +1004,11 @@ void FFractureEngineFracturing::GenerateMeshTransforms(TArray<FTransform>& MeshT
 	}
 }
 
-int32 FFractureEngineFracturing::MeshCutter(TArray<FTransform>& MeshTransforms,
+int32 FFractureEngineFracturing::MeshArrayCutter(TArray<FTransform>& MeshTransforms,
 	FManagedArrayCollection& InOutCollection,
-	FDataflowTransformSelection InTransformSelection,
-	const UE::Geometry::FDynamicMesh3& InDynCuttingMesh,
-	const FTransform& InTransform,
+	const FDataflowTransformSelection& InTransformSelectionConst,
+	TArrayView<const UE::Geometry::FDynamicMesh3*> InDynCuttingMeshes,
+	const EMeshCutterPerCutMeshSelection PerCutMeshSelection,
 	const int32 InRandomSeed,
 	const float InChanceToFracture,
 	const bool InSplitIslands,
@@ -1030,33 +1030,60 @@ int32 FFractureEngineFracturing::MeshCutter(TArray<FTransform>& MeshTransforms,
 
 		const int32 OriginalNumTransforms = InOutCollection.NumElements(FGeometryCollection::TransformGroup);
 
+		FRandomStream RandStream(InRandomSeed);
+
+		FDataflowTransformSelection InTransformSelection = InTransformSelectionConst;
 		RandomReduceSelection(InTransformSelection, InRandomSeed, InChanceToFracture);
 		UE::Private::FractureHelpers::ConvertToLeafSelection(*GeomCollection, InTransformSelection);
 		TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
 
+		int32 SequentialMeshIndex = 0;
 		for (const FTransform& ScatterTransform : MeshTransforms)
 		{
-			constexpr bool bSetDefaultInternalMaterialsFromCollection = true;
-			int32 Index = CutWithMesh(InDynCuttingMesh, ScatterTransform, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, InCollisionSampleSpacing, FTransform::Identity, bSetDefaultInternalMaterialsFromCollection, nullptr, InSplitIslands);
+			auto ApplyCut = 
+				[&ScatterTransform, &InternalSurfaceMaterials, &GeomCollection, &TransformSelectionArr, InCollisionSampleSpacing, InSplitIslands, &ResultGeometryIndex]
+				(const UE::Geometry::FDynamicMesh3& CuttingMesh)
+			{
+				constexpr bool bSetDefaultInternalMaterialsFromCollection = true;
+				int32 Index = CutWithMesh(CuttingMesh, ScatterTransform, InternalSurfaceMaterials, *GeomCollection, TransformSelectionArr, InCollisionSampleSpacing, FTransform::Identity, bSetDefaultInternalMaterialsFromCollection, nullptr, InSplitIslands);
 
-			int32 NewLen = Algo::RemoveIf(TransformSelectionArr, [&](int32 Bone)
+				int32 NewLen = Algo::RemoveIf(TransformSelectionArr, [&GeomCollection](int32 Bone)
 				{
 					return !GeomCollection->IsVisible(Bone); // remove already-fractured pieces from the to-cut list
 				});
-			TransformSelectionArr.SetNum(NewLen);
+				TransformSelectionArr.SetNum(NewLen);
 
-			if (ResultGeometryIndex == -1)
-			{
-				ResultGeometryIndex = Index;
-			}
-			if (Index > -1)
-			{
-				const int32 TransformIdx = GeomCollection->TransformIndex[Index];
-				// after a successful cut, also consider any new bones added by the cut
-				for (int32 NewBoneIdx = TransformIdx; NewBoneIdx < GeomCollection->NumElements(FGeometryCollection::TransformGroup); NewBoneIdx++)
+				if (ResultGeometryIndex == -1)
 				{
-					TransformSelectionArr.Add(NewBoneIdx);
+					ResultGeometryIndex = Index;
 				}
+				if (Index > -1)
+				{
+					const int32 TransformIdx = GeomCollection->TransformIndex[Index];
+					// after a successful cut, also consider any new bones added by the cut
+					for (int32 NewBoneIdx = TransformIdx; NewBoneIdx < GeomCollection->NumElements(FGeometryCollection::TransformGroup); NewBoneIdx++)
+					{
+						TransformSelectionArr.Add(NewBoneIdx);
+					}
+				}
+			};
+			switch (PerCutMeshSelection)
+			{
+			case EMeshCutterPerCutMeshSelection::All:
+				for (const UE::Geometry::FDynamicMesh3* Mesh : InDynCuttingMeshes)
+				{
+					ApplyCut(*Mesh);
+				}
+				break;
+			case EMeshCutterPerCutMeshSelection::Random:
+				ApplyCut(*InDynCuttingMeshes[RandStream.RandHelper(InDynCuttingMeshes.Num())]);
+				break;
+			case EMeshCutterPerCutMeshSelection::Sequential:
+				ApplyCut(*InDynCuttingMeshes[SequentialMeshIndex]);
+				SequentialMeshIndex = (SequentialMeshIndex + 1) % InDynCuttingMeshes.Num();
+				break;
+			default:
+				checkNoEntry();
 			}
 		}
 
@@ -1093,6 +1120,21 @@ int32 FFractureEngineFracturing::MeshCutter(TArray<FTransform>& MeshTransforms,
 	}
 
 	return INDEX_NONE;
+}
+
+int32 FFractureEngineFracturing::MeshCutter(TArray<FTransform>& MeshTransforms,
+	FManagedArrayCollection& InOutCollection,
+	const FDataflowTransformSelection& InTransformSelection,
+	const UE::Geometry::FDynamicMesh3& InDynCuttingMesh,
+	const int32 InRandomSeed,
+	const float InChanceToFracture,
+	const bool InSplitIslands,
+	const float InCollisionSampleSpacing)
+{
+	const UE::Geometry::FDynamicMesh3* LocalCutterPtr = &InDynCuttingMesh;
+	return MeshArrayCutter(MeshTransforms, InOutCollection, InTransformSelection, 
+		TArrayView<const UE::Geometry::FDynamicMesh3*>(&LocalCutterPtr, 1), EMeshCutterPerCutMeshSelection::All,
+		InRandomSeed, InChanceToFracture, InSplitIslands, InCollisionSampleSpacing);
 }
 
 namespace UE::Dataflow::Private

@@ -18,6 +18,7 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 
 class FGeometryCollection;
 class UStaticMesh;
+class UDynamicMesh;
 
 USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.5"))
 struct FUniformScatterPointsDataflowNode : public FDataflowNode
@@ -1034,7 +1035,7 @@ public:
 /**
  * 
  * Editor Fracture Mode / Fracture / Mesh tool
- * Fracture using the shape of a chosen static mesh
+ * Fracture using the shape of a chosen static mesh and/or array of dynamic meshes
  * 
  */
 USTRUCT(meta = (DataflowGeometryCollection))
@@ -1060,21 +1061,29 @@ public:
 	UPROPERTY(meta = (DataflowInput, DisplayName = "Transform"))
 	FTransform Transform = FTransform::Identity;
 
-	/** Mesh to cut with */
+	/** Dynamic Meshes to cut with */
+	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (DataflowInput, DataflowIntrinsic))
+	TArray<TObjectPtr<UDynamicMesh>> CuttingDynamicMeshes;
+
+	/** Static Mesh to cut with */
 	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DataflowInput, DataflowIntrinsic))
 	TObjectPtr<UStaticMesh> CuttingStaticMesh;
 
-	/** Output the HiRes representation, if set to true and HiRes doesn't exist it will output empty mesh */
+	/** If using a Static Mesh to cut, attempt to use the Nanite HiRes source mesh, if available and non-empty. */
 	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DisplayName = "Use HiRes"));
 	bool bUseHiRes = false;
 
-	/** Specifies the LOD level to use */
+	/** If using a Static Mesh to cut, and not using the Nanite HiRes source mesh, use this LOD level's mesh */
 	UPROPERTY(EditAnywhere, Category = "StaticMesh", meta = (DisplayName = "LOD Level"));
 	int32 LODLevel = 0;
 
 	/** How to arrange the mesh cuts in space */
 	UPROPERTY(EditAnywhere, Category = Distribution)
 	EMeshCutterCutDistribution CutDistribution = EMeshCutterCutDistribution::SingleCut;
+
+	/** When there are multiple cutting meshes, how to choose the cut mesh to apply at each location */
+	UPROPERTY(EditAnywhere, Category = Distribution)
+	EMeshCutterPerCutMeshSelection PerCutMeshSelection = EMeshCutterPerCutMeshSelection::All;
 
 	/** Number of meshes to random scatter */
 	UPROPERTY(EditAnywhere, Category = Distribution, meta = (DataflowInput, ClampMin = "1", UIMax = "5000", EditCondition = "CutDistribution == EMeshCutterCutDistribution::UniformRandom", EditConditionHides))
@@ -1160,6 +1169,7 @@ public:
 		RegisterInputConnection(&TransformSelection);
 		RegisterInputConnection(&Transform) .SetCanHidePin(true).SetPinIsHidden(true);
 		RegisterInputConnection(&CuttingStaticMesh) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&CuttingDynamicMeshes) .SetCanHidePin(true).SetPinIsHidden(true);
 		RegisterInputConnection(&NumberToScatter) .SetCanHidePin(true).SetPinIsHidden(true);
 		RegisterInputConnection(&GridX) .SetCanHidePin(true).SetPinIsHidden(true);
 		RegisterInputConnection(&GridY) .SetCanHidePin(true).SetPinIsHidden(true);
