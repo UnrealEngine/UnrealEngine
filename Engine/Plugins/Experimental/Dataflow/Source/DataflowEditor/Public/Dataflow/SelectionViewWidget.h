@@ -142,6 +142,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRefreshLockedChanged, const bool);
 	FOnRefreshLockedChanged& GetOnRefreshLockedChangedDelegate() { return OnRefreshLockedChangedDelegate; }
 
+	const FSlateBrush* GetPinButtonImage() const;
+	const FSlateBrush* GetLockButtonImage() const;
+
 private:
 	TSharedPtr<STextBlock> NodeNameTextBlock;
 	TSharedPtr<SComboBox<FName>> NodeOutputsComboBox;

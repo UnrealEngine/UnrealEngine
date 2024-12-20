@@ -2,235 +2,20 @@
 
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 #include "Widgets/Input/SButton.h"
-#include "Styling/StarshipCoreStyle.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Dataflow/DataflowSettings.h"
+#include "GeometryCollection/GeometryCollection.h"
+#include "Dataflow/DataflowCollectionSpreadSheetHelpers.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SCheckBox.h"
 
+#define LOCTEXT_NAMESPACE "CollectionSpreadSheet"
 
 const FName FCollectionSpreadSheetHeader::IndexColumnName = FName("Index");
-
-namespace CollectionSpreadSheetHelpers
-{
-	template<typename T>
-	FString AttributeValueToString(const T& Value)
-	{
-		return Value.ToString();
-	}
-
-	FString AttributeValueToString(float Value)
-	{
-		return FString::SanitizeFloat(Value, 2);
-	}
-
-	FString AttributeValueToString(int32 Value)
-	{
-		return FString::FromInt(Value);
-	}
-
-	FString AttributeValueToString(FString Value)
-	{
-		return Value;
-	}
-
-	FString AttributeValueToString(FLinearColor Value)
-	{
-		return FString::Printf(TEXT("(R=%.2f G=%.2f B=%.2f A=%.2f)"), Value.R, Value.G, Value.B, Value.A);
-	}
-
-	FString AttributeValueToString(FVector Value)
-	{
-		return FString::Printf(TEXT("(X=%.2f Y=%.2f Z=%.2f)"), Value.X, Value.Y, Value.Z);
-	}
-
-	FString AttributeValueToString(bool Value)
-	{
-		return Value ? FString("true") : FString("false");
-	}
-
-	FString AttributeValueToString(const FConstBitReference& Value)
-	{
-		return Value ? FString("true") : FString("false");
-	}
-
-	FString AttributeValueToString(TSet<int32> Value)
-	{
-		TArray<int32> Array = Value.Array();
-		FString Out;
-
-		for (int32 Idx = 0; Idx < Array.Num(); ++Idx)
-		{
-			Out += AttributeValueToString(Array[Idx]);
-
-			if (Idx != Array.Num() - 1)
-			{
-				Out += " ";
-			}
-		}
-
-		return Out;
-	}
-
-	template<typename T>
-	FString AttributeValueToString(const TArray<T>& Array)
-	{
-		FString Out;
-
-		for (int32 Idx = 0; Idx < Array.Num(); ++Idx)
-		{
-			Out += AttributeValueToString(Array[Idx]);
-
-			if (Idx != Array.Num() - 1)
-			{
-				Out += "; ";
-			}
-		}
-
-		return Out;
-	}
-
-	FString AttributeValueToString(FTransform3f Value)
-	{
-		const FVector3f Translation = Value.GetTranslation();
-		const FVector3f Rotation = Value.GetRotation().Euler();
-		const FVector3f Scale = Value.GetScale3D();
-
-		return FString::Printf(TEXT("T:(%s) R:(%s) S:(%s)"), *Translation.ToString(), *Rotation.ToString(), *Scale.ToString());
-	}
-
-	FString AttributeValueToString(FTransform Value)
-	{
-		const FVector Translation = Value.GetTranslation();
-		const FVector Rotation = Value.GetRotation().Euler();
-		const FVector Scale = Value.GetScale3D();
-
-		return FString::Printf(TEXT("T:(%s) R:(%s) S:(%s)"), *Translation.ToString(), *Rotation.ToString(), *Scale.ToString());
-	}
-
-	FString AttributeValueToString(FBox Value)
-	{
-		return FString::Printf(TEXT("Min:(%s) Max:(%s)"), *Value.Min.ToString(), *Value.Max.ToString());
-	}
-
-	FString AttributeValueToString(FIntVector Value)
-	{
-		return FString::Printf(TEXT("%d %d %d"), Value.X, Value.Y, Value.Z);
-	}
-
-	FString AttributeValueToString(FIntVector4 Value)
-	{
-		return FString::Printf(TEXT("%d %d %d %d"), Value[0], Value[1], Value[2], Value[3]);
-	}
-
-	FString AttributeValueToString(FGuid Value)
-	{
-		return Value.ToString();
-	}
-
-	template<typename T>
-	FString AttributeValueToString(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InGroupName, int32 InIdxColumn)
-	{
-		const TManagedArray<T>* const Array = InCollection.FindAttributeTyped<T>(InAttributeName, InGroupName);
-		if (Array == nullptr)
-		{
-			return FString("<Unknown Attribute>");
-		}
-
-		if (InIdxColumn < 0 || Array->Num() <= InIdxColumn)
-		{
-			return FString("<Index out of bounds>");
-		}
-
-		return AttributeValueToString((*Array)[InIdxColumn]);
-	}
-
-	FString AttributeValueToString(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InGroupName, int32 InIdxColumn)
-	{
-		const FManagedArrayCollection::EArrayType ArrayType = InCollection.GetAttributeType(InAttributeName, InGroupName);
-
-		FString ValueAsString;
-
-		switch (ArrayType)
-		{
-		case FManagedArrayCollection::EArrayType::FFloatType:
-			ValueAsString = AttributeValueToString<float>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FInt32Type:
-			ValueAsString = AttributeValueToString<int32>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FBoolType:
-			ValueAsString = AttributeValueToString<bool>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FStringType:
-			ValueAsString = AttributeValueToString<FString>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FLinearColorType:
-			ValueAsString = AttributeValueToString<FLinearColor>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FVectorType:
-			ValueAsString = AttributeValueToString<FVector3f>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FVector2DType:
-			ValueAsString = AttributeValueToString<FVector2f>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FVector3dType:
-			ValueAsString = AttributeValueToString<FVector2f>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FIntVectorType:
-			ValueAsString = AttributeValueToString<FIntVector>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FTransformType:
-			ValueAsString = AttributeValueToString<FTransform>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FVector2DArrayType:
-			ValueAsString = AttributeValueToString<TArray<FVector2f>>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FIntArrayType:
-			ValueAsString = AttributeValueToString<TSet<int32>>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FInt32ArrayType:
-			ValueAsString = AttributeValueToString<TArray<int32>>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FFloatArrayType:
-			ValueAsString = AttributeValueToString<TArray<float>>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FBoxType:
-			ValueAsString = AttributeValueToString<FBox>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FTransform3fType:
-			ValueAsString = AttributeValueToString<FTransform3f>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FIntVector4Type:
-			ValueAsString = AttributeValueToString<FIntVector4>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		case FManagedArrayCollection::EArrayType::FGuidType:
-			ValueAsString = AttributeValueToString<FGuid>(InCollection, InAttributeName, InGroupName, InIdxColumn);
-			break;
-
-		default:
-			//ensure(false);
-			ValueAsString = "<Unknown Data Type>";
-		}
-
-		return ValueAsString;
-	}
-}
-
 
 void SCollectionSpreadSheetRow::Construct(const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, const TSharedPtr<const FCollectionSpreadSheetHeader>& InHeader, const TSharedPtr<const FCollectionSpreadSheetItem>& InItem)
 {
@@ -239,8 +24,8 @@ void SCollectionSpreadSheetRow::Construct(const FArguments& InArgs, TSharedRef<S
 
 	SMultiColumnTableRow<TSharedPtr<const FCollectionSpreadSheetItem>>::Construct(
 		FSuperRowType::FArguments()
-		.Style(&FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow")),
-		OwnerTableView);
+		.Style(&FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
+		, OwnerTableView);
 }
 
 
@@ -273,10 +58,6 @@ void SCollectionSpreadSheet::Construct(const FArguments& InArgs)
 {
 	SelectedOutput = InArgs._SelectedOutput;
 
-	SpreadSheetVerticalScrollBar = SNew(SScrollBar)
-		.Orientation(Orient_Vertical)
-		.Thickness(FVector2D(12.0f, 12.0f));
-
 	HeaderRowWidget = SNew(SHeaderRow)
 		.Visibility(EVisibility::Visible);
 
@@ -296,32 +77,14 @@ void SCollectionSpreadSheet::Construct(const FArguments& InArgs)
 			+ SOverlay::Slot()
 			[
 				SAssignNew(ListView, SListView<TSharedPtr<const FCollectionSpreadSheetItem>>)
-//				SAssignNew(ListView, STreeView<TSharedPtr<const FCollectionSpreadSheetItem>>)
 				.SelectionMode(ESelectionMode::Multi)
 				.ListItemsSource(&ListItems)
-//				.TreeItemsSource(&ListItems)
 				.OnGenerateRow(this, &SCollectionSpreadSheet::GenerateRow)
 				.HeaderRow(HeaderRowWidget)
-				.ExternalScrollbar(SpreadSheetVerticalScrollBar)
+				.ExternalScrollbar(InArgs._ExternalVerticalScrollBar)
 			]
 		]
 	];
-
-	AttrTypeWidthMap.Add("Transform", 600);
-	AttrTypeWidthMap.Add("Transform3f", 600);
-	AttrTypeWidthMap.Add("String", 200);
-	AttrTypeWidthMap.Add("LinearColor", 250);
-	AttrTypeWidthMap.Add("int32", 100);
-	AttrTypeWidthMap.Add("IntArray", 200);
-	AttrTypeWidthMap.Add("Vector", 300);
-	AttrTypeWidthMap.Add("Vector2D", 160);
-	AttrTypeWidthMap.Add("Float", 150);
-	AttrTypeWidthMap.Add("IntVector", 150);
-	AttrTypeWidthMap.Add("Bool", 75);
-	AttrTypeWidthMap.Add("Box", 550);
-	AttrTypeWidthMap.Add("MeshSection", 0);
-	AttrTypeWidthMap.Add("UInt8", 0);
-	AttrTypeWidthMap.Add("Guid", 350);
 }
 
 
@@ -339,6 +102,10 @@ const FName& SCollectionSpreadSheet::GetSelectedOutput() const
 	return SelectedOutput;
 }
 
+const FString SCollectionSpreadSheet::GetSelectedOutputStr() const
+{
+	return SelectedOutput.ToString();
+}
 
 void SCollectionSpreadSheet::SetSelectedGroup(const FName& InSelectedGroup)
 {
@@ -352,20 +119,6 @@ void SCollectionSpreadSheet::SetSelectedGroup(const FName& InSelectedGroup)
 const FName& SCollectionSpreadSheet::GetSelectedGroup() const
 {
 	return SelectedGroup;
-}
-
-namespace {
-	inline FName GetArrayTypeString(FManagedArrayCollection::EArrayType ArrayType)
-	{
-		switch (ArrayType)
-		{
-#define MANAGED_ARRAY_TYPE(a,A)	case EManagedArrayType::F##A##Type:\
-			return FName(#A);
-#include "GeometryCollection/ManagedArrayTypeValues.inl"
-#undef MANAGED_ARRAY_TYPE
-		}
-		return FName();
-	}
 }
 
 void SCollectionSpreadSheet::RegenerateHeader()
@@ -383,7 +136,7 @@ void SCollectionSpreadSheet::RegenerateHeader()
 		for (FName Attr : CollectionInfoMap[SelectedOutput.ToString()].Collection.AttributeNames(SelectedGroup))
 		{
 			Header->ColumnNames.Add(Attr);
-			AttrTypes.Add(GetArrayTypeString(CollectionInfoMap[SelectedOutput.ToString()].Collection.GetAttributeType(Attr, SelectedGroup)).ToString());
+			AttrTypes.Add(UE::Dataflow::CollectionSpreadSheetHelpers::GetArrayTypeString(CollectionInfoMap[SelectedOutput.ToString()].Collection.GetAttributeType(Attr, SelectedGroup)).ToString());
 		}
 
 	}
@@ -416,9 +169,9 @@ void SCollectionSpreadSheet::RegenerateHeader()
 		{
 			int32 ColumnNameStrLen = ColumnNameStr.Len() * 9;
 			int32 AttrTypeWidth = 100;
-			if (AttrTypeWidthMap.Contains(AttrTypeStr))
+			if (UE::Dataflow::CollectionSpreadSheetHelpers::AttrTypeWidthMap.Contains(AttrTypeStr))
 			{
-				AttrTypeWidth = AttrTypeWidthMap[AttrTypeStr];
+				AttrTypeWidth = UE::Dataflow::CollectionSpreadSheetHelpers::AttrTypeWidthMap[AttrTypeStr];
 			}
 			ColumnWidth = ColumnNameStrLen > AttrTypeWidth ? ColumnNameStrLen : AttrTypeWidth;
 		}
@@ -435,7 +188,6 @@ void SCollectionSpreadSheet::RegenerateHeader()
 		);
 	}
 }
-
 
 void SCollectionSpreadSheet::RepopulateListView()
 {
@@ -461,7 +213,7 @@ void SCollectionSpreadSheet::RepopulateListView()
 				}
 				else
 				{
-					NewItem->Values[IdxColumn] = CollectionSpreadSheetHelpers::AttributeValueToString(CollectionInfoMap[SelectedOutput.ToString()].Collection, ColumnName, SelectedGroup, IdxElem);
+					NewItem->Values[IdxColumn] = UE::Dataflow::CollectionSpreadSheetHelpers::AttributeValueToString(CollectionInfoMap[SelectedOutput.ToString()].Collection, ColumnName, SelectedGroup, IdxElem);
 				}
 			}
 
@@ -505,6 +257,45 @@ void SCollectionSpreadSheetWidget::NodeOutputsComboBoxSelectionChanged(FName InS
 			}
 		}
 	}
+
+	if (TransformOutliner)
+	{
+		const FString OutputStr = InSelectedOutput.ToString();
+
+		if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
+		{
+			TSharedPtr<FManagedArrayCollection> CollectionPtr = MakeShared<FManagedArrayCollection>(CollectionTable->GetCollectionInfoMap()[OutputStr].Collection);
+			TransformOutliner->SetCollection(CollectionPtr, InSelectedOutput);
+
+			TransformOutliner->RegenerateHeader();
+		}
+	}
+
+	if (VerticesOutliner)
+	{
+		const FString OutputStr = InSelectedOutput.ToString();
+
+		if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
+		{
+			TSharedPtr<FManagedArrayCollection> CollectionPtr = MakeShared<FManagedArrayCollection>(CollectionTable->GetCollectionInfoMap()[OutputStr].Collection);
+			VerticesOutliner->SetCollection(CollectionPtr);
+
+			VerticesOutliner->RegenerateHeader();
+		}
+	}
+
+	if (FacesOutliner)
+	{
+		const FString OutputStr = InSelectedOutput.ToString();
+
+		if (CollectionTable->GetCollectionInfoMap().Contains(OutputStr))
+		{
+			TSharedPtr<FManagedArrayCollection> CollectionPtr = MakeShared<FManagedArrayCollection>(CollectionTable->GetCollectionInfoMap()[OutputStr].Collection);
+			FacesOutliner->SetCollection(CollectionPtr);
+
+			FacesOutliner->RegenerateHeader();
+		}
+	}
 }
 
 
@@ -526,6 +317,33 @@ void SCollectionSpreadSheetWidget::CollectionGroupsComboBoxSelectionChanged(FNam
 		}
 	}
 
+	if (TransformOutliner)
+	{
+		const FString GroupStr = InSelectedGroup.ToString();
+		if (GroupStr == "Transform")
+		{
+			TransformOutliner->RegenerateHeader();
+		}
+	}
+
+	if (VerticesOutliner)
+	{
+		const FString GroupStr = InSelectedGroup.ToString();
+		if (GroupStr == "Vertices")
+		{
+			VerticesOutliner->RegenerateHeader();
+		}
+	}
+
+	if (FacesOutliner)
+	{
+		const FString GroupStr = InSelectedGroup.ToString();
+		if (GroupStr == "Faces")
+		{
+			FacesOutliner->RegenerateHeader();
+		}
+	}
+
 	SetStatusText();
 }
 
@@ -541,12 +359,57 @@ FText SCollectionSpreadSheetWidget::GetNoGroupText()
 	return FText::FromString("No Group(s)");
 }
 
+const FSlateBrush* SCollectionSpreadSheetWidget::GetPinButtonImage() const
+{
+	if (bIsPinnedDown)
+	{
+		return FAppStyle::Get().GetBrush("Icons.Pinned");
+	}
+	else
+	{
+		return FAppStyle::Get().GetBrush("Icons.Unpinned");
+	}
+}
+
+const FSlateBrush* SCollectionSpreadSheetWidget::GetLockButtonImage() const
+{
+	if (bIsRefreshLocked)
+	{
+		return FAppStyle::Get().GetBrush("Icons.Lock");
+	}
+	else
+	{
+		return FAppStyle::Get().GetBrush("Icons.Unlock");
+	}
+}
 
 void SCollectionSpreadSheetWidget::Construct(const FArguments& InArgs)
 {
-	TSharedPtr<SScrollBar> SpreadSheetHorizontalScrollBar = SNew(SScrollBar)
-		.Orientation(Orient_Horizontal)
-		.Thickness(FVector2D(12.0f, 12.0f));
+	constexpr float CScrollBarWidth = 12.f;
+
+	SAssignNew(SpreadSheetHorizontalScrollBar, SScrollBar)
+	.Orientation(Orient_Horizontal)
+	.Thickness(FVector2D(CScrollBarWidth, CScrollBarWidth));
+
+	SAssignNew(CollectionSpreadSheetExternalVerticalScrollBar, SScrollBar)
+	.Orientation(Orient_Vertical)
+	.Thickness(FVector2D(CScrollBarWidth, CScrollBarWidth))
+	.Visibility(this, &SCollectionSpreadSheetWidget::GetCollectionSpreadSheetVisibility);
+
+	SAssignNew(TransformOutlinerExternalVerticalScrollBar, SScrollBar)
+	.Orientation(Orient_Vertical)
+	.Thickness(FVector2D(CScrollBarWidth, CScrollBarWidth))
+	.Visibility(this, &SCollectionSpreadSheetWidget::GetTransformOutlinerVisibility);
+
+	SAssignNew(VerticesOutlinerExternalVerticalScrollBar, SScrollBar)
+	.Orientation(Orient_Vertical)
+	.Thickness(FVector2D(CScrollBarWidth, CScrollBarWidth))
+	.Visibility(this, &SCollectionSpreadSheetWidget::GetVerticesOutlinerVisibility);
+
+	SAssignNew(FacesOutlinerExternalVerticalScrollBar, SScrollBar)
+	.Orientation(Orient_Vertical)
+	.Thickness(FVector2D(CScrollBarWidth, CScrollBarWidth))
+	.Visibility(this, &SCollectionSpreadSheetWidget::GetFacesOutlinerVisibility);
 
 	ChildSlot
 	[
@@ -577,76 +440,65 @@ void SCollectionSpreadSheetWidget::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			.Padding(10.0f, 10.0f, 4.0f, 5.0f)
 			[
-				SNew(SButton)
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
 				.ToolTipText(FText::FromString("The button pins down the panel. When it pinned down it doesn't react to node selection change."))
-				.ButtonStyle(FAppStyle::Get(), "Button")
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this]
+				.IsChecked_Lambda([this]()-> ECheckBoxState
+				{
+					if (bIsPinnedDown)
 					{
-						if (!NodeNameTextBlock->GetText().IsEmpty())
-						{
-							return FText::FromString(bIsPinnedDown ? " X " : " O ");
-						}
-						else
-						{
-							return FText::FromString(" O ");
-						}
-					})
-				]
-				.OnClicked_Lambda([this]
+						return ECheckBoxState::Checked;
+					}
+					return ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
 					if (!NodeNameTextBlock->GetText().IsEmpty())
 					{
 						bIsPinnedDown = !bIsPinnedDown;
-		
 						OnPinnedDownChangedDelegate.Broadcast(bIsPinnedDown);
 					}
-
-					return FReply::Handled();
 				})
+				.Padding(2.0f)
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(this, &SCollectionSpreadSheetWidget::GetPinButtonImage)
+				]
 			]
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(4.0f, 10.0f, 10.0f, 5.0f)
 			[
-				SNew(SButton)
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
 				.ToolTipText(FText::FromString("The button locks the refresh of the values in the panel."))
-				.ButtonStyle(FAppStyle::Get(), "Button")
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this]
+				.IsChecked_Lambda([this]()-> ECheckBoxState
 					{
-						if (!NodeNameTextBlock->GetText().IsEmpty())
+						if (bIsRefreshLocked)
 						{
-							return FText::FromString(bIsRefreshLocked ? " L " : " U ");
+							return ECheckBoxState::Checked;
 						}
-						else
-						{
-							return FText::FromString(" U ");
-						}
+						return ECheckBoxState::Unchecked;
 					})
-				]
-				.OnClicked_Lambda([this]
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
 					if (!NodeNameTextBlock->GetText().IsEmpty())
 					{
 						bIsRefreshLocked = !bIsRefreshLocked;
-		
 						OnRefreshLockedChangedDelegate.Broadcast(bIsRefreshLocked);
 					}
-		
-					return FReply::Handled();
 				})
+				.Padding(2.0f)
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(this, &SCollectionSpreadSheetWidget::GetLockButtonImage)
+				]
 			]
-
 		]
 
 		+ SVerticalBox::Slot()
@@ -727,16 +579,64 @@ void SCollectionSpreadSheetWidget::Construct(const FArguments& InArgs)
 				.Orientation(Orient_Horizontal)
 				.ExternalScrollbar(SpreadSheetHorizontalScrollBar)
 
+				// All the groups not using a TreeView can use SCollectionSpreadSheet
 				+ SScrollBox::Slot()
 				[
 					SAssignNew(CollectionTable, SCollectionSpreadSheet)
+					.ExternalVerticalScrollBar(CollectionSpreadSheetExternalVerticalScrollBar)
+					.Visibility(this, &SCollectionSpreadSheetWidget::GetCollectionSpreadSheetVisibility)
+				]
+
+				// Displaying Transform group with hierarchy
+				+ SScrollBox::Slot()
+				.FillSize(1)
+				[
+					SAssignNew(TransformOutliner, STransformOutliner)
+					.ExternalVerticalScrollBar(TransformOutlinerExternalVerticalScrollBar)
+					.Visibility(this, &SCollectionSpreadSheetWidget::GetTransformOutlinerVisibility)
+				]
+
+				// Displaying Vertices group with hierarchy
+				+ SScrollBox::Slot()
+				.FillSize(1)
+				[
+					SAssignNew(VerticesOutliner, SVerticesOutliner)
+					.ExternalVerticalScrollBar(VerticesOutlinerExternalVerticalScrollBar)
+					.Visibility(this, &SCollectionSpreadSheetWidget::GetVerticesOutlinerVisibility)
+				]
+
+				// Displaying Faces group with hierarchy
+				+ SScrollBox::Slot()
+				.FillSize(1)
+				[
+					SAssignNew(FacesOutliner, SFacesOutliner)
+					.ExternalVerticalScrollBar(FacesOutlinerExternalVerticalScrollBar)
+					.Visibility(this, &SCollectionSpreadSheetWidget::GetFacesOutlinerVisibility)
 				]
 			]
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				CollectionTable->SpreadSheetVerticalScrollBar.ToSharedRef()
+				CollectionSpreadSheetExternalVerticalScrollBar.ToSharedRef()
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				TransformOutlinerExternalVerticalScrollBar.ToSharedRef()
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				VerticesOutlinerExternalVerticalScrollBar.ToSharedRef()
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				FacesOutlinerExternalVerticalScrollBar.ToSharedRef()
 			]
 		]
 
@@ -760,7 +660,6 @@ void SCollectionSpreadSheetWidget::Construct(const FArguments& InArgs)
 		]
 	];
 }
-
 
 void SCollectionSpreadSheetWidget::SetData(const FString& InNodeName)
 {
@@ -822,7 +721,8 @@ void SCollectionSpreadSheetWidget::SetStatusText()
 {
 	if (!NodeName.IsEmpty())
 	{
-		FString Str = FString::Printf(TEXT("Group has %d elements"), CollectionTable->GetNumItems());
+		FString NumberStr = FString::FormatAsNumber(CollectionTable->GetNumItems());
+		FString Str = "Group has " + NumberStr + " elements";
 		StatusTextBlock->SetText(FText::FromString(Str));
 	}
 	else
@@ -845,3 +745,5 @@ void SCollectionSpreadSheetWidget::UpdateCollectionGroups(const FName& InOutputN
 	}
 }
 
+
+#undef LOCTEXT_NAMESPACE // "CollectionSpreadSheet"

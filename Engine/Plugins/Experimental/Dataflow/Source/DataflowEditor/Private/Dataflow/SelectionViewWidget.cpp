@@ -3,10 +3,9 @@
 #include "Dataflow/SelectionViewWidget.h"
 #include "Widgets/Input/SButton.h"
 #include "Styling/StarshipCoreStyle.h"
-
+#include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "SelectionViewWidget"
-
 
 const FName FSelectionViewHeader::IndexColumnNameTransform = FName("Transform Index");
 const FName FSelectionViewHeader::IndexColumnNameFace = FName("Face Index");
@@ -233,6 +232,29 @@ void SSelectionViewWidget::NodeOutputsComboBoxSelectionChanged(FName InSelectedO
 	}
 }
 
+const FSlateBrush* SSelectionViewWidget::GetPinButtonImage() const
+{
+	if (bIsPinnedDown)
+	{
+		return FAppStyle::Get().GetBrush("Icons.Pinned");
+	}
+	else
+	{
+		return FAppStyle::Get().GetBrush("Icons.Unpinned");
+	}
+}
+
+const FSlateBrush* SSelectionViewWidget::GetLockButtonImage() const
+{
+	if (bIsRefreshLocked)
+	{
+		return FAppStyle::Get().GetBrush("Icons.Lock");
+	}
+	else
+	{
+		return FAppStyle::Get().GetBrush("Icons.Unlock");
+	}
+}
 
 void SSelectionViewWidget::Construct(const FArguments& InArgs)
 {
@@ -265,76 +287,65 @@ void SSelectionViewWidget::Construct(const FArguments& InArgs)
 			.AutoWidth()
 			.Padding(10.0f, 10.0f, 4.0f, 5.0f)
 			[
-				SNew(SButton)
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
 				.ToolTipText(LOCTEXT("PinDownButtonToolTip", "The button pins down the panel. When it pinned down it doesn't react to node selection change."))
-				.ButtonStyle(FAppStyle::Get(), "Button")
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this]
+				.IsChecked_Lambda([this]()-> ECheckBoxState
+				{
+					if (bIsPinnedDown)
 					{
-						if (!NodeNameTextBlock->GetText().IsEmpty())
-						{
-							return FText::FromString(bIsPinnedDown ? " X " : " O ");
-						}
-						else
-						{
-							return FText::FromString(" O ");
-						}
-					})
-				]
-				.OnClicked_Lambda([this]
+						return ECheckBoxState::Checked;
+					}
+					return ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
 					if (!NodeNameTextBlock->GetText().IsEmpty())
 					{
 						bIsPinnedDown = !bIsPinnedDown;
-
 						OnPinnedDownChangedDelegate.Broadcast(bIsPinnedDown);
 					}
-
-					return FReply::Handled();					
 				})
+				.Padding(2.0f)
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(this, &SSelectionViewWidget::GetPinButtonImage)
+				]
 			]
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(4.0f, 10.0f, 10.0f, 5.0f)
 			[
-				SNew(SButton)
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
 				.ToolTipText(LOCTEXT("LockRefreshButtonToolTip", "The button locks the refresh of the values in the panel."))
-				.ButtonStyle(FAppStyle::Get(), "Button")
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Content()
-				[
-					SNew(STextBlock)
-					.Text_Lambda([this]
+				.IsChecked_Lambda([this]()-> ECheckBoxState
+				{
+					if (bIsRefreshLocked)
 					{
-						if (!NodeNameTextBlock->GetText().IsEmpty())
-						{
-							return FText::FromString(bIsRefreshLocked ? " L " : " U ");
-						}
-						else
-						{
-							return FText::FromString(" U ");
-						}
-					})
-				]
-				.OnClicked_Lambda([this]
+						return ECheckBoxState::Checked;
+					}
+					return ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
 				{
 					if (!NodeNameTextBlock->GetText().IsEmpty())
 					{
 						bIsRefreshLocked = !bIsRefreshLocked;
-
 						OnRefreshLockedChangedDelegate.Broadcast(bIsRefreshLocked);
 					}
-
-					return FReply::Handled();
 				})
+				.Padding(2.0f)
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(this, &SSelectionViewWidget::GetLockButtonImage)
+				]
 			]
-
 		]
 
 		+ SVerticalBox::Slot()

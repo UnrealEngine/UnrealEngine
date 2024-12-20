@@ -5,10 +5,14 @@
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowSelection.h"
 #include "DetailLayoutBuilder.h"
-#include "Widgets/Views/STableRow.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Input/SComboBox.h"
-#include "GeometryCollection/ManagedArrayCollection.h"
+#include "Delegates/Delegate.h"
+#include "UObject/NameTypes.h"
+#include "Styling/StarshipCoreStyle.h"
+#include "Dataflow/DataflowTransformOutlinerWidget.h"
+#include "Dataflow/DataflowVerticesOutlinerWidget.h"
+#include "Dataflow/DataflowFacesOutlinerWidget.h"
+
+struct FManagedArrayCollection;
 
 /**
 * Struct to hold OutputType/Selection data for the outputs
@@ -73,6 +77,7 @@ class SCollectionSpreadSheet : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SCollectionSpreadSheet) {}
 		SLATE_ARGUMENT(FName, SelectedOutput)
+		SLATE_ARGUMENT(TSharedPtr<SScrollBar>, ExternalVerticalScrollBar)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -80,6 +85,7 @@ public:
 	TMap<FString, SCollectionInfo>& GetCollectionInfoMap() { return CollectionInfoMap; }
 
 	const FName& GetSelectedOutput() const;
+	const FString GetSelectedOutputStr() const;
 	void SetSelectedOutput(const FName& InSelectedOutput);
 	
 	const FName& GetSelectedGroup() const;
@@ -90,17 +96,12 @@ public:
 
 	TSharedRef<ITableRow> GenerateRow(TSharedPtr<const FCollectionSpreadSheetItem> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
-	TSharedPtr<SScrollBar> SpreadSheetVerticalScrollBar;
-
-	TMap<FString, int32> AttrTypeWidthMap;
-
 private:
 	FName SelectedOutput = FName(TEXT(""));
 	FName SelectedGroup = FName(TEXT(""));
-	TMap<FString, SCollectionInfo> CollectionInfoMap;
+	TMap<FString, SCollectionInfo> CollectionInfoMap; // Map<Name of Output, FManagedArrayCollection>
 
 	TSharedPtr<SListView<TSharedPtr<const FCollectionSpreadSheetItem>>> ListView;
-//	TSharedPtr<STreeView<TSharedPtr<const FCollectionSpreadSheetItem>>> ListView;
 	TArray<TSharedPtr<const FCollectionSpreadSheetItem>> ListItems;
 
 	TSharedPtr<FCollectionSpreadSheetHeader> Header;
@@ -110,6 +111,10 @@ private:
 	void RegenerateHeader();
 	void RepopulateListView();
 };
+
+class STransformOutliner;
+class SVerticesOutliner;
+class SFacesOutliner;
 
 /**
 * Widget for the CollectionSpreadSheet panel
@@ -135,6 +140,9 @@ public:
 
 	void UpdateCollectionGroups(const FName& InOutputName);
 
+	const FSlateBrush* GetPinButtonImage() const;
+	const FSlateBrush* GetLockButtonImage() const;
+
 	/** Gets a multicast delegate which is called whenever the PinnedDown button clicked */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPinnedDownChanged, const bool);
 	FOnPinnedDownChanged& GetOnPinnedDownChangedDelegate() { return OnPinnedDownChangedDelegate; }
@@ -142,6 +150,28 @@ public:
 	/** Gets a multicast delegate which is called whenever the LockRefresh button clicked */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRefreshLockedChanged, const bool);
 	FOnRefreshLockedChanged& GetOnRefreshLockedChangedDelegate() { return OnRefreshLockedChangedDelegate; }
+
+	TSet<FName> NonListViewGroups = { FName(TEXT("Transform")), FName(TEXT("Vertices")), FName(TEXT("Faces")) };
+
+	EVisibility GetCollectionSpreadSheetVisibility() const
+	{
+		return NonListViewGroups.Contains(CollectionTable->GetSelectedGroup()) ? EVisibility::Collapsed : EVisibility::Visible;
+	}
+
+	EVisibility GetTransformOutlinerVisibility() const
+	{
+		return CollectionTable->GetSelectedGroup() == FName(TEXT("Transform")) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	EVisibility GetVerticesOutlinerVisibility() const
+	{
+		return CollectionTable->GetSelectedGroup() == FName(TEXT("Vertices")) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	EVisibility GetFacesOutlinerVisibility() const
+	{
+		return CollectionTable->GetSelectedGroup() == FName(TEXT("Faces")) ? EVisibility::Visible : EVisibility::Collapsed;
+	}
 
 	// UI callbacks
 	void NodeOutputsComboBoxSelectionChanged(FName InSelectedOutput, ESelectInfo::Type InSelectInfo);
@@ -156,6 +186,16 @@ private:
 	TSharedPtr<SComboBox<FName>> CollectionGroupsComboBox;
 	TSharedPtr<STextBlock> CollectionGroupsComboBoxLabel;
 	TSharedPtr<SCollectionSpreadSheet> CollectionTable;
+
+	// Widget to display Transform hierarchy
+	TSharedPtr<STransformOutliner> TransformOutliner;
+
+	// Widget to display Vertices hierarchy
+	TSharedPtr<SVerticesOutliner> VerticesOutliner;
+
+	// Widget to display Faces hierarchy
+	TSharedPtr<SFacesOutliner> FacesOutliner;
+
 	TSharedPtr<STextBlock> StatusTextBlock;
 
 	FString NodeName;
@@ -163,9 +203,19 @@ private:
 	TArray<FName> CollectionGroups;
 	bool bIsPinnedDown = false;
 	bool bIsRefreshLocked = false;
+	// ScrollBar to scroll ListView/TreeView view area
+	TSharedPtr<SScrollBar> SpreadSheetHorizontalScrollBar;
+	// External scrollbar to scroll CollectionSpreadSheet vertically, only visible when CollectionSpreadSheet is visible
+	TSharedPtr<SScrollBar> CollectionSpreadSheetExternalVerticalScrollBar;
+	// External scrollbar to scroll TransformOutliner vertically, only visible when TransformOutliner is visible
+	TSharedPtr<SScrollBar> TransformOutlinerExternalVerticalScrollBar;
+	// External scrollbar to scroll VerticesOutliner vertically, only visible when VerticesOutliner is visible
+	TSharedPtr<SScrollBar> VerticesOutlinerExternalVerticalScrollBar;
+	// External scrollbar to scroll FacesOutliner vertically, only visible when FacesOutliner is visible
+	TSharedPtr<SScrollBar> FacesOutlinerExternalVerticalScrollBar;
 
 protected:
 	FOnPinnedDownChanged OnPinnedDownChangedDelegate;
 	FOnRefreshLockedChanged OnRefreshLockedChangedDelegate;
-
 };
+
