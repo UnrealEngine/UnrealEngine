@@ -937,7 +937,19 @@ void UDataRegistrySubsystem::PostAssetManager()
 {
 	// This will happen fast in game builds, can be many seconds in editor builds due to async load of asset registry
 	bReadyForInitialization = true;
-	LoadAllRegistries();
+
+	bool bLoadAllRegistries = true;
+#if WITH_EDITOR
+	if (GIsEditor && GetDefault<UDataRegistrySettings>()->bDelayLoadingDataRegistriesUntilPIE)
+	{
+		bLoadAllRegistries = false;
+		bLoadAllRegistriesOnNextPIE = true;
+	}
+#endif
+	if (bLoadAllRegistries)
+	{
+		LoadAllRegistries();
+	}
 }
 
 void UDataRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -1006,6 +1018,12 @@ void UDataRegistrySubsystem::PreBeginPIE(bool bStartSimulate)
 {
 	if (IsConfigEnabled())
 	{
+		if (bLoadAllRegistriesOnNextPIE)
+		{
+			LoadAllRegistries();
+			bLoadAllRegistriesOnNextPIE = false;
+		}
+
 		RefreshRegistryMap();
 		InitializeAllRegistries(true);
 	}

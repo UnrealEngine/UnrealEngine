@@ -30,6 +30,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Data Registry")
 	bool bIgnoreMissingCookedAssetRegistryData = false;
 
+	/** If true, in the editor data registry assets will be loaded before the first PIE instead of during startup */
+	UPROPERTY(config, EditAnywhere, Category = "Data Registry")
+	bool bDelayLoadingDataRegistriesUntilPIE = true;
+
 
 	/** Return true if we are allowed to ignore missing asset registry data based on settings and build */
 	bool CanIgnoreMissingAssetData() const;

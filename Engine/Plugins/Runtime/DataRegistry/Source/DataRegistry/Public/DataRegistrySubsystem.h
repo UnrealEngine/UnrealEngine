@@ -278,6 +278,7 @@ protected:
 	static TObjectPtr<UDataRegistrySubsystem> SingletonSubSystem;
 
 #if WITH_EDITOR
+	bool bLoadAllRegistriesOnNextPIE = false;
 	virtual void PreBeginPIE(bool bStartSimulate);
 	virtual void EndPIE(bool bStartSimulate);
 #endif
