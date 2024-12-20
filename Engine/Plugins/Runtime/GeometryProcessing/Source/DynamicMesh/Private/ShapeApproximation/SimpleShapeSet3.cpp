@@ -778,7 +778,7 @@ bool FSimpleShapeSet3d::MergeShapes(int32 MergeAboveCount, const FMergeShapesSet
 		{
 			for (int32 Idx = HullIdxStart; Idx < HullVertices.Num(); ++Idx)
 			{
-				ShapeTransform->TransformPosition(HullVertices[Idx]);
+				HullVertices[Idx] = ShapeTransform->TransformPosition(HullVertices[Idx]);
 			}
 		}
 		HullVertexCounts.Add(Vertices.Num());

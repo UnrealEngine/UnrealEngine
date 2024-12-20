@@ -39,7 +39,7 @@ namespace UE::Geometry::Private
 
 		RealType OffsetExpand = bOneSidedOffset ? FMath::Max(0, InOffset) : FMath::Abs(InOffset);
 		RealType MaxMiterExpand = InJoinType == EPolygonOffsetJoinType::Miter ? InMiterLimit : 0;
-		InputBounds.ExpandBy(OffsetExpand + MaxMiterExpand); // pad to allow for offset geometry
+		InputBounds = InputBounds.ExpandBy(OffsetExpand + MaxMiterExpand); // pad to allow for offset geometry
 		RealType InputRange = FMath::Max(TMathUtil<RealType>::ZeroTolerance, InputBounds.GetSize().GetMax());
 		ClipperOffset.SetRoundScaleFactors(static_cast<double>(InputRange) / static_cast<double>(IntRange), DefaultStepsPerRadianScale, MaxStepsPerRadian);
 		

@@ -1241,7 +1241,7 @@ FGeometryScriptSimpleCollision UGeometryScriptLibrary_CollisionFunctions::MergeS
 		{
 			for (int32 Idx = HullIdxStart; Idx < HullVertices.Num(); ++Idx)
 			{
-				ShapeTransform->TransformPosition(HullVertices[Idx]);
+				HullVertices[Idx] = ShapeTransform->TransformPosition(HullVertices[Idx]);
 			}
 		}
 		HullVertexCounts.Add(Vertices.Num());
