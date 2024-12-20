@@ -19,31 +19,30 @@
 /* -- Widget to display Collection/Transform group data in a hierarchy -- */
 //////////////////////////////////////////////////////////////////////////////////////////
 
-class FGeometryCollection;
-class FGeometryCollectionTreeItem;
-class FGeometryCollectionTreeItemBone;
+class FDataflowOutlinerTreeItem;
+class FDataflowOutlinerTreeItemBone;
 class STransformOutliner;
 
-typedef TArray<TSharedPtr<FGeometryCollectionTreeItem>> FGeometryCollectionTreeItemList;
-typedef TSharedPtr<FGeometryCollectionTreeItem> FGeometryCollectionTreeItemPtr;
-typedef TSharedPtr<class FGeometryCollectionTreeItemBone> FGeometryCollectionTreeItemBonePtr;
+typedef TArray<TSharedPtr<FDataflowOutlinerTreeItem>> FDataflowOutlinerTreeItemList;
+typedef TSharedPtr<FDataflowOutlinerTreeItem> FDataflowOutlinerTreeItemPtr;
+typedef TSharedPtr<class FDataflowOutlinerTreeItemBone> FDataflowOutlinerTreeItemBonePtr;
 
-class FGeometryCollectionTreeItem : public TSharedFromThis<FGeometryCollectionTreeItem>
+class FDataflowOutlinerTreeItem : public TSharedFromThis<FDataflowOutlinerTreeItem>
 {
 public:
-	virtual ~FGeometryCollectionTreeItem() {}
+	virtual ~FDataflowOutlinerTreeItem() {}
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false) = 0;
-	virtual void GetChildren(FGeometryCollectionTreeItemList& OutChildren) = 0;
+	virtual void GetChildren(FDataflowOutlinerTreeItemList& OutChildren) = 0;
 
 	virtual int32 GetBoneIndex() const { return INDEX_NONE; }
 
 	void GenerateContextMenu(UToolMenu* Menu, STransformOutliner& Outliner);
 };
 
-class FGeometryCollectionTreeItemCollection : public FGeometryCollectionTreeItem
+class FDataflowOutlinerTreeItemCollection : public FDataflowOutlinerTreeItem
 {
 public:
-	FGeometryCollectionTreeItemCollection(TSharedPtr<FManagedArrayCollection> InCollection, FName InOutputName, TSharedPtr<STreeView<FGeometryCollectionTreeItemPtr>> InTreeView)
+	FDataflowOutlinerTreeItemCollection(TSharedPtr<FManagedArrayCollection> InCollection, FName InOutputName, TSharedPtr<STreeView<FDataflowOutlinerTreeItemPtr>> InTreeView)
 		: Collection(InCollection)
 		, OutputName(InOutputName)
 		, TreeView(InTreeView)
@@ -51,16 +50,16 @@ public:
 		RegenerateChildren();
 	}
 
-	virtual ~FGeometryCollectionTreeItemCollection() {}
+	virtual ~FDataflowOutlinerTreeItemCollection() {}
 
-	// FGeometryCollectionTreeItem interface
+	// FDataflowOutlinerTreeItem interface
 	virtual TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
-	virtual void GetChildren(FGeometryCollectionTreeItemList& OutChildren) override;
+	virtual void GetChildren(FDataflowOutlinerTreeItemList& OutChildren) override;
 
-	FGeometryCollectionTreeItemPtr GetItemFromBoneIndex(int32 BoneIndex) const;
+	FDataflowOutlinerTreeItemPtr GetItemFromBoneIndex(int32 BoneIndex) const;
 
-	void GetChildrenForBone(FGeometryCollectionTreeItemBone& BoneItem, FGeometryCollectionTreeItemList& OutChildren) const;
-	bool HasChildrenForBone(const FGeometryCollectionTreeItemBone& BoneItem) const;
+	void GetChildrenForBone(FDataflowOutlinerTreeItemBone& BoneItem, FDataflowOutlinerTreeItemList& OutChildren) const;
+	bool HasChildrenForBone(const FDataflowOutlinerTreeItemBone& BoneItem) const;
 
 	void ExpandAll();
 	void RegenerateChildren();
@@ -83,33 +82,33 @@ private:
 	TSharedPtr<FManagedArrayCollection> Collection;
 	FName OutputName;
 
-	TSharedPtr<STreeView<FGeometryCollectionTreeItemPtr>> TreeView;
+	TSharedPtr<STreeView<FDataflowOutlinerTreeItemPtr>> TreeView;
 
 	// The direct children under this component
-	TArray<FGeometryCollectionTreeItemPtr> ChildItems;
-	TMap<int32, FGeometryCollectionTreeItemPtr> ItemsByBoneIndex;
+	TArray<FDataflowOutlinerTreeItemPtr> ChildItems;
+	TMap<int32, FDataflowOutlinerTreeItemPtr> ItemsByBoneIndex;
 	int32 RootIndex;
 
 	// track whether the item has been explicitly invalidated
 	bool bInvalidated = false;
 };
 
-class FGeometryCollectionTreeItemBone : public FGeometryCollectionTreeItem
+class FDataflowOutlinerTreeItemBone : public FDataflowOutlinerTreeItem
 {
 public:
-	FGeometryCollectionTreeItemBone(const int32 InBoneIndex, FGeometryCollectionTreeItemCollection* InParentCollectionItem)
+	FDataflowOutlinerTreeItemBone(const int32 InBoneIndex, FDataflowOutlinerTreeItemCollection* InParentCollectionItem)
 		: BoneIndex(InBoneIndex)
 		, ParentCollectionItem(InParentCollectionItem)
 		, ItemColor(FSlateColor::UseForeground())
 	{}
 
-	// FGeometryCollectionTreeItem interface
+	// FDataflowOutlinerTreeItem interface
 	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, bool bIsPinned = false);
 	TSharedRef<SWidget> MakeIndexColumnWidget() const;
 //	TSharedRef<SWidget> MakeSimulationTypeColumnWidget() const;
 	TSharedRef<SWidget> MakeEmptyColumnWidget() const;
 
-	virtual void GetChildren(FGeometryCollectionTreeItemList& OutChildren) override;
+	virtual void GetChildren(FDataflowOutlinerTreeItemList& OutChildren) override;
 	bool IsValidBone() const;
 	virtual int32 GetBoneIndex() const override { return BoneIndex; }
 	FSlateColor GetItemColor() const { return ItemColor; }
@@ -122,14 +121,14 @@ private:
 	void UpdateItemColorFromCollection();
 
 	const int32 BoneIndex;
-	FGeometryCollectionTreeItemCollection* ParentCollectionItem;
+	FDataflowOutlinerTreeItemCollection* ParentCollectionItem;
 	FSlateColor ItemColor;
 };
 
-class STransformOutlinerRow : public SMultiColumnTableRow<FGeometryCollectionTreeItemBonePtr>
+class STransformOutlinerRow : public SMultiColumnTableRow<FDataflowOutlinerTreeItemBonePtr>
 {
 protected:
-	FGeometryCollectionTreeItemBonePtr Item;
+	FDataflowOutlinerTreeItemBonePtr Item;
 
 public:
 	SLATE_BEGIN_ARGS(STransformOutlinerRow) {}
@@ -137,10 +136,10 @@ public:
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
-	void Construct(const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, FGeometryCollectionTreeItemBonePtr InItemToEdit)
+	void Construct(const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, FDataflowOutlinerTreeItemBonePtr InItemToEdit)
 	{
 		Item = InItemToEdit;
-		SMultiColumnTableRow<FGeometryCollectionTreeItemBonePtr>::Construct(
+		SMultiColumnTableRow<FDataflowOutlinerTreeItemBonePtr>::Construct(
 			FSuperRowType::FArguments()
 			.Style(&FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
 			, OwnerTableView);
@@ -159,9 +158,9 @@ public:
 	void RegenerateItems();
 	void RegenerateHeader();
 
-	TSharedRef<ITableRow> MakeTreeRowWidget(FGeometryCollectionTreeItemPtr InInfo, const TSharedRef<STableViewBase>& OwnerTable);
-	TSharedRef<ITableRow> OnGeneratePinnedRowWidget(FGeometryCollectionTreeItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable, bool bPinned);
-	void OnGetChildren(TSharedPtr<FGeometryCollectionTreeItem> InInfo, TArray< TSharedPtr<FGeometryCollectionTreeItem> >& OutChildren);
+	TSharedRef<ITableRow> MakeTreeRowWidget(FDataflowOutlinerTreeItemPtr InInfo, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<ITableRow> OnGeneratePinnedRowWidget(FDataflowOutlinerTreeItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable, bool bPinned);
+	void OnGetChildren(TSharedPtr<FDataflowOutlinerTreeItem> InInfo, TArray< TSharedPtr<FDataflowOutlinerTreeItem> >& OutChildren);
 	TSharedPtr<SWidget> OnOpenContextMenu();
 
 	void UpdateGeometryCollection();
@@ -169,7 +168,7 @@ public:
 	int32 GetBoneSelectionCount() const;
 
 	void ExpandAll();
-	void ExpandRecursive(TSharedPtr<FGeometryCollectionTreeItem> TreeItem, bool bInExpansionState) const;
+	void ExpandRecursive(TSharedPtr<FDataflowOutlinerTreeItem> TreeItem, bool bInExpansionState) const;
 	void ExpandByLevel(const int32 InLevel);
 
 	int32 DisplayLevel = -1;
@@ -179,11 +178,11 @@ public:
 	void ContextMenuNextLevel();
 	
 private:
-	void OnSelectionChanged(FGeometryCollectionTreeItemPtr Item, ESelectInfo::Type SelectInfo);
+	void OnSelectionChanged(FDataflowOutlinerTreeItemPtr Item, ESelectInfo::Type SelectInfo);
 
-	TSharedPtr<STreeView<FGeometryCollectionTreeItemPtr>> TreeView;
+	TSharedPtr<STreeView<FDataflowOutlinerTreeItemPtr>> TreeView;
 	TSharedPtr<SHeaderRow> HeaderRowWidget;
-	TArray<TSharedPtr<FGeometryCollectionTreeItemCollection>> RootNodes;
+	TArray<TSharedPtr<FDataflowOutlinerTreeItemCollection>> RootNodes;
 	bool bPerformingSelection;
 	TSharedPtr<FManagedArrayCollection> Collection;
 };
