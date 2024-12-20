@@ -3747,6 +3747,8 @@ UControlRig::FTransientControlScope::~FTransientControlScope()
 	}
 }
 
+#endif
+
 uint32 UControlRig::GetShapeLibraryHash() const
 {
 	uint32 Hash = 0;
@@ -3792,7 +3794,5 @@ void UControlRig::SetReplay(UControlRigReplay* InReplay)
 	Replay = InReplay;
 }
 
-#endif
- 
 #undef LOCTEXT_NAMESPACE
 
