@@ -25,6 +25,7 @@ class UEdGraphPin;
 namespace UE::Dataflow
 {
 	static const FName DefaultNewVariableBaseName = "NewVariable";
+	static const FName DefaultNewSubGraphBaseName = "NewSubGraph";
 
 	struct FEditAssetUtils
 	{
@@ -121,6 +122,6 @@ namespace UE::Dataflow
 		/**
 		* Add a new subgraph to teh Dataflow Asset and return its name
 		*/
-		static FName AddNewSubGraph(UDataflow* DataflowAsset, FName BaseName);
+		static FName AddNewSubGraph(UDataflow* DataflowAsset, FName BaseName = DefaultNewSubGraphBaseName);
 	};
 }

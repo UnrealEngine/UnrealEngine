@@ -152,6 +152,10 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 				FDataflowEditorCommands::Get().AddNewVariable,
 				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewVariable)
 			);
+			GraphEditorCommands->MapAction(
+					FDataflowEditorCommands::Get().AddNewSubGraph,
+					FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewSubGraph)
+			);
 		}
 	}
 
@@ -335,6 +339,11 @@ bool SDataflowGraphEditor::CanRenameNode() const
 void SDataflowGraphEditor::AddNewVariable() const
 {
 	UE::Dataflow::FEditAssetUtils::AddNewVariable(DataflowAsset.Get());
+}
+
+void SDataflowGraphEditor::AddNewSubGraph() const
+{
+	UE::Dataflow::FEditAssetUtils::AddNewSubGraph(DataflowAsset.Get());
 }
 
 void SDataflowGraphEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)

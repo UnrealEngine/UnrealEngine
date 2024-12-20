@@ -882,8 +882,7 @@ namespace UE::Dataflow
 
 				DataflowAsset.AddSubGraph(NewSubGraph);
 
-				// todo(dataflow) notify of a subgraph update ? 
-				//FDataflowAssetDelegates::OnVariablesChanged.Broadcast(&DataflowAsset, UniqueVariableName);
+				FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(&DataflowAsset, UniqueSubGraphName);
 				return EChangeResult::Changed;
 			};
 

@@ -144,6 +144,9 @@ public:
 	/** Add a new variable for this dataflow graph */
 	void AddNewVariable() const;
 
+	/** Add a new SubGraph for this dataflow graph */
+	void AddNewSubGraph() const;
+
 	SGraphEditor* GetGraphEditor() { return (SGraphEditor*)this; }
 
 	/** FGCObject interface */

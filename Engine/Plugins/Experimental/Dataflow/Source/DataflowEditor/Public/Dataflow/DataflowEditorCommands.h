@@ -66,6 +66,7 @@ public:
 	TSharedPtr<FUICommandInfo> RemoveOptionPin;
 	TSharedPtr<FUICommandInfo> ZoomToFitGraph;
 	TSharedPtr<FUICommandInfo> AddNewVariable;
+	TSharedPtr<FUICommandInfo> AddNewSubGraph;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
 
