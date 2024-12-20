@@ -158,6 +158,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Advanced")
 	void InitEntry(const FName OwnerName, const FName Menu, const FName Section, const FName Name, const FText& Label = FText(), const FText& ToolTip = FText());
 
+	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
+	bool ShowInToolbarTopLevel(const FToolMenuContext& Context) const;
+	virtual bool ShowInToolbarTopLevel_Implementation(const FToolMenuContext& Context) const
+	{
+		return false;
+	}
+
 	FORCEINLINE bool CanSafelyRouteCall() { return !(GIntraFrameDebuggingGameThread || IsUnreachable() || FUObjectThreadContext::Get().IsRoutingPostLoad); }
 
 	static UToolMenuEntryScript* GetIfCanSafelyRouteCall(const TWeakObjectPtr<UToolMenuEntryScript>& InWeak);
@@ -173,6 +180,8 @@ private:
 	TAttribute<FText> CreateToolTipAttribute(FToolMenuContext& Context);
 
 	TAttribute<FSlateIcon> CreateIconAttribute(FToolMenuContext& Context);
+
+	TAttribute<bool> CreateShowInToolbarTopLevelAttribute(FToolMenuContext& Context);
 
 	void ToMenuEntry(FToolMenuEntry& Output);
 

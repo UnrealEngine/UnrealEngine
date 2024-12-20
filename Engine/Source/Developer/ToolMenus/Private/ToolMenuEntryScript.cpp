@@ -110,6 +110,27 @@ TAttribute<FSlateIcon> UToolMenuEntryScript::CreateIconAttribute(FToolMenuContex
 	return Data.Icon.GetSlateIcon();
 }
 
+TAttribute<bool> UToolMenuEntryScript::CreateShowInToolbarTopLevelAttribute(FToolMenuContext& Context)
+{
+	static const FName FunctionName = GET_FUNCTION_NAME_CHECKED(UToolMenuEntryScript, ShowInToolbarTopLevel);
+	if (GetClass()->IsFunctionImplementedInScript(FunctionName))
+	{
+		TWeakObjectPtr<UToolMenuEntryScript> WeakScriptObject(this);
+		TAttribute<bool>::FGetter Getter;
+		Getter.BindLambda(
+			[WeakScriptObject, Context]()
+			{
+				UToolMenuEntryScript* Object = GetIfCanSafelyRouteCall(WeakScriptObject);
+				return Object ? Object->ShowInToolbarTopLevel(Context) : false;
+			}
+		);
+
+		return TAttribute<bool>::Create(Getter);
+	}
+
+	return TAttribute<bool>();
+}
+
 FSlateIcon UToolMenuEntryScript::GetSlateIcon(const FToolMenuContext& Context) const
 {
 	return GetIcon(Context).GetSlateIcon();

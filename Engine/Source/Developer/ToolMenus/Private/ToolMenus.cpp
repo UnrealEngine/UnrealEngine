@@ -1490,9 +1490,15 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 			break;
 		}
 
-		const bool bIsBound = Block->ShowInToolbarTopLevel.IsBound();
-		const bool bIsSetToValue = !bIsBound && Block->ShowInToolbarTopLevel.IsSet();
-		const bool bIsSetToTrueValue = bIsSetToValue && Block->ShowInToolbarTopLevel.Get();
+		const TAttribute<bool> ScriptShowInToolbarTopLevel =
+			Block->ScriptObject ? Block->ScriptObject->CreateShowInToolbarTopLevelAttribute(ParentMenu->Context)
+								: TAttribute<bool>();
+
+		const bool bIsBound = Block->ShowInToolbarTopLevel.IsBound() || ScriptShowInToolbarTopLevel.IsBound();
+		const bool bIsSetToValue = !bIsBound
+								&& (Block->ShowInToolbarTopLevel.IsSet() || ScriptShowInToolbarTopLevel.IsSet());
+		const bool bIsSetToTrueValue = bIsSetToValue
+									&& (Block->ShowInToolbarTopLevel.Get() || ScriptShowInToolbarTopLevel.Get());
 		const bool bIsBoundOrTrue = bIsBound || bIsSetToTrueValue;
 		if (bIsBoundOrTrue || Block->Type == EMultiBlockType::Separator)
 		{
@@ -1798,7 +1804,34 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 		else if (Block.ScriptObject)
 		{
 			UToolMenuEntryScript* ScriptObject = Block.ScriptObject;
-			TAttribute<FSlateIcon> Icon = ScriptObject->CreateIconAttribute(MenuData->Context);
+			const TAttribute<FSlateIcon> Icon = ScriptObject->CreateIconAttribute(MenuData->Context);
+
+			TAttribute<EVisibility> ScriptVisibilityOverride = VisibilityOverride;
+
+			// Allow scripts to override ShowInToolbarTopLevel.
+			if (const TAttribute<bool> ScriptShowInToolbarTopLevel =
+					ScriptObject->CreateShowInToolbarTopLevelAttribute(MenuData->Context);
+				bIsRaisingToTopLevel && ScriptShowInToolbarTopLevel.IsSet())
+			{
+				ScriptVisibilityOverride = TAttribute<EVisibility>::CreateLambda(
+					[OriginalVisibilityOverride = VisibilityOverride, ScriptShowInToolbarTopLevel]() -> EVisibility
+					{
+						if (ScriptShowInToolbarTopLevel.IsSet() && !ScriptShowInToolbarTopLevel.Get())
+						{
+							return EVisibility::Collapsed;
+						}
+						else if (OriginalVisibilityOverride.IsSet())
+						{
+							return OriginalVisibilityOverride.Get();
+						}
+						else
+						{
+							return EVisibility::Visible;
+						}
+					}
+				);
+			}
+
 			ToolBarBuilder.AddToolBarButton(
 				UIAction,
 				ScriptObject->Data.Name,
@@ -1807,7 +1840,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Icon,
 				Block.UserInterfaceActionType,
 				Block.TutorialHighlightName,
-				VisibilityOverride,
+				ScriptVisibilityOverride,
 				ToolbarLabelOverride,
 				ActualResizeParams
 			);
