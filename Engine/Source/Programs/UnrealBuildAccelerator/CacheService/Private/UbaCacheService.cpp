@@ -50,6 +50,7 @@ namespace uba
 		logger.Info(TC("  -expiration=<seconds>   Time until unused cache entries get deleted. Defaults to %s (%u seconds)"), TimeToText(MsToTime(DefaultExpiration*1000)).str, DefaultExpiration);
 		logger.Info(TC("  -http=<port>            If set, a http server will be started and listen on <port>"));
 		logger.Info(TC("  -fullmaintenance        Force a full maintenance"));
+		logger.Info(TC("  -nomaintenance          Skip all maintenance"));
 
 		logger.Info(TC(" Example of how to register crypto key to cache server (when -http=80 is provided)"));
 		logger.Info(TC("   curl http://localhost/addcrypto?3f58aa57466db9999213456789123445"));
@@ -105,6 +106,7 @@ namespace uba
 		bool quiet = false;
 		bool storeCompressed = true;
 		bool fullMaintenance = false;
+		bool maintenanceEnabled = true;
 		u32 expirationTimeSeconds = DefaultExpiration;
 
 		for (int i=1; i!=argc; ++i)
@@ -162,6 +164,10 @@ namespace uba
 			else if (name.Equals(TC("-fullmaintenance")))
 			{
 				fullMaintenance = true;
+			}
+			else if (name.Equals(TC("-nomaintenance")))
+			{
+				maintenanceEnabled = false;
 			}
 			else if (name.Equals(TC("-?")))
 			{
@@ -250,8 +256,9 @@ namespace uba
 		if (fullMaintenance)
 			cacheServer.SetForceFullMaintenance();
 
-		if (!cacheServer.RunMaintenance(true, ShouldExit))
-			return -1;
+		if (maintenanceEnabled)
+			if (!cacheServer.RunMaintenance(true, ShouldExit))
+				return -1;
 
 		HttpServer httpServer(logWriter, networkBackend);
 
@@ -289,8 +296,9 @@ namespace uba
 			while (!ShouldExit() && !cacheServer.ShouldShutdown())
 			{
 				Sleep(1000);
-				if (!cacheServer.RunMaintenance(false, ShouldExit))
-					break;
+				if (maintenanceEnabled)
+					if (!cacheServer.RunMaintenance(false, ShouldExit))
+						break;
 			}
 		}
 

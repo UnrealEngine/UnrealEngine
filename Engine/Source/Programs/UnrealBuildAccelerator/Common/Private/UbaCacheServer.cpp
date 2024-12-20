@@ -1785,6 +1785,19 @@ namespace uba
 
 		StringBuffer<> line;
 
+		auto writePathsFromOffsets = [&](Bucket& bucket, const Vector<u8>& offsets)
+			{
+				BinaryReader reader2(offsets.data(), 0, offsets.size());
+				while (reader2.GetLeft())
+				{
+					u64 offset = reader2.Read7BitEncoded();
+					CasKey casKey;
+					StringBuffer<> path;
+					bucket.m_casKeyTable.GetPathAndKey(path, casKey, bucket.m_pathTable, offset);
+					writeLine(line.Clear().Appendf(TC("    %s - %s"), path.data, CasKeyString(casKey).str));
+				}
+			};
+
 		if (command.Equals(TC("content")))
 		{
 			writeLine(AsView(TC("UbaCache server summary")));
@@ -1852,24 +1865,11 @@ namespace uba
 						u64 age = GetFileTimeAsTime(now - (m_creationTime + entry.creationTime));
 						writeLine(line.Clear().Appendf(TC("  #%u (%s ago)"), index, TimeToText(age, true).str));
 
-						auto writeOffsets = [&](const Vector<u8>& offsets)
-							{
-								BinaryReader reader2(offsets.data(), 0, offsets.size());
-								while (reader2.GetLeft())
-								{
-									u64 offset = reader2.Read7BitEncoded();
-									CasKey casKey;
-									StringBuffer<> path;
-									bucket.m_casKeyTable.GetPathAndKey(path, casKey, bucket.m_pathTable, offset);
-									writeLine(line.Clear().Appendf(TC("    %s - %s"), path.data, CasKeyString(casKey).str));
-								}
-							};
-
 						writeLine(line.Clear().Append(TC("   Inputs:")));
 						entries.Flatten(temp, entry);
-						writeOffsets(temp);
+						writePathsFromOffsets(bucket, temp);
 						writeLine(line.Clear().Append(TC("   Outputs:")));
-						writeOffsets(entry.outputCasKeyOffsets);
+						writePathsFromOffsets(bucket, entry.outputCasKeyOffsets);
 						++index;
 					}
 				}
@@ -1929,25 +1929,52 @@ namespace uba
 		}
 		else if (command.Equals(TC("pathtable")))
 		{
-				SCOPED_READ_LOCK(m_bucketsLock, bucketsLock);
-				for (auto& kv : m_buckets)
+			SCOPED_READ_LOCK(m_bucketsLock, bucketsLock);
+			for (auto& kv : m_buckets)
+			{
+				Bucket& bucket = kv.second;
+				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
+
+				writeLine(line.Clear().Appendf(TC("Bucket #%u"), bucket.index));
+
+				Set<TString> sortedPaths;
+
+				bucket.m_pathTable.TraversePaths([&](const StringView& path)
+					{
+						if (!sortedPaths.emplace(path.data).second)
+							writeLine(AsView(TC("EEEEERRRRRROOOORRRR!!!!!!")));
+					});
+
+				for (auto& path : sortedPaths)
+					writeLine(line.Clear().Append(TC("   ")).Append(path));
+			}
+		}
+		else if (command.Equals(TC("largestentry")))
+		{
+			CacheEntries* largestEntries = nullptr;
+			Bucket* largestEntriesBucket = nullptr;
+			u64 largestSize = 0;
+			SCOPED_READ_LOCK(m_bucketsLock, bucketsLock);
+			for (auto& kv : m_buckets)
+			{
+				Bucket& bucket = kv.second;
+				for (auto& kv2 : bucket.m_cacheEntryLookup)
 				{
-					Bucket& bucket = kv.second;
-					SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
-
-					writeLine(line.Clear().Appendf(TC("Bucket #%u"), bucket.index));
-
-					Set<TString> sortedPaths;
-
-					bucket.m_pathTable.TraversePaths([&](const StringView& path)
-						{
-							if (!sortedPaths.emplace(path.data).second)
-								writeLine(AsView(TC("EEEEERRRRRROOOORRRR!!!!!!")));
-						});
-
-					for (auto& path : sortedPaths)
-						writeLine(line.Clear().Append(TC("   ")).Append(path));
+					CacheEntries& entries = kv2.second;
+					SCOPED_READ_LOCK(entries.lock, lock3);
+					if (entries.sharedInputCasKeyOffsets.size() <= largestSize)
+						continue;
+					largestSize = entries.sharedInputCasKeyOffsets.size();
+					largestEntries = &entries;
+					largestEntriesBucket = &bucket;
 				}
+			}
+			if (!largestEntries)
+				return true;
+			CacheEntries& entries = *largestEntries;
+			SCOPED_READ_LOCK(entries.lock, lock3);
+			writeLine(line.Clear().Append(TC("   SharedInputs:")));
+			writePathsFromOffsets(*largestEntriesBucket, entries.sharedInputCasKeyOffsets);
 		}
 		else if (command.Equals(TC("obliterate")))
 		{
