@@ -63,6 +63,7 @@ COREUOBJECT_API void ForEachStackFrame(
 	FRunningContext,
 	const FOp&,
 	VFrame&,
+	VTask&,
 	const FNativeFrame*,
 	TFunctionRef<void(const FLocation*, FFrame)>);
 } // namespace Debugger

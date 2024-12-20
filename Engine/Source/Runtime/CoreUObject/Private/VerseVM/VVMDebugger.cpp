@@ -47,6 +47,7 @@ void Debugger::ForEachStackFrame(
 	FRunningContext Context,
 	const FOp& PC,
 	VFrame& Frame,
+	VTask& Task,
 	const FNativeFrame* NativeFrame,
 	TFunctionRef<void(const FLocation*, FFrame)> F)
 {
@@ -93,7 +94,7 @@ void Debugger::ForEachStackFrame(
 		}
 	};
 	Loop(PC, Frame);
-	for (const FNativeFrame* I = NativeFrame; I; I = I->PreviousNativeFrame)
+	for (const FNativeFrame* I = NativeFrame; I && I->Task == &Task; I = I->PreviousNativeFrame)
 	{
 		if (const VNativeFunction* Callee = I->Callee)
 		{
