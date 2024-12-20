@@ -214,10 +214,10 @@ template FOpResult VNativeRef::Set<true>(FAllocationContext Context, UObject* Ba
 template FOpResult VNativeRef::Set<true>(FAllocationContext Context, VNativeStruct* Base, void* Container, FProperty* Property, VValue Value);
 template FOpResult VNativeRef::Set<false>(FAllocationContext Context, std::nullptr_t Base, void* Container, FProperty* Property, VValue Value);
 
-#define OP_RESULT_HELPER(Result)          \
-	if (!Result.IsReturn()) \
-	{                                     \
-		return Result;                    \
+#define OP_RESULT_HELPER(Result) \
+	if (!Result.IsReturn())      \
+	{                            \
+		return Result;           \
 	}
 
 namespace

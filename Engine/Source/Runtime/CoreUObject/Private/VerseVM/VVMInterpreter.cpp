@@ -1152,7 +1152,7 @@ class FInterpreter
 	}
 
 #define OP_RESULT_HELPER(Result)                  \
-	if (!Result.IsReturn())         \
+	if (!Result.IsReturn())                       \
 	{                                             \
 		if (Result.Kind == FOpResult::Block)      \
 		{                                         \
@@ -2691,7 +2691,7 @@ class FInterpreter
 		VValue LeftSource = GetOperand(Op.LeftSource);                  \
 		VValue RightSource = GetOperand(Op.RightSource);                \
 		FOpResult Result = OpName##ImplHelper(LeftSource, RightSource); \
-		if (Result.IsReturn())                           \
+		if (Result.IsReturn())                                          \
 		{                                                               \
 			/* success returns the left - value */                      \
 			Def(Op.Dest, LeftSource);                                   \
