@@ -1841,11 +1841,6 @@ bool FMaterialResource::UseLmDirectionality() const
 	return Material->bUseLightmapDirectionality;
 }
 
-bool FMaterialResource::IsMobileHighQualityBRDFEnabled() const
-{
-	return Material->bMobileEnableHighQualityBRDF;
-}
-
 /**
  * Should shaders compiled for this material be saved to disk?
  */
@@ -2595,7 +2590,6 @@ void FMaterial::SetupMaterialEnvironment(
 	SET_SHADER_DEFINE(OutEnvironment, TRANSLUCENCY_VELOCITY_FROM_DEPTH, IsTranslucencyWritingVelocity() && IsTranslucencyVelocityFromDepth());
 	SET_SHADER_DEFINE(OutEnvironment, TRANSLUCENT_WRITING_FRONT_LAYER_TRANSPARENCY, IsTranslucencyWritingFrontLayerTransparency());
 	SET_SHADER_DEFINE(OutEnvironment, MATERIAL_USE_ALPHA_TO_COVERAGE, IsUsingAlphaToCoverage() ? 1 : 0);
-	SET_SHADER_DEFINE(OutEnvironment, MOBILE_HIGH_QUALITY_BRDF, IsMobileHighQualityBRDFEnabled());
 	SET_SHADER_DEFINE(OutEnvironment, MATERIAL_TRANSLUCENT_PASS_AFTERMOTIONBLUR, IsTranslucencyAfterMotionBlurEnabled() ? 1 : 0);
 
 	bool bFullPrecisionInMaterial = false;

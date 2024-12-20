@@ -94,14 +94,8 @@
 // Point lobe in off-specular peak direction
 float3 SubstrateGetOffSpecularPeakReflectionDir(float3 Normal, float3 ReflectionVector, float Roughness)
 {
-	// This function is used for both regular & mobile path. For performance reason, mobile 
-	// version uses (optionally) a simplifed version.
-#if !SHADING_PATH_MOBILE || MOBILE_HIGH_QUALITY_BRDF
 	float a = Square(Roughness);
 	return lerp(Normal, ReflectionVector, (1 - a) * (sqrt(1 - a) + a));
-#else
-	return ReflectionVector;
-#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -261,13 +255,9 @@ float3 LuminanceWeight(in FSubstrateBSDFContext InContext, in FSubstrateBSDF InB
 	return LuminanceWeight(SatNoL, InBSDF);
 }
 
-half Substrate_D_GGX(half Roughness, half a2, half NoH)
+float Substrate_D_GGX(half Roughness, half a2, half NoH)
 {
-#if SHADING_PATH_MOBILE
-	return D_GGX_Mobile(Roughness, NoH);
-#else
 	return D_GGX(a2, NoH);
-#endif
 }
 
 half Substrate_D_GGX_Aniso(float ax, float ay, float NoH, float XoH, float YoH)
@@ -277,9 +267,7 @@ half Substrate_D_GGX_Aniso(float ax, float ay, float NoH, float XoH, float YoH)
 
 half Substrate_Vis_GGX(half Roughness, half a2, half NoV, half NoL)
 {
-#if SHADING_PATH_MOBILE && !MOBILE_HIGH_QUALITY_BRDF
-	return (Roughness * 0.25 + 0.25);
-#elif SUBSTRATE_SHADING_QUALITY > 1
+#if SUBSTRATE_SHADING_QUALITY > 1
 	return Vis_SmithJoint(a2, NoV, NoL);
 #else
 	return Vis_SmithJointApprox(a2, NoV, NoL);
@@ -292,14 +280,9 @@ half Substrate_Vis_GGX_Aniso(float ax, float ay, float NoV, float NoL, float XoV
 	return Vis_SmithJointAniso(ax, ay, NoV, NoL, XoV, XoL, YoV, YoL);
 }
 
-half3 Substrate_F_GGX(half3 F0, half3 F90, half VoH)
+float3 Substrate_F_GGX(half3 F0, half3 F90, half VoH)
 {
-// SUBSTRATE_TODO: Legacy mobile path use EnvBRDFApprox in place of Fresnel evaluation. However its cost seems higher. Need reevaluate if this is needed.
-//#if SHADING_PATH_MOBILE && !MOBILE_HIGH_QUALITY_BRDF
-//	return EnvBRDFApprox(F0, F90, Roughness, NoV);
-//#else
 	return F_Schlick(F0, F90, VoH);
-//#endif
 }
 
 // Transition from Glint to GGX (0=Glint <-> 1=GGX)

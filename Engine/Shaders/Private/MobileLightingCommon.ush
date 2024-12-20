@@ -484,14 +484,11 @@ void AccumulateReflection(
 
 	half3 TopLayerR = ReflectionVector;
 	half SpecularOcclusion = GBuffer.GBufferAO;
-	if (MOBILE_HIGH_QUALITY_BRDF)
-	{
-		// Point lobe in off-specular peak direction
-		ReflectionVector = GetOffSpecularPeakReflectionDir(N, ReflectionVector, GBuffer.Roughness);
-
-		half RoughnessSq = GBuffer.Roughness * GBuffer.Roughness;
-		SpecularOcclusion = GetSpecularOcclusion(NoV, RoughnessSq, SpecularOcclusion);
-	}
+	
+	// Point lobe in off-specular peak direction
+	ReflectionVector = GetOffSpecularPeakReflectionDir(N, ReflectionVector, GBuffer.Roughness);
+	half RoughnessSq = GBuffer.Roughness * GBuffer.Roughness;
+	SpecularOcclusion = GetSpecularOcclusion(NoV, RoughnessSq, SpecularOcclusion);
 
 	// IBL reflection (primary)
 	half3 SpecularIBL = GetImageBasedReflectionLighting_Mobile(ReflectionVector
