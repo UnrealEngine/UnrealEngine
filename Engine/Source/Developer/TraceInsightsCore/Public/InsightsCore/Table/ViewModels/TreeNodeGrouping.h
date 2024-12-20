@@ -61,9 +61,15 @@ class TRACEINSIGHTSCORE_API FTreeNodeGrouping : public ITreeNodeGrouping
 	INSIGHTS_DECLARE_RTTI(FTreeNodeGrouping, ITreeNodeGrouping)
 
 public:
+	FTreeNodeGrouping() : Icon(nullptr) {}
 	FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FSlateBrush* InIcon);
+
 	UE_DEPRECATED(5.6, "BrushName is not used")
 	FTreeNodeGrouping(const FText& InShortName, const FText& InTitleName, const FText& InDescription, const FName InBrushName, const FSlateBrush* InIcon);
+
+	FTreeNodeGrouping(const FTreeNodeGrouping&) = delete;
+	FTreeNodeGrouping& operator=(FTreeNodeGrouping&) = delete;
+
 	virtual ~FTreeNodeGrouping() {}
 
 	virtual FText GetShortName() const override { return ShortName; }
