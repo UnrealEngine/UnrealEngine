@@ -2,6 +2,7 @@
 
 #include "HarmonixMetasound/Nodes/PeakNode.h"
 
+#include "MetasoundAudioBuffer.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeRegistrationMacro.h"
