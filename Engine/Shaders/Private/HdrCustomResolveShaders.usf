@@ -75,7 +75,7 @@ float4 HdrCustomResolveFMaskPS(float4 Pos : SV_POSITION
 {
 	MSCoords P = MSCoordsFromFloat4(Pos);
 
-	float4 sampleSum = float4(0, 0, 0, 1);
+	float4 sampleSum = float4(0, 0, 0, 0);
 	float weightSum = 0;
 
 	for (int i = 0; i < HDR_RESOLVE_NUM_SAMPLES; ++i)
