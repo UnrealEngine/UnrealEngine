@@ -9,6 +9,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMValue.h"
 
 namespace Verse
 {
@@ -21,16 +22,16 @@ void VValueObject::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(GetFieldData(*EmergentType->CppClassInfo), EmergentType->Shape->NumIndexedFields, TEXT("IndexedFields"));
 }
 
-bool VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(VValue, VValue)>& HandlePlaceholder)
+ECompares VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(VValue, VValue)>& HandlePlaceholder)
 {
 	if (!IsStruct())
 	{
-		return this == Other;
+		return (this == Other) ? ECompares::Eq : ECompares::Neq;
 	}
 
 	if (!Other->IsA<VObject>())
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	VEmergentType* EmergentType = GetEmergentType();
@@ -38,12 +39,12 @@ bool VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, const TFu
 
 	if (EmergentType->Type != OtherEmergentType->Type)
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	if (EmergentType->Shape->Fields.Num() != OtherEmergentType->Shape->Fields.Num())
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	// TODO: Optimize for when objects share emergent type
@@ -53,15 +54,15 @@ bool VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, const TFu
 		VValue FieldValue = LoadField(Context, *EmergentType, &It->Value);
 		if (!FieldValue)
 		{
-			return false;
+			return ECompares::Neq;
 		}
 
-		if (!VValue::Equal(Context, OtherObject.LoadField(Context, *It.Key().Get()), FieldValue, HandlePlaceholder))
+		if (ECompares Cmp = VValue::Equal(Context, OtherObject.LoadField(Context, *It.Key().Get()), FieldValue, HandlePlaceholder); Cmp != ECompares::Eq)
 		{
-			return false;
+			return Cmp;
 		}
 	}
-	return true;
+	return ECompares::Eq;
 }
 
 // TODO: Make this (And all other container TypeHash funcs) handle placeholders appropriately

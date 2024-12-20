@@ -222,13 +222,13 @@ void VRational::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisi
 	Visitor.Visit(Denominator, TEXT("Denominator"));
 }
 
-bool VRational::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
+ECompares VRational::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
 	if (!Other->IsA<VRational>())
 	{
-		return false;
+		return ECompares::Neq;
 	}
-	return Eq(Context, *this, Other->StaticCast<VRational>());
+	return Eq(Context, *this, Other->StaticCast<VRational>()) ? ECompares::Eq : ECompares::Neq;
 }
 
 uint32 VRational::GetTypeHashImpl()

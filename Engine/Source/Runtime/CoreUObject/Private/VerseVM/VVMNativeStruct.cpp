@@ -11,6 +11,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
+#include "VerseVM/VVMValue.h"
 
 namespace Verse
 {
@@ -63,13 +64,13 @@ VNativeStruct& VNativeStruct::Duplicate(FAllocationContext Context)
 	return NewObject;
 }
 
-bool VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
+ECompares VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
 	// Since native structs carry blind C++ data, they can only be compared to the exact same type
 	VEmergentType* EmergentType = GetEmergentType();
 	if (EmergentType != Other->GetEmergentType())
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	// Trust the C++ equality operator to do the right thing
@@ -80,7 +81,7 @@ bool VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, const TF
 	// TODO: AutoRTFM::Close and propagate any errors.
 	bool bResult = false;
 	CppStructOps->Identical(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None, bResult);
-	return bResult;
+	return bResult ? ECompares::Eq : ECompares::Neq;
 }
 
 // TODO: Make this (And all other container TypeHash funcs) handle placeholders appropriately

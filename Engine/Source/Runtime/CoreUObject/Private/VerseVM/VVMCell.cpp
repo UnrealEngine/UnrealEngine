@@ -9,6 +9,7 @@
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWeakKeyMapGuard.h"
 #include <type_traits>
 
@@ -50,7 +51,7 @@ void VCell::RunDestructor()
 	CppClassInfo->RunDestructor(this);
 }
 
-bool VCell::Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
+ECompares VCell::Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
 	return GetEmergentType()->CppClassInfo->Equal(Context, this, Other, HandlePlaceholder);
 }
@@ -84,7 +85,7 @@ void VCell::ConductCensusImpl()
 {
 }
 
-bool VCell::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
+ECompares VCell::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
 	V_DIE("VCell subtype without `EqualImpl` override called! Either this type should have an override "
 		  "if comparable OR a non-comparable type is being compared which is an error.");

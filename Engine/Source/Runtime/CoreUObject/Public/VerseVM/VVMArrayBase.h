@@ -17,6 +17,7 @@
 namespace Verse
 {
 
+enum class ECompares : uint8;
 enum class EValueStringFormat;
 struct VInt;
 struct FOpResult;
@@ -427,7 +428,7 @@ public:
 		return false;
 	}
 
-	COREUOBJECT_API bool EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 

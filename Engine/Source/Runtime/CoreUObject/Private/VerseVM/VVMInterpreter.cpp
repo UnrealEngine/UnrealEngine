@@ -728,8 +728,8 @@ class FInterpreter
 
 	static bool Def(FRunningContext Context, VValue ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
-		// This returns true if we encounter a placeholder
-		return VValue::Equal(Context, ResultSlot, Value, [Context, &SuspensionsToFire](VValue Left, VValue Right) {
+		// The comparison returns equal if we encounter a placeholder
+		ECompares Cmp = VValue::Equal(Context, ResultSlot, Value, [Context, &SuspensionsToFire](VValue Left, VValue Right) {
 			// Given how the interpreter is structured, we know these must be resolved
 			// to placeholders. They can't be pointing to values or we should be using
 			// the value they point to.
@@ -761,6 +761,7 @@ class FInterpreter
 				SuspensionsToFire->Tail().Next.Set(Context, NewSuspensionToFire);
 			}
 		});
+		return Cmp == ECompares::Eq;
 	}
 
 	bool Def(VValue ResultSlot, VValue Value)
@@ -2502,7 +2503,7 @@ class FInterpreter
 		// This returns true for placeholders, so if we see any placeholders,
 		// we're not yet done checking for inequality because we need to
 		// check the concrete values.
-		bool Result = VValue::Equal(Context, LeftSource, RightSource, [&](VValue Left, VValue Right) {
+		ECompares Cmp = VValue::Equal(Context, LeftSource, RightSource, [&](VValue Left, VValue Right) {
 			checkSlow(Left.IsPlaceholder() || Right.IsPlaceholder());
 			if (!ToSuspendOn)
 			{
@@ -2510,7 +2511,7 @@ class FInterpreter
 			}
 		});
 
-		if (!Result)
+		if (Cmp == ECompares::Neq)
 		{
 			return {FOpResult::Return};
 		}

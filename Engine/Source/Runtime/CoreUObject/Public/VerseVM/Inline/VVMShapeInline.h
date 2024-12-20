@@ -59,11 +59,14 @@ inline bool VShape::VEntry::operator==(const VShape::VEntry& Other) const
 		case EFieldType::FVerseProperty:
 			return UProperty == Other.UProperty;
 		case EFieldType::Constant:
-			return VValue::Equal(FAllocationContext(FRunningContextPromise()), Value.Get(), Other.Value.Get(),
+		{
+			ECompares Cmp = VValue::Equal(FAllocationContext(FRunningContextPromise()), Value.Get(), Other.Value.Get(),
 				[](VValue Left, VValue Right) {
 					checkSlow(!Left.IsPlaceholder());
 					checkSlow(!Right.IsPlaceholder());
 				});
+			return Cmp == ECompares::Eq;
+		}
 	}
 }
 

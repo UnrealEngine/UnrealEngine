@@ -28,6 +28,13 @@ struct VPlaceholder;
 struct VSuspension;
 struct FOpResult;
 
+enum class ECompares : uint8
+{
+	Neq,
+	Eq,
+	RuntimeError,
+};
+
 struct VValue
 {
 	// Default constructor: initializes to an uninitialized sentry value.
@@ -86,7 +93,7 @@ struct VValue
 	// Note: This is what you want if you want a deep equality check.
 	// This will return true if left and/or right are placeholders.
 	template <typename HandlePlaceholderFunction>
-	static bool Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder);
+	static ECompares Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder);
 
 	// This may return a placeholder which is suspended upon as a FOpResult::Block result would be.
 	static VValue Melt(FAllocationContext Context, VValue Value);

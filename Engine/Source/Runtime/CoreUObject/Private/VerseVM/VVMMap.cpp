@@ -33,17 +33,17 @@ void VMapBase::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(begin(), end(), TEXT("Elements"));
 }
 
-bool VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
+ECompares VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
 	if (!Other->IsA<VMapBase>())
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	VMapBase& OtherMap = Other->StaticCast<VMapBase>();
 	if (Num() != OtherMap.Num())
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	for (int32 i = 0; i < Num(); ++i)
@@ -52,12 +52,16 @@ bool VMapBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFuncti
 		VValue K1 = OtherMap.GetKey(i);
 		VValue V0 = GetValue(i);
 		VValue V1 = OtherMap.GetValue(i);
-		if (!VValue::Equal(Context, K0, K1, HandlePlaceholder) || !VValue::Equal(Context, V0, V1, HandlePlaceholder))
+		if (ECompares CmpKey = VValue::Equal(Context, K0, K1, HandlePlaceholder); CmpKey != ECompares::Eq)
 		{
-			return false;
+			return CmpKey;
+		}
+		if (ECompares CmpVal = VValue::Equal(Context, V0, V1, HandlePlaceholder); CmpVal != ECompares::Eq)
+		{
+			return CmpVal;
 		}
 	}
-	return true;
+	return ECompares::Eq;
 }
 
 uint32 VMapBase::GetTypeHashImpl()
@@ -138,7 +142,7 @@ inline VValue FindInPairDataByHashWithSlot(FAllocationContext Context, VMapBase:
 	uint32 LoopCount = 0;
 	while (!PairData[Slot].Key.Get().IsUninitialized() && LoopCount++ < Capacity)
 	{
-		if (VValue::Equal(Context, PairData[Slot].Key.Get(), Key, [](VValue Left, VValue Right) {}))
+		if (ECompares Cmp = VValue::Equal(Context, PairData[Slot].Key.Get(), Key, [](VValue Left, VValue Right) {}); Cmp == ECompares::Eq)
 		{
 			*OutSlot = Slot;
 			return PairData[Slot].Value.Get();
@@ -233,7 +237,7 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 	if (ExistingVal != Value)
 	{
 		PairType* PairTable = GetPairTable();
-		checkSlow(PairTable[Slot].Key.Get().IsUninitialized() || VValue::Equal(Context, PairTable[Slot].Key.Get(), Key, [](VValue R, VValue L) {}));
+		checkSlow(PairTable[Slot].Key.Get().IsUninitialized() || ECompares::Eq == VValue::Equal(Context, PairTable[Slot].Key.Get(), Key, [](VValue R, VValue L) {}));
 		// See comment below. These can be reverted without locking because the
 		// table is zero initialized. So if the GC races with the stores to revert
 		// these values, it's guaranteed to see a valid VValue.

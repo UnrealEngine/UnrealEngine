@@ -12,6 +12,7 @@
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMTextPrinting.h"
+#include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
@@ -43,34 +44,37 @@ void VArrayBase::VisitReferencesImpl(TVisitor& Visitor)
 	}
 }
 
-bool VArrayBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
+ECompares VArrayBase::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
 	if (!Other->IsA<VArrayBase>())
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	VArrayBase& OtherArray = Other->StaticCast<VArrayBase>();
 	if (Num() != OtherArray.Num())
 	{
-		return false;
+		return ECompares::Neq;
 	}
 
 	if (DetermineCombinedType(GetArrayType(), OtherArray.GetArrayType()) != EArrayType::VValue)
 	{
-		return !Num() || FMemory::Memcmp(GetData(), OtherArray.GetData(), ByteLength()) == 0;
+		if (Num() && FMemory::Memcmp(GetData(), OtherArray.GetData(), ByteLength()) != 0)
+		{
+			return ECompares::Neq;
+		}
 	}
 	else
 	{
 		for (uint32 Index = 0, End = Num(); Index < End; ++Index)
 		{
-			if (!VValue::Equal(Context, GetValue(Index), OtherArray.GetValue(Index), HandlePlaceholder))
+			if (ECompares Cmp = VValue::Equal(Context, GetValue(Index), OtherArray.GetValue(Index), HandlePlaceholder); Cmp != ECompares::Eq)
 			{
-				return false;
+				return Cmp;
 			}
 		}
 	}
-	return true;
+	return ECompares::Eq;
 }
 
 uint32 VArrayBase::GetTypeHashImpl()

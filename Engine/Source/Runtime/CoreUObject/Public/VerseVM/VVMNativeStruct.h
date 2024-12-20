@@ -7,6 +7,7 @@
 
 namespace Verse
 {
+enum class ECompares : uint8;
 struct VClass;
 
 template <typename CppStructType>
@@ -43,7 +44,7 @@ protected:
 
 	VNativeStruct& Duplicate(FAllocationContext Context);
 
-	COREUOBJECT_API bool EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context);

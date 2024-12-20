@@ -17,6 +17,7 @@
 
 namespace Verse
 {
+enum class ECompares : uint8;
 enum class EValueStringFormat;
 struct FAbstractVisitor;
 struct FAccessContext;
@@ -71,7 +72,7 @@ struct VCell
 	COREUOBJECT_API void ConductCensus();
 	COREUOBJECT_API void RunDestructor();
 
-	COREUOBJECT_API bool Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API VValue Melt(FAllocationContext Context);
 	COREUOBJECT_API FOpResult Freeze(FAllocationContext Context);
 	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
@@ -122,7 +123,7 @@ protected:
 	COREUOBJECT_API void ConductCensusImpl();
 
 	// Override this if your cell requries deep comparison (simple comparisons should be inlined in VValue::Equal).
-	COREUOBJECT_API bool EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
 	// Override this if your cell subtype requires a deep hash.
 	COREUOBJECT_API uint32 GetTypeHashImpl();
