@@ -16,8 +16,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"DataflowCore",
 					"Chaos",
-					"ImageCore",
-					"GeometryFramework"		// UDynamicMesh
+					"ImageCore"
 				}
 			);
 		}

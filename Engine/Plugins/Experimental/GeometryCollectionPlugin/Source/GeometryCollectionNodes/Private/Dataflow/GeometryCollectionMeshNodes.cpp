@@ -51,9 +51,6 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FStaticMeshToMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshAppendDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMeshAppendDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowMeshDataflowNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSplitDataflowMeshDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshBooleanDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCopyToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshDataDataflowNode);
@@ -319,114 +316,6 @@ void FMeshAppendDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 
 		SetValue(Context, TObjectPtr<UDynamicMesh>(NewObject<UDynamicMesh>()), &Mesh);
 	}
-}
-
-
-void FDataflowMeshAppendDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	if (Out->IsA(&Mesh))
-	{
-		TObjectPtr<UDataflowMesh> NewMesh = NewObject<UDataflowMesh>();
-
-		if (const UDataflowMesh* const DataflowMesh1 = GetValue(Context, &Mesh))
-		{
-			if (const UDataflowMesh* const DataflowMesh2 = GetValue(Context, &AppendMesh))
-			{
-				if (const UDynamicMesh* const UDynanicMesh1 = DataflowMesh1->DynamicMesh)
-				{
-					if (const UDynamicMesh* const UDynanicMesh2 = DataflowMesh2->DynamicMesh)
-					{
-						if (const UE::Geometry::FDynamicMesh3* const DynMesh1 = UDynanicMesh1->GetMeshPtr())
-						{
-							if (const UE::Geometry::FDynamicMesh3* const DynMesh2 = UDynanicMesh2->GetMeshPtr())
-							{
-								if (DynMesh1->VertexCount() > 0 && DynMesh2->VertexCount() > 0)
-								{
-									UE::Geometry::FDynamicMesh3 ResultDynMesh;
-									UE::Geometry::FDynamicMeshEditor MeshEditor(&ResultDynMesh);
-									ResultDynMesh.EnableAttributes();
-									ResultDynMesh.Attributes()->EnableMaterialID();
-
-									UE::Geometry::FMeshIndexMappings IndexMaps1;
-									MeshEditor.AppendMesh(DynMesh1, IndexMaps1);
-
-									UE::Geometry::FMeshIndexMappings IndexMaps2;
-									MeshEditor.AppendMesh(DynMesh2, IndexMaps2);
-
-									// Reindex material IDs
-									if (DynMesh1->HasAttributes() && DynMesh1->Attributes()->HasMaterialID() && DynMesh2->HasAttributes() && DynMesh2->Attributes()->HasMaterialID())
-									{
-										const int32 MaterialIDOffset = DataflowMesh1->Materials.Num();
-
-										for (const int32 Mesh2TriangleIndex : DynMesh2->TriangleIndicesItr())
-										{
-											int32 InputMaterialID;
-											DynMesh2->Attributes()->GetMaterialID()->GetValue(Mesh2TriangleIndex, &InputMaterialID);
-
-											const int32 NewTriangleIndex = IndexMaps2.GetNewTriangle(Mesh2TriangleIndex);
-											ResultDynMesh.Attributes()->GetMaterialID()->SetValue(NewTriangleIndex, MaterialIDOffset + InputMaterialID);
-										}
-									}
-
-									NewMesh->DynamicMesh = NewObject<UDynamicMesh>();
-									NewMesh->DynamicMesh->SetMesh(MoveTemp(ResultDynMesh));
-								}
-							}
-						}
-					}
-				}	// end if UDynanicMesh1
-
-
-				// Materials
-				NewMesh->Materials.Append(DataflowMesh1->Materials);
-				NewMesh->Materials.Append(DataflowMesh2->Materials);
-			}
-		}
-
-		SetValue(Context, NewMesh, &Mesh);
-	}
-}
-
-void FMakeDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	if (Out->IsA(&Mesh))
-	{
-		TObjectPtr<UDataflowMesh> NewMesh = NewObject<UDataflowMesh>();
-		
-		if (UDynamicMesh* const InDynamicMesh = GetValue(Context, &InMesh))
-		{
-			NewMesh->DynamicMesh = InDynamicMesh;
-		}
-
-		const TArray<TObjectPtr<UMaterialInterface>> MaterialArray = GetValue(Context, &InMaterials);
-		NewMesh->Materials = MaterialArray;
-
-		SetValue(Context, NewMesh, &Mesh);
-	}
-}
-
-void FSplitDataflowMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
-{
-	TObjectPtr<UDynamicMesh> NewMesh;
-	TArray<TObjectPtr<UMaterialInterface>> Materials;
-
-	if (Out->IsA(&Mesh))
-	{
-		if (UDataflowMesh* const InDataflowMesh = GetValue(Context, &InMesh))
-		{
-			NewMesh = InDataflowMesh->DynamicMesh;
-		}
-		SetValue(Context, NewMesh, &Mesh);
-	}
-	else if (Out->IsA(&MaterialArray))
-	{
-		if (UDataflowMesh* const InDataflowMesh = GetValue(Context, &InMesh))
-		{
-			Materials = InDataflowMesh->Materials;
-		}
-		SetValue(Context, Materials, &MaterialArray);
-	}
-	
 }
 
 
