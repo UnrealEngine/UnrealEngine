@@ -362,3 +362,17 @@ FMassArchetypeEntityCollectionWithPayload::FMassArchetypeEntityCollectionWithPay
 {
 	Entities.BuildEntityRanges(TrueIndices);
 }
+
+//-----------------------------------------------------------------------------
+// FMassEntityInChunkDataHandle
+//-----------------------------------------------------------------------------
+bool FMassEntityInChunkDataHandle::IsValid(const FMassArchetypeData* ArchetypeData) const
+{
+	return ArchetypeData != nullptr
+		&& ArchetypeData->IsValidHandle(*this);
+}
+
+bool FMassEntityInChunkDataHandle::IsValid(const FMassArchetypeHandle& ArchetypeHandle) const
+{
+	return IsValid(FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle));
+}

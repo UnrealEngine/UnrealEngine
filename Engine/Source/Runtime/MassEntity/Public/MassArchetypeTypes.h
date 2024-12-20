@@ -196,14 +196,37 @@ public:
 struct FMassRawEntityInChunkData 
 {
 	FMassRawEntityInChunkData() = default;
-	FMassRawEntityInChunkData(uint8* InChunkRawMemory, const int32 InIndexWithinChunk)
-        : ChunkRawMemory(InChunkRawMemory), IndexWithinChunk(InIndexWithinChunk)
-	{}
-	bool IsValid() const { return ChunkRawMemory != nullptr && IndexWithinChunk != INDEX_NONE; }
-	bool operator==(const FMassRawEntityInChunkData & Other) const { return ChunkRawMemory == Other.ChunkRawMemory && IndexWithinChunk == Other.IndexWithinChunk; }
+	FMassRawEntityInChunkData(uint8* InChunkRawMemory, const int32 InIndexWithinChunk);
 
-	uint8* ChunkRawMemory = nullptr;
-	int32 IndexWithinChunk = INDEX_NONE;
+	bool IsSet() const;
+	bool operator==(const FMassRawEntityInChunkData & Other) const;
+
+	uint8* const ChunkRawMemory = nullptr;
+	const int32 IndexWithinChunk = INDEX_NONE;;
+};
+
+//-----------------------------------------------------------------------------
+// FMassEntityInChunkDataHandle
+//-----------------------------------------------------------------------------
+/**
+ * This is an extension of FMassRawEntityInChunkData that provides additional safety features.
+ * It can be used to detect that the underlying data has changed. 
+ */
+struct FMassEntityInChunkDataHandle : FMassRawEntityInChunkData 
+{
+	FMassEntityInChunkDataHandle() = default;
+	FMassEntityInChunkDataHandle(FMassEntityInChunkDataHandle&&) = default;
+	FMassEntityInChunkDataHandle(const FMassEntityInChunkDataHandle&) = default;
+	FMassEntityInChunkDataHandle& operator=(const FMassEntityInChunkDataHandle&);
+	FMassEntityInChunkDataHandle& operator=(FMassEntityInChunkDataHandle&&);
+	FMassEntityInChunkDataHandle(uint8* InChunkRawMemory, const int32 InIndexWithinChunk, const int32 InChunkIndex, const int32 InChunkSerialNumber);
+
+	MASSENTITY_API bool IsValid(const FMassArchetypeData* ArchetypeData) const;
+	MASSENTITY_API bool IsValid(const FMassArchetypeHandle& ArchetypeHandle) const;
+	bool operator==(const FMassEntityInChunkDataHandle& Other) const;
+
+	const int32 ChunkIndex = INDEX_NONE;
+	const int32 ChunkSerialNumber = INDEX_NONE;
 };
 
 //-----------------------------------------------------------------------------
@@ -224,3 +247,46 @@ struct FMassQueryRequirementIndicesMapping
 		return EntityFragments.Num() == 0 || ChunkFragments.Num() == 0;
 	}
 };
+
+
+//-----------------------------------------------------------------------------
+// INLINES
+//-----------------------------------------------------------------------------
+inline FMassRawEntityInChunkData::FMassRawEntityInChunkData(uint8* InChunkRawMemory, const int32 InIndexWithinChunk)
+	: ChunkRawMemory(InChunkRawMemory), IndexWithinChunk(InIndexWithinChunk)
+{}
+
+inline bool FMassRawEntityInChunkData::IsSet() const
+{
+	return ChunkRawMemory != nullptr && IndexWithinChunk != INDEX_NONE;
+}
+
+inline bool FMassRawEntityInChunkData::operator==(const FMassRawEntityInChunkData & Other) const
+{
+	return ChunkRawMemory == Other.ChunkRawMemory && IndexWithinChunk == Other.IndexWithinChunk;
+}
+
+inline FMassEntityInChunkDataHandle& FMassEntityInChunkDataHandle::operator=(const FMassEntityInChunkDataHandle& Other)
+{
+	new (this) FMassEntityInChunkDataHandle(Other);
+	return *this;
+}
+
+inline FMassEntityInChunkDataHandle& FMassEntityInChunkDataHandle::operator=(FMassEntityInChunkDataHandle&& Other)
+{
+	new (this) FMassEntityInChunkDataHandle(Other);
+	return *this;
+}
+
+inline FMassEntityInChunkDataHandle::FMassEntityInChunkDataHandle(uint8* InChunkRawMemory, const int32 InIndexWithinChunk, const int32 InChunkIndex, const int32 InChunkSerialNumber)
+		: FMassRawEntityInChunkData(InChunkRawMemory, InIndexWithinChunk)
+		, ChunkIndex(InChunkIndex), ChunkSerialNumber(InChunkSerialNumber)
+{
+}
+
+inline bool FMassEntityInChunkDataHandle::operator==(const FMassEntityInChunkDataHandle& Other) const
+{
+	return FMassRawEntityInChunkData::operator==(Other)
+		&& ChunkIndex == Other.ChunkIndex
+		&& ChunkSerialNumber == Other.ChunkSerialNumber;
+}

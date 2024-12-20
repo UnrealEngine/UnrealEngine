@@ -128,8 +128,6 @@ struct MASSENTITY_API FMassEntityView
 	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentData instead")
 	T& GetSharedFragmentData() const
 	{
-		/*static T DummyInstance;
-		return DummyInstance;*/
 		return const_cast<T&>(GetConstSharedFragmentData<T>());
 	}
 
@@ -148,9 +146,9 @@ struct MASSENTITY_API FMassEntityView
 
 	bool HasTag(const UScriptStruct& TagType) const;
 
-	bool IsSet() const { return Archetype != nullptr && EntityDataHandle.IsValid(); }
-	bool IsValid() const { return IsSet(); }
-	bool operator==(const FMassEntityView& Other) const { return Archetype == Other.Archetype && EntityDataHandle == Other.EntityDataHandle; }
+	bool IsSet() const;
+	bool IsValid() const;
+	bool operator==(const FMassEntityView& Other) const;
 
 protected:
 	void* GetFragmentPtr(const UScriptStruct& FragmentType) const;
@@ -162,6 +160,24 @@ protected:
 
 private:
 	FMassEntityHandle Entity;
-	FMassRawEntityInChunkData EntityDataHandle;
+	FMassEntityInChunkDataHandle EntityDataHandle;
 	FMassArchetypeData* Archetype = nullptr;
 };
+
+//-----------------------------------------------------------------------------
+// INLINES
+//-----------------------------------------------------------------------------
+inline bool FMassEntityView::IsSet() const
+{
+	return EntityDataHandle.IsValid(Archetype);
+}
+
+inline bool FMassEntityView::IsValid() const
+{
+	return IsSet();
+}
+
+inline bool FMassEntityView::operator==(const FMassEntityView& Other) const
+{
+	return Archetype == Other.Archetype && EntityDataHandle == Other.EntityDataHandle;
+}

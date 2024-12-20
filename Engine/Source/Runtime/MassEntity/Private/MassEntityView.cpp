@@ -3,6 +3,7 @@
 #include "MassEntityView.h"
 #include "MassEntityManager.h"
 #include "MassArchetypeData.h"
+#include "MassTestableEnsures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityView)
 
@@ -33,20 +34,27 @@ FMassEntityView FMassEntityView::TryMakeView(const FMassEntityManager& EntityMan
 
 void* FMassEntityView::GetFragmentPtr(const UScriptStruct& FragmentType) const
 {
-	checkSlow(Archetype && EntityDataHandle.IsValid());
-	if (const int32* FragmentIndex = Archetype->GetFragmentIndex(&FragmentType))
+	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access fragments while no archetype set"), __FUNCTION__))
 	{
-		// failing the below Find means given entity's archetype is missing given FragmentType
-		return Archetype->GetFragmentData(*FragmentIndex, EntityDataHandle);
+		CA_ASSUME(Archetype);
+		if (const int32* FragmentIndex = Archetype->GetFragmentIndex(&FragmentType))
+		{
+			// failing the below Find means given entity's archetype is missing given FragmentType
+			return Archetype->GetFragmentData(*FragmentIndex, EntityDataHandle);
+		}
 	}
 	return nullptr;
 }
 
 void* FMassEntityView::GetFragmentPtrChecked(const UScriptStruct& FragmentType) const
 {
-	checkSlow(Archetype && EntityDataHandle.IsValid());
-	const int32 FragmentIndex = Archetype->GetFragmentIndexChecked(&FragmentType);
-	return Archetype->GetFragmentData(FragmentIndex, EntityDataHandle);
+	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access fragments while no archetype set"), __FUNCTION__))
+	{
+		CA_ASSUME(Archetype);
+		const int32 FragmentIndex = Archetype->GetFragmentIndexChecked(&FragmentType);
+		return Archetype->GetFragmentData(FragmentIndex, EntityDataHandle);
+	}
+	return nullptr;
 }
 
 const void* FMassEntityView::GetConstSharedFragmentPtr(const UScriptStruct& FragmentType) const
@@ -65,20 +73,18 @@ const void* FMassEntityView::GetConstSharedFragmentPtrChecked(const UScriptStruc
 void* FMassEntityView::GetSharedFragmentPtr(const UScriptStruct& FragmentType) const
 {
 	const FSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetSharedFragments().FindByPredicate(FStructTypeEqualOperator(&FragmentType));
-	// @todo: fix constness, should the getter be non-const too?
-	return (SharedFragment != nullptr) ? const_cast<uint8*>(SharedFragment->GetMemory()) : nullptr;
+	return (SharedFragment != nullptr) ? SharedFragment->GetMemory() : nullptr;
 }
 
 void* FMassEntityView::GetSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const
 {
 	const FSharedStruct* SharedFragment = Archetype->GetSharedFragmentValues(Entity).GetSharedFragments().FindByPredicate(FStructTypeEqualOperator(&FragmentType));
 	check(SharedFragment != nullptr);
-	// @todo: fix constness, should the getter be non-const too?
-	return const_cast<uint8*>(SharedFragment->GetMemory());
+	return SharedFragment->GetMemory();
 }
 
 bool FMassEntityView::HasTag(const UScriptStruct& TagType) const
 {
-	checkSlow(Archetype && EntityDataHandle.IsValid());
+	check(EntityDataHandle.IsValid(Archetype));
 	return Archetype->HasTagType(&TagType);
 }
