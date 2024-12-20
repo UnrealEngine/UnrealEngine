@@ -20,6 +20,9 @@ FAutoConsoleVariableRef CVarPhysicsDrivenMotionTeleportThreshold(TEXT("p.mover.p
 FAutoConsoleVariableRef CVarPhysicsDrivenMotionMinStepUpDistance(TEXT("p.mover.physics.MinStepUpDistance"),
 	GPhysicsDrivenMotionDebugParams.MinStepUpDistance, TEXT("Minimum distance that will be considered a step up."));
 
+FAutoConsoleVariableRef CVarPhysicsDrivenMotionMaxCharacterGroundMassRatio(TEXT("p.mover.physics.MaxCharacterGroundMassRatio"),
+	GPhysicsDrivenMotionDebugParams.MaxCharacterGroundMassRatio, TEXT("Maximum ratio between character mass and ground mass as seen by the ground constraint."));
+
 //////////////////////////////////////////////////////////////////////////
 // FMovementSettingsInputs
 

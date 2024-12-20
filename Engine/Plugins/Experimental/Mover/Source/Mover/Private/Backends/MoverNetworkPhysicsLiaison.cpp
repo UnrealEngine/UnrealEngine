@@ -366,6 +366,7 @@ void UMoverNetworkPhysicsLiaisonComponent::SetupConstraint()
 							// The rest get set every frame depending on the current movement mode
 							Constraint->SetCosMaxWalkableSlopeAngle(CommonMovementSettings->MaxWalkSlopeCosine);
 							Constraint->SetVerticalAxis(MoverComp->GetUpDirection());
+							Constraint->SetMaxCharacterGroundMassRatio(GPhysicsDrivenMotionDebugParams.MaxCharacterGroundMassRatio);
 
 							// Enable Physics Simulation
 							MoverComp->UpdatedCompAsPrimitive->SetSimulatePhysics(true);
@@ -583,6 +584,7 @@ void UMoverNetworkPhysicsLiaisonComponent::UpdateConstraintSettings()
 	{
 		Constraint->SetVerticalAxis(MoverComp->GetUpDirection());
 		Constraint->SetCosMaxWalkableSlopeAngle(CommonMovementSettings->MaxWalkSlopeCosine);
+		Constraint->SetMaxCharacterGroundMassRatio(GPhysicsDrivenMotionDebugParams.MaxCharacterGroundMassRatio);
 
 		const UBaseMovementMode* CurrentMode = MoverComp->ModeFSM->GetCurrentMode();
 		if (CurrentMode && CurrentMode->Implements<UPhysicsCharacterMovementModeInterface>())
