@@ -309,10 +309,13 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			auto ExecuteTickWork = [this, CurrentThread, &MyCompletionGraphEvent]()
 			{
+				// !IsCompletionHandleValid is an indication we had previously been ticked this frame and then migrated back
+				if (Target->IsCompletionHandleValid() && Target->IsTickFunctionEnabled())
+				{
 #endif
-			Target->ExecuteTick(Target->CalculateDeltaTime(Context.DeltaSeconds, Context.World), Context.TickType, CurrentThread, MyCompletionGraphEvent);
-
+				Target->ExecuteTick(Target->CalculateDeltaTime(Context.DeltaSeconds, Context.World), Context.TickType, CurrentThread, MyCompletionGraphEvent);
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+				}
 			};
 
 			if (Target->bRunTransactionally)
@@ -327,7 +330,13 @@ public:
 
 			LIGHTWEIGHT_TIME_GUARD_END(FTickFunctionTask, Target->DiagnosticMessage());
 		}
-		Target->ClearTaskInformation();  // This is stale and a good time to clear it for safety
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		const bool bTargetIsValid = (Target->GetLastTickGameTime() != -1.0f); // it's a hack to check for null InternalData
+		if (bTargetIsValid)
+#endif
+		{
+			Target->ClearTaskInformation();  // This is stale and a good time to clear it for safety
+		}
 	}
 };
 

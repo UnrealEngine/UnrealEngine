@@ -2335,7 +2335,7 @@ public:
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void PostLoadSubobjects( FObjectInstancingGraph* OuterInstanceGraph ) override;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ENGINE_API virtual void PostMigrate(FRemoteServerId DestinationServerId) override;
+	ENGINE_API virtual void PostMigrate(const struct FPostMigrateParams& PostMigrateParams) override;
 #endif
 	ENGINE_API virtual void BeginDestroy() override;
 #if !UE_STRIP_DEPRECATED_PROPERTIES
@@ -3224,7 +3224,7 @@ public:
 	FORCEINLINE bool HasDeferredComponentRegistration() const { return bHasDeferredComponentRegistration; }
 
 	/** Returns true if Actor has a registered root component */
-	ENGINE_API bool HasValidRootComponent();
+	ENGINE_API bool HasValidRootComponent() const;
 
 	/** 
 	 * Unregister all currently registered components

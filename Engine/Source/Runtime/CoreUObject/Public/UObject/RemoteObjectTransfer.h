@@ -8,6 +8,39 @@
 #include "UObject/Class.h"
 #include "Async/Async.h"
 
+enum class EObjectMigrationFlags : uint8
+{
+	Invalid 		= 0,
+	Receive			= (1 << 0),
+	Send 			= (1 << 1),
+	ChangeOwnership = (1 << 2),
+
+	/** Receive an object without changing ownership (implies it will be sent back to the server that loaned it) */
+	Borrow = Receive,
+
+	/** Loan an object while retaining ownership (implies the server loaning wants it back) */
+	Loan = Send,
+
+	/** Acquired objects mean the receiving side owns the object */
+	Acquire = Receive | ChangeOwnership,
+
+	/** Reassign objects to relinquish ownership and assign them to the destination server */
+	Reassign = Send | ChangeOwnership,
+};
+ENUM_CLASS_FLAGS(EObjectMigrationFlags);
+
+struct FPostMigrateParams
+{
+	/** The server ID that initiated the migration request */
+	FRemoteServerId RequestingServerId;
+
+	/** The server ID that the request is destined for */
+	FRemoteServerId DestinationServerId;
+
+	/** The flags that determine the semantics of the object migration request */
+	EObjectMigrationFlags MigrationFlags;
+};
+
 namespace UE::RemoteObject::Transfer
 {
 	constexpr uint32 PushMigrationRequestToken = 0xFFFFFFFFu;

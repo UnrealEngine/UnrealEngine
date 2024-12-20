@@ -1424,7 +1424,11 @@ void FActorComponentTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick T
 
 FString FActorComponentTickFunction::DiagnosticMessage()
 {
+#if	UE_WITH_REMOTE_OBJECT_HANDLE
+	return (!Target.IsRemote() ? Target->GetFullName() : Target.GetRemoteId().ToString()) + TEXT("[TickComponent]");
+#else
 	return Target->GetFullName() + TEXT("[TickComponent]");
+#endif
 }
 
 FName FActorComponentTickFunction::DiagnosticContext(bool bDetailed)

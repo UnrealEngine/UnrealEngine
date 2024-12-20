@@ -62,6 +62,10 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/SCS_Node.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteObjectTransfer.h"
+#endif
+
 #if WITH_EDITOR
 #include "FoliageHelper.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
@@ -960,7 +964,10 @@ void AActor::Serialize(FArchive& Ar)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Ar.IsMigratingRemoteObjects())
 	{
+		bool bLocalActorInitialized = IsActorInitialized();
+
 		Ar << CreationTime;
+		Ar << bLocalActorInitialized;
 
 		float CurrentLifespan = 0.0f; 
 		if (Ar.IsSaving())
@@ -972,6 +979,7 @@ void AActor::Serialize(FArchive& Ar)
 		{
 			// When migrating actors are in a state after BeginPlay has been called but we need to call SetLifeSpan to initialize local timer
 			SetLifeSpan(CurrentLifespan);
+			bActorInitialized = bLocalActorInitialized;
 		}
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1144,53 +1152,74 @@ void AActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 
 static USceneComponent* FixupNativeActorComponents(AActor* Actor);
 
-void AActor::PostMigrate(FRemoteServerId DestinationServerId)
+void AActor::PostMigrate(const FPostMigrateParams& PostMigrateParams)
 {
-	Super::PostMigrate(DestinationServerId);
+	Super::PostMigrate(PostMigrateParams);
+
+	// We are using this as a proxy for having ownership until we sort out those mechanics
+	const bool bHasOwnership = bTickFunctionsRegistered;
+	FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+
+	UE_LOG(LogActor, Warning, TEXT("%hs: %s %d (LocalSrvId: %s. ReqSrvId: %s. DstSrvId: %s. HasOwnership: %d)"), __func__, *GetName(), static_cast<int>(PostMigrateParams.MigrationFlags), *LocalServerId.ToString(), *PostMigrateParams.RequestingServerId.ToString(), *PostMigrateParams.DestinationServerId.ToString(), bHasOwnership);
+
+	UWorld* const World = GetWorld();
+	checkf(World, TEXT("Migrated Actor %s (%s) doesn't have a World"), *GetPathName(), *FRemoteObjectId(this).ToString());
 
 	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
-	if (DestinationServerId != UE::RemoteObject::GetGlobalServerId())
+	if (EnumHasAnyFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::Send))
 	{
-		// Remove the actor from the world on this server as it is about to be migrated to another server.
-		// Migrated actors are unique to the server instance that currently owns their memory and are not replicated to other servers.
-		if (UWorld* const World = GetWorld())
-		{
-			ClearComponentOverlaps();
-			UE::Net::Private::FNetPropertyConditionManager::Get().NotifyObjectDestroyed(this);
+		ensureMsgf(PostMigrateParams.DestinationServerId != LocalServerId, TEXT("%hs: Sending Object %s from %s to %s but destination is the same as the Local Server Id."), __func__, *GetName(), *PostMigrateParams.RequestingServerId.ToString(), *PostMigrateParams.DestinationServerId.ToString());
 
-			// Notify net drivers that this actor has been destroyed.
-			if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
+		const bool bRelinquishOwnership = !bHasOwnership || EnumHasAnyFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::ChangeOwnership);
+		if (bRelinquishOwnership)
+		{
+			// Remove the actor from the world on this server as it is about to be migrated to another server.
+			// Migrated actors are unique to the server instance that currently owns their memory and are not replicated to other servers.
+			if (World)
 			{
-				for (FNamedNetDriver& Driver : Context->ActiveNetDrivers)
+				ClearComponentOverlaps();
+				UE::Net::Private::FNetPropertyConditionManager::Get().NotifyObjectDestroyed(this);
+
+				// Notify net drivers that this actor has been destroyed.
+				if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
 				{
-					if (Driver.NetDriver != nullptr && Driver.NetDriver->ShouldReplicateActor(this))
+					for (FNamedNetDriver& Driver : Context->ActiveNetDrivers)
 					{
-						Driver.NetDriver->NotifyActorDestroyed(this);
+						if (Driver.NetDriver != nullptr && Driver.NetDriver->ShouldReplicateActor(this))
+						{
+							Driver.NetDriver->NotifyActorDestroyed(this);
+						}
 					}
 				}
+
+				// Remove the actor from the actor list.
+				World->RemoveActor(this, /*bShouldModifyLevel*/ false);
 			}
 
-			// Remove the actor from the actor list.
-			World->RemoveActor(this, /*bShouldModifyLevel*/ false);
+			// Disabling Ticks prevents them from happening *this frame* while unregistering them stops them from happening *next frame*
+			PrimaryActorTick.SetTickFunctionEnable(false);
+			ForEachComponent(true, [](UActorComponent* ActorComponent)
+			{
+				ActorComponent->PrimaryComponentTick.SetTickFunctionEnable(false);
+			});
+
+			// Clean up the actor's components.
+			UnregisterAllComponents();
+
+			// Unregister the actor's tick function
+			RegisterAllActorTickFunctions(/*bRegisterTickFunctions*/ false, /*bIncludeComponents*/ true);
+
+			// Mark the actor and its direct components as pending kill.
+			MarkComponentsAsGarbage();
+			MarkAsGarbage();
 		}
-
-		// Clean up the actor's components.
-		UnregisterAllComponents();
-
-		// Mark the actor and its direct components as pending kill.
-		MarkAsGarbage();
-		MarkComponentsAsGarbage();
-
-		// Unregister the actor's tick function
-		RegisterAllActorTickFunctions(/*bRegisterTickFunctions*/ false, /*bIncludeComponents*/ true);
 	}
-	else
+	else if (EnumHasAnyFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::Receive))
 	{
+		ensureMsgf(PostMigrateParams.DestinationServerId == UE::RemoteObject::GetGlobalServerId(), TEXT("Unexpected DestinationServerId (%s was not the local ServerId: %s)"), *PostMigrateParams.DestinationServerId.ToString(), *LocalServerId.ToString());
+
 		// Add the actor that was migrated from another server to this server's world
 		GetLevel()->TryAddActorToList(this, /*bAddUnique*/false);
-
-		UWorld* const World = GetWorld();
-		checkf(World != nullptr, TEXT("Migrated Actor %s (%s) doesn't have a World"), *GetPathName(), *FRemoteObjectId(this).ToString());
 
 		// Set the actor's world transform if it has a native rootcomponent.
 		const USceneComponent* SceneRootComponent = FixupNativeActorComponents(this);
@@ -1211,30 +1240,23 @@ void AActor::PostMigrate(FRemoteServerId DestinationServerId)
 		BeginReplication();
 #endif // UE_WITH_IRIS
 
-		RegisterAllActorTickFunctions(true, false);
-
-		TInlineComponentArray<UActorComponent*> Components;
-		GetComponents(Components);
-
-		for (UActorComponent* Component : Components)
+		const bool bAcquiredOwnership = !bHasOwnership && EnumHasAnyFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::ChangeOwnership);
+		if (bAcquiredOwnership)
 		{
-			if (Component->IsRegistered())
-			{
-				Component->RegisterAllComponentTickFunctions(true);
-
-				if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
-				{
-					// UpdateInitialOverlaps needs this flag cleared or it won't run
-					SceneComponent->ClearSkipUpdateOverlaps();
-				}
-			}
+			RegisterAllActorTickFunctions(true, true);
 		}
 
 		ActorHasBegunPlay = EActorBeginPlayState::HasBegunPlay;
 
-		UpdateInitialOverlaps(/*bFromLevelStreaming*/ false);
-		
-		World->AddNetworkActor(this);
+		if (bAcquiredOwnership)
+		{
+			// We are going to assume that the Physics queries on the previous owning server had taken multi-server physics into account
+			// thus we do not actually need to check for Initial Overlaps anymore
+			// ForEachSceneComponent: SceneComponent->ClearSkipUpdateOverlaps();
+			// UpdateInitialOverlaps(/*bFromLevelStreaming*/ false);
+
+			World->AddNetworkActor(this);
+		}
 	}
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -5941,7 +5963,7 @@ bool AActor::IncrementalRegisterComponents(int32 NumComponentsToRegister, FRegis
 	return false;
 }
 
-bool AActor::HasValidRootComponent()
+bool AActor::HasValidRootComponent() const
 { 
 	return (RootComponent != nullptr && RootComponent->IsRegistered()); 
 }

@@ -537,7 +537,7 @@ public:
 	/**
 	 * Called when an object is about to be migrated and after it's been migrated to another process.
 	 */
-	virtual void PostMigrate(FRemoteServerId DestinationServerId) {}
+	virtual void PostMigrate(const struct FPostMigrateParams& PostMigrateParams) {}
 #endif
 
 	/**

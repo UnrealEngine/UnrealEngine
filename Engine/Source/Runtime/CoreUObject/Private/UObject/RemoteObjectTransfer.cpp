@@ -46,7 +46,7 @@ TMulticastDelegate<void()> OnTransactionAbortedDelegate;
 
 FString DebugLastAbortReason;
 
-UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId);
+UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, EObjectMigrationFlags ObjectFlags);
 
 /**
  * Remote object transfer queue. 
@@ -157,7 +157,9 @@ public:
 
 		UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest(%u) %s (was requested: %d, token matches: %d)"), RequestToken, *ObjectId.ToString(), bFoundRequest, bMatchesActiveRequest);
 
-		UObject* Result = MigrateObjectFromObjectData(*ObjectData, RemoteServerId);
+		const bool bAssignedOwnership = (RequestToken == PushMigrationRequestToken);
+		EObjectMigrationFlags MigrationFlags = bAssignedOwnership ? EObjectMigrationFlags::Acquire : EObjectMigrationFlags::Receive;
+		UObject* Result = MigrateObjectFromObjectData(*ObjectData, RemoteServerId, MigrationFlags);
 		checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result) == ObjectId, TEXT("PeerId:%s requested object %s migration from PeerId:%s but received %s"),
 			*GetGlobalServerId().ToString(), *ObjectId.ToString(), *RemoteServerId.ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result).ToString());
 
@@ -202,7 +204,7 @@ void RequestObjectData(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerSer
 	GTransferQueue.RequestRemoteObject(GTransferQueue.ActiveRequestToken.Load(), GTransferQueue.ActiveRequestPriority, ObjectId, CurrentOwnerServerId, DestinationServerId);
 }
 
-UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId)
+UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, EObjectMigrationFlags MigrationFlags)
 {
 	using namespace UE::RemoteObject::Serialization;
 	check(!AutoRTFM::IsClosed());
@@ -226,9 +228,13 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServe
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	FPostMigrateParams PostMigrateParams;
+	PostMigrateParams.RequestingServerId = RemoteServerId;
+	PostMigrateParams.DestinationServerId = GetGlobalServerId();
+	PostMigrateParams.MigrationFlags = MigrationFlags;
 	for (UObject* ReceivedObject : ReceivedObjects)
 	{
-		ReceivedObject->PostMigrate(GetGlobalServerId());
+		ReceivedObject->PostMigrate(PostMigrateParams);
 	}
 #endif
 
@@ -263,10 +269,20 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 		UE_LOG(LogRemoteObject, Verbose, TEXT("Aborting transaction, need obj id %s on server %s"),
 			*ObjectId.ToString(),
 			*CurrentOwnerServerId.ToString());
+		
+		if (UE_LOG_ACTIVE(LogRemoteObject, VeryVerbose))
+		{
+			ANSICHAR HumanReadableString[8192] = { 0 };
+			constexpr int32 SkipNumCalls = 5;
+			FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, sizeof(HumanReadableString), SkipNumCalls);
+			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("Callstack: %hs"), HumanReadableString);
+		}
 	};
 
 	if (AutoRTFM::IsClosed())
 	{
+		// TODO: DO we want to log when we're pulling over an object we've NEVER known about?!
+		// 
 		// if we are in a transaction, abort so the outer handler can renegotiate object transfers and retry
 		SetAbortReason(TEXT("object migration"));
 		AutoRTFM::AbortTransaction();
@@ -340,7 +356,7 @@ void MigrateObjectToRemoteServerWithExplicitPriority(uint32 RequestToken, FRemot
 		for(UObject* SO : SentObjects)
 		{
 			FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
-			UE_LOG(LogRemoteObjectD, Verbose, TEXT("         sent subobject : %s"), *SubObjectId.ToString());
+			UE_LOG(LogRemoteObject, Verbose, TEXT("         sent subobject : %s [%s]"), *SubObjectId.ToString(), *GetNameSafe(SO));
 		}
 
 		// Notify that object data has been migrated (actually will be but SendObjectData does a MoveTemp on the data)
@@ -358,10 +374,16 @@ void MigrateObjectToRemoteServerWithExplicitPriority(uint32 RequestToken, FRemot
 			// Notify that objects have been migrated to a remote server
 			OnObjectsSentDelegate.Broadcast(SentObjects, DestinationServerId);
 
+			// Are we loaning it out or changing ownership?
+			const bool bOwnershipChange = (RequestToken == PushMigrationRequestToken);
+			FPostMigrateParams PostMigrateParams;
+			PostMigrateParams.RequestingServerId = RequestPriority;
+			PostMigrateParams.DestinationServerId = DestinationServerId;
+			PostMigrateParams.MigrationFlags = bOwnershipChange ? EObjectMigrationFlags::Reassign : EObjectMigrationFlags::Loan;
 			for (UObject* SentObject : SentObjects)
 			{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-				SentObject->PostMigrate(DestinationServerId);
+				SentObject->PostMigrate(PostMigrateParams);
 #endif
 				MarkAsRemote(SentObject, DestinationServerId);
 			}
@@ -512,7 +534,7 @@ void ExecuteTransactionalInternal(FRemoteServerId InWorkPriority, const TFunctio
 
 		PhysicsQueryBeginRequestDelegate.ExecuteIfBound();
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional : iteration %u request %u pri %s --"), LocalIterationNumber, GTransferQueue.ActiveRequestToken.Load(), *ExecutingWorkPriority.ToString());
+		UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("-- ExecuteTransactional : iteration %u request %u pri %s --"), LocalIterationNumber, GTransferQueue.ActiveRequestToken.Load(), *ExecutingWorkPriority.ToString());
 
 		// we might run through this loop after the work succeeds in the case
 		// that the work prefetches objects that it doesn't access
@@ -609,7 +631,7 @@ void ExecuteTransactionalInternal(FRemoteServerId InWorkPriority, const TFunctio
 				double TimeNow = FPlatformTime::Seconds();
 				if (TimeNow > LastWaitingPrintTime + 1.0)
 				{
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : waiting for %d responses..."), GTransferQueue.PendingRequests);
+					UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("   : waiting for %d responses..."), GTransferQueue.PendingRequests);
 					LastWaitingPrintTime = TimeNow;
 				}
 			}
@@ -623,13 +645,13 @@ void ExecuteTransactionalInternal(FRemoteServerId InWorkPriority, const TFunctio
 			// now we also might have migrated objects away, so check to see if LockedObjects == RequestedObjects
 			if(GTransferQueue.LockedObjects.Num() != GTransferQueue.RequestedObjects.Num())
 			{
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : locked count %d mismatches requests %d, did we give up locked objects? trying again..."), GTransferQueue.LockedObjects.Num(), GTransferQueue.RequestedObjects.Num());
+				UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("   : locked count %d mismatches requests %d, did we give up locked objects? trying again..."), GTransferQueue.LockedObjects.Num(), GTransferQueue.RequestedObjects.Num());
 
 				// try again!
 				continue;
 			}
 
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : READY: all %d requested objects are locked"), GTransferQueue.RequestedObjects.Num());
+			UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("   : READY: all %d requested objects are locked"), GTransferQueue.RequestedObjects.Num());
 
 			// all of the requested objects are locked, try to perform the work
 			if (!bWorkSucceeded)
@@ -641,12 +663,12 @@ void ExecuteTransactionalInternal(FRemoteServerId InWorkPriority, const TFunctio
 				if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
 				{
 					// the work aborted, it should have inserted a new requested object, retry
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work ABORTED (%s)"), *DebugLastAbortReason);
+					UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("   : work ABORTED (%s)"), *DebugLastAbortReason);
 					OnTransactionAbortedDelegate.Broadcast();
 				}
 				else
 				{
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work COMPLETED!"));
+					UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("   : work COMPLETED!"));
 
 					bWorkSucceeded = true;
 					OnTransactionCompletedDelegate.Broadcast();
@@ -672,11 +694,11 @@ void ExecuteTransactionalInternal(FRemoteServerId InWorkPriority, const TFunctio
 		// to loop back to the top
 		if (bWorkSucceeded)
 		{
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional %u DONE --"), GTransferQueue.ActiveRequestToken.Load());
+			UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("-- ExecuteTransactional %u DONE --"), GTransferQueue.ActiveRequestToken.Load());
 		}
 		else
 		{
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional %u ABANDONED, context switching to higher priority work --"), GTransferQueue.ActiveRequestToken.Load());
+			UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("-- ExecuteTransactional %u ABANDONED, context switching to higher priority work --"), GTransferQueue.ActiveRequestToken.Load());
 		}
 
 		GTransferQueue.EndRequest();
@@ -706,7 +728,7 @@ void ExecuteTransactionalInternal(FRemoteServerId InWorkPriority, const TFunctio
 
 void WaitForServersToSync()
 {
-	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- WaitForServersToSync --"));
+	UE_LOG(LogRemoteObjectD, VeryVerbose, TEXT("-- WaitForServersToSync --"));
 	WaitForServersToSyncDelegate.ExecuteIfBound();
 }
 

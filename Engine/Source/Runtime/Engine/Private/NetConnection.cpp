@@ -2896,7 +2896,12 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 
 		if (PlayerController)
 		{
-			PlayerController->UpdatePing(NewLag);
+			// PlayerController is valid and local (as opposed to currently loaned out)
+			UE_CLOG(PlayerController.IsRemote(), LogNet, Warning, TEXT("%hs: PlayerController is unexpectedly a RemoteObject"), __func__);
+			if (!PlayerController.IsRemote())
+			{
+				PlayerController->UpdatePing(NewLag);
+			}
 		}
 
 		if (NetPing.IsValid())
