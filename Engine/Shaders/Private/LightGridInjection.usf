@@ -28,8 +28,8 @@ RWStructuredBuffer<uint> RWNumCulledLightsGrid;
 	#define RWCulledLightDataGrid	RWCulledLightDataGrid32Bit
 #endif
 
-RWStructuredBuffer<uint> RWNextCulledLightData;
-RWStructuredBuffer<uint> RWNextCulledLightLink;
+RWStructuredBuffer<uint> RWCulledLightDataAllocator;
+RWStructuredBuffer<uint> RWCulledLightLinkAllocator;
 RWStructuredBuffer<uint> RWCulledLightLinks;
 
 uint NumReflectionCaptures;
@@ -412,7 +412,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 
 #if USE_LINKED_CULL_LIST
 			uint NextLink;
-			WaveInterlockedAddScalar_(RWNextCulledLightLink[0], 1U, NextLink);
+			WaveInterlockedAddScalar_(RWCulledLightLinkAllocator[0], 1U, NextLink);
 
 			if (NextLink < NumAvailableLinks)
 			{
@@ -451,9 +451,9 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 	#if FEATURE_LEVEL == FEATURE_LEVEL_ES3_1
 	// Adreno compiler fails to reg-alloc on 6xx for this shader,
 	// and doesn't support UGPR spilling, so just fails to compile.
-	InterlockedAdd(RWNextCulledLightData[0], NumVisibleLights, CulledLightDataStart);
+	InterlockedAdd(RWCulledLightDataAllocator[0], NumVisibleLights, CulledLightDataStart);
 	#else
-	WaveInterlockedAdd_(RWNextCulledLightData[0], NumVisibleLights, CulledLightDataStart);
+	WaveInterlockedAdd_(RWCulledLightDataAllocator[0], NumVisibleLights, CulledLightDataStart);
 	#endif
 
 	// Mega Lights are order dependent
@@ -484,7 +484,7 @@ void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds,
 		{
 #if USE_LINKED_CULL_LIST
 			uint NextLink;
-			WaveInterlockedAddScalar_(RWNextCulledLightLink[0], 1U, NextLink);
+			WaveInterlockedAddScalar_(RWCulledLightLinkAllocator[0], 1U, NextLink);
 
 			if (NextLink < NumAvailableLinks)
 			{
@@ -508,7 +508,7 @@ void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds,
 
 #if USE_LINKED_CULL_LIST
 	uint CulledReflectionCaptureDataStart;
-	WaveInterlockedAdd_(RWNextCulledLightData[0], NumVisibleCaptures, CulledReflectionCaptureDataStart);
+	WaveInterlockedAdd_(RWCulledLightDataAllocator[0], NumVisibleCaptures, CulledReflectionCaptureDataStart);
 
 	// Reflection captures are order dependent
 	OutputReversedLinkedList(LinkOffset, NumVisibleCaptures, CulledReflectionCaptureDataStart, false);
@@ -555,7 +555,7 @@ bool AddToCell(inout FCellWriter CellWriter, uint PrimitiveIndex, uint IndexInCe
 
 	// otherwise store in linked list
 	uint NextLink;
-	WaveInterlockedAddScalar_(RWNextCulledLightLink[0], 1U, NextLink);
+	WaveInterlockedAddScalar_(RWCulledLightLinkAllocator[0], 1U, NextLink);
 
 	if (NextLink < NumAvailableLinks)
 	{
@@ -700,7 +700,7 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 
 	if (ThreadIndex == 0)
 	{
-		InterlockedAdd(RWNextCulledLightData[0], CellNumVisibleLights, CulledLightDataStart);
+		InterlockedAdd(RWCulledLightDataAllocator[0], CellNumVisibleLights, CulledLightDataStart);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -771,7 +771,7 @@ void CullReflectionCaptures_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellB
 
 	if (ThreadIndex == 0)
 	{
-		InterlockedAdd(RWNextCulledLightData[0], CellNumVisibleReflectionCaptures, CulledLightDataStart);
+		InterlockedAdd(RWCulledLightDataAllocator[0], CellNumVisibleReflectionCaptures, CulledLightDataStart);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -1000,18 +1000,18 @@ void DebugLightGridPS(
 
 #ifdef FeedbackStatusCS
 
-StructuredBuffer<uint> NextCulledLightDataBuffer;
+StructuredBuffer<uint> CulledLightDataAllocatorBuffer;
 uint NumCulledLightDataEntries;
 
-StructuredBuffer<uint> NextCulledLightLinkBuffer;
+StructuredBuffer<uint> CulledLightLinkAllocatorBuffer;
 
 uint StatusMessageId;
 
 [numthreads(1, 1, 1)]
 void FeedbackStatusCS()
 {												
-	uint NumAllocatedEntries = NextCulledLightDataBuffer[0];
-	uint NumAllocatedLinks = NextCulledLightLinkBuffer[0];
+	uint NumAllocatedEntries = CulledLightDataAllocatorBuffer[0];
+	uint NumAllocatedLinks = CulledLightLinkAllocatorBuffer[0];
 
 	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 4U);
 
