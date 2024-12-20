@@ -201,6 +201,17 @@ TSharedRef<SWidget> SGraphNodeAnimTransition::GenerateRichTooltip()
 			];
 	}
 
+	if (TransNode->bDisabled)
+	{
+		Widget->AddSlot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("TransitionRuleDisabled", "Disabled"))
+			];
+	}
+
 	Widget->AddSlot()
 		.AutoHeight()
 		.Padding( 2.0f )
@@ -351,6 +362,11 @@ FLinearColor SGraphNodeAnimTransition::StaticGetTransitionColor(UAnimStateTransi
 	if (TransNode->bSharedRules)
 	{
 		BaseColor = TransNode->SharedColor;
+	}
+
+	if (TransNode->bDisabled)
+	{
+		BaseColor = FLinearColor(0.125, 0.125, 0.125, 0.5);
 	}
 
 	return bIsHovered ? HoverColor : BaseColor;

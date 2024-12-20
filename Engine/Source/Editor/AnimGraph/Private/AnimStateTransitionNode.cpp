@@ -87,6 +87,7 @@ UAnimStateTransitionNode::UAnimStateTransitionNode(const FObjectInitializer& Obj
 	SharedCrossfadeIdx = INDEX_NONE;
 	SharedCrossfadeGuid.Invalidate();
 	Bidirectional = false;
+	bDisabled = false;
 	PriorityOrder = 1;
 	LogicType = ETransitionLogicType::TLT_StandardBlend;
 }

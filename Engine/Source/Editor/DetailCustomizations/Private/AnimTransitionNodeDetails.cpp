@@ -477,7 +477,7 @@ void FAnimTransitionNodeDetails::AssignUniqueColorsToAllSharedNodes(UEdGraph* Cu
 				SharedColor.R = (colorIdx & 1 ? 1.0f : 0.15f);
 				SharedColor.G = (colorIdx & 2 ? 1.0f : 0.15f);
 				SharedColor.B = (colorIdx & 4 ? 1.0f : 0.15f);
-				SharedColor.A = 0.25f;
+				SharedColor.A = 1.0f;
 
 				// Storing this on the UAnimStateTransitionNode really bugs me. But its a pain to iterate over all the widget nodes at once
 				// and we may want the shared color to be customizable in the details view

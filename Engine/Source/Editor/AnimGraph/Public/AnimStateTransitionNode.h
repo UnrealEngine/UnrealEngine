@@ -83,6 +83,10 @@ class UAnimStateTransitionNode : public UAnimStateNodeBase
 	UPROPERTY(EditAnywhere, Category=Transition)
 	bool Bidirectional;
 
+	/** Whether or not to disable this transition from being enterable */
+	UPROPERTY(EditAnywhere, Category=Transition)
+	bool bDisabled;
+
 	/** The rules for this transition may be shared with other transition nodes */
 	UPROPERTY()
 	bool bSharedRules;

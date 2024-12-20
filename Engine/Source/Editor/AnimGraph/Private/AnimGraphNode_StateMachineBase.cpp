@@ -614,6 +614,11 @@ void UAnimGraphNode_StateMachineBase::OnProcessDuringCompilation(IAnimBlueprintC
 		{
 			UAnimStateTransitionNode* TransitionNode = *TransitionIt;
 
+			if (TransitionNode->bDisabled)
+			{
+				continue;
+			}
+			
 			const int32 TransitionIndex = Oven.FindOrAddTransition(FMachineCreator::FUniqueTransition(TransitionNode, StateNode));
 			FAnimationTransitionBetweenStates& BakedTransition = Oven.GetMachine().Transitions[TransitionIndex];
 
