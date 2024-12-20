@@ -1237,6 +1237,7 @@ void FProjectedShadowInfo::RenderProjection(
 	auto* PassParameters = GraphBuilder.AllocParameters<FShadowProjectionPassParameters>();
 	*PassParameters = CommonPassParameters;
 	PassParameters->View = View->GetShaderParameters();
+	PassParameters->RenderTargets.MultiViewCount = (View->bIsMobileMultiViewEnabled) ? 2 : (View->Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
 
 	if (RenderTargets.DepthTarget)
 	{
