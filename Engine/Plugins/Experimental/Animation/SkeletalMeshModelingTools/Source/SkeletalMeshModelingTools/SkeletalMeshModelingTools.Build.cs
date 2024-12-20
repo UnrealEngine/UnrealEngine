@@ -19,8 +19,6 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"InteractiveToolsFramework",
 				"MeshModelingTools",
 				"MeshModelingToolsEditorOnly",
-				"MeshModelingToolsEditorOnlyExp",
-				"MeshModelingToolsExp",
 				"ModelingComponentsEditorOnly",
 				"ModelingToolsEditorMode",
 				"SkeletalMeshEditor",

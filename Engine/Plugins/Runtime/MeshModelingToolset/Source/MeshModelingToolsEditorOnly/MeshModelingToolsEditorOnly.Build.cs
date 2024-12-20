@@ -13,13 +13,21 @@ public class MeshModelingToolsEditorOnly : ModuleRules
 			{
 				"Core",
 				"InteractiveToolsFramework",
+				"MeshDescription",
+				"StaticMeshDescription",
+				"SkeletalMeshDescription",
 				"GeometryCore",
+				"GeometryFramework",
+				"DynamicMesh",
+				"MeshConversion",
 				"MeshModelingTools",
 				"ModelingComponents",
-				"ModelingOperatorsEditorOnly",
+				"ModelingComponentsEditorOnly",
 				"ModelingOperators",
+				"ModelingOperatorsEditorOnly",
 				"PropertyEditor",
-				"DynamicMesh",
+				"SkeletalMeshUtilitiesCommon",
+				"SkeletalMeshModifiers"
 				// ... add other public dependencies that you statically link with here ...
 			}
 		);
@@ -28,6 +36,16 @@ public class MeshModelingToolsEditorOnly : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"Engine",
+				"RenderCore",
+				"InputCore",
+				"UnrealEd",
+				"Persona",
+				"AdvancedPreviewScene",
+				"SceneOutliner",
+				"Slate",
+				"Json",
+				"ApplicationCore"
 				// ... add private dependencies that you statically link with here ...	
 			}
 		);

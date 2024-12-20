@@ -50,6 +50,7 @@ public class ExampleCharacterFXEditor : ModuleRules
 				"GeometryFramework",
 				"InputCore",
 				"InteractiveToolsFramework",
+				"MeshModelingToolsEditorOnly",
 				"MeshModelingToolsEditorOnlyExp",
 				"ModelingComponentsEditorOnly",
 				"ModelingComponents",
