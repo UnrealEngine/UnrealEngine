@@ -374,8 +374,9 @@ static FOnDemandIoBackendStats* GStatistics = nullptr;
 static FDelegateHandle GStatisticsEndFrameDelegateHandle;
 static FDelegateHandle GStatisticsOnScreenDelegateHandle;
 
-FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
+FOnDemandIoBackendStats::FOnDemandIoBackendStats(const FAvailableEndPoints& InAvailableEndPoints, FBackendStatus& InStatus)
 	: BackendStatus(InStatus)
+	, AvailableEndPoints(InAvailableEndPoints)
 {
 	static constexpr float OneOver1024 = 1.0f / 1024.0f;
 
@@ -454,6 +455,16 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 					TStringBuilder<256> BackendStatusText;
 					BackendStatusText << TEXT("IAS Backend Status: ");
 					BackendStatus.ToString(BackendStatusText);
+
+					FString CdnUrl = AvailableEndPoints.GetCurrent();
+					if (!CdnUrl.IsEmpty())
+					{
+						BackendStatusText << TEXT(" | ") << CdnUrl;
+					}
+					else
+					{
+						BackendStatusText << TEXT(" | Disconnected");
+					}
 
 					FCoreDelegates::EOnScreenMessageSeverity Verbosity = BackendStatus.IsHttpError() ?	FCoreDelegates::EOnScreenMessageSeverity::Error :
 																										FCoreDelegates::EOnScreenMessageSeverity::Info;
@@ -588,7 +599,7 @@ class FAnalyticsRecording : public IAnalyticsRecording
 {
 public:
 	FAnalyticsRecording() = delete;
-	FAnalyticsRecording(const FAvailableEndPoints& InAvailableEndPoints, FBackendStatus& InBackendStatus)
+	FAnalyticsRecording(const FAvailableEndPoints& InAvailableEndPoints, const FBackendStatus& InBackendStatus)
 		: AvailableEndPoints(InAvailableEndPoints)
 		, BackendStatus(InBackendStatus)
 	{
@@ -632,18 +643,21 @@ private:
 
 	void Report(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override
 	{
-		FString CdnUrl = AvailableEndPoints.GetCurrent();
-
-		// Strip the prefix from the url as some analytics systems may have trouble dealing with it
-		if (!CdnUrl.RemoveFromStart(TEXT("http://")))
+		if (AvailableEndPoints.HasCurrent())
 		{
-			CdnUrl.RemoveFromStart(TEXT("https://"));
+			FString CdnUrl = AvailableEndPoints.GetCurrent();
+
+			// Strip the prefix from the url as some analytics systems may have trouble dealing with it
+			if (!CdnUrl.RemoveFromStart(TEXT("http://")))
+			{
+				CdnUrl.RemoveFromStart(TEXT("https://"));
+			}
+
+			AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IasCdnUrl"), MoveTemp(CdnUrl));
 		}
 
-		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
-			, TEXT("IasCdnUrl"), MoveTemp(CdnUrl)
-			, TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0 // Report if the system has ever actually managed to make a connection
-		);
+		// Report if the system has ever actually managed to make a connection
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0);
 
 		if (GIasReportHttpAnalyticsEnabled)
 		{
@@ -782,7 +796,7 @@ private:
 	bool bRecording = true;
 };
 
-TUniquePtr<IAnalyticsRecording> FOnDemandIoBackendStats::StartAnalyticsRecording(const FAvailableEndPoints& AvailableEndPoints) const
+TUniquePtr<IAnalyticsRecording> FOnDemandIoBackendStats::StartAnalyticsRecording() const
 {
 	TUniquePtr<FAnalyticsRecording> Recording = MakeUnique<FAnalyticsRecording>(AvailableEndPoints, BackendStatus);
 

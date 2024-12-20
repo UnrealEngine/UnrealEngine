@@ -17,7 +17,15 @@ struct FAvailableEndPoints
 
 	const FString& GetCurrent() const
 	{
-		return Urls[Current];
+		if (HasCurrent())
+		{
+			return Urls[Current];
+		}
+		else
+		{
+			static FString EmptyString(TEXT("Disconnected"));
+			return EmptyString;
+		}
 	}
 
 	int32 Current = INDEX_NONE;

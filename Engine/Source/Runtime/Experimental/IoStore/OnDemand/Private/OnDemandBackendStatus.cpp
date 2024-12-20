@@ -19,7 +19,7 @@ bool FBackendStatus::IsHttpEnabled(EIoChunkType ChunkType) const
 		((CurrentFlags & uint8(EFlags::HttpBulkOptionalDisabled)) == 0 && GIasHttpOptionalBulkDataEnabled));
 }
 
-void FBackendStatus::ToString(FStringBuilderBase& Builder)
+void FBackendStatus::ToString(FStringBuilderBase& Builder) const
 {
 	if (IsCacheEnabled())
 	{

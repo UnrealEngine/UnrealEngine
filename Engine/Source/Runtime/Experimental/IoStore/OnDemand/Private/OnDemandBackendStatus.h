@@ -87,7 +87,7 @@ public:
 		AddOrRemoveFlags(EFlags::AbandonCache, bAbandon, TEXT("Abandon cache"));
 	}
 
-	void ToString(FStringBuilderBase& Builder);
+	void ToString(FStringBuilderBase& Builder) const;
 
 private:
 

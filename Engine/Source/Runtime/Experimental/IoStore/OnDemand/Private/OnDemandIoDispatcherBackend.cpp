@@ -919,9 +919,9 @@ private:
 	FIoRequestQueue CompletedRequests;
 	FChunkRequestQueue HttpRequests;
 	TArray<FChunkRequest*> PendingCacheGets;
-	FBackendStatus BackendStatus; 
-	FOnDemandIoBackendStats Stats;
+	FBackendStatus BackendStatus;
 	FAvailableEndPoints AvailableEps;
+	FOnDemandIoBackendStats Stats;
 	FDistributedEndpointUrl DistributionUrl;
 	FEventRef DistributedEndpointEvent;
 
@@ -941,7 +941,7 @@ private:
 FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FOnDemandIoStore& InIoStore, TUniquePtr<IIasCache>&& InCache)
 	: IoStore(InIoStore)
 	, Cache(MoveTemp(InCache))
-	, Stats(BackendStatus)
+	, Stats(AvailableEps, BackendStatus)
 	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 {
 	EndpointTestPath = Config.TocPath;
@@ -1484,7 +1484,7 @@ TUniquePtr<IAnalyticsRecording> FOnDemandIoBackend::StartAnalyticsRecording() co
 {
 	if (GIasReportAnalyticsEnabled)
 	{
-		return Stats.StartAnalyticsRecording(AvailableEps);
+		return Stats.StartAnalyticsRecording();
 	}
 
 	return TUniquePtr<IAnalyticsRecording>();
