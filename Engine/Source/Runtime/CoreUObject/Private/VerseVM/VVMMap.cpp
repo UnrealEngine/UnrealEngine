@@ -324,7 +324,7 @@ FOpResult VMutableMap::FreezeImpl(FAllocationContext Context)
 		Context,
 		[](FAllocationContext Context, VValue Value) {
 			FOpResult Result = VValue::Freeze(Context, Value);
-			V_DIE_UNLESS(Result.Kind == FOpResult::Return); // Map values should always be valid.
+			V_DIE_UNLESS(Result.IsReturn()); // Map values should always be valid.
 			return Result.Value;
 		});
 	V_RETURN(MapCopy);

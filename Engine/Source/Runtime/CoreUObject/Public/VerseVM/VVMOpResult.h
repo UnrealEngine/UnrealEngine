@@ -54,6 +54,11 @@ struct FOpResult
 	{
 	}
 
+	bool IsReturn() const
+	{
+		return Kind == Return;
+	}
+
 	EKind Kind;
 	VValue Value;
 };

@@ -131,7 +131,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 				return MeltResult;
 			}
 			FOpResult Result = NewObject.SetField(Context, *It->Key.Get(), MeltResult);
-			V_DIE_UNLESS(Result.Kind == FOpResult::Return);
+			V_DIE_UNLESS(Result.IsReturn());
 		}
 	}
 
@@ -155,7 +155,7 @@ FOpResult VValueObject::FreezeImpl(FAllocationContext Context)
 	for (uint64 I = 0; I < NumIndexedFields; ++I)
 	{
 		FOpResult Result = VValue::Freeze(Context, Data[I].Get(Context));
-		V_DIE_UNLESS(Result.Kind == FOpResult::Return); // Verse objects should always contain valid data.
+		V_DIE_UNLESS(Result.IsReturn()); // Verse objects should always contain valid data.
 		TargetData[I].Set(Context, Result.Value);
 	}
 	V_RETURN(NewObject);

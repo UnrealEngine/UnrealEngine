@@ -126,7 +126,7 @@ FOpResult VMutableArray::FreezeImpl(FAllocationContext Context)
 		for (uint32 I = 0; I < Num(); ++I)
 		{
 			FOpResult Result = VValue::Freeze(Context, GetValue(I));
-			V_DIE_UNLESS(Result.Kind == FOpResult::Return); // Values inside a Verse-native array should always be valid.
+			V_DIE_UNLESS(Result.IsReturn()); // Values inside a Verse-native array should always be valid.
 			FrozenArray.SetValue(Context, I, Result.Value);
 		}
 	}

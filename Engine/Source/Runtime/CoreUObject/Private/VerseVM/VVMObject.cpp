@@ -32,7 +32,7 @@ VValue VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentTyp
 		case EFieldType::FProperty:
 		{
 			FOpResult Ref = VNativeRef::Get(Context, GetData(CppClassInfo), Field->UProperty);
-			V_DIE_UNLESS(Ref.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			V_DIE_UNLESS(Ref.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
 			return Ref.Value;
 		}
 		case EFieldType::FPropertyVar:

@@ -306,7 +306,7 @@ FOpResult VClass::NewNativeStruct(FAllocationContext Context)
 	VEmergentType& ExistingEmergentType = *GetUETypeChecked<UVerseStruct>()->EmergentType;
 	VNativeStruct* NewObject = &VNativeStruct::NewUninitialized(Context, ExistingEmergentType);
 	FOpResult Result = InitInstance(Context, *ExistingEmergentType.Shape, NewObject->GetData(*ExistingEmergentType.CppClassInfo));
-	if (Result.Kind != FOpResult::Return)
+	if (!Result.IsReturn())
 	{
 		return Result;
 	}
@@ -788,7 +788,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		UObject* CDO = UeClass->GetDefaultObject();
 		V_DIE_UNLESS(CDO);
 		FOpResult InitResult = InitInstance(Context, *UeClass->Shape, CDO);
-		V_DIE_UNLESS(InitResult.Kind == FOpResult::Return);
+		V_DIE_UNLESS(InitResult.IsReturn());
 	}
 
 	return UeClassOrStruct;
@@ -807,7 +807,7 @@ FOpResult VClass::InitInstance(FAllocationContext Context, VShape& Shape, void* 
 			if (Entry.IsConstant() && !Entry.IsMethod())
 			{
 				FOpResult Result = VObject::SetField(Context, Shape, *FieldName, Data, Entry.Value.Get());
-				if (Result.Kind != FOpResult::Return)
+				if (!Result.IsReturn())
 				{
 					return Result;
 				}

@@ -150,7 +150,7 @@ FOpResult VNativeStruct::FreezeImpl(FAllocationContext Context)
 			case EFieldType::FVerseProperty:
 			{
 				FOpResult FreezeResult = VValue::Freeze(Context, It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
-				V_DIE_UNLESS(FreezeResult.Kind == FOpResult::Return); // Verse properties should always contain valid data.
+				V_DIE_UNLESS(FreezeResult.IsReturn()); // Verse properties should always contain valid data.
 				It->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(NewData)->Set(Context, FreezeResult.Value);
 				break;
 			}

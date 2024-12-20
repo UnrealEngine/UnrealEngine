@@ -1152,7 +1152,7 @@ class FInterpreter
 	}
 
 #define OP_RESULT_HELPER(Result)                  \
-	if (Result.Kind != FOpResult::Return)         \
+	if (!Result.IsReturn())         \
 	{                                             \
 		if (Result.Kind == FOpResult::Block)      \
 		{                                         \
@@ -1560,7 +1560,7 @@ class FInterpreter
 	{
 		VValue Value = GetOperand(Op.Value);
 		FOpResult Result = VValue::Freeze(Context, Value);
-		if (Result.Kind == FOpResult::Return)
+		if (Result.IsReturn())
 		{
 			DEF(Op.Dest, Result.Value);
 		}
@@ -1919,7 +1919,7 @@ class FInterpreter
 			if (VPropertyType* FieldType = Entry.Type.Get())
 			{
 				FOpResult Result = RequireTypeConcrete(*FieldType);
-				if (Result.Kind != FOpResult::Return)
+				if (!Result.IsReturn())
 				{
 					return Result;
 				}
@@ -1953,7 +1953,7 @@ class FInterpreter
 			for (uint32 Index = 0; Index < Tuple->NumElements; Index++)
 			{
 				FOpResult Result = RequireTypeConcrete(*Tuple->GetElementTypes()[Index]);
-				if (Result.Kind != FOpResult::Return)
+				if (!Result.IsReturn())
 				{
 					return Result;
 				}
@@ -1962,7 +1962,7 @@ class FInterpreter
 		else if (VArrayPropertyType* ArrayType = Type.DynamicCast<VArrayPropertyType>())
 		{
 			FOpResult Result = RequireTypeConcrete(*ArrayType->Inner);
-			if (Result.Kind != FOpResult::Return)
+			if (!Result.IsReturn())
 			{
 				return Result;
 			}
@@ -1970,12 +1970,12 @@ class FInterpreter
 		else if (VMapPropertyType* MapType = Type.DynamicCast<VMapPropertyType>())
 		{
 			FOpResult KeyResult = RequireTypeConcrete(*MapType->Key);
-			if (KeyResult.Kind != FOpResult::Return)
+			if (!KeyResult.IsReturn())
 			{
 				return KeyResult;
 			}
 			FOpResult ValueResult = RequireTypeConcrete(*MapType->Inner);
-			if (ValueResult.Kind != FOpResult::Return)
+			if (!ValueResult.IsReturn())
 			{
 				return ValueResult;
 			}
@@ -2691,7 +2691,7 @@ class FInterpreter
 		VValue LeftSource = GetOperand(Op.LeftSource);                  \
 		VValue RightSource = GetOperand(Op.RightSource);                \
 		FOpResult Result = OpName##ImplHelper(LeftSource, RightSource); \
-		if (Result.Kind == FOpResult::Return)                           \
+		if (Result.IsReturn())                           \
 		{                                                               \
 			/* success returns the left - value */                      \
 			Def(Op.Dest, LeftSource);                                   \
@@ -3911,7 +3911,7 @@ public:
 FOpResult VFunction::Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals)
 {
 	FOpResult Result = FInterpreter::Invoke(Context, *this, MoveTemp(Arguments), NamedArgs, NamedArgVals);
-	check(Result.Kind != FOpResult::Return || !Result.Value.IsPlaceholder());
+	check(!Result.IsReturn() || !Result.Value.IsPlaceholder());
 	return Result;
 }
 
@@ -3925,7 +3925,7 @@ FOpResult VFunction::Invoke(FRunningContext Context, VValue Argument, TWriteBarr
 		return Result;
 	}
 	FOpResult Result = FInterpreter::Invoke(Context, *this, VFunction::Args{Argument}, nullptr, nullptr);
-	check(Result.Kind != FOpResult::Return || !Result.Value.IsPlaceholder());
+	check(!Result.IsReturn() || !Result.Value.IsPlaceholder());
 	return Result;
 }
 

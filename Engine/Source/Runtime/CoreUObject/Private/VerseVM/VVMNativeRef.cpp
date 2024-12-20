@@ -115,7 +115,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 			VArray& Array = VArray::New(Context, NumElements, [Context, NativeValue, &Iterator](uint32 Index) {
 				FOpResult TupleElem = VNativeRef::Get(Context, NativeValue, *Iterator);
 				++Iterator;
-				V_DIE_UNLESS(TupleElem.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+				V_DIE_UNLESS(TupleElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
 				return TupleElem.Value;
 			});
 			V_RETURN(Array);
@@ -126,7 +126,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
 		VArray& Array = VArray::New(Context, NativeValue.Num(), [Context, ArrayProperty, &NativeValue](uint32 Index) {
 			FOpResult ArrayElem = VNativeRef::Get(Context, NativeValue.GetElementPtr(Index), ArrayProperty->Inner);
-			V_DIE_UNLESS(ArrayElem.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			V_DIE_UNLESS(ArrayElem.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
 			return ArrayElem.Value;
 		});
 		V_RETURN(Array);
@@ -146,9 +146,9 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		{
 			void* Data = NativeValue.GetPairPtr(Pair);
 			FOpResult EntryKey = VNativeRef::Get(Context, Data, MapProperty->KeyProp);
-			V_DIE_UNLESS(EntryKey.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			V_DIE_UNLESS(EntryKey.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
 			FOpResult EntryValue = VNativeRef::Get(Context, Data, MapProperty->ValueProp);
-			V_DIE_UNLESS(EntryValue.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			V_DIE_UNLESS(EntryValue.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
 			Pairs.Push({EntryKey.Value, EntryValue.Value});
 		}
 
@@ -160,7 +160,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context, void* Container, FProperty
 		if (OptionProperty->IsSet(NativeValue))
 		{
 			FOpResult Inner = VNativeRef::Get(Context, NativeValue, OptionProperty->GetValueProperty());
-			V_DIE_UNLESS(Inner.Kind == FOpResult::Return); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
+			V_DIE_UNLESS(Inner.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
 			V_RETURN(VOption::New(Context, Inner.Value));
 		}
 		else
@@ -215,7 +215,7 @@ template FOpResult VNativeRef::Set<true>(FAllocationContext Context, VNativeStru
 template FOpResult VNativeRef::Set<false>(FAllocationContext Context, std::nullptr_t Base, void* Container, FProperty* Property, VValue Value);
 
 #define OP_RESULT_HELPER(Result)          \
-	if (Result.Kind != FOpResult::Return) \
+	if (!Result.IsReturn()) \
 	{                                     \
 		return Result;                    \
 	}

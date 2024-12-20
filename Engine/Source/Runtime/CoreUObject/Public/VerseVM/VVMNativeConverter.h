@@ -445,11 +445,11 @@ struct FNativeConverter
 		FOpResult Result{FOpResult::Return};
 		auto ElementFromVValue = [&](const VValue ElementValue, auto& OutNativeElement) {
 			// Only convert this element if the previous element successfully converted
-			if (Result.Kind == FOpResult::Return)
+			if (Result.IsReturn())
 			{
 				TFromVValue<typename TRemoveReference<decltype(OutNativeElement)>::Type> NativeElement;
 				Result = FromVValue(Context, ElementValue, NativeElement);
-				if (Result.Kind == FOpResult::Return)
+				if (Result.IsReturn())
 				{
 					OutNativeElement = NativeElement.GetValue();
 				}
@@ -485,7 +485,7 @@ struct FNativeConverter
 		{
 			TFromVValue<ElementType> NativeElement;
 			FOpResult ElementOpResult = FromVValue(Context, Element, NativeElement);
-			if (ElementOpResult.Kind != FOpResult::Return)
+			if (!ElementOpResult.IsReturn())
 			{
 				return ElementOpResult;
 			}
@@ -506,13 +506,13 @@ struct FNativeConverter
 		{
 			TFromVValue<KeyType> NativeKey;
 			FOpResult KeyOpResult = FromVValue(Context, Pair.Key, NativeKey);
-			if (KeyOpResult.Kind != FOpResult::Return)
+			if (!KeyOpResult.IsReturn())
 			{
 				return KeyOpResult;
 			}
 			TFromVValue<ValueType> NativeValue;
 			FOpResult ValueOpResult = FromVValue(Context, Pair.Value, NativeValue);
-			if (ValueOpResult.Kind != FOpResult::Return)
+			if (!ValueOpResult.IsReturn())
 			{
 				return ValueOpResult;
 			}
@@ -530,7 +530,7 @@ struct FNativeConverter
 		{
 			TFromVValue<ValueType> NativeValue;
 			FOpResult ValueOpResult = FromVValue(Context, Option->GetValue(), NativeValue);
-			if (ValueOpResult.Kind != FOpResult::Return)
+			if (!ValueOpResult.IsReturn())
 			{
 				return ValueOpResult;
 			}
