@@ -1302,8 +1302,9 @@ void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 		return;
 	}
 
-	const bool bInstancedKey   = KeyProp  ->ContainsInstancedObjectProperty();
-	const bool bInstancedValue = ValueProp->ContainsInstancedObjectProperty();
+	const bool bUsesDynamicInstancing = InstanceGraph && InstanceGraph->CanUseDynamicInstancing();
+	const bool bInstancedKey   = KeyProp  ->ContainsInstancedObjectProperty() || bUsesDynamicInstancing;
+	const bool bInstancedValue = ValueProp->ContainsInstancedObjectProperty() || bUsesDynamicInstancing;
 
 	if (!bInstancedKey && !bInstancedValue)
 	{

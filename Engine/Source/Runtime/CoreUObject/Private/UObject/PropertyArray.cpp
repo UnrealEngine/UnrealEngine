@@ -1166,7 +1166,8 @@ void FArrayProperty::FinishDestroyInternal( void* Data ) const
  */
 void FArrayProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph)
 {
-	if (Data && Inner->ContainsInstancedObjectProperty())
+	if (Data
+		&& (Inner->ContainsInstancedObjectProperty() || (InstanceGraph && InstanceGraph->CanUseDynamicInstancing())))
 	{
 		FScriptArrayHelper ArrayHelper(this, Data);
 		FScriptArrayHelper DefaultArrayHelper(this, DefaultData);

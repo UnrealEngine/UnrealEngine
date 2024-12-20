@@ -808,7 +808,8 @@ void FSetProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 		return;
 	}
 
-	const bool bInstancedElement = ElementProp->ContainsInstancedObjectProperty();
+	const bool bUsesDynamicInstancing = InstanceGraph && InstanceGraph->CanUseDynamicInstancing();
+	const bool bInstancedElement = ElementProp->ContainsInstancedObjectProperty() || bUsesDynamicInstancing;
 
 	if (!bInstancedElement)
 	{

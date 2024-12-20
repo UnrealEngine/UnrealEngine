@@ -470,7 +470,9 @@ void FOptionalProperty::FinishDestroyInternal( void* Data ) const
 
 void FOptionalProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, struct FObjectInstancingGraph* InstanceGraph)
 {
-	if (Data && IsSet(Data) && ValueProperty->ContainsInstancedObjectProperty())
+	if (Data
+		&& IsSet(Data)
+		&& (ValueProperty->ContainsInstancedObjectProperty() || (InstanceGraph && InstanceGraph->CanUseDynamicInstancing())))
 	{
 		ValueProperty->InstanceSubobjects(Data, DefaultData, InOwner, InstanceGraph);
 	}
