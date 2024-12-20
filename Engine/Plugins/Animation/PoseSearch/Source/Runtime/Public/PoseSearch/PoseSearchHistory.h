@@ -5,6 +5,7 @@
 #include "BonePose.h"
 #include "Containers/RingBuffer.h"
 #include "DrawDebugHelpers.h"
+#include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "PoseSearch/PoseHistoryProvider.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchTrajectoryLibrary.h"
@@ -207,12 +208,7 @@ private:
 		TRingBuffer<FPoseHistoryEntry> Entries;
 	} PoseData;
 
-#if ENABLE_ANIM_DEBUG
-	
-	// used to analyze thread safety
-	mutable FThreadSafeCounter PoseDataThreadSafeCounter = 0;
-
-#endif // ENABLE_ANIM_DEBUG
+	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(PoseDataThreadSafeCounter);
 };
 
 struct POSESEARCH_API FMemStackPoseHistory : public IPoseHistory
