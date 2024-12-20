@@ -406,11 +406,10 @@ void FUIFrameworkWidgetTree::AuthorityRemoveAllWidgetsFromActorChannel()
 
 FUIFrameworkWidgetTreeEntry* FUIFrameworkWidgetTree::LocalGetEntryByReplicationId(int32 ReplicationId)
 {
-	if (const int32* Index = ItemMap.Find(ReplicationId))
+	return Entries.FindByPredicate([ReplicationId](const FUIFrameworkWidgetTreeEntry& Entry)
 	{
-		return &Entries[*Index];
-	}
-	return nullptr;
+		return Entry.ReplicationID == ReplicationId;
+	});
 }
 
 const FUIFrameworkWidgetTreeEntry* FUIFrameworkWidgetTree::LocalGetEntryByReplicationId(int32 ReplicationId) const
