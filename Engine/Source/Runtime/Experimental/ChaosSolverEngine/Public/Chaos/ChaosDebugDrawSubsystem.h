@@ -36,6 +36,7 @@ protected:
 	void RenderFrame(FChaosDDRenderer& Renderer, const ChaosDD::Private::FChaosDDFramePtr& Frame);
 	void OnWorldTickStart(ELevelTick TickType, float Dt);
 	void OnWorldTickEnd(ELevelTick TickType, float Dt);
+	void UpdateDrawRegion();
 	void RenderScene();
 	static void StaticOnWorldTickStart(UWorld* World, ELevelTick TickType, float Dt);
 	static void StaticOnWorldTickEnd(UWorld* World, ELevelTick TickType, float Dt);
