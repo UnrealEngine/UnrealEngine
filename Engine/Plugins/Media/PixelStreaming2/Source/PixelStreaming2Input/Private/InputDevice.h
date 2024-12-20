@@ -4,6 +4,7 @@
 
 #include "IInputDevice.h"
 #include "IPixelStreaming2InputHandler.h"
+#include "Misc/CoreMiscDefines.h"
 
 namespace UE::PixelStreaming2Input
 {
@@ -29,6 +30,7 @@ namespace UE::PixelStreaming2Input
 		void  AddInputHandler(TSharedPtr<IPixelStreaming2InputHandler> InputHandler);
 		uint8 OnControllerConnected();
 		void  OnControllerDisconnected(uint8 DeleteControllerId);
+		bool  GetPlatformUserAndDevice(uint8 ControllerId, FInputDeviceId& OutDeviceId, FPlatformUserId& OutPlatformUser);
 
 		static TSharedPtr<FInputDevice> GetInputDevice();
 
@@ -51,12 +53,10 @@ namespace UE::PixelStreaming2Input
 		TArray<TWeakPtr<IPixelStreaming2InputHandler>> InputHandlers;
 
 		/**
-		 * The array of connected controllers. As each device can have multiple controllers, we want to make sure that each controller of each device is unique
+		 * The map of connected controllers. As each handler can have multiple input devices, we want to make sure that each controller of each device is unique
 		 * As such, a simple incrementer approach is not applicable and we must instead keep track of all the connected controllers
 		 *
-		 * NOTE: We store each input handler as a weakptr as we don't want to be the reason
-		 * the handler doesn't get deleted. Each handler should be tied to a Streamer's lifecycle
 		 */
-		TArray<uint8> ConnectedControllers;
+		TMap<uint8, TPair<FInputDeviceId, FPlatformUserId>> InputDevices;
 	};
 } // namespace UE::PixelStreaming2Input

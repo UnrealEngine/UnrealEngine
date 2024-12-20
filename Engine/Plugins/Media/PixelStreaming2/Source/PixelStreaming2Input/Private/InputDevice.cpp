@@ -2,6 +2,7 @@
 
 #include "InputDevice.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 
 TSharedPtr<UE::PixelStreaming2Input::FInputDevice> UE::PixelStreaming2Input::FInputDevice::InputDevice;
 
@@ -14,11 +15,7 @@ namespace UE::PixelStreaming2Input
 			return InputDevice;
 		}
 
-		TSharedPtr<FInputDevice> Device = TSharedPtr<FInputDevice>(new FInputDevice());
-		if (Device)
-		{
-			InputDevice = Device;
-		}
+		InputDevice = TSharedPtr<FInputDevice>(new FInputDevice());
 		return InputDevice;
 	}
 
@@ -92,18 +89,52 @@ namespace UE::PixelStreaming2Input
 
 	uint8 FInputDevice::OnControllerConnected()
 	{
+		TArray<uint8> InputDeviceKeys;
+		InputDevices.GenerateKeyArray(InputDeviceKeys);
+
+		// Find the next available controller id. eg [0, 2, 3] will return 1
 		uint8 NextControllerId = 0;
-		while (ConnectedControllers.Contains(NextControllerId))
+		while (InputDeviceKeys.Contains(NextControllerId))
 		{
 			NextControllerId++;
 		}
 
-		ConnectedControllers.Add(NextControllerId);
+		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+		FInputDeviceId				DeviceId = DeviceMapper.AllocateNewInputDeviceId();
+		FPlatformUserId				UserId = DeviceMapper.GetPlatformUserForNewlyConnectedDevice();
+		DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, UserId, EInputDeviceConnectionState::Connected);
+
+		InputDevices.Add(NextControllerId, { DeviceId, UserId });
+
 		return NextControllerId;
 	}
 
 	void FInputDevice::OnControllerDisconnected(uint8 DeleteControllerId)
 	{
-		ConnectedControllers.Remove(DeleteControllerId);
+		FInputDeviceId							DeviceId = INPUTDEVICEID_NONE;
+		FPlatformUserId							PlatformUserId = PLATFORMUSERID_NONE;
+		if (!GetPlatformUserAndDevice(DeleteControllerId, DeviceId, PlatformUserId))
+		{
+			return;
+		}
+		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+		DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, DeviceMapper.GetUserForUnpairedInputDevices(), EInputDeviceConnectionState::Disconnected);
+
+		InputDevices.Remove(DeleteControllerId);
+	}
+
+	bool FInputDevice::GetPlatformUserAndDevice(uint8 ControllerId, FInputDeviceId& OutDeviceId, FPlatformUserId& OutPlatformUser)
+	{
+		if (!InputDevices.Contains(ControllerId))
+		{
+			OutDeviceId = INPUTDEVICEID_NONE;
+			OutPlatformUser = PLATFORMUSERID_NONE;
+			return false;
+		}
+
+		TPair<FInputDeviceId, FPlatformUserId> DevicePair = InputDevices[ControllerId];
+		OutDeviceId = DevicePair.Get<0>();
+		OutPlatformUser = DevicePair.Get<1>();
+		return true;
 	}
 } // namespace UE::PixelStreaming2Input
