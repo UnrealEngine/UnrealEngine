@@ -3413,6 +3413,7 @@ FBlake3Hash FBlueprintCompileReinstancer::CalculateConstructionHash(const UClass
 	{
 		return Obj->IsA<UFunction>();
 	}));
+	Objects.Sort([](const UObject& A, const UObject& B) { return A.GetFName().LexicalLess(B.GetFName()); });
 	Objects.Add(ForClass->ClassDefaultObject);
 	
 	FUtf8String TemplateData = UE::JsonObjectGraph::Stringify(
