@@ -69,10 +69,10 @@ public:
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterInputConnection(&TargetMesh);
-		RegisterInputConnection(&SamplingRadius);
-		RegisterInputConnection(&MaxNumSamples);
-		RegisterInputConnection(&SubSampleDensity);
-		RegisterInputConnection(&RandomSeed);
+		RegisterInputConnection(&SamplingRadius) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&MaxNumSamples) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&SubSampleDensity) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&RandomSeed) .SetCanHidePin(true).SetPinIsHidden(true);
 		RegisterOutputConnection(&SamplePoints);
 		RegisterOutputConnection(&SampleTriangleIDs);
 		RegisterOutputConnection(&SampleBarycentricCoords);
@@ -151,12 +151,12 @@ public:
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterInputConnection(&TargetMesh);
-		RegisterInputConnection(&SamplingRadius);
-		RegisterInputConnection(&MaxNumSamples);
-		RegisterInputConnection(&SubSampleDensity);
-		RegisterInputConnection(&RandomSeed);
-		RegisterInputConnection(&MaxSamplingRadius);
-		RegisterInputConnection(&SizeDistributionPower);
+		RegisterInputConnection(&SamplingRadius) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&MaxNumSamples) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&SubSampleDensity) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&RandomSeed) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&MaxSamplingRadius) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&SizeDistributionPower) .SetCanHidePin(true).SetPinIsHidden(true);
 		RegisterOutputConnection(&SamplePoints);
 		RegisterOutputConnection(&SampleRadii);
 		RegisterOutputConnection(&SampleTriangleIDs);
@@ -247,12 +247,12 @@ public:
 	{
 		RegisterInputConnection(&TargetMesh);
 		RegisterInputConnection(&VertexWeights);
-		RegisterInputConnection(&SamplingRadius);
-		RegisterInputConnection(&MaxNumSamples);
-		RegisterInputConnection(&SubSampleDensity);
-		RegisterInputConnection(&RandomSeed);
-		RegisterInputConnection(&MaxSamplingRadius);
-		RegisterInputConnection(&SizeDistributionPower);
+		RegisterInputConnection(&SamplingRadius) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&MaxNumSamples) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&SubSampleDensity) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&RandomSeed) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&MaxSamplingRadius) .SetCanHidePin(true).SetPinIsHidden(true);
+		RegisterInputConnection(&SizeDistributionPower) .SetCanHidePin(true).SetPinIsHidden(true);
 		RegisterOutputConnection(&SamplePoints);
 		RegisterOutputConnection(&SampleRadii);
 		RegisterOutputConnection(&SampleTriangleIDs);
