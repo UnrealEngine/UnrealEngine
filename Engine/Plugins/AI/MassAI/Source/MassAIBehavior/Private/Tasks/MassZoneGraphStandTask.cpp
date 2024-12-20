@@ -12,6 +12,7 @@
 #include "MassSignalSubsystem.h"
 #include "MassSimulationLOD.h"
 #include "StateTreeLinker.h"
+#include "MassStateTreeDependency.h"
 
 bool FMassZoneGraphStandTask::Link(FStateTreeLinker& Linker)
 {
@@ -24,6 +25,17 @@ bool FMassZoneGraphStandTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(MassSignalSubsystemHandle);
 
 	return true;
+}
+
+void FMassZoneGraphStandTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly(LocationHandle);
+	Builder.AddReadWrite(MoveTargetHandle);
+	Builder.AddReadWrite(ShortPathHandle);
+	Builder.AddReadWrite(CachedLaneHandle);
+	Builder.AddReadOnly(MovementParamsHandle);
+	Builder.AddReadOnly(ZoneGraphSubsystemHandle);
+	Builder.AddReadWrite(MassSignalSubsystemHandle);
 }
 
 EStateTreeRunStatus FMassZoneGraphStandTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

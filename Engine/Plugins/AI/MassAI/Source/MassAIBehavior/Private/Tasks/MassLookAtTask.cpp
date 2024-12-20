@@ -6,6 +6,7 @@
 #include "MassSignalSubsystem.h"
 #include "MassStateTreeExecutionContext.h"
 #include "StateTreeLinker.h"
+#include "MassStateTreeDependency.h"
 
 bool FMassLookAtTask::Link(FStateTreeLinker& Linker)
 {
@@ -13,6 +14,13 @@ bool FMassLookAtTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(LookAtHandle);
 	
 	return true;
+}
+
+void FMassLookAtTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadWrite<FMassLookAtFragment>();
+	// @todo this is only needed when InstanceData.Duration, but there's no way to tell at this point.
+	Builder.AddReadWrite<UMassSignalSubsystem>();
 }
 
 EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

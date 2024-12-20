@@ -11,6 +11,7 @@
 #include "MassStateTreeExecutionContext.h"
 #include "StateTreeLinker.h"
 #include "MassDebugger.h"
+#include "MassStateTreeDependency.h"
 
 
 FMassZoneGraphFindWanderTarget::FMassZoneGraphFindWanderTarget()
@@ -27,13 +28,21 @@ bool FMassZoneGraphFindWanderTarget::Link(FStateTreeLinker& Linker)
 	return true;
 }
 
+void FMassZoneGraphFindWanderTarget::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly(LocationHandle);
+	Builder.AddReadOnly(ZoneGraphSubsystemHandle);
+	Builder.AddReadOnly(ZoneGraphAnnotationSubsystemHandle);
+	Builder.AddReadOnly(MassCrowdSubsystemHandle);
+}
+
 EStateTreeRunStatus FMassZoneGraphFindWanderTarget::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	const FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 
 	const FMassZoneGraphLaneLocationFragment& LaneLocation = Context.GetExternalData(LocationHandle);
 	const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetExternalData(ZoneGraphSubsystemHandle);
-	UZoneGraphAnnotationSubsystem& ZoneGraphAnnotationSubsystem = Context.GetExternalData(ZoneGraphAnnotationSubsystemHandle);
+	const UZoneGraphAnnotationSubsystem& ZoneGraphAnnotationSubsystem = Context.GetExternalData(ZoneGraphAnnotationSubsystemHandle);
 	const UMassCrowdSubsystem& MassCrowdSubsystem = Context.GetExternalData(MassCrowdSubsystemHandle);
 
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);

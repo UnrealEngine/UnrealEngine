@@ -8,6 +8,11 @@
 
 struct FStateTreeExecutionContext;
 struct FMassZoneGraphAnnotationFragment;
+namespace UE::MassBehavior
+{
+	struct FStateTreeDependencyBuilder;
+};
+
 /**
  * Evaluator to expose ZoneGraph Annotation Tags for decision-making.
  */
@@ -33,6 +38,7 @@ protected:
 	virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<FMassZoneGraphAnnotationFragment> AnnotationTagsFragmentHandle;
 };

@@ -18,6 +18,10 @@ struct FMassZoneGraphCachedLaneFragment;
 struct FAgentRadiusFragment;
 struct FMassMovementParameters;
 class UZoneGraphSubsystem;
+namespace UE::MassBehavior
+{
+	struct FStateTreeDependencyBuilder;
+};
 
 USTRUCT()
 struct MASSAIBEHAVIOR_API FMassZoneGraphTargetLocation
@@ -94,6 +98,7 @@ protected:
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); };
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	bool RequestPath(FMassStateTreeExecutionContext& Context, const FMassZoneGraphTargetLocation& TargetLocation) const;
 

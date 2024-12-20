@@ -7,6 +7,10 @@
 #include "MassComponentHitEvaluator.generated.h"
 
 class UMassComponentHitSubsystem;
+namespace UE::MassBehavior
+{
+	struct FStateTreeDependencyBuilder;
+}
 
 /**
  * Evaluator to extract last hit from the MassComponentHitSubsystem and expose it for tasks and transitions
@@ -35,6 +39,7 @@ protected:
 	virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<UMassComponentHitSubsystem> ComponentHitSubsystemHandle;
 };

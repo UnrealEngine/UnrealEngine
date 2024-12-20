@@ -14,6 +14,10 @@ class USmartObjectSubsystem;
 struct FMassSmartObjectUserFragment;
 struct FMassZoneGraphLaneLocationFragment;
 struct FTransformFragment;
+namespace UE::MassBehavior
+{
+	struct FStateTreeDependencyBuilder;
+};
 
 USTRUCT()
 struct MASSAIBEHAVIOR_API FMassFindSmartObjectTaskInstanceData
@@ -55,6 +59,7 @@ protected:
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<USmartObjectSubsystem> SmartObjectSubsystemHandle;
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;

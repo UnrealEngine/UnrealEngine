@@ -12,6 +12,7 @@
 #include "SmartObjectZoneAnnotations.h"
 #include "StateTreeLinker.h"
 #include "ZoneGraphAnnotationSubsystem.h"
+#include "MassStateTreeDependency.h"
 
 FMassFindSmartObjectTask::FMassFindSmartObjectTask()
 {
@@ -30,6 +31,18 @@ bool FMassFindSmartObjectTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(LocationHandle);
 
 	return true;
+}
+
+void FMassFindSmartObjectTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	// note that we're marking this dependency as ReadOnly, even though the subsystem itself is being fetched in
+	// the RW mode. No RW operations are performed, however. This comment is here to serve as reminder, that
+	// if the "no rw operations being performed" state changes the call below needs to change to `Builder.AddReadWrite`
+	Builder.AddReadOnly(SmartObjectSubsystemHandle);
+	Builder.AddReadWrite(MassSignalSubsystemHandle);
+	Builder.AddReadOnly(EntityTransformHandle);
+	Builder.AddReadWrite(SmartObjectUserHandle);
+	Builder.AddReadOnly(LocationHandle);
 }
 
 void FMassFindSmartObjectTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
@@ -158,8 +171,7 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 			const float DelayInSeconds = SearchInterval * FMath::FRandRange(1.0f - SearchIntervalDeviation, 1.0f + SearchIntervalDeviation);
 				
 			InstanceData.NextUpdate = World->GetTimeSeconds() + DelayInSeconds;
-			UMassSignalSubsystem& MassSignalSubsystem = Context.GetExternalData(MassSignalSubsystemHandle);
-			MassSignalSubsystem.DelaySignalEntityDeferred(MassStateTreeContext.GetMassEntityExecutionContext(), UE::Mass::Signals::SmartObjectRequestCandidates, Entity, DelayInSeconds);
+			SignalSubsystem.DelaySignalEntityDeferred(MassStateTreeContext.GetMassEntityExecutionContext(), UE::Mass::Signals::SmartObjectRequestCandidates, Entity, DelayInSeconds);
 		}
 	}
 	

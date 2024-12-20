@@ -3,7 +3,6 @@
 #include "Tasks/MassUseSmartObjectTask.h"
 #include "Engine/World.h"
 #include "MassAIBehaviorTypes.h"
-#include "MassCommonFragments.h"
 #include "MassNavigationFragments.h"
 #include "MassSignalSubsystem.h"
 #include "MassSmartObjectFragments.h"
@@ -13,6 +12,7 @@
 #include "MassZoneGraphNavigationUtils.h"
 #include "SmartObjectSubsystem.h"
 #include "StateTreeLinker.h"
+#include "MassStateTreeDependency.h"
 
 //----------------------------------------------------------------------//
 // FMassUseSmartObjectTask
@@ -28,11 +28,18 @@ bool FMassUseSmartObjectTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(SmartObjectSubsystemHandle);
 	Linker.LinkExternalData(MassSignalSubsystemHandle);
-	Linker.LinkExternalData(EntityTransformHandle);
 	Linker.LinkExternalData(SmartObjectUserHandle);
 	Linker.LinkExternalData(MoveTargetHandle);
 
 	return true;
+}
+
+void FMassUseSmartObjectTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadWrite(SmartObjectSubsystemHandle);
+	Builder.AddReadWrite(MassSignalSubsystemHandle);
+	Builder.AddReadWrite(SmartObjectUserHandle);
+	Builder.AddReadWrite(MoveTargetHandle);
 }
 
 EStateTreeRunStatus FMassUseSmartObjectTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

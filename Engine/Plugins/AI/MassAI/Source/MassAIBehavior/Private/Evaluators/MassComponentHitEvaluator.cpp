@@ -3,10 +3,10 @@
 #include "Evaluators/MassComponentHitEvaluator.h"
 #include "MassAIBehaviorTypes.h"
 #include "MassComponentHitSubsystem.h"
+#include "MassStateTreeDependency.h"
 #include "MassStateTreeExecutionContext.h"
 #include "Engine/World.h"
 #include "StateTreeLinker.h"
-
 
 bool FMassComponentHitEvaluator::Link(FStateTreeLinker& Linker)
 {
@@ -15,10 +15,15 @@ bool FMassComponentHitEvaluator::Link(FStateTreeLinker& Linker)
 	return true;
 }
 
+void FMassComponentHitEvaluator::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly(ComponentHitSubsystemHandle);
+}
+
 void FMassComponentHitEvaluator::Tick(FStateTreeExecutionContext &Context, const float DeltaTime) const
 {
 	// Look for recent hits
-	UMassComponentHitSubsystem& HitSubsystem = Context.GetExternalData(ComponentHitSubsystemHandle);
+	const UMassComponentHitSubsystem& HitSubsystem = Context.GetExternalData(ComponentHitSubsystemHandle);
 	const FMassHitResult* HitResult = HitSubsystem.GetLastHit(static_cast<FMassStateTreeExecutionContext&>(Context).GetEntity());
 
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);

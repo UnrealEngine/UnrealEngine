@@ -11,6 +11,7 @@
 #include "MassStateTreeExecutionContext.h"
 #include "SmartObjectSubsystem.h"
 #include "StateTreeLinker.h"
+#include "MassStateTreeDependency.h"
 
 //----------------------------------------------------------------------//
 // FMassClaimSmartObjectTask
@@ -29,6 +30,16 @@ bool FMassClaimSmartObjectTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(MassSignalSubsystemHandle);
 
 	return true;
+}
+
+void FMassClaimSmartObjectTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadWrite(SmartObjectUserHandle);
+	// @todo SmartObjectSubsystemHandle is being used in a RW fashion, but we need this task to be able to run in parallel with
+	// everything else, so we need to ensure TMassExternalSubsystemTraits<USmartObjectSubsystem> is marked up for parallel access
+	// and that this information is properly utilized during Mass processing graph creation
+	Builder.AddReadOnly(SmartObjectSubsystemHandle);
+	Builder.AddReadOnly(MassSignalSubsystemHandle);
 }
 
 EStateTreeRunStatus FMassClaimSmartObjectTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

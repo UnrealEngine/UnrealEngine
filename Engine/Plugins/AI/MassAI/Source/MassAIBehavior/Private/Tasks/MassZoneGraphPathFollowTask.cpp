@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tasks/MassZoneGraphPathFollowTask.h"
-
 #include "MassAIBehaviorTypes.h"
 #include "MassCommonFragments.h"
 #include "MassNavigationFragments.h"
@@ -12,6 +11,7 @@
 #include "ZoneGraphSubsystem.h"
 #include "StateTreeLinker.h"
 #include "MassDebugger.h"
+#include "MassStateTreeDependency.h"
 
 
 bool FMassZoneGraphPathFollowTask::Link(FStateTreeLinker& Linker)
@@ -26,6 +26,18 @@ bool FMassZoneGraphPathFollowTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(ZoneGraphSubsystemHandle);
 
 	return true;
+}
+
+void FMassZoneGraphPathFollowTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly(LocationHandle);
+	Builder.AddReadWrite(MoveTargetHandle);
+	Builder.AddReadWrite(PathRequestHandle);
+	Builder.AddReadWrite(ShortPathHandle);
+	Builder.AddReadWrite(CachedLaneHandle);
+	Builder.AddReadOnly(AgentRadiusHandle);
+	Builder.AddReadOnly(MovementParamsHandle);
+	Builder.AddReadOnly(ZoneGraphSubsystemHandle);
 }
 
 bool FMassZoneGraphPathFollowTask::RequestPath(FMassStateTreeExecutionContext& Context, const FMassZoneGraphTargetLocation& RequestedTargetLocation) const

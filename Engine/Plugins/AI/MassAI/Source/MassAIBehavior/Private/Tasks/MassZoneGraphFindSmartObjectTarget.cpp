@@ -4,12 +4,12 @@
 #include "ZoneGraphAnnotationSubsystem.h"
 #include "MassAIBehaviorTypes.h"
 #include "SmartObjectSubsystem.h"
-#include "MassSmartObjectFragments.h"
 #include "MassSmartObjectSettings.h"
 #include "MassStateTreeExecutionContext.h"
 #include "MassZoneGraphNavigationFragments.h"
 #include "SmartObjectZoneAnnotations.h"
 #include "StateTreeLinker.h"
+#include "MassStateTreeDependency.h"
 
 bool FMassZoneGraphFindSmartObjectTarget::Link(FStateTreeLinker& Linker)
 {
@@ -18,6 +18,13 @@ bool FMassZoneGraphFindSmartObjectTarget::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(SmartObjectSubsystemHandle);
 	
 	return true;
+}
+
+void FMassZoneGraphFindSmartObjectTarget::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly(LocationHandle);
+	Builder.AddReadOnly(AnnotationSubsystemHandle);
+	Builder.AddReadOnly(SmartObjectSubsystemHandle);
 }
 
 EStateTreeRunStatus FMassZoneGraphFindSmartObjectTarget::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

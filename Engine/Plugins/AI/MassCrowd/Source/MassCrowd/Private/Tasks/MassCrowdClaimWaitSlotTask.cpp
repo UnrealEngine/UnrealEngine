@@ -6,6 +6,7 @@
 #include "MassNavigationFragments.h"
 #include "MassStateTreeExecutionContext.h"
 #include "StateTreeLinker.h"
+#include "MassStateTreeDependency.h"
 
 FMassCrowdClaimWaitSlotTask::FMassCrowdClaimWaitSlotTask()
 {
@@ -20,6 +21,13 @@ bool FMassCrowdClaimWaitSlotTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(CrowdSubsystemHandle);
 
 	return true;
+}
+
+void FMassCrowdClaimWaitSlotTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly<FMassZoneGraphLaneLocationFragment>();
+	Builder.AddReadOnly<FMassMoveTargetFragment>();
+	Builder.AddReadWrite(CrowdSubsystemHandle);
 }
 
 EStateTreeRunStatus FMassCrowdClaimWaitSlotTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

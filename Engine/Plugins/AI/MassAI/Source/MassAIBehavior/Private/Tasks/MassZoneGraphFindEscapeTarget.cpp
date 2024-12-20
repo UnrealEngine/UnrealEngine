@@ -2,7 +2,6 @@
 
 #include "Tasks/MassZoneGraphFindEscapeTarget.h"
 #include "StateTreeExecutionContext.h"
-#include "MassStateTreeSubsystem.h"
 #include "ZoneGraphSubsystem.h"
 #include "ZoneGraphAnnotationSubsystem.h"
 #include "MassZoneGraphNavigationFragments.h"
@@ -12,6 +11,7 @@
 #include "ZoneGraphSettings.h"
 #include "StateTreeLinker.h"
 #include "MassDebugger.h"
+#include "MassStateTreeDependency.h"
 
 
 FMassZoneGraphFindEscapeTarget::FMassZoneGraphFindEscapeTarget()
@@ -25,6 +25,13 @@ bool FMassZoneGraphFindEscapeTarget::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(ZoneGraphAnnotationSubsystemHandle);
 
 	return true;
+}
+
+void FMassZoneGraphFindEscapeTarget::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
+{
+	Builder.AddReadOnly(LocationHandle);
+	Builder.AddReadOnly(ZoneGraphSubsystemHandle);
+	Builder.AddReadOnly(ZoneGraphAnnotationSubsystemHandle);
 }
 
 EStateTreeRunStatus FMassZoneGraphFindEscapeTarget::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
