@@ -517,6 +517,15 @@ public:
 		return false;
 	}
 
+	/**
+	 * If IsShadowObject() returns true, this function will return the "real" variable the shadow cvar is shadowing. Generally not needed,
+	 * as most functions (like GetInt, Set, etc) will operate on the real variable already
+	 */
+	virtual IConsoleObject* GetShadowedObject() const
+	{
+		return nullptr;
+	}
+
 private: // -----------------------------------------
 
 #if TRACK_CONSOLE_FIND_COUNT
