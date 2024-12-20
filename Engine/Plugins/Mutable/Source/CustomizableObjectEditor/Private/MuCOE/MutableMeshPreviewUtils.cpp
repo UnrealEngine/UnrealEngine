@@ -322,7 +322,7 @@ namespace MutableMeshPreviewUtils
 				}
 
 				Bounds = FBoxSphereBounds(Points.GetData(), Points.Num());
-				Bounds.ExpandBy(1.2f);
+				Bounds = Bounds.ExpandBy(1.2f);
 			}
 			else
 			{
