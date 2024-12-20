@@ -2056,6 +2056,10 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 			{
 				for (FViewInfo& CurrentView : Views)
 				{
+					if (!CurrentView.ShouldRenderView())
+					{
+						continue;
+					}
 					// Note: skip small-mesh culling for VSM since it needs it drawn for GPU-side caching.
 					if (bWholeSceneShadow && CacheMode != SDCM_StaticPrimitivesOnly && !bVSM)
 					{
