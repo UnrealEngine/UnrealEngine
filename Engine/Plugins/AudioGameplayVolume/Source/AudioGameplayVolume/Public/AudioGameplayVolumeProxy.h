@@ -71,14 +71,11 @@ public:
 	virtual void InitFromComponent(const UAudioGameplayVolumeComponent* Component) override;
 
 protected:
-	
-	/** Returns false if we can skip the physics body query, which can be expensive */
-	bool NeedsPhysicsQuery(UPrimitiveComponent* PrimitiveComponent, const FVector& Position) const;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UPrimitiveComponent> PrimitiveComp;
+	TArray<TObjectPtr<UPrimitiveComponent>> Primitives;
 
-	TWeakObjectPtr<UPrimitiveComponent> WeakPrimative;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> WeakPrimitives;
 };
 
 /**
