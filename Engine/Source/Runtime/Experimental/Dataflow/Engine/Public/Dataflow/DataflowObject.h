@@ -30,9 +30,13 @@ namespace UE::Dataflow { class FGraph; }
 
 struct FDataflowAssetDelegates
 {
-	/** Callback for object property modifications, called by UObject::PostEditChangeProperty with a single property event */
+	/** Called when variables are edited ( add, remove, changetype , setvalue ) */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVariablesChanged, const UDataflow*, FName);
 	static DATAFLOWENGINE_API FOnVariablesChanged OnVariablesChanged;
+
+	/** Called when sub-graphs are edited ( add, remove ) */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSubGraphsChanged, const UDataflow*, FName);
+	static DATAFLOWENGINE_API FOnVariablesChanged OnSubGraphsChanged;
 };
 
 /**
@@ -180,6 +184,8 @@ public:
 	/** Add a SubGraph to the asset */
 	DATAFLOWENGINE_API void AddSubGraph(UDataflowSubGraph* SubGraph);
 	DATAFLOWENGINE_API void RemoveSubGraph(UDataflowSubGraph* SubGraph);
+
+	DATAFLOWENGINE_API const TArray<TObjectPtr<UDataflowSubGraph>>& GetSubGraphs() const;
 
 #if WITH_EDITORONLY_DATA
 

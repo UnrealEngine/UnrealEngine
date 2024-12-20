@@ -15,6 +15,7 @@
 #define LOCTEXT_NAMESPACE "UDataflow"
 
 FDataflowAssetDelegates::FOnVariablesChanged FDataflowAssetDelegates::OnVariablesChanged;
+FDataflowAssetDelegates::FOnSubGraphsChanged FDataflowAssetDelegates::OnSubGraphsChanged;
 
 namespace UE::Dataflow::CVars
 {
@@ -296,6 +297,11 @@ void UDataflow::RemoveSubGraph(UDataflowSubGraph* SubGraph)
 			DataflowSubGraphs.Remove(SubGraph);
 			Modify();
 	}
+}
+
+const TArray<TObjectPtr<UDataflowSubGraph>>& UDataflow::GetSubGraphs() const
+{
+	return DataflowSubGraphs;
 }
 
 #if WITH_EDITOR
