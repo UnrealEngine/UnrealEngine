@@ -203,6 +203,8 @@ UNREALED_API FToolMenuEntry CreateScreenPercentageSubmenu();
 
 UNREALED_API FToolMenuEntry CreateScalabilitySubmenu();
 
+UNREALED_API FText GetCameraSpeedTooltip();
+
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport, bool bInShowExposureSettings = false);
 TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InViewport);

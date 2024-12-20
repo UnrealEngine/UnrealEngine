@@ -493,7 +493,7 @@ TSharedRef< SWidget > STransformViewportToolBar::MakeTransformToolBar( const TSh
 			SNew(SEditorViewportToolbarMenu)
 				.ParentToolBar(SharedThis(this))
 				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("CameraSpeedButton")))
-				.ToolTipText(LOCTEXT("CameraSpeed_ToolTip", "Camera Speed"))
+				.ToolTipText(UE::UnrealEd::GetCameraSpeedTooltip())
 				.LabelIcon(FAppStyle::Get().GetBrush("EditorViewport.CamSpeedSetting"))
 				.Label(this, &STransformViewportToolBar::GetCameraSpeedLabel)
 				// Anchor to the right, otherwise the slider in this menu will jitter when the label width changes

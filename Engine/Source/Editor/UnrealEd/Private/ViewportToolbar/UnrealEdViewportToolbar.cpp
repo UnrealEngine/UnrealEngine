@@ -3317,6 +3317,11 @@ FToolMenuEntry CreateScalabilitySubmenu()
 	);
 }
 
+FText GetCameraSpeedTooltip()
+{
+	return LOCTEXT("CameraSpeedSubMenu_ToolTip", "Set the camera speed.\nShortcut: Hold either mouse button and use the scroll wheel.");
+}
+
 bool ShouldShowViewportRealtimeWarning(const FEditorViewportClient& ViewportClient)
 {
 	return !ViewportClient.IsRealtime() && !ViewportClient.IsRealtimeOverrideSet() && ViewportClient.IsPerspective();
@@ -3698,7 +3703,7 @@ FToolMenuEntry CreateCameraSpeedMenu()
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"CameraSpeed",
 					LOCTEXT("CameraSpeedSubMenu", "Camera Speed"),
-					LOCTEXT("CameraSpeedSubMenu_ToolTip", "Camera Speed related actions"),
+					UE::UnrealEd::GetCameraSpeedTooltip(),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* InMenu)
 						{
