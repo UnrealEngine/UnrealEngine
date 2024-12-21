@@ -940,7 +940,7 @@ void UDataRegistrySubsystem::PostAssetManager()
 
 	bool bLoadAllRegistries = true;
 #if WITH_EDITOR
-	if (GIsEditor && GetDefault<UDataRegistrySettings>()->bDelayLoadingDataRegistriesUntilPIE)
+	if (GIsEditor && !IsRunningCommandlet() && GetDefault<UDataRegistrySettings>()->bDelayLoadingDataRegistriesUntilPIE)
 	{
 		bLoadAllRegistries = false;
 		bLoadAllRegistriesOnNextPIE = true;
