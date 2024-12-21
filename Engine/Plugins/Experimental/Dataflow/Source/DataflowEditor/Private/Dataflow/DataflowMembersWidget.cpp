@@ -8,8 +8,11 @@
 #include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowInstanceDetails.h"
+#include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowVariablePaletteItem.h"
+#include "Dataflow/DataflowSubGraphPaletteItem.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Editor/PropertyEditor/Private/PropertyNode.h"
 #include "Framework/Commands/UICommandList.h"
@@ -25,6 +28,16 @@
 
 #define LOCTEXT_NAMESPACE "SDataflowMembersWidget"
 
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+namespace UE::Dataflow::DataflowMembersWidget::Private
+{
+	bool bEnableSubGraphs = false;
+	FAutoConsoleVariableRef CVarEnableSubGraphs(
+		TEXT("p.Dataflow.Editor.EnableSubgraphs"),
+		bEnableSubGraphs,
+		TEXT("When true, enable Dataflow SubGraph access for the UI")
+	);
+}
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Dataflow::Private
@@ -96,28 +109,109 @@ namespace UE::Dataflow::Private
 		SDataflowMembersWidget::FButton AddButton;
 	};
 
-	TSharedPtr<SDataflowMembersWidget::ISection> MakeVariablesSection()
+	struct FSubGraphsSection : 
+		public FMemberSection<FEdGraphSchemaAction_DataflowSubGraph>
 	{
-		using FVariablesSection = FMemberSection<FEdGraphSchemaAction_DataflowVariable>;
-		
-		TSharedPtr<FVariablesSection> VariablesSection = MakeShared<FVariablesSection>();
-
-		VariablesSection->Title = LOCTEXT("Variables", "Variables");
-		VariablesSection->AddButton = 
+		static TSharedPtr<FSubGraphsSection> Make()
 		{
-			.Tooltip = LOCTEXT("AddNewVariable", "Add New Variable"),
-			.MetadataTag = TEXT("AddNewVariable"),
-			.Command = FDataflowEditorCommands::Get().AddNewVariable,
-		};
-		return VariablesSection;
-	}
+			TSharedPtr<FSubGraphsSection> SubGraphsSection = MakeShared<FSubGraphsSection>();
+
+			SubGraphsSection->Title = LOCTEXT("SubGraphs", "SubGraphs");
+			SubGraphsSection->AddButton =
+			{
+				.Tooltip = LOCTEXT("AddNewSubGraph", "Add New Sub-Graph"),
+				.MetadataTag = TEXT("AddNewSubGraph"),
+				.Command = FDataflowEditorCommands::Get().AddNewSubGraph,
+			};
+			return SubGraphsSection;
+		}
+
+		virtual TSharedRef<SWidget> CreateWidgetForAction(FCreateWidgetForActionData* const InCreateData, TSharedPtr<SDataflowGraphEditor> Editor) const override
+		{
+			return SNew(SDataflowSubGraphPaletteItem, InCreateData, Editor);
+		}
+
+		virtual void CollectActions(IDataflowInstanceInterface* Interface, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const override
+		{
+			if (Interface)
+			{
+				if (const UDataflow* DataflowAsset = Interface->GetDataflowInstance().GetDataflowAsset())
+				{
+					for (TObjectPtr<const UDataflowSubGraph> SubGraph : DataflowAsset->GetSubGraphs())
+					{
+						if (ensure(SubGraph))
+						{
+							TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> NewSubGraphAction =
+								MakeShareable(new FEdGraphSchemaAction_DataflowSubGraph(Interface, SubGraph->GetFName()));
+							OutActions.Add(NewSubGraphAction);
+						}
+					}
+				}
+			}
+		}
+
+		virtual void OnDoubleClicked(FEdGraphSchemaAction& InAction, FDataflowEditorToolkit& InToolkit) const override
+		{
+			if (FEdGraphSchemaAction_DataflowSubGraph* TypedAction = AsTypedAction(InAction))
+			{
+				InToolkit.OpenSubGraphTab(TypedAction->GetSubGraphName());
+			}
+		}
+	};
+
+	struct FVariablesSection :
+		public FMemberSection<FEdGraphSchemaAction_DataflowVariable>
+	{
+		static TSharedPtr<FVariablesSection> Make()
+		{
+			TSharedPtr<FVariablesSection> VariablesSection = MakeShared<FVariablesSection>();
+
+			VariablesSection->Title = LOCTEXT("Variables", "Variables");
+			VariablesSection->AddButton =
+			{
+				.Tooltip = LOCTEXT("AddNewVariable", "Add New Variable"),
+				.MetadataTag = TEXT("AddNewVariable"),
+				.Command = FDataflowEditorCommands::Get().AddNewVariable,
+			};
+			return VariablesSection;
+		}
+
+		virtual TSharedRef<SWidget> CreateWidgetForAction(FCreateWidgetForActionData* const InCreateData, TSharedPtr<SDataflowGraphEditor> Editor) const override
+		{
+			return SNew(SDataflowVariablePaletteItem, InCreateData, Editor);
+		}
+
+		virtual void CollectActions(IDataflowInstanceInterface* Interface, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const override
+		{
+			if (Interface)
+			{
+				if (const UDataflow* DataflowAsset = Interface->GetDataflowInstance().GetDataflowAsset())
+				{
+					if (const UPropertyBag* PropertyBag = DataflowAsset->Variables.GetPropertyBagStruct())
+					{
+						for (const FPropertyBagPropertyDesc& ConfigDesc : PropertyBag->GetPropertyDescs())
+						{
+							TSharedPtr<FEdGraphSchemaAction_DataflowVariable> NewVarAction =
+								MakeShareable(new FEdGraphSchemaAction_DataflowVariable(Interface, ConfigDesc));
+							OutActions.Add(NewVarAction);
+						}
+					}
+				}
+			}
+		}
+
+		virtual void OnDoubleClicked(FEdGraphSchemaAction&, FDataflowEditorToolkit&) const override
+		{
+			// todo : Jump to the node 
+		}
+	};
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<SDataflowGraphEditor> InGraphEditor)
+void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<FDataflowEditorToolkit> InEditorToolkit)
 {
-	GraphEditor = InGraphEditor;
+	EditorToolkitWeakPtr = InEditorToolkit;
 	CacheEditedAsset();
 
 	InitializeCommands();
@@ -217,6 +311,7 @@ void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<SDat
 	];
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SDataflowMembersWidget::OnObjectPropertyChanged);
+	FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &SDataflowMembersWidget::OnSubGraphsChanged);
 }
 
 void SDataflowMembersWidget::CreateVariableOverrideDetailView()
@@ -273,10 +368,22 @@ void SDataflowMembersWidget::RefreshVariableOverrideDetailView()
 SDataflowMembersWidget::~SDataflowMembersWidget()
 {
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
+}
+
+const TSharedPtr<SDataflowGraphEditor> SDataflowMembersWidget::GetGraphEditor() const
+{
+	if (EditorToolkitWeakPtr.IsValid())
+	{
+		return EditorToolkitWeakPtr.Pin()->GetDataflowGraphEditor();
+	}
+	return {};
 }
 
 void SDataflowMembersWidget::InitializeCommands()
 {
+	const TSharedPtr<SDataflowGraphEditor> GraphEditor = GetGraphEditor();
+
 	// initialize command list ( merge from Graph editor )
 	CommandList = MakeShareable(new FUICommandList);
 	if (GraphEditor)
@@ -315,8 +422,11 @@ void SDataflowMembersWidget::InitializeSections()
 {
 	using namespace UE::Dataflow;
 	SectionMap.Reset();
-
-	SectionMap.Emplace((int32)ESchemaActionSectionID::VARIABLES, Private::MakeVariablesSection());
+	if (UE::Dataflow::DataflowMembersWidget::Private::bEnableSubGraphs)
+	{
+		SectionMap.Emplace((int32)ESchemaActionSectionID::SUBGRAPHS, Private::FSubGraphsSection::Make());
+	}
+	SectionMap.Emplace((int32)ESchemaActionSectionID::VARIABLES, Private::FVariablesSection::Make());
 }
 
 const TSharedPtr<SDataflowMembersWidget::ISection> SDataflowMembersWidget::GetSectionById(int32 SectionId) const
@@ -340,6 +450,7 @@ FReply SDataflowMembersWidget::OnKeyDown(const FGeometry& MyGeometry, const FKey
 
 void SDataflowMembersWidget::CacheEditedAsset()
 {
+	const TSharedPtr<SDataflowGraphEditor> GraphEditor = GetGraphEditor();
 	if (!GraphEditor)
 	{
 		return;
@@ -414,6 +525,11 @@ void SDataflowMembersWidget::OnObjectPropertyChanged(UObject* InObject, FPropert
 	}
 }
 
+void SDataflowMembersWidget::OnSubGraphsChanged(const UDataflow* InDataflowAsset, FName SubGraphName)
+{
+	Refresh();
+}
+
 void SDataflowMembersWidget::Refresh()
 {
 	if (GraphActionMenu)
@@ -434,27 +550,32 @@ FText SDataflowMembersWidget::GetFilterText() const
 
 TSharedRef<SWidget> SDataflowMembersWidget::OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData)
 {
-	using namespace UE::Dataflow::Private;
-	return SNew(SDataflowVariablePaletteItem, InCreateData, GraphEditor);
+	if (InCreateData && InCreateData->Action)
+	{
+		if (const TSharedPtr<ISection> Section = GetSectionById(InCreateData->Action->SectionID))
+		{
+			return Section->CreateWidgetForAction(InCreateData, GetGraphEditor());
+		}
+	}
+	return SNullWidget::NullWidget;
 }
 
 void SDataflowMembersWidget::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 {
-	// todo : this should be using the Section map and running a callback from each of the entry 
+	TArray<TSharedPtr<FEdGraphSchemaAction>> Actions;
 	if (IDataflowInstanceInterface* DataflowInstanceInterface = GetDataflowInstanceInterface())
 	{
-		if (const UDataflow* DataflowAsset = DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset())
+		for (const TPair<int32, TSharedPtr<ISection>>& SectionEntry : SectionMap)
 		{
-			if (const UPropertyBag* PropertyBag = DataflowAsset->Variables.GetPropertyBagStruct())
+			if (ensure(SectionEntry.Value))
 			{
-				for (const FPropertyBagPropertyDesc& ConfigDesc : PropertyBag->GetPropertyDescs())
-				{
-					TSharedPtr<FEdGraphSchemaAction_DataflowVariable> NewVarAction =
-						MakeShareable(new FEdGraphSchemaAction_DataflowVariable(DataflowInstanceInterface, ConfigDesc));
-					OutAllActions.AddAction(NewVarAction);
-				}
+				SectionEntry.Value->CollectActions(DataflowInstanceInterface, Actions);
 			}
 		}
+	}
+	for (TSharedPtr<FEdGraphSchemaAction> Action : Actions)
+	{
+		OutAllActions.AddAction(Action);
 	}
 }
 
@@ -485,7 +606,19 @@ FReply SDataflowMembersWidget::OnActionDragged(const TArray<TSharedPtr<FEdGraphS
 
 void SDataflowMembersWidget::OnActionDoubleClicked(const TArray< TSharedPtr<FEdGraphSchemaAction> >& InActions)
 {
-	// TODO : select the first variable node in the graph
+	if (TSharedPtr<FDataflowEditorToolkit> Toolkit = EditorToolkitWeakPtr.Pin())
+	{
+		for (TSharedPtr<FEdGraphSchemaAction> Action : InActions)
+		{
+			if (Action)
+			{
+				if (const TSharedPtr<ISection> Section = GetSectionById(Action->GetSectionID()))
+				{
+					Section->OnDoubleClicked(*Action, *Toolkit);
+				}
+			}
+		}
+	}
 }
 
 TSharedPtr<SWidget> SDataflowMembersWidget::OnContextMenuOpening()

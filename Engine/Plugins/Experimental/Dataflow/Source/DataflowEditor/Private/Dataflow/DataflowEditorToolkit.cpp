@@ -1318,7 +1318,7 @@ TSharedPtr<SDataflowMembersWidget> FDataflowEditorToolkit::CreateDataflowMembers
 {
 	using namespace UE::Dataflow;
 
-	TSharedRef<SDataflowMembersWidget> NewMembersWidget = SNew(SDataflowMembersWidget, GraphEditor);
+	TSharedRef<SDataflowMembersWidget> NewMembersWidget = SNew(SDataflowMembersWidget, SharedThis(this));
 
 	return NewMembersWidget;
 

@@ -6,6 +6,7 @@
 
 class UDataflow;
 class UDataflowEditorVariables;
+class FDataflowEditorToolkit;
 class FUICommandList;
 class FUICommandInfo;
 class SSearchBox;
@@ -32,7 +33,7 @@ public:
 	SLATE_BEGIN_ARGS(SDataflowMembersWidget) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<SDataflowGraphEditor> InGraphEditor);
+	void Construct(const FArguments& InArgs, TSharedPtr<FDataflowEditorToolkit> InEditorToolkit);
 	~SDataflowMembersWidget();
 
 public:
@@ -59,6 +60,11 @@ public:
 		virtual void OnPaste(FEdGraphSchemaAction&) const = 0;
 		virtual void OnDuplicate(FEdGraphSchemaAction&) const = 0;
 		virtual void OnDelete(FEdGraphSchemaAction&) const = 0;
+
+		virtual void OnDoubleClicked(FEdGraphSchemaAction&, FDataflowEditorToolkit&) const = 0;
+
+		virtual void CollectActions(IDataflowInstanceInterface* Interface, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const = 0;
+		virtual TSharedRef<SWidget> CreateWidgetForAction(FCreateWidgetForActionData* const InCreateData, TSharedPtr<SDataflowGraphEditor> Editor) const = 0;
 	};
 
 private:
@@ -66,6 +72,8 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+	void OnSubGraphsChanged(const UDataflow* InDataflowAsset, FName SubGraphName);
+
 	void OnFilterTextChanged(const FText& InFilterText);
 	FText GetFilterText() const;
 	TSharedRef<SWidget> OnCreateWidgetForAction(FCreateWidgetForActionData* const InCreateData);
@@ -116,8 +124,10 @@ private:
 	void RefreshVariableOverrideDetailView();
 	void OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent);
 
+	const TSharedPtr<SDataflowGraphEditor> GetGraphEditor() const;
+
 private:
-	TSharedPtr<SDataflowGraphEditor> GraphEditor;
+	TWeakPtr<FDataflowEditorToolkit> EditorToolkitWeakPtr;
 
 	/** asset being edited by the graph - maybe a geometry collection with a dataflow asset bound to it */
 	TWeakObjectPtr<UObject> EditedAsset;

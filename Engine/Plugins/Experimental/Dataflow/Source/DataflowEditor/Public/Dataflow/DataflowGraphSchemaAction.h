@@ -20,8 +20,8 @@ namespace UE::Dataflow
 	enum class ESchemaActionSectionID: int32
 	{
 		NONE = 0,
-		VARIABLES,
 		SUBGRAPHS,
+		VARIABLES,
 	};
 }
 
@@ -171,7 +171,7 @@ public:
 	static FName StaticGetTypeId() { static FName Type("FEdGraphSchemaAction_DataflowSubGraph"); return Type; }
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
 
-	const FName GetSubgraphName() const
+	const FName GetSubGraphName() const
 	{
 		return SubGraphName;
 	}
