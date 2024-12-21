@@ -63,10 +63,7 @@ struct HAIRSTRANDSCORE_API FGroomDataflowSettings
 	const FString& GetDataflowTerminal() const { return DataflowTerminal; }
 
 	/** Return the skeletal mesh associated to this groom asset if any. */
-	USkeletalMesh* GetSkeletalMesh(const int32 GroupIndex) const { return !SkeletalMeshes.IsValidIndex(GroupIndex) ? nullptr : SkeletalMeshes[GroupIndex]; }
-
-	/** Return the mesh LOD used to transfer the skinning */
-	int32 GetMeshLOD(const int32 GroupIndex) const { return !MeshLODs.IsValidIndex(GroupIndex) ? INDEX_NONE : MeshLODs[GroupIndex]; }
+	USkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh; }
 	
 	/** Return the groom asset dataflow settings rest collection . */
 	const FManagedArrayCollection* GetRestCollection() const { return RestCollection.Get(); }
@@ -76,19 +73,9 @@ struct HAIRSTRANDSCORE_API FGroomDataflowSettings
 	
 	/** Set the Dataflow terminal associated to this groom asset if any. */
 	void SetDataflowTerminal(const FString& InDataflowTerminal) { DataflowTerminal = InDataflowTerminal; }
-	
-	/** Init the skeletal mesh associated to this groom asset if any. */
-	void InitSkeletalMeshes(const int32 NumGroups) { SkeletalMeshes.Init(nullptr, NumGroups); MeshLODs.Init(INDEX_NONE, NumGroups); }
 
-	/** Set a group skeletal mesh and its associated LOD to this groom asset */
-	void SetSkeletalMesh(const int32 GroupIndex, USkeletalMesh* SkeletalMesh, const int32 MeshLOD)
-	{
-		if(SkeletalMeshes.IsValidIndex(GroupIndex) && MeshLODs.IsValidIndex(GroupIndex))
-		{
-			SkeletalMeshes[GroupIndex] = SkeletalMesh;
-			MeshLODs[GroupIndex] = MeshLOD;
-		}
-	}
+	/** Set the skeletal mesh associated to this groom asset if any. */
+	void SetSkeletalMesh(USkeletalMesh* InSkeletalMesh) { SkeletalMesh = InSkeletalMesh; }
 	
 	/** Set the rest collection onto the groom asset dataflow settings */
 	void SetRestCollection(FManagedArrayCollection* InRestCollection) { RestCollection = TSharedPtr<FManagedArrayCollection, ESPMode::ThreadSafe>(InRestCollection); }
@@ -124,11 +111,7 @@ private :
 
     /** Hair geometry that could describe external cards and meshes. */
     UPROPERTY()
-    TArray<TObjectPtr<USkeletalMesh>> SkeletalMeshes;
-
-	/** LOD indices of the hair geometry used to transfer the skinnign weights */
-	UPROPERTY()
-	TArray<int32> MeshLODs;
+    TObjectPtr<USkeletalMesh> SkeletalMesh;
 
 #if WITH_EDITORONLY_DATA
 	

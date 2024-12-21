@@ -71,10 +71,6 @@
 		{
 			"Name": "Dataflow",
 			"Enabled": true
-		},
-		{
-			"Name": "ComputeFramework",
-			"Enabled": true
 		}
 	]
 }

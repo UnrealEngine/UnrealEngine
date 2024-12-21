@@ -1,9 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HairStrandsDataflowModule.h"
-
-#include "AttachGuidesRootsNode.h"
-#include "BuildGuidesLODsNode.h"
 #include "GetGroomAssetNode.h"
 #include "GroomCollectionFacades.h"
 #include "GroomAssetTerminalNode.h"
@@ -34,13 +31,12 @@ public:
 
 	virtual TArray<FName> GetTargetGroupNames() const override
 	{
-		return {UE::Groom::FGroomGuidesFacade::VerticesGroup, UE::Groom::FGroomStrandsFacade::VerticesGroup};
+		return {UE::Groom::FGroomGuidesFacade::VerticesGroup};
 	}
 
 	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderingParameters() const override
 	{
-		return { {TEXT("GuidesRender"), FName("FGroomCollection"), {TEXT("Collection")}},
-			{TEXT("StrandsRender"), FName("FGroomCollection"), {TEXT("Collection")}} };
+		return { {TEXT("GuidesRender"), FName("FGroomCollection"), {TEXT("Collection")}}};
 	}
 };
 
@@ -55,8 +51,6 @@ void FHairStrandsDataflowModule::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGenerateGuidesCurvesDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetGuidesKinematicWeightsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSmoothGuidesCurvesDataflowNode);
-	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAttachGuidesRootsDataflowNode);
-	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildGuidesLODsDataflowNode);
 	
 	UE::Groom::RegisterRenderingCallbacks();
 	

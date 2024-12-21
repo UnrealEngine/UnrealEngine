@@ -78,89 +78,34 @@ void UGroomSolverComponent::OnUnregister()
 	GroomSolverProxy.DeformerInstance = nullptr;
 }
 
-void UGroomSolverComponent::SelectDynamicCurves() 
+void UGroomSolverComponent::SelectSimulatedCurves(TArray<int32>& NumSimulatedCurves) const
 {
 	TArray<FVector> ViewLocations;
 	UE::Groom::Private::GatherViewLocations(GetWorld(), ViewLocations);
 
-	SolverSettings.CurveDynamicIndices.Reset();
-	SolverSettings.CurveKinematicIndices.Reset();
-	SolverSettings.PointDynamicIndices.Reset();
-	SolverSettings.PointKinematicIndices.Reset();
-	SolverSettings.ObjectDistanceLods.Reset();
-
-	static constexpr int32 GroupSize = 64;
-
 	if (ViewLocations.Num() > 0)
 	{
-		uint32 CurveOffset = 0, PointOffset = 0;
 		for(const TObjectPtr<UGroomComponent>& GroomComponent : GetGroomComponents())
 		{
-			if(GroomComponent && GroomComponent->GroomAsset)
+			const FBoxSphereBounds GroomBounds = GroomComponent->CalcBounds(GroomComponent->GetComponentTransform());
+						
+			FVector::FReal MinDistance = FMath::Square(WORLD_MAX);
+			for (const FVector& ViewLocation : ViewLocations)
 			{
-				const FBoxSphereBounds GroomBounds = GroomComponent->CalcBounds(GroomComponent->GetComponentTransform());
-						
-				FVector::FReal MinDistance = FMath::Square(WORLD_MAX);
-				for (const FVector& ViewLocation : ViewLocations)
+				MinDistance = FMath::Min(MinDistance, (GroomBounds.Origin - ViewLocation).SizeSquared());
+			}
+			MinDistance = FMath::Sqrt(MinDistance);
+
+			const FVector::FReal DistanceRatio = FMath::Clamp(MinDistance / GetSolverSettings().MaxLODDistance, 0.0f, 1.0f);
+
+			const uint32 NumGroups = GroomComponent->GetGroupCount();
+			for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+			{
+				if (const FHairGroupInstance* Instance = GroomComponent->GetGroupInstance(GroupIndex))
 				{
-					MinDistance = FMath::Min(MinDistance, (GroomBounds.Origin - ViewLocation).SizeSquared());
-				}
-				MinDistance = FMath::Sqrt(MinDistance);
+					const int32 NumCurves = Instance->Guides.IsValid() ? Instance->Guides.GetData().GetNumCurves() : 0;
+					NumSimulatedCurves.Add((1.0-DistanceRatio) * NumCurves);
 
-				const FVector::FReal DistanceRatio = FMath::Clamp(MinDistance / GetSolverSettings().MaxLODDistance, 0.0f, 1.0f);
-
-				const uint32 NumGroups = GroomComponent->GetGroupCount();
-				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
-				{
-					const FHairGroupInstance* GroupInstance = GroomComponent->GetGroupInstance(GroupIndex);
-					if(GroomComponent->IsDeformationEnable(GroupIndex) && GroupInstance)
-					{
-						const int32 NumTotalCurves = GroupInstance->Guides.GetData().GetNumCurves();
-						const int32 NumTotalPoints = GroupInstance->Guides.GetData().GetNumPoints();
-
-						const int32 NumCurvePoints = NumTotalPoints / NumTotalCurves;
-						const int32 NumDynamicCurves = (1.0-DistanceRatio) * NumTotalCurves;
-						
-						const int32 NumDynamicPoints = NumDynamicCurves * NumCurvePoints;
-						const int32 NumKinematicPoints = NumTotalPoints-NumDynamicPoints;
-						
-						const int32 NumDynamicPadding = FMath::CeilToInt32(NumDynamicPoints / static_cast<float>(GroupSize)) * GroupSize - NumDynamicPoints;
-						const int32 NumKinematicPadding = FMath::CeilToInt32(NumKinematicPoints / static_cast<float>(GroupSize)) * GroupSize - NumKinematicPoints;
-						
-						for (int32 CurveIndex = 0; CurveIndex < NumDynamicCurves; ++CurveIndex)
-						{
-							SolverSettings.CurveDynamicIndices.Add(CurveOffset + CurveIndex);
-						}
-						for (int32 CurveIndex = NumDynamicCurves; CurveIndex < NumTotalCurves; ++CurveIndex)
-						{
-							SolverSettings.CurveKinematicIndices.Add(CurveOffset + CurveIndex);
-						}
-						for (int32 PointIndex = 0; PointIndex < NumDynamicPoints; ++PointIndex)
-						{
-							SolverSettings.PointDynamicIndices.Add(PointOffset + PointIndex);
-						}
-						for (int32 PointIndex = 0; PointIndex < NumDynamicPadding; ++PointIndex)
-						{
-							SolverSettings.PointDynamicIndices.Add(INDEX_NONE);
-						}
-						for (int32 PointIndex = NumDynamicPoints; PointIndex < NumTotalPoints; ++PointIndex)
-						{
-							SolverSettings.PointKinematicIndices.Add(PointOffset + PointIndex);
-						}
-						for (int32 PointIndex = 0; PointIndex < NumKinematicPadding; ++PointIndex)
-						{
-							SolverSettings.PointKinematicIndices.Add(INDEX_NONE);
-						}
-
-						const int32 NumObjectLODs = FMath::CeilLogTwo(NumTotalCurves);
-						const uint32 ObjectLod = NumObjectLODs - 1 - FMath::FloorLog2(NumDynamicCurves);
-
-						SolverSettings.ObjectDistanceLods.Add(ObjectLod);
-						
-						CurveOffset += NumTotalCurves;
-						PointOffset += FMath::CeilToInt32(NumTotalPoints / static_cast<float>(GroupSize)) * GroupSize;
-					}
-				
 					// Keep it for now for debugging since it is WIP
 					//UE_LOG(LogTemp, Log, TEXT("Num Curves = %d Distance Ratio = %f Simulated Curves = %f | Num LODs = %d"), NumCurves, DistanceRatio, (1.0-DistanceRatio) * NumCurves, FMath::CeilLogTwo(NumCurves));
 				}
@@ -177,8 +122,6 @@ void UGroomSolverComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 	{
 		MarkRenderDynamicDataDirty();
 	}
-
-	SelectDynamicCurves();
 }
 
 void UGroomSolverComponent::SendRenderDynamicData_Concurrent()

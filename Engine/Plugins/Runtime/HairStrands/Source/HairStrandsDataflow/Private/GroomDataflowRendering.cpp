@@ -2,7 +2,6 @@
 
 #include "GroomDataflowRendering.h"
 #include "GroomCollectionFacades.h"
-#include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/GeometryCollection.h"
 
 namespace UE::Groom
@@ -11,21 +10,14 @@ namespace UE::Groom
 	static FAutoConsoleVariableRef CVarGroomDataflowDebugDraw(
 		 TEXT("p.Groom.Dataflow.DebugDraw"),
 		 GGroomDataflowDebugDraw,
-		 TEXT("Type of information we want to draw for debug (0-DefaultColor, 1-SkinWeights, 2-GuidesLods)")
+		 TEXT("Type of information we want to draw for debug (0-DefaultColor, 1-SkinWeights)")
 	 );
 
-	FString GGroomDataflowBoneName = TEXT("");
-	static FAutoConsoleVariableRef CVarGroomDataflowBoneName(
-		 TEXT("p.Groom.Dataflow.BoneName"),
-		 GGroomDataflowBoneName,
-		 TEXT("Bone name we want to visualize the skin weights")
-	 );
-
-	int32 GGroomDataflowGuidesLod = 0;
-	static FAutoConsoleVariableRef CVarGroomDataflowGuidesLod(
-		 TEXT("p.Groom.Dataflow.GuidesLod"),
-		 GGroomDataflowGuidesLod,
-		 TEXT("Guides Lod we want to display")
+	int32 GGroomDataflowBoneIndex = 0;
+	static FAutoConsoleVariableRef CVarGroomDataflowBoneIndex(
+		 TEXT("p.Groom.Dataflow.BoneIndex"),
+		 GGroomDataflowBoneIndex,
+		 TEXT("Bone index we want to visualize the skin weights")
 	 );
 
 	float GGroomDataflowRenderingThickness = 0.5f;
@@ -198,7 +190,7 @@ namespace UE::Groom
 				}
 
 				TArray<FLinearColor> Colors;
-				Colors.Init(FLinearColor(0.2,0.6,1.0), VertexPositions.Num());
+				Colors.Init(FLinearColor::Blue, VertexPositions.Num());
 				ColorLambda(GroomFacade, Colors);
  
 				const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
@@ -209,81 +201,6 @@ namespace UE::Groom
 	}
 	
 	Dataflow::FRenderKey FGroomGuidesRenderingCallbacks::RenderKey = { "GuidesRender", FName("FGroomCollection") };
-
-	void RenderBoneWeights(const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors)
-	{
-		if(GuidesFacade.GetManagedArrayCollection().HasAttribute(
-						UE::Groom::FGroomGuidesFacade::ObjectSkeletalMeshesAttribute, UE::Groom::FGroomGuidesFacade::ObjectsGroup))
-		{
-			const TManagedArray<TObjectPtr<UObject>>& ObjectSkeletalMeshes = GuidesFacade.GetManagedArrayCollection().GetAttribute<TObjectPtr<UObject>>(
-				UE::Groom::FGroomGuidesFacade::ObjectSkeletalMeshesAttribute, UE::Groom::FGroomGuidesFacade::ObjectsGroup);
-				
-			for(int32 PointIndex = 0, PointEnd = GuidesFacade.GetNumPoints(); PointIndex < PointEnd; ++PointIndex)
-			{
-				const FIntVector4& BoneIndices = GuidesFacade.GetPointBoneIndices(PointIndex);
-				const FVector4f& BoneWeights = GuidesFacade.GetPointBoneWeights(PointIndex);
-
-				const int32 CurveIndex = GuidesFacade.GetPointCurveIndices()[PointIndex];
-				const int32 ObjectIndex = GuidesFacade.GetCurveObjectIndices()[CurveIndex];
-
-				if(USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ObjectSkeletalMeshes[ObjectIndex]))
-				{
-					for(int32 BoneIndex = 0, BoneEnd = BoneIndices.Num(); BoneIndex < BoneEnd; ++BoneIndex)
-					{
-						const int32 SkeletonBone = BoneIndices[BoneIndex];
-						if(SkeletonBone != INDEX_NONE)
-						{
-							const FName BoneName = SkeletalMesh->GetRefSkeleton().GetRawRefBoneInfo()[SkeletonBone].Name;
-							if(BoneName == GGroomDataflowBoneName)
-							{
-								VertexColors[2*PointIndex] = FLinearColor::LerpUsingHSV(
-									FLinearColor::Black, FLinearColor::Yellow, BoneWeights[BoneIndex]);
-								VertexColors[2*PointIndex+1] = VertexColors[2*PointIndex];
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	
-	void RenderGuidesLods(const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors)
-	{
-		const TArray<int32>& ParentIndices = GuidesFacade.GetCurveParentIndices();
-		const TArray<int32>& LodIndices = GuidesFacade.GetCurveLodIndices();
-
-		TArray<FLinearColor> LodColors;
-		LodColors.Init(FLinearColor::Black, GuidesFacade.GetNumCurves());
-		for(int32 CurveIndex = 0, CurveEnd = GuidesFacade.GetNumCurves(); CurveIndex < CurveEnd; ++CurveIndex)
-		{
-			if(LodIndices[CurveIndex] >= GGroomDataflowGuidesLod)
-			{
-				LodColors[CurveIndex] = FLinearColor::MakeRandomColor();
-			}
-		}
-		for(int32 CurveIndex = 0, CurveEnd = GuidesFacade.GetNumCurves(); CurveIndex < CurveEnd; ++CurveIndex)
-		{
-			if((LodIndices[CurveIndex] != INDEX_NONE) && (LodIndices[CurveIndex] < GGroomDataflowGuidesLod))
-			{
-				int32 ParentIndex = CurveIndex;
-				int32 ParentLod = LodIndices[ParentIndex];
-				while((ParentLod < GGroomDataflowGuidesLod) && ParentIndex != INDEX_NONE)
-				{
-					ParentIndex = ParentIndices[ParentIndex];
-					ParentLod = LodIndices[ParentIndex];
-				}
-				LodColors[CurveIndex] = LodColors[ParentIndex];
-			}
-		}
-
-		for(int32 PointIndex = 0, PointEnd = GuidesFacade.GetNumPoints(); PointIndex < PointEnd; ++PointIndex)
-		{
-			const int32 CurveIndex = GuidesFacade.GetPointCurveIndices()[PointIndex];
-
-			VertexColors[2*PointIndex] = LodColors[CurveIndex];
-			VertexColors[2*PointIndex+1] = LodColors[CurveIndex];
-		}
-	}
 	
 	void FGroomGuidesRenderingCallbacks::Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State)
 	{
@@ -292,11 +209,20 @@ namespace UE::Groom
 			{
 				if(GGroomDataflowDebugDraw == 1)
 				{
-					RenderBoneWeights(GuidesFacade, VertexColors);
-				}
-				if(GGroomDataflowDebugDraw == 2)
-				{
-					RenderGuidesLods(GuidesFacade, VertexColors);
+					for(int32 PointIndex = 0, PointEnd = GuidesFacade.GetNumPoints(); PointIndex < PointEnd; ++PointIndex)
+					{
+						const TArray<int32>& BoneIndices = GuidesFacade.GetPointBoneIndices(PointIndex);
+						const TArray<float>& BoneWeights = GuidesFacade.GetPointBoneWeights(PointIndex);
+						for(int32 BoneIndex = 0, BoneEnd = BoneIndices.Num(); BoneIndex < BoneEnd; ++BoneIndex)
+						{
+							if(BoneIndices[BoneIndex] == GGroomDataflowBoneIndex)
+							{
+								VertexColors[2*PointIndex] = FLinearColor::LerpUsingHSV(
+									FLinearColor::Black, FLinearColor::Yellow, BoneWeights[BoneIndex]);
+								VertexColors[2*PointIndex+1] = VertexColors[2*PointIndex];
+							}
+						}	
+					}
 				}
 			});
 	}

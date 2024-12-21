@@ -14,8 +14,6 @@ namespace UE::Groom
 	const FName FGroomCollectionFacade<DerivedType>::ObjectsGroup(DerivedType::GroupPrefix.ToString() + FString("Objects"));
 	template<typename DerivedType>
 	const FName FGroomCollectionFacade<DerivedType>::PointsGroup(DerivedType::GroupPrefix.ToString() + FString("Points"));
-	template<typename DerivedType>
-	const FName FGroomCollectionFacade<DerivedType>::VerticesGroup(DerivedType::GroupPrefix.ToString() + FString("Vertices"));
 	
 	// Strands/Guides Attributes
 	template<typename DerivedType>
@@ -30,23 +28,24 @@ namespace UE::Groom
 	const FName FGroomCollectionFacade<DerivedType>::EdgeRestOrientationsAttribute("EdgeRestOrientations");
 	template<typename DerivedType>
 	const FName FGroomCollectionFacade<DerivedType>::PointRestPositionsAttribute("PointRestPositions");
-	template<typename DerivedType>
-	const FName FGroomCollectionFacade<DerivedType>::VertexLinearColorsAttribute("VertexLinearColors");
 
 	// Strands/Guides Prefix
 	const FName FGroomStrandsFacade::GroupPrefix("Strands");
 	const FName FGroomGuidesFacade::GroupPrefix("Guides");
 
+	// Guides Groups
+	const FName FGroomGuidesFacade::VerticesGroup(FGroomGuidesFacade::GroupPrefix.ToString() + FString("Vertices"));
+	//const FName FGroomGuidesFacade::VerticesGroup(FString("GuidesVertices"));
+
 	// Guides Attributes
-	const FName FGroomGuidesFacade::ObjectMeshLODsAttribute("ObjectMeshLODs");
-	const FName FGroomGuidesFacade::ObjectSkeletalMeshesAttribute("ObjectSkeletalMeshes");
 	const FName FGroomGuidesFacade::VertexKinematicWeightsAttribute("VertexKinematicWeights");
 	const FName FGroomGuidesFacade::PointBoneIndicesAttribute("PointBoneIndices");
 	const FName FGroomGuidesFacade::PointBoneWeightsAttribute("PointBoneWeights");
 	const FName FGroomGuidesFacade::ObjectPointSamplesAttribute("ObjectPointSamples");
 	const FName FGroomGuidesFacade::CurveStrandIndicesAttribute("CurveStrandIndices");
-	const FName FGroomGuidesFacade::CurveParentIndicesAttribute("CurveParentIndices");
-	const FName FGroomGuidesFacade::CurveLodIndicesAttribute("CurveLodIndices");
+	const FName FGroomGuidesFacade::CurveLevelIndicesAttribute("CurveLevelIndices");
+	const FName FGroomGuidesFacade::PointInterpIndicesAttribute("PointInterpIndices");
+	const FName FGroomGuidesFacade::PointInterpWeightsAttribute("PointInterpWeights");
 	
 	template<typename DerivedType>
 	FGroomCollectionFacade<DerivedType>::FGroomCollectionFacade(FManagedArrayCollection& InCollection) :
@@ -56,10 +55,8 @@ namespace UE::Groom
 		CurvePointOffsets(InCollection, CurvePointOffsetsAttribute, CurvesGroup),
 		ObjectCurveOffsets(InCollection, ObjectCurveOffsetsAttribute, ObjectsGroup),
 		PointCurveIndices(InCollection, PointCurveIndicesAttribute, PointsGroup),
-		CurveObjectIndices(InCollection, CurveObjectIndicesAttribute, CurvesGroup),
-		VertexLinearColors(InCollection, VertexLinearColorsAttribute, VerticesGroup)
-	{
-	}
+		CurveObjectIndices(InCollection, CurveObjectIndicesAttribute, CurvesGroup)
+	{}
 
 	template<typename DerivedType>
 	FGroomCollectionFacade<DerivedType>::FGroomCollectionFacade(const FManagedArrayCollection& InCollection) :
@@ -69,8 +66,7 @@ namespace UE::Groom
 		CurvePointOffsets(InCollection, CurvePointOffsetsAttribute, CurvesGroup),
 		ObjectCurveOffsets(InCollection, ObjectCurveOffsetsAttribute, ObjectsGroup),
 		PointCurveIndices(InCollection, PointCurveIndicesAttribute, PointsGroup),
-		CurveObjectIndices(InCollection, CurveObjectIndicesAttribute, CurvesGroup),
-		VertexLinearColors(InCollection, VertexLinearColorsAttribute, VerticesGroup)
+		CurveObjectIndices(InCollection, CurveObjectIndicesAttribute, CurvesGroup)
 	{
 	}
 
@@ -79,7 +75,7 @@ namespace UE::Groom
 	{
 		return EdgeRestOrientations.IsValid() && PointRestPositions.IsValid() && 
 			CurvePointOffsets.IsValid() && ObjectCurveOffsets.IsValid() && PointCurveIndices.IsValid() &&
-					CurveObjectIndices.IsValid() && VertexLinearColors.IsValid() && static_cast<const DerivedType*>(this)->IsFacadeValid();
+					CurveObjectIndices.IsValid() && static_cast<const DerivedType*>(this)->IsFacadeValid();
 	}
 
 	template<typename DerivedType>
@@ -92,7 +88,6 @@ namespace UE::Groom
 		ObjectCurveOffsets.Add();
 		PointCurveIndices.Add();
 		CurveObjectIndices.Add();
-		VertexLinearColors.Add();
 		
 		static_cast<DerivedType*>(this)->DefineFacadeSchema();
 	}
@@ -118,10 +113,6 @@ namespace UE::Groom
 			// Edges group
 			Collection->EmptyGroup(EdgesGroup);
 			Collection->AddElements(InPointRestPositions.Num()-InCurvePointOffsets.Num(), EdgesGroup);
-
-			// Vertices groups
-			Collection->EmptyGroup(VerticesGroup);
-			Collection->AddElements(InPointRestPositions.Num() * 2, VerticesGroup);
 
 			// Fill attributes
 			SetObjectCurveOffsets(InObjectCurveOffsets);
@@ -216,9 +207,10 @@ namespace UE::Groom
 		PointBoneIndices(InCollection, PointBoneIndicesAttribute, PointsGroup),
 		PointBoneWeights(InCollection, PointBoneWeightsAttribute, PointsGroup),
 		ObjectPointSamples(InCollection, ObjectPointSamplesAttribute, ObjectsGroup),
-		CurveStrandIndices(InCollection, CurveStrandIndicesAttribute, CurvesGroup),
-		CurveParentIndices(InCollection, CurveParentIndicesAttribute, CurvesGroup),
-		CurveLodIndices(InCollection, CurveLodIndicesAttribute, CurvesGroup)
+		CurveStrandIndices(InCollection, CurveStrandIndicesAttribute, CurvesGroup)
+		// CurveLevelIndices(InCollection, CurveLevelIndicesAttribute, CurvesGroup),
+		// PointInterpIndices(InCollection, PointInterpIndicesAttribute, PointsGroup),
+		// PointInterpWeights(InCollection, PointInterpWeightsAttribute, PointsGroup)
 	{
 		DefineSchema();
 	}
@@ -229,16 +221,21 @@ namespace UE::Groom
 		PointBoneIndices(InCollection, PointBoneIndicesAttribute, PointsGroup),
 		PointBoneWeights(InCollection, PointBoneWeightsAttribute, PointsGroup),
 		ObjectPointSamples(InCollection, ObjectPointSamplesAttribute, ObjectsGroup),
-		CurveStrandIndices(InCollection, CurveStrandIndicesAttribute, CurvesGroup),
-		CurveParentIndices(InCollection, CurveParentIndicesAttribute, CurvesGroup),
-		CurveLodIndices(InCollection, CurveLodIndicesAttribute, CurvesGroup)
+		CurveStrandIndices(InCollection, CurveStrandIndicesAttribute, CurvesGroup)
+		// CurveLevelIndices(InCollection, CurveLevelIndicesAttribute, CurvesGroup),
+		// PointInterpIndices(InCollection, PointInterpIndicesAttribute, PointsGroup),
+		// PointInterpWeights(InCollection, PointInterpWeightsAttribute, PointsGroup)
 	{
 	}
 
 	bool FGroomGuidesFacade::IsFacadeValid() const
 	{
-		return VertexKinematicWeights.IsValid() && PointBoneIndices.IsValid() && PointBoneWeights.IsValid() && ObjectPointSamples.IsValid() &&
-			CurveStrandIndices.IsValid() && CurveLodIndices.IsValid() && CurveParentIndices.IsValid();
+		return VertexKinematicWeights.IsValid() && PointBoneIndices.IsValid() && PointBoneWeights.IsValid() && ObjectPointSamples.IsValid();
+	}
+
+	bool FGroomGuidesFacade::HasSkinningAttributes() const
+	{
+		return PointBoneIndices.IsValid() && PointBoneWeights.IsValid() && ObjectCurveOffsets.IsValid() && CurvePointOffsets.IsValid();
 	}
 
 	void FGroomGuidesFacade::DefineFacadeSchema()
@@ -249,20 +246,26 @@ namespace UE::Groom
 		PointBoneIndices.Add();
 		ObjectPointSamples.Add();
 		CurveStrandIndices.Add();
-		CurveParentIndices.Add();
-		CurveLodIndices.Add();
+		// CurveLevelIndices.Add();
+		// PointInterpIndices.Add();
+		// PointInterpWeights.Add();
 	}
 
 	void FGroomGuidesFacade::InitFacadeCollection()
 	{
+		// Reset groups
+		Collection->EmptyGroup(VerticesGroup);
+		Collection->AddElements(GetNumPoints() * 2, VerticesGroup);
+
 		// Reset attributes
 		VertexKinematicWeights.Modify().Fill(0.0f);
-		PointBoneIndices.Modify().Fill(FIntVector4::ZeroValue);
-		PointBoneWeights.Modify().Fill(FVector4f::Zero());
+		PointBoneIndices.Modify().Fill(TArray<int32>());
+		PointBoneWeights.Modify().Fill(TArray<float>());
 		ObjectPointSamples.Modify().Fill(4);
 		CurveStrandIndices.Modify().Fill(INDEX_NONE);
-		CurveParentIndices.Modify().Fill(INDEX_NONE);
-		CurveLodIndices.Modify().Fill(INDEX_NONE);
+		// CurveLevelIndices.Modify().Fill(0);
+		// PointInterpIndices.Modify().Fill(FVector4f(INDEX_NONE));
+		// PointInterpWeights.Modify().Fill(FVector4f(0.0f));
 	}
 
 	void FGroomGuidesFacade::ResizePointsGroups(const int32 NumPoints) const 

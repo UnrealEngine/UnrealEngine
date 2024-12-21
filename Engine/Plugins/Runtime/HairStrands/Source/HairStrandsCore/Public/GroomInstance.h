@@ -265,7 +265,6 @@ struct HAIRSTRANDSCORE_API FHairGroupInstance : public FHairStrandsInstance
 		const UGroomComponent*	GroomComponentForDebug = nullptr; // For debug only, shouldn't be deferred on the rendering thread
 		FTransform				RigidRestLocalToWorld = FTransform::Identity;
 		FTransform				RigidCurrentLocalToWorld = FTransform::Identity;
-		FTransform				SkinningRestLocalToWorld = FTransform::Identity;
 		FTransform				SkinningCurrentLocalToWorld = FTransform::Identity;
 		FTransform				RigidPreviousLocalToWorld = FTransform::Identity;
 		FTransform				SkinningPreviousLocalToWorld = FTransform::Identity;
@@ -299,13 +298,6 @@ struct HAIRSTRANDSCORE_API FHairGroupInstance : public FHairStrandsInstance
 	virtual const FBoxSphereBounds& GetLocalBounds() const { return Debug.Proxy->GetLocalBounds(); }
 	virtual const FHairGroupPublicData* GetHairData() const { return HairGroupPublicData; }
 	virtual const EHairGeometryType GetHairGeometry() const { return GeometryType; }
-
-	/** Get the rest local to world transform according to the internal binding type */
-	FORCEINLINE const FTransform& GetRestLocalToWorld() const
-	{
-		return (BindingType == EHairBindingType::Skinning) ? Debug.SkinningRestLocalToWorld: 
-															 Debug.RigidRestLocalToWorld;
-	}
 
 	/** Get the current local to world transform according to the internal binding type */
 	FORCEINLINE const FTransform& GetCurrentLocalToWorld() const

@@ -679,9 +679,6 @@ void FOptimusPersistentBufferDataProviderProxy::GatherDispatchData(FDispatchData
 		Parameters.BufferSize = InDispatchData.bUnifiedDispatch ? TotalElementCount : InvocationElementCounts[InvocationIndex];
 		Parameters.BufferUAV = BufferUAVs[InDispatchData.GraphKernelIndex];
 
-		if(!InDispatchData.bUnifiedDispatch)
-		{
-			StartOffset += InvocationElementCounts[InvocationIndex];
-		}
+		StartOffset += InvocationElementCounts[InvocationIndex];
 	}
 }
