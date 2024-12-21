@@ -504,7 +504,7 @@ namespace PerfSummaries
 			List<string> newToolTips = new List<string>(toolTips.Count > 0 ? newCount : 0);
 			List<ColourThresholdList> newColourThresholds = new List<ColourThresholdList>(colourThresholds.Count > 0 ? newCount : 0);
 
-			bool bComputeDiff = isNumeric && !isCountColumn;
+			bool bComputeDiff = isNumeric && !IsDateFormat() && !isCountColumn;
 
 			static bool NeedsDiffColumn(int originalRowIndex, bool bShowIntermediateDiffRows)
 			{
@@ -1873,7 +1873,7 @@ namespace PerfSummaries
 				if (column.isNumeric && !column.isCountColumn)
 				{
 					// If this is a min or max column then we use the Avg column to compute the diff score. All 3 columns will be filtered together
-					double maxAbsDiff = hasMinMaxColumns ? column.aggregateBaseColumn.GetMaxAbsDiff() : column.GetMaxAbsDiff();
+					double maxAbsDiff = ( hasMinMaxColumns && column.aggregateBaseColumn != null ) ? column.aggregateBaseColumn.GetMaxAbsDiff() : column.GetMaxAbsDiff();
 					if (maxAbsDiff >= threshold)
 					{
 						newColumns.Add(column);
