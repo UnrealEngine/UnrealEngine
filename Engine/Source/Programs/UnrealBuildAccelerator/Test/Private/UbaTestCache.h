@@ -212,23 +212,26 @@ namespace uba
 
 	bool TestCompactPathTable(Logger& logger, const StringBufferBase& rootDir)
 	{
-		for (u32 version=0; version<CacheBucketVersion; ++version)
+		for (u32 version=0; version<=CacheBucketVersion; ++version)
 		{
 			CompactPathTable table(CaseInsensitiveFs, 0, 0, version);
 
 			StringBuffer<> str;
-			str.Append("foo").EnsureEndsWithSlash().Append("bar.h");
-			u32 offset = table.Add(str.data, str.count);
+			u32 offset;
 
-			StringBuffer<> str2;
-			table.GetString(str2, offset);
-			if (!str.Equals(str2.data))
+			auto testStr = [&](const StringView& str)
+				{
+					StringBuffer<> str2;
+					offset = table.Add(str.data, str.count);
+					table.GetString(str2, offset);
+					return str.Equals(str2.data);
+				};
+
+			if (!testStr(str.Append("foo")))
 				return false;
-
-			str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar.h");
-			offset = table.Add(str.data, str.count);
-			table.GetString(str2.Clear(), offset);
-			if (!str.Equals(str2.data))
+			if (!testStr(str.Clear().Append("foo").EnsureEndsWithSlash().Append("bar.h")))
+				return false;
+			if (!testStr(str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar.h")))
 				return false;
 
 			CompactPathTable table2(CaseInsensitiveFs, 0, 0, version);
