@@ -1310,6 +1310,7 @@ namespace uba
 		auto& bucket = insres.first->second;
 		if (!insres.second)
 			return bucket;
+		bucket.m_pathTable.AddCommonStringSegments();
 		bucket.index = u32(m_buckets.size() - 1);
 		return bucket;
 	}

@@ -49,6 +49,42 @@ namespace uba
 		return InternalAdd(str, stringKeyString, strLen);
 	}
 
+	void CompactPathTable::AddCommonStringSegments()
+	{
+		const tchar* commonSegments[] =
+		{
+			TC("h"),
+			TC("cpp"),
+			TC("inl"),
+			TC("obj"),
+			TC("o"),
+			TC("c"),
+			TC("lib"),
+			TC("rsp"),
+			TC("dep"),
+			TC("json"),
+			TC("sarif"),
+			TC("d"),
+			TC("gen"),
+			TC("generated"),
+			TC("init"),
+			TC("ispc"),
+		};
+
+		if (!m_pathTableMem.memory)
+			m_pathTableMem.Init(PathTableMaxSize);
+
+		for (const tchar* seg : commonSegments)
+		{
+			u32 segLen = TStrlen(seg);
+			BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(segLen+1, 1, TC("CompactPathTable")), 0, segLen+1);
+			StringKey segmentKey = ToStringKeyNoCheck(seg, segLen);
+			u32& strOffset = m_segmentOffsets.Insert(segmentKey);
+			strOffset = u32(m_pathTableMem.writtenSize);
+			writer.WriteString(seg, segLen);
+		}
+	}
+
 	u32 CompactPathTable::InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen)
 	{
 		StringKey key = ToStringKeyNoCheck(stringKeyString, strLen);

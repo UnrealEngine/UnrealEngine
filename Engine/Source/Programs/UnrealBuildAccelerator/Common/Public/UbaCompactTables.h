@@ -21,6 +21,8 @@ namespace uba
 		u32 Add(const tchar* str, u64 strLen, u32& outRequiredPathTableSize);
 		u32 AddNoLock(const tchar* str, u64 strLen);
 
+		void AddCommonStringSegments();
+
 		void GetString(StringBufferBase& out, u64 offset) const;
 
 		u8* GetMemory();

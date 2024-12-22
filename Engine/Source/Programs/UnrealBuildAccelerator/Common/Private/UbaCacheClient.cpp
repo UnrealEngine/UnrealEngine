@@ -169,6 +169,8 @@ namespace uba
 
 		SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
 		Bucket& bucket = m_buckets.try_emplace(bucketId, bucketId).first->second;
+		if (!bucket.sendPathTable.GetMemory())
+			sendPathTable.AddCommonStringSegments();
 		bucketsLock.Leave();
 
 		TString qualifiedPath;
