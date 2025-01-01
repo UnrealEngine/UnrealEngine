@@ -135,7 +135,7 @@ public:
 			if (Block.SubMenuData.ConstructMenu.NewToolMenu.IsBound())
 			{
 				// Blocks with no name cannot call PopulateSubMenu()
-				NewMenuDelegate = FNewMenuDelegate::CreateUObject(UToolMenus::Get(), &UToolMenus::PopulateSubMenuWithoutName, TWeakObjectPtr<UToolMenu>(MenuData), Block.SubMenuData.ConstructMenu.NewToolMenu);
+				NewMenuDelegate = FNewMenuDelegate::CreateUObject(UToolMenus::Get(), &UToolMenus::PopulateSubMenuWithoutName, TWeakObjectPtr<UToolMenu>(MenuData), Block);
 			}
 			else
 			{
@@ -172,7 +172,7 @@ public:
 				}
 			}
 
-			NewMenuDelegate = FNewMenuDelegate::CreateUObject(UToolMenus::Get(), &UToolMenus::PopulateSubMenu, TWeakObjectPtr<UToolMenu>(MenuData), BlockNameOverride);
+			NewMenuDelegate = FNewMenuDelegate::CreateUObject(UToolMenus::Get(), &UToolMenus::PopulateSubMenu, TWeakObjectPtr<UToolMenu>(MenuData), Block, BlockNameOverride);
 		}
 
 		if (!bSubMenuAdded)
@@ -544,6 +544,17 @@ TArray<UToolMenu*> UToolMenus::CollectHierarchy(const FName InName, const TMap<F
 	Algo::Reverse(Result);
 
 	return Result;
+}
+
+void UToolMenus::ApplyStyleToBuilder(FMenuBuilder& InBuilder, const FToolMenuEntryStyle& InStyle)
+{
+	const ISlateStyle* StyleSet = InBuilder.GetStyleSet();
+	if (!StyleSet && InStyle.StyleSet.IsSet())
+	{
+		StyleSet = InStyle.StyleSet.GetValue();
+	}
+
+	InBuilder.SetStyle(StyleSet, InStyle.StyleName.Get(InBuilder.GetStyleName()));
 }
 
 TArray<UToolMenu*> UToolMenus::CollectHierarchy(const FName InName)
@@ -1316,16 +1327,20 @@ UToolMenu* UToolMenus::GenerateSubMenu(const UToolMenu* InGeneratedParent, const
 	return nullptr;
 }
 
-void UToolMenus::PopulateSubMenu(FMenuBuilder& MenuBuilder, TWeakObjectPtr<UToolMenu> InParent, const FName InBlockName)
+void UToolMenus::PopulateSubMenu(FMenuBuilder& MenuBuilder, TWeakObjectPtr<UToolMenu> InParent, const FToolMenuEntry InEntry, const FName InBlockName)
 {
 	if (UToolMenu* GeneratedMenu = GenerateSubMenu(InParent.Get(), InBlockName))
 	{
 		MenuBuilder.SetExtendersEnabled(GeneratedMenu->bExtendersEnabled);
+
+		// Apply Style override
+		ApplyStyleToBuilder(MenuBuilder, InEntry.SubMenuData.Style);
+
 		PopulateMenuBuilder(MenuBuilder, GeneratedMenu);
 	}
 }
 
-void UToolMenus::PopulateSubMenuWithoutName(FMenuBuilder& MenuBuilder, TWeakObjectPtr<UToolMenu> InParent, const FNewToolMenuDelegate InNewToolMenuDelegate)
+void UToolMenus::PopulateSubMenuWithoutName(FMenuBuilder& MenuBuilder, TWeakObjectPtr<UToolMenu> InParent, const FToolMenuEntry InEntry)
 {
 	const UToolMenu* InGeneratedParent = InParent.Get();
 	if (InGeneratedParent == nullptr)
@@ -1333,7 +1348,7 @@ void UToolMenus::PopulateSubMenuWithoutName(FMenuBuilder& MenuBuilder, TWeakObje
 		return;
 	}
 
-	if (InNewToolMenuDelegate.IsBound())
+	if (InEntry.SubMenuData.ConstructMenu.NewToolMenu.IsBound())
 	{
 		UToolMenu* Menu = NewToolMenuObject(FName(TEXT("SubMenuWithoutName")), NAME_None); // Menu does not have a name
 		Menu->Context = InGeneratedParent->Context;
@@ -1342,7 +1357,10 @@ void UToolMenus::PopulateSubMenuWithoutName(FMenuBuilder& MenuBuilder, TWeakObje
 		Menu->SubMenuParent = InGeneratedParent;
 		Menu->SubMenuSourceEntryName = NAME_None; // Entry does not have a name
 
-		InNewToolMenuDelegate.Execute(Menu);
+		// Apply Style override
+		ApplyStyleToBuilder(MenuBuilder, InEntry.SubMenuData.Style);
+
+		InEntry.SubMenuData.ConstructMenu.NewToolMenu.Execute(Menu);
 		Menu->MenuName = NAME_None; // Menu does not have a name
 
 		PopulateMenuBuilder(MenuBuilder, Menu);
@@ -2119,7 +2137,7 @@ void UToolMenus::PopulateMenuBarBuilder(FMenuBarBuilder& MenuBarBuilder, UToolMe
 				MenuBarBuilder.AddPullDownMenu(
 					Block.Label,
 					Block.ToolTip,
-					FNewMenuDelegate::CreateUObject(this, &UToolMenus::PopulateSubMenu, TWeakObjectPtr<UToolMenu>(MenuData), Block.Name),
+					FNewMenuDelegate::CreateUObject(this, &UToolMenus::PopulateSubMenu, TWeakObjectPtr<UToolMenu>(MenuData), Block, Block.Name),
 					Block.Name
 				);
 			}

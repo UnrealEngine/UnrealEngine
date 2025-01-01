@@ -17,6 +17,16 @@
 class UToolMenuEntryScript;
 struct FKeyEvent;
 
+/** A StyleSet, StyleName pair */
+struct FToolMenuEntryStyle
+{
+	/** The StyleSet used to create the calling widget. Default is auto-calculated or derived from elsewhere */
+	TOptional<const class ISlateStyle*> StyleSet = nullptr;
+
+	/** The name of the style (within the StyleSet) to use to create the calling widget. Default is auto-calculated or derived from elsewhere */
+	TOptional<FName> StyleName;
+};
+
 struct FToolMenuEntrySubMenuData
 {
 public:
@@ -32,6 +42,9 @@ public:
 	/** Entry placed into the parent's menu when there is only one entry */
 	bool bAutoCollapse;
 	FNewToolMenuChoice ConstructMenu;
+
+	/** Optionally specify to override the default styling */
+	FToolMenuEntryStyle Style;
 };
 
 struct FToolMenuEntryOptionsDropdownData
