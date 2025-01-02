@@ -130,6 +130,7 @@ void UCEClonerConstraintExtension::SetTextureCompareMode(ECEClonerCompareMode In
 
 void UCEClonerConstraintExtension::SetTextureThreshold(float InThreshold)
 {
+	InThreshold = FMath::Max(0, InThreshold);
 	if (FMath::IsNearlyEqual(TextureThreshold, InThreshold))
 	{
 		return;
