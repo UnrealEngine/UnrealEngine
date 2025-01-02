@@ -12,6 +12,7 @@
 
 class UCEClonerExtensionBase;
 class UCEClonerLayoutBase;
+class ULevel;
 class UMaterialInterface;
 struct FNiagaraMeshMaterialOverride;
 
@@ -29,6 +30,7 @@ class UCEClonerComponent : public UNiagaraComponent
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClonerMeshUpdated, UCEClonerComponent* /** ClonerComponent */)
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnClonerLayoutLoaded, UCEClonerComponent* /** ClonerComponent */, UCEClonerLayoutBase* /** InLayout */)
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClonerInitialized, UCEClonerComponent* /** ClonerComponent */)
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnClonerAttachmentChanged, UCEClonerComponent* /** ClonerComponent */, AActor* /** InActor */)
 
 public:
 	/** Only materials transient or part of the content folder can be dirtied, engine or plugins cannot */
@@ -36,6 +38,8 @@ public:
 
 	/** Check if material has niagara usage flag set */
 	static bool IsMaterialUsageFlagSet(const UMaterialInterface* InMaterial);
+
+	static void SetActorVisibility(AActor* InActor, bool bInVisibility, ECEClonerActorVisibility InTarget = ECEClonerActorVisibility::All);
 
 #if WITH_EDITOR
 	/** Show material warning notification when missing niagara usage flag */
@@ -61,6 +65,16 @@ public:
 	static FOnClonerInitialized::RegistrationType& OnClonerInitialized()
 	{
 		return OnClonerInitializedDelegate;
+	}
+
+	static FOnClonerAttachmentChanged::RegistrationType& OnClonerActorAttached()
+	{
+		return OnClonerActorAttachedDelegate;
+	}
+
+	static FOnClonerAttachmentChanged::RegistrationType& OnClonerActorDetached()
+	{
+		return OnClonerActorDetachedDelegate;
 	}
 
 	UCEClonerComponent();
@@ -229,6 +243,9 @@ public:
 		OutExtensions = ActiveExtensions;
 	}
 
+	/** Retrieve root actors in their respective order */
+	TArray<AActor*> GetClonerRootActors() const;
+
 protected:
 	/** Called when meshes have been updated */
 	CLONEREFFECTOR_API static FOnClonerMeshUpdated OnClonerMeshUpdatedDelegate;
@@ -239,6 +256,12 @@ protected:
 	/** Called when cloner is initialized */
 	CLONEREFFECTOR_API static FOnClonerInitialized OnClonerInitializedDelegate;
 
+	/** Called when cloner actor is attached */
+	CLONEREFFECTOR_API static FOnClonerAttachmentChanged OnClonerActorAttachedDelegate;
+
+	/** Called when cloner actor is detached */
+	CLONEREFFECTOR_API static FOnClonerAttachmentChanged OnClonerActorDetachedDelegate;
+
 	/** Replaces all unsupported material by default material, gathers unset materials that needs recompiling with proper flags */
 	static bool FilterSupportedMaterials(TArray<TWeakObjectPtr<UMaterialInterface>>& InMaterials, TArray<TWeakObjectPtr<UMaterialInterface>>& OutUnsetMaterials, UMaterialInterface* InDefaultMaterial);
 
@@ -248,6 +271,7 @@ protected:
 	void FireMaterialWarning(const AActor* InContextActor, const TArray<TWeakObjectPtr<UMaterialInterface>>& InUnsetMaterials);
 
 	//~ Begin UObject
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
@@ -309,7 +333,7 @@ protected:
 
 	/** Interval to update the attachment tree and update the cloner meshes, 0 means each tick */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Cloner", AdvancedDisplay, meta=(ClampMin="0"))
-	float TreeUpdateInterval = 0.2f;
+	float TreeUpdateInterval = 0.f;
 
 	/** Cloner instance seed for random deterministic patterns */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Cloner")
@@ -350,6 +374,8 @@ private:
 
 	/** Initiate and perform operation */
 	void InitializeCloner();
+	void OnLevelLoaded(ULevel* InLevel, UWorld* InWorld);
+	void PostInitializeCloner();
 	void RegisterTicker();
 	bool TickCloner(float InDelta);
 
@@ -378,11 +404,12 @@ private:
 	void BindActorDelegates(AActor* InActor);
 	void UnbindActorDelegates(AActor* InActor) const;
 
-	void SetActorVisibility(AActor* InActor, bool bInVisibility);
-
 #if WITH_EDITOR
 	void OnActorPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 	void OnMaterialCompiled(UMaterialInterface* InMaterial);
+
+	/** Called when the render state of a cloned component changes */
+	void OnRenderStateDirty(UActorComponent& InActorComponent);
 #endif
 
 	/** Called when a cloned actor is destroyed */
@@ -394,9 +421,6 @@ private:
 
 	/** Called when a mesh has changed in any cloned actors */
 	void OnMeshChanged(UStaticMeshComponent*, AActor* InActor);
-
-	/** Called when the render state of a cloned component changes */
-	void OnRenderStateDirty(UActorComponent& InActorComponent);
 
 	/** Called when the transform state of a cloned component changes */
 	void OnComponentTransformed(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InTeleport);

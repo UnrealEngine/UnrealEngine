@@ -291,6 +291,15 @@ enum class ECEClonerSystemStatus : uint8
 	SimulationDirty = 1 << 1
 };
 
+/** Enumerates all visibility options for an actor */
+enum class ECEClonerActorVisibility : uint8
+{
+	None = 0,
+	Game = 1 << 0,
+	Editor = 1 << 1,
+	All = Game | Editor
+};
+
 USTRUCT()
 struct FCEClonerAttachmentItem
 {
@@ -329,9 +338,23 @@ struct FCEClonerAttachmentItem
 	UPROPERTY()
 	bool bRootItem = false;
 
+	/** Item setup is done (visibility, delegates) once attached/loaded */
+	UPROPERTY(Transient)
+	bool bSetupDone = false;
+
 	/** Status of this attachment item */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	ECEClonerAttachmentStatus Status = ECEClonerAttachmentStatus::Outdated;
+
+#if WITH_EDITORONLY_DATA
+	/** Cached pivot to detect changes in geometry */
+	UPROPERTY(Transient)
+	FVector Origin;
+
+	/** Cached extent to detect changes in geometry */
+	UPROPERTY(Transient)
+	FVector Extent;
+#endif
 
 	friend uint32 GetTypeHash(const FCEClonerAttachmentItem& InItem)
 	{
@@ -342,6 +365,10 @@ struct FCEClonerAttachmentItem
 	{
 		return ItemActor.Get() == InOther.ItemActor.Get();
 	}
+
+#if WITH_EDITOR
+	bool CheckBoundsChanged(bool bInUpdate);
+#endif
 };
 
 USTRUCT()
@@ -357,8 +384,10 @@ struct FCEClonerAttachmentTree
 	UPROPERTY()
 	TArray<TWeakObjectPtr<AActor>> RootActors;
 
-	/** Merged static meshes corresponding to the root actors for niagara,
-		result of merging dynamic meshes together */
+	/**
+	 * Merged static meshes corresponding to the root actors for niagara,
+	 * result of merging dynamic meshes together
+	 */
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMesh>> MergedBakedMeshes;
 
@@ -372,10 +401,10 @@ struct FCEClonerAttachmentTree
 
 	void Reset()
 	{
-		ItemAttachmentMap.Empty();
-		RootActors.Empty();
-		MergedBakedMeshes.Empty();
-		DirtyItemAttachments.Empty();
+		ItemAttachmentMap.Reset();
+		RootActors.Reset();
+		MergedBakedMeshes.Reset();
+		DirtyItemAttachments.Reset();
 		Status = ECEClonerAttachmentStatus::Updated;
 	}
 };
