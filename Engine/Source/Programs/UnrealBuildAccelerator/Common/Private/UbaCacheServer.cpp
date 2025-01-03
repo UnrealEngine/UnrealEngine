@@ -27,7 +27,7 @@
 
 namespace uba
 {
-	static constexpr u32 CacheFileVersion = 8;
+	static constexpr u32 CacheFileVersion = 9;
 	static constexpr u32 CacheFileCompatibilityVersion = 3;
 
 	bool IsCaseInsensitive(u64 id) { return (id & (1ull << 32)) == 0; }
@@ -285,12 +285,13 @@ namespace uba
 					u64 id;
 					if (!keyName.Parse(id))
 						return;
-					GetBucket(id);
+					GetBucket(id, false);
 				});
 
 			m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&](auto& it)
 				{
 					u64 key = it->first;
+					Bucket& bucket = it->second;
 
 					StringBuffer<MaxPath> bucketFilename(bucketsDir);
 					bucketFilename.EnsureEndsWithSlash().AppendValue(key);
@@ -302,7 +303,7 @@ namespace uba
 					}
 					BinaryReader reader(bucketFile.GetData(), 0, bucketFile.GetSize());
 					u32 bucketVersion = reader.ReadU32();
-					LoadBucket(it->second, reader, bucketVersion, stats);
+					LoadBucket(bucket, reader, bucketVersion, stats);
 				});
 		}
 
@@ -316,10 +317,14 @@ namespace uba
 		if (databaseVersion != CacheFileVersion)
 			bucket.needsSave = true;
 
+		if (databaseVersion > 8)
+			bucket.m_pathTable.AddCommonStringSegments();
+
 		u32 pathTableSize = reader.ReadU32();
 		if (pathTableSize)
 		{
-			BinaryReader pathTableReader(reader.GetPositionData(), 0, pathTableSize);
+			u64 skipCommonSegments = bucket.m_pathTable.GetSize();
+			BinaryReader pathTableReader(reader.GetPositionData(), skipCommonSegments, pathTableSize);
 			bucket.m_pathTable.ReadMem(pathTableReader, true);
 			reader.Skip(pathTableSize);
 		}
@@ -1304,7 +1309,7 @@ namespace uba
 		
 	}
 
-	CacheServer::Bucket& CacheServer::GetBucket(u64 id)
+	CacheServer::Bucket& CacheServer::GetBucket(u64 id, bool addCommon)
 	{
 		u32 bucketVersion = u32(id >> 35u);
 		SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
@@ -1312,7 +1317,8 @@ namespace uba
 		auto& bucket = insres.first->second;
 		if (!insres.second)
 			return bucket;
-		bucket.m_pathTable.AddCommonStringSegments();
+		if (addCommon)
+			bucket.m_pathTable.AddCommonStringSegments();
 		bucket.index = u32(m_buckets.size() - 1);
 		return bucket;
 	}
