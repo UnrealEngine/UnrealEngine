@@ -1322,7 +1322,7 @@ namespace uba
 
 	bool ProcessImpl::HandleResolveCallstack(BinaryReader& reader, BinaryWriter& writer)
 	{
-		m_session.GetSymbols(*this, reader, writer);
+		m_session.GetSymbols(m_startInfo.application, m_isArmBinary, reader, writer);
 		return true;
 	}
 

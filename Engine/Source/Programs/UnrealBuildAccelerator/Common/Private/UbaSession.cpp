@@ -2802,7 +2802,7 @@ namespace uba
 		return true;
 	}
 
-	bool Session::GetSymbols(Process& process, BinaryReader& reader, BinaryWriter& writer)
+	bool Session::GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringBuffer<256> detoursLibPath;
 		StringBuffer<256> alternativeLibPath;
@@ -2813,7 +2813,7 @@ namespace uba
 		StringView searchPaths[3] = { detoursLibPath, alternativeLibPath, {} };
 
 		StringBuffer<16*1024> sb;
-		ParseCallstackInfo(sb, reader, process.GetStartInfo().application, searchPaths);
+		ParseCallstackInfo(sb, reader, application, searchPaths);
 		writer.WriteString(sb);
 		return true;
 	}

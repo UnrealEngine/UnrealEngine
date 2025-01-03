@@ -2138,12 +2138,12 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::GetSymbols(Process& process, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionClient::GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StackBinaryWriter<SendMaxSize> msgWriter;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetSymbols, msgWriter);
-		msgWriter.WriteU32(process.GetId());
-		msgWriter.WriteBool(process.IsArm());
+		msgWriter.WriteString(application);
+		msgWriter.WriteBool(isArm);
 		msgWriter.WriteBytes(reader.GetPositionData(), reader.GetLeft());
 
 		BinaryReader responseReader(writer.GetData(), 0, writer.GetCapacityLeft());

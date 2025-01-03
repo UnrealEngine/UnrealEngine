@@ -2292,11 +2292,8 @@ namespace uba
 
 	bool SessionServer::HandleGetSymbols(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
-		u32 processId = reader.ReadU32();
+		TString application = reader.ReadString();
 		bool isClientArm = reader.ReadBool();
-		ProcessHandle h(GetProcess(processId));
-		if (!h.IsValid())
-			return m_logger.Error(TC("Failed to find process for id %u when receiving update environment message"), processId);
 
 		if (IsArmBinary != isClientArm)
 		{
@@ -2304,7 +2301,7 @@ namespace uba
 			return true;
 		}
 
-		GetSymbols(*h.m_process, reader, writer);
+		GetSymbols(application.c_str(), isClientArm, reader, writer);
 		return true;
 
 		#if 0
