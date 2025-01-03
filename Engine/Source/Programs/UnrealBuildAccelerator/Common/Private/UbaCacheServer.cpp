@@ -1569,7 +1569,7 @@ namespace uba
 				auto findIt = existing.find(path.data);
 				if (findIt == existing.end())
 				{
-					m_logger.Warning(TC("Client %s sent cache entry that already exists but does not match output (output file %s did not exist in existing cache entry)"), clientId, path.data);
+					m_logger.Warning(TC("Client %u sent cache entry that already exists but does not match output (output file %s did not exist in existing cache entry)"), clientId, path.data);
 					cacheEntries.entries.erase(matchingEntry);
 					shouldOverwrite = true;
 					break;

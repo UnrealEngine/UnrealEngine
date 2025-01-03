@@ -73,14 +73,17 @@ namespace uba
 
 		if (!m_pathTableMem.memory)
 			m_pathTableMem.Init(PathTableMaxSize);
+		if (!m_pathTableMem.writtenSize)
+			m_pathTableMem.AllocateNoLock(1, 1, TC("CompactPathTable"));
 
 		for (const tchar* seg : commonSegments)
 		{
 			u32 segLen = TStrlen(seg);
+			u64 writtenSize = m_pathTableMem.writtenSize;
 			BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(segLen+1, 1, TC("CompactPathTable")), 0, segLen+1);
 			StringKey segmentKey = ToStringKeyNoCheck(seg, segLen);
 			u32& strOffset = m_segmentOffsets.Insert(segmentKey);
-			strOffset = u32(m_pathTableMem.writtenSize);
+			strOffset = u32(writtenSize);
 			writer.WriteString(seg, segLen);
 		}
 	}
