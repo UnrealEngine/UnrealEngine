@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "AvaArrangeBaseModifier.h"
+#include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "AvaHideEmptyModifier.generated.h"
 
 class UText3DComponent;
 
 UCLASS(MinimalAPI, BlueprintType)
-class UAvaHideEmptyModifier : public UAvaArrangeBaseModifier
+class UAvaHideEmptyModifier : public UActorModifierArrangeBaseModifier
 {
 	GENERATED_BODY()
 

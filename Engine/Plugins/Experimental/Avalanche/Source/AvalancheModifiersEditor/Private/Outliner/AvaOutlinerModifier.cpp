@@ -3,7 +3,6 @@
 #include "Outliner/AvaOutlinerModifier.h"
 #include "Modifiers/ActorModifierCoreBase.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaBaseModifier.h"
 #include "Selection/AvaOutlinerScopedSelection.h"
 #include "Styling/SlateIconFinder.h"
 #include "Subsystems/ActorModifierCoreEditorSubsystem.h"
@@ -14,7 +13,7 @@ FAvaOutlinerModifier::FAvaOutlinerModifier(IAvaOutliner& InOutliner, UActorModif
 	, Modifier(InModifier)
 {
 	ModifierName = FText::FromName(InModifier->GetModifierName());
-	ModifierIcon = FSlateIconFinder::FindIconForClass(UAvaBaseModifier::StaticClass());
+	ModifierIcon = FSlateIconFinder::FindIconForClass(UActorModifierCoreBase::StaticClass());
 	ModifierTooltip = FText::GetEmpty();
 
 	if (const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get())

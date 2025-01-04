@@ -2,11 +2,10 @@
 
 #pragma once
 
-#include "AvaDefs.h"
 #include "AvaGeometryBaseModifier.h"
-#include "Extensions/AvaRenderStateUpdateModifierExtension.h"
-#include "Extensions/AvaSceneTreeUpdateModifierExtension.h"
-#include "Extensions/AvaTransformUpdateModifierExtension.h"
+#include "Extensions/ActorModifierRenderStateUpdateExtension.h"
+#include "Extensions/ActorModifierSceneTreeUpdateExtension.h"
+#include "Extensions/ActorModifierTransformUpdateExtension.h"
 #include "Layout/Margin.h"
 #include "AvaAutoSizeModifier.generated.h"
 
@@ -26,18 +25,18 @@ enum class EAvaAutoSizeFitMode : uint8
  */
 UCLASS(MinimalAPI, BlueprintType)
 class UAvaAutoSizeModifier : public UAvaGeometryBaseModifier
-	, public IAvaTransformUpdateHandler
-	, public IAvaRenderStateUpdateHandler
-	, public IAvaSceneTreeUpdateHandler
+	, public IActorModifierTransformUpdateHandler
+	, public IActorModifierRenderStateUpdateHandler
+	, public IActorModifierSceneTreeUpdateHandler
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|AutoSize")
-	AVALANCHEMODIFIERS_API void SetReferenceActor(const FAvaSceneTreeActor& InReferenceActor);
+	AVALANCHEMODIFIERS_API void SetReferenceActor(const FActorModifierSceneTreeActor& InReferenceActor);
 
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|AutoSize")
-	const FAvaSceneTreeActor& GetReferenceActor() const
+	const FActorModifierSceneTreeActor& GetReferenceActor() const
 	{
 		return ReferenceActor;
 	}
@@ -116,11 +115,11 @@ protected:
 	void OnReferenceActorChanged();
 
 	UPROPERTY(EditInstanceOnly, Setter="SetReferenceActor", Getter="GetReferenceActor", Category="AutoSize", meta=(ShowOnlyInnerProperties, AllowPrivateAccess="true"))
-	FAvaSceneTreeActor ReferenceActor;
+	FActorModifierSceneTreeActor ReferenceActor;
 
 	/** The method for finding a reference actor based on it's position in the parent's hierarchy. */
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ReferenceActor instead"))
-	EAvaReferenceContainer ReferenceContainer_DEPRECATED = EAvaReferenceContainer::Other;
+	EActorModifierReferenceContainer ReferenceContainer_DEPRECATED = EActorModifierReferenceContainer::Other;
 
 	/** The actor affecting the modifier. This is user selectable if the Reference Container is set to "Other". */
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ReferenceActor instead"))

@@ -5,7 +5,7 @@
 #include "AvaModifiersActorUtils.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ITransaction.h"
-#include "Shared/AvaVisibilityModifierShared.h"
+#include "Shared/ActorModifierVisibilityShared.h"
 
 #define LOCTEXT_NAMESPACE "AvaVisibilityModifier"
 
@@ -20,7 +20,7 @@ void UAvaVisibilityModifier::Apply()
 		return;
 	}
 
-	const FAvaSceneTreeUpdateModifierExtension* SceneExtension = GetExtension<FAvaSceneTreeUpdateModifierExtension>();
+	const FActorModifierSceneTreeUpdateExtension* SceneExtension = GetExtension<FActorModifierSceneTreeUpdateExtension>();
 	if (!SceneExtension)
 	{
 		Fail(LOCTEXT("InvalidSceneExtension", "Scene extension could not be found"));
@@ -28,7 +28,7 @@ void UAvaVisibilityModifier::Apply()
 	}
 
 	const TArray<TWeakObjectPtr<AActor>> AttachedActors = SceneExtension->GetDirectChildrenActor(ModifyActor);
-	UAvaVisibilityModifierShared* VisibilityShared = GetShared<UAvaVisibilityModifierShared>(true);
+	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
 
 #if WITH_EDITOR
 	const bool bHiddenInEditor = ModifyActor->IsTemporarilyHiddenInEditor(/** IncludeParent */false);
@@ -113,7 +113,7 @@ void UAvaVisibilityModifier::Apply()
 
 	ChildrenActorsWeak = NewChildrenActorsWeak;
 
-	FAvaRenderStateUpdateModifierExtension* RenderStateExtension = GetExtension<FAvaRenderStateUpdateModifierExtension>();
+	FActorModifierRenderStateUpdateExtension* RenderStateExtension = GetExtension<FActorModifierRenderStateUpdateExtension>();
 	RenderStateExtension->SetTrackedActorsVisibility(ChildrenActorsWeak);
 
 	Next();
@@ -259,7 +259,7 @@ bool UAvaVisibilityModifier::IsChildActorHidden(AActor* InActor) const
 
 UAvaVisibilityModifier* UAvaVisibilityModifier::GetFirstModifierAbove(AActor* InActor)
 {
-	UAvaVisibilityModifierShared* VisibilityShared = GetShared<UAvaVisibilityModifierShared>(false);
+	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(false);
 	UAvaVisibilityModifier* FirstModifierAbove = nullptr;
 
 	if (!InActor || !VisibilityShared)
@@ -267,11 +267,11 @@ UAvaVisibilityModifier* UAvaVisibilityModifier::GetFirstModifierAbove(AActor* In
 		return FirstModifierAbove;
 	}
 
-	if (FAvaVisibilitySharedActorState* ActorState = VisibilityShared->FindActorState(InActor))
+	if (FActorModifierVisibilitySharedActorState* ActorState = VisibilityShared->FindActorState(InActor))
 	{
-		for (const FAvaVisibilitySharedModifierState& ModifierState : ActorState->ModifierStates)
+		for (const FActorModifierVisibilitySharedModifierState& ModifierState : ActorState->ModifierStates)
 		{
-			UAvaBaseModifier* Modifier = ModifierState.ModifierWeak.Get();
+			UActorModifierCoreBase* Modifier = ModifierState.ModifierWeak.Get();
 			if (!Modifier || Modifier->GetModifiedActor() != InActor->GetAttachParentActor())
 			{
 				continue;

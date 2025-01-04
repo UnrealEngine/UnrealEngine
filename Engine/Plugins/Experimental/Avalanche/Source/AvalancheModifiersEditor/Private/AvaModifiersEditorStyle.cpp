@@ -7,6 +7,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Math/MathFwd.h"
 #include "Modifiers/ActorModifierCoreBase.h"
+#include "Styles/ActorModifierEditorStyle.h"
 #include "Styling/StyleColors.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateTypes.h"
@@ -15,25 +16,12 @@
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 
 FAvaModifiersEditorStyle::FAvaModifiersEditorStyle()
-	: FSlateStyleSet(TEXT("AvaModifiersEditor"))
+	: FSlateStyleSet(UE_MODULE_NAME)
 {
-	const FVector2f Icon16x16(16.f, 16.f);
-
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	check(Plugin.IsValid());
 
 	SetContentRoot(Plugin->GetBaseDir() / TEXT("Resources"));
-
-	Set("ClassIcon.AvaBaseModifier", new IMAGE_BRUSH_SVG("Icons/ModifierIcons/BaseModifier", Icon16x16));
-
-	ModifierCategoriesColors =
-	{
-		{TEXT("Unspecified"), FSlateColor(FActorModifierCoreMetadata::DefaultColor)},
-		{TEXT("Geometry"), FSlateColor(FLinearColor::Yellow.Desaturate(0.25))},
-		{TEXT("Transform"), FSlateColor(FLinearColor::Blue.Desaturate(0.25))},
-		{TEXT("Layout"), FSlateColor(FLinearColor::Green.Desaturate(0.25))},
-		{TEXT("Rendering"), FSlateColor(FLinearColor::Red.Desaturate(0.25))}
-	};
 
 	if (const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get())
 	{
@@ -50,16 +38,6 @@ FAvaModifiersEditorStyle::FAvaModifiersEditorStyle()
 	UActorModifierCoreSubsystem::OnModifierClassRegistered().AddRaw(this, &FAvaModifiersEditorStyle::OnModifierClassRegistered);
 }
 
-const FSlateColor& FAvaModifiersEditorStyle::GetModifierCategoryColor(FName CategoryName)
-{
-	if (ModifierCategoriesColors.Contains(CategoryName))
-	{
-		return ModifierCategoriesColors[CategoryName];
-	}
-
-	return ModifierCategoriesColors[TEXT("Unspecified")];
-}
-
 void FAvaModifiersEditorStyle::OnModifierClassRegistered(const FActorModifierCoreMetadata& InMetadata)
 {
 	// We need to update the metadata to set various options
@@ -67,8 +45,8 @@ void FAvaModifiersEditorStyle::OnModifierClassRegistered(const FActorModifierCor
 
 	const FVector2f Icon16x16(16.f, 16.f);
 	const FString ModifierIconPath = TEXT("Icons/ModifierIcons/") + InMetadata.GetName().ToString() + TEXT("Modifier");
-
-	MutableMetadata.SetColor(GetModifierCategoryColor(InMetadata.GetCategory()).GetSpecifiedColor());
+	
+	MutableMetadata.SetColor(FActorModifierEditorStyle::GetModifierCategoryColor(InMetadata.GetCategory()).GetSpecifiedColor());
 
 	if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*RootToContentDir(ModifierIconPath, TEXT(".svg"))))
 	{

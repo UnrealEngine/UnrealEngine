@@ -11,7 +11,9 @@ public class AvalancheModifiers : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ActorModifier",
 				"ActorModifierCore",
+				"ActorModifierLayout",
 				"Avalanche",
 				"Core",
 				"CoreUObject",

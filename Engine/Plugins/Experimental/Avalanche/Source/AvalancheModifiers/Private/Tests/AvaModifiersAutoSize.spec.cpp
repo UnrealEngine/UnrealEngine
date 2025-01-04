@@ -8,6 +8,7 @@
 #include "Tests/Framework/AvaModifiersTestUtils.h"
 #include "Tests/Framework/AvaTestDynamicMeshActor.h"
 #include "Tests/Framework/AvaTestUtils.h"
+#include "Utilities/ActorModifierActorUtils.h"
 
 #if WITH_AUTOMATION_TESTS
 
@@ -16,7 +17,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersAutoSize, "Avalanche.Modifiers.AutoSize",
 
 	AAvaTestDynamicMeshActor* ReferenceActor;
 	AAvaTestDynamicMeshActor* ModifiedActor;
-	FAvaSceneTreeActor ActorQuery;
+	FActorModifierSceneTreeActor ActorQuery;
 
 	FBox InitialReferencedActorBounds;
 	FBox InitialModifiedActorBounds;
@@ -42,8 +43,8 @@ void AvalancheModifiersAutoSize::Define()
 		ActorQuery.ReferenceActorWeak = ReferenceActor;
 
 		// Store initial actors data
-		InitialReferencedActorBounds = FAvaModifiersActorUtils::GetActorBounds(ReferenceActor);
-		InitialModifiedActorBounds = FAvaModifiersActorUtils::GetActorBounds(ModifiedActor);
+		InitialReferencedActorBounds = UE::ActorModifier::ActorUtils::GetActorBounds(ReferenceActor);
+		InitialModifiedActorBounds = UE::ActorModifier::ActorUtils::GetActorBounds(ModifiedActor);
 
 		// Set up modifier stack
 		const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
@@ -65,8 +66,8 @@ void AvalancheModifiersAutoSize::Define()
 	{
 		It("Should change it's size according to a reference object and the modifier settings", [this]
 		{
-			FBox ActualModifiedActorBounds = FAvaModifiersActorUtils::GetActorBounds(ModifiedActor);
-			FBox ActualReferenceActorBounds = FAvaModifiersActorUtils::GetActorBounds(ReferenceActor);
+			FBox ActualModifiedActorBounds = UE::ActorModifier::ActorUtils::GetActorBounds(ModifiedActor);
+			FBox ActualReferenceActorBounds = UE::ActorModifier::ActorUtils::GetActorBounds(ReferenceActor);
 			
 			TestNotEqual("Modified actor bounds have changed", InitialModifiedActorBounds.Max,
 			             ActualModifiedActorBounds.Max);

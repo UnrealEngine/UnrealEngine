@@ -332,6 +332,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ActorModifier",
+			"Enabled": true
+		},
+		{
 			"Name": "OperatorStack",
 			"Enabled": true
 		},

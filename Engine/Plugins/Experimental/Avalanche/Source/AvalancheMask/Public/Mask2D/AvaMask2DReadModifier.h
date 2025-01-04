@@ -4,7 +4,7 @@
 
 #include "AvaMask2DBaseModifier.h"
 #include "AvaPropertyChangeDispatcher.h"
-#include "Modifiers/AvaArrangeBaseModifier.h"
+#include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/WeakObjectPtr.h"

@@ -408,7 +408,7 @@ UAvaMask2DBaseModifier* UAvaMaskEditorMode::FindOrAddMaskModifier(AActor* InActo
 			ModifierStack = ModifierSubsystem->AddActorModifierStack(InActor);
 		}
 
-		const FName MaskModifierName = GetDefault<UAvaBaseModifier>(InMaskModifierType)->GetModifierName();
+		const FName MaskModifierName = GetDefault<UActorModifierCoreBase>(InMaskModifierType)->GetModifierName();
 
 		TArray<UAvaMask2DBaseModifier*> FoundModifiers;
 		if (UActorModifierCoreBase* FoundModifier = ModifierStack->FindModifier(InMaskModifierType))

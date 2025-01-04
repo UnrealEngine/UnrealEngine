@@ -22,6 +22,7 @@ public class AvalancheEditor : ModuleRules
 			new string[]
 			{
 				"ActorModifierCore",
+				"ActorModifier",
 				"ActorModifierCoreEditor",
 				"AdvancedPreviewScene",
 				"AdvancedRenamer",

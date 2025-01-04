@@ -21,14 +21,16 @@ public class AvalancheModifiersEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ActorModifier",
 				"ActorModifierCore",
 				"ActorModifierCoreEditor",
+				"ActorModifierEditor",
 				"CoreUObject",
 				"Engine",
 				"Projects",
 				"Slate",
 				"ToolMenus",
-				"UnrealEd"
+				"UnrealEd",
 			}
 		);
 	}

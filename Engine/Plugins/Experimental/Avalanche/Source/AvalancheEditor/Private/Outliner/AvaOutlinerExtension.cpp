@@ -30,7 +30,6 @@
 #include "LevelEditor.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
-#include "Modifiers/AvaBaseModifier.h"
 #include "Outliner/AvaOutlinerMaterialDesignerProxy.h"
 #include "ScopedTransaction.h"
 #include "Sequencer/AvaSequencerExtension.h"
@@ -38,6 +37,7 @@
 #include "Text3DActor.h"
 #include "ToolMenuContext/AvaOutlinerItemsContext.h"
 #include "ToolMenu.h"
+#include "Modifiers/ActorModifierCoreBase.h"
 #include "Viewport/AvaViewportExtension.h"
 
 #define LOCTEXT_NAMESPACE "AvaOutlinerExtension"
@@ -343,7 +343,7 @@ void FAvaOutlinerExtension::ExtendOutlinerItemFilters(TArray<TSharedPtr<IAvaOutl
 	OutItemFilters.Add(MakeShared<FAvaOutlinerItemTypeFilter>(TEXT("Modifiers")
 		, TArray<TSubclassOf<UObject>>{ UActorModifierCoreBase::StaticClass() }
 		, EAvaOutlinerTypeFilterMode::MatchesType | EAvaOutlinerTypeFilterMode::ContainerOfType
-		, FSlateIconFinder::FindIconForClass(UAvaBaseModifier::StaticClass()).GetIcon()
+		, FSlateIconFinder::FindIconForClass(UActorModifierCoreBase::StaticClass()).GetIcon()
 		, LOCTEXT("ModifiersFilterTooltip", "Modifiers")));
 
 	OutItemFilters.Add(MakeShared<FAvaOutlinerItemTypeFilter>(TEXT("Materials")

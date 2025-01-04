@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaGridArrangeModifier.h"
+#include "Modifiers/ActorModifierGridArrangeModifier.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Tests/Framework/AvaModifiersTestUtils.h"
 #include "Tests/Framework/AvaTestDynamicMeshActor.h"
@@ -23,7 +23,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersGridArrange, "Avalanche.Modifiers.GridArrang
 	FTransform InitialChildThreeActorState;
 	FTransform InitialChildFourActorState;
 
-	UAvaGridArrangeModifier* GridArrangeModifier;
+	UActorModifierGridArrangeModifier* GridArrangeModifier;
 	FIntPoint GridCount;
 	FVector2d GridSpread;
 
@@ -91,10 +91,10 @@ void AvalancheModifiersGridArrange::Define()
 
 		// Set up modifier
 		const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
-		const FName ModifierGridArrangeName = ModifierTestUtils->GetModifierName(UAvaGridArrangeModifier::StaticClass());
+		const FName ModifierGridArrangeName = ModifierTestUtils->GetModifierName(UActorModifierGridArrangeModifier::StaticClass());
 		FActorModifierCoreStackInsertOp InsertOp = ModifierTestUtils->GenerateInsertOp(ModifierGridArrangeName);
 		UActorModifierCoreStack* ModifierStack = ModifierTestUtils->GenerateModifierStackForActor(ParentMeshActor);
-		GridArrangeModifier = Cast<UAvaGridArrangeModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
+		GridArrangeModifier = Cast<UActorModifierGridArrangeModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
 	});
 
 	AfterEach([this]

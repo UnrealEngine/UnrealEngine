@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaSceneTree.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Modules/ModuleManager.h"
@@ -194,5 +195,29 @@ TArray<AActor*> FAvaSceneTree::GetChildActors(AActor* const InParentActor) const
 		}
 	}
 
+	return OutActors;
+}
+
+TArray<AActor*> FAvaSceneTree::GetRootActors(const ULevel* InLevel) const
+{
+	TArray<AActor*> OutActors;
+
+	UWorld* Outer = InLevel->GetTypedOuter<UWorld>();
+	check(IsValid(Outer));
+
+	const TConstArrayView<int32> ChildIndices = RootNode.GetChildrenIndices();
+	OutActors.Reserve(ChildIndices.Num());
+	
+	for (const int32 ChildIndex : ChildIndices)
+	{
+		const FAvaSceneItem* const ActorSceneItem = GetItemAtIndex(ChildIndex);
+		
+		if (ActorSceneItem)
+		{
+			AActor* const ChildActor = ActorSceneItem->Resolve<AActor>(Outer);
+			OutActors.Add(ChildActor);
+		}
+	}
+	
 	return OutActors;
 }

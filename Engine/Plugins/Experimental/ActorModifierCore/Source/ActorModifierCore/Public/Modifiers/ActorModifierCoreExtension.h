@@ -24,6 +24,9 @@ public:
 	ACTORMODIFIERCORE_API virtual ~FActorModifierCoreExtension();
 
 protected:
+	/** Overwrite this, called when the extension is created */
+	ACTORMODIFIERCORE_API virtual void OnExtensionInitialized() {}
+	
 	/** Overwrite this, called when the modifier is enabled */
 	ACTORMODIFIERCORE_API virtual void OnExtensionEnabled(EActorModifierCoreEnableReason InReason) {}
 
@@ -35,6 +38,9 @@ protected:
 
 	/** Get the modifier actor world */
 	ACTORMODIFIERCORE_API UWorld* GetModifierWorld() const;
+
+	/** Get the modifier actor level */
+	ACTORMODIFIERCORE_API ULevel* GetModifierLevel() const;
 
 	/** Get the casted modifier to which this extension is linked */
 	template <typename InModifierClass, typename = typename TEnableIf<TIsDerivedFrom<InModifierClass, UActorModifierCoreBase>::IsDerived>::Type>

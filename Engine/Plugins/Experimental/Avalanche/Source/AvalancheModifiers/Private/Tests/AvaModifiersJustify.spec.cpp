@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaJustifyModifier.h"
+#include "Modifiers/ActorModifierJustifyModifier.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Tests/Framework/AvaModifiersTestUtils.h"
 #include "Tests/Framework/AvaTestDynamicMeshActor.h"
@@ -24,7 +24,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersJustify, "Avalanche.Modifiers.Justify",
 	FVector InitialChildTwoLocation;
 	FVector InitialChildThreeLocation;
 
-	UAvaJustifyModifier* JustifyModifier;
+	UActorModifierJustifyModifier* JustifyModifier;
 
 	TSharedPtr<FAvaTestUtils> TestUtils = MakeShared<FAvaTestUtils>();
 	TSharedPtr<FAvaModifierTestUtils> ModifierTestUtils = MakeShared<FAvaModifierTestUtils>(TestUtils);
@@ -82,13 +82,13 @@ void AvalancheModifiersJustify::Define()
 
 		// Set up modifier
 		const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
-		const FName ModifierJustifyName = ModifierTestUtils->GetModifierName(UAvaJustifyModifier::StaticClass());
+		const FName ModifierJustifyName = ModifierTestUtils->GetModifierName(UActorModifierJustifyModifier::StaticClass());
 		FActorModifierCoreStackInsertOp InsertOp = ModifierTestUtils->GenerateInsertOp(ModifierJustifyName);
 		UActorModifierCoreStack* ModifierStack = ModifierTestUtils->GenerateModifierStackForActor(ParentActor);
-		JustifyModifier = Cast<UAvaJustifyModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
-		JustifyModifier->SetHorizontalAlignment(EAvaJustifyHorizontal::Right);
-		JustifyModifier->SetVerticalAlignment(EAvaJustifyVertical::Bottom);
-		JustifyModifier->SetDepthAlignment(EAvaJustifyDepth::Center);
+		JustifyModifier = Cast<UActorModifierJustifyModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
+		JustifyModifier->SetHorizontalAlignment(EActorModifierJustifyHorizontal::Right);
+		JustifyModifier->SetVerticalAlignment(EActorModifierJustifyVertical::Bottom);
+		JustifyModifier->SetDepthAlignment(EActorModifierJustifyDepth::Center);
 		JustifyModifier->SetDepthAnchor(AnchorValue);
 	});
 

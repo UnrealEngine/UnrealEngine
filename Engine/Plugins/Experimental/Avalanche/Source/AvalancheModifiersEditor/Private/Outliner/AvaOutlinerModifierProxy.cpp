@@ -4,7 +4,6 @@
 #include "IAvaOutliner.h"
 #include "Item/AvaOutlinerActor.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaBaseModifier.h"
 #include "Outliner/AvaOutlinerModifier.h"
 #include "Selection/AvaOutlinerScopedSelection.h"
 #include "Styling/SlateIconFinder.h"
@@ -15,7 +14,7 @@
 FAvaOutlinerModifierProxy::FAvaOutlinerModifierProxy(IAvaOutliner& InOutliner, const FAvaOutlinerItemPtr& InParentItem)
 	: Super(InOutliner, InParentItem)
 {
-	ModifierIcon = FSlateIconFinder::FindIconForClass(UAvaBaseModifier::StaticClass());
+	ModifierIcon = FSlateIconFinder::FindIconForClass(UActorModifierCoreBase::StaticClass());
 }
 
 UActorModifierCoreStack* FAvaOutlinerModifierProxy::GetModifierStack() const

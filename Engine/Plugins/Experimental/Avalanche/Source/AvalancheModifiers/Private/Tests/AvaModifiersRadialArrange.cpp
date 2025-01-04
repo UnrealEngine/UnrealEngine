@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaRadialArrangeModifier.h"
+#include "Modifiers/ActorModifierRadialArrangeModifier.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Tests/Framework/AvaModifiersTestUtils.h"
 #include "Tests/Framework/AvaTestDynamicMeshActor.h"
@@ -17,7 +17,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersRadialArrange, "Avalanche.Modifiers.RadialAr
 
 	FVector InitialParentLocation;
 
-	UAvaRadialArrangeModifier* RadialArrangeModifier;
+	UActorModifierRadialArrangeModifier* RadialArrangeModifier;
 
 	TSharedPtr<FAvaTestUtils> TestUtils = MakeShared<FAvaTestUtils>();
 	TSharedPtr<FAvaModifierTestUtils> ModifierTestUtils = MakeShared<FAvaModifierTestUtils>(TestUtils);
@@ -39,10 +39,10 @@ void AvalancheModifiersRadialArrange::Define()
 
 		// Set up modifier
 		const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
-		const FName ModifierName = ModifierTestUtils->GetModifierName(UAvaRadialArrangeModifier::StaticClass());
+		const FName ModifierName = ModifierTestUtils->GetModifierName(UActorModifierRadialArrangeModifier::StaticClass());
 		FActorModifierCoreStackInsertOp InsertOp = ModifierTestUtils->GenerateInsertOp(ModifierName);
 		UActorModifierCoreStack* ModifierStack = ModifierTestUtils->GenerateModifierStackForActor(ParentActor);
-		RadialArrangeModifier = Cast<UAvaRadialArrangeModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
+		RadialArrangeModifier = Cast<UActorModifierRadialArrangeModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
 		InnerRadius = FMath::RandRange(-1000, 1000);
 		RadialArrangeModifier->SetInnerRadius(InnerRadius);
 	});

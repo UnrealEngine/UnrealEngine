@@ -19,10 +19,6 @@ public:
 	FAvaModifiersEditorStyle();
 	virtual ~FAvaModifiersEditorStyle() override;
 
-	const FSlateColor& GetModifierCategoryColor(FName CategoryName);
-
 private:
 	void OnModifierClassRegistered(const FActorModifierCoreMetadata& InMetadata);
-
-	TMap<FName, FSlateColor> ModifierCategoriesColors;
 };

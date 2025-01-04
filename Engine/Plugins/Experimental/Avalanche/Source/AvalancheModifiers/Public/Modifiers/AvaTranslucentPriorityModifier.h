@@ -2,8 +2,7 @@
 
 #pragma once
 
-#include "AvaArrangeBaseModifier.h"
-#include "AvaBaseModifier.h"
+#include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "Shared/AvaTranslucentPriorityModifierShared.h"
 #include "UObject/WeakObjectPtrTemplatesFwd.h"
 #include "AvaTranslucentPriorityModifier.generated.h"
@@ -23,7 +22,7 @@ enum class EAvaTranslucentPriorityModifierMode : uint8
 };
 
 UCLASS(MinimalAPI, BlueprintType)
-class UAvaTranslucentPriorityModifier : public UAvaArrangeBaseModifier
+class UAvaTranslucentPriorityModifier : public UActorModifierArrangeBaseModifier
 {
 	GENERATED_BODY()
 

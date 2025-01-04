@@ -3,12 +3,12 @@
 #include "AvaOutlinerUtils.h"
 
 #if WITH_EDITOR
-
 #include "AvaOutlinerSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "IAvaOutliner.h"
 #include "Item/AvaOutlinerActor.h"
+#include "Item/AvaOutlinerLevel.h"
 
 TSharedPtr<IAvaOutliner> FAvaOutlinerUtils::EditorGetOutliner(const UWorld* const InWorld)
 {
@@ -39,6 +39,13 @@ bool FAvaOutlinerUtils::EditorOutlinerItemsToActors(const TArray<FAvaOutlinerIte
 			// don't allow any invalid items for this function
 			OutActors.Empty();
 			return false;
+		}
+
+		// Root of the tree is level
+		const FAvaOutlinerLevel* const LevelItem = InItems[i]->CastTo<FAvaOutlinerLevel>();
+		if (LevelItem)
+		{
+			return EditorOutlinerItemsToActors(LevelItem->GetChildren(), OutActors);
 		}
 
 		const FAvaOutlinerActor* const ActorItem = InItems[i]->CastTo<FAvaOutlinerActor>();

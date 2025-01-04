@@ -3,7 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Modifiers/ActorModifierCoreBase.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaAutoFollowModifier.h"
+#include "Modifiers/ActorModifierAutoFollowModifier.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Tests/Framework/AvaModifiersTestUtils.h"
 #include "Tests/Framework/AvaTestDynamicMeshActor.h"
@@ -18,7 +18,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersAutoFollowTests, "Avalanche.Modifiers.Autofo
 	AAvaTestDynamicMeshActor* DynamicMeshActorToFollow;
 	UActorModifierCoreSubsystem* ModifierSubsystem;
 	UActorModifierCoreStack* ActorModifierStack;
-	UAvaAutoFollowModifier* AutoFollowModifier;
+	UActorModifierAutoFollowModifier* AutoFollowModifier;
 	FTransform InitialActorState;
 
 	TSharedPtr<FAvaTestUtils> TestUtils = MakeShared<FAvaTestUtils>();
@@ -33,7 +33,7 @@ void AvalancheModifiersAutoFollowTests::Define()
 		TestUtils->Init();
 		DynamicMeshActor = ModifierTestUtils->SpawnTestDynamicMeshActor();
 		ModifierSubsystem = UActorModifierCoreSubsystem::Get();
-		ModifierAutoFollowName = ModifierTestUtils->GetModifierName(UAvaAutoFollowModifier::StaticClass());
+		ModifierAutoFollowName = ModifierTestUtils->GetModifierName(UActorModifierAutoFollowModifier::StaticClass());
 		check(ModifierSubsystem);
 	});
 
@@ -66,7 +66,7 @@ void AvalancheModifiersAutoFollowTests::Define()
 
 			InsertOp.NewModifierName = ModifierAutoFollowName;
 			InsertOp.FailReason = OutFailReasonPtr;
-			AutoFollowModifier = Cast<UAvaAutoFollowModifier>(ModifierSubsystem->InsertModifier(ActorModifierStack, InsertOp));
+			AutoFollowModifier = Cast<UActorModifierAutoFollowModifier>(ModifierSubsystem->InsertModifier(ActorModifierStack, InsertOp));
 		});
 
 		It("Should restore initial Dynamic mesh state once Autofollow modifier is disapplied", [this]()
@@ -91,8 +91,8 @@ void AvalancheModifiersAutoFollowTests::Define()
 			if (AutoFollowModifier)
 			{
 				TestTrue("Modifier is not a stack", !AutoFollowModifier->IsModifierStack());
-				FAvaSceneTreeActor ReferenceActor;
-				ReferenceActor.ReferenceContainer = EAvaReferenceContainer::Other;
+				FActorModifierSceneTreeActor ReferenceActor;
+				ReferenceActor.ReferenceContainer = EActorModifierReferenceContainer::Other;
 				ReferenceActor.ReferenceActorWeak = DynamicMeshActorToFollow;
 				AutoFollowModifier->SetReferenceActor(ReferenceActor);
 				FTransform NewActorState = DynamicMeshActor->GetActorTransform();

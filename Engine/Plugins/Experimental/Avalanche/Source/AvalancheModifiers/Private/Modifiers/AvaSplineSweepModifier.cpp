@@ -6,7 +6,6 @@
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SplineComponent.h"
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
-#include "Extensions/AvaRenderStateUpdateModifierExtension.h"
 #include "GeometryScript/MeshPrimitiveFunctions.h"
 #include "GeometryScript/PolyPathFunctions.h"
 #include "Operations/InsetMeshRegion.h"
@@ -234,7 +233,7 @@ void UAvaSplineSweepModifier::OnModifierAdded(EActorModifierCoreEnableReason InR
 {
 	Super::OnModifierAdded(InReason);
 
-	AddExtension<FAvaRenderStateUpdateModifierExtension>(this);
+	AddExtension<FActorModifierRenderStateUpdateExtension>(this);
 }
 
 void UAvaSplineSweepModifier::Apply()

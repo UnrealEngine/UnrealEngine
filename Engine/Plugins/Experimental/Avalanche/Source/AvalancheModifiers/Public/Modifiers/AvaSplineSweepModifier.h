@@ -4,7 +4,7 @@
 
 #include "AvaGeometryBaseModifier.h"
 #include "AvaPropertyChangeDispatcher.h"
-#include "Extensions/AvaRenderStateUpdateModifierExtension.h"
+#include "Extensions/ActorModifierRenderStateUpdateExtension.h"
 #include "AvaSplineSweepModifier.generated.h"
 
 class USplineComponent;
@@ -20,7 +20,7 @@ enum class EAvaSplineSweepSampleMode : uint8
 
 UCLASS(MinimalAPI, BlueprintType)
 class UAvaSplineSweepModifier : public UAvaGeometryBaseModifier
-	, public IAvaRenderStateUpdateHandler
+	, public IActorModifierRenderStateUpdateHandler
 {
 	GENERATED_BODY()
 

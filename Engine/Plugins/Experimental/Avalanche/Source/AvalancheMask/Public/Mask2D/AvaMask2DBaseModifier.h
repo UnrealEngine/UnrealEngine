@@ -5,7 +5,7 @@
 #include "AvaMaskTypes.h"
 #include "AvaPropertyChangeDispatcher.h"
 #include "GeometryMaskTypes.h"
-#include "Modifiers/AvaArrangeBaseModifier.h"
+#include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "StructUtils/StructView.h"
 #include "UObject/ObjectPtr.h"
 
@@ -59,7 +59,7 @@ struct FAvaMask2DActorData
 /** Uses scene actors to create a mask texture and applies it to attached actors */
 UCLASS(Abstract)
 class AVALANCHEMASK_API UAvaMask2DBaseModifier
-	: public UAvaArrangeBaseModifier
+	: public UActorModifierArrangeBaseModifier
 {
 	GENERATED_BODY()
 

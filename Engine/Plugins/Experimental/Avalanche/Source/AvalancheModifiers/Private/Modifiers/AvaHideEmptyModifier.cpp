@@ -2,7 +2,7 @@
 
 #include "Modifiers/AvaHideEmptyModifier.h"
 
-#include "Shared/AvaVisibilityModifierShared.h"
+#include "Shared/ActorModifierVisibilityShared.h"
 #include "Text3DComponent.h"
 
 #define LOCTEXT_NAMESPACE "AvaHideEmptyModifier"
@@ -31,7 +31,7 @@ void UAvaHideEmptyModifier::OnModifierAdded(EActorModifierCoreEnableReason InRea
 	{
 		if (AActor* ActorModified = GetModifiedActor())
 		{
-			ReferenceActor.ReferenceContainer = EAvaReferenceContainer::Other;
+			ReferenceActor.ReferenceContainer = EActorModifierReferenceContainer::Other;
 			ReferenceActor.ReferenceActorWeak = ActorModified;
 			ReferenceActor.bSkipHiddenActors = false;
 
@@ -71,7 +71,7 @@ void UAvaHideEmptyModifier::Apply()
 		return;
 	}
 
-	UAvaVisibilityModifierShared* VisibilityShared = GetShared<UAvaVisibilityModifierShared>(true);
+	UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
 
 	if (Text3DComponent->GetText().IsEmpty())
 	{
@@ -162,11 +162,11 @@ void UAvaHideEmptyModifier::OnTextChanged()
 
 void UAvaHideEmptyModifier::OnContainerActorChanged()
 {
-	ReferenceActor.ReferenceContainer = EAvaReferenceContainer::Other;
+	ReferenceActor.ReferenceContainer = EActorModifierReferenceContainer::Other;
 	ReferenceActor.ReferenceActorWeak = ContainerActorWeak;
 	ReferenceActor.bSkipHiddenActors = false;
 
-	if (const FAvaSceneTreeUpdateModifierExtension* SceneExtension = GetExtension<FAvaSceneTreeUpdateModifierExtension>())
+	if (const FActorModifierSceneTreeUpdateExtension* SceneExtension = GetExtension<FActorModifierSceneTreeUpdateExtension>())
 	{
 		SceneExtension->CheckTrackedActorUpdate(0);
 	}
@@ -181,7 +181,7 @@ void UAvaHideEmptyModifier::OnSceneTreeTrackedActorChanged(int32 InIdx, AActor* 
 {
 	Super::OnSceneTreeTrackedActorChanged(InIdx, InPreviousActor, InNewActor);
 
-	if (UAvaVisibilityModifierShared* VisibilityShared = GetShared<UAvaVisibilityModifierShared>(false))
+	if (UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(false))
 	{
 		VisibilityShared->RestoreActorState(this, InPreviousActor);
 	}

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AvaArrangeBaseModifier.h"
+#include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "UObject/ObjectPtr.h"
 #include "AvaMaterialParameterModifier.generated.h"
 
@@ -35,7 +35,7 @@ struct FAvaMaterialParameterMap
 
 /** This modifier sets specified dynamic materials parameters on an actor and its children */
 UCLASS(MinimalAPI, BlueprintType)
-class UAvaMaterialParameterModifier : public UAvaArrangeBaseModifier
+class UAvaMaterialParameterModifier : public UActorModifierArrangeBaseModifier
 {
 	GENERATED_BODY()
 

@@ -2,171 +2,19 @@
 
 #include "AvaModifiersActorUtils.h"
 
+#include "AvaActorUtils.h"
+#include "AvaSceneTree.h"
 #include "Components/PrimitiveComponent.h"
+#include "Extensions/ActorModifierSceneTreeUpdateExtension.h"
 #include "GameFramework/Actor.h"
+#include "IAvaSceneInterface.h"
+#include "Utilities/ActorModifierActorUtils.h"
 
 #if WITH_EDITOR
+#include "AvaOutlinerSubsystem.h"
 #include "AvaOutlinerUtils.h"
 #include "IAvaOutliner.h"
 #endif
-
-FBox FAvaModifiersActorUtils::GetActorsBounds(const TSet<TWeakObjectPtr<AActor>>& InActors, const FTransform& InReferenceTransform, bool bInSkipHidden)
-{
-	FBox ActorsBounds = FBox(EForceInit::ForceInit);
-	ActorsBounds.IsValid = 0;
-
-	FVector OrientedVerts[8];
-
-	FTransform AccumulatedTransform = InReferenceTransform;
-
-	for (const TWeakObjectPtr<AActor>& ActorWeak : InActors)
-	{
-		const AActor* Actor = ActorWeak.Get();
-
-		if (!Actor)
-		{
-			continue;
-		}
-
-		if (bInSkipHidden && !IsActorVisible(Actor))
-		{
-			continue;
-		}
-
-		FBox ActorBounds = FAvaModifiersActorUtils::GetActorBounds(Actor);
-
-		if (ActorBounds.IsValid > 0)
-		{
-			FTransform ActorTransform = Actor->GetTransform();
-			ActorTransform.SetScale3D(FVector::OneVector);
-
-			const FOrientedBox OrientedBox = FAvaModifiersActorUtils::GetOrientedBox(ActorBounds, ActorTransform);
-
-			OrientedBox.CalcVertices(OrientedVerts);
-
-			for (const FVector& OrientedVert : OrientedVerts)
-			{
-				ActorsBounds += AccumulatedTransform.InverseTransformPositionNoScale(OrientedVert);
-			}
-
-			ActorsBounds.IsValid = 1;
-		}
-	}
-
-	AccumulatedTransform.SetScale3D(FVector::OneVector);
-
-	return ActorsBounds.TransformBy(AccumulatedTransform);
-}
-
-FBox FAvaModifiersActorUtils::GetActorsBounds(AActor* InActor, bool bInIncludeChildren, bool bInSkipHidden)
-{
-	if (!InActor)
-	{
-		return FBox();
-	}
-
-	TSet<TWeakObjectPtr<AActor>> AttachedModifyActors {InActor};
-
-	if (bInIncludeChildren)
-	{
-		TArray<AActor*> AttachedActors;
-		InActor->GetAttachedActors(AttachedActors, false, true);
-		Algo::Transform(AttachedActors, AttachedModifyActors, [](AActor* InAttachedActor)
-		{
-			return InAttachedActor;
-		});
-	}
-
-	return FAvaModifiersActorUtils::GetActorsBounds(AttachedModifyActors, InActor->GetActorTransform(), bInSkipHidden);
-}
-
-FBox FAvaModifiersActorUtils::GetActorBounds(const AActor* InActor)
-{
-	FBox Box(ForceInit);
-	Box.IsValid = 0;
-
-	if (!InActor || !InActor->GetRootComponent())
-	{
-		return Box;
-	}
-
-	FTransform ActorToWorld = InActor->GetTransform();
-	ActorToWorld.SetScale3D(FVector::OneVector);
-	const FTransform WorldToActor = ActorToWorld.Inverse();
-
-	InActor->ForEachComponent<UPrimitiveComponent>(true, [&WorldToActor, &Box](const UPrimitiveComponent* InPrimitiveComponent)
-	{
-		if (!IsValid(InPrimitiveComponent))
-		{
-			return;
-		}
-
-#if WITH_EDITOR
-		// Ignore Visualization Components, but don't consider them as failed components.
-		if (InPrimitiveComponent->IsVisualizationComponent())
-		{
-			return;
-		}
-#endif
-
-		const FTransform ComponentToActor = InPrimitiveComponent->GetComponentTransform() * WorldToActor;
-		const FBox ComponentBox = InPrimitiveComponent->CalcBounds(ComponentToActor).GetBox();
-
-		Box += ComponentBox;
-		Box.IsValid = 1;
-	});
-
-	return Box;
-}
-
-FOrientedBox FAvaModifiersActorUtils::GetOrientedBox(const FBox& InLocalBox, const FTransform& InWorldTransform)
-{
-	FOrientedBox OutOrientedBox;
-	OutOrientedBox.Center = InWorldTransform.TransformPosition(InLocalBox.GetCenter());
-
-	OutOrientedBox.AxisX = InWorldTransform.TransformVector(FVector::UnitX());
-	OutOrientedBox.AxisY = InWorldTransform.TransformVector(FVector::UnitY());
-	OutOrientedBox.AxisZ = InWorldTransform.TransformVector(FVector::UnitZ());
-
-	OutOrientedBox.ExtentX = (InLocalBox.Max.X - InLocalBox.Min.X) / 2.f;
-	OutOrientedBox.ExtentY = (InLocalBox.Max.Y - InLocalBox.Min.Y) / 2.f;
-	OutOrientedBox.ExtentZ = (InLocalBox.Max.Z - InLocalBox.Min.Z) / 2.f;
-	return OutOrientedBox;
-}
-
-FVector FAvaModifiersActorUtils::GetVectorAxis(int32 InAxis)
-{
-	FVector FollowedAxisVector = FVector::ZeroVector;
-
-	if (EnumHasAnyFlags(static_cast<EAvaModifiersAxis>(InAxis), EAvaModifiersAxis::X))
-	{
-		FollowedAxisVector.X = 1;
-	}
-
-	if (EnumHasAnyFlags(static_cast<EAvaModifiersAxis>(InAxis), EAvaModifiersAxis::Y))
-	{
-		FollowedAxisVector.Y = 1;
-	}
-
-	if (EnumHasAnyFlags(static_cast<EAvaModifiersAxis>(InAxis), EAvaModifiersAxis::Z))
-	{
-		FollowedAxisVector.Z = 1;
-	}
-
-	return FollowedAxisVector;
-}
-
-bool FAvaModifiersActorUtils::IsAxisVectorEquals(const FVector& InVectorA, const FVector& InVectorB, int32 InCompareAxis)
-{
-	// Compare InVectorA and InVectorB but only component of InCompareAxis
-	const FVector FollowedAxisVector = FAvaModifiersActorUtils::GetVectorAxis(InCompareAxis);
-	if ((InVectorA * FollowedAxisVector).Equals(InVectorB * FollowedAxisVector, 0.1))
-	{
-		return true;
-	}
-
-	return false;
-}
 
 bool FAvaModifiersActorUtils::IsActorNotIsolated(const AActor* InActor)
 {
@@ -194,58 +42,186 @@ bool FAvaModifiersActorUtils::IsActorNotIsolated(const AActor* InActor)
 	return false;
 }
 
-FRotator FAvaModifiersActorUtils::FindLookAtRotation(const FVector& InEyePosition, const FVector& InTargetPosition, EAvaModifiersAxis InAxis, bool bInFlipAxis)
+AActor* FAvaModifiersActorUtils::FindActorFromReferenceContainer(AActor* const InActor, const EActorModifierReferenceContainer InReferenceContainer, const bool bInIgnoreHiddenActors)
 {
-	const FVector Direction = bInFlipAxis ? (InTargetPosition - InEyePosition).GetSafeNormal() : (InEyePosition - InTargetPosition).GetSafeNormal();
-
-	if (Direction.IsNearlyZero())
+	if (InReferenceContainer == EActorModifierReferenceContainer::Other || !IsValid(InActor))
 	{
-		return FRotator::ZeroRotator;
+		return nullptr;
 	}
 
-	const FRotator BaseRotation = Direction.Rotation();
-
-	FQuat AxisQuat;
-	switch (InAxis)
+	// Note: Using Typed Outer World, instead of GetWorld(), since the typed outer World could be a streamed in world
+	// and GetWorld() only returns the main world.
+	UWorld* const World = InActor->GetTypedOuter<UWorld>();
+	if (!IsValid(World))
 	{
-	case EAvaModifiersAxis::X:
-		AxisQuat = FQuat::Identity;
-		break;
-
-	case EAvaModifiersAxis::Y:
-		AxisQuat = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(90.0f));
-		break;
-
-	case EAvaModifiersAxis::Z:
-		AxisQuat = FQuat(FVector::YAxisVector, FMath::DegreesToRadians(-90.0f));
-		break;
-
-	default:
-		return FRotator::ZeroRotator;
+		return nullptr;
 	}
 
-	const FQuat FinalQuat = BaseRotation.Quaternion() * AxisQuat;
+	AActor* const ParentActor = InActor->GetAttachParentActor();
 
-	return FinalQuat.Rotator();
-}
-
-bool FAvaModifiersActorUtils::IsActorVisible(const AActor* InActor)
-{
-	if (!InActor)
-	{
-		return false;
-	}
-
-	const bool bIsActorVisible = !InActor->IsHidden();
+	bool bIsOutlinerAttachedActors = false;
+	TArray<AActor*> AttachedActors;
 
 #if WITH_EDITOR
-	const bool bIsActorVisibleInEditor = !InActor->IsTemporarilyHiddenInEditor();
-#else
-	constexpr bool bIsActorVisibleInEditor = true;
+	UAvaOutlinerSubsystem* const OutlinerSubsystem = World->GetSubsystem<UAvaOutlinerSubsystem>();
+	if (IsValid(OutlinerSubsystem))
+	{
+		TSharedPtr<IAvaOutliner> AvaOutliner = OutlinerSubsystem->GetOutliner();
+		if (AvaOutliner.IsValid())
+		{
+			bIsOutlinerAttachedActors = true;
+			if (IsValid(ParentActor))
+			{
+				AttachedActors = FAvaOutlinerUtils::EditorOutlinerChildActors(AvaOutliner, ParentActor);
+			}
+			else // no valid parent, use world actors instead
+			{
+				TArray<FAvaOutlinerItemPtr> OutlinerRootChildren = AvaOutliner->GetTreeRoot()->GetChildren();
+				const bool bValidRootActors = FAvaOutlinerUtils::EditorOutlinerItemsToActors(OutlinerRootChildren, AttachedActors);
+			}
+		}
+	}
 #endif
 
-	// If we don't have a root component, consider this true to skip it in final condition
-	const bool bIsRootComponentVisible = !InActor->GetRootComponent() || InActor->GetRootComponent()->IsVisible();
+	if (!bIsOutlinerAttachedActors)
+	{
+		if (const IAvaSceneInterface* SceneInterface = FAvaActorUtils::GetSceneInterfaceFromActor(InActor))
+		{
+			const FAvaSceneTree& SceneTree = SceneInterface->GetSceneTree();
 
-	return bIsActorVisible && bIsActorVisibleInEditor && bIsRootComponentVisible;
+			if (!IsValid(ParentActor))
+			{
+				for (const int32 ChildId : SceneTree.GetRootNode().GetChildrenIndices())
+				{
+					const FAvaSceneItem* Item = SceneTree.GetItemAtIndex(ChildId);
+					AttachedActors.Add(Item->Resolve<AActor>(World));
+				}
+			}
+			else
+			{
+				AttachedActors = SceneTree.GetChildActors(ParentActor);
+			}
+		}
+	}
+
+	if (AttachedActors.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	if (bInIgnoreHiddenActors)
+	{
+		for (int32 ChildIndex = AttachedActors.Num() - 1; ChildIndex >= 0; --ChildIndex)
+		{
+			if (AttachedActors[ChildIndex]->IsHidden()
+#if WITH_EDITOR
+				|| AttachedActors[ChildIndex]->IsTemporarilyHiddenInEditor()
+#endif
+				)
+			{
+				AttachedActors.RemoveAt(ChildIndex);
+			}
+		}
+	}
+
+	int32 FromActorIndex = -1;
+	if (!AttachedActors.Find(InActor, FromActorIndex))
+	{
+		return nullptr;
+	}
+
+	switch (InReferenceContainer)
+	{
+		case EActorModifierReferenceContainer::Previous:
+		{
+			const int32 PreviousActorIndex = FromActorIndex - 1;
+			if (!AttachedActors.IsValidIndex(PreviousActorIndex))
+			{
+				return ParentActor;
+			}
+			return AttachedActors[PreviousActorIndex];
+		}
+		case EActorModifierReferenceContainer::Next:
+		{
+			const int32 NextActorIndex = FromActorIndex + 1;
+			if (!AttachedActors.IsValidIndex(NextActorIndex))
+			{
+				return nullptr;
+			}
+			return AttachedActors[NextActorIndex];
+		}
+		case EActorModifierReferenceContainer::First:
+		{
+			if (!AttachedActors.IsValidIndex(0))
+			{
+				return nullptr;
+			}
+			return AttachedActors[0] != InActor ? AttachedActors[0] : nullptr;
+		}
+		case EActorModifierReferenceContainer::Last:
+		{
+			AActor* const LastChildActor = AttachedActors.Last();
+			if (!IsValid(LastChildActor))
+			{
+				return nullptr;
+			}
+			return LastChildActor != InActor ? LastChildActor : nullptr;
+		}
+		default: ;
+	}
+
+	return nullptr;
+}
+
+TArray<AActor*> FAvaModifiersActorUtils::GetReferenceActors(const FActorModifierSceneTreeActor* InTrackedActor)
+{
+	TArray<AActor*> ReferenceActors;
+
+	if (!InTrackedActor)
+	{
+		return ReferenceActors;
+	}
+
+	AActor* LocalActor = InTrackedActor->GetLocalActor();
+	if (!IsValid(LocalActor))
+	{
+		return ReferenceActors;
+	}
+
+	if (InTrackedActor->ReferenceContainer == EActorModifierReferenceContainer::Other)
+	{
+		if (AActor* ReferenceActor = InTrackedActor->ReferenceActorWeak.Get())
+		{
+			ReferenceActors.Add(ReferenceActor);
+		}
+
+		return ReferenceActors;
+	}
+
+	AActor* ContextActor = LocalActor;
+	while (AActor* NewReferenceActor = FAvaModifiersActorUtils::FindActorFromReferenceContainer(ContextActor, InTrackedActor->ReferenceContainer, false))
+	{
+		// Take only siblings
+		if (NewReferenceActor->GetAttachParentActor() != LocalActor->GetAttachParentActor())
+		{
+			break;
+		}
+
+		ReferenceActors.Add(NewReferenceActor);
+		ContextActor = NewReferenceActor;
+
+		if (InTrackedActor->bSkipHiddenActors
+				&& (NewReferenceActor->IsHidden()
+#if WITH_EDITOR
+				|| NewReferenceActor->IsTemporarilyHiddenInEditor()
+#endif
+				))
+		{
+			continue;
+		}
+
+		break;
+	}
+
+	return ReferenceActors;
 }

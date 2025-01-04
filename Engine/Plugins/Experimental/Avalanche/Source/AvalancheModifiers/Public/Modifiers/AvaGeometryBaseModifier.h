@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "AvaBaseModifier.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Misc/Optional.h"
+#include "Modifiers/ActorModifierCoreBase.h"
 #include "UObject/ObjectPtr.h"
 #include "AvaGeometryBaseModifier.generated.h"
 
@@ -14,7 +14,7 @@ class UDynamicMeshComponent;
 
 /** Base class used for geometry modifier that uses dynamic mesh components */
 UCLASS(Abstract)
-class UAvaGeometryBaseModifier : public UAvaBaseModifier
+class UAvaGeometryBaseModifier : public UActorModifierCoreBase
 {
 	GENERATED_BODY()
 

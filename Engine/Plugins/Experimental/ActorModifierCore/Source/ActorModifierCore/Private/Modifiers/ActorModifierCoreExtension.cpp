@@ -18,6 +18,7 @@ void FActorModifierCoreExtension::ConstructInternal(UActorModifierCoreBase* InMo
 	ModifierWeak = InModifier;
 	ExtensionType = InExtensionType;
 	bExtensionInitialized = true;
+	OnExtensionInitialized();
 }
 
 void FActorModifierCoreExtension::EnableExtension(EActorModifierCoreEnableReason InReason)
@@ -50,4 +51,10 @@ UWorld* FActorModifierCoreExtension::GetModifierWorld() const
 {
 	const AActor* ModifiedActor = GetModifierActor();
 	return ModifiedActor ? ModifiedActor->GetWorld() : nullptr;
+}
+
+ULevel* FActorModifierCoreExtension::GetModifierLevel() const
+{
+	const AActor* ModifiedActor = GetModifierActor();
+	return ModifiedActor ? ModifiedActor->GetLevel() : nullptr;
 }

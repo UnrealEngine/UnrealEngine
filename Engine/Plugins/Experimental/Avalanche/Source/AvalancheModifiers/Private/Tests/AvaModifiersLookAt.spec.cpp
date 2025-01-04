@@ -3,7 +3,7 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "Misc/AutomationTest.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaLookAtModifier.h"
+#include "Modifiers/ActorModifierLookAtModifier.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Tests/Framework/AvaModifiersTestUtils.h"
 #include "Tests/Framework/AvaTestDynamicMeshActor.h"
@@ -20,7 +20,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersLookAt, "Avalanche.Modifiers.LookAt",
 	FTransform InitialModifiedState;
 	FTransform InitialReferenceSate;
 
-	UAvaLookAtModifier* LookAtModifier;
+	UActorModifierLookAtModifier* LookAtModifier;
 
 	TSharedPtr<FAvaTestUtils> TestUtils = MakeShared<FAvaTestUtils>();
 	TSharedPtr<FAvaModifierTestUtils> ModifierTestUtils = MakeShared<FAvaModifierTestUtils>(TestUtils);
@@ -49,11 +49,11 @@ void AvalancheModifiersLookAt::Define()
 
 		// Set up modifier
 		const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
-		const FName ModifierLookAtName = ModifierTestUtils->GetModifierName(UAvaLookAtModifier::StaticClass());
+		const FName ModifierLookAtName = ModifierTestUtils->GetModifierName(UActorModifierLookAtModifier::StaticClass());
 		FActorModifierCoreStackInsertOp InsertOp = ModifierTestUtils->GenerateInsertOp(ModifierLookAtName);
 		UActorModifierCoreStack* ModifierStack = ModifierTestUtils->GenerateModifierStackForActor(ModifiedActor);
-		LookAtModifier = Cast<UAvaLookAtModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
-		LookAtModifier->SetReferenceActor(FAvaSceneTreeActor(ReferenceActor));
+		LookAtModifier = Cast<UActorModifierLookAtModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
+		LookAtModifier->SetReferenceActor(FActorModifierSceneTreeActor(ReferenceActor));
 	});
 
 	AfterEach([this]

@@ -71569,6 +71569,22 @@
     <File Name="Engine/Plugins/Experimental/AVCodecs/NVCodecs/Source/NVCodecs/Kernels/lib/P010_to_ABGR10.fatbin" Hash="23f60cfeb77c2f7b7a558566d775f5e89317d54c" />
     <File Name="Engine/Plugins/Experimental/AVCodecs/NVCodecs/Source/NVCodecs/Kernels/src/NV12_to_BGRA8.cu" Hash="0dbf638d44e6e231159510c4ed6758a261630d01" />
     <File Name="Engine/Plugins/Experimental/AVCodecs/NVCodecs/Source/NVCodecs/Kernels/src/P010_to_ABGR10.cu" Hash="60731c342c2c4e0aef124aa7f3413dd89415c0f8" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/DepthBack.svg" Hash="d4ffda962442a47c1a894d2aebc5f51b370a7250" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/DepthCenter.svg" Hash="55169b6bf6c5974e15ea7b168abb6cef23e9ae4e" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/DepthFront.svg" Hash="00728eb72111f73cfdcda58c70ac7ab6713a8606" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/HorizontalCenter.svg" Hash="6b947fcd9399f63e5283b03e772234c8a164f393" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/HorizontalLeft.svg" Hash="6783b7d69496e50a3ec9c7a6d89a820cb43af2cf" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/HorizontalRight.svg" Hash="7be3360de2a953c58de6ee1d1a4b971d678b553d" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/VerticalBottom.svg" Hash="61b0161af2f7eb409becf3b46e227214af7f3da7" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/VerticalCenter.svg" Hash="0d2d4bba6fca0513b29dc09f2d0e5b9a698ec00d" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Alignments/VerticalTop.svg" Hash="7361194118c79713d64ef621424cb74e3250fd8b" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Modifiers/AlignBetweenModifier.svg" Hash="e1830b1065a7ffda9b699ad625b0f9d36f095956" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Modifiers/AutoFollowModifier.svg" Hash="b44f1e7aa4bf86b90095300ccf7ffdcb8a638658" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Modifiers/BaseModifier.svg" Hash="f9b4abb21937b3336617cbaabb1a5f649c46f1be" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Modifiers/GridArrangeModifier.svg" Hash="fbee07d49a9fe52f6d6eb95b85f4551b231563ee" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Modifiers/JustifyModifier.svg" Hash="cf7954c60047a476ba782cae6a70241a0011ddcb" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Modifiers/LookatModifier.svg" Hash="f3e42408d127b5a943f011bc2076bdfdd58f6180" />
+    <File Name="Engine/Plugins/Experimental/ActorModifier/Content/Icons/Modifiers/RadialArrangeModifier.svg" Hash="f5445c61caffb66a8365ce57501f51471c4e621f" />
     <File Name="Engine/Plugins/Experimental/ActorModifierCore/Resources/Icons/BaseModifier.svg" Hash="f9b4abb21937b3336617cbaabb1a5f649c46f1be" />
     <File Name="Engine/Plugins/Experimental/ActorModifierCore/Resources/Icons/Profiling.svg" Hash="f24aed88d058e16495b32cddfd01c3259c84a316" />
     <File Name="Engine/Plugins/Experimental/ActorPalette/Resources/ButtonIcon_40x.png" Hash="d4825d47898c9770b1ffb29ae174e32853f2ad76" />
@@ -71882,10 +71898,7 @@
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/MediaIcons/Stop.svg" Hash="a7567d63dd6700801dee9a7ce9c96087efbb1dbb" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/MediaIcons/UpdateValues.svg" Hash="beb2dac96117c7dc8c51694d12eeaf023fc72b8b" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/MediaIcons/ue_logo.png" Hash="f8ff2981e2d79e3338638cc9fee0f8f688b436f6" />
-    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/AlignBetweenModifier.svg" Hash="e1830b1065a7ffda9b699ad625b0f9d36f095956" />
-    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/AutoFollowModifier.svg" Hash="b44f1e7aa4bf86b90095300ccf7ffdcb8a638658" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/AutoSizeModifier.svg" Hash="334c47461458171130357ef8fa8c9a4ed307ca04" />
-    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/BaseModifier.svg" Hash="f9b4abb21937b3336617cbaabb1a5f649c46f1be" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/BendModifier.svg" Hash="4e8e9ef657a4e7c62fe3e3d57baad9e491455bfb" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/BevelModifier.svg" Hash="167f1ce14537b490b499f5fbb57f0d2025743fdb" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/BooleanModifier.svg" Hash="b15d2fc730803914dc8e4baf06cf76525fb1eb80" />
@@ -71893,9 +71906,6 @@
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/DynamicMeshConverterModifier.svg" Hash="bb95649a1778baac562bcd518dc95ea5e883bc97" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/ExtrudeModifier.svg" Hash="efe78682e1ae5436b9dcc3e510a8af431cf95b91" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/GlobalOpacityModifier.svg" Hash="5df8bdd0968901c54a292eb8568ff253e3f0b16c" />
-    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/GridArrangeModifier.svg" Hash="fbee07d49a9fe52f6d6eb95b85f4551b231563ee" />
-    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/JustifyModifier.svg" Hash="cf7954c60047a476ba782cae6a70241a0011ddcb" />
-    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/LookatModifier.svg" Hash="f3e42408d127b5a943f011bc2076bdfdd58f6180" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/MaskReadModifier.svg" Hash="b96ae57baab1ff44974c49575be3eb3647157c1d" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/MaskWriteModifier.svg" Hash="222e0f814c52ce85fd0306b3fc27dcb5a6e5cb5a" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/MaterialParameterModifier.svg" Hash="3d4e9ec4d5d21e214fa3f93e87f26e2316a80fc2" />
@@ -71905,7 +71915,6 @@
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/PatternModifier.svg" Hash="e07bf7e3649156ec68da643b1a813b47ffff0f2f" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/PivotModifier.svg" Hash="a5dbb5ad86fc35d8300a507a56afbac2529b2268" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/PlaneCutModifier.svg" Hash="76973896d674de14184eef15105a308f80e659c3" />
-    <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/RadialArrangeModifier.svg" Hash="f5445c61caffb66a8365ce57501f51471c4e621f" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/SplineSweepModifier.svg" Hash="9aee2a662e1fa67756c87e10017310ef2caf7382" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/SubdivideModifier.svg" Hash="e95a8fd676700e18d0525d2ba3ac38818ce4e19b" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Resources/Icons/ModifierIcons/TaperModifier.svg" Hash="54692cdc6540ee9aeab73096e6fe3a773b77624d" />

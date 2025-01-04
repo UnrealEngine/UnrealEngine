@@ -9,7 +9,7 @@
 class AActor;
 class IAvaSceneInterface;
 class USceneComponent;
-enum class EAvaReferenceContainer : uint8;
+enum class EActorModifierReferenceContainer : uint8;
 struct FOrientedBox;
 
 struct AVALANCHE_API FAvaActorUtils
@@ -21,7 +21,4 @@ struct AVALANCHE_API FAvaActorUtils
 	static FBox GetComponentLocalBoundingBox(const USceneComponent* InComponent);
 
 	static IAvaSceneInterface* GetSceneInterfaceFromActor(const AActor* InActor);
-
-	/** Finds an actor relative to another based on the type of reference container used. */
-	static AActor* ActorFromReferenceContainer(AActor* const InActor, const EAvaReferenceContainer InReferenceContainer, const bool bInIgnoreHiddenActors = false);
 };

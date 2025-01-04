@@ -6,7 +6,7 @@
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/StaticMesh.h"
-#include "Extensions/AvaSceneTreeUpdateModifierExtension.h"
+#include "Extensions/ActorModifierSceneTreeUpdateExtension.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "GeometryScript/MeshBasicEditFunctions.h"
 
@@ -63,11 +63,11 @@ void UAvaDynamicMeshConverterModifier::OnModifierAdded(EActorModifierCoreEnableR
 
 	AddDynamicMeshComponent();
 
-	AddExtension<FAvaRenderStateUpdateModifierExtension>(this);
+	AddExtension<FActorModifierRenderStateUpdateExtension>(this);
 
-	if (FAvaSceneTreeUpdateModifierExtension* SceneExtension = AddExtension<FAvaSceneTreeUpdateModifierExtension>(this))
+	if (FActorModifierSceneTreeUpdateExtension* SceneExtension = AddExtension<FActorModifierSceneTreeUpdateExtension>(this))
 	{
-		TrackedActor.ReferenceContainer = EAvaReferenceContainer::Other;
+		TrackedActor.ReferenceContainer = EActorModifierReferenceContainer::Other;
 		TrackedActor.ReferenceActorWeak = SourceActorWeak.Get();
 		TrackedActor.bSkipHiddenActors = false;
 		SceneExtension->TrackSceneTree(0, &TrackedActor);
@@ -487,7 +487,7 @@ void UAvaDynamicMeshConverterModifier::OnSourceActorChanged()
 
 	bHideConvertedMesh = SourceActor == ActorModified || SourceActor->IsAttachedTo(ActorModified);
 
-	if (const FAvaSceneTreeUpdateModifierExtension* SceneExtension = GetExtension<FAvaSceneTreeUpdateModifierExtension>())
+	if (const FActorModifierSceneTreeUpdateExtension* SceneExtension = GetExtension<FActorModifierSceneTreeUpdateExtension>())
 	{
 		TrackedActor.ReferenceActorWeak = SourceActor;
 		SceneExtension->CheckTrackedActorUpdate(0);

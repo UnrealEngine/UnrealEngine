@@ -8,6 +8,7 @@
 #include "AvaSceneTree.generated.h"
 
 class AActor;
+class ULevel;
 
 USTRUCT()
 struct AVALANCHESCENETREE_API FAvaSceneTree
@@ -38,6 +39,9 @@ struct AVALANCHESCENETREE_API FAvaSceneTree
 
 	/** Returns all resolved child actors of a specified parent actor in the scene tree. */
 	TArray<AActor*> GetChildActors(AActor* const InParentActor) const;
+
+	/** Returns all root actors in this tree */
+	TArray<AActor*> GetRootActors(const ULevel* InLevel) const;
 
 private:
 	void UpdateTreeNodes();

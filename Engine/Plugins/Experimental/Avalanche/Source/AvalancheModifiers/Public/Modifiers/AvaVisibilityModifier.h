@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AvaArrangeBaseModifier.h"
+#include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "AvaVisibilityModifier.generated.h"
 
 class AActor;
@@ -11,7 +11,7 @@ class AActor;
  * Controls the visibility of a range of child actors by index.
  */
 UCLASS(MinimalAPI, BlueprintType)
-class UAvaVisibilityModifier : public UAvaArrangeBaseModifier
+class UAvaVisibilityModifier : public UActorModifierArrangeBaseModifier
 {
 	GENERATED_BODY()
 

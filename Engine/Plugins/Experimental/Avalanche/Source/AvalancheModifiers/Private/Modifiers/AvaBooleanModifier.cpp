@@ -7,7 +7,6 @@
 #include "Containers/Ticker.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMeshes/AvaShapeDynMeshBase.h"
-#include "Extensions/AvaTransformUpdateModifierExtension.h"
 #include "GeometryScript/MeshBasicEditFunctions.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
@@ -16,7 +15,7 @@
 #include "Operations/OffsetMeshRegion.h"
 #include "Profilers/AvaBooleanModifierProfiler.h"
 #include "Shared/AvaBooleanModifierShared.h"
-#include "Shared/AvaVisibilityModifierShared.h"
+#include "Shared/ActorModifierVisibilityShared.h"
 
 #define LOCTEXT_NAMESPACE "AvaBooleanModifier"
 
@@ -50,7 +49,7 @@ void UAvaBooleanModifier::OnModifierAdded(EActorModifierCoreEnableReason InReaso
 {
 	Super::OnModifierAdded(InReason);
 
-	if (FAvaTransformUpdateModifierExtension* TransformExtension = AddExtension<FAvaTransformUpdateModifierExtension>(this))
+	if (FActorModifierTransformUpdateExtension* TransformExtension = AddExtension<FActorModifierTransformUpdateExtension>(this))
 	{
 		TransformExtension->TrackActor(GetModifiedActor(), true);
 	}
@@ -576,7 +575,7 @@ void UAvaBooleanModifier::UpdateMaskVisibility()
 {
 	if (AActor* ActorModified = GetModifiedActor())
 	{
-		UAvaVisibilityModifierShared* VisibilityShared = GetShared<UAvaVisibilityModifierShared>(true);
+		UActorModifierVisibilityShared* VisibilityShared = GetShared<UActorModifierVisibilityShared>(true);
 
 		if (Mode != EAvaBooleanMode::None)
 		{
@@ -584,7 +583,7 @@ void UAvaBooleanModifier::UpdateMaskVisibility()
 			if (IsModifierEnabled())
 			{
 				VisibilityShared->SaveActorState(this, ActorModified);
-				VisibilityShared->SetActorVisibility(this, ActorModified, true, false, EAvaVisibilityActor::Game);
+				VisibilityShared->SetActorVisibility(this, ActorModified, true, false, EActorModifierVisibilityActor::Game);
 				return;
 			}
 		}

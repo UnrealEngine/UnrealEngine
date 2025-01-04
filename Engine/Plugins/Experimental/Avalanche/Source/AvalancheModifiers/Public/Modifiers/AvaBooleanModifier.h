@@ -4,7 +4,7 @@
 
 #include "AvaGeometryBaseModifier.h"
 #include "AvaModifiersParametricMaterial.h"
-#include "Extensions/AvaTransformUpdateModifierExtension.h"
+#include "Extensions/ActorModifierTransformUpdateExtension.h"
 #include "Shared/AvaBooleanModifierShared.h"
 #include "AvaBooleanModifier.generated.h"
 
@@ -24,7 +24,7 @@ enum class EAvaBooleanMode : uint8
 /** This modifier allows you to apply a mask on a certain shape, this will affect every shape it collides with that matches options */
 UCLASS(MinimalAPI, BlueprintType)
 class UAvaBooleanModifier : public UAvaGeometryBaseModifier
-	, public IAvaTransformUpdateHandler
+	, public IActorModifierTransformUpdateHandler
 {
 	GENERATED_BODY()
 

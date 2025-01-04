@@ -20,6 +20,7 @@ public class AvalancheMask : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ActorModifierCore",
+				"ActorModifier",
 				"AssetRegistry",
 				"Avalanche",
 				"AvalancheCore",

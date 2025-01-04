@@ -121,7 +121,7 @@ void UAvaTranslucentPriorityModifier::SavePreState()
 
 	SharedObject->SetComponentsState(this, PrimitiveComponentsWeak);
 
-	if (FAvaTransformUpdateModifierExtension* TransformExtension = GetExtension<FAvaTransformUpdateModifierExtension>())
+	if (FActorModifierTransformUpdateExtension* TransformExtension = GetExtension<FActorModifierTransformUpdateExtension>())
 	{
 		TransformExtension->TrackActors(ChildrenActorsWeak, true);
 	}
@@ -131,7 +131,7 @@ void UAvaTranslucentPriorityModifier::RestorePreState()
 {
 	Super::RestorePreState();
 
-	if (FAvaTransformUpdateModifierExtension* TransformExtension = GetExtension<FAvaTransformUpdateModifierExtension>())
+	if (FActorModifierTransformUpdateExtension* TransformExtension = GetExtension<FActorModifierTransformUpdateExtension>())
 	{
 		TransformExtension->UntrackActors(ChildrenActorsWeak);
 	}
@@ -252,7 +252,7 @@ void UAvaTranslucentPriorityModifier::OnModifierDisabled(EActorModifierCoreDisab
 		SharedObject->RestoreComponentsState(this, true);
 	}
 
-	if (FAvaTransformUpdateModifierExtension* TransformExtension = GetExtension<FAvaTransformUpdateModifierExtension>())
+	if (FActorModifierTransformUpdateExtension* TransformExtension = GetExtension<FActorModifierTransformUpdateExtension>())
 	{
 		TransformExtension->UntrackActors(ChildrenActorsWeak);
 	}

@@ -4,8 +4,8 @@
 
 #include "AvaGeometryBaseModifier.h"
 #include "CEMeshBuilder.h"
-#include "Extensions/AvaRenderStateUpdateModifierExtension.h"
-#include "Extensions/AvaSceneTreeUpdateModifierExtension.h"
+#include "Extensions/ActorModifierRenderStateUpdateExtension.h"
+#include "Extensions/ActorModifierSceneTreeUpdateExtension.h"
 #include "Templates/SubclassOf.h"
 #include "AvaDynamicMeshConverterModifier.generated.h"
 
@@ -82,8 +82,8 @@ struct FAvaDynamicMeshConverterModifierComponentState
 UCLASS(MinimalAPI, BlueprintType)
 class UAvaDynamicMeshConverterModifier
 	: public UAvaGeometryBaseModifier
-	, public IAvaSceneTreeUpdateHandler
-	, public IAvaRenderStateUpdateHandler
+	, public IActorModifierSceneTreeUpdateHandler
+	, public IActorModifierRenderStateUpdateHandler
 {
 	GENERATED_BODY()
 
@@ -252,7 +252,7 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	FCEMeshBuilder MeshBuilder;
 
-	FAvaSceneTreeActor TrackedActor;
+	FActorModifierSceneTreeActor TrackedActor;
 
 	/** Time elasped since */
 	double LastTransformUpdateTime = 0;

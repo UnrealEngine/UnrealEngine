@@ -40,7 +40,6 @@
 // Details View
 #include "AssetToolsModule.h"
 #include "AvaSceneSettings.h"
-#include "DetailView/Customizations/AvaAnchorAlignmentPropertyTypeCustomization.h"
 #include "DetailView/Customizations/AvaCategoryHiderCustomization.h"
 #include "DetailView/Customizations/AvaMeshesDetailCustomization.h"
 #include "DetailView/Customizations/AvaSceneSettingsCustomization.h"
@@ -284,8 +283,6 @@ void FAvaEditorModule::RegisterCustomLayouts()
 	
 	PropertyModule.RegisterCustomPropertyTypeLayout(FAvaViewportQualitySettings::StaticStruct()->GetFName()
 		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAvaViewportQualitySettingsPropertyTypeCustomization::MakeInstance));
-	PropertyModule.RegisterCustomPropertyTypeLayout(FAvaAnchorAlignment::StaticStruct()->GetFName()
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAvaAnchorAlignmentPropertyTypeCustomization::MakeInstance));
 }
 
 void FAvaEditorModule::UnregisterCustomLayouts()
@@ -309,7 +306,6 @@ void FAvaEditorModule::UnregisterCustomLayouts()
 		PropertyModule.UnregisterCustomPropertyTypeLayout(TEXT("Vector2D"));
 
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FAvaViewportQualitySettings::StaticStruct()->GetFName());
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FAvaAnchorAlignment::StaticStruct()->GetFName());
 	}
 }
 

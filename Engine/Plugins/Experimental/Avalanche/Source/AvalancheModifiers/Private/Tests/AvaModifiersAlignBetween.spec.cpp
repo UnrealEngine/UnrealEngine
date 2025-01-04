@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Modifiers/ActorModifierCoreStack.h"
-#include "Modifiers/AvaAlignBetweenModifier.h"
+#include "Modifiers/ActorModifierAlignBetweenModifier.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Tests/Framework/AvaModifiersTestUtils.h"
 #include "Tests/Framework/AvaTestDynamicMeshActor.h"
@@ -23,7 +23,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersAlignBetween, "Avalanche.Modifiers.AlignBetw
 	FVector InitialReferenceTwoMeshActorLocation;
 	FVector ExpectedModifiedActorLocation;
 
-	UAvaAlignBetweenModifier* AlignBetweenModifier;
+	UActorModifierAlignBetweenModifier* AlignBetweenModifier;
 
 	TSharedPtr<FAvaTestUtils> TestUtils = MakeShared<FAvaTestUtils>();
 	TSharedPtr<FAvaModifierTestUtils> ModifierTestUtils = MakeShared<FAvaModifierTestUtils>(TestUtils);
@@ -51,20 +51,20 @@ void AvalancheModifiersAlignBetween::Define()
 
 		// Set up modifier
 		const UActorModifierCoreSubsystem* ModifierSubsystem = UActorModifierCoreSubsystem::Get();
-		const FName ModifierName = ModifierTestUtils->GetModifierName(UAvaAlignBetweenModifier::StaticClass());
+		const FName ModifierName = ModifierTestUtils->GetModifierName(UActorModifierAlignBetweenModifier::StaticClass());
 		FActorModifierCoreStackInsertOp InsertOp = ModifierTestUtils->GenerateInsertOp(ModifierName);
 		UActorModifierCoreStack* ModifierStack = ModifierTestUtils->GenerateModifierStackForActor(ModifiedMeshActor);
-		AlignBetweenModifier = Cast<UAvaAlignBetweenModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
+		AlignBetweenModifier = Cast<UActorModifierAlignBetweenModifier>(ModifierSubsystem->InsertModifier(ModifierStack, InsertOp));
 		check(AlignBetweenModifier);
 
 		// Set up the modifier
-		FAvaAlignBetweenWeightedActor ReferenceOneActor = FAvaAlignBetweenWeightedActor(ReferenceOneMeshActor);
+		FActorModifierAlignBetweenWeightedActor ReferenceOneActor = FActorModifierAlignBetweenWeightedActor(ReferenceOneMeshActor);
 		ReferenceOneActor.bEnabled = true;
 		ReferenceOneActor.Weight = ReferenceOneWeight;
-		FAvaAlignBetweenWeightedActor ReferenceTwoActor = FAvaAlignBetweenWeightedActor(ReferenceTwoMeshActor);
+		FActorModifierAlignBetweenWeightedActor ReferenceTwoActor = FActorModifierAlignBetweenWeightedActor(ReferenceTwoMeshActor);
 		ReferenceTwoActor.bEnabled = true;
 		ReferenceTwoActor.Weight = ReferenceTwoWeight;
-		TSet<FAvaAlignBetweenWeightedActor> ReferenceActors = {
+		TSet<FActorModifierAlignBetweenWeightedActor> ReferenceActors = {
 			ReferenceOneActor,
 			ReferenceTwoActor
 		};

@@ -8,7 +8,8 @@
 #include "DynamicMesh/MeshTransforms.h"
 #include "AvaShapeActor.h"
 #include "DynamicMeshes/AvaShape2DDynMeshBase.h"
-#include "Shared/AvaTransformModifierShared.h"
+#include "Shared/ActorModifierTransformShared.h"
+#include "Utilities/ActorModifierActorUtils.h"
 
 #define LOCTEXT_NAMESPACE "AvaAutoSizeModifier"
 
@@ -22,7 +23,7 @@ bool UAvaAutoSizeModifier::IsModifierDirtyable() const
 		return Super::IsModifierDirtyable();
 	}
 
-	const FBox ReferenceActorLocalBounds = FAvaModifiersActorUtils::GetActorsBounds(TrackedActor, bIncludeChildren, true);
+	const FBox ReferenceActorLocalBounds = UE::ActorModifier::ActorUtils::GetActorsBounds(TrackedActor, bIncludeChildren, true);
 
 	if (ReferenceActorLocalBounds.GetSize().Equals(CachedReferenceBounds.GetSize(), 0.01))
 	{
@@ -69,11 +70,11 @@ void UAvaAutoSizeModifier::OnModifierAdded(EActorModifierCoreEnableReason InReas
 {
 	Super::OnModifierAdded(InReason);
 
-	AddExtension<FAvaTransformUpdateModifierExtension>(this);
-	AddExtension<FAvaRenderStateUpdateModifierExtension>(this);
-	AddExtension<FAvaSceneTreeUpdateModifierExtension>(this);
+	AddExtension<FActorModifierTransformUpdateExtension>(this);
+	AddExtension<FActorModifierRenderStateUpdateExtension>(this);
+	AddExtension<FActorModifierSceneTreeUpdateExtension>(this);
 
-	if (FAvaSceneTreeUpdateModifierExtension* SceneExtension = GetExtension<FAvaSceneTreeUpdateModifierExtension>())
+	if (FActorModifierSceneTreeUpdateExtension* SceneExtension = GetExtension<FActorModifierSceneTreeUpdateExtension>())
 	{
 		SceneExtension->TrackSceneTree(0, &ReferenceActor);
 	}
@@ -86,7 +87,7 @@ void UAvaAutoSizeModifier::OnModifierEnabled(EActorModifierCoreEnableReason InRe
 	Super::OnModifierEnabled(InReason);
 
 	// Save actor layout state
-	if (UAvaTransformModifierShared* LayoutShared = GetShared<UAvaTransformModifierShared>(true))
+	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(true))
 	{
 		LayoutShared->SaveActorState(this, GetModifiedActor());
 	}
@@ -109,7 +110,7 @@ void UAvaAutoSizeModifier::OnModifierDisabled(EActorModifierCoreDisableReason In
 	Super::OnModifierDisabled(InReason);
 
 	// Restore actor layout state
-	if (UAvaTransformModifierShared* LayoutShared = GetShared<UAvaTransformModifierShared>(false))
+	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(false))
 	{
 		LayoutShared->RestoreActorState(this, GetModifiedActor());
 	}
@@ -138,14 +139,14 @@ void UAvaAutoSizeModifier::Apply()
 		return;
 	}
 
-	if (FAvaRenderStateUpdateModifierExtension* RenderExtension = GetExtension<FAvaRenderStateUpdateModifierExtension>())
+	if (FActorModifierRenderStateUpdateExtension* RenderExtension = GetExtension<FActorModifierRenderStateUpdateExtension>())
 	{
 		RenderExtension->SetTrackedActorVisibility(TrackedActor, bIncludeChildren);
 	}
 
-	CachedReferenceBounds = FAvaModifiersActorUtils::GetActorsBounds(TrackedActor, bIncludeChildren, true);
+	CachedReferenceBounds = UE::ActorModifier::ActorUtils::GetActorsBounds(TrackedActor, bIncludeChildren, true);
 
-	const FBox ModifiedActorBounds = FAvaModifiersActorUtils::GetActorsBounds(CurrentlyModifiedActor, false);
+	const FBox ModifiedActorBounds = UE::ActorModifier::ActorUtils::GetActorsBounds(CurrentlyModifiedActor, false);
 
 	FVector ModifiedActorBoundsOrigin;
 	FVector ModifiedActorBoundsExtent;
@@ -233,7 +234,7 @@ void UAvaAutoSizeModifier::Apply()
 void UAvaAutoSizeModifier::PostLoad()
 {
 	if (!bDeprecatedPropertiesMigrated
-		&& ReferenceActor.ReferenceContainer == EAvaReferenceContainer::Other
+		&& ReferenceActor.ReferenceContainer == EActorModifierReferenceContainer::Other
 		&& ReferenceActor.ReferenceActorWeak == nullptr)
 	{
 		ReferenceActor.ReferenceContainer = ReferenceContainer_DEPRECATED;
@@ -282,7 +283,7 @@ void UAvaAutoSizeModifier::PostEditChangeProperty(FPropertyChangedEvent& Propert
 }
 #endif
 
-void UAvaAutoSizeModifier::SetReferenceActor(const FAvaSceneTreeActor& InReferenceActor)
+void UAvaAutoSizeModifier::SetReferenceActor(const FActorModifierSceneTreeActor& InReferenceActor)
 {
 	if (ReferenceActor == InReferenceActor)
 	{
@@ -390,7 +391,7 @@ void UAvaAutoSizeModifier::OnSceneTreeTrackedActorChanged(int32 InIdx, AActor* I
 	}
 
 	// Untrack reference actor
-	if (FAvaTransformUpdateModifierExtension* TransformExtension = GetExtension<FAvaTransformUpdateModifierExtension>())
+	if (FActorModifierTransformUpdateExtension* TransformExtension = GetExtension<FActorModifierTransformUpdateExtension>())
 	{
 		TransformExtension->UntrackActor(InPreviousActor);
 		TransformExtension->TrackActor(InNewActor, true);
@@ -419,7 +420,7 @@ void UAvaAutoSizeModifier::OnReferenceActorChanged()
 		ReferenceActor.ReferenceActorWeak = nullptr;
 	}
 
-	if (const FAvaSceneTreeUpdateModifierExtension* SceneExtension = GetExtension<FAvaSceneTreeUpdateModifierExtension>())
+	if (const FActorModifierSceneTreeUpdateExtension* SceneExtension = GetExtension<FActorModifierSceneTreeUpdateExtension>())
 	{
 		SceneExtension->CheckTrackedActorUpdate(0);
 	}
