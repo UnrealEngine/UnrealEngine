@@ -9,6 +9,7 @@
 namespace uba
 {
 	class CompactCasKeyTable;
+	class Config;
 	class NetworkServer;
 	class StorageServer;
 	struct BinaryReader;
@@ -42,6 +43,8 @@ namespace uba
 
 		// Max size of cas bucket. When within 2mb it will start decreasing expiry time by one hour
 		u64 bucketCasTableMaxSize = 32ull * 1024 * 1024;
+
+		void Apply(Config& config);
 	};
 
 	class CacheServer
@@ -81,6 +84,8 @@ namespace uba
 		bool HandleStoreEntry(ConnectionBucket& bucket, BinaryReader& reader, BinaryWriter& writer, u32 clientVersion, u32 clientId);
 		bool HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer);
+		bool HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer);
+		bool HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer);
 		bool HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleExecuteCommand(BinaryReader& reader, BinaryWriter& writer);

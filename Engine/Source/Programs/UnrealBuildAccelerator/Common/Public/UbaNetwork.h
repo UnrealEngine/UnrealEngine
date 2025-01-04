@@ -120,6 +120,8 @@ namespace uba
 		UBA_CACHE_MESSAGE(ExecuteCommand) \
 		UBA_CACHE_MESSAGE(RequestShutdown) \
 		UBA_CACHE_MESSAGE(ReportUsedEntry) \
+		UBA_CACHE_MESSAGE(FetchPathTable2) \
+		UBA_CACHE_MESSAGE(FetchCasTable2) \
 
 	enum CacheMessageType : u8
 	{

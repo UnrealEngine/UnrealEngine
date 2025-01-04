@@ -187,6 +187,10 @@ namespace uba
 		}
 	}
 
+	void CacheServerCreateInfo::Apply(Config& config)
+	{
+	}
+
 	CacheServer::CacheServer(const CacheServerCreateInfo& info)
 	:	m_logger(info.logWriter, TC("UbaCacheServer"))
 	,	m_server(info.storage.GetServer())
@@ -1419,8 +1423,14 @@ namespace uba
 		case CacheMessageType_FetchPathTable:
 			return HandleFetchPathTable(reader, writer);
 
+		case CacheMessageType_FetchPathTable2:
+			return HandleFetchPathTable2(reader, writer);
+
 		case CacheMessageType_FetchCasTable:
 			return HandleFetchCasTable(reader, writer);
+
+		case CacheMessageType_FetchCasTable2:
+			return HandleFetchCasTable2(reader, writer);
 
 		case CacheMessageType_FetchEntries:
 			return HandleFetchEntries(reader, writer, connectionInfo.GetId());
@@ -1690,12 +1700,32 @@ namespace uba
 		return true;
 	}
 
+	bool CacheServer::HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer)
+	{
+		Bucket& bucket = GetBucket(reader);
+		u32 haveSize = reader.ReadU32();
+		u32 size = bucket.m_pathTable.GetSize();
+		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
+		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
+		return true;
+	}
+
 	bool CacheServer::HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer)
 	{
 		Bucket& bucket = GetBucket(reader);
 		u32 haveSize = reader.ReadU32();
 		u32 size = bucket.m_casKeyTable.GetSize();
 		writer.WriteU32(size);
+		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
+		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
+		return true;
+	}
+
+	bool CacheServer::HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer)
+	{
+		Bucket& bucket = GetBucket(reader);
+		u32 haveSize = reader.ReadU32();
+		u32 size = bucket.m_casKeyTable.GetSize();
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
 		return true;
