@@ -8,10 +8,21 @@
 
 namespace uba
 {
+	class Config;
+
+	struct NetworkBackendTcpCreateInfo
+	{
+		NetworkBackendTcpCreateInfo(LogWriter& w = g_consoleLogWriter) : logWriter(w) {}
+		LogWriter& logWriter;
+		bool disableNagle = true;
+
+		void Apply(Config& config, const tchar* tableName = TC("NetworkBackendTcp"));
+	};
+
 	class NetworkBackendTcp : public NetworkBackend
 	{
 	public:
-		NetworkBackendTcp(LogWriter& writer, const tchar* prefix = TC("NetworkBackendTcp"));
+		NetworkBackendTcp(const NetworkBackendTcpCreateInfo& info, const tchar* prefix = TC("NetworkBackendTcp"));
 		virtual ~NetworkBackendTcp();
 		virtual void Shutdown(void* connection) override;
 		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext) override;
@@ -46,6 +57,8 @@ namespace uba
 
 		Atomic<u64> m_totalSend;
 		Atomic<u64> m_totalRecv;
+
+		bool m_disableNagle;
 
 		#if PLATFORM_WINDOWS
 		bool m_wsaInitDone = false;
