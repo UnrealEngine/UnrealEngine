@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaNetworkClient.h"
+#include "UbaConfig.h"
 #include "UbaCrypto.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaNetworkBackendTcp.h"
@@ -10,6 +11,15 @@
 
 namespace uba
 {
+	void NetworkClientCreateInfo::Apply(Config& config, const tchar* tableName)
+	{
+		const ConfigTable* tablePtr = config.GetTable(tableName);
+		if (!tablePtr)
+			return;
+		const ConfigTable& table = *tablePtr;
+		table.GetValueAsU32(desiredConnectionCount, TC("DesiredConnectionCount"));
+	}
+
 	NetworkClient::NetworkClient(bool& outCtorSuccess, const NetworkClientCreateInfo& info, const tchar* name)
 	: WorkManagerImpl(info.workerCount == 0 ? GetLogicalProcessorCount() : info.workerCount, TC("UbaWorker(NetworkClient)"))
 	,	m_logWriter(info.logWriter)
@@ -25,6 +35,7 @@ namespace uba
 			m_logger.Detail(TC("Adjusted msg size to %u to stay inside limits"), fixedSendSize);
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutSeconds = info.receiveTimeoutSeconds;
+		m_desiredConnectionCount = info.desiredConnectionCount;
 
 		m_connectionsIt = m_connections.end();
 
@@ -236,7 +247,8 @@ namespace uba
 		NetworkMessage* msg = client.m_activeMessages[messageId];
 		lock.Leave();
 
-		UBA_ASSERT(msg);
+		if (!msg)
+			return false;
 
 		constexpr u32 ErrorSize = 0xffffff - ReceiveHeaderSize; // ReceiveHeaderSize is removed from size in server send
 

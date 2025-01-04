@@ -30,7 +30,7 @@ namespace uba
 	{
 		NetworkServerCreateInfo(LogWriter& w = g_consoleLogWriter) : logWriter(w) {}
 
-		void Apply(Config& config);
+		void Apply(Config& config, const tchar* tableName = TC("NetworkServer"));
 
 		LogWriter& logWriter;
 		u32 workerCount = 0; // Zero means it will use the number of logical cores as worker count

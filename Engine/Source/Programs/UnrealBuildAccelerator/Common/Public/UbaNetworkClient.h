@@ -11,6 +11,7 @@
 
 namespace uba
 {
+	class Config;
 	class NetworkBackend;
 	class NetworkBackendTcp;
 	struct BinaryReader;
@@ -25,7 +26,9 @@ namespace uba
 		u32 sendSize = SendDefaultSize;
 		u32 receiveTimeoutSeconds = 0;
 		u32 workerCount = 0; // Zero means logical processor count will be used
+		u32 desiredConnectionCount = 1; // Desired connection count to server when connected
 		const u8* cryptoKey128 = nullptr;
+		void Apply(Config& config, const tchar* tableName = TC("NetworkClient"));
 	};
 
 	class NetworkClient : public WorkManagerImpl
@@ -64,6 +67,7 @@ namespace uba
 		u32 GetConnectionCount() { return m_connectionCount; }
 		u64 GetTotalSentBytes() { return m_sendBytes; }
 		u64 GetTotalRecvBytes() { return m_recvBytes; }
+		u32 GetDesiredConnectionCount() { return m_desiredConnectionCount; } 
 
 		NetworkBackend* GetFirstConnectionBackend();
 
@@ -94,6 +98,7 @@ namespace uba
 		LoggerWithWriter m_logger;
 		u32 m_sendSize;
 		u32 m_receiveTimeoutSeconds;
+		u32 m_desiredConnectionCount;
 		Atomic<u64> m_sendBytes;
 		Atomic<u64> m_recvBytes;
 		Atomic<u32> m_recvCount;

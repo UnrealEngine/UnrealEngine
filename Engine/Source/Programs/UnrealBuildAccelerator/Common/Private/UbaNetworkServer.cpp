@@ -7,7 +7,7 @@
 
 namespace uba
 {
-	void NetworkServerCreateInfo::Apply(Config& config)
+	void NetworkServerCreateInfo::Apply(Config& config, const tchar* tableName)
 	{
 	}
 
