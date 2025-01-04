@@ -47,5 +47,8 @@ namespace uba
 		const tchar* m_tempPath = nullptr;
 		u32 m_tempFileIndex = 0;
 		#endif
+
+		u32 m_writeThroughBufferPos = 0;
+		u8* m_writeThroughBuffer = nullptr;
 	};
 }
