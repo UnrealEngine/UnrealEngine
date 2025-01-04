@@ -118,6 +118,7 @@ namespace uba
 	void ElevateCurrentThreadPriority();
 	void PrefetchVirtualMemory(const void* mem, u64 size);
 	void AddExceptionHandler();
+	void InitMemory();
 
 #if PLATFORM_WINDOWS
 	inline constexpr bool CaseInsensitiveFs = true;

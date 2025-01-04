@@ -614,6 +614,15 @@ namespace uba
 #endif
 	}
 
+	void InitMemory()
+	{
+		#if UBA_USE_MIMALLOC
+		mi_option_set(mi_option_purge_delay, 100);
+		//mi_option_set(mi_option_eager_commit, 1);
+		//mi_option_set(mi_option_purge_decommits, 0);
+		#endif
+	}
+
 
 #if !PLATFORM_WINDOWS
 	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source)
