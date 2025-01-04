@@ -29,7 +29,7 @@ namespace uba
 		NetworkClient& client;
 		Session& session;
 
-		void Apply(Config& config);
+		void Apply(Config& config, const tchar* tableName = TC("CacheClient"));
 
 		bool reportCacheKey = false;
 		bool reportMissReason = false; // Report the reason no matching cache entry was found
