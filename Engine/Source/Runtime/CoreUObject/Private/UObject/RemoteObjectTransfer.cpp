@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/RemoteObjectTransfer.h"
+#include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/ObjectPtr.h"
