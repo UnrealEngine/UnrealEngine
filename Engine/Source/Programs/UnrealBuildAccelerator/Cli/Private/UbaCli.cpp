@@ -576,7 +576,7 @@ namespace uba
 			WorkManagerImpl workManager(DefaultProcessorCount, TC("UbaWorker(CheckCas2)"));
 			storageServer.TraverseAllCasFiles([&](const CasKey& casKey, u64 size)
 				{
-					workManager.AddWork([&, casKey]()
+					workManager.AddWork([&, casKey](const WorkContext&)
 						{
 							Storage::RetrieveResult res;
 							storageServer.EnsureCasFile(casKey, TC("Dummy"));
