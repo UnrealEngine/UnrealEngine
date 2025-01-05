@@ -75,7 +75,7 @@ namespace uba
 		}
 
 		void ThreadWorker(NetworkServer& server);
-		void Update(WorkerContext& context, bool signalAvailable);
+		void Update(WorkerContext& context);
 		void DoAdditionalWorkAndSignalAvailable(NetworkServer& server);
 
 		Worker* m_nextWorker = nullptr;
@@ -460,21 +460,19 @@ namespace uba
 		return conn.m_shouldDisconnect;
 	}
 
-	void NetworkServer::Worker::Update(WorkerContext& context, bool signalAvailable)
+	void NetworkServer::Worker::Update(WorkerContext& context)
 	{
 		auto& server = context.server;
-
-		auto sg = MakeGuard([&]()
-			{
-				if (signalAvailable)
-					DoAdditionalWorkAndSignalAvailable(server);
-			});
 
 		// This is only additional work
 		if (!context.connection)
 			return;
+
 		auto& connection = *context.connection;
 		context.connection = nullptr;
+
+		WorkerRec& rec = server.m_workerFunctions[context.serviceId];
+		TrackWorkScope tws(server, rec.toString(context.messageType));
 
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
@@ -490,7 +488,6 @@ namespace uba
 
 		BinaryReader reader(context.buffer.data(), 0, context.dataSize);
 
-
 		constexpr u32 HeaderSize = 5; // 2 byte id, 3 bytes size
 		constexpr u32 ErrorSize = 0xffffff;
 
@@ -498,9 +495,6 @@ namespace uba
 		u8* idAndSizePtr = writer.AllocWrite(HeaderSize);
 			
 		u32 size;
-		WorkerRec& rec = server.m_workerFunctions[context.serviceId];
-
-		u32 workId = server.TrackWorkStart(rec.toString(context.messageType));
 
 		MessageInfo mi;
 		mi.type = context.messageType;
@@ -513,7 +507,7 @@ namespace uba
 			connection.SetShouldDisconnect();
 			size = ErrorSize;
 		}
-		else if (!rec.func({&connection}, mi, reader, writer))
+		else if (!rec.func({&connection}, {tws.id}, mi, reader, writer))
 		{
 			if (connection.SetShouldDisconnect())
 				server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %s"), context.id, context.serviceId, rec.toString(context.messageType).data, GuidToString(connection.m_client->uid).str);
@@ -523,8 +517,6 @@ namespace uba
 		{
 			size = u32(writer.GetPosition());
 		}
-
-		server.TrackWorkEnd(workId);
 
 		if (mi.messageId)
 		{
@@ -562,7 +554,11 @@ namespace uba
 
 		t_worker = this;
 		while (m_context->workAvailable.IsSet(~0u) && m_loop)
-			Update(*m_context, true);
+		{
+			Update(*m_context);
+			DoAdditionalWorkAndSignalAvailable(m_context->server);
+		}
+
 		t_worker = nullptr;
 
 		if (m_inUse) // I have no idea how this can happen.. should not be possible. There is a path somewhere where it can leave while still being in use
@@ -583,11 +579,8 @@ namespace uba
 				server.m_additionalWork.pop_front();
 				lock.Leave();
 
-				u32 workId = server.TrackWorkStart(work.desc);
-
-				work.func();
-
-				server.TrackWorkEnd(workId);
+				TrackWorkScope tws(server, work.desc);
+				work.func({tws.id});
 			}
 
 			// Both locks needs to be taken to verify if additional work
@@ -640,7 +633,7 @@ namespace uba
 		m_logConnections = info.logConnections;
 
 		m_workerFunctions[SystemServiceId].toString = GetMessageTypeToName;
-		m_workerFunctions[SystemServiceId].func = [this](const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+		m_workerFunctions[SystemServiceId].func = [this](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
 				return HandleSystemMessage(connectionInfo, messageInfo.type, reader, writer);
 			};
@@ -837,7 +830,7 @@ namespace uba
 		}
 	}
 
-	void NetworkServer::AddWork(const Function<void()>& work, u32 count, const tchar* desc, bool highPriority)
+	void NetworkServer::AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority)
 	{
 		SCOPED_WRITE_LOCK(m_additionalWorkLock, lock);
 		for (u32 i = 0; i != count; ++i)
@@ -934,7 +927,6 @@ namespace uba
 
 	bool NetworkServer::DoAdditionalWork()
 	{
-		AdditionalWork work;
 		SCOPED_WRITE_LOCK(m_additionalWorkLock, lock);
 		if (m_additionalWork.empty())
 		{
@@ -961,7 +953,7 @@ namespace uba
 				lock2.Leave();
 				if (!workAvail)
 					context.workAvailable.IsSet(~0u);
-				worker->Update(context, false);
+				worker->Update(context);
 				UBA_ASSERT(worker->m_inUse);
 			}
 			else
@@ -984,13 +976,13 @@ namespace uba
 			worker->m_context = oldContext;
 			return true;
 		}
-		work = std::move(m_additionalWork.front());
+		AdditionalWork work = std::move(m_additionalWork.front());
 		m_additionalWork.pop_front();
 		lock.Leave();
 
 		TrackWorkScope tws(*this, work.desc);
 
-		work.func();
+		work.func({tws.id});
 
 		return true;
 	}

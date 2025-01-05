@@ -126,9 +126,17 @@ namespace uba
 		m_server.RegisterOnClientDisconnected(ServiceId, [this](const Guid& clientUid, u32 clientId) { OnDisconnected(clientUid, clientId); });
 
 		m_server.RegisterService(ServiceId,
-			[this](const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+			[this](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
-				return HandleMessage(connectionInfo, messageInfo.type, reader, writer);
+				switch (messageInfo.type)
+				{
+					#define UBA_SESSION_MESSAGE(x) case SessionMessageType_##x: return Handle##x(connectionInfo, workContext, reader, writer);
+					UBA_SESSION_MESSAGES
+					#undef UBA_SESSION_MESSAGE
+				}
+
+				UBA_ASSERT(false);
+				return false;
 			},
 			[](u8 type)
 			{
@@ -626,20 +634,7 @@ namespace uba
 		}
 	}
 
-	bool SessionServer::HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
-	{
-		switch (messageType)
-		{
-			#define UBA_SESSION_MESSAGE(x) case SessionMessageType_##x: return Handle##x(connectionInfo, reader, writer);
-			UBA_SESSION_MESSAGES
-			#undef UBA_SESSION_MESSAGE
-		}
-
-		UBA_ASSERT(false);
-		return false;
-	}
-
-	bool SessionServer::HandleConnect(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleConnect(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringBuffer<128> name;
 		reader.ReadString(name);
@@ -767,7 +762,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleEnsureBinaryFile(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleEnsureBinaryFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		bool clientIsArm = reader.ReadBool();
 		StringBuffer<> fileName;
@@ -854,7 +849,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetApplication(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetApplication(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32(); (void)processId;
 		StringBuffer<> applicationName;
@@ -898,7 +893,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetFileFromServer(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetFileFromServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32(); (void)processId;
 		StringBuffer<> fileName;
@@ -946,7 +941,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetLongPathName(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetLongPathName(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		#if PLATFORM_WINDOWS
 		StringBuffer<> shortPath;
@@ -961,7 +956,7 @@ namespace uba
 		#endif
 	}
 
-	bool SessionServer::HandleSendFileToServer(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleSendFileToServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
 		StringBuffer<> destination;
@@ -1071,7 +1066,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleDeleteFile(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleDeleteFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringKey fileNameKey = reader.ReadStringKey();
 		StringBuffer<> fileName;
@@ -1085,7 +1080,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleCopyFile(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleCopyFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringKey fromNameKey = reader.ReadStringKey(); (void)fromNameKey;
 		StringBuffer<> fromName;
@@ -1101,7 +1096,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleCreateDirectory(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleCreateDirectory(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		CreateDirectoryMessage msg;
 		reader.ReadString(msg.name);
@@ -1113,7 +1108,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleRemoveDirectory(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleRemoveDirectory(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		RemoveDirectoryMessage msg;
 		reader.ReadString(msg.name);
@@ -1125,7 +1120,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleListDirectory(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleListDirectory(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
 		u32 sessionIndex = sessionId - 1;
@@ -1145,7 +1140,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetDirectoriesFromServer(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetDirectoriesFromServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
 		u32 sessionIndex = sessionId - 1;
@@ -1158,7 +1153,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetNameToHashFromServer(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetNameToHashFromServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 requestedSize = reader.ReadU32();
 
@@ -1175,7 +1170,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleProcessAvailable(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleProcessAvailable(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
 		u32 sessionIndex = sessionId - 1;
@@ -1319,7 +1314,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleProcessInputs(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleProcessInputs(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = u32(reader.Read7BitEncoded());
 		ProcessHandle h(GetProcess(processId));
@@ -1336,7 +1331,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleProcessFinished(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleProcessFinished(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
 
@@ -1403,7 +1398,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleProcessReturned(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleProcessReturned(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
 		StringBuffer<> reason;
@@ -1447,7 +1442,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetRoots(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetRoots(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		RootsHandle rootsHandle = reader.ReadU64();
 		auto rootsEntry = GetRootsEntry(rootsHandle);
@@ -1457,13 +1452,13 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleVirtualAllocFailed(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleVirtualAllocFailed(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		m_logger.Error(TC("VIRTUAL ALLOC FAILING ON REMOTE MACHINE %s !"), GuidToString(connectionInfo.GetUid()).str);
 		return true;
 	}
 
-	bool SessionServer::HandleGetTraceInformation(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetTraceInformation(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 remotePos = reader.ReadU32();
 		u32 localPos;
@@ -1478,7 +1473,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandlePing(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandlePing(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
 		u64 lastPing = reader.ReadU64();
@@ -1502,7 +1497,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleNotification(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleNotification(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
 
@@ -1519,7 +1514,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetNextProcess(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetNextProcess(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
 		u32 prevExitCode = reader.ReadU32();
@@ -1550,7 +1545,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleCustom(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleCustom(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
 		ProcessHandle h(GetProcess(processId));
@@ -1562,7 +1557,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleUpdateEnvironment(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleUpdateEnvironment(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
 		ProcessHandle h(GetProcess(processId));
@@ -1574,14 +1569,14 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleSummary(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleSummary(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
 		m_trace.SessionSummary(sessionId, reader.GetPositionData(), reader.GetLeft());
 		return true;
 	}
 
-	bool SessionServer::HandleCommand(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleCommand(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringBuffer<128> command;
 		reader.ReadString(command);
@@ -1645,7 +1640,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleSHGetKnownFolderPath(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleSHGetKnownFolderPath(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 #if PLATFORM_WINDOWS
 		GUID kfid;
@@ -2184,7 +2179,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleDebugFileNotFoundError(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleDebugFileNotFoundError(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 #if PLATFORM_WINDOWS
 		StringBuffer<> errorPath;
@@ -2285,12 +2280,12 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleHostRun(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleHostRun(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		return HostRun(reader, writer);
 	}
 
-	bool SessionServer::HandleGetSymbols(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetSymbols(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		TString application = reader.ReadString();
 		bool isClientArm = reader.ReadBool();

@@ -450,7 +450,7 @@ namespace uba
 			else if (prevStatus == ProcessStatus_QueuedForCache)
 			{
 				// TODO: This should not use work manager since it is mostly waiting on network
-				m_session.GetServer().AddWork([this, exitInfo]()
+				m_session.GetServer().AddWork([this, exitInfo](const WorkContext&)
 					{
 						ProcessStartInfo& si = *exitInfo->startInfo;
 						u64 startTime = GetTime();

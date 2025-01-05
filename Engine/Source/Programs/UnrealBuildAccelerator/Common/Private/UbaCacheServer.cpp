@@ -207,7 +207,7 @@ namespace uba
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
 		m_server.RegisterService(CacheServiceId,
-			[this](const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+			[this](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
 				return HandleMessage(connectionInfo, messageInfo.type, reader, writer);
 			},
@@ -1047,7 +1047,7 @@ namespace uba
 			for (auto& casKey : deletedCasFiles)
 			{
 				++activeDropCount;
-				m_server.AddWork([&, key = casKey]() { m_storage.DropCasFile(key, true, TC("")); --activeDropCount; }, 1, TC(""));
+				m_server.AddWork([&, key = casKey](const WorkContext&) { m_storage.DropCasFile(key, true, TC("")); --activeDropCount; }, 1, TC(""));
 			}
 			++deleteIteration;
 		}
@@ -1243,7 +1243,7 @@ namespace uba
 			u64 saveStart = GetTime();
 			m_logger.Detail(TC("  Saving to disk (v%u)"), CacheFileVersion);
 			Event saveCasEvent(true);
-			m_server.AddWork([&]() { m_storage.SaveCasTable(false, false); saveCasEvent.Set(); }, 1, TC("SaveCas"));
+			m_server.AddWork([&](const WorkContext&) { m_storage.SaveCasTable(false, false); saveCasEvent.Set(); }, 1, TC("SaveCas"));
 			SaveNoLock();
 			saveCasEvent.IsSet();
 			m_logger.Detail(TC("  Save Done (%s)"), TimeToText(GetTime() - saveStart).str);

@@ -290,7 +290,7 @@ namespace uba
 
 		for (auto& m : modules)
 		{
-			m_client.AddWork([&handledCount, &m, this, &success, &keyStr]()
+			m_client.AddWork([&handledCount, &m, this, &success, &keyStr](const WorkContext&)
 				{
 					++handledCount;
 					auto g = MakeGuard([&]() { m.done.Set(); });
@@ -1374,7 +1374,7 @@ namespace uba
 				if (storeUncompressed)
 					knownInputKey = AsCompressed(knownInputKey, false);
 
-				m_client.AddWork([knownInputKey, allowProxy, this]()
+				m_client.AddWork([knownInputKey, allowProxy, this](const WorkContext&)
 					{
 						Storage::RetrieveResult result;
 						bool res = m_storage.RetrieveCasFile(result, knownInputKey, TC("KnownInput"), nullptr, 1, allowProxy);

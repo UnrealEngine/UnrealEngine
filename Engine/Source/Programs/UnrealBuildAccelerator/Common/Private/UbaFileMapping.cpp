@@ -650,7 +650,7 @@ namespace uba
 				--file.activeMapCount;
 			};
 		if (m_workManager && newSize == InvalidValue)
-			m_workManager->AddWork([=, h = TString(hint_)]() { unmap(h.c_str()); }, 1, TC("UnmapView"));
+			m_workManager->AddWork([=, h = TString(hint_)](const WorkContext&) { unmap(h.c_str()); }, 1, TC("UnmapView"));
 		else
 			unmap(hint_);
 	}

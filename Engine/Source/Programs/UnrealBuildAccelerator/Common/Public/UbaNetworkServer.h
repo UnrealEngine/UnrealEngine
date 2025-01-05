@@ -63,7 +63,7 @@ namespace uba
 		void PrintSummary(Logger& logger);
 
 		using TypeToNameFunction = StringView(u8 type);
-		using WorkerFunction = Function<bool(const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)>;
+		using WorkerFunction = Function<bool(const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)>;
 		void RegisterService(u8 serviceId, const WorkerFunction& function, TypeToNameFunction* typeToNameFunc = nullptr);
 		void UnregisterService(u8 serviceId);
 
@@ -79,7 +79,7 @@ namespace uba
 		//void RegisterOnConnection(u8 id, const OnConnectionFunction& func);
 		//void UnregisterOnConnection(u8 id);
 
-		virtual void AddWork(const Function<void()>& work, u32 count, const tchar* desc, bool highPriority = false) override final;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority = false) override final;
 		virtual void DoWork(u32 count = 1) override final;
 		virtual u32 GetWorkerCount() override final;
 
@@ -143,7 +143,7 @@ namespace uba
 		u32 m_maxWorkerCount = 0;
 
 		ReaderWriterLock m_additionalWorkLock;
-		struct AdditionalWork { Function<void()> func; TString desc; };
+		struct AdditionalWork { WorkFunction func; TString desc; };
 		List<AdditionalWork> m_additionalWork;
 
 		ReaderWriterLock m_availableWorkersLock;

@@ -44,7 +44,7 @@ namespace uba
 			rec->done.Create(true);
 			rec->refCount = 2;
 
-			auto work = [rec]()
+			auto work = [rec](const WorkContext& context)
 			{
 				while (true)
 				{
@@ -78,7 +78,7 @@ namespace uba
 				workManager->AddWork(work, workerCount, TC("CalculateKey"));
 			}
 
-			work();
+			work({});
 			rec->done.IsSet();
 
 			hasher.Update(rec->keys.data(), rec->keys.size()*sizeof(CasKey));

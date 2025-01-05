@@ -2657,10 +2657,10 @@ namespace uba
 
 			if (shouldEvictFromMemory)
 			{
-				m_workManager->AddWork([mh = file.mappingHandle, n = file.name, this]()
+				m_workManager->AddWork([mh = file.mappingHandle, n = file.name, this](const WorkContext&)
 					{
 						CloseFileMapping(m_logger, mh, n.c_str());
-					}, 1, TC("CFM"));
+					}, 1, TC("ClosFileMapping"));
 			}
 			else
 			{

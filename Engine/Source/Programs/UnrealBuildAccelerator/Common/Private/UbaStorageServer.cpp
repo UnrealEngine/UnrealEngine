@@ -31,9 +31,9 @@ namespace uba
 			UBA_ASSERT(false);
 
 		m_server.RegisterService(ServiceId,
-			[this](const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+			[this](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
-				return HandleMessage(connectionInfo, messageInfo.type, reader, writer);
+				return HandleMessage(connectionInfo, workContext, messageInfo.type, reader, writer);
 			},
 			[](u8 messageType)
 			{
@@ -132,7 +132,7 @@ namespace uba
 			if (ownsMapping)
 			{
 				++server.m_activeUnmap;
-				server.GetServer().AddWork([&server, mb = memoryBegin, mp = mappedView, rfh = readFileHandle, reason]()
+				server.GetServer().AddWork([&server, mb = memoryBegin, mp = mappedView, rfh = readFileHandle, reason](const WorkContext& context)
 					{
 						if (!UnmapViewOfFile(server.m_logger, mb, mp.size, reason))
 							server.m_logger.Error(TC("%s - Failed to unmap memory at 0x%llx with size %llu (%s)"), reason, mb, mp.size, LastErrorToText().data);
@@ -276,7 +276,7 @@ namespace uba
 		}
 	}
 
-	bool StorageServer::HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
+	bool StorageServer::HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
 	{
 		ActiveStore* firstStore = nullptr;
 		ActiveStore tempStore;

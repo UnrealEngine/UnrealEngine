@@ -61,7 +61,7 @@ namespace uba
 						lock.Leave();
 
 						TrackWorkScope tws(manager, work.desc);
-						work.func();
+						work.func({tws.id});
 					}
 
 					SCOPED_WRITE_LOCK(manager.m_availableWorkersLock, lock1);
@@ -99,7 +99,7 @@ namespace uba
 	}
 
 
-	void WorkManagerImpl::AddWork(const Function<void()>& work, u32 count, const tchar* desc, bool highPriority)
+	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority)
 	{
 		SCOPED_WRITE_LOCK(m_workLock, lock);
 		bool trackWork = m_workTracker.load();
@@ -163,7 +163,7 @@ namespace uba
 			lock.Leave();
 
 			TrackWorkScope tws(*this, work.desc);
-			work.func();
+			work.func({tws.id});
 		}
 	}
 

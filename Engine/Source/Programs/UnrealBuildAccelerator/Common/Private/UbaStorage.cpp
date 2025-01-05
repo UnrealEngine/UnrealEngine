@@ -378,7 +378,7 @@ namespace uba
 				auto udg = MakeGuard([&]()
 					{
 						#if UBA_EXPERIMENTAL
-						m_workManager->AddWork([=, f = TString(from)]() { UnmapViewOfFile(uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
+						m_workManager->AddWork([this, uncompressedData, fileSize, f = TString(from)](const WorkContext&) { UnmapViewOfFile(m_logger, uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
 						#else
 						UnmapViewOfFile(m_logger, uncompressedData, fileSize, from);
 						#endif
@@ -526,7 +526,7 @@ namespace uba
 
 		StorageStats& stats = Stats();
 
-		auto work = [this, rec, &stats]()
+		auto work = [this, rec, &stats](const WorkContext&)
 		{
 			u8* slot = m_bufferSlots.Pop();
 			auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
@@ -583,7 +583,7 @@ namespace uba
 
 		rec->refCount = workerCount + 1; // We need to keep refcount up 1 to make sure it is not deleted before we read rec->written
 		m_workManager->AddWork(work, workerCount-1, TC("Compress")); // We are a worker ourselves
-		work();
+		work({});
 		rec->events[rec->workCount - 1].IsSet();
 
 		totalWritten += rec->written;
@@ -728,7 +728,7 @@ namespace uba
 			rec->done.Create(true);
 			rec->refCount = 2;
 
-			auto work = [rec]()
+			auto work = [rec](const WorkContext&)
 				{
 					u64 lastWritten = 0;
 					while (true)
@@ -793,7 +793,7 @@ namespace uba
 			}
 
 			TimerScope ts(stats.decompressToMem);
-			work();
+			work({});
 			rec->done.IsSet();
 			bool success = !rec->error;
 			if (!success)
@@ -1034,7 +1034,7 @@ namespace uba
 
 				if (allowParallel && m_workManager)
 				{
-					m_workManager->AddWork([&traverseCasFileDir, p = TString(fullPath.data)]() { traverseCasFileDir(p); }, 1, TC("TraverseCasFiles"));
+					m_workManager->AddWork([&traverseCasFileDir, p = TString(fullPath.data)](const WorkContext&) { traverseCasFileDir(p); }, 1, TC("TraverseCasFiles"));
 				}
 				else
 				{
@@ -1744,7 +1744,7 @@ namespace uba
 		TraverseAllCasFiles(casRoot.data, [&](const StringBufferBase& fullPath, const DirectoryEntry& e)
 			{
 				++entryCount;
-				workManager.AddWork([&, filePath = TString(fullPath.data), name = TString(e.name), lastWritten = e.lastWritten]()
+				workManager.AddWork([&, filePath = TString(fullPath.data), name = TString(e.name), lastWritten = e.lastWritten](const WorkContext&)
 					{
 						StringBuffer<> timeStr;
 						writeTimeAgo(timeStr, lastWritten);
@@ -1844,7 +1844,7 @@ namespace uba
 					u64 lastWritten = e.lastWritten;
 					u64 size = e.size;
 
-					workManager.AddWork([&, p = TString(path.data), lastWritten, size]()
+					workManager.AddWork([&, p = TString(path.data), lastWritten, size](const WorkContext&)
 						{
 							++foundFiles;
 							StringKey key = ToStringKey(p.data(), p.size());
@@ -1928,7 +1928,7 @@ namespace uba
 				{
 					if (IsDirectory(e.attributes))
 						return;
-					workManager.AddWork([&, name = TString(e.name)]()
+					workManager.AddWork([&, name = TString(e.name)](const WorkContext&)
 						{
 							StringBuffer<> fullPath;
 							fullPath.Append(m_rootDir).Append(name);
@@ -2870,8 +2870,8 @@ namespace uba
 			}
 			auto udg = MakeGuard([&]() { 
 					#if UBA_EXPERIMENTAL
-					if (m_workManager
-						m_workManager->AddWork([=, fn = TString(fileName)]() { UnmapViewOfFile(fileData, fileSize, fn.c_str()); }, 1, TC("UnmapFile"));
+					if (m_workManager)
+						m_workManager->AddWork([this, fileData, fileSize, fn = TString(fileName)](const WorkContext&) { UnmapViewOfFile(m_logger, fileData, fileSize, fn.c_str()); }, 1, TC("UnmapFile"));
 					else
 					#endif
 						UnmapViewOfFile(m_logger, fileData, fileSize, fileName);

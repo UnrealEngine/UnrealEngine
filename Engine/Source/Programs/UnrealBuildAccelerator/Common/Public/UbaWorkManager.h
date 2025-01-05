@@ -12,14 +12,20 @@ namespace uba
 	class WorkTracker
 	{
 	public:
-		virtual u32 TrackWorkStart(const StringView& desc) { return 0; }
-		virtual void TrackWorkEnd(u32 id) {}
+		virtual u32 TrackWorkStart(const StringView& desc) = 0;
+		virtual void TrackWorkEnd(u32 id) = 0;
+	};
+
+	struct WorkContext
+	{
+		u32 id;
 	};
 
 	class WorkManager
 	{
 	public:
-		virtual void AddWork(const Function<void()>& work, u32 count, const tchar* desc, bool highPriority = false) = 0;
+		using WorkFunction = Function<void(const WorkContext& context)>;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority = false) = 0;
 		virtual u32 GetWorkerCount() = 0;
 		virtual void DoWork(u32 count = 1) = 0;
 
@@ -42,7 +48,7 @@ namespace uba
 	public:
 		WorkManagerImpl(u32 workerCount, const tchar* workerDesc = TC("UbaWorker"));
 		virtual ~WorkManagerImpl();
-		virtual void AddWork(const Function<void()>& work, u32 count, const tchar* desc, bool highPriority = false) override;
+		virtual void AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority = false) override;
 		virtual u32 GetWorkerCount() override;
 		virtual void DoWork(u32 count = 1) override;
 		void FlushWork();
@@ -54,7 +60,7 @@ namespace uba
 		Worker* PopWorkerNoLock();
 
 		Vector<Worker*> m_workers;
-		struct Work { Function<void()> func; TString desc; };
+		struct Work { WorkFunction func; TString desc; };
 		ReaderWriterLock m_workLock;
 		List<Work> m_work;
 		Atomic<u32> m_activeWorkerCount;
@@ -66,10 +72,10 @@ namespace uba
 
 	struct TrackWorkScope
 	{
-		TrackWorkScope(WorkManager& wm, const StringView& desc) : workManager(wm), workIndex(wm.TrackWorkStart(desc)) {}
-		~TrackWorkScope() { workManager.TrackWorkEnd(workIndex); }
+		TrackWorkScope(WorkManager& wm, const StringView& desc) : workManager(wm), id(wm.TrackWorkStart(desc)) {}
+		~TrackWorkScope() { workManager.TrackWorkEnd(id); }
 		WorkManager& workManager;
-		u32 workIndex;
+		u32 id;
 	};
 
 
@@ -100,7 +106,7 @@ namespace uba
 		context->isDone = false;
 		context->doneEvent = &doneEvent;
 
-		auto work = [context, funcCopy = func]() mutable
+		auto work = [context, funcCopy = func](const WorkContext&) mutable
 			{
 				u32 active = 0;
 				while (true)
@@ -132,7 +138,7 @@ namespace uba
 			};
 		
 		AddWork(work, workCount, description, highPriority);
-		work();
+		work({});
 		doneEvent.IsSet();
 
 		#endif
