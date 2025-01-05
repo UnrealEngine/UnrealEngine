@@ -89,6 +89,7 @@ namespace uba
 		u32 maxParallelCopyOrLink = 1000;
 		bool storeCompressed = true;
 		bool manuallyHandleOverflow = false;
+		bool asyncUnmapViewOfFile = true;
 		WorkManager* workManager = nullptr;
 	};
 
@@ -244,6 +245,8 @@ namespace uba
 		bool m_overflowReported = false;
 		bool m_storeCompressed = false;
 		bool m_manuallyHandleOverflow = false;
+		bool m_asyncUnmapViewOfFile = true;
+
 
 		ExternalFileMappingsProvider m_externalFileMappingsProvider;
 
