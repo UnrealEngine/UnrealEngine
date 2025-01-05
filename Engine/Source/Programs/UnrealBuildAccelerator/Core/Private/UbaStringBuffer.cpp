@@ -145,6 +145,13 @@ namespace uba
 		return out != 0 || Equals(str, TC("0"));
 	}
 
+	const tchar* GetFileName(const tchar* path)
+	{
+		if (const tchar* lps = TStrrchr(path, PathSeparator))
+			return lps + 1;
+		return path;
+	}
+
 	StringBufferBase& StringBufferBase::Append(const tchar* str)
 	{
 		return Append(str, u32(TStrlen(str)));
@@ -312,13 +319,6 @@ namespace uba
 	const tchar* StringBufferBase::Last(tchar c, u64 offset) const
 	{
 		return TStrrchr(data + offset, c);
-	}
-
-	const tchar* StringBufferBase::GetFileName() const
-	{
-		if (const tchar* lps = TStrrchr(data, PathSeparator))
-			return lps + 1;
-		return data;
 	}
 
 	StringBufferBase& StringBufferBase::EnsureEndsWithSlash()
