@@ -519,7 +519,6 @@ namespace uba
 				}
 				else
 				{
-	#if !UBA_USE_SPARSEFILE
 					GetCasFileName(casFile, casKey);
 					if (!OpenFileSequentialRead(m_logger, casFile.data, readFileHandle))
 					{
@@ -529,9 +528,7 @@ namespace uba
 
 					if (!uba::GetFileSizeEx(fileSize, readFileHandle))
 						return m_logger.Error(TC("GetFileSizeEx failed on file %s (%s)"), casFile.data, LastErrorToText().data);
-	#else
-					UBA_ASSERT(false);
-	#endif
+
 					if (fileSize > BufferSlotSize)
 					{
 						ownsMapping = true;
@@ -725,7 +722,6 @@ namespace uba
 
 				if (!exists && casEntry.exists)
 				{
-#if !UBA_USE_SPARSEFILE
 					StringBuffer<> casFile;
 					if (!GetCasFileName(casFile, casKey))
 						return false;
@@ -753,7 +749,6 @@ namespace uba
 						casEntry.exists = false;
 						casEntry.verified = true;
 					}
-#endif
 				}
 				writer.WriteBool(exists);
 				return true;

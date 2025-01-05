@@ -130,10 +130,6 @@ namespace uba
 		TimerScope s(m_stats.storageRetrieve);
 		CasKey tempKey = casKey;
 
-#if UBA_USE_SPARSEFILE
-		storeUncompressed = false;
-#endif
-
 		if (storeUncompressed)
 			tempKey = AsCompressed(casKey, false);
 		//else
@@ -505,18 +501,8 @@ namespace uba
 					if (!RetrieveCasFile(newCasKey, fileSize, casKey, fileName.data, storeUncompressed, allowProxy))
 						return m_logger.Error(TC("Error retrieving cas entry %s (%s)"), CasKeyString(casKey).str, fileName.data);
 
-					#if !UBA_USE_SPARSEFILE
 					if (!m_storage.GetCasFileName(newName, newCasKey))
 						return false;
-					#else
-					if (!memoryMapAlignment)
-						memoryMapAlignment = 4096;
-					MemoryMap map;
-					if (!CreateMemoryMapFromView(map, fileNameKey, fileName.data, newCasKey, memoryMapAlignment))
-						return false;
-					newName.Append(map.name);
-					fileSize = map.size;
-					#endif
 				}
 				else
 				{

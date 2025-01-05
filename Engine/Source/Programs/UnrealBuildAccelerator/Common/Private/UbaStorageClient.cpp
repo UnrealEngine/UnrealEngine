@@ -138,7 +138,6 @@ namespace uba
 		return success;
 	}
 
-#if !UBA_USE_SPARSEFILE
 	bool StorageClient::GetCasFileName(StringBufferBase& out, const CasKey& casKey)
 	{
 		SCOPED_READ_LOCK(m_localStorageFilesLock, tempLock);
@@ -155,7 +154,6 @@ namespace uba
 
 		return StorageImpl::GetCasFileName(out, casKey);
 	}
-#endif
 
 	MappedView StorageClient::MapView(const CasKey& casKey, const tchar* hint)
 	{
@@ -187,14 +185,6 @@ namespace uba
 	{
 		FileMappingType mappingType = MappedView_Transient;
 		bool shouldStore = mappingBuffer == nullptr;
-		#if UBA_USE_SPARSEFILE
-		if (shouldStore)
-		{
-			mappingType = MappedView_Persistent;
-			mappingBuffer = &m_casDataBuffer;
-		}
-		#endif
-
 		UBA_ASSERT(AsCompressed(casKey, false) != CasKeyZero);
 
 		out.casKey = casKey;
@@ -241,11 +231,7 @@ namespace uba
 		TimerScope ts2(stats.recvCas);
 
 		StringBuffer<> casFile;
-		#if !UBA_USE_SPARSEFILE
 		GetCasFileName(casFile, casKey);
-		#else
-		casFile.Append(CasKeyString(casKey).str);
-		#endif
 
 		u8* slot = m_bufferSlots.Pop();
 		auto slotGuard = MakeGuard([&](){ m_bufferSlots.Push(slot); });
@@ -465,9 +451,7 @@ namespace uba
 
 			sizeOnDisk = IsCompressed(casKey) ? fileSize : actualSize;
 
-#if !UBA_USE_SPARSEFILE
 			FileAccessor destinationFile(m_logger, casFile.data);
-#endif
 
 			u8* writePos = nullptr;
 			bool isInitialized = false;
@@ -872,13 +856,7 @@ namespace uba
 					else
 					{
 						localFile.casEntry.size = fileSize;
-#if !UBA_USE_SPARSEFILE
 						localFile.fileName = fileName;
-#else
-						localFile.casEntry.mappingHandle = mappingHandle2;
-						lock.Leave();
-						mappingClose.Cancel();
-#endif
 					}
 				}
 			}
