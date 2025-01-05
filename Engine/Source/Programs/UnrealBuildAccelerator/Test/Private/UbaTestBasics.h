@@ -501,7 +501,7 @@ namespace uba
 		StringBuffer<> error;
 		FindImports(path.data, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
 		{
-			importKernel = isKnown && Contains(import, TC("KERNEL32.dll"));
+			importKernel |= isKnown && Contains(import, TC("KERNEL32.dll"));
 		}, error);
 		if (!importKernel)
 			return logger.Error(TC("Failed to find Kernel32 as import"));
