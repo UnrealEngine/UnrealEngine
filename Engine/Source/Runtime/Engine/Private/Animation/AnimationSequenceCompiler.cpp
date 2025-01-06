@@ -15,6 +15,7 @@
 #include "Animation/Skeleton.h"
 #include "Animation/AnimSequence.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Animation/IAnimationSequenceCompiler.h"
 
 #define LOCTEXT_NAMESPACE "AnimSequenceCompilingManager"
 
@@ -24,6 +25,11 @@ namespace UE::Anim
 	{
 		static FAnimSequenceCompilingManager Singleton;
 		return Singleton;
+	}
+
+	void IAnimSequenceCompilingManager::FinishCompilation(TArrayView<UAnimSequence* const> InAnimSequences)
+	{
+		FAnimSequenceCompilingManager::Get().FinishCompilation(InAnimSequences); 
 	}
 
 	FAnimSequenceCompilingManager::FAnimSequenceCompilingManager()
