@@ -849,6 +849,8 @@ public:
 	ENGINE_API void ClearCompressedCurveData();
 
 	ENGINE_API bool IsValid(const UAnimSequence* AnimSequence, bool bLogInformation=false) const;
+	ENGINE_API bool IsBoneDataValid(const UAnimSequence* AnimSequence, bool bLogInformation=false) const;
+	ENGINE_API bool IsCurveDataValid(const UAnimSequence* AnimSequence, bool bLogInformation=false) const;
 };
 
 struct FRootMotionReset
