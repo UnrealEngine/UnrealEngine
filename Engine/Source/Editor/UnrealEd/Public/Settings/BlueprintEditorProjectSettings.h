@@ -84,8 +84,16 @@ public:
 	 * Any blueprint deriving from one of these base classes will be allowed to recompile during Play-in-Editor
 	 * (This setting exists both as an editor preference and project setting, and will be allowed if listed in either place) 
 	 */
-	UPROPERTY(EditAnywhere, config, Category=Play, meta=(AllowAbstract))
+	UE_DEPRECATED(5.6, "This is now the default behavior (true). If you have classes that should not compile during PIE add them to BaseClassesToDisallowRecompilingDuringPlayInEditor.")
+	UPROPERTY(config)
 	TArray<TSoftClassPtr<UObject>> BaseClassesToAllowRecompilingDuringPlayInEditor;
+	
+	/** 
+	 * Any blueprint deriving from one of these base classes will be disallowed to recompile during Play-in-Editor
+	 * (This setting exists both as an editor preference and project setting, and will be allowed if listed in either place) 
+	 */
+	UPROPERTY(EditAnywhere, config, Category=Play, meta=(AllowAbstract))
+	TArray<TSoftClassPtr<UObject>> BaseClassesToDisallowRecompilingDuringPlayInEditor;
 
 	/**
 	 * Disallow call-in-editor functions in Editor Utility Blueprint assets from adding buttons to the Details view when an instance of the Blueprint is selected.

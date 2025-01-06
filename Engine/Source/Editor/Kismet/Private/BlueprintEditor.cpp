@@ -841,7 +841,7 @@ bool FBlueprintEditor::InEditingMode() const
 					if (ModifyDuringPIEStatus == ESafeToModifyDuringPIEStatus::Unknown)
 					{
 						// Check for project settings or editor preferences that allow this anyways
-						ModifyDuringPIEStatus = ESafeToModifyDuringPIEStatus::NotSafe;
+						ModifyDuringPIEStatus = ESafeToModifyDuringPIEStatus::Safe;
 
 						auto CheckClassList = [](UClass* TestClass, const TArray<TSoftClassPtr<UObject>>& ClassList)
 						{
@@ -859,12 +859,19 @@ bool FBlueprintEditor::InEditingMode() const
 							return false;
 						};
 
-						if (UClass* TestClass = Blueprint->GeneratedClass)
+						UClass* TestClass = Blueprint->GeneratedClass;
+						if(!TestClass)
 						{
-							if (CheckClassList(TestClass, GetDefault<UBlueprintEditorSettings>()->BaseClassesToAllowRecompilingDuringPlayInEditor) ||
-								CheckClassList(TestClass, GetDefault<UBlueprintEditorProjectSettings>()->BaseClassesToAllowRecompilingDuringPlayInEditor))
+							// fall back to user parent class if there's no generated class,
+							// this could be the case for newly created blueprints
+							TestClass = Blueprint->ParentClass;
+						}
+						if (TestClass)
+						{
+							if (CheckClassList(TestClass, GetDefault<UBlueprintEditorSettings>()->BaseClassesToDisallowRecompilingDuringPlayInEditor) ||
+								CheckClassList(TestClass, GetDefault<UBlueprintEditorProjectSettings>()->BaseClassesToDisallowRecompilingDuringPlayInEditor))
 							{
-								ModifyDuringPIEStatus = ESafeToModifyDuringPIEStatus::Safe;
+								ModifyDuringPIEStatus = ESafeToModifyDuringPIEStatus::NotSafe;
 							}
 						}
 					}
