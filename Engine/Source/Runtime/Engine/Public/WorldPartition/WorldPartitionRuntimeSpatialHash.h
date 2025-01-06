@@ -283,6 +283,8 @@ class ASpatialHashRuntimeGridInfo : public AInfo
 {
 	GENERATED_UCLASS_BODY()
 
+	virtual void Serialize(FArchive& Ar) override;
+
 public:
 	UPROPERTY()
 	FSpatialHashRuntimeGrid	GridSettings;

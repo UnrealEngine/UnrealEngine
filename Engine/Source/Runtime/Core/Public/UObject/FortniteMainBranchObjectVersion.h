@@ -559,6 +559,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added Dynamic Mesh Sculpt Layer serialization
 		DynamicMeshSerializeSculptLayers,
 
+		// Fix reachable garbage object warnings from some legacy ASpatialHashRuntimeGridInfo actors
+		SpatialHashRuntimeGridInfoSpriteFixup,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

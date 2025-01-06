@@ -25,6 +25,7 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
+#include "Components/BillboardComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -36,6 +37,7 @@
 #include "Math/TransformCalculus2D.h"
 #include "Misc/ArchiveMD5.h"
 #include "Misc/HierarchicalLogArchive.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 #include "UObject/UnrealType.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
@@ -1156,6 +1158,22 @@ ASpatialHashRuntimeGridInfo::ASpatialHashRuntimeGridInfo(const FObjectInitialize
 {
 #if WITH_EDITORONLY_DATA
 	bListedInSceneOutliner = false;
+#endif
+}
+
+void ASpatialHashRuntimeGridInfo::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+
+#if WITH_EDITORONLY_DATA
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::SpatialHashRuntimeGridInfoSpriteFixup)
+	{
+		// Fixes ASpatialHashRuntimeGridInfo that were saved prior to the constructor using ObjectInitializer.DoNotCreateDefaultSubobject(TEXT("Sprite"))
+		// Those Components are MarkForGarbage in their UActorComponent::PostInitProperties and so we need to clear the Component pointers
+		FArchiveReplaceObjectRef<UObject>(this, { { GetSpriteComponent(), nullptr } });
+	}
 #endif
 }
 
