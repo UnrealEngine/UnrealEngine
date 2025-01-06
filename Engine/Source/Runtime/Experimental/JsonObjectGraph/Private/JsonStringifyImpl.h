@@ -106,7 +106,6 @@ private:
 	TArray<const UObject*> RootObjects;
 	TSet<const UObject*> ObjectsToExport;
 	TSet<const UObject*> ObjectsExported;
-	FName PackageName;
 
 	TArray<FCustomVersion> Versions;
 };
