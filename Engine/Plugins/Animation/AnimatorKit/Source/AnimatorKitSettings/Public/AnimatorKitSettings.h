@@ -15,7 +15,7 @@ class ANIMATORKITSETTINGS_API UAnimatorKitSettings : public UDeveloperSettings
 public:
 
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Focus", meta=(ConsoleVariable="AnimMode.PendingFocusMode"))
-	bool bEnableFocusMode = false;
+	bool bEnableFocusMode = true;
     
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings,  const UAnimatorKitSettings*);
 	static FOnUpdateSettings OnSettingsChange;
