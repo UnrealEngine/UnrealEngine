@@ -224,13 +224,13 @@ namespace EpicGames.Horde.Compute
 					await using FileStream stream = FileReference.Open(file, FileMode.Open, FileAccess.Read);
 					IoHash hash = await IoHash.ComputeAsync(stream, cancellationToken);
 
-					if (hash == fileEntry.StreamHash)
+					if (hash == fileEntry.Hash)
 					{
 						_logger.LogInformation("Hash of {File} is correct ({Hash})", file, hash);
 					}
-					if (hash != fileEntry.StreamHash)
+					if (hash != fileEntry.Hash)
 					{
-						_logger.LogError("Hash mismatch for {File}; expected {ExpectedHash}, got {ActualHash}", file, fileEntry.StreamHash, hash);
+						_logger.LogError("Hash mismatch for {File}; expected {ExpectedHash}, got {ActualHash}", file, fileEntry.Hash, hash);
 						result = false;
 					}
 				}

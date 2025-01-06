@@ -66,7 +66,7 @@ namespace EpicGames.Horde.Tests.Storage
 				ChunkedData chunkedData = await InteriorChunkedDataNode.CreateTreeAsync(leafChunkedData, new InteriorChunkedDataNodeOptions(4, 4, 4), writer, CancellationToken.None);
 
 				DirectoryNode directory = new DirectoryNode();
-				directory.AddFile("test.foo", FileEntryFlags.None, 0, chunkedData);
+				directory.AddFile("test.foo", FileEntryFlags.None, chunkedData);
 
 				IHashedBlobRef handle = await writer.WriteBlobAsync(directory);
 				await store.AddRefAsync(RefName, handle);
@@ -188,7 +188,7 @@ namespace EpicGames.Horde.Tests.Storage
 				ChunkedData chunkedData = await chunkedWriter.FlushAsync(CancellationToken.None);
 
 				DirectoryNode directoryNode = new DirectoryNode();
-				directoryNode.AddFile("test", FileEntryFlags.None, data.Length, chunkedData);
+				directoryNode.AddFile("test", FileEntryFlags.None, chunkedData);
 				handle = await writer.WriteBlobAsync(directoryNode);
 			}
 
@@ -224,7 +224,7 @@ namespace EpicGames.Horde.Tests.Storage
 			ChunkedDataNodeRef root = await InteriorChunkedDataNode.CreateTreeAsync(leafNodeRefs, interiorOptions, blobWriter, CancellationToken.None);
 
 			List<IBlobRef> list = new List<IBlobRef>();
-			await GetReadOrderAsync(root.Handle, list);
+			await GetReadOrderAsync(root, list);
 
 			int prevIndex = Int32.MaxValue;
 			for (int idx = 0; idx < list.Count; idx++)

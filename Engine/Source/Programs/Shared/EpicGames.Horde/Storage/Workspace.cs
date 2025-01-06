@@ -710,7 +710,7 @@ namespace EpicGames.Horde.Storage
 				{
 					outputFile.IncrementRemaining();
 
-					SourceChunk? sourceChunk = TryGetSourceChunk(leafNodeRef.BlobRef.Hash);
+					SourceChunk? sourceChunk = TryGetSourceChunk(leafNodeRef.Hash);
 					if (sourceChunk != null)
 					{
 						ChunkCopyRequest copyRequest = new ChunkCopyRequest(outputFile, offset, sourceChunk);
@@ -718,7 +718,7 @@ namespace EpicGames.Horde.Storage
 					}
 					else
 					{
-						ChunkReadRequest readRequest = new ChunkReadRequest(outputFile, offset, leafNodeRef.BlobRef);
+						ChunkReadRequest readRequest = new ChunkReadRequest(outputFile, offset, leafNodeRef);
 						await chunkReadRequests.Writer.WriteAsync(readRequest, cancellationToken);
 					}
 
@@ -760,7 +760,7 @@ namespace EpicGames.Horde.Storage
 				OutputFile outputFile = fileUpdate.OutputFile;
 
 				FileState fileState = fileUpdate.ParentDir.FindOrAddFile(outputFile.FileEntry.Name);
-				fileState.Hash = outputFile.FileEntry.StreamHash;
+				fileState.Hash = outputFile.FileEntry.Hash;
 				fileState.Update(outputFile.FileInfo);
 
 				HashInfo hashInfo = AddFileToHashLookup(fileState);
@@ -770,7 +770,7 @@ namespace EpicGames.Horde.Storage
 				{
 					ChunkInfo chunkInfo = new ChunkInfo(hashInfo, offset, chunkRef.Length);
 
-					HashInfo chunkHashInfo = FindOrAddHashInfo(chunkRef.BlobRef.Hash, chunkRef.Length);
+					HashInfo chunkHashInfo = FindOrAddHashInfo(chunkRef.Hash, chunkRef.Length);
 					chunkHashInfo.AddChunk(chunkInfo);
 
 					offset += chunkRef.Length;
@@ -808,7 +808,7 @@ namespace EpicGames.Horde.Storage
 				FileState fileState = dirState.Files[fileIdx];
 				if ((fileState.LayerFlags & flag) != 0)
 				{
-					if (dirNode == null || !dirNode.TryGetFileEntry(fileState.Name, out FileEntry? entry) || entry.StreamHash != fileState.Hash)
+					if (dirNode == null || !dirNode.TryGetFileEntry(fileState.Name, out FileEntry? entry) || entry.Hash != fileState.Hash)
 					{
 						fileState.LayerFlags &= ~flag;
 
@@ -861,7 +861,7 @@ namespace EpicGames.Horde.Storage
 			FileState? fileState;
 			if (dirState.TryGetFile(fileEntry.Name, out fileState))
 			{
-				if (fileState.Hash == fileEntry.StreamHash)
+				if (fileState.Hash == fileEntry.Hash)
 				{
 					fileState.LayerFlags |= flag;
 				}
@@ -874,7 +874,7 @@ namespace EpicGames.Horde.Storage
 			{
 				FileInfo fileInfo = FileReference.Combine(dirRef, fileEntry.Name.ToString()).ToFileInfo();
 
-				fileState = TryMoveCachedData(fileEntry.StreamHash, dirState, fileEntry.Name);
+				fileState = TryMoveCachedData(fileEntry.Hash, dirState, fileEntry.Name);
 				if (fileState == null)
 				{
 					OutputFile outputFile = new OutputFile(path, fileInfo, fileEntry);

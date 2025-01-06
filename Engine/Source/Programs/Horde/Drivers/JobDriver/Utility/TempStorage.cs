@@ -667,7 +667,7 @@ namespace JobDriver.Utility
 			using ChunkedDataWriter fileNodeWriter = new ChunkedDataWriter(writer, new ChunkingOptions());
 			ChunkedData fileNodeData = await fileNodeWriter.CreateAsync(localFileListLocation.ToFileInfo(), cancellationToken);
 
-			return new FileEntry(localFileListLocation.GetFileName(), FileEntryFlags.None, fileNodeWriter.Length, fileNodeData);
+			return new FileEntry(localFileListLocation.GetFileName(), FileEntryFlags.None, fileNodeData);
 		}
 
 		/// <summary>

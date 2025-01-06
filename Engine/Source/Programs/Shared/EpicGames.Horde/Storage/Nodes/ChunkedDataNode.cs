@@ -4,7 +4,9 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.IO.Pipelines;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -28,6 +30,20 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="options">Options for controling serialization</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public abstract Task CopyToStreamAsync(Stream outputStream, BlobSerializerOptions? options = null, CancellationToken cancellationToken = default);
+	}
+
+	/// <summary>
+	/// Extension methods for chunked data node types
+	/// </summary>
+	public static class ChunkedDataNodeExtensions
+	{
+		/// <summary>
+		/// Copy the contents of the node to the output stream without creating the intermediate FileNodes
+		/// </summary>
+		/// <param name="handle">Handle to the data to read</param>
+		/// <param name="length">Length of the stream</param>
+		public static Stream OpenAsStream(this IBlobRef<ChunkedDataNode> handle, long? length = null)
+			=> new ChunkedDataStream(handle, length);
 
 		/// <summary>
 		/// Copy the contents of the node to the output stream without creating the intermediate FileNodes
@@ -35,7 +51,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="handle">Handle to the data to read</param>
 		/// <param name="outputStream">The output stream to receive the data</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static async Task CopyToStreamAsync(IBlobRef handle, Stream outputStream, CancellationToken cancellationToken)
+		public static async Task CopyToStreamAsync(this IBlobRef<ChunkedDataNode> handle, Stream outputStream, CancellationToken cancellationToken = default)
 		{
 			using BlobData blobData = await handle.ReadBlobDataAsync(cancellationToken);
 			if (blobData.Type.Guid == LeafChunkedDataNode.BlobTypeGuid)
@@ -59,7 +75,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="file">File to write with the contents of this node</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		public static async Task CopyToFileAsync(IBlobRef handle, FileInfo file, CancellationToken cancellationToken)
+		public static async Task CopyToFileAsync(this IBlobRef<ChunkedDataNode> handle, FileInfo file, CancellationToken cancellationToken)
 		{
 			if (file.Exists && (file.Attributes & FileAttributes.ReadOnly) != 0)
 			{
@@ -72,18 +88,14 @@ namespace EpicGames.Horde.Storage.Nodes
 		}
 
 		/// <summary>
-		/// Serialize this node and its children into a byte array
+		/// Copy the contents of the node to the output stream without creating the intermediate FileNodes
 		/// </summary>
-		/// <param name="options">Options to control serialization</param>
-		/// <param name="cancellationToken"></param>
-		/// <returns>Array of data stored by the tree</returns>
-		public async Task<byte[]> ToByteArrayAsync(BlobSerializerOptions? options = null, CancellationToken cancellationToken = default)
+		/// <param name="handle">Handle to the data to read</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static async Task<byte[]> ReadAllBytesAsync(this IBlobRef<ChunkedDataNode> handle, CancellationToken cancellationToken = default)
 		{
-			using (MemoryStream stream = new MemoryStream())
-			{
-				await CopyToStreamAsync(stream, options, cancellationToken);
-				return stream.ToArray();
-			}
+			using Stream stream = OpenAsStream(handle);
+			return await stream.ReadAllBytesAsync(cancellationToken);
 		}
 	}
 
@@ -151,9 +163,18 @@ namespace EpicGames.Horde.Storage.Nodes
 	/// <param name="Type">Type of the referenced node</param>
 	/// <param name="Length">Length of the data stream within this node</param>
 	/// <param name="RollingHash">Rolling hash for this chunk. Only serialized for leaf node references.</param>
-	/// <param name="Handle">Handle to the target node</param>
-	public record class ChunkedDataNodeRef(ChunkedDataNodeType Type, long Length, uint RollingHash, IHashedBlobRef<ChunkedDataNode> Handle)
+	/// <param name="Inner">Handle to the target node</param>
+	public record class ChunkedDataNodeRef(ChunkedDataNodeType Type, long Length, uint RollingHash, IHashedBlobRef<ChunkedDataNode> Inner) : IHashedBlobRef<ChunkedDataNode>
 	{
+		/// <inheritdoc/>
+		public IoHash Hash => Inner.Hash;
+
+		/// <inheritdoc/>
+		public BlobSerializerOptions? SerializerOptions => Inner.SerializerOptions;
+
+		/// <inheritdoc/>
+		public IBlobRef Innermost => Inner.Innermost;
+
 		/// <summary>
 		/// Leaf node constructor
 		/// </summary>
@@ -179,7 +200,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			{
 				throw new InvalidOperationException("Node is not an interior node");
 			}
-			return HashedBlobRef.Create<InteriorChunkedDataNode>(Handle.Hash, Handle, Handle.SerializerOptions);
+			return HashedBlobRef.Create<InteriorChunkedDataNode>(Inner.Hash, Inner, Inner.SerializerOptions);
 		}
 
 		/// <summary>
@@ -191,7 +212,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			{
 				throw new InvalidOperationException("Node is not a leaf node");
 			}
-			return HashedBlobRef.Create<LeafChunkedDataNode>(Handle.Hash, Handle, Handle.SerializerOptions);
+			return HashedBlobRef.Create<LeafChunkedDataNode>(Inner.Hash, Inner, Inner.SerializerOptions);
 		}
 
 		/// <summary>
@@ -201,11 +222,11 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			if (Type == ChunkedDataNodeType.Leaf)
 			{
-				return await Handle.ReadBlobAsync<LeafChunkedDataNode>(options, cancellationToken);
+				return await Inner.ReadBlobAsync<LeafChunkedDataNode>(options, cancellationToken);
 			}
 			else if (Type == ChunkedDataNodeType.Interior)
 			{
-				return await Handle.ReadBlobAsync<InteriorChunkedDataNode>(options, cancellationToken);
+				return await Inner.ReadBlobAsync<InteriorChunkedDataNode>(options, cancellationToken);
 			}
 			else
 			{
@@ -230,7 +251,7 @@ namespace EpicGames.Horde.Storage.Nodes
 					if (dataRef.Length < 0)
 					{
 						// Backwards compatibility hack for v2 format
-						using BlobData data = await dataRef.Handle.ReadBlobDataAsync(cancellationToken);
+						using BlobData data = await dataRef.ReadBlobDataAsync(cancellationToken);
 						length = data.Data.Length;
 					}
 
@@ -238,7 +259,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				}
 				else
 				{
-					using BlobData data = await dataRef.Handle.ReadBlobDataAsync(cancellationToken);
+					using BlobData data = await dataRef.ReadBlobDataAsync(cancellationToken);
 					if (data.Type.Guid == LeafChunkedDataNodeConverter.BlobType.Guid)
 					{
 						yield return new LeafChunkedDataNodeRef(dataRef.Length, dataRef.GetLeafHandle());
@@ -254,14 +275,48 @@ namespace EpicGames.Horde.Storage.Nodes
 				}
 			}
 		}
+
+		/// <inheritdoc/>
+		public ValueTask FlushAsync(CancellationToken cancellationToken = default)
+			=> Inner.FlushAsync(cancellationToken);
+
+		/// <inheritdoc/>
+		public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default)
+			=> Inner.ReadBlobDataAsync(cancellationToken);
+
+		/// <inheritdoc/>
+		public bool TryGetLocator([NotNullWhen(true)] out BlobLocator locator)
+			=> Inner.TryGetLocator(out locator);
 	}
 
 	/// <summary>
 	/// Reference to a <see cref="LeafChunkedDataNode"/>
 	/// </summary>
 	/// <param name="Length">Length of the leaf data</param>
-	/// <param name="BlobRef">Reference to the blob</param>
-	public record class LeafChunkedDataNodeRef(long Length, IHashedBlobRef<LeafChunkedDataNode> BlobRef);
+	/// <param name="Inner">Reference to the blob</param>
+	public record class LeafChunkedDataNodeRef(long Length, IHashedBlobRef<LeafChunkedDataNode> Inner) : IHashedBlobRef<LeafChunkedDataNode>
+	{
+		/// <inheritdoc/>
+		public BlobSerializerOptions? SerializerOptions => Inner.SerializerOptions;
+
+		/// <inheritdoc/>
+		public IBlobRef Innermost => Inner.Innermost;
+
+		/// <inheritdoc/>
+		public IoHash Hash => Inner.Hash;
+
+		/// <inheritdoc/>
+		public ValueTask FlushAsync(CancellationToken cancellationToken = default)
+			=> Inner.FlushAsync(cancellationToken);
+
+		/// <inheritdoc/>
+		public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default)
+			=> Inner.ReadBlobDataAsync(cancellationToken);
+
+		/// <inheritdoc/>
+		public bool TryGetLocator([NotNullWhen(true)] out BlobLocator locator)
+			=> Inner.TryGetLocator(out locator);
+	}
 
 	/// <summary>
 	/// Stores the flat list of chunks produced from chunking a single data stream
@@ -575,7 +630,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				return source;
 			}
 
-			InteriorChunkedDataNode sourceNode = await source.Handle.ReadBlobAsync<InteriorChunkedDataNode>(cancellationToken: cancellationToken);
+			InteriorChunkedDataNode sourceNode = await source.ReadBlobAsync<InteriorChunkedDataNode>(cancellationToken: cancellationToken);
 
 			List<ChunkedDataNodeRef> children = new List<ChunkedDataNodeRef>(sourceNode.Children);
 			for (int idx = children.Count - 1; idx >= 0; idx--)
@@ -604,7 +659,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				index = Math.Min(index + options.MinChildCount, nodeRefs.Count);
 				for (; index < maxIndex; index++)
 				{
-					nodeRefs[index].Handle.Hash.CopyTo(buffer);
+					nodeRefs[index].Hash.CopyTo(buffer);
 
 					uint value = BinaryPrimitives.ReadUInt32LittleEndian(buffer);
 					if (value < options.SliceThreshold)
@@ -661,7 +716,7 @@ namespace EpicGames.Horde.Storage.Nodes
 					_ = nodeReader.ReadUInt32(); // Rolling hash
 				}
 
-				await ChunkedDataNode.CopyToStreamAsync(handle, outputStream, cancellationToken);
+				await handle.CopyToStreamAsync(outputStream, cancellationToken);
 			}
 		}
 	}
@@ -726,7 +781,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			foreach (ChunkedDataNodeRef child in value.Children)
 			{
-				writer.WriteBlobRef(child.Handle);
+				writer.WriteBlobRef(child);
 				writer.WriteUnsignedVarInt((int)child.Type);
 
 				if (_writeVersion >= HordeApiVersion.AddLengthsToInteriorNodes)
@@ -761,5 +816,88 @@ namespace EpicGames.Horde.Storage.Nodes
 			}
 			return new BlobType(InteriorChunkedDataNode.BlobTypeGuid, blobVersion);
 		}
+	}
+
+	/// <summary>
+	/// Stream which returns the content of a chunked data stream
+	/// </summary>
+	class ChunkedDataStream : Stream
+	{
+		/// <inheritdoc/>
+		public override bool CanRead => _readStream.CanRead;
+
+		/// <inheritdoc/>
+		public override bool CanSeek => _readStream.CanSeek;
+
+		/// <inheritdoc/>
+		public override bool CanWrite => _readStream.CanWrite;
+
+		/// <inheritdoc/>
+		public override long Length => _length ?? throw new NotSupportedException();
+
+		/// <inheritdoc/>
+		public override long Position { get => _readStream.Position; set => throw new NotImplementedException(); }
+
+		readonly Pipe _pipe;
+		readonly Stream _readStream;
+		readonly BackgroundTask _writeTask;
+		readonly long? _length;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="chunkedDataNodeRef">Reference to the chunked data node</param>
+		public ChunkedDataStream(ChunkedDataNodeRef chunkedDataNodeRef)
+			: this(chunkedDataNodeRef, chunkedDataNodeRef.Length)
+		{ }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="entry">The file entry to copy from</param>
+		/// <param name="length">Length of the stream. May be null.</param>
+		public ChunkedDataStream(IBlobRef<ChunkedDataNode> entry, long? length)
+		{
+			_pipe = new Pipe();
+			_readStream = _pipe.Reader.AsStream();
+			_writeTask = BackgroundTask.StartNew(ctx => WriteDataAsync(entry, _pipe.Writer, ctx));
+			_length = length;
+		}
+
+		/// <inheritdoc/>
+		public override async ValueTask DisposeAsync()
+		{
+			await base.DisposeAsync();
+
+			await _writeTask.DisposeAsync();
+
+			_readStream.Dispose();
+		}
+
+		static async Task WriteDataAsync(IBlobRef<ChunkedDataNode> entry, PipeWriter pipeWriter, CancellationToken cancellationToken)
+		{
+			using Stream stream = pipeWriter.AsStream();
+			await entry.CopyToStreamAsync(stream, cancellationToken);
+		}
+
+		/// <inheritdoc/>
+		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _readStream.ReadAsync(buffer, cancellationToken);
+
+		/// <inheritdoc/>
+		public override void Flush()
+		{
+		}
+
+		/// <inheritdoc/>
+		public override int Read(byte[] buffer, int offset, int count) => _readStream.Read(buffer, offset, count);
+
+		/// <inheritdoc/>
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+		/// <inheritdoc/>
+		public override void SetLength(long value) => throw new NotSupportedException();
+
+		/// <inheritdoc/>
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 	}
 }

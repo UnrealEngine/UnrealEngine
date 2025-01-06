@@ -319,11 +319,11 @@ namespace EpicGames.Horde.Storage.Nodes
 			{
 				if (options.VerboseOutput)
 				{
-					logger.LogInformation("Queuing {Path},{Offset} ({Locator})", outputFile.Path, offset, leafNodeRef.BlobRef.GetLocator());
+					logger.LogInformation("Queuing {Path},{Offset} ({Locator})", outputFile.Path, offset, leafNodeRef.GetLocator());
 				}
 
 				outputFile.IncrementRemaining();
-				ChunkReadRequest request = new ChunkReadRequest(outputFile, offset, leafNodeRef.BlobRef);
+				ChunkReadRequest request = new ChunkReadRequest(outputFile, offset, leafNodeRef);
 				offset += leafNodeRef.Length;
 
 				if (bufferedRequest != null)

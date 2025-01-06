@@ -209,7 +209,7 @@ namespace EpicGames.Horde.Tests.Compute
 						ChunkedData chunkedData = await writer.CreateAsync(data, cancellationToken);
 
 						DirectoryNode directory = new DirectoryNode();
-						directory.AddFile("hello.txt", FileEntryFlags.None, data.Length, chunkedData);
+						directory.AddFile("hello.txt", FileEntryFlags.None, chunkedData);
 
 						IHashedBlobRef<DirectoryNode> directoryRef = await blobWriter.WriteBlobAsync(directory, cancellationToken: cancellationToken);
 

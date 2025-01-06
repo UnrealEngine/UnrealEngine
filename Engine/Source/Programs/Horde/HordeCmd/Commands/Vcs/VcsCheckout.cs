@@ -100,7 +100,7 @@ namespace Horde.Commands.Vcs
 						FileReference.Delete(filePath);
 					}
 				}
-				else if (fileState == null || fileState.Hash != fileEntry.StreamHash)
+				else if (fileState == null || fileState.Hash != fileEntry.Hash)
 				{
 					newState.Files[name] = await CheckoutFileAsync(fileEntry, filePath.ToFileInfo(), logger);
 				}
@@ -116,10 +116,10 @@ namespace Horde.Commands.Vcs
 
 		static async Task<FileState> CheckoutFileAsync(FileEntry fileRef, FileInfo fileInfo, ILogger logger)
 		{
-			logger.LogInformation("Updating {File} to {Hash}", fileInfo, fileRef.StreamHash);
-			await ChunkedDataNode.CopyToFileAsync(fileRef.Target.Handle, fileInfo, CancellationToken.None);
+			logger.LogInformation("Updating {File} to {Hash}", fileInfo, fileRef.Hash);
+			await fileRef.CopyToFileAsync(fileInfo, CancellationToken.None);
 			fileInfo.Refresh();
-			return new FileState(fileInfo, fileRef.StreamHash);
+			return new FileState(fileInfo, fileRef.Hash);
 		}
 	}
 }

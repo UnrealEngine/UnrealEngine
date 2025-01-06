@@ -109,12 +109,11 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// </summary>
 		/// <param name="name">Name of the new directory</param>
 		/// <param name="flags">Flags for the new file</param>
-		/// <param name="length">Length of the file</param>
 		/// <param name="data">Chunked data for the file</param>
 		/// <returns>The new directory object</returns>
-		public FileEntry AddFile(string name, FileEntryFlags flags, long length, ChunkedData data)
+		public FileEntry AddFile(string name, FileEntryFlags flags, ChunkedData data)
 		{
-			FileEntry entry = new FileEntry(name, flags, length, data);
+			FileEntry entry = new FileEntry(name, flags, data);
 			AddFile(entry);
 			return entry;
 		}
@@ -420,7 +419,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			writer.WriteUnsignedVarInt(value.Files.Count);
 			foreach (FileEntry fileEntry in value.Files)
 			{
-				writer.WriteBlobRef(fileEntry.Target.Handle);
+				writer.WriteBlobRef(fileEntry.Target);
 				writer.WriteUnsignedVarInt((int)fileEntry.Target.Type);
 
 				if (_writeVersion >= HordeApiVersion.AddRollingHashesForLeafNodes && fileEntry.Target.Type == ChunkedDataNodeType.Leaf)
@@ -441,7 +440,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				writer.WriteString(fileEntry.Name);
 				writer.WriteUnsignedVarInt((ulong)flags);
 				writer.WriteUnsignedVarInt((ulong)fileEntry.Length);
-				writer.WriteIoHash(fileEntry.StreamHash);
+				writer.WriteIoHash(fileEntry.Hash);
 
 				if ((flags & FileEntryFlags.HasModTime) != 0)
 				{

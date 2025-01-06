@@ -318,9 +318,9 @@ namespace EpicGames.Horde.Storage
 					{
 						computedHash = await IoHash.ComputeAsync(stream, cancellationToken);
 					}
-					if (computedHash != outputFile.FileEntry.StreamHash)
+					if (computedHash != outputFile.FileEntry.Hash)
 					{
-						throw new InvalidDataException($"File {outputFile.Path} does not have correct hash after extract; expected {outputFile.FileEntry.StreamHash}, got {computedHash}.");
+						throw new InvalidDataException($"File {outputFile.Path} does not have correct hash after extract; expected {outputFile.FileEntry.Hash}, got {computedHash}.");
 					}
 					_logger.LogDebug("Verified hash of {Path}: {Hash}", outputFile.Path, computedHash);
 				}

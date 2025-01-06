@@ -2,7 +2,6 @@
 
 using System;
 using System.IO;
-using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -75,7 +74,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <summary>
 		/// Hash of the file as a contiguous stream. This differs from individual node hashes which hash the Merkle tree of chunks forming it.
 		/// </summary>
-		public IoHash StreamHash { get; }
+		public IoHash Hash { get; }
 
 		/// <summary>
 		/// Reference to the chunked data for the file
@@ -95,15 +94,15 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public FileEntry(string name, FileEntryFlags flags, long length, ChunkedData chunkedData, DateTime modTime = default, ReadOnlyMemory<byte> customData = default)
-			: this(name, flags, length, chunkedData.StreamHash, chunkedData.Root, modTime, customData)
+		public FileEntry(string name, FileEntryFlags flags, ChunkedData chunkedData, DateTime modTime = default, ReadOnlyMemory<byte> customData = default)
+			: this(name, flags, chunkedData.Root.Length, chunkedData.StreamHash, chunkedData.Root, modTime, customData)
 		{
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public FileEntry(string name, FileEntryFlags flags, long length, IoHash streamHash, ChunkedDataNodeRef target, DateTime modTime = default, ReadOnlyMemory<byte> customData = default)
+		public FileEntry(string name, FileEntryFlags flags, long length, IoHash hash, ChunkedDataNodeRef target, DateTime modTime = default, ReadOnlyMemory<byte> customData = default)
 		{
 			flags &= ~(FileEntryFlags.HasModTime | FileEntryFlags.HasCustomData);
 			if (modTime != default)
@@ -118,7 +117,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			Name = name;
 			Flags = flags;
 			Length = length;
-			StreamHash = streamHash;
+			Hash = hash;
 			Target = target;
 			ModTime = modTime;
 			CustomData = customData;
@@ -128,17 +127,23 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// Creates a stream that returns the contents of this file
 		/// </summary>
 		/// <returns>The content stream</returns>
-		public Stream OpenAsStream() => new FileEntryContentStream(this);
+		public Stream OpenAsStream()
+			=> Target.OpenAsStream();
 
 		/// <summary>
 		/// Copies the contents of this node and its children to the given output stream
 		/// </summary>
 		/// <param name="outputStream">The output stream to receive the data</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public async Task CopyToStreamAsync(Stream outputStream, CancellationToken cancellationToken)
-		{
-			await ChunkedDataNode.CopyToStreamAsync(Target.Handle, outputStream, cancellationToken);
-		}
+		public Task CopyToStreamAsync(Stream outputStream, CancellationToken cancellationToken = default)
+			=> Target.CopyToStreamAsync(outputStream, cancellationToken);
+
+		/// <summary>
+		/// Reads this entire file as a byte array
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public Task<byte[]> ReadAllBytesAsync(CancellationToken cancellationToken = default)
+			=> Target.ReadAllBytesAsync(cancellationToken);
 
 		/// <summary>
 		/// Extracts the contents of this node to a file
@@ -150,7 +155,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			try
 			{
-				await ChunkedDataNode.CopyToFileAsync(Target.Handle, file, cancellationToken);
+				await Target.CopyToFileAsync(file, cancellationToken);
 				SetPermissions(file, Flags);
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
@@ -246,79 +251,5 @@ namespace EpicGames.Horde.Storage.Nodes
 
 		/// <inheritdoc/>
 		public override string ToString() => Name.ToString();
-	}
-
-	/// <summary>
-	/// Stream which returns the content of a file
-	/// </summary>
-	class FileEntryContentStream : Stream
-	{
-		/// <inheritdoc/>
-		public override bool CanRead => _readStream.CanRead;
-
-		/// <inheritdoc/>
-		public override bool CanSeek => _readStream.CanSeek;
-
-		/// <inheritdoc/>
-		public override bool CanWrite => _readStream.CanWrite;
-
-		/// <inheritdoc/>
-		public override long Length { get; }
-
-		/// <inheritdoc/>
-		public override long Position { get => _readStream.Position; set => throw new NotImplementedException(); }
-
-		readonly Pipe _pipe;
-		readonly Stream _readStream;
-		readonly BackgroundTask _writeTask;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="entry">The file entry to copy from</param>
-		public FileEntryContentStream(FileEntry entry)
-		{
-			_pipe = new Pipe();
-			_readStream = _pipe.Reader.AsStream();
-			_writeTask = BackgroundTask.StartNew(ctx => WriteDataAsync(entry, _pipe.Writer, ctx));
-
-			Length = entry.Length;
-		}
-
-		/// <inheritdoc/>
-		public override async ValueTask DisposeAsync()
-		{
-			await base.DisposeAsync();
-
-			await _writeTask.DisposeAsync();
-
-			_readStream.Dispose();
-		}
-
-		static async Task WriteDataAsync(FileEntry entry, PipeWriter pipeWriter, CancellationToken cancellationToken)
-		{
-			using Stream stream = pipeWriter.AsStream();
-			await entry.CopyToStreamAsync(stream, cancellationToken);
-		}
-
-		/// <inheritdoc/>
-		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _readStream.ReadAsync(buffer, cancellationToken);
-
-		/// <inheritdoc/>
-		public override void Flush()
-		{
-		}
-
-		/// <inheritdoc/>
-		public override int Read(byte[] buffer, int offset, int count) => _readStream.Read(buffer, offset, count);
-
-		/// <inheritdoc/>
-		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-		/// <inheritdoc/>
-		public override void SetLength(long value) => throw new NotSupportedException();
-
-		/// <inheritdoc/>
-		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 	}
 }

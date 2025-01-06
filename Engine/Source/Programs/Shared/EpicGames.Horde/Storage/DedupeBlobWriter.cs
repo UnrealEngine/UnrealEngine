@@ -247,12 +247,12 @@ namespace EpicGames.Horde.Storage
 			if (dataNodeRef.Type == ChunkedDataNodeType.Leaf)
 			{
 				BlobType blobType = LeafChunkedDataNodeConverter.BlobType;
-				dedupeWriter.AddToCache(blobType, dataNodeRef.Handle);
+				dedupeWriter.AddToCache(blobType, dataNodeRef);
 			}
 			else if (dataNodeRef.Type == ChunkedDataNodeType.Interior)
 			{
-				using BlobData blobData = await dataNodeRef.Handle.ReadBlobDataAsync(cancellationToken);
-				dedupeWriter.AddToCache(blobData.Type, dataNodeRef.Handle);
+				using BlobData blobData = await dataNodeRef.ReadBlobDataAsync(cancellationToken);
+				dedupeWriter.AddToCache(blobData.Type, dataNodeRef);
 
 				InteriorChunkedDataNode interiorNode = BlobSerializer.Deserialize<InteriorChunkedDataNode>(blobData);
 				foreach (ChunkedDataNodeRef childNodeRef in interiorNode.Children)

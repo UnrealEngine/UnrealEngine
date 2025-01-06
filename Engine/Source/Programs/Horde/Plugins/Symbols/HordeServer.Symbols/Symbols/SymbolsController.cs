@@ -63,7 +63,7 @@ namespace HordeServer.Tools
 			Response.StatusCode = (int)HttpStatusCode.OK;
 
 			await Response.StartAsync(cancellationToken);
-			await ChunkedDataNode.CopyToStreamAsync(blobRef, Response.Body, cancellationToken);
+			await blobRef.CopyToStreamAsync(Response.Body, cancellationToken);
 			await Response.CompleteAsync();
 
 			return NoContent();

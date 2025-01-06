@@ -400,7 +400,7 @@ namespace EpicGames.Horde.Tests.Storage
 				ChunkedData chunkedData = await fileWriter.CreateAsync(data, CancellationToken.None);
 
 				root = new DirectoryNode(DirectoryFlags.None);
-				root.AddFile("test", FileEntryFlags.None, fileWriter.Length, chunkedData);
+				root.AddFile("test", FileEntryFlags.None, chunkedData);
 
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
 				await store.AddRefAsync(new RefName("test"), rootRef);
@@ -417,7 +417,7 @@ namespace EpicGames.Horde.Tests.Storage
 				FileEntry file = root.GetFileEntry("test");
 
 				Dictionary<BlobLocator, long> locatorToSize = new Dictionary<BlobLocator, long>();
-				await GetUniqueBlobsAsync(file.Target.Handle, locatorToSize);
+				await GetUniqueBlobsAsync(file.Target, locatorToSize);
 
 				long uniqueSize = locatorToSize.Sum(x => x.Value);
 				Assert.IsTrue(uniqueSize < data.Length / 3); // random fraction meaning "lots of dedupe happened"

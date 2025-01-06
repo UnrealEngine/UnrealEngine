@@ -271,7 +271,7 @@ namespace HordeServer.Artifacts
 			}
 			else
 			{
-				InteriorChunkedDataNode interiorNode = await nodeRef.Handle.ReadBlobAsync<InteriorChunkedDataNode>(cancellationToken: cancellationToken);
+				InteriorChunkedDataNode interiorNode = await nodeRef.ReadBlobAsync<InteriorChunkedDataNode>(cancellationToken: cancellationToken);
 				foreach (ChunkedDataNodeRef childRef in interiorNode.Children)
 				{
 					await FindBlocksAsync(offset, childRef, blocks, cancellationToken);

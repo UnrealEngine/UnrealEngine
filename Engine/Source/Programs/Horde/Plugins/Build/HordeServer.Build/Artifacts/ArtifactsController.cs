@@ -390,7 +390,7 @@ namespace HordeServer.Artifacts
 			foreach (FileEntry fileEntry in directoryNode.Files)
 			{
 				response.Files ??= new List<GetArtifactFileEntryResponse>();
-				response.Files.Add(new GetArtifactFileEntryResponse(fileEntry.Name.ToString(), fileEntry.Length, fileEntry.StreamHash));
+				response.Files.Add(new GetArtifactFileEntryResponse(fileEntry.Name.ToString(), fileEntry.Length, fileEntry.Hash));
 			}
 		}
 
@@ -422,7 +422,7 @@ namespace HordeServer.Artifacts
 				if (filePath.Contains(search, StringComparison.OrdinalIgnoreCase))
 				{
 					response.Files ??= new List<GetArtifactFileEntryResponse>();
-					response.Files.Add(new GetArtifactFileEntryResponse(fileEntry.Name.ToString(), fileEntry.Length, fileEntry.StreamHash));
+					response.Files.Add(new GetArtifactFileEntryResponse(fileEntry.Name.ToString(), fileEntry.Length, fileEntry.Hash));
 				}
 			}
 		}

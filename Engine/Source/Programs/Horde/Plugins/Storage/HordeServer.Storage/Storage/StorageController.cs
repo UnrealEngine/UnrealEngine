@@ -562,7 +562,7 @@ namespace HordeServer.Storage
 				List<object> files = new List<object>();
 				foreach ((string name, FileEntry entry) in directoryNode.NameToFile)
 				{
-					files.Add(new { name = name.ToString(), length = entry.Length, flags = entry.Flags, hash = entry.StreamHash, target = GetNodeHandleLink(namespaceId, entry.Target.Handle) });
+					files.Add(new { name = name.ToString(), length = entry.Length, flags = entry.Flags, hash = entry.Hash, target = GetNodeHandleLink(namespaceId, entry.Target) });
 				}
 
 				content = new { directoryNode.Length, directories, files };
@@ -574,7 +574,7 @@ namespace HordeServer.Storage
 				List<object> children = new List<object>();
 				foreach (ChunkedDataNodeRef nodeRef in interiorNode.Children)
 				{
-					children.Add(new { nodeRef.Type, nodeRef.Length, hash = nodeRef.Handle.Hash, link = GetNodeLink(namespaceId, nodeRef.Handle) });
+					children.Add(new { nodeRef.Type, nodeRef.Length, hash = nodeRef.Hash, link = GetNodeLink(namespaceId, nodeRef) });
 				}
 
 				content = new { children };

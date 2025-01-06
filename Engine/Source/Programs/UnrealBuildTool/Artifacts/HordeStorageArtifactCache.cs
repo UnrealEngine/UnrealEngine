@@ -81,7 +81,7 @@ namespace UnrealBuildTool.Artifacts
 				using FileStream stream = new(outputName, FileMode.Open, FileAccess.Read, FileShare.Read);
 				LeafChunkedData leafChunkedData = await fileWriter.CreateAsync(stream, leafOptions.TargetSize, cancellationToken);
 				ChunkedData chunkedData = await InteriorChunkedDataNode.CreateTreeAsync(leafChunkedData, interiorOptions, writer, cancellationToken);
-				OutputRefs[index++] = chunkedData.Root.Handle;
+				OutputRefs[index++] = chunkedData.Root;
 			}
 		}
 	}
@@ -318,7 +318,7 @@ namespace UnrealBuildTool.Artifacts
 							{
 								string outputName = hordeArtifactAction.ArtifactAction.Outputs[refIndex++].GetFullPath(artifactAction.DirectoryMapping);
 								using FileStream stream = new(outputName, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-								await ChunkedDataNode.CopyToStreamAsync(artifactRef, stream, cancellationToken);
+								await artifactRef.CopyToStreamAsync(stream, cancellationToken);
 							}
 							catch (Exception)
 							{

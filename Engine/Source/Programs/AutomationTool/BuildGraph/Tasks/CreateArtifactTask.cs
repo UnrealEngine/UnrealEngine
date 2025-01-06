@@ -284,7 +284,7 @@ namespace AutomationTool.Tasks
 					string fileName = file.GetFileName().ToUpperInvariant();
 					string alias = $"sym:{fileName}/{hash}/{fileName}";
 					Logger.LogInformation("Adding symbol alias: {Alias}", alias);
-					aliases.Add((fileEntry.Target.Handle, alias));
+					aliases.Add((fileEntry.Target, alias));
 				}
 			}
 		}

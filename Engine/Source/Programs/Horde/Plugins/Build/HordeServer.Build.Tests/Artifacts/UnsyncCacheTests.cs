@@ -34,7 +34,7 @@ namespace HordeServer.Tests.Artifacts
 				ChunkedData data = await chunkedWriter.FlushAsync();
 
 				DirectoryNode directory = new DirectoryNode();
-				directory.AddFile("hello.txt", FileEntryFlags.None, source.Length, data);
+				directory.AddFile("hello.txt", FileEntryFlags.None, data);
 
 				directoryRef = await writer.WriteBlobAsync(directory);
 			}
