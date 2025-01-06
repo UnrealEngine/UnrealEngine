@@ -613,7 +613,7 @@ void SSourceControlReview::OnGetChangelistDetails(const FSourceControlOperationR
 		SetFileSourceControlAction(ChangelistFileData, ChangelistRecord[RecordActionMapKey]);
 
 		const int32 PreviousAssetRevision = bIsShelved && (ChangelistFileData->FileSourceControlAction == ESourceControlAction::Delete || ChangelistFileData->FileSourceControlAction == ESourceControlAction::Edit) ? AssetRevision : AssetRevision - 1;
-		const FString PreviousAssetRevisionStr = FString::FromInt(PreviousAssetRevision);
+		ChangelistFileData->PreviousFileRevisionNum = FString::FromInt(PreviousAssetRevision);
 		
 		TWeakPtr<SSourceControlReview> WeakReviewWidget = SharedThis(this);
 		const auto GetFileCommandResponse = [WeakReviewWidget, ChangelistFileData](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, FString* OutFilePath)
@@ -625,24 +625,39 @@ void SSourceControlReview::OnGetChangelistDetails(const FSourceControlOperationR
 				WeakReviewWidget.Pin()->OnGetFileFromSourceControl(ChangelistFileData);
 			}
 		};
+		ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
 		// retrieve files directly from source control into a temp location
 		if (ChangelistFileData->FileSourceControlAction != ESourceControlAction::Delete)
 		{
 			NumItemsToLoad++;
 			
-			TSharedRef<FGetFile> GetFileToReviewCommand = ISourceControlOperation::Create<FGetFile>(Changelist, ChangelistRecord[RecordRevisionMapKey], ChangelistRecord[RecordFileMapKey], bIsShelved);
+			TSharedRef<FGetFile> GetFileToReviewCommand = ISourceControlOperation::Create<FGetFile>(Changelist, ChangelistFileData->ReviewFileRevisionNum, ChangelistRecord[RecordFileMapKey], bIsShelved);
 
-			ISourceControlModule::Get().GetProvider().Execute(GetFileToReviewCommand, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(GetFileCommandResponse, &ChangelistFileData->ReviewFileTempPath));
+			SourceControlProvider.Execute(GetFileToReviewCommand, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(GetFileCommandResponse, &ChangelistFileData->ReviewFileTempPath));
 		}
 		
 		if (ChangelistFileData->FileSourceControlAction != ESourceControlAction::Add && ChangelistFileData->FileSourceControlAction != ESourceControlAction::Branch)
 		{
 			NumItemsToLoad++;
 
-			TSharedRef<FGetFile> GetPreviousFileCommand = ISourceControlOperation::Create<FGetFile>(Changelist, PreviousAssetRevisionStr, ChangelistRecord[RecordFileMapKey], false);
+			// Request the following additional info about the previous revision:
+			// - Date/Time of submission
+			// - CL number
+			FString PrevRevisionDepotPath = FString::Format(TEXT("{0}#{1}"), {ChangelistFileData->AssetDepotPath, ChangelistFileData->PreviousFileRevisionNum});
+			TSharedRef<FGetSourceControlRevisionInfo> GetSourceControlRevisionInfo = ISourceControlOperation::Create<FGetSourceControlRevisionInfo>();
+			SourceControlProvider.Execute(GetSourceControlRevisionInfo, PrevRevisionDepotPath, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
+				[ChangelistFileData](const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult)
+				{
+					const TSharedRef<FGetSourceControlRevisionInfo> Operation = StaticCastSharedRef<FGetSourceControlRevisionInfo>(InOperation);
+					ChangelistFileData->PreviousFileDateTime = Operation->GetDateTime();
+					ChangelistFileData->PreviousChangelistNum = FCString::Atoi(*Operation->GetChangelist());
+				}));
 
-			ISourceControlModule::Get().GetProvider().Execute(GetPreviousFileCommand, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(GetFileCommandResponse, &ChangelistFileData->PreviousFileTempPath));
+			// get the contents of the previous revision
+			TSharedRef<FGetFile> GetPreviousFileCommand = ISourceControlOperation::Create<FGetFile>(Changelist, ChangelistFileData->PreviousFileRevisionNum, ChangelistRecord[RecordFileMapKey], false);
+
+			SourceControlProvider.Execute(GetPreviousFileCommand, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(GetFileCommandResponse, &ChangelistFileData->PreviousFileTempPath));
 		}
 
 		//Update map keys with the next file index

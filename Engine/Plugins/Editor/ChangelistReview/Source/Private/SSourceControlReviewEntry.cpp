@@ -353,6 +353,8 @@ FRevisionInfo SSourceControlReviewEntry::GetPreviousFileRevisionInfo() const
 {
 	//We need to have valid revision data for some DiffAssets implementations (Although for now we don't have full data on previous file we are showing correct previous revision information)
 	FRevisionInfo PreviousFileRevisionInfo;
+	PreviousFileRevisionInfo.Changelist = ChangelistFileData.PreviousChangelistNum;
+	PreviousFileRevisionInfo.Date = ChangelistFileData.PreviousFileDateTime;
 	if (ChangelistFileData.FileSourceControlAction == ESourceControlAction::Add)
 	{
 		// previous revision for added files don't exist

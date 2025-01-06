@@ -77,6 +77,8 @@ namespace SourceControlReview
 
 		FString PreviousFileRevisionNum;
 
+		FDateTime PreviousFileDateTime;
+
 		FString RelativeFilePath;
 
 		FString AssetFilePath;
@@ -84,6 +86,8 @@ namespace SourceControlReview
 		FString AssetDepotPath;
 
 		int32 ChangelistNum = INDEX_NONE;
+		
+		int32 PreviousChangelistNum = INDEX_NONE;
 
 		EChangelistState ChangelistState = EChangelistState::Submitted;
 

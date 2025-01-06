@@ -83,6 +83,7 @@ void IPerforceSourceControlWorker::RegisterWorkers()
 	WorkersMap.Add("DeleteWorkspace", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceDeleteWorkspaceWorker>));
 	WorkersMap.Add("GetFileList", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetFileListWorker>));
 	WorkersMap.Add("GetFile", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetFileWorker>));
+	WorkersMap.Add("GetSourceControlRevisionInfo", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceRevisionInfoWorker>));
 	WorkersMap.Add("Where", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceWhereWorker>));
 }
 
@@ -3410,6 +3411,65 @@ bool FPerforceDownloadFileWorker::Execute(FPerforceSourceControlCommand& InComma
 bool FPerforceDownloadFileWorker::UpdateStates() const
 {
 	// Downloading a file from the server will never affect the cached
+	// file states.
+	return false;
+}
+
+FName FPerforceRevisionInfoWorker::GetName() const
+{
+	return "GetSourceControlRevisionInfo";
+}
+
+bool FPerforceRevisionInfoWorker::Execute(FPerforceSourceControlCommand& InCommand)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceRevisionInfoWorker::Execute);
+
+	FScopedPerforceConnection ScopedConnection(InCommand);
+
+	if (!InCommand.IsCanceled() && ScopedConnection.IsValid())
+	{
+		FPerforceConnection& Connection = ScopedConnection.GetConnection();
+		
+		// TODO: The cast doesn't seem to have any type safety
+		TSharedRef<FGetSourceControlRevisionInfo, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetSourceControlRevisionInfo>(InCommand.Operation);
+
+		TArray<FString> Parameters;
+		FP4RecordSet Records;
+
+		// grab info about the provided files
+		for (const FString& TargetFilePath : InCommand.Files)
+		{
+			Parameters.Add(TEXT("-t"));
+			
+			Parameters.Add(TEXT("-m"));
+			Parameters.Add(TEXT("1"));
+			
+			Parameters.Add(TargetFilePath);
+
+			const ERunCommandFlags Flags = Operation->ShouldLogToStdOutput() ? ERunCommandFlags::Default : ERunCommandFlags::DisableCommandLogging;
+
+
+			InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("changes"), Parameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
+
+			if (InCommand.bCommandSuccessful)
+			{
+				Operation->InternalSetResults(
+					Records[0]["change"],
+					{FDateTime(1970, 1, 1, 0, 0, 0, 0) + FTimespan::FromSeconds(FCString::Atoi(*Records[0]["time"]))},
+					Records[0]["user"]);
+			}
+
+			// Keep the already allocated memory for future files to prevent reallocation
+			Parameters.Reset();
+			Records.Reset();
+		}
+	}
+	return InCommand.bCommandSuccessful;
+}
+
+bool FPerforceRevisionInfoWorker::UpdateStates() const
+{
+	// This operation will never affect the cached
 	// file states.
 	return false;
 }

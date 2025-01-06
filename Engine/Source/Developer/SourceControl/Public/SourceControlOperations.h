@@ -1240,6 +1240,71 @@ private:
 	TMap<FString, FSharedBuffer> FileDataMap;
 };
 
+/**
+ * Operation used to get info about file(s) at a revision. CL number, datetime, and author will be returned.
+ */
+class FGetSourceControlRevisionInfo : public FSourceControlOperationBase
+{
+public:
+
+	FGetSourceControlRevisionInfo() = default;
+
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "GetSourceControlRevisionInfo";
+	}
+
+	// ISourceControlOperation interface
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_GetRevisionInfoPending", "Getting SourceControl info for file revision...");
+	}
+
+	// ISourceControlOperation interface
+	virtual bool CanBeCalledFromBackgroundThreads() const override
+	{
+		return true;
+	}
+
+	/** Return true if the command should log its operations, otherwise false */
+	bool ShouldLogToStdOutput() const
+	{
+		return !EnumHasAllFlags(Flags, EFlags::DisableErrorLogging);
+	}
+
+	FString GetChangelist() const
+	{
+		return Changelist;
+	}
+
+	FDateTime GetDateTime() const
+	{
+		return DateTime;
+	}
+
+	FString GetAuthor() const
+	{
+		return Author;
+	}
+
+	/** 
+	 * Do not call outside of source control implementations. Used to add the results
+	 * so that the caller can get access to it.
+	 */
+	void InternalSetResults(const FString& InChangelist, const FDateTime& InDateTime, const FString& InAuthor)
+	{
+		Changelist = InChangelist;
+		DateTime = InDateTime;
+		Author = InAuthor;
+	}
+
+private:
+	FString Changelist;
+	FDateTime DateTime;
+	FString Author;
+};
+
 /** 
  * Operation used to create a new workspace if the source control system supports this functionality.
  */
