@@ -5913,7 +5913,7 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 
 	FGraphEventArray TaskList;
 
-	const uint32 NumWorkerThreads = FTaskGraphInterface::Get().GetNumWorkerThreads();
+	const uint32 NumWorkerThreads = FMath::Max<uint32>(1, FTaskGraphInterface::Get().GetNumWorkerThreads());
 	const uint32 MaxTasks = FApp::ShouldUseThreadingForPerformance() 
 		? FMath::Min<uint32>(NumWorkerThreads, FD3D12RayTracingShaderBindingTableInternal::MaxBindingWorkers)
 		: 1;
