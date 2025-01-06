@@ -477,7 +477,7 @@ public:
 		return !!AsyncLoadingTickCounter.GetValue();
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN FORCEINLINE bool IsAsyncLoadingPackages() override
+	UE_AUTORTFM_ALWAYS_OPEN bool IsAsyncLoadingPackages() override
 	{
 		return QueuedPackagesCounter.GetValue() != 0 || ExistingAsyncPackagesCounter.GetValue() != 0;
 	}
