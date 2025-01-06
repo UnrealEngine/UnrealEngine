@@ -2,6 +2,7 @@
 
 #include "GroomAssetTerminalNode.h"
 
+#include "AssetCompilingManager.h"
 #include "GroomCollectionFacades.h"
 #include "GroomEdit.h"
 #include "Dataflow/DataflowObjectInterface.h"
@@ -80,6 +81,14 @@ namespace UE::Groom::Private
 			if(InCollection.GetAttributeType(AttributeName, FacadeType::VerticesGroup) == EManagedArrayType::FFloatType)
 			{
 				const TManagedArray<float>& VerticesAttribute = InCollection.GetAttribute<float>(AttributeName, FacadeType::VerticesGroup);
+				if(OutCollection->NumElements(FacadeType::PointsGroup) != NumPoints)
+				{
+					if(OutCollection->NumElements(FacadeType::PointsGroup) > 0)
+					{
+						OutCollection->EmptyGroup(FacadeType::PointsGroup);
+					}
+					OutCollection->AddElements(NumPoints, FacadeType::PointsGroup);
+				}
 				TManagedArray<float>& PointsAttribute = OutCollection->AddAttribute<float>(AttributeName, FacadeType::PointsGroup);
 				
 				for(int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
@@ -97,22 +106,28 @@ void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 	{
 		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 		UE::Groom::FGroomGuidesFacade GuidesFacade(InCollection);
+		UE::Groom::FGroomStrandsFacade StrandsFacade(InCollection);
 
-		FManagedArrayCollection* OutCollection = (GuidesFacade.IsValid()) ? new FManagedArrayCollection() : nullptr;
+		FManagedArrayCollection* OutCollection = (GuidesFacade.IsValid() || StrandsFacade.IsValid()) ? new FManagedArrayCollection() : nullptr;
 
+		if(StrandsFacade.IsValid())
+		{
+			// Transfer vertices weight maps onto the points to be stored onto the rest collection
+			UE::Groom::Private::TransferVerticesAttributes<UE::Groom::FGroomStrandsFacade>(InCollection, OutCollection, StrandsFacade.GetNumPoints());
+		}
 		if(GuidesFacade.IsValid())
 		{
 			// Only copy the attributes not stored already in the asset
 			const TArray<TTuple<FName, FName>> AttributesToCopy = {
 				{UE::Groom::FGroomGuidesFacade::PointsGroup, UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute},
 				{UE::Groom::FGroomGuidesFacade::PointsGroup, UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute},
-				{UE::Groom::FGroomGuidesFacade::ObjectsGroup, UE::Groom::FGroomGuidesFacade::ObjectCurveOffsetsAttribute},
-				{UE::Groom::FGroomGuidesFacade::CurvesGroup, UE::Groom::FGroomGuidesFacade::CurvePointOffsetsAttribute}};
+				{UE::Groom::FGroomGuidesFacade::CurvesGroup, UE::Groom::FGroomGuidesFacade::CurveParentIndicesAttribute},
+				{UE::Groom::FGroomGuidesFacade::CurvesGroup, UE::Groom::FGroomGuidesFacade::CurveLodIndicesAttribute}};
 
 			// Copy attributes from input collection
 			UE::Groom::Private::CopyCollectionAttributes(&InCollection, OutCollection, AttributesToCopy);
 			
-			// Transfer vertices weight maps onto the points to be stored onto the rest collection
+			// Transfer vertices weight maps onto the points to be stored onto the rest collection (VertexKinematicWeights should be included here)
 			UE::Groom::Private::TransferVerticesAttributes<UE::Groom::FGroomGuidesFacade>(InCollection, OutCollection, GuidesFacade.GetNumPoints());
 
 			// Build an editable groom asset for the strands
@@ -124,6 +139,9 @@ void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 				// Build the editable guides
 				UE::Groom::Private::BuildEditableGuides(GuidesFacade,EditGroom);
 
+				// Ensure compilation dependent assets is done
+				FAssetCompilingManager::Get().FinishCompilationForObjects({ GroomAsset });
+
 				// Convert to groom asset
 				ConvertToGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, EEditableGroomOperations::ControlPoints_Modified);
 			}
@@ -132,6 +150,22 @@ void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 		if(OutCollection)
 		{
 			GroomAsset->GetDataflowSettings().SetRestCollection(OutCollection);
+			GroomAsset->GetDataflowSettings().InitSkeletalMeshes(GuidesFacade.GetNumObjects());
+
+			if(InCollection.HasAttribute(UE::Groom::FGroomGuidesFacade::ObjectSkeletalMeshesAttribute, UE::Groom::FGroomGuidesFacade::ObjectsGroup))
+			{
+				const TManagedArray<TObjectPtr<UObject>>& ObjectSkeletalMeshes =
+					InCollection.GetAttribute<TObjectPtr<UObject>>(UE::Groom::FGroomGuidesFacade::ObjectSkeletalMeshesAttribute, UE::Groom::FGroomGuidesFacade::ObjectsGroup);
+
+				const TManagedArray<int32>& ObjectMeshLODs =
+					InCollection.GetAttribute<int32>(UE::Groom::FGroomGuidesFacade::ObjectMeshLODsAttribute, UE::Groom::FGroomGuidesFacade::ObjectsGroup);
+				
+				for(int32 GroupIndex = 0; GroupIndex < GuidesFacade.GetNumObjects(); ++GroupIndex)
+				{
+					GroomAsset->GetDataflowSettings().SetSkeletalMesh(GroupIndex,
+						Cast<USkeletalMesh>(ObjectSkeletalMeshes[GroupIndex]), ObjectMeshLODs[GroupIndex]);
+				}
+			}
 		}
 	}
 }

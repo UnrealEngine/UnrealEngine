@@ -32,6 +32,21 @@ struct FGroomSolverSettings
 	/** Maximum LOD distance (if distance between the component and the views is higher that this threshold, no simulation)*/
 	UPROPERTY(EditAnywhere, Category = "LODs")
 	float MaxLODDistance = 1000;
+
+	/** List of dynamic curves */
+	TArray<int32> CurveDynamicIndices;
+
+	/** List of kinematic curves */
+	TArray<int32> CurveKinematicIndices;
+
+	/** List of dynamic points */
+	TArray<int32> PointDynamicIndices;
+
+	/** List of kinematic points */
+	TArray<int32> PointKinematicIndices;
+	
+	/** List of object curve lods */
+	TArray<int32> ObjectDistanceLods;
 };
 
 /** Dataflow groom solver proxy used in dataflow simulation */ 
@@ -142,8 +157,8 @@ public:
 
 private :
 
-	/** Select the number of simulated curves based on the distance component-views */
-	void SelectSimulatedCurves(TArray<int32>& NumSimulatedCurves) const;
+	/** Select the number of dynamic curves based on the distance component-views */
+	void SelectDynamicCurves();
 
 	/** Solver settings used to control the simulation */
 	UPROPERTY(EditAnywhere, Category = "Settings")

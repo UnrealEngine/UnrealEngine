@@ -62,32 +62,39 @@ void FBuildGuidesSkinningDataflowNode::Evaluate(UE::Dataflow::FContext& Context,
 	{
 		FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 		
-		UE::Groom::FGroomGuidesFacade CurvesFacade(GroomCollection);
+		UE::Groom::FGroomGuidesFacade GuidesFacade(GroomCollection);
 
-		if(CurvesFacade.IsValid())
+		if(GuidesFacade.IsValid())
 		{
-			const USkeletalMesh* LocalSkelmesh = SkeletalMesh;
-			if (!LocalSkelmesh)
+			TManagedArray<TObjectPtr<UObject>>& ObjectSkeletalMeshes =
+				GroomCollection.AddAttribute<TObjectPtr<UObject>>(UE::Groom::FGroomGuidesFacade::ObjectSkeletalMeshesAttribute, UE::Groom::FGroomGuidesFacade::ObjectsGroup);
+
+			TManagedArray<int32>& ObjectMeshLODs =
+				GroomCollection.AddAttribute<int32>(UE::Groom::FGroomGuidesFacade::ObjectMeshLODsAttribute, UE::Groom::FGroomGuidesFacade::ObjectsGroup);
+			
+			if(GroupIndex == INDEX_NONE)
 			{
-				if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+				for(int32 LocalIndex = 0; LocalIndex < ObjectSkeletalMeshes.Num(); ++LocalIndex)
 				{
-					if(UGroomAsset* GroomAsset = Cast<UGroomAsset>(EngineContext->Owner))
-					{
-						LocalSkelmesh = GroomAsset->GetDataflowSettings().GetSkeletalMesh();
-					}
+					ObjectSkeletalMeshes[LocalIndex] = SkeletalMesh;
+					ObjectMeshLODs[LocalIndex] = LODIndex;
 				}
 			}
-			if(LocalSkelmesh && LocalSkelmesh->IsValidLODIndex(LODIndex))
+			else if(ObjectSkeletalMeshes.IsValidIndex(GroupIndex) && ObjectMeshLODs.IsValidIndex(GroupIndex))
+			{
+				ObjectSkeletalMeshes[GroupIndex] = SkeletalMesh;
+				ObjectMeshLODs[GroupIndex] = LODIndex;
+			}
+			if(SkeletalMesh && SkeletalMesh->IsValidLODIndex(LODIndex))
 			{
 				TMap<FName, FBoneIndexType> TargetBoneToIndex;
-				TargetBoneToIndex.Reserve(LocalSkelmesh->GetRefSkeleton().GetRawBoneNum());
-				for (int32 BoneIdx = 0; BoneIdx < LocalSkelmesh->GetRefSkeleton().GetRawBoneNum(); ++BoneIdx)
+				TargetBoneToIndex.Reserve(SkeletalMesh->GetRefSkeleton().GetRawBoneNum());
+				for (int32 BoneIdx = 0; BoneIdx < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++BoneIdx)
 				{
-					TargetBoneToIndex.Add(LocalSkelmesh->GetRefSkeleton().GetRawRefBoneInfo()[BoneIdx].Name, BoneIdx);
+					TargetBoneToIndex.Add(SkeletalMesh->GetRefSkeleton().GetRawRefBoneInfo()[BoneIdx].Name, BoneIdx);
 				}
-				
 				UE::Geometry::FDynamicMesh3 DynamicMesh;
-				if (UE::Groom::Private::SkeletalMeshToDynamicMesh(LocalSkelmesh, LODIndex, DynamicMesh))
+				if (UE::Groom::Private::SkeletalMeshToDynamicMesh(SkeletalMesh, LODIndex, DynamicMesh))
 				{
 					MeshTransforms::ApplyTransform(DynamicMesh, RelativeTransform, true);
 
@@ -98,15 +105,30 @@ void FBuildGuidesSkinningDataflowNode::Evaluate(UE::Dataflow::FContext& Context,
 
 					if (TransferBoneWeights.Validate() == UE::Geometry::EOperationValidationResult::Ok)
 					{
-						ParallelFor(CurvesFacade.GetNumPoints(), [&TransferBoneWeights, &TargetBoneToIndex, &CurvesFacade](int32 PointIndex)
+						const int32 LocalIndex = GroupIndex;
+						ParallelFor(GuidesFacade.GetNumPoints(), [&TransferBoneWeights, &TargetBoneToIndex, &GuidesFacade, LocalIndex](int32 PointIndex)
 						{
-							TArray<int32> BoneIndices;
-							TArray<float> BoneWeights;
-							TransferBoneWeights.TransferWeightsToPoint(BoneIndices, BoneWeights,
-								CurvesFacade.GetPointRestPositions()[PointIndex],&TargetBoneToIndex);
+							const int32 CurveIndex = GuidesFacade.GetPointCurveIndices()[PointIndex];
+							const int32 ObjectIndex = GuidesFacade.GetCurveObjectIndices()[CurveIndex];
 
-							CurvesFacade.SetPointBoneIndices(PointIndex, BoneIndices);
-							CurvesFacade.SetPointBoneWeights(PointIndex, BoneWeights);
+							if(LocalIndex == INDEX_NONE || ObjectIndex == LocalIndex)
+							{
+								TArray<int32> BoneIndices;
+								TArray<float> BoneWeights;
+								TransferBoneWeights.TransferWeightsToPoint(BoneIndices, BoneWeights,
+									GuidesFacade.GetPointRestPositions()[PointIndex],&TargetBoneToIndex);
+
+								FIntVector4 PointBoneIndices(INDEX_NONE);
+								FVector4f PointBoneWeights(0.0f);
+
+								for(int32 BoneIdx = 0; BoneIdx < BoneIndices.Num(); ++BoneIdx)
+								{
+									PointBoneIndices[BoneIdx] = BoneIndices[BoneIdx];
+									PointBoneWeights[BoneIdx] = BoneWeights[BoneIdx];
+								}
+								GuidesFacade.SetPointBoneIndices(PointIndex, PointBoneIndices);
+								GuidesFacade.SetPointBoneWeights(PointIndex, PointBoneWeights);
+							}
 
 						}, TransferBoneWeights.bUseParallel  ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 					}

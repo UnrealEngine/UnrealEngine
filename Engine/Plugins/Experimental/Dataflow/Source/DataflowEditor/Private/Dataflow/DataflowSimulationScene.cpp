@@ -253,7 +253,7 @@ void FDataflowSimulationScene::UpdateSimulationCache(float& DeltaSeconds)
 			DeltaSeconds = 1.0f / SceneDescription->CacheParams.FrameRate;
 			SimulationTime += DeltaSeconds;
 
-			if(SimulationTime >= TimeRange[1])
+			if(SimulationTime >= TimeRange[1]+UE_SMALL_NUMBER)
 			{
 				bIsRecordingCache = false;
 				CacheManager->EndEvaluate();
