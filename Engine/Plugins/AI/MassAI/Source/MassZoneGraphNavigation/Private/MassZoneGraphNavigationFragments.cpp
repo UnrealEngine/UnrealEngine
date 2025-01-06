@@ -155,6 +155,7 @@ void FMassZoneGraphCachedLaneFragment::CacheLaneData(const FZoneGraphStorage& Zo
 	LaneRightSpace = FMassInt16Real(AdjacentRightWidth);
 }
 
+// Fills Points from CachedLane
 bool FMassZoneGraphShortPathFragment::RequestPath(const FMassZoneGraphCachedLaneFragment& CachedLane, const FZoneGraphShortPathRequest& Request, const float InCurrentDistanceAlongLane, const float AgentRadius)
 {
 	Reset();

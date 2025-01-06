@@ -27,9 +27,9 @@ namespace UE::MassNavigation
 											 const FZoneGraphShortPathRequest& PathRequest,
 											 const float AgentRadius,
 											 const float DesiredSpeed,
-											 FMassMoveTargetFragment& MoveTarget,
-											 FMassZoneGraphShortPathFragment& ShortPath,
-											 FMassZoneGraphCachedLaneFragment& CachedLane);
+											 FMassMoveTargetFragment& InOutMoveTarget,
+											 FMassZoneGraphShortPathFragment& OutShortPath,
+											 FMassZoneGraphCachedLaneFragment& OutCachedLane);
 
 	MASSZONEGRAPHNAVIGATION_API bool ActivateActionStand(const UWorld& World,
 											  const UObject* Requester,
