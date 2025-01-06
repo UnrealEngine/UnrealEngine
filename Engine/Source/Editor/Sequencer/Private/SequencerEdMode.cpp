@@ -124,7 +124,7 @@ struct FTrackTransforms
 				{
 					if (UMovieSceneTrack* SubTrack = Cast<UMovieSceneTrack>(SubSection->GetOuter()))
 					{
-						Interrogator.ImportTrack(SubTrack, FInterrogationChannel::FromIndex(SubSection->GetRowIndex()), OwningSequenceID);
+						Interrogator.ImportTrack(SubTrack, FInterrogationChannel::Default(), OwningSequenceID);
 					}
 				}
 				OwningSequenceID = SubSequenceID;
