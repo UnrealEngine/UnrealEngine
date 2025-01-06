@@ -282,6 +282,7 @@ protected:
 	virtual void PreBeginPIE(bool bStartSimulate);
 	virtual void EndPIE(bool bStartSimulate);
 #endif
+	void FlushDeferredRegistryLoad(bool bExpected) const;
 };
 
 /* Test actor, move later
