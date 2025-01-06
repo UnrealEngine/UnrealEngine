@@ -51,7 +51,7 @@ struct FNiagaraScriptAsyncCompileData
 	TSharedPtr<struct FNiagaraVMExecutableData> ExeData;
 	TArray<FNiagaraCompiledShaderInfo> CompiledShaders;
 	FString UniqueEmitterName;
-	FNiagaraEmitterID EmitterID = INDEX_NONE;
+	FNiagaraEmitterID EmitterID;
 	FNiagaraScriptCompileMetrics CompileMetrics;
 
 	bool bFromDerivedDataCache = false;

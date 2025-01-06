@@ -93,7 +93,7 @@ private:
 	ENiagaraScriptUsage ScriptType;
 
 	FName CachedUniqueName;
-	FNiagaraEmitterID CachedEmitterID = INDEX_NONE;
+	FNiagaraEmitterID CachedEmitterID;
 	TWeakObjectPtr<UNiagaraGraph> CachedGraphWeakPtr;
 	TWeakObjectPtr<UNiagaraScriptSourceBase> CachedScriptSourceWeakPtr;
 };

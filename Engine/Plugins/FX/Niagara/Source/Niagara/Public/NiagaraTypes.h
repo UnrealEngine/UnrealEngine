@@ -192,10 +192,13 @@ struct FNiagaraEmitterID
 	GENERATED_BODY()
 	
 	FNiagaraEmitterID() = default;
-	FNiagaraEmitterID(int32 InID):ID(InID) {}
+	explicit FNiagaraEmitterID(int32 InID) : ID(InID) {}
 
 	UPROPERTY(EditAnywhere, Category = Emitter)
 	int32 ID = INDEX_NONE;
+
+	bool operator==(const FNiagaraEmitterID OtherID) const { return ID == OtherID.ID; }
+	bool operator!=(const FNiagaraEmitterID OtherID) const { return ID != OtherID.ID; }
 };
 
 USTRUCT()
