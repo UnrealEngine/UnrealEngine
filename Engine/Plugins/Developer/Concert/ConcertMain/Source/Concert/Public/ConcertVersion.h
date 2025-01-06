@@ -15,6 +15,8 @@ enum EConcertVersionValidationMode : uint8
 	Identical,
 	/** Check that the version information is compatible (other version is equal or newer than the current version) */
 	Compatible,
+	/** Check that the major and minor version are identical but allow compatible patch versions.*/
+	PatchCompatible
 };
 
 /** Holds file version information */
