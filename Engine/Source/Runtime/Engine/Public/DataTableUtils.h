@@ -97,4 +97,9 @@ namespace DataTableUtils
 	 * Output each row for a specific column/property in the table (doesn't include the title)
 	 */
 	ENGINE_API TArray<FString> GetColumnDataAsString(const UDataTable* InTable, const FName& PropertyName, const EDataTableExportFlags InDTExportFlags);
+
+	/**
+	 * Add a row from a json format to a datatable
+	 */
+	ENGINE_API bool AddRowJSON(UDataTable& InDataTable, const FString& InJSONData, TArray<FString>& OutProblems, bool bRemoveDuplicate = false, FName* OutRowName = nullptr);
 }

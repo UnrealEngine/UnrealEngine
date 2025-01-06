@@ -446,7 +446,42 @@ bool FDataTableImporterJSON::ReadTable()
 	return true;
 }
 
-bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTableRowObject, const int32 InRowIdx)
+bool FDataTableImporterJSON::AddRow(bool bRemoveDuplicate, FName* OutRowName)
+{
+	if (JSONData.IsEmpty())
+	{
+		ImportProblems.Add(TEXT("Input data is empty."));
+		return false;
+	}
+
+	// Check we have a RowStruct specified
+	if (!DataTable->RowStruct)
+	{
+		ImportProblems.Add(TEXT("No RowStruct specified."));
+		return false;
+	}
+
+	TSharedPtr<FJsonValue> ParsedTableRow;
+	{
+		const TSharedRef< TJsonReader<TCHAR> > JsonReader = TJsonReaderFactory<TCHAR>::Create(JSONData);
+		if (!FJsonSerializer::Deserialize(JsonReader, ParsedTableRow) || !ParsedTableRow.IsValid())
+		{
+			ImportProblems.Add(FString::Printf(TEXT("Failed to parse the JSON data. Error: %s"), *JsonReader->GetErrorMessage()));
+			return false;
+		}
+	}
+
+	TSharedPtr<FJsonObject> ParsedTableRowObject = ParsedTableRow->AsObject();
+	if (!ParsedTableRowObject.IsValid())
+	{
+		ImportProblems.Add(TEXT("Row is not a valid JSON object."));
+		return false;
+	}
+
+	return ReadRow(ParsedTableRowObject.ToSharedRef(), 0, bRemoveDuplicate, OutRowName);
+}
+
+bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTableRowObject, const int32 InRowIdx, bool bRemoveDuplicate, FName* OutRowName)
 {
 	// Get row name
 	FString RowKey = DataTableJSONUtils::GetKeyFieldName(*DataTable);
@@ -458,12 +493,23 @@ bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTabl
 		ImportProblems.Add(FString::Printf(TEXT("Row '%d' missing key field '%s'."), InRowIdx, *RowKey));
 		return false;
 	}
+	else if (OutRowName != nullptr)
+	{
+		*OutRowName = RowName;
+	}
 
 	// Check its not a duplicate
-	if (!DataTable->AllowDuplicateRowsOnImport() && DataTable->GetRowMap().Find(RowName) != nullptr)
+	if (DataTable->GetRowMap().Find(RowName) != nullptr)
 	{
-		ImportProblems.Add(FString::Printf(TEXT("Duplicate row name '%s'."), *RowName.ToString()));
-		return false;
+		if (bRemoveDuplicate)
+		{
+			DataTable->RemoveRowInternal(RowName);
+		}
+		else if (!DataTable->AllowDuplicateRowsOnImport())
+		{
+			ImportProblems.Add(FString::Printf(TEXT("Duplicate row name '%s'."), *RowName.ToString()));
+			return false;
+		}
 	}
 
 	// Detect any extra fields within the data for this row

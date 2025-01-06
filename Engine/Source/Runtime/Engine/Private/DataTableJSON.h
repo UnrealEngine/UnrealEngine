@@ -82,9 +82,10 @@ public:
 	~FDataTableImporterJSON();
 
 	bool ReadTable();
+	bool AddRow(bool bRemoveDuplicate = false, FName* OutRowName = nullptr);
 
 private:
-	bool ReadRow(const TSharedRef<FJsonObject>& InParsedTableRowObject, const int32 InRowIdx);
+	bool ReadRow(const TSharedRef<FJsonObject>& InParsedTableRowObject, const int32 InRowIdx, bool bRemoveDuplicate = false, FName* OutRowName = nullptr);
 
 	bool ReadStruct(const TSharedRef<FJsonObject>& InParsedObject, UScriptStruct* InStruct, const FName InRowName, void* InStructData);
 

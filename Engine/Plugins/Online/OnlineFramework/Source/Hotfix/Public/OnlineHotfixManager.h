@@ -359,7 +359,20 @@ protected:
 		TArray<FString>& ProblemStrings,
 		TSet<class UDataTable*>* ChangedDataTables = nullptr,
 		TSet<class UCurveTable*>* ChangedCurveTables = nullptr);
-	
+
+	/** Used in PatchAssetsFromIniFiles to hotfix a new row in a table.
+	 *  If ChangedTables is not null then HandleDataTableChanged will not be called and the caller should call it on the data tables in ChangedTables when they're ready to
+	 */
+	void HotfixAddRow(
+		UObject* Asset,
+		const FString& AssetPath,
+		const FString& JsonData,
+		TArray<FString>& ProblemStrings,
+		TSet<class UDataTable*>* ChangedDataTables = nullptr);
+
+	/** Called after adding table row by HotfixAddRow() */
+	virtual void OnHotfixTableAddRow(UObject& Asset, const FName RowName) {}
+
 	/** Used in PatchAssetsFromIniFiles to hotfix an entire table. */
 	void HotfixTableUpdate(UObject* Asset, const FString& AssetPath, const FString& JsonData, TArray<FString>& ProblemStrings);
 

@@ -1449,46 +1449,89 @@ void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 						if (Asset != nullptr)
 						{
 							const FString RowUpdate(TEXT("RowUpdate"));
+							const FString AddRow(TEXT("AddRow"));
 							const FString TableUpdate(TEXT("TableUpdate"));
 							const FString CurveUpdate(TEXT("CurveUpdate"));
 
-							if (HotfixType == RowUpdate && Tokens.Num() == 5)
+							if (HotfixType == RowUpdate)
 							{
-								// The hotfix line should be
-								//	+DataTable=<data table path>;RowUpdate;<row name>;<column name>;<new value>
-								//	+CurveTable=<curve table path>;RowUpdate;<row name>;<column name>;<new value>
-								//	+CurveFloat=<curve float path>;RowUpdate;None;<column name>;<new value>
-								HotfixRowUpdate(Asset, AssetPath, Tokens[2], Tokens[3], Tokens[4], ProblemStrings, &ChangedDataTables, ChangedCurveTablesPointer);
-								bAddAssetToHotfixedList = ProblemStrings.Num() == 0;
-							}
-							else if ((HotfixType == TableUpdate || HotfixType == CurveUpdate) && Tokens.Num() == 3)
-							{
-								// The hotfix line should be
-								//	+DataTable=<data table path>;TableUpdate;"<json data>"
-								//	+CurveTable=<curve table path>;TableUpdate;"<json data>"
-								//	+CurveFloat=<curve float path>;CurveUpdate;"<json data>"
-								//	+CurveVector=<curve vector path>;CurveUpdate;"<json data>"
-								//	+CurveLinearColor=<curve linear color path>;CurveUpdate;"<json data>"
-
-								// We have to read json data as quoted string because tokenizing it creates extra unwanted characters.
-								FString JsonData;
-
-								// Json should be read in its entirety, if the whole buffer wasn't read the string is malformed. 
-								int32 ReadLen = 0;
-								int32 InputLen = Tokens[2].Len();
-								if (FParse::QuotedString(*Tokens[2], JsonData, &ReadLen) && ReadLen == InputLen)
+								if (Tokens.Num() == 5)
 								{
-									HotfixTableUpdate(Asset, AssetPath, JsonData, ProblemStrings);
+									// The hotfix line should be
+									//	+DataTable=<data table path>;RowUpdate;<row name>;<column name>;<new value>
+									//	+CurveTable=<curve table path>;RowUpdate;<row name>;<column name>;<new value>
+									//	+CurveFloat=<curve float path>;RowUpdate;None;<column name>;<new value>
+									HotfixRowUpdate(Asset, AssetPath, Tokens[2], Tokens[3], Tokens[4], ProblemStrings, &ChangedDataTables, ChangedCurveTablesPointer);
 									bAddAssetToHotfixedList = ProblemStrings.Num() == 0;
 								}
 								else
 								{
-									ProblemStrings.Add(TEXT("Json data wasn't able to be parsed as a quoted string. Check that we have opening and closing quotes around the json data."));
+									ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type RowUpdate with 5 tokens but got %d"), Tokens.Num()));
+								}
+							}
+							else if (HotfixType == AddRow)
+							{
+								if (Tokens.Num() == 3)
+								{
+									// The hotfix line should be
+									//	+DataTable=<data table path>;AddRow;"<json data>"
+
+									// We have to read json data as quoted string because tokenizing it creates extra unwanted characters.
+									FString JsonData;
+
+									// Json should be read in its entirety, if the whole buffer wasn't read the string is malformed. 
+									int32 ReadLen = 0;
+									int32 InputLen = Tokens[2].Len();
+									if (FParse::QuotedString(*Tokens[2], JsonData, &ReadLen) && ReadLen == InputLen)
+									{
+										HotfixAddRow(Asset, AssetPath, JsonData, ProblemStrings);
+										bAddAssetToHotfixedList = ProblemStrings.Num() == 0;
+									}
+									else
+									{
+										ProblemStrings.Add(TEXT("Json data wasn't able to be parsed as a quoted string. Check that we have opening and closing quotes around the json data."));
+									}
+								}
+								else
+								{
+									ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type AddRow with 3 tokens but got %d"), Tokens.Num()));
+								}
+							}
+							else if (HotfixType == TableUpdate || HotfixType == CurveUpdate)
+							{
+								if (Tokens.Num() == 3)
+								{
+									// The hotfix line should be
+									//	+DataTable=<data table path>;TableUpdate;"<json data>"
+									//	+CurveTable=<curve table path>;TableUpdate;"<json data>"
+									//	+CurveFloat=<curve float path>;CurveUpdate;"<json data>"
+									//	+CurveVector=<curve vector path>;CurveUpdate;"<json data>"
+									//	+CurveLinearColor=<curve linear color path>;CurveUpdate;"<json data>"
+
+									// We have to read json data as quoted string because tokenizing it creates extra unwanted characters.
+									FString JsonData;
+
+									// Json should be read in its entirety, if the whole buffer wasn't read the string is malformed. 
+									int32 ReadLen = 0;
+									int32 InputLen = Tokens[2].Len();
+									if (FParse::QuotedString(*Tokens[2], JsonData, &ReadLen) && ReadLen == InputLen)
+									{
+										HotfixTableUpdate(Asset, AssetPath, JsonData, ProblemStrings);
+										bAddAssetToHotfixedList = ProblemStrings.Num() == 0;
+									}
+									else
+									{
+										ProblemStrings.Add(TEXT("Json data wasn't able to be parsed as a quoted string. Check that we have opening and closing quotes around the json data."));
+									}
+								}
+								else
+								{
+									ProblemStrings.Add(FString::Printf(TEXT("Expected a hotfix type %s with 3 tokens but got %d"), *HotfixType, Tokens.Num()));
 								}
 							}
 							else
 							{
-								ProblemStrings.Add(TEXT("Expected a hotfix type of RowUpdate with 5 tokens or TableUpdate/CurveUpdate with 3 tokens."));
+								ProblemStrings.Add(FString::Printf(TEXT("Unknown hotfix type %s"), *HotfixType));
 							}
 						}
 						else
@@ -1915,6 +1958,47 @@ void UOnlineHotfixManager::HotfixRowUpdate(
 	else
 	{
 		ProblemStrings.Add(TEXT("The Asset isn't a Data Table, Curve Table, or Curve Float."));
+	}
+}
+
+void UOnlineHotfixManager::HotfixAddRow(
+	UObject* Asset,
+	const FString& AssetPath,
+	const FString& JsonData,
+	TArray<FString>& ProblemStrings,
+	TSet<UDataTable*>* ChangedDataTables)
+{
+	if (AssetPath.IsEmpty())
+	{
+		ProblemStrings.Add(TEXT("The table's path is empty. We cannot continue the hotfix."));
+		return;
+	}
+	if (JsonData.IsEmpty())
+	{
+		ProblemStrings.Add(TEXT("The JSON data is empty. We cannot continue the hotfix."));
+		return;
+	}
+
+	if (UDataTable* DataTable = Cast<UDataTable>(Asset))
+	{
+		FName RowName = NAME_None;
+		// Allow hotfix to be applied multiple times
+		const bool bRemoveDuplicate = true;
+		if (!DataTableUtils::AddRowJSON(*DataTable, JsonData, ProblemStrings, bRemoveDuplicate, &RowName))
+		{
+			return;
+		}
+
+		OnHotfixTableAddRow(*DataTable, RowName);
+
+		if (ChangedDataTables == nullptr)
+		{
+			DataTable->HandleDataTableChanged();
+		}
+		else
+		{
+			ChangedDataTables->Add(DataTable);
+		}
 	}
 }
 

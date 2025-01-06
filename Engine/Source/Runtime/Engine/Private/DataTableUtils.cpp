@@ -488,3 +488,8 @@ TArray<FString> DataTableUtils::GetColumnDataAsString(const UDataTable* InTable,
 
 	return Result;
 }
+
+bool DataTableUtils::AddRowJSON(UDataTable& InDataTable, const FString& InJSONData, TArray<FString>& OutProblems, bool bRemoveDuplicate, FName* OutRowName)
+{
+	return FDataTableImporterJSON(InDataTable, InJSONData, OutProblems).AddRow(bRemoveDuplicate, OutRowName);
+}

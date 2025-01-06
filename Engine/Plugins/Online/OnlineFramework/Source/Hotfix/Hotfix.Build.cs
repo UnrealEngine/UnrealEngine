@@ -15,7 +15,8 @@ public class Hotfix : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"MoviePlayerProxy",
-				"OnlineSubsystemUtils"
+				"OnlineSubsystemUtils",
+				"Json",
 			}
 			);
 
