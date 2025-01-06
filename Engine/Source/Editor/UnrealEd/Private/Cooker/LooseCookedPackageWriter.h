@@ -2,25 +2,10 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Containers/ArrayView.h"
-#include "Containers/Map.h"
-#include "Containers/StringFwd.h"
-#include "Containers/UnrealString.h"
-#include "HAL/CriticalSection.h"
-#include "HAL/Platform.h"
-#include "IO/IoDispatcher.h"
-#include "Memory/CompositeBuffer.h"
-#include "Memory/SharedBuffer.h"
-#include "Misc/DateTime.h"
+#include "IO/IoChunkId.h"
 #include "Misc/PackagePath.h"
-#include "Serialization/CompactBinary.h"
-#include "Serialization/FileRegions.h"
-#include "Serialization/PackageWriter.h"
 #include "Serialization/PackageWriterToSharedBuffer.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/UniquePtr.h"
-#include "UObject/NameTypes.h"
 
 class FAssetRegistryState;
 class FAsyncIODelete;
@@ -80,50 +65,12 @@ public:
 	virtual void CompleteExportsArchiveForDiff(FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive) override;
 	virtual EPackageWriterResult BeginCacheForCookedPlatformData(FBeginCacheForCookedPlatformDataInfo& Info) override;
 
-	virtual void CommitPackageInternal(FPackageWriterRecords::FPackage&& BaseRecord,
-		const FCommitPackageInfo& Info) override;
+	virtual void CommitPackageInternal(FPackageWriterRecords::FPackage&& BaseRecord, const FCommitPackageInfo& Info) override;
 	virtual FPackageWriterRecords::FPackage* ConstructRecord() override;
 
 	static EPackageExtension BulkDataTypeToExtension(FBulkDataInfo::EType BulkDataType);
 
 private:
-
-	/** Version of the superclass's per-package record that includes our class-specific data. */
-	struct FRecord : public FPackageWriterRecords::FPackage
-	{
-		bool bCompletedExportsArchiveForDiff = false;
-	};
-
-	/** Buffers that are combined into the HeaderAndExports file (which is then split into .uasset + .uexp or .uoasset + .uoexp). */
-	struct FExportBuffer
-	{
-		FSharedBuffer Buffer;
-		TArray<FFileRegion> Regions;
-	};
-
-	/**
-	 * The data needed to asynchronously write one of the files (.uasset, .uexp, .ubulk, any optional and any additional),
-	 * without reference back to other data on this writer.
-	 */
-	struct FWriteFileData
-	{
-		FString Filename;
-		FCompositeBuffer Buffer;
-		TArray<FFileRegion> Regions;
-		bool bIsSidecar;
-		bool bContributeToHash = true;
-		FIoChunkId ChunkId = FIoChunkId::InvalidChunkId;
-
-		void HashAndWrite(FMD5& AccumulatedHash, const TRefCountPtr<FPackageHashes>& PackageHashes, EWriteOptions WriteOptions) const;
-	};
-
-	/** Stack data for the helper functions of CommitPackageInternal. */
-	struct FCommitContext
-	{
-		const FCommitPackageInfo& Info;
-		TArray<TArray<FExportBuffer>> ExportsBuffers;
-		TArray<FWriteFileData> OutputFiles;
-	};
 
 	struct FOplogChunkInfo
 	{
@@ -145,24 +92,12 @@ private:
 	void FindAndDeleteCookedFilesForPackages(TConstArrayView<FName> PackageNames);
 
 	void RemoveCookedPackagesByPackageName(TArrayView<const FName> PackageNamesToRemove, bool bRemoveRecords);
-	void AsyncSave(FRecord& Record, const FCommitPackageInfo& Info);
-
-	void CollectForSavePackageData(FRecord& Record, FCommitContext& Context);
-	void CollectForSaveBulkData(FRecord& Record, FCommitContext& Context);
-	void CollectForSaveLinkerAdditionalDataRecords(FRecord& Record, FCommitContext& Context);
-	void CollectForSaveAdditionalFileRecords(FRecord& Record, FCommitContext& Context);
-	void CollectForSaveExportsFooter(FRecord& Record, FCommitContext& Context);
-	void CollectForSaveExportsPackageTrailer(FRecord& Record, FCommitContext& Context);
-	void CollectForSaveExportsBuffers(FRecord& Record, FCommitContext& Context);
-	void AsyncSaveOutputFiles(FRecord& Record, FCommitContext& Context);
-	void UpdateManifest(FRecord& Record);
+	
+	void UpdateManifest(const FPackageWriterRecords::FPackage& Record);
 	void WriteOplogEntry(FCbWriter& Writer, const FOplogPackageInfo& PackageInfo);
 	bool ReadOplogEntry(FOplogPackageInfo& PackageInfo, const FCbFieldView& Field);
 
-	TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override
-	{
-		return AllPackageHashes;
-	}
+	TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override;
 
 	TSharedRef<FLooseFilesCookArtifactReader> CookArtifactReader;
 
