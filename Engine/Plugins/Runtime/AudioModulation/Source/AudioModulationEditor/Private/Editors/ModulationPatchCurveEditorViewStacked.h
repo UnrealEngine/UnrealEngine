@@ -2,14 +2,11 @@
 #pragma once
 
 #include "AudioModulationStyle.h"
-#include "CurveModel.h"
 #include "Curves/RichCurve.h"
 #include "RichCurveEditorModel.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "Views/SCurveEditorViewStacked.h"
-#include "Views/SInteractiveCurveEditorView.h"
 #include "WaveTableCurveEditorViewStacked.h"
 
 
@@ -25,6 +22,11 @@ class SModulationPatchEditorViewStacked : public WaveTable::Editor::SViewStacked
 {
 	virtual void FormatInputLabel(const WaveTable::Editor::FWaveTableCurveModel& EditorModel, const FNumberFormattingOptions& InLabelFormat, FText& InOutLabel) const override;
 	virtual void FormatOutputLabel(const WaveTable::Editor::FWaveTableCurveModel& EditorModel, const FNumberFormattingOptions& InLabelFormat, FText& InOutLabel) const override;
+
+protected:
+	virtual FText FormatToolTipValue(const FCurveModel& CurveModel, double EvaluatedValue) const override;
+	
+	static constexpr int MaximumFractionalDigits = 3;
 };
 
 class FModPatchCurveEditorModel : public WaveTable::Editor::FWaveTableCurveModel

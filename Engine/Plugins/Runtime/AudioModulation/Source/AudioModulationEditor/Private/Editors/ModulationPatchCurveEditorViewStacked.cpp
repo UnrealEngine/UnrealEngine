@@ -2,15 +2,11 @@
 
 #include "ModulationPatchCurveEditorViewStacked.h"
 
-#include "AudioModulationStyle.h"
 #include "Curves/CurveFloat.h"
 #include "CurveEditor.h"
-#include "CurveModel.h"
 #include "Styling/AppStyle.h"
-#include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAudioModulation.h"
-#include "SCurveEditorPanel.h"
 #include "Sound/SoundModulationDestination.h"
 #include "SoundControlBus.h"
 #include "SoundModulationParameter.h"
@@ -58,6 +54,29 @@ void SModulationPatchEditorViewStacked::FormatOutputLabel(const WaveTable::Edito
 			PatchCurveViewUtils::FormatLabel(*Parameter, InLabelFormat, InOutLabel);
 		}
 	}
+}
+
+FText SModulationPatchEditorViewStacked::FormatToolTipValue(const FCurveModel& CurveModel, double EvaluatedValue) const
+{
+	FNumberFormattingOptions FormatOptions;
+	FormatOptions.MaximumFractionalDigits = MaximumFractionalDigits;
+	const FText NormalizedValue = FText::AsNumber(EvaluatedValue, &FormatOptions);
+	const FModPatchCurveEditorModel& PatchCurveModel = static_cast<const FModPatchCurveEditorModel&>(CurveModel);
+	const USoundModulationPatch* Patch = PatchCurveModel.GetPatch();
+	FText UnitValue;
+	FText UnitLabel;
+	if (const TObjectPtr<USoundModulationParameter> Parameter = Patch->PatchSettings.OutputParameter)
+	{
+		const float Value = Parameter->ConvertNormalizedToUnit(EvaluatedValue);
+		// Set the fractional digits based on the difference between the minimum and maximum value of the parameter.
+		// Only add fractional digits so that the total number of digits is at least 4
+		const float MinMaxDiff = Parameter->GetUnitMax() - Parameter->GetUnitMin();
+		const int DiffDigits = FMath::Floor(FMath::LogX(10, FMath::Abs(MinMaxDiff)));
+		FormatOptions.MaximumFractionalDigits = FMath::Clamp(MaximumFractionalDigits - DiffDigits, 0, MaximumFractionalDigits);
+		UnitValue = FText::AsNumber(Value, &FormatOptions);
+		UnitLabel = Parameter->Settings.UnitDisplayName;
+	}
+	return FText::Format(LOCTEXT("ModulationPatch_PointToolTipValue", "Value:  {0}{1} ({2})"), UnitValue, UnitLabel, NormalizedValue);
 }
 
 ECurveEditorViewID FModPatchCurveEditorModel::ModPatchViewId = ECurveEditorViewID::Invalid;
