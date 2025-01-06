@@ -166,6 +166,7 @@ struct USDUTILITIES_API FUsdSchemaTranslationContext : public TSharedFromThis<FU
 	UE_DEPRECATED(5.5, "Use the constructor that receives an UUsdAssetCache3 instead")
 	explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache2& InAssetCache);
 
+	explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage);
 	explicit FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache3& InAssetCache);
 
 	/** True if we're a context created by the USDStageImporter to fully import to persistent assets and actors */

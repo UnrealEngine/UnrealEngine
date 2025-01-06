@@ -181,6 +181,12 @@ FUsdSchemaTranslationContext::FUsdSchemaTranslationContext(const UE::FUsdStage& 
 	RenderContext = UnrealIdentifiers::UniversalRenderContext;
 }
 
+FUsdSchemaTranslationContext::FUsdSchemaTranslationContext(const UE::FUsdStage& InStage)
+	: Stage(InStage)
+{
+	RenderContext = UnrealIdentifiers::UniversalRenderContext;
+}
+
 FUsdSchemaTranslationContext::FUsdSchemaTranslationContext(const UE::FUsdStage& InStage, UUsdAssetCache3& InAssetCache)
 	: Stage(InStage)
 	, UsdAssetCache(&InAssetCache)

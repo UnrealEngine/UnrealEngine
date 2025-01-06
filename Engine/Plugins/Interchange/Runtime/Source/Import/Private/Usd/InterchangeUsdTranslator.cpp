@@ -2,6 +2,8 @@
 
 #include "Usd/InterchangeUsdTranslator.h"
 
+#include "Objects/USDInfoCache.h"
+#include "Objects/USDSchemaTranslator.h"
 #include "UnrealUSDWrapper.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
@@ -192,10 +194,16 @@ namespace UE::InterchangeUsdTranslator::Private
 		/** If we decompressed a USDZ file to a temp folder this will delete everything from that folder */
 		void CleanUpDecompressedUSDZFolder();
 
+		void SetupTranslationContext(const UInterchangeUsdTranslatorSettings& Settings);
+
+		void SetupInfoCache();
+
 	public:
 		// We have to keep a stage reference so that we can parse the payloads after Translate() complete.
 		// ReleaseSource() clears this member, once translation is complete.
 		UE::FUsdStage UsdStage;
+		TSharedPtr<FUsdSchemaTranslationContext> TranslationContext;
+		TSharedPtr<FUsdInfoCache> InfoCache;
 
 		FString USDZFilePath;
 		FString DecompressedUSDZRoot;
@@ -1021,6 +1029,40 @@ namespace UE::InterchangeUsdTranslator::Private
 		DecompressedUSDZRoot.Reset();
 	}
 
+	void UInterchangeUSDTranslatorImpl::SetupTranslationContext(const UInterchangeUsdTranslatorSettings& Settings)
+	{
+		if (!TranslationContext)
+		{
+			TranslationContext = MakeShared<FUsdSchemaTranslationContext>(UsdStage);
+		}
+
+		TranslationContext->bIsImporting = true;
+		TranslationContext->Time = UsdUtils::GetDefaultTimeCode();
+		TranslationContext->bMergeIdenticalMaterialSlots = true;	// Interchange always does this
+		TranslationContext->bAllowInterpretingLODs = false;			// We don't support USD LODs yet
+
+		TranslationContext->PurposesToLoad = EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide;
+		TranslationContext->RenderContext = Settings.RenderContext;
+		TranslationContext->MaterialPurpose = Settings.MaterialPurpose;
+	}
+
+	void UInterchangeUSDTranslatorImpl::SetupInfoCache()
+	{
+		if (!ensure(TranslationContext))
+		{
+			return;
+		}
+
+		if (!InfoCache)
+		{
+			InfoCache = MakeShared<FUsdInfoCache>();
+		}
+
+		TranslationContext->UsdInfoCache = InfoCache.Get();
+
+		InfoCache->RebuildCacheForSubtrees({UE::FSdfPath::AbsoluteRootPath()}, *TranslationContext);
+	}
+
 	bool DecompressUSDZFileToTempFolder(const FString& InUSDZFilePath, FString& OutDecompressedUSDZRoot)
 	{
 		const bool bIncludeDot = false;
@@ -1333,7 +1375,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		// We are currently not supporting Skinned Primitive Shapes.
 		// In theory a Skinned Mesh needs Joint influences and weights information provided,
 		//		However, there does not seem to be a ruleset against a Primitive Shape having SkelBindingAPI set.
-		//		Which means, that on a theoretical level there could be such a scenario. 
+		//		Which means, that on a theoretical level there could be such a scenario.
 		ensureMsgf(!(bPrimitiveShape && bIsSkinned), TEXT("Unexpected scenario: Primitive Shape is skinned."));
 
 		if (bIsSkinned && !bPrimitiveShape)
@@ -1356,7 +1398,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 		else
 		{
-			// For Primitive Shapes we add PrimitiveShapePrefix for the PayLoadKey, 
+			// For Primitive Shapes we add PrimitiveShapePrefix for the PayLoadKey,
 			// in order to be able to identify the PrimitiveShape in the PayloadData acquisition phase,
 			// as the Primitive Shapes require a different MeshDescription acquisition path, compared to Static Meshes.
 			MeshNode->SetPayLoadKey((bPrimitiveShape ? PrimitiveShapePrefix : TEXT("")) + PrimPath, EInterchangeMeshPayLoadType::STATIC);
@@ -2064,7 +2106,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		// versions of the materials that are assigned to this mesh, whenever we get a pipeline
 		UsdUtils::FUsdPrimMaterialAssignmentInfo TempMaterialInfo;
 		bool bSuccess = false;
-		
+
 		if (bIsPrimitiveShape)
 		{
 			FMeshDescription TempMeshDescription;
@@ -2084,7 +2126,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			bSuccess = UsdToUnreal::ConvertGeomMesh(Prim, OutMeshDescription, TempMaterialInfo, Options);
 		}
-		
+
 		if (!bSuccess)
 		{
 			return false;
@@ -2682,6 +2724,9 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 
 		ImplPtr->UsdStage.SetInterpolationType(Settings->InterpolationType);
 	}
+
+	ImplPtr->SetupTranslationContext(*Settings);
+	ImplPtr->SetupInfoCache();
 
 	// Cache these so we don't have to keep converting these tokens over and over during translation
 	FUsdMeshConversionOptions& MeshOptions = ImplPtr->CachedMeshConversionOptions;
