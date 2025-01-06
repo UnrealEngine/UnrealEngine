@@ -321,13 +321,15 @@ bool UPCGCollisionWrapperData::SamplePoint(const FTransform& InTransform, const 
 	// E.g. get the point collision attribute value, match to our internal list, get the shape (might require loading), then test against the matching shapes
 	// note that we need to place the stuff in the right referential too, since our shapes will all be at the origin
 	const PCGPointOctree::FPointOctree& Octree = GetPointData()->GetPointOctree();
+	const TConstPCGValueRange<FTransform> TransformRange = GetPointData()->GetConstTransformValueRange();
+	const TConstPCGValueRange<float> DensityRange = GetPointData()->GetConstDensityValueRange();
 
 	float Density = 0;
 	FBox TransformedBounds = InBounds.TransformBy(InTransform);
 
-	Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), [this, &InTransform, &InBounds, &Density](const PCGPointOctree::FPointRef& InPointRef)
+	Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), [this, &TransformRange, &DensityRange, &InTransform, &InBounds, &Density](const PCGPointOctree::FPointRef& InPointRef)
 	{
-		const float PointDensity = GetPointData()->GetDensity(InPointRef.Index);
+		const float PointDensity = DensityRange[InPointRef.Index];
 
 		if (PointDensity < Density)
 		{
@@ -336,7 +338,7 @@ bool UPCGCollisionWrapperData::SamplePoint(const FTransform& InTransform, const 
 
 		bool bHasOverlap = false;
 
-		FTransform RelativeTransform = InTransform.GetRelativeTransform(GetPointData()->GetTransform(InPointRef.Index));
+		FTransform RelativeTransform = InTransform.GetRelativeTransform(TransformRange[InPointRef.Index]);
 		FCollisionShape CollisionShape;
 		CollisionShape.SetBox(FVector3f(InBounds.GetExtent() * RelativeTransform.GetScale3D()));
 		FPhysicsShapeAdapter CollAdapter(RelativeTransform.GetRotation(), CollisionShape);

@@ -2,23 +2,15 @@
 
 #include "PCGPoint.h"
 
-#include "Math/BoxSphereBounds.h"
+#include "PCGCommon.h"
+
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 #include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
+
+#include "Math/BoxSphereBounds.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPoint)
-
-namespace PCGPointCustomPropertyNames
-{
-	const FName ExtentsName = TEXT("Extents");
-	const FName LocalCenterName = TEXT("LocalCenter");
-	const FName PositionName = TEXT("Position");
-	const FName RotationName = TEXT("Rotation");
-	const FName ScaleName = TEXT("Scale");
-	const FName LocalSizeName = TEXT("LocalSize");
-	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
-}
 
 /** Serialized fields of a FPCGPoint, the values here can't change as they are being used to mask out serialization */
 enum class EPCGPointSerializeFields : uint8
@@ -139,54 +131,9 @@ bool FPCGPoint::Serialize(FStructuredArchive::FSlot Slot)
 	return true;
 }
 
-FBox FPCGPoint::GetLocalBounds() const
-{
-	return FBox(BoundsMin, BoundsMax);
-}
-
-FBox FPCGPoint::GetLocalDensityBounds() const
-{
-	return FBox((2 - Steepness) * BoundsMin, (2 - Steepness) * BoundsMax);
-}
-
-void FPCGPoint::SetLocalBounds(const FBox& InBounds)
-{
-	BoundsMin = InBounds.Min;
-	BoundsMax = InBounds.Max;
-}
-
-FBoxSphereBounds FPCGPoint::GetDensityBounds() const
-{
-	return FBoxSphereBounds(GetLocalDensityBounds().TransformBy(Transform));
-}
-
-void FPCGPoint::ApplyScaleToBounds()
-{
-	const FVector PointScale = Transform.GetScale3D();
-	Transform.SetScale3D(PointScale.GetSignVector());
-	BoundsMin *= PointScale.GetAbs();
-	BoundsMax *= PointScale.GetAbs();
-}
-
-void FPCGPoint::ResetPointCenter(const FVector& BoundsRatio)
-{
-	const FVector NewCenterLocal = FMath::Lerp(BoundsMin, BoundsMax, BoundsRatio);
-
-	BoundsMin -= NewCenterLocal;
-	BoundsMax -= NewCenterLocal;
-
-	Transform.SetLocation(Transform.GetLocation() + Transform.TransformVector(NewCenterLocal));
-}
-
 bool FPCGPoint::HasCustomPropertyGetterSetter(FName Name)
 {
-	return Name == PCGPointCustomPropertyNames::ExtentsName ||
-		Name == PCGPointCustomPropertyNames::LocalCenterName ||
-		Name == PCGPointCustomPropertyNames::PositionName ||
-		Name == PCGPointCustomPropertyNames::RotationName ||
-		Name == PCGPointCustomPropertyNames::ScaleName ||
-		Name == PCGPointCustomPropertyNames::LocalSizeName ||
-		Name == PCGPointCustomPropertyNames::ScaledLocalSizeName;
+	return PCGPointCustomPropertyNames::IsCustomPropertyName(Name);
 }
 
 TUniquePtr<IPCGAttributeAccessor> FPCGPoint::CreateCustomPropertyAccessor(FName Name)

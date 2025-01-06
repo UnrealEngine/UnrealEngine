@@ -183,6 +183,9 @@ protected:
 	/** Returns true if node supports data objects that are only resident on GPU (not CPU). */
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const { return false; }
 
+	/** Returns true if node supports any point data format. If not a conversion (costly) will happen on the node inputs. */
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return false; }
+
 #if WITH_EDITOR
 	virtual bool ShouldLog() const { return true; }
 #endif

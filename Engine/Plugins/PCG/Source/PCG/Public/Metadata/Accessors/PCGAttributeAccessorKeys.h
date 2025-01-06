@@ -72,6 +72,17 @@ public:
 	bool GetKeys(int32 InStart, TArrayView<const ObjectType*> OutKeys) const;
 
 	/**
+	 * Retrieve in the given array indices that can be accessed for Accessor/AccessorKeys that support it
+	 * It will wrap around if the index/range goes outside the number of keys.
+	 * @param InStart - Index to start looking in the keys.
+	 * @param InCount - Number of indices to get.
+	 * @param OutKeyIndices - Out array of key indices. 
+	 * @param OutContiguous - Out value notifying caller that OutKeyIndices is empty but key indices are contiguous so [InStart, InStart+Count-1] is a valid range for the accessor
+	 * @return true if it succeeded, false otherwise.
+	 */
+	virtual bool GetKeyIndices(int32 InStart, int32 InCount, TArray<int32>& OutKeyIndices, bool& bOutContiguous) const { return false; }
+
+	/**
 	* Retrieve in the given argument pointer of the wanted type.
 	* Need to be a supported type, such as FPCGPoint, PCGMetadataEntryKey or void.
 	* It will wrap around if the index goes outside the number of keys.

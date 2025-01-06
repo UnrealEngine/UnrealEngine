@@ -166,12 +166,13 @@ namespace PCGSelfPruningElement
 
 		check(IterationState.InputPointData);
 		const PCGPointOctree::FPointOctree& Octree = IterationState.InputPointData->GetPointOctree();
+		const TConstPCGValueRange<FTransform> TransformRange = IterationState.InputPointData->GetConstTransformValueRange();
 
 		int32 CheckTimeSlicingCount = 0;
 
 		TArray<const PCGPointOctree::FPointRef*, TInlineAllocator<256>> ElementsToTest;
 
-		auto SetupQueryInfo = [&IterationState](const PCGPointOctree::FPointRef& PointRef, FBodyInstance* OtherBodyInstance, EPCGCollisionQueryFlag CollisionQueryFlag, FBodyInstance*& OutInstance, PhysicsInterfaceTypes::FInlineShapeArray& OutShapes, FCollisionShape& OutSimpleShape)
+		auto SetupQueryInfo = [&IterationState, &TransformRange](const PCGPointOctree::FPointRef& PointRef, FBodyInstance* OtherBodyInstance, EPCGCollisionQueryFlag CollisionQueryFlag, FBodyInstance*& OutInstance, PhysicsInterfaceTypes::FInlineShapeArray& OutShapes, FCollisionShape& OutSimpleShape)
 		{
 			const int32 EntryIndex = PointRef.Index;
 			OutInstance = IterationState.CollisionWrapper.GetBodyInstance(EntryIndex);
@@ -197,7 +198,7 @@ namespace PCGSelfPruningElement
 					}
 				}
 
-				OutInstance->UpdateBodyScale(IterationState.InputPointData->GetTransform(PointRef.Index).GetScale3D());
+				OutInstance->UpdateBodyScale(TransformRange[PointRef.Index].GetScale3D());
 				const bool bFirstChoice = FPCGCollisionWrapper::GetShapeArray(OutInstance, CollisionQueryFlag, OutShapes);
 
 				if (OutShapes.IsEmpty())
@@ -268,7 +269,7 @@ namespace PCGSelfPruningElement
 			PhysicsInterfaceTypes::FInlineShapeArray OtherShapes;
 			FCollisionShape OtherSimpleShape;
 
-			const FTransform& PointTransform = IterationState.InputPointData->GetTransform(PointRef.Index);
+			const FTransform& PointTransform = TransformRange[PointRef.Index];
 			const bool bThisHasComplexShapes = SetupQueryInfo(PointRef, nullptr, InCollisionQueryFlag, ThisInstance, ThisShapes, ThisSimpleShape);
 			FTransform TransformNoScale = FTransform(PointTransform.GetRotation(), PointTransform.GetLocation());
 
@@ -281,7 +282,7 @@ namespace PCGSelfPruningElement
 
 				bool bOtherHasComplexShapes = SetupQueryInfo(*OtherPointRef, ThisInstance, OtherCollisionQueryFlag, OtherInstance, OtherShapes, OtherSimpleShape);
 
-				const FTransform& OtherPointTransform = IterationState.InputPointData->GetTransform(OtherPointRef->Index);
+				const FTransform& OtherPointTransform = TransformRange[OtherPointRef->Index];
 				FTransform OtherTransformNoScale = FTransform(OtherPointTransform.GetRotation(), OtherPointTransform.GetLocation());
 
 				// Four cases here:
@@ -389,6 +390,10 @@ namespace PCGSelfPruningElement
 
 		int32 CheckTimeSlicingCount = 0;
 
+		const TConstPCGValueRange<FTransform> TransformRange = IterationState.InputPointData->GetConstTransformValueRange();
+		const TConstPCGValueRange<FVector> BoundsMinRange = IterationState.InputPointData->GetConstBoundsMinValueRange();
+		const TConstPCGValueRange<FVector> BoundsMaxRange = IterationState.InputPointData->GetConstBoundsMaxValueRange();
+
 		while (IterationState.CurrentPointIndex < IterationState.SortedPointRefs.Num())
 		{
 			// Don't check too many times. Pre-increment will make sure we always at least process "TimeSliceFrequencyCheck" elements at each iteration.
@@ -409,12 +414,12 @@ namespace PCGSelfPruningElement
 			}
 
 			IterationState.ExclusionPoints.Add(PointRef.Index);
-			const FTransform& PointTransform = IterationState.InputPointData->GetTransform(PointRef.Index);
-			const FVector PointLocalCenter = IterationState.InputPointData->GetLocalCenter(PointRef.Index);
+			const FTransform& PointTransform = TransformRange[PointRef.Index];
+			const FVector PointLocalCenter = PCGPointHelpers::GetLocalCenter(BoundsMinRange[PointRef.Index], BoundsMaxRange[PointRef.Index]);
 
-			Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(PointTransform.TransformPosition(PointLocalCenter), FVector::Zero()), [&IterationState, &PointTransform](const PCGPointOctree::FPointRef InPointRef)
+			Octree.FindElementsWithBoundsTest(FBoxCenterAndExtent(PointTransform.TransformPosition(PointLocalCenter), FVector::Zero()), [&IterationState, &PointTransform, &TransformRange](const PCGPointOctree::FPointRef InPointRef)
 			{
-				const FTransform& OtherPointTransform = IterationState.InputPointData->GetTransform(InPointRef.Index);
+				const FTransform& OtherPointTransform = TransformRange[InPointRef.Index];
 				if ((PointTransform.GetLocation() - OtherPointTransform.GetLocation()).SquaredLength() <= SMALL_NUMBER && !IterationState.ExclusionPoints.Contains(InPointRef.Index))
 				{
 					IterationState.ExcludedPoints.Add(InPointRef.Index);

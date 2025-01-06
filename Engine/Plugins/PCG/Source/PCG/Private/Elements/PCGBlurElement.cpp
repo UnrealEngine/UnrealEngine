@@ -227,7 +227,7 @@ bool FPCGBlurElement::ExecuteInternal(FPCGContext* InContext) const
 							switch (Settings->BlurMode)
 							{
 							case EPCGBlurElementMode::Linear:
-								Weight = 1.0 - FVector::Distance(PointLocation, IterState.InputPointData->GetTransform(Neighbor).GetLocation()) / Settings->SearchDistance;
+								Weight = 1.0 - FVector::Distance(PointLocation, IterState.InputPointData->GetPoints()[Neighbor].Transform.GetLocation()) / Settings->SearchDistance;
 								break;
 							case EPCGBlurElementMode::Gaussian:
 								Weight = GaussianRatio * FMath::Exp(-SquaredDistance * GaussianExpRatio);

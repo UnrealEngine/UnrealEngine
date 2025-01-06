@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGElement.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 
 #include "Interfaces/IPluginManager.h"
@@ -48,6 +49,8 @@ void FPCGModule::StartupModule()
 
 	// Registering accessor methods
 	AttributeAccessorFactory.RegisterDefaultMethods();
+	AttributeAccessorFactory.RegisterMethods<UPCGBasePointData>(UPCGBasePointData::GetPointAccessorMethods());
+	// @todo_pcg: Eventually remove the UPCGPointData method registration because the UPCGBasePointData accessors are compatible
 	AttributeAccessorFactory.RegisterMethods<UPCGPointData>(UPCGPointData::GetPointAccessorMethods());
 
 	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
@@ -64,6 +67,7 @@ void FPCGModule::PreExit()
 	// Unregistering accessor methods
 	AttributeAccessorFactory.UnregisterDefaultMethods();
 	AttributeAccessorFactory.UnregisterMethods<UPCGPointData>();
+	AttributeAccessorFactory.UnregisterMethods<UPCGBasePointData>();
 
 #if WITH_EDITOR
 	DeregisterNativeElementDeterminismTests();

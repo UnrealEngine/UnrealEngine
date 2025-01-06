@@ -413,6 +413,21 @@ bool IPCGElement::PrepareData(FPCGContext* Context) const
 		}
 	}
 
+	if (!SupportsBasePointDataInputs(Context))
+	{
+		for (FPCGTaggedData& Data : Context->InputData.TaggedData)
+		{
+			if (const UPCGBasePointData* BasePointData = Cast<UPCGBasePointData>(Data.Data))
+			{
+				// No doesn't support anything else than UPCGPointData
+				if (!BasePointData->IsA<UPCGPointData>())
+				{
+					Data.Data = BasePointData->ToPointData(Context);
+				}
+			}
+		}
+	}
+
 	return PrepareDataInternal(Context);
 }
 

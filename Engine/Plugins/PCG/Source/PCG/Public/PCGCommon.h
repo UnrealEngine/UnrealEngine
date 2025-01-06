@@ -43,6 +43,35 @@ namespace PCGPinIdHelpers
 	uint64 GetPinIndexFromPinId(FPCGPinId PinId);
 }
 
+namespace PCGPointCustomPropertyNames
+{
+	bool IsCustomPropertyName(FName Name);
+
+	const FName ExtentsName = TEXT("Extents");
+	const FName LocalCenterName = TEXT("LocalCenter");
+	const FName PositionName = TEXT("Position");
+	const FName RotationName = TEXT("Rotation");
+	const FName ScaleName = TEXT("Scale");
+	const FName LocalSizeName = TEXT("LocalSize");
+	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
+}
+
+// Value names need to match EPCGPointProperties
+UENUM(meta = (Bitflags))
+enum class EPCGPointNativeProperties : uint32
+{
+	None = 0 UMETA(Hidden),
+	Transform = 1 << 0,
+	Density = 1 << 1,
+	BoundsMin = 1 << 2,
+	BoundsMax = 1 << 3,
+	Color = 1 << 4,
+	Steepness = 1 << 5,
+	Seed = 1 << 6,
+	MetadataEntry = 1 << 7,
+};
+ENUM_CLASS_FLAGS(EPCGPointNativeProperties);
+
 UENUM(meta = (Bitflags))
 enum class EPCGChangeType : uint32
 {

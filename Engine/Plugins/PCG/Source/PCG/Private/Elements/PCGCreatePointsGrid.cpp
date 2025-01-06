@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
+#include "Data/PCGPointArrayData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
@@ -207,67 +208,99 @@ bool FPCGCreatePointsGridElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	int32 NumIterations = static_cast<int32>(NumIterations64);
-	
-	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
-	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
+	const int32 NumIterations = static_cast<int32>(NumIterations64);
+		
+	UPCGBasePointData* PtData = nullptr;
+	TPCGValueRange<FTransform> TransformRange;
+	TPCGValueRange<int32> SeedRange;
 
-	UPCGPointData* PtData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-	check(PtData);
+	auto InitFunc = [Context, Settings, CellSize, NumIterations, &PtData, &TransformRange, &SeedRange]()
+	{ 
+		PtData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		
+		check(PtData);
+				
+		PtData->SetNumPoints(NumIterations);
 
-	TArray<FPCGPoint>& OutputPoints = PtData->GetMutablePoints();
-	Output.Data = PtData;
-
-	FPCGAsync::AsyncPointProcessing(Context, NumIterations, OutputPoints, [Settings, CullingShape, &PointCountX, &PointCountY, &PointOffsetX, &PointOffsetY, &PointOffsetZ, &CellSize, &GridExtents, &LocalTransform](int32 Index, FPCGPoint& OutPoint)
-	{
-		OutPoint = FPCGPoint();
-
-		double XCoordinate = (Index % PointCountX) + PointOffsetX;
-		double YCoordinate = ((Index / PointCountX) % PointCountY) + PointOffsetY;
-		double ZCoordinate = (Index / (PointCountX * PointCountY)) + PointOffsetZ;
-
-		if (Settings->PointPosition == EPCGPointPosition::CellCenter)
-		{
-			// If extents are smaller than a point in that dimension, place in center, otherwise offset 
-			XCoordinate += 0.5;
-			YCoordinate += 0.5;
-			ZCoordinate += 0.5;
-		}
-
-		// If the extends are smaller than the point, set point to origin
-		if (GridExtents.X < CellSize.X / 2.0)
-		{
-			XCoordinate = 0.0;
-		}
-		if (GridExtents.Y < CellSize.Y / 2.0)
-		{
-			YCoordinate = 0.0;
-		}
-		if (GridExtents.Z < CellSize.Z / 2.0)
-		{
-			ZCoordinate = 0.0;
-		}
-
-		FTransform PointTransform = FTransform(FVector((CellSize.X * XCoordinate) - GridExtents.X, (CellSize.Y * YCoordinate) - GridExtents.Y, (CellSize.Z * ZCoordinate) - GridExtents.Z));
-
-		if (Settings->CoordinateSpace == EPCGCoordinateSpace::LocalComponent || Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
-		{
-			PointTransform *= LocalTransform;
-		}
-
-		OutPoint.Transform = PointTransform;
-
+		// Set Steepness
+		PtData->SetSteepness(Settings->PointSteepness);
 		if (Settings->bSetPointsBounds)
 		{
-			OutPoint.SetExtents(CellSize * 0.5);
+			PtData->SetExtents(CellSize * 0.5);
+		}
+						
+		TransformRange = PtData->GetTransformValueRange();
+		SeedRange = PtData->GetSeedValueRange();
+	};
+
+	auto ProcessFunc = [Settings, CullingShape, &PointCountX, &PointCountY, &PointOffsetX, &PointOffsetY, &PointOffsetZ, &CellSize, &GridExtents, &LocalTransform, &TransformRange, &SeedRange](int32 StartIndex, int32 StartWriteIndex, int32 Count)
+	{
+		ensure(TransformRange.Num() == SeedRange.Num() && (StartWriteIndex + Count) <= TransformRange.Num());
+
+		int32 NumWritten = 0;
+		for(int32 Index = StartIndex; Index < StartIndex+Count; ++Index)
+		{
+			double XCoordinate = (Index % PointCountX) + PointOffsetX;
+			double YCoordinate = ((Index / PointCountX) % PointCountY) + PointOffsetY;
+			double ZCoordinate = (Index / (PointCountX * PointCountY)) + PointOffsetZ;
+
+			if (Settings->PointPosition == EPCGPointPosition::CellCenter)
+			{
+				// If extents are smaller than a point in that dimension, place in center, otherwise offset 
+				XCoordinate += 0.5;
+				YCoordinate += 0.5;
+				ZCoordinate += 0.5;
+			}
+
+			// If the extends are smaller than the point, set point to origin
+			if (GridExtents.X < CellSize.X / 2.0)
+			{
+				XCoordinate = 0.0;
+			}
+			if (GridExtents.Y < CellSize.Y / 2.0)
+			{
+				YCoordinate = 0.0;
+			}
+			if (GridExtents.Z < CellSize.Z / 2.0)
+			{
+				ZCoordinate = 0.0;
+			}
+
+			FTransform PointTransform = FTransform(FVector((CellSize.X * XCoordinate) - GridExtents.X, (CellSize.Y * YCoordinate) - GridExtents.Y, (CellSize.Z * ZCoordinate) - GridExtents.Z));
+
+			if (Settings->CoordinateSpace == EPCGCoordinateSpace::LocalComponent || Settings->CoordinateSpace == EPCGCoordinateSpace::OriginalComponent)
+			{
+				PointTransform *= LocalTransform;
+			}
+
+			// Discards points outside of the volume
+			if (!CullingShape || (CullingShape->GetDensityAtPosition(PointTransform.GetLocation()) > 0.0f))
+			{
+				const int32 WriteIndex = StartWriteIndex + NumWritten;
+				TransformRange[WriteIndex] = PointTransform;
+				SeedRange[WriteIndex] = PCGHelpers::ComputeSeedFromPosition(PointTransform.GetLocation());
+				NumWritten++;
+			}
 		}
 
-		OutPoint.Steepness = Settings->PointSteepness;
-		OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(PointTransform.GetLocation());
+		return NumWritten;
+	};
 
-		// Discards points outside of the volume
-		return !CullingShape || (CullingShape->GetDensityAtPosition(PointTransform.GetLocation()) > 0.0f);
-	});
+	auto MoveRangeFunc = [&PtData](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
+	{
+		PtData->MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+	};
+
+	auto FinishFunc = [&PtData](int32 NumWritten)
+	{
+		PtData->SetNumPoints(NumWritten);
+	};
+
+	FPCGAsync::AsyncProcessingRangeEx(&Context->AsyncState, NumIterations, InitFunc, ProcessFunc, MoveRangeFunc, FinishFunc, false);
+
+	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
+	Output.Data = PtData;
 
 	return true;
 }

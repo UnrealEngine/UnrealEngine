@@ -6,7 +6,9 @@
 #include "PCGEditorUtils.h"
 #include "PCGAssetExporterUtils.h"
 
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGPointArrayData.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
@@ -145,7 +147,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	// Create Root Data
 	UPCGPointData* RootPointData = NewObject<UPCGPointData>(Asset);
 	UPCGMetadata* RootMetadata = RootPointData->MutableMetadata();
-	TArray<FPCGPoint>& Roots = RootPointData->GetMutablePoints();
+
 	RootMetadata->CreateAttribute<FString>(TEXT("Name"), World->GetName(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 	RootMetadata->CreateAttribute<FSoftObjectPath>(TEXT("Source"), FSoftObjectPath(World), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/true);
 
@@ -159,7 +161,6 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 	// Create PCGData
 	UPCGPointData* PointData = NewObject<UPCGPointData>(Asset);
 	UPCGMetadata* PointMetadata = PointData->MutableMetadata();
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
 
 	// Add to data collection
 	{
@@ -203,14 +204,18 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 
 	// Hierarchy root point
 	{
-		FPCGPoint& RootPoint = Points.Emplace_GetRef(FTransform::Identity, /*Density=*/1.0f, /*Seed=*/0);
-		RootPoint.Steepness = 1.0f;
-		RootPoint.BoundsMin = RootPoint.BoundsMax = FVector::Zero();
+		PointData->SetNumPoints(1);
+		PointData->SetTransform(FTransform::Identity);
+		PointData->SetDensity(1.0f);
+		PointData->SetBoundsMin(FVector::Zero());
+		PointData->SetBoundsMax(FVector::Zero());
+		PointData->SetSteepness(1.0f);
+		PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::MetadataEntry | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax | EPCGPointNativeProperties::Seed);
 
-		PointMetadata->InitializeOnSet(RootPoint.MetadataEntry);
-		ActorIndexAttribute->SetValue(RootPoint.MetadataEntry, 0);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		PointMetadata->InitializeOnSet(MetadataEntryRange[0]);
+		ActorIndexAttribute->SetValue(MetadataEntryRange[0], 0);
 	}
-
 
 	// Make sure all actors are loaded
 	TMap<UWorldPartition*, TArray<FWorldPartitionReference>> ActorReferencesPerWorldPartition;
@@ -336,25 +341,32 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 			ParentActor = ParentActor->GetAttachParentActor();
 		}
 
-		auto MakePoint = [&](const FTransform& Transform, const FSoftObjectPath& MeshPath, const FBox& MeshBounds, const TArray<UMaterialInterface*>& MeshMaterials)
+		auto MakePoint = [&](int32 PointIndex, const FTransform& Transform, const FSoftObjectPath& MeshPath, const FBox& MeshBounds, const TArray<UMaterialInterface*>& MeshMaterials)
 		{
-			FPCGPoint& Point = Points.Emplace_GetRef(Transform, /*Density=*/1.0f, PCGHelpers::ComputeSeedFromPosition(Transform.GetLocation()));
-			Point.BoundsMin = MeshBounds.Min;
-			Point.BoundsMax = MeshBounds.Max;
-			Point.Steepness = 1.0f;
+			TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+			TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+			TPCGValueRange<FVector> BoundsMinRange = PointData->GetBoundsMinValueRange();
+			TPCGValueRange<FVector> BoundsMaxRange = PointData->GetBoundsMaxValueRange();
+			TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
 
-			PointMetadata->InitializeOnSet(Point.MetadataEntry);
-			MeshAttribute->SetValue(Point.MetadataEntry, MeshPath);
+			TransformRange[PointIndex] = Transform;
+			SeedRange[PointIndex] = PCGHelpers::ComputeSeedFromPosition(Transform.GetLocation());
+			BoundsMinRange[PointIndex] = MeshBounds.Min;
+			BoundsMaxRange[PointIndex] = MeshBounds.Max;
+			
+			int64& MetadataEntry = MetadataEntryRange[PointIndex];
+			PointMetadata->InitializeOnSet(MetadataEntry);
+			MeshAttribute->SetValue(MetadataEntry, MeshPath);
 
 			if (!MeshMaterials.IsEmpty())
 			{
-				MaterialAttribute->SetValue(Point.MetadataEntry, FSoftObjectPath(MeshMaterials[0]));
+				MaterialAttribute->SetValue(MetadataEntry, FSoftObjectPath(MeshMaterials[0]));
 			}
 
-			ActorIndexAttribute->SetValue(Point.MetadataEntry, ActorIndex);
-			ParentIndexAttribute->SetValue(Point.MetadataEntry, ParentActorIndex);
-			RelativeTransformAttribute->SetValue(Point.MetadataEntry, RelativeTransform);
-			HierarchyDepthAttribute->SetValue(Point.MetadataEntry, HierarchyDepth);
+			ActorIndexAttribute->SetValue(MetadataEntry, ActorIndex);
+			ParentIndexAttribute->SetValue(MetadataEntry, ParentActorIndex);
+			RelativeTransformAttribute->SetValue(MetadataEntry, RelativeTransform);
+			HierarchyDepthAttribute->SetValue(MetadataEntry, HierarchyDepth);
 
 			// For all tags, if the tag is of format 'Name:Value' then create attribute Name and assign Value, otherwise
 			// create a boolean attribute with the name given by the sanitized tag string.
@@ -365,7 +377,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 
 				if (TagData.IsValid() && TagToAttributeMap.Contains(FName(TagData.GetOriginalAttribute())))
 				{
-					PCG::Private::SetAttributeFromTag(TagData, PointMetadata, Point.MetadataEntry, /*bCanCreateAttribute=*/false);
+					PCG::Private::SetAttributeFromTag(TagData, PointMetadata, MetadataEntry, /*bCanCreateAttribute=*/false);
 				}
 			}
 		};
@@ -383,23 +395,28 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 			const FBox MeshBounds = StaticMesh->GetBoundingBox();
 			TArray<UMaterialInterface*> Materials = SMC->GetMaterials();
 
+			const int FirstIndex = PointData->GetNumPoints();
+
 			// For all instances (or a single instance if this is a static mesh and not an ISM)
 			// if a static mesh -> use actor transform (which might be wrong?)
 			// if ISM -> get instance transform in world space
 			if (UInstancedStaticMeshComponent* ISMC = Cast<UInstancedStaticMeshComponent>(SMC))
 			{
 				const int InstanceCount = ISMC->GetNumInstances();
+				
+				PointData->SetNumPoints(PointData->GetNumPoints() + InstanceCount);
 				for (int I = 0; I < InstanceCount; ++I)
 				{
 					FTransform InstanceTransform;
 					ISMC->GetInstanceTransform(I, InstanceTransform, /*bWorldSpace=*/true);
 
-					MakePoint(InstanceTransform, MeshPath, MeshBounds, Materials);
+					MakePoint(FirstIndex+I, InstanceTransform, MeshPath, MeshBounds, Materials);
 				}
 			}
 			else
 			{
-				MakePoint(ActorTransform, MeshPath, MeshBounds, Materials);
+				PointData->SetNumPoints(PointData->GetNumPoints() + 1);
+				MakePoint(FirstIndex, ActorTransform, MeshPath, MeshBounds, Materials);
 			}
 		}
 
@@ -408,10 +425,13 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 
 	// Finally, create root point in the root data
 	{
-		FPCGPoint& RootPoint = Roots.Emplace_GetRef(FTransform::Identity, 1.0f, 0);
-		RootPoint.BoundsMin = AllActorBounds.Min;
-		RootPoint.BoundsMax = AllActorBounds.Max;
-		RootPoint.Steepness = 1.0f;
+		RootPointData->SetNumPoints(1);
+		RootPointData->SetTransform(FTransform::Identity);
+		RootPointData->SetDensity(1.0f);
+		RootPointData->SetSeed(0);
+		RootPointData->SetBoundsMin(AllActorBounds.Min);
+		RootPointData->SetBoundsMax(AllActorBounds.Max);
+		RootPointData->SetSteepness(1.0f);
 	}
 
 	return true;

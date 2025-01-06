@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Helpers/PCGPointHelpers.h"
 
 #include "Math/Box.h"
 #include "PCGPoint.generated.h"
@@ -35,11 +36,6 @@ public:
 	FPCGPoint() = default;
 	FPCGPoint(const FTransform& InTransform, float InDensity, int32 InSeed);
 
-	FBox GetLocalBounds() const;
-	FBox GetLocalDensityBounds() const;
-	void SetLocalBounds(const FBox& InBounds);
-	FBoxSphereBounds GetDensityBounds() const;
-
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Properties)
 	FTransform Transform;
 
@@ -64,30 +60,70 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Properties|Metadata")
 	int64 MetadataEntry = -1;
 
-	FVector GetExtents() const { return (BoundsMax - BoundsMin) / 2.0; }
+	FBox GetLocalBounds() const
+	{
+		return PCGPointHelpers::GetLocalBounds(BoundsMin, BoundsMax);
+	}
+
+	FBox GetLocalDensityBounds() const
+	{
+		return PCGPointHelpers::GetLocalDensityBounds(Steepness, BoundsMin, BoundsMax);
+	}
+
+	void SetLocalBounds(const FBox& InBounds)
+	{
+		PCGPointHelpers::SetLocalBounds(InBounds, BoundsMin, BoundsMax);
+	}
+
+	FBoxSphereBounds GetDensityBounds() const
+	{
+		return PCGPointHelpers::GetDensityBounds(Transform, Steepness, BoundsMin, BoundsMax);
+	}
+
+	FVector GetExtents() const 
+	{ 
+		return PCGPointHelpers::GetExtents(BoundsMin, BoundsMax);
+	}
+
 	void SetExtents(const FVector& InExtents)
 	{
-		const FVector Center = GetLocalCenter();
-		BoundsMin = Center - InExtents;
-		BoundsMax = Center + InExtents;
+		PCGPointHelpers::SetExtents(InExtents, BoundsMin, BoundsMax);
 	}
 
-	FVector GetScaledExtents() const { return GetExtents() * Transform.GetScale3D(); }
+	FVector GetScaledExtents() const 
+	{ 
+		return PCGPointHelpers::GetScaledExtents(Transform, BoundsMin, BoundsMax);
+	}
 
-	FVector GetLocalCenter() const { return (BoundsMax + BoundsMin) / 2.0; }
+	FVector GetLocalCenter() const 
+	{ 
+		return PCGPointHelpers::GetLocalCenter(BoundsMin, BoundsMax);
+	}
+	
 	void SetLocalCenter(const FVector& InCenter)
 	{
-		const FVector Delta = InCenter - GetLocalCenter();
-		BoundsMin += Delta;
-		BoundsMax += Delta;
+		PCGPointHelpers::SetLocalCenter(InCenter, BoundsMin, BoundsMax);
 	}
 
-	FVector GetLocalSize() const { return BoundsMax - BoundsMin; }
-	FVector GetScaledLocalSize() const { return GetLocalSize() * Transform.GetScale3D(); }
+	FVector GetLocalSize() const 
+	{ 
+		return PCGPointHelpers::GetLocalSize(BoundsMin, BoundsMax);
+	}
+	
+	FVector GetScaledLocalSize() const 
+	{ 
+		return PCGPointHelpers::GetScaledLocalSize(Transform, BoundsMin, BoundsMax);
+	}
 
-	void ApplyScaleToBounds();
+	void ApplyScaleToBounds()
+	{
+		PCGPointHelpers::ApplyScaleToBounds(Transform, BoundsMin, BoundsMax);
+	}
 
-	void ResetPointCenter(const FVector& BoundsRatio);
+	void ResetPointCenter(const FVector& BoundsRatio)
+	{
+		PCGPointHelpers::ResetPointCenter(BoundsRatio, Transform, BoundsMin, BoundsMax);
+	}
 
 	using PointCustomPropertyGetter = TFunction<bool(const FPCGPoint&, void*)>;
 	using PointCustomPropertySetter = TFunction<bool(FPCGPoint&, const void*)>;

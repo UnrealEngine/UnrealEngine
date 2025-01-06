@@ -10,129 +10,19 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
 #include "Algo/Transform.h"
+#include "Containers/StridedView.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
-#include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPointData)
 
-static TAutoConsoleVariable<bool> CVarCacheFullPointDataCrc(
-	TEXT("pcg.Cache.FullPointDataCrc"),
-	true,
-	TEXT("Enable fine-grained CRC of point data for change tracking on elements that request it, rather than using data UID."));
+#define PCG_POINTDATA_MAKERANGE_BASE(RangeType, MakeViewType, Type, Field) RangeType<Type>(MakeViewType(sizeof(FPCGPoint), Points.IsEmpty() ? nullptr : &Points[0].Field, Points.Num()));
+
+#define PCG_POINTDATA_MAKERANGE(Type, Field) PCG_POINTDATA_MAKERANGE_BASE(TPCGValueRange, MakeStridedView, Type, Field)
+#define PCG_POINTDATA_MAKECONSTRANGE(Type, Field) PCG_POINTDATA_MAKERANGE_BASE(TConstPCGValueRange, MakeConstStridedView, Type, Field)
 
 namespace PCGPointHelpers
 {
-	bool GetDistanceRatios(const FPCGPoint& InPoint, const FVector& InPosition, FVector& OutRatios)
-	{
-		FVector LocalPosition = InPoint.Transform.InverseTransformPosition(InPosition);
-		LocalPosition -= (InPoint.BoundsMax + InPoint.BoundsMin) / 2;
-		LocalPosition /= InPoint.GetExtents();
-
-		// ]-2+s, 2-s] is the valid range of values
-		const FVector::FReal LowerBound = InPoint.Steepness - 2;
-		const FVector::FReal HigherBound = 2 - InPoint.Steepness;
-
-		if (LocalPosition.X <= LowerBound || LocalPosition.X > HigherBound ||
-			LocalPosition.Y <= LowerBound || LocalPosition.Y > HigherBound ||
-			LocalPosition.Z <= LowerBound || LocalPosition.Z > HigherBound)
-		{
-			return false;
-		}
-
-		// [-s, +s] is the range where the density is 1 on that axis
-		const FVector::FReal XDist = FMath::Max(0, FMath::Abs(LocalPosition.X) - InPoint.Steepness);
-		const FVector::FReal YDist = FMath::Max(0, FMath::Abs(LocalPosition.Y) - InPoint.Steepness);
-		const FVector::FReal ZDist = FMath::Max(0, FMath::Abs(LocalPosition.Z) - InPoint.Steepness);
-
-		const FVector::FReal DistanceScale = FMath::Max(2 - 2 * InPoint.Steepness, KINDA_SMALL_NUMBER);
-
-		OutRatios.X = XDist / DistanceScale;
-		OutRatios.Y = YDist / DistanceScale;
-		OutRatios.Z = ZDist / DistanceScale;
-		return true;
-	}
-
-	FVector::FReal ManhattanDensity(const FPCGPoint& InPoint, const FVector& InPosition)
-	{
-		FVector Ratios;
-		if (GetDistanceRatios(InPoint, InPosition, Ratios))
-		{
-			return InPoint.Density * (1 - Ratios.X) * (1 - Ratios.Y) * (1 - Ratios.Z);
-		}
-		else
-		{
-			return 0;
-		}
-	}
-
-	FVector::FReal InverseEuclidianDistance(const FPCGPoint& InPoint, const FVector& InPosition)
-	{
-		FVector Ratios;
-		if (GetDistanceRatios(InPoint, InPosition, Ratios))
-		{
-			return 1.0 - Ratios.Length();
-		}
-		else
-		{
-			return 0;
-		}
-	}
-
-	/** Computes reasonable overlap ratio for point, 1d, 2d and volume overlaps, to be used as weights.
-	* Note that this assumes that either data set is homogeneous in its points dimension (either 0d, 1d, 2d, 3d)
-	* Otherwise there will be some artifacts from our assumption here (namely using a 1.0 value for the additional coordinates).
-	*/
-	FVector::FReal ComputeOverlapRatio(const FBox& Numerator, const FBox& Denominator)
-	{
-		const FVector NumeratorExtent = Numerator.GetExtent();
-		const FVector DenominatorExtent = Denominator.GetExtent();
-
-		return (FVector::FReal)((DenominatorExtent.X > 0 ? NumeratorExtent.X / DenominatorExtent.X : 1.0) *
-			(DenominatorExtent.Y > 0 ? NumeratorExtent.Y / DenominatorExtent.Y : 1.0) *
-			(DenominatorExtent.Z > 0 ? NumeratorExtent.Z / DenominatorExtent.Z : 1.0));
-	}
-
-	FVector::FReal VolumeOverlap(const FPCGPoint& InPoint, const FBox& InBounds, const FMatrix& InInverseTransform)
-	{
-		// This is similar in idea to SAT considering we have two boxes - since we will test all 6 axes.
-		// However, there is some uncertainty due to rotation, and using the overlap value as-is is an overestimation, which might not be critical in this case
-		// TODO: investigate if we should do a 8-pt test instead (would be more precise, but significantly more costly).
-		// Implementation note: we are using FMatrix here because we want to support non-uniform scales
-		const FBox PointBounds = InPoint.GetLocalDensityBounds();
-
-		FMatrix PointTransformToInTransform = InPoint.Transform.ToMatrixWithScale() * InInverseTransform;
-		const FBox PointBoundsTransformed = PointBounds.TransformBy(PointTransformToInTransform);
-
-		const FBox FirstOverlap = InBounds.Overlap(PointBoundsTransformed);
-		if (!FirstOverlap.IsValid)
-		{
-			return 0;
-		}
-
-		FMatrix InTransformToPointTransform = PointTransformToInTransform.Inverse();
-		const FBox InBoundsTransformed = InBounds.TransformBy(InTransformToPointTransform);
-
-		const FBox SecondOverlap = InBoundsTransformed.Overlap(PointBounds);
-		if (!SecondOverlap.IsValid)
-		{
-			return 0;
-		}
-
-		return FMath::Min(ComputeOverlapRatio(FirstOverlap, InBounds), ComputeOverlapRatio(SecondOverlap, InBoundsTransformed));
-	}
-
-	/** Helper function for additive blending of quaternions (copied from ControlRig) */
-	FQuat AddQuatWithWeight(const FQuat& Q, const FQuat& V, float Weight)
-	{
-		FQuat BlendQuat = V * Weight;
-
-		if ((Q | BlendQuat) >= 0.0f)
-			return Q + BlendQuat;
-		else
-			return Q - BlendQuat;
-	}
-
 	void Lerp(const FPCGPoint& A, const FPCGPoint& B, float Ratio, const UPCGMetadata* SourceMetadata, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata)
 	{
 		check(Ratio >= 0 && Ratio <= 1.0f);
@@ -254,14 +144,12 @@ void UPCGPointData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Points.GetAllocatedSize() + Octree.GetSizeBytes() + PCGPointOctree.GetSizeBytes() + sizeof(Bounds));
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Points.GetAllocatedSize() + Octree.GetSizeBytes());
 }
 
 TArray<FPCGPoint>& UPCGPointData::GetMutablePoints()
 {
-	bOctreeIsDirty = true;
-	bOctreeOldIsDirty = true;
-	bBoundsAreDirty = true;
+	DirtyCache();
 	return Points;
 }
 
@@ -276,56 +164,6 @@ const UPCGPointData::PointOctree& UPCGPointData::GetOctree() const
 	return Octree;
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-const PCGPointOctree::FPointOctree& UPCGPointData::GetPointOctree() const
-{
-	if (bOctreeIsDirty)
-	{
-		RebuildOctree();
-	}
-
-	return PCGPointOctree;
-}
-
-void UPCGPointData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
-{
-	Super::AddToCrc(Ar, bFullDataCrc);
-
-	// The code below has non-trivial cost, and can be disabled from console.
-	if (!bFullDataCrc || !CVarCacheFullPointDataCrc.GetValueOnAnyThread())
-	{
-		// Fallback to UID
-		AddUIDToCrc(Ar);
-		return;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::AddToCrc);
-
-	FString ClassName = StaticClass()->GetPathName();
-	Ar << ClassName;
-
-	if (Points.Num() == 0)
-	{
-		return;
-	}
-
-	// Crc point data.
-	{
-		// Create copy so we can zero-out the metadata keys which are non-deterministic.
-		for (const FPCGPoint& OriginalPoint : Points)
-		{
-			FPCGPoint Point = OriginalPoint;
-			Point.MetadataEntry = 0;
-			Ar << Point;
-		} 
-	}
-
-	// Crc metadata.
-	if (const UPCGMetadata* PCGMetadata = ConstMetadata())
-	{
-		PCGMetadata->AddToCrc(Ar, bFullDataCrc);
-	}
-}
 
 TUniquePtr<IPCGAttributeAccessor> UPCGPointData::CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
 {
@@ -391,131 +229,84 @@ TArray<FTransform> UPCGPointData::GetTransformsCopy() const
 	return Transforms;
 }
 
-const FTransform& UPCGPointData::GetTransform(int32 InPointIndex) const
+TPCGValueRange<FTransform> UPCGPointData::GetTransformValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].Transform;
+	return PCG_POINTDATA_MAKERANGE(FTransform, Transform);
 }
 
-float UPCGPointData::GetDensity(int32 InPointIndex) const
+TPCGValueRange<float> UPCGPointData::GetDensityValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].Density;
+	return PCG_POINTDATA_MAKERANGE(float, Density);
 }
 
-const FVector& UPCGPointData::GetBoundsMin(int32 InPointIndex) const
+TPCGValueRange<FVector> UPCGPointData::GetBoundsMinValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].BoundsMin;
+	return PCG_POINTDATA_MAKERANGE(FVector, BoundsMin);
 }
 
-const FVector& UPCGPointData::GetBoundsMax(int32 InPointIndex) const
+TPCGValueRange<FVector> UPCGPointData::GetBoundsMaxValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].BoundsMax;
+	return PCG_POINTDATA_MAKERANGE(FVector, BoundsMax);
 }
 
-const FVector4& UPCGPointData::GetColor(int32 InPointIndex) const
+TPCGValueRange<FVector4> UPCGPointData::GetColorValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].Color;
+	return PCG_POINTDATA_MAKERANGE(FVector4, Color);
 }
 
-float UPCGPointData::GetSteepness(int32 InPointIndex) const
+TPCGValueRange<float> UPCGPointData::GetSteepnessValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].Steepness;
+	return PCG_POINTDATA_MAKERANGE(float, Steepness);
 }
 
-int32 UPCGPointData::GetSeed(int32 InPointIndex) const
+TPCGValueRange<int32> UPCGPointData::GetSeedValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].Seed;
+	return PCG_POINTDATA_MAKERANGE(int32, Seed);
 }
 
-int64 UPCGPointData::GetMetadataEntry(int32 InPointIndex) const
+TPCGValueRange<int64> UPCGPointData::GetMetadataEntryValueRange(bool bAllocate)
 {
-	return Points[InPointIndex].MetadataEntry;
+	return PCG_POINTDATA_MAKERANGE(int64, MetadataEntry);
 }
 
-FBoxSphereBounds UPCGPointData::GetDensityBounds(int32 InPointIndex) const
+TConstPCGValueRange<FTransform> UPCGPointData::GetConstTransformValueRange() const
 {
-	return Points[InPointIndex].GetDensityBounds();
+	return PCG_POINTDATA_MAKECONSTRANGE(FTransform, Transform);
 }
 
-FBox UPCGPointData::GetLocalDensityBounds(int32 InPointIndex) const
+TConstPCGValueRange<float> UPCGPointData::GetConstDensityValueRange() const
 {
-	return Points[InPointIndex].GetLocalDensityBounds();
+	return PCG_POINTDATA_MAKECONSTRANGE(float, Density);
 }
 
-FBox UPCGPointData::GetLocalBounds(int32 InPointIndex) const
+TConstPCGValueRange<FVector> UPCGPointData::GetConstBoundsMinValueRange() const
 {
-	return Points[InPointIndex].GetLocalBounds();
+	return PCG_POINTDATA_MAKECONSTRANGE(FVector, BoundsMin);
 }
 
-FVector UPCGPointData::GetLocalCenter(int32 InPointIndex) const
+TConstPCGValueRange<FVector> UPCGPointData::GetConstBoundsMaxValueRange() const
 {
-	return Points[InPointIndex].GetLocalCenter();
+	return PCG_POINTDATA_MAKECONSTRANGE(FVector, BoundsMax);
 }
 
-FVector UPCGPointData::GetExtents(int32 InPointIndex) const
+TConstPCGValueRange<FVector4> UPCGPointData::GetConstColorValueRange() const
 {
-	return Points[InPointIndex].GetExtents();
+	return PCG_POINTDATA_MAKECONSTRANGE(FVector4, Color);
 }
 
-FVector UPCGPointData::GetScaledExtents(int32 InPointIndex) const
+TConstPCGValueRange<float> UPCGPointData::GetConstSteepnessValueRange() const
 {
-	return Points[InPointIndex].GetScaledExtents();
+	return PCG_POINTDATA_MAKECONSTRANGE(float, Steepness);
 }
 
-FVector UPCGPointData::GetLocalSize(int32 InPointIndex) const
+TConstPCGValueRange<int32> UPCGPointData::GetConstSeedValueRange() const
 {
-	return Points[InPointIndex].GetLocalSize();
+	return PCG_POINTDATA_MAKECONSTRANGE(int32, Seed);
 }
 
-FVector UPCGPointData::GetScaledLocalSize(int32 InPointIndex) const
+TConstPCGValueRange<int64> UPCGPointData::GetConstMetadataEntryValueRange() const
 {
-	return Points[InPointIndex].GetScaledLocalSize();
-}
-
-FBox UPCGPointData::GetBounds() const
-{
-	if (bBoundsAreDirty)
-	{
-		RecomputeBounds();
-	}
-
-	return Bounds;
-}
-
-void UPCGPointData::RecomputeBounds() const
-{
-	FScopeLock Lock(&CachedDataLock);
-
-	if (!bBoundsAreDirty)
-	{
-		return;
-	}
-
-	FBox NewBounds(EForceInit::ForceInit);
-	for (const FPCGPoint& Point : Points)
-	{
-		FBoxSphereBounds PointBounds = Point.GetDensityBounds();
-		NewBounds += FBox::BuildAABB(PointBounds.Origin, PointBounds.BoxExtent);
-	}
-
-	Bounds = NewBounds;
-	bBoundsAreDirty = false;
-}
-
-void UPCGPointData::CopyPointsFrom(const UPCGPointData* InData, const TArray<int>& InDataIndices)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::CopyPointsFrom);
-	check(InData);
-	Points.SetNum(InDataIndices.Num());
-
-	// TODO: parallel-for this?
-	for (int PointIndex = 0; PointIndex < InDataIndices.Num(); ++PointIndex)
-	{
-		Points[PointIndex] = InData->Points[InDataIndices[PointIndex]];
-	}
-
-	bBoundsAreDirty = true;
-	bOctreeIsDirty = true;
-	bOctreeOldIsDirty = true;
+	return PCG_POINTDATA_MAKECONSTRANGE(int64, MetadataEntry);
 }
 
 void UPCGPointData::SetPoints(const TArray<FPCGPoint>& InPoints)
@@ -523,57 +314,9 @@ void UPCGPointData::SetPoints(const TArray<FPCGPoint>& InPoints)
 	GetMutablePoints() = InPoints;
 }
 
-void UPCGPointData::InitializeFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName)
-{
-	check(InActor);
-	check(Metadata && Metadata->GetAttributeCount() == 0);
-
-	AddSinglePointFromActor(InActor, bOutOptionalSanitizedTagAttributeName);
-}
-
-void UPCGPointData::AddSinglePointFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName)
-{
-	check(InActor);
-
-	FPCGPoint& Point = GetMutablePoints().Emplace_GetRef();
-	Point.Steepness = 1.0f;
-	Point.Transform = InActor->GetActorTransform();
-
-	const FVector& Position = Point.Transform.GetLocation();
-	Point.Seed = PCGHelpers::ComputeSeed((int)Position.X, (int)Position.Y, (int)Position.Z);
-
-	const FBox LocalBounds = PCGHelpers::GetActorLocalBounds(InActor);
-	Point.BoundsMin = LocalBounds.Min;
-	Point.BoundsMax = LocalBounds.Max;
-
-	Point.MetadataEntry = Metadata->AddEntry();
-
-	FPCGMetadataAttribute<FSoftObjectPath>* ActorReferenceAttribute = Metadata->FindOrCreateAttribute(PCGPointDataConstants::ActorReferenceAttribute, FSoftObjectPath(), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false);
-	if (ActorReferenceAttribute)
-	{
-		ActorReferenceAttribute->SetValue(Point.MetadataEntry, FSoftObjectPath(InActor));
-	}
-
-	bool bSanitizedAttributeNames = false;
-
-	// Parse tags as well
-	for (FName Tag : InActor->Tags)
-	{
-		PCG::Private::FParseTagResult TagData(Tag);
-		if (PCG::Private::SetAttributeFromTag(TagData, Metadata, Point.MetadataEntry, /*bCanCreateAttribute=*/true))
-		{
-			bSanitizedAttributeNames |= TagData.HasBeenSanitized();
-		}
-	}
-
-	if (bOutOptionalSanitizedTagAttributeName)
-	{
-		*bOutOptionalSanitizedTagAttributeName = bSanitizedAttributeNames;
-	}
-}
-
 FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 {
+	// This check has an overhead but this method is blueprint callable and we want to avoid crashing
 	if (Points.IsValidIndex(Index))
 	{
 		return Points[Index];
@@ -583,173 +326,6 @@ FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 		UE_LOG(LogPCG, Error, TEXT("Invalid index in GetPoint call"));
 		return FPCGPoint();
 	}
-}
-
-bool UPCGPointData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
-{
-	// Run a projection but don't change the point transform. There is a large overlap in code/functionality so this shares one code path.
-	FPCGProjectionParams Params{};
-	Params.bProjectPositions = Params.bProjectRotations = Params.bProjectScales = false;
-	Params.ColorBlendMode = EPCGProjectionColorBlendMode::SourceValue;
-
-	// The ProjectPoint implementation in this class returns true if the query point is overlapping the point data, which is what SamplePoint should return, so forward the return value.
-	return ProjectPoint(InTransform, InBounds, Params, OutPoint, OutMetadata);
-}
-
-bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
-{
-	return ProjectPoint(InTransform, InBounds, InParams, OutPoint, OutMetadata, true);
-}
-
-bool UPCGPointData::ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, bool bUseBounds) const
-{
-	//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::SamplePoint);
-	if (bOctreeIsDirty)
-	{
-		RebuildOctree();
-	}
-
-	TArray<TPair<int32, FVector::FReal>, TInlineAllocator<4>> Contributions;
-	const bool bSampleInVolume = (InBounds.GetExtent() != FVector::ZeroVector);
-
-	if (!bSampleInVolume)
-	{
-		const FVector InPosition = InTransform.GetLocation();
-		PCGPointOctree.FindElementsWithBoundsTest(FBoxCenterAndExtent(InPosition, FVector::Zero()), [this, &InPosition, &Contributions](const PCGPointOctree::FPointRef& InPointRef) 
-		{
-			Contributions.Emplace(InPointRef.Index, PCGPointHelpers::InverseEuclidianDistance(Points[InPointRef.Index], InPosition));
-		});
-	}
-	else
-	{
-		FBox TransformedBounds = InBounds.TransformBy(InTransform);
-		FMatrix InTransformInverseMatrix = InTransform.ToMatrixWithScale().Inverse();
-
-		PCGPointOctree.FindElementsWithBoundsTest(FBoxCenterAndExtent(TransformedBounds.GetCenter(), TransformedBounds.GetExtent()), [this, bUseBounds, &InBounds, &InTransformInverseMatrix, &Contributions](const PCGPointOctree::FPointRef& InPointRef)
-		{
-			const FVector::FReal Contribution = bUseBounds ? PCGPointHelpers::VolumeOverlap(Points[InPointRef.Index], InBounds, InTransformInverseMatrix) : 1.0;
-			if (Contribution > 0)
-			{
-				Contributions.Emplace(InPointRef.Index, Contribution);
-			}
-		});
-	}
-
-	FVector::FReal SumContributions = 0;
-	FVector::FReal MaxContribution = 0;
-	int32 MaxContributor = INDEX_NONE;
-
-	for (const TPair<int32, FVector::FReal>& Contribution : Contributions)
-	{
-		SumContributions += Contribution.Value;
-
-		if (Contribution.Value > MaxContribution)
-		{
-			MaxContribution = Contribution.Value;
-			MaxContributor = Contribution.Key;
-		}
-	}
-
-	if (SumContributions <= 0)
-	{
-		return false;
-	}
-
-	// Rationale: 
-	// When doing volume-to-volume intersection, we want the final density to reflect the amount of overlap
-	// if any - hence the volume overlap computation before.
-	// But, considering that some points may/will overlap (incl. due to steepness), we want to make sure we do not
-	// sum up to more than the total volume. 
-	// Note that this might create some artifacts on the edges in some instances, but we will revisit this once we have a
-	// better and sufficiently efficient solution.
-	const FVector::FReal DensityNormalizationFactor = ((SumContributions > 1.0) ? (1.0 / SumContributions) : 1.0);
-
-	TArray<TPair<const FPCGPoint*, float>, TInlineAllocator<4>> ContributionsForMetadata;
-
-	// Computed weighted average of spatial properties
-	FVector WeightedPosition = FVector::ZeroVector;
-	FQuat WeightedQuat = FQuat(0.0, 0.0, 0.0, 0.0);
-	FVector WeightedScale = FVector::ZeroVector;
-	FVector::FReal WeightedDensity = 0;
-	FVector WeightedBoundsMin = FVector::ZeroVector;
-	FVector WeightedBoundsMax = FVector::ZeroVector;
-	FVector4 WeightedColor = FVector4::Zero();
-	float WeightedSteepness = 0;
-
-	for (const TPair<int32, FVector::FReal>& Contribution : Contributions)
-	{
-		const FPCGPoint& SourcePoint = Points[Contribution.Key];
-		const FVector::FReal Weight = Contribution.Value / SumContributions;
-
-		WeightedPosition += SourcePoint.Transform.GetLocation() * Weight;
-		WeightedQuat = PCGPointHelpers::AddQuatWithWeight(WeightedQuat, SourcePoint.Transform.GetRotation(), Weight);
-		WeightedScale += SourcePoint.Transform.GetScale3D() * Weight;
-
-		if (!bSampleInVolume)
-		{
-			WeightedDensity += PCGPointHelpers::ManhattanDensity(SourcePoint, InTransform.GetLocation());
-		}
-		else
-		{
-			WeightedDensity += SourcePoint.Density * (bUseBounds ? (Contribution.Value * DensityNormalizationFactor) : Weight);
-		}
-
-		WeightedBoundsMin += SourcePoint.BoundsMin * Weight;
-		WeightedBoundsMax += SourcePoint.BoundsMax * Weight;
-		WeightedColor += SourcePoint.Color * Weight;
-		WeightedSteepness += SourcePoint.Steepness * Weight;
-
-		ContributionsForMetadata.Emplace(&Points[Contribution.Key], static_cast<float>(Weight));
-	}
-
-	// Finally, apply changes to point, based on the projection settings
-	if (InParams.bProjectPositions)
-	{
-		OutPoint.Transform.SetLocation(bSampleInVolume ? WeightedPosition : InTransform.GetLocation());
-	}
-	else
-	{
-		OutPoint.Transform.SetLocation(InTransform.GetLocation());
-	}
-
-	if (InParams.bProjectRotations)
-	{
-		WeightedQuat.Normalize();
-		OutPoint.Transform.SetRotation(WeightedQuat);
-	}
-	else
-	{
-		OutPoint.Transform.SetRotation(InTransform.GetRotation());
-	}
-
-	if (InParams.bProjectScales)
-	{
-		OutPoint.Transform.SetScale3D(WeightedScale);
-	}
-	else
-	{
-		OutPoint.Transform.SetScale3D(InTransform.GetScale3D());
-	}
-
-	OutPoint.Density = static_cast<float>(WeightedDensity);
-	OutPoint.BoundsMin = WeightedBoundsMin;
-	OutPoint.BoundsMax = WeightedBoundsMax;
-	OutPoint.Color = WeightedColor;
-	OutPoint.Steepness = WeightedSteepness;
-
-	if (OutMetadata)
-	{
-		//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::SamplePoint::SetupMetadata);
-		// Initialise metadata entry for this temporary point
-		UPCGMetadataAccessorHelpers::InitializeMetadataWithParent(OutPoint, OutMetadata, Points[MaxContributor], Metadata);
-
-		if (ContributionsForMetadata.Num() > 1)
-		{
-			OutMetadata->ComputePointWeightedAttribute(OutPoint, MakeArrayView(ContributionsForMetadata), Metadata);
-		}
-	}
-
-	return true;
 }
 
 void UPCGPointData::RebuildOctreeOld() const
@@ -762,7 +338,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::RebuildOctree)
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::RebuildOctreeOld)
 	check(bOctreeOldIsDirty);
 
 	FBox PointBounds = GetBounds();
@@ -778,30 +354,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UPCGPointData::RebuildOctree() const
-{
-	FScopeLock Lock(&CachedDataLock);
-
-	if (!bOctreeIsDirty)
-	{
-		return;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPointData::RebuildOctree)
-	check(bOctreeIsDirty);
-
-	FBox PointBounds = GetBounds();
-	PCGPointOctree::FPointOctree NewOctree(PointBounds.GetCenter(), PointBounds.GetExtent().Length());
-
-	for (int32 Index = 0; Index < Points.Num(); ++Index)
-	{
-		NewOctree.AddElement(PCGPointOctree::FPointRef(Index, Points[Index].GetDensityBounds()));
-	}
-
-	PCGPointOctree = MoveTemp(NewOctree);
-	bOctreeIsDirty = false;
-}
-
 UPCGSpatialData* UPCGPointData::CopyInternal(FPCGContext* Context) const
 {
 	UPCGPointData* NewPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
@@ -810,58 +362,15 @@ UPCGSpatialData* UPCGPointData::CopyInternal(FPCGContext* Context) const
 	return NewPointData;
 }
 
-void UPCGPointData::Flatten()
+void UPCGPointData::MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
 {
-	if (!Metadata)
+	if (RangeStartIndex != MoveToIndex && NumElements > 0)
 	{
-		return;
-	}
-
-	// If there is no more attributes, reset all keys from points to invalid
-	if (Metadata->GetAttributeCount() == 0)
-	{
-		bool bWasModified = false;
-		for (FPCGPoint& Point : Points)
-		{
-			if (Point.MetadataEntry != PCGInvalidEntryKey)
-			{
-				if (!bWasModified)
-				{
-					Modify();
-					bWasModified = true;
-				}
-
-				Point.MetadataEntry = PCGInvalidEntryKey;
-			}
-		}
-
-		return;
-	}
-
-	// Gather all the keys that are not invalid
-	TArray<PCGMetadataEntryKey> EntryKeys;
-	EntryKeys.Reserve(Points.Num());
-	for (const FPCGPoint& Point : Points)
-	{
-		if (Point.MetadataEntry != PCGInvalidEntryKey)
-		{
-			EntryKeys.Add(Point.MetadataEntry);
-		}
-	}
-
-	// Then flatten and compress the Metadata for all invalid entry keys. Return true if something changed.
-	if (Metadata->FlattenAndCompress(EntryKeys))
-	{
-		Modify();
-
-		// Go over all the points and assign all a new entry key for all points that has a valid entry key in the first place.
-		PCGMetadataEntryKey CurrentEntryKey = 0;
-		for (FPCGPoint& Point : Points)
-		{
-			if (Point.MetadataEntry != PCGInvalidEntryKey)
-			{
-				Point.MetadataEntry = CurrentEntryKey++;
-			}
-		}
+		check(Points.IsValidIndex(MoveToIndex) && Points.IsValidIndex(MoveToIndex + NumElements - 1) && Points.IsValidIndex(RangeStartIndex) && Points.IsValidIndex(RangeStartIndex + NumElements - 1));
+		std::memmove(&Points[MoveToIndex], &Points[RangeStartIndex], sizeof(FPCGPoint) * NumElements);
 	}
 }
+
+#undef PCG_POINTDATA_MAKERANGE_BASE
+#undef PCG_POINTDATA_MAKERANGE
+#undef PCG_POINTDATA_MAKECONSTRANGE

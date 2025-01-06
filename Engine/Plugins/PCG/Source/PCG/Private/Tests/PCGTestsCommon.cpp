@@ -126,57 +126,6 @@ namespace PCGTestsCommon
 		return NewObject<AActor>();
 	}
 
-	UPCGPointData* CreateEmptyPointData()
-	{
-		return NewObject<UPCGPointData>();
-	}
-
-	UPCGPointData* CreatePointData()
-	{
-		UPCGPointData* SinglePointData = CreateEmptyPointData();
-
-		check(SinglePointData);
-
-		SinglePointData->GetMutablePoints().Emplace();
-
-		return SinglePointData;
-	}
-
-	UPCGPointData* CreatePointData(const FVector& InLocation)
-	{
-		UPCGPointData* SinglePointData = CreatePointData();
-
-		check(SinglePointData);
-		check(SinglePointData->GetMutablePoints().Num() == 1);
-
-		SinglePointData->GetMutablePoints()[0].Transform.SetLocation(InLocation);
-
-		return SinglePointData;
-	}
-
-	/** Creates a point data with PointCount many points, and randomizes the Transform, Color, and Density */
-	UPCGPointData* CreateRandomPointData(int32 PointCount, int32 Seed, bool bRandomDensity)
-	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-
-		Points.Reserve(PointCount);
-	
-		FRandomStream RandomSource(Seed);
-		for (int I = 0; I < PointCount; ++I)
-		{
-			FQuat Rotation(FRotator(RandomSource.FRandRange(0.f, 360.f)).Quaternion()); 
-			FVector Scale(RandomSource.VRand());
-			FVector Location(RandomSource.VRand());
-
-			FPCGPoint& Point = Points.Emplace_GetRef(FTransform(Rotation, Location, Scale), 1.f, I);
-			Point.Color = RandomSource.VRand();
-			Point.Density = bRandomDensity ? RandomSource.GetFraction() : 1.0f;
-		}
-
-		return PointData;
-	}
-
 	UPCGPolyLineData* CreatePolyLineData()
 	{
 		// TODO: spline, landscape spline

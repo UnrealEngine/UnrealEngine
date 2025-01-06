@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Data/PCGBasePointData.h"
+#include "Utils/PCGValueRange.h"
 
+#include "Containers/StridedView.h"
 #include "Math/GenericOctreePublic.h"
 #include "Math/GenericOctree.h"
 
@@ -18,11 +20,6 @@ namespace PCGPointHelpers
 	void Lerp(const FPCGPoint& A, const FPCGPoint& B, float Ratio, const UPCGMetadata* SourceMetadata, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata);
 	void Bilerp(const FPCGPoint& X0Y0, const FPCGPoint& X1Y0, const FPCGPoint& X0Y1, const FPCGPoint& X1Y1, const UPCGMetadata* SourceMetadata, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, float XFactor, float YFactor);
 	void BilerpWithSnapping(const FPCGPoint& X0Y0, const FPCGPoint& X1Y0, const FPCGPoint& X0Y1, const FPCGPoint& X1Y1, const UPCGMetadata* SourceMetadata, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, float XFactor, float YFactor);
-}
-
-namespace PCGPointDataConstants
-{
-	const FName ActorReferenceAttribute = TEXT("ActorReference");
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -83,11 +80,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End UObject Interface
 
-	// ~Begin UPCGData interface
-	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Point; }
-	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
-	// ~End UPCGData interface
-
 	// Static helper to create an accessor on a data that doesn't yet exist, as accessors for point data don't rely on existing data.
 	static TUniquePtr<IPCGAttributeAccessor> CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
 
@@ -99,47 +91,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual TArray<FTransform> GetTransformsCopy() const override;
 
-	virtual const FTransform& GetTransform(int32 InPointIndex) const override;
-	virtual float GetDensity(int32 InPointIndex) const override;
-	virtual const FVector& GetBoundsMin(int32 InPointIndex) const override;
-	virtual const FVector& GetBoundsMax(int32 InPointIndex) const override;
-	virtual const FVector4& GetColor(int32 InPointIndex) const override;
-	virtual float GetSteepness(int32 InPointIndex) const override;
-	virtual int32 GetSeed(int32 InPointIndex) const override;
-	virtual int64 GetMetadataEntry(int32 InPointIndex) const override;
+	virtual TPCGValueRange<FTransform> GetTransformValueRange(bool bAllocate = true) override;
+	virtual TPCGValueRange<float> GetDensityValueRange(bool bAllocate = true) override;
+	virtual TPCGValueRange<FVector> GetBoundsMinValueRange(bool bAllocate = true) override;
+	virtual TPCGValueRange<FVector> GetBoundsMaxValueRange(bool bAllocate = true) override;
+	virtual TPCGValueRange<FVector4> GetColorValueRange(bool bAllocate = true) override;
+	virtual TPCGValueRange<float> GetSteepnessValueRange(bool bAllocate = true) override;
+	virtual TPCGValueRange<int32> GetSeedValueRange(bool bAllocate = true) override;
+	virtual TPCGValueRange<int64> GetMetadataEntryValueRange(bool bAllocate = true) override;
 
-	virtual FBoxSphereBounds GetDensityBounds(int32 InPointIndex) const override;
-	virtual FBox GetLocalDensityBounds(int32 InPointIndex) const override;
-	virtual FBox GetLocalBounds(int32 InPointIndex) const override;
-	virtual FVector GetLocalCenter(int32 InPointIndex) const override;
-	virtual FVector GetExtents(int32 InPointIndex) const override;
-	virtual FVector GetScaledExtents(int32 InPointIndex) const override;
-	virtual FVector GetLocalSize(int32 InPointIndex) const override;
-	virtual FVector GetScaledLocalSize(int32 InPointIndex) const override;
+	virtual TConstPCGValueRange<FTransform> GetConstTransformValueRange() const override;
+	virtual TConstPCGValueRange<float> GetConstDensityValueRange() const override;
+	virtual TConstPCGValueRange<FVector> GetConstBoundsMinValueRange() const override;
+	virtual TConstPCGValueRange<FVector> GetConstBoundsMaxValueRange() const override;
+	virtual TConstPCGValueRange<FVector4> GetConstColorValueRange() const override;
+	virtual TConstPCGValueRange<float> GetConstSteepnessValueRange() const override;
+	virtual TConstPCGValueRange<int32> GetConstSeedValueRange() const override;
+	virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
+	
+	virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
 	// ~End UPCGBasePointData interface
 
 	// ~Begin UPCGSpatialData interface
-	virtual int GetDimension() const override { return 0; }
-	virtual FBox GetBounds() const override;
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const { return this; }
-	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-	virtual bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
-
 protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	// ~End UPCGSpatialData interface
 
-	// ~Begin UPCGData interface
-	virtual bool SupportsFullDataCrc() const override { return true; }
-	// ~End UPCGData interface
-
 public:
-	/** Initializes a single point based on the given actor */
-	void InitializeFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName = nullptr);
-
-	/** Adds a single point based on the given actor */
-	void AddSinglePointFromActor(AActor* InActor, bool* bOutOptionalSanitizedTagAttributeName = nullptr);
-
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	const TArray<FPCGPoint>& GetPoints() const { return Points; }
 
@@ -148,6 +127,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	virtual int32 GetNumPoints() const override { return Points.Num(); }
+
+	virtual void SetNumPoints(int32 InNumPoints) override { Points.SetNum(InNumPoints); }
 
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	bool IsEmpty() const { return Points.IsEmpty(); }
@@ -158,19 +139,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	void SetPoints(const TArray<FPCGPoint>& InPoints);
 
-	UFUNCTION(BlueprintCallable, Category = SpatialData)
-	void CopyPointsFrom(const UPCGPointData* InData, const TArray<int>& InDataIndices);
-
-	/** Make a pass on Metadata to flatten parenting and only keep entries used by points. */
-	virtual void Flatten() override;
-
 	TArray<FPCGPoint>& GetMutablePoints();
-	
-	/** Get the dirty status of the Octree. Note that the Point Octree can be rebuilt from another thread, so this info can be invalidated at anytime. */
-	virtual bool IsPointOctreeDirty() const { return bOctreeIsDirty; }
-	virtual const PCGPointOctree::FPointOctree& GetPointOctree() const override;
-
-	bool ProjectPoint(const FTransform& InTransform, const FBox& InBounds, const FPCGProjectionParams& InParams, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata, bool bUseBounds) const;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use GetPointOctree instead")
@@ -181,18 +150,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	void RebuildOctreeOld() const;
-	void RebuildOctree() const;
-	void RecomputeBounds() const;
 
+	virtual void DirtyCache() override
+	{
+		Super::DirtyCache();
+		bOctreeOldIsDirty = true;
+	}
+	
 	UPROPERTY()
 	TArray<FPCGPoint> Points;
 
-	mutable FCriticalSection CachedDataLock;
-	mutable PCGPointOctree::FPointOctree PCGPointOctree;
-	mutable FBox Bounds; // TODO: review if this needs to be threadsafe
-	mutable bool bBoundsAreDirty = true;
 	mutable bool bOctreeOldIsDirty = true;
-	mutable bool bOctreeIsDirty = true;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// deprecated

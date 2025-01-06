@@ -1,0 +1,152 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PCGPointArray.h"
+
+FPCGPointArray::FPCGPointArray()
+{
+	FPCGPoint DefaultPoint;
+	Transform.SetValue(DefaultPoint.Transform);
+	Density.SetValue(DefaultPoint.Density);
+	BoundsMin.SetValue(DefaultPoint.BoundsMin);
+	BoundsMax.SetValue(DefaultPoint.BoundsMax);
+	Color.SetValue(DefaultPoint.Color);
+	Steepness.SetValue(DefaultPoint.Steepness);
+	Seed.SetValue(DefaultPoint.Seed);
+	MetadataEntry.SetValue(DefaultPoint.MetadataEntry);
+}
+
+void FPCGPointArray::SetNumPoints(int32 InNumPoints)
+{
+	NumPoints = InNumPoints;
+	
+	// Reallocate arrays that are currently allocated
+	Transform.SetNum(NumPoints, /*bAllocate=*/false);
+	Density.SetNum(NumPoints, /*bAllocate=*/false);
+	BoundsMin.SetNum(NumPoints, /*bAllocate=*/false);
+	BoundsMax.SetNum(NumPoints, /*bAllocate=*/false);
+	Color.SetNum(NumPoints, /*bAllocate=*/false);
+	Steepness.SetNum(NumPoints, /*bAllocate=*/false);
+	Seed.SetNum(NumPoints, /*bAllocate=*/false);
+	MetadataEntry.SetNum(NumPoints, /*bAllocate=*/false);
+}
+
+void FPCGPointArray::Allocate(EPCGPointNativeProperties InProperties)
+{
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Transform))
+	{
+		Transform.Allocate();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Density))
+	{
+		Density.Allocate();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::BoundsMin))
+	{
+		BoundsMin.Allocate();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::BoundsMax))
+	{
+		BoundsMax.Allocate();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Color))
+	{
+		Color.Allocate();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Steepness))
+	{
+		Steepness.Allocate();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Seed))
+	{
+		Seed.Allocate();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::MetadataEntry))
+	{
+		MetadataEntry.Allocate();
+	}
+}
+
+void FPCGPointArray::Free(EPCGPointNativeProperties InProperties)
+{
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Transform))
+	{
+		Transform.Free();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Density))
+	{
+		Density.Free();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::BoundsMin))
+	{
+		BoundsMin.Free();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::BoundsMax))
+	{
+		BoundsMax.Free();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Color))
+	{
+		Color.Free();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Steepness))
+	{
+		Steepness.Free();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::Seed))
+	{
+		Seed.Free();
+	}
+
+	if (EnumHasAnyFlags(InProperties, EPCGPointNativeProperties::MetadataEntry))
+	{
+		MetadataEntry.Free();
+	}
+}
+
+void FPCGPointArray::MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
+{
+	if (RangeStartIndex != MoveToIndex && NumElements > 0)
+	{
+		Transform.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		Density.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		BoundsMin.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		BoundsMax.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		Color.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		Steepness.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		Seed.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+		MetadataEntry.MoveRange(RangeStartIndex, MoveToIndex, NumElements);
+	}
+}
+
+TArray<FTransform> FPCGPointArray::GetTransformCopy() const
+{
+	return Transform.GetCopy();
+}
+
+bool FPCGPointArray::Serialize(FArchive& Ar)
+{
+	Ar << NumPoints;
+	Transform.Serialize(Ar);
+	Density.Serialize(Ar);
+	BoundsMin.Serialize(Ar);
+	BoundsMax.Serialize(Ar);
+	Color.Serialize(Ar);
+	Steepness.Serialize(Ar);
+	Seed.Serialize(Ar);
+	MetadataEntry.Serialize(Ar);
+
+	return true;
+}

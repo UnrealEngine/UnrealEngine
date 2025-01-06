@@ -216,6 +216,20 @@ namespace PCGPinIdHelpers
 	}
 }
 
+namespace PCGPointCustomPropertyNames
+{
+	bool IsCustomPropertyName(FName Name)
+	{
+		return Name == PCGPointCustomPropertyNames::ExtentsName ||
+			Name == PCGPointCustomPropertyNames::LocalCenterName ||
+			Name == PCGPointCustomPropertyNames::PositionName ||
+			Name == PCGPointCustomPropertyNames::RotationName ||
+			Name == PCGPointCustomPropertyNames::ScaleName ||
+			Name == PCGPointCustomPropertyNames::LocalSizeName ||
+			Name == PCGPointCustomPropertyNames::ScaledLocalSizeName;
+	}
+}
+
 namespace PCGQualityHelpers
 {
 	FName GetQualityPinLabel()
