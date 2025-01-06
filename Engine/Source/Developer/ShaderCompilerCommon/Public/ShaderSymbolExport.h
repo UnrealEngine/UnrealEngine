@@ -8,9 +8,12 @@
 
 #include "CoreTypes.h"
 #include "Containers/ContainersFwd.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
-#include "Templates/UniquePtr.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
 #include "Serialization/MemoryReader.h"
+#include "Templates/UniquePtr.h"
 
 class FZipArchiveWriter;
 
@@ -38,11 +41,18 @@ private:
 
 	TUniquePtr<FZipArchiveWriter> ZipWriter;
 	TSet<FString> ExportedShaders;
+	struct FSymbolFileInfo
+	{
+		uint64 Hash;
+		int32 Size;
+	};
+	TMap<FString, FSymbolFileInfo> ExportedSymbolInfo;
 	FString ExportPath;
 	FString InfoFilePath;
-
+	FCriticalSection Cs;
 	uint64 TotalSymbolDataBytes{ 0 };
 	uint64 TotalSymbolData{ 0 };
+	bool bInitialized{ false };
 	bool bExportShaderSymbols{ false };
 
 	struct FShaderInfo
@@ -63,13 +73,13 @@ private:
 template<typename TPlatformShaderSymbolData>
 inline void FShaderSymbolExport::NotifyShaderCompiled(const TConstArrayView<uint8>& PlatformSymbolData, const FString& DebugInfo)
 {
-	static bool bFirst = true;
-	if (bFirst)
+	FScopeLock Lock(&Cs);
+	if (!bInitialized)
 	{
 		// If we get called, we know we're compiling. Do one time initialization
 		// which will create the output directory / open the open file stream.
 		Initialize();
-		bFirst = false;
+		bInitialized = true;
 	}
 
 	if (bExportShaderSymbols)

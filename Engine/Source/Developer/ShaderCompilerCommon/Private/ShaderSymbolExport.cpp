@@ -9,6 +9,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "Hash/CityHash.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PathViews.h"
@@ -139,13 +140,46 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 		return;
 	}
 
-	// Skip this symbol data if we've already exported it before.
+	// If writing to a zipfile (for simplicity's sake, since zipwriter doesn't allow removing/replacing files), or when exporting
+	// symbols info instead of/in addition to full symbols, we just always write the first copy of symbols encountered.
+	// Note this means the actual symbols written in these cases may be non-deterministic, but this won't cause any real problems.
+	// Otherwise, we add an additional condition based on the hash of the symbols, if the new hash is less than the one previously
+	// written we re-write (so we always export a deterministic copy of the symbols in this case).
+
 	bool bAlreadyInSet = false;
 	ExportedShaders.Add(Filename, &bAlreadyInSet);
+	bool bDeterministicSymbols = ZipWriter == nullptr && !ShouldGenerateShaderSymbolsInfo(ShaderFormat);
+
+	// calculate the hash of the new symbols only if we're not exporting deterministically
+	// (we don't need it in that case as described in the comments above)
+	uint64 NewSymbolHash = bDeterministicSymbols ? CityHash64(reinterpret_cast<const char*>(Contents.GetData()), Contents.Num()) : 0u;
 	if (bAlreadyInSet)
 	{
-		// We've already exported this shader hash
-		return;
+		// We've already exported a copy of symbols for this shader hash and are not ensuring exports are deterministic
+		if (!bDeterministicSymbols)
+		{
+			return;
+		}
+		
+		// when ensuring determinism, we further store the hash of the symbols we wrote out, and if the new hash is less than
+		// the previously written one we write it again, so we always choose the same copy of symbols to write during i.e. a cook
+		FSymbolFileInfo* PrevExportedSymbolInfo = ExportedSymbolInfo.Find(Filename);
+		
+		check(PrevExportedSymbolInfo);
+		check(NewSymbolHash != 0u);
+		if (NewSymbolHash >= PrevExportedSymbolInfo->Hash)
+		{
+			return;
+		}
+
+		// new hash is less; adjust stats to account for file we will replace below
+		TotalSymbolDataBytes -= PrevExportedSymbolInfo->Size;
+		TotalSymbolData--;
+	}
+
+	if (bDeterministicSymbols)
+	{
+		ExportedSymbolInfo.Add(Filename, { NewSymbolHash, Contents.Num() });
 	}
 
 	// Emit periodic log messages detailing the size of the shader symbols output file/directory.
