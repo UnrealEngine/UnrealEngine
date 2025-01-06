@@ -97,6 +97,8 @@ private:
 	void DetachAllCallbacks();
 	void RefreshCurrentSongPosFromWallClock();
 	void RefreshCurrentSongPosFromHistory();
+	// always go through this to change ClockHistory
+	void SetClockHistory(const UMidiClockUpdateSubsystem::FClockHistoryPtr&);
 
 	enum class EHistoryFailureType : uint8
 	{

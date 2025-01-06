@@ -4,7 +4,6 @@
 #include "Components/AudioComponent.h"
 #include "HarmonixMetasound/Analysis/MidiSongPosVertexAnalyzer.h"
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
-#include "MetasoundGeneratorHandle.h"
 #include "MetasoundGenerator.h"
 #include "Engine/World.h"
 #include "Async/Async.h"
@@ -280,7 +279,7 @@ void FMetasoundMusicClockDriver::OnStop()
 void FMetasoundMusicClockDriver::Disconnect()
 {
 	check(IsInGameThread());
-	ClockHistory = nullptr;
+	SetClockHistory(nullptr);
 	DetachAllCallbacks();
 	AudioComponentToWatch.Reset();
 	CurrentGeneratorHandle.Reset();
@@ -359,13 +358,13 @@ void FMetasoundMusicClockDriver::DetachAllCallbacks()
 		GraphChangedCallbackHandle.Reset();
 
 	}
-	ClockHistory = nullptr;
+	SetClockHistory(nullptr);
 }
 
 void FMetasoundMusicClockDriver::OnGeneratorAttached()
 {
 	WasEverConnected = true;
-	ClockHistory = UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress);
+	SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 	SmoothedAudioRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
 	SmoothedPlayerExperienceClockHistoryCursor = ClockHistory->CreateReadCursor();
 	SmoothedVideoRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
@@ -374,7 +373,7 @@ void FMetasoundMusicClockDriver::OnGeneratorAttached()
 
 void FMetasoundMusicClockDriver::OnGraphSet()
 {
-	ClockHistory = UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress);
+	SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 	SmoothedAudioRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
 	SmoothedPlayerExperienceClockHistoryCursor = ClockHistory->CreateReadCursor();
 	SmoothedVideoRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
@@ -387,7 +386,7 @@ void FMetasoundMusicClockDriver::OnGeneratorIOUpdatedWithChanges(const TArray<Me
 	{
 		for (auto& VertexInterfaceChange : VertexInterfaceChanges)
 		{
-			ClockHistory = UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress);
+			SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 			SmoothedAudioRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
 			SmoothedPlayerExperienceClockHistoryCursor = ClockHistory->CreateReadCursor();
 			SmoothedVideoRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
@@ -411,7 +410,7 @@ void FMetasoundMusicClockDriver::OnGeneratorDetached()
 		SongPosOffsetMs = ClockComponent->CurrentSmoothedAudioRenderSongPos.SecondsIncludingCountIn * 1000.0f;
 		FreeRunStartTimeSecs = GetWallClockTime();
 	}
-	ClockHistory = nullptr;
+	SetClockHistory(nullptr);
 	SmoothedAudioRenderClockHistoryCursor = HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor();
 	SmoothedPlayerExperienceClockHistoryCursor = HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor();
 	SmoothedVideoRenderClockHistoryCursor = HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor();
@@ -597,6 +596,17 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 	}
 }
 
+void FMetasoundMusicClockDriver::SetClockHistory(const UMidiClockUpdateSubsystem::FClockHistoryPtr& NewHistory)
+{
+	if (NewHistory != ClockHistory)
+	{
+		ClockHistory = NewHistory;
+		// We null this out because ultimately we get the CurrentMapChain from the ClockHistory so if it ever
+		// changes, we need to get a new CurrentMapChain assigned.
+		CurrentMapChain = nullptr;
+	}
+}
+
 void FMetasoundMusicClockDriver::UpdateCurrentTicksForOffsetClock(float SmoothedTick, float SmoothedTempoMapTick)
 {
 	float SmoothedPositionMs = CurrentMapChain->SongMaps->TickToMs(SmoothedTick);
@@ -680,7 +690,7 @@ FMetasoundMusicClockDriver::EHistoryFailureType FMetasoundMusicClockDriver::Calc
 {
 	using namespace HarmonixMetasound::Analysis;
 
-	// A little book keeping for tracking...
+	// A little bookkeeping for tracking...
 	if (MetasoundMusicClockDriver::HighWaterNumDataAvailable < ReadCursor.NumDataAvailable())
 	{
 		MetasoundMusicClockDriver::HighWaterNumDataAvailable = ReadCursor.NumDataAvailable();

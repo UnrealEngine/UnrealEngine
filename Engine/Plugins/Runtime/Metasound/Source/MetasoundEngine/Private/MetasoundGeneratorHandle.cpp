@@ -224,9 +224,19 @@ namespace Metasound
 		
 		check(IsInGameThread());
 
-		// early out if the incoming generator is null and the current generator is null
+		// early out if the incoming generator is null and the current generator is already invalid...
 		if (!Generator.IsValid() && !InGenerator.IsValid())
 		{
+			// If the generator is invalid but WAS, at some point, pointing at a generator,
+			// we need to execute the OnGeneratorSet delegates so they know the generator 
+			// went away!
+			if (Generator.GetWeakPtrTypeHash() != 0 && OnGeneratorSet.IsBound())
+			{
+				OnGeneratorSet.Execute(TWeakPtr<FMetasoundGenerator>(InGenerator));
+			}
+
+			// Now reset the generator so it is back to nullptr...
+			Generator.Reset();
 			return;
 		}
 		
