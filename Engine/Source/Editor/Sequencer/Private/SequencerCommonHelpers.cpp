@@ -2,6 +2,7 @@
 
 #include "SequencerCommonHelpers.h"
 
+#include "Algo/Reverse.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
 #include "FrameNumberDetailsCustomization.h"
@@ -10,6 +11,8 @@
 #include "IStructureDetailsView.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
 #include "MVVM/ViewModels/ChannelModel.h"
+#include "MVVM/ViewModels/FolderModel.h"
+#include "MVVM/ViewModels/LayerBarModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -601,4 +604,224 @@ TArray<TWeakObjectPtr<>> SequencerHelpers::GetSectionObjectsFromTrackAreaModels(
 	}
 
 	return OutWeakSectionObjects;
+}
+
+void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
+	, const TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InItems
+	, const bool bInSortByItemOrder
+	, const bool bInDescending
+	, const bool bInTransact)
+{
+	using namespace UE::Sequencer;
+
+	struct FSortItemCache
+	{
+		TViewModelPtr<FLayerBarModel> LayerBar;
+		TViewModelPtr<ISortableExtension> SortableItem;
+		TViewModelPtr<IOutlinerExtension> OutlinerItem;
+	};
+
+	if (InItems.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieSceneSequence* const Sequence = Sequencer.GetFocusedMovieSceneSequence();
+	if (!IsValid(Sequence))
+	{
+		return;
+	}
+
+	UMovieScene* const MovieScene = Sequence->GetMovieScene();
+	if (!IsValid(Sequence))
+	{
+		return;
+	}
+
+	const FSequencerSelection SequencerSelection = Sequencer.GetSelection();
+
+	// Gather all the selected folder and layer bar models from InItems so we can sort them
+	TMap<TViewModelPtr<FFolderModel>, TArray<TViewModelPtr<FLayerBarModel>>> FolderPairs;
+	TMap<TViewModelPtr<IOutlinerExtension>, TArray<FSortItemCache>> LayerBarSortItems;
+
+	for (const TViewModelPtr<IOutlinerExtension>& TrackItem : InItems)
+	{
+		// Handle folders
+		if (!bInSortByItemOrder)
+		{
+			if (const TViewModelPtr<FFolderModel> FolderModel = TrackItem.ImplicitCast())
+			{
+				TArray<TViewModelPtr<FLayerBarModel>> FolderLayerBars;
+
+				for (const TViewModelPtr<IOutlinerExtension>& ChildTrack : FolderModel->GetChildrenOfType<IOutlinerExtension>())
+				{
+					if (const TViewModelPtr<ITrackAreaExtension> ChildTrackArea = ChildTrack.ImplicitCast())
+					{
+						for (const FViewModelPtr& TrackAreaModel : ChildTrackArea->GetTopLevelChildTrackAreaModels())
+						{
+							if (const TViewModelPtr<FLayerBarModel> LayerBarModel = TrackAreaModel.ImplicitCast())
+							{
+								FolderLayerBars.Add(LayerBarModel);
+							}
+						}
+					}
+				}
+
+				if (!FolderLayerBars.IsEmpty())
+				{
+					FolderPairs.Add(FolderModel, FolderLayerBars);
+				}
+			}
+		}
+
+		// Handle track areas
+		if (const TSharedPtr<ITrackAreaExtension> TrackArea = TrackItem.ImplicitCast())
+		{
+			for (const FViewModelPtr& TrackAreaModel : TrackArea->GetTopLevelChildTrackAreaModels())
+			{
+				if (const TViewModelPtr<FLayerBarModel> LayerBarModel = TrackAreaModel.ImplicitCast())
+				{
+					if (const TViewModelPtr<IOutlinerExtension> OutlinerItem = LayerBarModel->GetLinkedOutlinerItem())
+					{
+						if (const TViewModelPtr<ISortableExtension> SortableItem = OutlinerItem.ImplicitCast())
+						{
+							if (const TViewModelPtr<IOutlinerExtension> ParentOutlinerItem = TrackItem.AsModel()->FindAncestorOfType<IOutlinerExtension>())
+							{
+								// Cache this item info and add it to the array in the map for sorting
+								FSortItemCache NewSortItem;
+								NewSortItem.LayerBar = LayerBarModel;
+								NewSortItem.SortableItem = SortableItem;
+								NewSortItem.OutlinerItem = OutlinerItem;
+								LayerBarSortItems.FindOrAdd(ParentOutlinerItem).Add(NewSortItem);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Begin the transaction operation
+	const FText TransactionText = bInDescending
+		? NSLOCTEXT("Sequencer", "SortByAscending_Transaction", "Sort Tracks (Ascending)")
+		: NSLOCTEXT("Sequencer", "SortByDescending_Transaction", "Sort Tracks (Descending)");
+	FScopedTransaction SortNodesTransaction(TransactionText, bInTransact);
+
+	if (bInTransact)
+	{
+		MovieScene->Modify();
+	}
+
+	// Set the sort order for all selected folders
+	if (!bInSortByItemOrder)
+	{
+		int32 SortOrder = 0;
+		for (TTuple<TViewModelPtr<FFolderModel>, TArray<TViewModelPtr<FLayerBarModel>>>& FolderModel : FolderPairs)
+		{
+			FolderModel.Value.Sort([bInDescending](const TViewModelPtr<FLayerBarModel>& InLayerBarA, const TViewModelPtr<FLayerBarModel>& InLayerBarB) -> bool
+				{
+					if (bInDescending)
+					{
+						return InLayerBarA->ComputeRange().GetLowerBoundValue() > InLayerBarB->ComputeRange().GetLowerBoundValue();
+					}
+					return InLayerBarA->ComputeRange().GetLowerBoundValue() < InLayerBarB->ComputeRange().GetLowerBoundValue();
+				});
+
+			SortOrder = 0;
+			for (const TViewModelPtr<FLayerBarModel>& LayerBar : FolderModel.Value)
+			{
+				if (const TViewModelPtr<IOutlinerExtension> OutlinerItem = LayerBar->GetLinkedOutlinerItem())
+				{
+					if (const TViewModelPtr<ISortableExtension> SortableExtension = OutlinerItem.ImplicitCast())
+					{
+						SortableExtension->SetCustomOrder(SortOrder);
+						++SortOrder;
+					}
+				}
+			}
+		}
+	}
+
+	// Set the sort order for all selected layer bars
+	for (TPair<TViewModelPtr<IOutlinerExtension>, TArray<FSortItemCache>>& LayerBarSortItemPair : LayerBarSortItems)
+	{
+		TViewModelPtr<IOutlinerExtension>& ParentOutlinerItem = LayerBarSortItemPair.Key;
+		TArray<FSortItemCache>& SortItems = LayerBarSortItemPair.Value;
+
+		// Remove all layer models that have a descendant that is selected
+		SortItems.RemoveAll([&SequencerSelection](const FSortItemCache& InSortItem) -> bool
+			{
+				for (const TViewModelPtr<IOutlinerExtension>& ChildOutlinerExtension : InSortItem.OutlinerItem.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
+				{
+					if (SequencerSelection.Outliner.IsSelected(ChildOutlinerExtension))
+					{
+						return true;
+					}
+				}
+				return false;
+			});
+
+		if (!bInSortByItemOrder)
+		{
+			SortItems.Sort([bInDescending](const FSortItemCache& InSortItemA, const FSortItemCache& InSortItemB) -> bool
+				{
+					if (bInDescending)
+					{
+						return InSortItemA.LayerBar->ComputeRange().GetLowerBoundValue() > InSortItemB.LayerBar->ComputeRange().GetLowerBoundValue();
+					}
+					return InSortItemA.LayerBar->ComputeRange().GetLowerBoundValue() < InSortItemB.LayerBar->ComputeRange().GetLowerBoundValue();
+				});
+		}
+
+		// Save the current sortable children and begin the re-ordering operation.
+		// We will attempt to maintain any current custom ordering that exists.
+		TArray<TViewModelPtr<ISortableExtension>> SortableChildren;
+		ParentOutlinerItem.AsModel()->GetChildrenOfType<ISortableExtension>().ToArray(SortableChildren);
+
+		// Sort to make sure we are in the correct order since the array can be out of order from what is actually displayed
+		SortableChildren.Sort([](const TViewModelPtr<ISortableExtension>& InA, const TViewModelPtr<ISortableExtension>& InB) -> bool
+			{
+				return FSortingKey::CompareCustomOrderFirst(InA->GetSortingKey(), InB->GetSortingKey());
+			});
+
+		// Loop backwards and remove items to re-insert while also re-ordering items
+		TArray<int32> ItemIndicesToReinsert;
+
+		for (int32 Index = SortableChildren.Num() - 1; Index >= 0; --Index)
+		{
+			const TViewModelPtr<ISortableExtension>& SortableChild = SortableChildren[Index];
+			const bool bHasItemToSort = SortItems.ContainsByPredicate([&SortableChild](const FSortItemCache& InItemCache)
+				{
+					return InItemCache.SortableItem == SortableChild;
+				});
+			if (bHasItemToSort)
+			{
+				SortableChildren.RemoveAt(Index);
+				ItemIndicesToReinsert.Add(Index);
+			}
+		}
+
+		// Reverse the array since we added while looping backwards through the array
+		Algo::Reverse(ItemIndicesToReinsert);
+
+		// Insert the sorted (selected) items to the array
+		int32 CurrentIndex = 0;
+		for (const int32 ItemIndex : ItemIndicesToReinsert)
+		{
+			if (SortItems.IsValidIndex(CurrentIndex))
+			{
+				SortableChildren.Insert(SortItems[CurrentIndex].SortableItem, ItemIndex);
+				++CurrentIndex;
+			}
+		}
+
+		// Use the SortableChildren index to set the custom order
+		int32 CustomOrder = 0;
+		for (const TViewModelPtr<ISortableExtension> SortableChild : SortableChildren)
+		{
+			SortableChild->SetCustomOrder(CustomOrder++);
+		}
+	}
+
+	Sequencer.RefreshTree();
 }

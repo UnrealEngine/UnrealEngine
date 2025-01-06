@@ -646,6 +646,14 @@ void FOutlinerItemModelMixin::BuildOrganizeContextMenu(FMenuBuilder& MenuBuilder
 				FExecuteAction::CreateSP(SequencerRaw, &FSequencer::RemoveSelectedNodesFromFolders),
 				FCanExecuteAction::CreateLambda([SequencerRaw] { return SequencerRaw->GetSelectedNodesInFolders().Num() > 0; } )));
 	}
+
+	if (!bIsReadOnly)
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("SortBy", "Sort by"),
+			LOCTEXT("SortByTooltip", "Sort the selected tracks by start time of the first layer bar"),
+			FNewMenuDelegate::CreateSP(SequencerRaw, &FSequencer::BuildSortMenu));
+	}
 }
 
 void FOutlinerItemModelMixin::BuildDisplayOptionsMenu(FMenuBuilder& MenuBuilder)

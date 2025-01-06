@@ -492,6 +492,8 @@ public:
 	 */
 	void BuildAddSelectedToNodeGroupMenu(FMenuBuilder& MenuBuilder);
 
+	void BuildSortMenu(FMenuBuilder& MenuBuilder);
+
 	/** Called when an actor is dropped into Sequencer */
 	void OnActorsDropped( const TArray<TWeakObjectPtr<AActor> >& Actors );
 
@@ -1270,6 +1272,8 @@ private:
 	void ForEachSubSequenceRecursively(UMovieSceneSequence* const InSequence, const TFunctionRef<bool(UMovieSceneSequence* const InCurrentSequence)>& InFunction);
 
 	FText GetSidebarSelectionDrawerToolTipText() const;
+
+	void SortSelectedOutlinerItems(const bool bInSortBySelectOrder, const bool bInDescending);
 
 	/** User-supplied settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;

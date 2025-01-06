@@ -21,6 +21,7 @@ namespace UE
 namespace Sequencer
 {
 	class FChannelModel;
+	class IOutlinerExtension;
 	struct FViewModelVariantIterator;
 
 } // namespace Sequencer
@@ -105,6 +106,20 @@ public:
 	 * Gets all section objects from track area models
 	 */
 	static TArray<TWeakObjectPtr<>> GetSectionObjectsFromTrackAreaModels(const UE::Sequencer::FViewModelVariantIterator& InTrackAreaModels);
+
+	/**
+	 * Sorts an array of outliner items by start time of the first layer bar or selection order
+	 * @param Sequencer The Sequencer that the outliner items belong to
+	 * @param InItems The list of outliner items to sort
+	 * @param bInSortByItemOrder If true, sorts by the order of the item in the array instead of by start time of the layer bar
+	 * @param bInDescending If true, sorts in reverse order instead of ascending
+	 * @param bInTransact If true, creates an editor transaction that can be undone
+	 */
+	static void SortOutlinerItems(FSequencer& Sequencer
+		, const TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InItems
+		, const bool bInSortByItemOrder
+		, const bool bInDescending
+		, const bool bInTransact = true);
 };
 
 #undef LOCTEXT_NAMESPACE

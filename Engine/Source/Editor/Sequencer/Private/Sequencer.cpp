@@ -12155,6 +12155,35 @@ void FSequencer::BuildAddSelectedToNodeGroupMenu(FMenuBuilder& MenuBuilder)
 	}
 }
 
+void FSequencer::BuildSortMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SortByStartTimeAscending", "Start Time Ascending"),
+		LOCTEXT("SortByStartTimeAscendingTooltip", "Sort the selected tracks by start time of the first layer bar ascending"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Profiler.Misc.SortAscending")),
+		FUIAction(FExecuteAction::CreateSP(this, &FSequencer::SortSelectedOutlinerItems, false, false)));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SortByStartTimeDescending", "Start Time Descending"),
+		LOCTEXT("SortByStartTimeDescendingTooltip", "Sort the selected tracks by start time of the first layer bar descending"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Profiler.Misc.SortDescending")),
+		FUIAction(FExecuteAction::CreateSP(this, &FSequencer::SortSelectedOutlinerItems, false, true)));
+
+	MenuBuilder.AddMenuSeparator();
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SortBySelectionAscending", "Selection Order Ascending"),
+		LOCTEXT("SortBySelectionAscendingTooltip", "Sort the selected tracks by the order selected ascending"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Profiler.Misc.SortAscending")),
+		FUIAction(FExecuteAction::CreateSP(this, &FSequencer::SortSelectedOutlinerItems, true, false)));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("SortBySelectionDescending", "Selection Order Descending"),
+		LOCTEXT("SortBySelectionDescendingTooltip", "Sort the selected tracks by the order selected descending"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Profiler.Misc.SortDescending")),
+		FUIAction(FExecuteAction::CreateSP(this, &FSequencer::SortSelectedOutlinerItems, true, true)));
+}
+
 void FSequencer::UpdateTimeBases()
 {
 	UMovieSceneSequence* RootSequencePtr = GetRootMovieSceneSequence();
@@ -12603,6 +12632,25 @@ EVisibility FSequencer::GetPlayRateComboVisibility() const
 		return EVisibility::Visible;
 	}
 	return EVisibility::Collapsed;
+}
+
+void FSequencer::SortSelectedOutlinerItems(const bool bInSortBySelectOrder, const bool bInDescending)
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection();
+	if (!SequencerSelection.IsValid())
+	{
+		return;
+	}
+
+	TArray<TViewModelPtr<IOutlinerExtension>> OutlinerItems;
+	for (const TViewModelPtr<IOutlinerExtension> Item : SequencerSelection->Outliner)
+	{
+		OutlinerItems.Add(Item);
+	}
+
+	SequencerHelpers::SortOutlinerItems(*this, OutlinerItems, bInSortBySelectOrder, bInDescending);
 }
 
 #undef LOCTEXT_NAMESPACE
