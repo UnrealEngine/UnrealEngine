@@ -2278,6 +2278,8 @@ void FDeferredShadingSceneRenderer::RenderLights(
 			}
 		}
 	}
+
+	GraphBuilder.FlushSetupQueue();
 }
 
 static void RenderLightArrayForOverlapViewmode(

@@ -1594,6 +1594,8 @@ void InjectTranslucencyLightingVolume(
 			}
 		}
 	}
+
+	GraphBuilder.FlushSetupQueue();
 }
 
 class FSimpleLightTranslucentLightingInjectPS : public FGlobalShader
