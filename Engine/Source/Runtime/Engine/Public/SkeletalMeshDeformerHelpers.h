@@ -93,6 +93,7 @@ public:
 	 * Usually call this after all AllocateVertexFactory*() functions for a frame.
 	 */
 	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FRHICommandListBase& RHICmdList, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInvalidatePreviousPosition);
+	ENGINE_API static void UpdateVertexFactoryBufferOverrides(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex, bool bInvalidatePreviousPosition);
 
 	/** 
 	 * Release all of the the buffers that have been allocated through the AllocateVertexFactory*() functions.
