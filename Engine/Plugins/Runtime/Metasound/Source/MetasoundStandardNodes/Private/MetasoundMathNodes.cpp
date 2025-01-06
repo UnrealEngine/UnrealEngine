@@ -290,23 +290,7 @@ namespace Metasound
 			{
 				using namespace MathOpNames;
 
-				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutMath), TDataClassReadRef(ValueRef));
-			}
-
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				// This should never be called. Bind(...) is called instead. This method
-				// exists as a stop-gap until the API can be deprecated and removed.
-				checkNoEntry();
-				return {};
+				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutMath), ValueRef);
 			}
 		};
 

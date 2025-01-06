@@ -126,23 +126,7 @@ namespace Metasound
 				virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 				{
 					using namespace ReceiveNodeInfo;
-					InOutVertexData.BindReadVertex<TDataType>(METASOUND_GET_PARAM_NAME(Output), TDataReadReference<TDataType>(OutputData));
-				}
-
-				virtual FDataReferenceCollection GetInputs() const override
-				{
-					// This should never be called. Bind(...) is called instead. This method
-					// exists as a stop-gap until the API can be deprecated and removed.
-					checkNoEntry();
-					return {};
-				}
-
-				virtual FDataReferenceCollection GetOutputs() const override
-				{
-					// This should never be called. Bind(...) is called instead. This method
-					// exists as a stop-gap until the API can be deprecated and removed.
-					checkNoEntry();
-					return {};
+					InOutVertexData.BindReadVertex<TDataType>(METASOUND_GET_PARAM_NAME(Output), OutputData);
 				}
 
 				void Execute()

@@ -748,8 +748,15 @@ namespace Metasound
 		template<typename ReturnType>
 		ReturnType GetAs() const
 		{
-			check(DataRefPtr.IsValid());
-			return TGetAs<ReturnType>::Get(AccessType, *DataRefPtr);
+			if constexpr (std::is_same_v<FAnyDataReference, ReturnType>)
+			{
+				return *this;
+			}
+			else
+			{
+				check(DataRefPtr.IsValid());
+				return TGetAs<ReturnType>::Get(AccessType, *DataRefPtr);
+			}
 		}
 
 		/** Returns the current value of a reference. 

@@ -508,7 +508,9 @@ namespace Metasound
 			check(NodePtr);
 			if (const FGraphOperatorData::FOperatorInfo* OpInfo = InOutContext.GraphOperatorData.OperatorMap.Find(GetOperatorID(NodePtr)))
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				OutNodeVertexData.Emplace(NodePtr->GetInstanceID(), OpInfo->VertexData.GetOutputs().ToDataReferenceCollection());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}

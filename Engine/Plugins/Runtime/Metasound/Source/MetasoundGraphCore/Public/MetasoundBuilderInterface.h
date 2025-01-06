@@ -59,35 +59,6 @@ namespace Metasound
 		TMap<FGuid, FDataReferenceCollection> InternalDataReferences;
 	};
 
-	/** FCreateOperatorParams holds the parameters provided to operator factories
-	 * during the creation of an IOperator
-	 */
-	struct UE_DEPRECATED(5.4, "Update APIs to use FBuildOperatorParams. Operator creation routines should have the following signature \"TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams&, FBuildResults&)\"") FCreateOperatorParams;
-
-	struct FCreateOperatorParams
-	{
-		/** The node associated with this factory and the desired IOperator. */
-		const INode& Node;
-
-		/** General operator settings for the graph. */
-		const FOperatorSettings& OperatorSettings;
-
-		/** Collection of input parameters available for to an IOperator. */
-		const FDataReferenceCollection& InputDataReferences;
-
-		/** Environment settings available. */
-		const FMetasoundEnvironment& Environment;
-
-		/** Pointer to builder actively building graph. */
-		const IOperatorBuilder* Builder = nullptr;
-
-		/** Implicit conversion to FResetParams for convenience. */
-		operator IOperator::FResetParams() const
-		{
-			return IOperator::FResetParams{OperatorSettings, Environment};
-		}
-	};
-
 	/** FBuildOperatorParams holds the parameters provided to operator factories
 	 * during the creation of an IOperator
 	 */
@@ -118,10 +89,8 @@ namespace Metasound
 		}
 	};
 
-	/** Parameters for building an operator from a graph. 
-	  *
-	  * This object is slated to be deprecated in UE 5.2
-	  */
+	struct UE_DEPRECATED(5.6, "Use FBuildGrpahOperatorParams instead") FBuildGraphParams;
+	/** Parameters for building an operator from a graph.  */
 	struct FBuildGraphParams
 	{
 		/** Reference to graph being built. */

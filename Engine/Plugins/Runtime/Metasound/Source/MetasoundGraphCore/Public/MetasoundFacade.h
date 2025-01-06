@@ -21,12 +21,6 @@ namespace Metasound
 				template<typename T, T> 
 				struct Helper;
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS // Temporary for deprecation of FCreateOperatorParams
-				// Check for "static TUniquePtr<IOperator> U::CreateOperator(const FCreateOperatorParams& Inparams, FBuildErrorArray& OutErrors)"
-				template<typename T>
-				static uint8 Check(Helper<TUniquePtr<IOperator>(*)(const FCreateOperatorParams& InParams, FBuildErrorArray& OutErrors), &T::CreateOperator>*);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 				// Check for "static TUniquePtr<IOperator> U::CreateOperator(const FBuildOperatorParams& Inparams, FBuildErrorArray& OutErrors)"
 				template<typename T>
 				static uint8 Check(Helper<TUniquePtr<IOperator>(*)(const FBuildOperatorParams& InParams, FBuildResults& OutResults), &T::CreateOperator>*);
@@ -96,19 +90,12 @@ namespace Metasound
 			{
 				using FCreateOperatorFunction = TFunction<TUniquePtr<IOperator>(const FBuildOperatorParams& InParams, FBuildResults& OutResults)>;
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS // Temporary for deprecation of FCreateOperatorParams
-				using FOriginalCreateOperatorFunction = TFunction<TUniquePtr<IOperator>(const FCreateOperatorParams& InParams, FBuildErrorArray& OutErrors)>;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 				public:
 					FFactory(FCreateOperatorFunction InCreateFunc);
-					FFactory(FOriginalCreateOperatorFunction InCreateFunc);
 
 					virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override;
 
 				private:
-					// Wrap the prior version of CreateOperator with the new version of CreateOperator
-					static FCreateOperatorFunction WrapOriginalCreateOperatorFunction(FOriginalCreateOperatorFunction InCreateFunc);
 
 					FCreateOperatorFunction CreateFunc;
 			};

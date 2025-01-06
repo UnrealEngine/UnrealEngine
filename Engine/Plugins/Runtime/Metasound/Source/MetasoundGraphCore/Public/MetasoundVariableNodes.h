@@ -111,24 +111,6 @@ namespace Metasound
 
 			virtual ~TVariableOperator() = default;
 
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual void Bind(FVertexInterfaceData& InVertexData) const override
-			{
-				const_cast<TVariableOperator<DataType>*>(this)->BindInputs(InVertexData.GetInputs());
-				const_cast<TVariableOperator<DataType>*>(this)->BindOutputs(InVertexData.GetOutputs());
-			}
-
 			virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 			{
 			}
@@ -222,24 +204,6 @@ namespace Metasound
 
 			virtual ~TVariableMutatorOperator() = default;
 
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual void Bind(FVertexInterfaceData& InVertexData) const override
-			{
-				const_cast<TVariableMutatorOperator<DataType>*>(this)->BindInputs(InVertexData.GetInputs());
-				const_cast<TVariableMutatorOperator<DataType>*>(this)->BindOutputs(InVertexData.GetOutputs());
-			}
-			
 			virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 			{
 				using namespace VariableNames; 
@@ -395,24 +359,6 @@ namespace Metasound
 
 			virtual ~TVariableDeferredAccessorOperator() = default;
 
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual void Bind(FVertexInterfaceData& InVertexData) const override
-			{
-				const_cast<TVariableDeferredAccessorOperator<DataType>*>(this)->BindInputs(InVertexData.GetInputs());
-				const_cast<TVariableDeferredAccessorOperator<DataType>*>(this)->BindOutputs(InVertexData.GetOutputs());
-			}
-
 			virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 			{
 				using namespace VariableNames; 
@@ -427,7 +373,7 @@ namespace Metasound
 				using namespace VariableNames; 
 
 				InVertexData.BindWriteVertex<FVariable>(METASOUND_GET_PARAM_NAME(OutputVariable), Variable);
-				InVertexData.BindReadVertex<DataType>(METASOUND_GET_PARAM_NAME(OutputData), Variable->GetDelayedDataReference());
+				Variable->BindDelayedDataReference(InVertexData, METASOUND_GET_PARAM_NAME(OutputData));
 			}
 
 		private:
@@ -511,24 +457,6 @@ namespace Metasound
 
 			virtual ~TVariableAccessorOperator() = default;
 
-			virtual FDataReferenceCollection GetInputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual FDataReferenceCollection GetOutputs() const override
-			{
-				checkNoEntry();
-				return FDataReferenceCollection{};
-			}
-
-			virtual void Bind(FVertexInterfaceData& InVertexData) const override
-			{
-				const_cast<TVariableAccessorOperator<DataType>*>(this)->BindInputs(InVertexData.GetInputs());
-				const_cast<TVariableAccessorOperator<DataType>*>(this)->BindOutputs(InVertexData.GetOutputs());
-			}
-
 			virtual void BindInputs(FInputVertexInterfaceData& InVertexData) override
 			{
 				using namespace VariableNames; 
@@ -542,8 +470,8 @@ namespace Metasound
 			{
 				using namespace VariableNames; 
 
-				InVertexData.BindReadVertex<DataType>(METASOUND_GET_PARAM_NAME(OutputData), Variable->GetDataReference());
 				InVertexData.BindWriteVertex<FVariable>(METASOUND_GET_PARAM_NAME(OutputVariable), Variable);
+				Variable->BindDataReference(InVertexData, METASOUND_GET_PARAM_NAME(OutputData));
 			}
 
 		private:

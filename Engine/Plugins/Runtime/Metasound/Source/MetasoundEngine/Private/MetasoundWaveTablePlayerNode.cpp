@@ -178,8 +178,8 @@ namespace Metasound
 
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 		{
-			InOutVertexData.BindReadVertex("MonoOut", TDataReadReference<FAudioBuffer>(OutBufferWriteRef));
-			InOutVertexData.BindReadVertex("OnFinished", TDataReadReference<FTrigger>(OutOnFinishedRef));
+			InOutVertexData.BindReadVertex("MonoOut", OutBufferWriteRef);
+			InOutVertexData.BindReadVertex("OnFinished", OutOnFinishedRef);
 		}
 
 		virtual FDataReferenceCollection GetInputs() const override

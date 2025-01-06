@@ -6,6 +6,7 @@
 #include "MetasoundDataReference.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundOperatorSettings.h"
+#include "MetasoundVertexData.h"
 
 namespace Metasound
 {
@@ -71,6 +72,18 @@ namespace Metasound
 		{
 			checkf(DataReference.IsSet(), TEXT("InitDataReference must be called before accessing"));
 			return *DataReference;
+		}
+
+		void BindDataReference(FOutputVertexInterfaceData& InVertexData, const FVertexName& InVertexName)
+		{
+			checkf(DataReference.IsSet(), TEXT("InitDataReference must be called before accessing"));
+			InVertexData.BindReadVertex(InVertexName, *DataReference);
+		}
+
+		void BindDelayedDataReference(FOutputVertexInterfaceData& InVertexData, const FVertexName& InVertexName)
+		{
+			checkf(DelayedDataReference.IsSet(), TEXT("InitDelayedDataReference must be called before accessing"));
+			InVertexData.BindReadVertex(InVertexName, *DelayedDataReference);
 		}
 
 		void InitDelayedDataReference(const FOperatorSettings& InOperatorSettings)

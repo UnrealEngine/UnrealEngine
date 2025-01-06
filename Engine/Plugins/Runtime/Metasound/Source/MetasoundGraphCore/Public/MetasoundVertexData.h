@@ -135,6 +135,20 @@ namespace Metasound
 				return TDataWriteReference<DataType>::CreateNew(Forward<ArgTypes>(Args)...);
 			}
 		};
+
+		template<typename T>
+		struct TTriggerDeprecatedBindAPIWarning
+		{
+		};
+
+		template<typename T>
+		struct TTriggerDeprecatedBindAPIWarning<const T>
+		{
+			UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
+			FORCEINLINE void Trigger() 
+			{
+			}
+		};
 		
 		// An input binding which connects an FInputVertex to a IDataReference
 		class METASOUNDGRAPHCORE_API FInputBinding
@@ -171,7 +185,36 @@ namespace Metasound
 				}
 			}
 
-			void Bind(FAnyDataReference& InOutDataReference);
+			template<typename DataReferenceType>
+			void Bind(DataReferenceType& InOutDataReference)
+			{
+				if constexpr (std::is_const_v<DataReferenceType>)
+				{
+					// Bind operations need to be able to modify the provided
+					// data reference in place. A prior API had performed binding
+					// on const references without modifications. That API has 
+					// since been deprecated. 
+					//
+					// If you trigger this deprecation warning, it is likely 
+					// that the code is using the deprecated API, or that it is
+					// incidentally calling this API because it passes a temporary 
+					// object to this function which then is bound to a const reference.
+					TTriggerDeprecatedBindAPIWarning<DataReferenceType>::Trigger();
+					Bind(const_cast<std::remove_const_t<DataReferenceType>&>(InOutDataReference));
+				}
+				else
+				{
+					if (Data.IsSet())
+					{
+						InOutDataReference = Data->GetAs<DataReferenceType>();
+					}
+					else
+					{
+						Set(InOutDataReference);
+					}
+				}
+			}
+
 			void Bind(FInputBinding& InBinding);
 
 			// Set the data reference, overwriting any existing bound data references
@@ -280,7 +323,29 @@ namespace Metasound
 				Set(InOutDataReference);
 			}
 
-			void Bind(FAnyDataReference& InOutDataReference);
+			template<typename DataReferenceType>
+			void Bind(DataReferenceType& InOutDataReference)
+			{
+				if constexpr (std::is_const_v<DataReferenceType>)
+				{
+					// Bind operations need to be able to modify the provided
+					// data reference in place. A prior API had performed binding
+					// on const references without modifications. That API has 
+					// since been deprecated. 
+					//
+					// If you trigger this deprecation warning, it is likely 
+					// that the code is using the deprecated API, or that it is
+					// incidentally calling this API because it passes a temporary 
+					// object to this function which then is bound to a const reference.
+					TTriggerDeprecatedBindAPIWarning<DataReferenceType>::Trigger();
+					Bind(const_cast<std::remove_const_t<DataReferenceType>&>(InOutDataReference));
+				}
+				else
+				{
+					Set(InOutDataReference);
+				}
+			}
+
 			void Bind(FOutputBinding& InBinding);
 
 			// Set the data reference, overwriting any existing bound data references
@@ -498,8 +563,9 @@ namespace Metasound
 			Apply(InVertexName, CreateBinding, BindData);
 		}
 
-		/** Bind a read vertex from a read reference. Slated for deprecation. */
+		/** Bind a read vertex from a read reference.*/
 		template<typename DataType>
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindReadVertex(const FVertexName& InVertexName, const TDataReadReference<DataType>& InOutDataReference)
 		{
 			BindReadVertex(InVertexName, const_cast<TDataReadReference<DataType>&>(InOutDataReference));
@@ -525,8 +591,9 @@ namespace Metasound
 			Apply(InVertexName, TCreateInputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
-		/** Bind a write vertex from a write reference. Slated for deprecation. */
+		/** Bind a write vertex from a write reference.*/
 		template<typename DataType>
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindWriteVertex(const FVertexName& InVertexName, const TDataWriteReference<DataType>& InOutDataReference)
 		{
 			BindWriteVertex(InVertexName, const_cast<TDataWriteReference<DataType>&>(InOutDataReference));
@@ -541,8 +608,19 @@ namespace Metasound
 			Apply(InVertexName, TCreateInputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
-		/** Bind a vertex with a any data reference. Slated for deprecation. */
+		/** Bind a vertex with a any data reference. */
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
+		
+		/** Bind a vertex with a a data reference. */
+		template<typename DataReferenceType>
+		void BindVertex(const FVertexName& InVertexName, DataReferenceType& InOutDataReference)
+		{
+			using namespace VertexDataPrivate;
+			auto BindData = [&](FInputBinding& Binding) { Binding.Bind(InOutDataReference); };
+			Apply(InVertexName, TCreateInputBinding(InVertexName, InOutDataReference), BindData);
+		}
+		
 		/** Bind a vertex with a any data reference. */
 		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
 
@@ -609,8 +687,10 @@ namespace Metasound
 			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InValues.Num(), BindData);
 		}
 
-		/** Bind vertex data using other vertex data. Slated for deprecation. */
+		/** Bind vertex data using other vertex data.*/
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void Bind(const FInputVertexInterfaceData& InOutInputVertexData);
+
 		/** Bind vertex data using other vertex data. */
 		void Bind(FInputVertexInterfaceData& InOutInputVertexData);
 
@@ -620,9 +700,11 @@ namespace Metasound
 		void SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference);
 
 		/** Set a data references to vertices with matching vertex names. Ignores any existing data bound to the vertex. */
+		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
 		void Set(const FDataReferenceCollection& InCollection);
 
 		/** Convert vertex data to a data reference collection. */
+		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
 		FDataReferenceCollection ToDataReferenceCollection() const;
 
 		/** Return the vertex associated with the vertex name. */
@@ -900,11 +982,19 @@ namespace Metasound
 		template<typename DataType>
 		void SetValue(const FVertexName& InVertexName, const DataType& InValue)
 		{
-			BindValueVertex<DataType>(InVertexName, TDataValueReference<DataType>::CreateNew(InValue));
+			auto CreateBinding = [&]()
+			{
+				FOutputDataVertex Vertex(InVertexName, GetMetasoundDataTypeName<DataType>(), FDataVertexMetadata{}, EVertexAccessType::Value);
+				return FOutputBinding(Vertex);
+			};
+
+			auto BindData = [&](FOutputBinding& Binding) { Binding.SetValue<DataType>(InValue); };
+			Apply(InVertexName, CreateBinding, BindData);
 		}
 
 		/** Bind a value vertex from a value reference. */
 		template<typename DataType>
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindValueVertex(const FVertexName& InVertexName, const TDataValueReference<DataType>& InOutDataReference)
 		{
 			using namespace VertexDataPrivate;
@@ -914,13 +1004,15 @@ namespace Metasound
 
 		/** Bind a read vertex from a value reference. */
 		template<typename DataType>
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindReadVertex(const FVertexName& InVertexName, const TDataValueReference<DataType>& InOutDataReference)
 		{
 			BindReadVertex(InVertexName, static_cast<TDataReadReference<DataType>>(InOutDataReference));
 		}
 
-		/** Bind a read vertex from a read reference. Slated for deprecation. */
+		/** Bind a read vertex from a read reference.*/
 		template<typename DataType>
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindReadVertex(const FVertexName& InVertexName, const TDataReadReference<DataType>& InOutDataReference)
 		{
 			BindReadVertex(InVertexName, const_cast<TDataReadReference<DataType>&>(InOutDataReference));
@@ -935,8 +1027,9 @@ namespace Metasound
 			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
-		/** Bind a read vertex from a write reference. Slated for deprecation. */
+		/** Bind a read vertex from a write reference.*/
 		template<typename DataType>
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindReadVertex(const FVertexName& InVertexName, const TDataWriteReference<DataType>& InOutDataReference)
 		{
 			BindReadVertex(InVertexName, const_cast<TDataWriteReference<DataType>&>(InOutDataReference));
@@ -951,8 +1044,9 @@ namespace Metasound
 			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
-		/** Bind a write vertex from a write reference. Slated for deprecation. */
+		/** Bind a write vertex from a write reference.*/
 		template<typename DataType>
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void BindWriteVertex(const FVertexName& InVertexName, const TDataWriteReference<DataType>& InOutDataReference)
 		{
 			BindWriteVertex(InVertexName, const_cast<TDataWriteReference<DataType>&>(InOutDataReference));
@@ -967,9 +1061,20 @@ namespace Metasound
 			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
 		}
 
-		/** Bind a vertex with a any data reference. Slated for deprecation. */
-		void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
 		/** Bind a vertex with a any data reference. */
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
+		void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
+		
+		/** Bind a vertex with a data reference. */
+		template<typename DataReferenceType>
+		void BindVertex(const FVertexName& InVertexName, DataReferenceType& InOutDataReference)
+		{
+			using namespace VertexDataPrivate;
+			auto BindData = [&](FOutputBinding& Binding) { Binding.Bind(InOutDataReference); };
+			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
+		}
+
+		/** Bind a vertex with any data reference. */		
 		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
 
 		/** Return the number of instances of a particular sub interface. */
@@ -1043,7 +1148,8 @@ namespace Metasound
 			ForEachSubInterfaceBinding(InSubInterfaceName, InVertexName, InValues.Num(), BindData);
 		}
 
-		/** Bind vertex data using other vertex data. Slated for deprecation. */
+		/** Bind vertex data using other vertex data.*/
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void Bind(const FOutputVertexInterfaceData& InOutOutputVertexData);
 		/** Bind vertex data using other vertex data. */
 		void Bind(FOutputVertexInterfaceData& InOutOutputVertexData);
@@ -1053,10 +1159,12 @@ namespace Metasound
 		/** Set a data reference to a vertex, ignoring any existing data bound to the vertex*/
 		void SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference);
 
-		/** Bind a data references to vertices with matching vertex names. */
+		/** Set a data references to vertices with matching vertex names. */
+		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
 		void Set(const FDataReferenceCollection& InCollection);
 
 		/** Converts the vertex data to a data reference collection. */
+		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
 		FDataReferenceCollection ToDataReferenceCollection() const;
 
 		/** Returns true if a vertex with the given vertex name exists and is bound
@@ -1216,7 +1324,10 @@ namespace Metasound
 		FVertexInterfaceData(const FVertexInterface& InVertexInterface);
 
 		/** Set vertex data using other vertex data. */
+		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data  passed to this function. Const data  can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
 		void Bind(const FVertexInterfaceData& InVertexData);
+		
+		/** Set vertex data using other vertex data. */
 		void Bind(FVertexInterfaceData& InVertexData);
 
 		/** Get input vertex interface data. */

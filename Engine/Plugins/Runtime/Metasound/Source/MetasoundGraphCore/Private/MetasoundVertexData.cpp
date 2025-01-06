@@ -121,20 +121,6 @@ namespace Metasound
 		}
 
 
-		void FInputBinding::Bind(FAnyDataReference& InOutDataReference)
-		{
-			check(Vertex.DataTypeName == InOutDataReference.GetDataTypeName());
-			if (Data.IsSet())
-			{
-				InOutDataReference = *Data;
-			}
-			else
-			{
-				Data.Emplace(InOutDataReference);
-				CheckAccessTypeCompatibility(Vertex, *Data);
-			}
-		}
-
 		void FInputBinding::Bind(FInputBinding& InBinding)
 		{
 			check(Vertex.DataTypeName == InBinding.GetVertex().DataTypeName);
@@ -214,12 +200,6 @@ namespace Metasound
 			return nullptr;
 		}
 
-		void FOutputBinding::Bind(FAnyDataReference& InOutDataReference)
-		{
-			check(Vertex.DataTypeName == InOutDataReference.GetDataTypeName());
-			Data.Emplace(InOutDataReference);
-			CheckAccessTypeCompatibility(Vertex, *Data);
-		}
 
 		void FOutputBinding::Bind(FOutputBinding& InBinding)
 		{
