@@ -61,13 +61,7 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 	
 	// Create temporary output texture
 	FTextureRHIRef OutputTexture = RHICreateTexture(TargetTextureDesc);
-	PassParameters.OutputTexture = RHICmdList.CreateUnorderedAccessView(OutputTexture,
-		FRHIViewDesc::CreateTextureUAV()
-			.SetDimensionFromTexture(OutputTexture)
-			.SetMipLevel(0)
-			.SetFormat(TargetTextureDesc.Format)
-			.SetArrayRange(0, 0)
-		);
+	PassParameters.OutputTexture = RHICmdList.CreateUnorderedAccessView(OutputTexture, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(OutputTexture));
 
 	TShaderMapRef<FPCGTextureReadbackCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, PassParameters,
