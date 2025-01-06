@@ -72,6 +72,9 @@ protected:
 	bool bLastCompileSucceeded = true;
 	bool bForceAssetDetailViewToRefresh = false;
 
+	mutable FTimerHandle SetObjectTimerHandle;
+	mutable FTimerHandle HighlightTimerHandle;
+
 	TWeakObjectPtr<UStateTree> CachedStateTree = nullptr;
 
 	TSharedPtr<FStateTreeBindingExtension> DetailsViewExtensionHandler;
