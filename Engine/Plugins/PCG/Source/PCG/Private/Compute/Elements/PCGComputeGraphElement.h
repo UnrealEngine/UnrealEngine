@@ -31,6 +31,9 @@ public:
 	/** Graph enqueued (scheduled for execution by GPU). */
 	bool bGraphEnqueued = false;
 
+	/** Graph was enqueued but was invalid for some reason and the work could not be submitted. */
+	bool bGraphSubmitFailed = false;
+
 	/** Graph executed successfully. */
 	bool bExecutionSuccess = false;
 
