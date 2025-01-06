@@ -3304,7 +3304,9 @@ void UInterchangeUSDTranslator::ReleaseSource()
 		return;
 	}
 
+	ImplPtr->TranslationContext.Reset();	// This holds a reference to the stage
 	ImplPtr->UsdStage = UE::FUsdStage{};
+	ImplPtr->InfoCache.Reset();
 	ImplPtr->CurrentTrackSet = nullptr;
 
 	{
