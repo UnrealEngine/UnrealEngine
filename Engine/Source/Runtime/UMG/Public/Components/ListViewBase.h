@@ -15,6 +15,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListEntryGeneratedDynamic, UUserWidget*, Widget);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListEntryReleasedDynamic, UUserWidget*, Widget);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListEntriesGeneratedDynamic, int32, NumEntries);
 
 //////////////////////////////////////////////////////////////////////////
 // ITypedUMGListView<T>
@@ -593,6 +594,11 @@ protected:
     UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Entry Generated"))
     FOnListEntryGeneratedDynamic BP_OnEntryGenerated;
 	virtual void NativeOnEntryGenerated(UUserWidget* EntryWidget) {};
+
+	/** Called when all row widgets are generated for all list items */
+	UPROPERTY(BlueprintAssignable, Category = Events, meta = (DisplayName = "On Entries Generated"))
+	FOnListEntriesGeneratedDynamic BP_OnEntriesGenerated;
+	virtual void NativeOnEntriesGenerated() {};
 
 	/**
 	* Normally these are processed by UListViewBase::FinishGeneratingEntry which uses World->GetTimerManager() to generate entries next frame

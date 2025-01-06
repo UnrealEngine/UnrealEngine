@@ -274,6 +274,9 @@ void UListViewBase::HandleAnnounceGeneratedEntries()
 		}
 	}
 	GeneratedEntriesToAnnounce.Empty();
+
+	NativeOnEntriesGenerated();
+	BP_OnEntriesGenerated.Broadcast(GetDisplayedEntryWidgets().Num());
 }
 
 #undef LOCTEXT_NAMESPACE
