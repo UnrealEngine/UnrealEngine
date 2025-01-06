@@ -207,23 +207,24 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 						+ SVerticalBox::Slot()
 							.AutoHeight()
 							[
-								// sRGB check box
-								SNew(SCheckBox)
-									.ToolTipText(LOCTEXT("SRGBCheckboxToolTip", "Toggle gamma corrected sRGB previewing"))
-									.IsChecked(this, &SColorPicker::HandleSRGBCheckBoxIsChecked)
-									.OnCheckStateChanged(this, &SColorPicker::HandleSRGBCheckBoxCheckStateChanged)
-									[
-										SNew(STextBlock)
-											.Text(LOCTEXT("SRGBCheckboxLabel", "sRGB Preview"))
-									]
+								// color preview
+								MakeColorPreviewBox()
 							]
 
 						+ SVerticalBox::Slot()
 							.AutoHeight()
 							.Padding(0.0f, 8.0f, 0.0f, 0.0f)
 							[
-								// color preview
-								MakeColorPreviewBox()
+								// sRGB check box
+								SNew(SCheckBox)
+									.ToolTipText(LOCTEXT("SRGBCheckboxToolTip", "When enabled, the preview swatch uses sRGB encoding to correct the colors for display.\n"
+										"When disabled, the preview shows uncorrected linear colors."))
+									.IsChecked(this, &SColorPicker::HandleSRGBCheckBoxIsChecked)
+									.OnCheckStateChanged(this, &SColorPicker::HandleSRGBCheckBoxCheckStateChanged)
+									[
+										SNew(STextBlock)
+											.Text(LOCTEXT("SRGBCheckboxLabel", "sRGB Preview"))
+									]
 							]
 
 						+ SVerticalBox::Slot()
@@ -717,6 +718,7 @@ TSharedRef<SWidget> SColorPicker::MakeColorSlider( EColorPickerChannels Channel 
 		.MaxSliderValue(Channel == EColorPickerChannels::Hue ? 359.0f : 1.0f)
 		.Delta(Channel == EColorPickerChannels::Hue ? 1.0f : 0.001f)
 		.HasAlphaBackground(Channel == EColorPickerChannels::Alpha)
+		.UseSRGB(this, &SColorPicker::HandleColorPickerUseSRGB)
 		.GradientColors(this, &SColorPicker::GetGradientColors, Channel)
 		.Value(this, &SColorPicker::HandleColorSpinBoxValue, Channel)
 		.Visibility(this, &SColorPicker::HandleColorPickerModeVisibility, EColorPickerModes::Wheel)
@@ -796,6 +798,7 @@ TSharedRef<SWidget> SColorPicker::MakeColorSpinBox( EColorPickerChannels Channel
 		.MaxSliderValue(Channel == EColorPickerChannels::Hue ? 359.0f : 1.0f)
 		.Delta(Channel == EColorPickerChannels::Hue ? 1.0f : 0.001f)
 		.HasAlphaBackground(Channel == EColorPickerChannels::Alpha)
+		.UseSRGB(this, &SColorPicker::HandleColorPickerUseSRGB)
 		.GradientColors(this, &SColorPicker::GetGradientColors, Channel)
 		.Value(this, &SColorPicker::HandleColorSpinBoxValue, Channel)
 		.OnBeginSliderMovement(const_cast<SColorPicker*>(this), &SColorPicker::HandleInteractiveChangeBegin)
@@ -902,7 +905,7 @@ FLinearColor SColorPicker::GetGradientEndColor( EColorPickerChannels Channel ) c
 	case EColorPickerChannels::Red:			return FLinearColor::Red;
 	case EColorPickerChannels::Green:		return FLinearColor::Green;
 	case EColorPickerChannels::Blue:		return FLinearColor::Blue;
-	case EColorPickerChannels::Alpha:		return FLinearColor::White;
+	case EColorPickerChannels::Alpha:		return FLinearColor(CurrentColorHSV.R, CurrentColorHSV.G, CurrentColorHSV.B, 1.0f).HSVToLinearRGB();
 	case EColorPickerChannels::Saturation:	return FLinearColor(CurrentColorHSV.R, 1.0f, 1.0f, 1.0f).HSVToLinearRGB();
 	case EColorPickerChannels::Value:		return FLinearColor(CurrentColorHSV.R, CurrentColorHSV.G, 1.0f, 1.0f).HSVToLinearRGB();
 	default:								return FLinearColor();
@@ -929,15 +932,23 @@ TArray<FLinearColor> SColorPicker::GetGradientColors( EColorPickerChannels Chann
 	TArray<FLinearColor> Colors;
 	if (Channel == EColorPickerChannels::Hue)
 	{
-		for (int32 i = 0; i < 7; ++i)
+		for (int32 i = 0; i < 10; ++i)
 		{
-			Colors.Add(FLinearColor((i % 6) * 60.f, 1.f, 1.f).HSVToLinearRGB());
+			Colors.Add(FLinearColor((i % 9) * 40.f, 1.f, 1.f).HSVToLinearRGB());
 		}
 	}
 	else
 	{
-		Colors.Add(GetGradientStartColor(Channel));
-		Colors.Add(GetGradientEndColor(Channel));
+		const FLinearColor StartColor = GetGradientStartColor(Channel);
+		const FLinearColor EndColor = GetGradientEndColor(Channel);
+
+		constexpr int32 NumSteps = 10;
+		constexpr float StepSize = 1.0f / NumSteps;
+		for (int32 Step = 0; Step <= NumSteps; ++Step)
+		{
+			const float Alpha = Step * StepSize;
+			Colors.Add(FMath::Lerp(StartColor, EndColor, Alpha));
+		}
 	}
 	return Colors;
 }

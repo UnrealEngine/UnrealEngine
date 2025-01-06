@@ -8,6 +8,7 @@ SColorSlider::SColorSlider()
 	: Orientation(*this, EOrientation::Orient_Horizontal)
 	, GradientColors(*this)
 	, bHasAlphaBackground(*this, false)
+	, bUseSRGB(*this, false)
 {
 }
 
@@ -16,6 +17,7 @@ void SColorSlider::Construct(const FArguments& InArgs)
 	GradientColors.Assign(*this, InArgs._GradientColors);
 
 	bHasAlphaBackground.Assign(*this, InArgs._HasAlphaBackground.Get());
+	bUseSRGB.Assign(*this, InArgs._UseSRGB);
 	Orientation.Assign(*this, InArgs._Orientation.Get());
 
 	BorderBrush = FAppStyle::Get().GetBrush("ColorPicker.RoundedInputBorder");
@@ -166,7 +168,8 @@ int32 SColorSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		TArray<FSlateGradientStop> GradientStops;
 		for (int32 ColorIndex = 0; ColorIndex < NumColors; ++ColorIndex)
 		{
-			GradientStops.Add(FSlateGradientStop(ColorSliderSize * (float(ColorIndex) / (NumColors - 1)), Colors[ColorIndex]));
+			FColor DrawColor = Colors[ColorIndex].ToFColor(bUseSRGB.Get());
+			GradientStops.Add(FSlateGradientStop(ColorSliderSize * (float(ColorIndex) / (NumColors - 1)), DrawColor));
 		}
 
 		const FVector4f CornerRadius = FVector4f(4.0f, 4.0f, 4.0f, 4.0f);
@@ -177,7 +180,7 @@ int32 SColorSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 			AllottedGeometry.ToPaintGeometry(SliderSize, FSlateLayoutTransform(SliderOffset)),
 			GradientStops,
 			(Orientation.Get() == Orient_Horizontal) ? EOrientation::Orient_Vertical : EOrientation::Orient_Horizontal,
-			DrawEffects | ESlateDrawEffect::NoGamma, // Gradient colors are in linear space, so disable gamma to let them blend properly
+			DrawEffects,
 			CornerRadius
 		);	
 	}

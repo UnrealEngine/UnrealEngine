@@ -33,6 +33,7 @@ public:
 		, _Label()
 		, _GradientColors()
 		, _HasAlphaBackground(false)
+		, _UseSRGB(true)
 		, _OnValueChanged()
 		, _OnBeginSliderMovement()
 		, _OnEndSliderMovement()
@@ -69,6 +70,9 @@ public:
 
 		/** Whether a checker background is displayed for alpha viewing */
 		SLATE_ATTRIBUTE(bool, HasAlphaBackground)
+
+		/** Whether to display sRGB color */
+		SLATE_ATTRIBUTE(bool, UseSRGB)
 
 		/** Called when the value is changed by the Slider or SpinBox */
 		SLATE_EVENT(FOnValueChanged, OnValueChanged)
@@ -113,6 +117,9 @@ private:
 
 	/** Whether a checker background is displayed for alpha viewing */
 	TSlateAttribute<bool, EInvalidateWidgetReason::Paint> bHasAlphaBackground;
+
+	/** Whether to display sRGB color */
+	TSlateAttribute<bool, EInvalidateWidgetReason::Paint> bUseSRGB;
 
 	/** Slider widget */
 	TSharedPtr<SSlider> Slider;
