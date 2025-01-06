@@ -395,3 +395,58 @@ void ReflectionGenerateRaysCS(
 	}
 #endif
 }
+
+
+#ifdef ReflectionClearNeighborTileCS
+
+RWTexture2DArray<float4> RWSpecularAndSecondMoment;
+RWTexture2DArray<float3> RWSpecularIndirect;
+uint KernelRadiusInTiles;
+
+groupshared uint SharedbIsTileUsed;
+
+#include "LumenReflectionDenoiserCommon.ush"
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)] 
+void ReflectionClearNeighborTileCS(uint3 GroupId : SV_GroupID, uint2 GroupThreadId : SV_GroupThreadID, uint GroupThread1D : SV_GroupIndex)
+{
+	const uint2 TileCoord  = GroupId.xy;
+	const uint2 PixelCoord = GroupId.xy * THREADGROUP_SIZE + GroupThreadId;
+	const uint LayerIndex = GroupId.z + 1; // Layer0 is correctly cleared by previous passes. This pass only process layers [1..N]
+
+	// If the tile is used, no need to clear it.
+	const bool bCurrentTileUsed = ResolveTileUsed[uint3(TileCoord, LayerIndex)] > 0;
+	if (bCurrentTileUsed)
+	{
+		return;
+	}
+
+	if (all(GroupThreadId == 0))
+	{
+		SharedbIsTileUsed = 0;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	// If the current tile is used by any tile in a neighborhood of 'KernelRadiusInTiles' radius, mark the tile to be cleared
+	const uint NeighborTileCount1D = KernelRadiusInTiles*2 + 1;
+	if (all(GroupThreadId < NeighborTileCount1D))
+	{
+		const int2 Offset = int2(GroupThreadId) - KernelRadiusInTiles;
+		const uint2 Coord = int2(TileCoord) + Offset;
+		if (all(Coord < ResolveTileViewportDimensions))
+		{
+			const uint bUsed = ResolveTileUsed[uint3(Coord, LayerIndex)] > 0 ? 1u : 0u;
+			InterlockedMax(SharedbIsTileUsed, bUsed);
+		}
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	// Clear all the tile's output pixels
+	if (SharedbIsTileUsed)
+	{
+		RWSpecularAndSecondMoment[uint3(PixelCoord, LayerIndex)] = float4(INVALID_LIGHTING, 0);
+		RWSpecularIndirect[uint3(PixelCoord, LayerIndex)] = INVALID_LIGHTING;
+	}
+}
+
+#endif // ReflectionClearNeighborTileCS

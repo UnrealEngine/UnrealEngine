@@ -461,7 +461,46 @@ class FReflectionTileClassificationBuildListsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FReflectionTileClassificationBuildListsCS, "/Engine/Private/Lumen/LumenReflections.usf", "ReflectionTileClassificationBuildListsCS", SF_Compute);
 
+class FReflectionClearNeighborTileCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FReflectionClearNeighborTileCS)
+	SHADER_USE_PARAMETER_STRUCT(FReflectionClearNeighborTileCS, FGlobalShader)
 
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWSpecularAndSecondMoment)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWSpecularIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, ResolveTileUsed)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER(FIntPoint, TileViewportDimensions)
+		SHADER_PARAMETER(FIntPoint, ResolveTileViewportDimensions)
+		SHADER_PARAMETER(uint32, KernelRadiusInTiles)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (!Substrate::IsSubstrateEnabled())
+		{
+			return false;
+		}
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+	static int32 GetGroupSize()
+	{
+		return 8;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FReflectionClearNeighborTileCS, "/Engine/Private/Lumen/LumenReflections.usf", "ReflectionClearNeighborTileCS", SF_Compute);
 
 class FReflectionGenerateRaysCS : public FGlobalShader
 {
@@ -750,6 +789,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 			DispatchCount);
 	}
 
+	ReflectionTileParameters.ResolveTileUsed = ResolveTileUsed;
 	ReflectionTileParameters.ClearIndirectArgs = ReflectionClearTileIndirectArgs;
 	ReflectionTileParameters.ResolveIndirectArgs = ReflectionResolveTileIndirectArgs;
 	ReflectionTileParameters.TracingIndirectArgs = ReflectionTracingTileIndirectArgs;
@@ -1044,6 +1084,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		ReflectionTileParameters.ClearIndirectArgs = nullptr;
 		ReflectionTileParameters.ResolveIndirectArgs = ExternalTiledReflection->DispatchIndirectParametersBuffer;
 		ReflectionTileParameters.TracingIndirectArgs = ExternalTiledReflection->DispatchIndirectParametersBuffer;
+		ReflectionTileParameters.ResolveTileUsed = nullptr;
 	}
 	else
 	{
@@ -1184,6 +1225,37 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			0);
 	}
 
+	// Clear neighboring tile
+	const float SpatialReconstructionKernelRadius = CVarLumenReflectionScreenSpaceReconstructionKernelRadius.GetValueOnRenderThread();
+	const bool bClearNeighborTiles = Substrate::IsSubstrateEnabled() && ClosureCount > 1 && ReflectionTileParameters.ResolveTileUsed;
+	if (bClearNeighborTiles)
+	{
+		const uint32 KernelRadiusInPixels = FMath::CeilToInt(LumenReflectionDownsampleFactor * SpatialReconstructionKernelRadius);
+		const uint32 KernelRadiusInTiles = FMath::DivideAndRoundUp(KernelRadiusInPixels, uint32(GReflectionResolveTileSize));
+
+		FReflectionClearNeighborTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionClearNeighborTileCS::FParameters>();
+		//PassParameters->RWResolvedSpecularIndirect = //GraphBuilder.CreateUAV(ResolvedSpecularIndirect);  TO BE DONE
+		PassParameters->RWSpecularAndSecondMoment = GraphBuilder.CreateUAV(SpecularAndSecondMoment);
+		PassParameters->RWSpecularIndirect = ResolvedSpecularUAV;
+		PassParameters->ResolveTileUsed = ReflectionTileParameters.ResolveTileUsed;
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->TileViewportDimensions = ReflectionTileParameters.ResolveTileUsed->Desc.Extent;
+		PassParameters->ResolveTileViewportDimensions = ReflectionTileParameters.ResolveTileUsed->Desc.Extent;
+		PassParameters->KernelRadiusInTiles = KernelRadiusInTiles;
+
+		FReflectionClearNeighborTileCS::FPermutationDomain PermutationVector;
+		auto ComputeShader = View.ShaderMap->GetShader<FReflectionClearNeighborTileCS>(PermutationVector);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ClearNeighborTile"),
+			ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			FIntVector(PassParameters->ResolveTileViewportDimensions.X, PassParameters->ResolveTileViewportDimensions.Y, ClosureCount-1));
+	}
+
 	// Resolve reflections
 	{
 		FLumenReflectionResolveCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionResolveCS::FParameters>();
@@ -1192,7 +1264,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->RWBackgroundVisibility = nullptr;
 		PassParameters->TraceBackgroundVisibility = nullptr;
 		PassParameters->NumSpatialReconstructionSamples = NumReconstructionSamples;
-		PassParameters->SpatialReconstructionKernelRadius = CVarLumenReflectionScreenSpaceReconstructionKernelRadius.GetValueOnRenderThread();
+		PassParameters->SpatialReconstructionKernelRadius = SpatialReconstructionKernelRadius;
 		PassParameters->SpatialReconstructionRoughnessScale = GLumenReflectionScreenSpaceReconstructionRoughnessScale;
 		PassParameters->SpatialReconstructionMinWeight = FMath::Max(CVarLumenReflectionScreenSpaceReconstructionMinWeight.GetValueOnRenderThread(), 0.0f);
 		PassParameters->SpatialReconstructionTonemapMode = FMath::Clamp(CVarLumenReflectionScreenSpaceReconstructionTonemapMode.GetValueOnRenderThread(), 0, 2);
