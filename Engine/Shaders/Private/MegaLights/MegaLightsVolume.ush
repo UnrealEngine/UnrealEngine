@@ -179,10 +179,10 @@ FShaderPrintContext InitVolumeDebugContext(uint3 VolumeCoord, bool bDownsampled,
 {
 	FShaderPrintContext DebugContext;
 #if DEBUG_MODE
-	int3 DebugScreenCoord = int3(GetDebugScreenCoord(), VolumeDebugSliceIndex);
+	int3 DebugScreenCoord = int3(GetDebugScreenCoord() >> MegaLightsVolumePixelSizeShift, VolumeDebugSliceIndex);
 	if (bDownsampled)
 	{
-		DebugScreenCoord = DebugScreenCoord >> DownsampleFactorMultShift;
+		DebugScreenCoord = DebugScreenCoord / VOLUME_DOWNSAMPLE_FACTOR;
 	}
 	DebugContext = InitShaderPrintContext(all(VolumeCoord == DebugScreenCoord), StartPos);
 #else
