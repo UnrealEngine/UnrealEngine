@@ -819,8 +819,6 @@ public:
 	/** For this view, the set of primitives that are currently fading, either in or out. */
 	FPrimitiveFadingStateMap PrimitiveFadingStates;
 
-	FIndirectLightingCacheAllocation* TranslucencyLightingCacheAllocations[TVC_MAX];
-
 	TMap<int32, FIndividualOcclusionHistory> PlanarReflectionOcclusionHistories;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1106,19 +1104,6 @@ public:
 
 	/** Potentially shared to save memory in cases where multiple view states share a common origin, such as cube map capture faces. */
 	TRefCountPtr<FPersistentGlobalDistanceFieldData> GlobalDistanceFieldData;
-
-	/** This is float since it is derived off of UWorld::RealTimeSeconds, which is relative to BeginPlay time. */
-	float LastAutoDownsampleChangeTime;
-	float SmoothedHalfResTranslucencyGPUDuration;
-	float SmoothedFullResTranslucencyGPUDuration;
-
-	/** Current desired state of auto-downsampled separate translucency for this view. */
-	bool bShouldAutoDownsampleTranslucency;
-
-	// Is DOFHistoryRT set from DepthOfField?
-	bool bDOFHistory;
-	// Is DOFHistoryRT2 set from DepthOfField?
-	bool bDOFHistory2;
 
 	// Sequencer state for view management
 	ESequencerState SequencerState;

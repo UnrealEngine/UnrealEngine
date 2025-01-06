@@ -320,8 +320,6 @@ FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneView
 	FrameIndex = 0;
 	OutputFrameIndex = 0;
 	DistanceFieldTemporalSampleIndex = 0;
-	bDOFHistory = true;
-	bDOFHistory2 = true;
 	
 	// Sets the mipbias to invalid large number.
 	MaterialTextureCachedMipBias = BIG_NUMBER;
@@ -332,11 +330,6 @@ FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneView
 	bIsStereoView = false;
 
 	bRoundRobinOcclusionEnabled = false;
-
-	for (int32 CascadeIndex = 0; CascadeIndex < UE_ARRAY_COUNT(TranslucencyLightingCacheAllocations); CascadeIndex++)
-	{
-		TranslucencyLightingCacheAllocations[CascadeIndex] = NULL;
-	}
 
 	if (ShareOriginTarget)
 	{
@@ -351,11 +344,6 @@ FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneView
 
 	ShadowOcclusionQueryMaps.Empty(FOcclusionQueryHelpers::MaxBufferedOcclusionFrames);
 	ShadowOcclusionQueryMaps.AddZeroed(FOcclusionQueryHelpers::MaxBufferedOcclusionFrames);	
-
-	LastAutoDownsampleChangeTime = 0;
-	SmoothedHalfResTranslucencyGPUDuration = 0;
-	SmoothedFullResTranslucencyGPUDuration = 0;
-	bShouldAutoDownsampleTranslucency = false;
 
 	PreExposure = 1.f;
 	bUpdateLastExposure = false;
@@ -383,11 +371,6 @@ FSceneViewState::~FSceneViewState()
 
 	CachedVisibilityChunk = NULL;
 	ShadowOcclusionQueryMaps.Reset();
-
-	for (int32 CascadeIndex = 0; CascadeIndex < UE_ARRAY_COUNT(TranslucencyLightingCacheAllocations); CascadeIndex++)
-	{
-		delete TranslucencyLightingCacheAllocations[CascadeIndex];
-	}
 
 	HairStrandsViewStateData.Release();
 	ShaderPrintStateData.Release();

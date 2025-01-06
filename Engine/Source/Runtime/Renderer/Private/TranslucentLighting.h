@@ -130,11 +130,6 @@ void InjectSimpleTranslucencyLightingVolumeArray(
 	const FTranslucencyLightingVolumeTextures& Textures,
 	const FSimpleLightArray& SimpleLights);
 
-void FinalizeTranslucencyLightingVolume(
-	FRDGBuilder& GraphBuilder,
-	const TArrayView<const FViewInfo> Views,
-	FTranslucencyLightingVolumeTextures& Textures);
-
 void InjectTranslucencyLightingVolumeAmbientCubemap(
 	FRDGBuilder& GraphBuilder,
 	const TArrayView<const FViewInfo> Views,
