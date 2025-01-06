@@ -2090,7 +2090,12 @@ class FInterpreter
 			}
 
 			FCacheCase CacheCase;
-			VValue FieldValue = Object->LoadField(Context, FieldName, &CacheCase);
+			FOpResult FieldResult = Object->LoadField(Context, FieldName, &CacheCase);
+			if (!FieldResult.IsReturn())
+			{
+				V_DIE_UNLESS(FieldResult.IsError());
+				return {FOpResult::Error};
+			}
 
 			if constexpr (std::is_same_v<OpType, FOpLoadField>)
 			{
@@ -2124,15 +2129,23 @@ class FInterpreter
 				}
 			}
 
-			DEF(Op.Dest, FieldValue);
+			DEF(Op.Dest, FieldResult.Value);
 			return {FOpResult::Return};
 		}
 
 		if (UObject* UEObject = ObjectOperand.ExtractUObject())
 		{
-			VValue FieldValue = UVerseClass::LoadField(Context, UEObject, FieldName);
-			DEF(Op.Dest, FieldValue);
-			return {FOpResult::Return};
+			FOpResult FieldResult = UVerseClass::LoadField(Context, UEObject, FieldName);
+			if (FieldResult.IsReturn())
+			{
+				DEF(Op.Dest, FieldResult.Value);
+				return {FOpResult::Return};
+			}
+			else
+			{
+				V_DIE_UNLESS(FieldResult.IsError());
+				return {FOpResult::Error};
+			}
 		}
 
 		V_DIE("Unsupported operand to a `LoadField` operation when loading: %s!", *FieldName.AsString());

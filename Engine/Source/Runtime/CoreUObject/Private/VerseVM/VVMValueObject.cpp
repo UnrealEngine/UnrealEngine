@@ -51,13 +51,21 @@ ECompares VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, cons
 	VObject& OtherObject = Other->StaticCast<VObject>();
 	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields; It; ++It)
 	{
-		VValue FieldValue = LoadField(Context, *EmergentType, &It->Value);
-		if (!FieldValue)
+		FOpResult Field = LoadField(Context, *EmergentType, &It->Value);
+		if (!Field.IsReturn())
 		{
-			return ECompares::Neq;
+			V_DIE_UNLESS(Field.IsError());
+			return ECompares::RuntimeError;
 		}
 
-		if (ECompares Cmp = VValue::Equal(Context, OtherObject.LoadField(Context, *It.Key().Get()), FieldValue, HandlePlaceholder); Cmp != ECompares::Eq)
+		FOpResult OtherField = OtherObject.LoadField(Context, *It.Key().Get());
+		if (!OtherField.IsReturn())
+		{
+			V_DIE_UNLESS(Field.IsError());
+			return ECompares::RuntimeError;
+		}
+
+		if (ECompares Cmp = VValue::Equal(Context, OtherField.Value, Field.Value, HandlePlaceholder); Cmp != ECompares::Eq)
 		{
 			return Cmp;
 		}
@@ -125,7 +133,10 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 	{
 		for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
 		{
-			VValue MeltResult = VValue::Melt(Context, LoadField(Context, EmergentType, &It->Value));
+			FOpResult LoadResult = LoadField(Context, EmergentType, &It->Value);
+			V_DIE_UNLESS(LoadResult.IsReturn());
+
+			VValue MeltResult = VValue::Melt(Context, LoadResult.Value);
 			if (MeltResult.IsPlaceholder())
 			{
 				return MeltResult;

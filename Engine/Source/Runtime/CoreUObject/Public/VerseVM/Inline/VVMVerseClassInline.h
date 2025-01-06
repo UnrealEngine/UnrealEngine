@@ -11,7 +11,7 @@
 #include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMVerseClass.h"
 
-inline Verse::VValue UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName)
+inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName)
 {
 	using namespace Verse;
 
@@ -21,15 +21,11 @@ inline Verse::VValue UVerseClass::LoadField(Verse::FAllocationContext Context, U
 	switch (Field->Type)
 	{
 		case EFieldType::FProperty:
-		{
-			FOpResult Ref = VNativeRef::Get(Context, Object, Field->UProperty);
-			V_DIE_UNLESS(Ref.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
-			return Ref.Value;
-		}
+			return VNativeRef::Get(Context, Object, Field->UProperty);
 		case EFieldType::FPropertyVar:
-			return VNativeRef::New(Context, Object, Field->UProperty);
+			V_RETURN(VNativeRef::New(Context, Object, Field->UProperty));
 		case EFieldType::FVerseProperty:
-			return Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object)->Get(Context);
+			V_RETURN(Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object)->Get(Context));
 		case EFieldType::Constant:
 		{
 			VValue FieldValue = Field->Value.Get();
@@ -39,15 +35,15 @@ inline Verse::VValue UVerseClass::LoadField(Verse::FAllocationContext Context, U
 				// NOTE: (yiliang.siew) Update the function-without-`Self` to point to the current object instance.
 				// We only do this if the function doesn't already have a `Self` bound - in the case of fields that
 				// are pointing to functions, we don't want to overwrite that `Self` which was already previously-bound.
-				return Function->Bind(Context, Object);
+				V_RETURN(Function->Bind(Context, Object));
 			}
 			else if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
 			{
-				return NativeFunction->Bind(Context, Object);
+				V_RETURN(NativeFunction->Bind(Context, Object));
 			}
 			else
 			{
-				return FieldValue;
+				V_RETURN(FieldValue);
 			}
 		}
 		case EFieldType::Offset:

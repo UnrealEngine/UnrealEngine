@@ -9,6 +9,7 @@
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
 #endif
@@ -239,7 +240,7 @@ public:
 	COREUOBJECT_API static const FName StructPaddingDummyName;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	static Verse::VValue LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName);
+	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName);
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	Verse::TWriteBarrier<Verse::VShape> Shape;

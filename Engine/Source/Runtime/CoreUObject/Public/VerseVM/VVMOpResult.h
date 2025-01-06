@@ -45,7 +45,7 @@ struct FOpResult
 		Block,  // A placeholder was encountered, and this operation should be enqueued on Value.
 		Fail,   // The current choice failed. Value is undefined.
 		Yield,  // The task suspended, and execution should continue in the resumer. Value is undefined.
-		Error,  // A runtime error occurred, and Value holds a VArray with an error message.
+		Error,  // A runtime error occurred, and an exception was raised. Value is undefined.
 	};
 
 	FOpResult(EKind Kind, VValue Value = VValue())
@@ -57,6 +57,11 @@ struct FOpResult
 	bool IsReturn() const
 	{
 		return Kind == Return;
+	}
+
+	bool IsError() const
+	{
+		return Kind == Error;
 	}
 
 	EKind Kind;

@@ -65,8 +65,9 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 			if (I->Value.Type == EFieldType::Offset)
 			{
 				VUniqueString& Name = *I->Key;
-				VValue Value = AttributeClass->LoadField(Context, Name);
-				ClassPayload->Value.Emplace(FName(Name.AsStringView()), AttributeFromVValue(Context, Value));
+				FOpResult Result = AttributeClass->LoadField(Context, Name);
+				V_DIE_UNLESS(Result.IsReturn()); // Loading a field of type EFieldType::Offset should always be safe.
+				ClassPayload->Value.Emplace(FName(Name.AsStringView()), AttributeFromVValue(Context, Result.Value));
 			}
 		}
 		return ClassPayload;
@@ -83,8 +84,12 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 		for (VShape::FieldsMap::TIterator I = Shape->CreateFieldsIterator(); I; ++I)
 		{
 			VUniqueString& Name = *I->Key;
-			VValue Value = UVerseClass::LoadField(Context, AttributeUObject, Name);
-			ClassPayload->Value.Emplace(FName(Name.AsStringView()), AttributeFromVValue(Context, Value));
+			FOpResult Result = UVerseClass::LoadField(Context, AttributeUObject, Name);
+			if (!Result.IsReturn())
+			{
+				continue;
+			}
+			ClassPayload->Value.Emplace(FName(Name.AsStringView()), AttributeFromVValue(Context, Result.Value));
 		}
 		return ClassPayload;
 	}

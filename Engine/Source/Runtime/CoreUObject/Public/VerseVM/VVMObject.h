@@ -20,7 +20,7 @@ struct VObject : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
-	VValue LoadField(FAllocationContext Context, const VUniqueString& Name, FCacheCase* OutCacheCase = nullptr);
+	FOpResult LoadField(FAllocationContext Context, const VUniqueString& Name, FCacheCase* OutCacheCase = nullptr);
 	FOpResult SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value);
 
 	bool IsStruct() { return IsDeeplyMutable(); }
@@ -39,13 +39,13 @@ protected:
 
 	static constexpr const size_t DataAlignment = VERSE_HEAP_MIN_ALIGN;
 
-	COREUOBJECT_API VValue LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FCacheCase* OutCacheCase = nullptr);
+	COREUOBJECT_API FOpResult LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FCacheCase* OutCacheCase = nullptr);
 	static FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);
 
 	static size_t DataOffset(const VCppClassInfo& CppClassInfo);
 	/*
 	 * Mutable variables store their data as a `VRestValue`.
-	 * It's not an array of `VValue`s because you can potentially l oad a class member before actually defining it. i.e.
+	 * It's not an array of `VValue`s because you can potentially load a class member before actually defining it. i.e.
 	 *
 	 * ```
 	 * c := class {x:int}

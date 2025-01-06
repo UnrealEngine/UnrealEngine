@@ -19,7 +19,7 @@
 namespace Verse
 {
 
-inline VValue VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, FCacheCase* OutCacheCase)
+inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, FCacheCase* OutCacheCase)
 {
 	VEmergentType* EmergentType = GetEmergentType();
 	return LoadField(Context, *EmergentType, EmergentType->Shape->GetField(Name), OutCacheCase);

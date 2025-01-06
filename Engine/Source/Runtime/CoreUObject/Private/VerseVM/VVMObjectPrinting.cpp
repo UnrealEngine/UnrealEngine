@@ -110,8 +110,16 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 		VUniqueString* FieldName = It->Key.Get();
 		Builder << FieldName->AsStringView();
 		Builder << UTF8TEXT(" := ");
-		VValue FieldValue = LoadField(Context, *FieldName);
-		FieldValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+
+		FOpResult FieldResult = LoadField(Context, *FieldName);
+		if (FieldResult.IsReturn())
+		{
+			FieldResult.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		}
+		else
+		{
+			Builder << "(error)";
+		}
 	}
 
 	if (!IsCellFormat(Format))

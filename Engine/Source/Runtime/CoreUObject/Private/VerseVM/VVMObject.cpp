@@ -11,7 +11,7 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VObject);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VObject);
 
-VValue VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FCacheCase* OutCacheCase)
+FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FCacheCase* OutCacheCase)
 {
 	V_DIE_IF(Field == nullptr);
 
@@ -27,18 +27,14 @@ VValue VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentTyp
 				uint64 Offset = BitCast<char*>(Value) - BitCast<char*>(this);
 				*OutCacheCase = FCacheCase::Offset(&EmergentType, Offset);
 			}
-			return Value->Get(Context);
+			V_RETURN(Value->Get(Context));
 		}
 		case EFieldType::FProperty:
-		{
-			FOpResult Ref = VNativeRef::Get(Context, GetData(CppClassInfo), Field->UProperty);
-			V_DIE_UNLESS(Ref.IsReturn()); // TODO(johnstiles): propagate exceptions here  #jira SOL-6023
-			return Ref.Value;
-		}
+			return VNativeRef::Get(Context, GetData(CppClassInfo), Field->UProperty);
 		case EFieldType::FPropertyVar:
-			return VNativeRef::New(Context, this->DynamicCast<VNativeStruct>(), Field->UProperty);
+			V_RETURN(VNativeRef::New(Context, this->DynamicCast<VNativeStruct>(), Field->UProperty));
 		case EFieldType::FVerseProperty:
-			return Field->UProperty->ContainerPtrToValuePtr<VRestValue>(GetData(CppClassInfo))->Get(Context);
+			V_RETURN(Field->UProperty->ContainerPtrToValuePtr<VRestValue>(GetData(CppClassInfo))->Get(Context));
 		case EFieldType::Constant:
 		{
 			VValue FieldValue = Field->Value.Get();
@@ -52,7 +48,7 @@ VValue VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentTyp
 				// NOTE: (yiliang.siew) Update the function-without-`Self` to point to the current object instance.
 				// We only do this if the function doesn't already have a `Self` bound - in the case of fields that
 				// are pointing to functions, we don't want to overwrite that `Self` which was already previously-bound.
-				return Function->Bind(Context, *this);
+				V_RETURN(Function->Bind(Context, *this));
 			}
 			if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
 			{
@@ -60,13 +56,13 @@ VValue VObject::LoadField(FAllocationContext Context, VEmergentType& EmergentTyp
 				{
 					*OutCacheCase = FCacheCase::NativeFunction(&EmergentType, NativeFunction);
 				}
-				return NativeFunction->Bind(Context, *this);
+				V_RETURN(NativeFunction->Bind(Context, *this));
 			}
 			if (OutCacheCase)
 			{
 				*OutCacheCase = FCacheCase::Constant(&EmergentType, FieldValue);
 			}
-			return FieldValue;
+			V_RETURN(FieldValue);
 		}
 		default:
 			VERSE_UNREACHABLE();
