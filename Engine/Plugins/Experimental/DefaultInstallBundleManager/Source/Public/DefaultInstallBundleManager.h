@@ -564,6 +564,8 @@ protected:
 
 	void UnmountPaks(FContentReleaseRequestRef Request);
 
+	virtual bool AllowIoStoreOnDemandMount(FContentRequestRef Request, FBundleInfo& BundleInfo);
+
 	virtual void OnPaksMountedInternal(FContentRequestRef Request, FBundleInfo& BundleInfo) {}
 	virtual void OnPaksUnmountedInternal(FContentReleaseRequestRef Request, FBundleInfo& BundleInfo) {};
 

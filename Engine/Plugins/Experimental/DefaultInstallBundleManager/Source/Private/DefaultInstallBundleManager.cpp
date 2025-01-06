@@ -1623,7 +1623,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	* 2 - Mount paks, respect EInstallBundleRequestFlags::AsyncMount
 	*/
 
-	if (Request->OnDemandMountArgs.IsEmpty() || BundleInfo.bMountedOnDemandTocs)
+	if (Request->OnDemandMountArgs.IsEmpty() || BundleInfo.bMountedOnDemandTocs || !AllowIoStoreOnDemandMount(Request, BundleInfo))
 	{
 		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Mounting Paks for Request %s"), *BundleInfo.BundleNameString);
 		StatsBegin(Request->BundleName, EContentRequestState::Mounting);
@@ -1690,7 +1690,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 				}
 
 				FBundleInfo& BundleInfo = PinnedThis->BundleInfoMap.FindChecked(Request->BundleName);
-				BundleInfo.bMountedOnDemandTocs  = true;
+				BundleInfo.bMountedOnDemandTocs = true;
 
 				if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
 				{
@@ -1822,6 +1822,11 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 	SetBundleStatus(BundleInfo, EBundleState::NeedsMount);
 
 	Request->StepResult = EContentRequestStepResult::Done;
+}
+
+bool FDefaultInstallBundleManager::AllowIoStoreOnDemandMount(FContentRequestRef Request, FBundleInfo& BundleInfo)
+{
+	return true;
 }
 
 void FDefaultInstallBundleManager::WaitForShaderCache(FContentRequestRef Request)
