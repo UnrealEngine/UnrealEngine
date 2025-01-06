@@ -31,10 +31,15 @@ public:
 UENUM()
 enum class EFrameRangeType : uint8
 {
-	UserExcluded		UMETA(DisplayName = "User Excluded Frame"),
-	ProcessingExcluded	UMETA(DisplayName = "Processing Excluded Frame"),
-	CaptureExcluded		UMETA(DisplayName = "Capture Excluded Frame"),
+	UserExcluded         UMETA(DisplayName = "User Excluded Frame"),
+	ProcessingExcluded   UMETA(DisplayName = "Processing Excluded Frame"),
+	CaptureExcluded      UMETA(DisplayName = "Capture Excluded Frame"),
+	RateMatchingExcluded UMETA(DisplayName = "Rate Matching Excluded Frame"),
 	None
 };
 
 typedef TMap<EFrameRangeType, TArray<FFrameRange>> FFrameRangeMap;
+
+/** Packs a list of frame numbers into a sorted array of frame ranges. Essentially collapsing consecutive frame numbers into blocks */
+CAPTUREDATACORE_API TArray<FFrameRange> PackIntoFrameRanges(TArray<FFrameNumber> InFrameNumbers);
+
