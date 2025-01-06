@@ -1854,6 +1854,32 @@ TArray<FRigElementKey> URigHierarchy::GetSelectedKeys(ERigElementType InTypeFilt
 	return Selection;
 }
 
+bool URigHierarchy::HasAnythingSelectedByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const
+{
+	if (URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	{
+		return HierarchyForSelection->HasAnythingSelectedByPredicate(InPredicate);
+	}
+
+	return OrderedSelection.ContainsByPredicate([InPredicate](const FRigElementKey& SelectedKey)
+	{
+		return InPredicate(SelectedKey);
+	});
+}
+
+TArray<FRigElementKey> URigHierarchy::GetSelectedKeysByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const
+{
+	if(URigHierarchy* HierarchyForSelection = HierarchyForSelectionPtr.Get())
+	{
+		return HierarchyForSelection->GetSelectedKeysByPredicate(InPredicate);
+	}
+
+	return OrderedSelection.FilterByPredicate([InPredicate](const FRigElementKey& SelectedKey)
+	{
+		return InPredicate(SelectedKey);
+	});
+}
+
 FRigName URigHierarchy::JoinNameSpace(const FRigName& InLeft, const FRigName& InRight)
 {
 	return FRigName(JoinNameSpace(InLeft.ToString(), InRight.ToString()));
@@ -2222,10 +2248,10 @@ FText URigHierarchy::GetDisplayNameForUI(const FRigBaseElement* InElement, bool 
 {
 	check(InElement);
 
-	if(const UModularRig* ModularRig = GetTypedOuter<UModularRig>())
+	if (const UModularRig* ModularRig = GetTypedOuter<UModularRig>())
 	{
-		const FString ShortestPath = ModularRig->GetShortestDisplayPathForElement(InElement->GetKey(), false);
-		if(!ShortestPath.IsEmpty())
+		const FString& ShortestPath = ModularRig->GetShortestDisplayPathForElement(InElement->GetKey(), false);
+		if (!ShortestPath.IsEmpty())
 		{
 			return FText::FromString(ShortestPath);
 		}

@@ -448,7 +448,6 @@ bool SControlRigDetails::ShouldShowPropertyOnDetailCustomization(const FProperty
 		return bShow;
 	};
 
-	bool bContainsVisibleProperty = false;
 	if (InPropertyAndParent.Property.IsA<FStructProperty>())
 	{
 		const FStructProperty* StructProperty = CastField<FStructProperty>(&InPropertyAndParent.Property);
@@ -467,13 +466,17 @@ bool SControlRigDetails::ShouldShowPropertyOnDetailCustomization(const FProperty
 
 bool SControlRigDetails::IsReadOnlyPropertyOnDetailCustomization(const FPropertyAndParent& InPropertyAndParent) const
 {
+	if (SequencerTracker.IsSequencerPlaying())
+	{
+		return true;
+	}
+	
 	auto ShouldPropertyBeEnabled = [](const FProperty& InProperty)
 	{
 		bool bShow = InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName);
 		return bShow;
 	};
 
-	bool bContainsVisibleProperty = false;
 	if (InPropertyAndParent.Property.IsA<FStructProperty>())
 	{
 		const FStructProperty* StructProperty = CastField<FStructProperty>(&InPropertyAndParent.Property);
@@ -496,17 +499,33 @@ FSequencerTracker::~FSequencerTracker()
 	RemoveDelegates();
 }
 
+bool FSequencerTracker::IsSequencerPlaying() const
+{
+	return bSequencerPlaying;
+}
+
 void FSequencerTracker::RemoveDelegates()
 {
 	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
 		Sequencer->GetSelectionChangedObjectGuids().RemoveAll(this);
+		Sequencer->OnPlayEvent().RemoveAll(this);
+		Sequencer->OnStopEvent().RemoveAll(this);
+		Sequencer->OnGlobalTimeChanged().RemoveAll(this);
+		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
 	}
+}
+
+void FSequencerTracker::UpdateSequencerStatus()
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	bSequencerPlaying = Sequencer.IsValid() && Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing;
 }
 
 void FSequencerTracker::SetSequencerAndDetails(TWeakPtr<ISequencer> InWeakSequencer, SControlRigDetails* InControlRigDetails)
 {
 	RemoveDelegates();
+
 	WeakSequencer = InWeakSequencer;
 	ControlRigDetails = InControlRigDetails;
 	if (WeakSequencer.IsValid() == false || InControlRigDetails == nullptr)
@@ -520,7 +539,22 @@ void FSequencerTracker::SetSequencerAndDetails(TWeakPtr<ISequencer> InWeakSequen
 	UpdateSequencerBindings(SequencerSelectedObjects);
 
 	Sequencer->GetSelectionChangedObjectGuids().AddRaw(this, &FSequencerTracker::UpdateSequencerBindings);
+
+	auto AddSequencerStatusBinding = [this](TMulticastDelegate<void()>& InDelegate)
+	{
+		if (!InDelegate.IsBoundToObject(this))
+		{
+			InDelegate.AddRaw(this, &FSequencerTracker::UpdateSequencerStatus);
+		}		
+	};
+
+	AddSequencerStatusBinding(Sequencer->OnPlayEvent());
+	AddSequencerStatusBinding(Sequencer->OnStopEvent());
+	// NOTE this is needed as status changes are not triggered
+	AddSequencerStatusBinding(Sequencer->OnGlobalTimeChanged());
+	AddSequencerStatusBinding(Sequencer->OnEndScrubbingEvent());
 	
+	UpdateSequencerStatus();
 }
 
 void FSequencerTracker::UpdateSequencerBindings(TArray<FGuid> SequencerBindings)

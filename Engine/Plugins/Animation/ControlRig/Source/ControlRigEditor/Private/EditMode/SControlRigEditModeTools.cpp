@@ -150,10 +150,8 @@ void SControlRigEditModeTools::Construct(const FArguments& InArgs, TSharedPtr<FC
 	ModeTools = InEditMode.GetModeManager();
 
 	SettingsDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
-	SettingsDetailsView->SetKeyframeHandler(SharedThis(this));
-	SettingsDetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SControlRigEditModeTools::ShouldShowPropertyOnDetailCustomization));
-	SettingsDetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SControlRigEditModeTools::IsReadOnlyPropertyOnDetailCustomization));
 	SettingsDetailsView->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FControlRigEditModeGenericDetails::MakeInstance, ModeTools));
+
 #if USE_LOCAL_DETAILS
 	ControlEulerTransformDetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 	ControlEulerTransformDetailsView->SetKeyframeHandler(SharedThis(this));
@@ -520,10 +518,28 @@ void SControlRigEditModeTools::SetSettingsDetailsObject(const TWeakObjectPtr<>& 
 	if (SettingsDetailsView)
 	{
 		TArray<TWeakObjectPtr<>> Objects;
+
+		bool bIsControlRigSettings = false;
 		if (InObject.IsValid())
 		{
 			Objects.Add(InObject);
+			bIsControlRigSettings = InObject->IsA<UControlRigEditModeSettings>();
 		}
+
+		if (bIsControlRigSettings)
+		{
+			// no need to override anything when as are control rig settings properties are always visible/editable
+			SettingsDetailsView->SetKeyframeHandler(nullptr);
+			SettingsDetailsView->SetIsPropertyVisibleDelegate(nullptr);
+			SettingsDetailsView->SetIsPropertyReadOnlyDelegate(nullptr);
+		}
+		else
+		{
+			SettingsDetailsView->SetKeyframeHandler(SharedThis(this));
+			SettingsDetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateStatic(&SControlRigEditModeTools::ShouldShowPropertyOnDetailCustomization));
+			SettingsDetailsView->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateStatic(&SControlRigEditModeTools::IsReadOnlyPropertyOnDetailCustomization));
+		}
+		
 		SettingsDetailsView->SetObjects(Objects);
 	}
 }
@@ -716,24 +732,19 @@ void SControlRigEditModeTools::OnKeyPropertyClicked(const IPropertyHandle& Keyed
 	}
 }
 
-bool SControlRigEditModeTools::ShouldShowPropertyOnDetailCustomization(const FPropertyAndParent& InPropertyAndParent) const
+bool SControlRigEditModeTools::ShouldShowPropertyOnDetailCustomization(const FPropertyAndParent& InPropertyAndParent)
 {
 	auto ShouldPropertyBeVisible = [](const FProperty& InProperty)
 	{
-		bool bShow = InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName) || InProperty.HasMetaData(FRigVMStruct::OutputMetaName);
-
-	/*	// Show 'PickerIKTogglePos' properties
-		bShow |= (InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FLimbControl, PickerIKTogglePos));
-		bShow |= (InProperty.GetFName() == GET_MEMBER_NAME_CHECKED(FSpineControl, PickerIKTogglePos));
-*/
-
 		// Always show settings properties
-		const UClass* OwnerClass = InProperty.GetOwner<UClass>();
-		bShow |= OwnerClass == UControlRigEditModeSettings::StaticClass();
-		return bShow;
+		if (InProperty.GetOwner<UClass>() == UControlRigEditModeSettings::StaticClass())
+		{
+			return true;
+		}
+		
+		return InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName) || InProperty.HasMetaData(FRigVMStruct::OutputMetaName);
 	};
 
-	bool bContainsVisibleProperty = false;
 	if (InPropertyAndParent.Property.IsA<FStructProperty>())
 	{
 		const FStructProperty* StructProperty = CastField<FStructProperty>(&InPropertyAndParent.Property);
@@ -750,19 +761,18 @@ bool SControlRigEditModeTools::ShouldShowPropertyOnDetailCustomization(const FPr
 		(InPropertyAndParent.ParentProperties.Num() > 0 && ShouldPropertyBeVisible(*InPropertyAndParent.ParentProperties[0]));
 }
 
-bool SControlRigEditModeTools::IsReadOnlyPropertyOnDetailCustomization(const FPropertyAndParent& InPropertyAndParent) const
+bool SControlRigEditModeTools::IsReadOnlyPropertyOnDetailCustomization(const FPropertyAndParent& InPropertyAndParent)
 {
 	auto ShouldPropertyBeEnabled = [](const FProperty& InProperty)
 	{
-		bool bShow = InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName);
-
 		// Always show settings properties
-		const UClass* OwnerClass = InProperty.GetOwner<UClass>();
-		bShow |= OwnerClass == UControlRigEditModeSettings::StaticClass();
-		return bShow;
+		if (InProperty.GetOwner<UClass>() == UControlRigEditModeSettings::StaticClass())
+		{
+			return true;
+		}
+		return InProperty.HasAnyPropertyFlags(CPF_Interp) || InProperty.HasMetaData(FRigVMStruct::InputMetaName);
 	};
 
-	bool bContainsVisibleProperty = false;
 	if (InPropertyAndParent.Property.IsA<FStructProperty>())
 	{
 		const FStructProperty* StructProperty = CastField<FStructProperty>(&InPropertyAndParent.Property);
@@ -1094,6 +1104,8 @@ void SControlRigEditModeTools::Compensate(TOptional<FFrameNumber> OptionalKeyTim
 
 FReply SControlRigEditModeTools::OnBakeControlsToNewSpaceButtonClicked()
 {
+	using namespace UE::MovieScene;
+	
 	if (ReadyForBakeOrCompensation() == false)
 	{
 		return FReply::Unhandled();
@@ -1109,11 +1121,6 @@ FReply SControlRigEditModeTools::OnBakeControlsToNewSpaceButtonClicked()
 			FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig.Get(), ControlKeys[0].Name, Sequencer, false /*bCreateIfNeeded*/);
 			if (SpaceChannelAndSection.SpaceChannel != nullptr)
 			{
-				const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-				const FFrameTime FrameTime = Sequencer->GetLocalTime().ConvertTo(TickResolution);
-				FFrameNumber CurrentTime = FrameTime.GetFrame();
-				FMovieSceneControlRigSpaceBaseKey Value;
-				using namespace UE::MovieScene;
 				//set up settings if not setup
 				if (BakeSpaceSettings.TargetSpace == FRigElementKey())
 				{
@@ -1130,7 +1137,7 @@ FReply SControlRigEditModeTools::OnBakeControlsToNewSpaceButtonClicked()
 					.Controls(ControlKeys) // use the cached controls here since the selection is not recovered until next tick.
 					.Sequencer(Sequencer)
 					.GetControlCustomization(this, &SControlRigEditModeTools::HandleGetControlElementCustomization)
-					.OnBake_Lambda([Sequencer, ControlRig, TickResolution](URigHierarchy* InHierarchy, TArray<FRigElementKey> InControls, const FRigSpacePickerBakeSettings& InSettings)
+					.OnBake_Lambda([Sequencer, ControlRig](URigHierarchy* InHierarchy, TArray<FRigElementKey> InControls, const FRigSpacePickerBakeSettings& InSettings)
 						{		
 							FScopedTransaction Transaction(LOCTEXT("BakeControlToSpace", "Bake Control In Space"));
 							for (const FRigElementKey& ControlKey : InControls)

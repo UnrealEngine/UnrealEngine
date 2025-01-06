@@ -1794,6 +1794,20 @@ public:
 	TArray<FRigElementKey> GetSelectedKeys(ERigElementType InTypeFilter = ERigElementType::All) const;
 
 	/**
+	 * Returns true if any element is selected and respects the provided predicate 
+	 * @InPredicate A function that should return true when the element is desirable
+	 * @return true if any element is selected and respects the provided predicate
+	 */
+	bool HasAnythingSelectedByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const;
+
+	/**
+	 * Returns the keys of selected elements respecting the provided predicate 
+	 * @InPredicate A function that should return true when the element is desirable
+	 * @return An array of any selected element respecting the provided predicate
+	 */
+	TArray<FRigElementKey> GetSelectedKeysByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const;
+
+	/**
 	 * Returns true if a given element is selected
 	 * @param InKey The key to check
 	 * @return true if a given element is selected

@@ -129,7 +129,7 @@ public:
 	virtual void TickControl() {};
 
 	/** changes the shape color */
-	virtual void SetShapeColor(const FLinearColor& InColor);
+	virtual void SetShapeColor(const FLinearColor& InColor, const bool bForce = false);
 
 	/** Event called when the transform of this control has changed */
 	UFUNCTION(BlueprintImplementableEvent)
@@ -166,6 +166,9 @@ public:
 		const FRigControlElement* InControlElement,
 		bool bHideManipulators,
 		bool bIsInLevelEditor);
+
+	UPROPERTY()
+	FCachedRigElement CachedIndex;
 	
 private:
 
@@ -180,6 +183,8 @@ private:
 	/** Whether or not this control is selectable*/
 	uint8 bSelectable : 1;
 
+	/** Current color used to avoid color updates when unnecessary */
+	FLinearColor CurrentColor;
 };
 
 /**

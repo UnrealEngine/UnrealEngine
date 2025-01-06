@@ -1089,13 +1089,15 @@ FString UModularRig::GetParentPath(const FString& InModulePath) const
 	return FString();
 }
 
-FString UModularRig::GetShortestDisplayPathForElement(const FRigElementKey& InElementKey, bool bAlwaysShowNameSpace) const
+const FString& UModularRig::GetShortestDisplayPathForElement(const FRigElementKey& InElementKey, bool bAlwaysShowNameSpace) const
 {
 	if(const TTuple<FString, FString>* ShortestDisplayPaths = ElementKeyToShortestDisplayPath.Find(InElementKey))
 	{
 		return bAlwaysShowNameSpace ? ShortestDisplayPaths->Get<0>() : ShortestDisplayPaths->Get<1>();
 	}
-	return FString();
+
+	static const FString EmptyPath;
+	return EmptyPath;
 }
 
 void UModularRig::ForEachModule(TFunctionRef<bool(FRigModuleInstance*)> PerModuleFunction)

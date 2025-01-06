@@ -83,9 +83,12 @@ public:
 	bool operator == (const FMultiRigData & Other) const;
 	bool IsValid() const;
 	URigHierarchy* GetHierarchy() const;
-public:
+
 	TWeakObjectPtr<UControlRig> ControlRig;
 	TOptional<FRigElementKey> Key;
+
+private:
+	mutable TOptional<FText> CachedDisplayName;
 };
 
 /** An item in the tree */
@@ -126,7 +129,6 @@ private:
 	TWeakPtr<FMultiRigTreeElement> WeakRigTreeElement;
 	FMultiRigTreeDelegates Delegates;
 
-	FText GetName() const;
 	FText GetDisplayName() const;
 	FReply OnGetSelectedClicked();
 

@@ -7,13 +7,11 @@
 #include "EditMode/ControlRigEditModeToolkit.h"
 #include "Toolkits/ToolkitManager.h"
 #include "EditMode/SControlRigEditModeTools.h"
-#include "Algo/Transform.h"
 #include "ControlRig.h"
 #include "HitProxies.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "EditMode/SControlRigDetails.h"
 #include "EditMode/SControlRigOutliner.h"
-#include "ISequencer.h"
 #include "ISequencer.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Selection/Selection.h"
@@ -27,31 +25,24 @@
 #include "EditMode/ControlRigEditModeCommands.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Modules/ModuleManager.h"
-#include "ISequencerModule.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "ControlRigEditorModule.h"
 #include "Constraint.h"
 #include "EngineUtils.h"
-#include "RigVMBlueprintGeneratedClass.h"
 #include "IControlRigObjectBinding.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "ControlRigBlueprint.h"
 #include "ControlRigGizmoActor.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SEditorViewport.h"
 #include "EditMode/AnimDetailsProxy.h"
 #include "ScopedTransaction.h"
-#include "RigVMModel/RigVMController.h"
 #include "Rigs/AdditiveControlRig.h"
 #include "Rigs/FKControlRig.h"
 #include "ControlRigComponent.h"
-#include "EngineUtils.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InteractionExecution.h"
-#include "IPersonaPreviewScene.h"
 #include "PersonaSelectionProxies.h"
 #include "PropertyHandle.h"
-#include "Framework/Application/SlateApplication.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Settings/ControlRigSettings.h"
@@ -68,7 +59,6 @@
 #include "EdModeInteractiveToolsContext.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "Editor/EditorPerProjectUserSettings.h"
-#include "Widgets/Docking/SDockTab.h"
 #include "TransformConstraint.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Tools/ControlRigPose.h"
@@ -196,7 +186,7 @@ FControlRigEditMode::FControlRigEditMode()
 	StoredPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
 	DetailKeyFrameCache = MakeShared<FDetailKeyFrameCacheAndHandler>();
 
-	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	bShowControlsAsOverlay = Settings->bShowControlsAsOverlay;
 
 	Settings->GizmoScaleDelegate.AddLambda([this](float GizmoScale)
@@ -253,7 +243,7 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 		
 		WeakSequencer = InSequencer;
 
-		DetailKeyFrameCache->UnsetDelegates();
+		UnsetSequencerDelegates();
 
 		DestroyShapesActors(nullptr);
 		TArray<TWeakObjectPtr<UControlRig>> PreviousRuntimeRigs = RuntimeControlRigs;
@@ -264,7 +254,9 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 				RemoveControlRig(PreviousRuntimeRigs[PreviousRuntimeRigIndex].Get());
 			}
 		}
+		
 		RuntimeControlRigs.Reset();
+
 		if (InSequencer.IsValid())
 		{
 			TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
@@ -279,8 +271,11 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 					}
 				}
 			}
+
 			LastMovieSceneSig = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetSignature();
-			DetailKeyFrameCache->SetDelegates(WeakSequencer, this);
+			
+			SetSequencerDelegates(WeakSequencer);
+			
 			ControlProxy->SetSequencer(WeakSequencer);
 
 			{
@@ -288,6 +283,7 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 				SequencerWidget->EnablePendingFocusOnHovering(CRModeLocals::bFocusMode);
 			}
 		}
+		
 		SetObjects_Internal();
 		if (FControlRigEditModeToolkit::Details.IsValid())
 		{
@@ -366,15 +362,19 @@ void FControlRigEditMode::SetObjects(UControlRig* ControlRig,  UObject* BindingO
 
 bool FControlRigEditMode::IsInLevelEditor() const
 {
-	return GetModeManager() == &GLevelEditorModeTools();
+	return !AreEditingControlRigDirectly() && GetModeManager() == &GLevelEditorModeTools();
 }
 
-void FControlRigEditMode::SetUpDetailPanel()
+void FControlRigEditMode::SetUpDetailPanel() const
 {
 	if (!AreEditingControlRigDirectly() && Toolkit)
 	{
-		StaticCastSharedPtr<SControlRigEditModeTools>(Toolkit->GetInlineContent())->SetSequencer(WeakSequencer.Pin());
-		StaticCastSharedPtr<SControlRigEditModeTools>(Toolkit->GetInlineContent())->SetSettingsDetailsObject(GetMutableDefault<UControlRigEditModeSettings>());	
+		TSharedPtr<SControlRigEditModeTools> ModeTools = StaticCastSharedPtr<SControlRigEditModeTools>(Toolkit->GetInlineContent());
+		if (ModeTools.IsValid())
+		{
+			ModeTools->SetSequencer(WeakSequencer.Pin());
+			ModeTools->SetSettingsDetailsObject(GetMutableSettings());
+		}	
 	}
 }
 
@@ -480,7 +480,8 @@ void FControlRigEditMode::Enter()
 
 	//set up gizmo scale to what we had last and save what it was.
 	PreviousGizmoScale = GetModeManager()->GetWidgetScale();
-	if (const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>())
+	
+	if (const UControlRigEditModeSettings* Settings = GetSettings())
 	{
 		GetModeManager()->SetWidgetScale(Settings->GizmoScale);
 
@@ -590,7 +591,7 @@ void FControlRigEditMode::Exit()
 	//make sure the widget is reset
 	ResetControlShapeSize();
 
-	if (const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>())
+	if (const UControlRigEditModeSettings* Settings = GetSettings())
 	{
 		Settings->OnSettingsChange.RemoveAll(this);
 	}
@@ -608,6 +609,7 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 	{
 		return;
 	}
+	
 	CheckMovieSceneSig();
 
 	if(DeferredItemsToFrame.Num() > 0)
@@ -839,193 +841,188 @@ TSet<FName> FControlRigEditMode::GetActiveControlsFromSequencer(UControlRig* Con
 	return ActiveControls;
 }
 
-
 void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
 {
 	DragToolHandler.Render3DDragTool(View, PDI);
 
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
+	if (Settings->bHideControlShapes)
+	{
+		return;
+	}
+
 	FEditorViewportClient* EditorViewportClient = (FEditorViewportClient*)Viewport->GetClient();
 	const bool bIsInGameView = !AreEditingControlRigDirectly() ? EditorViewportClient && EditorViewportClient->IsInGameView() : false;
-	bool bRender = !Settings->bHideControlShapes;
+	if (bIsInGameView)
+	{
+		//only draw stuff if not in game view
+		return;
+	}
+
+	const EWorldType::Type WorldType = Viewport->GetClient()->GetWorld()->WorldType;
+	const bool bIsAssetEditor = WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview;
+	
 	for (TWeakObjectPtr<UControlRig>& ControlRigPtr : RuntimeControlRigs)
 	{
 		UControlRig* ControlRig = ControlRigPtr.Get();
 		//actor game view drawing is handled by not drawing in game via SetActorHiddenInGame().
-		if (bRender && ControlRig && ControlRig->GetControlsVisible())
+		if (ControlRig && ControlRig->GetControlsVisible())
 		{
 			FTransform ComponentTransform = FTransform::Identity;
 			if (!AreEditingControlRigDirectly())
 			{
 				ComponentTransform = GetHostingSceneComponentTransform(ControlRig);
 			}
-			/*
-			const TArray<AControlRigShapeActor*>* ShapeActors = ControlRigShapeActors.Find(ControlRig);
-			if (ShapeActors)
-			{
-				for (AControlRigShapeActor* Actor : *ShapeActors)
-				{
-					if (GIsEditor && Actor->GetWorld() != nullptr && !Actor->GetWorld()->IsPlayInEditor())
-					{
-						Actor->SetIsTemporarilyHiddenInEditor(false);
-					}
-				}
-			}
-			*/
-			
-			//only draw stuff if not in game view
-			if (!bIsInGameView)
-			{
-				URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-				const bool bHasFKRig = (ControlRig->IsA<UAdditiveControlRig>() || ControlRig->IsA<UFKControlRig>());
-				if (Settings->bDisplayHierarchy || bHasFKRig)
-				{
-					const bool bBoolSetHitProxies = PDI && PDI->IsHitTesting() && bHasFKRig;
-					TSet<FName> ActiveControlName;
-					if (bHasFKRig)
-					{
-						ActiveControlName = GetActiveControlsFromSequencer(ControlRig);
-					}
-					Hierarchy->ForEach<FRigTransformElement>([PDI, Hierarchy, ComponentTransform, ControlRig, bHasFKRig, bBoolSetHitProxies, ActiveControlName](FRigTransformElement* TransformElement) -> bool
-						{
-							if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(TransformElement))
-							{
-								if(ControlElement->Settings.AnimationType != ERigControlAnimationType::AnimationControl)
-								{
-									return true;
-								}
-							}
-						
-							const FTransform Transform = Hierarchy->GetTransform(TransformElement, ERigTransformType::CurrentGlobal);
+		
+			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+			const bool bHasFKRig = (ControlRig->IsA<UAdditiveControlRig>() || ControlRig->IsA<UFKControlRig>());
 
-							FRigBaseElementParentArray Parents = Hierarchy->GetParents(TransformElement);
-							for (FRigBaseElement* ParentElement : Parents)
+			if (Settings->bDisplayHierarchy || bHasFKRig)
+			{
+				const bool bBoolSetHitProxies = PDI && PDI->IsHitTesting() && bHasFKRig;
+				TSet<FName> ActiveControlName;
+				if (bHasFKRig)
+				{
+					ActiveControlName = GetActiveControlsFromSequencer(ControlRig);
+				}
+				Hierarchy->ForEach<FRigTransformElement>([PDI, Hierarchy, ComponentTransform, ControlRig, bHasFKRig, bBoolSetHitProxies, ActiveControlName](FRigTransformElement* TransformElement) -> bool
+					{
+						if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(TransformElement))
+						{
+							if(ControlElement->Settings.AnimationType != ERigControlAnimationType::AnimationControl)
 							{
-								if (FRigTransformElement* ParentTransformElement = Cast<FRigTransformElement>(ParentElement))
+								return true;
+							}
+						}
+				
+						const FTransform Transform = Hierarchy->GetTransform(TransformElement, ERigTransformType::CurrentGlobal);
+
+						FRigBaseElementParentArray Parents = Hierarchy->GetParents(TransformElement);
+						for (FRigBaseElement* ParentElement : Parents)
+						{
+							if (FRigTransformElement* ParentTransformElement = Cast<FRigTransformElement>(ParentElement))
+							{
+								FLinearColor Color = FLinearColor::White;
+								if (bHasFKRig)
 								{
-									FLinearColor Color = FLinearColor::White;
-									if (bHasFKRig)
+									FName ControlName = UFKControlRig::GetControlName(ParentTransformElement->GetFName(), ParentTransformElement->GetType());
+									if (ActiveControlName.Num() > 0 && ActiveControlName.Contains(ControlName) == false)
 									{
-										FName ControlName = UFKControlRig::GetControlName(ParentTransformElement->GetFName(), ParentTransformElement->GetType());
-										if (ActiveControlName.Num() > 0 && ActiveControlName.Contains(ControlName) == false)
-										{
-											continue;
-										}
-										if (ControlRig->IsControlSelected(ControlName))
-										{
-											Color = FLinearColor::Yellow;
-										}
+										continue;
 									}
-									const FTransform ParentTransform = Hierarchy->GetTransform(ParentTransformElement, ERigTransformType::CurrentGlobal);
-									const bool bHitTesting = bBoolSetHitProxies && (ParentTransformElement->GetType() == ERigElementType::Bone);
-									if (PDI)
+									if (ControlRig->IsControlSelected(ControlName))
 									{
-										if (bHitTesting)
-										{
-											PDI->SetHitProxy(new HFKRigBoneProxy(ParentTransformElement->GetFName(), ControlRig));
-										}
-										PDI->DrawLine(ComponentTransform.TransformPosition(Transform.GetLocation()), ComponentTransform.TransformPosition(ParentTransform.GetLocation()), Color, SDPG_Foreground);
-										if (bHitTesting)
-										{
-											PDI->SetHitProxy(nullptr);
-										}
+										Color = FLinearColor::Yellow;
+									}
+								}
+								const FTransform ParentTransform = Hierarchy->GetTransform(ParentTransformElement, ERigTransformType::CurrentGlobal);
+								const bool bHitTesting = bBoolSetHitProxies && (ParentTransformElement->GetType() == ERigElementType::Bone);
+								if (PDI)
+								{
+									if (bHitTesting)
+									{
+										PDI->SetHitProxy(new HFKRigBoneProxy(ParentTransformElement->GetFName(), ControlRig));
+									}
+									PDI->DrawLine(ComponentTransform.TransformPosition(Transform.GetLocation()), ComponentTransform.TransformPosition(ParentTransform.GetLocation()), Color, SDPG_Foreground);
+									if (bHitTesting)
+									{
+										PDI->SetHitProxy(nullptr);
 									}
 								}
 							}
+						}
 
-							FLinearColor Color = FLinearColor::White;
-							if (bHasFKRig)
-							{
-								FName ControlName = UFKControlRig::GetControlName(TransformElement->GetFName(), TransformElement->GetType());
-								if (ActiveControlName.Num() > 0 && ActiveControlName.Contains(ControlName) == false)
-								{
-									return true;
-								}
-								if (ControlRig->IsControlSelected(ControlName))
-								{
-									Color = FLinearColor::Yellow;
-								}
-							}
-							if (PDI)
-							{
-								const bool bHitTesting = PDI->IsHitTesting() && bBoolSetHitProxies && (TransformElement->GetType() == ERigElementType::Bone);
-								if (bHitTesting)
-								{
-									PDI->SetHitProxy(new HFKRigBoneProxy(TransformElement->GetFName(), ControlRig));
-								}
-								PDI->DrawPoint(ComponentTransform.TransformPosition(Transform.GetLocation()), Color, 5.0f, SDPG_Foreground);
-
-								if (bHitTesting)
-								{
-									PDI->SetHitProxy(nullptr);
-								}
-							}
-
-							return true;
-						});
-				}
-
-				EWorldType::Type WorldType = Viewport->GetClient()->GetWorld()->WorldType;
-				const bool bIsAssetEditor = WorldType == EWorldType::Editor || WorldType == EWorldType::EditorPreview;
-				if (bIsAssetEditor && (Settings->bDisplayNulls || ControlRig->IsConstructionModeEnabled()))
-				{
-					TArray<FTransform> SpaceTransforms;
-					TArray<FTransform> SelectedSpaceTransforms;
-					Hierarchy->ForEach<FRigNullElement>([&SpaceTransforms, &SelectedSpaceTransforms, Hierarchy](FRigNullElement* NullElement) -> bool
+						FLinearColor Color = FLinearColor::White;
+						if (bHasFKRig)
 						{
-							if (Hierarchy->IsSelected(NullElement->GetIndex()))
+							FName ControlName = UFKControlRig::GetControlName(TransformElement->GetFName(), TransformElement->GetType());
+							if (ActiveControlName.Num() > 0 && ActiveControlName.Contains(ControlName) == false)
 							{
-								SelectedSpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+								return true;
 							}
-							else
+							if (ControlRig->IsControlSelected(ControlName))
 							{
-								SpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+								Color = FLinearColor::Yellow;
 							}
-							return true;
-						});
+						}
+						if (PDI)
+						{
+							const bool bHitTesting = PDI->IsHitTesting() && bBoolSetHitProxies && (TransformElement->GetType() == ERigElementType::Bone);
+							if (bHitTesting)
+							{
+								PDI->SetHitProxy(new HFKRigBoneProxy(TransformElement->GetFName(), ControlRig));
+							}
+							PDI->DrawPoint(ComponentTransform.TransformPosition(Transform.GetLocation()), Color, 5.0f, SDPG_Foreground);
 
-					ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, Settings->AxisScale);
-					ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), Settings->AxisScale);
-				}
-
-				if (bIsAssetEditor && (Settings->bDisplayAxesOnSelection && Settings->AxisScale > SMALL_NUMBER))
-				{
-					TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-					const float Scale = Settings->AxisScale;
-					PDI->AddReserveLines(SDPG_Foreground, SelectedRigElements.Num() * 3);
-
-					for (const FRigElementKey& SelectedElement : SelectedRigElements)
-					{
-						FTransform ElementTransform = Hierarchy->GetGlobalTransform(SelectedElement);
-						ElementTransform = ElementTransform * ComponentTransform;
-
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), FLinearColor::Green, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), FLinearColor::Blue, SDPG_Foreground);
-					}
-				}
-
-				// temporary implementation to draw sockets in 3D
-				if (bIsAssetEditor && (Settings->bDisplaySockets || ControlRig->IsConstructionModeEnabled()) && Settings->AxisScale > SMALL_NUMBER)
-				{
-					const float Scale = Settings->AxisScale;
-					PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Socket) * 3);
-					static const FLinearColor SocketColor = FControlRigEditorStyle::Get().SocketUserInterfaceColor;
-
-					Hierarchy->ForEach<FRigSocketElement>([this, Hierarchy, PDI, ComponentTransform, Scale](FRigSocketElement* Socket)
-					{
-						FTransform ElementTransform = Hierarchy->GetGlobalTransform(Socket->GetIndex());
-						ElementTransform = ElementTransform * ComponentTransform;
-
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground);
+							if (bHitTesting)
+							{
+								PDI->SetHitProxy(nullptr);
+							}
+						}
 
 						return true;
 					});
-				}
-				ControlRig->DrawIntoPDI(PDI, ComponentTransform);
 			}
+
+			if (bIsAssetEditor && (Settings->bDisplayNulls || ControlRig->IsConstructionModeEnabled()))
+			{
+				TArray<FTransform> SpaceTransforms;
+				TArray<FTransform> SelectedSpaceTransforms;
+				Hierarchy->ForEach<FRigNullElement>([&SpaceTransforms, &SelectedSpaceTransforms, Hierarchy](FRigNullElement* NullElement) -> bool
+				{
+					if (Hierarchy->IsSelected(NullElement->GetIndex()))
+					{
+						SelectedSpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+					}
+					else
+					{
+						SpaceTransforms.Add(Hierarchy->GetTransform(NullElement, ERigTransformType::CurrentGlobal));
+					}
+					return true;
+				});
+
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, Settings->AxisScale);
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), Settings->AxisScale);
+			}
+
+			if (bIsAssetEditor && (Settings->bDisplayAxesOnSelection && Settings->AxisScale > SMALL_NUMBER))
+			{
+				TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
+				const float Scale = Settings->AxisScale;
+				PDI->AddReserveLines(SDPG_Foreground, SelectedRigElements.Num() * 3);
+
+				for (const FRigElementKey& SelectedElement : SelectedRigElements)
+				{
+					FTransform ElementTransform = Hierarchy->GetGlobalTransform(SelectedElement);
+					ElementTransform = ElementTransform * ComponentTransform;
+
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), FLinearColor::Green, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), FLinearColor::Blue, SDPG_Foreground);
+				}
+			}
+
+			// temporary implementation to draw sockets in 3D
+			if (bIsAssetEditor && (Settings->bDisplaySockets || ControlRig->IsConstructionModeEnabled()) && Settings->AxisScale > SMALL_NUMBER)
+			{
+				const float Scale = Settings->AxisScale;
+				PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Socket) * 3);
+				static const FLinearColor SocketColor = FControlRigEditorStyle::Get().SocketUserInterfaceColor;
+
+				Hierarchy->ForEach<FRigSocketElement>([this, Hierarchy, PDI, ComponentTransform, Scale](FRigSocketElement* Socket)
+				{
+					FTransform ElementTransform = Hierarchy->GetGlobalTransform(Socket->GetIndex());
+					ElementTransform = ElementTransform * ComponentTransform;
+
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground);
+
+					return true;
+				});
+			}
+			
+			ControlRig->DrawIntoPDI(PDI, ComponentTransform);
 		}
 	}
 }
@@ -1641,44 +1638,11 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 		ClearRigElementSelection(FRigElementTypeHelper::ToMask(ERigElementType::All));
 	}
 
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
-
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	if (Settings && Settings->bOnlySelectRigControls)
 	{
 		return true;
 	}
-	/*
-	if(!InViewportClient->IsLevelEditorClient() && !InViewportClient->IsSimulateInEditorViewport())
-	{
-		bool bHandled = false;
-		const bool bSelectingSections = GetAnimPreviewScene().AllowMeshHitProxies();
-
-		USkeletalMeshComponent* MeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
-
-		if ( HitProxy )
-		{
-			if ( HitProxy->IsA( HPersonaBoneProxy::StaticGetType() ) )
-			{			
-				SetRigElementSelection(ERigElementType::Bone, static_cast<HPersonaBoneProxy*>(HitProxy)->BoneName, true);
-				bHandled = true;
-			}
-		}
-		
-		if ( !bHandled && !bSelectingSections )
-		{
-			// Cast for phys bodies if we didn't get any hit proxies
-			FHitResult Result(1.0f);
-			UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
-			bool bHit = PreviewMeshComponent->LineTraceComponent(Result, Click.GetOrigin(), Click.GetOrigin() + Click.GetDirection() * 10000.0f, FCollisionQueryParams(NAME_None, FCollisionQueryParams::GetUnknownStatId(),true));
-			
-			if(bHit)
-			{
-				SetRigElementSelection(ERigElementType::Bone, Result.BoneName, true);
-				bHandled = true;
-			}
-		}
-	}
-	*/
 	
 	return FEdMode::HandleClick(InViewportClient, HitProxy, Click);
 }
@@ -1798,8 +1762,7 @@ bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClie
 
 bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 {
-
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	FLevelEditorViewportClient* LevelViewportClient = GCurrentLevelEditingViewportClient;
 	if (LevelViewportClient->IsInGameView() == true || Settings->bHideControlShapes)
 	{
@@ -1862,7 +1825,7 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 
 bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect)
 {
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	if (!Settings)
 	{
 		return false;
@@ -2137,7 +2100,7 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 				}
 				else
 				{
-					const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+					const UControlRigEditModeSettings* Settings = GetSettings();
 					bool bDoLocal = (CoordSystem == ECoordSystem::COORD_Local && Settings && Settings->bLocalTransformsInEachLocalSpace);
 					bool bUseLocal = false;
 					bool bCalcLocal = bDoLocal;
@@ -2448,8 +2411,22 @@ TArray<FRigElementKey> FControlRigEditMode::GetSelectedRigElements(UControlRig* 
 
 bool FControlRigEditMode::AreRigElementsSelected(uint32 InTypes, UControlRig* InControlRig) const
 {
-	TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(InControlRig);
+	if (IsInLevelEditor())
+	{
+		// no need to look for transient controls when animating in the level editor
+		const URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
+		if (!Hierarchy)
+		{
+			return false;
+		}
+			
+		return Hierarchy->HasAnythingSelectedByPredicate([InTypes](const FRigElementKey& InSelectedKey)
+		{
+			return FRigElementTypeHelper::DoesHave(InTypes, InSelectedKey.Type);
+		});
+	}
 
+	const TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(InControlRig);
 	for (const FRigElementKey& Ele : SelectedRigElements)
 	{
 		if (FRigElementTypeHelper::DoesHave(InTypes, Ele.Type))
@@ -2459,30 +2436,6 @@ bool FControlRigEditMode::AreRigElementsSelected(uint32 InTypes, UControlRig* In
 	}
 
 	return false;
-}
-
-int32 FControlRigEditMode::GetNumSelectedRigElements(uint32 InTypes, UControlRig* InControlRig) const
-{
-	TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(InControlRig);
-	if (FRigElementTypeHelper::DoesHave(InTypes, ERigElementType::All))
-	{
-		return SelectedRigElements.Num();
-	}
-	else
-	{
-		int32 NumSelected = 0;
-		for (const FRigElementKey& Ele : SelectedRigElements)
-		{
-			if (FRigElementTypeHelper::DoesHave(InTypes, Ele.Type))
-			{
-				++NumSelected;
-			}
-		}
-
-		return NumSelected;
-	}
-
-	return 0;
 }
 
 void FControlRigEditMode::RefreshObjects()
@@ -2511,7 +2464,7 @@ bool FControlRigEditMode::CanRemoveFromPreviewScene(const USceneComponent* InCom
 
 ECoordSystem FControlRigEditMode::GetCoordSystemSpace() const
 {
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	if (Settings && Settings->bCoordSystemPerWidgetMode)
 	{
 		const int32 WidgetMode = static_cast<int32>(GetModeManager()->GetWidgetMode());
@@ -2667,7 +2620,7 @@ bool FControlRigEditMode::ComputePivotFromElements(UControlRig* InControlRig, FT
 
 void FControlRigEditMode::UpdatePivotTransforms()
 {
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	const bool bEachLocalSpace = Settings && Settings->bLocalTransformsInEachLocalSpace;
 	const bool bIsParentSpace = GetCoordSystemSpace() == COORD_Parent;
 
@@ -2679,6 +2632,7 @@ void FControlRigEditMode::UpdatePivotTransforms()
 		{
 			bool bAdd = false;
 			FTransform Pivot = FTransform::Identity;
+			
 			if (AreRigElementsSelected(ValidControlTypeMask(), ControlRig))
 			{
 				if (bIsChangingControlShapeTransform)
@@ -2696,6 +2650,7 @@ void FControlRigEditMode::UpdatePivotTransforms()
 				// we will enter the if first as AreRigElementsSelected will return true before AreRigElementSelectedAndMovable does...
 				bAdd = ComputePivotFromElements(ControlRig, Pivot);
 			}
+			
 			if (bAdd)
 			{
 				PivotTransforms.Add(ControlRig, MoveTemp(Pivot));
@@ -2796,7 +2751,7 @@ void FControlRigEditMode::UpdatePivotTransformsIfNeeded(UControlRig* InControlRi
 		}
 		else
 		{
-			const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+			const UControlRigEditModeSettings* Settings = GetSettings();
 			const bool bEachLocalSpace = Settings && Settings->bLocalTransformsInEachLocalSpace;
 			const bool bIsParentSpace = GetCoordSystemSpace() == COORD_Parent;
 			ComputePivotFromShapeActors(InControlRig, bEachLocalSpace, bIsParentSpace, InOutTransform);			
@@ -3064,21 +3019,20 @@ void FControlRigEditMode::FrameItems(const TArray<FRigElementKey>& InItems)
 
 void FControlRigEditMode::IncreaseShapeSize()
 {
-	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->GizmoScale += 0.1f;
 	GetModeManager()->SetWidgetScale(Settings->GizmoScale);
 }
 
 void FControlRigEditMode::DecreaseShapeSize()
 {
-	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->GizmoScale -= 0.1f;
 	GetModeManager()->SetWidgetScale(Settings->GizmoScale);
 }
 
 void FControlRigEditMode::ResetControlShapeSize()
 {
-	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
 	GetModeManager()->SetWidgetScale(PreviousGizmoScale);
 }
 
@@ -3420,14 +3374,14 @@ void FControlRigEditMode::ToggleManipulators()
 	}
 	else
 	{
-		UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+		UControlRigEditModeSettings* Settings = GetMutableSettings();
 		Settings->bHideControlShapes = !Settings->bHideControlShapes;
 	}
 }
 
 void FControlRigEditMode::ToggleAllManipulators()
 {	
-	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->bHideControlShapes = !Settings->bHideControlShapes;
 
 	//turn on all if in level editor in case any where off
@@ -3464,7 +3418,7 @@ bool FControlRigEditMode::AreControlsVisible() const
 		return true;
 	}
 	
-	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	return !Settings->bHideControlShapes;
 }
 
@@ -3766,8 +3720,13 @@ bool FControlRigEditMode::MouseMove(FEditorViewportClient* InViewportClient, FVi
 		{
 			return false;
 		}
-		
+
 		if (!InViewportClient || InViewportClient->IsInGameView())
+		{
+			return false;
+		}
+
+		if (bSequencerPlaying)
 		{
 			return false;
 		}
@@ -3895,6 +3854,54 @@ void FControlRigEditMode::UnregisterPendingFocusMode()
 		}
 		PendingFocusHandle.Reset();
 	}
+}
+
+void FControlRigEditMode::SetSequencerDelegates(const TWeakPtr<ISequencer>& InWeakSequencer)
+{
+	if (ensure(InWeakSequencer == WeakSequencer))
+	{
+		if (WeakSequencer.IsValid())
+		{
+			DetailKeyFrameCache->SetDelegates(WeakSequencer, this);
+
+			if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+			{
+				auto AddSequencerStatusBinding = [this](TMulticastDelegate<void()>& InDelegate)
+				{
+					if (!InDelegate.IsBoundToObject(this))
+					{
+						InDelegate.AddRaw(this, &FControlRigEditMode::UpdateSequencerStatus);
+					}		
+				};
+
+				AddSequencerStatusBinding(Sequencer->OnPlayEvent());
+				AddSequencerStatusBinding(Sequencer->OnStopEvent());
+				// NOTE this is needed as status changes are not triggered
+				AddSequencerStatusBinding(Sequencer->OnGlobalTimeChanged());
+				AddSequencerStatusBinding(Sequencer->OnEndScrubbingEvent());
+			}
+		}
+	}
+	UpdateSequencerStatus();
+}
+
+void FControlRigEditMode::UnsetSequencerDelegates() const
+{
+	DetailKeyFrameCache->UnsetDelegates();
+
+	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		Sequencer->OnPlayEvent().RemoveAll(this);
+		Sequencer->OnStopEvent().RemoveAll(this);
+		Sequencer->OnGlobalTimeChanged().RemoveAll(this);
+		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
+	}
+}
+
+void FControlRigEditMode::UpdateSequencerStatus()
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	bSequencerPlaying = Sequencer.IsValid() && Sequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing;
 }
 
 bool FControlRigEditMode::CheckMovieSceneSig()
@@ -4381,37 +4388,58 @@ bool FControlRigEditMode::IsTransformDelegateAvailable() const
 	return (OnGetRigElementTransformDelegate.IsBound() && OnSetRigElementTransformDelegate.IsBound());
 }
 
-bool FControlRigEditMode::AreRigElementSelectedAndMovable(UControlRig* ControlRig) const
+namespace UE::Private
 {
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
 
-	if (!Settings || !ControlRig)
+bool IsControlSelectedAndTransformable(const URigHierarchy* InHierarchy, const FRigElementKey& InSelectedKey)
+{
+    if (!FRigElementTypeHelper::DoesHave(FControlRigEditMode::ValidControlTypeMask(), InSelectedKey.Type))
+    {
+    	return false;
+    }
+    
+    const FRigControlElement* ControlElement = InHierarchy ? InHierarchy->Find<FRigControlElement>(InSelectedKey) : nullptr;
+    if (!ControlElement)
+    {
+    	return false;
+    }
+    
+    // can a control non selectable in the viewport be movable?  
+    return ControlElement->Settings.IsSelectable();
+}
+	
+}
+
+bool FControlRigEditMode::AreRigElementSelectedAndMovable(UControlRig* InControlRig) const
+{
+	if (!InControlRig)
 	{
 		return false;
 	}
 
-	auto IsAnySelectedControlMovable = [this, ControlRig]()
+	// no need to look for transient controls when animating in the level editor
+	if (IsInLevelEditor())
 	{
-		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		const URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
 		if (!Hierarchy)
 		{
 			return false;
 		}
-		
-		const TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
-		return SelectedRigElements.ContainsByPredicate([Hierarchy](const FRigElementKey& Element)
+			
+		return Hierarchy->HasAnythingSelectedByPredicate([Hierarchy](const FRigElementKey& InSelectedKey)
 		{
-			if (!FRigElementTypeHelper::DoesHave(ValidControlTypeMask(), Element.Type))
-			{
-				return false;
-			}
-			const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Element);
-			if (!ControlElement)
-			{
-				return false;
-			}
-			// can a control non selectable in the viewport be movable?  
-			return ControlElement->Settings.IsSelectable();
+			return UE::Private::IsControlSelectedAndTransformable(Hierarchy, InSelectedKey);
+		});
+	}
+
+	auto IsAnySelectedControlMovable = [this, InControlRig]()
+	{
+		const TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(InControlRig);
+
+		const URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
+		return SelectedRigElements.ContainsByPredicate([Hierarchy](const FRigElementKey& InSelectedKey)
+		{
+			return UE::Private::IsControlSelectedAndTransformable(Hierarchy, InSelectedKey);
 		});
 	};
 	
@@ -4477,6 +4505,7 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 		case ERigHierarchyNotification::ControlVisibilityChanged:
 		case ERigHierarchyNotification::ControlShapeTransformChanged:
 		{
+			const UControlRigEditModeSettings* Settings = GetSettings();
 			const FRigElementKey Key = InElement->GetKey();
 			UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>();
 			if (Key.Type == ERigElementType::Control)
@@ -4486,7 +4515,6 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 					if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig,Key.Name))
 					{
 						// try to lazily apply the changes to the actor
-						const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
 						if (ShapeActor->UpdateControlSettings(InNotif, ControlRig, ControlElement, Settings->bHideControlShapes, !AreEditingControlRigDirectly()))
 						{
 							break;
@@ -4591,7 +4619,7 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 
 								if(ControlElement->CanDriveControls())
 								{
-									const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+									const UControlRigEditModeSettings* Settings = GetSettings();
 
 									const TArray<FRigElementKey>& DrivenKeys = ControlElement->Settings.DrivenControls;
 									for(const FRigElementKey& DrivenKey : DrivenKeys)
@@ -4731,26 +4759,15 @@ void FControlRigEditMode::OnHierarchyModified_AnyThread(ERigHierarchyNotificatio
 
 void FControlRigEditMode::OnControlModified(UControlRig* Subject, FRigControlElement* InControlElement, const FRigControlModifiedContext& Context)
 {
-	//this makes sure the details panel ui get's updated, don't remove
-	const bool bModify = Context.SetKey != EControlRigSetKey::Never;
-	ControlProxy->ProxyChanged(Subject, InControlElement, bModify);
+	// do not propagate the change to the proxy when playing for performances reasons
+	if (!bSequencerPlaying)
+	{
+		//this makes sure the details panel ui get's updated, don't remove
+		const bool bModify = Context.SetKey != EControlRigSetKey::Never;
+		ControlProxy->ProxyChanged(Subject, InControlElement, bModify);
+	}
 
 	bPivotsNeedUpdate = true;
-	
-	/*
-	FScopedTransaction ScopedTransaction(LOCTEXT("ModifyControlTransaction", "Modify Control"),!GIsTransacting && Context.SetKey != EControlRigSetKey::Never);
-	ControlProxy->Modify();
-	RecalcPivotTransform();
-
-	if (UControlRig* ControlRig = static_cast<UControlRig*>(Subject))
-	{
-		FTransform ComponentTransform = GetHostingSceneComponentTransform();
-		if (AControlRigShapeActor* const* Actor = GizmoToControlMap.FindKey(InControl.Index))
-		{
-			TickControlShape(*Actor, ComponentTransform);
-		}
-	}
-	*/
 }
 
 void FControlRigEditMode::OnPreConstruction_AnyThread(UControlRig* InRig, const FName& InEventName)
@@ -4803,7 +4820,7 @@ void FControlRigEditMode::OnPostConstruction_AnyThread(UControlRig* InRig, const
 
 void FControlRigEditMode::OnWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode)
 {
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	if (Settings && Settings->bCoordSystemPerWidgetMode)
 	{
 		TGuardValue<bool> ReentrantGuardSelf(bIsChangingCoordSystem, true);
@@ -5729,13 +5746,13 @@ void FControlRigEditMode::UpdateSelectabilityOnSkeletalMeshes(UControlRig* InCon
 
 void FControlRigEditMode::SetOnlySelectRigControls(bool Val)
 {
-	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->bOnlySelectRigControls = Val;
 }
 
 bool FControlRigEditMode::GetOnlySelectRigControls()const
 {
-	const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>();
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	return Settings->bOnlySelectRigControls;
 }
 
@@ -5920,6 +5937,24 @@ void FControlRigEditMode::PastePose(bool bMirror, int32 PoseNum)
 			}
 		}
 	}
+}
+
+const UControlRigEditModeSettings* FControlRigEditMode::GetSettings() const
+{
+	if (!WeakSettings.IsValid())
+	{
+		WeakSettings = GetMutableDefault<UControlRigEditModeSettings>();
+	}
+	return WeakSettings.Get();
+}
+
+UControlRigEditModeSettings* FControlRigEditMode::GetMutableSettings() const
+{
+	if (!WeakSettings.IsValid())
+	{
+		WeakSettings = GetMutableDefault<UControlRigEditModeSettings>();
+	}
+	return WeakSettings.Get();
 }
 
 /**

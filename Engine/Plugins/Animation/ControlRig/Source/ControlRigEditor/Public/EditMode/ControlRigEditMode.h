@@ -243,7 +243,7 @@ protected:
 	void SetObjects_Internal();
 
 	/** Set up Details Panel based upon Selected Objects*/
-	void SetUpDetailPanel();
+	void SetUpDetailPanel() const;
 
 	/** Updates cached pivot transforms */
 	void UpdatePivotTransforms();
@@ -354,6 +354,12 @@ private:
 	void RegisterPendingFocusMode();
 	void UnregisterPendingFocusMode();
 	FDelegateHandle PendingFocusHandle;
+
+	/** Listen to sequencer and optimize notifications and performances when playing. */
+	void SetSequencerDelegates(const TWeakPtr<ISequencer>& InWeakSequencer);
+	void UnsetSequencerDelegates() const;
+	void UpdateSequencerStatus();
+	bool bSequencerPlaying = false;
 	
 public:
 	
@@ -463,9 +469,6 @@ public:
 
 	/** Check if any RigElements are selected */
 	bool AreRigElementsSelected(uint32 InTypes, UControlRig* InControlRig) const;
-
-	/** Get the number of selected RigElements */
-	int32 GetNumSelectedRigElements(uint32 InTypes, UControlRig* InControlRig) const;
 
 	/** Get all of the selected Controls*/
 	void GetAllSelectedControls(TMap<UControlRig*, TArray<FRigElementKey>>& OutSelectedControls) const;
@@ -646,6 +649,14 @@ private:
 		FControlRigEditMode* EditMode;
 	};
 private:
+
+	// get default/mutable settings
+	// todo: have a local setting object that listen to property changes to send updates
+	// instead of getting data directly from the CDO
+	const UControlRigEditModeSettings* GetSettings() const;
+	UControlRigEditModeSettings* GetMutableSettings() const;
+	mutable TWeakObjectPtr<UControlRigEditModeSettings> WeakSettings;
+
 	//pose used by the hotkeys
 	TObjectPtr<UControlRigPoseAsset> StoredPose;
 

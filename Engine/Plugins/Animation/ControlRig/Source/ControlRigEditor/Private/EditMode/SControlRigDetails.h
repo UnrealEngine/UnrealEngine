@@ -37,10 +37,17 @@ public:
 	~FSequencerTracker();
 	void SetSequencerAndDetails(TWeakPtr<ISequencer> InWeakSequencer, SControlRigDetails* InControlRigDetails);
 	TMap<UObject*, FArrayOfPropertyTracks>& GetObjectsTracked() { return ObjectsTracked; }
+
+	bool IsSequencerPlaying() const;
+	
 private:
 
 	void RemoveDelegates();
 	void UpdateSequencerBindings(TArray<FGuid> SequencerBindings);
+
+	void UpdateSequencerStatus();
+	bool bSequencerPlaying = false;
+	
 	TWeakPtr<ISequencer> WeakSequencer;
 	TMap<UObject*, FArrayOfPropertyTracks> ObjectsTracked;
 	SControlRigDetails* ControlRigDetails = nullptr;

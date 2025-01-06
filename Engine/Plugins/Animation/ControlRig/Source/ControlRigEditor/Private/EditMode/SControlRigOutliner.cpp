@@ -50,55 +50,64 @@ FText FMultiRigData::GetName() const
 {
 	if (Key.IsSet())
 	{
-		return FText::FromName(Key.GetValue().Name);
+		return FText::FromName(Key->Name);
 	}
-	else if (ControlRig.IsValid())
+	
+	if (UControlRig* ControlRigPtr = ControlRig.Get())
 	{
-		FString ControlRigName = ControlRig.Get()->GetName();
+		FString ControlRigName = ControlRigPtr->GetName();
 		FString BoundObjectName;
-		if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig.Get()->GetObjectBinding())
+
+		if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRigPtr->GetObjectBinding())
 		{
-			if (ObjectBinding->GetBoundObject())
+			if (UObject* BoundObject = ObjectBinding->GetBoundObject())
 			{
-				AActor* Actor = ObjectBinding->GetBoundObject()->GetTypedOuter<AActor>();
-				if (Actor)
+				if (AActor* Actor = BoundObject->GetTypedOuter<AActor>())
 				{
 					BoundObjectName = Actor->GetActorLabel();
 				}
 			}
 		}
-		FText AreaTitle = FText::Format(LOCTEXT("ControlTitle", "{0}  ({1})"), FText::AsCultureInvariant(ControlRigName), FText::AsCultureInvariant((BoundObjectName)));
-		return AreaTitle;
+		
+		return FText::Format(LOCTEXT("ControlTitle", "{0}  ({1})"), FText::AsCultureInvariant(ControlRigName), FText::AsCultureInvariant(BoundObjectName));
 	}
-	FName None = NAME_None;
-	return FText::FromName(None);
+	
+	return FText::FromName(NAME_None);
 }
 
 FText FMultiRigData::GetDisplayName() const
 {
-	if (Key.IsSet())
+	if (!CachedDisplayName.IsSet())
 	{
-		if(ControlRig.IsValid())
+		if (Key.IsSet())
 		{
-			if(const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+			if (const URigHierarchy* Hierarchy = GetHierarchy())
 			{
-				const FText DisplayNameForUI = Hierarchy->GetDisplayNameForUI(Key.GetValue(), false);
-				if(!DisplayNameForUI.IsEmpty())
+				const FRigElementKey& RigElementKey = Key.GetValue();
+
+				static constexpr bool bIncludeNameSpace = false;
+				const FText DisplayNameForUI = Hierarchy->GetDisplayNameForUI(RigElementKey, bIncludeNameSpace);
+				if (!DisplayNameForUI.IsEmpty())
 				{
-					return DisplayNameForUI;
+					CachedDisplayName = DisplayNameForUI;
 				}
-				
-				if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(Key.GetValue()))
+				else if (const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(RigElementKey))
 				{
-					if(!ControlElement->Settings.DisplayName.IsNone())
+					if (!ControlElement->Settings.DisplayName.IsNone())
 					{
-						return FText::FromName(ControlElement->Settings.DisplayName);
+						CachedDisplayName = FText::FromName(ControlElement->Settings.DisplayName);
 					}
 				}
 			}
 		}
+
+		if (!CachedDisplayName.IsSet())
+		{
+			CachedDisplayName = GetName();
+		}
 	}
-	return GetName();
+	
+	return *CachedDisplayName;
 }
 
 bool FMultiRigData::operator== (const FMultiRigData & Other) const
@@ -131,9 +140,9 @@ bool FMultiRigData::IsValid() const
 
 URigHierarchy* FMultiRigData::GetHierarchy() const
 {
-	if (ControlRig.IsValid())
+	if (UControlRig* ControlRigPtr = ControlRig.Get())
 	{
-		return ControlRig.Get()->GetHierarchy();
+		return ControlRigPtr->GetHierarchy();
 	}
 	return nullptr;
 }
@@ -290,11 +299,6 @@ FReply SMultiRigHierarchyItem::OnGetSelectedClicked()
 		}
 	}
 	return FReply::Unhandled();  //should flow to selection instead
-}
-
-FText SMultiRigHierarchyItem::GetName() const
-{
-	return (WeakRigTreeElement.Pin()->Data.GetName());
 }
 
 FText SMultiRigHierarchyItem::GetDisplayName() const
