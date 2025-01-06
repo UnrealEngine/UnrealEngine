@@ -672,6 +672,7 @@ class FRayTracedTranslucencyHardwareRayTracing : public FLumenHardwareRayTracing
 
 		SHADER_PARAMETER(int32, MaxPrimaryHitEvents)
 		SHADER_PARAMETER(int32, MaxSecondaryHitEvents)
+		SHADER_PARAMETER(uint32, SampleTranslucentReflectionInReflections)
 
 		// Reflection-specific includes (includes output targets)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
@@ -781,6 +782,7 @@ namespace RayTracedTranslucency
 
 			Parameters->MaxPrimaryHitEvents = RayTracedTranslucency::GetMaxPrimaryHitEvents(View);
 			Parameters->MaxSecondaryHitEvents = RayTracedTranslucency::GetMaxSecondaryHitEvents(View);
+			Parameters->SampleTranslucentReflectionInReflections = RayTracedTranslucency::AllowTranslucentReflectionInReflections();
 
 			// Reflection-specific
 			Parameters->ReflectionTracingParameters = ReflectionTracingParameters;

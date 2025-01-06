@@ -57,6 +57,7 @@ float PathThroughputThreshold;
 
 int MaxPrimaryHitEvents;
 int MaxSecondaryHitEvents;
+uint SampleTranslucentReflectionInReflections;
 
 RWTexture2DArray<float3> RWTraceRadiance;
 RWTexture2DArray<float3> RWTraceBackgroundVisibility;
@@ -312,7 +313,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 						else
 						{
 							bool bPickRefractionRay = true;
-							if (bSampleReflection)
+							if (bSampleReflection && SampleTranslucentReflectionInReflections != 0)
 							{
 								float RefractionWeight = Luminance(SecondaryPathThroughput) * Fresnel;
 								float ReflectionWeight = Luminance(ReflectionPathThroughput) * (1.0f - Fresnel);
@@ -351,7 +352,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 						else
 						{
 							bool bPickRefractionRay = true;
-							if (bSampleReflection)
+							if (bSampleReflection && SampleTranslucentReflectionInReflections != 0)
 							{
 								float RefractionWeight = Luminance(SecondaryPathThroughput);
 								float ReflectionWeight = Luminance(ReflectionPathThroughput);

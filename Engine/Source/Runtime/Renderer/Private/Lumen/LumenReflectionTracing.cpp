@@ -186,6 +186,13 @@ static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyUseRayTracedRefracti
 	TEXT("Whether to use ray traced refraction which currently doesn't work well with rough refraction or simulate it using a screen space effect."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarRayTracedTranslucencySampleTranslucentReflectionInReflections(
+	TEXT("r.RayTracedTranslucency.SampleTranslucentReflectionInReflections"),
+	1,
+	TEXT("Whether to stochastically pick between reflection and refraction when hitting translucent surfaces in reflection rays.\n")
+	TEXT("If disabled, translucent objects in reflections will lose reflections but reduces noise especially during movement."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> CVarRayTracedTranslucencyPathThroughputThreshold(
 	TEXT("r.RayTracedTranslucency.PathThroughputThreshold"),
 	0.001f,
@@ -263,6 +270,11 @@ bool RayTracedTranslucency::IsEnabled(const FViewInfo& View)
 bool RayTracedTranslucency::UseRayTracedRefraction()
 {
 	return CVarRayTracedTranslucencyUseRayTracedRefraction.GetValueOnRenderThread() != 0;
+}
+
+bool RayTracedTranslucency::AllowTranslucentReflectionInReflections()
+{
+	return CVarRayTracedTranslucencySampleTranslucentReflectionInReflections.GetValueOnRenderThread() != 0;
 }
 
 float RayTracedTranslucency::GetPathThroughputThreshold()
