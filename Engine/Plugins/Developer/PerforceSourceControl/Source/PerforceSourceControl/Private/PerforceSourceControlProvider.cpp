@@ -222,6 +222,10 @@ TMap<ISourceControlProvider::EStatus, FString> FPerforceSourceControlProvider::G
 			Result.Add(EStatus::WorkspacePath, Connection.ClientRoot);
 		}
 	}
+	if (!Settings.GetChangelistNumber().IsEmpty())
+	{
+		Result.Add(EStatus::Changeset, Settings.GetChangelistNumber());
+	}
 
 	return Result;
 }
