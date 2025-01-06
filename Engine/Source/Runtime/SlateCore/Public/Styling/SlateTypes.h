@@ -2156,6 +2156,16 @@ struct FWindowStyle : public FSlateWidgetStyle
 	FButtonStyle RestoreButtonStyle;
 	FWindowStyle& SetRestoreButtonStyle( const FButtonStyle& InRestoreButtonStyle ){ RestoreButtonStyle = InRestoreButtonStyle; return *this; }
 
+	/** Style used to draw the enter fullscreen button */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
+    FButtonStyle EnterFullscreenButtonStyle;
+    FWindowStyle& SetEnterFullscreenButtonStyle( const FButtonStyle& InEnterFullscreenButtonStyle ){ EnterFullscreenButtonStyle = InEnterFullscreenButtonStyle; return *this; }
+
+	/** Style used to draw the exit fullscreen button */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
+	FButtonStyle ExitFullscreenButtonStyle;
+	FWindowStyle& SetExitFullscreenButtonStyle( const FButtonStyle& InExitFullscreenButtonStyle ){ ExitFullscreenButtonStyle = InExitFullscreenButtonStyle; return *this; }
+	
 	/** Style used to draw the window close button */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FButtonStyle CloseButtonStyle;

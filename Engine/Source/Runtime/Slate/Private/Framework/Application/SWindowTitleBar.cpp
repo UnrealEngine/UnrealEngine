@@ -429,7 +429,11 @@ FReply SWindowTitleBar::MaximizeRestoreButton_OnClicked( )
 
 		if (NativeWindow.IsValid())
 		{
-			if (NativeWindow->IsMaximized())
+			if (NativeWindow->GetWindowMode() == EWindowMode::WindowedFullscreen)
+			{
+				OwnerWindow->SetWindowMode(EWindowMode::Windowed);
+			}
+			else if (NativeWindow->IsMaximized())
 			{
 				NativeWindow->Restore();
 			}
@@ -454,44 +458,49 @@ const FSlateBrush* SWindowTitleBar::GetMaximizeRestoreImage( ) const
 
 	TSharedPtr<FGenericWindow> NativeWindow = OwnerWindow->GetNativeWindow();
 
-	if (NativeWindow.IsValid() && NativeWindow->IsMaximized())
+	if (!OwnerWindow->HasMaximizeBox())
 	{
-		if (!OwnerWindow->HasMaximizeBox())
+		return &Style->MaximizeButtonStyle.Disabled;
+	}
+	
+	if (NativeWindow.IsValid())
+	{
+		if (NativeWindow->GetWindowMode() == EWindowMode::WindowedFullscreen)
 		{
-			return &Style->MaximizeButtonStyle.Disabled;
+			if (MaximizeRestoreButton->IsPressed())
+			{
+				return &Style->ExitFullscreenButtonStyle.Pressed;
+			}
+			if (MaximizeRestoreButton->IsHovered())
+			{
+				return &Style->ExitFullscreenButtonStyle.Hovered;
+			}
+			return &Style->ExitFullscreenButtonStyle.Normal;
 		}
-		else if (MaximizeRestoreButton->IsPressed())
+		
+		if (NativeWindow->IsMaximized())
 		{
-			return &Style->RestoreButtonStyle.Pressed;
-		}
-		else if (MaximizeRestoreButton->IsHovered())
-		{
-			return &Style->RestoreButtonStyle.Hovered;
-		}
-		else
-		{
+			if (MaximizeRestoreButton->IsPressed())
+			{
+				return &Style->RestoreButtonStyle.Pressed;
+			}
+			if (MaximizeRestoreButton->IsHovered())
+			{
+				return &Style->RestoreButtonStyle.Hovered;
+			}
 			return &Style->RestoreButtonStyle.Normal;
 		}
 	}
-	else
+
+	if (MaximizeRestoreButton->IsPressed())
 	{
-		if (!OwnerWindow->HasMaximizeBox())
-		{
-			return &Style->MaximizeButtonStyle.Disabled;
-		}
-		else if (MaximizeRestoreButton->IsPressed())
-		{
-			return &Style->MaximizeButtonStyle.Pressed;
-		}
-		else if (MaximizeRestoreButton->IsHovered())
-		{
-			return &Style->MaximizeButtonStyle.Hovered;
-		}
-		else
-		{
-			return &Style->MaximizeButtonStyle.Normal;
-		}
+		return &Style->MaximizeButtonStyle.Pressed;
 	}
+	if (MaximizeRestoreButton->IsHovered())
+	{
+		return &Style->MaximizeButtonStyle.Hovered;
+	}
+	return &Style->MaximizeButtonStyle.Normal;
 }
 
 FReply SWindowTitleBar::MinimizeButton_OnClicked( )
@@ -588,9 +597,20 @@ FText SWindowTitleBar::GetMaximizeButtonToolTip() const
 {
 	TSharedPtr<SWindow> OwnerWindow = OwnerWindowPtr.Pin();
 
-	if (OwnerWindow.IsValid() && OwnerWindow->IsWindowMaximized())
+	if (OwnerWindow.IsValid())
 	{
-		return NSLOCTEXT("WindowTitleBar", "MaximizeRestoreDown", "Restore Down");
+		TSharedPtr<FGenericWindow> NativeWindow = OwnerWindow->GetNativeWindow();
+		if (NativeWindow.IsValid())
+		{
+			if (NativeWindow->IsMaximized())
+			{
+				return NSLOCTEXT("WindowTitleBar", "MaximizeRestoreDown", "Restore Down");
+			}
+			if (NativeWindow->GetWindowMode() == EWindowMode::WindowedFullscreen)
+			{
+				return NSLOCTEXT("WindowTitleBar", "MaximizeExitWindowedFullscreen", "Exit Full Screen");
+			}
+		}
 	}
 
 	return NSLOCTEXT("WindowTitleBar", "Maximize", "Maximize");

@@ -762,6 +762,16 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 			.SetHovered(IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/restore", FVector2f(42.0f, 23.0f), FStyleColors::ForegroundHover))
 			.SetPressed(IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/restore", FVector2f(42.0f, 23.0f), FStyleColors::Foreground));
 
+		const FButtonStyle EnterFullscreenButtonStyle = FButtonStyle(NoBorder)
+			.SetNormal( IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/enter_fullscreen", FVector2f(42.0f, 23.0f), FStyleColors::Foreground))
+			.SetHovered(IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/enter_fullscreen", FVector2f(42.0f, 23.0f), FStyleColors::ForegroundHover))
+			.SetPressed(IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/enter_fullscreen", FVector2f(42.0f, 23.0f), FStyleColors::Foreground));
+
+		const FButtonStyle ExitFullscreenButtonStyle = FButtonStyle(NoBorder)
+			.SetNormal( IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/exit_fullscreen", FVector2f(42.0f, 23.0f), FStyleColors::Foreground))
+			.SetHovered(IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/exit_fullscreen", FVector2f(42.0f, 23.0f), FStyleColors::ForegroundHover))
+			.SetPressed(IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/exit_fullscreen", FVector2f(42.0f, 23.0f), FStyleColors::Foreground));
+
 		const FButtonStyle CloseButtonStyle = FButtonStyle(NoBorder)
 			.SetNormal( IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/close", FVector2f(42.0f, 23.0f), FStyleColors::Foreground))
 			.SetHovered(IMAGE_BRUSH_SVG("Starship/CoreWidgets/Window/close", FVector2f(42.0f, 23.0f), FStyleColors::ForegroundHover))
@@ -773,6 +783,8 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 			.SetMinimizeButtonStyle(MinimizeButtonStyle)
 			.SetMaximizeButtonStyle(MaximizeButtonStyle)
 			.SetRestoreButtonStyle(RestoreButtonStyle)
+			.SetEnterFullscreenButtonStyle(EnterFullscreenButtonStyle)
+			.SetExitFullscreenButtonStyle(ExitFullscreenButtonStyle)
 			.SetCloseButtonStyle(CloseButtonStyle)
 #endif
 			.SetTitleTextStyle(NormalText)
