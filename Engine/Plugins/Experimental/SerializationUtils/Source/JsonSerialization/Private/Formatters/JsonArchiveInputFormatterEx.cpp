@@ -403,6 +403,13 @@ void FJsonArchiveInputFormatterEx::Serialize(UObject*& Value)
 	}
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FJsonArchiveInputFormatterEx::Serialize(Verse::VCell*& Value)
+{
+	Value = nullptr;
+}
+#endif
+
 void FJsonArchiveInputFormatterEx::Serialize(FText& Value)
 {
 	// FStructuredArchive ChildArchive(*this);

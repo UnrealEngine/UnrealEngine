@@ -14,33 +14,24 @@
 
 namespace Verse
 {
-struct FVCellSerializeContext;
-
 template <typename T>
 constexpr bool bAlwaysFalse = false;
 
 struct FStructuredArchiveVisitor
 {
-	static void Serialize(FStructuredArchiveSlot InSlot, TWriteBarrier<VValue>& InOutValue);
-	static void Serialize(FStructuredArchiveSlot InSlot, VRestValue& InOutValue)
+	FStructuredArchiveVisitor(FAllocationContext InContext, FStructuredArchiveSlot InSlot)
+		: Context(InContext)
+		, Archive(InSlot.GetUnderlyingArchive())
+		, CurrentSlot(TInPlaceType<FStructuredArchiveSlot>{}, InSlot)
 	{
-		Serialize(InSlot, InOutValue.Value);
-	}
-	template <typename CellType>
-	static void Serialize(FStructuredArchiveSlot InSlot, TWriteBarrier<CellType>& InOutValue)
-	{
-		FRunningContext RunningContext = FRunningContextPromise{};
-
-		VCell* Cell = InOutValue.Get();
-		FStructuredArchiveVisitor::Serialize(RunningContext, InSlot, Cell);
-		if (InSlot.GetUnderlyingArchive().IsLoading())
-		{
-			InOutValue.Set(RunningContext, &Cell->StaticCast<CellType>());
-		}
 	}
 
-	static void Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VValue& InOutValue);
-	static void Serialize(FAllocationContext Context, FStructuredArchiveSlot InSlot, VCell*& InOutCell);
+	FStructuredArchiveVisitor(FAllocationContext InContext, FStructuredArchiveRecord InRecord)
+		: Context(InContext)
+		, Archive(InRecord.GetUnderlyingArchive())
+		, CurrentSlot(TInPlaceType<FStructuredArchiveRecord>{}, InRecord)
+	{
+	}
 
 	// Canonical visit methods.
 
@@ -50,6 +41,7 @@ struct FStructuredArchiveVisitor
 	void Visit(VValue& Value, const TCHAR* ElementName);
 	void Visit(VInt& Value, const TCHAR* ElementName);
 
+	void Visit(bool& Value, const TCHAR* ElementName);
 	void Visit(uint8& Value, const TCHAR* ElementName);
 	void Visit(int32& Value, const TCHAR* ElementName);
 	void Visit(uint32& Value, const TCHAR* ElementName);
@@ -147,15 +139,12 @@ private:
 	enum class EEncodedType : uint8
 	{
 		None,
-		Null,
-		True,
-		False,
-		Int,
-		Float,
+		Cell,
+		Object,
 		Char,
 		Char32,
-		Batch,
-		Cell,
+		Float,
+		Int,
 
 		Count,
 	};
@@ -164,13 +153,6 @@ private:
 	static const TArray<FName, TFixedAllocator<uint32(EEncodedType::Count)>>& EncodedTypeNames();
 	void WriteElementType(FStructuredArchiveRecord Record, EEncodedType EncodedType);
 	EEncodedType ReadElementType(FStructuredArchiveRecord Record);
-
-	void WriteBatch(FStructuredArchiveRecord Record, VCell* InCell);
-	VCell* ReadBatch(FStructuredArchiveRecord Record);
-
-	// Read/Write a cell while handling null, true, and false types
-	void WriteCellBody(FStructuredArchiveRecord Record, VCell* InCell, bool bAllowBatch = false);
-	VCell* ReadCellBody(FStructuredArchiveRecord Record, EEncodedType EncodedType, bool bAllowBatch = false);
 
 	// Read/Write a value
 	void WriteValueBody(FStructuredArchiveRecord Record, VValue InValue, bool bAllowBatch = false);
@@ -189,17 +171,7 @@ private:
 		CurrentSlot = MoveTemp(OriginalSlot);
 	}
 
-	FStructuredArchiveVisitor(FAllocationContext InContext, FStructuredArchiveSlot InSlot)
-		: Context(InContext)
-		, Archive(InSlot.GetUnderlyingArchive())
-		, CurrentSlot(TInPlaceType<FStructuredArchiveSlot>{}, InSlot)
-	{
-	}
-
 	FAllocationContext Context;
-
-	FVCellSerializeContext* SerializeContext = nullptr;
-
 	FArchive& Archive;
 	TVariant<FStructuredArchiveSlot, FStructuredArchiveRecord, FStructuredArchiveStream> CurrentSlot;
 };

@@ -67,6 +67,9 @@ public:
 	CORE_API void operator << (FString& Value);
 	CORE_API void operator << (FName& Value);
 	CORE_API void operator << (UObject*& Value);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	CORE_API void operator << (Verse::VCell*& Value);
+#endif
 	CORE_API void operator << (FText& Value);
 	CORE_API void operator << (FWeakObjectPtr& Value);
 	CORE_API void operator << (FSoftObjectPtr& Value);
@@ -348,6 +351,13 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 	{
 		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FORCEINLINE void FStructuredArchiveSlot::operator<< (Verse::VCell*& Value)
+	{
+		UE::StructuredArchive::Private::GetFormatterImpl(StructuredArchive).Serialize(Value);
+	}
+#endif
 
 	FORCEINLINE void FStructuredArchiveSlot::operator<< (FText& Value)
 	{

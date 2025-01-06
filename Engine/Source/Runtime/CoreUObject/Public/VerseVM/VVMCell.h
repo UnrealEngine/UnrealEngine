@@ -80,6 +80,7 @@ struct VCell
 	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
 	COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
 
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }

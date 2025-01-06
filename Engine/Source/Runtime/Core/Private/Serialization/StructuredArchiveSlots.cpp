@@ -260,6 +260,15 @@ void FStructuredArchiveSlot::operator<< (UObject*& Value)
 	StructuredArchive.LeaveSlot();
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FStructuredArchiveSlot::operator<< (Verse::VCell*& Value)
+{
+	StructuredArchive.EnterSlot(*this);
+	StructuredArchive.Formatter.Serialize(Value);
+	StructuredArchive.LeaveSlot();
+}
+#endif
+
 void FStructuredArchiveSlot::operator<< (FText& Value)
 {
 	StructuredArchive.EnterSlot(*this);

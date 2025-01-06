@@ -12,56 +12,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-namespace UE::Private
-{
-	struct FVerseObjectReferenceScan : public Verse::FAbstractVisitor
-	{
-		UE_NONCOPYABLE(FVerseObjectReferenceScan);
-
-		FVerseObjectReferenceScan(FArchive& InAr)
-			: Ar(InAr)
-		{
-		}
-
-		virtual void VisitNonNull(Verse::VCell* InCell, const TCHAR* ElementName) override
-		{
-			AddCell(InCell);
-		}
-
-		virtual void VisitNonNull(UObject* InObject, const TCHAR* ElementName) override
-		{
-			Ar << InObject;
-		}
-
-		template<typename VValueType>
-		static void Scan(FArchive& InAr, VValueType& Value)
-		{
-			FVerseObjectReferenceScan Scanner(InAr);
-			Scanner.Visit(Value, TEXT(""));
-			while (!Scanner.Stack.IsEmpty())
-			{
-				Verse::VCell* CurrentCell = Scanner.Stack.Pop();
-				CurrentCell->VisitReferences(Scanner);
-			}
-		}
-
-	private:
-		void AddCell(Verse::VCell* InCell)
-		{
-			bool bIsAlreadyInSet;
-			Scanned.Add(InCell, &bIsAlreadyInSet);
-			if (!bIsAlreadyInSet)
-			{
-				Stack.Add(InCell);
-			}
-		}
-
-		FArchive& Ar;
-		TSet<Verse::VCell*> Scanned;
-		TArray<Verse::VCell*> Stack;
-	};
-}
-
 FVCellProperty::FVCellProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: Super(InOwner, InName, InObjectFlags)
 {
@@ -117,17 +67,9 @@ bool TFVersePropertyBase<T>::Identical(const void* A, const void* B, uint32 Port
 template <typename T>
 void TFVersePropertyBase<T>::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const
 {
-	TCppType& LocalValue = *reinterpret_cast<TCppType*>(Value);
-	FArchive& Ar = Slot.GetUnderlyingArchive();
-	if (Ar.IsSaving() || Ar.IsLoading())
-	{
-		Verse::FStructuredArchiveVisitor::Serialize(Slot, LocalValue);
-	}
-	else
-	{
-		UE::Private::FVerseObjectReferenceScan::Scan(Ar, LocalValue); 
-		Slot.EnterStream();
-	}
+	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+	Verse::FStructuredArchiveVisitor Visitor(Context, Slot);
+	Visitor.Visit(*static_cast<TCppType*>(Value), TEXT(""));
 }
 
 template <typename T>

@@ -109,6 +109,9 @@ public:
 	virtual void Serialize(FString& Value) = 0;
 	virtual void Serialize(FName& Value) = 0;
 	virtual void Serialize(UObject*& Value) = 0;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual void Serialize(Verse::VCell*& Value) = 0;
+#endif
 	virtual void Serialize(FText& Value) = 0;
 	virtual void Serialize(struct FWeakObjectPtr& Value) = 0;
 	virtual void Serialize(struct FSoftObjectPtr& Value) = 0;

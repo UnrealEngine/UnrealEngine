@@ -54,6 +54,9 @@ FArchive& FJsonArchiveInputFormatter::GetUnderlyingArchive()
 FStructuredArchiveFormatter* FJsonArchiveInputFormatter::CreateSubtreeReader()
 {
 	FJsonArchiveInputFormatter* Cloned = new FJsonArchiveInputFormatter(this->Inner, CopyTemp(this->ResolveObject), CopyTemp(ValueStack.Top()));
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Cloned->SetResolveCell(CopyTemp(this->ResolveCell));
+#endif
 	return Cloned;
 }
 
@@ -447,6 +450,23 @@ void FJsonArchiveInputFormatter::Serialize(UObject*& Value)
 	}
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FJsonArchiveInputFormatter::Serialize(Verse::VCell*& Value)
+{
+	FString StringValue;
+	if (ValueStack.Top()->TryGetString(StringValue))
+	{
+		FPackageIndex CellIndex;
+		LexFromString(CellIndex, *StringValue);
+		Value = ResolveCell(CellIndex);
+	}
+	else
+	{
+		Value = nullptr;
+	}
+}
+#endif
+
 void FJsonArchiveInputFormatter::Serialize(FText& Value)
 {
 	FStructuredArchive ChildArchive(*this);
@@ -677,5 +697,12 @@ EArchiveValueType FJsonArchiveInputFormatter::GetValueType(const FJsonValue& Val
 		return EArchiveValueType::None;
 	}
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FJsonArchiveInputFormatter::SetResolveCell(TFunction<Verse::VCell* (const FPackageIndex)>&& InResolveCell)
+{
+	ResolveCell = MoveTemp(InResolveCell);
+}
+#endif
 
 #endif

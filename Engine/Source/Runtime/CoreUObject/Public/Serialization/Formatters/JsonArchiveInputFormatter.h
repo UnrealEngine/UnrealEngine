@@ -88,6 +88,9 @@ public:
 	COREUOBJECT_API virtual void Serialize(FString& Value) override;
 	COREUOBJECT_API virtual void Serialize(FName& Value) override;
 	COREUOBJECT_API virtual void Serialize(UObject*& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	COREUOBJECT_API virtual void Serialize(Verse::VCell*& Value) override;
+#endif
 	COREUOBJECT_API virtual void Serialize(FText& Value) override;
 	COREUOBJECT_API virtual void Serialize(FWeakObjectPtr& Value) override;
 	COREUOBJECT_API virtual void Serialize(FSoftObjectPtr& Value) override;
@@ -96,6 +99,10 @@ public:
 	COREUOBJECT_API virtual void Serialize(FObjectPtr& Value) override;
 	COREUOBJECT_API virtual void Serialize(TArray<uint8>& Value) override;
 	COREUOBJECT_API virtual void Serialize(void* Data, uint64 DataSize) override;
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	COREUOBJECT_API void SetResolveCell(TFunction<Verse::VCell* (const FPackageIndex)>&& InResolveCell);
+#endif
 
 private:
 	FArchive& Inner;
@@ -117,6 +124,9 @@ private:
 	};
 
 	TFunction<UObject* (const FPackageIndex)> ResolveObject;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TFunction<Verse::VCell* (const FPackageIndex)> ResolveCell;
+#endif
 	TArray<FObjectRecord> ObjectStack;
 	TArray<TSharedPtr<FJsonValue>> ValueStack;
 	TArray<TMap<FString, TSharedPtr<FJsonValue>>::TIterator> MapIteratorStack;

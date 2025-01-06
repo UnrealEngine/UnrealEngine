@@ -84,6 +84,9 @@ public:
 	COREUOBJECT_API virtual void Serialize(FString& Value) override;
 	COREUOBJECT_API virtual void Serialize(FName& Value) override;
 	COREUOBJECT_API virtual void Serialize(UObject*& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	COREUOBJECT_API virtual void Serialize(Verse::VCell*& Value) override;
+#endif
 	COREUOBJECT_API virtual void Serialize(FText& Value) override;
 	COREUOBJECT_API virtual void Serialize(FWeakObjectPtr& Value) override;
 	COREUOBJECT_API virtual void Serialize(FSoftObjectPtr& Value) override;
@@ -97,11 +100,20 @@ public:
 	{
 		ObjectIndicesMap = InObjectIndicesMap;
 	}
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	void SetCellIndicesMap(const TMap<Verse::VCell*, FPackageIndex>* InCellIndicesMap)
+	{
+		CellIndicesMap = InCellIndicesMap;
+	}
+#endif
 
 private:
 	FArchive& Inner;
 
 	const TMap<TObjectPtr<UObject>, FPackageIndex>* ObjectIndicesMap = nullptr;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	const TMap<Verse::VCell*, FPackageIndex>* CellIndicesMap = nullptr;
+#endif
 
 	TArray<ANSICHAR> Newline;
 	bool bNeedsComma   = false;
@@ -127,6 +139,9 @@ private:
 	COREUOBJECT_API void SerializeStringInternal(const FString& String);
 
 	COREUOBJECT_API bool IsObjectAllowed(UObject* InObject) const;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	COREUOBJECT_API bool IsCellAllowed(Verse::VCell* InCell) const;
+#endif
 };
 
 #endif

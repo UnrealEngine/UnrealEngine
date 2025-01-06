@@ -33,6 +33,7 @@ class FString;
 class FText;
 class ITargetPlatform;
 class UObject;
+namespace Verse { struct VCell; }
 namespace UE::Serialization{ class FEditorBulkData; }
 struct FArchiveSerializedPropertyChain;
 template <typename TEnum> class TEnumAsByte;
@@ -1220,6 +1221,21 @@ public:
 		return *this;
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	/**
+	 * Serializes a VCell reference from or into this archive.
+	 *
+	 * This operator can be implemented by sub-classes that wish to serialize VCell references.
+	 *
+	 * @param Value The value to serialize.
+	 * @return This instance.
+	 */
+	virtual FArchive& operator<<(Verse::VCell*& Value)
+	{
+		return *this;
+	}
+#endif
+
 	/**
 	 * Serializes a UObject wrapped in a TCheckedObjPtr container, using the above operator,
 	 * and verifies the serialized object is derived from the correct base class, to prevent illegal casting.
@@ -1316,7 +1332,6 @@ public:
 	 * this is triggered by CDO load, but if there's no CDO we force finalization.
 	 */
 	virtual void ForceBlueprintFinalization() {}
-public:
 
 	/**
 	 * Serializes an ANSICHAR value from or into an archive.

@@ -389,6 +389,13 @@ void FJsonArchiveOutputFormatterEx::Serialize(UObject*& Value)
 	ChildArchive.Close();
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FJsonArchiveOutputFormatterEx::Serialize(Verse::VCell*& Value)
+{
+	WriteValue(TEXT("null"));
+}
+#endif
+
 void FJsonArchiveOutputFormatterEx::Serialize(FText& Value)
 {
 	// FStructuredArchive ChildArchive(*this);

@@ -480,6 +480,13 @@ void FJsonStringifyStructuredArchive::Serialize(UObject*& Value)
 	RootImpl->WriteObjectAsJsonToArchive(Object, Value, &Inner, IndentLevel);
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FJsonStringifyStructuredArchive::Serialize(Verse::VCell*& Value)
+{
+	WriteValue(TEXT("null"));
+}
+#endif
+
 void FJsonStringifyStructuredArchive::Serialize(FText& Value)
 {
 	/* 

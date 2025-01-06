@@ -9,6 +9,7 @@
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMWeakKeyMapGuard.h"
 #include <type_traits>
@@ -79,6 +80,13 @@ void VCell::VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor)
 void VCell::Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	GetEmergentType()->CppClassInfo->Serialize(Context, this, Visitor);
+}
+
+void VCell::Serialize(FAllocationContext Context, FArchive& Ar)
+{
+	FStructuredArchiveFromArchive StructuredArchive(Ar);
+	FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+	Serialize(Context, Visitor);
 }
 
 void VCell::ConductCensusImpl()

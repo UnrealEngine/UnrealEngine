@@ -6,6 +6,7 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMFalse.h"
+#include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 
@@ -59,6 +60,31 @@ void VOption::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 			Builder << UTF8TEXT('}');
 		}
 	}
+}
+
+void VOption::SerializeLayout(FAllocationContext Context, VOption*& This, FStructuredArchiveVisitor& Visitor)
+{
+	bool bTrue = false;
+	if (!Visitor.IsLoading())
+	{
+		bTrue = This == &GlobalTrue();
+	}
+
+	Visitor.Visit(bTrue, TEXT("True"));
+	if (Visitor.IsLoading())
+	{
+		This = bTrue ? &GlobalTrue() : &VOption::New(Context, VValue());
+	}
+}
+
+void VOption::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	if (this == &GlobalTrue())
+	{
+		return;
+	}
+
+	Visitor.Visit(Value, TEXT("Value"));
 }
 
 } // namespace Verse

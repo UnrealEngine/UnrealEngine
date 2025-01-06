@@ -81,6 +81,9 @@ public:
 	virtual void Serialize(FString& Value) override;
 	virtual void Serialize(FName& Value) override;
 	virtual void Serialize(UObject*& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual void Serialize(Verse::VCell*& Value) override;
+#endif
 	virtual void Serialize(FText& Value) override;
 	virtual void Serialize(FWeakObjectPtr& Value) override;
 	virtual void Serialize(FSoftObjectPtr& Value) override;

@@ -333,6 +333,21 @@ void FJsonArchiveOutputFormatter::Serialize(UObject*& Value)
 	}
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void FJsonArchiveOutputFormatter::Serialize(Verse::VCell*& Value)
+{
+	if (Value != nullptr && IsCellAllowed(Value))
+	{
+		FPackageIndex CellIndex = CellIndicesMap->FindChecked(Value);
+		SerializeStringInternal(LexToString(CellIndex));
+	}
+	else
+	{
+		WriteValue(TEXT("null"));
+	}
+}
+#endif
+
 void FJsonArchiveOutputFormatter::Serialize(FText& Value)
 {
 	FStructuredArchive ChildArchive(*this);
@@ -583,5 +598,12 @@ bool FJsonArchiveOutputFormatter::IsObjectAllowed(UObject* InObject) const
 {
 	return ObjectIndicesMap && ObjectIndicesMap->Contains(InObject);
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+bool FJsonArchiveOutputFormatter::IsCellAllowed(Verse::VCell* InCell) const
+{
+	return CellIndicesMap && CellIndicesMap->Contains(InCell);
+}
+#endif
 
 #endif

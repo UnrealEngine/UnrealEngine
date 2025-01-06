@@ -70,6 +70,9 @@ public:
 	CORE_API virtual void Serialize(FString& Value) override;
 	CORE_API virtual void Serialize(FName& Value) override;
 	CORE_API virtual void Serialize(UObject*& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	CORE_API virtual void Serialize(Verse::VCell*& Value) override;
+#endif
 	CORE_API virtual void Serialize(FText& Value) override;
 	CORE_API virtual void Serialize(FWeakObjectPtr& Value) override;
 	CORE_API virtual void Serialize(FSoftObjectPtr& Value) override;
@@ -272,6 +275,13 @@ inline void FBinaryArchiveFormatter::Serialize(UObject*& Value)
 {
 	Inner << Value;
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+inline void FBinaryArchiveFormatter::Serialize(Verse::VCell*& Value)
+{
+	Inner << Value;
+}
+#endif
 
 inline void FBinaryArchiveFormatter::Serialize(FText& Value)
 {
