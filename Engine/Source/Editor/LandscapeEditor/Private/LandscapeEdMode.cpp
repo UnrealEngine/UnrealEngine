@@ -2368,44 +2368,69 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 		int32 Index = 0;
 		auto& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(World);
 
+		auto AddLandscape = [this, &CurrentIndex, &Index](ALandscape* Landscape, ULandscapeInfo* LandscapeInfo)
+		{
+			if (Landscape)
+			{
+				Landscape->RegisterLandscapeEdMode(this);
+			}
+
+			ALandscapeProxy* LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
+			if (LandscapeProxy)
+			{
+				if (CurrentToolTarget.LandscapeInfo == LandscapeInfo)
+				{
+					CurrentIndex = Index;
+
+					// Update GizmoActor Landscape Target (is this necessary?)
+					if (CurrentGizmoActor.IsValid())
+					{
+						CurrentGizmoActor->SetTargetLandscape(LandscapeInfo);
+					}
+				}
+
+				int32 MinX, MinY, MaxX, MaxY;
+				int32 Width = 0, Height = 0;
+				if (LandscapeInfo->GetLandscapeExtent(MinX, MinY, MaxX, MaxY))
+				{
+					Width = MaxX - MinX + 1;
+					Height = MaxY - MinY + 1;
+				}
+
+				LandscapeList.Add(FLandscapeListInfo(*LandscapeProxy->GetName(), LandscapeInfo,
+					LandscapeInfo->ComponentSizeQuads, LandscapeInfo->ComponentNumSubsections, Width, Height));
+				Index++;
+			}
+		};
+
+		TArray<TPair<ALandscape*, ULandscapeInfo*>> PersistentLevelLandscapes;
 		for (auto It = LandscapeInfoMap.Map.CreateIterator(); It; ++It)
 		{
 			ULandscapeInfo* LandscapeInfo = It.Value();
-			if (IsValid(LandscapeInfo) && 
-				LandscapeInfo->SupportsLandscapeEditing() &&
-				!IsEditingDisallowedByEdModes(LandscapeInfo->LandscapeActor.Get()))
+			if (IsValid(LandscapeInfo) && LandscapeInfo->SupportsLandscapeEditing())
 			{
-				if (ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get())
+				ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get();
+				if (IsEditingDisallowedByEdModes(Landscape))
 				{
-					Landscape->RegisterLandscapeEdMode(this);
+					if (Landscape && Landscape->GetLevel()->IsPersistentLevel())
+					{
+						PersistentLevelLandscapes.Emplace(Landscape, LandscapeInfo);
+					}
 				}
-
-				ALandscapeProxy* LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
-				if (LandscapeProxy)
+				else
 				{
-					if (CurrentToolTarget.LandscapeInfo == LandscapeInfo)
-					{
-						CurrentIndex = Index;
-
-						// Update GizmoActor Landscape Target (is this necessary?)
-						if (CurrentGizmoActor.IsValid())
-						{
-							CurrentGizmoActor->SetTargetLandscape(LandscapeInfo);
-						}
-					}
-
-					int32 MinX, MinY, MaxX, MaxY;
-					int32 Width = 0, Height = 0;
-					if (LandscapeInfo->GetLandscapeExtent(MinX, MinY, MaxX, MaxY))
-					{
-						Width = MaxX - MinX + 1;
-						Height = MaxY - MinY + 1;
-					}
-
-					LandscapeList.Add(FLandscapeListInfo(*LandscapeProxy->GetName(), LandscapeInfo,
-						LandscapeInfo->ComponentSizeQuads, LandscapeInfo->ComponentNumSubsections, Width, Height));
-					Index++;
+					AddLandscape(Landscape, LandscapeInfo);
 				}
+			}
+		}
+
+		// Landscape Mode will fallback on Persistent Level's Landscape(s) if none are found after
+		// applying the editor modes IsEditingDisallowed.
+		if (LandscapeList.IsEmpty() && !PersistentLevelLandscapes.IsEmpty())
+		{
+			for (const TPair<ALandscape*, ULandscapeInfo*>& Landscape : PersistentLevelLandscapes)
+			{
+				AddLandscape(Landscape.Key, Landscape.Value);
 			}
 		}
 	}
