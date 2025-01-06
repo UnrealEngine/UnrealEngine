@@ -491,7 +491,7 @@ void UChaosClothAsset::InitResources()
 	if (SkeletalMeshRenderData.IsValid())
 	{
 		TArray<UMorphTarget*> DummyMorphTargets;  // Not even used by InitResources() at the moment
-		SkeletalMeshRenderData->InitResources(false, DummyMorphTargets, this);
+		SkeletalMeshRenderData->InitResources(GetHasVertexColors(), DummyMorphTargets, this);
 	}
 }
 

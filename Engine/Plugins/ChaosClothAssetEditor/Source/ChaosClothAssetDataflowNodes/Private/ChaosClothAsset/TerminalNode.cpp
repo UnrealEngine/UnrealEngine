@@ -229,6 +229,7 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 			LoadObject<UPhysicsAsset>(ClothAsset, *PhysicsAssetPathName, nullptr, LOAD_None, nullptr) :
 			nullptr;
 		ClothAsset->SetPhysicsAsset(PhysicsAsset);
+		ClothAsset->SetHasVertexColors(true);
 
 		// Rebuild the asset static data
 		ClothAsset->Build(&LODTransitionDataCache);

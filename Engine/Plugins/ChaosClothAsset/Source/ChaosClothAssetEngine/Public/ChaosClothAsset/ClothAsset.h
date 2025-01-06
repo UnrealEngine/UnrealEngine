@@ -35,6 +35,7 @@ enum class EClothAssetAsyncProperties : uint64
 	ImportedModel = 1 << 2,
 	ClothCollection = 1 << 3,
 	RefSkeleton = 1 << 4,
+	HasVertexColors = 1 << 5,
 	All = MAX_uint64
 };
 ENUM_CLASS_FLAGS(EClothAssetAsyncProperties);
@@ -116,7 +117,13 @@ public:
 	virtual bool IsValidLODIndex(int32 Index) const override					{ return LODInfo.IsValidIndex(Index); }
 	virtual int32 GetMinLodIdx(bool bForceLowestLODIdx = false) const override;
 	virtual bool NeedCPUData(int32 LODIndex) const override						{ return false; }
-	virtual bool GetHasVertexColors() const override							{ return false; }
+	virtual bool GetHasVertexColors() const override
+	{
+		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::HasVertexColors, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return bHasVertexColors != 0;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 	virtual int32 GetPlatformMinLODIdx(const ITargetPlatform* TargetPlatform) const override;
 	virtual const FPerPlatformBool& GetDisableBelowMinLodStripping() const override { return DisableBelowMinLodStripping; }
 	virtual const FPerPlatformInt& GetMinLod() const override;
@@ -224,6 +231,14 @@ public:
 
 #endif
 
+	void SetHasVertexColors(bool InbHasVertexColors)
+	{
+		WaitUntilAsyncPropertyReleased(EClothAssetAsyncProperties::HasVertexColors);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bHasVertexColors = InbHasVertexColors;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 private:
 	/** Dataflow asset. */
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
@@ -324,6 +339,10 @@ private:
 	/** Enable raytracing for this asset. */
 	UPROPERTY(EditAnywhere, Category = RayTracing)
 	uint8 bSupportRayTracing : 1;
+
+	UE_DEPRECATED(5.6, "This must be protected for async build, always use the accessors even internally.")
+	UPROPERTY()
+	uint8 bHasVertexColors : 1 = false;
 
 	/** Minimum raytracing LOD for this asset. */
 	UPROPERTY(EditAnywhere, Category = RayTracing)
