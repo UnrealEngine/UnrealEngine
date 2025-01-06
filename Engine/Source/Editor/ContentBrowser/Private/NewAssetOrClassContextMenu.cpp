@@ -42,7 +42,13 @@ void FNewAssetOrClassContextMenu::MakeContextMenu(
 	const FCanExecuteAction CanExecuteFolderActionsDelegate = FCanExecuteAction::CreateLambda(CanExecuteFolderActions);
 
 	// Get Content
-	FToolMenuSection& GetContentSection = Menu->AddSection("ContentBrowserGetContent", LOCTEXT("GetContentMenuHeading", "Get Content"));
+
+	const FText GetContentSectionLabel =
+		UE::Editor::ContentBrowser::IsNewStyleEnabled()
+		? LOCTEXT("GetContentMenuHeading_NewStyle", "Get")
+		: LOCTEXT("GetContentMenuHeading", "Get Content");
+
+	FToolMenuSection& GetContentSection = Menu->AddSection("ContentBrowserGetContent", GetContentSectionLabel);
 	UContentBrowserDataMenuContext_AddNewMenu* AddNewMenuContext = Menu->FindContext<UContentBrowserDataMenuContext_AddNewMenu>();
 
 	if ( InOnGetContentRequested.IsBound() )
@@ -76,7 +82,18 @@ void FNewAssetOrClassContextMenu::MakeContextMenu(
 	if(InOnNewFolderRequested.IsBound() && bDisplayFolders)
 	{
 		{
-			FToolMenuSection& Section = Menu->AddSection("ContentBrowserNewFolder", LOCTEXT("FolderMenuHeading", "Folder") );
+			FToolMenuSection* Section = nullptr;
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+			{
+				Section = &Menu->FindOrAddSection("ContentBrowserNewAsset");
+			}
+			else
+			{
+				Section = &Menu->AddSection("ContentBrowserNewFolder", LOCTEXT("FolderMenuHeading", "Folder") );
+			}
+
+			check(Section);
+
 			FText NewFolderToolTip;
 			if(bHasSinglePathSelected)
 			{
@@ -94,11 +111,11 @@ void FNewAssetOrClassContextMenu::MakeContextMenu(
 				NewFolderToolTip = LOCTEXT("NewFolderTooltip_InvalidNumberOfPaths", "Can only create folders when there is a single path selected.");
 			}
 
-			Section.AddMenuEntry(
+			Section->AddMenuEntry(
 				"NewFolder",
 				LOCTEXT("NewFolderLabel", "New Folder"),
 				NewFolderToolTip,
-				FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.NewFolderIcon"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.NewFolderIcon"),
 				FUIAction(
 					FExecuteAction::CreateStatic(&FNewAssetOrClassContextMenu::ExecuteNewFolder, FirstSelectedPath, InOnNewFolderRequested),
 					CanExecuteFolderActionsDelegate

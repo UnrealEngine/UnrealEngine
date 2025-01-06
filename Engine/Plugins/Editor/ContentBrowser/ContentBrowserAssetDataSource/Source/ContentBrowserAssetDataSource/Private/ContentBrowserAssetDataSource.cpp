@@ -11,6 +11,7 @@
 #include "AssetViewUtils.h"
 #include "CollectionManagerModule.h"
 #include "ContentBrowserAssetDataPayload.h"
+#include "ContentBrowserUtils.h"
 #include "ICollectionContainer.h"
 #include "AssetViewUtils.h"
 #include "ContentBrowserItemPath.h"
@@ -47,24 +48,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContentBrowserAssetDataSource)
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetDataSource"
-
-namespace UE::Editor::ContentBrowser
-{
-	static bool IsNewStyleEnabled()
-	{
-		static bool bIsNewStyleEnabled = false;
-		UE_CALL_ONCE([&]()
-		{
-			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
-			{
-				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
-				bIsNewStyleEnabled = CVar->GetBool();
-			}
-		});
-
-		return bIsNewStyleEnabled;
-	}
-}
 
 namespace AssetDataSource
 {

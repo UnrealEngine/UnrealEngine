@@ -228,9 +228,15 @@ bool UFactory::ShouldShowInNewMenu() const
 
 FName UFactory::GetNewAssetThumbnailOverride() const
 {
+	// @note: this typically refers to a 64x64 thumbnail
 	return NAME_None;
 }
 
+FName UFactory::GetNewAssetIconOverride() const
+{
+	// @note: this typically refers to a 16x16 icon
+	return NAME_None;
+}
 
 FText UFactory::GetDisplayName() const
 {

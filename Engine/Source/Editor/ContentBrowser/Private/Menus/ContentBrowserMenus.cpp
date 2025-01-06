@@ -126,6 +126,8 @@ FDelayedAutoRegisterHelper SContentBrowser::AddNewContextMenuRegistration(
 
         static const FName AddNewContextMenuName("ContentBrowser.AddNewContextMenu");
         UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(AddNewContextMenuName);
+        Menu->SetStyleSet(&UE::ContentBrowser::Private::FContentBrowserStyle::Get());
+		Menu->StyleName = "ContentBrowser.AddNewMenu";
 
         Menu->AddDynamicSection("DynamicSection_Common", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
         {

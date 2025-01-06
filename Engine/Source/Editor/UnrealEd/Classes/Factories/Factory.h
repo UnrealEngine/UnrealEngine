@@ -131,8 +131,11 @@ public:
 	/** Returns true if this factory should be shown in the New Asset menu (by default calls CanCreateNew). */
 	UNREALED_API virtual bool ShouldShowInNewMenu() const;
 
-	/** Returns an optional override brush name for the new asset menu. If this is not specified, the thumbnail for the supported class will be used. */
+	/** Returns an optional override brush name for the new asset menu. If this is not specified, the (64x64) thumbnail for the supported class will be used. */
 	UNREALED_API virtual FName GetNewAssetThumbnailOverride() const;
+
+	/** Returns an optional override brush name for the new asset menu. If this is not specified, the (16x16) icon for the supported class will be used. */
+	UNREALED_API virtual FName GetNewAssetIconOverride() const;
 
 	/** Returns the name of the factory for menus */
 	UNREALED_API virtual FText GetDisplayName() const;

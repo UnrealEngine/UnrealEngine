@@ -355,6 +355,37 @@ namespace UE::ContentBrowser::Private
 		// Separate style for buttons prior to the search box to get around SToolBarComboButtonBlock referencing the wrong style
 		Set("ContentBrowser.ToolBar.Buttons", ContentBrowserToolBarStyle);
 
+		Set("ContentBrowser.AddNewMenu.Separator", new FSlateColorBrush(FStyleColors::White25));
+		Set("ContentBrowser.AddNewMenu.Separator.Padding", FAppStyle::Get().GetMargin("Menu.Separator.Padding"));
+
+		Set("ContentBrowser.AddNewMenu.Label", FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Menu.Label"));
+		Set("ContentBrowser.AddNewMenu.Heading", FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Menu.Heading"));
+		Set("ContentBrowser.AddNewMenu.Heading.Padding", FAppStyle::Get().GetMargin("Menu.Heading.Padding"));
+		Set("ContentBrowser.AddNewMenu.Keybinding", FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("Menu.Keybinding"));
+
+		Set("ContentBrowser.AddNewMenu.SubMenuIndicator", new CORE_IMAGE_BRUSH_SVG("Starship/Common/chevron-right", CoreStyleConstants::Icon16x16, FStyleColors::Foreground));
+
+		Set("ContentBrowser.AddNewMenu.Button", FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Menu.Button"));
+		Set("ContentBrowser.AddNewMenu.CheckBox", FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Menu.CheckBox"));
+
+		FMargin MenuBlockPadding = FAppStyle::Get().GetMargin("Menu.Block.Padding");
+		FMargin IndentedMenuBlockPadding = FAppStyle::Get().GetMargin("Menu.Block.IndentedPadding");
+
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			MenuBlockPadding.Left = 0.0f;
+			IndentedMenuBlockPadding.Left = 0.0f;
+		}
+
+		Set("ContentBrowser.AddNewMenu.Block.Padding", MenuBlockPadding);
+		Set("ContentBrowser.AddNewMenu.Block.IndentedPadding", IndentedMenuBlockPadding);
+
+		MenuBlockPadding.Left = -100.0f;
+		IndentedMenuBlockPadding.Left = -150.0f;
+
+		Set("ContentBrowser.AssetViewOptions.Block.Padding", MenuBlockPadding);
+		Set("ContentBrowser.AssetViewOptions.Block.IndentedPadding", IndentedMenuBlockPadding);
+
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}
 
