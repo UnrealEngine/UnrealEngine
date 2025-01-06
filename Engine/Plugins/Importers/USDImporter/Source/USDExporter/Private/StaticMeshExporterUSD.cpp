@@ -7,6 +7,7 @@
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDExporterModule.h"
+#include "USDExportUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLog.h"
 #include "USDObjectUtils.h"
@@ -173,6 +174,8 @@ bool UStaticMeshExporterUsd::ExportBinary(UObject* Object, const TCHAR* Type, FA
 	{
 		return false;
 	}
+
+	UsdUnreal::ExportUtils::FUniquePathScope UniquePathScope;
 
 	// Get a simple GUID hash/identifier of our mesh and options
 	FSHA1 SHA1;

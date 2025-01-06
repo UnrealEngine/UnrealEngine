@@ -6,6 +6,7 @@
 #include "UnrealUSDWrapper.h"
 #include "USDErrorUtils.h"
 #include "USDExporterModule.h"
+#include "USDExportUtils.h"
 #include "USDLayerUtils.h"
 #include "USDLog.h"
 #include "USDObjectUtils.h"
@@ -125,6 +126,8 @@ bool UAnimSequenceExporterUSD::ExportBinary(
 	{
 		return false;
 	}
+
+	UsdUnreal::ExportUtils::FUniquePathScope UniquePathScope;
 
 	// See comment on the analogous line within StaticMeshExporterUSD.cpp
 	ExportTask->bPrompt = false;

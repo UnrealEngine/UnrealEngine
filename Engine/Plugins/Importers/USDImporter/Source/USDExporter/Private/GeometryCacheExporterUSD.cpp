@@ -7,6 +7,7 @@
 #include "UnrealUSDWrapper.h"
 #include "USDConversionUtils.h"
 #include "USDExporterModule.h"
+#include "USDExportUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLog.h"
 #include "USDObjectUtils.h"
@@ -147,6 +148,8 @@ bool UGeometryCacheExporterUSD::ExportBinary(
 	{
 		return false;
 	}
+
+	UsdUnreal::ExportUtils::FUniquePathScope UniquePathScope;
 
 	// Get a simple GUID hash/identifier of our mesh
 	FString DDCKeyHash;

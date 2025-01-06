@@ -12,6 +12,7 @@
 #include "USDAttributeUtils.h"
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
+#include "USDExportUtils.h"
 #include "USDLayerUtils.h"
 #include "USDLog.h"
 #include "USDMemory.h"
@@ -1405,7 +1406,7 @@ namespace UE::UsdShadeConversion::Private
 	// each channel
 	TMap<EMaterialProperty, FString> WriteTextures(
 		FBakedMaterialView& BakedSamples,
-		const FString& TextureNamePrefix,
+		const FString& MaterialName,
 		const FDirectoryPath& TexturesFolder
 	)
 	{
@@ -1414,6 +1415,14 @@ namespace UE::UsdShadeConversion::Private
 		TSharedPtr<IImageWrapper> PNGImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
 
 		TMap<EMaterialProperty, FString> WrittenTexturesPerChannel;
+
+		TSet<FString> UsedFilePaths;
+		auto MakeUniqueTexturePath = [&UsedFilePaths, &MaterialName, &TexturesFolder](const FString& PropertyName, const FString& ExtensionWithDot)
+		{
+			const FString TextureFileName = UsdUnreal::ObjectUtils::SanitizeObjectName(MaterialName + TEXT("_") + PropertyName);
+			const FString TextureFilePathPrefix = FPaths::Combine(TexturesFolder.Path, TextureFileName);
+			return UsdUnreal::ExportUtils::GetUniqueFilePathForExport(TextureFilePathPrefix + ExtensionWithDot);
+		};
 
 		// Write textures for HDR baked properties larger than 1x1
 		for (TPair<EMaterialProperty, TArray<FFloat16Color>*>& BakedDataPair : BakedSamples.HDRPropertyData)
@@ -1437,14 +1446,8 @@ namespace UE::UsdShadeConversion::Private
 			FString TrimmedPropertyName = PropertyName.ToString();
 			TrimmedPropertyName.RemoveFromStart(TEXT("MP_"));
 
-			// Final FilePath will be something like "C:/TexturesFolder/Game_ContentFolder_Materials_Red_BaseColor.png", which automatically
-			// guarantees it won't overwrite another texture from the same export, but will overwrite old textures from previous exports
-			FString TextureFileName = UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::ChangeExtension(TextureNamePrefix, TEXT("")));
-			TextureFileName.RemoveFromStart(TEXT("_"));
-			FString TextureFilePath = FPaths::Combine(
-				TexturesFolder.Path,
-				FString::Printf(TEXT("%s_%s.exr"), *UsdUnreal::ObjectUtils::SanitizeObjectName(TextureFileName), *TrimmedPropertyName)
-			);
+			const FString ExtensionWithDot = TEXT(".exr");
+			const FString TextureFilePath = MakeUniqueTexturePath(TrimmedPropertyName, ExtensionWithDot);
 
 			// For some reason the baked samples always have zero alpha and there is nothing we can do about it... It seems like the material
 			// baking module is made with the intent that the data ends up in UTexture2Ds, where they can be set to be compressed without
@@ -1499,14 +1502,8 @@ namespace UE::UsdShadeConversion::Private
 			FString TrimmedPropertyName = PropertyName.ToString();
 			TrimmedPropertyName.RemoveFromStart(TEXT("MP_"));
 
-			// Final FilePath will be something like "C:/TexturesFolder/Game_ContentFolder_Materials_Red_BaseColor.png", which automatically
-			// guarantees it won't overwrite another texture from the same export, but will overwrite old textures from previous exports
-			FString TextureFileName = UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::ChangeExtension(TextureNamePrefix, TEXT("")));
-			TextureFileName.RemoveFromStart(TEXT("_"));
-			FString TextureFilePath = FPaths::Combine(
-				TexturesFolder.Path,
-				FString::Printf(TEXT("%s_%s.png"), *UsdUnreal::ObjectUtils::SanitizeObjectName(TextureFileName), *TrimmedPropertyName)
-			);
+			const FString ExtensionWithDot = TEXT(".png");
+			const FString TextureFilePath = MakeUniqueTexturePath(TrimmedPropertyName, ExtensionWithDot);
 
 			// For some reason the baked samples always have zero alpha and there is nothing we can do about it... It seems like the material
 			// baking module is made with the intent that the data ends up in UTexture2Ds, where they can be set to be compressed without
@@ -2260,7 +2257,8 @@ namespace UE::UsdShadeConversion::Private
 				{
 					using MtlxType = decltype(Type);
 
-					// complex template to just retrieve the right type, basically a mapping between Usd and Mtlx for Vector types, otherwise we just take the type (float, int, string)
+					// complex template to just retrieve the right type, basically a mapping between Usd and Mtlx for Vector types, otherwise we just
+					// take the type (float, int, string)
 					// clang-format off
 					using UsdType = std::conditional_t<
 						std::is_same_v<MtlxType, mx::Color4> || std::is_same_v<MtlxType, mx::Vector4>,
@@ -2898,7 +2896,7 @@ bool UnrealToUsd::ConvertMaterialToBakedSurface(
 	}
 
 	UsdShadeConversionImpl::FBakedMaterialView View{BakedData};
-	TMap<EMaterialProperty, FString> WrittenTextures = UsdShadeConversionImpl::WriteTextures(View, InMaterial.GetPathName(), InTexturesDir);
+	TMap<EMaterialProperty, FString> WrittenTextures = UsdShadeConversionImpl::WriteTextures(View, InMaterial.GetName(), InTexturesDir);
 
 	// Manually add user supplied constant values. Can't place these in InMaterial as they're floats, and baked data is just quantized FColors
 	TMap<EMaterialProperty, float> UserConstantValues;

@@ -495,13 +495,7 @@ bool UUsdConversionBlueprintContext::ConvertLandscapeProxyActorMaterial(
 		}
 	}
 
-	bool bSuccess = UnrealToUsd::ConvertFlattenMaterial(
-		Actor->GetPathName() + TEXT("_BakedMaterial"),
-		LandscapeFlattenMaterial,
-		PropertiesToBake,
-		TexturesDir,
-		Prim
-	);
+	bool bSuccess = UnrealToUsd::ConvertFlattenMaterial(Actor->GetActorLabel(), LandscapeFlattenMaterial, PropertiesToBake, TexturesDir, Prim);
 
 	// FMaterialUtilities::ExportLandscapeMaterial always bakes WorldNormals, so we need to write to this material that it's meant to be using
 	// world-space normals. On import, we check for this and set the proper scalar parameter on our UsdPreviewSurface material to compensate for it.

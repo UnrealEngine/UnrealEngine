@@ -155,6 +155,35 @@ public:
 	static void ResumeAnalyticsEvents();
 
 	/**
+	 * Begins a UniquePathScope, incrementing the internal scope counter.
+	 *
+	 * During a UniquePathScope, all paths returned by GetUniqueFilePathForExport will be globally unique (i.e. it will
+	 * never return the same path twice).
+	 *
+	 * Opening a scope while another scope is opened has no effect but to increment the scope counter further.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "USD|Exporting utils")
+	static void BeginUniquePathScope();
+
+	/**
+	 * Ends a UniquePathScope, decrementing the internal scope counter.
+	 *
+	 * If the internal scope counter reaches zero (i.e. all previously opened scopes are ended) this also clears the
+	 * cache of unique paths.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "USD|Exporting utils")
+	static void EndUniquePathScope();
+
+	/**
+	 * If we're inside of a UniquePathScope, returns a sanitized (and potentially suffixed) path that is guaranteed
+	 * to not collide with any other path returned from this function during the UniquePathScope.
+	 *
+	 * If we're not inside of a UniquePathScope, returns the sanitized version of DesiredPathWithExtension.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "USD|Exporting utils")
+	static FString GetUniqueFilePathForExport(const FString& DesiredPathWithExtension);
+
+	/**
 	 * Removes all the prim specs for Prim on the given Layer.
 	 *
 	 * This function is useful in case the prim is inside a variant set: In that case, just calling FUsdStage::RemovePrim()

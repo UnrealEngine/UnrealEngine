@@ -7,6 +7,7 @@
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDExporterModule.h"
+#include "USDExportUtils.h"
 #include "USDLog.h"
 #include "USDObjectUtils.h"
 #include "USDOptionsWindow.h"
@@ -169,6 +170,8 @@ bool USkeletalMeshExporterUsd::ExportBinary(
 		return false;
 	}
 
+	UsdUnreal::ExportUtils::FUniquePathScope UniquePathScope;
+
 	// Get a simple GUID hash/identifier of our mesh
 	FSHA1 SHA1;
 	UE::SkeletalMeshExporterUSD::Private::HashSkeletalMesh(SkeletalMesh, SHA1);
@@ -321,12 +324,7 @@ bool USkeletalMeshExporterUsd::ExportBinary(
 	}
 	else
 	{
-		UnrealToUsd::ConvertSkeletalMeshToStaticMesh(
-			SkeletalMesh,
-			RootPrim,
-			UsdUtils::GetDefaultTimeCode(),
-			&AssetStage
-		);
+		UnrealToUsd::ConvertSkeletalMeshToStaticMesh(SkeletalMesh, RootPrim, UsdUtils::GetDefaultTimeCode(), &AssetStage);
 	}
 
 	if (UE::FUsdPrim AssetDefaultPrim = AssetStage.GetDefaultPrim())

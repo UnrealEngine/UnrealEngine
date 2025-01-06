@@ -8,6 +8,7 @@
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDExporterModule.h"
+#include "USDExportUtils.h"
 #include "USDLayerUtils.h"
 #include "USDLog.h"
 #include "USDObjectUtils.h"
@@ -643,6 +644,21 @@ void UUsdConversionBlueprintLibrary::ResumeAnalyticsEvents()
 	IUsdClassesModule::ResumeAnalyticsEvents();
 }
 
+void UUsdConversionBlueprintLibrary::BeginUniquePathScope()
+{
+	UsdUnreal::ExportUtils::BeginUniquePathScope();
+}
+
+void UUsdConversionBlueprintLibrary::EndUniquePathScope()
+{
+	UsdUnreal::ExportUtils::EndUniquePathScope();
+}
+
+FString UUsdConversionBlueprintLibrary::GetUniqueFilePathForExport(const FString& DesiredPathWithExtension)
+{
+	return UsdUnreal::ExportUtils::GetUniqueFilePathForExport(DesiredPathWithExtension);
+}
+
 void UUsdConversionBlueprintLibrary::RemoveAllPrimSpecs(const FString& StageRootLayer, const FString& PrimPath, const FString& TargetLayer)
 {
 #if USE_USD_SDK
@@ -820,7 +836,8 @@ namespace UE::UsdConversionBlueprintLibrary::Private
 		FPropertyChangedEvent PostChangeEvent{
 			FUsdMetadataValue::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUsdMetadataValue, StringifiedValue)),
 			ChangeType,
-			{TopLevelObject}};
+			{TopLevelObject}
+		};
 		PostChangeEvent.MemberProperty = UUsdAssetUserData::StaticClass()->FindPropertyByName(
 			GET_MEMBER_NAME_CHECKED(UUsdAssetUserData, StageIdentifierToMetadata)
 		);

@@ -9,6 +9,7 @@
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDExporterModule.h"
+#include "USDExportUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLayerUtils.h"
 #include "USDLog.h"
@@ -1107,10 +1108,10 @@ namespace UE::LevelSequenceExporterUSD::Private
 			{
 				FString PrimPath = PrimPathStr ? *PrimPathStr
 											   : UsdUtils::GetPrimPathForObject(
-												   &Component,
-												   TEXT(""),
-												   Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders
-											   );
+													 &Component,
+													 TEXT(""),
+													 Context.ExportOptions && Context.ExportOptions->LevelExportOptions.bExportActorFolders
+												 );
 				if (PrimPath.IsEmpty())
 				{
 					return {};
@@ -1836,6 +1837,7 @@ bool ULevelSequenceExporterUsd::ExportBinary(
 		return false;
 	}
 
+	UsdUnreal::ExportUtils::FUniquePathScope UniquePathScope;
 	FScopedUsdMessageLog UsdMessageLog;
 
 	FSequencerInitParams Params;

@@ -7,6 +7,7 @@
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDExporterModule.h"
+#include "USDExportUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLog.h"
 #include "USDMetadataExportOptions.h"
@@ -281,6 +282,8 @@ bool UMaterialExporterUsd::ExportMaterial(
 		return false;
 	}
 
+	UsdUnreal::ExportUtils::FUniquePathScope UniquePathScope;
+
 	// Check if we already have exported what we plan on exporting anyway
 	if (FPaths::FileExists(FilePath.FilePath))
 	{
@@ -440,6 +443,8 @@ bool UMaterialExporterUsd::ExportMaterialsForStage(
 	{
 		return true;
 	}
+
+	UsdUnreal::ExportUtils::FUniquePathScope UniquePathScope;
 
 	const FString ExtensionNoDot = FPaths::GetExtension(StageRootLayerPath);
 
