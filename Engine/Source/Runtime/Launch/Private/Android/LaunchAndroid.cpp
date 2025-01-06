@@ -274,7 +274,7 @@ static void IssueConsoleCommand(FString Command)
 	else
 	{
 		STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("Ignoring console command (too early, Queue for later): %s"), *Command);
-		GPendingConsoleCommands.Add_GetRef(MoveTemp(Command));
+		GPendingConsoleCommands.Add(MoveTemp(Command));
 	}
 #endif
 }
