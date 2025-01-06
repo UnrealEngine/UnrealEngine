@@ -268,7 +268,7 @@ void SSidebarDrawerContent::AddContentSlot(const TSharedRef<ISidebarDrawerConten
 
 	if (InFillSize.IsSet())
 	{
-		Slot.FillHeight(InFillSize.GetValue());
+		Slot.FillHeight(InFillSize.Get(1.f));
 	}
 	else
 	{
