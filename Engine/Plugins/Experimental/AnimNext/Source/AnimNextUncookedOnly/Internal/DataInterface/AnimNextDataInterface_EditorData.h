@@ -9,6 +9,11 @@
 
 class UAnimNextDataInterfaceFactory;
 
+namespace UE::AnimNext::UncookedOnly
+{
+	struct FUtils;
+}
+
 /** Editor data for AnimNext data interfaces */
 UCLASS()
 class ANIMNEXTUNCOOKEDONLY_API UAnimNextDataInterface_EditorData : public UAnimNextRigVMAssetEditorData
@@ -22,4 +27,9 @@ protected:
 	virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const override;
 
 	friend class UAnimNextDataInterfaceFactory;
+	friend UE::AnimNext::UncookedOnly::FUtils;
+
+	// The injection site (AnimNext Graph) that will be used by default
+	UPROPERTY(EditAnywhere, Category=Injection)
+	FName DefaultInjectionSite;
 };

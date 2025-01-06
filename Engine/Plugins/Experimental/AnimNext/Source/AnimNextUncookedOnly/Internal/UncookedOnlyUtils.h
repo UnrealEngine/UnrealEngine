@@ -241,6 +241,9 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 
 	// Make an event name that we use as a wrapper to call RigVM functions 
 	static FString MakeFunctionWrapperEventName(FName InFunctionName);
+
+private:
+	static void CompileVariableBindingsInternal(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs, bool bInThreadSafe);
 };
 
 }

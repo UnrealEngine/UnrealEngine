@@ -201,7 +201,7 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 		}
 	};
 
-	AddDataInterface(DataInterface, nullptr, false, false, AddDataInterface);
+	AddDataInterface(DataInterface, nullptr, false, true, AddDataInterface);
 
 	// Sort public entries first, then by data interface & then by size, largest first, for better packing
 	static_assert(EAnimNextExportAccessSpecifier::Private < EAnimNextExportAccessSpecifier::Public, "Private must be less than Public as parameters are sorted internally according to this assumption");
@@ -225,6 +225,8 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 		}
 	});
 
+	DataInterface->DefaultInjectionSiteIndex = INDEX_NONE;
+
 	if(StructEntryInfos.Num() > 0)
 	{
 		// Build PropertyDescs and values to batch-create the property bag
@@ -240,6 +242,13 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 			PropertyDescs.Emplace(StructEntryInfo->Name, StructEntryInfo->Type.ContainerType, StructEntryInfo->Type.ValueType, StructEntryInfo->Type.ValueTypeObject);
 			Values.Add(StructEntryInfo->Value);
 
+			// Note: string comparison here because otherwise we would have a circular dependency
+			if( EditorData->DefaultInjectionSite == StructEntryInfo->Name &&
+				StructEntryInfo->Type.ValueTypeObject->GetPathName() == TEXT("/Script/AnimNextAnimGraph.AnimNextAnimGraph"))
+			{
+				DataInterface->DefaultInjectionSiteIndex = StructEntryInfo.GetIndex();
+			}
+			
 			if(StructEntryInfo->AccessSpecifier != EAnimNextExportAccessSpecifier::Public)
 			{
 				continue;
@@ -267,6 +276,11 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 			}
 		}
 
+		if(EditorData->DefaultInjectionSite != NAME_None && DataInterface->DefaultInjectionSiteIndex == INDEX_NONE)
+		{
+			Log.Error(FText::Format(LOCTEXT("MissingDefaultInjectionSiteWarning", "Could not find default injection site: {0}"), FText::FromName(EditorData->DefaultInjectionSite)));
+		}
+
 		// Create new property bags and migrate
 		EPropertyBagResult Result = DataInterface->VariableDefaults.ReplaceAllPropertiesAndValues(PropertyDescs, Values);
 		check(Result == EPropertyBagResult::Success);
@@ -292,10 +306,19 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 		DataInterface->VariableDefaults.Reset();
 		DataInterface->PublicVariableDefaults.Reset();
 		DataInterface->VM->ClearExternalVariables(DataInterface->ExtendedExecuteContext);
+		DataInterface->DefaultInjectionSiteIndex = INDEX_NONE;
 	}
+
+
 }
 
 void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs)
+{
+	CompileVariableBindingsInternal(InSettings, InAsset, OutGraphs, true);
+	CompileVariableBindingsInternal(InSettings, InAsset,  OutGraphs, false);
+}
+
+void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs, bool bInThreadSafe)
 {
 	check(InAsset);
 
@@ -317,6 +340,11 @@ void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UA
 			continue;
 		}
 
+		if(Binding.Get<FAnimNextVariableBindingData>().IsThreadSafe() != bInThreadSafe)
+		{
+			continue;
+		}
+
 		TSharedPtr<IVariableBindingType> BindingType = Module.FindVariableBindingType(Binding.GetScriptStruct());
 		if(!BindingType.IsValid())
 		{
@@ -329,7 +357,7 @@ void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UA
 	}
 
 	const bool bHasBindings = BindingGroups.Num() > 0;
-	const bool bHasPublicVariablesToCopy = EditorData->IsA<UAnimNextModule_EditorData>() && EditorData->HasPublicVariables();
+	const bool bHasPublicVariablesToCopy = EditorData->IsA<UAnimNextModule_EditorData>() && EditorData->HasPublicVariables() && bInThreadSafe;
 	if(!bHasBindings && !bHasPublicVariablesToCopy)
 	{
 		// Nothing to do here
@@ -340,7 +368,8 @@ void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UA
 
 	FRigVMClient* VMClient = EditorData->GetRigVMClient();
 	URigVMController* Controller = VMClient->GetOrCreateController(BindingGraph);
-	URigVMNode* ExecuteBindingsNode = Controller->AddUnitNode(FRigUnit_AnimNextExecuteBindings::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D::ZeroVector, FString(), false);
+	UScriptStruct* BindingsNodeType = bInThreadSafe ? FRigUnit_AnimNextExecuteBindings_WT::StaticStruct() : FRigUnit_AnimNextExecuteBindings_GT::StaticStruct();
+	URigVMNode* ExecuteBindingsNode = Controller->AddUnitNode(BindingsNodeType, FRigVMStruct::ExecuteName, FVector2D::ZeroVector, FString(), false);
 	if(ExecuteBindingsNode == nullptr)
 	{
 		InSettings.ReportError(TEXT("Could not spawn Execute Bindings node"));
@@ -354,7 +383,8 @@ void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UA
 	}
 	URigVMPin* ExecPin = ExecuteBindingsExecPin;
 
-	if(bHasPublicVariablesToCopy)
+	// Copy public vars in the WT event
+	if(bHasPublicVariablesToCopy && bInThreadSafe)
 	{
 		URigVMNode* CopyProxyVariablesNode = Controller->AddUnitNode(FRigUnit_CopyModuleProxyVariables::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(200, 0.0f), FString(), false);
 		if(CopyProxyVariablesNode == nullptr)
@@ -365,23 +395,24 @@ void FUtils::CompileVariableBindings(const FRigVMCompileSettings& InSettings, UA
 		URigVMPin* CopyProxyVariablesExecPin = CopyProxyVariablesNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
 		if(ExecPin == nullptr)
 		{
-			InSettings.ReportError(TEXT("Could not find execute pin on Execute Bindings node"));
+			InSettings.ReportError(TEXT("Could not find execute pin on Copy Module Proxy Variables node"));
 			return;
 		}
 		bool bLinkAdded = Controller->AddLink(ExecuteBindingsExecPin, CopyProxyVariablesExecPin, false);
 		if(!bLinkAdded)
 		{
-			InSettings.ReportError(TEXT("Could not link Execute Bindings node"));
+			InSettings.ReportError(TEXT("Could not link Copy Module Proxy Variables node"));
 			return;
 		}
 		ExecPin = CopyProxyVariablesExecPin;
 	}
 
 	IVariableBindingType::FBindingGraphFragmentArgs Args;
-	Args.Event = FRigUnit_AnimNextExecuteBindings::StaticStruct();
+	Args.Event = BindingsNodeType;
 	Args.Controller = Controller;
 	Args.BindingGraph = BindingGraph;
 	Args.ExecTail = ExecPin;
+	Args.bThreadSafe = bInThreadSafe;
 
 	FVector2D Location(0.0f, 0.0f);
 	for(const TPair<IVariableBindingType*, TArray<IVariableBindingType::FBindingGraphInput>>& BindingGroupPair : BindingGroups)

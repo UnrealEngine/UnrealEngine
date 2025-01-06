@@ -33,17 +33,17 @@ struct FAnimNextNotifyDispatcherTraitSharedData : public FAnimNextTraitSharedDat
 };
 
 USTRUCT()
-struct FModuleInstanceComponent_NotifyDispatcher : public FModuleInstanceComponent
+struct FAnimNextNotifyDispatcherComponent : public FAnimNextModuleInstanceComponent
 {
 	GENERATED_BODY()
 
-	FModuleInstanceComponent_NotifyDispatcher() = default;
+	FAnimNextNotifyDispatcherComponent() = default;
 
-	FModuleInstanceComponent_NotifyDispatcher(FAnimNextModuleInstance& InOwnerInstance)
-		: FModuleInstanceComponent(InOwnerInstance)
+	FAnimNextNotifyDispatcherComponent(FAnimNextModuleInstance& InOwnerInstance)
+		: FAnimNextModuleInstanceComponent(InOwnerInstance)
 	{}
 
-	// FModuleInstanceComponent interface
+	// FAnimNextModuleInstanceComponent interface
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 	virtual void OnEndExecution(float InDeltaTime) override;
 

@@ -10,7 +10,6 @@
 
 #include <type_traits>
 
-struct FAnimNextGraphInstancePtr;
 class FMemStack;
 
 namespace UE::AnimNext

@@ -6,24 +6,24 @@
 
 #define LOCTEXT_NAMESPACE "K2Node_AnimNextPlayAsset"
 
-UK2Node_AnimNextPlayAsset::UK2Node_AnimNextPlayAsset()
+UDEPRECATED_K2Node_AnimNextPlayAsset::UDEPRECATED_K2Node_AnimNextPlayAsset()
 {
-	ProxyFactoryFunctionName = GET_FUNCTION_NAME_CHECKED(UPlayAnimCallbackProxy, CreateProxyObjectForPlayAsset);
+	ProxyFactoryFunctionName = NAME_None;
 	ProxyFactoryClass = UPlayAnimCallbackProxy::StaticClass();
 	ProxyClass = UPlayAnimCallbackProxy::StaticClass();
 }
 
-FText UK2Node_AnimNextPlayAsset::GetTooltipText() const
+FText UDEPRECATED_K2Node_AnimNextPlayAsset::GetTooltipText() const
 {
 	return LOCTEXT("K2Node_PlayAsset_Tooltip", "Plays an asset on an AnimNextComponent");
 }
 
-FText UK2Node_AnimNextPlayAsset::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UDEPRECATED_K2Node_AnimNextPlayAsset::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("PlayAsset", "Play Asset");
 }
 
-FText UK2Node_AnimNextPlayAsset::GetMenuCategory() const
+FText UDEPRECATED_K2Node_AnimNextPlayAsset::GetMenuCategory() const
 {
 	return LOCTEXT("PlayAssetCategory", "Animation|AnimNext");
 }

@@ -49,7 +49,7 @@ namespace UE::AnimNext
 			// Ensure we have a handler component on the module
 			if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 			{
-				ModuleInstance->GetComponent<FModuleInstanceComponent_NotifyDispatcher>();
+				ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
 			}
 
 			auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
@@ -110,7 +110,7 @@ namespace UE::AnimNext
 	}
 }
 
-void FModuleInstanceComponent_NotifyDispatcher::OnTraitEvent(FAnimNextTraitEvent& Event)
+void FAnimNextNotifyDispatcherComponent::OnTraitEvent(FAnimNextTraitEvent& Event)
 {
 	if(UE::AnimNext::FNotifyDispatchEvent* NotifyDispatchEvent = Event.AsType<UE::AnimNext::FNotifyDispatchEvent>())
 	{
@@ -118,7 +118,7 @@ void FModuleInstanceComponent_NotifyDispatcher::OnTraitEvent(FAnimNextTraitEvent
 	}
 }
 
-void FModuleInstanceComponent_NotifyDispatcher::OnEndExecution(float InDeltaTime)
+void FAnimNextNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 {
 	using namespace UE::AnimNext;
 	
@@ -242,7 +242,7 @@ void FModuleInstanceComponent_NotifyDispatcher::OnEndExecution(float InDeltaTime
 	NotifyQueue.AnimNotifies.Reset();
 }
 
-void FModuleInstanceComponent_NotifyDispatcher::TriggerSingleAnimNotify(float InDeltaTime, UE::AnimNext::FNotifyQueueDispatchEvent& Dispatcher, const FAnimNotifyEventReference& EventReference)
+void FAnimNextNotifyDispatcherComponent::TriggerSingleAnimNotify(float InDeltaTime, UE::AnimNext::FNotifyQueueDispatchEvent& Dispatcher, const FAnimNotifyEventReference& EventReference)
 {
 	// This is for non 'state' anim notifies.
 	const FAnimNotifyEvent* AnimNotifyEvent = EventReference.GetNotify();
@@ -263,6 +263,12 @@ void FModuleInstanceComponent_NotifyDispatcher::TriggerSingleAnimNotify(float In
 		{
 			// Named notifies can be handled by a custom module event on our worker thread, no need to queue
 			ModuleInstance.RunRigVMEvent(AnimNotifyEvent->NotifyName, InDeltaTime);
+
+			// Also dispatch to any prerequisite modules
+			ModuleInstance.ForEachPrerequisite([AnimNotifyEvent, InDeltaTime](FAnimNextModuleInstance& InPrerequisiteInstance)
+			{
+				InPrerequisiteInstance.RunRigVMEvent(AnimNotifyEvent->NotifyName, InDeltaTime);
+			});
 		}
 	}
 }

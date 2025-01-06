@@ -8,12 +8,12 @@
 
 #include "K2Node_AnimNextPlayAsset.generated.h"
 
-UCLASS()
-class UK2Node_AnimNextPlayAsset : public UK2Node_BaseAsyncTask
+UCLASS(deprecated)
+class UDEPRECATED_K2Node_AnimNextPlayAsset : public UK2Node_BaseAsyncTask
 {
 	GENERATED_BODY()
 
-	UK2Node_AnimNextPlayAsset();
+	UDEPRECATED_K2Node_AnimNextPlayAsset();
 
 	// UEdGraphNode Interface
 	virtual FText GetTooltipText() const override;

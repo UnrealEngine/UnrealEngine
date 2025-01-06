@@ -405,12 +405,12 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 	
 	FAnimNextExecuteContext& AnimNextContext = Asset->GetRigVMExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), EAnimNextModuleInitMethod::None);
+	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), nullptr, EAnimNextModuleInitMethod::None);
 	FAnimNextModuleContextData ContextData(&Instance);
 	FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 	// Execute bindings to fetch data
-	Asset->GetVM()->ExecuteVM(Asset->GetRigVMExtendedExecuteContext(), FRigUnit_AnimNextExecuteBindings::EventName);
+	Asset->GetVM()->ExecuteVM(Asset->GetRigVMExtendedExecuteContext(), FRigUnit_AnimNextExecuteBindings_GT::EventName);
 
 	// Run PrePhysics event to print messages
 	Asset->GetVM()->ExecuteVM(Asset->GetRigVMExtendedExecuteContext(), FRigUnit_AnimNextPrePhysicsEvent::EventName);

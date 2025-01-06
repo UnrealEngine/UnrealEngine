@@ -14,7 +14,6 @@
 
 class FReferenceCollector;
 
-struct FAnimNextGraphInstancePtr;
 struct FRigUnit_AnimNextGraphEvaluator;
 class UAnimNextAnimationGraph;
 class UAnimNextModule;
@@ -22,6 +21,10 @@ struct FAnimNextModuleInstance;
 class FRigVMTraitScope;
 struct FRigVMExtendedExecuteContext;
 struct FAnimNextExecuteContext;
+struct FAnimNextModuleInjectionComponent;
+struct FRigUnit_AnimNextRunAnimationGraph_v1;
+struct FRigUnit_AnimNextRunAnimationGraph_v2;
+struct FAnimNextStateTreeRigVMConditionBase;
 
 namespace UE::AnimNext
 {
@@ -32,6 +35,11 @@ namespace UE::AnimNext
 	struct FTraitStackBinding;
 	struct FPlayAnimSlotTrait;
 	struct FBlendStackCoreTrait;
+	struct FInjectionRequest;
+	struct FInjectionSiteTrait;
+	struct FStateTreeTrait;
+	struct FCachedBindingInfo;
+	struct FInjectionUtils;
 }
 
 using GraphInstanceComponentMapType = TMap<FName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>>;
@@ -111,10 +119,9 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextGraphInstance : public FAnimNextDataInterf
 	// Called each time the graph updates
 	void Update();
 
-	// Get the hosting instance, if any, that owns us
-	FAnimNextDataInterfaceInstance* GetHost() const;
+	// Get a reference to the internal public variables
+	const FInstancedPropertyBag& GetVariables() const { return Variables; }
 
-	FInstancedPropertyBag& GetVariables() { return Variables; }
 private:
 	// Returns a pointer to the specified component, or nullptr if not found
 	UE::AnimNext::FGraphInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
@@ -138,18 +145,27 @@ private:
 	void OnModuleCompiled(UAnimNextModule* InModule);
 #endif
 
-	template<typename HostType>
-	bool BindToHostHelper(const HostType& InHost, bool bInAutoBind);
+	// Check if variable binding is required
+	bool RequiresPublicVariableBinding() const
+	{
+		return PublicVariablesState == EPublicVariablesState::Unbound;
+	}
+
+	// Helper function used to bind to cached bindings after they are built
+	bool BindToCachedBindings();
 
 	// Bind the variables in the supplied traits in scope to their respective public variables, represented by structs held on a host
 	// Note: struct views are mutable here as bindings allow writes!
-	void BindPublicVariables(TArrayView<FStructView> InHostStructs);
+	void BindPublicVariables(TArrayView<FStructView> InHostStructs, TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts = TConstArrayView<UE::AnimNext::IDataInterfaceHost*>());
 
 	// Bind the variables in the supplied traits in scope to their respective public variables, so they point at host memory
 	void BindPublicVariables(TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts);
 
 	// Unbind any public variables that were pointing at host memory and re-point them at the internal defaults
 	void UnbindPublicVariables();
+
+	// Get a reference to the internal public variables
+	FInstancedPropertyBag& GetMutableVariables() { return Variables; }
 
 	// The entry point in Graph that this instance corresponds to 
 	FName EntryPoint;
@@ -160,22 +176,44 @@ private:
 	// The module instance that owns the root, us and the components
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
 
-	// The graph instance that owns us
-	FAnimNextGraphInstance* ParentGraphInstance = nullptr;
-
 	// The root graph instance that owns us and the components
 	FAnimNextGraphInstance* RootGraphInstance = nullptr;
 
-#if WITH_EDITORONLY_DATA
-	struct FCachedVariableBinding
+	struct FCachedDataInterfaceBinding
 	{
-		FName VariableName;
-		uint8* Memory = nullptr;
+		struct FVariable
+		{
+			FVariable() = default;
+
+			FVariable(const FName& InVariableName, int32 InVariableIndex, const FProperty* InProperty, uint8* InMemory)
+				: VariableName(InVariableName)
+				, VariableIndex(InVariableIndex)
+				, Property(InProperty)
+				, Memory(InMemory)
+			{
+			}
+
+			FName VariableName;
+			int32 VariableIndex = INDEX_NONE;
+			const FProperty* Property = nullptr;
+			uint8* Memory = nullptr;
+		};
+
+		const UAnimNextDataInterface* DataInterface = nullptr;
+		TArray<FVariable> CachedBindings;
 	};
 
-	// Cached public variable bindings used to correctly thaw instances with input pin bindings
-	TArray<FCachedVariableBinding> CachedVariableBindings;
-#endif
+	void UpdateCachedBindingsForHost();
+	void UpdateCachedBindingsForHost(const FAnimNextModuleInstance& InHost);
+	void UpdateCachedBindingsForHost(const UE::AnimNext::IDataInterfaceHost& InHost);
+
+	// Helper function used to cache a host's bindings, overriding any of the already cached bindings that are valid.
+	// Template to allow binding to both FAnimNextDataInterfaceInstance and IDataInterfaceHost without an abstraction between the two.
+	template<typename HostType>
+	void UpdateCachedBindingsForHostHelper(const HostType& InHost);
+
+	// Bindings we have to our outer host(s), per data interface
+	TArray<FCachedDataInterfaceBinding> CachedBindings;
 
 	// Graph instance components that persist from update to update
 	GraphInstanceComponentMapType Components;
@@ -196,10 +234,17 @@ private:
 	friend UAnimNextAnimationGraph;			// The graph is the one that allocates instances
 	friend FRigUnit_AnimNextGraphEvaluator;	// We evaluate the instance
 	friend UE::AnimNext::FExecutionContext;
-	friend FAnimNextGraphInstancePtr;
 	friend UE::AnimNext::FTraitStackBinding;
 	friend UE::AnimNext::FPlayAnimSlotTrait;
 	friend UE::AnimNext::FBlendStackCoreTrait;
+	friend UE::AnimNext::FInjectionRequest;
+	friend UE::AnimNext::FInjectionSiteTrait;
+	friend UE::AnimNext::FStateTreeTrait;	// Temp - remove: Needs to access mutable variables to copy-in data OnBecomeRelevant
+	friend FAnimNextModuleInjectionComponent;
+	friend FRigUnit_AnimNextRunAnimationGraph_v1;
+	friend FRigUnit_AnimNextRunAnimationGraph_v2;
+	friend UE::AnimNext::FInjectionUtils;
+	friend FAnimNextStateTreeRigVMConditionBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
 };
 
 template<>

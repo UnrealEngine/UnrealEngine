@@ -7,12 +7,8 @@
 #include "Module/AnimNextModule.h"
 #include "Module/ModuleHandle.h"
 #include "Module/ModuleTaskContext.h"
-
-namespace UE::AnimNext
-{
-
-
-}
+#include "AnimNextDebugDraw.h"
+#include "Module/ModuleGuard.h"
 
 UAnimNextWorldSubsystem::UAnimNextWorldSubsystem()
 {
@@ -131,6 +127,7 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 #endif
 				break;
 			default:
+				checkNoEntry();
 				break;
 			}
 		}
@@ -143,9 +140,9 @@ void UAnimNextWorldSubsystem::RegisterHandle(UE::AnimNext::FModuleHandle& InOutH
 {
 	using namespace UE::AnimNext;
 	check(IsInGameThread());
-	FRWScopeLock InstancesLockScope(InstancesLock, SLT_Write);
+	FWriteScopeLock InstancesLockScope(InstancesLock);
 
-	InOutHandle = Instances.Emplace(InModule, InObject, InitMethod);
+	InOutHandle = Instances.Emplace(InModule, InObject, &Instances, InitMethod);
 	FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
 	Instance.Handle = InOutHandle;
 	Instance.Initialize();
@@ -158,13 +155,18 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 
 	if(IsValidHandle(InOutHandle))
 	{
-		FRWScopeLock InstancesLockScope(InstancesLock, SLT_Write);
+#if UE_ENABLE_DEBUG_DRAWING
+		// Release debug drawing immediately as the renderer will need to know about this before EOF
+		{
+			FWriteScopeLock InstancesLockScope(InstancesLock);
+			FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
+			FModuleWriteGuard Guard(&Instance);
+			Instance.DebugDraw.Reset();
+		}
+#endif
 
-		Instances.Release(InOutHandle);
+		PendingActions.Emplace(InOutHandle, FModulePendingAction::EType::ReleaseHandle);
 		InOutHandle.Reset();
-
-		// TODO: do not allow immediate handle releases outside of schedule runs - we can either defer or assert
-	//	PendingActions.Emplace(FModulePendingAction::EType::ReleaseHandle, InOutHandle);
 	}
 }
 
@@ -267,4 +269,53 @@ void UAnimNextWorldSubsystem::DisableInitializeEvent(UE::AnimNext::FModuleHandle
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
 		Instance.DisableInitializeEvent();
 	}
+}
+
+void UAnimNextWorldSubsystem::QueueInputTraitEventHandle(UE::AnimNext::FModuleHandle InHandle, FAnimNextTraitEventPtr Event)
+{
+	using namespace UE::AnimNext;
+
+	QueueTaskHandle(InHandle, NAME_None, [Event = MoveTemp(Event)](const FModuleTaskContext& InContext)
+	{
+		InContext.QueueInputTraitEvent(Event);
+	},
+	ETaskRunLocation::Before);
+}
+
+void UAnimNextWorldSubsystem::AddModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	if (!IsValidHandle(InPrerequisiteHandle) || !IsValidHandle(InSubsequentHandle))
+	{
+		return;
+	}
+
+	FAnimNextModuleInstance* PrerequisiteInstance = Instances.TryGet(InPrerequisiteHandle);
+	FAnimNextModuleInstance* SubsequentInstance = Instances.TryGet(InSubsequentHandle);
+	if(PrerequisiteInstance == nullptr || SubsequentInstance == nullptr)
+	{
+		return;
+	}
+
+	SubsequentInstance->AddPrerequisite(*PrerequisiteInstance);
+}
+
+void UAnimNextWorldSubsystem::RemoveModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	if (!IsValidHandle(InPrerequisiteHandle) || !IsValidHandle(InSubsequentHandle))
+	{
+		return;
+	}
+
+	FAnimNextModuleInstance* PrerequisiteInstance = Instances.TryGet(InPrerequisiteHandle);
+	FAnimNextModuleInstance* SubsequentInstance = Instances.TryGet(InSubsequentHandle);
+	if(PrerequisiteInstance == nullptr || SubsequentInstance == nullptr)
+	{
+		return;
+	}
+
+	SubsequentInstance->RemovePrerequisite(*PrerequisiteInstance);
 }

@@ -13,6 +13,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
+#include "Injection/InjectionRequest.h"
 #include "TraitCore/NodeTemplateRegistry.h"
 #include "TraitCore/TraitInterfaceRegistry.h"
 #include "TraitCore/TraitRegistry.h"
@@ -62,7 +63,8 @@ void FAnimNextAnimGraphModule::StartupModule()
 	static UScriptStruct* const AllowedStructTypes[] =
 	{
 		FAnimNextGraphReferencePose::StaticStruct(),
-		FRigVMTrait_AnimNextPublicVariables::StaticStruct()
+		FRigVMTrait_AnimNextPublicVariables::StaticStruct(),
+		FAnimNextInjectionBlendSettings::StaticStruct()
 	};
 
 	RigVMRegistry.RegisterStructTypes(AllowedStructTypes);

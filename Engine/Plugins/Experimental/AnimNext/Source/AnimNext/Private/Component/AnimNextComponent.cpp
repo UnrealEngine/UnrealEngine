@@ -882,10 +882,6 @@ void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 
 	if(Subsystem)
 	{
-		Subsystem->QueueTask(this, NAME_None, [Event = MoveTemp(Event)](const FModuleTaskContext& InContext)
-		{
-			InContext.QueueInputTraitEvent(Event);
-		},
-		ETaskRunLocation::After);
+		Subsystem->QueueInputTraitEvent(this, Event);
 	}
 }

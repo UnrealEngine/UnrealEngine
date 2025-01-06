@@ -8,9 +8,12 @@
 #include "DataInterface/DataInterfaceStructAdapter.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
+#include "Injection/ModuleInjectionDataInterfaceAdapter.h"
+#include "Logging/StructuredLog.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IGraphFactory.h"
+#include "TraitInterfaces/IInertializerBlend.h"
 #include "TraitInterfaces/IPayloadFactory.h"
 
 namespace UE::AnimNext
@@ -25,10 +28,12 @@ namespace UE::AnimNext
 		GeneratorMacro(IGarbageCollection) \
 		GeneratorMacro(IHierarchy) \
 		GeneratorMacro(ISmoothBlend) \
+		GeneratorMacro(IInertializerBlend) \
 		GeneratorMacro(IAttributeProvider) \
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IUpdateTraversal) \
 		GeneratorMacro(IBlendStack) \
+		GeneratorMacro(IUpdate) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FBlendStackCoreTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
@@ -93,6 +98,24 @@ namespace UE::AnimNext
 		return InstanceData.ChildGraphs.AddDefaulted();
 	}
 
+	void FBlendStackCoreTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		IUpdate::PreUpdate(Context, Binding, TraitState);
+#if WITH_EDITOR
+		// In editor we may need to rebind our data if an outer hosting module was recompiled
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		for (FGraphState& ChildGraph : InstanceData->ChildGraphs)
+		{
+			if(ChildGraph.State == EGraphState::Active && ChildGraph.Instance.IsValid() && ChildGraph.Instance->RequiresPublicVariableBinding())
+			{
+				FModuleInjectionDataInterfaceAdapter ModuleAdapter(Context.GetRootGraphInstance().GetModuleInstance(), ChildGraph.Request.BindingModuleHandle);
+				IDataInterfaceHost* DataInterfaceHost = &ModuleAdapter;
+				ChildGraph.Instance->BindPublicVariables(ChildGraph.Request.GraphPayload.Get(), TConstArrayView<IDataInterfaceHost*>(&DataInterfaceHost, 1));
+			}
+		}
+#endif
+	}
+
 	uint32 FBlendStackCoreTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
@@ -133,6 +156,25 @@ namespace UE::AnimNext
 		}
 	}
 
+	float FBlendStackCoreTrait::GetBlendWeight(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		if (ChildIndex == InstanceData->CurrentlyActiveGraphIndex)
+		{
+			return 1.0f;	// Active child has full weight
+		}
+		else if (InstanceData->ChildGraphs.IsValidIndex(ChildIndex))
+		{
+			return 0.0f;	// Other children have no weight
+		}
+		else
+		{
+			// Invalid child index
+			return -1.0f;
+		}
+	}
+
 	int32 FBlendStackCoreTrait::GetBlendDestinationChildIndex(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
@@ -158,10 +200,26 @@ namespace UE::AnimNext
 		{
 			FGraphState& Graph = InstanceData->ChildGraphs[ChildIndex];
 
-			//@TODO: Remove or implement entry points once we decide if we still need them.
-			static const FName EntryPoint = NAME_None;
-			Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
-			Graph.ChildPtr = Graph.Instance->GetGraphRootPtr();
+			switch(Graph.Request.Type)
+			{
+			case EGraphRequestType::Owned:
+				{
+					//@TODO: Remove or implement entry points once we decide if we still need them.
+					const FName EntryPoint = NAME_None;
+					FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Owner, EntryPoint);
+					Graph.ChildPtr = Graph.Instance->GetGraphRootPtr();
+					FModuleInjectionDataInterfaceAdapter ModuleAdapter(Context.GetRootGraphInstance().GetModuleInstance(), Graph.Request.BindingModuleHandle);
+					IDataInterfaceHost* DataInterfaceHost = &ModuleAdapter;
+					Graph.Instance->BindPublicVariables(Graph.Request.GraphPayload.Get(), TConstArrayView<IDataInterfaceHost*>(&DataInterfaceHost, 1));
+					break;
+				}
+			case EGraphRequestType::Child:
+				{
+					Graph.ChildPtr = Graph.Request.ChildPtr;
+					break;
+				}
+			}
 		}
 	}
 
@@ -177,13 +235,44 @@ namespace UE::AnimNext
 		}
 	}
 
+	float FBlendStackCoreTrait::GetBlendTime(FExecutionContext& Context, const TTraitBinding<IInertializerBlend>& Binding, int32 ChildIndex) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if (InstanceData->ChildGraphs.IsValidIndex(ChildIndex))
+		{
+			const FGraphState& Graph = InstanceData->ChildGraphs[ChildIndex];
+			if (Graph.Request.BlendMode == EBlendMode::Inertialization)
+			{
+				return Graph.Request.BlendArgs.BlendTime;
+			}
+			else
+			{
+				// Not an inertializing blend
+				return 0.0f;
+			}
+		}
+		else
+		{
+			// Unknown child
+			return 0.0f;
+		}
+	}
+
 	float FBlendStackCoreTrait::GetBlendTime(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (InstanceData->ChildGraphs.IsValidIndex(ChildIndex))
 		{
 			const FGraphState& Graph = InstanceData->ChildGraphs[ChildIndex];
-			return Graph.Request.BlendArgs.BlendTime;
+			if (Graph.Request.BlendMode == EBlendMode::Standard)
+			{
+				return Graph.Request.BlendArgs.BlendTime;
+			}
+			else
+			{
+				// Not a standard blend
+				return 0.0f;
+			}
 		}
 		else
 		{
@@ -295,15 +384,45 @@ namespace UE::AnimNext
 		}
 	}
 
-	void FBlendStackCoreTrait::PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const
+	int32 FBlendStackCoreTrait::PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const
 	{
-		if (GraphRequest.AnimationGraph == nullptr)
+		//@TODO: Add depth limit and saturation policies
+
+		// Validate request
+		switch(GraphRequest.Type)
 		{
-			return;
+		case EGraphRequestType::Owned:
+			{
+				if (GraphRequest.AnimationGraph == nullptr)
+				{
+					return INDEX_NONE;
+				}
+
+				// Check for re-entrancy and early-out if we are linking back to the current instance or one of its parents
+				const FName EntryPoint = GraphRequest.AnimationGraph->DefaultEntryPoint;
+				const FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+				while (OwnerGraphInstance != nullptr)
+				{
+					if (OwnerGraphInstance->UsesAnimationGraph(GraphRequest.AnimationGraph) && OwnerGraphInstance->UsesEntryPoint(EntryPoint))
+					{
+						UE_LOGFMT(LogAnimation, Warning, "Ignoring PushGraph request for {0}, re-entrancy detected", GraphRequest.AnimationGraph->GetFName());
+						return INDEX_NONE;
+					}
+
+					OwnerGraphInstance = OwnerGraphInstance->GetParentGraphInstance();
+				}
+				break;
+			}
+		case EGraphRequestType::Child:
+			{
+				if (!GraphRequest.ChildPtr.IsValid())
+				{
+					return INDEX_NONE;
+				}
+				break;
+			}
 		}
 
-		//@TODO: Add depth limit and saturation policies
-		
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
 		const int32 OldChildIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -311,16 +430,16 @@ namespace UE::AnimNext
 		FBlendStackCoreTrait::FGraphState& Graph = InstanceData->ChildGraphs[NewChildIndex];
 		Graph.Initialize(MoveTemp(GraphRequest));
 
+		InstanceData->CurrentlyActiveGraphIndex = NewChildIndex;
+
 		TTraitBinding<IDiscreteBlend> DiscreteBlendTrait;
 		Binding.GetStackInterface(DiscreteBlendTrait);
 		DiscreteBlendTrait.OnBlendTransition(Context, OldChildIndex, NewChildIndex);
 
-		InstanceData->CurrentlyActiveGraphIndex = NewChildIndex;
-
-		Graph.Instance->BindPublicVariables(Graph.Request.GraphPayload.Get());
+		return NewChildIndex;
 	}
 
-	void FBlendStackCoreTrait::GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
+	int32 FBlendStackCoreTrait::GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -328,14 +447,27 @@ namespace UE::AnimNext
 		{
 			FGraphState& GraphState = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
 			OutGraphRequest = &GraphState.Request;
-			return;
+			return CurrentlyActiveGraphIndex;
 		}
 
-		return IBlendStack::GetActiveGraph(Context, Binding, OutGraphRequest);
+		return INDEX_NONE;
+	}
+
+	IBlendStack::FGraphRequestPtr FBlendStackCoreTrait::GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const
+	{
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if(!InstanceData->ChildGraphs.IsValidIndex(InChildIndex))
+		{
+			return nullptr;
+		}
+
+		return &InstanceData->ChildGraphs[InChildIndex].Request;
 	}
 
 	void FBlendStackTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
+		FBlendStackCoreTrait::PreUpdate(Context, Binding, TraitState);
+
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
  
@@ -370,6 +502,8 @@ namespace UE::AnimNext
 
 	void FBlendStackRequesterTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
+		IUpdate::PreUpdate(Context, Binding, TraitState);
+
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
 		const UObject* DesiredObject = SharedData->GetObject(Binding);

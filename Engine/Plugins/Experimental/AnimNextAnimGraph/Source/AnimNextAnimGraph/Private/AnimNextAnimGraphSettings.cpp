@@ -220,6 +220,16 @@ void UAnimNextAnimGraphSettings::LoadAndRebuildMappings()
 	AnimGraphModule.LoadedGraphs.Reset();
 	AssetGraphMap.Reset();
 
+	const UAnimNextAnimationGraph* DefaultAnimationGraph = DefaultRunGraphHost.LoadSynchronous();
+	if(DefaultAnimationGraph == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load default host animation graph '{GraphName}'", DefaultRunGraphHost.ToString());
+	}
+	else
+	{
+		AnimGraphModule.LoadedGraphs.Add(DefaultAnimationGraph);
+	}
+
 	for(TEnumerateRef<FAnimNextAssetGraphMapping> Mapping : EnumerateRange(AssetGraphMappings))
 	{
 		const UAnimNextAnimationGraph* AnimationGraph = Mapping->AnimationGraph.LoadSynchronous();

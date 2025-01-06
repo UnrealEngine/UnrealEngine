@@ -52,7 +52,7 @@ namespace UE::AnimNext
 			if(OwnerGraphInstance && InstanceData->StateTree->GetDefaultParameters().Identical(&OwnerGraphInstance->GetVariables(), 0))
 			{
 				const FInstancedPropertyBag& StateTreeParameters = InstanceData->StateTree->GetDefaultParameters();
-				FStructView MutableVariables = OwnerGraphInstance->GetVariables().GetMutableValue();
+				FStructView MutableVariables = OwnerGraphInstance->GetMutableVariables().GetMutableValue();
 				
 				const FRigVMExtendedExecuteContext& ExtendedExecuteContext = OwnerGraphInstance->GetExtendedExecuteContext();
 

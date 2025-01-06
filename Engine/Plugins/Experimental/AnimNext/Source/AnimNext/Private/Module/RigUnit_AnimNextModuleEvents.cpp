@@ -16,16 +16,43 @@ namespace UE::AnimNext::CVars
 		TEXT("If true, then schedule the AnimNext binding execution in a high priority tick group before other ticks."));
 }
 
-FRigUnit_AnimNextExecuteBindings_Execute()
+FRigUnit_AnimNextExecuteBindings_GT_Execute()
 {
 }
 
-UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings::GetBindingFunction() const
+UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_GT::GetBindingFunction() const
 {
 	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
 		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
-		InTickFunction.bRunOnAnyThread = false; // TODO: This will need to vary depending on whether the event is deemed thread-safe 
+		InTickFunction.bRunOnAnyThread = false;
+
+		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
+		TArrayView<UE::AnimNext::FModuleEventTickFunction> TickFunctions = InContext.ModuleInstance.GetTickFunctions();
+		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex <TickFunctions.Num(); ++TickFunctionIndex)
+		{
+			FTickFunction& TickFunction = TickFunctions[TickFunctionIndex];
+			TickFunction.AddPrerequisite(InContext.ModuleInstance.GetObject(), TickFunctions[InContext.EventIndex]);
+		}
+
+		const bool bHighPriority = UE::AnimNext::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
+		if (InTickFunction.bHighPriority != bHighPriority)
+		{
+			InTickFunction.SetPriorityIncludingPrerequisites(bHighPriority);
+		}
+	};
+}
+
+FRigUnit_AnimNextExecuteBindings_WT_Execute()
+{
+}
+
+UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_WT::GetBindingFunction() const
+{
+	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
+	{
+		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
+		InTickFunction.bRunOnAnyThread = true; 
 
 		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
 		TArrayView<UE::AnimNext::FModuleEventTickFunction> TickFunctions = InContext.ModuleInstance.GetTickFunctions();

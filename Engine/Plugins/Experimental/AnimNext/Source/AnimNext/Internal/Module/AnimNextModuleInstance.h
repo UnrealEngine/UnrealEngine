@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AnimNextModule.h"
-#include "ModuleHandle.h"
+#include "Module/ModuleHandle.h"
 #include "Component/AnimNextPublicVariablesProxy.h"
 #include "DataInterface/AnimNextDataInterfaceInstance.h"
 #include "Module/ModuleTickFunction.h"
@@ -13,20 +13,26 @@
 #include "Module/ModuleHandle.h"
 #include "Module/ModuleInstanceComponent.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Module/AnimNextModuleInitMethod.h"
 
 #include "AnimNextModuleInstance.generated.h"
 
 struct FAnimNextModuleInstance;
-struct FRigUnit_AnimNextRunAnimationGraph;
+struct FRigUnit_AnimNextRunAnimationGraph_v1;
+struct FRigUnit_AnimNextRunAnimationGraph_v2;
 class UAnimNextWorldSubsystem;
 struct FRigUnit_AnimNextInitializeEvent;
 struct FRigUnit_CopyModuleProxyVariables;
+struct FAnimNextNotifyDispatcherComponent;
+struct FAnimNextGraphInstance;
 
 namespace UE::AnimNext
 {
 	struct FProxyVariablesContext;
 	struct FModuleEventTickFunction;
 	struct FModuleEndTickFunction;
+	struct FModuleInjectionDataInterfaceAdapter;
+	struct FModuleWriteGuard;
 }
 
 namespace UE::AnimNext::Debug
@@ -60,7 +66,7 @@ namespace UE::AnimNext::Private
 
 namespace UE::AnimNext
 {
-	using ModuleInstanceComponentMapType = TMap<FName, TInstancedStruct<FModuleInstanceComponent>>;
+	using ModuleInstanceComponentMapType = TMap<FName, TInstancedStruct<FAnimNextModuleInstanceComponent>>;
 }
 
 // Root memory owner of a parameterized schedule 
@@ -73,6 +79,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	ANIMNEXT_API FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
+		UE::AnimNext::TPool<FAnimNextModuleInstance>* InPool,
 		EAnimNextModuleInitMethod InInitMethod);
 	ANIMNEXT_API ~FAnimNextModuleInstance();
 
@@ -106,8 +113,8 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	const ComponentType* TryGetComponent() const;
 
 	// Returns a pointer to the specified component, or nullptr if not found
-	ANIMNEXT_API const FModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
-	ANIMNEXT_API FModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName);
+	ANIMNEXT_API const FAnimNextModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
+	ANIMNEXT_API FAnimNextModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Get the debug draw interface
@@ -132,8 +139,8 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// Get the world type that this module was instantiated within
 	EWorldType::Type GetWorldType() const { return WorldType; }
 
-	// Get the world type that this module was instantiated within
-	TArrayView<UE::AnimNext::FModuleEventTickFunction> GetTickFunctions() { return TickFunctions; }
+	// Get tick functions for this module instance
+	ANIMNEXT_API TArrayView<UE::AnimNext::FModuleEventTickFunction> GetTickFunctions();
 
 private:
 	// Setup the entry
@@ -141,12 +148,6 @@ private:
 
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();
-
-	// Used for pooling
-	void Invalidate();
-
-	// Clears the bTickEvenWhenPaused flags of the entries' tick functions
-	void ClearTickFunctionPauseFlags();
 
 	// Flip proxy variable buffers then copy any dirty values
 	void CopyProxyVariables();
@@ -159,25 +160,45 @@ private:
 	// Called to disable the initialize event for this module on the game thread when it has executed for the first time
 	void DisableInitializeEvent();
 
-	// Give the module components a chance to handle events and call their OnEndExecution extension point 
+	// Give the module components a chance to handle events and call their OnEndExecution extension point
 	void EndExecution(float InDeltaTime);
 
 	// Handles trait events at the module level.
 	// Called in the module end tick function before any events are dispatched.
 	void RaiseTraitEvents(const UE::AnimNext::FTraitEventList& EventList);
 
+	// Add a prerequisite instance
+	void AddPrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance);
+
+	// Remove a prerequisite instance
+	void RemovePrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance);
+
+	// @return true if the instance is a prerequisite instance
+	ANIMNEXT_API bool IsPrerequisite(const FAnimNextModuleInstance& InPrerequisiteInstance) const;
+
+	// Call the supplied function for each prerequisite module
+	ANIMNEXT_API void ForEachPrerequisite(TFunctionRef<void(FAnimNextModuleInstance& InPrerequisiteInstance)>) const;
+
 private:
 	friend UE::AnimNext::FModuleEventTickFunction;
 	friend UE::AnimNext::FModuleEndTickFunction;
-	friend FRigUnit_AnimNextRunAnimationGraph;
+	friend FRigUnit_AnimNextRunAnimationGraph_v1;
+	friend FRigUnit_AnimNextRunAnimationGraph_v2;
 	friend UAnimNextWorldSubsystem;
 	friend FRigUnit_AnimNextInitializeEvent;
 	friend UE::AnimNext::FProxyVariablesContext;
 	friend FRigUnit_CopyModuleProxyVariables;
+	friend UE::AnimNext::FModuleInjectionDataInterfaceAdapter;
+	friend UE::AnimNext::FModuleWriteGuard;
+	friend FAnimNextNotifyDispatcherComponent;
+	friend FAnimNextGraphInstance;
 
 	// Object this entry is bound to
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
+
+	// The pool that this module instance exists in
+	UE::AnimNext::TPool<FAnimNextModuleInstance>* Pool = nullptr;
 
 	// Copy of the handle that represents this entry to client systems
 	UE::AnimNext::FModuleHandle Handle;
@@ -188,11 +209,25 @@ private:
 	// Pre-allocated graph of tick functions
 	TArray<UE::AnimNext::FModuleEventTickFunction> TickFunctions;
 
+	// Reference-counted prerequisites. Prerequisites can be requested/unrequested multiple times, so are only truly removed when references are zero
+	struct FPrerequisiteReference
+	{
+		UE::AnimNext::FModuleHandle Handle;
+		int32 ReferenceCount = 0;
+	};
+
+	// All pre-requisite references, only modified from the game thread
+	TArray<FPrerequisiteReference> PrerequisiteRefs;
+
 	// Input event list to be processed on the next update
 	UE::AnimNext::FTraitEventList InputEventList;
 
 	// Output event list to be processed at the end of the schedule tick
 	UE::AnimNext::FTraitEventList OutputEventList;
+
+	// Access detector to ensure module prerequisite and general execution access is safe
+	// This protects all calls & tick functions and prevents prerequisites from running unrelated tick functions concurrently
+	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(AccessDetector);
 
 	// Lock to ensure event list actions are thread safe
 	FRWLock EventListLock;
@@ -209,7 +244,7 @@ private:
 
 	// Components of this module
 	UPROPERTY()
-	TMap<FName, TInstancedStruct<FModuleInstanceComponent>> ComponentMap;
+	TMap<FName, TInstancedStruct<FAnimNextModuleInstanceComponent>> ComponentMap;
 
 	// Initialize event index (INDEX_NONE if no initialize event is found)
 	int32 InitializeEventIndex = INDEX_NONE;
@@ -248,7 +283,7 @@ private:
 
 private:
 	// Adds the specified component and returns a reference to it
-	ANIMNEXT_API FModuleInstanceComponent& AddComponentInternal(int32 ComponentNameHash, FName ComponentName, TInstancedStruct<FModuleInstanceComponent>&& Component);
+	ANIMNEXT_API FAnimNextModuleInstanceComponent& AddComponentInternal(int32 ComponentNameHash, FName ComponentName, TInstancedStruct<FAnimNextModuleInstanceComponent>&& Component);
 };
 
 template<>

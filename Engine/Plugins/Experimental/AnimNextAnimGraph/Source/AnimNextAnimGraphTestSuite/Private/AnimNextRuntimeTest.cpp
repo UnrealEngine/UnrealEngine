@@ -5,6 +5,7 @@
 
 #include "TraitCore/TraitReader.h"
 #include "Graph/AnimNextAnimationGraph.h"
+#include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/MemoryReader.h"

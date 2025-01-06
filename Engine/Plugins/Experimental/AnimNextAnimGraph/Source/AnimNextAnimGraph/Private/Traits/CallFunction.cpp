@@ -8,6 +8,7 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "AnimNextAnimGraphStats.h"
+#include "AnimNextExecuteContext.h"
 
 DEFINE_STAT(STAT_AnimNext_CallFunction);
 

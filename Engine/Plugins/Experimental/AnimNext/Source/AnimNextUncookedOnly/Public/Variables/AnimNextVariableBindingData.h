@@ -15,4 +15,7 @@ struct FAnimNextVariableBindingData
 	
 	// Returns whether this binding data is valid or not
 	virtual bool IsValid() const { return false; }
+
+	// Returns whether this binding data is thread safe or not
+	virtual bool IsThreadSafe() const { return false; }
 };

@@ -28,23 +28,6 @@ namespace UE::AnimNext::Editor
 namespace UE::AnimNext::UncookedOnly
 {
 
-// Info about a variable binding gleaned from FindBindingInfo and ForEachBinding
-struct FVariableBindingInfo
-{
-	// The binding's type
-	FAnimNextParamType Type;
-	// Display name for editor
-	FText DisplayName;
-	// Tooltip to display in editor
-	FText Tooltip;
-	// Function used to access this binding, if any
-	const UFunction* Function = nullptr;
-	// Property for this binding, if any
-	const FProperty* Property = nullptr;
-	// Whether this binding is safe to be accessed on worker threads
-	bool bThreadSafe = false;
-};
-
 // Interface used in editor/uncooked situations to determine the characteristics of a variable binding
 class IVariableBindingType
 {
@@ -66,7 +49,7 @@ protected:
 
 	struct FBindingGraphFragmentArgs
 	{
-		// The event (e.g. FRigUnit_AnimNextExecuteBindings) that is currently being processed
+		// The event (e.g. FRigUnit_AnimNextExecuteBindings_GT) that is currently being processed
 		UScriptStruct* Event;
 		// All inputs, corresponding to variables
 		TConstArrayView<FBindingGraphInput> Inputs;
@@ -78,6 +61,8 @@ protected:
 		URigVMPin* ExecTail;
 		// The current spawn location, useful for making user-readable graphs
 		FVector2D CurrentLocation;
+		// Whether we should be processing thread-safe bindings
+		bool bThreadSafe;
 	};
 	
 private:

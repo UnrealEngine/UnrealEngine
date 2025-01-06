@@ -2,6 +2,7 @@
 
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/AnimNextGraphContextData.h"
+#include "Graph/AnimNextGraphEvaluatorExecuteDefinition.h"
 #include "Graph/AnimNextGraphLatentPropertiesContextData.h"
 #include "TraitCore/LatentPropertyHandle.h"
 

@@ -15,7 +15,6 @@ class UAnimNextModule;
 class UAnimGraphNode_AnimNextGraph;
 struct FAnimNode_AnimNextGraph;
 struct FRigUnit_AnimNextGraphEvaluator;
-struct FAnimNextGraphInstancePtr;
 struct FAnimNextGraphInstance;
 struct FAnimNextScheduleGraphTask;
 struct FAnimNextEditorParam;
@@ -40,22 +39,6 @@ namespace UE::AnimNext::Editor
 	class FModuleEditor;
 	class FVariableCustomization;
 }
-
-UENUM()
-enum class EAnimNextModuleInitMethod : uint8
-{
-	// Do not perform any initial update, set up data structures only
-	None,
-
-	// Set up data structures, perform an initial update and then pause
-	InitializeAndPause,
-
-	// Set up data structures, perform an initial update and then pause in editor only, otherwise act like InitializeAndRun
-	InitializeAndPauseInEditor,
-
-	// Set up data structures then continue updating
-	InitializeAndRun
-};
 
 // Root asset represented by a component when instantiated
 UCLASS(BlueprintType)
@@ -82,7 +65,6 @@ protected:
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
 	friend class UE::AnimNext::Editor::FModuleEditor;
 	friend struct UE::AnimNext::FTestUtils;
-	friend FAnimNextGraphInstancePtr;
 	friend FAnimNextGraphInstance;
 	friend class UAnimGraphNode_AnimNextGraph;
 	friend UE::AnimNext::FExecutionContext;

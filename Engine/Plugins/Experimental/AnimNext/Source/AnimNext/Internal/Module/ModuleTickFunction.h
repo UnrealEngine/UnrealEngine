@@ -17,6 +17,9 @@ namespace UE::AnimNext
 namespace UE::AnimNext
 {
 
+// Multicast delegate called before module events
+using FOnPreModuleEvent = TTSMulticastDelegate<void(const FModuleTaskContext& InContext)>;
+
 struct FModuleEventTickFunction : public FTickFunction
 {
 	FModuleEventTickFunction()
@@ -41,9 +44,17 @@ struct FModuleEventTickFunction : public FTickFunction
 #endif
 
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
-	FName EventName;
+
+	// Tasks queued to execute once per event
 	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PreExecuteTasks;
 	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PostExecuteTasks;
+
+	// Multicast delegate called before this event
+	FOnPreModuleEvent OnPreModuleEvent;
+
+	FName EventName;
+
+	bool bUserEvent = false;
 };
 
 struct FModuleEndTickFunction : public FTickFunction

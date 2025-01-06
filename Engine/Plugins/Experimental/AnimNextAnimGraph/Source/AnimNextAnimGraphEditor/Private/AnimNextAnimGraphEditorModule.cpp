@@ -33,6 +33,8 @@
 #include "AnimNextTraitStackUnitNode.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "EditorUtils.h"
+#include "Graph/AnimNextAnimGraph.h"
+#include "Graph/AnimNextGraphDetails.h"
 #include "Module/AnimNextEventGraphSchema.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
@@ -57,6 +59,9 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			FAnimNextCallFunctionSharedData::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionSharedDataDetails>(); }));
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+					FAnimNextAnimGraph::StaticStruct()->GetFName(),
+					FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextGraphDetails>(); }));
 
 		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 
@@ -125,6 +130,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		{
 			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 			PropertyModule.UnregisterCustomClassLayout("AnimNextCallFunctionSharedData");
+			PropertyModule.UnregisterCustomClassLayout("AnimNextAnimGraph");
 		}
 
 		IModularFeatures::Get().UnregisterModularFeature(ITraitStackEditor::ModularFeatureName, TraitStackEditor.Get());

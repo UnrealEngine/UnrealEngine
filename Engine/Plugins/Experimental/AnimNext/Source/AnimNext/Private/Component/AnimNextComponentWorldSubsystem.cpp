@@ -51,6 +51,14 @@ void UAnimNextComponentWorldSubsystem::QueueTask(UAnimNextComponent* InComponent
 	QueueTaskHandle(InComponent->ModuleHandle, InModuleEventName, MoveTemp(InTaskFunction), InLocation);
 }
 
+void UAnimNextComponentWorldSubsystem::QueueInputTraitEvent(UAnimNextComponent* InComponent, FAnimNextTraitEventPtr Event)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent);
+	QueueInputTraitEventHandle(InComponent->ModuleHandle, Event);
+}
+
 #if WITH_EDITOR
 
 void UAnimNextComponentWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModule)

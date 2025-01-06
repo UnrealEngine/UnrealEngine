@@ -8,6 +8,7 @@
 
 struct FAnimNextModuleInstance;
 struct FInstancedPropertyBag;
+struct FAnimNextModuleInjectionComponent;
 
 namespace UE::AnimNext
 {
@@ -41,8 +42,9 @@ private:
 
 	// The module instance currently running
 	FAnimNextModuleInstance* ModuleInstance;
-	
-	friend struct FModuleEventTickFunction;
+
+	friend UE::AnimNext::FModuleEventTickFunction;
+	friend ::FAnimNextModuleInjectionComponent;
 };
 
 }

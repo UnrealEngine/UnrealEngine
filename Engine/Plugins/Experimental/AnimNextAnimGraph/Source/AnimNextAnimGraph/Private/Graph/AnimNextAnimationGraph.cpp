@@ -12,6 +12,7 @@
 #include "Serialization/MemoryReader.h"
 #include "AnimNextAnimGraphStats.h"
 #include "Graph/AnimNextGraphEntryPoint.h"
+#include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectResource.h"
 
@@ -44,7 +45,7 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(FAn
 	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = MakeShared<FAnimNextGraphInstance>();
 	InstanceImpl->DataInterface = this;
 	InstanceImpl->ModuleInstance = InModuleInstance;
-	InstanceImpl->ParentGraphInstance = InParentGraphInstance;
+	InstanceImpl->HostInstance = InParentGraphInstance != nullptr ? static_cast<FAnimNextDataInterfaceInstance*>(InParentGraphInstance) : static_cast<FAnimNextDataInterfaceInstance*>(InModuleInstance);
 	InstanceImpl->EntryPoint = EntryPoint;
 
 	// If we have a parent graph, use its root since we share the same root, otherwise if we have no parent, we are the root

@@ -10,6 +10,12 @@
 #include "AnimNextDataInterfaceInstance.generated.h"
 
 class UAnimNextDataInterface;
+struct FAnimNextModuleInjectionComponent;
+
+namespace UE::AnimNext
+{
+	struct FInjectionInfo;
+}
 
 // Base struct for data interface-derived instances
 USTRUCT()
@@ -58,6 +64,9 @@ struct ANIMNEXT_API FAnimNextDataInterfaceInstance
 		return GetVariableInternal(InVariableName, FAnimNextParamType::GetType<ValueType>(), TArrayView<uint8>(reinterpret_cast<uint8*>(&OutResult), sizeof(ValueType)));
 	}
 
+	// Get the instance (graph, module etc.) that owns/hosts us
+	FAnimNextDataInterfaceInstance* GetHost() const { return HostInstance; }
+
 private:
 	// Helper function for GetVariable
 	EPropertyBagResult GetVariableInternal(FName InVariableName, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const;
@@ -74,4 +83,10 @@ protected:
 	// Extended execute context instance for this graph instance, we own it
 	UPROPERTY(Transient)
 	FRigVMExtendedExecuteContext ExtendedExecuteContext;
+
+	// The instance (graph, module etc.) that owns/hosts us
+	FAnimNextDataInterfaceInstance* HostInstance = nullptr;
+
+	friend UE::AnimNext::FInjectionInfo;
+	friend FAnimNextModuleInjectionComponent;
 };

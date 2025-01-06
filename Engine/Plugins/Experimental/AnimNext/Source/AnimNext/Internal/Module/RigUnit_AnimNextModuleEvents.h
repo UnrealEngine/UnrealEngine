@@ -31,15 +31,34 @@ struct ANIMNEXT_API FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextB
 	FAnimNextExecuteContext ExecuteContext;
 };
 
-/** Synthetic event injected by the compiler to process any variable bindings, not user instantiated */
+/** Synthetic event injected by the compiler to process any variable bindings on the game thread, not user instantiated */
 USTRUCT(meta=(Hidden, Category="Internal", NodeColor="1, 0, 0"))
-struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings : public FRigUnit_AnimNextModuleEventBase
+struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNextModuleEventBase
 {
 	GENERATED_BODY()
 
-	FRigUnit_AnimNextExecuteBindings() = default;
+	FRigUnit_AnimNextExecuteBindings_GT() = default;
 
-	static inline const FLazyName EventName = FLazyName("ExecuteBindings");
+	static inline const FLazyName EventName = FLazyName("ExecuteBindings_GT");
+	
+	RIGVM_METHOD()
+	virtual void Execute() override;
+	virtual FName GetEventName() const override final { return EventName; }
+
+	// FRigUnit_AnimNextModuleEventBase interface
+	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }
+	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+};
+
+/** Synthetic event injected by the compiler to process any variable bindings on a worker thread, not user instantiated */
+USTRUCT(meta=(Hidden, Category="Internal", NodeColor="1, 0, 0"))
+struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNextModuleEventBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_AnimNextExecuteBindings_WT() = default;
+
+	static inline const FLazyName EventName = FLazyName("ExecuteBindings_WT");
 	
 	RIGVM_METHOD()
 	virtual void Execute() override;

@@ -12,6 +12,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Components/SceneComponent.h"
+#include "Module/AnimNextModuleInstance.h"
 
 namespace UE::AnimNext
 {
@@ -83,24 +84,10 @@ namespace UE::AnimNext
 	{
 	}
 
-	FExecutionContext::FExecutionContext(FAnimNextGraphInstancePtr& InGraphInstance)
-		: FExecutionContext()
-	{
-		BindTo(InGraphInstance);
-	}
-
 	FExecutionContext::FExecutionContext(FAnimNextGraphInstance& InGraphInstance)
 		: FExecutionContext()
 	{
 		BindTo(InGraphInstance);
-	}
-
-	void FExecutionContext::BindTo(const FAnimNextGraphInstancePtr& InGraphInstance)
-	{
-		if (FAnimNextGraphInstance* InstanceImpl = InGraphInstance.GetImpl())
-		{
-			BindTo(*InstanceImpl);
-		}
 	}
 
 	void FExecutionContext::BindTo(FAnimNextGraphInstance& InGraphInstance)
@@ -125,16 +112,6 @@ namespace UE::AnimNext
 	bool FExecutionContext::IsBound() const
 	{
 		return RootGraphInstance != nullptr;
-	}
-
-	bool FExecutionContext::IsBoundTo(const FAnimNextGraphInstancePtr& InGraphInstance) const
-	{
-		if (FAnimNextGraphInstance* GraphInstance = InGraphInstance.GetImpl())
-		{
-			return RootGraphInstance == GraphInstance->GetRootGraphInstance();
-		}
-
-		return false;
 	}
 
 	bool FExecutionContext::IsBoundTo(const FAnimNextGraphInstance& InGraphInstance) const

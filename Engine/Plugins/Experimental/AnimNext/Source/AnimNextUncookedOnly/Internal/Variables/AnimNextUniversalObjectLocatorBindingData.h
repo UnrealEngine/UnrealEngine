@@ -46,4 +46,9 @@ struct FAnimNextUniversalObjectLocatorBindingData : public FAnimNextVariableBind
 		const bool bValidFunction = ((Type == FAnimNextUniversalObjectLocatorBindingType::Function || Type == FAnimNextUniversalObjectLocatorBindingType::HoistedFunction) && !Function.IsNull());
 		return bValidLocator && (bValidProperty || bValidFunction);
 	}
+
+#if WITH_EDITORONLY_DATA
+	// Check if this binding data is safe to execute on a worker thread
+	virtual bool IsThreadSafe() const override;
+#endif
 };

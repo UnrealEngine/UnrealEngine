@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Graph/AnimNextGraphInstancePtr.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "AnimNextStateTreeContext.generated.h"

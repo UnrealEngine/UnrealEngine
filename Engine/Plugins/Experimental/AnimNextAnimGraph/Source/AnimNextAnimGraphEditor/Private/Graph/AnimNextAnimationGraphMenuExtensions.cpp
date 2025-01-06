@@ -11,7 +11,8 @@
 #include "EdGraph/EdGraphNode.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Graph/RigDecorator_AnimNextCppTrait.h"
-#include "Graph/RigUnit_AnimNextRunAnimationGraph.h"
+#include "Graph/RigUnit_AnimNextRunAnimationGraph_v1.h"
+#include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "RigVMModel/RigVMController.h"
@@ -66,7 +67,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 			if (const URigVMUnitNode* VMNode = Cast<URigVMUnitNode>(InModelNode))
 			{
 				const UScriptStruct* ScriptStruct = VMNode->GetScriptStruct();
-				return ScriptStruct == FRigUnit_AnimNextRunAnimationGraph::StaticStruct();
+				return ScriptStruct == FRigUnit_AnimNextRunAnimationGraph_v1::StaticStruct() || ScriptStruct == FRigUnit_AnimNextRunAnimationGraph_v2::StaticStruct();
 			}
 
 			return false;

@@ -15,6 +15,7 @@
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/ModuleGuard.h"
 
 DEFINE_STAT(STAT_AnimNext_Graph_RigVM);
 
@@ -49,7 +50,6 @@ void FAnimNextGraphInstance::Release()
 
 	GraphInstancePtr.Reset();
 	ModuleInstance = nullptr;
-	ParentGraphInstance = nullptr;
 	RootGraphInstance = nullptr;
 	ExtendedExecuteContext.Reset();
 	Components.Empty();
@@ -83,7 +83,14 @@ FAnimNextModuleInstance* FAnimNextGraphInstance::GetModuleInstance() const
 
 FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
 {
-	return ParentGraphInstance;
+	if(IsRoot())
+	{
+		return nullptr;
+	}
+	else
+	{
+		return static_cast<FAnimNextGraphInstance*>(HostInstance);
+	}
 }
 
 FAnimNextGraphInstance* FAnimNextGraphInstance::GetRootGraphInstance() const
@@ -158,16 +165,6 @@ void FAnimNextGraphInstance::Update()
 	bHasUpdatedOnce = true;
 }
 
-FAnimNextDataInterfaceInstance* FAnimNextGraphInstance::GetHost() const
-{
-	if(ParentGraphInstance != nullptr)
-	{
-		return ParentGraphInstance;
-	}
-
-	return ModuleInstance;
-}
-
 void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::AnimNext::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_RigVM);
@@ -230,65 +227,163 @@ void FAnimNextGraphInstance::Thaw()
 
 void FAnimNextGraphInstance::OnModuleCompiled(UAnimNextModule* InModule)
 {
-	// If we are hosted directly by a module, invalidate and mark our bindings as needing update. They will be lazily re-bound the next time we run.
-	if(ModuleInstance && InModule == ModuleInstance->GetModule() && ParentGraphInstance == nullptr)
+	auto DependentModuleCompiled = [this, InModule]()
 	{
-		UnbindPublicVariables();
+		bool bFound = false;
+		ModuleInstance->ForEachPrerequisite([InModule, &bFound](FAnimNextModuleInstance& InPrerequisite)
+		{
+			if(InPrerequisite.GetModule() == InModule)
+			{
+				bFound = true;
+			}
+		});
+		return bFound;
+	};
+
+	// If we are hosted transitively by the compiled module, or if we could be bound to the compiled module,
+	// invalidate and mark our bindings as needing update. They will be lazily re-bound the next time we run.
+	if(ModuleInstance)
+	{
+		UE::AnimNext::FModuleWriteGuard Guard(ModuleInstance);
+		if(InModule == ModuleInstance->GetModule() || DependentModuleCompiled())
+		{
+			UnbindPublicVariables();
+		}
 	}
 }
 
 #endif
 
-// Helper for binding to both FAnimNextDataInterfaceInstance and IDataInterfaceHost without an abstraction between the two
-template<typename HostType>
-bool FAnimNextGraphInstance::BindToHostHelper(const HostType& InHost, bool bInAutoBind)
+bool FAnimNextGraphInstance::BindToCachedBindings()
 {
 	bool bPublicVariablesBound = false;
+
+	auto FindCachedInterfaceBindings = [this](const UAnimNextDataInterface* InDataInterface) -> const FCachedDataInterfaceBinding*
+	{
+		for(const FCachedDataInterfaceBinding& CachedBinding : CachedBindings)
+		{
+			if(CachedBinding.DataInterface == InDataInterface)
+			{
+				return &CachedBinding;
+			}
+		}
+
+		return nullptr;
+	};
 
 	const UAnimNextAnimationGraph* AnimationGraph = GetAnimationGraph();
 	const UPropertyBag* PropertyBag = Variables.GetPropertyBagStruct();
 	for(const FAnimNextImplementedDataInterface& ImplementedInterface : AnimationGraph->GetImplementedInterfaces())
 	{
-		if(bInAutoBind && !ImplementedInterface.bAutoBindToHost)
+		if(!ImplementedInterface.bAutoBindToHost)
 		{
 			continue;
 		}
 
-		const FAnimNextImplementedDataInterface* HostImplementedInterface = InHost.GetDataInterface()->FindImplementedInterface(ImplementedInterface.DataInterface);
-		if(HostImplementedInterface == nullptr)
+		const FCachedDataInterfaceBinding* CachedBinding = FindCachedInterfaceBindings(ImplementedInterface.DataInterface);
+		if(CachedBinding == nullptr)
 		{
-			// Host does not implement this interface, so skip
-			continue;
-		}
-
-		if(HostImplementedInterface->NumVariables != ImplementedInterface.NumVariables)
-		{
-			UE_LOGFMT(LogAnimation, Error, "BindToHost: Mismatched interface variables: '{Name}' ({Count}) vs Host '{Host}' ({HostCount})", AnimationGraph->GetFName(), ImplementedInterface.NumVariables, InHost.GetDataInterfaceName(), HostImplementedInterface->NumVariables);
+			// Did not cache this binding, so skip
 			continue;
 		}
 
 		int32 VariableIndex = ImplementedInterface.VariableIndex;
-		int32 HostVariableIndex = HostImplementedInterface->VariableIndex;
+		int32 InterfaceVariableIndex = 0;
 		const int32 EndVariableIndex = ImplementedInterface.VariableIndex + ImplementedInterface.NumVariables;
-		for(; VariableIndex < EndVariableIndex; ++VariableIndex, ++HostVariableIndex)
+		for(; VariableIndex < EndVariableIndex; ++VariableIndex, ++InterfaceVariableIndex)
 		{
 			const FPropertyBagPropertyDesc& Desc = PropertyBag->GetPropertyDescs()[VariableIndex];
-
-			uint8* HostMemory = InHost.GetMemoryForVariable(HostVariableIndex, Desc.Name, Desc.CachedProperty);
-			if(HostMemory == nullptr)
+			const FCachedDataInterfaceBinding::FVariable& CachedBindingVariable = CachedBinding->CachedBindings[InterfaceVariableIndex];
+			if(CachedBindingVariable.Memory == nullptr)
 			{
 				continue;
 			}
 
-			ExtendedExecuteContext.ExternalVariableRuntimeData[VariableIndex].Memory = HostMemory;
-			bPublicVariablesBound = true;
+			if( Desc.Name == CachedBindingVariable.VariableName &&
+				InterfaceVariableIndex == CachedBindingVariable.VariableIndex &&
+				Desc.CachedProperty->GetClass() == CachedBindingVariable.Property->GetClass())
+			{
+				ExtendedExecuteContext.ExternalVariableRuntimeData[VariableIndex].Memory = CachedBindingVariable.Memory;
+				bPublicVariablesBound = true;
+			}
 		}
 	}
 
 	return bPublicVariablesBound;
 }
 
-void FAnimNextGraphInstance::BindPublicVariables(TArrayView<FStructView> InHostStructs)
+void FAnimNextGraphInstance::UpdateCachedBindingsForHost()
+{
+	if(IsRoot())
+	{
+		if(FAnimNextModuleInstance* ModuleHost = GetModuleInstance())
+		{
+			UpdateCachedBindingsForHost(*ModuleHost);
+		}
+	}
+	else if(FAnimNextGraphInstance* ParentGraphInstance = GetParentGraphInstance())
+	{
+		// Just copy parent cached bindings
+		CachedBindings = ParentGraphInstance->CachedBindings;
+	}
+}
+
+void FAnimNextGraphInstance::UpdateCachedBindingsForHost(const FAnimNextModuleInstance& InHost)
+{
+	UpdateCachedBindingsForHostHelper(InHost);
+}
+
+void FAnimNextGraphInstance::UpdateCachedBindingsForHost(const UE::AnimNext::IDataInterfaceHost& InHost)
+{
+	UpdateCachedBindingsForHostHelper(InHost);
+}
+
+template<typename HostType>
+void FAnimNextGraphInstance::UpdateCachedBindingsForHostHelper(const HostType& InHost)
+{
+	auto FindOrAddCachedInterfaceBindings = [this](const UAnimNextDataInterface* InDataInterface) -> FCachedDataInterfaceBinding&
+	{
+		for(FCachedDataInterfaceBinding& CachedBinding : CachedBindings)
+		{
+			if(CachedBinding.DataInterface == InDataInterface)
+			{
+				return CachedBinding;
+			}
+		}
+
+		FCachedDataInterfaceBinding& NewCachedBinding = CachedBindings.AddDefaulted_GetRef();
+		NewCachedBinding.DataInterface = InDataInterface;
+		NewCachedBinding.CachedBindings.SetNum(InDataInterface->GetPublicVariableDefaults().GetNumPropertiesInBag());
+		return NewCachedBinding;
+	};
+
+	const UAnimNextDataInterface* HostDataInterface = InHost.GetDataInterface();
+	if(HostDataInterface == nullptr)
+	{
+		return;
+	}
+
+	const UPropertyBag* PropertyBag = HostDataInterface->GetPublicVariableDefaults().GetPropertyBagStruct();
+	for(const FAnimNextImplementedDataInterface& ImplementedInterface : HostDataInterface->GetImplementedInterfaces())
+	{
+		FCachedDataInterfaceBinding& CachedBinding = FindOrAddCachedInterfaceBindings(ImplementedInterface.DataInterface);
+
+		int32 VariableIndex = ImplementedInterface.VariableIndex;
+		const int32 EndVariableIndex = ImplementedInterface.VariableIndex + ImplementedInterface.NumVariables;
+		for(; VariableIndex < EndVariableIndex; ++VariableIndex)
+		{
+			const FPropertyBagPropertyDesc& Desc = PropertyBag->GetPropertyDescs()[VariableIndex];
+			uint8* HostMemory = InHost.GetMemoryForVariable(VariableIndex, Desc.Name, Desc.CachedProperty);
+			if(HostMemory == nullptr)
+			{
+				continue;
+			}
+			CachedBinding.CachedBindings[VariableIndex] = FCachedDataInterfaceBinding::FVariable(Desc.Name, VariableIndex, Desc.CachedProperty, HostMemory);
+		}
+	}
+}
+
+void FAnimNextGraphInstance::BindPublicVariables(TArrayView<FStructView> InHostStructs, TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts)
 {
 	using namespace UE::AnimNext;
 
@@ -298,28 +393,33 @@ void FAnimNextGraphInstance::BindPublicVariables(TArrayView<FStructView> InHostS
 		return;
 	}
 
-	// First apply any automatic bindings to this instance's host
-   	if(FAnimNextDataInterfaceInstance* InstanceHost = GetHost())
-   	{
-   		BindToHostHelper(*InstanceHost, true);
-   	}
+	ensure(CachedBindings.Num() == 0);
 
-	const int32 NumStructs = InHostStructs.Num();
-	if(NumStructs > 0)
 	{
+		const int32 NumStructs = InHostStructs.Num();
+		const int32 NumHosts = InHosts.Num();
+
 		// stack allocating uninitialized arrays to contain FDataInterfaceStructAdapter(s)
+		// Note this means we can end up calling FMemory_Alloca(0), which is somewhat implementation specific.
+		// This is OK as we dont every iterate or use the memory in that case
 		TArrayView<FDataInterfaceStructAdapter> Adapters((FDataInterfaceStructAdapter*)FMemory_Alloca(NumStructs * sizeof(FDataInterfaceStructAdapter)), NumStructs);
-		TArrayView<IDataInterfaceHost*> PayloadVariableBindings((IDataInterfaceHost**)FMemory_Alloca(NumStructs * sizeof(IDataInterfaceHost*)), NumStructs);
+		TArrayView<IDataInterfaceHost*> Hosts((IDataInterfaceHost**)FMemory_Alloca((NumStructs + NumHosts) * sizeof(IDataInterfaceHost*)), NumStructs + NumHosts);
 
 		// initializing the FDataInterfaceStructAdapter(s) with their respective HostStruct
 		for (int32 StructIndex = 0; StructIndex < NumStructs; ++StructIndex)
 		{
 			FStructView& StructView = InHostStructs[StructIndex];
-			PayloadVariableBindings[StructIndex] = new (&Adapters[StructIndex]) FDataInterfaceStructAdapter(AnimationGraph, StructView);
+			Hosts[StructIndex] = new (&Adapters[StructIndex]) FDataInterfaceStructAdapter(AnimationGraph, StructView);
+		}
+
+		// Copy incoming hosts to provide a combined set to BindPublicVariables
+		for (int32 HostIndex = 0; HostIndex < NumHosts; ++HostIndex)
+		{
+			Hosts[NumStructs + HostIndex] = InHosts[HostIndex];
 		}
 
 		// Inner binding 
-		BindPublicVariables(PayloadVariableBindings);
+		BindPublicVariables(Hosts);
 
 		// uninitializing the FDataInterfaceStructAdapter(s)
 		for (int32 StructIndex = 0; StructIndex < NumStructs; ++StructIndex)
@@ -354,22 +454,20 @@ void FAnimNextGraphInstance::BindPublicVariables(TConstArrayView<UE::AnimNext::I
 		return;
 	}
 
-	bool bPublicVariablesBound = false;
+	ensure(CachedBindings.Num() == 0);
 
-	// First apply any automatic bindings to this instance's host
-	if(FAnimNextDataInterfaceInstance* InstanceHost = GetHost())
-	{
-		bPublicVariablesBound |= BindToHostHelper(*InstanceHost, true);
-	}
+	// First cache any bindings to this instance's host
+	UpdateCachedBindingsForHost();
 
-	// Next bind to any supplied host interfaces (bInAutoBind = false)
+	// Next cache any supplied host interfaces 
 	for(const IDataInterfaceHost* HostInterface : InHosts)
 	{
 		check(HostInterface);
-		bPublicVariablesBound |= BindToHostHelper(*HostInterface, false);
+		UpdateCachedBindingsForHost(*HostInterface);
 	}
 
-	if(bPublicVariablesBound)
+	// Bind to cached bindings we built above
+	if(BindToCachedBindings())
 	{
 		// Re-initialize memory handles
 		AnimationGraph->RigVM->InitializeInstance(ExtendedExecuteContext, /* bCopyMemory = */false);
@@ -402,6 +500,8 @@ void FAnimNextGraphInstance::UnbindPublicVariables()
 
 	// Re-initialize memory handles
 	AnimationGraph->RigVM->InitializeInstance(ExtendedExecuteContext, /* bCopyMemory = */false);
+
+	CachedBindings.Reset();
 
 	PublicVariablesState = EPublicVariablesState::Unbound;
 }

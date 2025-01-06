@@ -3,6 +3,7 @@
 #include "Module/ModuleTaskContext.h"
 
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/ModuleGuard.h"
 
 namespace UE::AnimNext
 {
@@ -14,6 +15,8 @@ FModuleTaskContext::FModuleTaskContext(FAnimNextModuleInstance& InModuleInstance
 
 void FModuleTaskContext::QueueInputTraitEvent(FAnimNextTraitEventPtr Event) const
 {
+	FModuleWriteGuard Guard(ModuleInstance);
+
 	ModuleInstance->QueueInputTraitEvent(MoveTemp(Event));
 }
 

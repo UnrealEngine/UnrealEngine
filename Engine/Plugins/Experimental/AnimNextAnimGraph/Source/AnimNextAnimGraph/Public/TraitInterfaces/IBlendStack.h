@@ -9,7 +9,7 @@
 #include "AnimNextDataInterfacePayload.h"
 #include "IPayloadFactory.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextGraphInstancePtr.h"
+#include "Module/ModuleHandle.h"
 
 namespace UE::AnimNext
 {
@@ -21,6 +21,24 @@ namespace UE::AnimNext
 	struct ANIMNEXTANIMGRAPH_API IBlendStack : ITraitInterface
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IBlendStack, 0xf3468e64)
+
+		enum class EBlendMode : uint8
+		{
+			// Uses standard weight based blend
+			Standard,
+
+			// Uses inertialization. Requires an inertialization trait somewhere earlier in the graph.
+			Inertialization,
+		};
+
+		enum class EGraphRequestType : uint8
+		{
+			// Graph is allocated and owned by the blend stack
+			Owned,
+
+			// Graph is a child handle in the blend stacks graph instance
+			Child,
+		};
 
 		struct FGraphRequest
 		{
@@ -41,15 +59,32 @@ namespace UE::AnimNext
 			// The object that was used for factory generation of the graph.
 			// Used as a key to allow identification of this request without inspecting payloads.
 			TObjectPtr<const UObject> FactoryObject;
+
+			// Child ptr when Type == Child
+			FTraitPtr ChildPtr;
+
+			// Additional module handle to use for data interface bindings
+			FModuleHandle BindingModuleHandle;
+
+			// The Blend mode to use
+			EBlendMode BlendMode = EBlendMode::Standard;
+
+			// What type of request this is
+			EGraphRequestType Type = EGraphRequestType::Owned;
 		};
 
 		typedef FGraphRequest* FGraphRequestPtr;
 
-		// Pushes a new subgraph along with blend settings defined in GraphRequest. Outputs the in-place created subgraph OutGraphInstance
-		virtual void PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const;
-		
+		// Pushes a new subgraph along with blend settings defined in GraphRequest. Outputs the in-place created subgraph OutGraphInstance.
+		// @return the child index of the new graph, or INDEX_NONE if we could not push a graph
+		virtual int32 PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const;
+
 		// Gets the graph request info from the most recent PushGraph
-		virtual void GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const;
+		// @return the child index of the active graph, or INDEX_NONE if no active graph was found
+		virtual int32 GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const;
+
+		// Gets the graph request for the specified child index
+		virtual IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, int32 InChildIndex) const;
 
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
@@ -64,17 +99,23 @@ namespace UE::AnimNext
 	struct TTraitBinding<IBlendStack> : FTraitBinding
 	{
 		// @see IBlendStack::PushGraph
-		void PushGraph(FExecutionContext& Context, IBlendStack::FGraphRequest&& GraphRequest) const
+		int32 PushGraph(FExecutionContext& Context, IBlendStack::FGraphRequest&& GraphRequest) const
 		{
-			GetInterface()->PushGraph(Context, *this, MoveTemp(GraphRequest));
+			return GetInterface()->PushGraph(Context, *this, MoveTemp(GraphRequest));
 		}
 
 		// @see IBlendStack::GetActiveGraph
-		void GetActiveGraph(FExecutionContext& Context, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
+		int32 GetActiveGraph(FExecutionContext& Context, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
 		{
-			GetInterface()->GetActiveGraph(Context, *this, OutGraphRequest);
+			return GetInterface()->GetActiveGraph(Context, *this, OutGraphRequest);
 		}
-		
+
+		// @see IBlendStack::GetGraph
+		IBlendStack::FGraphRequestPtr GetGraph(FExecutionContext& Context, int32 InChildIndex) const
+		{
+			return GetInterface()->GetGraph(Context, *this, InChildIndex);
+		}
+
 	protected:
 		const IBlendStack* GetInterface() const { return GetInterfaceTyped<IBlendStack>(); }
 	};

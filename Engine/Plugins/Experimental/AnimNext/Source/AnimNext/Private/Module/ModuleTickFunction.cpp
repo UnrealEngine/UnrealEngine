@@ -13,6 +13,7 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
 #include "TraitCore/TraitEventList.h"
+#include "Module/ModuleGuard.h"
 
 DEFINE_STAT(STAT_AnimNext_Module_EventTick);
 DEFINE_STAT(STAT_AnimNext_Module_EndTick);
@@ -28,6 +29,8 @@ void FModuleEndTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, E
 void FModuleEndTickFunction::Run(float DeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Module_EndTick);
+
+	FModuleWriteGuard Guard(ModuleInstance);
 
 	// Give module a chance to finish up processing
 	ModuleInstance->EndExecution(DeltaTime);
@@ -116,6 +119,8 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Module_EventTick);
 
+	FModuleWriteGuard Guard(ModuleInstance);
+
 	while (!PreExecuteTasks.IsEmpty())
 	{
 		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PreExecuteTasks.Dequeue();
@@ -123,7 +128,13 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
 	}
 
+	ModuleInstance->RaiseTraitEvents(ModuleInstance->InputEventList);
+
+	OnPreModuleEvent.Broadcast(FModuleTaskContext(*ModuleInstance));
+
 	ModuleInstance->RunRigVMEvent(EventName, InDeltaTime);
+
+	ModuleInstance->RaiseTraitEvents(ModuleInstance->OutputEventList);
 
 	while (!PostExecuteTasks.IsEmpty())
 	{

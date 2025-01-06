@@ -2,9 +2,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PlayAnim/PlayAnimRequest.h"
+#include "Injection/InjectionRequest.h"
 
 #include "PlayAnimCallbackProxy.generated.h"
+
+class UAnimSequence;
+class UAnimNextComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnPlayAnimPlayDelegate);
 
@@ -28,56 +31,49 @@ class UPlayAnimCallbackProxy : public UObject
 	// Called to perform the query internally
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true"))
 	static ANIMNEXTANIMGRAPH_API UPlayAnimCallbackProxy* CreateProxyObjectForPlayAnim(
-		class UAnimNextComponent* AnimNextComponent,
-		FName SlotName,
-		class UAnimSequence* AnimSequence,
+		UAnimNextComponent* AnimNextComponent,
+		FName SiteName,
+		UAnimSequence* AnimSequence,
 		float PlayRate = 1.0f,
 		float StartPosition = 0.0f,
-		FAnimNextPlayAnimBlendSettings BlendInSettings = FAnimNextPlayAnimBlendSettings(),
-		FAnimNextPlayAnimBlendSettings BlendOutSettings = FAnimNextPlayAnimBlendSettings());
+		FAnimNextInjectionBlendSettings BlendInSettings = FAnimNextInjectionBlendSettings(),
+		FAnimNextInjectionBlendSettings BlendOutSettings = FAnimNextInjectionBlendSettings());
 
-	// Called to perform the query internally
-	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true"))
+	UFUNCTION(BlueprintCallable, meta=(BlueprintInternalUseOnly = "true", DeprecatedFunction, DeprecatedMessage="Please use Inject instead."))
 	static ANIMNEXTANIMGRAPH_API UPlayAnimCallbackProxy* CreateProxyObjectForPlayAsset(
-		class UAnimNextComponent* AnimNextComponent,
-		FName SlotName,
-		UObject* Asset,
+		UAnimNextComponent* AnimNextComponent,
+		FName SiteName,
+		UObject* Object,
 		const FInstancedStruct& Payload,
-		FAnimNextPlayAnimBlendSettings BlendInSettings = FAnimNextPlayAnimBlendSettings(),
-		FAnimNextPlayAnimBlendSettings BlendOutSettings = FAnimNextPlayAnimBlendSettings());
-	
+		FAnimNextInjectionBlendSettings BlendInSettings = FAnimNextInjectionBlendSettings(),
+		FAnimNextInjectionBlendSettings BlendOutSettings = FAnimNextInjectionBlendSettings())
+	{
+		return nullptr;
+	}
+
 public:
 	//~ Begin UObject Interface
 	ANIMNEXTANIMGRAPH_API virtual void BeginDestroy() override;
 	//~ End UObject Interface
 
 protected:
-	ANIMNEXTANIMGRAPH_API void OnPlayAnimCompleted(const UE::AnimNext::FPlayAnimRequest& Request);
-	ANIMNEXTANIMGRAPH_API void OnPlayAnimInterrupted(const UE::AnimNext::FPlayAnimRequest& Request);
-	ANIMNEXTANIMGRAPH_API void OnPlayAnimBlendingOut(const UE::AnimNext::FPlayAnimRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnPlayAnimCompleted(const UE::AnimNext::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnPlayAnimInterrupted(const UE::AnimNext::FInjectionRequest& Request);
+	ANIMNEXTANIMGRAPH_API void OnPlayAnimBlendingOut(const UE::AnimNext::FInjectionRequest& Request);
 
-	// Attempts to play an object with the specified payload. Returns whether it started or not.
-	ANIMNEXTANIMGRAPH_API bool Play(
-		class UAnimNextComponent* AnimNextComponent,
-		FName SlotName,
-		UObject* Object,
-		FInstancedStruct&& Payload,
-		const UE::AnimNext::FPlayAnimBlendSettings& BlendInSettings,
-		const UE::AnimNext::FPlayAnimBlendSettings& BlendOutSettings);
-	
 	// Attempts to play an animation with the specified settings. Returns whether it started or not.
 	ANIMNEXTANIMGRAPH_API bool Play(
-		class UAnimNextComponent* AnimNextComponent,
-		FName SlotName,
-		class UAnimSequence* AnimSequence,
+		UAnimNextComponent* AnimNextComponent,
+		FName SiteName,
+		UAnimSequence* AnimSequence,
 		float PlayRate,
 		float StartPosition,
-		const UE::AnimNext::FPlayAnimBlendSettings& BlendInSettings,
-		const UE::AnimNext::FPlayAnimBlendSettings& BlendOutSettings);
+		const UE::AnimNext::FInjectionBlendSettings& BlendInSettings,
+		const UE::AnimNext::FInjectionBlendSettings& BlendOutSettings);
 
 private:
 	void Reset();
 
-	UE::AnimNext::FPlayAnimRequestPtr PlayingRequest;
+	UE::AnimNext::FInjectionRequestPtr PlayingRequest;
 	bool bWasInterrupted = false;
 };

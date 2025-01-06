@@ -12,6 +12,7 @@
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Graph/AnimNextAnimationGraphFactory.h"
+#include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #if WITH_EDITOR
 #include "ScopedTransaction.h"

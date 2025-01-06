@@ -17,6 +17,7 @@ struct FRigUnit_AnimNextInitializeEvent;
 namespace UE::AnimNext
 {
 	struct FModuleEndTickFunction;
+	struct FInjectionRequest;
 }
 
 namespace UE::AnimNext
@@ -116,12 +117,26 @@ protected:
 	// @param	InLocation			Where to run the task, before or after
 	void QueueTaskHandle(UE::AnimNext::FModuleHandle InHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
 
-	// Disables the initialize event for a module one it has run once
+	// Queue an input trait event on the supplied handle
+	void QueueInputTraitEventHandle(UE::AnimNext::FModuleHandle InHandle, FAnimNextTraitEventPtr Event);
+
+	// Add a dependency between equivalent module events for the specified handles
+	// @param	InPrerequisiteHandle	The handle of the module that will be executed first
+	// @param	InSubsequentHandle		The handle of the module that will be executed second
+	void AddModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle);
+
+	// Remove a dependency between equivalent module events for the specified handles
+	// @param	InPrerequisiteHandle	The handle of the module that would have been executed first
+	// @param	InSubsequentHandle		The handle of the module that would have been executed second
+	void RemoveModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle);
+
+	// Disables the initialize event for a module once it has run once
 	void DisableInitializeEvent(UE::AnimNext::FModuleHandle InHandle);
-	
+
 protected:
 	friend struct FRigUnit_AnimNextInitializeEvent;
 	friend struct UE::AnimNext::FModuleEndTickFunction;
+	friend struct UE::AnimNext::FInjectionRequest;
 
 	// Currently running instances, pooled
 	UE::AnimNext::TPool<FAnimNextModuleInstance> Instances;

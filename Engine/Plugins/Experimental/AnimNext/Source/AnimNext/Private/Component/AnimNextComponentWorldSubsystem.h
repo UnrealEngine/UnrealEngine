@@ -43,6 +43,9 @@ class UAnimNextComponentWorldSubsystem : public UAnimNextWorldSubsystem
 	// @param	InLocation			Where to run the task, before or after
 	void QueueTask(UAnimNextComponent* InComponent, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
 
+	// Queue an input trait event
+	void QueueInputTraitEvent(UAnimNextComponent* InComponent, FAnimNextTraitEventPtr Event);
+
 #if WITH_EDITOR
 	// UAnimNextWorldSubsystem interface
 	virtual void OnModuleCompiled(UAnimNextModule* InModule) override;

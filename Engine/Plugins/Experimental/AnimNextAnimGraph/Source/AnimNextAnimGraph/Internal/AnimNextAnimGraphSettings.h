@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Graph/AnimNextAnimationGraph.h"
 #include "StructUtils/StructView.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/ObjectKey.h"
@@ -66,6 +67,12 @@ public:
 	// Rebuild mappings (loading assets synchronously if required) for lookup
 	void LoadAndRebuildMappings();
 
+	// Get the animation graph we run by default when hosting in a module
+	const UAnimNextAnimationGraph* GetDefaultRunGraphHost() const
+	{
+		return DefaultRunGraphHost.Get();
+	}
+
 private:
 #if WITH_EDITOR
 	// UObject interface
@@ -78,6 +85,10 @@ private:
 	TArray<UClass*> GetAllowedAssetClassesImpl() const;
 	
 private:
+	// The animation graph we run by default when hosting in a module
+	UPROPERTY(Config, EditAnywhere, Category = "Graphs")
+	TSoftObjectPtr<const UAnimNextAnimationGraph> DefaultRunGraphHost;
+
 	// Mappings from assets to animation graphs
 	UPROPERTY(Config, EditAnywhere, DisplayName = "Asset/Graph Mappings", Category = "Mappings")
 	TArray<FAnimNextAssetGraphMapping> AssetGraphMappings;

@@ -6,6 +6,6 @@
 FRigUnit_AnimNextSetNotifyContext_Execute()
 {
 	FAnimNextModuleInstance& ModuleInstance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetModuleInstance();
-	FModuleInstanceComponent_NotifyDispatcher& NotifyDispatcher = ModuleInstance.GetComponent<FModuleInstanceComponent_NotifyDispatcher>();
+	FAnimNextNotifyDispatcherComponent& NotifyDispatcher = ModuleInstance.GetComponent<FAnimNextNotifyDispatcherComponent>();
 	NotifyDispatcher.SkeletalMeshComponent = SkeletalMeshComponent;
 }

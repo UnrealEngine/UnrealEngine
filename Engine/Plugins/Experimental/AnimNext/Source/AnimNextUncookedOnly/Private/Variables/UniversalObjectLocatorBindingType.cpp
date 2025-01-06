@@ -174,20 +174,6 @@ protected:
 	TSharedPtr<IPropertyHandle> StructProperty;
 };
 
-FUniversalObjectLocatorBindingType::FUniversalObjectLocatorBindingType()
-{
-	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddLambda([this](const FCoreUObjectDelegates::FReplacementObjectMap& InMap)
-	{
-		// Empty the cached map on reinstancing
-		ClassMap.Empty();
-	});
-}
-
-FUniversalObjectLocatorBindingType::~FUniversalObjectLocatorBindingType()
-{
-	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
-}
-
 TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const TSharedRef<IPropertyHandle>& InPropertyHandle, const FAnimNextParamType& InType) const
 {
 	class SEditWidget : public SCompoundWidget
@@ -694,7 +680,8 @@ FText FUniversalObjectLocatorBindingType::GetTooltipText(TConstStructView<FAnimN
 
 void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMCompileSettings& InSettings, const FBindingGraphFragmentArgs& InArgs, URigVMPin*& OutExecTail, FVector2D& OutLocation) const
 {
-	if(InArgs.Event != FRigUnit_AnimNextExecuteBindings::StaticStruct())
+	if( InArgs.Event != FRigUnit_AnimNextExecuteBindings_GT::StaticStruct() &&
+		InArgs.Event != FRigUnit_AnimNextExecuteBindings_WT::StaticStruct())
 	{
 		return;
 	}
@@ -712,13 +699,18 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 	for(const FBindingGraphInput& Input : InArgs.Inputs)
 	{
 		const FAnimNextUniversalObjectLocatorBindingData& LocatorBinding = Input.BindingData.Get<FAnimNextUniversalObjectLocatorBindingData>();
-		FBindingData& BindingData = LocatorDataMap.FindOrAdd(LocatorBinding.Locator);
-		BindingData.Inputs.Add(&Input);
+
+		// Check if thread safety matches
+		if(LocatorBinding.IsThreadSafe() == InArgs.bThreadSafe)
+		{
+			FBindingData& BindingData = LocatorDataMap.FindOrAdd(LocatorBinding.Locator);
+			BindingData.Inputs.Add(&Input);
+		}
 	}
 
 	// Spawn object getter nodes for locators
 	float YOffset = 100.0f;
-	for(TPair<FUniversalObjectLocator, FBindingData> LocatorDataPair: LocatorDataMap)
+	for(const TPair<FUniversalObjectLocator, FBindingData>& LocatorDataPair : LocatorDataMap)
 	{
 		URigVMNode* ResolverNode = InArgs.Controller->AddUnitNode(FRigUnit_ResolveUniversalObjectLocator::StaticStruct(), FRigVMStruct::ExecuteName, FVector2D(0.0f, YOffset), TEXT(""), false);
 		if(ResolverNode == nullptr)
@@ -960,16 +952,6 @@ const UClass* FUniversalObjectLocatorBindingType::GetClass(TConstStructView<FAni
 
 	UObject* Context = UAnimNextComponent::StaticClass()->GetDefaultObject();
 	return LocatorEditor->ResolveClass(*LocatorBinding->Locator.GetLastFragment(), Context);
-}
-
-TSharedRef<FClassProxy> FUniversalObjectLocatorBindingType::FindOrCreateClassProxy(const UClass* InClass) const 
-{
-	if(TSharedPtr<FClassProxy>* FoundProxy = ClassMap.Find(InClass))
-	{
-		return FoundProxy->ToSharedRef();
-	}
-
-	return ClassMap.Add(InClass, MakeShared<FClassProxy>(InClass)).ToSharedRef();
 }
 
 }

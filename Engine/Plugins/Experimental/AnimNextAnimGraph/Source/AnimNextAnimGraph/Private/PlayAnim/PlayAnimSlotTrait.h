@@ -13,19 +13,9 @@
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
-#include "PlayAnim/PlayAnimEvents.h"
+#include "Injection/InjectionEvents.h"
 
 #include "PlayAnimSlotTrait.generated.h"
-
-USTRUCT(meta = (DisplayName = "PlayAnim Chooser Parameters"))
-struct FAnimNextPlayAnimChooserParameters
-{
-	GENERATED_BODY()
-
-	// The class type of the animation object
-	UPROPERTY()
-	TObjectPtr<UClass> AnimationObjectType;
-};
 
 USTRUCT(meta = (DisplayName = "PlayAnim Slot"))
 struct FAnimNextPlayAnimSlotTraitSharedData : public FAnimNextTraitSharedData
@@ -77,7 +67,7 @@ namespace UE::AnimNext
 		struct FPlayAnimPendingRequest
 		{
 			// The PlayAnim request
-			FPlayAnimRequestPtr Request;
+			FInjectionRequestPtr Request;
 
 			// Whether or not a Stop request was issued
 			bool bStop = false;
@@ -96,10 +86,10 @@ namespace UE::AnimNext
 		struct FPlayAnimSlotRequest
 		{
 			// The PlayAnim request
-			FPlayAnimRequestPtr Request;
+			FInjectionRequestPtr Request;
 
 			// The blend settings to use
-			FPlayAnimBlendSettings BlendSettings;
+			FInjectionBlendSettings BlendSettings;
 
 			// The module used by the graph instance, as selected by the chooser
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
@@ -121,7 +111,7 @@ namespace UE::AnimNext
 			bool bWasRelevant = false;
 
 			// Initializes a request to begin playing
-			void Initialize(FPlayAnimRequestPtr InRequest, const FPlayAnimBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload);
+			void Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload);
 		};
 
 		using FSharedData = FAnimNextPlayAnimSlotTraitSharedData;
@@ -146,8 +136,8 @@ namespace UE::AnimNext
 		static int32 FindFreeRequestIndexOrAdd(FInstanceData& InstanceData);
 
 		// Event handling impl
-		ETraitStackPropagation OnPlayEvent(const FExecutionContext& Context, FTraitBinding& Binding, FPlayAnim_PlayEvent& Event) const;
-		ETraitStackPropagation OnStopEvent(const FExecutionContext& Context, FTraitBinding& Binding, FPlayAnim_StopEvent& Event) const;
+		ETraitStackPropagation OnInjectEvent(const FExecutionContext& Context, FTraitBinding& Binding, FInjection_InjectEvent& Event) const;
+		ETraitStackPropagation OnUninjectEvent(const FExecutionContext& Context, FTraitBinding& Binding, FInjection_UninjectEvent& Event) const;
 
 		// IUpdate impl
 		virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;

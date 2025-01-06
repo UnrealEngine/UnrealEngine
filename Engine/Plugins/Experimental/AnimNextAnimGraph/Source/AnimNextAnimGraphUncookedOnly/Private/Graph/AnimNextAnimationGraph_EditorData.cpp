@@ -27,6 +27,8 @@
 #include "UObject/LinkerLoad.h"
 #include "Traits/CallFunction.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
+#include "Graph/RigUnit_AnimNextGraphEvaluator.h"
+#include "Graph/RigUnit_AnimNextGraphRoot.h"
 
 namespace UE::AnimNext::UncookedOnly::Private
 {

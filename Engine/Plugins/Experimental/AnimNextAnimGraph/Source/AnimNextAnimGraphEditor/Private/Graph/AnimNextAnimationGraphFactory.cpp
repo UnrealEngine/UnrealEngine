@@ -5,6 +5,7 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
+#include "Graph/RigUnit_AnimNextGraphRoot.h"
 
 UAnimNextAnimationGraphFactory::UAnimNextAnimationGraphFactory()
 {

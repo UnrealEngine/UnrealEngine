@@ -5,33 +5,10 @@
 #include "CoreTypes.h"
 #include "Containers/PagedArray.h"
 #include "Misc/TVariant.h"
+#include "AnimNextPoolHandle.h"
 
 namespace UE::AnimNext
 {
-
-template<typename ElementType>
-class TPool;
-
-template<typename ElementType>
-struct TPoolHandle
-{
-private:
-	uint32 Index = MAX_uint32;
-	uint32 SerialNumber = 0;
-
-	friend TPool<ElementType>;
-public:
-	void Reset()
-	{
-		Index = MAX_uint32;
-		SerialNumber = 0;
-	}
-
-	bool IsValid() const
-	{
-		return Index != MAX_uint32 && SerialNumber != 0;
-	}
-};
 
 template<typename ElementType>
 class TPool
@@ -117,8 +94,17 @@ public:
 		check(IsValidHandle(InHandle));
 		return Entries[InHandle.Index].ValueOrNextFreeIndex.template Get<ElementType>();
 	}
-	
-	ElementType* TryGet(TPoolHandle<ElementType> InHandle) const
+
+	ElementType* TryGet(TPoolHandle<ElementType> InHandle)
+	{
+		if(IsValidHandle(InHandle))
+		{
+			return &Entries[InHandle.Index].ValueOrNextFreeIndex.template Get<ElementType>();
+		}
+		return nullptr;
+	}
+
+	const ElementType* TryGet(TPoolHandle<ElementType> InHandle) const
 	{
 		if(IsValidHandle(InHandle))
 		{

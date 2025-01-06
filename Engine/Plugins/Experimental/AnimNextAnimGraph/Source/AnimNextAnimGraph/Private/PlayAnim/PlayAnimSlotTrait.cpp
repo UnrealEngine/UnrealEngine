@@ -31,14 +31,14 @@ namespace UE::AnimNext
 		GeneratorMacro(IUpdateTraversal) \
 
 	#define TRAIT_EVENT_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(FPlayAnimSlotTrait::OnPlayEvent) \
-		GeneratorMacro(FPlayAnimSlotTrait::OnStopEvent) \
+		GeneratorMacro(FPlayAnimSlotTrait::OnInjectEvent) \
+		GeneratorMacro(FPlayAnimSlotTrait::OnUninjectEvent) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FPlayAnimSlotTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 	#undef TRAIT_EVENT_ENUMERATOR
 
-	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FPlayAnimRequestPtr InRequest, const FPlayAnimBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload)
+	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload)
 	{
 		Request = InRequest;
 		BlendSettings = InBlendSettings;
@@ -81,13 +81,13 @@ namespace UE::AnimNext
 		return InstanceData.SlotRequests.AddDefaulted();
 	}
 
-	ETraitStackPropagation FPlayAnimSlotTrait::OnPlayEvent(const FExecutionContext& Context, FTraitBinding& Binding, FPlayAnim_PlayEvent& Event) const
+	ETraitStackPropagation FPlayAnimSlotTrait::OnInjectEvent(const FExecutionContext& Context, FTraitBinding& Binding, FInjection_InjectEvent& Event) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FName SlotName = SharedData->GetSlotName(Binding);
 
-		const FAnimNextPlayAnimRequestArgs& RequestArgs = Event.Request->GetArgs();
-		if (SlotName == RequestArgs.SlotName)
+		const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
+		if (SlotName == RequestArgs.Name)
 		{
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -103,13 +103,13 @@ namespace UE::AnimNext
 		return ETraitStackPropagation::Continue;
 	}
 
-	ETraitStackPropagation FPlayAnimSlotTrait::OnStopEvent(const FExecutionContext& Context, FTraitBinding& Binding, FPlayAnim_StopEvent& Event) const
+	ETraitStackPropagation FPlayAnimSlotTrait::OnUninjectEvent(const FExecutionContext& Context, FTraitBinding& Binding, FInjection_UninjectEvent& Event) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FName SlotName = SharedData->GetSlotName(Binding);
 
-		const FAnimNextPlayAnimRequestArgs& RequestArgs = Event.Request->GetArgs();
-		if (SlotName == RequestArgs.SlotName)
+		const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
+		if (SlotName == RequestArgs.Name)
 		{
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -157,19 +157,19 @@ namespace UE::AnimNext
 		bool bJustTransitioned = false;
 		if (InstanceData->PendingRequest.IsValid() || !bHasActiveSubGraph)
 		{
-			const FPlayAnimRequestPtr Request = InstanceData->PendingRequest.Request;
+			const FInjectionRequestPtr Request = InstanceData->PendingRequest.Request;
 
 			// Clear it out now in case we early out below
 			InstanceData->PendingRequest.Reset();
 
-			FPlayAnimBlendSettings BlendSettings;
+			FInjectionBlendSettings BlendSettings;
 			const UAnimNextAnimationGraph* AnimationGraph = nullptr;
 			FAnimNextDataInterfacePayload Payload;
 
 			if (Request)
 			{
 				// This is a new pending request, lookup the sub-graph to use with any factory trait we have and the desired animation object
-				FAnimNextPlayAnimRequestArgs& RequestArgs = Request->GetMutableArgs();
+				FAnimNextInjectionRequestArgs& RequestArgs = Request->GetMutableArgs();
 				if (RequestArgs.Object)
 				{
 					AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object);
@@ -205,9 +205,9 @@ namespace UE::AnimNext
 				const FPlayAnimSlotRequest& OldSlotRequest = InstanceData->SlotRequests[InstanceData->CurrentlyActiveRequestIndex];
 				if (OldSlotRequest.State == EPlayAnimRequestState::Active)
 				{
-					auto StatusUpdateEvent = MakeTraitEvent<FPlayAnim_StatusUpdateEvent>();
+					auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
 					StatusUpdateEvent->Request = OldSlotRequest.Request;
-					StatusUpdateEvent->Status = EPlayAnimStatus::Playing | EPlayAnimStatus::Interrupted;
+					StatusUpdateEvent->Status = EInjectionStatus::Playing | EInjectionStatus::Interrupted;
 
 					Context.RaiseOutputTraitEvent(StatusUpdateEvent);
 				}
@@ -264,7 +264,7 @@ namespace UE::AnimNext
 			}
 
 			{
-				auto TimelineUpdateEvent = MakeTraitEvent<FPlayAnim_TimelineUpdateEvent>();
+				auto TimelineUpdateEvent = MakeTraitEvent<FInjection_TimelineUpdateEvent>();
 				TimelineUpdateEvent->Request = SlotRequest.Request;
 
 				// We don't have too many options here:
@@ -286,16 +286,16 @@ namespace UE::AnimNext
 
 			if (ActiveSlotRequest.State == EPlayAnimRequestState::Active)
 			{
-				const FAnimNextPlayAnimRequestArgs& RequestArgs = ActiveSlotRequest.Request->GetArgs();
+				const FAnimNextInjectionRequestArgs& RequestArgs = ActiveSlotRequest.Request->GetArgs();
 
 				const float BlendOutTime = RequestArgs.BlendOutSettings.Blend.BlendTime;
 				if (CurrentRequestTimeLeft <= BlendOutTime)
 				{
 					// We are ready to start blending out
 					{
-						auto StatusUpdateEvent = MakeTraitEvent<FPlayAnim_StatusUpdateEvent>();
+						auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
 						StatusUpdateEvent->Request = ActiveSlotRequest.Request;
-						StatusUpdateEvent->Status = EPlayAnimStatus::BlendingOut;
+						StatusUpdateEvent->Status = EInjectionStatus::BlendingOut;
 
 						Context.RaiseOutputTraitEvent(StatusUpdateEvent);
 					}
@@ -304,7 +304,7 @@ namespace UE::AnimNext
 					const int32 FreeRequestIndex = FindFreeRequestIndexOrAdd(*InstanceData);
 
 					FPlayAnimSlotRequest& FreeSlotRequest = InstanceData->SlotRequests[FreeRequestIndex];
-					FreeSlotRequest.Initialize(FPlayAnimRequestPtr(), RequestArgs.BlendOutSettings, nullptr, FAnimNextDataInterfacePayload());
+					FreeSlotRequest.Initialize(FInjectionRequestPtr(), RequestArgs.BlendOutSettings, nullptr, FAnimNextDataInterfacePayload());
 
 					const int32 OldChildIndex = InstanceData->CurrentlyActiveRequestIndex;
 					const int32 NewChildIndex = FreeRequestIndex;
@@ -399,9 +399,9 @@ namespace UE::AnimNext
 
 				{
 					// Queue our status update
-					auto StatusUpdateEvent = MakeTraitEvent<FPlayAnim_StatusUpdateEvent>();
+					auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
 					StatusUpdateEvent->Request = SlotRequest.Request;
-					StatusUpdateEvent->Status = EPlayAnimStatus::Playing;
+					StatusUpdateEvent->Status = EInjectionStatus::Playing;
 
 					Context.RaiseOutputTraitEvent(StatusUpdateEvent);
 				}
@@ -430,9 +430,9 @@ namespace UE::AnimNext
 
 				{
 					// Queue our status update
-					auto StatusUpdateEvent = MakeTraitEvent<FPlayAnim_StatusUpdateEvent>();
+					auto StatusUpdateEvent = MakeTraitEvent<FInjection_StatusUpdateEvent>();
 					StatusUpdateEvent->Request = SlotRequest.Request;
-					StatusUpdateEvent->Status = EPlayAnimStatus::Completed;
+					StatusUpdateEvent->Status = EInjectionStatus::Completed;
 
 					Context.RaiseOutputTraitEvent(StatusUpdateEvent);
 				}
@@ -496,7 +496,7 @@ namespace UE::AnimNext
 		if (InstanceData->SlotRequests.IsValidIndex(ChildIndex))
 		{
 			const FPlayAnimSlotRequest& SlotRequest = InstanceData->SlotRequests[ChildIndex];
-			if (SlotRequest.BlendSettings.BlendMode == EAnimNextPlayAnimBlendMode::Inertialization)
+			if (SlotRequest.BlendSettings.BlendMode == EAnimNextInjectionBlendMode::Inertialization)
 			{
 				return SlotRequest.BlendSettings.Blend.BlendTime;
 			}
