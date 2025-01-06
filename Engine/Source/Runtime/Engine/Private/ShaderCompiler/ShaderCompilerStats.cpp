@@ -139,57 +139,6 @@ void FShaderCompilerStats::WriteStats(FOutputDevice* Ar)
 			}
 		}
 	}
-	{
-
-		FString FileName = FString::Printf(TEXT("%s/MaterialStatsDebug/StatsDebug-%s.csv"), *FPaths::ProjectSavedDir(), *FDateTime::Now().ToString());
-		auto DebugWriter = IFileManager::Get().CreateFileWriter(*FileName);
-		FDiagnosticTableWriterCSV StatWriter(DebugWriter);
-		const TSparseArray<ShaderCompilerStats>& PlatformStats = GetShaderCompilerStats();
-		StatWriter.AddColumn(TEXT("Name"));
-		StatWriter.AddColumn(TEXT("Platform"));
-		StatWriter.AddColumn(TEXT("Compiles"));
-		StatWriter.AddColumn(TEXT("CompilesDouble"));
-		StatWriter.AddColumn(TEXT("Uses"));
-		StatWriter.AddColumn(TEXT("UsesDouble"));
-		StatWriter.AddColumn(TEXT("PermutationString"));
-		StatWriter.CycleRow();
-
-
-		for (int32 Platform = 0; Platform < PlatformStats.GetMaxIndex(); ++Platform)
-		{
-			if (PlatformStats.IsValidIndex(Platform))
-			{
-				const ShaderCompilerStats& Stats = PlatformStats[Platform];
-				for (const auto& Pair : Stats)
-				{
-					const FString& Path = Pair.Key;
-					const FShaderStats& SingleStats = Pair.Value;
-					for (const FShaderCompilerSinglePermutationStat& Stat : SingleStats.PermutationCompilations)
-					{
-						StatWriter.AddColumn(*Path);
-						StatWriter.AddColumn(TEXT("%u"), Platform);
-						StatWriter.AddColumn(TEXT("%u"), Stat.Compiled);
-						StatWriter.AddColumn(TEXT("%u"), Stat.CompiledDouble);
-						StatWriter.AddColumn(TEXT("%u"), Stat.Cooked);
-						StatWriter.AddColumn(TEXT("%u"), Stat.CookedDouble);
-						StatWriter.AddColumn(TEXT("%s"), *Stat.PermutationString);
-						StatWriter.CycleRow();
-					}
-				}
-
-			}
-		}
-
-		FString FullFileName = FPaths::ConvertRelativePathToFull(FileName);
-		if (Ar)
-		{
-			Ar->Logf(DebugText, *FullFileName);
-		}
-		else
-		{
-			UE_LOG(LogShaderCompilers, Log, DebugText, *FullFileName);
-		}
-	}
 #endif // ALLOW_DEBUG_FILES
 }
 
@@ -800,7 +749,7 @@ void FShaderCompilerStats::WriteToCompactBinary(FCbWriter& Writer)
 				Writer << "CompiledDouble" << Stat.CompiledDouble;
 				Writer << "Cooked" << Stat.Cooked;
 				Writer << "CookedDouble" << Stat.CookedDouble;
-				Writer << "PermutationString" << Stat.PermutationString;
+				Writer << "PermutationHash" << Stat.PermutationHash;
 				Writer.EndObject();
 			}
 			Writer.EndArray();
@@ -887,7 +836,7 @@ void FShaderCompilerStats::ReadFromCompactBinary(FCbObjectView& Reader)
 				FCbObjectView PermutationObject = CompilationField.AsObjectView();
 				uint32 Index = ShaderStats.PermutationCompilations.Emplace
 				(
-					FString(PermutationObject["PermutationString"].AsString()),
+					PermutationObject["PermutationHash"].AsUInt64(),
 					PermutationObject["Compiled"].AsUInt32(),
 					PermutationObject["Cooked"].AsUInt32()
 				);
@@ -1141,9 +1090,10 @@ void FShaderCompilerStats::RegisterCookedShaders(uint32 NumCooked, float Compile
 	FShaderStats& Stats = CompileStats[Platform].FindOrAdd(MaterialPath);
 	Stats.CompileTime += CompileTime;
 	bool bFound = false;
+	uint64 PermutationHash = FShaderCompilerSinglePermutationStat::GetPermutationHash(PermutationString);
 	for (FShaderCompilerSinglePermutationStat& Stat : Stats.PermutationCompilations)
 	{
-		if (PermutationString == Stat.PermutationString)
+		if (PermutationHash == Stat.PermutationHash)
 		{
 			bFound = true;
 			if (Stat.Cooked != 0)
@@ -1164,7 +1114,7 @@ void FShaderCompilerStats::RegisterCookedShaders(uint32 NumCooked, float Compile
 	}
 	if (!bFound)
 	{
-		Stats.PermutationCompilations.Emplace(PermutationString, 0, NumCooked);
+		Stats.PermutationCompilations.Emplace(PermutationHash, 0, NumCooked);
 	}
 }
 
@@ -1179,9 +1129,10 @@ void FShaderCompilerStats::RegisterCompiledShaders(uint32 NumCompiled, EShaderPl
 	FShaderStats& Stats = CompileStats[Platform].FindOrAdd(MaterialPath);
 
 	bool bFound = false;
+	uint64 PermutationHash = FShaderCompilerSinglePermutationStat::GetPermutationHash(PermutationString);
 	for (FShaderCompilerSinglePermutationStat& Stat : Stats.PermutationCompilations)
 	{
-		if (PermutationString == Stat.PermutationString)
+		if (PermutationHash == Stat.PermutationHash)
 		{
 			bFound = true;
 			if (Stat.Compiled != 0)
@@ -1204,7 +1155,7 @@ void FShaderCompilerStats::RegisterCompiledShaders(uint32 NumCompiled, EShaderPl
 
 	if (!bFound)
 	{
-		Stats.PermutationCompilations.Emplace(PermutationString, NumCompiled, 0);
+		Stats.PermutationCompilations.Emplace(PermutationHash, NumCompiled, 0);
 	}
 }
 

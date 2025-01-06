@@ -26,6 +26,7 @@
 #include "Containers/List.h"
 #include "Containers/Deque.h"
 #include "Hash/Blake3.h"
+#include "Hash/CityHash.h"
 #include "SceneTypes.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -652,15 +653,26 @@ struct FShaderCompilerSinglePermutationStat
 	GENERATED_BODY()
 
 	FShaderCompilerSinglePermutationStat()
-		: PermutationString()
+		: PermutationHash(0)
 		, Compiled(0)
 		, Cooked(0)
 		, CompiledDouble(0)
 		, CookedDouble(0)
 	{}
 
+	UE_DEPRECATED(5.6, "Use constructor accepting a u64 permutationstring hash instead of a string")
 	FShaderCompilerSinglePermutationStat(FString PermutationString, uint32 Compiled, uint32 Cooked)
-		: PermutationString(PermutationString)
+		: Compiled(Compiled)
+		, Cooked(Cooked)
+		, CompiledDouble(0)
+		, CookedDouble(0)
+
+	{
+		PermutationHash = GetPermutationHash(PermutationString);
+	}
+
+	FShaderCompilerSinglePermutationStat(uint64 PermutationHash, uint32 Compiled, uint32 Cooked)
+		: PermutationHash(PermutationHash)
 		, Compiled(Compiled)
 		, Cooked(Cooked)
 		, CompiledDouble(0)
@@ -668,8 +680,26 @@ struct FShaderCompilerSinglePermutationStat
 
 	{}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Explicitly-defaulted ctors & assignment operators are needed temporarily due to deprecation
+	// of PermutationString field. Can be removed once the deprecation window for said field ends.
+	FShaderCompilerSinglePermutationStat(FShaderCompilerSinglePermutationStat&&) = default;
+	FShaderCompilerSinglePermutationStat(const FShaderCompilerSinglePermutationStat&) = default;
+	FShaderCompilerSinglePermutationStat& operator=(FShaderCompilerSinglePermutationStat&&) = default;
+	FShaderCompilerSinglePermutationStat& operator=(const FShaderCompilerSinglePermutationStat&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	static uint64 GetPermutationHash(const FString& PermutationString)
+	{
+		return CityHash64(reinterpret_cast<const char*>(*PermutationString), PermutationString.Len() * sizeof(TCHAR));
+	}
+
 	UPROPERTY()
-	FString PermutationString;
+	uint64 PermutationHash;
+
+	UE_DEPRECATED(5.6, "PermutationString is no longer stored due to memory overhead; use PermutationHash to uniquely identify permutation stats")
+	UPROPERTY()
+	uint32 PermutationString;
 
 	UPROPERTY()
 	uint32 Compiled;
