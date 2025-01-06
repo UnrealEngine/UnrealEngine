@@ -6,6 +6,8 @@
 
 namespace UE::Chaos::ClothAsset
 {
+	struct FClothAssetComponentBroker;
+
 	class FChaosClothAssetEditorModule final : public FBaseCharacterFXEditorModule
 	{
 	public:
@@ -20,5 +22,6 @@ namespace UE::Chaos::ClothAsset
 
 		void RegisterMenus();
 		
+		TSharedPtr<FClothAssetComponentBroker> ClothAssetComponentBroker;
 	};
 } // namespace UE::Chaos::ClothAsset
