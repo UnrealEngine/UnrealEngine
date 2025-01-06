@@ -227,6 +227,8 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task AppendAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
 		{
+			_hasher.Update(data.Span);
+
 			for (; ; )
 			{
 				int appendLength = AppendToLeafNode(_writer.WrittenMemory.Span, data.Span, ref _leafHash, _leafChunkOptions);
@@ -243,7 +245,6 @@ namespace EpicGames.Horde.Storage.Nodes
 
 				await FlushLeafNodeAsync(cancellationToken);
 			}
-			_hasher.Update(data.Span);
 		}
 
 		/// <summary>
@@ -330,8 +331,9 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <returns>Handle to the root node</returns>
 		public async Task<LeafChunkedData> CompleteAsync(CancellationToken cancellationToken)
 		{
+			IoHash hash = IoHash.FromBlake3(_hasher);
 			await FlushLeafNodeAsync(cancellationToken);
-			LeafChunkedData leafChunkedData = new LeafChunkedData(IoHash.FromBlake3(_hasher), new List<ChunkedDataNodeRef>(_leafHandles));
+			LeafChunkedData leafChunkedData = new LeafChunkedData(hash, new List<ChunkedDataNodeRef>(_leafHandles));
 
 			_leafHandles.Clear();
 			_hasher.Reset();
@@ -454,7 +456,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// </summary>
 		/// <param name="data">Data to append</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public async Task AppendAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+		public async Task AppendAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
 		{
 			await _leafWriter.AppendAsync(data, cancellationToken);
 		}

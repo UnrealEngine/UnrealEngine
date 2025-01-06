@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -204,6 +205,26 @@ namespace EpicGames.Horde.Tests.Storage
 			{
 				tempDir.Delete(true);
 			}
+		}
+
+		[TestMethod]
+		public async Task HashAsync()
+		{
+			ChunkingOptions chunkingOptions = new ChunkingOptions();
+			chunkingOptions.LeafOptions = new LeafChunkedDataNodeOptions(64, 128, 92);
+
+			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			byte[] data = RandomNumberGenerator.GetBytes(4096);
+
+			ChunkedData chunkedData;
+			using (ChunkedDataWriter writer = new ChunkedDataWriter(blobWriter, chunkingOptions))
+			{
+				await writer.AppendAsync(data, default);
+				chunkedData = await writer.FlushAsync();
+			}
+
+			IoHash hash = IoHash.Compute(data);
+			Assert.AreEqual(hash, chunkedData.StreamHash);
 		}
 
 		[TestMethod]
