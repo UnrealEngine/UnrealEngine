@@ -203,6 +203,16 @@ FString AMultiServerBeaconClient::GetRemotePeerId() const
 	return RemotePeerId;
 }
 
+FString AMultiServerBeaconClient::GetLocalPeerId() const
+{
+	if (ensure(OwningNode))
+	{
+		return OwningNode->GetLocalPeerId();
+	}
+
+	return TEXT("OwningNode was nullptr");
+}
+
 bool AMultiServerBeaconClient::IsAuthorityBeacon() const
 {
 	return !GetNetDriver() || GetNetDriver()->ServerConnection == nullptr;
