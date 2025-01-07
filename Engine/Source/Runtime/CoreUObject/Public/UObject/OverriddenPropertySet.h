@@ -78,6 +78,13 @@ public:
 	}
 
 	/**
+	 * Call during the serialization of an object to get its overriden properties
+	 * Note: Expects the current serialized object to use overridable serialization
+	 * Note this is not re-entrant and it stores information in a thread local storage
+	 * @return the overridden properties of the current object being serialized */
+	COREUOBJECT_API static FOverriddenPropertySet* GetOverriddenPropertiesSlow();
+
+	/**
 	 * Retrieve from the Archive and the current property the overridden property operation to know if it has to be serialized or not
 	 * @param Ar currently being used to serialize the current object (will be used to retrieve the current property serialized path)
 	 * @param Property the property about to be serialized, can be null
@@ -411,6 +418,10 @@ public:
 		return bWasAdded;
 	}
 
+	TObjectPtr<UObject> GetOwner() const
+	{
+		return Owner;
+	}
 protected:
 
 	FOverriddenPropertyNode& FindOrAddNode(FOverriddenPropertyNode& ParentPropertyNode, FOverriddenPropertyNodeID NodeID);

@@ -114,6 +114,11 @@ bool FOverridableSerializationLogic::HasCapabilities(ECapabilities InCapabilitie
 	return (Capabilities & InCapabilities) == InCapabilities;
 }
 
+FOverriddenPropertySet* FOverridableSerializationLogic::GetOverriddenPropertiesSlow()
+{
+	return OverriddenProperties;
+}
+
 EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperation(const FArchive& Ar, FProperty* Property /*= nullptr*/, uint8* DataPtr /*= nullptr*/, uint8* DefaultValue /*= nullptr*/)
 {
 	const FArchiveSerializedPropertyChain* CurrentPropertyChain = Ar.GetSerializedPropertyChain();
