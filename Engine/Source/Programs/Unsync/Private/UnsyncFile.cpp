@@ -1652,13 +1652,13 @@ TestFileAttrib()
 	const FFileAttributes FileAttribNonReadOnly = GetFileAttrib(TestFilename);
 	UNSYNC_ASSERT(!FileAttribNonReadOnly.bReadOnly);
 
+#if UNSYNC_PLATFORM_UNIX
 	const bool bIsExecutable = SetFileExecutable(TestFilename, true);
 	UNSYNC_ASSERT(bIsExecutable);
 
 	const FFileAttributes FileAttribExecutable = GetFileAttrib(TestFilename);
 	UNSYNC_ASSERT(FileAttribExecutable.bIsExecutable);
 
-#if UNSYNC_PLATFORM_UNIX
 	const bool bIsNotExecutable = SetFileExecutable(TestFilename, false);
 	UNSYNC_ASSERT(bIsNotExecutable);
 
@@ -1666,7 +1666,6 @@ TestFileAttrib()
 	// means nothing there, so bIsExecutable will never be set to true.
 	const FFileAttributes FileAttribNotExecutable = GetFileAttrib(TestFilename);
 	UNSYNC_ASSERT(!FileAttribNotExecutable.bIsExecutable);
-
 #endif // UNSYNC_PLATFORM_UNIX
 
 	std::error_code ErrorCode;
