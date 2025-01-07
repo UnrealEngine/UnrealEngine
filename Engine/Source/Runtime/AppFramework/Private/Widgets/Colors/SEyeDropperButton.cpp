@@ -28,7 +28,7 @@ void SEyeDropperButton::Construct(const FArguments& InArgs)
 			+ SOverlay::Slot()
 			[
 				SNew(SImage)
-				.Image(FCoreStyle::Get().GetBrush("ColorPicker.EyeDropper"))
+				.Image(FCoreStyle::Get().GetBrush("ColorPicker.EyeDropperLarge"))
 				.ToolTipText(LOCTEXT("EyeDropperButton_ToolTip", "Activates the eye-dropper for selecting a colored pixel from any window."))
 				.ColorAndOpacity(this, &SEyeDropperButton::GetDropperImageColor)
 			]
