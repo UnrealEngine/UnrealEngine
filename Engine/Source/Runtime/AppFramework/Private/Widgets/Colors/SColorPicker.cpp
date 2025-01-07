@@ -6,6 +6,7 @@
 #include "Layout/WidgetPath.h"
 #include "SlateOptMacros.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -370,21 +371,30 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 								MakeColorSpinBox(EColorPickerChannels::Value)
 							]
 
-						// Hexadecimal Linear TextBox
+						// Hexadecimal Dropdown and TextBox
 						+ SVerticalBox::Slot()
 							.MinHeight(20)
 							.MaxHeight(20)
 							.Padding(0.0f, 8.0f, 0.0f, 0.0f)
 							[
 								SNew(SHorizontalBox)
-									.ToolTipText(LOCTEXT("HexLinearSliderToolTip", "Hexadecimal Linear Value"))
 
 								+ SHorizontalBox::Slot()
 									.HAlign(HAlign_Left)
 									.VAlign(VAlign_Center)
 									[
-										SNew(STextBlock)
-											.Text(LOCTEXT("HexLinearInputLabel", "Hex Linear"))
+										SNew(SComboButton)
+											.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ColorPicker.HexMode"))
+											.MenuContent()
+											[
+												MakeHexModeMenu()
+											]
+											.ButtonContent()
+											[
+												SNew(STextBlock)
+													.Font(SmallFont)
+													.Text(this, &SColorPicker::HandleHexModeButtonText)
+											]
 									]
 
 								+ SHorizontalBox::Slot()
@@ -392,41 +402,11 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 									.HAlign(HAlign_Right)
 									[
 										SNew(SEditableTextBox)
-											.MinDesiredWidth(114.0f)
-											.Text(this, &SColorPicker::HandleHexLinearBoxText)
+											.MinDesiredWidth(109.0f)
+											.Text(this, &SColorPicker::HandleHexBoxText)
 											.Font(SmallFont)
 											.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
-											.OnTextCommitted(this, &SColorPicker::HandleHexLinearInputTextCommitted)
-									]
-							]
-
-						// Hexadecimal sRGB TextBox
-						+ SVerticalBox::Slot()
-							.MinHeight(20)
-							.MaxHeight(20)
-							.Padding(0.0f, 8.0f, 0.0f, 0.0f)
-							[
-								SNew(SHorizontalBox)
-									.ToolTipText(LOCTEXT("HexSRGBSliderToolTip", "Hexadecimal sRGB Value"))
-
-								+ SHorizontalBox::Slot()
-									.HAlign(HAlign_Left)
-									.VAlign(VAlign_Center)
-									[
-										SNew(STextBlock)
-											.Text(LOCTEXT("HexSRGBInputLabel", "Hex sRGB"))
-									]
-
-								+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.HAlign(HAlign_Right)
-									[
-										SNew(SEditableTextBox)
-											.MinDesiredWidth(114.0f)
-											.Text(this, &SColorPicker::HandleHexSRGBBoxText)
-											.Font(SmallFont)
-											.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
-											.OnTextCommitted(this, &SColorPicker::HandleHexSRGBInputTextCommitted)
+											.OnTextCommitted(this, &SColorPicker::HandleHexInputTextCommitted)
 									]
 							]
 					]
@@ -1135,43 +1115,87 @@ void SColorPicker::HandleEyeDropperButtonComplete(bool bCancelled)
 }
 
 
-FText SColorPicker::HandleHexLinearBoxText() const
+FText SColorPicker::HandleHexBoxText() const
 {
-	return FText::FromString(CurrentColorRGB.ToFColor(false).ToHex());
+	const bool bSRGB = (HexMode == EColorPickerHexMode::SRGB);
+	return FText::FromString(CurrentColorRGB.ToFColor(bSRGB).ToHex());
 }
 
 
-FText SColorPicker::HandleHexSRGBBoxText() const
-{
-	return FText::FromString(CurrentColorRGB.ToFColor(true).ToHex());
-}
-
-
-void SColorPicker::HandleHexLinearInputTextCommitted(const FText& Text, ETextCommit::Type CommitType)
+void SColorPicker::HandleHexInputTextCommitted(const FText& Text, ETextCommit::Type CommitType)
 {
 	if (!Text.IsEmpty() && ((CommitType == ETextCommit::OnEnter) || (CommitType == ETextCommit::OnUserMovedFocus)))
 	{
 		FColor Color = FColor::FromHex(Text.ToString());
-		SetNewTargetColorRGB(FLinearColor(Color.R / 255.0f, Color.G / 255.0f, Color.B / 255.0f, Color.A / 255.0f), false);
-	}	
-}
+		float Red = Color.R / 255.0f;
+		float Green = Color.G / 255.0f;
+		float Blue = Color.B / 255.0f;
+		float Alpha = Color.A / 255.0f;
 
-void SColorPicker::HandleHexSRGBInputTextCommitted(const FText& Text, ETextCommit::Type CommitType)
-{
-	if (!Text.IsEmpty() && ((CommitType == ETextCommit::OnEnter) || (CommitType == ETextCommit::OnUserMovedFocus)))
-	{
-		FColor Color = FColor::FromHex(Text.ToString());
-		float red = Color.R / 255.0f;
-		float green = Color.G / 255.0f;
-		float blue = Color.B / 255.0f;
-		float alpha = Color.A / 255.0f;
+		if (HexMode == EColorPickerHexMode::SRGB)
+		{
+			Red = Red <= 0.04045f ? Red / 12.92f : FMath::Pow((Red + 0.055f) / 1.055f, 2.4f);
+			Green = Green <= 0.04045f ? Green / 12.92f : FMath::Pow((Green + 0.055f) / 1.055f, 2.4f);
+			Blue = Blue <= 0.04045f ? Blue / 12.92f : FMath::Pow((Blue + 0.055f) / 1.055f, 2.4f);
+		}
 
-		red = red <= 0.04045f ? red / 12.92f : FMath::Pow((red + 0.055f) / 1.055f, 2.4f);
-		green = green <= 0.04045f ? green / 12.92f : FMath::Pow((green + 0.055f) / 1.055f, 2.4f);
-		blue = blue <= 0.04045f ? blue / 12.92f : FMath::Pow((blue + 0.055f) / 1.055f, 2.4f);
-		
-		SetNewTargetColorRGB(FLinearColor(red, green, blue, alpha), false);
+		SetNewTargetColorRGB(FLinearColor(Red, Green, Blue, Alpha), false);
 	}
+}
+
+
+TSharedRef<SWidget> SColorPicker::MakeHexModeMenu()
+{
+	FMenuBuilder MenuBuilder(true, nullptr);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("HexMenuText_SRGB", "Hex sRGB"),
+		LOCTEXT("HexMenuToolTip_SRGB", "Represents the color being created using sRGB encoding.\n"
+			"This format matches the hex color values typically used in web development and image editing software."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this]() { HexMode = EColorPickerHexMode::SRGB; }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return HexMode == EColorPickerHexMode::SRGB; })
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("HexMenuText_Linear", "Hex Linear"),
+		LOCTEXT("HexMenuToolTip_Linear", "Represents the color being created using linear color values.\n"
+			"Note that linear hex values have less precision for darker colors."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this]() { HexMode = EColorPickerHexMode::Linear; }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return HexMode == EColorPickerHexMode::Linear; })
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+
+	return MenuBuilder.MakeWidget();
+}
+
+FText SColorPicker::HandleHexModeButtonText() const
+{
+	if (HexMode == EColorPickerHexMode::SRGB)
+	{
+		return LOCTEXT("HexMenuText_SRGB", "Hex sRGB");
+	}
+	else if (HexMode == EColorPickerHexMode::Linear)
+	{
+		return LOCTEXT("HexMenuText_Linear", "Hex Linear");
+	}
+
+	return FText::GetEmpty();
+}
+
+void SColorPicker::OnHexModeSelected(EColorPickerHexMode InHexMode)
+{
+	HexMode = InHexMode;
 }
 
 

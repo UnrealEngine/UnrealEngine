@@ -1983,6 +1983,17 @@ void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)
 			.SetNormalThumbImage(IMAGE_BRUSH("Common/ColorPicker_SliderHandle", FVector2f(8.0f, 32.0f)))
 			.SetHoveredThumbImage(IMAGE_BRUSH("Common/ColorPicker_SliderHandle", FVector2f(8.0f, 32.0f)))
 		);
+
+		FButtonStyle ComboModeButtonStyle = FButtonStyle()
+			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Panel, InputFocusRadius, FStyleColors::Panel, InputFocusThickness))
+			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Panel, InputFocusRadius, FStyleColors::Panel, InputFocusThickness))
+			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Panel, InputFocusRadius, FStyleColors::Panel, InputFocusThickness));
+
+		FComboButtonStyle HexModeComboButton = Style->GetWidgetStyle<FComboButtonStyle>("ComboButton");
+		HexModeComboButton.SetContentPadding(FMargin(0.0f));
+		HexModeComboButton.SetButtonStyle(ComboModeButtonStyle);
+
+		Style->Set("ColorPicker.HexMode", HexModeComboButton);
 	}
 
 	// SColorSlider defaults...

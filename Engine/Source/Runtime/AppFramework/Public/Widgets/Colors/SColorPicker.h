@@ -50,6 +50,16 @@ enum class EColorPickerModes
 
 
 /**
+ * Enumerates hexadecimal text modes.
+ */
+enum class EColorPickerHexMode
+{
+	SRGB,
+	Linear
+};
+
+
+/**
  * Struct for holding individual pointers to float values.
  */
 struct FColorChannels
@@ -323,16 +333,10 @@ private:
 	APPFRAMEWORK_API void HandleEyeDropperButtonComplete(bool bCancelled);
 
 	// Callback for getting the text in the hex linear box.
-	APPFRAMEWORK_API FText HandleHexLinearBoxText() const;
-
-	// Callback for getting the text in the hex sRGB box.
-	APPFRAMEWORK_API FText HandleHexSRGBBoxText() const;
+	APPFRAMEWORK_API FText HandleHexBoxText() const;
 
 	// Callback for committed text in the hex input box (sRGB gamma).
-	APPFRAMEWORK_API void HandleHexSRGBInputTextCommitted(const FText& Text, ETextCommit::Type CommitType);
-
-	// Callback for committed text in the hex input box (linear gamma).
-	APPFRAMEWORK_API void HandleHexLinearInputTextCommitted(const FText& Text, ETextCommit::Type CommitType);
+	APPFRAMEWORK_API void HandleHexInputTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 
 	// Callback for changing the HSV value of the current color.
 	APPFRAMEWORK_API void HandleHSVColorChanged(FLinearColor NewValue);
@@ -388,6 +392,15 @@ private:
 	// Callback for selecting a color in the color theme bar.
 	APPFRAMEWORK_API void HandleThemeBarColorSelected(FLinearColor NewValue);
 
+	// Build the menu widget for selecting the hexadecimal text mode
+	APPFRAMEWORK_API TSharedRef<SWidget> MakeHexModeMenu();
+
+	// Get the text to display on the hexadecimal text mode button
+	APPFRAMEWORK_API FText HandleHexModeButtonText() const;
+
+	// Callback for when the hexadecimal text mode changes
+	APPFRAMEWORK_API void OnHexModeSelected(EColorPickerHexMode InHexMode);
+
 private:
 	
 	/** The color that is being targeted as a TAttribute */
@@ -410,6 +423,9 @@ private:
 
 	/** Holds the color picker's mode. */
 	EColorPickerModes CurrentMode;
+
+	/** Holds the color picker's hex mode. */
+	EColorPickerHexMode HexMode;
 
 	/** Time, used for color animation */
 	float CurrentTime;
