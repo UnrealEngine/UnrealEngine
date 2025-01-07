@@ -29,16 +29,6 @@ FAutoConsoleVariableRef CVarRDGValidation(
 	TEXT(" 1: enabled (default);\n"),
 	ECVF_RenderThreadSafe);
 
-int32 GRDGDebug = 0;
-FAutoConsoleVariableRef CVarRDGDebug(
-	TEXT("r.RDG.Debug"),
-	GRDGDebug,
-	TEXT("Allow to output warnings for inefficiencies found during wiring and execution of the passes.\n")
-	TEXT(" 0: disabled;\n")
-	TEXT(" 1: emit warning once (default);\n")
-	TEXT(" 2: emit warning everytime issue is detected."),
-	ECVF_RenderThreadSafe);
-
 int32 GRDGDebugFlushGPU = 0;
 FAutoConsoleVariableRef CVarRDGDebugFlushGPU(
 	TEXT("r.RDG.Debug.FlushGPU"),
@@ -211,31 +201,6 @@ float GetClobberDepth()
 uint8 GetClobberStencil()
 {
 	return 123;
-}
-
-void EmitRDGWarning(const FString& WarningMessage)
-{
-	if (!GRDGDebug)
-	{
-		return;
-	}
-
-	static TSet<FString> GAlreadyEmittedWarnings;
-
-	const int32 kRDGEmitWarningsOnce = 1;
-
-	if (GRDGDebug == kRDGEmitWarningsOnce)
-	{
-		if (!GAlreadyEmittedWarnings.Contains(WarningMessage))
-		{
-			GAlreadyEmittedWarnings.Add(WarningMessage);
-			UE_LOG(LogRDG, Warning, TEXT("%s"), *WarningMessage);
-		}
-	}
-	else
-	{
-		UE_LOG(LogRDG, Warning, TEXT("%s"), *WarningMessage);
-	}
 }
 
 bool GRDGAllowRHIAccess = false;
@@ -523,11 +488,6 @@ void InitRenderGraph()
 		GRDGValidation = ValidationValue;
 	}
 
-	if (FParse::Param(FCommandLine::Get(), TEXT("rdgdebug")))
-	{
-		GRDGDebug = 1;
-	}
-
 	if (FParse::Param(FCommandLine::Get(), TEXT("rdgdebugextendresourcelifetimes")))
 	{
 		GRDGDebugExtendResourceLifetimes = 1;
@@ -626,7 +586,6 @@ bool IsParallelExecuteEnabled(EShaderPlatform ShaderPlatform)
 	return GRDGParallelExecute > 0
 		&& !GRHICommandList.Bypass()
 		&& !IsImmediateMode()
-		&& !GRDGDebug
 		&& !GRDGDebugFlushGPU
 		&& !GRDGTransitionLog
 		&& !IsMobilePlatform(ShaderPlatform)
@@ -646,7 +605,6 @@ bool IsParallelSetupEnabled(EShaderPlatform ShaderPlatform)
 	return GRDGParallelSetup > 0
 		&& !GRHICommandList.Bypass()
 		&& !IsImmediateMode()
-		&& !GRDGDebug
 		&& !GRDGTransitionLog
 		&& !IsMobilePlatform(ShaderPlatform)
 		&& !IsOpenGLPlatform(ShaderPlatform)
@@ -684,7 +642,7 @@ FRDGScopeState::FState::FState(bool bInImmediate, bool bInParallelExecute)
 		case ERDGScopeMode::TopLevelOnly:
 		case ERDGScopeMode::AllEvents:
 			// Override to a higher level in some cases
-			if (GRDGDebug != 0 || bRDGChannelEnabled != 0)
+			if (bRDGChannelEnabled != 0)
 			{
 				LocalScopeMode = ERDGScopeMode::AllEventsAndPassNames;
 			}

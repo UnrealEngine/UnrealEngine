@@ -745,13 +745,3 @@ inline void FRDGBuilder::SetBufferAccessFinal(FRDGBufferRef Buffer, ERHIAccess A
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateSetAccessFinal(Buffer, AccessFinal));
 	Buffer->EpilogueAccess = AccessFinal;
 }
-
-inline void FRDGBuilder::RemoveUnusedTextureWarning(FRDGTextureRef Texture)
-{
-	IF_RDG_ENABLE_DEBUG(UserValidation.RemoveUnusedWarning(Texture));
-}
-
-inline void FRDGBuilder::RemoveUnusedBufferWarning(FRDGBufferRef Buffer)
-{
-	IF_RDG_ENABLE_DEBUG(UserValidation.RemoveUnusedWarning(Buffer));
-}

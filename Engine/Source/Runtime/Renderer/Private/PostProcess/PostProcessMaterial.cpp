@@ -480,9 +480,6 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 
 	const FScreenPassTexture BlackDummy(GSystemTextures.GetBlackDummy(GraphBuilder));
 
-	// This gets passed in whether or not it's used.
-	GraphBuilder.RemoveUnusedTextureWarning(BlackDummy.Texture);
-
 	FRHISamplerState* PointClampSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	int32 NumUserSceneTextures = MaterialShaderMap->GetUserSceneTextureInputs().Num();

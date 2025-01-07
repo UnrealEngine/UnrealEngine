@@ -414,10 +414,6 @@ public:
 		}
 	}
 
-	/** Flag a resource that is produced by a pass but never used or extracted to not emit an 'unused' warning. */
-	void RemoveUnusedTextureWarning(FRDGTextureRef Texture);
-	void RemoveUnusedBufferWarning(FRDGBufferRef Buffer);
-
 	/** Flushes all queued passes to an async task to perform setup work. */
 	RENDERCORE_API void FlushSetupQueue();
 
@@ -452,12 +448,6 @@ public:
 	static bool IsDumpingFrame() { return false; }
 #endif
 
-	UE_DEPRECATED(5.5, "This path is no longer supported.")
-	static void DumpDraw(const FRDGEventName& DrawEventName) {}
-
-	UE_DEPRECATED(5.5, "This path is no longer supported.")
-	static bool IsDumpingDraws() { return false; }
-
 #if WITH_MGPU
 	/** Copy all cross GPU external resources (not marked MultiGPUGraphIgnore) at the end of execution (bad for perf, but useful for debugging). */
 	void EnableForceCopyCrossGPU()
@@ -465,6 +455,18 @@ public:
 		bForceCopyCrossGPU = true;
 	}
 #endif
+
+	UE_DEPRECATED(5.5, "This path is no longer supported.")
+	static void DumpDraw(const FRDGEventName& DrawEventName) {}
+
+	UE_DEPRECATED(5.5, "This path is no longer supported.")
+	static bool IsDumpingDraws() { return false; }
+
+	UE_DEPRECATED(5.6, "RemoveUnusedTextureWarning is no longer necessary.")
+	void RemoveUnusedTextureWarning(FRDGTextureRef Texture) {}
+
+	UE_DEPRECATED(5.6, "RemoveUnusedBufferWarning is no longer necessary.")
+	void RemoveUnusedBufferWarning(FRDGBufferRef Buffer) {}
 
 private:
 	static const char* const kDefaultUnaccountedCSVStat;

@@ -97,7 +97,7 @@ public:
 	 */
 	RENDERCORE_API void ValidateAddPass(const void* ParameterStruct, const FShaderParametersMetadata* Metadata, const FRDGEventName& Name, ERDGPassFlags Flags);
 	RENDERCORE_API void ValidateAddPass(const FRDGEventName& Name, ERDGPassFlags Flags);
-	RENDERCORE_API void ValidateAddPass(const FRDGPass* Pass, bool bSkipPassAccessMarking);
+	RENDERCORE_API void ValidateAddPass(const FRDGPass* Pass);
 
 	/** Validate pass state before and after execution. */
 	RENDERCORE_API void ValidateExecutePassBegin(const FRDGPass* Pass);
@@ -106,9 +106,6 @@ public:
 	/** Validate graph state before and after execution. */
 	RENDERCORE_API void ValidateExecuteBegin();
 	RENDERCORE_API void ValidateExecuteEnd();
-
-	/** Removes the 'produced but not used' warning from the requested resource. */
-	RENDERCORE_API void RemoveUnusedWarning(FRDGViewableResource* Resource);
 
 	/** Attempts to mark a resource for clobbering. If already marked, returns false.  */
 	RENDERCORE_API bool TryMarkForClobber(FRDGViewableResource* Resource) const;
@@ -139,10 +136,6 @@ private:
 	void ValidateExtractResource(FRDGViewableResource* Resource);
 
 	FRDGAllocator& Allocator;
-
-	/** List of tracked resources for validation prior to shutdown. */
-	TArray<FRDGTextureRef, FRDGArrayAllocator> TrackedTextures;
-	TArray<FRDGBufferRef, FRDGArrayAllocator> TrackedBuffers;
 
 	/** Map tracking all active resources in the graph. */
 	TSet<FRDGResourceRef, DefaultKeyFuncs<FRDGResourceRef>, FRDGSetAllocator> ResourceMap;

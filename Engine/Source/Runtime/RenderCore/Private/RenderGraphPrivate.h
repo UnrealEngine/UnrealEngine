@@ -29,7 +29,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogRDG, Log, All);
 extern int32 GRDGAsyncCompute;
 extern int32 GRDGClobberResources;
 extern int32 GRDGValidation;
-extern int32 GRDGDebug;
 extern int32 GRDGDebugFlushGPU;
 extern int32 GRDGDebugExtendResourceLifetimes;
 extern int32 GRDGDebugDisableTransientResources;
@@ -69,14 +68,10 @@ bool IsDebugAllowedForResource(const TCHAR* ResourceName);
 
 void EmitRDGWarning(const FString& WarningMessage);
 
-#define EmitRDGWarningf(WarningMessageFormat, ...) \
-	EmitRDGWarning(FString::Printf(WarningMessageFormat, ##__VA_ARGS__));
-
 #else // !RDG_ENABLE_DEBUG
 
 const int32 GRDGClobberResources = 0;
 const int32 GRDGValidation = 0;
-const int32 GRDGDebug = 0;
 const int32 GRDGDebugFlushGPU = 0;
 const int32 GRDGDebugExtendResourceLifetimes = 0;
 const int32 GRDGDebugDisableTransientResources = 0;
@@ -85,8 +80,6 @@ const int32 GRDGImmediateMode = 0;
 const int32 GRDGOverlapUAVs = 1;
 
 #define RDG_ALLOW_RHI_ACCESS_SCOPE()
-
-#define EmitRDGWarningf(WarningMessageFormat, ...)
 
 #endif
 

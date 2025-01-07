@@ -55,6 +55,9 @@ FRDGViewableResource::FRDGViewableResource(const TCHAR* InName, const ERDGViewab
 #if RHI_USE_RESOURCE_DEBUG_NAME
 	, bHeapAllocatedDebugName(0)
 #endif
+#if RDG_ENABLE_DEBUG
+	, bClobbered(0)
+#endif
 	, TransientExtractionHint(ETransientExtractionHint::None)
 	, ReferenceCount(IsImmediateMode() ? 1 : 0)
 {

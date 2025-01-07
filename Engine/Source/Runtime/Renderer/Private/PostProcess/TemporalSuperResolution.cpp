@@ -1273,7 +1273,6 @@ static FRDGTextureUAVRef CreateDummyUAV(FRDGBuilder& GraphBuilder, EPixelFormat 
 		/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV);
 
 	FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.DummyOutput"));
-	GraphBuilder.RemoveUnusedTextureWarning(DummyTexture);
 
 	return GraphBuilder.CreateUAV(DummyTexture);
 };
@@ -1288,7 +1287,6 @@ static FRDGTextureUAVRef CreateDummyUAVArray(FRDGBuilder& GraphBuilder, EPixelFo
 		/* ArraySize = */ 1);
 
 	FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.DummyOutput"));
-	GraphBuilder.RemoveUnusedTextureWarning(DummyTexture);
 
 	return GraphBuilder.CreateUAV(DummyTexture);
 };
@@ -2541,7 +2539,6 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 
 				// Create an unused texture for the moire history so that the VisualizeTSR can still display the updated moire history.
 				FRDGTextureRef UnusedMoireHistoryTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.Moire"));
-				GraphBuilder.RemoveUnusedTextureWarning(UnusedMoireHistoryTexture);
 
 				PassParameters->HistoryMoireOutput = GraphBuilder.CreateUAV(UnusedMoireHistoryTexture);
 				MoireHistoryTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(UnusedMoireHistoryTexture, 0));

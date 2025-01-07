@@ -21,15 +21,6 @@ bool GRDGBuilderActive = false;
 
 } //! namespace
 
-struct FRDGResourceDebugData
-{
-	/** Boolean to track at runtime whether a resource is actually used by the lambda of a pass or not, to detect unnecessary resource dependencies on passes. */
-	bool bIsActuallyUsedByPass = false;
-
-	/** Boolean to track at pass execution whether the underlying RHI resource is allowed to be accessed. */
-	bool bAllowRHIAccess = false;
-};
-
 void FRDGResource::MarkResourceAsUsed()
 {
 	if (!GRDGValidation)
@@ -38,8 +29,6 @@ void FRDGResource::MarkResourceAsUsed()
 	}
 
 	ValidateRHIAccess();
-
-	GetDebugData().bIsActuallyUsedByPass = true;
 }
 
 void FRDGResource::ValidateRHIAccess() const
@@ -49,66 +38,10 @@ void FRDGResource::ValidateRHIAccess() const
 		return;
 	}
 
-	check(DebugData);
-	checkf(DebugData->bAllowRHIAccess || GRDGAllowRHIAccess || GRDGAllowRHIAccessAsync,
+	checkf(bAllowRHIAccess || GRDGAllowRHIAccess || GRDGAllowRHIAccessAsync,
 		TEXT("Accessing the RHI resource of %s at this time is not allowed. If you hit this check in pass, ")
 		TEXT("that is due to this resource not being referenced in the parameters of your pass."),
 		Name);
-}
-
-FRDGResourceDebugData& FRDGResource::GetDebugData() const
-{
-	check(GRDGValidation != 0);
-	check(DebugData);
-	return *DebugData;
-}
-
-struct FRDGViewableResourceDebugData
-{
-	/** Pointer towards the pass that is the first to produce it, for even more convenient error message. */
-	const FRDGPass* FirstProducer = nullptr;
-
-	/** Count the number of times it has been used by a pass (without culling). */
-	uint32 PassAccessCount = 0;
-
-	/** Tracks whether this resource was clobbered by the builder prior to use. */
-	bool bHasBeenClobbered = false;
-};
-
-FRDGViewableResourceDebugData& FRDGViewableResource::GetViewableDebugData() const
-{
-	check(GRDGValidation != 0);
-	check(ViewableDebugData);
-	return *ViewableDebugData;
-}
-
-struct FRDGTextureDebugData
-{
-	/** Tracks whether a UAV has ever been allocated to catch when TexCreate_UAV was unneeded. */
-	bool bHasNeededUAV = false;
-
-	/** Tracks whether has ever been bound as a render target to catch when TexCreate_RenderTargetable was unneeded. */
-	bool bHasBeenBoundAsRenderTarget = false;
-};
-
-FRDGTextureDebugData& FRDGTexture::GetTextureDebugData() const
-{
-	check(GRDGValidation != 0);
-	check(TextureDebugData);
-	return *TextureDebugData;
-}
-
-struct FRDGBufferDebugData
-{
-	/** Tracks state changes in order of execution. */
-	TArray<TPair<FRDGPassHandle, FRDGSubresourceState>, FRDGArrayAllocator> States;
-};
-
-FRDGBufferDebugData& FRDGBuffer::GetBufferDebugData() const
-{
-	check(GRDGValidation != 0);
-	check(BufferDebugData);
-	return *BufferDebugData;
 }
 
 void FRDGUniformBuffer::MarkResourceAsUsed()
@@ -150,7 +83,6 @@ void FRDGUserValidation::ExecuteGuard(const TCHAR* Operation, const TCHAR* Resou
 void FRDGUserValidation::ValidateCreateResource(FRDGResourceRef Resource)
 {
 	check(Resource);
-	Resource->DebugData = Allocator.Alloc<FRDGResourceDebugData>();
 
 	bool bAlreadyInSet = false;
 	ResourceMap.Emplace(Resource, &bAlreadyInSet);
@@ -160,7 +92,6 @@ void FRDGUserValidation::ValidateCreateResource(FRDGResourceRef Resource)
 void FRDGUserValidation::ValidateCreateViewableResource(FRDGViewableResource* Resource)
 {
 	ValidateCreateResource(Resource);
-	Resource->ViewableDebugData = Allocator.AllocNoDestruct<FRDGViewableResourceDebugData>();
 }
 
 void FRDGUserValidation::ValidateCreateTexture(FRDGTextureRef Texture)
@@ -171,11 +102,6 @@ void FRDGUserValidation::ValidateCreateTexture(FRDGTextureRef Texture)
 	}
 
 	ValidateCreateViewableResource(Texture);
-	Texture->TextureDebugData = Allocator.AllocNoDestruct<FRDGTextureDebugData>();
-	if (GRDGDebug)
-	{
-		TrackedTextures.Add(Texture);
-	}
 }
 
 void FRDGUserValidation::ValidateCreateBuffer(FRDGBufferRef Buffer)
@@ -188,12 +114,6 @@ void FRDGUserValidation::ValidateCreateBuffer(FRDGBufferRef Buffer)
 	ValidateCreateViewableResource(Buffer);
 
 	checkf(Buffer->Desc.GetSize() > 0 || Buffer->NumElementsCallback, TEXT("Creating buffer '%s' is zero bytes in size."), Buffer->Name);
-
-	Buffer->BufferDebugData = Allocator.Alloc<FRDGBufferDebugData>();
-	if (GRDGDebug)
-	{
-		TrackedBuffers.Add(Buffer);
-	}
 }
 
 void FRDGUserValidation::ValidateCreateSRV(FRDGTextureSRVRef SRV)
@@ -505,12 +425,6 @@ void FRDGUserValidation::ValidateExtractResource(FRDGViewableResource* Resource)
 	checkf(Resource->bProduced || Resource->bExternal || Resource->bQueuedForUpload,
 		TEXT("Unable to queue the extraction of the resource %s because it has not been produced by any pass."),
 		Resource->Name);
-
-	/** Increment pass access counts for externally registered buffers and textures to avoid
-	 *  emitting a 'produced but never used' warning. We don't have the history of registered
-	 *  resources to be able to emit a proper warning.
-	 */
-	Resource->GetViewableDebugData().PassAccessCount++;
 }
 
 void FRDGUserValidation::ValidateConvertToExternalResource(FRDGViewableResource* Resource)
@@ -539,23 +453,6 @@ void FRDGUserValidation::ValidateConvertToExternalUniformBuffer(FRDGUniformBuffe
 		UniformBuffer->GetLayoutName());
 }
 
-void FRDGUserValidation::RemoveUnusedWarning(FRDGViewableResource* Resource)
-{
-	if (!GRDGValidation)
-	{
-		return;
-	}
-
-	check(Resource);
-	ExecuteGuard(TEXT("RemoveUnusedResourceWarning"), Resource->Name);
-
-	// Removes 'produced but not used' warning.
-	Resource->GetViewableDebugData().PassAccessCount++;
-
-	// Removes 'not used' warning.
-	Resource->GetDebugData().bIsActuallyUsedByPass = true;
-}
-
 bool FRDGUserValidation::TryMarkForClobber(FRDGViewableResource* Resource) const
 {
 	if (!GRDGValidation)
@@ -564,13 +461,11 @@ bool FRDGUserValidation::TryMarkForClobber(FRDGViewableResource* Resource) const
 	}
 
 	check(Resource);
-	FRDGViewableResourceDebugData& DebugData = Resource->GetViewableDebugData();
-
-	const bool bClobber = !DebugData.bHasBeenClobbered && !Resource->bExternal && !Resource->bQueuedForUpload && IsDebugAllowedForResource(Resource->Name);
+	const bool bClobber = !Resource->bClobbered && !Resource->bExternal && !Resource->bQueuedForUpload && IsDebugAllowedForResource(Resource->Name);
 
 	if (bClobber)
 	{
-		DebugData.bHasBeenClobbered = true;
+		Resource->bClobbered = true;
 	}
 
 	return bClobber;
@@ -727,7 +622,7 @@ void FRDGUserValidation::ValidateAddPass(const void* ParameterStruct, const FSha
 		TEXT("Pass %s specified NeverMerge without Raster. Only raster passes support this flag."), Name.GetTCHAR());
 }
 
-void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass, bool bSkipPassAccessMarking)
+void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass)
 {
 	if (!GRDGValidation)
 	{
@@ -748,15 +643,7 @@ void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass, bool bSkipPassAcc
 
 	const auto MarkAsProduced = [&](FRDGViewableResource* Resource)
 	{
-		if (!bSkipPassAccessMarking)
-		{
-			auto& Debug = Resource->GetViewableDebugData();
-			if (!Debug.FirstProducer)
-			{
-				Debug.FirstProducer = Pass;
-			}
-			Debug.PassAccessCount++;
-		}
+		// Currently a no-op.
 	};
 
 	const auto MarkAsConsumed = [&] (FRDGViewableResource* Resource)
@@ -764,11 +651,6 @@ void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass, bool bSkipPassAcc
 		ensureMsgf(Resource->bProduced || Resource->bExternal || Resource->bQueuedForUpload,
 			TEXT("Pass %s has a read dependency on %s, but it was never written to."),
 			PassName, Resource->Name);
-
-		if (!bSkipPassAccessMarking)
-		{
-			Resource->GetViewableDebugData().PassAccessCount++;
-		}
 	};
 
 	const auto CheckValidResource = [&](FRDGResourceRef Resource)
@@ -797,7 +679,6 @@ void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass, bool bSkipPassAcc
 
 		if (IsWritableAccess(Access))
 		{
-			MarkAsProduced(Buffer);
 			bCanProduce = true;
 		}
 	};
@@ -808,7 +689,6 @@ void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass, bool bSkipPassAcc
 
 		if (IsWritableAccess(Access))
 		{
-			MarkAsProduced(Texture);
 			bCanProduce = true;
 		}
 	};
@@ -1049,56 +929,6 @@ void FRDGUserValidation::ValidateExecuteEnd()
 
 	bHasExecuted = true;
 	GRDGBuilderActive = false;
-
-	if (GRDGDebug && GRDGValidation)
-	{
-		auto ValidateResourceAtExecuteEnd = [](const FRDGViewableResource* Resource)
-		{
-			const auto& ViewableDebugData = Resource->GetViewableDebugData();
-			const bool bProducedButNeverUsed = ViewableDebugData.PassAccessCount == 1 && ViewableDebugData.FirstProducer;
-
-			if (bProducedButNeverUsed)
-			{
-				check(Resource->bProduced || Resource->bExternal || Resource->bExtracted);
-
-				EmitRDGWarningf(
-					TEXT("Resource %s has been produced by the pass %s, but never used by another pass."),
-					Resource->Name, ViewableDebugData.FirstProducer->GetName());
-			}
-		};
-
-		for (const FRDGTextureRef Texture : TrackedTextures)
-		{
-			ValidateResourceAtExecuteEnd(Texture);
-
-			const auto& ViewableDebugData = Texture->GetViewableDebugData();
-			const auto& TextureDebugData = Texture->GetTextureDebugData();
-
-			const bool bHasBeenProducedByGraph = !Texture->bExternal && ViewableDebugData.PassAccessCount > 0;
-
-			if (bHasBeenProducedByGraph && !TextureDebugData.bHasNeededUAV && EnumHasAnyFlags(Texture->Desc.Flags, TexCreate_UAV))
-			{
-				EmitRDGWarningf(
-					TEXT("Resource %s first produced by the pass %s had the TexCreate_UAV flag, but no UAV has been used."),
-					Texture->Name, ViewableDebugData.FirstProducer->GetName());
-			}
-
-			if (bHasBeenProducedByGraph && !TextureDebugData.bHasBeenBoundAsRenderTarget && EnumHasAnyFlags(Texture->Desc.Flags, TexCreate_RenderTargetable))
-			{
-				EmitRDGWarningf(
-					TEXT("Resource %s first produced by the pass %s had the TexCreate_RenderTargetable flag, but has never been bound as a render target of a pass."),
-					Texture->Name, ViewableDebugData.FirstProducer->GetName());
-			}
-		}
-
-		for (const FRDGBufferRef Buffer : TrackedBuffers)
-		{
-			ValidateResourceAtExecuteEnd(Buffer);
-		}
-	}
-
-	TrackedTextures.Empty();
-	TrackedBuffers.Empty();
 }
 
 void FRDGUserValidation::ValidateExecutePassBegin(const FRDGPass* Pass)
@@ -1109,96 +939,6 @@ void FRDGUserValidation::ValidateExecutePassBegin(const FRDGPass* Pass)
 	}
 
 	SetAllowRHIAccess(Pass, true);
-
-	if (GRDGDebug)
-	{
-		Pass->GetParameters().EnumerateUniformBuffers([&](FRDGUniformBufferBinding UniformBuffer)
-		{
-			// Global uniform buffers are always marked as used, because FShader traversal doesn't know about them.
-			if (UniformBuffer.IsStatic())
-			{
-				UniformBuffer->MarkResourceAsUsed();
-			}
-		});
-
-		const auto ValidateTextureAccess = [](FRDGTextureRef Texture, ERHIAccess Access)
-		{
-			if (EnumHasAnyFlags(Access, ERHIAccess::UAVMask))
-			{
-				Texture->GetTextureDebugData().bHasNeededUAV = true;
-			}
-			if (EnumHasAnyFlags(Access, ERHIAccess::RTV | ERHIAccess::DSVRead | ERHIAccess::DSVWrite))
-			{
-				Texture->GetTextureDebugData().bHasBeenBoundAsRenderTarget = true;
-			}
-			Texture->MarkResourceAsUsed();
-		};
-
-		Pass->GetParameters().Enumerate([&](FRDGParameter Parameter)
-		{
-			switch (Parameter.GetType())
-			{
-			case UBMT_RDG_TEXTURE_UAV:
-				if (FRDGTextureUAVRef UAV = Parameter.GetAsTextureUAV())
-				{
-					FRDGTextureRef Texture = UAV->Desc.Texture;
-					Texture->GetTextureDebugData().bHasNeededUAV = true;
-				}
-			break;
-			case UBMT_RDG_TEXTURE_ACCESS:
-				if (FRDGTextureAccess TextureAccess = Parameter.GetAsTextureAccess())
-				{
-					ValidateTextureAccess(TextureAccess.GetTexture(), TextureAccess.GetAccess());
-				}
-			break;
-			case UBMT_RDG_TEXTURE_ACCESS_ARRAY:
-			{
-				const FRDGTextureAccessArray& TextureAccessArray = Parameter.GetAsTextureAccessArray();
-
-				for (FRDGTextureAccess TextureAccess : TextureAccessArray)
-				{
-					ValidateTextureAccess(TextureAccess.GetTexture(), TextureAccess.GetAccess());
-				}
-			}
-			break;
-			case UBMT_RDG_BUFFER_ACCESS:
-				if (FRDGBufferRef Buffer = Parameter.GetAsBuffer())
-				{
-					Buffer->MarkResourceAsUsed();
-				}
-			break;
-			case UBMT_RDG_BUFFER_ACCESS_ARRAY:
-				for (FRDGBufferAccess BufferAccess : Parameter.GetAsBufferAccessArray())
-				{
-					BufferAccess->MarkResourceAsUsed();
-				}
-			break;
-			case UBMT_RENDER_TARGET_BINDING_SLOTS:
-			{
-				const FRenderTargetBindingSlots& RenderTargets = Parameter.GetAsRenderTargetBindingSlots();
-
-				RenderTargets.Enumerate([&](FRenderTargetBinding RenderTarget)
-				{
-					FRDGTextureRef Texture = RenderTarget.GetTexture();
-					Texture->GetTextureDebugData().bHasBeenBoundAsRenderTarget = true;
-					Texture->MarkResourceAsUsed();
-				});
-
-				if (FRDGTextureRef Texture = RenderTargets.DepthStencil.GetTexture())
-				{
-					Texture->GetTextureDebugData().bHasBeenBoundAsRenderTarget = true;
-					Texture->MarkResourceAsUsed();
-				}
-
-				if (FRDGTextureRef Texture = RenderTargets.ShadingRateTexture)
-				{
-					Texture->MarkResourceAsUsed();
-				}
-			}
-			break;
-			}
-		});
-	}
 }
 
 void FRDGUserValidation::ValidateExecutePassEnd(const FRDGPass* Pass)
@@ -1209,60 +949,6 @@ void FRDGUserValidation::ValidateExecutePassEnd(const FRDGPass* Pass)
 	}
 
 	SetAllowRHIAccess(Pass, false);
-
-	const FRDGParameterStruct PassParameters = Pass->GetParameters();
-
-	if (GRDGDebug)
-	{
-		uint32 TrackedResourceCount = 0;
-		uint32 UsedResourceCount = 0;
-
-		PassParameters.Enumerate([&](FRDGParameter Parameter)
-		{
-			if (Parameter.IsResource())
-			{
-				if (FRDGResourceRef Resource = Parameter.GetAsResource())
-				{
-					TrackedResourceCount++;
-					UsedResourceCount += Resource->GetDebugData().bIsActuallyUsedByPass ? 1 : 0;
-				}
-			}
-		});
-
-		if (TrackedResourceCount != UsedResourceCount)
-		{
-			FString WarningMessage = FString::Printf(
-				TEXT("'%d' of the '%d' resources of the pass '%s' were not actually used."),
-				TrackedResourceCount - UsedResourceCount, TrackedResourceCount, Pass->GetName());
-
-			PassParameters.Enumerate([&](FRDGParameter Parameter)
-			{
-				if (Parameter.IsResource())
-				{
-					if (const FRDGResourceRef Resource = Parameter.GetAsResource())
-					{
-						if (!Resource->GetDebugData().bIsActuallyUsedByPass)
-						{
-							WarningMessage += FString::Printf(TEXT("\n    %s"), Resource->Name);
-						}
-					}
-				}
-			});
-
-			EmitRDGWarning(WarningMessage);
-		}
-	}
-
-	PassParameters.Enumerate([&](FRDGParameter Parameter)
-	{
-		if (Parameter.IsResource())
-		{
-			if (FRDGResourceRef Resource = Parameter.GetAsResource())
-			{
-				Resource->GetDebugData().bIsActuallyUsedByPass = false;
-			}
-		}
-	});
 }
 
 void FRDGUserValidation::SetAllowRHIAccess(const FRDGPass* Pass, bool bAllowAccess)
@@ -1278,21 +964,21 @@ void FRDGUserValidation::SetAllowRHIAccess(const FRDGPass* Pass, bool bAllowAcce
 		{
 			if (FRDGResourceRef Resource = Parameter.GetAsResource())
 			{
-				Resource->GetDebugData().bAllowRHIAccess = bAllowAccess;
+				Resource->bAllowRHIAccess = bAllowAccess;
 			}
 		}
 		else if (Parameter.IsBufferAccessArray())
 		{
 			for (FRDGBufferAccess BufferAccess : Parameter.GetAsBufferAccessArray())
 			{
-				BufferAccess->GetDebugData().bAllowRHIAccess = bAllowAccess;
+				BufferAccess->bAllowRHIAccess = bAllowAccess;
 			}
 		}
 		else if (Parameter.IsTextureAccessArray())
 		{
 			for (FRDGTextureAccess TextureAccess : Parameter.GetAsTextureAccessArray())
 			{
-				TextureAccess->GetDebugData().bAllowRHIAccess = bAllowAccess;
+				TextureAccess->bAllowRHIAccess = bAllowAccess;
 			}
 		}
 		else if (Parameter.IsRenderTargetBindingSlots())
@@ -1301,27 +987,27 @@ void FRDGUserValidation::SetAllowRHIAccess(const FRDGPass* Pass, bool bAllowAcce
 
 			RenderTargets.Enumerate([&](FRenderTargetBinding RenderTarget)
 			{
-				RenderTarget.GetTexture()->GetDebugData().bAllowRHIAccess = bAllowAccess;
+				RenderTarget.GetTexture()->bAllowRHIAccess = bAllowAccess;
 
 				if (FRDGTextureRef ResolveTexture = RenderTarget.GetResolveTexture())
 				{
-					ResolveTexture->GetDebugData().bAllowRHIAccess = bAllowAccess;
+					ResolveTexture->bAllowRHIAccess = bAllowAccess;
 				}
 			});
 
 			if (FRDGTextureRef Texture = RenderTargets.DepthStencil.GetTexture())
 			{
-				Texture->GetDebugData().bAllowRHIAccess = bAllowAccess;
+				Texture->bAllowRHIAccess = bAllowAccess;
 			}
 
 			if (FRDGTextureRef ResolveTexture = RenderTargets.DepthStencil.GetResolveTexture())
 			{
-				ResolveTexture->GetDebugData().bAllowRHIAccess = bAllowAccess;
+				ResolveTexture->bAllowRHIAccess = bAllowAccess;
 			}
 
 			if (FRDGTexture* Texture = RenderTargets.ShadingRateTexture)
 			{
-				Texture->GetDebugData().bAllowRHIAccess = bAllowAccess;
+				Texture->bAllowRHIAccess = bAllowAccess;
 			}
 		}
 	});

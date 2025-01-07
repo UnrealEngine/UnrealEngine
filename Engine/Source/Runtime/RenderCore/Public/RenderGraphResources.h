@@ -37,10 +37,6 @@ class FRHITransientTexture;
 class FRenderTargetPool;
 class FShaderParametersMetadata;
 struct FPooledRenderTarget;
-struct FRDGBufferDebugData;
-struct FRDGResourceDebugData;
-struct FRDGTextureDebugData;
-struct FRDGViewableResourceDebugData;
 
 /** Used for tracking pass producer / consumer edges in the graph for culling and pipe fencing. */
 struct FRDGProducerState
@@ -144,6 +140,9 @@ public:
 protected:
 	FRDGResource(const TCHAR* InName)
 		: Name(InName)
+#if RDG_ENABLE_DEBUG
+		, bAllowRHIAccess(0)
+#endif
 	{}
 
 	FRHIResource* GetRHIUnchecked() const
@@ -164,8 +163,7 @@ protected:
 
 private:
 #if RDG_ENABLE_DEBUG
-	struct FRDGResourceDebugData* DebugData = nullptr;
-	RENDERCORE_API FRDGResourceDebugData& GetDebugData() const;
+	uint8 bAllowRHIAccess : 1;
 #endif
 
 	friend FRDGBuilder;
@@ -408,6 +406,10 @@ protected:
 	uint8 bHeapAllocatedDebugName : 1;
 #endif
 
+#if RDG_ENABLE_DEBUG
+	uint8 bClobbered : 1;
+#endif
+
 	/** Whether this resource is allowed to be both transient and extracted. */
 	ETransientExtractionHint TransientExtractionHint;
 
@@ -459,11 +461,6 @@ private:
 #if RDG_ENABLE_TRACE
 	uint32 TraceOrder = 0;
 	TArray<FRDGPassHandle, FRDGArrayAllocator> TracePasses;
-#endif
-
-#if RDG_ENABLE_DEBUG
-	struct FRDGViewableResourceDebugData* ViewableDebugData = nullptr;
-	RENDERCORE_API FRDGViewableResourceDebugData& GetViewableDebugData() const;
 #endif
 
 	friend bool IsExtendedLifetimeResource(FRDGViewableResource*);
@@ -651,11 +648,6 @@ private:
 
 	/** Valid strictly when holding a strong reference; use PooledRenderTarget instead. */
 	TRefCountPtr<IPooledRenderTarget> Allocation;
-
-#if RDG_ENABLE_DEBUG
-	struct FRDGTextureDebugData* TextureDebugData = nullptr;
-	RENDERCORE_API FRDGTextureDebugData& GetTextureDebugData() const;
-#endif
 
 #if SUPPORTS_VISUALIZE_TEXTURE
 	FIntPoint VisualizeTextureExtent = { 0, 0 };
@@ -1405,11 +1397,6 @@ private:
 
 	/** Tracks the merged subresource state as the graph is built. */
 	FRDGSubresourceState* MergeState = nullptr;
-
-#if RDG_ENABLE_DEBUG
-	struct FRDGBufferDebugData* BufferDebugData = nullptr;
-	RENDERCORE_API FRDGBufferDebugData& GetBufferDebugData() const;
-#endif
 
 	friend FRDGBuilder;
 	friend FRDGBarrierValidation;

@@ -2591,7 +2591,7 @@ void FRDGBuilder::SetupAuxiliaryPasses(FRDGPass* Pass)
 
 FRDGPass* FRDGBuilder::SetupParameterPass(FRDGPass* Pass)
 {
-	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateAddPass(Pass, AuxiliaryPasses.IsActive()));
+	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateAddPass(Pass));
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE_CONDITIONAL(RDGBuilder_SetupPass, GRDGVerboseCSVStats != 0);
 
 #if RDG_EVENTS
@@ -2621,7 +2621,7 @@ FRDGPass* FRDGBuilder::SetupParameterPass(FRDGPass* Pass)
 
 FRDGPass* FRDGBuilder::SetupEmptyPass(FRDGPass* Pass)
 {
-	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateAddPass(Pass, AuxiliaryPasses.IsActive()));
+	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateAddPass(Pass));
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE_CONDITIONAL(RDGBuilder_SetupPass, GRDGVerboseCSVStats != 0);
 
 	Pass->bEmptyParameters = true;

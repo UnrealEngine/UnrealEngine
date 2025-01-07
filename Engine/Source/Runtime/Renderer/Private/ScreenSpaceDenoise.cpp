@@ -2252,16 +2252,6 @@ static void DenoiseSignalAtConstantPixelDensity(
 			}
 		} // for (uint32 BatchedSignalId = 0; BatchedSignalId < Settings.SignalBatchSize; BatchedSignalId++)
 	}
-	else if (HistoryTextureCountPerSignal >= 2)
-	{
-		// The SignalHistory1 is always generated for temporal history, but will endup useless if there is no view state,
-		// in witch case we do not extract any textures. Don't support a shader permutation that does not produce it, because
-		// it is already a not ideal case for the denoiser.
-		for (int32 BufferId = 1; BufferId < HistoryTextureCountPerSignal; BufferId++)
-		{
-			GraphBuilder.RemoveUnusedTextureWarning(SignalHistory.Textures[BufferId]);
-		}
-	}
 
 	// Final convolution / output to correct
 	if (SignalUsesFinalConvolution(Settings.SignalProcessing))
@@ -2695,10 +2685,6 @@ public:
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionsDenoiser, "DenoiseReflections");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, ReflectionsDenoiser);
 
-		// Imaginary depth is only used for Nvidia denoiser.
-		// TODO(Denoiser): permutation to not generate it?
-		GraphBuilder.RemoveUnusedTextureWarning(ReflectionInputs.RayImaginaryDepth);
-
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
 
@@ -2745,11 +2731,6 @@ public:
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionsDenoiser, "DenoiseWaterReflections");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, ReflectionsDenoiser);
-
-		// Imaginary depth is only used for Nvidia denoiser.
-		// TODO: permutation to not generate it?
-		if (ReflectionInputs.RayImaginaryDepth)
-			GraphBuilder.RemoveUnusedTextureWarning(ReflectionInputs.RayImaginaryDepth);
 		
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);

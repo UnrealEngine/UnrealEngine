@@ -1095,7 +1095,6 @@ FMotionBlurOutputs AddMotionBlurFilterPass(
 
 			FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(Desc, TEXT("MotionBlur.DummyOutput"));
 			OriginalPassParameters.SceneColorOutputMip1 = GraphBuilder.CreateUAV(DummyTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
-			GraphBuilder.RemoveUnusedTextureWarning(DummyTexture);
 		}
 
 		if (OriginalPassParameters.OutputMip2)
@@ -1121,7 +1120,6 @@ FMotionBlurOutputs AddMotionBlurFilterPass(
 
 			FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(Desc, TEXT("MotionBlur.DummyOutput"));
 			OriginalPassParameters.SceneColorOutputMip2 = GraphBuilder.CreateUAV(DummyTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
-			GraphBuilder.RemoveUnusedTextureWarning(DummyTexture);
 		}
 
 		OriginalPassParameters.DebugOutput = CreateDebugUAV(GraphBuilder, Output.FullRes.TextureSRV->Desc.Texture->Desc.Extent, TEXT("Debug.MotionBlur.Filter"));
