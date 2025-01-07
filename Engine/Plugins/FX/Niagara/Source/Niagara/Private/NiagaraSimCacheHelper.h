@@ -455,6 +455,13 @@ struct FNiagaraSimCacheHelper
 					}
 				}
 			}
+
+			if (ExplicitCaptureAttributes.IsEmpty())
+			{
+				// The attributes to capture only include system/emitter attributes or particle attributes from another emitter.
+				// We add a bogus filter attribute to build a minimal cache layout (as having no filter would record everything).
+				ExplicitCaptureAttributes.Add(FName("__FILTER.NONE__"));
+			}
 		}
 
 		BuildCacheLayout(CreateParameters, CacheLayout, *ParticleDataSet, EmitterHandle.GetName(), MoveTemp(RebaseVariableNames), MoveTemp(InterpVariableNames), ExplicitCaptureAttributes);
