@@ -1,12 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityManager.h"
-#include "MassProcessingTypes.h"
 #include "MassEntityTestTypes.h"
 #include "MassEntityTypes.h"
-#include "MassEntityView.h"
-
-#include "Algo/Sort.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
