@@ -58,6 +58,7 @@ struct MASSNAVIGATION_API FMassMovingAvoidanceParameters : public FMassConstShar
 	UPROPERTY(EditAnywhere, Category = "Separation", meta = (ClampMin = "0", ForceUnits="x"))
 	float SeparationRadiusScale = 0.9f;
 
+	
 	/** Separation force stiffness between agents and obstacles. Range: 100..500 N/cm */
 	UPROPERTY(EditAnywhere, Category = "Separation", meta = (ClampMin = "0"))
 	float ObstacleSeparationStiffness = 250.f;
@@ -74,6 +75,7 @@ struct MASSNAVIGATION_API FMassMovingAvoidanceParameters : public FMassConstShar
 	UPROPERTY(EditAnywhere, Category = "Separation", meta = (ClampMin = "0", ForceUnits="cm"))
 	float EnvironmentSeparationDistance = 50.f;
 
+	
 	/** How far in the future the agent reacts to collisions. Range: 1..3, Indoor humans 1.4, outdoor humans 2.4 (seconds). */
 	UPROPERTY(EditAnywhere, Category = "Predictive Avoidance", meta = (ClampMin = "0.1", ForceUnits="s"))
 	float PredictiveAvoidanceTime = 2.5f;
@@ -180,6 +182,9 @@ struct MASSNAVIGATION_API FMassNavigationEdgesFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	static const int MaxEdgesCount = 8;
+	static const int MaxEdgesCount = 16;
 	TArray<FNavigationAvoidanceEdge, TFixedAllocator<MaxEdgesCount>> AvoidanceEdges;
+
+	/* Set to true if the edges already account for the agent radius. */
+	bool bExtrudedEdges = false;
 };

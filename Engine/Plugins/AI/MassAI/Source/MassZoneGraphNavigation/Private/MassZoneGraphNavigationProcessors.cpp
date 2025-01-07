@@ -19,22 +19,6 @@
 
 #define UNSAFE_FOR_MT 1
 
-#if WITH_MASSGAMEPLAY_DEBUG
-
-namespace UE::MassNavigation::Debug
-{
-	FColor MixColors(const FColor ColorA, const FColor ColorB)
-	{
-		const int32 R = ((int32)ColorA.R + (int32)ColorB.R) / 2;
-		const int32 G = ((int32)ColorA.G + (int32)ColorB.G) / 2;
-		const int32 B = ((int32)ColorA.B + (int32)ColorB.B) / 2;
-		const int32 A = ((int32)ColorA.A + (int32)ColorB.A) / 2;
-		return FColor((uint8)R, (uint8)G, (uint8)B, (uint8)A);
-	}
-}
-
-#endif // WITH_MASSGAMEPLAY_DEBUG
-
 //----------------------------------------------------------------------//
 //  UMassZoneGraphLocationInitializer
 //----------------------------------------------------------------------//

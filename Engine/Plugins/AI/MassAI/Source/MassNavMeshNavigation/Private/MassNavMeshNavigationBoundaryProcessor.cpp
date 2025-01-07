@@ -86,7 +86,8 @@ void UMassNavMeshNavigationBoundaryProcessor::Execute(FMassEntityManager& Entity
 			}
 
 			// Make environment edges from the short path.
-			for (int32 Index = 0; Index+1 < ShortPath.NumPoints; Index++)
+			Edges.bExtrudedEdges = true;
+			for (int32 Index = 0; Index+1 < ShortPath.NumPoints && 2*Index < Edges.MaxEdgesCount; Index++)
 			{
 				const FMassNavMeshPathPoint& Portal = ShortPath.Points[Index];
 				const FMassNavMeshPathPoint& NextPortal = ShortPath.Points[Index+1];

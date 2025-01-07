@@ -6,7 +6,7 @@
 #include "NavCorridor.h"
 
 // Make a new short corridor
-bool FMassNavMeshShortPathFragment::RequestShortPath(const TSharedPtr<FNavCorridor>& NavCorridor, const int32 NavCorridorStartIndex)
+bool FMassNavMeshShortPathFragment::RequestShortPath(const TSharedPtr<FNavCorridor>& NavCorridor, const int32 NavCorridorStartIndex, const uint8 NumLeadingPoints)
 {
 	Reset();
 
@@ -50,6 +50,9 @@ bool FMassNavMeshShortPathFragment::RequestShortPath(const TSharedPtr<FNavCorrid
 		const FVector& Tangent = (Point.Position - PrevPoint.Position).GetSafeNormal();
 		PrevPoint.Tangent = FMassSnorm8Vector2D(Tangent);
 	}
+
+	// Update ProgressDistance to account for leading points. 
+	ProgressDistance = Points[NumLeadingPoints].Distance.Get();
 	
 	return true;
 }

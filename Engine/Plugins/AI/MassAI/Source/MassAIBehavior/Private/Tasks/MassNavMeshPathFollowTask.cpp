@@ -88,9 +88,9 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 
 		// Update short path
 		FMassNavMeshShortPathFragment& ShortPathFragment = Context.GetExternalData(ShortPathHandle);
-		ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, 0);
+		ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, /*NavCorridorStartIndex*/0, /*NumLeadingPoints*/0);
 
-		CachedPathFragment.NavPathNextStartIndex = ShortPathFragment.NumPoints-1;
+		CachedPathFragment.NavPathNextStartIndex = (uint16)FMath::Max(ShortPathFragment.NumPoints - FMassNavMeshShortPathFragment::NumPointsBeyondUpdate - FMassNavMeshCachedPathFragment::NumLeadingPoints, 0);
 		
 		// Update MoveTarget
 		FMassMoveTargetFragment& MoveTarget = Context.GetExternalData(MoveTargetHandle);
@@ -117,9 +117,9 @@ bool FMassNavMeshPathFollowTask::UpdateShortPath(FStateTreeExecutionContext& Con
 	
 	FMassNavMeshShortPathFragment& ShortPathFragment = Context.GetExternalData(ShortPathHandle);
 
-	ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, CachedPathFragment.NavPathNextStartIndex);
+	ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, CachedPathFragment.NavPathNextStartIndex, CachedPathFragment.NumLeadingPoints);
 
-	CachedPathFragment.NavPathNextStartIndex += ShortPathFragment.NumPoints-1;
+	CachedPathFragment.NavPathNextStartIndex += (uint16)FMath::Max(ShortPathFragment.NumPoints - FMassNavMeshShortPathFragment::NumPointsBeyondUpdate - FMassNavMeshCachedPathFragment::NumLeadingPoints, 0);
 
 	return true;
 }

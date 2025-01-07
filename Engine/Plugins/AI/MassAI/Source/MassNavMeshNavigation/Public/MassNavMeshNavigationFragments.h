@@ -40,8 +40,12 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 	GENERATED_BODY()
 
 	FMassNavMeshShortPathFragment() = default;
-	
-	static constexpr uint8 MaxPoints = 4;
+
+	/* Maximum number of points on the short path */
+	static constexpr uint8 MaxPoints = 8;
+
+	/* Number of points beyond the update point */
+	static constexpr uint8 NumPointsBeyondUpdate = 3;
 
 	void Reset()
 	{
@@ -59,7 +63,7 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 	}
 
 	/** Fill Points from Corridor. */
-	bool RequestShortPath(const TSharedPtr<FNavCorridor>& Corridor, const int32 NavCorridorStartIndex);
+	bool RequestShortPath(const TSharedPtr<FNavCorridor>& Corridor, const int32 NavCorridorStartIndex, const uint8 NumLeadingPoints);
 
 	/** Portal points */
 	TStaticArray<FMassNavMeshPathPoint, MaxPoints> Points;
@@ -94,6 +98,9 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshCachedPathFragment : public FMassFr
 
 	/** Index used to keep track of progression on the navmesh path. */
 	uint16 NavPathNextStartIndex = 0;
+
+	/** Number of points before the starting point. */
+	static constexpr uint8 NumLeadingPoints = 1;
 };
 
 USTRUCT()

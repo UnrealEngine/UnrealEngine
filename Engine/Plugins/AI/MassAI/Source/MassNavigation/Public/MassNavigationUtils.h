@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Math/Quat.h"
 #include "Math/UnrealMathUtility.h"
+#include "MassCommonTypes.h"
 
 namespace UE::MassNavigation
 {
@@ -111,5 +112,20 @@ namespace UE::MassNavigation
 		}
 		return Mid;
 	}
-	
-} // UE::MassMovement
+} // UE::MassNavigation
+
+#if WITH_MASSGAMEPLAY_DEBUG
+
+namespace UE::MassNavigation::Debug
+{
+	inline FColor MixColors(const FColor ColorA, const FColor ColorB)
+	{
+		const int32 R = ((int32)ColorA.R + (int32)ColorB.R) / 2;
+		const int32 G = ((int32)ColorA.G + (int32)ColorB.G) / 2;
+		const int32 B = ((int32)ColorA.B + (int32)ColorB.B) / 2;
+		const int32 A = ((int32)ColorA.A + (int32)ColorB.A) / 2;
+		return FColor((uint8)R, (uint8)G, (uint8)B, (uint8)A);
+	}
+}
+
+#endif // WITH_MASSGAMEPLAY_DEBUG
