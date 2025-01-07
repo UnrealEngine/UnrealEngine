@@ -358,13 +358,13 @@ void STG_NodePreviewWidget::Update() const
 				Blob->OnFinalise()
 					.then([Blob]()
 						{
-							UE_LOG(LogTemp, Warning, TEXT("!!!Finalised. Combining!!!"));
+							UE_LOG(LogTemp, Log, TEXT("!!!Finalised. Combining!!!"));
 							const TiledBlobPtr BlobTiled = std::static_pointer_cast<TiledBlob>(Blob);
 							return BlobTiled->CombineTiles(false, false);
 						})
 					.then([this, Blob]()
 						{
-							UE_LOG(LogTemp, Warning, TEXT("!!!SETTING TEXTURE!!!"));
+							UE_LOG(LogTemp, Log, TEXT("!!!SETTING TEXTURE!!!"));
 							NodeViewer->SetTexture(Blob);
 						});
 			}

@@ -90,8 +90,8 @@ void CombineTiledBlob_Transform::InitDrawSettingsWithoutAspectRatio(BlobPtr Targ
 	uint32 TargetHeight = Target->GetHeight();
 	uint32 SourceWidth = Source->GetWidth();
 	uint32 SourceHeight = Source->GetHeight();
-	float WidthRatio = TargetWidth / SourceWidth;
-	float HeightRatio = TargetHeight / SourceHeight;
+	float WidthRatio = (float)TargetWidth / (float)SourceWidth;
+	float HeightRatio = (float)TargetHeight / (float)SourceHeight;
 
 	DrawSettings.Position.Resize(Source->Rows(), Source->Cols());
 	DrawSettings.Size.Resize(Source->Rows(), Source->Cols());
@@ -140,36 +140,33 @@ void CombineTiledBlob_Transform::InitDrawSettingsWithAspectRatio(BlobPtr Target,
 	uint32 SourceHeight = Source->GetHeight();
 	float TargetAspectRatio = (float)TargetWidth / (float)TargetHeight;
 	float SourceAspectRatio = (float)SourceWidth / (float)SourceHeight;
-	float Scale = TargetAspectRatio / SourceAspectRatio;
-	//float TargetAspectRatio = TargetWidth / TargetHeight;
-	//float SourceAspectRatio = SourceWidth / SourceHeight;
 	uint32 NewTargetWidth = 0;
 	uint32 NewTargetHeight = 0;
 
 	if (TargetAspectRatio > SourceAspectRatio)
 	{
 		NewTargetWidth = TargetWidth;
-		NewTargetHeight = (uint32)(TargetWidth / SourceAspectRatio);
+		NewTargetHeight = (uint32)((float)TargetWidth / SourceAspectRatio);
 	}
 	else
 	{
-		NewTargetWidth = TargetHeight * SourceAspectRatio;
+		NewTargetWidth = (uint32)((float)TargetHeight * SourceAspectRatio);
 		NewTargetHeight = TargetHeight;
 	}
 
 	if (NewTargetHeight > TargetHeight)
 	{
 		NewTargetHeight = TargetHeight;
-		NewTargetWidth = NewTargetHeight * SourceAspectRatio;
+		NewTargetWidth = (uint32)((float)NewTargetHeight * SourceAspectRatio);
 	}
 	else if (NewTargetWidth > TargetWidth)
 	{
 		NewTargetWidth = TargetWidth;
-		NewTargetHeight = (uint32)(TargetWidth / SourceAspectRatio);
+		NewTargetHeight = (uint32)((float)TargetWidth / SourceAspectRatio);
 	}
 
-	float WidthRatio = (float)NewTargetWidth / SourceWidth;
-	float HeightRatio = (float)NewTargetHeight / SourceHeight;
+	float WidthRatio = (float)NewTargetWidth / (float)SourceWidth;
+	float HeightRatio = (float)NewTargetHeight / (float)SourceHeight;
 
 	check(NewTargetWidth <= TargetWidth && NewTargetHeight <= TargetHeight);
 	uint32 XMargin = (TargetWidth - NewTargetWidth) >> 1;

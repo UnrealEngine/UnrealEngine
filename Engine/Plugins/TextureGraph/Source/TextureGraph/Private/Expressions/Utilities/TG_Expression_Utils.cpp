@@ -67,7 +67,7 @@ void UTG_Expression_Utils_Resize::Evaluate(FTG_EvaluationContext* InContext)
 	CombineSettings Settings
 	{
 		.bFixed = false,
-		.bMaintainAspectRatio = false,
+		.bMaintainAspectRatio = bMaintainAspectRatio,
 		.BackgroundColor = BackgroundColor
 	};
 
