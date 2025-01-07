@@ -252,6 +252,16 @@ namespace EpicGames.MCP.Automation
 		public static MCPPlatform WindowsCN = FindOrAddByName("WindowsCN");
 
 		/// <summary>
+		/// WindowsGFN Platform.
+		/// </summary>
+		public static MCPPlatform WindowsGFN = FindOrAddByName("WindowsGFN");
+
+		/// <summary>
+		/// WindowsLuna Platform.
+		/// </summary>
+		public static MCPPlatform WindowsLuna = FindOrAddByName("WindowsLuna");
+
+		/// <summary>
 		/// IOSCN Platform.
 		/// </summary>
 		public static MCPPlatform IOSCN = FindOrAddByName("IOSCN");
