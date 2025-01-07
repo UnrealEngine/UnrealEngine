@@ -227,8 +227,9 @@ private:
 private:
 	/** 
 	* List of Dataflow SubGraphs 
-	* in editor they also exists in the SubGraphs parent class property
+	* In editor they also exists in the SubGraphs parent class property
 	*/
+	UPROPERTY()
 	TArray<TObjectPtr<UDataflowSubGraph>> DataflowSubGraphs; 
 
 private:
