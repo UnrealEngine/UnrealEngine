@@ -517,3 +517,20 @@ private:
 	};
 	mutable TMap<FObjectKey, FGraphCheckResult> CachedResults;
 };
+
+/** This validation rule checks that a module is only used in emitters with the configured runtime target. */
+UCLASS(Category = "Validation", DisplayName = "Module SimTarget Restriction")
+class UNiagaraValidationRule_ModuleSimTargetRestriction : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+
+	/** How do we want to report the error in the stack */
+	UPROPERTY(EditAnywhere, Category = Validation)
+	ENiagaraValidationSeverity Severity = ENiagaraValidationSeverity::Error;
+	
+	UPROPERTY(EditAnywhere, Category = Validation)
+	ENiagaraSimTarget SupportedSimTarget = ENiagaraSimTarget::CPUSim;
+};

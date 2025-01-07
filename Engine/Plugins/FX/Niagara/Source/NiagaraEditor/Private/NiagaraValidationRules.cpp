@@ -1532,4 +1532,86 @@ void UNiagaraValidationRule_NoMapForOnCpu::CheckValidity(const FNiagaraValidatio
 	}
 }
 
+void UNiagaraValidationRule_ModuleSimTargetRestriction::CheckValidity(const FNiagaraValidationContext& Context,	TArray<FNiagaraValidationResult>& OutResults) const
+{
+	// check to see if we're called from a module
+	if (UNiagaraStackModuleItem* SourceModule = Cast<UNiagaraStackModuleItem>(Context.Source))
+	{
+		if (SourceModule->GetIsEnabled())
+		{
+			ENiagaraScriptUsage ScriptUsage = SourceModule->GetOutputNode()->GetUsage();
+			// system and emitter scripts are always cpu scripts
+			if (FNiagaraUtilities::ConvertScriptUsageToStaticSwitchContext(ScriptUsage) != ENiagaraScriptContextStaticSwitch::Particle && SupportedSimTarget == ENiagaraSimTarget::GPUComputeSim)
+			{
+				OutResults.Emplace(
+					Severity,
+					LOCTEXT("SimTargetModuleCpuError", "This module only supports gpu sim targets"),
+					LOCTEXT("SimTargetModuleCpuDetailedError", "This module is used in a system or emitter script (which are always executed on the cpu), but the module needs to run on the gpu. Place it in a particle script or simulation stage of a gpu emitter."),
+					SourceModule
+				);
+				return;
+			}
+			
+			TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = SourceModule->GetEmitterViewModel();
+			if (EmitterViewModel.IsValid())
+			{
+				ENiagaraSimTarget SimTarget = EmitterViewModel->GetEmitter().GetEmitterData()->SimTarget;
+				if (SimTarget != SupportedSimTarget)
+				{
+					FNiagaraValidationResult& Result = OutResults.Emplace_GetRef(
+						Severity,
+						LOCTEXT("SimTargetModuleError", "Module is not compatible with the current emitter sim target"),
+						LOCTEXT("SimTargetModuleErrorDetailed", "This module has a restriction on the emitter sim target and can't run on both cpu/gpu emitters."),
+						SourceModule
+					);
+					Result.Fixes.Emplace(
+						FNiagaraValidationFix(
+							FText::Format(LOCTEXT("SimTargetModuleErrorFix", "Change emitter sim target to {0}"), FText::FromString(SupportedSimTarget == ENiagaraSimTarget::CPUSim ? "CPUSim" : "GPUComputeSim")),
+							FNiagaraValidationFixDelegate::CreateLambda(
+								[WeakSourceModule=MakeWeakObjectPtr(SourceModule), NewSimTarget=SupportedSimTarget]()
+								{
+									if (UNiagaraStackModuleItem* StackModule = WeakSourceModule.Get())
+									{
+										TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = StackModule->GetEmitterViewModel();
+										if (EmitterViewModel.IsValid())
+										{
+											FVersionedNiagaraEmitter VersionedEmitter = EmitterViewModel->GetEmitter();
+											if (FVersionedNiagaraEmitterData* VersionedEmitterData = VersionedEmitter.GetEmitterData())
+											{
+												const FScopedTransaction Transaction(LOCTEXT("ChangeSimTarget", "Change emitter sim target"));
+												VersionedEmitter.Emitter->Modify();
+												VersionedEmitterData->SimTarget = NewSimTarget;
+
+												FProperty* SimTargetProperty = FindFProperty<FProperty>(FVersionedNiagaraEmitterData::StaticStruct(), GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, SimTarget));
+												FPropertyChangedEvent PropertyChangedEvent(SimTargetProperty);
+												VersionedEmitter.Emitter->PostEditChangeVersionedProperty(PropertyChangedEvent, VersionedEmitter.Version);
+
+												UNiagaraSystem::RequestCompileForEmitter(VersionedEmitter);
+											}
+										}
+									}
+								}
+							)
+						)
+					);
+					Result.Fixes.Emplace(
+						FNiagaraValidationFix(
+							LOCTEXT("SimTargetModuleErrorFixDisable", "Disable module"),
+							FNiagaraValidationFixDelegate::CreateLambda(
+								[WeakSourceModule=MakeWeakObjectPtr(SourceModule)]()
+								{
+									if (UNiagaraStackModuleItem* StackModule = WeakSourceModule.Get())
+									{
+										StackModule->SetEnabled(false);
+									}
+								}
+							)
+						)
+					);
+				}
+			}
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
