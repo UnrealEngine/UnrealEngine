@@ -17,6 +17,12 @@ typedef std::shared_ptr<class TexArray>	TexArrayPtr;
 class UTextureRenderTarget;
 class IRendererModule;
 
+struct TEXTUREGRAPHENGINE_API DrawTilesSettings
+{
+	T_Tiles<FIntPoint>				Position;						/// The position where to put the tiles
+	T_Tiles<FIntPoint>				Size;							/// The size of the tiles
+};
+
 class TEXTUREGRAPHENGINE_API Device_FX : public Device,  public FGCObject
 {
 private: 
@@ -77,7 +83,7 @@ public:
 
 	virtual AsyncDeviceBufferRef	CombineFromTiles(const CombineSplitArgs& CombineArgs) override;
 
-	AsyncDeviceBufferRef			DrawTilesToBuffer_Deferred(DeviceBufferRef buffer, const T_Tiles<DeviceBufferRef>& Tiles);
+	AsyncDeviceBufferRef			DrawTilesToBuffer_Deferred(DeviceBufferRef buffer, const T_Tiles<DeviceBufferRef>& Tiles, const DrawTilesSettings* DrawSettings = nullptr, FLinearColor* ClearColor = nullptr);
 	AsyncDeviceBufferRef			FillTextureArray_Deferred(DeviceBufferRef buffer, const T_Tiles<DeviceBufferRef>& Tiles);
 
 	virtual AsyncDeviceBufferRef	SplitToTiles(const CombineSplitArgs& splitArgs) override;

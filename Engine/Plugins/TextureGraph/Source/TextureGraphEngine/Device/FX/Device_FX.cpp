@@ -18,6 +18,7 @@
 #include <ScreenRendering.h>
 #include <TextureResource.h>
 #include <Engine/TextureRenderTarget2D.h>
+#include "ClearQuad.h"
 
 DECLARE_GPU_STAT_NAMED(Stat_CombineToTiles, TEXT("CombineToTilesProfile"));
 DECLARE_GPU_STAT_NAMED(Stat_SplitFromTiles, TEXT("SplitFromTilesProfile"));
@@ -283,9 +284,9 @@ AsyncDeviceBufferRef Device_FX::FillTextureArray_Deferred(DeviceBufferRef Buffer
 	return cti::make_ready_continuable(Buffer);
 }
 
-AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffer, const T_Tiles<DeviceBufferRef>& Tiles)
+AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffer, const T_Tiles<DeviceBufferRef>& Tiles, const DrawTilesSettings* DrawSettings, FLinearColor* ClearColor)
 {
-	DeviceNativeTaskPtr Task = DeviceNativeTask_Lambda::Create(this, (int32)E_Priority::kSystem, TEXT("DrawTilesToBuffer"), [this, Buffer, Tiles]() mutable -> int32
+	DeviceNativeTaskPtr Task = DeviceNativeTask_Lambda::Create(this, (int32)E_Priority::kSystem, TEXT("DrawTilesToBuffer"), [this, Buffer, Tiles, DrawSettings, ClearColor]() mutable -> int32
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Device_FX_DrawTilesToBuffer);
 			check(IsInRenderingThread());
@@ -310,6 +311,10 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 
 			FRHIRenderPassInfo RenderPassInfo(RTResDest, ERenderTargetActions::Load_Store);
 			DevRHI.BeginRenderPass(RenderPassInfo, TEXT("CopyTexture"));
+
+			if (ClearColor)
+				DrawClearQuad(DevRHI, *ClearColor);
+
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				DevRHI.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -324,6 +329,11 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 
 				FRHISamplerState* PixelSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+				bool bUseInputPositions = DrawSettings != nullptr ? true : false;
+
+				/// Verify that there are either no DrawSettings or they are setup correctly to match the input array dimensions
+				check(!DrawSettings || (DrawSettings->Position.Rows() == Tiles.Rows() && DrawSettings->Position.Cols() == Tiles.Cols()));
+				check(!DrawSettings || (DrawSettings->Size.Rows() == Tiles.Rows() && DrawSettings->Size.Cols() == Tiles.Cols()));
 
 				SetGraphicsPipelineState(DevRHI, GraphicsPSOInit, 0);
 
@@ -343,16 +353,29 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 						UTextureRenderTarget2D* TileRT = TileTex->GetRenderTarget();
 						FRHITexture* TileResource = TileTex->GetRHITexture();
 
-						const float SrcTextureWidth = TileTex->GetWidth();
-						const float SrcTextureHeight = TileTex->GetHeight();
+						float SrcTextureWidth = TileTex->GetWidth();
+						float SrcTextureHeight = TileTex->GetHeight();
 
 						uint32 X1 = XOffset; ///ColId * SrcTextureWidth;
 						uint32 Y1 = 0; ///RowId * SrcTextureHeight;
 
-						for (int32 TAIndex = 0; TAIndex < RowId; TAIndex++)
+						if (!bUseInputPositions)
 						{
-							DeviceBuffer_FX* TileAbove = static_cast<DeviceBuffer_FX*>(Tiles(TAIndex, ColId).get());
-							Y1 += TileAbove->Descriptor().Height;
+							for (int32 TAIndex = 0; TAIndex < RowId; TAIndex++)
+							{
+								DeviceBuffer_FX* TileAbove = static_cast<DeviceBuffer_FX*>(Tiles(TAIndex, ColId).get());
+								Y1 += TileAbove->Descriptor().Height;
+							}
+						}
+						else
+						{
+							const FIntPoint& TilePos = DrawSettings->Position(RowId, ColId);
+							X1 = (uint32)TilePos.X;
+							Y1 = (uint32)TilePos.Y;
+
+							const FIntPoint& TileSize = DrawSettings->Size(RowId, ColId);
+							SrcTextureWidth = TileSize.X;
+							SrcTextureHeight = TileSize.Y;
 						}
 
 						DevRHI.SetViewport(X1, Y1, 0, X1 + ViewportWidth, Y1 + ViewportHeight, 0);
@@ -364,7 +387,7 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 							0, 0,
 							SrcTextureWidth, SrcTextureHeight,
 							0.0f, 0.0f,
-							1.0f, 1.0f,
+							1, 1,
 							TargetSize,
 							FIntPoint(1, 1),
 							VertexShader,

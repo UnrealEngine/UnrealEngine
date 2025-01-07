@@ -222,6 +222,7 @@ protected:
 	size_t							NumCols = 0;		/// Number of columns
 
 public:
+	T_Tiles() = default;
 	T_Tiles(size_t InNumRows, size_t InNumCols) : NumRows(InNumRows), NumCols(InNumCols)
 	{
 		if (NumRows > 0 && NumCols > 0)
