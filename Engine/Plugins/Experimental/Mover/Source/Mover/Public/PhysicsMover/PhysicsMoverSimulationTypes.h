@@ -56,7 +56,7 @@ struct FPhysicsMoverAsyncInput
 	mutable FMoverInputCmdContext InputCmd;
 	mutable FMoverSyncState SyncState;
 
-	TWeakObjectPtr<class UMoverNetworkPhysicsLiaisonComponent> MoverSimulation;
+	TWeakObjectPtr<class UMoverNetworkPhysicsLiaisonComponentBase> MoverSimulation;
 	Chaos::FUniqueIdx MoverIdx;
 };
 

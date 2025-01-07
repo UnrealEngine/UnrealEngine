@@ -2,7 +2,7 @@
 
 #include "PhysicsMover/PhysicsMoverManagerAsyncCallback.h"
 
-#include "Backends/MoverNetworkPhysicsLiaison.h"
+#include "Backends/MoverNetworkPhysicsLiaisonBase.h"
 #include "Chaos/Character/CharacterGroundConstraint.h"
 #include "Chaos/Framework/Parallel.h"
 
@@ -65,7 +65,7 @@ void FPhysicsMoverManagerAsyncCallback::OnPreSimulate_Internal()
 		if (AsyncInput.IsValid())
 		{
 			TUniquePtr<FPhysicsMoverAsyncOutput> AsyncOutput = MakeUnique<FPhysicsMoverAsyncOutput>();
-			AsyncInput.MoverSimulation->OnPreSimulate_Internal(TickParams, AsyncInput, *AsyncOutput);
+			AsyncInput.MoverSimulation->PreSimulate_Internal(TickParams, AsyncInput, *AsyncOutput);
 			ManagerAsyncOutput.PhysicsMoverToAsyncOutput.Add(AsyncInput.MoverIdx, MoveTemp(AsyncOutput));
 		}
 	};

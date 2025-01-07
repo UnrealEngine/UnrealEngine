@@ -9,7 +9,7 @@
 //////////////////////////////////////////////////////////////////////////
 
 class FChaosScene;
-class UMoverNetworkPhysicsLiaisonComponent;
+class UMoverNetworkPhysicsLiaisonComponentBase;
 
 UCLASS()
 class MOVER_API UPhysicsMoverManager : public UWorldSubsystem
@@ -24,11 +24,11 @@ public:
 	void InjectInputs_External(int32 PhysicsStep, int32 NumSteps);
 	void OnPostPhysicsTick(FChaosScene* Scene);
 
-	void RegisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> InPhysicsMoverComp);
-	void UnregisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> InPhysicsMoverComp);
+	void RegisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> InPhysicsMoverComp);
+	void UnregisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> InPhysicsMoverComp);
 
 private:
-	TArray<TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent>> PhysicsMoverComponents;
+	TArray<TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase>> PhysicsMoverComponents;
 	FDelegateHandle InjectInputsExternalCallbackHandle;
 	FDelegateHandle PhysScenePostTickCallbackHandle;
 	class FPhysicsMoverManagerAsyncCallback* AsyncCallback = nullptr;

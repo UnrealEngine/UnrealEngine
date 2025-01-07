@@ -2,7 +2,7 @@
 
 #include "PhysicsMover/PhysicsMoverManager.h"
 
-#include "Backends/MoverNetworkPhysicsLiaison.h"
+#include "Backends/MoverNetworkPhysicsLiaisonBase.h"
 #include "Chaos/Character/CharacterGroundConstraint.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -74,12 +74,12 @@ bool UPhysicsMoverManager::DoesSupportWorldType(const EWorldType::Type WorldType
 
 //////////////////////////////////////////////////////////////////////////
 
-void UPhysicsMoverManager::RegisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> InPhysicsMoverComp)
+void UPhysicsMoverManager::RegisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> InPhysicsMoverComp)
 {
 	PhysicsMoverComponents.AddUnique(InPhysicsMoverComp);
 }
 
-void UPhysicsMoverManager::UnregisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> InPhysicsMoverComp)
+void UPhysicsMoverManager::UnregisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> InPhysicsMoverComp)
 {
 	PhysicsMoverComponents.Remove(InPhysicsMoverComp);
 }
@@ -89,7 +89,7 @@ void UPhysicsMoverManager::UnregisterPhysicsMoverComponent(TWeakObjectPtr<UMover
 void UPhysicsMoverManager::InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
 {
 	// Clear invalid data before we attempt to use it.
-	PhysicsMoverComponents.RemoveAllSwap([](const TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> MoverComp) {
+	PhysicsMoverComponents.RemoveAllSwap([](const TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> MoverComp) {
 		return (MoverComp.IsValid() == false) || (MoverComp->GetUniqueIdx().IsValid() == false);
 		});
 
@@ -98,11 +98,15 @@ void UPhysicsMoverManager::InjectInputs_External(int32 PhysicsStep, int32 NumSte
 	ManagerAsyncInput->Reset();
 	ManagerAsyncInput->AsyncInput.Reserve(PhysicsMoverComponents.Num());
 
-	for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> PhysicsMoverComp : PhysicsMoverComponents)
+	for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> PhysicsMoverComp : PhysicsMoverComponents)
 	{
 		TUniquePtr<FPhysicsMoverAsyncInput> InputData = MakeUnique<FPhysicsMoverAsyncInput>();
 		PhysicsMoverComp->ProduceInput_External(PhysicsStep, NumSteps, *InputData);
-		ManagerAsyncInput->AsyncInput.Add(MoveTemp(InputData));
+		if (InputData->IsValid())
+		{
+			//@todo DanH: either check if it's "valid" or just establish the idx and sim associated with the input up-front
+			ManagerAsyncInput->AsyncInput.Add(MoveTemp(InputData));	
+		}
 	}
 }
 
@@ -111,7 +115,7 @@ void UPhysicsMoverManager::OnPostPhysicsTick(FChaosScene*)
 	while (Chaos::TSimCallbackOutputHandle<FPhysicsMoverManagerAsyncOutput> ManagerAsyncOutput = AsyncCallback->PopFutureOutputData_External())
 	{
 		const double OutputTime = ManagerAsyncOutput->InternalTime;
-		for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> PhysicsMoverComp : PhysicsMoverComponents)
+		for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> PhysicsMoverComp : PhysicsMoverComponents)
 		{
 			Chaos::FUniqueIdx Idx = PhysicsMoverComp->GetUniqueIdx();
 			if (Idx.IsValid())
@@ -124,7 +128,7 @@ void UPhysicsMoverManager::OnPostPhysicsTick(FChaosScene*)
 		}
 	}
 
-	for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> PhysicsMoverComp : PhysicsMoverComponents)
+	for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponentBase> PhysicsMoverComp : PhysicsMoverComponents)
 	{
 		PhysicsMoverComp->PostPhysicsUpdate_External();
 	}
