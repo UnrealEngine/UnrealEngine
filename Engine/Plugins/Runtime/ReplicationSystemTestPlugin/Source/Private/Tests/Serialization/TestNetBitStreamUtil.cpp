@@ -115,4 +115,101 @@ UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestTooLongStringWritesEmptyString)
 	Writer = FNetBitStreamWriter();
 }
 
+UE_NET_TEST_FIXTURE(FNetBitStreamUtilTest, TestReadWriteBytes)
+{
+	alignas(16) const char SrcBuffer[] = "012345679";
+
+	// Test write from offset
+	{
+		Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+		const char* SrcBytes = SrcBuffer + 1;
+		const uint32 ByteCount = 3U;
+
+		WriteBytes(&Writer, reinterpret_cast<const uint8*>(SrcBytes), ByteCount);
+		Writer.CommitWrites();
+
+		UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+		UE_NET_ASSERT_GT(Writer.GetPosBits(), 0U);
+
+		char DstBytes[ByteCount];
+
+		Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+		ReadBytes(&Reader, reinterpret_cast<uint8*>(DstBytes), ByteCount);
+		UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+		UE_NET_ASSERT_EQ(FCStringAnsi::Strncmp(SrcBytes, DstBytes, ByteCount), 0);
+	}
+
+	// Test write entire buffer
+	{
+		Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+		const char* SrcBytes = SrcBuffer;
+		const uint32 ByteCount = 10;
+
+		WriteBytes(&Writer, reinterpret_cast<const uint8*>(SrcBytes), ByteCount);
+		Writer.CommitWrites();
+
+		UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+		UE_NET_ASSERT_GT(Writer.GetPosBits(), 0U);
+
+		char DstBytes[ByteCount];
+
+		Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+		ReadBytes(&Reader, reinterpret_cast<uint8*>(DstBytes), ByteCount);
+		UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+		UE_NET_ASSERT_EQ(FCStringAnsi::Strncmp(SrcBytes, DstBytes, ByteCount), 0);
+	}
+
+	// Test write with misaligned start
+	{
+		Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+		const char* SrcBytes = SrcBuffer + 3;
+		const uint32 ByteCount = 6;
+
+		WriteBytes(&Writer, reinterpret_cast<const uint8*>(SrcBytes), ByteCount);
+		Writer.CommitWrites();
+
+		UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+		UE_NET_ASSERT_GT(Writer.GetPosBits(), 0U);
+
+		char DstBytes[ByteCount];
+
+		Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+		ReadBytes(&Reader, reinterpret_cast<uint8*>(DstBytes), ByteCount);
+		UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+		UE_NET_ASSERT_EQ(FCStringAnsi::Strncmp(SrcBytes, DstBytes, ByteCount), 0);
+	}
+
+	// Test read to offset
+	{
+		Writer.InitBytes(BitStreamBuffer, BitStreamBufferSize);
+
+		const char* SrcBytes = SrcBuffer;
+		const uint32 ByteCount = 10;
+		const uint32 DstOffset = 3;
+
+		WriteBytes(&Writer, reinterpret_cast<const uint8*>(SrcBytes), ByteCount);
+		Writer.CommitWrites();
+
+		UE_NET_ASSERT_FALSE(Writer.IsOverflown());
+		UE_NET_ASSERT_GT(Writer.GetPosBits(), 0U);
+
+		alignas(16) char DstBuffer[16] = {};
+
+		char* DstBytes = DstBuffer + DstOffset;
+
+		Reader.InitBits(BitStreamBuffer, Writer.GetPosBits());
+		ReadBytes(&Reader, reinterpret_cast<uint8*>(DstBytes), ByteCount);
+
+		UE_NET_ASSERT_FALSE(Reader.IsOverflown());
+		UE_NET_ASSERT_EQ(FCStringAnsi::Strncmp(SrcBytes, DstBytes, ByteCount), 0);
+		// Verify byte before and after
+		UE_NET_ASSERT_EQ(DstBuffer[DstOffset - 1], (char)0);
+		UE_NET_ASSERT_EQ(DstBuffer[DstOffset + ByteCount], (char)0);
+	}
+}
+
+
 }

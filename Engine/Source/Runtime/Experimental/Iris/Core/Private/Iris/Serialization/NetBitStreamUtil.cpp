@@ -915,4 +915,62 @@ bool ReadAndVerifySentinelBits(FNetBitStreamReader* Reader, const TCHAR* ErrorSt
 	return ensureAlwaysMsgf(!Reader->IsOverflown() &&  ExpectedValue == ReadValue, TEXT("ReadAndVerifySentinelBits %s failed OverFlow %u Got 0x%u != 0x%u"), ErrorString, Reader->IsOverflown() ? 1U : 0U, ReadValue, ExpectedValue);
 }
 
+void ReadBytes(FNetBitStreamReader* Reader, uint8* Destination, uint32 BytesToRead)
+{
+	if (BytesToRead == 0)
+	{
+		return;
+	}
+
+	uint8* DstData = Destination;
+	// Fix up dst alignment
+	while (((uintptr_t)(DstData) & 3) && BytesToRead)
+	{
+		*(DstData++) = static_cast<uint8>(Reader->ReadBits(8U));
+		--BytesToRead;
+	}
+	// Write full words
+	const uint32 FullWordsToRead = BytesToRead / 4U;
+	if (FullWordsToRead)
+	{
+		Reader->ReadBitStream(reinterpret_cast<uint32*>(DstData), FullWordsToRead * 32U);
+		DstData += FullWordsToRead * 4U;
+		BytesToRead -= FullWordsToRead * 4U;
+	}
+	while (BytesToRead)
+	{
+		*(DstData++) = static_cast<uint8>(Reader->ReadBits(8U));
+		--BytesToRead;
+	}
+}
+
+void WriteBytes(FNetBitStreamWriter* Writer, const uint8* Src, uint32 BytesToWrite)
+{
+	if (BytesToWrite == 0)
+	{
+		return;
+	}
+
+	const uint8* SrcData = Src;
+	// Fix up src alignment
+	while (((uintptr_t)(SrcData) & 3) && BytesToWrite)
+	{
+		Writer->WriteBits(*(SrcData++), 8U);
+		--BytesToWrite;
+	}
+	// Write full words
+	const uint32 FullWordsToWrite = BytesToWrite / 4U;
+	if (FullWordsToWrite)
+	{
+		Writer->WriteBitStream(reinterpret_cast<const uint32*>(SrcData), 0U, FullWordsToWrite * 32);
+		SrcData += FullWordsToWrite * 4U;
+		BytesToWrite -= FullWordsToWrite * 4U;
+	}
+	while (BytesToWrite)
+	{
+		Writer->WriteBits(*(SrcData++), 8U);
+		--BytesToWrite;
+	}
+}
+
 }
