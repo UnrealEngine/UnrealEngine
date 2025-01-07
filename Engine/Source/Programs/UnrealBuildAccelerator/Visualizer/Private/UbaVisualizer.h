@@ -151,6 +151,7 @@ namespace uba
 		void ChangeFontSize(int offset);
 		void Redraw(bool now);
 		void SetActiveFont(const Font& font);
+		void UpdateTheme();
 
 		StringBuffer<256> m_namedTrace;
 		StringBuffer<256> m_fileName;

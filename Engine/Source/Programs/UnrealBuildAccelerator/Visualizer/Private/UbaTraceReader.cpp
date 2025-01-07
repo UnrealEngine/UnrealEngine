@@ -32,6 +32,7 @@ namespace uba
 
 	void TraceView::Clear()
 	{
+		version = 0;
 		sessions.clear();
 		workTracks.clear();
 		strings.clear();
@@ -284,6 +285,9 @@ namespace uba
 	{
 		if (m_memoryEnd == m_memoryPos)
 			return true;
+		
+		if (out.version && (out.version < TraceReadCompatibilityVersion || out.version > TraceVersion))
+			return true;
 
 		u64 toRead = m_memoryEnd - m_memoryPos;
 		BinaryReader traceReader(m_memoryPos);
@@ -294,17 +298,19 @@ namespace uba
 				return true;
 			u32 traceSize = traceReader.ReadU32(); (void)traceSize;
 			u32 version = traceReader.ReadU32();
-			if (version < TraceReadCompatibilityVersion || version > TraceVersion)
-				return m_logger.Error(L"Incompatible trace version (%u). Current executable supports version %u to %u.", version, TraceReadCompatibilityVersion, TraceVersion);
+			out.version = version;
 
 			bool replay = maxTime != ~u64(0);
 
-			out.version = version;
 			u32 hostProcessId = traceReader.ReadU32();
 			m_hostProcess = 0;
 			if (trackHost && !replay)
 				m_hostProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
 			u64 traceSystemStartTimeUs = 0;
+
+			if (version < TraceReadCompatibilityVersion || version > TraceVersion)
+				return true;//m_logger.Error(L"Incompatible trace version (%u). Current executable supports version %u to %u.", version, TraceReadCompatibilityVersion, TraceVersion);
+
 			if (version >= 18)
 				traceSystemStartTimeUs = traceReader.Read7BitEncoded();
 			if (version >= 18)
