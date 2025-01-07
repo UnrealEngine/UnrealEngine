@@ -72,6 +72,7 @@ namespace uba
 		inline u64 Read7BitEncoded();
 		template<typename CharType> inline CharType ReadUtf8Char();
 		TString ReadLongString();
+		inline bool TryRead7BitEncoded(u64& outValue);
 		inline u32 PeekU32();
 		inline u64 PeekU64();
 		inline void Skip(u64 size) { m_pos += size; }
@@ -445,6 +446,24 @@ namespace uba
 			++byteIndex;
 		} while (hasMoreBytes);
 		return result;
+	}
+
+	bool BinaryReader::TryRead7BitEncoded(u64& outValue)
+	{
+		u64 result = 0;
+		u64 byteIndex = 0;
+		bool hasMoreBytes;
+		do
+		{
+			if (m_pos == m_end)
+				return false;
+			u8 value = *m_pos++;
+			hasMoreBytes = value & 0x80;
+			result |= u64(value & 0x7f) << (byteIndex * 7);
+			++byteIndex;
+		} while (hasMoreBytes);
+		outValue = result;
+		return true;
 	}
 
 	template<typename CharType>

@@ -1706,7 +1706,7 @@ namespace uba
 		u32 haveSize = reader.ReadU32();
 		u32 size = bucket.m_pathTable.GetSize();
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
-		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
+		writer.WriteBytes(bucket.m_pathTable.GetMemory() + haveSize, toSend);
 		return true;
 	}
 

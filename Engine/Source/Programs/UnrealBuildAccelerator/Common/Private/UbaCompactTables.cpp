@@ -343,6 +343,18 @@ namespace uba
 		}
 	}
 
+	u8* CompactPathTable::BeginCommit(u64 size)
+	{
+		if (!m_pathTableMem.memory)
+			m_pathTableMem.Init(PathTableMaxSize);
+		return (u8*)m_pathTableMem.AllocateNoLock(size, 1, TC("CompactPathTable"));
+	}
+
+	void CompactPathTable::EndCommit(u8* data, u64 written)
+	{
+		m_pathTableMem.writtenSize = data - m_pathTableMem.memory + written;
+	}
+
 	void CompactPathTable::Swap(CompactPathTable& other)
 	{
 		m_offsets.Swap(other.m_offsets);
@@ -572,6 +584,21 @@ namespace uba
 			UBA_ASSERT(added);
 			*casKeyOffset = offset;
 		}
+	}
+
+	u8* CompactCasKeyTable::BeginCommit(u64 size)
+	{
+		if (!m_casKeyTableMem.memory)
+			m_casKeyTableMem.Init(CasKeyTableMaxSize);
+		if (!m_offsets.IsInitialized())
+			m_offsets.Init(CasKeyLookupInitialCount);
+		void* mem = m_casKeyTableMem.AllocateNoLock(size, 1, TC("CompactCasKeyTable"));
+		return (u8*)mem;
+	}
+
+	void CompactCasKeyTable::EndCommit(u8* data, u64 written)
+	{
+		m_casKeyTableMem.writtenSize = data - m_casKeyTableMem.memory + written;
 	}
 
 	void CompactCasKeyTable::Debug(const CompactPathTable& pathTable)

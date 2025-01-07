@@ -31,6 +31,8 @@ namespace uba
 		u32 GetVersion();
 
 		void ReadMem(BinaryReader& reader, bool populateLookup);
+		u8* BeginCommit(u64 size);
+		void EndCommit(u8* data, u64 written);
 		void Swap(CompactPathTable& other);
 
 		u64 GetPathCount() { return m_offsets.Size(); }
@@ -69,6 +71,8 @@ namespace uba
 		ReaderWriterLock& GetLock() { return m_lock; }
 
 		void ReadMem(BinaryReader& reader, bool populateLookup);
+		u8* BeginCommit(u64 size);
+		void EndCommit(u8* data, u64 written);
 		void Swap(CompactCasKeyTable& other);
 
 		void Debug(const CompactPathTable& pathTable);

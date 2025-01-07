@@ -47,19 +47,21 @@ namespace uba
 
 		u32 id = 0;
 
+		ReaderWriterLock serverPathTableNetworkLock;
 		CompactPathTable serverPathTable;
+		Atomic<u32> serverPathTableSize;
+
+		ReaderWriterLock serverCasKeyTableNetworkLock;
 		CompactCasKeyTable serverCasKeyTable;
+		Atomic<u32> serverCasKeyTableSize;
 
 		CompactPathTable sendPathTable;
-		CompactCasKeyTable sendCasKeyTable;
-
-		ReaderWriterLock pathTableNetworkLock;
+		ReaderWriterLock sendPathTableNetworkLock;
 		u32 pathTableSizeSent = 0;
 
-		ReaderWriterLock casKeyTableNetworkLock;
+		CompactCasKeyTable sendCasKeyTable;
+		ReaderWriterLock sendCasKeyTableNetworkLock;
 		u32 casKeyTableSizeSent = 0;
-
-		Atomic<u32> availableCasKeyTableSize;
 	};
 
 	CacheClient::CacheClient(const CacheClientCreateInfo& info)
@@ -868,7 +870,7 @@ namespace uba
 
 	bool CacheClient::SendPathTable(Bucket& bucket, u32 requiredPathTableSize)
 	{
-		SCOPED_WRITE_LOCK(bucket.pathTableNetworkLock, lock);
+		SCOPED_WRITE_LOCK(bucket.sendPathTableNetworkLock, lock);
 		if (requiredPathTableSize <= bucket.pathTableSizeSent)
 			return true;
 
@@ -892,7 +894,7 @@ namespace uba
 
 	bool CacheClient::SendCasTable(Bucket& bucket, u32 requiredCasTableSize)
 	{
-		SCOPED_WRITE_LOCK(bucket.casKeyTableNetworkLock, lock);
+		SCOPED_WRITE_LOCK(bucket.sendCasKeyTableNetworkLock, lock);
 		if (requiredCasTableSize <= bucket.casKeyTableSizeSent)
 			return true;
 
@@ -1063,76 +1065,126 @@ namespace uba
 
 	bool CacheClient::FetchCasTable(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
 	{
-		if (HasEnoughData(bucket, requiredCasTableOffset, bucket.availableCasKeyTableSize))
+		if (HasEnoughData(bucket, requiredCasTableOffset))
 			return true;
 		return FetchCasTable2(bucket, stats, requiredCasTableOffset);
+	}
+
+	template<typename TableType>
+	bool CacheClient::FetchCompactTable(u32 bucketId, TableType& table, u32 requiredTableSize, u8 messageType)
+	{
+		u32 tableSize = table.GetSize();
+		u32 messageFetchSize = u32(m_client.GetMessageMaxSize() - m_client.GetMessageReceiveHeaderSize());
+		u32 totalFetchSize = requiredTableSize - tableSize;
+		u32 messageCount = (totalFetchSize + messageFetchSize - 1) / messageFetchSize;
+
+		u8* data = table.BeginCommit(totalFetchSize);
+
+		struct Entry
+		{
+			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(true) {}
+			NetworkMessage message;
+			BinaryReader reader;
+			Event done;
+		};
+
+		List<Entry> entries;
+		for (u32 i=0; i!=messageCount; ++i)
+		{
+			Entry& e = entries.emplace_back(data, i, messageFetchSize);
+			StackBinaryWriter<32> writer;
+			e.message.Init(m_client, CacheServiceId, messageType, writer);
+			writer.Write7BitEncoded(MakeId(bucketId));
+			writer.WriteU32(tableSize + i*messageFetchSize);
+			if (!e.message.SendAsync(e.reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &e.done))
+				return false;
+		}
+
+		u32 timeOutTimeMs = 5*60*1000;
+
+		u64 written = 0;
+		for (Entry& e : entries)
+		{
+			if (!e.done.IsSet(timeOutTimeMs))
+				return false;
+			if (!e.message.ProcessAsyncResults(e.reader))
+				return false;
+			written += e.reader.GetLeft();
+		}
+		table.EndCommit(data, written);
+		return true;
 	}
 
 	UBA_NOINLINE bool CacheClient::FetchCasTable2(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
 	{
 		TimerScope ts2(stats.fetchCasTable);
-
-		StackBinaryReader<SendMaxSize> reader;
-
-		SCOPED_WRITE_LOCK(bucket.casKeyTableNetworkLock, lock); // Use one lock over both queries
+		u32 requiredPathTableOffset = 0;
 		{
-			bool messageSent = false;
-			while (true)
+			SCOPED_WRITE_LOCK(bucket.serverCasKeyTableNetworkLock, lock);
+			while (!HasEnoughCasData(bucket, requiredCasTableOffset, requiredPathTableOffset))
 			{
-				u32 tableSize = bucket.serverCasKeyTable.GetSize();
-				if (HasEnoughData(bucket, requiredCasTableOffset, tableSize))
-				{
-					if (!messageSent)
-						return true;
-					break;
-				}
-
-				StackBinaryWriter<16> writer;
-				NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchCasTable, writer);
-				writer.Write7BitEncoded(MakeId(bucket.id));
-				writer.WriteU32(tableSize);
-
-				reader.Reset();
-				if (!msg.Send(reader))
+				if (!FetchCompactTable(bucket.id, bucket.serverCasKeyTable, requiredCasTableOffset + sizeof(CasKey) + 8, CacheMessageType_FetchCasTable2))
 					return false;
-				reader.ReadU32();
-				messageSent = true;
-				bucket.serverCasKeyTable.ReadMem(reader, false);
+				bucket.serverCasKeyTableSize = bucket.serverCasKeyTable.GetSize();
 			}
 		}
 		{
-			u32 targetSize = ~0u; // For now, read all because we don't know how much we need (it would require parsing all path offsets in caskey table)
-			while (bucket.serverPathTable.GetSize() < targetSize)
+			SCOPED_WRITE_LOCK(bucket.serverPathTableNetworkLock, lock);
+			while (!HasEnoughPathData(bucket, requiredPathTableOffset))
 			{
-				StackBinaryWriter<16> writer;
-				NetworkMessage msg(m_client, CacheServiceId, CacheMessageType_FetchPathTable, writer);
-				writer.Write7BitEncoded(MakeId(bucket.id));
-				writer.WriteU32(bucket.serverPathTable.GetSize());
-
-				reader.Reset();
-				if (!msg.Send(reader))
+				u32 targetSize = requiredPathTableOffset + 200;
+				if (!FetchCompactTable(bucket.id, bucket.serverPathTable, targetSize, CacheMessageType_FetchPathTable2))
 					return false;
-				u32 size = reader.ReadU32();
-				if (targetSize == ~0u)
-					targetSize = size;
-
-				bucket.serverPathTable.ReadMem(reader, false);
+				bucket.serverPathTableSize = bucket.serverPathTable.GetSize();
 			}
 		}
-
-		bucket.availableCasKeyTableSize = bucket.serverCasKeyTable.GetSize();
 		return true;
 	}
 
-	bool CacheClient::HasEnoughData(Bucket& bucket, u32 requiredCasTableOffset, u32 tableSize)
+	bool CacheClient::HasEnoughData(Bucket& bucket, u32 requiredCasTableOffset)
 	{
-		u32 neededSize = requiredCasTableOffset + 4;
+		u32 pathOffset;
+		if (!HasEnoughCasData(bucket, requiredCasTableOffset, pathOffset))
+			return false;
+		if (!HasEnoughPathData(bucket, pathOffset))
+			return false;
+		return true;
+	}
+
+	bool CacheClient::HasEnoughCasData(Bucket& bucket, u32 requiredCasTableOffset, u32& outPathOffset)
+	{
+		u32 tableSize = bucket.serverCasKeyTableSize;
+		// CasKeyTable is 7bitEncoded(pathoffset) + CasKey... path table offset is minimum 1 byte
+		u32 neededSize = requiredCasTableOffset + 1 + sizeof(CasKey);
 		if (neededSize > tableSize)
 			return false;
 		BinaryReader r(bucket.serverCasKeyTable.GetMemory(), requiredCasTableOffset, tableSize);
-		u8 bytesNeeded = Get7BitEncodedCount(r.Read7BitEncoded());
-		neededSize = requiredCasTableOffset + bytesNeeded + sizeof(CasKey);
+		outPathOffset = u32(r.Read7BitEncoded());
+		neededSize = requiredCasTableOffset + Get7BitEncodedCount(outPathOffset) + sizeof(CasKey);
 		return neededSize <= tableSize;
+	}
+
+	bool CacheClient::HasEnoughPathData(Bucket& bucket, u32 requiredPathTableOffset)
+	{
+		u32 tableSize = bucket.serverPathTableSize;
+		// PathTable is 7bitEncoded(parentoffset) + 7bitEncoded(stroffset). If stroffset is 0, then string is after stroffset
+		if (requiredPathTableOffset + 200 < tableSize) // Early out. no filename without path + two 7bit encoded values are larger than this
+			return true;
+		if (requiredPathTableOffset + 2 > tableSize) // This means that it must be at least 2 bytes
+			return false;
+		BinaryReader r(bucket.serverPathTable.GetMemory(), requiredPathTableOffset, tableSize);
+		u64 value;
+		if (!r.TryRead7BitEncoded(value)) // Parent offset
+			return false;
+		if (!r.TryRead7BitEncoded(value)) // stroffset
+			return false;
+		if (value) // non-0 means it has the string segment before required offset
+			return true;
+		if (!r.TryRead7BitEncoded(value)) // string length
+			return false;
+		if (r.GetLeft() < value) // Actual string in bytes
+			return false;
+		return true;
 	}
 
 	bool CacheClient::ReportUsedEntry(Vector<ProcessLogLine>& outLogLines, bool ownedLogLines, Bucket& bucket, const CasKey& cmdKey, u32 entryId)
