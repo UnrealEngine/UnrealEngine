@@ -192,6 +192,12 @@ namespace Chaos
 			SetPrevNextDataHelper<ESetPrevNextDataMode::Prev>(*Results.Prev);
 
 			Results.Next = PotentialNext;
+
+			// Move any non applied DirtyRigidErrors from previous to next
+			if (Results.Prev->DirtyRigidErrors.Num() > 0)
+			{
+				Results.Next->DirtyRigidErrors.Append(Results.Prev->DirtyRigidErrors);
+			}
 			
 			if(PotentialNext->ExternalEndTime <= LatestTimeSeen)
 			{

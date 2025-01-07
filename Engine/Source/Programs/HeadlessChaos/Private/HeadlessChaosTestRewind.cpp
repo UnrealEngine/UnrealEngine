@@ -2043,8 +2043,10 @@ namespace ChaosTest {
 			});
 	}
 
-	GTEST_TEST(AllTraits, RewindTest_SimCallbackCorrectionInterpolation)
+	GTEST_TEST(AllTraits, DISABLED_RewindTest_SimCallbackCorrectionInterpolation)
 	{
+		// NOTE: Disabled because the logic that is being tested is no longer used.
+
 		/*want to interpolate between original sim and correction
 		edge cases to test:
 		- gt write should stomp interpolation

@@ -601,6 +601,12 @@ namespace Chaos
 
 			MSolver->UpdateStatCounters();
 
+			if (FRewindData* RewindData = MSolver->GetRewindData())
+			{
+				SCOPE_CYCLE_COUNTER(STAT_RewindFinishFrame);
+				RewindData->FinishFrame();
+			}
+
 			//Editor ticks with 0 dt. We don't want to buffer any dirty data from this since it won't be consumed
 			//TODO: handle this more gracefully
 			if(MDeltaTime > 0)
@@ -622,12 +628,6 @@ namespace Chaos
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(ShrinkParticleArrays);
 				MSolver->GetParticles().ShrinkArrays(CVars::ChaosArrayCollectionMaxSlackFraction, CVars::ChaosArrayCollectionMinSlack);
-			}
-
-			if (FRewindData* RewindData = MSolver->GetRewindData())
-			{
-				SCOPE_CYCLE_COUNTER(STAT_RewindFinishFrame);
-				RewindData->FinishFrame();
 			}
 		}
 
