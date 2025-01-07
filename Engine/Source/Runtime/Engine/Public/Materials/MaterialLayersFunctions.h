@@ -256,8 +256,15 @@ public:
 	// Find the node which is the head of the list of siblings where InNodeID belongs
 	FNodeId GetSiblingHeadId(FNodeId InNodeId) const;
 
+	// Find the node which is the previous sibling to the specified node
+	// The Next sibling is directly available in the FNode struct, not the previous one
+	FNodeId GetPreviousSiblingId(FNodeId InNodeId) const;
+
 	// Gather the list of children for this node
 	TArray<FNodeId> GetChildrenIds(FNodeId InNodeId) const;
+
+	// Find the last of the children in the specified node
+	FNodeId GetChildrenTailId(FNodeId InNodeId) const;
 
 	// Return the depth of the node in the tree, the root is depth 0
 	// the first valid node in the tree under the root is depth 1
@@ -287,7 +294,7 @@ public:
 	// Traverser Utility
 	using FNodeVisitor = void (*)(FNodeId InNodeId, int32 InDepth, int32 InSiblingNum, const FPayload& InPayload);
 	template <typename V>
-	FNodeId TraverseNode(V InVisitor, FNodeId InNodeId, int32 InDepth, int32 InSiblingNum) const
+	FNodeId TraverseNode(V InVisitor, FNodeId InNodeId, int32 InDepth, int32 InSiblingNum, bool ReverseOrder = false) const
 	{
 		// First plan for the next child node and sibling we will be visiting
 		// default with the InNodeId is the root case
@@ -307,6 +314,18 @@ public:
 			// And since we have visited a valid node, lets visit the children next and the next sibling after
 			NextChildId = Node.ChildrenHead;
 			NextSiblingId = Node.NextSibling;
+			if (ReverseOrder)
+			{
+				NextChildId = GetChildrenTailId(InNodeId);
+				NextSiblingId = GetPreviousSiblingId(InNodeId);
+			}
+		}
+		else
+		{
+			if (ReverseOrder)
+			{
+				NextChildId = GetChildrenTailId(InvalidId);
+			}
 		}
 
 		// Traverse children
@@ -315,7 +334,7 @@ public:
 			int32 SiblingNum = 0;
 			while (IsValidId(NextChildId))
 			{
-				NextChildId = TraverseNode(InVisitor, NextChildId, InDepth, SiblingNum);
+				NextChildId = TraverseNode(InVisitor, NextChildId, InDepth, SiblingNum, ReverseOrder);
 				SiblingNum++;
 			}
 			InDepth--;
@@ -328,6 +347,11 @@ public:
 	void Traverse(V InVisitor, FNodeId InRootNodeId = InvalidId) const
 	{
 		TraverseNode(InVisitor, InRootNodeId, 0, 0);
+	}
+	template <typename V>
+	void TraverseBottomUp(V InVisitor, FNodeId InRootNodeId = InvalidId) const
+	{
+		TraverseNode(InVisitor, InRootNodeId, 0, 0, true);
 	}
 
 	// Logging the tree data structure, useful for debugging

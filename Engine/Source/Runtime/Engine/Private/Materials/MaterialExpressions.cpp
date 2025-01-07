@@ -18407,6 +18407,25 @@ FLayerNodeIdArray FMaterialLayersFunctionsTree::GetChildrenIds(FNodeId InNodeId)
 	return ChildrendIds;
 }
 
+FLayerNodeId FMaterialLayersFunctionsTree::GetChildrenTailId(FNodeId InNodeId) const
+{
+	FNodeId NextChildId = Root;
+	FNode* Node = GetNode(InNodeId);
+	if (Node)
+		NextChildId = Node->ChildrenHead;
+
+	while (IsValidId(NextChildId))
+	{
+		Node = GetNode(NextChildId);
+		if (Node && IsValidId(Node->NextSibling))
+			NextChildId = Node->NextSibling;
+		else
+			break;
+	}
+
+	return NextChildId;
+}
+
 int32 FMaterialLayersFunctionsTree::GetDepth(FNodeId InNodeId) const
 {
 	int32 Depth = 0;
@@ -18449,6 +18468,30 @@ FLayerNodeId FMaterialLayersFunctionsTree::GetSiblingHeadId(FNodeId InNodeId) co
 	}
 
 	return HeadNodeId;
+}
+
+FLayerNodeId FMaterialLayersFunctionsTree::GetPreviousSiblingId(FNodeId InNodeId) const
+{
+	// Go to the sibling head
+	// and walk next until next is the specified node
+	FLayerNodeId PrevSibling = GetSiblingHeadId(InNodeId);
+
+	// if the queried node IS the first of the siblings then no more prev siblings
+	if (!IsValidId(PrevSibling) || (PrevSibling == InNodeId))
+		return InvalidId;
+
+	// LEt's look for the Node whose next sibling IS the queried nodeID
+	while (IsValidId(PrevSibling))
+	{
+		FNode* Node = GetNode(PrevSibling); 
+		if (Node->NextSibling == InNodeId)
+		{
+			break;
+		}
+		PrevSibling = Node->NextSibling;
+	}
+
+	return PrevSibling;
 }
 
 FLayerNodeId FMaterialLayersFunctionsTree::AddNode(const FPayload& InPayload, FNodeId InParent, int32 InAtChildIndex)
@@ -18765,7 +18808,7 @@ namespace MLFT {
 			{
 				TraverseNodes.Add({ InNodeId,  InDepth, InPayload });
 			};
-		LFRD->Tree.Traverse(Visitor);
+		LFRD->Tree.TraverseBottomUp(Visitor);
 
 		for (auto ItNode = TraverseNodes.begin(); ItNode != TraverseNodes.end(); ++ItNode)
 		{
@@ -19081,6 +19124,10 @@ void FMaterialLayersFunctions::AddDefaultBackgroundLayer()
 	AppendLayerNode(-1, -1);
 	FText LayerName = FText(LOCTEXT("Background", "Background"));
 	EditorOnly.LayerNames[0] = LayerName;
+	// Use a consistent Guid for the background layer
+	// Default constructor assigning different guids will break FStructUtils::AttemptToFindUninitializedScriptStructMembers
+	EditorOnly.LayerGuids[0] = (BackgroundGuid);
+
 #else
 
 	// Default to a non-blended "background" layer
