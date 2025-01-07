@@ -29,51 +29,29 @@ struct FBinding
 class FCommandBuffer
 {
 public:
-	static iree_status_t Create(iree_allocator_t HostAllocator,
-								iree_hal_device_t* Device,
-								iree_hal_command_buffer_mode_t Mode,
-								iree_hal_command_category_t CommandCategories,	
-								iree_hal_queue_affinity_t QueueAffinity,
-								iree_host_size_t BindingCapacity,
-								iree_hal_command_buffer_t** OutCommandBuffer)
+	static iree_status_t Create(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, iree_hal_command_buffer_mode_t Mode, iree_hal_command_category_t CommandCategories, iree_hal_queue_affinity_t QueueAffinity, iree_host_size_t BindingCapacity, iree_hal_command_buffer_t** OutCommandBuffer)
 	{
 		check(OutCommandBuffer);
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 
-		FCommandBuffer* CommandBuffer;
-		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*CommandBuffer), (void**)&CommandBuffer));
-		iree_hal_command_buffer_initialize(Device, Mode, CommandCategories,
-											QueueAffinity, BindingCapacity,
-											&FCommandBuffer::VTable, &CommandBuffer->Base);
+		FCommandBuffer* CommandBuffer = nullptr;
+		iree_host_size_t TotalSize = sizeof(*CommandBuffer) + iree_hal_command_buffer_validation_state_size(Mode, BindingCapacity);
+
+		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, TotalSize, (void**)&CommandBuffer));
+		uint8_t* ValidationStatePtr = (uint8_t*)CommandBuffer + sizeof(*CommandBuffer);
+
+		iree_hal_command_buffer_initialize(DeviceAllocator, Mode, CommandCategories, QueueAffinity, BindingCapacity, ValidationStatePtr, &FCommandBuffer::VTable, &CommandBuffer->Base);
 		CommandBuffer->HostAllocator = HostAllocator;
-		CommandBuffer->Device = Device;
+		CommandBuffer->DeviceAllocator = DeviceAllocator;
 
 		*OutCommandBuffer = (iree_hal_command_buffer_t*)CommandBuffer;
 		return iree_ok_status();
 	}
 
-	iree_status_t BindDescriptorSet(iree_hal_pipeline_layout_t* PipelineLayout, uint32 Set, iree_host_size_t BindingCount, const iree_hal_descriptor_set_binding_t* Bindings)
-	{
-		for (int i = 0; i < BindingCount; i++) {
-			const iree_hal_descriptor_set_binding_t& IREEBinding = Bindings[i];
-
-			check(IREEBinding.binding == i);
-			check(IREEBinding.buffer);
-			check(IREEBinding.offset == 0);
-
-			FBinding Binding;
-			Binding.Buffer = BufferHandle(IREEBinding.buffer);
-
-			RecordedBindings.Add(Binding);
-		}
-		return iree_ok_status();
-	}
-
-	iree_status_t Dispatch(iree_hal_executable_t* Executable, int32 EntryPoint, uint32 WorkgroupX, uint32 WorkgroupY, uint32 WorkgroupZ)
+	iree_status_t Dispatch(iree_hal_executable_t* Executable, int32 EntryPoint, const uint32 WorkgroupCount[3], iree_const_byte_span_t Constants, iree_hal_buffer_ref_list_t Bindings, iree_hal_dispatch_flags_t Flags)
 	{
 		// using namespace UE::IREEDriverRDGShaders::Internal;
 
-		iree_hal_allocator_t* DeviceAllocator = iree_hal_device_allocator(Device);
 		FRDGBuilder& GraphBuilder = DeviceAllocatorGetGraphBuilder(DeviceAllocator); // TODO 
 
 		check(RecordedBindings.Num() == 3);
@@ -132,7 +110,7 @@ public:
 				Shader,
 				ShaderParameterMetadata,
 				ShaderParameters,
-				FIntVector(WorkgroupX, WorkgroupY, WorkgroupZ));
+				FIntVector(WorkgroupCount[0], WorkgroupCount[1], WorkgroupCount[2]));
 
 			AddCopyBufferPass(GraphBuilder, RecordedBindings[2].Buffer, ResultCopy);
 		}
@@ -225,85 +203,45 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t DiscardBuffer(iree_hal_command_buffer_t* BaseCommandBuffer,
-										iree_hal_buffer_t* Buffer)
+	static iree_status_t DiscardBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t BufferRef)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t FillBuffer(iree_hal_command_buffer_t* BaseCommandBuffer,
-									iree_hal_buffer_t* TargetBuffer,
-									iree_device_size_t TargetOffset,
-									iree_device_size_t Length,
-									const void* Pattern,
-									iree_host_size_t PatternLength)
+	static iree_status_t FillBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t TargetRef, const void* Pattern, iree_device_size_t PatternLength)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t UpdateBuffer(iree_hal_command_buffer_t* BaseCommandBuffer,
-										const void* SourceBuffer,
-										iree_host_size_t SourceOffset,
-										iree_hal_buffer_t* TargetBuffer,
-										iree_device_size_t TargetOffset,
-										iree_device_size_t Length)
+	static iree_status_t UpdateBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, const void* SourceBuffer, iree_host_size_t SourceOffset, iree_hal_buffer_ref_t TargetRef)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		//return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		return iree_ok_status();
 	}
 
-	static iree_status_t CopyBuffer(iree_hal_command_buffer_t* BaseCommandBuffer,
-									iree_hal_buffer_t* SourceBuffer,
-									iree_device_size_t SourceOffset,
-									iree_hal_buffer_t* TargetBuffer,
-									iree_device_size_t TargetOffset,
-									iree_device_size_t Length)
+	static iree_status_t CopyBuffer(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_buffer_ref_t SourceRef, iree_hal_buffer_ref_t TargetRef)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t Collective(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_channel_t* Channel, iree_hal_collective_op_t Op, uint32 Param, iree_hal_buffer_binding_t SendBinding, iree_hal_buffer_binding_t ReceiveBinding, iree_device_size_t ElementCount)
+	static iree_status_t Collective(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_channel_t* Channel, iree_hal_collective_op_t Op, uint32 Param, iree_hal_buffer_ref_t SendingRef, iree_hal_buffer_ref_t ReceivingRef, iree_device_size_t ElementCount)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t PushConstants(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_pipeline_layout_t* PipelineLayout, iree_host_size_t Ofsset, const void* Values, iree_host_size_t ValuesLength)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
-	}
-
-	static iree_status_t PushDescriptorSet(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_pipeline_layout_t* PipelineLayout, uint32 Set, iree_host_size_t BindingCount, const iree_hal_descriptor_set_binding_t* Bindings)
+	static iree_status_t Dispatch(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_executable_t* Executable, int32 EntryPoint, const uint32 WorkgroupCount[3], iree_const_byte_span_t Constants, iree_hal_buffer_ref_list_t Bindings, iree_hal_dispatch_flags_t Flags)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		
-		return Cast(BaseCommandBuffer)->BindDescriptorSet(PipelineLayout, Set, BindingCount, Bindings);
+		return Cast(BaseCommandBuffer)->Dispatch(Executable, EntryPoint, WorkgroupCount, Constants, Bindings, Flags);
 	}
 
-	static iree_status_t Dispatch(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_executable_t* Executable, int32 EntryPoint, uint32 WorkgroupX, uint32 WorkgroupY, uint32 WorkgroupZ)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		
-		return Cast(BaseCommandBuffer)->Dispatch(Executable, EntryPoint, WorkgroupX, WorkgroupY, WorkgroupZ);
-	}
-
-	static iree_status_t DispatchIndirect(iree_hal_command_buffer_t* BaseCommandBuffer,
-											iree_hal_executable_t* Executable,
-											int32 EntryPoint,
-											iree_hal_buffer_t* WorkgroupsBuffer,
-											iree_device_size_t WorkgroupsOffset)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
-	}
-	static iree_status_t ExecuteCommands(iree_hal_command_buffer_t* BaseCommandBuffer,
-											iree_hal_command_buffer_t* Commands,
-											iree_hal_buffer_binding_table_t BindingTable)
+	static iree_status_t DispatchIndirect(iree_hal_command_buffer_t* BaseCommandBuffer, iree_hal_executable_t* Executable, int32 EntryPoint, iree_hal_buffer_ref_t WorkgroupsRef, iree_const_byte_span_t Constants, iree_hal_buffer_ref_list_t Bindings, iree_hal_dispatch_flags_t Flags)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
@@ -313,7 +251,7 @@ private:
 
 	iree_hal_command_buffer_t Base;
 	iree_allocator_t HostAllocator;
-	iree_hal_device_t* Device;
+	iree_hal_allocator_t* DeviceAllocator;
 
 	TArray<FBinding> RecordedBindings;
 };
@@ -334,25 +272,22 @@ const iree_hal_command_buffer_vtable_t FCommandBuffer::VTable =
 	.update_buffer = FCommandBuffer::UpdateBuffer,
 	.copy_buffer = FCommandBuffer::CopyBuffer,
 	.collective = FCommandBuffer::Collective,
-	.push_constants = FCommandBuffer::PushConstants,
-	.push_descriptor_set = FCommandBuffer::PushDescriptorSet,
 	.dispatch = FCommandBuffer::Dispatch,
 	.dispatch_indirect = FCommandBuffer::DispatchIndirect,
-	.execute_commands = FCommandBuffer::ExecuteCommands
 };
 
 } // namespace Private
 
 iree_status_t CommandBufferCreate(
 	iree_allocator_t HostAllocator,
-	iree_hal_device_t* Device,
+	iree_hal_allocator_t* DeviceAllocator,
 	iree_hal_command_buffer_mode_t Mode,
 	iree_hal_command_category_t CommandCategories,	
 	iree_hal_queue_affinity_t QueueAffinity,
 	iree_host_size_t BindingCapacity,
 	iree_hal_command_buffer_t** OutCommandBuffer)
 {
-	return Private::FCommandBuffer::Create(HostAllocator, Device, Mode, CommandCategories, QueueAffinity, BindingCapacity, OutCommandBuffer);
+	return Private::FCommandBuffer::Create(HostAllocator, DeviceAllocator, Mode, CommandCategories, QueueAffinity, BindingCapacity, OutCommandBuffer);
 }
 
 } // UE::IREE

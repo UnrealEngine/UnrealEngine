@@ -11,7 +11,8 @@
 #include "iree/hal/api.h"
 #include "iree/hal/drivers/hip/dynamic_symbols.h"
 #include "iree/hal/drivers/hip/hip_headers.h"
-#include "iree/hal/drivers/hip/tracing.h"
+#include "iree/hal/drivers/hip/rccl_dynamic_symbols.h"
+#include "iree/hal/utils/stream_tracing.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,9 +30,10 @@ extern "C" {
 // retained by the source deferred command buffer and as such the |block_pool|
 // and can be NULL to avoid a double copy.
 iree_status_t iree_hal_hip_stream_command_buffer_create(
-    iree_hal_device_t* device,
+    iree_hal_allocator_t* device_allocator,
     const iree_hal_hip_dynamic_symbols_t* hip_symbols,
-    iree_hal_hip_tracing_context_t* tracing_context,
+    const iree_hal_hip_nccl_dynamic_symbols_t* nccl_symbols,
+    iree_hal_stream_tracing_context_t* tracing_context,
     iree_hal_command_buffer_mode_t mode,
     iree_hal_command_category_t command_categories,
     iree_host_size_t binding_capacity, hipStream_t stream,
@@ -42,6 +44,11 @@ iree_status_t iree_hal_hip_stream_command_buffer_create(
 bool iree_hal_hip_stream_command_buffer_isa(
     iree_hal_command_buffer_t* command_buffer);
 
+// This is to be called after a command buffer has been submitted
+// in order to notify the tracing system that there are events
+// to collect.
+void iree_hal_hip_stream_notify_submitted_commands(
+    iree_hal_command_buffer_t* base_command_buffer);
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

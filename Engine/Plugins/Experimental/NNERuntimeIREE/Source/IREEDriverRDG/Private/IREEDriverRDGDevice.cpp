@@ -5,11 +5,9 @@
 #ifdef WITH_IREE_DRIVER_RDG
 
 #include "IREEDriverRDGCommandBuffer.h"
-#include "IREEDriverRDGDescriptorSetLayout.h"
 #include "IREEDriverRDGDeviceAllocator.h"
 #include "IREEDriverRDGNoOpExecutableCache.h"
 #include "IREEDriverRDGLog.h"
-#include "IREEDriverRDGPipelineLayout.h"
 #include "IREEDriverRDGSemaphore.h"
 
 namespace UE::IREE::HAL::RDG
@@ -134,23 +132,10 @@ private:
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		FDevice* Device = Cast(BaseDevice);
-		return CommandBufferCreate(Device->HostAllocator, BaseDevice, Mode, CommandCategories, QueueAffinity, BindingCapacity, OutBuffer);
+		return CommandBufferCreate(Device->HostAllocator, Device->DeviceAllocator, Mode, CommandCategories, QueueAffinity, BindingCapacity, OutBuffer);
 	}
 
-	static iree_status_t CreateDescriptorSetLayout(iree_hal_device_t* BaseDevice,
-													iree_hal_descriptor_set_layout_flags_t Flags,
-													iree_host_size_t BindingCount,
-													const iree_hal_descriptor_set_layout_binding_t *Bindings,
-													iree_hal_descriptor_set_layout_t **OutDescriptorSetLayout)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-
-		FDevice* Device = Cast(BaseDevice);
-		return DescriptorSetLayoutCreate(Device->HostAllocator, OutDescriptorSetLayout);
-	}
-
-	static iree_status_t CreateEvent(iree_hal_device_t* BaseDevice,
-										iree_hal_event_t **OutEvent)
+	static iree_status_t CreateEvent(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, iree_hal_event_flags_t Flags, iree_hal_event_t **OutEvent)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
@@ -178,21 +163,7 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
-	static iree_status_t CreatePipelineLayout(iree_hal_device_t* BaseDevice,
-												iree_host_size_t PushConstants,
-												iree_host_size_t LayoutCount,
-												iree_hal_descriptor_set_layout_t* const* SetLayouts,
-												iree_hal_pipeline_layout_t **OutPipelineLayout)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-
-		FDevice* Device = Cast(BaseDevice);
-		return PipelineLayoutCreate(Device->HostAllocator, OutPipelineLayout);
-	}
-
-	static iree_status_t CreateSemaphore(iree_hal_device_t* BaseDevice,
-											uint64_t InitialValue,
-											iree_hal_semaphore_t **OutSemaphore)
+	static iree_status_t CreateSemaphore(iree_hal_device_t* BaseDevice, uint64_t InitialValue, iree_hal_semaphore_flags_t Flags, iree_hal_semaphore_t **OutSemaphore)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		FDevice* Device = Cast(BaseDevice);
@@ -257,12 +228,8 @@ private:
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
-	static iree_status_t QueueExecute(iree_hal_device_t* BaseDevice,
-										iree_hal_queue_affinity_t QueueAffinity,
-										const iree_hal_semaphore_list_t WaitSemaphoreList,
-										const iree_hal_semaphore_list_t SignalSemaphoreList,
-										iree_host_size_t CommandBufferCount,
-										iree_hal_command_buffer_t* const* CommandBuffers)
+
+	static iree_status_t QueueExecute(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_host_size_t CommandBufferCount, iree_hal_command_buffer_t* const* CommandBuffers, iree_hal_buffer_binding_table_t const* BindingTables)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		//return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
@@ -335,11 +302,9 @@ const iree_hal_device_vtable_t FDevice::VTable =
 	.query_i64 = FDevice::QueryInt64,
 	.create_channel = FDevice::CreateChannel,
 	.create_command_buffer = FDevice::CreateCommandBuffer,
-	.create_descriptor_set_layout = FDevice::CreateDescriptorSetLayout,
 	.create_event = FDevice::CreateEvent,
 	.create_executable_cache = FDevice::CreateExecutableCache,
 	.import_file = FDevice::ImportFile,
-	.create_pipeline_layout = FDevice::CreatePipelineLayout,
 	.create_semaphore = FDevice::CreateSemaphore,
 	.query_semaphore_compatibility = FDevice::QuerySemaphoreCompatibility,
 	.queue_alloca = FDevice::QueueAlloca,

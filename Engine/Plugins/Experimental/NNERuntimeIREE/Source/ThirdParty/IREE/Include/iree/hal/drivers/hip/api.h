@@ -28,6 +28,11 @@ typedef enum iree_hal_hip_command_buffer_mode_e {
   IREE_HAL_HIP_COMMAND_BUFFER_MODE_STREAM = 1,
 } iree_hal_hip_command_buffer_mode_t;
 
+// ncclUniqueId exposed without exporting the RCCL headers.
+typedef struct {
+  char data[128];
+} iree_hal_hip_nccl_id_t;
+
 // Parameters defining a hipMemPool_t.
 typedef struct iree_hal_hip_memory_pool_params_t {
   // Minimum number of bytes to keep in the pool when trimming with
@@ -71,15 +76,16 @@ typedef struct iree_hal_hip_device_params_t {
   // Specifies how command buffers are recorded and executed.
   iree_hal_hip_command_buffer_mode_t command_buffer_mode;
 
-  // Enables tracing of command buffers when IREE tracing is enabled.
+  // Controls the verbosity of command buffers tracing when when IREE
+  // tracing is enabled.
   // May take advantage of additional extensions for more accurate timing or
   // hardware-specific performance counters.
   //
   // NOTE: tracing has a non-trivial overhead and will skew the timing of
-  // submissions and introduce false barriers between dispatches. Use this to
-  // identify slow dispatches and refine from there; be wary of whole-program
-  // tracing with this enabled.
-  bool stream_tracing;
+  // submissions and may introduce false barriers between dispatches.
+  // Use this to identify slow dispatches and command buffers and refine
+  // from there; be wary of whole-program tracing with this enabled.
+  int32_t stream_tracing;
 
   // Whether to use async allocations even if reported as available by the
   // device. Defaults to true when the device supports it.
@@ -87,6 +93,11 @@ typedef struct iree_hal_hip_device_params_t {
 
   // Parameters for each hipMemPool_t used for queue-ordered allocations.
   iree_hal_hip_memory_pooling_params_t memory_pools;
+
+  // Allow executing command buffers against HIP streams as they are recorded.
+  // Only command buffers produced by the compiler that have the
+  // IREE_HAL_COMMAND_BUFFER_MODE_ALLOW_INLINE_EXECUTION bit set will use this.
+  bool allow_inline_execution;
 } iree_hal_hip_device_params_t;
 
 // Initializes |out_params| to default values.

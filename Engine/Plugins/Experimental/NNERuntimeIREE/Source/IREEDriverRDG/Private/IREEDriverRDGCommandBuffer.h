@@ -11,7 +11,7 @@ namespace UE::IREE::HAL::RDG
 
 iree_status_t CommandBufferCreate(
 	iree_allocator_t HostAllocator,
-	iree_hal_device_t* Device,
+	iree_hal_allocator_t* DeviceAllocator,
 	iree_hal_command_buffer_mode_t Mode,
 	iree_hal_command_category_t CommandCategories,	
 	iree_hal_queue_affinity_t QueueAffinity,
