@@ -8,7 +8,7 @@
 
 UDEPRECATED_K2Node_AnimNextPlayAsset::UDEPRECATED_K2Node_AnimNextPlayAsset()
 {
-	ProxyFactoryFunctionName = NAME_None;
+	ProxyFactoryFunctionName = GET_FUNCTION_NAME_CHECKED(UPlayAnimCallbackProxy, CreateProxyObjectForPlayAnim);
 	ProxyFactoryClass = UPlayAnimCallbackProxy::StaticClass();
 	ProxyClass = UPlayAnimCallbackProxy::StaticClass();
 }
