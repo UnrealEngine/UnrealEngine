@@ -278,11 +278,12 @@ protected:
 		return Counter;
 	}
 
-	FAIGenericID(typename TCounter::Type InIndex)
+	explicit FAIGenericID(typename TCounter::Type InIndex)
 		: Index(InIndex)
 	{}
 
 public:
+
 	FAIGenericID(const FAIGenericID& Other)
 		: Index(Other.Index)
 	{}
@@ -299,8 +300,13 @@ public:
 
 	static FAIGenericID GetNextID() { return FAIGenericID(GetCounter().GetNextAvailableID()); }
 
+	UE_DEPRECATED(5.6, "AIGenericId is not convertible to its base type anymore.")
 	operator typename TCounter::Type() const { return Index; }
+
 	bool IsValid() const { return Index != InvalidID().Index; }
+
+	bool operator==(const FAIGenericID Other) const { return Index == Other.Index; }
+	bool operator!=(const FAIGenericID Other) const { return Index != Other.Index; }
 
 	static uint32 GetSize() { return GetCounter().GetSize(); }
 
