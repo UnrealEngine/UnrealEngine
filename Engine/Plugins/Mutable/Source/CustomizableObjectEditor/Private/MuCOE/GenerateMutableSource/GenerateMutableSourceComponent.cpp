@@ -472,15 +472,19 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 	// Find the MinLOD available for the target platform
 	if (RefSkeletalMesh->IsMinLodQualityLevelEnable()) // Engine global setting. Current implementation has nothing to do with the USkeletalMesh.
 	{
+		// Array of Quality values for each of the scalability settings. The valid values go from [0,4] each one representing one Scalability setting:
+		//		0 = Low
+		//		4 = Cine = Cinematic
 		FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*GenerationContext.Options.TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
 			
+		// If no scalability settings are found, use the MaxLOD as the MinLOD to be used.
 		int32 MinValue = NumLODs - 1;
-		for (int32& QL : SupportedQualityLevels)
+		for (const int32& QualityLevel : SupportedQualityLevels)
 		{
-			// check if have data for the supported quality level or set to default.
-			if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QL))
+			// check if we have data for the supported quality level or set to default.
+			if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualityLevel))
 			{
-				MinValue = FMath::Min(LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QL), MinValue);
+				MinValue = FMath::Min(LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualityLevel), MinValue);
 			}
 			else 
 			{

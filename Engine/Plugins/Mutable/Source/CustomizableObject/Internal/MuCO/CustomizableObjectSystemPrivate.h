@@ -92,6 +92,8 @@ public:
 
 	TMap<FName, uint8> RequestedLODLevels;
 
+	TMap<FName, uint8> FirstLODAvailable;
+
 	FMutableUpdateCandidate(UCustomizableObjectInstance* InCustomizableObjectInstance);
 	
 	FMutableUpdateCandidate(const UCustomizableObjectInstance* InCustomizableObjectInstance, const TMap<FName, uint8>& InMinLOD,
@@ -537,6 +539,10 @@ public:
 	const TMap<FName, uint8>& GetRequestedLODs() const;
 	
 	void SetRequestedLODs(const TMap<FName, uint8>& RequestedLODs);
+
+	void SetFirstLODAvailable(const TMap<FName, uint8>& FirstLODs);
+
+	const TMap<FName, uint8>& GetFirstLODAvailable() const;
 
 	const FCustomizableObjectInstanceDescriptor& GetCapturedDescriptor() const;
 

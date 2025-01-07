@@ -3178,6 +3178,7 @@ FMutableUpdateCandidate::FMutableUpdateCandidate(UCustomizableObjectInstance* In
 {
 	const FCustomizableObjectInstanceDescriptor& Descriptor = InCustomizableObjectInstance->GetPrivate()->GetDescriptor();
 	MinLOD = Descriptor.MinLOD;
+	FirstLODAvailable = Descriptor.FirstLODAvailable;
 	RequestedLODLevels = Descriptor.GetRequestedLODLevels();
 }
 
@@ -3197,9 +3198,11 @@ void FMutableUpdateCandidate::Issue()
 void FMutableUpdateCandidate::ApplyLODUpdateParamsToInstance(FUpdateContextPrivate& Context)
 {
 	CustomizableObjectInstance->Descriptor.MinLOD = MinLOD;
+	CustomizableObjectInstance->Descriptor.FirstLODAvailable = FirstLODAvailable;
 	CustomizableObjectInstance->Descriptor.RequestedLODLevels = RequestedLODLevels;
 
 	Context.SetMinLOD(MinLOD);
+	Context.SetFirstLODAvailable(FirstLODAvailable);
 	Context.SetRequestedLODs(RequestedLODLevels);
 }
 
@@ -7177,6 +7180,8 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 	MutableUpdateCandidate.MinLOD = InMinLODs;
 	MutableUpdateCandidate.RequestedLODLevels = Descriptor.GetRequestedLODLevels();
 
+	MutableUpdateCandidate.FirstLODAvailable.Reset();
+	
 	const TMap<FName, uint8>& GeneratedLODsPerComponent = GetPrivate()->CommittedDescriptorHash.RequestedLODsPerComponent;
 	
 	for (const FName& ComponentName : CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent)
@@ -7188,6 +7193,8 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		}
 
 		const uint8 MinLODIdx = CustomizableObject->GetPrivate()->GetMinLODIndex(ComponentName);
+		MutableUpdateCandidate.FirstLODAvailable.Add(ComponentName, MinLODIdx);
+
 		const int32 MaxLODIdx = ModelResources.ComponentLODs[ComponentName] - 1;
 		InMinLOD = FMath::Clamp(InMinLOD, MinLODIdx, MaxLODIdx);
 

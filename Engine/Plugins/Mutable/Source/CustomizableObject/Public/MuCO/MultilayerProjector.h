@@ -21,7 +21,6 @@ struct FMultilayerProjectorLayer
 	/** Read the Layer from the Instance Parameters.
 	 *
 	 * @param Descriptor Instance Descriptor.
-	 * @param MultilayerProjector Multilayer Projector helper.
 	 * @param Index Index where to read the Layer in the Instance Parameters.
 	 */
 	void Read(const FCustomizableObjectInstanceDescriptor& Descriptor, const FString& ParamName, int32 Index);
@@ -29,7 +28,6 @@ struct FMultilayerProjectorLayer
 	/** Write to Layer to the Instance Parameters.
 	 *
  	 * @param Descriptor Instance Descriptor.
-	 * @param MultilayerProjector Multilayer Projector helper.
 	 * @param Index Index where to write the Layer in the Instance Parameters.
 	 */
 	void Write(FCustomizableObjectInstanceDescriptor& Descriptor, const FString& ParamName, int32 Index) const;

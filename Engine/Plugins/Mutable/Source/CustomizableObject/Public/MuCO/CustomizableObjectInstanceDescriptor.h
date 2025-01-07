@@ -323,7 +323,7 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 	UPROPERTY()
 	TArray<FCustomizableObjectTransformParameterValue> TransformParameters;
 
-	/** Mutable parameters optimization state. Transient UProperty to make it transactable. */
+	/** Mutable parameters optimization state. Transient UProperty to make it translatable. */
 	UPROPERTY(Transient)
 	int32 State = 0;
 	
@@ -336,6 +336,8 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 	/** RequestedLODs per component to generate.
 	 * Key is the Component name. Value represents the first LOD to generate. Zero means all LODs. */
 	TMap<FName, uint8> RequestedLODLevels;
+	
+	TMap<FName, uint8> FirstLODAvailable;
 	
 	// Friends
 	friend FDescriptorHash;

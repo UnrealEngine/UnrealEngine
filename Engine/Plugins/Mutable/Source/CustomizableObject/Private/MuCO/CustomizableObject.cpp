@@ -2280,11 +2280,17 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 {
 	uint8 MinLODIdx = 0;
 
+	// Use the Scalability quality settings to determine what the MinLOD will be used
 	if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
 	{
 		if (UCustomizableObjectSystem::GetInstance() != nullptr)
 		{
-			MinLODIdx = GetPublic()->LODSettings.MinQualityLevelLOD.GetValue(UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel());
+			// Get the quality level for the skeletal meshes for the current scalability setting. The bigger the better.
+			// Value extracted from the Scalability.ini of the current platform (if found).
+			const int32 QualityLevel = UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel();
+			
+			// Get the MinLOD to use for the target quality level. The lower the better.
+			MinLODIdx = GetPublic()->LODSettings.MinQualityLevelLOD.GetValue(QualityLevel);
 		}
 	}
 	else
@@ -2292,6 +2298,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 		MinLODIdx = GetPublic()->LODSettings.MinLOD.GetValue();
 	}
 
+	// Get the first lod the current platform can get generated. It represents the Min LOD mutable can generate for the current platform.
 	uint8 FirstLODAvailable = 0;
 	if (const uint8* Result = GetModelResources().ComponentFirstLODAvailable.Find(ComponentName))
 	{

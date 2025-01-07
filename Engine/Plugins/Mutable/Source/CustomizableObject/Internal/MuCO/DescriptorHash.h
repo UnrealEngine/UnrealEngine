@@ -13,10 +13,6 @@ public:
 	FDescriptorHash() = default;
 
 	explicit FDescriptorHash(const FCustomizableObjectInstanceDescriptor& Descriptor);
-
-	bool operator==(const FDescriptorHash& Other) const;
-
-	bool operator!=(const FDescriptorHash& Other) const;
 	
 	/** Return true if this Hash is a subset of the other Hash (i.e., this Descriptor is a subset of the other Descriptor). */
 	bool IsSubset(const FDescriptorHash& Other) const;
@@ -29,6 +25,8 @@ private:
 public:
 	TMap<FName, uint8> MinLODs;
 
+	TMap<FName, uint8> FirstLODAvailable;
+	
 	// Array of bitmasks that indicate which LODs of each component have been requested
 	TMap<FName, uint8> RequestedLODsPerComponent;
 };
