@@ -2081,7 +2081,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			return TRUE;
 		}
 
-		if (g_runningRemote)
+		if (g_runningRemote || fi.isFileMap)
 		{
 			StringBuffer<> fixedName;
 			FixPath(fixedName, fi.originalName);
