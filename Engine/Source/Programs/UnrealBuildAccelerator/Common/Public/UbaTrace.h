@@ -39,8 +39,8 @@ namespace uba
 		UBA_TRACE_TYPE(FileStoreBegin) \
 		UBA_TRACE_TYPE(FileStoreEnd) \
 		UBA_TRACE_TYPE(Summary) \
-		UBA_TRACE_TYPE(BeginWork) \
-		UBA_TRACE_TYPE(EndWork) \
+		UBA_TRACE_TYPE(WorkBegin) \
+		UBA_TRACE_TYPE(WorkEnd) \
 		UBA_TRACE_TYPE(String) \
 		UBA_TRACE_TYPE(SessionSummary) \
 		UBA_TRACE_TYPE(ProcessEnvironmentUpdated) \
@@ -59,6 +59,7 @@ namespace uba
 		UBA_TRACE_TYPE(RemoteExecutionDisabled) \
 		UBA_TRACE_TYPE(FileFetchSize) \
 		UBA_TRACE_TYPE(ProcessBreadcrumbs) \
+		UBA_TRACE_TYPE(WorkHint) \
 
 	enum TraceType : u8
 	{
@@ -100,8 +101,9 @@ namespace uba
 		void FileFetchEnd(u32 clientId, const CasKey& key);
 		void FileStoreBegin(u32 clientId, const CasKey& key, u64 size, const StringView& hint, bool detailed);
 		void FileStoreEnd(u32 clientId, const CasKey& key);
-		void BeginWork(u32 workIndex, const StringView& desc);
-		void EndWork(u32 workIndex);
+		void WorkBegin(u32 workIndex, const StringView& desc);
+		void WorkHint(u32 workIndex, const StringView& hint);
+		void WorkEnd(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
 		void StatusUpdate(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
 		void RemoteExecutionDisabled();
@@ -114,6 +116,7 @@ namespace uba
 		bool StopWrite(const tchar* writeFileName);
 
 		virtual u32 TrackWorkStart(const StringView& desc) final override;
+		virtual void TrackWorkHint(u32 id, const StringView& hint) final override;
 		virtual void TrackWorkEnd(u32 id) final override;
 
 	private:

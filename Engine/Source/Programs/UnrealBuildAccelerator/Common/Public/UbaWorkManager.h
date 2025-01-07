@@ -13,6 +13,7 @@ namespace uba
 	{
 	public:
 		virtual u32 TrackWorkStart(const StringView& desc) = 0;
+		virtual void TrackWorkHint(u32 id, const StringView& hint) = 0;
 		virtual void TrackWorkEnd(u32 id) = 0;
 	};
 
@@ -30,6 +31,7 @@ namespace uba
 		virtual void DoWork(u32 count = 1) = 0;
 
 		u32 TrackWorkStart(const StringView& desc);
+		void TrackWorkHint(u32 id, const StringView& hint);
 		void TrackWorkEnd(u32 id);
 
 		void SetWorkTracker(WorkTracker* workTracker) { m_workTracker = workTracker; }

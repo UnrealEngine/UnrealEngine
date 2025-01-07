@@ -50,11 +50,18 @@ namespace uba
 			u8 connectionCount;
 		};
 
+		struct WorkRecordLogEntry
+		{
+			u64 time = 0;
+			const tchar* text;
+		};
+
 		struct WorkRecord
 		{
 			const tchar* description = nullptr;
 			u64 start = 0;
 			u64 stop = 0;
+			Vector<WorkRecordLogEntry> entries;
 			HBITMAP bitmap = 0;
 			u32 bitmapOffset = 0;
 		};

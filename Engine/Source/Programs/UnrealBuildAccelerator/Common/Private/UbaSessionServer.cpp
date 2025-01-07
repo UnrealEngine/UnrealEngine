@@ -902,6 +902,8 @@ namespace uba
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
 
+		m_server.TrackWorkHint(workContext.id, StringView(fileName).GetFileName());
+
 		CasKey casKey;
 		if (!StoreCasFile(casKey, fileNameKey, fileName.data))
 			return false;

@@ -61,7 +61,7 @@ namespace uba
 		m_server.RegisterService(StorageServiceId,
 			[this](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
-				return HandleMessage(connectionInfo, messageInfo, reader, writer);
+				return HandleMessage(connectionInfo, workContext, messageInfo, reader, writer);
 			},
 			[](u8 messageType)
 			{
@@ -108,7 +108,7 @@ namespace uba
 		m_availableIds.push_back(id);
 	}
 
-	bool StorageProxy::HandleMessage(const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool StorageProxy::HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
 		LoggerWithWriter logger(g_consoleLogWriter, TC(""));
 
@@ -144,6 +144,8 @@ namespace uba
 				CasKey casKey = reader.ReadCasKey();
 				StringBuffer<> hint;
 				reader.ReadString(hint);
+
+				m_server.TrackWorkHint(workContext.id, StringView(hint).GetFileName());
 
 				SCOPED_WRITE_LOCK(m_filesLock, filesLock);
 				auto insres = m_files.try_emplace(casKey);

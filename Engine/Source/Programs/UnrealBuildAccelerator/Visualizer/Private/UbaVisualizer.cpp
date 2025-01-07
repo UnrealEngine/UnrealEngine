@@ -1972,6 +1972,10 @@ namespace uba
 			logger.Info(L"  %ls", selectedWork.description);
 			logger.Info(L"  Start:     %ls", TimeToText(selectedWork.start, true).str);
 			logger.Info(L"  Duration:  %ls", TimeToText(duration, true).str);
+			if (!selectedWork.entries.empty())
+				logger.AddSpace();
+			for (auto& e : selectedWork.entries)
+				logger.Info(L"   %ls (%ls)", e.text, TimeToText(e.time).str);
 			logger.AddSpace();
 			logger.DrawAtCursor();
 		}

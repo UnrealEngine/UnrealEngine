@@ -399,6 +399,8 @@ namespace uba
 				StringBuffer<> hint;
 				reader.ReadString(hint);
 
+				m_server.TrackWorkHint(workContext.id, StringView(hint).GetFileName());
+
 				casKey = AsCompressed(casKey, m_storeCompressed);
 
 				bool detailedTrace = m_traceFetch;

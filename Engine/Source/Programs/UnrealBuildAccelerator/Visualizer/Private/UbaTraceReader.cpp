@@ -959,7 +959,7 @@ namespace uba
 			StopAllActive(out, time);
 			return false;
 		}
-		case TraceType_BeginWork:
+		case TraceType_WorkBegin:
 		{
 			u32 workIndex;
 			if (out.version < 14)
@@ -1004,7 +1004,7 @@ namespace uba
 			record.stop = ~u64(0);
 			break;
 		}
-		case TraceType_EndWork:
+		case TraceType_WorkEnd:
 		{
 			u32 workIndex;
 			if (out.version < 14)
@@ -1136,6 +1136,18 @@ namespace uba
 			write.success = reader.ReadBool();
 			write.bytesSent = reader.Read7BitEncoded();
 			write.end = time;
+			break;
+		}
+		case TraceType_WorkHint:
+		{
+			u32 workIndex = u32(reader.Read7BitEncoded());
+			u64 stringIndex = reader.Read7BitEncoded();
+			auto findIt = m_activeWorkRecords.find(workIndex);
+			if (findIt == m_activeWorkRecords.end())
+				return false;
+			WorkRecordLocation active = findIt->second;
+			TraceView::WorkRecord& record = out.workTracks[active.track].records[active.index];
+			record.entries.emplace_back(time, out.strings[stringIndex].data()); 
 			break;
 		}
 		default:

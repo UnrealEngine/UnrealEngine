@@ -15,6 +15,7 @@ namespace uba
 	struct BinaryWriter;
 	struct ConnectionInfo;
 	struct MessageInfo;
+	struct WorkContext;
 
 	class StorageProxy
 	{
@@ -28,7 +29,7 @@ namespace uba
 	protected:
 		u16 PopId();
 		void PushId(u16 id);
-		bool HandleMessage(const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
+		bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer);
 
 		struct MessageInFlight;
 		void HandleReceivedData(MessageInFlight& mif);
