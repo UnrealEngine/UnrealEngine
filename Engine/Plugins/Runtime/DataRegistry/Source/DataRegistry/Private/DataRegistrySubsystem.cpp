@@ -1052,8 +1052,8 @@ void UDataRegistrySubsystem::FlushDeferredRegistryLoad(bool bExpected) const
 		}
 		
 		MutableThis->bReadyForInitialization = true;
-		MutableThis->LoadAllRegistries();
 		MutableThis->bLoadAllRegistriesOnNextPIE = false;
+		MutableThis->LoadAllRegistries();
 	}
 #endif // WITH_EDITOR
 }
