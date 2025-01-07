@@ -361,7 +361,7 @@ public:
 		if (Capacity)
 		{
 			Storage.ResizeAllocation(0, 0, sizeof(ElementType));
-			Capacity = 0;
+			Capacity = Storage.GetInitialCapacity();
 		}
 	}
 
@@ -464,6 +464,11 @@ private:
 			Grow(Storage.CalculateSlackReserve(Other.Count, sizeof(ElementType)));
 			CopyElements(Other);
 		}
+		else
+		{
+			// Retain any inline capacity.
+			Capacity = Other.Storage.GetInitialCapacity();
+		}
 	}
 
 	void CopyUnchecked(std::initializer_list<ElementType> InList)
@@ -475,6 +480,10 @@ private:
 			Grow(Storage.CalculateSlackReserve(InCount, sizeof(ElementType)));
 			ConstructItems<ElementType>(GetData(), &*InList.begin(), InCount);
 			Tail = Count = InCount;
+		}
+		else
+		{
+			Capacity = Storage.GetInitialCapacity();
 		}
 	}
 
@@ -494,6 +503,10 @@ private:
 			Tail = Other.Tail;
 			Other.Capacity = Other.Storage.GetInitialCapacity();
 			Other.Count = Other.Head = Other.Tail = 0;
+		}
+		else
+		{
+			Capacity = Other.Storage.GetInitialCapacity();
 		}
 	}
 
