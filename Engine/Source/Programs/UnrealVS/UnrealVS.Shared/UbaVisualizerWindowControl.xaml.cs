@@ -84,8 +84,17 @@ namespace UnrealVS
 			}
 
 			string fullPath = path.Substring(0, engineIndex + engineStr.Length) + @"Binaries\Win64\UnrealBuildAccelerator\x64\UbaVisualizer.exe";
-			FileInfo fi = new FileInfo(fullPath);
-			if (!fi.Exists)
+			bool exists = false;
+			try
+			{
+				FileInfo fi = new FileInfo(fullPath);
+				exists = fi.Exists;
+			}
+			catch
+			{
+			}
+
+			if (!exists)
 			{
 				SetChild(null, DefaultText);
 				return;

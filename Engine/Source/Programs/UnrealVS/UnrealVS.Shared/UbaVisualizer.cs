@@ -110,6 +110,7 @@ namespace UnrealVS
 		{
 			Window = window;
 			VisualizerExe = visualizerExe;
+			ClipToBounds = false;
 		}
 
 		protected override HandleRef BuildWindowCore(HandleRef hwndParent)
@@ -183,10 +184,14 @@ namespace UnrealVS
 					//Focus();
 					//NativeMethods.SetActiveWindow(hwnd);
 				}
+				else if (msg == 0x0014) // WM_ERASEBKGND
+				{
+					return new IntPtr(1);
+				}
 			}
 			else
 			{
-				if (msg == 0x0444) // Special UbaVisualizer message
+				if (msg == 0x0444) // Special UbaVisualizer message. Called when visualizer process has set this hwnd as parent
 				{
 					NativeMethods.DestroyWindow(HwndStatic);
 					HwndStatic = IntPtr.Zero;
