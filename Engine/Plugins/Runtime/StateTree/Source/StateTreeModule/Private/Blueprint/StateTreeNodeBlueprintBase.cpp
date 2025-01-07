@@ -113,14 +113,6 @@ void UStateTreeNodeBlueprintBase::RequestTransition(const FStateTreeStateLink& T
 	}
 }
 
-void UStateTreeNodeBlueprintBase::BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher)
-{
-	if (!WeakExecutionContext.BroadcastDelegate(Dispatcher))
-	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to broadcast the delegate. The instance probably stopped."));
-	}
-}
-
 bool UStateTreeNodeBlueprintBase::IsPropertyRefValid(const FStateTreeBlueprintPropertyRef& PropertyRef) const
 {
 	FProperty* SourceProperty = nullptr;

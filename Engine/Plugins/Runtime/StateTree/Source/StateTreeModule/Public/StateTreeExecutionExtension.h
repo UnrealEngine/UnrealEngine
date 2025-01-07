@@ -19,12 +19,14 @@ struct STATETREEMODULE_API FStateTreeExecutionExtension
 public:
 	struct FContextParameters
 	{
-		FContextParameters(UObject& Owner, const UStateTree& StateTree, const FStateTreeInstanceStorage& InstanceData)
-			: Owner(Owner), StateTree(StateTree), InstanceData(InstanceData)
+		FContextParameters(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& InstanceData)
+			: Owner(Owner)
+			, StateTree(StateTree)
+			, InstanceData(InstanceData)
 		{}
 		UObject& Owner;
 		const UStateTree& StateTree;
-		const FStateTreeInstanceStorage& InstanceData;
+		FStateTreeInstanceStorage& InstanceData;
 	};
 
 	virtual ~FStateTreeExecutionExtension() = default;

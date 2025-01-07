@@ -314,14 +314,29 @@ public:
 	/** @return the names of all the active state. */
 	TArray<FName> GetActiveStateNames() const;
 
-	/** Broadcasts the delegate. */
-	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
+	/**
+	 * Broadcasts the delegate.
+	 * It executes bound delegates immediately and triggers bound transitions (when transitions are evaluated).
+	 */
+	void BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher);
 
+	UE_DEPRECATED(5.6, "Use BindDelegate")
 	/** Adds delegate listener. */
-	bool AddDelegateListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate);
+	bool AddDelegateListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate);
 
+	/**
+	 * Registers the delegate to the listener.
+	 * If the listener was previously registered, then unregister it first before registering it again with the new delegate callback.
+	 * The listener is bound to a dispatcher in the editor.
+	 */
+	void BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate);
+
+	UE_DEPRECATED(5.6, "Use UnbindDelegate")
 	/** Removes delegate listener. */
-	void RemoveDelegateListener(FStateTreeDelegateListener Listener);
+	void RemoveDelegateListener(const FStateTreeDelegateListener& Listener);
+
+	/** Unregisters the callback bound to the listener. */
+	void UnbindDelegate(const FStateTreeDelegateListener& Listener);
 
 	/**
 	 * Iterates over all events.
@@ -1149,7 +1164,10 @@ public:
 		return StateTree.Pin();
 	}
 
-	/** Sends event for the StateTree. */
+	/**
+	 * Sends event for the StateTree.
+	 * @return false if the context is not valid and the event could not be sent.
+	 */
 	bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
 
 	/**
@@ -1160,14 +1178,34 @@ public:
 	 * @param TargetState The state to transition to.
 	 * @param Priority The priority of the transition.
 	 * @param Fallback of the transition if it fails to select the target state.
+	 * @return false if the context is not valid and the request failed.
 	 */
 	bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const;
 
-	/** Broadcasts the delegate. */
-	bool BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher) const;
+	/**
+	 * Broadcasts the delegate.
+	 * It executes bound delegates immediately and triggers bound transitions (when transitions are evaluated).
+	 * @return false if the context is not valid and the broadcast failed.
+	 */
+	bool BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const;
 
+	/**
+	 * Registers the delegate to the listener.
+	 * If the listener was previously registered, then unregister it first before registering it again with the new delegate callback.
+	 * The listener is bound to a dispatcher in the editor.
+	 * @return false if the context is not valid and the bind failed.
+	 */
+	bool BindDelegate(const FStateTreeWeakTaskRef& Task, const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
+
+	UE_DEPRECATED(5.6, "Use UnbindDelegate")
 	/** Removes Delegate Listener. */
-	bool RemoveDelegateListener(FStateTreeDelegateListener Listener) const;
+	bool RemoveDelegateListener(const FStateTreeDelegateListener& Listener) const;
+
+	/** 
+	 * Unregisters the callback bound to the listener.
+	 * @return false if the context is not valid and the unbind failed.
+	 */
+	bool UnbindDelegate(const FStateTreeDelegateListener& Listener) const;
 
 	/**
 	 * Finishes a task.

@@ -9,6 +9,7 @@
 #include "PropertyBindingDataView.h"
 #include "StructUtils/PropertyBag.h"
 #include "GameplayTagContainer.h"
+#include "StateTreeDelegate.h"
 #include "StateTreeIndexTypes.h"
 #include "StateTreeTypes.generated.h"
 
@@ -622,13 +623,13 @@ struct STATETREEMODULE_API FCompactStateTransition
 	UPROPERTY()
 	FCompactEventDesc RequiredEvent;
 
+	/** Delegate dispatcher the transition is waiting for. */
+	UPROPERTY()
+	FStateTreeDelegateDispatcher RequiredDelegateDispatcher;
+
 	/** Index to first condition to test */
 	UPROPERTY()
 	uint16 ConditionsBegin = 0;
-
-	/** ID of the delegate dispatcher the transition is listening to. */
-	UPROPERTY()
-	FStateTreeIndex16 DelegateDispatcherID = FStateTreeIndex16::Invalid;
 
 	/** Target state of the transition */
 	UPROPERTY()

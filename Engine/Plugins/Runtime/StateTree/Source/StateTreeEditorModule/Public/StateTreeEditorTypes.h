@@ -5,6 +5,8 @@
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
+#include "PropertyBindingPath.h"
+#include "StateTreeDelegate.h"
 #include "UObject/Class.h"
 #include "StateTreeEditorTypes.generated.h"
 
@@ -92,4 +94,20 @@ struct TStructOpsTypeTraits<FStateTreeEditorColor> : TStructOpsTypeTraitsBase2<F
 	{
 		WithExportTextItem = true,
 	};
+};
+
+/**
+ * Struct describing a compiled delegate dispatcher.
+ * To help with delta cooking/compilation. We want the same generated ID every time the asset compiles.
+ */
+USTRUCT()
+struct FStateTreeEditorDelegateDispatcherCompiledBinding
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FPropertyBindingPath DispatcherPath;
+
+	UPROPERTY()
+	FStateTreeDelegateDispatcher ID;
 };

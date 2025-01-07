@@ -2,6 +2,7 @@
 
 #pragma once
 #include "StateTreeTypes.h"
+#include "StateTreeDelegate.h"
 #include "StateTreeEvents.h"
 #include "StateTreeExecutionExtension.h"
 #include "StateTreeStatePath.h"
@@ -12,8 +13,6 @@
 struct FStateTreeExecutionContext;
 class UStateTree;
 struct FStateTreeInstanceStorage;
-struct FStateTreeDelegateDispatcher;
-struct FStateTreeDelegateListener;
 
 /**
  * Enumeration for the different update phases.
@@ -635,47 +634,43 @@ struct FStateTreeDelayedFinishedTask
 
 
 /** Describes added delegate listeners. */
-USTRUCT()
-struct STATETREEMODULE_API FStateTreeDelegateActiveListeners
+struct FStateTreeDelegateActiveListeners
 {
-	GENERATED_BODY()
+	STATETREEMODULE_API FStateTreeDelegateActiveListeners() = default;
+	STATETREEMODULE_API ~FStateTreeDelegateActiveListeners();
 
-	~FStateTreeDelegateActiveListeners();
+	/** Adds a delegate bound in the editor to the list. Safe to be called during broadcasting.*/
+	STATETREEMODULE_API void Add(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
 
-	/** Adds the listener to the list. */
-	bool AddListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
-	
-	/** Removes the listener. Safe to be called during broadcasting. */
-	void RemoveListener(FStateTreeDelegateListener Listener, TNotNull<const UStateTree*> FrameStateTree);
+	/** Removes a delegate bound in the editor from the list. Safe to be called during broadcasting. */
+	STATETREEMODULE_API void Remove(const FStateTreeDelegateListener& Listener);
 
 	/** Removes the listener by predicate. */
-	void RemoveListenersByPredicate(TFunctionRef<bool(FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)> Predicate);
+	STATETREEMODULE_API void RemoveByPredicate(TFunctionRef<bool(FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)> Predicate);
 
 	/** Broadcasts the listener by predicate. */
-	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher, TNotNull<const UStateTree*> FrameStateTree, const FStateTreeExecutionState& Exec);
+	STATETREEMODULE_API void BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher, const FStateTreeExecutionState& Exec);
 
 private:
-	void RemoveUnboundListeners();
+	void RemoveUnbounds();
 
 	struct FActiveListener
 	{
 		FActiveListener() = default;
-		FActiveListener(FStateTreeDelegateListener Listener, FSimpleDelegate InDelegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
+		FActiveListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate InDelegate, TNotNull<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
 
 		bool IsValid() const
 		{
-			return Delegate.IsBound();
+			return Listener.IsValid() && Delegate.IsBound();
 		}
 
-		FObjectKey FrameStateTree;
+		FStateTreeDelegateListener Listener;
 		FSimpleDelegate Delegate;
-
-		FStateTreeIndex16 DispatcherID = FStateTreeIndex16::Invalid;
-		FStateTreeIndex16 ListenerID = FStateTreeIndex16::Invalid;
 
 		FStateTreeStateHandle OwningState = FStateTreeStateHandle::Invalid;
 		FStateTreeIndex16 OwningNodeIndex = FStateTreeIndex16::Invalid;
 
+		FObjectKey FrameStateTree;
 		FStateTreeStateHandle FrameRootState;
 	};
 
@@ -683,6 +678,7 @@ private:
 	uint32 BroadcastingLockCount : 31 = 0;
 	uint32 bContainsUnboundListeners : 1 = false;
 };
+
 
 /** Describes an active branch of a State Tree. */
 USTRUCT(BlueprintType)
@@ -724,14 +720,6 @@ struct STATETREEMODULE_API FStateTreeExecutionFrame
 	/** Index within the instance data to the first active state's instance data (e.g. tasks) */
 	UPROPERTY()
 	FStateTreeIndex16 ActiveInstanceIndexBase = FStateTreeIndex16::Invalid;
-
-	/** Index within the active listeners to the first listener belonging to the frame. */
-	UPROPERTY()
-	FStateTreeIndex16 ActiveListenersIndexBase = FStateTreeIndex16::Invalid;
-
-	/** Index of the first delegate dispatcher belonging to the frame. */
-	UPROPERTY()
-	FStateTreeIndex16 DelegateDispatcherIndexBase = FStateTreeIndex16::Invalid;
 
 	/** Handle to the state parameter data, exists in ParentFrame. */
 	UPROPERTY()
@@ -806,7 +794,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FRandomStream RandomStream;
 
 	/** Active delegate listeners. */
-	UPROPERTY()
 	FStateTreeDelegateActiveListeners DelegateActiveListeners;
 
 #if WITH_STATETREE_TRACE

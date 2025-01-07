@@ -20,6 +20,12 @@
 
 namespace UE::StateTree::Compiler
 {
+	FAutoConsoleVariable CVarLogEnableParameterDelegateDispatcherBinding(
+		TEXT("StateTree.Compiler.EnableParameterDelegateDispatcherBinding"),
+		false,
+		TEXT("Enable binding from delegate dispatchers that are in the state tree parameters.")
+	);
+
 	FAutoConsoleVariable CVarLogCompiledStateTree(
 		TEXT("StateTree.Compiler.LogResultOnCompilationCompleted"),
 		false,
@@ -221,21 +227,7 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 	// Copy schema the EditorData
 	StateTree->Schema = DuplicateObject(EditorData->Schema, StateTree);
 
-	// Copy parameters from EditorData	
-	StateTree->Parameters = EditorData->RootParameters.Parameters;
-	
-	// Mark parameters as binding source
-	const FStateTreeBindableStructDesc ParametersDesc = {
-			UE::StateTree::Editor::GlobalStateName,
-			TEXT("Parameters"),
-			StateTree->Parameters.GetPropertyBagStruct(),
-			FStateTreeDataHandle(EStateTreeDataSourceType::GlobalParameterData),
-			EStateTreeBindableStructSource::Parameter,
-			EditorData->RootParameters.ID
-		};
-	BindingsCompiler.AddSourceStruct(ParametersDesc);
-
-	if (!UE::StateTree::Compiler::ValidateNoLevelActorReferences(Log, ParametersDesc, FStateTreeDataView(), FStateTreeDataView(EditorData->RootParameters.Parameters.GetMutableValue())))
+	if (!CreateParameters())
 	{
 		StateTree->ResetCompiled();
 		return false;
@@ -260,7 +252,7 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 			BindingsCompiler.AddSourceStruct(ExtDataDesc);
 			if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(ContextDataIndex); Validation.DidFail())
 			{
-				Validation.Log(Log, TEXT("ExternalStructIndex"), ParametersDesc);
+				Validation.Log(Log, TEXT("ExternalStructIndex"), ExtDataDesc);
 				return false;
 			}
 			Desc.Handle.DataHandle = ExtDataDesc.DataHandle;
@@ -269,7 +261,7 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 
 	if (const UE::StateTree::Compiler::FValidationResult Validation = UE::StateTree::Compiler::IsValidIndex16(ContextDataIndex); Validation.DidFail())
 	{
-		Validation.Log(Log, TEXT("NumContextData"), ParametersDesc);
+		Validation.Log(Log, TEXT("NumContextData"));
 		return false;
 	}
 	StateTree->NumContextData = static_cast<uint16>(ContextDataIndex);
@@ -298,7 +290,7 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 	const int32 NumGlobalInstanceData = InstanceStructs.Num();
 	if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(NumGlobalInstanceData); Validation.DidFail())
 	{
-		Validation.Log(Log, TEXT("NumGlobalInstanceData"), ParametersDesc);
+		Validation.Log(Log, TEXT("NumGlobalInstanceData"));
 		return false;
 	}
 	StateTree->NumGlobalInstanceData = uint16(NumGlobalInstanceData);
@@ -324,7 +316,10 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 	StateTree->Nodes = Nodes;
 	StateTree->DefaultInstanceData.Init(*StateTree, InstanceStructs);
 	StateTree->SharedInstanceData.Init(*StateTree, SharedInstanceStructs);
-	
+
+	// Store the new compiled dispatchers.
+	EditorData->CompiledDispatchers = BindingsCompiler.GetCompiledDelegateDispatchers();
+
 	BindingsCompiler.Finalize();
 
 	if (!StateTree->Link())
@@ -383,6 +378,54 @@ UStateTreeState* FStateTreeCompiler::GetState(const FGuid& StateID) const
 	}
 
 	return SourceStates[*Idx];
+}
+
+bool FStateTreeCompiler::CreateParameters()
+{
+	// Copy parameters from EditorData	
+	StateTree->Parameters = EditorData->RootParameters.Parameters;
+
+	// Mark parameters as binding source
+	const FStateTreeBindableStructDesc ParametersDesc = {
+			UE::StateTree::Editor::GlobalStateName,
+			TEXT("Parameters"),
+			StateTree->Parameters.GetPropertyBagStruct(),
+			FStateTreeDataHandle(EStateTreeDataSourceType::GlobalParameterData),
+			EStateTreeBindableStructSource::Parameter,
+			EditorData->RootParameters.ID
+	};
+	BindingsCompiler.AddSourceStruct(ParametersDesc);
+
+	if (!UE::StateTree::Compiler::ValidateNoLevelActorReferences(Log, ParametersDesc, FStateTreeDataView(), FStateTreeDataView(EditorData->RootParameters.Parameters.GetMutableValue())))
+	{
+		return false;
+	}
+
+	// Compile the delegate dispatcher.
+	if (UE::StateTree::Compiler::CVarLogEnableParameterDelegateDispatcherBinding->GetBool())
+	{
+		FValidatedPathBindings Bindings;
+		FStateTreeDataView SourceValue(StateTree->Parameters.GetMutableValue());
+		if (!GetAndValidateBindings(ParametersDesc, SourceValue, Bindings))
+		{
+			Log.Reportf(EMessageSeverity::Error, TEXT("Failed to create bindings for global parameters."));
+			return false;
+		}
+
+		if (Bindings.CopyBindings.Num() != 0 || Bindings.DelegateListeners.Num() != 0 || Bindings.ReferenceBindings.Num() != 0)
+		{
+			Log.Reportf(EMessageSeverity::Warning, TEXT("The global parameters should not target have binding."));
+			return false;
+		}
+
+		if (!BindingsCompiler.CompileDelegateDispatchers(ParametersDesc, EditorData->CompiledDispatchers, Bindings.DelegateDispatchers, SourceValue))
+		{
+			Log.Reportf(EMessageSeverity::Error, TEXT("Failed to create delegate dispatcher bindings."));
+			return false;
+		}
+	}
+
+	return true;
 }
 
 bool FStateTreeCompiler::CreateStates()
@@ -1006,9 +1049,8 @@ bool FStateTreeCompiler::CreateStateTransitions()
 					continue;
 				}
 
-				CompactTransition.DelegateDispatcherID = BindingsCompiler.GetDispatcherIDFromPath(Binding->GetSourcePath());
-
-				if (!CompactTransition.DelegateDispatcherID.IsValid())
+				CompactTransition.RequiredDelegateDispatcher = BindingsCompiler.GetDispatcherFromPath(Binding->GetSourcePath());
+				if (!CompactTransition.RequiredDelegateDispatcher.IsValid())
 				{
 					bTransitionSucceeded = false;
 					Log.Reportf(EMessageSeverity::Error,
@@ -1316,8 +1358,14 @@ bool FStateTreeCompiler::CreateBindingsForStruct(const FStateTreeBindableStructD
 		OutBatchIndex = FStateTreeIndex16(BatchIndex);
 	}
 
-	// Delegate Bindings
-	if (!BindingsCompiler.CompileDelegates(TargetStruct, Bindings.DelegateSourceBindings, Bindings.DelegateTargetBindings, TargetValue))
+	// Delegate Dispatcher
+	if (!BindingsCompiler.CompileDelegateDispatchers(TargetStruct, EditorData->CompiledDispatchers, Bindings.DelegateDispatchers, TargetValue))
+	{
+		return false;
+	}
+
+	// Delegate Listener
+	if (!BindingsCompiler.CompileDelegateListeners(TargetStruct, Bindings.DelegateListeners, TargetValue))
 	{
 		return false;
 	}
@@ -2005,26 +2053,31 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 
 	bool bSucceeded = true;
 
+	// Handle sources. Need to handle them now while we have the instance.
+	for (FPropertyBindingBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
+	{
+		if (Binding.GetSourcePath().GetStructID() == TargetStruct.ID)
+		{
+			if (IsPropertyOfTypeOrChild(*FStateTreeDelegateDispatcher::StaticStruct(), TargetStruct, Binding.GetSourcePath()))
+			{
+				FStateTreePropertyPathBinding& BindingCopy = OutValidatedBindings.DelegateDispatchers.Add_GetRef(FStateTreePropertyPathBinding(Binding));
+				BindingCopy.SetSourceDataHandle(TargetStruct.DataHandle);
+			}
+		}
+	}
+
+	// Handle targets.
 	for (FPropertyBindingBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
 	{
 		if (Binding.GetTargetPath().GetStructID() != TargetStruct.ID)
 		{
-			if(Binding.GetSourcePath().GetStructID() == TargetStruct.ID)
-			{
-				if (IsPropertyOfTypeOrChild(*FStateTreeDelegateDispatcher::StaticStruct(), TargetStruct, Binding.GetSourcePath()))
-				{
-					FStateTreePropertyPathBinding& BindingCopy = OutValidatedBindings.DelegateSourceBindings.Add_GetRef(FStateTreePropertyPathBinding(Binding));
-					BindingCopy.SetSourceDataHandle(TargetStruct.DataHandle);
-				}
-			}
-
 			continue;
 		}
 
 		TArray<FStateTreePropertyPathBinding>* OutputBindings = nullptr;
 		if (IsPropertyOfTypeOrChild(*FStateTreeDelegateListener::StaticStruct(), TargetStruct, Binding.GetTargetPath()))
 		{
-			OutputBindings = &OutValidatedBindings.DelegateTargetBindings;
+			OutputBindings = &OutValidatedBindings.DelegateListeners;
 		}
 		else if (IsPropertyOfTypeOrChild(*FStateTreePropertyRef::StaticStruct(), TargetStruct, Binding.GetTargetPath()))
 		{

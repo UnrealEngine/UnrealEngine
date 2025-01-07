@@ -6,6 +6,7 @@
 #include "BlueprintNodeHelpers.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeTaskBlueprintBase)
 
@@ -109,6 +110,31 @@ void UStateTreeTaskBlueprintBase::FinishTask(const bool bSucceeded)
 	{
 		EStateTreeFinishTaskType CompletionType = bSucceeded ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed;
 		GetWeakExecutionContext().FinishTask(WeakTaskRef, CompletionType);
+	}
+}
+
+void UStateTreeTaskBlueprintBase::BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher)
+{
+	if (!GetWeakExecutionContext().BroadcastDelegate(Dispatcher)) 
+	{
+		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to broadcast the delegate. The instance probably stopped."));
+	}
+}
+
+void UStateTreeTaskBlueprintBase::BindDelegate(const FStateTreeDelegateListener& Listener, const FStateTreeDynamicDelegate& Delegate)
+{
+	FSimpleDelegate SimpleDelegate = FSimpleDelegate::CreateUFunction(const_cast<UObject*>(Delegate.GetUObject()), Delegate.GetFunctionName());
+	if (!GetWeakExecutionContext().BindDelegate(WeakTaskRef, Listener, MoveTemp(SimpleDelegate)))
+	{
+		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to bind the delegate. The instance probably stopped."));
+	}
+}
+
+void UStateTreeTaskBlueprintBase::UnbindDelegate(const FStateTreeDelegateListener& Listener)
+{
+	if (!GetWeakExecutionContext().UnbindDelegate(Listener))
+	{
+		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to unbind the delegate. The instance probably stopped."));
 	}
 }
 

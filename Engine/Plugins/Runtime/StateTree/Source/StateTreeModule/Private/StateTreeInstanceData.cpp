@@ -207,19 +207,20 @@ void FStateTreeInstanceStorage::AddTransitionRequest(const UObject* Owner, const
 	TransitionRequests.Add(Request);
 }
 
-void FStateTreeInstanceStorage::MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, TNotNull<const UStateTree*> BelongingStateTree)
+void FStateTreeInstanceStorage::MarkDelegateAsBroadcasted(const FStateTreeDelegateDispatcher& Dispatcher)
 {
-	BroadcastedDelegates.Add({BelongingStateTree, Dispatcher.GetDelegateID()});
+	// The array is reset once the transitions are processed.
+	BroadcastedDelegates.AddUnique(Dispatcher);
 }
 
-bool FStateTreeInstanceStorage::IsDelegateBroadcasted(FStateTreeIndex16 DispatcherID, const FStateTreeExecutionFrame& BelongingFrame) const
+bool FStateTreeInstanceStorage::IsDelegateBroadcasted(const FStateTreeDelegateDispatcher& Dispatcher) const
 {
-	return BroadcastedDelegates.Contains(FStateTreeBroadcastedDelegate{BelongingFrame.StateTree, DispatcherID});
+	return BroadcastedDelegates.Contains(Dispatcher);
 }
 
 void FStateTreeInstanceStorage::ResetBroadcastedDelegates()
 {
-	BroadcastedDelegates.Reset();
+	BroadcastedDelegates.Empty();
 }
 
 bool FStateTreeInstanceStorage::HasBroadcastedDelegates() const

@@ -357,4 +357,11 @@ public:
 	 */
 	UPROPERTY(Transient)
 	TArray<FStateTreeEditorBreakpoint> Breakpoints;
+
+	/**
+	 * List of the previous compiled delegate dispatchers.
+	 * Saved in the editor data to be duplicated transient.
+	 */
+	UPROPERTY(DuplicateTransient)
+	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> CompiledDispatchers;
 };

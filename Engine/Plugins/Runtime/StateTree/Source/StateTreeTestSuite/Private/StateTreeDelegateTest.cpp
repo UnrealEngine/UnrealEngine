@@ -225,10 +225,10 @@ struct FStateTreeTest_Delegate_SelfRemoval : FStateTreeTestBase
 		uint32 TriggersCounter = 0;
 
 		EditorData.AddPropertyBinding(DispatcherTask, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), CustomFuncTask, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_CustomFuncOnDelegate_InstanceData, Listener));
-		CustomFuncTask.GetNode().CustomFunc = [&](const FStateTreeWeakExecutionContext& WeakContext, FStateTreeDelegateListener Listener)
+		CustomFuncTask.GetNode().CustomFunc = [&TriggersCounter](const FStateTreeWeakExecutionContext& WeakContext, FStateTreeDelegateListener Listener)
 			{
 				++TriggersCounter;
-				WeakContext.RemoveDelegateListener(Listener);
+				WeakContext.UnbindDelegate(Listener);
 			};
 
 		FStateTreeCompilerLog Log;

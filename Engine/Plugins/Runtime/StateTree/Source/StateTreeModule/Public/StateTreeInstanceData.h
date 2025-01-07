@@ -61,21 +61,6 @@ struct STATETREEMODULE_API FStateTreeTemporaryInstanceData
 	FInstancedStruct Instance;
 };
 
-/**
- * Represents a delegate that was broadcasted.
- */
-USTRUCT()
-struct FStateTreeBroadcastedDelegate
-{
-	GENERATED_BODY()
-
-	bool operator==(const FStateTreeBroadcastedDelegate&) const = default;
-
-	FObjectKey  FrameStateTree;
-
-	UPROPERTY()
-	FStateTreeIndex16 DelegateID = FStateTreeIndex16::Invalid;
-};
 
 struct STATETREEMODULE_API FStateTreeInstanceStorageCustomVersion
 {
@@ -156,11 +141,11 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 	*/
 	void AddTransitionRequest(const UObject* Owner, const FStateTreeTransitionRequest& Request);
 
-	/** Marks delegate as broadcasted. */
-	void MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, TNotNull<const UStateTree*> BelongingStateTree);
+	/** Marks delegate as broadcasted. Use for transitions. */
+	void MarkDelegateAsBroadcasted(const FStateTreeDelegateDispatcher& Dispatcher);
 
-	/** @return true if the delegate of the given index was broadcasted. */
-	bool IsDelegateBroadcasted(FStateTreeIndex16 DispatcherID, const FStateTreeExecutionFrame& BelongingFrame) const;
+	/** @return true if a delegate was broadcasted. */
+	bool IsDelegateBroadcasted(const FStateTreeDelegateDispatcher& Dispatcher) const;
 
 	/** Resets the list of broadcasted delegates. */
 	void ResetBroadcastedDelegates();
@@ -307,7 +292,7 @@ protected:
 	TSharedRef<FStateTreeEventQueue> EventQueue = MakeShared<FStateTreeEventQueue>();
 	
 	/** Array of broadcasted delegates. */
-	TArray<FStateTreeBroadcastedDelegate> BroadcastedDelegates;
+	TArray<FStateTreeDelegateDispatcher> BroadcastedDelegates;
 
 	/** Requested transitions */
 	UPROPERTY(Transient)

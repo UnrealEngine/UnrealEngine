@@ -10,6 +10,8 @@
 
 struct FStateTreeExecutionContext;
 
+DECLARE_DYNAMIC_DELEGATE(FStateTreeDynamicDelegate);
+
 /*
  * Base class for Blueprint based Tasks.
  */
@@ -81,6 +83,22 @@ protected:
 	/** Finish the task and sets it's status. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true", DisplayName = "Finish Task"))
 	void FinishTask(const bool bSucceeded = true);
+
+	/** Broadcasts the dispatcher. It will triggers bound callback (bound with BindDelegate) and bound transitions. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree")
+	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
+
+	/**
+	 * Registers the callback to the listener.
+	 * If the listener was previously registered, then unregister it first before registering it again with the new delegate callback.
+	 * The listener is bound to a dispatcher in the editor.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree")
+	void BindDelegate(const FStateTreeDelegateListener& Listener, const FStateTreeDynamicDelegate& Delegate);
+	
+	/** Unregisters the callback bound to the listener. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree")
+	void UnbindDelegate(const FStateTreeDelegateListener& Listener);
 
 	/** Cached task while the node is active for async execution. */
 	mutable FStateTreeWeakTaskRef WeakTaskRef;

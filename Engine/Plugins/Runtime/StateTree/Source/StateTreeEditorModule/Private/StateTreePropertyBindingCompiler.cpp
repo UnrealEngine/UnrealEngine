@@ -133,112 +133,157 @@ bool FStateTreePropertyBindingCompiler::CompileBatch(const FStateTreeBindableStr
 	return true;
 }
 
-bool FStateTreePropertyBindingCompiler::CompileDelegates(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, TConstArrayView<FStateTreePropertyPathBinding> DelegateTargetBindings, FStateTreeDataView InstanceDataView)
+bool FStateTreePropertyBindingCompiler::CompileDelegateDispatchers(
+	const FStateTreeBindableStructDesc& SourceStruct,
+	TConstArrayView<FStateTreeEditorDelegateDispatcherCompiledBinding> PreviousCompiledDistpatchers,
+	TConstArrayView<FStateTreePropertyPathBinding> DelegateDispatcherBindings,
+	FStateTreeDataView InstanceDataView)
 {
 	check(Log);
 	check(PropertyBindings);
 
 	StoreSourceStructs();
 
-	// Compiling dispatchers
+	bool bSuccess = true;
+	for (const FStateTreePropertyPathBinding& Binding : DelegateDispatcherBindings)
 	{
-		TArray<FPropertyBindingPath, TInlineAllocator<4>> FoundDispatchers;
-		for (const FStateTreePropertyPathBinding& Binding : DelegateSourceBindings)
+		if (Binding.GetSourcePath().GetStructID() != SourceStruct.ID)
 		{
-			if (Binding.GetSourcePath().GetStructID() != TargetStruct.ID)
+			continue;
+		}
+
+		// Source must be in the source array
+		const FStateTreeBindableStructDesc* DispatcherStruct = GetSourceStructDescByID(Binding.GetSourcePath().GetStructID());
+		if (!DispatcherStruct)
+		{
+			Log->Reportf(EMessageSeverity::Error, SourceStruct, TEXT("Could not find a binding source."));
+			bSuccess = false;
+			continue;
+		}
+
+		auto FindBySourcePathPredicate = [&Binding](const FStateTreeEditorDelegateDispatcherCompiledBinding& Other)
 			{
-				continue;
-			}
+				return Other.DispatcherPath == Binding.GetSourcePath();
+			};
 
-			if (FoundDispatchers.Contains(Binding.GetSourcePath()))
-			{
-				continue;
-			}
-
-			FoundDispatchers.Add(Binding.GetSourcePath());
-
+		if (!CompiledDelegateDispatchers.ContainsByPredicate(FindBySourcePathPredicate))
+		{
 			FString Error;
 			TArray<FPropertyBindingPathIndirection> DispatcherIndirections;
 			if (!Binding.GetSourcePath().ResolveIndirectionsWithValue(InstanceDataView, DispatcherIndirections, &Error))
 			{
-				Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Resolving path in %s: %s"), *TargetStruct.ToString(), *Error);
-				return false;
-			}
-
-			FPropertyBindingPathIndirection& DispatcherLeafIndirection = DispatcherIndirections.Last();
-
-			const FStructProperty* LeafAsStructProperty = CastField<FStructProperty>(DispatcherLeafIndirection.GetProperty());
-			check(LeafAsStructProperty && LeafAsStructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct())
-
-			FStateTreeDelegateDispatcher* Dispatcher = reinterpret_cast<FStateTreeDelegateDispatcher*>(DispatcherLeafIndirection.GetMutablePropertyAddress());
-			Dispatcher->ID = FStateTreeIndex16(CompiledDelegateDispatchers.IsEmpty() ? 0 : CompiledDelegateDispatchers.Num());
-			CompiledDelegateDispatchers.Add({Binding.GetSourcePath(), Dispatcher->ID});
-		}
-	}
-
-	// Compiling listeners
-	{
-		for (const FStateTreePropertyPathBinding& Binding : DelegateTargetBindings)
-		{
-			if (Binding.GetTargetPath().GetStructID() != TargetStruct.ID)
-			{
+				Log->Reportf(EMessageSeverity::Error, SourceStruct, TEXT("Resolving path in %s: %s"), *DispatcherStruct->ToString(), *Error);
+				bSuccess = false;
 				continue;
 			}
 
-			// Source must be in the source array
-			const FStateTreeBindableStructDesc* DispatcherStruct = GetSourceStructDescByID(Binding.GetSourcePath().GetStructID());
-			if (!DispatcherStruct)
+			const FPropertyBindingPathIndirection& DispatcherLeafIndirection = DispatcherIndirections.Last();
+			const FStructProperty* LeafAsStructProperty = CastField<FStructProperty>(DispatcherLeafIndirection.GetProperty());
+			if (LeafAsStructProperty == nullptr || LeafAsStructProperty->Struct != FStateTreeDelegateDispatcher::StaticStruct())
 			{
-				Log->Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("Could not find a binding source."));
-				return false;
+				Log->Reportf(EMessageSeverity::Error, SourceStruct, TEXT("The source is not a valid delegate dispatcher."));
+				bSuccess = false;
+				continue;
 			}
 
-			FString Error;
-			TArray<FPropertyBindingPathIndirection> DispatcherIndirections;
-			TArray<FPropertyBindingPathIndirection> ListenerIndirections;
-		
-			if (!Binding.GetSourcePath().ResolveIndirections(DispatcherStruct->Struct, DispatcherIndirections, &Error))
+			if (DispatcherLeafIndirection.GetContainerAddress() == nullptr)
 			{
-				Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Resolving path in %s: %s"), *DispatcherStruct->ToString(), *Error);
-				return false;
+				Log->Reportf(EMessageSeverity::Error, SourceStruct, TEXT("The dispatcher can't be initialized."));
+				bSuccess = false;
+				continue;
 			}
 
-			if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(InstanceDataView, ListenerIndirections, &Error))
+			FStateTreeDelegateDispatcher* Dispatcher = reinterpret_cast<FStateTreeDelegateDispatcher*>(DispatcherLeafIndirection.GetMutablePropertyAddress());
+			if (Dispatcher == nullptr)
 			{
-				Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Resolving path in %s: %s"), *TargetStruct.ToString(), *Error);
-				return false;
+				Log->Reportf(EMessageSeverity::Error, SourceStruct, TEXT("The dispatcher can't be initialized."));
+				bSuccess = false;
+				continue;
 			}
 
-			const FStateTreeIndex16 DispatcherID = GetDispatcherIDFromPath(Binding.GetSourcePath());
-
-			if (!DispatcherID.IsValid())
+			if (const FStateTreeEditorDelegateDispatcherCompiledBinding* PreviousCompiled = PreviousCompiledDistpatchers.FindByPredicate(FindBySourcePathPredicate))
 			{
-				Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Delegate Listener %s is bound to unknown dispatcher %s"), *TargetStruct.ToString(), *DispatcherStruct->ToString());
-				return false;
+				// Reuse previous ID
+				*Dispatcher = PreviousCompiled->ID;
+			}
+			else
+			{
+				Dispatcher->ID = FGuid::NewGuid();
 			}
 
-			FPropertyBindingPathIndirection& ListenerLeafIndirection = ListenerIndirections.Last();
-			const FStructProperty* LeafAsStructProperty = CastField<FStructProperty>(ListenerLeafIndirection.GetProperty());
-			check(LeafAsStructProperty && LeafAsStructProperty->Struct == FStateTreeDelegateListener::StaticStruct())
-			FStateTreeDelegateListener* Listener = reinterpret_cast<FStateTreeDelegateListener*>(ListenerLeafIndirection.GetMutablePropertyAddress());
-			Listener->DispatcherID = DispatcherID;
-			Listener->ListenerID = FStateTreeIndex16(ListenersNum++);
+			const bool bFoundID = CompiledDelegateDispatchers.ContainsByPredicate([ID = Dispatcher->ID](const FStateTreeEditorDelegateDispatcherCompiledBinding& Other)
+				{
+					return Other.ID.ID == ID;
+				});
+			ensureMsgf(!bFoundID, TEXT("The ID is already used by another delegate dispatcher."));
+			CompiledDelegateDispatchers.Add({ Binding.GetSourcePath(), *Dispatcher });
 		}
 	}
 
-	return true;
+	return bSuccess;
 }
-
-FStateTreeIndex16 FStateTreePropertyBindingCompiler::GetDispatcherIDFromPath(const FPropertyBindingPath& PathToDispatcher) const
+	
+bool FStateTreePropertyBindingCompiler::CompileDelegateListeners(
+	const FStateTreeBindableStructDesc& TargetStruct,
+	TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings,
+	FStateTreeDataView InstanceDataView)
 {
-	const FCompiledDelegateDispatcher* FoundDispatcher = Algo::FindBy(CompiledDelegateDispatchers, PathToDispatcher, [](const FCompiledDelegateDispatcher& Dispatcher) { return Dispatcher.Path; });
-	if (FoundDispatcher)
+	check(Log);
+	check(PropertyBindings);
+
+	StoreSourceStructs();
+
+	bool bSuccess = true;
+
+	for (const FStateTreePropertyPathBinding& Binding : DelegateSourceBindings)
 	{
-		return FoundDispatcher->ID;
+		if (Binding.GetTargetPath().GetStructID() != TargetStruct.ID)
+		{
+			continue;
+		}
+
+		// Source must be in the source array
+		const FStateTreeBindableStructDesc* DispatcherStruct = GetSourceStructDescByID(Binding.GetSourcePath().GetStructID());
+		if (!DispatcherStruct)
+		{
+			Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Could not find a binding source."));
+			bSuccess = false;
+			continue;
+		}
+
+		FString Error;
+		TArray<FPropertyBindingPathIndirection> ListenerIndirections;
+		if (!Binding.GetTargetPath().ResolveIndirectionsWithValue(InstanceDataView, ListenerIndirections, &Error))
+		{
+			Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Resolving path in %s: %s"), *TargetStruct.ToString(), *Error);
+			bSuccess = false;
+			continue;
+		}
+
+		const FStateTreeDelegateDispatcher Dispatcher = GetDispatcherFromPath(Binding.GetSourcePath());
+		if (!Dispatcher.IsValid())
+		{
+			Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("Delegate Listener %s is bound to unknown dispatcher %s"), *TargetStruct.ToString(), *DispatcherStruct->ToString());
+			bSuccess = false;
+			continue;
+		}
+
+		FPropertyBindingPathIndirection& ListenerLeafIndirection = ListenerIndirections.Last();
+		const FStructProperty* LeafAsStructProperty = CastField<FStructProperty>(ListenerLeafIndirection.GetProperty());
+		check(LeafAsStructProperty && LeafAsStructProperty->Struct == FStateTreeDelegateListener::StaticStruct());
+		if (LeafAsStructProperty == nullptr || LeafAsStructProperty->Struct != FStateTreeDelegateListener::StaticStruct())
+		{
+			Log->Reportf(EMessageSeverity::Error, TargetStruct, TEXT("The target is not a valid delegate listener."));
+			bSuccess = false;
+			continue;
+		}
+
+		FStateTreeDelegateListener* Listener = reinterpret_cast<FStateTreeDelegateListener*>(ListenerLeafIndirection.GetMutablePropertyAddress());
+		Listener->Dispatcher = Dispatcher;
+		Listener->ID = ++ListenersNum;
 	}
 
-	return FStateTreeIndex16::Invalid;
+	return bSuccess;
 }
 
 bool FStateTreePropertyBindingCompiler::CompileReferences(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> PropertyReferenceBindings, FStateTreeDataView InstanceDataView, const TMap<FGuid, const FStateTreeDataView>& IDToStructValue)
@@ -387,6 +432,26 @@ int32 FStateTreePropertyBindingCompiler::AddSourceStruct(const FStateTreeBindabl
 	
 	SourceStructs.Add(SourceStruct);
 	return SourceStructs.Num() - 1;
+}
+
+FStateTreeDelegateDispatcher FStateTreePropertyBindingCompiler::GetDispatcherFromPath(const FPropertyBindingPath& PathToDispatcher) const
+{
+	const FStateTreeEditorDelegateDispatcherCompiledBinding* FoundDispatcher = CompiledDelegateDispatchers.FindByPredicate(
+		[&PathToDispatcher](const FStateTreeEditorDelegateDispatcherCompiledBinding& Dispatcher)
+		{
+			return PathToDispatcher == Dispatcher.DispatcherPath;
+		});
+	if (FoundDispatcher)
+	{
+		return FoundDispatcher->ID;
+	}
+
+	return FStateTreeDelegateDispatcher();
+}
+
+TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> FStateTreePropertyBindingCompiler::GetCompiledDelegateDispatchers() const
+{
+	return CompiledDelegateDispatchers;
 }
 
 void FStateTreePropertyBindingCompiler::StoreSourceStructs()

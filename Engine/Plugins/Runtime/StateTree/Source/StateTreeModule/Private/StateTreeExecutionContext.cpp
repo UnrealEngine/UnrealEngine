@@ -43,23 +43,25 @@ namespace UE::StateTree::ExecutionContext::Private
 
 		for (FStateTreeStateHandle ActiveState : CurrentFrame.ActiveStates)
 		{
-			if (const FCompactStateTreeState* State = StateTree->GetStateFromHandle(ActiveState))
-			{
-				if (!State->bHasDelegateTriggerTransitions)
-				{
-					continue;
-				}
+			const FCompactStateTreeState* State = StateTree->GetStateFromHandle(ActiveState);
+			check(State);
 
-				for (uint16 TransitionIndex = State->TransitionsBegin; TransitionIndex < State->TransitionsBegin + State->TransitionsNum; ++TransitionIndex)
+			if (!State->bHasDelegateTriggerTransitions)
+			{
+				continue;
+			}
+
+
+			const int32 TransitionEnd = State->TransitionsBegin + State->TransitionsNum;
+			for (int32 TransitionIndex = State->TransitionsBegin; TransitionIndex <TransitionEnd; ++TransitionIndex)
+			{
+				const FCompactStateTransition* Transition = StateTree->GetTransitionFromIndex(FStateTreeIndex16(TransitionIndex));
+				check(Transition);
+				if (Transition->RequiredDelegateDispatcher == Dispatcher)
 				{
-					if (const FCompactStateTransition* Transition = StateTree->GetTransitionFromIndex(FStateTreeIndex16(TransitionIndex)))
-					{
-						if (Transition->DelegateDispatcherID == Dispatcher.GetDelegateID())
-						{
-							Storage.MarkDelegateAsBroadcasted(Dispatcher, CurrentFrame.StateTree);
-							return true;
-						}
-					}
+					ensureMsgf(EnumHasAnyFlags(Transition->Trigger, EStateTreeTransitionTrigger::OnDelegate), TEXT("The transition should have both (a valid dispatcher and the OnDelegate flag) or none."));
+					Storage.MarkDelegateAsBroadcasted(Dispatcher);
+					return true;
 				}
 			}
 		}
@@ -653,7 +655,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 		Exec.TreeRunStatus = EStateTreeRunStatus::Running;
 		Exec.LastTickStatus = EStateTreeRunStatus::Unset;
 
-		static const FStateTreeStateHandle RootState = FStateTreeStateHandle(0);
+		static const FStateTreeStateHandle RootState = FStateTreeStateHandle::Root;
 
 		FStateSelectionResult StateSelectionResult;
 		if (SelectState(InitFrame, RootState, StateSelectionResult))
@@ -1035,7 +1037,7 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 	}
 }
 
-void FStateTreeExecutionContext::BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher)
+void FStateTreeExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher)
 {
 	if (!Dispatcher.IsValid())
 	{
@@ -1052,31 +1054,46 @@ void FStateTreeExecutionContext::BroadcastDelegate(FStateTreeDelegateDispatcher 
 	const FStateTreeExecutionFrame* CurrentFrame = GetCurrentlyProcessedFrame();
 	check(CurrentFrame);
 
-	GetExecState().DelegateActiveListeners.BroadcastDelegate(Dispatcher, CurrentFrame->StateTree, GetExecState());
+	GetExecState().DelegateActiveListeners.BroadcastDelegate(Dispatcher, GetExecState());
 	if (UE::StateTree::ExecutionContext::Private::MarkDelegateAsBroadcasted(Dispatcher, *CurrentFrame, GetMutableInstanceData()->GetMutableStorage()))
 	{
 		ScheduleNextTick();
 	}
 }
 
-bool FStateTreeExecutionContext::AddDelegateListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate)
+bool FStateTreeExecutionContext::AddDelegateListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate)
+{
+	BindDelegate(Listener, MoveTemp(Delegate));
+	return true;
+}
+
+void FStateTreeExecutionContext::BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate)
 {
 	if (!Listener.IsValid())
 	{
-		return true;
+		// The listener is not bound to a dispatcher. It will never trigger the delegate.
+		return;
 	}
 
 	if (!IsValid())
 	{
 		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
 			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return false;
+		return;
 	}
 
-	return GetExecState().DelegateActiveListeners.AddListener(Listener, MoveTemp(Delegate), CurrentlyProcessedFrame->StateTree, CurrentlyProcessedState.Root, CurrentlyProcessedState, FStateTreeIndex16(CurrentNodeDataHandle.GetIndex()));
+	const FStateTreeExecutionFrame* CurrentFrame = GetCurrentlyProcessedFrame();
+	check(CurrentFrame);
+
+	GetExecState().DelegateActiveListeners.Add(Listener, MoveTemp(Delegate), CurrentlyProcessedFrame->StateTree, CurrentlyProcessedState.Root, CurrentlyProcessedState, FStateTreeIndex16(CurrentNodeDataHandle.GetIndex()));
 }
 
-void FStateTreeExecutionContext::RemoveDelegateListener(FStateTreeDelegateListener Listener)
+void FStateTreeExecutionContext::RemoveDelegateListener(const FStateTreeDelegateListener& Listener)
+{
+	UnbindDelegate(Listener);
+}
+
+void FStateTreeExecutionContext::UnbindDelegate(const FStateTreeDelegateListener& Listener)
 {
 	if (!Listener.IsValid())
 	{
@@ -1093,7 +1110,7 @@ void FStateTreeExecutionContext::RemoveDelegateListener(FStateTreeDelegateListen
 	const FStateTreeExecutionFrame* CurrentFrame = GetCurrentlyProcessedFrame();
 	check(CurrentFrame);
 
-	GetExecState().DelegateActiveListeners.RemoveListener(Listener, CurrentFrame->StateTree);
+	GetExecState().DelegateActiveListeners.Remove(Listener);
 }
 
 void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionRequest& Request)
@@ -2683,7 +2700,7 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 
 void FStateTreeExecutionContext::RemoveDeactivatedDelegateListeners(const FStateTreeExecutionFrame* ChangedFrame, FStateTreeStateHandle ChangedState, TConstArrayView<FStateTreeExecutionFrame> DeactivatedFrames)
 {
-	GetExecState().DelegateActiveListeners.RemoveListenersByPredicate([&](FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)
+	GetExecState().DelegateActiveListeners.RemoveByPredicate([&](FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)
 		{
 			if (FrameStateTree == nullptr)
 			{
@@ -4099,11 +4116,11 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 				}
 				else if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnDelegate))
 				{
-					if (InstanceDataStorage->IsDelegateBroadcasted(Transition.DelegateDispatcherID, CurrentFrame))
-				{
-					// Dummy event to make sure we iterate to loop below once.
-					TransitionEvents.Emplace(nullptr);
-				}
+					if (InstanceDataStorage->IsDelegateBroadcasted(Transition.RequiredDelegateDispatcher))
+					{
+						// Dummy event to make sure we iterate to loop below once.
+						TransitionEvents.Emplace(nullptr);
+					}
 				}
 				else
 				{
@@ -4784,8 +4801,6 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 					NewFrame.GlobalInstanceIndexBase = ExistingFrame->GlobalInstanceIndexBase;
 					NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;
 					NewFrame.GlobalParameterDataHandle = ExistingFrame->GlobalParameterDataHandle;
-					NewFrame.ActiveListenersIndexBase = ExistingFrame->ActiveListenersIndexBase;
-					NewFrame.DelegateDispatcherIndexBase = ExistingFrame->DelegateDispatcherIndexBase;
 				}
 				else
 				{
@@ -4868,8 +4883,6 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;
 				NewFrame.GlobalParameterDataHandle = ExistingFrame->GlobalParameterDataHandle;
 				NewFrame.ExternalDataBaseIndex = ExistingFrame->ExternalDataBaseIndex;
-				NewFrame.ActiveListenersIndexBase = ExistingFrame->ActiveListenersIndexBase;
-				NewFrame.DelegateDispatcherIndexBase = ExistingFrame->DelegateDispatcherIndexBase;
 			}
 			else
 			{
@@ -4998,10 +5011,20 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 						}
 					}
 				}
-				else if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnTick)
-					|| (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnDelegate) && InstanceDataStorage->IsDelegateBroadcasted(Transition.DelegateDispatcherID, CurrentFrame)))
+				else if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnTick))
 				{
 					SelectedStateTransitionEvents.Emplace();
+				}
+				else if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnDelegate))
+				{
+					if (InstanceDataStorage->IsDelegateBroadcasted(Transition.RequiredDelegateDispatcher))
+					{
+						SelectedStateTransitionEvents.Emplace();
+					}
+				}
+				else
+				{
+					ensureMsgf(false, TEXT("Missing a transition trigger type."));
 				}
 
 				for (const FStateTreeSharedEvent* SelectedStateTransitionEvent : SelectedStateTransitionEvents)
@@ -5621,7 +5644,7 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 	return false;
 }
 
-bool FStateTreeWeakExecutionContext::BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher) const
+bool FStateTreeWeakExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const
 {
 	if (!Dispatcher.IsValid())
 	{
@@ -5655,7 +5678,7 @@ bool FStateTreeWeakExecutionContext::BroadcastDelegate(FStateTreeDelegateDispatc
 				const FStateTreeExecutionFrame* CurrentFrame = FStateTreeExecutionContext::FindFrame(FrameStateTreePinned.Get(), FrameRootState, Exec.ActiveFrames, ParentFrame);
 				if (CurrentFrame)
 				{
-					Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, CurrentFrame->StateTree, Exec);
+					Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, Exec);
 					if (UE::StateTree::ExecutionContext::Private::MarkDelegateAsBroadcasted(Dispatcher, *CurrentFrame, *StoragePinned))
 					{
 						ScheduleNextTick(OwnerPinned.Get(), RootStateTreePinned.Get(), *StoragePinned);
@@ -5671,11 +5694,59 @@ bool FStateTreeWeakExecutionContext::BroadcastDelegate(FStateTreeDelegateDispatc
 	return bBroadcasted;
 }
 
-bool FStateTreeWeakExecutionContext::RemoveDelegateListener(FStateTreeDelegateListener Listener) const
+bool FStateTreeWeakExecutionContext::BindDelegate(const FStateTreeWeakTaskRef& Task, const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const
 {
 	if (!Listener.IsValid())
 	{
-		// Listener is not bound, not an error.
+		// Nothings binds to the delegate, not an error.
+		return true;
+	}
+
+	bool bResult = false;
+
+	TStrongObjectPtr<UObject> OwnerPinned = Owner.Pin();
+	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
+	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
+	if (OwnerPinned && StateTreePinned && StoragePinned)
+	{
+		// Manually acquire and release the write access.
+		//The context may already exist and we want to confirm that we are on the same thread.
+		StoragePinned->AcquireWriteAccess();
+
+		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
+		if (Exec.CurrentExecutionContext)
+		{
+			Exec.CurrentExecutionContext->BindDelegate(Listener, MoveTemp(Delegate));
+			bResult = true;
+		}
+		else if (Exec.ActiveFrames.Num() > 0)
+		{
+			FStateTreeStrongTaskRef TaskPin = Task.Pin();
+			const FStateTreeTaskBase* TaskPtr = TaskPin.GetTask();
+			TStrongObjectPtr<const UStateTree> FrameStateTreePinned = FrameStateTree.Pin();
+			if (TaskPtr != nullptr && FrameStateTreePinned.Get() != nullptr && TaskPin.GetStateTree() == FrameStateTreePinned.Get())
+			{
+				Exec.DelegateActiveListeners.Add(Listener, MoveTemp(Delegate), FrameStateTreePinned.Get(), FrameRootState, CurrentState, TaskPin.GetTaskIndex());
+				bResult = true;
+			}
+		}
+
+		StoragePinned->ReleaseWriteAccess();
+	}
+
+	return bResult;
+}
+
+bool FStateTreeWeakExecutionContext::RemoveDelegateListener(const FStateTreeDelegateListener& Listener) const
+{
+	return UnbindDelegate(Listener);
+}
+
+bool FStateTreeWeakExecutionContext::UnbindDelegate(const FStateTreeDelegateListener& Listener) const
+{
+	if (!Listener.IsValid())
+	{
+		// The listener is not bound to a dispatcher. It will never trigger the delegate. It is not an error.
 		return true;
 	}
 
@@ -5693,17 +5764,13 @@ bool FStateTreeWeakExecutionContext::RemoveDelegateListener(FStateTreeDelegateLi
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
 		if (Exec.CurrentExecutionContext)
 		{
-			Exec.CurrentExecutionContext->RemoveDelegateListener(Listener);
+			Exec.CurrentExecutionContext->UnbindDelegate(Listener);
 			bRemoved = true;
 		}
-		else if(Exec.ActiveFrames.Num() > 0)
+		else if (Exec.ActiveFrames.Num() > 0)
 		{
-			TStrongObjectPtr<const UStateTree> FrameStateTreePinned = FrameStateTree.Pin();
-			if (FrameStateTreePinned)
-			{
-				Exec.DelegateActiveListeners.RemoveListener(Listener, FrameStateTreePinned.Get());
-				bRemoved = true;
-			}
+			Exec.DelegateActiveListeners.Remove(Listener);
+			bRemoved = true;
 		}
 
 		StoragePinned->ReleaseWriteAccess();

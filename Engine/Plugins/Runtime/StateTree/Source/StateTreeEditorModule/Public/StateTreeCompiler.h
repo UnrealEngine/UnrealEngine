@@ -41,9 +41,9 @@ private:
 	FStateTreeStateHandle GetStateHandle(const FGuid& StateID) const;
 	UStateTreeState* GetState(const FGuid& StateID) const;
 
+	bool CreateParameters();
 	bool CreateStates();
 	bool CreateStateRecursive(UStateTreeState& State, const FStateTreeStateHandle Parent);
-	
 	bool CreateEvaluators();
 	bool CreateGlobalTasks();
 	bool CreateStateTasksAndParameters();
@@ -70,8 +70,8 @@ private:
 	struct FValidatedPathBindings
 	{
 		TArray<FStateTreePropertyPathBinding> CopyBindings;
-		TArray<FStateTreePropertyPathBinding> DelegateSourceBindings;
-		TArray<FStateTreePropertyPathBinding> DelegateTargetBindings;
+		TArray<FStateTreePropertyPathBinding> DelegateDispatchers;
+		TArray<FStateTreePropertyPathBinding> DelegateListeners;
 		TArray<FStateTreePropertyPathBinding> ReferenceBindings;
 	};
 

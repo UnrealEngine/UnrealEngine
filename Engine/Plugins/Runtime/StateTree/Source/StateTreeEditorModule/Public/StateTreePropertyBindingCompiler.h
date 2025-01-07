@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "StateTreeDelegate.h"
+#include "StateTreeEditorTypes.h"
 #include "StateTreePropertyBindings.h"
 #include "StateTreePropertyBindingCompiler.generated.h"
 
@@ -37,16 +39,23 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	[[nodiscard]] bool CompileBatch(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> PropertyBindings, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, int32& OutBatchIndex);
 
 	 /**
-	  * Compiles delegates for selected struct.
-	  * @param TargetStruct - Description of the structs which contains the delegate dispatchers or listeners.
-	  * @param DelegateSourceBindings - Array of bindings to dispatchers to compile.
-	  * @param DelegateTargetBindings - Array of bindings from listeners to compile.
+	  * Compiles delegates dispatcher for selected struct.
+	  * @param SourceStruct - Description of the structs which contains the delegate dispatchers.
+	  * @param PreviousDistpatchers - Array of previous dispatchers IDs.
+	  * @param DelegateSourceBindings - Array of bindings dispatcher to compile.
 	  * @param InstanceDataView - View to the instance data
-	  * @param TargetAccessibleStructs - View to all accessible structs.
-	  * @param OutBatchIndex - Resulting batch index, if index is INDEX_NONE, no bindings were found and no batch was generated.
 	  * @return True on success, false on failure.
 	 */
-	[[nodiscard]] bool CompileDelegates(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, TConstArrayView<FStateTreePropertyPathBinding> DelegateTargetBindings, FStateTreeDataView InstanceDataView);
+	[[nodiscard]] bool CompileDelegateDispatchers(const FStateTreeBindableStructDesc& SourceStruct, TConstArrayView<FStateTreeEditorDelegateDispatcherCompiledBinding> PreviousDistpatchers, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, FStateTreeDataView InstanceDataView);
+
+	 /**
+	  * Compiles delegates listener for selected struct.
+	  * @param TargetStruct - Description of the structs which contains the delegate listeners.
+	  * @param DelegateTargetBindings - Array of bindings listeners to compile.
+	  * @param InstanceDataView - View to the instance data
+	  * @return True on success, false on failure.
+	 */
+	[[nodiscard]] bool CompileDelegateListeners(const FStateTreeBindableStructDesc& TargetStruct, TConstArrayView<FStateTreePropertyPathBinding> DelegateSourceBindings, FStateTreeDataView InstanceDataView);
 
 	/**
 	  * Compiles references for selected struct
@@ -68,8 +77,11 @@ struct STATETREEEDITORMODULE_API FStateTreePropertyBindingCompiler
 	  */
 	int32 AddSourceStruct(const FStateTreeBindableStructDesc& SourceStruct);
 
-	/** @return Index of delegate dispatcher residing behind given path. */
-	FStateTreeIndex16 GetDispatcherIDFromPath(const FPropertyBindingPath& PathToDispatcher) const;
+	/** @return delegate dispatcher residing behind given path. */
+	FStateTreeDelegateDispatcher GetDispatcherFromPath(const FPropertyBindingPath& PathToDispatcher) const;
+
+	/** @return the list of compiled delegate dispatcher. */
+	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> GetCompiledDelegateDispatchers() const;
 
 	const FStateTreeBindableStructDesc* GetSourceStructDescByID(const FGuid& ID) const
 	{
@@ -94,9 +106,7 @@ protected:
 	UPROPERTY()
 	TArray<FStateTreeBindableStructDesc> SourceStructs;
 
-	/**
-	 * Representation of compiled reference.
-	 */
+	/** Representation of compiled reference. */
 	struct FCompiledReference
 	{
 		FPropertyBindingPath Path;
@@ -105,14 +115,9 @@ protected:
 
 	TArray<FCompiledReference> CompiledReferences;
 
-	struct FCompiledDelegateDispatcher
-	{
-		FPropertyBindingPath Path;
-		FStateTreeIndex16 ID;
-	};
-
-	TArray<FCompiledDelegateDispatcher> CompiledDelegateDispatchers;
-	uint16 ListenersNum = 0u;
+	/** Dispatcher used by bindings. */
+	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> CompiledDelegateDispatchers;
+	int32 ListenersNum = 0;
 
 	FStateTreePropertyBindings* PropertyBindings = nullptr;
 

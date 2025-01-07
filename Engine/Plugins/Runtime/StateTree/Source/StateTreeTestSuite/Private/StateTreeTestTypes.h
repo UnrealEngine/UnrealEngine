@@ -881,7 +881,7 @@ struct FTestTask_ListenDelegate : public FStateTreeTaskBase
 	{
 		FTestTask_ListenDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_ListenDelegate_InstanceData>(*this);
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
-		Context.AddDelegateListener(InstanceData.Listener, FSimpleDelegate::CreateLambda([&TestLog, this, InstanceDataRef = Context.GetInstanceDataStructRef(*this)]()
+		Context.BindDelegate(InstanceData.Listener, FSimpleDelegate::CreateLambda([&TestLog, this, InstanceDataRef = Context.GetInstanceDataStructRef(*this)]()
 			{
 				if (FInstanceDataType* InstanceData = InstanceDataRef.GetPtr())
 				{
@@ -904,7 +904,7 @@ struct FTestTask_ListenDelegate : public FStateTreeTaskBase
 		if (bRemoveOnExit)
 		{
 			FTestTask_ListenDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_ListenDelegate_InstanceData>(*this);
-			Context.RemoveDelegateListener(InstanceData.Listener);
+			Context.UnbindDelegate(InstanceData.Listener);
 		}
 	}
 	
@@ -943,7 +943,7 @@ struct FTestTask_RebroadcastDelegate : public FStateTreeTaskBase
 	{
 		FTestTask_RebroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_RebroadcastDelegate_InstanceData>(*this);
 
-		Context.AddDelegateListener(InstanceData.Listener, FSimpleDelegate::CreateLambda([Dispatcher = InstanceData.Dispatcher, WeakContext = Context.MakeWeakExecutionContext()]()
+		Context.BindDelegate(InstanceData.Listener, FSimpleDelegate::CreateLambda([Dispatcher = InstanceData.Dispatcher, WeakContext = Context.MakeWeakExecutionContext()]()
 			{
 				WeakContext.BroadcastDelegate(Dispatcher);
 			}));
@@ -954,7 +954,7 @@ struct FTestTask_RebroadcastDelegate : public FStateTreeTaskBase
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
 	{
 		FTestTask_RebroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_RebroadcastDelegate_InstanceData>(*this);
-		Context.RemoveDelegateListener(InstanceData.Listener);
+		Context.UnbindDelegate(InstanceData.Listener);
 	}
 };
 
@@ -986,7 +986,7 @@ struct FTestTask_CustomFuncOnDelegate : public FStateTreeTaskBase
 	{
 		FTestTask_CustomFuncOnDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_CustomFuncOnDelegate_InstanceData>(*this);
 
-		Context.AddDelegateListener(InstanceData.Listener, FSimpleDelegate::CreateLambda([Func = CustomFunc, Listener = InstanceData.Listener, WeakContext = Context.MakeWeakExecutionContext()]()
+		Context.BindDelegate(InstanceData.Listener, FSimpleDelegate::CreateLambda([Func = CustomFunc, Listener = InstanceData.Listener, WeakContext = Context.MakeWeakExecutionContext()]()
 			{
 				Func(WeakContext, Listener);
 			}));
@@ -998,7 +998,7 @@ struct FTestTask_CustomFuncOnDelegate : public FStateTreeTaskBase
 		if (bRemoveOnExit)
 		{
 			FTestTask_CustomFuncOnDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_CustomFuncOnDelegate_InstanceData>(*this);
-			Context.RemoveDelegateListener(InstanceData.Listener);
+			Context.UnbindDelegate(InstanceData.Listener);
 		}
 	}
 

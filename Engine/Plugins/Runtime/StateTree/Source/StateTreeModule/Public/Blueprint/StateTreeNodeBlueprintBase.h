@@ -49,10 +49,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true", DisplayName = "StateTree Request Transition"))
 	void RequestTransition(const FStateTreeStateLink& TargetState, const EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal);
 
-	/** Broadcasts provided delegate. */
-	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true"))
-	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
-
 	/** Returns a reference to selected property in State Tree. */
 	UFUNCTION(CustomThunk)
 	void GetPropertyReference(const FStateTreeBlueprintPropertyRef& PropertyRef) const;

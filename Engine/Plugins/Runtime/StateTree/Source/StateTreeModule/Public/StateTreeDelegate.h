@@ -5,8 +5,24 @@
 #include "StateTreeIndexTypes.h"
 #include "StateTreeDelegate.generated.h"
 
+
+/**
+ * StateTree's delegates are used to send events through the state's hierarchy.
+ * Similar to events but more control. As a designer, you know exactly which delegate can be broadcast in the state tree asset.
+ * Delegates can be used in transitions (like events) and to trigger callbacks.
+ * They are primarily used in async tasks. Instead of ticking every frame (polling), you can register a delegate and wait for the callback to request a new transition.
+ * Delegates are designed to be bound in the editor (dispatcher and listener).
+ * By design, you cannot share delegates between state tree assets.
+ *
+ * StateTree's delegates are composed of a sender (dispatcher) and a receiver (listener).
+ * The listener is linked to a simple callback at execution with FStateTreeExecutionContext.BindDelegate.
+ * You can only bind a listener to a dispatcher. (Cannot bind listener to listener or dispatcher to dispatcher).
+ *
+ * See StateTreeDelegateTests.cpp for examples.
+ */
+
  /**
-  * StateTree's internal delegate dispatcher.
+  * StateTree's delegate dispatcher.
   */
 USTRUCT(BlueprintType)
 struct STATETREEMODULE_API FStateTreeDelegateDispatcher
@@ -14,73 +30,55 @@ struct STATETREEMODULE_API FStateTreeDelegateDispatcher
 	GENERATED_BODY()
 
 public:
-	/**
-	 * Used internally.
-	 * @return ID of the delegate.
-	 */
-	FStateTreeIndex16 GetDelegateID() const
-	{
-		return ID;
-	}
-
-	/**
-	 * Used internally.
-	 * @return if dispatcher is valid.
-	 */
+	/** @return if dispatcher is valid. */
 	bool IsValid() const
 	{
 		return ID.IsValid();
 	}
 
+	bool operator==(const FStateTreeDelegateDispatcher&) const = default;
+	bool operator!=(const FStateTreeDelegateDispatcher&) const = default;
+
 private:
 	UPROPERTY()
-	FStateTreeIndex16 ID = FStateTreeIndex16::Invalid;
+	FGuid ID;
 
 	friend struct FStateTreePropertyBindingCompiler;
 };
 
 /**
- * StateTree's internal delegate listener.
+ * The receiver of a delegate binding.
+ * Can be bound in the editor to a delegate dispatcher.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct STATETREEMODULE_API FStateTreeDelegateListener
 {
 	GENERATED_BODY()
 
 public:
-	/**
-	 * Used internally.
-	 * @return ID of the bound delegate.
-	 */
-	FStateTreeIndex16 GetBoundDispatcherID() const
+	/** @return the bound delegate. */
+	FStateTreeDelegateDispatcher GetDispatcher() const
 	{
-		return DispatcherID;
+		return Dispatcher;
 	}
 
-	/**
-	 * Used internally.
-	 * @return ID of the listener.
-	 */
-	FStateTreeIndex16 GetListenerID() const
-	{
-		return ListenerID;
-	}
-
-	/**
-	 * Used internally.
-	 * @return if the listener is valid.
-	 */
+	/** @return if the listener is valid. */
 	bool IsValid() const
 	{
-		return DispatcherID.IsValid() && ListenerID.IsValid();
+		return Dispatcher.IsValid() && ID != 0;
 	}
 
-private:
-	UPROPERTY()
-	FStateTreeIndex16 DispatcherID = FStateTreeIndex16::Invalid;
+	bool operator==(const FStateTreeDelegateListener&) const = default;
+	bool operator!=(const FStateTreeDelegateListener&) const = default;
 
+
+private:
+	/** ID of the dispatcher that listener is or will be bound to. */
 	UPROPERTY()
-	FStateTreeIndex16 ListenerID = FStateTreeIndex16::Invalid;
+	FStateTreeDelegateDispatcher Dispatcher;
+
+	/** The generated ID of the listener. */
+	int32 ID = 0;
 
 	friend struct FStateTreePropertyBindingCompiler;
 };
