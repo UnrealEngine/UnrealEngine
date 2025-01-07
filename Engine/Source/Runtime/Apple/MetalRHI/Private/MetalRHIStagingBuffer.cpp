@@ -47,3 +47,8 @@ void FMetalRHIStagingBuffer::Unlock()
 	check(bIsLocked);
 	bIsLocked = false;
 }
+
+uint64 FMetalRHIStagingBuffer::GetGPUSizeBytes() const
+{
+	return ShadowBuffer ? ShadowBuffer->GetLength() : 0;
+}

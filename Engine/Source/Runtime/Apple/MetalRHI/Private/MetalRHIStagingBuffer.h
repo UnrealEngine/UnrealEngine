@@ -29,6 +29,8 @@ public:
 	virtual void* Lock(uint32 Offset, uint32 NumBytes) final override;
 
 	virtual void Unlock() final override;
+	
+	uint64 GetGPUSizeBytes() const override;
 
 private:
 	FMetalDevice& Device;
