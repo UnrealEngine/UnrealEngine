@@ -80,19 +80,6 @@ namespace UE::RivermaxCore::Private
 		/** Chunk committed between each memcopy of frame data. Helps respect timing. */
 		uint32 ChunkSpacingBetweenMemcopies = 1;
 
-		/** 
-		 * Whether we skip zero chunk, to reset rivermax's stream internal timings, vblank verification, etc...
-		 * Alignment point method will default to true and be configurable through cvar and frame creation will never use it.
-		 * Usage is to make sure Tro is respected when frame rate multiplier is involved.
-		 */
-		bool bAlwaysSkipChunk = true;
-
-		/** 
-		 * Multiplier applied to desired frame rate when creating Rivermax stream to add margin in case of packet timings not being respected
-		 * This will break compliance with standard but if receiver can tolerate it, more stable stream timings are expected.
-		 */
-		float FrameRateMultiplier = 1.00;
-
 		/** Memory blocks given to Rivermax which where data is located */
 		TArray<rmx_output_media_mem_block> MemoryBlocks;
 
@@ -150,9 +137,6 @@ namespace UE::RivermaxCore::Private
 		/** Current sequence number being done */
 		uint32 SequenceNumber = 0;
 		double FrameFieldTimeIntervalNs = 0.0;
-		
-		/** Data and RTP frame index expected to be used for next frame */
-		uint8 ExpectedFrameIndex = 0;
 
 		/** Next alignment point based on PTP standard */
 		uint64 NextAlignmentPointNanosec = 0;
@@ -221,7 +205,7 @@ namespace UE::RivermaxCore::Private
 		virtual void Uninitialize() override;
 		virtual bool PushVideoFrame(const FRivermaxOutputVideoFrameInfo& NewFrame) override;
 		virtual bool IsGPUDirectSupported() const override;
-		virtual bool ReserveFrame(uint32 FrameIdentifier) const override;
+		virtual bool ReserveFrame() override;
 		virtual void GetLastPresentedFrame(FPresentedFrameInfo& OutFrameInfo) const override;
 		//~ End IRivermaxOutputStream interface
 
@@ -241,9 +225,6 @@ namespace UE::RivermaxCore::Private
 		
 		/** Initializes timing setup for this stream. TRO, frame interval etc... */
 		void InitializeStreamTimingSettings();
-
-		/** Configures settings related to timing protection dependant on cvars */
-		void InitializeTimingProtections();
 
 		/** Sets up frame management taking care of allocation, special cuda handling, etc... */
 		bool SetupFrameManagement();
@@ -311,7 +292,7 @@ namespace UE::RivermaxCore::Private
 		uint32 GetTimestampFromTime(uint64 InTimeNanosec, double InMediaClockRate) const;
 		
 		/** Get row stride for the current stream configuration */
-		int32 GetStride() const;
+		SIZE_T GetRowSizeInBytes() const;
 
 		/** Used to notify the listener that a frame is ready to be enqueued for transmission */
 		void OnPreFrameReadyToBeSent();
@@ -366,6 +347,11 @@ namespace UE::RivermaxCore::Private
 		/** Current frame being sent */
 		TSharedPtr<FRivermaxOutputFrame> CurrentFrame;
 
+		/** 
+		* Frames reserved when Media Capture texture is about to be converted into Buffer to be sent.
+		*/
+		TQueue<TSharedPtr<FRivermaxOutputFrame>> ReservedFrames;
+
 		/** Thread scheduling frame output */
 		TUniquePtr<FRunnableThread> RivermaxThread;
 
@@ -387,7 +373,7 @@ namespace UE::RivermaxCore::Private
 		/** Listener for this stream events */
 		IRivermaxOutputStreamListener* Listener = nullptr;
 
-		/** Type of stream created. Only 21110-20 (Video is supported now) */
+		/** Type of stream created. Only 2110-20 (Video is supported now) */
 		ERivermaxStreamType StreamType = ERivermaxStreamType::VIDEO_2110_20_STREAM;
 
 		/** TRoffset time calculated based on ST2110 - 21 Gapped(for now) method. This is added to next alignment point */

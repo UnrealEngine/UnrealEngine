@@ -26,8 +26,12 @@ namespace UE::RivermaxCore
 		/** Stride of a line */
 		uint32 Stride = 0;
 
+		UE_DEPRECATED(5.6, "This property is deprecated. Please use CPUBuffer instead")
 		/** Video frame data location in system memory */
 		void* VideoBuffer = nullptr;
+
+		/** Video frame data location in system memory */
+		void* CPUBuffer = nullptr;
 
 		/** Video frame data location when using GPUDirect */
 		FBufferRHIRef GPUBuffer;
@@ -75,13 +79,6 @@ namespace UE::RivermaxCore
 
 		/** Pushes new video frame to the stream. Returns false if frame couldn't be pushed. */
 		virtual bool PushVideoFrame(const FRivermaxOutputVideoFrameInfo& NewFrame) = 0;
-		
-		/** Pushes a frame to be captured from GPU memory */
-		UE_DEPRECATED("5.3", "Use PushVideoFrame instead and fill GPUBuffer with Capturedbuffer")
-		virtual bool PushGPUVideoFrame(const FRivermaxOutputVideoFrameInfo& NewFrame, FBufferRHIRef CapturedBuffer) final
-		{
-			return false;
-		}
 
 		/** Returns true if GPUDirect is supported */
 		virtual bool IsGPUDirectSupported() const = 0;
@@ -91,7 +88,15 @@ namespace UE::RivermaxCore
 		 * If FRivermaxOutputStreamOptions::EFrameLockingMode equals BlockOnReservation, 
 		 * this method will block until a free frame is found. 
 		 */
-		virtual bool ReserveFrame(uint32 FrameIdentifier) const = 0;
+		UE_DEPRECATED(5.6, "This method is deprecated. Please use the ReserveFrame that doesn't rely on frame identifier.")
+		virtual bool ReserveFrame(uint32 FrameIdentifier) const { return false; };
+
+		/** 
+		 * Tries to reserve a frame for the next capture 
+		 * If FRivermaxOutputStreamOptions::EFrameLockingMode equals BlockOnReservation, 
+		 * this method will block until a free frame is found. 
+		 */
+		virtual bool ReserveFrame() = 0;
 
 		/** Returns information about the last frame that was presented on the wire */
 		virtual void GetLastPresentedFrame(FPresentedFrameInfo& OutFrameInfo) const = 0;

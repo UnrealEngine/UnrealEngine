@@ -328,9 +328,6 @@ namespace UE::RivermaxCore::Private
 			RawHeaderPtr += StrideIndex * BufferConfiguration.HeaderStride;
 			DataPtr += StrideIndex * BufferConfiguration.DataStride;
 
-			// When using RMX_INPUT_RAW_PACKET, app head is preceded by net header
-			const uint8_t* AppHeader = RawHeaderPtr; // App header. If the stream type is RMX_INPUT_RAW_PACKET then app header is preceded by net header
-
 			const rmx_input_packet_info* PacketInfo = CachedAPI->rmx_input_get_packet_info(&BufferConfiguration.ChunkHandle, StrideIndex);
 			const size_t PacketSize = rmx_input_get_packet_size(PacketInfo, BufferConfiguration.DataBlockID);
 			const size_t HeaderSize = rmx_input_get_packet_size(PacketInfo, BufferConfiguration.HeaderBlockID);

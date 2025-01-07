@@ -272,6 +272,10 @@ void URivermaxMediaCapture::AddFrameReservationPass(FRDGBuilder& GraphBuilder)
 {
 	RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, Rmax_FrameReservation, "Rmax_FrameReservation");
 	
+	// Since we are going to enqueue a lambda that can potentially sleep in the RHI thread if the pixels haven't arrived,
+	// we dispatch the existing commands before any potential sleep.
+	GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
 	// Scene rendering will already be enqueued but capture conversion pass will not
 	// Revisit to push slot reservation till last minute
 	URivermaxMediaCapture* Capturer = this;
@@ -282,7 +286,7 @@ void URivermaxMediaCapture::AddFrameReservationPass(FRDGBuilder& GraphBuilder)
 
 		if (Capturer->bIsActive)
 		{
-			Capturer->RivermaxStream->ReserveFrame(FrameCounter);
+			Capturer->RivermaxStream->ReserveFrame();
 		}
 	});
 }
@@ -296,11 +300,11 @@ void URivermaxMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBase
 	NewFrame.Height = Height;
 	NewFrame.Width = Width;
 	NewFrame.Stride = BytesPerRow;
-	NewFrame.VideoBuffer = InBuffer;
+	NewFrame.CPUBuffer = InBuffer;
 	NewFrame.FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
 	if (RivermaxStream->PushVideoFrame(NewFrame) == false)
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to pushed captured frame"));
+		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to push captured frame"));
 	}
 }
 

@@ -9,6 +9,7 @@
 #include "RivermaxFrameAllocator.h"
 #include "RivermaxOutputFrame.h"
 #include "RivermaxTypes.h"
+#include "MediaObjectPool.h"
 
 namespace UE::RivermaxCore
 {
@@ -72,6 +73,13 @@ namespace UE::RivermaxCore::Private
 		FOnCriticalErrorDelegate OnCriticalErrorDelegate;
 	};
 
+	/**
+	* Media object pool responsible for managing shared pointers. Pointers allocated by this class 
+	* are returned to the pending pool where it is checked via IsReadyToBeUsed if it is ready to be used again.
+	* It reduces manual thread/frame management required.
+	*/
+	class FRivermaxOutputFramePool : public TMediaObjectPool<FRivermaxOutputFrame> { };
+
 	/** 
 	 * Class managing frames that we output over network 
 	 * Handles memory allocation and state tracking
@@ -107,36 +115,20 @@ namespace UE::RivermaxCore::Private
 		/** Returns a frame not being used */
 		TSharedPtr<FRivermaxOutputFrame> GetFreeFrame();
 
-		/**
-		 * Get next frame that can be used. 
-		 * If a pending one matching identifier is found, it is returned.
-		 * If not, a free frame will be returned, if any are available
-		 */
-		TSharedPtr<FRivermaxOutputFrame> GetNextFrame(uint32 NextFrameIdentifier);
-
-		/** Returns a pending frame with the given identifier. If none is found, returns nullptr */
-		TSharedPtr<FRivermaxOutputFrame> GetPendingFrame(uint32 FrameIdentifier);
-		
 		/** Returns next frame ready to be sent. Can be null. */
-		TSharedPtr<FRivermaxOutputFrame> GetReadyFrame();
-
-		/** Returns a frame for a given index */
-		const TSharedPtr<FRivermaxOutputFrame> GetFrame(int32 Index) const;
-
-		/** Mark a frame as being used and data should be coming soon */
-		void MarkAsPending(const TSharedPtr<FRivermaxOutputFrame>& Frame);
+		TSharedPtr<FRivermaxOutputFrame> DequeueFrameToSend();
 		
 		/** Mark a frame as being ready to be sent */
-		void MarkAsReady(const TSharedPtr<FRivermaxOutputFrame>& Frame);
-		
-		/** Mark a frame as being sent */
-		void MarkAsSending(const TSharedPtr<FRivermaxOutputFrame>& Frame);
+		void EnqueFrameToSend(const TSharedPtr<FRivermaxOutputFrame>& Frame);
+
+		/** Returns next frame ready to be sent. Can be null. */
+		bool IsFrameAvailableToSend();
 
 		/** Mark a frame as sent */
-		void MarkAsSent(const TSharedPtr<FRivermaxOutputFrame>& Frame);
+		void FrameSentEvent();
 
 		/** Initiates memory copy for a given frame */
-		bool SetFrameData(const FRivermaxOutputVideoFrameInfo& NewFrame);
+		bool SetFrameData(const FRivermaxOutputVideoFrameInfo& NewFrame, TSharedPtr<FRivermaxOutputFrame> ReservedFrame);
 
 	private:
 
@@ -160,8 +152,13 @@ namespace UE::RivermaxCore::Private
 		/** Frame allocator dealing with memory operation */
 		TUniquePtr<FBaseFrameAllocator> FrameAllocator;
 
-		/** List of allocated frames. */
-		TArray<TSharedPtr<FRivermaxOutputFrame>> Frames;
+		/** 
+		* Pool of allocated frames. Thread safe allocation. All items allocated via AcquireShared are returned back to the pool automatically.
+		*/
+		TUniquePtr<FRivermaxOutputFramePool> FramePool;
+
+		/** Queue of frames that are ready to be sent. First in, first out. */
+		TQueue<TSharedPtr<FRivermaxOutputFrame>> FramesToBeSent;
 
 		/** Delegate triggered when a frame is free to use */
 		FOnFreeFrameDelegate OnFreeFrameDelegate;
@@ -174,18 +171,6 @@ namespace UE::RivermaxCore::Private
 
 		/** Delegate triggered when a critical error has happened and stream should shut down */
 		FOnCriticalErrorDelegate OnCriticalErrorDelegate;
-		
-		/** List of available frames. */
-		TArray<int32> FreeFrames;
-		
-		/** List of frames being used but not ready to be sent yet  */
-		TArray<int32> PendingFrames;
-
-		/** List of frames ready to send */
-		TArray<int32> ReadyFrames;
-
-		/** Frame currently being sent */
-		int32 SendingFrame = 0;
 
 		/** Quick access to rivermax manager */
 		TSharedPtr<IRivermaxManager> RivermaxManager;

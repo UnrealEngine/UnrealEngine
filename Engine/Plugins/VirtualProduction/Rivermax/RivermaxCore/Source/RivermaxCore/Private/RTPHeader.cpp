@@ -6,48 +6,26 @@
 
 namespace UE::RivermaxCore::Private
 {
-	uint16 FRawRTPHeader::GetSrd1RowNumber() const
+	uint16 FRawSRD::GetRowNumber() const
 	{
-		return ((SRD1RowNumberHigh << 8) | SRD1RowNumberLow);
+		return ((RowNumberHigh << 8) | RowNumberLow);
 	}
 
-	void FRawRTPHeader::SetSrd1RowNumber(uint16 RowNumber)
+	void FRawSRD::SetRowNumber(uint16 RowNumber)
 	{
-		SRD1RowNumberHigh = (RowNumber >> 8) & 0xFF;
-		SRD1RowNumberLow = RowNumber & 0xFF;
+		RowNumberHigh = (RowNumber >> 8) & 0xFF;
+		RowNumberLow = RowNumber & 0xFF;
 	}
 
-	uint16 FRawRTPHeader::GetSrd1Offset() const
+	uint16 FRawSRD::GetOffset() const
 	{
-		return ((SRD1OffsetHigh << 8) | SRD1OffsetLow);
+		return ((OffsetHigh << 8) | OffsetLow);
 	}
 
-	void FRawRTPHeader::SetSrd1Offset(uint16 Offset)
+	void FRawSRD::SetOffset(uint16 Offset)
 	{
-		SRD1OffsetHigh = (Offset >> 8) & 0xFF;
-		SRD1OffsetLow = Offset & 0xFF;
-	}
-
-	uint16 FRawRTPHeader::GetSrd2RowNumber() const
-	{
-		return ((SRD2RowNumberHigh << 8) | SRD2RowNumberLow);
-	}
-
-	void FRawRTPHeader::SetSrd2RowNumber(uint16 RowNumber)
-	{
-		SRD2RowNumberHigh = (RowNumber >> 8) & 0xFF;
-		SRD2RowNumberLow = RowNumber & 0xFF;
-	}
-
-	uint16 FRawRTPHeader::GetSrd2Offset() const
-	{
-		return ((SRD2OffsetHigh << 8) | SRD2OffsetLow);
-	}
-
-	void FRawRTPHeader::SetSrd2Offset(uint16 Offset)
-	{
-		SRD2OffsetHigh = (Offset >> 8) & 0xFF;
-		SRD2OffsetLow = Offset & 0xFF;
+		OffsetHigh = (Offset >> 8) & 0xFF;
+		OffsetLow = Offset & 0xFF;
 	}
 
 	const uint8* GetRTPHeaderPointer(const uint8* InHeader)
@@ -84,19 +62,19 @@ namespace UE::RivermaxCore::Private
 
 		SyncSouceId = RawHeader.SynchronizationSource;
 
-		SRD1.Length = ByteSwap((uint16)RawHeader.SRD1Length);
-		SRD1.DataOffset = RawHeader.GetSrd1Offset();
-		SRD1.RowNumber = RawHeader.GetSrd1RowNumber();
-		SRD1.bIsFieldOne = RawHeader.FieldIdentification1;
-		SRD1.bHasContinuation = RawHeader.ContinuationBit1;
+		SRD1.Length = ByteSwap((uint16)RawHeader.SRD1.Length);
+		SRD1.DataOffset = RawHeader.SRD1.GetOffset();
+		SRD1.RowNumber = RawHeader.SRD1.GetRowNumber();
+		SRD1.bIsFieldOne = RawHeader.SRD1.FieldIdentification;
+		SRD1.bHasContinuation = RawHeader.SRD1.ContinuationBit;
 
 		if (SRD1.bHasContinuation)
 		{
-			SRD2.Length = ByteSwap((uint16)RawHeader.SRD2Length);
-			SRD2.DataOffset = RawHeader.GetSrd2Offset();
-			SRD2.RowNumber = RawHeader.GetSrd2RowNumber();
-			SRD2.bIsFieldOne = RawHeader.FieldIdentification2;
-			SRD2.bHasContinuation = RawHeader.ContinuationBit2;
+			SRD2.Length = ByteSwap((uint16)RawHeader.SRD2.Length);
+			SRD2.DataOffset = RawHeader.SRD2.GetOffset();
+			SRD2.RowNumber = RawHeader.SRD2.GetRowNumber();
+			SRD2.bIsFieldOne = RawHeader.SRD2.FieldIdentification;
+			SRD2.bHasContinuation = RawHeader.SRD2.ContinuationBit;
 
 			if (SRD2.bHasContinuation == true)
 			{

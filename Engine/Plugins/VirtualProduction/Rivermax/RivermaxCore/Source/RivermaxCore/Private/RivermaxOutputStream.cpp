@@ -16,7 +16,7 @@
 #include "RivermaxTypes.h"
 #include "RivermaxUtils.h"
 
-
+#define GET_FRAME_INDEX(OUTPUT_FRAME) OUTPUT_FRAME->GetFrameCounter() % Options.NumberOfBuffers
 namespace UE::RivermaxCore::Private
 {
 	static TAutoConsoleVariable<int32> CVarRivermaxWakeupOffset(
@@ -112,17 +112,6 @@ namespace UE::RivermaxCore::Private
 		TEXT("Optimization used to prefill every RTP headers with known data."),
 		ECVF_Default);
 
-	static TAutoConsoleVariable<bool> CVarRivermaxOutputForceSkip(
-		TEXT("Rivermax.Output.ForceSkip"), false,
-		TEXT("Used to prevent enforced blank window when multiplier is used to prevent timing issues.")
-		TEXT("Only affects alignment point method."),
-		ECVF_Default);
-
-	static TAutoConsoleVariable<float> CVarRivermaxOutputFrameRateMultiplier(
-		TEXT("Rivermax.Output.FrameRateMultiplier"), 1.0,
-		TEXT("Multiplier applied to desired output frame rate in order to reduce time it takes to send out a frame and slowly correct misalignment that could happen."),
-		ECVF_Default);
-
 	static TAutoConsoleVariable<float> CVarRivermaxOutputCommitChunksOffsetPercent(
 		TEXT("Rivermax.Output.CommitChunksOffsetPercent"), 0.3,
 		TEXT("This CVar will allow for chunks to be committed before the next alignment point if it is at all possible.\n\
@@ -178,6 +167,83 @@ namespace UE::RivermaxCore::Private
 		}
 
 		return false;
+	}
+	
+	void UpdateVideoRtpHeader
+		( FRawRTPHeader& OutHeader
+		, uint32& OutPacketCounter
+		, uint16& OutSRDOffset
+		, uint32& OutLineNumber
+		, uint32 InSequenceNumber
+		, uint32 InTimeStamp
+		, const FIntPoint& AlignedResolution
+		, const FVideoFormatInfo& InFormatInfo
+		, const FRivermaxOutputStreamMemory& InStreamMemory
+		)
+	{
+		OutHeader = {};
+		OutHeader.Version = 2;
+		OutHeader.PaddingBit = 0;
+		OutHeader.ExtensionBit = 0;
+		OutHeader.PayloadType = 96; //Payload type should probably be inferred from SDP
+
+		OutHeader.SequenceNumber = ByteSwap((uint16)(InSequenceNumber & 0xFFFF));
+		OutHeader.Timestamp = ByteSwap(InTimeStamp);
+		OutHeader.ExtendedSequenceNumber = ByteSwap((uint16)((InSequenceNumber >> 16) & 0xFFFF));
+
+		//2110 specific header
+		OutHeader.SynchronizationSource = ByteSwap((uint32)0x0eb51dbd);  // Should Unreal has its own synch source ID
+
+		{
+			if (OutPacketCounter + 1 == InStreamMemory.PacketsPerFrame)
+			{
+				OutHeader.MarkerBit = 1; // last packet in frame (Marker)
+			}
+
+			// Verify if payload size exceeds line 
+			const uint32 CurrentPayloadSize = InStreamMemory.PayloadSizes[OutPacketCounter];
+
+			const uint32 LineSizeOffset = ((OutSRDOffset / InFormatInfo.PixelGroupCoverage) * InFormatInfo.PixelGroupSize);
+			const uint32 LineSize = ((AlignedResolution.X / InFormatInfo.PixelGroupCoverage) * InFormatInfo.PixelGroupSize);
+
+			const uint16 SRD1Length = FMath::Min(LineSize - LineSizeOffset, CurrentPayloadSize);
+			const uint16 SRD1PixelCount = SRD1Length / InFormatInfo.PixelGroupSize * InFormatInfo.PixelGroupCoverage;
+			uint16 SRD2Length = SRD1Length < CurrentPayloadSize ? CurrentPayloadSize - SRD1Length : 0;
+			if (SRD2Length && OutLineNumber == ((uint32)AlignedResolution.Y - 1))
+			{
+				SRD2Length = 0;
+			}
+
+			OutHeader.SRD1.Length = ByteSwap(SRD1Length);
+			OutHeader.SRD1.SetRowNumber(OutLineNumber); //todo divide by 2 if interlaced
+			OutHeader.SRD1.SetOffset(OutSRDOffset);
+			OutHeader.SRD1.ContinuationBit = SRD2Length > 0;
+			OutHeader.SRD1.FieldIdentification = 0; //todo when fields are sent for interlace
+
+			OutSRDOffset += SRD1PixelCount;
+			if (OutSRDOffset >= AlignedResolution.X)
+			{
+				OutSRDOffset = 0;
+				++OutLineNumber;
+			}
+
+			if (SRD2Length > 0)
+			{
+				OutHeader.SRD2.Length = ByteSwap(SRD2Length);
+				OutHeader.SRD2.SetRowNumber(OutLineNumber);
+				OutHeader.SRD2.SetOffset(OutSRDOffset);
+				OutHeader.SRD2.ContinuationBit = 0;
+				OutHeader.SRD2.FieldIdentification = 0;
+
+				const uint16 SRD2PixelCount = SRD2Length / InFormatInfo.PixelGroupSize * InFormatInfo.PixelGroupCoverage;
+				OutSRDOffset += SRD2PixelCount;
+				if (OutSRDOffset >= AlignedResolution.X)
+				{
+					OutSRDOffset = 0;
+					++OutLineNumber;
+				}
+			}
+		}
 	}
 
 	uint32 FindLinesPerChunk(const FRivermaxOutputStreamOptions& InOptions)
@@ -373,13 +439,6 @@ namespace UE::RivermaxCore::Private
 
 	}
 
-	/** Sidecar used when copying  parts of frame data while scheduling */
-	struct FMemChunkCopiedInfo : public FBaseDataCopySideCar
-	{
-		/** Time covered inside frame interval including last chunk copied. */
-		uint64 TimeCovered = 0;
-	};
-
 	struct FRTPHeaderPrefiller
 	{
 		FRTPHeaderPrefiller(FRivermaxOutputStream& InRmaxOutputStream)
@@ -393,8 +452,6 @@ namespace UE::RivermaxCore::Private
 		{
 			using namespace UE::RivermaxCore::Private::Utils;
 
-			const uint32 Width = Stream.Options.AlignedResolution.X;
-			const uint32 Height = Stream.Options.AlignedResolution.Y;
 			const int32 PacketCount = Stream.StreamMemory.ChunksPerFrameField * Stream.StreamMemory.PacketsPerChunk;
 			uint32 BufferIndex = 0;
 			for (int32 MemblockIndex = 0; MemblockIndex < Stream.StreamMemory.RTPHeaders.Num(); ++MemblockIndex)
@@ -407,65 +464,18 @@ namespace UE::RivermaxCore::Private
 					if (ensure(Stream.StreamMemory.RTPHeaders[MemblockIndex].IsValidIndex(HeaderIndex)))
 					{
 						FRawRTPHeader& CurrentHeader = Stream.StreamMemory.RTPHeaders[MemblockIndex][HeaderIndex];
-						CurrentHeader = {};
-						CurrentHeader.Version = 2;
-						CurrentHeader.PaddingBit = 0;
-						CurrentHeader.ExtensionBit = 0;
-						CurrentHeader.PayloadType = 96; //Payload type should probably be inferred from SDP
-
-						//2110 specific header
-						CurrentHeader.SynchronizationSource = ByteSwap((uint32)0x0eb51dbd);  // Should Unreal has its own synch source ID
-
-						{
-							if (PacketIndex + 1 == Stream.StreamMemory.PacketsPerFrame)
-							{
-								CurrentHeader.MarkerBit = 1; // last packet in frame (Marker)
-							}
-
-							// Verify if payload size exceeds line 
-							const uint32 CurrentPayloadSize = Stream.StreamMemory.PayloadSizes[PacketIndex];
-
-							const uint32 LineSizeOffset = ((SRDOffset / Stream.FormatInfo.PixelGroupCoverage) * Stream.FormatInfo.PixelGroupSize);
-							const uint32 LineSize = ((Width / Stream.FormatInfo.PixelGroupCoverage) * Stream.FormatInfo.PixelGroupSize);
-
-							const uint16 SRD1Length = FMath::Min(LineSize - LineSizeOffset, CurrentPayloadSize);
-							const uint16 SRD1PixelCount = SRD1Length / Stream.FormatInfo.PixelGroupSize * Stream.FormatInfo.PixelGroupCoverage;
-							uint16 SRD2Length = SRD1Length < CurrentPayloadSize ? CurrentPayloadSize - SRD1Length : 0;
-							if (SRD2Length && LineNumber == (Height - 1))
-							{
-								SRD2Length = 0;
-							}
-
-							CurrentHeader.SRD1Length = ByteSwap(SRD1Length);
-							CurrentHeader.SetSrd1RowNumber(LineNumber); //todo divide by 2 if interlaced
-							CurrentHeader.FieldIdentification1 = 0; //todo when fields are sent for interlace
-							CurrentHeader.SetSrd1Offset(SRDOffset);
-
-							SRDOffset += SRD1PixelCount;
-							if (SRDOffset >= Width)
-							{
-								SRDOffset = 0;
-								++LineNumber;
-							}
-
-							if (SRD2Length > 0)
-							{
-								CurrentHeader.SRD2Length = ByteSwap(SRD2Length);
-
-								CurrentHeader.ContinuationBit1 = 1;
-								CurrentHeader.FieldIdentification2 = 0;
-								CurrentHeader.SetSrd2RowNumber(LineNumber);
-								CurrentHeader.SetSrd2Offset(SRDOffset);
-
-								const uint16 SRD2PixelCount = SRD2Length / Stream.FormatInfo.PixelGroupSize * Stream.FormatInfo.PixelGroupCoverage;
-								SRDOffset += SRD2PixelCount;
-								if (SRDOffset >= Width)
-								{
-									SRDOffset = 0;
-									++LineNumber;
-								}
-							}
-						}
+						
+						UpdateVideoRtpHeader(
+							CurrentHeader,
+							PacketIndex,
+							SRDOffset,
+							LineNumber,
+							0, //SequenceNumber
+							0, //Timestamp
+							Stream.Options.AlignedResolution,
+							Stream.FormatInfo,
+							Stream.StreamMemory
+						);
 					}
 
 					++BufferIndex;
@@ -504,7 +514,7 @@ namespace UE::RivermaxCore::Private
 			CvarDelay->OnChangedDelegate().AddRaw(this, &FRivermaxOutputStream::OnCVarRandomDelayChanged);
 		}
 
-		const uint32 FrameSize = GetStride() * Options.AlignedResolution.Y;
+		const SIZE_T FrameSize = GetRowSizeInBytes() * Options.AlignedResolution.Y;
 		if (FrameSize == 0)
 		{
 			UE_LOG(LogRivermax, Warning, TEXT("Can't create Rivermax Output Stream. Frame size of 0 is invalid. Verify resolution."));
@@ -529,15 +539,13 @@ namespace UE::RivermaxCore::Private
 			return false;
 		}
 
-		InitializeTimingProtections();
-
 		// Enable frame boundary monitoring
 		MonitoringGuid = RivermaxModule->GetRivermaxBoundaryMonitor().StartMonitoring(Options.FrameRate);
 
 		InitializationFuture = Async(EAsyncExecution::TaskGraph, [this]()
 		{
 			TAnsiStringBuilder<2048> SDPDescription;
-			UE::RivermaxCore::Private::Utils::StreamOptionsToSDPDescription(Options, StreamMemory.FrameRateMultiplier, SDPDescription);
+			UE::RivermaxCore::Private::Utils::StreamOptionsToSDPDescription(Options, SDPDescription);
 
 			// Create Rivermax stream using memory configuration
 			{
@@ -669,13 +677,25 @@ namespace UE::RivermaxCore::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutputStream::PushVideoFrame);
 
 		FRivermaxOutputVideoFrameInfo CopyInfo;
-		CopyInfo.Stride = GetStride();
+		CopyInfo.Stride = GetRowSizeInBytes();
 		CopyInfo.Height = Options.AlignedResolution.Y;
 		CopyInfo.FrameIdentifier = NewFrame.FrameIdentifier;
 		CopyInfo.GPUBuffer = NewFrame.GPUBuffer;
-		CopyInfo.VideoBuffer = NewFrame.VideoBuffer;
+		CopyInfo.CPUBuffer = NewFrame.CPUBuffer;
 		CopyInfo.Width = NewFrame.Width;
-		return FrameManager->SetFrameData(CopyInfo);
+
+		// Clear reserved frame if there is one. If not, try to get free frame.
+		// ReservedFrame should always be valid when block on reservation mode is used.
+		TSharedPtr<FRivermaxOutputFrame> ReservedFrame;
+		check(ReservedFrames.Dequeue(ReservedFrame) || Options.FrameLockingMode != EFrameLockingMode::BlockOnReservation);
+		TSharedPtr<FRivermaxOutputFrame> FrameToSend = ReservedFrame.IsValid() ? MoveTemp(ReservedFrame) : FrameManager->GetFreeFrame();
+
+		// If this is invalid it means that frame locking mode is BlockOnReservation and the render ran faster than media output fps.
+		if (FrameToSend.IsValid())
+		{
+			return FrameManager->SetFrameData(CopyInfo, FrameToSend);
+		}
+		return false;
 	}
 
 	void FRivermaxOutputStream::Process_AnyThread()
@@ -730,10 +750,6 @@ namespace UE::RivermaxCore::Private
 				if (CurrentFrame->bCaughtTimingIssue)
 				{
 					++Stats.TimingIssueCount;
-				}
-
-				if (CurrentFrame->bCaughtTimingIssue || StreamMemory.bAlwaysSkipChunk)
-				{
 					constexpr uint64 ChunksToSkip = 0;
 					SkipChunks(ChunksToSkip);
 				}
@@ -748,7 +764,7 @@ namespace UE::RivermaxCore::Private
 	{
 		checkSlow(Options.AlignmentMode == ERivermaxAlignmentMode::AlignmentPoint);
 
-		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = FrameManager->GetReadyFrame();
+		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = FrameManager->DequeueFrameToSend();
 		if (ensure(NextFrameToSend))
 		{
 			InitializeNextFrame(NextFrameToSend);
@@ -769,8 +785,7 @@ namespace UE::RivermaxCore::Private
 					bool bHasDataToCopy = true;
 					while (FPlatformTime::Seconds() < TargetPlatformTimeSec && bHasDataToCopy && bIsActive)
 					{
-						bHasDataToCopy = CopyFrameData(NextFrameToSend, reinterpret_cast<uint8*>(StreamMemory.BufferAddresses[StreamData.ExpectedFrameIndex]));
-						
+						bHasDataToCopy = CopyFrameData(NextFrameToSend, reinterpret_cast<uint8*>(StreamMemory.BufferAddresses[GET_FRAME_INDEX(NextFrameToSend)]));
 					}
 				}
 
@@ -809,7 +824,6 @@ namespace UE::RivermaxCore::Private
 
 				// Make the next frame to send the current one and update its state
 				CurrentFrame = MoveTemp(NextFrameToSend);
-				FrameManager->MarkAsSending(CurrentFrame);
 			}
 		}
 		else
@@ -827,10 +841,10 @@ namespace UE::RivermaxCore::Private
 		//2110 stream type
 		//We need to use the fullframe allocated size to compute the payload size.
 
-		const int32 BytesPerLine = GetStride();
+		const SIZE_T BytesPerRow = GetRowSizeInBytes();
 
 		// By default we want to divide the bytes evenly across packets. Some resolutions will require packets to be sized unevenly.
-		const bool bFoundPayload = FindPayloadSize(Options, BytesPerLine, FormatInfo, StreamMemory.PayloadSize);
+		const bool bFoundPayload = FindPayloadSize(Options, BytesPerRow, FormatInfo, StreamMemory.PayloadSize);
 		if (bFoundPayload == false)
 		{
 			// Find out payload we want to use. Either we go the 'potential' multi SRD route or we restrict the stream based on supported resolutions.
@@ -856,7 +870,7 @@ namespace UE::RivermaxCore::Private
 
 		// With payload size in hand, figure out how many packets we will need, how many chunks (group of packets) and configure descriptor arrays
 		const uint32 PixelCount = Options.AlignedResolution.X * Options.AlignedResolution.Y;
-		const uint64 FrameSize = PixelCount / FormatInfo.PixelGroupCoverage * FormatInfo.PixelGroupSize;
+		const uint64 FrameSizeInBytes = PixelCount / FormatInfo.PixelGroupCoverage * FormatInfo.PixelGroupSize;
 
 		StreamMemory.PixelGroupPerPacket = StreamMemory.PayloadSize / FormatInfo.PixelGroupSize;
 		StreamMemory.PixelsPerPacket = StreamMemory.PixelGroupPerPacket * FormatInfo.PixelGroupCoverage;
@@ -884,6 +898,8 @@ namespace UE::RivermaxCore::Private
 		StreamMemory.RTPHeaders.SetNumZeroed(StreamMemory.MemoryBlockCount);
 		StreamMemory.PayloadSizes.SetNumZeroed(StreamMemory.PacketsPerMemoryBlock);
 		StreamMemory.HeaderSizes.SetNumZeroed(StreamMemory.PacketsPerMemoryBlock);
+
+		// Packed size should be 26 octents.
 		StreamMemory.HeaderStrideSize = sizeof(FRawRTPHeader);
 
 		if (!SetupFrameManagement())
@@ -892,6 +908,10 @@ namespace UE::RivermaxCore::Private
 		}
 
 		FRTPHeaderPrefiller RTPFiller(*this);
+
+		// Used to keep track of acquired frames to prevent the same frame fomr being acquired from the pool more than once. 
+		// When this scope is exited all frames are returned back to the Frame Manager pool.
+		TArray<TSharedPtr<UE::RivermaxCore::Private::FRivermaxOutputFrame>> ProcessedFrames;
 
 		StreamMemory.MemoryBlocks.SetNumZeroed(StreamMemory.MemoryBlockCount);
 		CachedAPI->rmx_output_media_init_mem_blocks(StreamMemory.MemoryBlocks.GetData(), StreamMemory.MemoryBlockCount);
@@ -925,7 +945,9 @@ namespace UE::RivermaxCore::Private
 			}
 			else
 			{
-				DataMemory->addr = FrameManager->GetFrame(BlockIndex)->VideoBuffer;
+				TSharedPtr<UE::RivermaxCore::Private::FRivermaxOutputFrame> ProcessedFrame = FrameManager->GetFreeFrame();
+				DataMemory->addr = ProcessedFrame->VideoBuffer;
+				ProcessedFrames.Add(ProcessedFrame);
 			}
 
 			DataMemory->length = StreamMemory.ChunksPerFrameField * StreamMemory.PacketsPerChunk * StreamMemory.PayloadSize;
@@ -950,23 +972,23 @@ namespace UE::RivermaxCore::Private
 			HeaderMemory->mkey[1] = InvalidKey;
 		}
 	
-		uint64 TotalSize = 0;
+		uint64 ProcessedBytes = 0;
 		uint64 LineSize = 0;
 		for (int32 PayloadSizeIndex = 0; PayloadSizeIndex < RealPacketsPerFrame; ++PayloadSizeIndex)
 		{
 			uint32 HeaderSize = FRawRTPHeader::OneSRDSize;
 			uint32 ThisPayloadSize = StreamMemory.PayloadSize;
-			if (TotalSize < FrameSize)
+			if (ProcessedBytes < FrameSizeInBytes)
 			{
-				if ((LineSize + StreamMemory.PayloadSize) == BytesPerLine)
+				if ((LineSize + StreamMemory.PayloadSize) == BytesPerRow)
 				{
 					LineSize = 0;
 				}
-				else if ((LineSize + StreamMemory.PayloadSize) > BytesPerLine)
+				else if ((LineSize + StreamMemory.PayloadSize) > BytesPerRow)
 				{
 					HeaderSize = FRawRTPHeader::TwoSRDSize;
-					LineSize = StreamMemory.PayloadSize - (BytesPerLine - LineSize);
-					if (LineSize > BytesPerLine)
+					LineSize = StreamMemory.PayloadSize - (BytesPerRow - LineSize);
+					if (LineSize > BytesPerRow)
 					{
 						UE_LOG(LogRivermax, Warning, TEXT("Unsupported small resolution, %dx%d, needing more than 2 SRD to express"), Options.AlignedResolution.X, Options.AlignedResolution.Y);
 						return false;
@@ -978,9 +1000,11 @@ namespace UE::RivermaxCore::Private
 					LineSize += StreamMemory.PayloadSize;
 				}
 
-				if ((TotalSize + StreamMemory.PayloadSize) > FrameSize)
+				// This means that this is the header for the last packet and it is smaller than all the previous ones.
+				if ((ProcessedBytes + StreamMemory.PayloadSize) > FrameSizeInBytes)
 				{
 					HeaderSize = FRawRTPHeader::OneSRDSize;
+					ThisPayloadSize = FrameSizeInBytes - ProcessedBytes;
 				}
 			}
 			else
@@ -1002,7 +1026,7 @@ namespace UE::RivermaxCore::Private
 				RTPFiller.Update(PayloadSizeIndex);
 			}
 			
-			TotalSize += ThisPayloadSize;
+			ProcessedBytes += ThisPayloadSize;
 		}
 
 		// Verify memcopy config to make sure it works for current frame size / chunking
@@ -1028,12 +1052,10 @@ namespace UE::RivermaxCore::Private
 	{
 		NextFrame->LineNumber = 0;
 		NextFrame->PacketCounter = 0;
-		NextFrame->SRDOffset = 0;
 		NextFrame->ChunkNumber = 0;
 		NextFrame->PayloadPtr = nullptr;
 		NextFrame->HeaderPtr = nullptr;
 		NextFrame->FrameStartPtr = nullptr;
-		NextFrame->ScheduleTimeCopied = 0;
 		NextFrame->bCaughtTimingIssue = false;
 		NextFrame->Offset = 0;
 	}
@@ -1042,6 +1064,8 @@ namespace UE::RivermaxCore::Private
 	{
 		using namespace UE::RivermaxCore::Private::Utils;
 
+		// Since the static part of the RTP header is filled on initalization we only need to update the 
+		// non static parts.
 		if (CachedCVars.bPrefillRTPHeaders)
 		{
 			OutHeader.SequenceNumber = ByteSwap((uint16)(StreamData.SequenceNumber & 0xFFFF));
@@ -1050,71 +1074,18 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
-			OutHeader = {};
-			OutHeader.Version = 2;
-			OutHeader.PaddingBit = 0;
-			OutHeader.ExtensionBit = 0;
-			OutHeader.PayloadType = 96; //Payload type should probably be infered from SDP
 
-			OutHeader.SequenceNumber = ByteSwap((uint16)(StreamData.SequenceNumber & 0xFFFF));
-			OutHeader.Timestamp = ByteSwap(CurrentFrame->MediaTimestamp);
-
-			//2110 specific header
-			OutHeader.SynchronizationSource = ByteSwap((uint32)0x0eb51dbd);  // Should Unreal has its own synch source ID
-
-			if (StreamType == ERivermaxStreamType::VIDEO_2110_20_STREAM)
-			{
-				if (CurrentFrame->PacketCounter + 1 == StreamMemory.PacketsPerFrame)
-				{
-					OutHeader.MarkerBit = 1; // last packet in frame (Marker)
-				}
-
-				OutHeader.ExtendedSequenceNumber = ByteSwap((uint16)((StreamData.SequenceNumber >> 16) & 0xFFFF));
-
-				// Verify if payload size exceeds line 
-				const uint32 CurrentPayloadSize = StreamMemory.PayloadSizes[CurrentFrame->PacketCounter];
-
-				const uint32 LineSizeOffset = ((CurrentFrame->SRDOffset / FormatInfo.PixelGroupCoverage) * FormatInfo.PixelGroupSize);
-				const uint32 LineSize = ((Options.AlignedResolution.X / FormatInfo.PixelGroupCoverage) * FormatInfo.PixelGroupSize);
-
-				const uint16 SRD1Length = FMath::Min(LineSize - LineSizeOffset, CurrentPayloadSize);
-				const uint16 SRD1PixelCount = SRD1Length / FormatInfo.PixelGroupSize * FormatInfo.PixelGroupCoverage;
-				uint16 SRD2Length = SRD1Length < CurrentPayloadSize ? CurrentPayloadSize - SRD1Length : 0;
-				if (SRD2Length && CurrentFrame->LineNumber == ((uint32)Options.AlignedResolution.Y - 1))
-				{
-					SRD2Length = 0;
-				}
-
-				OutHeader.SRD1Length = ByteSwap(SRD1Length);
-				OutHeader.SetSrd1RowNumber(CurrentFrame->LineNumber); //todo divide by 2 if interlaced
-				OutHeader.FieldIdentification1 = 0; //todo when fields are sent for interlace
-				OutHeader.SetSrd1Offset(CurrentFrame->SRDOffset);
-
-				CurrentFrame->SRDOffset += SRD1PixelCount;
-				if (CurrentFrame->SRDOffset >= Options.AlignedResolution.X)
-				{
-					CurrentFrame->SRDOffset = 0;
-					++CurrentFrame->LineNumber;
-				}
-
-				if (SRD2Length > 0)
-				{
-					OutHeader.SRD2Length = ByteSwap(SRD2Length);
-
-					OutHeader.ContinuationBit1 = 1;
-					OutHeader.FieldIdentification2 = 0;
-					OutHeader.SetSrd2RowNumber(CurrentFrame->LineNumber);
-					OutHeader.SetSrd2Offset(CurrentFrame->SRDOffset);
-
-					const uint16 SRD2PixelCount = SRD2Length / FormatInfo.PixelGroupSize * FormatInfo.PixelGroupCoverage;
-					CurrentFrame->SRDOffset += SRD2PixelCount;
-					if (CurrentFrame->SRDOffset >= Options.AlignedResolution.X)
-					{
-						CurrentFrame->SRDOffset = 0;
-						++CurrentFrame->LineNumber;
-					}
-				}
-			}
+			UpdateVideoRtpHeader(
+				OutHeader,
+				CurrentFrame->PacketCounter,
+				CurrentFrame->SRDOffset,
+				CurrentFrame->LineNumber,
+				StreamData.SequenceNumber,
+				CurrentFrame->MediaTimestamp,
+				Options.AlignedResolution,
+				FormatInfo,
+				StreamMemory
+			);
 		}
 	}
 
@@ -1184,8 +1155,7 @@ namespace UE::RivermaxCore::Private
 			// If a frame is ready already, we can move on. Otherwise, we wait for FrameReady signal with a
 			// wait timeout. In the case of a repeated frame, we will always timeout and we won't be able to 
 			// do an early copy.
-			TSharedPtr<FRivermaxOutputFrame> ReadyFrame = FrameManager->GetReadyFrame();
-			if (ReadyFrame)
+			if (FrameManager->IsFrameAvailableToSend())
 			{
 				bIsFrameReady = true;
 			}
@@ -1195,8 +1165,7 @@ namespace UE::RivermaxCore::Private
 				do 
 				{
 					bIsFrameReady = FrameReadyToSendSignal->Wait(WaitMs);
-					ReadyFrame = FrameManager->GetReadyFrame();
-				} while (!ReadyFrame && bIsFrameReady && bIsActive);
+				} while (!FrameManager->IsFrameAvailableToSend() && bIsFrameReady && bIsActive);
 			}
 		}
 		else
@@ -1268,11 +1237,6 @@ namespace UE::RivermaxCore::Private
 				{
 					// Stamp frame start in order to copy frame data sequentially as we query chunks
 					CurrentFrame->FrameStartPtr = CurrentFrame->PayloadPtr;
-
-					if (CurrentFrame->PayloadPtr != StreamMemory.BufferAddresses[StreamData.ExpectedFrameIndex])
-					{
-						UE_LOG(LogRivermax, Warning, TEXT("Frame being sent (%d) doesn't match chunks being processed."), CurrentFrame->FrameIndex);
-					}
 				}
 
 				break;
@@ -1300,27 +1264,23 @@ namespace UE::RivermaxCore::Private
 	bool FRivermaxOutputStream::CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase)
 	{
 		// Make sure copy size doesn't go over frame size
-		const uint32 FrameSize = GetStride() * Options.AlignedResolution.Y;
+		const SIZE_T FrameSize = GetRowSizeInBytes() * Options.AlignedResolution.Y;
 		if (ensure(FrameSize > 0))
 		{
-			const uint32 BlockSize = 1 + ((FrameSize - 1) / StreamMemory.FrameMemorySliceCount);
-			const uint32 MaxSize = FrameSize - SourceFrame->Offset;
-			const uint32 CopySize = FMath::Min(BlockSize, MaxSize);
+			const SIZE_T BlockSize = 1 + ((FrameSize - 1) / StreamMemory.FrameMemorySliceCount);
+			const SIZE_T MaxSize = FrameSize - SourceFrame->Offset;
+			const SIZE_T CopySize = FMath::Min(BlockSize, MaxSize);
 
 			// Copy data until we have covered the whole frame. Last block might be smaller.
 			if (CopySize > 0)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(CopyFrameData);
-				const uint32 PacketsToCopy = CopySize / StreamMemory.PayloadSize;
-				const uint32 PacketOffset = SourceFrame->ChunkNumber * StreamMemory.PacketsPerChunk;
+				const SIZE_T PacketsToCopy = CopySize / StreamMemory.PayloadSize;
+				const SIZE_T PacketOffset = SourceFrame->ChunkNumber * StreamMemory.PacketsPerChunk;
 				const uint64 PacketDeltaTime = (StreamData.FrameFieldTimeIntervalNs - TransmitOffsetNanosec) / StreamMemory.PacketsPerFrame;
 
 				// Time covered in frame interval including this copy
 				const uint64 TimeCopied = StreamData.NextScheduleTimeNanosec + ((PacketOffset + PacketsToCopy) * PacketDeltaTime);
-
-				// Sidecar used to track copy progress
-				TSharedPtr<FMemChunkCopiedInfo> CopyInfo = MakeShared<FMemChunkCopiedInfo>();
-				CopyInfo->TimeCovered = TimeCopied;
 
 				FCopyArgs Args;
 				uint8* SourceStart = reinterpret_cast<uint8*>(SourceFrame->VideoBuffer);
@@ -1328,7 +1288,6 @@ namespace UE::RivermaxCore::Private
 				Args.SourceMemory = SourceStart + SourceFrame->Offset;
 				Args.DestinationMemory = DestinationStart + SourceFrame->Offset;
 				Args.SizeToCopy = CopySize;
-				Args.SideCar = MoveTemp(CopyInfo);
 
 				// Update memory offset for next copy
 				SourceFrame->Offset += CopySize;
@@ -1353,21 +1312,12 @@ namespace UE::RivermaxCore::Private
 		FRawRTPHeader* HeaderRawPtr = reinterpret_cast<FRawRTPHeader*>(CurrentFrame->HeaderPtr);
 		check(HeaderRawPtr);
 
-		const uint32 MemblockIndex = StreamData.ExpectedFrameIndex / StreamMemory.FramesFieldPerMemoryBlock;
-		const uint32 MemblockFrameIndex = StreamData.ExpectedFrameIndex % StreamMemory.FramesFieldPerMemoryBlock;
-		const uint32 PacketsPerFrame = StreamMemory.ChunksPerFrameField * StreamMemory.PacketsPerChunk;
-		const uint32 BaseHeaderIndex = CurrentFrame->PacketCounter + (MemblockFrameIndex * PacketsPerFrame);
-
-		if (ensure(HeaderRawPtr == &StreamMemory.RTPHeaders[MemblockIndex][BaseHeaderIndex]))
+		for (uint32 PacketIndex = 0; PacketIndex < StreamMemory.PacketsPerChunk && CurrentFrame->PacketCounter < StreamMemory.PacketsPerFrame; ++PacketIndex)
 		{
-			for (uint32 PacketIndex = 0; PacketIndex < StreamMemory.PacketsPerChunk && CurrentFrame->PacketCounter < StreamMemory.PacketsPerFrame; ++PacketIndex)
-			{
-				BuildRTPHeader(StreamMemory.RTPHeaders[MemblockIndex][BaseHeaderIndex + PacketIndex]);
+			BuildRTPHeader(*(HeaderRawPtr + PacketIndex));
 				
-				CurrentFrame->BytesSent += StreamMemory.PayloadSizes[CurrentFrame->PacketCounter];
-				++StreamData.SequenceNumber;
-				++CurrentFrame->PacketCounter;
-			}
+			++StreamData.SequenceNumber;
+			++CurrentFrame->PacketCounter;
 		}
 	}
 
@@ -1423,7 +1373,7 @@ namespace UE::RivermaxCore::Private
 		if (bIsActive && CurrentFrame->ChunkNumber == 0 && CachedCVars.bShowOutputStats)
 		{
 			UE_LOG(LogRivermax, Verbose, TEXT("Committed frame [%u]. Scheduled for '%llu'. Aligned with '%llu'. Current time '%llu'. Was late: %d. Slack: %llu. Errorcount: %d")
-				, CurrentFrame->FrameIdentifier
+				, CurrentFrame->GetFrameCounter()
 				, ScheduleTime
 				, StreamData.NextAlignmentPointNanosec
 				, CurrentTimeNanosec
@@ -1499,11 +1449,11 @@ namespace UE::RivermaxCore::Private
 	{
 		// When aligning on frame creation, we will always wait for a frame to be available.
 		TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::WaitForReadyFrame);
-		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = FrameManager->GetReadyFrame();
-		while (!NextFrameToSend && bIsActive)
+		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = FrameManager->DequeueFrameToSend();
+		while (!NextFrameToSend.IsValid() && bIsActive)
 		{
 			FrameReadyToSendSignal->Wait();
-			NextFrameToSend = FrameManager->GetReadyFrame();
+			NextFrameToSend = FrameManager->DequeueFrameToSend();
 		}
 
 		// In frame creation alignment, we always release the last frame sent
@@ -1517,8 +1467,6 @@ namespace UE::RivermaxCore::Private
 		if (NextFrameToSend)
 		{
 			CurrentFrame = MoveTemp(NextFrameToSend);
-			FrameManager->MarkAsSending(CurrentFrame);
-
 			InitializeNextFrame(CurrentFrame);
 		}
 	}
@@ -1534,7 +1482,7 @@ namespace UE::RivermaxCore::Private
 		// if none are available and bDoContinuousOutput == false
 		//		Don't send a frame and go back waiting for the next alignment point
 		
-		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = FrameManager->GetReadyFrame();
+		TSharedPtr<FRivermaxOutputFrame> NextFrameToSend = FrameManager->DequeueFrameToSend();
 
 		// If we have a new frame, release the previous one
 		// If we don't have a frame and we're not doing continuous output, we release it and we won't send a new one
@@ -1551,7 +1499,6 @@ namespace UE::RivermaxCore::Private
 			if (NextFrameToSend)
 			{
 				CurrentFrame = MoveTemp(NextFrameToSend);
-				FrameManager->MarkAsSending(CurrentFrame);
 				InitializeNextFrame(CurrentFrame);
 			}
 		}
@@ -1569,13 +1516,10 @@ namespace UE::RivermaxCore::Private
 			if (!StreamMemory.bUseIntermediateBuffer)
 			{
 				// No frame to send, keep last one and restart its internal counters
-				UE_LOG(LogRivermax, Verbose, TEXT("No frame to send. Reusing last frame '%d' with Id %u"), CurrentFrame->FrameIndex, CurrentFrame->FrameIdentifier);
+				UE_LOG(LogRivermax, Verbose, TEXT("No frame to send. Reusing last frame with Frame Counter: %u"), CurrentFrame->GetFrameCounter());
 
 				// Since we want to resend last frame, we need to fast forward chunk pointer to re-point to the one we just sent
 				SkipChunks(StreamMemory.ChunksPerFrameField * (Options.NumberOfBuffers - 1));
-				
-				// Keep RTP header in sync when skipping chunks
-				StreamData.ExpectedFrameIndex = CurrentFrame->FrameIndex;
 			}
 		}
 	}
@@ -1704,7 +1648,7 @@ namespace UE::RivermaxCore::Private
 		FrameManagerArgs.Resolution = Options.AlignedResolution;
 		FrameManagerArgs.bTryGPUAllocation = bTryGPUDirect;
 		FrameManagerArgs.NumberOfFrames = Options.NumberOfBuffers;
-		FrameManagerArgs.Stride = GetStride();
+		FrameManagerArgs.Stride = GetRowSizeInBytes();
 		FrameManagerArgs.FrameDesiredSize = StreamMemory.ChunksPerFrameField * StreamMemory.PacketsPerChunk * StreamMemory.PayloadSize;
 		FrameManagerArgs.bAlignEachFrameAlloc = bAlignEachFrameMemory;
 		FrameManagerArgs.OnFreeFrameDelegate = FOnFrameReadyDelegate::CreateRaw(this, &FRivermaxOutputStream::OnFrameReadyToBeUsed);
@@ -1758,10 +1702,16 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
+			// Used to keep track of acquired frames to prevent the same frame from being acquired from the pool more than once. 
+			// When this scope is exited all frames are returned back to the Frame Manager pool.
+			TArray<TSharedPtr<UE::RivermaxCore::Private::FRivermaxOutputFrame>> ProcessedFrames;
+
 			// When we don't use intermediate buffer, each frame has its own buffer addresses and we don't need to look at memblocks
 			for (int32 BufferIndex = 0; BufferIndex < Options.NumberOfBuffers; ++BufferIndex)
 			{
-				StreamMemory.BufferAddresses.Add(FrameManager->GetFrame(BufferIndex)->VideoBuffer);
+				TSharedPtr<UE::RivermaxCore::Private::FRivermaxOutputFrame> Frame = FrameManager->GetFreeFrame();
+				StreamMemory.BufferAddresses.Add(Frame->VideoBuffer);
+				ProcessedFrames.Add(Frame);
 			}
 		}
 		check(StreamMemory.BufferAddresses.Num() == Options.NumberOfBuffers);
@@ -1784,7 +1734,7 @@ namespace UE::RivermaxCore::Private
 		}
 	}
 
-	int32 FRivermaxOutputStream::GetStride() const
+	SIZE_T FRivermaxOutputStream::GetRowSizeInBytes() const
 	{
 		check(FormatInfo.PixelGroupCoverage != 0);
 		return (Options.AlignedResolution.X / FormatInfo.PixelGroupCoverage) * FormatInfo.PixelGroupSize;
@@ -1884,20 +1834,26 @@ namespace UE::RivermaxCore::Private
 		}
 	}
 
-	bool FRivermaxOutputStream::ReserveFrame(uint32 FrameIdentifier) const
+	bool FRivermaxOutputStream::ReserveFrame()
 	{
-		TSharedPtr<FRivermaxOutputFrame> ReservedFrame = FrameManager->GetNextFrame(FrameIdentifier);
-		if (!ReservedFrame && Options.FrameLockingMode == EFrameLockingMode::BlockOnReservation)
+		// There is only one reserved frame at the time per stream.
+		TSharedPtr<FRivermaxOutputFrame> ReservedFrame = FrameManager->GetFreeFrame();
+		if (!ReservedFrame.IsValid() && Options.FrameLockingMode == EFrameLockingMode::BlockOnReservation)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::WaitForAvailableFrame);
 			while(!ReservedFrame && bIsActive)
 			{
 				FrameAvailableSignal->Wait();
-				ReservedFrame = FrameManager->GetNextFrame(FrameIdentifier);
+				ReservedFrame = FrameManager->GetFreeFrame();
 			}
 		}
 
-		return ReservedFrame != nullptr;
+		if (ReservedFrame.IsValid())
+		{
+			ReservedFrames.Enqueue(ReservedFrame);
+		}
+
+		return ReservedFrame.IsValid();
 	}
 
 	void FRivermaxOutputStream::OnFrameReadyToBeSent()
@@ -1984,14 +1940,6 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxOutputStream::OnMemoryChunksCopied(const TSharedPtr<FBaseDataCopySideCar>& Sidecar)
 	{
-		if (Sidecar)
-		{
-			TSharedPtr<FMemChunkCopiedInfo> CopyInfo = StaticCastSharedPtr<FMemChunkCopiedInfo>(Sidecar);
-			if (CurrentFrame)
-			{
-				CurrentFrame->ScheduleTimeCopied = CopyInfo->TimeCovered;
-			}
-		}
 	}
 
 	void FRivermaxOutputStream::OnCVarRandomDelayChanged(IConsoleVariable* Var)
@@ -2008,7 +1956,7 @@ namespace UE::RivermaxCore::Private
 		uint64 InputTime = StreamData.NextAlignmentPointNanosec;
 		if (Options.bDoFrameCounterTimestamping)
 		{
-			InputTime = UE::RivermaxCore::GetAlignmentPointFromFrameNumber(CurrentFrame->FrameIdentifier, Options.FrameRate);
+			InputTime = UE::RivermaxCore::GetAlignmentPointFromFrameNumber(CurrentFrame->GetFrameCounter(), Options.FrameRate);
 		}
 
 		CurrentFrame->MediaTimestamp = GetTimestampFromTime(InputTime, MediaClockSampleRate);
@@ -2062,7 +2010,8 @@ namespace UE::RivermaxCore::Private
 
 		const uint32 MediaFrameNumber = Utils::TimestampToFrameNumber(CurrentFrame->MediaTimestamp, Options.FrameRate);
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutSendingFrameTraceEvents[MediaFrameNumber % 10]);
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[CurrentFrame->FrameIdentifier % 10]);
+
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[CurrentFrame->GetFrameCounter() % 10]);
 		UE_LOG(LogRivermax, VeryVerbose, TEXT("RmaxRX Sending frame number %u with timestamp %u."), MediaFrameNumber, CurrentFrame->MediaTimestamp);
 
 		do
@@ -2119,30 +2068,6 @@ namespace UE::RivermaxCore::Private
 		} while (CurrentFrame->ChunkNumber < StreamMemory.ChunksPerFrameField && bIsActive);
 
 		Stats.FramesSentCounter++;
-		StreamData.ExpectedFrameIndex = (StreamData.ExpectedFrameIndex + 1) % Options.NumberOfBuffers;
-	}
-
-	void FRivermaxOutputStream::InitializeTimingProtections()
-	{
-		switch (Options.AlignmentMode)
-		{
-			case ERivermaxAlignmentMode::FrameCreation:
-			{
-				StreamMemory.bAlwaysSkipChunk = false;
-				StreamMemory.FrameRateMultiplier = 1.0f;
-				break;
-			}
-			case ERivermaxAlignmentMode::AlignmentPoint:
-			{
-				StreamMemory.bAlwaysSkipChunk = CVarRivermaxOutputForceSkip.GetValueOnAnyThread();
-				StreamMemory.FrameRateMultiplier = FMath::Clamp(CVarRivermaxOutputFrameRateMultiplier.GetValueOnAnyThread(), 1.0, 2.0);
-				break;
-			}
-			default:
-			{
-				checkNoEntry();
-			}
-		}
 	}
 
 	void FRivermaxOutputStream::GetLastPresentedFrame(FPresentedFrameInfo& OutFrameInfo) const
@@ -2157,15 +2082,15 @@ namespace UE::RivermaxCore::Private
 		{
 			{
 				FScopeLock Lock(&PresentedFrameCS);
-				LastPresentedFrame.RenderedFrameNumber = CurrentFrame->FrameIdentifier;
 				LastPresentedFrame.PresentedFrameBoundaryNumber = StreamData.LastAlignmentPointFrameNumber;
+				LastPresentedFrame.RenderedFrameNumber = CurrentFrame->GetFrameCounter();
 			}
 			
 			// We don't release when there is no new frame, so we keep a hold on it to repeat it.
 			if (bReleaseFrame)
 			{
-				FrameManager->MarkAsSent(CurrentFrame);
 				CurrentFrame.Reset();
+				FrameManager->FrameSentEvent();
 			}
 		}
 	}

@@ -153,12 +153,6 @@ namespace UE::RivermaxCore::Private
 			AllocatedFrameSize = DesiredFrameSize;
 		}
 
-		for (int32 Index = 0; Index < AllocatedFrameCount; ++Index)
-		{
-			TSharedPtr<FRivermaxOutputFrame> Frame = MakeShared<FRivermaxOutputFrame>(Index);
-			Frame->VideoBuffer = GetFrameAddress(Index);
-		}
-
 		CudaModule.DriverAPI()->cuCtxPopCurrent(nullptr);
 
 		return true;
@@ -252,7 +246,7 @@ namespace UE::RivermaxCore::Private
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::CudaMemcopyAsync);
 				const CUdeviceptr CudaMemoryPointer = reinterpret_cast<CUdeviceptr>(SourceMemory);
-				Result = CudaModule.DriverAPI()->cuMemcpyDtoDAsync(reinterpret_cast<CUdeviceptr>(Args.DestinationMemory), CudaMemoryPointer, Args.SizeToCopy, reinterpret_cast<CUstream>(GPUStream));
+				Result = CudaModule.DriverAPI()->cuMemcpyDtoDAsync(DestinationCudaPointer, CudaMemoryPointer, Args.SizeToCopy, reinterpret_cast<CUstream>(GPUStream));
 				if (Result != CUDA_SUCCESS)
 				{
 					UE_LOG(LogRivermax, Error, TEXT("Failed to copy captured buffer to cuda memory. Stopping capture. Error: %d"), Result);

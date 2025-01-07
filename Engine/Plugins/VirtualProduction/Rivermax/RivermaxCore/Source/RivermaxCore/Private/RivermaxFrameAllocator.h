@@ -36,13 +36,13 @@ namespace UE::RivermaxCore::Private
 		void* DestinationMemory = nullptr;
 		
 		/** Bytes needed to be copied */
-		uint32 SizeToCopy = 0;
+		SIZE_T SizeToCopy = 0;
 		
 		/** Sidecar to be re-provided on callback after memory has been copied */
 		TSharedPtr<FBaseDataCopySideCar> SideCar;
 	};
 
-	struct FRivermaxOutputFrame;
+	class FRivermaxOutputFrame;
 
 	/** Delegate triggered when data has been copied into a given frame */
 	DECLARE_DELEGATE_OneParam(FOnFrameDataCopiedDelegate, const TSharedPtr<FBaseDataCopySideCar>&);

@@ -87,7 +87,7 @@ namespace UE::RivermaxCore::Private::Utils
 		}
 	}
 
-	void StreamOptionsToSDPDescription(const UE::RivermaxCore::FRivermaxOutputStreamOptions& Options, float RateMultiplier, FAnsiStringBuilderBase& OutSDPDescription)
+	void StreamOptionsToSDPDescription(const UE::RivermaxCore::FRivermaxOutputStreamOptions& Options, FAnsiStringBuilderBase& OutSDPDescription)
 	{
 		// Basic SDP string creation from a set of options. At some point, having a proper SDP loader / creator would be useful.
 		// Refer to https://datatracker.ietf.org/doc/html/rfc4570
@@ -102,9 +102,9 @@ namespace UE::RivermaxCore::Private::Utils
 		}
 
 		FString FrameRateDescription;
-		if (!FMath::IsNearlyEqual(RateMultiplier, 1.0f) || bIsNonStandardFractionalFrameRate)
+		if (bIsNonStandardFractionalFrameRate)
 		{
-			const double NewRateDecimal = DecimalDesiredRate * RateMultiplier * 1001;
+			const double NewRateDecimal = DecimalDesiredRate * 1001;
 			DesiredRate.Numerator = FMath::RoundToInt32(NewRateDecimal);
 			DesiredRate.Denominator = 1001;
 		}

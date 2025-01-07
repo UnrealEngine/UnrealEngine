@@ -36,58 +36,54 @@ namespace UE::RivermaxCore::Private
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
 #pragma pack(push, 1)
 #endif
+	/** Total packed size should be 6 octets. */
+	struct FRawSRD
+	{
+		uint16 Length				: 16;
+
+		uint8 RowNumberHigh			: 7;
+
+		uint8 FieldIdentification	: 1;
+
+		uint8 RowNumberLow			: 8;
+
+		uint8 OffsetHigh			: 7;
+
+		/** If set indicates that there is another SRD following this one.*/
+		uint8 ContinuationBit		: 1;
+		uint8 OffsetLow				: 8;
+
+
+		/** Returns SRD associated row number */
+		uint16 GetRowNumber() const;
+
+		/** Sets SRD associated row number */
+		void SetRowNumber(uint16 RowNumber);
+
+		/** Returns SRD pixel offset in its associated row */
+		uint16 GetOffset() const;
+
+		/** Sets SRD pixel offset in its associated row */
+		void SetOffset(uint16 Offset);
+	};
+
+	/** Total packed size should be 26 octets. */
 	struct FRawRTPHeader
 	{
-		uint32 ContributingSourceCount : 4;
-		uint32 ExtensionBit : 1;
-		uint32 PaddingBit : 1;
-		uint32 Version : 2;
-		uint32 PayloadType : 7;
-		uint32 MarkerBit : 1;
-		uint32 SequenceNumber : 16;
-		uint32 Timestamp : 32;
-		uint32 SynchronizationSource : 32;
-		uint32 ExtendedSequenceNumber : 16;
-		//SRD 1
-		uint32 SRD1Length : 16;
-		uint32 SRD1RowNumberHigh : 7;
-		uint32 FieldIdentification1 : 1;
-		uint32 SRD1RowNumberLow : 8;
-		uint32 SRD1OffsetHigh : 7;
-		uint32 ContinuationBit1 : 1;
-		uint32 SRD1OffsetLow : 8;
-		//SRD 2
-		uint32 SRD2Length : 16;
-		uint32 SRD2RowNumberHigh : 7;
-		uint32 FieldIdentification2 : 1;
-		uint32 SRD2RowNumberLow : 8;
-		uint32 SRD2OffsetHigh : 7;
-		uint32 ContinuationBit2 : 1;
-		uint32 SRD2OffsetLow : 8;
+		uint8 ContributingSourceCount   : 4;
+		uint8 ExtensionBit              : 1;
+		uint8 PaddingBit                : 1;
+		uint8 Version                   : 2;
+		uint8 PayloadType               : 7;
+		uint8 MarkerBit                 : 1;
+		uint16 SequenceNumber           : 16;
+		uint32 Timestamp                : 32;
+		uint32 SynchronizationSource    : 32;
+		uint16 ExtendedSequenceNumber   : 16;
 
-		/** Returns SRD1 associated row number */
-		uint16 GetSrd1RowNumber() const;
+		FRawSRD SRD1;                   // 48
 
-		/** Sets SRD1 associated row number */
-		void SetSrd1RowNumber(uint16 RowNumber);
-
-		/** Returns SRD1 pixel offset in its associated row */
-		uint16 GetSrd1Offset() const;
-
-		/** Sets SRD1 pixel offset in its associated row */
-		void SetSrd1Offset(uint16 Offset);
-
-		/** Sets SRD2 associated row number */
-		uint16 GetSrd2RowNumber() const;
-
-		/** Sets SRD1 associated row number */
-		void SetSrd2RowNumber(uint16 RowNumber);
-
-		/** Returns SRD1 pixel offset in its associated row */
-		uint16 GetSrd2Offset() const;
-
-		/** Sets SRD2 associated row number */
-		void SetSrd2Offset(uint16 Offset);
+		FRawSRD SRD2;                   // 48
 
 		/** Size of RTP representation whether it has one or two SRDs */
 		static constexpr uint32 OneSRDSize = 20;
