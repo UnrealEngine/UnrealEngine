@@ -209,6 +209,7 @@ namespace HordeServer.Perforce
 			}
 
 			_healthTaskCts.Dispose();
+			_healthTaskSema.Dispose();
 		}
 
 		/// <inheritdoc/>
