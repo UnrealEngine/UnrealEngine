@@ -863,6 +863,8 @@ void UChaosClothAssetEditorMode::ReinitializeDynamicMeshComponents()
 
 	if (bPatternColors)
 	{
+		checkf(LodMesh.TriangleCount() == ClothFacade.GetNumSimFaces(), TEXT("Expected to have the same number of faces in LodMesh and ClothCollection sim mesh"));
+
 		LodMesh.Attributes()->EnablePrimaryColors();
 		LodMesh.Attributes()->PrimaryColors()->CreateFromPredicate([&ClothFacade](int ParentVID, int TriIDA, int TriIDB)
 			{
@@ -879,10 +881,13 @@ void UChaosClothAssetEditorMode::ReinitializeDynamicMeshComponents()
 			for (int32 TriID = 0; TriID < Pattern.GetNumSimFaces(); ++TriID)
 			{
 				const int32 GlobalTriID = Pattern.GetSimFacesOffset() + TriID;
-				const FIndex3i AttrTri = LodMesh.Attributes()->PrimaryColors()->GetTriangle(GlobalTriID);
-				ColorAttributeLayer->SetElement(AttrTri[0], (FVector4f)PatternColor);
-				ColorAttributeLayer->SetElement(AttrTri[1], (FVector4f)PatternColor);
-				ColorAttributeLayer->SetElement(AttrTri[2], (FVector4f)PatternColor);
+				FIndex3i AttrTri;
+				if (LodMesh.Attributes()->PrimaryColors()->GetTriangleIfValid(GlobalTriID, AttrTri))
+				{
+					ColorAttributeLayer->SetElement(AttrTri[0], (FVector4f)PatternColor);
+					ColorAttributeLayer->SetElement(AttrTri[1], (FVector4f)PatternColor);
+					ColorAttributeLayer->SetElement(AttrTri[2], (FVector4f)PatternColor);
+				}
 			}
 		}
 	}
