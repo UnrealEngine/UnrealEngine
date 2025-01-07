@@ -833,6 +833,8 @@ void FContentBrowserSingleton::DockContentBrowserDrawer()
 				}
 			}
 		}
+
+		GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->ForceDismissDrawer();
 	}
 
 }
