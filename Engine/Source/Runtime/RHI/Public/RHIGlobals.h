@@ -713,7 +713,10 @@ struct FRHIGlobals
 
 	/** True if RHI needs the transitions from the high level for COPYSRC/COPYDEST*/
 	bool NeedExtraTransitions = false;
-	
+
+	/** True if RHI always needs the state of both planes (depth|stencil) for transitions */
+	bool NeedsAllPlanes = false;
+
 	/** True if lossy/fixed-rate compression of render targets is supporterd. */
 	bool SupportsLossyFramebufferCompression = false;
 };

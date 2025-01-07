@@ -508,6 +508,7 @@ FString GetResourceTransitionFlagsName(EResourceTransitionFlags Flags)
 		case EResourceTransitionFlags::Discard:				return TEXT("Discard");
 		case EResourceTransitionFlags::Clear:				return TEXT("Clear");
 		case EResourceTransitionFlags::IgnoreAfterState:	return TEXT("IgnoreAfterState");
+		case EResourceTransitionFlags::FillOtherPlaneState:	return TEXT("FillOtherPlaneState");
 		}
 	});
 }

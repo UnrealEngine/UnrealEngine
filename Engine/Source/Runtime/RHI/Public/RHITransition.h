@@ -139,6 +139,7 @@ struct FRHITransitionInfo : public FRHISubresourceRange
 	ERHIAccess AccessBefore = ERHIAccess::Unknown;
 	ERHIAccess AccessAfter = ERHIAccess::Unknown;
 	ERHIAccess DiscardAccessBefore = ERHIAccess::Unknown;
+	ERHIAccess OtherPlaneAccess = ERHIAccess::Unknown;  // used with GRHIGlobals.NeedsAllPlanes
 	EResourceTransitionFlags Flags = EResourceTransitionFlags::None;
 	TOptional<FRHICommitResourceInfo> CommitInfo;
 

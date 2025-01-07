@@ -1326,7 +1326,7 @@ public:
 		TrackedAccess = Access;
 	}
 
-	ERHIAccess GetTrackedAccess_Unsafe()
+	ERHIAccess GetTrackedAccess_Unsafe() const
 	{
 		return TrackedAccess.GetResourceState();
 	}
@@ -4937,6 +4937,9 @@ struct FRHIRenderPassInfo
 	// Some RHIs can use a texture to control the sampling and/or shading resolution of different areas 
 	FTextureRHIRef ShadingRateTexture = nullptr;
 	EVRSRateCombiner ShadingRateTextureCombiner = VRSRB_Passthrough;
+
+	// Some RHIs need to know the layout of all planes in the depth target
+	ERHIAccess NopAccess = ERHIAccess::Unknown;
 
 	// Some RHIs require a hint that occlusion queries will be used in this render pass
 	uint32 NumOcclusionQueries = 0;

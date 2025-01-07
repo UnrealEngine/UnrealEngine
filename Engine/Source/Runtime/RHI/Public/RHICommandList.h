@@ -1460,7 +1460,10 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE bool NeedTransitionsPatching() { return (PersistentState.bAllowResourceStateTracking) && (GRHIGlobals.EnableHighLevelTransitionPatching); }
+	FORCEINLINE_DEBUGGABLE bool NeedTransitionsPatching() const { return (PersistentState.bAllowResourceStateTracking) && (GRHIGlobals.EnableHighLevelTransitionPatching); }
+
+	// Returns true if the RHI always needs the state of both planes (depth|stencil) for transitions
+	FORCEINLINE_DEBUGGABLE bool NeedsAllPlanes() const { return GRHIGlobals.NeedsAllPlanes && GRHIGlobals.EnableHighLevelTransitionPatching; }
 
 private:
 	FRHICommandListBase(FPersistentState const& InPersistentState);
@@ -1495,11 +1498,25 @@ private:
 		ERHIAccess			State;
 	};
 
+	struct FRenderPassPatchInfo
+	{
+		FRenderPassPatchInfo(FRHIRenderPassInfo* InRenderPassInfo, ERHIAccess InState) :
+			RenderPassInfo(InRenderPassInfo),
+			State(InState) {}
+
+		FRHIRenderPassInfo* RenderPassInfo;
+		ERHIAccess			State;
+	};
+
 	// Using FRHICmdListBaseArrayAllocator since elements Lifetime for all the following containers are 1 frame, between Record and Submit
 	// Track every resource state change happening during the command list Record
 	TMap<FRHIViewableResource*, TRHIResourceState<FRHICmdListBaseArrayAllocator>, FRHICmdListBaseSetAllocator> TrackedResources;
 	// Transitions with Unknown or Discard (when needed) that will patched at Dispatch time
 	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> TransitionInfoToPatch;
+	// Transitions with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
+	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> PlaneTransitionInfoToPatch;
+	// RenderPassInfo with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
+	TArray<FRenderPassPatchInfo, FRHICmdListBaseArrayAllocator> RenderPassInfoToPatch;
 	
 	// This will scan the array and keep track of transitions that needs patching later at Dispatch time
 	RHI_API void TrackResourceState(TArrayView<const FRHITransition*> Transitions);
@@ -1510,6 +1527,10 @@ private:
 	// Bypass needs to patch Transitions on the spot
 	inline void PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline);
 	inline void PatchTransitionsInPlace(TArrayView<const FRHITransition*> Transitions);
+
+protected:
+	inline void ResolveNopAccessInPlace(FRHIRenderPassInfo& InInfo);
+	inline void TrackNopAccess(const FRHIRenderPassInfo& InInfo);
 };
 
 #if WITH_RHI_BREADCRUMBS
@@ -1881,10 +1902,10 @@ FRHICOMMAND_MACRO(FRHICommandSetScissorRect)
 
 FRHICOMMAND_MACRO(FRHICommandBeginRenderPass)
 {
-	FRHIRenderPassInfo Info;
+	FRHIRenderPassInfo& Info;
 	const TCHAR* Name;
 
-	FRHICommandBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
+	FRHICommandBeginRenderPass(FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 		: Info(InInfo)
 		, Name(InName)
 	{
@@ -4247,14 +4268,34 @@ public:
 
 		InInfo.Validate();
 
+		// If the ExclusiveDepthStencil contains a Nop, RHIs that need the state of both planes 
+		// will need tracking to resolve the RHIAccess for the missing plane
+		const bool bNeedsNopResolve = NeedsAllPlanes() &&
+			InInfo.DepthStencilRenderTarget.DepthStencilTarget &&
+			(!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth() ||
+			 !InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil());
+
 		if (Bypass())
 		{
+			if (bNeedsNopResolve)
+			{
+				ResolveNopAccessInPlace(const_cast<FRHIRenderPassInfo&>(InInfo));
+			}
 			GetContext().RHIBeginRenderPass(InInfo, Name);
 		}
 		else
 		{
+			// Copy the transition array into the command list
+			FRHIRenderPassInfo* InfoCopy = (FRHIRenderPassInfo*)Alloc(sizeof(FRHIRenderPassInfo), alignof(FRHIRenderPassInfo));
+			FMemory::Memcpy(InfoCopy, &InInfo, sizeof(InInfo));
+
+			if (bNeedsNopResolve)
+			{
+				TrackNopAccess(*InfoCopy);
+			}
+
 			TCHAR* NameCopy  = AllocString(Name);
-			ALLOC_COMMAND(FRHICommandBeginRenderPass)(InInfo, NameCopy);
+			ALLOC_COMMAND(FRHICommandBeginRenderPass)(*InfoCopy, NameCopy);
 		}
 
 		CacheActiveRenderTargets(InInfo);

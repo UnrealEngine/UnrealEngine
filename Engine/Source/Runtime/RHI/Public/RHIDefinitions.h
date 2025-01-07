@@ -1362,7 +1362,10 @@ enum class EResourceTransitionFlags
 	MaintainCompression = 1 << 0, // Specifies that the transition should not decompress the resource, allowing us to read a compressed resource directly in its compressed state.
 	Discard				= 1 << 1, // Specifies that the data in the resource should be discarded during the transition - used for transient resource acquire when the resource will be fully overwritten
 	Clear				= 1 << 2, // Specifies that the data in the resource should be cleared during the transition - used for transient resource acquire when the resource might not be fully overwritten
+
+	// Flags below aren't used by RDG and therefore not included in the Last/Mask calculations
 	IgnoreAfterState	= 1 << 3, // The transition will be patched for Unknown if needed but the After State will be ignored by the tracker
+	FillOtherPlaneState = 1 << 4, // The other plane state of a depth|stencil texture has been filled by tracking
 
 	Last = Clear,
 	Mask = (Last << 1) - 1
