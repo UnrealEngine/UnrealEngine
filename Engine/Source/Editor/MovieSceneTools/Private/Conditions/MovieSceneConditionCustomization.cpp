@@ -72,7 +72,7 @@ TSharedRef<IPropertyTypeCustomization> FMovieSceneConditionCustomization::MakeIn
 	return Instance;
 }
 
-TSharedRef<IPropertyTypeCustomization> FMovieSceneConditionCustomization::MakeInstance(UMovieSceneSequence* InMovieSceneSequence, const TWeakPtr<ISequencer> Sequencer)
+TSharedRef<IPropertyTypeCustomization> FMovieSceneConditionCustomization::MakeInstance(TWeakObjectPtr<UMovieSceneSequence> InMovieSceneSequence, const TWeakPtr<ISequencer> Sequencer)
 {
 	TSharedRef<FMovieSceneConditionCustomization> Instance = MakeShared<FMovieSceneConditionCustomization>();
 	Instance->Sequence = InMovieSceneSequence;

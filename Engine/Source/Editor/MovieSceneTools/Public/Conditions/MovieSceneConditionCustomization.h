@@ -42,7 +42,7 @@ class FMovieSceneConditionCustomization : public IPropertyTypeCustomization
 public:
 
 	static MOVIESCENETOOLS_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
-	static MOVIESCENETOOLS_API TSharedRef<IPropertyTypeCustomization> MakeInstance(UMovieSceneSequence* Sequence, const TWeakPtr<ISequencer> Sequencer);
+	static MOVIESCENETOOLS_API TSharedRef<IPropertyTypeCustomization> MakeInstance(TWeakObjectPtr<UMovieSceneSequence> Sequence, const TWeakPtr<ISequencer> Sequencer);
 
 	// IPropertyTypeCustomization interface
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
