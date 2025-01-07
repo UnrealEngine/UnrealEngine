@@ -213,10 +213,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	float GetDeltaBeat(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
 
-	/** Returns true if Running or Paused and has been ticked at least Once.  If false, all values will be at their defaults */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	bool HasValidSongPos() const;
-
 	// Note: Not const as it might cause the clock to update from its source.
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	const FMidiSongPos& GetSongPos(ECalibratedMusicTimebase Timebase = ECalibratedMusicTimebase::VideoRenderTime) const;
@@ -400,6 +396,7 @@ private:
 
 	FSongMaps DefaultMaps;
 
+	// TODO shouldn't these deltas be rolled into the MidiSongPos?
 	float RawAudioRenderDeltaBarF = 0.0f;
 	float RawAudioRenderDeltaBeatF = 0.0f;
 	float AudioRenderDeltaBarF = 0.0f;
@@ -424,11 +421,11 @@ private:
 	FMidiSongPos PrevPlayerExperiencedSongPos;
 	FMidiSongPos PrevVideoRenderSongPos;
 
-	uint64    LastUpdateFrame = 0;
+	uint64 LastUpdateFrame = 0;
 
 	void CreateClockDriver();
 	void BroadcastSongPosChanges();
-	void BroadcastSeekLoopDetections();
+	void BroadcastSeekLoopDetections() const;
 	void MakeDefaultSongMap();
 	bool ConnectToMetasound();
 	void ConnectToWallClock();
@@ -440,6 +437,8 @@ private:
 												// deleted and all of the call sites cleaned up... as only this next, 
 												// non-const "Ensure" function will be required...
 	void EnsureClockIsValidForGameFrameFromSubsystem();
+	const FMidiSongPos& GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const;
+	const FMidiSongPos& GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 };
 
 struct FMusicClockDriverBase : public TSharedFromThis<FMusicClockDriverBase>

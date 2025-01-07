@@ -82,6 +82,8 @@ FMidiSongPos FMidiSongPos::Lerp(const FMidiSongPos& A, const FMidiSongPos& B, fl
 	{
 		Result.BeatType = B.BeatType;
 	}
+	// Could also imagine using &&, but I was worried about propagating not set forever -jwf 
+	Result.IsSet = A.IsSet || B.IsSet;
 	return Result;
 }
 
@@ -109,6 +111,7 @@ void FMidiSongPos::SetByTime(float InElapsedMs, float InBpm, int32 InTimeSigNume
 	BeatsIncludingCountIn   = TotalBeats;
 	Timestamp.Bar = FMath::FloorToInt32(BarsIncludingCountIn) + StartBar;
 	Timestamp.Beat = FMath::Fractional(BarsIncludingCountIn) * InTimeSigNumerator + 1.0f;
+	IsSet = true;
 }
 
 void FMidiSongPos::SetByTime(float InMs, const ISongMapEvaluator& Map)
@@ -134,6 +137,7 @@ void FMidiSongPos::SetByTimeAndTick(float InMs, float InTick, const ISongMapEval
 	TimeSigDenominator      = TimeSig ? TimeSig->Denominator : 4;
 	Tempo                   = Map.GetTempoAtTick(int32(InTick));
 	BarsIncludingCountIn    = Map.GetBarIncludingCountInAtTick(InTick);
+	IsSet = true;
 
 	const FSongSection* SongSection = Map.GetSectionAtTick(int32(InTick));
 	CurrentSongSection = SongSection ? FSongSection(SongSection->Name, SongSection->StartTick, SongSection->LengthTicks) : FSongSection();

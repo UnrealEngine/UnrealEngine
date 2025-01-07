@@ -73,11 +73,13 @@ public:
 		BeatsIncludingCountIn = 0.0f;
 		BeatType = EMusicalBeatType::Normal;
 		CurrentSongSection = FSongSection();
+		IsSet = false;
 	}
 
 	float GetBeatsPerSecond() const { return Tempo / 60.0f; }
 
-	bool IsZero() const	{ return FMath::IsNearlyZero(BeatsIncludingCountIn, UE_KINDA_SMALL_NUMBER); }
+	// Has this been set by a system yet, or is it in the default state? 
+	bool IsValid() const { return IsSet; }
 
 	// operators
 	bool operator<(const FMidiSongPos& rhs) const;
@@ -89,5 +91,9 @@ public:
 	static FMidiSongPos Lerp(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
 
 	void SetByTimeAndTick(float Ms, float Tick, const ISongMapEvaluator& Map);
+	
+private:
+	// Has anyone explicitly set this, or is this just the defaults.
+	bool IsSet = false;
 };
 
