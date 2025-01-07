@@ -1020,7 +1020,7 @@ FOpenColorIOWrapperGPUProcessor::FOpenColorIOWrapperGPUProcessor(FOpenColorIOWra
 		if (ParentProcessor.IsValid())
 		{
 			GpuShaderDescRcPtr ShaderDescription = GpuShaderDesc::CreateShaderDesc();
-			ShaderDescription->setLanguage(GPU_LANGUAGE_HLSL_DX11);
+			ShaderDescription->setLanguage(GPU_LANGUAGE_HLSL_SM_5_0);
 			ShaderDescription->setFunctionName(StringCast<ANSICHAR>(OpenColorIOWrapper::GetShaderFunctionName()).Get());
 			ShaderDescription->setResourcePrefix("Ocio");
 			ShaderDescription->setAllowTexture1D(false);
