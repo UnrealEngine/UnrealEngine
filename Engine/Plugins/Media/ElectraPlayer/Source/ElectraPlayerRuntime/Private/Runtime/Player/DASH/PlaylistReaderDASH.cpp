@@ -20,7 +20,7 @@
 #include "Player/DASH/OptionKeynamesDASH.h"
 #include "Player/DASH/PlayerEventDASH.h"
 #include "Player/DASH/PlayerEventDASH_Internal.h"
-
+#include "ElectraHTTPStream.h"
 #include "Misc/DateTime.h"
 
 #define ERRCODE_DASH_PARSER_ERROR							1
@@ -1150,11 +1150,13 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 
 		FString ETag;
 		FString EffectiveURL = ConnInfo->EffectiveURL;
+		TArray<FElectraHTTPStreamHeader> Headers;
 		InitialTimesync.HttpRequestStart = ConnInfo->RequestStartTime;
 		InitialTimesync.UtcTimeThen = MEDIAutcTime::Current();
 		InitialTimesync.ConnInfo = MakeUnique<HTTP::FConnectionInfo>(*ConnInfo);
 		for(int32 i=0; i<ConnInfo->ResponseHeaders.Num(); ++i)
 		{
+			Headers.Add(ConnInfo->ResponseHeaders[i]);
 			if (ConnInfo->ResponseHeaders[i].Header.Equals(TEXT("Date"), ESearchCase::IgnoreCase))
 			{
 				InitialTimesync.HttpDateHeader = ConnInfo->ResponseHeaders[i].Value;
@@ -1173,7 +1175,7 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 		{
 			Builder.Reset(IManifestBuilderDASH::Create(PlayerSessionServices));
 			TSharedPtrTS<FManifestDASHInternal> NewManifest;
-			LastErrorDetail = Builder->BuildFromMPD(NewManifest, XML.GetCharArray().GetData(), EffectiveURL, ETag);
+			LastErrorDetail = Builder->BuildFromMPD(NewManifest, XML.GetCharArray().GetData(), EffectiveURL, ETag, Headers);
 			if (LastErrorDetail.IsOK() || LastErrorDetail.IsTryAgain())
 			{
 				if (NewManifest.IsValid())
@@ -1358,12 +1360,14 @@ void FPlaylistReaderDASH::ManifestUpdateDownloadCompleted(FResourceLoadRequestPt
 		}
 		FString ETag;
 		FString EffectiveURL;
+		TArray<FElectraHTTPStreamHeader> Headers;
 		FTimeValue FetchTime;
 		EffectiveURL = ConnInfo->EffectiveURL;
 		//FetchTime = PlayerSessionServices->GetSynchronizedUTCTime()->MapToSyncTime(ConnInfo->RequestStartTime);
 		FetchTime = PlayerSessionServices->GetSynchronizedUTCTime()->GetTime();
 		for(int32 i=0; i<ConnInfo->ResponseHeaders.Num(); ++i)
 		{
+			Headers.Add(ConnInfo->ResponseHeaders[i]);
 			if (ConnInfo->ResponseHeaders[i].Header.Equals(TEXT("ETag"), ESearchCase::IgnoreCase))
 			{
 				ETag = ConnInfo->ResponseHeaders[i].Value;
@@ -1404,7 +1408,7 @@ void FPlaylistReaderDASH::ManifestUpdateDownloadCompleted(FResourceLoadRequestPt
 			if (LastErrorDetail.IsOK())
 			{
 				TSharedPtrTS<FManifestDASHInternal> NewManifest;
-				LastErrorDetail = Builder->BuildFromMPD(NewManifest, XML.GetCharArray().GetData(), EffectiveURL, ETag);
+				LastErrorDetail = Builder->BuildFromMPD(NewManifest, XML.GetCharArray().GetData(), EffectiveURL, ETag, Headers);
 				if (LastErrorDetail.IsOK() || LastErrorDetail.IsTryAgain())
 				{
 					// Set the availability start time of the new MPD to be that of the current MPD.

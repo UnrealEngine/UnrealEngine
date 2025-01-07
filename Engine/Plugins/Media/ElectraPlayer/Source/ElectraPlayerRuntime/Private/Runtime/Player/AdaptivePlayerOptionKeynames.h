@@ -56,6 +56,8 @@ namespace Electra
 	const FName OptionKeyResponseCacheMaxByteSize(TEXT("httpcache_max_bytesize"));
 
 	const FName OptionKeyParseTimecodeInfo(TEXT("parse_timecode_info"));
+
+	const FName OptionKeyPlaylistProperties(TEXT("playlist_properties"));
 } // namespace Electra
 
 

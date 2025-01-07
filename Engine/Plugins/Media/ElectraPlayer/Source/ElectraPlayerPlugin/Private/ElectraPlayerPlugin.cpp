@@ -598,6 +598,13 @@ bool FElectraPlayerPlugin::Open(const FString& Url, const IMediaOptions* Options
 			PlayerOptions.Set(StringOption, Electra::FVariantValue(Value));
 		}
 	}
+	// Required playlist properties?
+	FString PlaylistProperties = Options->GetMediaOption(TEXT("playlist_properties"), FString());
+	if (PlaylistProperties.Len())
+	{
+		PlayerOptions.Set(TEXT("playlist_properties"), Electra::FVariantValue(PlaylistProperties));
+	}
+
 
 	if (InPlayerOptions)
 	{

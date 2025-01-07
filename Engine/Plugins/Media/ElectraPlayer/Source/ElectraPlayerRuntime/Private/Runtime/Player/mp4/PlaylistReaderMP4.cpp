@@ -294,6 +294,9 @@ void FPlaylistReaderMP4::WorkerThread()
 
 					LastErrorDetail = Manifest->Build(MP4Parser, MainPlaylistURL, ConnectionInfo);
 
+					// Let the external registry know that we have no properties with an end-of-properties call.
+					PlayerSessionServices->ValidateMainPlaylistCustomProperty(GetPlaylistType(), MainPlaylistURL, TArray<FElectraHTTPStreamHeader>(), IPlayerSessionServices::FPlaylistProperty());
+
 					// Notify that the "variant playlists" are ready. There are no variants in an mp4, but this is the trigger that the playlists are all set up and are good to go now.
 					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Variant, Playlist::ELoadType::Initial, Attempt));
 				}

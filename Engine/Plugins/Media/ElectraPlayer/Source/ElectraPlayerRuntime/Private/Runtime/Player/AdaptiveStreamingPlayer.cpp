@@ -4577,6 +4577,16 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 		PlayerOptions.Set(OptionKeyFrameAccurateSeek, FVariantValue(true));
 	}
 
+	// Get the custom attributes to extract from the main playlist, if any.
+	if (PlayerOptions.HaveKey(OptionKeyPlaylistProperties))
+	{
+		if (!PlaylistPropertyHandler.ConfigureFromJSON(PlayerOptions.GetValue(OptionKeyPlaylistProperties).GetFString()))
+		{
+			PostLog(Facility::EFacility::Player, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Failed to parse playlist property JSON configuration, ignoring.")));
+		}
+	}
+
+
 	// Initialize decoder limits.
 	// NOTE: This is to be deprecated as soon as possible.
 	Deprecate_InternalInitializeDecoderLimits();

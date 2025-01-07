@@ -562,9 +562,14 @@ TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> FPlaylistHandlerHLS::HandleM
 
 	// Remember the effective URL after redirections.
 	MultiVariantPlaylistEffectiveURL = InRequest->ResourceRequest->GetConnectionInfo()->EffectiveURL;
+	TArray<FElectraHTTPStreamHeader> Headers;
+	for(auto &hdr : InRequest->ResourceRequest->GetConnectionInfo()->ResponseHeaders)
+	{
+		Headers.Add(hdr);
+	}
 	// Create a parser and parse the response.
 	TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> MainPlaylist = MakeShared<FPlaylistParserHLS, ESPMode::ThreadSafe>();
-	LastError = MainPlaylist->Parse(M3U8, MultiVariantPlaylistEffectiveURL);
+	LastError = MainPlaylist->Parse(M3U8, MultiVariantPlaylistEffectiveURL, Headers);
 	if (LastError.IsError())
 	{
 		MainPlaylist.Reset();
@@ -712,7 +717,12 @@ TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> FPlaylistHandlerHLS::HandleV
 	// Create a parser and parse the response.
 	TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> VariantPlaylist;
 	VariantPlaylist = MakeShared<FPlaylistParserHLS, ESPMode::ThreadSafe>();
-	LastError = VariantPlaylist->Parse(M3U8, InRequest->ResourceRequest->GetConnectionInfo()->EffectiveURL);
+	TArray<FElectraHTTPStreamHeader> Headers;
+	for(auto &hdr : InRequest->ResourceRequest->GetConnectionInfo()->ResponseHeaders)
+	{
+		Headers.Add(hdr);
+	}
+	LastError = VariantPlaylist->Parse(M3U8, InRequest->ResourceRequest->GetConnectionInfo()->EffectiveURL, Headers);
 	if (LastError.IsError())
 	{
 		VariantPlaylist.Reset();
@@ -1679,6 +1689,52 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 		{
 			ParseStartTime(NewVariantPlaylist->StartTime, Elements[nElem]);
 		}
+		else if (Elements[nElem]->Tag == FPlaylistParserHLS::EExtTag::EXT_X_SESSION_DATA)
+		{
+			if (const FPlaylistParserHLS::FAttribute* DataID = Elements[nElem]->GetAttribute(TEXT("DATA-ID")))
+			{
+				const FPlaylistParserHLS::FAttribute* SessDataValue = Elements[nElem]->GetAttribute(TEXT("VALUE"));
+				const FPlaylistParserHLS::FAttribute* SessDataURI = Elements[nElem]->GetAttribute(TEXT("URI"));
+				if (!SessDataValue && !SessDataURI)
+				{
+					LastError = PostError(FString::Printf(TEXT("EXT-X-SESSION-DATA has neither VALUE nor URI attribute")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+					return false;
+				}
+				if (SessDataValue && SessDataURI)
+				{
+					LastError = PostError(FString::Printf(TEXT("EXT-X-SESSION-DATA has both VALUE or URI attributes")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+					return false;
+				}
+				// We do not resolve any session data pointing to another URL resource.
+				if (SessDataValue)
+				{
+					IPlayerSessionServices::FPlaylistProperty Prop;
+					if (!DataID->GetValue(Prop.Tag, NewVariantPlaylist->VariableSubstitutions))
+					{
+						LastError = PostError(FString::Printf(TEXT("EXT-X-SESSION-DATA has a bad DATA-ID value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+						return false;
+					}
+					if (!SessDataValue->GetValue(Prop.Value, NewVariantPlaylist->VariableSubstitutions))
+					{
+						LastError = PostError(FString::Printf(TEXT("EXT-X-SESSION-DATA has a bad VALUE value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+						return false;
+					}
+
+					// Send this session data property up to registered listeners.
+					IPlayerSessionServices::ECustomPropertyResult Result = PlayerSessionServices->ValidateMainPlaylistCustomProperty(TEXT("hls"), InPlaylist->GetURL(), InPlaylist->GetResponseHeaders(), Prop);
+					if (Result == IPlayerSessionServices::ECustomPropertyResult::Reject)
+					{
+						LastError = PostError(FString::Printf(TEXT("Playlist has been rejected by application due to bad EXT-X-SESSION-DATA")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+						return false;
+					}
+				}
+			}
+			else
+			{
+				LastError = PostError(FString::Printf(TEXT("EXT-X-SESSION-DATA is missing required DATA-ID attribute")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+				return false;
+			}
+		}
 	}
 
 	// Now process all EXT-X-STREAM-INF elements. These may reference any of the rendition groups.
@@ -1956,6 +2012,13 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 			NewStreamInf.Index = NewVariantPlaylist->StreamInfs.Num();
 			NewVariantPlaylist->StreamInfs.Emplace(MoveTemp(NewStreamInf));
 		}
+	}
+
+	// Call external registry with an end-of-properties call.
+	if (PlayerSessionServices->ValidateMainPlaylistCustomProperty(TEXT("hls"), InPlaylist->GetURL(), InPlaylist->GetResponseHeaders(), IPlayerSessionServices::FPlaylistProperty()) == IPlayerSessionServices::ECustomPropertyResult::Reject)
+	{
+		LastError = PostError(FString::Printf(TEXT("Playlist has been rejected by application")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
+		return false;
 	}
 
 	OutMultiVariantPlaylist = MoveTemp(NewVariantPlaylist);

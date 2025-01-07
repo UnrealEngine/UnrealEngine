@@ -34,6 +34,13 @@
 #include "InfoLog.h"
 
 #include "Misc/TVariant.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Misc/Base64.h"
+
+
 
 #define INTERR_ALL_STREAMS_HAVE_FAILED			1
 #define INTERR_UNSUPPORTED_FORMAT				2
@@ -999,6 +1006,77 @@ private:
 
 
 
+class FAdaptiveStreamingPlayerPlaylistPropertyHandler
+{
+public:
+	FAdaptiveStreamingPlayerPlaylistPropertyHandler() = default;
+	~FAdaptiveStreamingPlayerPlaylistPropertyHandler() = default;
+	bool ConfigureFromJSON(const FString& InJSONConfig)
+	{
+		if (InJSONConfig.Len())
+		{
+			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(InJSONConfig);
+			return FJsonSerializer::Deserialize(Reader, Config);
+		}
+		return true;
+	}
+	bool WantProperty(FName& OutAsName, const FString& InProtocol, const FString& InProperty)
+	{
+		static const FString AnyProtocol(TEXT("*"));
+		if (!Config.IsValid())
+		{
+			return false;
+		}
+		// Get the protocol section
+		TArray<TArray<TSharedPtr<FJsonValue>>> Protocols;
+		const TArray<TSharedPtr<FJsonValue>>* ProtocolObj = nullptr;
+		if (Config->TryGetArrayField(InProtocol, ProtocolObj) && ProtocolObj)
+		{
+			Protocols.Emplace(*ProtocolObj);
+		}
+		ProtocolObj = nullptr;
+		if (Config->TryGetArrayField(AnyProtocol, ProtocolObj) && ProtocolObj)
+		{
+			Protocols.Emplace(*ProtocolObj);
+		}
+		if (Protocols.IsEmpty())
+		{
+			return false;
+		}
+		for(auto& Protocol : Protocols)
+		{
+			for(auto& It : Protocol)
+			{
+				const TSharedPtr<FJsonObject>* Obj = nullptr;
+				if (!It.IsValid() || !It->TryGetObject(Obj))
+				{
+					continue;
+				}
+				check(Obj);
+				FString Key;
+				if (!(*Obj)->TryGetStringField(TEXT("k"), Key))
+				{
+					continue;
+				}
+				if (Key.Equals(InProperty, ESearchCase::IgnoreCase))
+				{
+					FString As;
+					if (!(*Obj)->TryGetStringField(TEXT("as"), As))
+					{
+						As = Key;
+					}
+					OutAsName = FName(*As);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+private:
+	TSharedPtr<FJsonObject> Config;
+};
+
+
 class FAdaptiveStreamingPlayer : public IAdaptiveStreamingPlayer
 							   , public IPlayerSessionServices
 							   , public IStreamReader::StreamReaderEventListener
@@ -1129,9 +1207,9 @@ private:
 	FParamDictTS& GetMutableOptions() override;
 	bool HaveOptionValue(const FName& InOption) override;
 	const FVariantValue GetOptionValue(const FName& InOption) override;
-
 	TSharedPtrTS<FDRMManager> GetDRMManager() override;
 	void SetPlaybackEnd(const FTimeValue& InEndAtTime, IPlayerSessionServices::EPlayEndReason InEndingReason, TSharedPtrTS<IPlayerSessionServices::IPlayEndReason> InCustomManifestObject) override;
+	ECustomPropertyResult ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FElectraHTTPStreamHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty) override;
 
 	// Methods from IPlayerStreamFilter
 	bool CanDecodeStream(const FStreamCodecInformation& InStreamCodecInfo) const override;
@@ -2238,6 +2316,7 @@ private:
 	TSharedPtrTS<IManifest>												Manifest;
 	TSharedPtrTS<IPlaylistReader>										ManifestReader;
 	TSharedPtrTS<FHTTPResourceRequest>									ManifestMimeTypeRequest;
+	FAdaptiveStreamingPlayerPlaylistPropertyHandler						PlaylistPropertyHandler;
 
 	IStreamReader*														StreamReaderHandler;
 	bool																bStreamingHasStarted;

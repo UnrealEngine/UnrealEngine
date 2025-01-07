@@ -6,6 +6,7 @@
 #include "ErrorDetail.h"
 #include "Utilities/StringHelpers.h"
 #include "Utilities/URLParser.h"
+#include "ElectraHTTPStream.h"
 
 namespace Electra
 {
@@ -14,7 +15,7 @@ class FPlaylistParserHLS
 {
 public:
 	FPlaylistParserHLS() = default;
-	FErrorDetail Parse(const FString& InM3U8, const FString& InEffectiveURL);
+	FErrorDetail Parse(const FString& InM3U8, const FString& InEffectiveURL, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders);
 
 	enum class EPlaylistType
 	{
@@ -25,6 +26,9 @@ public:
 
 	const FString& GetURL() const
 	{ return PlaylistURL; }
+
+	const TArray<FElectraHTTPStreamHeader>& GetResponseHeaders() const
+	{ return ResponseHeaders; }
 
 	bool IsMultiVariantPlaylist() const
 	{ return bHaveMultiVariantTag; }
@@ -228,6 +232,7 @@ private:
 	EParseState ParseEXT_X_SESSION_KEY(FErrorDetail& OutErr, StringHelpers::FStringIterator& InOutIt);
 	EParseState ParseEXT_X_CONTENT_STEERING(FErrorDetail& OutErr, StringHelpers::FStringIterator& InOutIt);
 	EParseState ParseEXT_X_SERVER_CONTROL(FErrorDetail& OutErr, StringHelpers::FStringIterator& InOutIt);
+	EParseState ParseEXT_X_SESSION_DATA(FErrorDetail& OutErr, StringHelpers::FStringIterator& InOutIt);
 	EParseState ParseEXTOther(FErrorDetail& OutErr, StringHelpers::FStringIterator& InOutIt);
 	enum class EAttrType
 	{
@@ -243,6 +248,7 @@ private:
 
 	// The query parameters from the playlist URL. Use an array over a map to maintain case!
 	TArray<Electra::FURL_RFC3986::FQueryParam> QueryParameters;
+	TArray<FElectraHTTPStreamHeader> ResponseHeaders;
 	FString PlaylistURL;
 
 	TArray<TUniquePtr<FElement>> Elements;

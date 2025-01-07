@@ -5,9 +5,10 @@
 namespace Electra
 {
 
-FErrorDetail FPlaylistParserHLS::Parse(const FString& InM3U8, const FString& InEffectiveURL)
+FErrorDetail FPlaylistParserHLS::Parse(const FString& InM3U8, const FString& InEffectiveURL, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders)
 {
 	PlaylistURL = InEffectiveURL;
+	ResponseHeaders = InResponseHeaders;
 	FURL_RFC3986 UrlParser;
 	UrlParser.Parse(InEffectiveURL);
 	UrlParser.GetQueryParams(QueryParameters, true);
@@ -175,6 +176,7 @@ FPlaylistParserHLS::EParseState FPlaylistParserHLS::ParseEXT(FErrorDetail& OutEr
 	else if (IsTag(InOutIt, TAGC("#EXT-X-SESSION-KEY")))			return ParseEXT_X_SESSION_KEY(OutErr, InOutIt);
 	else if (IsTag(InOutIt, TAGC("#EXT-X-CONTENT-STEERING")))		return ParseEXT_X_CONTENT_STEERING(OutErr, InOutIt);
 	else if (IsTag(InOutIt, TAGC("#EXT-X-SERVER-CONTROL")))			return ParseEXT_X_SERVER_CONTROL(OutErr, InOutIt);
+	else if (IsTag(InOutIt, TAGC("#EXT-X-SESSION-DATA")))			return ParseEXT_X_SESSION_DATA(OutErr, InOutIt);
 
 	/*
 	else if (IsTag(InOutIt, TAGC("#EXT-X-I-FRAME-STREAM-INF")))		return ParseEXT_X_I_FRAME_STREAM_INF(OutErr, InOutIt);
@@ -187,7 +189,6 @@ FPlaylistParserHLS::EParseState FPlaylistParserHLS::ParseEXT(FErrorDetail& OutEr
 	else if (IsTag(InOutIt, TAGC("#EXT-X-SKIP")))					return ParseEXTOther(OutErr, InOutIt);
 	else if (IsTag(InOutIt, TAGC("#EXT-X-PRELOAD-HINT")))			return ParseEXTOther(OutErr, InOutIt);
 	else if (IsTag(InOutIt, TAGC("#EXT-X-RENDITION-REPORT")))		return ParseEXTOther(OutErr, InOutIt);
-	else if (IsTag(InOutIt, TAGC("#EXT-X-SESSION-DATA")))			return ParseEXTOther(OutErr, InOutIt);
 	else if (IsTag(InOutIt, TAGC("#EXT-X-ALLOW-CACHE")))			return ParseEXTOther(OutErr, InOutIt);	// was removed with HLS version 7
 	*/
 	else															return ParseEXTOther(OutErr, InOutIt);
@@ -370,6 +371,12 @@ FPlaylistParserHLS::EParseState FPlaylistParserHLS::ParseEXT_X_SERVER_CONTROL(FE
 {
 	return ParseEXT_X_Common(OutErr, InOutIt, EAttrType::List, EExtTag::EXT_X_SERVER_CONTROL, EPlaylistTagType::Either);
 }
+
+FPlaylistParserHLS::EParseState FPlaylistParserHLS::ParseEXT_X_SESSION_DATA(FErrorDetail& OutErr, StringHelpers::FStringIterator& InOutIt)
+{
+	return ParseEXT_X_Common(OutErr, InOutIt, EAttrType::List, EExtTag::EXT_X_SESSION_DATA, EPlaylistTagType::MultiVariantOnly);
+}
+
 
 bool FPlaylistParserHLS::ParseOneAttribute(FErrorDetail& OutErr, FString& OutValue, bool& bOutWasQuoted, TArray<FString>* OutSubstitutions, StringHelpers::FStringIterator& InOutIt)
 {

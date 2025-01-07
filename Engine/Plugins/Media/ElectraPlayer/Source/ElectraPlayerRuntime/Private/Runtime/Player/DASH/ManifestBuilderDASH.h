@@ -7,6 +7,7 @@
 #include "Player/PlaylistReader.h"
 #include "Player/PlayerSessionServices.h"
 #include "PlaylistReaderDASH_Internal.h"
+#include "ElectraHTTPStream.h"
 #include "StreamTypes.h"
 #include "ErrorDetail.h"
 
@@ -28,10 +29,11 @@ public:
 	 * @param InOutMPDXML
 	 * @param EffectiveURL
 	 * @param ETag
+	 * @param InResponseHeaders
 	 *
 	 * @return
 	 */
-	virtual FErrorDetail BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag) = 0;
+	virtual FErrorDetail BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders) = 0;
 };
 
 

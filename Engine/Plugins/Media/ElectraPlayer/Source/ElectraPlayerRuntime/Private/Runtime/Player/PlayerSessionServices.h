@@ -7,6 +7,8 @@
 #include "InfoLog.h"
 #include "StreamTypes.h"
 
+struct FElectraHTTPStreamHeader;
+
 namespace Electra
 {
 	class ISynchronizedUTCTime;
@@ -89,7 +91,7 @@ namespace Electra
 
 		/**
 		 * Returns the optional external data reader.
-		 * 
+		 *
 		 * @return Pointer to the external data reader, or nullptr if none is to be used.
 		 */
 		virtual TSharedPtrTS<IExternalDataReader> GetExternalDataReader() = 0;
@@ -167,6 +169,31 @@ namespace Electra
 			virtual ~IPlayEndReason() = default;
 		};
 		virtual void SetPlaybackEnd(const FTimeValue& InEndAtTime, EPlayEndReason InEndingReason, TSharedPtrTS<IPlayEndReason> InCustomManifestObject) = 0;
+
+
+
+		/**
+		 * Called when a non-standard property is encountered in the main playlist (not a variant playlist!).
+		 * This may be passed on to registered listeners to evaluate if the playlist meets certain custom requirements.
+		 * Even if there are no such properties in the playlist this method is called at least once with an empty
+		 * property to signal the end of the property list, which is useful if playback must be rejected when no
+		 * custom properties are present (if they have been removed by some playlist transformation service).
+		 */
+		enum class ECustomPropertyResult
+		{
+			// Default handling, depending on where the property occurs.
+			Default,
+			// Property accepted, continue.
+			Accept,
+			// Property rejected, fail!
+			Reject
+		};
+		struct FPlaylistProperty
+		{
+			FString Tag;
+			FString Value;
+		};
+		virtual ECustomPropertyResult ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FElectraHTTPStreamHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty) = 0;
 	};
 
 

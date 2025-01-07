@@ -450,4 +450,61 @@ FAdaptiveStreamingPlayer::FMediaMetadataUpdate::EResult FAdaptiveStreamingPlayer
 }
 
 
+IPlayerSessionServices::ECustomPropertyResult FAdaptiveStreamingPlayer::ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FElectraHTTPStreamHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty)
+{
+	if (InProperty.Tag.Len())
+	{
+		FName AsName;
+		if (PlaylistPropertyHandler.WantProperty(AsName, InProtocol, InProperty.Tag))
+		{
+			/*
+				If the property is asked for, we create a single JSON string describing how it was retrieved, that is, from which
+				streaming protocol, the URL of the playlist and the HTTP response headers associated with the playlist fetch:
+
+				{
+					"v": "the value of the property as it appears in the playlist",
+					"proto": "the streaming protocol in use",
+					"url": "the url the playlist was fetched from",
+					"headers": [
+					            [ "responseheader1", "value1" ],
+					            [ "responseheader2", "value2" ],
+					            [ ... ... ],
+					           ]
+				}
+
+				Note that the response headers is an array of arrays, where each entry is an array
+				of two elements, [0] being the header and [1] the value. This is faster to handle than
+				an object for which the key name would be variable/unknown.
+
+				This JSON string is then set as the value for the mapped property name as the property
+				configuration says, and stored in the player options from where it can be retrieved
+				with the GetMediaInfo() method.
+			*/
+
+			TSharedRef<FJsonObject> RootObject = MakeShareable(new FJsonObject);
+			TArray<TSharedPtr<FJsonValue>> HeaderArray;
+			RootObject->SetField(TEXT("v"), MakeShareable(new FJsonValueString(InProperty.Value)));
+			RootObject->SetField(TEXT("proto"), MakeShareable(new FJsonValueString(InProtocol)));
+			RootObject->SetField(TEXT("url"), MakeShareable(new FJsonValueString(InPlaylistURL)));
+			for(auto& Hdr : InPlaylistFetchResponseHeaders)
+			{
+				TArray<TSharedPtr<FJsonValue>> h;
+				h.Add(MakeShareable(new FJsonValueString(Hdr.Header)));
+				h.Add(MakeShareable(new FJsonValueString(Hdr.Value)));
+				HeaderArray.Add(MakeShareable(new FJsonValueArray(h)));
+			}
+			RootObject->SetArrayField(TEXT("headers"), HeaderArray);
+			FString PropertyJSON;
+			TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&PropertyJSON, 0);
+			if (FJsonSerializer::Serialize(RootObject, JsonWriter))
+			{
+				PlayerOptions.Set(AsName, FVariantValue(PropertyJSON));
+				return IPlayerSessionServices::ECustomPropertyResult::Accept;
+			}
+		}
+	}
+	return IPlayerSessionServices::ECustomPropertyResult::Default;
+}
+
+
 } // namespace Electra

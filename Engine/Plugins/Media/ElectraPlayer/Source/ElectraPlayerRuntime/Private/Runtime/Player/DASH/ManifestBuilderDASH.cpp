@@ -40,11 +40,12 @@
 #define ERRCODE_DASH_MPD_BUILDER_URL_FAILED_TO_RESOLVE				105
 #define ERRCODE_DASH_MPD_BUILDER_MISSING_REQUIRED_ELEMENT			106
 
-
 #define ERRCODE_DASH_MPD_BUILDER_BAD_PERIOD_START					200
 #define ERRCODE_DASH_MPD_BUILDER_EARLY_PERIODS_MUST_BE_LAST			201
 #define ERRCODE_DASH_MPD_BUILDER_MEDIAPRESENTATIONDURATION_NEEDED	202
 #define ERRCODE_DASH_MPD_BUILDER_BAD_PERIOD_DURATION				203
+
+#define ERRCODE_DASH_MPD_BUILDER_REJECTED_BY_APPLICATION			300
 
 
 DECLARE_CYCLE_STAT(TEXT("FManifestDASHInternal::Build"), STAT_ElectraPlayer_FManifestDASHInternal_Build, STATGROUP_ElectraPlayer);
@@ -98,6 +99,7 @@ namespace
 
 	const TCHAR* const DASHRole = TEXT("urn:mpeg:dash:role:2011");
 
+	const TCHAR* const EssentialDashReservedPropertyPrefix = TEXT("urn:mpeg:dash:");
 	const TCHAR* const SupportedEssentialProperties[] =
 	{
 		TEXT("urn:mpeg:dash:urlparam:2014"),
@@ -735,7 +737,7 @@ public:
 	FManifestBuilderDASH(IPlayerSessionServices* InPlayerSessionServices);
 	virtual ~FManifestBuilderDASH() = default;
 
-	virtual FErrorDetail BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag) override;
+	virtual FErrorDetail BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders) override;
 
 private:
 	ELECTRA_IMPL_DEFAULT_ERROR_METHODS(DASHMPDBuilder);
@@ -757,7 +759,7 @@ FManifestBuilderDASH::FManifestBuilderDASH(IPlayerSessionServices* InPlayerSessi
 {
 }
 
-FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag)
+FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHInternal>& OutMPD, TCHAR* InOutMPDXML, const FString& EffectiveURL, const FString& ETag, const TArray<FElectraHTTPStreamHeader>& InResponseHeaders)
 {
 	TSharedPtrTS<FDashMPD_MPDType> NewMPD;
 	TArray<TWeakPtrTS<IDashMPDElement>> XLinkElements;
@@ -800,19 +802,63 @@ FErrorDetail FManifestBuilderDASH::BuildFromMPD(TSharedPtrTS<FManifestDASHIntern
 	}
 
 	// Check if this MPD requires essential properties we do not understand.
+	FString DashProtocol(TEXT("dash"));
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& EssentialProperties = NewMPD->GetEssentialProperties();
+	TArray<bool> IsSupported;
+	IsSupported.SetNum(EssentialProperties.Num());
+	// Not supported by default.
+	for(int32 i=0; i<IsSupported.Num(); ++i)
+	{
+		IsSupported[i] = false;
+	}
 	for(int32 nEssProp=0; nEssProp<EssentialProperties.Num(); ++nEssProp)
 	{
-		bool bIsSupported = false;
+		// If supported there is no need to check again.
+		if (IsSupported[nEssProp])
+		{
+			continue;
+		}
+		// Check against a fixed list of properties we support internally.
 		for(int32 nSupportedEssProp=0; nSupportedEssProp<UE_ARRAY_COUNT(SupportedEssentialProperties); ++nSupportedEssProp)
 		{
 			if (EssentialProperties[nEssProp]->GetSchemeIdUri().Equals(SupportedEssentialProperties[nSupportedEssProp]))
 			{
-				bIsSupported = true;
+				IsSupported[nEssProp] = true;
 				break;
 			}
 		}
-		if (!bIsSupported)
+		// If still not supported and not a DASH prefix check with the external registration
+		if (!IsSupported[nEssProp] && !EssentialProperties[nEssProp]->GetSchemeIdUri().StartsWith(EssentialDashReservedPropertyPrefix))
+		{
+			IPlayerSessionServices::FPlaylistProperty Prop;
+			Prop.Tag = EssentialProperties[nEssProp]->GetSchemeIdUri();
+			Prop.Value = EssentialProperties[nEssProp]->GetValue();
+			IPlayerSessionServices::ECustomPropertyResult Result = PlayerSessionServices->ValidateMainPlaylistCustomProperty(DashProtocol, EffectiveURL, InResponseHeaders, Prop);
+			// Essential properties need to be explicitly accepted. `Default` means the external registry doesn't know or care, which means no one knows how to handle it.
+			IsSupported[nEssProp] = Result == IPlayerSessionServices::ECustomPropertyResult::Accept;
+		}
+
+		// If supported propagate this to all elements sharing the same ID
+		if (IsSupported[nEssProp] && EssentialProperties[nEssProp]->GetID().Len())
+		{
+			for(int32 j=0; j<EssentialProperties.Num(); ++j)
+			{
+				if (j!=nEssProp && EssentialProperties[nEssProp]->GetID().Equals(EssentialProperties[j]->GetID()))
+				{
+					IsSupported[j] = true;
+				}
+			}
+		}
+	}
+	// Call external registry with an end-of-properties call.
+	if (PlayerSessionServices->ValidateMainPlaylistCustomProperty(DashProtocol, EffectiveURL, InResponseHeaders, IPlayerSessionServices::FPlaylistProperty()) == IPlayerSessionServices::ECustomPropertyResult::Reject)
+	{
+		return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("MPD has been rejected by application")), ERRCODE_DASH_MPD_BUILDER_REJECTED_BY_APPLICATION);
+	}
+	// If any one essential property is not supported we cannot commence playback.
+	for(int32 nEssProp=0; nEssProp<EssentialProperties.Num(); ++nEssProp)
+	{
+		if (!IsSupported[nEssProp])
 		{
 			return CreateErrorAndLog(PlayerSessionServices, FString::Printf(TEXT("MPD requires unsupported EssentialProperty \"%s\" for playback"), *EssentialProperties[nEssProp]->GetSchemeIdUri()), ERRCODE_DASH_MPD_BUILDER_UNSUPPORTED_ESSENTIAL_PROPERTY);
 		}
