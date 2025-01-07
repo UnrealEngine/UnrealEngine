@@ -106,6 +106,8 @@ private:
 	void MoveSelectedBookmarkToNewFolder();
 	void CreateBookmarkInSelectedFolder();
 
+	bool AskForWorldChangeConfirmation(UWorldBookmark* WorldBookmark) const;
+
 private:
 	FDelegateHandle OnAssetAddedHandle;
 	FDelegateHandle OnAssetRemovedHandle;
