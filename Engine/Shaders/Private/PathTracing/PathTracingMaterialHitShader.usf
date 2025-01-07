@@ -227,7 +227,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 		UnlitSurfaceCoverage,
 		UnlitSurfaceTransmittancePreCoverage,
 		UnlitSurfaceNormal);
-	const float3 Transparency = saturate(UnlitSurfaceCoverage + (1.0 - UnlitSurfaceCoverage) * UnlitSurfaceTransmittancePreCoverage);
+	const float3 Transparency = saturate(lerp(1.0, UnlitSurfaceTransmittancePreCoverage, UnlitSurfaceCoverage));
 #else
 	// SUBSTRATE_TODO: These should actually be initialized via the corresponding cvars. To do this properly would require binding FSubstrateSceneData in the path tracing shaders
 	// For now, simply match the default substrate settings
@@ -252,7 +252,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #else
 	// transparency is used for both coverage and transmittance
 	// SUBSTRATE_TODO: Thin case does not seem to be properly handled here, so the TotalTransmittancePreCoverage is recomputed later
-	float3 Transparency = saturate((1 - TotalCoverage) + TotalCoverage * TotalTransmittancePreCoverage);
+	const float3 Transparency = saturate(lerp(1.0, TotalTransmittancePreCoverage, TotalCoverage));
 #endif // REFRACTION_USE_INDEX_OF_REFRACTION
 #endif // SUBSTRATE_OPTIMIZED_UNLIT
 
@@ -1350,12 +1350,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 
 		float3 Transparency = 0.0;
 
-#if MATERIAL_IS_SUBSTRATE && !SUBSTRATE_OPTIMIZED_UNLIT
-		// We already figured out how much Transparency there is above
-		// So only do extra logic for refraction and thin refraction ases
-
-
-#if MATERIALBLENDING_TRANSLUCENT && (REFRACTION_USE_INDEX_OF_REFRACTION || MATERIAL_ISTHINSURFACE)
+#if MATERIAL_IS_SUBSTRATE 
 		FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
 		FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
 
@@ -1370,6 +1365,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 		float3 TotalTransmittancePreCoverage = 0;
 		const float3 V_World = MaterialParameters.CameraVector;
 		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, V_World, IntegrationSettings, TotalCoverage, TotalTransmittancePreCoverage);
+#if MATERIALBLENDING_TRANSLUCENT && (REFRACTION_USE_INDEX_OF_REFRACTION || MATERIAL_ISTHINSURFACE)
 
 		// SUBSTRATE_TODO: refraction handling
 		float PathRoughness = PackedPayload.GetPathRoughness();
@@ -1458,9 +1454,11 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 
 		// SUBSTRATE_TODO: Is this sanity check necessary?
 		Transparency = saturate(Transparency);
-#endif // MATERIALBLENDING_TRANSLUCENT && (REFRACTION_USE_INDEX_OF_REFRACTION || MATERIAL_ISTHINSURFACE)
-
-#endif // MATERIAL_IS_SUBSTRATE && !SUBSTRATE_OPTIMIZED_UNLIT
+#else // MATERIALBLENDING_TRANSLUCENT && (REFRACTION_USE_INDEX_OF_REFRACTION || MATERIAL_ISTHINSURFACE)
+		// All other blend modes, do simple transparency handling
+		Transparency = lerp(1.0, TotalTransmittancePreCoverage, TotalCoverage);
+#endif
+#endif // MATERIAL_IS_SUBSTRATE
 
 #else // SUBSTRATE_ENABLED
 

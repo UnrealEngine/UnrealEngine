@@ -307,6 +307,24 @@ float3 UnpackRGB998E6(uint bits)
 	return result * f;
 }
 
+uint PackRGB111110(float3 rgb)
+{
+	// NOTE: Could add a simple gamma2 here to improve precision of dark colors, but this does not seem necessary for now.
+	// unorm 11/11/10 encoding
+	uint r = uint(floor(saturate(rgb.r) * 2047.0 + 0.5));
+	uint g = uint(floor(saturate(rgb.g) * 2047.0 + 0.5));
+	uint b = uint(floor(saturate(rgb.b) * 1023.0 + 0.5));
+	return (r << 21) | (g << 10) | b;
+}
+
+float3 UnpackRGB111110(uint rgb)
+{
+	float r = float((rgb >> 21)       ) * (1.0 / 2047.0);
+	float g = float((rgb >> 10) & 2047) * (1.0 / 2047.0);
+	float b = float((rgb      ) & 1023) * (1.0 / 1023.0);
+	return float3(r, g, b);
+}
+
 
 //
 //	float4 <-> uint2 as f16.f16.f16.f16

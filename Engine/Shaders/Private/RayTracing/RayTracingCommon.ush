@@ -656,6 +656,26 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	{ 
 		return UnpackNormalFromUInt32(PackedGeometryNormal); 
 	}
+	
+	float3 GetShadowVisibility()
+	{
+		return UnpackRGB111110(TransmittancePreCoverage); // TODO: Does this interfere with the BRDF evaluation in the lighting miss shader?
+	}
+
+	void SetShadowVisibility(float3 ShadowVisibility)
+	{
+		TransmittancePreCoverage = PackRGB111110(ShadowVisibility);
+	}
+
+	uint GetLightIndex()
+	{
+		return SceneInstanceIndex;
+	}
+
+	void SetLightIndex(uint LightIndex)
+	{
+		SceneInstanceIndex = LightIndex;
+	}
 
 	bool IsValid()							{ return any(SubstrateData.PackedTopLayerData != 0); }
 	uint  GetShadingModelID()				{ return IsValid() ? SHADINGMODELID_SUBSTRATE : SHADINGMODELID_UNLIT; }
@@ -673,8 +693,8 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	void SetOpacity(float In)						{ Flags  = (Flags & 0x00FFFFFF) | (PackR8(In) << 24u); }
 	void SetTransmittancePreCoverage(float3 In)		{ TransmittancePreCoverage  = PackR11G11B10F(In); }
 
-	void SetRayDirection(float3 In)			{ PackedRayCone = SubstratePackNormal(In); }
-	float3 GetRayDirection()				{ return SubstrateUnpackNormal(PackedRayCone); }
+	void SetRayDirection(float3 In)			{ PackedRayCone = PackNormalToUInt32(In); }
+	float3 GetRayDirection()				{ return UnpackNormalFromUInt32(PackedRayCone); }
 
 	// Member function for (IsLumenPayload() == 1)
 	void SetSceneInstanceIndex(uint In)		{ SceneInstanceIndex = In; }
@@ -857,7 +877,7 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	{
 		PackedIndirectIrradiance[0]  = f32tof16(InIndirectIrradiance.x);
 		PackedIndirectIrradiance[0] |= f32tof16(InIndirectIrradiance.y) << 16;
-		PackedIndirectIrradiance[1]  = f32tof16(InIndirectIrradiance.z);
+		PackedIndirectIrradiance[1]  = f32tof16(InIndirectIrradiance.z) | (PackedIndirectIrradiance[1] & 0xFFFF0000u);
 	}
 
 	float3 GetIndirectIrradiance()
@@ -870,8 +890,8 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	}
 	
 	// Alias IndirectIrradiance for storing ray direction
-	void SetRayDirection(float3 In) { SetIndirectIrradiance(In); }
-	float3 GetRayDirection()		{ return GetIndirectIrradiance(); }
+	void SetRayDirection(float3 In) { PackedRayCone = PackNormalToUInt32(In); }
+	float3 GetRayDirection()		{ return UnpackNormalFromUInt32(PackedRayCone); }
 
 	float3 GetWorldNormal()
 	{
@@ -911,8 +931,29 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 		return Result;
 	}
 
+	float3 GetShadowVisibility()
+	{
+		return GetIndirectIrradiance();
+	}
+
+	void SetShadowVisibility(float3 ShadowVisibility)
+	{
+		SetIndirectIrradiance(ShadowVisibility);
+	}
+
+	uint GetLightIndex()
+	{
+		return PackedIndirectIrradiance[1] >> 16;
+	}
+
+	void SetLightIndex(uint LightIndex)
+	{
+		// NOTE: this assumes a maximum of 64k lights
+		PackedIndirectIrradiance[1] = (LightIndex << 16) | (PackedIndirectIrradiance[1] & 0xFFFFu);
+	}
+
 	float GetOpacity()       { return f16tof32(BaseColorAndOpacity[1] >> 16); }
-	void SetOpacity(float Opacity) { BaseColorAndOpacity[1] = f32tof16(Opacity) << 16 | (BaseColorAndOpacity[1] & 0xFF); }
+	void SetOpacity(float Opacity) { BaseColorAndOpacity[1] = f32tof16(Opacity) << 16 | (BaseColorAndOpacity[1] & 0xFFFF); }
 	float GetMetallic()      { return float(MetallicAndSpecularAndRoughness & 0xFF) / 255.0f; }
 	float GetSpecular()      { return float((MetallicAndSpecularAndRoughness >> 8) & 0xFF) / 255.0f; }
 	float GetRoughness()     { return f16tof32(MetallicAndSpecularAndRoughness >> 16); }
@@ -1196,26 +1237,24 @@ FMinimalPayload TraceVisibilityRay(
 
 struct FTranslucentMinimalPayload : FMinimalPayload
 {
-	float Opacity; // The opacity for the translucent material.
+	float3 ShadowVisibility; // What fraction of the ray's radiance is visible? (1.0 - fully visible, 0.0 - fully shadowed)
 };
 
-void TraceTranslucentVisibilityRayPacked(
-	inout FPackedMaterialClosestHitPayload PackedPayload,
+FTranslucentMinimalPayload TraceTranslucentVisibilityRay(
 	in RaytracingAccelerationStructure TLAS,
 	in uint RayFlags,
 	in uint InstanceInclusionMask,
 	in FRayDesc Ray)
 {
+	FPackedMaterialClosestHitPayload PackedPayload = (FPackedMaterialClosestHitPayload)0;
+	PackedPayload.SetShadowRay();
+	PackedPayload.SetMinimalPayloadMode();
+	PackedPayload.HitT = 0; // default value in case we don't run the miss shader
+	PackedPayload.SetShadowVisibility(1.0);
+
 	const uint RayContributionToHitGroupIndex = RAY_TRACING_SHADER_SLOT_SHADOW;
 	const uint MultiplierForGeometryContributionToShaderIndex = RAY_TRACING_NUM_SHADER_SLOTS;
 	const uint MissShaderIndex = 0;
-
-	// By enabling minimal payload mode all other payload information is ignored, meaning these functions need no payload inputs
-	PackedPayload.SetMinimalPayloadMode();
-	PackedPayload.HitT = 0;
-
-	// @todo: add mask to select translucent shadow only.
-	RayFlags |= RAY_TRACING_MASK_TRANSLUCENT;
 
 	// Trace the ray
 	TraceRay(
@@ -1227,25 +1266,16 @@ void TraceTranslucentVisibilityRayPacked(
 		MissShaderIndex,
 		Ray.GetNativeDesc(),
 		PackedPayload);
-}
-
-FTranslucentMinimalPayload TraceTranslucentVisibilityRay(
-	in RaytracingAccelerationStructure TLAS,
-	in uint RayFlags,
-	in uint InstanceInclusionMask,
-	in FRayDesc Ray)
-{
-	FPackedMaterialClosestHitPayload PackedPayload = (FPackedMaterialClosestHitPayload)0;
-
-	PackedPayload.SetFlags(RAY_TRACING_PAYLOAD_INPUT_FLAG_SHADOW_RAY);
-
-	TraceTranslucentVisibilityRayPacked(PackedPayload, TLAS, RayFlags, InstanceInclusionMask, Ray);
 
 	// Unpack the payload
 	FTranslucentMinimalPayload MinimalPayload = (FTranslucentMinimalPayload)0;
 
 	MinimalPayload.HitT = PackedPayload.HitT;
-	MinimalPayload.Opacity = PackedPayload.GetOpacity();
+	// only read the throughput if we got a miss (ignored all hits and ran the miss shader which reset HitT)
+	// If we registered a hit, it means that either we ran the closest hit shader which set a valid distance,
+	// or we never ran the miss shader and kept the HitT value from above (or one set by the AHS before the ray was terminated)
+	// in both cases we know the shadow visibility should be counted as zero.
+	MinimalPayload.ShadowVisibility = PackedPayload.IsMiss() ? PackedPayload.GetShadowVisibility() : 0.0;
 
 	return MinimalPayload;
 }

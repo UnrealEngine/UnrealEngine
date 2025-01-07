@@ -24,7 +24,7 @@
 #include "RayTracingCapsuleLight.ush"
 #include "/Engine/Shared/LightDefinitions.h"
 
-#define USE_TRANSLUCENT_SHADOW  (!COMPUTESHADER && PLATFORM_SUPPORTS_RAY_TRACING_HIGH_END_EFFECTS) // support translucent shadow path in high end ray tracing without inline ray tracing
+#define USE_TRANSLUCENT_SHADOW  !COMPUTESHADER // support translucent shadow path if any-hit shading is available
 
 #define ShadowMaskType_Opaque 0
 #define ShadowMaskType_Hair 1
@@ -49,7 +49,7 @@ uint TransmissionMeanFreePathType;
 uint RejectionSamplingTrials;
 uint bAcceptFirstHit;
 uint bTwoSidedGeometry;
-uint TranslucentShadow;
+uint bTranslucentShadow;
 uint MaxTranslucencyHitCount;
 
 #define TransmissionSampling_ConstantTrackingInfiniteDomain 0
@@ -440,13 +440,9 @@ FOcclusionResult ComputeOcclusion(
 		}
 
 		// Attenuation check
-		if (LightParameters.InvRadius > 0.0)
+		if (Ray.TMax * LightParameters.InvRadius > 1.0)
 		{
-			const float MaxAttenuationDistance = 1.0 / LightParameters.InvRadius;
-			if (Ray.TMax > MaxAttenuationDistance)
-			{
-				continue;
-			}
+			continue;
 		}
 
 		uint RayFlags = 0;
@@ -468,7 +464,6 @@ FOcclusionResult ComputeOcclusion(
 		uint RayFlagsForOpaque = bAcceptFirstHit != 0 ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
 
 		FMinimalPayload MinimalPayload;
-		const bool NeedToTraceTranslucentShadow = TranslucentShadow == 1 && MaxTranslucencyHitCount != 0;
 
 #if AVOID_SELF_INTERSECTION_TRACE
 		{
@@ -564,58 +559,20 @@ FOcclusionResult ComputeOcclusion(
 #if USE_TRANSLUCENT_SHADOW
 			bool bHasClosestEffectiveTranslucentHit = false;
 
-			if (NeedToTraceTranslucentShadow)
+			if (bTranslucentShadow)
 			{
 				// When there is no intersection, test for translucent material hit if translucent shadow
 				// is supported. If there is a hit, record the accumulated opacity.
-				FTranslucentMinimalPayload TranslucentMinimalPayload = (FTranslucentMinimalPayload)0;
-				float Visibility = 1.0f;
-				float HitT = 0;
-				int TranslucentRayTriangleHitCount = 0;
-				FRayDesc TranslucentRay = Ray;
-				
-				while (MaxTranslucencyHitCount != 0 &&
-					TranslucentRay.TMin < TranslucentRay.TMax &&
-					TranslucentRayTriangleHitCount != MaxTranslucencyHitCount &&
-					Visibility > 0.0f)
-				{
-					TranslucentMinimalPayload = TraceTranslucentVisibilityRay(
-						TLAS,
-						RayFlags, // Accept first hit will cause artifact.
-						RaytracingMask,
-						TranslucentRay);
-
-					if (!TranslucentMinimalPayload.IsHit())
-					{
-						break;
-					}
-
-					TranslucentRay.TMin = asfloat(asuint(TranslucentMinimalPayload.HitT) + 1);
-					TranslucentRayTriangleHitCount++;
-
-					// Record first hit with opacity > 0
-					if (!bHasClosestEffectiveTranslucentHit && 
-						TranslucentMinimalPayload.Opacity > 0)
-					{
-						HitT = TranslucentMinimalPayload.HitT;
-						bHasClosestEffectiveTranslucentHit = true;
-					}
-
-					Visibility *= 1 - TranslucentMinimalPayload.Opacity;
-				}
-
-				if (bHasClosestEffectiveTranslucentHit)
-				{
-					Out.ClosestRayDistance =
-						(Out.ClosestRayDistance == DENOISER_INVALID_HIT_DISTANCE) ||
-						(HitT < Out.ClosestRayDistance) ? HitT : Out.ClosestRayDistance;
-					Out.SumRayDistance += HitT;
-					Out.HitCount += 1.0f;
-					Out.Visibility += Visibility;
-				}
+				FTranslucentMinimalPayload TranslucentMinimalPayload = TraceTranslucentVisibilityRay(
+					TLAS,
+					RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+					RAY_TRACING_MASK_TRANSLUCENT_SHADOW,
+					Ray);
+				Out.ClosestRayDistance = (Out.ClosestRayDistance == DENOISER_INVALID_HIT_DISTANCE) ? DENOISER_MISS_HIT_DISTANCE : Out.ClosestRayDistance;
+				Out.TransmissionDistance += 1.0;
+				Out.Visibility += Luminance(TranslucentMinimalPayload.ShadowVisibility);
 			}
-			
-			if (!bHasClosestEffectiveTranslucentHit)
+			else
 #endif
 			{
 				Out.ClosestRayDistance = (Out.ClosestRayDistance == DENOISER_INVALID_HIT_DISTANCE) ? DENOISER_MISS_HIT_DISTANCE : Out.ClosestRayDistance;

@@ -323,8 +323,14 @@ float3 ComputeDirectLighting(
 	float3 DirectLighting = (float3)0;
 
 	// Repurpose some fields in the material payload to pass parameters into lighting miss shader.
+	// Backup the values that will be aliased with other entries
 	float3 OldRadiance = Payload.GetRadiance();
-	float3 OldIndirectIrradiance = Payload.GetIndirectIrradiance(); // Aliased with ViewDirection
+#if SUBSTRATE_ENABLED
+	uint OldTransmittancePreCoverage = Payload.TransmittancePreCoverage;
+#else
+	uint2 OldIndirectIrradiance = uint2(Payload.PackedIndirectIrradiance[0], Payload.PackedIndirectIrradiance[1]);
+#endif
+	uint OldRayCone = Payload.PackedRayCone;
 	Payload.SetRadiance(float3(0, 0, 0));
 	Payload.SetRayDirection(ViewDirection);
 
@@ -407,21 +413,22 @@ float3 ComputeDirectLighting(
 
 		uint RayFlags = RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH	// Terminate immediatly after detecting a hit
 						| RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;			// Skip Closest Hit shader, only run Any Hit shader
-		const uint InstanceInclusionMask = (ApplyShadow) ? RAY_TRACING_MASK_SHADOW : 0;
+		const uint InstanceInclusionMask = (ApplyShadow) ? RAY_TRACING_MASK_SHADOW | RAY_TRACING_MASK_TRANSLUCENT_SHADOW : 0;
 
-		// Do not include any translucent when tracing for shadow, since we do not handle coverage & transmittance yet.
-		Payload.SetIgnoreTranslucentMaterials();
+		Payload.SetShadowRay();
+		Payload.SetMinimalPayloadMode();
+		Payload.SetShadowVisibility(1.0);
+		Payload.HitT = 0.0;
 
 #if !ENABLE_TWO_SIDED_GEOMETRY
 		RayFlags |= RAY_FLAG_CULL_FRONT_FACING_TRIANGLES;
 #endif // !ENABLE_TWO_SIDED_GEOMETRY
 
-		// Light index is packed into HitT as this component is only accessed by closest hit or miss shaders.
-		// Since closest hit execution is disabled using a ray flag, it is safe to pack custom data here.
-		Payload.HitT = asfloat(LightIndex);
+		// Light index is packed into IndirectIrradiance as well, so is covered by the save/restore of IrradianceColor above
+		Payload.SetLightIndex(LightIndex);
 
-		bool bMissFarField = true;
 #if ENABLE_FAR_FIELD_TRACING
+		bool bMissFarField = true;
 		{
 			// Rebase origin for far-field rays
 			FRayDesc FarFieldShadowRay = ShadowRay;
@@ -432,10 +439,10 @@ float3 ComputeDirectLighting(
 
 			bMissFarField = DefaultPayload.IsMiss();
 		}
-#endif // ENABLE_FAR_FIELD_TRACING
 
 		// use the bound miss shader lighting evaluation if lighting, else nothing
 		if (bMissFarField)
+#endif // ENABLE_FAR_FIELD_TRACING
 		{
 			uint MissShaderIndex = Lit ? LightMissShaderIndex : RAY_TRACING_MISS_SHADER_SLOT_DEFAULT;
 			TraceShadowRayMissShaderLighting(ShadowRay, RayFlags, InstanceInclusionMask, TLAS, MissShaderIndex, Payload);
@@ -444,8 +451,14 @@ float3 ComputeDirectLighting(
 
 	DirectLighting = Payload.GetRadiance();
 	Payload.SetRadiance(OldRadiance);
-	Payload.SetIndirectIrradiance(OldIndirectIrradiance); // Set back indirect irradiance (previously aliased with view direction
-
+	// Restore aliased fields
+#if SUBSTRATE_ENABLED
+	Payload.TransmittancePreCoverage = OldTransmittancePreCoverage;
+#else
+	Payload.PackedIndirectIrradiance[0] = OldIndirectIrradiance.x;  // Set back indirect irradiance (aliased with ShadowVisibility and LightIndex)
+	Payload.PackedIndirectIrradiance[1] = OldIndirectIrradiance.y;
+#endif
+	Payload.PackedRayCone = OldRayCone;
 	return DirectLighting;
 }
 

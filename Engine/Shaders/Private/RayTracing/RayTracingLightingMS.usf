@@ -58,14 +58,16 @@ RAY_TRACING_ENTRY_MISS(RayTracingLightingMS, FPackedMaterialClosestHitPayload, P
 
 	ResolvedView = ResolveView();
 
+	uint LightIndex = PackedPayload.GetLightIndex();
+	float3 CameraVector = PackedPayload.GetRayDirection();// IndirectIrradiance field is used to pass through the camera vector
 	FMaterialClosestHitPayload Payload = UnpackRayTracingPayload(PackedPayload, DummyRay);
-
-	// Light index is packed into HitT as this component is only accessed by closest hit or miss shaders.
-	// Since closest hit execution is disabled using a ray flag, it is safe to pack custom data here.
-	uint LightIndex = asuint(Payload.HitT);
-	float3 CameraVector = Payload.GetRayDirection();// IndirectIrradiance field is used to pass through the camera vector
 	float3 V = -CameraVector;
-	Payload.IndirectIrradiance = (float3)0;
+	// reset the data that is aliased with shadow visibility
+#if SUBSTRATE_ENABLED
+	Payload.TransmittancePreCoverage = 1; 
+#else
+	Payload.IndirectIrradiance = 0; 
+#endif
 
 	uint LightType = 0;
 	FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, PackedPayload.IsIndirectLightingRay(), LightType);
@@ -132,6 +134,9 @@ RAY_TRACING_ENTRY_MISS(RayTracingLightingMS, FPackedMaterialClosestHitPayload, P
 	float3 LightFunctionMult = GetRayTracingLightFunction(TranslatedWorldPosition);
 	LightProfileMultiplier *= dot(LightFunctionMult, .3333f); // convert to greyscale (for compatibility with the appearance in the primary view)
 #endif
+
+	// Apply shadow transparency factor
+	LightContribution *= PackedPayload.GetShadowVisibility();
 
 	float3 AccumulatedRadiance = Payload.Radiance + LightContribution * LightProfileMultiplier;
 

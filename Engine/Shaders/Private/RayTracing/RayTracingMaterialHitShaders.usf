@@ -30,6 +30,7 @@
 #include "RayTracingCommon.ush"
 #include "RayTracingHitGroupCommon.ush"
 #include "RayTracingShaderUtils.ush"
+#include "/Engine/Private/PathTracing/Material/PathTracingFresnel.ush"
 
 #include "/Engine/Generated/Material.ush"   
 #include "/Engine/Generated/VertexFactory.ush"
@@ -141,6 +142,35 @@ void GetSkyLighting(
 
 #endif
 }
+
+#if !SUBSTRATE_ENABLED
+// TODO: Consolidate this definition with similar one in PathTracing Material
+float GetRefractionIor(FPixelMaterialInputs PixelMaterialInputs)
+{
+#if MATERIALBLENDING_TRANSLUCENT && REFRACTION_USE_INDEX_OF_REFRACTION
+	// Is the material using refraction at all?
+#if REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT
+	// Did the user plug something into the Refraction port?
+	// Return the user's IOR value, or 0 (ensure we don't get anything negative)
+	return max(GetMaterialRefractionIOR(GetMaterialRefraction(PixelMaterialInputs)), 0.0);
+#else
+	// User did not override the default, compute it via the amount of specular
+	float3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
+	float  Metallic = GetMaterialMetallic(PixelMaterialInputs);
+	float  Specular = GetMaterialSpecular(PixelMaterialInputs);
+	float3 F0 = ComputeF0(Specular, BaseColor, Metallic);
+	return DielectricF0RGBToIor(F0);
+#endif
+
+#else
+	// Material either not translucent, or does use have IOR refraction enabled
+	return 0.0;
+#endif
+}
+#endif // !SUBSTRATE_ENABLED
+
+
+
 
 /** Calculates indirect lighting contribution on this object from precomputed data. */
 void GetPrecomputedIndirectLightingAndSkyLight(
@@ -296,7 +326,11 @@ void GetMaterialPayload(
 			TransmittancePreCoverage);
 
 	}
+	#elif MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK
+	// If we have dithered masking, convert to regular transparency here
+	TotalCoverage *= saturate(GetMaterialMaskInputRaw(PixelMaterialInputs));
 	#endif
+
 
 	Payload.SubstrateData = InitialiseRWSubstrateMaterialContainer();
 	PackSubstrateOut(
@@ -333,7 +367,7 @@ void GetMaterialPayload(
 	Payload.Opacity = TotalCoverage;
 	Payload.TransmittancePreCoverage = TransmittancePreCoverage;
 
-	#if MATERIALBLENDING_MASKED
+	#if MATERIALBLENDING_MASKED && !MATERIAL_DITHER_OPACITY_MASK
 	// regular masked mode - binary decision
 	if (GetMaterialMask(PixelMaterialInputs) < 0)
 	{
@@ -351,16 +385,7 @@ void GetMaterialPayload(
 	half  Metallic = GetMaterialMetallic(PixelMaterialInputs);
 	half  Specular = GetMaterialSpecular(PixelMaterialInputs);
 	half Roughness = GetMaterialRoughness(PixelMaterialInputs);
-#if MATERIALBLENDING_TRANSLUCENT && REFRACTION_USE_INDEX_OF_REFRACTION
-	#if REFRACTION_ROOT_NODE_OVERRIDES_DEFAULT
-	half IOR = GetMaterialRefractionIOR(GetMaterialRefraction(PixelMaterialInputs));
-	#else
-	half3 F0 = ComputeF0(Specular, BaseColor, Metallic);
-	half IOR = DielectricF0RGBToIor(F0);
-	#endif
-#else
-	half IOR = 0;
-#endif
+	half IOR = GetRefractionIor(PixelMaterialInputs);
 
 	/**
 	 * Set material attributes for full materials
@@ -372,19 +397,16 @@ void GetMaterialPayload(
 	Payload.Specular = Specular;
 	Payload.Roughness = Roughness;
 	Payload.Metallic = Metallic;
-#if MATERIALBLENDING_MODULATE
+#if MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK
+	// dithered opacity doesn't make sense for pure raytracing, so replace it with the equivalent translucent behavior
+	Payload.Opacity = saturate(GetMaterialMaskInputRaw(PixelMaterialInputs));
+
+#elif MATERIALBLENDING_MODULATE
 	Payload.Opacity = 0.0;
 #else
+	// All other blending modes
 	Payload.Opacity = GetMaterialOpacity(PixelMaterialInputs);
 #endif
-
-#if MATERIALBLENDING_MASKED
-	// regular masked mode - binary decision
-	if (GetMaterialMask(PixelMaterialInputs) < 0)
-	{
-		Payload.Opacity = 0;
-	}
-#endif // MATERIALBLENDING_MASKED
 
 	Payload.Ior = IOR;
 	Payload.CustomData = float4(GetMaterialCustomData0(MaterialParameters), GetMaterialCustomData1(MaterialParameters), 0, 0);
@@ -606,6 +628,9 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		uint MaterialBlendingMode = RAY_TRACING_BLEND_MODE_ADDITIVE;
 	#elif MATERIALBLENDING_MODULATE
 		uint MaterialBlendingMode = RAY_TRACING_BLEND_MODE_MODULATE;
+	#elif MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK
+		// dithered opacity doesn't make sense for pure raytracing, so replace it with the equivalent translucent behavior
+		uint MaterialBlendingMode = RAY_TRACING_BLEND_MODE_TRANSLUCENT;
 	#else
 		uint MaterialBlendingMode = RAY_TRACING_BLEND_MODE_OPAQUE;
 	#endif
@@ -699,7 +724,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	// All other blending modes _might_ need material evaluation - so we need
 	// to generate some code
 
-#if MATERIALBLENDING_MASKED
+#if MATERIALBLENDING_MASKED && !MATERIAL_DITHER_OPACITY_MASK
 	// NOTE: Masked mode execute always - regardless of ray flags
 	// This ensures that both material rays and shadow rays "see" the same thing
 #else
@@ -707,14 +732,23 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	if (PackedPayload.IsIgnoreTranslucentMaterials())
 	{
 		// special mode used by regular RT shadows - translucent materials are skipped, everything else is treated as opaque
-#if MATERIALBLENDING_TRANSLUCENT
 		IgnoreHit();
-#endif
+		return;
+	}
+	else if (!PackedPayload.IsShadowRay())
+	{
+		// non-opaque blending mode, but we aren't a shadow ray -- continue to CHS
 		return;
 	}
 	else
 	{
-		// non-opaque blending mode, treat as opaque for now
+		// this is a shadow ray and we aren't ignoring translucent materials, so go ahead and run the material logic
+	}
+
+	if (PackedPayload.HitT == RayTCurrent())
+	{
+		// we have processed this intersection already, ignore it
+		IgnoreHit();
 		return;
 	}
 #endif  // !MATERIALBLENDING_MASKED
@@ -759,16 +793,145 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	}
 
 	// Now extract the relevant info from PixelMaterialInputs according to the blending mode
-
-#if MATERIALBLENDING_MASKED
+#if MATERIALBLENDING_MASKED && !MATERIAL_DITHER_OPACITY_MASK
 	// Regardless of payload flags -- we always apply this 
 	if (GetMaterialMask(PixelMaterialInputs) < 0)
 	{
 		IgnoreHit();
 	}
-#endif // !MATERIALBLENDING_MASKED
+#else // MATERIALBLENDING_MASKED && !MATERIAL_DITHER_OPACITY_MASK
 
-#endif // !MATERIALBLENDING_SOLID && !MATERIALBLENDING_ALPHAHOLDOUT && !MATERIALBLENDING_ADDITIVE
+#if MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK
+	const float Transparency = 1 - saturate(GetMaterialMaskInputRaw(PixelMaterialInputs));
+#elif SUBSTRATE_ENABLED
+		#if MATERIAL_IS_SUBSTRATE
+		float3 EmissiveLuminance = 0.0f;
+		float TotalCoverage = 1.f;
+		float3 TransmittancePreCoverage = 0.0f;
+		bool bSubstrateSubsurfaceEnable = false;
+		const float3 WorldBentNormal0 = GetWorldBentNormalZero(MaterialParameters);
+		const float3 CamVector = MaterialParameters.CameraVector;
+
+		// Initialise a Substrate header with normal in registers
+		FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
+		FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
+
+		#if SUBSTRATE_OPTIMIZED_UNLIT
+		// Unlit BSDF goes through the SubstrateTree to support weighting operations. Technically, layering and mixing could also be supported.
+		float3 UnlitSurfaceLuminancePostCoverage = 0.0f;
+		float UnlitSurfaceCoverage = 0.0f;
+		float3 UnlitSurfaceTransmittancePreCoverage = 0.0f;
+		float3 UnlitSurfaceNormal = 0.0f;
+		SubstratePixelHeader.SubstrateUpdateTreeUnlit(
+			uint2(MaterialParameters.SvPosition.xy),
+			CamVector,
+			SubstrateData,
+			UnlitSurfaceLuminancePostCoverage,
+			UnlitSurfaceCoverage,
+			UnlitSurfaceTransmittancePreCoverage,
+			UnlitSurfaceNormal);
+		EmissiveLuminance = UnlitSurfaceLuminancePostCoverage;
+
+		TotalCoverage = UnlitSurfaceCoverage;
+		TransmittancePreCoverage = UnlitSurfaceTransmittancePreCoverage;
+		const float3 Transparency = lerp(1, TransmittancePreCoverage, TotalCoverage);
+
+		#else // SUBSTRATE_OPTIMIZED_UNLIT
+		SubstratePixelHeader.IrradianceAO.MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
+		SubstratePixelHeader.SetCastContactShadow(GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW);
+		SubstratePixelHeader.SetDynamicIndirectShadowCasterRepresentation(GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAPSULE_REPRESENTATION);
+
+		FSubstrateSubsurfaceData SSSData = (FSubstrateSubsurfaceData)0;
+		FSubstrateTopLayerData TopLayerData = (FSubstrateTopLayerData)0;
+		FSubstrateOpaqueRoughRefractionData OpaqueRoughRefractionData = (FSubstrateOpaqueRoughRefractionData)0;
+		FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings();
+
+		// Generate the Substrate material data to write out
+		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(0, 0, 0);
+
+		// Compute TotalCoverage for translucent material
+		if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
+		{
+			SubstratePixelHeader.SubstrateUpdateTree(
+				SubstrateData,
+				CamVector,
+				Settings,
+				TotalCoverage,
+				TransmittancePreCoverage);
+
+		}
+		const float3 Transparency = lerp(1, TransmittancePreCoverage, TotalCoverage);
+
+		#endif // SUBSTRATE_OPTIMIZED_UNLIT
+		#else // MATERIAL_IS_SUBSTRATE
+		// SUBSTRATE_TODO: What materials are in this case?
+		const float Transparency = 0;
+		#endif // MATERIAL_IS_SUBSTRATE
+#else // !SUBSTRATE_ENABLED 
+
+#if MATERIALBLENDING_MODULATE
+	const float3 Transparency = GetMaterialEmissive(PixelMaterialInputs);
+#elif MATERIALBLENDING_ALPHACOMPOSITE
+	const float Opacity = GetMaterialOpacity(PixelMaterialInputs);
+	const float Transparency = 1 - Opacity;
+#elif MATERIALBLENDING_TRANSLUCENT
+	const float Opacity = GetMaterialOpacity(PixelMaterialInputs);
+#if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+	float3 Transparency = 1 - Opacity;
+	if (Opacity < 1.0)
+	{
+		float3 Transmission = GetThinTranslucentMaterialOutput0(MaterialParameters);
+		float3 V = WorldRayDirection();
+		float3 N = normalize(MaterialParameters.WorldNormal);
+		float VoN = abs(dot(V, N));
+		// compute transmission through the slab (fresnel + absorption)
+		float3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
+		float Metallic = GetMaterialMetallic(PixelMaterialInputs);
+		float Specular = GetMaterialSpecular(PixelMaterialInputs);
+		float F0 = F0RGBToF0(ComputeF0(Specular, BaseColor, Metallic));
+		float Ior = GetRefractionIor(PixelMaterialInputs);
+		Transparency *= ComputeThinSlabWeights(Transmission, VoN, Ior, F0).Transmitted;
+	}
+	// Fade out the Transparency as a function of the SurfaceCoverage.
+	const float SurfaceCoverage = GetThinTranslucentMaterialOutput1(MaterialParameters);
+	Transparency = lerp(1.0.xxx, Transparency, SurfaceCoverage);
+#else // !MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+	float Transparency = 1 - Opacity;
+	uint ShadingModelID = GetMaterialShadingModel(PixelMaterialInputs);
+#if MATERIAL_SHADINGMODEL_DEFAULT_LIT && REFRACTION_USE_INDEX_OF_REFRACTION
+	if (ShadingModelID == SHADINGMODELID_DEFAULT_LIT)
+	{
+		float Ior = GetRefractionIor(PixelMaterialInputs);
+		if (Transparency > 0 && Ior > 0.0)
+		{
+			// Material is doing refraction, apply a fake caustic term to represent this
+			float3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
+			float  Metallic = GetMaterialMetallic(PixelMaterialInputs);
+			float  Specular = GetMaterialSpecular(PixelMaterialInputs);
+			float  F0 = F0RGBToF0(ComputeF0(Specular, BaseColor, Metallic));
+			float3 N = normalize(MaterialParameters.WorldNormal);
+			float NoV = abs(dot(WorldRayDirection(), N));
+			float Fr = FresnelReflectance(NoV, Ior, F0);
+			Transparency *= Pow2(1 - Fr);
+		}
+	}
+#endif  // MATERIAL_SHADINGMODEL_DEFAULT_LIT
+#endif // !MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
+#endif // MATERIALBLENDING_TRANSLUCENT
+#endif // SUBSTRATE_ENABLED
+
+	float3 ShadowVis = PackedPayload.GetShadowVisibility();
+	ShadowVis *= Transparency;
+	PackedPayload.SetShadowVisibility(ShadowVis);
+	PackedPayload.HitT = RayTCurrent();
+	// Keep going if we haven't reached full opacity
+	if (any(ShadowVis > 0.0))
+	{
+		IgnoreHit();
+	}
+#endif // !MATERIALBLENDING_MASKED || MATERIAL_DITHER_OPACITY_MASK
+
+#endif // MATERIALBLENDING_SOLID
 
 #endif // USE_MATERIAL_ANY_HIT_SHADER
 }
