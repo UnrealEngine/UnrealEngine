@@ -35,6 +35,7 @@ namespace uba
 		table.GetValueAsBool(sendCompressed, TC("SendCompressed"));
 		table.GetValueAsBool(allowProxy, TC("AllowProxy"));
 		table.GetValueAsBool(sendOneBigFileAtTheTime, TC("SendOneBigAtTheTime"));
+		table.GetValueAsBool(checkExistsOnServer, TC("CheckExistsOnServer"));
 	}
 
 	StorageClient::StorageClient(const StorageClientCreateInfo& info)
@@ -43,6 +44,7 @@ namespace uba
 	,	m_sendCompressed(info.sendCompressed)
 	,	m_allowProxy(info.allowProxy)
 	,	m_sendOneBigFileAtTheTime(info.sendOneBigFileAtTheTime)
+	,	m_checkExistsOnServer(info.checkExistsOnServer)
 	,	m_zone(info.zone)
 	,	m_getProxyBackendCallback(info.getProxyBackendCallback)
 	,	m_getProxyBackendUserData(info.getProxyBackendUserData)
@@ -866,13 +868,20 @@ namespace uba
 			UBA_ASSERT(false);
 		}
 
-		StackBinaryWriter<128> writer;
-		NetworkMessage msg(client, ServiceId, StorageMessageType_ExistsOnServer, writer);
-		writer.WriteCasKey(casKey);
-		StackBinaryReader<128> reader;
-		if (!msg.Send(reader))
-			return false;
-		if (!reader.ReadBool())
+		bool existsOnServer = false;
+
+		if (m_checkExistsOnServer)
+		{
+			StackBinaryWriter<128> writer;
+			NetworkMessage msg(client, ServiceId, StorageMessageType_ExistsOnServer, writer);
+			writer.WriteCasKey(casKey);
+			StackBinaryReader<128> reader;
+			if (!msg.Send(reader))
+				return false;
+			existsOnServer = reader.ReadBool();
+		}
+
+		if (!existsOnServer)
 		{
 			if (storeCompressed)
 			{

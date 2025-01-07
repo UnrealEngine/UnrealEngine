@@ -184,6 +184,16 @@ namespace uba
 		u64 sendLeft = fileSize;
 		u64 sendPos = 0;
 
+		auto sendEndMessage = [&]()
+			{
+				if (!sendEnd)
+					return true;
+				StackBinaryWriter<128> writer;
+				NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreEnd, writer);
+				writer.WriteCasKey(casKey);
+				return msg.Send();
+			};
+
 		while (sendLeft)
 		{
 			StackBinaryWriter<SendMaxSize> writer;
@@ -228,7 +238,7 @@ namespace uba
 				if (storeId == u16(~0)) // File already exists on server
 				{
 					logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
-					return true;
+					return sendEndMessage();
 				}
 
 				isFirst = false;
@@ -242,16 +252,7 @@ namespace uba
 			}
 		}
 
-		if (sendEnd)
-		{
-			StackBinaryWriter<128> writer;
-			NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreEnd, writer);
-			writer.WriteCasKey(casKey);
-			if (!msg.Send())
-				return false;
-		}
-
-		return true;
+		return sendEndMessage();
 	}
 
 	bool FileSender::SendFileCompressed(const CasKey& casKey, const tchar* fileName, const u8* sourceMem, u64 sourceSize, const tchar* hint)
@@ -329,6 +330,16 @@ namespace uba
 		u64 sendLeft = fileSize;
 		u64 sendPos = 0;
 
+		auto sendEndMessage = [&]()
+			{
+				if (!sendEnd)
+					return true;
+				StackBinaryWriter<128> writer;
+				NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreEnd, writer);
+				writer.WriteCasKey(casKey);
+				return msg.Send();
+			};
+
 		bool hasSendOneAtTheTimeLock = false;
 		auto lockGuard = MakeGuard([&]() { if (hasSendOneAtTheTimeLock) m_sendOneAtTheTimeLock.LeaveWrite(); });
 
@@ -382,7 +393,7 @@ namespace uba
 				if (storeId == u16(~0)) // File already exists on server
 				{
 					m_logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
-					return true;
+					return sendEndMessage();
 				}
 
 				isFirst = false;
@@ -396,20 +407,12 @@ namespace uba
 			}
 		}
 
-		if (sendEnd)
-		{
-			StackBinaryWriter<128> writer;
-			NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreEnd, writer);
-			writer.WriteCasKey(casKey);
-			if (!msg.Send())
-				return false;
-		}
 
 		m_stats.sendCasBytesRaw += sourceSize;
 		m_stats.sendCasBytesComp += fileSize;
 		m_bytesSent = fileSize;
 
-		return true;
+		return sendEndMessage();
 	}
 
 	bool FileFetcher::RetrieveFile(Logger& logger, NetworkClient& client, const CasKey& casKey, const tchar* destination, bool destinationIsCompressed, MemoryBlock* destinationMem)

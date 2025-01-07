@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaStorageProxy.h"
+#include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkMessage.h"
@@ -34,15 +35,25 @@ namespace uba
 		bool error = false;
 	};
 
-
-	StorageProxy::StorageProxy(NetworkServer& server, NetworkClient& client, const Guid& storageServerUid, const tchar* name, StorageImpl* localStorage)
-	:	m_server(server)
-	,	m_client(client)
-	,	m_localStorage(localStorage)
-	,	m_logger(client.GetLogWriter(), TC("StorageProxy"))
-	,	m_storageServerUid(storageServerUid)
-	,	m_name(name)
+	void StorageProxyCreateInfo::Apply(Config& config, const tchar* tableName)
 	{
+		const ConfigTable* tablePtr = config.GetTable(tableName);
+		if (!tablePtr)
+			return;
+		const ConfigTable& table = *tablePtr;
+		table.GetValueAsBool(useLocalStorage, TC("UseLocalStorage"));
+	}
+
+	StorageProxy::StorageProxy(const StorageProxyCreateInfo& info)
+	:	m_server(info.server)
+	,	m_client(info.client)
+	,	m_localStorage(info.localStorage)
+	,	m_logger(info.client.GetLogWriter(), TC("StorageProxy"))
+	,	m_storageServerUid(info.storageServerUid)
+	,	m_name(info.name)
+	{
+		m_useLocalStorage = info.useLocalStorage;
+
 		m_server.RegisterOnClientDisconnected(0, [this](const Guid& clientUid, u32 clientId)
 			{
 				SCOPED_WRITE_LOCK(m_activeFetchesLock, lock);
@@ -159,9 +170,8 @@ namespace uba
 					if (file.memory)
 						break;
 
-					bool useLocalStorage = false; // Seems like it might be deadlocks in this code.. need to revisit
 					bool storeCompressed = true;
-					if (useLocalStorage && m_localStorage && IsCompressed(casKey) && m_inProcessClientId && connectionInfo.GetId() != m_inProcessClientId)
+					if (m_useLocalStorage && m_localStorage && IsCompressed(casKey) && m_inProcessClientId && connectionInfo.GetId() != m_inProcessClientId)
 					{
 						// We need to leave this lock here since the in-process storage client might be asking for this file too and then we can end up in a deadlock
 						fileLock.Leave();

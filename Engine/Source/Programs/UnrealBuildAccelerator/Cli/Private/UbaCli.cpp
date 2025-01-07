@@ -15,7 +15,6 @@
 #include "UbaSessionClient.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageClient.h"
-#include "UbaStorageProxy.h"
 #include "UbaStorageServer.h"
 #include "UbaStorageUtils.h"
 #include "UbaVersion.h"
@@ -1031,7 +1030,7 @@ namespace uba
 			cacheRootDir.Append("CacheServer");
 			NetworkServer cacheNetworkServer(ctorSuccess);
 			StorageServerCreateInfo storageInfo2(cacheNetworkServer, cacheRootDir.data, logWriter);
-			storageInfo2.writeRecievedCasFilesToDisk = true;
+			storageInfo2.writeReceivedCasFilesToDisk = true;
 			StorageServer cacheStorageServer(storageInfo2);
 			CacheServer cacheServer(logWriter, cacheRootDir.data, cacheNetworkServer, cacheStorageServer);
 			auto csg = MakeGuard([&]() { cacheServer.Save(); });

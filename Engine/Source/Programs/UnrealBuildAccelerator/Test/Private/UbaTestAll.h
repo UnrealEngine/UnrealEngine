@@ -56,10 +56,11 @@ namespace uba
 		UBA_TEST(TestRootPaths) \
 		UBA_TEST(TestRegisterChanges) \
 		UBA_TEST(TestRegisterChangesRemote) \
+		UBA_TEST(TestDetouredClang) \
+		UBA_TEST(TestRemoteDetouredClang) \
 		UBA_TEST_EXTRA \
 
 #define UBA_POSIX_TESTS \
-		UBA_TEST(TestDetouredClang) \
 
 
 #define UBA_NONMAC_TESTS \
@@ -83,7 +84,6 @@ namespace uba
 		UBA_NONMAC_TESTS \
 		UBA_POSIX_TESTS \
 		UBA_TEST(TestDetouredTouch) \
-		UBA_TEST(TestRemoteDetouredClang) \
 
 
 #define UBA_MAC_TESTS \

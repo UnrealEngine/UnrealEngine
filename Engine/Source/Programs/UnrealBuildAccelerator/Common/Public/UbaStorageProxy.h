@@ -8,6 +8,7 @@
 
 namespace uba
 {
+	class Config;
     class NetworkClient;
 	class NetworkServer;
 	class StorageImpl;
@@ -17,10 +18,22 @@ namespace uba
 	struct MessageInfo;
 	struct WorkContext;
 
+	struct StorageProxyCreateInfo
+	{
+		NetworkServer& server;
+		NetworkClient& client;
+		Guid storageServerUid;
+		const tchar* name = TC("");
+		StorageImpl* localStorage = nullptr;
+		bool useLocalStorage = false; // Use local storage to populate proxy
+
+		void Apply(Config& config, const tchar* tableName = TC("StorageProxy"));
+	};
+
 	class StorageProxy
 	{
 	public:
-		StorageProxy(NetworkServer& server, NetworkClient& client, const Guid& storageServerUid, const tchar* name, StorageImpl* localStorage = nullptr);
+		StorageProxy(const StorageProxyCreateInfo& info);
 		~StorageProxy();
 		void PrintSummary();
 
@@ -85,5 +98,7 @@ namespace uba
 
 		Vector<u16> m_availableIds;
 		u16 m_availableIdsHigh = 1;
+
+		bool m_useLocalStorage;
 	};
 }

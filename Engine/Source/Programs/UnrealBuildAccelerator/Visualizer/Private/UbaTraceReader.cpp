@@ -1169,6 +1169,13 @@ namespace uba
 			process.bitmapDirty = true;
 		}
 
+		for (auto& pair : m_activeWorkRecords)
+		{
+			const WorkRecordLocation& active = pair.second;
+			TraceView::WorkRecord& record = out.workTracks[active.track].records[active.index];
+			record.stop = stopTime;
+		}
+
 		m_activeProcesses.clear();
 		out.finished = true;
 	}

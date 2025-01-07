@@ -15,7 +15,7 @@ namespace uba
 		if (!tablePtr)
 			return;
 		const ConfigTable& table = *tablePtr;
-		table.GetValueAsBool(writeRecievedCasFilesToDisk, TC("WriteRecievedCasFilesToDisk"));
+		table.GetValueAsBool(writeReceivedCasFilesToDisk, TC("WriteReceivedCasFilesToDisk"));
 		table.GetValueAsBool(allowHintAsFallback, TC("AllowHintAsFallback"));
 	}
 
@@ -25,7 +25,7 @@ namespace uba
 	{
 		m_zone = info.zone;
 		m_allowHintAsFallback = info.allowHintAsFallback;
-		m_writeRecievedCasFilesToDisk = info.writeRecievedCasFilesToDisk;
+		m_writeReceivedCasFilesToDisk = info.writeReceivedCasFilesToDisk;
 
 		if (!CreateGuid(m_uid))
 			UBA_ASSERT(false);
@@ -274,6 +274,39 @@ namespace uba
 			}
 			return m_logger.Error(TC("Client %u waited more than 12 minutes for file %s (%s) to be written but there are no active writes. This should not be possible!"), connectionInfo.GetId(), CasKeyString(key).str, hint);
 		}
+	}
+
+	bool StorageServer::VerifyExists(bool& outExists, CasEntry& casEntry, ScopedWriteLock& entryLock, const CasKey& casKey)
+	{
+		outExists = false;
+		StringBuffer<> casFile;
+		if (!GetCasFileName(casFile, casKey))
+			return false;
+		u64 outFileSize = 0;
+		if (FileExists(m_logger, casFile.data, &outFileSize))
+		{
+			if (outFileSize == 0 && casKey != EmptyFileKey)
+			{
+				m_logger.Warning(TC("Found file %s with size 0 which did not have the zero-size-caskey. Deleting"), casFile.data);
+				if (!uba::DeleteFileW(casFile.data))
+					return m_logger.Error(TC("Failed to delete %s. Clean cas folder and restart"), casFile.data);
+				casEntry.exists = false;
+				casEntry.verified = true;
+			}
+			else
+			{
+				casEntry.verified = true;
+				outExists = true;
+				entryLock.Leave();
+				CasEntryWritten(casEntry, outFileSize);
+			}
+		}
+		else
+		{
+			casEntry.exists = false;
+			casEntry.verified = true;
+		}
+		return true;
 	}
 
 	bool StorageServer::HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
@@ -724,33 +757,8 @@ namespace uba
 
 				if (!exists && casEntry.exists)
 				{
-					StringBuffer<> casFile;
-					if (!GetCasFileName(casFile, casKey))
+					if (!VerifyExists(exists, casEntry, entryLock, casKey))
 						return false;
-					u64 outFileSize = 0;
-					if (FileExists(m_logger, casFile.data, &outFileSize))
-					{
-						if (outFileSize == 0 && casKey != EmptyFileKey)
-						{
-							m_logger.Warning(TC("Found file %s with size 0 which did not have the zero-size-caskey. Deleting"), casFile.data);
-							if (!uba::DeleteFileW(casFile.data))
-								return m_logger.Error(TC("Failed to delete %s. Clean cas folder and restart"), casFile.data);
-							casEntry.exists = false;
-							casEntry.verified = true;
-						}
-						else
-						{
-							casEntry.verified = true;
-							exists = true;
-							entryLock.Leave();
-							CasEntryWritten(casEntry, outFileSize);
-						}
-					}
-					else
-					{
-						casEntry.exists = false;
-						casEntry.verified = true;
-					}
 				}
 				writer.WriteBool(exists);
 				return true;
@@ -774,7 +782,20 @@ namespace uba
 				SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
 				if (!casEntry.verified)
 				{
-					casEntry.verified = true;
+					if (bool exists = casEntry.exists)
+					{
+						if (!VerifyExists(exists, casEntry, entryLock, casKey))
+							return false;
+						if (exists)
+						{
+							writer.WriteU16(u16(~0));
+							writer.WriteBool(m_traceStore);
+							m_logger.Warning(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
+							return true;
+						}
+					}
+					else
+						casEntry.verified = true;
 				}
 				else
 				{
@@ -787,6 +808,7 @@ namespace uba
 						CasEntryAccessed(casEntry);
 						writer.WriteU16(u16(~0));
 						writer.WriteBool(m_traceStore);
+						m_logger.Warning(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
 						return true;
 					}
 				}
@@ -800,7 +822,7 @@ namespace uba
 				MappedView mappedView;
 				FileAccessor* fileAccessor = nullptr;
 				
-				if (m_writeRecievedCasFilesToDisk)
+				if (m_writeReceivedCasFilesToDisk)
 				{
 					StringBuffer<> casKeyName;
 					GetCasFileName(casKeyName, casKey);
@@ -812,7 +834,7 @@ namespace uba
 						delete fileAccessor;
 						free((void*)filename);
 
-						m_logger.Error(TC("Failed to create cas file %s"), casKeyName.data);
+						m_logger.Error(TC("Failed to create cas file %s (%s)"), casKeyName.data, hint.data);
 						casEntry.verified = false;
 						return false;
 					}
@@ -831,6 +853,7 @@ namespace uba
 						casEntry.verified = false;
 						return false;
 					}
+					casEntry.dropped = true; // Set to dropped because this will never hit disk
 				}
 
 				casEntry.beingWritten = true;
@@ -903,9 +926,9 @@ namespace uba
 						casEntry.beingWritten = false;
 					}
 
-					bool isPersistentStore = m_writeRecievedCasFilesToDisk;
+					bool isPersistentStore = m_writeReceivedCasFilesToDisk;
 					if (isPersistentStore)
-						CasEntryWritten(*activeStore.casEntry, totalWritten);
+						CasEntryWritten(casEntry, totalWritten);
 
 					activeStore.recvCasTime += GetTime() - time2;
 

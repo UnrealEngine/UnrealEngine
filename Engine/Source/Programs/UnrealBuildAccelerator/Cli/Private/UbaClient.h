@@ -85,7 +85,8 @@ namespace uba
 				delete proxyNetworkServer;
 				return false;
 			}
-			proxyStorage = new StorageProxy(*proxyNetworkServer, *networkClient, storageServerUid, TC("Wooohoo"), storageClient);
+			StorageProxyCreateInfo proxyInfo { *proxyNetworkServer, *networkClient, storageServerUid, TC("Wooohoo"), storageClient };
+			proxyStorage = new StorageProxy(proxyInfo);
 			proxyNetworkServer->StartListen(*networkBackendMem, proxyPort);
 			proxyNetworkServer->StartListen(*networkBackend, proxyPort);
 			return true;

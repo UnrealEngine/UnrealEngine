@@ -15,7 +15,7 @@ namespace uba
 
 		NetworkServer& server;
 		bool allowHintAsFallback = true; // Will fallback to file system to recalculate cas if cas content does not exist anymore
-		bool writeRecievedCasFilesToDisk = false;
+		bool writeReceivedCasFilesToDisk = false; // Write received files to disk. This is only useful if we expect same file to be written multiple times (requires deterministic outputs ofc)
 		const tchar* zone = TC("");
 	};
 
@@ -45,6 +45,7 @@ namespace uba
 		void OnDisconnected(u32 clientId);
 		bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool WaitForWritten(CasEntry& casEntry, ScopedWriteLock& entryLock, const ConnectionInfo& connectionInfo, const tchar* hint);
+		bool VerifyExists(bool& outExists, CasEntry& casEntry, ScopedWriteLock& entryLock, const CasKey& casKey);
 
 		u16 PopId();
 		void PushId(u16 id);
@@ -138,6 +139,6 @@ namespace uba
 		Vector<TString> m_disallowedPaths;
 
 		bool m_allowHintAsFallback;
-		bool m_writeRecievedCasFilesToDisk;
+		bool m_writeReceivedCasFilesToDisk;
 	};
 }

@@ -149,7 +149,8 @@ int wmain(int argc, wchar_t *argv[])
 		// TODO: We need to send a message to the storage server to get the uid
 		Guid storageServerUid;
 
-		StorageProxy proxy(server, *client, storageServerUid, proxyName.data);
+		StorageProxyCreateInfo proxyInfo { server, *client, storageServerUid, proxyName.data };
+		StorageProxy proxy(proxyInfo);
 
 		logger.Info(L"Waiting to connect to %s:%u", host.data, u16(hostPort));
 		int retryCount = 5;

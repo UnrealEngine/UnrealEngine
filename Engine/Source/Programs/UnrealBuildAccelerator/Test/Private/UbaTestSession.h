@@ -33,6 +33,11 @@ namespace uba
 		SessionServerCreateInfo sessionServerInfo(storage, server, logWriter);
 		sessionServerInfo.checkMemory = false;
 		sessionServerInfo.rootDir = rootDir.data;
+
+		#if UBA_DEBUG
+		sessionServerInfo.logToFile = true;
+		#endif
+
 		SessionServer session(sessionServerInfo);
 
 		StringBuffer<MaxPath> workingDir;
@@ -48,7 +53,7 @@ namespace uba
 		return testFunc(logger, session, workingDir.data, [&](const ProcessStartInfo& pi) { return session.RunProcess(pi, true, enableDetour); });
 	}
 
-	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc)
+	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll = true)
 	{
 		LogWriter& logWriter = logger.m_writer;
 		NetworkBackendTcp tcpBackend(logWriter);
@@ -59,7 +64,7 @@ namespace uba
 
 		StringBuffer<MaxPath> rootDir;
 		rootDir.Append(testRootDir).Append(TC("Uba"));
-		if (!DeleteAllFiles(logger, rootDir.data))
+		if (deleteAll && !DeleteAllFiles(logger, rootDir.data))
 			return false;
 
 		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
@@ -70,13 +75,19 @@ namespace uba
 		SessionServerCreateInfo sessionServerInfo(storageServer, server, logWriter);
 		sessionServerInfo.checkMemory = false;
 		sessionServerInfo.rootDir = rootDir.data;
+
+		#if UBA_DEBUG
+		sessionServerInfo.logToFile = true;
+		sessionServerInfo.remoteLogEnabled = true;
+		#endif
+
 		auto& sessionServer = *new SessionServer(sessionServerInfo);
 		auto ssg2 = MakeGuard([&]() { delete &sessionServer; });
 
 		auto sg = MakeGuard([&]() { server.DisconnectClients(); });
 
 		rootDir.Append(TC("Client"));
-		if (!DeleteAllFiles(logger, rootDir.data))
+		if (deleteAll && !DeleteAllFiles(logger, rootDir.data))
 			return false;
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
@@ -85,6 +96,12 @@ namespace uba
 
 		SessionClientCreateInfo sessionClientInfo(storageClient, client, logWriter);
 		sessionClientInfo.rootDir = rootDir.data;
+		sessionClientInfo.allowKeepFilesInMemory = false;
+
+		#if UBA_DEBUG
+		sessionClientInfo.logToFile = true;
+		#endif
+
 		auto& sessionClient = *new SessionClient(sessionClientInfo);
 		auto scg2 = MakeGuard([&]() { delete &sessionClient; });
 
@@ -92,11 +109,11 @@ namespace uba
 
 		StringBuffer<MaxPath> workingDir;
 		workingDir.Append(testRootDir).Append(TC("WorkingDir"));
-		if (!DeleteAllFiles(logger, workingDir.data))
+		if (deleteAll && !DeleteAllFiles(logger, workingDir.data))
 			return false;
 		if (!storageServer.CreateDirectory(workingDir.data))
 			return false;
-		if (!DeleteAllFiles(logger, workingDir.data, false))
+		if (deleteAll && !DeleteAllFiles(logger, workingDir.data, false))
 			return false;
 
 		storageClient.Start();
@@ -226,7 +243,9 @@ namespace uba
 		if (!codeFile.Close())
 			return false;
 
-#if PLATFORM_MAC
+#if PLATFORM_WINDOWS
+		const tchar* clangPath = TC("c:\\Program Files\\Microsoft Visual Studio\\2022\\Professional\\VC\\Tools\\Llvm\\bin\\clang-cl.exe");
+#elif PLATFORM_MAC
 		StringBuffer<MaxPath> xcodePath;
 		ExecuteCommand(logger, "/usr/bin/xcrun -f clang++", xcodePath);
 		const tchar* clangPath = xcodePath.data;
@@ -239,17 +258,21 @@ namespace uba
 
 		ProcessStartInfo processInfo;
 		processInfo.application = clangPath;
-#if PLATFORM_MAC
-		StringBuffer<MaxPath> xcodeSDKPath;
+
 		StringBuffer<MaxPath> args;
+
+#if PLATFORM_WINDOWS
+		args.Append("/Brepro ");
+#elif PLATFORM_MAC
+		StringBuffer<MaxPath> xcodeSDKPath;
 		ExecuteCommand(logger, "xcrun --show-sdk-path", xcodeSDKPath);
 		args.Append("-isysroot ");
-		args.Append(xcodeSDKPath.data);
-		args.Append(" -o code Code.cpp");
-		processInfo.arguments = args.data;
-#else
-		processInfo.arguments = TC("-o code Code.cpp");
+		args.Append(xcodeSDKPath.data).Append(' ');
 #endif
+		args.Append(TC("-o code Code.cpp"));
+
+		processInfo.arguments = args.data;
+
 		processInfo.workingDir = workingDir;
 		//processInfo.logFile = TC("/home/honk/RunClang.log");
 		ProcessHandle process = runProcess(processInfo);
@@ -329,7 +352,10 @@ namespace uba
 
 	bool TestRemoteDetouredClang(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
-		return RunRemote(logger, testRootDir, RunClang);
+		// Run twice to test LoadCasTable/SaveCasTable etc
+		if (!RunRemote(logger, testRootDir, RunClang))
+			return false;
+		return RunRemote(logger, testRootDir, RunClang, false);
 	}
 
 	bool TestDetouredTouch(LoggerWithWriter& logger, const StringBufferBase& testRootDir)

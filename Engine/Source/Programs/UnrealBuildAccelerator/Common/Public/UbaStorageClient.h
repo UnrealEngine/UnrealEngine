@@ -24,6 +24,7 @@ namespace uba
 		bool sendCompressed = true;
 		bool allowProxy = true;
 		bool sendOneBigFileAtTheTime = true;
+		bool checkExistsOnServer = false; // There is no point having this enabled if server is not received cas files to disk (which is default)
 		
 		GetProxyBackendCallback* getProxyBackendCallback = nullptr;
 		void* getProxyBackendUserData = nullptr;
@@ -65,6 +66,7 @@ namespace uba
 		bool m_sendCompressed;
 		bool m_allowProxy;
 		bool m_sendOneBigFileAtTheTime;
+		bool m_checkExistsOnServer;
 
 		Guid m_storageServerUid;
 

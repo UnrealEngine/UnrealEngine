@@ -1056,7 +1056,6 @@ namespace uba
 
 		if (success)
 		{
-			m_storage.DropCasFile(casKey, false, destination.data);
 			bool invalidateStorage = false; // No need, already handled in m_storage.CopyOrLink
 			RegisterCreateFileForWrite(StringKeyZero, destination, shouldWriteToDisk, 0, 0, invalidateStorage);
 

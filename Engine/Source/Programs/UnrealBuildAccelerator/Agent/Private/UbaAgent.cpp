@@ -355,6 +355,7 @@ namespace uba
 		bool useQuic = false;
 		bool poll = true;
 		bool allowProxy = true;
+		bool proxyUseLocalStorage = false;
 		bool couldBeAws = true;
 		bool useStorage = true;
 		bool resetStore = false;
@@ -1043,58 +1044,48 @@ namespace uba
 
 			Event wakeupSessionWait(false);
 			Atomic<u32> targetConnectionCount = 1;
+			StorageClient* storageClient = nullptr;
 
-			struct Proxy
-			{
-				LogWriter& logWriter;
-				NetworkBackend& networkBackend;
-				NetworkBackend& networkBackendMem;
-				NetworkClient* client;
-				Event& wakeupSessionWait;
-				u32& maxConnectionCount;
-				Atomic<u32>& targetConnectionCount;
-				Atomic<NetworkServer*> server;
-				StorageProxy* storage = nullptr;
-				StorageClient* storageClient = nullptr;
-				TString serverPrefix;
-			} proxy { g_consoleLogWriter, *networkBackend, networkBackendMem, client, wakeupSessionWait, maxConnectionCount, targetConnectionCount };
-			auto psg = MakeGuard([&]() { delete proxy.server; });
-			auto pg = MakeGuard([&]() { delete proxy.storage; });
 
-			static auto startProxy = [](void* userData, u16 proxyPort, const Guid& storageServerUid)
+			StorageProxy* storageProxy = nullptr;
+			Atomic<NetworkServer*> proxyNetworkServer;
+			auto psg = MakeGuard([&]() { delete proxyNetworkServer; });
+			auto pg = MakeGuard([&]() { delete storageProxy; });
+			TString proxyNetworkServerPrefix;
+
+			auto startProxy = [&](u16 proxyPort, const Guid& storageServerUid)
 				{
-					auto& proxy = *(Proxy*)userData;
-
-					NetworkServerCreateInfo nsci(proxy.logWriter);
+					NetworkServerCreateInfo nsci(g_consoleLogWriter);
 					nsci.workerCount = 192;
 					nsci.receiveTimeoutSeconds = 60;
 
-					StringBuffer<256> prefix;
-					prefix.Append(TC("UbaProxyServer (")).Append(GuidToString(proxy.client->GetUid()).str).Append(')');
-					proxy.serverPrefix = prefix.data;
+					proxyNetworkServerPrefix = StringBuffer<256>().Append(TC("UbaProxyServer (")).Append(GuidToString(client->GetUid()).str).Append(')').data;
 					bool ctorSuccess = true;
-					auto proxyServer = new NetworkServer(ctorSuccess, nsci, proxy.serverPrefix.c_str());
+					auto proxyServer = new NetworkServer(ctorSuccess, nsci, proxyNetworkServerPrefix.c_str());
 					if (!ctorSuccess)
 					{
 						delete proxyServer;
 						return false;
 					}
 
-					proxy.storage = new StorageProxy(*proxyServer, *proxy.client, storageServerUid, TC("Wooohoo"), proxy.storageClient);
+					StorageProxyCreateInfo proxyInfo { *proxyServer, *client, storageServerUid, TC("Wooohoo"), storageClient };
+					proxyInfo.useLocalStorage = proxyUseLocalStorage;
 
-					proxyServer->RegisterOnClientConnected(0, [p = &proxy](const Guid& clientUid, u32 clientId) { p->wakeupSessionWait.Set(); });
-					proxyServer->SetWorkTracker(proxy.client->GetWorkTracker());
-					proxyServer->StartListen(proxy.networkBackendMem, proxyPort);
-					proxyServer->StartListen(proxy.networkBackend, proxyPort);
-					proxy.targetConnectionCount = proxy.maxConnectionCount;
+					storageProxy = new StorageProxy(proxyInfo);
 
-					proxy.server = proxyServer;
-					proxy.wakeupSessionWait.Set();
+					proxyServer->RegisterOnClientConnected(0, [&wakeupSessionWait](const Guid& clientUid, u32 clientId) { wakeupSessionWait.Set(); });
+					proxyServer->SetWorkTracker(client->GetWorkTracker());
+					proxyServer->StartListen(networkBackendMem, proxyPort);
+					proxyServer->StartListen(*networkBackend, proxyPort);
+
+					proxyNetworkServer = proxyServer;
+					wakeupSessionWait.Set();
+					targetConnectionCount = maxConnectionCount;
 					return true;
 				};
 
 			Atomic<bool> isDisconnected;
-			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); if (auto proxyServer = proxy.server.load()) proxyServer->DisconnectClients(); });
+			client->RegisterOnDisconnected([&]() { isDisconnected = true; networkBackend->StopListen(); if (auto proxyServer = proxyNetworkServer.load()) proxyServer->DisconnectClients(); });
 
 			struct NetworkBackends
 			{
@@ -1118,18 +1109,16 @@ namespace uba
 			storageInfo.getProxyBackendCallback = getProxyBackend;
 			storageInfo.getProxyBackendUserData = &backends;
 			storageInfo.allowProxy = allowProxy;
-			storageInfo.startProxyCallback = startProxy;
-			storageInfo.startProxyUserData = &proxy;
+			storageInfo.startProxyCallback = [](void* userData, u16 proxyPort, const Guid& storageServerUid) { return (*(decltype(startProxy)*)userData)(proxyPort, storageServerUid); };;
+			storageInfo.startProxyUserData = &startProxy;
 			storageInfo.zone = zone.data;
 			storageInfo.proxyPort = proxyPort;
 
-			auto storageClient = new StorageClient(storageInfo);
+			storageClient = new StorageClient(storageInfo);
 			auto bscsg = MakeGuard([&]() { delete storageClient; });
 
 			if (!storageClient->LoadCasTable(true))
 				return false;
-
-			proxy.storageClient = storageClient;
 
 			SessionClient* sessionClient = nullptr;
 
@@ -1199,12 +1188,12 @@ namespace uba
 				storageClient->StopProxy();
 				sessionClient->Stop();
 
-				auto proxyServer = proxy.server.load();
+				auto proxyServer = proxyNetworkServer.load();
 				if (proxyServer)
 				{
 					// Let's give the active fetches some time (60 seconds)
 					u32 waitCount = 60*10;
-					while (proxy.storage->GetActiveFetchCount())
+					while (storageProxy->GetActiveFetchCount())
 					{
 						Sleep(100);
 						if (!waitCount--)
@@ -1297,7 +1286,7 @@ namespace uba
 				}
 
 				// If we are the proxy server and have external connections we lower max process count. Note that it will always have one connection which is itself
-				if (auto proxyServer = proxy.server.load())
+				if (auto proxyServer = proxyNetworkServer.load())
 					if (proxyServer->GetConnectionCount() > 1)
 						sessionClient->SetMaxProcessCount(maxProcessCount - 2);
 

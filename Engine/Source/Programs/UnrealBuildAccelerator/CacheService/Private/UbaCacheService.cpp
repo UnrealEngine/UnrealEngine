@@ -261,7 +261,7 @@ namespace uba
 		storageInfo.storeCompressed = storeCompressed;
 		storageInfo.allowHintAsFallback = false;
 		storageInfo.manuallyHandleOverflow = true;
-		storageInfo.writeRecievedCasFilesToDisk = true;
+		storageInfo.writeReceivedCasFilesToDisk = true;
 		StorageServer storageServer(storageInfo);
 
 		if (!storageServer.LoadCasTable(true, true))

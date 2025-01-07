@@ -115,13 +115,13 @@ namespace uba
 
 	void StorageImpl::CasEntryAccessed(CasEntry& casEntry)
 	{
-		bool hasMapping;
 		{
 			SCOPED_READ_LOCK(casEntry.lock, l); // Note, this lock is taken again outside CasEntryAccessed.. so if this takes a long time it won't help to remove this lock
-			hasMapping = casEntry.mappingHandle.IsValid();
+			if (casEntry.dropped)
+				return;
+			//if (casEntry.mappingHandle.IsValid())
+			//	return;
 		}
-		if (hasMapping)
-			return;
 
 		SCOPED_WRITE_LOCK(m_accessLock, lock);
 
@@ -159,8 +159,18 @@ namespace uba
 
 		UBA_ASSERT(!casEntry.mappingHandle.IsValid());
 
-		if (!m_casCapacityBytes || m_overflowReported || m_casTotalBytes <= m_casCapacityBytes || m_manuallyHandleOverflow)
+		if (!m_casCapacityBytes || m_overflowReported || m_manuallyHandleOverflow)
 			return;
+
+		if (m_casTotalBytes <= m_casCapacityBytes)
+		{
+			if (!casEntry.prevAccessed && !casEntry.nextAccessed && (!m_newestAccessed || m_newestAccessed != &casEntry))
+			{
+				UBA_ASSERT(!casEntry.dropped);
+				AttachEntry(casEntry);
+			}
+			return;
+		}
 
 		TimerScope ts(Stats().handleOverflow);
 		UBA_ASSERT(!m_newestAccessed || !m_newestAccessed->prevAccessed);
@@ -1405,12 +1415,15 @@ namespace uba
 		if (!m_casTableLoaded)
 			return true;
 
+		u64 startTime = GetTime();
+
 		StringBuffer<256> fileName;
 		fileName.Append(m_rootDir).Append(TC("casdb"));
 
 		StringBuffer<256> tempFileName;
 		tempFileName.Append(fileName).Append(TC(".tmp"));
 
+		u32 deleteCount = 0;
 		{
 			FileAccessor tempFile(m_logger, tempFileName.data);
 			if (!tempFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
@@ -1461,12 +1474,13 @@ namespace uba
 				CasEntry& casEntry = *it;
 				if (casEntry.verified && !casEntry.exists)
 					continue;
-				if (casEntry.dropped)
+				if (deleteDropped && casEntry.dropped)
 				{
 					StringBuffer<512> casFileName;
 					if (!StorageImpl::GetCasFileName(casFileName, casEntry.key))
 						continue;
-					DeleteFileW(casFileName.data);
+					if (DeleteFileW(casFileName.data))
+						++deleteCount;
 					continue;
 				}
 
@@ -1501,6 +1515,9 @@ namespace uba
 
 		if (m_overflowReported)
 			m_logger.Info(TC("Session needs at least %s to not overflow."), BytesToText(m_casMaxBytes).str);
+
+		u64 duration = GetTime() - startTime;
+		m_logger.Detail(TC("Database saved in %s (deleted %u dropped cas files)"), TimeToText(duration).str, deleteCount);
 		return true;
 	}
 
