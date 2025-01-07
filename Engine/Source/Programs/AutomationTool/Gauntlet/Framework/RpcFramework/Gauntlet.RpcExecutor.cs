@@ -334,9 +334,14 @@ namespace Gauntlet
 			{
 				return NewMessages;
 			}
-			foreach (GauntletIncomingRpcMessage NewMessage in IncomingMessageQueue)
+
+			// We need to lock the original IncomingMessageQueue to prevent modifications to the collection that would throw an exception during iteration in the foreach loop
+			lock (MessageQueueLock)
 			{
-				NewMessages.Add(new GauntletIncomingRpcMessage(NewMessage));
+				foreach (GauntletIncomingRpcMessage NewMessage in IncomingMessageQueue)
+				{
+					NewMessages.Add(new GauntletIncomingRpcMessage(NewMessage));
+				}
 			}
 
 			if (bClearMessageQueue)
