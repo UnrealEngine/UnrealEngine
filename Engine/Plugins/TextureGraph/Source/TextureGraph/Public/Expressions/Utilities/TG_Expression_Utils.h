@@ -10,6 +10,7 @@
 #include "TG_Expression_Utils.generated.h"
 
 //////////////////////////////////////////////////////////
+#if 0
 UCLASS()
 class TEXTUREGRAPH_API UTG_Expression_Utils_GetWidth : public UTG_Expression
 {
@@ -46,6 +47,37 @@ public:
 	float Height;
 public:
 	virtual FTG_Name GetDefaultName() const override { return TEXT("GetHeight"); }
+	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Extracts the height from an input texture. Useful for doing maths on image dimensions.")); }
+};
+#endif 
+
+//////////////////////////////////////////////////////////
+UCLASS()
+class TEXTUREGRAPH_API UTG_Expression_Utils_Resize : public UTG_Expression
+{
+	GENERATED_BODY()
+public:
+	TG_DECLARE_EXPRESSION(TG_Category::Utilities)
+	virtual void Evaluate(FTG_EvaluationContext* InContext) override;
+
+	/// The input image to resize
+	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
+	FTG_Texture Input;
+
+	/// Whether to maintain aspect ratio for the output
+	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
+	bool bMaintainAspectRatio = true;
+
+	/// The background color to use for the output texture
+	UPROPERTY(meta = (TGType = "TG_Input", PinDisplayName = ""))
+	FLinearColor BackgroundColor = FLinearColor(0, 0, 0, 0);
+
+	// The output texture which should be resized to the desired dimensions
+	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Output", PinDisplayName = ""))
+	FTG_Texture Output;
+
+public:
+	virtual FTG_Name GetDefaultName() const override { return TEXT("Resize Texture"); }
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Extracts the height from an input texture. Useful for doing maths on image dimensions.")); }
 };
 

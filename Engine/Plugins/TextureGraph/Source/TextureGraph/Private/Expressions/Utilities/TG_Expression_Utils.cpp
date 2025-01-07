@@ -6,7 +6,9 @@
 #include "TG_Texture.h"
 #include "Transform/Expressions/T_ExtractMaterialIds.h"
 #include "Transform/Expressions/T_MaterialIDMask.h"
+#include "Transform/Utility/T_CombineTiledBlob.h"
 
+#if 0
 void UTG_Expression_Utils_GetWidth::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);
@@ -51,4 +53,23 @@ void UTG_Expression_Utils_GetHeight::Evaluate(FTG_EvaluationContext* InContext)
 		}
 	}
 }
+#endif 
 
+//////////////////////////////////////////////////////////
+void UTG_Expression_Utils_Resize::Evaluate(FTG_EvaluationContext* InContext)
+{
+	if (!Input)
+	{
+		Output = FTG_Texture::GetBlack();
+		return;
+	}
+
+	CombineSettings Settings
+	{
+		.bFixed = false,
+		.bMaintainAspectRatio = false,
+		.BackgroundColor = BackgroundColor
+	};
+
+	Output = T_CombineTiledBlob::Create(InContext->Cycle, Output.Descriptor, InContext->TargetId, Input, nullptr, &Settings);
+}
