@@ -1630,8 +1630,11 @@ public:
 				int32 NewlineLoc = SourceView.Find(SHADER_SOURCE_VIEWLITERAL("\n"), DebugHashLoc);
 				FShaderSource::TStringBuilder<2 * sizeof(FShaderCompilerInputHash::ByteArray) + 1> HashStr;
 				HashStr << Hash;
-				check(NewlineLoc - DebugHashLoc == HashStr.Len());
-				FMemory::Memcpy(Job.PreprocessOutput.EditSource().GetData() + DebugHashLoc, HashStr.GetData(), sizeof(FShaderSource::CharType) * HashStr.Len());
+				// handle case where we didn't add the debug hash association (this can be disabled by a cvar for debugging purposes)
+				if (NewlineLoc - DebugHashLoc == HashStr.Len())
+				{
+					FMemory::Memcpy(Job.PreprocessOutput.EditSource().GetData() + DebugHashLoc, HashStr.GetData(), sizeof(FShaderSource::CharType) * HashStr.Len());
+				}
 			}
 
 			// always compress the code after stripping to minimize memory footprint
