@@ -27,6 +27,11 @@ FName FStandaloneStateTreeEditorHost::GetCompilerTabName() const
 	return FStateTreeEditor::CompilerResultsTabId;
 }
 
+bool FStandaloneStateTreeEditorHost::ShouldShowCompileButton() const
+{
+	return true;
+}
+
 FSimpleMulticastDelegate& FStandaloneStateTreeEditorHost::OnStateTreeChanged()
 {
 	return OnStateTreeChangedDelegate;

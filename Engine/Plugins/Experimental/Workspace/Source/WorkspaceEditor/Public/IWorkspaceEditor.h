@@ -15,7 +15,7 @@ namespace UE::Workspace
 typedef TWeakPtr<SWidget> FGlobalSelectionId;
 using FOnClearGlobalSelection = FSimpleDelegate;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocussedAssetChanged, TObjectPtr<UObject>);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocussedDocumentChanged, TObjectPtr<UObject>);
 
 // RAII helper allowing for a multi-widget selection scope within a WorkspaceEditor instance
 struct WORKSPACEEDITOR_API FWorkspaceEditorSelectionScope
@@ -37,6 +37,16 @@ public:
 	// Open the supplied objects for editing within the workspace editor
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) = 0;
 
+	// Get the current set of opened (loaded) assets of the specified class
+	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const = 0;
+
+	// Get the current set of opened (loaded) assets 
+	void GetOpenedAssets(TArray<UObject*>& OutObjects) const { GetOpenedAssetsOfClass(UObject::StaticClass(), OutObjects); }
+
+	// Get the current set of opened (loaded) assets
+	template<typename AssetClass>
+	void GetOpenedAssets(TArray<UObject*>& OutObjects) const { GetOpenedAssetsOfClass(AssetClass::StaticClass(), OutObjects); }
+
 	// Get the current set of assets in this workspace editor 
 	virtual void GetAssets(TArray<FAssetData>& OutAssets) const = 0;
 
@@ -55,15 +65,24 @@ public:
 	// Set the _current_ global selection (last SWidget with selection set) with delegate to clear it selection on next SetGlobalSelection()
 	virtual void SetGlobalSelection(FGlobalSelectionId SelectionId, FOnClearGlobalSelection OnClearSelectionDelegate) = 0;
 
-	virtual void SetFocussedAsset(const TObjectPtr<UObject> InAsset) = 0;
-	virtual const TObjectPtr<UObject> GetFocussedAssetOfClass(const TObjectPtr<UClass> InClass ) const = 0;
-	
-	template<typename AssetClass>
-	TObjectPtr<AssetClass> GetFocussedAsset() const { return Cast<AssetClass>(GetFocussedAssetOfClass(AssetClass::StaticClass())); }
-	TObjectPtr<UObject> GetFocussedAsset() const { return GetFocussedAssetOfClass(UObject::StaticClass()); }
+	// Get the currently focussed document. @return nullptr if the class does not match or no document is focussed
+	virtual const TObjectPtr<UObject> GetFocussedDocumentOfClass(const TObjectPtr<UClass> InClass) const = 0;
 
-	// Multi-cast delegate broadcasted whenever the asset focussed inside of the WorkspaceEditor changes
-	virtual FOnFocussedAssetChanged& OnFocussedAssetChanged() = 0;
+	// Get the currently focussed document. @return nullptr if the class does not match or no document is focussed
+	template<typename AssetClass>
+	TObjectPtr<AssetClass> GetFocussedDocument() const
+	{
+		return Cast<AssetClass>(GetFocussedDocumentOfClass(AssetClass::StaticClass()));
+	}
+
+	// Get the currently focussed document. @return nullptr if no document is focussed
+	TObjectPtr<UObject> GetFocussedDocument() const
+	{
+		return GetFocussedDocumentOfClass(UObject::StaticClass());
+	}
+
+	// Multicast delegate broadcast whenever the document focussed inside of the WorkspaceEditor changes
+	virtual FOnFocussedDocumentChanged& OnFocussedDocumentChanged() = 0;
 
 	// Get the current single selection of the outliner.
 	// @return true if a single selection is active
@@ -75,6 +94,9 @@ public:
 
 	// Retrieves the common DetailsView widget
 	virtual TSharedPtr<IDetailsView> GetDetailsView() = 0;
+
+	// Returns the workspace asset
+	virtual UObject* GetWorkspaceAsset() const = 0;
 
 	// Returns the name of the package where the workspace is located
 	virtual FString GetPackageName() const = 0;

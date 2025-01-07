@@ -96,6 +96,7 @@ private:
 	// IWorkspaceEditor interface
 	virtual void OpenAssets(TConstArrayView<FAssetData> InAssets) override;
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) override;
+	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const override;
 	virtual void GetAssets(TArray<FAssetData>& OutAssets) const override;
 	virtual void CloseObjects(TConstArrayView<UObject*> InObjects) override;
 	virtual void SetDetailsObjects(const TArray<UObject*>& InObjects) override;
@@ -104,10 +105,10 @@ private:
 	virtual bool GetOutlinerSelection(TArray<FWorkspaceOutlinerItemExport>& OutExports) const override;
 	virtual FOnOutlinerSelectionChanged& OnOutlinerSelectionChanged() override;
 	virtual void SetGlobalSelection(FGlobalSelectionId SelectionId, FOnClearGlobalSelection OnClearSelectionDelegate) override;
-	virtual void SetFocussedAsset(const TObjectPtr<UObject> InAsset) override;	
-	virtual const TObjectPtr<UObject> GetFocussedAssetOfClass(const TObjectPtr<UClass> AssetClass) const override;
-	virtual FOnFocussedAssetChanged& OnFocussedAssetChanged() override;
+	virtual const TObjectPtr<UObject> GetFocussedDocumentOfClass(const TObjectPtr<UClass> AssetClass) const override;
+	virtual FOnFocussedDocumentChanged& OnFocussedDocumentChanged() override;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() override;
+	virtual UObject* GetWorkspaceAsset() const override;
 	virtual FString GetPackageName() const override;
 
 	void HandleOutlinerSelectionChanged(TConstArrayView<FWorkspaceOutlinerItemExport> InExports);
@@ -129,6 +130,8 @@ private:
 	TSharedPtr<SDockTab> OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause);
 
 	void RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const;
+
+	void SetFocussedDocument(const TObjectPtr<UObject> InAsset);
 
 	void NavigateBack();
 	void NavigateForward();
@@ -161,7 +164,7 @@ private:
 	int32 SelectionScopeDepth = 0;
 	
 	TArray<FWorkspaceOutlinerItemExport> LastSelectedExports;
-	FOnFocussedAssetChanged OnFocussedAssetChangedDelegate;
+	FOnFocussedDocumentChanged OnFocussedDocumentChangedDelegate;
 	TSharedPtr<FWorkspaceItem> EditorMenuCategory;
 };
 

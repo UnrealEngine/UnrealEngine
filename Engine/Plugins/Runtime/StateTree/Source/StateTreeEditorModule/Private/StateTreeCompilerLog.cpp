@@ -9,8 +9,9 @@
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
-void FStateTreeCompilerLog::AppendToLog(IMessageLogListing* LogListing) const
+TArray<TSharedRef<FTokenizedMessage>> FStateTreeCompilerLog::ToTokenizedMessages() const
 {
+	TArray<TSharedRef<FTokenizedMessage>> TokenisedMessages;
 	for (const FStateTreeCompilerLogMessage& StateTreeMessage : Messages)
 	{
 		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create((EMessageSeverity::Type)StateTreeMessage.Severity);
@@ -37,8 +38,15 @@ void FStateTreeCompilerLog::AppendToLog(IMessageLogListing* LogListing) const
 			Message->AddToken(FTextToken::Create(FText::FromString(StateTreeMessage.Message)));
 		}
 
-		LogListing->AddMessage(Message);
+		TokenisedMessages.Add(Message);
 	}
+
+	return TokenisedMessages;
+}
+
+void FStateTreeCompilerLog::AppendToLog(IMessageLogListing* LogListing) const
+{
+	LogListing->AddMessages(ToTokenizedMessages());
 }
 
 void FStateTreeCompilerLog::DumpToLog(const FLogCategoryBase& Category) const

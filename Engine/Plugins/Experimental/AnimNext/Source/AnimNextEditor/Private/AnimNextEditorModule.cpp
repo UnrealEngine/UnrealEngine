@@ -34,15 +34,23 @@
 #include "Param/ObjectPropertyLocatorEditor.h"
 #include "Variables/SAddVariablesDialog.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
+#include "AnimNextEditorContext.h"
+#include "AssetCompilationHandler.h"
+#include "ContextObjectStore.h"
+#include "EditorModeManager.h"
 #include "Common/AnimNextGraphItemDetails.h"
 #include "Common/AnimNextCollapseNodeItemDetails.h"
 #include "Common/AnimNextFunctionItemDetails.h"
 #include "Param/AnimNextActorLocatorEditor.h"
 #include "IWorkspaceEditor.h"
+#include "RigVMCommands.h"
+#include "ToolMenus.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Common/AnimNextAssetItemDetails.h"
 #include "Common/AnimNextRigVMAssetEditorDataCustomization.h"
 #include "DataInterface/AnimNextDataInterface.h"
+#include "Editor/RigVMEditorStyle.h"
+#include "EdModeInteractiveToolsContext.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Logging/MessageLog.h"
 #include "Graph/AnimNextEdGraphCustomization.h"
@@ -50,11 +58,13 @@
 #include "Variables/SVariablesView.h"
 #include "Variables/VariableOverrideCommands.h"
 #include "Variables/VariableProxyCustomization.h"
+#include "Workspace/AnimNextWorkspaceEditorMode.h"
 #include "Workspace/AnimNextWorkspaceSchema.h"
 #include "ExternalPackageHelper.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "EditorUtils.h"
 #include "PersonaModule.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -64,6 +74,7 @@ namespace UE::AnimNext::Editor
 void FAnimNextEditorModule::StartupModule()
 {
 	FVariableOverrideCommands::Register();
+	FRigVMCommands::Register();
 
 	// Register settings for user editing
 	ISettingsModule& SettingsModule = FModuleManager::Get().LoadModuleChecked<ISettingsModule>("Settings");
@@ -114,6 +125,125 @@ void FAnimNextEditorModule::StartupModule()
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomLeftDocumentArea), ELayoutExtensionPosition::After, VariablesTab);
 	});
 
+	WorkspaceEditorModule.OnExtendToolMenuContext().AddLambda([](TSharedPtr<UE::Workspace::IWorkspaceEditor> InWorkspaceEditor, FToolMenuContext& InContext)
+	{
+		UContextObjectStore* ContextStore = InWorkspaceEditor->GetEditorModeManager().GetInteractiveToolsContext()->ContextObjectStore;
+		UAnimNextEditorContext* AnimNextEditorContext = ContextStore->FindContext<UAnimNextEditorContext>();
+		if (!AnimNextEditorContext)
+		{
+			AnimNextEditorContext = NewObject<UAnimNextEditorContext>();
+			AnimNextEditorContext->WeakWorkspaceEditor = InWorkspaceEditor;
+			ContextStore->AddContextObject(AnimNextEditorContext);
+		}
+		
+		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(InWorkspaceEditor->GetToolMenuToolbarName()))
+		{
+			FToolMenuSection& RigVMOperationsSection = Menu->AddSection("RigVMOperations", TAttribute<FText>(), FToolMenuInsert("WorkspaceOperations", EToolMenuInsertType::After));
+
+			auto GetIcon = [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(InWorkspaceEditor)]()
+			{
+				static const FName CompileStatusBackground("AssetEditor.CompileStatus.Background");
+				static const FName CompileStatusUnknown("AssetEditor.CompileStatus.Overlay.Unknown");
+				static const FName CompileStatusError("AssetEditor.CompileStatus.Overlay.Error");
+				static const FName CompileStatusGood("AssetEditor.CompileStatus.Overlay.Good");
+				static const FName CompileStatusWarning("AssetEditor.CompileStatus.Overlay.Warning");
+
+				TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
+				if(!WorkspaceEditor.IsValid())
+				{
+					return FSlateIcon();
+				}
+
+				UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
+				if(EditorMode == nullptr)
+				{
+					return FSlateIcon(FAppStyle::Get().GetStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+				}
+
+				ECompileStatus Status = EditorMode->GetLatestCompileStatus();
+				switch (Status)
+				{
+				default:
+				case ECompileStatus::Unknown:
+				case ECompileStatus::Dirty:
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+				case ECompileStatus::Error:
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
+				case ECompileStatus::UpToDate:
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);
+				case ECompileStatus::Warning:
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusWarning);
+				}
+			};
+
+			auto GetTooltip = [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(InWorkspaceEditor)]()
+			{
+				TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
+				if(!WorkspaceEditor.IsValid())
+				{
+					return LOCTEXT("CompileGenericTooltip", "Compile all relevant assets");
+				}
+
+				UAnimNextWorkspaceEditorMode* EditorMode = Cast<UAnimNextWorkspaceEditorMode>(WorkspaceEditor->GetEditorModeManager().GetActiveScriptableMode(UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace));
+				if(EditorMode == nullptr)
+				{
+					return LOCTEXT("CompileGenericTooltip", "Compile all relevant assets");
+				}
+
+				FTextBuilder TextBuilder;
+				if(EditorMode->GetState().bCompileDirtyFiles)
+				{
+					if(EditorMode->GetState().bCompileWholeWorkspace)
+					{
+						TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceDirtyTooltip", "Compile all assets in the workspace that are dirty or have errors"));
+					}
+					else
+					{
+						TextBuilder.AppendLine(LOCTEXT("CompileDirtyTooltip", "Compile the current asset if it is dirty or has errors"));
+					}
+				}
+				else
+				{
+					if(EditorMode->GetState().bCompileWholeWorkspace)
+					{
+						TextBuilder.AppendLine(LOCTEXT("CompileWorkspaceTooltip", "Compile all assets in the workspace"));
+					}
+					else
+					{
+						TextBuilder.AppendLine(LOCTEXT("CompileCurrentTooltip", "Compile the current asset"));
+					}
+				}
+
+				if(EditorMode->GetState().bAutoCompile)
+				{
+					TextBuilder.AppendLine(LOCTEXT("AutoCompileEnabledTooltip", "Auto-compilation is enabled"));
+				}
+				else
+				{
+					TextBuilder.AppendLine(LOCTEXT("AutoCompileEnabledTooltip", "Auto-compilation is disabled"));
+				}
+
+				return TextBuilder.ToText();
+			};
+
+			RigVMOperationsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FRigVMCommands::Get().Compile, TAttribute<FText>(), MakeAttributeLambda(GetTooltip), MakeAttributeLambda(GetIcon)));
+			RigVMOperationsSection.AddEntry(FToolMenuEntry::InitComboButton(
+				"CompileOptionsCombo",
+				FUIAction(),
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
+				{
+					FToolMenuSection& CompileOptionsSection = InToolMenu->AddSection("CompileOptionsSection", LOCTEXT("CompileOptionsComboLabel", "Compilation Options"));
+					CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().AutoCompile, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon("RigVMEditorStyle", "RigVM.AutoCompileGraph")));
+					CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileWholeWorkspace, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.World")));
+					CompileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(FRigVMCommands::Get().CompileDirtyFiles, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.DirtyBadge")));
+				}),
+				FText::GetEmpty(),
+				LOCTEXT("CompileOptionsComboTooltip", "Compilation Options"),
+				FSlateIcon(),
+				true));
+		}
+	});
+	
 	RegisterWorkspaceDocumentTypes(WorkspaceEditorModule);
 
 	WorkspaceEditorModule.OnRegisterWorkspaceDetailsCustomization().AddLambda([](const TWeakPtr<Workspace::IWorkspaceEditor>& InWorkspaceEditor, TSharedPtr<IDetailsView>& InDetailsView)
@@ -191,6 +321,11 @@ void FAnimNextEditorModule::StartupModule()
 	NotifyHostParameters.OnRemoveNotify = FPersonaModule::FNotifyHostAssetParameters::FOnRemoveNotify::CreateStatic(&UAnimNextRigVMAssetEditorData::HandleRemoveNotify);
 	NotifyHostParameters.OnReplaceNotify = FPersonaModule::FNotifyHostAssetParameters::FOnReplaceNotify::CreateStatic(&UAnimNextRigVMAssetEditorData::HandleReplaceNotify);
 	PersonaModule.RegisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextRigVMAsset")), NotifyHostParameters);
+
+	RegisterAssetCompilationHandler(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextRigVMAsset")), FAssetCompilationHandlerFactoryDelegate::CreateLambda([](UObject* InAsset)
+	{
+		return MakeShared<FAssetCompilationHandler>(InAsset);
+	}));
 }
 
 void FAnimNextEditorModule::ShutdownModule()
@@ -245,6 +380,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
 		PersonaModule.UnregisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextRigVMAsset")));
 	}
+	UnregisterAssetCompilationHandler(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextModule")));
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)
@@ -281,6 +417,17 @@ FDelegateHandle FAnimNextEditorModule::RegisterGraphMenuActionsProvider(const FO
 void FAnimNextEditorModule::UnregisterGraphMenuActionsProvider(const FDelegateHandle& DelegateHandle)
 {
 	OnCollectGraphMenuActionsDelegateImpl.Remove(DelegateHandle);
+}
+
+void FAnimNextEditorModule::RegisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath, FAssetCompilationHandlerFactoryDelegate InAssetCompilationHandlerFactory)
+{
+	check(InAssetCompilationHandlerFactory.IsBound());
+	AssetCompilationHandlerFactories.Add(InClassPath, InAssetCompilationHandlerFactory);
+}
+
+void FAnimNextEditorModule::UnregisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath)
+{
+	AssetCompilationHandlerFactories.Remove(InClassPath);
 }
 
 void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
@@ -442,6 +589,8 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				}
 				return nullptr;
 			}));
+
+	AnimNextModuleDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
 
 	WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextModule")), AnimNextModuleDocumentArgs);
 	
@@ -975,7 +1124,30 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 		}
 	});
 
+	GraphDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
+
 	WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/AnimNextUncookedOnly.AnimNextEdGraph")), GraphDocumentArgs);
+
+	Workspace::FDocumentSubObjectArgs GraphNodeSubObjectArgs;
+	GraphNodeSubObjectArgs.OnGetDocumentForSubObject = Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
+	{
+		if(const UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(InObject))
+		{
+			return EdGraphNode->GetTypedOuter<UAnimNextEdGraph>();
+		}
+		return nullptr;
+	});
+	GraphNodeSubObjectArgs.OnPostDocumentOpenedForSubObject = Workspace::FOnPostDocumentOpenedForSubObject::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, UObject* InObject)
+	{
+		if(UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(InObject))
+		{
+			check(InWidget->GetType() == SGraphEditor::StaticWidgetClass().GetWidgetType());
+			TSharedPtr<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(InWidget);
+			GraphEditor->JumpToNode(EdGraphNode, false);
+		}
+	});
+
+	WorkspaceEditorModule.RegisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/AnimNextUncookedOnly.AnimNextEdGraphNode")), GraphNodeSubObjectArgs);
 }
 
 void FAnimNextEditorModule::UnregisterWorkspaceDocumentTypes()
@@ -985,7 +1157,23 @@ void FAnimNextEditorModule::UnregisterWorkspaceDocumentTypes()
 		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 		WorkspaceEditorModule.UnregisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextModule")));
 		WorkspaceEditorModule.UnregisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/AnimNextUncookedOnly.AnimNextEdGraph")));
+		WorkspaceEditorModule.UnregisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/AnimNextUncookedOnly.AnimNextEdGraphNode")));
 	}
+}
+
+const FAssetCompilationHandlerFactoryDelegate* FAnimNextEditorModule::FindAssetCompilationHandlerFactory(UClass* InAssetClass) const
+{
+	UClass* AssetClass = InAssetClass;
+	while(AssetClass)
+	{
+		if(const FAssetCompilationHandlerFactoryDelegate* FoundDelegate = AssetCompilationHandlerFactories.Find(AssetClass->GetClassPathName()))
+		{
+			return FoundDelegate;
+		}
+		AssetClass = AssetClass->GetSuperClass();
+	}
+
+	return nullptr;
 }
 
 }

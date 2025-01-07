@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common/AnimNextCompilerResultsTabSummoner.h"
+
+#include "AnimNextEdGraphNode.h"
+#include "AnimNextRigVMAsset.h"
+#include "EdGraphToken.h"
 #include "IAnimNextEditorModule.h"
 #include "IWorkspaceEditor.h"
 #include "MessageLogModule.h"
@@ -15,6 +19,7 @@ namespace UE::AnimNext::Editor
 
 void SAnimNextCompilerResultsWidget::Construct(const FArguments& InArgs, const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak)
 {
+	WorkspaceEditorWeak = InWorkspaceEditorWeak;
 	CreateMessageLog(InWorkspaceEditorWeak);
 
 	ChildSlot
@@ -38,6 +43,37 @@ void SAnimNextCompilerResultsWidget::CreateMessageLog(const TWeakPtr<UE::Workspa
 		check(MessageLogModule.IsRegisteredLogListing(LogListingName));
 		CompilerResultsListing = MessageLogModule.GetLogListing(LogListingName);
 		CompilerResults = MessageLogModule.CreateLogListingWidget(CompilerResultsListing.ToSharedRef());
+		CompilerResultsListing->OnMessageTokenClicked().AddSP(this, &SAnimNextCompilerResultsWidget::HandleMessageTokenClicked);
+	}
+}
+
+void SAnimNextCompilerResultsWidget::HandleMessageTokenClicked(const TSharedRef<IMessageToken>& InToken)
+{
+	switch(InToken->GetType())
+	{
+	case EMessageToken::EdGraph:
+		{
+			TSharedRef<FEdGraphToken> EdGraphToken = StaticCastSharedRef<FEdGraphToken>(InToken);
+			if(const UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(EdGraphToken->GetGraphObject()))
+			{
+				UAnimNextRigVMAsset* Asset = EdGraphNode->GetTypedOuter<UAnimNextRigVMAsset>();
+				if(Asset == nullptr)
+				{
+					return;
+				}
+
+				TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WorkspaceEditorWeak.Pin();
+				if(!WorkspaceEditor.IsValid())
+				{
+					return;
+				}
+
+				WorkspaceEditor->OpenObjects({const_cast<UAnimNextEdGraphNode*>(EdGraphNode)});
+			}
+			break;
+		}
+	default:
+		break;
 	}
 }
 

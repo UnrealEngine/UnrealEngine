@@ -81,6 +81,10 @@ using FOnSetDocumentState = TDelegate<void(const FWorkspaceEditorContext&, TShar
 
 using FOnGetDocumentBreadcrumbTrail = TDelegate<void(const FWorkspaceEditorContext&, TArray<TSharedPtr<FWorkspaceBreadcrumb>>&)>;
 
+using FOnGetDocumentForSubObject = TDelegate<UObject*(const UObject*)>;
+
+using FOnPostDocumentOpenedForSubObject = TDelegate<void(const FWorkspaceEditorContext&, TSharedRef<SWidget>, UObject*)>;
+
 // Arguments used to make document widgets for objects
 struct FObjectDocumentArgs
 {
@@ -123,6 +127,16 @@ struct FObjectDocumentArgs
 	FEditorModeID DocumentEditorMode = NAME_None;
 };
 
+// Arguments used to open documents for specific subobject types
+struct FDocumentSubObjectArgs
+{
+	// Delegate called to get a document to open for a document's subobject (e.g. a UEdGraphNode could return its containing UEdGraph)
+	FOnGetDocumentForSubObject OnGetDocumentForSubObject;
+
+	// Delegate called after a document is opened to process the supplied subobject (e.g. focus it).
+	// The widget supplied is the document widget provided via OnMakeDocumentWidget (or a SGraphEditor for FGraphDocumentWidgetArgs)
+	FOnPostDocumentOpenedForSubObject OnPostDocumentOpenedForSubObject;
+};
 
 using FOnGraphSelectionChanged = TDelegate<void(const FWorkspaceEditorContext&, const FGraphPanelSelectionSet&)>;
 
@@ -199,6 +213,12 @@ public:
 	// Unregister a widget factory method to spawn for a particular class
 	virtual void UnregisterObjectDocumentType(const FTopLevelAssetPath& InClassPath) = 0;
 
+	// Register a document subobject - an object that opens in the context of another outer document (e.g. A UEdGraphNode in a UEdGraph)
+	virtual void RegisterDocumentSubObjectType(const FTopLevelAssetPath& InClassPath, const FDocumentSubObjectArgs& InParams) = 0;
+
+	// Unregister a document subobject - an object that opens in the context of another outer document (e.g. A UEdGraphNode in a UEdGraph)
+	virtual void UnregisterDocumentSubObjectType(const FTopLevelAssetPath& InClassPath) = 0;
+
 	// Make the required args for a document widget for a UEdGraph
 	virtual FObjectDocumentArgs CreateGraphDocumentArgs(const FGraphDocumentWidgetArgs& InArgs) = 0;
 
@@ -218,7 +238,7 @@ public:
 	virtual FOnExtendTabs& OnExtendTabs() = 0;
 
 	// Event to allow extending the FToolMenuContext
-	DECLARE_EVENT_TwoParams(IWorkspaceEditorModule, FOnExtendToolMenuContext, const TWeakPtr<IWorkspaceEditor>&, FToolMenuContext&);
+	DECLARE_EVENT_TwoParams(IWorkspaceEditorModule, FOnExtendToolMenuContext, TSharedPtr<IWorkspaceEditor>, FToolMenuContext&);
 	virtual FOnExtendToolMenuContext& OnExtendToolMenuContext() = 0;
 };
 

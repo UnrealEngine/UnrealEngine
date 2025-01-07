@@ -7,6 +7,7 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "AnimNextRigVMAssetSchema.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
+#include "AnimNextScopedCompilerResults.h"
 #include "ControlRigDefines.h"
 #include "ExternalPackageHelper.h"
 #include "IAnimNextRigVMGraphInterface.h"
@@ -14,6 +15,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "ObjectTools.h"
 #include "UncookedOnlyUtils.h"
+#include "Animation/AnimCompressionTypes.h"
 #include "Animation/Skeleton.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "Entries/AnimNextDataInterfaceEntry.h"
@@ -30,6 +32,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
+#include "Misc/UObjectToken.h"
 #include "UObject/SavePackage.h"
 
 #if WITH_EDITOR
@@ -41,7 +44,7 @@
 
 void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject)
 {
-	RecompileVM();
+	RequestAutoVMRecompilation();
 
 	if(!bSuspendEditorDataNotifications)
 	{
@@ -552,7 +555,7 @@ void UAnimNextRigVMAssetEditorData::HandleRigVMGraphRemoved(const FRigVMClient* 
 		GraphModels.Remove(RigVMGraph);
 
 		RemoveEdGraph(RigVMGraph);
-		RecompileVM();
+		RequestAutoVMRecompilation();
 
 #if WITH_EDITOR
 		if(!bSuspendPythonMessagesForRigVMClient)
@@ -759,9 +762,11 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	TGuardValue<bool> CompilingGuard(bIsCompiling, true);
 
 	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	FScopedCompilerResults CompilerResults(Asset);
 
 	CachedExports.Reset();  // asset variables and other tags will be updated at the end by AssetRegistry->AssetUpdateTags
 
+	bWarningsDuringCompilation = false;
 	bErrorsDuringCompilation = false;
 
 	RigGraphDisplaySettings.MinMicroSeconds = RigGraphDisplaySettings.LastMinMicroSeconds = DBL_MAX;
@@ -774,12 +779,8 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 
 		VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
 		FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
-
-		FMessageLog("AnimNextCompilerResults").NewPage(FText::FromName(Asset->GetFName()));
-		Settings.ASTSettings.ReportDelegate.BindLambda([](EMessageSeverity::Type InType, UObject* InObject, const FString& InString)
-		{
-			FMessageLog("AnimNextCompilerResults").Message(InType, FText::FromString(InString));
-		});
+		Settings.SurpressInfoMessages = false;
+		Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextRigVMAssetEditorData::HandleReportFromCompiler);
 
 		FUtils::RecreateVM(Asset);
 
@@ -798,15 +799,13 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 		TArray<URigVMGraph*> AllGraphs = VMClient->GetAllModels(false, false);
 		AllGraphs.Append(ProgrammaticGraphs);
 
-		if(AllGraphs.Num() == 0)
+		if(AllGraphs.Num() > 0)
 		{
-			return;
+			URigVMController* Controller = VMClient->GetOrCreateController(AllGraphs[0]);
+
+			URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
+			Compiler->Compile(Settings, AllGraphs, Controller, Asset->VM, Asset->ExtendedExecuteContext, Asset->GetExternalVariables(), &PinToOperandMap);
 		}
-
-		URigVMController* Controller = VMClient->GetOrCreateController(AllGraphs[0]);
-
-		URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
-		Compiler->Compile(Settings, AllGraphs, Controller, Asset->VM, Asset->ExtendedExecuteContext, Asset->GetExternalVariables(), &PinToOperandMap);
 
 		// Initialize right away, in packaged builds we initialize during PostLoad
 		Asset->VM->Initialize(Asset->ExtendedExecuteContext);
@@ -824,6 +823,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 		}
 
 		bVMRecompilationRequired = false;
+
 		if(Asset->VM)
 		{
 			RigVMCompiledEvent.Broadcast(Asset, Asset->VM, Asset->ExtendedExecuteContext);
@@ -831,28 +831,28 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 
 		FAnimNextAssetRegistryExports Exports;
 		FUtils::GetAssetVariables(this, Exports);
-	}
 
 #if WITH_EDITOR
-	// Display programmatic graphs
-	if(CVarDumpProgrammaticGraphs.GetValueOnGameThread())
-	{
-		FUtils::OpenProgrammaticGraphs(this, ProgrammaticGraphs);
-	}
-	else
+		// Display programmatic graphs
+		if(CVarDumpProgrammaticGraphs.GetValueOnGameThread())
+		{
+			FUtils::OpenProgrammaticGraphs(this, ProgrammaticGraphs);
+		}
+		else
 #endif
-	{
-		RemoveProgrammaticGraphs(ProgrammaticGraphs);
-	}
+		{
+			RemoveProgrammaticGraphs(ProgrammaticGraphs);
+		}
 
 #if WITH_EDITOR
-//	RefreshBreakpoints(EditorData);
+		//	RefreshBreakpoints(EditorData);
 #endif
 
-	// Refresh CachedExports
-	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-	{
-		AssetRegistry->AssetUpdateTags(Asset, EAssetRegistryTagsCaller::Fast);
+		// Refresh CachedExports
+		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+		{
+			AssetRegistry->AssetUpdateTags(Asset, EAssetRegistryTagsCaller::Fast);
+		}
 	}
 }
 
@@ -946,6 +946,31 @@ void UAnimNextRigVMAssetEditorData::HandleReplaceNotify(UObject* InAsset, const 
 	}
 
 	Controller->CloseUndoBracket();
+}
+
+bool UAnimNextRigVMAssetEditorData::IsDirtyForRecompilation() const
+{
+	if(bVMRecompilationRequired)
+	{
+		return true;
+	}
+
+	bool bDependencyDirty = false;
+	ForEachEntryOfType<UAnimNextDataInterfaceEntry>([&bDependencyDirty](UAnimNextDataInterfaceEntry* InEntry)
+	{
+		if(InEntry->DataInterface)
+		{
+			UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InEntry->DataInterface.Get());
+			if(EditorData->IsDirtyForRecompilation())
+			{
+				bDependencyDirty = true;
+				return false;
+			}
+		}
+		return true;
+	});
+
+	return bDependencyDirty;
 }
 
 void UAnimNextRigVMAssetEditorData::RecompileVMIfRequired()
@@ -1906,6 +1931,118 @@ void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<UAnimNextVariableEntr
 			{
 				UAnimNextDataInterface_EditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextDataInterface_EditorData>(DataInterfaceEntry->DataInterface.Get());
 				EditorData->GetPublicVariables(OutPublicVariables);
+			}
+		}
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+{
+	FCompilerResultsLog& Log = UE::AnimNext::UncookedOnly::FScopedCompilerResults::GetLog();
+
+	UObject* SubjectForMessage = InSubject;
+	if(URigVMNode* ModelNode = Cast<URigVMNode>(SubjectForMessage))
+	{
+		if(IRigVMClientHost* RigVMClientHost = ModelNode->GetImplementingOuter<IRigVMClientHost>())
+		{
+			if(URigVMNode* OriginalModelNode = Cast<URigVMNode>(Log.FindSourceObject(ModelNode)))
+			{
+				if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(RigVMClientHost->GetEditorObjectForRigVMGraph(OriginalModelNode->GetGraph())))
+				{
+					if(UEdGraphNode* EdNode = EdGraph->FindNodeForModelNodeName(OriginalModelNode->GetFName()))
+					{
+						SubjectForMessage = EdNode;
+					}
+				}
+			}
+		}
+	}
+
+	TSharedPtr<FTokenizedMessage> Message;
+	if (InSeverity == EMessageSeverity::Error)
+	{
+		// see UnitTest "ControlRig.Basics.OrphanedPins" to learn why errors are suppressed this way
+		if (VMCompileSettings.SurpressErrors)
+		{
+			Log.bSilentMode = true;
+		}
+
+		if(InMessage.Contains(TEXT("@@")))
+		{
+			Message = Log.Error(*InMessage, SubjectForMessage);
+		}
+		else
+		{
+			Message = Log.Error(*InMessage);
+		}
+
+		// see UnitTest "ControlRig.Basics.OrphanedPins" to learn why errors are suppressed this way
+		if (!VMCompileSettings.SurpressErrors)
+		{ 
+			FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, *InMessage, *FString());
+		}
+
+		bErrorsDuringCompilation = true;
+	}
+	else if (InSeverity == EMessageSeverity::Warning)
+	{
+		if(InMessage.Contains(TEXT("@@")))
+		{
+			Message = Log.Warning(*InMessage, SubjectForMessage);
+		}
+		else
+		{
+			Message = Log.Warning(*InMessage);
+		}
+
+		FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Warning, *InMessage, *FString());
+
+		bWarningsDuringCompilation = true;
+	}
+	else
+	{
+		if(InMessage.Contains(TEXT("@@")))
+		{
+			Message = Log.Note(*InMessage, SubjectForMessage);
+		}
+		else
+		{
+			Message = Log.Note(*InMessage);
+		}
+
+		UE_LOG(LogAnimation, Display, TEXT("%s"), *InMessage);
+	}
+
+	if (URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(SubjectForMessage))
+	{
+		if(Message.IsValid())
+		{
+			EdGraphNode->SetErrorInfo(InSeverity, Message->ToText().ToString());
+		}
+		else
+		{
+			EdGraphNode->SetErrorInfo(InSeverity, InMessage);
+		}
+
+		EdGraphNode->bHasCompilerMessage = EdGraphNode->ErrorType <= int32(EMessageSeverity::Info);
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::ClearErrorInfoForAllEdGraphs()
+{
+	for (UEdGraph* Graph : GetAllEdGraphs())
+	{
+		URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(Graph);
+		if (RigGraph == nullptr)
+		{
+			continue;
+		}
+
+		for (UEdGraphNode* GraphNode : Graph->Nodes)
+		{
+			if (URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
+			{
+				RigVMEdGraphNode->ClearErrorInfo();
 			}
 		}
 	}

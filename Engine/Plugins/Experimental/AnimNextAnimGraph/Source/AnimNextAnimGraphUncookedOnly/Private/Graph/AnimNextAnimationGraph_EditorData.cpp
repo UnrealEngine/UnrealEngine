@@ -3,6 +3,7 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
+#include "AnimNextScopedCompilerResults.h"
 #include "UncookedOnlyUtils.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Curves/CurveFloat.h"
@@ -29,6 +30,8 @@
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
+
+#define LOCTEXT_NAMESPACE "AnimNextAnimationGraph_EditorData"
 
 namespace UE::AnimNext::UncookedOnly::Private
 {
@@ -468,6 +471,7 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 	TGuardValue<bool> CompilingGuard(bIsCompiling, true);
 
 	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	FScopedCompilerResults CompilerResults(AnimationGraph);
 
 	// Before we re-compile a graph, we need to release and live instances since we need the metadata we are about to replace
 	// to call trait destructors etc
@@ -475,6 +479,7 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 
 	CachedExports.Reset(); // asset variables and other tags will be updated at the end by AssetRegistry->AssetUpdateTags
 
+	bWarningsDuringCompilation = false;
 	bErrorsDuringCompilation = false;
 
 	RigGraphDisplaySettings.MinMicroSeconds = RigGraphDisplaySettings.LastMinMicroSeconds = DBL_MAX;
@@ -487,13 +492,9 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 
 		VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
 		FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
+		Settings.SurpressInfoMessages = false;
 		Settings.ASTSettings.bSetupTraits = false; // disable the default implementation of decorators for now
-
-		FMessageLog("AnimNextCompilerResults").NewPage(FText::FromName(AnimationGraph->GetFName()));
-		Settings.ASTSettings.ReportDelegate.BindLambda([](EMessageSeverity::Type InType, UObject* InObject, const FString& InString)
-		{
-			FMessageLog("AnimNextCompilerResults").Message(InType, FText::FromString(InString));
-		});
+		Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextAnimationGraph_EditorData::HandleReportFromCompiler);
 
 		FUtils::RecreateVM(AnimationGraph);
 
@@ -532,7 +533,16 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 			// We use a temporary graph models to build our final graphs that we'll compile
 			if(SourceGraph->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
 			{
-				URigVMGraph* TempGraph = CastChecked<URigVMGraph>(StaticDuplicateObject(SourceGraph, this, NAME_None, RF_Transient));
+				TMap<UObject*, UObject*> CreatedObjects;
+				FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(SourceGraph, this, NAME_None, RF_Transient);
+				Parameters.CreatedObjects = &CreatedObjects;
+				URigVMGraph* TempGraph = CastChecked<URigVMGraph>(StaticDuplicateObjectEx(Parameters));
+				TempGraph->SetExternalPackage(nullptr);
+				for(URigVMNode* SourceNode : SourceGraph->GetNodes())
+				{
+					FScopedCompilerResults::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
+				}
+
 				UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(TempGraph));
 				TempGraph->SetFlags(RF_Transient);
 				AnimGraphs.Add(TempGraph);
@@ -672,28 +682,28 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 
 		// Now that the graph has been re-compiled, re-allocate the previous live instances
 		AnimationGraph->ThawGraphInstances();
-	}
 
 #if WITH_EDITOR
-	// Display programmatic graphs
-	if(CVarDumpProgrammaticGraphs.GetValueOnGameThread())
-	{
-		FUtils::OpenProgrammaticGraphs(this, ProgrammaticGraphs);
-	}
-	else
+		// Display programmatic graphs
+		if(CVarDumpProgrammaticGraphs.GetValueOnGameThread())
+		{
+			FUtils::OpenProgrammaticGraphs(this, ProgrammaticGraphs);
+		}
+		else
 #endif
-	{
-		RemoveProgrammaticGraphs(ProgrammaticGraphs);
-	}
+		{
+			RemoveProgrammaticGraphs(ProgrammaticGraphs);
+		}
 
 #if WITH_EDITOR
-//	RefreshBreakpoints(EditorData);
+		//	RefreshBreakpoints(EditorData);
 #endif
 
-	// Refresh CachedExports, also updates variables at UAnimNextRigVMAssetEditorData::GetAssetRegistryTags
-	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-	{
-		AssetRegistry->AssetUpdateTags(GetTypedOuter<UAnimNextAnimationGraph>(), EAssetRegistryTagsCaller::Fast);
+		// Refresh CachedExports, also updates variables at UAnimNextRigVMAssetEditorData::GetAssetRegistryTags
+		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+		{
+			AssetRegistry->AssetUpdateTags(GetTypedOuter<UAnimNextAnimationGraph>(), EAssetRegistryTagsCaller::Fast);
+		}
 	}
 }
 
@@ -953,3 +963,5 @@ void UAnimNextAnimationGraph_EditorData::GetAnimNextAssetRegistryTags(FAssetRegi
 {
 	UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(this, OutExports);
 }
+
+#undef LOCTEXT_NAMESPACE

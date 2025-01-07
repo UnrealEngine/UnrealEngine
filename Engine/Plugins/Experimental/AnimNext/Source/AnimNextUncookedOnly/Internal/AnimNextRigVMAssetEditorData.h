@@ -15,11 +15,13 @@ enum class ERigVMGraphNotifType : uint8;
 class UAnimNextRigVMAssetEditorData;
 class UAnimNextEdGraph;
 class UAnimNextDataInterfaceEntry;
+class UAnimNextWorkspaceEditorMode;
 
 namespace UE::AnimNext::UncookedOnly
 {
 	struct FUtils;
 	struct FUtilsPrivate;
+	class FScopedCompilerResults;
 }
 
 namespace UE::AnimNext::Editor
@@ -44,6 +46,7 @@ namespace UE::AnimNext::Editor
 	struct FPublicVariablesImpl;
 	class FAnimNextAnimGraphEditorModule;
 	class FCallFunctionSharedDataDetails;
+	class FAssetCompilationHandler;
 }
 
 namespace UE::AnimNext::Tests
@@ -184,6 +187,9 @@ protected:
 	friend struct UE::AnimNext::Editor::FPublicVariablesImpl;
 	friend UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::AnimNext::Editor::FCallFunctionSharedDataDetails;
+	friend UAnimNextWorkspaceEditorMode;
+	friend UE::AnimNext::UncookedOnly::FScopedCompilerResults;
+	friend UE::AnimNext::Editor::FAssetCompilationHandler;
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
@@ -433,6 +439,9 @@ protected:
 	// Refresh the 'external' models for the RigVM client to reference
 	void RefreshExternalModels();
 
+	// Clear the error info for all EdGraphNodes
+	void ClearErrorInfoForAllEdGraphs();
+
 	// Handle compiler reporting
 	void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
 
@@ -450,6 +459,9 @@ protected:
 
 	// Handle replacing a notify
 	static void HandleReplaceNotify(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase);
+
+	// Check whether this asset should be recompiled
+	bool IsDirtyForRecompilation() const;
 
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(transient)
@@ -522,6 +534,7 @@ protected:
 
 	bool bAutoRecompileVM = true;
 	bool bErrorsDuringCompilation = false;
+	bool bWarningsDuringCompilation = false;
 	bool bSuspendModelNotificationsForSelf = false;
 	bool bSuspendAllNotifications = false;
 	bool bCompileInDebugMode = false;

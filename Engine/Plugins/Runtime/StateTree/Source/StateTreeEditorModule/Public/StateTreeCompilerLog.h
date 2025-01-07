@@ -91,6 +91,9 @@ struct STATETREEEDITORMODULE_API FStateTreeCompilerLog
 		Report(InSeverity, FStateTreeBindableStructDesc(), FString::Printf(Fmt, Args...));
 	}
 
+	/** Generates tokenized messages from the messages in this log */
+	TArray<TSharedRef<FTokenizedMessage>> ToTokenizedMessages() const;
+
 	/** Appends StateTree log to log listing. */
 	void AppendToLog(class IMessageLogListing* LogListing) const;
 

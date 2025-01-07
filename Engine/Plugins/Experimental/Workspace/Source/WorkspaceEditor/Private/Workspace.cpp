@@ -220,12 +220,12 @@ UWorkspaceSchema* UWorkspace::GetSchema() const
 	return SchemaClass->GetDefaultObject<UWorkspaceSchema>();
 }
 
-void UWorkspace::LoadState()
+void UWorkspace::LoadState() const
 {
 	GetState()->LoadFromJson(this);
 }
 
-void UWorkspace::SaveState()
+void UWorkspace::SaveState() const
 {
 	GetState()->SaveToJson(this);
 }

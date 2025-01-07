@@ -14,14 +14,14 @@ void FAnimNextStateTreeEditorHost::Init(const TWeakPtr<UE::Workspace::IWorkspace
 	
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedEditor = InWeakWorkspaceEditor.Pin();
 	check(SharedEditor.IsValid());
-	SharedEditor->OnFocussedAssetChanged().AddSP(this, &FAnimNextStateTreeEditorHost::OnWorkspaceFocussedAssetChanged);
+	SharedEditor->OnFocussedDocumentChanged().AddSP(this, &FAnimNextStateTreeEditorHost::OnWorkspaceFocussedDocumentChanged);
 }
 
 UStateTree* FAnimNextStateTreeEditorHost::GetStateTree() const
 {
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 	{
-		const TObjectPtr<UAnimNextStateTree> AnimNextStateTreePtr = SharedWorkspaceEditor->GetFocussedAsset<UAnimNextStateTree>();
+		const TObjectPtr<UAnimNextStateTree> AnimNextStateTreePtr = SharedWorkspaceEditor->GetFocussedDocument<UAnimNextStateTree>();
 		return AnimNextStateTreePtr ? AnimNextStateTreePtr->StateTree : nullptr;
 	}	
 
@@ -38,7 +38,12 @@ FName FAnimNextStateTreeEditorHost::GetCompilerTabName() const
 	return UE::AnimNext::Editor::CompilerResultsTabName;
 }
 
-void FAnimNextStateTreeEditorHost::OnWorkspaceFocussedAssetChanged(TObjectPtr<UObject> InObject) const
+bool FAnimNextStateTreeEditorHost::ShouldShowCompileButton() const
+{
+	return false;
+}
+
+void FAnimNextStateTreeEditorHost::OnWorkspaceFocussedDocumentChanged(TObjectPtr<UObject> InObject) const
 {
 	OnStateTreeChangedDelegate.Broadcast();
 }

@@ -760,7 +760,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					{
 						if(ExecutePin->GetLinks().Num() == 0)
 						{
-							static const FString UnlinkedExecuteMessage = TEXT("Node @@ has an unconnected Execute pin.\nThe function might cause unexpected behavior.");
+							static const FString UnlinkedExecuteMessage = TEXT("Node @@ has an unconnected Execute pin. The function might cause unexpected behavior.");
 							Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, UnlinkedExecuteMessage);
 							bEncounteredGraphError = true;
 						}
@@ -779,7 +779,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			// for variable let's validate ill formed variable nodes
 			if(URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelNode))
 			{
-				static const FString IllFormedVariableNodeMessage = TEXT("Variable Node @@ is ill-formed (pin type doesn't match the variable type).\nConsider to recreate the node.");
+				static const FString IllFormedVariableNodeMessage = TEXT("Variable Node @@ is ill-formed (pin type doesn't match the variable type). Consider recreating the node.");
 
 				const FRigVMGraphVariableDescription VariableDescription = VariableNode->GetVariableDescription();
 				const TArray<FRigVMGraphVariableDescription> LocalVariables = VisitedGraph->GetLocalVariables(true);
@@ -1514,7 +1514,6 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	if (!CurrentCompilationFunction)
 	{
 		CompileTimer.Stop();
-		WorkData.ReportInfof(TEXT("Total Compilation time %f\n"), CompilationTime*1000);
 
 		WorkData.VM->SetVMHash(WorkData.VM->ComputeVMHash());
 		WorkData.VM->GetByteCode().SetPublicContextPathName((WorkData.Context&& WorkData.Context->GetContextPublicDataStruct() != nullptr) ? WorkData.Context->GetContextPublicDataStruct()->GetPathName() : FString());

@@ -29,8 +29,11 @@ public:
 private:
 	void CreateMessageLog(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak);
 
+	void HandleMessageTokenClicked(const TSharedRef<IMessageToken>& InToken);
+
 	TSharedPtr<class IMessageLogListing> CompilerResultsListing;
 	TSharedPtr<class SWidget> CompilerResults;
+	TWeakPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditorWeak;
 };
 
 struct FAnimNextCompilerResultsTabSummoner : public FWorkflowTabFactory

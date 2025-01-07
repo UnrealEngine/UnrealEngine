@@ -67,6 +67,16 @@ void FWorkspaceEditorModule::UnregisterObjectDocumentType(const FTopLevelAssetPa
 	ObjectDocumentArgs.Remove(InClassPath);
 }
 
+void FWorkspaceEditorModule::RegisterDocumentSubObjectType(const FTopLevelAssetPath& InClassPath, const FDocumentSubObjectArgs& InParams)
+{
+	DocumentSubObjectArgs.Add(InClassPath, InParams);
+}
+
+void FWorkspaceEditorModule::UnregisterDocumentSubObjectType(const FTopLevelAssetPath& InClassPath)
+{
+	DocumentSubObjectArgs.Remove(InClassPath);
+}
+
 FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraphDocumentWidgetArgs& InArgs)
 {
 	FObjectDocumentArgs Args;
@@ -287,6 +297,11 @@ const FObjectDocumentArgs* FWorkspaceEditorModule::FindObjectDocumentType(const 
 	}
 
 	return FoundArgs;
+}
+
+const FDocumentSubObjectArgs* FWorkspaceEditorModule::FindDocumentSubObjectType(const UObject* InObject) const
+{
+	return DocumentSubObjectArgs.Find(InObject->GetClass()->GetClassPathName());
 }
 
 TArray<FTopLevelAssetPath> FWorkspaceEditorModule::GetAllowedObjectTypesForArea(FName InSpawnLocation) const

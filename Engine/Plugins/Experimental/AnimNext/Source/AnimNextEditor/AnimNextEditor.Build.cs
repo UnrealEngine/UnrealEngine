@@ -49,6 +49,9 @@ namespace UnrealBuildTool.Rules
 					"Kismet",
 					"AdvancedWidgets", 
 					"SceneOutliner",
+					"EditorFramework",
+					"InteractiveToolsFramework",
+					"EditorInteractiveToolsFramework",
 				}
 			);
 		}

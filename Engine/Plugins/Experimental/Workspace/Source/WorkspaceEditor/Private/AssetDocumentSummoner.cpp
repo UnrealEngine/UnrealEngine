@@ -35,7 +35,7 @@ void FAssetDocumentSummoner::OnTabActivated(TSharedPtr<SDockTab> Tab) const
 	TSharedRef<SWorkspaceTabWrapper> TabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(Tab->GetContent());
 	if (UObject* DocumentAsset = TabWrapper->GetDocumentObject().Get())
 	{
-		HostingAppPtr.Pin()->SetFocussedAsset(DocumentAsset);
+		HostingAppPtr.Pin()->SetFocussedDocument(DocumentAsset);
 	}
 }
 

@@ -279,8 +279,7 @@ void STraitEditorView::RefreshTraitStackTraitsStatus()
 
 			TArray<TSharedPtr<FTraitDataEditorDef>>& CurrentTraitsData = *(TraitEditorSharedData->CurrentTraitsDataShared.Get());
 
-			FMessageLog Log("AnimNextCompilerResults");
-			Log.NewPage(LOCTEXT("TraitStackCompileResults", "Trait Stack Compilation"));
+			TArray<TSharedRef<FTokenizedMessage>> Messages;
 
 			const int32 NumTraits = CurrentTraitsData.Num();
 			for (int32 i = NumTraits - 1; i >= 0; i--)
@@ -305,7 +304,7 @@ void STraitEditorView::RefreshTraitStackTraitsStatus()
 					{
 						const EMessageSeverity::Type Severity = (StatusMessage.Status == FTraitStackTraitStatus::EStackStatus::Warning) ? EMessageSeverity::Warning : EMessageSeverity::Error;
 						const FText& MessageText = StatusMessage.MessageText;
-						Log.AddMessage(FTokenizedMessage::Create(Severity, FText::Format(LOCTEXT("TraitEditorLogTraitNameErrorFormat", "{0}: {1}"), TraitData->TraitDisplayName, MessageText)));
+						Messages.Add(FTokenizedMessage::Create(Severity, FText::Format(LOCTEXT("TraitEditorLogTraitNameErrorFormat", "{0}: {1}"), TraitData->TraitDisplayName, MessageText)));
 					}
 
 					// Open tab to display errors
@@ -314,6 +313,13 @@ void STraitEditorView::RefreshTraitStackTraitsStatus()
 						WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(UE::AnimNext::Editor::CompilerResultsTabName));
 					}
 				}
+			}
+
+			if(Messages.Num())
+			{
+				FMessageLog Log("AnimNextCompilerResults");
+				Log.NewPage(LOCTEXT("TraitStackCompileResults", "Trait Stack Compilation"));
+				Log.AddMessages(Messages);
 			}
 		}
 		else

@@ -16,7 +16,7 @@ public:
 	virtual FSimpleMulticastDelegate& OnStateTreeChanged() override;
 	virtual TSharedPtr<IDetailsView> GetAssetDetailsView() override;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() override;
-
+	virtual bool ShouldShowCompileButton() const override;
 	virtual FName GetCompilerLogName() const override;
 	virtual FName GetCompilerTabName() const override;
 

@@ -44,6 +44,7 @@ protected:
 
 	void Compile();
 	bool CanCompile() const;
+	bool IsCompileVisible() const;
 
 	bool HasValidStateTree() const;
 	

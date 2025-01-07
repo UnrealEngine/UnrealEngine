@@ -7,6 +7,7 @@
 
 class UAnimNextWorkspaceSchema;
 class FAnimNextGraphPanelNodeFactory;
+class UAnimNextWorkspaceEditorMode;
 
 namespace UE::AnimNext::Editor
 {
@@ -25,6 +26,8 @@ namespace UE::AnimNext::Editor
 class FAnimNextEditorModule : public IAnimNextEditorModule
 {
 	friend UAnimNextWorkspaceSchema;
+	friend UAnimNextWorkspaceEditorMode;
+
 private:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -36,12 +39,16 @@ private:
 	virtual void RemoveWorkspaceSupportedAssetClass(const FTopLevelAssetPath& InClassAssetPath) override;
 	virtual FDelegateHandle RegisterGraphMenuActionsProvider(const FOnCollectGraphMenuActionsDelegate& InCollectDelegate) override;
 	virtual void UnregisterGraphMenuActionsProvider(const FDelegateHandle& InDelegateHandle) override;
+	virtual void RegisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath, FAssetCompilationHandlerFactoryDelegate InAssetCompilationHandlerFactory) override;
+	virtual void UnregisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath) override;
 
 private:
 	void CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& InActionMenuContextData);
 
 	void RegisterWorkspaceDocumentTypes(Workspace::IWorkspaceEditorModule& WorkspaceEditorModule);
 	void UnregisterWorkspaceDocumentTypes();
+
+	const FAssetCompilationHandlerFactoryDelegate* FindAssetCompilationHandlerFactory(UClass* InAssetClass) const;
 
 private:
 	/** Type identifier for parameter names */
@@ -53,6 +60,8 @@ private:
 	TArray<FTopLevelAssetPath> SupportedAssetClasses;
 
 	FCollectGraphMenuActionsMulticast OnCollectGraphMenuActionsDelegateImpl;
+
+	TMap<FTopLevelAssetPath, FAssetCompilationHandlerFactoryDelegate> AssetCompilationHandlerFactories;
 
 	friend class FLocatorContext;
 };

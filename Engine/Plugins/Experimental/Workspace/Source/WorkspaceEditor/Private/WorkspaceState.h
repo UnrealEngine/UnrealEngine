@@ -33,10 +33,18 @@ class UWorkspaceState : public UObject
 	// Update soft object paths to any assets we reference
 	void HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName);
 
+	// Accessors for user state
+	void SetUserState(FInstancedStruct&& InUserState) { UserState = MoveTemp(InUserState); }
+	const FInstancedStruct& GetUserState() const { return UserState; }
+
 	// Path to the workspace we are persisting, to allow files to be more easily parsed out
 	UPROPERTY()
 	FSoftObjectPath WorkspacePath;
-	
+
+	// User workspace state
+	UPROPERTY()
+	FInstancedStruct UserState;
+
 	// All the workspace documents we are persisting
 	UPROPERTY()
 	TArray<TInstancedStruct<FWorkspaceDocumentState>> DocumentStates;

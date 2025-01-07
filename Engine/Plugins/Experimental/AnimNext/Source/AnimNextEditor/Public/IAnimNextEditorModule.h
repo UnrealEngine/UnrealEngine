@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/TopLevelAssetPath.h"
 
 class SWidget;
 class IMessageLogListing;
@@ -23,6 +24,10 @@ const FLazyName LogListingName("AnimNextCompilerResults");
 
 struct FVariablePickerArgs;
 struct FActionMenuContextData;
+class IAssetCompilationHandler;
+
+// A factory function used to make an asset compilation handler for an asset
+using FAssetCompilationHandlerFactoryDelegate = TDelegate<TSharedRef<IAssetCompilationHandler>(UObject*)>;
 
 class IAnimNextEditorModule : public IModuleInterface
 {
@@ -54,6 +59,15 @@ public:
 	// Unregister a graph context menu actions provider
 	// @param InDelegateHandle Handle of the delegate to remove
 	virtual void UnregisterGraphMenuActionsProvider(const FDelegateHandle& InDelegateHandle) = 0;
+
+	// Register an asset compilation handler
+	// @param InClassPath The path of the asset's class
+	// @param InAssetCompilerFactory A factory function used to make an asset compiler for an asset
+	virtual void RegisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath, FAssetCompilationHandlerFactoryDelegate InAssetCompilationHandlerFactory) = 0;
+
+	// Unregister an asset compilation handler
+	// @param InClassPath The path of the asset's class
+	virtual void UnregisterAssetCompilationHandler(const FTopLevelAssetPath& InClassPath) = 0;
 };
 
 }

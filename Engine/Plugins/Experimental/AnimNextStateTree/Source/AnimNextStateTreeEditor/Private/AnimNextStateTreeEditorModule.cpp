@@ -23,6 +23,7 @@
 #include "ToolMenus.h"
 #include "Framework/MultiBox/ToolMenuBase.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "StateTreeAssetCompilationHandler.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeEditorModule"
 
@@ -33,6 +34,12 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	// Register StateTree as supported asset in AnimNext workspaces
 	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("AnimNextEditor");	
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UAnimNextStateTree::StaticClass()->GetClassPathName());
+	AnimNextEditorModule.RegisterAssetCompilationHandler(UAnimNextStateTree::StaticClass()->GetClassPathName(), Editor::FAssetCompilationHandlerFactoryDelegate::CreateLambda([](UObject* InAsset)
+	{
+		TSharedRef<FStateTreeAssetCompilationHandler> CompilationHandler = MakeShared<FStateTreeAssetCompilationHandler>(InAsset);
+		CompilationHandler->Initialize();
+		return CompilationHandler;
+	}));
 
 	// Extend Workspace Editor layout to deal with StateTreeEditorMode tabs
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
@@ -321,6 +328,7 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 		if( Editor::IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::Get().GetModulePtr<Editor::IAnimNextEditorModule>("AnimNextEditor"))
 		{
 			AnimNextEditorModule->RemoveWorkspaceSupportedAssetClass(UStateTree::StaticClass()->GetClassPathName());
+			AnimNextEditorModule->UnregisterAssetCompilationHandler(UAnimNextStateTree::StaticClass()->GetClassPathName());
 		}
 	}
 }

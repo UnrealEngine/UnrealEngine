@@ -2,7 +2,10 @@
 
 #include "Entries/AnimNextRigVMAssetEntry.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "AnimNextScopedCompilerResults.h"
 #include "Misc/TransactionObjectEvent.h"
+
+#define LOCTEXT_NAMESPACE "AnimNextRigVMAssetEntry"
 
 void UAnimNextRigVMAssetEntry::Initialize(UAnimNextRigVMAssetEditorData* InEditorData)
 {
@@ -42,6 +45,11 @@ void UAnimNextRigVMAssetEntry::BroadcastModified(EAnimNextEditorDataNotifType In
 {
 	if(UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(GetOuter()))
 	{
+		// Modifications here can trigger compilation, so add a scope to catch compile batches
+		UE::AnimNext::UncookedOnly::FScopedCompilerResults CompilerResults(LOCTEXT("ModifiedAssetsJobName", "Modified Assets"));
+
 		EditorData->BroadcastModified(InType, this);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

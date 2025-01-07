@@ -18,7 +18,7 @@ public:
 	virtual ~IStateTreeEditorHost() = default;
 	virtual FName GetCompilerLogName() const = 0;
 	virtual FName GetCompilerTabName() const = 0;
-	
+	virtual bool ShouldShowCompileButton() const = 0;
 	virtual UStateTree* GetStateTree() const = 0;
 	virtual FSimpleMulticastDelegate& OnStateTreeChanged() = 0;
 	virtual TSharedPtr<IDetailsView> GetAssetDetailsView() = 0;

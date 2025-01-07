@@ -352,10 +352,11 @@ void UAnimNextDataInterfaceEntry::HandleDataInterfaceModified(UAnimNextRigVMAsse
 	case EAnimNextEditorDataNotifType::EntryRemoved:
 	case EAnimNextEditorDataNotifType::EntryRenamed:
 	case EAnimNextEditorDataNotifType::EntryAccessSpecifierChanged:
+	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 		if(UAnimNextRigVMAssetEditorData* EditorData = GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 		{
-			EditorData->RecompileVM();
+			EditorData->RequestAutoVMRecompilation();
 		}
 		break;
 	default:

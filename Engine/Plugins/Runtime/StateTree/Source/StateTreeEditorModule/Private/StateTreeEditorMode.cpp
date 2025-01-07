@@ -339,7 +339,7 @@ void UStateTreeEditorMode::BindToolkitCommands(const TSharedRef<FUICommandList>&
 		FExecuteAction::CreateUObject(this, &UStateTreeEditorMode::Compile),
 		FCanExecuteAction::CreateUObject(this, &UStateTreeEditorMode::CanCompile),
 		FIsActionChecked(),
-		FIsActionButtonVisible::CreateUObject(this, &UStateTreeEditorMode::HasValidStateTree));
+		FIsActionButtonVisible::CreateUObject(this, &UStateTreeEditorMode::IsCompileVisible));
 
 	ToolkitCommands->MapAction(
 		FStateTreeEditorCommands::Get().SaveOnCompile_Never,
@@ -432,6 +432,23 @@ bool UStateTreeEditorMode::CanCompile() const
 		return false;
 	}
 
+	return true;
+}
+
+bool UStateTreeEditorMode::IsCompileVisible() const
+{
+	if(!HasValidStateTree())
+	{
+		return false;
+	}
+
+	if (const UContextObjectStore* ContextObjectStore = GetToolManager()->GetContextObjectStore())
+	{
+		if (const UStateTreeEditorContext* Context = ContextObjectStore->FindContext<UStateTreeEditorContext>())
+		{
+			return Context->EditorHostInterface->ShouldShowCompileButton();
+		}
+	}
 	return true;
 }
 
