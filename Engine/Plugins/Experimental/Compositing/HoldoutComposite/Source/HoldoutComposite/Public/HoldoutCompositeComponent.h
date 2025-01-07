@@ -7,20 +7,21 @@
 
 #include "HoldoutCompositeComponent.generated.h"
 
-UCLASS(ClassGroup = Rendering, HideCategories=(Activation, Transform, Lighting, Rendering, Tags, Cooking, Physics, LOD, AssetUserData, Navigation), editinlinenew, meta = (BlueprintSpawnableComponent), MinimalAPI)
-class UHoldoutCompositeComponent : public USceneComponent
+UCLASS(ClassGroup = Rendering, HideCategories=(Activation, Transform, Lighting, Rendering, Tags, Cooking, Physics, LOD, AssetUserData, Navigation), editinlinenew, meta = (BlueprintSpawnableComponent))
+class HOLDOUTCOMPOSITE_API UHoldoutCompositeComponent : public USceneComponent
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	//~ Begin UActorComponent interface
-	HOLDOUTCOMPOSITE_API virtual void OnRegister() override;
-	HOLDOUTCOMPOSITE_API virtual void OnUnregister() override;
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
+	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	//~ End UActorComponent interface
 	
 	//~ Begin USceneComponent Interface.
-	HOLDOUTCOMPOSITE_API virtual void OnAttachmentChanged() override;
-	HOLDOUTCOMPOSITE_API virtual void DetachFromComponent(const FDetachmentTransformRules& DetachmentRules) override;
+	virtual void OnAttachmentChanged() override;
+	virtual void DetachFromComponent(const FDetachmentTransformRules& DetachmentRules) override;
 	//~ End USceneComponent Interface
 
 	/* Get the enabled state of the component. */
@@ -34,7 +35,7 @@ public:
 private:
 
 	/* Private implementation of the register method. */
-	void RegisterCompositeImpl();
+	void RegisterCompositeImpl(bool bIsTick = false);
 
 	/* Private implementation of the unregister method. */
 	void UnregisterCompositeImpl();

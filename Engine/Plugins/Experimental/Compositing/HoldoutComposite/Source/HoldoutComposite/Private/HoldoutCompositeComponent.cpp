@@ -63,6 +63,15 @@ namespace UE
 UHoldoutCompositeComponent::UHoldoutCompositeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	if (UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick)
+	{
+		PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
+		PrimaryComponentTick.bStartWithTickEnabled = true;
+		PrimaryComponentTick.bCanEverTick = true;
+		PrimaryComponentTick.bTickEvenWhenPaused = true;
+		bTickInEditor = true;
+		bAutoActivate = true;
+	}
 }
 
 void UHoldoutCompositeComponent::OnRegister()
@@ -77,6 +86,14 @@ void UHoldoutCompositeComponent::OnUnregister()
 	UnregisterCompositeImpl();
 
 	Super::OnUnregister();
+}
+
+void UHoldoutCompositeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	constexpr bool bIsTick = true;
+	RegisterCompositeImpl(bIsTick);
 }
 
 void UHoldoutCompositeComponent::DetachFromComponent(const FDetachmentTransformRules& DetachmentRules)
@@ -136,15 +153,22 @@ void UHoldoutCompositeComponent::SetEnabled(bool bInIsEnabled)
 	}
 }
 
-void UHoldoutCompositeComponent::RegisterCompositeImpl()
+void UHoldoutCompositeComponent::RegisterCompositeImpl(bool bIsTick)
 {
+	using namespace UE::HoldoutComposite::Private;
+
+	if (GRegisterPrimitivesOnTick != bIsTick)
+	{
+		return;
+	}
+
 	if (!bIsEnabled)
 	{
 		return;
 	}
 
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	TArray<UPrimitiveComponent*> ParentPrimitives = UE::HoldoutComposite::Private::FindPrimitiveComponents(GetAttachParent());
+	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())
 	{
@@ -154,8 +178,10 @@ void UHoldoutCompositeComponent::RegisterCompositeImpl()
 
 void UHoldoutCompositeComponent::UnregisterCompositeImpl()
 {
+	using namespace UE::HoldoutComposite::Private;
+
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	TArray<UPrimitiveComponent*> ParentPrimitives = UE::HoldoutComposite::Private::FindPrimitiveComponents(GetAttachParent());
+	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())
 	{

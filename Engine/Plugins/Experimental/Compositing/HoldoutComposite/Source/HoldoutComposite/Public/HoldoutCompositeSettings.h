@@ -15,6 +15,17 @@ DECLARE_MULTICAST_DELEGATE(FOnDefaultCompositeSettingsChanged);
 
 class UPrimitiveComponent;
 
+namespace UE
+{
+	namespace HoldoutComposite
+	{
+		namespace Private
+		{
+			extern bool GRegisterPrimitivesOnTick;
+		}
+	}
+}
+
 /* Post-processing location of the main holdout composite pass. */
 UENUM()
 enum class EHoldoutCompositePassLocation
@@ -95,6 +106,8 @@ public:
 #endif
 	//~ End UDeveloperSettings interface
 
+	virtual void PostInitProperties() override;
+
 public:
 
 	// Ensure that the primitive class is allowed by checking against plugin settings.
@@ -112,6 +125,13 @@ public:
 	/** Delegate event that triggers when the default settings are changed.*/
 	FOnDefaultCompositeSettingsChanged OnDefaultCompositeSettingsChanged;
 #endif
+private:
+
+	/** Cache disable class pointers to prevent load object calls during allowed class checks. */
+	void CacheDisabledClasses();
+	
+	/** Cached list of disallowed class types. */
+	TArray<const UClass*> CachedDisabledPrimitiveClasses;
 };
 
 

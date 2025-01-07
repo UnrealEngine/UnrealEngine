@@ -143,7 +143,7 @@ bool UHoldoutCompositeSubsystem::EnableHoldoutSettingsNotification() const
 
 bool UHoldoutCompositeSubsystem::IsProjectSettingsValid()
 {
-	URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();
+	const URendererSettings* RendererSettings = GetDefault<URendererSettings>();
 	check(RendererSettings);
 
 	const bool bValidSettings = 

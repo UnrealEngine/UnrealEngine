@@ -19,10 +19,14 @@ class HOLDOUTCOMPOSITE_API AHoldoutComposite : public AActor
 
 public:
 
+	AHoldoutComposite(const FObjectInitializer& ObjectInitializer);
+	~AHoldoutComposite();
+
 	//~ Begin AActor Interface
 	virtual void PostActorCreated();
 	virtual void PostRegisterAllComponents() override;
 	virtual void PostUnregisterAllComponents() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void BeginDestroy() override;
 	//~ End AActor Interface
 
@@ -30,6 +34,7 @@ public:
 	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
+	virtual bool ShouldTickIfViewportsOnly() const override;
 #endif // WITH_EDITOR
 
 	/* Get the enabled state of the component. */
@@ -75,7 +80,7 @@ public:
 private:
 
 	/* Private implementation of the register method. */
-	void RegisterCompositeImpl();
+	void RegisterCompositeImpl(bool bIsTick = false);
 
 	/* Private implementation of the unregister method. */
 	void UnregisterCompositeImpl();

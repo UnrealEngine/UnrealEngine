@@ -45,6 +45,24 @@ namespace UE
 	}
 }
 
+AHoldoutComposite::AHoldoutComposite(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	if (UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick)
+	{
+		PrimaryActorTick.bCanEverTick = true;
+		PrimaryActorTick.bTickEvenWhenPaused = true;
+		PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+
+		PrimaryActorTick.bStartWithTickEnabled = true;
+		bAllowTickBeforeBeginPlay = true;
+	}
+
+	SetActorEnableCollision(false);
+}
+
+AHoldoutComposite::~AHoldoutComposite() = default;
+
 void AHoldoutComposite::PostActorCreated()
 {
 	Super::PostActorCreated();
@@ -83,6 +101,14 @@ void AHoldoutComposite::PostUnregisterAllComponents()
 	UnregisterCompositeImpl();
 }
 
+void AHoldoutComposite::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	constexpr bool bIsTick = true;
+	RegisterCompositeImpl(bIsTick);
+}
+
 void AHoldoutComposite::BeginDestroy()
 {
 	Super::BeginDestroy();
@@ -112,6 +138,10 @@ void AHoldoutComposite::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 		RegisterCompositeImpl();
 	}
 }
+bool AHoldoutComposite::ShouldTickIfViewportsOnly() const
+{
+	return UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick ? true : Super::ShouldTickIfViewportsOnly();
+}
 #endif
 
 bool AHoldoutComposite::IsEnabled() const
@@ -133,14 +163,26 @@ void AHoldoutComposite::SetEnabled(bool bInEnabled)
 	}
 }
 
-void AHoldoutComposite::RegisterCompositeImpl()
+void AHoldoutComposite::RegisterCompositeImpl(bool bIsTick)
 {
 	using namespace UE::HoldoutComposite::Private;
+
+	if (GRegisterPrimitivesOnTick != bIsTick)
+	{
+		return;
+	}
 
 	if (!bIsEnabled)
 	{
 		return;
 	}
+
+#if WITH_EDITOR
+	if (IsTemporarilyHiddenInEditor())
+	{
+		return;
+	}
+#endif
 
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
 	if (IsValid(Subsystem))

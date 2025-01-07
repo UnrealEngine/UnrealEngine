@@ -7,6 +7,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HoldoutCompositeSettings)
 
+bool UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick = true;
+static FAutoConsoleVariableRef CVarRefreshPrimitivesOnTick(
+	TEXT("HoldoutComposite.RefreshPrimitivesOnTick"),
+	UE::HoldoutComposite::Private::GRegisterPrimitivesOnTick,
+	TEXT("Refresh primitive registration on every tick. Enabled by default for use cases such as dynamic text 3D.\n")
+	TEXT("Read-only and to be set in a config file (requires restart)."),
+	ECVF_ReadOnly);
 
 FHoldoutCompositeSettings::FHoldoutCompositeSettings()
 	: bFollowSceneExposure(false)
@@ -57,19 +64,42 @@ void UHoldoutCompositePluginSettings::PostEditChangeProperty(FPropertyChangedEve
 	{
 		OnDefaultCompositeSettingsChanged.Broadcast();
 	}
+	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DisabledPrimitiveClasses))
+	{
+		CacheDisabledClasses();
+	}
 }
 #endif
 
+void UHoldoutCompositePluginSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	CacheDisabledClasses();
+}
+
 bool UHoldoutCompositePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const
 {
-	for (const FSoftClassPath& ObjectClass : DisabledPrimitiveClasses)
+	for (const UClass* ObjectClass : CachedDisabledPrimitiveClasses)
 	{
-		UClass* TransactionClass = ObjectClass.TryLoadClass<UObject>();
-		if (TransactionClass && InPrimitiveComponent->IsA(TransactionClass))
+		if (InPrimitiveComponent->IsA(ObjectClass))
 		{
 			return false;
 		}
 	}
 
 	return true;
+}
+
+void UHoldoutCompositePluginSettings::CacheDisabledClasses()
+{
+	CachedDisabledPrimitiveClasses.Reset(0);
+
+	for (const FSoftClassPath& ObjectClass : DisabledPrimitiveClasses)
+	{
+		if (const UClass* DisabledClass = ObjectClass.TryLoadClass<UObject>())
+		{
+			CachedDisabledPrimitiveClasses.Add(DisabledClass);
+		}
+	}
 }
