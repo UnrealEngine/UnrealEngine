@@ -37,7 +37,7 @@ public:
 	void AddKeys(TArrayView<const FKeyPosition> InPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override
 	{
 	}
-	void RemoveKeys(TArrayView<const FKeyHandle> InKeys) override
+	void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override
 	{
 	}
 	void GetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyPosition> OutKeyPositions) const override

@@ -1550,7 +1550,7 @@ FReply FNiagaraDataInterfaceCurveDetailsBase::CurveTemplateSelected(TWeakObjectP
 				{
 					TArray<FKeyHandle> KeyHandles;
 					CurveModel->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
-					CurveModel->RemoveKeys(KeyHandles);
+					CurveModel->RemoveKeys(KeyHandles,0.0);
 
 					const FRichCurve& FloatCurve = FloatCurveAsset->FloatCurve;
 					for (auto KeyIterator = FloatCurve.GetKeyHandleIterator(); KeyIterator; ++KeyIterator)

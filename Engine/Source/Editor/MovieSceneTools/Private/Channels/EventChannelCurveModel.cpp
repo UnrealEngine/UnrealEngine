@@ -95,7 +95,7 @@ bool FEventChannelCurveModel::Evaluate(double Time, double& OutValue) const
 	return false;
 }
 
-void FEventChannelCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys)
+void FEventChannelCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
 	FMovieSceneEventChannel* Channel = ChannelHandle.Get();
 	UMovieSceneSection*      Section = WeakSection.Get();

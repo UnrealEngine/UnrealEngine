@@ -179,7 +179,7 @@ void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurve
 				}
 			}
 			Curve->Modify();
-			Curve->RemoveKeys(KeysToRemove);
+			Curve->RemoveKeys(KeysToRemove,0.0);
 		}
 	}
 }

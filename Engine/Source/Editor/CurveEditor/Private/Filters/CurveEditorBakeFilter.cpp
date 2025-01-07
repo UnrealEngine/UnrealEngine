@@ -239,7 +239,7 @@ void UCurveEditorBakeFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEd
 
 
 		// Remove all the old in-between keys and add the new ones
-		Curve->RemoveKeys(KeyHandles);
+		Curve->RemoveKeys(KeyHandles,0.0);
 		Curve->AddKeys(NewKeyPositions, NewKeyAttributes, &NewKeyHandlesView);
 
 		for (const TOptional<FKeyHandle>& Handle : NewKeyHandlesView)

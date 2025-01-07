@@ -100,12 +100,18 @@ public:
 	 */
 	virtual void AddKeys(TArrayView<const FKeyPosition> InPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles = nullptr) = 0;
 
+	UE_DEPRECATED(5.6, "Implement the version that uses the current time.")
+	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys)
+	{
+		RemoveKeys(InKeys, 0.0);
+	}
 	/**
 	 * Remove all the keys with the specified key handles from this curve
 	 *
-	 * @param InKeys                  Array of key handles to be removed from this curve
+	 * @param InKeys				Array of key handles to be removed from this curve
+	 * @param InCurrentTime			Current time slider position, may be used to set any default value to the current value at that time if no keys exist
 	 */
-	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys) = 0;
+	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) = 0;
 
 	/**
 	 * Retrieve all key positions that pertain to the specified input key handles

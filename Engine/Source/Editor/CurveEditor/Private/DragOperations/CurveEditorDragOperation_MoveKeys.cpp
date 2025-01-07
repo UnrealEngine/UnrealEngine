@@ -158,7 +158,7 @@ void FCurveEditorDragOperation_MoveKeys::OnEndDrag(FVector2D InitialPosition, FV
 			}
 
 			// Remove any keys that overlap before moving new keys on top
-			Curve->RemoveKeys(KeysToRemove);
+			Curve->RemoveKeys(KeysToRemove, 0.0);
 			// Then, move the keys
 			Curve->SetKeyPositions(KeyData.Handles, KeyData.LastDraggedKeyPositions, EPropertyChangeType::ValueSet);
 		}

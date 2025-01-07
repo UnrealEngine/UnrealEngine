@@ -21,7 +21,7 @@ public:
 
 	//~ Begin FRichCurveEditorModel
 	virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
-	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys) override;
+	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
 	virtual void SetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyPosition> InKeyPositions, EPropertyChangeType::Type ChangeType) override;
 	virtual bool IsValid() const override;
 	virtual FRichCurve& GetRichCurve() override;

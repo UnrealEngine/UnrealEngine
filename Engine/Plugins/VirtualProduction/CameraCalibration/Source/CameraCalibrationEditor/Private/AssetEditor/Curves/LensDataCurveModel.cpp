@@ -23,7 +23,7 @@ void FLensDataCurveModel::AddKeys(TArrayView<const FKeyPosition> InKeyPositions,
 	//Don't support adding keys from curve editor by default. Specific models can override
 }
 
-void FLensDataCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys)
+void FLensDataCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
 	//Don't support removing keys from curve editor by default. Specific models can override
 }

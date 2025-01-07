@@ -161,7 +161,7 @@ void UCurveEditorFFTFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEdi
 		}
 
 		// Our curve model is still full of baked data. We do this as a second loop otherwise as we added keys, the sampling evaluation would be incorrect.
-		CurveModel->RemoveKeys(BakedKeyHandles);
+		CurveModel->RemoveKeys(BakedKeyHandles, 0.0);
 
 		FKeyHandleSet& SelectedHandleSet = OutKeysToSelect.Add(Pair.Key);
 		for(int32 KeyIndex = 0; KeyIndex < OriginalKeyPositions.Num(); KeyIndex++)

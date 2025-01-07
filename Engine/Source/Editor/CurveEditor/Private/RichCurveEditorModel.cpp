@@ -278,7 +278,7 @@ bool FRichCurveEditorModel::Evaluate(double Time, double& OutValue) const
 	return false;
 }
 
-void FRichCurveEditorModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys)
+void FRichCurveEditorModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
 	if (UObject* Owner = WeakOwner.Get())
 	{
@@ -286,12 +286,20 @@ void FRichCurveEditorModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys)
 		{
 			Owner->Modify();
 			FRichCurve& RichCurve = GetRichCurve();
+
+			double CurrentValue = 0.0;
+			Evaluate(InCurrentTime, CurrentValue);
+
 			for (FKeyHandle Handle : InKeys)
 			{
 				if (RichCurve.IsKeyHandleValid(Handle))
 				{
 					RichCurve.DeleteKey(Handle);
 				}
+			}
+			if (RichCurve.GetNumKeys() == 0)
+			{
+				RichCurve.DefaultValue = CurrentValue;
 			}
 
 			CurveModifiedDelegate.Broadcast();

@@ -210,7 +210,7 @@ void UCurveEditorSmartReduceFilter::SmartReduce(FCurveModel* Curve, const FSmart
 	TArray<double> Velocities;
 	Difference(Cache.Positions, Velocities);
 	Curve->Modify();
-	Curve->RemoveKeys(KeyHandles);
+	Curve->RemoveKeys(KeyHandles, 0.0);
 	FKeyAttributes NewDefaultAttribute;
 	NewDefaultAttribute.SetInterpMode(ERichCurveInterpMode::RCIM_Cubic);
 	NewDefaultAttribute.SetTangentMode(ERichCurveTangentMode::RCTM_SmartAuto);

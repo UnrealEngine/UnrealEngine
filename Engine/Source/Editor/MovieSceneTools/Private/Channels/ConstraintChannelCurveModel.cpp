@@ -160,7 +160,7 @@ bool FConstraintChannelCurveModel::Evaluate(double Time, double& OutValue) const
 	return false;
 }
 
-void FConstraintChannelCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys)
+void FConstraintChannelCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
 	FMovieSceneConstraintChannel* Channel = GetChannel();
 	UMovieSceneSection* Section = WeakSection.Get();

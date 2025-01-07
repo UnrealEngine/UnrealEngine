@@ -1645,6 +1645,12 @@ bool FCurveEditor::CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys*
 	// because mixing the pasted results with the original results wouldn't make any sense.
 	if (bInOverwriteRange)
 	{
+		double CurrentTime = 0.0;
+		if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
+		{
+			FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+			CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
+		}
 		TArray<FKeyHandle> KeysToRemove;
 		double MinKeyTime = TNumericLimits<double>::Max();
 		double MaxKeyTime = TNumericLimits<double>::Lowest(); 
@@ -1671,7 +1677,7 @@ bool FCurveEditor::CopyBufferCurveToCurveID(const UCurveEditorCopyableCurveKeys*
 			TargetCurve->GetKeys(MinKeyTime, MaxKeyTime, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeysToRemove);
 		}
 
-		TargetCurve->RemoveKeys(KeysToRemove);
+		TargetCurve->RemoveKeys(KeysToRemove, CurrentTime);
 	}
 
 	for (int32 Index = 0; Index < InSourceCurve->KeyPositions.Num(); ++Index)
@@ -1890,12 +1896,19 @@ void FCurveEditor::DeleteSelection()
 {
 	FScopedTransaction Transaction(LOCTEXT("DeleteKeys", "Delete Keys"));
 
+	double CurrentTime = 0.0;
+	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
+	{
+		FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+		CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
+	}
+
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
 	{
 		if (FCurveModel* Curve = FindCurve(Pair.Key))
 		{
 			Curve->Modify();
-			Curve->RemoveKeys(Pair.Value.AsArray());
+			Curve->RemoveKeys(Pair.Value.AsArray(), CurrentTime);
 		}
 	}
 
@@ -2213,8 +2226,14 @@ void FCurveEditor::ApplyBufferedCurveToTarget(const IBufferedCurveModel* Buffere
 	TArray<FKeyHandle> TargetKeyHandles;
 	TargetCurve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TargetKeyHandles);
 
+	double CurrentTime = 0.0;
+	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
+	{
+		FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+		CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
+	}
 	// Clear our current keys from the target curve
-	TargetCurve->RemoveKeys(TargetKeyHandles);
+	TargetCurve->RemoveKeys(TargetKeyHandles, CurrentTime);
 
 	// Now put our buffered keys into the target curve
 	TargetCurve->AddKeys(KeyPositions, KeyAttributes);

@@ -103,7 +103,7 @@ void FRealCurveModel::AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TAr
 	// Left empty for now - The curve editor cannot directly add/remove keys to RealCurves
 }
 
-void FRealCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys)
+void FRealCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
 	// Left empty for now - The curve editor cannot directly add/remove keys to RealCurves
 }
