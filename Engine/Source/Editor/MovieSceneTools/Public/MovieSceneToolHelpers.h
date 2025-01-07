@@ -45,6 +45,7 @@ struct FBakingAnimationKeySettings;
 struct FKeyDataOptimizationParams;
 class UMovieSceneSubSection;
 enum class EMovieSceneTransformChannel : uint32;
+class UMovieScene3DTransformTrack;
 
 namespace fbxsdk
 {
@@ -1094,6 +1095,12 @@ public:
 		const TArray<FFrameNumber>& Frames,
 		const TArray<FTransform>& InLocalTransforms,
 		const EMovieSceneTransformChannel& InChannels);
+
+	/** Import an animation sequence's root transforms into a transform section */
+	static void ImportAnimSequenceTransforms(const TSharedRef<ISequencer>& Sequencer, const FAssetData& Asset, UMovieScene3DTransformTrack* TransformTrack);
+
+	/** Import an animation sequence's root transforms into a transform section */
+	static void ImportAnimSequenceTransformsEnterPressed(const TSharedRef<ISequencer>& Sequencer, const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack);
 };
 
 // Helper to make spawnables persist throughout the export process and then restore properly afterwards

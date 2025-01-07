@@ -183,12 +183,6 @@ private:
 
 private:
 
-	/** Import an animation sequence's root transforms into a transform section */
-	void ImportAnimSequenceTransforms(const FAssetData& Asset, UMovieScene3DTransformTrack* TransformTrack);
-
-	/** Import an animation sequence's root transforms into a transform section */
-	void ImportAnimSequenceTransformsEnterPressed(const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack);
-
 	/** ConstraintChannel Delegates*/
 	FDelegateHandle OnSceneComponentConstrainedHandle;
 	void HandleOnConstraintAdded(IMovieSceneConstrainedSection* InSection, FMovieSceneConstraintChannel* InConstraintChannel);
