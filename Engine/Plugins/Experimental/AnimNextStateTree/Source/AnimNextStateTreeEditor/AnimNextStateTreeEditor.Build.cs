@@ -32,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"WorkspaceEditor",
 					"StateTreeEditorModule",
 					"StateTreeModule",
+					"PropertyBindingUtils",
 					"AnimNextStateTreeUncookedOnly",
 					"AnimNextEditor",
 					"SlateCore",
