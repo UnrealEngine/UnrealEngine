@@ -35,6 +35,7 @@ using HordeServer.Auditing;
 using HordeServer.Authentication;
 using HordeServer.Configuration;
 using HordeServer.Dashboard;
+using HordeServer.Perforce;
 using HordeServer.Plugins;
 using HordeServer.Server;
 using HordeServer.Server.Notices;
@@ -939,7 +940,8 @@ namespace HordeServer
 			services.AddHealthChecks()
 				.AddCheck("self", () => HealthCheckResult.Healthy(), tags: new[] { "self" })
 				.AddCheck<RedisService>("redis")
-				.AddCheck<MongoService>("mongo");
+				.AddCheck<MongoService>("mongo")
+				.AddCheck<PerforceLoadBalancer>("p4lb");
 		}
 
 		// This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
