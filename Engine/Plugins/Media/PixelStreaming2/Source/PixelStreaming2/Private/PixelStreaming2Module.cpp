@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "PixelStreaming2Module.h"
 
 #include "Blueprints/PixelStreaming2InputComponent.h"

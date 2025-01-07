@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "VideoSource.h"
 
 namespace UE::PixelStreaming2
