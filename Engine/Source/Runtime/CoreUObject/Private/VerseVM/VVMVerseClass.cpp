@@ -340,7 +340,7 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 		return;
 	}
 
-	// PropertiesWrittenByInitCDO will not contain the properties initialized in the super-class so 
+	// PropertiesWrittenByInitCDO will not contain the properties initialized in the super-class so
 	// we need to traverse the class hierarchy upwards until we no longer have a Verse class.
 	const UClass* SuperClass = GetSuperClass();
 	if (SuperClass)
@@ -419,7 +419,6 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 }
 
 #endif // WITH_EDITORONLY_DATA
-
 
 #if WITH_EDITOR
 FTopLevelAssetPath UVerseClass::GetReinstancedClassPathName_Impl() const
