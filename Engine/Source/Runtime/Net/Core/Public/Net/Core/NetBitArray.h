@@ -200,6 +200,12 @@ public:
 	/** Clear the bit with the specified index */
 	void ClearBit(uint32 Index);
 
+	/** Do an Or operation on the specified index */
+	inline void OrBitValue(uint32 Index, bool bValue);
+
+	/** Do an And operation on the specified index */
+	inline void AndBitValue(uint32 Index, bool bValue);
+
 	/** Get the bit with the specified index */
 	bool GetBit(uint32 Index) const;
 
@@ -378,6 +384,12 @@ public:
 
 	/** Get the bit with the specified index */
 	inline bool GetBit(uint32 Index) const;
+
+	/** Do an Or operation on the specified index */
+	inline void OrBitValue(uint32 Index, bool bValue);
+
+	/** Do an And operation on the specified index */
+	inline void AndBitValue(uint32 Index, bool bValue);
 
 	/** Find first zero bit. Returns InvalidIndex if no zero bit was found */
 	inline uint32 FindFirstZero() const;
@@ -680,6 +692,28 @@ private:
 		const StorageWordType WordMask = (StorageWordType(1) << (Index & (WordBitCount - 1)));
 
 		return (Storage[WordIndex] & WordMask) != 0u;
+	}
+
+	static void OrBitValue(StorageWordType* Storage, const uint32 BitCount, const uint32 Index, const bool bValue)
+	{
+		UE_NETBITARRAY_CHECK(Index < BitCount);
+
+		const SIZE_T WordIndex = Index / WordBitCount;
+		const StorageWordType WordMask = (StorageWordType(1) << (Index & (WordBitCount - 1)));
+		const StorageWordType ValueMask = bValue ? WordMask : StorageWordType(0);
+
+		Storage[WordIndex] = Storage[WordIndex] | ValueMask;
+	}
+
+	static void AndBitValue(StorageWordType* Storage, const uint32 BitCount, const uint32 Index, const bool bValue)
+	{
+		UE_NETBITARRAY_CHECK(Index < BitCount);
+
+		const SIZE_T WordIndex = Index / WordBitCount;
+		const StorageWordType WordMask = (StorageWordType(1) << (Index & (WordBitCount - 1)));
+		const StorageWordType ValueMask = bValue ? ~StorageWordType(0) : ~WordMask;
+
+		Storage[WordIndex] = Storage[WordIndex] & ValueMask;
 	}
 
 	static uint32 FindFirstZero(const StorageWordType* Storage, const uint32 WordCount, const uint32 BitCount)
@@ -1146,6 +1180,16 @@ inline bool FNetBitArray::GetBit(uint32 Index) const
 	return FNetBitArrayHelper::GetBit(Storage.GetData(), BitCount, Index);
 }
 
+inline void FNetBitArray::OrBitValue(uint32 Index, bool bValue)
+{
+	FNetBitArrayHelper::OrBitValue(Storage.GetData(), BitCount, Index, bValue);
+}
+
+inline void FNetBitArray::AndBitValue(uint32 Index, bool bValue)
+{
+	FNetBitArrayHelper::AndBitValue(Storage.GetData(), BitCount, Index, bValue);
+}
+
 inline uint32 FNetBitArray::FindFirstZero() const
 {
 	return FNetBitArrayHelper::FindFirstZero(Storage.GetData(), Storage.Num(), BitCount);
@@ -1406,6 +1450,16 @@ void FNetBitArrayView::ClearBit(uint32 Index) const
 bool FNetBitArrayView::GetBit(uint32 Index) const
 {
 	return FNetBitArrayHelper::GetBit(Storage, BitCount, Index);
+}
+
+void FNetBitArrayView::OrBitValue(uint32 Index, bool bValue)
+{
+	FNetBitArrayHelper::OrBitValue(Storage, BitCount, Index, bValue);
+}
+
+void FNetBitArrayView::AndBitValue(uint32 Index, bool bValue)
+{
+	FNetBitArrayHelper::AndBitValue(Storage, BitCount, Index, bValue);
 }
 
 uint32 FNetBitArrayView::FindFirstZero() const

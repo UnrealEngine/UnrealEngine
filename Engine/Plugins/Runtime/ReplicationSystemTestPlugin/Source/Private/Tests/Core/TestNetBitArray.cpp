@@ -425,6 +425,125 @@ UE_NET_TEST(FNetBitArrayView, ClearBit)
 	UE_NET_ASSERT_FALSE(BitArray.GetBit(TestBitIndex));
 }
 
+UE_NET_TEST(FNetBitArrayView, OrBitValue)
+{
+	uint32 WordBuffer[] = { ~(0U), 0U, 0xAAAA };
+	FNetBitArrayView BitArray(&WordBuffer[0], 8 * sizeof(WordBuffer));
+	
+	// Test first uint32 (~0)
+	{
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(0, 32), 32U);
+
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(1));
+		BitArray.OrBitValue(1, true);
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(1));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(0, 32), 32U);
+
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(2));
+		BitArray.OrBitValue(2, false);
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(2));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(0, 32), 32U);
+	}
+
+	// Test second uint32 (0)
+	{
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(32, 32), 0U);
+
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(33));
+		BitArray.OrBitValue(33, true);
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(33));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(32, 32), 1U);
+
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(34));
+		BitArray.OrBitValue(34, false);
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(34));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(32, 32), 1U);
+	}
+
+	// Test third uint32 (0xAAAA)
+	{
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(64, 32), 8U);
+
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(65));
+		BitArray.OrBitValue(65, true);
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(65));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(64, 32), 8U);
+
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(66));
+		BitArray.OrBitValue(66, true);
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(66));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(64, 32), 9U);
+	}	
+}
+
+UE_NET_TEST(FNetBitArrayView, AndBitValue)
+{
+	uint32 WordBuffer[] = { ~(0U), 0U, 0xAAAA };
+	FNetBitArrayView BitArray(&WordBuffer[0], 8 * sizeof(WordBuffer));
+
+	// Test first uint32 (~0)
+	{
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(0, 32), 32U);
+
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(1));
+		BitArray.AndBitValue(1, true);
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(1));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(0, 32), 32U);
+
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(2));
+		BitArray.AndBitValue(2, false);
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(2));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(0, 32), 31U);
+	}
+
+	// Test second uint32 (0)
+	{
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(32, 32), 0U);
+
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(33));
+		BitArray.AndBitValue(33, true);
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(33));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(32, 32), 0U);
+
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(34));
+		BitArray.AndBitValue(34, false);
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(34));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(32, 32), 0U);
+	}
+
+	// Test third uint32 (0xAAAA)
+	{
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(64, 32), 8U);
+
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(64));
+		BitArray.AndBitValue(64, true);
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(64));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(64, 32), 8U);
+
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(65));
+		BitArray.AndBitValue(65, true);
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(65));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(64, 32), 8U);
+
+		UE_NET_ASSERT_TRUE(BitArray.GetBit(65));
+		BitArray.AndBitValue(65, false);
+		UE_NET_ASSERT_FALSE(BitArray.GetBit(65));
+
+		UE_NET_ASSERT_EQ(BitArray.CountSetBits(64, 32), 7U);
+	}
+}
 UE_NET_TEST(FNetBitArrayView, GetSetBit)
 {	
 	{
