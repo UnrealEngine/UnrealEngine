@@ -253,6 +253,12 @@ FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 	ECVF_Default);
 
 ///////////////////////////////////////////////////////////////////////////////
+[[nodiscard]] static UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority()
+{
+	return GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
+}
+
+///////////////////////////////////////////////////////////////////////////////
 static bool LatencyTest(FStringView Url, FStringView Path)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::LatencyTest);
@@ -1237,10 +1243,9 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 			check(Buffer.GetData() != nullptr);
 			ChunkRequest->bCached = true;
 
-			UE::Tasks::ETaskPriority TaskPriority = GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
 			Launch(UE_SOURCE_LOCATION, [this, ChunkRequest] {
 				CompleteRequest(ChunkRequest);
-			}, TaskPriority);
+			}, GetRequestCompletionTaskPriority());
 			return true;
 		}
 
@@ -1249,12 +1254,11 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 			InflightCacheRequestCount.fetch_add(1, std::memory_order_relaxed);
 
 			FTaskEvent OnReadyEvent(TEXT("IasCacheMaterializeDone"));
-			UE::Tasks::ETaskPriority TaskPriority = GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities)-1)];
 
 			Launch(UE_SOURCE_LOCATION, [this, ChunkRequest] {
 				InflightCacheRequestCount.fetch_sub(1, std::memory_order_relaxed);
 				CompleteMaterialize(ChunkRequest);
-			}, OnReadyEvent, TaskPriority);
+			}, OnReadyEvent, GetRequestCompletionTaskPriority());
 
 			EIoErrorCode& OutStatus = ChunkRequest->CacheGetStatus;
 			Cache->Materialize(Key, Buffer, OutStatus, MoveTemp(OnReadyEvent));
@@ -1586,11 +1590,10 @@ void FOnDemandIoBackend::ProcessHttpRequests(FHttpClient& HttpClient, FBitWindow
 							}
 							}
 
-							UE::Tasks::ETaskPriority TaskPriority = GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
 							UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChunkRequest]()
 							{
 								CompleteRequest(ChunkRequest);
-							}, TaskPriority);
+							}, GetRequestCompletionTaskPriority());
 						});
 				}
 			}
