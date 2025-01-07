@@ -353,6 +353,10 @@ protected:
 	UPROPERTY()
 	FName GroupName;
 
+#if WITH_MASSENTITY_DEBUG
+	bool bDebugLogNewProcessingGraph = false;
+#endif // WITH_MASSENTITY_DEBUG
+
 	TArray<FDependencyNode> FlatProcessingGraph;
 
 	struct FProcessorCompletion
