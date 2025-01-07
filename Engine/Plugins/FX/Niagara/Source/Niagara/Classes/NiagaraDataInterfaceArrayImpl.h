@@ -207,7 +207,7 @@ struct FNDIArrayInstanceData_GameThread
 	FNiagaraSystemInstance*	OwnerInstance = nullptr;
 	bool					bIsModified = false;		// True if the array has ever been modified and we are reading instance data
 	bool					bIsRenderDirty = true;		// True if we have made modifications that could be pushed to the render thread
-	FRWLock					ArrayRWGuard;
+	mutable FRWLock			ArrayRWGuard;
 	TArray<TArrayType>		ArrayData;					// Modified array data
 };
 
@@ -349,7 +349,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 
 	struct FReadArrayRef
 	{
-		FReadArrayRef(TOwnerType* Owner, FNDIArrayInstanceData_GameThread<TArrayType>* InstanceData)
+		FReadArrayRef(const TOwnerType* Owner, const FNDIArrayInstanceData_GameThread<TArrayType>* InstanceData)
 		{
 			if ( InstanceData )
 			{
@@ -362,6 +362,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 				ArrayData = &Owner->GetArrayReference();
 			}
 		}
+
 		~FReadArrayRef()
 		{
 			if ( LockObject )
@@ -601,6 +602,23 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		}
 	}
 
+	template<typename TFromArrayType>
+	void SetArrayDataAndRecreateRenderState(TConstArrayView<TFromArrayType> InArrayData)
+	{
+		SetArrayData(InArrayData);
+
+		for (auto It=PerInstanceData_GameThread.CreateConstIterator(); It; ++It)
+		{
+			FNDIArrayInstanceData_GameThread<TArrayType>* InstanceData = It.Value();
+			FNiagaraSystemInstance* SystemInstance = InstanceData->OwnerInstance;
+			USceneComponent* SceneComponent = SystemInstance ? SystemInstance->GetAttachComponent() : nullptr;
+			if (SceneComponent)
+			{
+				SceneComponent->RecreateRenderState_Concurrent();
+			}
+		}
+	}
+
 	template<typename TToArrayType>
 	TArray<TToArrayType> GetArrayDataCopy()
 	{
@@ -681,6 +699,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultImmutableSig);
 			Sig.Name = FNiagaraDataInterfaceArrayImplHelper::Function_LengthName;
+			Sig.bSupportsCPU = true;
 			Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Num"));
 			Sig.Description = NSLOCTEXT("Niagara", "Array_LengthDesc", "Gets the number of elements in the array.");
 		}
@@ -688,6 +707,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultImmutableSig);
 			Sig.Name = FNiagaraDataInterfaceArrayImplHelper::Function_IsValidIndexName;
+			Sig.bSupportsCPU = true;
 			Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
 			Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Valid"));
 			Sig.Description = NSLOCTEXT("Niagara", "Array_IsValidIndexDesc", "Tests to see if the index is valid and exists in the array.");
@@ -696,6 +716,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultImmutableSig);
 			Sig.Name = FNiagaraDataInterfaceArrayImplHelper::Function_LastIndexName;
+			Sig.bSupportsCPU = true;
 			Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index"));
 			Sig.Description = NSLOCTEXT("Niagara", "Array_LastIndexDesc", "Returns the last valid index in the array, will be -1 if no elements.");
 		}
@@ -802,10 +823,8 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 	}
 #endif
 
-	template<typename T = FNDIArrayImplHelper<TArrayType>>
-	typename TEnableIf<T::bSupportsCPU>::Type GetVMExternalFunction_Internal(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc)
+	void GetVMExternalFunction_Internal(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc)
 	{
-		// Immutable functions
 		if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplHelper::Function_LengthName)
 		{
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
@@ -821,7 +840,13 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
 			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetLastIndex(Context); });
 		}
-		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplHelper::Function_GetName)
+	}
+
+	template<typename T = FNDIArrayImplHelper<TArrayType>>
+	typename TEnableIf<T::bSupportsCPU>::Type GetVMExternalFunction_CPUAccessInternal(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc)
+	{
+		// Immutable functions
+		if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplHelper::Function_GetName)
 		{
 			// Note: Outputs is variable based upon type
 			//check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 1);
@@ -855,7 +880,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 	}
 
 	template<typename T = FNDIArrayImplHelper<TArrayType>>
-	typename TEnableIf<!T::bSupportsCPU>::Type GetVMExternalFunction_Internal(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc)
+	typename TEnableIf<!T::bSupportsCPU>::Type GetVMExternalFunction_CPUAccessInternal(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc)
 	{
 	}
 
@@ -884,6 +909,10 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 	virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc) override
 	{
 		GetVMExternalFunction_Internal(BindingInfo, InstanceData, OutFunc);
+		if (OutFunc.IsBound() == false)
+		{
+			GetVMExternalFunction_CPUAccessInternal(BindingInfo, InstanceData, OutFunc);
+		}
 		if (OutFunc.IsBound() == false)
 		{
 			GetVMExternalFunction_AtomicInternal(BindingInfo, InstanceData, OutFunc);
@@ -1554,6 +1583,11 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		}
 
 		InstanceData->bIsRenderDirty |= bShouldSyncToGpu;
+	}
+
+	const FNDIArrayInstanceData_GameThread<TArrayType>* GetPerInstanceData_GameThread(FNiagaraSystemInstanceID SystemInstanceID) const
+	{
+		return PerInstanceData_GameThread.FindRef(SystemInstanceID);
 	}
 
 private:

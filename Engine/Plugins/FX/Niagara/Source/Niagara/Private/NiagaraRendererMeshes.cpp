@@ -15,6 +15,7 @@
 #include "NiagaraGPURayTracingTransformsShader.h"
 #include "NiagaraGPUSortInfo.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
+#include "NiagaraRenderableMeshArrayInterface.h"
 #include "NiagaraRenderableMeshInterface.h"
 #include "NiagaraSceneProxy.h"
 #include "NiagaraSortingGPU.h"
@@ -210,94 +211,102 @@ void FNiagaraRendererMeshes::Initialize(const UNiagaraRendererProperties* InProp
 	const UNiagaraMeshRendererProperties* Properties = CastChecked<const UNiagaraMeshRendererProperties>(InProps);
 
 	// Initialize the valid mesh slots, and prep them with the data for every mesh, LOD, and section we'll be needing over the lifetime of the renderer
-	const uint32 MaxMeshes = Properties->Meshes.Num();
-	Meshes.Empty(MaxMeshes);
+	const INiagaraRenderableMeshArrayInterface* MeshArrayInterface = Properties->GetMeshArrayInterface(Emitter);
+
 	MeshUsedMax = 0;
 
-	for (uint32 SourceMeshIndex = 0; SourceMeshIndex < MaxMeshes; ++SourceMeshIndex)
-	{
-		const auto& MeshProperties = Properties->Meshes[SourceMeshIndex];
+	FNiagaraSystemInstance* SystemInstance = Emitter ? Emitter->GetParentSystemInstance() : nullptr;
 
-		// Resolve the renderable mesh
-		FNiagaraRenderableMeshPtr RenderableMesh = MeshProperties.ResolveRenderableMesh(Emitter);
-		if (RenderableMesh == nullptr)
+	uint32 SourceMeshIndex = 0;
+	MeshArrayInterface->ForEachMesh(
+		SystemInstance,
+		[this](int32 NumMeshes)
 		{
-			continue;
-		}
-
-		MeshUsedMax = SourceMeshIndex + 1;
-
-		FIntVector2 LODRange = FIntVector2(0, 1);
-		if (MeshProperties.LODMode == ENiagaraMeshLODMode::LODLevel)
+			Meshes.Empty(NumMeshes);
+		},
+		[this, &SourceMeshIndex, Emitter, Properties](const FNiagaraMeshRendererMeshProperties& MeshProperties)
 		{
-			LODRange.X = MeshProperties.LODLevel;
-			LODRange.Y = LODRange.X + 1;
-		}
-		else if (MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
-		{
-			LODRange = RenderableMesh->GetLODRange();
-			if (MeshProperties.bUseLODRange)
+			FNiagaraRenderableMeshPtr RenderableMesh = MeshProperties.ResolveRenderableMesh(Emitter);
+			if (RenderableMesh != nullptr)
 			{
-				LODRange.X = FMath::Max(MeshProperties.LODRange.X, LODRange.X);
-				LODRange.Y = FMath::Max(MeshProperties.LODRange.Y, LODRange.Y);
-			}
-			bEnableLODCulling |= LODRange.Y - LODRange.X > 1;
-		}
+				MeshUsedMax = SourceMeshIndex + 1;
 
-		for (int32 LOD=LODRange.X; LOD < LODRange.Y; ++LOD)
-		{
-			// We have a valid mesh fill in the details
-			FMeshData& MeshData = Meshes.AddDefaulted_GetRef();
-			MeshData.RenderableMesh = RenderableMesh;
-			MeshData.SourceMeshIndex = SourceMeshIndex;
-			MeshData.LODMode = MeshProperties.LODMode;
-			MeshData.LODLevel = LOD;
-			MeshData.PivotOffset = FVector3f(MeshProperties.PivotOffset);
-			MeshData.PivotOffsetSpace = MeshProperties.PivotOffsetSpace;
-			MeshData.Scale = FVector3f(MeshProperties.Scale);
-			MeshData.Rotation = FQuat4f(MeshProperties.Rotation.Quaternion());
-
-			if (MeshProperties.LODMode == ENiagaraMeshLODMode::LODBias)
-			{
-				RenderableMesh->SetMinLODBias(MeshProperties.LODBias);
-			}
-			else if (MeshProperties.LODMode == ENiagaraMeshLODMode::ByComponentBounds || MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
-			{
-				MeshData.LODDistanceFactor = MeshProperties.LODDistanceFactor;
-				if (MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
+				FIntVector2 LODRange = FIntVector2(0, 1);
+				if (MeshProperties.LODMode == ENiagaraMeshLODMode::LODLevel)
 				{
-					MeshData.LODScreenSize = RenderableMesh->GetLODScreenSize(LOD);
-					MeshData.LODScreenSize.X = LOD < LODRange.Y - 1 ? MeshData.LODScreenSize.X : 0.0f;
-					MeshData.LODScreenSize.Y = LOD > LODRange.X ? MeshData.LODScreenSize.Y : -1.0f;
+					LODRange.X = MeshProperties.LODLevel;
+					LODRange.Y = LODRange.X + 1;
+				}
+				else if (MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
+				{
+					LODRange = RenderableMesh->GetLODRange();
+					if (MeshProperties.bUseLODRange)
+					{
+						LODRange.X = FMath::Max(MeshProperties.LODRange.X, LODRange.X);
+						LODRange.Y = FMath::Max(MeshProperties.LODRange.Y, LODRange.Y);
+					}
+					bEnableLODCulling |= LODRange.Y - LODRange.X > 1;
+				}
+
+				for (int32 LOD=LODRange.X; LOD < LODRange.Y; ++LOD)
+				{
+					// We have a valid mesh fill in the details
+					FMeshData& MeshData = Meshes.AddDefaulted_GetRef();
+					MeshData.RenderableMesh = RenderableMesh;
+					MeshData.SourceMeshIndex = SourceMeshIndex;
+					MeshData.LODMode = MeshProperties.LODMode;
+					MeshData.LODLevel = LOD;
+					MeshData.PivotOffset = FVector3f(MeshProperties.PivotOffset);
+					MeshData.PivotOffsetSpace = MeshProperties.PivotOffsetSpace;
+					MeshData.Scale = FVector3f(MeshProperties.Scale);
+					MeshData.Rotation = FQuat4f(MeshProperties.Rotation.Quaternion());
+
+					if (MeshProperties.LODMode == ENiagaraMeshLODMode::LODBias)
+					{
+						RenderableMesh->SetMinLODBias(MeshProperties.LODBias);
+					}
+					else if (MeshProperties.LODMode == ENiagaraMeshLODMode::ByComponentBounds || MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
+					{
+						MeshData.LODDistanceFactor = MeshProperties.LODDistanceFactor;
+						if (MeshProperties.LODMode == ENiagaraMeshLODMode::PerParticle)
+						{
+							MeshData.LODScreenSize = RenderableMesh->GetLODScreenSize(LOD);
+							MeshData.LODScreenSize.X = LOD < LODRange.Y - 1 ? MeshData.LODScreenSize.X : 0.0f;
+							MeshData.LODScreenSize.Y = LOD > LODRange.X ? MeshData.LODScreenSize.Y : -1.0f;
+						}
+					}
+
+					// Get materials and remap them into the base material list
+					TArray<UMaterialInterface*> UsedMaterials;
+					RenderableMesh->GetUsedMaterials(UsedMaterials);
+					Properties->ApplyMaterialOverrides(Emitter, UsedMaterials);
+
+					for (UMaterialInterface* UsedMaterial : UsedMaterials)
+					{
+						MeshData.MaterialRemapTable.Add(
+							BaseMaterials_GT.IndexOfByPredicate(
+								[&](UMaterialInterface* LookMat)
+								{
+									if (LookMat == UsedMaterial)
+									{
+										return true;
+									}
+									if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(LookMat))
+									{
+										return UsedMaterial == MID->Parent;
+									}
+									return false;
+								}
+							)
+						);
+					}
 				}
 			}
 
-			// Get materials and remap them into the base material list
-			TArray<UMaterialInterface*> UsedMaterials;
-			RenderableMesh->GetUsedMaterials(UsedMaterials);
-			Properties->ApplyMaterialOverrides(Emitter, UsedMaterials);
-
-			for (UMaterialInterface* UsedMaterial : UsedMaterials)
-			{
-				MeshData.MaterialRemapTable.Add(
-					BaseMaterials_GT.IndexOfByPredicate(
-						[&](UMaterialInterface* LookMat)
-						{
-							if (LookMat == UsedMaterial)
-							{
-								return true;
-							}
-							if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(LookMat))
-							{
-								return UsedMaterial == MID->Parent;
-							}
-							return false;
-						}
-					)
-				);
-			}
+			// Increment the source mesh index
+			++SourceMeshIndex;
 		}
-	}
+	);
 }
 
 void FNiagaraRendererMeshes::ReleaseRenderThreadResources()

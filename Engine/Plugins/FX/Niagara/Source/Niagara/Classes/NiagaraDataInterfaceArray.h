@@ -24,6 +24,7 @@ struct FNDIArraySimCacheDataFrame;
 	void SetVariantArrayData(TConstArrayView<TFromArrayType> InArrayData); \
 	template<typename TFromArrayType> \
 	void SetVariantArrayValue(int Index, const TFromArrayType& Value, bool bSizeToFit); \
+	const TArray<TYPENAME>& GetArrayReference() const { return MEMBERNAME; } \
 	TArray<TYPENAME>& GetArrayReference() { return MEMBERNAME; }
 
 #if WITH_EDITORONLY_DATA
@@ -38,6 +39,7 @@ struct FNDIArraySimCacheDataFrame;
 		void SetVariantArrayData(TConstArrayView<TFromArrayType> InArrayData); \
 		template<typename TFromArrayType> \
 		void SetVariantArrayValue(int Index, const TFromArrayType& Value, bool bSizeToFit); \
+		const TArray<TYPENAME>& GetArrayReference() const { return Internal##MEMBERNAME; } \
 		TArray<TYPENAME>& GetArrayReference() { return Internal##MEMBERNAME; }
 #else
 	#define NDIARRAY_GENERATE_BODY_LWC(CLASSNAME, TYPENAME, MEMBERNAME) NDIARRAY_GENERATE_BODY(CLASSNAME, TYPENAME, Internal##MEMBERNAME)
