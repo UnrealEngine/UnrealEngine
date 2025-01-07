@@ -367,6 +367,12 @@ float GetLightDiffuseScale(int LightId)
 	return UnpackFloat2FromUInt(SceneLights[LightId].DiffuseSpecularScale).x;
 }
 
+float GetLightIndirectScale(int LightId, float PathRoughness)
+{
+	// Directly visible hits and sharp reflections should not be scaled, but as the roughness increases, we want to apply the indirect lighting scale
+	return lerp(1.0, SceneLights[LightId].IndirectLightingScale, saturate(4.0 * PathRoughness));
+}
+
 uint GetLightMissShaderIndex(int LightId)
 {
 	return SceneLights[LightId].MissShaderIndex;

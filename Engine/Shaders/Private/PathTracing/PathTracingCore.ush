@@ -1866,6 +1866,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			{
 				LightEstimate *= GetVolumetricScatteringIntensity(LightIndex);
 			}
+			LightEstimate *= GetLightIndirectScale(LightIndex, PathState.GetPathRoughness());
 			LightPickingCdfSum += LightEstimate;
 			LightPickingCdf[Index] = LightPickingCdfSum;
 		}
@@ -1901,6 +1902,8 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 				{
 					LightSample.RadianceOverPdf *= GetVolumetricScatteringIntensity(LightId);
 				}
+
+				LightSample.RadianceOverPdf *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
 
 				// #dxr_todo: Is it cheaper to fire the ray first? Or eval the material first?
 				if (any(LightSample.RadianceOverPdf > 0))
@@ -2056,6 +2059,8 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			{
 				LightContrib *= MISWeightPower(MaterialSample.Pdf, LightResult.Pdf * LightPickPdf);
 			}
+
+			LightContrib *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
 
 			if (any(LightContrib > 0))
 			{
