@@ -131,20 +131,17 @@ namespace UE::Dataflow::Private
 			return SNew(SDataflowSubGraphPaletteItem, InCreateData, Editor);
 		}
 
-		virtual void CollectActions(IDataflowInstanceInterface* Interface, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const override
+		virtual void CollectActions(UDataflow* DataflowAsset, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const override
 		{
-			if (Interface)
+			if (DataflowAsset)
 			{
-				if (const UDataflow* DataflowAsset = Interface->GetDataflowInstance().GetDataflowAsset())
+				for (TObjectPtr<const UDataflowSubGraph> SubGraph : DataflowAsset->GetSubGraphs())
 				{
-					for (TObjectPtr<const UDataflowSubGraph> SubGraph : DataflowAsset->GetSubGraphs())
+					if (ensure(SubGraph))
 					{
-						if (ensure(SubGraph))
-						{
-							TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> NewSubGraphAction =
-								MakeShareable(new FEdGraphSchemaAction_DataflowSubGraph(Interface, SubGraph->GetFName()));
-							OutActions.Add(NewSubGraphAction);
-						}
+						TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> NewSubGraphAction =
+							MakeShareable(new FEdGraphSchemaAction_DataflowSubGraph(DataflowAsset, SubGraph->GetFName()));
+						OutActions.Add(NewSubGraphAction);
 					}
 				}
 			}
@@ -181,20 +178,17 @@ namespace UE::Dataflow::Private
 			return SNew(SDataflowVariablePaletteItem, InCreateData, Editor);
 		}
 
-		virtual void CollectActions(IDataflowInstanceInterface* Interface, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const override
+		virtual void CollectActions(UDataflow* DataflowAsset, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const override
 		{
-			if (Interface)
+			if (DataflowAsset)
 			{
-				if (const UDataflow* DataflowAsset = Interface->GetDataflowInstance().GetDataflowAsset())
+				if (const UPropertyBag* PropertyBag = DataflowAsset->Variables.GetPropertyBagStruct())
 				{
-					if (const UPropertyBag* PropertyBag = DataflowAsset->Variables.GetPropertyBagStruct())
+					for (const FPropertyBagPropertyDesc& ConfigDesc : PropertyBag->GetPropertyDescs())
 					{
-						for (const FPropertyBagPropertyDesc& ConfigDesc : PropertyBag->GetPropertyDescs())
-						{
-							TSharedPtr<FEdGraphSchemaAction_DataflowVariable> NewVarAction =
-								MakeShareable(new FEdGraphSchemaAction_DataflowVariable(Interface, ConfigDesc));
-							OutActions.Add(NewVarAction);
-						}
+						TSharedPtr<FEdGraphSchemaAction_DataflowVariable> NewVarAction =
+							MakeShareable(new FEdGraphSchemaAction_DataflowVariable(DataflowAsset, ConfigDesc));
+						OutActions.Add(NewVarAction);
 					}
 				}
 			}
@@ -212,7 +206,7 @@ namespace UE::Dataflow::Private
 void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<FDataflowEditorToolkit> InEditorToolkit)
 {
 	EditorToolkitWeakPtr = InEditorToolkit;
-	CacheEditedAsset();
+	CacheAssets();
 
 	InitializeCommands();
 	InitializeSections();
@@ -359,7 +353,7 @@ void SDataflowMembersWidget::RefreshVariableOverrideDetailView()
 	// now assign the corresponding objects and structures
 	if (IDataflowInstanceInterface* Interface = GetDataflowInstanceInterface())
 	{
-		OverridesDetailsView->GetDetailsView()->SetObject(EditedAsset.Get());
+		OverridesDetailsView->GetDetailsView()->SetObject(EditedAssetWeakPtr.Get());
 		TSharedPtr<FStructOnScope> StructOnScope = Interface->GetDataflowInstance().MakeStructOnScope();
 		OverridesDetailsView->SetStructureData(StructOnScope);
 	}
@@ -448,8 +442,17 @@ FReply SDataflowMembersWidget::OnKeyDown(const FGeometry& MyGeometry, const FKey
 	return FReply::Unhandled();
 }
 
-void SDataflowMembersWidget::CacheEditedAsset()
+void SDataflowMembersWidget::CacheAssets()
 {
+	if (EditorToolkitWeakPtr.IsValid())
+	{
+		TObjectPtr<UDataflowBaseContent> Content = EditorToolkitWeakPtr.Pin()->GetEditorContent();
+		if (Content)
+		{
+			DataflowAssetWeakPtr = Content->GetDataflowAsset();
+		}
+	}
+
 	const TSharedPtr<SDataflowGraphEditor> GraphEditor = GetGraphEditor();
 	if (!GraphEditor)
 	{
@@ -468,19 +471,14 @@ void SDataflowMembersWidget::CacheEditedAsset()
 		return;
 	}
 
-	EditedAsset = EngineContext->Owner;
+	EditedAssetWeakPtr = EngineContext->Owner;
 }
 
 IDataflowInstanceInterface* SDataflowMembersWidget::GetDataflowInstanceInterface() const
 {
-	return Cast<IDataflowInstanceInterface>(EditedAsset);
-}
-
-UDataflow* SDataflowMembersWidget::GetDataflowAsset() const
-{
-	if (IDataflowInstanceInterface* DataflowInstanceInterface = GetDataflowInstanceInterface())
+	if (EditedAssetWeakPtr.IsValid())
 	{
-		return DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset();
+		return Cast<IDataflowInstanceInterface>(EditedAssetWeakPtr.Get());
 	}
 	return nullptr;
 }
@@ -488,7 +486,7 @@ UDataflow* SDataflowMembersWidget::GetDataflowAsset() const
 void SDataflowMembersWidget::OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	const FName VariableName = InPropertyChangedEvent.GetPropertyName();
-	if (UDataflow* DataflowAsset = GetDataflowAsset())
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
 		for (const TSharedPtr<FDataflowNode>& Node : DataflowAsset->Dataflow->GetNodes())
 		{
@@ -509,7 +507,7 @@ void SDataflowMembersWidget::OnObjectPropertyChanged(UObject* InObject, FPropert
 
 	if (InObject)
 	{
-		if (InObject == GetDataflowAsset())
+		if (InObject == DataflowAssetWeakPtr)
 		{
 			if (InPropertyChangedEvent.GetMemberPropertyName() == DataflowVariablesPropertyName
 				|| InPropertyChangedEvent.GetPropertyName() == DataflowVariablesPropertyName)
@@ -518,7 +516,7 @@ void SDataflowMembersWidget::OnObjectPropertyChanged(UObject* InObject, FPropert
 			}
 			RefreshVariableOverrideDetailView();
 		}
-		else if (InObject == EditedAsset)
+		else if (InObject == EditedAssetWeakPtr)
 		{
 			RefreshVariableOverrideDetailView();
 		}
@@ -563,13 +561,13 @@ TSharedRef<SWidget> SDataflowMembersWidget::OnCreateWidgetForAction(FCreateWidge
 void SDataflowMembersWidget::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 {
 	TArray<TSharedPtr<FEdGraphSchemaAction>> Actions;
-	if (IDataflowInstanceInterface* DataflowInstanceInterface = GetDataflowInstanceInterface())
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
 		for (const TPair<int32, TSharedPtr<ISection>>& SectionEntry : SectionMap)
 		{
 			if (ensure(SectionEntry.Value))
 			{
-				SectionEntry.Value->CollectActions(DataflowInstanceInterface, Actions);
+				SectionEntry.Value->CollectActions(DataflowAsset.Get(), Actions);
 			}
 		}
 	}
@@ -595,11 +593,8 @@ FReply SDataflowMembersWidget::OnActionDragged(const TArray<TSharedPtr<FEdGraphS
 	if (InAction->GetTypeId() == FEdGraphSchemaAction_DataflowVariable::StaticGetTypeId())
 	{
 		TSharedPtr<FEdGraphSchemaAction_DataflowVariable> VariableAction = StaticCastSharedPtr<FEdGraphSchemaAction_DataflowVariable>(InAction);
-		if (UDataflow* DataflowAsset = GetDataflowAsset())
-		{
-			TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> DragOperation = FGraphSchemaActionDragDropAction_DataflowVariable::New(VariableAction);
-			return FReply::Handled().BeginDragDrop(DragOperation);
-		}
+		TSharedRef<FGraphSchemaActionDragDropAction_DataflowVariable> DragOperation = FGraphSchemaActionDragDropAction_DataflowVariable::New(VariableAction);
+		return FReply::Handled().BeginDragDrop(DragOperation);
 	}
 	return FReply::Unhandled();
 }

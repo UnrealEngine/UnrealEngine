@@ -63,7 +63,7 @@ public:
 
 		virtual void OnDoubleClicked(FEdGraphSchemaAction&, FDataflowEditorToolkit&) const = 0;
 
-		virtual void CollectActions(IDataflowInstanceInterface* Interface, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const = 0;
+		virtual void CollectActions(UDataflow* DataflowAsset, TArray<TSharedPtr<FEdGraphSchemaAction>>& OutActions) const = 0;
 		virtual TSharedRef<SWidget> CreateWidgetForAction(FCreateWidgetForActionData* const InCreateData, TSharedPtr<SDataflowGraphEditor> Editor) const = 0;
 	};
 
@@ -97,7 +97,7 @@ private:
 
 	const TSharedPtr<ISection> GetSectionById(int32 SectionId) const;
 
-	void CacheEditedAsset();
+	void CacheAssets();
 	UDataflow* GetDataflowAsset() const;
 	IDataflowInstanceInterface* GetDataflowInstanceInterface() const;
 
@@ -129,8 +129,14 @@ private:
 private:
 	TWeakPtr<FDataflowEditorToolkit> EditorToolkitWeakPtr;
 
-	/** asset being edited by the graph - maybe a geometry collection with a dataflow asset bound to it */
-	TWeakObjectPtr<UObject> EditedAsset;
+	/** 
+	* asset being edited by the graph - maybe a geometry collection with a dataflow asset bound to it 
+	* Can be null if the dataflow asset graph is edited directly outside of the context of a specific asset
+	*/
+	TWeakObjectPtr<UObject> EditedAssetWeakPtr;
+
+	/** Dataflow asset  */
+	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
 
 	/** List of UI Commands for this scope */
 	TSharedPtr<FUICommandList> CommandList;

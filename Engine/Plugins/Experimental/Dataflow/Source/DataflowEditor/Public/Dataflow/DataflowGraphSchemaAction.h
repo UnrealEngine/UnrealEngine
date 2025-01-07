@@ -60,7 +60,7 @@ struct FEdGraphSchemaAction_DataflowVariable : public FEdGraphSchemaAction
 public:
 	FEdGraphSchemaAction_DataflowVariable();
 
-	FEdGraphSchemaAction_DataflowVariable(IDataflowInstanceInterface* InDataflowInstanceInterface, const FPropertyBagPropertyDesc& PropertyDesc);
+	FEdGraphSchemaAction_DataflowVariable(UDataflow* InDataflowAsset, const FPropertyBagPropertyDesc& PropertyDesc);
 
 	// Simple type info
 	static FName StaticGetTypeId() { static FName Type("FEdGraphSchemaAction_DataflowVariable"); return Type; }
@@ -95,8 +95,6 @@ public:
 	void DeleteItem();
 	void DuplicateItem();
 
-	UDataflow* GetDataflowAsset() const;
-
 private:
 	static FString CategoryFromFullName(FName FullName);
 	static FString NameFromFullName(FName FullName);
@@ -124,11 +122,8 @@ private:
 	*/
 	FEdGraphPinType VariableType;
 
-	/**
-	* interface from where to read the variable information
-	* this allow access to the dataflow asset as well as the override from the asset using this dataflow asset
-	*/
-	IDataflowInstanceInterface* DataflowInstanceInterface = nullptr;;
+	/** Dataflow asset associated with this action */
+	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -165,7 +160,7 @@ struct FEdGraphSchemaAction_DataflowSubGraph : public FEdGraphSchemaAction
 public:
 	FEdGraphSchemaAction_DataflowSubGraph();
 
-	FEdGraphSchemaAction_DataflowSubGraph(IDataflowInstanceInterface* InDataflowInstanceInterface, FName SubGraphName);
+	FEdGraphSchemaAction_DataflowSubGraph(UDataflow* InDataflowAsset, FName SubGraphName);
 
 	// Simple type info
 	static FName StaticGetTypeId() { static FName Type("FEdGraphSchemaAction_DataflowSubGraph"); return Type; }
@@ -189,15 +184,10 @@ public:
 	void DeleteItem();
 	void DuplicateItem();
 
-	UDataflow* GetDataflowAsset() const;
-
 private:
 	/** Name of the subgraph */
 	FName SubGraphName;
 
-	/**
-	* interface from where to read the variable information
-	* this allow access to the dataflow asset as well as the override from the asset using this dataflow asset
-	*/
-	IDataflowInstanceInterface* DataflowInstanceInterface = nullptr;;
+	/** Dataflow asset associated with this action */
+	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
 };

@@ -19,7 +19,7 @@
 
 TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(const UEdGraph* ParentGraph, const FName& InNodeTypeName, const FName& InOverrideNodeName)
 {
-	if (const UDataflow* Dataflow = Cast<UDataflow>(ParentGraph))
+	if (const UDataflow* Dataflow = UDataflow::GetDataflowAssetFromEdGraph(ParentGraph))
 	{
 		if (UE::Dataflow::FNodeFactory* Factory = UE::Dataflow::FNodeFactory::GetInstance())
 		{
@@ -69,7 +69,7 @@ FEdGraphSchemaAction_DataflowVariable::FEdGraphSchemaAction_DataflowVariable()
 	: FEdGraphSchemaAction()
 {}
 
-FEdGraphSchemaAction_DataflowVariable::FEdGraphSchemaAction_DataflowVariable(IDataflowInstanceInterface* InDataflowInstanceInterface, const FPropertyBagPropertyDesc& PropertyDesc)
+FEdGraphSchemaAction_DataflowVariable::FEdGraphSchemaAction_DataflowVariable(UDataflow* InDataflowAsset, const FPropertyBagPropertyDesc& PropertyDesc)
 	: FEdGraphSchemaAction(
 		FText::FromString(CategoryFromFullName(PropertyDesc.Name)),
 		LOCTEXT("Description", "Description"),
@@ -81,7 +81,7 @@ FEdGraphSchemaAction_DataflowVariable::FEdGraphSchemaAction_DataflowVariable(IDa
 	, VariableName(NameFromFullName(PropertyDesc.Name))
 	, VariableCategory(CategoryFromFullName(PropertyDesc.Name))
 	, VariableType(UE::StructUtils::GetPropertyDescAsPin(PropertyDesc))
-	, DataflowInstanceInterface(InDataflowInstanceInterface)
+	, DataflowAssetWeakPtr(InDataflowAsset)
 {
 }
 
@@ -107,18 +107,9 @@ FString FEdGraphSchemaAction_DataflowVariable::NameFromFullName(FName FullName)
 	return StrFullName;
 }
 
-UDataflow* FEdGraphSchemaAction_DataflowVariable::GetDataflowAsset() const
-{
-	if (DataflowInstanceInterface)
-	{
-		return DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset();
-	}
-	return nullptr;
-}
-
 bool FEdGraphSchemaAction_DataflowVariable::CanRenameItem(FText NewName) const
 {
-	if (const UDataflow* DataflowAsset = GetDataflowAsset())
+	if (TStrongObjectPtr<const UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
 		const FString NewVariableName(NewName.ToString());
 		if (NewVariableName.Contains("|"))
@@ -133,7 +124,7 @@ bool FEdGraphSchemaAction_DataflowVariable::CanRenameItem(FText NewName) const
 
 void FEdGraphSchemaAction_DataflowVariable::RenameItem(FText NewName)
 {
-	if (UDataflow* DataflowAsset = GetDataflowAsset())
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
 		FName NewVariableName;
 		if (VariableCategory.IsEmpty())
@@ -144,36 +135,48 @@ void FEdGraphSchemaAction_DataflowVariable::RenameItem(FText NewName)
 		{
 			NewVariableName = FName(FString::Format(TEXT("{0}|{1}"), { VariableCategory, NewName.ToString() }));
 		}
-		UE::Dataflow::FEditAssetUtils::RenameVariable(DataflowAsset, FullVariableName, NewVariableName);
+		UE::Dataflow::FEditAssetUtils::RenameVariable(DataflowAsset.Get(), FullVariableName, NewVariableName);
 	}
 }
 
 void FEdGraphSchemaAction_DataflowVariable::CopyItemToClipboard()
 {
-	UE::Dataflow::FEditAssetUtils::CopyVariableToClipboard(GetDataflowAsset(), GetFullVariableName());
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		UE::Dataflow::FEditAssetUtils::CopyVariableToClipboard(DataflowAsset.Get(), GetFullVariableName());
+	}
 }
 
 void FEdGraphSchemaAction_DataflowVariable::PasteItemFromClipboard()
 {
-	UE::Dataflow::FEditAssetUtils::PasteVariableFromClipboard(GetDataflowAsset());
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		UE::Dataflow::FEditAssetUtils::PasteVariableFromClipboard(DataflowAsset.Get());
+	}
 }
 
 void FEdGraphSchemaAction_DataflowVariable::SetVariableType(const FEdGraphPinType& PinType)
 {
-	if (UDataflow* DataflowAsset = GetDataflowAsset())
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		UE::Dataflow::FEditAssetUtils::SetVariableType(DataflowAsset, FullVariableName, PinType);
+		UE::Dataflow::FEditAssetUtils::SetVariableType(DataflowAsset.Get(), FullVariableName, PinType);
 	}
 }
 
 void FEdGraphSchemaAction_DataflowVariable::DeleteItem()
 {
-	UE::Dataflow::FEditAssetUtils::DeleteVariable(GetDataflowAsset(), GetFullVariableName());
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		UE::Dataflow::FEditAssetUtils::DeleteVariable(DataflowAsset.Get(), GetFullVariableName());
+	}
 }
 
 void FEdGraphSchemaAction_DataflowVariable::DuplicateItem()
 {
-	UE::Dataflow::FEditAssetUtils::DuplicateVariable(GetDataflowAsset(), GetFullVariableName());
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		UE::Dataflow::FEditAssetUtils::DuplicateVariable(DataflowAsset.Get(), GetFullVariableName());
+	}
 }
 
 /** Execute this action, given the graph and schema, and possibly a pin that we were dragged from. Returns a node that was created by this action (if any). */
@@ -190,9 +193,9 @@ UEdGraphNode* FEdGraphSchemaAction_DataflowVariable::PerformAction(class UEdGrap
 		{
 			if (TSharedPtr<FGetDataflowVariableNode> VariableNode = StaticCastSharedPtr<FGetDataflowVariableNode>(DataflowEdNode->GetDataflowNode()))
 			{
-				if (UDataflow* DataflowAsset = GetDataflowAsset())
+				if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 				{
-					VariableNode->SetVariable(DataflowAsset, FullVariableName);
+					VariableNode->SetVariable(DataflowAsset.Get(), FullVariableName);
 					DataflowEdNode->UpdatePinsFromDataflowNode();
 					ParentGraph->NotifyNodeChanged(DataflowEdNode);
 				}
@@ -222,7 +225,7 @@ FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph()
 {
 }
 
-FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(IDataflowInstanceInterface* InDataflowInstanceInterface, FName InSubgraphName)
+FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(UDataflow* InDataflowAsset, FName InSubgraphName)
 	: FEdGraphSchemaAction(
 		FText::GetEmpty(),
 		LOCTEXT("Description", "Description"),
@@ -231,7 +234,7 @@ FEdGraphSchemaAction_DataflowSubGraph::FEdGraphSchemaAction_DataflowSubGraph(IDa
 		/*Keywords*/FText::GetEmpty(),
 		(int32)UE::Dataflow::ESchemaActionSectionID::SUBGRAPHS)
 	, SubGraphName(InSubgraphName)
-	, DataflowInstanceInterface(InDataflowInstanceInterface)
+	, DataflowAssetWeakPtr(InDataflowAsset)
 {
 }
 
@@ -244,7 +247,7 @@ UEdGraphNode* FEdGraphSchemaAction_DataflowSubGraph::PerformAction(class UEdGrap
 
 bool FEdGraphSchemaAction_DataflowSubGraph::CanRenameItem(FText NewName) const
 {
-	if (const UDataflow* DataflowAsset = GetDataflowAsset())
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
 		const bool bSubGraphAlreadyExists = (nullptr != DataflowAsset->FindSubGraphByName(FName(NewName.ToString())));
 		return !bSubGraphAlreadyExists;
@@ -276,15 +279,5 @@ void FEdGraphSchemaAction_DataflowSubGraph::DuplicateItem()
 {
 	// NOT YET IMPLEMENTED
 }
-
-UDataflow* FEdGraphSchemaAction_DataflowSubGraph::GetDataflowAsset() const
-{
-	if (DataflowInstanceInterface)
-	{
-		return DataflowInstanceInterface->GetDataflowInstance().GetDataflowAsset();
-	}
-	return nullptr;
-}
-
 
 #undef LOCTEXT_NAMESPACE
