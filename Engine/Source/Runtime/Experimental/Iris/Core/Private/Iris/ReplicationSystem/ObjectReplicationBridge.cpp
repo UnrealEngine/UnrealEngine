@@ -1452,13 +1452,7 @@ void UObjectReplicationBridge::ForceUpdateWorldLocation(FNetRefHandle NetRefHand
 				WorldInfo.WorldLocation.Y >= WorldLocations.GetWorldMinPos().Y && WorldInfo.WorldLocation.Y <= WorldLocations.GetWorldMaxPos().Y,
 				TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex)), *WorldInfo.WorldLocation.ToString());
 
-	const FWorldLocations::FObjectInfo WorldObjectInfo
-	{
-		.WorldLocation = WorldInfo.WorldLocation,
-		.CullDistance = WorldInfo.CullDistance
-	};
-
-	WorldLocations.SetObjectInfo(InternalObjectIndex, WorldObjectInfo);
+	WorldLocations.SetObjectInfo(InternalObjectIndex, WorldInfo.WorldLocation, WorldInfo.CullDistance);
 }
 
 void UObjectReplicationBridge::UpdateInstancesWorldLocation()
@@ -1494,13 +1488,7 @@ void UObjectReplicationBridge::UpdateInstancesWorldLocation()
 					   WorldInfo.WorldLocation.Y >= WorldLocations.GetWorldMinPos().Y && WorldInfo.WorldLocation.Y <= WorldLocations.GetWorldMaxPos().Y,
                        TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex((InternalObjectIndex))), *WorldInfo.WorldLocation.ToString());
 			
-            const FWorldLocations::FObjectInfo WorldObjectInfo
-            { 
-                .WorldLocation = WorldInfo.WorldLocation, 
-                .CullDistance = WorldInfo.CullDistance 
-            };
-
-            WorldLocations.SetObjectInfo(InternalObjectIndex, WorldObjectInfo);
+            WorldLocations.SetObjectInfo(InternalObjectIndex, WorldInfo.WorldLocation, WorldInfo.CullDistance);
 		}
 	};
 

@@ -7,8 +7,6 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisDebugging.h"
 
-#include "Iris/ReplicationSystem/NetCullDistanceOverrides.h"
-
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
@@ -870,7 +868,6 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 	const FWorldLocations& WorldLocations = ReplicationSystemInternal->GetWorldLocations();
-	const FNetCullDistanceOverrides& CullDistanceOverrides = ReplicationSystemInternal->GetNetCullDistanceOverrides();
 
 	struct FCullDistanceInfo
 	{
@@ -879,6 +876,9 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 
 		// Total replicated root objects of this class
 		uint32 NumTotal = 0;
+
+		// Total objects with a cull distance override
+		uint32 NumOverrides = 0;
 
 		// Track unique culldistance values for replicated root objects
 		TMap<float /*CullDistance*/, uint32 /*ActorCount with culldistance value*/> UniqueCullDistances; 
@@ -921,16 +921,10 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		if( UObject* RepObj = NetRefHandleManager->GetReplicatedObjectInstance(RootObjectIndex) )
 		{
 			UClass* RepObjClass = RepObj->GetClass();
-			// Find this object's current net cull distance
-			float RootObjectCullDistance = WorldLocations.GetCullDistance(RootObjectIndex);
-			if (CullDistanceOverrides.HasCullDistanceOverride(RootObjectIndex))
-			{
-				RootObjectCullDistance = FMath::Sqrt(CullDistanceOverrides.GetCullDistanceSqr(RootObjectIndex));
-			}
 
 			FCullDistanceInfo& Info = ClassCullDistanceMap.FindOrAdd(RepObjClass);
 
-			// Find the CullDistance of the CDO.
+			// Find the CullDistance of the CDO the first time we discover a new class 
 			if (Info.Class == nullptr)
 			{
 				UNetObjectFactory* NetFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(RootObjectIndex).NetFactoryId);
@@ -950,18 +944,39 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 
 			Info.NumTotal++;
 
+			if (WorldLocations.HasCullDistanceOverride(RootObjectIndex))
+			{
+				Info.NumOverrides++;
+			}
+
+			// Find this object's current net cull distance
+			float RootObjectCullDistance = WorldLocations.GetCullDistance(RootObjectIndex);
+
 			uint32& NumUsingCullDistance = Info.UniqueCullDistances.FindOrAdd(RootObjectCullDistance, 0);
 			++NumUsingCullDistance;
 		}
 	});
 
-	// Sort from highest to lowest
-	ClassCullDistanceMap.ValueSort([](const FCullDistanceInfo& lhs, const FCullDistanceInfo& rhs) 
-	{ 
-		const float LHSSortingCullDistance = lhs.FindMostUsedCullDistance();
-		const float RHSSortingCullDistance = rhs.FindMostUsedCullDistance();
-		return LHSSortingCullDistance >= RHSSortingCullDistance;
-	});
+	EPrintTraits PrintArgs = FindPrintTraitsFromArgs(Args);
+
+
+	if (PrintArgs == EPrintTraits::Default)
+	{
+		// Sort from highest to lowest
+		ClassCullDistanceMap.ValueSort([](const FCullDistanceInfo& lhs, const FCullDistanceInfo& rhs) 
+		{ 
+			const float LHSSortingCullDistance = lhs.FindMostUsedCullDistance();
+			const float RHSSortingCullDistance = rhs.FindMostUsedCullDistance();
+			return LHSSortingCullDistance >= RHSSortingCullDistance;
+		});
+	}
+	else if (PrintArgs == EPrintTraits::SortByClass)
+	{
+		ClassCullDistanceMap.KeySort([](const UClass& lhs, const UClass& rhs)
+		{
+				return lhs.GetName() < rhs.GetName();
+		});
+	}
 
 	UE_LOG(LogIrisBridge, Display, TEXT("################ Start Printing NetCullDistance Values ################"));
 	UE_LOG(LogIrisBridge, Display, TEXT(""));
@@ -972,7 +987,7 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		FCullDistanceInfo& Info = ClassIt.Value();
 		UClass* Class = Info.Class;
 
-		UE_LOG(LogIrisBridge, Display, TEXT("MostCommon NetCullDistance: %f | Class: %s | Instances: %u"), Info.FindMostUsedCullDistance(), *Info.Class->GetName(), Info.NumTotal);
+		UE_LOG(LogIrisBridge, Display, TEXT("MostCommon NetCullDistance: %f | Class: %s | Instances: %u | Overrides: %u"), Info.FindMostUsedCullDistance(), *Info.Class->GetName(), Info.NumTotal, Info.NumOverrides);
 
 		Info.UniqueCullDistances.KeySort([](const float& lhs, const float& rhs){ return lhs >= rhs; });
 		for (auto DivergentIt = Info.UniqueCullDistances.CreateConstIterator(); DivergentIt; ++DivergentIt)

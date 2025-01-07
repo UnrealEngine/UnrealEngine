@@ -198,13 +198,6 @@ public:
 		}		
 
 		{
-			FNetCullDistanceOverrides& NetCullDistanceOverrides = ReplicationSystemInternal.GetNetCullDistanceOverrides();
-			FNetCullDistanceOverridesInitParams InitParams;
-			InitParams.MaxInternalNetRefIndex = CurrentMaxInternalNetRefIndex;
-			NetCullDistanceOverrides.Init(InitParams);
-		}
-
-		{
 			FWorldLocations& WorldLocations = ReplicationSystemInternal.GetWorldLocations();
 			FWorldLocationsInitParams InitParams;
 			InitParams.MaxInternalNetRefIndex = CurrentMaxInternalNetRefIndex;
@@ -338,7 +331,6 @@ public:
 	{
 		ReplicationSystemInternal.GetReplicationStateStorage().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 		ReplicationSystemInternal.GetGroups().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
-		ReplicationSystemInternal.GetNetCullDistanceOverrides().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 		ReplicationSystemInternal.GetWorldLocations().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 		ReplicationSystemInternal.GetDeltaCompressionBaselineInvalidationTracker().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
 		ReplicationSystemInternal.GetDeltaCompressionBaselineManager().OnMaxInternalNetRefIndexIncreased(NewMaxInternalIndex);
@@ -380,6 +372,9 @@ public:
 		// Reset baseline invalidation
 		ReplicationSystemInternal.GetDeltaCompressionBaselineInvalidationTracker().PostSendUpdate();
 
+		// Reset dirty info list for the next frame
+		ReplicationSystemInternal.GetWorldLocations().PostSendUpdate();
+
 		// Tell systems we finished PostSendUpdate
 		ReplicationSystemInternal.GetReplicationBridge()->OnPostSendUpdate();
 	}
@@ -391,17 +386,15 @@ public:
 
 	void UpdateDirtyListPostPoll()
 	{
+		// From here there shouldn't be any user code that calls public API functions.
+		ReplicationSystemInternal.GetWorldLocations().LockDirtyInfoList(true);
+
 		ReplicationSystemInternal.GetDirtyNetObjectTracker().UpdateAccumulatedDirtyList();
 	}
 
 	void UpdateWorldLocations()
 	{
 		IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_UpdateWorldLocations);
-
-		// Reset dirty object info before updating.
-		FWorldLocations& WorldLocations = ReplicationSystemInternal.GetWorldLocations();
-		WorldLocations.ResetObjectsWithDirtyInfo();
-
 		ReplicationSystemInternal.GetReplicationBridge()->CallUpdateInstancesWorldLocation();
 	}
 
@@ -1900,17 +1893,12 @@ void UReplicationSystem::AddReferencedObjects(UObject* InThis, FReferenceCollect
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
-const UE::Net::FNetCullDistanceOverrides& UReplicationSystem::GetNetCullDistanceOverrides() const
-{
-	return Impl->ReplicationSystemInternal.GetNetCullDistanceOverrides();
-}
-
 const UE::Net::FWorldLocations& UReplicationSystem::GetWorldLocations() const
 {
 	return Impl->ReplicationSystemInternal.GetWorldLocations();
 }
 
-void UReplicationSystem::SetCullDistanceSqrOverride(FNetRefHandle Handle, float DistSqr)
+void UReplicationSystem::SetCullDistanceOverride(FNetRefHandle Handle, float CullDistance)
 {
 	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
 	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
@@ -1918,24 +1906,33 @@ void UReplicationSystem::SetCullDistanceSqrOverride(FNetRefHandle Handle, float 
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("UReplicationSystem::SetCullDistanceSqrOverride: %s is now overridden to %f"), *Impl->ReplicationSystemInternal.GetNetRefHandleManager().PrintObjectFromNetRefHandle(Handle), FMath::Sqrt(DistSqr));
+	UE_LOG(LogIrisNetCull, Verbose, TEXT("UReplicationSystem::SetCullDistanceOverride: %s will be overridden to %f. Previous cull distance: %f"),
+		*Impl->ReplicationSystemInternal.GetNetRefHandleManager().PrintObjectFromIndex(ObjectInternalIndex),
+		CullDistance,
+		Impl->ReplicationSystemInternal.GetWorldLocations().GetCullDistance(ObjectInternalIndex));
+
+	const bool bSuccess = Impl->ReplicationSystemInternal.GetWorldLocations().SetCullDistanceOverride(ObjectInternalIndex, CullDistance);
+
+	ensureMsgf(bSuccess, TEXT("SetCullDistanceOverride failed for %s (cull distance: %f). The object does not use the world location cache."), 
+		*Impl->ReplicationSystemInternal.GetNetRefHandleManager().PrintObjectFromIndex(ObjectInternalIndex), CullDistance);
+}
+
+void UReplicationSystem::ClearCullDistanceOverride(FNetRefHandle Handle)
+{
+	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
+	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
+	{
+		return;
+	}
+
+	const bool bWasCullDistanceOverriden = Impl->ReplicationSystemInternal.GetWorldLocations().ClearCullDistanceOverride(ObjectInternalIndex);
 	
-	return Impl->ReplicationSystemInternal.GetNetCullDistanceOverrides().SetCullDistanceSqr(ObjectInternalIndex, DistSqr);
+	UE_CLOG(bWasCullDistanceOverriden, LogIrisNetCull, Verbose, TEXT("UReplicationSystem::ClearCullDistanceOverride: %s is no longer overridden. Now using cull distance: %f"),
+		*Impl->ReplicationSystemInternal.GetNetRefHandleManager().PrintObjectFromNetRefHandle(Handle),
+		Impl->ReplicationSystemInternal.GetWorldLocations().GetCullDistance(ObjectInternalIndex));
 }
 
-void UReplicationSystem::ClearCullDistanceSqrOverride(FNetRefHandle Handle)
-{
-	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
-	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
-	{
-		return;
-	}
-
-	const bool bWasCullDistanceOverriden = Impl->ReplicationSystemInternal.GetNetCullDistanceOverrides().ClearCullDistanceSqr(ObjectInternalIndex);
-	UE_CLOG(bWasCullDistanceOverriden, LogIris, Verbose, TEXT("UReplicationSystem::ClearCullDistanceSqrOverride: %s is no longer overridden."), *Impl->ReplicationSystemInternal.GetNetRefHandleManager().PrintObjectFromNetRefHandle(Handle));
-}
-
-float UReplicationSystem::GetCullDistanceSqrOverride(FNetRefHandle Handle, float DefaultValue) const
+float UReplicationSystem::GetCullDistance(FNetRefHandle Handle, float DefaultValue) const
 {
 	const UE::Net::Private::FInternalNetRefIndex ObjectInternalIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle);
 	if (ObjectInternalIndex == UE::Net::Private::FNetRefHandleManager::InvalidInternalIndex)
@@ -1943,7 +1940,13 @@ float UReplicationSystem::GetCullDistanceSqrOverride(FNetRefHandle Handle, float
 		return DefaultValue;
 	}
 
-	return Impl->ReplicationSystemInternal.GetNetCullDistanceOverrides().GetCullDistanceSqr(ObjectInternalIndex, DefaultValue);
+	if (!Impl->ReplicationSystemInternal.GetWorldLocations().HasInfoForObject(ObjectInternalIndex))
+	{
+		// This replicated object did not register world information
+		return DefaultValue;
+	}
+
+	return Impl->ReplicationSystemInternal.GetWorldLocations().GetCullDistance(ObjectInternalIndex);
 }
 
 void UReplicationSystem::ReportProtocolMismatch(uint64 NetRefHandleId, uint32 ConnectionId)

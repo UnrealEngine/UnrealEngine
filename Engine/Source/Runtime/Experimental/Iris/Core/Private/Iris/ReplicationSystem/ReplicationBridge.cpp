@@ -497,9 +497,6 @@ void UReplicationBridge::InternalDestroyNetObject(FNetRefHandle Handle)
 	{
 		FReplicationSystemInternal* ReplicationSystemInternal = ReplicationSystem->GetReplicationSystemInternal();
 
-		FNetCullDistanceOverrides& NetCullDistanceOverrides = ReplicationSystemInternal->GetNetCullDistanceOverrides();
-		NetCullDistanceOverrides.ClearCullDistanceSqr(ObjectInternalIndex);
-
 		FWorldLocations& WorldLocations = ReplicationSystemInternal->GetWorldLocations();
 		WorldLocations.RemoveObjectInfoCache(ObjectInternalIndex);
 
@@ -1028,7 +1025,7 @@ UE::Net::FNetRefHandle UReplicationBridge::StoreDestructionInfo(FNetRefHandle Ha
 				   Parameters.Location.Y >= WorldLocations.GetWorldMinPos().Y && Parameters.Location.Y <= WorldLocations.GetWorldMaxPos().Y, TEXT("Object %s with position %s lies outside configured world boundary."), ToCStr(NetRefHandleManager->PrintObjectFromIndex((InternalReplicationIndex))), *Parameters.Location.ToString());
 
 		WorldLocations.InitObjectInfoCache(InternalReplicationIndex);
-		WorldLocations.UpdateWorldLocation(InternalReplicationIndex, Parameters.Location);
+		WorldLocations.SetObjectInfo(InternalReplicationIndex, Parameters.Location, 0.0f);
 
 		GetReplicationSystem()->SetPrioritizer(DestructionInfoHandle, DefaultSpatialNetObjectPrioritizerHandle);
 	}

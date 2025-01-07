@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/ChunkedArray.h"
+#include "Iris/Core/NetChunkedArray.h"
 #include "Net/Core/NetBitArray.h"
 #include "Math/Vector.h"
 #include "WorldLocations.generated.h"
@@ -37,146 +38,208 @@ namespace UE::Net
 struct FWorldLocationsInitParams
 {
 	UE::Net::Private::FInternalNetRefIndex MaxInternalNetRefIndex = 0;
+
+	/** How many world info storage slots to preallocate. */
+	uint32 PreallocatedStorageCount = 0;
 };
 
 class FWorldLocations
 {
-public:
-	void Init(const FWorldLocationsInitParams& InitParams);
-	void Deinit();
+public: 
 
-	/** Returns whether the object has a valid cached data or not. */
-	inline bool HasInfoForObject(uint32 ObjectIndex) const;
-
-	/** Returns the object's world location if it's valid or a zero vector if it's not. */
-	inline FVector GetWorldLocation(uint32 ObjectIndex) const;
-
-	/** Get the object's last cull distance we stored. */
-	inline float GetCullDistance(uint32 ObjectIndex) const;
-
-	/** Contains the cached object data we are storing. */
-	struct FObjectInfo
+	/** Publically available information of a replicated root object */
+	struct FWorldInfo
 	{
 		/** Absolute coordinate of the object */
 		FVector WorldLocation = FVector::ZeroVector;
-		/** Network cull distance of the object */
+
+		/** The current network cull distance of the object */
 		float CullDistance = 0.0f;
 	};
 
 public:
-	// Internal API
-	void UpdateWorldLocation(uint32 ObjectIndex, const FVector& WorldLocation);
 
-	void InitObjectInfoCache(uint32 ObjectIndex);
-	void RemoveObjectInfoCache(uint32 ObjectIndex);
+	void Init(const FWorldLocationsInitParams& InitParams);
+	void PostSendUpdate();
 
-	void SetObjectInfo(uint32 ObjectIndex, const FObjectInfo& ObjectInfo);
-    const FObjectInfo& GetObjectInfo(uint32 ObjectIndex) const;
+	/** Returns whether the object has a valid cached data or not. */
+	bool HasInfoForObject(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
+	{
+		return ValidInfoIndexes.IsBitSet(ObjectIndex);
+	}
+
+	/** Returns the object's world location if it's valid or a zero vector if it's not. */
+	inline FVector GetWorldLocation(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const;
+
+	/** Get the object's current cull distance. */
+	inline float GetCullDistance(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const;
+
+	/** Return the current stored world information of the given object. Returns a default struct if the object did not register in the world location cache. */
+	inline FWorldLocations::FWorldInfo GetWorldInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const;
+
+	/** Set the mandatory info of a replicated root object*/
+	void SetObjectInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex, const FVector& Location, float NetCullDistance);
+	
+	/** Assign a world information cache to the replicated object */
+	void InitObjectInfoCache(UE::Net::Private::FInternalNetRefIndex ObjectIndex);
+
+	/** Remove the world information cache of the replicated object */
+	void RemoveObjectInfoCache(UE::Net::Private::FInternalNetRefIndex ObjectIndex);
 
 	/**
-	 * Objects are not necessarily marked as dirty just because they're moving, such as objects attached to other objects. If such objects are spatially filtered they need to update their world locations in order for replication to work as expected.
+	 * Objects are not necessarily marked as dirty just because they're moving, such as objects attached to other objects. 
+	 * If such objects are spatially filtered they need to update their world locations in order for replication to work as expected.
 	 * Use SetObjectRequiresFrequentWorldLocationUpdate to force frequent world location update on an object.
 	 */
-	inline void SetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex, bool bRequiresFrequentUpdate);
+	void SetObjectRequiresFrequentWorldLocationUpdate(UE::Net::Private::FInternalNetRefIndex ObjectIndex, bool bRequiresFrequentUpdate)
+	{
+		ObjectsRequiringFrequentWorldLocationUpdate.SetBitValue(ObjectIndex, ValidInfoIndexes.GetBit(ObjectIndex) && bRequiresFrequentUpdate);
+	}
 
 	/** Returns whether an object requires frequent world location updates. */
-	inline bool GetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex) const;
+	bool GetObjectRequiresFrequentWorldLocationUpdate(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
+	{
+		return ObjectsRequiringFrequentWorldLocationUpdate.GetBit(ObjectIndex);
+	}
 
-	inline FNetBitArrayView GetObjectsRequiringFrequentWorldLocationUpdate() const;
+	/** 
+	 * Add a temporary net cull distance that will have priority over the regular net cull distance.
+	 * Returns true if the object had registered to use the world location cache and can store the override.
+	 */
+	bool SetCullDistanceOverride(UE::Net::Private::FInternalNetRefIndex ObjectIndex, float CullDistance);
 
-	void ResetObjectsWithDirtyInfo();
-	inline FNetBitArrayView GetObjectsWithDirtyInfo() const;
+	/** 
+	 * Remove the temporary net cull distance override and instead use the regular net cull distance 
+	 * Returns true if the object had registered to use the world location cache and had an override value previously set
+	 */
+	bool ClearCullDistanceOverride(UE::Net::Private::FInternalNetRefIndex ObjectIndex);
+
+	/** Returns true if the object was set a cull distance override and is using it instead of his default cull distance value */
+	bool HasCullDistanceOverride(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
+	{
+		return ValidInfoIndexes.IsBitSet(ObjectIndex) ? GetObjectInfo(ObjectIndex).CullDistanceOverride != FLT_MAX : false;
+	}
+
+	/** Returns the list of objects that need to check for a location change every frame */
+	const FNetBitArrayView GetObjectsRequiringFrequentWorldLocationUpdate() const { return MakeNetBitArrayView(ObjectsRequiringFrequentWorldLocationUpdate); }
+
+	/** Returns the list of objects that changed world location or cull distance this frame */
+	const FNetBitArrayView GetObjectsWithDirtyInfo() const { return MakeNetBitArrayView(ObjectsWithDirtyInfo); }
 
 	/** Returns the list of objects that registered world location information */
 	const FNetBitArrayView GetObjectsWithWorldInfo() const { return MakeNetBitArrayView(ValidInfoIndexes); }
+
+	/** Reset the list of objects that changed location or cull distance */
+	void ResetObjectsWithDirtyInfo();
+
+	/** Debug tool to track when its legal to modify the DirtyInfo list. */
+	void LockDirtyInfoList(bool bLock);
 
 	/** Return the world boundaries (min and max position). */
 	const FVector& GetWorldMinPos() const { return MinWorldPos; };
 	const FVector& GetWorldMaxPos() const { return MaxWorldPos; };
 	
 	/** Return a position clamped to the configured world boundary. */
-	FVector ClampPositionToBoundary(const FVector& Position);
+	FVector ClampPositionToBoundary(const FVector& Position)
+	{
+		return Position.BoundToBox(GetWorldMinPos(), GetWorldMaxPos());
+	}
 
 	void OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex);
 
 private:
+
+	/** Contains the cached object data we are storing. */
+	struct FObjectInfo
+	{
+		/** Absolute coordinate of the object */
+		FVector WorldLocation = FVector::ZeroVector;
+
+		/** The default network cull distance of the object */
+		float CullDistance = 0.0f;
+
+		/** The optional temporary cull distance override. Max means it is not used */
+		float CullDistanceOverride = FLT_MAX;
+	};
+
 	enum : uint32
 	{
-		BytesPerLocationChunk = 65536U,
+		StorageElementsPerChunk = 65536U / sizeof(FObjectInfo),
 	};
+
+private:
+
+	const int32 GetStorageIndex(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
+	{
+		return StorageIndexes[ObjectIndex];
+	}
+
+	const FObjectInfo& GetObjectInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
+	{
+		return StoredObjectInfo[GetStorageIndex(ObjectIndex)];
+	}
+
+	FObjectInfo& GetObjectInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex)
+	{
+		return StoredObjectInfo[GetStorageIndex(ObjectIndex)];
+	}
+
+private:
 
 	/** Set bits indicate that we have stored information for this internal object index */
 	FNetBitArray ValidInfoIndexes;
+	
 	/** Set bits indicate that the world location or net cull distance has changed since last update */
 	FNetBitArray ObjectsWithDirtyInfo;
+	
 	/** Set bits indicate that the object requires frequent world location updates */
 	FNetBitArray ObjectsRequiringFrequentWorldLocationUpdate;
 
-	TChunkedArray<FObjectInfo, BytesPerLocationChunk> StoredObjectInfo;
+	/** Map that returns the storage index for the world info of a registered object. */
+	TArray<int32> StorageIndexes;
+
+	/** List detailing if a given index slot is free to be used to store world info. */
+	FNetBitArray ReservedStorageSlot;
+
+	TNetChunkedArray<FObjectInfo, StorageElementsPerChunk> StoredObjectInfo;
 
 	/** World boundaries (min and max position). */
 	FVector MinWorldPos;
 	FVector MaxWorldPos;
+
+	/** Controls if the dirty list can be modified */
+	bool bLockdownDirtyList = false;
 };
 
-inline bool FWorldLocations::HasInfoForObject(uint32 ObjectIndex) const
+inline FVector FWorldLocations::GetWorldLocation(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
 {
-	return ValidInfoIndexes.IsBitSet(ObjectIndex);
+	return ValidInfoIndexes.IsBitSet(ObjectIndex) ? GetObjectInfo(ObjectIndex).WorldLocation : FVector::Zero();
 }
 
-inline const FWorldLocations::FObjectInfo& FWorldLocations::GetObjectInfo(uint32 ObjectIndex) const
-{
-	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
-	{
-		return StoredObjectInfo[ObjectIndex];
-	}
-
-	static FObjectInfo EmptyInfo;
-	return EmptyInfo;
-}
-
-inline FVector FWorldLocations::GetWorldLocation(uint32 ObjectIndex) const
+inline float FWorldLocations::GetCullDistance(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
 {
 	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
 	{
-		return StoredObjectInfo[ObjectIndex].WorldLocation;
+		const FObjectInfo& Info = GetObjectInfo(ObjectIndex);
+		return Info.CullDistanceOverride == FLT_MAX ? Info.CullDistance : Info.CullDistanceOverride;
 	}
-	else
-	{
-		return FVector::Zero();
-	}
+
+	return 0.0f;
 }
 
-inline float FWorldLocations::GetCullDistance(uint32 ObjectIndex) const
+inline FWorldLocations::FWorldInfo FWorldLocations::GetWorldInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex) const
 {
 	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
 	{
-		return StoredObjectInfo[ObjectIndex].CullDistance;
+		const FObjectInfo& Info = GetObjectInfo(ObjectIndex);
+		return FWorldInfo
+		{ 
+			.WorldLocation = Info.WorldLocation, 
+			.CullDistance = Info.CullDistanceOverride == FLT_MAX ? Info.CullDistance : Info.CullDistanceOverride,
+		};
 	}
-	else
-	{
-		return 0.0f;
-	}
+
+	return FWorldInfo();
 }
 
-inline void FWorldLocations::SetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex, bool bRequiresFrequentUpdate)
-{
-	ObjectsRequiringFrequentWorldLocationUpdate.SetBitValue(ObjectIndex, ValidInfoIndexes.GetBit(ObjectIndex) && bRequiresFrequentUpdate);
-}
-
-inline bool FWorldLocations::GetObjectRequiresFrequentWorldLocationUpdate(uint32 ObjectIndex) const
-{
-	return ObjectsRequiringFrequentWorldLocationUpdate.GetBit(ObjectIndex);
-}
-
-inline FNetBitArrayView FWorldLocations::GetObjectsRequiringFrequentWorldLocationUpdate() const
-{
-	return MakeNetBitArrayView(ObjectsRequiringFrequentWorldLocationUpdate);
-}
-
-inline FNetBitArrayView FWorldLocations::GetObjectsWithDirtyInfo() const
-{
-	return MakeNetBitArrayView(ObjectsWithDirtyInfo);
-}
-
-}
+} // end namespace UE::Net

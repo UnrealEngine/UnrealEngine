@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectGridFilter.h"
-#include "Iris/ReplicationSystem/NetCullDistanceOverrides.h"
 #include "Iris/ReplicationSystem/RepTag.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -21,15 +20,11 @@ void UNetObjectGridFilter::OnInit(const FNetObjectFilterInitParams& Params)
 	AssignedObjectInfoIndices.Init(Params.CurrentMaxInternalIndex);
 
 	PerConnectionInfos.SetNum(Params.MaxConnectionCount + 1);
-
-	NetCullDistanceOverrides = &Params.ReplicationSystem->GetNetCullDistanceOverrides();
 }
 
 void UNetObjectGridFilter::OnDeinit()
 {
 	Config = nullptr;
-
-	NetCullDistanceOverrides = nullptr;
 
 	PerConnectionInfos.Empty();
 	ObjectInfos.Empty();
@@ -475,17 +470,7 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 
 void UNetObjectGridFilter::UpdatePositionAndCullDistance(const UNetObjectGridFilter::FObjectLocationInfo& ObjectLocationInfo, UNetObjectGridFilter::FPerObjectInfo& PerObjectInfo, const UE::Net::FReplicationInstanceProtocol* InstanceProtocol)
 {
-	// Update position & culldistance
-	{
-		UpdateObjectInfo(PerObjectInfo, ObjectLocationInfo, InstanceProtocol);
-	}
-
-	// Optionally update cull distance
-	if (NetCullDistanceOverrides->HasCullDistanceOverride(PerObjectInfo.ObjectIndex))
-	{
-		const float CullDistanceSq = NetCullDistanceOverrides->GetCullDistanceSqr(PerObjectInfo.ObjectIndex);
-		PerObjectInfo.SetCullDistanceSq(CullDistanceSq);
-	}
+	UpdateObjectInfo(PerObjectInfo, ObjectLocationInfo, InstanceProtocol);
 }
 
 void UNetObjectGridFilter::CalculateCellBox(const UNetObjectGridFilter::FPerObjectInfo& PerObjectInfo, UNetObjectGridFilter::FCellBox& OutCellBox)
@@ -605,10 +590,10 @@ void UNetObjectGridWorldLocFilter::UpdateObjectInfo(UNetObjectGridFilter::FPerOb
 {
 	check(ObjectLocationInfo.IsUsingWorldLocations());
 
-	const UE::Net::FWorldLocations::FObjectInfo& CachedObjectInfo = WorldLocations->GetObjectInfo(PerObjectInfo.ObjectIndex);
+	const UE::Net::FWorldLocations::FWorldInfo& Info = WorldLocations->GetWorldInfo(PerObjectInfo.ObjectIndex);
 	
-	PerObjectInfo.Position = CachedObjectInfo.WorldLocation;
-	PerObjectInfo.SetCullDistance(CachedObjectInfo.CullDistance);
+	PerObjectInfo.Position = Info.WorldLocation;
+	PerObjectInfo.SetCullDistance(Info.CullDistance);
 }
 
 bool UNetObjectGridWorldLocFilter::BuildObjectInfo(uint32 ObjectIndex, FNetObjectFilterAddObjectParams& Params)

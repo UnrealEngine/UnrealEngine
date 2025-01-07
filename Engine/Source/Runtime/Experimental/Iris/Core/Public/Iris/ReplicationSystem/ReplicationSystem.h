@@ -666,13 +666,6 @@ public:
 	IRISCORE_API void MarkDirty(FNetRefHandle Handle);
 
 	/**
-	 * Retrieve the NetCullDistanceOverrides instance which holds cull distances for objects that have explicitly overriden it.
-	 * @return The NetCullDistanceOverrides instance.
-	 * @see UE::Net::FNetCullDistanceOverrides
-	 */
-	IRISCORE_API const UE::Net::FNetCullDistanceOverrides& GetNetCullDistanceOverrides() const;
-
-	/**
 	 * Retrieve the WorldLocations instance which holds world locations for all objects that support it. 
 	 * @return The WorldLocations instance.
 	 * @see UE::Net::FWorldLocations
@@ -701,14 +694,14 @@ public:
 
 	int32 GetPIEInstanceID() const { return PIEInstanceID; }
 
-	/** Set the squared cull distance for an object. This can be used by prioritizers and filters like UNetObjectGridFilter for example. For Actors this will override, not overwrite, the NetCullDistanceSquared property. */
-	IRISCORE_API void SetCullDistanceSqrOverride(FNetRefHandle Handle, float DistSqr);
+	/** Set the cull distance for an object temporarily instead of the default cull distance value associated with the object (ex: @see AActor::NetCullDistanceSquared) */
+	IRISCORE_API void SetCullDistanceOverride(FNetRefHandle Handle, float Dist);
 
-	/** Clears any previously set squared cull distance for an object. For Actors this will cause affected code to respect the NetCullDistanceSquared property. */
-	IRISCORE_API void ClearCullDistanceSqrOverride(FNetRefHandle Handle);
+	/** Clears any previously set cull distance override for an object. This will cause the objects to revert to their internal cull distance property. */
+	IRISCORE_API void ClearCullDistanceOverride(FNetRefHandle Handle);
 
-	/** Returns the previously set squared cull distance for an object, or DefaultValue if it wasn't or the Handle isn't valid. */
-	IRISCORE_API float GetCullDistanceSqrOverride(FNetRefHandle Handle, float DefaultValue = -1.0f) const;
+	/** Returns the current cull distance for an object or DefaultValue if it doesn't have a cull distance or is not a replicated object. */
+	IRISCORE_API float GetCullDistance(FNetRefHandle Handle, float DefaultValue = -1.0f) const;
 
 	/** Returns elapsed time in seconds since ReplicatonSystem was created */
 	double GetElapsedTime() const { return ElapsedTime; }

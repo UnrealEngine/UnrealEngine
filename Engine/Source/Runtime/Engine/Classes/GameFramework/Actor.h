@@ -852,7 +852,7 @@ public:
 	/** Square of the max distance from the client's viewpoint that this actor is relevant and will be replicated. */
 	UE_DEPRECATED(5.5, "Public access to NetCullDistanceSquared has been deprecated. Use SetNetCullDistanceSquared() and GetNetCullDistanceSquared() instead.")
 	UPROPERTY(Category=Replication, EditDefaultsOnly, BlueprintReadWrite, meta=(AllowPrivateAccess=true), BlueprintGetter=GetNetCullDistanceSquared, BlueprintSetter=SetNetCullDistanceSquared)
-	float NetCullDistanceSquared;   
+	float NetCullDistanceSquared;
 
 	/** How often (per second) this actor will be considered for replication, used to determine NetUpdateTime */
 	UE_DEPRECATED(5.5, "Public access to NetUpdateFrequency has been deprecated. Use SetNetUpdateFrequency() and GetNetUpdateFrequency() instead.")

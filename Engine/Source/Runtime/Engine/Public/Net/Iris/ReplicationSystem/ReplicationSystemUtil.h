@@ -129,11 +129,11 @@ struct FReplicationSystemUtil
 	 */
 	ENGINE_API static void SetStaticPriority(const AActor* Actor, float Priority);
 
-	/** Set the squared cull distance for an actor. This will cause affected code to ignore the NetCullDistanceSquared property. */
-	ENGINE_API static void SetCullDistanceSqrOverride(const AActor* Actor, float CullDistSqr);
+	/** Set the cull distance for an actor. This will cause affected code to ignore the NetCullDistanceSquared property. */
+	ENGINE_API static void SetCullDistanceOverride(const AActor* Actor, float CullDistSqr);
 
-	/** Clears any previously set squared cull distance for an actor. This will cause affected code to respect the NetCullDistanceSquared property. */
-	ENGINE_API static void ClearCullDistanceSqrOverride(const AActor* Actor);
+	/** Clears any previously set cull distance override for an actor. This will cause affected code to respect the NetCullDistanceSquared property. */
+	ENGINE_API static void ClearCullDistanceOverride(const AActor* Actor);
 
 	/** Set the poll frequency for an object and its subobjects. */
 	ENGINE_API static void SetPollFrequency(const UObject* Object, float PollFrequency);

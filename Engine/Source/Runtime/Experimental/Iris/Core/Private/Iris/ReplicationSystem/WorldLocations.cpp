@@ -14,9 +14,23 @@ void FWorldLocations::Init(const FWorldLocationsInitParams& InitParams)
 	ValidInfoIndexes.Init(InitParams.MaxInternalNetRefIndex);
 	ObjectsWithDirtyInfo.Init(InitParams.MaxInternalNetRefIndex);
 	ObjectsRequiringFrequentWorldLocationUpdate.Init(InitParams.MaxInternalNetRefIndex);
+	StorageIndexes.SetNum(InitParams.MaxInternalNetRefIndex);
+
+	ReservedStorageSlot.Init(InitParams.PreallocatedStorageCount);	
+	StoredObjectInfo = TNetChunkedArray<FObjectInfo, StorageElementsPerChunk>(InitParams.PreallocatedStorageCount, EInitMemory::Constructor);
 
 	MinWorldPos = GetDefault<UWorldLocationsConfig>()->MinPos;
 	MaxWorldPos = GetDefault<UWorldLocationsConfig>()->MaxPos;
+}
+
+void FWorldLocations::PostSendUpdate()
+{
+	// Clear the dirty info list to start fresh for the next frame
+#if DO_ENSURE
+	bLockdownDirtyList = false;
+#endif
+
+	ObjectsWithDirtyInfo.ClearAllBits();
 }
 
 void FWorldLocations::OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInternalNetRefIndex NewMaxInternalIndex)
@@ -24,9 +38,10 @@ void FWorldLocations::OnMaxInternalNetRefIndexIncreased(UE::Net::Private::FInter
 	ValidInfoIndexes.SetNumBits(NewMaxInternalIndex);
 	ObjectsWithDirtyInfo.SetNumBits(NewMaxInternalIndex);
 	ObjectsRequiringFrequentWorldLocationUpdate.SetNumBits(NewMaxInternalIndex);
+	StorageIndexes.SetNum(NewMaxInternalIndex);
 }
 
-void FWorldLocations::InitObjectInfoCache(uint32 ObjectIndex)
+void FWorldLocations::InitObjectInfoCache(UE::Net::Private::FInternalNetRefIndex ObjectIndex)
 {
 	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
 	{
@@ -35,54 +50,98 @@ void FWorldLocations::InitObjectInfoCache(uint32 ObjectIndex)
 	}
 
 	ValidInfoIndexes.SetBit(ObjectIndex);
-	
-	if (ObjectIndex >= uint32(StoredObjectInfo.Num()))
+
+	// Find an available slot
+	uint32 AvailableSlot = ReservedStorageSlot.FindFirstZero();
+
+	// No more slots available, grow the storage space by a single chunk
+	if (AvailableSlot == FNetBitArray::InvalidIndex)
 	{
 		LLM_SCOPE_BYTAG(Iris);
-		StoredObjectInfo.Add(ObjectIndex + 1U - StoredObjectInfo.Num());
+		AvailableSlot = ReservedStorageSlot.GetNumBits();
+		StoredObjectInfo.Add(StorageElementsPerChunk);
+		ReservedStorageSlot.SetNumBits(AvailableSlot + StorageElementsPerChunk);
 	}
 
-	StoredObjectInfo[ObjectIndex].WorldLocation = FVector::Zero();
-	StoredObjectInfo[ObjectIndex].CullDistance = 0.0f;
+	ReservedStorageSlot.SetBit(AvailableSlot);
+	StorageIndexes[ObjectIndex] = AvailableSlot;
 }
 
-void FWorldLocations::RemoveObjectInfoCache(uint32 ObjectIndex)
+void FWorldLocations::RemoveObjectInfoCache(UE::Net::Private::FInternalNetRefIndex ObjectIndex)
 {
+	if (!ValidInfoIndexes.IsBitSet(ObjectIndex))
+	{
+		// Object did not register a location
+		return;
+	}
+
 	ValidInfoIndexes.ClearBit(ObjectIndex);
 	ObjectsWithDirtyInfo.ClearBit(ObjectIndex);
 	ObjectsRequiringFrequentWorldLocationUpdate.ClearBit(ObjectIndex);
+
+	const uint32 StorageIndex = StorageIndexes[ObjectIndex];
+	StorageIndexes[ObjectIndex] = INDEX_NONE;
+
+	// Default construct the info since it can be reused in the future.
+	StoredObjectInfo[StorageIndex] = FObjectInfo();
+
+	ReservedStorageSlot.ClearBit(StorageIndex);
 }
 
-void FWorldLocations::SetObjectInfo(uint32 ObjectIndex, const FWorldLocations::FObjectInfo& ObjectInfo)
+void FWorldLocations::SetObjectInfo(UE::Net::Private::FInternalNetRefIndex ObjectIndex, const FVector& Location, const float NetCullDistance)
 {
+	ensure(!bLockdownDirtyList);
+
 	checkSlow(ValidInfoIndexes.IsBitSet(ObjectIndex));
-	FObjectInfo& TargetObjectInfo = StoredObjectInfo[ObjectIndex];
-	const bool bHasInfoChanged = ObjectsWithDirtyInfo.GetBit(ObjectIndex) || TargetObjectInfo.WorldLocation != ObjectInfo.WorldLocation || TargetObjectInfo.CullDistance != ObjectInfo.CullDistance;
-	TargetObjectInfo = ObjectInfo;
-	TargetObjectInfo.WorldLocation = ClampPositionToBoundary(ObjectInfo.WorldLocation);
+	FObjectInfo& TargetObjectInfo = GetObjectInfo(ObjectIndex);
 
-	ObjectsWithDirtyInfo.SetBitValue(ObjectIndex, bHasInfoChanged);
-}
-
-void FWorldLocations::UpdateWorldLocation(uint32 ObjectIndex, const FVector& WorldLocation)
-{
-	const FVector InBoundsWorldLocation = ClampPositionToBoundary(WorldLocation);
-	checkSlow(ValidInfoIndexes.GetBit(ObjectIndex));
-	FVector& TargetWorldLocation = StoredObjectInfo[ObjectIndex].WorldLocation;
-	TargetWorldLocation = InBoundsWorldLocation;
-	const bool bHasInfoChanged = ObjectsWithDirtyInfo.GetBit(ObjectIndex) || TargetWorldLocation != InBoundsWorldLocation;
+	const FVector ClampedLoc = ClampPositionToBoundary(Location);
 	
-	ObjectsWithDirtyInfo.SetBitValue(ObjectIndex, bHasInfoChanged);
+	const bool bHasInfoChanged = ObjectsWithDirtyInfo.GetBit(ObjectIndex) || TargetObjectInfo.WorldLocation != ClampedLoc || TargetObjectInfo.CullDistance != NetCullDistance;
+
+	TargetObjectInfo.WorldLocation = ClampedLoc;
+	TargetObjectInfo.CullDistance = NetCullDistance;
+
+	ObjectsWithDirtyInfo.OrBitValue(ObjectIndex, bHasInfoChanged);
 }
 
-void FWorldLocations::ResetObjectsWithDirtyInfo()
+bool FWorldLocations::SetCullDistanceOverride(UE::Net::Private::FInternalNetRefIndex ObjectIndex, float CullDistance)
 {
-	ObjectsWithDirtyInfo.ClearAllBits();
+	ensure(!bLockdownDirtyList);
+
+	if (ValidInfoIndexes.IsBitSet(ObjectIndex))
+	{
+		//TODO: Check for zero or clamp down on huge values ?
+		if (GetObjectInfo(ObjectIndex).CullDistanceOverride != CullDistance)
+		{
+			GetObjectInfo(ObjectIndex).CullDistanceOverride = CullDistance;
+			ObjectsWithDirtyInfo.SetBitValue(ObjectIndex, true);
+		}
+		return true;
+	}
+
+	return false;
 }
 
-FVector FWorldLocations::ClampPositionToBoundary(const FVector& Position)
+bool FWorldLocations::ClearCullDistanceOverride(UE::Net::Private::FInternalNetRefIndex ObjectIndex)
 {
-	return Position.BoundToBox(GetWorldMinPos(), GetWorldMaxPos());
+	ensure(!bLockdownDirtyList);
+
+	if (ValidInfoIndexes.IsBitSet(ObjectIndex) && GetObjectInfo(ObjectIndex).CullDistanceOverride != FLT_MAX)
+	{
+		GetObjectInfo(ObjectIndex).CullDistanceOverride = FLT_MAX;
+		ObjectsWithDirtyInfo.SetBitValue(ObjectIndex, true);
+		return true;
+	}
+
+	return false;
 }
 
+void FWorldLocations::LockDirtyInfoList(bool bLock)
+{
+#if DO_ENSURE
+	bLockdownDirtyList = bLock;
+#endif
 }
+
+} // end namespace UE::Net

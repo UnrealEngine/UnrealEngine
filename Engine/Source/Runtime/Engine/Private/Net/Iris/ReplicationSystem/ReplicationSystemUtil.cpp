@@ -625,7 +625,7 @@ void FReplicationSystemUtil::SetStaticPriority(const AActor* Actor, float Priori
 	});
 }
 
-void FReplicationSystemUtil::SetCullDistanceSqrOverride(const AActor* Actor, float CullDistSqr)
+void FReplicationSystemUtil::SetCullDistanceOverride(const AActor* Actor, float CullDist)
 {
 	FNetHandle ActorHandle = GetNetHandle(Actor);
 	if (!ActorHandle.IsValid())
@@ -633,7 +633,7 @@ void FReplicationSystemUtil::SetCullDistanceSqrOverride(const AActor* Actor, flo
 		return;
 	}
 	
-	ReplicationSystemUtil::ForEachReplicationSystem([ActorHandle, CullDistSqr](UReplicationSystem* ReplicationSystem)
+	ReplicationSystemUtil::ForEachReplicationSystem([ActorHandle, CullDist](UReplicationSystem* ReplicationSystem)
 	{
 		if (ReplicationSystem->IsServer())
 		{
@@ -642,14 +642,14 @@ void FReplicationSystemUtil::SetCullDistanceSqrOverride(const AActor* Actor, flo
 				FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(ActorHandle);
 				if (RefHandle.IsValid())
 				{
-					ReplicationSystem->SetCullDistanceSqrOverride(RefHandle, CullDistSqr);
+					ReplicationSystem->SetCullDistanceOverride(RefHandle, CullDist);
 				}
 			}
 		}
 	});
 }
 
-void FReplicationSystemUtil::ClearCullDistanceSqrOverride(const AActor* Actor)
+void FReplicationSystemUtil::ClearCullDistanceOverride(const AActor* Actor)
 {
 	FNetHandle ActorHandle = GetNetHandle(Actor);
 	if (!ActorHandle.IsValid())
@@ -666,7 +666,7 @@ void FReplicationSystemUtil::ClearCullDistanceSqrOverride(const AActor* Actor)
 				FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(ActorHandle);
 				if (RefHandle.IsValid())
 				{
-					ReplicationSystem->ClearCullDistanceSqrOverride(RefHandle);
+					ReplicationSystem->ClearCullDistanceOverride(RefHandle);
 				}
 			}
 		}
