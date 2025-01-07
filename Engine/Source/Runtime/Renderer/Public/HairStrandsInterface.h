@@ -18,6 +18,7 @@
 #include "GroomVisualizationData.h"
 #include "HairStrandsDefinitions.h"
 #include "CachedGeometry.h"
+#include "Serialization/BulkData.h"
 
 class UTexture2D;
 class FSceneInterface;
@@ -554,3 +555,31 @@ struct FHairStrandsBookmarkParameters
 
 typedef void (*THairStrandsBookmarkFunction)(FRDGBuilder* GraphBuilder, EHairStrandsBookmark Bookmark, FHairStrandsBookmarkParameters& Parameters);
 RENDERER_API void RegisterBookmarkFunction(THairStrandsBookmarkFunction Bookmark);
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Render Curve (Experimental)
+
+struct FRenderCurveResourceData
+{
+	struct FHeader
+	{
+		FGuid Id;
+		uint32 ClusterCount = 0;
+		uint32 MaxClusterStrideInBytes = 0;
+	} Header;
+
+	struct FData
+	{
+		FByteBulkData BulkData;
+	} Data;
+
+	void Serialize(FArchive& Ar, UObject* Owner)
+	{
+		Ar << Header.Id;
+		Ar << Header.ClusterCount;
+		Ar << Header.MaxClusterStrideInBytes;
+		Data.BulkData.Serialize(Ar, Owner, 0/*ChunkIndex*/, false /*bAttemptFileMapping*/);
+	}
+};
+
+RENDERER_API bool IsRenderCurveEnabled();

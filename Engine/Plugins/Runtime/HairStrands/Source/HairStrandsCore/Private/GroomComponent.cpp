@@ -440,6 +440,13 @@ public:
 		return reinterpret_cast<size_t>(&UniquePointer);
 	}
 
+	FRenderCurveResourceData* CurveResourceData = nullptr;
+
+	virtual FRenderCurveResourceData* GetRenderCurveResourceData() override
+	{
+		return CurveResourceData;
+	}
+
 	FHairStrandsSceneProxy(UGroomComponent* Component)
 		: FPrimitiveSceneProxy(Component)
 		, MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel()))
@@ -472,6 +479,7 @@ public:
 		{
 			const bool bIsVisible = Component->GroomAsset->GetHairGroupsInfo()[GroupIt].bIsVisible;
 
+			FHairGroupPlatformData& InGroupDataNonConst = Component->GroomAsset->GetHairGroupsPlatformData()[GroupIt];
 			const FHairGroupPlatformData& InGroupData = Component->GroomAsset->GetHairGroupsPlatformData()[GroupIt];
 			FHairGroupInstance* HairInstance = HairGroupInstances[GroupIt];
 			check(HairInstance->HairGroupPublicData);
@@ -481,6 +489,13 @@ public:
 			if (HairInstance->Strands.IsValid() && HairInstance->Strands.VertexFactory == nullptr)
 			{
 				HairInstance->Strands.VertexFactory = new FHairStrandsVertexFactory(HairInstance, FeatureLevel, "FStrandsHairSceneProxy");
+			}
+
+			// (Experimental) For now only use the resource of the first group
+			CurveResourceData = nullptr;
+			if (IsRenderCurveEnabled() && HairInstance->Strands.IsValid() && GroupIt == 0)
+			{
+				CurveResourceData = (&InGroupDataNonConst.Strands.CurveResourceData);
 			}
 
 			if (HairInstance->Cards.IsValid())

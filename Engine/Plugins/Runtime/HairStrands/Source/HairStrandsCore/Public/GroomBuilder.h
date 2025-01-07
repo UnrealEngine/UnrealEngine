@@ -25,6 +25,7 @@ struct FHairGroupInfo;
 class FHairDescription;
 class UGroomAsset;
 class UGroomComponent;
+struct FRenderCurveResourceData;
 
 struct FHairStrandsVoxelData
 {
@@ -115,6 +116,10 @@ struct HAIRSTRANDSCORE_API FGroomBuilder
 	static void VoxelizeGroupIndex(
 		const FHairDescriptionGroups& In,
 		FHairStrandsVoxelData& Out);
+
+	static void BuildRenderCurveResourceBulkData(
+		const FHairStrandsDatas& In, 
+		FRenderCurveResourceData& Out);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

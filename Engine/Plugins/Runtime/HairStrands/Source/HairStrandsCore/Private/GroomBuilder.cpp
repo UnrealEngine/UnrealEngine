@@ -13,11 +13,13 @@
 #include "RHIGPUReadback.h"
 #include "ShaderParameterStruct.h"
 #include "SceneView.h"
+#include "Math/MathFwd.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Clustering/KMeans.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGroomBuilder, Log, All);
 
@@ -52,7 +54,12 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	return TEXT("v17_debug0");
+	FString Out = TEXT("v18a");
+	if (IsRenderCurveEnabled())
+	{
+		Out += TEXT("_Curve2");
+	}
+	return Out;
 }
 
 namespace GroomBuilder_Voxelization
@@ -4098,5 +4105,410 @@ bool RequestStrandsPosition(const UGroomComponent* Component, TSharedPtr<FStrand
 	return true;
 }
 #endif
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Experimental curve rendering
+
+namespace HairStrandsBuilder
+{
+
+static uint32 PackR10G10B10F(const FVector3f& rgb)
+{
+	uint32 r = (FFloat16(rgb.X).Encoded << 15) & 0x3FF00000;	// 0011 1111 1111 0000 0000 0000 0000 0000 
+	uint32 g = (FFloat16(rgb.Y).Encoded << 5)  & 0x000FFC00;	// 0000 0000 0000 1111 1111 1100 0000 0000 
+	uint32 b = (FFloat16(rgb.Z).Encoded >> 5)  & 0x000003FF;	// 0000 0000 0000 0000 0000 0011 1111 1111
+	return r | g | b;
+}
+
+static FVector3f UnpackR10G10B10F(uint32 rgb)
+{
+	FFloat16 r, g, b;
+	r.Encoded = (rgb >> 15) & 0x7FE0;
+	g.Encoded = (rgb >> 5) & 0x7FE0;
+	b.Encoded = (rgb << 5) & 0x7FE0;
+	return FVector3f(r, g, b);
+}
+
+// Packed cluster data (=GPU data before transcoding)
+// * The numnber of curve is constant per cluster (CurveCount = 64)
+// * The number of point per curve is constant within a cluster (PointPerCurve = 2/4/8/16/32/64)
+struct FPackedCluster
+{
+	// 32bytes header
+	struct FHeader 
+	{
+		// 16b
+		FVector3f Center = FVector3f::ZeroVector;
+		uint8 CurveCount = 0;
+		uint8 PointPerCurve = 0;
+		uint8 Pad0 = 0;
+		uint8 Pad1 = 0;
+
+		// 16b 
+		FFloat16 MaxLength = 0;
+		FFloat16 MaxRadius = 0;
+		FFloat16 LocalBoundCenterX = 0;
+		FFloat16 LocalBoundCenterY = 0;
+		FFloat16 LocalBoundCenterZ = 0;
+		FFloat16 LocalBoundExtentX = 0;
+		FFloat16 LocalBoundExtentY = 0;
+		FFloat16 LocalBoundExtentZ = 0;
+
+	} Header;
+
+	// * Data  2pt x 64c x 8bppt = 1024b  = 1k
+	// * Data 64pt x 64c x 8bppt = 65536b = 64k
+	// * Stored in SOA | C0_P0 C1_P0 C2_P0 ... | C0_P1 C1_P1 C2_P1 ... | C0_P2 C1_P2 C2_P2 ... |
+	struct FData
+	{
+		TArray<FHairStrandsPositionFormat::Type> PackedPoints;
+	} Data;
+
+	uint32 GetSizeInBytes() const
+	{
+		return sizeof(FPackedCluster::FHeader) + Data.PackedPoints.GetTypeSize() * Data.PackedPoints.Num();
+	}
+};
+
+/** Build the bulk/packed datas for gpu rendering/simulation */
+void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRenderCurveResourceData& Out)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(HairStrandsBuilder::InternalBuildRenderCurveResourceBulkData);
+
+	const uint32 NumCurves = In.GetNumCurves();
+	const uint32 NumPoints = In.GetNumPoints();
+	if (!(NumCurves > 0 && NumPoints > 0))
+	{
+		return;
+	}
+
+	// Resample curves
+	const uint32 CurvePerCluster = 64u;
+	const uint32 PointPerCurve = 16u; // TODO: Use histogram for picking correct value? Pixel metric needs to take that into account
+	const uint32 ClusterCount = FMath::DivideAndRoundUp(In.GetNumCurves(), CurvePerCluster);
+
+	const FHairStrandsCurves& Curves = In.StrandsCurves;
+	const FHairStrandsPoints& Points = In.StrandsPoints;
+
+	uint32 MinPointPerCurve = HAIR_MAX_NUM_POINT_PER_CURVE;
+	uint32 MaxPointPerCurve = 0;
+	uint32 AccPointPerCurve = 0;
+
+	struct FCurve
+	{
+		TArray<FVector3f> Points;
+		TArray<float> UCoord;
+		TArray<float> Radius;
+		TArray<bool>  bValid;
+	};
+
+	struct FCluster
+	{
+		uint32 PointPerCurve = 0;
+		uint32 CurvePerCluster = 0;
+		float MaxRadius = 0.f;
+		float MaxLength = 0.f;
+		FVector3f BoundCenter = FVector3f::ZeroVector;
+		FVector3f BoundExtent = FVector3f::ZeroVector;
+		TArray<FCurve> Curves;
+	};
+
+	TArray<FCluster> Clusters;
+	Clusters.SetNum(ClusterCount);
+
+	// Find clusters
+	TArray<TArray<int32>> ClusterCurveIndices;
+	{
+		// Extract curves' root position
+		TArray<FVector3f> RootPoints;
+		RootPoints.Reserve(In.GetNumCurves());
+		for (uint32 CurveIt = 0; CurveIt < In.GetNumCurves(); ++CurveIt)
+		{
+			const uint32 PointOffset = In.StrandsCurves.CurvesOffset[CurveIt];
+			const FVector3f RootPosition = In.StrandsPoints.PointsPosition[PointOffset];
+			RootPoints.Add(RootPosition);
+		}
+
+		// Kmeans for extracting clusters
+		UE::Geometry::FClusterKMeans Cluster;
+		int32 NumInitialPoints = RootPoints.Num();
+		int32 NumClusters = ClusterCount;
+		
+		TArray<FVector3f> Centers;
+		Cluster.GetUniformSpacedInitialCenters<FVector3f>(RootPoints, NumClusters, Centers);
+		int32 FoundClusters = Cluster.ComputeClusters<FVector3f>(RootPoints, NumClusters, Centers);
+
+		// Verify cluster counts
+		check(Cluster.ClusterSizes.Num() == FoundClusters);
+		TArray<TArray<int32>> ClusterIndices;
+		Cluster.GetClusters(ClusterIndices);
+		check(ClusterIndices.Num() == FoundClusters);
+
+		// Verify that each point is assigned a cluster index
+		TArray<int32> SeenCount;
+		SeenCount.Init(0, NumInitialPoints);
+		for (int32 ClusterIdx = 0; ClusterIdx < ClusterIndices.Num(); ++ClusterIdx)
+		{
+			check(ClusterIndices[ClusterIdx].Num() == Cluster.ClusterSizes[ClusterIdx]);
+			for (int32 PointIdx : ClusterIndices[ClusterIdx])
+			{
+				SeenCount[PointIdx]++;
+			}
+		}
+		if (NumClusters > 0)
+		{
+			for (int32 PointIdx = 0; PointIdx < NumInitialPoints; ++PointIdx)
+			{
+				check(SeenCount[PointIdx] == 1);
+			}
+		}
+
+		ClusterCurveIndices = ClusterIndices;
+	}
+
+	// Build clusters' data
+	for (uint32 ClusterIndex = 0; ClusterIndex < ClusterCount; ++ClusterIndex)
+	{
+		FCluster& Cluster = Clusters[ClusterIndex];
+		Cluster.Curves.SetNum(CurvePerCluster);
+		Cluster.PointPerCurve   = PointPerCurve;
+		Cluster.CurvePerCluster = CurvePerCluster;
+		Cluster.MaxRadius       = 0.f;
+		Cluster.MaxLength       = 0.f;
+
+		FBox3f ClusterBound(ForceInit);
+		for (uint32 CurveIt = 0; CurveIt < CurvePerCluster; ++CurveIt)
+		{
+			const uint32 ClusterCurveCount = ClusterCurveIndices[ClusterIndex].Num();
+
+			// If the cluster does not have enough curves, fill with invalid curve.
+			// This can happens for the last cluster of a group as the number of curve is not a multiple of 64
+			if (CurveIt >= ClusterCurveCount)
+			{
+				FCurve& Curve = Cluster.Curves[CurveIt];
+				Curve.Points.Init(FVector3f::ZeroVector, PointPerCurve);
+				Curve.UCoord.Init(0, PointPerCurve);
+				Curve.Radius.Init(0, PointPerCurve);
+				Curve.bValid.Init(false, PointPerCurve);
+				continue;
+			}
+
+			const uint32 ClusterCurveIndex = FMath::Min(CurveIt, ClusterCurveCount-1);
+			const uint32 CurveIndex = ClusterCurveIndices[ClusterIndex][ClusterCurveIndex];
+
+			const int32 IndexOffset = Curves.CurvesOffset[CurveIndex];
+			const uint16 PointCount = Curves.CurvesCount[CurveIndex];
+
+			MinPointPerCurve = FMath::Min(MinPointPerCurve, uint32(PointCount));
+			MaxPointPerCurve = FMath::Max(MaxPointPerCurve, uint32(PointCount));
+			AccPointPerCurve += PointCount;
+
+			FCurve& Curve = Cluster.Curves[CurveIt];
+			Curve.Points.SetNum(PointPerCurve);
+			Curve.UCoord.SetNum(PointPerCurve);
+			Curve.Radius.SetNum(PointPerCurve);
+			Curve.bValid.Init(false, PointPerCurve);
+			if (PointCount <= PointPerCurve)
+			{
+				for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
+				{
+					Curve.Points[PointIndex] = Points.PointsPosition[PointIndex + IndexOffset];
+					Curve.UCoord[PointIndex] = Points.PointsCoordU[PointIndex + IndexOffset];
+					Curve.Radius[PointIndex] = Points.PointsRadius[PointIndex + IndexOffset];
+					Curve.bValid[PointIndex] = true;
+					Cluster.MaxRadius = FMath::Max(Curve.Radius[PointIndex], Cluster.MaxRadius);
+
+					ClusterBound += Curve.Points[PointIndex];
+				}
+			}
+			else
+			{
+				uint32 CurrIndex = 0;
+				uint32 NextIndex = 1;
+				float InterpU = 0;
+				const float StepCoordU = 1.f / float(PointPerCurve-1);
+				for (int32 PointIndex = 0; PointIndex < PointPerCurve; ++PointIndex)
+				{
+					while (NextIndex < PointCount && !(InterpU >= Points.PointsCoordU[CurrIndex + IndexOffset] && InterpU <= Points.PointsCoordU[NextIndex + IndexOffset]))
+					{
+						CurrIndex++;
+						NextIndex++;
+					}
+
+					check(CurrIndex < PointCount);
+					check(NextIndex < PointCount);
+
+					const float CurrU = Points.PointsCoordU[CurrIndex + IndexOffset];
+					const float NextU = Points.PointsCoordU[NextIndex + IndexOffset];
+
+					check(InterpU >= CurrU);
+					check(InterpU <= NextU);
+					check(CurrU <= NextU);
+					float S = (InterpU >= CurrU && NextU > CurrU) ? (InterpU - CurrU) / (NextU - CurrU) : 0.f;
+					S = FMath::Clamp(S, 0.f, 1.f);
+					Curve.Points[PointIndex] = FMath::Lerp(Points.PointsPosition[CurrIndex + IndexOffset], Points.PointsPosition[NextIndex + IndexOffset], S);
+					Curve.UCoord[PointIndex] = FMath::Lerp(Points.PointsCoordU[CurrIndex + IndexOffset],   Points.PointsCoordU[NextIndex + IndexOffset],   S);
+					Curve.Radius[PointIndex] = FMath::Lerp(Points.PointsRadius[CurrIndex + IndexOffset],   Points.PointsRadius[NextIndex + IndexOffset],   S);
+					Curve.bValid[PointIndex] = true;
+
+					InterpU = FMath::Clamp(InterpU + StepCoordU, 0.f, 1.f);
+
+					Cluster.MaxRadius = FMath::Max(Curve.Radius[PointIndex], Cluster.MaxRadius);
+
+					ClusterBound += Curve.Points[PointIndex];
+				}
+			}
+
+			Cluster.MaxLength = FMath::Max(Curves.CurvesLength[CurveIndex], Cluster.MaxLength);
+		}
+
+		Cluster.BoundCenter = ClusterBound.GetCenter();
+		Cluster.BoundExtent = ClusterBound.GetExtent();
+	}
+
+	// Pack clusters' data 
+	// * Quantize data
+	// * Reorder data in SOA
+	uint32 MaxClusterStrideInBytes = 0;
+	TArray<FPackedCluster> PackedClusters;
+	PackedClusters.SetNum(ClusterCount);
+	for (uint32 ClusterIndex = 0; ClusterIndex < ClusterCount; ++ClusterIndex)
+	{
+		const FCluster& Cluster = Clusters[ClusterIndex];
+		FPackedCluster& PackedCluster = PackedClusters[ClusterIndex];
+		PackedCluster.Header.Center           = Cluster.Curves[0].Points[0]; // First point for now
+		PackedCluster.Header.CurveCount       = Cluster.CurvePerCluster;
+		PackedCluster.Header.PointPerCurve    = Cluster.PointPerCurve;
+		PackedCluster.Header.MaxLength        = Cluster.MaxLength;
+		PackedCluster.Header.MaxRadius        = Cluster.MaxRadius;
+
+		// Need to revist this in order to make it more compact.
+		// The issue is that the F10bits representation does not have a sign bit -> could use the 2x2bits remaining to store center sign bit. Extend needs to be round up
+		//		PackedCluster.Header.LocalBoundCenter = PackR10G10B10F(Cluster.BoundCenter - PackedCluster.Header.Center);
+		//		PackedCluster.Header.LocalBoundCenter = PackR10G10B10F(Cluster.BoundCenter);
+		//		PackedCluster.Header.LocalBoundExtent = PackR10G10B10F(Cluster.BoundExtent);
+		PackedCluster.Header.LocalBoundCenterX = FFloat16(Cluster.BoundCenter.X - PackedCluster.Header.Center.X);
+		PackedCluster.Header.LocalBoundCenterY = FFloat16(Cluster.BoundCenter.Y - PackedCluster.Header.Center.Y);
+		PackedCluster.Header.LocalBoundCenterZ = FFloat16(Cluster.BoundCenter.Z - PackedCluster.Header.Center.Z);
+
+		PackedCluster.Header.LocalBoundExtentX = FFloat16(Cluster.BoundExtent.X);
+		PackedCluster.Header.LocalBoundExtentY = FFloat16(Cluster.BoundExtent.Y);
+		PackedCluster.Header.LocalBoundExtentZ = FFloat16(Cluster.BoundExtent.Z);
+
+		PackedCluster.Data.PackedPoints.SetNum(PackedCluster.Header.CurveCount * PackedCluster.Header.PointPerCurve);
+		for (uint32 PointIt = 0; PointIt < Cluster.PointPerCurve; ++PointIt)
+		{
+			for (uint32 CurveIt = 0; CurveIt < Cluster.CurvePerCluster; ++CurveIt)
+			{
+				const uint32 WriteIndex = CurveIt + Cluster.CurvePerCluster * PointIt;  //PointIt + Cluster.PointPerCurve * CurveIt;
+
+				// Packed Position|CoordU|NormalizedRadius|Type
+				{
+					const FVector3f Position = Cluster.Curves[CurveIt].Points[PointIt];
+					const float CoordU = Cluster.Curves[CurveIt].UCoord[PointIt];
+					const float NormalizedRadius = Cluster.Curves[CurveIt].Radius[PointIt] / PackedCluster.Header.MaxRadius;
+					const bool bValid = Cluster.Curves[CurveIt].bValid[PointIt];
+
+					FHairStrandsPositionFormat::Type& PackedPosition = PackedCluster.Data.PackedPoints[WriteIndex];
+					const FVector3f RelativePosition = bValid ? (Position - PackedCluster.Header.Center) : FVector3f::ZeroVector;
+					CopyVectorToPosition(RelativePosition, PackedPosition);
+					PackedPosition.UCoord = uint8(FMath::Clamp(CoordU * 255.f, 0.f, 255.f));
+					PackedPosition.Radius = uint8(FMath::Clamp(NormalizedRadius * 63.f, 0.f, 63.f));
+					PackedPosition.Type   = bValid ? 1u : 0u;
+				}
+			}
+		}
+
+		MaxClusterStrideInBytes = FMath::Max(MaxClusterStrideInBytes, PackedCluster.GetSizeInBytes());
+	}
+	// Make sure MaxClusterStrideInBytes is 16bytes aligned
+	MaxClusterStrideInBytes = FMath::DivideAndRoundUp(MaxClusterStrideInBytes, 16u) * 16u;
+
+	// Finalize bulk data
+	{
+		static_assert(sizeof(FPackedCluster::FHeader) == 32u);
+
+		Out.Header.Id = FGuid::NewGuid();
+		Out.Header.ClusterCount = PackedClusters.Num();
+		Out.Header.MaxClusterStrideInBytes = MaxClusterStrideInBytes;
+		const uint32 DataSizeInByte = PackedClusters.Num() * MaxClusterStrideInBytes;
+
+		// The buffer is then stored into bulk data
+		Out.Data.BulkData.Lock(LOCK_READ_WRITE);
+		uint8* BulkBuffer = Out.Data.BulkData.Realloc(DataSizeInByte);
+		FMemory::Memzero(BulkBuffer, DataSizeInByte);
+
+		uint8* OriginalBulkBuffer = BulkBuffer;
+
+		// Clusters are placed with a stride of MaxClusterStrideInBytes for now. This is not optimable but allow easy access on the GPU. 
+		// Once we have transcoding in place, this can be made more compact.
+		for (uint32 ClusterIndex = 0; ClusterIndex < Out.Header.ClusterCount; ++ClusterIndex)
+		{
+			// DEBUG
+			#if 0
+			if (ClusterIndex < 10)
+			{
+				const FPackedCluster::FHeader H = PackedClusters[ClusterIndex].Header;
+				const FVector3f LocalBoundCenter = UnpackR10G10B10F(H.LocalBoundCenter);
+				const FVector3f LocalBoundExtent = UnpackR10G10B10F(H.LocalBoundExtent);
+
+				UE_LOG(LogGroomBuilder, Warning, TEXT("[Cluster] ClusterIndex:%d Center (%f %f %f) \n CurveCount:%d \n PointPerCurve:%d \n MaxLength:%f \n MaxRadius:%f \n UintLocalBoundCenter:%d UintLocalBoundExtent:%d LocalBoundCenter:(%f %f %f) LocalBoundExtent:(%f %f %f)"), \
+					   ClusterIndex,\
+					   H.Center.X, H.Center.Y, H.Center.Z, \
+					   H.CurveCount, \
+					   H.PointPerCurve, \
+					   H.MaxLength.GetFloat(), \
+					   H.MaxRadius.GetFloat(),\
+					   H.LocalBoundCenter,\
+					   H.LocalBoundExtent,\
+					   LocalBoundCenter.X,\
+					   LocalBoundCenter.Y,\
+					   LocalBoundCenter.Z,\
+					   LocalBoundExtent.X,\
+					   LocalBoundExtent.Y,\
+					   LocalBoundExtent.Z);
+			}          
+			#endif
+
+			FMemory::Memcpy(BulkBuffer,                                  &PackedClusters[ClusterIndex].Header,                      sizeof(FPackedCluster::FHeader));
+			FMemory::Memcpy(BulkBuffer + sizeof(FPackedCluster::FHeader), PackedClusters[ClusterIndex].Data.PackedPoints.GetData(), sizeof(FHairStrandsPositionFormat::Type) * PackedClusters[ClusterIndex].Data.PackedPoints.Num());
+			BulkBuffer += MaxClusterStrideInBytes;
+		}
+
+		// DEBUG
+		#if 0
+		{
+			uint32 ByteIndex = 0;
+			const FVector3f Center = *(FVector3f*)&(OriginalBulkBuffer[ByteIndex]); ByteIndex += sizeof(FVector3f);
+			const uint32 CurveCount = OriginalBulkBuffer[ByteIndex]; ByteIndex += 1;
+			const uint32 PointPerCurve0 = OriginalBulkBuffer[ByteIndex]; ByteIndex += 1;
+
+			// Pad0 Pad1
+			ByteIndex += 1;
+			ByteIndex += 1;
+
+			const FFloat16 MaxLength = *(FFloat16*)&(OriginalBulkBuffer[ByteIndex]); ByteIndex += sizeof(FFloat16);
+			const FFloat16 MaxRadius = *(FFloat16*)&(OriginalBulkBuffer[ByteIndex]); ByteIndex += sizeof(FFloat16);
+
+			UE_LOG(LogGroomBuilder, Warning, TEXT("[WRITE1] Center %f%f%f CurveCount%d PointPerCurve%d MaxLength%f MaxRadius%f."), Center.X, Center.Y, Center.Z, CurveCount, PointPerCurve0, MaxLength.GetFloat(), MaxRadius.GetFloat());
+		}
+		#endif
+
+		Out.Data.BulkData.Unlock();
+	}
+}
+
+} // namespace HairStrandsBuilder
+
+void FGroomBuilder::BuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRenderCurveResourceData& Out)
+{
+	Out = FRenderCurveResourceData();
+	if (IsRenderCurveEnabled())
+	{
+		HairStrandsBuilder::InternalBuildRenderCurveResourceBulkData(In, Out);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE

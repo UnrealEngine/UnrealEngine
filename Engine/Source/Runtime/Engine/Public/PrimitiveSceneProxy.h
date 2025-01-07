@@ -47,6 +47,7 @@ class IPrimitiveComponent;
 struct FEngineShowFlags;
 struct FRenderTransform;
 struct FRenderBounds;
+struct FRenderCurveResourceData;
 
 namespace Nanite
 {
@@ -989,6 +990,11 @@ public:
 		HierarchyOffset = INDEX_NONE;
 		AssemblyTransformOffset = INDEX_NONE;
 		ImposterIndex = INDEX_NONE;
+	}
+
+	virtual FRenderCurveResourceData* GetRenderCurveResourceData()
+	{
+		return nullptr;
 	}
 
 	/** 

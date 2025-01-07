@@ -501,6 +501,7 @@ class FHairVisibilityGBufferWritePS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<FOutputType>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHairStrandsTilePassVS::FParameters, TileData)
 		SHADER_PARAMETER(uint32, bWriteDummyData)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
@@ -555,6 +556,7 @@ static void AddHairVisibilityGBufferWritePass(
 	}
 
 	FHairVisibilityGBufferWritePS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairVisibilityGBufferWritePS::FParameters>();
+	Parameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	Parameters->bWriteDummyData = bWriteDummyData ? 1 : 0;
 	Parameters->HairStrands = View.HairStrandsViewData.UniformBuffer;
 	Parameters->RenderTargets[0] = FRenderTargetBinding(OutGBufferATexture, ERenderTargetLoadAction::ELoad);

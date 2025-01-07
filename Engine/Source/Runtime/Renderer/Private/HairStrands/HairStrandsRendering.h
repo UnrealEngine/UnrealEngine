@@ -26,6 +26,7 @@ FHairTransientResources* AllocateHairTransientResources(FRDGBuilder& GraphBuilde
 void RenderHairPrePass(
 	FRDGBuilder& GraphBuilder,
 	FScene* Scene,
+	const FSceneTextures& SceneTextures,
 	TArray<FViewInfo>& Views,
 	FInstanceCullingManager& InstanceCullingManager,
 	const TArray<EHairInstanceVisibilityType>& InstancesVisibilityType);

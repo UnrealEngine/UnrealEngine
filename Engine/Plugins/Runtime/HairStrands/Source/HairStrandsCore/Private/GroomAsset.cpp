@@ -559,6 +559,15 @@ static bool BuildHairGroup_Strands(
 		}
 
 		FGroomBuilder::BuildClusterBulkData(StrandsData, HairDescriptionGroups.Bounds.SphereRadius, InHairGroupsLOD[GroupIndex], OutHairGroupsData[GroupIndex].Strands.ClusterBulkData);
+
+		// Curve prototype
+		if (IsRenderCurveEnabled())
+		{
+			FHairStrandsDatas StrandsDataNoShuffled;
+			FHairStrandsDatas GuidesDataNoShuffled;
+			FGroomBuilder::BuildData(HairGroup, InHairGroupsInterpolation[GroupIndex], OutHairGroupsInfo[GroupIndex], StrandsDataNoShuffled, GuidesDataNoShuffled, false /*bAllowCurveReordering*/);
+			FGroomBuilder::BuildRenderCurveResourceBulkData(StrandsDataNoShuffled, OutHairGroupsData[GroupIndex].Strands.CurveResourceData);
+		}
 	}
 	return bIsValid;
 }
@@ -1868,6 +1877,12 @@ static void InternalSerializeStrand(FArchive& Ar, UObject* Owner, FHairGroupPlat
 		{
 			if (bHeader){ StrandData.ClusterBulkData.SerializeHeader(Ar, Owner); }
 			if (bData)	{ StrandData.ClusterBulkData.SerializeData(Ar, Owner); }
+		}
+
+		// Experimental curve rendering
+		if (IsRenderCurveEnabled())
+		{
+			if (bHeader){ StrandData.CurveResourceData.Serialize(Ar, Owner); }
 		}
 
 		#if WITH_EDITORONLY_DATA

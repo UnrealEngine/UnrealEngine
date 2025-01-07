@@ -7,6 +7,18 @@
 #include "SystemTextures.h"
 #include "RenderGraphUtils.h"
 #include "HairStrands/HairStrandsMacroGroup.h"
+#include "RenderCurveSceneExtension.h"
+
+/////////////////////////////////////////////////////////////////////////////////////////
+
+void AddRenderCurveRasterPipeline(
+	FRDGBuilder& GraphBuilder,
+	FScene* Scene,
+	const TArray<FViewInfo>& Views,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture);
+
+/////////////////////////////////////////////////////////////////////////////////////////
 
 static TRDGUniformBufferRef<FHairStrandsViewUniformParameters> InternalCreateHairStrandsViewUniformBuffer(
 	FRDGBuilder& GraphBuilder, 
@@ -113,10 +125,14 @@ FHairTransientResources* AllocateHairTransientResources(FRDGBuilder& GraphBuilde
 void RenderHairPrePass(
 	FRDGBuilder& GraphBuilder,
 	FScene* Scene,
+	const FSceneTextures& SceneTextures,
 	TArray<FViewInfo>& Views,
 	FInstanceCullingManager& InstanceCullingManager,
 	const TArray<EHairInstanceVisibilityType>& InstancesVisibilityType)
 {
+	// Experimental curve raster pipeline. The function early outs when it is not enabled.
+	AddRenderCurveRasterPipeline(GraphBuilder, Scene, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target);
+
 	for (FViewInfo& View : Views)
 	{
 		const bool bIsViewCompatible = IsHairStrandsEnabled(EHairStrandsShaderType::Strands, View.GetShaderPlatform());

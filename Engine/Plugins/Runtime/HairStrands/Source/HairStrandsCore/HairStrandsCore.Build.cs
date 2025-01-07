@@ -28,7 +28,8 @@ namespace UnrealBuildTool.Rules
 					"StaticMeshDescription",
 					"Eigen",
 					"ChaosCore",
-					"Chaos"
+					"Chaos",
+					"GeometryCore"
 				});
 
 			PublicDependencyModuleNames.AddRange(

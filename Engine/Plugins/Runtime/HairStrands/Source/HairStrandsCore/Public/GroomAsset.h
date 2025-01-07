@@ -274,6 +274,10 @@ struct FHairGroupPlatformData
 		FHairStrandsBulkData				BulkData;
 		FHairStrandsInterpolationBulkData	InterpolationBulkData;
 		FHairStrandsClusterBulkData			ClusterBulkData;
+
+		// Experimental (Optional)
+		FRenderCurveResourceData	 		CurveResourceData;
+
 		bool bIsCookedOut = false;
 	} Strands;
 
