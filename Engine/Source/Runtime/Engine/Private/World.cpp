@@ -3241,6 +3241,22 @@ bool UWorld::IsLevelMakingInvisible(const ULevel* InLevel) const
 	return bIsMakingInvisible;
 }
 
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+void UWorld::EnableActorTickAndUserCallbacks(bool bEnable)
+{
+	if (bEnable)
+	{
+		UE_LOG(LogWorld, Warning, TEXT("EnableActorTickAndUserCallbacks: Enabling actor ticking and actor user callbacks."));
+	}
+	else
+	{
+		UE_LOG(LogWorld, Warning, TEXT("EnableActorTickAndUserCallbacks: Disabling actor ticking and actor user callbacks."));
+	}
+
+	bEnableActorTickAndUserCallbacks = bEnable;
+}
+#endif
+
 void UWorld::SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState)
 {
 	FLevelPendingVisibilityStateAccessor::SetPendingVisibilityState(InLevel, InState);

@@ -1401,6 +1401,9 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	bool bDoingActorTicks = 
 		(TickType!=LEVELTICK_TimeOnly)
 		&&	!bIsPaused
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+		&&  IsActorTickAndUserCallbacksEnabled()
+#endif
 		&&	(!NetDriver || !NetDriver->ServerConnection || NetDriver->ServerConnection->GetConnectionState()==USOCK_Open);
 
 	FLatentActionManager& CurrentLatentActionManager = GetLatentActionManager();

@@ -2112,6 +2112,13 @@ void AActor::SetTickGroup(ETickingGroup NewTickGroup)
 
 void AActor::ClearComponentOverlaps()
 {
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
+	{
+		return;
+	}
+#endif
+
 	TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;
 	GetComponents(PrimitiveComponents);
 
@@ -4470,7 +4477,12 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 		BeginReplication();
 #endif // UE_WITH_IRIS
 
-		BeginPlay();
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+		if (World->IsActorTickAndUserCallbacksEnabled())
+#endif
+		{
+			BeginPlay();
+		}
 
 		ensure(BeginPlayCallDepth - 1 == CurrentCallDepth);
 		BeginPlayCallDepth = CurrentCallDepth;
@@ -4482,7 +4494,11 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 			World->DestroyActor(this, true); 
 		}
 		
-		if (IsValidChecked(this))
+		if (IsValidChecked(this)
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+			&& World->IsActorTickAndUserCallbacksEnabled()
+#endif
+		)
 		{
 			// Initialize overlap state
 			UpdateInitialOverlaps(bFromLevelStreaming);

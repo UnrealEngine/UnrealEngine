@@ -320,6 +320,12 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	}
 
 	SetReplicateTransactionally(false);
+	
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	// The proxy should only be replicating the exact state from the servers and passing it on
+	// to clients and not tick actors or call any user actor callbacks.
+	GetWorld()->EnableActorTickAndUserCallbacks(false);
+#endif
 
 	return bSuccess;
 }

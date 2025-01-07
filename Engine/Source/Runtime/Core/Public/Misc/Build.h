@@ -524,3 +524,8 @@
 	#define UE_DEPRECATED_PROFILER_ENABLED 0
 #endif
 
+// A compile time flag used to enable support for disabling actor ticking and calls to user callbacks.
+// This functionality is not intended for general use and should be used with care.
+#ifndef UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	#define UE_SUPPORT_FOR_ACTOR_TICK_DISABLE 0
+#endif

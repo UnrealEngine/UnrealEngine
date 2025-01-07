@@ -1043,6 +1043,20 @@ public:
 	UPROPERTY()
 	FString										StreamingLevelsPrefix;
 
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	/** 
+	 * Enable/disable actor ticking and any user callbacks.
+	 *
+	 * Applies to the following callbacks:
+	 *		BeginPlay()
+	 *		EndPlay()
+	 *		BeginComponentOverlap()
+	 *		EndComponentOverlap()
+	 */
+	void EnableActorTickAndUserCallbacks(bool bEnable);
+	bool IsActorTickAndUserCallbacksEnabled() const { return bEnableActorTickAndUserCallbacks; };
+#endif
+
 private:
 
 	/** Sets level's PendingVisibilityState */
@@ -1068,6 +1082,10 @@ private:
 	/** NetDriver for capturing network traffic to record demos */
 	UPROPERTY()
 	TObjectPtr<class UDemoNetDriver>						DemoNetDriver;
+
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	bool bEnableActorTickAndUserCallbacks = true;
+#endif
 
 public:
 	/** Gets the demo net driver for this world. */
