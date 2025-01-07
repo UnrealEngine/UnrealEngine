@@ -251,7 +251,8 @@ protected:
 	void TeleportParticleBy_Internal(Chaos::FGeometryParticleHandle& Particle, const FVector& PositionDelta, const FQuat& RotationDelta) const;
 	void WakeParticleIfSleeping(Chaos::FGeometryParticleHandle* Particle) const;
 
-	int32 GetNetworkPhysicsTickOffset() const;
+	int32 GetNetworkPhysicsTickOffset_Internal() const;
+	int32 GetNetworkPhysicsTickOffset_External() const;
 
 	// Time step on the physics thread when using async physics
 	FMoverTimeStep GetCurrentAsyncMoverTimeStep_Internal() const;

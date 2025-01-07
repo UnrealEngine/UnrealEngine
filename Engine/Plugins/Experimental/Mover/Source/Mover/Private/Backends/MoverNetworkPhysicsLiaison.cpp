@@ -23,6 +23,8 @@
 
 #define LOCTEXT_NAMESPACE "Mover"
 
+extern FPhysicsDrivenMotionDebugParams GPhysicsDrivenMotionDebugParams;
+
 //////////////////////////////////////////////////////////////////////////
 // UMoverNetworkPhysicsLiaisonComponent
 
