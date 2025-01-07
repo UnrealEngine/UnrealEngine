@@ -20,6 +20,10 @@
 #include "UObject/CookedMetaData.h"
 #endif
 
+#if WITH_EDITORONLY_DATA
+#include "UObject/PropertyStateTracking.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseClass)
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolGeneratedClass, Log, All);
@@ -324,7 +328,98 @@ bool UVerseClass::CanCreateInstanceDataObject() const
 {
 	return true;
 }
-#endif
+
+void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
+{
+	check(DefaultData);
+
+	UObject* CDO = IsChildOf<UObject>() ? (UObject*)DefaultData : nullptr;
+
+	if (!CDO || !CDO->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	// PropertiesWrittenByInitCDO will not contain the properties initialized in the super-class so 
+	// we need to traverse the class hierarchy upwards until we no longer have a Verse class.
+	const UClass* SuperClass = GetSuperClass();
+	if (SuperClass)
+	{
+		if (const UVerseClass* VerseSuperClass = Cast<UVerseClass>(SuperClass))
+		{
+			VerseSuperClass->TrackDefaultInitializedProperties(CDO);
+		}
+	}
+
+	for (const TFieldPath<FProperty>& FieldPath : PropertiesWrittenByInitCDO)
+	{
+		FProperty* Property = FieldPath.Get();
+
+		if (Property->HasAnyPropertyFlags(CPF_RequiredParm))
+		{
+			UE::FInitializedPropertyValueState(CDO).Set(Property);
+		}
+
+		// Recursively mark every sub-object in the property as initialized.
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			UObject* PropertyValue = ObjectProperty->LoadObjectPropertyValue_InContainer(CDO);
+			if (PropertyValue)
+			{
+				// We don't want to track objects not owned by the CDO.
+				if (PropertyValue->IsInOuter(CDO))
+				{
+					// Keep track of visited property-owner pairs to avoid referencing cycles.
+					TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+
+					PropertyValue->GetClass()->Visit(PropertyValue, [&VisitedPropOwners, &CDO](const FPropertyVisitorPath& PropertyPath, const FPropertyVisitorData& Data) -> EPropertyVisitorControlFlow {
+						const FProperty* Property = PropertyPath.Top().Property;
+						void* Owner = Data.ParentStructData;
+						TTuple<const FProperty*, void*> PropOwner(Property, Owner);
+
+						if (!Property || VisitedPropOwners.Contains(PropOwner))
+						{
+							return EPropertyVisitorControlFlow::StepOver;
+						}
+
+						bool bIsInCDO = true;
+
+						const UStruct* OwnerType = PropertyPath.Top().ParentStructType;
+
+						if (OwnerType && OwnerType->IsChildOf<UObject>())
+						{
+							const UObject* OwnerObject = (const UObject*)Owner;
+
+							if (OwnerObject)
+							{
+								bIsInCDO = OwnerObject->IsInOuter(CDO);
+							}
+						}
+
+						if (bIsInCDO && OwnerType && Property->HasAnyPropertyFlags(CPF_RequiredParm))
+						{
+							UE::FInitializedPropertyValueState(OwnerType, Owner).Set(Property);
+						}
+
+						VisitedPropOwners.Add(PropOwner);
+
+						if (bIsInCDO)
+						{
+							return EPropertyVisitorControlFlow::StepInto;
+						}
+						else
+						{
+							return EPropertyVisitorControlFlow::StepOver;
+						}
+					});
+				}
+			}
+		}
+	}
+}
+
+#endif // WITH_EDITORONLY_DATA
+
 
 #if WITH_EDITOR
 FTopLevelAssetPath UVerseClass::GetReinstancedClassPathName_Impl() const

@@ -154,6 +154,10 @@ public:
 	COREUOBJECT_API virtual UE::Core::FVersePath GetVersePath() const override;
 	//~ End UObjectBaseUtility interface
 
+#if WITH_EDITORONLY_DATA
+	UE_INTERNAL COREUOBJECT_API virtual void TrackDefaultInitializedProperties(void* DefaultData) const override;
+#endif
+
 private:
 	//~ Begin UObject interface
 	COREUOBJECT_API virtual bool IsAsset() const override { return true; }

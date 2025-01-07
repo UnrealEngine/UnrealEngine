@@ -720,6 +720,9 @@ public:
 	/** Serialize the flag for every property on the instance. NOT FOR PERSISTENT SERIALIZATION! */
 	UE_INTERNAL COREUOBJECT_API virtual void SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const;
 
+	/** Track the initialized properties of a default object. */
+	UE_INTERNAL COREUOBJECT_API virtual void TrackDefaultInitializedProperties(void* DefaultData) const;
+
 	/* Returns true if this struct has Asset Registry searchable properties */
 	FORCEINLINE bool HasAssetRegistrySearchableProperties() const
 	{

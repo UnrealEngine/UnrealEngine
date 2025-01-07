@@ -4274,6 +4274,13 @@ void FObjectInitializer::PostConstructInit()
 
 	Class->PostInitInstance(Obj, InstanceGraph);
 
+#if WITH_EDITORONLY_DATA
+	if (bIsCDO)
+	{
+		Class->TrackDefaultInitializedProperties(Obj);
+	}
+#endif
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 	// Always write to FUObjectThreadContext from the open, as writing to a 
