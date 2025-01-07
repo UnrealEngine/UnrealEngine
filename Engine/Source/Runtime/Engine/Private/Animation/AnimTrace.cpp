@@ -569,7 +569,7 @@ uint32 FAnimTrace::OutputName(const FName& InName)
 
 	if(bShouldTrace)
 	{
-		TCHAR Buffer[256];
+		TCHAR Buffer[FName::StringBufferSize];
 		int32 NameStringLength = InName.ToString(Buffer);
 
 		UE_TRACE_LOG(Animation, Name, AnimationChannel, NameStringLength * sizeof(TCHAR))

@@ -679,6 +679,7 @@ public:
 	template<int N>
 	uint32 ToString(TCHAR (&Out)[N]) const
 	{
+		UE_STATIC_DEPRECATE(5.6, N < StringBufferSize, "FName::ToString(TCHAR (&Out)[N]) requires a buffer of size of at least FName::StringBufferSize. Passing a smaller buffer can lead to buffer-overflow and crashes.");
 		return ToString(Out, N);
 	}
 

@@ -556,8 +556,7 @@ UE::Net::FNetDebugNameId FNetTrace::TraceName(FName Name)
 		const FNetDebugNameId NameId = FNetTraceInternal::GetNextNameId();
 		ThreadBufferPtr->DynamicFNameToNameIdMap.Add(Name, NameId);
 
-		const uint32 StringBufferSize = 256;
-		TCHAR Buffer[StringBufferSize];
+		TCHAR Buffer[FName::StringBufferSize];
 		uint32 NameLen = Name.ToString(Buffer);
 		FTCHARToUTF8 Converter(Buffer);
 		FNetTraceInternal::Reporter::ReportAnsiName(NameId, Converter.Length() + 1, (const char*)Converter.Get());		

@@ -729,7 +729,7 @@ namespace UE::RHI::GPUProfiler
 
 		struct FConvert
 		{
-			TCHAR Inner[128];
+			TCHAR Inner[FName::StringBufferSize];
 			FConvert(TRHIBreadcrumbValue const& Name)
 			{
 				Name.Value.ToString(Inner);
