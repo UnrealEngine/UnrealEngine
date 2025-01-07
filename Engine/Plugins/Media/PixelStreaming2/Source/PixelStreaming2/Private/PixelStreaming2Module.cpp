@@ -1,118 +1,39 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #include "PixelStreaming2Module.h"
 
 #include "Blueprints/PixelStreaming2InputComponent.h"
-#include "CoderUtils.h"
-#include "CoreMinimal.h"
-#include "CoreUtils.h"
-#include "Engine/GameViewportClient.h"
-#include "Engine/Texture2D.h"
-#include "EpicRtcThread.h"
-#include "IPixelStreaming2InputModule.h"
-#include "Logging.h"
-#include "Modules/ModuleManager.h"
-#include "PixelStreaming2Delegates.h"
-#include "PixelStreaming2Utils.h"
-#include "PixelStreaming2PluginSettings.h"
-#include "Slate/SceneViewport.h"
-#include "Streamer.h"
-#include "UObject/UObjectIterator.h"
-#include "UtilsCommon.h"
-
-#if PLATFORM_LINUX
-	#include "CudaModule.h"
-#endif
-
-#if PLATFORM_WINDOWS
-	#include "Windows/AllowWindowsPlatformTypes.h"
-THIRD_PARTY_INCLUDES_START
-	#include <VersionHelpers.h>
-THIRD_PARTY_INCLUDES_END
-	#include "Windows/HideWindowsPlatformTypes.h"
-#endif
-
-#include "AudioDeviceManager.h"
-#include "RenderingThread.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
-#include "RendererInterface.h"
-#include "Rendering/SlateRenderer.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Misc/ConfigCacheIni.h"
-#include "GameFramework/GameModeBase.h"
-#include "Dom/JsonObject.h"
-#include "Misc/App.h"
-#include "Misc/MessageDialog.h"
-#include "Async/Async.h"
 #include "Engine/Engine.h"
-#include "WebSocketsModule.h"
-
-#include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
+#include "IPixelStreaming2Streamer.h"
+#include "Logging.h"
+#include "PixelStreaming2Delegates.h"
+#include "PixelStreaming2PluginSettings.h"
+#include "RHI.h"
+#include "Thread.h"
+#include "UtilsCoder.h"
+#include "UtilsCore.h"
+#include "VideoProducer.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
-
-#if !UE_BUILD_SHIPPING
-	#include "DrawDebugHelpers.h"
-#endif
-
-#include "VideoProducerBackBuffer.h"
-#include "VideoProducerMediaCapture.h"
-#include "Engine/GameEngine.h"
-#include "Stats.h"
-#include "UtilsString.h"
-
-#include "EpicRtcAllocator.h"
-#include "EpicRtcAudioMixingCapturer.h"
-#include "EpicRtcLogging.h"
-#include "EpicRtcVideoEncoderInitializer.h"
-#include "EpicRtcVideoDecoderInitializer.h"
-#include "EpicRtcWebsocketFactory.h"
+#include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
 
 namespace UE::PixelStreaming2
 {
-	constexpr EpicRtcLogLevel UnrealLogToEpicRtcCategoryMap[] = {
-		EpicRtcLogLevel::Off,
-		EpicRtcLogLevel::Critical,
-		EpicRtcLogLevel::Error,
-		EpicRtcLogLevel::Warning,
-		EpicRtcLogLevel::Info,
-		EpicRtcLogLevel::Info,
-		EpicRtcLogLevel::Debug,
-		EpicRtcLogLevel::Trace,
-		EpicRtcLogLevel::Trace
-	};
-
-	static_assert(EpicRtcLogLevel::Off == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::NoLogging]);
-	static_assert(EpicRtcLogLevel::Critical == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Fatal]);
-	static_assert(EpicRtcLogLevel::Error == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Error]);
-	static_assert(EpicRtcLogLevel::Warning == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Warning]);
-	static_assert(EpicRtcLogLevel::Info == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Display]);
-	static_assert(EpicRtcLogLevel::Info == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Log]);
-	static_assert(EpicRtcLogLevel::Debug == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Verbose]);
-	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::VeryVerbose]);
-	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::All]);
-
 	FPixelStreaming2Module* FPixelStreaming2Module::PixelStreaming2Module = nullptr;
 
-	FUtf8String FPixelStreaming2Module::EpicRtcConferenceName("pixel_streaming_conference_instance");
-
-	/**
-	 * Stats logger - as turned on/off by CVarPixelStreaming2LogStats
-	 */
-	void ConsumeStat(FString PlayerId, FName StatName, float StatValue)
+	FPixelStreaming2Module* FPixelStreaming2Module::GetModule()
 	{
-		UE_LOGFMT(LogPixelStreaming2, Log, "[{0}]({1}) = {2}", PlayerId, StatName.ToString(), StatValue);
+		if (!PixelStreaming2Module)
+		{
+			PixelStreaming2Module = FModuleManager::Get().LoadModulePtr<FPixelStreaming2Module>("PixelStreaming2");
+		}
+
+		return PixelStreaming2Module;
 	}
 
-	/**
-	 * IModuleInterface implementation
-	 */
 	void FPixelStreaming2Module::StartupModule()
 	{
-#if UE_SERVER
-		// Hack to no-op the rest of the module so Blueprints can still work
-		return;
-#endif
 		if (!IsStreamingSupported())
 		{
 			return;
@@ -133,20 +54,11 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		// Initialize EpicRtc thread. Handles tasks like audio pushing and conference ticking
-		EpicRtcThread = MakeShared<FEpicRtcThread>();
+		// Initialize PixelStreaming thread. Handles tasks like audio pushing and conference ticking
+		PixelStreamingThread = MakeShared<FPixelStreamingThread>();
 
-		// By calling InitDefaultStreamer post engine init we can use pixel streaming in standalone editor mode
-		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([this, RHIType]() {
-			// Need to initialize after other modules have initialized such as NVCodec.
-			if (!InitializeEpicRtc())
-			{
-				return;
-			}
-
-			// Check to see if we can use the Pixel Streaming plugin on this platform.
-			// If not then we avoid setting up our delegates to prevent access to the plugin.
-			if (!IsPlatformCompatible())
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([this]() {
+			if (!IsPlatformSupported())
 			{
 				return;
 			}
@@ -156,10 +68,21 @@ namespace UE::PixelStreaming2
 				return;
 			}
 
-			FApp::SetUnfocusedVolumeMultiplier(1.0f);
+			const EVideoCodec SelectedCodec = UE::PixelStreaming2::GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
+			if ((SelectedCodec == EVideoCodec::H264 && !IsHardwareEncoderSupported<FVideoEncoderConfigH264>())
+				|| (SelectedCodec == EVideoCodec::AV1 && !IsHardwareEncoderSupported<FVideoEncoderConfigAV1>()))
+			{
+				UE_LOG(LogPixelStreaming2, Warning, TEXT("Could not setup hardware encoder. This is usually a driver issue or hardware limitation, try reinstalling your drivers."));
+				UE_LOG(LogPixelStreaming2, Warning, TEXT("Falling back to VP8 software video encoding."));
+				UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::VP8), ECVF_SetByCommandline);
+				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+				{
+					Delegates->OnFallbackToSoftwareEncoding.Broadcast();
+					Delegates->OnFallbackToSoftwareEncodingNative.Broadcast();
+				}
+			}
 
-			// Ensure we have ImageWrapper loaded, used in Freezeframes
-			verify(FModuleManager::Get().LoadModule(FName("ImageWrapper")));
+			FApp::SetUnfocusedVolumeMultiplier(1.0f);
 
 			// HACK (Eden.Harris): Until or if we ever find a workaround for fencing, we need to ensure capture always uses a fence.
 			// If we don't then we get frequent and intermittent stuttering as textures are rendered to while being encoded.
@@ -174,70 +97,9 @@ namespace UE::PixelStreaming2
 				UPixelStreaming2PluginSettings::CVarCaptureUseFence.AsVariable()->Set(true);
 			}
 
-			// We don't want to start immediately streaming in editor
-			if (!GIsEditor)
-			{
-				InitDefaultStreamer();
-				StartStreaming();
-			}
-
 			bModuleReady = true;
 			ReadyEvent.Broadcast(*this);
 		});
-
-		FModuleManager::LoadModuleChecked<FWebSocketsModule>("WebSockets");
-
-		// Call these to initialize their singletons
-		FStats::Get();
-
-		// Extra Initialisations post loading console commands
-		IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("PixelStreaming.StartStreaming"),
-			TEXT("Start all streaming sessions"),
-			FConsoleCommandDelegate::CreateLambda([]() {
-				IPixelStreaming2Module::Get().StartStreaming();
-			}));
-
-		IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("PixelStreaming.StopStreaming"),
-			TEXT("End any existing streaming sessions."),
-			FConsoleCommandDelegate::CreateLambda([]() {
-				IPixelStreaming2Module::Get().StopStreaming();
-			}));
-
-		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
-		{
-			Delegates->OnLogStatsChanged.AddLambda([this](IConsoleVariable* Var) {
-				bool					   bLogStats = Var->GetBool();
-				UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get();
-				if (!Delegates)
-				{
-					return;
-				}
-				if (bLogStats)
-				{
-					LogStatsHandle = Delegates->OnStatChangedNative.AddStatic(&ConsumeStat);
-				}
-				else
-				{
-					Delegates->OnStatChangedNative.Remove(LogStatsHandle);
-				}
-			});
-
-			Delegates->OnWebRTCFpsChanged.AddLambda([](IConsoleVariable*) {
-				IPixelStreaming2Module::Get().ForEachStreamer([](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
-					Streamer->RefreshStreamBitrate();
-				});
-			});
-
-			Delegates->OnWebRTCBitrateChanged.AddLambda([](IConsoleVariable*) {
-				IPixelStreaming2Module::Get().ForEachStreamer([](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
-					Streamer->RefreshStreamBitrate();
-				});
-			});
-		}
-
-		bStartupCompleted = true;
 	}
 
 	void FPixelStreaming2Module::ShutdownModule()
@@ -247,52 +109,15 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		if (!bStartupCompleted)
-		{
-			return;
-		}
-
 		// We explicitly call release on streamer so WebRTC gets shutdown before our module is deleted
 		// additionally the streamer does a bunch of delegate calls and unbinds which seem to have issues
 		// when called during engine destruction rather than here.
 		Streamers.Empty();
-		DefaultStreamer.Reset();
 
 		// Reset thread must be called before tasks to ensure it does not attempt to run any partially destroyed tasks from the AudioMixingCapturer
-		EpicRtcThread.Reset();
-		AudioMixingCapturer.Reset();
-
-		TickConferenceTask.Reset();
-
-		if (!EpicRtcPlatform)
-		{
-			UE_LOGFMT(LogPixelStreaming2, Error, "EpicRtcPlatform does not exist during shutdown when it is expected to exist");
-		}
-		else
-		{
-			EpicRtcPlatform->ReleaseConference(ToEpicRtcStringView(EpicRtcConferenceName));
-		}
-
-		bStartupCompleted = false;
+		PixelStreamingThread.Reset();
 	}
 
-	/**
-	 * End IModuleInterface implementation
-	 */
-
-	FPixelStreaming2Module* FPixelStreaming2Module::GetModule()
-	{
-		if (!PixelStreaming2Module)
-		{
-			PixelStreaming2Module = FModuleManager::Get().LoadModulePtr<FPixelStreaming2Module>("PixelStreaming2");
-		}
-
-		return PixelStreaming2Module;
-	}
-
-	/**
-	 * IPixelStreaming2Module implementation
-	 */
 	IPixelStreaming2Module::FReadyEvent& FPixelStreaming2Module::OnReady()
 	{
 		return ReadyEvent;
@@ -305,24 +130,29 @@ namespace UE::PixelStreaming2
 
 	bool FPixelStreaming2Module::StartStreaming()
 	{
-		if (DefaultStreamer.IsValid())
-		{
-			DefaultStreamer->StartStreaming();
-			return true;
-		}
+		bool bStreamingStarted = false;
+		Streamers.Apply([&bStreamingStarted](FString StreamerId, TWeakPtr<IPixelStreaming2Streamer> WeakStreamer) {
+			if (TSharedPtr<IPixelStreaming2Streamer> PinnedStreamer = WeakStreamer.Pin())
+			{
+				PinnedStreamer->StartStreaming();
+				bStreamingStarted = true;
+			}
+		});
 
-		return false;
+		return bStreamingStarted;
 	}
 
 	void FPixelStreaming2Module::StopStreaming()
 	{
-		if (DefaultStreamer.IsValid())
-		{
-			DefaultStreamer->StopStreaming();
-		}
+		Streamers.Apply([](FString StreamerId, TWeakPtr<IPixelStreaming2Streamer> WeakStreamer) {
+			if (TSharedPtr<IPixelStreaming2Streamer> PinnedStreamer = WeakStreamer.Pin())
+			{
+				PinnedStreamer->StopStreaming();
+			}
+		});
 	}
 
-	TSharedPtr<IPixelStreaming2Streamer> FPixelStreaming2Module::CreateStreamer(const FString& StreamerId)
+	TSharedPtr<IPixelStreaming2Streamer> FPixelStreaming2Module::CreateStreamer(const FString& StreamerId, const FString& Type)
 	{
 		TSharedPtr<IPixelStreaming2Streamer> ExistingStreamer = FindStreamer(StreamerId);
 		if (ExistingStreamer)
@@ -330,24 +160,17 @@ namespace UE::PixelStreaming2
 			return ExistingStreamer;
 		}
 
-		TSharedPtr<FStreamer> NewStreamer = FStreamer::Create(StreamerId, EpicRtcConference);
-		{
-			FScopeLock Lock(&StreamersCS);
-			Streamers.Add(StreamerId, NewStreamer);
-		}
-
+		IPixelStreaming2StreamerFactory*	 Factory = IPixelStreaming2StreamerFactory::Get(Type);
+		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = Factory->CreateNewStreamer(StreamerId);
+		NewStreamer->Initialize();
 		// Any time we create a new streamer, populate it's signalling server URL with whatever is in the ini, console or command line
-		NewStreamer->SetSignallingServerURL(UPixelStreaming2PluginSettings::CVarSignallingURL.GetValueOnAnyThread());
+		NewStreamer->SetConnectionURL(UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread());
 
-		// Ensure that this new streamer is able to handle pixel streaming relevant input
 		RegisterCustomHandlers(NewStreamer);
 
-		return NewStreamer;
-	}
+		Streamers.Add(StreamerId, NewStreamer);
 
-	TSharedPtr<IPixelStreaming2AudioProducer> FPixelStreaming2Module::CreateAudioProducer()
-	{
-		return GetAudioCapturer()->CreateAudioProducer();
+		return NewStreamer;
 	}
 
 	TSharedPtr<IPixelStreaming2VideoProducer> FPixelStreaming2Module::CreateVideoProducer()
@@ -355,17 +178,29 @@ namespace UE::PixelStreaming2
 		return FVideoProducer::Create();
 	}
 
+	TSharedPtr<IPixelStreaming2AudioProducer> FPixelStreaming2Module::CreateAudioProducer()
+	{
+		// TODO (william.belcher): This will be fixed with the refactor to audio mixing.
+		return nullptr;
+	}
+
 	TArray<FString> FPixelStreaming2Module::GetStreamerIds()
 	{
-		TArray<FString> StreamerKeys;
-		FScopeLock		Lock(&StreamersCS);
-		Streamers.GenerateKeyArray(StreamerKeys);
-		return StreamerKeys;
+		TSet<FString> KeySet;
+		{
+			Streamers.GetKeys(KeySet);
+		}
+
+		TArray<FString> KeyArray;
+		for (const FString& Key : KeySet)
+		{
+			KeyArray.Add(Key);
+		}
+		return KeyArray;
 	}
 
 	TSharedPtr<IPixelStreaming2Streamer> FPixelStreaming2Module::FindStreamer(const FString& StreamerId)
 	{
-		FScopeLock Lock(&StreamersCS);
 		if (Streamers.Contains(StreamerId))
 		{
 			return Streamers[StreamerId].Pin();
@@ -376,7 +211,6 @@ namespace UE::PixelStreaming2
 	TSharedPtr<IPixelStreaming2Streamer> FPixelStreaming2Module::DeleteStreamer(const FString& StreamerId)
 	{
 		TSharedPtr<IPixelStreaming2Streamer> ToBeDeleted;
-		FScopeLock							 Lock(&StreamersCS);
 		if (Streamers.Contains(StreamerId))
 		{
 			ToBeDeleted = Streamers[StreamerId].Pin();
@@ -387,13 +221,41 @@ namespace UE::PixelStreaming2
 
 	void FPixelStreaming2Module::DeleteStreamer(TSharedPtr<IPixelStreaming2Streamer> ToBeDeleted)
 	{
-		FScopeLock Lock(&StreamersCS);
-		for (auto& [Id, Streamer] : Streamers)
-		{
-			if (Streamer == ToBeDeleted)
+		FString StreamerIdToRemove;
+		Streamers.ApplyUntil([&StreamerIdToRemove, &ToBeDeleted](FString StreamerId, TWeakPtr<IPixelStreaming2Streamer> WeakStreamer) {
+			if (WeakStreamer.Pin() == ToBeDeleted)
 			{
-				Streamers.Remove(Id);
-				break;
+				StreamerIdToRemove = StreamerId;
+				return true;
+			}
+			return false;
+		});
+		if (!StreamerIdToRemove.IsEmpty())
+		{
+			Streamers.Remove(StreamerIdToRemove);
+		}
+	}
+
+	FString FPixelStreaming2Module::GetDefaultStreamerID()
+	{
+		return UPixelStreaming2PluginSettings::CVarDefaultStreamerID.GetValueOnAnyThread();
+	}
+
+	FString FPixelStreaming2Module::GetDefaultConnectionURL()
+	{
+		return UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread();
+	}
+
+	void FPixelStreaming2Module::ForEachStreamer(const TFunction<void(TSharedPtr<IPixelStreaming2Streamer>)>& Func)
+	{
+		TSet<FString> KeySet;
+		Streamers.GetKeys(KeySet);
+
+		for (auto&& StreamerId : KeySet)
+		{
+			if (TSharedPtr<IPixelStreaming2Streamer> Streamer = FindStreamer(StreamerId))
+			{
+				Func(Streamer);
 			}
 		}
 	}
@@ -411,119 +273,6 @@ namespace UE::PixelStreaming2
 	const TArray<UPixelStreaming2Input*> FPixelStreaming2Module::GetInputComponents()
 	{
 		return InputComponents;
-	}
-
-	FString FPixelStreaming2Module::GetDefaultStreamerID()
-	{
-		return UPixelStreaming2PluginSettings::CVarDefaultStreamerID.GetValueOnAnyThread();
-	}
-
-	FString FPixelStreaming2Module::GetDefaultSignallingURL()
-	{
-		return UPixelStreaming2PluginSettings::CVarSignallingURL.GetValueOnAnyThread();
-	}
-
-	void FPixelStreaming2Module::ForEachStreamer(const TFunction<void(TSharedPtr<IPixelStreaming2Streamer>)>& Func)
-	{
-		TSet<FString> KeySet;
-		{
-			FScopeLock Lock(&StreamersCS);
-			Streamers.GetKeys(KeySet);
-		}
-		for (auto&& StreamerId : KeySet)
-		{
-			if (TSharedPtr<IPixelStreaming2Streamer> Streamer = FindStreamer(StreamerId))
-			{
-				Func(Streamer);
-			}
-		}
-	}
-
-	/**
-	 * End IPixelStreaming2Module implementation
-	 */
-
-	TSharedPtr<FEpicRtcAudioMixingCapturer> FPixelStreaming2Module::GetAudioCapturer()
-	{
-		if (!AudioMixingCapturer)
-		{
-			AudioMixingCapturer = FEpicRtcAudioMixingCapturer::Create();
-		}
-
-		return AudioMixingCapturer;
-	}
-
-	void FPixelStreaming2Module::InitDefaultStreamer()
-	{
-		UE_LOG(LogPixelStreaming2, Log, TEXT("PixelStreaming2 streamer ID: %s"), *GetDefaultStreamerID());
-
-		DefaultStreamer = CreateStreamer(GetDefaultStreamerID());
-		// The PixelStreaming2EditorModule handles setting video input in the editor
-		if (!GIsEditor)
-		{
-			// default to the scene viewport if we have a game engine
-			if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
-			{
-				TSharedPtr<SWindow>						 TargetWindow = GameEngine->GameViewport->GetWindow();
-				TSharedPtr<IPixelStreaming2InputHandler> InputHandler = DefaultStreamer->GetInputHandler().Pin();
-				if (TargetWindow.IsValid() && InputHandler.IsValid())
-				{
-					InputHandler->SetTargetWindow(TargetWindow);
-				}
-				else
-				{
-					UE_LOG(LogPixelStreaming2, Error, TEXT("Cannot set target window - target window is not valid."));
-				}
-			}
-		}
-
-		if (!DefaultStreamer->GetSignallingServerURL().IsEmpty())
-		{
-			// The user has specified a URL on the command line meaning their intention is to start streaming immediately
-			// in that case, set up the video input for them (as long as we're not in editor)
-			if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
-			{
-				DefaultStreamer->SetVideoProducer(FVideoProducerMediaCapture::CreateActiveViewportCapture());
-			}
-			else
-			{
-				DefaultStreamer->SetVideoProducer(FVideoProducerBackBuffer::Create());
-			}
-		}
-	}
-
-	bool FPixelStreaming2Module::IsPlatformCompatible() const
-	{
-		bool bCompatible = true;
-
-#if PLATFORM_WINDOWS
-		bool bWin8OrHigher = IsWindows8OrGreater();
-		if (!bWin8OrHigher)
-		{
-			FString ErrorString(TEXT("Failed to initialize Pixel Streaming plugin because minimum requirement is Windows 8"));
-			FText	ErrorText = FText::FromString(ErrorString);
-			FText	TitleText = FText::FromString(TEXT("Pixel Streaming Plugin"));
-			FMessageDialog::Open(EAppMsgType::Ok, ErrorText, TitleText);
-			UE_LOG(LogPixelStreaming2, Error, TEXT("%s"), *ErrorString);
-			bCompatible = false;
-		}
-#endif
-
-		const EVideoCodec SelectedCodec = GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
-		if ((SelectedCodec == EVideoCodec::H264 && !IsHardwareEncoderSupported<FVideoEncoderConfigH264>())
-			|| (SelectedCodec == EVideoCodec::AV1 && !IsHardwareEncoderSupported<FVideoEncoderConfigAV1>()))
-		{
-			UE_LOG(LogPixelStreaming2, Warning, TEXT("Could not setup hardware encoder. This is usually a driver issue or hardware limitation, try reinstalling your drivers."));
-			UE_LOG(LogPixelStreaming2, Warning, TEXT("Falling back to VP8 software video encoding."));
-			UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*GetCVarStringFromEnum(EVideoCodec::VP8), ECVF_SetByCommandline);
-			if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
-			{
-				Delegates->OnFallbackToSoftwareEncoding.Broadcast();
-				Delegates->OnFallbackToSoftwareEncodingNative.Broadcast();
-			}
-		}
-
-		return bCompatible;
 	}
 
 	void FPixelStreaming2Module::RegisterCustomHandlers(TSharedPtr<IPixelStreaming2Streamer> Streamer)
@@ -611,131 +360,6 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	FString FPixelStreaming2Module::GetFieldTrials()
-	{
-		FString FieldTrials = UPixelStreaming2PluginSettings::CVarWebRTCFieldTrials.GetValueOnAnyThread();
-
-		// Set the WebRTC-FrameDropper/Disabled/ if the CVar is set
-		if (UPixelStreaming2PluginSettings::CVarWebRTCDisableFrameDropper.GetValueOnAnyThread())
-		{
-			FieldTrials += TEXT("WebRTC-FrameDropper/Disabled/");
-		}
-
-		if (UPixelStreaming2PluginSettings::CVarWebRTCEnableFlexFec.GetValueOnAnyThread())
-		{
-			FieldTrials += TEXT("WebRTC-FlexFEC-03-Advertised/Enabled/WebRTC-FlexFEC-03/Enabled/");
-		}
-
-		// Parse "WebRTC-Video-Pacing/" field trial
-		{
-			float PacingFactor = UPixelStreaming2PluginSettings::CVarWebRTCVideoPacingFactor.GetValueOnAnyThread();
-			float PacingMaxDelayMs = UPixelStreaming2PluginSettings::CVarWebRTCVideoPacingMaxDelay.GetValueOnAnyThread();
-			;
-			if (PacingFactor >= 0.0f || PacingMaxDelayMs >= 0.0f)
-			{
-				FString VideoPacingFieldTrialStr = TEXT("WebRTC-Video-Pacing/");
-				bool	bHasPacingFactor = PacingFactor >= 0.0f;
-				if (bHasPacingFactor)
-				{
-					VideoPacingFieldTrialStr += FString::Printf(TEXT("factor:%.1f"), PacingFactor);
-				}
-				bool bHasMaxDelay = PacingMaxDelayMs >= 0.0f;
-				if (bHasMaxDelay)
-				{
-					VideoPacingFieldTrialStr += bHasPacingFactor ? TEXT(",") : TEXT("");
-					VideoPacingFieldTrialStr += FString::Printf(TEXT("max_delay:%.0f"), PacingMaxDelayMs);
-				}
-				VideoPacingFieldTrialStr += TEXT("/");
-				FieldTrials += VideoPacingFieldTrialStr;
-			}
-		}
-
-		return FieldTrials;
-	}
-
-	bool FPixelStreaming2Module::InitializeEpicRtc()
-	{
-		// Initialize the audio capturer (if not already called by some user code)
-		AudioMixingCapturer = GetAudioCapturer();
-
-		EpicRtcVideoEncoderInitializers = { new FEpicRtcVideoEncoderInitializer() };
-		EpicRtcVideoDecoderInitializers = { new FEpicRtcVideoDecoderInitializer() };
-
-		EpicRtcPlatformConfig PlatformConfig{
-			._memory = new FEpicRtcAllocator()
-		};
-
-		EpicRtcErrorCode Result = GetOrCreatePlatform(PlatformConfig, EpicRtcPlatform.GetInitReference());
-		if (Result != EpicRtcErrorCode::Ok && Result != EpicRtcErrorCode::FoundExistingPlatform)
-		{
-			UE_LOG(LogPixelStreaming2, Warning, TEXT("Unable to create EpicRtc Platform. GetOrCreatePlatform returned %s"), *ToString(Result));
-			return false;
-		}
-
-		FUtf8String EpicRtcFieldTrials(GetFieldTrials());
-
-		WebsocketFactory = MakeRefCount<FEpicRtcWebsocketFactory>();
-
-		StatsCollector = MakeRefCount<FEpicRtcStatsCollector>();
-
-		// clang-format off
-		EpicRtcConfig ConferenceConfig = {
-			._websocketFactory = WebsocketFactory.GetReference(),
-			._signallingType = EpicRtcSignallingType::PixelStreaming,
-			._signingPlugin = nullptr,
-			._migrationPlugin = nullptr,
-			._audioDevicePlugin = nullptr,
-			._audioConfig = {
-				._tickAdm = true,
-				._audioEncoderInitializers = {}, // Not needed because we use the inbuilt audio codecs
-				._audioDecoderInitializers = {}, // Not needed because we use the inbuilt audio codecs
-				._enableBuiltInAudioCodecs = true,
-			},
-			._videoConfig = {
-				._videoEncoderInitializers = {
-					._ptr = const_cast<const EpicRtcVideoEncoderInitializerInterface**>(EpicRtcVideoEncoderInitializers.GetData()),
-					._size = (uint64_t)EpicRtcVideoEncoderInitializers.Num()
-				},
-				._videoDecoderInitializers = {
-					._ptr = const_cast<const EpicRtcVideoDecoderInitializerInterface**>(EpicRtcVideoDecoderInitializers.GetData()),
-					._size = (uint64_t)EpicRtcVideoDecoderInitializers.Num()
-				},
-				._enableBuiltInVideoCodecs = false
-			},
-			._fieldTrials = {
-				._fieldTrials = ToEpicRtcStringView(EpicRtcFieldTrials),
-				._isGlobal = 0
-			},
-			._logging = {
-				._logger = new FEpicRtcLogsRedirector(),
-#if !NO_LOGGING // When building WITH_SHIPPING by default .GetVerbosity() does not exist
-				._level = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2EpicRtc.GetVerbosity()],
-				._levelWebRtc = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2WebRtc.GetVerbosity()]
-#endif
-			},
-			._stats = {
-				._statsCollectorCallback = StatsCollector.GetReference(),
-				._statsCollectorInterval = 1000,
-				._jsonFormatOnly = false
-			}
-		};
-		// clang-format on
-
-		Result = EpicRtcPlatform->CreateConference(ToEpicRtcStringView(EpicRtcConferenceName), ConferenceConfig, EpicRtcConference.GetInitReference());
-		if (Result != EpicRtcErrorCode::Ok)
-		{
-			UE_LOG(LogPixelStreaming2, Warning, TEXT("Unable to create EpicRtc Conference: CreateConference returned %s"), *ToString(Result));
-			return false;
-		}
-
-		TickConferenceTask = FEpicRtcTickableTask::Create<FEpicRtcTickConferenceTask>(EpicRtcConference, TEXT("PixelStreaming2Module TickConferenceTask"));
-
-		return true;
-	}
-
-	/**
-	 * End own methods
-	 */
 } // namespace UE::PixelStreaming2
 
 IMPLEMENT_MODULE(UE::PixelStreaming2::FPixelStreaming2Module, PixelStreaming2)

@@ -2,9 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "IPixelStreaming2AudioConsumer.h"
+#include "UObject/Interface.h"
 
-class IPixelStreaming2AudioConsumer;
+#include "IPixelStreaming2AudioSink.generated.h"
+
+UINTERFACE(MinimalAPI)
+class UPixelStreaming2AudioSink : public UInterface
+{
+	GENERATED_BODY()
+};
 
 /**
  * An "Audio Sink" is an object that receives audio from a singular peer. From here, you can add multiple consumers to
@@ -12,9 +20,9 @@ class IPixelStreaming2AudioConsumer;
  */
 class PIXELSTREAMING2_API IPixelStreaming2AudioSink
 {
-public:
-	virtual ~IPixelStreaming2AudioSink() = default;
+	GENERATED_BODY()
 
+public:
 	/**
 	 * @brief Add an audio consumer to the sink.
 	 * @param AudioConsumer The Audio consumer to add to the sink.

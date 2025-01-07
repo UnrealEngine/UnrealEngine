@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include "Delegates/Delegate.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
+#include "UObject/Object.h"
+
 #include "PixelStreaming2Delegates.generated.h"
 
 /**

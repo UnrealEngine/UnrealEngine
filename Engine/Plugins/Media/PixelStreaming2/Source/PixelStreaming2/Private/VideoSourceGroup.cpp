@@ -2,11 +2,10 @@
 
 #include "VideoSourceGroup.h"
 
-#include "EpicRtcVideoSource.h"
 #include "Logging.h"
 #include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2Trace.h"
-#include "Stats.h"
+#include "VideoSource.h"
 
 namespace UE::PixelStreaming2
 {
@@ -216,7 +215,7 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FVideoSourceGroup::AddVideoSource(TSharedPtr<FEpicRtcVideoSource> VideoSource)
+	void FVideoSourceGroup::AddVideoSource(TSharedPtr<FVideoSource> VideoSource)
 	{
 		{
 			FScopeLock Lock(&CriticalSection);
@@ -224,11 +223,11 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FVideoSourceGroup::RemoveVideoSource(const FEpicRtcVideoSource* ToRemove)
+	void FVideoSourceGroup::RemoveVideoSource(const FVideoSource* ToRemove)
 	{
 		{
 			FScopeLock Lock(&CriticalSection);
-			VideoSources.RemoveAll([ToRemove](const TSharedPtr<FEpicRtcVideoSource>& Target) {
+			VideoSources.RemoveAll([ToRemove](const TSharedPtr<FVideoSource>& Target) {
 				return Target.Get() == ToRemove;
 			});
 		}
@@ -321,7 +320,7 @@ namespace UE::PixelStreaming2
 
 	void FVideoSourceGroup::ForceKeyFrame()
 	{
-		TArray<TSharedPtr<FEpicRtcVideoSource>> VideoSourcesCopy;
+		TArray<TSharedPtr<FVideoSource>> VideoSourcesCopy;
 		{
 			// Grab a copy of the SharedPtr inside the lock to make sure it does not change elsewhere
 			// while allowing the functions to be called on the video source outside the lock.

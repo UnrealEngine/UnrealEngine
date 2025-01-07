@@ -34,7 +34,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "PixelStreaming2PluginSettings.h"
 
-#include "CoderUtils.h"
+#include "UtilsCoder.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
 
@@ -359,16 +359,16 @@ namespace UE::EditorPixelStreaming2
 						  [SNew(SEditableTextBox)
 								  .Text_Lambda([]() {
 									  TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer("Editor");
-									  return FText::FromString(Streamer->GetSignallingServerURL());
+									  return FText::FromString(Streamer->GetConnectionURL());
 								  })
 								  .OnTextChanged_Lambda([](const FText& InText) {
 									  IPixelStreaming2Module::Get().ForEachStreamer([InText](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
-										  Streamer->SetSignallingServerURL(InText.ToString());
+										  Streamer->SetConnectionURL(InText.ToString());
 									  });
 								  })
 								  .OnTextCommitted_Lambda([](const FText& InText, ETextCommit::Type InTextCommit) {
 									  IPixelStreaming2Module::Get().ForEachStreamer([InText](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
-										  Streamer->SetSignallingServerURL(InText.ToString());
+										  Streamer->SetConnectionURL(InText.ToString());
 									  });
 								  })
 								  .IsEnabled_Lambda([]() {

@@ -19,7 +19,7 @@ namespace UnrealBuildTool.Rules
 					"HeadMountedDisplay",
 					"XRBase",
 					"SlateCore",
-					"PixelStreaming2Core"
+					"PixelStreaming2Settings"
 				}
 			);
 		}

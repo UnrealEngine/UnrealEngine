@@ -3,7 +3,6 @@
 #include "PixelStreaming2InputModule.h"
 
 #include "ApplicationWrapper.h"
-#include "CoreUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputHandler.h"
 #include "IPixelStreaming2HMDModule.h"
@@ -13,11 +12,6 @@ namespace UE::PixelStreaming2Input
 
 	void FPixelStreaming2InputModule::StartupModule()
 	{
-		if (!UE::PixelStreaming2::IsStreamingSupported())
-		{
-			return;
-		}
-
 		if (!FSlateApplication::IsInitialized())
 		{
 			return;
@@ -30,11 +24,6 @@ namespace UE::PixelStreaming2Input
 
 	void FPixelStreaming2InputModule::ShutdownModule()
 	{
-		if (!UE::PixelStreaming2::IsStreamingSupported())
-		{
-			return;
-		}
-
 		IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);
 	}
 

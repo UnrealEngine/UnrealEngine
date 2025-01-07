@@ -6,9 +6,6 @@
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
 #include "IPixelStreaming2VideoSink.h"
-#include "RendererInterface.h"
-
-#include "epic_rtc/core/video/video_frame.h"
 
 namespace UE::PixelStreaming2
 {
@@ -22,8 +19,6 @@ namespace UE::PixelStreaming2
 
 		bool HasVideoConsumers();
 
-		void OnVideoData(const EpicRtcVideoFrame& Frame);
-
 		void SetMuted(bool bIsMuted);
 
 	protected:
@@ -32,13 +27,7 @@ namespace UE::PixelStreaming2
 
 		bool bIsMuted = false;
 
-		FCriticalSection				  RenderSyncContext;
-		FPooledRenderTargetDesc			  RenderTargetDescriptor;
-		TRefCountPtr<IPooledRenderTarget> RenderTarget;
-		TArray<uint8_t>					  Buffer;
-		FTextureRHIRef					  SourceTexture;
-
-	private:
+	protected:
 		void CallConsumeFrame(FTextureRHIRef Frame);
 	};
 

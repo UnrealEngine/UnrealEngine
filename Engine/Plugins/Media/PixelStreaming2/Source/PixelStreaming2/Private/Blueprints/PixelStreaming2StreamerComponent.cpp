@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PixelStreaming2StreamerComponent.h"
+
 #include "IPixelStreaming2Module.h"
 #include "VideoProducerMediaCapture.h"
 #include "Engine/GameEngine.h"
@@ -64,12 +65,12 @@ void UPixelStreaming2StreamerComponent::StartStreaming()
 	if (UsePixelStreamingURL)
 	{
 		FString ServerURL;
-		FParse::Value(FCommandLine::Get(), TEXT("PixelStreaming2URL="), ServerURL);
-		Streamer->SetSignallingServerURL(ServerURL);
+		FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingURL="), ServerURL);
+		Streamer->SetConnectionURL(ServerURL);
 	}
 	else
 	{
-		Streamer->SetSignallingServerURL(SignallingServerURL);
+		Streamer->SetConnectionURL(SignallingServerURL);
 	}
 	Streamer->StartStreaming();
 }

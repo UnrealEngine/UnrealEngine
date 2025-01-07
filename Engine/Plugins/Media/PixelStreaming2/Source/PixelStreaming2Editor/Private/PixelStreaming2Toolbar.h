@@ -8,7 +8,6 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "LevelEditor.h"
 #include "ToolMenus.h"
-#include "IPixelStreaming2Module.h"
 
 namespace UE::EditorPixelStreaming2
 {

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-#include "PixelStreaming2CoreEnums.h"
+#include "PixelStreaming2SettingsEnums.h"
 #include "PixelStreaming2Servers.h"
 
 /**

@@ -11,7 +11,7 @@
  * The base video producer blueprint class
  */
 UCLASS(NotBlueprintType, NotBlueprintable, Category = "PixelStreaming2", META = (DisplayName = "Video Producer"))
-class PIXELSTREAMING2_API UPixelStreaming2VideoProducer : public UObject
+class PIXELSTREAMING2_API UPixelStreaming2VideoProducerBase : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -26,7 +26,7 @@ protected:
  * A video producer that streams the Unreal Engine's back buffer
  */
 UCLASS(NotBlueprintType, NotBlueprintable, Category = "PixelStreaming2", META = (DisplayName = "Back Buffer Video Producer"))
-class PIXELSTREAMING2_API UPixelStreaming2VideoProducerBackBuffer : public UPixelStreaming2VideoProducer
+class PIXELSTREAMING2_API UPixelStreaming2VideoProducerBackBuffer : public UPixelStreaming2VideoProducerBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -38,7 +38,7 @@ public:
  * A video producer that streams the Unreal Engine's back buffer but uses the MediaIO Framework to capture the frame rather than Pixel Capture
  */
 UCLASS(NotBlueprintType, NotBlueprintable, Category = "PixelStreaming2", META = (DisplayName = "Media Capture Video Producer"))
-class PIXELSTREAMING2_API UPixelStreaming2VideoProducerMediaCapture : public UPixelStreaming2VideoProducer
+class PIXELSTREAMING2_API UPixelStreaming2VideoProducerMediaCapture : public UPixelStreaming2VideoProducerBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -50,7 +50,7 @@ public:
  * A video producer that streams the specified render target
  */
 UCLASS(NotBlueprintType, NotBlueprintable, Category = "PixelStreaming2", META = (DisplayName = "Render Target Video Producer"))
-class PIXELSTREAMING2_API UPixelStreaming2VideoProducerRenderTarget : public UPixelStreaming2VideoProducer
+class PIXELSTREAMING2_API UPixelStreaming2VideoProducerRenderTarget : public UPixelStreaming2VideoProducerBase
 {
 	GENERATED_UCLASS_BODY()
 

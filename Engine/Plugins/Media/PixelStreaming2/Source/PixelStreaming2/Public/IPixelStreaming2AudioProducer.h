@@ -3,6 +3,15 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "UObject/Interface.h"
+
+#include "IPixelStreaming2AudioProducer.generated.h"
+
+UINTERFACE(MinimalAPI)
+class UPixelStreaming2AudioProducer : public UInterface
+{
+	GENERATED_BODY()
+};
 
 /**
  * A "Audio Producer" is an object that you use to push audio frames into the Pixel Streaming system.
@@ -15,10 +24,9 @@
  */
 class PIXELSTREAMING2_API IPixelStreaming2AudioProducer
 {
-public:
-	IPixelStreaming2AudioProducer() = default;
-	virtual ~IPixelStreaming2AudioProducer() = default;
+	GENERATED_BODY()
 
+public:
 	/**
 	 * @brief Pushes audio into the PS2 audio pipeline which will mix with other audio producers before broadcasting.
 	 * @param InBuffer Pointer to the audio data.

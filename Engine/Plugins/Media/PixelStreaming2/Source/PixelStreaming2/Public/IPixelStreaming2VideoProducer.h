@@ -4,6 +4,15 @@
 
 #include "CoreTypes.h"
 #include "IPixelCaptureInputFrame.h"
+#include "UObject/Interface.h"
+
+#include "IPixelStreaming2VideoProducer.generated.h"
+
+UINTERFACE(MinimalAPI)
+class UPixelStreaming2VideoProducer : public UInterface
+{
+	GENERATED_BODY()
+};
 
 /**
  * A "Video Producer" is an object that you use to push video frames into the Pixel Streaming system.
@@ -17,10 +26,9 @@
  */
 class PIXELSTREAMING2_API IPixelStreaming2VideoProducer
 {
-public:
-    IPixelStreaming2VideoProducer() = default;
-	virtual ~IPixelStreaming2VideoProducer() = default;
+	GENERATED_BODY()
 
+public:
 	/**
 	 * Pushes a raw video frame into the Pixel Streaming system.
 	 * @param InputFrame The raw input frame, which may be a GPU texture or a CPU texture based on the underlying type of frame pushed.

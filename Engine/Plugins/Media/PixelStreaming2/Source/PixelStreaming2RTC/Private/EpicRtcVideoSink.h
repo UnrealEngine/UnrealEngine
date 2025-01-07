@@ -1,0 +1,35 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Set.h"
+#include "EpicRtcVideoTrack.h"
+#include "VideoSink.h"
+#include "RendererInterface.h"
+
+#include "epic_rtc/core/video/video_frame.h"
+
+namespace UE::PixelStreaming2
+{
+	/**
+	 * Video sink class that receives a frame from EpicRtc and passes the frame to all added consumers
+	 */
+	class FEpicRtcVideoSink : public FVideoSink, public FEpicRtcVideoTrack
+	{
+	public:
+		static TSharedPtr<FEpicRtcVideoSink> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
+		// Note: destructor will call destroy on any attached video consumers
+		virtual ~FEpicRtcVideoSink() = default;
+
+		void OnVideoData(const EpicRtcVideoFrame& Frame);
+
+	private:
+		FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
+
+		FCriticalSection				  RenderSyncContext;
+		FPooledRenderTargetDesc			  RenderTargetDescriptor;
+		TRefCountPtr<IPooledRenderTarget> RenderTarget;
+		TArray<uint8_t>					  Buffer;
+		FTextureRHIRef					  SourceTexture;
+	};
+} // namespace UE::PixelStreaming2

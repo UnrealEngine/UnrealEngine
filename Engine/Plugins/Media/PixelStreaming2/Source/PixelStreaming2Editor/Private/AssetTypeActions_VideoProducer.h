@@ -13,7 +13,7 @@ public:
 	// IAssetTypeActions Implementation
 	virtual FText GetName() const override { return NSLOCTEXT("PixelStreaming2", "AssetTypeActions_VideoProducer", "Video Input Actions"); }
 	virtual FColor GetTypeColor() const override { return FColor(192,64,64); }
-	virtual UClass* GetSupportedClass() const override { return UPixelStreaming2VideoProducer::StaticClass(); }
+	virtual UClass* GetSupportedClass() const override { return UPixelStreaming2VideoProducerBase::StaticClass(); }
 	virtual bool CanFilter() override { return false; }
 	virtual uint32 GetCategories() override
 	{

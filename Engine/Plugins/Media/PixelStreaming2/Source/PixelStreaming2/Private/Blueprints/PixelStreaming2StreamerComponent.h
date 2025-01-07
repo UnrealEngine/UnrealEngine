@@ -69,7 +69,7 @@ public:
 	bool CoupleFramerate = false;
 
 	UPROPERTY(EditAnywhere, Category = "PixelStreaming2")
-	TObjectPtr<UPixelStreaming2VideoProducer> VideoProducer = nullptr;
+	TObjectPtr<UPixelStreaming2VideoProducerBase> VideoProducer = nullptr;
 
 private:
 	TSharedPtr<IPixelStreaming2Streamer> Streamer;

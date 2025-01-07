@@ -2,7 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "IPixelStreaming2VideoConsumer.h"
+#include "UObject/Interface.h"
+
+#include "IPixelStreaming2VideoSink.generated.h"
+
+UINTERFACE(MinimalAPI)
+class UPixelStreaming2VideoSink : public UInterface
+{
+	GENERATED_BODY()
+};
 
 class IPixelStreaming2VideoConsumer;
 
@@ -11,9 +21,9 @@ class IPixelStreaming2VideoConsumer;
  */
 class PIXELSTREAMING2_API IPixelStreaming2VideoSink
 {
-public:
-	virtual ~IPixelStreaming2VideoSink() = default;
+	GENERATED_BODY()
 
+public:
 	/**
 	 * @brief Add a video consumer to the sink.
 	 * @param VideoConsumer The video consumer to add to the sink.

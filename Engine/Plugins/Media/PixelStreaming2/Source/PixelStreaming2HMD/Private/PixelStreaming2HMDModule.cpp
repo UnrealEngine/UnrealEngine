@@ -2,7 +2,6 @@
 
 #include "PixelStreaming2HMDModule.h"
 
-#include "CoreUtils.h"
 #include "IXRTrackingSystem.h"
 #include "PixelStreaming2HMD.h"
 #include "PixelStreaming2PluginSettings.h"
@@ -14,22 +13,12 @@ namespace UE::PixelStreaming2HMD
 	 */
 	void FPixelStreaming2HMDModule::StartupModule()
 	{
-		if (!UE::PixelStreaming2::IsStreamingSupported())
-		{
-			return;
-		}
-
 		IModularFeatures::Get().RegisterModularFeature(GetModularFeatureName(), this);
 		ActiveXRSystem = EPixelStreaming2XRSystem::Unknown;
 	}
 
 	void FPixelStreaming2HMDModule::ShutdownModule()
 	{
-		if (!UE::PixelStreaming2::IsStreamingSupported())
-		{
-			return;
-		}
-
 		// Remove the modules hold of the ptr
 		// HMD.Reset();
 		IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);

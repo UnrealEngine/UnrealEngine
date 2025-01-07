@@ -2,7 +2,6 @@
 
 #include "VideoCapturer.h"
 
-#include "EpicRtcVideoBufferMultiFormat.h"
 #include "PixelCaptureBufferFormat.h"
 #include "PixelCaptureCapturerMediaCapture.h"
 #include "PixelCaptureCapturerI420.h"
@@ -88,11 +87,6 @@ namespace UE::PixelStreaming2
 		bReady = true;
 
 		FrameCapturer->Capture(InputFrame);
-	}
-
-	TRefCountPtr<EpicRtcVideoBufferInterface> FVideoCapturer::GetFrameBuffer()
-	{
-		return new UE::PixelStreaming2::FEpicRtcVideoBufferMultiFormatLayered(FrameCapturer);
 	}
 
 	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::RequestFormat(int32 Format, int32 LayerIndex)

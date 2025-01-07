@@ -6,10 +6,10 @@
 #include "PixelStreaming2Toolbar.h"
 #include "AssetTypeActions_VideoProducer.h"
 #include "Engine/GameViewportClient.h"
-#include "CoreUtils.h"
+#include "UtilsCore.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "Framework/Application/SlateApplication.h"
-#include "IPixelStreaming2Module.h"
+#include "IPixelStreaming2RTCModule.h"
 #include "IPixelStreaming2Streamer.h"
 #include "VideoProducerBackBufferComposited.h"
 #include "VideoProducerViewport.h"
@@ -29,6 +29,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Logging.h"
+#include "IPixelStreaming2Module.h"
 
 #define LOCTEXT_NAMESPACE "PixelStreaming2EditorModule"
 
@@ -106,7 +107,7 @@ namespace UE::EditorPixelStreaming2
 			}),
 			ECVF_Default);
 
-		IPixelStreaming2Module& Module = IPixelStreaming2Module::Get();
+		IPixelStreaming2RTCModule& Module = IPixelStreaming2RTCModule::Get();
 		Module.OnReady().AddRaw(this, &FPixelStreaming2EditorModule::InitEditorStreaming);
 	}
 
@@ -120,7 +121,7 @@ namespace UE::EditorPixelStreaming2
 		StopStreaming();
 	}
 
-	void FPixelStreaming2EditorModule::InitEditorStreaming(IPixelStreaming2Module& Module)
+	void FPixelStreaming2EditorModule::InitEditorStreaming(IPixelStreaming2RTCModule& Module)
 	{
 		FString EditorStreamerID;
 		if (!FParse::Value(FCommandLine::Get(), TEXT("PixelStreamingID="), EditorStreamerID))
@@ -128,7 +129,7 @@ namespace UE::EditorPixelStreaming2
 			EditorStreamerID = "Editor";
 		}
 
-		EditorStreamer = Module.CreateStreamer(EditorStreamerID);
+		EditorStreamer = IPixelStreaming2Module::Get().CreateStreamer(EditorStreamerID);
 
 		// Bind to start/stop streaming so we disable/restore relevant editor settings
 		EditorStreamer->OnStreamingStarted().AddLambda([this](IPixelStreaming2Streamer* Streamer) {
@@ -149,17 +150,17 @@ namespace UE::EditorPixelStreaming2
 		});
 
 		// Give the editor streamer the default url if the user hasn't specified one when launching the editor
-		if (EditorStreamer->GetSignallingServerURL().IsEmpty())
+		if (EditorStreamer->GetConnectionURL().IsEmpty())
 		{
 			// No URL was passed on the command line, initialize defaults
 			StreamerPort = 8888;
 			SignallingDomain = TEXT("ws://127.0.0.1");
 
-			EditorStreamer->SetSignallingServerURL(FString::Printf(TEXT("%s:%d"), *SignallingDomain, StreamerPort));
+			EditorStreamer->SetConnectionURL(FString::Printf(TEXT("%s:%d"), *SignallingDomain, StreamerPort));
 		}
 		else
 		{
-			FString			  SpecifiedSignallingURL = EditorStreamer->GetSignallingServerURL();
+			FString			  SpecifiedSignallingURL = EditorStreamer->GetConnectionURL();
 			TOptional<uint16> ExtractedStreamerPort = FGenericPlatformHttp::GetUrlPort(SpecifiedSignallingURL);
 			StreamerPort = (int32)ExtractedStreamerPort.Get(8888);
 
@@ -264,7 +265,7 @@ namespace UE::EditorPixelStreaming2
 
 		if (!UPixelStreaming2PluginSettings::CVarEditorUseRemoteSignallingServer.GetValueOnAnyThread())
 		{
-			EditorStreamer->SetSignallingServerURL(FString::Printf(TEXT("%s:%d"), *SignallingDomain, StreamerPort));
+			EditorStreamer->SetConnectionURL(FString::Printf(TEXT("%s:%d"), *SignallingDomain, StreamerPort));
 			StartSignalling();
 		}
 

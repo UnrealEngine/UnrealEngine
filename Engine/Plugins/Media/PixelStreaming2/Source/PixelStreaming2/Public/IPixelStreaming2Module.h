@@ -2,15 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-#include "Templates/SharedPointer.h"
 #include "Templates/RefCounting.h"
+#include "Templates/SharedPointer.h"
 #include "IPixelStreaming2AudioProducer.h"
 #include "IPixelStreaming2Streamer.h"
-
-#include "Video/VideoConfig.h"
+#include "IPixelStreaming2VideoProducer.h"
 
 /**
  * The IPixelStreaming2Module interface manages the core functionality of the Pixel Streaming system.
@@ -60,7 +59,7 @@ public:
 
 	/**
 	 * Starts streaming on all streamers.
-	 * @return False if the module was not able to start streaming. 
+	 * @return False if the module was not able to start streaming.
 	 */
 	virtual bool StartStreaming() = 0;
 
@@ -74,7 +73,7 @@ public:
 	 * @param StreamerId - The ID of the Streamer to be created.
 	 * @return SharedPtr to the streamer.
 	 */
-	virtual TSharedPtr<IPixelStreaming2Streamer> CreateStreamer(const FString& StreamerId) = 0;
+	virtual TSharedPtr<IPixelStreaming2Streamer> CreateStreamer(const FString& StreamerId, const FString& Type = TEXT("DefaultRtc")) = 0;
 
 	/**
 	 * @brief Creates a new video producer.
@@ -122,10 +121,17 @@ public:
 	virtual FString GetDefaultStreamerID() = 0;
 
 	/**
+	 * Get the Default Connection URL ("ws://127.0.0.1:8888").
+	 * @return FString The default connection url ("ws://127.0.0.1:8888").
+	 */
+	virtual FString GetDefaultConnectionURL() = 0;
+
+	/**
 	 * Get the Default Signaling URL ("ws://127.0.0.1:8888").
 	 * @return FString The default signaling url ("ws://127.0.0.1:8888").
 	 */
-	virtual FString GetDefaultSignallingURL() = 0;
+	UE_DEPRECATED(5.6, "GetDefaultSignallingURL has been deprecated. Please use GetDefaultConnectionURL instead.")
+	virtual FString GetDefaultSignallingURL() { return GetDefaultConnectionURL(); }
 
 	/**
 	 * @brief A method for iterating through all of the streamers on the module.

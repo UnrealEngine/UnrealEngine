@@ -54,22 +54,15 @@ void UPixelStreaming2Input::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UPixelStreaming2Input::SendPixelStreaming2Response(const FString& Descriptor)
 {
-	if (PixelStreaming2Module)
-	{
-		PixelStreaming2Module->ForEachStreamer([&Descriptor, this](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
-			TSharedPtr<IPixelStreaming2InputHandler> Handler = Streamer->GetInputHandler().Pin();
-			if (!Handler)
-			{
-				UE_LOG(LogPixelStreaming2, Error, TEXT("Pixel Streaming input handler was null when sending response message."));
-				return;
-			}
-			Streamer->SendAllPlayersMessage(EPixelStreaming2FromStreamerMessage::Response, Descriptor);
-		});
-	}
-	else
-	{
-		UE_LOG(LogPixelStreaming2, Warning, TEXT("Pixel Streaming input component skipped sending response. This is expected on dedicated servers."));
-	}
+	IPixelStreaming2Module::Get().ForEachStreamer([&Descriptor, this](TSharedPtr<IPixelStreaming2Streamer> Streamer) {
+		TSharedPtr<IPixelStreaming2InputHandler> Handler = Streamer->GetInputHandler().Pin();
+		if (!Handler)
+		{
+			UE_LOG(LogPixelStreaming2, Error, TEXT("Pixel Streaming input handler was null when sending response message."));
+			return;
+		}
+		Streamer->SendAllPlayersMessage(EPixelStreaming2FromStreamerMessage::Response, Descriptor);
+	});
 }
 
 void UPixelStreaming2Input::GetJsonStringValue(FString Descriptor, FString FieldName, FString& StringValue, bool& Success)

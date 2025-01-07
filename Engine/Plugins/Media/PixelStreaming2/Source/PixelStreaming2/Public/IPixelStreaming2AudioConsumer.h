@@ -2,7 +2,16 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+#include "UObject/Interface.h"
+
+#include "IPixelStreaming2AudioConsumer.generated.h"
+
+UINTERFACE(MinimalAPI)
+class UPixelStreaming2AudioConsumer : public UInterface
+{
+	GENERATED_BODY()
+};
 
 /**
  * An "Audio Consumer" is an object that is responsible for outputting the audio received from a peer. For example, by
@@ -10,9 +19,9 @@
  */
 class PIXELSTREAMING2_API IPixelStreaming2AudioConsumer
 {
-public:
-	virtual ~IPixelStreaming2AudioConsumer() = default;
+	GENERATED_BODY()
 
+public:
 	/**
 	 * @brief Consume raw audio data.
 	 * @param AudioData Pointer to the audio data.

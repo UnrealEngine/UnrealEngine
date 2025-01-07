@@ -3,7 +3,7 @@
 #pragma once
 
 #include "IPixelStreaming2EditorModule.h"
-#include "IPixelStreaming2Module.h"
+#include "IPixelStreaming2RTCModule.h"
 #include "PixelStreaming2Servers.h"
 
 namespace UE::EditorPixelStreaming2
@@ -32,7 +32,7 @@ namespace UE::EditorPixelStreaming2
 		virtual int32	GetViewerPort() override { return ViewerPort; };
 
 	private:
-		void InitEditorStreaming(IPixelStreaming2Module& Module);
+		void InitEditorStreaming(IPixelStreaming2RTCModule& Module);
 		bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY);
 		void MaybeResizeEditor(TSharedPtr<SWindow> RootWindow);
 		void DisableCPUThrottlingSetting();

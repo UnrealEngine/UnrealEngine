@@ -10,13 +10,7 @@
 
 TSharedPtr<IPixelStreaming2Streamer> GetStreamer(FString StreamerId)
 {
-	IPixelStreaming2Module* Module = UE::PixelStreaming2::FPixelStreaming2Module::GetModule();
-	if (!Module)
-	{
-		UE_LOG(LogPixelStreaming2, Error, TEXT("Could not get Pixel Streaming module, so unable to get streamer by id."));
-		return nullptr;
-	}
-	TSharedPtr<IPixelStreaming2Streamer> Streamer = Module->FindStreamer(StreamerId);
+	TSharedPtr<IPixelStreaming2Streamer> Streamer = IPixelStreaming2Module::Get().FindStreamer(StreamerId);
 	if (Streamer)
 	{
 		return Streamer;
@@ -136,13 +130,7 @@ TArray<FString> UPixelStreaming2Blueprints::StreamerGetConnectedPlayers(FString 
 
 FString UPixelStreaming2Blueprints::GetDefaultStreamerID()
 {
-	IPixelStreaming2Module* Module = UE::PixelStreaming2::FPixelStreaming2Module::GetModule();
-	if (!Module)
-	{
-		UE_LOG(LogPixelStreaming2, Error, TEXT("Pixel Streaming module not initialized yet - cannot get default streamer id."));
-		return FString(TEXT("ModuleNotInitializedYet"));
-	}
-	return Module->GetDefaultStreamerID();
+	return IPixelStreaming2Module::Get().GetDefaultStreamerID();
 }
 
 UPixelStreaming2Delegates* UPixelStreaming2Blueprints::GetDelegates()

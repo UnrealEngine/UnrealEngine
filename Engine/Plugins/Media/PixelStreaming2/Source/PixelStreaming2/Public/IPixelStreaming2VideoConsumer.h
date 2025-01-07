@@ -2,8 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Rendering/SlateRenderer.h"
+#include "CoreTypes.h"
+#include "UObject/Interface.h"
+#include "RHIFwd.h"
+
+#include "IPixelStreaming2VideoConsumer.generated.h"
+
+UINTERFACE(MinimalAPI)
+class UPixelStreaming2VideoConsumer : public UInterface
+{
+	GENERATED_BODY()
+};
 
 /**
  * An "Video Consumer" is an object that is responsible for outputting the video received from a peer. For example, by
@@ -11,9 +20,9 @@
  */
 class PIXELSTREAMING2_API IPixelStreaming2VideoConsumer
 {
-public:
-	virtual ~IPixelStreaming2VideoConsumer() = default;
+	GENERATED_BODY()
 
+public:
 	/**
 	 * @brief Consume a texture as a video frame.
 	 * @param Frame The Frame to consume.

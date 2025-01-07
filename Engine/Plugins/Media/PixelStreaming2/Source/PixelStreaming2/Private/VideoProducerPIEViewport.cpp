@@ -6,7 +6,7 @@
 #include "PixelCaptureInputFrameRHI.h"
 #include "RenderingThread.h"
 #include "UnrealClient.h"
-#include "UtilsCommon.h"
+#include "UtilsAsync.h"
 
 namespace UE::PixelStreaming2
 {

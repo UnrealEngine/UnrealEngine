@@ -5,7 +5,6 @@
 #include "Logging.h"
 #include "MediaShaders.h"
 #include "PixelCaptureInputFrameRHI.h"
-#include "PixelStreaming2Module.h"
 #include "RenderGraphUtils.h"
 #include "RHI.h"
 #include "ScreenPass.h"

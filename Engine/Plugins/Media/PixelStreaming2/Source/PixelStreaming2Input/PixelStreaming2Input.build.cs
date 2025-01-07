@@ -12,14 +12,13 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
-					"InputDevice",
 					"Json",
 					"SlateCore",
 					"Slate",
 					"DeveloperSettings",
 					"HeadMountedDisplay",
 					"XRBase",
-					"PixelStreaming2Core"
+					"PixelStreaming2Settings"
 				}
 			);
 
@@ -27,9 +26,10 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"ApplicationCore",
-					"PixelStreaming2HMD",
+					"Core",
 					"InputCore",
-					"Core"
+					"InputDevice",
+					"PixelStreaming2HMD"
 				}
 			);
 		}

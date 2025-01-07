@@ -8,9 +8,9 @@
 #include "VideoProducerRenderTarget.h"
 
 /**
- * ---------- UPixelStreaming2VideoProducer -------------------
+ * ---------- UPixelStreaming2VideoProducerBase -------------------
  */
-UPixelStreaming2VideoProducer::UPixelStreaming2VideoProducer(const FObjectInitializer& ObjectInitializer)
+UPixelStreaming2VideoProducerBase::UPixelStreaming2VideoProducerBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }

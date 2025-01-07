@@ -2,27 +2,36 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Widgets/SViewport.h"
-#include "Widgets/SWindow.h"
-#include "Templates/SharedPointer.h"
+#include "CoreTypes.h"
+#include "Features/IModularFeature.h"
 #include "IPixelStreaming2AudioSink.h"
 #include "IPixelStreaming2InputHandler.h"
 #include "IPixelStreaming2VideoProducer.h"
 #include "IPixelStreaming2VideoSink.h"
-#include "PixelStreaming2InputEnums.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/Interface.h"
 
 class UTexture2D;
+namespace UE::PixelStreaming2
+{
+	class FPixelStreaming2Module;
+} // namespace UE::PixelStreaming2
 
 /**
  * The IPixelStreaming2Streamer interface provides functionality for managing a Pixel Streaming session.
- * This class manages the core operations of streaming, such as setting the framerate, handling video input, 
+ * This class manages the core operations of streaming, such as setting the framerate, handling video input,
  * and interacting with the signalling server. It also allows for control over connected players and sending data to them.
  */
 class PIXELSTREAMING2_API IPixelStreaming2Streamer
 {
 public:
 	virtual ~IPixelStreaming2Streamer() = default;
+
+	/**
+	 * Called just after streamer creation. Use this method to initialize any methods that need
+	 * a shared pointer to the streamer by using AsShared() inside the method.
+	 */
+	virtual void Initialize() = 0;
 
 	/**
 	 * @brief Set the Stream FPS.
@@ -57,16 +66,30 @@ public:
 	virtual TWeakPtr<IPixelStreaming2VideoProducer> GetVideoProducer() = 0;
 
 	/**
+	 * @brief Set the URL this streamer will connect to.
+	 * @param InConnectionURL.
+	 */
+	virtual void SetConnectionURL(const FString& InConnectionURL) = 0;
+
+	/**
 	 * @brief Set the Signalling Server URL.
 	 * @param InSignallingServerURL.
 	 */
-	virtual void SetSignallingServerURL(const FString& InSignallingServerURL) = 0;
+	UE_DEPRECATED(5.6, "SetSignallingServerURL has been deprecated. Please use SetConnectionURL instead.")
+	virtual void SetSignallingServerURL(const FString& InSignallingServerURL) { SetConnectionURL(InSignallingServerURL); }
+
+	/**
+	 * @brief Get the URL this streamer will connect to.
+	 * @return The connection URL.
+	 */
+	virtual FString GetConnectionURL() = 0;
 
 	/**
 	 * @brief Get the Signalling Server URL.
 	 * @return The Signalling Server URL.
 	 */
-	virtual FString GetSignallingServerURL() = 0;
+	UE_DEPRECATED(5.6, "GetSignallingServerURL has been deprecated. Please use GetConnectionURL instead.")
+	virtual FString GetSignallingServerURL() { return GetConnectionURL(); }
 
 	/**
 	 * @brief Get this streamer's ID.
@@ -75,10 +98,17 @@ public:
 	virtual FString GetId() = 0;
 
 	/**
+	 * @brief Check if this streamer is currently connected to the connection URL.
+	 * @return True if the streamer is connected.
+	 */
+	virtual bool IsConnected() = 0;
+
+	/**
 	 * @brief Check if this streamer is currently connected to the signalling mechanism (e.g. websocket for signalling server).
 	 * @return True if the streamer is connected to the signalling mechanism.
 	 */
-	virtual bool IsSignallingConnected() = 0;
+	UE_DEPRECATED(5.6, "IsSignallingConnected has been deprecated. Please use IsConnected instead.")
+	virtual bool IsSignallingConnected() { return IsConnected(); }
 
 	/**
 	 * @brief Start streaming this streamer
@@ -236,4 +266,30 @@ public:
 	 * @brief Refresh connection with minimum and maximum bitrate.
 	 */
 	virtual void RefreshStreamBitrate() = 0;
+};
+
+/**
+ * The IPixelStreaming2StreamerFactory interface provides functionality for creating custom streamers based on an identifier.
+ *
+ */
+class PIXELSTREAMING2_API IPixelStreaming2StreamerFactory : public IModularFeature
+{
+public:
+	IPixelStreaming2StreamerFactory();
+	virtual ~IPixelStreaming2StreamerFactory();
+
+	virtual FString GetStreamType() = 0;
+
+	static void RegisterStreamerFactory(IPixelStreaming2StreamerFactory* InFactory);
+
+	static void UnregisterStreamerFactory(IPixelStreaming2StreamerFactory* InFactory);
+
+	static IPixelStreaming2StreamerFactory* Get(const FString& InType);
+
+	static TArray<FString> GetAvailableFactoryTypes();
+
+private:
+	// Only the module should call CreateNewStreamer on the factories.
+	friend UE::PixelStreaming2::FPixelStreaming2Module;
+	virtual TSharedPtr<IPixelStreaming2Streamer> CreateNewStreamer(const FString& StreamerId) = 0;
 };

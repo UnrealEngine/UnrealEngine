@@ -16,14 +16,21 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "PixelStreaming2Core",
+			"Name": "PixelStreaming2",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
 			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
 			"TargetDenyList": [ ]
 		},
 		{
-			"Name": "PixelStreaming2",
+			"Name": "PixelStreaming2Settings",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault",
+			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"TargetDenyList": [ ]
+		},
+		{
+			"Name": "PixelStreaming2RTC",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
 			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],

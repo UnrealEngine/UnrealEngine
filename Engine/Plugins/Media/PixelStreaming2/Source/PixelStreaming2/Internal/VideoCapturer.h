@@ -31,8 +31,6 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FVideoProducer> GetVideoProducer() { return VideoProducer; }
 
-		TRefCountPtr<EpicRtcVideoBufferInterface> GetFrameBuffer();
-
 		TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, int32 LayerIndex = -1);
 
 		void ResetFrameCapturer();
@@ -44,7 +42,7 @@ namespace UE::PixelStreaming2
 		DECLARE_MULTICAST_DELEGATE(FOnFrameCaptured);
 		FOnFrameCaptured OnFrameCaptured;
 
-	private:
+	protected:
 		FVideoCapturer(TSharedPtr<FVideoProducer> VideoProducer);
 
 		int32 LastFrameWidth = -1;

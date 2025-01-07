@@ -193,14 +193,14 @@ namespace UE::PixelStreaming2
 		{
 			FScopeLock Lock(&Mutex);
 
-			return FindChecked(Key);
+			return static_cast<Super*>(this)->FindChecked(Key);
 		}
 
 		FORCEINLINE const ValueType& operator[](KeyConstPointerType Key) const
 		{
 			FScopeLock Lock(&Mutex);
 
-			return FindChecked(Key);
+			return static_cast<Super*>(this)->FindChecked(Key);
 		}
 
 		// Note: Do not call a map method inside a visitor or you will deadlock
@@ -261,6 +261,49 @@ namespace UE::PixelStreaming2
 			FScopeLock Lock(&Mutex);
 
 			return static_cast<Super*>(this)->Empty(ExpectedNumElements);
+		}
+
+		template <typename InSetKeyFuncs, typename InSetAllocator>
+		int32 GetKeys(TSet<KeyType, InSetKeyFuncs, InSetAllocator>& OutKeys)
+		{
+			FScopeLock Lock(&Mutex);
+
+			return static_cast<Super*>(this)->GetKeys(OutKeys);
+		}
+
+		[[nodiscard]] FORCEINLINE bool Contains(KeyConstPointerType Key)
+		{
+			FScopeLock Lock(&Mutex);
+
+			return static_cast<Super*>(this)->Contains(Key);
+		}
+
+		FORCEINLINE ValueType& Add(const KeyType& InKey, const ValueType& InValue)
+		{
+			FScopeLock Lock(&Mutex);
+
+			return static_cast<Super*>(this)->Emplace(InKey, InValue);
+		}
+
+		FORCEINLINE ValueType& Add(const KeyType& InKey, ValueType&& InValue)
+		{
+			FScopeLock Lock(&Mutex);
+
+			return static_cast<Super*>(this)->Emplace(InKey, MoveTempIfPossible(InValue));
+		}
+
+		FORCEINLINE ValueType& Add(KeyType&& InKey, const ValueType& InValue)
+		{
+			FScopeLock Lock(&Mutex);
+
+			return static_cast<Super*>(this)->Emplace(MoveTempIfPossible(InKey), InValue);
+		}
+
+		FORCEINLINE ValueType& Add(KeyType&& InKey, ValueType&& InValue)
+		{
+			FScopeLock Lock(&Mutex);
+
+			return static_cast<Super*>(this)->Emplace(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue));
 		}
 
 	private:
