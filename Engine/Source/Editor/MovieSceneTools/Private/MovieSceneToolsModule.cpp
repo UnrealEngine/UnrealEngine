@@ -494,7 +494,7 @@ void FMovieSceneToolsModule::FixupDynamicBindingsEvent(ULevelSequence* LevelSequ
 		if (UBlueprint* DirectorBlueprint = LevelSequence->GetDirectorBlueprint())
 		{
 			FMovieSceneDynamicBindingUtils::EnsureBlueprintExtensionCreated(LevelSequence, DirectorBlueprint);
-			FKismetEditorUtilities::CompileBlueprint(DirectorBlueprint);
+			FKismetEditorUtilities::CompileBlueprint(DirectorBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
 		}
 	}
 }
