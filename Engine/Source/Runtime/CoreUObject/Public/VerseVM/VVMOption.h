@@ -31,6 +31,7 @@ struct VOption : VHeapValue
 
 	void SetValue(FRunningContext Context, VValue InValue)
 	{
+		check(!InValue.IsUninitialized());
 		Value.Set(Context, InValue);
 	}
 
@@ -49,6 +50,7 @@ private:
 	VOption(FAllocationContext Context, VValue InValue)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
+		check(!InValue.IsUninitialized());
 		Value.Set(Context, InValue);
 	}
 
