@@ -149,9 +149,9 @@ public:
 
 protected:
 	//~ Begin FActorModifierCoreExtension
-	virtual void OnExtensionInitialized() override;
-	virtual void OnExtensionEnabled(EActorModifierCoreEnableReason InReason) override;
-	virtual void OnExtensionDisabled(EActorModifierCoreDisableReason InReason) override;
+	ACTORMODIFIER_API virtual void OnExtensionInitialized() override;
+	ACTORMODIFIER_API virtual void OnExtensionEnabled(EActorModifierCoreEnableReason InReason) override;
+	ACTORMODIFIER_API virtual void OnExtensionDisabled(EActorModifierCoreDisableReason InReason) override;
 	//~ End FActorModifierCoreExtension
 
 	TSet<TWeakObjectPtr<AActor>> GetChildrenActorsRecursive(const AActor* InActor) const;

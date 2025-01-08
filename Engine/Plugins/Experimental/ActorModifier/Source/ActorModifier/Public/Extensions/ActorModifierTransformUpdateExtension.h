@@ -40,8 +40,8 @@ public:
 
 protected:
 	//~ Begin FActorModifierCoreExtension
-	virtual void OnExtensionEnabled(EActorModifierCoreEnableReason InReason) override;
-	virtual void OnExtensionDisabled(EActorModifierCoreDisableReason InReason) override;
+	ACTORMODIFIER_API virtual void OnExtensionEnabled(EActorModifierCoreEnableReason InReason) override;
+	ACTORMODIFIER_API virtual void OnExtensionDisabled(EActorModifierCoreDisableReason InReason) override;
 	//~ End FActorModifierCoreExtension
 
 private:

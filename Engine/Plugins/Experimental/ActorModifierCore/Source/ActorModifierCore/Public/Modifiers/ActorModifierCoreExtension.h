@@ -25,13 +25,13 @@ public:
 
 protected:
 	/** Overwrite this, called when the extension is created */
-	ACTORMODIFIERCORE_API virtual void OnExtensionInitialized() {}
+	virtual void OnExtensionInitialized() {}
 	
 	/** Overwrite this, called when the modifier is enabled */
-	ACTORMODIFIERCORE_API virtual void OnExtensionEnabled(EActorModifierCoreEnableReason InReason) {}
+	virtual void OnExtensionEnabled(EActorModifierCoreEnableReason InReason) {}
 
 	/** Overwrite this, called when the modifier is disabled */
-	ACTORMODIFIERCORE_API virtual void OnExtensionDisabled(EActorModifierCoreDisableReason InReason) {}
+	virtual void OnExtensionDisabled(EActorModifierCoreDisableReason InReason) {}
 
 	/** Get the modifier actor */
 	ACTORMODIFIERCORE_API AActor* GetModifierActor() const;
