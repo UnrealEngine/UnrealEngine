@@ -270,7 +270,9 @@ CHashPtr Job::CalcTileHash(int32 RowId, int32 ColId) const
 
 CHashPtr Job::TileHash(int32 RowId, int32 ColId) const
 {
-	return TextureGraphEngine::GetBlobber()->AddGloballyUniqueHash(CalcTileHash(RowId, ColId));
+	CHashPtr Hash = CalcTileHash(RowId, ColId);
+	check(Hash);
+	return TextureGraphEngine::GetBlobber()->AddGloballyUniqueHash(Hash);
 }
 
 BufferDescriptor Job::GetCombinedDesc(BufferDescriptor& ArgsDescCombined, size_t& Count) const

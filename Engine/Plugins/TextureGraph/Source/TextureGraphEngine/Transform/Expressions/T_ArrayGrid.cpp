@@ -156,12 +156,6 @@ TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDe
 	int32 InNumRows = Cycle->GetMix()->GetNumXTiles();
 	int32 InNumCols = Cycle->GetMix()->GetNumYTiles();
 
-	for (int32 InputIndex = 0; InputIndex < Inputs.Num(); InputIndex++)
-	{
-		InNumRows = std::min<int32>(InNumRows, (int32)Inputs[InputIndex]->Rows());
-		InNumCols = std::min<int32>(InNumCols, (int32)Inputs[InputIndex]->Cols());
-	}
-
 	CHashPtrVec InputHashes(Inputs.Num());
 	bool bIsWellDefined = true;
 	uint32 MaxRowHeight = 0;
@@ -173,6 +167,19 @@ TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDe
 		&MaxColWidth, &MaxRowHeight, &Width, &Height, 
 		&bIsWellDefined, &InputHashes);
 	TiledBlobPtr FinalResult;
+
+	CombineSettings Settings
+	{
+		.bFixed = false,
+		.bMaintainAspectRatio = true,
+		.BackgroundColor = FLinearColor::Transparent
+	};
+
+	BufferDescriptor InputDesc = Inputs[0]->GetDescriptor();
+	InputDesc.Width = Width;
+	InputDesc.Height = Height;
+
+	BufferDescriptor DesiredOutputDesc = BufferDescriptor::CombineWithPreference(&InputDesc, &InDesiredOutputDesc, nullptr);
 
 	/// If the result is late bound then we have no option but to resize the result render target through a custom job
 	if (!bIsWellDefined)
@@ -187,18 +194,19 @@ TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDe
 		for (int32 InputIndex = 0; InputIndex < Inputs.Num(); InputIndex++)
 			JobObj->AddArg(WithUnbounded(ARG_BLOB(Inputs[InputIndex], "Input")));
 
-		TiledBlobPtr CombinedResultOne = T_CombineTiledBlob::Create(Cycle, InDesiredOutputDesc, TargetId, CombinedResultTiled, std::move(JobObj));
+		TiledBlobPtr CombinedResult = T_CombineTiledBlob::Create(Cycle, InputDesc, TargetId, CombinedResultTiled, std::move(JobObj), nullptr);
+		TiledBlobPtr CombinedResultOne = CombinedResult;
+
+		if (InDesiredOutputDesc.Width != 0 || InDesiredOutputDesc.Height != 0)
+			CombinedResultOne = T_CombineTiledBlob::Create(Cycle, DesiredOutputDesc, TargetId, CombinedResult, nullptr, &Settings);
+
 		FinalResult = T_SplitToTiles::Create(Cycle, TargetId, CombinedResultOne);
 	}
 	else
 	{
-		BufferDescriptor DesiredOutputDesc = BufferDescriptor::Combine(Inputs[0]->GetDescriptor(), InDesiredOutputDesc);
-		DesiredOutputDesc.Width = Width;
-		DesiredOutputDesc.Height = Height;
-
 		/// The we combine those tiles into a single result
-		TiledBlobPtr CombinedResultTiled = TiledBlob::InitFromTiles(DesiredOutputDesc, ResultTiles);
-		TiledBlobPtr CombinedResultOne = T_CombineTiledBlob::Create(Cycle, DesiredOutputDesc, TargetId, CombinedResultTiled);
+		TiledBlobPtr CombinedResultTiled = TiledBlob::InitFromTiles(InputDesc, ResultTiles);
+		TiledBlobPtr CombinedResultOne = T_CombineTiledBlob::Create(Cycle, DesiredOutputDesc, TargetId, CombinedResultTiled, nullptr, &Settings);
 
 		if (DesiredOutputDesc.Width > 1 && DesiredOutputDesc.Height > 1)
 			FinalResult = T_SplitToTiles::Create(Cycle, TargetId, CombinedResultOne);

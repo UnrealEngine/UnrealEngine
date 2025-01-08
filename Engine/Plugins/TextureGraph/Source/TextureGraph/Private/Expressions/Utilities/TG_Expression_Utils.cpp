@@ -7,6 +7,7 @@
 #include "Transform/Expressions/T_ExtractMaterialIds.h"
 #include "Transform/Expressions/T_MaterialIDMask.h"
 #include "Transform/Utility/T_CombineTiledBlob.h"
+#include "Transform/Utility/T_SplitToTiles.h"
 
 #if 0
 void UTG_Expression_Utils_GetWidth::Evaluate(FTG_EvaluationContext* InContext)
@@ -71,5 +72,6 @@ void UTG_Expression_Utils_Resize::Evaluate(FTG_EvaluationContext* InContext)
 		.BackgroundColor = BackgroundColor
 	};
 
-	Output = T_CombineTiledBlob::Create(InContext->Cycle, Output.Descriptor, InContext->TargetId, Input, nullptr, &Settings);
+	TiledBlobPtr CombinedResult = T_CombineTiledBlob::Create(InContext->Cycle, Output.Descriptor, InContext->TargetId, Input, nullptr, &Settings);
+	Output = T_SplitToTiles::Create(InContext->Cycle, InContext->TargetId, CombinedResult);
 }
