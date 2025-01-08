@@ -6,9 +6,13 @@
 #include "MassSubsystemBase.h"
 #include "StateTreeExecutionContext.h"
 #include "MassExternalSubsystemTraits.h"
+#include "UObject/ObjectKey.h"
 #include "MassStateTreeSubsystem.generated.h"
 
 class UStateTree;
+class UMassStateTreeProcessor;
+class UMassSimulationSubsystem;
+struct FMassEntityManager;
 
 USTRUCT()
 struct MASSAIBEHAVIOR_API FMassStateTreeInstanceDataItem
@@ -63,10 +67,48 @@ public:
 	
 protected:
 
+	/**
+	 * Gathers Mass-relevant processing requirements from StateTree and spawns
+	 * a dynamic processor to handle entities using this given asset
+	 */
+	void CreateProcessorForStateTree(TNotNull<const UStateTree*> StateTree);
+
 	TArray<int32> InstanceDataFreelist;
 
 	UPROPERTY(Transient)
 	TArray<FMassStateTreeInstanceDataItem> InstanceDataArray;
+
+	/**
+	 * The relevant Entity Manager. Needed to build processing requirements for dynamic processors.
+	 */
+	TSharedPtr<FMassEntityManager> ĘntityManager;
+
+	/**
+	 * The key represents a hash of mass requirements calculated from a StateTree assets.
+	 * Using the hash rather than a StateTree asset pointer since multiple assets can have identical requirements,
+	 * and we want just one dynamic processor to handle all of them.
+	 * @note that might change if in practice it turns out that runtime entity chunk filtering turns out to be
+	 *	too expensive when multiple ST assets are used.
+	 */
+	UPROPERTY()
+	TMap<uint32, TObjectPtr<UMassStateTreeProcessor>> RequirementsHashToProcessor;
+
+	// @todo ask Patrick how would this behave when ST asset gets changed/recompiled or whatnot
+	/**
+	 * Mapping StateTree assets to the dynamic processors handling them. Note that it's not 1:1, a single processor can handle multiple assets.
+	 */
+	TMap<TObjectKey<UStateTree>, TObjectPtr<UMassStateTreeProcessor>> StateTreeToProcessor;
+
+	/** Cached SimulationSubsystem for registering dynamic processors. */
+	UPROPERTY()
+	TObjectPtr<UMassSimulationSubsystem> SimulationSubsystem;
+
+	/**
+	 * Class to use when creating dynamic processors to handle given StateTree assets.
+	 * Can be overridden via DefaultMass.ini file. 
+	 */
+	UPROPERTY(Config, EditDefaultsOnly, Category=Mass)
+	TSubclassOf<UMassStateTreeProcessor> DynamicProcessorClass;
 };
 
 template<>

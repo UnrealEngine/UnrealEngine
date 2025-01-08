@@ -10,6 +10,7 @@
 #include "MassSmartObjectTypes.h"
 #include "MassZoneGraphAnnotationTypes.h"
 #include "MassStateTreeSubsystem.h"
+#include "MassStateTreeFragments.h"
 #include "MassSignalSubsystem.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Engine/World.h"
@@ -230,6 +231,9 @@ UMassStateTreeProcessor::UMassStateTreeProcessor(const FObjectInitializer& Objec
 	// but only on `SyncWorldToMass`
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Tasks);
+
+	bAutoRegisterWithProcessingPhases = false;
+	bAllowMultipleInstances = true;
 }
 
 void UMassStateTreeProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
@@ -348,4 +352,34 @@ void UMassStateTreeProcessor::SignalEntities(FMassEntityManager& EntityManager, 
 	{
 		SignalSubsystem.SignalEntities(UE::Mass::Signals::NewStateTreeTaskRequired, EntitiesToSignal);
 	}
+}
+
+void UMassStateTreeProcessor::SetExecutionRequirements(const FMassFragmentRequirements& FragmentRequirements
+	, const FMassSubsystemRequirements& SubsystemRequirements)
+{
+	if (!ensureMsgf(IsInitialized() == false, TEXT("%hs: calling after processor's initialization is not supported."), __FUNCTION__))
+	{
+		return;
+	}
+	FragmentRequirements.ExportRequirements(ExecutionRequirements);
+	SubsystemRequirements.ExportRequirements(ExecutionRequirements);
+}
+
+void UMassStateTreeProcessor::ExportRequirements(FMassExecutionRequirements& OutRequirements) const
+{
+	Super::ExportRequirements(OutRequirements);
+	OutRequirements.Append(ExecutionRequirements);
+}
+
+void UMassStateTreeProcessor::AddHandledStateTree(TNotNull<const UStateTree*> StateTree)
+{
+	HandledStateTrees.AddUnique(StateTree);
+
+	// need to clear the filter first. This is a safety-feature to ensure filters do not get accidentally overridden 
+	EntityQuery.ClearChunkFilter();
+	EntityQuery.SetChunkFilter([HandledStateTreesCopy = HandledStateTrees](const FMassExecutionContext& Context) -> bool
+	{
+		const FMassStateTreeSharedFragment& SharedStateTree = Context.GetConstSharedFragment<FMassStateTreeSharedFragment>();
+		return HandledStateTreesCopy.Find(SharedStateTree.StateTree) != INDEX_NONE;
+	});
 }

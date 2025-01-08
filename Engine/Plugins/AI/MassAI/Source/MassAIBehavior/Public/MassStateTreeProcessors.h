@@ -3,14 +3,20 @@
 #pragma once
 
 #include "MassSignalProcessorBase.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeFragments.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassObserverProcessor.h"
+#include "MassProcessorDependencySolver.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassLODTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeProcessors.generated.h"
 
 struct FMassStateTreeExecutionContext;
+struct FMassSubsystemRequirements;
+struct FMassFragmentRequirements;
+class UStateTree;
 
 /** 
  * Processor to stop and uninitialize StateTrees on entities.
@@ -58,7 +64,9 @@ protected:
 };
 
 /** 
- * Processor for executing a StateTree
+ * The processor that the UMassStateTreeSubsystem will instantiate for every unique StateTree Mass-requirements.
+ * The user is not expected to instantiate these processors manually, but a project-specific extension can be implemented.
+ * It needs to derive from UMassStateTreeProcessor and set as the value of UMassStateTreeSubsystem.DynamicProcessorClass.
  */
 UCLASS()
 class MASSAIBEHAVIOR_API UMassStateTreeProcessor : public UMassSignalProcessorBase
@@ -68,10 +76,35 @@ class MASSAIBEHAVIOR_API UMassStateTreeProcessor : public UMassSignalProcessorBa
 public:
 	UMassStateTreeProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	/**
+	 * Called to configure dynamic processor's additional requirements that will ensure its located
+	 * properly within Mass's processing graph. Calling this function is allowed only until the
+	 * processor is Initialized. The function will ensure that's the case. 
+	 */
+	void SetExecutionRequirements(const FMassFragmentRequirements& FragmentRequirements, const FMassSubsystemRequirements& SubsystemRequirements);
+
+	/**
+	 * Adds StateTree to the collection of the assets this specific processor instance will handle. 
+	 */
+	void AddHandledStateTree(TNotNull<const UStateTree*> StateTree);
+
 protected:
 	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
+
+	virtual void ExportRequirements(FMassExecutionRequirements& OutRequirements) const override;
+
+	/**
+	 * Stores the additional requirements as configured by SetExecutionRequirements.
+	 * These requirements ensure the processor will be placed at the right location in the processing graph
+	 * to avoid data races.
+	 */
+	FMassExecutionRequirements ExecutionRequirements;
+
+	/** The assets handled by this processor - entities utilizing any of these assets will be processed by this processor */
+	UPROPERTY()
+	TArray<TObjectPtr<const UStateTree>> HandledStateTrees;
 
 	/** Configures whether parallel update for FMassArchetypeChunks should be used instead of the default single threaded update (i.e., ParallelForEachEntityChunk instead of ForEachEntityChunk). */
 	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
