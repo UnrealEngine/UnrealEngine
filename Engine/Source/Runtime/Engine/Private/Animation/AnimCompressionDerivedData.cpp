@@ -58,10 +58,6 @@ bool FDerivedDataAnimationCompression::Build( TArray<uint8>& OutDataArray )
 		return false;
 	}
 
-	// Update UsageStats only when not running on the game thread since that thread times this at a higher level.
-	COOK_STAT(auto Timer = UE::Anim::AnimSequenceCookStats::UsageStats.TimeSyncWork());
-	COOK_STAT(IsInGameThread() ? Timer.Cancel() : Timer.TrackCyclesOnly());
-
 	SCOPE_CYCLE_COUNTER(STAT_AnimCompressionDerivedData);
 	UE_LOG(LogAnimationCompression, Log, TEXT("Building Anim DDC data for %s"), *DataToCompress.FullName);
 

@@ -302,7 +302,7 @@ public:
 		/** Starts the time, tracks the underlying stat it will update. Use bCyclesOnly if you need to track additional cycles in a different scope without adding to the call count. */
 		explicit FScopedStatsCounter(CallStats& InStats)
 			: Stats(InStats)
-			, StartTime(FPlatformTime::Seconds())
+			, StartTime(FPlatformTime::Cycles64())
 			, bIsInGameThread(IsInGameThread())
 		{
 		}
@@ -326,8 +326,9 @@ public:
 		{
 			if (!bCanceled)
 			{
-				// Can't safely use FPlatformTime::Cycles() because we might be timing long durations.
-				const int64 CyclesUsed = int64((FPlatformTime::Seconds() - StartTime) / FPlatformTime::GetSecondsPerCycle());
+				uint64 CurrentTime = FPlatformTime::Cycles64();
+				const uint64 CyclesUsed = CurrentTime - StartTime;
+
 				Stats.Accumulate(HitOrMiss, CallStats::EStatType::Cycles, CyclesUsed, bIsInGameThread);
 				if (!bTrackCyclesOnly)
 				{
@@ -373,7 +374,7 @@ public:
 
 	private:
 		CallStats& Stats;
-		double StartTime;
+		uint64 StartTime;
 		int64 BytesProcessed = 0;
 		bool bIsInGameThread;
 		bool bCanceled = false;

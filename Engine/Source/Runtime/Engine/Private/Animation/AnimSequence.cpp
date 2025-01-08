@@ -4586,7 +4586,8 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimSequence_BeginCacheDerivedData);
-	
+	COOK_STAT(auto Timer = UE::Anim::AnimSequenceCookStats::UsageStats.TimeSyncWork());
+
 	check(TargetPlatform != nullptr);
 	check(IsInGameThread());
 	check(!FPlatformProperties::RequiresCookedData());
@@ -4677,11 +4678,8 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	{		
 		// Data does not exist, need to build it.
 		const FCompressibleAnimRef CompressibleData = MakeShared<FCompressibleAnimData, ESPMode::ThreadSafe>(this, bPerformFrameStripping, TargetPlatform);
-		
-		COOK_STAT(auto Timer = UE::Anim::AnimSequenceCookStats::UsageStats.TimeSyncWork());
 		check(CacheTasksByKeyHash.Find(KeyHash) == nullptr);
 		CacheTasksByKeyHash.Emplace(KeyHash, MakePimpl<UE::Anim::FAnimationSequenceAsyncCacheTask>(KeyHash, CompressibleData, TargetData, *this, TargetPlatform));		
-		COOK_STAT(Timer.TrackCyclesOnly());
 	}
 
 	// The compiling manager provides throttling, notification manager, etc... for the asset being built.

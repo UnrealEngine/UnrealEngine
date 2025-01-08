@@ -35,6 +35,18 @@
 #include "TextureFormatManager.h"
 #include "VT/VirtualTextureChunkDDCCache.h"
 #include "VT/VirtualTextureDataBuilder.h"
+#include "ProfilingDebugging/CookStats.h"
+
+#if ENABLE_COOK_STATS
+namespace TextureCookStats
+{
+	static FCookStats::FDDCResourceUsageStats TaskUsageStats;
+	static FCookStatsManager::FAutoRegisterCallback RegisterTaskCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
+	{
+		TextureCookStats::TaskUsageStats.LogStats(AddStat, TEXT("Texture.Usage"), TEXT("Task"));
+	});
+}
+#endif
 
 static TAutoConsoleVariable<int32> CVarVTValidateCompressionOnLoad(
 	TEXT("r.VT.ValidateCompressionOnLoad"),
@@ -1982,6 +1994,7 @@ void FTextureCacheDerivedDataWorker::DoWork()
 	using namespace UE::DerivedData;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCacheDerivedDataWorker::DoWork);
+	COOK_STAT(auto Timer = TextureCookStats::TaskUsageStats.TimeSyncWork());
 
 	const bool bAllowAsyncBuild = EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::AllowAsyncBuild);
 	const bool bAllowAsyncLoading = EnumHasAnyFlags(CacheFlags, ETextureCacheFlags::AllowAsyncLoading);
@@ -2115,6 +2128,10 @@ void FTextureCacheDerivedDataWorker::Finalize()
 	//		in the editor and is missing for some reason.
 	// --	always with a lighting build, as the async light/shadowmap tasks will disallow async builds. 
 	// --	if the texture compiler cvar disallows async texture compilation  "Editor.AsyncTextureCompilation 0"
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCacheDerivedDataWorker::DoWork);
+	COOK_STAT(auto Timer = TextureCookStats::TaskUsageStats.TimeSyncWork());
+	COOK_STAT(Timer.TrackCyclesOnly());
 
 	if ( bTriedAndFailed )
 	{

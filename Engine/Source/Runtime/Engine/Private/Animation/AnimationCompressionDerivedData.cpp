@@ -18,10 +18,10 @@ namespace UE::Anim
 #if ENABLE_COOK_STATS
 	namespace AnimSequenceCookStats
 	{
-		FDerivedDataUsageStats UsageStats;
+		FCookStats::FDDCResourceUsageStats UsageStats;
 		static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
 		{
-			UsageStats.LogStats(AddStat, TEXT("AnimSequence.Usage"), TEXT(""));
+			UsageStats.LogStats(AddStat, TEXT("AnimationSequence.Usage"), TEXT(""));
 		});
 	}
 #endif

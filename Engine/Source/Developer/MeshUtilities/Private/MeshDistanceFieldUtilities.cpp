@@ -10,6 +10,18 @@
 #include "DistanceFieldAtlas.h"
 #include "MeshRepresentationCommon.h"
 #include "Async/ParallelFor.h"
+#include "ProfilingDebugging/CookStats.h"
+
+#if ENABLE_COOK_STATS
+namespace DistanceFieldUtilityCookStats
+{
+	FCookStats::FDDCResourceUsageStats UsageStats;
+	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
+	{
+		UsageStats.LogStats(AddStat, TEXT("DistanceField.Usage"), TEXT(""));
+	});
+}
+#endif
 
 #if USE_EMBREE
 
@@ -122,6 +134,8 @@ int32 DebugZ = 0;
 void FSparseMeshDistanceFieldAsyncTask::DoWork()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSparseMeshDistanceFieldAsyncTask::DoWork);
+	COOK_STAT(auto Timer = DistanceFieldUtilityCookStats::UsageStats.TimeSyncWork());
+	COOK_STAT(Timer.TrackCyclesOnly());
 
 	const FVector IndirectionVoxelSize = VolumeBounds.GetSize() / FVector(IndirectionSize);
 	const FVector DistanceFieldVoxelSize = IndirectionVoxelSize / FVector(DistanceField::UniqueDataBrickSize);
@@ -259,6 +273,8 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 	FDistanceFieldVolumeData& OutData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateSignedDistanceFieldVolumeData);
+	COOK_STAT(auto Timer = DistanceFieldUtilityCookStats::UsageStats.TimeSyncWork());
+	COOK_STAT(Timer.TrackCyclesOnly());
 
 	if (DistanceFieldResolutionScale > 0)
 	{
@@ -395,6 +411,8 @@ void FMeshUtilities::GenerateSignedDistanceFieldVolumeData(
 			if (bMultiThreaded)
 			{
 				EParallelForFlags Flags = EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced;
+				COOK_STAT(auto AsyncTimer = DistanceFieldUtilityCookStats::UsageStats.TimeAsyncWait());
+				COOK_STAT(AsyncTimer.TrackCyclesOnly());
 
 				ParallelForTemplate(
 					TEXT("GenerateSignedDistanceFieldVolumeData.PF"),

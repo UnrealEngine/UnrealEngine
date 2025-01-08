@@ -28,7 +28,7 @@ namespace UE::Anim
 #if ENABLE_COOK_STATS
 	namespace AnimSequenceCookStats
 	{
-		extern FDerivedDataUsageStats UsageStats;
+		extern FCookStats::FDDCResourceUsageStats UsageStats;
 	}
 #endif
 

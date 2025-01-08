@@ -648,6 +648,8 @@ void FCardRepresentationAsyncQueue::BlockUntilAllBuildsComplete()
 void FCardRepresentationAsyncQueue::Build(FAsyncCardRepresentationTask* Task, FQueuedThreadPool& BuildThreadPool)
 {
 #if WITH_EDITOR
+	COOK_STAT(auto Timer = CardRepresentationCookStats::UsageStats.TimeSyncWork());
+	COOK_STAT(Timer.TrackCyclesOnly());
 	
 	// Editor 'force delete' can null any UObject pointers which are seen by reference collecting (eg UProperty or serialized)
 	if (Task->StaticMesh && Task->GenerateSource)
