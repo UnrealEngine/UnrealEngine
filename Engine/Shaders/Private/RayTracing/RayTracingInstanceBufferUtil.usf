@@ -6,6 +6,7 @@
 
 #include "RayTracingCommon.ush"
 #include "../SceneData.ush"
+#include "../ComputeShaderUtils.ush"
 #include "../Common.ush"
 
 #ifndef THREADGROUP_SIZE
@@ -101,11 +102,11 @@ bool IsTransformElementUnsafe(float Element)
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
-void RayTracingBuildInstanceBufferCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void RayTracingBuildInstanceBufferCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const FDFVector3 PreViewTranslation = MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);
 
-	const uint Index = DispatchThreadId.x;
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
 	bool bCulled = false;
 
