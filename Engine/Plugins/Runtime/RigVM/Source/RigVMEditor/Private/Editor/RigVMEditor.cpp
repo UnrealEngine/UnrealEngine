@@ -1316,7 +1316,10 @@ void FRigVMEditor::RefreshEditors(ERefreshBlueprintEditorReason::Type Reason)
 		Reason = ERefreshBlueprintEditorReason::BlueprintCompiled;
 	}
 	FBlueprintEditor::RefreshEditors(Reason);
-	GraphExplorerWidget->Refresh();
+	if (GraphExplorerWidget.IsValid())
+	{
+		GraphExplorerWidget->Refresh();
+	}
 }
 
 void FRigVMEditor::SetupGraphEditorEvents(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents)
