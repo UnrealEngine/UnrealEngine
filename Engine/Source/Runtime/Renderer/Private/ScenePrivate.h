@@ -2099,10 +2099,7 @@ public:
 	void UpdateDistanceFieldAtlas(
 		FRDGBuilder& GraphBuilder,
 		FRDGExternalAccessQueue& ExternalAccessQueue,
-		const FViewInfo& View,
-		FScene* Scene,
-		bool bLumenEnabled,
-		FGlobalShaderMap* GlobalShaderMap,
+		const FSceneRenderUpdateInputs& SceneUpdateInputs,
 		TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetAdds,
 		TArray<FSetElementId>& DistanceFieldAssetRemoves);
 
@@ -2237,15 +2234,15 @@ private:
 
 	void AsyncUpdate(FRHICommandListBase& RHICmdList, FDistanceFieldAsyncUpdateParameters& UpdateParameters);
 
-	void GenerateStreamingRequests(
-		FRDGBuilder& GraphBuilder, 
-		const FViewInfo& View,
-		FScene* Scene,
-		bool bLumenEnabled,
-		FGlobalShaderMap* GlobalShaderMap);
+	void GenerateStreamingRequests(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs& SceneUpdateInputs);
 
 	friend class FDistanceFieldStreamingUpdateTask;
 };
+
+/**
+ * Prepares the distance field scene for all scene renderers.
+ */
+extern void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FSceneRenderUpdateInputs& SceneUpdateInputs);
 
 /** Stores data for an allocation in the FIndirectLightingCache. */
 class FIndirectLightingCacheBlock

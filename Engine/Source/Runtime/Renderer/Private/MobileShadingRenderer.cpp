@@ -1028,19 +1028,26 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
 
+	if (SceneUpdateInputs)
 	{
 		static auto CVarDistanceFieldShadowQuality = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DFShadowQuality"));
 
 		if (IsMobileDistanceFieldEnabled(ShaderPlatform)
-			&& ViewFamily.EngineShowFlags.Lighting
-			&& !Views[0].bIsReflectionCapture
-			&& !Views[0].bIsPlanarReflection
-			&& !ViewFamily.EngineShowFlags.VisualizeLightCulling
-			&& !ViewFamily.UseDebugViewPS()
-			&& (CVarDistanceFieldShadowQuality != nullptr && CVarDistanceFieldShadowQuality->GetInt() > 0)
+			&& CVarDistanceFieldShadowQuality != nullptr
+			&& CVarDistanceFieldShadowQuality->GetInt() > 0
 			&& bRendererOutputFinalSceneColor)
 		{
-			PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue);
+			for (FViewFamilyInfo* Family : SceneUpdateInputs->ViewFamilies)
+			{
+				const FEngineShowFlags& EngineShowFlags = Family->EngineShowFlags;
+				const FSceneView& View = *Family->Views[0];
+	
+				if (EngineShowFlags.Lighting && !EngineShowFlags.VisualizeLightCulling && !Family->UseDebugViewPS() && !View.bIsReflectionCapture && !View.bIsPlanarReflection)
+				{
+					PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
+					break;
+				}
+			}
 		}
 	}
 

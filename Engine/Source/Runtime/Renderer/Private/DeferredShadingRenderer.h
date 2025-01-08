@@ -707,8 +707,6 @@ private:
 		const FSceneTextures& SceneTextures,
 		TArray<FRDGTextureRef>& DynamicBentNormalAOTextures);
 
-	bool ShouldRenderDistanceFieldLighting() const;
-
 	/** Render Ambient Occlusion using mesh distance fields and the surface cache, which supports dynamic rigid meshes. */
 	void RenderDistanceFieldLighting(
 		FRDGBuilder& GraphBuilder,

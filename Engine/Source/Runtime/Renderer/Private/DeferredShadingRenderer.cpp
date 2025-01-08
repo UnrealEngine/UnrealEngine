@@ -1466,11 +1466,17 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		VirtualTextureFeedbackBegin(GraphBuilder, Views, GetActiveSceneTexturesConfig().Extent);
 	}
 
-	// Compute & commit the final state of the entire dependency topology of the renderer.
-	CommitFinalPipelineState();
-
 	if (SceneUpdateInputs)
 	{
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(CommitFinalPipelineState);
+			for (FSceneRenderer* Renderer : SceneUpdateInputs->Renderers)
+			{
+				// Compute & commit the final state of the entire dependency topology of the renderer.
+				static_cast<FDeferredShadingSceneRenderer*>(Renderer)->CommitFinalPipelineState();
+			}
+		}
+
 		// Initialize global system textures (pass-through if already initialized).
 		GSystemTextures.InitializeTextures(GraphBuilder.RHICmdList, FeatureLevel);
 	}
@@ -1566,7 +1572,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	if (RendererOutput == ERendererOutput::FinalSceneColor)
 	{
-		PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue);
+		if (SceneUpdateInputs)
+		{
+			PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
+		}
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
@@ -3342,7 +3351,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderPhysicsField(GraphBuilder, Views, Scene->PhysicsField, SceneTextures.Color.Target);
 		}
 
-		if (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO && ShouldRenderDistanceFieldLighting())
+		if (ViewFamily.EngineShowFlags.VisualizeDistanceFieldAO && ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views))
 		{
 			// Use the skylight's max distance if there is one, to be consistent with DFAO shadowing on the skylight
 			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;

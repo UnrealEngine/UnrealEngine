@@ -1830,7 +1830,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				&& Scene->SkyLight
 				&& Scene->SkyLight->bCastShadows
 				&& Scene->SkyLight->bCastVolumetricShadow
-				&& ShouldRenderDistanceFieldAO()
+				&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags)
 				&& SupportsDistanceFieldAO(View.GetFeatureLevel(), View.GetShaderPlatform())
 				&& bUseGlobalDistanceField
 				&& Views.Num() == 1

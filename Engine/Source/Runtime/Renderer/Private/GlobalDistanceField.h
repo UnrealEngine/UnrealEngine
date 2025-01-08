@@ -9,7 +9,10 @@ class FGlobalDistanceFieldInfo;
 class FRDGBuilder;
 class FRDGExternalAccessQueue;
 class FScene;
+class FSceneViewFamily;
 class FViewInfo;
+
+struct FSceneRenderUpdateInputs;
 
 enum FGlobalDFCacheType
 {

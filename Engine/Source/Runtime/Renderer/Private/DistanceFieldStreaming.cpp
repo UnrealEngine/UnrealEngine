@@ -244,7 +244,6 @@ class FComputeDistanceFieldAssetWantedMipsCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FComputeDistanceFieldAssetWantedMipsCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDistanceFieldAssetWantedNumMips)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWDistanceFieldAssetStreamingRequests)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDistanceFieldObjectBufferParameters, DistanceFieldObjectBuffers)
@@ -1203,17 +1202,12 @@ void FDistanceFieldSceneData::DefragmentIndirectionAtlas(FIntVector MinSize, TAr
 	}
 }
 
-void FDistanceFieldSceneData::GenerateStreamingRequests(
-	FRDGBuilder& GraphBuilder, 
-	const FViewInfo& View,
-	FScene* Scene,
-	bool bLumenEnabled,
-	FGlobalShaderMap* GlobalShaderMap)
+void FDistanceFieldSceneData::GenerateStreamingRequests(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs& SceneUpdateInputs)
 {
 	// It is not safe to EnqueueCopy on a buffer that already has a pending copy.
 	if (ReadbackBuffersNumPending < MaxStreamingReadbackBuffers && NumObjectsInBuffer > 0)
 	{
-		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
 		if (!StreamingRequestReadbackBuffers[ReadbackBuffersWriteIndex])
 		{
@@ -1232,11 +1226,13 @@ void FDistanceFieldSceneData::GenerateStreamingRequests(
 		StreamingRequestsDesc.Usage = EBufferUsageFlags(StreamingRequestsDesc.Usage | BUF_SourceCopy);
 		FRDGBufferRef StreamingRequestsBuffer = GraphBuilder.CreateBuffer(StreamingRequestsDesc, TEXT("DistanceFields.DistanceFieldStreamingRequests"));
 
+		SceneUpdateInputs.ForEachView([&] (const FSceneRenderer* Renderer, const FViewInfo& View)
 		{
+			const bool bLumenEnabled = Renderer->IsLumenEnabled(View);
+
 			FDFVector3 PreViewTranslation(View.ViewMatrices.GetPreViewTranslation());
 
 			FComputeDistanceFieldAssetWantedMipsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComputeDistanceFieldAssetWantedMipsCS::FParameters>();
-			PassParameters->View = View.ViewUniformBuffer;
 			checkf(DistanceField::NumMips == 3, TEXT("Shader needs to be updated"));
 			PassParameters->RWDistanceFieldAssetWantedNumMips = GraphBuilder.CreateUAV(WantedNumMips);
 			PassParameters->RWDistanceFieldAssetStreamingRequests = GraphBuilder.CreateUAV(StreamingRequestsBuffer);
@@ -1245,13 +1241,13 @@ void FDistanceFieldSceneData::GenerateStreamingRequests(
 			extern int32 GAOGlobalDistanceFieldNumClipmaps;
 			// Request Mesh SDF mips based off of the Global SDF clipmaps
 			PassParameters->Mip1WorldTranslatedCenter = FVector3f(View.ViewMatrices.GetViewOrigin() + View.ViewMatrices.GetPreViewTranslation());
-			PassParameters->Mip1WorldExtent = FVector3f(GlobalDistanceField::GetClipmapExtent(GAOGlobalDistanceFieldNumClipmaps - 1, Scene, bLumenEnabled));
+			PassParameters->Mip1WorldExtent = FVector3f(GlobalDistanceField::GetClipmapExtent(GAOGlobalDistanceFieldNumClipmaps - 1, SceneUpdateInputs.Scene, bLumenEnabled));
 			PassParameters->Mip2WorldTranslatedCenter = FVector3f(View.ViewMatrices.GetViewOrigin() + View.ViewMatrices.GetPreViewTranslation());
-			PassParameters->Mip2WorldExtent = FVector3f(GlobalDistanceField::GetClipmapExtent(FMath::Max<int32>(GAOGlobalDistanceFieldNumClipmaps / 2 - 1, 0), Scene, bLumenEnabled));
+			PassParameters->Mip2WorldExtent = FVector3f(GlobalDistanceField::GetClipmapExtent(FMath::Max<int32>(GAOGlobalDistanceFieldNumClipmaps / 2 - 1, 0), SceneUpdateInputs.Scene, bLumenEnabled));
 			PassParameters->PreViewTranslationHigh = PreViewTranslation.High;
 			PassParameters->PreViewTranslationLow = PreViewTranslation.Low;
 
-			auto ComputeShader = GlobalShaderMap->GetShader<FComputeDistanceFieldAssetWantedMipsCS>();
+			auto ComputeShader = SceneUpdateInputs.GlobalShaderMap->GetShader<FComputeDistanceFieldAssetWantedMipsCS>();
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1259,7 +1255,9 @@ void FDistanceFieldSceneData::GenerateStreamingRequests(
 				ComputeShader,
 				PassParameters,
 				FComputeShaderUtils::GetGroupCountWrapped(NumObjectsInBuffer, FComputeDistanceFieldAssetWantedMipsCS::GetGroupSize()));
-		}
+
+			return true;
+		});
 
 		{
 			FGenerateDistanceFieldAssetStreamingRequestsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateDistanceFieldAssetStreamingRequestsCS::FParameters>();
@@ -1270,7 +1268,7 @@ void FDistanceFieldSceneData::GenerateStreamingRequests(
 			PassParameters->NumDistanceFieldAssets = NumAssets;
 			PassParameters->MaxNumStreamingRequests = MaxStreamingRequests;
 
-			auto ComputeShader = GlobalShaderMap->GetShader<FGenerateDistanceFieldAssetStreamingRequestsCS>();
+			auto ComputeShader = SceneUpdateInputs.GlobalShaderMap->GetShader<FGenerateDistanceFieldAssetStreamingRequestsCS>();
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1421,10 +1419,7 @@ void FDistanceFieldSceneData::UploadAllAssetData(FRDGBuilder& GraphBuilder, FRDG
 void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	FRDGBuilder& GraphBuilder,
 	FRDGExternalAccessQueue& ExternalAccessQueue,
-	const FViewInfo& View,
-	FScene* Scene,
-	bool bLumenEnabled,
-	FGlobalShaderMap* GlobalShaderMap,
+	const FSceneRenderUpdateInputs& SceneUpdateInputs,
 	TArray<FDistanceFieldAssetMipId>& DistanceFieldAssetMipAdds,
 	TArray<FSetElementId>& DistanceFieldAssetRemoves)
 {
@@ -1516,7 +1511,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	}
 
 	// Now that DistanceFieldAtlasBlockAllocator has been modified, potentially resize the atlas
-	FRDGTextureRef DistanceFieldBrickVolumeTextureRDG = ResizeBrickAtlasIfNeeded(GraphBuilder, GlobalShaderMap);
+	FRDGTextureRef DistanceFieldBrickVolumeTextureRDG = ResizeBrickAtlasIfNeeded(GraphBuilder, SceneUpdateInputs.GlobalShaderMap);
 
 	const uint32 NumAssets = AssetStateArray.GetMaxIndex();
 	const int32 AssetDataStrideFloat4s = DistanceField::NumMips * AssetDataMipStrideFloat4s;
@@ -1541,7 +1536,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	}
 	else
 	{
-		bIndirectionAtlasResized = ResizeIndirectionAtlasIfNeeded(GraphBuilder, GlobalShaderMap, IndirectionAtlasRDG);
+		bIndirectionAtlasResized = ResizeIndirectionAtlasIfNeeded(GraphBuilder, SceneUpdateInputs.GlobalShaderMap, IndirectionAtlasRDG);
 	}
 
 	{
@@ -1619,7 +1614,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 				}
 				else
 				{
-					TShaderMapRef<FScatterUploadDistanceFieldIndirectionAtlasCS> ComputeShader(GlobalShaderMap);
+					TShaderMapRef<FScatterUploadDistanceFieldIndirectionAtlasCS> ComputeShader(SceneUpdateInputs.GlobalShaderMap);
 
 					auto* PassParameters = GraphBuilder.AllocParameters<FScatterUploadDistanceFieldIndirectionAtlasCS::FParameters>();
 					PassParameters->RWIndirectionAtlas = GraphBuilder.CreateUAV(IndirectionAtlasRDG);
@@ -1657,7 +1652,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 				PassParameters->NumBrickUploads = NumBrickUploadsThisPass;
 				PassParameters->BrickSize = DistanceField::BrickSize;
 
-				auto ComputeShader = GlobalShaderMap->GetShader<FScatterUploadDistanceFieldAtlasCS>();
+				auto ComputeShader = SceneUpdateInputs.GlobalShaderMap->GetShader<FScatterUploadDistanceFieldAtlasCS>();
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -1678,7 +1673,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 		UploadAssetData(GraphBuilder, AssetDataUploads, AssetDataBufferRDG);
 	}
 
-	GenerateStreamingRequests(GraphBuilder, View, Scene, bLumenEnabled, GlobalShaderMap);
+	GenerateStreamingRequests(GraphBuilder, SceneUpdateInputs);
 
 	if (GDistanceFieldAtlasLogStats)
 	{

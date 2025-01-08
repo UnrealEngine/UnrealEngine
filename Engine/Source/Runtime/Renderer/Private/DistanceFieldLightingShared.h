@@ -16,9 +16,14 @@ class FPrimitiveSceneInfo;
 class FRDGBuffer;
 class FRDGBuilder;
 class FRDGPooledBuffer;
+class FScene;
 class FSceneRenderer;
+class FSceneViewFamily;
 class FShaderParameterMap;
 class FViewInfo;
+
+struct FEngineShowFlags;
+
 using FRDGBufferRef = FRDGBuffer*;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDistanceField, Log, All);
@@ -150,4 +155,9 @@ extern void CullDistanceFieldObjectsForLight(
 	FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,
 	FLightTileIntersectionParameters& LightTileIntersectionParameters);
 
+extern bool ShouldPrepareForDistanceFieldAO(const FScene* Scene, const FSceneViewFamily& ViewFamily, bool bAnyViewHasGIMethodSupportingDFAO);
+extern bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags);
+
 extern bool SupportsDistanceFieldAO(ERHIFeatureLevel::Type FeatureLevel, EShaderPlatform ShaderPlatform);
+
+extern bool ShouldRenderDistanceFieldLighting(const FDistanceFieldSceneData& SceneData, TConstArrayView<FViewInfo> Views);

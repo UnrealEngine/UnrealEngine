@@ -747,12 +747,10 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 	}
 }
 
-void FSceneRenderer::UpdateGlobalHeightFieldObjectBuffers(FRDGBuilder& GraphBuilder, const TArray<uint32>& IndicesToUpdateInHeightFieldObjectBuffers)
+void UpdateGlobalHeightFieldObjectBuffers(FRDGBuilder& GraphBuilder, const TArray<uint32>& IndicesToUpdateInHeightFieldObjectBuffers, FDistanceFieldSceneData& DistanceFieldSceneData)
 {
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
-
-	FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
 
 	check(DistanceFieldSceneData.PendingHeightFieldAddOps.IsEmpty());
 	check(DistanceFieldSceneData.PendingHeightFieldRemoveOps.IsEmpty());
@@ -893,82 +891,7 @@ void FSceneRenderer::UpdateGlobalHeightFieldObjectBuffers(FRDGBuilder& GraphBuil
 	}
 }
 
-void FSceneRenderer::PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue)
-{
-	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, PrepareDistanceFieldScene);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::PrepareDistanceFieldScene);
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_PrepareDistanceFieldScene);
-	LLM_SCOPE_BYTAG(DistanceFields);
-	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-	RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, DistanceFields);
-
-	const bool bShouldPrepareHeightFieldScene = ShouldPrepareHeightFieldScene();
-	const bool bShouldPrepareDistanceFieldScene = ShouldPrepareDistanceFieldScene();
-
-	if (!bShouldPrepareDistanceFieldScene && !bShouldPrepareHeightFieldScene)
-	{
-		return;
-	}
-
-	FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
-
-	TArray<uint32> IndicesToUpdateInHeightFieldObjectBuffers;
-
-	ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(IndicesToUpdateInHeightFieldObjectBuffers);
-
-	if (bShouldPrepareHeightFieldScene)
-	{
-		extern int32 GHFShadowQuality;
-		if (GHFShadowQuality > 2)
-		{
-			GHFVisibilityTextureAtlas.UpdateAllocations(GraphBuilder, FeatureLevel);
-		}
-		GHeightFieldTextureAtlas.UpdateAllocations(GraphBuilder, FeatureLevel);
-
-		UpdateGlobalHeightFieldObjectBuffers(GraphBuilder, IndicesToUpdateInHeightFieldObjectBuffers);
-	}
-	else if (DistanceFieldSceneData.HeightFieldObjectBuffers)
-	{
-		// if we don't need HeightFieldScene release the buffers
-		delete DistanceFieldSceneData.HeightFieldObjectBuffers;
-		DistanceFieldSceneData.HeightFieldObjectBuffers = nullptr;
-		DistanceFieldSceneData.HeightFieldAtlasGeneration = 0;
-		DistanceFieldSceneData.HFVisibilityAtlasGenerattion = 0;
-	}
-
-	if (bShouldPrepareDistanceFieldScene)
-	{
-		TArray<FDistanceFieldAssetMipId> DistanceFieldAssetAdds;
-		TArray<FSetElementId> DistanceFieldAssetRemoves;
-		DistanceFieldSceneData.UpdateDistanceFieldObjectBuffers(GraphBuilder, ExternalAccessQueue, Scene, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
-
-		DistanceFieldSceneData.UpdateDistanceFieldAtlas(GraphBuilder, ExternalAccessQueue, Views[0], Scene, IsLumenEnabled(Views[0]), Views[0].ShaderMap, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
-
-		if (ShouldPrepareGlobalDistanceField())
-		{
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-			{
-				FViewInfo& View = Views[ViewIndex];
-
-				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-
-				float OcclusionMaxDistance = Scene->DefaultMaxDistanceFieldOcclusionDistance;
-
-				// Use the skylight's max distance if there is one
-				if (Scene->SkyLight && Scene->SkyLight->bCastShadows && !Scene->SkyLight->bWantsStaticShadowing)
-				{
-					OcclusionMaxDistance = Scene->SkyLight->OcclusionMaxDistance;
-				}
-
-				const bool bUseLumenGlobalDistanceFieldSettings = IsLumenEnabled(View) && Lumen::IsUsingGlobalSDF(*View.Family);
-
-				UpdateGlobalDistanceFieldVolume(GraphBuilder, ExternalAccessQueue, View, Scene, OcclusionMaxDistance, bUseLumenGlobalDistanceFieldSettings, View.GlobalDistanceFieldInfo);
-			}
-		}
-	}
-}
-
-void FSceneRenderer::ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(TArray<uint32>& IndicesToUpdateInHeightFieldObjectBuffers)
+void ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(FScene* Scene, TArray<uint32>& IndicesToUpdateInHeightFieldObjectBuffers)
 {
 	FDistanceFieldSceneData& SceneData = Scene->DistanceFieldSceneData;
 
@@ -1047,4 +970,83 @@ void FSceneRenderer::ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(TArray<ui
 	}
 
 	SceneData.PendingHeightFieldAddOps.Reset();
+}
+
+void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FSceneRenderUpdateInputs& SceneUpdateInputs)
+{
+	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, PrepareDistanceFieldScene);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderer::PrepareDistanceFieldScene);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PrepareDistanceFieldScene);
+	LLM_SCOPE_BYTAG(DistanceFields);
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+	RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, DistanceFields);
+
+	extern bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs & SceneUpdateInputs);
+	extern bool ShouldPrepareGlobalDistanceField(const FSceneRenderer*);
+	extern bool ShouldPrepareHeightFieldScene(const FSceneRenderUpdateInputs& SceneUpdateInputs);
+
+	const bool bShouldPrepareHeightFieldScene = ShouldPrepareHeightFieldScene(SceneUpdateInputs);
+	const bool bShouldPrepareDistanceFieldScene = ShouldPrepareDistanceFieldScene(SceneUpdateInputs);
+
+	if (!bShouldPrepareDistanceFieldScene && !bShouldPrepareHeightFieldScene)
+	{
+		return;
+	}
+
+	FScene* Scene = SceneUpdateInputs.Scene;
+	FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
+
+	TArray<uint32> IndicesToUpdateInHeightFieldObjectBuffers;
+
+	ProcessPendingHeightFieldPrimitiveAddAndRemoveOps(Scene, IndicesToUpdateInHeightFieldObjectBuffers);
+
+	if (bShouldPrepareHeightFieldScene)
+	{
+		extern int32 GHFShadowQuality;
+		if (GHFShadowQuality > 2)
+		{
+			GHFVisibilityTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.FeatureLevel);
+		}
+		GHeightFieldTextureAtlas.UpdateAllocations(GraphBuilder, SceneUpdateInputs.FeatureLevel);
+
+		UpdateGlobalHeightFieldObjectBuffers(GraphBuilder, IndicesToUpdateInHeightFieldObjectBuffers, DistanceFieldSceneData);
+	}
+	else if (DistanceFieldSceneData.HeightFieldObjectBuffers)
+	{
+		// if we don't need HeightFieldScene release the buffers
+		delete DistanceFieldSceneData.HeightFieldObjectBuffers;
+		DistanceFieldSceneData.HeightFieldObjectBuffers = nullptr;
+		DistanceFieldSceneData.HeightFieldAtlasGeneration = 0;
+		DistanceFieldSceneData.HFVisibilityAtlasGenerattion = 0;
+	}
+
+	if (bShouldPrepareDistanceFieldScene)
+	{
+		TArray<FDistanceFieldAssetMipId> DistanceFieldAssetAdds;
+		TArray<FSetElementId> DistanceFieldAssetRemoves;
+		DistanceFieldSceneData.UpdateDistanceFieldObjectBuffers(GraphBuilder, ExternalAccessQueue, Scene, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
+
+		DistanceFieldSceneData.UpdateDistanceFieldAtlas(GraphBuilder, ExternalAccessQueue, SceneUpdateInputs, DistanceFieldAssetAdds, DistanceFieldAssetRemoves);
+
+		SceneUpdateInputs.ForEachView([&] (const FSceneRenderer* Renderer, FViewInfo& View)
+		{
+			if (ShouldPrepareGlobalDistanceField(Renderer))
+			{
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+
+				float OcclusionMaxDistance = Scene->DefaultMaxDistanceFieldOcclusionDistance;
+
+				// Use the skylight's max distance if there is one
+				if (Scene->SkyLight && Scene->SkyLight->bCastShadows && !Scene->SkyLight->bWantsStaticShadowing)
+				{
+					OcclusionMaxDistance = Scene->SkyLight->OcclusionMaxDistance;
+				}
+
+				const bool bUseLumenGlobalDistanceFieldSettings = Renderer->IsLumenEnabled(View) && Lumen::IsUsingGlobalSDF(*View.Family);
+
+				UpdateGlobalDistanceFieldVolume(GraphBuilder, ExternalAccessQueue, View, Scene, OcclusionMaxDistance, bUseLumenGlobalDistanceFieldSettings, View.GlobalDistanceFieldInfo);
+			}
+			return true;
+		});
+	}
 }
