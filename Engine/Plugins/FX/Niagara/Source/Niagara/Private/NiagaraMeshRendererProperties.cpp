@@ -421,8 +421,6 @@ FNiagaraBoundsCalculator* UNiagaraMeshRendererProperties::CreateBoundsCalculator
 		bLocalSpace = EmitterData->bLocalSpace;
 	}
 
-	//-TODO: Bounds are incorrect when binding to a mesh inside the mesh properties or a mesh array
-
 	for (const auto& MeshProperties : Meshes)
 	{
 		if (MeshProperties.Mesh)
@@ -456,6 +454,12 @@ FNiagaraBoundsCalculator* UNiagaraMeshRendererProperties::CreateBoundsCalculator
 
 			LocalBounds += MeshBounds;
 		}
+	}
+
+	//-TODO: This is incorrect when using a binding as we don't know the meshes until later
+	if (!LocalBounds.IsValid && MeshesBinding.ResolvedParameter.IsValid())
+	{
+		LocalBounds = FBox(FVector::OneVector, FVector::OneVector);
 	}
 
 	if (LocalBounds.IsValid)
