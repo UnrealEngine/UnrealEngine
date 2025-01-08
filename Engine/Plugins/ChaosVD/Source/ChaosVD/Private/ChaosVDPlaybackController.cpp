@@ -1143,11 +1143,85 @@ void FChaosVDPlaybackController::SetScrubbingTimeline(bool bNewIsScrubbingTimeli
 	bIsScrubbingTimeline = bNewIsScrubbingTimeline;
 }
 
+TSharedPtr<const FChaosVDTrackInfo> FChaosVDPlaybackController::GetTrackToReSyncFromOnModeChange(EChaosVDSyncTimelinesMode SyncMode)
+{
+	switch (SyncMode)
+	{
+		case EChaosVDSyncTimelinesMode::RecordedTimestamp:
+			{
+				return ActiveTrack->IsValidTrack() ? ActiveTrack : GetTrackInfo(EChaosVDTrackType::Game, GameTrackID);
+			}
+		case EChaosVDSyncTimelinesMode::NetworkTick:
+			{
+				// Network ticks can only sync from other solver tracks
+
+				if (ActiveTrack->IsValidTrack() && ActiveTrack->TrackType != EChaosVDTrackType::Game)
+				{
+					return ActiveTrack;
+				}
+
+				TSharedPtr<const FChaosVDTrackInfo> GameThreadTrack = GetTrackInfo(EChaosVDTrackType::Game, GameTrackID);
+				if (GameThreadTrack && GameThreadTrack->IsValidTrack())
+				{
+					TArray<TSharedPtr<const FChaosVDTrackInfo>> AvailableSolverTracks;
+					GetAvailableTrackInfosAtTrackFrame(EChaosVDTrackType::Solver, GameThreadTrack.ToSharedRef(), AvailableSolverTracks);
+
+					return AvailableSolverTracks.IsEmpty() ? nullptr : AvailableSolverTracks[0];
+				}
+
+				return nullptr;
+			}
+		default:
+			return nullptr;
+	}
+}
+
+void FChaosVDPlaybackController::SetTimelineSyncMode(EChaosVDSyncTimelinesMode SyncMode)
+{
+	if (CurrentSyncMode != SyncMode)
+	{
+		CurrentSyncMode = SyncMode;
+
+		const TSharedPtr<const FChaosVDTrackInfo> TrackToReSyncFrom = GetTrackToReSyncFromOnModeChange(SyncMode);
+
+		if (TrackToReSyncFrom && TrackToReSyncFrom->IsValidTrack())
+		{
+			const TSharedRef<const FChaosVDTrackInfo> TrackToReSyncFromRef = TrackToReSyncFrom.ToSharedRef();
+
+			TrySetActiveTrack(TrackToReSyncFromRef);
+			SyncTracks(TrackToReSyncFromRef, CurrentSyncMode);
+		}
+		else
+		{
+			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to re-sync tracks after sync mode was changed."), ANSI_TO_TCHAR(__FUNCTION__));
+		}
+	}
+}
+
 void FChaosVDPlaybackController::TrySetActiveTrack(int32 SlotIndex)
 {
 	VisitAvailableTracks([this, SlotIndex](const TSharedPtr<FChaosVDTrackInfo>& TrackInfo)
 	{
 		if (TrackInfo && TrackInfo->TrackSlot == SlotIndex)
+		{
+			if (ActiveTrack->IsValidTrack())
+			{
+				ActiveTrack->bIsPlaying = false;
+			}
+
+			ActiveTrack = TrackInfo.ToSharedRef();
+			return false;
+		}
+
+		return true;
+	});
+}
+
+void FChaosVDPlaybackController::TrySetActiveTrack(const TSharedRef<const FChaosVDTrackInfo>& NewActiveTrack)
+{
+	VisitAvailableTracks([this, NewActiveTrack](const TSharedPtr<FChaosVDTrackInfo>& TrackInfo)
+	{
+		if (TrackInfo && FChaosVDTrackInfo::AreSameTrack(TrackInfo.ToSharedRef(), NewActiveTrack))
 		{
 			ActiveTrack->bIsPlaying = false;
 			ActiveTrack = TrackInfo.ToSharedRef();

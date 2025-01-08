@@ -44,6 +44,7 @@ void SChaosVDGameFramesPlaybackControls::OnFrameSelectionUpdated(int32 NewFrameI
 	if (const TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin())
 	{
 		constexpr int32 SolverStage = 0;
+		PlaybackControllerPtr->TrySetActiveTrack(GameTrackInfoRef);
 		PlaybackControllerPtr->GoToTrackFrameAndSync(GetInstigatorID(), EChaosVDTrackType::Game, FChaosVDPlaybackController::GameTrackID, NewFrameIndex, SolverStage);
 	}
 }

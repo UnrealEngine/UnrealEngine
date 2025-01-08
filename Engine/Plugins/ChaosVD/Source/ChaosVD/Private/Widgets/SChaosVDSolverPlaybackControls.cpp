@@ -336,6 +336,7 @@ void SChaosVDSolverPlaybackControls::OnFrameSelectionUpdated(int32 NewFrameIndex
 	{
 		// By default we always playback frames at the last recorded stage as that represents the end of frame state
 		constexpr int32 LastStepNumber = INDEX_NONE;
+		PlaybackControllerPtr->TrySetActiveTrack(SolverTrackInfoRef);
 		PlaybackControllerPtr->GoToTrackFrameAndSync(GetInstigatorID(), EChaosVDTrackType::Solver, SolverTrackInfoRef->TrackID, NewFrameIndex, LastStepNumber);
 	}
 }

@@ -389,17 +389,26 @@ public:
 		return CurrentSyncMode;
 	}
 
+	/**
+	 * Finds and returns a track instance that can be used as sync point for the new timeline mode change
+	 * @param SyncMode New timeline Sync Mode
+	 * */
+	TSharedPtr<const FChaosVDTrackInfo> GetTrackToReSyncFromOnModeChange(EChaosVDSyncTimelinesMode SyncMode);
+
 	/** Sets a new sync mode to be used between tracks */
-	void SetTimelineSyncMode(EChaosVDSyncTimelinesMode SyncMode)
-	{
-		CurrentSyncMode = SyncMode;
-	}
+	void SetTimelineSyncMode(EChaosVDSyncTimelinesMode SyncMode);
 
 	/** Attempts to set the track on the specified slot as active.
 	 * An active track is the track to all key shortcuts will be applied
 	 * @param SlotIndex Slot of the track we want to make active
 	 */
 	void TrySetActiveTrack(int32 SlotIndex);
+
+	/** Attempts to set the provided track as active.
+	 * An active track is the track to all key shortcuts will be applied
+	 * @param NewActiveTrack Slot of the track we want to make active
+	 */
+	void TrySetActiveTrack(const TSharedRef<const FChaosVDTrackInfo>& NewActiveTrack);
 
 protected:
 	/** Updates (or adds) solvers data from the loaded recording to the solver tracks */
