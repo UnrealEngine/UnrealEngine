@@ -3140,9 +3140,9 @@ void FLevelEditorActionCallbacks::SaveActor_Clicked()
 	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
 	{
 		AActor* Actor = Cast<AActor>(*It);
-		if (Actor->IsPackageExternal())
+		if (UPackage* ActorPackage = Actor->GetSceneOutlinerTopParentPackage())
 		{
-			PackagesToSave.Add(Actor->GetPackage());
+			PackagesToSave.Add(ActorPackage);
 		}
 	}
 
@@ -3163,7 +3163,7 @@ bool FLevelEditorActionCallbacks::SaveActor_CanExecute()
 	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
 	{
 		AActor* Actor = Cast<AActor>(*It);
-		if (Actor->IsPackageExternal())
+		if (UPackage* ActorPackage = Actor->GetSceneOutlinerTopParentPackage())
 		{
 			return true;
 		}
@@ -3177,28 +3177,18 @@ static TArray<FString> GetSelectedActorsPackageFullpath()
 
 	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
 	{
-		const AActor* Actor = Cast<AActor>(*It);
-
-		if (Actor == nullptr)
+		if (const AActor* Actor = Cast<AActor>(*It))
 		{
-			continue;
+			if (const UPackage* Package = Actor->GetSceneOutlinerTopParentPackage())
+			{
+				const FString LocalFullPath(Package->GetLoadedPath().GetLocalFullPath());
+
+				if (!LocalFullPath.IsEmpty())
+				{
+					PackageFullpaths.Add(FPaths::ConvertRelativePathToFull(LocalFullPath));
+				}
+			}
 		}
-
-		const UPackage* Package = Actor->GetPackage();
-
-		if (Package == nullptr)
-		{
-			continue;
-		}
-
-		const FString LocalFullPath(Package->GetLoadedPath().GetLocalFullPath());
-
-		if (LocalFullPath.IsEmpty())
-		{
-			continue;
-		}
-
-		PackageFullpaths.Add(FPaths::ConvertRelativePathToFull(LocalFullPath));
 	}
 
 	return PackageFullpaths;
