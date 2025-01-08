@@ -91,9 +91,17 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = Options)
 	TMap<FName, TObjectPtr<UMaterialInterface>> Materials;
 
-	/** If true, will use the skeleton proportions (if availabale) stored in the dynamic mesh. */
+	/** If true, will use the skeleton proportions (if available) stored in the dynamic mesh. */
 	UPROPERTY(BlueprintReadWrite, Category = Options)
 	bool bUseMeshBoneProportions = false;
+
+	/** Whether to apply the provided Nanite Settings to the new Skeletal Mesh asset. If false, the default settings (nanite disabled) will be used. */
+	UPROPERTY(BlueprintReadWrite, Category = Options)
+	bool bApplyNaniteSettings = false;
+
+	/** Nanite settings to apply to the new Skeletal Mesh Asset, if bApplyNaniteSettings is true */
+	UPROPERTY(BlueprintReadWrite, Category = Options)
+	FMeshNaniteSettings NaniteSettings;
 	
 	/** Use the original vertex order found in the source data. This is useful if the inbound mesh was originally non-manifold, and needs to keep
 	 *  the non-manifold structure when re-created. */

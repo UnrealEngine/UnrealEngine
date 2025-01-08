@@ -102,6 +102,11 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 		Materials.Add(FSkeletalMaterial());
 		MaterialView = Materials;
 	}
+
+	if (Options.bApplyNaniteSettings)
+	{
+		NewSkeletalMesh->NaniteSettings = Options.NaniteSettings;
+	}
 	
 	if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		NewSkeletalMesh, MeshDescriptions, MaterialView, 

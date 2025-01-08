@@ -4,6 +4,7 @@
 
 #include "DynamicMesh/DynamicMesh3.h"
 
+#include "Engine/EngineTypes.h" // for NaniteSettings
 
 class UMaterialInterface;
 class USkeletalMesh;
@@ -64,6 +65,11 @@ namespace UE::AssetUtils
 		bool bEnableRecomputeNormals = false;
 		// Controls whether or not the RecomputeTangents option will be enabled on the Asset
 		bool bEnableRecomputeTangents = true;
+
+		// Whether to use the specified NaniteSettings when generating the Asset. If false, the default settings (nanite disabled) will be used.
+		bool bApplyNaniteSettings = false;
+		// Nanite settings to set on skeletal mesh asset, if bApplyNaniteSettings is true
+		FMeshNaniteSettings NaniteSettings = FMeshNaniteSettings();
 
 		// Whether to attempt to re-create the original non-manifold mesh from the (optional) non-manifold index map on the dynamic mesh.
 		bool bConvertBackToNonManifold = false;

@@ -994,6 +994,11 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 	SkeletalLODInfo->ReductionSettings.MaxNumOfVerts = MAX_int32; 
 	SkeletalLODInfo->ReductionSettings.BaseLOD = TargetLOD.LODIndex;
 
+	if (Options.bApplyNaniteSettings)
+	{
+		ToSkeletalMeshAsset->NaniteSettings = Options.NewNaniteSettings;
+	}
+
 	// update materials on the Asset
 	if (Options.bReplaceMaterials)
 	{

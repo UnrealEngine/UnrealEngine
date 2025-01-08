@@ -379,6 +379,8 @@ USkeletalMesh* UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewSkeletal
 	
 	AssetOptions.bEnableRecomputeNormals = Options.bEnableRecomputeNormals;
 	AssetOptions.bEnableRecomputeTangents = Options.bEnableRecomputeTangents;
+	AssetOptions.bApplyNaniteSettings = Options.bApplyNaniteSettings;
+	AssetOptions.NaniteSettings = Options.NaniteSettings;
 
 	/**
 	 * We are making a copy of each LOD mesh since UDynamicMesh can potentially be editable asynchronously in the future, 
