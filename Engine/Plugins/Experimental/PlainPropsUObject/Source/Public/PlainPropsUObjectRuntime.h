@@ -6,6 +6,7 @@
 #include "PlainPropsDeclare.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsTypes.h"
+#include "PlainPropsUeCoreBindings.h"
 #include "Containers/Map.h"
 #include "UObject/DynamicallyTypedValue.h"
 #include "UObject/NameTypes.h"
@@ -266,4 +267,11 @@ template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMult
 template<> struct TCustomBind<::UE::FDynamicallyTypedValue> { using Type = UE::FDynamicallyTypedValueBinding; };
 template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FReferencePropertyBinding; };
 template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
+
+// Temporary way to tie certain types to /Script/Core scope
+template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.Core; }
+template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.Core; }
+template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.Core; }
+template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FLinearColor>>()	{ return UE::GUE.Scopes.Core; }
+
 }

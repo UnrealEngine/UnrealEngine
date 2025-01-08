@@ -12,6 +12,7 @@
 #include "Hash/xxhash.h"
 #include "Logging/StructuredLog.h"
 #include "Math/PreciseFP.h"
+#include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DefinePrivateMemberPtr.h"
@@ -987,7 +988,8 @@ static bool DenyMaxValue(FName Enum)
 {
 	static const FName AllowsMax[] = {
 		"ESlateBrushMirrorType", 
-		"EFortFeedbackAddressee" };
+		"EFortFeedbackAddressee",
+		"ECameraFocusMethod" };
 	return !Algo::Find(AllowsMax, Enum);
 }
 
@@ -2960,6 +2962,13 @@ private:
 
 	inline FMemberBinding BindAsRange(FProperty* Property, FRangeBinding RangeBinding, FMemberBinding Inner)
 	{
+		if (Inner.InnermostType.IsLeaf() && Inner.InnermostType.AsLeaf().Bind.Type == ELeafBindType::BitfieldBool)
+		{
+			UE_LOGFMT(LogPlainPropsUObject, Warning, "Property '{Property}' is a '{Container}' of bitfield bools, which make no sense. Binding as range of bools.", 
+				Property->GetFName(), GUE.Names.Print(RangeBinding.GetBindName()));
+			Inner.InnermostType = FMemberBindType(ReflectArithmetic<bool>);
+		}
+
 		FMemberBinding Out(Property->GetOffset_ForInternal());
 		Out.InnermostType = Inner.InnermostType;
 		Out.InnermostSchema = Inner.InnermostSchema;
@@ -3493,9 +3502,11 @@ public:
 		// Build partial schemas
 		const FStructBindIds BindIds(GUE.DeltaCustoms, GUE.Schemas);
 		FSchemasBuilder SchemaBuilders(GUE.Types, BindIds, Scratch, ESchemaFormat::InMemoryNames);
+		uint32 DebugIdx = 0;
 		for (const IdBuiltStructPair& Object : SavedObjects)
 		{
 			SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
+			++DebugIdx;
 		}
 		FBuiltSchemas Schemas = SchemaBuilders.Build();
 
@@ -3647,7 +3658,7 @@ static UObject* MakeEmptyInstance(UObject* Obj, FName Name)
 
 static bool IncludeClass(UClass* Class)
 {
-	static const FName Exclusions[] = { "GameFeaturePluginStateMachine" };
+	static const FName Exclusions[] = { "GameFeaturePluginStateMachine", "WorldSettings" };
 	static const FName SuperExclusions[] = { "LevelScriptActor" };
 
 	if (!ShouldBind(Class) || !!Algo::Find(Exclusions, Class->GetFName()))
@@ -3763,6 +3774,7 @@ static int32 TestBindings()
 	TScopedStructBinding<FReferencePropertyValue, FDefaultRuntime> ReferencePropertyValue(GUE.Structs.ReferencePropertyValue);
 
 	GUE.Defaults.BindZeroes(GUE.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
+
 	InitBatchedProperties();
 	BindInitialTypes();
 	return Roundtrip();
@@ -3783,17 +3795,24 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 {
 	if (int32 LoadIdx = Params.Find("-load="); LoadIdx != INDEX_NONE)
 	{
-		// Some interesting assets:
-		// - /BRRoot/BRRoot.BRRoot
-		// - /Game/Maps/FrontEnd.Front
+		// E.g. -run=TestPlainProps -load=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd.Front
 
-		// todo: split and load Assets
-		const TCHAR* Assets = &Params[LoadIdx + 6];
+		const TCHAR* It = &Params[LoadIdx + 6];
+		FStringView Assets(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading {Assets}...", Assets);
-		FSoftObjectPath("/Game/Maps/FrontEnd.FrontEnd").LoadAsync({});
+
+		int32 CommaIndex;
+		while (Assets.FindChar(',', CommaIndex))
+		{
+			FSoftObjectPath(Assets.Left(CommaIndex)).LoadAsync({});
+			Assets.RightChopInline(CommaIndex + 1);
+		}
+
+		FSoftObjectPath(Assets).LoadAsync({});
 	}
-	else // load all .umaps in asset registry
+	else if (Params.Find("-loadmaps") != INDEX_NONE)
 	{
+		// load all .umaps in asset registry
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading asset registry...");
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 		AssetRegistryModule.Get().SearchAllAssets(true);
@@ -3817,11 +3836,11 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 
 // Stopgap debugger callable functions til natvis is added 
 extern FString _print(const PlainProps::FNameId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FMemberId& Id)			{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FOptionalMemberId& Id)	{ return PlainProps::UE::GUE.Names.Print(Id); }
+extern FString _print(const PlainProps::FMemberId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
+extern FString _print(const PlainProps::FOptionalMemberId& Id)		{ return PlainProps::UE::GUE.Names.Print(Id); }
 extern FString _print(const PlainProps::FScopeId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
 extern FString _print(const PlainProps::FTypenameId& Id)			{ return PlainProps::UE::GUE.Names.Print(Id); }
 extern FString _print(const PlainProps::FConcreteTypenameId& Id)	{ return PlainProps::UE::GUE.Names.Print(Id); }
 extern FString _print(const PlainProps::FTypeId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FEnumSchemaId& Id)		{ return PlainProps::UE::GUE.Names.Print(Id); }
+extern FString _print(const PlainProps::FEnumSchemaId& Id)			{ return PlainProps::UE::GUE.Names.Print(Id); }
 extern FString _print(const PlainProps::FStructSchemaId& Id)		{ return PlainProps::UE::GUE.Names.Print(Id); }

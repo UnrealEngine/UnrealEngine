@@ -855,7 +855,7 @@ template<class T, class Runtime, typename CustomBinding = CustomBind<T>>
 struct TScopedStructBinding : FDualStructSchemaId, CustomBinding
 {
 	using Ids = typename Runtime::Ids;
-	using Typename = TCustomTypename<CustomBinding>;
+	using Typename = TCustomTypename<CustomBinding>::Type;
 
 	explicit TScopedStructBinding(FTypeId DeclName = IndexStructName<Ids, ETypename::Decl, Typename>(), InnerStructArray Lowered = {})
 	: TScopedStructBinding(DeclName, IndexStructDualId<Ids, Typename>(DeclName), Lowered)

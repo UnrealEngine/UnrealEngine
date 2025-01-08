@@ -100,11 +100,15 @@ template<class CustomBinding>
 concept WithCustomTypename = requires { typename CustomBinding::FCustomTypename; };
 
 template<class CustomBinding>
-struct TCustomTypename : TTypename<typename CustomBinding::Type>
-{};
+struct TCustomTypename
+{
+	using Type = TTypename<typename CustomBinding::Type>;
+};
 
 template<WithCustomTypename CustomBinding>
-struct TCustomTypename<CustomBinding> : CustomBinding::FCustomTypename
-{};
+struct TCustomTypename<CustomBinding>
+{
+	using Type = CustomBinding::FCustomTypename;
+};
 
 } // namespace PlainProps

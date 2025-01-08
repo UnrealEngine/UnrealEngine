@@ -60,7 +60,7 @@ struct FStructSchemaBuilder
 	TBitArray<>									NotedMembers;
 
 	void										NoteMembersRecursively(const FBuiltStruct& Struct);
-	void										NoteRangeRecursively(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchemaBuilder, const FBuiltRange* Range);
+	void										NoteRangeRecursively(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchemaBuilder, const FBuiltRange* Range, FMemberId Member);
 	FBuiltStructSchema							Build() const;
 };
 
@@ -72,7 +72,7 @@ struct FEnumSchemaBuilder
 	TOptional<ELeafWidth>						NotedWidth;
 	TSet<uint64>								NotedConstants;
 
-	void										NoteValue(ELeafWidth Width, uint64 Value);
+	void										NoteValue(ELeafWidth Width, uint64 Value, FStructSchemaId Struct, FMemberId Member);
 	void										NoteEmpty(ELeafWidth Width);
 	FBuiltEnumSchema							Build() const;
 };
@@ -278,7 +278,7 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 			switch (Schema.Type.GetKind())
 			{
 			case EMemberKind::Leaf:
-				AllSchemas.NoteEnum(static_cast<FEnumSchemaId>(InnerSchema)).NoteValue(Schema.Type.AsLeaf().Width, Member.Value.Leaf);
+				AllSchemas.NoteEnum(static_cast<FEnumSchemaId>(InnerSchema)).NoteValue(Schema.Type.AsLeaf().Width, Member.Value.Leaf, Id, Member.Name.Get());
 				break;
 
 			case EMemberKind::Struct:
@@ -287,7 +287,7 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 		
 			case EMemberKind::Range:
 				void* InnerSchemaBuilder = NoteStructOrEnum(AllSchemas, Schema.GetInnermostType().IsStruct(), InnerSchema);
-				NoteRangeRecursively(Schema.Type.AsRange().MaxSize, Schema.GetInnerRangeTypes(), InnerSchemaBuilder, Member.Value.Range);			
+				NoteRangeRecursively(Schema.Type.AsRange().MaxSize, Schema.GetInnerRangeTypes(), InnerSchemaBuilder, Member.Value.Range, Member.Name.Get());			
 				break;
 			}
 		}
@@ -295,23 +295,23 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 }
 
 template<typename IntType>
-void NoteEnumValues(FEnumSchemaBuilder& Schema, const IntType* Values, uint64 Num)
+void NoteEnumValues(FEnumSchemaBuilder& Schema, const IntType* Values, uint64 Num, FStructSchemaId Struct, FMemberId Member)
 {
 	for (IntType Value : TConstArrayView64<IntType>(Values, Num))
 	{
-		Schema.NoteValue(LeafWidth<sizeof(IntType)>, Value);
+		Schema.NoteValue(LeafWidth<sizeof(IntType)>, Value, Struct, Member);
 	}
 }
 
-static void NoteEnumRange(FEnumSchemaBuilder& Out, FLeafType Leaf, const FBuiltRange& Range)
+static void NoteEnumRange(FEnumSchemaBuilder& Out, FLeafType Leaf, const FBuiltRange& Range, FStructSchemaId Struct, FMemberId Member)
 {
 	check(Leaf.Type == ELeafType::Enum);
 	switch (Leaf.Width)
 	{
-	case ELeafWidth::B8:	NoteEnumValues(Out, reinterpret_cast<const uint8* >(Range.Data), Range.Num); break;
-	case ELeafWidth::B16:	NoteEnumValues(Out, reinterpret_cast<const uint16*>(Range.Data), Range.Num); break;
-	case ELeafWidth::B32:	NoteEnumValues(Out, reinterpret_cast<const uint32*>(Range.Data), Range.Num); break;
-	case ELeafWidth::B64:	NoteEnumValues(Out, reinterpret_cast<const uint64*>(Range.Data), Range.Num); break;
+	case ELeafWidth::B8:	NoteEnumValues(Out, reinterpret_cast<const uint8* >(Range.Data), Range.Num, Struct, Member); break;
+	case ELeafWidth::B16:	NoteEnumValues(Out, reinterpret_cast<const uint16*>(Range.Data), Range.Num, Struct, Member); break;
+	case ELeafWidth::B32:	NoteEnumValues(Out, reinterpret_cast<const uint32*>(Range.Data), Range.Num, Struct, Member); break;
+	case ELeafWidth::B64:	NoteEnumValues(Out, reinterpret_cast<const uint64*>(Range.Data), Range.Num, Struct, Member); break;
 	}
 }
 
@@ -324,7 +324,7 @@ static void NoteEmptyRange(ERangeSizeType NumType, TConstArrayView<FMemberType> 
 	}
 }
 
-void FStructSchemaBuilder::NoteRangeRecursively(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchema, const FBuiltRange* Range)
+void FStructSchemaBuilder::NoteRangeRecursively(ERangeSizeType NumType, TConstArrayView<FMemberType> Types, void* InnermostSchema, const FBuiltRange* Range, FMemberId Member)
 {
 	if (Range == nullptr)
 	{
@@ -344,11 +344,11 @@ void FStructSchemaBuilder::NoteRangeRecursively(ERangeSizeType NumType, TConstAr
 	case EMemberKind::Range:
 		for (const FBuiltRange* InnerRange : Range->AsRanges())
 		{
-			NoteRangeRecursively(Type.AsRange().MaxSize, Types.RightChop(1), InnermostSchema, InnerRange);
+			NoteRangeRecursively(Type.AsRange().MaxSize, Types.RightChop(1), InnermostSchema, InnerRange, Member);
 		}
 		break;
 	case EMemberKind::Leaf:
-		NoteEnumRange(/* out */ *static_cast<FEnumSchemaBuilder*>(InnermostSchema), Type.AsLeaf(), *Range);
+		NoteEnumRange(/* out */ *static_cast<FEnumSchemaBuilder*>(InnermostSchema), Type.AsLeaf(), *Range, Id, Member);
 		break;
 	}
 }
@@ -410,7 +410,7 @@ FBuiltEnumSchema FEnumSchemaBuilder::Build() const
 	return Out;
 }
 
-void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value)
+void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value, FStructSchemaId Struct, FMemberId Member)
 {
 	check(NotedWidth == NullOpt || NotedWidth == Width);
 	NotedWidth = Width;
@@ -435,7 +435,7 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value)
 			for (int32 Idx = NumValidated, Num = NotedConstants.Num(); Idx < Num; ++Idx)
 			{
 				uint64 Flag = NotedConstants.Get(FSetElementId::FromInteger(Idx));
-				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant), TEXT("Enum flag %d is undeclared in %s"), Flag, *Debug.Print(Id));
+				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant), TEXT("Enum flag %d is undeclared in %s, illegal value detected in %s::%s"), Flag, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
 			}
 		}
 	}
@@ -445,7 +445,7 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value)
 		NotedConstants.FindOrAdd(Value, /* out */ &bValidated);
 		if (!bValidated)
 		{
-			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant), TEXT("Enum value %d is undeclared in %s"), Value, *Debug.Print(Id));
+			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant), TEXT("Enum value %d is undeclared in %s, illegal value detected in %s::%s"), Value, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
 		}
 	}
 }
