@@ -18,6 +18,7 @@
 #include "UObject/Object.h"
 
 class FReferenceCollector;
+class SComboButton;
 class SCompositeFontEditor;
 class SDockTab;
 class SEditableTextBox;
@@ -98,6 +99,23 @@ private:
 	bool GetIsPropertyVisible(const struct FPropertyAndParent& PropertyAndParent) const;
 
 private:
+
+	/** Preview text rows that can have their visibility toggled */
+	enum class EPreviewRow : int32
+	{
+		Reference,
+		ApproximateSdfLow,
+		ApproximateSdfMedium,
+		ApproximateSdfHigh,
+		SdfLow,
+		SdfMedium,
+		SdfHigh,
+		MsdfLow,
+		MsdfMedium,
+		MsdfHigh,
+		Count
+	};
+
 	/** The font asset being inspected */
 	TObjectPtr<UFontFace> FontFace;
 
@@ -119,8 +137,11 @@ private:
 	/** Preview text */
 	TSharedPtr<SEditableTextBox> FontFacePreviewText;
 
+	/** Preview visibility menu button */
+	TSharedPtr<SComboButton> PreviewVisibilityButton;
+
 	/** Preview widgets */
-	TSharedPtr<STextBlock> PreviewTextBlocks[2][7];
+	TSharedPtr<STextBlock> PreviewTextBlocks[2][(int32)EPreviewRow::Count];
 
 	/** Preview grid panel */
 	TSharedPtr<SGridPanel> PreviewTextGridPanel;
@@ -130,6 +151,9 @@ private:
 
 	/** Preview font size */
 	int32 PreviewFontSize = 24;
+
+	/** Preview row user visibility filter */
+	bool PreviewRowVisibility[(int32)EPreviewRow::Count];
 
 	/** The tab ids for the font editor */
 	static const FName PreviewTabId;
@@ -142,5 +166,7 @@ private:
 	void UpdatePreviewFonts();
 	void UpdatePreviewVisibility();
 	void ApplyPreviewFontSize();
+	void ChangePreviewRowVisibility(EPreviewRow Row);
+	bool GetPreviewRowVisibility(EPreviewRow Row) const;
 	float GetPreviewTextPadding() const;
 };
