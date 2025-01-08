@@ -20,10 +20,9 @@ TEST_CLASS_WITH_FLAGS(MyFixtureName, "AssetHelper.Example", EAutomationTestFlags
 {
 	TEST_METHOD(Object_FromBlueprint_IsLoaded)
 	{
-		FARFilter Filter;
-		CQTestAssetHelper::FAssetFilterBuilder()
+		FARFilter Filter = CQTestAssetHelper::FAssetFilterBuilder()
 			.WithPackagePath(TEXT("/Package/Path/To/Asset"))
-			.Build(Filter);
+			.Build();
 
 		UClass* Class = CQTestAssetHelper::GetBlueprintClass(Filter, TEXT("B_Asset"));
 		ASSERT_THAT(IsNotNull(Class));
