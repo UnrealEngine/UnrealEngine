@@ -12237,30 +12237,27 @@ TArray<FName> ALandscapeProxy::SynchronizeUnmarkedSharedProperties(ALandscapePro
 void ALandscape::BeginDestroy()
 {
 #if WITH_EDITOR
-	if (CanHaveLayersContent())
+	if (CombinedLayersWeightmapAllMaterialLayersResource != nullptr)
 	{
-		if (CombinedLayersWeightmapAllMaterialLayersResource != nullptr)
-		{
-			BeginReleaseResource(CombinedLayersWeightmapAllMaterialLayersResource);
-		}
-
-		if (CurrentLayersWeightmapAllMaterialLayersResource != nullptr)
-		{
-			BeginReleaseResource(CurrentLayersWeightmapAllMaterialLayersResource);
-		}
-
-		if (WeightmapScratchExtractLayerTextureResource != nullptr)
-		{
-			BeginReleaseResource(WeightmapScratchExtractLayerTextureResource);
-		}
-
-		if (WeightmapScratchPackLayerTextureResource != nullptr)
-		{
-			BeginReleaseResource(WeightmapScratchPackLayerTextureResource);
-		}
-
-		// Use ResourceFence from base class		
+		BeginReleaseResource(CombinedLayersWeightmapAllMaterialLayersResource);
 	}
+
+	if (CurrentLayersWeightmapAllMaterialLayersResource != nullptr)
+	{
+		BeginReleaseResource(CurrentLayersWeightmapAllMaterialLayersResource);
+	}
+
+	if (WeightmapScratchExtractLayerTextureResource != nullptr)
+	{
+		BeginReleaseResource(WeightmapScratchExtractLayerTextureResource);
+	}
+
+	if (WeightmapScratchPackLayerTextureResource != nullptr)
+	{
+		BeginReleaseResource(WeightmapScratchPackLayerTextureResource);
+	}
+
+	// Use ResourceFence from base class		
 #endif
 
 	Super::BeginDestroy();
