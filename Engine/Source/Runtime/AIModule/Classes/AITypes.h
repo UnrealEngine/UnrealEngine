@@ -120,49 +120,6 @@ namespace EAILogicResuming
 }
 
 UENUM()
-namespace EPawnActionAbortState
-{
-	enum Type : int
-	{
-		NeverStarted,
-		NotBeingAborted,
-		/** This means waiting for child to abort before aborting self. */
-		MarkPendingAbort,
-		LatentAbortInProgress,
-		AbortDone,
-
-		MAX UMETA(Hidden)
-	};
-}
-
-UENUM()
-namespace EPawnActionResult
-{
-	enum Type : int
-	{
-		NotStarted,
-		InProgress,
-		Success,
-		Failed,
-		Aborted
-	};
-}
-
-UENUM()
-namespace EPawnActionEventType
-{
-	enum Type : int
-	{
-		Invalid,
-		FailedToStart,
-		InstantAbort,
-		FinishedAborting,
-		FinishedExecution,
-		Push,
-	};
-}
-
-UENUM()
 namespace EAIRequestPriority
 {
 	enum Type : int

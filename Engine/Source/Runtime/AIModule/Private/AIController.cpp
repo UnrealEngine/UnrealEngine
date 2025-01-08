@@ -5,7 +5,6 @@
 #include "NavigationSystem.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/PhysicsVolume.h"
-#include "Actions/PawnActionsComponent.h"
 #include "Engine/Canvas.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "Tasks/AITask.h"
@@ -47,8 +46,6 @@ AAIController::AAIController(const FObjectInitializer& ObjectInitializer)
 	{
 		PathFollowingComponent->OnRequestFinished.AddUObject(this, &AAIController::OnMoveCompleted);
 	}
-
-	ActionsComp_DEPRECATED = CreateOptionalDefaultSubobject<UDEPRECATED_PawnActionsComponent>(TEXT("ActionsComp"));
 
 	bSkipExtraLOSChecks = true;
 	bWantsPlayerState = false;
@@ -1147,12 +1144,6 @@ bool AAIController::SuggestTossVelocity(FVector& OutTossVelocity, FVector Start,
 	VelocityParams.TraceOption = TraceOption;
 
 	return UGameplayStatics::SuggestProjectileVelocity(VelocityParams, OutTossVelocity);
-}
-bool AAIController::PerformAction(UDEPRECATED_PawnAction& Action, EAIRequestPriority::Type Priority, UObject* const InInstigator /*= NULL*/)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return ActionsComp_DEPRECATED != NULL && ActionsComp_DEPRECATED->PushAction(Action, Priority, InInstigator);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FString AAIController::GetDebugIcon() const

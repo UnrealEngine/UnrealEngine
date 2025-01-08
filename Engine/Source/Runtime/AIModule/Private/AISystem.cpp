@@ -175,7 +175,7 @@ void UAISystem::AILoggingVerbose()
 		APlayerController* PC = OuterWorld->GetGameInstance()->GetFirstLocalPlayerController();
 		if (PC)
 		{
-			PC->ConsoleCommand(TEXT("log lognavigation verbose | log logpathfollowing verbose | log LogCharacter verbose | log LogBehaviorTree verbose | log LogPawnAction verbose|"));
+			PC->ConsoleCommand(TEXT("log lognavigation verbose | log logpathfollowing verbose | log LogCharacter verbose | log LogBehaviorTree verbose"));
 		}
 	}
 }

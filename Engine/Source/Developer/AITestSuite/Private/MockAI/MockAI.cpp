@@ -3,7 +3,6 @@
 #include "MockAI.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Perception/AIPerceptionComponent.h"
-#include "Actions/PawnActionsComponent.h"
 #include "BrainComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MockAI)
