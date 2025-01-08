@@ -20,6 +20,16 @@ namespace UnrealBuildTool.Rules
 					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
+					"DeveloperSettings",
+					"Engine",
+					"InputCore",
+					"LevelSequence",
+					"LevelSequenceEditor",
+					"MovieScene",
+					"MovieSceneTools",
+					"Slate",
+					"SlateCore",
+					"SourceControl",
 					"UnrealEd",
 				}
 			);

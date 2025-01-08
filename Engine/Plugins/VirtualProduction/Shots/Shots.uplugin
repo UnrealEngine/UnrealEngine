@@ -25,5 +25,9 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "LevelSequenceEditor",
+			"Enabled": true
+		}
 	]
 }

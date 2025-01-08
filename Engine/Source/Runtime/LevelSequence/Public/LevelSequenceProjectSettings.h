@@ -11,7 +11,7 @@
 
 // Settings for level sequences
 UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Level Sequence"))
-class ULevelSequenceProjectSettings : public UDeveloperSettings
+class LEVELSEQUENCE_API ULevelSequenceProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
