@@ -26,10 +26,6 @@ namespace UE::RivermaxCore
 		/** Stride of a line */
 		uint32 Stride = 0;
 
-		UE_DEPRECATED(5.6, "This property is deprecated. Please use CPUBuffer instead")
-		/** Video frame data location in system memory */
-		void* VideoBuffer = nullptr;
-
 		/** Video frame data location in system memory */
 		void* CPUBuffer = nullptr;
 
