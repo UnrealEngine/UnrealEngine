@@ -325,5 +325,3 @@ void UPathedPhysicsDebugDrawComponent::HandleObjectPropertyChanged(UObject* Obje
 	}
 }
 #endif
-
-#undef LOCTEXT_NAMESPACE
