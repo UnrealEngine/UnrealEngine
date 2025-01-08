@@ -101,6 +101,40 @@ extern UNREALED_API UUnrealEdEngine* GUnrealEd;
 #define VERIFY_NO_STALE_CLASS_REFERENCES 0
 #define VERIFY_NO_BAD_SKELETON_REFERENCES 0
 
+namespace UE::Kismet::BlueprintCompilationManager::Private
+{
+	namespace ConsoleVariables
+	{
+		/** Flag to use the new FBlueprintCompileReinstancer::MoveDependentSkelToReinst and avoid problematic recursion during reinstancing */
+		static bool bEnableSkelReinstUpdate = true;
+		static FAutoConsoleVariableRef CVarEnableSkelReinstUpdate(
+			TEXT("BP.bEnableSkelReinstUpdate"), bEnableSkelReinstUpdate,
+			TEXT("If true the Reinstancing of SKEL classes will use the new FBlueprintCompileReinstancer::MoveDependentSkelToReinst(o(n)) instead of the old MoveSkelCDOAside (o(n^2))"),
+			ECVF_Default);
+
+		/** Flag to disable faster compiles for individual blueprints if they have no function signature changes */
+		static bool bForceAllDependenciesToRecompile = false;
+		static FAutoConsoleVariableRef CVarForceAllDependenciesToRecompile(
+			TEXT("BP.bForceAllDependenciesToRecompile"), bForceAllDependenciesToRecompile,
+			TEXT("If true all dependencies will be bytecode-compiled even when all referenced functions have no signature changes. Intended for compiler development/debugging purposes."),
+			ECVF_Default);
+
+		/** 
+		 * Flag to disable skipping of reinstancing logic when a class is not observabling changed
+		 * by compilation. This can only work when compiling in place (e.g. reusing UClasses) - so
+		 * can't be done for asset reload, live coding, or verse 
+		 */
+		static bool bAllowFastReinstancing = true;
+		static FAutoConsoleVariableRef CVarAllowFastReinstancing(
+			TEXT("BP.bAllowFastReinstancing"), bAllowFastReinstancing,
+			TEXT("True by default, this flag enables a fast path in the logic that updates class \
+				objects at runtime (Reinstancing). When this flag is set we check class layout and \
+				construction data for a match, if the layout and construction data match then we \
+				don't replace instances of the class."),
+			ECVF_Default);
+	}
+}
+
 struct FReinstancingJob;
 struct FSkeletonFixupData;
 struct FCompilerData;
@@ -283,7 +317,11 @@ void FBlueprintCompilationManagerImpl::CompileSynchronouslyImpl(const FBPCompile
 	const bool bBatchCompile				= (Request.CompileOptions & EBlueprintCompileOptions::BatchCompile						) != EBlueprintCompileOptions::None;
 	const bool bSkipReinstancing			= (Request.CompileOptions & EBlueprintCompileOptions::SkipReinstancing					) != EBlueprintCompileOptions::None;
 	const bool bSkipSaving					= (Request.CompileOptions & EBlueprintCompileOptions::SkipSave							) != EBlueprintCompileOptions::None;
-	const bool bFindAndReplaceCDOReferences	= (Request.CompileOptions & EBlueprintCompileOptions::IncludeCDOInReferenceReplacement	) != EBlueprintCompileOptions::None;
+	const bool bFindAndReplaceCDOReferences	= (Request.CompileOptions & EBlueprintCompileOptions::IncludeCDOInReferenceReplacement	) != EBlueprintCompileOptions::None ||
+		// when fast reinstancing we want to always include CDO References as instances have a habit of caching object
+		// references from the CDO. This works fine when they are reconstructed any time the CDO is regenerated
+		// but fast reinstancing attempts to avoid expensive object recreation/reference replacment:
+		(UE::Kismet::BlueprintCompilationManager::Private::ConsoleVariables::bAllowFastReinstancing); 
 
 	ensure(!bIsRegeneratingOnLoad); // unexpected code path, compile on load handled with different function call
 	ensure(!bSkipReinstancing); // This is an internal option, should not go through CompileSynchronouslyImpl
@@ -567,40 +605,6 @@ FReinstancingJob::FReinstancingJob(TPair<UClass*, UClass*> InOldToNew)
 	, Compiler()
 	, OldToNew(InOldToNew)
 {
-}
-
-namespace UE::Kismet::BlueprintCompilationManager::Private
-{
-	namespace ConsoleVariables
-	{
-		/** Flag to use the new FBlueprintCompileReinstancer::MoveDependentSkelToReinst and avoid problematic recursion during reinstancing */
-		static bool bEnableSkelReinstUpdate = true;
-		static FAutoConsoleVariableRef CVarEnableSkelReinstUpdate(
-			TEXT("BP.bEnableSkelReinstUpdate"), bEnableSkelReinstUpdate,
-			TEXT("If true the Reinstancing of SKEL classes will use the new FBlueprintCompileReinstancer::MoveDependentSkelToReinst(o(n)) instead of the old MoveSkelCDOAside (o(n^2))"),
-			ECVF_Default);
-
-		/** Flag to disable faster compiles for individual blueprints if they have no function signature changes */
-		static bool bForceAllDependenciesToRecompile = false;
-		static FAutoConsoleVariableRef CVarForceAllDependenciesToRecompile(
-			TEXT("BP.bForceAllDependenciesToRecompile"), bForceAllDependenciesToRecompile,
-			TEXT("If true all dependencies will be bytecode-compiled even when all referenced functions have no signature changes. Intended for compiler development/debugging purposes."),
-			ECVF_Default);
-
-		/** 
-		 * Flag to disable skipping of reinstancing logic when a class is not observabling changed
-		 * by compilation. This can only work when compiling in place (e.g. reusing UClasses) - so
-		 * can't be done for asset reload, live coding, or verse 
-		 */
-		static bool bAllowFastReinstancing = true;
-		static FAutoConsoleVariableRef CVarAllowFastReinstancing(
-			TEXT("BP.bAllowFastReinstancing"), bAllowFastReinstancing,
-			TEXT("True by default, this flag enables a fast path in the logic that updates class \
-				objects at runtime (Reinstancing). When this flag is set we check class layout and \
-				construction data for a match, if the layout and construction data match then we \
-				don't replace instances of the class."),
-			ECVF_Default);
-	}
 }
 
 UE_TRACE_EVENT_BEGIN(Cpu, FlushCompilationQueue, NoSync)
