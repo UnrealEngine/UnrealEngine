@@ -77,7 +77,7 @@ namespace uba
 		Vector<ProcessLogLine> logLines;
 	};
 
-	void SchedulerCreateInfo::Apply(Config& config)
+	void SchedulerCreateInfo::Apply(const Config& config)
 	{
 		if (const ConfigTable* table = config.GetTable(TC("Scheduler")))
 		{

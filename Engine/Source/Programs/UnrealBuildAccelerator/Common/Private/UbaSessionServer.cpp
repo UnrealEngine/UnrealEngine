@@ -93,7 +93,7 @@ namespace uba
 		u32 m_knownInputsCount = 0;
 	};
 
-	void SessionServerCreateInfo::Apply(Config& config)
+	void SessionServerCreateInfo::Apply(const Config& config)
 	{
 		SessionCreateInfo::Apply(config);
 

@@ -13,7 +13,7 @@ namespace uba
 	{
 		SessionCreateInfo(Storage& s, LogWriter& w = g_consoleLogWriter) : storage(s), logWriter(w) {}
 
-		void Apply(Config& config);
+		void Apply(const Config& config);
 
 		Storage& storage;
 		LogWriter& logWriter;

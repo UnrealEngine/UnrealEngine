@@ -16,6 +16,7 @@ namespace uba
 		void Destroy();
 		void Set();
 		void Reset();
+		bool IsCreated();
 		bool IsSet(u32 timeOutMs = ~0u);
 		void* GetHandle();
 	private:

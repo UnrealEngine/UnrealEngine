@@ -21,7 +21,7 @@ namespace uba
 	{
 		SchedulerCreateInfo(SessionServer& s) : session(s) {}
 
-		void Apply(Config& config);
+		void Apply(const Config& config);
 
 		SessionServer& session;
 		CacheClient* cacheClient = nullptr; // Set cache client for scheduler to use when building

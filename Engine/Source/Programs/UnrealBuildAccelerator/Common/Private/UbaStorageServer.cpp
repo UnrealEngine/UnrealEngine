@@ -8,7 +8,7 @@
 
 namespace uba
 {
-	void StorageServerCreateInfo::Apply(Config& config)
+	void StorageServerCreateInfo::Apply(const Config& config)
 	{
 		StorageCreateInfo::Apply(config);
 		const ConfigTable* tablePtr = config.GetTable(TC("Storage"));

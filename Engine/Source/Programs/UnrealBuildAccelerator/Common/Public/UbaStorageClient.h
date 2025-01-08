@@ -16,7 +16,7 @@ namespace uba
 	{
 		StorageClientCreateInfo(NetworkClient& c, const tchar* rootDir_) : StorageCreateInfo(rootDir_, c.GetLogWriter()), client(c) {}
 
-		void Apply(Config& config);
+		void Apply(const Config& config);
 
 		NetworkClient& client;
 		const tchar* zone = TC("");
@@ -75,7 +75,7 @@ namespace uba
 		TString m_zone;
 
 		ReaderWriterLock m_localStorageFilesLock;
-		struct LocalFile { CasEntry casEntry; TString fileName; bool hasBeenSent; LocalFile() : casEntry(CasKeyZero), hasBeenSent(false) {} };
+		struct LocalFile { CasEntry casEntry; TString fileName; Event hasBeenSent; LocalFile() : casEntry(CasKeyZero) {} };
 		UnorderedMap<CasKey, LocalFile> m_localStorageFiles;
 
 		ReaderWriterLock m_sendOneAtTheTimeLock;

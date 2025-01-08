@@ -203,7 +203,7 @@ namespace uba
 		process->AddRef();
 	}
 
-	void SessionCreateInfo::Apply(Config& config)
+	void SessionCreateInfo::Apply(const Config& config)
 	{
 		const ConfigTable* tablePtr = config.GetTable(TC("Session"));
 		if (!tablePtr)
@@ -1549,18 +1549,20 @@ namespace uba
 
 	const ApplicationRules* Session::GetRules(const ProcessStartInfo& si)
 	{
-		u32 exeNameStart = 0;
-		u32 exeNameEnd = TStrlen(si.application);
-		UBA_ASSERT(exeNameEnd > 1);
-		if (const tchar* lastSeparator = TStrrchr(si.application, PathSeparator))
-			exeNameStart = u32(lastSeparator - si.application + 1);
-		else if (si.application[exeNameStart] == '"')
+		const tchar* exeNameStart = si.application;
+		const tchar* exeNameEnd = exeNameStart + TStrlen(si.application);
+		UBA_ASSERT(exeNameEnd - exeNameStart > 1);
+		if (const tchar* lastSeparator = TStrrchr(exeNameStart, PathSeparator))
+			exeNameStart = lastSeparator + 1;
+		if (const tchar* lastSeparator2 = TStrrchr(exeNameStart, NonPathSeparator))
+			exeNameStart = lastSeparator2 + 1;
+		if (*exeNameStart == '"')
 			++exeNameStart;
-		if (si.application[exeNameEnd - 1] == '"')
+		if (exeNameEnd[-1] == '"')
 			--exeNameEnd;
 		StringBuffer<128> exeName;
 		UBA_ASSERTF(exeNameStart < exeNameEnd, TC("Bad application string: %s"), si.application);
-		exeName.Append(si.application + exeNameStart, exeNameEnd - exeNameStart);
+		exeName.Append(exeNameStart, exeNameEnd - exeNameStart);
 		
 		auto rules = GetApplicationRules();
 		
@@ -3008,7 +3010,7 @@ namespace uba
 		BytesToText temp(capacity);
 		if (capacity)
 			capacityStr = temp.str;
-		out.Appendf(TC("%s Mem:%ugb Cas:%s"), cpuStr.data, u32(totalMemoryInKilobytes/(1024*1024)), capacityStr);
+		out.Appendf(TC("%s Mem:%ugb Cas:%s/%s"), cpuStr.data, u32(totalMemoryInKilobytes/(1024*1024)), BytesToText(m_storage.GetStorageUsed()).str, capacityStr);
 
 		StringBuffer<128> zone;
 		if (m_storage.GetZone(zone))

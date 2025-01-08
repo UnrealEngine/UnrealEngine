@@ -12,7 +12,7 @@ namespace uba
 	{
 		SessionServerCreateInfo(Storage& s, NetworkServer& c, LogWriter& writer = g_consoleLogWriter) : SessionCreateInfo(s, writer), server(c) {}
 
-		void Apply(Config& config);
+		void Apply(const Config& config);
 
 		NetworkServer& server;
 		u8 memWaitLoadPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below

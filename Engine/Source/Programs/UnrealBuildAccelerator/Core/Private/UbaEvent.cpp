@@ -165,6 +165,11 @@ namespace uba
 			return ts;
 		}
 
+		bool IsCreated()
+		{
+			return m_initialized;
+		}
+
 		bool IsSet(u32 timeoutMs = ~0u)
 		{
 			if (!m_initialized)
@@ -338,6 +343,15 @@ namespace uba
 		ResetEvent(m_ev);
 		#else
 		((EventImpl&)m_data).Reset();
+		#endif
+	}
+
+	bool Event::IsCreated()
+	{
+		#if PLATFORM_WINDOWS
+		return m_ev != nullptr;
+		#else
+		return ((EventImpl&)m_data).IsCreated();
 		#endif
 	}
 

@@ -70,7 +70,7 @@ namespace uba
 #endif
 	}
 
-	void StorageCreateInfo::Apply(Config& config)
+	void StorageCreateInfo::Apply(const Config& config)
 	{
 		const ConfigTable* tablePtr = config.GetTable(TC("Storage"));
 		if (!tablePtr)
@@ -1693,6 +1693,11 @@ namespace uba
 	u64 StorageImpl::GetStorageCapacity()
 	{
 		return m_casCapacityBytes;
+	}
+
+	u64 StorageImpl::GetStorageUsed()
+	{
+		return m_casTotalBytes;
 	}
 
 	bool StorageImpl::GetZone(StringBufferBase& out)

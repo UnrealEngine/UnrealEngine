@@ -27,6 +27,7 @@ namespace uba
 		virtual bool Reset() = 0;
 		virtual bool SaveCasTable(bool deleteIsRunningfile, bool deleteDropped = true) = 0;
 		virtual u64 GetStorageCapacity() = 0;
+		virtual u64 GetStorageUsed() = 0;
 		virtual bool GetZone(StringBufferBase& out) = 0;
 		virtual bool HasProxy(u32 clientId) { return false; }
 
@@ -78,7 +79,7 @@ namespace uba
 	{
 		StorageCreateInfo(const tchar* rootDir_, LogWriter& w) : writer(w), rootDir(rootDir_) {}
 
-		void Apply(Config& config);
+		void Apply(const Config& config);
 
 		LogWriter& writer;
 		const tchar* rootDir;
@@ -117,6 +118,7 @@ namespace uba
 
 		virtual bool SaveCasTable(bool deleteIsRunningfile, bool deleteDropped = true) override;
 		virtual u64 GetStorageCapacity() override;
+		virtual u64 GetStorageUsed() override;
 		virtual bool GetZone(StringBufferBase& out) override;
 		virtual bool Reset() override;
 		bool DeleteAllCas();
