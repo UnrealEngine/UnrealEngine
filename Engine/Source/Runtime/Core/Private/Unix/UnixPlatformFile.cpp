@@ -8,6 +8,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
 #include "Async/MappedFileHandle.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include <sys/file.h>
 #include <sys/mman.h>
 
@@ -653,16 +654,19 @@ public:
 			return false;
 		}
 
-		// try the filename as given first
-		struct stat StatInfo;
-		bool bFound = stat(TCHAR_TO_UTF8(*PossiblyWrongFilename), &StatInfo) == 0;
+		bool bFound = false;
+		ExistingFilename = AutoRTFM::Open([this, &PossiblyWrongFilename, &bFound]
+		{
+			// Try the filename as given first.
+			struct stat StatInfo;
+			bFound = stat(TCHAR_TO_UTF8(*PossiblyWrongFilename), &StatInfo) == 0;
 
-		if (bFound)
-		{
-			ExistingFilename = PossiblyWrongFilename;
-		}
-		else
-		{
+			if (bFound)
+			{
+				return PossiblyWrongFilename;
+			}
+
+			// Next, check in the cache.
 			FileMapCache& Cache = GetFileMapCache();
 			UE::TScopeLock Lock(Cache);
 			const FileEntry* Entry = Cache.Find(PossiblyWrongFilename);
@@ -672,35 +676,37 @@ public:
 				if (Entry->IsInvalid())
 				{
 					bFound = false;
+					return FString();
 				}
 				else
 				{
-					ExistingFilename = Entry->File;
 					bFound = true;
+					return Entry->File;
 				}
+			}
+
+			// We haven't seen this path before. Perform a case-insensitive search from /
+			int MaxPathComponents = CountPathComponents(PossiblyWrongFilename);
+			if (MaxPathComponents == 0)
+			{
+				// Non-empty paths should always have at least one component; we don't expect this to happen.
+				return FString();
+			}
+
+			FString FoundFilename(TEXT("/"));	// Start from the root.
+			bFound = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
+			if (bFound)
+			{
+				Cache.AddEntry(PossiblyWrongFilename, FoundFilename);
+				return FoundFilename;
 			}
 			else
 			{
-				// perform a case-insensitive search from /
-
-				int MaxPathComponents = CountPathComponents(PossiblyWrongFilename);
-				if (MaxPathComponents > 0)
-				{
-					FString FoundFilename(TEXT("/"));	// start with root
-					bFound = MapFileRecursively(PossiblyWrongFilename, 0, MaxPathComponents, FoundFilename);
-					if (bFound)
-					{
-						ExistingFilename = FoundFilename;
-						Cache.AddEntry(PossiblyWrongFilename, ExistingFilename);
-					}
-					else
-					{
-						// Cache a failed to find entry, we'll look again if the call in is greater then MaxInvalidCacheTime from this cache point
-						Cache.AddEntry(PossiblyWrongFilename, "");
-					}
-				}
+				// Cache a failed to find entry. We'll look again if the call in is greater then MaxInvalidCacheTime from this cache point.
+				Cache.AddEntry(PossiblyWrongFilename, "");
+				return FString();
 			}
-		}
+		});
 
 		return bFound;
 	}
