@@ -176,6 +176,7 @@ FVolumetricRenderTargetViewStateData::FVolumetricRenderTargetViewStateData()
 	: CurrentRT(1)
 	, bFirstTimeUsed(true)
 	, bHistoryValid(false)
+	, bHoldoutValid(false)
 	, PreViewExposure(1.0f)
 	, FullResolution(FIntPoint::ZeroValue)
 	, VolumetricReconstructRTResolution(FIntPoint::ZeroValue)
@@ -210,6 +211,8 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 	// Update internal settings
 	Mode = FMath::Clamp(InMode, 0, 3);
 	UpsamplingMode = Mode == 2 || Mode == 3 ? 2 : FMath::Clamp(InUpsamplingMode, 0, 4); // if we are using mode 2 then we cannot intersect with depth and upsampling should be 2 (simple on/off intersection)
+
+	bHoldoutValid = false;
 
 	if (bFirstTimeUsed || bCameraCut)
 	{
@@ -298,6 +301,7 @@ void FVolumetricRenderTargetViewStateData::Reset()
 {
 	bFirstTimeUsed = false;
 	bHistoryValid = false;
+	bHoldoutValid = false;
 	PreViewExposure = 1.0f;
 	FrameId = 0;
 	NoiseFrameIndex = 0;
@@ -361,6 +365,21 @@ FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateVolumetricTracin
 	}
 
 	return GraphBuilder.RegisterExternalTexture(VolumetricTracingRTDepth);
+}
+
+FRDGTextureRef FVolumetricRenderTargetViewStateData::GetOrCreateVolumetricTracingRTHoldout(FRDGBuilder& GraphBuilder)
+{
+	check(FullResolution != FIntPoint::ZeroValue); // check that initialization has been done at least once
+
+	if (!VolumetricTracingRTHoldout.IsValid())
+	{
+		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::Create2DDesc(
+			VolumetricTracingRTResolution, PF_R16F, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)),
+			TexCreate_None, TexCreate_ShaderResource | TexCreate_UAV, false);
+		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc, VolumetricTracingRTHoldout, TEXT("VolumetricRenderTarget.TracingHoldOut"));
+	}
+	bHoldoutValid = true;
+	return GraphBuilder.RegisterExternalTexture(VolumetricTracingRTHoldout);
 }
 
 FVector2f FVolumetricRenderTargetViewStateData::GetVolumetricTracingUVScale() const
@@ -780,6 +799,7 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, WaterLinearDepthSampler)
 		RENDER_TARGET_BINDING_SLOTS()
 		SHADER_PARAMETER(uint32, ForwardShadingEnable)
+		SHADER_PARAMETER(uint32, OutputAlphaHoldout)
 		SHADER_PARAMETER(float, UvOffsetSampleAcceptanceWeight)
 		SHADER_PARAMETER(FVector4f, VolumetricTextureSizeAndInvSize)
 		SHADER_PARAMETER(FVector2f, FullResolutionToVolumetricBufferResolutionScale)
@@ -936,6 +956,7 @@ void ComposeVolumetricRenderTargetOverScene(
 		PassParameters->FullResolutionToVolumetricBufferResolutionScale = GetCompositionFullResolutionToVolumetricBufferResolutionScale(VRTMode) * GetVolumetricBufferResolutionScale(VRTMode);
 		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
+		PassParameters->OutputAlphaHoldout = 0;
 		PassParameters->ForwardShadingEnable = bForwardShading ? 1 : 0;
 		FVector2f DummyUVScale;
 		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
@@ -957,8 +978,29 @@ void ComposeVolumetricRenderTargetOverScene(
 		PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
 
 		FPixelShaderUtils::AddFullscreenPass<FComposeVolumetricRTOverScenePS>(
-			GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricComposeOverScene"), PixelShader, PassParameters, ViewInfo.ViewRect,
+			GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricComposeCloudOverScene"), PixelShader, PassParameters, ViewInfo.ViewRect,
 			PreMultipliedColorTransmittanceBlend);
+
+		if (bSupportsAlpha && VolumetricCloudRT.GetHoldoutValid())
+		{
+			check(VRTMode == 3);	// This is the only supported way today.
+
+			// Also compose the alpha value the same way
+			PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFog>(0);
+			PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyLocalFogVolume>(0);
+			TShaderMapRef<FComposeVolumetricRTOverScenePS> HoldoutPixelShader(ViewInfo.ShaderMap, PermutationVector);
+
+			FComposeVolumetricRTOverScenePS::FParameters* HoldoutPassParameters = GraphBuilder.AllocParameters<FComposeVolumetricRTOverScenePS::FParameters>();
+			*HoldoutPassParameters = *PassParameters;
+			HoldoutPassParameters->VolumetricTexture = VolumetricCloudRT.GetOrCreateVolumetricTracingRTHoldout(GraphBuilder);
+			HoldoutPassParameters->OutputAlphaHoldout = 1;
+
+			FRHIBlendState* AddAlphaBlendMode = TStaticBlendState<CW_ALPHA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+
+			FPixelShaderUtils::AddFullscreenPass<FComposeVolumetricRTOverScenePS>(
+				GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricComposeHoldoutOverScene"), HoldoutPixelShader, HoldoutPassParameters, ViewInfo.ViewRect,
+				AddAlphaBlendMode);
+		}
 	}
 }
 
@@ -1023,6 +1065,7 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 																		WaterPassViewData.ViewRect.Max.X, WaterPassViewData.ViewRect.Max.Y);
 		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
+		PassParameters->OutputAlphaHoldout = 0;
 		FVector2f DummyUVScale;
 		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
 
@@ -1087,6 +1130,7 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 		PassParameters->FullResolutionToVolumetricBufferResolutionScale = GetCompositionFullResolutionToVolumetricBufferResolutionScale(VRTMode) * GetVolumetricBufferResolutionScale(VRTMode);
 		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
+		PassParameters->OutputAlphaHoldout = 0;
 		FVector2f DummyUVScale;
 		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
 

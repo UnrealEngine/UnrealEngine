@@ -137,6 +137,7 @@ struct FCloudRenderContext
 	FRenderTargetBindingSlots RenderTargets;
 
 	FRDGTextureRef SecondaryCloudTracingDataTexture = nullptr;
+	FRDGTextureRef CloudAlphaHoldoutTexture = nullptr;
 
 	bool bDisableCloudBlending;
 	bool bShouldViewRenderVolumetricRenderTarget;
@@ -164,10 +165,12 @@ struct FCloudRenderContext
 	FRDGTextureRef DefaultCloudColor02DTexture = nullptr;
 	FRDGTextureRef DefaultCloudColor12DTexture = nullptr;
 	FRDGTextureRef DefaultCloudDepthTexture = nullptr;
+	FRDGTextureRef DefaultCloudAlphaHoldout = nullptr;
 	FRDGTextureUAVRef DefaultCloudColorCubeTextureUAV = nullptr;
 	FRDGTextureUAVRef DefaultCloudColor02DTextureUAV = nullptr;
 	FRDGTextureUAVRef DefaultCloudColor12DTextureUAV = nullptr;
 	FRDGTextureUAVRef DefaultCloudDepthTextureUAV = nullptr;
+	FRDGTextureUAVRef DefaultCloudAlphaHoldoutUAV = nullptr;
 
 	FRDGTextureUAVRef ComputeOverlapCloudColorCubeTextureUAVWithoutBarrier = nullptr;
 

@@ -43,6 +43,7 @@ public:
 	FRDGTextureRef GetOrCreateVolumetricTracingRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateVolumetricSecondaryTracingRT(FRDGBuilder& GraphBuilder);
 	FRDGTextureRef GetOrCreateVolumetricTracingRTDepth(FRDGBuilder& GraphBuilder);
+	FRDGTextureRef GetOrCreateVolumetricTracingRTHoldout(FRDGBuilder& GraphBuilder);
 	FVector2f GetVolumetricTracingUVScale() const;
 	FVector2f GetVolumetricTracingUVMax() const;
 
@@ -62,6 +63,7 @@ public:
 
 
 	bool GetHistoryValid() const { return bHistoryValid; }
+	bool GetHoldoutValid() const { return bHoldoutValid; }
 	const FIntPoint& GetCurrentVolumetricReconstructRTResolution() const { return VolumetricReconstructRTResolution; }
 	const FIntPoint& GetCurrentVolumetricTracingRTResolution() const { return VolumetricTracingRTResolution; }
 	const FIntPoint& GetCurrentVolumetricTracingViewRect() const { return VolumetricTracingViewRect; }
@@ -87,6 +89,7 @@ private:
 	uint32 CurrentRT;
 	bool bFirstTimeUsed;
 	bool bHistoryValid;
+	bool bHoldoutValid;
 	float PreViewExposure;
 
 	int32 FrameId;
@@ -107,6 +110,7 @@ private:
 	TRefCountPtr<IPooledRenderTarget> VolumetricTracingRT;
 	TRefCountPtr<IPooledRenderTarget> VolumetricSecondaryTracingRT;
 	TRefCountPtr<IPooledRenderTarget> VolumetricTracingRTDepth;
+	TRefCountPtr<IPooledRenderTarget> VolumetricTracingRTHoldout;
 
 	int32 Mode;
 	int32 UpsamplingMode;

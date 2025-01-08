@@ -1752,6 +1752,9 @@ RWTexture2D<float4> OutCloudColor1;
 #endif
 RWTexture2D<float4> OutCloudDepth;
 RWTextureCube<float4> OutCloudColorCube;
+#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+RWTexture2D<float> OutCloudAlphaHoldout;
+#endif
 
 [numthreads(THREADGROUP_SIZEX, THREADGROUP_SIZEY, 1)]
 void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
@@ -1796,30 +1799,25 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 			if (bBlendCloudColor)
 			{
 				float4 CurColor0 = OutCloudColor0[DispatchThreadId];
-			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
-				if (View.RenderingReflectionCaptureMask == 0.0f)
-				{
-					if(IsVolumetricCloudHoldout(View.EnvironmentComponentsFlags) && bAccumulateAlphaHoldOut > 0)
-					{
-						// Operations for Holdout for when we blend directly with scene color Buffer read to CurColor0.
-						// We maintain the color of the scene since it has alreayd been composed
-						// Then we simply add the holdout value on top. Since the alpha has already been impacted by cloud GetCloudLuminanceTransmittanceOverFog when the clouds ahve been composed.
-						OutCloudColor0[DispatchThreadId] = float4(CurColor0.rgb, CurColor0.a + OutHoldOutCoverage + OutAboveCloudHoldOut);
-					}
-					else
-					{
-						OutCloudColor0[DispatchThreadId] = float4(CurColor0.rgb * OutColor0.a + OutColor0.rgb, CurColor0.a + OutAboveCloudHoldOut);
-					}
-				}
-			#else
-				{
-					OutCloudColor0[DispatchThreadId] = float4(CurColor0.rgb * OutColor0.a + OutColor0.rgb, CurColor0.a);
-				}
-			#endif
+				OutCloudColor0[DispatchThreadId] = float4(CurColor0.rgb * OutColor0.a + OutColor0.rgb, CurColor0.a);
+				// No alpha holdout supported with blening.
 			}
 			else
 			{
 				OutCloudColor0[DispatchThreadId] = OutColor0;
+			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+				if (View.RenderingReflectionCaptureMask == 0.0f)
+				{
+					if (IsVolumetricCloudHoldout(View.EnvironmentComponentsFlags) && bAccumulateAlphaHoldOut > 0)
+					{
+						OutCloudAlphaHoldout[DispatchThreadId] = OutHoldOutCoverage + OutAboveCloudHoldOut;
+					}
+					else
+					{
+						OutCloudAlphaHoldout[DispatchThreadId] = OutAboveCloudHoldOut;
+					}
+				}
+			#endif
 			}
 		}
 #if CLOUD_MIN_AND_MAX_DEPTH

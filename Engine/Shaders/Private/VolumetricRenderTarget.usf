@@ -479,6 +479,7 @@ Texture2D<float2> VolumetricDepthTexture;
 uint4 VolumetricTextureValidCoordRect;
 float4 VolumetricTextureValidUvRect;
 uint ForwardShadingEnable;
+uint OutputAlphaHoldout;
 
 #if PERMUTATION_RENDER_UNDERWATER_BUFFER || PERMUTATION_COMPOSE_WITH_WATER
 Texture2D WaterLinearDepthTexture;
@@ -1002,6 +1003,12 @@ void ComposeVolumetricRTOverScenePS(
 
 #endif // PERMUTATION_UPSAMPLINGMODE==4 || PERMUTATION_UPSAMPLINGMODE==3 || PERMUTATION_UPSAMPLINGMODE==2
 
+#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+	if (OutputAlphaHoldout)
+	{
+		OutputRt0 = float4(0.0, 0.0, 0.0, OutputRt0.r);
+	}
+#endif
 }
 
 #endif // SHADER_COMPOSE_VOLUMETRICRT
