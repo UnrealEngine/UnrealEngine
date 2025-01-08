@@ -81,7 +81,7 @@ UE::Interchange::FInterchangeTaskSystem& UE::Interchange::FInterchangeTaskSystem
 				return true; //Return true will keep the tick active
 			});
 			
-		FCoreDelegates::OnEnginePreExit.AddLambda([]()
+		FCoreDelegates::OnPreExit.AddLambda([]()
 			{
 				if (!ensure(TaskSystemPtr.IsValid()))
 				{
