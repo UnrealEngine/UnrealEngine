@@ -327,6 +327,7 @@ float3 ComputeDirectLighting(
 	float3 OldRadiance = Payload.GetRadiance();
 #if SUBSTRATE_ENABLED
 	uint OldTransmittancePreCoverage = Payload.TransmittancePreCoverage;
+	uint OldSceneInstanceIndex = Payload.SceneInstanceIndex;
 #else
 	uint2 OldIndirectIrradiance = uint2(Payload.PackedIndirectIrradiance[0], Payload.PackedIndirectIrradiance[1]);
 #endif
@@ -453,6 +454,7 @@ float3 ComputeDirectLighting(
 	Payload.SetRadiance(OldRadiance);
 	// Restore aliased fields
 #if SUBSTRATE_ENABLED
+	Payload.SceneInstanceIndex = OldSceneInstanceIndex;
 	Payload.TransmittancePreCoverage = OldTransmittancePreCoverage;
 #else
 	Payload.PackedIndirectIrradiance[0] = OldIndirectIrradiance.x;  // Set back indirect irradiance (aliased with ShadowVisibility and LightIndex)

@@ -669,12 +669,12 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 
 	uint GetLightIndex()
 	{
-		return (SubstrateData.Data[SUBSTRATE_RT_PAYLOAD_NUM_UINTS - 1] & 0xFFFF);
+		return SceneInstanceIndex;
 	}
 
 	void SetLightIndex(uint LightIndex)
 	{
-		SubstrateData.Data[SUBSTRATE_RT_PAYLOAD_NUM_UINTS - 1] = LightIndex & 0xFFFF;
+		SceneInstanceIndex = LightIndex;
 	}
 
 	bool IsValid()							{ return any(SubstrateData.PackedTopLayerData != 0); }
