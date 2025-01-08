@@ -10,8 +10,8 @@
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse
 {
@@ -85,6 +85,5 @@ bool VerseVM::IsUHTGeneratedVerseVNIObject(UObject* Object)
 		return false;
 	}
 }
-
 
 } // namespace Verse
