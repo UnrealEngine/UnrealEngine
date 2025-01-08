@@ -338,6 +338,18 @@ namespace uba
 		return msg.Send();
 	}
 
+	bool NetworkClient::FetchConfig(Config& config)
+	{
+		StackBinaryWriter<64> writer;
+		NetworkMessage msg(*this, SystemServiceId, SystemMessageType_FetchConfig, writer);
+		writer.WriteByte(0); // Need to have a body
+		StackBinaryReader<SendMaxSize> reader;
+		if (!msg.Send(reader))
+			return false;
+		u64 textLen = reader.Read7BitEncoded();
+		return config.LoadFromText(m_logger, (const char*)reader.GetPositionData(), textLen);
+	}
+
 	bool NetworkClient::IsConnected(u32 waitTimeoutMs)
 	{
 		return m_isConnected.IsSet(waitTimeoutMs);

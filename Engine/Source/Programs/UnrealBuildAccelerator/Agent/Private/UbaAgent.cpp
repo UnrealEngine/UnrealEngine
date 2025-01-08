@@ -1052,6 +1052,8 @@ namespace uba
 				return true;
 			}
 
+			if (!client->FetchConfig(config))
+				continue;
 
 			Event wakeupSessionWait(false);
 			Atomic<u32> targetConnectionCount = 1;

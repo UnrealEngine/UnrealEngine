@@ -44,6 +44,8 @@ namespace uba
 		bool SetConnectionCount(u32 count);
 		bool SendKeepAlive();
 
+		bool FetchConfig(Config& config);
+
 		bool IsConnected(u32 waitTimeoutMs = 0);
 		bool IsOrWasConnected(u32 waitTimeoutMs = 0);
 

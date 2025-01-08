@@ -50,7 +50,8 @@ namespace uba
 		UBA_TEST(TestCompactCasKeyTable) \
 		UBA_TEST(TestCacheEntry) \
 		UBA_TEST(TestHashTable) \
-		UBA_TEST(TestConfig) \
+		UBA_TEST(TestLoadConfig) \
+		UBA_TEST(TestSaveConfig) \
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestBinDependencies) \
 		UBA_TEST(TestRootPaths) \

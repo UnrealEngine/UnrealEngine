@@ -7,7 +7,7 @@
 
 namespace uba
 {
-	bool TestConfig(Logger& logger, const StringBufferBase& rootDir)
+	bool TestLoadConfig(Logger& logger, const StringBufferBase& rootDir)
 	{
 		static const char* configText =
 			"RootDir = \"e:\\foo\"\r\n"
@@ -35,6 +35,32 @@ namespace uba
 		if (TStrcmp(str, TC("e:\\foo")) != 0)
 			return false;
 		if (table.GetValueAsBool(test, TC("Comment")))
+			return false;
+		return true;
+	}
+
+	bool TestSaveConfig(Logger& logger, const StringBufferBase& rootDir)
+	{
+		Vector<char> data;
+		{
+			Config config;
+			ConfigTable& table = config.AddTable(TC("TestTable"));
+			table.AddValue(TC("Foo"), 42);
+			config.SaveToText(logger, data);
+		}
+
+		Config config;
+		if (!config.LoadFromText(logger, data.data(), data.size()))
+			return false;
+
+		const ConfigTable* tablePtr = config.GetTable(TC("TestTable"));
+		if (!tablePtr)
+			return false;
+		const ConfigTable& table = *tablePtr;
+		int foo = 0;
+		if (!table.GetValueAsInt(foo, TC("Foo")))
+			return false;
+		if (foo != 42)
 			return false;
 		return true;
 	}

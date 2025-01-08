@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaNetworkServer.h"
+#include "UbaConfig.h"
 #include "UbaCrypto.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaPlatform.h"
@@ -713,6 +714,11 @@ namespace uba
 		return true;
 	}
 
+	void NetworkServer::SetClientsConfig(const Config& config)
+	{
+		config.SaveToText(m_logger, m_clientsConfig);
+	}
+
 	bool NetworkServer::AddClient(NetworkBackend& backend, const tchar* ip, u16 port, const u8* cryptoKey128)
 	{
 		SCOPED_WRITE_LOCK(m_addConnectionsLock, lock);
@@ -1218,6 +1224,12 @@ namespace uba
 			case SystemMessageType_KeepAlive:
 			{
 				// No-op
+				return true;
+			}
+			case SystemMessageType_FetchConfig:
+			{
+				writer.Write7BitEncoded(m_clientsConfig.size());
+				writer.WriteBytes(m_clientsConfig.data(), m_clientsConfig.size());
 				return true;
 			}
 		}

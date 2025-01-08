@@ -14,7 +14,7 @@ namespace uba
 	static constexpr u8 SessionServiceId = 2;
 	static constexpr u8 CacheServiceId = 3;
 	
-	static constexpr u32 SystemNetworkVersion = 1339;
+	static constexpr u32 SystemNetworkVersion = 1340;
 	static constexpr u32 StorageNetworkVersion = 4;
 	static constexpr u32 SessionNetworkVersion = 42;
 	static constexpr u32 CacheNetworkVersion = 5;
@@ -26,6 +26,7 @@ namespace uba
 	{
 		SystemMessageType_SetConnectionCount,
 		SystemMessageType_KeepAlive,
+		SystemMessageType_FetchConfig,
 	};
 
 	#define UBA_STORAGE_MESSAGES \

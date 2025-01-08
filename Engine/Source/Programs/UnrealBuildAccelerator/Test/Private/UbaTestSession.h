@@ -86,11 +86,26 @@ namespace uba
 
 		auto sg = MakeGuard([&]() { server.DisconnectClients(); });
 
+		Config clientConfig;
+		clientConfig.AddTable(TC("Storage")).AddValue(TC("CheckExistsOnServer"), true);
+		server.SetClientsConfig(clientConfig);
+
+		u16 port = 1356;
+		if (!server.StartListen(tcpBackend, port))
+			return logger.Error(TC("Failed to listen"));
+		if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
+			return logger.Error(TC("Failed to connect"));
+
+		Config config;
+		if (!client.FetchConfig(config))
+			return false;
+
 		rootDir.Append(TC("Client"));
 		if (deleteAll && !DeleteAllFiles(logger, rootDir.data))
 			return false;
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
+		storageClientInfo.Apply(config);
 		auto& storageClient = *new StorageClient(storageClientInfo);
 		auto scg = MakeGuard([&]() { delete &storageClient; });
 
@@ -119,11 +134,6 @@ namespace uba
 		storageClient.Start();
 		sessionClient.Start();
 
-		u16 port = 1356;
-		if (!server.StartListen(tcpBackend, port))
-			return logger.Error(TC("Failed to listen"));
-		if (!client.Connect(tcpBackend, TC("127.0.0.1"), port))
-			return logger.Error(TC("Failed to connect"));
 
 		workingDir.EnsureEndsWithSlash();
 		return testFunc(logger, sessionServer, workingDir.data, [&](const ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); });

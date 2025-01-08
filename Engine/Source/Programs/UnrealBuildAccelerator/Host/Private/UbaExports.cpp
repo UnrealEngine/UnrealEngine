@@ -136,6 +136,51 @@ extern "C"
 		return true;
 	}
 
+	uba::Config& Config_Create()
+	{
+		return *new uba::Config();
+	}
+
+	void Config_Destroy(uba::Config& config)
+	{
+		delete &config;
+	}
+
+	uba::ConfigTable& Config_RootTable(uba::Config& config)
+	{
+		return config;
+	}
+
+	uba::ConfigTable& Config_AddTable(uba::Config& config, const uba::tchar* name)
+	{
+		return config.AddTable(name);
+	}
+
+	void ConfigTable_AddValueInt(uba::ConfigTable& table, const uba::tchar* key, int value)
+	{
+		table.AddValue(key, value);
+	}
+
+	void ConfigTable_AddValueU32(uba::ConfigTable& table, const uba::tchar* key, uba::u32 value)
+	{
+		table.AddValue(key, value);
+	}
+
+	void ConfigTable_AddValueU64(uba::ConfigTable& table, const uba::tchar* key, uba::u64 value)
+	{
+		table.AddValue(key, value);
+	}
+
+	void ConfigTable_AddValueBool(uba::ConfigTable& table, const uba::tchar* key, bool value)
+	{
+		table.AddValue(key, value);
+	}
+
+	void ConfigTable_AddValueString(uba::ConfigTable& table, const uba::tchar* key, const uba::tchar* str)
+	{
+		table.AddValue(key, str);
+	}
+
 	uba::NetworkServer* NetworkServer_Create(uba::LogWriter& writer, uba::u32 workerCount, uba::u32 sendSize, uba::u32 receiveTimeoutSeconds, bool useQuic)
 	{
 		using namespace uba;
@@ -209,6 +254,10 @@ extern "C"
 		server->DisconnectClients();
 	}
 
+	void NetworkServer_SetClientsConfig(uba::NetworkServer* server, const uba::Config& config)
+	{
+		server->SetClientsConfig(config);
+	}
 
 	bool NetworkServer_AddClient(uba::NetworkServer* server, const uba::tchar* ip, int port, const uba::tchar* crypto)
 	{
@@ -222,36 +271,49 @@ extern "C"
 		return s->AddClient(*s->backend, ip, u16(port), crypto128);
 	}
 
-	uba::StorageServer* StorageServer_Create(uba::NetworkServer& server, const uba::tchar* rootDir, uba::u64 casCapacityBytes, bool storeCompressed, uba::LogWriter& writer, const uba::tchar* zone)
+	uba::StorageServer* StorageServer_InternalCreate(uba::StorageServerCreateInfo& info)
 	{
 		using namespace uba;
-
-		StorageServerCreateInfo info(server, rootDir, writer);
-		info.Apply(GetConfig());
-
 		#if UBA_USE_AWS
 		StringBuffer<> fixedRootDir;
 		fixedRootDir.count = GetFullPathNameW(info.rootDir, fixedRootDir.capacity, fixedRootDir.data, NULL);
 		fixedRootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 		info.rootDir = fixedRootDir.data;
 		AWS aws;
-		if (!zone || !*zone)
+		if (!info.zone || !*info.zone)
 		{
-			LoggerWithWriter logger(writer, TC(""));
+			LoggerWithWriter logger(info.writer, TC(""));
 			if (aws.QueryAvailabilityZone(logger, info.rootDir))
-				zone = aws.GetAvailabilityZone();
+				info.zone = aws.GetAvailabilityZone();
 		}
 		#endif
 
 		StringBuffer<256> zoneTemp;
-		if (!zone || !*zone)
+		if (!info.zone || !*info.zone)
 			if (GetZone(zoneTemp))
-				zone = zoneTemp.data;
+				info.zone = zoneTemp.data;
 
+		return new StorageServer(info);
+	}
+
+	uba::StorageServer* StorageServer_Create(uba::NetworkServer& server, const uba::tchar* rootDir, uba::u64 casCapacityBytes, bool storeCompressed, uba::LogWriter& writer, const uba::tchar* zone)
+	{
+		using namespace uba;
+		StorageServerCreateInfo info(server, rootDir, writer);
+		info.Apply(GetConfig());
+		if (zone && !zone)
+			info.zone = zone;
 		info.casCapacityBytes = casCapacityBytes;
 		info.storeCompressed = storeCompressed;
-		info.zone = zone;
-		return new StorageServer(info);
+		return StorageServer_InternalCreate(info);
+	}
+
+	uba::StorageServer* StorageServer_Create2(uba::NetworkServer& server, const uba::Config& config, uba::LogWriter& writer)
+	{
+		using namespace uba;
+		StorageServerCreateInfo info(server, TC(""), writer);
+		info.Apply(config);
+		return StorageServer_InternalCreate(info);
 	}
 
 	void StorageServer_Destroy(uba::StorageServer* storageServer)
@@ -361,6 +423,12 @@ extern "C"
 
 	uba::SessionServer* SessionServer_Create(const uba::SessionServerCreateInfo& info, const uba::u8* environment, uba::u32 environmentSize)
 	{
+		return new uba::SessionServer(info, environment, environmentSize);
+	}
+	uba::SessionServer* SessionServer_Create2(uba::StorageServer& s, uba::NetworkServer& ns, const uba::Config& c, uba::LogWriter& lw, const uba::u8* environment, uba::u32 environmentSize)
+	{
+		uba::SessionServerCreateInfo info(s, ns, lw);
+		info.Apply(c);
 		return new uba::SessionServer(info, environment, environmentSize);
 	}
 	void SessionServer_SetRemoteProcessAvailable(uba::SessionServer* server, SessionServer_RemoteProcessAvailableCallback* available, void* userData)
@@ -560,6 +628,14 @@ extern "C"
 		info.maxLocalProcessors = maxLocalProcessors;
 		info.enableProcessReuse = enableProcessReuse;
 		info.processConfigs = &uba::GetConfig();
+		return new uba::Scheduler(info);
+	}
+
+	uba::Scheduler* Scheduler_Create2(uba::SessionServer& session, const uba::Config& config)
+	{
+		uba::SchedulerCreateInfo info{session};
+		info.Apply(config);
+		info.processConfigs = &uba::GetConfig(); // TODO: Clone provided config?
 		return new uba::Scheduler(info);
 	}
 

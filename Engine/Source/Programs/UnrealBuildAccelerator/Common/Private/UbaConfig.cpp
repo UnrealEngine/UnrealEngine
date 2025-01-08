@@ -32,6 +32,15 @@ namespace uba
 		return buf.Parse(out);
 	}
 
+	bool ConfigTable::GetValueAsU64(u64& out, const tchar* key) const
+	{
+		auto findIt = m_values.find(key);
+		if (findIt == m_values.end())
+			return m_parent ? m_parent->GetValueAsU64(out, key) : false;
+		StringBuffer<> buf(findIt->second.string);
+		return buf.Parse(out);
+	}
+
 	bool ConfigTable::GetValueAsInt(int& out, const tchar* key) const
 	{
 		auto findIt = m_values.find(key);
@@ -73,6 +82,11 @@ namespace uba
 		return &findIt->second;
 	}
 
+	ConfigTable& ConfigTable::AddTable(const tchar* name)
+	{
+		return m_tables.try_emplace(name).first->second;
+	}
+
 	void ConfigTable::AddValue(const tchar* key, int value)
 	{
 		tchar buf[256];
@@ -87,6 +101,13 @@ namespace uba
 		m_values[key] = Value{ValueType_Value, buf};
 	}
 
+	void ConfigTable::AddValue(const tchar* key, u64 value)
+	{
+		tchar buf[256];
+		TSprintf_s(buf, sizeof_array(buf), TC("%llu"), value);
+		m_values[key] = Value{ValueType_Value, buf};
+	}
+
 	void ConfigTable::AddValue(const tchar* key, bool value)
 	{
 		m_values[key] = Value{ValueType_Value, value ? TC("true") : TC("false")};
@@ -95,6 +116,41 @@ namespace uba
 	void ConfigTable::AddValue(const tchar* key, const tchar* str)
 	{
 		m_values[key] = Value{ValueType_String, str};
+	}
+
+	bool ConfigTable::SaveToText(Logger& logger, Vector<char>& outText) const
+	{
+		char line[1024];
+		for (auto& kv : m_values)
+		{
+			const char* quote = kv.second.type == ValueType_String ? "\"" : "";
+			#if PLATFORM_WINDOWS
+			int written = sprintf_s(line, sizeof_array(line), "%S = %s%S%s\r\n", kv.first.c_str(), quote, kv.second.string.c_str(), quote);
+			#else
+			int written = snprintf(line, sizeof_array(line), "%s = %s%s%s\r\n", kv.first.c_str(), quote, kv.second.string.c_str(), quote);
+			#endif
+			
+			u64 size = outText.size();
+			outText.resize(size + written);
+			memcpy(outText.data() + size, line, written);
+		}
+
+		for (auto& kv : m_tables)
+		{
+			#if PLATFORM_WINDOWS
+			int written = sprintf_s(line, sizeof_array(line), "[%S]\r\n", kv.first.c_str());
+			#else
+			int written = snprintf(line, sizeof_array(line), "[%s]\r\n", kv.first.c_str());
+			#endif
+
+			u64 size = outText.size();
+			outText.resize(size + written);
+			memcpy(outText.data() + size, line, written);
+
+			kv.second.SaveToText(logger, outText);
+		}
+
+		return true;
 	}
 
 	bool Config::LoadFromFile(Logger& logger, const tchar* configFile)
@@ -125,10 +181,8 @@ namespace uba
 		return LoadFromText(logger, (const char*)fa.GetData(), fa.GetSize());
 	}
 
-	bool Config::LoadFromText(Logger& logger, const char* text, u64 textLen)
+	bool ConfigTable::LoadFromText(Logger& logger, const char* text, u64 textLen)
 	{
-		m_isLoaded = true;
-
 		const char* i = text;
 		const char* e = i + textLen;
 
@@ -244,10 +298,8 @@ namespace uba
 		return m_isLoaded;
 	}
 
-	bool Config::SaveToFile(Logger& logger, const tchar* configFile)
+	bool Config::SaveToFile(Logger& logger, const tchar* configFile) const
 	{
-		UBA_ASSERT(m_tables.empty()); // TODO
-
 		StringBuffer<> dir;
 		dir.AppendDir(configFile);
 		if (!DirectoryCache().CreateDirectory(logger, dir.data))
@@ -257,19 +309,12 @@ namespace uba
 		if (!fa.CreateWrite())
 			return false;
 
-		for (auto& kv : m_values)
-		{
-			char line[1024];
-			const char* quote = kv.second.type == ValueType_String ? "\"" : "";
-			#if PLATFORM_WINDOWS
-			int written = sprintf_s(line, sizeof_array(line), "%S = %s%S%s\r\n", kv.first.c_str(), quote, kv.second.string.c_str(), quote);
-			#else
-			int written = snprintf(line, sizeof_array(line), "%s = %s%s%s\r\n", kv.first.c_str(), quote, kv.second.string.c_str(), quote);
-			#endif
-			if (!fa.Write(line, written))
-				return false;
-		}
-		
+		Vector<char> text;
+		if (!SaveToText(logger, text))
+			return false;
+		if (!fa.Write(text.data(), text.size()))
+			return false;
+
 		return fa.Close();
 	}
 }

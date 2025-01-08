@@ -78,6 +78,7 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsString(rootDir, TC("RootDir"));
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
+		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
 	}
 
 	struct FileMappingScope
