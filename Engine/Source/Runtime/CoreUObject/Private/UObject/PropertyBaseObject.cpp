@@ -774,7 +774,7 @@ static bool CanPropertyHoldObject(const FObjectPropertyBase* Prop, TObjectPtr<co
 	return true;
 }
 
-UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, FString* OutFailureReason) const
+UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, FString* OutFailureReason, const void* Defaults) const
 {
 	UObject* NewDefaultObjectValue = nullptr;
 
@@ -795,7 +795,7 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 				ExistingValue->GetOuter() != Outer) // Unless the template's Outer is the same as the new Outer in which case the template (ExistingValue) IS the object we can reuse
 			{
 				// We probably got here because an object value failed to load (missing import class) and the property is left with a template of default subobject
-				NewDefaultObjectValue = NewObject<UObject>(Outer, ExistingValue->GetClass(), NAME_None, RF_NoFlags, ExistingValue);
+				NewDefaultObjectValue = NewObject<UObject>(Outer, ExistingValue->GetClass(), NAME_None, ExistingValue->GetFlags(), ExistingValue);
 			}
 			else
 			{
@@ -827,17 +827,28 @@ UObject* FObjectPropertyBase::ConstructDefaultObjectValueIfNecessary(UObject* Ex
 #endif // WITH_METADATA
 		else
 		{
+			FName ExistingName = ExistingValue ? ExistingValue->GetFName() : NAME_None;
+			UObject* ObjectWithExistingName = (ExistingName != NAME_None) ? StaticFindObjectFastInternal(/*Class*/nullptr, Outer, ExistingName, /*ExactClass*/true) : nullptr;
+			// We can use the existing name if: 
+			// a) there is no existing object with that name in the outer, or
+			// b) we are replacing an object of the same type.
+			bool bCanReplaceObjectWithExistingName = !ObjectWithExistingName || ObjectWithExistingName->GetClass()->IsChildOf(PropertyClass);
+
+			FName NewName = (bCanReplaceObjectWithExistingName) ? ExistingName : NAME_None;
+			EObjectFlags NewFlags = ExistingValue ? ExistingValue->GetFlags() : RF_NoFlags;
+			UObject* Template = Defaults ? GetObjectPropertyValue(Defaults) : nullptr;
+
 			// Existing value did not exist or it could not be used as a template
 			// Existing value may be null in case we were serializing an array of UObjects that failed to load (missing import class). Since the array is first pre-allocated with null values
 			// it will not have any existing objects to instantiate
-			NewDefaultObjectValue = NewObject<UObject>(Outer, PropertyClass);
+			NewDefaultObjectValue = NewObject<UObject>(Outer, PropertyClass, NewName, NewFlags, Template);
 		}
 	}
 
 	return NewDefaultObjectValue;
 }
 
-void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObject> OldValue) const
+void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObject> OldValue, const void* Defaults) const
 {
 	const TObjectPtr<UObject> Object = GetObjectPtrPropertyValue(ValueAddress);
 	if (!Object)
@@ -917,7 +928,7 @@ void FObjectPropertyBase::CheckValidObject(void* ValueAddress, TObjectPtr<UObjec
 				FString DefaultValueFailureReason;
 				if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
 				{
-					DefaultValue = ConstructDefaultObjectValueIfNecessary(OldValue, &DefaultValueFailureReason);
+					DefaultValue = ConstructDefaultObjectValueIfNecessary(OldValue, &DefaultValueFailureReason, Defaults);
 					if (!DefaultValueFailureReason.IsEmpty())
 					{
 						DefaultValueFailureReason.InsertAt(0, TEXT(" as "));

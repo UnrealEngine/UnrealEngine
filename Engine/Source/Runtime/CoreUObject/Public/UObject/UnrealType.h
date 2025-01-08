@@ -2641,7 +2641,7 @@ public:
 	FORCEINLINE void SetPropertyClass(UClass* NewPropertyClass) { PropertyClass = NewPropertyClass; }
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-	virtual void CheckValidObject(void* ValueAddress, TObjectPtr<UObject> OldValue) const;
+	virtual void CheckValidObject(void* ValueAddress, TObjectPtr<UObject> OldValue, const void* Defaults = nullptr) const;
 	virtual bool AllowObjectTypeReinterpretationTo(const FObjectPropertyBase* Other) const;
 
 protected:
@@ -2653,9 +2653,10 @@ protected:
 	 * Used for making sure non-nullable properties have valid values.
 	 * @param ExistingValue Previous object value (can be null)
 	 * @param OutFailureReason An optional output string describing the reason why null was returned.
+	 * @param Defaults Defaults object to use when constructing the object value (can be null).
 	 * @return Pointer that should be assigned to the property value, or null if a default value could not be created.
 	 */
-	UObject* ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, FString* OutFailureReason = nullptr) const;
+	UObject* ConstructDefaultObjectValueIfNecessary(UObject* ExistingValue, FString* OutFailureReason = nullptr, const void* Defaults = nullptr) const;
 
 	// Disable false positive buffer overrun warning during pgoprofile linking step
 	PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
@@ -2917,8 +2918,9 @@ public:
 	 * @param Value Property address
 	 * @param CurrentValue Current Object value
 	 * @param ObjectValue Deserialized Object value
+	 * @param Defaults Defaults used during serialization
 	 */
-	void PostSerializeObjectItem(FArchive& SerializingArchive, void* Value, UObject* CurrentValue, UObject* ObjectValue, EObjectPropertyOptions Options = EObjectPropertyOptions::None) const;
+	void PostSerializeObjectItem(FArchive& SerializingArchive, void* Value, UObject* CurrentValue, UObject* ObjectValue, EObjectPropertyOptions Options = EObjectPropertyOptions::None, const void* Defaults = nullptr) const;
 
 	inline TObjectPtr<UObject>* GetObjectPtrPropertyValuePtr(const void* PropertyValueAddress) const
 	{
