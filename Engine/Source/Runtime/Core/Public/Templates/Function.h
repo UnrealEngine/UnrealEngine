@@ -482,6 +482,9 @@ namespace UE::Core::Private::Function
 			Storage.Unbind();
 		}
 
+		/**
+		 * Removes any bound callable from the function, restoring it to the default 'empty' state.
+		 */
 		void Reset()
 		{
 			if (Callable)
@@ -762,11 +765,12 @@ public:
 	}
 
 	/**
-	 * Removes any bound callable from the TFunction, restoring it to the default 'empty' state.
+	 * Assignment to null is a form of Reset.
 	 */
-	void Reset()
+	TFunction& operator=(TYPE_OF_NULLPTR)
 	{
-		*this = nullptr;
+		Super::Reset();
+		return *this;
 	}
 
 	/**
