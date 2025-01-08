@@ -92,9 +92,18 @@ void UMassNavMeshNavigationBoundaryProcessor::Execute(FMassEntityManager& Entity
 				const FMassNavMeshPathPoint& Portal = ShortPath.Points[Index];
 				const FMassNavMeshPathPoint& NextPortal = ShortPath.Points[Index+1];
 
-				// Left side: reverse start and end to keep the normal inside.
-				Edges.AvoidanceEdges.Add(FNavigationAvoidanceEdge(NextPortal.Left, Portal.Left));
-				Edges.AvoidanceEdges.Add(FNavigationAvoidanceEdge(Portal.Right, NextPortal.Right));
+				// If the points are too close, just ignore the edges.
+
+				if (!(NextPortal.Left - Portal.Left).IsNearlyZero())
+				{
+					// Left side: reverse start and end to keep the normal inside.
+					Edges.AvoidanceEdges.Add(FNavigationAvoidanceEdge(NextPortal.Left, Portal.Left));
+				}
+
+				if (!(Portal.Right - NextPortal.Right).IsNearlyZero())
+				{
+					Edges.AvoidanceEdges.Add(FNavigationAvoidanceEdge(Portal.Right, NextPortal.Right));
+				}
 			}
 		}
 	});

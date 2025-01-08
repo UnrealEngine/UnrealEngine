@@ -170,7 +170,7 @@ struct MASSNAVIGATION_API FNavigationAvoidanceEdge
 	{
 		Start = InStart;
 		End = InEnd;
-		LeftDir = FVector::CrossProduct((End - Start).GetSafeNormal(), FVector::UpVector);
+		LeftDir = FVector::CrossProduct((End - Start), FVector::UpVector).GetSafeNormal();
 	}
 	FVector Start = FVector::ZeroVector;
 	FVector End = FVector::ZeroVector;

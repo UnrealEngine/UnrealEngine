@@ -734,8 +734,6 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 				{
 					if (Contact.bAlongTheEdge && Contact.Distance > -AgentRadius)
 					{
-						check(Contact.Normal.IsNormalized());
-
 						// Separation force (stay away from obstacles if possible)
 						const FVector::FReal SeparationPenalty = (EnvironmentSeparationAgentRadius + MovingAvoidanceParams.EnvironmentSeparationDistance) - Contact.Distance;
 
