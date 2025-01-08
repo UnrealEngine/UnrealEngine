@@ -630,9 +630,9 @@ namespace PCGBasePointData
 	{
 		TUniquePtr<IPCGAttributeAccessor> Accessor;
 
-		if (InSelector.GetSelection() == EPCGAttributePropertySelection::PointProperty)
+		if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property)
 		{
-			const FName PropertyName = InSelector.GetName();
+			const FName PropertyName = InSelector.GetPropertyName();
 
 			if (const int64 EnumValue = StaticEnum<EPCGPointNativeProperties>()->GetValueByName(PropertyName); EnumValue != INDEX_NONE)
 			{

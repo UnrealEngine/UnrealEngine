@@ -80,8 +80,11 @@ struct FPCGCustomVersion
 		// Attributes and tags can now contain spaces and will no longer be parsed by spaces.
 		AttributesAndTagsCanContainSpaces = 23,
 
-		// MultiLevelMetadata
+		// Multi Layer Metadata
 		MultiLevelMetadata = 24,
+
+		// Refactor of the Attribute Property selector to deprecate point properties and support any property.
+		AttributePropertySelectorDeprecatePointProperties = 25,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

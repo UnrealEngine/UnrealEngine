@@ -30,6 +30,11 @@ namespace PCGAttributePropertySelectorDetails
 		{
 			for (int32 i = 0; i < EnumPtr->NumEnums() - 1; ++i)
 			{
+				if (EnumPtr->HasMetaData(TEXT("Hidden"), i))
+				{
+					continue;
+				}
+				
 				FString EnumName = EnumPtr->GetDisplayNameTextByIndex(i).ToString();
 				EnumType EnumValue = (EnumType)EnumPtr->GetValueByIndex(i);
 				FText Tooltip = EnumPtr->GetToolTipTextByIndex(i);

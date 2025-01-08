@@ -223,7 +223,7 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 			}
 
 			// For Points with $Position as the selection, nothing is needed. For all other conditions, set the position based on the selected attribute/property.
-			if (OutPointArray.IsEmpty() || (Selector.GetSelection() == EPCGAttributePropertySelection::PointProperty && Selector.GetPointProperty() != EPCGPointProperties::Position))
+			if (OutPointArray.IsEmpty() || (Selector.GetSelection() == EPCGAttributePropertySelection::Property && Selector.GetPointProperty() != EPCGPointProperties::Position))
 			{
 				return;
 			}

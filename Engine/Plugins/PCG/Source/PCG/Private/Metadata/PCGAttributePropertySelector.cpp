@@ -14,11 +14,48 @@ namespace PCGAttributePropertySelectorConstants
 {
 	static const TCHAR* PropertyPrefix = TEXT("$");
 	static const TCHAR* ExtraSeparator = TEXT(".");
+	static const TCHAR* LayerPrefix = TEXT("@");
 	static const TCHAR PropertyPrefixChar = PropertyPrefix[0];
+	static const TCHAR LayerPrefixChar = LayerPrefix[0];
 	static const TCHAR ExtraSeparatorChar = ExtraSeparator[0];
 
 	static const FString ExportTextLeftSentinel = TEXT("PCGBegin(");
 	static const FString ExportTextRightSentinel = TEXT(")PCGEnd");
+}
+
+namespace PCGAttributePropertySelector
+{
+	bool IsReservedAttributeName(const FName& InName)
+	{
+		return InName == PCGMetadataAttributeConstants::LastAttributeName ||
+			InName == PCGMetadataAttributeConstants::LastCreatedAttributeName ||
+			InName == PCGMetadataAttributeConstants::SourceAttributeName ||
+			InName == PCGMetadataAttributeConstants::SourceNameAttributeName;
+	}
+}
+
+bool FPCGAttributePropertySelector::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FPCGCustomVersion::GUID);
+
+	// Don't actually serialize, just write the custom version for PostSerialize
+	return false;
+}
+
+void FPCGAttributePropertySelector::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITOR
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE))
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (Ar.CustomVer(FPCGCustomVersion::GUID) < FPCGCustomVersion::AttributePropertySelectorDeprecatePointProperties
+			&& (Selection == EPCGAttributePropertySelection::PointProperty || Selection == EPCGAttributePropertySelection::Property))
+		{
+			SetPointProperty(PointProperty_DEPRECATED, /*bResetExtraNames=*/false);
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif // WITH_EDITOR
 }
 
 bool FPCGAttributePropertySelector::ExportTextItem(FString& ValueStr, FPCGAttributePropertySelector const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
@@ -62,20 +99,8 @@ bool FPCGAttributePropertySelector::ImportTextItem(const TCHAR*& Buffer, int32 P
 
 FName FPCGAttributePropertySelector::GetName() const
 {
-	switch (Selection)
+	switch (GetSelection())
 	{
-	case EPCGAttributePropertySelection::PointProperty:
-	{
-		if (const UEnum* EnumPtr = StaticEnum<EPCGPointProperties>())
-		{
-			// Need to use the string version and not the name version, because the name verison has "EPCGPointProperties::" as a prefix.
-			return FName(EnumPtr->GetNameStringByValue((int64)PointProperty));
-		}
-		else
-		{
-			return NAME_None;
-		}
-	}
 	case EPCGAttributePropertySelection::ExtraProperty:
 	{
 		if (const UEnum* EnumPtr = StaticEnum<EPCGExtraProperties>())
@@ -91,6 +116,10 @@ FName FPCGAttributePropertySelector::GetName() const
 	{
 		return GetAttributeName();
 	}
+	case EPCGAttributePropertySelection::Property:
+	{
+		return GetPropertyName();
+	}
 	default:
 		return NAME_None;
 	}
@@ -98,64 +127,100 @@ FName FPCGAttributePropertySelector::GetName() const
 
 bool FPCGAttributePropertySelector::SetAttributeName(FName InAttributeName, bool bResetExtraNames)
 {
-	const bool bHasExtraNames = !ExtraNames.IsEmpty();
+	bool bHasChanged = false;
 	if (bResetExtraNames)
 	{
-		ExtraNames.Empty();
+		bHasChanged |= ResetExtraNames();
 	}
 
-	if (Selection == EPCGAttributePropertySelection::Attribute && GetAttributeName() == InAttributeName)
-	{
-		// Nothing changed, except perhaps the extra names
-		return (bHasExtraNames && bResetExtraNames);
-	}
-	else
+	if (Selection != EPCGAttributePropertySelection::Attribute || GetAttributeName() != InAttributeName)
 	{
 		Selection = EPCGAttributePropertySelection::Attribute;
 		AttributeName = InAttributeName;
-		return true;
+		bHasChanged = true;
 	}
+
+	return bHasChanged;
+}
+
+bool FPCGAttributePropertySelector::SetLayerName(FName InLayerName, bool bResetExtraNames)
+{
+	bool bHasChanged = false;
+	if (bResetExtraNames)
+	{
+		bHasChanged |= ResetExtraNames();
+	}
+
+	if (GetLayerName() != InLayerName)
+	{
+		LayerName = InLayerName;
+		bHasChanged = true;
+	}
+
+	return bHasChanged;
+}
+
+bool FPCGAttributePropertySelector::SetPropertyName(FName InPropertyName, bool bResetExtraNames)
+{
+	bool bHasChanged = false;
+	if (bResetExtraNames)
+	{
+		bHasChanged |= ResetExtraNames();
+	}
+
+	if (Selection != EPCGAttributePropertySelection::Property || GetPropertyName() != InPropertyName)
+	{
+		Selection = EPCGAttributePropertySelection::Property;
+		PropertyName = InPropertyName;
+		bHasChanged = true;
+	}
+
+	return bHasChanged;
 }
 
 bool FPCGAttributePropertySelector::SetPointProperty(EPCGPointProperties InPointProperty, bool bResetExtraNames)
 {
-	const bool bHasExtraNames = !ExtraNames.IsEmpty();
-	if (bResetExtraNames)
-	{
-		ExtraNames.Empty();
-	}
-
-	if (Selection == EPCGAttributePropertySelection::PointProperty && InPointProperty == PointProperty)
-	{
-		// Nothing changed, except perhaps the extra names
-		return (bHasExtraNames && bResetExtraNames);
-	}
-	else
-	{
-		Selection = EPCGAttributePropertySelection::PointProperty;
-		PointProperty = InPointProperty;
-		return true;
-	}
+	UEnum* EnumPtr = StaticEnum<EPCGPointProperties>();
+	check(EnumPtr);
+	
+	const bool bHasChanged = SetPropertyName(*EnumPtr->GetNameStringByValue(static_cast<int64>(InPointProperty)), bResetExtraNames);
+	
+	return bHasChanged;
 }
 
 bool FPCGAttributePropertySelector::SetExtraProperty(EPCGExtraProperties InExtraProperty, bool bResetExtraNames)
 {
-	const bool bHasExtraNames = !ExtraNames.IsEmpty();
+	bool bHasChanged = false;
 	if (bResetExtraNames)
 	{
-		ExtraNames.Empty();
+		bHasChanged |= ResetExtraNames();
 	}
 
-	if (Selection == EPCGAttributePropertySelection::ExtraProperty && InExtraProperty == ExtraProperty)
-	{
-		// Nothing changed, except perhaps the extra names
-		return (bHasExtraNames && bResetExtraNames);
-	}
-	else
+	if (Selection != EPCGAttributePropertySelection::ExtraProperty || InExtraProperty != ExtraProperty)
 	{
 		Selection = EPCGAttributePropertySelection::ExtraProperty;
 		ExtraProperty = InExtraProperty;
-		return true;
+		bHasChanged = true;
+	}
+
+	return bHasChanged;
+}
+
+FString FPCGAttributePropertySelector::GetLayerString(bool bAddLeadingQualifier) const
+{
+	const FName Layer = GetLayerName();
+	if (Layer == NAME_None)
+	{
+		return FString{};
+	}
+	
+	if (bAddLeadingQualifier)
+	{
+		return FString(PCGAttributePropertySelectorConstants::LayerPrefix) + Layer.ToString();
+	}
+	else
+	{
+		return Layer.ToString();
 	}
 }
 
@@ -193,10 +258,18 @@ FString FPCGAttributePropertySelector::GetAttributePropertyAccessorsString(bool 
 
 FString FPCGAttributePropertySelector::ToString() const
 {
+	const FString Layer = GetLayerString(/*bAddLeadingQualifier=*/true);
 	const FString Attribute = GetAttributePropertyString(/*bAddPropertyQualifier=*/true);
 	const FString Accessors = GetAttributePropertyAccessorsString(/*bAddLeadingSeparator*/true);
 
-	return Attribute + Accessors;
+	if (Layer.IsEmpty())
+	{
+		return Attribute + Accessors;
+	}
+	else
+	{
+		return Layer + PCGAttributePropertySelectorConstants::ExtraSeparator + Attribute + Accessors;
+	}
 }
 
 bool FPCGAttributePropertySelector::operator==(const FPCGAttributePropertySelector& Other) const
@@ -206,17 +279,17 @@ bool FPCGAttributePropertySelector::operator==(const FPCGAttributePropertySelect
 
 bool FPCGAttributePropertySelector::IsSame(const FPCGAttributePropertySelector& Other, bool bIncludeExtraNames) const
 {
-	if (Selection != Other.Selection || (bIncludeExtraNames && ExtraNames != Other.ExtraNames))
+	if (GetSelection() != Other.GetSelection() || LayerName != Other.LayerName || (bIncludeExtraNames && ExtraNames != Other.ExtraNames))
 	{
 		return false;
 	}
 
-	switch (Selection)
+	switch (GetSelection())
 	{
 	case EPCGAttributePropertySelection::Attribute:
 		return GetAttributeName() == Other.GetAttributeName();
-	case EPCGAttributePropertySelection::PointProperty:
-		return PointProperty == Other.PointProperty;
+	case EPCGAttributePropertySelection::Property:
+		return GetPropertyName() == Other.GetPropertyName();
 	case EPCGAttributePropertySelection::ExtraProperty:
 		return ExtraProperty == Other.ExtraProperty;
 	default:
@@ -227,17 +300,20 @@ bool FPCGAttributePropertySelector::IsSame(const FPCGAttributePropertySelector& 
 void FPCGAttributePropertySelector::ImportFromOtherSelector(const FPCGAttributePropertySelector& InOther)
 {
 	Selection = InOther.GetSelection();
+	LayerName = InOther.GetLayerName();
 
-	switch (Selection)
+	switch (GetSelection())
 	{
 	case EPCGAttributePropertySelection::Attribute:
 		SetAttributeName(InOther.GetAttributeName());
 		break;
-	case EPCGAttributePropertySelection::PointProperty:
-		SetPointProperty(InOther.GetPointProperty());
+	case EPCGAttributePropertySelection::Property:
+		SetPropertyName(InOther.GetPropertyName());
 		break;
 	case EPCGAttributePropertySelection::ExtraProperty:
 		SetExtraProperty(InOther.GetExtraProperty());
+		break;
+	default:
 		break;
 	}
 
@@ -254,96 +330,148 @@ bool FPCGAttributePropertySelector::IsValid() const
 		return false;
 	}
 
-	return (Selection != EPCGAttributePropertySelection::Attribute) || 
-		ThisAttributeName == PCGMetadataAttributeConstants::LastAttributeName ||
-		ThisAttributeName == PCGMetadataAttributeConstants::LastCreatedAttributeName ||
-		ThisAttributeName == PCGMetadataAttributeConstants::SourceAttributeName ||
-		ThisAttributeName == PCGMetadataAttributeConstants::SourceNameAttributeName ||
+	return (Selection != EPCGAttributePropertySelection::Attribute) ||
+		PCGAttributePropertySelector::IsReservedAttributeName(ThisAttributeName) ||
 		FPCGMetadataAttributeBase::IsValidName(ThisAttributeName);
+}
+
+bool FPCGAttributePropertySelector::Reset()
+{
+	bool bHasChanged = false;
+	if (LayerName != NAME_None)
+	{
+		bHasChanged = true;
+		LayerName = NAME_None;
+	}
+
+	if (AttributeName != NAME_None)
+	{
+		bHasChanged = true;
+		AttributeName = NAME_None;
+	}
+	
+	if (PropertyName != NAME_None)
+	{
+		bHasChanged = true;
+		PropertyName = NAME_None;
+	}
+
+
+	bHasChanged |= ResetExtraNames();
+
+	return bHasChanged;
+}
+
+bool FPCGAttributePropertySelector::ResetExtraNames()
+{
+	if (!ExtraNames.IsEmpty())
+	{
+		ExtraNames.Empty();
+		return true;
+	}
+	else
+	{
+		return false;
+	}
 }
 
 bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 {
-	TArray<FString> NewValues;
 	if (NewValue.IsEmpty())
 	{
-		NewValues.Add(NewValue);
+		const FPCGAttributePropertySelector Previous = *this;
+		Reset();
+		return *this == Previous;
+	}
+	
+	TArray<FString> NewValues;
+	NewValue.ParseIntoArray(NewValues, PCGAttributePropertySelectorConstants::ExtraSeparator, /*InCullEmpty=*/ false);
+
+	check(!NewValues.IsEmpty())
+
+	// TODO: If we ever have to support multiple layers, this has to change
+	const bool bHasLayerName = !NewValues[0].IsEmpty() && NewValues[0][0] == PCGAttributePropertySelectorConstants::LayerPrefixChar && !PCGAttributePropertySelector::IsReservedAttributeName(*NewValues[0]);
+	const int32 PropertyIndex = bHasLayerName ? 1 : 0;
+	const bool bHasProperty = NewValues.Num() > PropertyIndex && !NewValues[PropertyIndex].IsEmpty() && NewValues[PropertyIndex][0] == PCGAttributePropertySelectorConstants::PropertyPrefixChar;
+
+	const int32 ExtraNameIndex = PropertyIndex + 1;
+	
+	TArray<FString> ExtraNamesTemp;
+	if (NewValues.Num() > ExtraNameIndex)
+	{
+		ExtraNamesTemp.Append(&NewValues[ExtraNameIndex], NewValues.Num() - ExtraNameIndex);
+	}
+
+	bool bHasChanged = ExtraNamesTemp != ExtraNames;
+	ExtraNames = MoveTemp(ExtraNamesTemp);
+
+	if (bHasLayerName)
+	{
+		bHasChanged |= SetLayerName(*NewValues[0].RightChop(1), /*bResetExtraNames=*/ false);
+	}
+	
+	if (bHasProperty)
+	{
+		const FString NewNameWithoutPrefix = NewValues[PropertyIndex].RightChop(1);
+		const UEnum* EnumPtr = StaticEnum<EPCGExtraProperties>();
+		check(EnumPtr);
+		
+		const int32 Index = EnumPtr->GetIndexByNameString(NewNameWithoutPrefix);
+		if (Index != INDEX_NONE)
+		{
+			return SetExtraProperty(static_cast<EPCGExtraProperties>(EnumPtr->GetValueByIndex(Index)), /*bResetExtraNames=*/ false) || bHasChanged;
+		}
+		else
+		{
+			return SetPropertyName(*NewNameWithoutPrefix, /*bResetExtraNames=*/ false) || bHasChanged;
+		}
 	}
 	else
 	{
-		NewValue.ParseIntoArray(NewValues, PCGAttributePropertySelectorConstants::ExtraSeparator, /*InCullEmpty=*/ false);
+		return SetAttributeName(*NewValues[PropertyIndex], /*bResetExtraNames=*/ false) || bHasChanged;
 	}
-
-	const FString& NewName = NewValues[0];
-	TArray<FString> ExtraNamesTemp;
-	if (NewValues.Num() > 1)
-	{
-		ExtraNamesTemp.Append(&NewValues[1], NewValues.Num() - 1);
-	}
-
-	const bool bExtraChanged = ExtraNamesTemp != ExtraNames;
-	ExtraNames = MoveTemp(ExtraNamesTemp);
-
-	if (!NewName.IsEmpty() && NewName[0] == PCGAttributePropertySelectorConstants::PropertyPrefixChar)
-	{
-		// Remove the first character of the name, where the first character is $.
-		const FString NewNameWithoutPrefix = NewName.RightChop(1);
-
-		if (const UEnum* EnumPtr = StaticEnum<EPCGPointProperties>())
-		{
-			int32 Index = EnumPtr->GetIndexByNameString(NewNameWithoutPrefix);
-			if (Index != INDEX_NONE)
-			{
-				return SetPointProperty(static_cast<EPCGPointProperties>(EnumPtr->GetValueByIndex(Index)), /*bResetExtraNames=*/ false) || bExtraChanged;
-			}
-		}
-
-		if (const UEnum* EnumPtr = StaticEnum<EPCGExtraProperties>())
-		{
-			int32 Index = EnumPtr->GetIndexByNameString(NewNameWithoutPrefix);
-			if (Index != INDEX_NONE)
-			{
-				return SetExtraProperty(static_cast<EPCGExtraProperties>(EnumPtr->GetValueByIndex(Index)), /*bResetExtraNames=*/ false) || bExtraChanged;
-			}
-		}
-	}
-
-	return SetAttributeName(NewName.IsEmpty() ? NAME_None : FName(NewName), /*bResetExtraNames=*/ false) || bExtraChanged;
 }
 
 void FPCGAttributePropertySelector::AddToCrc(FArchiveCrc32& Ar) const
 {
-	Ar << Selection;
+	EPCGAttributePropertySelection RealSelection = GetSelection();
+	Ar << RealSelection;
+	Ar << const_cast<FName&>(LayerName);
 	Ar << const_cast<TArray<FString>&>(ExtraNames);
 
-	switch (Selection)
+	switch (RealSelection)
 	{
 	case EPCGAttributePropertySelection::Attribute:
 		Ar << const_cast<FName&>(AttributeName);
 		break;
-	case EPCGAttributePropertySelection::PointProperty:
-		Ar << PointProperty;
+	case EPCGAttributePropertySelection::Property:
+		Ar << const_cast<FName&>(PropertyName);
 		break;
 	case EPCGAttributePropertySelection::ExtraProperty:
 		Ar << ExtraProperty;
+		break;
+	default:
 		break;
 	}
 }
 
 uint32 GetTypeHash(const FPCGAttributePropertySelector& Selector)
 {
-	uint32 Hash = GetTypeHash(Selector.Selection);
-	if (Selector.Selection == EPCGAttributePropertySelection::Attribute)
+	uint32 Hash = HashCombine(GetTypeHash(Selector.Selection), GetTypeHash(Selector.LayerName));
+	
+	switch (Selector.GetSelection())
 	{
+	case EPCGAttributePropertySelection::Attribute:
 		Hash = HashCombine(Hash, GetTypeHash(Selector.AttributeName));
-	}
-	else if (Selector.Selection == EPCGAttributePropertySelection::PointProperty)
-	{
-		Hash = HashCombine(Hash, GetTypeHash(Selector.PointProperty));
-	}
-	else
-	{
+		break;
+	case EPCGAttributePropertySelection::Property:
+		Hash = HashCombine(Hash, GetTypeHash(Selector.PropertyName));
+		break;
+	case EPCGAttributePropertySelection::ExtraProperty:
 		Hash = HashCombine(Hash, GetTypeHash(Selector.ExtraProperty));
+		break;
+	default:
+		break;
 	}
 
 	for (const FString& ExtraName : Selector.ExtraNames)
@@ -352,6 +480,22 @@ uint32 GetTypeHash(const FPCGAttributePropertySelector& Selector)
 	}
 
 	return Hash;
+}
+
+EPCGPointProperties FPCGAttributePropertySelector::GetPointProperty() const
+{
+	UEnum* EnumPtr = StaticEnum<EPCGPointProperties>();
+	check(EnumPtr);
+		
+	const int32 Index = EnumPtr->GetIndexByName(PropertyName);
+	if (Index != INDEX_NONE)
+	{
+		return static_cast<EPCGPointProperties>(EnumPtr->GetValueByIndex(Index));
+	}
+	else
+	{
+		return EPCGPointProperties::Invalid;
+	}
 }
 
 bool FPCGAttributePropertySelector::IsBasicAttribute() const
@@ -479,19 +623,29 @@ bool FPCGAttributePropertyOutputSelector::SerializeFromMismatchedTag(const struc
 
 ///////////////////////////////////////////////////////////////////////
 
-bool UPCGAttributePropertySelectorBlueprintHelpers::SetPointProperty(FPCGAttributePropertySelector& Selector, EPCGPointProperties InPointProperty)
+bool UPCGAttributePropertySelectorBlueprintHelpers::SetPointProperty(FPCGAttributePropertySelector& Selector, EPCGPointProperties InPointProperty, bool bResetExtraNames)
 {
-	return Selector.SetPointProperty(InPointProperty);
+	return Selector.SetPointProperty(InPointProperty, bResetExtraNames);
 }
 
-bool UPCGAttributePropertySelectorBlueprintHelpers::SetAttributeName(FPCGAttributePropertySelector& Selector, FName InAttributeName)
+bool UPCGAttributePropertySelectorBlueprintHelpers::SetAttributeName(FPCGAttributePropertySelector& Selector, FName InAttributeName, bool bResetExtraNames)
 {
-	return Selector.SetAttributeName(InAttributeName);
+	return Selector.SetAttributeName(InAttributeName, bResetExtraNames);
 }
 
-bool UPCGAttributePropertySelectorBlueprintHelpers::SetExtraProperty(FPCGAttributePropertySelector& Selector, EPCGExtraProperties InExtraProperty)
+bool UPCGAttributePropertySelectorBlueprintHelpers::SetPropertyName(FPCGAttributePropertySelector& Selector, FName InPropertyName, bool bResetExtraNames)
 {
-	return Selector.SetExtraProperty(InExtraProperty);
+	return Selector.SetPropertyName(InPropertyName, bResetExtraNames);
+}
+
+bool UPCGAttributePropertySelectorBlueprintHelpers::SetLayerName(FPCGAttributePropertySelector& Selector, FName InLayerName, bool bResetExtraNames)
+{
+	return Selector.SetLayerName(InLayerName, bResetExtraNames);
+}
+
+bool UPCGAttributePropertySelectorBlueprintHelpers::SetExtraProperty(FPCGAttributePropertySelector& Selector, EPCGExtraProperties InExtraProperty, bool bResetExtraNames)
+{
+	return Selector.SetExtraProperty(InExtraProperty, bResetExtraNames);
 }
 
 EPCGAttributePropertySelection UPCGAttributePropertySelectorBlueprintHelpers::GetSelection(const FPCGAttributePropertySelector& Selector)
@@ -519,6 +673,16 @@ const TArray<FString>& UPCGAttributePropertySelectorBlueprintHelpers::GetExtraNa
 	return Selector.GetExtraNames();
 }
 
+FName UPCGAttributePropertySelectorBlueprintHelpers::GetPropertyName(const FPCGAttributePropertySelector& Selector)
+{
+	return Selector.GetPropertyName();
+}
+
+FName UPCGAttributePropertySelectorBlueprintHelpers::GetLayerName(const FPCGAttributePropertySelector& Selector)
+{
+	return Selector.GetLayerName();
+}
+
 FName UPCGAttributePropertySelectorBlueprintHelpers::GetName(const FPCGAttributePropertySelector& Selector)
 {
 	return Selector.GetName();
@@ -529,7 +693,7 @@ FPCGAttributePropertyInputSelector UPCGAttributePropertySelectorBlueprintHelpers
 	return Selector.CopyAndFixLast(InData);
 }
 
-FPCGAttributePropertyOutputSelector UPCGAttributePropertySelectorBlueprintHelpers::CopyAndFixSource(const FPCGAttributePropertyOutputSelector& OutputSelector, const FPCGAttributePropertyInputSelector& InputSelector)
+FPCGAttributePropertyOutputSelector UPCGAttributePropertySelectorBlueprintHelpers::CopyAndFixSource(const FPCGAttributePropertyOutputSelector& OutputSelector, const FPCGAttributePropertyInputSelector& InputSelector, const UPCGData* InOptionalData)
 {
-	return OutputSelector.CopyAndFixSource(&InputSelector);
+	return OutputSelector.CopyAndFixSource(&InputSelector, InOptionalData);
 }

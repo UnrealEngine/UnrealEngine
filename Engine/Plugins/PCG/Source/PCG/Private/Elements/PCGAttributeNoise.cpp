@@ -194,7 +194,7 @@ FPCGElementPtr UPCGAttributeNoiseSettings::CreateElement() const
 TArray<FPCGPinProperties> UPCGAttributeNoiseSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& InputPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::PointOrParam);
+	FPCGPinProperties& InputPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Any);
 	InputPinProperty.SetRequiredPin();
 	return PinProperties;
 }
@@ -202,7 +202,7 @@ TArray<FPCGPinProperties> UPCGAttributeNoiseSettings::InputPinProperties() const
 TArray<FPCGPinProperties> UPCGAttributeNoiseSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::PointOrParam);
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Any);
 
 	return PinProperties;
 }
@@ -217,16 +217,7 @@ EPCGDataType UPCGAttributeNoiseSettings::GetCurrentPinTypes(const UPCGPin* InPin
 
 	// Output pin narrows to union of inputs on first pin
 	const EPCGDataType InputTypeUnion = GetTypeUnionOfIncidentEdges(PCGPinConstants::DefaultInputLabel);
-
-	// Spatial is collapsed into points
-	if (InputTypeUnion != EPCGDataType::None && (InputTypeUnion & EPCGDataType::Spatial) == InputTypeUnion)
-	{
-		return EPCGDataType::Point;
-	}
-	else
-	{
-		return (InputTypeUnion != EPCGDataType::None) ? InputTypeUnion : (EPCGDataType::PointOrParam);
-	}
+	return (InputTypeUnion != EPCGDataType::None) ? InputTypeUnion : (EPCGDataType::Any);
 }
 
 bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
@@ -348,7 +339,7 @@ bool FPCGAttributeNoiseElement::ExecuteInternal(FPCGContext* InContext) const
 		const TArray<FPCGPoint>* InputPoints = InputPointData ? &InputPointData->GetPoints() : nullptr;
 
 		// Force clamp on Density
-		const bool bClampResult = Settings->bClampResult || (Context->OutputTarget.GetSelection() == EPCGAttributePropertySelection::PointProperty && Context->OutputTarget.GetPointProperty() == EPCGPointProperties::Density);
+		const bool bClampResult = Settings->bClampResult || (Context->OutputTarget.GetSelection() == EPCGAttributePropertySelection::Property && Context->OutputTarget.GetPointProperty() == EPCGPointProperties::Density);
 
 		const bool bDone = PCGMetadataAttribute::CallbackWithRightType(Context->InputAccessor->GetUnderlyingType(), [Settings, Context, Seed, bClampResult, InputPoints](auto&& Dummy) -> bool
 		{

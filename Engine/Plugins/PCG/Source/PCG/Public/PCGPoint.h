@@ -25,7 +25,9 @@ enum class EPCGPointProperties : uint8
 	LocalCenter UMETA(Tooltip = "The local center location of the point's volume, halfway between the minimum and maximum bounds."),
 	Seed UMETA(Tooltip = "Used to seed random processes during various operations."),
 	LocalSize UMETA(Tooltip = "The difference between the maximum and minimum bounds of the point."),
-	ScaledLocalSize UMETA(Tooltip = "The difference between the maximum and minimum bounds of the point, after only the scale has been applied.")
+	ScaledLocalSize UMETA(Tooltip = "The difference between the maximum and minimum bounds of the point, after only the scale has been applied."),
+
+	Invalid = 255 UMETA(Hidden)
 };
 
 USTRUCT(BlueprintType)

@@ -169,7 +169,7 @@ TUniquePtr<IPCGAttributeAccessor> UPCGPointData::CreateStaticAccessor(const FPCG
 {
 	TUniquePtr<IPCGAttributeAccessor> Accessor;
 	
-	if (InSelector.GetSelection() == EPCGAttributePropertySelection::PointProperty)
+	if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property)
 	{
 		const FName PropertyName = InSelector.GetName();
 		if (const FProperty* Property = FPCGPoint::StaticStruct()->FindPropertyByName(PropertyName))
