@@ -1141,7 +1141,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	{
 		if(UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(InObject))
 		{
-			check(InWidget->GetType() == SGraphEditor::StaticWidgetClass().GetWidgetType());
+			check(InWidget->GetType() == TEXT("SGraphEditor"));
 			TSharedPtr<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(InWidget);
 			GraphEditor->JumpToNode(EdGraphNode, false);
 		}

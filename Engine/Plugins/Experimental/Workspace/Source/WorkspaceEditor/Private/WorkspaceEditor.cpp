@@ -348,10 +348,10 @@ void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects)
 				TSharedRef<SWidget> TabContentWidget = WorkspaceTabWrapper->GetContent();
 
 				// If this is a built-in graph editor widget, supply the inner SGraphEditor
-				if(TabContentWidget->GetType() == SGraphDocument::StaticWidgetClass().GetWidgetType())
+				if(TabContentWidget->GetType() == TEXT("SGraphDocument"))
 				{
 					TabContentWidget = StaticCastSharedRef<SGraphDocument>(TabContentWidget)->GraphEditor.ToSharedRef();
-					check(TabContentWidget->GetType() == SGraphEditor::StaticWidgetClass().GetWidgetType());
+					check(TabContentWidget->GetType() == TEXT("SGraphEditor"));
 				}
 
 				DocumentSubObjectArgs->OnPostDocumentOpenedForSubObject.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), Object), TabContentWidget, OriginalObject);
