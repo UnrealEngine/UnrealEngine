@@ -18,7 +18,7 @@
 		{
 			"Name": "PlasticSourceControl",
 			"Type": "UncookedOnly",
-			"LoadingPhase": "EarliestPossible",
+			"LoadingPhase": "PreEarlyLoadingScreen",
 			"PlatformAllowList": [
 				"Win64",
 				"Linux"
