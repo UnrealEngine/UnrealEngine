@@ -2,6 +2,8 @@
 
 #include "SFilterExpressionHelpDialog.h"
 #include "Filters/SequencerTextFilterExpressionContext.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -11,17 +13,75 @@
 
 #define LOCTEXT_NAMESPACE "SFilterExpressionHelpDialog"
 
+FFilterExpressionHelpDialogConfig::FFilterExpressionHelpDialogConfig()
+{
+	DialogTitle = LOCTEXT("DialogTitle", "Text Filter Expression Help");
+	DocumentationLink = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/advanced-search-syntax-in-unreal-engine");
+}
+
 const FSlateColor SFilterExpressionHelpDialog::KeyColor = FStyleColors::AccentBlue;
 const FSlateColor SFilterExpressionHelpDialog::ValueColor = FStyleColors::AccentOrange;
 
-void SFilterExpressionHelpDialog::Construct(const FArguments& InArgs)
+TMap<FName, TSharedPtr<SFilterExpressionHelpDialog>> SFilterExpressionHelpDialog::DialogInstance;
+
+void SFilterExpressionHelpDialog::Open(FFilterExpressionHelpDialogConfig&& InConfig)
 {
-	HeaderText = InArgs._HeaderText;
-	DocumentationLink = InArgs._DocumentationLink;
-	TextFilterExpressionContexts = InArgs._TextFilterExpressionContexts;
+	const FName IdentifierName = InConfig.IdentifierName;
+
+	if (DialogInstance.Contains(IdentifierName)
+		&& DialogInstance[IdentifierName].IsValid()
+		&& DialogInstance[IdentifierName]->IsVisible())
+	{
+		DialogInstance[IdentifierName]->BringToFront();
+		return;
+	}
+
+	DialogInstance.Add(IdentifierName, SNew(SFilterExpressionHelpDialog, MoveTemp(InConfig)));
+
+	DialogInstance[IdentifierName]->GetOnWindowClosedEvent().AddLambda([IdentifierName](const TSharedRef<SWindow>& InWindow)
+		{
+			DialogInstance[IdentifierName].Reset();
+		});
+
+	TSharedPtr<SWindow> ParentWindow;
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("MainFrame")))
+	{
+		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+		ParentWindow = MainFrame.GetParentWindow();
+	}
+
+	if (ParentWindow.IsValid())
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(DialogInstance[IdentifierName].ToSharedRef(), ParentWindow.ToSharedRef());
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(DialogInstance[IdentifierName].ToSharedRef());
+	}
+}
+
+bool SFilterExpressionHelpDialog::IsOpen(const FName InName)
+{
+	return DialogInstance.Contains(InName) && DialogInstance[InName].IsValid();
+}
+
+void SFilterExpressionHelpDialog::CloseWindow(const FName InName)
+{
+	if (DialogInstance.Contains(InName) && DialogInstance[InName].IsValid())
+	{
+		DialogInstance[InName]->RequestDestroyWindow();
+		DialogInstance[InName].Reset();
+
+		DialogInstance.Remove(InName);
+	}
+}
+
+void SFilterExpressionHelpDialog::Construct(const FArguments& InArgs, FFilterExpressionHelpDialogConfig&& InConfig)
+{
+	Config = MoveTemp(InConfig);
 
 	SWindow::Construct(SWindow::FArguments()
-		.Title(InArgs._DialogTitle)
+		.Title(Config.DialogTitle)
 		.AutoCenter(EAutoCenter::PrimaryWorkArea)
 		.SizingRule(ESizingRule::Autosized)
 		.HasCloseButton(true)
@@ -40,11 +100,11 @@ void SFilterExpressionHelpDialog::Construct(const FArguments& InArgs)
 		.Padding(5.f)
 		[
 			SNew(SBox)
-			.MaxDesiredWidth(MaxDesiredWidth)
-			.MaxDesiredHeight(MaxDesiredHeight)
+			.MaxDesiredWidth(Config.MaxDesiredWidth)
+			.MaxDesiredHeight(Config.MaxDesiredHeight)
 			[
 				SNew(SBorder)
-				.BorderImage(FAppStyle::Get().GetBrush(TEXT("Brushes.Panel")))
+				.BorderImage(FAppStyle::Get().GetBrush(TEXT("Brushes.Recessed")))
 				[
 					ConstructExpressionWidgetList()
 				]
@@ -63,10 +123,10 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructDialogHeader()
 		[
 			SNew(STextBlock)
 			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 11))
-			.Text(HeaderText)
+			.Text(LOCTEXT("HeaderText", "Text Filter Expressions"))
 		];
 
-	if (!DocumentationLink.IsEmpty())
+	if (!Config.DocumentationLink.IsEmpty())
 	{
 		HorizontalBox->AddSlot()
 			.AutoWidth()
@@ -87,7 +147,7 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructDialogHeader()
 			[
 				SNew(SHyperlink)
 				.Text(LOCTEXT("DocumentationLink", "Documentation"))
-				.ToolTipText(FText::Format(LOCTEXT("NavigateToDocumentation", "Open the online documentation ({0})"), FText::FromString(DocumentationLink)))
+				.ToolTipText(FText::Format(LOCTEXT("NavigateToDocumentation", "Open the online documentation ({0})"), FText::FromString(Config.DocumentationLink)))
 				.Style(FAppStyle::Get(), TEXT("HoverOnlyHyperlink"))
 				.TextStyle(FAppStyle::Get(), TEXT("SmallText"))
 				.OnNavigate(this, &SFilterExpressionHelpDialog::OpenDocumentationLink)
@@ -103,7 +163,7 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidgetList()
 
 	bool bIsFirst = true;
 
-	for (const TSharedRef<FSequencerTextFilterExpressionContext>& ExpressionContext : TextFilterExpressionContexts)
+	for (const TSharedRef<ISequencerTextFilterExpressionContext>& ExpressionContext : Config.TextFilterExpressionContexts)
 	{
 		if (bIsFirst)
 		{
@@ -129,7 +189,7 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidgetList()
 	return Container;
 }
 
-TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidget(const TSharedPtr<FSequencerTextFilterExpressionContext>& InExpressionContext)
+TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructExpressionWidget(const TSharedPtr<ISequencerTextFilterExpressionContext>& InExpressionContext)
 {
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -240,9 +300,9 @@ TSharedRef<SWidget> SFilterExpressionHelpDialog::ConstructValueWidget(const ESeq
 
 void SFilterExpressionHelpDialog::OpenDocumentationLink() const
 {
-	if (!DocumentationLink.IsEmpty())
+	if (!Config.DocumentationLink.IsEmpty())
 	{
-		FPlatformProcess::LaunchURL(*DocumentationLink, nullptr, nullptr);
+		FPlatformProcess::LaunchURL(*Config.DocumentationLink, nullptr, nullptr);
 	}
 }
 

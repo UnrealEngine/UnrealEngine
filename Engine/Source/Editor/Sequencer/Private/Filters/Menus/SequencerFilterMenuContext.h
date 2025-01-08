@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Filters/SequencerTrackFilterBase.h"
-#include "Filters/Widgets/SSequencerFilter.h"
 #include "SequencerFilterBarContext.h"
 #include "Templates/SharedPointer.h"
 #include "SequencerFilterMenuContext.generated.h"
@@ -14,23 +13,18 @@ class USequencerFilterMenuContext : public UObject
 	GENERATED_BODY()
 
 public:
-	void Init(const TWeakPtr<SSequencerFilter>& InWeakFilterWidget)
+	void Init(const TWeakPtr<FSequencerTrackFilter>& InFilter)
 	{
-		WeakFilterWidget = InWeakFilterWidget;
-	}
-
-	TSharedPtr<SSequencerFilter> GetFilterWidget() const
-	{
-		return WeakFilterWidget.Pin();
+		WeakFilter = InFilter;
 	}
 
 	TSharedPtr<FSequencerTrackFilter> GetFilter() const
 	{
-		return WeakFilterWidget.IsValid() ? WeakFilterWidget.Pin()->GetFilter() : nullptr;
+		return WeakFilter.Pin();
 	}
 
 	FOnPopulateFilterBarMenu OnPopulateFilterBarMenu;
 
 protected:
-	TWeakPtr<SSequencerFilter> WeakFilterWidget;
+	TWeakPtr<FSequencerTrackFilter> WeakFilter;
 };

@@ -28,7 +28,6 @@
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
-#include "SequencerLog.h"
 #include "SSequencer.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
@@ -185,7 +184,10 @@ void FSequencerFilterBar::BindCommands()
 
 	CommandList->MapAction(TrackFilterCommands.DisableAllFilters,
 		FUIAction(
-			FExecuteAction::CreateSP(this, &FSequencerFilterBar::EnableAllFilters, false, TArray<FString>()),
+			FExecuteAction::CreateLambda([this]()
+				{
+					EnableAllFilters(false, {});
+				}),
 			FCanExecuteAction::CreateSP(this, &FSequencerFilterBar::HasAnyFilterEnabled)
 		));
 
@@ -271,7 +273,7 @@ void FSequencerFilterBar::CreateCustomTextFiltersFromConfig()
 	}
 }
 
-FSequencer& FSequencerFilterBar::GetSequencer() const
+ISequencer& FSequencerFilterBar::GetSequencer() const
 {
 	return Sequencer;
 }
@@ -349,7 +351,7 @@ void FSequencerFilterBar::SetTextFilterString(const FString& InText)
 	}
 }
 
-bool FSequencerFilterBar::DoesTextFilterStringContainExpressionPair(const FSequencerTextFilterExpressionContext& InExpression) const
+bool FSequencerFilterBar::DoesTextFilterStringContainExpressionPair(const ISequencerTextFilterExpressionContext& InExpression) const
 {
 	return TextFilter->DoesTextFilterStringContainExpressionPair(InExpression);
 }
@@ -482,7 +484,7 @@ bool FSequencerFilterBar::HasAnyFiltersEnabled() const
 	return HasEnabledCommonFilters() || HasEnabledCustomTextFilters();
 }
 
-bool FSequencerFilterBar::IsFilterActiveByDisplayName(const FString InFilterName) const
+bool FSequencerFilterBar::IsFilterActiveByDisplayName(const FString& InFilterName) const
 {
 	if (const TSharedPtr<FSequencerTrackFilter> Filter = FindFilterByDisplayName(InFilterName))
 	{
@@ -491,7 +493,7 @@ bool FSequencerFilterBar::IsFilterActiveByDisplayName(const FString InFilterName
 	return false;
 }
 
-bool FSequencerFilterBar::IsFilterEnabledByDisplayName(const FString InFilterName) const
+bool FSequencerFilterBar::IsFilterEnabledByDisplayName(const FString& InFilterName) const
 {
 	if (const TSharedPtr<FSequencerTrackFilter> Filter = FindFilterByDisplayName(InFilterName))
 	{
@@ -500,7 +502,7 @@ bool FSequencerFilterBar::IsFilterEnabledByDisplayName(const FString InFilterNam
 	return false;
 }
 
-bool FSequencerFilterBar::SetFilterActiveByDisplayName(const FString InFilterName, const bool bInActive, const bool bInRequestFilterUpdate)
+bool FSequencerFilterBar::SetFilterActiveByDisplayName(const FString& InFilterName, const bool bInActive, const bool bInRequestFilterUpdate)
 {
 	if (const TSharedPtr<FSequencerTrackFilter> Filter = FindFilterByDisplayName(InFilterName))
 	{
@@ -515,7 +517,7 @@ bool FSequencerFilterBar::SetFilterActiveByDisplayName(const FString InFilterNam
 	return false;
 }
 
-bool FSequencerFilterBar::SetFilterEnabledByDisplayName(const FString InFilterName, const bool bInEnabled, const bool bInRequestFilterUpdate)
+bool FSequencerFilterBar::SetFilterEnabledByDisplayName(const FString& InFilterName, const bool bInEnabled, const bool bInRequestFilterUpdate)
 {
 	if (const TSharedPtr<FSequencerTrackFilter> Filter = FindFilterByDisplayName(InFilterName))
 	{
@@ -622,7 +624,7 @@ bool FSequencerFilterBar::SetFilterActive(const TSharedRef<FSequencerTrackFilter
 	return bSuccess;
 }
 
-void FSequencerFilterBar::EnableAllFilters(const bool bInEnable, const TArray<FString> InExceptionFilterNames)
+void FSequencerFilterBar::EnableAllFilters(const bool bInEnable, const TArray<FString>& InExceptionFilterNames)
 {
 	TArray<TSharedRef<FSequencerTrackFilter>> ExceptionFilters;
 	TArray<TSharedRef<FSequencerTrackFilter_CustomText>> ExceptionCustomTextFilters;
@@ -643,7 +645,7 @@ void FSequencerFilterBar::EnableAllFilters(const bool bInEnable, const TArray<FS
 	EnableCustomTextFilters(bInEnable, ExceptionCustomTextFilters);
 }
 
-void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate, const TArray<FString> InExceptionFilterNames)
+void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames)
 {
 	TArray<TSharedRef<FSequencerTrackFilter>> ExceptionFilters;
 
@@ -704,7 +706,7 @@ void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate
 	RequestFilterUpdate();
 }
 
-bool FSequencerFilterBar::AreAllEnabledFiltersActive(const bool bInActive, const TArray<FString> InExceptionFilterNames) const
+bool FSequencerFilterBar::AreAllEnabledFiltersActive(const bool bInActive, const TArray<FString>& InExceptionFilterNames) const
 {
 	const TArray<TSharedRef<FSequencerTrackFilter>> EnabledFilters = GetEnabledFilters();
 	for (const TSharedRef<FSequencerTrackFilter>& Filter : EnabledFilters)
@@ -739,7 +741,7 @@ bool FSequencerFilterBar::AreAllEnabledFiltersActive(const bool bInActive, const
 	return true;
 }
 
-void FSequencerFilterBar::ActivateAllEnabledFilters(const bool bInActivate, const TArray<FString> InExceptionFilterNames)
+void FSequencerFilterBar::ActivateAllEnabledFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames)
 {
 	const TArray<TSharedRef<FSequencerTrackFilter>> EnabledFilters = GetEnabledFilters();
 	for (const TSharedRef<FSequencerTrackFilter>& Filter : EnabledFilters)
@@ -1395,6 +1397,22 @@ const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 FSequencerFilterData& FSequencerFilterBar::GetFilterData()
 {
 	return FilterData;
+}
+
+const FTextFilterExpressionEvaluator& FSequencerFilterBar::GetTextFilterExpressionEvaluator() const
+{
+	return GetTextFilter()->GetTextFilterExpressionEvaluator();
+}
+
+TArray<TSharedRef<ISequencerTextFilterExpressionContext>> FSequencerFilterBar::GetTextFilterExpressionContexts() const
+{
+	TArray<TSharedRef<ISequencerTextFilterExpressionContext>> TextExpressions;
+	Algo::Transform(TextFilter->GetTextFilterExpressionContexts(), TextExpressions
+		, [](TSharedRef<FSequencerTextFilterExpressionContext> InExpressionContext)
+		{
+			return InExpressionContext;
+		});
+	return TextExpressions;
 }
 
 bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, const TViewModelPtr<IOutlinerExtension>& InStartNode)

@@ -5,10 +5,10 @@
 #include "Filters/Filters/SequencerTrackFilter_CustomText.h"
 #include "Filters/Widgets/SSequencerFilterBar.h"
 #include "Filters/Widgets/SSequencerCustomTextFilterDialog.h"
+#include "ISequencer.h"
 #include "LevelSequence.h"
 #include "Misc/MessageDialog.h"
 #include "MovieScene.h"
-#include "Sequencer.h"
 #include "SequencerFilterBarContext.h"
 #include "SSequencer.h"
 #include "ToolMenu.h"
@@ -249,7 +249,7 @@ void FSequencerTrackFilterMenu::FillGroupFilterMenu(UToolMenu* const InMenu)
 		return;
 	}
 
-	FSequencer& Sequencer = FilterBar->GetSequencer();
+	const ISequencer& Sequencer = FilterBar->GetSequencer();
 
 	FToolMenuSection& GroupFilterOptionsSection = InMenu->FindOrAddSection(TEXT("GroupFilterOptions")
 		, FText(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
@@ -738,7 +738,7 @@ void FSequencerTrackFilterMenu::OpenNodeGroupsManager()
 		return;
 	}
 
-	FSequencer& Sequencer = FilterBar->GetSequencer();
+	const ISequencer& Sequencer = FilterBar->GetSequencer();
 
 	const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
 	if (!SequencerWidget.IsValid())
@@ -753,12 +753,6 @@ void FSequencerTrackFilterMenu::OnOpenTextExpressionHelp()
 {
 	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(FilterBar->GetSequencer().GetSequencerWidget());
-	if (!SequencerWidget.IsValid())
 	{
 		return;
 	}

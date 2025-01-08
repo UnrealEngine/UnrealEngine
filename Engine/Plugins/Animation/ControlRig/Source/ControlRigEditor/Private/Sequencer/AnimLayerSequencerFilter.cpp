@@ -31,13 +31,11 @@ class FSequencerTrackFilter_AnimLayerSequencerFilterCommands
 public:
 
 	FSequencerTrackFilter_AnimLayerSequencerFilterCommands()
-		: TCommands<FSequencerTrackFilter_AnimLayerSequencerFilterCommands>
-		(
+		: TCommands<FSequencerTrackFilter_AnimLayerSequencerFilterCommands>(
 			"FSequencerTrackFilter_AnimLayerSequencerFilter",
 			NSLOCTEXT("Contexts", "FSequencerTrackFilter_AnimLayerSequencer", "FSequencerTrackFilter_AnimLayerSequencer"),
 			NAME_None,
-			FAppStyle::GetAppStyleSetName() // Icon Style Set
-			)
+			FAppStyle::GetAppStyleSetName())
 	{ }
 
 	/** Toggle the control rig controls filter */
@@ -73,12 +71,11 @@ public:
 
 	virtual FString GetName() const override { return TEXT("SelectedAnimLayersFilter"); }
 	virtual FText GetDisplayName() const override { return LOCTEXT("SequenceTrackFilter_SelectedAnimLayers", "Selected Anim Layers"); }
-	virtual FSlateIcon GetIcon() const { return FSlateIconFinder::FindIconForClass(UControlRig::StaticClass()); } //UanimLayer
+	virtual FSlateIcon GetIcon() const override { return FSlateIconFinder::FindIconForClass(UControlRig::StaticClass()); }
 
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override
 	{
-
-		FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 		const TViewModelPtr<IOutlinerExtension> OutlinerExtension = InItem.AsModel()->FindAncestorOfType<IOutlinerExtension>();
 		if (!OutlinerExtension.IsValid())

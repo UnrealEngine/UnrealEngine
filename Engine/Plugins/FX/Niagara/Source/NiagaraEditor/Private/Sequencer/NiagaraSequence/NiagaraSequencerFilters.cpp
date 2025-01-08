@@ -66,7 +66,7 @@ public:
 
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override
 	{
-		FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 		const UObject* const BoundObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
 		if (IsValid(BoundObject))

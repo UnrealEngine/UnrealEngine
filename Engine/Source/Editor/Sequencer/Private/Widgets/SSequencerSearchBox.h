@@ -10,9 +10,9 @@
 class FExpressionToken;
 class FSequencerFilterSuggestionListEntryBase;
 class FTextFilterExpressionEvaluator;
+class ISequencerFilterBar;
 class ITableRow;
 class SMenuAnchor;
-class SSequencer;
 class STableViewBase;
 struct FFocusEvent;
 struct FGeometry;
@@ -91,7 +91,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, const TWeakPtr<SSequencer>& InWeakSequencerWidget);
+	void Construct(const FArguments& InArgs, const TWeakPtr<ISequencerFilterBar>& InWeakFilterBar);
 
 	/** Get the text string currently being edited */
 	FText GetText() const;
@@ -171,7 +171,7 @@ private:
 
 	const FTextFilterExpressionEvaluator* GetTextFilterExpressionEvaluator() const;
 
-	TWeakPtr<SSequencer> WeakSequencerWidget;
+	TWeakPtr<ISequencerFilterBar> WeakFilterBar;
 
 	TSharedPtr<SFilterSearchBox> SearchBox;
 

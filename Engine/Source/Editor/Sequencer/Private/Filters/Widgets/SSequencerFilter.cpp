@@ -1,20 +1,25 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Widgets/SSequencerFilter.h"
-#include "Filters/Menus/SequencerTrackFilterContextMenu.h"
-#include "Filters/SequencerFilterBar.h"
 #include "Filters/Widgets/SSequencerFilterCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerFilter"
 
-void SSequencerFilter::Construct(const FArguments& InArgs
-	, const TSharedRef<FSequencerFilterBar>& InFilterBar
-	, const TSharedRef<FSequencerTrackFilter>& InFilter)
+void SSequencerFilter::Construct(const FArguments& InArgs)
 {
-	WeakFilterBar = InFilterBar;
-	WeakFilter = InFilter;
+	IsFilterActiveDelegate = InArgs._OnIsFilterActive;
 
-	ContextMenu = MakeShared<FSequencerTrackFilterContextMenu>();
+	FilterToggleDelegate = InArgs._OnFilterToggle;
+	CtrlClickDelegate = InArgs._OnCtrlClick;
+	AltClickDelegate = InArgs._OnAltClick;
+	MiddleClickDelegate = InArgs._OnMiddleClick;
+	DoubleClickDelegate = InArgs._OnDoubleClick;
+
+	DisplayName = InArgs._DisplayName;
+	ToolTipText = InArgs._ToolTipText;
+	BlockColor = InArgs._BlockColor;
+
+	GetMenuContentDelegate = InArgs._OnGetMenuContent;
 
 	TSharedPtr<SWidget> ContentWidget;
 	FName BrushName;
@@ -40,7 +45,7 @@ void SSequencerFilter::Construct(const FArguments& InArgs
 	[
 		SAssignNew(ToggleButtonPtr, SSequencerFilterCheckBox)
 		.Style(FAppStyle::Get(), BrushName)
-		.ToolTipText(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(InFilter, &FSequencerTrackFilter::GetToolTipText)))
+		.ToolTipText(ToolTipText)
 		.IsChecked(this, &SSequencerFilter::IsChecked)
 		.OnCheckStateChanged(this, &SSequencerFilter::OnFilterToggled)
 		.CheckBoxContentUsesAutoWidth(false)
@@ -61,23 +66,11 @@ TSharedRef<SWidget> SSequencerFilter::ConstructBasicFilterWidget()
 	return SNew(STextBlock)
 		.Margin(0.f)
 		.TextStyle(FAppStyle::Get(), TEXT("SmallText"))
-		.Text(this, &SSequencerFilter::GetFilterDisplayName);
+		.Text(DisplayName);
 }
 
 TSharedRef<SWidget> SSequencerFilter::ConstructDefaultFilterWidget()
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	const TSharedPtr<FSequencerTrackFilter> Filter = WeakFilter.Pin();
-	if (!Filter.IsValid())
-	{
-		return SNullWidget::NullWidget;
-	}
-
 	return SNew(SBorder)
 		.Padding(1.f)
 		.BorderImage(FAppStyle::Get().GetBrush(TEXT("FilterBar.FilterBackground")))
@@ -98,95 +91,84 @@ TSharedRef<SWidget> SSequencerFilter::ConstructDefaultFilterWidget()
 			[
 				SNew(STextBlock)
 				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 8))
-				.Text(this, &SSequencerFilter::GetFilterDisplayName)
+				.Text(DisplayName)
 				.IsEnabled(this, &SSequencerFilter::IsButtonEnabled)
 			]
 		];
 }
 
-const TSharedPtr<FSequencerTrackFilter> SSequencerFilter::GetFilter() const
-{
-	return WeakFilter.IsValid() ? WeakFilter.Pin() : nullptr;
-}
-
 bool SSequencerFilter::IsActive() const
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
+	if (IsFilterActiveDelegate.IsBound())
 	{
-		return false;
+		return IsFilterActiveDelegate.Execute();
 	}
-
-	const TSharedPtr<FSequencerTrackFilter> Filter = WeakFilter.Pin();
-	if (!Filter.IsValid())
-	{
-		return false;
-	}
-
-	return FilterBar->IsFilterActive(Filter.ToSharedRef());
+	return false;
 }
 
 void SSequencerFilter::OnFilterToggled(const ECheckBoxState NewState)
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
+	if (FilterToggleDelegate.IsBound())
 	{
-		return;
+		FilterToggleDelegate.Execute(NewState);
 	}
-
-	const TSharedPtr<FSequencerTrackFilter> Filter = WeakFilter.Pin();
-	if (!Filter.IsValid())
-	{
-		return;
-	}
-
-	const bool bNewActive = NewState == ECheckBoxState::Checked;
-	FilterBar->SetFilterActive(Filter.ToSharedRef(), bNewActive, true);
 }
 
 FReply SSequencerFilter::OnFilterCtrlClick()
 {
-	ActivateAllButThis(false);
+	if (CtrlClickDelegate.IsBound())
+	{
+		CtrlClickDelegate.Execute();
 
-	return FReply::Handled();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 FReply SSequencerFilter::OnFilterAltClick()
 {
-	ActivateAllButThis(true);
+	if (AltClickDelegate.IsBound())
+	{
+		AltClickDelegate.Execute();
 
-	return FReply::Handled();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 FReply SSequencerFilter::OnFilterMiddleButtonClick()
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
+	if (MiddleClickDelegate.IsBound())
 	{
+		MiddleClickDelegate.Execute();
+
 		return FReply::Handled();
 	}
 
-	const TSharedPtr<FSequencerTrackFilter> Filter = WeakFilter.Pin();
-	if (!Filter.IsValid())
-	{
-		return FReply::Handled();
-	}
-
-	FilterBar->SetFilterEnabled(Filter.ToSharedRef(), false, true);
-
-	return FReply::Handled();
+	return FReply::Unhandled();
 }
 
 FReply SSequencerFilter::OnFilterDoubleClick()
 {
-	ActivateAllButThis(false);
+	if (DoubleClickDelegate.IsBound())
+	{
+		DoubleClickDelegate.Execute();
 
-	return FReply::Handled();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 TSharedRef<SWidget> SSequencerFilter::GetRightClickMenuContent()
 {
-	return ContextMenu->CreateMenuWidget(SharedThis(this));
+	if (GetMenuContentDelegate.IsBound())
+	{
+		return GetMenuContentDelegate.Execute();
+	}
+	return SNullWidget::NullWidget;
 }
 
 ECheckBoxState SSequencerFilter::IsChecked() const
@@ -196,12 +178,7 @@ ECheckBoxState SSequencerFilter::IsChecked() const
 
 FSlateColor SSequencerFilter::GetFilterImageColorAndOpacity() const
 {
-	const TSharedPtr<FSequencerTrackFilter> Filter = WeakFilter.Pin();
-	if (!Filter.IsValid() || !IsActive())
-	{
-		return FAppStyle::Get().GetSlateColor(TEXT("Colors.Recessed"));;
-	}
-	return Filter->GetColor();
+	return BlockColor.Get(FSlateColor());
 }
 
 EVisibility SSequencerFilter::GetFilterOverlayVisibility() const
@@ -214,44 +191,13 @@ FMargin SSequencerFilter::GetFilterNamePadding() const
 	return ToggleButtonPtr->IsPressed() ? FMargin(3, 1, 3, 0) : FMargin(3, 0, 3, 0);
 }
 
-FText SSequencerFilter::GetFilterDisplayName() const
-{
-	return WeakFilter.IsValid() ? WeakFilter.Pin()->GetDisplayName() : FText::GetEmpty();
-}
-
 bool SSequencerFilter::IsButtonEnabled() const
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
+	if (IsFilterActiveDelegate.IsBound())
 	{
-		return false;
+		return IsFilterActiveDelegate.Execute();
 	}
-
-	const TSharedPtr<FSequencerTrackFilter> Filter = WeakFilter.Pin();
-	if (!Filter.IsValid())
-	{
-		return false;
-	}
-
-	return FilterBar->IsFilterActive(Filter.ToSharedRef());
-}
-
-void SSequencerFilter::ActivateAllButThis(const bool bInActive)
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencerTrackFilter> Filter = WeakFilter.Pin();
-	if (!Filter.IsValid())
-	{
-		return;
-	}
-
-	FilterBar->ActivateAllEnabledFilters(bInActive, {});
-	FilterBar->SetFilterActive(Filter.ToSharedRef(), !bInActive, true);
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

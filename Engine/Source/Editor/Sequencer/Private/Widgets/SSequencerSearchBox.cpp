@@ -1,11 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSequencerSearchBox.h"
-#include "Framework/Application/SlateApplication.h"
-#include "SSequencer.h"
+#include "Filters/ISequencerFilterBar.h"
 #include "Filters/Filters/SequencerTrackFilter_Text.h"
-#include "Filters/SequencerFilterBar.h"
 #include "Filters/Widgets/SSequencerFilterSuggestionListRow.h"
+#include "Framework/Application/SlateApplication.h"
+#include "SequencerSettings.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -43,9 +43,9 @@ struct FSequencerSearchCategoryKeyMapFuncs : BaseKeyFuncs<ValueType, FText, /*bI
 	}
 };
 
-void SSequencerSearchBox::Construct(const FArguments& InArgs, const TWeakPtr<SSequencer>& InWeakSequencerWidget)
+void SSequencerSearchBox::Construct(const FArguments& InArgs, const TWeakPtr<ISequencerFilterBar>& InWeakFilterBar)
 {
-	WeakSequencerWidget = InWeakSequencerWidget;
+	WeakFilterBar = InWeakFilterBar;
 
 	OnTextChanged = InArgs._OnTextChanged;
 	OnTextCommitted = InArgs._OnTextCommitted;
@@ -450,19 +450,13 @@ void SSequencerSearchBox::SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearch
 
 void SSequencerSearchBox::ExtractSearchFilterTerms(const FText& InSearchText, FParsedExpression& OutParsedPair)
 {
-	const TSharedPtr<SSequencer> SequencerWidget = WeakSequencerWidget.Pin();
-	if (!SequencerWidget.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = SequencerWidget->GetFilterBar();
+	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return;
 	}
 
-	const FTextFilterExpressionEvaluator& TextFilterExpressionEvaluator = FilterBar->GetTextFilter()->GetTextFilterExpressionEvaluator();
+	const FTextFilterExpressionEvaluator& TextFilterExpressionEvaluator = FilterBar->GetTextFilterExpressionEvaluator();
 	const TArray<FExpressionToken>& ExpressionTokens = TextFilterExpressionEvaluator.GetFilterExpressionTokens();
 	if (ExpressionTokens.Num() == 0)
 	{
@@ -573,21 +567,15 @@ FText SSequencerSearchBox::DefaultSuggestionChosenImpl(const FText& InSearchText
 
 void SSequencerSearchBox::DefaultKeySuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions)
 {
-	const TSharedPtr<SSequencer> SequencerWidget = WeakSequencerWidget.Pin();
-	if (!SequencerWidget.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = SequencerWidget->GetFilterBar();
+	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return;
 	}
 
-	const TArray<TSharedRef<FSequencerTextFilterExpressionContext>>& FilterExpressions = FilterBar->GetTextFilter()->GetTextFilterExpressionContexts();
+	const TArray<TSharedRef<ISequencerTextFilterExpressionContext>>& FilterExpressions = FilterBar->GetTextFilterExpressionContexts();
 
-	for (const TSharedRef<FSequencerTextFilterExpressionContext>& Expression : FilterExpressions)
+	for (const TSharedRef<ISequencerTextFilterExpressionContext>& Expression : FilterExpressions)
 	{
 		const TArray<FName> Keys = Expression->GetKeys().Array();
 		for (const FName Key : Keys)
@@ -611,24 +599,18 @@ void SSequencerSearchBox::DefaultKeySuggestions(const FString& InKeyValue, TArra
 
 void SSequencerSearchBox::DefaultValueSuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions)
 {
-	const TSharedPtr<SSequencer> SequencerWidget = WeakSequencerWidget.Pin();
-	if (!SequencerWidget.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = SequencerWidget->GetFilterBar();
+	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return;
 	}
 
-	const TArray<TSharedRef<FSequencerTextFilterExpressionContext>>& FilterExpressions = FilterBar->GetTextFilter()->GetTextFilterExpressionContexts();
+	const TArray<TSharedRef<ISequencerTextFilterExpressionContext>> FilterExpressions = FilterBar->GetTextFilterExpressionContexts();
 
 	FSequencerTextFilterKeyword FoundKeyword;
-	TSharedPtr<FSequencerTextFilterExpressionContext> FoundExpression;
+	TSharedPtr<ISequencerTextFilterExpressionContext> FoundExpression;
 
-	for (const TSharedRef<FSequencerTextFilterExpressionContext>& Expression : FilterExpressions)
+	for (const TSharedRef<ISequencerTextFilterExpressionContext>& Expression : FilterExpressions)
 	{
 		for (const FName Key : Expression->GetKeys())
 		{
@@ -693,19 +675,13 @@ int32 SSequencerSearchBox::FindTokenIndex(const TArray<FExpressionToken>& Expres
 
 const FTextFilterExpressionEvaluator* SSequencerSearchBox::GetTextFilterExpressionEvaluator() const
 {
-	const TSharedPtr<SSequencer> SequencerWidget = WeakSequencerWidget.Pin();
-	if (!SequencerWidget.IsValid())
-	{
-		return nullptr;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = SequencerWidget->GetFilterBar();
+	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return nullptr;
 	}
 
-	return &FilterBar->GetTextFilter()->GetTextFilterExpressionEvaluator();
+	return &FilterBar->GetTextFilterExpressionEvaluator();
 }
 
 #undef LOCTEXT_NAMESPACE

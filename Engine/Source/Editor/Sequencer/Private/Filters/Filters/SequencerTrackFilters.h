@@ -221,7 +221,7 @@ public:
 
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override
 	{
-		FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 		const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
 		return IsValid(TrackObject)
 			&& TrackObject->IsA(UMovieSceneSubTrack::StaticClass())
@@ -519,7 +519,7 @@ public:
 		return FSequencerTrackFilterCommands::Get().ToggleFilter_Folder;
 	}
 
-	TSubclassOf<UMovieSceneTrack> GetTrackClass() const override
+	virtual TSubclassOf<UMovieSceneTrack> GetTrackClass() const override
 	{
 		return UMovieSceneFolder::StaticClass();
 	}

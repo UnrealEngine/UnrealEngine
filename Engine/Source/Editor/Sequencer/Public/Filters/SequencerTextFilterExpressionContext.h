@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Filters/ISequencerTextFilterExpressionContext.h"
 #include "Filters/SequencerTrackFilterBase.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 
@@ -9,38 +10,13 @@ class UMovieScene;
 class UMovieSceneSequence;
 class UMovieSceneTrack;
 
-enum class SEQUENCER_API ESequencerTextFilterValueType : uint8
-{
-	String,
-	Boolean,
-	Integer
-};
-
-struct SEQUENCER_API FSequencerTextFilterKeyword
-{
-	FString Keyword;
-	FText Description;
-};
-
 /** Text expression context to test the given asset data against the current text filter */
-class FSequencerTextFilterExpressionContext : public ITextFilterExpressionContext
+class FSequencerTextFilterExpressionContext : public ISequencerTextFilterExpressionContext
 { 
 public:
 	SEQUENCER_API FSequencerTextFilterExpressionContext(ISequencerTrackFilters& InFilterInterface);
 
 	void SetFilterItem(FSequencerTrackFilterType InFilterItem, UMovieSceneTrack* const InTrackObject);
-
-	//~ Begin FSequencerTextFilterExpressionContext
-
-	SEQUENCER_API virtual TSet<FName> GetKeys() const = 0;
-
-	SEQUENCER_API virtual ESequencerTextFilterValueType GetValueType() const = 0;
-	SEQUENCER_API virtual TArray<FSequencerTextFilterKeyword> GetValueKeywords() const { return {}; }
-
-	SEQUENCER_API virtual FText GetDescription() const = 0;
-	SEQUENCER_API virtual FText GetCategory() const { return FText::GetEmpty(); }
-
-	//~ End FSequencerTextFilterExpressionContext
 
 	//~ Begin ITextFilterExpressionContext
 

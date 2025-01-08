@@ -4,7 +4,6 @@
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Framework/Commands/Commands.h"
-#include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "Sequencer.h"
@@ -55,7 +54,7 @@ bool FSequencerTrackFilter_Keyed::PassesFilter(FSequencerTrackFilterType InItem)
 		return ChannelGroupOutlinerModel->IsAnimated();
 	}
 
-	const TWeakViewModelPtr<ITrackExtension> WeakTrack = FilterInterface.GetFilterData().ResolveTrack(InItem);
+	const TWeakViewModelPtr<ITrackExtension> WeakTrack = GetFilterInterface().GetFilterData().ResolveTrack(InItem);
 	return DoesTrackExtensionHaveKeys(WeakTrack);
 }
 

@@ -4,42 +4,51 @@
 
 #include "Widgets/SWindow.h"
 
-class FSequencerTextFilterExpressionContext;
+class ISequencerTextFilterExpressionContext;
 enum class ESequencerTextFilterValueType : uint8;
+
+struct FFilterExpressionHelpDialogConfig
+{
+	static constexpr float DefaultMaxDesiredWidth = 460.f;
+	static constexpr float DefaultMaxDesiredHeight = 560.f;
+
+	FFilterExpressionHelpDialogConfig();
+
+	FName IdentifierName;
+
+	FText DialogTitle;
+	FString DocumentationLink;
+
+	TArray<TSharedRef<ISequencerTextFilterExpressionContext>> TextFilterExpressionContexts;
+
+	float MaxDesiredWidth = DefaultMaxDesiredWidth;
+	float MaxDesiredHeight = DefaultMaxDesiredHeight;
+};
 
 class SFilterExpressionHelpDialog : public SWindow
 {
 public:
-	static constexpr float MaxDesiredWidth = 460.f;
-	static constexpr float MaxDesiredHeight = 560.f;
+	static void Open(FFilterExpressionHelpDialogConfig&& InConfig);
 
-	SLATE_BEGIN_ARGS(SFilterExpressionHelpDialog)
-		: _DialogTitle(NSLOCTEXT("SFilterExpressionHelpDialog", "DialogTitle", "Text Filter Expression Help"))
-		, _HeaderText(NSLOCTEXT("SFilterExpressionHelpDialog", "HeaderText", "Text Filter Expressions"))
-		, _DocumentationLink(TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/advanced-search-syntax-in-unreal-engine"))
-	{}
-		SLATE_ARGUMENT(FText, DialogTitle)
-		SLATE_ARGUMENT(FText, HeaderText)
-		SLATE_ARGUMENT(FString, DocumentationLink)
-		SLATE_ARGUMENT(TArray<TSharedRef<FSequencerTextFilterExpressionContext>>, TextFilterExpressionContexts)
-	SLATE_END_ARGS()
+	static bool IsOpen(const FName InName);
 
-	void Construct(const FArguments& InArgs);
+	static void CloseWindow(const FName InName);
+
+	void Construct(const FArguments& InArgs, FFilterExpressionHelpDialogConfig&& InConfig);
 
 protected:
 	static const FSlateColor KeyColor;
 	static const FSlateColor ValueColor;
 
+	static TMap<FName, TSharedPtr<SFilterExpressionHelpDialog>> DialogInstance;
+
 	TSharedRef<SWidget> ConstructDialogHeader();
 	TSharedRef<SWidget> ConstructExpressionWidgetList();
-	TSharedRef<SWidget> ConstructExpressionWidget(const TSharedPtr<FSequencerTextFilterExpressionContext>& InExpressionContext);
+	TSharedRef<SWidget> ConstructExpressionWidget(const TSharedPtr<ISequencerTextFilterExpressionContext>& InExpressionContext);
 	TSharedRef<SWidget> ConstructKeysWidget(const TSet<FName>& InKeys);
 	TSharedRef<SWidget> ConstructValueWidget(const ESequencerTextFilterValueType InValueType);
 
 	void OpenDocumentationLink() const;
 
-	FText HeaderText;
-	FString DocumentationLink;
-
-	TArray<TSharedRef<FSequencerTextFilterExpressionContext>> TextFilterExpressionContexts;
+	FFilterExpressionHelpDialogConfig Config;
 };

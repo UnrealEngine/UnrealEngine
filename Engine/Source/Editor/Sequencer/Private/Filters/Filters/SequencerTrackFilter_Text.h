@@ -30,7 +30,7 @@ public:
 	const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const;
 	const TArray<TSharedRef<FSequencerTextFilterExpressionContext>>& GetTextFilterExpressionContexts() const;
 
-	bool DoesTextFilterStringContainExpressionPair(const FSequencerTextFilterExpressionContext& InExpression) const;
+	bool DoesTextFilterStringContainExpressionPair(const ISequencerTextFilterExpressionContext& InExpression) const;
 
 protected:
 	static bool IsTokenKey(const FExpressionToken& InToken, const TSet<FName>& InKeys);

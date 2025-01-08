@@ -95,39 +95,43 @@ public:
 
 	bool HasAnyFiltersEnabled() const;
 
-	//~ Begin ISequencerTrackFilters
+	//~ Begin ISequencerFilterBar
 
 	virtual FName GetIdentifier() const override;
 
-	virtual FSequencer& GetSequencer() const override;
+	virtual ISequencer& GetSequencer() const override;
 
 	virtual TSharedPtr<FUICommandList> GetCommandList() const override;
 
 	virtual FString GetTextFilterString() const override;
     virtual void SetTextFilterString(const FString& InText) override;
 
-	virtual bool DoesTextFilterStringContainExpressionPair(const FSequencerTextFilterExpressionContext& InExpression) const override;
+	virtual bool DoesTextFilterStringContainExpressionPair(const ISequencerTextFilterExpressionContext& InExpression) const override;
 
 	virtual void RequestFilterUpdate() override;
 
-	virtual void EnableAllFilters(const bool bInEnable, const TArray<FString> InExceptionFilterNames) override;
+	virtual void EnableAllFilters(const bool bInEnable, const TArray<FString>& InExceptionFilterNames) override;
 
-	virtual void ActivateCommonFilters(const bool bInActivate, const TArray<FString> InExceptionFilterNames) override;
+	virtual void ActivateCommonFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames) override;
 
-	virtual bool AreAllEnabledFiltersActive(const bool bInActive, const TArray<FString> InExceptionFilterNames) const;
-	virtual void ActivateAllEnabledFilters(const bool bInActivate, const TArray<FString> InExceptionFilterNames) override;
+	virtual bool AreAllEnabledFiltersActive(const bool bInActive, const TArray<FString>& InExceptionFilterNames) const;
+	virtual void ActivateAllEnabledFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames) override;
 	virtual void ToggleActivateAllEnabledFilters();
 
-	virtual bool IsFilterActiveByDisplayName(const FString InFilterName) const override;
-	virtual bool IsFilterEnabledByDisplayName(const FString InFilterName) const override;
-	virtual bool SetFilterActiveByDisplayName(const FString InFilterName, const bool bInActive, const bool bInRequestFilterUpdate = true) override;
-	virtual bool SetFilterEnabledByDisplayName(const FString InFilterName, const bool bInEnabled, const bool bInRequestFilterUpdate = true) override;
+	virtual bool IsFilterActiveByDisplayName(const FString& InFilterName) const override;
+	virtual bool IsFilterEnabledByDisplayName(const FString& InFilterName) const override;
+	virtual bool SetFilterActiveByDisplayName(const FString& InFilterName, const bool bInActive, const bool bInRequestFilterUpdate = true) override;
+	virtual bool SetFilterEnabledByDisplayName(const FString& InFilterName, const bool bInEnabled, const bool bInRequestFilterUpdate = true) override;
 
 	virtual TArray<FText> GetFilterDisplayNames() const override;
 	virtual TArray<FText> GetCustomTextFilterNames() const override;
 
 	virtual int32 GetTotalDisplayNodeCount() const override;
 	virtual int32 GetFilteredDisplayNodeCount() const override;
+
+	//~ End ISequencerFilterBar
+
+	//~ End ISequencerTrackFilters
 
 	virtual void HideSelectedTracks() override;
 	virtual void IsolateSelectedTracks() override;
@@ -139,6 +143,9 @@ public:
 	virtual bool HasSelectedTracks() const override;
 
 	virtual FSequencerFilterData& GetFilterData() override;
+
+	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const override;
+	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const override;
 
 	//~ End ISequencerTrackFilters
 

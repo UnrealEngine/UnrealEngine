@@ -2,7 +2,6 @@
 
 #include "SequencerTrackFilter_CustomText.h"
 #include "Filters/SequencerFilterBar.h"
-#include "Filters/SequencerTrackFilterCommands.h"
 
 using namespace UE::Sequencer;
 

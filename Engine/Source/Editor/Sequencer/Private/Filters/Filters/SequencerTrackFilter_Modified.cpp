@@ -44,7 +44,7 @@ FString FSequencerTrackFilter_Modified::GetName() const
 
 bool FSequencerTrackFilter_Modified::PassesFilter(FSequencerTrackFilterType InItem) const
 {
-	FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 	const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
 	if (!IsValid(TrackObject))

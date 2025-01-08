@@ -2,27 +2,42 @@
 
 #pragma once
 
-#include "Filters/SequencerTrackFilterBase.h"
-#include "SSequencerFilterBar.h"
+#include "Filters/SBasicFilterBar.h"
 
-class FSequencerTrackFilterContextMenu;
 class SSequencerFilterCheckBox;
 
+/**
+ * Generic Sequencer filter class used by Sequencer and Navigation Tool filter bars.
+ */
 class SSequencerFilter : public SCompoundWidget
 {
 public:
-	DECLARE_DELEGATE_OneParam(FOnSequencerFilterRequest, const TSharedRef<SSequencerFilter>& /*InFilter*/);
+	DECLARE_DELEGATE_RetVal(bool, FOnIsFilterActive);
+	DECLARE_DELEGATE_OneParam(FOnFilterToggle, const ECheckBoxState /*InNewState*/);
+
+	DECLARE_DELEGATE_RetVal(TSharedRef<SWidget>, FOnGetMenuContent);
 
 	SLATE_BEGIN_ARGS(SSequencerFilter) {}
+
 		/** Determines how each individual filter pill looks like */
 		SLATE_ARGUMENT(EFilterPillStyle, FilterPillStyle)
+
+		SLATE_EVENT(FOnIsFilterActive, OnIsFilterActive)
+		SLATE_EVENT(FOnFilterToggle, OnFilterToggle)
+		SLATE_EVENT(FSimpleDelegate, OnCtrlClick)
+		SLATE_EVENT(FSimpleDelegate, OnAltClick)
+		SLATE_EVENT(FSimpleDelegate, OnMiddleClick)
+		SLATE_EVENT(FSimpleDelegate, OnDoubleClick)
+
+		SLATE_ATTRIBUTE(FText, DisplayName)
+		SLATE_ATTRIBUTE(FText, ToolTipText)
+		SLATE_ATTRIBUTE(FSlateColor, BlockColor)
+
+		SLATE_EVENT(FOnGetMenuContent, OnGetMenuContent)
+
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs
-		, const TSharedRef<FSequencerFilterBar>& InFilterBar
-		, const TSharedRef<FSequencerTrackFilter>& InFilter);
-
-	const TSharedPtr<FSequencerTrackFilter> GetFilter() const;
+	void Construct(const FArguments& InArgs);
 
 protected:
 	TSharedRef<SWidget> ConstructBasicFilterWidget();
@@ -47,17 +62,21 @@ protected:
 
 	FMargin GetFilterNamePadding() const;
 
-	FText GetFilterDisplayName() const;
-
 	bool IsButtonEnabled() const;
 
-	void ActivateAllButThis(const bool bInActive);
+	FOnIsFilterActive IsFilterActiveDelegate;
 
-	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
+	FOnFilterToggle FilterToggleDelegate;
+	FSimpleDelegate CtrlClickDelegate;
+	FSimpleDelegate AltClickDelegate;
+	FSimpleDelegate MiddleClickDelegate;
+	FSimpleDelegate DoubleClickDelegate;
 
-	TWeakPtr<FSequencerTrackFilter> WeakFilter;
+	TAttribute<FText> DisplayName;
+	TAttribute<FText> ToolTipText;
+	TAttribute<FSlateColor> BlockColor;
+
+	FOnGetMenuContent GetMenuContentDelegate;
 
 	TSharedPtr<SSequencerFilterCheckBox> ToggleButtonPtr;
-
-	TSharedPtr<FSequencerTrackFilterContextMenu> ContextMenu;
 };

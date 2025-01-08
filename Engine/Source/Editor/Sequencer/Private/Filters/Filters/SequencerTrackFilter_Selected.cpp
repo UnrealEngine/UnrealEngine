@@ -117,7 +117,7 @@ bool FSequencerTrackFilter_Selected::PassesFilter(FSequencerTrackFilterType InIt
 		return false;
 	}
 
-	FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 	const UObject* const TrackObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
 	if (!IsValid(TrackObject))

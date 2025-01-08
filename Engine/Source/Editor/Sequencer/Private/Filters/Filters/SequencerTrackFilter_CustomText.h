@@ -5,9 +5,9 @@
 #include "Filters/CustomTextFilters.h"
 #include "SequencerTrackFilter_Text.h"
 
-class FSequencerTrackFilter_CustomText :
-	public ICustomTextFilter<FSequencerTrackFilterType>,
-	public FSequencerTrackFilter_Text
+class FSequencerTrackFilter_CustomText
+	: public ICustomTextFilter<FSequencerTrackFilterType>
+	, public FSequencerTrackFilter_Text
 {
 public:
 	FSequencerTrackFilter_CustomText(ISequencerTrackFilters& InFilterInterface);

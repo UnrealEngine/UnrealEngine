@@ -1,9 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerTextFilterExpression_Tag.h"
+#include "ISequencer.h"
 #include "MovieScene.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
-#include "Sequencer.h"
 
 using namespace UE::Sequencer;
 
@@ -48,7 +48,7 @@ bool FSequencerTextFilterExpression_Tag::TestComplexExpression(const FName& InKe
 
 	if (const TViewModelPtr<FObjectBindingModel> BindingModel = FilterItem->FindAncestorOfType<FObjectBindingModel>())
 	{
-		FSequencer& Sequencer = FilterInterface.GetSequencer();
+		const ISequencer& Sequencer = FilterInterface.GetSequencer();
 
 		const FMovieSceneObjectBindingID ObjectBindingID(UE::MovieScene::FFixedObjectBindingID(BindingModel->GetObjectGuid(), Sequencer.GetFocusedTemplateID()));
 		const TMap<FName, FMovieSceneObjectBindingIDs>& AllTaggedBindings = MovieScene->AllTaggedBindings();

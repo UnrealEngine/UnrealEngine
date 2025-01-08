@@ -3,9 +3,10 @@
 #include "SequencerTextFilterExpression_Time.h"
 #include "Filters/SequencerFilterBar.h"
 #include "IKeyArea.h"
+#include "ISequencer.h"
 #include "MovieScene.h"
 #include "MVVM/ViewModels/CategoryModel.h"
-#include "Sequencer.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 
 using namespace UE::Sequencer;
 
@@ -50,7 +51,7 @@ bool FSequencerTextFilterExpression_Time::TestComplexExpression(const FName& InK
 		return true;
 	}
 
-	UMovieScene* const FocusedMovieScene = GetFocusedGetMovieScene();
+	const UMovieScene* const FocusedMovieScene = GetFocusedGetMovieScene();
 	if (!IsValid(FocusedMovieScene))
 	{
 		return true;
@@ -62,7 +63,7 @@ bool FSequencerTextFilterExpression_Time::TestComplexExpression(const FName& InK
 		return false;
 	}
 
-	FSequencer& Sequencer = FilterInterface.GetSequencer();
+	ISequencer& Sequencer = FilterInterface.GetSequencer();
 
 	// Assume the value is a specified as a numeric frame number
 	FTextFilterString ValueToCheck = InValue;

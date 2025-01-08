@@ -74,7 +74,7 @@ FSequencerTrackFilter_Text::FSequencerTrackFilter_Text(ISequencerTrackFilters& I
 			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
 		{
 			TArray<TSharedRef<FSequencerTextFilterExpressionContext>> ExtendedTextExpressions;
-			PotentialExtension->AddTrackFilterTextExpressionExtensions(FilterInterface, ExtendedTextExpressions);
+			PotentialExtension->AddTrackFilterTextExpressionExtensions(static_cast<ISequencerTrackFilters&>(FilterInterface), ExtendedTextExpressions);
 
 			for (const TSharedRef<FSequencerTextFilterExpressionContext>& TextExpression : ExtendedTextExpressions)
 			{
@@ -101,7 +101,7 @@ FString FSequencerTrackFilter_Text::GetName() const
 
 bool FSequencerTrackFilter_Text::PassesFilter(FSequencerTrackFilterType InItem) const
 {
-	FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 	for (const TSharedRef<FSequencerTextFilterExpressionContext>& TextFilterExpressionContext : TextFilterExpressionContexts)
 	{
@@ -149,7 +149,7 @@ const TArray<TSharedRef<FSequencerTextFilterExpressionContext>>& FSequencerTrack
 	return TextFilterExpressionContexts;
 }
 
-bool FSequencerTrackFilter_Text::DoesTextFilterStringContainExpressionPair(const FSequencerTextFilterExpressionContext& InExpression) const
+bool FSequencerTrackFilter_Text::DoesTextFilterStringContainExpressionPair(const ISequencerTextFilterExpressionContext& InExpression) const
 {
 	const TArray<FExpressionToken>& ExpressionTokens = TextFilterExpressionEvaluator.GetFilterExpressionTokens();
 	const int32 ExpressionCount = ExpressionTokens.Num();

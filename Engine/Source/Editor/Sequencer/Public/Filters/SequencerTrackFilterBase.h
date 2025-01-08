@@ -2,18 +2,18 @@
 
 #pragma once
 
-#include "GameFramework/Actor.h"
 #include "Filters/FilterBase.h"
 #include "Filters/ISequencerTrackFilters.h"
+#include "GameFramework/Actor.h"
 #include "Misc/IFilter.h"
 #include "MovieSceneTrack.h"
 #include "MovieSceneTrackEditor.h"
+#include "SequencerFilterBase.h"
 #include "SequencerFilterData.h"
 #include "MVVM/ViewModelPtr.h"
 #include "Textures/SlateIcon.h"
 
 class ISequencer;
-class FMenuBuilder;
 class UMovieScene;
 class UMovieSceneSequence;
 struct FSequencerFilterData;
@@ -34,8 +34,7 @@ using FSequencerTrackFilterType = UE::Sequencer::FViewModelPtr;
 //////////////////////////////////////////////////////////////////////////
 //
 
-class FSequencerTrackFilter : public FFilterBase<FSequencerTrackFilterType>
-	, public TSharedFromThis<FSequencerTrackFilter>
+class FSequencerTrackFilter : public FSequencerFilterBase<FSequencerTrackFilterType>
 {
 public:
 	SEQUENCER_API static bool SupportsLevelSequence(UMovieSceneSequence* const InSequence);
@@ -50,70 +49,25 @@ public:
 		return Support == ETrackSupport::Supported;
 	}
 
-	SEQUENCER_API static FText BuildTooltipTextForCommand(const FText& InBaseText, const TSharedPtr<FUICommandInfo>& InCommand);
-
 	SEQUENCER_API FSequencerTrackFilter(ISequencerTrackFilters& InOutFilterInterface, TSharedPtr<FFilterCategory>&& InCategory = nullptr);
 
-	//~ Begin IFilter
-	SEQUENCER_API virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override { return true; };
-	//~ End IFilter
+	//~ Begin FSequencerFilterBase
 
-	//~ Begin FFilterBase
+	SEQUENCER_API virtual ISequencerTrackFilters& GetFilterInterface() const override;
 
-	virtual FText GetDisplayName() const override { return FText::GetEmpty(); }
-	SEQUENCER_API virtual FText GetToolTipText() const override;
-	virtual FLinearColor GetColor() const override { return FLinearColor::White; }
-	virtual bool IsInverseFilter() const override { return false; }
-
-	virtual void ActiveStateChanged(bool bActive) override {}
-
-	virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder) override {}
-
-	virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override {}
-	virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override {}
-
-	//~ End FFilterBase
-
-	//~ Begin FSequencerTrackFilter
-
-	SEQUENCER_API virtual FText GetDefaultToolTipText() const { return FText(); }
-	SEQUENCER_API virtual FSlateIcon GetIcon() const { return FSlateIcon(); }
-
-	SEQUENCER_API virtual bool IsCustomTextFilter() const { return false; }
+	//~ End FSequencerFilterBase
 
 	/** Returns whether this filter needs reevaluating any time track values have been modified, not just tree changes */
 	SEQUENCER_API virtual bool ShouldUpdateOnTrackValueChanged() const { return false; }
 
 	/** Returns whether the filter supports the sequence type */
-	SEQUENCER_API virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const;
+	SEQUENCER_API virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const override;
 
-	SEQUENCER_API virtual void BindCommands();
-
-	SEQUENCER_API virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const { return nullptr; }
-
-	virtual TSubclassOf<UMovieSceneTrack> GetTrackClass() const { return nullptr; };
-
-	//~ End FSequencerTrackFilter
-
-	SEQUENCER_API ISequencerTrackFilters& GetFilterInterface() const;
-	SEQUENCER_API ISequencer& GetSequencer() const;
-
-	bool CanToggleFilter() const;
-	void ToggleFilter();
-
-	SEQUENCER_API void MapToggleAction(const TSharedPtr<FUICommandInfo>& InCommand);
+	SEQUENCER_API virtual TSubclassOf<UMovieSceneTrack> GetTrackClass() const { return nullptr; }
 
 protected:
 	UMovieSceneSequence* GetFocusedMovieSceneSequence() const;
 	UMovieScene* GetFocusedGetMovieScene() const;
-
-	ISequencerTrackFilters& FilterInterface;
-
-private:
-	//~ Begin IFilter
-	/** Hide behind private to force use of GetIcon() instead */
-	virtual FName GetIconName() const override { return FName(); }
-	//~ End IFilter
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -152,14 +106,14 @@ public:
 	//~ Begin IFilter
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override
 	{
-		FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 		const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
 		return IsValid(TrackObject) && TrackObject->IsA(InClassType::StaticClass());
 	}
 	//~ End IFilter
 
 	//~ Begin FSequencerTrackFilter
-	TSubclassOf<UMovieSceneTrack> GetTrackClass() const override
+	virtual TSubclassOf<UMovieSceneTrack> GetTrackClass() const override
 	{
 		return InClassType::StaticClass();
 	}
@@ -181,7 +135,7 @@ public:
 	//~ Begin IFilter
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override
 	{
-		FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
+		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 		UObject* const BoundObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
 		if (!IsValid(BoundObject))

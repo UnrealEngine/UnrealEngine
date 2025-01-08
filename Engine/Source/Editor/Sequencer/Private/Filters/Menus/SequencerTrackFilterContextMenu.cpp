@@ -6,7 +6,6 @@
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/Widgets/SSequencerCustomTextFilterDialog.h"
-#include "Filters/Widgets/SSequencerFilter.h"
 #include "Sequencer.h"
 #include "SequencerSettings.h"
 #include "ToolMenu.h"
@@ -14,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilterContextMenu"
 
-TSharedRef<SWidget> FSequencerTrackFilterContextMenu::CreateMenuWidget(const TSharedRef<SSequencerFilter>& InFilterWidget)
+TSharedRef<SWidget> FSequencerTrackFilterContextMenu::CreateMenuWidget(const TSharedRef<FSequencerTrackFilter>& InFilter)
 {
 	UToolMenus* const ToolMenus = UToolMenus::Get();
 	check(IsValid(ToolMenus));
@@ -32,11 +31,10 @@ TSharedRef<SWidget> FSequencerTrackFilterContextMenu::CreateMenuWidget(const TSh
 			}));
 	}
 
-	const TSharedPtr<FSequencerTrackFilter> Filter = InFilterWidget->GetFilter();
-	const TSharedPtr<FUICommandList> CommandList = Filter.IsValid() ? Filter->GetFilterInterface().GetCommandList() : nullptr;
+	const TSharedPtr<FUICommandList> CommandList = InFilter->GetFilterInterface().GetCommandList();
 
 	USequencerFilterMenuContext* const ContextObject = NewObject<USequencerFilterMenuContext>();
-	ContextObject->Init(InFilterWidget);
+	ContextObject->Init(InFilter);
 	ContextObject->OnPopulateFilterBarMenu = FOnPopulateFilterBarMenu::CreateRaw(this, &FSequencerTrackFilterContextMenu::PopulateMenu);
 
 	const FToolMenuContext MenuContext(CommandList, nullptr, ContextObject);
@@ -56,7 +54,7 @@ void FSequencerTrackFilterContextMenu::PopulateMenu(UToolMenu* const InMenu)
 		return;
 	}
 
-	WeakFilterWidget = Context->GetFilterWidget();
+	WeakFilter = Context->GetFilter();
 
 	UToolMenu& MenuRef = *InMenu;
 
@@ -272,7 +270,7 @@ void FSequencerTrackFilterContextMenu::OnDeleteFilter()
 
 const TSharedPtr<FSequencerTrackFilter> FSequencerTrackFilterContextMenu::GetFilter() const
 {
-	return WeakFilterWidget.IsValid() ? WeakFilterWidget.Pin()->GetFilter() : nullptr;
+	return WeakFilter.IsValid() ? WeakFilter.Pin() : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

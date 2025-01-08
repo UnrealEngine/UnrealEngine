@@ -4,8 +4,6 @@
 
 #include "Filters/SequencerTextFilterExpressionContext.h"
 
-class IKeyArea;
-
 class FSequencerTextFilterExpression_Time : public FSequencerTextFilterExpressionContext
 {
 public:

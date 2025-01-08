@@ -93,19 +93,13 @@ protected:
 	void AddWidgetToLayout(const TSharedRef<SWidget>& InWidget);
 	void RemoveWidgetFromLayout(const TSharedRef<SWidget>& InWidget);
 
-	TSharedPtr<SSequencerFilter> FindFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
-
 	void CreateAndAddFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter);
-	void AddFilterWidget(const TSharedRef<SSequencerFilter>& InFilterWidget);
-
-	void RemoveFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter, const bool ExecuteOnFilterChanged = true);
-	void RemoveFilterWidget(const TSharedRef<SSequencerFilter>& InFilterWidget);
+	void AddFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter, const TSharedRef<SSequencerFilter>& InFilterWidget);
+	void RemoveFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter);
+	void RemoveAllFilterWidgets();
+	void RemoveAllFilterWidgetsButThis(const TSharedRef<FSequencerTrackFilter>& InFilter);
 
 	UWorld* GetWorld() const;
-
-	void RemoveAllFilterWidgets();
-	void RemoveAllFilterWidgetsButThis(const TSharedRef<SSequencerFilter>& InFilterWidget);
-	void RemoveFilterWidgetAndUpdate(const TSharedRef<SSequencerFilter>& InFilterWidget);
 
 	void OnEnableAllGroupFilters(bool bEnableAll);
 	void OnNodeGroupFilterClicked(UMovieSceneNodeGroup* NodeGroup);
@@ -115,6 +109,19 @@ protected:
 	void CreateFilterWidgetsFromConfig();
 
 	TSharedRef<SWidget> OnWrapButtonClicked();
+
+	FText GetFilterDisplayName(const TSharedRef<FSequencerTrackFilter> InFilter) const;
+	FSlateColor GetFilterBlockColor(const TSharedRef<FSequencerTrackFilter> InFilter) const;
+
+	void OnFilterToggle(const ECheckBoxState InNewState, const TSharedRef<FSequencerTrackFilter> InFilter);
+	void OnFilterCtrlClick(const TSharedRef<FSequencerTrackFilter> InFilter);
+	void OnFilterAltClick(const TSharedRef<FSequencerTrackFilter> InFilter);
+	void OnFilterMiddleClick(const TSharedRef<FSequencerTrackFilter> InFilter);
+	void OnFilterDoubleClick(const TSharedRef<FSequencerTrackFilter> InFilter);
+
+	TSharedRef<SWidget> OnGetMenuContent(const TSharedRef<FSequencerTrackFilter> InFilter);
+
+	void ActivateAllButThis(const bool bInActive, const TSharedRef<FSequencerTrackFilter> InFilter);
 
 	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
 
@@ -128,7 +135,7 @@ protected:
 	bool bCanChangeOrientation = true;
 	EFilterPillStyle FilterPillStyle = EFilterPillStyle::Default;
 
-	TArray<TSharedRef<SSequencerFilter>> FilterWidgets;
+	TMap<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>> FilterWidgets;
 
 	TSharedPtr<SFilterExpressionHelpDialog> TextExpressionHelpDialog;
 
