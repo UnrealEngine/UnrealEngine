@@ -32,6 +32,8 @@ public:
 	void SetSequencer(const TSharedPtr<ISequencer>& InSequencer) { WeakSequencer = InSequencer; }
 	FOnOriginValueChanged& GetOnOriginValueChanged() { return OnOriginValueChanged; };
 
+	void ClearCachedCoordinates();
+
 private:
 	// Returns true if there are any sub tracks with active transform origin overrides.
 	static bool DoesSubSectionHaveTransformOverrides(const UMovieSceneSubSection& SubSection);
@@ -46,9 +48,16 @@ private:
 	FTransform GetTransformOriginForSequence(TOptional<FMovieSceneSequenceID> InSequenceID) const;
 	// returns true if any actors are selected in the level editor. This is used to prevent this editor mode from being active when actors are selected.
 	bool AreAnyActorsSelected() const;
+	/** Gets the average location of the objects in a subsection. */
+	FVector GetAverageLocationOfBindingsInSubSection(const UMovieSceneSubSection* SubSection) const;
+	/** Accumulate the positions and counts of all bound objects in and descended from the given SubSection */
+	void RecursiveAccumulateBindingPositions(const UMovieSceneSubSection* SubSection, FVector& AccumulatedLocation,
+	int32& ActorCount, const FMovieSceneSequenceHierarchy* Hierarchy, const FMovieSceneSequenceID FocusedSequenceID, const FMovieSceneSequenceID ParentSequenceID, const TSharedPtr<ISequencer> Sequencer) const;
 
-	// Returns the currently selected 
+	/** Returns the currently selected section. */
 	UMovieSceneSubSection* GetSelectedSection() const;
+	/** Returns the selected section, if its origin overrides can be edited, and there are no selected actors. */
+	UMovieSceneSubSection* GetSectionToEdit() const;
 
 	/** Sequencer that owns this editor mode */
 	TWeakPtr<ISequencer> WeakSequencer;
@@ -62,9 +71,13 @@ private:
 	/** Used to ensure that we mirror the behavior in StartTracking if the selection were to change mid-drag. */
 	bool bIsTracking = false;
 
-	/** Caches the transform space to use for editing/input.
+	/** Caches the transform space to use for editing with the gizmo.
 	 *  Updates to the channel data aren't reflected in time for the UI, so keeping the preview space up-to-date prevents the gizmo from flickering. */
-	TOptional<FMatrix> PreviewCoordinateSpace;
+	TOptional<FMatrix> PreviewCoordinateSpaceRotation;
+	/** Caches the location to use for editing with the gizmo.
+	 * When rotating, the average location of the actors in a subsequence can change, so instead of querying it every frame,
+	 * the value is cached when an edit begins, and is only updated if the gizmo is dragged. */
+	TOptional<FVector> PreviewLocation;
 
 	const TArray<FName> IncompatibleEditorModes = TArray<FName>({ "EditMode.ControlRig", "EM_Landscape" });
 };

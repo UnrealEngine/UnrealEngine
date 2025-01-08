@@ -1248,6 +1248,13 @@ void FSubTrackEditor::ResetSectionPreviews()
 		bSectionReverted = true;
 	}
 
+	FSubTrackEditorMode* EditorMode = static_cast<FSubTrackEditorMode*>(GLevelEditorModeTools().GetActiveMode(FSubTrackEditorMode::ModeName));
+
+	if (EditorMode)
+	{
+		EditorMode->ClearCachedCoordinates();
+	}
+	
 	if(bSectionReverted)
 	{
 		GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);		
