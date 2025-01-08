@@ -225,7 +225,7 @@ class ImportSnapshot(unreal.zencmd.ZenUtilityBaseCmd):
         snapshot_type = snapshot['type']
 
         sourcehost = None
-        if snapshot_type == 'cloud' or snapshot_type == 'zen':
+        if snapshot_type == 'cloud' or snapshot_type == 'zen' or snapshot_type == 'builds':
             sourcehost = snapshot['host']
             if self.args.sourcehost:
                 sourcehost = self.conform_hostname(self.args.sourcehost)

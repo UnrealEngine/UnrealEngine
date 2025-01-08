@@ -1,35 +1,28 @@
-Write-Debug "Ushell bootstrap args 2: $Args"
+# Copyright Epic Games, Inc. All Rights Reserved.
 
-$Working = Join-Path $env:LOCALAPPDATA "ushell" ".working"
-if(![String]::IsNullOrEmpty($env:flow_working_dir)) {
+$Working = [IO.Path]::Combine($env:LOCALAPPDATA, "ushell\.working")
+if (![String]::IsNullOrEmpty($env:flow_working_dir)) {
     $Working = $env:flow_working_dir
 }
 
-Write-Debug "Working dir: $Working"
-
-$ProvisionBat = Join-Path $PSScriptRoot "provision.bat"
-Write-Debug "Provisioning: $ProvisionBat"
+$ProvisionBat = [IO.Path]::Combine($PSScriptRoot, "provision.bat")
 & "cmd.exe" "/d/c" "`"$ProvisionBat`" $Working"
 
-if(!$?) {
+if (!$?) {
     throw "Ushell provisioning failed"
 }
 
 
-$PythonPath = Join-Path $Working "python\current\flow_python.exe"
-$Bootpy = Join-Path $PSScriptRoot "..\core\system\boot.py"
-Write-Debug "Python: $PythonPath"
+$PythonPath = [IO.Path]::Combine($Working, "python\current\flow_python.exe")
+$Bootpy = [IO.Path]::Combine($PSScriptRoot, "..\core\system\boot.py")
 
-$TempDir = Join-Path Temp: "ushell"
-New-Item -ItemType Directory -Force $TempDir
-$Cookie = Join-Path $TempDir "cmd_boot_$(New-Guid).ps1"
-$Cookie = New-Item $Cookie
-Write-Debug "Cookie: $Cookie"
+$TempDir = [IO.Path]::Combine($env:TEMP, "ushell")
 
+$Cookie = [IO.Path]::Combine($TempDir, "pwsh_boot_$(New-Guid).ps1")
 & $PythonPath "-Xutf8" "-Esu" $Bootpy "--bootarg=pwsh,$Cookie" $Args | Out-Host
 $PythonReturn = $?
 
-if(!$PythonReturn) {
+if (!$PythonReturn) {
     throw "Python boot failed"
 }
 
@@ -37,9 +30,7 @@ try {
     Import-Module $Cookie
 }
 finally {
-    if( Test-Path $Cookie )
-    {
-        Write-Debug "Removing cookie: $Cookie"
+    if (Test-Path $Cookie) {
         Remove-Item $Cookie
     }
 }
