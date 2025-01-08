@@ -39,7 +39,7 @@ bool FZenCookArtifactReader::FileExists(const TCHAR* Filename)
 	if (StorageServerPlatformFile)
 	{
 		FString StandardFilename;
-		if (MakeStorageServerPath(Filename, StandardFilename))
+		if (MakeStorageServerPath(Filename, StandardFilename) && (StorageServerPlatformFile->FileSize(*StandardFilename) >= 0))
 		{
 			return StorageServerPlatformFile->FileExists(*StandardFilename);
 		}
@@ -71,7 +71,7 @@ IFileHandle* FZenCookArtifactReader::OpenRead(const TCHAR* Filename)
 	if (StorageServerPlatformFile)
 	{
 		FString StandardFilename;
-		if (MakeStorageServerPath(Filename, StandardFilename))
+		if (MakeStorageServerPath(Filename, StandardFilename) && (StorageServerPlatformFile->FileSize(*StandardFilename) >= 0))
 		{
 			return StorageServerPlatformFile->OpenRead(*StandardFilename);
 		}

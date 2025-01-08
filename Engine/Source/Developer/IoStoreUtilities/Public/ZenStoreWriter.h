@@ -47,9 +47,9 @@ class FCbPackage;
 class FCbWriter;
 class FPackageStoreOptimizer;
 class FPackageStorePackage;
-class FZenCookArtifactReader;
 class FZenFileSystemManifest;
 struct FZenFileSystemManifestEntry;
+class ICookArtifactReader;
 
 /** 
  * A PackageStoreWriter that saves cooked packages for use by IoStore, and stores them in the Zen storage service.
@@ -61,7 +61,7 @@ public:
 	IOSTOREUTILITIES_API FZenStoreWriter(	const FString& OutputPath, 
 											const FString& MetadataDirectoryPath, 
 											const ITargetPlatform* TargetPlatform,
-											TSharedRef<FZenCookArtifactReader> CookArtifactReader);
+											TSharedRef<ICookArtifactReader> CookArtifactReader);
 
 	IOSTOREUTILITIES_API ~FZenStoreWriter();
 
@@ -243,7 +243,7 @@ private:
 	TUniquePtr<UE::FZenStoreHttpClient>	HttpClient;
 	bool IsLocalConnection = true;
 
-	TSharedRef<FZenCookArtifactReader>	CookArtifactReader;
+	TSharedRef<ICookArtifactReader>		CookArtifactReader;
 	const ITargetPlatform&				TargetPlatform;
 	const FName							TargetPlatformFName;
 	FString								ProjectId;

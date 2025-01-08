@@ -165,7 +165,7 @@ FZenStoreWriter::FZenStoreWriter(
 	const FString& InOutputPath, 
 	const FString& InMetadataDirectoryPath, 
 	const ITargetPlatform* InTargetPlatform,
-	TSharedRef<FZenCookArtifactReader> InCookArtifactReader
+	TSharedRef<ICookArtifactReader> InCookArtifactReader
 )
 	: CookArtifactReader(InCookArtifactReader)
 	, TargetPlatform(*InTargetPlatform)
