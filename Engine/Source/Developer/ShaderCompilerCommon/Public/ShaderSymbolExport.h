@@ -62,6 +62,8 @@ private:
 	};
 	TArray<FShaderInfo> ShaderInfos;
 
+	uint32 DuplicateSymbols{ 0 };
+
 	/**
 	 * If true, the current process is the first process in a multiprocess group, or is not in a group,
 	 * and should combine artifacts produced by the other processes. Will also be false if no combination
