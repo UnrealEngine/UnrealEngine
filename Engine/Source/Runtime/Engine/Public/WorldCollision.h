@@ -37,12 +37,15 @@ struct FTraceHandle
 			uint32 Index;
 		} _Data;
 	};
+	/** Denotes that this trace was in an auto-rtfm transactional context */
+	bool bTransactional = false;
 
 	FTraceHandle() : _Handle(0) {};
-	FTraceHandle(uint32 InFrameNumber, uint32 InIndex) 
+	FTraceHandle(uint32 InFrameNumber, uint32 InIndex, bool bInTransactional = false)
 	{
 		_Data.FrameNumber = InFrameNumber;
 		_Data.Index = InIndex;
+		bTransactional = bInTransactional;
 	}
 
 	friend inline uint32 GetTypeHash(const FTraceHandle& Handle)
@@ -70,6 +73,10 @@ struct FTraceHandle
 		_Handle = 0;
 	}
 
+	bool IsTransactional() const
+	{
+		return bTransactional;
+	}
 };
 
 /** 
@@ -226,6 +233,13 @@ struct TTraceThreadData
 	T Buffer[ASYNC_TRACE_BUFFER_SIZE];
 };
 
+template <typename DatumType>
+struct FTransactionalAsyncTraceBuffer
+{
+	TArray<TUniquePtr<TTraceThreadData<DatumType>>> Data;
+	int32 NumQueued;
+};
+
 /** 
  * Contains all Async Trace Result for one frame. 
  * 
@@ -252,6 +266,13 @@ struct AsyncTraceData : FNoncopyable
 	int32 NumQueuedTraceData;
 	/** Datum entries in OverlapData are persistent for efficiency. This is the number of them that are actually in use (rather than OverlapData.Num()). */
 	int32 NumQueuedOverlapData;
+
+	/**
+	 * Data for Transactional async queries. This is effectively the same as above,
+	 * however it must be stored separately as we cannot run any async queries until a transaction is closed.
+	 */
+	FTransactionalAsyncTraceBuffer<FTraceDatum> TransactionalTraceData;
+	FTransactionalAsyncTraceBuffer<FOverlapDatum> TransactionalOverlapData;
 
 	/**
 	 * if Execution is all done, set this to be true

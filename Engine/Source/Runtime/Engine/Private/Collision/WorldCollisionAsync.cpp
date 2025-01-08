@@ -14,6 +14,7 @@
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/ScopedTimers.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 CSV_DEFINE_CATEGORY(WorldCollision, true);
 DEFINE_LOG_CATEGORY_STATIC(LogWorldCollision, Log, All);
@@ -76,6 +77,10 @@ namespace
 	template <typename DatumType> FORCEINLINE int32& GetTraceIndex(AsyncTraceData& DataBuffer);
 	template <>                   FORCEINLINE int32& GetTraceIndex<FTraceDatum>(AsyncTraceData& DataBuffer) { return DataBuffer.NumQueuedTraceData; }
 	template <>                   FORCEINLINE int32& GetTraceIndex<FOverlapDatum>(AsyncTraceData& DataBuffer) { return DataBuffer.NumQueuedOverlapData; }
+
+	template <typename DatumType> FORCEINLINE FTransactionalAsyncTraceBuffer<DatumType>& GetTransactionalData(AsyncTraceData& DataBuffer);
+	template <> FORCEINLINE FTransactionalAsyncTraceBuffer<FTraceDatum>& GetTransactionalData(AsyncTraceData& DataBuffer) { return DataBuffer.TransactionalTraceData; }
+	template <> FORCEINLINE FTransactionalAsyncTraceBuffer<FOverlapDatum>& GetTransactionalData(AsyncTraceData& DataBuffer) { return DataBuffer.TransactionalOverlapData; }
 
 	/** For referencing a thread data buffer and a datum within it */
 	struct FBufferIndexPair
@@ -205,6 +210,57 @@ namespace
 		}
 	}
 
+	EPhysicsQueryKind TraceTypeToQueryKind(EAsyncTraceType TraceType)
+	{
+		if (TraceType == EAsyncTraceType::Multi)
+		{
+			return EPhysicsQueryKind::Multi;
+		}
+		else if (TraceType == EAsyncTraceType::Single)
+		{
+			return EPhysicsQueryKind::Single;
+		}
+		else
+		{
+			return EPhysicsQueryKind::Test;
+		}
+	}
+
+	void RunTransactionalTraceTask(UPhysicsQueryHandler& QueryHandler, UWorld* World, FTraceDatum& TraceData, const FTraceHandle& TraceHandle)
+	{
+		TraceData.OutHits.Empty();
+
+		if (TraceData.PhysWorld.IsValid())
+		{
+			EPhysicsQueryKind QueryKind = TraceTypeToQueryKind(TraceData.TraceType);
+			Chaos::EThreadQueryContext ThreadContext = Chaos::EThreadQueryContext::GTData;
+			Chaos::FCommonQueryData CommonData;
+			CommonData.TraceChannel = TraceData.TraceChannel;
+			CommonData.Params = TraceData.CollisionParams.CollisionQueryParam;
+			CommonData.ResponseParams = TraceData.CollisionParams.ResponseParam;
+			CommonData.ObjectParams = TraceData.CollisionParams.ObjectQueryParam;
+
+			if ((TraceData.CollisionParams.CollisionShape.ShapeType == ECollisionShape::Line) || TraceData.CollisionParams.CollisionShape.IsNearlyZero())
+			{
+				Chaos::FRayQueryData RayData;
+				RayData.Start = TraceData.Start;
+				RayData.End = TraceData.End;
+				
+				QueryHandler.QueueAsyncRaycast(TraceHandle, QueryKind, ThreadContext, World, RayData, CommonData);
+			}
+			else
+			{
+				Chaos::FSweepQueryData SweepData;
+				SweepData.Start = TraceData.Start;
+				SweepData.End = TraceData.End;
+				SweepData.GeomRot = TraceData.Rot;
+				SweepData.QueryShape.CollisionShape = TraceData.CollisionParams.CollisionShape;
+
+				QueryHandler.QueueAsyncSweep(TraceHandle, QueryKind, ThreadContext, World, SweepData, CommonData);
+			}
+		}
+	}
+
 	void RunTraceTask(FOverlapDatum* OverlapDataBuffer, int32 TotalCount)
 	{
 		check(OverlapDataBuffer);
@@ -230,6 +286,29 @@ namespace
 				OverlapData.CollisionParams.ResponseParam,
 				OverlapData.CollisionParams.ObjectQueryParam);
 		}
+	}
+
+	void RunTransactionalTraceTask(UPhysicsQueryHandler& QueryHandler, UWorld* World, FOverlapDatum& OverlapDatum, const FTraceHandle& TraceHandle)
+	{
+		OverlapDatum.OutOverlaps.Empty();
+
+		if (!OverlapDatum.PhysWorld.IsValid())
+		{
+			return;
+		}
+
+		Chaos::EThreadQueryContext ThreadContext = Chaos::EThreadQueryContext::GTData;
+		Chaos::EQueryInfo QueryInfo = Chaos::EQueryInfo::GatherAll;
+		Chaos::FOverlapQueryData OverlapData;
+		OverlapData.GeomPose = FTransform(OverlapDatum.Rot, OverlapDatum.Pos);
+		OverlapData.QueryShape.CollisionShape = OverlapDatum.CollisionParams.CollisionShape;
+		Chaos::FCommonQueryData CommonData;
+		CommonData.TraceChannel = OverlapDatum.TraceChannel;
+		CommonData.Params = OverlapDatum.CollisionParams.CollisionQueryParam;
+		CommonData.ResponseParams = OverlapDatum.CollisionParams.ResponseParam;
+		CommonData.ObjectParams = OverlapDatum.CollisionParams.ObjectQueryParam;
+
+		QueryHandler.QueueAsyncOverlap(TraceHandle, QueryInfo, ThreadContext, World, OverlapData, CommonData);
 	}
 
 	FAutoConsoleTaskPriority CPrio_FAsyncTraceTask(
@@ -336,6 +415,37 @@ namespace
 			RunTraceTask(Datum, Next.Index);
 		}
 	}
+	
+	template <typename DatumType>
+	void ExecuteAsyncTransactionalTraceIfAvailable(UWorld* World, FWorldAsyncTraceState& State, bool bExecuteAll)
+	{
+		AsyncTraceData& FrameBuffer = State.GetBufferForCurrentFrame();
+
+		FTransactionalAsyncTraceBuffer<DatumType>& TransactionalData = GetTransactionalData<DatumType>(FrameBuffer);
+
+		// Nothing to run
+		if (TransactionalData.NumQueued == 0)
+		{
+			return;
+		}
+
+		// Can only run if we have a query handler
+		UPhysicsQueryHandler* QueryHandler = World->PhysicsQueryHandler;
+		if (QueryHandler == nullptr)
+		{
+			return;
+		}
+
+		for (int32 Index = 0; Index < TransactionalData.NumQueued; ++Index)
+		{
+			FBufferIndexPair Next(Index);
+			DatumType* DatumBuffer = TransactionalData.Data[Next.Block]->Buffer;
+			DatumType& Datum = DatumBuffer[Next.Index];
+
+			FTraceHandle TraceHandle(State.CurrentFrame, Index, true);
+			RunTransactionalTraceTask(*QueryHandler, World, Datum, TraceHandle);
+		}
+	}
 
 	template <typename DatumType>
 	FTraceHandle StartNewTrace(FWorldAsyncTraceState& State, const DatumType& Val)
@@ -349,27 +459,59 @@ namespace
 		// Check we're allowed to do an async call here
 		check(DataBuffer.bAsyncAllowed);
 
-		auto&  TraceData  = GetTraceContainer<DatumType>(DataBuffer);
-		int32& TraceIndex = GetTraceIndex<DatumType>(DataBuffer);
-
-		// we calculate index as continuous, not as each chunk, but continuous way 
-		int32 LastAvailableIndex = TraceData.Num() * ASYNC_TRACE_BUFFER_SIZE;
-
-		// if smaller than next available index
-		if (LastAvailableIndex <= TraceIndex)
+		// Handle transactional async queries separately. These need to be thrown into a separate queue 
+		// that is processed outside of a transaction (we cannot process in "batches" like normal async).
+		if (AutoRTFM::IsClosed())
 		{
-			// add one more buffer
-			TraceData.Add(MakeUnique<TTraceThreadData<DatumType>>());
+			FTransactionalAsyncTraceBuffer<DatumType>& TransactionalData = GetTransactionalData<DatumType>(DataBuffer);
+			TransactionalData.Data.Add(MakeUnique<TTraceThreadData<DatumType>>());
+			
+			TArray<TUniquePtr<TTraceThreadData<DatumType>>>& TraceData = TransactionalData.Data;
+			int32& TraceIndex = TransactionalData.NumQueued;
+
+			// Indices are calculated as if the buffer was one contiguous array. Convert the chunked array size to the contiguous size.
+			int32 LastAvailableIndex = TraceData.Num() * ASYNC_TRACE_BUFFER_SIZE;
+
+			// if smaller than next available index
+			if (LastAvailableIndex <= TraceIndex)
+			{
+				// add one more buffer
+				TraceData.Add(MakeUnique<TTraceThreadData<DatumType>>());
+				// We just resized to account for the next item. This shouldn't be able to fail.
+				check(TraceData.Num() * ASYNC_TRACE_BUFFER_SIZE > TraceIndex);
+			}
+
+			FTraceHandle Result(State.CurrentFrame, TraceIndex, true);
+			FBufferIndexPair(TraceIndex).DatumLookupChecked(TraceData) = Val;
+
+			++TraceIndex;
+
+			return Result;
 		}
+		else
+		{
+			TArray<TUniquePtr<TTraceThreadData<DatumType>>>& TraceData = GetTraceContainer<DatumType>(DataBuffer);
+			int32& TraceIndex = GetTraceIndex<DatumType>(DataBuffer);
 
-		FTraceHandle Result(State.CurrentFrame, TraceIndex);
-		FBufferIndexPair(TraceIndex).DatumLookupChecked(TraceData) = Val;
+			// we calculate index as continuous, not as each chunk, but continuous way 
+			int32 LastAvailableIndex = TraceData.Num() * ASYNC_TRACE_BUFFER_SIZE;
 
-		ExecuteAsyncTraceIfAvailable<DatumType>(State, false);
+			// if smaller than next available index
+			if (LastAvailableIndex <= TraceIndex)
+			{
+				// add one more buffer
+				TraceData.Add(MakeUnique<TTraceThreadData<DatumType>>());
+			}
 
-		++TraceIndex;
+			FTraceHandle Result(State.CurrentFrame, TraceIndex);
+			FBufferIndexPair(TraceIndex).DatumLookupChecked(TraceData) = Val;
 
-		return Result;
+			ExecuteAsyncTraceIfAvailable<DatumType>(State, false);
+
+			++TraceIndex;
+
+			return Result;
+		}
 	}
 }
 
@@ -454,11 +596,11 @@ bool UWorld::IsTraceHandleValid(const FTraceHandle& Handle, bool bOverlapTrace)
 	FBufferIndexPair Loc(Handle._Data.Index);
 	if (bOverlapTrace)
 	{
-		return !!Loc.DatumLookup(DataBuffer.OverlapData);
+		return !!Loc.DatumLookup(Handle.IsTransactional() ? DataBuffer.TransactionalOverlapData.Data : DataBuffer.OverlapData);
 	}
 	else
 	{
-		return !!Loc.DatumLookup(DataBuffer.TraceData);
+		return !!Loc.DatumLookup(Handle.IsTransactional() ? DataBuffer.TransactionalTraceData.Data : DataBuffer.TraceData);
 	}
 }
 
@@ -475,7 +617,9 @@ bool UWorld::QueryTraceData(const FTraceHandle& Handle, FTraceDatum& OutData)
 	{
 		return false;
 	}
-	if (auto* Data = FBufferIndexPair(Handle._Data.Index).DatumLookup(DataBuffer.TraceData))
+
+	TArray<TUniquePtr<TTraceThreadData<FTraceDatum>>>& TraceData = Handle.IsTransactional() ? DataBuffer.TransactionalTraceData.Data : DataBuffer.TraceData;
+	if (auto* Data = FBufferIndexPair(Handle._Data.Index).DatumLookup(TraceData))
 	{
 		OutData = *Data;
 		return true;
@@ -496,13 +640,59 @@ bool UWorld::QueryOverlapData(const FTraceHandle& Handle, FOverlapDatum& OutData
 	{
 		return false;
 	}
-	if (auto* Data = FBufferIndexPair(Handle._Data.Index).DatumLookup(DataBuffer.OverlapData))
+	TArray<TUniquePtr<TTraceThreadData<FOverlapDatum>>>& OverlapData = Handle.IsTransactional() ? DataBuffer.TransactionalOverlapData.Data : DataBuffer.OverlapData;
+	if (auto* Data = FBufferIndexPair(Handle._Data.Index).DatumLookup(OverlapData))
 	{
 		OutData = *Data;
 		return true;
 	}
 
 	return false;
+}
+
+AsyncTraceData* GetTraceDataForFrame(FWorldAsyncTraceState& AsyncTraceState, int32 FrameNumber)
+{
+	if (FrameNumber == AsyncTraceState.CurrentFrame)
+	{
+		return &AsyncTraceState.GetBufferForCurrentFrame();
+	}
+	else if (FrameNumber == AsyncTraceState.CurrentFrame - 1)
+	{
+		return &AsyncTraceState.GetBufferForPreviousFrame();
+	}
+	return nullptr;
+}
+
+void UWorld::AddTraceData(const FTraceHandle& Handle, const TArray<FHitResult>& Results)
+{
+	AsyncTraceData* TraceData = GetTraceDataForFrame(AsyncTraceState, Handle._Data.FrameNumber);
+	if (TraceData == nullptr)
+	{
+		return;
+	}
+
+	AsyncTraceData& DataBuffer = *TraceData;
+	FBufferIndexPair Pair(Handle._Data.Index);
+	if (FTraceDatum* Datum = Pair.DatumLookup(DataBuffer.TransactionalTraceData.Data))
+	{
+		Datum->OutHits.Append(Results);
+	}
+}
+
+void UWorld::AddOverlapData(const FTraceHandle& Handle, const TArray<FOverlapResult>& Results)
+{
+	AsyncTraceData* TraceData = GetTraceDataForFrame(AsyncTraceState, Handle._Data.FrameNumber);
+	if (TraceData == nullptr)
+	{
+		return;
+	}
+
+	AsyncTraceData& DataBuffer = *TraceData;
+	FBufferIndexPair Pair(Handle._Data.Index);
+	if (FOverlapDatum* Datum = Pair.DatumLookup(DataBuffer.TransactionalOverlapData.Data))
+	{
+		Datum->OutOverlaps.Append(Results);
+	}
 }
 
 void UWorld::WaitForAllAsyncTraceTasks()
@@ -545,6 +735,17 @@ void UWorld::ResetAsyncTrace()
 	{
 		FOverlapDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.OverlapData);
 		TraceData.Delegate.ExecuteIfBound(FTraceHandle(TraceData.FrameNumber, Idx), TraceData);
+	}
+
+	for (int32 Idx = 0; Idx != DataBufferExecuted.TransactionalTraceData.NumQueued; ++Idx)
+	{
+		FTraceDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.TransactionalTraceData.Data);
+		TraceData.Delegate.ExecuteIfBound(FTraceHandle(TraceData.FrameNumber, Idx, true), TraceData);
+	}
+	for (int32 Idx = 0; Idx != DataBufferExecuted.TransactionalOverlapData.NumQueued; ++Idx)
+	{
+		FOverlapDatum& OverlapData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.TransactionalOverlapData.Data);
+		OverlapData.Delegate.ExecuteIfBound(FTraceHandle(OverlapData.FrameNumber, Idx, true), OverlapData);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -591,6 +792,26 @@ void UWorld::FinishAsyncTrace()
 	ExecuteAsyncTraceIfAvailable<FTraceDatum>  (AsyncTraceState, true);
 	ExecuteAsyncTraceIfAvailable<FOverlapDatum>(AsyncTraceState, true);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	auto DoWorkCallback = [this]()
+	{
+		// We need to add all requests inside of a transaction, otherwise when a transaction is 
+		// aborted because other work needs to be processed we would lose all active queries.
+		if (!PhysicsQueryHandler->AreAsyncRequestsAdded())
+		{
+			ExecuteAsyncTransactionalTraceIfAvailable<FTraceDatum>(this, AsyncTraceState, true);
+			ExecuteAsyncTransactionalTraceIfAvailable<FOverlapDatum>(this, AsyncTraceState, true);
+		}
+
+		// Make sure all requests are done, otherwise abort. If this transaction succeeds then it will commit back the results.
+		PhysicsQueryHandler->VerifyAsyncRequestsAreCompletedOrAbort();
+	};
+	if (PhysicsQueryHandler != nullptr)
+	{
+		UE::RemoteObject::Transfer::ExecuteTransactional(DoWorkCallback);
+	}
+#endif
+
 	// this flag only needed to know I can't accept any more new request in current frame
 	AsyncTraceState.GetBufferForCurrentFrame().bAsyncAllowed = false;
 
@@ -602,6 +823,10 @@ void UWorld::FinishAsyncTrace()
 	NewAsyncBuffer.bAsyncAllowed = true;
 	NewAsyncBuffer.NumQueuedTraceData = 0;
 	NewAsyncBuffer.NumQueuedOverlapData = 0;
+
+	NewAsyncBuffer.TransactionalTraceData.NumQueued = 0;
+	NewAsyncBuffer.TransactionalOverlapData.NumQueued = 0;
+
 	NewAsyncBuffer.bAsyncTasksCompleted = false;
 
 }

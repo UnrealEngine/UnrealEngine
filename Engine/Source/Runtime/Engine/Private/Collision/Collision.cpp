@@ -180,8 +180,7 @@ FORCEINLINE_DEBUGGABLE void FCollisionQueryParams::Internal_AddIgnoredComponent(
 {
 	if (InIgnoreComponent && (!CheckForCollision(InIgnoreComponent) || IsQueryCollisionEnabled(InIgnoreComponent)))
 	{
-		IgnoreComponents.Add(InIgnoreComponent->GetUniqueID());
-		bComponentListUnique = false;
+		Internal_AddIgnoredComponent(InIgnoreComponent->GetUniqueID());
 	}
 }
 
@@ -219,6 +218,12 @@ void FCollisionQueryParams::AddIgnoredComponent_LikelyDuplicatedRoot(const UPrim
 			bComponentListUnique = false;
 		}
 	}
+}
+
+void FCollisionQueryParams::Internal_AddIgnoredComponent(const uint32 ComponentID)
+{
+	IgnoreComponents.Add(ComponentID);
+	bComponentListUnique = false;
 }
 
 const FCollisionQueryParams::IgnoreComponentsArrayType& FCollisionQueryParams::GetIgnoredComponents() const

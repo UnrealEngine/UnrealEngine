@@ -232,6 +232,9 @@ public:
 	 */
 	ENGINE_API void AddIgnoredComponent_LikelyDuplicatedRoot(const UPrimitiveComponent* InIgnoreComponent);
 
+	/** Add a component (by id) for this trace to ignore. Internal method meant for copying data in/out*/
+	UE_INTERNAL ENGINE_API void Internal_AddIgnoredComponent(const uint32 ComponentID);
+
 	FString ToString() const
 	{
 		return FString::Printf(TEXT("[%s:%s] TraceComplex(%d)"), *OwnerTag.ToString(), *TraceTag.ToString(), bTraceComplex );

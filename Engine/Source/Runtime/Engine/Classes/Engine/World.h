@@ -2466,6 +2466,10 @@ public:
 	bool IsTraceHandleValid(const FTraceHandle& Handle, bool bOverlapTrace);
 
 private:
+	friend class FPhysicsAsyncQueryReporter;
+	void AddTraceData(const FTraceHandle& Handle, const TArray<FHitResult>& Results);
+	void AddOverlapData(const FTraceHandle& Handle, const TArray<FOverlapResult>& Results);
+	
 	static void GetCollisionProfileChannelAndResponseParams(FName ProfileName, ECollisionChannel& CollisionChannel, FCollisionResponseParams& ResponseParams);
 
 public:

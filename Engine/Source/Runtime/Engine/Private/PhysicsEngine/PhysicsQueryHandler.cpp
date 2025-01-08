@@ -32,7 +32,28 @@ bool UPhysicsQueryHandler::SweepSingle(const EThreadQueryContext ThreadContext, 
 	return false;
 }
 
-bool UPhysicsQueryHandler::SweepMulti(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& RaySweepData, const FCommonQueryData& CommonData, TArray<FHitResult>& OutHits)
+bool UPhysicsQueryHandler::SweepMulti(const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData, TArray<FHitResult>& OutHits)
 {
 	return false;
+}
+
+void UPhysicsQueryHandler::QueueAsyncOverlap(const FTraceHandle& TraceHandle, const EQueryInfo InfoType, const EThreadQueryContext ThreadContext, const UWorld* World, const FOverlapQueryData& OverlapData, const FCommonQueryData& CommonData)
+{
+}
+
+void UPhysicsQueryHandler::QueueAsyncRaycast(const FTraceHandle& TraceHandle, const EPhysicsQueryKind QueryKind, const EThreadQueryContext ThreadContext, const UWorld* World, const FRayQueryData& RayData, const FCommonQueryData& CommonData)
+{
+}
+
+void UPhysicsQueryHandler::QueueAsyncSweep(const FTraceHandle& TraceHandle, const EPhysicsQueryKind QueryKind, const EThreadQueryContext ThreadContext, const UWorld* World, const FSweepQueryData& SweepData, const FCommonQueryData& CommonData)
+{
+}
+
+bool UPhysicsQueryHandler::AreAsyncRequestsAdded() 
+{
+	return false;
+}
+
+void UPhysicsQueryHandler::VerifyAsyncRequestsAreCompletedOrAbort()
+{
 }
