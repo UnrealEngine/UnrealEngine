@@ -1987,26 +1987,7 @@ struct FComputeLightGridOutput
 	FRDGPassRef CompactLinksPass = {};
 };
 
-/** An optional set of all renderers, view families, and views for operations that are performed once for a
- *  batch of scene renderers. Only the first scene renderer will have this applied.
- */
-struct FSceneRenderUpdateInputs
-{
-	TConstArrayView<const FSceneView*> GetAsSceneViews() const
-	{
-		return MakeArrayView(reinterpret_cast<const FSceneView* const*>(Views.GetData()), Views.Num());
-	}
-
-	TConstArrayView<const FSceneViewFamily*> GetAsSceneViewFamilies() const
-	{
-		return MakeArrayView(reinterpret_cast<const FSceneViewFamily* const*>(ViewFamilies.GetData()), ViewFamilies.Num());
-	}
-
-	TConstArrayView<FSceneRenderer*> Renderers;
-	TConstArrayView<FViewFamilyInfo*> ViewFamilies;
-	TConstArrayView<FViewInfo*> Views;
-};
-
+struct FSceneRenderUpdateInputs;
 class FDeferredShadingSceneRenderer;
 
 class FSceneRendererBase : public ISceneRenderer
@@ -2640,6 +2621,69 @@ private:
 
 	friend class FRendererModule;
 	friend class FSceneRenderProcessor;
+};
+
+/** A set of show flags thare are guaranteed to be common among all renderers in the set. */
+enum class ESceneRenderCommonShowFlags
+{
+	None             = 0,
+	HitProxies       = 1 << 0,
+	PathTracing      = 1 << 1
+};
+ENUM_CLASS_FLAGS(ESceneRenderCommonShowFlags);
+
+/** An optional set of all renderers, view families, and views for operations that are performed once for a
+ *  batch of scene renderers. Only the first scene renderer will have this applied.
+ */
+struct FSceneRenderUpdateInputs
+{
+	TConstArrayView<const FSceneView*> GetAsSceneViews() const
+	{
+		return MakeArrayView(reinterpret_cast<const FSceneView* const*>(Views.GetData()), Views.Num());
+	}
+
+	TConstArrayView<const FSceneViewFamily*> GetAsSceneViewFamilies() const
+	{
+		return MakeArrayView(reinterpret_cast<const FSceneViewFamily* const*>(ViewFamilies.GetData()), ViewFamilies.Num());
+	}
+
+	template <typename LambdaType>
+	bool HasAnyShowFlags(LambdaType&& Lambda) const
+	{
+		for (FViewFamilyInfo* Family : ViewFamilies)
+		{
+			if (Lambda(Family->EngineShowFlags))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	template <typename LambdaType>
+	void ForEachView(LambdaType&& Lambda) const
+	{
+		for (FSceneRenderer* Renderer : Renderers)
+		{
+			for (FViewInfo& View : Renderer->Views)
+			{
+				if (!Lambda(Renderer, View))
+				{
+					return;
+				}
+			}
+		}
+	}
+
+	EShaderPlatform ShaderPlatform;
+	ERHIFeatureLevel::Type FeatureLevel;
+	FScene* Scene;
+	FFXSystemInterface* FXSystem;
+	FGlobalShaderMap* GlobalShaderMap;
+	TConstArrayView<FSceneRenderer*> Renderers;
+	TConstArrayView<FViewFamilyInfo*> ViewFamilies;
+	TConstArrayView<FViewInfo*> Views;
+	ESceneRenderCommonShowFlags CommonShowFlags;
 };
 
 template <typename LambdaType, typename PrerequisiteTaskCollectionType>

@@ -3866,8 +3866,15 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		PrepareViewStateTask.Wait();
 
 #if RHI_RAYTRACING
-		RayTracing::OnRenderBegin(*Scene, Views, ViewFamily);
-		InitializeRayTracingFlags_RenderThread();
+		if (SceneUpdateInputs)
+		{
+			RayTracing::OnRenderBegin(*SceneUpdateInputs);
+
+			for (FSceneRenderer* Renderer : SceneUpdateInputs->Renderers)
+			{
+				Renderer->InitializeRayTracingFlags_RenderThread();
+			}
+		}
 #endif
 
 		if (!ViewFamily.ViewExtensions.IsEmpty())
@@ -5036,6 +5043,9 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 		}
 
 		FSceneRenderer::PreallocateCrossGPUFences(SceneRenderers);
+
+		// Flush if the current show flags can't be merged with the current set renderers already added.
+		SceneRenderBuilder.FlushIfIncompatible(ViewFamilies[0]->EngineShowFlags);
 
 		for (FSceneRenderer* SceneRenderer : SceneRenderers)
 		{

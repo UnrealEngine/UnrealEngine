@@ -333,14 +333,17 @@ namespace RayTracing
 		return InAllocator.Create<FGatherInstancesTaskData>(Scene, View, InAllocator, FSceneOptions(Scene, ViewFamily, View, DiffuseIndirectMethod, ReflectionsMethod));
 	}
 
-	void OnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views, const FViewFamilyInfo& ViewFamily)
+	void OnRenderBegin(const FSceneRenderUpdateInputs& SceneUpdateInputs)
 	{
-		const ERayTracingType CurrentType = ViewFamily.EngineShowFlags.PathTracing ? ERayTracingType::PathTracing : ERayTracingType::RayTracing;
+		const ERayTracingType CurrentType = EnumHasAnyFlags(SceneUpdateInputs.CommonShowFlags, ESceneRenderCommonShowFlags::PathTracing) ? ERayTracingType::PathTracing : ERayTracingType::RayTracing;
+
 		bool bNaniteCoarseMeshStreamingModeChanged = false;
 #if WITH_EDITOR
 		bNaniteCoarseMeshStreamingModeChanged = Nanite::FCoarseMeshStreamingManager::CheckStreamingMode();
 #endif // WITH_EDITOR
 		const bool bNaniteRayTracingModeChanged = Nanite::GRayTracingManager.CheckModeChanged();
+
+		FScene& Scene = *SceneUpdateInputs.Scene;
 
 		if (CurrentType != Scene.CachedRayTracingMeshCommandsType
 			|| bNaniteCoarseMeshStreamingModeChanged
@@ -370,12 +373,12 @@ namespace RayTracing
 
 		if (bNaniteRayTracingModeChanged)
 		{
-			for (FViewInfo& View : Views)
+			for (FViewInfo* View : SceneUpdateInputs.Views)
 			{
-				if (View.ViewState != nullptr && !View.bIsOfflineRender)
+				if (View->ViewState != nullptr && !View->bIsOfflineRender)
 				{
 					// don't invalidate in the offline case because we only get one attempt at rendering each sample
-					View.ViewState->PathTracingInvalidate();
+					View->ViewState->PathTracingInvalidate();
 				}
 			}
 		}

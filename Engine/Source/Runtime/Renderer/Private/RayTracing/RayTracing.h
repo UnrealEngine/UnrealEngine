@@ -17,6 +17,7 @@ class FScene;
 class FViewInfo;
 class FViewFamilyInfo;
 class FGlobalDynamicReadBuffer;
+struct FSceneRenderUpdateInputs;
 
 // Settings controlling ray tracing instance caching
 namespace RayTracing
@@ -40,7 +41,7 @@ namespace RayTracing
 {
 	struct FGatherInstancesTaskData;
 
-	void OnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views, const FViewFamilyInfo& ViewFamily);
+	void OnRenderBegin(const FSceneRenderUpdateInputs& SceneUpdateInputs);
 
 	FGatherInstancesTaskData* CreateGatherInstancesTaskData(
 		FSceneRenderingBulkObjectAllocator& InAllocator,

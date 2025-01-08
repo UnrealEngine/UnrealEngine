@@ -474,7 +474,82 @@ public:
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateSceneRenderers(
 		TConstArrayView<const FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer,
-		bool bAllowSplitScreenDebug);
+		bool bAllowSplitScreenDebug) const
+	{
+		if (!ViewFamilies.Num())
+		{
+			return {};
+		}
+
+	#if !UE_BUILD_SHIPPING
+		bool bSplitScreenDebug = false;
+		TArray<const FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
+		if (bAllowSplitScreenDebug && IsSplitScreenDebugEnabled(ViewFamilies))
+		{
+			CreateSplitScreenDebugViewFamilies(*ViewFamilies[0], ViewFamilies, DebugViewFamilyStorage);
+			bSplitScreenDebug = true;
+		}
+	#endif
+
+		const FSceneInterface* SceneInterface = ViewFamilies[0]->Scene;
+		check(SceneInterface);
+		check(SceneInterface->GetRenderScene() == Scene);
+
+		const EShadingPath ShadingPath = GetFeatureLevelShadingPath(SceneInterface->GetFeatureLevel());
+
+		TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> OutRenderers;
+		OutRenderers.Reserve(ViewFamilies.Num());
+
+		for (const FSceneViewFamily* ViewFamily : ViewFamilies)
+		{
+			check(ViewFamily);
+			check(ViewFamily->Scene == SceneInterface);
+
+			if (ShadingPath == EShadingPath::Deferred)
+			{
+				OutRenderers.Add(new FDeferredShadingSceneRenderer(ViewFamily, HitProxyConsumer));
+			}
+			else
+			{
+				check(ShadingPath == EShadingPath::Mobile);
+				OutRenderers.Add(new FMobileSceneRenderer(ViewFamily, HitProxyConsumer));
+			}
+
+			for (auto& ViewExtension : ViewFamily->ViewExtensions)
+			{
+				ViewExtension->PostCreateSceneRenderer(*ViewFamily, OutRenderers.Last());
+			}
+		}
+
+		// Cache the FXSystem for the duration of the scene render
+		// UWorld::CleanupWorldInternal() will mark the system as pending kill on the GameThread and then enqueue a delete command
+		//-TODO: The call to IsPendingKill should no longer be required as we are caching & using within a single render command
+		FFXSystemInterface* FXSystem = nullptr;
+		if (Scene && Scene->FXSystem && !Scene->FXSystem->IsPendingKill())
+		{
+			FXSystem = Scene->FXSystem;
+		}
+
+		for (FSceneRenderer* Renderer : OutRenderers)
+		{
+			Renderer->Link.Head = OutRenderers[0];
+			Renderer->FXSystem  = FXSystem;
+		}
+
+		for (int32 Index = 1; Index < OutRenderers.Num(); ++Index)
+		{
+			OutRenderers[Index - 1]->Link.Next = OutRenderers[Index];
+		}
+
+	#if !UE_BUILD_SHIPPING
+		if (bSplitScreenDebug)
+		{
+			DestroySplitScreenDebugViewFamilies(ViewFamilies);
+		}
+	#endif
+
+		return OutRenderers;
+	}
 
 	void AddCommand(TUniqueFunction<void()>&& Function)
 	{
@@ -487,23 +562,15 @@ public:
 		check(Renderer->Scene == Scene);
 		check(Renderer->ViewFamily.Views.Num() > 0);
 		check(Renderer->ViewFamily.Views[0]);
-		checkf(Renderers.IsEmpty() || Renderer->ViewFamily.EngineShowFlags.HitProxies == bHitProxyRendering, TEXT("You cannot mix hit proxy renderers with non-hit proxy renderers."));
+		checkf(IsCompatible(Renderer->ViewFamily.EngineShowFlags),
+			TEXT("Renderer contains show flags that are not compatible with other renderers that were previously added. ")
+			TEXT("Use IsCompatible(...) to check if the show flags are compatible"));
 
-		bHitProxyRendering = Renderer->ViewFamily.EngineShowFlags.HitProxies;
-
-	#if DO_CHECK
-		bool bFoundRenderer = false;
-		for (int32 Index = 0; Index < RenderersToAdd.Num(); ++Index)
+		if (Renderers.IsEmpty())
 		{
-			if (RenderersToAdd[Index] == Renderer)
-			{
-				RenderersToAdd.RemoveAtSwap(Index, EAllowShrinking::No);
-				bFoundRenderer = true;
-				break;
-			}
+			CommonShowFlags |= Renderer->ViewFamily.EngineShowFlags.HitProxies ? ESceneRenderCommonShowFlags::HitProxies : ESceneRenderCommonShowFlags::None;
+			CommonShowFlags |= Renderer->ViewFamily.EngineShowFlags.PathTracing ? ESceneRenderCommonShowFlags::PathTracing : ESceneRenderCommonShowFlags::None;
 		}
-		checkf(bFoundRenderer, TEXT("Renderer being added was not created with this scene render builder or is being added twice."));
-	#endif
 
 		FGroupNode* TailGroup = GroupNodes.GetTail();
 
@@ -557,6 +624,17 @@ public:
 		return Allocator;
 	}
 
+	bool IsCompatible(const FEngineShowFlags& EngineShowFlags)
+	{
+		if (Renderers.IsEmpty())
+		{
+			return true;
+		}
+
+		return EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::HitProxies)  == EngineShowFlags.HitProxies
+			&& EnumHasAnyFlags(CommonShowFlags, ESceneRenderCommonShowFlags::PathTracing) == EngineShowFlags.PathTracing;
+	}
+
 	static void WaitForAsyncDeleteTask()
 	{
 		check(IsInRenderingThread());
@@ -587,10 +665,7 @@ private:
 	TIntrusiveDoubleLinkedList<FGroupNode> GroupNodes;
 	TArray<FOp, FConcurrentLinearArrayAllocator> Ops;
 	FConcurrentLinearBulkObjectAllocator Allocator;
-
-#if DO_CHECK
-	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> RenderersToAdd;
-#endif
+	ESceneRenderCommonShowFlags CommonShowFlags = ESceneRenderCommonShowFlags::None;
 
 	struct
 	{
@@ -602,7 +677,6 @@ private:
 	} RenderState;
 
 	bool bInsideGroup : 1 = false;
-	bool bHitProxyRendering : 1 = false;
 };
 
 FSceneRenderProcessor::FAsyncTasks FSceneRenderProcessor::AsyncTasks;
@@ -690,94 +764,9 @@ void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FScene
 	FGraphicsMinimalPipelineStateId::ResetLocalPipelineIdTableSize();
 }
 
-TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderProcessor::CreateSceneRenderers(
-	TConstArrayView<const FSceneViewFamily*> ViewFamilies,
-	FHitProxyConsumer* HitProxyConsumer,
-	bool bAllowSplitScreenDebug)
-{
-	if (!ViewFamilies.Num())
-	{
-		return {};
-	}
-
-#if !UE_BUILD_SHIPPING
-	bool bSplitScreenDebug = false;
-	TArray<const FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
-	if (bAllowSplitScreenDebug && IsSplitScreenDebugEnabled(ViewFamilies))
-	{
-		CreateSplitScreenDebugViewFamilies(*ViewFamilies[0], ViewFamilies, DebugViewFamilyStorage);
-		bSplitScreenDebug = true;
-	}
-#endif
-
-	const FSceneInterface* SceneInterface = ViewFamilies[0]->Scene;
-	check(SceneInterface);
-	check(SceneInterface->GetRenderScene() == Scene);
-
-	const EShadingPath ShadingPath = GetFeatureLevelShadingPath(SceneInterface->GetFeatureLevel());
-
-	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> OutRenderers;
-	OutRenderers.Reserve(ViewFamilies.Num());
-
-	for (const FSceneViewFamily* ViewFamily : ViewFamilies)
-	{
-		check(ViewFamily);
-		check(ViewFamily->Scene == SceneInterface);
-
-		if (ShadingPath == EShadingPath::Deferred)
-		{
-			OutRenderers.Add(new FDeferredShadingSceneRenderer(ViewFamily, HitProxyConsumer));
-		}
-		else
-		{
-			check(ShadingPath == EShadingPath::Mobile);
-			OutRenderers.Add(new FMobileSceneRenderer(ViewFamily, HitProxyConsumer));
-		}
-
-		for (auto& ViewExtension : ViewFamily->ViewExtensions)
-		{
-			ViewExtension->PostCreateSceneRenderer(*ViewFamily, OutRenderers.Last());
-		}
-	}
-
-	// Cache the FXSystem for the duration of the scene render
-	// UWorld::CleanupWorldInternal() will mark the system as pending kill on the GameThread and then enqueue a delete command
-	//-TODO: The call to IsPendingKill should no longer be required as we are caching & using within a single render command
-	FFXSystemInterface* FXSystem = nullptr;
-	if (Scene && Scene->FXSystem && !Scene->FXSystem->IsPendingKill())
-	{
-		FXSystem = Scene->FXSystem;
-	}
-
-	for (FSceneRenderer* Renderer : OutRenderers)
-	{
-		Renderer->Link.Head = OutRenderers[0];
-		Renderer->FXSystem  = FXSystem;
-	}
-
-	for (int32 Index = 1; Index < OutRenderers.Num(); ++Index)
-	{
-		OutRenderers[Index - 1]->Link.Next = OutRenderers[Index];
-	}
-
-#if !UE_BUILD_SHIPPING
-	if (bSplitScreenDebug)
-	{
-		DestroySplitScreenDebugViewFamilies(ViewFamilies);
-	}
-#endif
-
-#if DO_CHECK
-	RenderersToAdd.Append(OutRenderers);
-#endif
-
-	return OutRenderers;
-}
-
 void FSceneRenderProcessor::Execute()
 {
 	checkf(!bInsideGroup, TEXT("FSceneRenderBuilder::Execute called within scene render group scope %s. You must end the scope first."), *GroupNodes.GetTail()->Name);
-	checkf(RenderersToAdd.IsEmpty(), TEXT("FSceneRenderBuilder::Execute called but %d renderers were not added."), RenderersToAdd.Num());
 
 #if WITH_GPUDEBUGCRASH
 	if (GRHIGlobals.TriggerGPUCrash != ERequestedGPUCrash::None)
@@ -884,9 +873,15 @@ void FSceneRenderProcessor::Execute()
 				if (Renderer.ViewFamily.EngineShowFlags.Rendering && !RenderState.bSceneUpdateConsumed)
 				{
 					SceneUpdateInputs.Emplace();
+					SceneUpdateInputs->Scene = Scene;
+					SceneUpdateInputs->FXSystem = Scene->FXSystem;
+					SceneUpdateInputs->FeatureLevel = Scene->GetFeatureLevel();
+					SceneUpdateInputs->ShaderPlatform = Scene->GetShaderPlatform();
+					SceneUpdateInputs->GlobalShaderMap = GetGlobalShaderMap(SceneUpdateInputs->ShaderPlatform);
 					SceneUpdateInputs->Renderers = ActiveRenderers;
 					SceneUpdateInputs->ViewFamilies = ActiveViewFamilies;
 					SceneUpdateInputs->Views = ActiveViews;
+					SceneUpdateInputs->CommonShowFlags = CommonShowFlags;
 				}
 
 				const FSceneRenderFunctionInputs FunctionInputs(&Renderer, SceneUpdateInputs ? &SceneUpdateInputs.GetValue() : nullptr, *RenderNode.Name, *RenderState.FullPath);
@@ -960,28 +955,56 @@ void FSceneRenderProcessor::Execute()
 
 //////////////////////////////////////////////////////////////////////////////
 
-FSceneRenderer* FSceneRenderBuilder::CreateSceneRenderer(const FSceneViewFamily* ViewFamily)
+struct FSceneRenderBuilder::FPersistentState
+{
+#if DO_CHECK
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> RenderersToAdd;
+#endif
+};
+
+TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateSceneRenderers(
+	TConstArrayView<const FSceneViewFamily*> ViewFamilies,
+	FHitProxyConsumer* HitProxyConsumer,
+	bool bAllowSplitScreenDebug)
 {
 	LazyInit();
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> Renderers = Processor->CreateSceneRenderers(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
+
+#if DO_CHECK
+	PersistentState->RenderersToAdd.Append(Renderers);
+#endif
+
+	return Renderers;
+}
+
+FSceneRenderer* FSceneRenderBuilder::CreateSceneRenderer(const FSceneViewFamily* ViewFamily)
+{
 	const bool bAllowSplitScreenDebug = false;
-	return Processor->CreateSceneRenderers(MakeArrayView({ ViewFamily }), nullptr, bAllowSplitScreenDebug)[0];
+	return CreateSceneRenderers(MakeArrayView({ ViewFamily }), nullptr, bAllowSplitScreenDebug)[0];
 }
 
 TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateLinkedSceneRenderers(
 	TConstArrayView<const FSceneViewFamily*> ViewFamilies,
 	FHitProxyConsumer* HitProxyConsumer)
 {
-	LazyInit();
 	const bool bAllowSplitScreenDebug = true;
-	return Processor->CreateSceneRenderers(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
+	return CreateSceneRenderers(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
 }
 
 FSceneRenderBuilder::FSceneRenderBuilder(FSceneInterface* InScene)
 	: Scene(InScene->GetRenderScene())
+	, PersistentState(new FPersistentState)
 {}
 
 FSceneRenderBuilder::~FSceneRenderBuilder()
 {
+	if (PersistentState)
+	{
+		checkf(PersistentState->RenderersToAdd.IsEmpty(), TEXT("FSceneRenderBuilder::Execute called but %d renderers were not added."), PersistentState->RenderersToAdd.Num());
+		delete PersistentState;
+		PersistentState = nullptr;
+	}
+
 	if (Processor)
 	{
 	#if !USE_NULL_RHI
@@ -1013,6 +1036,21 @@ void FSceneRenderBuilder::AddRenderer(FSceneRenderer* Renderer, FString&& Name, 
 {
 #if !USE_NULL_RHI
 	LazyInit();
+
+#if DO_CHECK
+	bool bFoundRenderer = false;
+	for (int32 Index = 0; Index < PersistentState->RenderersToAdd.Num(); ++Index)
+	{
+		if (PersistentState->RenderersToAdd[Index] == Renderer)
+		{
+			PersistentState->RenderersToAdd.RemoveAtSwap(Index, EAllowShrinking::No);
+			bFoundRenderer = true;
+			break;
+		}
+	}
+	checkf(bFoundRenderer, TEXT("Renderer being added was not created with this scene render builder or is being added twice."));
+#endif
+
 	Processor->AddRenderer(Renderer, Forward<FString&&>(Name), MoveTemp(Function));
 #endif
 }
@@ -1054,6 +1092,15 @@ FConcurrentLinearBulkObjectAllocator& FSceneRenderBuilder::GetAllocator()
 {
 	LazyInit();
 	return Processor->GetAllocator();
+}
+
+bool FSceneRenderBuilder::IsCompatible(const FEngineShowFlags& EngineShowFlags) const
+{
+	if (Processor)
+	{
+		return Processor->IsCompatible(EngineShowFlags);
+	}
+	return true;
 }
 
 void FSceneRenderBuilder::WaitForAsyncDeleteTask()

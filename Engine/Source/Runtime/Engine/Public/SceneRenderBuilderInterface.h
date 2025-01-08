@@ -13,6 +13,7 @@ class FSceneInterface;
 class FSceneViewFamily;
 class FHitProxyConsumer;
 
+struct FEngineShowFlags;
 struct FSceneRenderUpdateInputs;
 
 enum class ESceneRenderGroupFlags : uint8
@@ -86,6 +87,11 @@ public:
 	{
 		AddRenderer(Renderer, {}, MoveTemp(Function));
 	}
+
+	/** Whether a renderer with the provided show flags can be added to the builder. If not compatible, you must call Execute()
+	 *  first to flush existing renderers prior to adding.
+	 */
+	virtual bool IsCompatible(const FEngineShowFlags& EngineShowFlags) const = 0;
 
 	//////////////////////////////////////////////////////////////////////////
 
