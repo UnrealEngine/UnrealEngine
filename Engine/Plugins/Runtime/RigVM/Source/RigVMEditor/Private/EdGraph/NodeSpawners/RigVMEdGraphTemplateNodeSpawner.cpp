@@ -97,7 +97,7 @@ bool URigVMEdGraphTemplateNodeSpawner::IsTemplateNodeFilteredOut(FBlueprintActio
 					if (const URigVMPin* ModelPin = RigGraph->FindPin(Pin->GetName()))
 					{
 						// Only filter when the source pin is not a wildcard
-						if (ModelPin->GetCPPType() != RigVMTypeUtils::GetWildCardCPPType())
+						if (ModelPin->GetCPPType() != RigVMTypeUtils::GetWildCardCPPTypeString())
 						{
 							if (Template)
 							{
@@ -190,8 +190,8 @@ UEdGraphNode* URigVMEdGraphTemplateNodeSpawner::Invoke(UEdGraph* ParentGraph, FB
 				{
 					const TRigVMTypeIndex TypeIndex = Argument->GetTypeIndex(0);
 					const FRigVMTemplateArgumentType& Type = Registry.GetType(TypeIndex);
-					CPPType = Type.CPPType;
-					CPPTypeObject = Type.CPPTypeObject;
+					CPPType = Type.GetTypeFName();
+					CPPTypeObject = Type.GetTypeObject();
 				}
 				
 				Pins.Emplace(Argument->GetName(), Argument->GetDirection(), CPPType, CPPTypeObject);

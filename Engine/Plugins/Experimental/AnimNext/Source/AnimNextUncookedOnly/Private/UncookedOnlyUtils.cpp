@@ -353,7 +353,7 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 
 		TArray<IVariableBindingType::FBindingGraphInput>& Group = BindingGroups.FindOrAdd(BindingType.Get());
 		FRigVMTemplateArgumentType RigVMArg = Variable->GetType().ToRigVMTemplateArgument();
-		Group.Add({ Variable->GetVariableName(), RigVMArg.CPPType.ToString(), RigVMArg.CPPTypeObject, Binding });
+		Group.Add({ Variable->GetVariableName(), RigVMArg.GetTypeString(), RigVMArg.GetTypeObject(), Binding });
 	}
 
 	const bool bHasBindings = BindingGroups.Num() > 0;
@@ -619,58 +619,57 @@ FEdGraphPinType FUtils::GetPinTypeFromParamType(const FAnimNextParamType& InPara
 
 FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextParamType& InParamType)
 {
-	FRigVMTemplateArgumentType ArgType;
-
-	FString CPPTypeString;
+	FString TypeString;
+	UObject* TypeObject = nullptr;
 
 	// Value type
 	switch (InParamType.ValueType)
 	{
 	case EPropertyBagPropertyType::Bool:
-		CPPTypeString = RigVMTypeUtils::BoolType;
+		TypeString = RigVMTypeUtils::TypeString::Bool;
 		break;
 	case EPropertyBagPropertyType::Byte:
-		CPPTypeString = RigVMTypeUtils::UInt8Type;
+		TypeString = RigVMTypeUtils::TypeString::UInt8;
 		break;
 	case EPropertyBagPropertyType::Int32:
-		CPPTypeString = RigVMTypeUtils::UInt32Type;
+		TypeString = RigVMTypeUtils::TypeString::UInt32;
 		break;
 	case EPropertyBagPropertyType::Int64:
 		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
 		break;
 	case EPropertyBagPropertyType::Float:
-		CPPTypeString = RigVMTypeUtils::FloatType;
+		TypeString = RigVMTypeUtils::TypeString::Float;
 		break;
 	case EPropertyBagPropertyType::Double:
-		CPPTypeString = RigVMTypeUtils::DoubleType;
+		TypeString = RigVMTypeUtils::TypeString::Double;
 		break;
 	case EPropertyBagPropertyType::Name:
-		CPPTypeString = RigVMTypeUtils::FNameType;
+		TypeString = RigVMTypeUtils::TypeString::FName;
 		break;
 	case EPropertyBagPropertyType::String:
-		CPPTypeString = RigVMTypeUtils::FStringType;
+		TypeString = RigVMTypeUtils::TypeString::FString;
 		break;
 	case EPropertyBagPropertyType::Text:
 		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
 		break;
 	case EPropertyBagPropertyType::Enum:
-		CPPTypeString = RigVMTypeUtils::CPPTypeFromEnum(Cast<UEnum>(InParamType.ValueTypeObject.Get()));
-		ArgType.CPPTypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
+		TypeString = RigVMTypeUtils::CPPTypeFromEnum(Cast<UEnum>(InParamType.ValueTypeObject.Get()));
+		TypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
 		break;
 	case EPropertyBagPropertyType::Struct:
-		CPPTypeString = RigVMTypeUtils::GetUniqueStructTypeName(Cast<UScriptStruct>(InParamType.ValueTypeObject.Get()));
-		ArgType.CPPTypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
+		TypeString = RigVMTypeUtils::GetUniqueStructTypeName(Cast<UScriptStruct>(InParamType.ValueTypeObject.Get()));
+		TypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
 		break;
 	case EPropertyBagPropertyType::Object:
-		CPPTypeString = RigVMTypeUtils::CPPTypeFromObject(Cast<UClass>(InParamType.ValueTypeObject.Get()), RigVMTypeUtils::EClassArgType::AsObject);
-		ArgType.CPPTypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
+		TypeString = RigVMTypeUtils::CPPTypeFromObject(Cast<UClass>(InParamType.ValueTypeObject.Get()), RigVMTypeUtils::EClassArgType::AsObject);
+		TypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
 		break;
 	case EPropertyBagPropertyType::SoftObject:
 		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
 		break;
 	case EPropertyBagPropertyType::Class:
-		CPPTypeString = RigVMTypeUtils::CPPTypeFromObject(Cast<UClass>(InParamType.ValueTypeObject.Get()), RigVMTypeUtils::EClassArgType::AsClass);
-		ArgType.CPPTypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
+		TypeString = RigVMTypeUtils::CPPTypeFromObject(Cast<UClass>(InParamType.ValueTypeObject.Get()), RigVMTypeUtils::EClassArgType::AsClass);
+		TypeObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
 		break;
 	case EPropertyBagPropertyType::SoftClass:
 		ensureMsgf(false, TEXT("Unhandled value type %d"), InParamType.ValueType);
@@ -686,16 +685,14 @@ FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextP
 	case FAnimNextParamType::EContainerType::None:
 		break;
 	case FAnimNextParamType::EContainerType::Array:
-		CPPTypeString = FString::Printf(RigVMTypeUtils::TArrayTemplate, *CPPTypeString);
+		TypeString = FString::Printf(RigVMTypeUtils::TArrayTemplate, *TypeString);
 		break;
 	default:
 		ensureMsgf(false, TEXT("Unhandled container type %d"), InParamType.ContainerType);
 		break;
 	}
 
-	ArgType.CPPType = *CPPTypeString;
-
-	return ArgType;
+	return FRigVMTemplateArgumentType(*TypeString, TypeObject);
 }
 
 void FUtils::SetupEventGraph(URigVMController* InController, UScriptStruct* InEventStruct, FName InEventName)

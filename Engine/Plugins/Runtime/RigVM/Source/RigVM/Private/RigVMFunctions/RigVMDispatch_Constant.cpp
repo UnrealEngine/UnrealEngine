@@ -44,11 +44,11 @@ FString FRigVMDispatch_Constant::GetNodeTitle(const FRigVMTemplateTypeMap& InTyp
 			{
 				const FRigVMTemplateArgumentType& Type = Registry.GetType(TypeIndex);
 				static constexpr TCHAR Format[] = TEXT("%s %s");
-				if(Type.CPPTypeObject)
+				if(Type.GetTypeObject())
 				{
-					return FString::Printf(Format, *SuperNodeTitle, *Type.CPPTypeObject->GetName());
+					return FString::Printf(Format, *SuperNodeTitle, *Type.GetTypeObject()->GetName());
 				}
-				return FString::Printf(Format, *SuperNodeTitle, *Type.CPPType.ToString());
+				return FString::Printf(Format, *SuperNodeTitle, *Type.GetTypeString());
 			}
 		}
 	}

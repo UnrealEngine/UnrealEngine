@@ -51,39 +51,41 @@ void FRigVMRegistry_NoLock::AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		// the Object needs to be checked for validity since it may be a user defined type (struct or enum)
 		// which is about to get removed. 
-		if (Type.Type.CPPTypeObject)
+		if (Type.ArgumentType.GetTypeObject())
 		{
 #if !UE_BUILD_SHIPPING
 			// in non shipping builds, immediately run IsValidLowLevelFast such that
 			// we can catch invalid types earlier via a direct crash more often
-			if (Type.Type.CPPTypeObject->IsValidLowLevelFast())
+			if (Type.ArgumentType.GetTypeObject()->IsValidLowLevelFast())
 			{
 				// By design, hold strong references only to non-native types
-				if (!Type.Type.CPPTypeObject->IsNative())
+				if (!Type.ArgumentType.GetTypeObject()->IsNative())
 				{
-					Collector.AddReferencedObject(Type.Type.CPPTypeObject);	
+					TWeakObjectPtr<UObject> WeakObjectPtr(Type.ArgumentType.GetTypeObject());
+					Collector.AddReferencedObject(WeakObjectPtr);	
 				}
 			}
 #else
 			// in shipping builds, try to be as safe as possible
-			if(IsValid(Type.Type.CPPTypeObject))
+			if(IsValid(Type.ArgumentType.GetTypeObject()))
 			{
-				if(Type.Type.CPPTypeObject->GetClass())
+				if(Type.ArgumentType.GetTypeObject()->GetClass())
 				{
-					if(Type.Type.CPPTypeObject->IsValidLowLevelFast() &&
-						!Type.Type.CPPTypeObject->IsNative() &&
-						!Type.Type.CPPTypeObject->IsUnreachable())
+					if(Type.ArgumentType.GetTypeObject()->IsValidLowLevelFast() &&
+						!Type.ArgumentType.GetTypeObject()->IsNative() &&
+						!Type.ArgumentType.GetTypeObject()->IsUnreachable())
 					{
 						// make sure the object is part of the GUObjectArray and can be retrieved
 						// so that GC doesn't crash after receiving the referenced object
-						const int32 ObjectIndex = GUObjectArray.ObjectToIndex(Type.Type.CPPTypeObject);
+						const int32 ObjectIndex = GUObjectArray.ObjectToIndex(Type.ArgumentType.GetTypeObject());
 						if(ObjectIndex != INDEX_NONE)
 						{
 							if(const FUObjectItem* Item = GUObjectArray.IndexToObject(ObjectIndex))
 							{
-								if(Item->Object == Type.Type.CPPTypeObject)
+								if(Item->Object == Type.ArgumentType.GetTypeObject())
 								{
-									Collector.AddReferencedObject(Type.Type.CPPTypeObject);
+									TWeakObjectPtr<UObject> WeakObjectPtr(Type.ArgumentType.GetTypeObject());
+									Collector.AddReferencedObject(WeakObjectPtr);	
 								}
 							}
 						}
@@ -135,25 +137,25 @@ uint32 FRigVMRegistry_NoLock::GetHashForType_NoLock(TRigVMTypeIndex InTypeIndex)
 	}
 
 	uint32 Hash;
-	if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(TypeInfo.Type.CPPTypeObject))
+	if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(TypeInfo.ArgumentType.GetTypeObject()))
 	{
 		Hash = GetHashForScriptStruct_NoLock(ScriptStruct, false);
 	}
-	else if(const UStruct* Struct = Cast<UStruct>(TypeInfo.Type.CPPTypeObject))
+	else if(const UStruct* Struct = Cast<UStruct>(TypeInfo.ArgumentType.GetTypeObject()))
 	{
 		Hash = GetHashForStruct_NoLock(Struct);
 	}
-	else if(const UEnum* Enum = Cast<UEnum>(TypeInfo.Type.CPPTypeObject))
+	else if(const UEnum* Enum = Cast<UEnum>(TypeInfo.ArgumentType.GetTypeObject()))
     {
     	Hash = GetHashForEnum_NoLock(Enum, false);
     }
     else
     {
-    	Hash = GetTypeHash(TypeInfo.Type.CPPType.ToString());
+    	Hash = GetTypeHash(TypeInfo.ArgumentType.GetTypeString());
     }
 
 	// for used defined structs - always recompute it
-	if(Cast<UUserDefinedStruct>(TypeInfo.Type.CPPTypeObject))
+	if(Cast<UUserDefinedStruct>(TypeInfo.ArgumentType.GetTypeObject()))
 	{
 		return Hash;
 	}
@@ -312,26 +314,57 @@ void FRigVMRegistry_NoLock::Initialize_NoLock()
 	TemplatesPerCategory.Add(FRigVMTemplateArgument::ETypeCategory_ArrayObjectValue, TArray<int32>()).Reserve(64);
 	TemplatesPerCategory.Add(FRigVMTemplateArgument::ETypeCategory_ArrayArrayObjectValue, TArray<int32>()).Reserve(64);
 
-	RigVMTypeUtils::TypeIndex::Execute = FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigVMExecuteContext::StaticStruct()), false);
-	RigVMTypeUtils::TypeIndex::ExecuteArray = FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigVMExecuteContext::StaticStruct()).ConvertToArray(), false);
-	RigVMTypeUtils::TypeIndex::Bool = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::BoolTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::Float = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::FloatTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::Double = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::DoubleTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::Int32 = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::Int32TypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::UInt32 = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::UInt32TypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::UInt8 = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::UInt8TypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::FName = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::FNameTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::FString = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::FStringTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::WildCard = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::GetWildCardCPPTypeName(), RigVMTypeUtils::GetWildCardCPPTypeObject()), false);
-	RigVMTypeUtils::TypeIndex::BoolArray = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::BoolArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::FloatArray = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::FloatArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::DoubleArray = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::DoubleArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::Int32Array = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::Int32ArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::UInt32Array = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::UInt32ArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::UInt8Array = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::UInt8ArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::FNameArray = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::FNameArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::FStringArray = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::FStringArrayTypeName, nullptr), false);
-	RigVMTypeUtils::TypeIndex::WildCardArray = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::GetWildCardArrayCPPTypeName(), RigVMTypeUtils::GetWildCardCPPTypeObject()), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Execute) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigVMExecuteContext::StaticStruct()), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::ExecuteArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(FRigVMExecuteContext::StaticStruct()).ConvertToArray(), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Bool) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Bool, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Float) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Float, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Double) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Double, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Int32) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Int32, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Int64) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Int64, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::UInt8) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::UInt8, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::UInt32) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::UInt32, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::UInt64) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::UInt64, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::FName) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FName, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::FString) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FString, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::FText) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FText, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::WildCard) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::GetWildCardCPPTypeName(), RigVMTypeUtils::GetWildCardCPPTypeObject()), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::BoolArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::BoolArray, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::FloatArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FloatArray, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::DoubleArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::DoubleArray, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Int32Array) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Int32Array, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::Int64Array) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Int64Array, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::UInt8Array) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::UInt8Array, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::UInt32Array) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::UInt32Array, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::UInt64Array) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::UInt64Array, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::FNameArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FNameArray, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::FStringArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FStringArray, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::FTextArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FTextArray, nullptr), false);
+	const_cast<TRigVMTypeIndex&>(RigVMTypeUtils::TypeIndex::WildCardArray) = FindOrAddType_NoLock(FRigVMTemplateArgumentType(RigVMTypeUtils::GetWildCardArrayCPPTypeName(), RigVMTypeUtils::GetWildCardCPPTypeObject()), false);
+
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::Bool) = FRigVMType(RigVMTypeUtils::TypeName::Bool, 0, RigVMTypeUtils::TypeIndex::Bool);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::Float) = FRigVMType(RigVMTypeUtils::TypeName::Float, 0, RigVMTypeUtils::TypeIndex::Float);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::Double) = FRigVMType(RigVMTypeUtils::TypeName::Double, 0, RigVMTypeUtils::TypeIndex::Double);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::Int32) = FRigVMType(RigVMTypeUtils::TypeName::Int32, 0, RigVMTypeUtils::TypeIndex::Int32);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::Int64) = FRigVMType(RigVMTypeUtils::TypeName::Int64, 0, RigVMTypeUtils::TypeIndex::Int64);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::UInt8) = FRigVMType(RigVMTypeUtils::TypeName::UInt8, 0, RigVMTypeUtils::TypeIndex::UInt8);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::UInt32) = FRigVMType(RigVMTypeUtils::TypeName::UInt32, 0, RigVMTypeUtils::TypeIndex::UInt32);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::UInt64) = FRigVMType(RigVMTypeUtils::TypeName::UInt64, 0, RigVMTypeUtils::TypeIndex::UInt64);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::FName) = FRigVMType(RigVMTypeUtils::TypeName::FName, 0, RigVMTypeUtils::TypeIndex::FName);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::FString) = FRigVMType(RigVMTypeUtils::TypeName::FString, 0, RigVMTypeUtils::TypeIndex::FString);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::FText) = FRigVMType(RigVMTypeUtils::TypeName::FText, 0, RigVMTypeUtils::TypeIndex::FText);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::WildCard) = FRigVMType(RigVMTypeUtils::GetWildCardCPPTypeName(), 0, RigVMTypeUtils::TypeIndex::WildCard);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::BoolArray) = FRigVMType(RigVMTypeUtils::TypeName::Bool, 1, RigVMTypeUtils::TypeIndex::BoolArray);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::FloatArray) = FRigVMType(RigVMTypeUtils::TypeName::Float, 1, RigVMTypeUtils::TypeIndex::FloatArray);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::DoubleArray) = FRigVMType(RigVMTypeUtils::TypeName::Double, 1, RigVMTypeUtils::TypeIndex::DoubleArray);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::Int32Array) = FRigVMType(RigVMTypeUtils::TypeName::Int32, 1, RigVMTypeUtils::TypeIndex::Int32Array);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::Int64Array) = FRigVMType(RigVMTypeUtils::TypeName::Int64, 1, RigVMTypeUtils::TypeIndex::Int32Array);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::UInt8Array) = FRigVMType(RigVMTypeUtils::TypeName::UInt8, 1, RigVMTypeUtils::TypeIndex::UInt8Array);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::UInt32Array) = FRigVMType(RigVMTypeUtils::TypeName::UInt32, 1, RigVMTypeUtils::TypeIndex::UInt32Array);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::UInt64Array) = FRigVMType(RigVMTypeUtils::TypeName::UInt64, 1, RigVMTypeUtils::TypeIndex::UInt32Array);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::FNameArray) = FRigVMType(RigVMTypeUtils::TypeName::FName, 1, RigVMTypeUtils::TypeIndex::FNameArray);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::FStringArray) = FRigVMType(RigVMTypeUtils::TypeName::FString, 1, RigVMTypeUtils::TypeIndex::FStringArray);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::FTextArray) = FRigVMType(RigVMTypeUtils::TypeName::FText, 1, RigVMTypeUtils::TypeIndex::FTextArray);
+	const_cast<FRigVMType&>(RigVMTypeUtils::Types::WildCardArray) = FRigVMType(RigVMTypeUtils::GetWildCardCPPTypeName(), 1, RigVMTypeUtils::TypeIndex::WildCardArray);
 
 	// register the default math types
 	for(UScriptStruct* MathType : GetMathTypes())
@@ -586,7 +619,7 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 			ElementType.ConvertToBaseElement();
 		}
 		
-		const UObject* CPPTypeObject = ElementType.CPPTypeObject;
+		const UObject* CPPTypeObject = ElementType.GetTypeObject();
 		if(!bForce && (CPPTypeObject != nullptr))
 		{
 			if(const UClass* Class = Cast<UClass>(CPPTypeObject))
@@ -634,15 +667,16 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 			}
 
 			FTypeInfo Info;
-			Info.Type = CurType;
+			Info.ArgumentType = CurType;
 			Info.bIsArray = ArrayDimension > 0;
 			Info.bIsExecute = bIsExecute;
 			
 			Index = Types.Add(Info);
+			Types[Index].ArgumentType.Type.Index = Index;
 #if UE_RIGVM_DEBUG_TYPEINDEX
-			Index.Name = Info.Type.CPPType;
+			Index.Name = Info.ArgumentType.GetTypeFName();
 #endif
-			TypeToIndex.Add(CurType, Index);
+			TypeToIndex.Add(CurType.GetType(), Index);
 
 			Indices.Add(Index);
 		}
@@ -970,7 +1004,7 @@ bool FRigVMRegistry_NoLock::RemoveType_NoLock(const FSoftObjectPath& InObjectPat
 			}
 
 			// remove the type from the registry entirely
-			TypeToIndex.Remove(GetType_NoLock(Index));
+			TypeToIndex.Remove(GetType_NoLock(Index).GetType());
 			Types[Index] = FTypeInfo();
 		}
 
@@ -1066,9 +1100,18 @@ void FRigVMRegistry_RWLock::OnAnimationAttributeTypesChanged(const UScriptStruct
 	}
 }
 
-TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndex_NoLock(const FRigVMTemplateArgumentType& InType) const
+TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndex_NoLock(const FRigVMType& InType) const
 {
 	if(const TRigVMTypeIndex* Index = TypeToIndex.Find(InType))
+	{
+		return *Index;
+	}
+	return INDEX_NONE;
+}
+
+TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndex_NoLock(const FRigVMTemplateArgumentType& InType) const
+{
+	if(const TRigVMTypeIndex* Index = TypeToIndex.Find(InType.GetType()))
 	{
 		return *Index;
 	}
@@ -1079,7 +1122,7 @@ const FRigVMTemplateArgumentType& FRigVMRegistry_NoLock::GetType_NoLock(TRigVMTy
 {
 	if((Types.IsValidIndex(InTypeIndex)))
 	{
-		return Types[InTypeIndex].Type;
+		return Types[InTypeIndex].ArgumentType;
 	}
 	static FRigVMTemplateArgumentType EmptyType;
 	return EmptyType;
@@ -1090,7 +1133,7 @@ const FRigVMTemplateArgumentType& FRigVMRegistry_NoLock::FindTypeFromCPPType_NoL
 	const int32 TypeIndex = GetTypeIndexFromCPPType_NoLock(InCPPType);
 	if(ensure(Types.IsValidIndex(TypeIndex)))
 	{
-		return Types[TypeIndex].Type;
+		return Types[TypeIndex].ArgumentType;
 	}
 
 	static FRigVMTemplateArgumentType EmptyType;
@@ -1106,7 +1149,7 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FStr
 
 		auto Predicate = [CPPTypeName](const FTypeInfo& Info) -> bool
 		{
-			return Info.Type.CPPType == CPPTypeName;
+			return Info.ArgumentType.GetTypeFName() == CPPTypeName;
 		};
 
 		Result = Types.IndexOfByPredicate(Predicate);
@@ -1130,7 +1173,7 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::GetTypeIndexFromCPPType_NoLock(const FStr
 			const FString NewCPPType = RigVMTypeUtils::PostProcessCPPType(InCPPType);
 			Result = Types.IndexOfByPredicate([NewCPPType](const FTypeInfo& Info) -> bool
 			{
-				return Info.Type.CPPType == *NewCPPType;
+				return Info.ArgumentType.GetTypeFName() == *NewCPPType;
 			});
 		}
 	}

@@ -460,28 +460,44 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 			}
 		}
 
-		if(BaseCPPType.Equals(RigVMTypeUtils::BoolType, ESearchCase::IgnoreCase))
+		if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Bool, ESearchCase::IgnoreCase))
 		{
 			(*ElementProperty) = new FBoolProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
 		}
-		else if(BaseCPPType.Equals(RigVMTypeUtils::Int32Type, ESearchCase::IgnoreCase) ||
-			BaseCPPType.Equals(RigVMTypeUtils::IntType, ESearchCase::IgnoreCase))
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Int32, ESearchCase::IgnoreCase) ||
+			BaseCPPType.Equals(RigVMTypeUtils::TypeString::Int, ESearchCase::IgnoreCase))
 		{
 			(*ElementProperty) = new FIntProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
 		}
-		else if(BaseCPPType.Equals(RigVMTypeUtils::FloatType, ESearchCase::IgnoreCase))
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Int64, ESearchCase::IgnoreCase))
+		{
+			(*ElementProperty) = new FInt64Property(PropertyOwner, Pin->GetFName(), RF_Public);;
+		}
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::UInt8, ESearchCase::IgnoreCase))
+		{
+			(*ElementProperty) = new FByteProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
+		}
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::UInt32, ESearchCase::IgnoreCase))
+		{
+			(*ElementProperty) = new FUInt32Property(PropertyOwner, Pin->GetFName(), RF_Public);;
+		}
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::UInt64, ESearchCase::IgnoreCase))
+		{
+			(*ElementProperty) = new FUInt64Property(PropertyOwner, Pin->GetFName(), RF_Public);;
+		}
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Float, ESearchCase::IgnoreCase))
 		{
 			(*ElementProperty) = new FFloatProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
 		}
-		else if(BaseCPPType.Equals(RigVMTypeUtils::DoubleType, ESearchCase::IgnoreCase))
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::Double, ESearchCase::IgnoreCase))
 		{
 			(*ElementProperty) = new FDoubleProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
 		}
-		else if(BaseCPPType.Equals(RigVMTypeUtils::FStringType, ESearchCase::IgnoreCase))
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::FString, ESearchCase::IgnoreCase))
 		{
 			(*ElementProperty) = new FStrProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
 		}
-		else if(BaseCPPType.Equals(RigVMTypeUtils::FNameType, ESearchCase::IgnoreCase))
+		else if(BaseCPPType.Equals(RigVMTypeUtils::TypeString::FName, ESearchCase::IgnoreCase))
 		{
 			(*ElementProperty) = new FNameProperty(PropertyOwner, Pin->GetFName(), RF_Public);;
 		}

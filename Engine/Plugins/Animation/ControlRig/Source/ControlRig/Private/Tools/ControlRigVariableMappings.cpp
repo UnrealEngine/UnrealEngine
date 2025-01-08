@@ -319,15 +319,15 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 
 			const uint8* SrcPtr = CallerProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
 
-			if (CastField<FBoolProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::BoolTypeName)
+			if (CastField<FBoolProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::TypeName::Bool)
 			{
 				const bool Value = *(const bool*)SrcPtr;
 				Variable.SetValue<bool>(Value);
 			}
-			else if (CastField<FFloatProperty>(CallerProperty) != nullptr && (Variable.TypeName == RigVMTypeUtils::FloatTypeName || Variable.TypeName == RigVMTypeUtils::DoubleTypeName))
+			else if (CastField<FFloatProperty>(CallerProperty) != nullptr && (Variable.TypeName == RigVMTypeUtils::TypeName::Float || Variable.TypeName == RigVMTypeUtils::TypeName::Double))
 			{
 				const float Value = *(const float*)SrcPtr;
-				if (Variable.TypeName == RigVMTypeUtils::FloatTypeName)
+				if (Variable.TypeName == RigVMTypeUtils::TypeName::Float)
 				{
 					Variable.SetValue<float>(Value);
 				}
@@ -336,10 +336,10 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 					Variable.SetValue<double>(Value);
 				}
 			}
-			else if (CastField<FDoubleProperty>(CallerProperty) != nullptr && (Variable.TypeName == RigVMTypeUtils::FloatTypeName || Variable.TypeName == RigVMTypeUtils::DoubleTypeName))
+			else if (CastField<FDoubleProperty>(CallerProperty) != nullptr && (Variable.TypeName == RigVMTypeUtils::TypeName::Float || Variable.TypeName == RigVMTypeUtils::TypeName::Double))
 			{
 				const double Value = *(const double*)SrcPtr;
-				if (Variable.TypeName == RigVMTypeUtils::FloatTypeName)
+				if (Variable.TypeName == RigVMTypeUtils::TypeName::Float)
 				{
 					Variable.SetValue<float>((float)Value);
 				}
@@ -348,17 +348,17 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 					Variable.SetValue<double>(Value);
 				}
 			}
-			else if (CastField<FIntProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::Int32TypeName)
+			else if (CastField<FIntProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::TypeName::Int32)
 			{
 				const int32 Value = *(const int32*)SrcPtr;
 				Variable.SetValue<int32>(Value);
 			}
-			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::FNameTypeName)
+			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::TypeName::FName)
 			{
 				const FName Value = *(const FName*)SrcPtr;
 				Variable.SetValue<FName>(Value);
 			}
-			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::FStringTypeName)
+			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::TypeName::FString)
 			{
 				const FString Value = *(const FString*)SrcPtr;
 				Variable.SetValue<FString>(Value);
@@ -550,16 +550,16 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 	
 	const int32 VariableIndex = Variables.Add(InVariable);
 	
-	if (CastField<FBoolProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::BoolTypeName)
+	if (CastField<FBoolProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::TypeName::Bool)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](const UObject* InSourceInstance)
 		{
 			SetVariableValue<bool>(Variables[VariableIndex], InSourceProperty, InSourceInstance);
 		});
 	}
-	else if (CastField<FFloatProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	else if (CastField<FFloatProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::TypeName::Float || InVariable.TypeName == RigVMTypeUtils::TypeName::Double))
 	{
-		if(InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		if(InVariable.TypeName == RigVMTypeUtils::TypeName::Float)
 		{
 			return AddUpdateFunction([InSourceProperty, this, VariableIndex](const UObject* InSourceInstance)
 			{
@@ -574,9 +574,9 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 			});
 		}
 	}
-	else if (CastField<FDoubleProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	else if (CastField<FDoubleProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::TypeName::Float || InVariable.TypeName == RigVMTypeUtils::TypeName::Double))
 	{
-		if(InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		if(InVariable.TypeName == RigVMTypeUtils::TypeName::Float)
 		{
 			return AddUpdateFunction([InSourceProperty, this, VariableIndex](const UObject* InSourceInstance)
 			{
@@ -591,21 +591,21 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 			});
 		}
 	}
-	else if (CastField<FIntProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::Int32TypeName)
+	else if (CastField<FIntProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::TypeName::Int32)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](const UObject* InSourceInstance)
 		{
 			SetVariableValue<int32>(Variables[VariableIndex], InSourceProperty, InSourceInstance);
 		});
 	}
-	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FNameTypeName)
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::TypeName::FName)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](const UObject* InSourceInstance)
 		{
 			SetVariableValue<FName>(Variables[VariableIndex], InSourceProperty, InSourceInstance);
 		});
 	}
-	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FStringTypeName)
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::TypeName::FString)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](const UObject* InSourceInstance)
 		{

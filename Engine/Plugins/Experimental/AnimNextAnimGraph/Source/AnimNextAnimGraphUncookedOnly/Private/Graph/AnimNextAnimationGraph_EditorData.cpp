@@ -458,7 +458,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 
 			FAnimNextGraphEvaluatorExecuteArgument Argument;
 			Argument.Name = Pin.Name.ToString();
-			Argument.CPPType = TypeArg.CPPType.ToString();
+			Argument.CPPType = TypeArg.GetTypeString();
 
 			ExecuteDefinition.Arguments.Add(Argument);
 		}

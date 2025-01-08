@@ -130,7 +130,7 @@ FRigVMOperand FRigVMCompilerWorkData::AddProperty(
 		}
 	}
 	
-	FRigVMPropertyDescription Description(InName, ArgumentType.CPPType.ToString(), ArgumentType.CPPTypeObject, InDefaultValue);
+	FRigVMPropertyDescription Description(InName, ArgumentType.GetTypeString(), ArgumentType.GetTypeObject(), InDefaultValue);
 	ensure(FindProperty(InMemoryType, Description.Name).IsValid() == false); // Warning : this check can not be done before the SanitizeName inside FRigVMPropertyDescription constructor
 
 	TArray<FRigVMPropertyDescription>& PropertyArray = PropertyDescriptions.FindOrAdd(InMemoryType);
@@ -872,14 +872,14 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							{
 								if (Pin->GetTypeIndex() != ExpectedArgument.GetTypeIndex(0))
 								{
-									FString MissingPinMessage = FString::Printf(TEXT("Could not find pin %s of type %s in Node @@."), *ExpectedArgument.Name.ToString(), *Registry.GetType(ExpectedArgument.GetTypeIndex(0)).CPPType.ToString());
+									FString MissingPinMessage = FString::Printf(TEXT("Could not find pin %s of type %s in Node @@."), *ExpectedArgument.Name.ToString(), *Registry.GetType(ExpectedArgument.GetTypeIndex(0)).GetTypeString());
 									Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MissingPinMessage);
 									bEncounteredGraphError = true;
 								}
 							}
 							else
 							{
-								FString MissingPinMessage = FString::Printf(TEXT("Could not find pin %s of type %s in Node @@."), *ExpectedArgument.Name.ToString(), *Registry.GetType(ExpectedArgument.GetTypeIndex(0)).CPPType.ToString());
+								FString MissingPinMessage = FString::Printf(TEXT("Could not find pin %s of type %s in Node @@."), *ExpectedArgument.Name.ToString(), *Registry.GetType(ExpectedArgument.GetTypeIndex(0)).GetTypeString());
 								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MissingPinMessage);
 								bEncounteredGraphError = true;
 							}
@@ -967,7 +967,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							if(Registry.IsExecuteType(Argument->TypeIndex))
 							{
 								const FRigVMTemplateArgumentType& Type = Registry.GetType(Argument->TypeIndex);
-								if(UScriptStruct* ExecuteContextStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
+								if(const UScriptStruct* ExecuteContextStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
 								{
 									if(!ValidExecuteContextStructs.Contains(ExecuteContextStruct))
 									{
@@ -2098,7 +2098,7 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 				if(!WorkData.TraitListLiterals.Contains(nullptr))
 				{
 					const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("EmptyTraitList"));
-					const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, TEXT("()"));
+					const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::TypeString::Int32), nullptr, TEXT("()"));
 					WorkData.TraitListLiterals.Add(nullptr, ListOperand);
 				}
 
@@ -2135,7 +2135,7 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 					{
 						const FName Name = WorkData.GetUniquePropertyName(ERigVMMemoryType::Literal, TEXT("TraitList"));
 						const FString DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(DefaultValues, TEXT(",")));
-						const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::Int32Type), nullptr, DefaultValue);
+						const FRigVMOperand& ListOperand = WorkData.AddProperty(ERigVMMemoryType::Literal, Name, RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::TypeString::Int32), nullptr, DefaultValue);
 						WorkData.TraitListLiterals.Add(Node, ListOperand);
 					}
 				}
@@ -3346,8 +3346,8 @@ void URigVMCompiler::AddCopyOperator(const FRigVMCopyOp& InOp, const FRigVMAssig
 			{
 				const FRigVMRegistry& Registry = FRigVMRegistry::Get();
 				static constexpr TCHAR MissingCastMessage[] = TEXT("Cast (%s to %s) for Node @@ not found.");
-				const FString& SourceCPPType = Registry.GetType(SourceTypeIndex).CPPType.ToString();
-				const FString& TargetCPPType = Registry.GetType(TargetTypeIndex).CPPType.ToString();
+				const FString& SourceCPPType = Registry.GetType(SourceTypeIndex).GetTypeString();
+				const FString& TargetCPPType = Registry.GetType(TargetTypeIndex).GetTypeString();
 				WorkData.Settings.Report(EMessageSeverity::Error, InAssignExpr->GetTargetPin()->GetNode(),
 					FString::Printf(MissingCastMessage, *SourceCPPType, *TargetCPPType));
 				return;

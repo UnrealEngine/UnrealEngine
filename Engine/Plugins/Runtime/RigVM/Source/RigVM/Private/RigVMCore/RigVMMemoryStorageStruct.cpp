@@ -619,47 +619,47 @@ void FRigVMMemoryStorageStruct::SetDefaultValues(const TArray<FRigVMPropertyDesc
 
 	FName VMType = *VMTypeString;
 
-	if (VMType == RigVMTypeUtils::BoolTypeName)
+	if (VMType == RigVMTypeUtils::TypeName::Bool)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Bool;
 	}
-	else if (VMType == RigVMTypeUtils::UInt8TypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::UInt8)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Byte;
 	}
-	else if (VMType == RigVMTypeUtils::Int32TypeName || VMType == RigVMTypeUtils::IntTypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::Int32 || VMType == RigVMTypeUtils::TypeName::Int)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Int32;
 	}
-	else if (VMType == RigVMTypeUtils::UInt32TypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::UInt32)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::UInt32;
 	}
-	else if (VMType == RigVMTypeUtils::Int64TypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::Int64)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Int64;
 	}
-	else if (VMType == RigVMTypeUtils::UInt64TypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::UInt64)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::UInt64;
 	}
-	else if (VMType == RigVMTypeUtils::FloatTypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::Float)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Float;
 	}
-	else if (VMType == RigVMTypeUtils::DoubleTypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::Double)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Double;
 	}
-	else if (VMType == RigVMTypeUtils::FNameTypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::FName)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Name;
 	}
-	else if (VMType == RigVMTypeUtils::FStringTypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::FString)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::String;
 	}
-	else if (VMType == RigVMTypeUtils::FTextTypeName)
+	else if (VMType == RigVMTypeUtils::TypeName::FText)
 	{
 		OutBagPropertyType = EPropertyBagPropertyType::Text;
 	}
