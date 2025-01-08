@@ -1720,6 +1720,14 @@ void UUserWidget::BindToAnimationEvent(UWidgetAnimation* InAnimation, FWidgetAni
 
 void UUserWidget::NativeOnInitialized()
 {
+	// The widget tree may be constructed from instanced subobjects so we need to set this value
+	// based on this widgets actual CDO.
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		const UUserWidget* DefaultWidget = CastChecked<UUserWidget>(GetClass()->GetDefaultObject());
+		bAutomaticallyRegisterInputOnConstruction = DefaultWidget->bAutomaticallyRegisterInputOnConstruction;
+	}
+
 	// Bind any input delegates that may be on this widget to its owning player controller
 	if (bAutomaticallyRegisterInputOnConstruction)
 	{
@@ -1732,7 +1740,7 @@ void UUserWidget::NativeOnInitialized()
 		}
 		else if (!IsEditorUtility())
 		{
-			UE_LOG(LogUMG, Error, TEXT("[%hs] Widget '%s' has bAutomaticallyRegisterInputOnConstruction set to true, but no valid player controller. Input delegates will not work!"), __func__, *GetNameSafe(this));
+			UE_LOG(LogUMG, Error, TEXT("[%hs] Widget '%s' has bAutomaticallyRegisterInputOnConstruction set to true, but has no valid player controller. Input delegates will not work!"), __func__, *GetNameSafe(this));
 		}
 	}
 	
