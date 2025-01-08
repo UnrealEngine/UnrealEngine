@@ -3588,9 +3588,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FLoadPackageAsyncDelegate LoadPackageCompleteDelegate = FLoadPackageAsyncDelegate::CreateWeakLambda(Driver, [NetDriver = Driver](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
 	{
-		if (NetDriver->GuidCache.IsValid())
+		if (NetDriver->GetNetGuidCache().IsValid())
 		{
-			NetDriver->GuidCache->AsyncPackageCallback(PackageName, Package, Result);
+			NetDriver->GetNetGuidCache()->AsyncPackageCallback(PackageName, Package, Result);
 		}
 	});
 

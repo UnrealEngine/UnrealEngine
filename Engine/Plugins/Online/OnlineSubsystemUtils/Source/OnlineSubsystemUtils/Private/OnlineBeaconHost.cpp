@@ -450,7 +450,7 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 			Connection->SetClientLoginState(EClientLoginState::ReceivedJoin);
 			NewClientActor->SetConnectionState(EBeaconConnectionState::Pending);
 
-			FNetworkGUID NetGUID = Connection->Driver->GuidCache->AssignNewNetGUID_Server(NewClientActor);
+			FNetworkGUID NetGUID = Connection->Driver->GetNetGuidCache()->AssignNewNetGUID_Server(NewClientActor);
 			NewClientActor->SetNetConnection(Connection);
 			Connection->PlayerId = UniqueId;
 			NewClientActor->SetRole(ROLE_Authority);

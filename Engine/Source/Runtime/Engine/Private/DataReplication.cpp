@@ -656,7 +656,7 @@ void FObjectReplicator::StartReplicating(class UActorChannel * InActorChannel)
 	UNetDriver* const ConnectionNetDriver = Connection->GetDriver();
 
 	// Cache off netGUID so if this object gets deleted we can close it
-	ObjectNetGUID = ConnectionNetDriver->GuidCache->GetOrAssignNetGUID( Object );
+	ObjectNetGUID = ConnectionNetDriver->GetNetGuidCache()->GetOrAssignNetGUID( Object );
 
 	const bool bIsValidToReplicate = !ObjectNetGUID.IsDefault() && ObjectNetGUID.IsValid();
 	if (UNLIKELY(!bIsValidToReplicate))

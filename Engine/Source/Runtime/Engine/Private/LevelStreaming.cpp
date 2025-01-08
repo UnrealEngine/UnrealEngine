@@ -184,9 +184,9 @@ static void NetDriverRenameStreamingLevelPackageForPIE(const UWorld* World, FNam
 
 	for (FNamedNetDriver& Driver : WorldContext->ActiveNetDrivers)
 	{
-		if (Driver.NetDriver && Driver.NetDriver->GuidCache.IsValid())
+		if (Driver.NetDriver && Driver.NetDriver->GetNetGuidCache().IsValid())
 		{
-			for (TPair<FNetworkGUID, FNetGuidCacheObject>& GuidPair : Driver.NetDriver->GuidCache->ObjectLookup)
+			for (TPair<FNetworkGUID, FNetGuidCacheObject>& GuidPair : Driver.NetDriver->GetNetGuidCache()->ObjectLookup)
 			{
 				// Only look for packages, which will have a static GUID and an invalid OuterGUID.
 				const bool bIsPackage = GuidPair.Key.IsStatic() && !GuidPair.Value.OuterGUID.IsValid();

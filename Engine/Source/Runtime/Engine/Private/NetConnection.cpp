@@ -255,7 +255,7 @@ namespace UE::Net::Connection::Private
 					UActorChannel::CanSubObjectReplicateToClient(Connection->PlayerController, SubObjectInfo.NetCondition, SubObjectInfo.Key, ConditionMap, *NetConditionGroupManager))
 				{
 					Connection->FlushDormancyForObject(Actor, SubObject);
-					TrackFlushedSubObject(InOutFlushedGuids, SubObject, Connection->Driver->GuidCache);
+					TrackFlushedSubObject(InOutFlushedGuids, SubObject, Connection->Driver->GetNetGuidCache());
 				}
 			}
 		}
@@ -570,7 +570,10 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 
 	if (ensure(PackageMapClient != nullptr))
 	{
+		// We access GuidCache directly here to not trigger ensure when running iris.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		PackageMapClient->Initialize(this, Driver->GuidCache);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		PackageMap = PackageMapClient;
 	}
 
@@ -670,7 +673,7 @@ void UNetConnection::InitConnection(UNetDriver* InDriver, EConnectionState InSta
 
 	// Create package map.
 	auto PackageMapClient = NewObject<UPackageMapClient>(this);
-	PackageMapClient->Initialize(this, Driver->GuidCache);
+	PackageMapClient->Initialize(this, Driver->GetNetGuidCache());
 	PackageMap = PackageMapClient;
 
 	UE_NET_TRACE_CONNECTION_CREATED(NetTraceId, GetConnectionHandle().GetParentConnectionId());
@@ -3703,7 +3706,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 								FNetworkGUID ActorGUID = IgnoringChannels.FindAndRemoveChecked(Bunch.ChIndex);
 								if (ActorGUID.IsStatic())
 								{
-									UObject* FoundObject = Driver->GuidCache->GetObjectFromNetGUID(ActorGUID, false);
+									UObject* FoundObject = Driver->GetNetGuidCache()->GetObjectFromNetGUID(ActorGUID, false);
 									if (AActor* StaticActor = Cast<AActor>(FoundObject))
 									{
 										DestroyIgnoredActor(StaticActor);
@@ -5276,7 +5279,7 @@ void UNetConnection::FlushDormancy(AActor* Actor)
 					UActorChannel::CanSubObjectReplicateToClient(PlayerController, RepComponentInfo.NetCondition, RepComponentInfo.Key, ConditionMap, *NetConditionGroupManager))
 				{
 					FlushDormancyForObject(Actor, ActorComp);
-					TrackFlushedSubObject(FlushedGuids, ActorComp, Driver->GuidCache);
+					TrackFlushedSubObject(FlushedGuids, ActorComp, Driver->GetNetGuidCache());
 
 					if (bEnableFlushDormantSubObjects)
 					{

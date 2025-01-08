@@ -1439,7 +1439,7 @@ void FReplayHelper::SaveExternalData(UNetConnection* Connection, FArchive& Ar)
 					if (!NetworkGUID.IsValid())
 					{
 						// try the lookup again, it may not have been registered when the data was added
-						NetworkGUID = Connection->Driver->GuidCache->NetGUIDLookup.FindRef(Object);
+						NetworkGUID = Connection->Driver->GetNetGuidCache()->NetGUIDLookup.FindRef(Object);
 					}
 
 					if (NetworkGUID.IsValid())
@@ -1504,7 +1504,7 @@ void FReplayHelper::CacheNetGuids(UNetConnection* Connection)
 		CheckpointSaveContext.NextAmortizedItem = 0;
 		CheckpointSaveContext.NumNetGuidsForRecording = 0;
 
-		for (auto It = Connection->Driver->GuidCache->ObjectLookup.CreateIterator(); It; ++It)
+		for (auto It = Connection->Driver->GetNetGuidCache()->ObjectLookup.CreateIterator(); It; ++It)
 		{
 			FNetworkGUID& NetworkGUID = It.Key();
 			FNetGuidCacheObject& CacheObject = It.Value();
@@ -1623,7 +1623,7 @@ bool FReplayHelper::SetExternalDataForObject(UNetConnection* Connection, UObject
 	check(Connection && Connection->Driver);
 
 	// It's fine if we don't find the guid, we may replicate the actor later this frame which will register it
-	FNetworkGUID NetworkGUID = Connection->Driver->GuidCache->NetGUIDLookup.FindRef(OwningObject);
+	FNetworkGUID NetworkGUID = Connection->Driver->GetNetGuidCache()->NetGUIDLookup.FindRef(OwningObject);
 
 	if (!ExternalDataMap.Contains(OwningObject))
 	{
@@ -2329,7 +2329,7 @@ void FReplayHelper::NotifyActorDestroyed(UNetConnection* Connection, AActor* Act
 	{
 		if (bDeltaCheckpoint)
 		{
-			FNetworkGUID NetGUID = Connection->Driver->GuidCache->NetGUIDLookup.FindRef(Actor);
+			FNetworkGUID NetGUID = Connection->Driver->GetNetGuidCache()->NetGUIDLookup.FindRef(Actor);
 			if (NetGUID.IsValid())
 			{
 				RecordingDeltaCheckpointData.DestroyedDynamicActors.Add(NetGUID);
@@ -2356,7 +2356,7 @@ void FReplayHelper::ResetDeltaCheckpointTracking(UNetConnection* Connection)
 			NetworkObjects.ResetReplayDirtyTracking();
 
 			// reset guid cache
-			if (FNetGUIDCache* GuidCache = Connection->Driver->GuidCache.Get())
+			if (FNetGUIDCache* GuidCache = Connection->Driver->GetNetGuidCache().Get())
 			{
 				GuidCache->ResetReplayDirtyTracking();
 			}

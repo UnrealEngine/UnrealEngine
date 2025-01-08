@@ -677,7 +677,10 @@ void UNetDriver::PostInitProperties()
 		RoleProperty		= FindFieldChecked<FProperty>( AActor::StaticClass(), TEXT("Role"      ) );
 		RemoteRoleProperty	= FindFieldChecked<FProperty>( AActor::StaticClass(), TEXT("RemoteRole") );
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GuidCache			= TSharedPtr< FNetGUIDCache >( new FNetGUIDCache( this ) );
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		NetCache			= TSharedPtr< FClassNetCacheMgr >( new FClassNetCacheMgr() );
 
 		ProfileStats		= FParse::Param(FCommandLine::Get(),TEXT("profilestats"));
@@ -1103,11 +1106,11 @@ void UNetDriver::UpdateUnmappedObjects()
 	CSV_SCOPED_TIMING_STAT(Networking, UpdateUnmappedObjects);
 	SCOPE_CYCLE_COUNTER(STAT_NetUpdateUnmappedObjectsTime);
 
-	if (CVarOptimizedRemapping.GetValueOnAnyThread() && GuidCache.IsValid())
+	if (CVarOptimizedRemapping.GetValueOnAnyThread() && GetNetGuidCache().IsValid())
 	{
 		// Go over recently imported network guids, and see if there are any replicators that need to map them
-		TSet<FNetworkGUID>& ImportedNetGuidsRef = GuidCache->ImportedNetGuids;
-		TMap<FNetworkGUID, TSet<FNetworkGUID>>& PendingOuterNetGuidsRef = GuidCache->PendingOuterNetGuids;
+		TSet<FNetworkGUID>& ImportedNetGuidsRef = GetNetGuidCache()->ImportedNetGuids;
+		TMap<FNetworkGUID, TSet<FNetworkGUID>>& PendingOuterNetGuidsRef = GetNetGuidCache()->PendingOuterNetGuids;
 
 		GetMetrics()->SetInt(UE::Net::Metric::ImportedNetGuids, ImportedNetGuidsRef.Num());
 		GetMetrics()->SetInt(UE::Net::Metric::PendingOuterNetGuids, PendingOuterNetGuidsRef.Num());
@@ -1137,7 +1140,7 @@ void UNetDriver::UpdateUnmappedObjects()
 				const FNetworkGUID NetworkGuid = *It;
 				bool bMappedOrBroken = false;
 
-				if (GuidCache->GetObjectFromNetGUID(NetworkGuid, false) != nullptr)
+				if (GetNetGuidCache()->GetObjectFromNetGUID(NetworkGuid, false) != nullptr)
 				{
 					if (UE::Net::Private::bRemapStableSubobjects)
 					{
@@ -1146,7 +1149,7 @@ void UNetDriver::UpdateUnmappedObjects()
 						// Import any unmapped, stably-named guids that are inners of the GUID that just mapped.
 						// These are tracked separately from the normal ImportedNetGuids since they are often
 						// default subobjects created in constructors and there's no other hook to import them.
-						const TArray<FNetworkGUID>* Inners = GuidCache->FindUnmappedStablyNamedGuidsWithOuter(NetworkGuid);
+						const TArray<FNetworkGUID>* Inners = GetNetGuidCache()->FindUnmappedStablyNamedGuidsWithOuter(NetworkGuid);
 
 						if (Inners)
 						{
@@ -1154,7 +1157,7 @@ void UNetDriver::UpdateUnmappedObjects()
 							PendingGuidsRef.Append(*Inners);
 
 							// Now that they're on the pending import list, they will stay there until mapped. Can remove from the outer-to-inner map.
-							GuidCache->RemoveUnmappedStablyNamedGuidsWithOuter(NetworkGuid);
+							GetNetGuidCache()->RemoveUnmappedStablyNamedGuidsWithOuter(NetworkGuid);
 						}
 					}
 
@@ -1162,7 +1165,7 @@ void UNetDriver::UpdateUnmappedObjects()
 					bMappedOrBroken = true;
 				}
 
-				if (GuidCache->IsGUIDBroken(NetworkGuid, false))
+				if (GetNetGuidCache()->IsGUIDBroken(NetworkGuid, false))
 				{
 					bMappedOrBroken = true;
 				}
@@ -1171,12 +1174,12 @@ void UNetDriver::UpdateUnmappedObjects()
 
 				if (!bMappedOrBroken)
 				{
-					const FNetworkGUID OuterGUID = GuidCache->GetOuterNetGUID(NetworkGuid);
+					const FNetworkGUID OuterGUID = GetNetGuidCache()->GetOuterNetGUID(NetworkGuid);
 
 					// we're missing the outer, stop checking until we map it
-					if ((UE::Net::FilterGuidRemapping != 0) && OuterGUID.IsValid() && !OuterGUID.IsDefault() && !GuidCache->IsGUIDLoaded(OuterGUID) && !GuidCache->IsGUIDPending(OuterGUID))
+					if ((UE::Net::FilterGuidRemapping != 0) && OuterGUID.IsValid() && !OuterGUID.IsDefault() && !GetNetGuidCache()->IsGUIDLoaded(OuterGUID) && !GetNetGuidCache()->IsGUIDPending(OuterGUID))
 					{
-						UE_LOG(LogNetPackageMap, Log, TEXT("Missing outer (%s) for unmapped guid (%s), marking pending"), *GuidCache->Describe(OuterGUID), *GuidCache->Describe(NetworkGuid));
+						UE_LOG(LogNetPackageMap, Log, TEXT("Missing outer (%s) for unmapped guid (%s), marking pending"), *GetNetGuidCache()->Describe(OuterGUID), *GetNetGuidCache()->Describe(NetworkGuid));
 
 						TSet<FNetworkGUID>& PendingGuidsRef = PendingOuterNetGuidsRef.FindOrAdd(OuterGUID);
 						PendingGuidsRef.Add(NetworkGuid);
@@ -1203,7 +1206,7 @@ void UNetDriver::UpdateUnmappedObjects()
 			{
 				if (TSet<FNetworkGUID>* DependentGuids = PendingOuterNetGuidsRef.Find(NetGuid))
 				{
-					UE_LOG(LogNetPackageMap, Log, TEXT("Newly mapped outer (%s) removing from pending"), *GuidCache->FullNetGUIDPath(NetGuid));
+					UE_LOG(LogNetPackageMap, Log, TEXT("Newly mapped outer (%s) removing from pending"), *GetNetGuidCache()->FullNetGUIDPath(NetGuid));
 
 					ImportedNetGuidsRef.Append(*DependentGuids);
 					PendingOuterNetGuidsRef.Remove(NetGuid);
@@ -3199,7 +3202,7 @@ void UNetDriver::Serialize( FArchive& Ar )
 		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("MappedClientConnection", MappedClientConnections.CountBytes(Ar));
 		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("RecentlyDisconnectedClients", RecentlyDisconnectedClients.CountBytes(Ar));
 		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("GuidCache",
-			if (FNetGUIDCache const * const LocalGuidCache = GuidCache.Get())
+			if (FNetGUIDCache const * const LocalGuidCache = GetNetGuidCache().Get())
 			{
 				LocalGuidCache->CountBytes(Ar);
 			}
@@ -3321,7 +3324,7 @@ void UNetDriver::FinishDestroy()
 		LowLevelDestroy();
 
 		// Delete the guid cache
-		GuidCache.Reset();
+		GetNetGuidCache().Reset();
 
 		FWorldDelegates::LevelRemovedFromWorld.Remove(OnLevelRemovedFromWorldHandle);
 		FWorldDelegates::LevelAddedToWorld.Remove(OnLevelAddedToWorldHandle);
@@ -3332,7 +3335,7 @@ void UNetDriver::FinishDestroy()
 	{
 		check(ServerConnection==NULL);
 		check(ClientConnections.Num()==0);
-		check(!GuidCache.IsValid());
+		check(!GetNetGuidCache().IsValid());
 	}
 
 	// Make sure we've properly shut down all of the FObjectReplicator's
@@ -3349,9 +3352,9 @@ void UNetDriver::LowLevelDestroy()
 	// Sever the link with UWorld to ensure we don't tick again
 	SetWorld(NULL);
 
-	if(GuidCache.IsValid())
+	if(GetNetGuidCache().IsValid())
 	{
-		GuidCache->ReportSyncLoadedGUIDs();
+		GetNetGuidCache()->ReportSyncLoadedGUIDs();
 	}
 }
 
@@ -3916,7 +3919,7 @@ bool UNetDriver::SendDestructionInfoForLevelUnloadIfDormant(AActor* ThisActor, U
 
 			FActorDestructionInfo DestructInfo;
 			DestructInfo.DestroyedPosition = ThisActor->GetActorLocation();
-			DestructInfo.NetGUID = GuidCache->GetNetGUID(ThisActor);
+			DestructInfo.NetGUID = GetNetGuidCache()->GetNetGUID(ThisActor);
 			DestructInfo.Level = ThisActor->GetLevel();
 			DestructInfo.ObjOuter = ThisActor->GetOuter();
 			DestructInfo.PathName = ThisActor->GetName();
@@ -3939,7 +3942,7 @@ FActorDestructionInfo* UNetDriver::CreateDestructionInfo(AActor* ThisActor, FAct
 		return DestructionInfo;
 	}
 
-	FNetworkGUID NetGUID = GuidCache->GetOrAssignNetGUID( ThisActor );
+	FNetworkGUID NetGUID = GetNetGuidCache()->GetOrAssignNetGUID( ThisActor );
 	if (NetGUID.IsDefault())
 	{
 		UE_LOG(LogNet, Error, TEXT("CreateDestructionInfo got an invalid NetGUID for %s"), *ThisActor->GetName());
@@ -4030,7 +4033,7 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
 			IsStaticReplicator = ReplicatedObject->IsStaticReplicator();
 		}
 
-		const bool bIsActorStatic = !GuidCache->IsDynamicObject( ThisActor ) || IsStaticReplicator;
+		const bool bIsActorStatic = !GetNetGuidCache()->IsDynamicObject( ThisActor ) || IsStaticReplicator;
 		const bool bActorHasRole = ThisActor->GetRemoteRole() != ROLE_None;
 		const bool bShouldCreateDestructionInfo = bIsServer && bIsActorStatic && bActorHasRole && !IsSeamlessTravel && !GIsReconstructingBlueprintInstances && !UE::Net::ShouldIgnoreStaticActorDestruction();
 
@@ -4174,7 +4177,7 @@ void UNetDriver::NotifyActorRenamed(AActor* ThisActor, UObject* PreviousOuter, F
 	LLM_SCOPE_BYTAG(NetDriver);
 
 	const bool bIsServer = IsServer();
-	const bool bIsActorStatic = !GuidCache->IsDynamicObject(ThisActor);
+	const bool bIsActorStatic = !GetNetGuidCache()->IsDynamicObject(ThisActor);
 	const bool bActorHasRole = ThisActor->GetRemoteRole() != ROLE_None;
 
 #if WITH_EDITOR
@@ -4599,9 +4602,9 @@ void UNetDriver::AddReferencedObjects(UObject* InThis, FReferenceCollector& Coll
 		Collector.AddStableReference(&Pair.Value);
 	}
 
-	if (This->GuidCache.IsValid())
+	if (This->GetNetGuidCache().IsValid())
 	{
-		This->GuidCache->CollectReferences(Collector);
+		This->GetNetGuidCache()->CollectReferences(Collector);
 	}
 }
 
@@ -5569,7 +5572,7 @@ int32 UNetDriver::ServerReplicateActors_ProcessPrioritizedActorsRange( UNetConne
 				// we can't create the channel if the client is in a different world than we are
 				// or the package map doesn't support the actor's class/archetype (or the actor itself in the case of serializable actors)
 				// or it's an editor placed actor and the client hasn't initialized the level it's in
-				if ( Channel == NULL && GuidCache->SupportsObject( Actor->GetClass() ) && GuidCache->SupportsObject( Actor->IsNetStartupActor() ? Actor : Actor->GetArchetype() ) )
+				if ( Channel == NULL && GetNetGuidCache()->SupportsObject( Actor->GetClass() ) && GetNetGuidCache()->SupportsObject( Actor->IsNetStartupActor() ? Actor : Actor->GetArchetype() ) )
 				{
 					if ( bLevelInitializedForActor )
 					{
@@ -6668,7 +6671,7 @@ void UNetDriver::CreateReplicatedStaticActorDestructionInfo(ULevel* Level, const
 	}
 #endif // UE_WITH_IRIS
 
-	FNetworkGUID NetGUID = GuidCache->AssignNewNetGUIDFromPath_Server(Info.PathName.ToString(), Info.ObjOuter.Get(), Info.ObjClass);
+	FNetworkGUID NetGUID = GetNetGuidCache()->AssignNewNetGUIDFromPath_Server(Info.PathName.ToString(), Info.ObjOuter.Get(), Info.ObjClass);
 	if (NetGUID.IsDefault())
 	{
 		UE_LOG(LogNet, Error, TEXT("CreateReplicatedStaticActorDestructionInfo got an invalid NetGUID for %s"), *Info.PathName.ToString());
@@ -6919,9 +6922,9 @@ void UNetDriver::ResetGameWorldState()
 
 void UNetDriver::CleanPackageMaps()
 {
-	if ( GuidCache.IsValid() )
+	if ( GetNetGuidCache().IsValid() )
 	{ 
-		GuidCache->CleanReferences();
+		GetNetGuidCache()->CleanReferences();
 	}
 
 	if (GNetResetAckStatePostSeamlessTravel)
@@ -7975,7 +7978,7 @@ void UNetDriver::NotifyActorTornOff(AActor* Actor)
 
 void UNetDriver::ConsumeAsyncLoadDelinquencyAnalytics(FNetAsyncLoadDelinquencyAnalytics& Out)
 {
-	if (FNetGUIDCache* LocalGuidCache = GuidCache.Get())
+	if (FNetGUIDCache* LocalGuidCache = GetNetGuidCache().Get())
 	{
 		LocalGuidCache->ConsumeAsyncLoadDelinquencyAnalytics(Out);
 	}
@@ -7989,7 +7992,7 @@ const FNetAsyncLoadDelinquencyAnalytics& UNetDriver::GetAsyncLoadDelinquencyAnal
 {
 	static const FNetAsyncLoadDelinquencyAnalytics Empty(0);
 
-	if (FNetGUIDCache const * const LocalGuidCache = GuidCache.Get())
+	if (FNetGUIDCache const * const LocalGuidCache = GetNetGuidCache().Get())
 	{
 		return LocalGuidCache->GetAsyncLoadDelinquencyAnalytics();
 	}
@@ -7999,7 +8002,7 @@ const FNetAsyncLoadDelinquencyAnalytics& UNetDriver::GetAsyncLoadDelinquencyAnal
 
 void UNetDriver::ResetAsyncLoadDelinquencyAnalytics()
 {
-	if (FNetGUIDCache* LocalGuidCache = GuidCache.Get())
+	if (FNetGUIDCache* LocalGuidCache = GetNetGuidCache().Get())
 	{
 		LocalGuidCache->ResetAsyncLoadDelinquencyAnalytics();
 	}
@@ -8056,7 +8059,7 @@ void UNetDriver::MoveMappedObjectToUnmapped(const UObject* Object)
 
 	// Find all replicators that are referencing this object, and make sure to mark the references as unmapped
 	// This is so when/if this object is instantiated again (using same network guid), we can re-establish the old references
-	FNetworkGUID NetGuid = GuidCache->NetGUIDLookup.FindRef(const_cast<UObject*>(Object));
+	FNetworkGUID NetGuid = GetNetGuidCache()->NetGUIDLookup.FindRef(const_cast<UObject*>(Object));
 
 	if (NetGuid.IsValid())
 	{

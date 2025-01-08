@@ -483,7 +483,7 @@ void AOnlineBeaconClient::NotifyControlMessage(UNetConnection* Connection, uint8
 				{
 					if (NetGUID.IsValid())
 					{
-						Connection->Driver->GuidCache->RegisterNetGUID_Client(NetGUID, this);
+						Connection->Driver->GetNetGuidCache()->RegisterNetGUID_Client(NetGUID, this);
 
 						FString BeaconType = GetBeaconType();
 						FNetControlMessage<NMT_BeaconNetGUIDAck>::Send(Connection, BeaconType);

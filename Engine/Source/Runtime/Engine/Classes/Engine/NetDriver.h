@@ -982,7 +982,8 @@ public:
 	TObjectPtr<class UPackage> WorldPackage;
 
 	/** @todo document */
-	TSharedPtr< class FNetGUIDCache > GuidCache;
+	//UE_DEPRECATED(5.6, "Variable will be made private. Use GetNetGuidCache() methods instead.")
+	TSharedPtr<class FNetGUIDCache> GuidCache;
 
 	TSharedPtr< class FClassNetCacheMgr >	NetCache;
 
@@ -1115,6 +1116,34 @@ public:
 
 	UE_DEPRECATED(5.6, "SetPendingDestruction will be made private. Use RequestNetDriverDestruction instead")
 	ENGINE_API void SetPendingDestruction(bool bDestroy);
+
+	/**
+	 * Get const GuidCache
+	 * Note: GuidCache/FNetworkGUIDs are not used when using Iris replication.
+	*/
+	const TSharedPtr<class FNetGUIDCache>& GetNetGuidCache() const
+	{
+		// Disabled until we have addressed the issues found.
+		//ensureMsgf(!IsUsingIrisReplication(), TEXT("Using NetGuidCache/FNetworkGUIDs is not supported when using Iris replication."));
+	
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GuidCache;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/**
+	* Get const GuidCache
+	* Note: GuidCache/FNetworkGUIDs are not used when using Iris replication.
+	*/
+	TSharedPtr<class FNetGUIDCache>& GetNetGuidCache()
+	{
+		// Disabled until we have addressed the issues found.
+		//ensureMsgf(!IsUsingIrisReplication(), TEXT("Using NetGuidCache/FNetworkGUIDs is not supported using Iris replication."));
+	
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GuidCache;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 private:
 	double						ElapsedTime;

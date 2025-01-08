@@ -969,15 +969,15 @@ bool UDemoNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& ConnectUR
 		return false;
 	}
 
-	GuidCache->SetNetworkChecksumMode(FNetGUIDCache::ENetworkChecksumMode::SaveButIgnore);
+	GetNetGuidCache()->SetNetworkChecksumMode(FNetGUIDCache::ENetworkChecksumMode::SaveButIgnore);
 
 	if (CVarForceDisableAsyncPackageMapLoading.GetValueOnGameThread() > 0)
 	{
-		GuidCache->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::ForceDisable);
+		GetNetGuidCache()->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::ForceDisable);
 	}
 	else
 	{
-		GuidCache->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::UseCVar);
+		GetNetGuidCache()->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::UseCVar);
 	}
 
 	// Playback, local machine is a client, and the demo stream acts "as if" it's the server.
@@ -2793,11 +2793,11 @@ void UDemoNetDriver::TickDemoPlayback(float DeltaSeconds)
 
 	if (CVarForceDisableAsyncPackageMapLoading.GetValueOnGameThread() > 0)
 	{
-		GuidCache->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::ForceDisable);
+		GetNetGuidCache()->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::ForceDisable);
 	}
 	else
 	{
-		GuidCache->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::UseCVar);
+		GetNetGuidCache()->SetAsyncLoadMode(FNetGUIDCache::EAsyncLoadMode::UseCVar);
 	}
 
 	if (CVarGotoTimeInSeconds.GetValueOnGameThread() >= 0.0f)
@@ -3299,7 +3299,7 @@ void UDemoNetDriver::ReplayStreamingReady(const FStartStreamingResult& Result)
 
 FReplayExternalDataArray* UDemoNetDriver::GetExternalDataArrayForObject(UObject* Object)
 {
-	FNetworkGUID NetworkGUID = GuidCache->NetGUIDLookup.FindRef(Object);
+	FNetworkGUID NetworkGUID = GetNetGuidCache()->NetGUIDLookup.FindRef(Object);
 
 	if (!NetworkGUID.IsValid())
 	{
@@ -4044,7 +4044,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 		}
 
 		// Clean package map to prepare to restore it to the checkpoint state
-		GuidCache->ResetCacheForDemo();
+		GetNetGuidCache()->ResetCacheForDemo();
 
 		// Since we only count the number of sub-spectators, add one more slot for main spectator
 		// Very small optimization. We do want to clear this so that we don't end up doing during ProcessSeamlessTravel
@@ -4088,7 +4088,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 
 	if (SpectatorController && SpectatorController->GetViewTarget())
 	{
-		ViewTargetGUID = GuidCache->NetGUIDLookup.FindRef(SpectatorController->GetViewTarget());
+		ViewTargetGUID = GetNetGuidCache()->NetGUIDLookup.FindRef(SpectatorController->GetViewTarget());
 
 		if (ViewTargetGUID.IsValid())
 		{
@@ -4161,7 +4161,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 			// If an non-startup actor that we don't destroy has an entry in the GuidCache, preserve that entry so
 			// that the object will be re-used after loading the checkpoint. Otherwise, a new copy
 			// of the object will be created each time a checkpoint is loaded, causing a leak.
-			const FNetworkGUID FoundGUID = GuidCache->NetGUIDLookup.FindRef(CurrentActor);
+			const FNetworkGUID FoundGUID = GetNetGuidCache()->NetGUIDLookup.FindRef(CurrentActor);
 				
 			if (FoundGUID.IsValid())
 			{
@@ -4270,7 +4270,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 	// Catch a rare case where the spectator controller is null, but a valid GUID is
 	// found on the GuidCache. The weak pointers in the NetGUIDLookup map are probably
 	// going null, and we want catch these cases and investigate further.
-	if (!ensure(GuidCache->NetGUIDLookup.FindRef(SpectatorController).IsValid() == (SpectatorController != nullptr)))
+	if (!ensure(GetNetGuidCache()->NetGUIDLookup.FindRef(SpectatorController).IsValid() == (SpectatorController != nullptr)))
 	{
 		UE_LOG(LogDemo, Log, TEXT("LoadCheckpoint: SpectatorController is null and a valid GUID for null was found in the GuidCache. SpectatorController = %s"),
 			*GetFullNameSafe(SpectatorController));
@@ -4278,19 +4278,19 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 
 	// Clean package map to prepare to restore it to the checkpoint state
 	FlushAsyncLoading();
-	GuidCache->ResetCacheForDemo();
+	GetNetGuidCache()->ResetCacheForDemo();
 
 	// Restore preserved packagemap entries
 	for (const FPreservedNetworkGUIDEntry& PreservedEntry : NetGUIDsToPreserve)
 	{
 		check(PreservedEntry.NetGUID.IsValid());
 		
-		FNetGuidCacheObject& CacheObject = GuidCache->ObjectLookup.FindOrAdd(PreservedEntry.NetGUID);
+		FNetGuidCacheObject& CacheObject = GetNetGuidCache()->ObjectLookup.FindOrAdd(PreservedEntry.NetGUID);
 
 		CacheObject.Object = MakeWeakObjectPtr(const_cast<AActor*>(PreservedEntry.Actor));
 		check(CacheObject.Object != nullptr);
 		CacheObject.bNoLoad = true;
-		GuidCache->NetGUIDLookup.Add(CacheObject.Object, PreservedEntry.NetGUID);
+		GetNetGuidCache()->NetGUIDLookup.Add(CacheObject.Object, PreservedEntry.NetGUID);
 	}
 
 	if (GotoCheckpointArchive->TotalSize() == 0 || GotoCheckpointArchive->TotalSize() == INDEX_NONE)
@@ -4437,7 +4437,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 			CacheObject.bNoLoad = (Flags & (1 << 0)) ? true : false;
 			CacheObject.bIgnoreWhenMissing = (Flags & (1 << 1)) ? true : false;		
 
-			GuidCache->ObjectLookup.Add(Guid, CacheObject);
+			GetNetGuidCache()->ObjectLookup.Add(Guid, CacheObject);
 
 			if (GotoCheckpointArchive->IsError())
 			{
@@ -4581,7 +4581,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 
 	if (SpectatorController && ViewTargetGUID.IsValid())
 	{
-		AActor* ViewTarget = Cast<AActor>(GuidCache->GetObjectFromNetGUID(ViewTargetGUID, false));
+		AActor* ViewTarget = Cast<AActor>(GetNetGuidCache()->GetObjectFromNetGUID(ViewTargetGUID, false));
 
 		if (ViewTarget)
 		{
@@ -5120,7 +5120,7 @@ void UDemoNetDriver::NotifyActorDestroyed(AActor* Actor, bool IsSeamlessTravel)
 
 	if (bActorRewindable && !IsSeamlessTravel && !bIsRecording)
 	{
-		if (bNetStartup || !TrackedRewindActorsByGUID.Contains(GuidCache->NetGUIDLookup.FindRef(Actor)))
+		if (bNetStartup || !TrackedRewindActorsByGUID.Contains(GetNetGuidCache()->NetGUIDLookup.FindRef(Actor)))
 		{
 			// This may happen during playback due to new versions of code playing captures with old versions.
 			// but this should never happen during recording (otherwise it's likely a game code bug). 
@@ -5191,15 +5191,15 @@ void UDemoNetDriver::CleanupOutstandingRewindActors()
 	{
 		for (const FNetworkGUID& NetGUID : TrackedRewindActorsByGUID)
 		{
-			if (FNetGuidCacheObject* CacheObject = GuidCache->ObjectLookup.Find(NetGUID))
+			if (FNetGuidCacheObject* CacheObject = GetNetGuidCache()->ObjectLookup.Find(NetGUID))
 			{
 				if (AActor* Actor = Cast<AActor>(CacheObject->Object))
 				{
 					// Destroy the actor before removing entries from the GuidCache so its entries are still valid in NotifyActorDestroyed.
 					World->DestroyActor(Actor, true);
 
-					ensureMsgf(GuidCache->NetGUIDLookup.Remove(CacheObject->Object) > 0, TEXT("CleanupOutstandingRewindActors: No entry found for %s in NetGUIDLookup"), *NetGUID.ToString());
-					GuidCache->ObjectLookup.Remove(NetGUID);
+					ensureMsgf(GetNetGuidCache()->NetGUIDLookup.Remove(CacheObject->Object) > 0, TEXT("CleanupOutstandingRewindActors: No entry found for %s in NetGUIDLookup"), *NetGUID.ToString());
+					GetNetGuidCache()->ObjectLookup.Remove(NetGUID);
 					CacheObject->bNoLoad = false;
 				}
 				else

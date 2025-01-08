@@ -2304,9 +2304,9 @@ void UControlChannel::ReceiveDestructionInfo(FInBunch& Bunch)
 				if (UE::Net::FilterGuidRemapping != 0)
 				{
 					// Remove this actor's NetGUID from the list of unmapped values, it will be added back if it replicates again
-					if (NetGUID.IsValid() && Connection != nullptr && Connection->Driver != nullptr && Connection->Driver->GuidCache.IsValid())
+					if (NetGUID.IsValid() && Connection != nullptr && Connection->Driver != nullptr && Connection->Driver->GetNetGuidCache().IsValid())
 					{
-						Connection->Driver->GuidCache->ImportedNetGuids.Remove(NetGUID);
+						Connection->Driver->GetNetGuidCache()->ImportedNetGuids.Remove(NetGUID);
 					}
 				}
 
@@ -2546,9 +2546,9 @@ void UActorChannel::DestroyActorAndComponents()
 	if (UE::Net::FilterGuidRemapping != 0)
 	{
 		// Remove this actor's NetGUID from the list of unmapped values, it will be added back if it replicates again
-		if (ActorNetGUID.IsValid() && Connection != nullptr && Connection->Driver != nullptr && Connection->Driver->GuidCache.IsValid())
+		if (ActorNetGUID.IsValid() && Connection != nullptr && Connection->Driver != nullptr && Connection->Driver->GetNetGuidCache().IsValid())
 		{
-			Connection->Driver->GuidCache->ImportedNetGuids.Remove(ActorNetGUID);
+			Connection->Driver->GetNetGuidCache()->ImportedNetGuids.Remove(ActorNetGUID);
 		}
 	}
 }
@@ -2625,7 +2625,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 				ReplicatedObject->OnLostRelevancy();
 				if (!ReplicatedObject->ShouldClientDestroyWhenNotRelevant())
 				{
-					UE_LOG(LogNetTraffic, VeryVerbose, TEXT("UActorChannel::CleanUp: Closed for ReplicatedObject Relevancy. %s - [%s] FullNetGUIDPath: %s"), *Describe(), *ActorNetGUID.ToString(), *Connection->Driver->GuidCache->FullNetGUIDPath(ActorNetGUID));
+					UE_LOG(LogNetTraffic, VeryVerbose, TEXT("UActorChannel::CleanUp: Closed for ReplicatedObject Relevancy. %s - [%s] FullNetGUIDPath: %s"), *Describe(), *ActorNetGUID.ToString(), *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(ActorNetGUID));
 					bHandled = true;
 				}
 			}
@@ -2913,14 +2913,15 @@ bool UActorChannel::ProcessQueuedBunches()
 	// TODO: This could take a non-trivial amount of time since both GetObjectFromNetGUID
 	// and IsGUIDBroken may do Map Lookups and GetObjectFromNetGUID will attempt
 	// to resolve weak objects.
+	FNetGUIDCache* GuidCache = Connection->Driver->GetNetGuidCache().Get();
 	for (auto It = PendingGuidResolves.CreateIterator(); It; ++It)
 	{
-		if (Connection->Driver->GuidCache->GetObjectFromNetGUID(*It, true))
+		if (GuidCache->GetObjectFromNetGUID(*It, true))
 		{
 			// This guid is now resolved, we can remove it from the pending guid list
 			It.RemoveCurrent();
 		}
-		else if (Connection->Driver->GuidCache->IsGUIDBroken(*It, true))
+		else if (GuidCache->IsGUIDBroken(*It, true))
 		{
 			// This guid is broken, remove it, and warn
 			UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessQueuedBunches: Guid is broken. NetGUID: %s, ChIndex: %i, Actor: %s"), *It->ToString(), ChIndex, *GetPathNameSafe(Actor));
@@ -2987,7 +2988,7 @@ bool UActorChannel::ProcessQueuedBunches()
 			if (UPackageMapClient * PackageMapClient = Cast< UPackageMapClient >(Connection->PackageMap))
 			{
 #if CSV_PROFILER_STATS
-				FNetGUIDCache::FIsOwnerOrPawnHelper Helper(Connection->Driver->GuidCache.Get(), Connection->OwningActor, Actor);
+				FNetGUIDCache::FIsOwnerOrPawnHelper Helper(GuidCache, Connection->OwningActor, Actor);
 #endif
 
 				PackageMapClient->SetHasQueuedBunches(ActorNetGUID, !QueuedBunches.IsEmpty());
@@ -3011,10 +3012,10 @@ bool UActorChannel::ProcessQueuedBunches()
 					{
 						for (const FNetworkGUID& Guid : PendingGuidResolves)
 						{
-							UE_LOG(LogNet, Log, TEXT("  PendingGuidResolve [%s] %s"), *Guid.ToString(), *Connection->Driver->GuidCache->Describe(Guid));
+							UE_LOG(LogNet, Log, TEXT("  PendingGuidResolve [%s] %s"), *Guid.ToString(), *GuidCache->Describe(Guid));
 
-							const FNetworkGUID OuterGuid = Connection->Driver->GuidCache->GetOuterNetGUID(Guid);
-							UE_LOG(LogNet, Log, TEXT("      OuterGuid [%s] %s"), *OuterGuid.ToString(), *Connection->Driver->GuidCache->Describe(OuterGuid));
+							const FNetworkGUID OuterGuid = GuidCache->GetOuterNetGUID(Guid);
+							UE_LOG(LogNet, Log, TEXT("      OuterGuid [%s] %s"), *OuterGuid.ToString(), *GuidCache->Describe(OuterGuid));
 						}
 					}
 				}
@@ -3074,7 +3075,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 			QueuedObjectsToTrack.Reserve(NumMustBeMappedGUIDs);
 			//UE_LOG( LogNetTraffic, Warning, TEXT( "Read must be mapped GUID's. NumMustBeMappedGUIDs: %i" ), NumMustBeMappedGUIDs );
 
-			FNetGUIDCache* GuidCache = Connection->Driver->GuidCache.Get();
+			FNetGUIDCache* GuidCache = Connection->Driver->GetNetGuidCache().Get();
 
 #if CSV_PROFILER_STATS
 			FNetGUIDCache::FIsOwnerOrPawnHelper Helper(GuidCache, Connection->OwningActor, Actor);
@@ -3178,7 +3179,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 				PackageMapClient->SetHasQueuedBunches(ActorNetGUID, true);
 			}
 
-			if (FNetGUIDCache* LocalGuidCache = Connection->Driver->GuidCache.Get())
+			if (FNetGUIDCache* LocalGuidCache = Connection->Driver->GetNetGuidCache().Get())
 			{
 				for (TPair<FNetworkGUID, UObject*>& NetGUIDObjectPair : QueuedObjectsToTrack)
 				{
@@ -3249,7 +3250,7 @@ void UActorChannel::ProcessBunch( FInBunch & Bunch )
 			}
 
 			check( !bSpawnedNewActor );
-			UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessBunch: SerializeNewActor failed to find/spawn actor. Actor: %s, Channel: %i, FullNetGUIDPath: %s"), *GetFullNameSafe(NewChannelActor), ChIndex, *Connection->Driver->GuidCache->FullNetGUIDPath(ActorNetGUID));
+			UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessBunch: SerializeNewActor failed to find/spawn actor. Actor: %s, Channel: %i, FullNetGUIDPath: %s"), *GetFullNameSafe(NewChannelActor), ChIndex, *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(ActorNetGUID));
 			Broken = 1;
 
 			if (!Connection->IsInternalAck()
@@ -3356,7 +3357,7 @@ void UActorChannel::ProcessBunch( FInBunch & Bunch )
 		if ( Reader.GetNumBits() == 0 )
 		{
 			// Set the scope name
-			UE_NET_TRACE_SET_SCOPE_OBJECTID(ContentBlockScope, Connection->Driver->GuidCache->GetNetGUID(RepObj));
+			UE_NET_TRACE_SET_SCOPE_OBJECTID(ContentBlockScope, Connection->Driver->GetNetGuidCache()->GetNetGUID(RepObj));
 
 			// Nothing else in this block, continue on (should have been a delete or create block)
 			continue;
@@ -4819,7 +4820,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 			// (ignore though if this is for replays)
 			if (!Connection->IsInternalAck())
 			{
-				UE_LOG(LogNetTraffic, Log, TEXT("ReadContentBlockHeader: Stably named sub-object not found. Its level may have streamed out. Component: %s, Actor: %s"), *Connection->Driver->GuidCache->FullNetGUIDPath(NetGUID), *Actor->GetName());
+				UE_LOG(LogNetTraffic, Log, TEXT("ReadContentBlockHeader: Stably named sub-object not found. Its level may have streamed out. Component: %s, Actor: %s"), *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(NetGUID), *Actor->GetName());
 			}
 
 			return nullptr;
@@ -4994,7 +4995,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 		checkf(Cast< AActor >(SubObj) == nullptr, TEXT("UActorChannel::ReadContentBlockHeader: Subobject is an Actor. SubObject: %s, Actor: %s"), *SubObj->GetName(), *Actor->GetName());
 
 		// Register the component guid
-		Connection->Driver->GuidCache->RegisterNetGUID_Client(NetGUID, SubObj);
+		Connection->Driver->GetNetGuidCache()->RegisterNetGUID_Client(NetGUID, SubObj);
 
 		// Notify actor that we created a component from replication
 		Actor->OnSubobjectCreatedFromReplication( SubObj );
@@ -5006,7 +5007,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 		if (ensureMsgf(NetGUID.IsValid(), TEXT("Channel tried to add an invalid GUID to the import list: %s"), *Describe()))
 		{
 			LLM_SCOPE_BYTAG(GuidCache);
-			Connection->Driver->GuidCache->ImportedNetGuids.Add( NetGUID );
+			Connection->Driver->GetNetGuidCache()->ImportedNetGuids.Add( NetGUID );
 		}
 	}
 
@@ -5541,9 +5542,9 @@ bool UActorChannel::WriteSubObjectInBunch(UObject* Obj, FOutBunch& Bunch, FRepli
 	// here, by forcing the packagemap to give them a NetGUID.
 	//
 	// Once we can lazily handle unmapped references on the client side, this can be simplified.
-	if ( !Connection->Driver->GuidCache->SupportsObject( Obj, &WeakObj ) )
+	if ( !Connection->Driver->GetNetGuidCache()->SupportsObject( Obj, &WeakObj ) )
 	{
-		Connection->Driver->GuidCache->AssignNewNetGUID_Server( Obj );	//Make sure it gets a NetGUID so that it is now 'supported'
+		Connection->Driver->GetNetGuidCache()->AssignNewNetGUID_Server( Obj );	//Make sure it gets a NetGUID so that it is now 'supported'
 	}
 
 	FReplicationFlags ObjRepFlags = RepFlags;
@@ -5743,7 +5744,7 @@ static void	FindNetGUID( const TArray<FString>& Args, UWorld* InWorld )
 		if (Args.Num() <= 0)
 		{
 			// Display all
-			for (auto It = Driver->GuidCache->History.CreateIterator(); It; ++It)
+			for (auto It = Driver->GetNetGuidCache()->History.CreateIterator(); It; ++It)
 			{
 				FString Str = It.Value();
 				FNetworkGUID NetGUID = It.Key();
@@ -5762,7 +5763,7 @@ static void	FindNetGUID( const TArray<FString>& Args, UWorld* InWorld )
 			FNetworkGUID NetGUID = FNetworkGUID::CreateFromIndex(NetIndex, bStatic);
 
 			// Search
-			FString Str = Driver->GuidCache->History.FindRef(NetGUID);
+			FString Str = Driver->GetNetGuidCache()->History.FindRef(NetGUID);
 
 			if (!Str.IsEmpty())
 			{

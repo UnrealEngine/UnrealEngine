@@ -2707,7 +2707,7 @@ void UReplicationGraph::SetActorDestructionInfoToIgnoreDistanceCulling(AActor* D
 	}
 
 	check(NetDriver);
-	FNetworkGUID NetGUID = NetDriver->GuidCache->GetNetGUID(DestroyedActor);
+	FNetworkGUID NetGUID = NetDriver->GetNetGuidCache()->GetNetGUID(DestroyedActor);
 			
 	if (NetGUID.IsDefault())
 	{
@@ -2992,7 +2992,7 @@ void UNetReplicationGraphConnection::NotifyAddDestructionInfo(FActorDestructionI
 void UNetReplicationGraphConnection::NotifyAddDormantDestructionInfo(AActor* Actor)
 {
 #if WITH_SERVER_CODE
-	if (Actor && NetConnection && NetConnection->Driver && NetConnection->Driver->GuidCache)
+	if (Actor && NetConnection && NetConnection->Driver && NetConnection->Driver->GetNetGuidCache())
 	{
 		ULevel* Level = Actor->GetLevel();
 
@@ -3007,7 +3007,7 @@ void UNetReplicationGraphConnection::NotifyAddDormantDestructionInfo(AActor* Act
 			}
 		}
 
-		FNetworkGUID NetGUID = NetConnection->Driver->GuidCache->GetNetGUID(Actor);
+		FNetworkGUID NetGUID = NetConnection->Driver->GetNetGuidCache()->GetNetGUID(Actor);
 		if (NetGUID.IsValid() && !NetGUID.IsDefault())
 		{
 			bool bWasAlreadyTracked = false;

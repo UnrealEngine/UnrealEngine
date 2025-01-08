@@ -32,7 +32,7 @@ namespace PhysicsLogUtil
 			{
 				if (const UNetDriver* NetDriver = Actor->GetNetDriver())
 				{
-					if (const TSharedPtr<FNetGUIDCache>& NetGUIDCache = NetDriver->GuidCache)
+					if (const TSharedPtr<FNetGUIDCache>& NetGUIDCache = NetDriver->GetNetGuidCache())
 					{
 						// Network data available - return net mode, net ID, actor and component name
 						const ENetMode NetMode = Actor->GetNetMode();
