@@ -5,32 +5,40 @@
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #include "../Nanite/NaniteHZBCull.ush"
 
+uint VolumeDownsampleFactorMultShift;
+
 /** 
  * Returns sample jitter offset in the range [0, VOLUME_DOWNSAMPLE_FACTOR - 1]
  */
 uint3 GetSampleVoxelCoordJitter(uint3 DownsampledVolumeCoord)
 {
-	uint3 CellIndex = DownsampledVolumeCoord % 2;
-	uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
-	LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
+	uint3 Jitter = 0;
 
-	// #ml_todo: investigate whether this produces a good pattern
-	// 4-rooks sampling pattern
-	uint3 Jitter;
-	Jitter.x = LinearIndex & 0x04 ? 0 : 1;
-	Jitter.y = LinearIndex & 0x02 ? 1 : 0;
-	Jitter.z = LinearIndex & 0x01 ? 0 : 1;
-	return 0;
+	if (VolumeDownsampleFactorMultShift > 0)
+	{
+// 		uint3 CellIndex = DownsampledVolumeCoord % 2;
+// 		uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
+// 		LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
+// 
+// 		// #ml_todo: investigate whether this produces a good pattern
+// 		// 4-rooks sampling pattern
+// 		uint3 Jitter;
+// 		Jitter.x = LinearIndex & 0x04 ? 0 : 1;
+// 		Jitter.y = LinearIndex & 0x02 ? 1 : 0;
+// 		Jitter.z = LinearIndex & 0x01 ? 0 : 1;
+	}
+
+	return Jitter;
 }
 
 uint3 DownsampledVolumeCoordToVolumeCoord(uint3 DownsampledVolumeCoord)
 {
-	return DownsampledVolumeCoord * VOLUME_DOWNSAMPLE_FACTOR + GetSampleVoxelCoordJitter(DownsampledVolumeCoord);
+	return (DownsampledVolumeCoord << VolumeDownsampleFactorMultShift) + GetSampleVoxelCoordJitter(DownsampledVolumeCoord);
 }
 
 uint3 VolumeCoordToDownsampledVolumeCoord(uint3 VolumeCoord)
 {
-	return VolumeCoord / VOLUME_DOWNSAMPLE_FACTOR;
+	return VolumeCoord >> VolumeDownsampleFactorMultShift;
 }
 
 uint2 VolumeCoordToNoiseCoord(uint3 VolumeCoord)
@@ -182,7 +190,7 @@ FShaderPrintContext InitVolumeDebugContext(uint3 VolumeCoord, bool bDownsampled,
 	int3 DebugScreenCoord = int3(GetDebugScreenCoord() >> MegaLightsVolumePixelSizeShift, VolumeDebugSliceIndex);
 	if (bDownsampled)
 	{
-		DebugScreenCoord = DebugScreenCoord / VOLUME_DOWNSAMPLE_FACTOR;
+		DebugScreenCoord = DebugScreenCoord >> VolumeDownsampleFactorMultShift;
 	}
 	DebugContext = InitShaderPrintContext(all(VolumeCoord == DebugScreenCoord), StartPos);
 #else

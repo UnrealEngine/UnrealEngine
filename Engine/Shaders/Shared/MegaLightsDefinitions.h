@@ -22,7 +22,6 @@
 #define TILE_MODE_MAX									13
 
 // Keep in sync with MegaLights.cpp
-#define VOLUME_DOWNSAMPLE_FACTOR	2
 #define TILE_SIZE					8
 
 // Limited by PackLightSample and PackCandidateLightSample

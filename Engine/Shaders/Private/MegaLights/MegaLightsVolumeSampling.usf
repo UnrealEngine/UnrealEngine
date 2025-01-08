@@ -120,6 +120,7 @@ void VolumeGenerateLightSamplesCS(
 		FShaderPrintContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.05, 0.05));
 
 		const uint3 VolumeCoord = DownsampledVolumeCoordToVolumeCoord(DownsampledVolumeCoord);
+		// #ml_todo: FroxelFootprintMargin should be calculated based on DownsampleFactor
 		const float FroxelFootprintMargin = 3.0f; // Sampling is done at half res, so we need a 3 froxel margin to cover all neighbors during the shading pass
 		if (IsFroxelVisible(VolumeCoord, FroxelFootprintMargin))
 		{

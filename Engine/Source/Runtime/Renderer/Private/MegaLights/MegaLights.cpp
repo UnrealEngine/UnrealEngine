@@ -248,6 +248,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolume(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDownsampleFactor(
+	TEXT("r.MegaLights.Volume.DownsampleFactor"),
+	2,
+	TEXT("Downsample factor applied to Volumetric Fog resolution. Affects the resolution at which rays are traced."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeHZBOcclusionTest(
 	TEXT("r.MegaLights.Volume.HZBOcclusionTest"),
 	1,
@@ -345,6 +352,7 @@ namespace MegaLights
 
 	uint32 GetSampleMargin()
 	{
+		// #ml_todo: should be calculated based on DownsampleFactor / Volume.DownsampleFactor
 		return 3;
 	}
 
@@ -413,6 +421,11 @@ namespace MegaLights
 	uint32 GetDownsampleFactor()
 	{
 		return FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+	}
+
+	uint32 GetVolumeDownsampleFactor()
+	{
+		return FMath::Clamp(CVarMegaLightsVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
 	}
 
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d)
@@ -1000,11 +1013,12 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 		return 4;
 	}
 
+	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("VOLUME_DOWNSAMPLE_FACTOR", 1, 2);
 	class FNumSamplesPerVoxel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_VOXEL_1D", 2, 4);
 	class FLightSoftFading : SHADER_PERMUTATION_BOOL("USE_LIGHT_SOFT_FADING");
 	class FUseLightFunctionAtlas : SHADER_PERMUTATION_BOOL("USE_LIGHT_FUNCTION_ATLAS");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerVoxel1d, FLightSoftFading, FUseLightFunctionAtlas, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactor, FNumSamplesPerVoxel1d, FLightSoftFading, FUseLightFunctionAtlas, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1387,11 +1401,12 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			SetupVolumetricFogGlobalData(View, VolumetricFogParamaters);
 		}
 
+		const uint32 VolumeDownsampleFactor = MegaLights::GetVolumeDownsampleFactor();
 		const FIntVector VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
 		const FIntVector VolumeBufferSize = VolumetricFogParamaters.ResourceGridSizeInt;
-		const FIntVector VolumeDownsampledViewSize = FIntVector::DivideAndRoundUp(VolumetricFogParamaters.ViewGridSizeInt, VOLUME_DOWNSAMPLE_FACTOR);
+		const FIntVector VolumeDownsampledViewSize = FIntVector::DivideAndRoundUp(VolumetricFogParamaters.ViewGridSizeInt, VolumeDownsampleFactor);
 		const FIntVector VolumeSampleViewSize = VolumeDownsampledViewSize * NumSamplesPerVoxel3d;
-		const FIntVector VolumeSampleBufferSize = FIntVector::DivideAndRoundUp(VolumetricFogParamaters.ResourceGridSizeInt, VOLUME_DOWNSAMPLE_FACTOR) * NumSamplesPerVoxel3d;
+		const FIntVector VolumeSampleBufferSize = FIntVector::DivideAndRoundUp(VolumetricFogParamaters.ResourceGridSizeInt, VolumeDownsampleFactor) * NumSamplesPerVoxel3d;
 
 		FMegaLightsParameters MegaLightsParameters;
 		{
@@ -1449,6 +1464,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			// Volume
 			extern float GInverseSquaredLightDistanceBiasScale;
 			MegaLightsParameters.VolumeMinSampleWeight = FMath::Max(CVarMegaLightsVolumeMinSampleWeight.GetValueOnRenderThread(), 0.0f);
+			MegaLightsParameters.VolumeDownsampleFactorMultShift = FMath::FloorLog2(VolumeDownsampleFactor);
 			MegaLightsParameters.NumSamplesPerVoxel = NumSamplesPerVoxel3d;
 			MegaLightsParameters.NumSamplesPerVoxelDivideShift.X = FMath::FloorLog2(NumSamplesPerVoxel3d.X);
 			MegaLightsParameters.NumSamplesPerVoxelDivideShift.Y = FMath::FloorLog2(NumSamplesPerVoxel3d.Y);
@@ -1851,6 +1867,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			PassParameters->VolumeLightSamples = VolumeLightSamples;
 
 			FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(VolumeDownsampleFactor);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(GetVolumetricFogLightSoftFading() > 0.0f);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas >(bUseLightFunctionAtlas && MegaLights::VolumeUsesLightFunction());

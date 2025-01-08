@@ -146,6 +146,7 @@ void VolumeShadeLightSamplesCS(
 		float DistanceBiasSqr = max(CellRadius * VolumeInverseSquaredLightDistanceBiasScale, 1);
 		DistanceBiasSqr *= DistanceBiasSqr;
 
+#if VOLUME_DOWNSAMPLE_FACTOR == 2
 		int3 DownsampledVolumeCoord000 = int3(VolumeCoord - 1) / VOLUME_DOWNSAMPLE_FACTOR;
 		int3 VolumeCoordOffset = VolumeCoord - DownsampledVolumeCoord000 * 2;
 		int3 SampleOffset000 = GetSampleVoxelCoordJitter(DownsampledVolumeCoord000 + uint3(0, 0, 0)) + uint3(0, 0, 0) * 2 - VolumeCoordOffset;
@@ -172,25 +173,35 @@ void VolumeShadeLightSamplesCS(
 		// Normalize weights
 		InterpolationWeights0 /= 8.0f;
 		InterpolationWeights1 /= 8.0f;
+#endif
 
 		float3 LightScattering = 0.0f;
 
 		const float FroxelFootprintMargin = 0.5f; // trilinear interpolation
 		if (IsFroxelVisible(VolumeCoord, FroxelFootprintMargin))
 		{
+#if VOLUME_DOWNSAMPLE_FACTOR == 2
 			// Stochastic sample interpolation. Need to use at least samples 2 for good quality.
 			const float RandomScalar = BlueNoiseScalar(VolumeCoordToNoiseCoord(VolumeCoord), MegaLightsStateFrameIndex);
 			uint3 StochasticTrilinearOffset0 = GetStochasticOffset((RandomScalar + 0.0f) / 2.0f, InterpolationWeights0, InterpolationWeights1);
 			uint3 StochasticTrilinearOffset1 = GetStochasticOffset((RandomScalar + 1.0f) / 2.0f, InterpolationWeights0, InterpolationWeights1);
+#endif
 
+#if VOLUME_DOWNSAMPLE_FACTOR == 2
 			uint PackedLightSamples0[NUM_SAMPLES_PER_VOXEL_1D];
 			uint PackedLightSamples1[NUM_SAMPLES_PER_VOXEL_1D];
 			LoadPackedLightSamples(PackedLightSamples0, DownsampledVolumeCoord000 + StochasticTrilinearOffset0);
 			LoadPackedLightSamples(PackedLightSamples1, DownsampledVolumeCoord000 + StochasticTrilinearOffset1);
+#else
+			uint PackedLightSamples0[NUM_SAMPLES_PER_VOXEL_1D];
+			LoadPackedLightSamples(PackedLightSamples0, VolumeCoord);
+#endif
 
 			uint NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 			AccumulateLightSample(PackedLightSamples0, NextLocalLightIndex);
+#if VOLUME_DOWNSAMPLE_FACTOR == 2
 			AccumulateLightSample(PackedLightSamples1, NextLocalLightIndex);
+#endif
 
 			while (NextLocalLightIndex < MAX_LOCAL_LIGHT_INDEX)
 			{
@@ -200,8 +211,12 @@ void VolumeShadeLightSamplesCS(
 					NextLocalLightIndex = MAX_LOCAL_LIGHT_INDEX;
 					float SampleWeight = 0.0f;
 
+#if VOLUME_DOWNSAMPLE_FACTOR == 2
 					AccumulateLightSample(PackedLightSamples0, LocalLightIndex, 0.5f, NextLocalLightIndex, SampleWeight);
 					AccumulateLightSample(PackedLightSamples1, LocalLightIndex, 0.5f, NextLocalLightIndex, SampleWeight);
+#else
+					AccumulateLightSample(PackedLightSamples0, LocalLightIndex, 1.0f, NextLocalLightIndex, SampleWeight);
+#endif
 
 					const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LocalLightIndex);
 					const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
