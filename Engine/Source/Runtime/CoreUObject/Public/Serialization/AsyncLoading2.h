@@ -378,7 +378,12 @@ static_assert(sizeof(FBulkDataCookedIndex) == sizeof(uint8));
 // We don't want to grow the size of FBulkDataMapEntry accidently
 static_assert(sizeof(FBulkDataMapEntry) <= 32, "The memory layout of FBulkDataMapEntry now exceeds 32 bytes, was this intended?");
 
-COREUOBJECT_API void FindAllRuntimeScriptPackages(TArray<UPackage*>& OutPackages);
+struct FRuntimeScriptPackages
+{
+	TArray<UPackage*> Script;
+	TArray<UPackage*> VerseVNI;
+};
+COREUOBJECT_API void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages);
 
 /**
  * Creates a new instance of the AsyncPackageLoader #2.

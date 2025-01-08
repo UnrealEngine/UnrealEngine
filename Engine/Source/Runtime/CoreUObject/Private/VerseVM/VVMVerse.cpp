@@ -9,6 +9,9 @@
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMTask.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseStruct.h"
+#include "VerseVM/VVMVerseEnum.h"
 
 namespace Verse
 {
@@ -62,5 +65,26 @@ void VerseVM::SetEngineEnvironment(IEngineEnvironment* Environment)
 	ensure(Environment == nullptr || Private::GEngineEnvironment == nullptr);
 	Private::GEngineEnvironment = Environment;
 }
+
+bool VerseVM::IsUHTGeneratedVerseVNIObject(UObject* Object)
+{
+	if (UVerseClass* VerseClass = Cast<UVerseClass>(Object))
+	{
+		return (VerseClass->SolClassFlags & VCLASS_UHTNative) != 0;
+	}
+	else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Object))
+	{
+		return (VerseStruct->VerseClassFlags & VCLASS_UHTNative) != 0;
+	}
+	else if (UVerseEnum* VerseEnum = Cast<UVerseEnum>(Object))
+	{
+		return EnumHasAnyFlags(VerseEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative);
+	}
+	else
+	{
+		return false;
+	}
+}
+
 
 } // namespace Verse

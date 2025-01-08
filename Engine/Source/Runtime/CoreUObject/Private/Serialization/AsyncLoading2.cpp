@@ -88,6 +88,7 @@
 #include "Trace/Trace.h"
 #include "Containers/Ticker.h"
 #include "Logging/MessageLog.h"
+#include "VerseVM/VVMVerse.h"
 
 #include <atomic>
 
@@ -245,18 +246,24 @@ uint64 FPackageObjectIndex::GenerateImportHashFromObjectPath(const FStringView& 
 	return Hash;
 }
 
-void FindAllRuntimeScriptPackages(TArray<UPackage*>& OutPackages)
+void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages)
 {
-	OutPackages.Empty(256);
+	OutPackages.Script.Empty(256);
+	OutPackages.VerseVNI.Empty(256);
 	ForEachObjectOfClass(UPackage::StaticClass(), [&OutPackages](UObject* InPackageObj)
 	{
 		UPackage* Package = CastChecked<UPackage>(InPackageObj);
 		if (Package->HasAnyPackageFlags(PKG_CompiledIn))
 		{
 			TCHAR Buffer[FName::StringBufferSize];
-			if (FStringView(Buffer, Package->GetFName().ToString(Buffer)).StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
+			FStringView NameView(Buffer, Package->GetFName().ToString(Buffer));
+			if (NameView.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
 			{
-				OutPackages.Add(Package);
+				OutPackages.Script.Add(Package);
+			}
+			else if (NameView.Contains(TEXT("/_Verse/VNI/"), ESearchCase::CaseSensitive))
+			{
+				OutPackages.VerseVNI.Add(Package);
 			}
 		}
 	}, /*bIncludeDerivedClasses*/false);
@@ -5290,55 +5297,68 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 	FWriteScopeLock ScopeLock(ScriptObjectsLock);
 
 	TStringBuilder<FName::StringBufferSize> Name;
-	TArray<UPackage*> ScriptPackages;
 	TArray<UObject*> Objects;
+	FRuntimeScriptPackages ScriptPackages;
 	FindAllRuntimeScriptPackages(ScriptPackages);
 
-	for (UPackage* Package : ScriptPackages)
-	{
+	auto FindAllScriptObjectsInPackages = [this, bVerifyOnly, &Name, &Objects](const TArray<UPackage*>& InPackages, bool bIsVerseVNIPackage)
+		{
+			for (UPackage* Package : InPackages)
+			{
 #if WITH_EDITOR
-		Name.Reset();
-		Package->GetPathName(nullptr, Name);
-		FPackageObjectIndex PackageGlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
-		if (!ScriptObjects.Contains(PackageGlobalImportIndex))
-		{
-			if (bVerifyOnly)
-			{
-				UE_LOG(LogStreaming, Display, TEXT("Script package %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
-					*Package->GetFullName(),
-					PackageGlobalImportIndex.Value());
-			}
-			else
-			{
-				ScriptObjects.Add(PackageGlobalImportIndex, Package);
-			}
-		}
-#endif
-		Objects.Reset();
-		GetObjectsWithOuter(Package, Objects, /*bIncludeNestedObjects*/true);
-		for (UObject* Object : Objects)
-		{
-			if (Object->HasAnyFlags(RF_Public))
-			{
 				Name.Reset();
-				Object->GetPathName(nullptr, Name);
-				FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
-				if (!ScriptObjects.Contains(GlobalImportIndex))
+				Package->GetPathName(nullptr, Name);
+				FPackageObjectIndex PackageGlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
+				if (!ScriptObjects.Contains(PackageGlobalImportIndex))
 				{
 					if (bVerifyOnly)
 					{
-						UE_LOG(LogStreaming, Warning, TEXT("Script object %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
-							*Object->GetFullName(),
-							GlobalImportIndex.Value());
+						UE_LOG(LogStreaming, Display, TEXT("Script package %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
+							*Package->GetFullName(),
+							PackageGlobalImportIndex.Value());
 					}
 					else
 					{
-						ScriptObjects.Add(GlobalImportIndex, Object);
+						ScriptObjects.Add(PackageGlobalImportIndex, Package);
+					}
+				}
+#endif
+				Objects.Reset();
+				GetObjectsWithOuter(Package, Objects, /*bIncludeNestedObjects*/true);
+				for (UObject* Object : Objects)
+				{
+					if (Object->HasAnyFlags(RF_Public))
+					{
+						// Unlike things in /Scripts/, with Verse VNI objects, there is a mix of UHT generated types, which will always be 
+						// available, and Verse compiler generated types which need to be cooked and packaged.  We don't want the compiler
+						// generated types to be included in this collection.
+						if (bIsVerseVNIPackage && !Verse::VerseVM::IsUHTGeneratedVerseVNIObject(Object))
+						{
+							continue;
+						}
+						Name.Reset();
+						Object->GetPathName(nullptr, Name);
+						FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
+						if (!ScriptObjects.Contains(GlobalImportIndex))
+						{
+							if (bVerifyOnly)
+							{
+								UE_LOG(LogStreaming, Warning, TEXT("Script object %s (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase."),
+									*Object->GetFullName(),
+									GlobalImportIndex.Value());
+							}
+							else
+							{
+								ScriptObjects.Add(GlobalImportIndex, Object);
+							}
+						}
 					}
 				}
 			}
-		}
-	}
+		};
+
+	FindAllScriptObjectsInPackages(ScriptPackages.Script, false);
+	FindAllScriptObjectsInPackages(ScriptPackages.VerseVNI, true);
 }
 
 void FGlobalImportStore::RegistrationComplete()

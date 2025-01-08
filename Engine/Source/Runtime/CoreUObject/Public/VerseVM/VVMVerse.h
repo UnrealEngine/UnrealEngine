@@ -17,5 +17,6 @@ public:
 #endif // WITH_VERSE_VM
 	COREUOBJECT_API static IEngineEnvironment* GetEngineEnvironment();
 	COREUOBJECT_API static void SetEngineEnvironment(IEngineEnvironment* Environment);
+	COREUOBJECT_API static bool IsUHTGeneratedVerseVNIObject(UObject* Object);
 };
 } // namespace Verse
