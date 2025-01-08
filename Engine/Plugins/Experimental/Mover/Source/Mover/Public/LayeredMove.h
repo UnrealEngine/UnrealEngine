@@ -192,7 +192,7 @@ struct MOVER_API FLayeredMoveGroup
 	template <typename MoveType UE_REQUIRES(std::is_base_of_v<FLayeredMoveBase, MoveType>)>
 	bool HasMove() const
 	{
-		return !FindActiveMove<MoveType>() && !FindQueuedMove<MoveType>();
+		return FindActiveMove<MoveType>() || FindQueuedMove<MoveType>();
 	}
 
 	// Generates active layered move list (by calling FlushMoveArrays) and returns the an array of all currently active layered moves
