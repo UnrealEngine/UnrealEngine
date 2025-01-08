@@ -24,6 +24,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Views/SListView.h"
+#include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "DaySequenceConditionSetPicker"
 
@@ -214,6 +215,26 @@ void SDaySequenceConditionSetPicker::PopulateVisibleClasses()
 			}
 			return true;	// Returning false will halt the enumeration
 		});
+	}
+
+	// Scan for native classes
+	{
+		const UClass* ParentClass = UDaySequenceConditionTag::StaticClass();
+
+		auto IsNativeSubclass = [ParentClass](const UClass* InClass)
+		{
+			return InClass->IsChildOf(ParentClass)
+				&& InClass != ParentClass
+				&& (InClass->ClassFlags & CLASS_Native) != CLASS_None;
+		};
+		
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			if (UClass* CurrentClass = *It; CurrentClass && IsNativeSubclass(CurrentClass))
+			{
+				AllConditionTags.Add(CurrentClass);
+			}
+		}
 	}
 }
 

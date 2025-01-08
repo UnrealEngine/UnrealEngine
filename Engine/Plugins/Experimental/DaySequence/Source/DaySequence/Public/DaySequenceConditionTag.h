@@ -48,7 +48,7 @@ protected:
 	 * This will only trigger a broadcast if Evaluate() returns a different value than the last invocation of this function.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "General")
-	void BroadcastOnConditionValueChanged();
+	void BroadcastOnConditionValueChanged() const;
 
 protected:
 	/**
@@ -62,5 +62,5 @@ private:
 	FOnConditionValueChanged OnConditionValueChanged;
 
 	/* This is an optional because it is unset until the first time BroadcastOnConditionValueChanged is called. */
-	TOptional<bool> bCachedEvalResult;
+	mutable TOptional<bool> bCachedEvalResult;
 };

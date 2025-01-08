@@ -31,7 +31,7 @@ void UDaySequenceConditionTag::SetupOnConditionValueChanged_Implementation() con
 {
 }
 
-void UDaySequenceConditionTag::BroadcastOnConditionValueChanged()
+void UDaySequenceConditionTag::BroadcastOnConditionValueChanged() const
 {
 	const bool bResult = Evaluate();
 	if (!bCachedEvalResult.IsSet() || bCachedEvalResult.GetValue() != bResult)
