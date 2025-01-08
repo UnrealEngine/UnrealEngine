@@ -136,24 +136,24 @@ extern "C"
 		return true;
 	}
 
-	uba::Config& Config_Create()
+	uba::Config* Config_Create()
 	{
-		return *new uba::Config();
+		return new uba::Config();
 	}
 
-	void Config_Destroy(uba::Config& config)
+	void Config_Destroy(uba::Config* config)
 	{
 		delete &config;
 	}
 
-	uba::ConfigTable& Config_RootTable(uba::Config& config)
+	uba::ConfigTable* Config_RootTable(uba::Config& config)
 	{
-		return config;
+		return &config;
 	}
 
-	uba::ConfigTable& Config_AddTable(uba::Config& config, const uba::tchar* name)
+	uba::ConfigTable* Config_AddTable(uba::Config& config, const uba::tchar* name)
 	{
-		return config.AddTable(name);
+		return &config.AddTable(name);
 	}
 
 	void ConfigTable_AddValueInt(uba::ConfigTable& table, const uba::tchar* key, int value)

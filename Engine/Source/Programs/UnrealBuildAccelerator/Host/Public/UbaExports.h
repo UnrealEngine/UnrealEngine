@@ -49,10 +49,10 @@ extern "C"
 
 	// Config
 	UBA_API bool Config_Load(const uba::tchar* configFile);
-	UBA_API uba::Config& Config_Create();
-	UBA_API void Config_Destroy(uba::Config& config);
-	UBA_API uba::ConfigTable& Config_RootTable(uba::Config& config);
-	UBA_API uba::ConfigTable& Config_AddTable(uba::Config& config, const uba::tchar* name);
+	UBA_API uba::Config* Config_Create();
+	UBA_API void Config_Destroy(uba::Config* config);
+	UBA_API uba::ConfigTable* Config_RootTable(uba::Config& config);
+	UBA_API uba::ConfigTable* Config_AddTable(uba::Config& config, const uba::tchar* name);
 	UBA_API void ConfigTable_AddValueInt(uba::ConfigTable& table, const uba::tchar* key, int value);
 	UBA_API void ConfigTable_AddValueU32(uba::ConfigTable& table, const uba::tchar* key, uba::u32 value);
 	UBA_API void ConfigTable_AddValueU64(uba::ConfigTable& table, const uba::tchar* key, uba::u64 value);
