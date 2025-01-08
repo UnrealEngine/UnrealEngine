@@ -65,6 +65,10 @@ TUniquePtr<Audio::IAnalyzerNRTSettings> ULoudnessNRTSettings::GetSettings(const 
 			Settings->LoudnessCurveType = Audio::ELoudnessCurveType::D;
 			break;
 
+		case ELoudnessNRTCurveTypeEnum::K:
+			Settings->LoudnessCurveType = Audio::ELoudnessCurveType::K;
+			break;
+
 		case ELoudnessNRTCurveTypeEnum::None:
 		default:
 			Settings->LoudnessCurveType = Audio::ELoudnessCurveType::None;

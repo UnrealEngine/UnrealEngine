@@ -129,19 +129,19 @@ public:
 	TObjectPtr<ULoudnessSettings> Settings;
 
 	/** Delegate to receive all overall loudness results since last delegate call. */
-	UPROPERTY(BlueprintAssignable)
+	UPROPERTY(BlueprintAssignable, Category = AudioAnalyzer)
 	FOnOverallLoudnessResults OnOverallLoudnessResults;
 
 	/** Delegate to receive all loudness results, per-channel, since last delegate call. */
-	UPROPERTY(BlueprintAssignable)
+	UPROPERTY(BlueprintAssignable, Category = AudioAnalyzer)
 	FOnPerChannelLoudnessResults OnPerChannelLoudnessResults;
 
 	/** Delegate to receive the latest overall loudness results. */
-	UPROPERTY(BlueprintAssignable)
+	UPROPERTY(BlueprintAssignable, Category = AudioAnalyzer)
 	FOnLatestOverallLoudnessResults OnLatestOverallLoudnessResults;
 
 	/** Delegate to receive the latest per-channel loudness results. */
-	UPROPERTY(BlueprintAssignable)
+	UPROPERTY(BlueprintAssignable, Category = AudioAnalyzer)
 	FOnLatestPerChannelLoudnessResults OnLatestPerChannelLoudnessResults;
 
 	/** Convert ULoudnessSettings to FLoudnessSettings */

@@ -20,6 +20,8 @@ enum class ELoudnessNRTCurveTypeEnum : uint8
 	C		UMETA(DisplayName="C"),
 	/** Loudness Curve D Weighting. Similar to "B" but with an emphasis on presence in the 2kHz-6KHz frequency range. */
 	D		UMETA(DisplayName="D"),
+	/** Loudness Curve K Weighting. Correlates with subjective perception of recorded broadcast content. */
+	K		UMETA(DisplayName = "K"),
 	/** No loudness curve weighting. */
 	None	UMETA(DisplayName="None"),
 };
@@ -84,7 +86,7 @@ class AUDIOSYNESTHESIA_API ULoudnessNRT : public UAudioSynesthesiaNRT
 		ULoudnessNRT();
 
 		/** The settings for the audio analyzer.  */
-		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=AudioAnalyzer)
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=AudioAnalyzer, meta = (ExposeOnSpawn))
 		TObjectPtr<ULoudnessNRTSettings> Settings;
 
 		/** Get the overall loudness of the analyzed sound at a given time. */
