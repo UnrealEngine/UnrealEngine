@@ -54,7 +54,7 @@ void MobileFogVS(
 	// texture coord from vb
 	OutTexCoord = InPosition * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;
 	// deproject to world space
-	OutScreenVector = ScreenVectorFromScreenRect(float4(InPosition,1,0));
+	OutScreenVector = ScreenVectorFromScreenRect(float4(InPosition,1,0), ResolvedView);
 }
 
 void MobileFogPS(

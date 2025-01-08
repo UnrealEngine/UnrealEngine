@@ -1474,6 +1474,14 @@ float3 ScreenVectorFromScreenRect(float4 Position)
 	return select(IsOrthoProjection(), View.ViewForward, mul(Position,View.ScreenToTranslatedWorld).xyz);
 }
 
+float3 ScreenVectorFromScreenRect(float4 Position, ViewState InView)
+{
+	//Screen rect does not include scene depth. Perspective projection requires ScreenToTranslated world matrix
+	//Ortho Screen does not need the calculation as the screenvector is always the camera direction, so uses ViewForward
+
+	return select(IsOrthoProjection(), InView.ViewForward, mul(Position, InView.ScreenToTranslatedWorld).xyz);
+}
+
 // Returns the screen position for projection matrix calculations depending on the type of projection the view is using
 float2 GetScreenPositionForProjectionType(float2 ScreenPosition, float SceneDepth)
 {
