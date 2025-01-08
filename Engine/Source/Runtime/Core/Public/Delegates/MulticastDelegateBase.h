@@ -366,7 +366,7 @@ private:
 			IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
 			if (DelegateInstance == nullptr	|| DelegateInstance->IsCompactable())
 			{
-				InvocationList.RemoveAtSwap(InvocationListIndex);
+				InvocationList.RemoveAtSwap(InvocationListIndex, EAllowShrinking::No);
 			}
 			else
 			{
