@@ -27,6 +27,7 @@
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/UniquePtr.h"
 
 UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameStart)
@@ -46,6 +47,8 @@ UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDDummyEvent)
 UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverLocation)
 UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNonSolverTransform)
 UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDNetworkTickOffset)
+UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDRolledBackDataID)
+UE_TRACE_EVENT_DEFINE(ChaosVDLogger, ChaosVDUsesAutoRTFM)
 
 namespace Chaos::VisualDebugger::Cvars
 {
@@ -65,8 +68,8 @@ namespace Chaos::VisualDebugger::Cvars
 /** Struct where we keep track of the geometry we are tracing */
 struct FChaosVDGeometryTraceContext
 {
-	FRWLock TracedGeometrySetLock;
-	FRWLock CachedGeometryHashesLock;
+	FTransactionallySafeRWLock TracedGeometrySetLock;
+	FTransactionallySafeRWLock CachedGeometryHashesLock;
 	TSet<uint32> GeometryTracedIDs;
 
 	uint32 GetGeometryHashForImplicit(const Chaos::FImplicitObject* Implicit)
@@ -77,7 +80,7 @@ struct FChaosVDGeometryTraceContext
 		}
 
 		{
-			FReadScopeLock ReadLock(CachedGeometryHashesLock);
+			UE::TReadScopeLock ReadLock(CachedGeometryHashesLock);
 			if (uint32* FoundHashPtr = CachedGeometryHashes.Find((void*) Implicit))
 			{
 				return *FoundHashPtr;
@@ -87,7 +90,7 @@ struct FChaosVDGeometryTraceContext
 		{
 			uint32 Hash = Implicit->GetTypeHash();
 
-			FWriteScopeLock WriteLock(CachedGeometryHashesLock);
+			UE::TWriteScopeLock WriteLock(CachedGeometryHashesLock);
 			CachedGeometryHashes.Add((void*)Implicit, Hash);
 			return Hash;
 		}
@@ -100,7 +103,7 @@ struct FChaosVDGeometryTraceContext
 			return;
 		}
 
-		FWriteScopeLock WriteLock(CachedGeometryHashesLock);
+		UE::TWriteScopeLock WriteLock(CachedGeometryHashesLock);
 		CachedGeometryHashes.Remove((void*)Implicit);
 	}
 
@@ -221,10 +224,17 @@ void FChaosVisualDebuggerTrace::TraceParticleDestroyed(const Chaos::FGeometryPar
 		return;
 	}
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDParticleDestroyed, ChaosVDChannel)
-		<< ChaosVDParticleDestroyed.SolverID(CVDContextData->Id)
-		<< ChaosVDParticleDestroyed.Cycle(FPlatformTime::Cycles64())
-		<< ChaosVDParticleDestroyed.ParticleID(ParticleHandle->UniqueIdx().Idx);
+	int32 ParticleID = ParticleHandle->UniqueIdx().Idx;
+	int32 SolverID = CVDContextData->Id;
+	uint64 Cycle = FPlatformTime::Cycles64();
+
+	UE_AUTORTFM_ONCOMMIT(SolverID, Cycle, ParticleID)
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDParticleDestroyed, ChaosVDChannel)
+			<< ChaosVDParticleDestroyed.SolverID(SolverID)
+			<< ChaosVDParticleDestroyed.Cycle(Cycle)
+			<< ChaosVDParticleDestroyed.ParticleID(ParticleID);
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceParticleClusterChildData(const Chaos::TParticleView<Chaos::TPBDRigidParticles<Chaos::FReal, 3>>& ParticlesView, Chaos::FRigidClustering* ClusteringData, const FChaosVDContext& CVDContextData)
@@ -297,7 +307,7 @@ void FChaosVisualDebuggerTrace::SetupForFullCaptureIfNeeded(int32 SolverID, bool
 
 	if (bOutFullCaptureRequested)
 	{
-		FWriteScopeLock WriteLock(DeltaRecordingStatesLock);
+		UE::TWriteScopeLock WriteLock(DeltaRecordingStatesLock);
 		SolverIDsForDeltaRecording.Remove(SolverID);
 		RequestedFullCaptureSolverIDs.Remove(SolverID);
 	}
@@ -310,7 +320,7 @@ int32 FChaosVisualDebuggerTrace::GetSolverID(Chaos::FPhysicsSolverBase& Solver)
 
 bool FChaosVisualDebuggerTrace::ShouldPerformFullCapture(int32 SolverID)
 {
-	FReadScopeLock ReadLock(DeltaRecordingStatesLock);
+	UE::TReadScopeLock ReadLock(DeltaRecordingStatesLock);
 	int32* FoundSolverID = SolverIDsForDeltaRecording.Find(SolverID);
 
 	// If the solver ID is on the SolverIDsForDeltaRecording set, it means we should NOT perform a full capture
@@ -543,13 +553,16 @@ void FChaosVisualDebuggerTrace::TraceSolverFrameStart(const FChaosVDContext& Con
 	bool bOutIsFullCaptureRequested;
 	SetupForFullCaptureIfNeeded(ContextData.Id, bOutIsFullCaptureRequested);
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverFrameStart, ChaosVDChannel)
-		<< ChaosVDSolverFrameStart.SolverID(ContextData.Id)
-		<< ChaosVDSolverFrameStart.Cycle(FPlatformTime::Cycles64())
-		<< ChaosVDSolverFrameStart.DebugName(*InDebugName, InDebugName.Len())
-		<< ChaosVDSolverFrameStart.IsKeyFrame(bOutIsFullCaptureRequested)
-		<< ChaosVDSolverFrameStart.IsReSimulated(bIsReSimulatedFrame)
-		<< ChaosVDSolverFrameStart.CurrentFrameNumber(FrameNumber);
+	UE_AUTORTFM_OPEN
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverFrameStart, ChaosVDChannel)
+			<< ChaosVDSolverFrameStart.SolverID(ContextData.Id)
+			<< ChaosVDSolverFrameStart.Cycle(FPlatformTime::Cycles64())
+			<< ChaosVDSolverFrameStart.DebugName(*InDebugName, InDebugName.Len())
+			<< ChaosVDSolverFrameStart.IsKeyFrame(bOutIsFullCaptureRequested)
+			<< ChaosVDSolverFrameStart.IsReSimulated(bIsReSimulatedFrame)
+			<< ChaosVDSolverFrameStart.CurrentFrameNumber(FrameNumber);
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceSolverFrameEnd(const FChaosVDContext& ContextData)
@@ -567,16 +580,19 @@ void FChaosVisualDebuggerTrace::TraceSolverFrameEnd(const FChaosVDContext& Conte
 	}
 
 	{
-		FWriteScopeLock WriteLock(DeltaRecordingStatesLock);
+		UE::TWriteScopeLock WriteLock(DeltaRecordingStatesLock);
 		if (!SolverIDsForDeltaRecording.Contains(ContextData.Id))
 		{
 			SolverIDsForDeltaRecording.Add(ContextData.Id);
 		}
 	}
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverFrameEnd, ChaosVDChannel)
-		<< ChaosVDSolverFrameEnd.SolverID(ContextData.Id)
-		<< ChaosVDSolverFrameEnd.Cycle(FPlatformTime::Cycles64());
+	UE_AUTORTFM_OPEN
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverFrameEnd, ChaosVDChannel)
+			<< ChaosVDSolverFrameEnd.SolverID(ContextData.Id)
+			<< ChaosVDSolverFrameEnd.Cycle(FPlatformTime::Cycles64());
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceSolverStepStart(FStringView StepName)
@@ -594,10 +610,13 @@ void FChaosVisualDebuggerTrace::TraceSolverStepStart(FStringView StepName)
 		return;
 	}
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverStepStart, ChaosVDChannel)
-		<< ChaosVDSolverStepStart.Cycle(FPlatformTime::Cycles64())
-		<< ChaosVDSolverStepStart.SolverID(CVDContextData->Id)
-		<< ChaosVDSolverStepStart.StepName(StepName.GetData(), GetNum(StepName));
+	UE_AUTORTFM_OPEN
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverStepStart, ChaosVDChannel)
+			<< ChaosVDSolverStepStart.Cycle(FPlatformTime::Cycles64())
+			<< ChaosVDSolverStepStart.SolverID(CVDContextData->Id)
+			<< ChaosVDSolverStepStart.StepName(StepName.GetData(), GetNum(StepName));
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceSolverStepEnd()
@@ -615,9 +634,12 @@ void FChaosVisualDebuggerTrace::TraceSolverStepEnd()
 		return;
 	}
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverStepEnd, ChaosVDChannel)
-		<< ChaosVDSolverStepEnd.Cycle(FPlatformTime::Cycles64())
-		<< ChaosVDSolverStepEnd.SolverID(CVDContextData->Id);
+	UE_AUTORTFM_OPEN
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverStepEnd, ChaosVDChannel)
+			<< ChaosVDSolverStepEnd.Cycle(FPlatformTime::Cycles64())
+			<< ChaosVDSolverStepEnd.SolverID(CVDContextData->Id);
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceSolverSimulationSpace(const Chaos::FRigidTransform3& Transform)
@@ -634,12 +656,15 @@ void FChaosVisualDebuggerTrace::TraceSolverSimulationSpace(const Chaos::FRigidTr
 	{
 		return;
 	}
-	
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverSimulationSpace, ChaosVDChannel)
-		<< ChaosVDSolverSimulationSpace.Cycle(FPlatformTime::Cycles64())
-		<< ChaosVDSolverSimulationSpace.SolverID(CVDContextData->Id)
-		<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDSolverSimulationSpace, Position, Transform.GetLocation())
-		<< CVD_TRACE_ROTATOR_ON_EVENT(ChaosVDSolverSimulationSpace, Rotation, Transform.GetRotation());
+
+	UE_AUTORTFM_OPEN
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDSolverSimulationSpace, ChaosVDChannel)
+			<< ChaosVDSolverSimulationSpace.Cycle(FPlatformTime::Cycles64())
+			<< ChaosVDSolverSimulationSpace.SolverID(CVDContextData->Id)
+			<< CVD_TRACE_VECTOR_ON_EVENT(ChaosVDSolverSimulationSpace, Position, Transform.GetLocation())
+			<< CVD_TRACE_ROTATOR_ON_EVENT(ChaosVDSolverSimulationSpace, Rotation, Transform.GetRotation());
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceBinaryData(TConstArrayView<uint8> InData, FStringView TypeName, EChaosVDTraceBinaryDataOptions Options)
@@ -650,57 +675,79 @@ void FChaosVisualDebuggerTrace::TraceBinaryData(TConstArrayView<uint8> InData, F
 	}
 
 	//TODO: This might overflow
-	static FThreadSafeCounter LastDataID;
-
-	const int32 DataID = LastDataID.Increment();
-
-	ensure(DataID < TNumericLimits<int32>::Max());
-
-	TConstArrayView<uint8> DataViewToTrace = InData;
-
-	// Handle Compression if enabled
-	const bool bIsCompressed = Chaos::VisualDebugger::Cvars::bCompressBinaryData;
-	TArray<uint8> CompressedData;
-	if (bIsCompressed)
+	static std::atomic<int32> LastDataID;
+	
+	int32 DataID = INDEX_NONE;
+	
+	UE_AUTORTFM_OPEN
 	{
-		CompressedData.Reserve(CompressedData.Num());
-		FOodleCompressedArray::CompressData(CompressedData, InData.GetData(),InData.Num(), FOodleDataCompression::ECompressor::Kraken,
-			static_cast<FOodleDataCompression::ECompressionLevel>(Chaos::VisualDebugger::Cvars::CompressionMode));
+		DataID = LastDataID++;
 
-		DataViewToTrace = CompressedData;
-	}
+		ensure(DataID < TNumericLimits<int32>::Max());
 
-	const uint32 DataSize = static_cast<uint32>(DataViewToTrace.Num());
-	constexpr uint32 MaxChunkSize = TNumericLimits<uint16>::Max();
-	const uint32 ChunkNum = (DataSize + MaxChunkSize - 1) / MaxChunkSize;
+		TConstArrayView<uint8> DataViewToTrace = InData;
 
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataStart, ChaosVDChannel)
-		<< ChaosVDBinaryDataStart.Cycle(FPlatformTime::Cycles64())
-		<< ChaosVDBinaryDataStart.TypeName(TypeName.GetData(), TypeName.Len())
-		<< ChaosVDBinaryDataStart.DataID(DataID)
-		<< ChaosVDBinaryDataStart.DataSize(DataSize)
-		<< ChaosVDBinaryDataStart.OriginalSize(InData.Num())
-		<< ChaosVDBinaryDataStart.IsCompressed(bIsCompressed);
+		// Handle Compression if enabled
+		const bool bIsCompressed = Chaos::VisualDebugger::Cvars::bCompressBinaryData;
+		TArray<uint8> CompressedData;
+		if (bIsCompressed)
+		{
+			CompressedData.Reserve(CompressedData.Num());
+			FOodleCompressedArray::CompressData(CompressedData, InData.GetData(),InData.Num(), FOodleDataCompression::ECompressor::Kraken,
+				static_cast<FOodleDataCompression::ECompressionLevel>(Chaos::VisualDebugger::Cvars::CompressionMode));
 
-	uint32 RemainingSize = DataSize;
-	for (uint32 Index = 0; Index < ChunkNum; ++Index)
+			DataViewToTrace = CompressedData;
+		}
+
+		const uint32 DataSize = static_cast<uint32>(DataViewToTrace.Num());
+		constexpr uint32 MaxChunkSize = TNumericLimits<uint16>::Max();
+		const uint32 ChunkNum = (DataSize + MaxChunkSize - 1) / MaxChunkSize;
+
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataStart, ChaosVDChannel)
+			<< ChaosVDBinaryDataStart.Cycle(FPlatformTime::Cycles64())
+			<< ChaosVDBinaryDataStart.TypeName(TypeName.GetData(), TypeName.Len())
+			<< ChaosVDBinaryDataStart.DataID(DataID)
+			<< ChaosVDBinaryDataStart.DataSize(DataSize)
+			<< ChaosVDBinaryDataStart.OriginalSize(InData.Num())
+			<< ChaosVDBinaryDataStart.IsCompressed(bIsCompressed);
+
+		uint32 RemainingSize = DataSize;
+		for (uint32 Index = 0; Index < ChunkNum; ++Index)
+		{
+			const uint16 Size = static_cast<uint16>(FMath::Min(RemainingSize, MaxChunkSize));
+			const uint8* ChunkData = DataViewToTrace.GetData() + MaxChunkSize * Index;
+
+			UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataContent, ChaosVDChannel)
+				<< ChaosVDBinaryDataContent.Cycle(FPlatformTime::Cycles64())
+				<< ChaosVDBinaryDataContent.DataID(DataID)
+				<< ChaosVDBinaryDataContent.RawData(ChunkData, Size);
+
+			RemainingSize -= Size;
+		}
+
+		ensure(RemainingSize == 0);
+	};
+	
+	// Note: AutoRTFM is only partially supported at the moment.
+	// The approach taken here is that we trace serialized data regardless if the transaction will fail or not (to avoid allocating a new buffer and copying the data)
+	// but we only commit the last trace event that tells the CVD editor that the data is ready to be processed if the transaction succeeds (ChaosVDBinaryDataEnd). This allows us to ensure we don't load rolled back data automatically.
+	// In non-transacted callstacks this will be executed immediately (therefore the behaviour is the same as usual), but in transacted callstacks the commit will be done after the transaction completes in a call done from the game thread.
+	// This might pose an issue for data recorded outside the Game Thread as the assumption CVD relies on (all data is loaded in the exact order as it was recorded relative to other trace events) will not be valid.
+	// This means we might trace the ChaosVDBinaryDataEnd event when the [ Frame / Solver Stage ] end event to which the data belong, was already issued and in consequence CVD will load the data in the incorrect frame
+	// Currently the only calls done within a transaction should only be scene queries, and as they are done from the Game Thread, the framing / timing during load of the CVD recording should still be correct.
+	
+	UE_AUTORTFM_ONCOMMIT(DataID)
 	{
-		const uint16 Size = static_cast<uint16>(FMath::Min(RemainingSize, MaxChunkSize));
-		const uint8* ChunkData = DataViewToTrace.GetData() + MaxChunkSize * Index;
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataEnd, ChaosVDChannel)
+			<< ChaosVDBinaryDataEnd.Cycle(FPlatformTime::Cycles64())
+			<< ChaosVDBinaryDataEnd.DataID(DataID);
+	};
 
-		UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataContent, ChaosVDChannel)
-			<< ChaosVDBinaryDataContent.Cycle(FPlatformTime::Cycles64())
-			<< ChaosVDBinaryDataContent.DataID(DataID)
-			<< ChaosVDBinaryDataContent.RawData(ChunkData, Size);
-
-		RemainingSize -= Size;
-	}
-
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDBinaryDataEnd, ChaosVDChannel)
-		<< ChaosVDBinaryDataEnd.Cycle(FPlatformTime::Cycles64())
-		<< ChaosVDBinaryDataEnd.DataID(DataID);
-
-	ensure(RemainingSize == 0);
+	UE_AUTORTFM_ONABORT(DataID)
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDRolledBackDataID, ChaosVDChannel)
+			<< ChaosVDRolledBackDataID.DataID(DataID);
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceImplicitObject(FChaosVDImplicitObjectWrapper WrappedGeometryData)
@@ -712,7 +759,7 @@ void FChaosVisualDebuggerTrace::TraceImplicitObject(FChaosVDImplicitObjectWrappe
 
 	uint32 GeometryID = WrappedGeometryData.Hash;
 	{
-		FReadScopeLock ReadLock(GeometryTracerObject.TracedGeometrySetLock);
+		UE::TReadScopeLock ReadLock(GeometryTracerObject.TracedGeometrySetLock);
 		if (GeometryTracerObject.GeometryTracedIDs.Find(GeometryID))
 		{
 			return;
@@ -720,7 +767,7 @@ void FChaosVisualDebuggerTrace::TraceImplicitObject(FChaosVDImplicitObjectWrappe
 	}
 
 	{
-		FWriteScopeLock WriteLock(GeometryTracerObject.TracedGeometrySetLock);
+		UE::TWriteScopeLock WriteLock(GeometryTracerObject.TracedGeometrySetLock);
 		GeometryTracerObject.GeometryTracedIDs.Add(GeometryID);
 	}
 
@@ -891,10 +938,13 @@ void FChaosVisualDebuggerTrace::TraceNetworkTickOffset(int32 TickOffset, int32 S
 	{
 		return;
 	}
-	
-	UE_TRACE_LOG(ChaosVDLogger, ChaosVDNetworkTickOffset, ChaosVDChannel)
-		<< ChaosVDNetworkTickOffset.Offset(TickOffset)
-		<< ChaosVDNetworkTickOffset.SolverID(SolverID);
+
+	UE_AUTORTFM_OPEN
+	{
+		UE_TRACE_LOG(ChaosVDLogger, ChaosVDNetworkTickOffset, ChaosVDChannel)
+			<< ChaosVDNetworkTickOffset.Offset(TickOffset)
+			<< ChaosVDNetworkTickOffset.SolverID(SolverID);
+	};
 }
 
 void FChaosVisualDebuggerTrace::TraceDebugDrawBox(const FBox& InBox, FName Tag, FColor Color, int32 SolverID)
@@ -1019,7 +1069,7 @@ bool FChaosVisualDebuggerTrace::IsTracing()
 void FChaosVisualDebuggerTrace::RegisterEventHandlers()
 {
 	{
-		FWriteScopeLock WriteLock(DeltaRecordingStatesLock);
+		UE::TWriteScopeLock WriteLock(DeltaRecordingStatesLock);
 
 		
 		if (!RecordingStartedDelegateHandle.IsValid())
@@ -1041,7 +1091,7 @@ void FChaosVisualDebuggerTrace::RegisterEventHandlers()
 
 void FChaosVisualDebuggerTrace::UnregisterEventHandlers()
 {
-	FWriteScopeLock WriteLock(DeltaRecordingStatesLock);
+	UE::TWriteScopeLock WriteLock(DeltaRecordingStatesLock);
 	if (RecordingStartedDelegateHandle.IsValid())
 	{
 		FChaosVDRuntimeModule::RemoveRecordingStartedCallback(RecordingStartedDelegateHandle);
@@ -1070,16 +1120,16 @@ void FChaosVisualDebuggerTrace::Reset()
 	CVDNameTable->ResetTable();
 
 	{
-		FWriteScopeLock WriteLock(DeltaRecordingStatesLock);
+		UE::TWriteScopeLock WriteLock(DeltaRecordingStatesLock);
 		RequestedFullCaptureSolverIDs.Reset();
 		SolverIDsForDeltaRecording.Reset();
 	}
 
 	{
-		FWriteScopeLock GeometryWriteLock(GeometryTracerObject.TracedGeometrySetLock);
+		UE::TWriteScopeLock GeometryWriteLock(GeometryTracerObject.TracedGeometrySetLock);
 		GeometryTracerObject.GeometryTracedIDs.Reset();
 
-		FWriteScopeLock GeometryHashWriteLock(GeometryTracerObject.CachedGeometryHashesLock);
+		UE::TWriteScopeLock GeometryHashWriteLock(GeometryTracerObject.CachedGeometryHashesLock);
 		GeometryTracerObject.CachedGeometryHashes.Reset();
 	}
 }
@@ -1137,6 +1187,9 @@ void FChaosVisualDebuggerTrace::HandleRecordingStart()
 
 	TraceArchiveHeader();
 
+	UE_TRACE_LOG(ChaosVDLogger, ChaosVDUsesAutoRTFM, ChaosVDChannel)
+			<< ChaosVDUsesAutoRTFM.bUsingAutoRTFM(static_cast<bool>(UE_AUTORTFM));
+
 	bIsTracing = true;
 }
 
@@ -1144,13 +1197,13 @@ void FChaosVisualDebuggerTrace::PerformFullCapture(EChaosVDFullCaptureFlags Capt
 {
 	if (EnumHasAnyFlags(CaptureOptions, EChaosVDFullCaptureFlags::Particles))
 	{
-		FWriteScopeLock WriteLock(DeltaRecordingStatesLock);
+		UE::TWriteScopeLock WriteLock(DeltaRecordingStatesLock);
 		RequestedFullCaptureSolverIDs.Append(SolverIDsForDeltaRecording);
 	}
 
 	if (EnumHasAnyFlags(CaptureOptions, EChaosVDFullCaptureFlags::Geometry))
 	{
-		FWriteScopeLock GeometryWriteLock(GeometryTracerObject.TracedGeometrySetLock);
+		UE::TWriteScopeLock GeometryWriteLock(GeometryTracerObject.TracedGeometrySetLock);
 		GeometryTracerObject.GeometryTracedIDs.Reset();
 	}
 }

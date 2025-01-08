@@ -31,7 +31,10 @@ public:
 	virtual void OnAnalysisEnd() override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
-	FChaosVDTraceAnalysisComplete& OnAnalysisComplete() { return ChaosVDTraceAnalysisCompleteDelegate; }
+	FChaosVDTraceAnalysisComplete& OnAnalysisComplete()
+	{
+		return ChaosVDTraceAnalysisCompleteDelegate;
+	}
 
 private:
 
@@ -51,6 +54,8 @@ private:
 		RouteId_ChaosVDNonSolverLocation,
 		RouteId_ChaosVDNonSolverTransform,
 		RouteId_ChaosVDNetworkTickOffset,
+		RouteId_ChaosVDRolledBackDataID,
+		RouteId_ChaosVDUsesAutoRTFM,
 	};
 
 	TraceServices::IAnalysisSession& Session;

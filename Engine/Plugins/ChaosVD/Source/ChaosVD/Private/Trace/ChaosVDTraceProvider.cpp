@@ -182,6 +182,12 @@ FChaosVDTraceProvider::FBinaryDataContainer& FChaosVDTraceProvider::FindOrAddUnp
 	}
 }
 
+void FChaosVDTraceProvider::RemoveUnprocessedData(const int32 DataID)
+{
+	// The removal call should always come before the data is processed
+	ensure(UnprocessedDataByID.Remove(DataID) != 0);
+}
+
 bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 {
 	RegisterDefaultDataProcessorsIfNeeded();

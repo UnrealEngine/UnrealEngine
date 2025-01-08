@@ -3,6 +3,8 @@
 #include "Trace/ChaosVDTraceAnalyzer.h"
 
 #include "ChaosVDModule.h"
+#include "Containers/Ticker.h"
+#include "Misc/MessageDialog.h"
 #include "Trace/ChaosVDTraceProvider.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Frames.h"
@@ -26,6 +28,8 @@ void FChaosVDTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ChaosVDNonSolverLocation, "ChaosVDLogger", "ChaosVDNonSolverLocation");
 	Builder.RouteEvent(RouteId_ChaosVDNonSolverTransform, "ChaosVDLogger", "ChaosVDNonSolverTransform");
 	Builder.RouteEvent(RouteId_ChaosVDNetworkTickOffset, "ChaosVDLogger", "ChaosVDNetworkTickOffset");
+	Builder.RouteEvent(RouteId_ChaosVDRolledBackDataID, "ChaosVDLogger", "ChaosVDRolledBackDataID");
+	Builder.RouteEvent(RouteId_ChaosVDUsesAutoRTFM, "ChaosVDLogger", "ChaosVDUsesAutoRTFM");
 
 	Builder.RouteEvent(RouteId_BeginFrame, "Misc", "BeginFrame");
 	Builder.RouteEvent(RouteId_EndFrame, "Misc", "EndFrame");
@@ -271,6 +275,30 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			const int32 SolverID = EventData.GetValue<int32>("SolverID");
 
 			ChaosVDTraceProvider->GetCurrentTickOffsetsBySolverID().FindOrAdd(SolverID, TickOffset);
+
+			break;
+		}
+	case RouteId_ChaosVDRolledBackDataID:
+		{
+			const int32 DataID = EventData.GetValue<int32>("DataID");
+			ChaosVDTraceProvider->RemoveUnprocessedData(DataID);
+
+			break;
+		}	
+	case RouteId_ChaosVDUsesAutoRTFM:
+		{
+			const bool bUsingAutoRTFM = EventData.GetValue<bool>("bUsingAutoRTFM");
+
+			if (bUsingAutoRTFM)
+			{
+				FText MissingDataProcessorsMessage = NSLOCTEXT("ChaosVisualDebugger","AutoRTFMWarningMessage", "This recording was made with AutoRTFM enabled. \n\nAutoRTFM is not fully supported and framing/timing of recorded data during transactions might be off.");
+
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([MissingDataProcessorsMessage](float DeltaTime)
+				{
+					FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::Ok, MissingDataProcessorsMessage, NSLOCTEXT("ChaosVisualDebugger", "AutoRTFMWarningMessageTitle", "Partially unsupported CVD Recording"));
+					return false;
+				}));
+			}
 
 			break;
 		}

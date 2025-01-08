@@ -106,6 +106,7 @@ private:
 	void HandleAnalysisComplete();
 	
 	FBinaryDataContainer& FindOrAddUnprocessedData(const int32 DataID);
+	void RemoveUnprocessedData(const int32 DataID);
 
 	bool ProcessBinaryData(const int32 DataID);
 

@@ -29,7 +29,10 @@ FAutoConsoleCommand ChaosVDStartRecordingCommand(
 	TEXT("Turn on the recording of debugging data"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		FChaosVDRuntimeModule::Get().StartRecording(Args);
+		UE_AUTORTFM_ONCOMMIT(Args)
+		{
+			FChaosVDRuntimeModule::Get().StartRecording(Args);
+		};
 	})
 );
 
@@ -38,7 +41,10 @@ FAutoConsoleCommand StopVDStartRecordingCommand(
 	TEXT("Turn off the recording of debugging data"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		FChaosVDRuntimeModule::Get().StopRecording();
+		UE_AUTORTFM_ONCOMMIT(Args)
+		{
+			FChaosVDRuntimeModule::Get().StopRecording();
+		};
 	})
 );
 
@@ -56,7 +62,7 @@ FChaosVDRecordingStateChangedDelegate FChaosVDRuntimeModule::RecordingStartedDel
 FChaosVDRecordingStateChangedDelegate FChaosVDRuntimeModule::RecordingStopDelegate = FChaosVDRecordingStateChangedDelegate();
 FChaosVDRecordingStartFailedDelegate FChaosVDRuntimeModule::RecordingStartFailedDelegate = FChaosVDRecordingStartFailedDelegate();
 FChaosVDCaptureRequestDelegate FChaosVDRuntimeModule::PerformFullCaptureDelegate = FChaosVDCaptureRequestDelegate();
-FRWLock FChaosVDRuntimeModule::DelegatesRWLock = FRWLock();
+FTransactionallySafeRWLock FChaosVDRuntimeModule::DelegatesRWLock = FTransactionallySafeRWLock();
 
 FChaosVDRuntimeModule& FChaosVDRuntimeModule::Get()
 {
@@ -106,7 +112,13 @@ void FChaosVDRuntimeModule::ShutdownModule()
 
 int32 FChaosVDRuntimeModule::GenerateUniqueID()
 {
-	return LastGeneratedID.Increment();
+	int32 NewID = 0;
+	UE_AUTORTFM_OPEN
+	{
+		NewID = LastGeneratedID++;
+	};
+
+	return NewID;
 }
 
 FString FChaosVDRuntimeModule::GetLastRecordingFileNamePath() const
@@ -128,7 +140,7 @@ void FChaosVDRuntimeModule::GenerateRecordingFileName(FString& OutFileName)
 bool FChaosVDRuntimeModule::RequestFullCapture(float DeltaTime)
 {
 	// Full capture intervals are clamped to be no lower than 1 sec
-	FReadScopeLock ReadLock (DelegatesRWLock);
+	UE::TReadScopeLock ReadLock (DelegatesRWLock);
 	PerformFullCaptureDelegate.Broadcast(EChaosVDFullCaptureFlags::Particles);
 	return true;
 }
@@ -213,7 +225,7 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 	if (ensure(bIsRecording))
 	{
 		{
-			FReadScopeLock ReadLock(DelegatesRWLock);
+			UE::TReadScopeLock ReadLock(DelegatesRWLock);
 			RecordingStartedDelegate.Broadcast();
 		}
 		
@@ -238,7 +250,7 @@ void FChaosVDRuntimeModule::StartRecording(TConstArrayView<FString> Args)
 #endif
 
 		{
-			FReadScopeLock ReadLock(DelegatesRWLock);
+			UE::TReadScopeLock ReadLock(DelegatesRWLock);
 			RecordingStartFailedDelegate.Broadcast(FailureReason);
 		}	
 	}
@@ -274,7 +286,7 @@ void FChaosVDRuntimeModule::StopRecording()
 	}
 
 	{
-		FReadScopeLock ReadLock(DelegatesRWLock);
+		UE::TReadScopeLock ReadLock(DelegatesRWLock);
 		RecordingStopDelegate.Broadcast();
 	}
 

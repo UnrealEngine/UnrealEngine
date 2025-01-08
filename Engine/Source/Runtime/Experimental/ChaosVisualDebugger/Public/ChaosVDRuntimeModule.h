@@ -7,6 +7,7 @@
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Containers/Ticker.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 struct FChaosVDRecording;
 class FText;
@@ -49,49 +50,49 @@ public:
 
 	static FDelegateHandle RegisterRecordingStartedCallback(const FChaosVDRecordingStateChangedDelegate::FDelegate& InCallback)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return RecordingStartedDelegate.Add(InCallback);
 	}
 
 	static FDelegateHandle RegisterRecordingStopCallback(const FChaosVDRecordingStateChangedDelegate::FDelegate& InCallback)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return RecordingStopDelegate.Add(InCallback);
 	}
 
 	static FDelegateHandle RegisterRecordingStartFailedCallback(const FChaosVDRecordingStartFailedDelegate::FDelegate& InCallback)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return RecordingStartFailedDelegate.Add(InCallback);
 	}
 	
 	static FDelegateHandle RegisterFullCaptureRequestedCallback(const FChaosVDCaptureRequestDelegate::FDelegate& InCallback)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return PerformFullCaptureDelegate.Add(InCallback);
 	}
 
 	static bool RemoveRecordingStartedCallback(const FDelegateHandle& InDelegateToRemove)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return RecordingStartedDelegate.Remove(InDelegateToRemove);
 	}
 
 	static bool RemoveRecordingStopCallback(const FDelegateHandle& InDelegateToRemove)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return RecordingStopDelegate.Remove(InDelegateToRemove);
 	}
 
 	static bool RemoveRecordingStartFailedCallback(const FDelegateHandle& InDelegateToRemove)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return RecordingStartFailedDelegate.Remove(InDelegateToRemove);
 	}
 	
 	static bool RemoveFullCaptureRequestedCallback(const FDelegateHandle& InDelegateToRemove)
 	{
-		FWriteScopeLock WriteLock(DelegatesRWLock);
+		UE::TWriteScopeLock WriteLock(DelegatesRWLock);
 		return PerformFullCaptureDelegate.Remove(InDelegateToRemove);
 	}
 
@@ -138,11 +139,11 @@ private:
 	static FChaosVDRecordingStartFailedDelegate RecordingStartFailedDelegate;
 	static FChaosVDCaptureRequestDelegate PerformFullCaptureDelegate;
 
-	FThreadSafeCounter LastGeneratedID;
+	std::atomic<int32> LastGeneratedID;
 
 	FString LastRecordingFileNamePath;
 
 	TMap<FString, bool> OriginalTraceChannelsState;
 
-	static FRWLock DelegatesRWLock;
+	static FTransactionallySafeRWLock DelegatesRWLock;
 };

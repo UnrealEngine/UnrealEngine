@@ -19,14 +19,14 @@ namespace Chaos::VisualDebugger
 		}
 
 		{
-			FReadScopeLock ReadLock(NamesByIDLock);
+			UE::TReadScopeLock ReadLock(NamesByIDLock);
 			if (NamesByID.Contains(NameID))
 			{
 				return NameID;
 			}
 		}
 		{
-			FWriteScopeLock WriteLock(NamesByIDLock);			
+			UE::TWriteScopeLock WriteLock(NamesByIDLock);			
 			NamesByID.Add(NameID, Name);
 		}
 
@@ -49,7 +49,7 @@ namespace Chaos::VisualDebugger
 
 	uint64 FChaosVDSerializableNameTable::AddNameToTable(const FChaosVDSerializedNameEntry& InNameEntry)
 	{
-		FWriteScopeLock WriteLock(NamesByIDLock);
+		UE::TWriteScopeLock WriteLock(NamesByIDLock);
 		NamesByID.Add(InNameEntry.NameID, FName(InNameEntry.Name, InNameEntry.NameNumber));
 
 		return InNameEntry.NameID;
@@ -64,7 +64,7 @@ namespace Chaos::VisualDebugger
 		}
 
 		{
-			FReadScopeLock ReadLock(NamesByIDLock);
+			UE::TReadScopeLock ReadLock(NamesByIDLock);
 			if (const FName* FoundName = NamesByID.Find(NameID))
 			{
 				return *FoundName;
@@ -77,7 +77,7 @@ namespace Chaos::VisualDebugger
 	void FChaosVDSerializableNameTable::ResetTable()
 	{
 		{
-			FWriteScopeLock WriteLock(NamesByIDLock);
+			UE::TWriteScopeLock WriteLock(NamesByIDLock);
 			NamesByID.Empty();
 		}
 	}

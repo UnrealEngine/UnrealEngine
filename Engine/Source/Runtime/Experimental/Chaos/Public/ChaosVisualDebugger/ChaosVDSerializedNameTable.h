@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "HAL/Platform.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SharedPointer.h"
 
 namespace Chaos::VisualDebugger
@@ -43,7 +44,8 @@ namespace Chaos::VisualDebugger
 	private:
 			
 		TMap<uint64, FName> NamesByID;
-		FRWLock NamesByIDLock;
+		
+		FTransactionallySafeRWLock NamesByIDLock;
 	};
 
 	inline FArchive& operator<<(FArchive& Ar, FChaosVDSerializedNameEntry& NameEntry)
