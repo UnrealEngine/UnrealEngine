@@ -528,6 +528,11 @@ FText FWaveformEditor::GetBaseToolkitName() const
 	return LOCTEXT("AppLabel", "Waveform Editor");
 }
 
+EVisibility FWaveformEditor::GetVisibilityWhileAssetCompiling() const
+{
+	return EVisibility::Visible;
+}
+
 FString FWaveformEditor::GetWorldCentricTabPrefix() const
 {
 	return LOCTEXT("WorldCentricTabPrefix", "Waveform Editor").ToString();
