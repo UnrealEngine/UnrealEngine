@@ -11,7 +11,7 @@ void FSampleTrack<FInstancedStruct>::Serialize(FArchive& InArchive)
 {
 	FSampleTrackBase::Serialize(InArchive);
 	
-	int32 ArraySize = Values.Num();
+	int32 ArraySize = ValuesStorage.Num();
 	InArchive << ArraySize;
 	
 	if(InArchive.IsLoading())
