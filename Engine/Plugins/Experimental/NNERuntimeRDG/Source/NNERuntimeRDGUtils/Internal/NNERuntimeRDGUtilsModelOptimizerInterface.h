@@ -8,7 +8,7 @@
 struct FNNEModelRaw;
 namespace UE::NNE { class FAttributeMap; }
 
-namespace UE::NNE::Internal
+namespace UE::NNERuntimeRDGUtils::Internal
 {
 	
 //Note: create a dedicated FOptimizerOptionsMap when function diverge with FAttributeMap
@@ -52,4 +52,4 @@ public:
 	virtual bool Optimize(const FNNEModelRaw& InputModel, FNNEModelRaw& OutModel, const FOptimizerOptionsMap& Options) = 0;
 };
 
-} // namespace UE::NNE::Internal
+} // namespace UE::NNERuntimeRDGUtils::Internal

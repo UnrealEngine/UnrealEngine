@@ -5,8 +5,10 @@
 #include "NNEAttributeMap.h"
 #include "NNEAttributeValue.h"
 #include "NNEHlslShadersLog.h"
-#include "NNEModelOptimizerInterface.h"
 #include "NNERuntimeFormat.h"
+#ifdef NNE_UTILITIES_AVAILABLE
+#include "NNERuntimeRDGUtilsModelOptimizerInterface.h"
+#endif //NNE_UTILITIES_AVAILABLE
 #include "NNETensor.h"
 #include "NNETypes.h"
 #include "RenderGraphResources.h"
@@ -339,11 +341,12 @@ private:
 	TMap<FOperatorDescUnversioned, TOperatorVersionToFunctionsMap> Operators;
 };
 
+#ifdef NNE_UTILITIES_AVAILABLE
 /**
  * Validator for RDG ML operators
  */
 template<class TOperatorType>
-class TModelValidatorRDG : public UE::NNE::Internal::IModelValidator
+class TModelValidatorRDG : public NNERuntimeRDGUtils::Internal::IModelValidator
 {
 public:
 	virtual FString GetName() const 
@@ -351,7 +354,7 @@ public:
 		return TEXT("RDG Model validator");
 	}
 	
-	virtual bool ValidateModel(const FNNEModelRaw& InputModel, const UE::NNE::Internal::FOptimizerOptionsMap& Options) const override
+	virtual bool ValidateModel(const FNNEModelRaw& InputModel, const NNERuntimeRDGUtils::Internal::FOptimizerOptionsMap& Options) const override
 	{
 		FNNERuntimeFormat	Format;
 
@@ -406,5 +409,6 @@ public:
 		return true;
 	}
 };
+#endif //NNE_UTILITIES_AVAILABLE
 
 } // UE::NNERuntimeRDG::Private

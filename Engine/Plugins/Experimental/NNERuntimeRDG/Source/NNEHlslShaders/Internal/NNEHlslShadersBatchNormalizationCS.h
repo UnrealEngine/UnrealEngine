@@ -3,7 +3,6 @@
 #pragma once
 
 #include "NNEHlslShadersBase.h"
-#include "NNEOperator.h"
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
 

@@ -18,7 +18,7 @@ THIRD_PARTY_INCLUDES_END
 namespace UE::NNERuntimeRDGUtils::Internal
 {
 
-class FOnnxRuntimeModelOptimizerPass : public NNE::Internal::IModelOptimizerPass
+class FOnnxRuntimeModelOptimizerPass : public IModelOptimizerPass
 {
 	ENNEInferenceFormat	TargetFormat;
 
@@ -144,7 +144,7 @@ private:
 
 };
 
-class FOnnxDomainCleanupModelOptimizerPass : public NNE::Internal::IModelOptimizerPass
+class FOnnxDomainCleanupModelOptimizerPass : public IModelOptimizerPass
 {
 public:
 	virtual FString GetName() const
@@ -202,7 +202,7 @@ public:
 
 };
 
-class FOnnxShapeInferenceModelOptimizerPass : public NNE::Internal::IModelOptimizerPass
+class FOnnxShapeInferenceModelOptimizerPass : public IModelOptimizerPass
 {
 public:
 	virtual FString GetName() const
@@ -214,7 +214,7 @@ public:
 	{
 		if (Model.Format != ENNEInferenceFormat::ONNX)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s is expecting a mNNEdel in ONNX format but received %u."), *(GetName()), Model.Format);
+			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s is expecting a model in ONNX format but received %u."), *(GetName()), Model.Format);
 			return false;
 		}
 

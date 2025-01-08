@@ -14,11 +14,11 @@ namespace UE::NNEHlslShaders::Internal
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		NNE::Internal::EElementWiseUnaryOperatorType OpType = PermutationVector.Get<TElementWiseUnaryCS::FOperatorType>();
+		EElementWiseUnaryOperatorType OpType = PermutationVector.Get<TElementWiseUnaryCS::FOperatorType>();
 		const bool bAlphaOnGpu = PermutationVector.Get<TElementWiseUnaryCS::FAlphaOnGPU>();
 		const bool bBetaOnGpu = PermutationVector.Get<TElementWiseUnaryCS::FBetaOnGPU>();
 
-		return OpType == NNE::Internal::EElementWiseUnaryOperatorType::Clip || (!bAlphaOnGpu && !bBetaOnGpu);
+		return OpType == EElementWiseUnaryOperatorType::Clip || (!bAlphaOnGpu && !bBetaOnGpu);
 	}
 
 	void TElementWiseUnaryCS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -34,16 +34,16 @@ namespace UE::NNEHlslShaders::Internal
 		OutEnvironment.SetDefine(TEXT("ELEMENTWISE_OP(X)"), *OpFunc);
 	}
 
-	const FString TElementWiseUnaryCS::GetOpFunc(NNE::Internal::EElementWiseUnaryOperatorType OpType)
+	const FString TElementWiseUnaryCS::GetOpFunc(EElementWiseUnaryOperatorType OpType)
 	{
-		FString OpTable[(int32) NNE::Internal::EElementWiseUnaryOperatorType::MAX];
+		FString OpTable[(int32) EElementWiseUnaryOperatorType::MAX];
 
-		for (int32 Idx = 0; Idx < (int32) NNE::Internal::EElementWiseUnaryOperatorType::MAX; ++Idx)
+		for (int32 Idx = 0; Idx < (int32) EElementWiseUnaryOperatorType::MAX; ++Idx)
 		{
 			OpTable[Idx] = FString("");
 		}
 
-#define OP(OpName, OpFunc) OpTable[(int32) NNE::Internal::EElementWiseUnaryOperatorType::OpName] = OpFunc
+#define OP(OpName, OpFunc) OpTable[(int32) EElementWiseUnaryOperatorType::OpName] = OpFunc
 		OP(Abs,         TEXT("abs(X)"));
 		OP(Acos,        TEXT("acos(X)"));
 		OP(Acosh,       TEXT("acosh(X)"));

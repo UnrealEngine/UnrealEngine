@@ -4,7 +4,7 @@
 
 #include "HAL/Platform.h"
 
-namespace UE::NNE::Internal
+namespace UE::NNEHlslShaders::Internal
 {
 
 	//One input element-wise operators
@@ -86,4 +86,4 @@ namespace UE::NNE::Internal
 		MAX
 	};
 
-} // namespace UE::NNE::Internal
+} // namespace UE::NNEHlslShaders::Internal

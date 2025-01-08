@@ -50,7 +50,7 @@ bool FModelOptimizerBase::IsModelValid(const FNNEModelRaw& ModelToValidate, cons
 {
 	bool bIsModelValid = true;
 
-	for (TSharedPtr<NNE::Internal::IModelValidator>& Validator : Validators)
+	for (TSharedPtr<IModelValidator>& Validator : Validators)
 	{
 		check(Validator.IsValid());
 		if (!Validator->ValidateModel(ModelToValidate, Options))
@@ -70,7 +70,7 @@ bool FModelOptimizerBase::ApplyAllPassesAndValidations(FNNEModelRaw& OptimizedMo
 		return false;
 	}
 		
-	for (TSharedPtr<NNE::Internal::IModelOptimizerPass>& Pass : OptimizationPasses)
+	for (TSharedPtr<IModelOptimizerPass>& Pass : OptimizationPasses)
 	{
 		check(Pass.IsValid());
 
@@ -96,7 +96,7 @@ bool FModelOptimizerBase::ApplyAllPassesAndValidations(FNNEModelRaw& OptimizedMo
 	return true;
 }
 
-void FModelOptimizerBase::AddOptimizationPass(TSharedPtr<NNE::Internal::IModelOptimizerPass> ModelOptimizerPass)
+void FModelOptimizerBase::AddOptimizationPass(TSharedPtr<IModelOptimizerPass> ModelOptimizerPass)
 {
 	if (ModelOptimizerPass.IsValid())
 	{
@@ -104,7 +104,7 @@ void FModelOptimizerBase::AddOptimizationPass(TSharedPtr<NNE::Internal::IModelOp
 	}
 }
 
-void FModelOptimizerBase::AddValidator(TSharedPtr<NNE::Internal::IModelValidator> ModelValidator)
+void FModelOptimizerBase::AddValidator(TSharedPtr<IModelValidator> ModelValidator)
 {
 	if (ModelValidator.IsValid())
 	{

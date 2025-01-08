@@ -9,33 +9,35 @@
 
 namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
 {
-	template<NNE::Internal::EElementWiseBinaryOperatorType OpType, typename TData> TData Apply(TData X, TData Y);
+	using EElementWiseBinaryOperatorType = UE::NNEHlslShaders::Internal::EElementWiseBinaryOperatorType;
 
-	template<> float Apply<NNE::Internal::EElementWiseBinaryOperatorType::Add, float>(float X, float Y) { return X + Y; }
-	template<> float Apply<NNE::Internal::EElementWiseBinaryOperatorType::Div, float>(float X, float Y) { return X / Y; }
-	template<> float Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mod, float>(float X, float Y) { return FMath::Fmod(X, Y); }
-	template<> float Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mul, float>(float X, float Y) { return X * Y; }
-	template<> float Apply<NNE::Internal::EElementWiseBinaryOperatorType::Prelu, float>(float X, float Y) { return (X < 0.0f) ? (Y * X) : X; }
-	template<> float Apply<NNE::Internal::EElementWiseBinaryOperatorType::Pow, float>(float X, float Y) { return FMath::Pow(X, Y); }
-	template<> float Apply<NNE::Internal::EElementWiseBinaryOperatorType::Sub, float>(float X, float Y) { return X - Y; }
+	template<EElementWiseBinaryOperatorType OpType, typename TData> TData Apply(TData X, TData Y);
 
-	template<> int32 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Add, int32>(int32 X, int32 Y) { return X + Y; }
-	template<> int32 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Div, int32>(int32 X, int32 Y) { return X / Y; }
-	template<> int32 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mod, int32>(int32 X, int32 Y) { return X % Y; }
-	template<> int32 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mul, int32>(int32 X, int32 Y) { return X * Y; }
-	template<> int32 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Prelu, int32>(int32 X, int32 Y) { return (X < 0.0f) ? (Y * X) : X; }
-	template<> int32 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Pow, int32>(int32 X, int32 Y) { return (int32)FMath::Pow((float)X, (float)Y); }
-	template<> int32 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Sub, int32>(int32 X, int32 Y) { return X - Y; }
+	template<> float Apply<EElementWiseBinaryOperatorType::Add, float>(float X, float Y) { return X + Y; }
+	template<> float Apply<EElementWiseBinaryOperatorType::Div, float>(float X, float Y) { return X / Y; }
+	template<> float Apply<EElementWiseBinaryOperatorType::Mod, float>(float X, float Y) { return FMath::Fmod(X, Y); }
+	template<> float Apply<EElementWiseBinaryOperatorType::Mul, float>(float X, float Y) { return X * Y; }
+	template<> float Apply<EElementWiseBinaryOperatorType::Prelu, float>(float X, float Y) { return (X < 0.0f) ? (Y * X) : X; }
+	template<> float Apply<EElementWiseBinaryOperatorType::Pow, float>(float X, float Y) { return FMath::Pow(X, Y); }
+	template<> float Apply<EElementWiseBinaryOperatorType::Sub, float>(float X, float Y) { return X - Y; }
 
-	template<> int64 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Add, int64>(int64 X, int64 Y) { return X + Y; }
-	template<> int64 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Div, int64>(int64 X, int64 Y) { return X / Y; }
-	template<> int64 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mod, int64>(int64 X, int64 Y) { return X % Y; }
-	template<> int64 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mul, int64>(int64 X, int64 Y) { return X * Y; }
-	template<> int64 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Prelu, int64>(int64 X, int64 Y) { return (X < 0.0f) ? (Y * X) : X; }
-	template<> int64 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Pow, int64>(int64 X, int64 Y) { return (int64)FMath::Pow((float)X, (float)Y); }
-	template<> int64 Apply<NNE::Internal::EElementWiseBinaryOperatorType::Sub, int64>(int64 X, int64 Y) { return X - Y; }
+	template<> int32 Apply<EElementWiseBinaryOperatorType::Add, int32>(int32 X, int32 Y) { return X + Y; }
+	template<> int32 Apply<EElementWiseBinaryOperatorType::Div, int32>(int32 X, int32 Y) { return X / Y; }
+	template<> int32 Apply<EElementWiseBinaryOperatorType::Mod, int32>(int32 X, int32 Y) { return X % Y; }
+	template<> int32 Apply<EElementWiseBinaryOperatorType::Mul, int32>(int32 X, int32 Y) { return X * Y; }
+	template<> int32 Apply<EElementWiseBinaryOperatorType::Prelu, int32>(int32 X, int32 Y) { return (X < 0.0f) ? (Y * X) : X; }
+	template<> int32 Apply<EElementWiseBinaryOperatorType::Pow, int32>(int32 X, int32 Y) { return (int32)FMath::Pow((float)X, (float)Y); }
+	template<> int32 Apply<EElementWiseBinaryOperatorType::Sub, int32>(int32 X, int32 Y) { return X - Y; }
 
-	template<NNE::Internal::EElementWiseBinaryOperatorType OpType, typename TData> void Apply(const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
+	template<> int64 Apply<EElementWiseBinaryOperatorType::Add, int64>(int64 X, int64 Y) { return X + Y; }
+	template<> int64 Apply<EElementWiseBinaryOperatorType::Div, int64>(int64 X, int64 Y) { return X / Y; }
+	template<> int64 Apply<EElementWiseBinaryOperatorType::Mod, int64>(int64 X, int64 Y) { return X % Y; }
+	template<> int64 Apply<EElementWiseBinaryOperatorType::Mul, int64>(int64 X, int64 Y) { return X * Y; }
+	template<> int64 Apply<EElementWiseBinaryOperatorType::Prelu, int64>(int64 X, int64 Y) { return (X < 0.0f) ? (Y * X) : X; }
+	template<> int64 Apply<EElementWiseBinaryOperatorType::Pow, int64>(int64 X, int64 Y) { return (int64)FMath::Pow((float)X, (float)Y); }
+	template<> int64 Apply<EElementWiseBinaryOperatorType::Sub, int64>(int64 X, int64 Y) { return X - Y; }
+
+	template<EElementWiseBinaryOperatorType OpType, typename TData> void Apply(const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
 	{
 		//Heuristic to avoid unexpected performance hit. This helper being intended for shape related arithmetic only.
 		static constexpr int32 MaxItemInInputTensors = NNE::FTensorShape::MaxRank * 2;
@@ -65,37 +67,37 @@ namespace UE::NNERuntimeRDG::Internal::CPUHelper::ElementWiseBinary
 		}
 	}
 
-	template<typename TData> void ApplyResolvedDataType(NNE::Internal::EElementWiseBinaryOperatorType OpType, const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
+	template<typename TData> void ApplyResolvedDataType(EElementWiseBinaryOperatorType OpType, const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
 	{
 		switch (OpType)
 		{
-		case NNE::Internal::EElementWiseBinaryOperatorType::Add:
-			Apply<NNE::Internal::EElementWiseBinaryOperatorType::Add, TData>(LHSTensor, RHSTensor, OutputTensor);
+		case EElementWiseBinaryOperatorType::Add:
+			Apply<EElementWiseBinaryOperatorType::Add, TData>(LHSTensor, RHSTensor, OutputTensor);
 			break;
-		case NNE::Internal::EElementWiseBinaryOperatorType::Div:
-			Apply<NNE::Internal::EElementWiseBinaryOperatorType::Div, TData>(LHSTensor, RHSTensor, OutputTensor);
+		case EElementWiseBinaryOperatorType::Div:
+			Apply<EElementWiseBinaryOperatorType::Div, TData>(LHSTensor, RHSTensor, OutputTensor);
 			break;
-		case NNE::Internal::EElementWiseBinaryOperatorType::Mod:
-			Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mod, TData>(LHSTensor, RHSTensor, OutputTensor);
+		case EElementWiseBinaryOperatorType::Mod:
+			Apply<EElementWiseBinaryOperatorType::Mod, TData>(LHSTensor, RHSTensor, OutputTensor);
 			break;
-		case NNE::Internal::EElementWiseBinaryOperatorType::Mul:
-			Apply<NNE::Internal::EElementWiseBinaryOperatorType::Mul, TData>(LHSTensor, RHSTensor, OutputTensor);
+		case EElementWiseBinaryOperatorType::Mul:
+			Apply<EElementWiseBinaryOperatorType::Mul, TData>(LHSTensor, RHSTensor, OutputTensor);
 			break;
-		case NNE::Internal::EElementWiseBinaryOperatorType::Prelu:
-			Apply<NNE::Internal::EElementWiseBinaryOperatorType::Prelu, TData>(LHSTensor, RHSTensor, OutputTensor);
+		case EElementWiseBinaryOperatorType::Prelu:
+			Apply<EElementWiseBinaryOperatorType::Prelu, TData>(LHSTensor, RHSTensor, OutputTensor);
 			break;
-		case NNE::Internal::EElementWiseBinaryOperatorType::Pow:
-			Apply<NNE::Internal::EElementWiseBinaryOperatorType::Pow, TData>(LHSTensor, RHSTensor, OutputTensor);
+		case EElementWiseBinaryOperatorType::Pow:
+			Apply<EElementWiseBinaryOperatorType::Pow, TData>(LHSTensor, RHSTensor, OutputTensor);
 			break;
-		case NNE::Internal::EElementWiseBinaryOperatorType::Sub:
-			Apply<NNE::Internal::EElementWiseBinaryOperatorType::Sub, TData>(LHSTensor, RHSTensor, OutputTensor);
+		case EElementWiseBinaryOperatorType::Sub:
+			Apply<EElementWiseBinaryOperatorType::Sub, TData>(LHSTensor, RHSTensor, OutputTensor);
 			break;
 		default:
 			break;
 		}
 	}
 
-	void Apply(NNE::Internal::EElementWiseBinaryOperatorType OpType, const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
+	void Apply(EElementWiseBinaryOperatorType OpType, const NNE::Internal::FTensor& LHSTensor, const NNE::Internal::FTensor& RHSTensor, NNE::Internal::FTensor& OutputTensor)
 	{
 		switch (OutputTensor.GetDataType())
 		{

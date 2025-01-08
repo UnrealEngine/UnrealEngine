@@ -4,7 +4,6 @@
 
 #include "NNEHlslShadersBase.h"
 #include "NNEHlslShadersTypeHelper.h"
-#include "NNEOperator.h"
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
 

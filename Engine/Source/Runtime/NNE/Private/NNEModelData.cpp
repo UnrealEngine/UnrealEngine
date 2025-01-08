@@ -3,9 +3,6 @@
 #include "NNEModelData.h"
 
 #include "NNE.h"
-#include "NNEAttributeMap.h"
-#include "NNEModelOptimizerInterface.h"
-#include "NNERuntimeFormat.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/WeakInterfacePtr.h"

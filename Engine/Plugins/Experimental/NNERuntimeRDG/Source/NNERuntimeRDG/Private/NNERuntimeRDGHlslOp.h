@@ -21,6 +21,5 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	  * HLSL ML operator registry
 	*/
 	typedef TOperatorRegistryRDG<FOperatorHlsl> FOperatorRegistryHlsl;
-	typedef TModelValidatorRDG<FOperatorHlsl> FModelValidatorHlsl;
 
 } // UE::NNERuntimeRDG::Private::Hlsl

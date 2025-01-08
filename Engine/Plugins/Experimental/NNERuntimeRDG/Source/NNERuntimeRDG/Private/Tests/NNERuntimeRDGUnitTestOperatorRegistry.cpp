@@ -4,7 +4,7 @@
 #include "NNERuntimeRDGBase.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-namespace UE::NNERuntimeRDG::Private::Test
+namespace UE::NNERuntimeRDG::Private::Test::Registry
 {
 
 // Base class for testing operator registry 
@@ -45,7 +45,7 @@ public:
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FOperatorRegistryRDGTest,
-	"System.Engine.MachineLearning.NNE.UnitTest.OperatorRegistryRDG",
+	"System.Engine.MachineLearning.NNE.RDG.UnitTest.OperatorRegistry",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
 )
 bool FOperatorRegistryRDGTest::RunTest(const FString&)
@@ -125,5 +125,5 @@ const int Op##OpName##OpVer##Idx = TestOps.Num() - 1;
 	return true;
 }
 
-} // namespace UE::NNERuntimeRDG::Private::Test
+} // namespace UE::NNERuntimeRDG::Private::Test::Registry
 #endif

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "NNEOperator.h"
 #include "NNEHlslShadersBase.h"
+#include "NNEHlslShadersOperator.h"
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
 
@@ -21,7 +21,7 @@ namespace UE::NNEHlslShaders::Internal
 		DECLARE_GLOBAL_SHADER(TElementWiseUnaryCS);
 		SHADER_USE_PARAMETER_STRUCT(TElementWiseUnaryCS, FHlslShaderBase)
 
-		class FOperatorType : SHADER_PERMUTATION_ENUM_CLASS("OP_TYPENAME", NNE::Internal::EElementWiseUnaryOperatorType);
+		class FOperatorType : SHADER_PERMUTATION_ENUM_CLASS("OP_TYPENAME", EElementWiseUnaryOperatorType);
 		class FAlphaOnGPU : SHADER_PERMUTATION_BOOL("ALPHA_ON_GPU");
 		class FBetaOnGPU : SHADER_PERMUTATION_BOOL("BETA_ON_GPU");
 		using FPermutationDomain = TShaderPermutationDomain<FOperatorType,FAlphaOnGPU,FBetaOnGPU>;
@@ -46,6 +46,6 @@ namespace UE::NNEHlslShaders::Internal
 
 	private:
 
-		static const FString GetOpFunc(NNE::Internal::EElementWiseUnaryOperatorType OpType);
+		static const FString GetOpFunc(EElementWiseUnaryOperatorType OpType);
 	};
 } // UE::NNEHlslShaders::Internal

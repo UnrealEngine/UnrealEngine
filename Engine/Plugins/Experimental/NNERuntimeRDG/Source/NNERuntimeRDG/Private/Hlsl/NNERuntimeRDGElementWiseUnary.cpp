@@ -16,11 +16,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	using TElementWiseUnaryCS = typename UE::NNEHlslShaders::Internal::TElementWiseUnaryCS;
 	using FElementWiseUnaryConstants = UE::NNEHlslShaders::Internal::FElementWiseUnaryConstants;
+	using EElementWiseUnaryOperatorType = UE::NNEHlslShaders::Internal::EElementWiseUnaryOperatorType;
 
 	/**
 	 * Unary element-wise operator implementation
 	 */
-	template<NNE::Internal::EElementWiseUnaryOperatorType OpType>
+	template<EElementWiseUnaryOperatorType OpType>
 	class TElementWiseUnary : public FOperatorHlsl
 	{
 	public:
@@ -40,14 +41,14 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 		virtual int PrepareOutputs(TConstArrayView<NNE::Internal::FTensorRef> InputTensors, TArrayView<NNE::Internal::FTensorRef> OutputTensors) override
 		{
-			check((OpType == NNE::Internal::EElementWiseUnaryOperatorType::Clip && Version >= 11) ? (InputTensors.Num() >= 1 && InputTensors.Num() <= 3) : InputTensors.Num() == 1);
+			check((OpType == EElementWiseUnaryOperatorType::Clip && Version >= 11) ? (InputTensors.Num() >= 1 && InputTensors.Num() <= 3) : InputTensors.Num() == 1);
 			check(OutputTensors.Num() == 1);
 			
 			OutputTensors[0]->SetShape(InputTensors[0]->GetShape());
 
 			const NNE::Internal::FTensor& X = *InputTensors[0];
 
-			if(OpType == NNE::Internal::EElementWiseUnaryOperatorType::Clip && Version >= 11 && InputTensors.Num() >= 2)
+			if(OpType == EElementWiseUnaryOperatorType::Clip && Version >= 11 && InputTensors.Num() >= 2)
 			{
 				{
 					const NNE::Internal::FTensor& MinTensor = *InputTensors[1];
@@ -111,7 +112,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			PermutationVector.Set<TElementWiseUnaryCS::FAlphaOnGPU>(false);
 			PermutationVector.Set<TElementWiseUnaryCS::FBetaOnGPU>(false);
 
-			if(OpType == NNE::Internal::EElementWiseUnaryOperatorType::Clip && Version >= 11 && InputTensors.Num() >= 2)
+			if(OpType == EElementWiseUnaryOperatorType::Clip && Version >= 11 && InputTensors.Num() >= 2)
 			{
 				{
 					const NNE::Internal::FTensor& MinTensor = *InputTensors[1];
@@ -150,27 +151,27 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		}
 	};
 
-	template<> TElementWiseUnary<NNE::Internal::EElementWiseUnaryOperatorType::Selu>::TElementWiseUnary(int InVersion)
+	template<> TElementWiseUnary<EElementWiseUnaryOperatorType::Selu>::TElementWiseUnary(int InVersion)
 		: Alpha(1.67326319217681884765625f), Beta(0.0f), Gamma(1.05070102214813232421875f), Version(InVersion)
 	{
 	}
 
-	template<> TElementWiseUnary<NNE::Internal::EElementWiseUnaryOperatorType::Elu>::TElementWiseUnary(int InVersion)
+	template<> TElementWiseUnary<EElementWiseUnaryOperatorType::Elu>::TElementWiseUnary(int InVersion)
 		: Alpha(1.0f), Beta(0.0f), Gamma(0.0f), Version(InVersion)
 	{
 	}
 
-	template<> TElementWiseUnary<NNE::Internal::EElementWiseUnaryOperatorType::HardSigmoid>::TElementWiseUnary(int InVersion)
+	template<> TElementWiseUnary<EElementWiseUnaryOperatorType::HardSigmoid>::TElementWiseUnary(int InVersion)
 		: Alpha(0.2f), Beta(0.5f), Gamma(0.0f), Version(InVersion)
 	{
 	}
 
-	template<> TElementWiseUnary<NNE::Internal::EElementWiseUnaryOperatorType::LeakyRelu>::TElementWiseUnary(int InVersion)
+	template<> TElementWiseUnary<EElementWiseUnaryOperatorType::LeakyRelu>::TElementWiseUnary(int InVersion)
 		: Alpha(0.01f), Beta(0.0f), Gamma(0.0f), Version(InVersion)
 	{
 	}
 
-	template<> bool TElementWiseUnary<NNE::Internal::EElementWiseUnaryOperatorType::Clip>::Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNE::FAttributeMap& Attributes)
+	template<> bool TElementWiseUnary<EElementWiseUnaryOperatorType::Clip>::Initialize(TConstArrayView<NNE::FTensorDesc> InputTensorDescs, TConstArrayView<NNE::FTensorDesc> OutputTensorDescs, const NNE::FAttributeMap& Attributes)
 	{
 		check(Version >= 11 ? (InputTensorDescs.Num() >= 1 && InputTensorDescs.Num() <= 3) : InputTensorDescs.Num() == 1);
 		check(OutputTensorDescs.Num() == 1);
@@ -180,13 +181,13 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		return true;
 	}
 
-	template<NNE::Internal::EElementWiseUnaryOperatorType OpType, int Version>
+	template<EElementWiseUnaryOperatorType OpType, int Version>
 	FOperatorHlsl* CreateElementWiseUnaryOperator()
 	{
 		return new TElementWiseUnary<OpType>(Version);
 	}
 	
-	template<NNE::Internal::EElementWiseUnaryOperatorType OpType>
+	template<EElementWiseUnaryOperatorType OpType>
 	bool ValidateElementWiseUnaryOperatorImpl(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
@@ -204,7 +205,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	}
 
 	template<>
-	bool ValidateElementWiseUnaryOperatorImpl<NNE::Internal::EElementWiseUnaryOperatorType::Selu>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	bool ValidateElementWiseUnaryOperatorImpl<EElementWiseUnaryOperatorType::Selu>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
 
@@ -223,7 +224,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	}
 
 	template<>
-	bool ValidateElementWiseUnaryOperatorImpl<NNE::Internal::EElementWiseUnaryOperatorType::Elu>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	bool ValidateElementWiseUnaryOperatorImpl<EElementWiseUnaryOperatorType::Elu>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
 
@@ -241,7 +242,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	}
 
 	template<>
-	bool ValidateElementWiseUnaryOperatorImpl<NNE::Internal::EElementWiseUnaryOperatorType::HardSigmoid>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	bool ValidateElementWiseUnaryOperatorImpl<EElementWiseUnaryOperatorType::HardSigmoid>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
 
@@ -260,7 +261,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	}
 
 	template<>
-	bool ValidateElementWiseUnaryOperatorImpl<NNE::Internal::EElementWiseUnaryOperatorType::LeakyRelu>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	bool ValidateElementWiseUnaryOperatorImpl<EElementWiseUnaryOperatorType::LeakyRelu>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
 
@@ -278,7 +279,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	}
 
 	template<>
-	bool ValidateElementWiseUnaryOperatorImpl<NNE::Internal::EElementWiseUnaryOperatorType::Clip>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
+	bool ValidateElementWiseUnaryOperatorImpl<EElementWiseUnaryOperatorType::Clip>(int Version, const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		bool bIsValid = true;
 
@@ -304,7 +305,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		return bIsValid;
 	}
 
-	template<NNE::Internal::EElementWiseUnaryOperatorType OpType, int Version>
+	template<EElementWiseUnaryOperatorType OpType, int Version>
 	bool ValidateElementWiseUnaryOperator(const NNE::FAttributeMap& AttributeMap, TConstArrayView<ENNETensorDataType> InputTypes, TConstArrayView<NNE::FSymbolicTensorShape> InputShapes)
 	{
 		return ValidateElementWiseUnaryOperatorImpl<OpType>(Version, AttributeMap, InputTypes, InputShapes);
@@ -313,7 +314,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	bool RegisterElementWiseUnaryOperators(FOperatorRegistryHlsl& Registry)
 	{
 		// Note: support of a particular version is partial with respect to tensor data types (only the most typical ones are usually supported).
-#define OP(Name, Version) Registry.OpAdd({{TEXT(#Name), TEXT("Onnx")}, Version}, CreateElementWiseUnaryOperator<NNE::Internal::EElementWiseUnaryOperatorType::Name, Version>, ValidateElementWiseUnaryOperator<NNE::Internal::EElementWiseUnaryOperatorType::Name, Version>);
+#define OP(Name, Version) Registry.OpAdd({{TEXT(#Name), TEXT("Onnx")}, Version}, CreateElementWiseUnaryOperator<EElementWiseUnaryOperatorType::Name, Version>, ValidateElementWiseUnaryOperator<EElementWiseUnaryOperatorType::Name, Version>);
 		OP(Abs, 6)
 		OP(Abs, 13)
 		OP(Acos, 7)

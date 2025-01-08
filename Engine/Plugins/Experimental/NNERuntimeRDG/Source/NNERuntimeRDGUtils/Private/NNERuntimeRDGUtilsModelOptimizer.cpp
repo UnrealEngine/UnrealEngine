@@ -8,7 +8,7 @@
 namespace UE::NNERuntimeRDGUtils::Internal
 {
 
-TUniquePtr<NNE::Internal::IModelOptimizer> CreateModelOptimizer(ENNEInferenceFormat InputFormat, ENNEInferenceFormat OutputFormat)
+TUniquePtr<IModelOptimizer> CreateModelOptimizer(ENNEInferenceFormat InputFormat, ENNEInferenceFormat OutputFormat)
 {
 	if (InputFormat == ENNEInferenceFormat::ONNX)
 	{

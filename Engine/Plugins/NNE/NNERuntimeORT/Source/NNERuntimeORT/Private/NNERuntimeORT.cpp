@@ -6,7 +6,6 @@
 #include "NNE.h"
 #include "NNEAttributeMap.h"
 #include "NNEModelData.h"
-#include "NNEModelOptimizerInterface.h"
 #include "NNERuntimeORTModel.h"
 #include "NNERuntimeORTModelFormat.h"
 #include "NNERuntimeORTUtils.h"

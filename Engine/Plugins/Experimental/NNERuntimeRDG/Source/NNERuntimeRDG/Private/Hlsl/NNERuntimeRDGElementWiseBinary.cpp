@@ -15,11 +15,12 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 	using TElementWiseBinaryCS = typename UE::NNEHlslShaders::Internal::TElementWiseBinaryCS;
 	using FElementWiseBinaryConstants = UE::NNEHlslShaders::Internal::FElementWiseBinaryConstants;
+	using EElementWiseBinaryOperatorType = UE::NNEHlslShaders::Internal::EElementWiseBinaryOperatorType;
 
 	/**
 	 * Binary element-wise operator implementation
 	 */
-	template<NNE::Internal::EElementWiseBinaryOperatorType OpType>
+	template<EElementWiseBinaryOperatorType OpType>
 	class TElementWiseBinary : public FOperatorHlsl
 	{
 	public:
@@ -147,7 +148,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 		return bIsValid;
 	}
 
-	template<NNE::Internal::EElementWiseBinaryOperatorType OpType>
+	template<EElementWiseBinaryOperatorType OpType>
 	FOperatorHlsl* CreateElementWiseBinaryOperator()
 	{
 		return new TElementWiseBinary<OpType>();
@@ -156,7 +157,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 	bool RegisterElementWiseBinaryOperators(FOperatorRegistryHlsl& Registry)
 	{
 		// Note: support of a particular version is partial with respect to tensor data types (only the most typical ones are usually supported).
-#define OP(Name, Version) Registry.OpAdd({{TEXT(#Name), TEXT("Onnx")}, Version}, CreateElementWiseBinaryOperator<NNE::Internal::EElementWiseBinaryOperatorType::Name>, ValidateElementWiseBinaryOperator);
+#define OP(Name, Version) Registry.OpAdd({{TEXT(#Name), TEXT("Onnx")}, Version}, CreateElementWiseBinaryOperator<EElementWiseBinaryOperatorType::Name>, ValidateElementWiseBinaryOperator);
 #define OP_ALL_VERSIONS(Name) \
 OP(Name, 6) \
 OP(Name, 7) \

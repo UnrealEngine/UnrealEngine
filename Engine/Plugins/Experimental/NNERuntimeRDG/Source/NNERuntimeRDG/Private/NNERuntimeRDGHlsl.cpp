@@ -6,11 +6,11 @@
 #include "NNEAttributeMap.h"
 #include "NNEHlslShadersLog.h"
 #include "NNEModelData.h"
-#include "NNEModelOptimizerInterface.h"
 #include "NNERuntimeRDG.h"
 #include "NNERuntimeRDGHlslHelper.h"
 #include "NNERuntimeRDGModelHlsl.h"
 #ifdef NNE_UTILITIES_AVAILABLE
+#include "NNERuntimeRDGUtilsModelOptimizerInterface.h"
 #include "NNERuntimeRDGUtilsModelOptimizer.h"
 #endif // NNE_UTILITIES_AVAILABLE
 #include "HAL/IConsoleManager.h"
@@ -231,8 +231,8 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeRDGHlslImpl::CreateModelData(co
 	}
 
 #ifdef NNE_UTILITIES_AVAILABLE
-	TUniquePtr<UE::NNE::Internal::IModelOptimizer> Optimizer = UE::NNERuntimeRDGUtils::Internal::CreateONNXToNNEModelOptimizer();
-	Optimizer->AddValidator(MakeShared<FModelValidatorHlsl>());
+	TUniquePtr<UE::NNERuntimeRDGUtils::Internal::IModelOptimizer> Optimizer = UE::NNERuntimeRDGUtils::Internal::CreateONNXToNNEModelOptimizer();
+	Optimizer->AddValidator(MakeShared<UE::NNERuntimeRDG::Private::TModelValidatorRDG<FOperatorHlsl>>());
 
 	FNNEModelRaw InputModel;
 	InputModel.Data = FileData;
