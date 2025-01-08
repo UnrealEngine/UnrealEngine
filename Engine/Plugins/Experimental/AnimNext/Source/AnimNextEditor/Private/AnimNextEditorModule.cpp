@@ -220,7 +220,7 @@ void FAnimNextEditorModule::StartupModule()
 				}
 				else
 				{
-					TextBuilder.AppendLine(LOCTEXT("AutoCompileEnabledTooltip", "Auto-compilation is disabled"));
+					TextBuilder.AppendLine(LOCTEXT("AutoCompileDisabledTooltip", "Auto-compilation is disabled"));
 				}
 
 				return TextBuilder.ToText();
