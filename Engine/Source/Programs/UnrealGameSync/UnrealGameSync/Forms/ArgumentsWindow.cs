@@ -170,7 +170,7 @@ namespace UnrealGameSync
 				CheckBoxState state = e.Item.Checked ? CheckBoxState.CheckedNormal : CheckBoxState.UncheckedNormal;
 				Size checkSize = CheckBoxRenderer.GetGlyphSize(e.Graphics, state);
 				CheckBoxRenderer.DrawCheckBox(e.Graphics, new Point(e.Bounds.Left + 4, e.Bounds.Top + (e.Bounds.Height - checkSize.Height) / 2), state);
-				DrawItemLabel(e.Graphics, ForeColor, e.Item);
+				DrawItemLabel(e.Graphics, Theme.TextColor, e.Item);
 			}
 			else
 			{
