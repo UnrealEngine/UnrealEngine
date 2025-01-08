@@ -18,7 +18,8 @@ void FAnimNextGraphDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InProper
 void FAnimNextGraphDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
 	TSharedRef<IPropertyHandle> AssetPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextAnimGraph, Asset)).ToSharedRef();
-	InChildBuilder.AddProperty(AssetPropertyHandle);
+	InChildBuilder.AddProperty(AssetPropertyHandle)
+	.DisplayName(InPropertyHandle->GetPropertyDisplayName());
 
 	IDetailCategoryBuilder& CategoryBuilder = InChildBuilder.GetParentCategory();
 	TSharedRef<IPropertyHandle> HostGraphPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextAnimGraph, HostGraph)).ToSharedRef();
