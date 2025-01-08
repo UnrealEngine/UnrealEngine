@@ -2,7 +2,7 @@
 
 #include "/Engine/Public/Platform.ush"
 
-RWByteAddressBuffer TargetBuffer : register(u0);
+RWByteAddressBuffer TargetBuffer;
 
 // Fill parameters
 // x: pattern
