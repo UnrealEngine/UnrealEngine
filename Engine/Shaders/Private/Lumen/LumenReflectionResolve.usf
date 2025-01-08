@@ -113,12 +113,15 @@ void LumenReflectionResolveCS(
 		#else
 		{
 			uint2 DownsampledScreenCoord00 = (max(ScreenCoord, View.ViewRectMinAndSize.xy + 1) - 1) / DOWNSAMPLE_FACTOR;
+			DownsampledScreenCoord00 = min(DownsampledScreenCoord00, ReflectionTracingViewMin + ReflectionTracingViewSize - 2);
+
 			float3 DownsampledGatherUV;
-			DownsampledGatherUV.xy = (DownsampledScreenCoord00 + 0.5f) * ReflectionTracingBufferInvSize;
+			DownsampledGatherUV.xy = (DownsampledScreenCoord00 + 1.0f) * ReflectionTracingBufferInvSize;
 			DownsampledGatherUV.z = (Coord.ClosureIndex + 0.5f) * InvSubstrateMaxClosureCount;
 
 			// We trace 1 sample out of 2x2. One can be copied directly. Other three need be reconstructed using bilinear filtering.
 			int2 ScreenCoordOffset = max(ScreenCoord, View.ViewRectMinAndSize.xy + 1) - DownsampledScreenCoord00 * DOWNSAMPLE_FACTOR;
+			ScreenCoordOffset = min(ScreenCoordOffset, 2);
 			int2 SampleOffset00 = GetScreenTileJitter() + uint2(0, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
 			int2 SampleOffset10 = GetScreenTileJitter() + uint2(1, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
 			int2 SampleOffset01 = GetScreenTileJitter() + uint2(0, 1) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
