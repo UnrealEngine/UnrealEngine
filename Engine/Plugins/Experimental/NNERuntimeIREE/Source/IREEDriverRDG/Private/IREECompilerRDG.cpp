@@ -5,12 +5,6 @@
 #ifdef WITH_IREE_DRIVER_RDG
 #if WITH_EDITOR
 
-// SPIR-V to HLSL
-#include "CrossCompiler.h"
-#include "CrossCompilerCommon.h"
-#include "ShaderCompilerCommon.h"
-#include "ShaderCompilerDefinitions.h"
-
 // UE shader compilation
 #include "NNERuntimeIREEShaderShared.h"
 #include "ShaderParameterMetadataBuilder.h"
@@ -23,6 +17,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "IREEDriverRDGLog.h"
+#include "IREEDriverRDGShaderParametersMetadata.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MonitoredProcess.h"
@@ -125,10 +120,8 @@ namespace UE::IREE::Compiler
 				}
 			}
 
-			bool ConvertSpirvToHLSL(const FString& Filepath, const FString& EntryPointName)
+			bool CompileAndSerializeFromSpirv(const FString& Filepath, const ITargetPlatform* TargetPlatform, bool bDumpHLSL)
 			{
-				FString OutputFilepath = FPaths::GetBaseFilename(Filepath, false) + ".hlsl";
-
 				TArray<uint8> SpirvCode;
 				if (!FFileHelper::LoadFileToArray(SpirvCode, *Filepath))
 				{
@@ -136,79 +129,41 @@ namespace UE::IREE::Compiler
 					return false;
 				}
 
-				CrossCompiler::FShaderConductorContext CompilerContext;
+				const FString MetadataFilepath = FPaths::GetBaseFilename(Filepath, false) + ".spmetadata";
 
-				FString ShaderSource;
-				FString VirtualSourceFilePath;
-				FShaderCompilerDefinitions AdditionalDefines;
-
-				if (!CompilerContext.LoadSource(ShaderSource, VirtualSourceFilePath, EntryPointName, EShaderFrequency::SF_Compute, &AdditionalDefines))
+				FIREEDriverRDGShaderParametersMetadata IREEShaderParametersMetadata;
+				if (!HAL::RDG::BuildIREEShaderParametersMetadata(MetadataFilepath, IREEShaderParametersMetadata))
 				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Shader condutor could not load source"));
+					UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not build shader parameter metadata from SPIR-V!"));
 					return false;
 				}
 
-				CrossCompiler::FShaderConductorOptions Options;
-				CrossCompiler::FShaderConductorTarget Target;
-				Target.Language = CrossCompiler::EShaderConductorLanguage::Hlsl;
-				Target.Version = 62;
+				TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FNNERuntimeIREEShaderParametersMetadataAllocations>();
+				FShaderParametersMetadata* ShaderParametersMetadata = HAL::RDG::BuildShaderParametersMetadata(IREEShaderParametersMetadata, *ShaderParameterMetadataAllocations);
+
+				const FString HLSLFilepath = FPaths::GetBaseFilename(Filepath, false) + ".hlsl";
 
 				FString HlslSource;
-				bool Result = false;
-				try
+				if (!FFileHelper::LoadFileToString(HlslSource, *HLSLFilepath))
 				{
-					Result = CompilerContext.CompileSpirvToSource(Options, Target, SpirvCode.GetData(), SpirvCode.Num(), HlslSource);
-				}
-				catch(const std::exception& Exception)
-				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Error when compiling Spirv to source %hs"), Exception.what());
-					return false;
-				}
-				
-				
-				if (Result)
-				{
-					if (!FFileHelper::SaveStringToFile(HlslSource, *OutputFilepath))
-					{
-						UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not save HLSL source string to file %s"), *OutputFilepath);
-						return false;
-					}
-				}
-
-				return Result;
-			}
-
-			bool CompileShader(const FString& Filepath, const FString& EntryPointName, const ITargetPlatform* TargetPlatform)
-			{
-				FString OutputFilepath = FPaths::GetBaseFilename(Filepath, false) + ".ireeshadermap";
-
-				FString HlslSource;
-				if (!FFileHelper::LoadFileToString(HlslSource, *Filepath))
-				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not load file to HLSL source string: %s"), *Filepath);
+					UE_LOG(LogIREEDriverRDG, Log, TEXT("Could not load file to string: %s"), *HLSLFilepath);
 					return false;
 				}
 
 				const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
 				const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
-				FShaderParametersMetadata* ShaderParameterMetadata = nullptr;
-				{
-					FShaderParametersMetadataBuilder Builder;
-					Builder.AddRDGBufferUAV(TEXT("_resource_var_0_0_"), TEXT("RWByteAddressBuffer"));
-					Builder.AddRDGBufferUAV(TEXT("_resource_var_0_1_"), TEXT("RWByteAddressBuffer"));
-					Builder.AddRDGBufferUAV(TEXT("_resource_var_0_2_"), TEXT("RWByteAddressBuffer"));
 
-					ShaderParameterMetadata = Builder.Build(FShaderParametersMetadata::EUseCase::ShaderParameterStruct, TEXT("iree_add_parameters"));
-				}
+				const FString HlslEntryPointName = TEXT("main");
 
 				TUniquePtr<FNNERuntimeIREEResource> KernelResource = MakeUnique<FNNERuntimeIREEResource>();
 				KernelResource->SetupResource(
 					CacheFeatureLevel,
-					EntryPointName, // TODO include module name,
-					EntryPointName,
+					HlslEntryPointName, // TODO include module name,
+					HlslEntryPointName,
 					FString(),
 					HlslSource,
-					ShaderParameterMetadata,
+					MoveTemp(ShaderParameterMetadataAllocations),
+					ShaderParametersMetadata,
 					FName()
 				);
 
@@ -217,12 +172,16 @@ namespace UE::IREE::Compiler
 					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Failed to compile FNNERuntimeIREEResource [%s] for platform [%s]."), *KernelResource->GetFriendlyName(), *LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString());
 				}
 
+				const FString ShaderMapOutputFilepath = FPaths::GetBaseFilename(Filepath, false) + ".ireeshadermap";
+
 				TArray/*64*/<uint8> ResultData;
 				FMemoryWriter/*64*/ Writer(ResultData, /*bIsPersitent =*/ true);
 
+				FIREEDriverRDGShaderParametersMetadata::StaticStruct()->SerializeBin(Writer, &IREEShaderParametersMetadata);
+
 				KernelResource->SerializeShaderMap(Writer);
 
-				FFileHelper::SaveArrayToFile(ResultData, *OutputFilepath);
+				FFileHelper::SaveArrayToFile(ResultData, *ShaderMapOutputFilepath);
 
 				return true;
 			}
@@ -366,7 +325,7 @@ namespace UE::IREE::Compiler
 				FString IntermediateFilePathNoExt = FPaths::Combine(IntermediateDirPath, InModelName);
 				FString VmfbFilePath = IntermediateFilePathNoExt + ".vmfb";
 
-				FString CompilerArguments = TEXT("--iree-hal-target-backends=vulkan-spirv --iree-hal-dump-executable-binaries-to=${BINARIES_PATH} -o ${VMFB_PATH} ${INPUT_PATH}");
+				FString CompilerArguments = TEXT("--iree-hal-target-backends=unreal-shader --iree-unreal-target=sm_75 --iree-hal-dump-executable-binaries-to=${BINARIES_PATH} -o ${VMFB_PATH} ${INPUT_PATH}");
 				CompilerArguments.ReplaceInline(*FString("${BINARIES_PATH}"), *(FString("\"") + IntermediateDirPath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${VMFB_PATH}"), *(FString("\"") + VmfbFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
@@ -381,9 +340,6 @@ namespace UE::IREE::Compiler
 					continue;
 				}
 
-				// TODO get entry point name from IREE compiler
-				const FString SpirvEntryPointName = TEXT("add_dispatch_0_generic_4_f32");
-
 				TArray<FString> SpirvFilenames;
 				PlatformFile.FindFiles(SpirvFilenames, *IntermediateDirPath, TEXT(".spv"));
 				if (SpirvFilenames.IsEmpty())
@@ -392,28 +348,16 @@ namespace UE::IREE::Compiler
 				}
 				for (const FString& Filename : SpirvFilenames)
 				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Spirv %s"), *Filename);
+					UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *Filename);
 
-					ConvertSpirvToHLSL(Filename, SpirvEntryPointName);
-				}
-
-				const FString HlslEntryPointName = TEXT("main");
-
-				TArray<FString> HlslFilenames;
-				PlatformFile.FindFiles(HlslFilenames, *IntermediateDirPath, TEXT(".hlsl"));
-				check(HlslFilenames.Num() == SpirvFilenames.Num());
-
-				for (const FString& Filename : HlslFilenames)
-				{
-
-					CompileShader(Filename, HlslEntryPointName, TargetPlatform);
+					CompileAndSerializeFromSpirv(Filename, TargetPlatform, true);
 				}
 
 				TArray<FString> ShaderMapFilenames;
 				PlatformFile.FindFiles(ShaderMapFilenames, *IntermediateDirPath, TEXT(".ireeshadermap"));
 				check(ShaderMapFilenames.Num() == SpirvFilenames.Num());
 
-				check(ShaderMapFilenames.Num() == 1); // TODO
+				// check(ShaderMapFilenames.Num() == 1); // TODO
 
 				FIREECompileRDGArchitectureInfoCPU ArchitectureInfo;
 				ArchitectureInfo.Architecture = BuildTargets[i].Architecture;

@@ -5,12 +5,17 @@
 #ifdef WITH_IREE_DRIVER_RDG
 
 #include "IREEDriverRDG.h"
+#include "Templates/RefCounting.h"
+
+class FRDGPooledBuffer;
 
 namespace UE::IREE::HAL::RDG
 {
 
-iree_status_t BufferCreate(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, const iree_hal_buffer_params_t* Params, iree_device_size_t AllocationSize, iree_hal_buffer_t** OutBuffer);
+iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, const TRefCountPtr<FRDGPooledBuffer>& PooledBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer);
+bool BufferIsTransient(iree_hal_buffer_t* Buffer);
+const TRefCountPtr<FRDGPooledBuffer>& BufferPooledBufferHandle(iree_hal_buffer_t* Buffer);
 
-} // UE::IREE
+} // namespace UE::IREE::HAL::RDG
 
 #endif // WITH_IREE_DRIVER_RDG

@@ -45,7 +45,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FIREESessionRDGParameters, )
 END_SHADER_PARAMETER_STRUCT()
 LLM_DEFINE_TAG(NNERuntimeIREE_Cpu);
 
-DECLARE_GPU_STAT_NAMED(FNNERuntimeIREERDG, TEXT("EnqueueRDG"));
+DECLARE_GPU_STAT_NAMED(FNNERuntimeIREERDGEnqueue, TEXT("NNERuntimeIREERdg.EnqueueRDG"));
+DECLARE_GPU_STAT_NAMED(FNNERuntimeIREERDGCall, TEXT("NNERuntimeIREERdg.EnqueueRDG.Call"));
 
 namespace UE::NNERuntimeIREE
 {
@@ -1119,8 +1120,10 @@ namespace UE::NNERuntimeIREE
 						return {};
 					}
 
+					iree_string_view_t Identifier = iree_make_cstring_view("unreal");
+
 					iree_hal_device_t* Device = nullptr;
-					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(iree_allocator_system(), BasePath, &Device);
+					iree_status_t Status = IREE::HAL::RDG::DeviceCreate(Identifier, iree_allocator_system(), BasePath, &Device);
 					if (!iree_status_is_ok(Status))
 					{
 						UE_LOG(LogNNERuntimeIREE, Error, TEXT("Could not create IREE RDG device!"));
@@ -1190,11 +1193,47 @@ namespace UE::NNERuntimeIREE
 						return {};
 					}
 
-					if (!InModule->AppendToSession(Session))
-					{
-						iree_runtime_session_release(Session);
-						return {};
-					}
+
+
+					FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
+					bool bAppendToSessionSuccess = true;
+
+					ENQUEUE_RENDER_COMMAND(FModelInstanceRDG_Run)
+					(
+						[Signal, &bAppendToSessionSuccess, &InModule, &Session, &InDevice](FRHICommandListImmediate& RHICmdList)
+						{
+							// TOptional<ERHIPipeline> Pipeline = RHICmdList.GetPipeline();
+
+							// if (Pipeline == ERHIPipeline::None)
+							// {
+							// 	RHICmdList.SwitchPipeline(ERHIPipeline::Graphics);
+							// }
+
+							FRDGBuilder	GraphBuilder(RHICmdList);
+							
+							{
+								FGraphBuilderSetter GraphBuilderSetter(InDevice, GraphBuilder);
+
+								if (!InModule->AppendToSession(Session))
+								{
+									iree_runtime_session_release(Session);
+									bAppendToSessionSuccess = false;
+								}
+							}
+
+							GraphBuilder.Execute();
+
+							RHICmdList.BlockUntilGPUIdle();
+							Signal->Trigger();
+						}
+					);
+
+					Signal->Wait();
+
+
+
+
+					
 
 					FString MainFunctionName = InModule->GetFunctionMetaDataView()[0].Name;
 					iree_vm_function_t MainFunction;
@@ -1303,6 +1342,9 @@ namespace UE::NNERuntimeIREE
 				{
 					SCOPED_NAMED_EVENT_TEXT("NNERuntimeIREE::RDG::EnqueueRDG", FColor::Magenta);
 
+					RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeIREERDGEnqueue, "NNERuntimeIREERdg.EnqueueRDG");
+					RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeIREERDGEnqueue);
+
 					// Verify the model inputs were prepared
 					if (InputTensorShapes.IsEmpty())
 					{
@@ -1361,7 +1403,8 @@ namespace UE::NNERuntimeIREE
 						iree_hal_buffer_t* IREEBuffer = NULL;
 						if (iree_status_is_ok(Status))
 						{
-							Status = IREE::HAL::RDG::BufferWrap(iree_allocator_system(), Device->GetDeviceAllocator(), InInputBindings[i].Buffer, &IREEBuffer);
+							UE_LOG(LogNNERuntimeIREE, Log, TEXT("RDG session: Wrap input buffer %d of size %d."), i, InInputBindings[i].Buffer->Desc.GetSize());
+							Status = IREE::HAL::RDG::BufferWrapRDG(iree_allocator_system(), Device->GetDeviceAllocator(), &GraphBuilder, InInputBindings[i].Buffer, iree_hal_buffer_release_callback_null(), &IREEBuffer);
 						}
 						if (iree_status_is_ok(Status))
 						{
@@ -1380,7 +1423,7 @@ namespace UE::NNERuntimeIREE
 							Status = iree_hal_buffer_view_create(
 								IREEBuffer,
 								IREEShape.Num(), IREEShape.GetData(),
-								IREE_HAL_ELEMENT_TYPE_FLOAT_32,
+								UE::NNERuntimeIREE::Private::NNEToIREEType(InputTensorDescs[i].GetDataType()),
 								IREE_HAL_ENCODING_TYPE_DENSE_ROW_MAJOR,
 								iree_allocator_system(),
 								&IREEBufferView);
@@ -1398,26 +1441,54 @@ namespace UE::NNERuntimeIREE
 						}
 					}
 
+					// The buffers are retained by the view, if actually created...
+					// ...but in any case we have to release them.
+					for (iree_hal_buffer_t* IREEBuffer : IREEInputBuffers)
+					{
+						iree_hal_buffer_release(IREEBuffer);
+					}
+
 					if (iree_status_is_ok(Status))
 					{
+						RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeIREERDGCall, "NNERuntimeIREERdg.EnqueueRDG.Call");
+						RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeIREERDGCall);
+
+						UE_LOG(LogNNERuntimeIREE, Log, TEXT("RDG session: Call"));
+
 						Status = iree_runtime_call_invoke(&Call, 0);
 					}
 
-					for (int i = 0; i < InOutputBindings.Num(); i++)
+					if (iree_status_is_ok(Status))
 					{
-						iree_hal_buffer_view_t* IREEBufferView = NULL;
+						for (int i = 0; i < InOutputBindings.Num(); i++)
+						{
+							iree_hal_buffer_view_t* IREEBufferView = NULL;
 
-						IREE_CHECK_OK(iree_runtime_call_outputs_pop_front_buffer_view(&Call, &IREEBufferView));
+							if (iree_status_is_ok(Status))
+							{
+								Status = iree_runtime_call_outputs_pop_front_buffer_view(&Call, &IREEBufferView);
+							}
+							
+							if (!iree_status_is_ok(Status))
+							{
+								break;
+							}
 
-						iree_hal_buffer_t* IREEBuffer = iree_hal_buffer_view_buffer(IREEBufferView);
+							iree_hal_buffer_t* IREEBuffer = iree_hal_buffer_view_buffer(IREEBufferView);
+							iree_device_size_t Offset = iree_hal_buffer_byte_offset(IREEBuffer);
+							iree_device_size_t Length = iree_hal_buffer_byte_length(IREEBuffer);
 
-						FRDGBufferRef RDGBuffer = IREE::HAL::RDG::BufferHandle(IREEBuffer);
-						check(RDGBuffer);
+							iree_hal_buffer_t* IREEAllocatingBuffer = iree_hal_buffer_allocated_buffer(IREEBuffer); //??
 
-						check(InOutputBindings[i].Buffer);
-						AddCopyBufferPass(GraphBuilder, InOutputBindings[i].Buffer, RDGBuffer);
+							FRDGBufferRef RDGBuffer = IREE::HAL::RDG::BufferRDGBuffer(IREEAllocatingBuffer, &GraphBuilder);
 
-						iree_hal_buffer_view_release(IREEBufferView);
+							check(InOutputBindings[i].Buffer);
+							AddCopyBufferPass(GraphBuilder, InOutputBindings[i].Buffer, 0, RDGBuffer, Offset, Length);
+
+							UE_LOG(LogNNERuntimeIREE, Log, TEXT("RDG session: Copy output buffer %d of size %d."), i, InOutputBindings[i].Buffer->Desc.GetSize());
+
+							iree_hal_buffer_view_release(IREEBufferView);
+						}
 					}
 
 					if (!iree_status_is_ok(Status))

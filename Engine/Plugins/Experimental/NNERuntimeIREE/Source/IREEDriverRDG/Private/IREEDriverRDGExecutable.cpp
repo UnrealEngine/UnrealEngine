@@ -5,9 +5,29 @@
 #ifdef WITH_IREE_DRIVER_RDG
 
 #include "IREEDriverRDGLog.h"
-#include "NNERuntimeIREEShaderShared.h"
+#include "IREEDriverRDGShaderParametersMetadata.h"
 #include "Misc/FileHelper.h"
+#include "NNERuntimeIREEShaderShared.h"
 #include "Serialization/MemoryReader.h"
+
+#if PLATFORM_MICROSOFT
+#include "Microsoft/AllowMicrosoftPlatformTypes.h"
+#include "Microsoft/AllowMicrosoftPlatformAtomics.h"
+#endif // PLATFORM_MICROSOFT
+THIRD_PARTY_INCLUDES_START
+#include "iree/hal/utils/executable_debug_info.h"
+
+// flatcc schemas:
+#include "iree/base/internal/flatcc/parsing.h"
+#include "iree/schemas/executable_debug_info_reader.h"
+#include "iree/schemas/executable_debug_info_verifier.h"
+#include "iree/schemas/unreal_executable_def_reader.h"
+#include "iree/schemas/unreal_executable_def_verifier.h"
+THIRD_PARTY_INCLUDES_END
+#if PLATFORM_MICROSOFT
+#include "Microsoft/HideMicrosoftPlatformAtomics.h"
+#include "Microsoft/HideMicrosoftPlatformTypes.h"
+#endif // PLATFORM_MICROSOFT
 
 namespace UE::IREE::HAL::RDG
 {
@@ -28,29 +48,66 @@ public:
 		iree_hal_resource_initialize((const void*)&FExecutable::VTable, &Executable->Resource);
 		Executable->HostAllocator = HostAllocator;
 
+		iree_hal_unreal_ExecutableDef_table_t ExecutableDef = iree_hal_unreal_ExecutableDef_as_root(ExecutableParams->executable_data.data);
+		iree_hal_unreal_UnrealShaderDef_vec_t UnrealShaderVec = iree_hal_unreal_ExecutableDef_unreal_shaders_get(ExecutableDef);
+		iree_host_size_t UnrealShaderCount = iree_hal_unreal_UnrealShaderDef_vec_len(UnrealShaderVec);
+
+		for (iree_host_size_t i = 0; i < UnrealShaderCount; i++)
 		{
-			const FString ShaderMapFileNameNoExt = TEXT("module_add_dispatch_0_add_dispatch_0_generic_4_f32");
+			iree_hal_unreal_UnrealShaderDef_table_t UnrealShaderDef = iree_hal_unreal_UnrealShaderDef_vec_at(UnrealShaderVec, i);
+			flatbuffers_string_t SourceFileName = iree_hal_unreal_UnrealShaderDef_source_file_name_get(UnrealShaderDef);
+			// flatbuffers_string_t ModuleName = iree_hal_unreal_UnrealShaderDef_module_name_get(UnrealShaderDef);
+			// flatbuffers_string_t EntryPoint = iree_hal_unreal_UnrealShaderDef_entry_point_get(UnrealShaderDef);
+		
+			const FString ShaderMapFileNameNoExt(ANSI_TO_TCHAR(SourceFileName));
 			const FString ShaderMapFileName = ShaderMapFileNameNoExt + TEXT(".ireeshadermap");
 			const FString ShaderMapFullPath = FPaths::Combine(BasePath, ShaderMapFileName);
+
+			Executable->DebugShaderInfos.Add(ShaderMapFileNameNoExt);
 
 			TArray/*64*/<uint8> Data;
 			FFileHelper::LoadFileToArray(Data, *ShaderMapFullPath);
 
 			FMemoryReaderView Reader(Data, /*bIsPersitent =*/ true);
 
+			FIREEDriverRDGShaderParametersMetadata IREEShaderParametersMetadata{};
+			FIREEDriverRDGShaderParametersMetadata::StaticStruct()->SerializeBin(Reader, &IREEShaderParametersMetadata);
+
+			const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
+
+			TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FNNERuntimeIREEShaderParametersMetadataAllocations>();
+			FShaderParametersMetadata* ShaderParametersMetadata = HAL::RDG::BuildShaderParametersMetadata(IREEShaderParametersMetadata, *ShaderParameterMetadataAllocations);
+
 			TUniquePtr<FNNERuntimeIREEResource> KernelResource = MakeUnique<FNNERuntimeIREEResource>();
+			KernelResource->SetupResource(
+				CacheFeatureLevel,
+				ShaderMapFileNameNoExt, // TODO include module name,
+				FString(),
+				FString(),
+				FString(),
+				MoveTemp(ShaderParameterMetadataAllocations),
+				ShaderParametersMetadata,
+				FName()
+			);
 			KernelResource->SerializeShaderMap(Reader);
 
-			Executable->KernelResource = MoveTemp(KernelResource);
+			Executable->KernelResources.Add(MoveTemp(KernelResource));
 		}
 
 		*OutExecutable = (iree_hal_executable_t*)Executable;
 		return iree_ok_status();
 	}
 
-	const FNNERuntimeIREEResource& GetResource() const
+	static const FNNERuntimeIREEResource& GetResource(iree_hal_executable_t* BaseExecutable, int32 EntryPoint)
 	{
-		return *KernelResource;
+		FExecutable* Executable = Cast(BaseExecutable);
+
+		check(EntryPoint >= 0);
+		check(EntryPoint < Executable->KernelResources.Num());
+
+		UE_LOG(LogIREEDriverRDG, Display, TEXT("Request executable with entry point %d from shader resource %s"), EntryPoint, *Executable->DebugShaderInfos[EntryPoint]);
+
+		return *Executable->KernelResources[EntryPoint];
 	}
 
 private:
@@ -81,7 +138,10 @@ private:
 private:
 	iree_hal_resource_t Resource;
 	iree_allocator_t HostAllocator;
-	TUniquePtr<FNNERuntimeIREEResource> KernelResource;
+	TArray<TUniquePtr<FNNERuntimeIREEResource>> KernelResources;
+
+	// Debug
+	TArray<FString> DebugShaderInfos;
 };
 
 } // namespace Private
@@ -91,9 +151,9 @@ iree_status_t ExecutableCreate(iree_allocator_t HostAllocator, const FString& Ba
 	return Private::FExecutable::Create(HostAllocator, BasePath, ExecutableParams, OutExecutable);
 }
 
-const FNNERuntimeIREEResource& ExecutableGetResource(iree_hal_executable_t* Executable)
+const FNNERuntimeIREEResource& ExecutableGetResource(iree_hal_executable_t* Executable, int32 EntryPoint)
 {
-	return ((Private::FExecutable*)Executable)->GetResource();
+	return Private::FExecutable::GetResource(Executable, EntryPoint);
 }
 
 } // UE::IREE

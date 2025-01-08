@@ -24,15 +24,10 @@ THIRD_PARTY_INCLUDES_END
 namespace UE::IREE::HAL::RDG
 {
 
-IREEDRIVERRDG_API iree_status_t DeviceCreate(iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_device_t** OutDevice);
+IREEDRIVERRDG_API iree_status_t DeviceCreate(iree_string_view_t Identifier, iree_allocator_t HostAllocator, const FString& BasePath, iree_hal_device_t** OutDevice);
 
-IREEDRIVERRDG_API iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBuffer* InBuffer, iree_hal_buffer_t** OutBuffer);
-
-IREEDRIVERRDG_API FRDGBufferRef BufferHandle(iree_hal_buffer_t* Buffer);
-
-IREEDRIVERRDG_API FRDGBuilder* BufferBuilder(iree_hal_buffer_t* Buffer);
-
-
+IREEDRIVERRDG_API iree_status_t BufferWrapRDG(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBuilder* GraphBuilder, FRDGBufferRef RDGBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer);
+IREEDRIVERRDG_API FRDGBufferRef BufferRDGBuffer(iree_hal_buffer_t* Buffer, FRDGBuilder* GraphBuilder);
 
 IREEDRIVERRDG_API void DeviceAllocatorSetGraphBuilder(iree_hal_allocator_t* DeviceAllocator, FRDGBuilder& GraphBuilder);
 IREEDRIVERRDG_API FRDGBuilder& DeviceAllocatorGetGraphBuilder(iree_hal_allocator_t* DeviceAllocator);

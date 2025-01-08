@@ -14,6 +14,7 @@
 #include "ShaderCompiler.h"
 #include "Templates/RefCounting.h"
 
+struct FNNERuntimeIREEShaderParametersMetadataAllocations;
 class FNNERuntimeIREEResource;
 class FNNERuntimeIREEShader;
 
@@ -352,7 +353,7 @@ public:
 		// TMap<FString, FString> const& InGeneratedSources,
 		// TSharedPtr<FComputeKernelDefinitionSet>& InShaderDefinitionSet,
 		// TSharedPtr<FComputeKernelPermutationVector>& InShaderPermutationVector,
-		// TUniquePtr<FShaderParametersMetadataAllocations>& InShaderParameterMetadataAllocations,
+		TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> InShaderParameterMetadataAllocations,
 		FShaderParametersMetadata* InShaderParameterMetadata,
 		FName const& InAssetPath
 	);
@@ -391,6 +392,8 @@ private:
 	 * the same output, same shader resource will be shared 
 	 */
 	uint64 ShaderCodeHash = 0;
+
+	TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations;
 
 	/** Shader parameter metadata. It is expected that object is owned by ShaderParameterMetadataAllocations.  */
 	FShaderParametersMetadata const* ShaderParameterMetadata;

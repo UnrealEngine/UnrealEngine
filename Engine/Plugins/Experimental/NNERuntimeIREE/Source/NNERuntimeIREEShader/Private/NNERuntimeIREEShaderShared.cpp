@@ -7,6 +7,7 @@
 #include "NNERuntimeIREEShader.h"
 #include "NNERuntimeIREEShaderCompilationManager.h"
 #include "NNERuntimeIREEShaderLog.h"
+#include "NNERuntimeIREEShaderMetadataAllocations.h"
 #include "RendererInterface.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "ShaderCompiler.h"
@@ -213,7 +214,7 @@ void FNNERuntimeIREEResource::SetupResource(
 	// TMap<FString, FString> const& InGeneratedSources,
 	// TSharedPtr<FComputeKernelDefinitionSet>& InShaderDefinitionSet,
 	// TSharedPtr<FComputeKernelPermutationVector>& InShaderPermutationVector,
-	// TUniquePtr<FShaderParametersMetadataAllocations>& InShaderParameterMetadataAllocations,
+	TUniquePtr<FNNERuntimeIREEShaderParametersMetadataAllocations> InShaderParameterMetadataAllocations,
 	FShaderParametersMetadata* InShaderParameterMetadata,
 	FName const& InAssetPath
 	)
@@ -227,7 +228,7 @@ void FNNERuntimeIREEResource::SetupResource(
 	// GeneratedSources = InGeneratedSources;
 	// ShaderDefinitionSet = InShaderDefinitionSet;
 	// ShaderPermutationVector = InShaderPermutationVector;
-	// ShaderParameterMetadataAllocations = MoveTemp(InShaderParameterMetadataAllocations);
+	ShaderParameterMetadataAllocations = MoveTemp(InShaderParameterMetadataAllocations);
 	ShaderParameterMetadata = InShaderParameterMetadata;
 	CompilationResults.Messages.Reset();
 	AssetPath = InAssetPath;

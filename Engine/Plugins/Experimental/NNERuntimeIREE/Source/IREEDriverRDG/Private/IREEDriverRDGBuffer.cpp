@@ -34,69 +34,123 @@ iree_hal_buffer_usage_bits_t GetIREEBufferUsageFromBufferUsage(EBufferUsageFlags
 class FBuffer
 {
 public:
-	static iree_status_t Create(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, const iree_hal_buffer_params_t* Params, iree_device_size_t AllocationSize, iree_hal_buffer_t** OutBuffer)
+	static iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, const TRefCountPtr<FRDGPooledBuffer>& PooledBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer)
 	{
 		check(DeviceAllocator);
-		check(Params);
+		check(PooledBuffer.IsValid());
 		check(OutBuffer);
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s PooledBuffer Size %d"), StringCast<TCHAR>(__FUNCTION__).Get(), PooledBuffer->Desc.GetSize());
 
 		FBuffer* Buffer;
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*Buffer), (void**)&Buffer));
-		iree_hal_buffer_initialize(HostAllocator, DeviceAllocator, &Buffer->Base, AllocationSize,
-									0, AllocationSize, Params->type, Params->access, Params->usage,
-									&FBuffer::VTable, &Buffer->Base);
+		
+		FRDGBufferDesc Desc = PooledBuffer->Desc;
+		iree_hal_buffer_initialize(HostAllocator, DeviceAllocator, &Buffer->Base, Desc.GetSize(), 0, Desc.GetSize(), GetIREEMemoryTypeFromBufferUsage(Desc.Usage), GetIREEMemoryAccessFromBufferUsage(Desc.Usage), GetIREEBufferUsageFromBufferUsage(Desc.Usage), &FBuffer::VTable, &Buffer->Base);
+		
+		Buffer->PooledBuffer = PooledBuffer;
+		Buffer->UserReleaseCallback = UserReleaseCallback;
 
-		FRDGBuilder& GraphBuilder = DeviceAllocatorGetGraphBuilder(DeviceAllocator); // TODO
-
-		FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateBufferDesc(1, AllocationSize); // TODO type, flags, usage, access, alignment etc.
-		Buffer->Buffer = GraphBuilder.CreateBuffer(BufferDesc, TEXT("IREE::HAL::RDG::BufferCreate"));
+		check(Buffer->Invariant());
 
 		*OutBuffer = (iree_hal_buffer_t*)Buffer;
+
+		UE_LOG(LogIREEDriverRDG, Display, TEXT("-> Created iree_hal_buffer 0x%x"), *OutBuffer);
+		
 		return iree_ok_status();
 	}
 
-	static iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBufferRef RDGBuffer, iree_hal_buffer_t** OutBuffer)
+	static iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBuilder* GraphBuilder, FRDGBufferRef RDGBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer)
 	{
 		check(DeviceAllocator);
+		check(GraphBuilder);
 		check(RDGBuffer);
 		check(OutBuffer);
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s RDGBuffer Size %d"), StringCast<TCHAR>(__FUNCTION__).Get(), RDGBuffer->Desc.GetSize());
 
 		FBuffer* Buffer;
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, sizeof(*Buffer), (void**)&Buffer));
 		
 		FRDGBufferDesc Desc = RDGBuffer->Desc;
 		iree_hal_buffer_initialize(HostAllocator, DeviceAllocator, &Buffer->Base, Desc.GetSize(), 0, Desc.GetSize(), GetIREEMemoryTypeFromBufferUsage(Desc.Usage), GetIREEMemoryAccessFromBufferUsage(Desc.Usage), GetIREEBufferUsageFromBufferUsage(Desc.Usage), &FBuffer::VTable, &Buffer->Base);
-		Buffer->Buffer = RDGBuffer;
+		
+		Buffer->GraphBuilder = GraphBuilder;
+		Buffer->RDGBuffer = RDGBuffer;
+
+		Buffer->UserReleaseCallback = UserReleaseCallback;
+
+		check(Buffer->Invariant());
 
 		*OutBuffer = (iree_hal_buffer_t*)Buffer;
+
+		UE_LOG(LogIREEDriverRDG, Display, TEXT("-> Created iree_hal_buffer 0x%x"), *OutBuffer);
 		
 		return iree_ok_status();
 	}
 
-	FRDGBufferRef GetRDGBufferHandle()
+	static bool IsTransient(iree_hal_buffer_t* BaseBuffer)
 	{
-		return Buffer;
+		return Cast(BaseBuffer)->RDGBuffer != nullptr;
+	}
+
+	static const TRefCountPtr<FRDGPooledBuffer>& GetPooledBuffer(iree_hal_buffer_t* BaseBuffer)
+	{
+		return Cast(BaseBuffer)->PooledBuffer;
+	}
+
+	static FRDGBufferRef GetRDGBuffer(iree_hal_buffer_t* BaseBuffer, FRDGBuilder* GraphBuilder)
+	{
+		check(GraphBuilder);
+
+		FBuffer* Buffer = Cast(BaseBuffer);
+
+		if (Buffer->RDGBuffer)
+		{
+			check(Buffer->GraphBuilder == GraphBuilder); // TODO create status
+			return Buffer->RDGBuffer;
+		}
+		{
+			return GraphBuilder->RegisterExternalBuffer(Buffer->PooledBuffer);
+		}
 	}
 
 private:
-	static FBuffer* Cast(const iree_hal_buffer_t* Buffer)
+	static FBuffer* Cast(const iree_hal_buffer_t* BaseBuffer)
 	{
-		checkf(iree_hal_resource_is(Buffer, &FBuffer::VTable), TEXT("FBuffer: type does not match"));
-		return (FBuffer*)Buffer;
+		checkf(iree_hal_resource_is(BaseBuffer, &FBuffer::VTable), TEXT("FBuffer: type does not match"));
+
+		FBuffer* Buffer = (FBuffer*)BaseBuffer;
+		check(Buffer->Invariant());
+
+		return Buffer;
 	}
 
 	static void Recycle(iree_hal_buffer_t *BaseBuffer)
 	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		return;
+		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s Buffer 0x%x %s Size %d"), StringCast<TCHAR>(__FUNCTION__).Get(), BaseBuffer, (IsTransient(BaseBuffer) ? TEXT("RDGBuffer") : TEXT("PooledBuffer")), BaseBuffer->allocation_size);
+
+		iree_hal_buffer_recycle(BaseBuffer);
 	}
 
 	static void Destroy(iree_hal_buffer_t *BaseBuffer)
 	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s Buffer 0x%x %s Size %d"), StringCast<TCHAR>(__FUNCTION__).Get(), BaseBuffer, (IsTransient(BaseBuffer) ? TEXT("RDGBuffer") : TEXT("PooledBuffer")), BaseBuffer->allocation_size);
 		FBuffer* Buffer = Cast(BaseBuffer);
+
+		if (Buffer->UserReleaseCallback.fn)
+		{
+			Buffer->UserReleaseCallback.fn(Buffer->UserReleaseCallback.user_data, &Buffer->Base);
+		}
+
+		if (IsTransient(BaseBuffer))
+		{
+			Buffer->RDGBuffer = FRDGBufferRef{};
+			Buffer->GraphBuilder = nullptr;
+		}
+		else
+		{
+			Buffer->PooledBuffer->Release();
+		}
+
 		iree_allocator_free(Buffer->Base.host_allocator, Buffer);
 	}
 
@@ -136,10 +190,22 @@ private:
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 
+	bool Invariant()
+	{
+		bool bExclusive = PooledBuffer.IsValid() == (GraphBuilder == nullptr);
+		bool bConsistent = (GraphBuilder == nullptr) == (RDGBuffer == nullptr);
+		return bExclusive && bConsistent;
+	}
+
 	static const iree_hal_buffer_vtable_t VTable;
 
 	iree_hal_buffer_t Base;
-	FRDGBufferRef Buffer;
+	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
+
+	FRDGBuilder* GraphBuilder = nullptr;
+	FRDGBufferRef RDGBuffer = nullptr;
+
+	iree_hal_buffer_release_callback_t UserReleaseCallback;
 };
 
 const iree_hal_buffer_vtable_t FBuffer::VTable =
@@ -154,19 +220,29 @@ const iree_hal_buffer_vtable_t FBuffer::VTable =
 
 } // namespace Private
 
-iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBufferRef RDGBuffer, iree_hal_buffer_t** OutBuffer)
+iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, const TRefCountPtr<FRDGPooledBuffer>& PooledBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer)
 {
-	return Private::FBuffer::BufferWrap(HostAllocator, DeviceAllocator, RDGBuffer, OutBuffer);
+	return Private::FBuffer::BufferWrap(HostAllocator, DeviceAllocator, PooledBuffer, UserReleaseCallback, OutBuffer);
 }
 
-iree_status_t BufferCreate(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, const iree_hal_buffer_params_t* Params, iree_device_size_t AllocationSize, iree_hal_buffer_t** OutBuffer)
+iree_status_t BufferWrapRDG(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBuilder* GraphBuilder, FRDGBufferRef RDGBuffer, iree_hal_buffer_release_callback_t UserReleaseCallback, iree_hal_buffer_t** OutBuffer)
 {
-	return Private::FBuffer::Create(HostAllocator, DeviceAllocator, Params, AllocationSize, OutBuffer);
+	return Private::FBuffer::BufferWrap(HostAllocator, DeviceAllocator, GraphBuilder, RDGBuffer, UserReleaseCallback, OutBuffer);
 }
 
-FRDGBufferRef BufferHandle(iree_hal_buffer_t* Buffer)
+bool BufferIsTransient(iree_hal_buffer_t* Buffer)
 {
-	return Buffer ? ((Private::FBuffer*)Buffer)->GetRDGBufferHandle() : nullptr;
+	return Private::FBuffer::IsTransient(Buffer);
+}
+
+const TRefCountPtr<FRDGPooledBuffer>& BufferPooledBufferHandle(iree_hal_buffer_t* Buffer)
+{
+	return Private::FBuffer::GetPooledBuffer(Buffer);
+}
+
+FRDGBufferRef BufferRDGBuffer(iree_hal_buffer_t* Buffer, FRDGBuilder* GraphBuilder)
+{
+	return Private::FBuffer::GetRDGBuffer(Buffer, GraphBuilder);
 }
 
 } // UE::IREE

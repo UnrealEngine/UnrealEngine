@@ -497,7 +497,7 @@ FNNERuntimeIREEShaderMap::FNNERuntimeIREEShaderMap() :
 	bCompiledSuccessfully(true)/*,
 	bIsPersistent(true) */
 {
-	checkSlow(IsInGameThread() || IsAsyncLoading());
+	// checkSlow(IsInGameThread() || IsAsyncLoading());
 	AllKernelShaderMaps.Add(this);
 }
 
