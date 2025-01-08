@@ -56,35 +56,4 @@
 			# AndroidBackgroundService UPL Additions -- STOP
 		</insert>
 	</proguardAdditions>
-	
-	<!-- optional additions to the GameActivity class in GameActivity.java -->
-	<gameActivityClassAdditions>
-		<insert>
-			//AndroidBackgroundService_UPL -- START
-
-			//Allows us to force load the static members of the GameActivity by accessing a static member since the UE lib is
-			//loaded in a static block in GameActivity, thus calling this ensures.
-			//Needed as UEWorker can be called without the GameActivity having ever been created in cases where its doing its work
-			//either very very early during app init, or when the app is spun up by WorkManager to do the work without launching our activity
-			
-			private static boolean bLoadedThisClass = false;
-			static
-			{
-				bLoadedThisClass = true;
-			}
-			public static void ForceLoadThisClass()
-			{
-				bLoadedThisClass = true;
-			}
-
-
-			//Used as a check if the GameActivity has actually been created and had OnCreate called on it or not
-			public static boolean HasOnCreateBeenCalledOnGameActivity()
-			{
-				return GameActivity.Get().bOnCreateCalled;
-			}
-
-			//AndroidBackgroundService_UPL -- STOP
-		</insert>
-	</gameActivityClassAdditions>	
 </root>

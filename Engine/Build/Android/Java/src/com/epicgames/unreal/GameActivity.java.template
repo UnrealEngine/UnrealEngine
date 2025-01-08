@@ -3,6 +3,7 @@
 
 package com.epicgames.unreal;
 
+import android.annotation.SuppressLint;
 import android.app.NotificationManager;
 import android.content.ContextWrapper;
 import android.opengl.EGL14;
@@ -13,6 +14,7 @@ import android.opengl.EGLSurface;
 import android.opengl.GLES20;
 
 import java.lang.annotation.Native;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 
@@ -223,6 +225,8 @@ import android.graphics.Color;
 import android.widget.TextView;
 import android.widget.TextView.OnEditorActionListener;
 import android.content.BroadcastReceiver;
+
+import androidx.annotation.NonNull;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
 import com.epicgames.unreal.psoservices.PSOProgramServiceAccessor;
@@ -2515,19 +2519,36 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	public void onCreate(Bundle savedInstanceState)
 	{
 		Log.debug("LIFECYCLE: GameActivity.onCreate() called!, this=" + this);
-				
+		
+		_extrasBundle = getIntent().getExtras();
+		
+		AssetManagerReference = this.getAssets();
+		
+		LoadLibraries();
+
+		// Bug with certain devices calling onCreate twice, even with singleTask set and System.exit called in onDestroy.
+		if (nativeIsShippingBuild())
+		{
+			if (_activity != null)
+			{
+				Log.debug("LIFECYCLE: GameActivity.onCreate called twice!");
+				System.exit(0);
+			}
+		}
+		else
+		{
+			assert _activity == null;
+		}
+		
 		_activity = this;
 		bOnCreateCalled = true;
 		activityContext = getActivityOfContext(this);
-		assert( activityContext != null);
+		assert activityContext != null;
 		
 		InternalFilesDir = getFilesDir().getAbsolutePath() + "/";
-		ExternalFilesDir = getExternalFilesDir(null).getAbsolutePath() + "/";
+		ExternalFilesDir = Objects.requireNonNull(getExternalFilesDir(null)).getAbsolutePath() + "/";
 //$${gameActivityOnCreateBeginningAdditions}$$
 		Logger.RegisterCallback(this);
-
-		// Grab a reference to the asset manager
-		AssetManagerReference = this.getAssets();
 
 		super.onCreate(savedInstanceState);
 
@@ -7281,30 +7302,130 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 	public native void nativeHandleNewIntentData(String intentUri);
 
-	static
+	@NonNull String GetNotShippingCommandLine(@NonNull Bundle Bundle, @NonNull String CommandLine)
+	{
+		if (_extrasBundle != null)
+		{
+			String CmdLine = _extrasBundle.getString("cmdline");
+			
+			if (CmdLine != null)
+			{
+				//Log.debug("adb am start command line override: " + CmdLine);
+				return CmdLine.trim();
+			}
+		}
+		
+		String BaseDirectory = Bundle.getBoolean("com.epicgames.unreal.GameActivity.bUseExternalFilesDir") ? Objects.requireNonNull(getExternalFilesDir(null)).getAbsolutePath() : android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
+		{
+			String ProjectName = Bundle.getString("com.epicgames.unreal.GameActivity.ProjectName");
+	
+			if (ProjectName == null)
+			{
+				ProjectName = getPackageName();
+				ProjectName = ProjectName.substring(ProjectName.lastIndexOf('.') + 1);
+			}
+	
+			BaseDirectory += "/UnrealGame/" + ProjectName + "/";
+		}
+
+		try (BufferedReader reader = new BufferedReader(new FileReader(BaseDirectory + "UECommandLine.txt")))
+		{
+			String Line = reader.readLine();
+			//Log.debug("Override Commandline: " + Line);
+			return Line.trim();
+		}
+		catch (IOException ignored)
+		{
+		}
+
+		try (BufferedReader reader = new BufferedReader(new FileReader(BaseDirectory + "uecommandline.txt")))
+		{
+			String Line = reader.readLine();
+			//Log.debug("Override Commandline: " + Line);
+			return Line.trim();
+		}
+		catch (IOException ignored)
+		{
+		}
+
+		try (BufferedReader reader = new BufferedReader(new InputStreamReader(AssetManagerReference.open("UECommandLine.txt"))))
+		{
+			String Line = reader.readLine();
+			//Log.debug("APK Commandline: " + Line);
+			return Line.trim();
+		}
+		catch (IOException ignored)
+		{
+		}
+		
+		return CommandLine;
+	}
+	
+	@NonNull String AppendDebugCommandLine(@NonNull String CommandLine)
+	{
+		String DebugCommandLine = System.getProperty("debug.ue.commandline");
+
+		if (DebugCommandLine != null)
+		{
+			//Log.debug("UE setprop appended: " + DebugCommandLine);
+			return (CommandLine + " " + DebugCommandLine).trim();
+		}
+		
+		return CommandLine;
+	}
+	
+	void EnableMemoryTracing(@NonNull String CommandLine) throws ErrnoException
+	{
+		String Args = CommandLine.toLowerCase();
+
+		for (int ArgStart = Args.indexOf('-'); ArgStart != -1;)
+		{
+			int ArgEnd = Args.indexOf('-', ++ArgStart);
+
+			if (Args.startsWith("trace=", ArgStart))
+			{
+				String Values = Args.substring(ArgStart + 6, ArgEnd != -1 ? ArgEnd : Args.length());
+
+				for (int ValueStart = 0;;)
+				{
+					int ValueEnd = Values.indexOf(',', ValueStart);
+					String Value = Values.substring(ValueStart, ValueEnd != -1 ? ValueEnd : Values.length()).trim();
+
+					if (Value.equals("memory"))
+					{
+						Os.setenv("UEEnableMemoryTracing", "full", true);
+						return;
+					}
+					else if (Value.equals("memory_light"))
+					{
+						Os.setenv("UEEnableMemoryTracing", "light", true);
+						return;
+					}
+
+					if (ValueEnd == -1)
+					{
+						break;
+					}
+
+					ValueStart = ValueEnd + 1;
+				}
+			}
+
+			ArgStart = ArgEnd;
+		}
+	}
+	
+	@SuppressLint("UnsafeDynamicallyLoadedCode")
+	protected void LoadLibraries(@NonNull String CommandLine)
 	{
 		// We need to decide on enabling memory tracing before loading native code.
-		// It's not trivial to get a full command line before GameActivity is constructed, so fallback to a sentinel file.
 		try
 		{
-			Context context = GameApplication.getAppContext();
-			Bundle bundle = context.getPackageManager().getApplicationInfo(context.getPackageName(), PackageManager.GET_META_DATA).metaData;
-			boolean bShipping =
-				bundle.containsKey("com.epicgames.unreal.GameActivity.BuildConfiguration") &&
-				bundle.getString("com.epicgames.unreal.GameActivity.BuildConfiguration").equals("Shipping");
-			if (!bShipping)
+			Bundle Bundle = GameApplication.getAppContext().getPackageManager().getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData;
+			
+			if (!"Shipping".equals(Bundle.getString("com.epicgames.unreal.GameActivity.BuildConfiguration")))
 			{ 
-				boolean bEnableFullMemoryTracing = new File(GameApplication.getAppContext().getFilesDir() + "/UEEnableMemoryTracing.txt").exists();
-				boolean bEnableLightlMemoryTracing = new File(GameApplication.getAppContext().getFilesDir() + "/UEEnableMemoryTracingLight.txt").exists();
-				
-				if (bEnableFullMemoryTracing)
-				{
-					Os.setenv("UEEnableMemoryTracing", "full", true);
-				}
-				else if (bEnableLightlMemoryTracing)
-				{
-					Os.setenv("UEEnableMemoryTracing", "light", true);
-				}
+				EnableMemoryTracing(AppendDebugCommandLine(GetNotShippingCommandLine(Bundle, CommandLine)));
 			}
 		}
 		catch (ErrnoException | NameNotFoundException e)
@@ -7318,6 +7439,11 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 //$${soLoadUnreal}$$
 //$${soLoadLibrary}$$
 		}
+	}
+	
+	protected void LoadLibraries()
+	{
+		LoadLibraries("");
 	}
 
 	public native void nativeHandleSensorEvents(float[] tilt, float[] rotation_rate, float[] gravity, float[] acceleration);

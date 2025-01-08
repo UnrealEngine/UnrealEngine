@@ -362,7 +362,13 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 			//Keeping the code path to insert a watch dog later on
 			//mFetchManager.RequestCheckDownloadsStillActive(this);
 
-			nativeAndroidBackgroundDownloadOnTick();
+			try
+			{
+				nativeAndroidBackgroundDownloadOnTick();
+			}
+			catch (UnsatisfiedLinkError e)
+			{
+			}
 		}
 	}
 	
@@ -766,7 +772,13 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	@Override
 	public void OnDownloadProgress(String RequestID, long BytesWrittenSinceLastCall, long TotalBytesWritten)
 	{
-		nativeAndroidBackgroundDownloadOnProgress(RequestID, BytesWrittenSinceLastCall, TotalBytesWritten);
+		try
+		{
+			nativeAndroidBackgroundDownloadOnProgress(RequestID, BytesWrittenSinceLastCall, TotalBytesWritten);
+		}
+		catch (UnsatisfiedLinkError e)
+		{
+		}
 	}
 	
 	@Override
@@ -781,13 +793,25 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	public void OnDownloadComplete(String RequestID, String CompleteLocation, EDownloadCompleteReason CompleteReason)
 	{
 		boolean bWasSuccess = (CompleteReason == EDownloadCompleteReason.Success);
-		nativeAndroidBackgroundDownloadOnComplete(RequestID, CompleteLocation, bWasSuccess);
+		try
+		{
+			nativeAndroidBackgroundDownloadOnComplete(RequestID, CompleteLocation, bWasSuccess);
+		}
+		catch (UnsatisfiedLinkError e)
+		{
+		}
 	}
 
 	@Override
 	public void OnDownloadMetrics(String RequestID, long TotalBytesDownloaded, long DownloadDuration)
 	{
-		nativeAndroidBackgroundDownloadOnMetrics(RequestID, TotalBytesDownloaded, DownloadDuration);
+		try
+		{
+			nativeAndroidBackgroundDownloadOnMetrics(RequestID, TotalBytesDownloaded, DownloadDuration);
+		}
+		catch (UnsatisfiedLinkError e)
+		{
+		}
 	}
 	
 	@Override
@@ -808,8 +832,14 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 				editor.putString("AllDownloadsCompletedTime", String.format(Locale.getDefault(), "%f", System.currentTimeMillis() / 1000.0f));
 				editor.commit();
 			}
-		
-			nativeAndroidBackgroundDownloadOnAllComplete(bDidAllRequestsSucceed);
+
+			try
+			{
+				nativeAndroidBackgroundDownloadOnAllComplete(bDidAllRequestsSucceed);
+			}
+			catch (UnsatisfiedLinkError e)
+			{
+			}
 		
 			//If UE code didn't provide a result for the work in the above callback(IE: Engine isn't running yet, we are completely in background, etc.) 
 			//then we need to still flag this Worker as completed and shutdown now that our task is finished
@@ -851,13 +881,25 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	@Override
 	public void CallNativeOnWorkerStart(String WorkID)
 	{
-		nativeAndroidBackgroundDownloadOnWorkerStart(WorkID);
+		try
+		{
+			nativeAndroidBackgroundDownloadOnWorkerStart(WorkID);
+		}
+		catch (UnsatisfiedLinkError e)
+		{
+		}
 	}
 
 	@Override
 	public void CallNativeOnWorkerStop(String WorkID)
 	{
-		nativeAndroidBackgroundDownloadOnWorkerStop(WorkID);
+		try
+		{
+			nativeAndroidBackgroundDownloadOnWorkerStop(WorkID);
+		}
+		catch (UnsatisfiedLinkError e)
+		{
+		}
 	}
 
 	//
@@ -904,13 +946,13 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 	
 	//Native functions used to bubble up progress to native UE code
-	public native void nativeAndroidBackgroundDownloadOnWorkerStart(String WorkID);
-	public native void nativeAndroidBackgroundDownloadOnWorkerStop(String WorkID);
-	public native void nativeAndroidBackgroundDownloadOnProgress(String TaskID, long BytesWrittenSinceLastCall, long TotalBytesWritten);
-	public native void nativeAndroidBackgroundDownloadOnComplete(String TaskID, String CompleteLocation, boolean bWasSuccess);
-	public native void nativeAndroidBackgroundDownloadOnMetrics(String TaskID, long TotalBytesDownloaded, long DownloadDuration);
-	public native void nativeAndroidBackgroundDownloadOnAllComplete(boolean bDidAllRequestsSucceed);
-	public native void nativeAndroidBackgroundDownloadOnTick();
+	native void nativeAndroidBackgroundDownloadOnWorkerStart(String WorkID);
+	native void nativeAndroidBackgroundDownloadOnWorkerStop(String WorkID);
+	native void nativeAndroidBackgroundDownloadOnProgress(String TaskID, long BytesWrittenSinceLastCall, long TotalBytesWritten);
+	native void nativeAndroidBackgroundDownloadOnComplete(String TaskID, String CompleteLocation, boolean bWasSuccess);
+	native void nativeAndroidBackgroundDownloadOnMetrics(String TaskID, long TotalBytesDownloaded, long DownloadDuration);
+	native void nativeAndroidBackgroundDownloadOnAllComplete(boolean bDidAllRequestsSucceed);
+	native void nativeAndroidBackgroundDownloadOnTick();
 	
 	private ConnectivityManager connectivityManager = null;
 	SharedPreferences preferences = null;

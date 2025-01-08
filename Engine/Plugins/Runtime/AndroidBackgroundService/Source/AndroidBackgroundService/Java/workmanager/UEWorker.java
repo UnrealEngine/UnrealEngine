@@ -14,8 +14,6 @@ import java.util.Set;
 
 import com.epicgames.unreal.Logger;
 
-import com.epicgames.unreal.GameActivity;
-
 import com.google.common.util.concurrent.ListenableFuture;
 
 //Base implementation for custom UE Workers
@@ -93,11 +91,6 @@ public class UEWorker extends Worker
 		//by default we set this to retry as if an unexpected error occurs and we don't get a result from UE4 code we should retry later
 		CachedResult = Result.retry();
         bReceivedResult = false;
-
-		//Ensure GameActivity has loaded its static initializers as this is where the UE lib is loaded 
-		//as well as when JNI loads the native functions in it otherwise we will crash with a JNI error 
-		//when attempting to call native functions that JNI can't find
-		GameActivity.ForceLoadThisClass();
 	}
 	
 	//Called when we are starting our actual work
@@ -256,8 +249,8 @@ public class UEWorker extends Worker
 	}
 
 	//Native functions used to bubble up to native UE code
-	public native void nativeAndroidBackgroundServicesOnWorkerStart(String WorkID);
-	public native void nativeAndroidBackgroundServicesOnWorkerStop(String WorkID);
+	native void nativeAndroidBackgroundServicesOnWorkerStart(String WorkID);
+	native void nativeAndroidBackgroundServicesOnWorkerStop(String WorkID);
 
 	//by default if we don't get an answer we should retry as something weird happened that prevented us from
     //doing anything significant in our native call
