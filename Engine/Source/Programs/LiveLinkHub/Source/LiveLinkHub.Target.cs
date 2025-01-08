@@ -16,7 +16,7 @@ public class LiveLinkHubTarget : TargetRules
 
 	// Whether to enable building Capture Manager plugin.
 	[CommandLine("-EnableCaptureManagerPlugin=")]
-	public bool bEnableCaptureManagerPlugin = false;
+	public bool bEnableCaptureManagerPlugin = true;
 
 	// Whether to enable building MetaHuman LiveLink plugin.
 	[CommandLine("-EnableMetaHumanLiveLinkPlugin=")]
@@ -65,7 +65,7 @@ public class LiveLinkHubTarget : TargetRules
 
 		if (bEnableCaptureManagerPlugin)
 		{
-			EnablePlugins.AddRange(new string[]
+			OptionalPlugins.AddRange(new string[]
 			{
 				"CaptureManagerApp",
 				"CaptureManagerCore"
