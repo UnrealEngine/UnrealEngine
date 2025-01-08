@@ -282,7 +282,6 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 					FVector4f* TransformUploadData = (NumNativeCPUInstances > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
 
 					FillRayTracingInstanceUploadBuffer(
-						RayTracingSceneRHI,
 						PreViewTranslation,
 						Instances,
 						InstanceGeometryIndices,

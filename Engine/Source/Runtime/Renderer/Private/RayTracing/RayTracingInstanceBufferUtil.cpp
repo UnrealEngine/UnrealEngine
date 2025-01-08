@@ -96,7 +96,6 @@ FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConst
 }
 
 void FillRayTracingInstanceUploadBuffer(
-	FRayTracingSceneRHIRef RayTracingSceneRHI,
 	FVector PreViewTranslation,
 	TConstArrayView<FRayTracingGeometryInstance> Instances,
 	TConstArrayView<uint32> InstanceGeometryIndices,

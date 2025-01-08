@@ -234,7 +234,6 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		FRayTracingInstanceDescriptorInput* InstanceUploadData = (FRayTracingInstanceDescriptorInput*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBufferSize, RLM_WriteOnly);
 		FVector4f* TransformUploadData = (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBufferSize, RLM_WriteOnly);
 		FillRayTracingInstanceUploadBuffer(
-			RayTracingSceneRHI,
 			FVector::ZeroVector,
 			Instances,
 			RayTracingSceneInitializationData.InstanceGeometryIndices,
