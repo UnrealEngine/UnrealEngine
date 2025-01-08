@@ -788,9 +788,10 @@ namespace uba
 							return false;
 						if (exists)
 						{
+							// Unless writeReceivedCasFilesToDisk is set this is extremely unlikely to happen. "PerModuleInline.gen.cpp" seems to be the only one (they are supposed to all be the same)
 							writer.WriteU16(u16(~0));
 							writer.WriteBool(m_traceStore);
-							m_logger.Warning(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
+							m_logger.Detail(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
 							return true;
 						}
 					}
@@ -808,7 +809,7 @@ namespace uba
 						CasEntryAccessed(casEntry);
 						writer.WriteU16(u16(~0));
 						writer.WriteBool(m_traceStore);
-						m_logger.Warning(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
+						m_logger.Detail(TC("Store request of %s which already exists in casdb (%s)"), CasKeyString(casKey).str, hint.data);
 						return true;
 					}
 				}

@@ -57,7 +57,6 @@ namespace uba
 		UBA_TEST(TestRegisterChanges) \
 		UBA_TEST(TestRegisterChangesRemote) \
 		UBA_TEST(TestDetouredClang) \
-		UBA_TEST(TestRemoteDetouredClang) \
 		UBA_TEST_EXTRA \
 
 #define UBA_POSIX_TESTS \
@@ -71,6 +70,7 @@ namespace uba
 		UBA_TEST(TestLocalScheduleReuse) \
 		UBA_TEST(TestRemoteScheduleReuse) \
 		UBA_TEST(TestCacheClientAndServer) \
+		UBA_TEST(TestRemoteDetouredClang) \
 
 #define UBA_WINDOWS_TESTS \
 		UBA_NONMAC_TESTS \
