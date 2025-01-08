@@ -928,7 +928,13 @@ bool UMVVMView::SetSourceInternal(FMVVMViewClass_SourceKey ClassSourceKey, TScri
 
 		if (ViewSource.bBindingsInitialized)
 		{
-			UninitializeSourceBindings(ClassSourceKey, ClassSource, ViewSource);
+			// if we had bindings init, then the vm gets set to null, then the vm gets set to a valid ptr, we want to update the binding values as it gets set
+			// the only issue is that UninitializeSourceBindings expect the source to be non null
+			// if the previous source was null, we don't need to do the work anyway
+			if (ViewSource.Source != nullptr)
+			{
+				UninitializeSourceBindings(ClassSourceKey, ClassSource, ViewSource);
+			}
 			GEngine->GetEngineSubsystem<UMVVMBindingSubsystem>()->RemoveDelayedBindings(this, ClassSourceKey);
 		}
 		UninitializeSource(ViewSourceKey);
