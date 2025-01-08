@@ -64,7 +64,7 @@ void SetSurfaceFormat( FMutableGraphGenerationContext& GenerationContext,
 {
 	// Limit skinning weights if necessary
 	// \todo: make it more flexible to support 3 or 5 or 1 weight, since there is support for this in 4.25
-	const int32 MutableBonesPerVertex = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MeshData.MaxNumBonesPerVertex, GenerationContext.Options.TargetPlatform) &&
+	const int32 MutableBonesPerVertex = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MeshData.MaxNumBonesPerVertex, GenerationContext.CompilationContext.Options.TargetPlatform) &&
 										MeshData.MaxNumBonesPerVertex < (int32)ECustomizableObjectNumBoneInfluences ?
 											MeshData.MaxNumBonesPerVertex :
 											(int32)ECustomizableObjectNumBoneInfluences;
@@ -73,7 +73,7 @@ void SetSurfaceFormat( FMutableGraphGenerationContext& GenerationContext,
 	
 	if (MutableBonesPerVertex != MeshData.MaxNumBonesPerVertex)
 	{
-		UE_LOG(LogMutable, Verbose, TEXT("In object [%s] Mesh bone number adjusted from %d to %d."), *GenerationContext.Object->GetName(), MeshData.MaxNumBonesPerVertex, MutableBonesPerVertex);
+		UE_LOG(LogMutable, Verbose, TEXT("In object [%s] Mesh bone number adjusted from %d to %d."), *GenerationContext.GetObjectName(), MeshData.MaxNumBonesPerVertex, MutableBonesPerVertex);
 	}
 
 	int MutableBufferCount = MUTABLE_VERTEXBUFFER_TEXCOORDS + 1;
@@ -345,8 +345,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 					MeshFormatNode->SetSource(MeshNode.get());
 					SetSurfaceFormat(GenerationContext,
 						MeshFormatNode->GetVertexBuffers(), MeshFormatNode->GetIndexBuffers(), MeshData,
-						GenerationContext.Options.CustomizableObjectNumBoneInfluences,
-						GenerationContext.Options.b16BitBoneWeightsEnabled);
+						GenerationContext.CompilationContext.Options.CustomizableObjectNumBoneInfluences,
+						GenerationContext.CompilationContext.Options.b16BitBoneWeightsEnabled);
 
 					// \TODO: Make it an option?
 					MeshFormatNode->SetOptimizeBuffers(true);
@@ -522,7 +522,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 
 								// MaxTextureSize setting. Based on the ReferenceTexture and Platform settings.
-								const UTextureLODSettings& TextureLODSettings = GenerationContext.Options.TargetPlatform->GetTextureLODSettings();
+								const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext.Options.TargetPlatform->GetTextureLODSettings();
 								Props.MaxTextureSize = GetMaxTextureSize(*ReferenceTexture, TextureLODSettings);
 
 								// ReferenceTexture source size. Textures contributing to this Image should be equal to or smaller than TextureSize. 
@@ -587,8 +587,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 										// Calculate the number of mips to tag as high res for this image.
 										int32 TotalMips = mu::FImage::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
-										int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.Options.MinDiskMips);
-										int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
+										int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.CompilationContext.Options.MinDiskMips);
+										int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.CompilationContext.Options.NumHighResImageMips);
 										ConstImageNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
 
 										const FString TextureName = GetNameSafe(Texture2D).ToLower();
@@ -686,8 +686,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									CompositedImage->SetNormal(NormalCompositeMipmapImage);
 
 									int32 TotalMips = mu::FImage::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
-									int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.Options.MinDiskMips);
-									int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
+									int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.CompilationContext.Options.MinDiskMips);
+									int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.CompilationContext.Options.NumHighResImageMips);
 									CompositeNormalImage->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
 
 									const FString TextureName = GetNameSafe(ReferenceCompositeNormalTexture).ToLower();
@@ -705,17 +705,17 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							LastImage = FormatImage;
 
 							TArray<TArray<FTextureBuildSettings>> BuildSettingsPerFormatPerLayer;
-							if (GenerationContext.Options.TargetPlatform)
+							if (GenerationContext.CompilationContext.Options.TargetPlatform)
 							{
-								ReferenceTexture->GetTargetPlatformBuildSettings(GenerationContext.Options.TargetPlatform, BuildSettingsPerFormatPerLayer);
+								ReferenceTexture->GetTargetPlatformBuildSettings(GenerationContext.CompilationContext.Options.TargetPlatform, BuildSettingsPerFormatPerLayer);
 
-								bool bIsServerOnly = GenerationContext.Options.TargetPlatform->IsServerOnly();
+								bool bIsServerOnly = GenerationContext.CompilationContext.Options.TargetPlatform->IsServerOnly();
 								// Suppress the message for server only platforms. Images are discarded is ServerOnly. 
 								if (!bIsServerOnly && BuildSettingsPerFormatPerLayer.IsEmpty())
 								{
 									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the unsupported image format of texture [%s] is used, RGBA_UByte will be used instead."),
-										*GenerationContext.Object->GetName(),
-										*GenerationContext.Options.TargetPlatform->PlatformName(),
+										*GenerationContext.GetObjectName(),
+										*GenerationContext.CompilationContext.Options.TargetPlatform->PlatformName(),
 										*ReferenceTexture->GetName());
 									const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 									GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
@@ -724,8 +724,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 								else if (BuildSettingsPerFormatPerLayer.Num() > 1)
 								{
 									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the image format of texture [%s] has multiple target formats. Only one will be used.."),
-										*GenerationContext.Object->GetName(),
-										*GenerationContext.Options.TargetPlatform->PlatformName(),
+										*GenerationContext.GetObjectName(),
+										*GenerationContext.CompilationContext.Options.TargetPlatform->PlatformName(),
 										*ReferenceTexture->GetName());
 									const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 									GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
@@ -737,7 +737,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							{
 								const TArray<FTextureBuildSettings>& BuildSettingsPerLayer = BuildSettingsPerFormatPerLayer[0];
 
-								if (GenerationContext.Options.TextureCompression!=ECustomizableObjectTextureCompression::None)
+								if (GenerationContext.CompilationContext.Options.TextureCompression!=ECustomizableObjectTextureCompression::None)
 								{
 									static ITextureFormatManagerModule* TextureFormatManager = nullptr;
 									if (!TextureFormatManager)
@@ -755,9 +755,9 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									mu::EImageFormat MutableFormatIfAlpha = QualityAndPerformanceFix(UnrealToMutablePixelFormat(UnrealTargetPlatformFormatAlpha,true));
 
 									// Temp hack to enable RG->LA 
-									if (GenerationContext.Options.TargetPlatform)
+									if (GenerationContext.CompilationContext.Options.TargetPlatform)
 									{
-										bool bUseLA = GenerationContext.Options.TargetPlatform->SupportsFeature(ETargetPlatformFeatures::NormalmapLAEncodingMode);
+										bool bUseLA = GenerationContext.CompilationContext.Options.TargetPlatform->SupportsFeature(ETargetPlatformFeatures::NormalmapLAEncodingMode);
 										if (bUseLA)
 										{
 											// See GetQualityFormat in TextureFormatASTC.cpp to understand why
@@ -786,7 +786,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									// Unsupported format: look for something generic
 									if (MutableFormat == mu::EImageFormat::None)
 									{
-										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.Object->GetName(), UnrealTargetPlatformFormat );
+										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormat );
 										const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 										GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
 										UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
@@ -794,7 +794,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 									}
 									if (MutableFormatIfAlpha == mu::EImageFormat::None)
 									{
-										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.Object->GetName(), UnrealTargetPlatformFormatAlpha);
+										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormatAlpha);
 										const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
 										GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
 										UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);

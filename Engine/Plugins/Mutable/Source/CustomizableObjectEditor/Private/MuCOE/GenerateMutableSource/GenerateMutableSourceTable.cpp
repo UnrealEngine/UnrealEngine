@@ -248,7 +248,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 			
 			TArray<FCustomizableObjectStreameableResourceId> StreamedResources;
 
-			if (GenerationContext.Object->GetPrivate()->IsAssetUserDataMergeEnabled())
+			if (GenerationContext.CompilationContext.Object->GetPrivate()->IsAssetUserDataMergeEnabled())
 			{
 				const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray();
 
@@ -288,9 +288,9 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 				{
  					TSoftObjectPtr<UPhysicsAsset> PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
 
-					GenerationContext.AddParticipatingObject(*PhysicsAsset); 						
+					GenerationContext.AddParticipatingObject(*PhysicsAsset);
 
-					const int32 AssetIndex = GenerationContext.PhysicsAssets.AddUnique(PhysicsAsset);
+					const int32 AssetIndex = GenerationContext.CompilationContext.PhysicsAssets.AddUnique(PhysicsAsset);
 					FString PhysicsAssetTag = FString("__PA:") + FString::FromInt(AssetIndex);
 
 					AddTagToMutableMeshUnique(*MutableMesh, PhysicsAssetTag);
@@ -460,7 +460,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 
 			GenerationContext.AddParticipatingObject(*ReferenceMaterial);
 
-			const bool bTableMaterialCheckDisabled = GenerationContext.Object->GetPrivate()->IsTableMaterialsParentCheckDisabled();
+			const bool bTableMaterialCheckDisabled = GenerationContext.CompilationContext.Object->GetPrivate()->IsTableMaterialsParentCheckDisabled();
 			const bool bMaterialParentMismatch = !bTableMaterialCheckDisabled && MaterialInstance
 												 && ReferenceMaterial->GetMaterial() != MaterialInstance->GetMaterial();
 
@@ -602,7 +602,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 				for (int32 i = 0; i < ArrayBoneName.Num(); ++i)
 				{
 					const FName BoneName = ArrayBoneName[i];
-					const mu::FBoneName& BoneId = GenerationContext.GetBoneUnique(BoneName);
+					const mu::FBoneName& BoneId = GenerationContext.CompilationContext.GetBoneUnique(BoneName);
 
 					MutableSkeleton->SetDebugName(i, BoneName);
 					MutableSkeleton->SetBoneName(i, { BoneId });
@@ -763,7 +763,7 @@ TArray<FName> GetEnabledRows(const UDataTable& DataTable, const UCustomizableObj
 
 void RestrictRowNamesToSelectedOption(TArray<FName>& InOutRowNames, const UCustomizableObjectNodeTable& TableNode, FMutableGraphGenerationContext& GenerationContext)
 {
-	if (!GenerationContext.Options.ParamNamesToSelectedOptions.IsEmpty())
+	if (!GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.IsEmpty())
 	{
 		FMutableParamNameSet* ParamNameSet = GenerationContext.TableToParamNames.Find(TableNode.Table->GetPathName());
 
@@ -774,7 +774,7 @@ void RestrictRowNamesToSelectedOption(TArray<FName>& InOutRowNames, const UCusto
 			for (const FString& ParamName : ParamNameSet->ParamNames)
 			{
 				// If the param is in the map restrict to only the selected option
-				const FString* SelectedOptionString = GenerationContext.Options.ParamNamesToSelectedOptions.Find(ParamName);
+				const FString* SelectedOptionString = GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.Find(ParamName);
 
 				if (SelectedOptionString)
 				{
@@ -1089,7 +1089,7 @@ mu::Ptr<mu::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, cons
 {
 	check(DataTable && TableNode);
 
-	if (GenerationContext.Options.ParamNamesToSelectedOptions.IsEmpty())
+	if (GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.IsEmpty())
 	{
 		FMutableParamNameSet* ParamNameSet = GenerationContext.TableToParamNames.Find(DataTable->GetPathName());
 

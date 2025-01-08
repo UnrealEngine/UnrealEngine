@@ -714,7 +714,7 @@ void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter
 	int32 NumPassthroughMeshes = PassThroughMeshes.Num();
 	MemoryWriter << NumPassthroughMeshes;
 
-	for (const TSoftObjectPtr<USkeletalMesh>& PassthroughMesh : PassThroughMeshes)
+	for (const TSoftObjectPtr<UStreamableRenderAsset>& PassthroughMesh : PassThroughMeshes)
 	{
 		FString StringRef = PassthroughMesh.ToString();
 		MemoryWriter << StringRef;
@@ -869,7 +869,7 @@ bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryRead
 		FString StringRef;
 		MemoryReader << StringRef;
 
-		PassThroughMeshes.Add(TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(StringRef)));
+		PassThroughMeshes.Add(TSoftObjectPtr<UStreamableRenderAsset>(FSoftObjectPath(StringRef)));
 	}
 
 #if WITH_EDITORONLY_DATA

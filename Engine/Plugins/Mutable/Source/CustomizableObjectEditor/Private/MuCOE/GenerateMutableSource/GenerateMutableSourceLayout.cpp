@@ -83,9 +83,10 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 	else
 	{
 		// Convert the UE mesh in the layout into a Mutable mesh.
-		TSharedPtr<mu::FMesh> MutableMesh = nullptr;
+		TSharedPtr<mu::FMesh> MutableMesh;
 
-		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(UnrealLayout->GetMesh()))
+		// TODO: Don't force load the mesh
+		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(UnrealLayout->GetMesh().LoadSynchronous()))
 		{
 			// We don't need all the data to generate the blocks
 			const EMutableMeshConversionFlags ShapeFlags =
@@ -94,11 +95,12 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 
 			GenerationContext.MeshGenerationFlags.Push(ShapeFlags);
 
-			MutableMesh = ConvertSkeletalMeshToMutable(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), 0, GenerationContext, nullptr, nullptr);
+			bool bMeshMustExist = true;
+			MutableMesh = ConvertSkeletalMeshToMutable(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), bMeshMustExist, UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), 0, GenerationContext, nullptr, nullptr);
 
 			GenerationContext.MeshGenerationFlags.Pop();
 		}
-		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(UnrealLayout->GetMesh()))
+		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(UnrealLayout->GetMesh().LoadSynchronous()))
 		{
 			MutableMesh = ConvertStaticMeshToMutable(StaticMesh, UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), GenerationContext, nullptr);
 		}

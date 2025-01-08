@@ -277,7 +277,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 				UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode());
 				if (SkeletalNode)
 				{
-					SkeletalMesh = SkeletalNode->SkeletalMesh;
+					SkeletalMesh = SkeletalNode->SkeletalMesh.LoadSynchronous();
 				}
 			}
 		}
@@ -293,7 +293,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 				UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode());
 				if (SkeletalNode)
 				{
-					SkeletalMesh = SkeletalNode->SkeletalMesh;
+					SkeletalMesh = SkeletalNode->SkeletalMesh.LoadSynchronous();
 				}
 			}
 		}

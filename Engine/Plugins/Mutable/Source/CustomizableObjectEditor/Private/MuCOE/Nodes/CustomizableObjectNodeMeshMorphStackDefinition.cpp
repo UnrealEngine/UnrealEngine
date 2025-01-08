@@ -101,7 +101,7 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::UpdateMorphList()
 
 		if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast< UCustomizableObjectNodeSkeletalMesh >(MeshNodePin->GetOwningNode()))
 		{
-			SkeletalMesh = SkeletalMeshNode->SkeletalMesh;
+			SkeletalMesh = SkeletalMeshNode->SkeletalMesh.LoadSynchronous();
 		}
 		else if (const UCustomizableObjectNodeTable* TableNode = Cast< UCustomizableObjectNodeTable >(MeshNodePin->GetOwningNode()))
 		{
@@ -190,7 +190,7 @@ bool UCustomizableObjectNodeMeshMorphStackDefinition::IsNodeOutDatedAndNeedsRefr
 
 		if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast< UCustomizableObjectNodeSkeletalMesh >(MeshNodePin->GetOwningNode()))
 		{
-			SkeletalMesh = SkeletalMeshNode->SkeletalMesh;
+			SkeletalMesh = SkeletalMeshNode->SkeletalMesh.LoadSynchronous();
 		}
 		else if (const UCustomizableObjectNodeTable* TableNode = Cast< UCustomizableObjectNodeTable >(MeshNodePin->GetOwningNode()))
 		{

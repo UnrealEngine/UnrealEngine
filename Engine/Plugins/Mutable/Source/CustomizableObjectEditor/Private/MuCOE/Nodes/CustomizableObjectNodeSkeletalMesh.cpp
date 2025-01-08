@@ -75,7 +75,7 @@ void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjec
 	if (!SkeletalMesh)
 	{
 		UCustomizableObjectNodeSkeletalMeshPinDataMesh* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(this);
-		PinData->Init(-1, -1, -1, nullptr);
+		PinData->Init(-1, -1, -1);
 		
 		DefaultPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(SKELETAL_MESH_PIN_NAME), PinData);
 		return;
@@ -109,7 +109,7 @@ void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjec
 					FString MeshName = FString::Printf(TEXT("LOD %i - Section %i - Mesh"), LODIndex, SectionIndex);
 
 					UCustomizableObjectNodeSkeletalMeshPinDataMesh* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(this);
-					PinData->Init(LODIndex, SectionIndex, ImportedModel->LODModels[LODIndex].NumTexCoords, SkeletalMesh);
+					PinData->Init(LODIndex, SectionIndex, ImportedModel->LODModels[LODIndex].NumTexCoords);
 					
 					UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshName), PinData);
 					Pin->PinFriendlyName = FText::FromString(FString::Printf(TEXT("LOD %i - %s - Mesh"), LODIndex, *SectionFriendlyName));
@@ -229,7 +229,7 @@ TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeSkeletalMesh::GetLayou
 }
 
 
-UObject* UCustomizableObjectNodeSkeletalMesh::GetMesh() const
+TSoftObjectPtr<UObject> UCustomizableObjectNodeSkeletalMesh::GetMesh() const
 {
 	return SkeletalMesh;
 }
@@ -511,7 +511,7 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 
 				{
 					UCustomizableObjectNodeSkeletalMeshPinDataMesh* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(this);
-					PinData->Init(LODIndex, SectionIndex, -1, nullptr);
+					PinData->Init(LODIndex, SectionIndex, -1);
 				
 					AddPinData(*Section.MeshPinRef.Get(), *PinData);
 				}
@@ -584,7 +584,7 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 		if (const UEdGraphPin* Pin = DefaultPin.Get())
 		{
 			UCustomizableObjectNodeSkeletalMeshPinDataMesh* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(this);
-			PinData->Init(-1, -1, -1, nullptr);
+			PinData->Init(-1, -1, -1);
 
 			AddPinData(*Pin, *PinData);
 		}
@@ -832,7 +832,8 @@ void SGraphNodeSkeletalMesh::Construct(const FArguments& InArgs, UEdGraphNode* I
 
 	// Thumbnail
 	AssetThumbnailPool = MakeShareable(new FAssetThumbnailPool(32));
-	AssetThumbnail = MakeShareable(new FAssetThumbnail(NodeSkeletalMesh->SkeletalMesh, ThumbnailSize, ThumbnailSize, AssetThumbnailPool));
+	USkeletalMesh* SkeletalMesh = NodeSkeletalMesh->SkeletalMesh.LoadSynchronous();
+	AssetThumbnail = MakeShareable(new FAssetThumbnail(SkeletalMesh, ThumbnailSize, ThumbnailSize, AssetThumbnailPool));
 
 	// Selector
 	FPropertyEditorModule& PropPlugin = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -1016,7 +1017,7 @@ void UCustomizableObjectNodeSkeletalMeshPinDataMesh::Copy(const UCustomizableObj
 	}
 }
 
-void UCustomizableObjectNodeSkeletalMeshPinDataMesh::Init(int32 InLODIndex, int32 InSectionIndex, int32 NumTexCoords, USkeletalMesh* Mesh)
+void UCustomizableObjectNodeSkeletalMeshPinDataMesh::Init(int32 InLODIndex, int32 InSectionIndex, int32 NumTexCoords)
 {
 	Super::Init(InLODIndex, InSectionIndex);
 

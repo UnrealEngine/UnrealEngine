@@ -445,7 +445,8 @@ namespace mu
 		FProxyFileContext* DiskCacheContext = nullptr;
 		int32 ImageCompressionQuality = 0;
 		int32 OptimizationPass = 0;
-		FReferencedResourceFunc ReferencedResourceProvider;
+		FReferencedMeshResourceFunc ReferencedMeshResourceProvider;
+		FReferencedImageResourceFunc ReferencedImageResourceProvider;
 
 		// Intermediate
 		Ptr<ASTOp> SourceCloned;
@@ -461,7 +462,8 @@ namespace mu
 			Source = InSource;
 			DiskCacheContext = InOptions->OptimisationOptions.DiskCacheContext;
 			ImageCompressionQuality = InOptions->ImageCompressionQuality;
-			ReferencedResourceProvider = InOptions->OptimisationOptions.ReferencedResourceProvider;
+			ReferencedMeshResourceProvider = InOptions->OptimisationOptions.ReferencedMeshResourceProvider;
+			ReferencedImageResourceProvider = InOptions->OptimisationOptions.ReferencedImageResourceProvider;
 		}
 
 		void Run(FImageOperator ImOp)
@@ -811,11 +813,13 @@ namespace mu
 						Ptr<ASTOp> SubgraphRoot = ConstantSubgraphs[Index].Root;
 						UE::Tasks::FTaskEvent& SubgraphCompletionEvent = ConstantSubgraphs[Index].CompletedEvent;
 
-						// Referenced images are resolved in its own task to prevent requesting them twice (and loading them twice)
+						// Referenced images and meshes are resolved in its own task to prevent requesting them twice (and loading them twice)
 						bool bIsCompileTimeReferenceImage = (SubgraphRoot->GetOpType() == EOpType::IM_REFERENCE);
 
 						// Launch the task with its dependencies
-						if (bIsCompileTimeReferenceImage)
+						switch (SubgraphRoot->GetOpType())
+						{
+						case EOpType::IM_REFERENCE:
 						{
 							// Instead of generating the constant we resolve the reference, which also replaces the ASTOp.
 							const ASTOpReferenceResource* Typed = static_cast<const ASTOpReferenceResource*>(SubgraphRoot.get());
@@ -824,7 +828,7 @@ namespace mu
 							TSharedPtr< TSharedPtr<FImage> > ResolveImage = MakeShared<TSharedPtr<FImage>>();
 
 							constexpr bool bRunImmediatlyIfPossible = false;
-							UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedResourceProvider(ImageID, ResolveImage, bRunImmediatlyIfPossible);
+							UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedImageResourceProvider(ImageID, ResolveImage, bRunImmediatlyIfPossible);
 
 							UE::Tasks::FTask CompleteTask = UE::Tasks::Launch(TEXT("MutableResolveComplete"),
 								[SubgraphRoot, InOptions, ResolveImage]()
@@ -849,13 +853,53 @@ namespace mu
 								LowLevelTasks::ETaskPriority::BackgroundNormal);
 
 							SubgraphCompletionEvent.AddPrerequisites(CompleteTask);
+
+							break;
 						}
 
-						else
+						case EOpType::ME_REFERENCE:
+						{
+							// Instead of generating the constant we resolve the reference, which also replaces the ASTOp.
+							const ASTOpReferenceResource* Typed = static_cast<const ASTOpReferenceResource*>(SubgraphRoot.get());
+							uint32 MeshID = Typed->ID;
+
+							TSharedPtr< TSharedPtr<FMesh> > ResolveMesh = MakeShared<TSharedPtr<FMesh>>();
+
+							constexpr bool bRunImmediatlyIfPossible = false;
+							UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedMeshResourceProvider(MeshID, ResolveMesh, bRunImmediatlyIfPossible);
+
+							UE::Tasks::FTask CompleteTask = UE::Tasks::Launch(TEXT("MutableResolveComplete"),
+								[SubgraphRoot, InOptions, ResolveMesh]()
+								{
+									Ptr<ASTOpConstantResource> ConstantOp;
+									{
+										MUTABLE_CPUPROFILER_SCOPE(MutableResolveComplete_CreateConstant);
+										ConstantOp = new ASTOpConstantResource;
+										ConstantOp->Type = EOpType::IM_CONSTANT;
+										{
+											MUTABLE_CPUPROFILER_SCOPE(GetSourceDataDescriptor);
+											ConstantOp->SourceDataDescriptor = SubgraphRoot->GetSourceDataDescriptor();
+										}
+										ConstantOp->SetValue(*ResolveMesh, InOptions->OptimisationOptions.DiskCacheContext);
+									}
+									{
+										MUTABLE_CPUPROFILER_SCOPE(MutableResolveComplete_Replace);
+										ASTOp::Replace(SubgraphRoot, ConstantOp);
+									}
+								},
+								ReferenceCompletion,
+								LowLevelTasks::ETaskPriority::BackgroundNormal);
+
+							SubgraphCompletionEvent.AddPrerequisites(CompleteTask);
+
+							break;
+						}
+
+						default:
 						{
 							// Scan for requisites
 							TArray< UE::Tasks::FTask, TInlineAllocator<8> > Requisites;
-							GetRequisites(SubgraphRoot,Requisites);
+							GetRequisites(SubgraphRoot, Requisites);
 
 							TUniquePtr<FConstantTask> Task(new FConstantTask(SubgraphRoot, InOptions, Pass));
 
@@ -877,6 +921,8 @@ namespace mu
 								LowLevelTasks::ETaskPriority::BackgroundHigh);
 
 							SubgraphCompletionEvent.AddPrerequisites(CompleteTask);
+						}
+
 						}
 
 						ConstantSubgraphs[Index].Root = nullptr;
@@ -925,7 +971,7 @@ namespace mu
 							{
 								TSharedPtr< TSharedPtr<FImage> > ResolveImage = MakeShared<TSharedPtr<FImage>>();
 								constexpr bool bRunImmediatlyIfPossible = true;
-								UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedResourceProvider(ImageID, ResolveImage, bRunImmediatlyIfPossible);
+								UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedImageResourceProvider(ImageID, ResolveImage, bRunImmediatlyIfPossible);
 								ReferenceCompletion.Wait();
 								Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource;
 								ConstantOp->SourceDataDescriptor = SubgraphRoot->GetSourceDataDescriptor();

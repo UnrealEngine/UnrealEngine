@@ -294,10 +294,13 @@ void SMutableCodeViewer::ClearSelectedTreeRow() const
 	TreeView->ClearSelection();
 }
 
-void SMutableCodeViewer::SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel, const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures)
+void SMutableCodeViewer::SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel, 
+	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
+	const TArray<TSoftObjectPtr<const UObject>>& InReferencedMeshes )
 {
 	MutableModel = InMutableModel;
 	ReferencedTextures = InReferencedTextures;
+	ReferencedMeshes = InReferencedMeshes;
 	PreviewParameters = mu::FModel::NewParameters(MutableModel);
 
 	RootNodes.Empty();
@@ -343,13 +346,14 @@ void SMutableCodeViewer::SetCurrentModel(const TSharedPtr<mu::FModel, ESPMode::T
 
 
 void SMutableCodeViewer::Construct(const FArguments& InArgs, const TSharedPtr<mu::FModel, ESPMode::ThreadSafe>& InMutableModel,
-	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures )
+	const TArray<TSoftObjectPtr<const UTexture>>& InReferencedTextures,
+	const TArray<TSoftObjectPtr<const UObject>>& InReferencedMeshes )
 {
 	// Min width allowed for the column. Needed to avoid having issues with the constants space being to small
 	// and then getting too tall on the y axis crashing the UI drawer.
 	constexpr float MinParametersCollWidth = 200;
 
-	SetCurrentModel(InMutableModel, InReferencedTextures);
+	SetCurrentModel(InMutableModel, InReferencedTextures, InReferencedMeshes);
 	
 	FToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None, TSharedPtr<FExtender>(), true);
 	ToolbarBuilder.SetLabelVisibility(EVisibility::Visible);
@@ -2478,6 +2482,7 @@ namespace
 
 		/** */
 		TArray<TSoftObjectPtr<const UTexture>> ReferencedTextures;
+		TArray<TSoftObjectPtr<const UObject>> ReferencedMeshes;
 
 	public:
 
@@ -2568,6 +2573,7 @@ namespace
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override
 		{
 			// TODO: This is a stub function where Mesh FParameters would be supported.
+			ensure(false);
 
 			// Thread: worker
 			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
@@ -2644,6 +2650,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 
 	TSharedPtr<TestResourceProvider> ExternalResourceProvider = MakeShared<TestResourceProvider>();
 	ExternalResourceProvider->ReferencedTextures = ReferencedTextures;
+	ExternalResourceProvider->ReferencedMeshes = ReferencedMeshes;
 	System->SetExternalResourceProvider(ExternalResourceProvider);
 
 	System->GetPrivate()->BeginBuild(MutableModel);

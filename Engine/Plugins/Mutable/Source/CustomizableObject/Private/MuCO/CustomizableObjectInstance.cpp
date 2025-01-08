@@ -2320,15 +2320,25 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		if (ComponentMesh->IsReference())
         {
         	int32 ReferenceID = ComponentMesh->GetReferencedMesh();
-        	TSoftObjectPtr<USkeletalMesh> Ref = ModelResources.PassThroughMeshes[ReferenceID];
+        	TSoftObjectPtr<UStreamableRenderAsset> Ref = ModelResources.PassThroughMeshes[ReferenceID];
 
         	if (!Ref.IsValid())
         	{
         		// This shouldn't happen here synchronosuly. It should have been requested as an async load.
-        		UE_LOG(LogMutable, Error, TEXT("Referenced skeletal mesh [%s] was not pre-loaded. It will be sync-loaded probably causing a hitch. CO [%s]"), *Ref.ToString(), *GetNameSafe(CustomizableObject));
+        		UE_LOG(LogMutable, Error, TEXT("Referenced mesh [%s] was not pre-loaded. It will be sync-loaded probably causing a hitch. CO [%s]"), *Ref.ToString(), *GetNameSafe(CustomizableObject));
         	}
 
-        	SkeletalMeshes.Add(ComponentName, Ref.LoadSynchronous());
+			UStreamableRenderAsset* Asset = Ref.LoadSynchronous();
+			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset);
+			if (SkeletalMesh)
+			{
+				SkeletalMeshes.Add(ComponentName, SkeletalMesh);
+			}
+			else
+			{
+				// Pass-through static meshes not implemented yet.
+				UE_LOG(LogMutable, Error, TEXT("Referenced static meshes [%s] are not supported yet. CO [%s]"), *Ref.ToString(), *GetNameSafe(CustomizableObject));
+			}
         	continue;
         }
 

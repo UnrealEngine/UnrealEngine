@@ -6,6 +6,16 @@
 #include "Engine/Texture.h"
 
 #if WITH_EDITOR
+
+// Forward declarations
+class UTexture2D;
+class UAnimInstance;
+class USkeletalMesh;
+namespace mu
+{
+	class FImage;
+}
+
 struct CUSTOMIZABLEOBJECT_API FMutableSourceTextureData
 {
 	FMutableSourceTextureData() = default;
@@ -31,13 +41,50 @@ private:
 };
 
 
-namespace mu
-{
-	class FImage;
-}
 
-// Forward declarations
-class UTexture2D;
+// Flags that can influence the mesh conversion
+enum class EMutableMeshConversionFlags : uint32
+{
+	// 
+	None = 0,
+	// Ignore the skeleton and skinning
+	IgnoreSkinning = 1 << 0,
+
+	// Ignore Physics assets
+	IgnorePhysics = 1 << 1,
+
+	// Prevent this mesh generation from adding per mesh metadata. 
+	DoNotCreateMeshMetadata = 1 << 2
+};
+
+ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
+
+
+struct CUSTOMIZABLEOBJECT_API FMutableSourceMeshData
+{
+	/** Assets involved in the conversion. */
+	TSoftObjectPtr<const UStreamableRenderAsset> Mesh;
+	TSoftClassPtr<UAnimInstance> AnimInstance;
+	TSoftObjectPtr<const USkeletalMesh> TableReferenceSkeletalMesh;
+	FName Component = NAME_None;
+	uint32 SurfaceMetadataId = 0;
+
+	/** Selection of the mesh section*/
+	uint8 LODIndex=0;
+	uint8 SectionIndex=0;
+	bool bMeshMustExist=false;
+
+	/** Required mesh properties. */
+	EMutableMeshConversionFlags Flags = EMutableMeshConversionFlags::None;
+
+	/** Required realtime mesh morphs. */
+	bool bUseAllRealTimeMorphs = false;
+	TArray<FString> UsedRealTimeMorphTargetNames;
+
+	/** Context for log messages. */
+	const UObject* MessageContext = nullptr;
+};
+
 
 enum class EUnrealToMutableConversionError 
 {

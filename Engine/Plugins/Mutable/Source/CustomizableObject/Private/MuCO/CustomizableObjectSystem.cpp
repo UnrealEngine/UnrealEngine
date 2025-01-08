@@ -2466,7 +2466,7 @@ namespace impl
 
 			if (ModelResources.PassThroughMeshes.IsValidIndex(ReferenceID))
 			{
-				TSoftObjectPtr<const USkeletalMesh> Ref = ModelResources.PassThroughMeshes[ReferenceID];
+				TSoftObjectPtr<const UStreamableRenderAsset> Ref = ModelResources.PassThroughMeshes[ReferenceID];
 				Instance->GetPrivate()->PassThroughMeshesToLoad.Add(Ref);
 			}
 			else

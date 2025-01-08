@@ -84,7 +84,7 @@ void UCustomizableObjectLayout::SetLayoutName(FString Name)
 void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 {
 	UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(GetOuter());
-	const UObject* Mesh = GetMesh();
+	TSoftObjectPtr<const UObject> Mesh = GetMesh();
 
 	if (!Node || !Mesh)
 	{
@@ -100,8 +100,9 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 	FCustomizableObjectCompiler Compiler;
 	UCustomizableObject* Object = Node->GetGraphEditor()->GetCustomizableObject();
 	FCompilationOptions Options = Object->GetPrivate()->GetCompileOptions();
-
-	FMutableGraphGenerationContext GenerationContext(Object, &Compiler, Options);
+	
+	FMutableCompilationContext CompilationContext(Object, &Compiler, Options);
+	FMutableGraphGenerationContext GenerationContext(CompilationContext);
 	GenerationContext.bSkipParticipatingObjectsPass = true;
 
 	bool bOutWasEmpty = false;
@@ -175,7 +176,7 @@ void UCustomizableObjectLayout::ConsolidateAutomaticBlocks()
 
 void UCustomizableObjectLayout::GetUVs(TArray<FVector2f>& UVs) const
 {
-	if(const UObject* Mesh = GetMesh())
+	if(const UObject* Mesh = GetMesh().LoadSynchronous())
 	{
 		if (const USkeletalMesh* SkeletalMesh = Cast<const USkeletalMesh>(Mesh))
 		{
@@ -215,7 +216,7 @@ void UCustomizableObjectLayout::SetIgnoreWarningsLOD(int32 LODValue)
 }
 
 
-UObject* UCustomizableObjectLayout::GetMesh() const
+TSoftObjectPtr<UObject> UCustomizableObjectLayout::GetMesh() const
 {
 	if (UObject* Node = GetOuter())
 	{

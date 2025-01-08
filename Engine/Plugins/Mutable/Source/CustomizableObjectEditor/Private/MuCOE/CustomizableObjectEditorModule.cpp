@@ -748,7 +748,8 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 
 	FCompilationOptions Options = InOptions ? *InOptions : Object->GetPrivate()->GetCompileOptions();
 		
-	FMutableGraphGenerationContext Context(Object, nullptr, Options);
+	FMutableCompilationContext CompilationContext(Object, nullptr, Options);
+	FMutableGraphGenerationContext Context(CompilationContext);
 	Context.bParticipatingObjectsPass = true;
 	Context.bLoadObjects = bLoadObjects;
 

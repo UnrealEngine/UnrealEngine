@@ -6,6 +6,8 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
+#include "MuR/Image.h"
+#include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
@@ -55,8 +57,8 @@ private:
 	};
 	TQueue<FReferenceResourceRequest, EQueueMode::Mpsc> PendingResourceReferenceRequests;
 
-	TSharedPtr<mu::FImage> LoadResourceReferenced(int32 ID);
-
+	TSharedPtr<mu::FImage> LoadImageResourceReferenced(int32 ID);
+	TSharedPtr<mu::FMesh> LoadMeshResourceReferenced(int32 ID);
 
 public:
 
@@ -80,6 +82,7 @@ public:
 	FCompilationOptions Options;
 	
 	TArray<FMutableSourceTextureData> ReferencedTextures;
+	TArray<FMutableSourceMeshData> ReferencedMeshes;
 
 	FString ErrorMsg;
 

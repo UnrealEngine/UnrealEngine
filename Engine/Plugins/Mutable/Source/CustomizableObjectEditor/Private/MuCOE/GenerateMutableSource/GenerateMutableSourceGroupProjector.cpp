@@ -332,6 +332,8 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 
 	FGroupProjectorTempData GroupProjectorTempData;
 	
+	const FCompilationOptions& CompilationOptions = GenerationContext.CompilationContext.Options;
+
 	// The static cast works here because it's already known to be a mu::NodeProjectorParameter* because of the UE5 Cast in the previous line
 	GroupProjectorTempData.NodeProjectorParameterPtr = static_cast<mu::NodeProjectorParameter*>(GenerateMutableSourceProjector(&ProjParamNode->OutputPin(), GenerationContext).get());
 
@@ -526,8 +528,8 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 				if (ProjParamNode->ReferenceTexture)
 				{
 					int32 TotalMips = mu::FImage::GetMipmapCount(ProjParamNode->ReferenceTexture->GetSizeX(), ProjParamNode->ReferenceTexture->GetSizeY());
-					int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - GenerationContext.Options.MinDiskMips);
-					int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
+					int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - CompilationOptions.MinDiskMips);
+					int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, CompilationOptions.NumHighResImageMips);
 					ImageNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
 
 					const FString TextureName = GetNameSafe(Texture).ToLower();

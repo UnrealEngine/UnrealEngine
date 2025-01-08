@@ -223,8 +223,9 @@ namespace mu
 		// External resource provision functions
 		//---------------------------------------------------------------------
 
-		/** Function used to request an engine resource (image) from the compiler. */
-		FReferencedResourceFunc ReferencedResourceProvider;
+		/** Function used to request an engine resource from the compiler. */
+		FReferencedImageResourceFunc ReferencedImageResourceProvider;
+		FReferencedMeshResourceFunc ReferencedMeshResourceProvider;
 
         bool bDisableImageGeneration = false;
         bool bDisableMeshGeneration = false;

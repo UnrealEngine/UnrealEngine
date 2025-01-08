@@ -56,7 +56,7 @@ FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(mu::Ptr<m
 }
 
 
-TSharedPtr<mu::FImage> FCustomizableObjectCompileRunnable::LoadResourceReferenced(int32 ID)
+TSharedPtr<mu::FImage> FCustomizableObjectCompileRunnable::LoadImageResourceReferenced(int32 ID)
 {
 	MUTABLE_CPUPROFILER_SCOPE(LoadResourceReferenced);
 
@@ -84,6 +84,44 @@ TSharedPtr<mu::FImage> FCustomizableObjectCompileRunnable::LoadResourceReference
 	}
 
 	return Image;
+}
+
+
+TSharedPtr<mu::FMesh> FCustomizableObjectCompileRunnable::LoadMeshResourceReferenced(int32 ID)
+{
+	MUTABLE_CPUPROFILER_SCOPE(LoadResourceReferenced);
+
+	TSharedPtr<mu::FMesh> Mesh;
+
+	// TODO
+	check(false);
+
+	//if (!ReferencedTextures.IsValidIndex(ID))
+	//{
+	//	// The id is not valid for this CO
+	//	check(false);
+	//	return Mesh;
+	//}
+
+	//// Find the texture id
+	//FMutableSourceMeshData& MeshData = ReferencedMeshes[ID];
+	//check(IsInGameThread());
+
+	//// In the editor the src data can be directly accessed
+	////Mesh = MakeShared<mu::FMesh>();
+	////EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Mesh.Get(), MeshData);
+
+	//Mesh = ConvertSkeletalMeshToMutable(MeshData, Context);
+
+
+	//if (Error != EUnrealToMutableConversionError::Success)
+	//{
+	//	// This could happen in the editor, because some source textures may have changed while there was a background compilation.
+	//	// We just show a warning and move on. This cannot happen during cooks, so it is fine.
+	//	UE_LOG(LogMutable, Warning, TEXT("Failed to load some source mesh data for mesh ID [%d]. Some meshes may be corrupted."), ID);
+	//}
+
+	return Mesh;
 }
 
 
@@ -160,19 +198,35 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 		CompilerOptions->SetImagePixelFormatOverride( UnrealPixelFormatFunc );
 	}
 
-	CompilerOptions->SetReferencedResourceCallback([this](int32 ID, TSharedPtr<TSharedPtr<mu::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
+	CompilerOptions->SetReferencedResourceCallback(
+		[this](int32 ID, TSharedPtr<TSharedPtr<mu::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
 		{
 			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"),
 				[ID,ResolvedImage,this]()
 				{
-					TSharedPtr<mu::FImage> Result = LoadResourceReferenced(ID);
+					TSharedPtr<mu::FImage> Result = LoadImageResourceReferenced(ID);
 					*ResolvedImage = Result;
 				},
 				LowLevelTasks::ETaskPriority::BackgroundLow
 			);
 
 			return LaunchTask;
+		},
+
+		[this](int32 ID, TSharedPtr<TSharedPtr<mu::FMesh>> ResolvedMesh, bool bRunImmediatlyIfPossible)
+		{
+			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"),
+			[ID, ResolvedMesh, this]()
+				{
+					TSharedPtr<mu::FMesh> Result = LoadMeshResourceReferenced(ID);
+					*ResolvedMesh = Result;
+				},
+				LowLevelTasks::ETaskPriority::BackgroundLow
+			);
+
+			return LaunchTask;
 		}
+
 	);
 
 	const int32 MinResidentMips = UTexture::GetStaticMinTextureResidentMipCount();
@@ -272,7 +326,7 @@ void FCustomizableObjectCompileRunnable::Tick()
 	FReferenceResourceRequest Request;
 	while (PendingResourceReferenceRequests.Dequeue(Request))
 	{
-		*Request.ResolvedImage = LoadResourceReferenced(Request.ID);
+		*Request.ResolvedImage = LoadImageResourceReferenced(Request.ID);
 		Request.CompletionEvent->Trigger();
 
 		// Simple time limit enforcement to avoid blocking the game thread if there are many requests.

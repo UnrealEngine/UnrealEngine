@@ -127,7 +127,7 @@ public:
 	/** Virtual function used to copy pin data when remapping pins. */
 	virtual void Copy(const UCustomizableObjectNodePinData& Other) override;
 
-	void Init(int32 InLODIndex, int32 InSectionIndex, int32 NumTexCoords, USkeletalMesh* Mesh);
+	void Init(int32 InLODIndex, int32 InSectionIndex, int32 NumTexCoords);
 
 	/** Layouts related to this Mesh pin */
 	UPROPERTY()
@@ -183,7 +183,7 @@ public:
 	GENERATED_BODY()
 	
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TObjectPtr<USkeletalMesh> SkeletalMesh;
+	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
 	/** Default pin when there is no mesh. */
 	UPROPERTY()
@@ -231,7 +231,7 @@ public:
 	// UCustomizableObjectNodeMesh interface
 	virtual UTexture2D* FindTextureForPin(const UEdGraphPin* Pin) const override;
 	virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& MeshPin) const override;
-	virtual UObject* GetMesh() const override;
+	virtual TSoftObjectPtr<UObject> GetMesh() const override;
 	virtual UEdGraphPin* GetMeshPin(int32 LOD, int32 SectionIndex) const override;
 	virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const override;
 

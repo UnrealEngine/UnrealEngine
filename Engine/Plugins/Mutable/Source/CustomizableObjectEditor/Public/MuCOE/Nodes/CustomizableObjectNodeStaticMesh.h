@@ -120,7 +120,7 @@ public:
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TObjectPtr<UStaticMesh> StaticMesh;
+	TSoftObjectPtr<UStaticMesh> StaticMesh;
 
 	/** Images */
 	UPROPERTY()
@@ -151,7 +151,7 @@ public:
 	// UCustomizableObjectNodeMesh interface
 	virtual UTexture2D* FindTextureForPin(const UEdGraphPin* Pin) const override;
 	virtual TArray<UCustomizableObjectLayout*> GetLayouts(const UEdGraphPin& OutPin) const override;
-	virtual UObject* GetMesh() const override;
+	virtual TSoftObjectPtr<UObject> GetMesh() const override;
 	virtual UEdGraphPin* GetMeshPin(int32 LOD, int32 SectionIndex) const override;
 	virtual void GetPinSection(const UEdGraphPin& Pin, int32& OutLODIndex, int32& OutSectionIndex, int32& OutLayoutIndex) const override;
 

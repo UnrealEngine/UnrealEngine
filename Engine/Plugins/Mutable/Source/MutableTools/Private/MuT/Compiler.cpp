@@ -181,9 +181,10 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void CompilerOptions::SetReferencedResourceCallback(const FReferencedResourceFunc& Provider)
+	void CompilerOptions::SetReferencedResourceCallback(const FReferencedImageResourceFunc& Image, const FReferencedMeshResourceFunc& Mesh)
 	{
-		m_pD->OptimisationOptions.ReferencedResourceProvider = Provider;
+		m_pD->OptimisationOptions.ReferencedImageResourceProvider = Image;
+		m_pD->OptimisationOptions.ReferencedMeshResourceProvider = Mesh;
 	}
 
     void CompilerOptions::SetDisableImageGeneration(bool bDisabled)

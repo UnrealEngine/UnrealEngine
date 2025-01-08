@@ -1187,12 +1187,16 @@ struct FModelResources
 
 	/** PassThrough meshes used by the mu::FModel. */
 	UPROPERTY()
-	TArray<TSoftObjectPtr<USkeletalMesh>> PassThroughMeshes;
+	TArray<TSoftObjectPtr<UStreamableRenderAsset>> PassThroughMeshes;
 
 #if WITH_EDITORONLY_DATA
 	/** Runtime referenced textures used by the mu::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeReferencedTextures;
+	
+	/** Runtime referenced meshes used by the mu::FModel. */
+	UPROPERTY()
+	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeReferencedMeshes;
 #endif
 	
 	/** Physics assets gathered from the SkeletalMeshes, to be used in mesh generation in-game */

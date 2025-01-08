@@ -110,7 +110,9 @@ void SMutableObjectViewer::GenerateMutableGraphPressed()
 	FCustomizableObjectCompiler Compiler;
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
 	TArray<FMutableSourceTextureData> CompilerTextures;
-	mu::Ptr<mu::Node> RootNode = Compiler.Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures);
+	TArray<TSoftObjectPtr<const UObject>> RuntimeMeshes;
+	TArray<FMutableSourceMeshData> CompilerMeshes;
+	mu::Ptr<mu::Node> RootNode = Compiler.Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	if (!RootNode)
 	{
 		// TODO: Show errors
@@ -122,8 +124,10 @@ void SMutableObjectViewer::GenerateMutableGraphPressed()
 	TSharedRef<SMutableGraphViewer> GraphViewer = SNew(SMutableGraphViewer, RootNode)
 		.DataTag(DataTag)
 		.ReferencedRuntimeTextures(RuntimeTextures)
-		.ReferencedCompileTextures(CompilerTextures);
-	
+		.ReferencedCompileTextures(CompilerTextures)
+		.ReferencedRuntimeMeshes(RuntimeMeshes)
+		.ReferencedCompileMeshes(CompilerMeshes);
+
 	DebuggerContentsBox->ClearContent();
 	DebuggerContentsBox->SetContent(GraphViewer);
 }
@@ -133,6 +137,8 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 {
 	TArray<TSoftObjectPtr<const UTexture>> RuntimeTextures;
 	TArray<FMutableSourceTextureData> CompilerTextures;
+	TArray<TSoftObjectPtr<const UObject>> RuntimeMeshes;
+	TArray<FMutableSourceMeshData> CompilerMeshes;
 	if (CompileOptions.bForceLargeLODBias)
 	{
 		// Debug compile with many different biases
@@ -144,7 +150,9 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 			FCustomizableObjectCompiler Compiler;
 			RuntimeTextures.Empty();
 			CompilerTextures.Empty();
-			mu::NodePtr RootNode = Compiler.Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures);
+			RuntimeMeshes.Empty();
+			CompilerMeshes.Empty();
+			mu::NodePtr RootNode = Compiler.Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 			if (!RootNode)
 			{
 				// TODO: Show errors
@@ -156,6 +164,7 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 			TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode));
 			CompileTask->Options = CompileOptions;
 			CompileTask->ReferencedTextures = CompilerTextures;
+			CompileTask->ReferencedMeshes = CompilerMeshes;
 			CompileTask->Init();
 			CompileTask->Run();
 		}
@@ -165,7 +174,9 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 	FCustomizableObjectCompiler Compiler;
 	RuntimeTextures.Empty();
 	CompilerTextures.Empty();
-	mu::NodePtr RootNode = Compiler.Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures);
+	RuntimeMeshes.Empty();
+	CompilerMeshes.Empty();
+	mu::NodePtr RootNode = Compiler.Export(CustomizableObject, CompileOptions, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	if (!RootNode)
 	{
 		// TODO: Show errors
@@ -177,12 +188,13 @@ void SMutableObjectViewer::CompileMutableCodePressed()
 	TSharedPtr<FCustomizableObjectCompileRunnable> CompileTask = MakeShareable(new FCustomizableObjectCompileRunnable(RootNode));
 	CompileTask->Options = CompileOptions;
 	CompileTask->ReferencedTextures = CompilerTextures;
+	CompileTask->ReferencedMeshes = CompilerMeshes;
 	CompileTask->Init();
 	CompileTask->Run();
 
 	FString DataTag = FString::Printf( TEXT("Mutable Code : %s opt %d"), *CompileOptions.TargetPlatform->PlatformName(), CompileOptions.OptimizationLevel );
 
-	TSharedRef<SMutableCodeViewer> CodeViewer = SNew(SMutableCodeViewer, CompileTask->Model, RuntimeTextures)
+	TSharedRef<SMutableCodeViewer> CodeViewer = SNew(SMutableCodeViewer, CompileTask->Model, RuntimeTextures, RuntimeMeshes)
 		.DataTag(DataTag);
 	
 	DebuggerContentsBox->ClearContent();

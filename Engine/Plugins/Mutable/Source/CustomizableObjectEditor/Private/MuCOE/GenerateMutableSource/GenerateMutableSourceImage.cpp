@@ -98,7 +98,9 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 	bool bDoNotAddToGeneratedCache = false;
 
 	mu::NodeImagePtr Result;
-	
+
+	const FCompilationOptions& CompilationOptions = GenerationContext.CompilationContext.Options;
+
 	if (const UCustomizableObjectNodeTexture* TypedNodeTex = Cast<UCustomizableObjectNodeTexture>(Node))
 	{
 		UTexture2D* BaseTexture = TypedNodeTex->Texture;
@@ -124,8 +126,8 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 				ConstantImageNode->SetValue( ImageConstant );
 				
 				int32 TotalMips = mu::FImage::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
-				int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.Options.MinDiskMips);
-				int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
+				int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - CompilationOptions.MinDiskMips);
+				int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, CompilationOptions.NumHighResImageMips);
 				ConstantImageNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
 
 				const FString TextureName = GetNameSafe(BaseTexture).ToLower();
@@ -226,8 +228,8 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 			Result = ResizeTextureByNumMips(ImageNode, MipsToSkip);
 
 			int32 TotalMips = mu::FImage::GetMipmapCount(ImageConstant->GetSizeX(), ImageConstant->GetSizeY());
-			int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - GenerationContext.Options.MinDiskMips);
-			int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
+			int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - int32(MipsToSkip) - CompilationOptions.MinDiskMips);
+			int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, CompilationOptions.NumHighResImageMips);
 			ImageNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
 
 			const FString TextureName = GetNameSafe(Texture).ToLower();
@@ -618,7 +620,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 		{
 			GenerationContext.AddParticipatingObject(*TypedNodeProject->ReferenceTexture);
 
-			const UTextureLODSettings& TextureLODSettings = GenerationContext.Options.TargetPlatform->GetTextureLODSettings();
+			const UTextureLODSettings& TextureLODSettings = CompilationOptions.TargetPlatform->GetTextureLODSettings();
 			MaxReferenceTextureSizeInGame = GetTextureSizeInGame(*TypedNodeProject->ReferenceTexture, TextureLODSettings);
 		}
 
@@ -851,7 +853,7 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 		{
 			GenerationContext.AddParticipatingObject(*TypedNodeTransform->ReferenceTexture);
 
-			const UTextureLODSettings& TextureLODSettings = GenerationContext.Options.TargetPlatform->GetTextureLODSettings();
+			const UTextureLODSettings& TextureLODSettings = CompilationOptions.TargetPlatform->GetTextureLODSettings();
 			MaxReferenceTextureSizeInGame = GetTextureSizeInGame(*TypedNodeTransform->ReferenceTexture, TextureLODSettings);
 		}
 
@@ -1124,8 +1126,8 @@ mu::NodeImagePtr GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGrap
 
 								// Calculate the number of mips to tag as high res for this image.
 								int32 TotalMips = mu::FImage::GetMipmapCount(ImageDesc.m_size[0], ImageDesc.m_size[1]);
-								int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - GenerationContext.Options.MinDiskMips);
-								int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, GenerationContext.Options.NumHighResImageMips);
+								int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - CompilationOptions.MinDiskMips);
+								int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, CompilationOptions.NumHighResImageMips);
 								ImageTableNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
 								ImageTableNode->SourceDataDescriptor.SourceId = TableId; // It will be combined with the RowId when generating constants
 							}

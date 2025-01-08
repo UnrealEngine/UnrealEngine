@@ -52,7 +52,7 @@ void FCustomizableObjectNodeMeshMorphDetails::CustomizeDetails( IDetailLayoutBui
 				USkeletalMesh* SkeletalMesh = nullptr;
 				if ( const UCustomizableObjectNodeSkeletalMesh* TypedNodeSkeletalMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(BaseSourcePin->GetOwningNode()) )
 				{
-					SkeletalMesh = TypedNodeSkeletalMesh->SkeletalMesh;
+					SkeletalMesh = TypedNodeSkeletalMesh->SkeletalMesh.LoadSynchronous();
 				}
 				else if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(BaseSourcePin->GetOwningNode()))
 				{

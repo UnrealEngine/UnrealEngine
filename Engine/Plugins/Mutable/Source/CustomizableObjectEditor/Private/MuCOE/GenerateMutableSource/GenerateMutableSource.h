@@ -9,6 +9,7 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectIdentifier.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
+#include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/ExtensionDataCompilerInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
@@ -88,24 +89,6 @@ struct FGeneratedImageProperties
 	// ReferenceTexture source size.
 	int32 TextureSize = 0;
 };
-
-
-// Flags that can influence the mesh conversion
-enum class EMutableMeshConversionFlags : uint32
-{
-	// 
-	None = 0,
-	// Ignore the skeleton and skinning
-	IgnoreSkinning = 1 << 0,
-
-	// Ignore Physics assets
-	IgnorePhysics = 1 << 1,
-
-	// Prevent this mesh generation from adding per mesh metadata. 
-	DoNotCreateMeshMetadata = 1 << 2
-};
-
-ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
 
 struct FLayoutGenerationFlags
 {
@@ -476,43 +459,99 @@ struct FGeneratedGroupProjectorsKey
 uint32 GetTypeHash(const FGeneratedGroupProjectorsKey& Key);
 
 
+/** This structure stores the information that is used during the CustomizableObject compilation. 
+* This includes graph generation, core compilation and data storage.
+* This context should have nothing to do with CO-level nodes.
+* It should only be accessed from the game thread.
+*/
+struct FMutableCompilationContext
+{
+	/** */
+	TStrongObjectPtr<const UCustomizableObject> Object;
+		
+	/** Compilation options, including target platform. */
+	const FCompilationOptions& Options;
+	/** */
+	TArray<const USkeleton*> ReferencedSkeletons;
+
+	/** Global morph selection overrides. */
+	TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;
+
+	/** Data used for MorphTarget reconstruction. */
+	TMap<uint32, FRealTimeMorphMeshData> RealTimeMorphTargetPerMeshData;
+
+	/** Data used for Clothing reconstruction. */
+	TArray<FCustomizableObjectClothingAssetData> ClothingAssetsData;
+	TMap<uint32, FClothingMeshData> ClothingPerMeshData;
+
+	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
+	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
+
+	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysicsAssetsInfo;
+
+	/** Data used for SkinWeightProfiles reconstruction. */
+	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
+
+	/** */
+	TMap<uint32, FMutableMeshMetadata> MeshMetadata;
+
+	/** Only Mesh Components (no passthrough). */
+	TArray<FMutableComponentInfo> ComponentInfos;
+
+	/** Array of unique Bone identifiers. */
+	TMap<mu::FBoneName, FString> UniqueBoneNames;
+
+	/** Bone identifiers that had a collision. */
+	TMap<FString, mu::FBoneName> RemappedBoneNames;
+
+private:
+
+	/** Non-owned reference to the compiler object */
+	FCustomizableObjectCompiler* Compiler = nullptr;
+
+	/** */
+	TMap<uint32, FName> UniqueSkinWeightProfileIds;
+	TMap<FName, uint32> RemappedSkinWeightProfileIds;
+
+public:
+
+	FMutableCompilationContext(const UCustomizableObject* InObject, FCustomizableObjectCompiler* InCompiler, const FCompilationOptions& InOptions);
+
+	/** Return the name of the current customizable object, for logging purposes. */
+	FString GetObjectName() const;
+
+	/** Message logging */
+	void Log(const FText& Message, const TArray<const UObject*>& UObject, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
+	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
+
+	/** Component access (for Mesh components only). */
+	FMutableComponentInfo* GetComponentInfo(FName ComponentName);
+
+	/** Get unique identifier for BoneName built from its FString. */
+	mu::FBoneName GetBoneUnique(const FName& BoneName);
+
+	/** */
+	bool FindBone(const FName& BoneName, mu::FBoneName& OutBone) const;
+
+	/** */
+	uint32 GetSkinWeightProfileIdUnique(const FName ProfileName);
+
+};
+
+
+/** This structure stores the information that is used only during the graph generation stage of the CustomizableObject compilation. 
+* Data needed for node graph processing goes here.
+*/
 struct FMutableGraphGenerationContext
 {
-	FMutableGraphGenerationContext(const UCustomizableObject* CustomizableObject, class FCustomizableObjectCompiler* InCompiler, const FCompilationOptions& InOptions);
-	~FMutableGraphGenerationContext();
-
-	/** See FCustomizableObjectPrivateData::ParticipatingObjects. */
-	void AddParticipatingObject(const FSoftObjectPath& SoftPath);
+	FMutableGraphGenerationContext(FMutableCompilationContext& InCompilationContext);
 	
-	/** See FCustomizableObjectPrivateData::ParticipatingObjects. */
-	void AddParticipatingObject(const FSoftObjectPtr& SoftObject);
-
-	/** See FCustomizableObjectPrivateData::ParticipatingObjects. */
-	template<typename T>
-	void AddParticipatingObject(const TSoftClassPtr<T>& SoftClass)
-	{
-		AddParticipatingObject(SoftClass.ToSoftObjectPath());
-	}
-	
-	/** See FCustomizableObjectPrivateData::ParticipatingObjects. */
-	void AddParticipatingObject(const UObject& Object);
-
-	void Log(const FText& Message, const TArray<const UObject*>& UObject, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
-
-	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
-	
-	const UCustomizableObject* Object = nullptr;
+	FMutableCompilationContext& CompilationContext;
 
 	/** Full hierarchy root. */
 	UCustomizableObjectNodeObject* Root = nullptr;
 
-private:
-	// Non-owned reference to the compiler object
-	FCustomizableObjectCompiler* Compiler = nullptr;
-
 public:
-	// Compilation options, including target platform
-	const FCompilationOptions& Options;
 	
 	// Cache of generated pins per LOD
 	TMap<FGeneratedKey, FGeneratedData> Generated;
@@ -521,7 +560,8 @@ public:
 	TSet<UCustomizableObjectNode*> GeneratedNodes;
 
 	/** Struct that stores the relevant information of a data table generated during the compilation. 
-	e.g. all data tables must have the same compilation restrictions */
+	* e.g. all data tables must have the same compilation restrictions 
+	*/
 	struct FGeneratedDataTablesData
 	{
 		// Pointer to the generated mutable Table
@@ -591,7 +631,15 @@ public:
 
 	// Cache of runtime pass-through meshes and their IDs used in the core to identify them.
 	// These meshes will remain as external references even in optimized models.
-	TMap<TSoftObjectPtr<USkeletalMesh>, FGeneratedReferencedMesh> PassthroughMeshMap;
+	TMap<TSoftObjectPtr<UStreamableRenderAsset>, FGeneratedReferencedMesh> PassthroughMeshMap;
+
+	// Cache of runtime meshes and their IDs used in the core to identify them.
+	// These meshes will remain as external references even in optimized models.
+	TMap<TSoftObjectPtr<const UStreamableRenderAsset>, FGeneratedReferencedMesh> RuntimeReferencedMeshMap;
+
+	// Cache of runtime pass-through meshes and their IDs used in the core to identify them
+	// These meshes will become mutable images in the compiled model.
+	TMap<TSoftObjectPtr<const UStreamableRenderAsset>, FGeneratedReferencedMesh> CompileTimeMeshMap;
 
 	// Cache of runtime pass-through images and their IDs used in the core to identify them.
 	// These textures will remain as external references even in optimized models.
@@ -605,16 +653,13 @@ public:
 	// These textures will become mutable images in the compiled model.
 	TMap<TSoftObjectPtr<const UTexture>, FGeneratedReferencedTexture> CompileTimeTextureMap;
 
-    // Global morph selection overrides.
-    TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;
-
 	// Mutable meshes already build for source UStaticMesh or USkeletalMesh.
 	struct FGeneratedMeshData
 	{
 		struct FKey
 		{
 			/** Source mesh data. */
-			const UObject* Mesh = nullptr;
+			TSoftObjectPtr<const UStreamableRenderAsset> Mesh;
 			int32 LOD = 0; // Mesh Data LOD (i.e., LOD where we are getting the vertices from)
 			int32 CurrentLOD = 0; // Derived data LOD (i.e., LOD where we are generating the non-Core Data like morphs)
 			int32 MaterialIndex = 0;
@@ -673,6 +718,29 @@ public:
 	 * When a Mesh Section node is found, it will compile all Group Projector nodes in the stack. */
 	TArray<TArray<UCustomizableObjectNodeGroupProjectorParameter*>> CurrentGroupProjectors;
 
+	/** See FCustomizableObjectPrivateData::ParticipatingObjects. */
+	TMap<FName, FGuid> ParticipatingObjects;
+
+	/** Participating objects.
+	* See FCustomizableObjectPrivateData::ParticipatingObjects.
+	*/
+	void AddParticipatingObject(const UObject& Object);
+
+	void AddParticipatingObject(const FSoftObjectPath& SoftPath);
+
+	void AddParticipatingObject(const FSoftObjectPtr& SoftObject);
+
+	template<typename T>
+	void AddParticipatingObject(const TSoftClassPtr<T>& SoftClass)
+	{
+		AddParticipatingObject(SoftClass.ToSoftObjectPath());
+	}
+
+	/** Message logging */
+	FString GetObjectName();
+	void Log(const FText& Message, const TArray<const UObject*>& Context, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
+	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
+
 	/** Find a mesh if already generated for a given source and flags. */
 	TSharedPtr<mu::FMesh> FindGeneratedMesh(const FGeneratedMeshData::FKey& Key);
 
@@ -685,18 +753,12 @@ public:
 	  * Returns resource index in the array of streamed resources. */
 	int32 AddAssetUserDataToStreamedResources(UAssetUserData* AssetUserData);
 
-	uint32 GetSkinWeightProfileIdUnique(const FName ProfileName);
-
 	// Check if the Id of the node Node already exists, if it's new adds it to NodeIds array, otherwise, returns new Id
 	const FGuid GetNodeIdUnique(const UCustomizableObjectNode* Node);
 
 	/** Generates shared surface IDs for all surface nodes. If one or more nodes are equal, they will use the same SharedSurfaceId */
 	void GenerateSharedSurfacesUniqueIds();
 
-	bool FindBone(const FName& BoneName, mu::FBoneName& OutBone) const;
-
-	/** Get unique identifier for BoneName built from its FString. */
-	mu::FBoneName GetBoneUnique(const FName& BoneName);
 
 	/** Check if the PhysicsAsset of a given SkeletalMesh has any SkeletalBodySetup with BoneNames not present in the
 	* InSkeletalMesh's RefSkeleton, if so, adds the PhysicsAsset to the DiscartedPhysicsAssetMap to display a warning later on */
@@ -723,15 +785,7 @@ public:
 			nullptr;
 	}
 
-private:
-	/** Two operation modes:
-	 * 1. bParticipatingObjectsPass = true, add the participating object.
-	 * 2. bParticipatingObjectsPass = false, check that the participating object was discovered in the participating object pass. */
-	void AddParticipatingObjectChecked(const FName& PackageName, const FGuid& PackageGuid);
-
 public:
-	/** Only Mesh Components (no passthrough). */
-	TArray<FMutableComponentInfo> ComponentInfos;
 
 	/** Only compiled components. All components types. Index is the ObjectComponentIndex. */
 	TArray<FName> ComponentNames;
@@ -749,11 +803,6 @@ public:
 	TMap<TTuple<FString, FString>, TSet<TSoftObjectPtr<UDataTable>>> IntParameterOptionDataTable;
 	//TMap<UPhysicsAsset*, uint32> DiscartedPhysicsAssetMap;
 
-	TArray<const USkeleton*> ReferencedSkeletons;
-
-	// Array of unique Bone identifiers. 
-	TMap<mu::FBoneName, FString> UniqueBoneNames;
-	TMap<FString, mu::FBoneName> RemappedBoneNames; // Bone identifiers that had a collision.
 
 	// Used to aviod Nodes with duplicated ids
 	TMap<FGuid, TArray<const UObject*>> NodeIdsMap;
@@ -762,23 +811,8 @@ public:
 	// For a given material node (the key is node package path + node uid + image index in node) stores images generated for the same node at a higher quality LOD to reuse that image node
 	TMap<FString, FGroupProjectorImageInfo> GroupProjectorLODCache;
 
-	// Data used for MorphTarget reconstruction.
-	TMap<uint32, FRealTimeMorphMeshData> RealTimeMorphTargetPerMeshData;
 
-	// Data used for Clothing reconstruction.
-	TArray<FCustomizableObjectClothingAssetData> ClothingAssetsData;
-	TMap<uint32, FClothingMeshData> ClothingPerMeshData;
-
-	TMap<uint32, FMutableMeshMetadata> MeshMetadata;
 	TMap<uint32, FMutableSurfaceMetadata> SurfaceMetadata;
-
-	// Data used for SkinWeightProfiles reconstruction
-	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
-
-	TMap<uint32, FName> UniqueSkinWeightProfileIds;
-	TMap<FName, uint32> RemappedSkinWeightProfileIds;
-
-	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysicsAssetsInfo;
 
 	uint8 FromLOD = 0; // LOD to append to the CurrentLOD when using AutomaticLODs. 
 	uint8 CurrentLOD = 0;
@@ -820,9 +854,6 @@ public:
 	 * It acts like stack, pushing pins when recursively exploring a new pin an popping it when exiting the recursion. */
 	TMap<FGraphCycleKey, const UCustomizableObject*> VisitedPins;
 	const UCustomizableObject* CustomizableObjectWithCycle = nullptr;
-
-	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
-	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
 
 	/** Stores the anim BP assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftClassPtr<UAnimInstance>> AnimBPAssets;
@@ -875,14 +906,18 @@ public:
 	TArray<FCustomizableObjectResourceData> AlwaysLoadedExtensionData;
 	TArray<TPair<FName, UCustomizableObjectResourceDataContainer*>> StreamedExtensionData;
 
-	/** See FCustomizableObjectPrivateData::ParticipatingObjects. */
-	TMap<FName, FGuid> ParticipatingObjects;
-
 	/** Map to relate a Composite Data Table Row and its original DataTable */
 	TMap<UDataTable*,TMap<FName, TArray<UDataTable*>>> CompositeDataTableRowToOriginalDataTableMap;
 
 	/** Version Bridge of the root object */
 	TObjectPtr<UObject> RootVersionBridge;
+
+private:
+
+	/** Two operation modes:
+	 * 1. bParticipatingObjectsPass = true, add the participating object.
+	 * 2. bParticipatingObjectsPass = false, check that the participating object was discovered in the participating object pass. */
+	void AddParticipatingObjectChecked(const FName& PackageName, const FGuid& PackageGuid);
 };
 
 
@@ -982,7 +1017,7 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings);
 
 TSharedPtr<mu::FImage> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
-TSharedPtr<mu::FMesh> GenerateMeshConstant(USkeletalMesh*, FMutableGraphGenerationContext&, bool bIsReference);
+TSharedPtr<mu::FMesh> GenerateMeshConstant(TSoftObjectPtr<UStreamableRenderAsset> Mesh, FMutableGraphGenerationContext&, bool bIsReference);
 
 /** Generates a mutable image descriptor from an unreal engine texture */
 mu::FImageDesc GenerateImageDescriptor(UTexture* Texture);

@@ -27,7 +27,8 @@ namespace mu
     class Node;
     class NodeTransformedObject;
 
-	typedef TFunction<UE::Tasks::FTask(int32, TSharedPtr<TSharedPtr<FImage>>, bool)> FReferencedResourceFunc;
+	typedef TFunction<UE::Tasks::FTask(int32, TSharedPtr<TSharedPtr<FImage>>, bool)> FReferencedImageResourceFunc;
+	typedef TFunction<UE::Tasks::FTask(int32, TSharedPtr<TSharedPtr<FMesh>>, bool)> FReferencedMeshResourceFunc;
 
     //! \brief Options used to compile the models with a compiler.
     class MUTABLETOOLS_API CompilerOptions : public RefCounted
@@ -78,7 +79,7 @@ namespace mu
 		void SetImagePixelFormatOverride(const FImageOperator::FImagePixelFormatFunc&);
 
 		/** */
-		void SetReferencedResourceCallback(const FReferencedResourceFunc&);
+		void SetReferencedResourceCallback(const FReferencedImageResourceFunc&, const FReferencedMeshResourceFunc&);
 
         void SetDisableImageGeneration(bool bDisabled);
         void SetDisableMeshGeneration(bool bDisabled);
@@ -131,20 +132,6 @@ namespace mu
 		uint8 NumExtraLODsToBuildAfterFirstLOD = 0;
 		bool bOnlyFirstLOD = false;
 		ETextureCompressionStrategy TextureCompressionStrategy = ETextureCompressionStrategy::None;
-
-        void Serialise( FOutputArchive& arch ) const
-        {
-			arch << bOnlyFirstLOD;
-            arch << TextureCompressionStrategy;
-			arch << NumExtraLODsToBuildAfterFirstLOD;
-        }
-
-        void Unserialise( FInputArchive& arch )
-        {
-            arch >> bOnlyFirstLOD;
-			arch >> TextureCompressionStrategy;
-			arch >> NumExtraLODsToBuildAfterFirstLOD;
-		}
     };
 
 

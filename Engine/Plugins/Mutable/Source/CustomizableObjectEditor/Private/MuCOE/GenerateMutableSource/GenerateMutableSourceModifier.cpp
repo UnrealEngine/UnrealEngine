@@ -87,7 +87,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		ClipNode->SetParams(TypedNodeClip->B, TypedNodeClip->Exponent);
 		ClipNode->SetMorphEllipse(TypedNodeClip->Radius, TypedNodeClip->Radius2, TypedNodeClip->RotationAngle);
 
-		ClipNode->SetVertexSelectionBone(GenerationContext.GetBoneUnique(TypedNodeClip->BoneName), TypedNodeClip->MaxEffectRadius);
+		ClipNode->SetVertexSelectionBone(GenerationContext.CompilationContext.GetBoneUnique(TypedNodeClip->BoneName), TypedNodeClip->MaxEffectRadius);
 
 		ClipNode->MultipleTagsPolicy = TypedNodeClip->MultipleTagPolicy;
 		ClipNode->RequiredTags = TypedNodeClip->RequiredTags;
@@ -304,8 +304,8 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 				mu::Ptr<mu::NodeMeshFormat> MeshFormat = new mu::NodeMeshFormat();
 				SetSurfaceFormat(GenerationContext,
 					MeshFormat->GetVertexBuffers(), MeshFormat->GetIndexBuffers(), MeshData,
-					GenerationContext.Options.CustomizableObjectNumBoneInfluences,
-					GenerationContext.Options.b16BitBoneWeightsEnabled);
+					GenerationContext.CompilationContext.Options.CustomizableObjectNumBoneInfluences,
+					GenerationContext.CompilationContext.Options.b16BitBoneWeightsEnabled);
 
 				MeshFormat->SetSource(MeshPtr.get());
 

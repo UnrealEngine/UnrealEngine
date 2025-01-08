@@ -176,7 +176,7 @@ void BlurNormalForComposite(FImage& Image)
 FMutableSourceTextureData::FMutableSourceTextureData(const UTexture& Texture)
 {
 	check(IsInGameThread());
-		
+
 	Source = Texture.Source.CopyTornOff();
 	bFlipGreenChannel = Texture.bFlipGreenChannel;
 	bHasAlphaChannel = Texture.AdjustMinAlpha != Texture.AdjustMaxAlpha &&

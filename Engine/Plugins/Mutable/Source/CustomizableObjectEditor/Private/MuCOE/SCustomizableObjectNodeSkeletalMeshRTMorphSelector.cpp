@@ -188,7 +188,7 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphSelector::GenerateMorphsInfoList(
 {
     Items.Reset();
 
-    const USkeletalMesh* SkeletalMesh = Node->SkeletalMesh;
+    const USkeletalMesh* SkeletalMesh = Node->SkeletalMesh.LoadSynchronous();
 
     if (!SkeletalMesh)
     {
