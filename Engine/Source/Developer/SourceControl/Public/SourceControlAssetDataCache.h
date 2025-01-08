@@ -113,7 +113,6 @@ private:
 	TQueue<FAssetDataToLoad, EQueueMode::Mpsc>			AssetDataToLoad;
 	FDelegateHandle										ProviderChangedDelegateHandle;
 	FDelegateHandle										ActorLabelChangedDelegateHandle;
-	FDelegateHandle										AssetUpdatedDelegateHandle;
 	std::atomic<uint32>									CurrentAsyncTask = 0;
 	bool												bIsSourceControlDialogShown;
 };

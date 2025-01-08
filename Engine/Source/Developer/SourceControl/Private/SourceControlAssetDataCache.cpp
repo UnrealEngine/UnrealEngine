@@ -4,7 +4,6 @@
 
 #include "Async/Async.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -33,24 +32,21 @@ void FSourceControlAssetDataCache::Startup()
 	}));
 
 #if WITH_EDITOR
-	auto ClearCachedAssetData = [](const UObject* Object)
+	ActorLabelChangedDelegateHandle = FCoreDelegates::OnActorLabelChanged.AddLambda([](AActor* ChangedActor)
 	{
-		// Transient packages should not be saved, therefore we can skip the asset data cache update for them to mitigate the perf impact of this call 
-		if (UPackage* Package = Object->GetPackage(); Package && !Package->HasAnyFlags(RF_Transient))
+		if (ensure(ChangedActor))
 		{
-			FString Filename = USourceControlHelpers::PackageFilename(Package);
-			ISourceControlModule::Get().GetAssetDataCache().ClearAssetData(Filename);
-		}
-	};
+			if (UPackage* Package = ChangedActor->GetPackage())
+			{
+				// Transient packages should not be saved, therefore we can skip the asset data cache update for them to mitigate the perf impact of this call 
+				if (Package->HasAnyFlags(RF_Transient))
+				{
+					return;
+				}
 
-	ActorLabelChangedDelegateHandle = FCoreDelegates::OnActorLabelChanged.AddLambda(ClearCachedAssetData);
-
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry"));
-	AssetUpdatedDelegateHandle = AssetRegistryModule.Get().OnAssetUpdated().AddLambda([&ClearCachedAssetData](const FAssetData& AssetData)
-	{
-		if (UObject* Object = AssetData.FastGetAsset())
-		{
-			ClearCachedAssetData(Object);
+				FString Filename = USourceControlHelpers::PackageFilename(Package);
+				ISourceControlModule::Get().GetAssetDataCache().ClearAssetData(Filename);
+			}
 		}
 	});
 #endif
@@ -62,11 +58,6 @@ void FSourceControlAssetDataCache::Shutdown()
 {
 #if WITH_EDITOR
 	FCoreDelegates::OnActorLabelChanged.Remove(ActorLabelChangedDelegateHandle);
-
-	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
-	{
-		AssetRegistryModule->Get().OnAssetUpdated().Remove(AssetUpdatedDelegateHandle);
-	}
 #endif
 
 	ISourceControlModule& SCCModule = ISourceControlModule::Get();
