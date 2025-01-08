@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DaySequenceConditionSet.h"
 #include "ProceduralDaySequenceBuilder.h"
 
 #include "GameFramework/Actor.h"
@@ -44,6 +45,9 @@ struct DAYSEQUENCE_API FProceduralDaySequence
 	
 	UDaySequence* GetSequence(ADaySequenceActor* InActor);
 
+	UPROPERTY(EditAnywhere, Category="Day Sequence")
+	FDaySequenceConditionSet Conditions;
+	
 protected:
 	
 	virtual void BuildSequence(UProceduralDaySequenceBuilder* InBuilder) {}
