@@ -145,18 +145,10 @@ template<typename ResultType>
 class TFutureState
 	: public FFutureState
 {
-	using InternalResultType =
-		std::conditional_t<
-			std::is_lvalue_reference_v<ResultType>,
-			std::remove_reference_t<ResultType>*,
-			std::conditional_t<
-				std::is_void_v<ResultType>,
-				int,
-				ResultType
-			>
-		>;
-
 public:
+	using MutableResultType = typename TTypeCompatibleBytes<ResultType>::MutableGetType;
+	using ConstResultType   = typename TTypeCompatibleBytes<ResultType>::ConstGetType;
+	using RvalueResultType  = typename TTypeCompatibleBytes<ResultType>::RvalueGetType;
 
 	/** Default constructor. */
 	TFutureState()
@@ -167,7 +159,7 @@ public:
 	{
 		if (IsComplete())
 		{
-			DestructItem(Result.GetTypedPtr());
+			Result.DestroyUnchecked();
 		}
 	}
 
@@ -188,25 +180,18 @@ public:
 	 * @return The result value.
 	 * @see EmplaceResult
 	 */
-	const InternalResultType& GetResult() const UE_LIFETIMEBOUND
+	MutableResultType GetResult()
 	{
 		while (!IsComplete())
 		{
 			WaitFor(FTimespan::MaxValue());
 		}
 
-		return *Result.GetTypedPtr();
+		return Result.GetUnchecked();
 	}
-
-	/**
-	 * Gets the result (will block the calling thread until the result is available).
-	 *
-	 * @return The result value.
-	 * @see EmplaceResult
-	 */
-	InternalResultType& GetResult() UE_LIFETIMEBOUND
+	ConstResultType GetResult() const
 	{
-		return const_cast<InternalResultType&>(AsConst(*this).GetResult());
+		return const_cast<TFutureState*>(this);
 	}
 
 	/**
@@ -219,14 +204,14 @@ public:
 	void EmplaceResult(ArgTypes&&... Args)
 	{
 		check(!IsComplete());
-		new(Result.GetTypedPtr()) InternalResultType(Forward<ArgTypes>(Args)...);
+		Result.EmplaceUnchecked(Forward<ArgTypes>(Args)...);
 		MarkComplete();
 	}
 
 private:
 
 	/** Holds the asynchronous result. */
-	TTypeCompatibleBytes<InternalResultType> Result;
+	TTypeCompatibleBytes<ResultType> Result;
 };
 
 /* TFuture
@@ -242,6 +227,9 @@ protected:
 	using StateType = TFutureState<ResultType>;
 
 public:
+	using MutableResultType = typename StateType::MutableResultType;
+	using ConstResultType   = typename StateType::ConstResultType;
+	using RvalueResultType  = typename StateType::RvalueResultType;
 
 	/**
 	 * Gets the future's result.
@@ -249,20 +237,9 @@ public:
 	 * @return The result as a const reference, or the same reference if the future holds a reference, or void if the future holds a void.
 	 * @note Not equivalent to std::future::get(). The future remains valid.
 	 */
-	decltype(auto) Get() const //UE_LIFETIMEBOUND
+	ConstResultType Get() const // UE_LIFETIMEBOUND
 	{
-		if constexpr (std::is_lvalue_reference_v<ResultType>)
-		{
-			return (ResultType&)*this->GetState()->GetResult();
-		}
-		else if constexpr (std::is_void_v<ResultType>)
-		{
-			this->GetState()->GetResult();
-		}
-		else
-		{
-			return (const ResultType&)this->GetState()->GetResult();
-		}
+		return this->GetState()->GetResult();
 	}
 
 	/**
@@ -417,6 +394,10 @@ class TFuture final
 
 	using BaseType = TFutureBase<ResultType>;
 
+	using MutableResultType = typename BaseType::MutableResultType;
+	using ConstResultType   = typename BaseType::ConstResultType;
+	using RvalueResultType  = typename BaseType::RvalueResultType;
+
 public:
 
 	/** Default constructor. */
@@ -435,20 +416,9 @@ public:
 	 * @return The result as a non-const reference, or the same reference if the future holds a reference, or void if the future holds a void.
 	 * @note Not equivalent to std::future::get(). The future remains valid.
 	 */
-	decltype(auto) GetMutable() // UE_LIFETIMEBOUND
+	MutableResultType GetMutable() // UE_LIFETIMEBOUND
 	{
-		if constexpr (std::is_lvalue_reference_v<ResultType>)
-		{
-			return (ResultType&)*this->GetState()->GetResult();
-		}
-		else if constexpr (std::is_void_v<ResultType>)
-		{
-			this->GetState()->GetResult();
-		}
-		else
-		{
-			return (ResultType&)this->GetState()->GetResult();
-		}
+		return (MutableResultType)this->Get();
 	}
 
 	/**
@@ -457,21 +427,10 @@ public:
 	 * @return The result.
 	 * @note Equivalent to std::future::get(). Invalidates the future.
 	 */
-	decltype(auto) Consume()
+	ResultType Consume()
 	{
 		TFuture Local(MoveTemp(*this));
-		if constexpr (std::is_lvalue_reference_v<ResultType>)
-		{
-			return (ResultType&)*Local.GetState()->GetResult();
-		}
-		else if constexpr (std::is_void_v<ResultType>)
-		{
-			Local.GetState()->GetResult();
-		}
-		else
-		{
-			return (ResultType)MoveTemp(Local.GetState()->GetResult());
-		}
+		return (RvalueResultType)Local.Get();
 	}
 
 	/**
@@ -661,45 +620,10 @@ public:
 	 *
 	 * @param Args The arguments to forward to the constructor of the result.
 	 */
-	template <
-		typename... ArgTypes
-#ifndef __cpp_concepts
-		, typename DummyResultType = ResultType
-		UE_REQUIRES(!std::is_void_v<DummyResultType> && !std::is_lvalue_reference_v<DummyResultType>)
-#endif
-	>
+	template <typename... ArgTypes>
 	void EmplaceValue(ArgTypes&&... Args)
-#ifdef __cpp_concepts
-		requires (!std::is_void_v<ResultType> && !std::is_lvalue_reference_v<ResultType>)
-#endif
 	{
 		this->GetState()->EmplaceResult(Forward<ArgTypes>(Args)...);
-	}
-#ifndef __cpp_concepts
-	template <
-		typename DummyResultType = ResultType
-		UE_REQUIRES(std::is_lvalue_reference_v<DummyResultType>)
-	>
-#endif
-	void EmplaceValue(SetType Result)
-#ifdef __cpp_concepts
-		requires (std::is_lvalue_reference_v<ResultType>)
-#endif
-	{
-		this->GetState()->EmplaceResult(&Result);
-	}
-#ifndef __cpp_concepts
-	template <
-		typename DummyResultType = ResultType
-		UE_REQUIRES(std::is_void_v<DummyResultType>)
-	>
-#endif
-	void EmplaceValue()
-#ifdef __cpp_concepts
-		requires (std::is_void_v<ResultType>)
-#endif
-	{
-		this->GetState()->EmplaceResult(0);
 	}
 
 protected:
