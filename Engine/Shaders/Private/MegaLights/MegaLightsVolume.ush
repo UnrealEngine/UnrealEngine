@@ -162,8 +162,8 @@ bool IsFroxelVisible(uint3 GridCoordinate, float FootprintMargin)
 {
 	if (UseHZBOcclusionTest != 0)
 	{
-		float MinTileZ = ComputeDepthFromZSlice(GridCoordinate.z + 0 - FootprintMargin);
-		float MaxTileZ = ComputeDepthFromZSlice(GridCoordinate.z + 1 + FootprintMargin);
+		float MinTileZ = ComputeDepthFromZSlice(max(0, GridCoordinate.z + 0 - FootprintMargin));
+		float MaxTileZ = ComputeDepthFromZSlice(min(VolumeViewSize.z, GridCoordinate.z + 1 + FootprintMargin));
 
 		FScreenRect Rect = ComputeFroxelCullRect(GridCoordinate, MinTileZ, MaxTileZ, FootprintMargin);
 
