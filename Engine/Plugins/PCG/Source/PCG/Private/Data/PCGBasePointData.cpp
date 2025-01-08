@@ -2,6 +2,9 @@
 
 #include "Data/PCGBasePointData.h"
 
+#include "PCGContext.h"
+#include "Data/PCGPointArrayData.h"
+#include "Data/PCGPointData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGPointHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
@@ -717,18 +720,61 @@ FBox UPCGBasePointData::GetBounds() const
 	return Bounds;
 }
 
+void UPCGBasePointData::CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const
+{
+	const TConstPCGValueRange<FTransform> FromTransformRange = GetConstTransformValueRange();
+	const TConstPCGValueRange<float> FromSteepnessRange = GetConstSteepnessValueRange();
+	const TConstPCGValueRange<float> FromDensityRange = GetConstDensityValueRange();
+	const TConstPCGValueRange<FVector> FromBoundsMinRange = GetConstBoundsMinValueRange();
+	const TConstPCGValueRange<FVector> FromBoundsMaxRange = GetConstBoundsMaxValueRange();
+	const TConstPCGValueRange<FVector4> FromColorRange = GetConstColorValueRange();
+	const TConstPCGValueRange<int64> FromMetadataEntryRange = GetConstMetadataEntryValueRange();
+	const TConstPCGValueRange<int32> FromSeedRange = GetConstSeedValueRange();
+	
+	To->AllocateProperties(GetAllocatedProperties());
+
+	TPCGValueRange<FTransform> ToTransformRange = To->GetTransformValueRange(/*bAllocate=*/false);
+	TPCGValueRange<float> ToSteepnessRange = To->GetSteepnessValueRange(/*bAllocate=*/false);
+	TPCGValueRange<float> ToDensityRange = To->GetDensityValueRange(/*bAllocate=*/false);
+	TPCGValueRange<FVector> ToBoundsMinRange = To->GetBoundsMinValueRange(/*bAllocate=*/false);
+	TPCGValueRange<FVector> ToBoundsMaxRange = To->GetBoundsMaxValueRange(/*bAllocate=*/false);
+	TPCGValueRange<FVector4> ToColorRange = To->GetColorValueRange(/*bAllocate=*/false);
+	TPCGValueRange<int64> ToMetadataEntryRange = To->GetMetadataEntryValueRange(/*bAllocate=*/false);
+	TPCGValueRange<int32> ToSeedRange = To->GetSeedValueRange(/*bAllocate=*/false);
+
+	check(ReadStartIndex + Count <= GetNumPoints() && WriteStartIndex + Count <= To->GetNumPoints());
+
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const int32 ReadIndex = ReadStartIndex + Index;
+		const int32 WriteIndex = WriteStartIndex + Index;
+
+		ToTransformRange[WriteIndex] = FromTransformRange[ReadIndex];
+		ToDensityRange[WriteIndex] = FromDensityRange[ReadIndex];
+		ToBoundsMinRange[WriteIndex] = FromBoundsMinRange[ReadIndex];
+		ToBoundsMaxRange[WriteIndex] = FromBoundsMaxRange[ReadIndex];
+		ToColorRange[WriteIndex] = FromColorRange[ReadIndex];
+		ToSteepnessRange[WriteIndex] = FromSteepnessRange[ReadIndex];
+		ToSeedRange[WriteIndex] = FromSeedRange[ReadIndex];
+		ToMetadataEntryRange[WriteIndex] = FromMetadataEntryRange[ReadIndex];
+	}
+
+	To->DirtyCache();
+}
+
 void UPCGBasePointData::CopyPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices)
 {
 	return CopyPoints(InData, this, InDataIndices, false);
 }
 
-void UPCGBasePointData::CopyPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArray<int32>& InDataIndices, bool bCopyAll) const
+void UPCGBasePointData::CopyPoints(const UPCGBasePointData* From, UPCGBasePointData* To, const TArray<int32>& InDataIndices, bool bCopyAll)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::CopyPoints);
 	check(From);
 
 	const int32 NumPoints = bCopyAll ? From->GetNumPoints() : InDataIndices.Num();
 	To->SetNumPoints(NumPoints);
+	To->AllocateProperties(From->GetAllocatedProperties());
 
 	const TConstPCGValueRange<FTransform> FromTransformRange = From->GetConstTransformValueRange();
 	const TConstPCGValueRange<float> FromSteepnessRange = From->GetConstSteepnessValueRange();
@@ -739,14 +785,14 @@ void UPCGBasePointData::CopyPoints(const UPCGBasePointData* From, UPCGBasePointD
 	const TConstPCGValueRange<int64> FromMetadataEntryRange = From->GetConstMetadataEntryValueRange();
 	const TConstPCGValueRange<int32> FromSeedRange = From->GetConstSeedValueRange();
 
-	TPCGValueRange<FTransform> ToTransformRange = To->GetTransformValueRange();
-	TPCGValueRange<float> ToSteepnessRange = To->GetSteepnessValueRange();
-	TPCGValueRange<float> ToDensityRange = To->GetDensityValueRange();
-	TPCGValueRange<FVector> ToBoundsMinRange = To->GetBoundsMinValueRange();
-	TPCGValueRange<FVector> ToBoundsMaxRange = To->GetBoundsMaxValueRange();
-	TPCGValueRange<FVector4> ToColorRange = To->GetColorValueRange();
-	TPCGValueRange<int64> ToMetadataEntryRange = To->GetMetadataEntryValueRange();
-	TPCGValueRange<int32> ToSeedRange = To->GetSeedValueRange();
+	TPCGValueRange<FTransform> ToTransformRange = To->GetTransformValueRange(/*bAllocate=*/false);
+	TPCGValueRange<float> ToSteepnessRange = To->GetSteepnessValueRange(/*bAllocate=*/false);
+	TPCGValueRange<float> ToDensityRange = To->GetDensityValueRange(/*bAllocate=*/false);
+	TPCGValueRange<FVector> ToBoundsMinRange = To->GetBoundsMinValueRange(/*bAllocate=*/false);
+	TPCGValueRange<FVector> ToBoundsMaxRange = To->GetBoundsMaxValueRange(/*bAllocate=*/false);
+	TPCGValueRange<FVector4> ToColorRange = To->GetColorValueRange(/*bAllocate=*/false);
+	TPCGValueRange<int64> ToMetadataEntryRange = To->GetMetadataEntryValueRange(/*bAllocate=*/false);
+	TPCGValueRange<int32> ToSeedRange = To->GetSeedValueRange(/*bAllocate=*/false);
 
 	for (int32 Index = 0; Index < NumPoints; ++Index)
 	{

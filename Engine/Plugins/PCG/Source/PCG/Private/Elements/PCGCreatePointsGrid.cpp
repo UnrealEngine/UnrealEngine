@@ -216,7 +216,7 @@ bool FPCGCreatePointsGridElement::ExecuteInternal(FPCGContext* Context) const
 
 	auto InitFunc = [Context, Settings, CellSize, NumIterations, &PtData, &TransformRange, &SeedRange]()
 	{ 
-		PtData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+		PtData = FPCGContext::NewPointData_AnyThread(Context);
 		
 		check(PtData);
 				

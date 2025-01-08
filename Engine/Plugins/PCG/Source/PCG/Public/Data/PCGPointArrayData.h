@@ -17,7 +17,10 @@ public:
 	//~End UObject Interface
 
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const override;
+	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context) const override { return this; }
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
+	virtual void CopyPointsTo(UPCGBasePointData* OutData, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const;
+	virtual EPCGPointNativeProperties GetAllocatedProperties() const override { return PointArray.GetAllocatedProperties(); }
 
 	//~Begin UPCGBasePointData Interface
 	virtual bool IsValidRef(const PCGPointOctree::FPointRef& InPointRef) const override { return InPointRef.Index >= 0 && InPointRef.Index < GetNumPoints(); }

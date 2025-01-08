@@ -150,3 +150,62 @@ bool FPCGPointArray::Serialize(FArchive& Ar)
 
 	return true;
 }
+
+void FPCGPointArray::CopyPointsTo(FPCGPointArray& OutPointArray, int32 StartReadIndex, int32 StartWriteIndex, int32 Count) const
+{
+	Transform.CopyTo(OutPointArray.Transform, StartReadIndex, StartWriteIndex, Count);
+	Density.CopyTo(OutPointArray.Density, StartReadIndex, StartWriteIndex, Count);
+	BoundsMin.CopyTo(OutPointArray.BoundsMin, StartReadIndex, StartWriteIndex, Count);
+	BoundsMax.CopyTo(OutPointArray.BoundsMax, StartReadIndex, StartWriteIndex, Count);
+	Color.CopyTo(OutPointArray.Color, StartReadIndex, StartWriteIndex, Count);
+	Steepness.CopyTo(OutPointArray.Steepness, StartReadIndex, StartWriteIndex, Count);
+	Seed.CopyTo(OutPointArray.Seed, StartReadIndex, StartWriteIndex, Count);
+	MetadataEntry.CopyTo(OutPointArray.MetadataEntry, StartReadIndex, StartWriteIndex, Count);
+}
+
+EPCGPointNativeProperties FPCGPointArray::GetAllocatedProperties() const
+{
+	EPCGPointNativeProperties AllocatedProperties = EPCGPointNativeProperties::None;
+
+	if (Transform.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::Transform;
+	}
+
+	if (Density.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::Density;
+	}
+
+	if (BoundsMin.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::BoundsMin;
+	}
+
+	if (BoundsMax.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::BoundsMax;
+	}
+
+	if (Color.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::Color;
+	}
+
+	if (Steepness.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::Steepness;
+	}
+
+	if (Seed.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::Seed;
+	}
+
+	if (MetadataEntry.IsAllocated())
+	{
+		AllocatedProperties |= EPCGPointNativeProperties::MetadataEntry;
+	}
+
+	return AllocatedProperties;
+}

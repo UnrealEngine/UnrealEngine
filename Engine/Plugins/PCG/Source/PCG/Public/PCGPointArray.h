@@ -182,6 +182,30 @@ public:
 		Ar << Values;
 	}
 
+	FORCEINLINE void CopyTo(FPCGPointArrayProperty<T>& OutProperty, int32 StartReadIndex, int32 StartWriteIndex, int32 Count) const
+	{
+		check(StartReadIndex + Count <= NumValues && StartWriteIndex + Count <= OutProperty.NumValues);
+		if (!IsAllocated())
+		{
+			if (!OutProperty.IsAllocated())
+			{
+				OutProperty.Value = Value;
+			}
+			else
+			{
+				for (int32 Index = StartWriteIndex; Index < StartWriteIndex + Count; ++Index)
+				{
+					OutProperty.Values[Index] = Value;
+				}
+			}
+		}
+		else
+		{
+			check(OutProperty.IsAllocated());
+			std::memcpy(&OutProperty.Values[StartWriteIndex], &Values[StartReadIndex], sizeof(T) * Count);
+		}
+	}
+
 private:
 	// Array containing values if allocated
 	TArray<T> Values;
@@ -203,6 +227,7 @@ public:
 	void SetNumPoints(int32 InNumPoints);
 	int32 GetNumPoints() const { return NumPoints; }
 		
+	EPCGPointNativeProperties GetAllocatedProperties() const;
 	void Allocate(EPCGPointNativeProperties InProperties);
 	void Free(EPCGPointNativeProperties InProperties);
 	void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements);
@@ -299,7 +324,8 @@ public:
 
 	// WithSerializer & WithIdenticalViaEquality needed for this struct to properly serialize
 	bool Serialize(FArchive& Ar);
-		
+
+	void CopyPointsTo(FPCGPointArray& OutPointArray, int32 InStartReadIndex, int32 InStartWriteIndex, int32 Count) const;
 private:
 	FPCGPointArrayProperty<FTransform>	Transform;
 	FPCGPointArrayProperty<float>		Density;

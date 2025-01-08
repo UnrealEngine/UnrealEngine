@@ -11,6 +11,7 @@
 
 class UPCGNode;
 class UPCGPointData;
+class UPCGBasePointData;
 class UPCGSurfaceData;
 class UPCGSurfaceSamplerSettings;
 
@@ -78,14 +79,21 @@ namespace PCGSurfaceSampler
 	struct FSurfaceSamplerIterationState
 	{
 		FSurfaceSamplerData SamplerData;
+
+		UPCGBasePointData* OutputData = nullptr;
+
+		// This will be set to the same value as OutputData when using UPCGPointData type to support deprecated code
+		UE_DEPRECATED(5.6, "Use OutputData instead")
 		UPCGPointData* OutputPoints = nullptr;
 	};
 
 	/** Sample a surface and returns the resulting point data. Can't be timesliced. */
+	PCG_API UPCGBasePointData* SampleSurface(FPCGContext* Context, const FSurfaceSamplerParams& ExecutionParams, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, const FBox& EffectiveBounds);
+		
 	PCG_API UPCGPointData* SampleSurface(FPCGContext* Context, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, const FBox& EffectiveBounds, const FSurfaceSamplerParams& ExecutionParams);
 
 	/** Sample a surface and write the results in the given point data. Can be timesliced, and will return false if the processing is not done, true otherwise. */
-	bool SampleSurface(FPCGContext* Context, const FSurfaceSamplerData& SamplerData, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, UPCGPointData* SampledData, const bool bTimeSlicingIsEnabled = false);
+	bool SampleSurface(FPCGContext* Context, const FSurfaceSamplerData& SamplerData, const UPCGSurfaceData* InSurface, const UPCGSpatialData* InBoundingShape, UPCGBasePointData* SampledData, const bool bTimeSlicingIsEnabled = false);
 }
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -161,6 +169,7 @@ public:
 	virtual void GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const override;
 	// Might be sampling landscape or other external data, worth computing a full CRC in case we can halt change propagation/re-executions
 	virtual bool ShouldComputeFullOutputDataCrc(FPCGContext* Context) const override { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* InContext) const override;

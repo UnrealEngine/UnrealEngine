@@ -110,6 +110,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual TConstPCGValueRange<int64> GetConstMetadataEntryValueRange() const override;
 	
 	virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
+
+	virtual void CopyPointsTo(UPCGBasePointData* OutData, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const override;
 	// ~End UPCGBasePointData interface
 
 	// ~Begin UPCGSpatialData interface

@@ -5,7 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGVolume.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 
 #include "Elements/PCGCreatePointsGrid.h"
 
@@ -55,18 +55,18 @@ bool FPCGCreatePointsGridTest_CellCenter::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 100);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 100);
 
-	UTEST_EQUAL("Point 0 has the correct transform,", OutPoints[0].Transform, FTransform(FRotator::ZeroRotator, FVector(-450.0, -450.0, 0), FVector::One()));
-	UTEST_EQUAL("Point 23 has the correct transform,", OutPoints[23].Transform, FTransform(FRotator::ZeroRotator, FVector(-150.0, -250.0, 0), FVector::One()));
-	UTEST_EQUAL("Point 65 has the correct transform,", OutPoints[65].Transform, FTransform(FRotator::ZeroRotator, FVector(50.0, 150.0, 0), FVector::One()));
-	UTEST_EQUAL("Point 92 has the correct transform,", OutPoints[92].Transform, FTransform(FRotator::ZeroRotator, FVector(-250.0, 450.0, 0), FVector::One()));
+	UTEST_EQUAL("Point 0 has the correct transform,", Transforms[0], FTransform(FRotator::ZeroRotator, FVector(-450.0, -450.0, 0), FVector::One()));
+	UTEST_EQUAL("Point 23 has the correct transform,", Transforms[23], FTransform(FRotator::ZeroRotator, FVector(-150.0, -250.0, 0), FVector::One()));
+	UTEST_EQUAL("Point 65 has the correct transform,", Transforms[65], FTransform(FRotator::ZeroRotator, FVector(50.0, 150.0, 0), FVector::One()));
+	UTEST_EQUAL("Point 92 has the correct transform,", Transforms[92], FTransform(FRotator::ZeroRotator, FVector(-250.0, 450.0, 0), FVector::One()));
 
 	return true;
 }
@@ -82,20 +82,20 @@ bool FPCGCreatePointsGridTest_CellCorner::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
 	// Cell Corners generate (10 + 1) * (10 + 1) * 2
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 242);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 242);
 
-	UTEST_EQUAL("Point 0 has the correct transform,", OutPoints[0].Transform, FTransform(FRotator::ZeroRotator, FVector(-500.0, -500.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 23 has the correct transform,", OutPoints[23].Transform, FTransform(FRotator::ZeroRotator, FVector(-400.0, -300.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 65 has the correct transform,", OutPoints[65].Transform, FTransform(FRotator::ZeroRotator, FVector(500.0, 0.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 92 has the correct transform,", OutPoints[92].Transform, FTransform(FRotator::ZeroRotator, FVector(-100.0, 300.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 145 has the correct transform,", OutPoints[145].Transform, FTransform(FRotator::ZeroRotator, FVector(-300.0, -300.0, 50.0), FVector::One()));
+	UTEST_EQUAL("Point 0 has the correct transform,", Transforms[0], FTransform(FRotator::ZeroRotator, FVector(-500.0, -500.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 23 has the correct transform,", Transforms[23], FTransform(FRotator::ZeroRotator, FVector(-400.0, -300.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 65 has the correct transform,", Transforms[65], FTransform(FRotator::ZeroRotator, FVector(500.0, 0.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 92 has the correct transform,", Transforms[92], FTransform(FRotator::ZeroRotator, FVector(-100.0, 300.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 145 has the correct transform,", Transforms[145], FTransform(FRotator::ZeroRotator, FVector(-300.0, -300.0, 50.0), FVector::One()));
 
 	return true;
 }
@@ -111,18 +111,18 @@ bool FPCGCreatePointsGridTest_XYCenter::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 4);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 4);
 
-	UTEST_EQUAL("Point 0 has the correct transform,", OutPoints[0].Transform, FTransform(FRotator::ZeroRotator, FVector(-50.0, -50.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(50.0, -50.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 2 has the correct transform,", OutPoints[2].Transform, FTransform(FRotator::ZeroRotator, FVector(-50.0, 50.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(50.0, 50.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 0 has the correct transform,", Transforms[0], FTransform(FRotator::ZeroRotator, FVector(-50.0, -50.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(50.0, -50.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 2 has the correct transform,", Transforms[2], FTransform(FRotator::ZeroRotator, FVector(-50.0, 50.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(50.0, 50.0, 0.0), FVector::One()));
 
 	return true;
 }
@@ -138,18 +138,18 @@ bool FPCGCreatePointsGridTest_XYCorner::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 9);
 
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, -100.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(-100.0, 0.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 5 has the correct transform,", OutPoints[5].Transform, FTransform(FRotator::ZeroRotator, FVector(100.0, 0.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 7 has the correct transform,", OutPoints[7].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 100.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(0.0, -100.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(-100.0, 0.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 5 has the correct transform,", Transforms[5], FTransform(FRotator::ZeroRotator, FVector(100.0, 0.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 7 has the correct transform,", Transforms[7], FTransform(FRotator::ZeroRotator, FVector(0.0, 100.0, 0.0), FVector::One()));
 
 	return true;
 }
@@ -165,18 +165,18 @@ bool FPCGCreatePointsGridTest_XZCenter::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 4);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 4);
 
-	UTEST_EQUAL("Point 0 has the correct transform,", OutPoints[0].Transform, FTransform(FRotator::ZeroRotator, FVector(-50.0, 0.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(50.0, 0.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 2 has the correct transform,", OutPoints[2].Transform, FTransform(FRotator::ZeroRotator, FVector(-50.0, 0.0, 50.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(50.0, 0.0, 50.0), FVector::One()));
+	UTEST_EQUAL("Point 0 has the correct transform,", Transforms[0], FTransform(FRotator::ZeroRotator, FVector(-50.0, 0.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(50.0, 0.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 2 has the correct transform,", Transforms[2], FTransform(FRotator::ZeroRotator, FVector(-50.0, 0.0, 50.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(50.0, 0.0, 50.0), FVector::One()));
 	
 	return true;
 }
@@ -192,18 +192,18 @@ bool FPCGCreatePointsGridTest_XZCorner::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 9);
 
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, -100.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(-100.0, 0.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 5 has the correct transform,", OutPoints[5].Transform, FTransform(FRotator::ZeroRotator, FVector(100.0, 0.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 7 has the correct transform,", OutPoints[7].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 100.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, -100.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(-100.0, 0.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 5 has the correct transform,", Transforms[5], FTransform(FRotator::ZeroRotator, FVector(100.0, 0.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 7 has the correct transform,", Transforms[7], FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 100.0), FVector::One()));
 
 	return true;
 }
@@ -219,18 +219,18 @@ bool FPCGCreatePointsGridTest_YZCenter::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 4);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 4);
 
-	UTEST_EQUAL("Point 0 has the correct transform,", OutPoints[0].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, -50.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 50.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 2 has the correct transform,", OutPoints[2].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, -50.0, 50.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 50.0, 50.0), FVector::One()));
+	UTEST_EQUAL("Point 0 has the correct transform,", Transforms[0], FTransform(FRotator::ZeroRotator, FVector(0.0, -50.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(0.0, 50.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 2 has the correct transform,", Transforms[2], FTransform(FRotator::ZeroRotator, FVector(0.0, -50.0, 50.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(0.0, 50.0, 50.0), FVector::One()));
 
 	return true;
 }
@@ -246,18 +246,18 @@ bool FPCGCreatePointsGridTest_YZCorner::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 9);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 9);
 
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, -100.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, -100.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 5 has the correct transform,", OutPoints[5].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 100.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 7 has the correct transform,", OutPoints[7].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 100.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, -100.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(0.0, -100.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 5 has the correct transform,", Transforms[5], FTransform(FRotator::ZeroRotator, FVector(0.0, 100.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 7 has the correct transform,", Transforms[7], FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 100.0), FVector::One()));
 
 	return true;
 }
@@ -305,15 +305,15 @@ bool FPCGCreatePointsGridTest_OversizedCell::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 1);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 1);
 
-	UTEST_EQUAL("Point 0 has the correct transform,", OutPoints[0].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 0 has the correct transform,", Transforms[0], FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 0.0), FVector::One()));
 
 	return true;
 }
@@ -341,24 +341,24 @@ bool FPCGCreatePointsGridTest_LocalCenter::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 4);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 4);
 
 	// Check to see if the position of the points are within the bounds of the volume
-	for (int i = 0; i < OutPoints.Num(); ++i)
+	for (int i = 0; i < Transforms.Num(); ++i)
 	{
-		UTEST_TRUE(FString::Format(TEXT("Point {0}, {1} is within the volume"), { i }), TestBounds.IsInsideOrOn(OutPoints[i].Transform.GetLocation()));
+		UTEST_TRUE(FString::Format(TEXT("Point {0}, {1} is within the volume"), { i }), TestBounds.IsInsideOrOn(Transforms[i].GetLocation()));
 	}
 
-	UTEST_EQUAL("Point 0 has the correct transform,", OutPoints[0].Transform, FTransform(FRotator::ZeroRotator, FVector(50.0, 50.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(150.0, 50.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 2 has the correct transform,", OutPoints[2].Transform, FTransform(FRotator::ZeroRotator, FVector(50.0, 150.0, 0.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(150.0, 150.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 0 has the correct transform,", Transforms[0], FTransform(FRotator::ZeroRotator, FVector(50.0, 50.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(150.0, 50.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 2 has the correct transform,", Transforms[2], FTransform(FRotator::ZeroRotator, FVector(50.0, 150.0, 0.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(150.0, 150.0, 0.0), FVector::One()));
 	
 	return true;
 }
@@ -386,25 +386,25 @@ bool FPCGCreatePointsGridTest_LocalCorner::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FTransform> Transforms = OutPointData->GetConstTransformValueRange();
 
 	//Cell Corners generate (2 + 1) * (2 + 1) * 2
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 18);
+	UTEST_EQUAL("Output point count", Transforms.Num(), 18);
 
 	// Check to see if the position of the points are within the bounds of the volume
-	for (int i = 0; i < OutPoints.Num(); ++i)
+	for (int i = 0; i < Transforms.Num(); ++i)
 	{
-		UTEST_TRUE(FString::Format(TEXT("Point {0} is within the volume"), { i }), TestBounds.IsInsideOrOn(OutPoints[i].Transform.GetLocation()));
+		UTEST_TRUE(FString::Format(TEXT("Point {0} is within the volume"), { i }), TestBounds.IsInsideOrOn(Transforms[i].GetLocation()));
 	}
 
-	UTEST_EQUAL("Point 1 has the correct transform,", OutPoints[1].Transform, FTransform(FRotator::ZeroRotator, FVector(100.0, 0.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 3 has the correct transform,", OutPoints[3].Transform, FTransform(FRotator::ZeroRotator, FVector(0.0, 100.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 5 has the correct transform,", OutPoints[5].Transform, FTransform(FRotator::ZeroRotator, FVector(200.0, 100.0, -50.0), FVector::One()));
-	UTEST_EQUAL("Point 11 has the correct transform,", OutPoints[11].Transform, FTransform(FRotator::ZeroRotator, FVector(200.0, 0.0, 50.0), FVector::One()));
+	UTEST_EQUAL("Point 1 has the correct transform,", Transforms[1], FTransform(FRotator::ZeroRotator, FVector(100.0, 0.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 3 has the correct transform,", Transforms[3], FTransform(FRotator::ZeroRotator, FVector(0.0, 100.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 5 has the correct transform,", Transforms[5], FTransform(FRotator::ZeroRotator, FVector(200.0, 100.0, -50.0), FVector::One()));
+	UTEST_EQUAL("Point 11 has the correct transform,", Transforms[11], FTransform(FRotator::ZeroRotator, FVector(200.0, 0.0, 50.0), FVector::One()));
 
 	return true;
 }

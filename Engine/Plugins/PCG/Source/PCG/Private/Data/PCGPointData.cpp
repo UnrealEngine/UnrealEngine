@@ -362,6 +362,18 @@ UPCGSpatialData* UPCGPointData::CopyInternal(FPCGContext* Context) const
 	return NewPointData;
 }
 
+void UPCGPointData::CopyPointsTo(UPCGBasePointData* OutData, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const
+{
+	if (UPCGPointData* OutPointData = Cast<UPCGPointData>(OutData))
+	{
+		std::memcpy(&OutPointData->GetMutablePoints()[WriteStartIndex], &Points[ReadStartIndex], sizeof(FPCGPoint) * Count);
+	}
+	else
+	{
+		Super::CopyPointsTo(OutData, ReadStartIndex, WriteStartIndex, Count);
+	}
+}
+
 void UPCGPointData::MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
 {
 	if (RangeStartIndex != MoveToIndex && NumElements > 0)

@@ -6,6 +6,7 @@
 #include "Data/PCGDifferenceData.h"
 #include "Data/PCGIntersectionData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGProjectionData.h"
 #include "Data/PCGUnionData.h"
 #include "Elements/PCGExecuteBlueprint.h"
@@ -19,6 +20,36 @@ UPCGSpatialData::UPCGSpatialData(const FObjectInitializer& ObjectInitializer)
 {
 	Metadata = ObjectInitializer.CreateDefaultSubobject<UPCGMetadata>(this, TEXT("Metadata"));
 	Metadata->SetupLayer(PCGMetadataLayerID::Data, /*bIsDefault=*/true);
+}
+
+const UPCGBasePointData* UPCGSpatialData::ToBasePointData(FPCGContext* Context) const
+{
+	if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+	{
+		return ToPointArrayData(Context);
+	}
+	else
+	{
+		return ToPointData(Context);
+	}
+}
+
+const UPCGPointArrayData* UPCGSpatialData::ToPointArrayData(FPCGContext* Context) const
+{
+	// @todo_pcg: this is sub-optimal but until we implement this in other spatial types (including the cached types) it works.
+	if (const UPCGPointData* PointData = ToPointData(Context))
+	{
+		UPCGPointArrayData* PointArrayData = FPCGContext::NewObject_AnyThread<UPCGPointArrayData>(Context);
+		PointArrayData->InitializeFromData(PointData);
+
+		UPCGBasePointData::CopyPoints(PointData, PointArrayData, {}, /*bCopyAll=*/true);
+
+		return PointArrayData;
+	}
+	else
+	{
+		return nullptr;
+	}
 }
 
 void UPCGSpatialDataWithPointCache::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

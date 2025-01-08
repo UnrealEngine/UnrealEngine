@@ -8,6 +8,8 @@
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGSpatialData.h"
+#include "Data/PCGPointData.h"
+#include "Data/PCGPointArrayData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
@@ -24,6 +26,11 @@
 
 #define LOCTEXT_NAMESPACE "PCGContext"
 
+TAutoConsoleVariable<bool> CVarPCGEnablePointArrayData(
+	TEXT("pcg.Experimental.EnablePointArrayData"),
+	false,
+	TEXT("Whether to use the new UPCGPointArrayData when calling FPCGContext::CreatePointData_AnyThread"));
+
 namespace PCGContextHelpers
 {
 	template <typename T>
@@ -32,6 +39,18 @@ namespace PCGContextHelpers
 		// Override were using the first entry (0) by default.
 		FPCGAttributeAccessorKeysEntries FirstEntry(PCGMetadataEntryKey(0));
 		return InAccessor.Get<T>(OutValue, FirstEntry, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+	}
+}
+
+UPCGBasePointData* FPCGContext::NewPointData_AnyThread(FPCGContext* Context)
+{
+	if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+	{
+		return NewObject_AnyThread<UPCGPointArrayData>(Context);
+	}
+	else
+	{
+		return NewObject_AnyThread<UPCGPointData>(Context);
 	}
 }
 

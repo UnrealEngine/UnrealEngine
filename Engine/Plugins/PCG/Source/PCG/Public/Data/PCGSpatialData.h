@@ -12,7 +12,9 @@
 
 class AActor;
 struct FPCGContext;
+class UPCGBasePointData;
 class UPCGPointData;
+class UPCGPointArrayData;
 class UPCGIntersectionData;
 class UPCGUnionData;
 class UPCGDifferenceData;
@@ -89,6 +91,10 @@ public:
 	const UPCGPointData* ToPointDataWithContext(UPARAM(ref) FPCGContext& Context) const { return ToPointData(&Context); }
 
 	virtual const UPCGPointData* ToPointData(FPCGContext* Context, const FBox& InBounds = FBox(EForceInit::ForceInit)) const PURE_VIRTUAL(UPCGSpatialData::ToPointData, return nullptr;);
+
+	virtual const UPCGPointArrayData* ToPointArrayData(FPCGContext* Context) const;
+
+	const UPCGBasePointData* ToBasePointData(FPCGContext* Context) const;
 
 	/** Sample rotation, scale and other attributes from this data at the query position. Returns true if Transform location and Bounds overlaps this data. */
 	virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const PURE_VIRTUAL(UPCGSpatialData::SamplePoint, return false;);

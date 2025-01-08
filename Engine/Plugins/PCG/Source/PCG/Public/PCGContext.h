@@ -12,12 +12,15 @@
 
 #include "PCGContext.generated.h"
 
+class UPCGBasePointData;
 class UPCGComponent;
 class UPCGGraphInterface;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
 struct FPCGSettingsOverridableParam;
 struct FPCGStack;
+
+extern PCG_API TAutoConsoleVariable<bool> CVarPCGEnablePointArrayData;
 
 namespace PCGContextHelpers
 {
@@ -118,6 +121,9 @@ struct PCG_API FPCGContext
 		ensure(Context != nullptr || IsInGameThread());
 		return Context ? Context->NewObject_AnyThread_Impl<T>(std::forward<Args>(InArgs)...) : ::NewObject<T>(std::forward<Args>(InArgs)...);
 	}
+
+	// Temporary so that we can toggle between UPCGPointData and UPCGPointArrayData with a CVar
+	static UPCGBasePointData* NewPointData_AnyThread(FPCGContext* Context);
 
 	bool ContainsAsyncObject(const UObject* InAsyncObject) { return AsyncObjects.Contains(InAsyncObject); }
 
