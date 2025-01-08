@@ -312,10 +312,12 @@ public:
 	{
 		if (SelectedPoint != INDEX_NONE && InViewportClient->GetCurrentWidgetAxis() != EAxisList::None)
 		{
-			const ALandscapeProxy* LandscapeProxy = EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-			const FTransform LandscapeToWorld = LandscapeProxy->LandscapeActorToWorld();
+			if (const ALandscapeProxy* LandscapeProxy = EdMode->CurrentToolTarget.LandscapeInfo.IsValid() ? EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() : nullptr)
+			{
+				const FTransform LandscapeToWorld = LandscapeProxy->LandscapeActorToWorld();
 
-			Points[SelectedPoint] += LandscapeToWorld.InverseTransformVector(InDrag);
+				Points[SelectedPoint] += LandscapeToWorld.InverseTransformVector(InDrag);
+			}
 
 			return true;
 		}
@@ -326,8 +328,8 @@ public:
 	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override
 	{
 		// The editor can try to render the tool before the UpdateLandscapeEditorData command runs and the landscape editor realizes that the landscape has been hidden/deleted
-		const ALandscapeProxy* LandscapeProxy = EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-		if (LandscapeProxy && NumPoints > 0)
+		const ALandscapeProxy* LandscapeProxy = EdMode->CurrentToolTarget.LandscapeInfo.IsValid() ? EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() : nullptr;
+		if ((LandscapeProxy != nullptr) && (NumPoints > 0))
 		{
 			const FTransform LandscapeToWorld = LandscapeProxy->LandscapeActorToWorld();
 
@@ -357,8 +359,8 @@ public:
 					SpriteTexture->GetResource(),
 					SpriteColor,
 					SDPG_Foreground,
-					0, static_cast<float>(SpriteTexture->GetResource()->GetSizeX()),
-					0, static_cast<float>(SpriteTexture->GetResource()->GetSizeY()),
+					/*U = */0.f, /*UL = */0.f, 
+					/*V = */0.f, /*VL = */0.f,
 					SE_BLEND_Masked);
 			}
 			PDI->SetHitProxy(NULL);
@@ -423,11 +425,7 @@ public:
 		if (SelectedPoint != INDEX_NONE)
 		{
 			// The editor can try to render the transform widget before the landscape editor ticks and realizes that the landscape has been hidden/deleted
-			const ALandscapeProxy* LandscapeProxy = EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-			if (LandscapeProxy)
-			{
-				return true;
-			}
+			return EdMode->CurrentToolTarget.LandscapeInfo.IsValid() && (EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() != nullptr);
 		}
 
 		return false;

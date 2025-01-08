@@ -1189,15 +1189,16 @@ public:
 
 		Super::Tick(ViewportClient, DeltaTime);
 
-		if (HeightmapFlattenPreviewComponent != nullptr)
+		const ALandscapeProxy* LandscapeProxy = this->EdMode->CurrentToolTarget.LandscapeInfo.IsValid() ? this->EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() : nullptr;
+		if ((LandscapeProxy != nullptr) && (HeightmapFlattenPreviewComponent != nullptr))
 		{
 			bool bShowGrid = this->EdMode->UISettings->bUseFlattenTarget && this->EdMode->UISettings->bShowFlattenTargetPreview;
 			HeightmapFlattenPreviewComponent->SetVisibility(bShowGrid);
 
 			// Always adjust the preview component's Z so that we react to the FlattenTarget changes in the details panel, which greatly helps eyeballing the adjustment : 
-			const FTransform LocalToWorld = this->EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy()->ActorToWorld();
+			const FTransform LocalToWorld = LandscapeProxy->ActorToWorld();
 			FVector Origin = HeightmapFlattenPreviewComponent->GetRelativeLocation();
-			Origin.Z = ConvertFlattenTargetToLocalZ(/*bInReturnPreviewValueIfActive = */true);
+			Origin.Z = ConvertFlattenTargetToLocalZ(LandscapeProxy, /*bInReturnPreviewValueIfActive = */true);
 			HeightmapFlattenPreviewComponent->SetRelativeLocation(Origin, /*bSweep = */false);
 		}
 	}
@@ -1226,7 +1227,8 @@ public:
 
 		if (ViewportClient->IsLevelEditorClient())
 		{
-			if (HeightmapFlattenPreviewComponent != nullptr)
+			const ALandscapeProxy* LandscapeProxy = this->EdMode->CurrentToolTarget.LandscapeInfo.IsValid() ? this->EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() : nullptr;
+			if ((LandscapeProxy != nullptr) && (HeightmapFlattenPreviewComponent != nullptr))
 			{
 				FVector MousePosition;
 				if (this->EdMode->LandscapeMouseTrace((FEditorViewportClient*)ViewportClient, x, y, MousePosition))
@@ -1235,7 +1237,7 @@ public:
 					FVector Origin;
 					Origin.X = FMath::RoundToDouble(MousePosition.X);
 					Origin.Y = FMath::RoundToDouble(MousePosition.Y);
-					Origin.Z = ConvertFlattenTargetToLocalZ(/*bInReturnPreviewValueIfActive = */true);
+					Origin.Z = ConvertFlattenTargetToLocalZ(LandscapeProxy, /*bInReturnPreviewValueIfActive = */true);
 					HeightmapFlattenPreviewComponent->SetRelativeLocation(Origin, false);
 
 					// Clamp the value to the height map
@@ -1261,9 +1263,9 @@ public:
 
 		this->EdMode->UISettings->bFlattenEyeDropperModeMousingOverViewport = false;
 
-		if (ToolTarget::TargetType == ELandscapeToolTargetType::Heightmap)
+		ALandscapeProxy* LandscapeProxy = this->EdMode->CurrentToolTarget.LandscapeInfo.IsValid() ? this->EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() : nullptr;
+		if ((LandscapeProxy != nullptr) && (ToolTarget::TargetType == ELandscapeToolTargetType::Heightmap))
 		{
-			ALandscapeProxy* LandscapeProxy = this->EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
 			HeightmapFlattenPreviewComponent = NewObject<UStaticMeshComponent>(LandscapeProxy, NAME_None, RF_Transient);
 			HeightmapFlattenPreviewComponent->SetStaticMesh(HeightmapFlattenPlaneMesh);
 			HeightmapFlattenPreviewComponent->SetCanEverAffectNavigation(false);
@@ -1274,9 +1276,9 @@ public:
 			HeightmapFlattenPreviewComponent->SetVisibility(bShowGrid);
 
 			// Try to set a sane initial location for the preview grid
-			const FTransform LocalToWorld = this->EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy()->GetRootComponent()->GetComponentToWorld();
+			const FTransform LocalToWorld = LandscapeProxy->GetRootComponent()->GetComponentToWorld();
 			FVector Origin = FVector::ZeroVector;
-			Origin.Z = ConvertFlattenTargetToLocalZ(/*bInReturnPreviewValueIfActive = */false);
+			Origin.Z = ConvertFlattenTargetToLocalZ(LandscapeProxy, /*bInReturnPreviewValueIfActive = */false);
 			HeightmapFlattenPreviewComponent->SetRelativeLocation(Origin, false);
 		}
 	}
@@ -1298,9 +1300,9 @@ public:
 	}
 
 private:
-	double ConvertFlattenTargetToLocalZ(bool bInReturnPreviewValueIfActive) const
+	double ConvertFlattenTargetToLocalZ(const ALandscapeProxy* InLandscapeProxy, bool bInReturnPreviewValueIfActive) const
 	{
-		const FTransform LocalToWorld = this->EdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy()->ActorToWorld();
+		const FTransform LocalToWorld = InLandscapeProxy->ActorToWorld();
 		return (FMath::RoundToDouble((this->EdMode->UISettings->GetFlattenTarget(bInReturnPreviewValueIfActive) - LocalToWorld.GetTranslation().Z) / LocalToWorld.GetScale3D().Z * LANDSCAPE_INV_ZSCALE) - 0.1f) * LANDSCAPE_ZSCALE;
 	}
 };
