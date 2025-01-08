@@ -13,10 +13,14 @@ enum class ENDIObjectPropertyReaderSourceMode : uint8
 {
 	/** Source object is found in the order of object binding, source actor. */
 	Binding,
-	/** Source object is found use the attached parent actor. */
+	/** Source object is found use the attached parent actor, i.e. the owner components actor. */
 	AttachParentActor,
 	/** Source object is found in the order of object binding, source actor, then attached parent actor. */
 	BindingThenAttachParentActor,
+	/** Source object is the attach parent, i.e. the owner component. */
+	AttachParent,
+	/** Source object is found in the order of object binding, source actor, then attached parent. */
+	BindingThenAttachParent
 };
 
 
@@ -66,14 +70,14 @@ public:
 	ENDIObjectPropertyReaderSourceMode SourceMode = ENDIObjectPropertyReaderSourceMode::Binding;
 
 	/** User parameter Object binding to read properties from. */
-	UPROPERTY(EditAnywhere, Category = "UObjectPropertyReader", meta = (EditCondition = "SourceMode != ENDIObjectPropertyReaderSourceMode::AttachParentActor", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "UObjectPropertyReader", meta = (EditCondition = "SourceMode != ENDIObjectPropertyReaderSourceMode::AttachParent && SourceMode != ENDIObjectPropertyReaderSourceMode::AttachParentActor", EditConditionHides))
 	FNiagaraUserParameterBinding UObjectParameterBinding;
 
 	UPROPERTY(EditAnywhere, Category = "UObjectPropertyReader")
 	TArray<FNiagaraUObjectPropertyReaderRemap> PropertyRemap;
 
 	/** Optional source actor to use, if the user parameter binding is valid this will be ignored. */
-	UPROPERTY(EditAnywhere, Category = "UObjectPropertyReader", meta = (EditCondition = "SourceMode != ENDIObjectPropertyReaderSourceMode::AttachParentActor", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "UObjectPropertyReader", meta = (EditCondition = "SourceMode != ENDIObjectPropertyReaderSourceMode::AttachParent && SourceMode != ENDIObjectPropertyReaderSourceMode::AttachParentActor", EditConditionHides))
 	TSoftObjectPtr<AActor> SourceActor;
 
 	/**

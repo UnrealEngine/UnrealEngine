@@ -784,16 +784,32 @@ bool UNiagaraDataInterfaceUObjectPropertyReader::PerInstanceTick(void* PerInstan
 
 	// Resolve our source object
 	UObject* ObjectBinding = nullptr;
-	if (SourceMode != ENDIObjectPropertyReaderSourceMode::AttachParentActor)
 	{
-		ObjectBinding = InstanceData_GT->UObjectBinding.GetValue();
-		ObjectBinding = ObjectBinding ? ObjectBinding : SourceActor.Get();
-	}
-	if (SourceMode != ENDIObjectPropertyReaderSourceMode::Binding && ObjectBinding == nullptr)
-	{
-		if (USceneComponent* AttachComponent = SystemInstance->GetAttachComponent())
+		// Try Object Binding?
+		const bool bTryObjectBinding =
+			SourceMode == ENDIObjectPropertyReaderSourceMode::Binding ||
+			SourceMode == ENDIObjectPropertyReaderSourceMode::BindingThenAttachParentActor ||
+			SourceMode == ENDIObjectPropertyReaderSourceMode::BindingThenAttachParent;
+		if (bTryObjectBinding)
 		{
-			ObjectBinding = AttachComponent->GetAttachParentActor();
+			ObjectBinding = InstanceData_GT->UObjectBinding.GetValue();
+			ObjectBinding = ObjectBinding ? ObjectBinding : SourceActor.Get();
+		}
+
+		// If that failed do we look at the parent / parent actor?
+		if (ObjectBinding == nullptr)
+		{
+			if (SourceMode == ENDIObjectPropertyReaderSourceMode::AttachParent || SourceMode == ENDIObjectPropertyReaderSourceMode::BindingThenAttachParent )
+			{
+				ObjectBinding = SystemInstance->GetAttachComponent();
+			}
+			else if (SourceMode == ENDIObjectPropertyReaderSourceMode::AttachParentActor || SourceMode == ENDIObjectPropertyReaderSourceMode::BindingThenAttachParentActor)
+			{
+				if (USceneComponent* AttachComponent = SystemInstance->GetAttachComponent())
+				{
+					ObjectBinding = AttachComponent->GetAttachParentActor();
+				}
+			}
 		}
 	}
 
