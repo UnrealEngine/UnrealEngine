@@ -258,11 +258,14 @@ struct FBuiltInGameFeaturePluginBehaviorOptions
 	/** Force this GFP to load synchronously even if async loading is allowed */
 	bool bForceSyncLoading = false;
 
-	/** Log Warning if loading this GFP forces dependencies to be created, useful for catching GFP load filtering bugs */
-	bool bLogWarningOnForcedDependencyCreation = false;
-
 	/** Batch process GFPs if/when possible (could be used when processing multiple plugins)*/
 	bool bBatchProcess = false;
+
+	/** Disallows downloading, useful for conditionally loading content only if it's already been installed */
+	bool bDoNotDownload = false;
+
+	/** Log Warning if loading this GFP forces dependencies to be created, useful for catching GFP load filtering bugs */
+	bool bLogWarningOnForcedDependencyCreation = false;
 
 	/** Log Error if loading this GFP forces dependencies to be created, useful for catching GFP load filtering bugs */
 	bool bLogErrorOnForcedDependencyCreation = false;
@@ -406,7 +409,7 @@ struct GAMEFEATURES_API FInstallBundlePluginProtocolOptions
 	/** Allow the GFP to load INI files, should only be allowed for trusted content */
 	bool bAllowIniLoading : 1;
 
-	/** Disallows downloading, useful for conditionally loading content only if it's already been installed **/
+	/** Disallows downloading, useful for conditionally loading content only if it's already been installed */
 	bool bDoNotDownload : 1;
 
 	bool operator==(const FInstallBundlePluginProtocolOptions& Other) const;

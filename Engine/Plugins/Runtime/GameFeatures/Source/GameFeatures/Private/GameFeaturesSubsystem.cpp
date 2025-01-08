@@ -50,6 +50,7 @@ namespace UE::GameFeatures
 		const TCHAR* PluginNotAllowed = TEXT("Plugin_Denied_By_GameSpecificPolicy");
 		const TCHAR* PluginFiltered = TEXT("Plugin_Filtered_By_GameSpecificPolicy");
 		const TCHAR* PluginDetailsNotFound = TEXT("Plugin_Details_Not_Found");
+		const TCHAR* PluginURLNotFound = TEXT("Plugin_URL_Not_Found");
 		const TCHAR* DependencyFailedRegister = TEXT("Failed_Dependency_Register");
 		const TCHAR* BadURL = TEXT("Bad_URL");
 		const TCHAR* UnreachableState = TEXT("State_Currently_Unreachable");
@@ -1967,66 +1968,98 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugin(const TSharedRef<IPlug
 {
 	UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading GameFeaturePlugin %s"), *Plugin->GetName());
 
+#if WITH_EDITOR
+	auto AddUnmountedPluginExplination = [this, &Plugin](const UE::GameFeatures::FResult& Result)
+	{
+		UnmountedPluginNameToExplanation.FindOrAdd(Plugin->GetName()) = UE::GameFeatures::ToString(Result);
+		return Result;
+	};
+#else
+	auto AddUnmountedPluginExplination = [](const UE::GameFeatures::FResult& Result)
+	{
+		return Result;
+	};
+#endif // WITH_EDITOR
+
 	UAssetManager::Get().PushBulkScanning();
+
+	const FString& PluginDescriptorFilename = Plugin->GetDescriptorFileName();
 
 	FString PluginURL;
 	FGameFeaturePluginDetails PluginDetails;
-	if (GetBuiltInGameFeaturePluginDetails(Plugin, PluginDetails) && GetBuiltInGameFeaturePluginURL(Plugin, PluginURL))
+
+	if (PluginDescriptorFilename.IsEmpty())
 	{
-		FString PluginDisallowedReason;
-		if (IsPluginAllowed(PluginURL, &PluginDisallowedReason))
-		{
-			FBuiltInGameFeaturePluginBehaviorOptions BehaviorOptions;
-			const bool bShouldProcess = AdditionalFilter(Plugin->GetDescriptorFileName(), PluginDetails, BehaviorOptions);
-			if (bShouldProcess)
-			{
-				FGameFeatureProtocolOptions ProtocolOptions;
-				if (UGameFeaturesSubsystem::GetPluginURLProtocol(PluginURL) == EGameFeaturePluginProtocol::InstallBundle)
-				{
-					FInstallBundlePluginProtocolOptions InstallBundleOptions;
-					InstallBundleOptions.bAllowIniLoading = true;
-					ProtocolOptions = FGameFeatureProtocolOptions(InstallBundleOptions);
-				}
-				ProtocolOptions.bForceSyncLoading = BehaviorOptions.bForceSyncLoading;
-				ProtocolOptions.bLogWarningOnForcedDependencyCreation = BehaviorOptions.bLogWarningOnForcedDependencyCreation;
-				ProtocolOptions.bLogErrorOnForcedDependencyCreation = BehaviorOptions.bLogErrorOnForcedDependencyCreation;
-				ProtocolOptions.bBatchProcess = BehaviorOptions.bBatchProcess;
-				UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions);
-
-				EBuiltInAutoState InitialAutoState = (BehaviorOptions.AutoStateOverride != EBuiltInAutoState::Invalid) ? 
-					BehaviorOptions.AutoStateOverride : PluginDetails.BuiltInAutoState;
-				if (InitialAutoState < EBuiltInAutoState::Registered && IsRunningCookCommandlet())
-				{
-					UE_LOG(LogGameFeatures, Display, TEXT("%s will be set to Registerd for cooking"), *Plugin->GetName());
-					InitialAutoState = EBuiltInAutoState::Registered;
-				}
-				const EGameFeaturePluginState DestinationState = ConvertInitialFeatureStateToTargetState(InitialAutoState);
-
-				StateMachine->SetWasLoadedAsBuiltIn();
-
-				// If we're already at the destination or beyond, don't transition back
-				FGameFeaturePluginStateRange Destination(DestinationState, EGameFeaturePluginState::Active);
-				ChangeGameFeatureDestination(StateMachine, ProtocolOptions, Destination,
-					FGameFeaturePluginChangeStateComplete::CreateWeakLambda(this, [this, StateMachine, Destination, CompleteDelegate](const UE::GameFeatures::FResult& Result)
-					{
-						LoadBuiltInGameFeaturePluginComplete(Result, StateMachine, Destination);
-						CompleteDelegate.ExecuteIfBound(Result);
-					}));
-			}
-			else
-			{
-				CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginFiltered)));
-			}
-		}
-		else
-		{
-			CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed),
-				FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText", "Plugin disallowed reason: {0}"), FText::FromString(PluginDisallowedReason))));
-		}
+		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginDetailsNotFound)));
+	}
+	else if (!GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(FPaths::ConvertRelativePathToFull(PluginDescriptorFilename)))
+	{
+		// Not a GFP, trivial success
+		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeValue()));
+	}
+	else if (!FPaths::FileExists(PluginDescriptorFilename) || !GetGameFeaturePluginDetailsInternal(PluginDescriptorFilename, PluginDetails))
+	{
+		CompleteDelegate.ExecuteIfBound(AddUnmountedPluginExplination(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginDetailsNotFound)));
+	}
+	else if (!GetBuiltInGameFeaturePluginURL(Plugin, PluginURL))
+	{
+		CompleteDelegate.ExecuteIfBound(AddUnmountedPluginExplination(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginURLNotFound)));
+	}
+	else if (FString PluginDisallowedReason; !IsPluginAllowed(PluginURL, &PluginDisallowedReason))
+	{
+		CompleteDelegate.ExecuteIfBound(
+			AddUnmountedPluginExplination(
+				UE::GameFeatures::FResult(
+					MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginNotAllowed),
+					FText::Format(NSLOCTEXT("GameFeatures", "PluginDisallowedText", "Plugin disallowed reason: {0}"), FText::FromString(PluginDisallowedReason))
+				)
+			)
+		);
 	}
 	else
 	{
-		CompleteDelegate.ExecuteIfBound(UE::GameFeatures::FResult(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginDetailsNotFound)));
+		FBuiltInGameFeaturePluginBehaviorOptions BehaviorOptions;
+		const bool bShouldProcess = AdditionalFilter(Plugin->GetDescriptorFileName(), PluginDetails, BehaviorOptions);
+		if (!bShouldProcess)
+		{
+			CompleteDelegate.ExecuteIfBound(AddUnmountedPluginExplination(MakeError(UE::GameFeatures::SubsystemErrorNamespace + UE::GameFeatures::CommonErrorCodes::PluginFiltered)));
+		}
+		else
+		{
+			FGameFeatureProtocolOptions ProtocolOptions;
+			if (UGameFeaturesSubsystem::GetPluginURLProtocol(PluginURL) == EGameFeaturePluginProtocol::InstallBundle)
+			{
+				FInstallBundlePluginProtocolOptions InstallBundleOptions;
+				InstallBundleOptions.bAllowIniLoading = true;
+				InstallBundleOptions.bDoNotDownload = BehaviorOptions.bDoNotDownload;
+				ProtocolOptions = FGameFeatureProtocolOptions(InstallBundleOptions);
+			}
+			ProtocolOptions.bForceSyncLoading = BehaviorOptions.bForceSyncLoading;
+			ProtocolOptions.bLogWarningOnForcedDependencyCreation = BehaviorOptions.bLogWarningOnForcedDependencyCreation;
+			ProtocolOptions.bLogErrorOnForcedDependencyCreation = BehaviorOptions.bLogErrorOnForcedDependencyCreation;
+			ProtocolOptions.bBatchProcess = BehaviorOptions.bBatchProcess;
+			UGameFeaturePluginStateMachine* StateMachine = FindOrCreateGameFeaturePluginStateMachine(PluginURL, ProtocolOptions);
+
+			EBuiltInAutoState InitialAutoState = (BehaviorOptions.AutoStateOverride != EBuiltInAutoState::Invalid) ? 
+				BehaviorOptions.AutoStateOverride : PluginDetails.BuiltInAutoState;
+			if (InitialAutoState < EBuiltInAutoState::Registered && IsRunningCookCommandlet())
+			{
+				UE_LOG(LogGameFeatures, Display, TEXT("%s will be set to Registerd for cooking"), *Plugin->GetName());
+				InitialAutoState = EBuiltInAutoState::Registered;
+			}
+			const EGameFeaturePluginState DestinationState = ConvertInitialFeatureStateToTargetState(InitialAutoState);
+
+			StateMachine->SetWasLoadedAsBuiltIn();
+
+			// If we're already at the destination or beyond, don't transition back
+			FGameFeaturePluginStateRange Destination(DestinationState, EGameFeaturePluginState::Active);
+			ChangeGameFeatureDestination(StateMachine, ProtocolOptions, Destination,
+				FGameFeaturePluginChangeStateComplete::CreateWeakLambda(this, [this, StateMachine, Destination, CompleteDelegate](const UE::GameFeatures::FResult& Result)
+				{
+					LoadBuiltInGameFeaturePluginComplete(Result, StateMachine, Destination);
+					CompleteDelegate.ExecuteIfBound(Result);
+				}));
+		}
 	}
 
 	UAssetManager::Get().PopBulkScanning();
@@ -2305,9 +2338,6 @@ bool UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginDetails(const TSharedRef
 
 bool UGameFeaturesSubsystem::GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, struct FGameFeaturePluginDetails& OutPluginDetails) const
 {
-	// @TODO: this problematic because it assumes file protocol.
-	// Ideally this would work with any protocol, but for current uses cases the exact protocol doesn't seem to matter.
-
 	const FString& PluginDescriptorFilename = Plugin->GetDescriptorFileName();
 	// Make sure you are in a game feature plugins folder. All GameFeaturePlugins are rooted in a GameFeatures folder.
 	if (!PluginDescriptorFilename.IsEmpty() && GetDefault<UGameFeaturesSubsystemSettings>()->IsValidGameFeaturePlugin(FPaths::ConvertRelativePathToFull(PluginDescriptorFilename)) && FPaths::FileExists(PluginDescriptorFilename))
