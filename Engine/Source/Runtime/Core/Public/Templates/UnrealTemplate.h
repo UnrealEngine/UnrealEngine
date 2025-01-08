@@ -634,10 +634,15 @@ inline void Swap(T& A, T& B)
 
 	if constexpr (TUseBitwiseSwap<T>::Value)
 	{
-		TTypeCompatibleBytes<T> Temp;
-		*(TTypeCompatibleBytes<T>*)&Temp = *(TTypeCompatibleBytes<T>*)&A;
-		*(TTypeCompatibleBytes<T>*)&A    = *(TTypeCompatibleBytes<T>*)&B;
-		*(TTypeCompatibleBytes<T>*)&B    = *(TTypeCompatibleBytes<T>*)&Temp;
+		struct FAlignedBytes
+		{
+			alignas(T) char Bytes[sizeof(T)];
+		};
+
+		FAlignedBytes Temp;
+		*(FAlignedBytes*)&Temp = *(FAlignedBytes*)&A;
+		*(FAlignedBytes*)&A    = *(FAlignedBytes*)&B;
+		*(FAlignedBytes*)&B    = *(FAlignedBytes*)&Temp;
 	}
 	else
 	{

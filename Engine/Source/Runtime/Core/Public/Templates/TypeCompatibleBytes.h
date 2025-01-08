@@ -22,6 +22,17 @@ template<typename ElementType>
 struct TTypeCompatibleBytes
 {
 	using ElementTypeAlias_NatVisHelper = ElementType;
+
+	// Trivially constructible and destuctible - users are responsible for managing the lifetime of the inner element.
+	TTypeCompatibleBytes() = default;
+	~TTypeCompatibleBytes() = default;
+
+	// Noncopyable
+	TTypeCompatibleBytes(TTypeCompatibleBytes&&) = delete;
+	TTypeCompatibleBytes(const TTypeCompatibleBytes&) = delete;
+	TTypeCompatibleBytes& operator=(TTypeCompatibleBytes&&) = delete;
+	TTypeCompatibleBytes& operator=(const TTypeCompatibleBytes&) = delete;
+
 	ElementType*		GetTypedPtr()		{ return (ElementType*)this;  }
 	const ElementType*	GetTypedPtr() const	{ return (const ElementType*)this; }
 
