@@ -473,6 +473,15 @@ bool FRigVMEditor::InEditingMode() const
 	return true;
 }
 
+void FRigVMEditor::OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor)
+{
+	FBlueprintEditor::OnGraphEditorFocused(InGraphEditor);
+	if (GraphExplorerWidget.IsValid())
+	{
+		GraphExplorerWidget->Refresh();
+	}
+}
+
 void FRigVMEditor::Tick(float DeltaTime)
 {
 	FBlueprintEditor::Tick(DeltaTime);
@@ -1521,16 +1530,6 @@ void FRigVMEditor::UndoAction()
 void FRigVMEditor::RedoAction()
 {
 	GEditor->RedoTransaction();
-}
-
-void FRigVMEditor::CreateDefaultTabContents(const TArray<UBlueprint*>& InBlueprints)
-{
-	FBlueprintEditor::CreateDefaultTabContents(InBlueprints);
-
-	if (IsEditingSingleBlueprint())
-	{
-		GraphExplorerWidget = SNew(SRigVMEditorGraphExplorer, SharedThis(this));
-	}
 }
 
 void FRigVMEditor::NewDocument_OnClicked(ECreatedDocumentType GraphType)
@@ -3640,7 +3639,7 @@ void FRigVMEditor::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDra
 		if (FocusedGraphEdPtr.IsValid())
 		{
 			const URigVMEdGraphSchema* Schema = CastChecked<URigVMEdGraphSchema>(GetRigVMBlueprint()->GetRigVMEdGraphSchemaClass()->GetDefaultObject());
-			if (ExplorerOp->GetElement().Type == Function)
+			if (ExplorerOp->GetElement().Type == ERigVMExplorerElementType::Function)
 			{
 				if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
 				{
@@ -3653,12 +3652,68 @@ void FRigVMEditor::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDra
 					}
 				}
 			}
-			else if (ExplorerOp->GetElement().Type == Variable)
+			else if (ExplorerOp->GetElement().Type == ERigVMExplorerElementType::Variable)
 			{
 				if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
 				{
 					FProperty* Property = TargetRigBlueprint->SkeletonGeneratedClass->FindPropertyByName(*ExplorerOp->GetElement().Name);
 					Schema->RequestVariableDropOnPanel(InGraph, Property, InNodePosition, InScreenPosition);
+				}
+			}
+			else if (ExplorerOp->GetElement().Type == ERigVMExplorerElementType::LocalVariable)
+			{
+				if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
+				{
+					if (URigVMGraph* Graph = TargetRigBlueprint->GetFocusedModel())
+					{
+						for (FRigVMGraphVariableDescription LocalVariable : Graph->GetLocalVariables())
+						{
+							if (LocalVariable.Name == ExplorerOp->GetElement().Name)
+							{
+								if (URigVMController* Controller = TargetRigBlueprint->GetRigVMClient()->GetController(Graph))
+								{
+									FMenuBuilder MenuBuilder(true, nullptr);
+									const FText VariableNameText = FText::FromName( LocalVariable.Name );
+
+									MenuBuilder.BeginSection("BPVariableDroppedOn", VariableNameText );
+
+									MenuBuilder.AddMenuEntry(
+										FText::Format( LOCTEXT("CreateGetVariable", "Get {0}"), VariableNameText ),
+										FText::Format( LOCTEXT("CreateVariableGetterToolTip", "Create Getter for variable '{0}'\n(Ctrl-drag to automatically create a getter)"), VariableNameText ),
+										FSlateIcon(),
+										FUIAction(
+										FExecuteAction::CreateLambda([Controller, LocalVariable, InNodePosition]()
+										{
+											Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, true, LocalVariable.DefaultValue, InNodePosition, FString(), true, true);
+										}),
+										FCanExecuteAction()));
+
+									MenuBuilder.AddMenuEntry(
+										FText::Format( LOCTEXT("CreateSetVariable", "Set {0}"), VariableNameText ),
+										FText::Format( LOCTEXT("CreateVariableSetterToolTip", "Create Setter for variable '{0}'\n(Alt-drag to automatically create a setter)"), VariableNameText ),
+										FSlateIcon(),
+										FUIAction(
+										FExecuteAction::CreateLambda([Controller, LocalVariable, InNodePosition]()
+										{
+											Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, false, LocalVariable.DefaultValue, InNodePosition, FString(), true, true);
+										}),
+										FCanExecuteAction()));
+
+									TSharedRef< SWidget > PanelWidget = GetGraphEditor(InGraph).ToSharedRef();
+									// Show dialog to choose getter vs setter
+									FSlateApplication::Get().PushMenu(
+										PanelWidget,
+										FWidgetPath(),
+										MenuBuilder.MakeWidget(),
+										InScreenPosition,
+										FPopupTransitionEffect( FPopupTransitionEffect::ContextMenu)
+										);
+
+									MenuBuilder.EndSection();
+								}
+							}
+						}
+					}
 				}
 			}
 		}

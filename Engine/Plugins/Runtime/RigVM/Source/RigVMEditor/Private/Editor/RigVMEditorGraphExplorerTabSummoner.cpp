@@ -21,7 +21,9 @@ FRigVMEditorGraphExplorerTabSummoner::FRigVMEditorGraphExplorerTabSummoner(const
 
 TSharedRef<SWidget> FRigVMEditorGraphExplorerTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
-	return SNew(SRigVMEditorGraphExplorer, RigVMEditor.Pin().ToSharedRef());
+	TSharedRef<SRigVMEditorGraphExplorer> Explorer = SNew(SRigVMEditorGraphExplorer, RigVMEditor.Pin().ToSharedRef());
+	RigVMEditor.Pin()->SetGraphExplorerWidget(Explorer);
+	return Explorer;
 }
 
 #undef LOCTEXT_NAMESPACE 

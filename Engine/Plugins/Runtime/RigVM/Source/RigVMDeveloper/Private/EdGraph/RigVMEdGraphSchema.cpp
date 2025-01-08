@@ -2113,17 +2113,35 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty*
 			if (const URigVMPin* ModelPin = Graph->GetModel()->FindPin(InPin->GetName()))
 			{
 				const FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(InVariableToDrop, nullptr);
-				if (ModelPin->CanBeBoundToVariable(ExternalVariable))
+				return RequestVariableDropOnPin(InGraph, ExternalVariable, InPin, InDropPosition, InScreenPosition);
+			}
+		}
+	}
+#endif
+
+	return false;
+}
+
+bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, const FRigVMExternalVariable& InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const
+{
+#if WITH_EDITOR
+	if (InVariableToDrop.IsValid(true /* allow nullptr */))
+	{
+		if(const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(InGraph))
+		{
+			if (const URigVMPin* ModelPin = Graph->GetModel()->FindPin(InPin->GetName()))
+			{
+				if (ModelPin->CanBeBoundToVariable(InVariableToDrop))
 				{
 					const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
 					if (KeyState.IsAltDown())
 					{
-						return Graph->GetController()->BindPinToVariable(ModelPin->GetPinPath(), InVariableToDrop->GetName(), true, true);
+						return Graph->GetController()->BindPinToVariable(ModelPin->GetPinPath(), InVariableToDrop.Name.ToString(), true, true);
 					}
 					else
 					{
 						Graph->GetController()->OpenUndoBracket(TEXT("Bind Variable to Pin"));
-						if (const URigVMVariableNode* VariableNode = Graph->GetController()->AddVariableNode(ExternalVariable.Name, ExternalVariable.TypeName.ToString(), ExternalVariable.TypeObject, true, FString(), InDropPosition + FVector2D(0.f, -34.f)))
+						if (const URigVMVariableNode* VariableNode = Graph->GetController()->AddVariableNode(InVariableToDrop.Name, InVariableToDrop.TypeName.ToString(), InVariableToDrop.TypeObject, true, FString(), InDropPosition + FVector2D(0.f, -34.f)))
 						{
 							Graph->GetController()->AddLink(VariableNode->FindPin(TEXT("Value"))->GetPinPath(), ModelPin->GetPinPath(), true);
 						}
@@ -2135,7 +2153,6 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, FProperty*
 		}
 	}
 #endif
-
 	return false;
 }
 

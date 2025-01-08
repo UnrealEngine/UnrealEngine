@@ -63,9 +63,11 @@ public:
 	TSharedPtr<FUICommandInfo> CreateGraph;
 	TSharedPtr<FUICommandInfo> CreateFunction;
 	TSharedPtr<FUICommandInfo> CreateVariable;
+	TSharedPtr<FUICommandInfo> CreateLocalVariable;
 	TSharedPtr<FUICommandInfo> AddFunctionVariant;
 	TSharedPtr<FUICommandInfo> PasteFunction;
 	TSharedPtr<FUICommandInfo> PasteVariable;
+	TSharedPtr<FUICommandInfo> PasteLocalVariable;
 
 	void RegisterCommands() override;
 };
@@ -101,6 +103,7 @@ private:
 	TArray<URigVMNode*> GetEventNodesInGraph(const FString& InParentGraphPath) const;
 	TArray<URigVMLibraryNode*> GetFunctions() const;
 	TArray<FRigVMGraphVariableDescription> GetVariables() const;
+	TArray<FRigVMGraphVariableDescription> GetLocalVariables() const;
 	FText GetGraphDisplayName(const FString& InGraphPath) const;
 	FText GetEventDisplayName(const FString& InNodePath) const;
 	const FSlateBrush* GetGraphIcon(const FString& InGraphPath) const;
@@ -108,7 +111,7 @@ private:
 	void OnGraphClicked(const FString& InGraphPath);
 	void OnEventClicked(const FString& InEventPath);
 	void OnFunctionClicked(const FString& InFunctionPath);
-	void OnVariableClicked(const FString& InVariable);
+	void OnVariableClicked(const FRigVMExplorerElementKey& InVariable);
 	void OnGraphDoubleClicked(const FString& InGraphPath);
 	void OnEventDoubleClicked(const FString& InEventPath);
 	void OnFunctionDoubleClicked(const FString& InFunctionPath);
@@ -116,10 +119,12 @@ private:
 	FString OnGetFunctionCategory(const FString& InPath) const;
 	bool OnSetVariableCategory(const FString& InVariable, const FString& InCategory);
 	FString OnGetVariableCategory(const FString& InVariable) const;
-	FEdGraphPinType OnGetVariablePinType(const FString& InVariableName);
-	bool OnSetVariablePinType(const FString& InVariableName, const FEdGraphPinType& InType);
+	FEdGraphPinType OnGetVariablePinType(const FRigVMExplorerElementKey& InVariable);
+	bool OnSetVariablePinType(const FRigVMExplorerElementKey& InVariable, const FEdGraphPinType& InType);
 	bool OnIsVariablePublic(const FString& InVariableName) const;
 	bool OnToggleVariablePublic(const FString& InVariableName) const;
+	bool IsFunctionFocused() const;
+	TArray<TSharedPtr<IPinTypeSelectorFilter>> GetCustomPinFilters() const;
 	
 	TSharedPtr<SWidget> OnContextMenuOpening();
 	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
@@ -136,6 +141,8 @@ private:
 	bool CanPasteFunction() const;
 	void OnPasteVariable();
 	bool CanPasteVariable() const;
+	void OnPasteLocalVariable();
+	bool CanPasteLocalVariable() const;
 
 
 
@@ -156,6 +163,9 @@ private:
 	void OnCreateVariable();
 	bool CanCreateVariable() const;
 
+	void OnCreateLocalVariable();
+	bool CanCreateLocalVariable() const;
+
 	void OnAddFunctionVariant();
 	bool CanAddFunctionVariant() const;
 	
@@ -168,8 +178,8 @@ private:
 	bool OnCanRenameGraph(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const;
 	bool OnRenameFunction(const FString& InOldPath, const FString& InNewPath);
 	bool OnCanRenameFunction(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const;
-	bool OnRenameVariable(const FString& InOldName, const FString& InNewName);
-	bool OnCanRenameVariable(const FString& InOldName, const FString& InNewName, FText& OutErrorMessage) const;
+	bool OnRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName);
+	bool OnCanRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName, FText& OutErrorMessage) const;
 
 	void OnFindReference(bool bSearchAllBlueprints);
 	bool CanFindReference() const;

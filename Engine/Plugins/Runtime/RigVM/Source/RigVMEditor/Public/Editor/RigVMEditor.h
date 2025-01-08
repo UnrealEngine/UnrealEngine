@@ -65,6 +65,7 @@ public:
 	virtual UBlueprint* GetBlueprintObj() const override;
 	virtual TSubclassOf<UEdGraphSchema> GetDefaultSchemaClass() const override;
 	virtual bool InEditingMode() const override;
+	virtual void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor) override;
 
 	//  FTickableEditorObject Interface
 	virtual void Tick(float DeltaTime) override;
@@ -157,7 +158,6 @@ protected:
 	virtual void SaveAsset_Execute() override;
 	virtual void SaveAssetAs_Execute() override;
 	virtual bool IsInAScriptingMode() const override { return true; }
-	virtual void CreateDefaultTabContents(const TArray<UBlueprint*>& InBlueprints) override;
 	virtual void NewDocument_OnClicked(ECreatedDocumentType GraphType) override;
 	virtual bool IsSectionVisible(NodeSectionID::Type InSectionID) const override;
 	virtual bool AreEventGraphsAllowed() const override;
@@ -342,6 +342,10 @@ private:
 
 	TSharedPtr<SRigVMEditorGraphExplorer> GraphExplorerWidget;
 
+public:
+	void SetGraphExplorerWidget(TSharedPtr<SRigVMEditorGraphExplorer> InWidget) { GraphExplorerWidget = InWidget; }
+
+private:
 	bool bAnyErrorsLeft;
 	TMap<FString, FString> KnownInstructionLimitWarnings;
 	URigVMNode* HaltedAtNode;
