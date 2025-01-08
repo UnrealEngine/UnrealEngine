@@ -49,7 +49,7 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 	// Freeze
 	//
 	FreezeImageWidget = SNew(SImage)
-		.Image(FAppStyle::GetBrush("Icons.Lock"))
+		.Image(FDataflowEditorStyle::Get().GetBrush("Dataflow.FreezeNode"))
 		.DesiredSizeOverride(FVector2D(24.f, 24.f))
 		.Visibility_Lambda([this]()->EVisibility
 			{

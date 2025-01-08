@@ -18,6 +18,7 @@ public:
 		const FVector2D Icon16x16(16.f, 16.f);
 		const FVector2D Icon28x14(28.f, 14.f);
 		const FVector2D Icon20x20(20.f, 20.f);
+		const FVector2D Icon24x24(24.f, 24.f);
 		const FVector2D Icon40x40(40.f, 40.f);
 		const FVector2D Icon64x64(64.f, 64.f);
 
@@ -39,6 +40,8 @@ public:
 		Set("Dataflow.SelectObject", new FSlateImageBrush(RootToContentDir(TEXT("Slate/Dataflow_SelectObject_40x.png")), Icon40x40));
 		Set("Dataflow.SelectFace", new FSlateImageBrush(RootToContentDir(TEXT("Slate/Dataflow_SelectFace_40x.png")), Icon40x40));
 		Set("Dataflow.SelectVertex", new FSlateImageBrush(RootToContentDir(TEXT("Slate/Dataflow_SelectVertex_40x.png")), Icon40x40));
+
+		Set("Dataflow.FreezeNode", new FSlateImageBrush(RootToContentDir(TEXT("Slate/Dataflow_FreezeNode_24x.png")), Icon24x24));  // There's also a 32x version if it is decided that it is too small 
 
 		// @todo(brice) Remove Example Tools
 		//const FString AttributeEditorPropertyName = "DataflowEditor." + FDataflowEditorCommandsImpl::BeginAttributeEditorToolIdentifier;
