@@ -15,6 +15,11 @@ class UPCGSpatialData;
 class USplineComponent;
 class UPCGSurfaceData;
 
+namespace PCGSplineData
+{
+	const FName ControlPointLayerName = "ControlPoints";
+}
+
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class PCG_API UPCGSplineData : public UPCGPolyLineData
 {
@@ -45,6 +50,12 @@ public:
 	virtual FTransform GetTransformAtAlpha(float Alpha) const override;
 	virtual bool IsClosed() const override { return SplineStruct.bClosedLoop; }
 	//~End UPCGPolyLineData interface
+	
+	/** Static helper to create an accessor on a data that doesn't yet exist, as accessors for spline data don't rely on existing data. */
+	static TUniquePtr<IPCGAttributeAccessor> CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
+
+	// Get the functions to the accessor factory
+	static FPCGAttributeAccessorMethods GetSplineAccessorMethods();
 
 	//~Begin UPCGSpatialDataWithPointCache interface
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const override;

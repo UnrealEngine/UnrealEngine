@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
-#include "Metadata/PCGMetadata.h"
-#include "Metadata/PCGMetadataAttribute.h"
 
 #include "PCGPoint.h"
+#include "Data/PCGSplineData.h"
+#include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataAttribute.h"
 
 //////////////////////////////////////////////////////////////////// 
 FPCGAttributeAccessorKeysEntries::FPCGAttributeAccessorKeysEntries(const FPCGMetadataAttributeBase* Attribute)
@@ -115,6 +116,11 @@ FPCGAttributeAccessorKeysPoints::FPCGAttributeAccessorKeysPoints(const FPCGPoint
 	: FPCGAttributeAccessorKeysPoints(TArrayView<const FPCGPoint>(&InPoint, 1))
 {}
 
+bool FPCGAttributeAccessorKeysPoints::IsClassSupported(const UStruct* InClass) const
+{
+	return PCGAttributeAccessorKeys::IsClassSupported<FPCGPoint>(InClass);
+}
+
 bool FPCGAttributeAccessorKeysPoints::GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints)
 {
 	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutPoints, [](FPCGPoint& Point) -> FPCGPoint* { return &Point; });
@@ -172,6 +178,11 @@ FPCGAttributeAccessorKeysPointsSubset::FPCGAttributeAccessorKeysPointsSubset(TAr
 	, Points(std::move(*reinterpret_cast<TArray<FPCGPoint*>*>(&InPointPtrs)))
 {}
 
+bool FPCGAttributeAccessorKeysPointsSubset::IsClassSupported(const UStruct* InClass) const
+{
+	return PCGAttributeAccessorKeys::IsClassSupported<FPCGPoint>(InClass);
+}
+
 bool FPCGAttributeAccessorKeysPointsSubset::GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints)
 {
 	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutPoints, [](FPCGPoint* Point) -> FPCGPoint* { return Point; });
@@ -200,4 +211,11 @@ bool FPCGAttributeAccessorKeysPointsSubset::GetMetadataEntryKeys(int32 InStart, 
 bool FPCGAttributeAccessorKeysPointsSubset::GetMetadataEntryKeys(int32 InStart, TArrayView<const PCGMetadataEntryKey*> OutEntryKeys) const
 {
 	return PCGAttributeAccessorKeys::GetKeys(Points, InStart, OutEntryKeys, [](const FPCGPoint* Point) -> const PCGMetadataEntryKey* { return &(Point->MetadataEntry); });
+}
+
+/////////////////////////////////////////////////////////
+
+int32 FPCGAttributeAccessorKeysSplineData::GetNum() const
+{
+	return Ptr ? Ptr->SplineStruct.SplineCurves.Position.Points.Num() : 0;
 }

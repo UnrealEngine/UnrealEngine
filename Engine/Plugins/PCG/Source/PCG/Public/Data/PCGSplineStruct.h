@@ -7,6 +7,17 @@
 
 #include "PCGSplineStruct.generated.h"
 
+UENUM(Blueprintable)
+enum class EPCGSplineStructProperties : uint8
+{
+	Position       UMETA(Tooltip = "Location component of the control point's transform."),
+	Rotation       UMETA(Tooltip = "Rotation component of the control point's transform."),
+	Scale          UMETA(Tooltip = "Scale component of the control point's transform."),
+	ArriveTangent  UMETA(Tooltip = "Arrive Tangent at the control point."),
+	LeaveTangent   UMETA(Tooltip = "Leave Tangent at the control point."),
+	InterpType     UMETA(Tooltip = "Type of interpolation at the control point for position (same as set on the spline control point). Underlying enum: ESplinePointType.")
+};
+
 /** Subset of the Spline Component API in a standalone struct */
 USTRUCT()
 struct PCG_API FPCGSplineStruct

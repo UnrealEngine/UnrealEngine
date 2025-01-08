@@ -6,6 +6,7 @@
 #include "PCGElement.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGSplineData.h"
 
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
@@ -52,6 +53,7 @@ void FPCGModule::StartupModule()
 	AttributeAccessorFactory.RegisterMethods<UPCGBasePointData>(UPCGBasePointData::GetPointAccessorMethods());
 	// @todo_pcg: Eventually remove the UPCGPointData method registration because the UPCGBasePointData accessors are compatible
 	AttributeAccessorFactory.RegisterMethods<UPCGPointData>(UPCGPointData::GetPointAccessorMethods());
+	AttributeAccessorFactory.RegisterMethods<UPCGSplineData>(UPCGSplineData::GetSplineAccessorMethods());
 
 	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGModule::PreExit);
@@ -65,8 +67,9 @@ void FPCGModule::ShutdownModule()
 void FPCGModule::PreExit()
 {
 	// Unregistering accessor methods
-	AttributeAccessorFactory.UnregisterDefaultMethods();
+	AttributeAccessorFactory.UnregisterMethods<UPCGSplineData>();
 	AttributeAccessorFactory.UnregisterMethods<UPCGPointData>();
+	AttributeAccessorFactory.UnregisterDefaultMethods();
 	AttributeAccessorFactory.UnregisterMethods<UPCGBasePointData>();
 
 #if WITH_EDITOR

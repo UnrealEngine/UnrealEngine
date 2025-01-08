@@ -16,9 +16,17 @@ class IPCGAttributeAccessorKeys;
 class UPCGData;
 class UPCGMetadata;
 
+#if WITH_EDITOR
 struct FPCGAttributeSelectorMenuEntry
 {
-	/** Display name in the menu. Can use "|" to indicate a hierarchy of menus */
+	FPCGAttributeSelectorMenuEntry(FText InDisplayName, FText InTooltip, FPCGAttributePropertySelector InSelector, TArray<FText> InMenuHierarchy = {})
+		: DisplayName(std::move(InDisplayName))
+		, Tooltip(std::move(InTooltip))
+		, Selector(std::move(InSelector))
+		, MenuHierarchy(std::move(InMenuHierarchy))
+	{}
+
+	/** Display name for the entry. */
 	FText DisplayName;
 
 	/** Tooltip to display for the entry. */
@@ -26,7 +34,11 @@ struct FPCGAttributeSelectorMenuEntry
 
 	/** Selector to copy if this entry is selected. */
 	FPCGAttributePropertySelector Selector;
+	
+	/** Hierarchy of the menus, for all the sub menus to reach this entry. */
+	TArray<FText> MenuHierarchy;
 };
+#endif // WITH_EDITOR
 
 struct FPCGAttributeAccessorMethods
 {
@@ -35,8 +47,15 @@ struct FPCGAttributeAccessorMethods
 	TFunction<TUniquePtr<IPCGAttributeAccessorKeys>(UPCGData*, const FPCGAttributePropertySelector&, const bool)> CreateAccessorKeysFunc;
 	TFunction<TUniquePtr<const IPCGAttributeAccessorKeys>(const UPCGData*, const FPCGAttributePropertySelector&, const bool)> CreateConstAccessorKeysFunc;
 
+#if WITH_EDITOR
+	template <typename EnumType>
+	void FillSelectorMenuEntryFromEnum(const TArray<FText>& InMenuHierarchy = {}) { FillSelectorMenuEntryFromEnum(StaticEnum<EnumType>(), InMenuHierarchy); }
+
+	PCG_API void FillSelectorMenuEntryFromEnum(const UEnum* EnumType, const TArray<FText>& InMenuHierarchy = {});
+	
 	// Special option to gather all the possible options for a given data type in the Selector context menu.
 	TArray<FPCGAttributeSelectorMenuEntry> AttributeSelectorOptions;
+#endif // WITH_EDITOR
 };
 
 class FPCGAttributeAccessorFactory
@@ -59,8 +78,10 @@ public:
 	/** Create a simple key based on the data passed as input. Internal function deliberately not exposed. Use PCGAttributeAccessorHelpers::CreateConstKeys. */
 	TUniquePtr<const IPCGAttributeAccessorKeys> CreateSimpleConstKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet) const;
 
+#if WITH_EDITOR
 	/** Call a Callback on all the FPCGAttributeSelectorMenuEntry currently registered. */
 	PCG_API void ForEachSelectorMenuEntry(TFunctionRef<void(const FPCGAttributeSelectorMenuEntry&)> Callback) const;
+#endif // WITH_EDITOR
 	
 	template <typename T, typename std::enable_if_t<std::is_base_of_v<UPCGData, T>, bool> = false>
 	void RegisterMethods(FPCGAttributeAccessorMethods&& InAccessorMethods) { RegisterMethods(T::StaticClass(), std::move(InAccessorMethods)); }

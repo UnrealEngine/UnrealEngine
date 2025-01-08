@@ -7,7 +7,7 @@
 TArray<const void*> PCGPropertyAccessor::GetContainerKeys(int32 Index, int32 Range, const IPCGAttributeAccessorKeys& Keys)
 {
 	TArray<const void*> ContainerKeys;
-	ContainerKeys.SetNum(Range);
+	ContainerKeys.SetNumUninitialized(Range);
 	TArrayView<const void*> ContainerKeysView(ContainerKeys);
 	if (!Keys.GetKeys(Index, ContainerKeysView))
 	{
@@ -20,7 +20,7 @@ TArray<const void*> PCGPropertyAccessor::GetContainerKeys(int32 Index, int32 Ran
 TArray<void*> PCGPropertyAccessor::GetContainerKeys(int32 Index, int32 Range, IPCGAttributeAccessorKeys& Keys)
 {
 	TArray<void*> ContainerKeys;
-	ContainerKeys.SetNum(Range);
+	ContainerKeys.SetNumUninitialized(Range);
 	TArrayView<void*> ContainerKeysView(ContainerKeys);
 	if (!Keys.GetKeys(Index, ContainerKeysView))
 	{
@@ -31,12 +31,24 @@ TArray<void*> PCGPropertyAccessor::GetContainerKeys(int32 Index, int32 Range, IP
 }
 
 IPCGPropertyChain::IPCGPropertyChain(const FProperty* Property, TArray<const FProperty*>&& ExtraProperties)
-	: PropertyChain(std::forward<TArray<const FProperty*>>(ExtraProperties))
+	: PropertyChain(std::move(ExtraProperties))
 {
 	// Fix property chain
 	if (PropertyChain.IsEmpty() || PropertyChain.Last() != Property)
 	{
 		PropertyChain.Add(Property);
+	}
+}
+
+const UStruct* IPCGPropertyChain::GetTopPropertyStruct() const
+{
+	if (!PropertyChain.IsEmpty() && PropertyChain[0])
+	{
+		return PropertyChain[0]->GetOwnerStruct();
+	}
+	else
+	{
+		return nullptr;
 	}
 }
 

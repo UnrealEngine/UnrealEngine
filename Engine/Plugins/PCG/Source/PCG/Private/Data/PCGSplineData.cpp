@@ -9,11 +9,14 @@
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGSplineSampler.h"
 #include "Helpers/PCGHelpers.h"
+#include "Metadata/Accessors/PCGSplineAccessor.h"
 
 #include "Components/SplineComponent.h"
 #include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineData)
+
+#define LOCTEXT_NAMESPACE "PCGSplineData"
 
 void UPCGSplineData::Initialize(const USplineComponent* InSpline)
 {
@@ -174,6 +177,118 @@ FVector UPCGSplineData::GetLocationAtAlpha(float Alpha) const
 FTransform UPCGSplineData::GetTransformAtAlpha(float Alpha) const
 {
 	return SplineStruct.GetTransformAtSplineInputKey(GetInputKeyAtAlpha(Alpha), ESplineCoordinateSpace::World);
+}
+
+TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
+{
+	static const FProperty* PCGSplineStructProperty = UPCGSplineData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UPCGSplineData, SplineStruct));
+	static const FProperty* SplineCurveProperty = FPCGSplineStruct::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FPCGSplineStruct, SplineCurves));
+
+	const FName LayerName = InSelector.GetLayerName();
+
+	if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property && (LayerName.IsNone() || LayerName == PCGSplineData::ControlPointLayerName))
+	{
+		const FName PropertyName = InSelector.GetName();
+		TArray<const FProperty*> ExtraProperties = {PCGSplineStructProperty, SplineCurveProperty};
+		
+		if (PropertyName == TEXT("Position") || PropertyName == TEXT("Scale"))
+		{
+			const FStructProperty* VectorProperty = CastField<FStructProperty>(FSplineCurves::StaticStruct()->FindPropertyByName(PropertyName));
+			check(VectorProperty);
+			return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector>>(VectorProperty, std::move(ExtraProperties));
+		}
+		else if (PropertyName == TEXT("Rotation"))
+		{
+			const FStructProperty* QuatProperty = CastField<FStructProperty>(FSplineCurves::StaticStruct()->FindPropertyByName(PropertyName));
+			check(QuatProperty);
+			return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveQuat>>(QuatProperty, std::move(ExtraProperties));
+		}
+		else if (PropertyName == TEXT("LeaveTangent") || PropertyName == TEXT("ArriveTangent") || PropertyName == TEXT("InterpType"))
+		{
+			// Implementation note:
+			// Tangents and Interpolation type are all linked to the Position property on FSplineCurves, even if technically the rotation and the scale also have tangents and interpolation type.
+			// But in the spline details view, and everywhere we have tangents and interpolation, they are always related to the Position interp curve.
+			// If we need access to the rotation/scale tangents/interpolation modes, we can add them later on.
+			const FStructProperty* PositionProperty = CastField<FStructProperty>(FSplineCurves::StaticStruct()->FindPropertyByName(TEXT("Position")));
+			check(PositionProperty);
+			if (PropertyName == TEXT("LeaveTangent"))
+			{
+				return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector, EPCGInterpCurveAccessorTarget::LeaveTangent>>(PositionProperty, std::move(ExtraProperties));
+			}
+			else if (PropertyName == TEXT("ArriveTangent"))
+			{
+				return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector, EPCGInterpCurveAccessorTarget::ArriveTangent>>(PositionProperty, std::move(ExtraProperties));
+			}
+			else
+			{
+				return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector, EPCGInterpCurveAccessorTarget::InterpMode>>(PositionProperty, std::move(ExtraProperties));
+			}
+		}
+
+		if (!bQuiet)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("FailCreateAccessor", "Property {0} is not valid for a control point."), FText::FromName(PropertyName)));
+		}
+	}
+	
+	return {};
+}
+
+FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
+{
+	auto CreateAccessorFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<IPCGAttributeAccessor>
+	{
+		return CreateStaticAccessor(InSelector, bQuiet);
+	};
+
+	auto CreateConstAccessorFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessor>
+	{
+		return CreateStaticAccessor(InSelector, bQuiet);
+	};
+
+	auto CreateAccessorKeysFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<IPCGAttributeAccessorKeys>
+	{
+		// If the selector is not a Property or ExtraProperty, return an invalid key to create the default keys for spatial data.
+		const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
+		if (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty)
+		{
+			UPCGSplineData* SplineData = CastChecked<UPCGSplineData>(InData);
+			return MakeUnique<FPCGAttributeAccessorKeysSplineData>(SplineData);
+		}
+		else
+		{
+			return {};
+		}
+	};
+	
+	auto CreateConstAccessorKeysFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessorKeys>
+	{
+		// If the selector is not a Property or ExtraProperty, return an invalid key to create the default keys for spatial data.
+		const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
+		if (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty)
+		{
+			const UPCGSplineData* SplineData = CastChecked<UPCGSplineData>(InData);
+			return MakeUnique<const FPCGAttributeAccessorKeysSplineData>(SplineData);
+		}
+		else
+		{
+			return {};
+		}
+	};
+	
+	FPCGAttributeAccessorMethods Methods
+	{
+		.CreateAccessorFunc = CreateAccessorFunc,
+		.CreateConstAccessorFunc = CreateConstAccessorFunc,
+		.CreateAccessorKeysFunc = CreateAccessorKeysFunc,
+		.CreateConstAccessorKeysFunc = CreateConstAccessorKeysFunc
+	};
+
+#if WITH_EDITOR
+	Methods.FillSelectorMenuEntryFromEnum<EPCGSplineStructProperties>({LOCTEXT("ControlPointSelectorMenuEntry", "Spline Control Point")});
+#endif // WITH_EDITOR
+
+	return Methods;
 }
 
 const UPCGPointData* UPCGSplineData::CreatePointData(FPCGContext* Context) const
@@ -414,3 +529,5 @@ UPCGSpatialData* UPCGSplineProjectionData::CopyInternal(FPCGContext* Context) co
 
 	return NewProjectionData;
 }
+
+#undef LOCTEXT_NAMESPACE

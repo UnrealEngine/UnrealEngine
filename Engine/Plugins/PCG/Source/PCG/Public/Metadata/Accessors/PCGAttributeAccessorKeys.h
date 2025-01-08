@@ -4,12 +4,11 @@
 
 #include "Metadata/PCGMetadataCommon.h"
 
-
+class FPCGMetadataAttributeBase;
 class FPCGMetadataLayer;
 struct FPCGPoint;
-
-class FPCGMetadataAttributeBase;
 class UPCGMetadata;
+class UPCGSplineData;
 
 ///////////////////////////////////////////////////////////////////////
 
@@ -39,6 +38,26 @@ namespace PCGAttributeAccessorKeys
 		}
 
 		return true;
+	}
+
+	/**
+	 * Utility wrapper around IsChildOf to check if a class passed as argument is compatible with the templated class, which is what the keys are storing.
+	 * Can only be checked if ObjectType is a UClass or UStruct.
+	 * @tparam ObjectType Class of the underlying object. For example for the points keys, ObjectType will be FPCGPoint.
+	 * @param InClass Class of the requested object. A point property could check that the keys is supporting FPCGPoint.
+	 * @return True if it is supported. False otherwise.
+	 */
+	template <typename ObjectType>
+	bool IsClassSupported(const UStruct* InClass)
+	{		
+		if constexpr (TModels_V<CStaticClassProvider, ObjectType> || TModels_V<CStaticStructProvider, ObjectType>)
+		{
+			return InClass && InClass->IsChildOf<ObjectType>();
+		}
+		else
+		{
+			return false;
+		}
 	}
 }
 
@@ -129,6 +148,9 @@ public:
 
 	bool IsReadOnly() const { return bIsReadOnly; }
 
+	/** Returns true if GetGenericObjectKeys would return this class/struct */
+	virtual bool IsClassSupported(const UStruct* InClass) const { return false; }
+
 protected:
 	virtual bool GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints) { return false; }
 	virtual bool GetPointKeys(int32 InStart, TArrayView<const FPCGPoint*> OutPoints) const { return false; }
@@ -192,6 +214,8 @@ public:
 
 	virtual int32 GetNum() const override { return Points.Num(); }
 
+	virtual bool IsClassSupported(const UStruct* InClass) const override;
+
 protected:
 	virtual bool GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints) override;
 	virtual bool GetPointKeys(int32 InStart, TArrayView<const FPCGPoint*> OutPoints) const override;
@@ -220,6 +244,8 @@ public:
 	FPCGAttributeAccessorKeysPointsSubset(TArray<const FPCGPoint*> InPointPtrs);
 
 	virtual int32 GetNum() const override { return Points.Num(); }
+
+	virtual bool IsClassSupported(const UStruct* InClass) const override;
 
 protected:
 	virtual bool GetPointKeys(int32 InStart, TArrayView<FPCGPoint*> OutPoints) override;
@@ -265,6 +291,11 @@ public:
 
 	virtual int32 GetNum() const override { return Objects.Num(); }
 
+	virtual bool IsClassSupported(const UStruct* InClass) const override
+	{
+		return PCGAttributeAccessorKeys::IsClassSupported<ObjectType>(InClass);
+	}
+
 protected:
 	virtual bool GetGenericObjectKeys(int32 InStart, TArrayView<void*> OutObjects) override
 	{
@@ -309,6 +340,11 @@ public:
 	{}
 
 	virtual int32 GetNum() const override { return 1; }
+
+	virtual bool IsClassSupported(const UStruct* InClass) const override
+	{
+		return PCGAttributeAccessorKeys::IsClassSupported<ObjectType>(InClass);
+	}
 
 protected:
 	virtual bool GetGenericObjectKeys(int32 InStart, TArrayView<void*> OutObjects) override
@@ -379,6 +415,19 @@ protected:
 	}
 
 	TArrayView<void*> Ptrs;
+};
+
+/////////////////////////////////////////////////////////////////
+
+/**
+* Unique Key around a single spline data.
+*/
+class FPCGAttributeAccessorKeysSplineData : public FPCGAttributeAccessorKeysSingleObjectPtr<UPCGSplineData>
+{
+public:
+	using FPCGAttributeAccessorKeysSingleObjectPtr::FPCGAttributeAccessorKeysSingleObjectPtr;
+	
+	virtual int32 GetNum() const override;
 };
 
 template <typename ObjectType>

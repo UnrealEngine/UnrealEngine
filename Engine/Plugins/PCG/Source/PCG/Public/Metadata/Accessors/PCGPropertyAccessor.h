@@ -19,7 +19,7 @@ namespace PCGPropertyAccessor
 	TArray<void*> GetContainerKeys(int32 Index, int32 Range, IPCGAttributeAccessorKeys& Keys);
 
 	template <typename T>
-	void AddressOffset(const TArray<const FProperty*>& InProperties, TArray<T>& InContainerKeys)
+	void AddressOffset(const TArray<const FProperty*>& InProperties, TArrayView<T> InContainerKeys)
 	{
 		for (int32 j = 0; j < InProperties.Num(); ++j)
 		{
@@ -98,6 +98,9 @@ protected:
 
 	const TArray<const FProperty*>& GetPropertyChain() const { return PropertyChain; }
 
+	/** Return the owner class/struct of the top property (if it is a class/struct). Useful to make sure the top property matches the keys type. */
+	const UStruct* GetTopPropertyStruct() const;
+
 private:
 	TArray<const FProperty*> PropertyChain;
 };
@@ -117,7 +120,7 @@ public:
 
 	FPCGNumericPropertyAccessor(const FNumericProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		static_assert(std::is_integral_v<T> || std::is_floating_point_v<T>);
@@ -172,7 +175,7 @@ public:
 
 	FPCGEnumPropertyAccessor(const FEnumProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		check(Property);
@@ -201,7 +204,7 @@ public:
 
 	FPCGPropertyStructAccessor(const FStructProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		static_assert(PCG::Private::IsPCGType<T>());
@@ -243,7 +246,7 @@ public:
 
 	FPCGPropertyAccessor(const PropertyType* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		static_assert(PCG::Private::IsPCGType<T>());
@@ -285,7 +288,7 @@ public:
 
 	FPCGPropertyPathAccessor(const FProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		static_assert(std::is_same_v<FSoftObjectPath, T> || std::is_same_v<FSoftClassPath, T>);
@@ -325,7 +328,7 @@ public:
 
 	FPCGPropertySoftObjectPathAccessor(const FSoftObjectProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		check(Property);
@@ -364,7 +367,7 @@ public:
 
 	FPCGPropertySoftClassPathAccessor(const FSoftClassProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		check(Property);
@@ -405,7 +408,7 @@ public:
 
 	FPCGPropertyObjectPtrAccessor(const PropertyType* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		// Making sure it is the right properties.
@@ -445,7 +448,7 @@ public:
 
 	FPCGAttributePropertySelectorAccessor(const FStructProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		ensure(InProperty && InProperty->Struct && InProperty->Struct->IsA(FPCGAttributePropertySelector::StaticStruct()->GetClass()));
@@ -483,7 +486,7 @@ public:
 
 	FPCGLinearColorAccessor(const FStructProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		ensure(InProperty && InProperty->Struct && InProperty->Struct == TBaseStructure<FLinearColor>::Get());
@@ -522,7 +525,7 @@ public:
 
 	FPCGColorAccessor(const FStructProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
 		: Super(/*bInReadOnly=*/ false)
-		, IPCGPropertyChain(InProperty, std::forward<TArray<const FProperty*>>(ExtraProperties))
+		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 		, Property(InProperty)
 	{
 		ensure(InProperty && InProperty->Struct && InProperty->Struct == TBaseStructure<FColor>::Get());

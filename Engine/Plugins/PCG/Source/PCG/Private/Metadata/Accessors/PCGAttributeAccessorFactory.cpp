@@ -4,6 +4,7 @@
 
 #include "PCGModule.h"
 #include "Data/PCGSpatialData.h"
+#include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -123,6 +124,33 @@ decltype(auto) FPCGAttributeAccessorFactory::CallOnMethod(PCGData* InData, Func 
 	return AccessorType();
 }
 
+#if WITH_EDITOR
+void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* EnumType, const TArray<FText>& InMenuHierarchy)
+{
+	if (!EnumType)
+	{
+		return;
+	}
+
+	const int32 NumEnums = EnumType->ContainsExistingMax() ? EnumType->NumEnums() - 1 : EnumType->NumEnums();
+	for (int32 i = 0; i < NumEnums; ++i)
+	{
+		if (EnumType->HasMetaData(TEXT("Hidden"), i))
+		{
+			continue;
+		}
+
+		// Not const to be able to move them.
+		FText EnumName = EnumType->GetDisplayNameTextByIndex(i);
+		FText Tooltip = EnumType->GetToolTipTextByIndex(i);
+		const FName InvariantName = EnumType->GetNameByIndex(i);
+
+		// Can't move the menu hierarchy as it will be copied for each entry.
+		AttributeSelectorOptions.Emplace(std::move(EnumName), std::move(Tooltip), FPCGAttributePropertySelector::CreatePropertySelector(InvariantName), InMenuHierarchy);
+	}
+}
+#endif // WITH_EDITOR
+
 FPCGAttributeAccessorFactory& FPCGAttributeAccessorFactory::GetMutableInstance()
 {
 	return FPCGModule::GetMutableAttributeAccessorFactory();
@@ -189,6 +217,7 @@ TUniquePtr<const IPCGAttributeAccessorKeys> FPCGAttributeAccessorFactory::Create
 	});
 }
 
+#if WITH_EDITOR
 void FPCGAttributeAccessorFactory::ForEachSelectorMenuEntry(TFunctionRef<void(const FPCGAttributeSelectorMenuEntry&)> Callback) const
 {
 	for (const auto& [Class, Methods] : AccessorMethods)
@@ -199,6 +228,7 @@ void FPCGAttributeAccessorFactory::ForEachSelectorMenuEntry(TFunctionRef<void(co
 		}
 	}
 }
+#endif // WITH_EDITOR
 
 void FPCGAttributeAccessorFactory::RegisterMethods(TSubclassOf<UPCGData> PCGDataClass, FPCGAttributeAccessorMethods&& InAccessorMethods)
 {
