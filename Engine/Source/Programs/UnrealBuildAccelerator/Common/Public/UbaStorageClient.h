@@ -25,6 +25,7 @@ namespace uba
 		bool allowProxy = true;
 		bool sendOneBigFileAtTheTime = true;
 		bool checkExistsOnServer = false; // There is no point having this enabled if server is not received cas files to disk (which is default)
+		bool resendCas = false; // Will try to send created file everytime even if the cas has been seen before
 		
 		GetProxyBackendCallback* getProxyBackendCallback = nullptr;
 		void* getProxyBackendUserData = nullptr;
@@ -67,13 +68,14 @@ namespace uba
 		bool m_allowProxy;
 		bool m_sendOneBigFileAtTheTime;
 		bool m_checkExistsOnServer;
+		bool m_resendCas;
 
 		Guid m_storageServerUid;
 
 		TString m_zone;
 
 		ReaderWriterLock m_localStorageFilesLock;
-		struct LocalFile { CasEntry casEntry; TString fileName; LocalFile() : casEntry(CasKeyZero) {} };
+		struct LocalFile { CasEntry casEntry; TString fileName; bool hasBeenSent; LocalFile() : casEntry(CasKeyZero), hasBeenSent(false) {} };
 		UnorderedMap<CasKey, LocalFile> m_localStorageFiles;
 
 		ReaderWriterLock m_sendOneAtTheTimeLock;

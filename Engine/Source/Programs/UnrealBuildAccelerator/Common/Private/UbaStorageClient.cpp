@@ -36,6 +36,7 @@ namespace uba
 		table.GetValueAsBool(allowProxy, TC("AllowProxy"));
 		table.GetValueAsBool(sendOneBigFileAtTheTime, TC("SendOneBigAtTheTime"));
 		table.GetValueAsBool(checkExistsOnServer, TC("CheckExistsOnServer"));
+		table.GetValueAsBool(resendCas, TC("ResendCas"));
 	}
 
 	StorageClient::StorageClient(const StorageClientCreateInfo& info)
@@ -45,6 +46,7 @@ namespace uba
 	,	m_allowProxy(info.allowProxy)
 	,	m_sendOneBigFileAtTheTime(info.sendOneBigFileAtTheTime)
 	,	m_checkExistsOnServer(info.checkExistsOnServer)
+	,	m_resendCas(info.resendCas)
 	,	m_zone(info.zone)
 	,	m_getProxyBackendCallback(info.getProxyBackendCallback)
 	,	m_getProxyBackendUserData(info.getProxyBackendUserData)
@@ -146,11 +148,18 @@ namespace uba
 		auto findIt = m_localStorageFiles.find(AsCompressed(casKey, false));
 		if (findIt != m_localStorageFiles.end())
 		{
-			if (findIt->second.casEntry.mappingHandle.IsValid())
-				GetMappingString(out, findIt->second.casEntry.mappingHandle, 0);
-			else
-				out.Append(findIt->second.fileName);
-			return true;
+			const LocalFile& localFile = findIt->second;
+			if (localFile.casEntry.mappingHandle.IsValid())
+			{
+				GetMappingString(out, localFile.casEntry.mappingHandle, 0);
+				return true;
+			}
+
+			if (!localFile.fileName.empty())
+			{
+				out.Append(localFile.fileName);
+				return true;
+			}
 		}
 		tempLock.Leave();
 
@@ -165,7 +174,10 @@ namespace uba
 		tempLock.Leave();
 		if (!isValid)
 			return StorageImpl::MapView(casKey, hint);
+
 		LocalFile& file = findIt->second;
+		if (!file.casEntry.mappingHandle.IsValid())
+			return StorageImpl::MapView(casKey, hint);
 
 		MappedView view;
 		view.handle = file.casEntry.mappingHandle;
@@ -198,13 +210,16 @@ namespace uba
 		auto findIt = m_localStorageFiles.find(AsCompressed(casKey, false));
 		if (findIt != m_localStorageFiles.end())
 		{
-			out.casKey = findIt->first;
 			LocalFile& mf = findIt->second;
-			out.size = mf.casEntry.size;
-			out.view.handle = mf.casEntry.mappingHandle;
-			out.view.size = mf.casEntry.size;
-			out.view.isCompressed = false;
-			return true;
+			if (mf.casEntry.mappingHandle.IsValid())
+			{
+				out.casKey = findIt->first;
+				out.size = mf.casEntry.size;
+				out.view.handle = mf.casEntry.mappingHandle;
+				out.view.size = mf.casEntry.size;
+				out.view.isCompressed = false;
+				return true;
+			}
 		}
 		tempLock.Leave();
 
@@ -837,31 +852,37 @@ namespace uba
 		//UBA_ASSERT(wcsstr(fileName, TC("\\output\\"))); // Just make sure our assumption is correct :)
 		if (isTemporaryStorage)
 		{
-			if (keepMappingInMemory)
+			SCOPED_WRITE_LOCK(m_localStorageFilesLock, lock);
+			auto insres = m_localStorageFiles.try_emplace(AsCompressed(casKey, false));
+			LocalFile& localFile = insres.first->second;
+			if (keepMappingInMemory && isPersistentMapping && !localFile.casEntry.mappingHandle.IsValid())
 			{
-				SCOPED_WRITE_LOCK(m_localStorageFilesLock, lock);
-				auto insres = m_localStorageFiles.try_emplace(AsCompressed(casKey, false));
-				LocalFile& localFile = insres.first->second;
-				if (insres.second || !localFile.casEntry.mappingHandle.IsValid())
+				FileMappingHandle mappingHandle2;
+				if (DuplicateFileMapping(m_logger, GetCurrentProcessHandle(), mappingHandle, GetCurrentProcessHandle(), &mappingHandle2, FILE_MAP_READ, false, 0, fileName))
 				{
-					if (isPersistentMapping)
-					{
-						FileMappingHandle mappingHandle2;
-						if (DuplicateFileMapping(m_logger, GetCurrentProcessHandle(), mappingHandle, GetCurrentProcessHandle(), &mappingHandle2, FILE_MAP_READ, false, 0, fileName))
-						{
-							localFile.casEntry.mappingHandle = mappingHandle2;
-							localFile.casEntry.size = fileSize;
-						}
-						else
-							m_logger.Warning(TC("Failed to duplicate handle for file mapping %s (%s)"), fileName, LastErrorToText().data);
-					}
-					else
-					{
-						localFile.casEntry.size = fileSize;
-						localFile.fileName = fileName;
-					}
+					localFile.casEntry.mappingHandle = mappingHandle2;
+					localFile.casEntry.size = fileSize;
+					localFile.casEntry.exists = true;
 				}
+				else
+					m_logger.Warning(TC("Failed to duplicate handle for file mapping %s (%s)"), fileName, LastErrorToText().data);
 			}
+
+			if (!localFile.casEntry.mappingHandle.IsValid() && localFile.fileName.empty())
+			{
+				localFile.casEntry.size = fileSize;
+				localFile.casEntry.exists = true;
+				localFile.fileName = fileName;
+			}
+
+			// Prevent same file from being sent multiple times from same client (it could still be sent from other clients)
+			if (!m_resendCas && localFile.hasBeenSent)
+			{
+				out = casKey;
+				return true;
+			}
+
+			localFile.hasBeenSent = true;
 		}
 		else
 		{

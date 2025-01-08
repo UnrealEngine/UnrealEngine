@@ -111,6 +111,7 @@ namespace uba
 		logger.Info(TC("  -memwait=<percent>      The amount of memory needed to spawn a process. Set this to 100 to disable. Defaults to 80%%"));
 		logger.Info(TC("  -memkill=<percent>      The amount of memory needed before processes starts to be killed. Set this to 100 to disable. Defaults to 90%%"));
 		logger.Info(TC("  -crypto=<key>           32 character (16 bytes) crypto key used for secure network transfer"));
+		logger.Info(TC("  -resendcas              Will try to send same cas multiple times (set this to true if server is allowed to remove cas files)"));
 		logger.Info(TC("  -populateCas=<dir>      Prepopulate cas database with files in dir. If files needed exists on machine this can be an optimization"));
 		#if PLATFORM_MAC
 		logger.Info(TC("  -populateCasFromXcodeVersion=<version>   Prepopulate cas database with files from local xcode installation that matches the version."));
@@ -366,6 +367,7 @@ namespace uba
 		bool killRandom = false;
 		bool downloadDetoursLib = true;
 		bool useExceptionHandler = true;
+		bool resendCas = false;
 		StringBuffer<512> sentryUrl;
 		StringBuffer<128> zone;
 		u32 maxIdleSeconds = ~0u;
@@ -603,6 +605,10 @@ namespace uba
 				((u64*)crypto)[0] = StringToValue(value.data, 16);
 				((u64*)crypto)[1] = StringToValue(value.data + 16, 16);
 				hasCrypto = true;
+			}
+			else if (name.Equals(TC("-resendcas")))
+			{
+				resendCas = true;
 			}
 			else if (name.Equals(TC("-populateCas")))
 			{
@@ -1110,6 +1116,7 @@ namespace uba
 			storageInfo.casCapacityBytes = storageCapacity;
 			storageInfo.storeCompressed = storeCompressed;
 			storageInfo.sendCompressed = sendCompressed;
+			storageInfo.resendCas = resendCas;
 			storageInfo.workManager = client;
 			storageInfo.getProxyBackendCallback = getProxyBackend;
 			storageInfo.getProxyBackendUserData = &backends;

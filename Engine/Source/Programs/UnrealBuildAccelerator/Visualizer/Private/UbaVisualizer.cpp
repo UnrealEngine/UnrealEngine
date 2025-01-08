@@ -1975,7 +1975,7 @@ namespace uba
 			if (!selectedWork.entries.empty())
 				logger.AddSpace();
 			for (auto& e : selectedWork.entries)
-				logger.Info(L"   %ls (%ls)", e.text, TimeToText(e.time).str);
+				logger.Info(L"   %ls (%ls)", e.text, TimeToText(e.time - selectedWork.start).str);
 			logger.AddSpace();
 			logger.DrawAtCursor();
 		}
