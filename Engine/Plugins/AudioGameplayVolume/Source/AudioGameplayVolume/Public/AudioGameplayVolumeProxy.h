@@ -74,8 +74,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPrimitiveComponent>> Primitives;
-
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> WeakPrimitives;
 };
 
 /**
@@ -97,6 +95,4 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UObject> ObjectPtr;
-
-	TWeakObjectPtr<const UObject> WeakObject;
 };
