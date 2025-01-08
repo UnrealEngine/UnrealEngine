@@ -718,7 +718,7 @@ bool ShouldPrepareForDistanceFieldAO(const FScene* Scene, const FSceneViewFamily
 				return true;
 			}
 
-			if (Scene->SkyLight->bCastShadows && ShouldRenderDeferredDynamicSkyLight(Scene, ViewFamily))
+			if (ShouldRenderDeferredDynamicSkyLight(Scene, ViewFamily) && Scene->SkyLight->bCastShadows)
 			{
 				return true;
 			}
