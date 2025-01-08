@@ -81,7 +81,8 @@ class TEXTUREGRAPH_API UTextureGraphInstance: public UTextureGraphBase
 	GENERATED_BODY()
 	
 private:
-	TStrongObjectPtr<UTG_Graph>	RuntimeGraph;		// The runtime graph instance to use for the sub-graph
+	UPROPERTY(transient)
+	TObjectPtr<UTG_Graph>	RuntimeGraph;		// The runtime graph instance to use for the sub-graph
 public:
 	
 	UPROPERTY()

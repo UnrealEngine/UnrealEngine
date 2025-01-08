@@ -27,7 +27,7 @@
 void UTextureGraphInstance::Construct(FString InName)
 {
 	Super::Construct(InName);
-	RuntimeGraph = TStrongObjectPtr<UTG_Graph>(NewObject<UTG_Graph>(GetTransientPackage(), NAME_None,RF_Transactional));
+	RuntimeGraph = NewObject<UTG_Graph>(GetTransientPackage(), NAME_None,RF_Transactional);
 	RuntimeGraph->Construct(InName);
 	
 	const UTG_Node* OutputNode = RuntimeGraph->CreateExpressionNode(UTG_Expression_Output::StaticClass());
@@ -62,7 +62,7 @@ void UTextureGraphInstance::SetParent(const TObjectPtr<UTextureGraphBase>& Paren
 	}
 	else
 	{
-		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(Parent->Graph(), GetTransientPackage()));
+		RuntimeGraph = DuplicateObject(Parent->Graph(), GetTransientPackage());
 		Settings = DuplicateObject(Parent->GetSettings(), this);
 
 		// copy InputParams and ExportSettings from Parent if it is an instance
@@ -117,7 +117,7 @@ UTG_Graph* UTextureGraphInstance::Graph()
 {
 	if (!RuntimeGraph && ParentTextureGraph)
 	{
-		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(ParentTextureGraph->Graph(), GetTransientPackage()));
+		RuntimeGraph = DuplicateObject(ParentTextureGraph->Graph(), GetTransientPackage());
 	}
 	return RuntimeGraph.Get();
 }
@@ -126,7 +126,7 @@ void UTextureGraphInstance::Initialize()
 {
 	if (ParentTextureGraph)
 	{
-		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(ParentTextureGraph->Graph(), GetTransientPackage()));
+		RuntimeGraph = DuplicateObject(ParentTextureGraph->Graph(), GetTransientPackage());
 		CopyParamsToRuntimeGraph();
 	}
 }
