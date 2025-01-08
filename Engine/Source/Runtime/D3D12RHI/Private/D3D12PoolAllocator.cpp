@@ -942,10 +942,10 @@ void FD3D12PoolAllocator::FlushPendingCopyOps(FD3D12CommandContext& InCommandCon
 				{
 				case FD3D12VRAMCopyOperation::BufferRegion:
 				{
-					InCommandContext.GraphicsCommandList()->CopyBufferRegion(
-						CopyOperation.DestResource->GetResource(),
+					InCommandContext.CopyBufferRegionChecked(
+						CopyOperation.DestResource->GetResource(), CopyOperation.DestResource->GetName(),
 						CopyOperation.DestOffset,
-						CopyOperation.SourceResource->GetResource(),
+						CopyOperation.SourceResource->GetResource(), CopyOperation.SourceResource->GetName(),
 						CopyOperation.SourceOffset,
 						CopyOperation.Size
 					);

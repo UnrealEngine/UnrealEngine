@@ -1104,6 +1104,146 @@ uint32 FD3D12DynamicRHI::RHIComputeMemorySize(FRHITexture* TextureRHI)
 	return Texture->ResourceLocation.GetSize();
 }
 
+struct FSubresourceIndices
+{
+	uint32 MipIndex;
+	uint32 SliceIndex;
+	uint32 PlaneIndex;
+};
+
+static FSubresourceIndices GetSubresourceIndices(const D3D12_RESOURCE_DESC& Desc, uint32 Index)
+{
+	const uint32 MipCount   = Desc.MipLevels;
+	const uint32 SliceCount = Desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : Desc.DepthOrArraySize;
+
+	return FSubresourceIndices {
+		.MipIndex = Index % MipCount,
+		.SliceIndex = (Index / MipCount) % SliceCount,
+		.PlaneIndex = Index / (MipCount * SliceCount)
+	};
+}
+
+static D3D12_BOX GetSubresourceCopyBox(const D3D12_RESOURCE_DESC& Desc, const D3D12_TEXTURE_COPY_LOCATION* OtherLocation, const FSubresourceIndices& Indices)
+{
+	// Dimensions may be derived from the counter parts footprint
+	if (OtherLocation->Type == D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT)
+	{
+		return {
+			.left = 0, .top = 0, .front = 0,
+			.right = OtherLocation->PlacedFootprint.Footprint.Width,
+			.bottom = OtherLocation->PlacedFootprint.Footprint.Height,
+			.back = OtherLocation->PlacedFootprint.Footprint.Depth
+		};
+	}
+
+	// Otherwise just assume the entire (sub)resource
+	return {
+		.left = 0, .top = 0, .front = 0,
+		.right = FMath::Max<uint32>(1u, Desc.Width >> Indices.MipIndex),
+		.bottom = FMath::Max<uint32>(1u, Desc.Height >> Indices.MipIndex),
+		.back = Desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? FMath::Max<uint32>(1u, Desc.DepthOrArraySize >> Indices.MipIndex) : 1
+	};
+}
+
+static uint64 GetPlacedBufferRequiredSize(FD3D12CommandContext* Context, const D3D12_SUBRESOURCE_FOOTPRINT& Footprint, const FPixelFormatInfo& Format, const FName& DebugName)
+{
+	RHI_BREADCRUMB_CHECK_SHIPPINGF(Context, (Footprint.Width % Format.BlockSizeX) == 0, TEXT("Width not aligned to block size"), *DebugName.ToString());
+	RHI_BREADCRUMB_CHECK_SHIPPINGF(Context, (Footprint.Height % Format.BlockSizeY) == 0, TEXT("Height not aligned to block size"), *DebugName.ToString());
+	
+	const uint32 NumColumns = FMath::DivideAndRoundUp(Footprint.Width, static_cast<uint32>(Format.BlockSizeX));
+	const uint32 NumRows    = FMath::DivideAndRoundUp(Footprint.Height, static_cast<uint32>(Format.BlockSizeY));
+
+	// The last row doesn't need the full row pitch, all that matters is that the texel/block starting address is aligned to it
+	const uint32 SubresourceSizeAligned   = Footprint.RowPitch * (NumRows - 1) * Footprint.Depth;
+	const uint32 SubresourceSizeUnaligned = Format.BlockBytes * NumColumns * Footprint.Depth;
+	
+	return SubresourceSizeAligned + SubresourceSizeUnaligned;
+}
+
+FORCENOINLINE void FD3D12CommandContext::CopyTextureRegionChecked(
+	const D3D12_TEXTURE_COPY_LOCATION* DestCopyLocation, int DestX, int DestY, int DestZ,
+	const D3D12_TEXTURE_COPY_LOCATION* SourceCopyLocation, const D3D12_BOX* SourceBox,
+	EPixelFormat PixelFormat,
+	const FName& DebugName
+)
+{
+#if ENABLE_COPY_TEXTURE_REGION_CHECK
+	const D3D12_RESOURCE_DESC DestDesc   = DestCopyLocation->pResource->GetDesc();
+	const D3D12_RESOURCE_DESC SourceDesc = SourceCopyLocation->pResource->GetDesc();
+
+	const FPixelFormatInfo& PixelFormatInfo = GPixelFormats[PixelFormat];
+
+	switch (SourceCopyLocation->Type)
+	{
+		// Copy from texture
+		case D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX:
+		{
+			const FSubresourceIndices Indices = GetSubresourceIndices(SourceDesc, SourceCopyLocation->SubresourceIndex);
+
+			const D3D12_BOX CopyBox = SourceBox ? *SourceBox : GetSubresourceCopyBox(SourceDesc, DestCopyLocation, Indices);
+
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, (CopyBox.left % PixelFormatInfo.BlockSizeX) == 0 && (CopyBox.right % PixelFormatInfo.BlockSizeX) == 0, TEXT("Width not aligned to block size"), *DebugName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, (CopyBox.top % PixelFormatInfo.BlockSizeY) == 0 && (CopyBox.bottom % PixelFormatInfo.BlockSizeY) == 0, TEXT("Height not aligned to block size"), *DebugName.ToString());
+				
+			const uint32 SubresourceWidth  = AlignArbitrary<uint32>(FMath::Max<uint32>(1u, SourceDesc.Width >> Indices.MipIndex), PixelFormatInfo.BlockSizeX);
+			const uint32 SubresourceHeight = AlignArbitrary<uint32>(FMath::Max<uint32>(1u, SourceDesc.Height >> Indices.MipIndex), PixelFormatInfo.BlockSizeY);
+			const uint32 SubresourceDepth  = AlignArbitrary<uint32>(SourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? FMath::Max<uint32>(1u, SourceDesc.DepthOrArraySize >> Indices.MipIndex) : 1, PixelFormatInfo.BlockSizeZ);
+
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, CopyBox.left <= CopyBox.right && CopyBox.right <= SubresourceWidth, TEXT("Source width out of bounds for: '%s'"), *DebugName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, CopyBox.top <= CopyBox.bottom && CopyBox.bottom <= SubresourceHeight, TEXT("Source height out of bounds for: '%s'"), *DebugName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, CopyBox.front <= CopyBox.back && CopyBox.back <= SubresourceDepth, TEXT("Source depth out of bounds for: '%s'"), *DebugName.ToString());
+			break;
+		}
+
+		// Copy from buffer
+		case D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT:
+		{
+			const uint32 RequiredPlacedSize = GetPlacedBufferRequiredSize(this, SourceCopyLocation->PlacedFootprint.Footprint, PixelFormatInfo, DebugName);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, SourceCopyLocation->PlacedFootprint.Offset + RequiredPlacedSize <= SourceDesc.Width, TEXT("Source placed buffer width out of bounds for: '%s'"), *DebugName.ToString());
+			break;
+		}
+	}
+
+	switch (DestCopyLocation->Type)
+	{
+		// Copy to texture
+		case D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX:
+		{
+			const FSubresourceIndices Indices = GetSubresourceIndices(DestDesc, DestCopyLocation->SubresourceIndex);
+
+			const D3D12_BOX CopyBox = SourceBox ? *SourceBox : GetSubresourceCopyBox(DestDesc, SourceCopyLocation, Indices);
+				
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, (CopyBox.left % PixelFormatInfo.BlockSizeX) == 0 && (CopyBox.right % PixelFormatInfo.BlockSizeX) == 0, TEXT("Width not aligned to block size"), *DebugName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, (CopyBox.top % PixelFormatInfo.BlockSizeY) == 0 && (CopyBox.bottom % PixelFormatInfo.BlockSizeY) == 0, TEXT("Height not aligned to block size"), *DebugName.ToString());
+				
+			const uint32 SubresourceWidth  = AlignArbitrary<uint32>(FMath::Max<uint32>(1u, DestDesc.Width >> Indices.MipIndex), PixelFormatInfo.BlockSizeX);
+			const uint32 SubresourceHeight = AlignArbitrary<uint32>(FMath::Max<uint32>(1u, DestDesc.Height >> Indices.MipIndex), PixelFormatInfo.BlockSizeY);
+			const uint32 SubresourceDepth  = AlignArbitrary<uint32>(DestDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? FMath::Max<uint32>(1u, DestDesc.DepthOrArraySize >> Indices.MipIndex) : 1, PixelFormatInfo.BlockSizeZ);
+
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, DestX + (CopyBox.right - CopyBox.left) <= SubresourceWidth, TEXT("Dest width out of bounds for: '%s'"), *DebugName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, DestY + (CopyBox.bottom - CopyBox.top) <= SubresourceHeight, TEXT("Dest height out of bounds for: '%s'"), *DebugName.ToString());
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, DestZ + (CopyBox.back - CopyBox.front) <= SubresourceDepth, TEXT("Dest depth out of bounds for: '%s'"), *DebugName.ToString());
+			break;
+		}
+
+		// Copy to buffer
+		case D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT:
+		{
+			const uint32 RequiredPlacedSize = GetPlacedBufferRequiredSize(this, DestCopyLocation->PlacedFootprint.Footprint, PixelFormatInfo, DebugName);
+			RHI_BREADCRUMB_CHECK_SHIPPINGF(this, DestCopyLocation->PlacedFootprint.Offset + RequiredPlacedSize <= DestDesc.Width, TEXT("Dest placed buffer width out of bounds for: '%s'"), *DebugName.ToString());
+			break;
+		}
+	}
+#endif // ENABLE_COPY_TEXTURE_REGION_CHECK
+
+	// Just pass down callchain
+	GraphicsCommandList()->CopyTextureRegion(
+		DestCopyLocation,
+		DestX, DestY, DestZ,
+		SourceCopyLocation,
+		SourceBox
+	);
+}
 
 FTextureRHIRef FD3D12DynamicRHI::AsyncReallocateTexture2D_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2DRHI, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
 {
@@ -1156,12 +1296,15 @@ FTextureRHIRef FD3D12DynamicRHI::AsyncReallocateTexture2D_RenderThread(FRHIComma
 
 				CD3DX12_TEXTURE_COPY_LOCATION DestCopyLocation(DeviceNewTexture->GetResource()->GetResource(), DstSubresource);
 				CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(DeviceOldTexture->GetResource()->GetResource(), SrcSubresource);
-
-				Context.GraphicsCommandList()->CopyTextureRegion(
+				
+				Context.CopyTextureRegionChecked(
 					&DestCopyLocation,
 					0, 0, 0,
 					&SourceCopyLocation,
-					nullptr);
+					nullptr,
+					DeviceNewTexture->GetFormat(),
+					DeviceNewTexture->GetName()
+				);
 
 				Context.UpdateResidency(DeviceNewTexture->GetResource());
 				Context.UpdateResidency(DeviceOldTexture->GetResource());
@@ -1641,11 +1784,14 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, 0);
 
 			Context.FlushResourceBarriers();
-			Context.GraphicsCommandList()->CopyTextureRegion(
+			Context.CopyTextureRegionChecked(
 				&DestCopyLocation,
 				0, 0, 0,
 				&SourceCopyLocation,
-				nullptr);
+				nullptr,
+				GetFormat(),
+				GetName()
+			);
 
 			Context.UpdateResidency(GetResource());
 		});
@@ -1677,11 +1823,14 @@ void FD3D12Texture::UpdateTexture(FD3D12CommandContext& Context, uint32 MipIndex
 	CD3DX12_TEXTURE_COPY_LOCATION DestCopyLocation(GetResource()->GetResource(), MipIndex);
 
 	Context.FlushResourceBarriers();
-	Context.GraphicsCommandList()->CopyTextureRegion(
+	Context.CopyTextureRegionChecked(
 		&DestCopyLocation,
 		DestX, DestY, DestZ,
 		&SourceCopyLocation,
-		nullptr);
+		nullptr,
+		GetFormat(),
+		GetName()
+	);
 
 	Context.UpdateResidency(GetResource());
 	
@@ -1699,11 +1848,14 @@ void FD3D12Texture::CopyTextureRegion(FD3D12CommandContext& Context, uint32 Dest
 	FScopedResourceBarrier ConditionalScopeResourceBarrierSrc(Context, SourceTexture->GetResource(), &SourceTexture->ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
 
 	Context.FlushResourceBarriers();
-	Context.GraphicsCommandList()->CopyTextureRegion(
+	Context.CopyTextureRegionChecked(
 		&DestCopyLocation,
 		DestX, DestY, DestZ,
 		&SourceCopyLocation,
-		&SourceBox);
+		&SourceBox,
+		GetFormat(),
+		GetName()
+	);
 
 	Context.UpdateResidency(SourceTexture->GetResource());
 	Context.UpdateResidency(GetResource());
@@ -1818,7 +1970,7 @@ void FD3D12Texture::InitializeTextureData(FRHICommandListBase& RHICmdList, const
 			{
 				Dst.SubresourceIndex = Subresource;
 				Src.PlacedFootprint = Footprints[Subresource];
-				Context.GraphicsCommandList()->CopyTextureRegion(&Dst, 0, 0, 0, &Src, nullptr);
+				Context.CopyTextureRegionChecked(&Dst, 0, 0, 0, &Src, nullptr, Texture->GetFormat(), Texture->GetName());
 			}
 
 			// Update the resource state after the copy has been done (will take care of updating the residency as well)
@@ -2115,13 +2267,16 @@ public:
 
 				RHI_BREADCRUMB_EVENT(Context, "EndMultiUpdateTexture3D");
 
-				Context.GraphicsCommandList()->CopyTextureRegion(
+				Context.CopyTextureRegionChecked(
 					&DestCopyLocation,
 					UpdateInfo.DstStartX,
 					UpdateInfo.DstStartY,
 					UpdateInfo.DstStartZ,
 					&SourceCopyLocation,
-					nullptr);
+					nullptr,
+					TextureLink.GetFormat(),
+					TextureLink.GetName()
+				);
 
 				Context.UpdateResidency(TextureLink.GetResource());
 				DEBUG_EXECUTE_COMMAND_CONTEXT(Context);
@@ -2346,13 +2501,16 @@ void FD3D12DynamicRHI::EndUpdateTexture3D_Internal(FRHICommandListBase& RHICmdLi
 				Context.FlushResourceBarriers();
 				Context.UpdateResidency(Texture.GetResource());
 
-				Context.GraphicsCommandList()->CopyTextureRegion(
+				Context.CopyTextureRegionChecked(
 					&DestCopyLocation,
 					DstStartX,
 					DstStartY,
 					DstStartZ,
 					&SourceCopyLocation,
-					nullptr);
+					nullptr,
+					Texture.GetFormat(),
+					Texture.GetName()
+				);
 
 				Context.ConditionalSplitCommandList();
 				DEBUG_EXECUTE_COMMAND_CONTEXT(Context);
@@ -2674,11 +2832,13 @@ void FD3D12CommandContext::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITex
 					GetReadBackHeapDescImpl(Dst.PlacedFootprint, GetParentDevice()->GetDevice(), DstDesc, Dst.SubresourceIndex);
 				}
 
-				GraphicsCommandList()->CopyTextureRegion(
+				CopyTextureRegionChecked(
 					&Dst,
 					DestX, DestY, DestZ,
 					&Src,
-					&SrcBox
+					&SrcBox,
+					bReadback ? SourceTexture->GetFormat() : DestTexture->GetFormat(),
+					SourceTexture->GetName()
 				);
 			}
 		}
