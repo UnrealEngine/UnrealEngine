@@ -3,15 +3,12 @@
 #pragma once
 
 #include "TG_Pin.h"
-
 #include "TG_Var.h"
-
 #include "TG_Node.h"
-
 #include <functional>
-
-#include "TG_OutputSettings.h"
 #include "TG_Graph.generated.h"
+
+class UTG_ExportSettings;
 
 // Graph Traversal
 // A Graph internal struct populated at runtime used to Traverse it.

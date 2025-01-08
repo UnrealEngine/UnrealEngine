@@ -7,7 +7,6 @@
 #include "Export/TextureExporter.h"
 #include "Data/Blob.h"
 #include "TG_Graph.h"
-#include "TG_Node.h"
 #include "2D/TextureHelper.h"
 
 class UTextureGraphBase;
@@ -26,6 +25,7 @@ public:
 
 	static JobBatchPtr InitRenderBatch(UTextureGraphBase* InTextureGraph, JobBatchPtr ExistingBatch = nullptr);
 	static AsyncBool RenderAsync(UTextureGraphBase* InTextureGraph, JobBatchPtr ExistingBatch = nullptr);
+
 	template <typename T_Type>
 	static TArray<T_Type> GetOutputsOfType(const UTG_Node* Node)
 	{

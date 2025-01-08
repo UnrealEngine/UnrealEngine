@@ -73,6 +73,11 @@ void FTG_OutputSettings::OnSetTexturePresetType(ETG_TexturePresetType Type)
 	}
 }
 
+bool FTG_OutputSettings::Validate(FString& OutErrors) const
+{
+	return TextureExporter::IsFilePathValid(BaseName, FolderPath, OutErrors);
+}
+
 void FTG_OutputSettings::Initialize(FString PathName,FName InName /*= "Output"*/)
 {
 	OutputName = InName;

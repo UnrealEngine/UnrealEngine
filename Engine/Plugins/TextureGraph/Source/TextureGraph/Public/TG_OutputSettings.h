@@ -5,13 +5,11 @@
 #include "TG_SystemTypes.h"
 #include "Model/Mix/MixSettings.h"
 #include "Misc/OutputDeviceNull.h"
-#include "TG_HelperFunctions.h"
 #include "TG_OutputSettings.generated.h"
 
 class UTG_Expression_Output;
 class UTG_Node;
 class UTextureGraph;
-
 
 USTRUCT()
 struct TEXTUREGRAPH_API FOutputExpressionInfo
@@ -114,9 +112,5 @@ struct TEXTUREGRAPH_API FTG_OutputSettings
 		TextureCompressionSettings InCompression = TextureCompressionSettings::TC_Default, TextureGroup InLodGroup = TextureGroup::TEXTUREGROUP_World, bool InbSRGB = false);
 
 	void OnSetTexturePresetType(ETG_TexturePresetType Type);
-
-	bool Validate(FString& OutErrors)
-	{
-		return TextureExporter::IsFilePathValid(BaseName, FolderPath, OutErrors);
-	}
+	bool Validate(FString& OutErrors) const;
 };
