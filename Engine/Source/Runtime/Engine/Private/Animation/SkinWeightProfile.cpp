@@ -687,8 +687,7 @@ void FSkinWeightProfilesData::EnqueueDataReadback()
 		ReadbackData.ReadbackData.SetNumZeroed(BaseBuffer->GetVertexDataSize());
 
 		ENQUEUE_RENDER_COMMAND(FSkinWeightProfilesData_EnqueueDataReadback)(
-			UE::RenderCommandPipe::SkeletalMesh,
-				[&Data=ReadbackData](FRHICommandList& RHICmdList)
+			[&Data=ReadbackData](FRHICommandListImmediate& RHICmdList)
 		{
 			FScopeLock Lock(&Data.Mutex);
 		
