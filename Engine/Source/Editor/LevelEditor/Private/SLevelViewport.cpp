@@ -410,6 +410,11 @@ void SLevelViewport::ConstructViewportOverlayContent()
 							return EVisibility::Collapsed;
 						}
 
+						if (!IsActiveLevelViewport())
+						{
+							return EVisibility::Collapsed;
+						}
+
 						return ActionableMessageViewportWidget->GetVisibility();
 					}
 				)
@@ -1904,12 +1909,8 @@ EVisibility SLevelViewport::GetCloseImmersiveButtonVisibility() const
 }
 
 EVisibility SLevelViewport::GetTransformToolbarVisibility() const
-{
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>( LevelEditorName );
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-
-	// Am I the ActiveLevelViewport? 
-	if( ActiveLevelViewport.Get() == this )
+{ 
+	if (IsActiveLevelViewport())
 	{
 		// Only return visible if we are/were the active viewport. 
 		return EVisibility::Visible;
@@ -2269,6 +2270,12 @@ void SLevelViewport::OnCreateCameraActor(UClass* InClass)
 
 	// Redraw viewports to show new camera
 	GEditor->RedrawAllViewports();
+}
+
+bool SLevelViewport::IsActiveLevelViewport() const
+{
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorName);
+	return LevelEditorModule.GetFirstActiveViewport().Get() == this;
 }
 
 bool SLevelViewport::IsPerspectiveViewport() const
@@ -4943,15 +4950,7 @@ void SLevelViewport::RemoveOverlayWidget(TSharedRef<SWidget> OverlaidWidget)
 
 bool SLevelViewport::CanProduceActionForCommand(const TSharedRef<const FUICommandInfo>& Command) const
 {
-
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>( LevelEditorName );
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-	if ( ActiveLevelViewport.IsValid() )
-	{
-		return ActiveLevelViewport == SharedThis(this);
-	}
-
-	return false;
+	return IsActiveLevelViewport();
 }
 
 void SLevelViewport::LockActorInternal(AActor* NewActorToLock)

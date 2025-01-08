@@ -521,6 +521,11 @@ private:
 	void OnTakeHighResScreenshot();
 
 	/**
+	 * Returns whether this level viewport is the active level viewport 
+	 */
+	bool IsActiveLevelViewport() const;
+
+	/**
 	 * Called to check currently selected editor viewport is a perspective one
 	 */
 	bool IsPerspectiveViewport() const;
