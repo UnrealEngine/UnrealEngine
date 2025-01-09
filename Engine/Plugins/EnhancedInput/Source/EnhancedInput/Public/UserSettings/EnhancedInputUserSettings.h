@@ -512,8 +512,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
 	virtual void AsyncSaveSettings();
 
+private:
+	
+	/**
+	 * Called when a save file is loaded from disk but has a different class then the one specified in the developer settings.
+	 * 
+	 * @param OldSettingsObject Pointer to the old user settings object
+	 */
+	void HandleSettingsClassChangedOnLoad(UEnhancedInputUserSettings* OldSettingsObject);
+	
 protected:
+	
+	/**
+	 * Override this function to be notified of when the user settings class has changed.
+	 * 
+	 * @param OldSettingsObject Pointer to the old user settings object
+	 */
+	virtual void HandleSettingsClassChangedOnLoad_Impl(UEnhancedInputUserSettings* OldSettingsObject);
 
+	/**
+	* Returns the save file name to use when saving the settings file for the given local player
+	*/
+	static FString GetSaveFilename(const ULocalPlayer* LP);
+	
 	virtual void OnAsyncSaveComplete(const FString& SlotName, const int32 UserIndex, bool bSuccess);
 
 	/**

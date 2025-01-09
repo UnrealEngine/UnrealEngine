@@ -114,6 +114,12 @@ public:
 	 * Returns a const ref to the current input mode. 
 	 */
 	const FGameplayTagContainer& GetCurrentInputMode() const;
+
+	/**
+	 * @return The name which should be used to save the input settings to.
+	 * By default, this will return InputSettingsSaveSlotName from the developer settings.
+	 */
+	virtual FString GetUserSettingsSaveFileName() const;
 	
 protected:
 

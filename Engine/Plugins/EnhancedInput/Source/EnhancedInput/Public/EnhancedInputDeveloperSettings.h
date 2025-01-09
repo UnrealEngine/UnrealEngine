@@ -80,6 +80,17 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, NoClear, Category = "Enhanced Input|User Settings", meta=(editCondition = "bEnableUserSettings"))
 	TSoftClassPtr<UEnhancedPlayerMappableKeyProfile> DefaultPlayerMappableKeyProfileClass;
+
+	/**
+	 * The default SaveGame slot name to use when loading/saving Enhanced Input user settings.
+	 * 
+	 * The file name will be this string with ".sav" appended to the end of it. So, on disk, the file would be
+	 * "<InputSettingsSaveSlotName>.sav".
+	 * 
+	 * This file will be written to the "SaveGames" directory, which is "<Project Folder>/Saved/SaveGames" in the editor.
+	 */
+	UPROPERTY(config, EditAnywhere, NoClear, Category = "Enhanced Input|User Settings", meta=(editCondition = "bEnableUserSettings"))
+	FString InputSettingsSaveSlotName = TEXT("EnhancedInputUserSettings");
 	
 	/** The default player input class that the Enhanced Input world subsystem will use. */
 	UPROPERTY(config, EditAnywhere, NoClear, Category = "Enhanced Input|World Subsystem", meta=(editCondition = "bEnableWorldSubsystem"))

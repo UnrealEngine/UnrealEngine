@@ -1,32 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EnhancedPlayerInput.h"
-#include "EnhancedInputComponent.h"
-#include "GameFramework/PlayerController.h"
-#include "HAL/IConsoleManager.h"
+
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
-#include "GameFramework/WorldSettings.h"
+#include "EnhancedInputComponent.h"
 #include "EnhancedInputDeveloperSettings.h"
+#include "EnhancedInputModule.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
-#include "EnhancedInputModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedPlayerInput)
 
-namespace UE
+namespace UE::Input
 {
-	namespace Input
-	{
-		static int32 ShouldOnlyTriggerLastActionInChord = 1;
-		static FAutoConsoleVariableRef CVarShouldOnlyTriggerLastActionInChord(TEXT("EnhancedInput.OnlyTriggerLastActionInChord"),
-			ShouldOnlyTriggerLastActionInChord,
-			TEXT("Should only the last action in a ChordedAction trigger be fired? If this is disabled, then the dependant chords will be fired as well"));
+	static int32 ShouldOnlyTriggerLastActionInChord = 1;
+	static FAutoConsoleVariableRef CVarShouldOnlyTriggerLastActionInChord(TEXT("EnhancedInput.OnlyTriggerLastActionInChord"),
+		ShouldOnlyTriggerLastActionInChord,
+		TEXT("Should only the last action in a ChordedAction trigger be fired? If this is disabled, then the dependant chords will be fired as well"));
 
-		static int32 ReconcileRemovedMappingDelegates = 1;
-		static FAutoConsoleVariableRef CVarReconcileRemovedMappingDelegates(TEXT("EnhancedInput.ReconcileRemovedMappingDelegates"),
-			ReconcileRemovedMappingDelegates,
-			TEXT("When the mappings are rebuilt, they have been 'in process'. If this is true, we will set their value to zero so that they fire the 'Canceled' event on their next evaluation."));
-	}
+	static int32 ReconcileRemovedMappingDelegates = 1;
+	static FAutoConsoleVariableRef CVarReconcileRemovedMappingDelegates(TEXT("EnhancedInput.ReconcileRemovedMappingDelegates"),
+		ReconcileRemovedMappingDelegates,
+		TEXT("When the mappings are rebuilt, they have been 'in process'. If this is true, we will set their value to zero so that they fire the 'Canceled' event on their next evaluation."));
 }
 
 namespace UE::EnhancedInput
@@ -276,6 +275,15 @@ FGameplayTagContainer& UEnhancedPlayerInput::GetCurrentInputMode()
 const FGameplayTagContainer& UEnhancedPlayerInput::GetCurrentInputMode() const
 {
 	return CurrentInputMode;
+}
+
+FString UEnhancedPlayerInput::GetUserSettingsSaveFileName() const
+{
+	// By default, return the string specified in the settings.
+	// You can override this function if you have any more complex scenarios, such as perhaps
+	// doing some kind of custom versioning/upgrading of your settings as your changes over time
+	// or creating unique save slots for different players.
+	return GetDefault<UEnhancedInputDeveloperSettings>()->InputSettingsSaveSlotName;
 }
 
 void UEnhancedPlayerInput::SetCurrentInputMode(const FGameplayTagContainer& NewMode)

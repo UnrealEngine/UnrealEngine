@@ -31,9 +31,6 @@
 
 namespace UE::EnhancedInput
 {
-	/** The name of the slot that these settings will save to */
-	static const FString SETTINGS_SLOT_NAME = TEXT("EnhancedInputUserSettings");
-
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_DefaultProfileIdentifier, "InputUserSettings.Profiles.Default");
 	static const FText DefaultProfileDisplayName = LOCTEXT("Default_Profile_name", "Default Profile");
 	
@@ -625,11 +622,13 @@ UEnhancedInputUserSettings* UEnhancedInputUserSettings::LoadOrCreateSettings(ULo
 		UE_LOG(LogEnhancedInput, Log, TEXT("Unable to determine an owning Local Player for the given Enhanced Player Input object"));
 		return nullptr;
 	}
+
+	const FString& SaveFileName = GetSaveFilename(LocalPlayer);
 	
 	// If the save game exists, load it.
-	if (UGameplayStatics::DoesSaveGameExist(UE::EnhancedInput::SETTINGS_SLOT_NAME, LocalPlayer->GetLocalPlayerIndex()))
+	if (UGameplayStatics::DoesSaveGameExist(SaveFileName, LocalPlayer->GetLocalPlayerIndex()))
 	{
-		USaveGame* Slot = UGameplayStatics::LoadGameFromSlot(UE::EnhancedInput::SETTINGS_SLOT_NAME, LocalPlayer->GetLocalPlayerIndex());
+		USaveGame* Slot = UGameplayStatics::LoadGameFromSlot(SaveFileName, LocalPlayer->GetLocalPlayerIndex());
 		Settings = Cast<UEnhancedInputUserSettings>(Slot);
 	}
 
@@ -644,17 +643,30 @@ UEnhancedInputUserSettings* UEnhancedInputUserSettings::LoadOrCreateSettings(ULo
 		return nullptr;
 	}
 	
-	UE_CLOG((Settings && (Settings->GetClass() != SettingsClass)),
-		LogEnhancedInput,
-		Log,
-		TEXT("[%hs] Enhanced Input User Settings class has been changed from '%s' to '%s'. A new settings save object will be created (your saved settings will be reset)"),
-		__func__, *GetNameSafe(Settings->GetClass()), *GetNameSafe(SettingsClass));
-	
 	// If the settings are null (they dont exist yet) or the class has changed, we need to create a new object.
-	// The class can change if you modify it in the editor to be something else
-	if (Settings == nullptr || (Settings->GetClass() != SettingsClass))
+	if (Settings == nullptr)
 	{
 		Settings = Cast<UEnhancedInputUserSettings>(UGameplayStatics::CreateSaveGameObject(SettingsClass));
+	}
+	// If the class has changed, then we should call into a customizable upgrade path notifying you of the change.
+	// This can happen if you change the class in the editor and there is still an old save file on disk,
+	// or if you change the class of your user settings object and would to keep some of the old data.
+	else if (Settings->GetClass() != SettingsClass)
+	{
+		UE_LOG(
+			LogEnhancedInput,
+			Log,
+			TEXT("[%hs] Enhanced Input User Settings class has been changed from '%s' to '%s'. A new settings save object will be created (your saved settings will be reset). Override HandleSettingsClassChangedOnLoad_Impl to retain data."),
+			__func__, *GetNameSafe(Settings->GetClass()), *GetNameSafe(SettingsClass))
+
+		// Create a new settings object here with the new class which it has been changed to
+		UEnhancedInputUserSettings* NewSettingsObject = Cast<UEnhancedInputUserSettings>(UGameplayStatics::CreateSaveGameObject(SettingsClass));
+
+		// Allow you to upgrade the old settings if you ever change the class of your user settings type
+		NewSettingsObject->HandleSettingsClassChangedOnLoad(Settings);
+
+		// Store our new settings object as the return value
+		Settings = NewSettingsObject;
 	}
 
 	if (ensure(Settings))
@@ -704,7 +716,7 @@ void UEnhancedInputUserSettings::SaveSettings()
 {
 	if (ULocalPlayer* OwningPlayer = GetLocalPlayer())
 	{
-		UGameplayStatics::SaveGameToSlot(this, UE::EnhancedInput::SETTINGS_SLOT_NAME, OwningPlayer->GetLocalPlayerIndex());
+		UGameplayStatics::SaveGameToSlot(this, GetSaveFilename(OwningPlayer), OwningPlayer->GetLocalPlayerIndex());
 		UE_LOG(LogEnhancedInput, Verbose, TEXT("Enhanced Input User Settings saved!"));
 	}
 	else
@@ -720,12 +732,47 @@ void UEnhancedInputUserSettings::AsyncSaveSettings()
 		FAsyncSaveGameToSlotDelegate SavedDelegate;
 		SavedDelegate.BindUObject(this, &UEnhancedInputUserSettings::OnAsyncSaveComplete);
 		
-		UGameplayStatics::AsyncSaveGameToSlot(this, UE::EnhancedInput::SETTINGS_SLOT_NAME, OwningPlayer->GetLocalPlayerIndex(), SavedDelegate);
+		UGameplayStatics::AsyncSaveGameToSlot(this, GetSaveFilename(OwningPlayer), OwningPlayer->GetLocalPlayerIndex(), SavedDelegate);
 	}
 	else
 	{
 		UE_LOG(LogEnhancedInput, Error, TEXT("[UEnhancedInputUserSettings::AsyncSaveSettings] Failed async save, there is no owning local player!"));
 	}
+}
+
+void UEnhancedInputUserSettings::HandleSettingsClassChangedOnLoad(UEnhancedInputUserSettings* OldSettingsObject)
+{
+	// This function is called when the user settings class has changed
+	check(OldSettingsObject);
+	
+	// This should only ever be called for settings objects of two different classes
+	check(OldSettingsObject->GetClass() != GetClass());
+
+	// Call the overridable virtual function to allow games to customize this behavior
+	HandleSettingsClassChangedOnLoad_Impl(OldSettingsObject);
+}
+
+void UEnhancedInputUserSettings::HandleSettingsClassChangedOnLoad_Impl(UEnhancedInputUserSettings* OldSettingsObject)
+{
+	// Copy over any values of properties from the old settings object to this new one for initialization.
+	// This will keep things like the key mappings, profile id, and other UPROPERTY's that are the same across
+	// the two objects.
+	CurrentProfileIdentifier = OldSettingsObject->CurrentProfileIdentifier;
+	SavedKeyProfiles = OldSettingsObject->SavedKeyProfiles;
+
+	// Note: Calling any Serialize functions, or something like CopyPropertiesForUnrelatedObjects, will cause
+	// errors to be logged because there will be a size mismatch between the two types, as they are different classes.
+	// This is why we naively assign the data we would like to keep above instead of calling a more complex serialization function.
+}
+
+FString UEnhancedInputUserSettings::GetSaveFilename(const ULocalPlayer* LP)
+{
+	check(LP);
+
+	UEnhancedPlayerInput* PlayerInput = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>()->GetPlayerInput();
+	check(PlayerInput);
+
+	return PlayerInput->GetUserSettingsSaveFileName();
 }
 
 void UEnhancedInputUserSettings::OnAsyncSaveComplete(const FString& SlotName, const int32 UserIndex, bool bSuccess)
