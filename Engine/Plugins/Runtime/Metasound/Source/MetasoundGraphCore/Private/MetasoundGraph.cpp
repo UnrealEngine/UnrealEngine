@@ -179,6 +179,24 @@ namespace Metasound
 		Nodes.Add(InNodeID, InNode);
 	}
 
+	void FGraph::AddInputNode(FGuid InNodeId, const FVertexName& InVertexName, TSharedPtr<const INode> InNode)
+	{
+		if (InNode.IsValid())
+		{
+			AddInputDataDestination(*InNode, InVertexName);
+			AddNode(InNodeId, InNode);
+		}
+	}
+
+	void FGraph::AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode)
+	{
+		if (InNode.IsValid())
+		{
+			AddOutputDataSource(*InNode, InVertexName);
+			AddNode(InNodeID, InNode);
+		}
+	}
+
 	const INode* FGraph::FindNode(const FGuid& InNodeID) const
 	{
 		if (const TSharedPtr<const INode>* NodePtr = Nodes.Find(InNodeID))

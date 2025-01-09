@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "MetasoundFrontendGraphBuilder.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundGraph.h"
@@ -41,7 +42,11 @@ namespace Metasound
 			 * @param InVertexName - The key for the graph input vertex.
 			 * @param InNode - A shared pointer to an input node. 
 			 */
+			UE_DEPRECATED(5.6, "Use AddInputNode(...) version which does not take an InIndex")
 			void AddInputNode(FGuid InNodeID, int32 InIndex, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+
+			// Unhide AddInputNode function on base class
+			using FGraph::AddInputNode;
 
 			/** Add an output node to this graph.
 			 *
@@ -50,7 +55,11 @@ namespace Metasound
 			 * @param InVertexName - The key for the graph output vertex.
 			 * @param InNode - A shared pointer to an output node. 
 			 */
+			UE_DEPRECATED(5.6, "Use AddOutputNode(...) version which does not take an InIndex")
 			void AddOutputNode(FGuid InNodeID, int32 InIndex, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+
+			// Unhide AddOutputNode function on base class
+			using FGraph::AddOutputNode;
 
 			/** Retrieve node by input index.
 			 *
@@ -58,6 +67,7 @@ namespace Metasound
 			 *
 			 * @return Pointer to the Node if it is stored on this graph. nullptr otherwise. 
 			 */
+			UE_DEPRECATED(5.6, "Retrieving input nodes nodes by index will no longer supported on this object")
 			const INode* FindInputNode(int32 InIndex) const;
 
 			/** Retrieve node by output index.
@@ -66,10 +76,8 @@ namespace Metasound
 			 *
 			 * @return Pointer to the Node if it is stored on this graph. nullptr otherwise. 
 			 */
+			UE_DEPRECATED(5.6, "Retrieving output nodes nodes by index will no longer supported on this object")
 			const INode* FindOutputNode(int32 InIndex) const;
-
-			UE_DEPRECATED(5.3, "This function is no longer analyzes node ownership and will always return true.")
-			bool OwnsAllReferencedNodes() const;
 
 		private:
 
@@ -77,112 +85,6 @@ namespace Metasound
 			TMap<int32, const INode*> OutputNodes;
 	};
 
-	/** FFrontendGraphBuilder builds a FFrontendGraph from a FMetasoundDocument
-	 * or FMetasoundFrontendClass.
-	 */
-	class METASOUNDFRONTEND_API FFrontendGraphBuilder
-	{
-	public:
-		/** Check that all dependencies are C++ class dependencies. 
-		 * 
-		 * @param InDocument - Document containing dependencies.
-		 *
-		 * @return True if all dependencies are C++ classes. False otherwise.
-		 */
-		UE_DEPRECATED(5.5, "No longer supported (not useful nor maintainable with paged graph support")
-		static bool IsFlat(const FMetasoundFrontendDocument& InDocument);
+	using FFrontendGraphBuilder UE_DEPRECATED(5.6, "FFrontendGraphBuilder is deprecated. Please use Frontend::FGraphBuilder instead.") = Frontend::FGraphBuilder;
 
-		UE_DEPRECATED(5.5, "No longer supported (not useful nor maintainable with paged graph support")
-		static bool IsFlat(const FMetasoundFrontendGraphClass& InRoot, const TArray<FMetasoundFrontendClass>& InDependencies);
-
-		/* Create a FFrontendGraph from a FMetasoundFrontendDocument.*/
-		UE_DEPRECATED(5.4, "Use the version of CreateGraph(...) which does not include \"TransmittableInputNames\".")
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const TSet<FName>& TransmittableInputNames, const FString& InDebugAssetName);
-
-		/* Create a FFrontendGraph from a FMetasoundFrontendDocument subobjects.*/
-		UE_DEPRECATED(5.4, "Use the version of CreateGraph(...) which does not include \"TransmittableInputNames\".")
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendGraphClass& InGraphClass, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const TSet<FName>& TransmittableInputNames, const FString& InDebugAssetName);
-
-		/* Create a FFrontendGraph from a FMetasoundFrontendDocument.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName);
-
-		/* Create a FFrontendGraph from a FMetasoundFrontendDocument retrieving proxies from a FProxyDataCache.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxies, const FString& InDebugAssetName, const FGuid InGraphId = Frontend::CreateLocallyUniqueId());
-
-		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName);
-
-		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects, retrieving proxies from a FProxyDataCache.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(
-			const FMetasoundFrontendGraphClass& InGraph,
-			const TArray<FMetasoundFrontendGraphClass>& InSubgraphs,
-			const TArray<FMetasoundFrontendClass>& InDependencies,
-			const Frontend::FProxyDataCache& InProxyDataCache,
-			const FString& InDebugAssetName,
-			const FGuid InGraphId = Frontend::CreateLocallyUniqueId());
-
-	private:
-		struct FDefaultLiteralData
-		{
-			FGuid DestinationNodeID;
-			FGuid DestinationVertexID;
-			FVertexName DestinationVertexKey;
-			FName TypeName;
-			FLiteralNodeConstructorParams InitParams;
-		};
-
-		// Map of Input VertexID to variable data required to construct and connect default variable
-		using FNodeIDVertexID = TTuple<FGuid, FGuid>;
-		using FDependencyByIDMap = TMap<FGuid, const FMetasoundFrontendClass*>;
-		using FSharedNodeByIDMap = TMap<FGuid, TSharedPtr<const INode>>;
-		using FDefaultInputByIDMap = TMap<FNodeIDVertexID, FDefaultLiteralData>;
-
-		// Context used throughout entire graph build process
-		// (for both a root and nested subgraphs)
-		struct FBuildContext
-		{
-			FString DebugAssetName;
-			FDependencyByIDMap FrontendClasses;
-			FSharedNodeByIDMap Graphs;
-			const Frontend::IDataTypeRegistry& DataTypeRegistry;
-			const Frontend::FProxyDataCache& ProxyDataCache;
-			FGuid GraphId;
-		};
-
-		// Transient context used for building a specific graph
-		struct FBuildGraphContext
-		{
-			TUniquePtr<FFrontendGraph> Graph;
-			const FMetasoundFrontendGraphClass& GraphClass;
-			const FMetasoundFrontendGraph& PagedGraph;
-			FBuildContext& BuildContext;
-			FDefaultInputByIDMap DefaultInputs;
-		};
-
-
-		static TArray<FDefaultLiteralData> GetInputDefaultLiteralData(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FNodeInitData& InInitData, const TSet<FNodeIDVertexID>& InEdgeDestinations);
-
-		static bool SortSubgraphDependencies(TArray<const FMetasoundFrontendGraphClass*>& Subgraphs);
-
-		static TUniquePtr<FFrontendGraph> CreateGraph(FBuildContext& InContext, const FMetasoundFrontendGraphClass& InSubgraph);
-
-		static const FMetasoundFrontendClassInput* FindClassInputForInputNode(const FMetasoundFrontendGraphClass& InOwningGraph, const FMetasoundFrontendNode& InInputNode, int32& OutClassInputIndex);
-		static const FMetasoundFrontendClassOutput* FindClassOutputForOutputNode(const FMetasoundFrontendGraphClass& InOwningGraph, const FMetasoundFrontendNode& InOutputNode, int32& OutClassOutputIndex);
-		static const FMetasoundFrontendLiteral* FindInputLiteralForInputNode(const FMetasoundFrontendNode& InInputNode, const FMetasoundFrontendClass& InInputNodeClass, const FMetasoundFrontendClassInput& InOwningGraphClassInput);
-		static const FMetasoundFrontendVariable* FindVariableForVariableNode(const FMetasoundFrontendNode& InVariableNode, const FMetasoundFrontendGraph& InGraph);
-
-		static TUniquePtr<INode> CreateInputNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInput& InOwningGraphClassInput);
-		static TUniquePtr<INode> CreateOutputNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, FBuildGraphContext& InGraphContext, const TSet<FNodeIDVertexID>& InEdgeDestinations);
-		static TUniquePtr<INode> CreateVariableNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendGraph& InGraph);
-		static TUniquePtr<INode> CreateExternalNode(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, FBuildGraphContext& InGraphContext, const TSet<FNodeIDVertexID>& InEdgeDestinations);
-
-		// Returns false on error
-		static bool AddNodesToGraph(FBuildGraphContext& InGraphContext);
-
-		// Returns false on error
-		static bool AddEdgesToGraph(FBuildGraphContext& InGraphContext);
-
-		// Returns false on error
-		static bool AddDefaultInputLiterals(FBuildGraphContext& InGraphContext);
-	};
 }

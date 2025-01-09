@@ -97,10 +97,26 @@ namespace Metasound
 
 			/** Store a node on this graph. 
 			 *
-			 * @param InNodeID - The NodeID related to the parent FMetasoundFrontendClass.
+			 * @param InNodeID - A unique ID associated with the node.
 			 * @param InNode - A shared pointer to a node. 
 			 */
 			void AddNode(const FGuid& InNodeID, TSharedPtr<const INode> InNode);
+
+			/** Add an input node to this graph.
+			 *
+			 * @param InNodeID - A unique ID associated with the node.
+			 * @param InVertexName - The key for the graph input vertex.
+			 * @param InNode - A shared pointer to an input node. 
+			 */
+			void AddInputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+
+			/** Add an output node to this graph.
+			 *
+			 * @param InNodeID - A unique ID associated with the node.
+			 * @param InVertexName - The key for the graph output vertex.
+			 * @param InNode - A shared pointer to an output node. 
+			 */
+			void AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
 
 			/** Retrieve node by node ID.
 			 *
