@@ -27,6 +27,12 @@ static FAutoConsoleVariableRef CVarFastDecimalFormatLargeFloatSupport(
 	bFastDecimalFormatLargeFloatSupport,
 	TEXT("True implies we perform additional processing for floating point types over 9223372036854775807 to prevent clipping to this value."));
 
+static int32 bFastDecimalFormatCanIndicateIfNearlyInteger = 1;
+static FAutoConsoleVariableRef CVarIndicateIfNearlyInteger(
+	TEXT("Core.bFastDecimalFormatCanIndicateIfNearlyInteger"),
+	bFastDecimalFormatCanIndicateIfNearlyInteger,
+	TEXT("True implies we will indicate nearly integer values with '...' - such as 1e-16 which would normally be displayed as 0."));
+
 static const uint64 Pow10Table[] = {
 	1,						// 10^0
 	10,						// 10^1
@@ -548,6 +554,12 @@ void FractionalToString(const double InVal, const FDecimalNumberFormattingRules&
 	double FractionalPart = 0.0;
 	FractionalToString_SplitAndRoundNumber(bIsNegative, InVal, InFormattingOptions.MaximumFractionalDigits, InFormattingOptions.RoundingMode, IntegralPart, FractionalPart);
 
+	// Capture if nearly integer so we can warn users about denorms / near zero values being displayed as zero (Ex: 1e-16)
+	const bool bNearlyInteger = bFastDecimalFormatCanIndicateIfNearlyInteger 
+		&& InFormattingOptions.IndicateNearlyInteger 
+		&& FMath::IsNearlyEqual(IntegralPart, InVal) 
+		&& IntegralPart != InVal;
+
 	if (bIsNegative)
 	{
 		IntegralPart = -IntegralPart;
@@ -612,6 +624,15 @@ void FractionalToString(const double InVal, const FDecimalNumberFormattingRules&
 		{
 			FractionalPartBuffer[FractionalPartLen++] = InFormattingRules.DigitCharacters[0];
 		}
+		FractionalPartBuffer[FractionalPartLen] = TCHAR('\0');
+	}
+
+	// Append an '...' if the value is nearly an integer
+	if (bNearlyInteger && FractionalPartLen + 3 < UE_ARRAY_COUNT(FractionalPartBuffer))
+	{
+		FractionalPartBuffer[FractionalPartLen++] = '.';
+		FractionalPartBuffer[FractionalPartLen++] = '.';
+		FractionalPartBuffer[FractionalPartLen++] = '.';
 		FractionalPartBuffer[FractionalPartLen] = TCHAR('\0');
 	}
 

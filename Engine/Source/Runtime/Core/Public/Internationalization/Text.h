@@ -205,6 +205,9 @@ struct FNumberFormattingOptions
 	bool UseGrouping;
 	FNumberFormattingOptions& SetUseGrouping( bool InValue ){ UseGrouping = InValue; return *this; }
 
+	bool IndicateNearlyInteger;
+	FNumberFormattingOptions& SetIndicateNearlyInteger( bool InValue ) { IndicateNearlyInteger = InValue; return *this; }
+
 	ERoundingMode RoundingMode;
 	FNumberFormattingOptions& SetRoundingMode( ERoundingMode InValue ){ RoundingMode = InValue; return *this; }
 

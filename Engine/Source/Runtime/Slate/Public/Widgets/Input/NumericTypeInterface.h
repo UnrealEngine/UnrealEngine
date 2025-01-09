@@ -24,10 +24,14 @@ struct INumericTypeInterface
 	/** Gets the minimum and maximum fractional digits. */
 	virtual int32 GetMinFractionalDigits() const = 0;
 	virtual int32 GetMaxFractionalDigits() const = 0;
+	virtual bool GetIndicateNearlyInteger() const { return false; };
 
 	/** Sets the minimum and maximum fractional digits - A minimum greater than 0 will always have that many trailing zeros */
 	virtual void SetMinFractionalDigits(const TAttribute<TOptional<int32>>& NewValue) = 0;
 	virtual void SetMaxFractionalDigits(const TAttribute<TOptional<int32>>& NewValue) = 0;
+
+	/** Sets if we should indicate that a value is being rounded to an integer via '...' (Ex: 0.0 shown, real value 1e-18). */
+	virtual void SetIndicateNearlyInteger(const TAttribute<TOptional<bool>>& NewValue) {};
 
 	/** Convert the type to/from a string */
 	virtual FString ToString(const NumericType& Value) const = 0;
@@ -37,7 +41,7 @@ struct INumericTypeInterface
 	virtual bool IsCharacterValid(TCHAR InChar) const = 0;
 
 	/** Optional callback to broadcast when a setting in the type interface changes */
-	virtual FOnSettingChanged* GetOnSettingChanged() { return nullptr;}
+	virtual FOnSettingChanged* GetOnSettingChanged() { return nullptr; }
 };
 
 /** Default numeric type interface */
@@ -46,38 +50,56 @@ struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
 {
 
 	/** The default minimum fractional digits */
-	static const int32 DefaultMinFractionalDigits = 1;
+	static const int16 DefaultMinFractionalDigits = 1;
 
 	/** The default maximum fractional digits */
-	static const int32 DefaultMaxFractionalDigits = 6;
+	static const int16 DefaultMaxFractionalDigits = 6;
+
+	/** The default indicate nearly integer */
+	static const bool DefaultIndicateNearlyInteger = false;
 
 	/** The current minimum fractional digits */
-	int32 MinFractionalDigits = DefaultMinFractionalDigits;
+	int16 MinFractionalDigits = DefaultMinFractionalDigits;
 
 	/** The current maximum fractional digits */
-	int32 MaxFractionalDigits = DefaultMaxFractionalDigits;
+	int16 MaxFractionalDigits = DefaultMaxFractionalDigits;
+
+	/** True implies indicate when a value is displayed as rounded via '...' */
+	bool bIndicateNearlyInteger = false;
 
 	/** Gets the minimum and maximum fractional digits. */
 	virtual int32 GetMinFractionalDigits() const override
 	{
-		return MinFractionalDigits;
+		return IntCastChecked<int32>(MinFractionalDigits);
 	}
 	virtual int32 GetMaxFractionalDigits() const override
 	{
-		return MaxFractionalDigits;
+		return IntCastChecked<int32>(MaxFractionalDigits);
 	}
+
+	/** Get if we should indicate nearly integer values */
+	virtual bool GetIndicateNearlyInteger() const override
+	{ 
+		return bIndicateNearlyInteger;
+	};
 
 	/** Sets the minimum and maximum fractional digits - A minimum greater than 0 will always have that many trailing zeros */
 	virtual void SetMinFractionalDigits(const TAttribute<TOptional<int32>>& NewValue) override
 	{
-		MinFractionalDigits = (NewValue.Get().IsSet()) ? FMath::Max(0, NewValue.Get().GetValue()) :
+		MinFractionalDigits = NewValue.Get().IsSet() ? IntCastChecked<int16>(FMath::Max(0, NewValue.Get().GetValue())) :
 			DefaultMinFractionalDigits;
 	}
 
 	virtual void SetMaxFractionalDigits(const TAttribute<TOptional<int32>>& NewValue) override
 	{
-		MaxFractionalDigits = (NewValue.Get().IsSet()) ? FMath::Max(0, NewValue.Get().GetValue()) :
+		MaxFractionalDigits = NewValue.Get().IsSet() ? IntCastChecked<int16>(FMath::Max(0, NewValue.Get().GetValue())) :
 			DefaultMaxFractionalDigits;
+	}
+
+	virtual void SetIndicateNearlyInteger(const TAttribute<TOptional<bool>>& NewValue) override
+	{
+		bIndicateNearlyInteger = NewValue.Get().IsSet() ? NewValue.Get().GetValue() :
+			DefaultIndicateNearlyInteger;
 	}
 
 	/** Convert the type to/from a string */
@@ -86,7 +108,8 @@ struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
 		const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
 			.SetUseGrouping(false)
 			.SetMinimumFractionalDigits(TIsIntegral<NumericType>::Value ? 0 : MinFractionalDigits)
-			.SetMaximumFractionalDigits(TIsIntegral<NumericType>::Value ? 0 : FMath::Max(MaxFractionalDigits, MinFractionalDigits));
+			.SetMaximumFractionalDigits(TIsIntegral<NumericType>::Value ? 0 : FMath::Max(MaxFractionalDigits, MinFractionalDigits))
+			.SetIndicateNearlyInteger(TIsIntegral<NumericType>::Value ? false : bIndicateNearlyInteger);
 		return FastDecimalFormat::NumberToString(Value, ExpressionParser::GetLocalizedNumberFormattingRules(), NumberFormattingOptions);
 	}
 

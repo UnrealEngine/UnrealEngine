@@ -318,6 +318,9 @@ public:
 	SLATE_API void SetTextClearKeyboardFocusOnCommit(bool bNewValue);
 	SLATE_API void SetTextSelectAllTextOnCommit(bool bNewValue);
 
+	/** Reset the cached string. Typically used when the value is the same but the display format changed (through the callback). */
+	SLATE_API void ResetCachedValueString();
+
 protected:
 	/** Make the spinbox switch to keyboard-based input mode. */
 	SLATE_API void EnterTextMode();
@@ -476,9 +479,6 @@ private:
 
 	/** Used to prevent per-frame re-conversion of the cached numeric value to a string. */
 	FString CachedValueString;
-
-	/** Reset the cached string when the value is the same but the display format changed (through the callback). */
-	void ResetCachedValueString();
 
 	/** Whetever the interfaced setting changed and the CachedValueString needs to be recomputed. */
 	mutable bool bCachedValueStringDirty;

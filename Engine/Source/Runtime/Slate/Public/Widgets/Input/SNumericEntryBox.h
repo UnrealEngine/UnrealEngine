@@ -572,6 +572,26 @@ private:
 	FText GetValueAsText() const
 	{
 		const TOptional<NumericType>& Value = ValueAttribute.Get();
+
+#if WITH_EDITOR
+		if constexpr (std::is_floating_point_v<NumericType>)
+		{
+			if (Value.IsSet() && CachedValueString.EndsWith(TEXT("...")))
+			{
+				NumericType NumericValue = Value.GetValue();
+				FString ValueScientificStr = FString::Printf(TEXT("%e"), NumericValue);
+
+				// Dev Note: If you are seeing this message when not expected it can mean the following:
+				// 1. Simple content / value change is needed assuming the ~1e-16 off value is not desired.
+				// 2. If the above doesn't fix the issue, then there probably is an editor customization / some data writer that needs fixing
+				// 3. If the value is a true denorm, smaller than 1.175e-38 / 2.225e-307 for floats / doubles respectively. There is a larger issue.
+				//    In this case, it is possible that you may be reading from garbage / random memory not intended for floating point types.
+
+				return FText::Format(NSLOCTEXT("SNumericEntryBox", "NearZeroWarning_ToolTip", "Exact value: {0}. Set value or reimport after updating source content to change."), FText::FromString(ValueScientificStr));
+			}
+		}
+#endif // WITH_EDITOR
+
 		if (Value.IsSet() == true)
 		{
 			NumericType CurrentValue = Value.GetValue();
@@ -703,6 +723,22 @@ private:
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override
 	{
 		// Update the cached value, if needed.
+#if WITH_EDITOR
+		if constexpr (std::is_floating_point_v<NumericType>)
+		{
+			if (!GetPersistentState().bIsInGameLayer && !Interface->GetIndicateNearlyInteger())
+			{
+				Interface->SetIndicateNearlyInteger(true);
+				bCachedValueStringDirty = true;
+
+				if (SpinBox.IsValid())
+				{
+					SpinBox->ResetCachedValueString();
+				}
+			}
+		}
+#endif // WITH_EDITOR
+
 		const TOptional<NumericType>& Value = ValueAttribute.Get();
 		if (Value.IsSet() == true)
 		{
@@ -779,7 +815,7 @@ private:
 	/** Toggle checkbox */
 	TSharedPtr<SCheckBox> ToggleCheckBox;
 	/** Spinbox widget */
-	TSharedPtr<SWidget> SpinBox;
+	TSharedPtr<SSpinBox<NumericType>> SpinBox;
 	/** Editable widget */
 	TSharedPtr<SEditableText> EditableText;
 	/** Delegate to call when the value changes */
