@@ -214,6 +214,7 @@ private:
 	TSharedRef<ITableRow> HandleGenerateRowAccessSpecifier( TSharedPtr<FRigVMStringWithTag> SpecifierName, const TSharedRef<STableViewBase>& OwnerTable );
 	bool IsValidFunction() const;
 	FRigVMVariant GetVariant() const;
+	FRigVMVariantRef GetSubjectVariantRef() const;
 	TArray<FRigVMVariantRef> GetVariantRefs() const;
 
 private:

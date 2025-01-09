@@ -54,6 +54,7 @@ void FRigVMVariantDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 		SNew(SRigVMVariantWidget)
 		.Context(VariantContext)
 		.Variant(this, &FRigVMVariantDetailCustomization::GetVariant)
+		.SubjectVariantRef(this, &FRigVMVariantDetailCustomization::GetSubjectVariantRef)
 		.VariantRefs(this, &FRigVMVariantDetailCustomization::GetVariantRefs)
 		.OnVariantChanged(this, &FRigVMVariantDetailCustomization::OnVariantChanged)
 		.OnBrowseVariantRef(this, &FRigVMVariantDetailCustomization::OnBrowseVariantRef)
@@ -77,6 +78,15 @@ FRigVMVariant FRigVMVariantDetailCustomization::GetVariant() const
 		return BlueprintBeingCustomized->AssetVariant;
 	}
 	return FRigVMVariant();
+}
+
+FRigVMVariantRef FRigVMVariantDetailCustomization::GetSubjectVariantRef() const
+{
+	if (BlueprintBeingCustomized)
+	{
+		return BlueprintBeingCustomized->GetAssetVariantRef();
+	}
+	return FRigVMVariantRef();
 }
 
 TArray<FRigVMVariantRef> FRigVMVariantDetailCustomization::GetVariantRefs() const

@@ -24,6 +24,7 @@ public:
 	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 	FRigVMVariant GetVariant() const;
+	FRigVMVariantRef GetSubjectVariantRef() const;
 	TArray<FRigVMVariantRef> GetVariantRefs() const;
 	
 protected:

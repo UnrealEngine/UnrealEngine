@@ -1016,6 +1016,7 @@ void FRigVMGraphDetailCustomizationImpl::CustomizeDetails(IDetailLayoutBuilder& 
 				SNew(SRigVMVariantWidget)
 				.Context(VariantContext)
 				.Variant(this, &FRigVMGraphDetailCustomizationImpl::GetVariant)
+				.SubjectVariantRef(this, &FRigVMGraphDetailCustomizationImpl::GetSubjectVariantRef)
 				.VariantRefs(this, &FRigVMGraphDetailCustomizationImpl::GetVariantRefs)
 				.OnVariantChanged(this, &FRigVMGraphDetailCustomizationImpl::OnVariantChanged)
 				.OnBrowseVariantRef(this, &FRigVMGraphDetailCustomizationImpl::OnBrowseVariantRef)
@@ -1434,6 +1435,21 @@ FRigVMVariant FRigVMGraphDetailCustomizationImpl::GetVariant() const
 		}
 	}
 	return FRigVMVariant();
+}
+
+FRigVMVariantRef FRigVMGraphDetailCustomizationImpl::GetSubjectVariantRef() const
+{
+	if (WeakModel.IsValid() && RigVMClientHost.IsValid())
+	{
+		if (const URigVMGraph* Model = WeakModel.Get())
+		{
+			if (const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Model->GetOuter()))
+			{
+				return FRigVMVariantRef(LibraryNode, GetVariant());
+			}
+		}
+	}
+	return FRigVMVariantRef();
 }
 
 TArray<FRigVMVariantRef> FRigVMGraphDetailCustomizationImpl::GetVariantRefs() const

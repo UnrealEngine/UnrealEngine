@@ -13,6 +13,8 @@
 DECLARE_DELEGATE_OneParam(FRigVMVariantWidget_OnVariantChanged, const FRigVMVariant&);
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FRigVMVariantWidget_OnCreateVariantRefRow, const FRigVMVariantRef&);
 DECLARE_DELEGATE_OneParam(FRigVMVariantWidget_OnBrowseVariantRef, const FRigVMVariantRef&);
+DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FRigVMVariantWidget_OnVariantRefContextMenu, const FRigVMVariantRef&);
+DECLARE_DELEGATE_RetVal(TSharedPtr<SWidget>, FRigVMVariantWidget_OnContextMenu);
 
 struct RIGVMEDITOR_API FRigVMVariantWidgetContext
 {
@@ -45,6 +47,23 @@ private:
 	SToolTip::FArguments SuperClassArgs;
 };
 
+class SRigVMVariantGuidWidget : public SBox
+{
+public:
+	SLATE_BEGIN_ARGS(SRigVMVariantGuidWidget) {}
+		SLATE_ATTRIBUTE(FGuid, Guid)
+		SLATE_EVENT(FRigVMVariantWidget_OnContextMenu, OnContextMenu)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+private:
+	
+	FRigVMVariantWidget_OnContextMenu OnContextMenu;
+};
+
 class RIGVMEDITOR_API SRigVMVariantWidget : public SBox
 {
 public:
@@ -57,11 +76,13 @@ public:
 	{
 	}
 	SLATE_ATTRIBUTE(FRigVMVariant, Variant)
+	SLATE_ATTRIBUTE(FRigVMVariantRef, SubjectVariantRef)
 	SLATE_ATTRIBUTE(TArray<FRigVMVariantRef>, VariantRefs)
 	SLATE_ATTRIBUTE(FRigVMVariantWidgetContext, Context)
 	SLATE_EVENT(FRigVMVariantWidget_OnVariantChanged, OnVariantChanged)
 	SLATE_EVENT(FRigVMVariantWidget_OnCreateVariantRefRow, OnCreateVariantRefRow);
 	SLATE_EVENT(FRigVMVariantWidget_OnBrowseVariantRef, OnBrowseVariantRef)
+	SLATE_EVENT(FRigVMVariantWidget_OnVariantRefContextMenu, OnVariantRefContextMenu)
 	SLATE_ATTRIBUTE(float, MaxVariantRefListHeight)
 	SLATE_EVENT(FRigVMVariant_OnGetTags, OnGetTags)
 	SLATE_EVENT(FRigVMVariant_OnAddTag, OnAddTag)
@@ -83,6 +104,7 @@ private:
 	{
 		FRigVMVariantRef VariantRef;
 		TArray<TSharedPtr<FVariantTreeRowInfo>> NestedInfos;
+		TWeakPtr<ITableRow> RowWidget;
 	};
 
 	class RIGVMEDITOR_API SRigVMVariantRefTreeRow
@@ -93,6 +115,7 @@ private:
 		SLATE_BEGIN_ARGS(SRigVMVariantRefTreeRow)
 		{}
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, Content)
+		SLATE_EVENT(FRigVMVariantWidget_OnVariantRefContextMenu, OnVariantRefContextMenu)
 		SLATE_END_ARGS()
 
 		virtual ~SRigVMVariantRefTreeRow() override;
@@ -106,8 +129,11 @@ private:
 	TSharedPtr<SWidget> CreateDefaultVariantRefRow(const FRigVMVariantRef& InVariantRef) const;
 	void RebuildVariantRefList();
 	const FSlateBrush* GetThumbnailBorder(TSharedRef<SBorder> InThumbnailBorder) const;
+	TSharedPtr<SWidget> OnVariantRefTreeContextMenu();
+	TSharedPtr<SWidget> CreateDefaultVariantRefContextMenu(const FRigVMVariantRef& InVariantRef);
 
 	TAttribute<FRigVMVariant> VariantAttribute;
+	TAttribute<FRigVMVariantRef> SubjectVariantRefAttribute;
 	FRigVMVariantWidget_OnVariantChanged OnVariantChanged;
 
 	TSharedPtr<SRigVMVariantTagWidget> TagWidget;
@@ -115,6 +141,7 @@ private:
 	TAttribute<TArray<FRigVMVariantRef>> VariantRefsAttribute;
 	FRigVMVariantWidget_OnCreateVariantRefRow OnCreateVariantRefRow;
 	FRigVMVariantWidget_OnBrowseVariantRef OnBrowseVariantRef;
+	FRigVMVariantWidget_OnVariantRefContextMenu OnVariantRefContextMenu;
 	TArray<FRigVMVariantRef> VariantRefs;
 	TArray<TSharedPtr<FVariantTreeRowInfo>> VariantTreeRowInfos;
 	uint32 VariantRefHash;

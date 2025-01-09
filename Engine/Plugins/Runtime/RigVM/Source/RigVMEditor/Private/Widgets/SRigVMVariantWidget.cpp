@@ -10,6 +10,9 @@
 #include "Editor/RigVMEditorTools.h"
 #include "AssetThumbnail.h"
 #include "RigVMModel/RigVMBuildData.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMVariantWidget"
 
@@ -81,6 +84,48 @@ void SRigVMVariantToolTipWithTags::OnClosed()
 	ResetContentWidget();
 }
 
+void SRigVMVariantGuidWidget::Construct(const FArguments& InArgs)
+{
+	OnContextMenu = InArgs._OnContextMenu;
+	
+	SBox::FArguments SuperArguments;
+	SuperArguments.Padding(0);
+	SuperArguments.HAlign(HAlign_Left);
+	SuperArguments.VAlign(VAlign_Center);
+
+	TAttribute<FGuid> Guid = InArgs._Guid;
+	SuperArguments.Content()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Text_Lambda([this, Guid]()
+		{
+			return FText::FromString(Guid.Get().ToString(EGuidFormats::DigitsWithHyphensLower));
+		})
+	];
+	
+	SBox::Construct(SuperArguments);
+}
+
+FReply SRigVMVariantGuidWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if(OnContextMenu.IsBound() && MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton))
+	{
+		if(const TSharedPtr<SWidget> ContextMenuWidget = OnContextMenu.Execute())
+		{
+			FSlateApplication::Get().PushMenu(
+				SharedThis(this),
+				FWidgetPath(),
+				ContextMenuWidget.ToSharedRef(),
+				MouseEvent.GetScreenSpacePosition(),
+				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+			);
+			return FReply::Handled();
+		}
+	}
+	return SBox::OnMouseButtonDown(MyGeometry, MouseEvent);
+}
+
 SRigVMVariantWidget::SRigVMVariantWidget()
 	: VariantRefHash(UINT32_MAX)
 {
@@ -94,16 +139,23 @@ void SRigVMVariantWidget::Construct(
 	const FArguments& InArgs)
 {
 	VariantAttribute = InArgs._Variant;
+	SubjectVariantRefAttribute = InArgs._SubjectVariantRef;
 	
 	OnVariantChanged = InArgs._OnVariantChanged;
 
 	VariantRefsAttribute = InArgs._VariantRefs;
 	OnCreateVariantRefRow = InArgs._OnCreateVariantRefRow;
 	OnBrowseVariantRef = InArgs._OnBrowseVariantRef;
+	OnVariantRefContextMenu = InArgs._OnVariantRefContextMenu;
 
 	if(!OnCreateVariantRefRow.IsBound())
 	{
 		OnCreateVariantRefRow.BindSP(this, &SRigVMVariantWidget::CreateDefaultVariantRefRow);
+	}
+
+	if(!OnVariantRefContextMenu.IsBound())
+	{
+		OnVariantRefContextMenu.BindSP(this, &SRigVMVariantWidget::CreateDefaultVariantRefContextMenu);
 	}
 
 	ContextAttribute = InArgs._Context;
@@ -129,12 +181,19 @@ void SRigVMVariantWidget::Construct(
 		.Padding(0, 8, 0, 0)
 		.HAlign(HAlign_Left)
 		[
-			SNew(STextBlock)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Text_Lambda([this]()
+			SNew(SRigVMVariantGuidWidget)
+			.Guid_Lambda([this]()
 			{
-				const FRigVMVariant Variant = VariantAttribute.Get();
-				return FText::FromString(Variant.Guid.ToString(EGuidFormats::DigitsWithHyphensLower));
+				return VariantAttribute.Get().Guid;
+			})
+			.OnContextMenu_Lambda([this]() -> TSharedPtr<SWidget>
+			{
+				const FRigVMVariantRef SubjectVariantRef = SubjectVariantRefAttribute.Get();
+				if(SubjectVariantRef.IsValid())
+				{
+					return OnVariantRefContextMenu.Execute(SubjectVariantRef);
+				}
+				return SNullWidget::NullWidget;
 			})
 		]
 		+ SVerticalBox::Slot()
@@ -198,6 +257,7 @@ void SRigVMVariantWidget::Construct(
 		.TreeItemsSource(&VariantTreeRowInfos)
 		.OnGenerateRow(this, &SRigVMVariantWidget::GenerateVariantTreeRow)
 		.OnGetChildren(this, &SRigVMVariantWidget::GetChildrenForVariantInfo)
+		.OnContextMenuOpening(this, &SRigVMVariantWidget::OnVariantRefTreeContextMenu)
 	];
 
 	SetCanTick(true);
@@ -269,9 +329,14 @@ EVisibility SRigVMVariantWidget::GetVariantRefListVisibility() const
 
 TSharedRef<ITableRow> SRigVMVariantWidget::GenerateVariantTreeRow(TSharedPtr<FVariantTreeRowInfo> InRowInfo, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SRigVMVariantRefTreeRow, OwnerTable)
-		.Content(CreateDefaultVariantRefRow(InRowInfo->VariantRef));
-	
+	TSharedRef<ITableRow> RowWidget = SNew(SRigVMVariantRefTreeRow, OwnerTable)
+		.Content(OnCreateVariantRefRow.Execute(InRowInfo->VariantRef));
+
+	if(InRowInfo)
+	{
+		InRowInfo->RowWidget = RowWidget.ToWeakPtr();
+	}
+	return RowWidget;
 }
 
 void SRigVMVariantWidget::GetChildrenForVariantInfo(TSharedPtr<FVariantTreeRowInfo> InInfo, TArray<TSharedPtr<FVariantTreeRowInfo>>& OutChildren)
@@ -494,6 +559,100 @@ const FSlateBrush* SRigVMVariantWidget::GetThumbnailBorder(TSharedRef<SBorder> I
 	static const FName HoveredBorderName("PropertyEditor.AssetThumbnailBorderHovered");
 	static const FName RegularBorderName("PropertyEditor.AssetThumbnailBorder");
 	return InThumbnailBorder->IsHovered() ? FAppStyle::Get().GetBrush(HoveredBorderName) : FAppStyle::Get().GetBrush(RegularBorderName);
+}
+
+TSharedPtr<SWidget> SRigVMVariantWidget::OnVariantRefTreeContextMenu()
+{
+	const FVector2f MousePosition = FSlateApplication::Get().GetCursorPos();
+
+	for(const TSharedPtr<FVariantTreeRowInfo>& VariantTreeRowInfo : VariantTreeRowInfos)
+	{
+		if(VariantTreeRowInfo->RowWidget.IsValid())
+		{
+			if(const TSharedPtr<SWidget> Content = VariantTreeRowInfo->RowWidget.Pin()->GetContent())
+			{
+				const FGeometry TickSpaceGeometry = Content->GetTickSpaceGeometry();
+				if(TickSpaceGeometry.IsUnderLocation(MousePosition))
+				{
+					return OnVariantRefContextMenu.Execute(VariantTreeRowInfo->VariantRef);
+				}
+			}
+		}
+	}
+	return SNullWidget::NullWidget;
+}
+
+TSharedPtr<SWidget> SRigVMVariantWidget::CreateDefaultVariantRefContextMenu(const FRigVMVariantRef& InVariantRef)
+{
+	FMenuBuilder MenuBuilder(true, nullptr);
+	{
+		if (InVariantRef.IsValid())
+		{
+			URigVMBuildData* BuildData = URigVMBuildData::Get();
+			TArray<FRigVMVariantRef> MatchingVariants = BuildData->FindAssetVariantRefs(InVariantRef.Variant.Guid);
+			if(MatchingVariants.IsEmpty())
+			{
+				MatchingVariants = BuildData->FindFunctionVariantRefs(InVariantRef.Variant.Guid);
+			}
+
+			MenuBuilder.AddMenuEntry(
+			 LOCTEXT("CopyGuidToClipboardLabel", "Copy Variant Guid"),
+			 LOCTEXT("CopyGuidToClipboardTooltip", "Copies the variant guid to the clipboard"),
+			 FSlateIcon{},
+			 FUIAction(FExecuteAction::CreateLambda([this, InVariantRef]()
+				{
+				 	FPlatformApplicationMisc::ClipboardCopy(*InVariantRef.Variant.Guid.ToString(EGuidFormats::DigitsWithHyphensLower));
+				}),
+				FCanExecuteAction())
+			);
+
+			MenuBuilder.AddMenuEntry(
+				 LOCTEXT("SplitVariantRefLabel", "Split Variant from Set"),
+				 LOCTEXT("SplitVariantRefTooltip", "Removes this variant from the set and applies a unique GUID to it"),
+				 FSlateIcon{},
+				 FUIAction(FExecuteAction::CreateLambda([this, InVariantRef, BuildData]()
+					{
+				 		BuildData->SplitVariantFromSet(InVariantRef);
+				 		RebuildVariantRefList();
+					}),
+					FCanExecuteAction::CreateLambda([MatchingVariants]() -> bool
+					{
+						return MatchingVariants.Num() > 1;
+					}))
+				);
+
+			// for the main subject also offer to join another set
+			const FRigVMVariantRef SubjectVariantRef = SubjectVariantRefAttribute.Get();
+			if(SubjectVariantRef == InVariantRef)
+			{
+				MenuBuilder.AddMenuEntry(
+					 LOCTEXT("JoinVariantRefLabel", "Join Variant Set (from Clipboard)"),
+					 LOCTEXT("JoinVariantRefTooltip", "Joins the Variant Set given the GUID on the clipboard"),
+					 FSlateIcon{},
+					 FUIAction(FExecuteAction::CreateLambda([this, InVariantRef, BuildData]()
+						{
+					 		FString TextToImport;
+							FPlatformApplicationMisc::ClipboardPaste(TextToImport);
+						 	const FGuid GuidToCheck(TextToImport);
+					 		BuildData->JoinVariantSet(InVariantRef, GuidToCheck);
+							RebuildVariantRefList();
+						}),
+						FCanExecuteAction::CreateLambda([InVariantRef]() -> bool
+						{
+							FString TextToImport;
+							FPlatformApplicationMisc::ClipboardPaste(TextToImport);
+							if(!TextToImport.IsEmpty())
+							{
+								const FGuid GuidToCheck(TextToImport);
+								return GuidToCheck.IsValid() && GuidToCheck != InVariantRef.Variant.Guid;
+							}
+							return false;
+						}))
+					);
+			}
+		}
+	}
+	return MenuBuilder.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE // SRigVMVariantWidget
