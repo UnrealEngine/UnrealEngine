@@ -9,6 +9,7 @@
 #include "UncookedOnlyUtils.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
+#include "Variables/AnimNextProgrammaticVariable.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
 enum class ERigVMGraphNotifType : uint8;
@@ -301,6 +302,10 @@ protected:
 
 	// Override to allow assets to prevent certain entries being created
 	virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const { return true; }
+
+	// Allows this asset to generate variables to be injected at compilation time, separate method to allow programmatic graphs to use these vars
+	// These variables will be regenerated each compile, and are not saved between compiles
+	virtual void GetProgrammaticVariables(const FRigVMCompileSettings& InSettings, TArray<FAnimNextProgrammaticVariable>& OutVariables) {}
 
 	// Allows this asset to generate graphs to be injected at compilation time
 	virtual void GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) {}

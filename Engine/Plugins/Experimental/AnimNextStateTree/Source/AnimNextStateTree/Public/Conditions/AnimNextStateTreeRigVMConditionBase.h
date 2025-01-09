@@ -18,6 +18,7 @@ class UAnimNextDataInterface_EditorData;
 class URigVMGraph;
 class UStateTreeState;
 
+struct FAnimNextStateTreeProgrammaticVariableParams;
 struct FAnimNextStateTreeProgrammaticGraphParams;
 struct FStateTreeBindableStructDesc;
 struct FStateTreeExecutionContext;
@@ -90,6 +91,9 @@ public:
 	//~ End FStateTreeNodeBase Interface
 	
 #if WITH_EDITOR
+	/** Adds condition variables to parent StateTree RigVM */
+	virtual void GetProgrammaticVariables(FAnimNextStateTreeProgrammaticVariableParams& InProgrammaticVariableParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
+
 	/** Adds condition graphs to parent StateTree RigVM */
 	virtual void GetProgrammaticGraphs(FAnimNextStateTreeProgrammaticGraphParams& InProgrammaticGraphParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
 #endif

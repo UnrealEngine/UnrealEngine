@@ -55,6 +55,51 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_Editor
 	return Classes;
 }
 
+void UAnimNextStateTree_EditorData::GetProgrammaticVariables(const FRigVMCompileSettings& InSettings, TArray<FAnimNextProgrammaticVariable>& OutVariables)
+{
+	if (UAnimNextStateTree* AnimStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
+	{
+		// Give child nodes a chance to add compile-time only variables
+		FAnimNextStateTreeProgrammaticVariableParams ProgrammaticVariableParams(this, InSettings, RigVMClient, OutVariables);
+
+		// Populate UID info on our nodes
+		auto MakeNodeVariables = [&](UStateTreeState& State, UStateTreeState* ParentState)
+		{
+			for (const FStateTreeEditorNode& Node : State.EnterConditions)
+			{
+				// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
+				if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMConditionBase>())
+				{
+					FStateTreeBindableStructDesc Desc;
+					Desc.StatePath = State.GetPath() + TEXT("/EnterConditions");
+					Desc.Struct = Condition->GetInstanceDataType();
+					Desc.Name = Node.GetName();
+					Desc.ID = Node.ID;
+					Desc.DataSource = EStateTreeBindableStructSource::Condition;
+
+					// Graph gen isn't const since we need to cache generated names in the node
+					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticVariables(ProgrammaticVariableParams, &State, Desc);
+				}
+			}
+
+			// @TODO: Add RigVM graph task support
+			//for (const FStateTreeEditorNode& Node : State.Tasks)
+			//{
+			//}
+
+			return EStateTreeVisitor::Continue;
+		};
+
+		if (AnimStateTree->StateTree)
+		{
+			if (UStateTreeEditorData* StateTreeEditorData = Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData))
+			{
+				StateTreeEditorData->VisitHierarchy(MakeNodeVariables);
+			}
+		}
+	}
+}
+
 void UAnimNextStateTree_EditorData::GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
 {
 	if (UAnimNextStateTree* AnimStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))

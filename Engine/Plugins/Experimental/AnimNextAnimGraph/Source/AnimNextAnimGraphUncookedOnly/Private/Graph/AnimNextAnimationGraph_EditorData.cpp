@@ -458,7 +458,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 
 			FAnimNextGraphEvaluatorExecuteArgument Argument;
 			Argument.Name = Pin.Name.ToString();
-			Argument.CPPType = TypeArg.GetTypeString();
+			Argument.CPPType = TypeArg.GetBaseCPPType();
 
 			ExecuteDefinition.Arguments.Add(Argument);
 		}
@@ -509,7 +509,7 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 
 		FUtils::RecreateVM(AnimationGraph);
 
-		FUtils::CompileVariables(AnimationGraph);
+		FUtils::CompileVariables(Settings, AnimationGraph);
 
 		AnimationGraph->VMRuntimeSettings = VMRuntimeSettings;
 		AnimationGraph->EntryPoints.Empty();

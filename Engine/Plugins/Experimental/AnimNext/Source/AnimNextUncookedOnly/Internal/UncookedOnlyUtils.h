@@ -152,7 +152,7 @@ extern ANIMNEXTUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticG
 
 struct ANIMNEXTUNCOOKEDONLY_API FUtils
 {
-	static void CompileVariables(UAnimNextRigVMAsset* InAsset);
+	static void CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset);
 
 	static void CompileVariableBindings(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs);
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
 #include "AnimNextRigVMAssetEditorData.h"
@@ -36,10 +36,11 @@ bool FDataInterfaceCompile::RunTest(const FString& InParameters)
 
 	auto CompileAndTest = [A, B, C, D](TFunctionRef<void()> InTestFunction)
 	{
-		UncookedOnly::FUtils::CompileVariables(A);
-		UncookedOnly::FUtils::CompileVariables(B);
-		UncookedOnly::FUtils::CompileVariables(C);
-		UncookedOnly::FUtils::CompileVariables(D);
+		FRigVMCompileSettings TempSettings = {};
+		UncookedOnly::FUtils::CompileVariables(TempSettings, A);
+		UncookedOnly::FUtils::CompileVariables(TempSettings, B);
+		UncookedOnly::FUtils::CompileVariables(TempSettings, C);
+		UncookedOnly::FUtils::CompileVariables(TempSettings, D);
 
 		InTestFunction();
 	};

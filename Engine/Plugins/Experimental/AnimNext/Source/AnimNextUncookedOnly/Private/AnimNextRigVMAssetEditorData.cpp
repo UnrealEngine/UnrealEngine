@@ -784,7 +784,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 
 		FUtils::RecreateVM(Asset);
 
-		FUtils::CompileVariables(Asset);
+		FUtils::CompileVariables(Settings, Asset);
 
 		GetProgrammaticGraphs(Settings, ProgrammaticGraphs);
 		for(URigVMGraph* ProgrammaticGraph : ProgrammaticGraphs)

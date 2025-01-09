@@ -269,49 +269,41 @@ void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const
 	}
 }
 
-void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(FAnimNextStateTreeProgrammaticGraphParams& InProgrammaticGraphParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc)
+void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticVariables(FAnimNextStateTreeProgrammaticVariableParams& InProgrammaticVariableParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc)
 {
-	UAnimNextDataInterface_EditorData* EditorData = InProgrammaticGraphParams.EditorData;
-	const FRigVMCompileSettings& Settings = InProgrammaticGraphParams.Settings;
-	FRigVMClient& RigVMClient = InProgrammaticGraphParams.RigVMClient;
-	TArray<URigVMGraph*>& OutGraphs = InProgrammaticGraphParams.OutGraphs;
+	UAnimNextDataInterface_EditorData* EditorData = InProgrammaticVariableParams.EditorData;
+	const FRigVMCompileSettings& Settings = InProgrammaticVariableParams.Settings;
+	FRigVMClient& RigVMClient = InProgrammaticVariableParams.RigVMClient;
+	TArray<FAnimNextProgrammaticVariable>& OutVariables = InProgrammaticVariableParams.OutVariables;
 	
 	StateName = State->Name;
 	NodeId = Desc.ID;
 	InternalResultName = MakeInternalVariableName(ResultName);
 	InternalEventName = MakeInternalEventName(RigVMFunctionHeader.Name);
 
+	// Create input variables & result variable
+	{
+		for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
+		{
+			FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
+			InternallyNamedArgument.Name = MakeInternalVariableName(Argument.Name);
+			OutVariables.Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
+		}
+	}
+}
+
+void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(FAnimNextStateTreeProgrammaticGraphParams& InProgrammaticGraphParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc)
+{
+	UAnimNextDataInterface_EditorData* EditorData = InProgrammaticGraphParams.EditorData;
+	const FRigVMCompileSettings& Settings = InProgrammaticGraphParams.Settings;
+	FRigVMClient& RigVMClient = InProgrammaticGraphParams.RigVMClient;
+	TArray<URigVMGraph*>& OutGraphs = InProgrammaticGraphParams.OutGraphs;
+
 	URigVMGraph* Graph = NewObject<URigVMGraph>(EditorData, RigVMFunctionHeader.Name, RF_Transient);
 	Graph->SetSchemaClass(UAnimNextAnimationGraphSchema::StaticClass());
 
 	URigVMController* Controller = RigVMClient.GetOrCreateController(Graph);
 	Controller->RemoveNodes(Controller->GetGraph()->GetNodes());
-	
-	// @TODO: Would like to make these variables / procedurally generated ones hidden in AnimNext editor
-	// @TODO: Also need to auto delete these as conditions are removed
-	// Create input variables & result variable
-	{
-		for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
-		{
-			FName InternalVariableName = MakeInternalVariableName(Argument.Name);
-			if (Argument.Direction == ERigVMPinDirection::Input)
-			{
-				FRigVMTemplateArgumentType TemplateArgument(Argument.CPPType, Argument.CPPTypeObject.Get());
-				if (!EditorData->FindEntry(InternalVariableName))
-				{
-					EditorData->AddVariable(InternalVariableName, FAnimNextParamType::FromRigVMTemplateArgument(TemplateArgument), Argument.DefaultValue);
-				}
-			}
-			else if (Argument.Direction == ERigVMPinDirection::Output)
-			{
-				FRigVMTemplateArgumentType TemplateArgument(Argument.CPPType, Argument.CPPTypeObject.Get());
-				if (!EditorData->FindEntry(InternalVariableName))
-				{
-					EditorData->AddVariable(InternalVariableName, FAnimNextParamType::FromRigVMTemplateArgument(TemplateArgument), Argument.DefaultValue);
-				}
-			}
-		}
-	}
 
 	// Create RigVM graph for function
 	{

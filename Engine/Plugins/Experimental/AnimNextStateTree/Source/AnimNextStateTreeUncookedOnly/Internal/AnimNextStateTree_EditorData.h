@@ -21,6 +21,9 @@ protected:
 	// UAnimNextRigVMAssetEditorData interface
 	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
 
+	// Allows this asset to generate variables to be injected at compilation time, separate method to allow programmatic graphs to use these vars
+	virtual void GetProgrammaticVariables(const FRigVMCompileSettings& InSettings, TArray<FAnimNextProgrammaticVariable>& OutVariables) override;
+
 	// Allows this asset to generate graphs to be injected at compilation time
 	virtual void GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) override;
 };

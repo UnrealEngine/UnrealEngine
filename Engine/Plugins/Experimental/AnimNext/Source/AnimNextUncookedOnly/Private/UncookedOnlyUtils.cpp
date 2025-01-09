@@ -20,6 +20,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "Misc/EnumerateRange.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Variables/AnimNextProgrammaticVariable.h"
 #include "Variables/IVariableBindingType.h"
 #include "Variables/RigUnit_CopyModuleProxyVariables.h"
 #include "WorkspaceAssetRegistryInfo.h"
@@ -51,7 +52,7 @@ void FUtils::RecreateVM(UAnimNextRigVMAsset* InAsset)
 }
 
 
-void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
+void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset)
 {
 	check(InAsset);
 
@@ -66,6 +67,10 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 
 	UAnimNextDataInterface_EditorData* EditorData = GetEditorData<UAnimNextDataInterface_EditorData>(DataInterface);
 
+	// Gather programmatic variables regenerated each compile
+	TArray<FAnimNextProgrammaticVariable> ProgrammaticVariables;
+	EditorData->GetProgrammaticVariables(InSettings, ProgrammaticVariables);
+
 	struct FStructEntryInfo
 	{
 		const UAnimNextDataInterface* FromDataInterface = nullptr;
@@ -75,6 +80,7 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 		EAnimNextExportAccessSpecifier AccessSpecifier = EAnimNextExportAccessSpecifier::Private;
 		bool bAutoBindDataInterfaceToHost = false;
 		TConstArrayView<uint8> Value;
+		EPropertyFlags PropertyFlags = CPF_Edit;
 	};
 
 	// Gather all variables in this asset.
@@ -83,7 +89,7 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 	// The topmost value for a data interface 'wins' if a value is to be supplied
 	TMap<FName, int32> EntryInfoIndexMap;
 	TArray<FStructEntryInfo> StructEntryInfos;
-	StructEntryInfos.Reserve(EditorData->Entries.Num());
+	StructEntryInfos.Reserve(EditorData->Entries.Num() + ProgrammaticVariables.Num());
 	int32 NumPublicVariables = 0;
 
 	auto AddVariable = [&Log, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap](const UAnimNextVariableEntry* InVariable, const UAnimNextDataInterfaceEntry* InFromInterfaceEntry, const UAnimNextDataInterface* InFromInterface, bool bInAutoBindInterface)
@@ -158,7 +164,8 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 				FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
 				AccessSpecifier,
 				bInAutoBindInterface,
-				Value
+				Value,
+				CPF_Edit
 			});
 
 			EntryInfoIndexMap.Add(Name, Index);
@@ -203,6 +210,46 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 
 	AddDataInterface(DataInterface, nullptr, false, true, AddDataInterface);
 
+	auto AddProgrammaticVariable = [&Log, &StructEntryInfos, &EntryInfoIndexMap](const FAnimNextProgrammaticVariable& ProgrammaticVariable)
+	{
+		const FName Name = ProgrammaticVariable.Name;
+		const FAnimNextParamType& Type = ProgrammaticVariable.Type;
+		if(!Type.IsValid())
+		{
+			Log.Error(FText::Format(LOCTEXT("InvalidProgrammaticVariableTypeFound", "Programmatic Variable '{0}' with invalid type found"), FText::FromName(Name)));
+			return;
+		}
+
+		// Check for type conflicts
+		int32* ExistingIndexPtr = EntryInfoIndexMap.Find(Name);
+		if(ExistingIndexPtr)
+		{
+			Log.Error(FText::Format(LOCTEXT("ConflictingProgrammaticVariableFound", "Programmatic Variable '{0}' already exists, should be created new each compile with no conflicts"), FText::FromName(Name)));
+			return;
+		}
+
+		TConstArrayView<uint8> Value = TConstArrayView<uint8>(ProgrammaticVariable.GetValuePtr(), Type.GetSize());
+
+		int32 Index = StructEntryInfos.Add(
+		{
+			nullptr,
+			nullptr,
+			Name,
+			FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
+			EAnimNextExportAccessSpecifier::Private,
+			false,
+			Value,
+			CPF_AdvancedDisplay
+		});
+
+		EntryInfoIndexMap.Add(Name, Index);
+	};
+
+	for (const FAnimNextProgrammaticVariable& ProgrammaticVariable : ProgrammaticVariables)
+	{
+		AddProgrammaticVariable(ProgrammaticVariable);
+	}
+
 	// Sort public entries first, then by data interface & then by size, largest first, for better packing
 	static_assert(EAnimNextExportAccessSpecifier::Private < EAnimNextExportAccessSpecifier::Public, "Private must be less than Public as parameters are sorted internally according to this assumption");
 	StructEntryInfos.Sort([](const FStructEntryInfo& InLHS, const FStructEntryInfo& InRHS)
@@ -213,6 +260,12 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 		}
 		else if(InLHS.FromDataInterface != InRHS.FromDataInterface)
 		{
+			// If we have a null (Ex: programmatic variables), compare ptrs so that those without interfaces are last
+			if (!InLHS.FromDataInterface || !InRHS.FromDataInterface)
+			{
+				return InLHS.FromDataInterface > InRHS.FromDataInterface;
+			}
+
 			return InLHS.FromDataInterface->GetFName().LexicalLess(InRHS.FromDataInterface->GetFName());
 		}
 		else if(InLHS.Type.GetSize() != InRHS.Type.GetSize())
@@ -239,7 +292,7 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 
 		for (TEnumerateRef<const FStructEntryInfo> StructEntryInfo : EnumerateRange(StructEntryInfos))
 		{
-			PropertyDescs.Emplace(StructEntryInfo->Name, StructEntryInfo->Type.ContainerType, StructEntryInfo->Type.ValueType, StructEntryInfo->Type.ValueTypeObject);
+			PropertyDescs.Emplace(StructEntryInfo->Name, StructEntryInfo->Type.ContainerType, StructEntryInfo->Type.ValueType, StructEntryInfo->Type.ValueTypeObject, StructEntryInfo->PropertyFlags);
 			Values.Add(StructEntryInfo->Value);
 
 			// Note: string comparison here because otherwise we would have a circular dependency
@@ -353,7 +406,7 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 
 		TArray<IVariableBindingType::FBindingGraphInput>& Group = BindingGroups.FindOrAdd(BindingType.Get());
 		FRigVMTemplateArgumentType RigVMArg = Variable->GetType().ToRigVMTemplateArgument();
-		Group.Add({ Variable->GetVariableName(), RigVMArg.GetTypeString(), RigVMArg.GetTypeObject(), Binding });
+		Group.Add({ Variable->GetVariableName(), RigVMArg.GetBaseCPPType(), RigVMArg.GetTypeObject(), Binding});
 	}
 
 	const bool bHasBindings = BindingGroups.Num() > 0;
