@@ -23,6 +23,8 @@ public class RenderResourceViewer : ModuleRules
 				"SlateCore",
 				"Slate",
 				"RHI",
+				"DeveloperSettings",
+				"TreeMap",
 			}
 		);
 	}

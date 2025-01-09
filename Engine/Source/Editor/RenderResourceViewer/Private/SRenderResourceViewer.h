@@ -21,12 +21,15 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
+
+	SRenderResourceViewerWidget();
 	~SRenderResourceViewerWidget() {}
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 	void RefreshNodes(bool bUpdateRHIResources = false);
+	void RefreshSizeMap();
 	TSharedRef<ITableRow> HandleResourceGenerateRow(TSharedPtr<FRHIResourceStats> Item, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 
@@ -68,6 +71,11 @@ private:
 	uint64 TotalResourceSize = 0;
 	TSharedPtr<FUICommandList> CommandList;
 	TArray<TSharedPtr<FString>> ComboBoxNames;
+
+	/** Our tree map widget */
+	TSharedPtr<class STreeMap> TreeMapWidget;
+	/** Our tree map source data */
+	TSharedPtr<class FTreeMapNodeData> RootTreeMapNode;
 
 	EComboBoxType ShowResident = EComboBoxType::Any;					// Show resource with Resident flag set
 	EComboBoxType ShowTransient = EComboBoxType::No;					// Show resource with Transient flag set

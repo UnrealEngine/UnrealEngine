@@ -10,6 +10,8 @@
 #include "RHI.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
+#include "Developer/TreeMap/Public/STreeMap.h"
+#include "RenderResourceViewerSettings.h"
 
 #define LOCTEXT_NAMESPACE "SRenderResourceView"
 
@@ -133,6 +135,13 @@ namespace RenderResourceViewerInternal
 		.SortMode(this, &SRenderResourceViewerWidget::GetColumnSortMode, Name) \
 		.OnSort(this, &SRenderResourceViewerWidget::OnColumnSortModeChanged)
 
+SRenderResourceViewerWidget::SRenderResourceViewerWidget()
+: TreeMapWidget(nullptr),
+  RootTreeMapNode(new FTreeMapNodeData())
+{
+
+}
+
 void SRenderResourceViewerWidget::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	SortByColumn = RenderResourceViewerInternal::ColumnSize;
@@ -153,7 +162,11 @@ void SRenderResourceViewerWidget::Construct(const FArguments& InArgs, const TSha
 			SNew(SBox)
 			[
 				SNew(SVerticalBox)
-
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				[
+					SAssignNew(TreeMapWidget, STreeMap, RootTreeMapNode.ToSharedRef(), nullptr)
+				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
@@ -392,6 +405,8 @@ void SRenderResourceViewerWidget::RefreshNodes(bool bUpdateRHIResources)
 	}
 
 	ResourceListView->RebuildList();
+
+	RefreshSizeMap();
 }
 
 TSharedRef<ITableRow> SRenderResourceViewerWidget::HandleResourceGenerateRow(TSharedPtr<FRHIResourceStats> Item, const TSharedRef<STableViewBase>& OwnerTable)
@@ -470,6 +485,98 @@ void SRenderResourceViewerWidget::ContextMenu_FindInContentBrowser()
 bool SRenderResourceViewerWidget::ContextMenu_FindInContentBrowser_CanExecute() const
 {
 	return ResourceListView->GetSelectedItems().Num() > 0;
+}
+
+void SRenderResourceViewerWidget::RefreshSizeMap()
+{
+	RootTreeMapNode->Children.Empty();
+
+	const URenderResourceViewerSettings* Settings = GetDefault<URenderResourceViewerSettings>();
+
+	RootTreeMapNode->LogicalName = TEXT("Total");
+	RootTreeMapNode->Name = TEXT("GPU Memory");
+	RootTreeMapNode->Name2 = FString::Printf(TEXT("%s"), *FText::AsMemory(TotalResourceSize).ToString());
+
+	// Build parent nodes in the treemap for all our filters
+	TMap<FString, FTreeMapNodeDataPtr> NodeLookup;
+	for (const FRenderResourceViewerTreemapFilter& Filter : Settings->Filters)
+	{
+		FTreeMapNodeDataPtr TreeMapNode = MakeShareable(new FTreeMapNodeData());
+		NodeLookup.Add(Filter.FilterString, TreeMapNode);
+
+		TreeMapNode->LogicalName = Filter.FilterString;
+		TreeMapNode->Name = Filter.DisplayName;
+		TreeMapNode->Size = 0.0f;
+		RootTreeMapNode->Children.Add(TreeMapNode);
+		TreeMapNode->Parent = RootTreeMapNode.Get();
+	}
+
+	// Catch all filter for stuff that doesn't go into our filters.
+	FTreeMapNodeDataPtr OtherNode = MakeShareable(new FTreeMapNodeData());
+	OtherNode->LogicalName = TEXT("Other");
+	OtherNode->Name = TEXT("Other");
+	OtherNode->Size = 0.0f;
+	RootTreeMapNode->Children.Add(OtherNode);
+	OtherNode->Parent = RootTreeMapNode.Get();
+
+	for (TSharedPtr<FRHIResourceStats> Stat : ResourceInfos)
+	{
+		FTreeMapNodeDataPtr ChildNode = MakeShareable(new FTreeMapNodeData());
+		ChildNode->LogicalName = Stat->Name.ToString();
+		ChildNode->Name = Stat->Name.ToString();
+		ChildNode->Size = Stat->SizeInBytes;
+		ChildNode->Name2 = FString::Printf(TEXT("%s"), *FText::AsMemory(Stat->SizeInBytes).ToString());
+
+		bool bAddedToFilter = false;
+		for (const FRenderResourceViewerTreemapFilter& Filter : Settings->Filters)
+		{
+			if (Stat->Name.ToString().StartsWith(Filter.FilterString))
+			{
+				if (FTreeMapNodeDataPtr* ParentNode = NodeLookup.Find(Filter.FilterString))
+				{
+					ChildNode->Parent = (*ParentNode).Get();
+					(*ParentNode)->Children.Add(ChildNode);
+					bAddedToFilter = true;
+					break;
+				}
+			}
+		}
+
+		if (!bAddedToFilter)
+		{
+			// Try to add by owner name.
+			if (!Stat->OwnerName.IsNone())
+			{
+				FString OwnerName = Stat->OwnerName.ToString();
+				if (FTreeMapNodeDataPtr* ParentNode = NodeLookup.Find(OwnerName))
+				{
+					ChildNode->Parent = (*ParentNode).Get();
+					(*ParentNode)->Children.Add(ChildNode);
+				}
+				else
+				{
+					FTreeMapNodeDataPtr OwnerNode = MakeShareable(new FTreeMapNodeData());
+					OwnerNode->LogicalName = OwnerName;
+					OwnerNode->Name = OwnerName;
+					OwnerNode->Size = Stat->SizeInBytes;
+
+					RootTreeMapNode->Children.Add(OwnerNode);
+					OwnerNode->Parent = RootTreeMapNode.Get();
+
+					NodeLookup.Add(OwnerName, OwnerNode);
+				}
+			}
+			else
+			{
+				// Add it to the other bucket
+				ChildNode->Parent = OtherNode.Get();
+				OtherNode->Children.Add(ChildNode);
+			}
+		}
+	}
+
+	TreeMapWidget->RebuildTreeMap(false);
+	TreeMapWidget->ZoomOut();
 }
 
 #undef LOCTEXT_NAMESPACE
