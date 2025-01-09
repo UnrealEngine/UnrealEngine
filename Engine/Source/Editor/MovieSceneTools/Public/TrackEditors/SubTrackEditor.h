@@ -65,6 +65,9 @@ public:
 	virtual void OnRelease() override;
 	virtual void Resize(float NewSize, UMovieSceneTrack* InTrack) override;
 	virtual bool GetDefaultExpansionState(UMovieSceneTrack* InTrack) const override;
+	virtual bool HasTransformKeyBindings() const override { return true; }
+	virtual bool CanAddTransformKeysForSelectedObjects() const override;
+	virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
 
 public:
 	
@@ -181,7 +184,10 @@ private:
 	void ProcessKeyOperationInternal(TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& Sequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults = nullptr);
 
 	/** Helper for creating new keys.*/
-	void GetOriginKeys(const FVector& CurrentPosition, const FRotator& CurrentRotation, UMovieSceneSection* Section, FGeneratedTrackKeys& OutGeneratedKeys);
+	void GetOriginKeys(const FVector& CurrentPosition, const FRotator& CurrentRotation, EMovieSceneTransformChannel ChannelsToKey, UMovieSceneSection* Section, FGeneratedTrackKeys& OutGeneratedKeys);
+
+	/** Helper for getting the sections that should be keyed. **/
+	void GetSectionsToKey(TArray<UMovieSceneSubSection*>& OutSectionsToKey) const;
 
 	/** Sections this editor has added preview data to for keyframing. Used to revert data when other edits are made, before adding a key */
 	TArray<UMovieSceneSubSection*> SectionsWithPreviews;
