@@ -2201,7 +2201,8 @@ public:
 			
 	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
 	{
-		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+		// GPULM does not use shader binding layout
+		return IsGPULightmass ? nullptr : RayTracing::GetShaderBindingLayout(Parameters.Platform);
 	}
 };
 
