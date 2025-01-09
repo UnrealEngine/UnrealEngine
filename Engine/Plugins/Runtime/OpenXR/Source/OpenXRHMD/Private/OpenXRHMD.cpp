@@ -148,6 +148,13 @@ static TAutoConsoleVariable<bool> CVarOpenXRLateUpdateDeviceLocationsAfterReflec
 	TEXT("If you aren't using planar reflections in your project, you can safely enable this to get late update poses as late as possible.\n"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarOpenXRAlphaInvertPass(
+	TEXT("OpenXR.AlphaInvertPass"),
+	0,
+	TEXT("Whether to run a render pass to un-invert the alpha value from unreal standard to the much more common standard where alpha 0 is fully transparent and alpha 1 is fully opaque."
+	TEXT("This cvar specifically enables the pass for the main XR view.  There is a more general r.ALphaInvertPass which enables it for all renders.")),
+	ECVF_RenderThreadSafe);
+
 namespace {
 	static TSet<XrViewConfigurationType> SupportedViewConfigurations{ XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO };
 
@@ -1436,12 +1443,12 @@ void FOpenXRHMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 	if (InViewFamily.Scene)
 	{
 		EShaderPlatform Platform = InViewFamily.Scene->GetShaderPlatform();
-		static FShaderPlatformCachedIniValue<bool> AlphaInvertPassIniValue(TEXT("r.AlphaInvertPass"));
+		static FShaderPlatformCachedIniValue<bool> AlphaInvertPassIniValue(TEXT("OpenXR.AlphaInvertPass"));
 		InViewFamily.EngineShowFlags.AlphaInvert = AlphaInvertPassIniValue.Get(Platform);
 	}
 	else
 	{
-		static auto CVarAlphaInvertPassLocal = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AlphaInvertPass"));
+		static auto CVarAlphaInvertPassLocal = IConsoleManager::Get().FindConsoleVariable(TEXT("OpenXR.AlphaInvertPass"));
 		InViewFamily.EngineShowFlags.AlphaInvert = (CVarAlphaInvertPassLocal != nullptr) && CVarAlphaInvertPassLocal->GetBool();
 	}
 

@@ -11,10 +11,12 @@
 
 namespace AlphaInvert
 {
-	static TAutoConsoleVariable<int32> CVarAlphaInvertPass(
+	static TAutoConsoleVariable<bool> CVarAlphaInvertPass(
 		TEXT("r.AlphaInvertPass"),
 		0,
-		TEXT("Whether to run a render pass to un-invert the alpha value from unreal standard to the much more common standard where alpha 0 is fully transparent and alpha 1 is fully opaque."),
+		TEXT("Whether to run a render pass to un-invert the alpha value from unreal standard to the much more common standard where alpha 0 is fully transparent and alpha 1 is fully opaque.")
+		TEXT("This cvar attempts to affect all renders, not only the main view.")
+		TEXT("If your project does multiple renders which do not all need alpha inverted it would be more performant to find or implement a narrower version of it for your specific purpose (eg OpenXR.AlphaInvertPass)."),
 		ECVF_RenderThreadSafe);
 
 	class FAlphaInvertPS : public FScreenPS

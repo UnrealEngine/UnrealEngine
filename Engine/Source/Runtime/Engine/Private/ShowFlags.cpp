@@ -480,6 +480,14 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 		}
 	}
 
+	{
+		static const auto ICVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.AlphaInvertPass"));
+		if (ICVar->GetValueOnGameThread())
+		{
+			EngineShowFlags.SetAlphaInvert(true); 
+		}
+	}
+
 	if (!IsRayTracingEnabled())
 	{
 		EngineShowFlags.SetPathTracing(false);
