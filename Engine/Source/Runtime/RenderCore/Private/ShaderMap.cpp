@@ -249,6 +249,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 {
 	FArchive& Ar = Ctx.GetMainArchive();
 	LLM_SCOPE(ELLMTag::Shaders);
+	EShaderPlatform ShaderPlatform = EShaderPlatform::SP_NumPlatforms;
 	if (Ar.IsSaving())
 	{
 		check(Content.Object);
@@ -280,18 +281,9 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 		// Serialize a copy of ShaderPlatform directly into the archive
 		// This will allow us to correctly deserialize the stream, even if we're not able to load the frozen content
-		const EShaderPlatform ShaderPlatform = GetShaderPlatform();
+		ShaderPlatform = GetShaderPlatform();
 		FName ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform);
 		Ar << ShaderPlatformName;
-
-		if (Ar.IsCooking())
-		{
-			const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
-			if (ShaderFormat != NAME_None)
-			{
-				Code->NotifyShadersCompiled(ShaderFormat);
-			}
-		}
 
 		if (bShareCode)
 		{
@@ -299,7 +291,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 			Ar << ResourceHash;
 			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, GetAssociatedAssets());
 		}
-		else 
+		else
 #endif // WITH_EDITOR
 		{
 			Code->Serialize(Ctx);
@@ -319,8 +311,8 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 		FName ShaderPlatformName;
 		Ar << ShaderPlatformName;
-		
-		const EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(ShaderPlatformName);
+
+		ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(ShaderPlatformName);
 
 		if (bShareCode)
 		{
@@ -380,6 +372,19 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 			Resource.SafeRelease();
 		}
 	}
+
+#if WITH_EDITOR
+	bool bNotify = Ar.IsCooking() || GIsEditor;
+	if (bNotify)
+	{
+		check(ShaderPlatform != SP_NumPlatforms); // ShaderPlatform should have been initialized above in either the saving or loading blocks
+		const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
+		if (ShaderFormat != NAME_None)
+		{
+			Code->NotifyShadersCompiled(ShaderFormat);
+		}
+	}
+#endif
 
 	return (bool)Content.Object;
 }

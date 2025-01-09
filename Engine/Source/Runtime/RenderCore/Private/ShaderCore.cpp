@@ -4142,6 +4142,14 @@ void FShaderCompileJob::OnComplete()
 	// we always run preprocessing as a first step when the job was submitted.
 	Output.PreprocessTime = PreprocessOutput.ElapsedTime;
 
+	const IShaderFormat* ShaderFormat = nullptr;
+	if (!Output.PlatformDebugData.IsEmpty() || Input.DumpDebugInfoEnabled())
+	{
+		// don't bother looking up the shader format unless needed, this can have non-trivial cost due to thread safety
+		// and the possibility of available target platforms needing to be refreshed
+		ShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(Input.ShaderFormat);
+	}
+
 	// output debug info for the job if either the job was the one which actually executed the compile, or debug info is requested 
 	// for all jobs including ones which hit the job cache (or matched and was deduplicated with another in-flight job)
 	// note that depending on shaderformat implementation this may not necessarily be _all_ debug artifacts, since some require
@@ -4149,7 +4157,7 @@ void FShaderCompileJob::OnComplete()
 	// job which executed compilation)
 	if (Input.DumpDebugInfoEnabled())
 	{
-		const IShaderFormat* ShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(Input.ShaderFormat);
+		check(ShaderFormat);
 		if (!PreprocessOutput.bSucceeded)
 		{
 			// output minimal debug info for preprocessing failures
@@ -4168,6 +4176,12 @@ void FShaderCompileJob::OnComplete()
 				ShaderFormat->OutputDebugData(Input, PreprocessOutput, Output);
 			}
 		}
+	}
+
+	if (!Output.PlatformDebugData.IsEmpty())
+	{
+		check(ShaderFormat);
+		ShaderFormat->NotifyShaderCompiled(Output.PlatformDebugData, Input.ShaderFormat, Input.GenerateDebugInfo());
 	}
 }
 
