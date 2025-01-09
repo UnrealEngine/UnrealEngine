@@ -202,11 +202,13 @@ public:
 		EngineShowFlags = InEngineShowFlags;
 	}
 
+	FMatrix GetViewProjectionMatrix() const;
+
 protected:
 
 	/** The scene used for the viewport. Owned externally */
 	FPreviewScene* PreviewScene;
-
+	
 	FMinimalViewInfo ViewInfo;
 
 	FLinearColor BackgroundColor;
@@ -221,6 +223,8 @@ protected:
 
 	/** A set of flags that determines visibility for various scene elements. */
 	FEngineShowFlags EngineShowFlags;
+
+	FMatrix CachedViewProjectionMatrix;
 };
 
 /**
@@ -268,6 +272,10 @@ class UViewport : public UContentWidget
 
 	UFUNCTION(BlueprintCallable, Category = "Viewport")
 	UMG_API void SetShowFlag(FString InShowFlagName, bool InValue);
+
+	UFUNCTION(BlueprintCallable, Category = "Viewport")
+	UMG_API FMatrix GetViewProjectionMatrix() const;
+	
 
 	// UWidget interface
 	UMG_API virtual void SynchronizeProperties() override;
