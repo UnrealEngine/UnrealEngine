@@ -1531,9 +1531,9 @@ NTSTATUS Detoured_NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectIn
 				}
 				else
 				{
-					wchar_t drive[3] = { buffer[0], ':', 0};
+					wchar_t drive[3] = { buffer[0], ':', 0 };
 					wchar_t device[256];
-					DWORD deviceLen = QueryDosDeviceW(drive, device, sizeof(device));
+					DWORD deviceLen = QueryDosDeviceW(drive, device, sizeof_array(device));
 					UBA_ASSERT(deviceLen);
 					buffer.Prepend(StringView(device, deviceLen), 2);
 				}

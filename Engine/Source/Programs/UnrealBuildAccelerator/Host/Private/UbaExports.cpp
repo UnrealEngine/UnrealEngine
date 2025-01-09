@@ -143,7 +143,7 @@ extern "C"
 
 	void Config_Destroy(uba::Config* config)
 	{
-		delete &config;
+		delete config;
 	}
 
 	uba::ConfigTable* Config_RootTable(uba::Config& config)
@@ -274,6 +274,7 @@ extern "C"
 	uba::StorageServer* StorageServer_InternalCreate(uba::StorageServerCreateInfo& info)
 	{
 		using namespace uba;
+		#ifndef __clang_analyzer__
 		#if UBA_USE_AWS
 		StringBuffer<> fixedRootDir;
 		fixedRootDir.count = GetFullPathNameW(info.rootDir, fixedRootDir.capacity, fixedRootDir.data, NULL);
@@ -292,6 +293,7 @@ extern "C"
 		if (!info.zone || !*info.zone)
 			if (GetZone(zoneTemp))
 				info.zone = zoneTemp.data;
+		#endif
 
 		return new StorageServer(info);
 	}

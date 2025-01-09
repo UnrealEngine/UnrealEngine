@@ -414,7 +414,7 @@ namespace uba
 
 		while (reader.GetPosition() < dataLen)
 		{
-			tchar str[512];
+			tchar str[512] = { 0 };
 			reader.ReadString(str, sizeof_array(str));
 			tchar* path = str;
 
@@ -648,7 +648,7 @@ namespace uba
 		m_logger.Detail(TC("Client session %s connected (Id: %u, Uid: %s%s)"), name.data, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str, (isClientArm ? TC(", IsArm: true") : TC("")));
 
 		CasKey clientAgentKey = reader.ReadCasKey();
-		CasKey clientDetoursKey = reader.ReadCasKey();
+		CasKey clientDetoursKey = reader.ReadCasKey();(void)clientDetoursKey;
 
 		CasKey detoursBinaryKey[2];
 		CasKey& agentBinaryKey = m_agentBinaryKey[isClientArm];

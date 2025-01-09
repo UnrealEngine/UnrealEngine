@@ -540,11 +540,8 @@ namespace uba
 			searchPathString.Append(*it);
 		}
 
-		bool symInitialized = false;
-
 		if (SymInitializeW(processHandle, searchPathString.data, FALSE))
 		{
-			symInitialized = true;
 			for (auto& mod : modules)
 			{
 				if (mod.name.empty())

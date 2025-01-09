@@ -59,6 +59,9 @@ namespace uba
 		m_func = std::move(f);
 #if PLATFORM_WINDOWS
 		m_handle = CreateThread(NULL, 0, [](LPVOID p) -> DWORD { return ((Thread*)p)->m_func(); }, this, 0, NULL);
+		UBA_ASSERT(m_handle);
+		if (!m_handle)
+			return;
 		if (description)
 			SetThreadDescription(m_handle, description);
 		AlternateThreadGroupAffinity(m_handle);

@@ -624,9 +624,6 @@ namespace uba
 			exitCloak.Execute();
 
 			// If not child it will not propagate keyboard presses etc to parent
-			LONG style = GetWindowLong(hwnd, GWL_STYLE);
-			style = WS_CHILD;
-			style &= ~WS_POPUP;
 			SetWindowLong(hwnd, GWL_STYLE, WS_CHILD|WS_VSCROLL|WS_HSCROLL);
 
 			m_parentHwnd = (HWND)(uintptr_t)m_config.parent;

@@ -54,10 +54,10 @@ namespace uba
 		while (argsBegin && *argsBegin == ' ')
 			++argsBegin;
 
-		if (*argsBegin == '/') // Unknown switch, don't try to expand cmd
+		if (argsBegin && *argsBegin == '/') // Unknown switch, don't try to expand cmd
 			return false;
 
-		if (*argsBegin == '\"')
+		if (argsBegin && *argsBegin == '\"')
 		{
 			++argsBegin;
 			--argsEnd;

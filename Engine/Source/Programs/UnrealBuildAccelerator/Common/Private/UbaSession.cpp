@@ -3089,7 +3089,7 @@ namespace uba
 			{
 				DWORD pagefileOnOsVolume = 0;
 				DWORD pagefileOnOsVolumeSize = 4;
-				res = RegGetValueW(HKEY_LOCAL_MACHINE, TC("SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management"), TC("PagefileOnOsVolume"), RRF_RT_DWORD, NULL, &pagefileOnOsVolume, &pagefileOnOsVolumeSize);
+				RegGetValueW(HKEY_LOCAL_MACHINE, TC("SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management"), TC("PagefileOnOsVolume"), RRF_RT_DWORD, NULL, &pagefileOnOsVolume, &pagefileOnOsVolumeSize);
 
 				wchar_t* line = str;
 				for (; size_t lineLen = wcslen(line); line += lineLen + 1)

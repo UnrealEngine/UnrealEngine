@@ -471,7 +471,7 @@ namespace uba
 			if (!parseArg(argv[i]))
 				return false;
 
-		auto addOption = [&](const tchar* name, const tchar* value) { StringBuffer<512> v(value); return parseOption(ToView(name), v); };
+		auto addOption = [&](const tchar* name, const tchar* value) { StringBuffer<512> v(value); return parseOption(ToView(name), v); };(void)addOption;
 
 		if (false)
 		{
