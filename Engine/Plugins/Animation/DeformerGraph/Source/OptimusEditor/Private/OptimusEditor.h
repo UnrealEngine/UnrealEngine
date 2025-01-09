@@ -16,6 +16,7 @@ class IOptimusPathResolver;
 class IPersonaPreviewScene;
 class IPersonaToolkit;
 class IPersonaViewport;
+class SFindInDeformer;
 class SGraphEditor;
 class SOptimusEditorViewport;
 class SOptimusGraphTitleBar;
@@ -170,7 +171,9 @@ private:
 	void ConvertToSubGraph();
 	bool CanConvertToSubGraph() const;
 
-	void OnCreateComment();	
+	void OnCreateComment();
+
+	void OnFindInDeformer();
 	
 	// ----------------------------------------------------------------------------------------
 	// Graph event listeners
@@ -215,6 +218,9 @@ public:
 	// KILL ME
 	TSharedPtr<SGraphEditor> GetGraphEditorWidget() const { return GraphEditorWidget; }
 
+	// @TODO: Remove below if above gets removed
+	TSharedPtr<SFindInDeformer> GetFindResultsWidget() const { return FindResults; }
+
 	bool GetBoundsForSelectedNodes(FSlateRect& Rect);
 	
 private:
@@ -251,6 +257,7 @@ private:
 	
 	// -- Widgets
 	TSharedPtr<IPersonaViewport> ViewportWidget;
+	TSharedPtr<SFindInDeformer> FindResults;
 	TSharedPtr<SGraphEditor> GraphEditorWidget;
 	TSharedPtr<IDetailsView> PropertyDetailsWidget;
 	TSharedPtr<IDetailsView> PreviewDetailsWidget;

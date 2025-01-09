@@ -24,6 +24,7 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #include "AnimationEditorPreviewActor.h"
 #include "Engine/StaticMeshActor.h"
+#include "FindInDeformer.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphEditor.h"
 #include "IAssetFamily.h"
@@ -806,6 +807,12 @@ void FOptimusEditor::OnCreateComment()
 	NewCommentNodeAction.PerformAction(EditorGraph, nullptr, CurrentMouseGraphPosition, true);
 }
 
+void FOptimusEditor::OnFindInDeformer()
+{
+	TabManager->TryInvokeTab(FOptimusEditorFindTabSummoner::TabId);
+	FindResults->FocusForUse();
+}
+
 void FOptimusEditor::SubscribeToGraphNotifies(UOptimusNodeGraph* Graph, const FOnGraphNotified& OnGraphNotifiedDelegate)
 {
 	if (IsValid(Graph))
@@ -1121,6 +1128,9 @@ void FOptimusEditor::CreateWidgets()
 	// -- Graph editor
 	GraphEditorWidget = CreateGraphEditorWidget();
 	GraphEditorWidget->SetViewLocation(FVector2D::ZeroVector, 1);
+
+	FindResults =
+		SNew(SFindInDeformer, SharedThis(this));
 }
 
 
@@ -1201,6 +1211,8 @@ TSharedRef<SGraphEditor> FOptimusEditor::CreateGraphEditorWidget()
 			FExecuteAction::CreateSP(this, &FOptimusEditor::OnCreateComment)
 		);
 
+		GraphEditorCommands->MapAction(FOptimusEditorGraphCommands::Get().FindInDeformer,
+			FExecuteAction::CreateSP(this, &FOptimusEditor::OnFindInDeformer));
 #if 0
 
 		// Alignment Commands
@@ -1257,8 +1269,6 @@ TSharedRef<SGraphEditor> FOptimusEditor::CreateGraphEditorWidget()
 	TSharedPtr<SWidget> TitleBarWidget = SNew(SOptimusGraphTitleBar)
 		.OptimusEditor(SharedThis(this))
 		.OnGraphCrumbClickedEvent_Lambda([this](UOptimusNodeGraph* InNodeGraph) { SetEditGraph(InNodeGraph);});
-
-	
 
 	return SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)

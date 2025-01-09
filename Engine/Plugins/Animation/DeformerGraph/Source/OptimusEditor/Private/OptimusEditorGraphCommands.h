@@ -22,4 +22,6 @@ public:
 	
 	TSharedPtr<FUICommandInfo> ConvertToFunction;
 	TSharedPtr<FUICommandInfo> ConvertToSubGraph;
+
+	TSharedPtr<FUICommandInfo> FindInDeformer;
 };

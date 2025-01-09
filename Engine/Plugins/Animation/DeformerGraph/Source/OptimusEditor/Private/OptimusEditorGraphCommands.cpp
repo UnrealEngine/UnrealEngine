@@ -30,6 +30,7 @@ void FOptimusEditorGraphCommands::RegisterCommands()
 	
 	UI_COMMAND(ConvertToFunction, "Convert to a Function", "Convert the selected SubGraph to a reusable Function.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ConvertToSubGraph, "Convert to a SubGraph", "Convert the selected Function to a non-reusable SubGraph.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FindInDeformer, "FindInDeformer", "Search the current deformer graph.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::F));
 }
 
 #undef LOCTEXT_NAMESPACE

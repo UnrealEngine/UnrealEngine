@@ -48,6 +48,20 @@ protected:
 };
 
 
+struct FOptimusEditorFindTabSummoner :
+	public FWorkflowTabFactory
+{
+	static const FName TabId;
+
+	explicit FOptimusEditorFindTabSummoner(TSharedRef<FOptimusEditor> InEditorApp);
+
+	TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+
+protected:
+	TWeakPtr<FOptimusEditor> EditorPtr;
+};
+
+
 
 struct FOptimusEditorCompilerOutputTabSummoner :
 	public FWorkflowTabFactory

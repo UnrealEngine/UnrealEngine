@@ -20,6 +20,7 @@ FOptimusEditorMode::FOptimusEditorMode(TSharedRef<FOptimusEditor> InEditorApp) :
 	TabFactories.RegisterFactory(MakeShared<FOptimusEditorNodePaletteTabSummoner>(InEditorApp));
 	TabFactories.RegisterFactory(MakeShared<FOptimusEditorExplorerTabSummoner>(InEditorApp));
 	TabFactories.RegisterFactory(MakeShared<FOptimusEditorGraphTabSummoner>(InEditorApp));
+	TabFactories.RegisterFactory(MakeShared<FOptimusEditorFindTabSummoner>(InEditorApp));
 	TabFactories.RegisterFactory(MakeShared<FOptimusEditorCompilerOutputTabSummoner>(InEditorApp));
 	TabFactories.RegisterFactory(MakeShared<FOptimusEditorShaderTextEditorTabSummoner>(InEditorApp));
 	
@@ -65,7 +66,7 @@ TSharedRef<FTabManager::FLayout> FOptimusEditorMode::CreatePaneLayout()
 	// Deets = Details panel
 	// Text = Shader Text Editor
 
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_OptimusEditor_Layout_v06")
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_OptimusEditor_Layout_v07")
 		->AddArea(
 			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
 			->Split(							// - Main work area
@@ -94,6 +95,8 @@ TSharedRef<FTabManager::FLayout> FOptimusEditorMode::CreatePaneLayout()
 					->Split(					// --- Output
 						FTabManager::NewStack()->SetSizeCoefficient(0.2f)
 						->AddTab(FOptimusEditorCompilerOutputTabSummoner::TabId, ETabState::OpenedTab)
+						->AddTab(FOptimusEditorFindTabSummoner::TabId, ETabState::OpenedTab)
+						->SetForegroundTab(FOptimusEditorCompilerOutputTabSummoner::TabId)
 					)
 				)
 				->Split(						// -- Details + Shader Text Editor

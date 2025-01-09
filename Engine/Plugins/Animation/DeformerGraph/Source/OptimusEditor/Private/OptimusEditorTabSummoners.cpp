@@ -4,6 +4,7 @@
 
 #include "Widgets/Docking/SDockTab.h"
 
+#include "FindInDeformer.h"
 #include "GraphEditor.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
@@ -16,7 +17,8 @@
 
 const FName FOptimusEditorNodePaletteTabSummoner::TabId("OptimusEditor_Palette");
 const FName FOptimusEditorExplorerTabSummoner::TabId("OptimusEditor_Explorer");
-const FName FOptimusEditorGraphTabSummoner::TabId("OptimusEditor_Graph"); 
+const FName FOptimusEditorGraphTabSummoner::TabId("OptimusEditor_Graph");
+const FName FOptimusEditorFindTabSummoner::TabId("OptimusEditor_Find");
 const FName FOptimusEditorCompilerOutputTabSummoner::TabId("OptimusEditor_Output"); 
 const FName FOptimusEditorShaderTextEditorTabSummoner::TabId("OptimusEditor_ShaderTextEditor");
 
@@ -88,8 +90,33 @@ TSharedRef<SWidget> FOptimusEditorGraphTabSummoner::CreateTabBody(
 	const FWorkflowTabSpawnInfo& Info
 	) const
 {
+	TSharedRef<SWidget> Test = EditorPtr.Pin()->GetGraphEditorWidget().ToSharedRef();
 	// FIXME: Move to own widget.
 	return EditorPtr.Pin()->GetGraphEditorWidget().ToSharedRef();
+}
+
+
+FOptimusEditorFindTabSummoner::FOptimusEditorFindTabSummoner(
+	TSharedRef<FOptimusEditor> InEditorApp
+) :
+	FWorkflowTabFactory(TabId, InEditorApp),
+	EditorPtr(InEditorApp)
+{
+	TabLabel = LOCTEXT("FindTab_TabLabel", "Find");
+	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults");
+
+	bIsSingleton = false;
+
+	ViewMenuDescription = LOCTEXT("FindTab_MenuLabel", "Find");
+	ViewMenuTooltip = LOCTEXT("FindTab_MenuLabel_Tooltip", "Search contents of the Graph");
+}
+
+
+TSharedRef<SWidget> FOptimusEditorFindTabSummoner::CreateTabBody(
+	const FWorkflowTabSpawnInfo& Info
+) const
+{
+	return EditorPtr.Pin()->GetFindResultsWidget().ToSharedRef();
 }
 
 
