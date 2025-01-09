@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Containers/UnrealString.h"
 #include "Misc/StringBuilder.h"
 
@@ -50,4 +51,39 @@ FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, const UE::Ne
 	}
 
 	return Builder;
+}
+
+FArchive& operator<<(FArchive& Ar, UE::Net::FNetRefHandle& RefHandle)
+{
+	using namespace UE::Net;
+
+	if (Ar.IsSaving())
+	{
+		bool bIsValid = RefHandle.IsValid();
+		Ar.SerializeBits(&bIsValid, 1U);
+		if (bIsValid)
+		{
+			uint64 IdBits = 0U;
+			Ar.SerializeIntPacked64(IdBits);
+		}
+	}
+	else if (Ar.IsLoading())
+	{
+		FNetRefHandle Handle;
+
+		bool bIsValid = false;
+		Ar.SerializeBits(&bIsValid, 1U);
+		if (bIsValid)
+		{
+			uint64 NetId = 0U;
+			Ar.SerializeIntPacked64(NetId);		
+			if (!Ar.IsError())
+			{
+				Handle = Private::FNetRefHandleManager::MakeNetRefHandleFromId(NetId);
+			}
+		}
+
+		RefHandle = Handle;
+	}
+	return Ar;
 }
