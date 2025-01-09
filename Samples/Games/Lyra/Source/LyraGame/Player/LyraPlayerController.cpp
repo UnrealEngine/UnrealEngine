@@ -295,6 +295,7 @@ void ALyraPlayerController::OnRep_PlayerState()
 		{
 			if (ULyraAbilitySystemComponent* LyraASC = LyraPS->GetLyraAbilitySystemComponent())
 			{
+				LyraASC->RefreshAbilityActorInfo();
 				LyraASC->TryActivateAbilitiesOnSpawn();
 			}
 		}
