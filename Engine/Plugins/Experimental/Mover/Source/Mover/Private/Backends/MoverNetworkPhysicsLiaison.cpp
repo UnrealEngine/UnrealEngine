@@ -344,10 +344,6 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 	// Update the constraint data based on the floor result
 	if (Output.FloorResult.bBlockingHit)
 	{
-		// Note: We want to record the movement base but we don't record the transform
-		// so don't use this to get a relative transform for the sync state
-		OutputSyncState.SetMovementBase(Output.FloorResult.HitResult.GetComponent());
-
 		// Set the ground particle on the constraint
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
 
@@ -383,6 +379,10 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPh
 			Output.FloorResult.FloorDist,
 			WalkableSlopeCosine
 			});
+
+		// Note: We want to record the movement base but we don't record the transform
+		// so don't use this to get a relative transform for the sync state
+		OutputSyncState.SetMovementBase(Output.FloorResult.HitResult.GetComponent());
 	}
 	else
 	{
