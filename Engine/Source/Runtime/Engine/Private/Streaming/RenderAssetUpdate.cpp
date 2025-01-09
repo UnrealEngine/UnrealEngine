@@ -25,18 +25,18 @@ static TAutoConsoleVariable<int32> CVarStreamingStressTestExtraAsyncLatency(
 	ECVF_Cheat);
 
 
-volatile int32 GRenderAssetStreamingSuspension = 0;
+std::atomic<int32> GRenderAssetStreamingSuspension = 0;
 
 bool IsAssetStreamingSuspended()
 {
-	return GRenderAssetStreamingSuspension > 0;
+	return GRenderAssetStreamingSuspension.load(std::memory_order_relaxed) > 0;
 }
 
 void SuspendRenderAssetStreaming()
 {
 	ensure(IsInGameThread());
 
-	if (FPlatformAtomics::InterlockedIncrement(&GRenderAssetStreamingSuspension) == 1)
+	if (GRenderAssetStreamingSuspension.fetch_add(1, std::memory_order_relaxed) == 0)
 	{
 		bool bHasPendingStreamingRequest = false;
 
@@ -63,6 +63,11 @@ void SuspendRenderAssetStreaming()
 		while (LockedAssets.Num() && (TimeLimit > 0 || GStreamingFlushTimeOut <= 0))
 		{
 			FPlatformProcess::Sleep(RENDER_ASSET_STREAMING_SLEEP_DT);
+			ENQUEUE_RENDER_COMMAND(FlushCommand)(
+				[](FRHICommandList& RHICmdList)
+				{
+					GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+				});
 			FlushRenderingCommands();
 			
 			TimeLimit -= RENDER_ASSET_STREAMING_SLEEP_DT;
@@ -103,6 +108,11 @@ void SuspendRenderAssetStreaming()
 		if (bHasPendingStreamingRequest)
 		{
 			// Ensure any pending render command executes.
+			ENQUEUE_RENDER_COMMAND(FlushCommand)(
+				[](FRHICommandList& RHICmdList)
+				{
+					GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+				});
 			FlushRenderingCommands();
 		}
 	}
@@ -110,8 +120,7 @@ void SuspendRenderAssetStreaming()
 
 void ResumeRenderAssetStreaming()
 {
-	FPlatformAtomics::InterlockedDecrement(&GRenderAssetStreamingSuspension);
-	ensure(GRenderAssetStreamingSuspension >= 0);
+	GRenderAssetStreamingSuspension.fetch_sub(1, std::memory_order_relaxed);
 }
 
 FRenderAssetUpdate::FRenderAssetUpdate(const UStreamableRenderAsset* InAsset)

@@ -1900,6 +1900,9 @@ private:
 	/** Whether a full purge has been triggered, so that the next GarbageCollect will do a full purge no matter what. */
 	bool bFullPurgeTriggered;
 
+	/** Whether a full purge is being performed during GC. */
+	bool bGCPerformingFullPurge = false;
+
 	/** Whether we should delay GC for one frame to finish some pending operation */
 	bool bShouldDelayGarbageCollect; 
 

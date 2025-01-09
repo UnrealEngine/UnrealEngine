@@ -504,11 +504,11 @@ static FAutoConsoleVariableRef GDelayTrimMemoryDuringMapLoadModeCVar(
 );
 
 // Flush Rendering and RHI before GC in trim memory
-int32 GFlushRTAndRHIBeforeGCInTrimMemory = 1;
-static FAutoConsoleVariableRef GFlushRTAndRHIBeforeGCInTrimMemoryCVar(
-	TEXT("Engine.FlushRTAndRHIBeforeGCInTrimMemory"),
-	GFlushRTAndRHIBeforeGCInTrimMemory,
-	TEXT("Flush Rendering and RHI before GC in trim memory in case there are some UStreamableRenderAssets with pending RenderAssetUpdate RHI tasks (default: 1)"),
+int32 GSuspendAssetStreamerBeforePerformingFullGC = 0;
+static FAutoConsoleVariableRef GSuspendAssetStreamerBeforePerformingFullGCCVar(
+	TEXT("Engine.SuspendAssetStreamerBeforePerformingFullGC"),
+	GSuspendAssetStreamerBeforePerformingFullGC,
+	TEXT("Suspend asset streamer before performing a full GC (default: 0)"),
 	ECVF_Default
 );
 
@@ -1905,6 +1905,7 @@ void UEngine::ConditionalCollectGarbage()
 
 			if (bFullPurgeTriggered)
 			{
+				TGuardValue<bool> _FullGC(bGCPerformingFullPurge, true);
 				if (TryCollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true))
 				{
 					ForEachObjectOfClass(UWorld::StaticClass(),[](UObject* World)
@@ -2017,6 +2018,7 @@ void UEngine::PerformGarbageCollectionAndCleanupActors()
 		}
 
 		// Perform housekeeping.
+		TGuardValue<bool> _FullGC(bGCPerformingFullPurge, bForcePurge);
 		if (TryCollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bForcePurge))
 		{
 			ForEachObjectOfClass(UWorld::StaticClass(), [](UObject* World)
@@ -2104,6 +2106,31 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	AddToRoot();
 
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddStatic(UEngine::PreGarbageCollect);
+
+	FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().AddLambda([]()
+		{
+			if (GSuspendAssetStreamerBeforePerformingFullGC != 0 && GEngine != nullptr && GEngine->bGCPerformingFullPurge)
+			{
+				// Flush render and RHI commands in case there are some UStreamableRenderAssets with pending RenderAssetUpdate RHI tasks
+				ENQUEUE_RENDER_COMMAND(FlushCommand)(
+					[](FRHICommandList& RHICmdList)
+					{
+						GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+					});
+				FlushRenderingCommands();
+
+				SuspendRenderAssetStreaming();
+			}
+		});
+
+	FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([]()
+		{
+			if (GSuspendAssetStreamerBeforePerformingFullGC != 0 && GEngine != nullptr && GEngine->bGCPerformingFullPurge && IsAssetStreamingSuspended())
+			{
+				ResumeRenderAssetStreaming();
+			}
+		});
+
 
 	if (!FApp::IsProjectNameEmpty())
 	{
@@ -16029,19 +16056,20 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 
 void UEngine::TrimMemory()
 {
-	if (GFlushRTAndRHIBeforeGCInTrimMemory > 0)
-	{
-		// Flush render and RHI commands in case there are some UStreamableRenderAssets with pending RenderAssetUpdate RHI tasks
-		ENQUEUE_RENDER_COMMAND(FlushCommand)(
-			[](FRHICommandList& RHICmdList)
-		{
-			GRHICommandList.GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		});
-		FlushRenderingCommands();
-	}
-
 	// Clean up the previous level out of memory.
-	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+	{
+		if (GEngine != nullptr)
+		{
+			GEngine->bGCPerformingFullPurge = true;
+		}
+
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+
+		if (GEngine != nullptr)
+		{
+			GEngine->bGCPerformingFullPurge = false;
+		}
+	}
 
 	// For platforms which manage GPU memory directly we must Enqueue a flush, and wait for it to be processed
 	// so that any pending frees that depend on the GPU will be processed.  Otherwise a whole map's worth of GPU memory
@@ -17081,7 +17109,10 @@ bool UEngine::CommitMapChange( FWorldContext &Context )
 		}
 
 		// Collect garbage. @todo streaming: make sure that this doesn't stall due to async loading in the background
-		CollectGarbage( GARBAGE_COLLECTION_KEEPFLAGS, true );
+		{
+			TGuardValue<bool> _FullGC(bGCPerformingFullPurge, true);
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+		}
 
 		// The new fake persistent level is first in the LevelsToLoadForPendingMapChange array.
 		FName	FakePersistentLevelName = Context.LevelsToLoadForPendingMapChange[0];
@@ -17196,7 +17227,10 @@ bool UEngine::CommitMapChange( FWorldContext &Context )
 		}
 
 		// Remove all unloaded levels from memory and perform full purge.
-		CollectGarbage( GARBAGE_COLLECTION_KEEPFLAGS, true );
+		{
+			TGuardValue<bool> _FullGC(bGCPerformingFullPurge, true);
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+		}
 
 		// if there are pending streaming changes replicated from the server, apply them immediately
 		if (Context.PendingLevelStreamingStatusUpdates.Num() > 0)
