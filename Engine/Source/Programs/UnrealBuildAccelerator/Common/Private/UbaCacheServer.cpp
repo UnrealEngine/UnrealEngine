@@ -1505,7 +1505,7 @@ namespace uba
 			auto insres = inputs.insert(casKeyOffset);
 			if (!insres.second)
 			{
-				m_logger.Warning(TC("Input file %s exists more than once in cache entry"), path.data);
+				m_logger.Warning(TC("Client %u Input file %s exists more than once in cache entry (CasKey: %s ClientVersion: %u PathtableVersion: %u)"), clientId, path.data, CasKeyString(casKey).str, clientVersion, connectionBucket.pathTable.GetVersion());
 				continue;
 			}
 			bytesForInput += Get7BitEncodedCount(casKeyOffset);
