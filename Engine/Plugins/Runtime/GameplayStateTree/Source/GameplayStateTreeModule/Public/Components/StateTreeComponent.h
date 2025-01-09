@@ -71,6 +71,13 @@ public:
 	//~ END
 
 	/**
+	 * Called during initialize, will validate the state tree reference and create a context from the state tree to check it's validity
+	 * Override this function for custom state tree validation.
+	 * Note: Override without calling super if the state tree reference is dynamically set after initilization
+	 */
+	virtual void ValidateStateTreeReference();
+	
+	/**
 	 * Sets whether the State Tree is started automatically on being play.
 	 * This function sets the bStartLogicAutomatically property, and should be used mostly from constructions sscripts.
 	 * If you wish to start the logic manually, call StartLogic(). 

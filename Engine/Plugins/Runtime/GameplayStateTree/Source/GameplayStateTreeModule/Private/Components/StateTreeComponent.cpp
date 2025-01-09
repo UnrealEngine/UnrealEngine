@@ -47,20 +47,9 @@ UStateTreeComponent::UStateTreeComponent(const FObjectInitializer& ObjectInitial
 
 void UStateTreeComponent::InitializeComponent()
 {
-	if (!StateTreeRef.IsValid())
-	{
-		STATETREE_LOG(Error, TEXT("%s: StateTree asset is not set, cannot initialize."), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
-
-	const FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
-	if (!Context.IsValid())
-	{
-		STATETREE_LOG(Error, TEXT("%s: Failed to init StateTreeContext."), ANSI_TO_TCHAR(__FUNCTION__));
-	}
-
 	// Skipping UBrainComponent
 	UActorComponent::InitializeComponent();
+	ValidateStateTreeReference();
 }
 
 #if WITH_EDITOR
@@ -401,6 +390,21 @@ void UStateTreeComponent::OnGameplayTaskInitialized(UGameplayTask& Task)
 TSubclassOf<UStateTreeSchema> UStateTreeComponent::GetSchema() const
 {
 	return UStateTreeComponentSchema::StaticClass();
+}
+
+void UStateTreeComponent::ValidateStateTreeReference()
+{
+	if (StateTreeRef.IsValid())
+	{
+		STATETREE_LOG(Error, TEXT("%s: StateTree asset is not set, cannot initialize."), ANSI_TO_TCHAR(__FUNCTION__));
+		return;
+	}
+
+	const FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	if (!Context.IsValid())
+	{
+		STATETREE_LOG(Error, TEXT("%s: Failed to init StateTreeContext."), ANSI_TO_TCHAR(__FUNCTION__));
+	}
 }
 
 void UStateTreeComponent::SetStartLogicAutomatically(const bool bInStartLogicAutomatically)
