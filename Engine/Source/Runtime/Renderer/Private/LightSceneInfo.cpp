@@ -430,7 +430,11 @@ uint32 FLightSceneInfo::PackExtraData(bool bAllowStaticLighting, bool bLightFunc
 	uint32 ClusteredDeferredSupported = bClusteredDeferredSupported ? 1 : 0;
 	Result |= ClusteredDeferredSupported << BitOffset;					BitOffset += 1;
 
-	// 31 bits used, 1 bit free
+	const uint32 CastVolumetricShadows = Proxy->CastsVolumetricShadow() ? 1 : 0;
+	Result |= CastVolumetricShadows << BitOffset;
+	BitOffset += 1;
+
+	// 32 bits used
 
 	return Result;
 }

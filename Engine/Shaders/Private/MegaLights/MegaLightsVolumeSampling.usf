@@ -272,10 +272,10 @@ void VolumeGenerateLightSamplesCS(
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
 					const FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightSample.LocalLightIndex);
-					const bool bCastShadows = UnpackCastShadow(ForwardLightData);
+					const bool bCastVolumetricShadow = UnpackCastVolumetricShadow(ForwardLightData);
 
 					// Temporarily reuse bGuidedAsPartiallyVisibleLight as bCompleted until we don't implement guiding for volumes
-					LightSample.bGuidedAsPartiallyVisibleLight = bCastShadows ? false : true;
+					LightSample.bGuidedAsPartiallyVisibleLight = bCastVolumetricShadow ? false : true;
 					LightSample.bVisible = true;
 					LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight);
 				}

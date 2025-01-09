@@ -300,10 +300,21 @@ bool UnpackCastShadow(uint InLightSceneInfoExtraDataPacked)
 	return ((InLightSceneInfoExtraDataPacked >> 18) & 0x1) != 0;
 }
 
+bool UnpackCastVolumetricShadow(uint InLightSceneInfoExtraDataPacked)
+{
+	return ((InLightSceneInfoExtraDataPacked >> 31) & 0x1) != 0;
+}
+
 bool UnpackCastShadow(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackCastShadow(LightSceneInfoExtraDataPacked);
+}
+
+bool UnpackCastVolumetricShadow(FForwardLightData In)
+{
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackCastVolumetricShadow(LightSceneInfoExtraDataPacked);
 }
 
 bool UnpackCastShadow(FLocalLightData In)
