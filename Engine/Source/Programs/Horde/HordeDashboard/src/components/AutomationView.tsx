@@ -39,11 +39,18 @@ const StreamChooser: React.FC<{ handler: TestDataHandler }> = observer(({ handle
       return null;
    }
 
-   const cstreams: Set<string> = new Set(handler.state.streams ?? []);
-   const streams = handler.getAutomationStreams(automation).sort((a, b) => a.localeCompare(b)).map(a => projectStore.streamById(a)).filter(a => !!a) as StreamData[];
+   let cstreams: Set<string> = new Set(handler.state.streams ?? []);
+   const streams = handler.getAutomationStreams(automation).sort((a, b) => a.localeCompare(b)).map(a => projectStore.streamById(a)).filter(a => !!a) as StreamData[];   
 
    if (!streams.length) {
       return null;
+   }
+
+   if (!cstreams.size)
+   {
+      streams.forEach(s => handler.addStream(s.id, false));
+      cstreams = new Set(handler.state.streams ?? [])
+      handler.query();
    }
 
    const options: IComboBoxOption[] = [];
