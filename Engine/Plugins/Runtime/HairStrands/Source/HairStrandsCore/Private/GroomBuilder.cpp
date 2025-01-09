@@ -57,7 +57,7 @@ FString FGroomBuilder::GetVersion()
 	FString Out = TEXT("v18a");
 	if (IsRenderCurveEnabled())
 	{
-		Out += TEXT("_Curve2");
+		Out += TEXT("_Curve3e");
 	}
 	return Out;
 }
@@ -4236,7 +4236,7 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 		
 		TArray<FVector3f> Centers;
 		Cluster.GetUniformSpacedInitialCenters<FVector3f>(RootPoints, NumClusters, Centers);
-		int32 FoundClusters = Cluster.ComputeClusters<FVector3f>(RootPoints, NumClusters, Centers);
+		int32 FoundClusters = Cluster.ComputeClusters<FVector3f, true/*bParallel*/>(RootPoints, NumClusters, Centers);
 
 		// Verify cluster counts
 		check(Cluster.ClusterSizes.Num() == FoundClusters);

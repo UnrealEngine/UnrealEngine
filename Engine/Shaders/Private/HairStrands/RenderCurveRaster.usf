@@ -2250,8 +2250,9 @@ void DebugDrawingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		// Cluster bounds
 		#if 0
 		{
+			const float3 ClusterColor = ColorMapMagma(VisibleClusterFetchIndex / float(VisibleClusterCount));
 			FShaderPrintContext Ctx = InitShaderPrintContext(true, uint2(0,0));
-			AddOBBTWS(Ctx, LocalBoundsCenter - LocalBoundsExtent, LocalBoundsCenter + LocalBoundsExtent, ColorRed, RenderCurveInstanceData.LocalToTranslatedWorld);
+			AddOBBTWS(Ctx, LocalBoundsCenter - LocalBoundsExtent, LocalBoundsCenter + LocalBoundsExtent, float4(ClusterColor,1), RenderCurveInstanceData.LocalToTranslatedWorld);
 		}
 		#endif
 
