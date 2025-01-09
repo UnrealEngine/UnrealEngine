@@ -99,6 +99,7 @@ void SMenuAnchor::Construct( const FArguments& InArgs )
 	Method                                 = InArgs._Method;
 	bShouldDeferPaintingAfterWindowContent = InArgs._ShouldDeferPaintingAfterWindowContent;
 	bUseApplicationMenuStack               = InArgs._UseApplicationMenuStack;
+	bShowMenuBackground					   = InArgs._ShowMenuBackground;
 	bIsCollapsedByParent                   = InArgs._IsCollapsedByParent;
 	bApplyWidgetStyleToMenu                = InArgs._ApplyWidgetStyleToMenu;
 }

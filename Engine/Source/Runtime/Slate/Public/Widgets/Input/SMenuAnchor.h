@@ -41,6 +41,7 @@ public:
 		, _Method()
 		, _ShouldDeferPaintingAfterWindowContent(true)
 		, _UseApplicationMenuStack(true)
+		, _ShowMenuBackground(true)
 		, _IsCollapsedByParent(false)
 		, _ApplyWidgetStyleToMenu(true)
 		{}
@@ -64,6 +65,8 @@ public:
 		SLATE_ARGUMENT(bool, ShouldDeferPaintingAfterWindowContent)
 
 		SLATE_ARGUMENT(bool, UseApplicationMenuStack)
+
+		SLATE_ARGUMENT(bool, ShowMenuBackground)
 		
 		/** True if this menu anchor should be collapsed when its parent receives focus, false (default) otherwise */
 		SLATE_ARGUMENT(bool, IsCollapsedByParent)

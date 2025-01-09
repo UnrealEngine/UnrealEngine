@@ -64,6 +64,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter = "IsUseApplicationMenuStack", AdvancedDisplay, Category = "Menu Anchor")
 	bool UseApplicationMenuStack;
 
+	/** For menus using the application menu stack, should the window background be visible? */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter = "IsShowMenuBackground", AdvancedDisplay, Category = "Menu Anchor",  meta = (EditCondition = "UseApplicationMenuStack", EditConditionHides, AllowPrivateAccess = "true", DisplayAfter = "UseApplicationMenuStack"))
+	bool ShowMenuBackground;
+
 public:
 	/** Called when the opened state of the menu changes */
 	UPROPERTY(BlueprintAssignable, Category="Menu Anchor|Event")
@@ -85,6 +89,8 @@ public:
 	UMG_API bool IsDeferPaintingAfterWindowContent() const;
 
 	UMG_API bool IsUseApplicationMenuStack() const;
+
+	UMG_API bool IsShowMenuBackground() const;
 
 public:
 
@@ -147,6 +153,8 @@ protected:
 	// Initialize UseApplicationMenuStack in the constructor before the SWidget is constructed.
 	UMG_API void InitUseApplicationMenuStack(bool InUseApplicationMenuStack);
 
+	// Initialize ShowMenuBackground in the constructor before the SWidget is constructed.
+	UMG_API void InitShowMenuBackground(bool InShowMenuBackground);
 
 protected:
 	UMG_API TSharedRef<SWidget> HandleGetMenuContent();

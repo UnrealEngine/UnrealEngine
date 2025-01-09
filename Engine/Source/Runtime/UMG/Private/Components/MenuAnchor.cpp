@@ -17,6 +17,7 @@ UMenuAnchor::UMenuAnchor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ShouldDeferPaintingAfterWindowContent(true)
 	, UseApplicationMenuStack(true)
+	, ShowMenuBackground(true)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Placement = MenuPlacement_ComboBox;
@@ -40,7 +41,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		.OnGetMenuContent(BIND_UOBJECT_DELEGATE(FOnGetContent, HandleGetMenuContent))
 		.OnMenuOpenChanged(BIND_UOBJECT_DELEGATE(FOnIsOpenChanged, HandleMenuOpenChanged))
 		.ShouldDeferPaintingAfterWindowContent(ShouldDeferPaintingAfterWindowContent)
-		.UseApplicationMenuStack(UseApplicationMenuStack);
+		.UseApplicationMenuStack(UseApplicationMenuStack)
+		.ShowMenuBackground(ShowMenuBackground);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if ( GetChildrenCount() > 0 )
 	{
@@ -189,6 +191,11 @@ bool UMenuAnchor::IsUseApplicationMenuStack() const
 	return UseApplicationMenuStack;
 }
 
+bool UMenuAnchor::IsShowMenuBackground() const
+{
+	return ShowMenuBackground;
+}
+
 void UMenuAnchor::InitShouldDeferPaintingAfterWindowContent(bool InShouldDeferPaintingAfterWindowContent)
 {
 	ensureMsgf(!MyMenuAnchor.IsValid(), TEXT("The widget is already created."));
@@ -199,6 +206,12 @@ void UMenuAnchor::InitUseApplicationMenuStack(bool InUseApplicationMenuStack)
 {
 	ensureMsgf(!MyMenuAnchor.IsValid(), TEXT("The widget is already created."));
 	UseApplicationMenuStack = InUseApplicationMenuStack;
+}
+
+void UMenuAnchor::InitShowMenuBackground(bool InShowMenuBackground)
+{
+	ensureMsgf(!MyMenuAnchor.IsValid(), TEXT("The widget is already created."));
+	ShowMenuBackground = InShowMenuBackground;
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
