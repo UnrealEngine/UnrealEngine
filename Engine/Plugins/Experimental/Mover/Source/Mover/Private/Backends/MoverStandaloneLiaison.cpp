@@ -7,10 +7,22 @@
 #include "MoverComponent.h"
 
 namespace MoverStandaloneBackendCVars
-{ 
+{
+	static void OnRunProduceInputOnAnyThreadChanged(IConsoleVariable* Var)
+	{
+		// Force a refresh of all liaisons when the global cvar changes to reflect new settings
+		ForEachObjectOfClass(UMoverStandaloneLiaisonComponent::StaticClass(), [&](UObject* AsObj)
+		{
+			if (UMoverStandaloneLiaisonComponent* StandaloneLiaison = CastChecked<UMoverStandaloneLiaisonComponent>(AsObj, ECastCheckedType::NullAllowed))
+			{
+				StandaloneLiaison->SetUseAsyncProduceInput(StandaloneLiaison->GetUseAsyncProduceInput());
+			}
+		});
+	}
+	
 	static void OnRunMovementSimOnAnyThreadChanged(IConsoleVariable* Var)
 	{
-		// Force a refresh of all liaisons when the global 
+		// Force a refresh of all liaisons when the global cvar changes to reflect new settings
 		ForEachObjectOfClass(UMoverStandaloneLiaisonComponent::StaticClass(), [&](UObject* AsObj)
 		{
 			if (UMoverStandaloneLiaisonComponent* StandaloneLiaison = CastChecked<UMoverStandaloneLiaisonComponent>(AsObj, ECastCheckedType::NullAllowed))
@@ -20,6 +32,15 @@ namespace MoverStandaloneBackendCVars
 		});
 	}
 
+	// Whether to allow produce input calls on any thread
+	static int32 RunProduceInputOnAnyThread = 0;
+	FAutoConsoleVariableRef CVarMoverStandaloneProduceInputOnAnyThread(
+		TEXT("mover.standalone.RunProduceInputOnAnyThread"),
+		RunProduceInputOnAnyThread,
+		TEXT("Whether to allow produce input to run on any thread.\nIndividuals must also have their UseAsyncProduceInput option enabled.\n0: Game thread only, 1: Any thread"),
+		FConsoleVariableDelegate::CreateStatic(&OnRunProduceInputOnAnyThreadChanged),
+		ECVF_Default);
+	
 	// Whether to allow movement simulation ticks on any thread
 	static int32 RunMovementSimOnAnyThread = 0;
 	FAutoConsoleVariableRef CVarMoverStandaloneRunSimOnAnyThread(
@@ -41,6 +62,7 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	ProduceInputTickFunction.SetTickFunctionEnable(true);
 	ProduceInputTickFunction.TickGroup = TG_PrePhysics;
 	ProduceInputTickFunction.bAllowTickBatching = true;
+	ProduceInputTickFunction.bRunOnAnyThread = bUseAsyncProduceInput && MoverStandaloneBackendCVars::RunProduceInputOnAnyThread;
 
 	SimulateMovementTickFunction.bCanEverTick = true;
 	SimulateMovementTickFunction.bStartWithTickEnabled = true;
@@ -141,6 +163,17 @@ FTickFunction* UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverTickPhas
 	}
 
 	return FoundFunction;
+}
+
+void UMoverStandaloneLiaisonComponent::SetUseAsyncProduceInput(bool bUseAsyncInputProduction)
+{
+	bUseAsyncProduceInput = bUseAsyncInputProduction;
+	ProduceInputTickFunction.bRunOnAnyThread = bUseAsyncProduceInput && MoverStandaloneBackendCVars::RunProduceInputOnAnyThread;
+}
+
+bool UMoverStandaloneLiaisonComponent::GetUseAsyncProduceInput() const
+{
+	return bUseAsyncProduceInput;
 }
 
 

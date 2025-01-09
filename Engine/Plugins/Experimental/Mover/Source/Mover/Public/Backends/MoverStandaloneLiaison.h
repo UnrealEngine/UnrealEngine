@@ -114,6 +114,14 @@ public:
 
 	FTickFunction* FindTickFunction(EMoverTickPhase MoverTickPhase);
 
+	
+	/** Sets whether this instance's produce input can run on worker threads or not. See @bUseAsyncProduceInput */
+	UFUNCTION(BlueprintCallable, Category = "Async Movement")
+	void SetUseAsyncProduceInput(bool bUseAsyncInputProduction);
+
+	UFUNCTION(BlueprintCallable, Category = "Async Movement")
+	bool GetUseAsyncProduceInput() const;
+	
 	/** Sets whether this instance's movement simulation tick can run on worker threads or not. See @bUseAsyncMovementSimulationTick */
 	UFUNCTION(BlueprintCallable, Category = "Async Movement")
 	void SetUseAsyncMovementSimulationTick(bool bUseAsyncMovementSim);
@@ -131,6 +139,13 @@ protected:
 	virtual void OnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
 
 protected:
+	/**
+	 * Sets whether produce input can run on worker threads or not, also gated by global option.
+	 * Changes at runtime will take affect next frame. Has no effect on simulation ticking or applying results.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Async Movement")
+	bool bUseAsyncProduceInput = false;
+	
 	/**
 	 * Sets whether the movement simulation tick can run on worker threads or not, also gated by global option.
 	 * Changes at runtime will take affect next frame. Has no effect on input production or applying results.
