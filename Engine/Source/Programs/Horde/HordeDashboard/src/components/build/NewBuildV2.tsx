@@ -1483,7 +1483,7 @@ const BuildParametersPanel: React.FC = observer(() => {
                   }
 
                })}
-               {!!options.preflightChange && <Stack style={{ paddingTop: 8 }}><Checkbox label="Automatically submit preflight on success"
+               {!!options.preflightChange && <Stack style={{ paddingTop: 8 }}><Checkbox label={`Automatically submit changelist ${options.preflightChange} upon preflight success`}
                   checked={options.autoSubmit}
                   onChange={(ev, checked) => {
                      options.onAutoSubmitChanged(checked ? true : false);
