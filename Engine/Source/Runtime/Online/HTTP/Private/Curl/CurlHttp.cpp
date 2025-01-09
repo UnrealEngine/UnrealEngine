@@ -953,7 +953,12 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 		// Empty string here tells Curl to list all supported encodings, allowing servers to send compressed content.
 		if (FCurlHttpManager::CurlRequestOptions.bAcceptCompressedContent)
 		{
+#if WITH_CURL_XCURL
+			// xCurl doesn't seem to support passing empty string to enable all supported built-in compressions
+			curl_easy_setopt(EasyHandle, CURLOPT_ACCEPT_ENCODING, "gzip");
+#else
 			curl_easy_setopt(EasyHandle, CURLOPT_ACCEPT_ENCODING, "");
+#endif
 		}
 
 		{

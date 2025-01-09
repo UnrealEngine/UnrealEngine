@@ -470,6 +470,36 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can mock response failure throu
 	HttpRequest->ProcessRequest();
 }
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process request with gzip support", HTTP_TAG)
+{
+	uint32 DataLength = 1025;
+	uint32 RepeatAt = 9;
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/get_data_gzip/{1}/{2}/"), { *UrlHttpTests(), DataLength, RepeatAt }));
+	HttpRequest->SetHeader(TEXT("Accept-Encoding"), TEXT("gzip"));
+	HttpRequest->OnProcessRequestComplete().BindLambda([DataLength, RepeatAt](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		const TArray<uint8>& Content = HttpResponse->GetContent();
+		CHECK(Content.Num() == DataLength);
+
+		bool bAllMatch = true;
+
+		// Make sure the data got read is in good state
+		for (int32 i = 0; i < Content.Num(); ++i)
+		{
+			bAllMatch &= (Content[i] == '0' + (i % RepeatAt));
+		}
+
+		CHECK(bAllMatch);
+	});
+	HttpRequest->ProcessRequest();
+}
+
 // Test the cases when http request wasn't added into http manager and completed, but user code reset the HttpRequest 
 // in the complete callback, so it will be destroyed because that's the only reference. 
 // Verify there is no more access from http code after the complete callback in such scenarios(FinishRequestNotInHttpManager)

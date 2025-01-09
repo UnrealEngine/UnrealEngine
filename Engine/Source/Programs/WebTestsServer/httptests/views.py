@@ -5,6 +5,7 @@ from django.http.response import JsonResponse
 from django.http import JsonResponse
 from django.http import HttpResponse
 from django.http import StreamingHttpResponse
+from django.views.decorators.gzip import gzip_page
 from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FileUploadParser
 import time
@@ -23,12 +24,21 @@ def query_with_params(request):
     var_str = request.GET.get('var_str')
     return JsonResponse({'var_int' : var_int, 'var_str' : var_str}, content_type="application/json")
 
-@api_view(['GET'])
-def get_data_without_chunks(request, bytes_number, repeat_at):
+def generate_data(bytes_number, repeat_at):
+    assert bytes_number > 0
     assert repeat_at > 0
     assert repeat_at <= 10
-    data = [i%repeat_at for i in range(bytes_number)]
-    return HttpResponse(data)
+    return [i%repeat_at for i in range(bytes_number)]
+
+@api_view(['GET'])
+def get_data_without_chunks(request, bytes_number, repeat_at):
+    return HttpResponse(generate_data(bytes_number, repeat_at))
+
+@api_view(['GET'])
+@gzip_page
+def get_data_gzip(request, bytes_number, repeat_at):
+    assert request.headers.get('Accept-Encoding') == 'gzip'
+    return HttpResponse(generate_data(bytes_number, repeat_at))
 
 @api_view(['GET'])
 def streaming_download(request, chunks, chunk_size, chunk_latency):
