@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EdMode.h"
+#include "SkeletalMeshModelingModeToolExtensions.h"
 
 #include "SkeletalMeshModelingToolsEditorMode.generated.h"
 
@@ -17,6 +18,10 @@ class HHitProxy;
 class UDebugSkelMeshComponent;
 class ISkeletalMeshEditor;
 enum class EToolManagerToolSwitchMode;
+namespace UE
+{
+	class IInteractiveToolCommandsInterface;
+}
 
 UCLASS()
 class USkeletalMeshModelingToolsEditorMode : 
@@ -70,4 +75,14 @@ private:
 	FDelegateHandle FromToolNotifierHandle;
 	
 	TWeakPtr<ISkeletalMeshEditorBinding> Binding;
+
+	void RegisterExtensions();
+	// Support extension tools having their own hotkey classes
+	TMap<FString, FExtensionToolDescription> ExtensionToolToInfo;
+	// Note: this will only work when the given tool is active, because we get the tool identifier
+	//  out of the manager using GetActiveToolName
+	bool TryGetExtensionToolCommandGetter(UInteractiveToolManager* InManager, const UInteractiveTool* InTool, 
+		TFunction<const UE::IInteractiveToolCommandsInterface&()>& OutGetter) const;
+	// Used to unbind extension tool commands
+	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
 };

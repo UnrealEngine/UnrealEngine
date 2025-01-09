@@ -5,6 +5,7 @@
 #include "SkeletalMeshModelingToolsCommands.h"
 
 #include "EdModeInteractiveToolsContext.h"
+#include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
 #include "InteractiveTool.h"
@@ -18,6 +19,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ModelingToolsManagerActions.h"
+#include "SkeletalMeshModelingModeToolExtensions.h"
 #include "BaseTools/MeshSurfacePointTool.h"
 #include "SPrimaryButton.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
@@ -216,12 +218,63 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterPalettes()
 
 	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadSkinTools.Get());
 	ToolkitBuilder->UpdateWidget();
+
+	RegisterExtensionsPalettes();
 	
 	// if selected palette changes, make sure we are showing the palette command buttons, which may be hidden by active Tool
 	ActivePaletteChangedHandle = ToolkitBuilder->OnActivePaletteChanged.AddLambda([this]()
 	{
 		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Visible);
 	});
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterExtensionsPalettes() const
+{
+	const TArray<ISkeletalMeshModelingModeToolExtension*> Extensions = IModularFeatures::Get().GetModularFeatureImplementations<ISkeletalMeshModelingModeToolExtension>(
+		ISkeletalMeshModelingModeToolExtension::GetModularFeatureName());
+
+	if (Extensions.IsEmpty())
+	{
+		return;
+	}
+
+	for (ISkeletalMeshModelingModeToolExtension* Extension: Extensions)
+	{
+		const FText ExtensionName = Extension->GetExtensionName();
+		const FText SectionName = Extension->GetToolSectionName();
+
+		FModelingModeExtensionExtendedInfo ExtensionExtendedInfo;
+		const bool bHasExtendedInfo = Extension->GetExtensionExtendedInfo(ExtensionExtendedInfo);
+
+		TSharedPtr<FUICommandInfo> PaletteCommand;
+		if (bHasExtendedInfo && ExtensionExtendedInfo.ExtensionCommand.IsValid())
+		{
+			PaletteCommand = ExtensionExtendedInfo.ExtensionCommand;
+		}
+		else
+		{
+			const FText UseTooltipText = (bHasExtendedInfo && ExtensionExtendedInfo.ToolPaletteButtonTooltip.IsEmpty() == false) ?
+				ExtensionExtendedInfo.ToolPaletteButtonTooltip : SectionName;
+			PaletteCommand = FModelingToolsManagerCommands::RegisterExtensionPaletteCommand(
+				FName(ExtensionName.ToString()),
+				SectionName, UseTooltipText, FSlateIcon());
+		}
+
+		TArray<TSharedPtr<FUICommandInfo>> PaletteItems;
+		FExtensionToolQueryInfo ExtensionQueryInfo;
+		ExtensionQueryInfo.bIsInfoQueryOnly = true;
+
+		TArray<FExtensionToolDescription> ToolSet;
+		Extension->GetExtensionTools(ExtensionQueryInfo, ToolSet);
+		
+		for (const FExtensionToolDescription& ToolInfo : ToolSet)
+		{
+			PaletteItems.Add(ToolInfo.ToolCommand);
+		}
+
+		ToolkitBuilder->AddPalette(
+			MakeShareable(new FToolPalette(PaletteCommand.ToSharedRef(), PaletteItems)));
+	}
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()

@@ -12,6 +12,7 @@
 #include "EdModeInteractiveToolsContext.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
+#include "Features/IModularFeatures.h"
 
 // Stylus support is currently disabled due to issues with the stylus plugin
 // We are leaving the code in this cpp file, defined out, so that it is easier to bring back if/when the stylus plugin is improved.
@@ -258,6 +259,9 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	// Skeleton Editing
 	RegisterTool(ToolManagerCommands.BeginSkeletonEditingTool, TEXT("BeginSkeletonEditingTool"), NewObject<USkeletonEditingToolBuilder>());
 
+	// register extensions
+	RegisterExtensions();
+	
 	// highlights skin weights tool by default
 	GetInteractiveToolsContext()->ToolManager->SelectActiveToolType(EToolSide::Left, TEXT("BeginSkinWeightsPaintTool"));
 
@@ -296,6 +300,71 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 #endif
 
 	UEdMode::Exit();
+}
+
+void USkeletalMeshModelingToolsEditorMode::RegisterExtensions()
+{
+	TArray<ISkeletalMeshModelingModeToolExtension*> Extensions = IModularFeatures::Get().GetModularFeatureImplementations<ISkeletalMeshModelingModeToolExtension>(
+		ISkeletalMeshModelingModeToolExtension::GetModularFeatureName());
+	if (Extensions.IsEmpty())
+	{
+		return;
+	}
+
+	UEditorInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
+	
+	FExtensionToolQueryInfo ExtensionQueryInfo;
+	ExtensionQueryInfo.ToolsContext = ToolsContext;
+	ExtensionQueryInfo.AssetAPI = nullptr;
+#if ENABLE_STYLUS_SUPPORT
+	ExtensionQueryInfo.StylusAPI = StylusStateTracker.Get();
+#endif
+
+	for (ISkeletalMeshModelingModeToolExtension* Extension: Extensions)
+	{
+		TArray<FExtensionToolDescription> ToolSet;
+		Extension->GetExtensionTools(ExtensionQueryInfo, ToolSet);
+		for (const FExtensionToolDescription& ToolInfo : ToolSet)
+		{
+			RegisterTool(ToolInfo.ToolCommand, ToolInfo.ToolName.ToString(), ToolInfo.ToolBuilder);
+			ExtensionToolToInfo.Add(ToolInfo.ToolName.ToString(), ToolInfo);
+		}
+
+		TArray<TSubclassOf<UToolTargetFactory>> ExtensionToolTargetFactoryClasses;
+		if (Extension->GetExtensionToolTargets(ExtensionToolTargetFactoryClasses))
+		{
+			for (const TSubclassOf<UToolTargetFactory>& ExtensionTargetFactoryClass : ExtensionToolTargetFactoryClasses)
+			{
+				ToolsContext->TargetManager->AddTargetFactory(NewObject<UToolTargetFactory>(GetToolManager(), ExtensionTargetFactoryClass.Get()));
+			}
+		}
+	}
+}
+
+bool USkeletalMeshModelingToolsEditorMode::TryGetExtensionToolCommandGetter(
+	UInteractiveToolManager* InManager, const UInteractiveTool* InTool, 
+	TFunction<const UE::IInteractiveToolCommandsInterface& ()>& GetterOut) const
+{
+	if (!ensure(InManager && InTool)
+		|| InManager->GetActiveTool(EToolSide::Mouse) != InTool)
+	{
+		return false;
+	}
+
+	const FString ToolName = InManager->GetActiveToolName(EToolSide::Mouse);
+	if (ToolName.IsEmpty())
+	{
+		return false;
+	}
+
+	const FExtensionToolDescription* ToolDescription = ExtensionToolToInfo.Find(ToolName);
+	if (!ToolDescription || !ToolDescription->ToolCommandsGetter)
+	{
+		return false;
+	}
+	
+	GetterOut = ToolDescription->ToolCommandsGetter;
+	return true;
 }
 
 void USkeletalMeshModelingToolsEditorMode::CreateToolkit()
@@ -401,6 +470,10 @@ bool USkeletalMeshModelingToolsEditorMode::ComputeBoundingBoxForViewportFocus(AA
 void USkeletalMeshModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
 	FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), false);
+	if (TryGetExtensionToolCommandGetter(Manager, Tool, ExtensionToolCommandsGetter) && ensure(ExtensionToolCommandsGetter))
+	{
+		ExtensionToolCommandsGetter().BindCommandsForCurrentTool(Toolkit->GetToolkitCommands(), Tool);
+	}
 
 	// deactivate SkeletonSelection when a tool is activated.
 	// each tool is responsible for activating SkeletonSelection if necessary
@@ -413,7 +486,12 @@ void USkeletalMeshModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager
 void USkeletalMeshModelingToolsEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
 	FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), true);
-
+	if (ExtensionToolCommandsGetter)
+	{
+		ExtensionToolCommandsGetter().UnbindActiveCommands(Toolkit->GetToolkitCommands());
+		ExtensionToolCommandsGetter = nullptr;
+	}
+	
 	// reactivate SkeletonSelection when deactivating a tool
 	if (Owner)
 	{

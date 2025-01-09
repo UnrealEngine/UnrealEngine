@@ -40,6 +40,7 @@ private:
 	void UpdateActiveToolProperties(UInteractiveTool* Tool);
 
 	void RegisterPalettes();
+	void RegisterExtensionsPalettes() const;
 	FDelegateHandle ActivePaletteChangedHandle;
 
 	void MakeToolAcceptCancelWidget();
