@@ -24,6 +24,15 @@ DEFINE_LOG_CATEGORY(LogWorldSubsystemInput);
 // *
 // **************************************************************************************************
 
+
+namespace UE::Input
+{
+	static int32 EnableDefaultMappingContexts = 1;
+	static FAutoConsoleVariableRef CVarEnableDefaultMappingContexts(TEXT("EnhancedInput.EnableDefaultMappingContexts"),
+		EnableDefaultMappingContexts,
+		TEXT("Should the UEnhancedInputDeveloperSettings::DefaultMappingContexts be applied to every UEnhancedPlayerInput?"));
+}
+
 void UEnhancedInputLocalPlayerSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
@@ -32,6 +41,26 @@ void UEnhancedInputLocalPlayerSubsystem::PlayerControllerChanged(APlayerControll
 	{
 		InitalizeUserSettings();
 	}
+
+	if (UE::Input::EnableDefaultMappingContexts)
+	{
+		// Add any default input mapping contexts that we may need
+    	for (const FDefaultContextSetting& DefaultMapping : GetDefault<UEnhancedInputDeveloperSettings>()->DefaultMappingContexts)
+    	{
+    		if (const UInputMappingContext* IMC = DefaultMapping.InputMappingContext.LoadSynchronous())
+    		{
+    			if (DefaultMapping.bAddImmediately)
+    			{
+    				AddMappingContext(IMC, DefaultMapping.Priority);
+    			}
+    			
+    			if (DefaultMapping.bRegisterWithUserSettings && UserSettings)
+    			{
+    				UserSettings->RegisterInputMappingContext(IMC);
+    			}
+    		}
+    	}	
+	}	
 }
 
 UEnhancedPlayerInput* UEnhancedInputLocalPlayerSubsystem::GetPlayerInput() const

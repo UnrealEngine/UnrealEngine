@@ -22,11 +22,6 @@ namespace UE
 			ShouldOnlyTriggerLastActionInChord,
 			TEXT("Should only the last action in a ChordedAction trigger be fired? If this is disabled, then the dependant chords will be fired as well"));
 
-		static int32 EnableDefaultMappingContexts = 1;
-		static FAutoConsoleVariableRef CVarEnableDefaultMappingContexts(TEXT("EnhancedInput.EnableDefaultMappingContexts"),
-			EnableDefaultMappingContexts,
-			TEXT("Should the UEnhancedInputDeveloperSettings::DefaultMappingContexts be applied to every UEnhancedPlayerInput?"));
-
 		static int32 ReconcileRemovedMappingDelegates = 1;
 		static FAutoConsoleVariableRef CVarReconcileRemovedMappingDelegates(TEXT("EnhancedInput.ReconcileRemovedMappingDelegates"),
 			ReconcileRemovedMappingDelegates,
@@ -55,20 +50,6 @@ UEnhancedPlayerInput::UEnhancedPlayerInput()
 	check(Settings);
 	
 	CurrentInputMode = Settings->DefaultInputMode;
-
-	if (UE::Input::EnableDefaultMappingContexts)
-	{
-		for (const FDefaultContextSetting& DefaultContext : Settings->DefaultMappingContexts)
-		{
-			if (const UInputMappingContext* IMC = DefaultContext.InputMappingContext.LoadSynchronous())
-			{
-				if (DefaultContext.bAddImmediately)
-				{
-					AppliedInputContexts.Add(IMC, DefaultContext.Priority);	
-				}
-			}
-		}
-	}
 }
 
 // NOTE: Enum order represents firing priority(lowest to highest) and is important as multiple keys bound to the same action may generate differing trigger event states.
