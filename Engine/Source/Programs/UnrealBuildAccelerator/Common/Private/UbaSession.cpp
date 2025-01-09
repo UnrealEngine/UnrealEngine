@@ -563,7 +563,7 @@ namespace uba
 				isDir = true;
 			}
 			else
-				return m_logger.Error(TC("Failed to open file %s (%u)"), fileName, error);
+				return m_logger.Error(TC("Failed to open file %s (%s)"), fileName, LastErrorToText().data);
 		}
 		auto _ = MakeGuard([&](){ uba::CloseFile(fileName, fileHandle); });
 
