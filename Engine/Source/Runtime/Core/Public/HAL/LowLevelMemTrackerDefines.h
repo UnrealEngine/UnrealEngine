@@ -8,7 +8,7 @@
 #include "Misc/Build.h"
 
 #ifndef ALLOW_LOW_LEVEL_MEM_TRACKER_IN_TEST
-	#define ALLOW_LOW_LEVEL_MEM_TRACKER_IN_TEST 0
+	#define ALLOW_LOW_LEVEL_MEM_TRACKER_IN_TEST 1	// enabled in Test by default to facilitate LLM captures in auto perf testing
 #endif
 
 // LLM_ENABLED_IN_CONFIG can be defined here or in the build environment only.
