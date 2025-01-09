@@ -4,17 +4,18 @@
 
 #include "ChaosVDCollisionDataDetailsTab.h"
 #include "ChaosVDEngine.h"
+#include "ChaosVDIndependentDetailsPanelManager.h"
 #include "ChaosVDModule.h"
+#include "ChaosVDObjectDetailsTab.h"
 #include "ChaosVDSceneParticle.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDTabsIDs.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "IStructureDetailsView.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "DetailsCustomizations/ChaosVDDetailsCustomizationUtils.h"
-#include "TEDS/ChaosVDSelectionInterface.h"
+#include "Misc/MessageDialog.h"
 #include "Widgets/SChaosVDCollisionDataInspector.h"
 #include "Widgets/SChaosVDMainTab.h"
 #include "Widgets/SToolTip.h"
@@ -90,7 +91,7 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		
 		if (SelectedParticleInstance)
 		{
-			CurrentObservedParticle = SelectedParticleInstance;
+			UpdateObserverParticlePtr(SelectedParticleInstance);
 
 			HandleSceneUpdated();
 
@@ -110,6 +111,14 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 				TSharedRef<IPropertyHandle> InspectedDataPropertyHandleRef = InspectedDataPropertyHandlePtr.ToSharedRef();
 				FChaosVDDetailsCustomizationUtils::HideInvalidCVDDataWrapperProperties({&InspectedDataPropertyHandleRef, 1}, DetailBuilder);
 			}
+
+			IDetailCategoryBuilder& ParticleDataCategoryBuilder = DetailBuilder.EditCategory(ParticleDataCategoryName);
+
+			ParticleDataCategoryBuilder.AddCustomRow(FText::GetEmpty()).
+			WholeRowContent()
+			[
+				GenerateOpenInNewDetailsPanelButton().ToSharedRef()
+			];
 
 			const FText CollisionDataRowLabel = LOCTEXT("ParticleCollisionData", "Particle Collision Data");
 			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory("CollisionData", CollisionDataRowLabel);
@@ -187,8 +196,42 @@ FReply FChaosVDSceneParticleCustomization::ShowCollisionDataForSelectedObject()
 	return FReply::Handled();
 }
 
+FReply FChaosVDSceneParticleCustomization::OpenNewDetailsPanel()
+{
+	if (!CurrentObservedParticle)
+	{
+		return FReply::Handled();
+	}
+	
+	TSharedPtr<SChaosVDMainTab> OwningTabPtr = MainTabWeakPtr.Pin();
+	if (!OwningTabPtr.IsValid())
+	{
+		return FReply::Handled();
+	}
+
+	if (TSharedPtr<FChaosVDIndependentDetailsPanelManager> IndependentDetailsPanelManager = OwningTabPtr->GetIndependentDetailsPanelManager())
+	{
+		if (TSharedPtr<FChaosVDStandAloneObjectDetailsTab> DetailsTab = IndependentDetailsPanelManager->GetAvailableStandAloneDetailsPanelTab())
+		{
+			DetailsTab->SetStructToInspect(CurrentObservedParticle);
+			return FReply::Handled();
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("OpenDetailsPanelError", "No (selection independent) Details Panel slot available.\n\nPlease close a panel and try again."));
+		}
+	}
+
+	return FReply::Handled();
+}
+
 void FChaosVDSceneParticleCustomization::ResetCachedView()
 {
+	if (CurrentObservedParticle)
+	{
+		CurrentObservedParticle->ParticleDestroyedDelegate.Unbind();
+	}
+
 	CurrentObservedParticle = nullptr;
 	CachedParticleData = FChaosVDParticleDataWrapper();
 	CachedGeometryDataInstanceCopy = FChaosVDMeshDataInstanceState();
@@ -207,22 +250,9 @@ void FChaosVDSceneParticleCustomization::RegisterCVDScene(const TSharedPtr<FChao
 		if (InScene)
 		{
 			InScene->OnSceneUpdated().AddSP(this, &FChaosVDSceneParticleCustomization::HandleSceneUpdated);
-			RegisterSelectionSetObject(InScene->GetElementSelectionSet());
 		}
 
 		SceneWeakPtr = InScene;
-	}
-}
-
-void FChaosVDSceneParticleCustomization::HandlePostSelectionChange(const UTypedElementSelectionSet* ChangesSelectionSet)
-{
-	constexpr int32 MaxElements = 1;
-	TArray<FTypedElementHandle, TInlineAllocator<MaxElements>> SelectedParticlesHandles;
-	GetSelectionSetObject()->GetSelectedElementHandles(SelectedParticlesHandles, UChaosVDSelectionInterface::StaticClass());
-
-	if (SelectedParticlesHandles.Num() == 0)
-	{
-		CurrentObservedParticle = nullptr;
 	}
 }
 
@@ -250,12 +280,67 @@ TSharedPtr<SWidget> FChaosVDSceneParticleCustomization::GenerateShowCollisionDat
 			[
 				SNew(STextBlock)
 				.TextStyle(FAppStyle::Get(), "SmallButtonText")
-				.Text(LOCTEXT("ShowCollisionDataOnInspector","Show Collison Data in Inspector"))
+				.Text(LOCTEXT("ShowCollisionDataOnInspector","Show Collision Data in Inspector"))
 			]
 		]
 	];
 
 	return ShowCollisionButton;
+}
+
+TSharedPtr<SWidget> FChaosVDSceneParticleCustomization::GenerateOpenInNewDetailsPanelButton()
+{
+	TSharedPtr<SWidget> OpenButton = SNew(SHorizontalBox)
+	+SHorizontalBox::Slot()
+	.VAlign(VAlign_Center)
+	.HAlign(HAlign_Center)
+	.Padding(12.0f, 7.0f, 12.0f, 7.0f)
+	.FillWidth(1.0f)
+	[
+		SNew(SButton)
+		.ToolTip(SNew(SToolTip).Text(LOCTEXT("OpenDetailsPanelDesc", "Click here to open a new (selection independent) details panel for this particle.")))
+		.ContentPadding(FMargin(0, 5.f, 0, 4.f))
+		.OnClicked_Raw(this, &FChaosVDSceneParticleCustomization::OpenNewDetailsPanel)
+		.Content()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.Padding(FMargin(3, 0, 0, 0))
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "SmallButtonText")
+				.Text(LOCTEXT("OpenDetailsPanelText","Show Data in New Panel"))
+			]
+		]
+	];
+
+	return OpenButton;
+}
+
+void FChaosVDSceneParticleCustomization::UpdateObserverParticlePtr(FChaosVDSceneParticle* NewObservedParticle)
+{
+	if (CurrentObservedParticle)
+	{
+		CurrentObservedParticle->ParticleDestroyedDelegate.Unbind();
+	}
+
+	if (NewObservedParticle)
+	{
+		NewObservedParticle->ParticleDestroyedDelegate.BindSP(this, &FChaosVDSceneParticleCustomization::HandleObservedParticleInstanceDestroyed);
+		CurrentObservedParticle = NewObservedParticle;	
+	}
+	else
+	{
+		ResetCachedView();
+	}
+}
+
+
+void FChaosVDSceneParticleCustomization::HandleObservedParticleInstanceDestroyed()
+{
+	ResetCachedView();
 }
 
 #undef LOCTEXT_NAMESPACE

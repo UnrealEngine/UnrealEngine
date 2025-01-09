@@ -13,6 +13,7 @@
 #include "ChaosVDSolversTracksTab.h"
 #include "ChaosVDCollisionDataDetailsTab.h"
 #include "ChaosVDConstraintDataInspectorTab.h"
+#include "ChaosVDIndependentDetailsPanelManager.h"
 #include "ChaosVDSceneParticleCustomization.h"
 #include "ChaosVDRecordedLogTab.h"
 #include "ChaosVDSceneQueryDataInspectorTab.h"
@@ -102,6 +103,8 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 	RegisterTabSpawner<FChaosVDConstraintDataInspectorTab>(FChaosVDTabID::ConstraintsInspector);
 	RegisterTabSpawner<FChaosVDSceneQueryBrowserTab>(FChaosVDTabID::SceneQueryBrowser);
 	RegisterTabSpawner<FChaosVDRecordedLogTab>(FChaosVDTabID::RecordedOutputLog);
+
+	IndependentDetailsPanelManager = MakeShared<FChaosVDIndependentDetailsPanelManager>(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
 
 	FChaosVDExtensionsManager::Get().EnumerateExtensions([this](const TSharedRef<FChaosVDExtension>& Extension)
 	{
@@ -267,6 +270,11 @@ void SChaosVDMainTab::RegisterComponentVisualizer(FName ClassName, const TShared
 	}
 }
 
+const TSharedPtr<FChaosVDIndependentDetailsPanelManager>& SChaosVDMainTab::GetIndependentDetailsPanelManager()
+{
+	return IndependentDetailsPanelManager;
+}
+
 void SChaosVDMainTab::HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension)
 {	
 	NewExtension->RegisterCustomTabSpawners(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
@@ -355,6 +363,18 @@ TSharedRef<FTabManager::FLayout> SChaosVDMainTab::GenerateMainLayout()
 		FTabManager::NewStack()
 		->SetSizeCoefficient(1.0f)
 		->AddTab(FChaosVDTabID::SceneQueryBrowser, ETabState::ClosedTab)
+	))
+	->AddArea(
+	FTabManager::NewArea(800.0f * DPIScaleFactor, 600.0f * DPIScaleFactor)
+	->SetOrientation(Orient_Vertical)
+	->Split
+	(
+		FTabManager::NewStack()
+		->SetSizeCoefficient(1.0f)
+		->AddTab(FChaosVDTabID::IndependentDetailsPanel1, ETabState::ClosedTab)
+		->AddTab(FChaosVDTabID::IndependentDetailsPanel2, ETabState::ClosedTab)
+		->AddTab(FChaosVDTabID::IndependentDetailsPanel3, ETabState::ClosedTab)
+		->AddTab(FChaosVDTabID::IndependentDetailsPanel4, ETabState::ClosedTab)
 	));
 }
 

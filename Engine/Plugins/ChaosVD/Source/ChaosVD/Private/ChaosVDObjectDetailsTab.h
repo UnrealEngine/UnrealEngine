@@ -6,6 +6,7 @@
 #include "Templates/SharedPointer.h"
 #include "ChaosVDTabSpawnerBase.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Widgets/SChaosVDDetailsView.h"
 
 struct FChaosVDSolverDataSelectionHandle;
 struct FChaosVDParticleDebugData;
@@ -17,18 +18,52 @@ class FTabManager;
 class SChaosVDDetailsView;
 class SDockTab;
 
-/** Spawns and handles and instance for the visual debugger details panel */
-class FChaosVDObjectDetailsTab : public FChaosVDTabSpawnerBase, public FChaosVDSceneSelectionObserver, public TSharedFromThis<FChaosVDObjectDetailsTab>
+/** Spawns and handles an instance for a selection independent details panel */
+class FChaosVDStandAloneObjectDetailsTab : public FChaosVDTabSpawnerBase, public TSharedFromThis<FChaosVDStandAloneObjectDetailsTab>
 {
 public:
 
-	FChaosVDObjectDetailsTab(const FName& InTabID, TSharedPtr<FTabManager> InTabManager, TWeakPtr<SChaosVDMainTab> InOwningTabWidget) : FChaosVDTabSpawnerBase(InTabID, InTabManager, InOwningTabWidget)
+	FChaosVDStandAloneObjectDetailsTab(const FName& InTabID, TSharedPtr<FTabManager> InTabManager, TWeakPtr<SChaosVDMainTab> InOwningTabWidget) : FChaosVDTabSpawnerBase(InTabID, InTabManager, InOwningTabWidget)
 	{
 	}
 	
-	TSharedPtr<SChaosVDDetailsView> GetDetailsPanel() { return DetailsPanelView; }
+	TSharedPtr<SChaosVDDetailsView> GetDetailsPanel()
+	{
+		return DetailsPanelView;
+	}
 
 	void AddUnsupportedStruct(const UStruct* Struct);
+	
+	/** Updates the current object this view details is viewing */
+	template<typename TStruct>
+	void SetStructToInspect(TStruct* NewStruct);
+
+protected:
+
+	virtual TSharedRef<SDockTab> HandleTabSpawnRequest(const FSpawnTabArgs& Args) override;
+	virtual void HandleTabClosed(TSharedRef<SDockTab> InTabClosed) override;
+
+	bool IsSupportedStruct(const TWeakObjectPtr<const UStruct>& InWeakStructPtr);
+
+	TSharedPtr<SChaosVDDetailsView> DetailsPanelView;
+
+	TSet<TWeakObjectPtr<const UStruct>> UnsupportedStructs;
+};
+
+template <typename TStruct>
+void FChaosVDStandAloneObjectDetailsTab::SetStructToInspect(TStruct* NewStruct)
+{
+	DetailsPanelView->SetSelectedStruct(NewStruct);
+}
+
+/** Spawns and handles an instance for the visual debugger details panel */
+class FChaosVDObjectDetailsTab : public FChaosVDStandAloneObjectDetailsTab, public FChaosVDSceneSelectionObserver
+{
+public:
+
+	FChaosVDObjectDetailsTab(const FName& InTabID, TSharedPtr<FTabManager> InTabManager, TWeakPtr<SChaosVDMainTab> InOwningTabWidget) : FChaosVDStandAloneObjectDetailsTab(InTabID, InTabManager, InOwningTabWidget)
+	{
+	}
 
 protected:
 
@@ -41,11 +76,6 @@ protected:
 
 	void HandleSolverDataSelectionChange(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& SelectionHandle);
 
-	bool IsSupportedStruct(const TWeakObjectPtr<const UStruct>& InWeakStructPtr);
-
 	FDelegateHandle SelectionDelegateHandle;
-	TSharedPtr<SChaosVDDetailsView> DetailsPanelView;
 	TWeakObjectPtr<UObject> CurrentSelectedObject = nullptr;
-
-	TSet<TWeakObjectPtr<const UStruct>> UnsupportedStructs;
 };

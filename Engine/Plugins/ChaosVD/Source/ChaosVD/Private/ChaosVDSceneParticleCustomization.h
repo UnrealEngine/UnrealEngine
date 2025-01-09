@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ChaosVDGeometryDataComponent.h"
-#include "ChaosVDSceneSelectionObserver.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "Templates/SharedPointer.h"
@@ -16,7 +15,7 @@ class SChaosVDMainTab;
 struct FChaosVDParticleDataWrapper;
 
 /** Custom details panel for the ChaosVD Particle Actor */
-class FChaosVDSceneParticleCustomization : public IDetailCustomization, public FChaosVDSceneSelectionObserver
+class FChaosVDSceneParticleCustomization : public IDetailCustomization
 {
 public:
 	FChaosVDSceneParticleCustomization(const TWeakPtr<SChaosVDMainTab>& InMainTab);
@@ -42,15 +41,19 @@ private:
 
 	void RegisterCVDScene(const TSharedPtr<FChaosVDScene>& InScene);
 
-	virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangesSelectionSet) override;
-
 	void HandleSceneUpdated();
 
 	bool GetCollisionDataButtonEnabled() const;
 
 	FReply ShowCollisionDataForSelectedObject();
+	FReply OpenNewDetailsPanel();
 
 	TSharedPtr<SWidget> GenerateShowCollisionDataButton();
+	TSharedPtr<SWidget> GenerateOpenInNewDetailsPanelButton();
+
+	void UpdateObserverParticlePtr(FChaosVDSceneParticle* NewObservedParticle);
+
+	void HandleObservedParticleInstanceDestroyed();
 
 	/* Copy of the last known geometry shape data structure of a selected particle and mesh instance -  Used to avoid rebuild the layout every time we change frame in CVD */
 	FChaosVDParticleDataWrapper CachedParticleData;

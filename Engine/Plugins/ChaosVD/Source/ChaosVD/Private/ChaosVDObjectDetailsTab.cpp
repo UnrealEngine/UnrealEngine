@@ -23,12 +23,17 @@
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
-void FChaosVDObjectDetailsTab::AddUnsupportedStruct(const UStruct* Struct)
+void FChaosVDStandAloneObjectDetailsTab::AddUnsupportedStruct(const UStruct* Struct)
 {
 	UnsupportedStructs.Add(Struct);
 }
 
-TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpawnTabArgs& Args)
+bool FChaosVDStandAloneObjectDetailsTab::IsSupportedStruct(const TWeakObjectPtr<const UStruct>& InWeakStructPtr)
+{
+	return !UnsupportedStructs.Contains(InWeakStructPtr);
+}
+
+TSharedRef<SDockTab> FChaosVDStandAloneObjectDetailsTab::HandleTabSpawnRequest(const FSpawnTabArgs& Args)
 {
 	TSharedRef<SDockTab> DetailsPanelTab =
 	SNew(SDockTab)
@@ -41,32 +46,12 @@ TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpaw
 	AddUnsupportedStruct(FChaosVDQueryDataWrapper::StaticStruct());
 	AddUnsupportedStruct(FChaosVDParticlePairMidPhase::StaticStruct());
 
-	if (const TSharedPtr<FChaosVDScene> ScenePtr = GetChaosVDScene().Pin())
+	if (const TSharedPtr<SChaosVDMainTab> MainTabPtr = OwningTabWidget.Pin())
 	{
-		RegisterSelectionSetObject(ScenePtr->GetElementSelectionSet());
-
-		if (TSharedPtr<FChaosVDSolverDataSelection> SolverDataSelectionObject = ScenePtr->GetSolverDataSelectionObject().Pin())
-		{
-			SolverDataSelectionObject->GetDataSelectionChangedDelegate().AddSP(this, &FChaosVDObjectDetailsTab::HandleSolverDataSelectionChange);
-		}
-
-		if (const TSharedPtr<SChaosVDMainTab> MainTabPtr = OwningTabWidget.Pin())
-		{
-			DetailsPanelTab->SetContent
-			(
-				SAssignNew(DetailsPanelView, SChaosVDDetailsView, MainTabPtr.ToSharedRef())
-			);
-
-			// If we closed the tab and opened it again with an object already selected, try to restore the selected object view
-			if (DetailsPanelView.IsValid() && CurrentSelectedObject.IsValid())
-			{
-				DetailsPanelView->SetSelectedObject(CurrentSelectedObject.Get());
-			}
-		}
-		else
-		{
-			DetailsPanelTab->SetContent(GenerateErrorWidget());
-		}
+		DetailsPanelTab->SetContent
+		(
+			SAssignNew(DetailsPanelView, SChaosVDDetailsView, MainTabPtr.ToSharedRef())
+		);
 	}
 	else
 	{
@@ -80,17 +65,9 @@ TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpaw
 	return DetailsPanelTab;
 }
 
-void FChaosVDObjectDetailsTab::HandleTabClosed(TSharedRef<SDockTab> InTabClosed)
+void FChaosVDStandAloneObjectDetailsTab::HandleTabClosed(TSharedRef<SDockTab> InTabClosed)
 {
 	FChaosVDTabSpawnerBase::HandleTabClosed(InTabClosed);
-
-	if (const TSharedPtr<FChaosVDScene> ScenePtr = GetChaosVDScene().Pin())
-	{
-		if (TSharedPtr<FChaosVDSolverDataSelection> SolverDataSelectionObject = ScenePtr->GetSolverDataSelectionObject().Pin())
-		{
-			SolverDataSelectionObject->GetDataSelectionChangedDelegate().RemoveAll(this);
-		}
-	}
 	
 	DetailsPanelView.Reset();
 }
@@ -113,6 +90,42 @@ void FChaosVDObjectDetailsTab::HandleActorsSelection(TArrayView<AActor*> Selecte
 	{
 		CurrentSelectedObject = nullptr;
 	}
+}
+
+TSharedRef<SDockTab> FChaosVDObjectDetailsTab::HandleTabSpawnRequest(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> NewTab = FChaosVDStandAloneObjectDetailsTab::HandleTabSpawnRequest(Args);
+	
+	if (const TSharedPtr<FChaosVDScene> ScenePtr = GetChaosVDScene().Pin())
+	{
+		RegisterSelectionSetObject(ScenePtr->GetElementSelectionSet());
+
+		if (TSharedPtr<FChaosVDSolverDataSelection> SolverDataSelectionObject = ScenePtr->GetSolverDataSelectionObject().Pin())
+		{
+			SolverDataSelectionObject->GetDataSelectionChangedDelegate().AddSP(this, &FChaosVDObjectDetailsTab::HandleSolverDataSelectionChange);
+		}
+	}
+
+	// If we closed the tab and opened it again with an object already selected, try to restore the selected object view
+	if (DetailsPanelView.IsValid() && CurrentSelectedObject.IsValid())
+	{
+		DetailsPanelView->SetSelectedObject(CurrentSelectedObject.Get());
+	}
+	
+	return NewTab;
+}
+
+void FChaosVDObjectDetailsTab::HandleTabClosed(TSharedRef<SDockTab> InTabClosed)
+{
+	if (const TSharedPtr<FChaosVDScene> ScenePtr = GetChaosVDScene().Pin())
+	{
+		if (TSharedPtr<FChaosVDSolverDataSelection> SolverDataSelectionObject = ScenePtr->GetSolverDataSelectionObject().Pin())
+		{
+			SolverDataSelectionObject->GetDataSelectionChangedDelegate().RemoveAll(this);
+		}
+	}
+
+	FChaosVDStandAloneObjectDetailsTab::HandleTabClosed(InTabClosed);
 }
 
 void FChaosVDObjectDetailsTab::HandlePostSelectionChange(const UTypedElementSelectionSet* ChangedSelectionSet)
@@ -155,11 +168,6 @@ void FChaosVDObjectDetailsTab::HandleSolverDataSelectionChange(const TSharedPtr<
 	HandleActorsSelection(TArrayView<AActor*>());
 
 	DetailsPanelView->SetSelectedStruct(SelectionHandle->GetCustomDataReadOnlyStructViewForDetails());
-}
-
-bool FChaosVDObjectDetailsTab::IsSupportedStruct(const TWeakObjectPtr<const UStruct>& InWeakStructPtr)
-{
-	return !UnsupportedStructs.Contains(InWeakStructPtr);
 }
 
 #undef LOCTEXT_NAMESPACE

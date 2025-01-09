@@ -193,6 +193,11 @@ protected:
 
 	mutable FBox CachedBounds = FBox(ForceInitToZero);
 
+	/** Called when this particle is destroyed. This is intentionally private and only intended to be used by
+	 * the customization class for this object
+	 */
+	FSimpleDelegate ParticleDestroyedDelegate;
+
 	friend class FChaosVDSceneParticleCustomization;
 	friend class UChaosVDParticleDataComponent;
 };

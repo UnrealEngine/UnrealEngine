@@ -19,9 +19,11 @@ class FChaosVDTabSpawnerBase;
 class FChaosVDEditorVisualizationSettingsTab;
 class FChaosVDSolversTracksTab;
 class FChaosVDEngine;
+class FChaosVDIndependentDetailsPanelManager;
 class FChaosVDOutputLogTab;
 class FChaosVDPlaybackViewportTab;
 class FChaosVDObjectDetailsTab;
+class FChaosVDStandAloneObjectDetailsTab;
 class FChaosVDWorldOutlinerTab;
 class FStructOnScope;
 class FUICommandList;
@@ -54,29 +56,48 @@ public:
 
 	virtual ~SChaosVDMainTab() override;
 
-	TSharedRef<FChaosVDEngine> GetChaosVDEngineInstance() const { return ChaosVDEngine.ToSharedRef(); }
+	TSharedRef<FChaosVDEngine> GetChaosVDEngineInstance() const
+	{
+		return ChaosVDEngine.ToSharedRef();
+	}
 
 	template<typename TabType>
 	TWeakPtr<TabType> GetTabSpawnerInstance(FName TabID);
 
 	// BEGIN ITOOLKITHOST Interface
-	virtual TSharedRef<SWidget> GetParentWidget() override { return AsShared(); }
+	virtual TSharedRef<SWidget> GetParentWidget() override
+	{
+		return AsShared();
+	}
+
 	virtual void BringToFront() override;
-	virtual TSharedPtr<FTabManager> GetTabManager() const override { return TabManager; };
+	virtual TSharedPtr<FTabManager> GetTabManager() const override
+	{
+		return TabManager;
+	};
 	virtual void OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit) override;
 	virtual void OnToolkitHostingFinished(const TSharedRef<IToolkit>& Toolkit) override;
 	virtual UWorld* GetWorld() const override;
 	virtual FEditorModeTools& GetEditorModeManager() const override;
 
-	virtual UTypedElementCommonActions* GetCommonActions() const override { return nullptr; }
+	virtual UTypedElementCommonActions* GetCommonActions() const override
+	{
+		return nullptr;
+	}
 	virtual FName GetStatusBarName() const override { return StatusBarID; };
-	virtual FOnActiveViewportChanged& OnActiveViewportChanged() override { return ViewportChangedDelegate;};
+	virtual FOnActiveViewportChanged& OnActiveViewportChanged() override
+	{
+		return ViewportChangedDelegate;
+	};
 	// END ITOOLKITHOST Interface
 
 	TSharedPtr<FComponentVisualizer> FindComponentVisualizer(UClass* ClassPtr);
 	TSharedPtr<FComponentVisualizer> FindComponentVisualizer(FName ClassName);
 
-	TConstArrayView<TSharedPtr<FComponentVisualizer>> GetAllComponentVisualizers() { return ComponentVisualizers; }
+	TConstArrayView<TSharedPtr<FComponentVisualizer>> GetAllComponentVisualizers()
+	{
+		return ComponentVisualizers;
+	}
 	
 	bool ConnectToLiveSession(int32 SessionID, FString SessionAddress) const;
 
@@ -86,7 +107,6 @@ public:
 
 	TSharedRef<IStructureDetailsView> CreateStructureDetailsView(const FDetailsViewArgs& InDetailsViewArgs, const FStructureDetailsViewArgs& InStructureDetailsViewArgs, const TSharedPtr<FStructOnScope>& InStructData = nullptr, const FText& CustomName = FText::GetEmpty());
 	void ProccessKeyEventForPlaybackTrackSelector(const FKeyEvent& InKeyEvent);
-
 
 	TSharedPtr<FUICommandList> GetGlobalUICommandList() const
 	{
@@ -107,6 +127,8 @@ public:
 	void RegisterTabSpawner(FName TabID);
 
 	CHAOSVD_API void RegisterComponentVisualizer(FName ClassName, const TSharedPtr<FComponentVisualizer>& Visualizer);
+
+	const TSharedPtr<FChaosVDIndependentDetailsPanelManager>& GetIndependentDetailsPanelManager();
 
 private:
 
@@ -168,12 +190,13 @@ private:
 
 	bool bShowTrackSelectorKeyShortcut = false;
 
+	TSharedPtr<FChaosVDIndependentDetailsPanelManager> IndependentDetailsPanelManager;
+
 	/** Commandlist used for any UI actions that need to be processed globally regardless on which specific widget we are in */
 	TSharedPtr<FUICommandList> GlobalCommandList;
 
 	static inline const FName MainToolBarName = FName("ChaosVD.MainToolBar");
 };
-
 
 template <typename TabType>
 TWeakPtr<TabType> SChaosVDMainTab::GetTabSpawnerInstance(FName TabID)

@@ -47,6 +47,8 @@ FChaosVDSceneParticle::~FChaosVDSceneParticle()
 	MeshDataHandles.Empty();
 
 	SetIsActive(false);
+
+	ParticleDestroyedDelegate.ExecuteIfBound();
 }
 
 FChaosVDSceneParticle::FChaosVDSceneParticle()
