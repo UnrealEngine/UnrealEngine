@@ -89,7 +89,8 @@ FAutoConsoleVariableRef CVarSkylightIntensityMultiplier(
 
 static bool FeatureLevelSupportsRealTimeReflectionCapture(FStaticFeatureLevel FeatureLevel)
 {
-	return FeatureLevel >= ERHIFeatureLevel::ES3_1;
+	return FeatureLevel >= ERHIFeatureLevel::ES3_1
+		&& !IsOpenGLPlatform(GMaxRHIShaderPlatform); // UE-236698 - OpenGL does not support creating UAV on PF_FloatR11G11B10 or SRV on specific cube map mip.
 }
 
 void OnChangeSkylightRealTimeReflectionCapture(IConsoleVariable* Var)
