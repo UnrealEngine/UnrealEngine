@@ -46,6 +46,15 @@ namespace UE::Dataflow
 		static UDataflowEdNode* AddNewNode(UEdGraph* EdGraph, const FVector2D& Location, const FName NodeName, const FName NodeTypeName, UEdGraphPin* FromPin);
 
 		/**
+		* Add a new comment node to the graph
+		* @param EdGraph	Main Graph or Subgraph to add the node to
+		* @param Location	Location on the graph where to place the comment
+		* @param Location	Size of the comment box
+		* @return the newly created EdGraphNode
+		*/
+		static UEdGraphNode* AddNewComment(UEdGraph* EdGraph, const FVector2D& Location, const FVector2D& Size);
+
+		/**
 		* Duplicate a node
 		* @param EdGraph			Main Graph or Subgraph to duplicate the node in 
 		* @param NodeToDuplicate	List of nodes to duplicate

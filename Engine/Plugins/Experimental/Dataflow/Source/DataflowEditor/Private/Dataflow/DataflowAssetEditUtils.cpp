@@ -118,6 +118,8 @@ namespace UE::Dataflow
 			{
 				if (UDataflowEdNode* EdNode = NewObject<UDataflowEdNode>(EdGraph, UDataflowEdNode::StaticClass(), DataflowNode->GetName()))
 				{
+					EdNode->SetFlags(RF_Transactional);
+
 					Dataflow->Modify();
 					EdGraph->Modify();
 
@@ -139,47 +141,52 @@ namespace UE::Dataflow
 					EdNode->NodePosX = Location.X;
 					EdNode->NodePosY = Location.Y;
 
-					EdNode->SetFlags(RF_Transactional);
-
 					return EdNode;
 				}
 			}
 			return nullptr;
 		}
 
-		UEdGraphNode_Comment* CreateCommentEdNode(UEdGraph* Graph, const FVector2D& Location, const FString& Comment, const FVector2D Size, const FLinearColor& Color, int32 FontSize)
+		UEdGraphNode_Comment* CreateCommentEdNode(UEdGraph* EdGraph, const FVector2D& Location, const FString& Comment, const FVector2D Size, const FLinearColor& Color, int32 FontSize)
 		{
-			Graph->Modify();
-			
-			UEdGraphNode_Comment* CommentTemplate = NewObject<UEdGraphNode_Comment>(Graph, FName("Comment"));
+			if (UDataflow* Dataflow = UDataflow::GetDataflowAssetFromEdGraph(EdGraph))
 			{
-				CommentTemplate->bCommentBubbleVisible_InDetailsPanel = false;
-				CommentTemplate->bCommentBubbleVisible = false;
-				CommentTemplate->bCommentBubblePinned = false;
+				if (UEdGraphNode_Comment* CommentTemplate = NewObject<UEdGraphNode_Comment>(EdGraph))
+				{
+					CommentTemplate->SetFlags(RF_Transactional);
 
-				CommentTemplate->SetFlags(RF_Transactional);
+					Dataflow->Modify();
+					EdGraph->Modify();
 
-				// set outer to be the graph so it doesn't go away
-				CommentTemplate->Rename(NULL, Graph, REN_NonTransactional);
-				Graph->AddNode(CommentTemplate, true, /*bSelectNewNode*/false);
+					CommentTemplate->bCommentBubbleVisible_InDetailsPanel = false;
+					CommentTemplate->bCommentBubbleVisible = false;
+					CommentTemplate->bCommentBubblePinned = false;
 
-				CommentTemplate->CreateNewGuid();
-				CommentTemplate->PostPlacedNewNode();
-				CommentTemplate->AllocateDefaultPins();
+					// set outer to be the graph so it doesn't go away
+					CommentTemplate->Rename(NULL, EdGraph, REN_NonTransactional);
+					EdGraph->AddNode(CommentTemplate, true, /*bSelectNewNode*/false);
 
-				CommentTemplate->NodePosX = Location.X;
-				CommentTemplate->NodePosY = Location.Y;
-				CommentTemplate->NodeWidth = Size.X;
-				CommentTemplate->NodeHeight = Size.Y;
-				CommentTemplate->SnapToGrid(GetDefault<UEditorStyleSettings>()->GridSnapSize);
-				CommentTemplate->CommentColor = Color;
-				CommentTemplate->FontSize = FontSize;
+					CommentTemplate->CreateNewGuid();
+					CommentTemplate->PostPlacedNewNode();
+					CommentTemplate->AllocateDefaultPins();
 
-				CommentTemplate->NodeComment = Comment;
+					CommentTemplate->NodePosX = Location.X;
+					CommentTemplate->NodePosY = Location.Y;
+					CommentTemplate->NodeWidth = Size.X;
+					CommentTemplate->NodeHeight = Size.Y;
+					CommentTemplate->SnapToGrid(GetDefault<UEditorStyleSettings>()->GridSnapSize);
+					CommentTemplate->CommentColor = Color;
+					CommentTemplate->FontSize = FontSize;
 
-				//ParentGraph->NotifyGraphChanged();
+					CommentTemplate->NodeComment = Comment;
+
+
+					EdGraph->NotifyGraphChanged();
+
+					return CommentTemplate;
+				}
 			}
-			return CommentTemplate;
+			return nullptr;
 		}
 
 		/** returns true if the variable was modified */
@@ -294,6 +301,37 @@ namespace UE::Dataflow
 		return EdNodeToReturn;
 	}
 
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////
+	UEdGraphNode* FEditAssetUtils::AddNewComment(UEdGraph* EdGraph, const FVector2D& Location, const FVector2D& Size)
+	{
+		using namespace EditAssetUtils::Private;
+
+		const FText TransactionName{ LOCTEXT("AddNewDataflowComment", "Add New Dataflow Comment") };
+
+		UEdGraphNode* EdNodeToReturn = nullptr;
+
+		if (UDataflow* Dataflow = UDataflow::GetDataflowAssetFromEdGraph(EdGraph))
+		{
+			auto AddNewCommentInternal =
+				[&Dataflow, &EdGraph, &Location, &Size, &EdNodeToReturn]
+				(UDataflow& DataflowAsset) -> EChangeResult
+				{
+					const FString DefaultText = "Comment";
+					const FLinearColor DefaultColor = FLinearColor::White;
+					const int32 DefaultFontSize = 18;
+					if (UEdGraphNode* EdNode = CreateCommentEdNode(EdGraph, Location, DefaultText, Size, DefaultColor, DefaultFontSize))
+					{
+						EdNodeToReturn = EdNode;
+						return EChangeResult::Changed;
+					}
+					return EChangeResult::None;
+				};
+
+			ChangeDataflowAssetWithTransaction(Dataflow, TransactionName, AddNewCommentInternal, NAME_None);
+		}
+		return EdNodeToReturn;
+	}
+	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////
 	void FEditAssetUtils::DuplicateNodes(UEdGraph* EdGraph, const TArray<UEdGraphNode*>& EdNodesToDuplicate, const FVector2D& Location, TArray<UEdGraphNode*>& OutDuplicatedNodes)
 	{
