@@ -9,6 +9,8 @@
 
 namespace uba
 {
+	class Config;
+
 	inline void FixFileName(StringBufferBase& out, const tchar* fileName, const tchar* workingDir)
 	{
 		tchar buffer[1024];
@@ -119,6 +121,8 @@ namespace uba
 		}
 
 		bool Expand();
+
+		void Apply(const Config& config, const uba::tchar* configTable = TC(""));
 
 		TString descriptionStr;
 		TString applicationStr;

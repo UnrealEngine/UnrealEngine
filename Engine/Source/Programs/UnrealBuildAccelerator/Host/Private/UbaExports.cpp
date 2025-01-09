@@ -586,41 +586,48 @@ extern "C"
 
 	uba::ProcessStartInfo* ProcessStartInfo_Create(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 outputStatsThresholdMs, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback* exit)
 	{
-		auto info = new uba::ProcessStartInfo();
-		info->application = TStrdup(application);
-		info->arguments = TStrdup(arguments);
-		info->workingDir = TStrdup(workingDir);
-		info->description = TStrdup(description);
+		auto info = new uba::ProcessStartInfoHolder();
+
+		info->applicationStr = application;
+		info->argumentsStr = arguments;
+		info->workingDirStr = workingDir;
+		info->descriptionStr = description;
+		info->logFileStr = logFile;
+
+		info->application = info->applicationStr.c_str();
+		info->arguments = info->argumentsStr.c_str();
+		info->workingDir = info->workingDirStr.c_str();
+		info->description = info->descriptionStr.c_str();
+		info->logFile = info->logFileStr.c_str();
 		info->priorityClass = priorityClass;
 		info->trackInputs = trackInputs;
-		info->logFile = TStrdup(logFile);
 		info->exitedFunc = exit;
 		return info;
 	}
 
 	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 rootsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback* exit)
 	{
-		auto info = new uba::ProcessStartInfo();
-		info->application = TStrdup(application);
-		info->arguments = TStrdup(arguments);
-		info->workingDir = TStrdup(workingDir);
-		info->description = TStrdup(description);
-		info->priorityClass = priorityClass;
-		info->trackInputs = trackInputs;
-		info->logFile = TStrdup(logFile);
-		info->exitedFunc = exit;
+		auto info = ProcessStartInfo_Create(application, arguments, workingDir, description, priorityClass, 0, trackInputs, logFile, exit);
 		info->rootsHandle = rootsHandle;
 		return info;
 	}
 
+	uba::ProcessStartInfo* ProcessStartInfo_Create3(const uba::Config& config, const uba::tchar* configTable)
+	{
+		auto info = new uba::ProcessStartInfoHolder();
+		info->Apply(config, configTable);
+		return info;
+	}
+
+	void ProcessStartInfo_SetExitedCallback(uba::ProcessStartInfo& info, ProcessHandle_ExitCallback* exitedFunc, void* exitedUserData)
+	{
+		info.exitedFunc = exitedFunc;
+		info.userData = exitedUserData;
+	}
+	
 	void ProcessStartInfo_Destroy(uba::ProcessStartInfo* info)
 	{
-		free((void*)info->application);
-		free((void*)info->arguments);
-		free((void*)info->workingDir);
-		free((void*)info->description);
-		free((void*)info->logFile);
-		delete info;
+		delete (uba::ProcessStartInfoHolder*)info;
 	}
 
 	uba::Scheduler* Scheduler_Create(uba::SessionServer* session, uba::u32 maxLocalProcessors, bool enableProcessReuse)

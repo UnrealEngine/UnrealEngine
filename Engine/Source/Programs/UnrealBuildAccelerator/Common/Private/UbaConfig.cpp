@@ -76,6 +76,8 @@ namespace uba
 
 	const ConfigTable* ConfigTable::GetTable(const tchar* name) const
 	{
+		if (!name || !*name)
+			return this;
 		auto findIt = m_tables.find(name);
 		if (findIt == m_tables.end())
 			return nullptr;
@@ -84,7 +86,11 @@ namespace uba
 
 	ConfigTable& ConfigTable::AddTable(const tchar* name)
 	{
-		return m_tables.try_emplace(name).first->second;
+		if (!name || !*name)
+			return *this;
+		ConfigTable& table = m_tables.try_emplace(name).first->second;
+		table.m_parent = this;
+		return table;
 	}
 
 	void ConfigTable::AddValue(const tchar* key, int value)
