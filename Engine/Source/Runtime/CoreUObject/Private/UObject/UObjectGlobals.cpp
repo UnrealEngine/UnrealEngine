@@ -87,6 +87,7 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/ObjectHandlePrivate.h"
+#include "UObject/RemoteObjectPrivate.h"
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/VerseStringProperty.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -2826,7 +2827,14 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 
 	CSV_SCOPED_TIMING_STAT(UObject, MakeUniqueObjectName);
 	check(Class);
-	const FName BaseName = InBaseName.IsNone() ? Class->GetFName() : InBaseName;
+	const FName BaseName = InBaseName.IsNone() ?
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		UE::RemoteObject::Private::GetServerBaseNameForUniqueName(Class)
+#else
+		Class->GetFName()
+#endif
+		: InBaseName;
+
 	const FName ClassPathName = InBaseName.IsNone() ? *Class->GetPathName() : InBaseName;
 
 	if (!!(Options & EUniqueObjectNameOptions::UniversallyUnique))

@@ -43,6 +43,11 @@ namespace UE::RemoteObject::Private
 	*/
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId);
 
+	/**
+	* Gets a base FName that will be used to generate a unique object name (see MakeUniqueObjectName)
+	*/
+	FName GetServerBaseNameForUniqueName(const UClass* Class);
+
 	struct FUnsafeToMigrateScope
 	{
 		FUnsafeToMigrateScope();
