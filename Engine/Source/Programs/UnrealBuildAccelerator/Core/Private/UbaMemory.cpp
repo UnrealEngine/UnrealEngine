@@ -99,7 +99,7 @@ namespace uba
 		u64 newPos = startPos + bytes;
 		
 		if (newPos > reserveSize)
-			FatalError(9882, TC("Ran out of reserved space . Reserved %llu, Needed %llu (%s)"), reserveSize, newPos, hint);
+			FatalError(9882, TC("Ran out of reserved virtual address space. Reserved %llu, Needed %llu (%s)"), reserveSize, newPos, hint);
 
 		#if PLATFORM_WINDOWS
 		if (newPos > mappedSize)

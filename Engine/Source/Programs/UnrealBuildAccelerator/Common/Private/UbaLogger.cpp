@@ -103,13 +103,13 @@ namespace uba
 			TStrcpy_s(buffer, 1024, format);
 		va_end(arg);
 #if PLATFORM_WINDOWS
-		wprintf(TC("FATAL ERROR %u: %s\n"), code, buffer);
+		wprintf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer);
 		fflush(stdout);
 		if (IsDebuggerPresent())
 			DebugBreak();
 		ExitProcess(code);
 #else
-		printf(TC("FATAL ERROR %u: %s\n"), code, buffer);
+		printf(TC("UBA FATAL ERROR %u: %s\n"), code, buffer);
 		fflush(stdout);
 		kill(getpid(), SIGKILL);
 #endif
