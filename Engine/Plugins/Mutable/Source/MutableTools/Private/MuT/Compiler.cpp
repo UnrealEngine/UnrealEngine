@@ -580,9 +580,21 @@ namespace mu
 				{
 					const FImageLODRange& LODRange = Program.ConstantImages[ImageIndex];
 
-					int32 NumHighResMips = FMath::Max(0, AdditionalData.SourceImagePerConstant[ImageIndex].SourceHighResMips);
+	                int32 OptionalMaxLODSize = AdditionalData.SourceImagePerConstant[ImageIndex].OptionalMaxLODSize;
+                    int32 OptionalLODBias = AdditionalData.SourceImagePerConstant[ImageIndex].OptionalLODBias; 
+                    int32 NumNonOptionalLODs = AdditionalData.SourceImagePerConstant[ImageIndex].NumNonOptionalLODs; 
 
-					for (int32 LODRangeIndex = NumHighResMips; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
+                    int32 NumOptionalMips = 0; 
+                    if (OptionalMaxLODSize > 0)
+                    {
+                        int32 NumTotalLODs = FMath::CeilLogTwo(FMath::Max(LODRange.ImageSizeX, LODRange.ImageSizeY)) + 1;
+                        int32 FirstOptionalLOD = FMath::Min<int32>(FMath::CeilLogTwo(OptionalMaxLODSize) + 1, NumTotalLODs);
+
+                        NumOptionalMips = FMath::Min<int32>(
+                                NumTotalLODs - (FirstOptionalLOD - OptionalLODBias), FMath::Max<int32>(0, NumTotalLODs - NumNonOptionalLODs));
+                    }
+
+					for (int32 LODRangeIndex = NumOptionalMips; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
 					{
 						FConstantResourceIndex LODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRangeIndex];
 						check(!LODIndex.Streamable); // Not classified yet

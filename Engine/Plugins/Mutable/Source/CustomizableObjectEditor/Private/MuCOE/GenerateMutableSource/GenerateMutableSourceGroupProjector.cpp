@@ -2,6 +2,9 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 
+#include "Engine/TextureLODSettings.h"
+#include "Interfaces/ITargetPlatform.h"
+
 #include "GenerateMutableSourceImage.h"
 #include "Materials/MaterialInterface.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
@@ -527,10 +530,12 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 				// Calculate the number of mips to tag as high res for this image.
 				if (ProjParamNode->ReferenceTexture)
 				{
-					int32 TotalMips = mu::FImage::GetMipmapCount(ProjParamNode->ReferenceTexture->GetSizeX(), ProjParamNode->ReferenceTexture->GetSizeY());
-					int32 NumMipsBeyondMin = FMath::Max(0, TotalMips - CompilationOptions.MinDiskMips);
-					int32 HighResMipsForThisImage = FMath::Min(NumMipsBeyondMin, CompilationOptions.NumHighResImageMips);
-					ImageNode->SourceDataDescriptor.SourceHighResMips = HighResMipsForThisImage;
+					const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext.Options.TargetPlatform->GetTextureLODSettings();
+					const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(ProjParamNode->ReferenceTexture->LODGroup);
+
+					ImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+					ImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
+					ImageNode->SourceDataDescriptor.NumNonOptionalLODs = CompilationOptions.MinDiskMips;
 
 					const FString TextureName = GetNameSafe(Texture).ToLower();
 					ImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));

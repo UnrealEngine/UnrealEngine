@@ -3316,7 +3316,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 			MorphedSourceMeshNodeTable->SetParameterName(TypedNodeTable->ParameterName);
 			MorphedSourceMeshNodeTable->SetMessageContext(MorphNode);
 			MorphedSourceMeshNodeTable->SourceDataDescriptor.SourceId = TableId;
-			MorphedSourceMeshNodeTable->SourceDataDescriptor.SourceHighResMips = 0;
+			MorphedSourceMeshNodeTable->SourceDataDescriptor.OptionalMaxLODSize = 0;
 
 			mu::NodeMeshMakeMorphPtr Morph = new mu::NodeMeshMakeMorph;
 			Morph->SetBase(BaseSourceMesh.get());
@@ -3674,7 +3674,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			const FString MeshName = TypedNodeSkel->SkeletalMesh.GetLongPackageName().ToLower();
 			MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
-			MeshNode->SourceDataDescriptor.SourceHighResMips = 0;
+			MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
 
 			// Applying Mesh Morph Nodes
 			if (GenerationContext.MeshMorphStack.Num())
@@ -3769,7 +3769,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 				const FString MeshName = TypedNodeStatic->StaticMesh.GetLongPackageName().ToLower();
 				MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
-				MeshNode->SourceDataDescriptor.SourceHighResMips = 0;
+				MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
 			}
 			else
 			{
@@ -4380,7 +4380,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 						MeshTableNode->SetNoneOption(TypedNodeTable->bAddNoneOption);
 						MeshTableNode->SetDefaultRowName(TypedNodeTable->DefaultRowName.ToString());
 						MeshTableNode->SourceDataDescriptor.SourceId = TableId;
-						MeshTableNode->SourceDataDescriptor.SourceHighResMips = 0;
+						MeshTableNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
 
 						// Pose Assets do not need this part of the code
 						if (Pin->PinType.PinCategory == Schema->PC_Mesh)
