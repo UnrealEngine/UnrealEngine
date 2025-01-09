@@ -481,6 +481,12 @@ private:
 	/** Handler for creating new folder */
 	void HandleCreateNewFolderCommandExecute();
 
+	/** Handler for navigating up to the parent folder of the one currently open */
+	void HandleGoUpToParentFolder();
+
+	/** True if the user may navigate from the currently selected folder to its parent */
+	bool HandleCanGoUpToParentFolder() const;
+	
 	/** True if the user may use the history back button */
 	bool IsBackEnabled() const;
 

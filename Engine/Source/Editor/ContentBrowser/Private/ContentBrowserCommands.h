@@ -19,7 +19,7 @@ public:
 
 	/** Default constructor. */
 	FContentBrowserCommands()
-		: TCommands<FContentBrowserCommands>(TEXT("ContentBrowser"), NSLOCTEXT( "ContentBrowser", "ContentBrowser", "Content Browser" ), NAME_None, FAppStyle::GetAppStyleSetName() )
+		: TCommands<FContentBrowserCommands>(TEXT("ContentBrowser"), NSLOCTEXT( "ContentBrowser", "ContentBrowser", "Content Browser" ), "GenericCommands", FAppStyle::GetAppStyleSetName() )
 	{ }
 
 public:
@@ -32,6 +32,7 @@ public:
 
 	TSharedPtr<FUICommandInfo> CreateNewFolder;
 	TSharedPtr<FUICommandInfo> OpenAssetsOrFolders;
+	TSharedPtr<FUICommandInfo> GoUpToParentFolder;
 	TSharedPtr<FUICommandInfo> PreviewAssets;
 	TSharedPtr<FUICommandInfo> SaveSelectedAsset;
 	TSharedPtr<FUICommandInfo> SaveAllCurrentFolder;

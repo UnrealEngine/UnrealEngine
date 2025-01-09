@@ -1121,6 +1121,11 @@ void SContentBrowser::BindCommands()
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleCreateNewFolderCommandExecute)
 	));
 
+	Commands->MapAction(FContentBrowserCommands::Get().GoUpToParentFolder, FUIAction(
+		FExecuteAction::CreateSP(this, &SContentBrowser::HandleGoUpToParentFolder),
+		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleCanGoUpToParentFolder)
+	));
+
 	Commands->MapAction(FContentBrowserCommands::Get().SaveSelectedAsset, FUIAction(
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleSaveAssetCommand),
 		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleSaveAssetCommandCanExecute)
@@ -4126,6 +4131,33 @@ void SContentBrowser::HandleCreateNewFolderCommandExecute()
 			: FString(),
 			FOnCreateNewFolder::CreateSP(AssetViewPtr.Get(), &SAssetView::NewFolderItemRequested));
 	}
+}
+
+void SContentBrowser::HandleGoUpToParentFolder()
+{
+	const FString SelectedPath = PathViewPtr->GetSelectedPath();
+	int32 LastSlashIdx = INDEX_NONE;
+	if (ensure(SelectedPath.FindLastChar('/', LastSlashIdx)))
+	{
+		const int32 ChopCount = SelectedPath.Len() - LastSlashIdx;
+		const FString NewPathSelection = SelectedPath.LeftChop(ChopCount);
+		SetSelectedPaths({NewPathSelection}, true);
+	}
+}
+
+bool SContentBrowser::HandleCanGoUpToParentFolder() const
+{
+	// Allow going up if there's one non-root folder selected
+	TArray<FString> SelectedPaths = PathViewPtr->GetSelectedPaths();
+	if (SelectedPaths.Num() == 1)
+	{
+		int32 LastSlashIdx = INDEX_NONE;
+		if (SelectedPaths[0].FindLastChar('/', LastSlashIdx))
+		{
+			return LastSlashIdx > 0;
+		}
+	}
+	return false;
 }
 
 void SContentBrowser::GetSelectionState(TArray<FAssetData>& SelectedAssets, TArray<FString>& SelectedPaths)
