@@ -45,10 +45,10 @@ void FD3D12Buffer::UploadResourceData(FD3D12CommandContext& CommandContext, D3D1
 
 	CommandContext.FlushResourceBarriers();
 
-	CommandContext.CopyBufferRegionChecked(
-		Destination->GetResource(), Destination->GetName(),
+	CommandContext.GraphicsCommandList()->CopyBufferRegion(
+		Destination->GetResource(),
 		DestinationResourceLocation.GetOffsetFromBaseOfResource(),
-		SourceResourceLocation.GetResource()->GetResource(), FName(),
+		SourceResourceLocation.GetResource()->GetResource(),
 		SourceResourceLocation.GetOffsetFromBaseOfResource(),
 		Size);
 
@@ -131,26 +131,8 @@ void FD3D12Buffer::UploadResourceData(FRHICommandListBase& RHICmdList, FResource
 	InResourceArray->Discard();
 }
 
-void FD3D12CommandContext::CopyBufferRegionChecked(
-	ID3D12Resource* DestResource, const FName& DestName, uint64 DestOffset,
-	ID3D12Resource* SourceResource, const FName& SourceName, uint64 SourceOffset,
-	uint32 ByteCount
-)
-{
-#if ENABLE_COPY_BUFFER_REGION_CHECK
-	RHI_BREADCRUMB_CHECK_SHIPPINGF(this, DestOffset + ByteCount <= DestResource->GetDesc().Width, TEXT("Dest byte range out of bounds for: '%s'"), *DestName.ToString());
-	RHI_BREADCRUMB_CHECK_SHIPPINGF(this, SourceOffset + ByteCount <= SourceResource->GetDesc().Width, TEXT("Source byte range out of bounds for: '%s'"), *SourceName.ToString());
-#endif // ENABLE_COPY_BUFFER_REGION_CHECK
-	
-	// Pass down callchain
-	GraphicsCommandList()->CopyBufferRegion(
-		DestResource, DestOffset,
-		SourceResource, SourceOffset,
-		ByteCount
-	);
-}
 
-FD3D12SyncPointRef FD3D12Buffer::UploadResourceDataViaCopyQueue(FD3D12CommandContext& OwningContext, FResourceArrayUploadInterface* InResourceArray)
+FD3D12SyncPointRef FD3D12Buffer::UploadResourceDataViaCopyQueue(FResourceArrayUploadInterface* InResourceArray)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UploadResourceDataViaCopyQueue);
 
@@ -176,9 +158,6 @@ FD3D12SyncPointRef FD3D12Buffer::UploadResourceDataViaCopyQueue(FD3D12CommandCon
 	{
 		FD3D12CopyScope CopyScope(Device, ED3D12SyncPointType::GPUOnly);
 		SyncPoint = CopyScope.GetSyncPoint();
-
-		RHI_BREADCRUMB_CHECK_SHIPPING(OwningContext, ResourceLocation.GetOffsetFromBaseOfResource() + BufferSize <= ResourceLocation.GetResource()->GetDesc().Width);
-		RHI_BREADCRUMB_CHECK_SHIPPING(OwningContext, SrcResourceLoc.GetOffsetFromBaseOfResource() + BufferSize <= SrcResourceLoc.GetResource()->GetDesc().Width);
 
 		// Perform actual copy op
 		CopyScope.Context.CopyCommandList()->CopyBufferRegion(
@@ -614,10 +593,10 @@ void* FD3D12DynamicRHI::LockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffer
 				Context.UpdateResidency(StagingBuffer);
 				Context.UpdateResidency(pResource);
 
-				Context.CopyBufferRegionChecked(
-					StagingBuffer->GetResource(), StagingBuffer->GetName(),
+				Context.GraphicsCommandList()->CopyBufferRegion(
+					StagingBuffer->GetResource(),
 					0,
-					pResource->GetResource(), pResource->GetName(),
+					pResource->GetResource(),
 					SubAllocOffset + Offset, Size);
 			});
 			
@@ -689,10 +668,10 @@ void FD3D12DynamicRHI::UnlockBuffer(FRHICommandListBase& RHICmdList, FD3D12Buffe
 				Context.UpdateResidency(DestResource);
 				Context.UpdateResidency(SourceResource);
 
-				Context.CopyBufferRegionChecked(
-					DestResource->GetResource(), DestResource->GetName(),
+				Context.GraphicsCommandList()->CopyBufferRegion(
+					DestResource->GetResource(),
 					DestFullOffset,
-					SourceResource->GetResource(), SourceResource->GetName(),
+					SourceResource->GetResource(),
 					SourceFullOffset,
 					LockedData.LockSize
 				);
@@ -852,14 +831,7 @@ void FD3D12CommandContext::RHICopyBufferRegion(FRHIBuffer* DestBufferRHI, uint64
 	FScopedResourceBarrier ScopeResourceBarrierDst(*this, pDestResource  , &DestBuffer->ResourceLocation, D3D12_RESOURCE_STATE_COPY_DEST  , 0);
 	FlushResourceBarriers();
 
-	CopyBufferRegionChecked(
-		pDestResource->GetResource(), pDestResource->GetName(),
-		DestBuffer->ResourceLocation.GetOffsetFromBaseOfResource() + DstOffset,
-		pSourceResource->GetResource(), pSourceResource->GetName(),
-		SourceBuffer->ResourceLocation.GetOffsetFromBaseOfResource() + SrcOffset,
-		NumBytes
-	);
-	
+	GraphicsCommandList()->CopyBufferRegion(pDestResource->GetResource(), DestBuffer->ResourceLocation.GetOffsetFromBaseOfResource() + DstOffset, pSourceResource->GetResource(), SourceBuffer->ResourceLocation.GetOffsetFromBaseOfResource() + SrcOffset, NumBytes);
 	UpdateResidency(pDestResource);
 	UpdateResidency(pSourceResource);
 

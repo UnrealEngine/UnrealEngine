@@ -479,14 +479,11 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 			Context.FlushResourceBarriers();
 			// Upload heap doesn't need to transition
 
-			Context.CopyTextureRegionChecked(
+			Context.GraphicsCommandList()->CopyTextureRegion(
 				&DestCopyLocation,
 				0, 0, 0,
 				&SourceCopyLocation,
-				RectPtr,
-				Texture->GetFormat(),
-				Texture->GetName()
-			);
+				RectPtr);
 
 			Context.UpdateResidency(Texture->GetResource());
 		});
@@ -795,14 +792,11 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 			// Upload heap doesn't need to transition
 
 			// Copy the resolved sample data to the staging texture.
-			Context.CopyTextureRegionChecked(
+			Context.GraphicsCommandList()->CopyTextureRegion(
 				&DestCopyLocation,
 				0, 0, 0,
 				&SourceCopyLocation,
-				&Rect,
-				Texture->GetFormat(),
-				Texture->GetName()
-			);
+				&Rect);
 
 			Context.UpdateResidency(StagingTexture2D);
 			Context.UpdateResidency(NonMSAATexture2D);
@@ -973,14 +967,11 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 		// Don't need to transition upload heaps
 
 		Context.FlushResourceBarriers();
-		Context.CopyTextureRegionChecked(
+		Context.GraphicsCommandList()->CopyTextureRegion(
 			&DestCopyLocation,
 			0, 0, 0,
 			&SourceCopyLocation,
-			&Rect,
-			Texture->GetFormat(),
-			Texture->GetName()
-		);
+			&Rect);
 
 		Context.UpdateResidency(Texture->GetResource());
 	});
@@ -1087,14 +1078,11 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 		// Don't need to transition upload heaps
 
 		Context.FlushResourceBarriers();
-		Context.CopyTextureRegionChecked(
+		Context.GraphicsCommandList()->CopyTextureRegion(
 			&DestCopyLocation,
 			0, 0, 0,
 			&SourceCopyLocation,
-			&Rect,
-			Texture->GetFormat(),
-			Texture->GetName()
-		);
+			&Rect);
 
 		Context.UpdateResidency(Texture->GetResource());
 	});
