@@ -8,15 +8,16 @@
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Containers/ContainersFwd.h"
 
-#define UE_CHECK_FORMAT_STRING(Fmt, ...) do {														\
-		typedef ::UE::Core::Private::FormatStringSan::TCheckFormatString<decltype(::UE::Core::Private::FormatStringSan::GetFmtArgTypes(__VA_ARGS__))> UE_FMT_STR_Checker; \
-		constexpr ::UE::Core::Private::FormatStringSan::FResult UE_FMT_STR_Result = UE_FMT_STR_Checker::Check(false, 0, Fmt); \
-		typedef ::UE::Core::Private::FormatStringSan::TPresentErr<UE_FMT_STR_Result.Status> UE_FMT_STR_ErrorMsg; \
-		typedef typename UE_FMT_STR_ErrorMsg::template TValue<UE_FMT_STR_Result.ArgPos> UE_FMT_STR_Status; \
-		(void) UE_FMT_STR_Status{};																					\
-	} while(false)
+#define UE_CHECK_FORMAT_STRING(Fmt, ...) \
+	do { \
+		namespace UCFS = ::UE::Core::Private::FormatStringSan; \
+		using UCFS_FArgs = decltype(UCFS::GetFmtArgTypes(__VA_ARGS__)); \
+		using UCFS_FChecker = UCFS::TCheckFormatString<UCFS_FArgs>; \
+		constexpr UCFS::FResult UCFS_Result = UCFS_FChecker::Check(false, 0, Fmt); \
+		(UCFS::AssertFormatStatus<UCFS_Result.Status, UCFS::TAtArgPos<UCFS_Result.ArgPos>>()); \
+	} while(false);
 
-#define UE_CHECK_FORMAT_STRING_ERR(Err, Fmt, ...)												\
+#define UE_CHECK_FORMAT_STRING_ERR(Err, Fmt, ...) \
 	(::UE::Core::Private::FormatStringSan::TCheckFormatString<decltype(::UE::Core::Private::FormatStringSan::GetFmtArgTypes(__VA_ARGS__))>::Check(false, 0, Fmt).Status == Err)
 
 
@@ -39,77 +40,37 @@ namespace UE::Core::Private
 			   !(std::is_convertible_v<T, char*> || std::is_convertible_v<T, TCHAR*>)
 			&& (std::is_convertible_v<T, const char*> || std::is_convertible_v<T, const TCHAR*>);
 
-		enum EFormatStringSanStatus
+		enum class EFormatStringSanStatus
 		{
-			StatusOk,
-			StatusSNeedsTCHARPtrArg,
-			StatusSNeedsDereferencedFString,
-			StatusSNeedsTCharPtrArgButGotTCHAR,
-			StatusHSNeedsCharPtrArg,
-			StatusIncompleteFormatSpecifierOrUnescapedPercent,
-			StatusCNeedsTCHARArg,
-			StatusPNeedsPointerArg,
-			StatusFNeedsFloatOrDoubleArg,
-			StatusCapitalSNeedsCharPtr,
-			StatusCapitalSNeedsTCHARPtr,
-			StatusInvalidFormatSpec,
-			StatusNotEnoughArguments,
-			StatusDNeedsIntegerArg,
-			StatusZNeedsIntegerSpec,
-			StatusZNeedsIntegerArg,
-			StatusDynamicLengthSpecNeedsIntegerArg,
-			StatusLNeedsIntegerArg,
-			StatusHNeedsIntegerArg,
-			StatusHHNeedsIntegerSpec,
-			StatusHHNeedsIntegerArg,
-			StatusLLNeedsIntegerSpec,
-			StatusLLNeedsIntegerArg,
-			StatusI64BadSpec,
-			StatusI64NeedsIntegerArg,
-			StatusUTF8NeedsStringCastAndS,
-			StatusUTF8NeedsStringCast
+			Ok,
+
+			#define X(Name, Desc) Name,
+			#include "FormatStringSanErrors.inl"
+			#undef X
 		};
+
+		template <EFormatStringSanStatus Err, typename T>
+		constexpr void AssertFormatStatus()
+		{
+			switch (Err)
+			{
+				case EFormatStringSanStatus::Ok: break;
+
+				#define X(Name, Desc) \
+				case EFormatStringSanStatus::Name: static_assert(Err != EFormatStringSanStatus::Name, Desc); break;
+				#include "FormatStringSanErrors.inl"
+				#undef X
+			}
+		}
 
 		template <int N>
 		struct TAtArgPos {};
 
-		template <typename>
-		inline constexpr bool bFmtStrErr = false;
-
 		struct FResult
 		{
-			int Status{};
+			EFormatStringSanStatus Status{};
 			int ArgPos{};
 		};
-
-		template <int>
-		struct TPresentErr;
-		template <>
-		struct TPresentErr<StatusOk>
-		{
-			template <int> struct TValue {};
-		};
-
-#define UE_FORMAT_STRING_ERROR_BEGIN
-#define UE_FORMAT_STRING_ERROR_END
-#define UE_FORMAT_STRING_ERROR_CASE(N, Description)									\
-		template <>																											\
-		struct TPresentErr<N>																						\
-		{																																\
-			template <typename T>																					\
-			struct TErrMsg																								\
-			{																															\
-				static_assert(bFmtStrErr<T>, Description);									\
-			};																														\
-			template <int ArgN>																						\
-			using TValue = TErrMsg<TAtArgPos<ArgN>>;											\
-		}
-
-#include "FormatStringSanErrors.h"
-
-#undef UE_FORMAT_STRING_ERROR_BEGIN
-#undef UE_FORMAT_STRING_ERROR_END
-#undef UE_FORMAT_STRING_ERROR_CASE
 
 		template <typename T, typename V>
 		inline constexpr bool bIsPointerTo =
@@ -178,7 +139,7 @@ namespace UE::Core::Private
 			{
 					if constexpr (!(std::is_integral_v<Arg> || bIsIntegralEnum<Arg>))
 					{
-						return {StatusDynamicLengthSpecNeedsIntegerArg, CurArgPos};
+						return {EFormatStringSanStatus::DynamicLengthSpecNeedsIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -191,7 +152,7 @@ namespace UE::Core::Private
 				const TCHAR* P = Fmt;
 				if (!P[0] && !bInsideFormatSpec)
 				{
-					return {StatusOk, 0};
+					return {EFormatStringSanStatus::Ok, 0};
 				}
 
 				if (!bInsideFormatSpec)
@@ -210,11 +171,11 @@ namespace UE::Core::Private
 				{
 					if (P[-1] == TEXT('%') || bInsideFormatSpec) // nb: P[-1] is safe here because zero-length fmt strings are addressed above
 					{
-						return {StatusIncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
+						return {EFormatStringSanStatus::IncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
 					}
 					else
 					{
-						return {StatusOk, 0};
+						return {EFormatStringSanStatus::Ok, 0};
 					}
 				}
 
@@ -257,11 +218,11 @@ namespace UE::Core::Private
 				{
 					if constexpr (bIsPointerTo<Arg, UTF8CHAR>)
 					{
-						return {StatusUTF8NeedsStringCastAndS, CurArgPos};
+						return {EFormatStringSanStatus::UTF8NeedsStringCastAndS, CurArgPos};
 					}
 					else if constexpr (!bIsCharPtr<Arg>)
 					{
-						return {StatusHSNeedsCharPtrArg, CurArgPos};
+						return {EFormatStringSanStatus::HSNeedsCharPtrArg, CurArgPos};
 					}
 					else
 					{
@@ -276,19 +237,19 @@ namespace UE::Core::Private
 				case TEXT('s'):
 					if constexpr (bIsPointerTo<Arg, UTF8CHAR>)
 					{
-						return {StatusUTF8NeedsStringCast, CurArgPos};
+						return {EFormatStringSanStatus::UTF8NeedsStringCast, CurArgPos};
 					}
 					else if constexpr (std::is_same_v<Arg, FString>)
 					{
-						return {StatusSNeedsDereferencedFString, CurArgPos};
+						return {EFormatStringSanStatus::SNeedsDereferencedFString, CurArgPos};
 					}
 					else if constexpr (std::is_same_v<Arg, TCHAR>)
 					{
-						return {StatusSNeedsTCharPtrArgButGotTCHAR, CurArgPos};
+						return {EFormatStringSanStatus::SNeedsTCharPtrArgButGotTCHAR, CurArgPos};
 					}
 					else if constexpr (!bIsTCharPtr<Arg>)
 					{
-						return {StatusSNeedsTCHARPtrArg, CurArgPos};
+						return {EFormatStringSanStatus::SNeedsTCHARPtrArg, CurArgPos};
 					}
 					else
 					{
@@ -297,7 +258,7 @@ namespace UE::Core::Private
 				case TEXT('c'):
 					if constexpr (!(std::is_integral_v<Arg> && sizeof(Arg) <= sizeof(void*)))
 					{
-						return {StatusCNeedsTCHARArg, CurArgPos};
+						return {EFormatStringSanStatus::CNeedsTCHARArg, CurArgPos};
 					}
 					else
 					{
@@ -310,11 +271,11 @@ namespace UE::Core::Private
 				case TEXT('u'):
 					if constexpr (bIsTCharPtr<Arg>)
 					{
-						return {StatusDNeedsIntegerArg, CurArgPos};
+						return {EFormatStringSanStatus::DNeedsIntegerArg, CurArgPos};
 					}
 					else if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg> || std::is_pointer_v<Arg>))
 					{
-						return {StatusDNeedsIntegerArg, CurArgPos};
+						return {EFormatStringSanStatus::DNeedsIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -323,11 +284,11 @@ namespace UE::Core::Private
 				case TEXT('z'):
 					if (!CharIsIntegerFormatSpecifier(P[1]))
 					{
-						return {StatusZNeedsIntegerSpec, CurArgPos};
+						return {EFormatStringSanStatus::ZNeedsIntegerSpec, CurArgPos};
 					}
 					else if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg>))
 					{
-						return {StatusZNeedsIntegerArg, CurArgPos};
+						return {EFormatStringSanStatus::ZNeedsIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -336,7 +297,7 @@ namespace UE::Core::Private
 				case TEXT('p'):
 					if constexpr (!std::is_pointer_v<Arg>)
 					{
-						return {StatusPNeedsPointerArg, CurArgPos};
+						return {EFormatStringSanStatus::PNeedsPointerArg, CurArgPos};
 					}
 					else
 					{
@@ -345,15 +306,15 @@ namespace UE::Core::Private
 				case TEXT('I'):
 					if (!(P[1] == TEXT('6') && P[2] == TEXT('4')))
 					{
-						return {StatusI64BadSpec, CurArgPos};
+						return {EFormatStringSanStatus::I64BadSpec, CurArgPos};
 					}
 					else if (!CharIsIntegerFormatSpecifier(P[3]))
 					{
-						return {StatusI64BadSpec, CurArgPos};
+						return {EFormatStringSanStatus::I64BadSpec, CurArgPos};
 					}
 					else if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg>))
 					{
-						return {StatusI64NeedsIntegerArg, CurArgPos};
+						return {EFormatStringSanStatus::I64NeedsIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -365,7 +326,7 @@ namespace UE::Core::Private
 					{
 						if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg>))
 						{
-							return {StatusLNeedsIntegerArg, CurArgPos};
+							return {EFormatStringSanStatus::LNeedsIntegerArg, CurArgPos};
 						}
 						else
 						{
@@ -376,7 +337,7 @@ namespace UE::Core::Private
 					{
 						if constexpr (!bIsFloatOrDouble<Arg>)
 						{
-							return {StatusFNeedsFloatOrDoubleArg, CurArgPos};
+							return {EFormatStringSanStatus::FNeedsFloatOrDoubleArg, CurArgPos};
 						}
 						else
 						{
@@ -385,15 +346,15 @@ namespace UE::Core::Private
 					}
 					else if (P[1] != TEXT('l'))
 					{
-						return {StatusInvalidFormatSpec, CurArgPos};
+						return {EFormatStringSanStatus::InvalidFormatSpec, CurArgPos};
 					}
 					else if (!CharIsIntegerFormatSpecifier(P[2]))
 					{
-						return {StatusLLNeedsIntegerSpec, CurArgPos};
+						return {EFormatStringSanStatus::LLNeedsIntegerSpec, CurArgPos};
 					}
 					else if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg> || std::is_pointer_v<Arg>))
 					{
-						return {StatusLLNeedsIntegerArg, CurArgPos};
+						return {EFormatStringSanStatus::LLNeedsIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -405,21 +366,21 @@ namespace UE::Core::Private
 					{
 						if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg>))
 						{
-							return {StatusHNeedsIntegerArg, CurArgPos};
+							return {EFormatStringSanStatus::HNeedsIntegerArg, CurArgPos};
 						}
 						return TCheckFormatString<TFmtArgTypes<Args...>>::Check(false, CurArgPos + 1, P + 2);
 					}
 					else if (P[1] != TEXT('h'))
 					{
-						return {StatusInvalidFormatSpec, CurArgPos};
+						return {EFormatStringSanStatus::InvalidFormatSpec, CurArgPos};
 					}
 					else if (!CharIsIntegerFormatSpecifier(P[2]))
 					{
-						return {StatusHHNeedsIntegerSpec, CurArgPos};
+						return {EFormatStringSanStatus::HHNeedsIntegerSpec, CurArgPos};
 					}
 					else if constexpr (!(bIsIntegralEnum<Arg> || std::is_integral_v<Arg>))
 					{
-						return {StatusHHNeedsIntegerArg, CurArgPos};
+						return {EFormatStringSanStatus::HHNeedsIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -431,7 +392,7 @@ namespace UE::Core::Private
 				case TEXT('g'):
 					if constexpr (!bIsFloatOrDouble<Arg>)
 					{
-						return {StatusFNeedsFloatOrDoubleArg, CurArgPos};
+						return {EFormatStringSanStatus::FNeedsFloatOrDoubleArg, CurArgPos};
 					}
 					else
 					{
@@ -444,11 +405,11 @@ namespace UE::Core::Private
 					{
 						if constexpr(std::is_same_v<OtherCharType, ANSICHAR>)
 						{
-							return {StatusCapitalSNeedsCharPtr, CurArgPos};
+							return {EFormatStringSanStatus::CapitalSNeedsCharPtr, CurArgPos};
 						}
 						else if constexpr(std::is_same_v<OtherCharType, WIDECHAR>)
 						{
-							return {StatusCapitalSNeedsTCHARPtr, CurArgPos};
+							return {EFormatStringSanStatus::CapitalSNeedsTCHARPtr, CurArgPos};
 						}
 					}
 					else
@@ -457,10 +418,10 @@ namespace UE::Core::Private
 					}
 
 				case TEXT(' '):
-					return {StatusIncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
+					return {EFormatStringSanStatus::IncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
 
 				default:
-					return {StatusInvalidFormatSpec, CurArgPos};
+					return {EFormatStringSanStatus::InvalidFormatSpec, CurArgPos};
 				}
 			}
 		};
@@ -472,7 +433,7 @@ namespace UE::Core::Private
 			{
 				if (bInsideFormatSpec)
 				{
-					return {StatusIncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
+					return {EFormatStringSanStatus::IncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
 				}
 
 				while (*P)
@@ -491,13 +452,13 @@ namespace UE::Core::Private
 
 					if (P[1] == 0)
 					{
-						return {StatusIncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
+						return {EFormatStringSanStatus::IncompleteFormatSpecifierOrUnescapedPercent, CurArgPos};
 					}
 
-					return {StatusNotEnoughArguments, CurArgPos};
+					return {EFormatStringSanStatus::NotEnoughArguments, CurArgPos};
 				}
 
-				return {StatusOk, 0};
+				return {EFormatStringSanStatus::Ok, 0};
 			}
 		};
 
@@ -515,20 +476,15 @@ namespace UE::Core::Private
 					typedef TCheckFormatString<TFmtArgTypes<std::decay_t<ArgTypes>...>> Checker;
 					FResult Result = Checker::Check(false, 0, Fmt);
 
-#define UE_FORMAT_STRING_ERROR_BEGIN								\
-					switch (Result.Status)										\
-					{																					\
-						case EFormatStringSanStatus::StatusOk:	\
-							break;
-#define UE_FORMAT_STRING_ERROR_END }
-#define UE_FORMAT_STRING_ERROR_CASE(Status, Msg)	\
-					case EFormatStringSanStatus::Status:		\
-						PRINTF_FORMAT_STRING_ERROR(Msg);			\
-						break
-#include "String/FormatStringSanErrors.h"
-#undef UE_FORMAT_STRING_ERROR_BEGIN
-#undef UE_FORMAT_STRING_ERROR_END
-#undef UE_FORMAT_STRING_ERROR_CASE
+					switch (Result.Status)
+					{
+						case EFormatStringSanStatus::Ok: break;
+
+						#define X(Name, Desc) \
+						case EFormatStringSanStatus::Name: PRINTF_FORMAT_STRING_ERROR(Desc); break;
+						#include "FormatStringSanErrors.inl"
+						#undef X
+					}
 				}
 				else
 				{
