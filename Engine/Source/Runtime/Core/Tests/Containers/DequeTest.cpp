@@ -772,6 +772,17 @@ TEST_CASE_NAMED(FDequeCopyWithInlineAllocator, "System::Core::Containers::TDeque
 		CHECK(DequeCopy.Num() == 1);
 	}
 
+	SECTION("Copy Full TDeque")
+	{
+		int32Token::Reset();
+		TDeque<int32Token, TInlineAllocator<Test::DefaultCapacity>> Deque{ 0, 1, 2, 3 };
+		CHECK(Deque.Max() == Test::DefaultCapacity);
+		CHECK(Deque.Num() == 4);
+		TDeque<int32Token, TInlineAllocator<Test::DefaultCapacity>> DequeCopy(Deque);
+		CHECK_MESSAGE("Expected copy to retain inline capacity.", DequeCopy.Max() == Test::DefaultCapacity);
+		CHECK(DequeCopy.Num() == 4);
+	}
+
 	SECTION("Copy TDeque that exceeds inline allocation")
 	{
 		int32Token::Reset();
@@ -1085,6 +1096,49 @@ TEST_CASE_NAMED(FDequeAssignFromStdInitializerListTest, "System::Core::Container
 		Deque = { 0, 1, 2, 3, 4, 5 };
 		CHECK(Deque.Num() == 6);
 		CHECK(Deque.Max() == 6);
+	}
+}
+
+TEST_CASE_NAMED(FDequeCopyAssignTest, "System::Core::Containers::TDeque::Assign copy", "[SmokeFilter][Core][Containers][Deque]")
+{
+	SECTION("Default allocator")
+	{
+		TDeque<int32Token> Deque;
+		TDeque<int32Token> DequeCopy{ 0, 1, 2, 3, 4, 5 };
+		Deque = DequeCopy;
+		CHECK(Deque.Num() == 6);
+		CHECK(Deque.Num() == DequeCopy.Num());
+		CHECK(Deque.Max() == DequeCopy.Max());
+	}
+
+	SECTION("Inline allocation without growing")
+	{
+		TDeque<int32Token, TInlineAllocator<8>> Deque;
+		TDeque<int32Token, TInlineAllocator<8>> DequeCopy{ 0, 1, 2, 3, 4, 5 };
+		Deque = DequeCopy;
+		CHECK(Deque.Num() == 6);
+		CHECK(Deque.Max() == 8);
+		CHECK(Deque.Num() == DequeCopy.Num());
+		CHECK(Deque.Max() == DequeCopy.Max());
+	}
+
+	SECTION("Inline allocation without growing 2")
+	{
+		TDeque<int32Token, TInlineAllocator<8>> DequeCopy{ 0, 1, 2, 3, 4, 5 };
+		TDeque<int32Token, TInlineAllocator<8>> Deque = DequeCopy;
+		CHECK(Deque.Num() == 6);
+		CHECK(Deque.Max() == 8);
+		CHECK(Deque.Num() == DequeCopy.Num());
+		CHECK(Deque.Max() == DequeCopy.Max());
+	}
+
+	SECTION("Inline allocation with growing")
+	{
+		TDeque<int32Token, TInlineAllocator<4>> Deque;
+		TDeque<int32Token, TInlineAllocator<4>> DequeCopy{ 0, 1, 2, 3, 4, 5 };
+		Deque = DequeCopy;
+		CHECK(Deque.Num() == DequeCopy.Num());
+		CHECK(Deque.Max() == DequeCopy.Max());
 	}
 }
 

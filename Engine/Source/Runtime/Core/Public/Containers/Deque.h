@@ -113,11 +113,13 @@ public:
 	}
 
 	[[nodiscard]] TDeque(const TDeque& Other)
+		: Capacity(Storage.GetInitialCapacity())
 	{
 		CopyUnchecked(Other);
 	}
 
 	[[nodiscard]] TDeque(std::initializer_list<ElementType> InList)
+		: Capacity(Storage.GetInitialCapacity())
 	{
 		CopyUnchecked(InList);
 	}
@@ -461,7 +463,7 @@ private:
 		checkSlow(!Count);
 		if (Other.Count)
 		{
-			Grow(Storage.CalculateSlackReserve(Other.Count, sizeof(ElementType)));
+			Reserve(Other.Count);
 			CopyElements(Other);
 		}
 		else
@@ -477,7 +479,7 @@ private:
 		checkSlow(!Count);
 		if (InCount)
 		{
-			Grow(Storage.CalculateSlackReserve(InCount, sizeof(ElementType)));
+			Reserve(InCount);
 			ConstructItems<ElementType>(GetData(), &*InList.begin(), InCount);
 			Tail = Count = InCount;
 		}
