@@ -10,7 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "Misc/DateTime.h"
 #include "HAL/Event.h"
-#include "HAL/PlatformProcess.h"
+#include "HAL/PooledSyncEvent.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/Models.h"
 #include "Templates/Requires.h"
