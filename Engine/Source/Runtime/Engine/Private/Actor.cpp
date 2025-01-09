@@ -1151,7 +1151,7 @@ void AActor::PostMigrate(const FPostMigrateParams& PostMigrateParams)
 	const bool bHasOwnership = bTickFunctionsRegistered;
 	FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
 
-	UE_LOG(LogActor, Warning, TEXT("%hs: %s %d (LocalSrvId: %s. ReqSrvId: %s. DstSrvId: %s. HasOwnership: %d)"), __func__, *GetName(), static_cast<int>(PostMigrateParams.MigrationFlags), *LocalServerId.ToString(), *PostMigrateParams.RequestingServerId.ToString(), *PostMigrateParams.DestinationServerId.ToString(), bHasOwnership);
+	UE_LOG(LogActor, Verbose, TEXT("%hs: %s %d (LocalSrvId: %s. ReqSrvId: %s. DstSrvId: %s. HasOwnership: %d)"), __func__, *GetName(), static_cast<int>(PostMigrateParams.MigrationFlags), *LocalServerId.ToString(), *PostMigrateParams.RequestingServerId.ToString(), *PostMigrateParams.DestinationServerId.ToString(), bHasOwnership);
 
 	UWorld* const World = GetWorld();
 	checkf(World, TEXT("Migrated Actor %s (%s) doesn't have a World"), *GetPathName(), *FRemoteObjectId(this).ToString());
