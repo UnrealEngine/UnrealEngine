@@ -7457,6 +7457,10 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		CurveEditorToolbar.SetSeparatorPadding(    FMargin(2.0f, 0.0f));
 
 		Set("CurveEditorToolBar", CurveEditorToolbar);
+		
+		CurveEditorToolbar.SetComboLabelMinWidth(95.f);
+		CurveEditorToolbar.SetComboContentHorizontalAlignment(HAlign_Center);
+		Set("CurveEditorTweenToolbar", CurveEditorToolbar);
 
 		// Tab
 		Set("GenericCurveEditor", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/CurveEditor", Icon20x20));
