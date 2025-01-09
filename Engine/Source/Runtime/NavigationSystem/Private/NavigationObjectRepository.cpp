@@ -1,12 +1,43 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationObjectRepository.h"
+#include "Misc/OutputDevice.h"
 #include "NavigationSystem.h"
 #include "NavLinkCustomInterface.h"
 #include "AI/NavigationSystemBase.h"
 #include "AI/Navigation/NavigationElement.h"
 #include "AI/Navigation/NavRelevantInterface.h"
 #include "UObject/ObjectKey.h"
+
+namespace UE::Navigation::Private
+{
+static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpRepositoryElements(
+	TEXT("ai.debug.nav.DumpRepositoryElements"),
+	TEXT("Logs details about each element stored in the navigation repository to the output device."),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, const UWorld* World, FOutputDevice& OutputDevice)
+		{
+			if (const UNavigationObjectRepository* Repository = World->GetSubsystem<UNavigationObjectRepository>())
+			{
+				int32 NumElements = 0;
+
+				Repository->ForEachNavigationElement([&OutputDevice, &NumElements](const TSharedRef<const FNavigationElement>& Element)
+					{
+						NumElements++;
+						OutputDevice.Logf(ELogVerbosity::Log, TEXT("%s bounds: [%s] parent:'%s'"),
+							*Element->GetPathName(),
+							*Element->GetBounds().ToString(),
+							*GetNameSafe(Element->GetNavigationParent().Get()));
+					});
+
+				OutputDevice.Logf(ELogVerbosity::Log, TEXT("Total: %d elements"), NumElements);
+			}
+			else
+			{
+				OutputDevice.Log(ELogVerbosity::Error, TEXT("Command failed since it was unable to find the navigation repository"));
+			}
+		})
+	);
+} // UE::Navigation::Private
 
 TSharedPtr<const FNavigationElement> UNavigationObjectRepository::AddNavigationElement(FNavigationElement&& Element, const ENotifyOnSuccess NotifyOnSuccess /*= ENotifyOnSuccess::Yes*/)
 {
