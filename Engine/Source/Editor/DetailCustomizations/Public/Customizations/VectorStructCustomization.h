@@ -12,7 +12,7 @@ class IPropertyTypeCustomization;
 /**
  * Customizes FVector structs.
  */
-class FVectorStructCustomization
+class DETAILCUSTOMIZATIONS_API FVectorStructCustomization
 	: public FMathStructCustomization
 {
 public:

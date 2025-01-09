@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VectorStructCustomization.h"
+#include "Customizations/VectorStructCustomization.h"
 
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
