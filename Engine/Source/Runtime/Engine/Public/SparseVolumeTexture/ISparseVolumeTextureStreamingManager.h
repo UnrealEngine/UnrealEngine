@@ -28,7 +28,7 @@ struct FStreamingDebugInfo
 			float InBudgetMip;
 		};
 
-		const TCHAR* AssetName;
+		FName AssetName;
 		const float* FrameResidencyPercentages;
 		const float* FrameStreamingPercentages;
 		const FInstance* Instances;

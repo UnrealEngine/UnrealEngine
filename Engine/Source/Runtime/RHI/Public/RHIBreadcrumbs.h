@@ -604,9 +604,12 @@ namespace UE::RHI::GPUProfiler
 #endif
 		}
 
+		// The maximum length of a breadcrumb string, including the null terminator.
+		static constexpr uint32 MaxLength = 128;
+
 		struct FBuffer
 		{
-			TCHAR Data[128];
+			TCHAR Data[MaxLength];
 		};
 		virtual TCHAR const* GetTCHAR(FBuffer& Storage) const = 0;
 		virtual TCHAR const* GetTCHARNoFormat() const = 0;
@@ -729,10 +732,10 @@ namespace UE::RHI::GPUProfiler
 
 		struct FConvert
 		{
-			TCHAR Inner[FName::StringBufferSize];
+			TCHAR Inner[FRHIBreadcrumb::MaxLength];
 			FConvert(TRHIBreadcrumbValue const& Name)
 			{
-				Name.Value.ToString(Inner);
+				Name.Value.ToStringTruncate(Inner);
 			}
 		};
 	};
@@ -748,10 +751,10 @@ namespace UE::RHI::GPUProfiler
 
 		struct FConvert
 		{
-			TCHAR Inner[128];
+			TCHAR Inner[FRHIBreadcrumb::MaxLength];
 			FConvert(TRHIBreadcrumbValue const& Name)
 			{
-				Name.Value.ToString(Inner);
+				Name.Value.ToStringTruncate(Inner);
 			}
 		};
 	};
@@ -760,7 +763,7 @@ namespace UE::RHI::GPUProfiler
 	template <>
 	struct TRHIBreadcrumbValue<FString>
 	{
-		TCHAR Buffer[128];
+		TCHAR Buffer[FRHIBreadcrumb::MaxLength];
 		TRHIBreadcrumbValue(FString const& Value)
 		{
 			FCString::Strncpy(Buffer, *Value, UE_ARRAY_COUNT(Buffer));

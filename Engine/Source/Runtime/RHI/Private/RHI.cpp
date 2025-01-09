@@ -2125,16 +2125,6 @@ FDebugName& FDebugName::operator=(FName Other)
 	return *this;
 }
 
-uint32 FDebugName::ToString(TCHAR* Out, uint32 OutSize) const
-{
-	uint32 NumChars = Name.ToString(Out, OutSize);
-	if (Number != NAME_NO_NUMBER_INTERNAL)
-	{
-		NumChars += FCString::Snprintf(Out + NumChars, OutSize - NumChars, TEXT("_%u"), Number);
-	}
-	return NumChars;
-}
-
 FString FDebugName::ToString() const
 {
 	FString Out;
@@ -2144,6 +2134,33 @@ FString FDebugName::ToString() const
 		Out.Appendf(TEXT("_%u"), Number);
 	}
 	return Out;
+}
+
+uint32 FDebugName::ToStringInternal(TCHAR* Out, const uint32 OutSize) const
+{
+	check(OutSize > 0);
+	const uint32 OutLen = OutSize - 1;
+
+	uint32 NameLen = Name.ToStringTruncate(Out, OutSize);
+	if (Number != NAME_NO_NUMBER_INTERNAL && OutLen > NameLen)
+	{
+		int32 SuffixLen = FCString::Snprintf(Out + NameLen, OutSize - NameLen, TEXT("_%d"), Number);
+		if (SuffixLen < 0)
+		{
+			// Suffix was truncated.
+			return OutLen;
+		}
+		else
+		{
+			// Suffix was fully written
+			return NameLen + SuffixLen;
+		}
+	}
+	else
+	{
+		// No suffix, or no room to add it
+		return FMath::Min<uint32>(OutLen, NameLen);
+	}
 }
 
 void FDebugName::AppendString(FStringBuilderBase& Builder) const

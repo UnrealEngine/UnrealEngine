@@ -567,10 +567,6 @@ const FStreamingDebugInfo* FStreamingManager::GetStreamingDebugInfo(FRDGBuilder&
 		}
 		const int32 NumFrames = SVTInfo->PerFrameInfo.Num();
 		const int32 NumInstances = SVTInfo->StreamingInstances.Num();
-		const int32 NameStrLength = SVTInfo->SVTName.GetStringLength() + 1;
-
-		TCHAR* AssetName = GraphBuilder.AllocPODArray<TCHAR>(NameStrLength);
-		SVTInfo->SVTName.ToString(AssetName, NameStrLength);
 		
 		float* ResidencyPercentages = GraphBuilder.AllocPODArray<float>(NumFrames);
 		float* StreamingPercentages = GraphBuilder.AllocPODArray<float>(NumFrames);
@@ -601,7 +597,7 @@ const FStreamingDebugInfo* FStreamingManager::GetStreamingDebugInfo(FRDGBuilder&
 		}
 
 		FStreamingDebugInfo::FSVT& SVT = DebugInfoSVTs[SVTArrayWriteSlot++];
-		SVT.AssetName = AssetName;
+		SVT.AssetName = SVTInfo->SVTName;
 		SVT.FrameResidencyPercentages = ResidencyPercentages;
 		SVT.FrameStreamingPercentages = StreamingPercentages;
 		SVT.Instances = Instances;

@@ -2299,22 +2299,22 @@ void FNameEntry::StoreName(const WIDECHAR* InName, uint32 Len)
 	Encode(WideName, Len);
 }
 
-void FNameEntry::CopyUnterminatedName(ANSICHAR* Out) const
+void FNameEntry::CopyUnterminatedName(ANSICHAR* Out, uint32 Len) const
 {
-	FPlatformMemory::Memcpy(Out, AnsiName, sizeof(ANSICHAR) * Header.Len);
-	Decode(Out, Header.Len);
+	FPlatformMemory::Memcpy(Out, AnsiName, sizeof(ANSICHAR) * Len);
+	Decode(Out, Len);
 }
 
-void FNameEntry::CopyUnterminatedName(WIDECHAR* Out) const
+void FNameEntry::CopyUnterminatedName(WIDECHAR* Out, uint32 Len) const
 {
-	FPlatformMemory::Memcpy(Out, WideName, sizeof(WIDECHAR) * Header.Len);
-	Decode(Out, Header.Len);
+	FPlatformMemory::Memcpy(Out, WideName, sizeof(WIDECHAR) * Len);
+	Decode(Out, Len);
 }
 
 FORCEINLINE const WIDECHAR* FNameEntry::GetUnterminatedName(WIDECHAR(&OptionalDecodeBuffer)[NAME_SIZE]) const
 {
 #ifdef WITH_CUSTOM_NAME_ENCODING
-	CopyUnterminatedName(OptionalDecodeBuffer);
+	CopyUnterminatedName(OptionalDecodeBuffer, Header.Len);
 	return OptionalDecodeBuffer;
 #else
 	return WideName;
@@ -2324,7 +2324,7 @@ FORCEINLINE const WIDECHAR* FNameEntry::GetUnterminatedName(WIDECHAR(&OptionalDe
 FORCEINLINE ANSICHAR const* FNameEntry::GetUnterminatedName(ANSICHAR(&OptionalDecodeBuffer)[NAME_SIZE]) const
 {
 #ifdef WITH_CUSTOM_NAME_ENCODING
-	CopyUnterminatedName(OptionalDecodeBuffer);
+	CopyUnterminatedName(OptionalDecodeBuffer, Header.Len);
 	return OptionalDecodeBuffer;
 #else
 	return AnsiName;
@@ -2344,48 +2344,47 @@ FORCEINLINE FNameStringView FNameEntry::MakeView(FNameBuffer& OptionalDecodeBuff
 
 void FNameEntry::GetUnterminatedName(TCHAR* OutName, uint32 OutLen) const
 {
-	check(static_cast<int32>(OutLen) >= GetNameLength());
-	CopyAndConvertUnterminatedName(OutName);
+	CopyAndConvertUnterminatedName(OutName, FMath::Min<uint32>(Header.Len, OutLen));
 }
 
 void FNameEntry::GetName(TCHAR(&OutName)[NAME_SIZE]) const
 {
-	CopyAndConvertUnterminatedName(OutName);
+	CopyAndConvertUnterminatedName(OutName, Header.Len);
 	OutName[GetNameLength()] = TEXT('\0');
 }
 
-void FNameEntry::CopyAndConvertUnterminatedName(TCHAR* OutName) const
+void FNameEntry::CopyAndConvertUnterminatedName(TCHAR* OutName, uint32 Len) const
 {
 	if (sizeof(TCHAR) < sizeof(WIDECHAR) && IsWide()) // Normally compiled out
 	{
 		FNameBuffer Temp;
-		CopyUnterminatedName(Temp.WideName);
-		ConvertInPlace<WIDECHAR, TCHAR>(Temp.WideName, Header.Len);
-		FPlatformMemory::Memcpy(OutName, Temp.AnsiName, Header.Len * sizeof(TCHAR));
+		CopyUnterminatedName(Temp.WideName, Len);
+		ConvertInPlace<WIDECHAR, TCHAR>(Temp.WideName, Len);
+		FPlatformMemory::Memcpy(OutName, Temp.AnsiName, Len * sizeof(TCHAR));
 	}
 	else if (IsWide())
 	{
-		CopyUnterminatedName((WIDECHAR*)OutName);
-		ConvertInPlace<WIDECHAR, TCHAR>((WIDECHAR*)OutName, Header.Len);
+		CopyUnterminatedName((WIDECHAR*)OutName, Len);
+		ConvertInPlace<WIDECHAR, TCHAR>((WIDECHAR*)OutName, Len);
 	}
 	else
 	{
-		CopyUnterminatedName((ANSICHAR*)OutName);
-		ConvertInPlace<ANSICHAR, TCHAR>((ANSICHAR*)OutName, Header.Len);
+		CopyUnterminatedName((ANSICHAR*)OutName, Len);
+		ConvertInPlace<ANSICHAR, TCHAR>((ANSICHAR*)OutName, Len);
 	}
 }
 
 void FNameEntry::GetAnsiName(ANSICHAR(&Out)[NAME_SIZE]) const
 {
 	check(!IsWide());
-	CopyUnterminatedName(Out);
+	CopyUnterminatedName(Out, Header.Len);
 	Out[Header.Len] = '\0';
 }
 
 void FNameEntry::GetWideName(WIDECHAR(&Out)[NAME_SIZE]) const
 {
 	check(IsWide());
-	CopyUnterminatedName(Out);
+	CopyUnterminatedName(Out, Header.Len);
 	Out[Header.Len] = '\0';
 }
 
@@ -2432,12 +2431,12 @@ void FNameEntry::AppendNameToString(FWideStringBuilderBase& Out) const
 	TCHAR* OutChars = Out.GetData() + Offset;
 	if (Header.bIsWide)
 	{
-		CopyUnterminatedName(reinterpret_cast<WIDECHAR*>(OutChars));
+		CopyUnterminatedName(reinterpret_cast<WIDECHAR*>(OutChars), Header.Len);
 		ConvertInPlace<WIDECHAR, TCHAR>(reinterpret_cast<WIDECHAR*>(OutChars), Header.Len);
 	}
 	else
 	{
-		CopyUnterminatedName(reinterpret_cast<ANSICHAR*>(OutChars));
+		CopyUnterminatedName(reinterpret_cast<ANSICHAR*>(OutChars), Header.Len);
 		ConvertInPlace<ANSICHAR, TCHAR>(reinterpret_cast<ANSICHAR*>(OutChars), Header.Len);
 	}
 }
@@ -2455,7 +2454,7 @@ void FNameEntry::AppendNameToString(FUtf8StringBuilderBase& Out) const
 	{
 		const int32 Offset = Out.AddUninitialized(Header.Len);
 		UTF8CHAR* OutChars = Out.GetData() + Offset;
-		CopyUnterminatedName(reinterpret_cast<ANSICHAR*>(OutChars));
+		CopyUnterminatedName(reinterpret_cast<ANSICHAR*>(OutChars), Header.Len);
 	}
 }
 
@@ -2464,7 +2463,7 @@ void FNameEntry::AppendAnsiNameToString(FAnsiStringBuilderBase& Out) const
 	checkName(Header.Len != 0);
 	check(!IsWide());
 	const int32 Offset = Out.AddUninitialized(Header.Len);
-	CopyUnterminatedName(Out.GetData() + Offset);
+	CopyUnterminatedName(Out.GetData() + Offset, Header.Len);
 }
 
 void FNameEntry::AppendNameToPathString(FString& Out) const
@@ -3581,27 +3580,35 @@ uint32 FName::GetStringLength() const
 	return NameLen;
 }
 
-uint32 FName::ToString(TCHAR* Out, uint32 OutSize) const
+uint32 FName::ToStringInternal(TCHAR* Out, const uint32 OutSize) const
 {
-	const FNameEntry& Entry = *GetDisplayNameEntry();
-	uint32 NameLen = Entry.GetNameLength();
-	Entry.GetUnterminatedName(Out, OutSize);
+	check(OutSize > 0);
+	const uint32 OutLen = OutSize - 1;
 
-	if (GetNumber() == NAME_NO_NUMBER_INTERNAL)
+	const FNameEntry& Entry = *GetDisplayNameEntry();
+	const uint32 NameLen = Entry.GetNameLength();
+	Entry.GetUnterminatedName(Out, OutLen);
+
+	if (GetNumber() != NAME_NO_NUMBER_INTERNAL && OutLen > NameLen)
 	{
-		Out[NameLen] = TEXT('\0');
-		return NameLen;
+		int32 SuffixLen = FCString::Snprintf(Out + NameLen, OutSize - NameLen, TEXT("_%d"), NAME_INTERNAL_TO_EXTERNAL(GetNumber()));
+		if (SuffixLen < 0)
+		{
+			// Suffix was truncated
+			return OutLen;
+		}
+		else
+		{
+			// Suffix was fully written
+			return NameLen + SuffixLen;
+		}
 	}
 	else
 	{
-		TCHAR NumberSuffixStr[16];
-		int32 SuffixLen = FCString::Sprintf(NumberSuffixStr, TEXT("_%d"), NAME_INTERNAL_TO_EXTERNAL(GetNumber()));
-		uint32 TotalLen = NameLen + SuffixLen;
-		check(SuffixLen > 0 && OutSize > TotalLen);
-
-		FPlatformMemory::Memcpy(Out + NameLen, NumberSuffixStr, SuffixLen * sizeof(TCHAR));
-		Out[TotalLen] = TEXT('\0');
-		return TotalLen;
+		// No suffix, or no room to add it
+		uint32 NullIndex = FMath::Min<uint32>(OutLen, NameLen);
+		Out[NullIndex] = TEXT('\0');
+		return NullIndex;
 	}
 }
 
@@ -3898,6 +3905,67 @@ void CheckLazyName(const CharType(&Literal)[N])
 
 static void TestNameBatch();
 
+#if DO_CHECK
+struct FNameAutoTestTruncateHelper
+{
+	static constexpr const TCHAR TestStr[] = TEXT("ABC_2147483646");
+	static constexpr const uint32 TestStrLen = UE_ARRAY_COUNT(TestStr) - 1;
+
+	template <uint32 RequiredLen>
+	static void TestInner()
+	{
+		TCHAR CanaryValue;
+		FMemory::Memset(&CanaryValue, 0xaa, sizeof(CanaryValue));
+
+		// Make a buffer of RequiredLen characters, plus a null terminator.
+		// Place a Canary after it in memory, to catch buffer overflow.
+		struct { TCHAR Data[RequiredLen + 1]; TCHAR Canary; } Buffer;
+		FMemory::Memset(&Buffer, 0xaa, sizeof(Buffer));
+
+		uint32 Len = FName(TestStr).ToStringTruncate(Buffer.Data);
+		if constexpr (RequiredLen >= TestStrLen)
+		{
+			// Whole string should be returned
+			check(Len == TestStrLen);
+		}
+		else
+		{
+			// String should be truncated
+			check(Len == RequiredLen);
+		}
+
+		for (uint32 Index = 0; Index <= RequiredLen; ++Index)
+		{
+			if (Index < Len)
+			{
+				check(Buffer.Data[Index] == TestStr[Index]);
+			}
+			else if (Index == Len)
+			{
+				check(Buffer.Data[Index] == 0); // null terminator
+			}
+			else
+			{
+				check(Buffer.Data[Index] == CanaryValue); // should not have been written
+			}
+		}
+
+		check(Buffer.Canary == CanaryValue);
+	}
+
+	template <std::size_t... Ints>
+	static void TestOuter(std::index_sequence<Ints...>)
+	{
+		(TestInner<Ints>(), ...);
+	}
+
+	static void Run()
+	{
+		TestOuter(std::make_index_sequence<TestStrLen + 4>());
+	}
+};
+#endif
+
 void FName::AutoTest()
 {
 #if DO_CHECK
@@ -4098,6 +4166,8 @@ void FName::AutoTest()
 	check(FName("a") == ANSITEXTVIEW("A"));
 	check(FName("A") != ANSITEXTVIEW("b"));
 
+	// Check truncating ToString functions
+	FNameAutoTestTruncateHelper::Run();
 	
 	CheckLazyName("Hej");
 	CheckLazyName("hej");

@@ -1363,13 +1363,13 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberDebugDescriptors(FRe
 {
 	FReplicationStateMemberDebugDescriptor* CurrentMemberDebugDescriptor = MemberDebugDescriptors;
 
-	TCHAR StringBuffer[1024];
+	TCHAR StringBuffer[FName::StringBufferSize];
 	// Structs derived from a struct with a custom NetSerializer can contain some replicated properties.
 	for (const FMemberProperty& Info : Members)
 	{
 		if (const FProperty* Property = Info.Property)
 		{
-			Property->GetFName().ToString(StringBuffer, 1024);
+			Property->GetFName().ToString(StringBuffer);
 			CurrentMemberDebugDescriptor->DebugName = CreatePersistentNetDebugName(StringBuffer);
 		}
 		else

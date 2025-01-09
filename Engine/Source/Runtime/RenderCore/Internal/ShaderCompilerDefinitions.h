@@ -450,7 +450,7 @@ private:
 			}
 			else
 			{
-				StringLength = Pair.Key.ToString(KeyBuffer, FName::StringBufferSize);
+				StringLength = Pair.Key.ToString(KeyBuffer);
 				for (uint32 CharIndex = 0; CharIndex < StringLength + 1; CharIndex++)
 				{
 					KeyBufferAnsi[CharIndex] = (ANSICHAR)KeyBuffer[CharIndex];

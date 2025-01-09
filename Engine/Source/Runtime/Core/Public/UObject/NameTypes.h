@@ -262,11 +262,7 @@ public:
 	FORCEINLINE bool IsNumbered() const 						{ return false; }
 #endif
 
-	/**
-	 * Copy unterminated name to TCHAR buffer without allocating.
-	 *
-	 * @param OutSize must be at least GetNameLength()
-	 */
+	/** Copy unterminated name to TCHAR buffer without allocating. */
 	CORE_API void GetUnterminatedName(TCHAR* OutName, uint32 OutSize) const;
 
 	/** Copy null-terminated name to TCHAR buffer without allocating. */
@@ -326,9 +322,9 @@ private:
 
 	void StoreName(const ANSICHAR* InName, uint32 Len);
 	void StoreName(const WIDECHAR* InName, uint32 Len);
-	void CopyUnterminatedName(ANSICHAR* OutName) const;
-	void CopyUnterminatedName(WIDECHAR* OutName) const;
-	void CopyAndConvertUnterminatedName(TCHAR* OutName) const;
+	void CopyUnterminatedName(ANSICHAR* OutName, uint32 Len) const;
+	void CopyUnterminatedName(WIDECHAR* OutName, uint32 Len) const;
+	void CopyAndConvertUnterminatedName(TCHAR* OutName, uint32 Len) const;
 	const ANSICHAR* GetUnterminatedName(ANSICHAR(&OptionalDecodeBuffer)[NAME_SIZE]) const;
 	const WIDECHAR* GetUnterminatedName(WIDECHAR(&OptionalDecodeBuffer)[NAME_SIZE]) const;
 
@@ -667,6 +663,15 @@ public:
 	 */
 	static constexpr inline uint32 StringBufferSize = NAME_SIZE + 1 + 10; // NAME_SIZE includes null-terminator
 
+private:
+	/**
+	 * Internal implementation of non-allocating ToString().
+	 * OutSize is the number of valid elements in the buffer, including the null terminator. Must be > 0.
+	 * Returns the length of the string, excluding the null terminator.
+	 */
+	CORE_API uint32 ToStringInternal(TCHAR* Out, uint32 OutSize) const;
+
+public:
 	/**
 	 * Convert to string buffer to avoid dynamic allocations and returns string length
 	 *
@@ -674,13 +679,51 @@ public:
 	 *
 	 * Note that a default constructed FName returns "None" instead of ""
 	 */
-	CORE_API uint32 ToString(TCHAR* Out, uint32 OutSize) const;
+	UE_DEPRECATED(5.6, 
+		"FName::ToString(TCHAR* Out, uint32 OutSize) is dangerous and can lead to buffer overflow if the provided "
+		"buffer is smaller than FName::StringBufferSize, even if the OutSize parameter indicates the buffer is "
+		"smaller than this value. Use the templated ToString() or ToStringTruncate() functions to format the name "
+		"string into a pre-allocated array, or use the allocating ToString() functions that return an FString.")
+	uint32 ToString(TCHAR* Out, uint32 OutSize) const
+	{
+		return ToStringInternal(Out, StringBufferSize);
+	}
 
-	template<int N>
+	/**
+	 * Converts the FName to a string buffer, avoiding dynamic allocations.
+	 *
+	 * Returns the length of the string, excluding the null terminator.
+	 *
+	 * Note that a default constructed FName returns "None" instead of ""
+	 */
+	template <uint32 N>
 	uint32 ToString(TCHAR (&Out)[N]) const
 	{
-		UE_STATIC_DEPRECATE(5.6, N < StringBufferSize, "FName::ToString(TCHAR (&Out)[N]) requires a buffer of size of at least FName::StringBufferSize. Passing a smaller buffer can lead to buffer-overflow and crashes.");
-		return ToString(Out, N);
+		UE_STATIC_DEPRECATE(5.6, N < StringBufferSize,
+			"FName::ToString(TCHAR (&Out)[N]) requires a buffer of size of at least FName::StringBufferSize. "
+			"Use ToStringTruncate() if a smaller buffer is required and it is safe for the returned string to be truncated.");
+
+		return ToStringInternal(Out, N);
+	}
+
+	/**
+	 * Converts the FName to a string buffer, avoiding dynamic allocations. Truncates the name if it does not fit in the specified output buffer.
+	 * Use a buffer size of at least FName::StringBufferSize to avoid truncation.
+	 *
+	 * Returns the length of the (possibly truncated) string, excluding the null terminator. 
+	 *
+	 * Note that a default constructed FName returns "None" instead of ""
+	 */
+	uint32 ToStringTruncate(TCHAR* Out, uint32 OutSize) const
+	{
+		return ToStringInternal(Out, OutSize);
+	}
+
+	template <uint32 N>
+	uint32 ToStringTruncate(TCHAR (&Out)[N]) const
+	{
+		static_assert(N > 0, "Out buffer must have at least one element.");
+		return ToStringTruncate(Out, N);
 	}
 
 	/**

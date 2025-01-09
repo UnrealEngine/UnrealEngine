@@ -74,6 +74,9 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 class FDebugName
 {
 public:
+	// Buffer size required for any null-terminated FDebugName string, i.e. [name] '_' [digits] '\0'
+	static constexpr uint32 StringBufferSize = FName::StringBufferSize + 1 + 10;
+
 	RHI_API FDebugName();
 	RHI_API FDebugName(FName InName);
 	RHI_API FDebugName(FName InName, int32 InNumber);
@@ -81,12 +84,43 @@ public:
 	RHI_API FDebugName& operator=(FName Other);
 
 	RHI_API FString ToString() const;
-	RHI_API uint32 ToString(TCHAR* Out, uint32 OutSize) const;
 
-	template<int N>
+	UE_DEPRECATED(5.6,
+		"FDebugName::ToString(TCHAR* Out, uint32 OutSize) is dangerous and can lead to buffer overflow if the provided "
+		"buffer is smaller than FDebugName::StringBufferSize, even if the OutSize parameter indicates the buffer is "
+		"smaller than this value. Use the templated ToString() or ToStringTruncate() functions to format the name "
+		"string into a pre-allocated array, or use the allocating ToString() function that returns an FString.")
+	uint32 ToString(TCHAR* Out, uint32 OutSize) const
+	{
+		check(OutSize >= StringBufferSize);
+		return ToStringInternal(Out, OutSize);
+	}
+
+	/**
+	 * Converts the FDebugName to a string buffer, avoiding dynamic allocations.
+	 * Returns the length of the string, excluding the null terminator.
+	 */
+	template <uint32 N>
 	uint32 ToString(TCHAR(&Out)[N]) const
 	{
-		return ToString(Out, N);
+		UE_STATIC_DEPRECATE(5.6, N < StringBufferSize,
+			"FDebugName::ToString(TCHAR (&Out)[N]) requires a buffer of size of at least FDebugName::StringBufferSize. "
+			"Use ToStringTruncate() if a smaller buffer is required and it is safe for the returned string to be truncated.");
+
+		return ToStringInternal(Out, N);
+	}
+
+	/**
+	 * Converts the FDebugName to a string buffer, avoiding dynamic allocations. Truncates the name if it does not fit in the specified output buffer.
+	 * Use a buffer size of at least FDebugName::StringBufferSize to avoid truncation.
+	 *
+	 * Returns the length of the (possibly truncated) string, excluding the null terminator.
+	 */
+	template <uint32 N>
+	uint32 ToStringTruncate(TCHAR(&Out)[N]) const
+	{
+		static_assert(N > 0, "Out buffer must have at least one element.");
+		return ToStringInternal(Out, N);
 	}
 
 	bool IsNone() const { return Name.IsNone() && Number == NAME_NO_NUMBER_INTERNAL; }
@@ -95,6 +129,8 @@ public:
 private:
 	FName Name;
 	uint32 Number;
+
+	RHI_API uint32 ToStringInternal(TCHAR* Out, uint32 OutSize) const;
 };
 
 enum class ERHIInterfaceType

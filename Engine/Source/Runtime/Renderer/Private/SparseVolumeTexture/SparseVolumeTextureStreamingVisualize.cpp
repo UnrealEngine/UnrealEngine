@@ -43,7 +43,7 @@ void UE::SVT::AddStreamingDebugPass(FRDGBuilder& GraphBuilder, const FSceneView&
 		{
 			const FStreamingDebugInfo::FSVT& SVT = DebugInfo->SVTs[SVTIndex];
 
-			StringBuilder.Appendf(TEXT("    Asset: '%s', Num Frames: %i\n"), SVT.AssetName, SVT.NumFrames);
+			StringBuilder.Appendf(TEXT("    Asset: '%s', Num Frames: %i\n"), *SVT.AssetName.ToString(), SVT.NumFrames);
 			FCanvasTextItem SVTTextItem(FVector2D(8.0, YOffset), FText::FromStringView(StringBuilder.ToView()), GEngine->GetSmallFont(), FLinearColor::White);
 			SVTTextItem.EnableShadow(FLinearColor::Black);
 			SVTTextItem.Draw(&Canvas);
