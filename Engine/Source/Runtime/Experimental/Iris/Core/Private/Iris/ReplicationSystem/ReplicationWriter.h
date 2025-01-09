@@ -137,7 +137,6 @@ public:
 
 		static const uint32 LocalChangeMaskMaxBitCount = 64u;
 
-		void SetState(EReplicatedObjectState NewState);
 		EReplicatedObjectState GetState() const { return (EReplicatedObjectState)State; }
 
 		ChangeMaskStorageType* GetChangeMaskStoragePointer() { return ChangeMaskOrPtr.GetPointer(ChangeMaskBitCount); }
