@@ -155,6 +155,7 @@ public:
     void SetVersePath(const CUTF8StringView& VersePath) { _Settings._VersePath = VersePath; }
     void SetVerseScope(const EVerseScope VerseScope) { _Settings._VerseScope = VerseScope; }
     void SetVerseVersion(const TOptional<uint32_t> VerseVersion) { _Settings._VerseVersion = VerseVersion; }
+    void SetAllowExperimental(const bool bAllowExperimental) { _Settings._bAllowExperimental = bAllowExperimental; }
     void SetRole(const EPackageRole Role) { _Settings._Role = Role; }
     void SetTreatDefinitionsAsImplicit(bool bTreatAsImplicit) { _Settings._bTreatModulesAsImplicit = bTreatAsImplicit; }
     VERSECOMPILER_API void SetDependencyPackages(TArray<CUTF8String>&& PackageNames);
