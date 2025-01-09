@@ -64,7 +64,16 @@ FString GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
 // and line numbers), but then pass this to another function
 // `DoAssert` which has a special calling convention that makes
 // the caller as optimal as possible (at the expense of the callee).
-#define ASSERT(exp) if (UNLIKELY(!(exp))) { auto Lambda = []() { UE_LOG(LogAutoRTFM, Fatal, TEXT("AutoRTFM assert %s!"), TEXT(#exp)); }; AutoRTFM::DoAssert(Lambda); }
+#define ASSERT(exp) \
+	if (UNLIKELY(!(exp))) \
+	{ \
+		auto Lambda = [] \
+		{ \
+			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM assert backtrace"), ELogVerbosity::Error); \
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("AutoRTFM assert %s!"), TEXT(#exp)); \
+		}; \
+		AutoRTFM::DoAssert(Lambda); \
+	}
 
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
