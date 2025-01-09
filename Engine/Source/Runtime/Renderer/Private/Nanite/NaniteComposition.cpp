@@ -463,24 +463,38 @@ FCustomDepthContext InitCustomDepthStencilContext(
 
 	check(CustomDepthTextures.IsValid());
 
-	const FIntPoint CustomDepthExtent = CustomDepthTextures.Depth->Desc.Extent;
-
 	FCustomDepthContext Output;
-	Output.InputDepth = CustomDepthTextures.Depth;
-	Output.InputStencilSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(CustomDepthTextures.Depth, PF_X24_G8));
 	Output.bComputeExport = UseComputeDepthExport() && GNaniteCustomDepthExportMethod == DepthExportCS;
 
 	if (Output.bComputeExport)
 	{
+		Output.InputDepth = CustomDepthTextures.Depth;
+		Output.InputStencilSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(CustomDepthTextures.Depth, PF_X24_G8));
+
 		// We can output directly to the depth target using compute
 		Output.DepthTarget = CustomDepthTextures.Depth;
 		Output.StencilTarget = bWriteCustomStencil ? CustomDepthTextures.Depth : nullptr;
 	}
 	else
 	{
+		if (CustomDepthTextures.Depth->HasBeenProduced())
+		{
+			Output.InputDepth = CustomDepthTextures.Depth;
+			Output.InputStencilSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(CustomDepthTextures.Depth, PF_X24_G8));
+		}
+		else
+		{
+			// Custom depth buffer hasn't been produced (because no non-Nanite has been rendered to it), so just composite Nanite
+			// custom depth with blank 1x1 textures
+			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+			Output.InputDepth = SystemTextures.DepthDummy;
+			Output.InputStencilSRV = SystemTextures.StencilDummySRV;
+		}
+
 		// Since we cannot output the stencil ref from the pixel shader, we'll combine Nanite and non-Nanite custom depth/stencil
 		// into new, separate targets. Note that stencil test using custom stencil from this point will require tests to be
 		// performed manually in the pixel shader (see PostProcess materials, for example).
+		const FIntPoint CustomDepthExtent = CustomDepthTextures.Depth->Desc.Extent;
 		FRDGTextureDesc OutCustomDepthDesc = FRDGTextureDesc::Create2D(
 			CustomDepthExtent,
 			PF_DepthStencil,
@@ -520,7 +534,6 @@ void EmitCustomDepthStencilTargets(
 
 	FRDGTextureRef CustomDepth = CustomDepthContext.InputDepth;
 	FRDGTextureSRVRef CustomStencilSRV = CustomDepthContext.InputStencilSRV;
-	const FIntPoint CustomDepthExtent = CustomDepth->Desc.Extent;
 	const bool bWriteCustomStencil = CustomDepthContext.StencilTarget != nullptr;
 
 	if (CustomDepthContext.bComputeExport)
@@ -546,6 +559,7 @@ void EmitCustomDepthStencilTargets(
 
 		// Export depth
 		{
+			const FIntPoint CustomDepthExtent = CustomDepth->Desc.Extent;
 			const FIntVector DispatchDim = FComputeShaderUtils::GetGroupCount(ViewRect.Size(), kHTileSize);
 			const uint32 PlatformConfig = RHIGetHTilePlatformConfig(CustomDepthExtent.X, CustomDepthExtent.Y);
 
