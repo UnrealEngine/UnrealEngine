@@ -64,7 +64,7 @@ private:
  * for the RigVM graph to improve the user experience.
  * This object is never serialized.
  */
-UCLASS()
+UCLASS(BlueprintType)
 class RIGVMDEVELOPER_API URigVMBuildData : public UObject
 {
 	GENERATED_BODY()
@@ -72,6 +72,7 @@ class RIGVMDEVELOPER_API URigVMBuildData : public UObject
 public:
 
 	// Returns the singleton build data
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
 	static URigVMBuildData* Get();
 	
 	// Looks for all function references (in RigVMClientHost metadata) and initializes the URigVMBuildData
@@ -120,26 +121,65 @@ public:
 	void SetIsRunningUnitTest(bool bIsRunning) { bIsRunningUnitTest = bIsRunning; }
 
 	// Will find all public function variant refs, and private function variant refs from loaded assets
-	TArray<FRigVMVariantRef> GatherAllFunctionVariantRefs();
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	TArray<FRigVMVariantRef> GatherAllFunctionVariantRefs() const;
 
 	// Will find the public function variant refs inside this asset, and private function variant refs if the asset is loaded
-	TArray<FRigVMVariantRef> GatherFunctionVariantRefsForAsset(const FAssetData& InAssetData);
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	TArray<FRigVMVariantRef> GatherFunctionVariantRefsForAsset(const FAssetData& InAssetData) const;
 
 	// Will find all the function variants matching the given variant guid
-	TArray<FRigVMVariantRef> FindFunctionVariantRefs(const FGuid& InGuid);
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	TArray<FRigVMVariantRef> FindFunctionVariantRefs(const FGuid& InGuid) const;
+
+	// Returns the function identifier given a variant reference
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	FRigVMGraphFunctionIdentifier GetFunctionIdentifierForVariant(const FRigVMVariantRef& InVariantRef) const;
+
+	// Creates a new variant of a graph function within the same asset
+	UFUNCTION(BlueprintCallable, Category=RigVMBuildData)
+	FRigVMVariantRef CreateFunctionVariant(const FRigVMGraphFunctionIdentifier& InFunctionIdentifier, FName InName = NAME_None);
 
 	// Will find all asset variant refs
-	TArray<FRigVMVariantRef> GatherAllAssetVariantRefs();
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	TArray<FRigVMVariantRef> GatherAllAssetVariantRefs() const;
 
 	// Will find all the asset variants matching the given variant guid
-	TArray<FRigVMVariantRef> FindAssetVariantRefs(const FGuid& InGuid);
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	TArray<FRigVMVariantRef> FindAssetVariantRefs(const FGuid& InGuid) const;
+
+	// Creates a new variant of an asset
+	UFUNCTION(BlueprintCallable, Category=RigVMBuildData)
+	FRigVMVariantRef CreateAssetVariant(const FAssetData& InAssetData, FName InName = NAME_None);
+
+	// Returns the asset data given an object path
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	FAssetData GetAssetDataForPath(const FSoftObjectPath& InObjectPath) const;
+
+	// Returns the asset data given a variant reference
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	FRigVMVariantRef GetVariantRefForAsset(const FAssetData& InAssetData) const;
+	
+	// Returns the asset data given a variant reference
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	FAssetData GetAssetDataForVariant(const FRigVMVariantRef& InVariantRef) const;
+
+	// Splits a variant from its variant set (by assigning a new, unique guid
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	FRigVMVariantRef SplitVariantFromSet(const FRigVMVariantRef& InVariantRef);
+
+	// Joins a variant with another variant's set
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
+	FRigVMVariantRef JoinVariantSet(const FRigVMVariantRef& InVariantRef, const FGuid& InGuid);
 
 #if WITH_EDITOR
 	// Returns all known public function identifiers used in the project
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
 	TArray<FRigVMGraphFunctionIdentifier> GetAllFunctionIdentifiers(bool bOnlyPublic = true) const;
 #endif
 
 	// Returns all known public function identifiers used in the project
+	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
 	TArray<FRigVMGraphFunctionIdentifier> GetUsedFunctionIdentifiers(bool bOnlyPublic = true) const;
 
 	// Returns all known function references

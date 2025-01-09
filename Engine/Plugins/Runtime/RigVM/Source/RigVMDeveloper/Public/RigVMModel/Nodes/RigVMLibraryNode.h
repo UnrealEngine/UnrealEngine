@@ -65,6 +65,9 @@ public:
 	FRigVMVariant GetFunctionVariant() const;
 
 	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
+	FRigVMVariantRef GetFunctionVariantRef() const;
+
+	UFUNCTION(BlueprintPure, Category = RigVMLibraryNode)
 	TArray<FRigVMVariantRef> GetMatchingVariants() const;
 
 protected:

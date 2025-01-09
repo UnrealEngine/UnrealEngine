@@ -10,6 +10,12 @@
 #include "UObject/StrongObjectPtr.h"
 #include "RigVMBlueprint.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Subsystems/EditorAssetSubsystem.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMBuildData)
 
 static const FLazyName FunctionReferenceNodeDataName = TEXT("FunctionReferenceNodeData");
@@ -520,7 +526,7 @@ void URigVMBuildData::ClearInvalidReferences()
 	}
 }
 
-TArray<FRigVMVariantRef> URigVMBuildData::GatherAllFunctionVariantRefs()
+TArray<FRigVMVariantRef> URigVMBuildData::GatherAllFunctionVariantRefs() const
 {
 	TArray<FRigVMVariantRef> Result;
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -560,7 +566,7 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherAllFunctionVariantRefs()
 	return Result;
 }
 
-TArray<FRigVMVariantRef> URigVMBuildData::GatherFunctionVariantRefsForAsset(const FAssetData& InAssetData)
+TArray<FRigVMVariantRef> URigVMBuildData::GatherFunctionVariantRefsForAsset(const FAssetData& InAssetData) const
 {
 	TArray<FRigVMVariantRef> Result;
 
@@ -582,14 +588,56 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherFunctionVariantRefsForAsset(cons
 	return Result;
 }
 
-TArray<FRigVMVariantRef> URigVMBuildData::FindFunctionVariantRefs(const FGuid& InGuid)
+TArray<FRigVMVariantRef> URigVMBuildData::FindFunctionVariantRefs(const FGuid& InGuid) const
 {
 	TArray<FRigVMVariantRef> Result = GatherAllFunctionVariantRefs();
 	Result = Result.FilterByPredicate([InGuid](const FRigVMVariantRef& VariantRef) { return VariantRef.Variant.Guid == InGuid; });
 	return Result;
 }
 
-TArray<FRigVMVariantRef> URigVMBuildData::GatherAllAssetVariantRefs()
+FRigVMGraphFunctionIdentifier URigVMBuildData::GetFunctionIdentifierForVariant(const FRigVMVariantRef& InVariantRef) const
+{
+	FString SubPathString = InVariantRef.ObjectPath.GetSubPathString();
+	if(!SubPathString.IsEmpty())
+	{
+		int32 LastSlashIndex = INDEX_NONE;
+		if(SubPathString.FindLastChar(TEXT('.'), LastSlashIndex))
+		{
+			SubPathString = SubPathString.Mid(LastSlashIndex + 1);
+		}
+		
+		const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(InVariantRef.ObjectPath, *SubPathString, nullptr, nullptr);
+		if(Header.IsValid())
+		{
+			return Header.LibraryPointer;
+		}
+	}
+	return FRigVMGraphFunctionIdentifier();
+}
+
+FRigVMVariantRef URigVMBuildData::CreateFunctionVariant(const FRigVMGraphFunctionIdentifier& InFunctionIdentifier, FName InName)
+{
+	const FSoftObjectPath LibraryNodePath = FSoftObjectPath(InFunctionIdentifier.GetLibraryNodePath());
+	if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(LibraryNodePath.TryLoad()))
+	{
+		if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(LibraryNode->GetGraph()))
+		{
+			if(URigVMBlueprint* RigVMBlueprint = FunctionLibrary->GetTypedOuter<URigVMBlueprint>())
+			{
+				if(URigVMController* Controller = RigVMBlueprint->GetOrCreateController(FunctionLibrary))
+				{
+					if(const URigVMLibraryNode* VariantNode = Controller->CreateFunctionVariant(InFunctionIdentifier.GetFunctionFName(), InName))
+					{
+						return VariantNode->GetFunctionVariantRef();
+					}
+				}
+			}
+		}
+	}
+	return FRigVMVariantRef();
+}
+
+TArray<FRigVMVariantRef> URigVMBuildData::GatherAllAssetVariantRefs() const
 {
 	TArray<FRigVMVariantRef> Result;
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -601,42 +649,183 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherAllAssetVariantRefs()
 
 	for (const FAssetData& Asset : Assets)
 	{
-		FRigVMVariant AssetVariant;
-		if(Asset.IsAssetLoaded())
-		{
-			if(const URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(Asset.GetAsset()))
-			{
-				AssetVariant = Blueprint->GetAssetVariant();
-			}
-		}
-		
-		if (!AssetVariant.Guid.IsValid())
-		{
-			static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
-			const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
-			const FString VariantStr = Asset.GetTagValueRef<FString>(AssetVariantPropertyName);
-			if(!VariantStr.IsEmpty())
-			{
-				AssetVariantProperty->ImportText_Direct(*VariantStr, &AssetVariant, nullptr, EPropertyPortFlags::PPF_None);
-			}
-		}
-
-		if (!AssetVariant.Guid.IsValid())
-		{
-			AssetVariant.Guid = FRigVMVariant::GenerateGUID(Asset.PackageName.ToString());
-		}
-		
-		FRigVMVariantRef VariantRef(Asset.ToSoftObjectPath(), AssetVariant);
-		Result.Add(VariantRef);
+		Result.Add(GetVariantRefForAsset(Asset));
 	}
 
 	return Result;
 }
 
-TArray<FRigVMVariantRef> URigVMBuildData::FindAssetVariantRefs(const FGuid& InGuid)
+TArray<FRigVMVariantRef> URigVMBuildData::FindAssetVariantRefs(const FGuid& InGuid) const
 {
 	TArray<FRigVMVariantRef> Result = GatherAllAssetVariantRefs();
 	Result = Result.FilterByPredicate([InGuid](const FRigVMVariantRef& VariantRef) { return VariantRef.Variant.Guid == InGuid; });
+	return Result;
+}
+
+FRigVMVariantRef URigVMBuildData::CreateAssetVariant(const FAssetData& InAssetData, FName InName)
+{
+	FRigVMVariantRef TargetVariantRef;
+
+#if WITH_EDITOR
+	const FRigVMVariantRef SourceVariantRef = GetVariantRefForAsset(InAssetData);
+	if(!SourceVariantRef.IsValid())
+	{
+		return SourceVariantRef;
+	}
+	
+	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+
+	const FString SourcePackageLongName = InAssetData.GetSoftObjectPath().GetWithoutSubPath().ToString();
+	FString SourcePackageDirectory, SourcePackagePath, SourcePackageName;
+	FPackageName::SplitLongPackageName(SourcePackageLongName, SourcePackageDirectory, SourcePackagePath, SourcePackageName);
+
+	int32 LastPeriodPos = INDEX_NONE;
+	if(SourcePackageName.FindChar(TEXT('.'), LastPeriodPos))
+	{
+		SourcePackageName = SourcePackageName.Left(LastPeriodPos);
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+	int32 Suffix = 1;
+	const FString DestinationAssetNameBase = InName.IsNone() ? SourcePackageName : InName.ToString();
+	FString DestinationAssetName = DestinationAssetNameBase;
+	FString DestinationPackageLongName;
+	do
+	{
+		DestinationPackageLongName = SourcePackageDirectory + SourcePackagePath + DestinationAssetName + TEXT(".") + DestinationAssetName;
+		DestinationAssetName = DestinationAssetNameBase + TEXT("_") + FString::FromInt(++Suffix);
+	}
+	while (AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(DestinationPackageLongName)).IsValid());
+	
+	if(UObject* DuplicatedAsset = EditorAssetSubsystem->DuplicateAsset(SourcePackageLongName, DestinationPackageLongName))
+	{
+		if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(DuplicatedAsset))
+		{
+			// since we duplicated the asset the variant guid will be the same too,
+			// but to be sure we'll run the join code path as well.
+			(void)RigVMBlueprint->JoinAssetVariant(SourceVariantRef.Variant.Guid);
+			TargetVariantRef = RigVMBlueprint->GetAssetVariantRef();
+		}
+	}
+#endif
+	return TargetVariantRef;
+}
+
+FAssetData URigVMBuildData::GetAssetDataForPath(const FSoftObjectPath& InObjectPath) const
+{
+#if WITH_EDITOR
+	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+	return EditorAssetSubsystem->FindAssetData(InObjectPath.GetWithoutSubPath().ToString());
+#else
+	return FAssetData();
+#endif
+}
+
+FRigVMVariantRef URigVMBuildData::GetVariantRefForAsset(const FAssetData& InAssetData) const
+{
+	FRigVMVariant AssetVariant;
+	if(InAssetData.IsAssetLoaded())
+	{
+		if(const URigVMBlueprint* Blueprint = Cast<URigVMBlueprint>(InAssetData.GetAsset()))
+		{
+			AssetVariant = Blueprint->GetAssetVariant();
+		}
+	}
+		
+	if (!AssetVariant.Guid.IsValid())
+	{
+		static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
+		const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
+		const FString VariantStr = InAssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
+		if(!VariantStr.IsEmpty())
+		{
+			AssetVariantProperty->ImportText_Direct(*VariantStr, &AssetVariant, nullptr, EPropertyPortFlags::PPF_None);
+		}
+	}
+
+	if (!AssetVariant.Guid.IsValid())
+	{
+		AssetVariant.Guid = FRigVMVariant::GenerateGUID(InAssetData.PackageName.ToString());
+	}
+		
+	return FRigVMVariantRef(InAssetData.ToSoftObjectPath(), AssetVariant);
+}
+
+FAssetData URigVMBuildData::GetAssetDataForVariant(const FRigVMVariantRef& InVariantRef) const
+{
+	return GetAssetDataForPath(InVariantRef.ObjectPath);
+}
+
+FRigVMVariantRef URigVMBuildData::SplitVariantFromSet(const FRigVMVariantRef& InVariantRef)
+{
+	FRigVMVariantRef Result = InVariantRef;
+	if(Result.IsValid())
+	{
+		FAssetData AssetData = GetAssetDataForVariant(Result);
+		if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(AssetData.GetAsset()))
+		{
+			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
+			{
+				if(Subject == RigVMBlueprint)
+				{
+					if(RigVMBlueprint->SplitAssetVariant())
+					{
+						Result.Variant = RigVMBlueprint->GetAssetVariant();
+					}
+				}
+				else if(URigVMLibraryNode* FunctionNode = Cast<URigVMLibraryNode>(Subject))
+				{
+					if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(FunctionNode->GetGraph()))
+					{
+						if(URigVMController* Controller = RigVMBlueprint->GetOrCreateController(FunctionLibrary))
+						{
+							if(Controller->SplitFunctionVariant(FunctionNode->GetFName()))
+							{
+								Result.Variant = FunctionNode->GetFunctionVariant();
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return Result;
+}
+
+FRigVMVariantRef URigVMBuildData::JoinVariantSet(const FRigVMVariantRef& InVariantRef, const FGuid& InGuid)
+{
+	FRigVMVariantRef Result = InVariantRef;
+	if(Result.IsValid() && InGuid.IsValid())
+	{
+		FAssetData AssetData = GetAssetDataForVariant(Result);
+		if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(AssetData.GetAsset()))
+		{
+			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
+			{
+				if(Subject == RigVMBlueprint)
+				{
+					if(RigVMBlueprint->JoinAssetVariant(InGuid))
+					{
+						Result.Variant = RigVMBlueprint->GetAssetVariant();
+					}
+				}
+				else if(URigVMLibraryNode* FunctionNode = Cast<URigVMLibraryNode>(Subject))
+				{
+					if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(FunctionNode->GetGraph()))
+					{
+						if(URigVMController* Controller = RigVMBlueprint->GetOrCreateController(FunctionLibrary))
+						{
+							if(Controller->JoinFunctionVariant(FunctionNode->GetFName(), InGuid))
+							{
+								Result.Variant = FunctionNode->GetFunctionVariant();
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 	return Result;
 }
 

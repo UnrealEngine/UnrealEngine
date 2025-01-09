@@ -338,6 +338,11 @@ FRigVMVariant URigVMLibraryNode::GetFunctionVariant() const
 	return GetFunctionHeader().Variant;
 }
 
+FRigVMVariantRef URigVMLibraryNode::GetFunctionVariantRef() const
+{
+	return FRigVMVariantRef(FSoftObjectPath(this), GetFunctionVariant());
+}
+
 TArray<FRigVMVariantRef> URigVMLibraryNode::GetMatchingVariants() const
 {
 	const FRigVMGraphFunctionHeader Header = GetFunctionHeader();

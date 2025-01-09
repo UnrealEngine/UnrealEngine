@@ -570,18 +570,21 @@ public:
 
 	const FRigVMVariant& GetAssetVariant() const { return AssetVariant; }
 
-	UFUNCTION(BlueprintPure, Category = "Variables", meta = (DisplayName = "GetAssetVariant", ScriptName = "GetAssetVariant"))
+	UFUNCTION(BlueprintPure, Category = "Variants", meta = (DisplayName = "GetAssetVariant", ScriptName = "GetAssetVariant"))
 	FRigVMVariant GetAssetVariantBP() const;
 
+	UFUNCTION(BlueprintPure, Category = "Variants")
+	FRigVMVariantRef GetAssetVariantRef() const;
+
 	/** Resets the asset's guid to a new one and splits it from the former variant set */
-	UFUNCTION(BlueprintCallable, Category = "Variables")
+	UFUNCTION(BlueprintCallable, Category = "Variants")
 	bool SplitAssetVariant();
 
 	/** Merges the asset's guid with a provided one to join the variant set */
-	UFUNCTION(BlueprintCallable, Category = "Variables")
+	UFUNCTION(BlueprintCallable, Category = "Variants")
 	bool JoinAssetVariant(const FGuid& InGuid);
 
-	UFUNCTION(BlueprintPure, Category = "Variables")
+	UFUNCTION(BlueprintPure, Category = "Variants")
 	TArray<FRigVMVariantRef> GetMatchingVariants() const;
 
 #endif

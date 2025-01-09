@@ -129,6 +129,11 @@ struct RIGVM_API FRigVMVariant
 	FRigVMVariant()
 		: Guid(FGuid()) {}
 
+	bool IsValid() const
+	{
+		return Guid.IsValid();
+	}
+
 	friend FArchive& operator<<(FArchive& Ar, FRigVMVariant& Data)
 	{
 		Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
@@ -163,6 +168,11 @@ struct RIGVM_API FRigVMVariantRef
 	bool operator == (const FRigVMVariantRef& Other) const
 	{
 		return Variant.Guid == Other.Variant.Guid && ObjectPath == Other.ObjectPath; 
+	}
+
+	bool IsValid() const
+	{
+		return ObjectPath.IsValid() && Variant.IsValid();
 	}
 
 	friend uint32 GetTypeHash(const FRigVMVariantRef& InVariantRef)

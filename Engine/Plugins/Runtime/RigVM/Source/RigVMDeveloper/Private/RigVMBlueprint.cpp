@@ -2831,6 +2831,11 @@ FRigVMVariant URigVMBlueprint::GetAssetVariantBP() const
 	return GetAssetVariant();
 }
 
+FRigVMVariantRef URigVMBlueprint::GetAssetVariantRef() const
+{
+	return FRigVMVariantRef(FSoftObjectPath(this), GetAssetVariant());
+}
+
 bool URigVMBlueprint::SplitAssetVariant()
 {
 	if(GetMatchingVariants().IsEmpty())
