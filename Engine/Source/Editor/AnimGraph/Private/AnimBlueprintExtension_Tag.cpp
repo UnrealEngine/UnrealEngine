@@ -6,6 +6,7 @@
 #include "AnimGraphNode_LinkedAnimGraphBase.h"
 #include "IAnimBlueprintCompilationBracketContext.h"
 #include "IAnimBlueprintCompilationContext.h"
+#include "K2Node_CallFunction.h"
 
 #define LOCTEXT_NAMESPACE "UAnimBlueprintExtension_Tag"
 
@@ -13,6 +14,28 @@ void UAnimBlueprintExtension_Tag::HandleStartCompilingClass(const UClass* InClas
 {
 	TaggedNodes.Empty();
 	Subsystem.NodeIndices.Empty();
+	RequestedNodes.Empty();
+}
+
+void UAnimBlueprintExtension_Tag::HandlePostProcessAnimationNodes(TArrayView<UAnimGraphNode_Base*> InAnimNodes, IAnimBlueprintCompilationContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
+{
+	for (const FNodeReferenceTag RefTag : RequestedNodes)
+	{
+		if (UAnimGraphNode_Base* const* TaggedNode = TaggedNodes.Find(RefTag.Tag))
+		{
+			if (UEdGraphPin* IndexPin = RefTag.CallFunction->FindPin(TEXT("Index"), EGPD_Input))
+			{
+				if (const int32* NodeIndex = InCompilationContext.GetAllocatedAnimNodeIndices().Find(*TaggedNode))
+				{
+					IndexPin->DefaultValue = FString::FromInt(*NodeIndex);
+				}
+			}
+		}
+		else
+		{
+			InCompilationContext.GetMessageLog().Error(*FText::Format(LOCTEXT("MissingTaggedNodeError", "@@ cannot find referenced node with tag '{0}', ensure it is present and connected to the graph"), FText::FromName(RefTag.Tag)).ToString(), this);
+		}
+	}
 }
 
 void UAnimBlueprintExtension_Tag::HandleFinishCompilingClass(const UClass* InClass, IAnimBlueprintCompilationBracketContext& InCompilationContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
@@ -41,14 +64,10 @@ void UAnimBlueprintExtension_Tag::AddTaggedNode(UAnimGraphNode_Base* InNode, IAn
 	}
 }
 
-UAnimGraphNode_Base* UAnimBlueprintExtension_Tag::FindTaggedNode(FName InTag) const
+void UAnimBlueprintExtension_Tag::RequestTaggedNode(UK2Node_AnimNodeReference* InNode, const FName InTag, UK2Node_CallFunction* InCallFunction)
 {
-	if(UAnimGraphNode_Base*const* ExistingNode = TaggedNodes.Find(InTag))
-	{
-		return *ExistingNode;
-	}
-
-	return nullptr;
+	check(InNode && InTag != NAME_None && InCallFunction);
+	RequestedNodes.Add({ InNode, InCallFunction, InTag });
 }
 
 #undef LOCTEXT_NAMESPACE
