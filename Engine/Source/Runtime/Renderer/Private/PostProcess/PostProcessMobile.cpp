@@ -14,6 +14,7 @@
 #include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
+#include "PostProcess/PostProcessBloomSetup.h"
 #include "PipelineStateCache.h"
 #include "ClearQuad.h"
 #include "PostProcess/PostProcessing.h"
@@ -275,7 +276,7 @@ IMPLEMENT_GLOBAL_SHADER(FMobileBloomSetupPS, "/Engine/Private/PostProcessMobile.
 
 FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FEyeAdaptationParameters& EyeAdaptationParameters, const FMobileBloomSetupInputs& Inputs)
 {
-	FIntPoint OutputSize = FIntPoint::DivideAndRoundUp(Inputs.SceneColor.ViewRect.Size(), 4);
+	FIntPoint OutputSize = FIntPoint::DivideAndRoundUp(Inputs.SceneColor.ViewRect.Size(), (GetBloomQuality() <= EBloomQuality::Q2) ? 4 : 2);
 
 	const FIntPoint& BufferSize = Inputs.SceneColor.Texture->Desc.Extent;
 
@@ -1115,7 +1116,7 @@ IMPLEMENT_GLOBAL_SHADER(FMobileSunMergeVS, "/Engine/Private/PostProcessMobile.us
 
 FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMobileSunMergeInputs& Inputs)
 {
-	FIntPoint OutputSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), 4);
+	FIntPoint OutputSize = Inputs.BloomSetup_Bloom.Texture->Desc.Extent;
 	
 	const bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
 	FRDGTextureDesc SunMergeDesc = bUseTextureArrays ? 
