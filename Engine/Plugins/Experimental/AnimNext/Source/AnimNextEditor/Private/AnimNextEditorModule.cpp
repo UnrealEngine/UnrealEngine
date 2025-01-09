@@ -10,12 +10,14 @@
 #include "SSimpleButton.h"
 #include "UncookedOnlyUtils.h"
 #include "Editor/RigVMEditorTools.h"
+#include "FindInAnimNextRigVMAsset.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Module/AnimNextModule.h"
 #include "Common/AnimNextEdGraphNodeCustomization.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "AnimNextEdGraphNode.h"
 #include "Common/AnimNextCompilerResultsTabSummoner.h"
+#include "Common/AnimNextFindTabSummoner.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Variables/VariableCustomization.h"
 #include "Variables/VariableBindingPropertyCustomization.h"
@@ -41,6 +43,7 @@
 #include "Common/AnimNextGraphItemDetails.h"
 #include "Common/AnimNextCollapseNodeItemDetails.h"
 #include "Common/AnimNextFunctionItemDetails.h"
+#include "Common/AnimNextRigVMAssetCommands.h"
 #include "Param/AnimNextActorLocatorEditor.h"
 #include "IWorkspaceEditor.h"
 #include "RigVMCommands.h"
@@ -75,6 +78,7 @@ void FAnimNextEditorModule::StartupModule()
 {
 	FVariableOverrideCommands::Register();
 	FRigVMCommands::Register();
+	FAnimNextRigVMAssetCommands::Register();
 
 	// Register settings for user editing
 	ISettingsModule& SettingsModule = FModuleManager::Get().LoadModuleChecked<ISettingsModule>("Settings");
@@ -111,6 +115,10 @@ void FAnimNextEditorModule::StartupModule()
 			TabFactories.RegisterFactory(CompilerResultsTabSummoner);
 			CompilerResultsTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
 
+			TSharedRef<FAnimNextFindTabSummoner> FindTabSummoner = MakeShared<FAnimNextFindTabSummoner>(InEditorPtr);
+			TabFactories.RegisterFactory(FindTabSummoner);
+			FindTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
 			TSharedRef<FAnimNextVariablesTabSummoner> VariablesTabSummoner = MakeShared<FAnimNextVariablesTabSummoner>(InEditorPtr);
 			TabFactories.RegisterFactory(VariablesTabSummoner);
 			VariablesTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
@@ -120,6 +128,9 @@ void FAnimNextEditorModule::StartupModule()
 	{
 		FTabManager::FTab CompilerResultsTab(FTabId(CompilerResultsTabName), ETabState::ClosedTab);
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, CompilerResultsTab);
+
+		FTabManager::FTab FindTab(FTabId(FindTabName), ETabState::ClosedTab);
+		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomMiddleDocumentArea), ELayoutExtensionPosition::After, FindTab);
 
 		FTabManager::FTab VariablesTab(FTabId(VariablesTabName), ETabState::OpenedTab);
 		InLayoutExtender.ExtendLayout(FTabId(Workspace::WorkspaceTabs::BottomLeftDocumentArea), ELayoutExtensionPosition::After, VariablesTab);
@@ -982,6 +993,31 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 						}
 					}
 				});
+				
+				// Register any general AnimNext commands on document make
+				if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
+				{
+					const TSharedRef<FUICommandList>& CommandList = WorkspaceEditor->GetToolkitCommands();
+
+					{
+						const FAnimNextRigVMAssetCommands& Commands = FAnimNextRigVMAssetCommands::Get();
+
+						auto TryFindAnimNextRigVMAsset = [WeakWorkspaceEditor]()
+						{
+							if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditorPinned = WeakWorkspaceEditor.Pin())
+							{
+								if (TSharedPtr<SDockTab> Tab = WorkspaceEditorPinned->GetTabManager()->TryInvokeTab(FTabId(FindTabName)))
+								{
+									TSharedRef<SFindInAnimNextRigVMAsset> FindInAnimNextRigVMAssetWidget = StaticCastSharedRef<SFindInAnimNextRigVMAsset>(Tab->GetContent());
+									FindInAnimNextRigVMAssetWidget->FocusForUse();
+								}
+							}
+						};
+
+						CommandList->MapAction(Commands.FindInAnimNextRigVMAsset,
+							FExecuteAction::CreateLambda(TryFindAnimNextRigVMAsset));
+					}
+				}
 			}
 		}
 

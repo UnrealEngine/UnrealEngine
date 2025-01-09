@@ -21,6 +21,7 @@ namespace UE::AnimNext::Editor
 
 const FLazyName CompilerResultsTabName("CompilerResultsTab");
 const FLazyName LogListingName("AnimNextCompilerResults");
+const FLazyName FindTabName("FindTab");
 
 struct FVariablePickerArgs;
 struct FActionMenuContextData;

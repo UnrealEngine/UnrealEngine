@@ -32,6 +32,8 @@ namespace UE::AnimNext::Editor
 	class SParameterPicker;
 	class SRigVMAssetViewRow;
 	class FVariableCustomization;
+	class FFindInAnimNextRigVMAssetResult;
+	class SFindInAnimNextRigVMAsset;
 	class FAnimNextEditorModule;
 	class FWorkspaceEditor;
 	class FAnimNextAssetItemDetails;
@@ -169,6 +171,8 @@ protected:
 	friend class UE::AnimNext::Tests::FEditor_Variables;
 	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Graphs;
 	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
+	friend class UE::AnimNext::Editor::FFindInAnimNextRigVMAssetResult;
+	friend class UE::AnimNext::Editor::SFindInAnimNextRigVMAsset;
 	friend class UE::AnimNext::Tests::FVariables;
 	friend class UE::AnimNext::Tests::FVariables_UOLBindings;
 	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
