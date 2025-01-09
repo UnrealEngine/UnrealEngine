@@ -625,8 +625,7 @@ namespace AutomationTool.Tasks
 							{
 								exportSingleSourceCommandline.AppendFormat(" --builds-metadata \"{0}\"", _parameters.Metadata);
 							}
-							IoHash destinationKeyHash = IoHash.Compute(Encoding.UTF8.GetBytes(exportNames[exportIndex]));
-							CbObjectId objectId = new CbObjectId(destinationKeyHash.ToByteArray());
+							CbObjectId objectId = CbObjectId.NewObjectId();
 							destinationId = objectId.ToString().ToLowerInvariant();
 						}
 						else
