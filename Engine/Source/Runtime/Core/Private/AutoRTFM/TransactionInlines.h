@@ -218,23 +218,27 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::Record
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, const size_t Size)
 {
-	if (0 == Size || bIsInDidAllocate)
+	if (0 == Size || bIsInAllocateFn)
 	{
 		return;
 	}
 
-	AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInDidAllocate, true);
-    const bool DidInsert = NewMemoryTracker.Insert(LogicalAddress, Size);
-    ASSERT(DidInsert);
+	AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
+	const bool DidInsert = NewMemoryTracker.Insert(LogicalAddress, Size);
+	ASSERT(DidInsert);
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidFree(void* LogicalAddress)
 {
-    ASSERT(bTrackAllocationLocations);
+	ASSERT(bTrackAllocationLocations);
 
-    // Checking if one byte is in the interval map is enough to ascertain if it
-    // is new memory and we should be worried.
-    ASSERT(bIsInDidAllocate || !NewMemoryTracker.Contains(LogicalAddress, 1));
+	// Checking if one byte is in the interval map is enough to ascertain if it
+	// is new memory and we should be worried.
+	if (!bIsInAllocateFn)
+	{
+		AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
+		ASSERT(!NewMemoryTracker.Contains(LogicalAddress, 1));
+	}
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilCommit(TFunction<void()>&& Callback)
