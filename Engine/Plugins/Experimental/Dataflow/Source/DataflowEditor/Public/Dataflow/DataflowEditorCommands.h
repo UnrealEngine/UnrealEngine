@@ -14,6 +14,7 @@ class IStructureDetailsView;
 class UDataflow;
 class UDataflowEdNode;
 struct FDataflowNode;
+class UEdGraph;
 class UEdGraphNode;
 class SDataflowGraphEditor;
 class UDataflowBaseContent;
@@ -130,7 +131,7 @@ public:
 	/*
 	*  DeleteNodes
 	*/
-	static void DeleteNodes(UDataflow* Graph, const FGraphPanelSelectionSet& SelectedNodes);
+	static void DeleteNodes(UEdGraph* EdGraph, const FGraphPanelSelectionSet& SelectedNodes);
 
 	/*
 	*  FreezeNodes
@@ -176,17 +177,17 @@ public:
 	/*
 	*  DuplicateNodes
 	*/
-	static void DuplicateNodes(UDataflow* Graph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& SelectedNodes);
+	static void DuplicateNodes(UEdGraph* EdGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& SelectedNodes);
 
 	/*
 	*  CopyNodes
 	*/
-	static void CopyNodes(UDataflow* Graph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& SelectedNodes);
+	static void CopyNodes(UEdGraph* EdGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& SelectedNodes);
 
 	/*
 	*  PasteSelectedNodes
 	*/
-	static void PasteNodes(UDataflow* Graph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor);
+	static void PasteNodes(UEdGraph* EdGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor);
 
 	/*
 	*  RenameNode

@@ -400,9 +400,9 @@ void FDataflowEditorCommands::UnfreezeNodes(UE::Dataflow::FContext& Context, con
 	}
 }
 
-void FDataflowEditorCommands::DeleteNodes(UDataflow* Graph, const FGraphPanelSelectionSet& SelectedNodes)
+void FDataflowEditorCommands::DeleteNodes(UEdGraph* EdGraph, const FGraphPanelSelectionSet& SelectedNodes)
 {
-	if (ensureMsgf(Graph != nullptr, TEXT("Warning : Failed to find valid graph.")))
+	if (ensureMsgf(EdGraph != nullptr, TEXT("Warning : Failed to find valid graph.")))
 	{
 		for (UObject* Node : SelectedNodes)
 		{
@@ -410,7 +410,7 @@ void FDataflowEditorCommands::DeleteNodes(UDataflow* Graph, const FGraphPanelSel
 			{
 				if (const TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = EdNode->GetDataflowGraph())
 				{
-					Graph->RemoveNode(EdNode);
+					EdGraph->RemoveNode(EdNode);
 					if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(EdNode->GetDataflowNodeGuid()))
 					{
 						DataflowGraph->RemoveNode(DataflowNode);
@@ -419,7 +419,7 @@ void FDataflowEditorCommands::DeleteNodes(UDataflow* Graph, const FGraphPanelSel
 			}
 			else if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(Node))
 			{
-				Graph->RemoveNode(CommentNode);
+				EdGraph->RemoveNode(CommentNode);
 			}
 
 			// Auto-rename node so that its current name is made available until it is garbage collected
@@ -519,9 +519,9 @@ static void ShowNotificationMessage(const FText& Message, const SNotificationIte
 	}
 }
 
-void FDataflowEditorCommands::DuplicateNodes(UDataflow* Graph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& SelectedNodes)
+void FDataflowEditorCommands::DuplicateNodes(UEdGraph* EdGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& SelectedNodes)
 {
-	if (ensureMsgf(Graph != nullptr, TEXT("Warning : Failed to find valid graph.")))
+	if (ensureMsgf(EdGraph != nullptr, TEXT("Warning : Failed to find valid graph.")))
 	{
 		TArray<UEdGraphNode*> SelectedEdNodes;
 		for (UObject* SelectedNode : SelectedNodes)
@@ -533,7 +533,7 @@ void FDataflowEditorCommands::DuplicateNodes(UDataflow* Graph, const TSharedPtr<
 		}
 		TArray<UEdGraphNode*> DuplicatedEdNodes;
 		const FVector2D PasteLocation = DataflowGraphEditor->GetPasteLocation();
-		UE::Dataflow::FEditAssetUtils::DuplicateNodes(Graph, SelectedEdNodes, PasteLocation, DuplicatedEdNodes);
+		UE::Dataflow::FEditAssetUtils::DuplicateNodes(EdGraph, SelectedEdNodes, PasteLocation, DuplicatedEdNodes);
 
 		// Update the selection in the Editor
 		if (DuplicatedEdNodes.Num())
@@ -559,9 +559,9 @@ void FDataflowEditorCommands::DuplicateNodes(UDataflow* Graph, const TSharedPtr<
 	}
 }
 
-void FDataflowEditorCommands::CopyNodes(UDataflow* InGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& InSelectedNodes)
+void FDataflowEditorCommands::CopyNodes(UEdGraph* EdGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor, const FGraphPanelSelectionSet& InSelectedNodes)
 {
-	if (ensureMsgf(InGraph != nullptr, TEXT("Warning : Failed to find valid graph.")))
+	if (ensureMsgf(EdGraph != nullptr, TEXT("Warning : Failed to find valid graph.")))
 	{
 		if (InSelectedNodes.Num() > 0)
 		{
@@ -595,11 +595,11 @@ void FDataflowEditorCommands::CopyNodes(UDataflow* InGraph, const TSharedPtr<SDa
 	}
 }
 
-void FDataflowEditorCommands::PasteNodes(UDataflow* Graph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor)
+void FDataflowEditorCommands::PasteNodes(UEdGraph* EdGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor)
 {
 	TArray<UEdGraphNode*> PastedEdNodes;
 	const FVector2D PasteLocation = DataflowGraphEditor->GetPasteLocation();
-	UE::Dataflow::FEditAssetUtils::PasteNodesFromClipboard(Graph, PasteLocation, PastedEdNodes);
+	UE::Dataflow::FEditAssetUtils::PasteNodesFromClipboard(EdGraph, PasteLocation, PastedEdNodes);
 
 	// select the pasted nodes
 	if (PastedEdNodes.Num())

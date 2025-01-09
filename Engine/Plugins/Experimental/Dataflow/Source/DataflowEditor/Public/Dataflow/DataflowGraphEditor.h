@@ -181,6 +181,9 @@ private:
 	/** Text for overlay message in graph editor panel */
 	FText GetGraphEditorOverlayText() const;
 
+	/** get the dataflow asset from the edGraph being edited */
+	UDataflow* GetDataflowAsset() const;
+
 	FDataflowEditorCommands::FOnDragDropEventCallback OnDragDropEventCallback;
 	FDataflowEditorCommands::FGraphEvaluationCallback EvaluateGraphCallback;
 
@@ -188,7 +191,7 @@ private:
 	TWeakObjectPtr<UObject> AssetOwner;
 
 	/** The dataflow asset associated with this graph */
-	TWeakObjectPtr<UDataflow> DataflowAsset;
+	TWeakObjectPtr<UEdGraph> EdGraphWeakPtr;
 
 	/** Command list associated with this graph editor */
 	TSharedPtr<FUICommandList> GraphEditorCommands;
