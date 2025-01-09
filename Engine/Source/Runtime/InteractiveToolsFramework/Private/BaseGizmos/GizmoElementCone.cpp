@@ -47,12 +47,20 @@ FInputRayHit UGizmoElementCone::LineTrace(const UGizmoViewContext* ViewContext, 
 		const FVector WorldDirection = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(Direction);
 		const FVector WorldOrigin = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(FVector::ZeroVector) - WorldDirection * PixelHitThresholdAdjust;
 
+		// due to numerical imprecision, the ray origin needs to be clamped in ortho views
+		// (cf. UEditorInteractiveToolsContext::GetRayFromMousePos)
+		FVector ClampedRayOrigin(RayOrigin);
+		if (!ViewContext->IsPerspectiveProjection())
+		{
+			ClampedRayOrigin.Z = FMath::Clamp(RayOrigin.Z, -UE_OLD_HALF_WORLD_MAX, UE_OLD_HALF_WORLD_MAX);
+		}
+		
 		GizmoMath::RayConeIntersection(
 			WorldOrigin,
 			WorldDirection,
 			CosAngle,
 			WorldHeight,
-			RayOrigin, RayDirection,
+			ClampedRayOrigin, RayDirection,
 			bIntersects, RayParam);
 
 		if (bIntersects)

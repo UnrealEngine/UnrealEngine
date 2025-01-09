@@ -106,6 +106,14 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 				return FInputRayHit();
 			}
 
+			// due to numerical imprecision, the ray origin needs to be clamped in ortho views
+			// (cf. UEditorInteractiveToolsContext::GetRayFromMousePos)
+			FVector ClampedRayOrigin(RayOrigin);
+			if (!ViewContext->IsPerspectiveProjection())
+			{
+				ClampedRayOrigin.Z = FMath::Clamp(RayOrigin.Z, -UE_OLD_HALF_WORLD_MAX, UE_OLD_HALF_WORLD_MAX);
+			}
+
 			// Line trace against a set of cylinders approximating the shape of the torus
 			for (int32 i = 0; i < NumCylinders; i++)
 			{
@@ -130,7 +138,7 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 					CylinderDirection,
 					CylinderRadius,
 					CylinderHeight,
-					RayOrigin, RayDirection,
+					ClampedRayOrigin, RayDirection,
 					bIntersects, RayParam);
 
 				// Update with closest hit depth
