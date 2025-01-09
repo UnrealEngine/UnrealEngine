@@ -1962,14 +1962,13 @@ bool FPackageName::DoesPackageExist(const FPackagePath& PackagePath, bool bMatch
 
 FPackageName::EPackageLocationFilter FPackageName::DoesPackageExistEx(const FPackagePath& PackagePath, EPackageLocationFilter Filter, bool bMatchCaseOnDisk, FPackagePath* OutPackagePath)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPackageName::DoesPackageExistEx);
-
 	// DoesPackageExist returns false for local filenames that are in unmounted directories, even if those files exist on the local disk
 	if (!PackagePath.IsMountedPath())
 	{
 		return EPackageLocationFilter::None;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPackageName::DoesPackageExistEx);
 
 #if WITH_EDITOR
 	IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();

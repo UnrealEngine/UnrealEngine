@@ -619,11 +619,14 @@ struct FAsyncPackageDesc2
 	FPackageReferencer PackageReferencer;
 	// Packages with a a custom name can't be imported
 	bool bCanBeImported;
+	// Package is a zen package or should be loaded using linkerload
+	bool bIsZenPackage;
 
 	static FAsyncPackageDesc2 FromPackageRequest(
 		FPackageRequest& Request,
 		FName UPackageName,
-		FPackageId PackageIdToLoad)
+		FPackageId PackageIdToLoad,
+		bool bIsZenPackage)
 	{
 		return FAsyncPackageDesc2
 		{
@@ -641,10 +644,11 @@ struct FAsyncPackageDesc2
 			MoveTemp(Request.PackagePath),
 			Request.PackageReferencer,
 #if WITH_EDITOR
-			true
+			true,
 #else
-			Request.CustomName.IsNone()
+			Request.CustomName.IsNone(),
 #endif
+			bIsZenPackage
 		};
 	}
 
@@ -653,7 +657,8 @@ struct FAsyncPackageDesc2
 		FName UPackageName,
 		FPackageId ImportedPackageId,
 		FPackageId PackageIdToLoad,
-		FPackagePath&& PackagePathToLoad)
+		FPackagePath&& PackagePathToLoad,
+		bool bIsZenPackage)
 	{
 		return FAsyncPackageDesc2
 		{
@@ -670,7 +675,8 @@ struct FAsyncPackageDesc2
 			UPackageName,
 			MoveTemp(PackagePathToLoad),
 			FPackageReferencer::FromImport(ImportingPackageDesc.UPackageName),
-			true
+			true,
+			bIsZenPackage
 		};
 	}
 };
@@ -1081,6 +1087,8 @@ private:
 	int32 PackageObjectIndex = -1;
 	int32 RefCount = 0;
 	int32 ExportCount = -1;
+	EPackageExtension PackageHeaderExtension = EPackageExtension::Unspecified;
+	bool bIsZenPackage = true;
 	bool bAreAllPublicExportsLoaded = false;
 	bool bIsMissing = false;
 	bool bHasFailed = false;
@@ -1110,6 +1118,21 @@ public:
 	inline bool HasPackage() const
 	{
 		return PackageObjectIndex >= 0;
+	}
+
+	inline bool HasErrors() const
+	{
+		return bHasFailed || bIsMissing;
+	}
+
+	inline bool IsZenPackage() const
+	{
+		return bIsZenPackage;
+	}
+
+	inline EPackageExtension GetPackageHeaderExtension() const
+	{
+		return PackageHeaderExtension;
 	}
 
 	inline UPackage* GetPackage() const
@@ -1326,7 +1349,7 @@ public:
 		return *PackageRef;
 	}
 
-	inline FLoadedPackageRef& AddPackageRef(FPackageId PackageId, FName PackageNameIfKnown)
+	inline FLoadedPackageRef& AddPackageRef(FPackageId PackageId, FName PackageNameIfKnown, bool bIsZenPackageIfKnown, EPackageExtension PackageHeaderExtensionIfKnown)
 	{
 		LLM_SCOPE_BYNAME(TEXT("AsyncLoadPackageStore"));
 
@@ -1442,6 +1465,10 @@ public:
 					}
 				}
 			}
+
+			// Must be done last since we may reset PackageRef during RemoveUnreferencedObsoletePackage above
+			PackageRef.PackageHeaderExtension = PackageHeaderExtensionIfKnown;
+			PackageRef.bIsZenPackage = bIsZenPackageIfKnown;
 		}
 		++PackageRef.RefCount;
 		return PackageRef;
@@ -1903,16 +1930,21 @@ struct FPackageImportStore
 	}
 
 public:
-	FLoadedPackageRef& AddImportedPackageReference(FPackageId ImportedPackageId, FName PackageNameIfKnown)
+	bool ContainsImportedPackageReference(FPackageId ImportedPackageId)
 	{
-		return GlobalImportStore.AddPackageRef(ImportedPackageId, PackageNameIfKnown);
+		return !!GlobalImportStore.FindPackageRef(ImportedPackageId);
+	}
+
+	FLoadedPackageRef& AddImportedPackageReference(FPackageId ImportedPackageId, FName PackageNameIfKnown, bool bIsZenPackageIfKnown, EPackageExtension PackageHeaderExtensionIfKnown)
+	{
+		return GlobalImportStore.AddPackageRef(ImportedPackageId, PackageNameIfKnown, bIsZenPackageIfKnown, PackageHeaderExtensionIfKnown);
 	}
 
 	void AddPackageReference(const FAsyncPackageDesc2& Desc)
 	{
 		if (Desc.bCanBeImported)
 		{
-			FLoadedPackageRef& PackageRef = GlobalImportStore.AddPackageRef(Desc.UPackageId, Desc.UPackageName);
+			FLoadedPackageRef& PackageRef = GlobalImportStore.AddPackageRef(Desc.UPackageId, Desc.UPackageName, Desc.bIsZenPackage, Desc.PackagePathToLoad.GetHeaderExtension());
 			PackageRef.ClearErrorFlags();
 		}
 	}
@@ -3977,7 +4009,6 @@ private:
 #endif
 
 		if (!PackageNameToLoad.IsNone() &&
-			FPackagePath::TryFromPackageName(PackageNameToLoad, OutPackagePath) &&
 			FPackageName::DoesPackageExistEx(OutPackagePath, FPackageName::EPackageLocationFilter::FileSystem,
 				bMatchCaseOnDisk, &OutPackagePath) != FPackageName::EPackageLocationFilter::None)
 		{
@@ -4812,8 +4843,19 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT
 			bool bIsZenPackage = true;
-			FName CorrectedPackageName;
-			if (TryGetPackagePathFromFileSystem(PackageNameToLoad, UPackageName, Request.PackagePath))
+			FPackagePath::TryFromPackageName(PackageNameToLoad, Request.PackagePath);
+
+			// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
+			if (FLoadedPackageRef* PackageRef = GlobalImportStore.FindPackageRef(PackageIdToLoad))
+			{
+				if (!PackageRef->HasErrors())
+				{
+					bIsZenPackage = PackageRef->IsZenPackage();
+					Request.PackagePath.SetHeaderExtension(PackageRef->GetPackageHeaderExtension());
+					PackageStatus = EPackageStoreEntryStatus::Ok;
+				}
+			}
+			else if (TryGetPackagePathFromFileSystem(PackageNameToLoad, UPackageName, Request.PackagePath))
 			{
 				bIsZenPackage = false;
 				PackageStatus = EPackageStoreEntryStatus::Ok;
@@ -4836,7 +4878,7 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 				UPackageName = Request.CustomName;
 			}
 
-			FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageRequest(Request, UPackageName, PackageIdToLoad);
+			FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageRequest(Request, UPackageName, PackageIdToLoad, bIsZenPackage);
 			if (PackageStatus == EPackageStoreEntryStatus::Missing)
 			{
 				QueueMissingPackage(ThreadState, PackageDesc, MoveTemp(Request.PackageLoadedDelegate), MoveTemp(Request.PackageProgressDelegate));
@@ -5452,15 +5494,26 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				ImportedPackageNameToLoad = NAME_None;
 			}
 		}
-		ImportedPackageStatus = PackageStore.GetPackageStoreEntry(ImportedPackageIdToLoad, ImportedPackageUPackageName,
-			ImportedPackageEntry);
+		ImportedPackageStatus = PackageStore.GetPackageStoreEntry(ImportedPackageIdToLoad, ImportedPackageUPackageName, ImportedPackageEntry);
 
 		FPackagePath ImportedPackagePath;
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT || WITH_EDITOR
-		bool bIsZenPackage = !LinkerLoadState.IsSet();
+		bool bIsZenPackage = true;
 		bool bIsZenPackageImport = true;
-		FName CorrectedPackageName;
-		if (AsyncLoadingThread.TryGetPackagePathFromFileSystem(ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackagePath))
+		FPackagePath::TryFromPackageName(ImportedPackageNameToLoad, ImportedPackagePath);
+		bIsZenPackage = !LinkerLoadState.IsSet();
+
+		// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
+		if (FLoadedPackageRef* PackageRef = AsyncLoadingThread.GlobalImportStore.FindPackageRef(ImportedPackageId))
+		{
+			if (!PackageRef->HasErrors())
+			{
+				bIsZenPackageImport = PackageRef->IsZenPackage();
+				ImportedPackagePath.SetHeaderExtension(PackageRef->GetPackageHeaderExtension());
+				ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
+			}
+		}
+		else if (AsyncLoadingThread.TryGetPackagePathFromFileSystem(ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackagePath))
 		{
 			bIsZenPackageImport = false;
 			ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
@@ -5470,7 +5523,10 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		constexpr bool bIsZenPackageImport = true;
 #endif
 
-		FLoadedPackageRef& ImportedPackageRef = ImportStore.AddImportedPackageReference(ImportedPackageId, ImportedPackageUPackageName);
+		FLoadedPackageRef& ImportedPackageRef = ImportStore.AddImportedPackageReference(ImportedPackageId, ImportedPackageUPackageName, bIsZenPackageImport, ImportedPackagePath.GetHeaderExtension());
+		checkf(ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageRef.IsZenPackage() == bIsZenPackageImport, TEXT("ImportPackageStatus(%d) != EPackageStoreEntryStatus::Missing(%d) || IsZenPackage(%d) != bIsZenPackageImport(%d)"), ImportedPackageStatus, EPackageStoreEntryStatus::Missing, ImportedPackageRef.IsZenPackage(), bIsZenPackageImport);
+		checkf(ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageRef.GetPackageHeaderExtension() == ImportedPackagePath.GetHeaderExtension(), TEXT("ImportPackageStatus(%d) != EPackageStoreEntryStatus::Missing(%d) || ImportedPackageRef.GetPackageHeaderExtension()(%d) != ImportedPackagePath.GetHeaderExtension()(%d)"), ImportedPackageStatus, EPackageStoreEntryStatus::Missing, ImportedPackageRef.GetPackageHeaderExtension(), ImportedPackagePath.GetHeaderExtension());
+
 #if WITH_EDITOR
 		if (AsyncLoadingThread.UncookedPackageLoader && ImportedPackageStatus == EPackageStoreEntryStatus::Ok && !bIsZenPackageImport)
 		{
@@ -5480,6 +5536,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("ImportPackages: LoadUncookedImport"), TEXT("Loading imported uncooked package '%s' '0x%s'"), *ImportedPackageNameToLoad.ToString(), *LexToString(ImportedPackageId));
 				check(IsInGameThread());
 				IoBatch.Issue(); // The batch might already contain requests for packages being imported from the uncooked one we're going to load so make sure that those are started before blocking
+				check(!ImportedPackagePath.IsEmpty());
 				int32 ImportRequestId = AsyncLoadingThread.UncookedPackageLoader->LoadPackage(ImportedPackagePath, NAME_None, FLoadPackageAsyncDelegate(), PKG_None, INDEX_NONE, 0, nullptr, LOAD_None);
 				AsyncLoadingThread.UncookedPackageLoader->FlushLoading({ImportRequestId});
 				UncookedPackage = FindObjectFast<UPackage>(nullptr, ImportedPackagePath.GetPackageFName());
@@ -5594,7 +5651,7 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 		}
 		else
 		{
-			FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageImport(Desc, ImportedPackageUPackageName, ImportedPackageId, ImportedPackageIdToLoad, MoveTemp(ImportedPackagePath));
+			FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageImport(Desc, ImportedPackageUPackageName, ImportedPackageId, ImportedPackageIdToLoad, MoveTemp(ImportedPackagePath), bIsZenPackageImport);
 			ImportedPackage = AsyncLoadingThread.FindOrInsertPackage(ThreadState, PackageDesc, bInserted, this);
 		}
 
