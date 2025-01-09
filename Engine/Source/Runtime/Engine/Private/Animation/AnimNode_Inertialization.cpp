@@ -422,9 +422,14 @@ void FAnimNode_Inertialization::Update_AnyThread(const FAnimationUpdateContext& 
 				}
 			}
 		});
-	}
 
-	Source.Update(Context);
+		// Context message stack lifetime is scope based so we need to call Source.Update() before exiting the scope of the message above.
+		Source.Update(Context);
+	}
+	else
+	{
+		Source.Update(Context);
+	}
 
 	// Accumulate delta time between calls to Evaluate_AnyThread
 	DeltaTime += Context.GetDeltaTime();
