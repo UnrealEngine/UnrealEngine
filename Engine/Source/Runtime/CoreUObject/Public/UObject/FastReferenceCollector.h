@@ -19,7 +19,10 @@
 #include "UObject/GCObject.h"
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMVerseStruct.h"
 #endif
 
 #if ENABLE_GC_HISTORY
@@ -337,6 +340,9 @@ private:
 	// This is set by GC when processing references from the current referencing object
 	UObject* ReferencingObject = nullptr;
 	TConstArrayView<UObject*> InitialObjects;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TConstArrayView<Verse::VNativeStruct*> InitialNativeStructs;
+#endif
 public:
 	UE_NONCOPYABLE(FWorkerContext);
 	COREUOBJECT_API FWorkerContext();
@@ -379,6 +385,17 @@ public:
 		check(PaddedObjects.IsEmpty() || PaddedObjects.GetData()[PaddedObjects.Num() + ObjectLookahead - 1]->IsValidLowLevel() );
 		InitialObjects = PaddedObjects;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TConstArrayView<Verse::VNativeStruct*> GetInitialNativeStructs() { return InitialNativeStructs; }	
+
+	void ResetInitialNativeStructs() { InitialNativeStructs = {}; }
+
+	void SetInitialNativeStructs(TConstArrayView<Verse::VNativeStruct*> NativeStructs)
+	{
+		InitialNativeStructs = NativeStructs;
+	}
+#endif
 
 	/** Returns the size of memory allocated by internal arrays */
 	int64 GetAllocatedSize() const
@@ -887,6 +904,11 @@ StoleContext:
 			Dispatcher.HandleKillableReference(*InitialReference, EMemberlessId::InitialReference, EOrigin::Other);
 		}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		// Just process native structs once
+		ProcessNativeStructs(Dispatcher, Context.InitialNativeStructs);
+#endif
+
 		TConstArrayView<UObject*> CurrentObjects = Context.InitialObjects;
 		while (true)
 		{
@@ -986,7 +1008,23 @@ private:
 		}
 	}
 
-	// Some helper templates to detect if the DispatcherType supports FlushWord
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FORCEINLINE_DEBUGGABLE void ProcessNativeStructs(DispatcherType& Dispatcher, TConstArrayView<Verse::VNativeStruct*> CurrentNativeStructs)
+	{
+		// Not doing any prefetching here, as expected number of native structs is currently small
+		for (Verse::VNativeStruct* NativeStruct : CurrentNativeStructs)
+		{
+			Verse::VEmergentType* EmergentType = NativeStruct->GetEmergentType();
+			UVerseStruct* VerseStruct = CastChecked<UVerseStruct>(Verse::VNativeStruct::GetUScriptStruct(*EmergentType));
+			FSchemaView Schema = VerseStruct->ReferenceSchema.Get();
+			check(!Schema.IsEmpty()); // Native structs with empty schemas should not be in the list to begin with
+			typename DispatcherType::SchemaStackScopeType SchemaStack(Dispatcher.Context, Schema);
+			Private::VisitMembers(Dispatcher, Schema, (uint8*)NativeStruct->GetStruct());
+		}
+	}
+#endif
+
+	// Some helper templates to detect if the DispatcherType supports FlushWork
 	template <typename T, typename = void>
 	struct HasFlushWork : std::false_type {};
 

@@ -14,6 +14,10 @@
 #include "UObject/CookedMetaData.h"
 #endif
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "UObject/GarbageCollectionSchema.h"
+#endif
+
 UVerseStruct::UVerseStruct(
 	const FObjectInitializer& ObjectInitializer,
 	UScriptStruct* InSuperStruct,
@@ -143,5 +147,29 @@ void UVerseStruct::AddReferencedObjects(UObject* InThis, FReferenceCollector& Co
 	Super::AddReferencedObjects(InThis, Collector);
 	UVerseStruct* This = static_cast<UVerseStruct*>(InThis);
 	Collector.AddReferencedVerseValue(This->EmergentType);
+}
+
+void UVerseStruct::AssembleReferenceTokenStream(bool bForce /*= false*/)
+{
+	if (!ReferenceSchema.Get().IsEmpty() && !bForce)
+	{
+		return;
+	}
+
+	if (MinAlignment < sizeof(UObject*))
+	{
+		return;
+	}
+
+	UE::GC::FSchemaBuilder Schema(GetStructureSize());
+	UE::GC::FPropertyStack DebugPath;
+	FStructProperty DummyStructProperty(nullptr, NAME_None, RF_Public);
+	DummyStructProperty.Struct = this;
+	TArray<const FStructProperty*> EncounteredStructProps;
+	// By going through FStructProperty::EmitReferenceInfo, we get proper handling of native ARO (ICppStructOps::AddStructReferencedObjects)
+	DummyStructProperty.EmitReferenceInfo(Schema, 0, EncounteredStructProps, DebugPath);
+
+	UE::GC::FSchemaView View(Schema.Build(), UE::GC::EOrigin::Other);
+	ReferenceSchema.Set(View);
 }
 #endif

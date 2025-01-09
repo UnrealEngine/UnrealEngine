@@ -20,8 +20,16 @@ DEFINE_DERIVED_VCPPCLASSINFO(VNativeStruct);
 template <typename TVisitor>
 void VNativeStruct::VisitReferencesImpl(TVisitor& Visitor)
 {
-	// Visit the portion of this struct that is known to Verse
 	const VEmergentType* EmergentType = GetEmergentType();
+
+	// If this struct can contain references, queue it for a later visit by the UE ARO
+	const VClass& Class = EmergentType->Type->StaticCast<VClass>();
+	if (Class.IsNativeStructWithObjectReferences())
+	{
+		Visitor.MarkNativeStructAsReachable(this);
+	}
+
+	// Visit the portion of this struct that is known to Verse
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
 	{

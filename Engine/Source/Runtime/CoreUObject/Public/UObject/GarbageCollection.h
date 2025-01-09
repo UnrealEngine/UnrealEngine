@@ -17,6 +17,13 @@
 
 class UObject;
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+namespace Verse
+{
+struct VNativeStruct;
+}
+#endif
+
 /** Context sensitive keep flags for garbage collection */
 #define GARBAGE_COLLECTION_KEEPFLAGS	(GIsEditor ? RF_Standalone : RF_NoFlags)
 
@@ -91,6 +98,11 @@ COREUOBJECT_API bool ShouldFrankenGCRun();
 
 /** True during the whole time that Franken GC is collecting from both Verse and UE */
 extern COREUOBJECT_API bool GIsFrankenGCCollecting;
+
+/**
+* Report a Verse native struct that needs to be examined further
+*/
+COREUOBJECT_API void MarkNativeStructAsReachable(::Verse::VNativeStruct* NativeStruct);
 #endif
 
 } // namespace UE::GC

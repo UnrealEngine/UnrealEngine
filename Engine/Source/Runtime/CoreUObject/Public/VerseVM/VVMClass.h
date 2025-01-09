@@ -150,6 +150,7 @@ struct VClass : VNamedType
 
 	EKind GetKind() const { return Kind; }
 	bool IsNativeRepresentation() const { return bNativeRepresentation; }
+	bool IsNativeStructWithObjectReferences() const { return bNativeStructWithObjectReferences; }
 	bool IsStruct() const { return GetKind() == EKind::Struct; }
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsInterface() const { return GetKind() == EKind::Interface; }
@@ -253,9 +254,10 @@ private:
 	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(const VArchetype::VEntry&, const uint32)>&& CreateProperty);
 	void ValidateShape();
 
-	bool bNativeRepresentation;
-
 	EKind Kind;
+
+	bool bNativeRepresentation;
+	bool bNativeStructWithObjectReferences;
 
 	// Super classes and interfaces. The single superclass is always first.
 	uint32 NumInherited;

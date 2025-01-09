@@ -57,7 +57,9 @@
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMMarkStack.h"
+#include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMVerseStruct.h"
 #endif
 
 /*-----------------------------------------------------------------------------
@@ -584,6 +586,10 @@ namespace UE::GC::Private
 	static TExpandingChunkedList<UObject*> GReachableObjects;
 	/** List of FUObjectItems representing cluster root objects marker as reachable by GC barrier (see UObject::MarkAsReachable()) */
 	static TExpandingChunkedList<FUObjectItem*> GReachableClusters;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	/** List of Verse::VNativeStructs that can reference further objects and VCells */
+	static TExpandingChunkedList<Verse::VNativeStruct*> GReachableNativeStructs;
+#endif
 
 	using FGatherUnreachableObjectsState = TThreadedGather<TArray<UE::GC::FUnreachableObject>>;
 	static FGatherUnreachableObjectsState GGatherUnreachableObjectsState;
@@ -3936,6 +3942,9 @@ class FRealtimeGC : public FGarbageCollectionTracer
 	UE::Tasks::TTask<void> InitialCollection;
 	TArray<UObject**> InitialReferences;
 	TArray<UObject*> InitialObjects;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TArray<Verse::VNativeStruct*> InitialNativeStructs;
+#endif
 
 	void BeginInitialReferenceCollection(EGCOptions Options)
 	{
@@ -3984,6 +3993,9 @@ class FRealtimeGC : public FGarbageCollectionTracer
 
 			Context.ResetInitialObjects();
 			Context.InitialNativeReferences = TConstArrayView<UObject**>();
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			Context.ResetInitialNativeStructs();
+#endif
 
 			GReachabilityState.CheckIfAnyContextIsSuspended();
 		}
@@ -4321,6 +4333,9 @@ private:
 		GObjectCountDuringLastMarkPhase.Reset();
 		
 		InitialObjects.Reset();
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		InitialNativeStructs.Reset();
+#endif
 
 		// Make sure GC referencer object is checked for references to other objects even if it resides in permanent object pool
 		if (FPlatformProperties::RequiresCookedData() && GUObjectArray.IsDisregardForGC(FGCObject::GGCObjectReferencer))
@@ -4354,7 +4369,19 @@ private:
 			Context = GReachabilityState.GetContextArray()[0];
 			Context->bDidWork = false;
 			InitialObjects.Reset();
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			InitialNativeStructs.Reset();
+#endif
 		}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		// Process native structs first as this may modify GReachableObjects used below
+		if (!Private::GReachableNativeStructs.IsEmpty())
+		{
+			V_DIE_UNLESS(GIsFrankenGCCollecting);
+			Private::GReachableNativeStructs.PopAllAndEmpty(InitialNativeStructs);
+		}
+#endif
 
 		if (!Private::GReachableObjects.IsEmpty())
 		{
@@ -4382,6 +4409,9 @@ private:
 		}
 
 		Context->SetInitialObjectsUnpadded(InitialObjects);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Context->SetInitialNativeStructs(InitialNativeStructs);
+#endif
 
 		PerformReachabilityAnalysisOnObjects(Context, Options);
 
@@ -4430,7 +4460,12 @@ public:
 						break;
 					}
 				}
-				else if (Private::GReachableObjects.IsEmpty() && Private::GReachableClusters.IsEmpty())
+				else if (Private::GReachableObjects.IsEmpty()
+					&& Private::GReachableClusters.IsEmpty()
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+					&& Private::GReachableNativeStructs.IsEmpty()
+#endif					
+					)
 				{
 					// We terminate verse GC here now that both sides have nothing left to mark.
 					// This check must happen only when !IsSuspended, so verse GC can no longer add to GReachableObjects.
@@ -6297,6 +6332,13 @@ FORCEINLINE static void MarkAsReachable(const UObjectBase* Obj)
 	}
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UE::GC::MarkNativeStructAsReachable(Verse::VNativeStruct* NativeStruct)
+{
+	UE::GC::Private::GReachableNativeStructs.Push(NativeStruct);
+}
+#endif
+
 void UObjectBase::MarkAsReachable() const
 {
 	// It is safe to perform mark as reachable in the open - the worst case is that we'll mark an object reachable that
@@ -6923,6 +6965,9 @@ ELoot StealWork(FWorkerContext& Context, FReferenceCollector& Collector, FWorkBl
 		{
 			Context.InitialNativeReferences = StolenContext->InitialNativeReferences;
 			Context.SetInitialObjectsPrepadded(StolenContext->GetInitialObjects());
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			Context.SetInitialNativeStructs(StolenContext->GetInitialNativeStructs());
+#endif
 			return ELoot::Context;
 		}
 	}
@@ -6994,8 +7039,14 @@ TArrayView<FWorkerContext*> InitializeAsyncProcessingContexts(FWorkerContext& In
 
 	TConstArrayView<UObject*> InitialObjects = InContext.GetInitialObjects();
 	TConstArrayView<UObject**> InitialReferences = InContext.InitialNativeReferences;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	TConstArrayView<Verse::VNativeStruct*> InitialNativeStructs = InContext.GetInitialNativeStructs();
+#endif
 	const int32 ObjPerWorker = (InitialObjects.Num() + GReachabilityState.GetNumWorkers() - 1) / GReachabilityState.GetNumWorkers();
 	const int32 RefPerWorker = (InitialReferences.Num() + GReachabilityState.GetNumWorkers() - 1) / GReachabilityState.GetNumWorkers();
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	const int32 StructPerWorker = (InitialNativeStructs.Num() + GReachabilityState.GetNumWorkers() - 1) / GReachabilityState.GetNumWorkers();
+#endif
 
 	// Distribute initial workload across worker contexts
 	for (FWorkerContext* Context : Contexts)
@@ -7004,6 +7055,9 @@ TArrayView<FWorkerContext*> InitializeAsyncProcessingContexts(FWorkerContext& In
 		// Initial objects is already padded at the end and its safe to prefetch in the middle too
 		Context->SetInitialObjectsPrepadded(InitialObjects.Mid(Idx * ObjPerWorker, ObjPerWorker));
 		Context->InitialNativeReferences = InitialReferences.Mid(Idx * RefPerWorker, RefPerWorker);
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Context->SetInitialNativeStructs(InitialNativeStructs.Mid(Idx * StructPerWorker, StructPerWorker));
+#endif
 	}
 
 	return Contexts;
@@ -7072,6 +7126,9 @@ void ProcessAsync(void (*ProcessSync)(void*, FWorkerContext&), void* Processor, 
 		// Reset initial object sets so that we don't process again them in the next iteration or when we're done processing references
 		Context->ResetInitialObjects();
 		Context->InitialNativeReferences = TConstArrayView<UObject**>();
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		Context->ResetInitialNativeStructs();
+#endif
 
 		// Update contexts' suspended state. This is necessary because some context may have their work stolen and never started (resumed) work.
 		if (Context->ObjectsToSerialize.HasWork())

@@ -5,6 +5,10 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMVerseStruct.h"
+#endif
+
 namespace UE::GC {
 
 //////////////////////////////////////////////////////////////////////////
@@ -884,18 +888,28 @@ void DumpSchemaStats(FOutputDevice& Out)
 	FTotals Structs;
 	uint32 NumClasses = 0;
 
-	// Create all type stats
+	auto GatherStats = [&Classes, &Structs, &NumClasses](FSchemaView Schema)
+		{
+			++NumClasses;
+			FSchemaStats& ClassStat = Classes.TypeStats.FindOrAdd(Schema.GetWords());
+			if (ClassStat.NumMembers == 0 && !Schema.IsEmpty())
+			{
+				ClassStat = FSchemaStats(Schema, Structs.TypeStats);
+				Classes.NumMembers += ClassStat.NumMembers;
+			}
+		};
+
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
-		FSchemaView ClassSchema = It->ReferenceSchema.Get();
-		++NumClasses;
-		FSchemaStats& ClassStat = Classes.TypeStats.FindOrAdd(ClassSchema.GetWords());
-		if (ClassStat.NumMembers == 0 && !ClassSchema.IsEmpty())
-		{
-			ClassStat = FSchemaStats(ClassSchema, Structs.TypeStats);
-			Classes.NumMembers += ClassStat.NumMembers;
-		}
+		GatherStats(It->ReferenceSchema.Get());
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	for (TObjectIterator<UVerseStruct> It; It; ++It)
+	{
+		GatherStats(It->ReferenceSchema.Get());
+	}
+#endif
 
 	// Link up stats pointers after all stats have been created
 	for (TPair<const void*, FSchemaStats>& Pair : Classes.TypeStats)
@@ -951,18 +965,30 @@ uint32 CountSchemas(uint32& OutNumWords)
 	// Create all schema stats
 	TMap<const void*, FSchemaStats> ClassStats;
 	TMap<const void*, FSchemaStats> StructStats;
+
+	auto CountSchema = [&ClassStats, &StructStats](FSchemaView Schema)
+		{
+			if (!Schema.IsEmpty())
+			{
+				FSchemaStats& Stat = ClassStats.FindOrAdd(Schema.GetWords());
+				if (Stat.NumMembers == 0)
+				{
+					Stat = FSchemaStats(Schema, StructStats);
+				}
+			}
+		};
+
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
-		FSchemaView ClassSchema = It->ReferenceSchema.Get();
-		if (!ClassSchema.IsEmpty())
-		{
-			FSchemaStats& ClassStat = ClassStats.FindOrAdd(ClassSchema.GetWords());
-			if (ClassStat.NumMembers == 0)
-			{
-				ClassStat = FSchemaStats(ClassSchema, StructStats);
-			}
-		}
+		CountSchema(It->ReferenceSchema.Get());
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	for (TObjectIterator<UVerseStruct> It; It; ++It)
+	{
+		CountSchema(It->ReferenceSchema.Get());
+	}
+#endif
 
 	// Calculate total words
 	OutNumWords = 0;

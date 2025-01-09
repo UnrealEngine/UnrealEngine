@@ -8,6 +8,7 @@
 #include "UObject/Package.h"
 #include "VerseVM/VVMVerseEffectSet.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "UObject/GarbageCollection.h"
 #include "VerseVM/VVMEmergentType.h"
 #endif
 
@@ -73,8 +74,12 @@ public:
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	void AssembleReferenceTokenStream(bool bForce = false);
 
 	Verse::TWriteBarrier<Verse::VEmergentType> EmergentType;
+
+	/** GC schema if needed, finalized in AssembleReferenceTokenStream */
+	UE::GC::FSchemaOwner ReferenceSchema;
 #endif
 
 	virtual FString GetAuthoredNameForField(const FField* Field) const override;

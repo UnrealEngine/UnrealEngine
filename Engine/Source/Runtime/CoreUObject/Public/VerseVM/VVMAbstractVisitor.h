@@ -16,6 +16,8 @@ class UObject;
 namespace Verse
 {
 
+struct VNativeStruct;
+
 struct COREUOBJECT_API FAbstractVisitor
 {
 	UE_NONCOPYABLE(FAbstractVisitor);
@@ -94,6 +96,7 @@ struct COREUOBJECT_API FAbstractVisitor
 
 	bool IsMarked(VCell* InCell, const TCHAR* ElementName) { return true; }
 	void ReportNativeBytes(size_t Bytes) {}
+	void MarkNativeStructAsReachable(VNativeStruct* NativeStruct) {}
 
 	// Mimic FStructuredArchiveVisitor so Visit overloads can call these unconditionally.
 

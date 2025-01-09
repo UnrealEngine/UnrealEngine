@@ -22,6 +22,8 @@ struct VNativeStruct : VObject
 	CppStructType& GetStruct();
 	void* GetStruct();
 
+	static UScriptStruct* GetUScriptStruct(VEmergentType& EmergentType);
+
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>
 	static VNativeStruct& New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);
@@ -31,11 +33,8 @@ struct VNativeStruct : VObject
 
 protected:
 	friend class FInterpreter;
-	friend struct VNativeRef;
 
 	static std::byte* AllocateCell(FAllocationContext Context, VEmergentType& EmergentType);
-
-	static UScriptStruct* GetUScriptStruct(VEmergentType& EmergentType);
 
 	template <class CppStructType>
 	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct);

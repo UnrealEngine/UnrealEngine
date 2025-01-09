@@ -5,6 +5,7 @@
 #include "Async/ExternalMutex.h"
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/GarbageCollectionSchema.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
@@ -172,8 +173,9 @@ VClass::VClass(
 		InAttributes,
 		InImportStruct,
 		bInNativeBound)
-	, bNativeRepresentation(bInNativeRepresentation)
 	, Kind(InKind)
+	, bNativeRepresentation(bInNativeRepresentation)
+	, bNativeStructWithObjectReferences(false)
 	, NumInherited(InInherited.Num())
 {
 	checkSlow(!IsNativeBound() || IsNativeRepresentation());
@@ -554,20 +556,12 @@ void VClass::ValidateShape()
 	{
 		UScriptStruct::ICppStructOps* CppStructOps = UeStruct->GetCppStructOps();
 		V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
-		// We cannot handle native ARO yet.
-		V_DIE_IF(CppStructOps->HasAddStructReferencedObjects());
 
 		for (auto It = UeStruct->EmergentType->Shape->CreateFieldsIterator(); It; ++It)
 		{
 			switch (It->Value.Type)
 			{
 				case EFieldType::FProperty:
-				{
-					// We cannot handle native schema-based references yet.
-					TArray<const FStructProperty*> EncounteredStructProps;
-					V_DIE_IF(It->Value.UProperty->ContainsObjectReference(EncounteredStructProps));
-					break;
-				}
 				case EFieldType::FVerseProperty:
 					// These are traced by VNativeStruct.
 					break;
@@ -789,6 +783,11 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		V_DIE_UNLESS(CDO);
 		FOpResult InitResult = InitInstance(Context, *UeClass->Shape, CDO);
 		V_DIE_UNLESS(InitResult.IsReturn());
+	}
+	else
+	{
+		UeStruct->AssembleReferenceTokenStream(/*bForce=*/true);
+		bNativeStructWithObjectReferences = !UeStruct->ReferenceSchema.Get().IsEmpty();
 	}
 
 	return UeClassOrStruct;

@@ -23,6 +23,11 @@ inline void* VNativeStruct::GetStruct()
 	return VObject::GetData(*GetEmergentType()->CppClassInfo);
 }
 
+inline UScriptStruct* VNativeStruct::GetUScriptStruct(VEmergentType& EmergentType)
+{
+	return EmergentType.Type->StaticCast<VClass>().GetUETypeChecked<UScriptStruct>();
+}
+
 template <class CppStructType>
 inline VNativeStruct& VNativeStruct::New(FAllocationContext Context, VEmergentType& InEmergentType, CppStructType&& InStruct)
 {
@@ -40,11 +45,6 @@ inline std::byte* VNativeStruct::AllocateCell(FAllocationContext Context, VEmerg
 	const size_t ByteSize = DataOffset(*InEmergentType.CppClassInfo) + CppStructOps->GetSize();
 	const bool bHasDestructor = CppStructOps->HasDestructor();
 	return bHasDestructor ? Context.Allocate(FHeap::DestructorSpace, ByteSize) : Context.AllocateFastCell(ByteSize);
-}
-
-inline UScriptStruct* VNativeStruct::GetUScriptStruct(VEmergentType& EmergentType)
-{
-	return EmergentType.Type->StaticCast<VClass>().GetUETypeChecked<UScriptStruct>();
 }
 
 template <class CppStructType>

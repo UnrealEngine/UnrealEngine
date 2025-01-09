@@ -6,11 +6,13 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "UObject/GarbageCollection.h"
 #include "VVMMarkStack.h"
 #include "VVMRestValue.h"
 
 namespace Verse
 {
+struct VNativeStruct;
 
 struct FMarkStackVisitor
 {
@@ -114,6 +116,11 @@ struct FMarkStackVisitor
 	void ReportNativeBytes(size_t Bytes)
 	{
 		MarkStack.ReportNativeBytes(Bytes);
+	}
+
+	void MarkNativeStructAsReachable(VNativeStruct* NativeStruct)
+	{
+		UE::GC::MarkNativeStructAsReachable(NativeStruct);
 	}
 
 	// Mimic FStructuredArchiveVisitor so Visit overloads can call these unconditionally.
