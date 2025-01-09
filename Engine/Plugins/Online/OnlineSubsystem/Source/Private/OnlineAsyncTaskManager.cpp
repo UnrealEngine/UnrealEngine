@@ -3,6 +3,7 @@
 #include "OnlineAsyncTaskManager.h"
 #include "HAL/Event.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 #include "OnlineSubsystem.h"
 #include "Stats/StatsTrace.h"
@@ -82,13 +83,13 @@ void FOnlineAsyncTaskManager::Stop(void)
 {
 	int32 NumInTasks = 0;
 	{
-		FScopeLock Lock(&QueuedSerialTasksLock);
+		UE::TScopeLock Lock(QueuedSerialTasksLock);
 		NumInTasks = QueuedSerialTasks.Num();
 	}
 
 	int32 NumOutTasks = 0;
 	{
-		FScopeLock Lock(&OutQueueLock);
+		UE::TScopeLock Lock(OutQueueLock);
 		NumOutTasks = OutQueue.Num();
 	}
 
@@ -113,7 +114,7 @@ void FOnlineAsyncTaskManager::AddToInQueue(FOnlineAsyncTask* NewTask)
 {
 	UE_LOG_ONLINE(VeryVerbose, TEXT("FOnlineAsyncTaskManager::AddToInQueue [%s]"), *NewTask->ToString());
 
-	FScopeLock Lock(&QueuedSerialTasksLock);
+	UE::TScopeLock Lock(QueuedSerialTasksLock);
 	QueuedSerialTasks.Add(NewTask);
 }
 
@@ -121,7 +122,7 @@ void FOnlineAsyncTaskManager::AddToOutQueue(FOnlineAsyncItem* CompletedItem)
 {
 	UE_LOG_ONLINE(VeryVerbose, TEXT("FOnlineAsyncTaskManager::AddToOutQueue [%s]"), *CompletedItem->ToString());
 
-	FScopeLock Lock(&OutQueueLock);
+	UE::TScopeLock Lock(OutQueueLock);
 	OutQueue.Add(CompletedItem);
 }
 
@@ -183,7 +184,7 @@ void FOnlineAsyncTaskManager::GameTick()
 		Item = nullptr;
 		// Grab a completed task from the queue
 		{
-			FScopeLock LockOutQueue(&OutQueueLock);
+			UE::TScopeLock LockOutQueue(OutQueueLock);
 			CurrentQueueSize = OutQueue.Num();
 			if (CurrentQueueSize > 0)
 			{
@@ -250,7 +251,7 @@ void FOnlineAsyncTaskManager::GameTick()
 
 	int32 QueueSize = 0;
 	{
-		FScopeLock LockInQueue(&QueuedSerialTasksLock);
+		UE::TScopeLock LockInQueue(QueuedSerialTasksLock);
 		QueueSize = QueuedSerialTasks.Num();
 	}
 	FOnlineAsyncTask* ActiveTask = nullptr;
@@ -272,7 +273,7 @@ void FOnlineAsyncTaskManager::GameTick()
 				UE_LOG_ONLINE(Warning, TEXT("OnlineAsyncTaskManager::GameTick serial task breached, Task=[%s]"), *ActiveTask->ToString());
 				TArray<FOnlineAsyncTask*> SerialTaskQueue;
 				{
-					FScopeLock LockInQueue(&QueuedSerialTasksLock);
+					UE::TScopeLock LockInQueue(QueuedSerialTasksLock);
 					SerialTaskQueue = QueuedSerialTasks;
 				}
 				for (const FOnlineAsyncTask* Task : SerialTaskQueue)
@@ -287,7 +288,7 @@ void FOnlineAsyncTaskManager::GameTick()
 		// Grab the current task from the queue
 		FOnlineAsyncTask* Task = nullptr;
 		{
-			FScopeLock LockInQueue(&QueuedSerialTasksLock);
+			UE::TScopeLock LockInQueue(QueuedSerialTasksLock);
 			Task = QueuedSerialTasks[0];
 			QueuedSerialTasks.RemoveAt(0);
 		}

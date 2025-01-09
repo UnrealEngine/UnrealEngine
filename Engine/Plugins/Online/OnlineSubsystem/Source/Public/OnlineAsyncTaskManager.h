@@ -8,6 +8,7 @@
 #include "HAL/Runnable.h"
 #include "HAL/ThreadSafeBool.h"
 #include "Misc/SingleThreadRunnable.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "OnlineSubsystemPackage.h"
 #include "Containers/Queue.h"
 
@@ -337,7 +338,7 @@ protected:
 	/** Game thread async tasks are queued up here for processing on the online thread */
 	TArray<FOnlineAsyncTask*> QueuedSerialTasks;
 	/** Critical section for thread safe operation of the event in queue */
-	FCriticalSection QueuedSerialTasksLock;
+	FTransactionallySafeCriticalSection QueuedSerialTasksLock;
 
 	/** Number of tasks that can run in parallel */
 	int32 MaxParallelTasks;
@@ -353,7 +354,7 @@ protected:
 	/** Completed online requests are queued up here for processing on the game thread */
 	TArray<FOnlineAsyncItem*> OutQueue;
     /** Critical section for thread safe operation of the out queue */
-	FCriticalSection OutQueueLock;
+	FTransactionallySafeCriticalSection OutQueueLock;
 
 	/** Trigger event to signal the queue has tasks that need processing */
 	FEvent* WorkEvent;
