@@ -20,11 +20,11 @@ struct FKeyBlendInfo;
 /** Util enum which is useful for UI code to abstract functions.*/
 enum class EBlendFunction : uint8
 {
-	ControlsToTween,
-	PushPull,
 	BlendNeighbor,
-	BlendRelative,
+	PushPull,
 	BlendEase,
+	ControlsToTween,
+	BlendRelative,
 	SmoothRough,
 
 	// Steps for adding a new function:

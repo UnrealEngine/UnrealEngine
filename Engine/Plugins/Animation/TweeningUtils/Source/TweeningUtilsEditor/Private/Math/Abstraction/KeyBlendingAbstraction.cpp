@@ -68,10 +68,10 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 	static FStaticBlendFunctionData Data[Num] =
 	{
 		FStaticBlendFunctionData(
-			EBlendFunction::ControlsToTween, &Blend_ControlsToTween, FTweeningUtilsCommands::Get().SetControlsToTween,
-			LOCTEXT("ControlsToTween.Label", "Tween"),
-			LOCTEXT("ControlsToTween.Abbreviation", "TW"),
-			LOCTEXT("ControlsToTween.Description", "Interpolates between the previous and next keys")
+			EBlendFunction::BlendNeighbor, &Blend_Neighbor, FTweeningUtilsCommands::Get().SetTweenBlendNeighbor,
+			LOCTEXT("BlendNeighbor.Label", "Blend Neighbor"),
+			LOCTEXT("BlendNeighbour.Abbreviation", "BN"),
+			LOCTEXT("BlendNeighbour.Description", "Blend to the next or previous values for selected keys.")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::PushPull, &Blend_PushPull, FTweeningUtilsCommands::Get().SetTweenPushPull,
@@ -80,22 +80,22 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			LOCTEXT("PushPull.Description", "Push or pull the values to the interpolation between the previous and next keys")
 		),
 		FStaticBlendFunctionData(
-			EBlendFunction::BlendNeighbor, &Blend_Neighbor, FTweeningUtilsCommands::Get().SetTweenBlendNeighbor,
-			LOCTEXT("BlendNeighbor.Label", "Blend Neighbor"),
-			LOCTEXT("BlendNeighbour.Abbreviation", "BN"),
-			LOCTEXT("BlendNeighbour.Description", "Blend to the next or previous values for selected keys.")
+			EBlendFunction::BlendEase, &Blend_Ease, FTweeningUtilsCommands::Get().SetTweenBlendEase,
+			LOCTEXT("BlendEase.Label", "Blend Ease"),
+			LOCTEXT("BlendEase.Abbreviation", "BE"),
+			LOCTEXT("BlendEase.Description", "Blend with an ease falloff to the next or previous value for selected keys")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::ControlsToTween, &Blend_ControlsToTween, FTweeningUtilsCommands::Get().SetControlsToTween,
+			LOCTEXT("ControlsToTween.Label", "Tween"),
+			LOCTEXT("ControlsToTween.Abbreviation", "TW"),
+			LOCTEXT("ControlsToTween.Description", "Interpolates between the previous and next keys")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::BlendRelative, &Blend_Relative, FTweeningUtilsCommands::Get().SetTweenBlendRelative,
 			LOCTEXT("BlendRelative.Label", "Blend Relative"),
 			LOCTEXT("BlendRelative.Abbreviation", "BR"),
 			LOCTEXT("BlendRelative.Description", "Blend relative to the next or previous value for selected keys")
-		),
-		FStaticBlendFunctionData(
-			EBlendFunction::BlendEase, &Blend_Ease, FTweeningUtilsCommands::Get().SetTweenBlendEase,
-			LOCTEXT("BlendEase.Label", "Blend Ease"),
-			LOCTEXT("BlendEase.Abbreviation", "BE"),
-			LOCTEXT("BlendEase.Description", "Blend with an ease falloff to the next or previous value for selected keys")
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::SmoothRough, &Blend_SmoothRough, FTweeningUtilsCommands::Get().SetTweenSmoothRough,

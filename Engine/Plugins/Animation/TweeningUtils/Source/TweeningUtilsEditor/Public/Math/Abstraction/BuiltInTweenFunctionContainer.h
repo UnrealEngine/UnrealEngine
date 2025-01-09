@@ -9,6 +9,7 @@
 namespace UE::TweeningUtilsEditor
 {
 class FBuiltInTweenFunction;
+enum class EBlendFunction : uint8;
 
 /** Contains all the functions from this module, i.e. those specified by EBlendFunction.  */
 class TWEENINGUTILSEDITOR_API FBuiltInTweenFunctionContainer : public ITweenFunctionContainer
@@ -16,6 +17,9 @@ class TWEENINGUTILSEDITOR_API FBuiltInTweenFunctionContainer : public ITweenFunc
 public:
 
 	FBuiltInTweenFunctionContainer();
+
+	/** @return Gets the type of blend function the tween function corresponds to, or unset if you pass in a function not owned by this container. */
+	TOptional<EBlendFunction> GetBlendFunctionType(const TSharedRef<ITweenFunction>& InFunctionToFind) const;
 
 	//~ Begin ITweenFunctionContainer Interface
 	virtual void ForEachFunction(const TFunctionRef<void(const TSharedRef<ITweenFunction>&)> InConsumer) const override;
