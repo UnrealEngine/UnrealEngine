@@ -1108,7 +1108,15 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 
 			if (!bDecoded)
 			{
-				Stats.OnIoDecodeError();
+				if (ChunkRequest->bCached)
+				{
+					Stats.OnCacheDecodeError();
+				}
+				else
+				{
+					// Currently not being cached implies that the request was made via http
+					Stats.OnHttpDecodeError();
+				}
 			}
 		}
 		

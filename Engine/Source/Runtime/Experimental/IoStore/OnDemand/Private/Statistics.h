@@ -49,9 +49,8 @@ public:
 	void OnIoRequestCancel() IAS_STATISTICS_IMPL()
 	void OnIoRequestError() IAS_STATISTICS_IMPL()
 
-	void OnIoDecodeError() IAS_STATISTICS_IMPL()
-
 	void OnCacheError() IAS_STATISTICS_IMPL()
+	void OnCacheDecodeError() IAS_STATISTICS_IMPL()
 	void OnCacheGet(uint64 DataSize) IAS_STATISTICS_IMPL()
 	void OnCachePut() IAS_STATISTICS_IMPL()
 	void OnCachePutExisting(uint64 DataSize) IAS_STATISTICS_IMPL()
@@ -70,6 +69,7 @@ public:
 	void OnHttpGet(uint64 SizeBytes, uint64 DurationMs) IAS_STATISTICS_IMPL()
 	void OnHttpRetry() IAS_STATISTICS_IMPL()
 	void OnHttpError() IAS_STATISTICS_IMPL()
+	void OnHttpDecodeError() IAS_STATISTICS_IMPL()
 
 private:
 
