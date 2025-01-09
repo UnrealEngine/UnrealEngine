@@ -27,10 +27,10 @@
 #include "Misc/PackageName.h"
 #include "StructUtils/PropertyBag.h"
 #include "Utils.h"
+#include <thread>
+#include <mutex>
 
 DEFINE_LOG_CATEGORY_STATIC(LogAutoRTFM_UECoreTests, Log, All)
-
-#include <thread>
 
 TEST_CASE("UECore.FDelegateHandle")
 {
@@ -1855,7 +1855,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 			Mutex.Lock();
 			REQUIRE(Mutex.IsLocked());
 			Mutex.Unlock();
-			REQUIRE(!Mutex.IsLocked());
+			REQUIRE(Mutex.IsLocked());
 		});
 
 		REQUIRE(!Mutex.IsLocked());
@@ -1982,22 +1982,119 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 	SECTION("Delete Heap Allocated Mutex")
 	{
-		UE::FTransactionallySafeMutex* const Mutex = new UE::FTransactionallySafeMutex();
-
-		AutoRTFM::Testing::Abort([&]
+		SECTION("SingleThread") // Mutex owned and destructed by this thread
 		{
-			Mutex->Lock();
-			delete Mutex;
-			AutoRTFM::AbortTransaction();
-		});
+			UE::FTransactionallySafeMutex* const Mutex = new UE::FTransactionallySafeMutex();
 
-		REQUIRE(!Mutex->IsLocked());
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex->Lock();
+				delete Mutex;
+				AutoRTFM::AbortTransaction();
+			});
 
-		AutoRTFM::Testing::Commit([&]
+			REQUIRE(!Mutex->IsLocked());
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex->Lock();
+				delete Mutex;
+			});
+		}
+		
+		SECTION("MultiThread") // Mutex owned and destructed by another thread
 		{
-			Mutex->Lock();
-			delete Mutex;
-		});
+			// This test does not support retries due to coordination with another thread.
+			AutoRTFMTestUtils::FScopedRetry NoRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+			enum EState
+			{
+				InitializeThread,
+				MutexReady,
+				MutexUsed,
+				MutexDeleted,
+			};
+
+			struct FEvent
+			{
+				UE_AUTORTFM_ALWAYS_OPEN
+				void Signal(EState State)
+				{
+					{
+						std::unique_lock Lock(Mutex);
+						CurrentState = State;
+					}
+					CV.notify_one();
+				}
+
+				UE_AUTORTFM_ALWAYS_OPEN
+				void Wait(EState State)
+				{
+					std::unique_lock Lock(Mutex);
+					CV.wait(Lock, [this, State] { return CurrentState == State; });
+				}
+			private:
+				EState CurrentState = InitializeThread;
+				std::mutex Mutex;
+				std::condition_variable CV;
+			};
+			
+			UE::FTransactionallySafeMutex* Mutex = nullptr;
+			FEvent Event;
+
+			std::thread Thread([&Mutex, &Event]
+			{
+				Mutex = new UE::FTransactionallySafeMutex();
+				Event.Signal(MutexReady);
+				Event.Wait(MutexUsed);
+				delete Mutex;
+				Event.Signal(MutexDeleted);
+			});
+
+			Event.Wait(MutexReady);
+
+			SECTION("Lock, Abort, Destroy")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					Mutex->Lock();
+					AutoRTFM::AbortTransaction();
+				});
+
+				REQUIRE(!Mutex->IsLocked());
+
+				Event.Signal(MutexUsed);
+				Event.Wait(MutexDeleted);
+			}
+
+			SECTION("Lock, Unlock, Destroy, Abort")
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					Mutex->Lock();
+					Mutex->Unlock();
+
+					Event.Signal(MutexUsed);
+					Event.Wait(MutexDeleted);
+
+					AutoRTFM::AbortTransaction();
+				});
+			}
+
+			SECTION("Lock, Unlock, Destroy, Commit")
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					Mutex->Lock();
+					Mutex->Unlock();
+
+					Event.Signal(MutexUsed);
+					Event.Wait(MutexDeleted);
+				});
+			}
+
+			Thread.join();
+		}
 	}
 
 	SECTION("Lock Within, Unlock Outside")
@@ -2007,6 +2104,20 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 		AutoRTFM::Testing::Commit([&]
 		{
 			Mutex.Lock();
+		});
+
+		REQUIRE(Mutex.IsLocked());
+		Mutex.Unlock();
+		REQUIRE(!Mutex.IsLocked());
+	}
+
+	SECTION("TryLock Within, Unlock Outside")
+	{
+		UE::FTransactionallySafeMutex Mutex;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Mutex.TryLock());
 		});
 
 		REQUIRE(Mutex.IsLocked());
@@ -2031,14 +2142,126 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 	{
 		UE::FTransactionallySafeMutex Mutex;
 
-		AutoRTFM::Testing::Commit([&]
+		SECTION("Commit")
 		{
-			Mutex.Lock();
-			Mutex.Unlock();
-			Mutex.Lock();
-		});
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+				Mutex.Unlock();
+				Mutex.Lock();
+			});
 
-		REQUIRE(Mutex.IsLocked());
+			REQUIRE(Mutex.IsLocked());
+			Mutex.Unlock();
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex.Lock();
+				Mutex.Unlock();
+				Mutex.Lock();
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(!Mutex.IsLocked());
+		}
+	}
+
+	SECTION("TryLock, Unlock, TryLock")
+	{
+		UE::FTransactionallySafeMutex Mutex;
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Mutex.TryLock());
+				Mutex.Unlock();
+				REQUIRE(Mutex.TryLock());
+			});
+
+			REQUIRE(Mutex.IsLocked());
+			Mutex.Unlock();
+		}
+		
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(Mutex.TryLock());
+				Mutex.Unlock();
+				REQUIRE(Mutex.TryLock());
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(!Mutex.IsLocked());
+		}
+	}
+
+	SECTION("Unlock, Lock, Unlock")
+	{
+		UE::FTransactionallySafeMutex Mutex;
+		Mutex.Lock();
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Unlock();
+				Mutex.Lock();
+				Mutex.Unlock();
+			});
+
+			REQUIRE(!Mutex.IsLocked());
+		}
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex.Unlock();
+				Mutex.Lock();
+				Mutex.Unlock();
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(Mutex.IsLocked());
+			Mutex.Unlock();
+		}
+	}
+
+	SECTION("Unlock, TryLock, Unlock")
+	{
+		UE::FTransactionallySafeMutex Mutex;
+		Mutex.Lock();
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Unlock();
+				REQUIRE(Mutex.TryLock());
+				Mutex.Unlock();
+			});
+
+			REQUIRE(!Mutex.IsLocked());
+		}
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex.Unlock();
+				REQUIRE(Mutex.TryLock());
+				Mutex.Unlock();
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(Mutex.IsLocked());
+			Mutex.Unlock();
+		}
 	}
 
 	SECTION("Lock Outside, Unlock Within")
@@ -2081,7 +2304,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 				Mutex.Unlock();
 			});
 
-			REQUIRE(!Mutex.IsLocked());
+			REQUIRE(Mutex.IsLocked());
 		});
 
 		REQUIRE(!Mutex.IsLocked());
@@ -2206,7 +2429,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 			{
 				REQUIRE(Mutex.IsLocked());
 				Mutex.Unlock();
-				REQUIRE(!Mutex.IsLocked());
+				REQUIRE(Mutex.IsLocked());
 			});
 			
 			Mutex.Lock();
@@ -2215,6 +2438,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 		AutoRTFM::Testing::Commit([&]
 		{
 			REQUIRE(Mutex.TryLock());
+			REQUIRE(!Mutex.TryLock());
 
 			AutoRTFM::OnCommit([&]
 			{
@@ -2230,7 +2454,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 			{
 				REQUIRE(Mutex.IsLocked());
 				Mutex.Unlock();
-				REQUIRE(!Mutex.IsLocked());
+				REQUIRE(Mutex.IsLocked());
 			});
 			
 			REQUIRE(Mutex.TryLock());
@@ -2243,7 +2467,7 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 		{
 			AutoRTFM::OnCommit([&]
 			{
-				REQUIRE(!Mutex.IsLocked());
+				REQUIRE(Mutex.IsLocked());
 				Mutex.Lock();
 				REQUIRE(Mutex.IsLocked());
 			});
