@@ -65,9 +65,12 @@
 	DETOURED_FUNCTION(GetFileType) \
 	DETOURED_FUNCTION(GetLongPathNameW) \
 	DETOURED_FUNCTION(GetFullPathNameW) \
+	DETOURED_FUNCTION(GetFullPathNameA) \
 	DETOURED_FUNCTION(GetVolumePathNameW) \
 	DETOURED_FUNCTION(GetModuleFileNameW) \
 	DETOURED_FUNCTION(GetModuleFileNameExW) \
+	DETOURED_FUNCTION(GetModuleFileNameA) \
+	DETOURED_FUNCTION(GetModuleFileNameExA) \
 	DETOURED_FUNCTION(GetModuleHandleExW) \
 	DETOURED_FUNCTION(GetFileAttributesW) \
 	DETOURED_FUNCTION(SetFileAttributesW) \
@@ -81,6 +84,8 @@
 	DETOURED_FUNCTION(FindFirstFileW) \
 	DETOURED_FUNCTION(FindFirstFileExW) \
 	DETOURED_FUNCTION(FindNextFileW) \
+	DETOURED_FUNCTION(FindFirstFileA) \
+	DETOURED_FUNCTION(FindNextFileA) \
 	DETOURED_FUNCTION(FindClose) \
 	DETOURED_FUNCTION(SetFileInformationByHandle) \
 	DETOURED_FUNCTION(CreateFileMappingW) \
@@ -251,12 +256,10 @@
 	DETOURED_FUNCTION(GetUserDefaultLocaleName) \
 	DETOURED_FUNCTION(GetDiskFreeSpaceExA) \
 	DETOURED_FUNCTION(GetLongPathNameA) \
-	DETOURED_FUNCTION(GetFullPathNameA) \
+	DETOURED_FUNCTION(GetVolumePathNameA) \
 	DETOURED_FUNCTION(GetFileAttributesA) \
 	DETOURED_FUNCTION(GetFileAttributesExA) \
 	DETOURED_FUNCTION_X64(LoadLibraryW) \
-	DETOURED_FUNCTION(GetModuleFileNameA) \
-	DETOURED_FUNCTION(GetModuleFileNameExA) \
 	DETOURED_FUNCTION(GetModuleBaseNameA) \
 	DETOURED_FUNCTION(GetModuleBaseNameW) \
 	DETOURED_FUNCTION(SetUnhandledExceptionFilter) \
