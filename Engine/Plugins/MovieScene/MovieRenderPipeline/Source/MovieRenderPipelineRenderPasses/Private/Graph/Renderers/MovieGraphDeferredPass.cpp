@@ -45,12 +45,10 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	
 	LayerData = InLayer;
 
-
 	RenderDataIdentifier.RootBranchName = LayerData.BranchName;
 	RenderDataIdentifier.LayerName = LayerData.LayerName;
 	RenderDataIdentifier.RendererName = InRenderPassNode->GetRendererName();
 	RenderDataIdentifier.SubResourceName = TEXT("beauty");
-	
 	RenderDataIdentifier.CameraName =  InLayer.CameraName;
 
 	SceneViewState.Allocate(InRenderer->GetWorld()->GetFeatureLevel());
@@ -325,6 +323,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 			SampleState.bAllowsCompositing = ParentNodeThisFrame->GetAllowsCompositing();
 			SampleState.SceneCaptureSource = SceneCaptureSource;
 			SampleState.CompositingSortOrder = 10;
+			SampleState.RenderLayerIndex = LayerData.LayerIndex;
 		}
 
 		ApplyMovieGraphOverridesToSampleState(SampleState);

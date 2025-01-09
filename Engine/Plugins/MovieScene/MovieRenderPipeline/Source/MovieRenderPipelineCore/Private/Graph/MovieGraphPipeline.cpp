@@ -1674,8 +1674,15 @@ void UMovieGraphPipeline::ProcessOutstandingFutures()
 			ShotOutputData->Shot = FutureData.Shot;
 		}
 
-		// Add the filepath to the render layer data.
-		ShotOutputData->RenderLayerData.FindOrAdd(FutureData.DataIdentifier).FilePaths.Add(FutureData.FilePath);
+		// Add the filepath and other data to the render layer.
+		FMovieGraphRenderLayerOutputData& OutputData = ShotOutputData->RenderLayerData.FindOrAdd(FutureData.DataIdentifier);
+		OutputData.FilePaths.Add(FutureData.FilePath);
+		OutputData.FrameTemplatedFilePaths.AddUnique(FutureData.FrameTemplatedFilePath);
+		OutputData.RenderLayerIndex = FutureData.RenderLayerIndex;
+
+		// Also associate this file with a specific origin node class.
+		FMovieGraphStringArray& FilesFromNodeClass = OutputData.NodeTypeToFilePaths.FindOrAdd(FutureData.OriginNodeClass);
+		FilesFromNodeClass.Array.Add(FutureData.FilePath);
 
 		// Sometime futures can be completed, but will be set to an error state (such as we couldn't write to the specified disk path.)
 		if (!OutputFuture.Get<0>().Get())

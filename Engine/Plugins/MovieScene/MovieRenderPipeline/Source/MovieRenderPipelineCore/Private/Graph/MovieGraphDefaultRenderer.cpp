@@ -74,6 +74,9 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 
 	CameraOverscanCache.Empty();
 	bHasWarnedAboutAnimatedOverscan = false;
+
+	int32 RenderLayerIndex = 0;
+	TMap<FMovieGraphRenderDataIdentifier, int32> IdentifierToLayerIndex;
 	
 	for (const FName& Branch : GraphBranches)
 	{
@@ -111,6 +114,8 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 			FMovieGraphRenderDataIdentifier Identifier;
 			Identifier.RootBranchName = Branch;
 			Identifier.LayerName = RenderLayerNode->LayerName;
+
+			IdentifierToLayerIndex.Add(Identifier, RenderLayerIndex++);
 			
 			ExistingPass->BranchRenderers.Add(Identifier, RenderPassNode);
 		}
@@ -135,6 +140,7 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 				FMovieGraphRenderPassLayerData& LayerData = SetupData.Layers.AddDefaulted_GetRef();
 				LayerData.BranchName = BranchRenderer.Key.RootBranchName;
 				LayerData.LayerName = BranchRenderer.Key.LayerName;
+				LayerData.LayerIndex = *IdentifierToLayerIndex.Find(BranchRenderer.Key);
 				LayerData.RenderPassNode = BranchRenderer.Value;
 				// Result could be -1 or 0...n
 				LayerData.CameraIndex = CameraIndexes[CameraIndex]; 

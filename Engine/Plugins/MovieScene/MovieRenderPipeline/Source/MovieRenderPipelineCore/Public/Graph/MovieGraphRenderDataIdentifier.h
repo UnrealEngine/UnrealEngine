@@ -92,6 +92,16 @@ public:
 	FString CameraName;
 };
 
+/** A simple struct wrapper around a string array so it can be included in a TMap. */
+USTRUCT(BlueprintType)
+struct MOVIERENDERPIPELINECORE_API FMovieGraphStringArray
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
+	TArray<FString> Array;
+};
+
 USTRUCT(BlueprintType)
 struct MOVIERENDERPIPELINECORE_API FMovieGraphRenderLayerOutputData
 {
@@ -100,6 +110,22 @@ public:
 	/** A list of file paths on disk (in order) that were generated for this particular render pass. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
 	TArray<FString> FilePaths;
+	
+	/**
+	 * The "frame templated" file paths. This groups together a set of output frames by frame number, eg "Seq.Shot.#.exr" if the frame template was
+	 * "#". If the render layer has more than one output type in it (eg, EXR and JPEG), there may be more than one path here, but there should only
+	 * be one per output type.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
+	TArray<FString> FrameTemplatedFilePaths;
+	
+	/** Maps a node type to all of the files that the node type generated. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
+	TMap<FSoftClassPath, FMovieGraphStringArray> NodeTypeToFilePaths;
+
+	/** The index of the render layer these files belong to. Index 0 is the first render layer rendered, and so on. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Movie Pipeline")
+	int32 RenderLayerIndex = 0;
 };
 
 USTRUCT(BlueprintType)

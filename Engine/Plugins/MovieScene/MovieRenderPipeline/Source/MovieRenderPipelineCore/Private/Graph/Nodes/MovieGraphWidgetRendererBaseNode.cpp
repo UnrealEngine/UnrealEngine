@@ -165,7 +165,8 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 		ENQUEUE_RENDER_COMMAND(WidgetRenderTargetResolveCommand)(
 			[InTimeData, InFrameTraversalContext, RenderTargetInitParams, RenderDataIdentifier = this->RenderDataIdentifier,
 			bComposite = ParentNodeThisFrame->bCompositeOntoFinalImage, CompositingSortOrder = GetCompositingSortOrder(),
-			BackbufferRenderTarget, OutputMerger, OverscannedResolution, CropRect, OutputResolution](FRHICommandListImmediate& RHICmdList)
+			BackbufferRenderTarget, OutputMerger, OverscannedResolution, CropRect, OutputResolution,
+			RenderLayerIndex = this->LayerData.LayerIndex](FRHICommandListImmediate& RHICmdList)
 			{
 				const FIntRect SourceRect = FIntRect(0, 0, BackbufferRenderTarget->GetSizeXY().X, BackbufferRenderTarget->GetSizeXY().Y);
 
@@ -197,6 +198,7 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 				SampleStatePayload->bFetchFromAccumulator = false;
 				SampleStatePayload->bCompositeOnOtherRenders = bComposite;
 				SampleStatePayload->CompositingSortOrder = CompositingSortOrder;
+				SampleStatePayload->RenderLayerIndex = RenderLayerIndex;
 
 				TUniquePtr<FImagePixelData> PixelData =
 					MakeUnique<TImagePixelData<FColor>>(OutputResolution, TArray64<FColor>(MoveTemp(RawPixels)), SampleStatePayload);

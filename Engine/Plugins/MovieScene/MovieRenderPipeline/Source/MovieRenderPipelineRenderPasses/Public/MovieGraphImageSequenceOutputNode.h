@@ -20,7 +20,7 @@ class IImageWriteQueue;
 * UMovieGraphImageSequenceOutputNode_JPG) instead of this abstract base class.
 */
 UCLASS(Abstract)
-class UMovieGraphImageSequenceOutputNode : public UMovieGraphFileOutputNode
+class MOVIERENDERPIPELINERENDERPASSES_API UMovieGraphImageSequenceOutputNode : public UMovieGraphFileOutputNode
 {
 	GENERATED_BODY()
 public:
@@ -66,6 +66,14 @@ protected:
 		const UMovieGraphPipeline* InPipeline,
 		const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& InRenderData,
 		const EImageFormat InImageFormat,
+		FMovieGraphResolveArgs& OutMergedFormatArgs,
+		FString& OutFrameTemplatedFileName) const;
+
+	/** Gets a "frame-number templated" filename (eg, Seq.Shot.#.exr) where '#' is used in place of the frame number. */
+	FString GetFrameTemplatedFileName(
+		const UMovieGraphPipeline* InPipeline,
+		const FMovieGraphFilenameResolveParams& InParams,
+		const FString& InFileNameFormatString,
 		FMovieGraphResolveArgs& OutMergedFormatArgs) const;
 
 protected:
@@ -226,13 +234,15 @@ private:
 	 * Generates filenames for each render pass (renderID), placed in OutFilenameToRenderIDs. Also provides the resolve
 	 * args that were created when resolving the filename in OutFilenameToResolveArgs. The generated mapping ensures
 	 * that each filename only points to renderIDs with a common resolution, since currently EXRs can only contain layers
-	 * with the same resolution.
+	 * with the same resolution. Frame-templated filenames (ie, filenames that have placeholders in the place of frame numbers)
+	 * are also provided -- the key in OutFilenameToFrameTemplatedFilename is the non-templated filename, and the value is the templated filename.
 	 */
 	void GetFilenameToRenderIDMappings(
 		const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode,
 		UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
 		TMap<FString, TArray<FMovieGraphRenderDataIdentifier>>& OutFilenameToRenderIDs,
-		TMap<FString, FMovieGraphResolveArgs>& OutFilenameToResolveArgs) const;
+		TMap<FString, FMovieGraphResolveArgs>& OutFilenameToResolveArgs,
+		TMap<FString, FString>& OutFilenameToFrameTemplatedFilename) const;
 	
 	/**
 	 * Generates the filename that the EXR will be written to, as well as the resulting resolve args via OutResolveArgs.
@@ -241,7 +251,8 @@ private:
 	FString ResolveOutputFilename(
 		const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode,
 		const UMovieGraphPipeline* InPipeline, const int32 ResolutionIndex, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
-		const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier, FMovieGraphResolveArgs& OutResolveArgs) const;
+		const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier, FMovieGraphResolveArgs& OutResolveArgs,
+		FString& OutFrameTemplatedFilename) const;
 };
 
 /**

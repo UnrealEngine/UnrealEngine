@@ -5,10 +5,12 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphOCIOHelper.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/MovieRenderGraphEditorSettings.h"
 #include "MoviePipelineUtils.h"
 #include "MoviePipelineImageSequenceOutput.h" // for FAsyncImageQuantization
 #include "MovieRenderPipelineCoreModule.h"
@@ -17,7 +19,6 @@
 #include "ImageWriteQueue.h"
 #include "Misc/Paths.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "Graph/MovieGraphOCIOHelper.h"
 
 UMovieGraphImageSequenceOutputNode::UMovieGraphImageSequenceOutputNode()
 {
@@ -39,9 +40,11 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 	UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
 	const UMovieGraphImageSequenceOutputNode* InParentNode,
 	const UMovieGraphPipeline* InPipeline,
-	const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& InRenderData,
+	const TPair<FMovieGraphRenderDataIdentifier,
+	TUniquePtr<FImagePixelData>>& InRenderData,
 	const EImageFormat InImageFormat,
-	FMovieGraphResolveArgs& OutMergedFormatArgs) const
+	FMovieGraphResolveArgs& OutMergedFormatArgs,
+	FString& OutFrameTemplatedFileName) const
 {
 	const TCHAR* Extension = TEXT("");
 	switch (InImageFormat)
@@ -84,7 +87,45 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 		AdditionalFormatArgs);
 
 	// Take our string path from the Output Setting and resolve it.
-	return UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, OutMergedFormatArgs);
+	const FString ResolvedFileName = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, OutMergedFormatArgs);
+
+	OutFrameTemplatedFileName = GetFrameTemplatedFileName(InPipeline, Params, FileNameFormatString, OutMergedFormatArgs);
+
+	return ResolvedFileName;
+}
+
+FString UMovieGraphImageSequenceOutputNode::GetFrameTemplatedFileName(
+	const UMovieGraphPipeline* InPipeline, const FMovieGraphFilenameResolveParams& InParams, const FString& InFileNameFormatString, FMovieGraphResolveArgs& OutMergedFormatArgs) const
+{
+	const EMovieGraphFrameRangeNotation FrameRangeNotationType = GetDefault<UMovieRenderGraphEditorSettings>()->PostRenderSettings.PostRenderImageSequencePlayOptions.FrameRangeNotation;
+	FString FramePlaceholder;
+
+	switch (FrameRangeNotationType)
+	{
+	case EMovieGraphFrameRangeNotation::Hash:
+		FramePlaceholder = TEXT("#");
+		break;
+	case EMovieGraphFrameRangeNotation::DollarF:
+		FramePlaceholder = TEXT("$F");
+		break;
+	case EMovieGraphFrameRangeNotation::StartFrame:
+		{
+			const int32 RootStartFrameNumber = InPipeline->GetActiveShotList()[InPipeline->GetCurrentShotIndex()]->ShotInfo.TotalOutputRangeRoot.GetLowerBoundValue().Value;
+			FramePlaceholder = UE::MoviePipeline::GetPaddingFormatString(InParams.ZeroPadFrameNumberCount, RootStartFrameNumber);
+			break;
+		}
+	default:
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("An invalid value was specified for the Frame Range Notation property. This property will be ignored."));
+		break;
+	}
+
+	if (!FramePlaceholder.IsEmpty())
+	{
+		const FString FrameTemplatedFormatString = InFileNameFormatString.Replace(TEXT("{frame_number}"), *FramePlaceholder);
+		return UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FrameTemplatedFormatString, InParams, OutMergedFormatArgs);
+	}
+
+	return FString();
 }
 
 void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const TSet<FMovieGraphRenderDataIdentifier>& InMask)
@@ -136,7 +177,8 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 		checkf(ParentNode, TEXT("Image sequence output should not exist without a parent node in the graph."));
 		
 		FMovieGraphResolveArgs FinalResolvedKVPs;
-		FString FileName = CreateFileName(InRawFrameData, ParentNode, InPipeline, RenderData, PreferredOutputFormat, FinalResolvedKVPs);
+		FString FrameTemplatedFileName;
+		FString FileName = CreateFileName(InRawFrameData, ParentNode, InPipeline, RenderData, PreferredOutputFormat, FinalResolvedKVPs, FrameTemplatedFileName);
 		if (!ensureMsgf(!FileName.IsEmpty(), TEXT("Unexpected empty file name, skipping frame.")))
 		{
 			continue;
@@ -235,7 +277,10 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 		UE::MovieGraph::FMovieGraphOutputFutureData OutputData;
 		OutputData.Shot = InPipeline->GetActiveShotList()[Payload->TraversalContext.ShotIndex];
 		OutputData.FilePath = FileName;
+		OutputData.FrameTemplatedFilePath = FrameTemplatedFileName;
 		OutputData.DataIdentifier = RenderData.Key;
+		OutputData.OriginNodeClass = GetClass();
+		OutputData.RenderLayerIndex = Payload->RenderLayerIndex;
 
 		TFuture<bool> Future = ImageWriteQueue->Enqueue(MoveTemp(TileImageTask));
 
@@ -363,7 +408,8 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 		checkf(ParentNode, TEXT("Single-layer EXR should not exist without a parent node in the graph."));
 
 		FMovieGraphResolveArgs ResolvedFormatArgs;
-		FString FileName = CreateFileName(InRawFrameData, ParentNode, InPipeline, RenderData, OutputFormat, ResolvedFormatArgs);
+		FString FrameTemplatedFileName;
+		FString FileName = CreateFileName(InRawFrameData, ParentNode, InPipeline, RenderData, OutputFormat, ResolvedFormatArgs, FrameTemplatedFileName);
 		if (!ensureMsgf(!FileName.IsEmpty(), TEXT("Unexpected empty file name, skipping frame.")))
 		{
 			continue;
@@ -433,7 +479,10 @@ void UMovieGraphImageSequenceOutputNode_EXR::OnReceiveImageDataImpl(UMovieGraphP
 		UE::MovieGraph::FMovieGraphOutputFutureData OutputFutureData;
 		OutputFutureData.Shot = InPipeline->GetActiveShotList()[Payload->TraversalContext.ShotIndex];
 		OutputFutureData.FilePath = FileName;
+		OutputFutureData.FrameTemplatedFilePath = FrameTemplatedFileName;
 		OutputFutureData.DataIdentifier = RenderData.Key;
+		OutputFutureData.OriginNodeClass = GetClass();
+		OutputFutureData.RenderLayerIndex = Payload->RenderLayerIndex;
 
 		TFuture<bool> Future = ImageWriteQueue->Enqueue(MoveTemp(ImageWriteTask));
 
@@ -452,12 +501,13 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 		UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
 	checkf(ParentNode, TEXT("Multi-Layer EXR should not exist without a parent node in the graph."));
 
-	// Generate a mapping of resolved filename -> RenderIDs, and filename -> resolve args. The generated EXRs can only
+	// Generate a mapping of resolved filename -> RenderIDs, filename -> resolve args, and filename -> frame templated filename. The generated EXRs can only
 	// store layers with a common resolution, and this takes care of ensuring that only renderIDs with a common resolution
 	// map to the same filename.
 	TMap<FString, TArray<FMovieGraphRenderDataIdentifier>> FilenameToRenderIDs;
 	TMap<FString, FMovieGraphResolveArgs> FilenameToResolveArgs;
-	GetFilenameToRenderIDMappings(ParentNode, InPipeline, InRawFrameData, FilenameToRenderIDs, FilenameToResolveArgs);
+	TMap<FString, FString> FilenameToFrameTemplatedFilename;
+	GetFilenameToRenderIDMappings(ParentNode, InPipeline, InRawFrameData, FilenameToRenderIDs, FilenameToResolveArgs, FilenameToFrameTemplatedFilename);
 
 	// Write an EXR for each filename, which potentially contains multiple passes (render IDs).
 	for (const TPair<FString, TArray<FMovieGraphRenderDataIdentifier>>& RenderIDsForFilename : FilenameToRenderIDs)
@@ -467,6 +517,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 		
 		TUniquePtr<FEXRImageWriteTask> MultiLayerImageTask = CreateImageWriteTask(Filename, ParentNode->Compression);
 		PrepareTaskGlobalMetadata(*MultiLayerImageTask, InRawFrameData, FilenameToResolveArgs[Filename].FileMetadata);
+
+		// Keep track of the lowest render layer index found among the layers that are included. This will be used as the index provided to the output
+		// future. This index is used to determine what the first render layer is when "First Render Layer Only" is turned on for displaying media
+		// post-render, so for multi-layer EXRs, the layer with the lowest index should be used as the index for the file.
+		int32 LowestRenderLayerIndex = 100000;
 
 		// Add each render pass as a layer to the EXR
 		bool bHasGeneratedPrimaryRGBALayer = false;
@@ -479,6 +534,8 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 
 			const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 			ShotIndex = Payload->TraversalContext.ShotIndex;
+
+			LowestRenderLayerIndex = FMath::Min(LowestRenderLayerIndex, Payload->RenderLayerIndex);
 
 			// The first layer that doesn't have an explicitly-specified name will have an empty layer name in the EXR -- this is the "primary"/RGBA
 			// layer. Otherwise, the layer name will be procedurally generated if the payload didn't specify a layer name override. Having a "primary"
@@ -564,10 +621,19 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 			LayerIndex++;
 		}
 		
+		FString FrameTemplatedFilename;
+		if (FString* FrameTemplatedFilenamePtr = FilenameToFrameTemplatedFilename.Find(Filename))
+		{
+			FrameTemplatedFilename = *FrameTemplatedFilenamePtr;
+		}
+		
 		UE::MovieGraph::FMovieGraphOutputFutureData OutputFutureData;
 		OutputFutureData.Shot = InPipeline->GetActiveShotList()[ShotIndex];
 		OutputFutureData.FilePath = Filename;
+		OutputFutureData.FrameTemplatedFilePath = FrameTemplatedFilename;
 		OutputFutureData.DataIdentifier = FMovieGraphRenderDataIdentifier(); // EXRs put all the render passes internally so this resolves to a ""
+		OutputFutureData.OriginNodeClass = GetClass();
+		OutputFutureData.RenderLayerIndex = LowestRenderLayerIndex;
 
 		InPipeline->AddOutputFuture(ImageWriteQueue->Enqueue(MoveTemp(MultiLayerImageTask)), OutputFutureData);
 	}
@@ -577,7 +643,8 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::GetFilenameToRenderIDMapp
 	const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode,
 	UMovieGraphPipeline* InPipeline, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
 	TMap<FString, TArray<FMovieGraphRenderDataIdentifier>>& OutFilenameToRenderIDs,
-	TMap<FString, FMovieGraphResolveArgs>& OutFilenameToResolveArgs) const
+	TMap<FString, FMovieGraphResolveArgs>& OutFilenameToResolveArgs,
+	TMap<FString, FString>& OutFilenameToFrameTemplatedFilename) const
 {
 	// Merge one layer's resolve args (InNewResolveArgs) into an existing set of resolve args (InExistingResolveArgs).
 	auto MergeResolveArgs = [](FMovieGraphResolveArgs& InNewResolveArgs, FMovieGraphResolveArgs& InExistingResolveArgs)
@@ -621,12 +688,15 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::GetFilenameToRenderIDMapp
 	// problem.
 	for (const TPair<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>>& RenderPassData : InRawFrameData->ImageOutputData)
 	{
+		FString FrameTemplatedFilename;
 		constexpr int32 ResolutionIndex = 0;
 		FMovieGraphResolveArgs ResolveArgs;
-		const FString PreliminaryFileName = ResolveOutputFilename(InParentNode, InPipeline, ResolutionIndex, InRawFrameData, RenderPassData.Key, ResolveArgs);
+		const FString PreliminaryFileName = ResolveOutputFilename(InParentNode, InPipeline, ResolutionIndex, InRawFrameData, RenderPassData.Key, ResolveArgs, FrameTemplatedFilename);
 		
 		TArray<FMovieGraphRenderDataIdentifier>& RenderIDs = OutFilenameToRenderIDs.FindOrAdd(PreliminaryFileName);
 		RenderIDs.Add(RenderPassData.Key);
+
+		OutFilenameToFrameTemplatedFilename.Add(PreliminaryFileName, FrameTemplatedFilename);
 
 		TArray<FIntPoint>& Resolutions = FilenameToResolutions.FindOrAdd(PreliminaryFileName);
 		Resolutions.AddUnique(RenderPassData.Value->GetSize());
@@ -656,11 +726,15 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::GetFilenameToRenderIDMapp
 
 			// Re-resolve the filename, this time using the resolution index to generate a filename that will only contain
 			// passes with this particular resolution
+			FString FrameTemplatedFilename;
 			FMovieGraphResolveArgs ResolveArgs;
-			const FString FinalFilename = ResolveOutputFilename(InParentNode, InPipeline, ResolutionIndex, InRawFrameData, RenderID, ResolveArgs);
+			const FString FinalFilename = ResolveOutputFilename(InParentNode, InPipeline, ResolutionIndex, InRawFrameData, RenderID, ResolveArgs, FrameTemplatedFilename);
 
 			TArray<FMovieGraphRenderDataIdentifier>& RenderIDs = OutFilenameToRenderIDs.FindOrAdd(FinalFilename);
 			RenderIDs.Add(RenderID);
+
+			OutFilenameToFrameTemplatedFilename.Remove(PreliminaryFilename);
+			OutFilenameToFrameTemplatedFilename.Add(FinalFilename, FrameTemplatedFilename);
 
 			MergeResolveArgs(ResolveArgs, OutFilenameToResolveArgs.FindOrAdd(FinalFilename));
 		}
@@ -670,8 +744,11 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::GetFilenameToRenderIDMapp
 FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	const UMovieGraphImageSequenceOutputNode_MultiLayerEXR* InParentNode,
 	const UMovieGraphPipeline* InPipeline,
-	const int32 ResolutionIndex, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
-	const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier, FMovieGraphResolveArgs& OutResolveArgs) const
+	const int32 ResolutionIndex,
+	const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData,
+	const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier,
+	FMovieGraphResolveArgs& OutResolveArgs,
+	FString& OutFrameTemplatedFilename) const
 {
 	const TCHAR* Extension = TEXT("exr");
 
@@ -724,6 +801,8 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	const FString FilePathFormatString = OutputSettings->OutputDirectory.Path / FileNameFormatString;
 
 	FString FinalFilePath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FilePathFormatString, Params, OutResolveArgs);
+
+	OutFrameTemplatedFilename = GetFrameTemplatedFileName(InPipeline, Params, FileNameFormatString, OutResolveArgs);
 
 	if (FPaths::IsRelative(FinalFilePath))
 	{

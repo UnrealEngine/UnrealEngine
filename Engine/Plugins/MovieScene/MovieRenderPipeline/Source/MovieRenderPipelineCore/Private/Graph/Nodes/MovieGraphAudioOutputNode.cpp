@@ -243,6 +243,7 @@ void UMovieGraphAudioOutputNode::StartAudioExport()
 		UE::MovieGraph::FMovieGraphOutputFutureData OutputData;
 		OutputData.Shot = CachedPipeline->GetActiveShotList()[AudioData.ShotIndex];
 		OutputData.DataIdentifier = AudioData.RenderIdentifier;
+		OutputData.OriginNodeClass = GetClass();
 
 		// Do this before we start manipulating the filepath for the audio API
 		OutputData.FilePath = AudioData.FilePath;

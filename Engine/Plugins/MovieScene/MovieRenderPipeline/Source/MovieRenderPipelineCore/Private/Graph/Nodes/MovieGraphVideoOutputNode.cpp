@@ -347,6 +347,8 @@ UMovieGraphVideoOutputNode::FMovieGraphCodecWriterWithPromise* UMovieGraphVideoO
 			OutputData.Shot = InPipeline->GetActiveShotList()[Payload->TraversalContext.ShotIndex];
 			OutputData.DataIdentifier = InRenderPassData.Key;
 			OutputData.FilePath = FinalFilePath;
+			OutputData.OriginNodeClass = GetClass();
+			OutputData.RenderLayerIndex = Payload->RenderLayerIndex;
 
 			TPromise<bool> Completed;
 			InPipeline->AddOutputFuture(Completed.GetFuture(), OutputData);
