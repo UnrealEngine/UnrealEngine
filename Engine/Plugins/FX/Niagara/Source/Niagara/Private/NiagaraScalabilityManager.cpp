@@ -138,6 +138,10 @@ void FNiagaraScalabilityManager::Register(UNiagaraComponent* Component)
 
 	Component->ScalabilityManagerHandle = ManagedComponents.Add(Component);
 	State.AddDefaulted();
+	
+#if WITH_NIAGARA_DEBUGGER
+	Component->DebugCachedScalabilityState = State.Last();
+#endif	
 
 	if (HasPendingUpdates())
 	{
