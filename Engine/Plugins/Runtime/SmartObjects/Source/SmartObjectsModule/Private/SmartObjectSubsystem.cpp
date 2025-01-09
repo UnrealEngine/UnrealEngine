@@ -2859,7 +2859,7 @@ void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer
 
 	for (const FSmartObjectCollectionEntry& Entry : InSmartObjectContainer.GetEntries())
 	{
-		const USmartObjectDefinition* Definition = InSmartObjectContainer.GetDefinitionForEntry(Entry);
+		const USmartObjectDefinition* Definition = InSmartObjectContainer.GetDefinitionForEntry(Entry, GetWorld());
 		USmartObjectComponent* Component = Entry.GetComponent();
 
 		if (Definition == nullptr || Definition->IsDefinitionValid() == false)

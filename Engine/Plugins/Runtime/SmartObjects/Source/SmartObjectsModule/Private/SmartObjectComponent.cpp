@@ -286,7 +286,7 @@ const USmartObjectDefinition* USmartObjectComponent::GetDefinition() const
 {
 	if (!CachedDefinitionAssetVariation)
 	{
-		CachedDefinitionAssetVariation = DefinitionRef.GetAssetVariation();
+		CachedDefinitionAssetVariation = DefinitionRef.GetAssetVariation(GetWorld());
 	}
 	
 	return CachedDefinitionAssetVariation;

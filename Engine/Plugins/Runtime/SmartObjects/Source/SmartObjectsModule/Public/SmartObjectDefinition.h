@@ -664,7 +664,13 @@ public:
 	 * The variations are cached, and if a variation with same parameters is already in use, the existing asset is returned.
 	 * @return Pointer to an asset variation.
 	 */
-	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag& Parameters);
+	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag& Parameters, TNotNull<UWorld*> World);
+
+	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
+	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag&)
+	{
+		return nullptr;
+	}
 
 	/**
 	 * Calculates hash of the parameters.

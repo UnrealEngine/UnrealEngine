@@ -2,7 +2,9 @@
 
 #include "SmartObjectDefinition.h"
 #include "SmartObjectSettings.h"
+#include "Engine/World.h"
 #include "Misc/EnumerateRange.h"
+
 #if WITH_EDITOR
 #include "UObject/ObjectSaveContext.h"
 #include "WorldConditions/WorldCondition_SmartObjectActorTagQuery.h"
@@ -613,7 +615,7 @@ uint64 USmartObjectDefinition::GetVariationParametersHash(const FInstancedProper
 	return 0;
 }
 
-USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstancedPropertyBag& VariationParameters)
+USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstancedPropertyBag& VariationParameters, TNotNull<UWorld*> World)
 {
 	// If no parameters, return this asset.
 	if (!VariationParameters.IsValid())
@@ -657,7 +659,9 @@ USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstanc
 		FName(FString::Printf(TEXT("%s_Var%llx"), *GetNameSafe(this), VariationParametersHash))
 	);
 
-	USmartObjectDefinition* AssetVariation = DuplicateObject(this, GetTransientPackage(), UniqueName);
+	// Create asset variation using provided world as Outer so it gets properly GC'ed when changing world.
+	// This is required since Parameters can have pointers to objects in the level (e.g., actors, components, etc.)
+	USmartObjectDefinition* AssetVariation = DuplicateObject(this, World, UniqueName);
 	check(AssetVariation);
 
 	// Apply parameters

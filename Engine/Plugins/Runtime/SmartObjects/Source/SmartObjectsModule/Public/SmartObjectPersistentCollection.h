@@ -99,7 +99,14 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 #endif // WITH_EDITORONLY_DATA
 
 	USmartObjectComponent* GetSmartObjectComponent(const FSmartObjectHandle SmartObjectHandle) const;
-	const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry) const;
+
+	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
+	const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry) const
+	{
+		return nullptr;
+	}
+
+	const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry, TNotNull<UWorld*> World) const;
 
 	TConstArrayView<FSmartObjectCollectionEntry> GetEntries() const { return CollectionEntries; }
 

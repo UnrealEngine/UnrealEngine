@@ -415,7 +415,7 @@ USmartObjectComponent* FSmartObjectContainer::GetSmartObjectComponent(const FSma
 	return Path != nullptr ? CastChecked<USmartObjectComponent>(Path->ResolveObject(), ECastCheckedType::NullAllowed) : nullptr;
 }
 
-const USmartObjectDefinition* FSmartObjectContainer::GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry) const
+const USmartObjectDefinition* FSmartObjectContainer::GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry, TNotNull<UWorld*> World) const
 {
 	const bool bIsValidIndex = DefinitionReferences.IsValidIndex(Entry.GetDefinitionIndex());
 	if (!bIsValidIndex)
@@ -424,7 +424,7 @@ const USmartObjectDefinition* FSmartObjectContainer::GetDefinitionForEntry(const
 		return nullptr;
 	}
 
-	const USmartObjectDefinition* Definition = DefinitionReferences[Entry.GetDefinitionIndex()].GetAssetVariation();
+	const USmartObjectDefinition* Definition = DefinitionReferences[Entry.GetDefinitionIndex()].GetAssetVariation(World);
 	ensureMsgf(Definition != nullptr, TEXT("Collection is expected to contain only valid definition entries"));
 	return Definition;
 }
