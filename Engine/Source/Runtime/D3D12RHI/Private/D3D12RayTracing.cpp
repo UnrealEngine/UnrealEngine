@@ -1650,7 +1650,7 @@ public:
 			D3D12_RESOURCE_STATE_COPY_DEST, bHasInitialData, GPUMask, ResourceAllocator, TEXT("Shader binding table"), ERHIAccess::CopyDest);
 
 		// Use copy queue for uploading the data
-		Context.BatchedSyncPoints.ToWait.Emplace(Buffer->UploadResourceDataViaCopyQueue(&Data));
+		Context.BatchedSyncPoints.ToWait.Emplace(Buffer->UploadResourceDataViaCopyQueue(Context, &Data));
 
 		// Enqueue transition to SRV
 		Context.TransitionResource(
@@ -5508,19 +5508,19 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		FMemory::Memcpy(Data, &DispatchDesc, SBTPartSize);
 
 		// Copy SBT data part to resource
-		CommandContext.GraphicsCommandList()->CopyBufferRegion(
-			DispatchRaysDescBufferResource->GetResource(),
+		CommandContext.CopyBufferRegionChecked(
+			DispatchRaysDescBufferResource->GetResource(), DispatchRaysDescBufferResource->GetName(),
 			BaseRayDescBufferOffset,
-			UploadResourceLocation.GetResource()->GetResource(),
+			UploadResourceLocation.GetResource()->GetResource(), UploadResourceLocation.GetResource()->GetName(),
 			UploadResourceLocation.GetOffsetFromBaseOfResource(),
 			SBTPartSize
 		);
 
 		// Copy GPU computed indirect args to resource
-		CommandContext.GraphicsCommandList()->CopyBufferRegion(
-			DispatchRaysDescBufferResource->GetResource(),
+		CommandContext.CopyBufferRegionChecked(
+			DispatchRaysDescBufferResource->GetResource(), DispatchRaysDescBufferResource->GetName(),
 			BaseRayDescBufferOffset + SBTPartSize,
-			ArgumentBuffer->GetResource()->GetResource(),
+			ArgumentBuffer->GetResource()->GetResource(), ArgumentBuffer->GetResource()->GetName(),
 			ArgumentBuffer->ResourceLocation.GetOffsetFromBaseOfResource() + ArgumentOffset,
 			IndirectDimensionSize
 		);

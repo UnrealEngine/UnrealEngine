@@ -1542,6 +1542,16 @@ inline bool IRHIComputeContext::ShouldEmitBreadcrumbs() const
 {
 	return GetExecutingCommandList().CPUBreadcrumbState.bEmitBreadcrumbs;
 }
+
+inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FRHICommandListBase& RHICmdList)
+{
+	return RHICmdList.GetCurrentBreadcrumbRef();
+}
+
+inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FRHICommandListBase* RHICmdList)
+{
+	return RHICmdList->GetCurrentBreadcrumbRef();
+}
 #endif
 
 struct FUnnamedRhiCommand
@@ -4365,6 +4375,10 @@ public:
 	{
 		// No copy/DMA operation inside render passes
 		check(IsOutsideRenderPass());
+
+		RHI_BREADCRUMB_CHECK_SHIPPING(this, SourceBuffer != DestBuffer);
+		RHI_BREADCRUMB_CHECK_SHIPPING(this, DstOffset + NumBytes <= DestBuffer->GetSize());
+		RHI_BREADCRUMB_CHECK_SHIPPING(this, SrcOffset + NumBytes <= SourceBuffer->GetSize());
 
 		if (Bypass())
 		{

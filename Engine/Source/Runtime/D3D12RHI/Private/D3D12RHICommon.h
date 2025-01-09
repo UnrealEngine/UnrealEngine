@@ -387,3 +387,12 @@ struct TD3D12ObjectPool : public TLockFreePointerListUnordered<TObjectType, PLAT
 	}
 };
 
+// Set of validation to enable in all builds (including shipping)
+
+#ifndef ENABLE_COPY_BUFFER_REGION_CHECK
+	#define ENABLE_COPY_BUFFER_REGION_CHECK  1
+#endif // ENABLE_COPY_BUFFER_REGION_CHECK
+
+#ifndef ENABLE_COPY_TEXTURE_REGION_CHECK
+	#define ENABLE_COPY_TEXTURE_REGION_CHECK 1
+#endif // ENABLE_COPY_TEXTURE_REGION_CHECK

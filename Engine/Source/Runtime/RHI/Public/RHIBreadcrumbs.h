@@ -964,6 +964,48 @@ namespace UE::RHI::GPUProfiler
 	#define RHI_BREADCRUMB_EVENT_STR_DEPRECATED(            RHICmdList_Or_RHIContext,            Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), true     , Format, ## __VA_ARGS__)
 	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STR_DEPRECATED(RHICmdList_Or_RHIContext, Condition, Format, ...) FRHIBreadcrumbEventScope ANONYMOUS_VARIABLE(BreadcrumbEvent)(RHICmdList_Or_RHIContext, FRHIBreadcrumbData(__FILE__, __LINE__), Condition, Format, ## __VA_ARGS__)
 
+	static FString GetSafeBreadcrumbPath(FRHIBreadcrumbNode* Node)
+	{
+		return Node ? Node->GetFullPath() : TEXT("NoBreadcrumb");
+	}
+
+#if DO_CHECK
+	#define RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, Format, ...) \
+	{ \
+		if(UNLIKELY(!(Condition))) \
+		{ \
+			if (FDebug::CheckVerifyFailedImpl2(#Condition, __FILE__, __LINE__, Format TEXT("\nBreadcrumbs: %s"), ##__VA_ARGS__, *GetSafeBreadcrumbPath(GetTopBreadcrumbNode(RHICmdList)))) \
+			{ \
+				PLATFORM_BREAK(); \
+			} \
+			CA_ASSUME(false); \
+		} \
+	}
+#else // DO_CHECK
+	#define RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, Format, ...)
+#endif // DO_CHECK
+
+	#define RHI_BREADCRUMB_CHECK(RHICmdList, Condition) RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, TEXT(""))
+
+	#define RHI_BREADCRUMB_CLOG(RHICmdList, Condition, Log, Severity, Format, ...) \
+	{ \
+		if(UNLIKELY(Condition)) \
+		{ \
+			UE_LOG(Log, Severity, Format TEXT("\nBreadcrumbs: %s"), ##__VA_ARGS__, *GetSafeBreadcrumbPath(GetTopBreadcrumbNode(RHICmdList))); \
+		} \
+	}
+
+	#define RHI_BREADCRUMB_LOG(RHICmdList, Log, Severity, Format, ...) RHI_BREADCRUMB_CLOG(RHICmdList, true, Log, Severity, Format, ##__VA_ARGS__)
+
+#if DO_CHECK
+	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList, Condition, Format, ...) \
+		RHI_BREADCRUMB_CHECKF(RHICmdList, Condition, Format, ##__VA_ARGS__)
+#else // !DO_CHECK
+	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList, Condition, Format, ...) \
+		RHI_BREADCRUMB_CLOG(RHICmdList, !(Condition), LogRHI, Error, TEXT("Check '%s' failed. ") Format, TEXT(#Condition), ##__VA_ARGS__)
+#endif // !DO_CHECK
+
+	#define RHI_BREADCRUMB_CHECK_SHIPPING(RHICmdList, Condition) RHI_BREADCRUMB_CHECK_SHIPPINGF(RHICmdList, Condition, TEXT(""))
 #else // WITH_RHI_BREADCRUMBS == 0
 
 	#define RHI_BREADCRUMB_EVENT(...)
@@ -973,6 +1015,15 @@ namespace UE::RHI::GPUProfiler
 
 	#define RHI_BREADCRUMB_EVENT_STR_DEPRECATED(...)
 	#define RHI_BREADCRUMB_EVENT_CONDITIONAL_STR_DEPRECATED(...)
+
+	#define RHI_BREADCRUMB_CHECK(...)
+	#define RHI_BREADCRUMB_CHECKF(...)
+
+	#define RHI_BREADCRUMB_CHECK_LOG(...)
+	#define RHI_BREADCRUMB_CHECK_CLOG(...)
+
+	#define RHI_BREADCRUMB_CHECK_SHIPPINGF(...)
+	#define RHI_BREADCRUMB_CHECK_SHIPPING(...)
 
 #endif
 

@@ -481,6 +481,18 @@ protected:
 	FRHIGPUMask PhysicalGPUMask;
 };
 
+#if WITH_RHI_BREADCRUMBS
+inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FD3D12CommandContextBase& CommandContext)
+{
+	return CommandContext.GetExecutingCommandList().GetCurrentBreadcrumbRef();
+}
+
+inline FRHIBreadcrumbNode* GetTopBreadcrumbNode(FD3D12CommandContextBase* CommandContext)
+{
+	return CommandContext->GetExecutingCommandList().GetCurrentBreadcrumbRef();
+}
+#endif // WITH_RHI_BREADCRUMBS
+
 // RHI Context type used for graphics and async compute command lists.
 class FD3D12CommandContext : public FD3D12ContextCommon, public FD3D12CommandContextBase, public FD3D12DeviceChild
 {
@@ -799,6 +811,19 @@ public:
 		static const FRHIShaderBindingLayout Default;
 		return ShaderBindinglayout ? *ShaderBindinglayout : Default;
 	}
+
+	FORCENOINLINE void CopyBufferRegionChecked(
+		ID3D12Resource* DestResource, const FName& DestName, uint64 DestOffset,
+		ID3D12Resource* SourceResource, const FName& SourceName, uint64 SourceOffset,
+		uint32 ByteCount
+	);
+	
+	FORCENOINLINE void CopyTextureRegionChecked(
+		const D3D12_TEXTURE_COPY_LOCATION* DestCopyLocation, int DestX, int DestY, int DestZ,
+		const D3D12_TEXTURE_COPY_LOCATION* SourceCopyLocation, const D3D12_BOX* SourceBox,
+		EPixelFormat PixelFormat,
+		const FName& DebugName
+	);
 
 protected:
 

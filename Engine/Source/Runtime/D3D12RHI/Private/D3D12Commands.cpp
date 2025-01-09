@@ -863,7 +863,13 @@ void FD3D12CommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, F
 		}
 		else
 		{
-			GraphicsCommandList()->CopyBufferRegion(pDestResource->GetResource(), DestOffset, pSourceResource->GetResource(), Offset + SourceOffset, NumBytes);
+			CopyBufferRegionChecked(
+				pDestResource->GetResource(), pDestResource->GetName(),
+				DestOffset,
+				pSourceResource->GetResource(), pSourceResource->GetName(),
+				Offset + SourceOffset,
+				NumBytes
+			);
 		}
 		
 		UpdateResidency(pDestResource);
