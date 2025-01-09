@@ -8,8 +8,6 @@
 #include "Editor.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
-#include "Settings/ControlRigSettings.h"
-#include "Units/RigUnit.h"
 #include "EdGraphSchema_K2.h"
 #include "GraphEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"

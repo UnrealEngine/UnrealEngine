@@ -25,6 +25,7 @@ struct FRigUnit_AnimNextInitializeEvent;
 struct FRigUnit_CopyModuleProxyVariables;
 struct FAnimNextNotifyDispatcherComponent;
 struct FAnimNextGraphInstance;
+class IAnimNextVariableProxyHost;
 
 namespace UE::AnimNext
 {
@@ -80,6 +81,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 		UAnimNextModule* InModule,
 		UObject* InObject,
 		UE::AnimNext::TPool<FAnimNextModuleInstance>* InPool,
+		IAnimNextVariableProxyHost* InProxyHost,
 		EAnimNextModuleInitMethod InInitMethod);
 	ANIMNEXT_API ~FAnimNextModuleInstance();
 
@@ -199,6 +201,10 @@ private:
 
 	// The pool that this module instance exists in
 	UE::AnimNext::TPool<FAnimNextModuleInstance>* Pool = nullptr;
+
+	// Seperate proxy host ptr - TODO: this only exists because of UHT not parsing Verse native classes right now.
+	// SHould be removed and replaced with a cast of the Cast<IAnimNextVariableProxyHost>(Object) when VNI gets replaced.
+	IAnimNextVariableProxyHost* ProxyHost = nullptr;
 
 	// Copy of the handle that represents this entry to client systems
 	UE::AnimNext::FModuleHandle Handle;

@@ -12,7 +12,6 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"RigVM",
-					"ControlRig",
 					"Engine",
 					"RenderCore",
 					"HierarchyTableRuntime"

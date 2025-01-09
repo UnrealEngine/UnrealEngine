@@ -19,7 +19,6 @@ namespace UnrealBuildTool.Rules
 					"BlueprintGraph",	// For K2 schema
 					"AnimGraph",
 					"RigVM",
-					"ControlRig",
 					"SlateCore",
 					"Slate",
 				}

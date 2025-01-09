@@ -11,8 +11,6 @@ namespace UnrealBuildTool.Rules
 				{
 					"RigVM",
 					"RigVMDeveloper",
-					"ControlRig",
-					"ControlRigDeveloper",
 					"AnimNext",
 				}
 			);

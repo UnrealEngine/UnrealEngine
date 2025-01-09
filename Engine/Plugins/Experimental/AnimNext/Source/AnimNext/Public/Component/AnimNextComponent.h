@@ -48,7 +48,7 @@ class UAnimNextComponent : public UActorComponent, public IAnimNextVariableProxy
 	// (Re-)create the public variable proxy
 	void CreatePublicVariablesProxy();
 
-	// (Re-)create the public variable proxy
+	// Destroy the public variable proxy
 	void DestroyPublicVariablesProxy();
 
 public:

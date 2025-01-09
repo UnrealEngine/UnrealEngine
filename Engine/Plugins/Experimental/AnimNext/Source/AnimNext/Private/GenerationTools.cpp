@@ -210,7 +210,7 @@ struct FCompareBoneIndexType
 		USkeletalMeshComponent::GetRequiredVirtualBones(SkeletalMesh, OutRequiredBones);
 
 		// Add any bones used by physics SkeletalBodySetups
-		const UPhysicsAsset* const PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
+		const UPhysicsAsset* const PhysicsAsset = SkeletalMeshComponent != nullptr ? SkeletalMeshComponent->GetPhysicsAsset() : SkeletalMesh->GetPhysicsAsset();
 		// If we have a PhysicsAsset, we also need to make sure that all the bones used by it are always updated, as its used
 		// by line checks etc. We might also want to kick in the physics, which means having valid bone transforms.
 		if (PhysicsAsset)

@@ -2,7 +2,6 @@
 
 #include "RigUnit_MakeReferencePoseFromSkeletalMeshComponent.h"
 
-#include "Units/RigUnitContext.h"
 #include "AnimNextStats.h"
 #include "GenerationTools.h"
 #include "Components/SkeletalMeshComponent.h"

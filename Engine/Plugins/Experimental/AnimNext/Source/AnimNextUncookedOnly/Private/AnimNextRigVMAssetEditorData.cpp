@@ -8,7 +8,7 @@
 #include "AnimNextRigVMAssetSchema.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
 #include "AnimNextScopedCompilerResults.h"
-#include "ControlRigDefines.h"
+#include "RigVMPythonUtils.h"
 #include "ExternalPackageHelper.h"
 #include "IAnimNextRigVMGraphInterface.h"
 #include "IWorkspaceEditor.h"
@@ -1028,6 +1028,12 @@ void UAnimNextRigVMAssetEditorData::DecrementVMRecompileBracket()
 
 void UAnimNextRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 {
+	// Skip any notifications we get while compiling (they can come from programmatic graph generation)
+	if(bIsCompiling)
+	{
+		return;
+	}
+	
 	bool bNotifForOthersPending = true;
 
 	switch(InNotifType)
@@ -2061,6 +2067,19 @@ void UAnimNextRigVMAssetEditorData::RefreshExternalModels()
 				GraphModels.Add(Model);
 			}
 		}
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UAnimNextRigVMAssetEditorData* This = CastChecked<UAnimNextRigVMAssetEditorData>(InThis);
+
+	if (This->CachedExports.IsSet())
+	{
+		// Cached exports may hold references to objects, so make GC aware
+		Collector.AddPropertyReferences(FAnimNextAssetRegistryExports::StaticStruct(), &This->CachedExports.GetValue(), InThis);
 	}
 }
 

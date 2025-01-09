@@ -18,7 +18,7 @@
 	"Plugins":
 	[
 		{
-			"Name": "ControlRig",
+			"Name": "RigVM",
 			"Enabled": true
 		},
 		{

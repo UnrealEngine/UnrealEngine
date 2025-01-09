@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -15,7 +15,7 @@ namespace UE::AnimNext
 struct FProxyVariablesContext
 {
 	// Get the default public variables of the module
-	FAnimNextPublicVariablesProxy& GetPublicVariablesProxy() const;
+	ANIMNEXT_API FAnimNextPublicVariablesProxy& GetPublicVariablesProxy() const;
 
 private:
 	explicit FProxyVariablesContext(FAnimNextModuleInstance& InModuleInstance)

@@ -445,6 +445,9 @@ protected:
 	// Handle compiler reporting
 	void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
 
+	// Support extra references in GC
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 	// Add a new entry to this asset, taking into account external packaging status
 	void AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
 

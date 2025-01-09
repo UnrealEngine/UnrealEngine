@@ -2,7 +2,6 @@
 
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v1.h"
 
-#include "Units/RigUnitContext.h"
 #include "AnimNextAnimGraphStats.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"

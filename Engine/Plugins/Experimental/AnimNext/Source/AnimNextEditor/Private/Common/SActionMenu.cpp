@@ -15,7 +15,6 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMSchema.h"
-#include "Units/RigUnit.h"
 #include "UncookedOnlyUtils.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "AnimNextRigVMAssetEditorData.h"

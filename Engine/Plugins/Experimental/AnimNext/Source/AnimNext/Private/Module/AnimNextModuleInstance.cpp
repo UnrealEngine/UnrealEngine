@@ -27,9 +27,11 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
 		UE::AnimNext::TPool<FAnimNextModuleInstance>* InPool,
+		IAnimNextVariableProxyHost* InProxyHost,
 		EAnimNextModuleInitMethod InInitMethod)
 	: Object(InObject)
 	, Pool(InPool)
+	, ProxyHost(InProxyHost)
 	, RunState(ERunState::None)
 	, InitMethod(InInitMethod)
 {
@@ -354,7 +356,9 @@ void FAnimNextModuleInstance::CopyProxyVariables()
 	// - Hold double-buffered memory handles
 	// - Update the memory handle's ptr to the currently-written double-buffered public variable on write
 	// - Swap the memory handles in ExtendedExecuteContext here
-	if(IAnimNextVariableProxyHost* ProxyHost = Cast<IAnimNextVariableProxyHost>(Object))
+	// 
+//	if(IAnimNextVariableProxyHost* ProxyHost = Cast<IAnimNextVariableProxyHost>(Object))
+	if(ProxyHost)
 	{
 		// Flip the proxy
 		ProxyHost->FlipPublicVariablesProxy(UE::AnimNext::FProxyVariablesContext(*this));

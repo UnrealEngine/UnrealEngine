@@ -2,7 +2,6 @@
 
 #include "RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 
-#include "Units/RigUnitContext.h"
 #include "AnimNextStats.h"
 #include "GenerationTools.h"
 #include "Component/SkinnedMeshComponentExtensions.h"

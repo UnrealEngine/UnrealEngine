@@ -8,8 +8,6 @@
 #include "Editor.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
-#include "Settings/ControlRigSettings.h"
-#include "Units/RigUnit.h"
 #include "EdGraphSchema_K2.h"
 #include "GraphEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -71,24 +69,7 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 				Controller->ClearNodeSelection(true);
 				Controller->SelectNode(ModelNode, true, true);
 			}
-
-#if WITH_EDITORONLY_DATA
-
-			// @TODO: switch over to custom settings here
-			const FControlRigSettingsPerPinBool* ExpansionMapPtr = UControlRigEditorSettings::Get()->RigUnitPinExpansion.Find(ModelNode->GetScriptStruct()->GetName());
-			if (ExpansionMapPtr)
-			{
-				const FControlRigSettingsPerPinBool& ExpansionMap = *ExpansionMapPtr;
-
-				for (const TPair<FString, bool>& Pair : ExpansionMap.Values)
-				{
-					FString PinPath = FString::Printf(TEXT("%s.%s"), *ModelNode->GetName(), *Pair.Key);
-					Controller->SetPinExpansion(PinPath, Pair.Value, true);
-				}
-			}
 		}
-#endif
-
 		Controller->CloseUndoBracket();
 	}
 
