@@ -1966,12 +1966,24 @@ void ScreenProbeTemporalReprojectionCS(
 #if ACCURATE_HISTORY_DISOCCLUSION
 	// Diffuse
 	{
-		const float3 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryDiffuseIndirect10 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryDiffuseIndirect01 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, Coord.ClosureIndex), 0).xyz;
-		const float3 HistoryDiffuseIndirect11 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, Coord.ClosureIndex), 0).xyz;
+		const float4 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, Coord.ClosureIndex), 0).xyzw;
+		const float4 HistoryDiffuseIndirect10 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, Coord.ClosureIndex), 0).xyzw;
+		const float4 HistoryDiffuseIndirect01 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, Coord.ClosureIndex), 0).xyzw;
+		const float4 HistoryDiffuseIndirect11 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, Coord.ClosureIndex), 0).xyzw;
 
-		HistoryDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00, HistoryDiffuseIndirect10, HistoryDiffuseIndirect01, HistoryDiffuseIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
+		#if SUBSTRATE_ENABLED
+		if (Coord.ClosureIndex > 0)
+		{
+			float4 ValidWeights = 0;
+			ValidWeights.x = all(HistoryDiffuseIndirect00.w > 0) ? 1.f : 0.f;
+			ValidWeights.y = all(HistoryDiffuseIndirect10.w > 0) ? 1.f : 0.f;
+			ValidWeights.z = all(HistoryDiffuseIndirect01.w > 0) ? 1.f : 0.f;
+			ValidWeights.w = all(HistoryDiffuseIndirect11.w > 0) ? 1.f : 0.f;
+			FinalWeights *= ValidWeights;
+		}
+		#endif
+
+		HistoryDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00.xyz, HistoryDiffuseIndirect10.xyz, HistoryDiffuseIndirect01.xyz, HistoryDiffuseIndirect11.xyz, FinalWeights) * PrevSceneColorPreExposureCorrection;
 	}
 	// Rough specular
 	{
@@ -2037,7 +2049,7 @@ void ScreenProbeTemporalReprojectionCS(
 	OutDiffuseIndirect.rgb = -min(-OutDiffuseIndirect.rgb, 0.0f);
 	OutRoughSpecularIndirect.rgb = -min(-OutRoughSpecularIndirect.rgb, 0.0f);
 
-	RWNewHistoryDiffuseIndirect[Coord.SvPositionFlatten] = float4(OutDiffuseIndirect, 0.0f);
+	RWNewHistoryDiffuseIndirect[Coord.SvPositionFlatten] = float4(OutDiffuseIndirect, 1.0f);
 	RWNewHistoryRoughSpecularIndirect[Coord.SvPositionFlatten] =
 		QuantizeForFloatRenderTarget(OutRoughSpecularIndirect, int3(Coord.SvPositionFlatten.xy, Coord.SvPositionFlatten.z + View.StateFrameIndexMod8 + 15));
 	RWNumHistoryFramesAccumulated[Coord.SvPositionFlatten] = NewNumFramesAccumulated / MaxFramesAccumulated;
