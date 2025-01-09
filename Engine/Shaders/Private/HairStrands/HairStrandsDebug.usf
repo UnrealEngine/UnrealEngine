@@ -1848,6 +1848,8 @@ FTangentDesc AddTangentPlot(uint2 PixelCoord, float2 UV)
 	FTangentDesc Out = (FTangentDesc)0;
 
 	// Strands
+	const float HairDeviceZ = HairStrands.HairOnlyDepthTexture.Load(uint3(PixelCoord,0)).x;
+	if (HairDeviceZ > 0)
 	{
 		// Find closest
 		float3 Closest_Tangent = 0;
