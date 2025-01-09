@@ -55,6 +55,9 @@ public:
 
 	void OnUpdateMeshFinished();
 
+	// Decrement TaskSynchronization counter and cancel pending low-priority tasks.
+	virtual void Abort() override;
+
 private:
 
 	void DoInitiate(const FContext& Context);
