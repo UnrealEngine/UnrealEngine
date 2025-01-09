@@ -28,7 +28,7 @@ struct STATETREEMODULE_API FStateTreeDebugTextTask : public FStateTreeTaskCommon
 
 	using FInstanceDataType = FStateTreeDebugTextTaskInstanceData;
 	
-	FStateTreeDebugTextTask() = default;
+	FStateTreeDebugTextTask();
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 

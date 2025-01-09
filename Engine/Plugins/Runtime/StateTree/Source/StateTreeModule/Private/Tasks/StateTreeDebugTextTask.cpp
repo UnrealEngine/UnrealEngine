@@ -9,6 +9,14 @@
 
 #define LOCTEXT_NAMESPACE "StateTree"
 
+FStateTreeDebugTextTask::FStateTreeDebugTextTask()
+{
+	bShouldCallTick = false;
+	// We do not want to change the ReferenceActor if it's bound.
+	bShouldCopyBoundPropertiesOnTick = false;
+	bShouldCopyBoundPropertiesOnExitState = false;
+}
+
 EStateTreeRunStatus FStateTreeDebugTextTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	if (!bEnabled)
