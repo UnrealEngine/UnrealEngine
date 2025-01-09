@@ -69,6 +69,28 @@ public:
 			} while (!bLocked);
 		}
 	}
+
+	/** Attempt async Lock **/
+	bool TryLockAsync()
+	{
+		bool bLocked = true;
+		if (!IsInGameThread())
+		{
+			bLocked = false;
+			if (GCCounter.GetValue() == 0)
+			{
+				FScopeLock CriticalLock(&Critical);
+				if (GCCounter.GetValue() == 0)
+				{
+					AsyncCounter.Increment();
+					bLocked = true;
+				}
+			}
+		}
+
+		return bLocked;
+	}
+
 	/** Release lock from non-game thread */
 	void UnlockAsync()
 	{

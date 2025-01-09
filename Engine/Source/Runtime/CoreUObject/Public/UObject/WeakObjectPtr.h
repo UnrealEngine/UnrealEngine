@@ -245,6 +245,28 @@ public:
 	 */
 	COREUOBJECT_API class TStrongObjectPtr<UObject> PinEvenIfUnreachable() const;
 
+	/**
+	 * Attempt to get a strong object ptr to the weak pointer, but only if garbage collection is not in progress.
+	 * @param bEvenIfGarbage if this is true, Garbage objects are considered valid
+	 * @param OutResult will be invalid if this object is gone, or the weak pointer is explicitly null, or garbage collection is in progress. Otherwise a valid TStrongObjectPtr
+	 * @return true if garbage collection was not in progress, and OutResult was successfully captured, false if garbage collection was in progress and OutResult was not captured
+	 */
+	COREUOBJECT_API bool TryPin(bool bEvenIfGarbage, class TStrongObjectPtr<UObject>& OutResult) const;
+
+	/**
+	 * Attempt to get a strong object ptr to the weak pointer, but only if garbage collection is not in progress. This is an optimized version implying bEvenIfGarbage=false.
+	 * @param OutResult will be invalid if this object is gone, or the weak pointer is explicitly null, or garbage collection is in progress. Otherwise a valid TStrongObjectPtr
+	 * @return  true if garbage collection was not in progress, and OutResult was successfully captured, false if garbage collection was in progress and OutResult was not captured
+	 */
+	COREUOBJECT_API bool TryPin(class TStrongObjectPtr<UObject>& OutResult /*, bool bEvenIfGarbage = false*/) const;
+
+	/*
+	 * Attempt to get a strong object ptr even if it is marked as Garbage or Unreachable, but only if garbage collection is not in progress
+	 * @param OutResult will be invalid if this object is gone, or the weak pointer is explicitly null, or garbage collection is in progress. Otherwise a valid TStrongObjectPtr
+	 * @return  true if garbage collection was not in progress, and OutResult was successfully captured, false if garbage collection was in progress and OutResult was not captured 
+	 */
+	COREUOBJECT_API bool TryPinEvenIfUnreachable(class TStrongObjectPtr<UObject>& OutResult) const;
+
 	// This is explicitly not added to avoid resolving weak pointers too often - use Get() once in a function.
 	explicit operator bool() const = delete;
 
@@ -515,6 +537,7 @@ private:
 	}
 
 	COREUOBJECT_API TStrongObjectPtr<UObject> Internal_Pin(bool bEvenIfGarbage) const;
+	COREUOBJECT_API bool Internal_TryPin(bool bEvenIfGarbage, TStrongObjectPtr<UObject>& OutResult) const;
 	
 #if UE_WEAKOBJECTPTR_ZEROINIT_FIX
 	int32		ObjectIndex = UE::Core::Private::InvalidWeakObjectIndex;

@@ -161,6 +161,47 @@ TStrongObjectPtr<UObject> FWeakObjectPtr::Internal_Pin(bool bEvenIfGarbage) cons
 	return TStrongObjectPtr<UObject>(((ObjectItem != nullptr) && GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage)) ? (UObject*)ObjectItem->Object : nullptr);
 }
 
+bool FWeakObjectPtr::TryPin(bool bEvenIfGarbage, class TStrongObjectPtr<UObject>& OutResult) const
+{
+	return Internal_TryPin(bEvenIfGarbage, OutResult);
+}
+
+bool FWeakObjectPtr::TryPin(class TStrongObjectPtr<UObject>& OutResult /*, bool bEvenIfGarbage = false*/) const
+{
+	return Internal_TryPin(false, OutResult);
+}
+
+bool FWeakObjectPtr::TryPinEvenIfUnreachable(class TStrongObjectPtr<UObject>& OutResult) const
+{
+	FGCScopeTryGuard GCScopeGuard;
+	if(!GCScopeGuard.LockSucceeded())
+	{
+		return false;
+	}
+
+	UObject* Result = nullptr;
+	if (Internal_IsValid(true, true))
+	{
+		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(GetObjectIndex_Private(), true);
+		Result = static_cast<UObject*>(ObjectItem->Object);
+	}
+	OutResult = TStrongObjectPtr<UObject>(Result);
+	return true;
+}
+
+bool FWeakObjectPtr::Internal_TryPin(bool bEvenIfGarbage, TStrongObjectPtr<UObject>& OutResult) const
+{
+	FGCScopeTryGuard GCScopeGuard;
+	if (!GCScopeGuard.LockSucceeded())
+	{
+		return false;
+	}
+
+	FUObjectItem* const ObjectItem = Internal_GetObjectItem();
+	OutResult = TStrongObjectPtr<UObject>(((ObjectItem != nullptr) && GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage)) ? (UObject*)ObjectItem->Object : nullptr);
+	return true;
+}
+
 void FWeakObjectPtr::Serialize(FArchive& Ar)
 {
 	FArchiveUObject::SerializeWeakObjectPtr(Ar, *this);

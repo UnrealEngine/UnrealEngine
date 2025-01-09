@@ -198,6 +198,19 @@ FGCScopeGuard::~FGCScopeGuard()
 	FGCCSyncObject::Get().UnlockAsync();
 }
 
+FGCScopeTryGuard::FGCScopeTryGuard()
+{
+	bLockSuccessful = FGCCSyncObject::Get().TryLockAsync();
+}
+
+FGCScopeTryGuard::~FGCScopeTryGuard()
+{
+	if(bLockSuccessful)
+	{
+		FGCCSyncObject::Get().UnlockAsync();
+	}
+}
+
 bool IsGarbageCollectionLocked()
 {
 	return FGCCSyncObject::Get().IsAsyncLocked();
