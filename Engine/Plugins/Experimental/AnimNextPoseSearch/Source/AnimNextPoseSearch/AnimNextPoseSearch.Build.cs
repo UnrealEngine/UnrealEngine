@@ -11,7 +11,6 @@ namespace UnrealBuildTool.Rules
 				{
 					"AnimNext",
 					"AnimNextAnimGraph",
-					"ControlRig",
 					"Core",
 					"CoreUObject",
 					"Engine",
