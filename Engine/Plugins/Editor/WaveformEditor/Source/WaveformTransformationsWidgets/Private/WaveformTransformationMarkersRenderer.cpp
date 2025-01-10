@@ -224,11 +224,7 @@ void FWaveformTransformationMarkerRenderer::OnWidgetSettingsUpdated(const FName&
 	}
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LoopColors))
 	{
-		LoopColors = Settings->LoopColors;
-		if (LoopColors.Num() < 1)
-		{
-			LoopColors = WaveformTransformationWidgetSharedDefaults::DefaultLoopColors;
-		}
+		SetLoopColors(Settings->LoopColors);
 	}
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, LabelTextColor))
 	{
@@ -245,8 +241,17 @@ void FWaveformTransformationMarkerRenderer::ApplyWidgetSettings(const UWaveformT
 	check(Settings)
 
 	MarkerColor = Settings->MarkerColor;
-	LoopColors = Settings->LoopColors;
+	SetLoopColors(Settings->LoopColors);
 	LabelTextColor = Settings->LabelTextColor;
 	LabelFontSize = Settings->LabelFontSize;
+}
+
+void FWaveformTransformationMarkerRenderer::SetLoopColors(const TArray<FLinearColor>& InColors)
+{
+	LoopColors = InColors;
+	if (LoopColors.Num() < 1)
+	{
+		LoopColors = WaveformTransformationWidgetSharedDefaults::DefaultLoopColors;
+	}
 }
 

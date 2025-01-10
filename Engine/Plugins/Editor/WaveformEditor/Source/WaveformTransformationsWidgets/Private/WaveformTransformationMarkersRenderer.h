@@ -22,6 +22,8 @@ private:
 	void OnWidgetSettingsUpdated(const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings);
 	void ApplyWidgetSettings(const UWaveformTransformationsWidgetsSettings* Settings);
 
+	void SetLoopColors(const TArray<FLinearColor>& InColors);
+
 	TArray<FSoundWaveCuePoint> CuePoints;
 	TArray<FSoundWaveCuePoint> LoopPoints;
 
