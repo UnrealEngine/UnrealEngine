@@ -5,6 +5,8 @@
 #include "ChaosVDGeometryBuilder.h"
 #include "ChaosVDModule.h"
 #include "Actors/ChaosVDGeometryContainer.h"
+#include "Widgets/SChaosVDPlaybackViewport.h"
+
 
 void UChaosVDInstancedStaticMeshComponent::UpdateVisibilityForInstance(const TSharedRef<FChaosVDInstancedMeshData>& InInstanceHandle)
 {
@@ -488,13 +490,7 @@ void UChaosVDInstancedStaticMeshComponent::ProcessChanges()
 
 		if (bHasSelectionChange)
 		{
-			if (AChaosVDGeometryContainer* GeometryContainer = Cast<AChaosVDGeometryContainer>(GetOwner()))
-			{
-				if (TSharedPtr<FChaosVDScene> ScenePtr = GeometryContainer->GetScene())
-				{
-					ScenePtr->RequestUpdate();
-				}
-			}
+			SChaosVDPlaybackViewport::ExecuteExternalViewportInvalidateRequest();
 		}
 
 		if (CurrentInstanceHandlesByIndex.Num() == 0 && PendingOperationsByInstance.Num() == 0)
