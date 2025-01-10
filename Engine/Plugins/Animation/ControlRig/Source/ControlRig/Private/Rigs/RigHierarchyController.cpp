@@ -1257,6 +1257,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportCurvesFromAsset(FString In
 	return TArray<FRigElementKey>();
 }
 
+#endif
+
 TArray<FRigElementKey> URigHierarchyController::ImportPreviewSkeletalMesh(USkeletalMesh* InSkeletalMesh, bool bReplaceExistingBones,
 	bool bRemoveObsoleteBones, bool bSelectBones, bool bSetupUndo)
 {
@@ -1301,6 +1303,8 @@ TArray<FRigElementKey> URigHierarchyController::ImportPreviewSkeletalMesh(USkele
 
 	return Bones;
 }
+
+#if WITH_EDITOR
 
 USkeletalMesh* URigHierarchyController::GetSkeletalMeshFromAssetPath(const FString& InAssetPath)
 {
