@@ -256,6 +256,9 @@ namespace LowLevelTasks
 			static thread_local bool bIsOversubscriptionAllowed;
 
 			friend class FOversubscriptionAllowedScope;
+
+			static bool& GetIsOversubscriptionAllowedRef();
+
 		public:
 			static bool IsOversubscriptionAllowed() { return bIsOversubscriptionAllowed; }
 		};
@@ -265,17 +268,20 @@ namespace LowLevelTasks
 			UE_NONCOPYABLE(FOversubscriptionAllowedScope);
 
 		public:
-			FOversubscriptionAllowedScope(bool bIsOversubscriptionAllowed)
+			explicit FOversubscriptionAllowedScope(bool bIsOversubscriptionAllowed)
+				: bValue(FOversubscriptionTls::GetIsOversubscriptionAllowedRef())
+				, bPreviousValue(bValue)
 			{
-				bPreviousValue = FOversubscriptionTls::bIsOversubscriptionAllowed;
-				FOversubscriptionTls::bIsOversubscriptionAllowed = bIsOversubscriptionAllowed;
+				bValue = bIsOversubscriptionAllowed;
 			}
 
 			~FOversubscriptionAllowedScope()
 			{
-				FOversubscriptionTls::bIsOversubscriptionAllowed = bPreviousValue;
+				bValue = bPreviousValue;
 			}
+
 		private:
+			bool& bValue;
 			bool bPreviousValue;
 		};
 	}
