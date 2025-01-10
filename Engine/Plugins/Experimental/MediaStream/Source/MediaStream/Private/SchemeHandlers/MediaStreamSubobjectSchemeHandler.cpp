@@ -1,0 +1,67 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SchemeHandlers/MediaStreamSubobjectSchemeHandler.h"
+
+#include "MediaStream.h"
+#include "MediaStreamModule.h"
+#include "MediaStreamObjectHandlerManager.h"
+#include "MediaStreamSource.h"
+
+const FLazyName FMediaStreamSubobjectSchemeHandler::Scheme = TEXT("Subobject");
+
+FMediaStreamSource FMediaStreamSubobjectSchemeHandler::CreateSource(UObject* InOuter, const FString& InPath)
+{
+	FMediaStreamSource Source;
+
+	if (!IsValid(InOuter))
+	{
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateSource"));
+		return Source;
+	}
+
+	Source.Scheme = Scheme;
+
+	UObject* Object = ResolveSubobjectPath(InOuter, InPath);
+
+	if (!Object)
+	{
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Subobject Path in FMediaStreamSubobjectSchemeHandler::CreateSource [%s]"), *InPath);
+		return Source;
+	}
+
+	Source.Path = InPath;
+
+	return Source;
+}
+
+UMediaPlayer* FMediaStreamSubobjectSchemeHandler::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer)
+{
+	if (!IsValid(InMediaStream))
+	{
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateOrUpdateMediaPlayer"));
+		return nullptr;
+	}
+
+	UObject* Subobject = ResolveSubobjectPath(InMediaStream, InMediaStream->GetSource().Path);
+
+	if (!IsValid(Subobject))
+	{
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Subobject in FMediaStreamSubobjectSchemeHandler::CreateOrUpdateMediaPlayer"));
+		return nullptr;
+	}
+
+	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdateMediaPlayer(InMediaStream, Subobject, InCurrentPlayer);
+}
+
+UObject* FMediaStreamSubobjectSchemeHandler::ResolveSubobjectPath(UObject* InOuter, const FString& InPath)
+{
+	const FSoftObjectPath SoftPath = InOuter->GetPathName() + TEXT(".") + InPath;
+	return SoftPath.ResolveObject();
+}
+
+#if WITH_EDITOR
+void FMediaStreamSubobjectSchemeHandler::CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+{
+	// TODO Implement proper customisation
+}
+#endif

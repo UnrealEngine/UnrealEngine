@@ -73473,6 +73473,8 @@
     <File Name="Engine/Plugins/Experimental/LiveLinkOpenVR/Source/ThirdParty/OpenVR/OpenVRv1_5_17/lib/linux64/libopenvr_api.so" Hash="07e7484af8e4b7044a0d0f128c46bcde9c1f074d" />
     <File Name="Engine/Plugins/Experimental/LiveLinkOpenVR/Source/ThirdParty/OpenVR/OpenVRv1_5_17/lib/osx32/libopenvr_api.dylib" Hash="b3ad63462013d8de74a61983f70d05cbcc8cad6f" />
     <File Name="Engine/Plugins/Experimental/LiveLinkOpenVR/Source/ThirdParty/OpenVR/OpenVRv1_5_17/lib/win64/openvr_api.lib" Hash="7aef007373e50c5534eb2b1dd28020d8f2b7c1f1" />
+    <File Name="Engine/Plugins/Experimental/MediaStream/Content/MediaStreamComponentMaterial.uasset" Hash="9b92ae4ba1b047edd5e4da88ac103d2896d69eb1" />
+    <File Name="Engine/Plugins/Experimental/MediaStream/Resources/Icons/MediaStream.svg" Hash="1ce7745c6cdfb985d36b6303df8c9a20214b41ff" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Curves/ContrastAdjustmentCurve.uasset" Hash="50f12ad1a066c6761995b5b29dcc3b659c452144" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Materials/BakeBentNormalPreviewMaterial.uasset" Hash="0104cdc048c0f545d1cf9f984257621d9d9dc099" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Materials/BakePreviewMaterial.uasset" Hash="36d7ddb7df1efbf0967f7bcbc49825d82f70d25c" />
@@ -144615,6 +144617,7 @@
     <Blob Hash="9b90b752b73cbed4c40aa555d2d1971e1e8c4a8d" Size="131072" PackHash="286d04a3af0481758d8c4b32ce82834827a31f66" PackOffset="8" />
     <Blob Hash="9b90c34e380c0819f018b273b2dc03fca14ee63f" Size="745" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="339707" />
     <Blob Hash="9b915f9fb6364afc18a04b0b06f6da7c93399417" Size="14682" PackHash="11c47d20ccffc22aeeec959cc2c8bc5e4a655af6" PackOffset="1987068" />
+    <Blob Hash="9b92ae4ba1b047edd5e4da88ac103d2896d69eb1" Size="15143" PackHash="677fe530e7de0faf9c4ac1829b9f114a0d4197cd" PackOffset="8" />
     <Blob Hash="9b945ae40953f819a3612db95aaec7244824ceaa" Size="592" PackHash="f9ef753e823feb16b2050195f44765bd8f7aeb07" PackOffset="502402" />
     <Blob Hash="9b94ba0a1398af3e6eec45c7fd7b4db81413b390" Size="72487" PackHash="401bb116e4b73832359d37b13757848fd32b176c" PackOffset="1635808" />
     <Blob Hash="9b951eb4029da7c3fb91adee799f513d0e900812" Size="418" PackHash="60b2893742f3204997fa262ba1acf3bc51e2f1ab" PackOffset="12353" />
@@ -173949,6 +173952,7 @@
     <Pack Hash="676dccd5b0977719f5cea0ac0408e9d8501de907" Size="50168240" CompressedSize="7018720" RemotePath="UnrealEngine-39046891" />
     <Pack Hash="67702f9ad4b5ad043dd36e80f176c9bc1c3472cf" Size="2097007" CompressedSize="307503" RemotePath="UnrealEngine-30242140" />
     <Pack Hash="6775d349469f1579f01b65f717cf18a7e6d778e4" Size="760" CompressedSize="317" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="677fe530e7de0faf9c4ac1829b9f114a0d4197cd" Size="15151" CompressedSize="8710" RemotePath="UnrealEngine-39102341" />
     <Pack Hash="678206ff9ab6ffa4771e53e507f4a4e9747a4286" Size="43805" CompressedSize="22351" RemotePath="UnrealEngine-37484538" />
     <Pack Hash="6789d0427de262859ff87741a6d002f825008854" Size="54202" CompressedSize="15942" RemotePath="UnrealEngine-35733782" />
     <Pack Hash="678f26f817ee94d2e3f522ad266e7da978280dbd" Size="3012" CompressedSize="986" RemotePath="UnrealEngine-25357016" />
