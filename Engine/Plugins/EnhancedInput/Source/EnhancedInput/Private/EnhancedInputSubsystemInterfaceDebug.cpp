@@ -102,11 +102,11 @@ void IEnhancedInputSubsystemInterface::ShowMappingContextDebugInfo(UCanvas* Canv
 			}
 		};
 
-		TMap<TObjectPtr<const UInputMappingContext>, int32> OrderedInputContexts = PlayerInput->AppliedInputContexts;
-		OrderedInputContexts.ValueSort([](const int32& A, const int32& B) { return A > B; });
+		TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData> OrderedInputContexts = PlayerInput->AppliedInputContextData;
+		OrderedInputContexts.ValueSort([](const FAppliedInputContextData& A, const FAppliedInputContextData& B) { return A.Priority > B.Priority; });
 		
 		// Work through all input contexts, displaying active mappings, overridden mappings, etc.
-		for (const TPair<TObjectPtr<const UInputMappingContext>, int32>& ContextPair : OrderedInputContexts)
+		for (const TPair<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& ContextPair : OrderedInputContexts)
 		{
 			const UInputMappingContext* AppliedContext = ContextPair.Key.Get();
 
@@ -121,19 +121,43 @@ void IEnhancedInputSubsystemInterface::ShowMappingContextDebugInfo(UCanvas* Canv
 			}
 
 			DisplayDebugManager.SetDrawColor(FColor::Yellow);
+
+			const EMappingContextRegistrationTrackingMode TrackingMode = AppliedContext->GetRegistrationTrackingMode();
+			FString TrackingModeDebugString;
+			switch (TrackingMode)
+			{
+			case EMappingContextRegistrationTrackingMode::Untracked:
+				// Nothing to show for untracked
+				break;
+			case EMappingContextRegistrationTrackingMode::CountRegistrations:
+				TrackingModeDebugString = FString::Printf(TEXT(" | Registration Count: %d"), ContextPair.Value.RegistrationCount);
+				break;
+			default:
+				checkNoEntry(); // Unhandled tracking mode
+				break;
+			}
 			
 			// If this context was redirected via platform settings, then add some debug info about it here
 			if (const TObjectPtr<const UInputMappingContext>* RedirectedContextPtr = AppliedContextRedirects.Find(AppliedContext))
 			{
 				const UInputMappingContext* RedirectedContext = *RedirectedContextPtr;
-				DisplayDebugManager.DrawString(FString::Printf(TEXT("  Redirected Context: %s -> %s | Priority: %d"), *AppliedContext->GetFName().ToString(), *RedirectedContext->GetFName().ToString(), ContextPair.Value));
+				DisplayDebugManager.DrawString(FString::Printf(TEXT("  Redirected Context: %s -> %s | Priority: %d | Tracking Mode: %s%s"),
+					*AppliedContext->GetFName().ToString(),
+					*RedirectedContext->GetFName().ToString(),
+					ContextPair.Value.Priority,
+					*UEnum::GetValueAsString(TrackingMode),
+					*TrackingModeDebugString));
 
 				// Change the current context that is being used to display the correct mappings
 				AppliedContext = RedirectedContext;
 			}
 			else
 			{
-				DisplayDebugManager.DrawString(FString::Printf(TEXT("  Context: %s | Priority: %d"), *AppliedContext->GetFName().ToString(), ContextPair.Value));
+				DisplayDebugManager.DrawString(FString::Printf(TEXT("  Context: %s | Priority: %d | Tracking Mode: %s%s"),
+					*AppliedContext->GetFName().ToString(),
+					ContextPair.Value.Priority,
+					*UEnum::GetValueAsString(TrackingMode),
+					*TrackingModeDebugString));
 			}
 
 			// Build a table of mappings per action

@@ -83,6 +83,45 @@ UInputMappingContext* AnInputContextIsAppliedToAPlayer(UControllablePlayer& Play
 	return Context;
 }
 
+UInputMappingContext* AnInputContextWithTrackingModeIsAppliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority, EMappingContextRegistrationTrackingMode TrackingMode)
+{
+	// IMC Extension that allows simulating a user setting a tracking mode in the editor
+	class UInputMappingContextWithTrackingSetter : public UInputMappingContext
+	{
+	public:
+		void SetTrackingMode(EMappingContextRegistrationTrackingMode InTrackingMode)
+		{
+			RegistrationTrackingMode = InTrackingMode;
+		}
+	};
+	
+	UInputMappingContextWithTrackingSetter* Context = NewObject<UInputMappingContextWithTrackingSetter>(PlayerData.Player, ContextName);
+	Context->SetTrackingMode(TrackingMode);
+	PlayerData.InputContext.Emplace(ContextName, Context);
+	PlayerData.Subsystem->AddMappingContext(Context, WithPriority);
+	return Context;
+}
+
+UInputMappingContext* AnInputContextIsReappliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority)
+{
+	UInputMappingContext* Context = PlayerData.InputContext.FindRef(ContextName);
+	if (ensureMsgf(Context, TEXT("For an IMC to be reapplied, it must already exist")))
+	{
+		PlayerData.Subsystem->AddMappingContext(Context, WithPriority);
+	}
+	return Context;
+}
+
+UInputMappingContext* AnInputContextIsRemovedFromAPlayer(UControllablePlayer& PlayerData, FName ContextName)
+{
+	UInputMappingContext* Context = PlayerData.InputContext.FindRef(ContextName);
+	if (ensureMsgf(Context, TEXT("For an IMC to be removed, it must already exist")))
+	{
+		PlayerData.Subsystem->RemoveMappingContext(Context);
+	}
+	return Context;
+}
+
 UInputAction* AnInputAction(UControllablePlayer& PlayerData, FName ActionName, EInputActionValueType ValueType)
 {
 	UTestMappableKeysAction* Action = NewObject<UTestMappableKeysAction>(PlayerData.Player, ActionName);
@@ -313,4 +352,9 @@ const FInputActionInstance& FInputTestHelper::GetActionData(UControllablePlayer&
 
 	static FInputActionInstance NoActionData;
 	return NoActionData;
+}
+
+bool FInputTestHelper::HasAppliedInputMappingContext(UControllablePlayer& Data, FName ContextName)
+{
+	return Data.PlayerInput->GetAppliedInputContextData().Contains(FInputTestHelper::FindContext(Data, ContextName));
 }

@@ -33,6 +33,13 @@ namespace UE::Input
 		TEXT("Should the UEnhancedInputDeveloperSettings::DefaultMappingContexts be applied to every UEnhancedPlayerInput?"));
 }
 
+void UEnhancedInputLocalPlayerSubsystem::Deinitialize()
+{
+	Super::Deinitialize();
+
+	ValidateTrackedMappingContextsAreUnregistered();
+}
+
 void UEnhancedInputLocalPlayerSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
@@ -201,6 +208,8 @@ void UEnhancedInputWorldSubsystem::Deinitialize()
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputPreprocessor);
 	}
 	
+	ValidateTrackedMappingContextsAreUnregistered();
+
 	InputPreprocessor.Reset();
 	CurrentInputStack.Empty();
 	PlayerInput = nullptr;

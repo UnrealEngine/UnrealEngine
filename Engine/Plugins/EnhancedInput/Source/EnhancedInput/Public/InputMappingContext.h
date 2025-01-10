@@ -39,6 +39,29 @@ enum class EMappingContextInputModeFilterOptions : uint8
 };
 
 /**
+ * Options for how multiple registrations of an input mapping context should be tracked.
+ */
+UENUM()
+enum class EMappingContextRegistrationTrackingMode : uint8
+{
+	/**
+	 * This is the default behavior.
+	 * Registrations of the Input Mapping Context are not tracked. The mapping context will be unregistered when removing it the first time, no matter how many times it has been added.
+	 */
+	Untracked,
+
+	/**
+	 * Track how many times the IMC is added and keeps the IMC applied until the IMC is removed the same number of times.
+	 * This allows multiple systems to use the same Input Mapping Context without needing to check if any other systems are still using the same Input Mapping Context.
+	 *
+	 * Warnings will be logged if Input Mapping Contexts with this tracking mode are still applied at deinitialization, the expectation is that there will be a RemoveMappingContext() call for every call to AddMappingContext() when using this mode.
+	 * 
+	 * @see IEnhancedInputSubsystemInterface::ValidateTrackedMappingContextsAreUnregistered
+	 */
+	CountRegistrations
+};
+
+/**
 * UInputMappingContext : A collection of key to action mappings for a specific input context
 * Could be used to:
 *	Store predefined controller mappings (allow switching between controller config variants). TODO: Build a system allowing redirects of UInputMappingContexts to handle this.
@@ -85,6 +108,12 @@ protected:
 	UPROPERTY(config, BlueprintReadOnly, EditAnywhere, Category = "Input Modes", meta = (EditConditionHides, EditCondition="ShouldShowInputModeQuery() && InputModeFilterOptions == EMappingContextInputModeFilterOptions::UseCustomQuery"))
 	FGameplayTagQuery InputModeQueryOverride;
 
+	/**
+	 * Select the behaviour when multiple AddMappingContext() calls are made for this Input Mapping Context
+	 */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Registration")
+	EMappingContextRegistrationTrackingMode RegistrationTrackingMode = EMappingContextRegistrationTrackingMode::Untracked;
+
 public:
 
 	/**
@@ -97,6 +126,11 @@ public:
 	 * out based on the current input mode or not. 
 	 */
 	FGameplayTagQuery GetInputModeQuery() const;
+
+	/**
+	 * @return The registration tracking mode that this IMC is using. 
+	 */
+	EMappingContextRegistrationTrackingMode GetRegistrationTrackingMode() const { return RegistrationTrackingMode; }
 	
 	// Localized context descriptor
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Description", DisplayName = "Description")

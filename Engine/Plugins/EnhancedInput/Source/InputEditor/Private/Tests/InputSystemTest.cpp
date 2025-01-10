@@ -192,6 +192,34 @@ bool FInputInjectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputContextRegistrationTrackingTest, "Input.System.ContextRegistrationTracking", BasicSystemTestFlags)
+bool FInputContextRegistrationTrackingTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = AnEmptyWorld();
+	UControllablePlayer& Data =
+	GIVEN(AControllablePlayer(World));
+	AND(const FName UntrackedMappingName = TEXT("UntrackedMapping"));
+	AND(const FName CountedMappingName = TEXT("CountedMapping"));
+
+	// Test 1 - An untracked mapping that is added twice then removed once is no longer applied
+	WHEN(AnInputContextWithTrackingModeIsAppliedToAPlayer(Data, UntrackedMappingName, 0, EMappingContextRegistrationTrackingMode::Untracked));
+	AND(AnInputContextIsReappliedToAPlayer(Data, UntrackedMappingName, 0));
+	AND(AnInputContextIsRemovedFromAPlayer(Data, UntrackedMappingName));
+	THEN(InputContextIsNotApplied(Data, UntrackedMappingName));
+
+	// Test 2a - A registration counted mapping is added twice and then removed once is still applied
+	WHEN(AnInputContextWithTrackingModeIsAppliedToAPlayer(Data, CountedMappingName, 0, EMappingContextRegistrationTrackingMode::CountRegistrations));
+	AND(AnInputContextIsReappliedToAPlayer(Data, CountedMappingName, 0));
+	AND(AnInputContextIsRemovedFromAPlayer(Data, CountedMappingName));
+	THEN(InputContextIsApplied(Data, CountedMappingName));
+
+	// Test 2b - The registration counted mapping is removed once more and then no longer applied
+	WHEN(AnInputContextIsRemovedFromAPlayer(Data, CountedMappingName));
+	THEN(InputContextIsNotApplied(Data, CountedMappingName));
+
+	return true;
+}
+
 // Event transition tests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputEventTransitionTest, "Input.System.Events.Transitions", BasicSystemTestFlags)	// TODO: Split into individual transition tests?

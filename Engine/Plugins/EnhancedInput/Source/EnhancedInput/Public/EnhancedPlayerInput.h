@@ -69,6 +69,22 @@ struct FInjectedInputArray
 	TArray<FInjectedInput> Injected;
 };
 
+USTRUCT()
+struct FAppliedInputContextData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Priority = 0;
+
+	/**
+	 * Used when RegistrationTrackingMode is set to CountRegistrations
+	 * This is how many times the IMC has been added minus how many times it has been removed. The IMC is unregistered when this hits 0.
+	 */
+	UPROPERTY()
+	int32 RegistrationCount = 0;
+};
+
 /**
 * UEnhancedPlayerInput : UPlayerInput extensions for enhanced player input system
 */
@@ -143,8 +159,15 @@ protected:
 	// Causes key to be consumed if it is affecting an action.
 	virtual bool IsKeyHandledByAction(FKey Key) const override;
 	
-	/** Note: Source reference only. Use EnhancedActionMappings for the actual mappings (with properly instanced triggers/modifiers) */
-	const TMap<TObjectPtr<const UInputMappingContext>, int32>& GetAppliedInputContexts() const { return AppliedInputContexts; }
+	/** Note: Source reference only. Use GetEnhancedActionMappings() for the actual mappings (with properly instanced triggers/modifiers) */
+	const TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& GetAppliedInputContextData() const { return AppliedInputContextData; }
+	UE_DEPRECATED(5.6, "GetAppliedInputContexts() is deprecated, use GetAppliedInputContextData() instead")
+	const TMap<TObjectPtr<const UInputMappingContext>, int32>& GetAppliedInputContexts() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return AppliedInputContexts;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** This player's version of the Action Mappings */
 	const TArray<FEnhancedActionKeyMapping>& GetEnhancedActionMappings() const { return EnhancedActionMappings; }
@@ -200,7 +223,10 @@ private:
 	 *
 	 * These mapping contexts will only have their mappings processed if the current input mode
 	 * matches the query set on them.
-	 */
+	*/
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData> AppliedInputContextData;
+	UE_DEPRECATED(5.6, "AppliedInputContexts is deprecated, use AppliedInputContextData instead")
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<const UInputMappingContext>, int32> AppliedInputContexts;
 

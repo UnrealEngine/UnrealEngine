@@ -7,6 +7,7 @@
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "InputTestFramework.generated.h"
 
+enum class EMappingContextRegistrationTrackingMode : uint8;
 struct FEnhancedActionKeyMapping;
 class UEnhancedPlayerInput;
 
@@ -246,6 +247,8 @@ struct FInputTestHelper
 	static void ResetActionInstanceData(UControllablePlayer& Data);
 
 	static const struct FInputActionInstance& GetActionData(UControllablePlayer& Data, FName ActionName);
+
+	static bool HasAppliedInputMappingContext(UControllablePlayer& Data, FName ContextName);
 };
 
 // TODO: Switch to something like Catch2?
@@ -261,6 +264,9 @@ struct FInputTestHelper
 UWorld* AnEmptyWorld();
 UControllablePlayer& AControllablePlayer(UWorld* World);
 UInputMappingContext* AnInputContextIsAppliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority);
+UInputMappingContext* AnInputContextWithTrackingModeIsAppliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority, EMappingContextRegistrationTrackingMode TrackingMode);
+UInputMappingContext* AnInputContextIsReappliedToAPlayer(UControllablePlayer& PlayerData, FName ContextName, int32 WithPriority);
+UInputMappingContext* AnInputContextIsRemovedFromAPlayer(UControllablePlayer& PlayerData, FName ContextName);
 UInputAction* AnInputAction(UControllablePlayer& PlayerData, FName ActionName, EInputActionValueType ValueType);
 FEnhancedActionKeyMapping& AnActionIsMappedToAKey(UControllablePlayer& PlayerData, FName ContextName, FName ActionName, FKey Key); // NOTE: Adds a template mapping to the input context but returns the resulting live action mapping on the player
 
@@ -296,3 +302,5 @@ inline bool ReleasingKeyTriggersCanceled(UControllablePlayer& Data, FName Action
 inline bool ReleasingKeyTriggersCompleted(UControllablePlayer& Data, FName ActionName) { return FInputTestHelper::TestCompleted(Data, ActionName); }
 inline bool ReleasingKeyTriggersAction(UControllablePlayer& Data, FName ActionName) { return FInputTestHelper::TestTriggered(Data, ActionName); }
 
+inline bool InputContextIsApplied(UControllablePlayer& Data, FName ContextName) { return FInputTestHelper::HasAppliedInputMappingContext(Data, ContextName); }
+inline bool InputContextIsNotApplied(UControllablePlayer& Data, FName ContextName) { return !FInputTestHelper::HasAppliedInputMappingContext(Data, ContextName); }

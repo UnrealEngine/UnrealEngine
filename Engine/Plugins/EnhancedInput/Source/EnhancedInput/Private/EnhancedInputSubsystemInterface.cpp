@@ -224,7 +224,7 @@ void IEnhancedInputSubsystemInterface::ClearAllMappings()
 {
 	if (UEnhancedPlayerInput* PlayerInput = GetPlayerInput())
 	{
-		PlayerInput->AppliedInputContexts.Empty();
+		PlayerInput->AppliedInputContextData.Empty();
 		RequestRebuildControlMappings();
 	}
 }
@@ -236,8 +236,29 @@ void IEnhancedInputSubsystemInterface::AddMappingContext(const UInputMappingCont
 	{
 		if (UEnhancedPlayerInput* PlayerInput = GetPlayerInput())
 		{
-			PlayerInput->AppliedInputContexts.Add(MappingContext, Priority);
-			RequestRebuildControlMappings(Options);
+			const EMappingContextRegistrationTrackingMode TrackingMode = MappingContext->GetRegistrationTrackingMode();
+			if (TrackingMode == EMappingContextRegistrationTrackingMode::Untracked)
+			{
+				PlayerInput->AppliedInputContextData.Add(MappingContext, { Priority });
+				RequestRebuildControlMappings(Options);
+			}
+			else if (TrackingMode == EMappingContextRegistrationTrackingMode::CountRegistrations)
+			{
+				if (FAppliedInputContextData* IMCDataPtr = PlayerInput->AppliedInputContextData.Find(MappingContext))
+				{
+					IMCDataPtr->RegistrationCount++;
+				}
+				else
+				{
+					constexpr int32 InitialRegistrationCount = 1;
+					PlayerInput->AppliedInputContextData.Add(MappingContext, { Priority, InitialRegistrationCount });
+					RequestRebuildControlMappings(Options);
+				}
+			}
+			else
+			{
+				checkNoEntry(); // Unhandled tracking mode
+			}
 		}
 
 		if (Options.bNotifyUserSettings)
@@ -258,13 +279,37 @@ void IEnhancedInputSubsystemInterface::RemoveMappingContext(const UInputMappingC
 {
 	if (MappingContext)
 	{
+		bool bDidRemoveMappingContext = false;
 		if (UEnhancedPlayerInput* PlayerInput = GetPlayerInput())
 		{
-			PlayerInput->AppliedInputContexts.Remove(MappingContext);
-			RequestRebuildControlMappings(Options);
+			const EMappingContextRegistrationTrackingMode TrackingMode = MappingContext->GetRegistrationTrackingMode();
+			if (TrackingMode == EMappingContextRegistrationTrackingMode::Untracked)
+			{
+				PlayerInput->AppliedInputContextData.Remove(MappingContext);
+				RequestRebuildControlMappings(Options);
+				bDidRemoveMappingContext = true;
+			}
+			else if (TrackingMode == EMappingContextRegistrationTrackingMode::CountRegistrations)
+			{
+				if (FAppliedInputContextData* IMCDataPtr = PlayerInput->AppliedInputContextData.Find(MappingContext))
+				{
+					const int32 RegistrationCount = --(IMCDataPtr->RegistrationCount);
+					ensureMsgf(RegistrationCount >= 0, TEXT("Input Mapping Context [%s] has a negative registration count without being removed"), *MappingContext->GetName());
+					if (RegistrationCount <= 0)
+					{
+						PlayerInput->AppliedInputContextData.Remove(MappingContext);
+						RequestRebuildControlMappings(Options);
+						bDidRemoveMappingContext = true;
+					}
+				}
+			}
+			else
+			{
+				checkNoEntry(); // Unhandled tracking mode
+			}
 		}
 
-		if (Options.bNotifyUserSettings)
+		if (bDidRemoveMappingContext && Options.bNotifyUserSettings)
 		{
 			if (UEnhancedInputUserSettings* Settings = GetUserSettings())
 			{
@@ -375,12 +420,12 @@ EMappingQueryResult IEnhancedInputSubsystemInterface::QueryMapKeyInActiveContext
 	}
 
 	// TODO: Inefficient, but somewhat forgivable as the mapping context count is likely to be single figure.
-	TMap<TObjectPtr<const UInputMappingContext>, int32> OrderedInputContexts = PlayerInput->AppliedInputContexts;
-	OrderedInputContexts.ValueSort([](const int32& A, const int32& B) { return A > B; });
+	TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData> OrderedInputContexts = PlayerInput->AppliedInputContextData;
+	OrderedInputContexts.ValueSort([](const FAppliedInputContextData& A, const FAppliedInputContextData& B) { return A.Priority > B.Priority; });
 
 	TArray<UInputMappingContext*> Applied;
 	Applied.Reserve(OrderedInputContexts.Num());
-	for (const TPair<TObjectPtr<const UInputMappingContext>, int32>& ContextPair : OrderedInputContexts)
+	for (const TPair<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& ContextPair : OrderedInputContexts)
 	{
 		Applied.Add(const_cast<UInputMappingContext*>(ToRawPtr(ContextPair.Key)));
 	}
@@ -625,9 +670,9 @@ bool IEnhancedInputSubsystemInterface::HasMappingContext(const UInputMappingCont
 	
 	if (const UEnhancedPlayerInput* const Input = GetPlayerInput())
 	{
-		if (const int32* const FoundPriority = Input->AppliedInputContexts.Find(MappingContext))
+		if (const FAppliedInputContextData* const FoundInputContextData = Input->AppliedInputContextData.Find(MappingContext))
 		{
-			OutFoundPriority = *FoundPriority;
+			OutFoundPriority = FoundInputContextData->Priority;
 			bResult = true;
 		}
 	}
@@ -672,6 +717,21 @@ TArray<FEnhancedActionKeyMapping> IEnhancedInputSubsystemInterface::GetAllPlayer
     }
 	
 	return PlayerMappableMappings;
+}
+
+void IEnhancedInputSubsystemInterface::ValidateTrackedMappingContextsAreUnregistered() const
+{
+	if (UEnhancedPlayerInput* PlayerInput = GetPlayerInput())
+	{
+		for (const TPair<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& Pair : PlayerInput->GetAppliedInputContextData())
+		{
+			if (IsValid(Pair.Key) && Pair.Key->GetRegistrationTrackingMode() != EMappingContextRegistrationTrackingMode::Untracked)
+			{
+				UE_LOG(LogEnhancedInput, Warning, TEXT("Input Mapping Context [%s] has tracking mode [%s] but is still applied and might be leaking, unregister it before deinitialization."),
+					*Pair.Key->GetName(), *UEnum::GetValueAsString(Pair.Key->GetRegistrationTrackingMode()));
+			}
+		}
+	}
 }
 
 // TODO: This should be a delegate (along with InjectChordBlockers), moving chording out of the underlying subsystem and enabling implementation of custom mapping handlers.
@@ -815,7 +875,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 	AppliedContextRedirects.Reset();
 
 	// Order contexts by priority
-	TMap<TObjectPtr<const UInputMappingContext>, int32> OrderedInputContexts = PlayerInput->AppliedInputContexts;
+	TMap<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData> OrderedInputContexts = PlayerInput->AppliedInputContextData;
 	
 	// Replace any mapping contexts that may have a redirect on this platform
 	if (UEnhancedInputPlatformSettings* PlatformSettings = UEnhancedInputPlatformSettings::Get())
@@ -831,10 +891,10 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			}
 			
 			// Replace the existing IMC with the one that it should be redirected to on the PlayerInput 
-			if (const int32* ExistingIMCPriority = OrderedInputContexts.Find(Pair.Key))
+			if (const FAppliedInputContextData* ExistingIMCData = OrderedInputContexts.Find(Pair.Key))
 			{
 				OrderedInputContexts.Remove(Pair.Key);
-				OrderedInputContexts.Add(Pair.Value, *ExistingIMCPriority);
+				OrderedInputContexts.Add(Pair.Value, *ExistingIMCData);
 				AppliedContextRedirects.Add(Pair);
 
 				// Optional logging that may be helpful for debugging purposes
@@ -852,7 +912,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 	}
 	
 	// Order contexts by priority
-	OrderedInputContexts.ValueSort([](const int32& A, const int32& B) { return A > B; });
+	OrderedInputContexts.ValueSort([](const FAppliedInputContextData& A, const FAppliedInputContextData& B) { return A.Priority > B.Priority; });
 
 	TSet<FKey> AppliedKeys;
 
@@ -869,7 +929,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 	// an input mapping context.
 	TArray<FKey> MappedKeysToActionName;
 	
-	for (const TPair<TObjectPtr<const UInputMappingContext>, int32>& ContextPair : OrderedInputContexts)
+	for (const TPair<TObjectPtr<const UInputMappingContext>, FAppliedInputContextData>& ContextPair : OrderedInputContexts)
 	{
 		// Don't apply context specific keys immediately, allowing multiple mappings to the same key within the same context if required.
 		TArray<FKey> ContextAppliedKeys;
