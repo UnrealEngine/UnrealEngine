@@ -63,11 +63,24 @@ protected:
 	TSharedRef<SDockTab> SpawnArchetypesTab(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnBreakpointsTab(const FSpawnTabArgs& Args);
 
+	TSharedRef<FTabManager::FLayout> CreateDefaultLayout();
+	TSharedRef<SWidget> GenerateWindowMenu();
+
 	void BindDelegates();
 	void OnEntityManagerInitialized(const FMassEntityManager& EntityManager);
 	void OnEntityManagerDeinitialized(const FMassEntityManager& EntityManager);
 	void HandleEnvironmentChanged(TSharedPtr<FMassDebuggerEnvironment> Item, ESelectInfo::Type SelectInfo);
 	void RebuildEnvironmentsList();
+
+	bool CanRefreshData();
+	void RefreshData();
+
+	void ShowProcessorView() const;
+	void ShowArchetypesView() const;
+	void ShowBreakpointsView() const;
+	void ShowProcessingGraphsView() const;
+	void ResetLayout();
+	void ShowSelectedView() const;
 
 #if WITH_MASSENTITY_DEBUG
 void OnProcessorProviderRegistered(const FMassDebugger::FEnvironment& Environment);
