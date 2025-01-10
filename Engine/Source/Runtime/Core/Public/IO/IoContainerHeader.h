@@ -82,6 +82,14 @@ struct FIoContainerHeaderSoftPackageReferences
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSoftPackageReferences& SoftPackageReferences);
 };
 
+struct FIoContainerHeaderSerialInfo
+{
+	int64 Offset = -1;
+	int64 Size = -1;
+
+	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSerialInfo& SerialInfo);
+};
+
 enum class EIoContainerHeaderVersion : uint32
 {
 	Initial = 0,
@@ -89,6 +97,7 @@ enum class EIoContainerHeaderVersion : uint32
 	OptionalSegmentPackages = 2,
 	NoExportInfo = 3,
 	SoftPackageReferences = 4,
+	SoftPackageReferencesOffset = 5,
 
 	LatestPlusOne,
 	Latest = LatestPlusOne - 1
@@ -109,6 +118,7 @@ struct FIoContainerHeader
 	TArray<FDisplayNameEntryId> RedirectsNameMap;
 	TArray<FIoContainerHeaderLocalizedPackage> LocalizedPackages;
 	TArray<FIoContainerHeaderPackageRedirect> PackageRedirects;
+	FIoContainerHeaderSerialInfo SoftPackageReferencesSerialInfo;
 	FIoContainerHeaderSoftPackageReferences SoftPackageReferences;
 
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader);

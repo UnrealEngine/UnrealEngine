@@ -38,6 +38,13 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSoftPackageReferences& Soft
 	return Ar;
 }
 
+FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSerialInfo& SerialInfo)
+{
+	Ar << SerialInfo.Offset;
+	Ar << SerialInfo.Size;
+	return Ar;
+}
+
 FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 {
 	uint32 Signature = FIoContainerHeader::Signature;
@@ -49,8 +56,9 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 	}
 	EIoContainerHeaderVersion Version = EIoContainerHeaderVersion::Latest;
 	Ar << Version;
-	if (Ar.IsLoading() && Version != EIoContainerHeaderVersion::Latest)
+	if (Ar.IsLoading() && Version < EIoContainerHeaderVersion::NoExportInfo)
 	{
+		// This version is too old
 		Ar.SetError();
 		return Ar;
 	}
@@ -74,9 +82,35 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 	Ar << ContainerHeader.LocalizedPackages;
 	Ar << ContainerHeader.PackageRedirects;
 
-	if (Ar.IsSaving() || Version >= EIoContainerHeaderVersion::SoftPackageReferences)
+	if (Version == EIoContainerHeaderVersion::SoftPackageReferences)
 	{
 		Ar << ContainerHeader.SoftPackageReferences;
+	}
+	else if (Version >= EIoContainerHeaderVersion::SoftPackageReferencesOffset)
+	{
+		const int64 SerialInfoOffset = Ar.Tell();
+		Ar << ContainerHeader.SoftPackageReferencesSerialInfo;
+		if (Ar.IsLoading())
+		{
+			if (ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
+			{
+				const int64 EndPos = Ar.Tell() + ContainerHeader.SoftPackageReferencesSerialInfo.Size;
+				if (EndPos > Ar.TotalSize())
+				{
+					Ar.SetError();
+					return Ar;
+				}
+				Ar.Seek(EndPos);
+			}
+		}
+		else 
+		{
+			ContainerHeader.SoftPackageReferencesSerialInfo.Offset = Ar.Tell();
+			Ar << ContainerHeader.SoftPackageReferences;
+			ContainerHeader.SoftPackageReferencesSerialInfo.Size = Ar.Tell() - ContainerHeader.SoftPackageReferencesSerialInfo.Offset;
+			FArchive::FScopeSeekTo _(Ar, SerialInfoOffset);
+			Ar << ContainerHeader.SoftPackageReferencesSerialInfo;
+		}
 	}
 
 	return Ar;

@@ -139,6 +139,26 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnD
 	FSharedContainerHeader OutHeader = MakeShared<FIoContainerHeader>();
 	FMemoryReaderView Ar(Chunk.ValueOrDie().GetView());
 	Ar << *OutHeader;
+	if (OutHeader->SoftPackageReferencesSerialInfo.Size > 0)
+	{
+		if (OutHeader->SoftPackageReferencesSerialInfo.Offset < 0)
+		{
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< FString::Printf(TEXT("Invalid soft package reference offset '" INT64_FMT "'"), OutHeader->SoftPackageReferencesSerialInfo.Offset);
+			return Status;
+		}
+		if ((OutHeader->SoftPackageReferencesSerialInfo.Offset + OutHeader->SoftPackageReferencesSerialInfo.Size) > Ar.TotalSize())
+		{
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< FString::Printf(TEXT("Soft package reference offset '" INT64_FMT "' and size '" INT64_FMT "' will seek past the end of archive size '" INT64_FMT "'"),
+					OutHeader->SoftPackageReferencesSerialInfo.Offset,
+					OutHeader->SoftPackageReferencesSerialInfo.Size,
+					Ar.TotalSize());
+			return Status;
+		}
+		Ar.Seek(OutHeader->SoftPackageReferencesSerialInfo.Offset);
+		Ar << OutHeader->SoftPackageReferences;
+	}
 	Ar.Close();
 
 	if (Ar.IsError() || Ar.IsCriticalError())
