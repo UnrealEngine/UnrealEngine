@@ -60,8 +60,8 @@ public:
 	FRealtimeGPUProfilerQuery Begin(FRHIGPUMask InGPUMask, const FName& NewName, const TStatId& NewStat)
 	{
 		check(IsInParallelRenderingThread());
-		check(!bInsideQuery && StartQuery.IsValid());
 #if DO_CHECK || USING_CODE_ANALYSIS
+		check(!bInsideQuery && StartQuery.IsValid());
 		bInsideQuery = true;
 #endif
 		GPUMask = InGPUMask;
@@ -82,8 +82,8 @@ public:
 	FRealtimeGPUProfilerQuery End()
 	{
 		check(IsInParallelRenderingThread());
-		check(bInsideQuery && EndQuery.IsValid());
 #if DO_CHECK || USING_CODE_ANALYSIS
+		check(bInsideQuery && EndQuery.IsValid());
 		bInsideQuery = false;
 #endif
 
