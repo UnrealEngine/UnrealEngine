@@ -54,6 +54,8 @@ namespace uba
 		logger.Info(TC("  -http=<port>            If set, a http server will be started and listen on <port>"));
 		logger.Info(TC("  -fullmaintenance        Force a full maintenance"));
 		logger.Info(TC("  -nomaintenance          Skip all maintenance"));
+		logger.Info(TC("  -crash                  Force a crash (for testing)"));
+		logger.Info(TC("  -nosignalhandler        Will not hook up signal handler"));
 
 		logger.Info(TC(" Example of how to register crypto key to cache server (when -http=80 is provided)"));
 		logger.Info(TC("   curl http://localhost/addcrypto?3f58aa57466db9999213456789123445"));
@@ -99,8 +101,6 @@ namespace uba
 	{
 		using namespace uba;
 
-		AddExceptionHandler();
-
 		u32 storageCapacityGb = DefaultCapacityGb;
 		StringBuffer<256> workDir;
 		StringBuffer<128> listenIp;
@@ -110,6 +110,8 @@ namespace uba
 		bool storeCompressed = true;
 		bool fullMaintenance = false;
 		bool maintenanceEnabled = true;
+		bool signalHandlerEnabled = true;
+		bool shouldCrash = false;
 		u32 expirationTimeSeconds = DefaultExpiration;
 		TString configFile;
 
@@ -171,10 +173,11 @@ namespace uba
 			}
 			else if (name.Equals(TC("-crash")))
 			{
-				#ifndef __clang_analyzer__
-				int* ptr = nullptr;
-				*ptr = 0;
-				#endif
+				shouldCrash = true;
+			}
+			else if (name.Equals(TC("-nosignalhandler")))
+			{
+				signalHandlerEnabled = false;
 			}
 			else if (name.Equals(TC("-nomaintenance")))
 			{
@@ -198,6 +201,17 @@ namespace uba
 				msg.Appendf(TC("Unknown argument '%s'"), name.data);
 				return PrintHelp(msg.data);
 			}
+		}
+
+		if (signalHandlerEnabled)
+			AddExceptionHandler();
+
+		if (shouldCrash)
+		{
+			#ifndef __clang_analyzer__
+			int* ptr = nullptr;
+			*ptr = 0;
+			#endif
 		}
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, quiet ? LogEntryType_Info : LogEntryType_Detail);

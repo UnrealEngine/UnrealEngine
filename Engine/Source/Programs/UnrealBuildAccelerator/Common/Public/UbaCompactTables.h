@@ -23,14 +23,15 @@ namespace uba
 
 		void AddCommonStringSegments();
 
-		void GetString(StringBufferBase& out, u64 offset) const;
+		bool GetString(StringBufferBase& out, u64 offset) const;
 
 		u8* GetMemory();
 		u32 GetSize();
+		u32 GetCommonSize();
 		bool GetCaseInsensitive();
 		u32 GetVersion();
 
-		void ReadMem(BinaryReader& reader, bool populateLookup);
+		bool ReadMem(BinaryReader& reader, bool populateLookup);
 		u8* BeginCommit(u64 size);
 		void EndCommit(u8* data, u64 written);
 		void Swap(CompactPathTable& other);
@@ -39,7 +40,7 @@ namespace uba
 		u64 GetSegmentCount() { return m_segmentOffsets.Size(); }
 
 		template<typename Func>
-		void TraversePaths(const Func& func) const;
+		bool TraversePaths(const Func& func) const;
 
 	private:
 		u32 InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen);
@@ -47,8 +48,12 @@ namespace uba
 		MemoryBlock m_pathTableMem;
 		HashMap<StringKey, u32, true> m_offsets;
 		HashMap<StringKey, u32, true> m_segmentOffsets;
-		u32 m_version;
-		bool m_caseInsensitive;
+		u32 m_version = 0;
+		u32 m_commonSize = 0;
+		bool m_caseInsensitive = true;
+
+		CompactPathTable(const CompactPathTable&) = delete;
+		void operator=(const CompactPathTable&) = delete;
 	};
 
 	class CompactCasKeyTable
@@ -64,7 +69,7 @@ namespace uba
 		void TraverseOffsets(const CasKey& casKey, const Func& func) const;
 
 		void GetKey(CasKey& outKey, u64 offset) const;
-		void GetPathAndKey(StringBufferBase& outPath, CasKey& outKey, const CompactPathTable& pathTable, u64 offset) const;
+		bool GetPathAndKey(StringBufferBase& outPath, CasKey& outKey, const CompactPathTable& pathTable, u64 offset) const;
 
 		u8* GetMemory();
 		u32 GetSize();
@@ -103,17 +108,22 @@ namespace uba
 		};
 
 		HashMap<CasKey, Value, true> m_offsets;
+
+		CompactCasKeyTable(const CompactCasKeyTable&) = delete;
+		void operator=(const CompactCasKeyTable&) = delete;
 	};
 
 	template<typename Func>
-	void CompactPathTable::TraversePaths(const Func& func) const
+	bool CompactPathTable::TraversePaths(const Func& func) const
 	{
 		for (auto i = m_offsets.ValuesBegin(), e = m_offsets.ValuesEnd(); i!=e; ++i)
 		{
 			StringBuffer path;
-			GetString(path, *i);
+			if (!GetString(path, *i))
+				return false;
 			func(path);
 		}
+		return true;
 	}
 
 	template<typename Func>

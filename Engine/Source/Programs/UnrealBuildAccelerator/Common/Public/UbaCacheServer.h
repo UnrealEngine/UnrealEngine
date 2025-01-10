@@ -76,8 +76,8 @@ namespace uba
 		struct ConnectionBucket;
 
 		ConnectionBucket& GetConnectionBucket(const ConnectionInfo& connectionInfo, BinaryReader& reader, u32* outClientVersion = nullptr);
-		Bucket& GetBucket(BinaryReader& reader);
-		Bucket& GetBucket(u64 id, bool addCommon = true);
+		Bucket& GetBucket(BinaryReader& reader, const tchar* reason);
+		Bucket& GetBucket(u64 id, const tchar* reason, bool addCommon = true);
 		u32 GetBucketWorkerCount();
 
 		bool HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);

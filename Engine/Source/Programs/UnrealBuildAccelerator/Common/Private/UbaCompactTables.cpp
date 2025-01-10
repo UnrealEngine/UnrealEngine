@@ -51,7 +51,7 @@ namespace uba
 
 	void CompactPathTable::AddCommonStringSegments()
 	{
-		const tchar* commonSegments[] =
+		const tchar* commonSegments1[] =
 		{
 			TC("h"),
 			TC("cpp"),
@@ -69,23 +69,52 @@ namespace uba
 			TC("generated"),
 			TC("init"),
 			TC("ispc"),
+			// If adding more we want these
 		};
+		// 68 bytes used
+
+		const tchar* commonSegments2[] =
+		{
+			TC("H"),
+			TC("0"),
+			TC("1"),
+			TC("2"),
+			TC("3"),
+			TC("Definitions"),
+			TC("Private"),
+			TC("Shared"),
+			TC("Public"),
+			TC("Inc"),
+			TC("UHT"),
+			TC("x64"),
+			TC("res"),
+		};
+		// 124 bytes used
 
 		if (!m_pathTableMem.memory)
 			m_pathTableMem.Init(PathTableMaxSize);
 		if (!m_pathTableMem.writtenSize)
 			m_pathTableMem.AllocateNoLock(1, 1, TC("CompactPathTable"));
 
-		for (const tchar* seg : commonSegments)
-		{
-			u32 segLen = TStrlen(seg);
-			u64 writtenSize = m_pathTableMem.writtenSize;
-			BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(segLen+1, 1, TC("CompactPathTable")), 0, segLen+1);
-			StringKey segmentKey = ToStringKeyNoCheck(seg, segLen);
-			u32& strOffset = m_segmentOffsets.Insert(segmentKey);
-			strOffset = u32(writtenSize);
-			writer.WriteString(seg, segLen);
-		}
+		auto addSegments = [this](const tchar** segments, u64 segmentCount)
+			{
+				for (const tchar** it=segments, **itEnd=it+segmentCount; it!=itEnd; ++it)
+				{
+					const tchar* seg = *it;
+					u32 segLen = TStrlen(seg);
+					u64 writtenSize = m_pathTableMem.writtenSize;
+					BinaryWriter writer((u8*)m_pathTableMem.AllocateNoLock(segLen+1, 1, TC("CompactPathTable")), 0, segLen+1);
+					StringKey segmentKey = ToStringKeyNoCheck(seg, segLen);
+					u32& strOffset = m_segmentOffsets.Insert(segmentKey);
+					strOffset = u32(writtenSize);
+					writer.WriteString(seg, segLen);
+				}
+			};
+
+		addSegments(commonSegments1, sizeof_array(commonSegments1));
+		if (m_version >= 4)
+			addSegments(commonSegments2, sizeof_array(commonSegments2));
+		m_commonSize = u32(m_pathTableMem.writtenSize);
 	}
 
 	u32 CompactPathTable::InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen)
@@ -216,7 +245,7 @@ namespace uba
 		return offset;
 	}
 
-	void CompactPathTable::GetString(StringBufferBase& out, u64 offset) const
+	bool CompactPathTable::GetString(StringBufferBase& out, u64 offset) const
 	{
 		#if UBA_DEBUG
 		{
@@ -225,8 +254,9 @@ namespace uba
 		}
 		#endif
 
-		u32 offsets[256];
-		bool separators[256];
+		enum { MaxSegments = 50 }; // This number is arbitrary.. don't know how many folders/dots deep something can be. We want it to be as low as possible to catch corrupt tables
+		u32 offsets[MaxSegments + 1];
+		bool separators[MaxSegments + 1];
 		offsets[0] = u32(offset);
 		u32 offsetCount = 0;
 
@@ -242,7 +272,7 @@ namespace uba
 				u64 parentRelativeOffset = reader.Read7BitEncoded();
 				separators[offsetCount] = parentRelativeOffset & 1;
 				parentRelativeOffset >>= 1;
-				if (parentRelativeOffset == offset)
+				if (parentRelativeOffset == offset || offsetCount == MaxSegments)
 					break;
 				offset -= parentRelativeOffset;
 				offsets[offsetCount] = u32(offset);
@@ -251,7 +281,7 @@ namespace uba
 		}
 		else
 		{
-			while (offset)
+			while (offset || offsetCount == MaxSegments)
 			{
 				++offsetCount;
 				UBA_ASSERT(offsetCount < sizeof_array(offsets));
@@ -266,6 +296,8 @@ namespace uba
 				offsets[offsetCount] = u32(offset);
 			}
 		}
+		if (offsetCount == MaxSegments)
+			return false;
 
 		{
 			bool isFirst = true;
@@ -283,6 +315,7 @@ namespace uba
 				reader.ReadString(out);
 			}
 		}
+		return true;
 	}
 
 	u8* CompactPathTable::GetMemory()
@@ -296,6 +329,11 @@ namespace uba
 		return u32(m_pathTableMem.writtenSize);
 	}
 
+	u32 CompactPathTable::GetCommonSize()
+	{
+		return m_commonSize;
+	}
+
 	bool CompactPathTable::GetCaseInsensitive()
 	{
 		return m_caseInsensitive;
@@ -306,7 +344,7 @@ namespace uba
 		return m_version;
 	}
 
-	void CompactPathTable::ReadMem(BinaryReader& reader, bool populateLookup)
+	bool CompactPathTable::ReadMem(BinaryReader& reader, bool populateLookup)
 	{
 		if (!m_pathTableMem.memory)
 			m_pathTableMem.Init(PathTableMaxSize);
@@ -317,7 +355,7 @@ namespace uba
 		reader.ReadBytes(mem, left);
 
 		if (!populateLookup)
-			return;
+			return true;
 
 		BinaryReader reader2(m_pathTableMem.memory, writtenSize, m_pathTableMem.writtenSize);
 		if (!writtenSize)
@@ -336,11 +374,13 @@ namespace uba
 				m_segmentOffsets.Insert(ToStringKeyNoCheck(seg.data, seg.count)) = strOffset;
 			}
 			StringBuffer<> str;
-			GetString(str, offset);
+			if (!GetString(str, offset))
+				return false;
 			if (m_caseInsensitive)
 				str.MakeLower();
 			m_offsets.Insert(ToStringKeyNoCheck(str.data, str.count)) = offset;
 		}
+		return true;
 	}
 
 	u8* CompactPathTable::BeginCommit(u64 size)
@@ -531,7 +571,7 @@ namespace uba
 		outKey = reader.ReadCasKey();
 	}
 
-	void CompactCasKeyTable::GetPathAndKey(StringBufferBase& outPath, CasKey& outKey, const CompactPathTable& pathTable, u64 offset) const
+	bool CompactCasKeyTable::GetPathAndKey(StringBufferBase& outPath, CasKey& outKey, const CompactPathTable& pathTable, u64 offset) const
 	{
 		#if UBA_DEBUG
 		{
@@ -543,7 +583,7 @@ namespace uba
 		BinaryReader reader(m_casKeyTableMem.memory, offset, ~0u);
 		u32 stringOffset = (u32)reader.Read7BitEncoded();
 		outKey = reader.ReadCasKey();
-		pathTable.GetString(outPath, stringOffset);
+		return pathTable.GetString(outPath, stringOffset);
 	}
 
 	u8* CompactCasKeyTable::GetMemory()

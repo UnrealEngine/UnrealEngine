@@ -274,7 +274,7 @@ namespace uba
 			u32 bucketCount = reader.ReadU32();
 			while (bucketCount--)
 			{
-				Bucket& bucket = GetBucket(reader.ReadU64());
+				Bucket& bucket = GetBucket(reader.ReadU64(), TC("Loading"));
 				LoadBucket(bucket, reader, databaseVersion, stats);
 			}
 		}
@@ -289,7 +289,7 @@ namespace uba
 					u64 id;
 					if (!keyName.Parse(id))
 						return;
-					GetBucket(id, false);
+					GetBucket(id, TC("Loading"), false);
 				});
 
 			m_server.ParallelFor(GetBucketWorkerCount(), m_buckets, [&](auto& it)
@@ -1308,14 +1308,14 @@ namespace uba
 		return connection.storeBuckets.try_emplace(id, id, bucketVersion).first->second;
 	}
 
-	CacheServer::Bucket& CacheServer::GetBucket(BinaryReader& reader)
+	CacheServer::Bucket& CacheServer::GetBucket(BinaryReader& reader, const tchar* reason)
 	{
 		u64 id = reader.Read7BitEncoded();
-		return GetBucket(id);
+		return GetBucket(id, reason);
 		
 	}
 
-	CacheServer::Bucket& CacheServer::GetBucket(u64 id, bool addCommon)
+	CacheServer::Bucket& CacheServer::GetBucket(u64 id, const tchar* reason, bool addCommon)
 	{
 		u32 bucketVersion = u32(id >> 35u);
 		SCOPED_WRITE_LOCK(m_bucketsLock, bucketsLock);
@@ -1326,6 +1326,7 @@ namespace uba
 		if (addCommon)
 			bucket.m_pathTable.AddCommonStringSegments();
 		bucket.index = u32(m_buckets.size() - 1);
+		m_logger.Info(TC("Bucket %u created with id %llu and version %u (%s)"), bucket.index, id, bucketVersion, reason);
 		return bucket;
 	}
 
@@ -1411,7 +1412,7 @@ namespace uba
 				return true;
 
 			u64 id = connectionBucket.id;
-			Bucket& bucket = GetBucket(id);
+			Bucket& bucket = GetBucket(id, TC("StoreEntryDone"));
 
 			SCOPED_WRITE_LOCK(bucket.m_cacheEntryLookupLock, lock3);
 			auto insres = bucket.m_cacheEntryLookup.try_emplace(cmdKey);
@@ -1474,7 +1475,7 @@ namespace uba
 
 		u64 outputStartOffset = reader.GetPosition();
 		u64 id = connectionBucket.id;
-		Bucket& bucket = GetBucket(id);
+		Bucket& bucket = GetBucket(id, TC("StoreEntry"));
 		connectionBucket.index = bucket.index;
 
 		while (reader.GetLeft())
@@ -1489,7 +1490,8 @@ namespace uba
 
 			CasKey casKey;
 			StringBuffer<> path;
-			connectionBucket.casKeyTable.GetPathAndKey(path, casKey, connectionBucket.pathTable, offset);
+			if (!connectionBucket.casKeyTable.GetPathAndKey(path, casKey, connectionBucket.pathTable, offset))
+				return m_logger.Error(TC("Client %u has provided corrupt key or path table (CasKey: %s ClientVersion: %u PathtableVersion: %u)"), clientId, CasKeyString(casKey).str, clientVersion, connectionBucket.pathTable.GetVersion());
 			UBA_ASSERT(path.count);
 
 			u32 pathOffset = bucket.m_pathTable.Add(path.data, path.count);
@@ -1693,7 +1695,7 @@ namespace uba
 
 	bool CacheServer::HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer)
 	{
-		Bucket& bucket = GetBucket(reader);
+		Bucket& bucket = GetBucket(reader, TC("FetchPathTable"));
 		u32 haveSize = reader.ReadU32();
 		u32 size = bucket.m_pathTable.GetSize();
 		writer.WriteU32(size);
@@ -1704,7 +1706,7 @@ namespace uba
 
 	bool CacheServer::HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer)
 	{
-		Bucket& bucket = GetBucket(reader);
+		Bucket& bucket = GetBucket(reader, TC("FetchPathTable2"));
 		u32 haveSize = reader.ReadU32();
 		u32 size = bucket.m_pathTable.GetSize();
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
@@ -1714,7 +1716,7 @@ namespace uba
 
 	bool CacheServer::HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer)
 	{
-		Bucket& bucket = GetBucket(reader);
+		Bucket& bucket = GetBucket(reader, TC("FetchCasTable"));
 		u32 haveSize = reader.ReadU32();
 		u32 size = bucket.m_casKeyTable.GetSize();
 		writer.WriteU32(size);
@@ -1725,7 +1727,7 @@ namespace uba
 
 	bool CacheServer::HandleFetchCasTable2(BinaryReader& reader, BinaryWriter& writer)
 	{
-		Bucket& bucket = GetBucket(reader);
+		Bucket& bucket = GetBucket(reader, TC("FetchCasTable2"));
 		u32 haveSize = reader.ReadU32();
 		u32 size = bucket.m_casKeyTable.GetSize();
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
@@ -1735,7 +1737,7 @@ namespace uba
 
 	bool CacheServer::HandleFetchEntries(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
-		Bucket& bucket = GetBucket(reader);
+		Bucket& bucket = GetBucket(reader, TC("FetchEntries"));
 		CasKey cmdKey = reader.ReadCasKey();
 
 		u32 clientVersion;
@@ -1765,7 +1767,7 @@ namespace uba
 
 	bool CacheServer::HandleReportUsedEntry(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
-		Bucket& bucket = GetBucket(reader);
+		Bucket& bucket = GetBucket(reader, TC("ReportUsedEntry"));
 		CasKey cmdKey = reader.ReadCasKey();
 		u64 entryId = reader.Read7BitEncoded();
 
@@ -2010,6 +2012,74 @@ namespace uba
 
 				for (auto& path : sortedPaths)
 					writeLine(line.Clear().Append(TC("   ")).Append(path));
+			}
+		}
+		else if (command.Equals(TC("usedpaths")))
+		{
+			SCOPED_READ_LOCK(m_bucketsLock, bucketsLock);
+			for (auto& kv : m_buckets)
+			{
+				Bucket& bucket = kv.second;
+				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
+
+				writeLine(line.Clear().Appendf(TC("Bucket #%u"), bucket.index));
+
+				Set<TString> sortedPaths;
+
+				BinaryReader tableReader(bucket.m_casKeyTable.GetMemory(), 0, bucket.m_casKeyTable.GetSize());
+				while (tableReader.GetLeft())
+				{
+					u32 stringOffset = (u32)tableReader.Read7BitEncoded();
+					tableReader.ReadCasKey();
+					StringBuffer<> path;
+					bucket.m_pathTable.GetString(path, stringOffset);
+					sortedPaths.emplace(path.data);
+				}
+
+				for (auto& path : sortedPaths)
+					writeLine(line.Clear().Append(TC("   ")).Append(path));
+			}
+		}
+		else if (command.Equals(TC("usedsegments")))
+		{
+			SCOPED_READ_LOCK(m_bucketsLock, bucketsLock);
+			for (auto& kv : m_buckets)
+			{
+				UnorderedMap<u32, u32> segments;
+
+				Bucket& bucket = kv.second;
+				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lock2);
+
+				writeLine(line.Clear().Appendf(TC("Bucket #%u"), bucket.index));
+
+				BinaryReader tableReader(bucket.m_pathTable.GetMemory(), bucket.m_pathTable.GetCommonSize(), bucket.m_pathTable.GetSize());
+				while (tableReader.GetLeft())
+				{
+					tableReader.Read7BitEncoded(); // parent
+					u32 strOffset = u32(tableReader.Read7BitEncoded());
+					if (strOffset == 0)
+					{
+						strOffset = u32(tableReader.GetPosition());
+						tableReader.SkipString();
+					}
+					++segments[strOffset];
+				}
+
+				Map<u32, Vector<TString>> sortedSegments;
+
+				for (auto& kv2 : segments)
+				{
+					tableReader.SetPosition(kv2.first);
+					StringBuffer<> segment;
+					tableReader.ReadString(segment);
+					sortedSegments[1000000 - kv2.second].push_back(segment.data);
+				}
+				for (auto& kv2 : sortedSegments)
+				{
+					writeLine(line.Clear().Append(TC("  ")).AppendValue(1000000 - kv2.first));
+					for (auto& str : kv2.second)
+						writeLine(line.Clear().Append(TC("    ")).Append(str));
+				}
 			}
 		}
 		else if (command.Equals(TC("largestentry")))
