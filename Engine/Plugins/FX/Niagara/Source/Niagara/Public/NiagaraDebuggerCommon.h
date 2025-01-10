@@ -835,7 +835,7 @@ struct FNiagaraOutlinerCaptureSettings
 
 	/** How many frames to delay capture. If gathering performance data, this is how many frames will be collected. */
 	UPROPERTY(EditAnywhere, Config, Category="Settings")
-	uint32 CaptureDelayFrames = 60;
+	uint32 CaptureDelayFrames = 0;
 	
 	UPROPERTY(EditAnywhere, Config, Category = "Settings")
 	bool bGatherPerfData = true;
@@ -880,7 +880,7 @@ struct FNiagaraSystemSimCacheCaptureRequest
 
 	/** How many frames to delay capture. */
 	UPROPERTY(EditAnywhere, Config, Category="Settings")
-	uint32 CaptureDelayFrames = 60;
+	uint32 CaptureDelayFrames = 0;
 
 	/** How many frames to capture. */
 	UPROPERTY(EditAnywhere, Config, Category = "Settings")

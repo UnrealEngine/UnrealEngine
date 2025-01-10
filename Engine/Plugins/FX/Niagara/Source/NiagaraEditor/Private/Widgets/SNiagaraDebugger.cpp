@@ -332,6 +332,23 @@ namespace NiagaraOutlinerTab
 				);
 			}
 
+			// Capture on key button
+			{
+				ToolbarBuilder.AddToolBarButton(
+					FUIAction(FExecuteAction::CreateLambda([Debugger]()
+						{
+							Debugger->ToggleOutlinerCaptureOnKeyPress();
+						}),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda([Debugger]() { return Debugger->IsCapturingOutlinerOnKeyPress(); })),
+					NAME_None,
+					LOCTEXT("Capture", "Capture (Press 'C')"),
+					LOCTEXT("CaptureTooltip", "Triggers a capture of outliner info from the connected session on a key press."),
+					FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "NiagaraEditor.Debugger.Outliner.Capture"),
+					EUserInterfaceActionType::ToggleButton
+				);
+			}
+
 			// Gather Perf Toggle
 			{
 				ToolbarBuilder.AddToolBarButton(

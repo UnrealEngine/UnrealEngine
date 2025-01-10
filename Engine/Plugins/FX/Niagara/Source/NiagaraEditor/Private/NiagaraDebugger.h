@@ -6,6 +6,7 @@
 #include "NiagaraDebuggerCommon.h"
 #include "NiagaraOutliner.h"
 #include "NiagaraWorldManager.h"
+#include "Framework/Application/IInputProcessor.h"
 
 class ISessionManager;
 class FMessageEndpoint;
@@ -17,7 +18,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogNiagaraDebugger, Log, All);
 #if WITH_NIAGARA_DEBUGGER
 
 
-class FNiagaraDebugger : public TSharedFromThis<FNiagaraDebugger>
+class FNiagaraDebugger : public TSharedFromThis<FNiagaraDebugger>, public IInputProcessor
 {
 public:
 	struct FClientInfo
@@ -56,6 +57,9 @@ public:
 	void TriggerOutlinerCapture();
 	void TriggerSimCacheCapture(FName ComponentName, int32 CaptureDelay, int32 CaptureFrames);
 
+	void ToggleOutlinerCaptureOnKeyPress();
+	bool IsCapturingOutlinerOnKeyPress(){return bTriggerOutlinerCaptureOnKeyPress;}
+
 	void RequestUpdatedClientInfo();
 
 	FOnConnectionMade& GetOnConnectionMade() { return OnConnectionMadeDelegate; }
@@ -69,6 +73,12 @@ public:
 	}
 
 	const FNiagaraSimpleClientInfo& GetSimpleClientInfo() { return SimpleClientInfo; }
+
+	//IInputProcessor Interface
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor){};
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)override;
+	virtual const TCHAR* GetDebugName() const { return TEXT("NiagaraDebugger"); }
+	//IInputProcessor Interface END
 
 protected:
 
@@ -117,6 +127,8 @@ protected:
 
 	/** Some basic info on the connected client. */
 	FNiagaraSimpleClientInfo SimpleClientInfo;
+
+	bool bTriggerOutlinerCaptureOnKeyPress = false;
 };
 
 template<typename TAction>

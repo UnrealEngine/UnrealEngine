@@ -2217,6 +2217,16 @@ void FNiagaraWorldManager::PrimePool(UNiagaraSystem* System)
 	}
 }
 
+#if WITH_NIAGARA_DEBUGGER
+void FNiagaraWorldManager::AddDebugHUDMessage(FName Key, const FNiagaraDebugMessage& Message)
+{
+	if(NiagaraDebugHud)
+	{
+		NiagaraDebugHud->AddMessage(Key, Message);
+	}
+}
+#endif
+
 void FNiagaraWorldManager::FlushComputeAndDeferredQueues(bool bWaitForGPU)
 {
 	check(IsInGameThread());
