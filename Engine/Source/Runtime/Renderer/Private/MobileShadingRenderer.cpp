@@ -714,6 +714,9 @@ void FMobileSceneRenderer::InitViews(
 		}
 	}
 
+	// Trigger shadow tasks after the main visibility tasks are fully executed. Projection stencil shadows reference the main view dynamic elements result.
+	TaskDatas.VisibilityTaskData->Finish();
+
 	if (bRendererOutputFinalSceneColor)
 	{
 		const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
@@ -728,8 +731,6 @@ void FMobileSceneRenderer::InitViews(
 			PrepareViewVisibilityLists();
 		}
 	}
-
-	TaskDatas.VisibilityTaskData->Finish();
 
 	if (bRendererOutputFinalSceneColor)
 	{
