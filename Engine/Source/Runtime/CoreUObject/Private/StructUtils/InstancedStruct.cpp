@@ -108,7 +108,9 @@ void FInstancedStruct::Reset()
 	if (uint8* Memory = GetMutableMemory())
 	{
 		check(StructMemory != nullptr);
-		if (ScriptStruct != nullptr)
+
+		// We check if the struct is still valid, otherwise `static` Instanced Structs can crash here during teardown
+		if (ScriptStruct != nullptr && !ScriptStruct->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_MirroredGarbage))
 		{
 			ScriptStruct->DestroyStruct(GetMutableMemory());
 		}
