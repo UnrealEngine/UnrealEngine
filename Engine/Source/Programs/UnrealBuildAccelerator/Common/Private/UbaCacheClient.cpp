@@ -295,10 +295,7 @@ namespace uba
 				{
 					
 					if (shouldValidate && FileExists(m_logger, path.data))
-					{
-						m_logger.Warning(TC("CasDb claims file %s does not exist but it does! Will not populate cache for %s"), path.data, info.GetDescription()); 
-						return false;
-					}
+						return m_logger.Warning(TC("CasDb claims file %s does not exist but it does! Will not populate cache for %s"), path.data, info.GetDescription()); 
 
 					//m_logger.Warning(TC("Can't find file %s"), path.data); 
 					stringToCasKey.erase(insres.first);
@@ -310,10 +307,7 @@ namespace uba
 				{
 					FileAccessor fa(m_logger, path.data);
 					if (!fa.OpenMemoryRead())
-					{
-						m_logger.Warning(TC("CasDb claims file %s does exist but can't open it. Will not populate cache for %s"), path.data, info.GetDescription()); 
-						return false;
-					}
+						return m_logger.Warning(TC("CasDb claims file %s does exist but can't open it. Will not populate cache for %s"), path.data, info.GetDescription()); 
 
 					CasKey oldKey = AsCompressed(casKey, false);
 					CasKey newKey;
@@ -335,9 +329,8 @@ namespace uba
 						SCOPED_READ_LOCK(fileEntry.lock, lock);
 
 						auto ToString = [](bool b) { return b ? TC("true") : TC("false"); };
-						m_logger.Warning(TC("CasDb claims file %s has caskey %s but recalculating it gives us %s (FileEntry: %llu/%llu/%s, Real: %llu/%llu). Will not populate cache for %s"),
+						return m_logger.Warning(TC("CasDb claims file %s has caskey %s but recalculating it gives us %s (FileEntry: %llu/%llu/%s, Real: %llu/%llu). Will not populate cache for %s"),
 							path.data, CasKeyString(oldKey).str, CasKeyString(newKey).str, fileEntry.size, fileEntry.lastWritten, ToString(fileEntry.verified), fileSize, fileInfo.lastWriteTime, info.GetDescription());
-						return false;
 					}
 				}
 			}
@@ -883,11 +876,12 @@ namespace uba
 			u32 toSend = Min(requiredPathTableSize - bucket.pathTableSizeSent, u32(m_client.GetMessageMaxSize() - 32));
 			left -= toSend;
 			writer.WriteBytes(bucket.sendPathTable.GetMemory() + bucket.pathTableSizeSent, toSend);
-			bucket.pathTableSizeSent += toSend;
 
 			StackBinaryReader<16> reader;
 			if (!msg.Send(reader))
 				return false;
+
+			bucket.pathTableSizeSent += toSend;
 		}
 		return true;
 	}
@@ -907,11 +901,12 @@ namespace uba
 			u32 toSend = Min(requiredCasTableSize - bucket.casKeyTableSizeSent, u32(m_client.GetMessageMaxSize() - 32));
 			left -= toSend;
 			writer.WriteBytes(bucket.sendCasKeyTable.GetMemory() + bucket.casKeyTableSizeSent, toSend);
-			bucket.casKeyTableSizeSent += toSend;
 
 			StackBinaryReader<16> reader;
 			if (!msg.Send(reader))
 				return false;
+
+			bucket.casKeyTableSizeSent += toSend;
 		}
 		return true;
 	}
@@ -1052,7 +1047,7 @@ namespace uba
 				u64 sizeToSend = block.writtenSize;
 
 				if (!sender.SendFileCompressed(casKey, path.data, dataToSend, sizeToSend, TC("SendCacheEntry")))
-					return m_logger.Error(TC("Failed to send cas content for file %s"), path.data);
+					return m_logger.Warning(TC("Failed to send cas content for file %s"), path.data);
 
 				outBytesSent += sender.m_bytesSent;
 			}
@@ -1069,10 +1064,7 @@ namespace uba
 			return true;
 
 		if (requiredCasTableOffset > 256*1024*1024)
-		{
-			m_logger.Warning(TC("Cas table offset %u too large. Cache entry corrupt (Bucket %llu)"), bucket.id);
-			return false;
-		}
+			return m_logger.Warning(TC("Cas table offset %u too large. Cache entry corrupt (Bucket %llu)"), bucket.id);
 
 		TimerScope ts2(stats.fetchCasTable);
 		u32 requiredPathTableOffset = 0;
