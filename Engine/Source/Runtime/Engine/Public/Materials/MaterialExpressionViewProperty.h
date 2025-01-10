@@ -49,6 +49,8 @@ enum EMaterialExposedViewProperty : int
 	MEVP_FirstPersonTanHalfFieldOfView UMETA(DisplayName = "Tan(0.5 * First Person Field Of View)"),
 	/** Scaling factor applied to first person primitives to keep them from intersecting with the scene. */
 	MEVP_FirstPersonScale UMETA(DisplayName = "First Person Scale"),
+	/** Near plane. */
+	MEVP_NearPlane UMETA(DisplayName = "View Near Plane"),
 
 	MEVP_MAX,
 };
