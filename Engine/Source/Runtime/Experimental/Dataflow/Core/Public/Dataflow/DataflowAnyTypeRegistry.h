@@ -19,7 +19,7 @@ namespace UE::Dataflow
 		static bool AreTypesCompatibleStatic(FName TypeA, FName TypeB);
 		static FName GetStorageTypeStatic(FName Type);
 		static bool IsAnyTypeStatic(FName Type);
-		static FAnyTypesRegistry& GetInstance();
+		DATAFLOWCORE_API static FAnyTypesRegistry& GetInstance();
 
 	private:
 		typedef bool(*FSupportTypeFunction)(FName);

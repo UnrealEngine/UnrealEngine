@@ -83,8 +83,6 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowGeometrySelection)
 UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowMaterialSelection)
 
 
-#undef UE_DATAFLOW_POLICY_DECLARE_TYPENAME
-
 struct IDataflowTypePolicy
 {
 	virtual bool SupportsType(FName Type) const = 0;
