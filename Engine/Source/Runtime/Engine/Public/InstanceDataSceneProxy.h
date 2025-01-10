@@ -247,7 +247,9 @@ public:
 	{
 		check(AccessTag.Kind == FAccessTag::EKind::Writer && AccessTag.WriterTag != 0u);
 		uint32 PrevTagValue = 0u;
+#if DO_CHECK
 		check(CurrentWriterTag.Value.compare_exchange_strong(PrevTagValue, AccessTag.WriterTag));
+#endif
 		return FWriteView
 		{
 			AccessTag,
@@ -277,7 +279,9 @@ public:
 		check(bInstanceDataIsGPUOnly ? InstanceToPrimitiveRelative.IsEmpty() : (NumInstancesGPUOnly == 0));
 		check(AccessTag.Kind == FAccessTag::EKind::Writer && AccessTag.WriterTag != 0u);
 		uint32 PrevTagValue = AccessTag.WriterTag;
+#if DO_CHECK
 		check(CurrentWriterTag.Value.compare_exchange_strong(PrevTagValue, 0U));
+#endif
 	}
 
 

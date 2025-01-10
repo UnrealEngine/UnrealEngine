@@ -237,8 +237,10 @@ void FRHICommandListBase::AttachBreadcrumbSubTree(FRHIBreadcrumbAllocator& Alloc
 
 void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 {
+#if DO_CHECK
 	checkf(IsTopOfPipe() || Bypass(), TEXT("Cannot be called from the bottom of pipe."));
 	checkf(Pipelines == ERHIPipeline::None || EnumHasAllFlags(AllowedPipelines, Pipelines), TEXT("At least one of the specified pipelinea are not allowed on this RHI command list."));
+#endif
 
 	if (ActivePipelines == Pipelines)
 	{

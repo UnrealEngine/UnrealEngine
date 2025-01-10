@@ -116,13 +116,17 @@ public:
 		: PayloadArrays(MoveTemp(Other.PayloadArrays))
 		, Commands(MoveTemp(Other.Commands))
 	{
+#if DO_CHECK
 		check(Other.RaceGuard == 0);
+#endif
 		Other.CommandSlots.Empty();
 	}
 
 	~TSceneUpdateCommandQueue()
 	{
+#if DO_CHECK
 		check(RaceGuard == 0);
+#endif
 	}
 
 	bool IsEmpty() const { return Commands.IsEmpty(); }
@@ -150,7 +154,9 @@ public:
 	 */
 	void EnqueueDelete(FSceneInfo* SceneInfo)
 	{
+#if DO_CHECK
 		check(RaceGuard == 0);
+#endif
 
 		int32 CommandSlot = GetOrAddCommandSlot(SceneInfo);
 		FUpdateCommand& Command = Commands[CommandSlot];
@@ -164,7 +170,9 @@ public:
 	 */
 	void EnqueueAdd(FSceneInfo* SceneInfo)
 	{
+#if DO_CHECK
 		check(RaceGuard == 0);
+#endif
 
 		// Add should always be the first command.
 		check(CommandSlots.Find(SceneInfo) == nullptr);
@@ -183,7 +191,9 @@ public:
 	template <typename PayloadType>
 	void Enqueue(FSceneInfo* SceneInfo, PayloadType&& Payload)
 	{
+#if DO_CHECK
 		check(RaceGuard == 0);
+#endif
 
 		int32 CommandSlot = GetOrAddCommandSlot(SceneInfo);
 		FUpdateCommand& Command = Commands[CommandSlot];
@@ -242,7 +252,9 @@ public:
 	 */
 	void Reset()
 	{
+#if DO_CHECK
 		check(RaceGuard == 0);
+#endif
 
 		CommandSlots.Empty();
 		Commands.Reset();

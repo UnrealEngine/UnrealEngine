@@ -167,7 +167,9 @@ struct FSearchIndexAsset
 
 	int32 GetPoseIndexFromTime(float Time, int32 SchemaSampleRate) const
 	{
+#if DO_CHECK
 		check(IsInitialized());
+#endif
 
 		const int32 NumPoses = GetNumPoses();
 		int32 PoseOffset = FMath::RoundToInt(SchemaSampleRate * Time) - FirstSampleIdx;

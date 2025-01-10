@@ -581,7 +581,9 @@ void FInteractionIsland::InjectToActor(const UObject* AnimContext, bool bAddTick
 
 void FInteractionIsland::AddSearchContext(const FInteractionSearchContext& SearchContext)
 {
+#if DO_CHECK
 	check(SearchContext.CheckForConsistency());
+#endif
 	check(IsInGameThread());
 	SearchContexts.Add(SearchContext);
 }

@@ -191,7 +191,9 @@ FMemberReader::FMemberReader(const FStructSchema& Schema, FByteReader Values, FR
 , NumInnerSchemas(Schema.NumInnerSchemas)
 #endif
 {
+#if DO_CHECK
 	check(InnerSchemaIdx <= NumInnerSchemas);
+#endif
 	checkf(NumRangeTypes != 0xFFFFu, TEXT("GrabRangeTypes() doesn't check for wrap-around"));
 
 	if (IsSparse)
@@ -262,12 +264,16 @@ inline void FMemberReader::SkipSchema(FMemberType InnermostType)
 		InnerSchemaIdx += InnermostType.AsLeaf().Type == ELeafType::Enum;
 	}
 
+#if DO_CHECK
 	check(InnerSchemaIdx <= NumInnerSchemas);
+#endif
 }
 
 FSchemaId FMemberReader::GrabInnerSchema()
 {
+#if DO_CHECK
 	check(InnerSchemaIdx < NumInnerSchemas);
+#endif
 	uint32 Idx = InnerSchemaIdx++;
 	return GetInnerSchemas()[Idx];
 }

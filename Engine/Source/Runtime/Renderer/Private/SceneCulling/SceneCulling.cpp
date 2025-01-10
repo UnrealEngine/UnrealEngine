@@ -2862,9 +2862,13 @@ void FSceneCulling::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 			SCOPE_CYCLE_COUNTER(STAT_SceneCulling_Update_Pre);
 			BUILDER_LOG_SCOPE("OnPreSceneUpdate: %d", ScenePreUpdateData.RemovedPrimitiveIds.Num());
 			CSV_SCOPED_TIMING_STAT(SceneCulling, PreSceneUpdate);
+#if DO_CHECK
 			check(DebugTaskCounter++ == 0);
+#endif
 			SceneCulling.ActiveUpdaterImplementation->ProcessPreSceneUpdate(ChangeSet);
+#if DO_CHECK
 			check(--DebugTaskCounter == 0);
+#endif
 		}
 #if SC_ALLOW_ASYNC_TASKS
 		, SceneCulling.bUseAsyncUpdate);
@@ -2887,9 +2891,13 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 	SceneCulling.PostUpdateTaskHandle = GraphBuilder.AddSetupTask([this, ChangeSet]()
 #endif
 	{
+#if DO_CHECK
 		check(DebugTaskCounter++ == 0);
+#endif
 		SceneCulling.ActiveUpdaterImplementation->ProcessPostSceneUpdate(ChangeSet);
+#if DO_CHECK
 		check(--DebugTaskCounter == 0);
+#endif
 	}
 #if SC_ALLOW_ASYNC_TASKS
 	, nullptr, TArray<UE::Tasks::FTask>{ PreUpdateTaskHandle }, UE::Tasks::ETaskPriority::Normal, SceneCulling.bUseAsyncUpdate);

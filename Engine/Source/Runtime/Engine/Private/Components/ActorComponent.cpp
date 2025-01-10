@@ -1646,7 +1646,9 @@ void UActorComponent::PreRegisterComponentWithWorld(UWorld* InWorld)
 	checkf(WorldPrivate == nullptr, TEXT("%s"), *GetFullName());
 
 	AActor* MyOwner = GetOwner();
+#if DO_CHECK || USING_CODE_ANALYSIS
 	checkSlow(MyOwner == nullptr || MyOwner->OwnsComponent(this));
+#endif
 
 	if (MyOwner && MyOwner->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
@@ -1710,7 +1712,9 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 	checkf(WorldPrivate == nullptr || (IsPreRegistered()), TEXT("%s"), *GetFullName());
 
 	AActor* MyOwner = GetOwner();
+#if DO_CHECK || USING_CODE_ANALYSIS
 	checkSlow(MyOwner == nullptr || MyOwner->OwnsComponent(this));
+#endif
 
 	if (MyOwner && MyOwner->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
 	{

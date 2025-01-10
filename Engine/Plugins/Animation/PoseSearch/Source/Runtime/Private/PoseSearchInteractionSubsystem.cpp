@@ -1122,7 +1122,9 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	// clearing up AvailabilitiesMap for the next frame
 	ResetAvailabilities();
 
+#if DO_CHECK
 	check(ValidateAllIslands());
+#endif
 }
 
 TStatId UPoseSearchInteractionSubsystem::GetStatId() const

@@ -52,7 +52,9 @@ void FD3D12CommandList::AddToResidencySet(TConstArrayView<FD3D12ResidencyHandle*
 	{
 		if (D3DX12Residency::IsInitialized(Handle))
 		{
+#if DO_CHECK
 			check(Device->GetGPUMask() == Handle->GPUObject->GetGPUMask());
+#endif
 			D3DX12Residency::Insert(*ResidencySet, *Handle);
 		}
 	}

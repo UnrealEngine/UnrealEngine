@@ -1000,7 +1000,9 @@ FSceneRenderBuilder::~FSceneRenderBuilder()
 {
 	if (PersistentState)
 	{
+#if DO_CHECK
 		checkf(PersistentState->RenderersToAdd.IsEmpty(), TEXT("FSceneRenderBuilder::Execute called but %d renderers were not added."), PersistentState->RenderersToAdd.Num());
+#endif
 		delete PersistentState;
 		PersistentState = nullptr;
 	}

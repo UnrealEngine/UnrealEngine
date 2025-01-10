@@ -885,7 +885,9 @@ private:
 
 	inline void MarkBegin(ERHIPipeline Pipeline) const
 	{
+#if DO_CHECK || USING_CODE_ANALYSIS
 		checkf(EnumHasAllFlags(AllowedSrc, Pipeline), TEXT("Transition is being used on a source pipeline that it wasn't created for."));
+#endif
 
 		int8 Mask = int8(Pipeline);
 		int8 PreviousValue = FPlatformAtomics::InterlockedAnd(&State, ~Mask);
@@ -899,7 +901,9 @@ private:
 
 	inline void MarkEnd(ERHIPipeline Pipeline) const
 	{
+#if DO_CHECK || USING_CODE_ANALYSIS
 		checkf(EnumHasAllFlags(AllowedDst, Pipeline), TEXT("Transition is being used on a destination pipeline that it wasn't created for."));
+#endif
 
 		int8 Mask = int8(int32(Pipeline) << int32(ERHIPipeline::Num));
 		int8 PreviousValue = FPlatformAtomics::InterlockedAnd(&State, ~Mask);

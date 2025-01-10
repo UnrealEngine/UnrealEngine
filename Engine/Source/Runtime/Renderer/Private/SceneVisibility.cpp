@@ -4869,7 +4869,9 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 		FViewInfo& View = *AllViews[ViewIndex];
 		FSceneViewState* ViewState = View.ViewState;
 
+#if DO_CHECK || USING_CODE_ANALYSIS
 		check(View.VerifyMembersChecks());
+#endif
 
 		// Setup global dither fade in and fade out uniform buffers.
 		{

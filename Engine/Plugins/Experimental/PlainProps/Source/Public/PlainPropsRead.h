@@ -60,7 +60,9 @@ public:
 
 	[[nodiscard]] const uint8* GrabBytes(uint64 NumBytes)
 	{
+#if DO_CHECK
 		check(It + NumBytes <= End);
+#endif
 		const uint8* Out = It;
 		It += NumBytes;
 		return Out;
@@ -89,11 +91,15 @@ public:
 	
 	[[nodiscard]] uint64 GrabVarIntU()
 	{
+#if DO_CHECK
 		check(It < End);
+#endif
 		uint32 NumBytesRead;
 		uint64 Out = ReadVarUInt(It, NumBytesRead);
 		It += NumBytesRead;
+#if DO_CHECK
 		checkSlow(It <= End);
+#endif
 		return Out;
 	}
 
@@ -110,9 +116,24 @@ public:
 		}
 	}
 	
-	void CheckEmpty() const { check(It == End); }
-	void CheckNonEmpty() const { check(It != End); }
-	void CheckSize(int64 ExpectedSize) const { check(End - It == ExpectedSize); }
+	void CheckEmpty() const
+	{
+#if DO_CHECK
+		check(It == End);
+#endif
+	}
+	void CheckNonEmpty() const
+	{
+#if DO_CHECK
+		check(It != End);
+#endif
+	}
+	void CheckSize(int64 ExpectedSize) const
+	{
+#if DO_CHECK
+		check(End - It == ExpectedSize);
+#endif
+	}
 };
 
 // Helper that consumes 8 bits from the byte value stream

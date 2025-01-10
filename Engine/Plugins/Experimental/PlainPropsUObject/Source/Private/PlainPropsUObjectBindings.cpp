@@ -166,7 +166,9 @@ void FDefaultStructs::Bind(FStructSchemaId Id, const UScriptStruct* Struct)
 	UScriptStruct::ICppStructOps* Ops = Struct->GetCppStructOps();
 
 	ReserveFlags(Id.Idx);
+#if DO_CHECK
 	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Names.Print(Id));
+#endif
 
 	if (const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(Struct))
 	{
@@ -206,14 +208,18 @@ void FDefaultStructs::Bind(FStructSchemaId Id, const UScriptStruct* Struct)
 void FDefaultStructs::BindZeroes(FStructSchemaId Id, SIZE_T Size, uint32 Alignment)
 {
 	ReserveFlags(Id.Idx);
+#if DO_CHECK
 	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Names.Print(Id));
+#endif
 	ReserveZeroes(Zeroes, Size, Alignment);
 }
 
 void FDefaultStructs::BindStatic(FStructSchemaId Id, const void* Struct)
 {
 	ReserveFlags(Id.Idx);
+#if DO_CHECK
 	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Names.Print(Id));
+#endif
 	check(!Instanced[Id.Idx]);
 	check(GetInstance(MakeStaticInstance(Struct)) == Struct);
 
@@ -223,7 +229,9 @@ void FDefaultStructs::BindStatic(FStructSchemaId Id, const void* Struct)
 
 void FDefaultStructs::Drop(FStructSchemaId Id)
 {
+#if DO_CHECK
 	checkf(!Flip(Bound[Id.Idx]), TEXT("'%s' isn't bound"), *GUE.Names.Print(Id));
+#endif
 	if (Instanced[Id.Idx])
 	{
 		Instanced[Id.Idx] = false;
@@ -233,7 +241,9 @@ void FDefaultStructs::Drop(FStructSchemaId Id)
 
 const void* FDefaultStructs::Get(FStructSchemaId Id)
 {
+#if DO_CHECK
 	checkf(Bound[Id.Idx], TEXT("'%s' lack default"), *GUE.Names.Print(Id));
+#endif
 	return Instanced[Id.Idx] ? GetInstance(Instances.FindChecked(Id)) : Zeroes.GetData(); 
 }
 

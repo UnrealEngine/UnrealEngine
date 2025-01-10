@@ -123,7 +123,7 @@
 	#define CA_CHECK_RETVAL
 	#define CA_NO_RETURN
 	#define CA_SUPPRESS( WarningNumber )
-	#define CA_ASSUME( Expr )
+	#define CA_ASSUME( Expr ) ((void)sizeof((bool)(Expr)))
 	#define CA_CONSTANT_IF(Condition) if (Condition)
 #endif
 

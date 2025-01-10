@@ -1067,7 +1067,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
+#if DO_CHECK || USING_CODE_ANALYSIS
 	check(VerifyMembersChecks());
+#endif
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -2344,7 +2346,9 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 	}
 #endif // WITH_EDITOR
 
+#if DO_CHECK || USING_CODE_ANALYSIS
 	check(VerifyMembersChecks());
+#endif
 }
 
 void FSceneView::ConfigureBufferVisualizationSettings()

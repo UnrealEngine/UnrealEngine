@@ -4284,7 +4284,9 @@ void FAsyncLoadingThread::InsertPackage(FAsyncPackage* Package, bool bReinsert, 
 			}
 		}
 	}
+#if DO_CHECK || USING_CODE_ANALYSIS
 	check(!GEventDrivenLoaderEnabled || GetPackage(WeakPtr) == Package);
+#endif
 }
 
 void FAsyncLoadingThread::AddToLoadedPackages(FAsyncPackage* Package)

@@ -362,7 +362,9 @@ void AddPostProcessingPasses(
 	using namespace UE::Renderer::PostProcess;
 
 	check(IsInRenderingThread());
+#if DO_CHECK || USING_CODE_ANALYSIS
 	check(View.VerifyMembersChecks());
+#endif
 	Inputs.Validate();
 
 	FScene* Scene = View.Family->Scene->GetRenderScene();
@@ -2059,7 +2061,9 @@ void AddDebugViewPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostProcessing_Process);
 
 	check(IsInRenderingThread());
+#if DO_CHECK || USING_CODE_ANALYSIS
 	check(View.VerifyMembersChecks());
+#endif
 	Inputs.Validate();
 
 	const FIntRect PrimaryViewRect = View.ViewRect;
@@ -2299,7 +2303,9 @@ void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuild
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostProcessing_Process);
 
 	check(IsInRenderingThread());
+#if DO_CHECK || USING_CODE_ANALYSIS
 	check(View.VerifyMembersChecks());
+#endif
 	check(InMaterialInterface);
 	Inputs.Validate();
 

@@ -10,7 +10,9 @@ thread_local bool TelemetryRouterReentrancyGuard = false;
 
 void FTelemetryRouter::CheckNotReentrant()
 {
+#if DO_CHECK
     check(TelemetryRouterReentrancyGuard == 0);
+#endif
 }
 
 FTelemetryRouter::FTelemetryRouter()

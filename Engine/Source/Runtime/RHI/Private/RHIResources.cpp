@@ -33,9 +33,9 @@ FRHIResource::FRHIResource(ERHIResourceType InResourceType)
 
 FRHIResource::~FRHIResource()
 {
+#if DO_CHECK
 	check(IsEngineExitRequested() || CurrentlyDeleting == this);
 	check(AtomicFlags.GetNumRefs(std::memory_order_relaxed) == 0); // this should not have any outstanding refs
-#if DO_CHECK
 	CurrentlyDeleting = nullptr;
 #endif
 
@@ -70,7 +70,9 @@ void FRHIResource::DeleteResources(TArray<FRHIResource*> const& Resources)
 #endif
 			delete Resource;
 
+#if DO_CHECK
 			check(CurrentlyDeleting == nullptr);
+#endif
 		}
 	}
 }

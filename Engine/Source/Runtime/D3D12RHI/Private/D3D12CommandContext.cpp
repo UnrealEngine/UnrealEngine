@@ -587,7 +587,9 @@ FD3D12CopyScope::FD3D12CopyScope(FD3D12Device* Device, ED3D12SyncPointType SyncP
 
 FD3D12CopyScope::~FD3D12CopyScope()
 {
+#if DO_CHECK
 	checkf(bSyncPointRetrieved, TEXT("The copy sync point must be retrieved before the end of the scope."));
+#endif
 
 	Context.SignalSyncPoint(SyncPoint);
 

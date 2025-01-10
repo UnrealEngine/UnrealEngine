@@ -132,7 +132,9 @@ namespace Algo
 				int32 RemainingNum = RemainingVertices.Num();
 #endif
 				RemainingVertices.Remove(Vertex);
+#if DO_CHECK
 				check(RemainingVertices.Num() == RemainingNum - 1); // Confirm Vertex was in RemainingVertices
+#endif
 				SortedRange.Add(Vertex);
 			}
 			Swap(NewIndependentVertices, IndependentVertices);

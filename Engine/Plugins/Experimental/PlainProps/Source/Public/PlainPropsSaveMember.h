@@ -283,14 +283,18 @@ protected:
 	template<typename BuiltItemType>
 	inline void AddBuiltItem(BuiltItemType Item)
 	{
+#if DO_CHECK
 		check(It < End);
+#endif
 		reinterpret_cast<BuiltItemType&>(*It) = Item;
 		It += sizeof(Item);
 	}
 
 	[[nodiscard]] FTypedRange Finalize(FMemberSchema RangeSchema)
 	{
+#if DO_CHECK
 		check(It == End);
+#endif
 		return { RangeSchema, Range };
 	}
 

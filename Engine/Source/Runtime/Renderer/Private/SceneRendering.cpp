@@ -2776,7 +2776,9 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			{
 				View.AntiAliasingMethod = AAM_TemporalAA;
 				View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::TemporalUpscale;
+#if DO_CHECK || USING_CODE_ANALYSIS
 				check(View.VerifyMembersChecks());
+#endif
 			}
 		}
 
@@ -3212,7 +3214,9 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		checkf(PrimaryResolutionFraction <= DynamicResolutionUpperBounds[GDynamicPrimaryResolutionFraction],
 			TEXT("ISceneViewFamilyScreenPercentage::GetPrimaryResolutionFractionUpperBound() should not lie to the renderer."));
 
+#if DO_CHECK || USING_CODE_ANALYSIS
 		check(ISceneViewFamilyScreenPercentage::IsValidResolutionFraction(PrimaryResolutionFraction));
+#endif
 	}
 
 	float LensDistortionResolutionFraction = 1.0f;
@@ -3279,7 +3283,9 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		}
 
 		check(View.ViewRect.Area() != 0);
+#if DO_CHECK || USING_CODE_ANALYSIS
 		check(View.VerifyMembersChecks());
+#endif
 
 		if (!ViewFamily.EngineShowFlags.HitProxies && View.AntiAliasingMethod == AAM_TSR)
 		{
