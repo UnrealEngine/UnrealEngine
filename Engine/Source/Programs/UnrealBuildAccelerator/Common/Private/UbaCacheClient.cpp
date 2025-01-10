@@ -1067,7 +1067,35 @@ namespace uba
 	{
 		if (HasEnoughData(bucket, requiredCasTableOffset))
 			return true;
-		return FetchCasTable2(bucket, stats, requiredCasTableOffset);
+
+		if (requiredCasTableOffset > 256*1024*1024)
+		{
+			m_logger.Warning(TC("Cas table offset %u too large. Cache entry corrupt (Bucket %llu)"), bucket.id);
+			return false;
+		}
+
+		TimerScope ts2(stats.fetchCasTable);
+		u32 requiredPathTableOffset = 0;
+		{
+			SCOPED_WRITE_LOCK(bucket.serverCasKeyTableNetworkLock, lock);
+			while (!HasEnoughCasData(bucket, requiredCasTableOffset, requiredPathTableOffset))
+			{
+				if (!FetchCompactTable(bucket.id, bucket.serverCasKeyTable, requiredCasTableOffset + sizeof(CasKey) + 8, CacheMessageType_FetchCasTable2))
+					return false;
+				bucket.serverCasKeyTableSize = bucket.serverCasKeyTable.GetSize();
+			}
+		}
+		{
+			SCOPED_WRITE_LOCK(bucket.serverPathTableNetworkLock, lock);
+			while (!HasEnoughPathData(bucket, requiredPathTableOffset))
+			{
+				u32 targetSize = requiredPathTableOffset + 200;
+				if (!FetchCompactTable(bucket.id, bucket.serverPathTable, targetSize, CacheMessageType_FetchPathTable2))
+					return false;
+				bucket.serverPathTableSize = bucket.serverPathTable.GetSize();
+			}
+		}
+		return true;
 	}
 
 	template<typename TableType>
@@ -1112,32 +1140,6 @@ namespace uba
 			written += e.reader.GetLeft();
 		}
 		table.EndCommit(data, written);
-		return true;
-	}
-
-	UBA_NOINLINE bool CacheClient::FetchCasTable2(Bucket& bucket, CacheStats& stats, u32 requiredCasTableOffset)
-	{
-		TimerScope ts2(stats.fetchCasTable);
-		u32 requiredPathTableOffset = 0;
-		{
-			SCOPED_WRITE_LOCK(bucket.serverCasKeyTableNetworkLock, lock);
-			while (!HasEnoughCasData(bucket, requiredCasTableOffset, requiredPathTableOffset))
-			{
-				if (!FetchCompactTable(bucket.id, bucket.serverCasKeyTable, requiredCasTableOffset + sizeof(CasKey) + 8, CacheMessageType_FetchCasTable2))
-					return false;
-				bucket.serverCasKeyTableSize = bucket.serverCasKeyTable.GetSize();
-			}
-		}
-		{
-			SCOPED_WRITE_LOCK(bucket.serverPathTableNetworkLock, lock);
-			while (!HasEnoughPathData(bucket, requiredPathTableOffset))
-			{
-				u32 targetSize = requiredPathTableOffset + 200;
-				if (!FetchCompactTable(bucket.id, bucket.serverPathTable, targetSize, CacheMessageType_FetchPathTable2))
-					return false;
-				bucket.serverPathTableSize = bucket.serverPathTable.GetSize();
-			}
-		}
 		return true;
 	}
 
