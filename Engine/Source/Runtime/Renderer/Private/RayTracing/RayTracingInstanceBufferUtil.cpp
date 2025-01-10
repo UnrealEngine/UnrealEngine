@@ -289,13 +289,13 @@ void BuildRayTracingInstanceBuffer(
 	const FDFVector3& PreViewTranslation,
 	uint32 NumInstances,
 	uint32 InputDescOffset,
-	FUnorderedAccessViewRHIRef InstancesUAV,
-	FShaderResourceViewRHIRef InstanceUploadSRV,
-	FShaderResourceViewRHIRef AccelerationStructureAddressesSRV,
-	FShaderResourceViewRHIRef InstanceTransformSRV,
+	FRHIUnorderedAccessView* InstancesUAV,
+	FRHIShaderResourceView* InstanceUploadSRV,
+	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
+	FRHIShaderResourceView* InstanceTransformSRV,
 	const FRayTracingCullingParameters* CullingParameters,
-	FUnorderedAccessViewRHIRef OutputStatsUAV,
-	FUnorderedAccessViewRHIRef DebugInstanceGPUSceneIndexUAV)
+	FRHIUnorderedAccessView* OutputStatsUAV,
+	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
 {
 	FRayTracingBuildInstanceBufferCS::FParameters PassParams;
 	PassParams.InstancesDescriptors = InstancesUAV;
@@ -353,15 +353,15 @@ void BuildRayTracingInstanceBuffer(
 	FRHICommandList& RHICmdList,
 	const FGPUScene* GPUScene,
 	const FDFVector3& PreViewTranslation,
-	FUnorderedAccessViewRHIRef InstancesUAV,
-	FShaderResourceViewRHIRef InstanceUploadSRV,
-	FShaderResourceViewRHIRef AccelerationStructureAddressesSRV,
-	FShaderResourceViewRHIRef CPUInstanceTransformSRV,
+	FRHIUnorderedAccessView* InstancesUAV,
+	FRHIShaderResourceView* InstanceUploadSRV,
+	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
+	FRHIShaderResourceView* CPUInstanceTransformSRV,
 	uint32 NumNativeGPUSceneInstances,
 	uint32 NumNativeCPUInstances,
 	const FRayTracingCullingParameters* CullingParameters,
-	FUnorderedAccessViewRHIRef OutputStatsUAV,
-	FUnorderedAccessViewRHIRef DebugInstanceGPUSceneIndexUAV)
+	FRHIUnorderedAccessView* OutputStatsUAV,
+	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
 {
 	if (NumNativeGPUSceneInstances > 0)
 	{
