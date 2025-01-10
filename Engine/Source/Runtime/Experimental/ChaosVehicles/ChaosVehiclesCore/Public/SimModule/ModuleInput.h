@@ -19,6 +19,8 @@ enum class EModuleInputValueType : uint8
 	MAxis1D		UMETA(DisplayName = "Axis1D (float)"),
 	MAxis2D		UMETA(DisplayName = "Axis2D (Vector2D)"),
 	MAxis3D		UMETA(DisplayName = "Axis3D (Vector)"),
+
+	// NOTE, If adding an entry here, update the number of bits to serialize in FModuleInputValue::Serialize
 };
 
 /** Input Options */
@@ -301,6 +303,7 @@ public:
 	float operator[](int32 Index) const { return Value[Index]; }
 
 	bool IsNonZero(float Tolerance = KINDA_SMALL_NUMBER) const { return Value.SizeSquared() >= Tolerance * Tolerance; }
+	bool IsQuantizedNonZero(float Tolerance = KINDA_SMALL_NUMBER) const { return ReturnQuantized().IsNonZero(Tolerance); }
 
 	// In-place type conversion
 	FModuleInputValue& ConvertToType(EModuleInputValueType Type)

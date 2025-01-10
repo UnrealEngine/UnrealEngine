@@ -389,6 +389,7 @@ bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap*
 		}
 	}
 
+	bOutSuccess = true;
 	return true;
 }
 
