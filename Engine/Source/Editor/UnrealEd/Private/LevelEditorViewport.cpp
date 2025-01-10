@@ -812,7 +812,7 @@ UObject* FLevelEditorViewportClient::GetOrCreateMaterialFromTexture(UTexture* Un
 		UMaterialFactoryNew* MaterialFactory = NewObject<UMaterialFactoryNew>();
 
 		UMaterial* UnrealMaterial = (UMaterial*)MaterialFactory->FactoryCreateNew(
-			UMaterial::StaticClass(), Package, *MaterialFullName, RF_Standalone | RF_Public, NULL, GWarn);
+			UMaterial::StaticClass(), Package, *MaterialFullName, RF_Standalone | RF_Public | RF_Transactional, NULL, GWarn);
 
 		if (UnrealMaterial == nullptr)
 		{
