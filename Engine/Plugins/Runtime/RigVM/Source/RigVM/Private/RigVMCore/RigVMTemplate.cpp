@@ -16,8 +16,8 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FRigVMTemplateArgumentType::FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject)
-: CPPType(InCPPType)
-, CPPTypeObject(InCPPTypeObject)
+		: CPPType(InCPPType)
+		, CPPTypeObject(InCPPTypeObject)
 {
 	// InCppType is unreliable because not all caller knows that
 	// we use generated unique names for user defined structs
@@ -30,7 +30,6 @@ FRigVMTemplateArgumentType::FRigVMTemplateArgumentType(const FName& InCPPType, U
 		UE_LOG(LogRigVM, Warning, TEXT("FRigVMTemplateArgumentType(): Input CPPType '%s' could not be resolved."), *InCPPTypeString);
 	}
 #endif
-	Type = FRigVMType(CPPType.ToString());
 }
 
 FRigVMTemplateArgument::FRigVMTemplateArgument()
@@ -706,7 +705,7 @@ TArray<FString> FRigVMTemplateArgument::GetSupportedTypeStrings(const TArray<int
 			// INDEX_NONE indicates deleted permutation
 			if (TypeIndex != INDEX_NONE)
 			{
-				const FString TypeString = Registry.GetType_NoLock(TypeIndex).GetTypeString();
+				const FString TypeString = Registry.GetType_NoLock(TypeIndex).CPPType.ToString();
 				SupportedTypes.AddUnique(TypeString);
 			}
 			return true;
@@ -720,7 +719,7 @@ TArray<FString> FRigVMTemplateArgument::GetSupportedTypeStrings(const TArray<int
 			// INDEX_NONE indicates deleted permutation
 			if (TypeIndex != INDEX_NONE)
 			{
-				const FString TypeString = Registry.GetType_NoLock(TypeIndex).GetTypeString();
+				const FString TypeString = Registry.GetType_NoLock(TypeIndex).CPPType.ToString();
 				SupportedTypes.AddUnique(TypeString);
 			}
 		}
@@ -1142,7 +1141,7 @@ FString FRigVMTemplate::GetStringFromArgumentTypes(const FTypeMap& InTypes, bool
 		static constexpr TCHAR Format[] = TEXT("%s:%s");
 		FString PairString;
 		const FString KeyString = Pair.Key.ToString();
-		const FString CPPTypeString = Type.GetTypeString();
+		const FString CPPTypeString = Type.CPPType.ToString();
 		PairString.Reserve(KeyString.Len() + CPPTypeString.Len() + 1);
 		PairString.Append(KeyString);
 		PairString.AppendChar(TEXT(':'));
@@ -1704,7 +1703,7 @@ const FRigVMFunction* FRigVMTemplate::GetOrCreatePermutation_NoLock(int32 InInde
 			for(const FRigVMTemplateArgument& Argument : Arguments)
 			{
 				const FRigVMTemplateArgumentType& Type = Registry.GetType_NoLock(Argument.GetTypeIndex_NoLock(InIndex));
-				FunctionArguments.Add(FRigVMFunctionArgument(Argument.Name.ToString(), Type.GetTypeString()));
+				FunctionArguments.Add(FRigVMFunctionArgument(Argument.Name.ToString(), Type.CPPType.ToString()));
 			}
 			
 			static constexpr TCHAR Format[] = TEXT("%s::%s");

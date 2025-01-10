@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "RigVMStringUtils.h"
-#include "RigVMCore/RigVMType.h"
+#include "RigVMCore/RigVMTypeIndex.h"
 #include "RigVMCore/RigVMUnknownType.h"
 #include "UObject/Interface.h"
 #include "Engine/UserDefinedEnum.h"
@@ -56,120 +56,72 @@ namespace RigVMTypeUtils
 	constexpr TCHAR TSubclassOfTemplate[] = TEXT("TSubclassOf<%s%s>");
 	constexpr TCHAR TScriptInterfaceTemplate[] = TEXT("TScriptInterface<%s%s>");
 
-	class RIGVM_API TypeString
-	{
-	public:
-		static const TCHAR* Bool;
-		static const TCHAR* Float;
-		static const TCHAR* Double;
-		static const TCHAR* Int;
-		static const TCHAR* Int32;
-		static const TCHAR* Int64;
-		static const TCHAR* UInt8;
-		static const TCHAR* UInt32;
-		static const TCHAR* UInt64;
-		static const TCHAR* FName;
-		static const TCHAR* FString;
-		static const TCHAR* FText;
-		static const TCHAR* BoolArray;
-		static const TCHAR* FloatArray;
-		static const TCHAR* DoubleArray;
-		static const TCHAR* Int32Array;
-		static const TCHAR* Int64Array;
-		static const TCHAR* UInt8Array;
-		static const TCHAR* UInt32Array;
-		static const TCHAR* UInt64Array;
-		static const TCHAR* FNameArray;
-		static const TCHAR* FStringArray;
-		static const TCHAR* FTextArray;
-	};
-	
-	class RIGVM_API TypeName
-	{
-	public:
-		static const FLazyName Bool;
-		static const FLazyName Float;
-		static const FLazyName Double;
-		static const FLazyName Int;
-		static const FLazyName Int32;
-		static const FLazyName Int64;
-		static const FLazyName UInt8;
-		static const FLazyName UInt32;
-		static const FLazyName UInt64;
-		static const FLazyName FName;
-		static const FLazyName FString;
-		static const FLazyName FText;
-		static const FLazyName BoolArray;
-		static const FLazyName FloatArray;
-		static const FLazyName DoubleArray;
-		static const FLazyName Int32Array;
-		static const FLazyName Int64Array;
-		static const FLazyName UInt8Array;
-		static const FLazyName UInt32Array;
-		static const FLazyName UInt64Array;
-		static const FLazyName FNameArray;
-		static const FLazyName FStringArray;
-		static const FLazyName FTextArray;
-	};
-	
+	const inline TCHAR* BoolType = TEXT("bool");
+	const inline TCHAR* FloatType = TEXT("float");
+	const inline TCHAR* DoubleType = TEXT("double");
+	const inline TCHAR* IntType = TEXT("int");
+	const inline TCHAR* Int32Type = TEXT("int32");
+	const inline TCHAR* Int64Type = TEXT("int64");
+	const inline TCHAR* UInt8Type = TEXT("uint8");
+	const inline TCHAR* UInt32Type = TEXT("uint32");
+	const inline TCHAR* UInt64Type = TEXT("uint64");
+	const inline TCHAR* FNameType = TEXT("FName");
+	const inline TCHAR* FStringType = TEXT("FString");
+	const inline TCHAR* FTextType = TEXT("FText");
+	const inline TCHAR* BoolArrayType = TEXT("TArray<bool>");
+	const inline TCHAR* FloatArrayType = TEXT("TArray<float>");
+	const inline TCHAR* DoubleArrayType = TEXT("TArray<double>");
+	const inline TCHAR* Int32ArrayType = TEXT("TArray<int32>");
+	const inline TCHAR* UInt32ArrayType = TEXT("TArray<uint32>");
+	const inline TCHAR* UInt8ArrayType = TEXT("TArray<uint8>");
+	const inline TCHAR* FNameArrayType = TEXT("TArray<FName>");
+	const inline TCHAR* FStringArrayType = TEXT("TArray<FString>");
+	const inline TCHAR* FTextArrayType = TEXT("TArray<FText>");
+
+	const FLazyName BoolTypeName(BoolType);
+	const FLazyName FloatTypeName(FloatType);
+	const FLazyName DoubleTypeName(DoubleType);
+	const FLazyName IntTypeName(IntType);
+	const FLazyName Int32TypeName(Int32Type);
+	const FLazyName Int64TypeName(Int64Type);
+	const FLazyName UInt8TypeName(UInt8Type);
+	const FLazyName UInt32TypeName(UInt32Type);
+	const FLazyName UInt64TypeName(UInt64Type);
+	const FLazyName FNameTypeName(FNameType);
+	const FLazyName FStringTypeName(FStringType);
+	const FLazyName FTextTypeName(FTextType);
+	const FLazyName BoolArrayTypeName(BoolArrayType);
+	const FLazyName FloatArrayTypeName(FloatArrayType);
+	const FLazyName DoubleArrayTypeName(DoubleArrayType);
+	const FLazyName Int32ArrayTypeName(Int32ArrayType);
+	const FLazyName UInt32ArrayTypeName(UInt32ArrayType);
+	const FLazyName UInt8ArrayTypeName(UInt8ArrayType);
+	const FLazyName FNameArrayTypeName(FNameArrayType);
+	const FLazyName FStringArrayTypeName(FStringArrayType);
+
 	class RIGVM_API TypeIndex
 	{
 	public:
-		static const TRigVMTypeIndex Execute;	
-		static const TRigVMTypeIndex ExecuteArray;	
-		static const TRigVMTypeIndex Bool;	
-		static const TRigVMTypeIndex Float;	
-		static const TRigVMTypeIndex Double;	
-		static const TRigVMTypeIndex Int32;
-		static const TRigVMTypeIndex Int64;
-		static const TRigVMTypeIndex UInt32;
-		static const TRigVMTypeIndex UInt64;	
-		static const TRigVMTypeIndex UInt8;	
-		static const TRigVMTypeIndex FName;	
-		static const TRigVMTypeIndex FString;
-		static const TRigVMTypeIndex FText;
-		static const TRigVMTypeIndex WildCard;	
-		static const TRigVMTypeIndex BoolArray;	
-		static const TRigVMTypeIndex FloatArray;	
-		static const TRigVMTypeIndex DoubleArray;	
-		static const TRigVMTypeIndex Int32Array;	
-		static const TRigVMTypeIndex Int64Array;	
-		static const TRigVMTypeIndex UInt8Array;	
-		static const TRigVMTypeIndex UInt32Array;	
-		static const TRigVMTypeIndex UInt64Array;	
-		static const TRigVMTypeIndex FNameArray;	
-		static const TRigVMTypeIndex FStringArray;
-		static const TRigVMTypeIndex FTextArray;
-		static const TRigVMTypeIndex WildCardArray;	
-	};
-
-	class RIGVM_API Types
-	{
-	public:
-		static const FRigVMType Bool;
-		static const FRigVMType Float;
-		static const FRigVMType Double;
-		static const FRigVMType Int32;
-		static const FRigVMType Int64;
-		static const FRigVMType UInt8;
-		static const FRigVMType UInt32;
-		static const FRigVMType UInt64;
-		static const FRigVMType FName;
-		static const FRigVMType FString;
-		static const FRigVMType FText;
-		static const FRigVMType WildCard;
-		static const FRigVMType BoolArray;
-		static const FRigVMType FloatArray;
-		static const FRigVMType DoubleArray;
-		static const FRigVMType Int32Array;
-		static const FRigVMType Int64Array;
-		static const FRigVMType UInt8Array;
-		static const FRigVMType UInt32Array;
-		static const FRigVMType UInt64Array;
-		static const FRigVMType FNameArray;
-		static const FRigVMType FStringArray;
-		static const FRigVMType FTextArray;
-		static const FRigVMType WildCardArray;
+		static TRigVMTypeIndex Execute;	
+		static TRigVMTypeIndex ExecuteArray;	
+		static TRigVMTypeIndex Bool;	
+		static TRigVMTypeIndex Float;	
+		static TRigVMTypeIndex Double;	
+		static TRigVMTypeIndex Int32;	
+		static TRigVMTypeIndex UInt32;	
+		static TRigVMTypeIndex UInt8;	
+		static TRigVMTypeIndex FName;	
+		static TRigVMTypeIndex FString;
+		static TRigVMTypeIndex WildCard;	
+		static TRigVMTypeIndex BoolArray;	
+		static TRigVMTypeIndex FloatArray;	
+		static TRigVMTypeIndex DoubleArray;	
+		static TRigVMTypeIndex Int32Array;	
+		static TRigVMTypeIndex UInt32Array;	
+		static TRigVMTypeIndex UInt8Array;	
+		static TRigVMTypeIndex FNameArray;	
+		static TRigVMTypeIndex FStringArray;	
+		static TRigVMTypeIndex WildCardArray;	
 	};
 
 	// Returns true if the type specified is an array
@@ -235,7 +187,7 @@ namespace RigVMTypeUtils
 		return WildCardTypeObject;
 	}
 
-	static const FString& GetWildCardCPPTypeString()
+	static const FString& GetWildCardCPPType()
 	{
 		static const FString WildCardCPPType = GetUniqueStructTypeName(FRigVMUnknownType::StaticStruct()); 
 		return WildCardCPPType;
@@ -243,19 +195,19 @@ namespace RigVMTypeUtils
 
 	static const FLazyName& GetWildCardCPPTypeName()
 	{
-		static const FLazyName WildCardCPPTypeName(*GetWildCardCPPTypeString()); 
+		static const FLazyName WildCardCPPTypeName(*GetWildCardCPPType()); 
 		return WildCardCPPTypeName;
 	}
 
-	static const FString& GetWildCardArrayCPPTypeString()
+	static const FString& GetWildCardArrayCPPType()
 	{
-		static const FString WildCardArrayCPPType = ArrayTypeFromBaseType(GetWildCardCPPTypeString()); 
+		static const FString WildCardArrayCPPType = ArrayTypeFromBaseType(GetWildCardCPPType()); 
 		return WildCardArrayCPPType;
 	}
 
 	static const FLazyName& GetWildCardArrayCPPTypeName()
 	{
-		static const FLazyName WildCardArrayCPPTypeName(*GetWildCardArrayCPPTypeString()); 
+		static const FLazyName WildCardArrayCPPTypeName(*GetWildCardArrayCPPType()); 
 		return WildCardArrayCPPTypeName;
 	}
 
@@ -291,10 +243,7 @@ namespace RigVMTypeUtils
 			TEXT("TArray<TArray<FString>>"), 
 			TEXT("FName"), 
 			TEXT("TArray<FName>"),
-			TEXT("TArray<TArray<FName>>"),
-			TEXT("FText"), 
-			TEXT("TArray<FText>"),
-			TEXT("TArray<TArray<FText>>") 
+			TEXT("TArray<TArray<FName>>") 
 		};
 
 		if(!CPPTypesNotRequiringCPPTypeObject.Contains(InCPPType))

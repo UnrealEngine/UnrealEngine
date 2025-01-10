@@ -24,23 +24,23 @@ FRigVMTemplateArgumentType FAnimNextParamType::ToRigVMTemplateArgument() const
 		case EValueType::None:
 			return FRigVMTemplateArgumentType();
 		case EValueType::Bool:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Bool);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::BoolTypeName);
 		case EValueType::Byte:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::UInt8);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::UInt8Type);
 		case EValueType::Int32:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Int32);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::Int32Type);
 		case EValueType::Int64:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Int64);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::Int64Type);
 		case EValueType::Float:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Float);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::FloatType);
 		case EValueType::Double:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::Double);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::DoubleType);
 		case EValueType::Name:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FName);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::FNameType);
 		case EValueType::String:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FString);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::FStringType);
 		case EValueType::Text:
-			return FRigVMTemplateArgumentType(RigVMTypeUtils::TypeName::FText);
+			return FRigVMTemplateArgumentType(RigVMTypeUtils::FTextType);
 		case EValueType::Enum:
 			if(const UEnum* Enum = Cast<UEnum>(ValueTypeObject.Get()))
 			{
@@ -89,66 +89,70 @@ FRigVMTemplateArgumentType FAnimNextParamType::ToRigVMTemplateArgument() const
 FAnimNextParamType FAnimNextParamType::FromRigVMTemplateArgument(const FRigVMTemplateArgumentType& RigVMType)
 {
 	FAnimNextParamType Type;	
-	const FString CPPTypeString = RigVMType.GetTypeString();
+	const FString CPPTypeString = RigVMType.CPPType.ToString();
 	
 	if (RigVMTypeUtils::IsArrayType(CPPTypeString))
 	{
 		Type.ContainerType = EPropertyBagContainerType::Array;
 	}
 
+	static const FName IntTypeName(TEXT("int")); // type used by some engine tests
+	static const FName Int64TypeName(TEXT("Int64"));
+	static const FName UInt64TypeName(TEXT("UInt64"));
+
 	const FName CPPType = *CPPTypeString;
 	
-	if (CPPType == RigVMTypeUtils::TypeName::Bool)
+	if (CPPType == RigVMTypeUtils::BoolTypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Bool;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::UInt8)
+	else if (CPPType == RigVMTypeUtils::UInt8Type)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Byte;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::Int32 || CPPType == RigVMTypeUtils::TypeName::Int)
+	else if (CPPType == RigVMTypeUtils::Int32TypeName || CPPType == IntTypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Int32;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::UInt32)
+	else if (CPPType == RigVMTypeUtils::UInt32TypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::UInt32;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::Int64)
+	else if (CPPType == Int64TypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Int64;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::UInt64)
+	else if (CPPType == UInt64TypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::UInt64;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::Float)
+	else if (CPPType == RigVMTypeUtils::FloatTypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Float;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::Double)
+	else if (CPPType == RigVMTypeUtils::DoubleTypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Double;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::FName)
+	else if (CPPType == RigVMTypeUtils::FNameTypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::Name;
 	}
-	else if (CPPType == RigVMTypeUtils::TypeName::FString)
+	else if (CPPType == RigVMTypeUtils::FStringTypeName)
 	{
 		Type.ValueType = EPropertyBagPropertyType::String;
 	}
-	else if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(RigVMType.GetTypeObject()))
+	else if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(RigVMType.CPPTypeObject))
 	{
 		Type.ValueType = EPropertyBagPropertyType::Struct;
 		Type.ValueTypeObject = ScriptStruct;
 	}
-	else if (UEnum* Enum = Cast<UEnum>(RigVMType.GetTypeObject()))
+	else if (UEnum* Enum = Cast<UEnum>(RigVMType.CPPTypeObject))
 	{
 		Type.ValueType = EPropertyBagPropertyType::Enum;
 		Type.ValueTypeObject = Enum;
 	}
-	else if (UObject* Object = Cast<UObject>(RigVMType.GetTypeObject()))
+	else if (UObject* Object = Cast<UObject>(RigVMType.CPPTypeObject))
 	{
 		Type.ValueType = EPropertyBagPropertyType::Object;	
 		Type.ValueTypeObject = Object;

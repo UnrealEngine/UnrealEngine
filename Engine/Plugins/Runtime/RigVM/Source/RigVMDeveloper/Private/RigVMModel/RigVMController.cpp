@@ -752,7 +752,7 @@ int32 FRigVMPinInfoArray::AddPin(URigVMController* InController, int32 InParentI
 				const uint8* ElementDefaultValueMemory = nullptr;
 				FStructOnScope ElementDefaultValueMemoryScope;
 
-				if(const UScriptStruct* ElementScriptStruct = Cast<UScriptStruct>(ElementType.GetTypeObject()))
+				if(UScriptStruct* ElementScriptStruct = Cast<UScriptStruct>(ElementType.CPPTypeObject))
 				{
 					ElementDefaultValueMemoryScope = FStructOnScope(ElementScriptStruct);
 		
@@ -764,7 +764,7 @@ int32 FRigVMPinInfoArray::AddPin(URigVMController* InController, int32 InParentI
 				(void)AddPin(InController, Index, *FString::FormatAsNumber(ElementIndex), InDirection, ElementTypeIndex, ElementDefaultValue, InDefaultValueType, ElementDefaultValueMemory, InPreviousPinInfos, bAddSubPins);
 			}
 		}
-		else if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
+		else if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
 		{
 			const uint8* DefaultValueMemory = InDefaultValueMemory;
 			FStructOnScope DefaultValueMemoryScope;
@@ -1948,7 +1948,7 @@ URigVMVariableNode* URigVMController::AddVariableNode(const FName& InVariableNam
 	}
 
 	URigVMPin* VariablePin = NewObject<URigVMPin>(Node, URigVMVariableNode::VariableName);
-	VariablePin->CPPType = RigVMTypeUtils::TypeString::FName;
+	VariablePin->CPPType = RigVMTypeUtils::FNameType;
 	VariablePin->Direction = ERigVMPinDirection::Hidden;
 	VariablePin->DefaultValue = InVariableName.ToString();
 	VariablePin->CustomWidgetName = TEXT("VariableName");
@@ -9836,8 +9836,8 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 	check(InPin);
 
 	if(!InPin->IsUObject()
-		&& InPin->GetCPPType() != RigVMTypeUtils::TypeString::FString
-		&& InPin->GetCPPType() != RigVMTypeUtils::TypeString::FName
+		&& InPin->GetCPPType() != RigVMTypeUtils::FStringType
+		&& InPin->GetCPPType() != RigVMTypeUtils::FNameType
 		&& bValidatePinDefaults)
 	{
 		ensure(!InDefaultValue.IsEmpty());
@@ -10058,12 +10058,12 @@ FString URigVMController::GetPinInitialDefaultValue(const URigVMPin* InPin)
 	static const FString TObjectInitValue( TEXT("()") );
 	static const TMap<FString, FString> InitValues =
 	{
-		{ RigVMTypeUtils::TypeString::Bool,		TEXT("False") },
-		{ RigVMTypeUtils::TypeString::Int32,	TEXT("0") },
-		{ RigVMTypeUtils::TypeString::Float,	TEXT("0.000000") },
-		{ RigVMTypeUtils::TypeString::Double,	TEXT("0.000000") },
-		{ RigVMTypeUtils::TypeString::FName,	FName(NAME_None).ToString() },
-		{ RigVMTypeUtils::TypeString::FString,	TEXT("") }
+		{ RigVMTypeUtils::BoolType,	TEXT("False") },
+		{ RigVMTypeUtils::Int32Type,	TEXT("0") },
+		{ RigVMTypeUtils::FloatType,	TEXT("0.000000") },
+		{ RigVMTypeUtils::DoubleType,	TEXT("0.000000") },
+		{ RigVMTypeUtils::FNameType,	FName(NAME_None).ToString() },
+		{ RigVMTypeUtils::FStringType,	TEXT("") }
 	};
 
 	if (InPin->IsStruct())
@@ -12965,7 +12965,7 @@ bool URigVMController::ChangeExposedPinType(const FName& InPinName, const FStrin
 	}
 
 	// We do not allow unresolving exposed pins
-	if (InCPPType == RigVMTypeUtils::GetWildCardCPPTypeString())
+	if (InCPPType == RigVMTypeUtils::GetWildCardCPPType())
 	{
 		ReportError(TEXT("Cannot change exposed pin type to wildcard."));
 		return false;
@@ -16169,7 +16169,7 @@ URigVMEnumNode* URigVMController::AddEnumNode(const FName& InCPPTypeObjectPath, 
 	AddNodePin(Node, EnumValuePin);
 
 	URigVMPin* EnumIndexPin = NewObject<URigVMPin>(Node, URigVMEnumNode::EnumIndexName);
-	EnumIndexPin->CPPType = RigVMTypeUtils::TypeString::Int32;
+	EnumIndexPin->CPPType = RigVMTypeUtils::Int32Type;
 	EnumIndexPin->Direction = ERigVMPinDirection::Output;
 	EnumIndexPin->DisplayName = TEXT("Result");
 	AddNodePin(Node, EnumIndexPin);
@@ -16371,7 +16371,7 @@ URigVMInvokeEntryNode* URigVMController::AddInvokeEntryNode(const FName& InEntry
 	AddNodePin(Node, ExecutePin);
 
 	URigVMPin* EntryNamePin = NewObject<URigVMPin>(Node, URigVMInvokeEntryNode::EntryName);
-	EntryNamePin->CPPType = RigVMTypeUtils::TypeString::FName;
+	EntryNamePin->CPPType = RigVMTypeUtils::FNameType;
 	EntryNamePin->Direction = ERigVMPinDirection::Input;
 	EntryNamePin->bIsConstant = true;
 	EntryNamePin->DefaultValue = InEntryName.ToString();
@@ -17117,8 +17117,8 @@ void URigVMController::AddPinsForTemplate(const FRigVMTemplate* InTemplate, cons
 			URigVMPin* Pin = NewObject<URigVMPin>(InNode, Arg->Name);
 			const FRigVMTemplateArgumentType Type = Registry.GetType(Arg->TypeIndex);
 	        
-			Pin->CPPType = Type.GetTypeString();
-			Pin->CPPTypeObject = Type.GetTypeObject();
+			Pin->CPPType = Type.CPPType.ToString();
+			Pin->CPPTypeObject = Type.CPPTypeObject;
 			if (Pin->CPPTypeObject)
 			{
 				Pin->CPPTypeObjectPath = *Pin->CPPTypeObject->GetPathName();
@@ -17156,8 +17156,8 @@ void URigVMController::AddPinsForTemplate(const FRigVMTemplate* InTemplate, cons
 		URigVMPin* Pin = NewObject<URigVMPin>(InNode, Arg->GetName());
 		const TRigVMTypeIndex& TypeIndex = InPinTypeMap.FindChecked(Arg->GetName());
 		const FRigVMTemplateArgumentType Type = FRigVMRegistry::Get().GetType(TypeIndex);
-		Pin->CPPType = Type.GetTypeString();
-		Pin->CPPTypeObject = Type.GetTypeObject();
+		Pin->CPPType = Type.CPPType.ToString();
+		Pin->CPPTypeObject = Type.CPPTypeObject;
 		if (Pin->CPPTypeObject)
 		{
 			Pin->CPPTypeObjectPath = *Pin->CPPTypeObject->GetPathName();
@@ -17945,7 +17945,7 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 					const TRigVMTypeIndex Type0 = Arg->GetTypeIndex(0);
 					DefaultValue = Factory->GetArgumentDefaultValue(Arg->Name, Type0);
 					const FRigVMTemplateArgumentType& Type = Registry.GetType(Type0);
-					ArgumentScriptStruct = Cast<UScriptStruct>(Type.GetTypeObject());
+					ArgumentScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject);
 				}
 			}
 
@@ -18474,11 +18474,11 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 				UE_LOG(LogRigVMDeveloper, Display, TEXT("Changing pin '%s' type from %s to %s."),
 					*PinPath,
 					*Pin->CPPType,
-					*NewType.GetTypeString()
+					*NewType.CPPType.ToString()
 				);
 #endif
-				Pin->CPPType = NewType.GetTypeString();
-				Pin->CPPTypeObject = NewType.GetTypeObject();
+				Pin->CPPType = NewType.CPPType.ToString();
+				Pin->CPPTypeObject = NewType.CPPTypeObject;
 				check(Pin->CPPTypeObject == nullptr);
 				Pin->CPPTypeObjectPath = NAME_None;
 				Pin->LastKnownTypeIndex = NewPinInfo->TypeIndex;
@@ -19025,8 +19025,8 @@ URigVMPin* URigVMController::CreatePinFromPinInfo(const FRigVMRegistry& InRegist
 	else
 	{
 		const FRigVMTemplateArgumentType& Type = InRegistry.GetType(InPinInfo.TypeIndex);
-		Pin->CPPType = Type.GetTypeString();
-		Pin->CPPTypeObject = Type.GetTypeObject();
+		Pin->CPPType = Type.CPPType.ToString();
+		Pin->CPPTypeObject = Type.CPPTypeObject;
 		if (Pin->CPPTypeObject)
 		{
 			Pin->CPPTypeObjectPath = *Pin->CPPTypeObject->GetPathName();
@@ -19324,7 +19324,7 @@ void URigVMController::PostProcessDefaultValue(const URigVMPin* Pin, FString& Ou
 		{
 			OutDefaultValue = OutDefaultValue.LeftChop(1);
 		}
-		if(OutDefaultValue.IsEmpty() && Pin->GetCPPType() == RigVMTypeUtils::TypeString::FName)
+		if(OutDefaultValue.IsEmpty() && Pin->GetCPPType() == RigVMTypeUtils::FNameType)
 		{
 			OutDefaultValue = FName(NAME_None).ToString();
 		}
@@ -19643,8 +19643,8 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 				const FRigVMTemplateArgumentType& Type = FRigVMRegistry::Get().GetType(TypeIndex); 
 				
 				Pin->Direction = MissingPin.GetDirection();
-				Pin->CPPType = Pin->LastKnownCPPType = Type.GetTypeString();
-				Pin->CPPTypeObject = Type.GetTypeObject();
+				Pin->CPPType = Pin->LastKnownCPPType = Type.CPPType.ToString();
+				Pin->CPPTypeObject = Type.CPPTypeObject;
 				Pin->CPPTypeObjectPath = Type.GetCPPTypeObjectPath();
 				Pin->LastKnownTypeIndex = TypeIndex;
 
@@ -20124,16 +20124,16 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 					ArrayType = Pin->IsArray() ? FRigVMTemplateArgument::EArrayType::EArrayType_ArrayValue : FRigVMTemplateArgument::EArrayType::EArrayType_SingleValue;
 				}
 				
-				FString CPPType = RigVMTypeUtils::GetWildCardCPPTypeString();
+				FString CPPType = RigVMTypeUtils::GetWildCardCPPType();
 				UObject* CPPObjectType = RigVMTypeUtils::GetWildCardCPPTypeObject();
 
 				if (ArrayType == FRigVMTemplateArgument::EArrayType_ArrayValue)
 				{
-					CPPType = RigVMTypeUtils::GetWildCardArrayCPPTypeString();
+					CPPType = RigVMTypeUtils::GetWildCardArrayCPPType();
 				}
 				else if(ArrayType == FRigVMTemplateArgument::EArrayType_Mixed)
 				{
-					CPPType = Pin->IsArray() ? RigVMTypeUtils::GetWildCardArrayCPPTypeString() : RigVMTypeUtils::GetWildCardCPPTypeString();
+					CPPType = Pin->IsArray() ? RigVMTypeUtils::GetWildCardArrayCPPType() : RigVMTypeUtils::GetWildCardCPPType();
 				}
 
 				// execute pins are no longer part of the template, avoid changing the type
@@ -20160,7 +20160,7 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 					bAnyTypeChanged = !Pin->IsExecuteContext();
 					if(bAnyTypeChanged)
 					{
-						const FString CPPType = Registry.GetType(FinalPinTypes[PinIndex]).GetTypeString();
+						const FString CPPType = Registry.GetType(FinalPinTypes[PinIndex]).CPPType.ToString();
 						ReportPinTypeChange(Pin, CPPType);
 					}
 					ChangePinType(Pin, FinalPinTypes[PinIndex], bSetupUndoRedo, false, false, false, bInitializeDefaultValue);
@@ -20458,7 +20458,7 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 				{
 					if(!TemplateNode->SupportsType(InPin, InTypeIndex))
 					{
-						ReportErrorf(TEXT("ChangePinType: %s doesn't support type '%s'."), *InPin->GetPinPath(), *FRigVMRegistry::Get().GetType(InTypeIndex).GetTypeString());
+						ReportErrorf(TEXT("ChangePinType: %s doesn't support type '%s'."), *InPin->GetPinPath(), *FRigVMRegistry::Get().GetType(InTypeIndex).CPPType.ToString());
 						return false;
 					}
 				}
@@ -20553,9 +20553,9 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 	const FString PreviousCPPType = InPin->CPPType;
 	
 	const FRigVMTemplateArgumentType Type = FRigVMRegistry::Get().GetType(TypeIndex);
-	InPin->CPPType = Type.GetTypeString();
+	InPin->CPPType = Type.CPPType.ToString();
 	InPin->CPPTypeObjectPath = Type.GetCPPTypeObjectPath();
-	InPin->CPPTypeObject = Type.GetTypeObject();
+	InPin->CPPTypeObject = Type.CPPTypeObject;
 	InPin->bIsDynamicArray = FRigVMRegistry::Get().IsArrayType(TypeIndex);
 
 	if (bInitializeDefaultValue)
@@ -20722,17 +20722,17 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 				{
 					// plain types within an array or at the root
 					FString SimpleTypeDefaultValue;
-					if(Pin->GetCPPType() == RigVMTypeUtils::TypeString::Bool)
+					if(Pin->GetCPPType() == RigVMTypeUtils::BoolType)
 					{
 						static const FString BoolDefaultValue = TEXT("False");
 						SimpleTypeDefaultValue = BoolDefaultValue;
 					}
-					else if(Pin->GetCPPType() == RigVMTypeUtils::TypeString::Float || Pin->GetCPPType() == RigVMTypeUtils::TypeString::Double)
+					else if(Pin->GetCPPType() == RigVMTypeUtils::FloatType || Pin->GetCPPType() == RigVMTypeUtils::DoubleType)
 					{
 						static const FString FloatingPointDefaultValue = TEXT("0.000000");
 						SimpleTypeDefaultValue = FloatingPointDefaultValue;
 					}
-					else if(Pin->GetCPPType() == RigVMTypeUtils::TypeString::Int32)
+					else if(Pin->GetCPPType() == RigVMTypeUtils::Int32Type)
 					{
 						static const FString IntegerDefaultValue = TEXT("0");
 						SimpleTypeDefaultValue = IntegerDefaultValue;
@@ -22728,7 +22728,7 @@ FRigVMClientPatchResult URigVMController::PatchReduceArrayFloatDoubleConvertsion
 						for (auto Pair : NewTypes)
 						{
 							const FRigVMTemplateArgumentType Type = Registry.GetType(Pair.Value);
-							ChangePinType(TemplateNode->FindPin(Pair.Key.ToString()), Type.GetTypeString(), Type.GetCPPTypeObjectPath(), false, false, false, false, false);
+							ChangePinType(TemplateNode->FindPin(Pair.Key.ToString()), Type.CPPType.ToString(), Type.GetCPPTypeObjectPath(), false, false, false, false, false);
 							bChangedType = true;
 							NodesModified.Add(TemplateNode->GetName());
 							Result.bChangedContent = true;
@@ -23053,7 +23053,7 @@ FRigVMClientPatchResult URigVMController::PatchPinDefaultValues()
 							// reset the value back to the current / updated default.
 							FString OriginalDefaultValue = Pin->GetOriginalDefaultValue();
 							PostProcessDefaultValue(Pin, OriginalDefaultValue);
-							if(!OriginalDefaultValue.IsEmpty() && (Pin->GetCPPType() != RigVMTypeUtils::TypeString::FString))
+							if(!OriginalDefaultValue.IsEmpty() && (Pin->GetCPPType() != RigVMTypeUtils::FStringType))
 							{
 								if(Pin->IsValidDefaultValue(OriginalDefaultValue))
 								{
@@ -23102,7 +23102,7 @@ ERigVMPinDefaultValueType URigVMController::GetDefaultValueType(const URigVMPin*
 		}
 
 		// if the node didn't provide a valid default value let's keep it at autodetect
-		if(OriginalDefaultValue.IsEmpty() && (InPin->GetCPPType() != RigVMTypeUtils::TypeString::FString))
+		if(OriginalDefaultValue.IsEmpty() && (InPin->GetCPPType() != RigVMTypeUtils::FStringType))
 		{
 			return ERigVMPinDefaultValueType::AutoDetect;
 		}

@@ -11,7 +11,7 @@
 #include "RigVMDispatchFactory.h"
 #include "RigVMFunction.h"
 #include "RigVMTemplate.h"
-#include "RigVMType.h"
+#include "RigVMTypeIndex.h"
 #include "Templates/EnableIf.h"
 #include "Templates/IsEnum.h"
 #include "Templates/Models.h"
@@ -125,9 +125,6 @@ public:
 	// Removes a type from the registry, and updates all dependent templates
 	// which also creates invalid permutations in templates that we should ignore
 	virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass);
-
-	// Returns the type index given a type
-	virtual TRigVMTypeIndex GetTypeIndex_NoLock(const FRigVMType& InType) const;
 
 	// Returns the type index given a type
 	virtual TRigVMTypeIndex GetTypeIndex_NoLock(const FRigVMTemplateArgumentType& InType) const;
@@ -331,7 +328,7 @@ protected:
 	struct FTypeInfo
 	{
 		FTypeInfo()
-			: ArgumentType()
+			: Type()
 			, BaseTypeIndex(INDEX_NONE)
 			, ArrayTypeIndex(INDEX_NONE)
 			, bIsArray(false)
@@ -339,7 +336,7 @@ protected:
 			, Hash(UINT32_MAX)
 		{}
 		
-		FRigVMTemplateArgumentType ArgumentType;
+		FRigVMTemplateArgumentType Type;
 		TRigVMTypeIndex BaseTypeIndex;
 		TRigVMTypeIndex ArrayTypeIndex;
 		bool bIsArray;
@@ -373,7 +370,7 @@ protected:
 
 	// memory for all (known) types
 	TArray<FTypeInfo> Types;
-	TMap<FRigVMType, TRigVMTypeIndex> TypeToIndex;
+	TMap<FRigVMTemplateArgumentType, TRigVMTypeIndex> TypeToIndex;
 
 	// memory for all functions
 	// We use TChunkedArray because we need the memory locations to be stable, since we only ever add and never remove.
@@ -670,13 +667,6 @@ public:
 	{
 		FConditionalWriteScopeLock _(*this, bLockRegistry);
 		return Super::RemoveType_NoLock(InObjectPath, InObjectClass);
-	}
-
-	// Returns the type index given a type
-	TRigVMTypeIndex GetTypeIndex(const FRigVMType& InType, bool bLockRegistry = true) const
-	{
-		FConditionalReadScopeLock _(*this, bLockRegistry);
-		return Super::GetTypeIndex_NoLock(InType);
 	}
 
 	// Returns the type index given a type
@@ -1061,13 +1051,6 @@ protected:
 	virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass) override
 	{
 		return Super::RemoveType_NoLock(InObjectPath, InObjectClass);
-	}
-
-	// Returns the type index given a type
-	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
-	virtual TRigVMTypeIndex GetTypeIndex_NoLock(const FRigVMType& InType) const override
-	{
-		return Super::GetTypeIndex_NoLock(InType);
 	}
 
 	// Returns the type index given a type

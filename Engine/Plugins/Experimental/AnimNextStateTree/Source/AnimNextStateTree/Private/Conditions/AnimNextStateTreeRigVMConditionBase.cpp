@@ -259,7 +259,7 @@ void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const
 				}
 				else if (Argument.Direction == ERigVMPinDirection::Output)
 				{
-					ensure(Argument.CPPType == RigVMTypeUtils::TypeName::Bool);
+					ensure(Argument.CPPType == RigVMTypeUtils::BoolTypeName);
 					ResultName = Argument.Name;
 				}
 			}

@@ -2415,11 +2415,11 @@ TRigVMTypeIndex FRigVMEditor::OnRequestPinTypeSelectionDialog(const TArray<TRigV
 		const FRigVMTemplateArgumentType& ArgumentType = Registry.GetType(FinalType);
 		if (!TypeNames.ContainsByPredicate([&ArgumentType](const TSharedPtr<FName>& InName)
 		{
-			return *InName.Get() == ArgumentType.GetTypeFName();
+			return *InName.Get() == ArgumentType.CPPType;
 		}))
 		{
-			TypeNames.AddUnique(MakeShared<FName>(ArgumentType.GetTypeFName()));
-			TypeNameToIndex.Add(ArgumentType.GetTypeFName(), i);
+			TypeNames.AddUnique(MakeShared<FName>(ArgumentType.CPPType));
+			TypeNameToIndex.Add(ArgumentType.CPPType, i);
 		}
 	}
 	TSharedPtr< SWindow > Window = SNew(SWindow)

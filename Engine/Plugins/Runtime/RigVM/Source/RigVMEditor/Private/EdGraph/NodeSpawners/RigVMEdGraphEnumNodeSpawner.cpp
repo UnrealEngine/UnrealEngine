@@ -59,7 +59,7 @@ UEdGraphNode* URigVMEdGraphEnumNodeSpawner::Invoke(UEdGraph* ParentGraph, FBindi
 	if (bIsTemplateNode)
 	{
 		TArray<FPinInfo> Pins;
-		Pins.Emplace(URigVMEnumNode::EnumValueName, ERigVMPinDirection::Output, RigVMTypeUtils::TypeName::Int32, nullptr);
+		Pins.Emplace(URigVMEnumNode::EnumValueName, ERigVMPinDirection::Output, RigVMTypeUtils::Int32TypeName, nullptr);
 		return SpawnTemplateNode(ParentGraph, Pins);
 	}
 

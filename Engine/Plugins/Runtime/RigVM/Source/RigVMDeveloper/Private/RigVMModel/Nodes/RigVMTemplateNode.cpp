@@ -14,7 +14,7 @@ void FRigVMTemplatePreferredType::UpdateStringFromIndex()
 {
 	static constexpr TCHAR Format[] = TEXT("%s,%s");
 	const FRigVMTemplateArgumentType Type = FRigVMRegistry::Get().GetType(TypeIndex);
-	TypeString = FString::Printf(Format, *Type.GetTypeString(), *Type.GetCPPTypeObjectPath().ToString());
+	TypeString = FString::Printf(Format, *Type.CPPType.ToString(), *Type.GetCPPTypeObjectPath().ToString());
 }
 
 void FRigVMTemplatePreferredType::UpdateIndexFromString()
@@ -47,7 +47,7 @@ void FRigVMTemplatePreferredType::UpdateIndexFromString()
 	TypeIndex = FRigVMRegistry::Get().FindOrAddType(Type);
 
 	// We might have used redirectors. Update the TypeString with the new information.
-	if (TypeIndex != INDEX_NONE && OriginalCPPType != Type.GetTypeString())
+	if (TypeIndex != INDEX_NONE && OriginalCPPType != Type.CPPType.ToString())
 	{
 		UpdateStringFromIndex();
 	}
@@ -213,7 +213,7 @@ FText URigVMTemplateNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 							continue;
 						}
 						TypesPrinted.Add(TypeIndex);
-						FString Type = FRigVMRegistry::Get().GetType(TypeIndex).GetTypeString();
+						FString Type = FRigVMRegistry::Get().GetType(TypeIndex).CPPType.ToString();
 						SupportedTypesJoined += Type + TEXT("\n");
 					}
 					Tooltip = TEXT("Supported Types:\n\n") + SupportedTypesJoined;
@@ -344,7 +344,7 @@ bool URigVMTemplateNode::IsSingleton() const
 bool URigVMTemplateNode::SupportsType(const URigVMPin* InPin, TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex)
 {
 	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
-	static const FString WildCardCPPType = RigVMTypeUtils::GetWildCardCPPTypeString();
+	static const FString WildCardCPPType = RigVMTypeUtils::GetWildCardCPPType();
 	static const FString WildCardArrayCPPType = RigVMTypeUtils::ArrayTypeFromBaseType(WildCardCPPType);
 
 	const URigVMPin* RootPin = InPin->GetRootPin();
@@ -603,7 +603,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 				else
 				{
 					const FRigVMTemplateArgumentType& Type = FRigVMRegistry::Get().GetType(TypeIndex);
-					if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.GetTypeObject()))
+					if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
 					{
 						TArray<uint8, TAlignedHeapAllocator<16>> TempBuffer;
 						TempBuffer.AddUninitialized(ScriptStruct->GetStructureSize());
@@ -614,36 +614,36 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 						ScriptStruct->ExportText(NewDefaultValue, TempBuffer.GetData(), nullptr, nullptr, PPF_None, nullptr);
 						ScriptStruct->DestroyStruct(TempBuffer.GetData());				
 					}
-					else if (const UEnum* Enum = Cast<UEnum>(Type.GetTypeObject()))
+					else if (const UEnum* Enum = Cast<UEnum>(Type.CPPTypeObject))
 					{
 						NewDefaultValue = Enum->GetNameStringByValue(0);
 					}
-					else if(const UClass* Class = Cast<UClass>(Type.GetTypeObject()))
+					else if(const UClass* Class = Cast<UClass>(Type.CPPTypeObject))
 					{
 						// not supporting objects yet
 						ensure(false);
 					}
-					else if (Type.GetTypeFName() == RigVMTypeUtils::TypeName::Float)
+					else if (Type.CPPType == RigVMTypeUtils::FloatTypeName)
 					{
 						NewDefaultValue = TEXT("0.000000");				
 					}
-					else if (Type.GetTypeFName() == RigVMTypeUtils::TypeName::Double)
+					else if (Type.CPPType == RigVMTypeUtils::DoubleTypeName)
 					{
 						NewDefaultValue = TEXT("0.000000");
 					}
-					else if (Type.GetTypeFName() == RigVMTypeUtils::TypeName::Int32)
+					else if (Type.CPPType == RigVMTypeUtils::Int32TypeName)
 					{
 						NewDefaultValue = TEXT("0");
 					}
-					else if (Type.GetTypeFName() == RigVMTypeUtils::TypeName::Bool)
+					else if (Type.CPPType == RigVMTypeUtils::BoolTypeName)
 					{
 						NewDefaultValue = TEXT("False");
 					}
-					else if (Type.GetTypeFName() == RigVMTypeUtils::TypeName::FString)
+					else if (Type.CPPType == RigVMTypeUtils::FStringTypeName)
 					{
 						NewDefaultValue = TEXT("");
 					}
-					else if (Type.GetTypeFName() == RigVMTypeUtils::TypeName::FName)
+					else if (Type.CPPType == RigVMTypeUtils::FNameTypeName)
 					{
 						NewDefaultValue = TEXT("");
 					}

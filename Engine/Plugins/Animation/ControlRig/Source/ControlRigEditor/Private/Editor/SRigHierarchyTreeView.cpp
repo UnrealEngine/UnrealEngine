@@ -1281,13 +1281,13 @@ FLinearColor SRigHierarchyItem::GetColorForControlType(ERigControlType InControl
 	{
 		case ERigControlType::Bool:
 		{
-			PinType = RigVMTypeUtils::PinTypeFromCPPType(RigVMTypeUtils::TypeName::Bool, nullptr);
+			PinType = RigVMTypeUtils::PinTypeFromCPPType(RigVMTypeUtils::BoolTypeName, nullptr);
 			break;
 		}
 		case ERigControlType::Float:
 		case ERigControlType::ScaleFloat:
 		{
-			PinType = RigVMTypeUtils::PinTypeFromCPPType(RigVMTypeUtils::TypeName::Float, nullptr);
+			PinType = RigVMTypeUtils::PinTypeFromCPPType(RigVMTypeUtils::FloatTypeName, nullptr);
 			break;
 		}
 		case ERigControlType::Integer:
@@ -1298,7 +1298,7 @@ FLinearColor SRigHierarchyItem::GetColorForControlType(ERigControlType InControl
 			}
 			else
 			{
-				PinType = RigVMTypeUtils::PinTypeFromCPPType(RigVMTypeUtils::TypeName::Int32, nullptr);
+				PinType = RigVMTypeUtils::PinTypeFromCPPType(RigVMTypeUtils::Int32TypeName, nullptr);
 			}
 			break;
 		}

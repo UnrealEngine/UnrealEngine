@@ -253,11 +253,11 @@ bool FVariables::RunTest(const FString& InParameters)
 
 	URigVMController* Controller = EditorData->GetController(EventGraph->GetRigVMGraph());
 
-	URigVMVariableNode* VariableANode = Controller->AddVariableNode("A", RigVMTypeUtils::TypeString::Int32, nullptr, true, TEXT(""));
+	URigVMVariableNode* VariableANode = Controller->AddVariableNode("A", RigVMTypeUtils::Int32Type, nullptr, true, TEXT(""));
 	UE_RETURN_ON_ERROR(VariableANode != nullptr, TEXT("Could not add get variable node."));
-	URigVMVariableNode* VariableBNode = Controller->AddVariableNode("B", RigVMTypeUtils::TypeString::Int32, nullptr, true, TEXT(""));
+	URigVMVariableNode* VariableBNode = Controller->AddVariableNode("B", RigVMTypeUtils::Int32Type, nullptr, true, TEXT(""));
 	UE_RETURN_ON_ERROR(VariableBNode != nullptr, TEXT("Could not add get variable node."));
-	URigVMVariableNode* SetResultNode = Controller->AddVariableNode("Result", RigVMTypeUtils::TypeString::Int32, nullptr, false, TEXT(""));
+	URigVMVariableNode* SetResultNode = Controller->AddVariableNode("Result", RigVMTypeUtils::Int32Type, nullptr, false, TEXT(""));
 	UE_RETURN_ON_ERROR(SetResultNode != nullptr, TEXT("Could not add set variable node."));
 
 	URigVMUnitNode* TestOpUnitNode = Controller->AddUnitNode(FAnimNextTests_TestOperation::StaticStruct());
@@ -278,7 +278,7 @@ bool FVariables::RunTest(const FString& InParameters)
 	bool bLinkExec3Added = Controller->AddLink(SetResultNode->FindPin(FRigVMStruct::ExecuteContextName.ToString()), PrintResultUnitNode->FindPin(FRigVMStruct::ExecuteContextName.ToString()));
 	UE_RETURN_ON_ERROR(bLinkExec3Added, TEXT("Could not link variable node exec."));
 
-	URigVMVariableNode* GetResultNode = Controller->AddVariableNode("Result", RigVMTypeUtils::TypeString::Int32, nullptr, true, TEXT(""));
+	URigVMVariableNode* GetResultNode = Controller->AddVariableNode("Result", RigVMTypeUtils::Int32Type, nullptr, true, TEXT(""));
 	UE_RETURN_ON_ERROR(GetResultNode != nullptr, TEXT("Could not add get variable node."));
 	bool bLinkResult2Added = Controller->AddLink(GetResultNode->FindPin("Value"), PrintResultUnitNode->FindPin("Result"));
 	UE_RETURN_ON_ERROR(bLinkResult2Added, TEXT("Could not link variable node."));
@@ -368,11 +368,11 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 
 	URigVMController* Controller = EditorData->GetController(EventGraph->GetRigVMGraph());
 
-	URigVMVariableNode* PropertyEntryNode = Controller->AddVariableNode("Property", RigVMTypeUtils::TypeString::Int32, nullptr, true, TEXT(""));
+	URigVMVariableNode* PropertyEntryNode = Controller->AddVariableNode("Property", RigVMTypeUtils::Int32Type, nullptr, true, TEXT(""));
 	UE_RETURN_ON_ERROR(PropertyEntryNode != nullptr, TEXT("Could not add get variable node."));
-	URigVMVariableNode* ObjectAccessorEntryNode = Controller->AddVariableNode("ObjectAccessor", RigVMTypeUtils::TypeString::Int32, nullptr, true, TEXT(""));
+	URigVMVariableNode* ObjectAccessorEntryNode = Controller->AddVariableNode("ObjectAccessor", RigVMTypeUtils::Int32Type, nullptr, true, TEXT(""));
 	UE_RETURN_ON_ERROR(ObjectAccessorEntryNode != nullptr, TEXT("Could not add get variable node."));
-	URigVMVariableNode* HoistedAccessorEntryNode = Controller->AddVariableNode("HoistedAccessor", RigVMTypeUtils::TypeString::Int32, nullptr, true, TEXT(""));
+	URigVMVariableNode* HoistedAccessorEntryNode = Controller->AddVariableNode("HoistedAccessor", RigVMTypeUtils::Int32Type, nullptr, true, TEXT(""));
 	UE_RETURN_ON_ERROR(HoistedAccessorEntryNode != nullptr, TEXT("Could not add get variable node."));
 
 	URigVMUnitNode* PrintPropertyUnitNode = Controller->AddUnitNode(FAnimNextTests_PrintResult::StaticStruct());

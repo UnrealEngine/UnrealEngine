@@ -348,7 +348,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 								// find the pin that holds the control
 								for(URigVMPin* Pin : InPin->GetRootPin()->GetNode()->GetPins())
 								{
-									if(Pin->GetCPPType() == RigVMTypeUtils::TypeString::FName && Pin->GetCustomWidgetName() == TEXT("ControlName"))
+									if(Pin->GetCPPType() == RigVMTypeUtils::FNameType && Pin->GetCustomWidgetName() == TEXT("ControlName"))
 									{
 										const FString DefaultValue = Pin->GetDefaultValue();
 										const FName ControlName = DefaultValue.IsEmpty() ? FName(NAME_None) : FName(*DefaultValue);
