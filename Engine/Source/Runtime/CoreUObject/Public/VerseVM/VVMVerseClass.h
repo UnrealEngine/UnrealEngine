@@ -273,6 +273,10 @@ public:
 		bNeedsSubobjectInstancingForLoadedInstances = bNeedsInstancing;
 	}
 
+	// Allows dynamic instanced reference support to be toggled on/off for this class.
+	COREUOBJECT_API void EnableDynamicInstancedReferenceSupport();
+	COREUOBJECT_API void DisableDynamicInstancedReferenceSupport();
+
 	COREUOBJECT_API bool IsUniversallyAccessible() const { return (SolClassFlags & VCLASS_UniversallyAccessible) != VCLASS_None; }
 	COREUOBJECT_API bool IsVerseModule() const { return (SolClassFlags & VCLASS_Module) != VCLASS_None; }
 	COREUOBJECT_API bool IsConcrete() const { return (SolClassFlags & VCLASS_Concrete) != VCLASS_None; }

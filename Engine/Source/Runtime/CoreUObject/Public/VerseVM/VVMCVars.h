@@ -2,18 +2,21 @@
 
 #pragma once
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
 #include "HAL/IConsoleManager.h"
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "Math/RandomStream.h"
+#endif // WITH_VERSE_VM
 
 namespace Verse
 {
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarTraceExecution;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarSingleStepTraceExecution;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarDumpBytecode;
 extern COREUOBJECT_API TAutoConsoleVariable<float> CVarUObjectProbability;
 extern COREUOBJECT_API FRandomStream RandomUObjectProbability;
-} // namespace Verse
-
 #endif // WITH_VERSE_VM
+
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing;
+} // namespace Verse

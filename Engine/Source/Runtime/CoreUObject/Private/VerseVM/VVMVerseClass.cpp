@@ -10,14 +10,24 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
 #include "UObject/CookedMetaData.h"
+#endif
+
+#if WITH_VERSE_BPVM
+#include "VerseVM/VBPVMDynamicProperty.h"
+#endif
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "UObject/VerseValueProperty.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -158,6 +168,16 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		AssembleReferenceTokenStream(bPropertiesChanged || bRelinkExistingProperties);
 	}
 #endif
+
+	// If a class is compiled w/ support for dynamic references, but dynamic subobject instancing is disabled
+	// for Verse types at runtime, fall back to forcing explicit instancing flags on all reference properties.
+	// This makes it possible to patch dynamic instancing off at link time to avoid rebuilding cooked classes.
+	if (HasAnyFlags(RF_WasLoaded)
+		&& SupportsDynamicInstancedReference()
+		&& !Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread())
+	{
+		DisableDynamicInstancedReferenceSupport();
+	}
 }
 
 void UVerseClass::PreloadChildren(FArchive& Ar)
@@ -855,3 +875,192 @@ void UVerseClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Col
 	Collector.AddReferencedVerseValue(This->Class);
 }
 #endif
+
+namespace VerseClassPrivate
+{
+
+// Determines if the given property can be treated as an instanced reference.
+bool CanTreatAsInstancedProperty(FProperty* RefProp)
+{
+	// The 'self' member of a task class must be handled as a special case, since it is implicitly bound at compile time.
+	static const FName ContextSelfName("_Self");
+	const bool bHasTaskClassNamePrefix = RefProp->GetOwnerClass()->GetName().StartsWith(Verse::FPackageName::TaskUClassPrefix);
+	if (bHasTaskClassNamePrefix
+		&& RefProp->HasAnyPropertyFlags(CPF_Parm)
+		&& RefProp->GetFName() == ContextSelfName)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+// Used to recursively apply instanced class property flags to an object property when dynamic subobject instancing is disabled.
+void ApplyInstancedObjectPropertyFlags(FProperty* RefProp)
+{
+	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(RefProp))
+	{
+		ApplyInstancedObjectPropertyFlags(ArrayProperty->Inner);
+		if (ArrayProperty->Inner->ContainsInstancedObjectProperty())
+		{
+			ArrayProperty->SetPropertyFlags(CPF_ContainsInstancedReference);
+		}
+	}
+	else if (FSetProperty* SetProperty = CastField<FSetProperty>(RefProp))
+	{
+		ApplyInstancedObjectPropertyFlags(SetProperty->ElementProp);
+		if (SetProperty->ElementProp->ContainsInstancedObjectProperty())
+		{
+			SetProperty->SetPropertyFlags(CPF_ContainsInstancedReference);
+		}
+	}
+	else if (FMapProperty* MapProperty = CastField<FMapProperty>(RefProp))
+	{
+		ApplyInstancedObjectPropertyFlags(MapProperty->KeyProp);
+		ApplyInstancedObjectPropertyFlags(MapProperty->ValueProp);
+		if (MapProperty->KeyProp->ContainsInstancedObjectProperty()
+			|| MapProperty->ValueProp->ContainsInstancedObjectProperty())
+		{
+			MapProperty->SetPropertyFlags(CPF_ContainsInstancedReference);
+		}
+	}
+	else if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(RefProp))
+	{
+		ApplyInstancedObjectPropertyFlags(OptionalProperty->GetValueProperty());
+		if (OptionalProperty->GetValueProperty()->ContainsInstancedObjectProperty())
+		{
+			OptionalProperty->SetPropertyFlags(CPF_ContainsInstancedReference);
+		}
+	}
+	else if (FStructProperty* StructProperty = CastField<FStructProperty>(RefProp))
+	{
+		// Note: When instanced reference semantics are used, the Verse compiler always applies this to struct properties,
+		// regardless of whether or not the struct has any instanced reference fields. I am choosing to emulate that here.
+		StructProperty->SetPropertyFlags(CPF_ContainsInstancedReference);
+	}
+	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(RefProp))
+	{
+		ObjectProperty->SetPropertyFlags(CPF_PersistentInstance | CPF_ExportObject | CPF_InstancedReference);
+	}
+#if WITH_VERSE_BPVM
+	else if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(RefProp))
+	{
+		DynamicProperty->SetPropertyFlags(CPF_InstancedReference);
+	}
+#endif // WITH_VERSE_BPVM
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	else if (FVRestValueProperty* RestValueProperty = CastField<FVRestValueProperty>(RefProp))
+	{
+		RestValueProperty->SetPropertyFlags(CPF_InstancedReference);
+	}
+#endif
+}
+
+// Used to recursively clear instanced class property flags from an object property when dynamic subobject instancing is enabled.
+void ClearInstancedObjectPropertyFlags(FProperty* RefProp)
+{
+	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(RefProp))
+	{
+		if (ArrayProperty->Inner->ContainsInstancedObjectProperty())
+		{
+			ArrayProperty->ClearPropertyFlags(CPF_ContainsInstancedReference);
+		}
+
+		ClearInstancedObjectPropertyFlags(ArrayProperty->Inner);
+	}
+	else if (FSetProperty* SetProperty = CastField<FSetProperty>(RefProp))
+	{
+		if (SetProperty->ElementProp->ContainsInstancedObjectProperty())
+		{
+			SetProperty->ClearPropertyFlags(CPF_ContainsInstancedReference);
+		}
+
+		ClearInstancedObjectPropertyFlags(SetProperty->ElementProp);
+	}
+	else if (FMapProperty* MapProperty = CastField<FMapProperty>(RefProp))
+	{
+		if (MapProperty->KeyProp->ContainsInstancedObjectProperty()
+			|| MapProperty->ValueProp->ContainsInstancedObjectProperty())
+		{
+			MapProperty->ClearPropertyFlags(CPF_ContainsInstancedReference);
+		}
+
+		ClearInstancedObjectPropertyFlags(MapProperty->KeyProp);
+		ClearInstancedObjectPropertyFlags(MapProperty->ValueProp);
+	}
+	else if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(RefProp))
+	{
+		if (OptionalProperty->GetValueProperty()->ContainsInstancedObjectProperty())
+		{
+			OptionalProperty->ClearPropertyFlags(CPF_ContainsInstancedReference);
+		}
+
+		ClearInstancedObjectPropertyFlags(OptionalProperty->GetValueProperty());
+	}
+	else if (FStructProperty* StructProperty = CastField<FStructProperty>(RefProp))
+	{
+		// Note: When instanced reference semantics are used, the Verse compiler always applies this to struct properties,
+		// regardless of whether or not the struct has any instanced reference fields. I am choosing to emulate that here.
+		StructProperty->ClearPropertyFlags(CPF_ContainsInstancedReference);
+	}
+	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(RefProp))
+	{
+		ObjectProperty->ClearPropertyFlags(CPF_PersistentInstance | CPF_ExportObject | CPF_InstancedReference);
+	}
+#if WITH_VERSE_BPVM
+	else if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(RefProp))
+	{
+		DynamicProperty->ClearPropertyFlags(CPF_InstancedReference);
+	}
+#endif // WITH_VERSE_BPVM
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	else if (FVRestValueProperty* RestValueProperty = CastField<FVRestValueProperty>(RefProp))
+	{
+		RestValueProperty->ClearPropertyFlags(CPF_InstancedReference);
+	}
+#endif
+}
+
+} // namespace VerseClassPrivate
+
+void UVerseClass::EnableDynamicInstancedReferenceSupport()
+{
+	// Nothing to do if already enabled.
+	if (SupportsDynamicInstancedReference())
+	{
+		return;
+	}
+
+	// Clear instanced property flags to simulate being compiled with instanced reference semantics disabled.
+	for (FProperty* RefProp = RefLink; RefProp && RefProp->GetOwnerClass() == this; RefProp = RefProp->NextRef)
+	{
+		if (VerseClassPrivate::CanTreatAsInstancedProperty(RefProp))
+		{
+			VerseClassPrivate::ClearInstancedObjectPropertyFlags(RefProp);
+		}
+	}
+
+	// Signal that this class no longer has explicitly-instanced properties and now supports dynamic instancing.
+	SolClassFlags &= ~VCLASS_HasInstancedSemantics;
+}
+
+void UVerseClass::DisableDynamicInstancedReferenceSupport()
+{
+	// Nothing to do if already disabled.
+	if (!SupportsDynamicInstancedReference())
+	{
+		return;
+	}
+
+	// Apply instanced property flags to allow instancing to work without dynamic references (legacy mode).
+	for (FProperty* RefProp = RefLink; RefProp && RefProp->GetOwnerClass() == this; RefProp = RefProp->NextRef)
+	{
+		if (VerseClassPrivate::CanTreatAsInstancedProperty(RefProp))
+		{
+			VerseClassPrivate::ApplyInstancedObjectPropertyFlags(RefProp);
+		}
+	}
+
+	// Signal that this class now has explicitly-instanced properties and no longer supports dynamic instancing.
+	SolClassFlags |= VCLASS_HasInstancedSemantics;
+}
