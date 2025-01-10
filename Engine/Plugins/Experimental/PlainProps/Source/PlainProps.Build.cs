@@ -13,6 +13,7 @@ public class PlainProps : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"CorePreciseFP",
 		});
 	}
 }

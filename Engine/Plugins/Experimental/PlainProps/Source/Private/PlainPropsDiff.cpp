@@ -45,7 +45,7 @@ static bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const voi
 		}
 		else if (InnerKind == EMemberKind::Leaf)
 		{
-			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, SizeOf(GetBasicWidth(InnerType.AsLeaf())));
+			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, SizeOf(GetItemWidth(InnerType.AsLeaf())));
 		}
 		else
 		{

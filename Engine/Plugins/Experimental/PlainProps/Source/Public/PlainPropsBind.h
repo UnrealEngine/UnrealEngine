@@ -161,7 +161,7 @@ struct FUnpackedLeafBindType
 	constexpr FUnpackedLeafBindType(FLeafBindType In)
 	: Type(In.Bind.Type)
 	{
-		if (Type == ELeafBindType::BitfieldBool)
+		if (Type != ELeafBindType::BitfieldBool)
 		{
 			Width = In.Basic.Width;
 		}

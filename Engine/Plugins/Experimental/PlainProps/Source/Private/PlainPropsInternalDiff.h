@@ -4,6 +4,7 @@
 
 #include "PlainPropsBind.h"
 #include "PlainPropsTypes.h"
+#include "Math/PreciseFP.h"
 
 namespace PlainProps 
 {
@@ -15,27 +16,41 @@ inline const uint8* At(const void* Ptr, SIZE_T Offset)
 
 inline int64 DiffLeaf(const uint8* A, const uint8* B, FUnpackedLeafBindType Leaf)
 {
-	if (Leaf.Type == ELeafBindType::BitfieldBool)
+	bool bBitfield = Leaf.Type == ELeafBindType::BitfieldBool;
+	bool bFloat = Leaf.Type == ELeafBindType::Float;
+	if (bBitfield | bFloat)
 	{
-		uint32 Mask = 1u << Leaf.BitfieldIdx;
-		return (*A & Mask) - (*B & Mask);
-	}
+		if (bBitfield)
+		{
+			return ((*A ^ *B) >> Leaf.BitfieldIdx) & 1;
+		}
+		
+		switch (Leaf.Width)
+		{
+		case ELeafWidth::B32:	return !UE::PreciseFPEqual(reinterpret_cast<const float&>(*A), reinterpret_cast<const float&>(*B));
+		case ELeafWidth::B64:	return !UE::PreciseFPEqual(reinterpret_cast<const double&>(*A), reinterpret_cast<const double&>(*B));
+		default:				break;
+		}
 
-	switch (Leaf.Width)
+	}
+	else
 	{
-	case ELeafWidth::B8:	return FMemory::Memcmp(A, B, 1);
-	case ELeafWidth::B16:	return FMemory::Memcmp(A, B, 2);
-	case ELeafWidth::B32:	return FMemory::Memcmp(A, B, 4);
-	case ELeafWidth::B64:	return FMemory::Memcmp(A, B, 8);
+		switch (Leaf.Width)
+		{
+		case ELeafWidth::B8:	return FMemory::Memcmp(A, B, 1);
+		case ELeafWidth::B16:	return FMemory::Memcmp(A, B, 2);
+		case ELeafWidth::B32:	return FMemory::Memcmp(A, B, 4);
+		case ELeafWidth::B64:	return FMemory::Memcmp(A, B, 8);
+		}
 	}
 
 	unimplemented();
 	return 0;
 }
 
-inline ELeafWidth GetBasicWidth(FLeafBindType Leaf)
+inline ELeafWidth GetItemWidth(FLeafBindType Leaf)
 {
-	checkf(Leaf.Bind.Type != ELeafBindType::BitfieldBool, TEXT("Arrays of bitfields is not a thing"));
+	checkf(Leaf.Bind.Type != ELeafBindType::BitfieldBool, TEXT("Range of bitfields is illegal"));
 	return Leaf.Basic.Width;
 }
 
