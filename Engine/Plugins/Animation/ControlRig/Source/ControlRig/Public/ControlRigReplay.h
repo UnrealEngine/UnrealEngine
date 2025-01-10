@@ -206,6 +206,9 @@ public:
 	UPROPERTY(AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
 	FSoftObjectPath ControlRigObjectPath;
 
+	UPROPERTY(AssetRegistrySearchable, VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigReplay")
+	FSoftObjectPath PreviewSkeletalMeshObjectPath;
+
 	UPROPERTY(EditAnywhere, Category = "ControlRigReplay")
 	FControlRigReplayTracks InputTracks;
 
@@ -271,6 +274,8 @@ public:
 protected:
 
 	void ClearDelegates(UControlRig* InControlRig);
+
+	void HandlePreconstructionForTest(UControlRig* InRig, const FName& InEventName) const;
 
 	TWeakObjectPtr<UControlRig> ReplayControlRig;
 	TWeakObjectPtr<UControlRig> RecordControlRig;

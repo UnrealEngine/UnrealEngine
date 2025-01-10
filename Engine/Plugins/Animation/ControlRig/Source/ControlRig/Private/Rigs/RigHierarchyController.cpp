@@ -7,6 +7,7 @@
 #include "ModularRig.h"
 #include "HelperUtil.h"
 #include "Engine/SkeletalMesh.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
 
 #if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
@@ -1254,6 +1255,51 @@ TArray<FRigElementKey> URigHierarchyController::ImportCurvesFromAsset(FString In
 		return ImportCurves(Skeleton, InNameSpace, bSelectCurves, bSetupUndo);
 	}
 	return TArray<FRigElementKey>();
+}
+
+TArray<FRigElementKey> URigHierarchyController::ImportPreviewSkeletalMesh(USkeletalMesh* InSkeletalMesh, bool bReplaceExistingBones,
+	bool bRemoveObsoleteBones, bool bSelectBones, bool bSetupUndo)
+{
+	URigHierarchy* Hierarchy = GetHierarchy();
+	check(Hierarchy);
+	
+	// find the instruction index for the construction event
+	int32 InstructionIndex = INDEX_NONE;
+	if(UControlRig* ControlRig = Cast<UControlRig>(Hierarchy->GetOuter()))
+	{
+		if(URigVM* VM = ControlRig->GetVM())
+		{
+			const int32 EntryIndex = VM->GetByteCode().FindEntryIndex(FRigUnit_PrepareForExecution::EventName);
+			if(EntryIndex != INDEX_NONE)
+			{
+				InstructionIndex = VM->GetByteCode().GetEntry(EntryIndex).InstructionIndex;
+			}
+		}
+	}
+
+	// import the bones for the preview hierarchy
+	// use the ref skeleton so we'll only see the bones that are actually part of the mesh
+	const TArray<FRigElementKey> Bones = ImportBones(InSkeletalMesh->GetRefSkeleton(), NAME_None, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
+	for(const FRigElementKey& Bone : Bones)
+	{
+		if(FRigBaseElement* Element = Hierarchy->Find(Bone))
+		{
+			Element->CreatedAtInstructionIndex = InstructionIndex;
+		}
+	}
+
+	// create a null to store controls under
+	static const FRigElementKey ControlParentKey(TEXT("Controls"), ERigElementType::Null);
+	if(!Hierarchy->Contains(ControlParentKey))
+	{
+		const FRigElementKey Null = AddNull(ControlParentKey.Name, FRigElementKey(), FTransform::Identity, true, false, false);
+		if(FRigBaseElement* Element = Hierarchy->Find(Null))
+		{
+			Element->CreatedAtInstructionIndex = InstructionIndex;
+		}
+	}
+
+	return Bones;
 }
 
 USkeletalMesh* URigHierarchyController::GetSkeletalMeshFromAssetPath(const FString& InAssetPath)

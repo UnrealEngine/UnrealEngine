@@ -763,34 +763,44 @@ bool FControlRigEditor::RecordReplay(double InRecordingDuration)
 	static const FString Folder = TEXT("/Game/Animation/ControlRig/NoCook/");
 	const FString DesiredPackagePath =  FString::Printf(TEXT("%s/%s_Replay"), *Folder, *GetControlRigBlueprint()->GetName());
 
-	if(const UControlRigReplay* Replay = UControlRigReplay::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName(), UControlRigReplay::StaticClass()))
+	if(UControlRigReplay* Replay = UControlRigReplay::CreateNewAsset(DesiredPackagePath, GetControlRigBlueprint()->GetPathName(), UControlRigReplay::StaticClass()))
 	{
 		SetReplayAssetPath(Replay->GetPathName());
+		if(const USkeletalMesh* PreviewSkeletalMesh = GetControlRigBlueprint()->GetPreviewMesh())
+		{
+			Replay->PreviewSkeletalMeshObjectPath = FSoftObjectPath(PreviewSkeletalMesh);
+		}
 	}
-
 
 	if(UControlRigReplay* Replay = ReplayStrongPtr.Get())
 	{
 		Replay->DesiredRecordingDuration = InRecordingDuration;
 
-		// 3 second preroll
-		TSharedPtr<int32> TimeLeft = MakeShared<int32>(4);
-		GEditor->GetTimerManager()->SetTimer(RecordReplayTimerHandle, FTimerDelegate::CreateLambda([this, Replay, TimeLeft]()
+		if(InRecordingDuration <= SMALL_NUMBER)
 		{
-			int32& SecondsLeft = *TimeLeft.Get();
-			SecondsLeft--;
+			Replay->StartRecording(GetControlRig());
+		}
+		else
+		{
+			// 3 second preroll
+			TSharedPtr<int32> TimeLeft = MakeShared<int32>(4);
+			GEditor->GetTimerManager()->SetTimer(RecordReplayTimerHandle, FTimerDelegate::CreateLambda([this, Replay, TimeLeft]()
+			{
+				int32& SecondsLeft = *TimeLeft.Get();
+				SecondsLeft--;
 
-			if(SecondsLeft == 0)
-			{
-				Replay->StartRecording(GetControlRig());
-				GEditor->GetTimerManager()->ClearTimer(RecordReplayTimerHandle);
-			}
-			else
-			{
-				static constexpr TCHAR PrintStringFormat[] = TEXT("Recording starts in... %d");
-				UKismetSystemLibrary::PrintString(GetPreviewScene()->GetWorld(), FString::Printf(PrintStringFormat, SecondsLeft), true, false, FLinearColor::Red, 1.f);
-			}
-		}), 1.f, true, 0.01f);
+				if(SecondsLeft == 0)
+				{
+					Replay->StartRecording(GetControlRig());
+					GEditor->GetTimerManager()->ClearTimer(RecordReplayTimerHandle);
+				}
+				else
+				{
+					static constexpr TCHAR PrintStringFormat[] = TEXT("Recording starts in... %d");
+					UKismetSystemLibrary::PrintString(GetPreviewScene()->GetWorld(), FString::Printf(PrintStringFormat, SecondsLeft), true, false, FLinearColor::Red, 1.f);
+				}
+			}), 1.f, true, 0.01f);
+		}
 	}
 	return true;
 }
@@ -5812,44 +5822,13 @@ void FControlRigEditor::OnPreConstruction_AnyThread(UControlRig* InRig, const FN
 	{
 		if(RigBlueprint->IsControlRigModule())
 		{
-			if(RigBlueprint->PreviewSkeletalMesh)
+			if(USkeletalMesh* PreviewSkeletalMesh = RigBlueprint->PreviewSkeletalMesh.Get())
 			{
 				if(URigHierarchy* Hierarchy = InRig->GetHierarchy())
 				{
 					if(URigHierarchyController* Controller = Hierarchy->GetController(true))
 					{
-						// find the instruction index for the construction event
-						int32 InstructionIndex = INDEX_NONE;
-						if(URigVM* VM = InRig->GetVM())
-						{
-							const int32 EntryIndex = VM->GetByteCode().FindEntryIndex(FRigUnit_PrepareForExecution::EventName);
-							if(EntryIndex != INDEX_NONE)
-							{
-								InstructionIndex = VM->GetByteCode().GetEntry(EntryIndex).InstructionIndex;
-							}
-						}
-
-						// import the bones for the preview hierarchy
-						// use the ref skeleton so we'll only see the bones that are actually part of the mesh
-						const TArray<FRigElementKey> Bones = Controller->ImportBones(RigBlueprint->PreviewSkeletalMesh->GetRefSkeleton(), NAME_None, false, false, false, false);
-						for(const FRigElementKey& Bone : Bones)
-						{
-							if(FRigBaseElement* Element = Hierarchy->Find(Bone))
-							{
-								Element->CreatedAtInstructionIndex = InstructionIndex;
-							}
-						}
-
-						// create a null to store controls under
-						static const FRigElementKey ControlParentKey(TEXT("Controls"), ERigElementType::Null);
-						if(!Hierarchy->Contains(ControlParentKey))
-						{
-							const FRigElementKey Null = Controller->AddNull(ControlParentKey.Name, FRigElementKey(), FTransform::Identity, true, false, false);
-							if(FRigBaseElement* Element = Hierarchy->Find(Null))
-							{
-								Element->CreatedAtInstructionIndex = InstructionIndex;
-							}
-						}
+						Controller->ImportPreviewSkeletalMesh(PreviewSkeletalMesh, false, false, false, false);
 					}
 				}
 

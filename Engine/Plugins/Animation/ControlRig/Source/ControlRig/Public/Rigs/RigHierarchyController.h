@@ -418,6 +418,21 @@ public:
 #endif
 
 	/**
+	 * Imports all bones from a preview skeletal mesh. Used for rig modules and their preview skeleton
+	 * @param bReplaceExistingBones If true existing bones will be removed
+	 * @param bRemoveObsoleteBones If true bones non-existent in the skeleton will be removed from the hierarchy
+	 * @param bSelectBones If true the bones will be selected upon import
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @return The keys of the imported elements
+	 */
+	UFUNCTION(BlueprintCallable, Category = URigHierarchyController)
+	TArray<FRigElementKey> ImportPreviewSkeletalMesh(USkeletalMesh* InSkeletalMesh,
+		bool bReplaceExistingBones = true,
+		bool bRemoveObsoleteBones = true,
+		bool bSelectBones = false,
+		bool bSetupUndo = false);
+
+	/**
 	 * Exports the selected items to text
 	 * @return The text representation of the selected items
 	 */

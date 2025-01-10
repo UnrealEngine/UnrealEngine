@@ -4489,6 +4489,7 @@ private:
 		}
 	};
 	friend class UControlRigTestData;
+	friend class UControlRigReplay;
 	friend struct FControlRigTestDataFrame;
 
 	// Managed lookup from Element Key to Index

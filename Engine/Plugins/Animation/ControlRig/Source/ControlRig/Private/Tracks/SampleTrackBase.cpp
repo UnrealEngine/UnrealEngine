@@ -216,6 +216,10 @@ bool FSampleTrackBase::IsIdentical(const FSampleTrackBase* InOther, float InTole
 	{
 		return false;
 	}
+	if(GetScriptStruct() != InOther->GetScriptStruct())
+	{
+		return false;
+	}
 	if(GetMode() != InOther->GetMode())
 	{
 		return false;

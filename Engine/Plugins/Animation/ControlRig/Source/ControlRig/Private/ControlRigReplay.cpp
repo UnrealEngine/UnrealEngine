@@ -2,7 +2,9 @@
 
 #include "ControlRigReplay.h"
 #include "ControlRig.h"
+#include "Rigs/RigHierarchyController.h"
 #include "ControlRigObjectVersion.h"
+#include "Engine/SkeletalMesh.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/RigUnitContext.h"
@@ -98,7 +100,14 @@ void FControlRigReplayTracks::StoreHierarchy(URigHierarchy* InHierarchy, const T
 			ParentIndices.Reserve(ElementKeys.Num());
 			for(const FRigElementKey& ElementKey : ElementKeys)
 			{
-				ParentIndices.Add(ElementKeys.Find(InHierarchy->GetDefaultParent(ElementKey)));
+				if(ElementKey.Type == ERigElementType::Connector)
+				{
+					ParentIndices.Add(INDEX_NONE);
+				}
+				else
+				{
+					ParentIndices.Add(ElementKeys.Find(InHierarchy->GetDefaultParent(ElementKey)));
+				}
 			}
 
 			ElementKeysTrack->AddSample(ElementKeys);
@@ -163,13 +172,35 @@ void FControlRigReplayTracks::StorePose(URigHierarchy* InHierarchy, const TArray
 
 void FControlRigReplayTracks::StorePose(URigHierarchy* InHierarchy, FRigBaseElement* InElement)
 {
-	if(!InElement->IsA<FRigTransformElement>() && !InElement->IsA<FRigCurveElement>())
+	if(!InElement->IsA<FRigTransformElement>() && !InElement->IsA<FRigCurveElement>() && !InElement->IsA<FRigConnectorElement>())
 	{
 		return;
 	}
 
 	FSampleTrackContainer* Storage = GetContainer();
 	const FName& TrackName = GetTrackName(InElement->GetKey());
+
+	if(const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(InElement))
+	{
+		if(bIsInput)
+		{
+			if(const UControlRig* ControlRig = Cast<UControlRig>(InHierarchy->GetOuter()))
+			{
+				const FName& ConnectorTrackName = *(TrackName.ToString() + TEXT("ConnectorTargets"));
+				const TSharedPtr<FSampleTrack<TArray<FRigElementKey>>> ConnectorTrack = StaticCastSharedPtr<FSampleTrack<TArray<FRigElementKey>>>(Storage->FindOrAddTrack(ConnectorTrackName, FSampleTrackBase::ETrackType_ElementKeyArray));
+			
+				TArray<FRigElementKey> Targets;
+				const FRigElementKeyRedirector Redirector = ControlRig->GetElementKeyRedirector();
+				if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(ConnectorElement->GetKey()))
+				{
+					Targets.Append(FRigElementKeyRedirector::Convert(*Cache));
+				}
+				ConnectorTrack->AddSample(Targets);
+			}
+		}
+		return;
+	}
+
 	if(FRigCurveElement* Curve = Cast<FRigCurveElement>(InElement))
 	{
 		const TSharedPtr<FSampleTrack<float>> Track = StaticCastSharedPtr<FSampleTrack<float>>(Storage->FindOrAddTrack(TrackName, FSampleTrackBase::ETrackType_Float));
@@ -185,25 +216,6 @@ void FControlRigReplayTracks::StorePose(URigHierarchy* InHierarchy, FRigBaseElem
 	}
 	const FTransform LocalTransform = InHierarchy->GetLocalTransform(InElement->GetIndex());
 	Track->AddSample(FTransform3f(LocalTransform));
-
-	if(bIsInput)
-	{
-		if(const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(InElement))
-		{
-			if(const UControlRig* ControlRig = Cast<UControlRig>(InHierarchy->GetOuter()))
-			{
-				const FName& ConnectorTrackName = *(TrackName.ToString() + TEXT("ConnectorTargets"));
-				const TSharedPtr<FSampleTrack<TArray<FRigElementKey>>> ConnectorTrack = StaticCastSharedPtr<FSampleTrack<TArray<FRigElementKey>>>(Storage->FindOrAddTrack(ConnectorTrackName, FSampleTrackBase::ETrackType_ElementKeyArray));
-			
-				TArray<FRigElementKey> Targets;
-				if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = ControlRig->GetElementKeyRedirector().Find(ConnectorElement->GetKey()))
-				{
-					Targets.Append(FRigElementKeyRedirector::Convert(*Cache));
-				}
-				ConnectorTrack->AddSample(Targets);
-			}
-		}
-	}
 }
 
 bool FControlRigReplayTracks::RestorePose(int32 InTimeIndex, URigHierarchy* InHierarchy, const TArrayView<FRigElementKey>& InKeys, TReportFunction InReportFunction) const
@@ -1331,9 +1343,9 @@ bool UControlRigReplay::StartRecording(UControlRig* InControlRig)
 			InputTracks.StoreRigVMEvent(InEventName);
 			InputTracks.StoreInteraction(ControlRig->InteractionType, ControlRig->ElementsBeingInteracted);
 			InputTracks.StoreHierarchy(ControlRig->GetHierarchy());
-			
-			OutputTracks.AddTimeSample(ControlRig->GetAbsoluteTime(), ControlRig->GetDeltaTime());
-			
+
+			OutputTracks.AddTimeSample(InputTracks.GetLastAbsoluteTime(), InputTracks.GetLastDeltaTime());
+
 			bStoreVariablesDuringPreEvent = true;
 		}
 	);
@@ -1628,29 +1640,13 @@ bool UControlRigReplay::PerformTest(UControlRig* InSubject, TFunction<void(EMess
 	InSubject->RequestInit();
 	InputTracks.RestoreVariables(0, InSubject, ReportFunction);
 
-	// restore the connectors
-	const TArray<FRigElementKey> ConnectorKeys = Hierarchy->GetConnectorKeys();
-	FRigElementKeyRedirector::FKeyMap ConnectorMap;
-	for(const FRigElementKey& ConnectorKey : ConnectorKeys)
-	{
-		const FName& TrackName = InputTracks.GetTrackName(ConnectorKey);
-		const FName& ConnectorTrackName = *(TrackName.ToString() + TEXT("ConnectorTargets"));
-
-		if(const TSharedPtr<const FSampleTrack<TArray<FRigElementKey>>> Track = InputTracks.GetContainer()->FindTrack<TArray<FRigElementKey>>(ConnectorTrackName))
-		{
-			FRigElementKeyRedirector::FKeyArray Targets;
-			Targets.Append(Track->GetValueAtTimeIndex(0, InputTracks.SampleTrackIndex));
-			ConnectorMap.Add(ConnectorKey, Targets);
-		}
-	}
-	if(!ConnectorMap.IsEmpty())
-	{
-		InSubject->SetElementKeyRedirector(FRigElementKeyRedirector(ConnectorMap, Hierarchy));
-	}
-	
 	InSubject->SetAbsoluteAndDeltaTime(InputTracks.GetAbsoluteTime(0), InputTracks.GetDeltaTime(0));
 	
 	InSubject->EventQueue = {FRigUnit_BeginExecution::EventName};
+
+	// make sure to import the hierarchy the same way it is imported in the control rig editor and apply the connectors
+	InSubject->OnPreConstruction_AnyThread().AddUObject(this, &UControlRigReplay::HandlePreconstructionForTest);
+	
 	InSubject->Evaluate_AnyThread();
 
 	FSampleTrackIndex SampleTrackIndex(OutputTracks.GetContainer()->NumTracks());
@@ -1746,7 +1742,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 			{
 				continue;
 			}
-			const int32 CurrentParentIndex = CurrentElementKeys.Find(Hierarchy->GetDefaultParent(CurrentKey));
+			const int32 CurrentParentIndex = CurrentKey.Type == ERigElementType::Connector ? INDEX_NONE : CurrentElementKeys.Find(Hierarchy->GetDefaultParent(CurrentKey));
 			const int32 StoredParentIndex = StoredParentIndices[StoredIndex];
 
 			if(CurrentParentIndex == INDEX_NONE && StoredParentIndex != INDEX_NONE)
@@ -2002,7 +1998,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 								{
 									const FVector3f& StoredValue = StaticCastSharedPtr<const FSampleTrack<FVector3f>>(MetadataTrack)->GetValueAtTimeIndex(InPlaybackTimeIndex, OutSampleTrackIndex);
 									const FVector3f& CurrentValue = FVector3f(static_cast<const FRigVectorMetadata*>(Metadata)->GetValue());
-									if(StoredValue.Equals(CurrentValue, static_cast<float>(Tolerance)))
+									if(!StoredValue.Equals(CurrentValue, static_cast<float>(Tolerance)))
 									{
 										TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata value doesn't match."));
 										bSuccess = false;
@@ -2022,7 +2018,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 									{
 										for(int32 StoredValueIndex = 0; StoredValueIndex < StoredValue.Num(); StoredValueIndex++)
 										{
-											if(StoredValue[StoredValueIndex].Equals(FVector3f(CurrentValue[StoredValueIndex]), static_cast<float>(Tolerance)))
+											if(!StoredValue[StoredValueIndex].Equals(FVector3f(CurrentValue[StoredValueIndex]), static_cast<float>(Tolerance)))
 											{
 												TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata array value element doesn't match."));
 												bSuccess = false;
@@ -2035,7 +2031,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 								{
 									FRotator StoredValue = FRotator::MakeFromEuler(FVector(StaticCastSharedPtr<const FSampleTrack<FVector3f>>(MetadataTrack)->GetValueAtTimeIndex(InPlaybackTimeIndex, OutSampleTrackIndex)));
 									const FRotator& CurrentValue = static_cast<const FRigRotatorMetadata*>(Metadata)->GetValue();
-									if(StoredValue.EqualsOrientation(CurrentValue, static_cast<float>(Tolerance)))
+									if(!StoredValue.EqualsOrientation(CurrentValue, static_cast<float>(Tolerance)))
 									{
 										TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata value doesn't match."));
 										bSuccess = false;
@@ -2055,7 +2051,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 									{
 										for(int32 StoredValueIndex = 0; StoredValueIndex < StoredValue.Num(); StoredValueIndex++)
 										{
-											if(FRotator::MakeFromEuler(FVector(StoredValue[StoredValueIndex])).EqualsOrientation((CurrentValue[StoredValueIndex]), static_cast<float>(Tolerance)))
+											if(!FRotator::MakeFromEuler(FVector(StoredValue[StoredValueIndex])).EqualsOrientation((CurrentValue[StoredValueIndex]), static_cast<float>(Tolerance)))
 											{
 												TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata array value element doesn't match."));
 												bSuccess = false;
@@ -2068,7 +2064,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 								{
 									const FQuat4f& StoredValue = StaticCastSharedPtr<const FSampleTrack<FQuat4f>>(MetadataTrack)->GetValueAtTimeIndex(InPlaybackTimeIndex, OutSampleTrackIndex);
 									const FQuat4f& CurrentValue = FQuat4f(static_cast<const FRigQuatMetadata*>(Metadata)->GetValue()); 
-									if(StoredValue.Equals(CurrentValue, static_cast<float>(Tolerance)))
+									if(!StoredValue.Equals(CurrentValue, static_cast<float>(Tolerance)))
 									{
 										TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata value doesn't match."));
 										bSuccess = false;
@@ -2088,7 +2084,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 									{
 										for(int32 StoredValueIndex = 0; StoredValueIndex < StoredValue.Num(); StoredValueIndex++)
 										{
-											if(StoredValue[StoredValueIndex].Equals(FQuat4f(CurrentValue[StoredValueIndex]), static_cast<float>(Tolerance)))
+											if(!StoredValue[StoredValueIndex].Equals(FQuat4f(CurrentValue[StoredValueIndex]), static_cast<float>(Tolerance)))
 											{
 												TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata array value element doesn't match."));
 												bSuccess = false;
@@ -2101,17 +2097,17 @@ bool UControlRigReplay::ValidateExpectedResults(
 								{
 									const FTransform3f& StoredValue = StaticCastSharedPtr<const FSampleTrack<FTransform3f>>(MetadataTrack)->GetValueAtTimeIndex(InPlaybackTimeIndex, OutSampleTrackIndex);
 									const FTransform3f& CurrentValue = FTransform3f(static_cast<const FRigTransformMetadata*>(Metadata)->GetValue()); 
-									if(StoredValue.GetLocation().Equals(CurrentValue.GetLocation(), static_cast<float>(Tolerance)))
+									if(!StoredValue.GetLocation().Equals(CurrentValue.GetLocation(), static_cast<float>(Tolerance)))
 									{
 										TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata location value doesn't match."));
 										bSuccess = false;
 									}
-									if(StoredValue.Rotator().EqualsOrientation(CurrentValue.Rotator(), static_cast<float>(Tolerance)))
+									if(!StoredValue.Rotator().EqualsOrientation(CurrentValue.Rotator(), static_cast<float>(Tolerance)))
 									{
 										TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata rotation value doesn't match."));
 										bSuccess = false;
 									}
-									if(StoredValue.GetScale3D().Equals(CurrentValue.GetScale3D(), static_cast<float>(Tolerance)))
+									if(!StoredValue.GetScale3D().Equals(CurrentValue.GetScale3D(), static_cast<float>(Tolerance)))
 									{
 										TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata scale value doesn't match."));
 										bSuccess = false;
@@ -2132,17 +2128,17 @@ bool UControlRigReplay::ValidateExpectedResults(
 										for(int32 StoredValueIndex = 0; StoredValueIndex < StoredValue.Num(); StoredValueIndex++)
 										{
 											const FTransform3f CurrentTransform(CurrentValue[StoredValueIndex]);
-											if(StoredValue[StoredValueIndex].GetLocation().Equals(CurrentTransform.GetLocation(), static_cast<float>(Tolerance)))
+											if(!StoredValue[StoredValueIndex].GetLocation().Equals(CurrentTransform.GetLocation(), static_cast<float>(Tolerance)))
 											{
 												TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata array locationvalue element doesn't match."));
 												bSuccess = false;
 											}
-											if(StoredValue[StoredValueIndex].Rotator().EqualsOrientation(CurrentTransform.Rotator(), static_cast<float>(Tolerance)))
+											if(!StoredValue[StoredValueIndex].Rotator().EqualsOrientation(CurrentTransform.Rotator(), static_cast<float>(Tolerance)))
 											{
 												TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata array rotation value element doesn't match."));
 												bSuccess = false;
 											}
-											if(StoredValue[StoredValueIndex].GetScale3D().Equals(CurrentTransform.GetScale3D(), static_cast<float>(Tolerance)))
+											if(!StoredValue[StoredValueIndex].GetScale3D().Equals(CurrentTransform.GetScale3D(), static_cast<float>(Tolerance)))
 											{
 												TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata array scale value element doesn't match."));
 												bSuccess = false;
@@ -2155,7 +2151,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 								{
 									const FLinearColor& StoredValue = StaticCastSharedPtr<const FSampleTrack<FLinearColor>>(MetadataTrack)->GetValueAtTimeIndex(InPlaybackTimeIndex, OutSampleTrackIndex);
 									const FLinearColor& CurrentValue = static_cast<const FRigLinearColorMetadata*>(Metadata)->GetValue(); 
-									if(StoredValue.Equals(CurrentValue, static_cast<float>(Tolerance)))
+									if(!StoredValue.Equals(CurrentValue, static_cast<float>(Tolerance)))
 									{
 										TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata value doesn't match."));
 										bSuccess = false;
@@ -2175,7 +2171,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 									{
 										for(int32 StoredValueIndex = 0; StoredValueIndex < StoredValue.Num(); StoredValueIndex++)
 										{
-											if(StoredValue[StoredValueIndex].Equals(CurrentValue[StoredValueIndex], static_cast<float>(Tolerance)))
+											if(!StoredValue[StoredValueIndex].Equals(CurrentValue[StoredValueIndex], static_cast<float>(Tolerance)))
 											{
 												TrackNameBasedLogFunction(EMessageSeverity::Error, TrackName, TEXT("Metadata array value element doesn't match."));
 												bSuccess = false;
@@ -2353,4 +2349,50 @@ void UControlRigReplay::ClearDelegates(UControlRig* InControlRig)
 			PostEventHandle.Reset();
 		}
 	}
+}
+
+void UControlRigReplay::HandlePreconstructionForTest(UControlRig* InRig, const FName& InEventName) const
+{
+	InRig->OnPreConstruction_AnyThread().RemoveAll(this);
+	
+	if(InRig->IsRigModule())
+	{
+		if(Cast<USkeletalMesh>(PreviewSkeletalMeshObjectPath.TryLoad()))
+		{
+			if(USkeletalMesh* PreviewSkeletalMesh = Cast<USkeletalMesh>(PreviewSkeletalMeshObjectPath.TryLoad()))
+			{
+				if(URigHierarchy* Hierarchy = InRig->GetHierarchy())
+				{
+					if(URigHierarchyController* Controller = Hierarchy->GetController(true))
+					{
+						const TArray<FRigSocketState> SocketStates = InRig->GetHierarchy()->GetSocketStates();
+						Controller->ImportPreviewSkeletalMesh(PreviewSkeletalMesh, false, false, false, false);
+						InRig->GetHierarchy()->RestoreSocketsFromStates(SocketStates);
+					}
+				}
+			}
+		}
+	}
+
+	// restore the connectors
+	const TArray<FRigElementKey> ConnectorKeys = InRig->GetHierarchy()->GetConnectorKeys();
+	FRigElementKeyRedirector::FKeyMap ConnectorMap;
+	for(const FRigElementKey& ConnectorKey : ConnectorKeys)
+	{
+		const FName& TrackName = InputTracks.GetTrackName(ConnectorKey);
+		const FName& ConnectorTrackName = *(TrackName.ToString() + TEXT("ConnectorTargets"));
+
+		if(const TSharedPtr<const FSampleTrack<TArray<FRigElementKey>>> Track = InputTracks.GetContainer()->FindTrack<TArray<FRigElementKey>>(ConnectorTrackName))
+		{
+			FRigElementKeyRedirector::FKeyArray Targets;
+			Targets.Append(Track->GetValueAtTimeIndex(0, InputTracks.SampleTrackIndex));
+			ConnectorMap.Add(ConnectorKey, Targets);
+		}
+	}
+	if(!ConnectorMap.IsEmpty())
+	{
+		InRig->SetElementKeyRedirector(FRigElementKeyRedirector(ConnectorMap, InRig->GetHierarchy()));
+		InRig->GetHierarchy()->ElementKeyRedirector = &InRig->GetElementKeyRedirector(); 
+	}
+
 }
