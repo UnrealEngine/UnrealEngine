@@ -287,9 +287,12 @@ bool UCommonInputPlatformSettings::TryGetInputBrush(FSlateBrush& OutBrush, FKey 
 {
 	InitializeControllerData();
 
-	if (const UCommonInputBaseControllerData* DefaultControllerData = GetControllerDataForInputType(InputType, GamepadName))
+	for (const UCommonInputBaseControllerData* DefaultControllerData: GetControllerDataForInputType(InputType, GamepadName))
 	{
-		return DefaultControllerData->TryGetInputBrush(OutBrush, Key);
+		if (DefaultControllerData->TryGetInputBrush(OutBrush, Key))
+		{
+			return true;
+		}
 	}
 
 	return false;
@@ -299,18 +302,22 @@ bool UCommonInputPlatformSettings::TryGetInputBrush(FSlateBrush& OutBrush, const
 {
 	InitializeControllerData();
 
-	if (const UCommonInputBaseControllerData* DefaultControllerData = GetControllerDataForInputType(InputType, GamepadName))
+	for (const UCommonInputBaseControllerData* DefaultControllerData: GetControllerDataForInputType(InputType, GamepadName))
 	{
-		return DefaultControllerData->TryGetInputBrush(OutBrush, Keys);
+		if (DefaultControllerData->TryGetInputBrush(OutBrush, Keys))
+		{
+			return true;
+		}
 	}
 
 	return false;
 }
 
-const UCommonInputBaseControllerData* UCommonInputPlatformSettings::GetControllerDataForInputType(ECommonInputType InputType, const FName GamepadName) const
+TArray<const UCommonInputBaseControllerData*> UCommonInputPlatformSettings::GetControllerDataForInputType(ECommonInputType InputType, const FName GamepadName) const
 {
 	InitializeControllerData();
 
+	TArray<const UCommonInputBaseControllerData*> ControllerDataForInputType;
 	for (const TSubclassOf<UCommonInputBaseControllerData>& ControllerDataPtr : ControllerDataClasses)
 	{
 		const UCommonInputBaseControllerData* DefaultControllerData = ControllerDataPtr.GetDefaultObject();
@@ -318,12 +325,12 @@ const UCommonInputBaseControllerData* UCommonInputPlatformSettings::GetControlle
 		{
 			if (DefaultControllerData->InputType != ECommonInputType::Gamepad || DefaultControllerData->GamepadName == GamepadName)
 			{
-				return DefaultControllerData;
+				ControllerDataForInputType.Add(DefaultControllerData);
 			}
 		}
 	}
 
-	return nullptr;
+	return ControllerDataForInputType;
 }
 
 FName UCommonInputPlatformSettings::GetBestGamepadNameForHardware(FName CurrentGamepadName, FName InputDeviceName, const FString& HardwareDeviceIdentifier)
