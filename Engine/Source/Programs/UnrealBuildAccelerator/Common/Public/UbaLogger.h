@@ -25,7 +25,7 @@ namespace uba
 	public:
 		Logger() {}
 		bool Error(const tchar* format, ...);
-		void Warning(const tchar* format, ...);
+		bool Warning(const tchar* format, ...);
 		void Info(const tchar* format, ...);
 		void Detail(const tchar* format, ...);
 		void Debug(const tchar* format, ...);

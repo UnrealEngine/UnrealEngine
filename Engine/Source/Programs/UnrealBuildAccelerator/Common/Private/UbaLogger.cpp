@@ -139,12 +139,13 @@ namespace uba
 		va_end(arg);
 	}
 
-	void Logger::Warning(const tchar* format, ...)
+	bool Logger::Warning(const tchar* format, ...)
 	{
 		va_list arg;
 		va_start(arg, format);
 		LogArg(LogEntryType_Warning, format, arg);
 		va_end(arg);
+		return false;
 	}
 
 	bool Logger::Error(const tchar* format, ...)
