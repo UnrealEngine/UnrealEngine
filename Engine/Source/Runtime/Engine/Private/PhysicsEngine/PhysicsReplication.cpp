@@ -2331,9 +2331,12 @@ float FPhysicsReplication::GetLocalPing() const
 	{
 		if (APlayerController* PlayerController = World->GetFirstPlayerController())
 		{
-			if (APlayerState* PlayerState = PlayerController->PlayerState)
+			if (const TObjectPtr<APlayerState>& PlayerState = PlayerController->PlayerState)
 			{
-				return PlayerState->ExactPing;
+				if (!PlayerState.IsRemote())
+				{
+					return PlayerState->ExactPing;
+				}
 			}
 		}
 

@@ -8436,8 +8436,20 @@ void UNetDriver::UpdateNetworkStats()
 
 						if (Connection != nullptr)
 						{
-							if (Connection->PlayerController != nullptr && Connection->PlayerController->PlayerState != nullptr)
+							if (Connection->PlayerController && Connection->PlayerController->PlayerState)
 							{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+								if (Connection->PlayerController.IsRemote())
+								{
+									ensureMsgf(false, TEXT("Expecting the Connection's PlayerController to be locally owned by now"));
+									continue;
+								}
+								else if (Connection->PlayerController->PlayerState.IsRemote())
+								{
+									continue;
+								}
+#endif
+
 								// Ping value calculated per client
 								float ConnPing = Connection->PlayerController->PlayerState->ExactPing;
 
