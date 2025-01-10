@@ -135,23 +135,25 @@ export class Slack {
 		if (file.filetype) {
 			getURLargs.snippet_type = file.filetype // slack API gets snippy if you pass in snippet_type = undefined
 		}
-		return this.post('files.getUploadURLExternal', getURLargs, false, PostFormat.URL)
+		return this.post('files.getUploadURLExternal', getURLargs, true, PostFormat.URL)
 			.then( getURLresult => {
-				request.post({
-					url: getURLresult.upload_url,
-					body: file.content,
-					contentType: 'application/x-www-form-urlencoded'
-				}).then(
-					() => {
-						const completeArgs = {
-							files:[{id: getURLresult.file_id, title: file.title}],
-							channel_id: file.channels,
-							initial_comment: file.initial_comment,
-							thread_ts: file.thread_ts
+				if (getURLresult.ok) {
+					request.post({
+						url: getURLresult.upload_url,
+						body: file.content,
+						contentType: 'application/x-www-form-urlencoded'
+					}).then(
+						() => {
+							const completeArgs = {
+								files:[{id: getURLresult.file_id, title: file.title}],
+								channel_id: file.channels,
+								initial_comment: file.initial_comment,
+								thread_ts: file.thread_ts
+							}
+							this.post('files.completeUploadExternal', completeArgs)
 						}
-						this.post('files.completeUploadExternal', completeArgs)
-					}
-				)
+					)
+				}
 			}
 		)
 	}

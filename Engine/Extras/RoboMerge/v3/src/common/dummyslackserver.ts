@@ -102,9 +102,10 @@ export class DummySlackApp implements AppInterface {
 			const dataObj = dataResult.dataObj
 			return { ok: true, channel: {id: `${dataObj.users}`} }
 		}
-		else if (command === "files.upload") {
+		else if (command === "files.getUploadURLExternal" ||
+				 command === "files.completeUploadExternal") {
 			// Not going to store files until we have a reason to do so
-			return { ok: true }
+			return { ok: false }
 		}
 		else {
 			console.error(`dummy-slack POST: unsupported command '${command}'`)
