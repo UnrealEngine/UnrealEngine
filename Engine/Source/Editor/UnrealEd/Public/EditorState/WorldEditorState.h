@@ -22,7 +22,7 @@ private:
 	//~ End UEditorState Interface
 
 	// World associated with the bookmark
-	UPROPERTY(EditAnywhere, Category = General)
+	UPROPERTY(VisibleAnywhere, Category = General)
 	TSoftObjectPtr<UWorld> World;
 };
 
