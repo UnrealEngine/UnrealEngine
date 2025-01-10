@@ -1775,7 +1775,7 @@ public:
 	/** Default destructor */
 	virtual ~FSceneView() = default;
 
-#if DO_CHECK
+#if DO_CHECK || USING_CODE_ANALYSIS
 	/** Verifies all the assertions made on members. */
 	ENGINE_API bool VerifyMembersChecks() const;
 #endif

@@ -1090,7 +1090,7 @@ FRDGBufferSRVRef FViewInfo::GetRayTracingSceneLayerViewChecked(ERayTracingSceneL
 }
 #endif // RHI_RAYTRACING
 
-#if DO_CHECK
+#if DO_CHECK || USING_CODE_ANALYSIS
 bool FViewInfo::VerifyMembersChecks() const
 {
 	FSceneView::VerifyMembersChecks();
@@ -3343,7 +3343,9 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 
 				View.ViewRect += QuantizeViewRectMin(NewViewRectMin) - View.ViewRect.Min;
 
+#if DO_CHECK || USING_CODE_ANALYSIS
 				check(View.VerifyMembersChecks());
+#endif
 			}
 		}
 	}
