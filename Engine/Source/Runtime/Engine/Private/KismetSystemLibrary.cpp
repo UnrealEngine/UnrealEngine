@@ -216,6 +216,13 @@ UObject* UKismetSystemLibrary::GetOuterObject(const UObject* Object)
 	return Object ? Object->GetOuter() : nullptr;
 }
 
+#if WITH_EDITOR
+UObject* UKismetSystemLibrary::DuplicateObject(const UObject* SourceObject, UObject* Outer, const FName Name)
+{
+	return SourceObject ? ::DuplicateObject(SourceObject, Outer, Name) : nullptr;
+}
+#endif	// WITH_EDITOR
+
 FString UKismetSystemLibrary::GetEngineVersion()
 {
 	return FEngineVersion::Current().ToString();

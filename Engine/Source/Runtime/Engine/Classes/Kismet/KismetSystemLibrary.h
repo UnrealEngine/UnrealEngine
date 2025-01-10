@@ -174,6 +174,20 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category = "Utilities")
 	static ENGINE_API UObject* GetOuterObject(const UObject* Object);
 
+#if WITH_EDITOR
+	/**
+	 * Duplicate an object to a new instance
+	 *
+	 * @param SourceObject	The object being duplicated
+	 * @param Outer			The outer to use for the new instance
+	 * @param Name			The optional name of the new instance
+	 *
+	 * @return The duplicated object or null if it failed for some reason
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Utilities")
+	static ENGINE_API UObject* DuplicateObject(const UObject* SourceObject, UObject* Outer, const FName Name = NAME_None);
+#endif	// WITH_EDITOR
+
 	// Engine build number, for displaying to end users.
 	UFUNCTION(BlueprintPure, Category="Development", meta=(BlueprintThreadSafe))
 	static ENGINE_API FString GetEngineVersion();
