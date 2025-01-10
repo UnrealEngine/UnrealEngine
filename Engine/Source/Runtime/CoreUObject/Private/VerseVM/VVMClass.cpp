@@ -10,6 +10,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMClassInline.h"
+#include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
@@ -22,6 +23,7 @@
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMTypeCreator.h"
@@ -29,6 +31,7 @@
 #include "VerseVM/VVMVar.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse
@@ -514,7 +517,7 @@ void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<
 				if (SuperEntry)
 				{
 					// If the super shape has it, recycle the same property
-					checkSlow(SuperEntry->IsProperty());
+					V_DIE_UNLESS(SuperEntry->IsProperty());
 					ShapeFields.FindOrAdd({Context, FieldName}, *SuperEntry);
 				}
 				else
@@ -533,8 +536,10 @@ void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<
 			}
 			else
 			{
-				// TODO: Create a UFunction wrapping Entry.Value and add it to the UClass FuncMap
 				ShapeFields.FindOrAdd({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+
+				// Also generate a UFunction if so desired
+				MaybeCreateUFunctionForCallee(Context, Entry.Value.Get());
 			}
 		});
 	VShape* Shape = VShape::New(Context, MoveTemp(ShapeFields));
@@ -573,6 +578,91 @@ void VClass::ValidateShape()
 			}
 		}
 	}
+}
+
+namespace
+{
+DEFINE_FUNCTION(InvokeCalleeThunk)
+{
+	// This function expects to be run in the open
+	check(!AutoRTFM::IsClosed());
+
+	FRunningContext VMContext{FRunningContextPromise{}};
+	UVerseFunction* ThisFunction = CastChecked<UVerseFunction>(Stack.CurrentNativeFunction);
+
+	Verse::VValue Self(Context);
+	// TODO: Marshal arguments
+	Verse::VFunction::Args ArgValues;
+	P_FINISH;
+
+	// Invoke the callee
+	Verse::FOpResult OpResult{Verse::FOpResult::Error};
+	VMContext.EnterVM([VMContext, ThisFunction, Self, &ArgValues, &OpResult] {
+		Verse::VValue Callee = ThisFunction->Callee.Get();
+		if (Verse::VFunction* Function = Callee.DynamicCast<Verse::VFunction>())
+		{
+			OpResult = Function->InvokeWithSelf(VMContext, Self, MoveTemp(ArgValues));
+		}
+		else if (Verse::VNativeFunction* NativeFunction = Callee.DynamicCast<Verse::VNativeFunction>())
+		{
+			OpResult = NativeFunction->Thunk(VMContext, Self, ArgValues);
+		}
+	});
+
+	// TODO: Marshal return value and handle other outcomes
+	ensure(OpResult.IsReturn());
+}
+} // namespace
+
+void VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee)
+{
+	VFunction* Function = nullptr;
+	VNativeFunction* NativeFunction = nullptr;
+	VUniqueString* Name = nullptr;
+	uint32 NumPositionalParameters = 0;
+	uint32 NumNamedParameters = 0;
+	if ((Function = Callee.DynamicCast<VFunction>()))
+	{
+		Name = Function->Procedure->Name.Get();
+		NumPositionalParameters = Function->Procedure->NumPositionalParameters;
+		NumNamedParameters = Function->Procedure->NumNamedParameters;
+	}
+	else if ((NativeFunction = Callee.DynamicCast<VNativeFunction>()))
+	{
+		Name = NativeFunction->Name.Get();
+		NumPositionalParameters = NativeFunction->NumPositionalParameters;
+		NumNamedParameters = 0;
+	}
+
+	// For now, we support only functions with no arguments
+	const bool bShouldGenerateUFunction = (NumPositionalParameters + NumNamedParameters == 0);
+	if (!bShouldGenerateUFunction)
+	{
+		return;
+	}
+
+	// Create a new UFunction and add it the class's field list and function map
+	UClass* UeClass = GetUETypeChecked<UClass>();
+	FName FunctionName = Verse::Names::VerseFuncToUEFName(FString(Name->AsStringView()));
+	// Check if function already exists (via a parent class)
+	UVerseFunction* CalleeFunction;
+	UObject* ExistingCalleeFunction = StaticFindObjectFast(UVerseFunction::StaticClass(), UeClass, FunctionName);
+	if (ExistingCalleeFunction)
+	{
+		CalleeFunction = CastChecked<UVerseFunction>(ExistingCalleeFunction);
+	}
+	else
+	{
+		CalleeFunction = NewObject<UVerseFunction>(UeClass, FunctionName);
+		CalleeFunction->FunctionFlags |= FUNC_Public | FUNC_Native;
+		CalleeFunction->SetNativeFunc(&InvokeCalleeThunk);
+		CalleeFunction->InitializeDerivedMembers();
+		CalleeFunction->Next = UeClass->Children;
+		UeClass->Children = CalleeFunction;
+		UeClass->AddFunctionToFunctionMap(CalleeFunction, CalleeFunction->GetFName());
+	}
+	// Always use the most derived callee
+	CalleeFunction->Callee.Set(Context, Callee);
 }
 
 UStruct* VClass::CreateUEType(FAllocationContext Context)

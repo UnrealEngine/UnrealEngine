@@ -3709,7 +3709,7 @@ public:
 		}
 	}
 
-	static FOpResult Invoke(FRunningContext Context, VFunction& Function, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
+	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
 	{
 		// This function expects to be run in the open
 		check(!AutoRTFM::IsClosed());
@@ -3728,7 +3728,7 @@ public:
 			NamedArgsView = &NamedArgsViewStorage;
 		}
 		VFrame& Frame = MakeFrameForCallee(
-			Context, CallerPC, CallerFrame, &ReturnSlot, *Function.Procedure, Function.Self, Function.ParentScope, Arguments.Num(), NamedArgsView,
+			Context, CallerPC, CallerFrame, &ReturnSlot, *Function.Procedure, {Context, Self}, Function.ParentScope, Arguments.Num(), NamedArgsView,
 			[&](uint32 Arg) {
 				return Arguments[Arg];
 			},
@@ -3921,23 +3921,23 @@ public:
 	}
 }; // namespace Verse
 
-FOpResult VFunction::Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals)
+FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals)
 {
-	FOpResult Result = FInterpreter::Invoke(Context, *this, MoveTemp(Arguments), NamedArgs, NamedArgVals);
+	FOpResult Result = FInterpreter::InvokeWithSelf(Context, *this, InSelf, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 	check(!Result.IsReturn() || !Result.Value.IsPlaceholder());
 	return Result;
 }
 
-FOpResult VFunction::Invoke(FRunningContext Context, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg)
+FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg)
 {
 	if (NamedArg)
 	{
 		TArray<TWriteBarrier<VUniqueString>> NamedArgs{*NamedArg};
 		Args NamedArgVals{Argument};
-		FOpResult Result = FInterpreter::Invoke(Context, *this, VFunction::Args{Argument}, &NamedArgs, &NamedArgVals);
+		FOpResult Result = FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, &NamedArgs, &NamedArgVals);
 		return Result;
 	}
-	FOpResult Result = FInterpreter::Invoke(Context, *this, VFunction::Args{Argument}, nullptr, nullptr);
+	FOpResult Result = FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, nullptr, nullptr);
 	check(!Result.IsReturn() || !Result.Value.IsPlaceholder());
 	return Result;
 }

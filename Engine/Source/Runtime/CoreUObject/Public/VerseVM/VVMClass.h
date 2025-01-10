@@ -253,6 +253,7 @@ private:
 
 	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(const VArchetype::VEntry&, const uint32)>&& CreateProperty);
 	void ValidateShape();
+	void MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	EKind Kind;
 
