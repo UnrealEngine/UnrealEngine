@@ -282,6 +282,7 @@ protected:
 	struct FCharacterProperties
 	{
 		bool bIgnoreClientMovementErrorChecksAndCorrection = false;
+		bool bReplicatingMovement = false;
 		bool bSimulatePhysics = false;
 		TOptional<FCharacterRotationProperties> RotationProperties;
 		TOptional<EMovementMode> MovementMode;

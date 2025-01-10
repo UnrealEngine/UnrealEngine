@@ -238,6 +238,7 @@ public:
 	FORCEINLINE float GetRadius() const { return Radius; }
 	FORCEINLINE bool ShouldPrecomputeAlignmentTracks() const { return bPrecomputeAlignmentTracks; }
 	FORCEINLINE bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
+	FORCEINLINE bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
 
 	const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const;
 	
@@ -359,8 +360,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayName = "IK Target Params"))
 	FContextualAnimIKTargetParams IKTargetParams;
 
+	/** Whether to ignore movement error checks and corrections during the interaction for player characters */
 	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay)
 	bool bIgnoreClientMovementErrorChecksAndCorrection = true;
+
+	/** Whether to disable movement replication during the interaction for simulated proxies (NPCs only). */
+	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay)
+	bool bDisableMovementReplicationForSimulatedProxy = false;
 
 	/** Whether we should extract and cache alignment tracks off line. */
 	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay)

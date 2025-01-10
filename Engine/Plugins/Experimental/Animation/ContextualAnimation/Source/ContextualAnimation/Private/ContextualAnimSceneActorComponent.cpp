@@ -1160,6 +1160,16 @@ void UContextualAnimSceneActorComponent::SetMovementState(const FContextualAnimS
 				CharacterPropertiesBackup.bIgnoreClientMovementErrorChecksAndCorrection = MovementComp->bIgnoreClientMovementErrorChecksAndCorrection;
 				MovementComp->bIgnoreClientMovementErrorChecksAndCorrection = true;
 			}
+
+			if (Asset->ShouldDisableMovementReplicationForSimulatedProxy())
+			{
+				AActor* OwnerActor = GetOwner();
+				if (OwnerActor && OwnerActor->HasAuthority() && OwnerActor->GetRemoteRole() == ROLE_SimulatedProxy)
+				{
+					CharacterPropertiesBackup.bReplicatingMovement = OwnerActor->IsReplicatingMovement();
+					OwnerActor->SetReplicateMovement(false);
+				}
+			}
 		}
 
 		if (AnimTrack.bControlCharacterRotation)
@@ -1212,6 +1222,15 @@ void UContextualAnimSceneActorComponent::RestoreMovementState(const FContextualA
 			if (Asset->ShouldIgnoreClientMovementErrorChecksAndCorrection())
 			{
 				MovementComp->bIgnoreClientMovementErrorChecksAndCorrection = CharacterPropertiesBackup.bIgnoreClientMovementErrorChecksAndCorrection;
+			}
+
+			if (Asset->ShouldDisableMovementReplicationForSimulatedProxy())
+			{
+				AActor* OwnerActor = GetOwner();
+				if (OwnerActor && OwnerActor->HasAuthority() && OwnerActor->GetRemoteRole() == ROLE_SimulatedProxy)
+				{
+					OwnerActor->SetReplicateMovement(CharacterPropertiesBackup.bReplicatingMovement);
+				}
 			}
 		}
 
