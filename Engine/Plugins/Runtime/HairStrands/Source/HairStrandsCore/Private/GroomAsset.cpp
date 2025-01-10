@@ -2424,7 +2424,6 @@ const FHairDescriptionGroups& UGroomAsset::GetHairDescriptionGroups()
 
 	check(HairDescriptionBulkData[HairDescriptionType]);
 	
-	if (!CachedHairDescription[HairDescriptionType] || !CachedHairDescriptionGroups[HairDescriptionType])
 	{
 		UE::TUniqueLock LockScope(InternalLock);
 
