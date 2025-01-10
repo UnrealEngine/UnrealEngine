@@ -4,6 +4,7 @@
 #include "Serialization/AsyncPackageLoader.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "Containers/Map.h"
+#include "UObject/LinkerInstancingContext.h"
 
 class FTransactionallySafeAsyncPackageLoader final : public IAsyncPackageLoader
 {
@@ -63,10 +64,16 @@ public:
 				{
 					FPackagePath PackagePathClone = PackagePath;
 					FName CustomPackageNameClone = FName(CustomPackageName.ToString());
+					TSharedPtr<FLinkerInstancingContext> LinkerInstancingContextClone;
+
+					if (InInstancingContext)
+					{
+						LinkerInstancingContextClone = MakeShared<FLinkerInstancingContext>(FLinkerInstancingContext::DuplicateContext(*InInstancingContext));
+					}
 
 					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 					{
-						AutoRTFM::CascadingRetryTransaction([this, PackagePathClone, PackagePathAsString, CustomPackageNameClone, InPackageFlags, InPIEInstanceID, InPackagePriority, InInstancingContext, InLoadFlags]
+						AutoRTFM::CascadingRetryTransaction([this, PackagePathClone, PackagePathAsString, CustomPackageNameClone, InPackageFlags, InPIEInstanceID, InPackagePriority, LinkerInstancingContextClone = ::MoveTemp(LinkerInstancingContextClone), InLoadFlags]
 						{
 							FLoadPackageAsyncDelegate CompletionDelegate;
 							CompletionDelegate.BindLambda([this, PackagePathAsString](const FName& PackageName, UPackage* const Package, EAsyncLoadingResult::Type Result)
@@ -81,7 +88,7 @@ public:
 								InPackageFlags,
 								InPIEInstanceID,
 								InPackagePriority,
-								InInstancingContext,
+								LinkerInstancingContextClone.Get(),
 								InLoadFlags);
 							this->WrappedPackageLoader->FlushLoading({ RequestId });
 

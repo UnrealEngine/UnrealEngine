@@ -16,6 +16,7 @@
 #include "Logging/StructuredLog.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/LinkerInstancingContext.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
@@ -3327,6 +3328,22 @@ TEST_CASE("UECore.AsyncLoading")
 
 			AutoRTFM::AbortTransaction();
 		});
+	}
+
+	SECTION("Stack Local Linker Instancing Context")
+	{
+		int32 RequestId = -1;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FLinkerInstancingContext Context;
+			FLoadPackageAsyncOptionalParams Params;
+			Params.InstancingContext = &Context;
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			RequestId = LoadPackageAsync(Name, MoveTemp(Params));
+		});
+
+		FlushAsyncLoading(RequestId);
 	}
 }
 
