@@ -1932,6 +1932,7 @@ namespace Chaos
 			{
 				// Clear ResimFrame if no valid resim frame was found
 				MRewindData->SetResimFrame(INDEX_NONE);
+				GetEvolution()->GetIslandManager().ResetParticleResimFrame();
 				return;
 			}
 
