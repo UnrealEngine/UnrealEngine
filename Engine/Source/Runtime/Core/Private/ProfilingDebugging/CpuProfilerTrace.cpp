@@ -1,19 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Trace/Trace.inl"
+
+#if CPUPROFILERTRACE_ENABLED
+
+#include "AutoRTFM/AutoRTFM.h"
+#include "Containers/Map.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/TlsAutoCleanup.h"
-#include "ProfilingDebugging/MiscTrace.h"
-#include "Misc/Parse.h"
-#include "Containers/Map.h"
-#include "Misc/MemStack.h"
 #include "Misc/Crc.h"
+#include "Misc/MemStack.h"
+#include "Misc/Parse.h"
+#include "ProfilingDebugging/MiscTrace.h"
+#include "Trace/Trace.inl"
 #include "UObject/NameTypes.h"
-#include "AutoRTFM/AutoRTFM.h"
-
-#if CPUPROFILERTRACE_ENABLED
 
 #if !defined(CPUPROFILERTRACE_FILE_AND_LINE_ENABLED)
 	#define CPUPROFILERTRACE_FILE_AND_LINE_ENABLED 1
@@ -167,7 +169,7 @@ void FCpuProfilerTraceInternal::FlushThreadBuffer(FThreadBuffer* InThreadBuffer)
 
 uint8 FCpuProfilerTrace::OnAbortKey = 42;
 
-void FCpuProfilerTrace::GetOrCreateSpecId(uint32& InOutSpecId, const ANSICHAR* InEventString, const ANSICHAR* File, uint32 Line)
+void FCpuProfilerTrace::GetOrCreateSpecId(uint32& InOutSpecId, const ANSICHAR* InEventName, const ANSICHAR* File, uint32 Line)
 {
 	AutoRTFM::Open([&]
 	{
@@ -176,12 +178,12 @@ void FCpuProfilerTrace::GetOrCreateSpecId(uint32& InOutSpecId, const ANSICHAR* I
 		// We don't care which event type wins as long as all threads eventually converge and stop creating new ones.
 		if (FPlatformAtomics::AtomicRead_Relaxed((volatile int32*)&InOutSpecId) == 0)
 		{
-			FPlatformAtomics::AtomicStore_Relaxed((volatile int32*)&InOutSpecId, FCpuProfilerTrace::OutputEventType(InEventString, File, Line));
+			FPlatformAtomics::AtomicStore_Relaxed((volatile int32*)&InOutSpecId, FCpuProfilerTrace::OutputEventType(InEventName, File, Line));
 		}
 	});
 }
 
-void FCpuProfilerTrace::GetOrCreateSpecId(uint32& InOutSpecId, const TCHAR* InEventString, const ANSICHAR* File, uint32 Line)
+void FCpuProfilerTrace::GetOrCreateSpecId(uint32& InOutSpecId, const TCHAR* InEventName, const ANSICHAR* File, uint32 Line)
 {
 	AutoRTFM::Open([&]
 	{
@@ -190,7 +192,21 @@ void FCpuProfilerTrace::GetOrCreateSpecId(uint32& InOutSpecId, const TCHAR* InEv
 		// We don't care which event type wins as long as all threads eventually converge and stop creating new ones.
 		if (FPlatformAtomics::AtomicRead_Relaxed((volatile int32*)&InOutSpecId) == 0)
 		{
-			FPlatformAtomics::AtomicStore_Relaxed((volatile int32*)&InOutSpecId, FCpuProfilerTrace::OutputEventType(InEventString, File, Line));
+			FPlatformAtomics::AtomicStore_Relaxed((volatile int32*)&InOutSpecId, FCpuProfilerTrace::OutputEventType(InEventName, File, Line));
+		}
+	});
+}
+
+void FCpuProfilerTrace::GetOrCreateSpecId(uint32& InOutSpecId, FNameParam InEventName, const ANSICHAR* File, uint32 Line)
+{
+	AutoRTFM::Open([&]
+	{
+		// We only do relaxed here to avoid barrier cost as the worst case that can happen is multiple threads could each create an event type.
+		// At some point the last thread in the race will set the output event and no more thread will try to create new ones from then on.
+		// We don't care which event type wins as long as all threads eventually converge and stop creating new ones.
+		if (FPlatformAtomics::AtomicRead_Relaxed((volatile int32*)&InOutSpecId) == 0)
+		{
+			FPlatformAtomics::AtomicStore_Relaxed((volatile int32*)&InOutSpecId, FCpuProfilerTrace::OutputEventType(InEventName, File, Line));
 		}
 	});
 }
@@ -260,7 +276,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEvent(const TCHAR* Name, const ANSICHA
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
 }
 
-void FCpuProfilerTrace::OutputBeginDynamicEvent(const FName Name, const ANSICHAR* File, uint32 Line)
+void FCpuProfilerTrace::OutputBeginDynamicEvent(FNameParam Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -282,7 +298,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEvent(const FName Name, const ANSICHAR
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
 }
 
-void FCpuProfilerTrace::OutputBeginDynamicEventWithId(const FName Id, const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)
+void FCpuProfilerTrace::OutputBeginDynamicEventWithId(FNameParam Id, const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -304,7 +320,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEventWithId(const FName Id, const ANSI
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
 }
 
-void FCpuProfilerTrace::OutputBeginDynamicEventWithId(const FName Id, const TCHAR* Name, const ANSICHAR* File, uint32 Line)
+void FCpuProfilerTrace::OutputBeginDynamicEventWithId(FNameParam Id, const TCHAR* Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -478,7 +494,7 @@ uint32 FCpuProfilerTrace::OutputEventType(const ANSICHAR* Name, const ANSICHAR* 
 	return SpecId;
 }
 
-uint32 FCpuProfilerTrace::OutputEventType(const FName Name, const ANSICHAR* File, uint32 Line)
+uint32 FCpuProfilerTrace::OutputEventType(FNameParam Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -559,7 +575,7 @@ uint32 FCpuProfilerTrace::OutputDynamicEventType(const TCHAR* Name, const ANSICH
 	return SpecId;
 }
 
-uint32 FCpuProfilerTrace::OutputDynamicEventType(const FName Name, const ANSICHAR* File, uint32 Line)
+uint32 FCpuProfilerTrace::OutputDynamicEventType(FNameParam Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -584,7 +600,7 @@ uint32 FCpuProfilerTrace::OutputDynamicEventType(const FName Name, const ANSICHA
 	return SpecId;
 }
 
-uint32 FCpuProfilerTrace::OutputDynamicEventTypeWithId(const FName Id, const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)
+uint32 FCpuProfilerTrace::OutputDynamicEventTypeWithId(FNameParam Id, const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -616,7 +632,7 @@ uint32 FCpuProfilerTrace::OutputDynamicEventTypeWithId(const FName Id, const ANS
 	return SpecId;
 }
 
-uint32 FCpuProfilerTrace::OutputDynamicEventTypeWithId(const FName Id, const TCHAR* Name, const ANSICHAR* File, uint32 Line)
+uint32 FCpuProfilerTrace::OutputDynamicEventTypeWithId(FNameParam Id, const TCHAR* Name, const ANSICHAR* File, uint32 Line)
 {
 	if (AutoRTFM::IsClosed())
 	{
@@ -667,4 +683,4 @@ void FCpuProfilerTrace::FlushThreadBuffer()
 	}
 }
 
-#endif
+#endif // CPUPROFILERTRACE_ENABLED
