@@ -23,7 +23,6 @@ public class MoverAnimNext : ModuleRules
 			{
 				"CoreUObject",
 				"RigVM",
-				"ControlRig",
 				"Engine",
 				"PhysicsCore",
 				"DeveloperSettings"
