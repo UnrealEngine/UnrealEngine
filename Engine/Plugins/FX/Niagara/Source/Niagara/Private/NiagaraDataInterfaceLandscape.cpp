@@ -153,23 +153,6 @@ private:
 	TArray<float> HeightValues;
 	TArray<uint8> PhysMatValues;
 
-	struct FTextureBulkData : public FResourceBulkDataInterface
-	{
-		void Init(const void* InData, uint32 InDataSize) { Data = InData; DataSize = InDataSize; }
-		void Clear() { Data = nullptr; DataSize = 0; }
-		virtual const void* GetResourceBulkData() const override { return Data; }
-		virtual uint32 GetResourceBulkDataSize() const override { return DataSize; }
-		virtual void Discard() override { }
-		const void* Data = nullptr;
-		uint32 DataSize = 0;
-	};
-
-	FTextureBulkData* GetHeightBulkData() { return HeightBulkData.DataSize > 0 ? &HeightBulkData : nullptr; }
-	FTextureBulkData* GetPhysMatBulkData() { return PhysMatBulkData.DataSize > 0 ? &PhysMatBulkData : nullptr; }
-
-	FTextureBulkData HeightBulkData;
-	FTextureBulkData PhysMatBulkData;
-
 #if STATS
 	int32 GpuMemoryUsage = 0;
 #endif
@@ -678,14 +661,16 @@ FLandscapeTextureResource::FLandscapeTextureResource(const FIntPoint& InCellCoun
 
 void FLandscapeTextureResource::InitRHI(FRHICommandListBase&)
 {
-	if (HeightBulkData.DataSize > 0)
+	if (HeightValues.Num())
 	{
-		HeightTexture.Initialize(TEXT("FLandscapeTextureResource_HeightTexture"), sizeof(float), CellCount.X, CellCount.Y, EPixelFormat::PF_R32_FLOAT, FTextureReadBuffer2D::DefaultTextureInitFlag, &HeightBulkData);
+		FResourceBulkDataArrayView BulkData(HeightValues);
+		HeightTexture.Initialize(TEXT("FLandscapeTextureResource_HeightTexture"), sizeof(float), CellCount.X, CellCount.Y, EPixelFormat::PF_R32_FLOAT, FTextureReadBuffer2D::DefaultTextureInitFlag, &BulkData);
 	}
 
-	if (PhysMatBulkData.DataSize > 0)
+	if (PhysMatValues.Num())
 	{
-		PhysMatTexture.Initialize(TEXT("FLandscapeTextureResource_PhysMatTexture"), sizeof(uint8), CellCount.X, CellCount.Y, EPixelFormat::PF_R8_UINT, FTextureReadBuffer2D::DefaultTextureInitFlag, &PhysMatBulkData);
+		FResourceBulkDataArrayView BulkData(PhysMatValues);
+		PhysMatTexture.Initialize(TEXT("FLandscapeTextureResource_PhysMatTexture"), sizeof(uint8), CellCount.X, CellCount.Y, EPixelFormat::PF_R8_UINT, FTextureReadBuffer2D::DefaultTextureInitFlag, &BulkData);
 	}
 
 	ReleaseSourceData();
@@ -719,7 +704,6 @@ TArray<float>& FLandscapeTextureResource::EditHeightValues(int32 SampleCount)
 	const float DefaultHeight = 0.0f;
 	HeightValues.Reset(SampleCount);
 	HeightValues.Init(DefaultHeight, SampleCount);
-	HeightBulkData.Init(HeightValues.GetData(), HeightValues.Num() * HeightValues.GetTypeSize());
 
 	return HeightValues;
 }
@@ -729,7 +713,6 @@ TArray<uint8>& FLandscapeTextureResource::EditPhysMatValues(int32 SampleCount)
 	const uint8 DefaultPhysMat = INDEX_NONE;
 	PhysMatValues.Reset(SampleCount);
 	PhysMatValues.Init(DefaultPhysMat, SampleCount);
-	PhysMatBulkData.Init(PhysMatValues.GetData(), PhysMatValues.Num() * PhysMatValues.GetTypeSize());
 
 	return PhysMatValues;
 }

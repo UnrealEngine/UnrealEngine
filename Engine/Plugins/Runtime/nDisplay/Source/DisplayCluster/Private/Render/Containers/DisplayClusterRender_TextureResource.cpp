@@ -4,36 +4,6 @@
 #include "Containers/ResourceArray.h"
 #include "RenderingThread.h"
 
-/**
- * Container for texture data
- */
-class FDisplayClusterResourceBulkData : public FResourceBulkDataInterface
-{
-public:
-	FDisplayClusterResourceBulkData(const void* InData, uint32_t InDataSize)
-		: Data(InData)
-		, DataSize(InDataSize)
-	{ }
-
-public:
-	virtual const void* GetResourceBulkData() const
-	{
-		return Data;
-	}
-
-	virtual uint32 GetResourceBulkDataSize() const
-	{
-		return DataSize;
-	}
-
-	virtual void Discard()
-	{ }
-
-private:
-	const void* Data;
-	uint32_t    DataSize;
-};
-
 //---------------------------------------------------------------------------------------
 // FDisplayClusterRender_TextureResource
 //---------------------------------------------------------------------------------------
@@ -149,7 +119,7 @@ void FDisplayClusterRender_TextureResource::InitRHI(FRHICommandListBase&)
 	}
 
 	const uint32 DataSize = CalculateImageBytes(Width, Height, 1, PixelFormat);
-	FDisplayClusterResourceBulkData BulkDataInterface(TextureData, DataSize);
+	FResourceBulkDataArrayView BulkDataInterface(TextureData, DataSize);
 
 	// Create a texture from the data in memory.
 	const FRHITextureCreateDesc Desc =

@@ -129,54 +129,6 @@ void UVectorField::InitInstance(class FVectorFieldInstance* Instance, bool bPrev
 	UVectorFieldStatic implementation.
 ------------------------------------------------------------------------------*/
 
-
-/**
- * Bulk data interface for initializing a static vector field volume texture.
- */
-class FVectorFieldStaticResourceBulkDataInterface : public FResourceBulkDataInterface
-{
-public:
-
-	/** Initialization constructor. */
-	FVectorFieldStaticResourceBulkDataInterface( void* InBulkData, uint32 InBulkDataSize )
-		: BulkData(InBulkData)
-		, BulkDataSize(InBulkDataSize)
-	{
-	}
-
-	/** 
-	 * @return ptr to the resource memory which has been preallocated
-	 */
-	virtual const void* GetResourceBulkData() const override
-	{
-		check(BulkData != NULL);
-		return BulkData;
-	}
-
-	/** 
-	 * @return size of resource memory
-	 */
-	virtual uint32 GetResourceBulkDataSize() const override
-	{
-		check(BulkDataSize > 0);
-		return BulkDataSize;
-	}
-
-	/**
-	 * Free memory after it has been used to initialize RHI resource 
-	 */
-	virtual void Discard() override
-	{
-	}
-
-private:
-
-	/** Pointer to the bulk data. */
-	void* BulkData;
-	/** Size of the bulk data in bytes. */
-	uint32 BulkDataSize;
-};
-
 /**
  * Resource for static vector fields.
  */
@@ -217,7 +169,7 @@ public:
 		if (VolumeData && GSupportsTexture3D)
 		{
 			const uint32 DataSize = SizeX * SizeY * SizeZ * sizeof(FFloat16Color);
-			FVectorFieldStaticResourceBulkDataInterface BulkDataInterface(VolumeData, DataSize);
+			FResourceBulkDataArrayView BulkDataInterface(VolumeData, DataSize);
 
 			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create3D(TEXT("FVectorFieldStaticResource"), SizeX, SizeY, SizeZ, PF_FloatRGBA)

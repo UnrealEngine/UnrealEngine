@@ -129,6 +129,50 @@ public:
 	}
 };
 
+/** Utility to do a simple upload of data from an array managed by the caller. */
+struct FResourceBulkDataArrayView : public FResourceBulkDataInterface
+{
+	const void* const Data;
+	const uint32 SizeInBytes;
+
+	FResourceBulkDataArrayView() = delete;
+
+	[[nodiscard]] explicit FResourceBulkDataArrayView(const void* InData, uint32 InSizeInBytes)
+		: Data(InData)
+		, SizeInBytes(InSizeInBytes)
+	{
+	}
+
+	template<typename ElementType>
+	[[nodiscard]] explicit FResourceBulkDataArrayView(TConstArrayView<ElementType> View)
+		: Data(View.GetData())
+		, SizeInBytes(View.Num()* View.GetTypeSize())
+	{
+	}
+
+	template<typename ElementType, typename AllocatorType>
+	[[nodiscard]] explicit FResourceBulkDataArrayView(const TArray<ElementType, AllocatorType>& InArray)
+		: FResourceBulkDataArrayView(MakeArrayView(InArray))
+	{
+	}
+
+	// FResourceArrayUploadInterface
+	[[nodiscard]] virtual const void* GetResourceBulkData() const final
+	{
+		return Data;
+	}
+
+	[[nodiscard]] virtual uint32 GetResourceBulkDataSize() const final
+	{
+		return SizeInBytes;
+	}
+
+	virtual void Discard() final
+	{
+		// do nothing
+	}
+};
+
 
 /**
  * Allows for direct GPU mem allocation for texture resource.
