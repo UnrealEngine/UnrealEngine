@@ -72,7 +72,7 @@ void FMeshDiffusionIntegrator::Initialize(const FDynamicMesh3& DynamicMesh, cons
 	ss << Eigen::MatrixXd(M) << std::endl;
 
 	FString Foo = ss.str().c_str();
-	FPlatformMisc::LowLevelOutputDebugStringf(*Foo);
+	FPlatformMisc::LowLevelOutputDebugString(*Foo);
 #endif
 
 }

@@ -2314,7 +2314,7 @@ static void BuildErrorStringAndReport(const FShaderDiagnosticInfo& DiagInfo, FSt
 		{
 			// Using OutputDebugString to avoid any text getting added before the filename,
 			// Which will throw off VS.NET's ability to take you directly to the file and line of the error when double clicking it in the output window.
-			FPlatformMisc::LowLevelOutputDebugStringf(*UniqueErrorString);
+			FPlatformMisc::LowLevelOutputDebugString(*UniqueErrorString);
 		}
 		else
 		{

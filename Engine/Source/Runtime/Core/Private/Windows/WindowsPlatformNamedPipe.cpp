@@ -20,7 +20,7 @@ static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage)
 		uint32 Error = GetLastError();
 		const TCHAR* Buffer = FWindowsPlatformMisc::GetSystemErrorMessage(ErrorBuffer, MAX_SPRINTF, Error);
 		FString Message = FString::Printf(TEXT("FAILED (%s) with GetLastError() %d: %s!\n"), InMessage, Error, ErrorBuffer);
-		FPlatformMisc::LowLevelOutputDebugStringf(*Message);
+		FPlatformMisc::LowLevelOutputDebugString(*Message);
 		UE_LOG(LogWindows, Fatal, TEXT("%s"), *Message);
 	}
 	verify(bResult != 0);
