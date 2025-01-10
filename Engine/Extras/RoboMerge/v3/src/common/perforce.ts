@@ -2,7 +2,7 @@
 import { execFile, ExecFileOptions } from 'child_process';
 import * as path from 'path';
 // should really separate out RM-specific operations, but no real gain at the moment
-import { isUserAKnownBot, postToRobomergeAlerts } from '../robo/notifications';
+import { isUserAKnownBot, isUserSlackGroup, postToRobomergeAlerts } from '../robo/notifications';
 import { roboAnalytics } from '../robo/roboanalytics';
 import { ContextualLogger, NpmLogLevel } from './logger';
 import { Vault } from '../robo/vault'
@@ -1601,7 +1601,7 @@ export class PerforceContext {
 	}
 
 	async getUser(username: string) {
-		if (username.length > 0 && !username.startsWith('@') && !username.startsWith('<') && !isUserAKnownBot(username)) {
+		if (username.length > 0 && !isUserSlackGroup(username) && !isUserAKnownBot(username)) {
 			try {
 				return (await this.execAndParse(null, ['users', username], {quiet:true}))[0]
 			}

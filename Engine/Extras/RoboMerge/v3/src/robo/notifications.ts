@@ -77,10 +77,23 @@ export async function postMessageToChannel(message: string, channel: string, sty
 //////////
 // Utils
 
-// make a Slack notifcation link for a user
+// make a Slack notification link for a user
 function atifyUser(user: string) {
 	// don't @ names of bots (currently making them tt style for Slack)
-	return isUserAKnownBot(user) ? `\`${user}\`` : user.startsWith('@') || user.startsWith('<') ? user : '@' + user
+	return isUserAKnownBot(user) ? `\`${user}\`` : isUserSlackGroup(user) ? user : '@' + user
+}
+
+export function isUserSlackGroup(user: string) {
+	return user.startsWith('@') || user.startsWith('<')
+}
+
+export async function getPingTarget(userEmail: string|null, owner: string, slackMessages: SlackMessages) {
+	const slackUser = userEmail ? await slackMessages.getSlackUser(userEmail) : null
+	return slackUser 
+	? `<@${slackUser}>` 
+	: isUserSlackGroup(owner)
+		? owner 
+		: `@${owner}`
 }
 
 function generatePersistedSlackMessageKey(sourceCl: number, targetBranchArg: BranchArg, channel: string) {
@@ -528,12 +541,7 @@ export class BotNotifications implements BotEventHandler {
 		const issue = blockage.failure.kind.toLowerCase()
 
 		const userEmail = await blockage.ownerEmail
-		const slackUser = userEmail ? await this.slackMessages.getSlackUser(userEmail) : null
-		const channelPing = slackUser 
-		                        ? `<@${slackUser}>` 
-		                        : blockage.owner.startsWith('@') || blockage.owner.startsWith('<')
-		                              ? blockage.owner 
-		                              : `@${blockage.owner}`
+		const channelPing = await getPingTarget(userEmail, blockage.owner, this.slackMessages)
 
 		const isBotUser = isUserAKnownBot(blockage.owner)
 		const text =

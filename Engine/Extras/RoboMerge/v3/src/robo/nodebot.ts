@@ -14,7 +14,7 @@ import { MergeAction, OperationResult, PendingChange, resolveBranchArg, StompedR
 import { Conflicts } from './conflicts';
 import { EdgeBot, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
-import { makeClLink, SlackMessages } from './notifications';
+import { getPingTarget, isUserSlackGroup, makeClLink, SlackMessages } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
 import { Context } from './settings';
@@ -2340,7 +2340,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				
 						let triager = getNagProperty("triager")
 
-						if (triager && !triager.startsWith('@') && !triager.startsWith('<'))
+						if (triager && !isUserSlackGroup(triager))
 						{
 							const emailAddress = await this.findEmail(triager)
 							if (emailAddress)
@@ -2360,14 +2360,16 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 							}
 						}
 
+						const channelPing = await getPingTarget(await this.p4.getEmail(conflict.owner), conflict.owner, this.slackMessages)
+
 						const nagMessage: SlackMessage = {
-							text: `${triager ? triager + ' ' : ''}RoboMerge blocked for more than ${timeDesc}`,
+							text: `${triager ? triager + ' ' : ''}${channelPing} RoboMerge blocked for more than ${timeDesc}`,
 							style: SlackMessageStyles.DANGER,
 							channel: this.branchGraph.config.slackChannel,
 							mrkdwn: true
 						}
 
-						this.nodeBotLogger.info(`Sending nag notification to ${conflict.owner} after ${Math.floor(ageMinutes)} minutes`)
+						this.nodeBotLogger.info(`Sending nag notification to ${triager ? triager + ' and ' : ''}${conflict.owner} after ${Math.floor(ageMinutes)} minutes`)
 						const branchName =  (conflict.kind === "Syntax error" ? conflict.kind : conflict.targetBranchName || conflict.blockedBranchName)
 						this.slackMessages.postReply(conflict.cl, branchName, nagMessage)
 					}
