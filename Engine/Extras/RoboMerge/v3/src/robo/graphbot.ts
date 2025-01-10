@@ -185,6 +185,9 @@ export class GraphBot implements BotEventHandler {
 		this.botLogger.info(msg)
 		postToRobomergeAlerts(msg)
 
+		this.botLogger.info('Marking workspaces to be recleaned')
+		await p4util.clearCleanedWorkspaces(this.branchGraph.botname)
+
 		await this.startBotsAsync()
 	}
 

@@ -507,7 +507,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			if (existingWorkspaceInfo[0].IsUnloaded) {
 				await p4.reloadWorkspace(workspaceName, edgeServerAddress)
 			}
-			await p4util.cleanWorkspace(this.logger, p4, {name: workspaceName, directory: path}, this.targetBranch.rootPath, edgeServerAddress)
+			await p4util.cleanWorkspace(this.logger, p4, this.graphBotName, {name: workspaceName, directory: path}, this.targetBranch.rootPath, edgeServerAddress)
 		}
 		else {
 			const params: any = {};

@@ -23,8 +23,16 @@ function getWorkspaceID(serverAddress: string | undefined, workspaceName: string
 }
 // true has been cleaned, false is being cleaned, undefined needs cleaning
 let cleanedWorkspaces: Map<WorkspaceID, boolean> = new Map()
+let workspacesByBot: Map<string, Set<WorkspaceID>> = new Map()
 
-export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceContext, workspace: Workspace, workspaceRoot: string, edgeServerAddress?: string) {
+export async function clearCleanedWorkspaces(botName: string) {
+	for (const workspaceID of (workspacesByBot.get(botName) || [])) {
+		cleanedWorkspaces.delete(workspaceID)
+	}
+	workspacesByBot.delete(botName)
+}
+
+export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceContext, botName: string, workspace: Workspace, workspaceRoot: string, edgeServerAddress?: string) {
 	
 	const workspaceID: WorkspaceID = getWorkspaceID(p4.serverAddress, workspace.name)
 
@@ -42,6 +50,7 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 
 	logger.info(`Cleaning ${workspace.name}`)
 	cleanedWorkspaces.set(workspaceID, false)
+	workspacesByBot.set(botName, (workspacesByBot.get(botName) || new Set<string>()).add(workspaceID))
 	const changes = await p4.get_pending_changes(workspace.name) as Change[]
 
 	// revert any pending changes left over from previous runs

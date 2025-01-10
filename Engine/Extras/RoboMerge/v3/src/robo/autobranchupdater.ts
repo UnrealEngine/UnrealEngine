@@ -224,7 +224,7 @@ export class AutoBranchUpdater implements Bot {
 			if (workspaceQueryResult[0].IsUnloaded) {
 				await this.p4.reloadWorkspace(workspace.name)
 			}
-			await p4util.cleanWorkspace(this.abuLogger, this.p4, workspace, workspace.depotpath)
+			await p4util.cleanWorkspace(this.abuLogger, this.p4, this.graphBot.branchGraph.botname, workspace, workspace.depotpath)
 		}
 
 		const {depotpath, realFilepath, mirrorFilepath} = workspace
