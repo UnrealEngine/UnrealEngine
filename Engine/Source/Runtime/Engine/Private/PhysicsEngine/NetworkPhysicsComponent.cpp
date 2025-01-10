@@ -61,7 +61,7 @@ namespace PhysicsReplicationCVars
 		bool bAllowInputExtrapolation = true;
 		static FAutoConsoleVariableRef CVarResimAllowInputExtrapolation(TEXT("np2.Resim.AllowInputExtrapolation"), bAllowInputExtrapolation, TEXT("When true and not locally controlled, allow inputs to be extrapolated from last known and if there is a gap allow interpolation between two known inputs."));
 		bool bValidateDataOnGameThread = false;
-		static FAutoConsoleVariableRef CVarResimValidateDataOnGameThread(TEXT("np2.Resim.ValidateDataOnGameThread"), bValidateDataOnGameThread, TEXT("When true, perform server-side input validation through FNetworkPhysicsData::ValidateData on the Game Thread. If false, perform the call on the Physics Thread."));
+		static FAutoConsoleVariableRef CVarResimValidateDataOnGameThread(TEXT("np2.Resim.ValidateDataOnGameThread"), bValidateDataOnGameThread, TEXT("When true, perform server-side input validation through FNetworkPhysicsData::ValidateData on the Game Thread, note that LocalFrame will be the same as ServerFrame on Game Thread. If false, perform the call on the Physics Thread."));
 		bool bApplySimProxyStateAtRuntime = false;
 		static FAutoConsoleVariableRef CVarResimApplySimProxyStateAtRuntime(TEXT("np2.Resim.ApplySimProxyStateAtRuntime"), bApplySimProxyStateAtRuntime, TEXT("When true, call ApplyData on received states for simulated proxies at runtime."));
 		bool bApplySimProxyInputAtRuntime = true;
@@ -624,6 +624,12 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 	if (NetworkPhysicsComponent_Internal)
 	{
 		const bool bIsServer = HasServerWorld();
+		if (!bIsServer && !IsNetworkPhysicsTickOffsetAssigned())
+		{
+			// Don't replicate data to the server until networked physics is setup with a synchronized physics tick offset
+			return;
+		}
+
 		while (Chaos::TSimCallbackOutputHandle<FAsyncNetworkPhysicsComponentOutput> AsyncOutput = NetworkPhysicsComponent_Internal->PopFutureOutputData_External())
 		{
 			if (AsyncOutput->InputsToNetwork_Owner.IsSet())
@@ -649,10 +655,12 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 						}
 					}
 
-					// TODO, Only copy/replicate data if InputFrame is INDEX_NONE i.e. the input has been altered by the server
+					// Only replicate data to owning client if bDataAltered is true i.e. the input has been altered by the server
+					ReplicatedInputs.History->ResizeDataHistory(AsyncOutput->InputData->CountAlteredData(/*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false), EAllowShrinking::Yes);
+					ReplicatedInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
 
 					// Server sends inputs through property replication to owning client
-					if (AsyncOutput->InputData->CopyAllData(*ReplicatedInputs.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false))
+					if (AsyncOutput->InputData->CopyAlteredData(*ReplicatedInputs.History, /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ bEnableReliableFlow == false))
 					{
 						MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedInputs, this);
 					}
@@ -868,6 +876,7 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 
 		AsyncInput->InputData->ResetFast();
 		AsyncInput->InputData->ResizeDataHistory(ClientInputs.History->GetHistorySize(), EAllowShrinking::No);
+		AsyncInput->InputData->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
 		ClientInputs.History->CopyAllData(*AsyncInput->InputData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
 
 		// Send received inputs to remote clients
@@ -1005,6 +1014,15 @@ bool UNetworkPhysicsComponent::IsLocallyControlled() const
 	if (APlayerController* PlayerController = GetPlayerController())
 	{
 		return PlayerController->IsLocalController();
+	}
+	return false;
+}
+
+bool UNetworkPhysicsComponent::IsNetworkPhysicsTickOffsetAssigned() const
+{
+	if (APlayerController* PlayerController = GetPlayerController())
+	{
+		return PlayerController->GetNetworkPhysicsTickOffsetAssigned();
 	}
 	return false;
 }
@@ -1387,8 +1405,8 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 				if (bIsServer && InputHistory->GetLatestFrame() < PhysicsStep && PhysicsData)
 				{
 #if DEBUG_NETWORK_PHYSICS
-					UE_LOG(LogChaos, Log, TEXT("SERVER | PT | Input Buffer Empty, Injecting Received Input at frame %d || LocalFrame = %d || ServerFrame = %d || InputFrame = %d || Data: %s || Actor: %s")
-						, PhysicsStep, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->InputFrame, *PhysicsData->DebugData(), *GetActorName());
+					UE_LOG(LogChaos, Log, TEXT("SERVER | PT | Input Buffer Empty, Injecting Received Input at frame %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || Data: %s || Actor: %s")
+						, PhysicsStep, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData(), *GetActorName());
 #endif
 					
 					// Record data in InputHistory
@@ -1484,8 +1502,8 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 			{
 				PhysicsData->ApplyData(ActorComponent.Get());
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("			Applying extracted state from history | bExactFrame = %d | LocalFrame = %d | ServerFrame = %d | InputFrame = %d | Data: %s")
-					, bExactFrame, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->InputFrame, *PhysicsData->DebugData());
+				UE_LOG(LogChaos, Log, TEXT("			Applying extracted state from history | bExactFrame = %d | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | Data: %s")
+					, bExactFrame, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
 #endif
 			}
 #if DEBUG_NETWORK_PHYSICS
@@ -1566,7 +1584,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				}
 
 				// If the extracted input data was altered (extrapolated, interpolated) on the server, record it into the history for it to get replicated to clients
-				if (bIsServer && PhysicsData->InputFrame == INDEX_NONE)
+				if (bIsServer && PhysicsData->bDataAltered)
 				{
 					// Check that buffer is not empty
 					if (PhysicsStep <= InputHistory->GetLatestFrame())
@@ -1595,8 +1613,8 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 
 #if DEBUG_NETWORK_PHYSICS
 				{
-					UE_LOG(LogChaos, Log, TEXT("			Applying extracted input from history | LocalFrame = %d | ServerFrame = %d | InputFrame = %d | IsResim = %d | IsLocallyControlled = %d | InputDecay = %f | Data: %s")
-						, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->InputFrame, bIsSolverResim, IsLocallyControlled(), GetCurrentInputDecay(PhysicsData), *PhysicsData->DebugData());
+					UE_LOG(LogChaos, Log, TEXT("			Applying extracted input from history | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | IsResim = %d | IsLocallyControlled = %d | InputDecay = %f | Data: %s")
+						, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, bIsSolverResim, IsLocallyControlled(), GetCurrentInputDecay(PhysicsData), *PhysicsData->DebugData());
 				}
 #endif
 			}
@@ -1650,8 +1668,8 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 
 #if DEBUG_NETWORK_PHYSICS
 			{
-				UE_LOG(LogChaos, Log, TEXT("		Recording input into history | LocalFrame = %d | ServerFrame = %d | InputFrame = %d | Input: %s ")
-					, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->InputFrame, *PhysicsData->DebugData());
+				UE_LOG(LogChaos, Log, TEXT("		Recording input into history | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | Input: %s ")
+					, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
 			}
 #endif
 		}
@@ -1662,21 +1680,9 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 
 		if (StateHistory && StateData && bShouldCacheStateHistory)
 		{
-			// Compute of the local frame coming from the client that was used to generate this state
-			int32 InputFrame = INDEX_NONE;
-			if (InputData)
-			{
-				FNetworkPhysicsData* PhysicsData = InputData.Get();
-				if (InputHistory && InputHistory->ExtractData(PhysicsStep, false, PhysicsData, true))
-				{
-					InputFrame = PhysicsData->InputFrame;
-				}
-			}
-
 			// Prepare to gather state data
 			FNetworkPhysicsData* PhysicsData = StateData.Get();
 			PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
-			PhysicsData->InputFrame = InputFrame;
 
 			// Gather input data from implementation
 			PhysicsData->BuildData(ActorComponent.Get());
@@ -1686,8 +1692,8 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 
 #if DEBUG_NETWORK_PHYSICS
 			{
-				UE_LOG(LogChaos, Log, TEXT("		Recording state into history | LocalFrame = %d | ServerFrame = %d | InputFrame = %d | State: %s ")
-					, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->InputFrame, *PhysicsData->DebugData());
+				UE_LOG(LogChaos, Log, TEXT("		Recording state into history | LocalFrame = %d | ServerFrame = %d | bDataAltered = %d | State: %s ")
+					, PhysicsData->LocalFrame, PhysicsData->ServerFrame, PhysicsData->bDataAltered, *PhysicsData->DebugData());
 			}
 #endif
 		}

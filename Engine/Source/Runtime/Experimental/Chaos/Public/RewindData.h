@@ -51,6 +51,9 @@ struct FBaseRewindHistory
 	* @param bIncludeUnimportant = If to include unimportant data entries
 	* @param bIncludeImportant = If to include important data entries */
 	FORCEINLINE virtual int32 CountValidData(const uint32 StartFrame, const uint32 EndFrame, const bool bIncludeUnimportant = true, const bool bIncludeImportant = false) { return 0; }
+	
+	/** Find how many entries that have been marked as altered, meaning the server has altered the data so that it doesn't match the received data from the client */
+	FORCEINLINE virtual int32 CountAlteredData(const bool bIncludeUnimportant = true, const bool bIncludeImportant = false) { return 0; }
 
 	/** Mark frame important or unimportant
 	* @param Frame = use INDEX_NONE to set importance on all entries */
@@ -80,6 +83,11 @@ struct FBaseRewindHistory
 	* @param bIncludeUnimportant = If to copy unimportant data entries
 	* @param bIncludeImportant = If to copy important data entries */
 	virtual bool CopyAllData(Chaos::FBaseRewindHistory& OutHistory, bool bIncludeUnimportant = true, bool bIncludeImportant = false) { return false; }
+
+	/** Copy altered data from local history into into @param OutHistory
+	* @param bIncludeUnimportant = If to copy unimportant data entries
+	* @param bIncludeImportant = If to copy important data entries */
+	virtual bool CopyAlteredData(Chaos::FBaseRewindHistory& OutHistory, bool bIncludeUnimportant = true, bool bIncludeImportant = false) { return false; }
 
 	/** Copy data from local history into @param OutHistory
 	* @param StartFrame = Included
@@ -157,6 +165,7 @@ struct TDataRewindHistory : public FBaseRewindHistory
 	/** Initialize history */
 	virtual void Initialize()
 	{
+		LatestFrame = INDEX_NONE;
 		// Iterate over current data to find latest frame
 		for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
 		{
@@ -240,10 +249,10 @@ public :
 
 				// Don't update LocalFrame here so that it can be used to check if this data was grabbed from the correct frame or not
 				ExtractedData.ServerFrame = DataHistory[MinFrameIndex].ServerFrame + DeltaFrame;
-				ExtractedData.InputFrame = INDEX_NONE; // Clear InputFrame since this history entry is now altered and doesn't correspond to the source entry with the same InputFrame
+				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Interpolating data between frame %d and %d - > [%d %d]"), DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, static_cast<DataType*>(HistoryData)->InputFrame, static_cast<DataType*>(HistoryData)->ServerFrame);
+				UE_LOG(LogChaos, Log, TEXT("		Interpolating data between frame %d and %d - > [%d]"), DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, static_cast<DataType*>(HistoryData)->ServerFrame);
 #endif
 				return true;
 			}
@@ -256,7 +265,7 @@ public :
 
 				// Don't update LocalFrame here so that it can be used to check how many frames ahead of the last entry we are currently
 				ExtractedData.ServerFrame = DataHistory[MinFrameIndex].ServerFrame + DeltaFrame;
-				ExtractedData.InputFrame = INDEX_NONE; // Clear InputFrame since this history entry is now altered and doesn't correspond to the source entry with the same InputFrame
+				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
 #if DEBUG_NETWORK_PHYSICS
 				UE_LOG(LogChaos, Log, TEXT("		Setting data to frame %d"), DataHistory[MinFrameIndex].LocalFrame);
@@ -283,7 +292,7 @@ public :
 			if (FromFrame == DataHistory[FromIndex].LocalFrame)
 			{
 				static_cast<DataType*>(ToData)->MergeData(DataHistory[FromIndex]);
-				static_cast<DataType*>(ToData)->InputFrame = INDEX_NONE; // Clear InputFrame since this history entry is now altered and doesn't correspond to the source entry with the same InputFrame
+				static_cast<DataType*>(ToData)->bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 			}
 		}
 	}

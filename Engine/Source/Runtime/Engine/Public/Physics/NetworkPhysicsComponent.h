@@ -61,23 +61,40 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		}
 	}
 
-	virtual int32 CountValidData(const uint32 StartFrame, const uint32 EndFrame, const bool bIncludeUnimportant = true, const bool bIncludeImportant = false)
+	virtual int32 CountValidData(const uint32 StartFrame, const uint32 EndFrame, const bool bIncludeUnimportant = true, const bool bIncludeImportant = false) override
 	{
 		// Find how many entries are valid in frame range
 		DataType FrameData;
 		int32 Count = 0;
-		for (uint32 CopyFrame = StartFrame; CopyFrame <= EndFrame; ++CopyFrame)
+		for (uint32 Frame = StartFrame; Frame <= EndFrame; ++Frame)
 		{
-			const int32 CopyIndex = Super::GetFrameIndex(CopyFrame);
-			if (CopyFrame == Super::DataHistory[CopyIndex].LocalFrame)
+			const int32 Index = Super::GetFrameIndex(Frame);
+			if (Frame == Super::DataHistory[Index].LocalFrame)
 			{
-				FrameData = Super::DataHistory[CopyIndex];
+				FrameData = Super::DataHistory[Index];
 
 				// Check if we should include unimportant and/or important data
 				if ((!FrameData.bImportant && bIncludeUnimportant) || (FrameData.bImportant && bIncludeImportant))
 				{
 					Count++;
 				}
+			}
+		}
+		return Count;
+	}
+
+	virtual int32 CountAlteredData(const bool bIncludeUnimportant = true, const bool bIncludeImportant = false) override
+	{
+		DataType FrameData;
+		int32 Count = 0;
+		for (int32 Index = 0; Index < Super::NumFrames; ++Index)
+		{
+			FrameData = Super::DataHistory[Index];
+
+			// Check if we should include unimportant and/or important data
+			if (FrameData.bDataAltered && ((!FrameData.bImportant && bIncludeUnimportant) || (FrameData.bImportant && bIncludeImportant)))
+			{
+				Count++;
 			}
 		}
 		return Count;
@@ -96,9 +113,9 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		else
 		{
 			// Set importance on all frames
-			for (int32 CopyIndex = 0; CopyIndex < Super::NumFrames; ++CopyIndex)
+			for (int32 Index = 0; Index < Super::NumFrames; ++Index)
 			{
-				Super::DataHistory[CopyIndex].bImportant = bImportant;
+				Super::DataHistory[Index].bImportant = bImportant;
 			}
 		}
 
@@ -137,7 +154,26 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 			}
 		}
 		return bHasCopiedData;
+	}
 
+	virtual bool CopyAlteredData(Chaos::FBaseRewindHistory& OutHistory, bool bIncludeUnimportant = true, bool bIncludeImportant = false) override
+	{
+		TNetRewindHistory& OutNetHistory = static_cast<TNetRewindHistory&>(OutHistory);
+		bool bHasCopiedData = false;
+
+		DataType FrameData;
+		for (int32 CopyIndex = 0; CopyIndex < Super::NumFrames; ++CopyIndex)
+		{
+			FrameData = Super::DataHistory[CopyIndex];
+
+			// Check if we should include unimportant and/or important data
+			if (FrameData.bDataAltered && ((!FrameData.bImportant && bIncludeUnimportant) || (FrameData.bImportant && bIncludeImportant)))
+			{
+				OutNetHistory.RecordData(FrameData.LocalFrame, &FrameData);
+				bHasCopiedData = true;
+			}
+		}
+		return bHasCopiedData;
 	}
 
 	virtual bool CopyData(Chaos::FBaseRewindHistory& OutHistory, const uint32 StartFrame, const uint32 EndFrame, bool bIncludeUnimportant = true, bool bIncludeImportant = false) override
@@ -245,8 +281,10 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 	virtual void NetSerialize(FArchive& Ar, UPackageMap* InPackageMap) override
 	{
-		Ar << Super::NumFrames;
-		
+		uint32 NumFramesUnsigned = static_cast<uint32>(Super::NumFrames);
+		Ar.SerializeIntPacked(NumFramesUnsigned);
+		Super::NumFrames = static_cast<int32>(NumFramesUnsigned);
+
 		if (Super::NumFrames > GetMaxArraySize())
 		{
 			UE_LOG(LogTemp, Warning, TEXT("TNetRewindHistory: serialized array of size %d exceeds maximum size %d."), Super::NumFrames, GetMaxArraySize());
@@ -282,7 +320,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 				FrameData = NetDebugHistory.DataHistory[FrameIndex];
 				LocalFrames[FrameIndex] = FrameData.LocalFrame;
 				ServerFrames[FrameIndex] = FrameData.ServerFrame;
-				InputFrames[FrameIndex] = FrameData.InputFrame;
+				InputFrames[FrameIndex] = FrameData.bDataAltered ? 1 : 0; // For now we show the altered state inside the InputFrames array, since that was the main usecase for it when it was implemented
 			}
 		}
 	}
@@ -297,11 +335,11 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		{
 			for (int32 FrameIndex = 0; FrameIndex < Super::NumFrames; ++FrameIndex)
 			{
-				UE_LOG(LogChaos, Log, TEXT("		Index: %d || LocalFrame = %d || ServerFrame = %d || InputFrame = %d || bReceivedData = %d || bImportant = %d  ||  Data: %s")
+				UE_LOG(LogChaos, Log, TEXT("		Index: %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || bReceivedData = %d || bImportant = %d  ||  Data: %s")
 				, FrameIndex
 				, Super::DataHistory[FrameIndex].LocalFrame
 				, Super::DataHistory[FrameIndex].ServerFrame
-				, Super::DataHistory[FrameIndex].InputFrame
+				, Super::DataHistory[FrameIndex].bDataAltered
 				, Super::DataHistory[FrameIndex].bReceivedData
 				, Super::DataHistory[FrameIndex].bImportant
 				, *Super::DataHistory[FrameIndex].DebugData());
@@ -558,19 +596,32 @@ struct FNetworkPhysicsData
 {
 	GENERATED_USTRUCT_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Needed while we have a deprecated property inside the struct
+	FNetworkPhysicsData() = default;
 	virtual ~FNetworkPhysicsData() = default;
+	FNetworkPhysicsData(const FNetworkPhysicsData&) = default;
+	FNetworkPhysicsData(FNetworkPhysicsData&&) = default;
+	FNetworkPhysicsData& operator=(const FNetworkPhysicsData&) = default;
+	FNetworkPhysicsData& operator=(FNetworkPhysicsData&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Server frame at which this data has been generated
+	// Server frame at which this data has been generated 
 	UPROPERTY()
 	int32 ServerFrame = INDEX_NONE;
 
-	// Local frame at which this data has been generated
+	// Local frame at which this data has been generated (not replicated, calculated from ServerFrame - FrameOffset )
 	UPROPERTY()
 	int32 LocalFrame = INDEX_NONE;
 
-	// Input frame used to generate the network data
-	UPROPERTY()
-	int32 InputFrame = INDEX_NONE;
+#if WITH_EDITORONLY_DATA
+	// InputFrame is no longer replicated or used. Use bDataAltered to check if an input has been altered
+	UE_DEPRECATED(5.6, "InputFrame is no longer replicated or used. Use bDataAltered to check if an input has been altered.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InputFrame is no longer replicated or populated. Use bDataAltered to check if an input has been altered"))
+	int32 InputFrame_DEPRECATED = INDEX_NONE;
+#endif
+
+	// If this data was altered so that it doesn't correspond the produced source data (from merging, interpolating or extrapolating)
+	bool bDataAltered = false;
 
 	// If this data was received over the network or locally predicted
 	bool bReceivedData = false;
@@ -581,16 +632,27 @@ struct FNetworkPhysicsData
 	// Serialize the data into/from the archive
 	void SerializeFrames(FArchive& Ar)
 	{
-		Ar << ServerFrame;
-		Ar << LocalFrame;
-		Ar << InputFrame;
+		uint32 ServerFrameUnsigned = 0;
+
+		if (Ar.IsLoading()) // Deserializing
+		{
+			Ar.SerializeIntPacked(ServerFrameUnsigned);
+			ServerFrame = static_cast<int32>(ServerFrameUnsigned) - 1;
+			LocalFrame = ServerFrame; // Temporarily set LocalFrame to ServerFrame, it will get recalculated later in TRewindHistory::ReceiveNewData
+		}
+		else // Serializing
+		{
+			check((ServerFrame + 1) >= 0);
+			ServerFrameUnsigned = static_cast<uint32>(ServerFrame + 1);
+			Ar.SerializeIntPacked(ServerFrameUnsigned);
+		}
 	}
 
 	void PrepareFrame(int32 CurrentFrame, bool bIsServer, int32 ClientFrameOffset)
 	{
 		LocalFrame = CurrentFrame;
 		ServerFrame = bIsServer ? CurrentFrame : CurrentFrame + ClientFrameOffset;
-		InputFrame = CurrentFrame;
+		bDataAltered = false;
 		bReceivedData = false;
 		bImportant = false;
 	}
@@ -664,7 +726,7 @@ struct FNetworkPhysicsData
 
 	bool operator==(const FNetworkPhysicsData& Other) const
 	{
-		return ServerFrame == Other.ServerFrame && LocalFrame == Other.LocalFrame && InputFrame == Other.InputFrame;
+		return ServerFrame == Other.ServerFrame && LocalFrame == Other.LocalFrame;
 	}
 
 	friend UNetworkPhysicsComponent;
@@ -762,6 +824,9 @@ public:
 	
 	// Check if this is controlled locally through relayed inputs or an existing local player controller
 	ENGINE_API bool IsLocallyControlled() const;
+	
+	// Check if networked physics is setup with a synchronized physics tick offset
+	ENGINE_API bool IsNetworkPhysicsTickOffsetAssigned() const;
 
 	/** Mark this as controlled through locally relayed inputs rather than controlled as a pawn through a player controller.
 	* Set if NetworkPhysicsComponent is implemented on an AActor instead of APawn and it's currently being fed inputs, or if this is controlled by the server. 
