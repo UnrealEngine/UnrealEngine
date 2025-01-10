@@ -119,7 +119,7 @@ namespace Gauntlet
 		public bool IsAvailable => true;
 		#endregion
 
-		[AutoParam(60 * 60 * 2.5)] // iOS installs can be slow... 2.5 hour default
+		[AutoParam((int)(60 * 60 * 2.5))] // iOS installs can be slow... 2.5 hour default
 		public int MaxInstallTime { get; protected set; }
 
 		[AutoParam(60 * 15)]
