@@ -522,7 +522,9 @@ bool UE::PipelineCacheUtilities::SaveStablePipelineCacheFile(const FString& Outp
 		int64 TotalNumberOfStableShaderKeys = StableShaderKeyIndexTable.Num();
 		for (const FPermsPerPSO& Item : StableResults)
 		{
+#if DO_CHECK
 			check(UE::PipelineCacheUtilities::Private::SanityCheckActiveSlots(Item));
+#endif
 			UE::PipelineCacheUtilities::Private::SaveActiveSlots(MemWriter, Item);
 
 			FPipelineCacheFileFormatPSO NewPSO = *Item.PSO;
@@ -753,8 +755,9 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 		OriginalPSOs[PermutationGroupIdx].BindCount = ReadVarIntFromArchive(MemReader);
 
 		Item.PSO = &OriginalPSOs[PermutationGroupIdx];
-
+#if DO_CHECK
 		check(UE::PipelineCacheUtilities::Private::SanityCheckActiveSlots(Item));
+#endif
 
 		int64 NumPermutations = ReadVarIntFromArchive(MemReader);
 		Item.Permutations.Reserve(NumPermutations);

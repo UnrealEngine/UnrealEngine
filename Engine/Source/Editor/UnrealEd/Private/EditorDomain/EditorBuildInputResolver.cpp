@@ -216,7 +216,9 @@ TResolveInputRequest<BulkPayloadType, CallbackPayloadType, CallbackType>::TResol
 template <class BulkPayloadType, class CallbackPayloadType, class CallbackType>
 void TResolveInputRequest<BulkPayloadType, CallbackPayloadType, CallbackType>::Cancel()
 {
+#if DO_CHECK
 	check(bCreationComplete);
+#endif
 	if (bCallbackCalled.exchange(true, std::memory_order_relaxed) == false)
 	{
 		Owner.End(this, [this]
@@ -234,7 +236,9 @@ void TResolveInputRequest<BulkPayloadType, CallbackPayloadType, CallbackType>::C
 template <class BulkPayloadType, class CallbackPayloadType, class CallbackType>
 void TResolveInputRequest<BulkPayloadType, CallbackPayloadType, CallbackType>::Wait()
 {
+#if DO_CHECK
 	check(bCreationComplete);
+#endif
 	if (!bCallbackCalled.load(std::memory_order_relaxed))
 	{
 		for (FPayloadData& PayloadData : PayloadDatas)

@@ -846,7 +846,9 @@ const UPoseSearchSchema* FAssetIndexer::GetSchema() const
 #if WITH_EDITOR
 float FAssetIndexer::CalculatePermutationTimeOffset() const
 {
+#if DO_CHECK
 	check(Schema.PermutationsSampleRate > 0 && SearchIndexAsset.IsInitialized());
+#endif
 	const float PermutationTimeOffset = Schema.PermutationsTimeOffset + SearchIndexAsset.GetPermutationIdx() / float(Schema.PermutationsSampleRate);
 	return PermutationTimeOffset;
 }

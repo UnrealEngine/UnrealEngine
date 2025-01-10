@@ -425,7 +425,9 @@ void FJsonArchiveInputFormatter::Serialize(FString& Value)
 	bool bSuccess =
 #endif
 		ValueStack.Top()->TryGetString(Value);
+#if DO_CHECK
 	check(bSuccess || ValueStack.Top()->IsNull());
+#endif
 	Value.RemoveFromStart(TEXT("String:"));
 }
 
