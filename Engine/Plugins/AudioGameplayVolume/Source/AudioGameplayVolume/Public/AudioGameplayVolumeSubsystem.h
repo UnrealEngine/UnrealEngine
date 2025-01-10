@@ -43,7 +43,6 @@ struct FAudioGameplayProxyUpdateResult
 {
 	TSet<uint32> EnteredProxies;
 	TSet<uint32> ExitedProxies;
-	bool bForceUpdate = false;
 };
 
 /**
