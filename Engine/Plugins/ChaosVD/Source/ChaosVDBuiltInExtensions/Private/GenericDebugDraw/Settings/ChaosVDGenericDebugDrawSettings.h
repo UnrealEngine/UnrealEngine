@@ -19,7 +19,7 @@ enum class EChaosVDGenericDebugDrawVisualizationFlags : uint32
 ENUM_CLASS_FLAGS(EChaosVDGenericDebugDrawVisualizationFlags);
 
 UCLASS(config=ChaosVD, PerObjectConfig)
-class UChaosVDGenericDebugDrawSettings : public UChaosVDSettingsObjectBase
+class UChaosVDGenericDebugDrawSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()
 

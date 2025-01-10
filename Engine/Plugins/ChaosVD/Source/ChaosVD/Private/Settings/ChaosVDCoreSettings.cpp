@@ -45,6 +45,12 @@ void UChaosVDSettingsObjectBase::BroadcastSettingsChanged()
 void UChaosVDVisualizationSettingsObjectBase::BroadcastSettingsChanged()
 {
 	Super::BroadcastSettingsChanged();
-	SChaosVDPlaybackViewport::ExecuteExternalViewportInvalidateRequest();
-}
 
+	// All geometry related operations are queued and de-duplicated at the end of the frame before being applied
+	// Therefore we need to wait one frame to invalidate the viewport
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float DeltaTime)
+	{
+		SChaosVDPlaybackViewport::ExecuteExternalViewportInvalidateRequest();
+		return false;
+	}));
+}

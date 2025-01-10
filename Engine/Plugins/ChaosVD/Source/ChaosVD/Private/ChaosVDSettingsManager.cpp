@@ -41,6 +41,9 @@ UChaosVDSettingsObjectBase* FChaosVDSettingsManager::GetSettingsObject(UClass* S
 
 	UChaosVDSettingsObjectBase* NewSettingsObject = NewObject<UChaosVDSettingsObjectBase>(SettingsOuter, SettingsClass);
 
+	// Needed so any changes are added to the undo buffer
+	NewSettingsObject->SetFlags(RF_Transactional);
+
 	AvailableSettingsObject.Add(SettingsClass, NewSettingsObject);
 
 	return NewSettingsObject;
