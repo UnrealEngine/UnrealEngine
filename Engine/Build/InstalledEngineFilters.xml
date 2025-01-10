@@ -522,8 +522,6 @@
 		Engine/Source/ThirdParty/Oculus/LibOVRAudio/*.tps
 		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/LibOVRAvatar/lib/win64/*.lib
 		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/*.tps
-		Engine/Source/ThirdParty/Oculus/LibOVRPlatform/LibOVRPlatform/lib/*.lib
-		Engine/Source/ThirdParty/Oculus/LibOVRPlatform/*.tps
 		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/lib/Win64/*.lib
 		Engine/Source/ThirdParty/Oculus/OVRPlugin/*.tps
 		
@@ -594,9 +592,6 @@
 		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/LibOVRAvatar/lib/*/*.so
 		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/*.tps
 		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/*.xml
-		Engine/Source/ThirdParty/Oculus/LibOVRPlatform/LibOVRPlatform/lib/*.so
-		Engine/Source/ThirdParty/Oculus/LibOVRPlatform/*.tps
-		Engine/Source/ThirdParty/Oculus/LibOVRPlatform/*.xml
 		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/lib/*/*.so
 		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/ExtLibs/*/*.so
 		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/ExtLibs/*.jar
