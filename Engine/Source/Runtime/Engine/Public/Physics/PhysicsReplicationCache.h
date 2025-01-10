@@ -53,7 +53,7 @@ private:
 /** Async Marshal Input */
 struct FPhysicsReplicationCacheAsyncInput : public Chaos::FSimCallbackInput
 {
-	TArray<Chaos::FConstPhysicsObjectHandle> AccessedObjects;
+	mutable TArray<Chaos::FConstPhysicsObjectHandle> AccessedObjects;
 	TArray<Chaos::FConstPhysicsObjectHandle> UnregisterObjects;
 
 	void Reset()

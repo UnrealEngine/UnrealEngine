@@ -22,6 +22,10 @@
 
 namespace Chaos
 {
+	namespace Private
+	{
+		class FPBDIsland;
+	}
 
 /** Base rewind history used in the rewind data */
 struct FBaseRewindHistory
@@ -1989,6 +1993,10 @@ private:
 
 	// Used to block rewinding past a physics change we currently don't handle
 	int32 BlockResimFrame = INDEX_NONE;
+
+	// Properties for EResimFrameValidation::IslandValidation logic
+	TArray<const Private::FPBDIsland*> IslandValidationIslands;
+	TArray<const FGeometryParticleHandle*> IslandValidationIslandParticles;
 
 	template <typename TObj>
 	bool IsResimAndInSync(const TObj& Handle) const { return IsResim() && Handle.SyncState() == ESyncState::InSync; }

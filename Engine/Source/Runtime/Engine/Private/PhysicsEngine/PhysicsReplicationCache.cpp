@@ -169,6 +169,11 @@ void FPhysicsReplicationCacheAsync::OnPhysicsObjectUnregistered_Internal(Chaos::
 {
 	// Unregister physics object from caching state
 	ReplicationCache_Internal.Remove(PhysicsObject);
+	if (const FPhysicsReplicationCacheAsyncInput* AsyncInput = GetConsumerInput_Internal())
+	{
+		// Remove from AsyncInput->AccessedObjects so that we don't potentially add this back again in ProcessAsyncInputs()
+		AsyncInput->AccessedObjects.Remove(PhysicsObject);
+	}
 	bUpdateAfterRemoval = true; // Ensure we produce an async output after this removal, even if the cache is empty
 }
 

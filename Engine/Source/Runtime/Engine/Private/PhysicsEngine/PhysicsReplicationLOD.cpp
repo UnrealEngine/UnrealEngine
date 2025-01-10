@@ -7,6 +7,7 @@
 #include <Components/PrimitiveComponent.h>
 #include "Chaos/ParticleDirtyFlags.h"
 #include "Chaos/DebugDrawQueue.h"
+#include "Chaos/Island/IslandManager.h"
 
 
 namespace PhysicsReplicationLODCVars
@@ -137,7 +138,7 @@ IPhysicsReplicationLODAsync* FPhysicsReplicationLOD::GetPhysicsReplicationLOD_In
 
 bool FPhysicsReplicationLODAsync::IsEnabled() const
 {
-	return (bEnabled || PhysicsReplicationLODCVars::bEnabled); 
+	return (bEnabled || PhysicsReplicationLODCVars::bEnabled) && FocalParticles.Num() > 0;
 }
 
 void FPhysicsReplicationLODAsync::OnPostInitialize_Internal()

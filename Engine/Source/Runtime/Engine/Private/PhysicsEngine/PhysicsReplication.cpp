@@ -18,6 +18,8 @@
 #include "PBDRigidsSolver.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/Particles.h"
+#include "Chaos/Island/IslandManager.h"
+
 
 namespace CharacterMovementCVars
 {
@@ -391,6 +393,12 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 	using namespace Chaos;
 
 	if (ShouldSkipPhysicsReplication())
+	{
+		return;
+	}
+
+	// Don't tick unless we have data to process
+	if (ComponentsToTargets.Num() == 0 && ReplicatedTargetsQueue.Num() == 0)
 	{
 		return;
 	}
@@ -1222,7 +1230,9 @@ void FPhysicsReplicationAsync::CacheResimInteractions()
 		return;
 	}
 
-	ParticlesInResimIslands.Empty(FMath::CeilToInt(static_cast<float>(ParticlesInResimIslands.Num()) * 0.9f));
+	ResimIslands.Reset();
+	ResimIslandsParticles.Reset();
+	ParticlesInResimIslands.Reset();
 
 	Chaos::Private::FPBDIslandManager& IslandManager = RigidsSolver->GetEvolution()->GetIslandManager();
 	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
@@ -1236,7 +1246,9 @@ void FPhysicsReplicationAsync::CacheResimInteractions()
 			if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(POHandle))
 			{
 				// Get a list of particles from the same island as a resim particle is in, i.e. particles interacting with a resim particle
-				for (const Chaos::FGeometryParticleHandle* InteractParticle : IslandManager.FindParticlesInIslands(IslandManager.FindParticleIslands(Handle)))
+				IslandManager.FindParticleIslands(Handle, OUT ResimIslands);
+				IslandManager.FindParticlesInIslands(ResimIslands, OUT ResimIslandsParticles);
+				for (const Chaos::FGeometryParticleHandle* InteractParticle : ResimIslandsParticles)
 				{
 					ParticlesInResimIslands.Add(InteractParticle->GetHandleIdx());
 				}
@@ -1344,19 +1356,19 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 		if (Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
 		{
 			const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
-			int32 TargetSourceClientFrame = (Target.ServerFrame - Target.FrameOffset);
+			int32 TargetClientFrame = (Target.ServerFrame - Target.FrameOffset);
 
 			// If we use Predicitve Interpolation and we should not sleep and the aligned frame from LOD is ahead of the target, perform LOD aligment extrapolation
-			if (!bShouldSleep && LodData->AlignedFrame > TargetSourceClientFrame)
+			if (!bShouldSleep && LodData->AlignedFrame > TargetClientFrame)
 			{
 				// Calculate how far to forward predict and extrapolate target by that amount
-				const int32 FullPredictionFrames = RigidsSolver.GetCurrentFrame() - TargetSourceClientFrame;
+				const int32 FullPredictionFrames = RigidsSolver.GetCurrentFrame() - TargetClientFrame;
 				const float FullPredictionTime = (FullPredictionFrames * GetDeltaTime_Internal());
 				const float AlignedPredictionTime = FullPredictionTime - LodData->AlignedTime;
 				FPhysicsReplicationAsync::ExtrapolateTarget(Target, AlignedPredictionTime);
 
 				// Update tick count based on LOD alignment
-				Target.TickCount = (LodData->AlignedFrame + Target.FrameOffset) - Target.ServerFrame;  
+				Target.TickCount = LodData->AlignedFrame - TargetClientFrame;
 			}
 		}
 	}

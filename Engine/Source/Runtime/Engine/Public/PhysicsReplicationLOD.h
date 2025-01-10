@@ -8,8 +8,14 @@
 #include "Physics/PhysicsInterfaceDeclares.h"
 #include "Physics/PhysicsInterfaceUtils.h"
 #include "PhysicsEngine/PhysicsSettings.h"
-#include "Chaos/Island/IslandManager.h"
 
+namespace Chaos
+{
+	namespace Private
+	{
+		class FPBDIsland;
+	}
+}
 
 enum EPhysicsReplicationLODFlags : uint32
 {

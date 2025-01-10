@@ -9,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Chaos/Island/IslandManager.h"
 
 namespace Chaos
 {
@@ -1225,20 +1226,20 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 	Private::FPBDIslandManager& IslandManager = Solver->GetEvolution()->GetIslandManager();
 
 	// Cache all particles in islands that have a resim triggering particle
-	TArray<const FGeometryParticleHandle*> ResimIslandParticles;
 	if (ResimFrameValidation == (int32)EResimFrameValidation::IslandValidation)
 	{
-		TArray<const Private::FPBDIsland*> ResimIslands;
+		IslandValidationIslands.Reset();
+		IslandValidationIslandParticles.Reset();
 		for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 		{
 			FGeometryParticleHandle* Handle = DirtyParticleInfo.GetObjectPtr();
 			if (IslandManager.GetParticleResimFrame(Handle) != INDEX_NONE)
 			{
-				ResimIslands.AddUnique(IslandManager.GetParticleIsland(Handle));
+				IslandManager.FindParticleIslands(Handle, OUT IslandValidationIslands);
 			}
 		}
 
-		ResimIslandParticles = IslandManager.FindParticlesInIslands(ResimIslands);
+		IslandManager.FindParticlesInIslands(IslandValidationIslands, OUT IslandValidationIslandParticles);
 	}
 
 	// First frame of the history datas
@@ -1251,13 +1252,13 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 		bHasTargetHistory = true;
 		
 #if DEBUG_REWIND_DATA
-		UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | FindValidResimFrame | Processing resim particles | History Frame: %d | Total Particle Count: %d | ResimIslands Particle Count: %d | ResimFrameValidation: %d"), ValidFrame, DirtyParticles.Num(), ResimIslandParticles.Num(), ResimFrameValidation);
+		UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | FindValidResimFrame | Processing resim particles | History Frame: %d | Total Particle Count: %d | ResimIslands Particle Count: %d | ResimFrameValidation: %d"), ValidFrame, DirtyParticles.Num(), IslandValidationIslandParticles.Num(), ResimFrameValidation);
 #endif
 
 		if ((EResimFrameValidation)ResimFrameValidation == EResimFrameValidation::IslandValidation)
 		{
 			// Iterate over islands previously found having resim particles in them and check if the particles in the islands have targets
-			for (const FGeometryParticleHandle* IslandParticle : ResimIslandParticles)
+			for (const FGeometryParticleHandle* IslandParticle : IslandValidationIslandParticles)
 			{
 				// Cache particle handles for objects in islands that need resim
 				if (FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(*IslandParticle))

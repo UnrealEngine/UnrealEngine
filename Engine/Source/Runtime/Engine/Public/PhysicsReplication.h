@@ -18,6 +18,14 @@
 #include "Physics/PhysicsInterfaceUtils.h"
 #include "Physics/NetworkPhysicsSettingsComponent.h"
 
+namespace Chaos
+{
+	namespace Private
+	{
+		class FPBDIsland;
+	}
+}
+
 namespace CharacterMovementCVars
 {
 	extern ENGINE_API int32 SkipPhysicsReplication;
@@ -222,6 +230,8 @@ private:
 	FNetworkPhysicsSettingsAsync SettingsDefault;
 	TMap<Chaos::FConstPhysicsObjectHandle, FReplicatedPhysicsTargetAsync> ObjectToTarget;
 	TMap<Chaos::FConstPhysicsObjectHandle, FNetworkPhysicsSettingsAsync> ObjectToSettings;
+	TArray<const Chaos::Private::FPBDIsland*> ResimIslands;
+	TArray<const Chaos::FGeometryParticleHandle*> ResimIslandsParticles;
 	TArray<int32> ParticlesInResimIslands;
 	TArray<Chaos::FParticleID> ReplicatedParticleIDs;
 
