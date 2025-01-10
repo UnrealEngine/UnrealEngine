@@ -95,6 +95,12 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 				FVTProducerDescription StreamingProducerDesc;
 				IVirtualTexture* StreamingProducer = RuntimeVirtualTexture::CreateStreamingTextureProducer(StreamingTexture, ProducerDesc, StreamingProducerDesc);
 
+				// Copy the layer fallback colors from the streaming virtual texture.
+				for (uint32 LayerIndex = 0u; LayerIndex < ProducerDesc.NumTextureLayers; ++LayerIndex)
+				{
+					ProducerDesc.LayerFallbackColor[LayerIndex] = StreamingProducerDesc.LayerFallbackColor[LayerIndex];
+				}
+
 				if (InComponent->IsStreamingLowMipsOnly())
 				{
 					// Clamp the the runtime virtual texture producer dimensions to the streaming virtual texture dimensions.
