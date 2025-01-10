@@ -660,7 +660,8 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 
 		// #todo(dmp): we had to duplicate the material itself because we cannot make a mid and send that to HV
 		// HV internally makes a MID from whatever is bound, and the MID of a MID workflow appears broken	
-		UMaterial *DuplicateMat = DuplicateObject<UMaterial>(Mat, SVTPreviewComponent);
+		UMaterial* DuplicateMat = DuplicateObject<UMaterial>(Mat, SVTPreviewComponent);
+		DuplicateMat->ClearFlags(RF_Standalone);
 
 		FGuid ExprGuid;
 		DuplicateMat->SetStaticComponentMaskParameterValueEditorOnly("Temperature Mask", false, true, false, false, ExprGuid);
