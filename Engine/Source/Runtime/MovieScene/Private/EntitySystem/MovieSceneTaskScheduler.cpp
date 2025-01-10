@@ -35,60 +35,6 @@ struct FTaskExecutionFlags
 	uint8 bCanInlineSubsequents : 1;
 };
 
-FEntitySystemScheduler::FOptionallyAtomicList::FOptionallyAtomicList()
-	: GameThreadTaskList(TInPlaceType<FArrayList>())
-{
-}
-
-void FEntitySystemScheduler::FOptionallyAtomicList::SetThreadingModel(EEntityThreadingModel InThreadingModel)
-{
-	ensureMsgf(IsEmpty(), TEXT("Should not be trying to change the threading model on a task list that is populated!"));
-
-	if (InThreadingModel == EEntityThreadingModel::NoThreading && !GameThreadTaskList.IsType<FArrayList>())
-	{
-		GameThreadTaskList.Emplace<FArrayList>();
-	}
-	else if (InThreadingModel != EEntityThreadingModel::NoThreading && !GameThreadTaskList.IsType<FLockFreeList>())
-	{
-		GameThreadTaskList.Emplace<FLockFreeList>();
-	}
-}
-
-void FEntitySystemScheduler::FOptionallyAtomicList::Push(FScheduledTask* InTask)
-{
-	switch (GameThreadTaskList.GetIndex())
-	{
-	case 0:  GameThreadTaskList.Get<FLockFreeList>().Push(InTask);       break;
-	case 1:  GameThreadTaskList.Get<FArrayList>().Push(InTask);          break;
-	}
-}
-
-FScheduledTask* FEntitySystemScheduler::FOptionallyAtomicList::Pop()
-{
-	if (FLockFreeList* LockFreeList = GameThreadTaskList.TryGet<FLockFreeList>())
-	{
-		return LockFreeList->Pop();
-	}
-	else
-	{
-		FArrayList* ArrayList = GameThreadTaskList.TryGet<FArrayList>();
-		return ArrayList->Num() != 0 ? ArrayList->Pop() : nullptr;
-	}
-}
-
-bool FEntitySystemScheduler::FOptionallyAtomicList::IsEmpty() const
-{
-	switch (GameThreadTaskList.GetIndex())
-	{
-	case 0:  return GameThreadTaskList.Get<FLockFreeList>().IsEmpty();
-	case 1:  return GameThreadTaskList.Get<FArrayList>().Num() == 0;
-	}
-
-	checkf(false, TEXT("Invalid index encountered in variant"));
-	return true;
-}
-
-
 FScheduledTask::FScheduledTask(FEntityAllocationWriteContext InWriteContextOffset)
 	: StatId(GET_STATID(MovieSceneEval_AnonymousTask))
 	, WriteContextOffset(InWriteContextOffset)
@@ -565,8 +511,6 @@ void FEntitySystemScheduler::ExecuteTasks()
 	check(PreviousNumRemaining == 0);
 
 	ThreadingModel = ThreadingModelToUse;
-	GameThreadTaskList.SetThreadingModel(ThreadingModelToUse);
-
 	// In a transaction we can only support the no-threading mode.
 	check(!AutoRTFM::IsTransactional() || (EEntityThreadingModel::NoThreading == ThreadingModel));
 
@@ -579,12 +523,7 @@ void FEntitySystemScheduler::ExecuteTasks()
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Run Scheduled Tasks");
 		for (int32 Index : InitialTasks)
 		{
-			GameThreadTaskList.Push(const_cast<FScheduledTask*>(&Tasks[Index]));
-		}
-
-		while (const FScheduledTask* Task = GameThreadTaskList.Pop())
-		{
-			Task->Run(this, FTaskExecutionFlags());
+			Tasks[Index].Run(this, FTaskExecutionFlags());
 		}
 
 		check(NumTasksRemaining.Load(ThreadingModel) == 0);
@@ -718,7 +657,7 @@ void FEntitySystemScheduler::PrerequisiteCompleted(const FScheduledTask* Task, i
 		}
 		else if (ThreadingModel == EEntityThreadingModel::NoThreading)
 		{
-			GameThreadTaskList.Push(const_cast<FScheduledTask*>(Task));
+			Task->Run(this, FTaskExecutionFlags());
 		}
 		else if (Task->bForceInline)
 		{

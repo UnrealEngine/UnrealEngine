@@ -8,7 +8,6 @@
 #include "Tasks/Task.h"
 #include "Containers/LockFreeList.h"
 #include "Containers/StringView.h"
-#include "Misc/TVariant.h"
 #include "EntitySystem/RelativePtr.h"
 #include "EntitySystem/IMovieSceneTaskScheduler.h"
 #include "EntitySystem/MovieSceneEntityManager.h"
@@ -347,22 +346,7 @@ private:
 	mutable FEntitySystemMaybeAtomicInt32 NumTasksRemaining = 0;
 
 	FEvent* GameThreadSignal = nullptr;
-
-	struct FOptionallyAtomicList
-	{
-		FOptionallyAtomicList();
-		void SetThreadingModel(EEntityThreadingModel ThreadingModel);
-		void Push(FScheduledTask* InTask);
-		FScheduledTask* Pop();
-		bool IsEmpty() const;
-	private:
-
-		using FLockFreeList = TLockFreePointerListFIFO<FScheduledTask, PLATFORM_CACHE_LINE_SIZE>;
-		using FArrayList    = TArray<FScheduledTask*>;
-		TVariant<FLockFreeList, FArrayList> GameThreadTaskList;
-	};
-
-	mutable FOptionallyAtomicList GameThreadTaskList;
+	mutable TLockFreePointerListFIFO<FScheduledTask, PLATFORM_CACHE_LINE_SIZE> GameThreadTaskList;
 	FEntityAllocationWriteContext WriteContextBase = FEntityAllocationWriteContext::NewAllocation();
 	uint32 SystemSerialIncrement = 0;
 	EEntityThreadingModel ThreadingModel = EEntityThreadingModel::NoThreading;
