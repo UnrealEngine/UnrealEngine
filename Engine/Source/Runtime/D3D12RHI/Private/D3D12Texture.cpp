@@ -284,11 +284,6 @@ FD3D12ResourceDesc FD3D12DynamicRHI::GetResourceDesc(const FRHITextureDesc& Text
 			ActualMSAAQuality,
 			D3D12_RESOURCE_FLAG_NONE);  // Add misc flags later
 
-		if (EnumHasAnyFlags(TextureDesc.Flags, TexCreate_Shared))
-		{
-			ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-		}
-
 		if (EnumHasAnyFlags(TextureDesc.Flags, TexCreate_RenderTargetable))
 		{
 			check(!EnumHasAnyFlags(TextureDesc.Flags, TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable));
@@ -334,6 +329,11 @@ FD3D12ResourceDesc FD3D12DynamicRHI::GetResourceDesc(const FRHITextureDesc& Text
 		{
 			ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 		}
+	}
+
+	if (EnumHasAnyFlags(TextureDesc.Flags, TexCreate_Shared))
+	{
+		ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
 	}
 
 	if (bDenyShaderResource)
