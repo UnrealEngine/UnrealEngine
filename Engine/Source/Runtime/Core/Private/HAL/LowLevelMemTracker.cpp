@@ -3540,95 +3540,124 @@ const UE::LLMPrivate::FTagData* FLowLevelMemTracker::FindTagData(FName TagName, 
 	}
 }
 
-void FLLMScope::Init(ELLMTag TagEnum, bool bInIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride)
+FLLMScope::FLLMScope(ELLMTag TagEnum, bool bInIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride)
 {
-	// This scope does not support TagSets (use FLLMScopeDynamic instead), except for the special case of
-	// anonymized allocations, which are indicated with a TagSet and ELLMTag::EngineMisc
-	LLMCheck((!bInIsStatTag && InTagSet == ELLMTagSet::None) || (TagEnum == ELLMTag::EngineMisc));
-	// ELLMTag::FMalloc is a special tag expected to only be used by the Platform Tracker (see header where defined).
-	LLMCheck((TagEnum != ELLMTag::FMalloc) || (ELLMTracker::Platform == InTracker));
-
-	FLowLevelMemTracker& LLMRef = FLowLevelMemTracker::Get();
-	// We have to check IsEnabled() again after calling Get, because the constructor is called
-	// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
 	if (!FLowLevelMemTracker::IsEnabled())
 	{
-		bEnabled = false;
 		return;
 	}
-	LLMRef.BootstrapInitialise();
 
-	if (!bOverride && LLMRef.GetTracker(InTracker)->GetActiveTagData(InTagSet) != nullptr)
+	// We run the init in the open, because we want to track LLM even in transactions.
+	UE_AUTORTFM_OPEN
 	{
-		bEnabled = false;
-		return;
-	}
+		// This scope does not support TagSets (use FLLMScopeDynamic instead), except for the special case of
+		// anonymized allocations, which are indicated with a TagSet and ELLMTag::EngineMisc
+		LLMCheck((!bInIsStatTag && InTagSet == ELLMTagSet::None) || (TagEnum == ELLMTag::EngineMisc));
+		// ELLMTag::FMalloc is a special tag expected to only be used by the Platform Tracker (see header where defined).
+		LLMCheck((TagEnum != ELLMTag::FMalloc) || (ELLMTracker::Platform == InTracker));
 
-	bEnabled = true;
-	Tracker = InTracker;
-	TagSet = InTagSet;
-	LLMRef.GetTracker(Tracker)->PushTag(TagEnum, InTagSet);
+		FLowLevelMemTracker& LLMRef = FLowLevelMemTracker::Get();
+		// We have to check IsEnabled() again after calling Get, because the constructor is called
+		// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
+		if (FLowLevelMemTracker::IsEnabled())
+		{
+			LLMRef.BootstrapInitialise();
+
+			if (bOverride || LLMRef.GetTracker(InTracker)->GetActiveTagData(InTagSet) == nullptr)
+			{
+				bEnabled = true;
+				Tracker = InTracker;
+				TagSet = InTagSet;
+				LLMRef.GetTracker(Tracker)->PushTag(TagEnum, InTagSet);
+			}
+		}
+	};
+
+	// But remember that if we abort while we hold the scope, we need to destroy the scope.
+	AutoRTFM::PushOnAbortHandler(this, [this] { if (bEnabled) { Destruct(); } });
 }
 
-void FLLMScope::Init(FName TagName, bool bInIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride)
+FLLMScope::FLLMScope(FName TagName, bool bInIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride)
 {
-	FLowLevelMemTracker& LLMRef = FLowLevelMemTracker::Get();
-	// We have to check IsEnabled() again after calling Get, because the constructor is called
-	// from Get, and will set EnabledStae=Disabled if the platform doesn't support it.
 	if (!FLowLevelMemTracker::IsEnabled())
 	{
-		bEnabled = false;
 		return;
 	}
-	LLMRef.BootstrapInitialise();
-	if (!LLMRef.IsTagSetActive(InTagSet))
+
+	// We run the init in the open, because we want to track LLM even in transactions.
+	UE_AUTORTFM_OPEN
 	{
-		bEnabled = false;
-		return;
-	}
+		FLowLevelMemTracker& LLMRef = FLowLevelMemTracker::Get();
+		// We have to check IsEnabled() again after calling Get, because the constructor is called
+		// from Get, and will set EnabledStae=Disabled if the platform doesn't support it.
+		if (FLowLevelMemTracker::IsEnabled())
+		{
+			LLMRef.BootstrapInitialise();
+			if (LLMRef.IsTagSetActive(InTagSet))
+			{
+				if (bOverride || LLMRef.GetTracker(InTracker)->GetActiveTagData(InTagSet) == nullptr)
+				{
+					bEnabled = true;
+					Tracker = InTracker;
+					TagSet = InTagSet;
+	
+					LLMRef.GetTracker(Tracker)->PushTag(TagName, bInIsStatTag, InTagSet);
+				}
+			}
+		}
+	};
 
-	if (!bOverride && LLMRef.GetTracker(InTracker)->GetActiveTagData(InTagSet) != nullptr)
-	{
-		bEnabled = false;
-		return;
-	}
-
-	bEnabled = true;
-	Tracker = InTracker;
-	TagSet = InTagSet;
-
-	LLMRef.GetTracker(Tracker)->PushTag(TagName, bInIsStatTag, InTagSet);
+	// But remember that if we abort while we hold the scope, we need to destroy the scope.
+	AutoRTFM::PushOnAbortHandler(this, [this] { if (bEnabled) { Destruct(); } });
 }
 
-void FLLMScope::Init(const UE::LLMPrivate::FTagData* TagData, bool bInIsStatTag, ELLMTagSet InTagSet,
+FLLMScope::FLLMScope(const UE::LLMPrivate::FTagData* TagData, bool bInIsStatTag, ELLMTagSet InTagSet,
 	ELLMTracker InTracker, bool bOverride)
 {
-	FLowLevelMemTracker& LLMRef = FLowLevelMemTracker::Get();
-	// We have to check IsEnabled() again after calling Get, because the constructor is called
-	// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
 	if (!FLowLevelMemTracker::IsEnabled())
 	{
-		bEnabled = false;
 		return;
 	}
-	LLMRef.BootstrapInitialise();
 
-	if (!bOverride && LLMRef.GetTracker(InTracker)->GetActiveTagData(InTagSet) != nullptr)
+	// We run the init in the open, because we want to track LLM even in transactions.
+	UE_AUTORTFM_OPEN
 	{
-		bEnabled = false;
-		return;
-	}
+		FLowLevelMemTracker& LLMRef = FLowLevelMemTracker::Get();
+		// We have to check IsEnabled() again after calling Get, because the constructor is called
+		// from Get, and will set EnabledState=Disabled if the platform doesn't support it.
+		if (FLowLevelMemTracker::IsEnabled())
+		{
+			LLMRef.BootstrapInitialise();
 
-	bEnabled = true;
-	Tracker = InTracker;
-	TagSet = InTagSet;
-	LLMRef.GetTracker(Tracker)->PushTag(TagData, InTagSet);
+			if (bOverride || LLMRef.GetTracker(InTracker)->GetActiveTagData(InTagSet) == nullptr)
+			{
+				bEnabled = true;
+				Tracker = InTracker;
+				TagSet = InTagSet;
+				LLMRef.GetTracker(Tracker)->PushTag(TagData, InTagSet);
+			}
+		}
+	};
+
+	// But remember that if we abort while we hold the scope, we need to destroy the scope.
+	AutoRTFM::PushOnAbortHandler(this, [this] { if (bEnabled) { Destruct(); } });
 }
 
 void FLLMScope::Destruct()
 {
 	FLowLevelMemTracker& LLMRef = FLowLevelMemTracker::Get();
 	LLMRef.GetTracker(Tracker)->PopTag(TagSet);
+}
+
+FLLMScope::~FLLMScope()
+{
+	if (bEnabled)
+	{
+		// We run the destroy in the open, because we want to track LLM even in transactions.
+		UE_AUTORTFM_OPEN{ Destruct(); };
+		// But remember to pop our on-abort handler (so that we don't try and double destroy).
+		AutoRTFM::PopOnAbortHandler(this);
+	}
 }
 
 void FLLMScopeDynamic::Init(ELLMTracker InTracker, ELLMTagSet InTagSet)

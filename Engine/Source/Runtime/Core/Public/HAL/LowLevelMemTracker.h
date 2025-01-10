@@ -888,33 +888,12 @@ public:
 class FLLMScope
 {
 public:
-	template<typename TagType>
-	FLLMScope(TagType Tag, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true)
-	{
-		if (FLowLevelMemTracker::IsEnabled())
-		{
-			// We run the init in the open, because we want to track LLM even in transactions.
-			UE_AUTORTFM_OPEN { Init(Tag, bIsStatTag, InTagSet, InTracker, bOverride); };
-			// But remember that if we abort while we hold the scope, we need to destroy the scope.
-			AutoRTFM::PushOnAbortHandler(this, [this] { if (bEnabled) { Destruct(); } });
-		}
-	}
-
-	~FLLMScope()
-	{
-		if (bEnabled)
-		{
-			// We run the destroy in the open, because we want to track LLM even in transactions.
-			UE_AUTORTFM_OPEN { Destruct(); };
-			// But remember to pop our on-abort handler (so that we don't try and double destroy).
-			AutoRTFM::PopOnAbortHandler(this);
-		}
-	}
+	CORE_API explicit FLLMScope(FName TagName, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
+	CORE_API explicit FLLMScope(ELLMTag TagEnum, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
+	CORE_API explicit FLLMScope(const UE::LLMPrivate::FTagData* TagData, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
+	CORE_API ~FLLMScope();
 
 protected:
-	CORE_API void Init(FName TagName, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
-	CORE_API void Init(ELLMTag TagEnum, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
-	CORE_API void Init(const UE::LLMPrivate::FTagData* TagData, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
 	CORE_API void Destruct();
 
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
