@@ -337,28 +337,9 @@ bool FPCGAttributePropertySelector::IsValid() const
 
 bool FPCGAttributePropertySelector::Reset()
 {
-	bool bHasChanged = false;
-	if (LayerName != NAME_None)
-	{
-		bHasChanged = true;
-		LayerName = NAME_None;
-	}
-
-	if (AttributeName != NAME_None)
-	{
-		bHasChanged = true;
-		AttributeName = NAME_None;
-	}
-	
-	if (PropertyName != NAME_None)
-	{
-		bHasChanged = true;
-		PropertyName = NAME_None;
-	}
-
-
-	bHasChanged |= ResetExtraNames();
-
+	static const FPCGAttributePropertySelector EmptySelector{};
+	const bool bHasChanged = EmptySelector != *this;
+	*this = EmptySelector;
 	return bHasChanged;
 }
 
@@ -379,9 +360,7 @@ bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 {
 	if (NewValue.IsEmpty())
 	{
-		const FPCGAttributePropertySelector Previous = *this;
-		Reset();
-		return *this == Previous;
+		return Reset();
 	}
 	
 	TArray<FString> NewValues;
@@ -390,7 +369,7 @@ bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 	check(!NewValues.IsEmpty())
 
 	// TODO: If we ever have to support multiple layers, this has to change
-	const bool bHasLayerName = !NewValues[0].IsEmpty() && NewValues[0][0] == PCGAttributePropertySelectorConstants::LayerPrefixChar && !PCGAttributePropertySelector::IsReservedAttributeName(*NewValues[0]);
+	const bool bHasLayerName = NewValues[0].Len() > 1 && NewValues[0][0] == PCGAttributePropertySelectorConstants::LayerPrefixChar && !PCGAttributePropertySelector::IsReservedAttributeName(*NewValues[0]);
 	const int32 PropertyIndex = bHasLayerName ? 1 : 0;
 	const bool bHasProperty = NewValues.Num() > PropertyIndex && !NewValues[PropertyIndex].IsEmpty() && NewValues[PropertyIndex][0] == PCGAttributePropertySelectorConstants::PropertyPrefixChar;
 
@@ -405,9 +384,12 @@ bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 	bool bHasChanged = ExtraNamesTemp != ExtraNames;
 	ExtraNames = MoveTemp(ExtraNamesTemp);
 
-	if (bHasLayerName)
+	const FName NewLayerName = bHasLayerName ? FName{*NewValues[0].RightChop(1)} : FName{NAME_None};
+	bHasChanged |= SetLayerName(NewLayerName, /*bResetExtraNames=*/ false);
+
+	if (NewValues.Num() <= PropertyIndex)
 	{
-		bHasChanged |= SetLayerName(*NewValues[0].RightChop(1), /*bResetExtraNames=*/ false);
+		return SetAttributeName(NAME_None, /*bResetExtraNames=*/ false) || bHasChanged;
 	}
 	
 	if (bHasProperty)

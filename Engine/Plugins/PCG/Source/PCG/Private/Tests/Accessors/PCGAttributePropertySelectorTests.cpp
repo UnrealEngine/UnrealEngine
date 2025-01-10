@@ -162,6 +162,12 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Deprecatio
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Deprecation_CDO_NewVersion_PointProperty, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Deprecation.CDO.NewVersion.PointProperty", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Deprecation_CDO_NewVersion_WithExtraNames_PointProperty, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Deprecation.CDO.NewVersion.WithExtraNames.PointProperty", PCGTestsCommon::TestFlags)
 
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Invalid_JustAt, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Invalid.JustAt", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_Invalid_InvalidSymbols, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.Invalid.InvalidSymbols", PCGTestsCommon::TestFlags)
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_JustLayerName, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.JustLayerName", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGAttributePropertySelector_UpdateLayerNameToAtLast, FPCGAttributePropertySelectorTests, "Plugins.PCG.AttributePropertySelector.UpdateLayerNameToAtLast", PCGTestsCommon::TestFlags)
+
 bool FPCGAttributePropertySelector_FromString_Attribute::RunTest(const FString& Parameters)
 {
 	return FromStringComparison(TEXT("MyAttr"), FPCGAttributePropertySelector::CreateAttributeSelector(TEXT("MyAttr")));
@@ -406,6 +412,43 @@ bool FPCGAttributePropertySelector_Deprecation_CDO_NewVersion_WithExtraNames_Poi
 {
 	// To be removed when deprecated point property no longer exists.
 	return ValidateSelectorCDOWithNewerVersion(FPCGAttributePropertySelector::CreatePointPropertySelector(EPCGPointProperties::Rotation, NAME_None, {TEXT("Forward")}), EPCGPointProperties::Rotation, {TEXT("Forward")});
+}
+
+bool FPCGAttributePropertySelector_Invalid_JustAt::RunTest(const FString& Parameters)
+{
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateSelectorFromString(TEXT("@"));
+	UTEST_EQUAL("Selector has no layer name", Selector.GetLayerName(), FName{NAME_None});
+	UTEST_EQUAL("Selector is an attribute", Selector.GetSelection(), EPCGAttributePropertySelection::Attribute);
+	UTEST_FALSE("Selector is invalid", Selector.IsValid());
+	return true;
+}
+
+bool FPCGAttributePropertySelector_Invalid_InvalidSymbols::RunTest(const FString& Parameters)
+{
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateSelectorFromString(TEXT(")(*&^"));
+	UTEST_EQUAL("Selector has no layer name", Selector.GetLayerName(), FName{NAME_None});
+	UTEST_EQUAL("Selector is an attribute", Selector.GetSelection(), EPCGAttributePropertySelection::Attribute);
+	UTEST_FALSE("Selector is invalid", Selector.IsValid());
+	return true;
+}
+
+bool FPCGAttributePropertySelector_JustLayerName::RunTest(const FString& Parameters)
+{
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateSelectorFromString(TEXT("@MyLayer"));
+	UTEST_EQUAL("Selector has the right layer name", Selector.GetLayerName(), FName{TEXT("MyLayer")});
+	UTEST_EQUAL("Selector is an attribute", Selector.GetSelection(), EPCGAttributePropertySelection::Attribute);
+	UTEST_EQUAL("Selector has an attribute name of None", Selector.GetAttributeName(), FName{NAME_None});
+	return true;
+}
+
+bool FPCGAttributePropertySelector_UpdateLayerNameToAtLast::RunTest(const FString& Parameters)
+{
+	FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateSelectorFromString(TEXT("@Las"));
+	Selector.Update(TEXT("@Last"));
+	UTEST_EQUAL("Selector has no layer name", Selector.GetLayerName(), FName{NAME_None});
+	UTEST_EQUAL("Selector is an attribute", Selector.GetSelection(), EPCGAttributePropertySelection::Attribute);
+	UTEST_EQUAL("Selector has an attribute name of @Last", Selector.GetAttributeName(), FName{TEXT("@Last")});
+	return true;
 }
 
 #endif // WITH_EDITOR
