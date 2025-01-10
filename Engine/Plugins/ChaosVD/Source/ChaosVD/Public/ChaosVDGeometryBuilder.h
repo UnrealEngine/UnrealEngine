@@ -42,6 +42,15 @@ namespace UE
 typedef TWeakObjectPtr<UMeshComponent> FMeshComponentWeakPtr;
 typedef TSharedPtr<FChaosVDExtractedGeometryDataHandle> FExtractedGeometryHandle;
 
+/** Set of flags used to control how we generate a transform from implicit object data */
+enum class EChaosVDGeometryTransformGeneratorFlags
+{
+	None = 0,
+	/** When calculating the adjusted transform, it will generate a scale to represent the actual size of the implicit object */
+	UseScaleForSize = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EChaosVDGeometryTransformGeneratorFlags)
+
 /*
  * Generates Dynamic mesh components and dynamic meshes based on Chaos implicit object data
  */
@@ -221,7 +230,7 @@ public:
 	 * @param InImplicit Source implicit object
 	 * @param OutAdjustedTransform Updated transform
 	 */
-	void AdjustedTransformForImplicit(const Chaos::FImplicitObject* InImplicit, FTransform& OutAdjustedTransform);
+	void AdjustedTransformForImplicit(const Chaos::FImplicitObject* InImplicit, FTransform& OutAdjustedTransform, EChaosVDGeometryTransformGeneratorFlags Options = EChaosVDGeometryTransformGeneratorFlags::None);
 
 private:
 

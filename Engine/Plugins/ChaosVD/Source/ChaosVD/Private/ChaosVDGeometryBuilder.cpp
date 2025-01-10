@@ -859,7 +859,7 @@ const Chaos::FImplicitObject* FChaosVDGeometryBuilder::UnpackImplicitObject(cons
 	return nullptr;
 }
 
-void FChaosVDGeometryBuilder::AdjustedTransformForImplicit(const Chaos::FImplicitObject* InImplicit, FTransform& OutAdjustedTransform)
+void FChaosVDGeometryBuilder::AdjustedTransformForImplicit(const Chaos::FImplicitObject* InImplicit, FTransform& OutAdjustedTransform, EChaosVDGeometryTransformGeneratorFlags Options)
 {
 	using namespace Chaos;
 	
@@ -885,7 +885,7 @@ void FChaosVDGeometryBuilder::AdjustedTransformForImplicit(const Chaos::FImplici
 			break;
 	}
 
-	if (Chaos::VisualDebugger::Cvars::bDeduplicateSimpleGeometry)
+	if (EnumHasAnyFlags(Options, EChaosVDGeometryTransformGeneratorFlags::UseScaleForSize))
 	{
 		switch (InnerType)
 		{
@@ -976,7 +976,8 @@ TSharedPtr<FChaosVDExtractedGeometryDataHandle> FChaosVDGeometryBuilder::Extract
 			DispatchCreateAndCacheMeshForImplicitAsync(GeometryKey, ImplicitObjectToProcess);
 		}
 
-		AdjustedTransformForImplicit(ImplicitObjectToProcess, ExtractedTransform);
+		EChaosVDGeometryTransformGeneratorFlags TransformUpdateFlags = Chaos::VisualDebugger::Cvars::bDeduplicateSimpleGeometry ? EChaosVDGeometryTransformGeneratorFlags::UseScaleForSize : EChaosVDGeometryTransformGeneratorFlags::None;
+		AdjustedTransformForImplicit(ImplicitObjectToProcess, ExtractedTransform, TransformUpdateFlags);
 		MeshDataHandle->SetTransform(ExtractedTransform);
 
 		return MeshDataHandle;
