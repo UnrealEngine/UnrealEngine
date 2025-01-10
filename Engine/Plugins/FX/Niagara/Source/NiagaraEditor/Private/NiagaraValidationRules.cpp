@@ -463,15 +463,26 @@ void UNiagaraValidationRule_EmitterCount::CheckValidity(const FNiagaraValidation
 		{
 			continue;
 		}
-		FVersionedNiagaraEmitterData* EmitterData = EmitterHandleModel.Get().GetEmitterHandle()->GetEmitterData();
-	
+
+		const FNiagaraPlatformSet* EmitterPlatformSet = EmitterHandle->GetPlatformSet();
+		if (!EmitterPlatformSet)
+		{
+			continue;
+		}
+
+		const bool bIsStateful  = EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Standard;
+		const bool bIsStateless = EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless;
+
 		for (int32 i=0; i < NumEmitterCountLimits; ++i)
 		{
-			const TArray<FNiagaraPlatformSetConflictInfo> Conflicts = NiagaraValidation::GatherPlatformSetConflicts(&EmitterCountLimits[i].Platforms, &EmitterData->Platforms);
-			if (Conflicts.Num() > 0)
+			if ((EmitterCountLimits[i].bIncludeStateful && bIsStateful) || (EmitterCountLimits[i].bIncludeStateless && bIsStateless))
 			{
-				ConflictsPerLimit[i].Append(Conflicts);
-				++EmitterCountPerLimit[i];
+				const TArray<FNiagaraPlatformSetConflictInfo> Conflicts = NiagaraValidation::GatherPlatformSetConflicts(&EmitterCountLimits[i].Platforms, EmitterPlatformSet);
+				if (Conflicts.Num() > 0)
+				{
+					ConflictsPerLimit[i].Append(Conflicts);
+					++EmitterCountPerLimit[i];
+				}
 			}
 		}
 	}

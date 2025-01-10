@@ -195,6 +195,19 @@ bool FNiagaraEmitterHandle::IsEnabledOnEffectQualityLevel(int32 QualityLevel) co
 	}
 }
 
+const FNiagaraPlatformSet* FNiagaraEmitterHandle::GetPlatformSet() const
+{
+	if (EmitterMode == ENiagaraEmitterMode::Standard)
+	{
+		FVersionedNiagaraEmitterData* EmitterData = VersionedInstance.GetEmitterData();
+		return EmitterData ? &EmitterData->Platforms : nullptr;
+	}
+	else
+	{
+		return StatelessEmitter ? &StatelessEmitter->GetPlatformSet() : nullptr;
+	}
+}
+
 void FNiagaraEmitterHandle::SetEmitterMode(UNiagaraSystem& InOwningSystem, ENiagaraEmitterMode InEmitterMode)
 {
 	if (EmitterMode != InEmitterMode)

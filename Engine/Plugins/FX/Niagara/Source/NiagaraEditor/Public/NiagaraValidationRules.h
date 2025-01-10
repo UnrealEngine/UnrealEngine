@@ -135,6 +135,12 @@ struct FNiagaraValidationRule_EmitterCountAndPlatformSet
 	UPROPERTY(EditAnywhere, Category = Validation)
 	FNiagaraPlatformSet Platforms;
 
+	UPROPERTY(EditAnywhere, Category = Validation, meta = (DisplayName = "Include Regular Emitters"))
+	bool bIncludeStateful = true;
+
+	UPROPERTY(EditAnywhere, Category = Validation, meta = (DisplayName = "Include Lightweight Emitters"))
+	bool bIncludeStateless = true;
+
 	UPROPERTY(EditAnywhere, Category = Validation)
 	int32 EmitterCountLimit = 8;
 };
