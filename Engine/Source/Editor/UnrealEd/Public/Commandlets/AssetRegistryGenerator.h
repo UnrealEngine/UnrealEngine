@@ -27,6 +27,7 @@ struct FChunkDependencyTreeNode;
 struct FSoftObjectPath;
 namespace UE::Cook { class FAssetRegistryMPCollector; }
 namespace UE::Cook { class FAssetRegistryPackageMessage; }
+namespace UE::Cook { class FAssetRegistryReporterRemote; }
 namespace UE::Cook { class FCookSandbox; }
 namespace UE::Cook { class FCookWorkerClient; }
 namespace UE::Cook { struct FPackageData; }
@@ -283,6 +284,16 @@ private:
 	 */
 	void UpdateKeptPackages();
 
+	static UE::Cook::FAssetRegistryPackageMessage RecordUpdateAssetRegistryData(FName PackageName,
+		const ITargetPlatform* TargetPlatform, UE::Cook::ECookResult CookResult,
+		FSavePackageResultStruct* SavePackageResult,
+		TOptional<TArray<FAssetData>>&& AssetDatasFromSave,
+		TOptional<FAssetPackageData>&& OverrideAssetPackageData,
+		TOptional<TArray<FAssetDependency>>&& OverridePackageDependencies);
+	void StoreUpdateAssetRegistryData(FName PackageName, UE::Cook::FAssetRegistryPackageMessage&& Message);
+	/** Delete Assets we copied from the global AssetRegistry that no longer exist in the cook save of the package. */
+	void RemovePackageAssetsThatDoNotExistInCookedPackage(FName PackageName,
+		const TArray<FAssetData>& AssetDatasFromSave, bool bCookSucceeded);
 	void SetOverridePackageDependencies(FName PackageName, TConstArrayView<FAssetDependency> OverridePackageDependencies);
 
 	bool ComputePackageDifferences_IsPackageFileUnchanged(const FComputeDifferenceOptions& Options, FName PackageName,
@@ -439,6 +450,8 @@ private:
 
 	/** If InState records PackageName is generated, return the name of the Generator, otherwise return NAME_None. */
 	static FName GetGeneratorPackage(FName PackageName, const FAssetRegistryState& InState);
+
+	friend class UE::Cook::FAssetRegistryReporterRemote;
 };
 
 namespace UE::Cook
