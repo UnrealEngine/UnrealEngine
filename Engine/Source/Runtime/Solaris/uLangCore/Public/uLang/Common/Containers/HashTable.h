@@ -428,6 +428,8 @@ protected:
     {
         uint32_t Pos = DesiredPos(Hash);
         uint32_t Distance = 0;
+        bool bPreviouslyInserted = false;
+        uint32_t InsertedPos = 0;
         for (;;)
         {
             SEntry& Entry = _Entries[Pos];
@@ -437,6 +439,7 @@ protected:
                 const KeyType& Key = Value;    // Make sure we are looking at just the key, not the value
                 if (Entry._KeyValue == Key)    // Check for equality of key regardless of value
                 {
+                    ULANG_ASSERT(!bPreviouslyInserted);
                     if (bAlreadyExists)
                     {
                         *bAlreadyExists = true;
@@ -453,7 +456,7 @@ protected:
             {
                 Entry._Hash = Hash;
                 new (&Entry._KeyValue) KeyValueType(Move(Value));
-                return Pos;
+                return bPreviouslyInserted ? InsertedPos : Pos;
             }
 
             // If the existing element has a shorter probe distance, swap places and keep going
@@ -462,6 +465,11 @@ protected:
             uint32_t ExistingDistance = ProbeDistance(Entry._Hash, Pos);
             if (ExistingDistance < Distance)
             {
+                if (!bPreviouslyInserted)
+                {
+                    bPreviouslyInserted = true;
+                    InsertedPos = Pos;
+                }
                 uLang::Swap(Entry._Hash, Hash);
                 uLang::Swap(Entry._KeyValue, Value);
                 Distance = ExistingDistance;
