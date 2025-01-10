@@ -211,7 +211,8 @@ void UPCGMetadata::SetupDomain(FPCGMetadataDomainID DomainID, bool bIsDefault)
 		
 		DefaultDomain = DomainID;
 		// Map the default domain to the DefaultID domain and update domain to the not-default domain ID.
-		MetadataDomains.Emplace(DomainID, MetadataDomains[PCGMetadataDomainID::Default])->DomainID = DomainID;
+		TSharedPtr<FPCGMetadataDomain> DefaultIDLayer = MetadataDomains[PCGMetadataDomainID::Default];
+		MetadataDomains.Emplace(DomainID, DefaultIDLayer)->DomainID = DomainID;
 	}
 	else
 	{
