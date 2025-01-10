@@ -197,13 +197,10 @@ void FManagedStorageScopeFileLock::Lock()
 	}
 }
 
-bool FPersistentStorageManager::bCreated = false;
-
 FPersistentStorageManager& FPersistentStorageManager::Get()
 {
 	check(IsReady());
 	static FPersistentStorageManager Singleton;
-	bCreated = true;
 	return Singleton;
 }
 

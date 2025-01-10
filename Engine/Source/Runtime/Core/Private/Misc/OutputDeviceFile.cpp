@@ -13,7 +13,6 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformOutputDevices.h"
-#include "HAL/IPlatformFileManagedStorageWrapper.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
 #include "Misc/Parse.h"
@@ -536,7 +535,6 @@ bool FOutputDeviceFile::CreateWriter(uint32 MaxAttempts)
 void FOutputDeviceFile::Serialize( const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time )
 {
 #if ALLOW_LOG_FILE && !NO_LOGGING
-
 	if (CategoryInclusionInternal && !CategoryInclusionInternal->IncludedCategories.Contains(Category))
 	{
 		return;
@@ -547,15 +545,6 @@ void FOutputDeviceFile::Serialize( const TCHAR* Data, ELogVerbosity::Type Verbos
 	{
 		if (!AsyncWriter && !Dead)
 		{
-#if !PLATFORM_WINDOWS
-			if (FPersistentStorageManager::IsReady() == false)
-			{
-				// A failure of this check means that a LOG call is happening before the FPersistentStorageManager is ready
-				// Please move the LOG that is in this stack after the creation of the FPersistentStorageManager in order to avoid memory issue 
-				LowLevelFatalError(TEXT("The LOG: %s \nis being printed before FPersistentStorageManager is ready, please move the LOG after FPersistentStorageManager creation."), Data);
-				return;
-			}
-#endif
 			// Open log file and create the worker thread.
 			if (!CreateWriter())
 			{
