@@ -36,8 +36,6 @@ bool FModelInstanceRDG::LoadModel(TConstArrayView<uint8> ModelData, FNNERuntimeF
 	OperatorInputTensorIndices.Empty();
 	OperatorOutputTensorIndices.Empty();
 
-	TensorIdxSpan = Format.Tensors.Num();
-
 	// Add tensors
 	for (int32 Idx = 0; Idx < Format.Tensors.Num(); ++Idx)
 	{
@@ -108,17 +106,47 @@ bool FModelInstanceRDG::LoadModel(TConstArrayView<uint8> ModelData, FNNERuntimeF
 	return true;
 }
 
+TConstArrayView<NNE::FTensorDesc> FModelInstanceRDG::GetInputTensorDescs() const
+{
+	return InputSymbolicTensors;
+}
 
+TConstArrayView<NNE::FTensorDesc> FModelInstanceRDG::GetOutputTensorDescs() const
+{
+	return OutputSymbolicTensors;
+}
+
+TConstArrayView<NNE::FTensorShape> FModelInstanceRDG::GetInputTensorShapes() const
+{
+	return InputTensorShapes;
+}
+
+TConstArrayView<NNE::FTensorShape> FModelInstanceRDG::GetOutputTensorShapes() const
+{
+	return OutputTensorShapes;
+}
 
 FModelInstanceRDG::ESetInputTensorShapesStatus FModelInstanceRDG::SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes)
 {
 	OutputTensorShapes.Reset(OutputTensorIndices.Num());
 
 	//Verify input shape are valid for the model and set InputTensorShapes
-	if (ESetInputTensorShapesStatus Status = FModelInstanceBase<NNE::IModelInstanceRDG>::SetInputTensorShapes(InInputShapes); Status != ESetInputTensorShapesStatus::Ok)
+	InputTensorShapes.Reset(InInputShapes.Num());
+	if (InInputShapes.Num() != InputSymbolicTensors.Num())
 	{
-		return Status;
+		UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Number of input shapes does not match number of input tensors"));
+		return ESetInputTensorShapesStatus::Fail;
 	}
+	for (int32 i = 0; i < InInputShapes.Num(); ++i)
+	{
+		const NNE::FTensorDesc SymbolicDesc = InputSymbolicTensors[i];
+		if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
+		{
+			UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Input shape does not match input tensor %s of index %d"), *SymbolicDesc.GetName(), i);
+			return ESetInputTensorShapesStatus::Fail;
+		}
+	}
+	InputTensorShapes = InInputShapes;
 
 	//Allocate and prime all AllTensorRDGRefs with concrete shapes defaulting variables dimension to 1 if needed
 	AllTensorRDGRefs.Reserve(AllSymbolicTensorDescs.Num());

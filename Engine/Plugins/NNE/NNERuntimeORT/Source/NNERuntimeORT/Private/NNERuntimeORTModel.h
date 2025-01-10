@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "NNEModelBase.h"
 #include "NNEModelData.h"
 #include "NNEOnnxruntime.h"
 #include "NNERuntimeCPU.h"
@@ -22,13 +21,36 @@ struct FRuntimeConf
 	ExecutionMode ExecutionMode = ExecutionMode::ORT_SEQUENTIAL;
 };
 
+template <class ModelInterface>
+class FModelInstanceORTBase : public ModelInterface
+{
+public:
+
+	virtual ~FModelInstanceORTBase() = default;
+
+	virtual TConstArrayView<NNE::FTensorDesc> GetInputTensorDescs() const override;
+	virtual TConstArrayView<NNE::FTensorDesc> GetOutputTensorDescs() const override;
+	virtual TConstArrayView<NNE::FTensorShape> GetInputTensorShapes() const override;
+	virtual TConstArrayView<NNE::FTensorShape> GetOutputTensorShapes() const override;
+	virtual typename ModelInterface::ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes) override;
+
+protected:
+
+	FModelInstanceORTBase() {}
+
+	TArray<NNE::FTensorShape>	InputTensorShapes;
+	TArray<NNE::FTensorShape>	OutputTensorShapes;
+	TArray<NNE::FTensorDesc>	InputSymbolicTensors;
+	TArray<NNE::FTensorDesc>	OutputSymbolicTensors;
+};
+
 template <class ModelInterface, class TensorBinding>
-class FModelInstanceORTBase : public NNE::Internal::FModelInstanceBase<ModelInterface>
+class FModelInstanceORTRunSync : public FModelInstanceORTBase<ModelInterface>
 {
 
 public:
-	FModelInstanceORTBase(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment);
-	virtual ~FModelInstanceORTBase();
+	FModelInstanceORTRunSync(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment);
+	virtual ~FModelInstanceORTRunSync();
 
 	virtual typename ModelInterface::ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes) override;
 
@@ -63,10 +85,10 @@ protected:
 	TArray<NNE::Internal::FTensor> OutputTensors;
 };
 
-class FModelInstanceORTCpu : public FModelInstanceORTBase<NNE::IModelInstanceCPU, NNE::FTensorBindingCPU>
+class FModelInstanceORTCpu : public FModelInstanceORTRunSync<NNE::IModelInstanceCPU, NNE::FTensorBindingCPU>
 {
 public:
-	FModelInstanceORTCpu(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment) : FModelInstanceORTBase(InRuntimeConf, InEnvironment) {}
+	FModelInstanceORTCpu(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment) : FModelInstanceORTRunSync(InRuntimeConf, InEnvironment) {}
 	virtual ~FModelInstanceORTCpu() = default;
 
 private:
@@ -100,10 +122,10 @@ private:
 	TSharedRef<UE::NNE::FSharedModelData> ModelData;
 };
 
-class FModelInstanceORTDmlGPU : public FModelInstanceORTBase<NNE::IModelInstanceGPU, NNE::FTensorBindingCPU>
+class FModelInstanceORTDmlGPU : public FModelInstanceORTRunSync<NNE::IModelInstanceGPU, NNE::FTensorBindingCPU>
 {
 public:
-	FModelInstanceORTDmlGPU(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment) : FModelInstanceORTBase(InRuntimeConf, InEnvironment) {}
+	FModelInstanceORTDmlGPU(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment) : FModelInstanceORTRunSync(InRuntimeConf, InEnvironment) {}
 	virtual ~FModelInstanceORTDmlGPU() = default;
 
 private:
@@ -124,7 +146,7 @@ private:
 	TSharedRef<UE::NNE::FSharedModelData> ModelData;
 };
 
-class FModelInstanceORTDmlRDG : public NNE::Internal::FModelInstanceBase<NNE::IModelInstanceRDG>
+class FModelInstanceORTDmlRDG : public FModelInstanceORTBase<NNE::IModelInstanceRDG>
 {
 
 public:
@@ -170,10 +192,10 @@ protected:
 	TArray<NNE::Internal::FTensor> OutputTensors;
 };
 
-class FModelInstanceORTNpu : public FModelInstanceORTBase<NNE::IModelInstanceNPU, NNE::FTensorBindingCPU>
+class FModelInstanceORTNpu : public FModelInstanceORTRunSync<NNE::IModelInstanceNPU, NNE::FTensorBindingCPU>
 {
 public:
-	FModelInstanceORTNpu(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment) : FModelInstanceORTBase(InRuntimeConf, InEnvironment) {}
+	FModelInstanceORTNpu(const FRuntimeConf& InRuntimeConf, TSharedRef<FEnvironment> InEnvironment) : FModelInstanceORTRunSync(InRuntimeConf, InEnvironment) {}
 	virtual ~FModelInstanceORTNpu() = default;
 
 private:

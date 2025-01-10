@@ -4,7 +4,6 @@
 
 #include "Containers/Array.h"
 #include "NNEOnnxruntime.h"
-#include "NNERuntimeFormat.h"
 #include "NNETypes.h"
 #include "Templates/UniquePtr.h"
 

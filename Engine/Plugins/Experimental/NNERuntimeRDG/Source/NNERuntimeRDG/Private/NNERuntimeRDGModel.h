@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "NNEModelBase.h"
 #include "NNERuntimeRDG.h"
 #include "NNETensor.h"
 #include "NNETypes.h"
@@ -11,15 +10,19 @@
 
 namespace UE::NNERuntimeRDG::Private
 {
-	class FModelInstanceRDG : public NNE::Internal::FModelInstanceBase<NNE::IModelInstanceRDG>
+	class FModelInstanceRDG : public NNE::IModelInstanceRDG
 	{
 	public:
-		using ESetInputTensorShapesStatus = IModelInstanceRDG::ESetInputTensorShapesStatus;
-		using EEnqueueRDGStatus = IModelInstanceRDG::EEnqueueRDGStatus;
+		using ESetInputTensorShapesStatus = NNE::IModelInstanceRDG::ESetInputTensorShapesStatus;
+		using EEnqueueRDGStatus = NNE::IModelInstanceRDG::EEnqueueRDGStatus;
 
 		FModelInstanceRDG() {};
 		virtual ~FModelInstanceRDG() = default;
 
+		virtual TConstArrayView<NNE::FTensorDesc> GetInputTensorDescs() const override;
+		virtual TConstArrayView<NNE::FTensorDesc> GetOutputTensorDescs() const override;
+		virtual TConstArrayView<NNE::FTensorShape> GetInputTensorShapes() const override;
+		virtual TConstArrayView<NNE::FTensorShape> GetOutputTensorShapes() const override;
 		virtual ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes) override;
 		virtual EEnqueueRDGStatus EnqueueRDG(FRDGBuilder& RDGBuilder, TConstArrayView<NNE::FTensorBindingRDG> InInputBindings, TConstArrayView<NNE::FTensorBindingRDG> InOutputBindings) override;
 		
@@ -32,7 +35,11 @@ namespace UE::NNERuntimeRDG::Private
 		virtual bool PrepareModelRDG(FRDGBuilder& RDGBuilder) { return false; }
 		virtual void AddDispatchOps_RenderThread(FRDGBuilder& GraphBuilder) = 0;
 
-		int32 TensorIdxSpan;
+		//Tensor shapes and descriptions
+		TArray<NNE::FTensorShape>	InputTensorShapes;
+		TArray<NNE::FTensorShape>	OutputTensorShapes;
+		TArray<NNE::FTensorDesc>	InputSymbolicTensors;
+		TArray<NNE::FTensorDesc>	OutputSymbolicTensors;
 
 		//Tensor descriptor
 		TMap<int32, NNE::FTensorDesc>	AllSymbolicTensorDescs;
