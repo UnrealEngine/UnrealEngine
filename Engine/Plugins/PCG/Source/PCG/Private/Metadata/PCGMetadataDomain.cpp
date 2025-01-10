@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Metadata/PCGMetadataLayer.h"
+#include "Metadata/PCGMetadataDomain.h"
 
 #include "PCGContext.h"
 #include "PCGElement.h"
@@ -15,7 +15,7 @@
 namespace PCGMetadata
 {
 	template<typename DataType>
-	bool CreateAttributeFromPropertyHelper(FPCGMetadataLayer* Metadata, FName AttributeName, const DataType* DataPtr, const FProperty* InProperty)
+	bool CreateAttributeFromPropertyHelper(FPCGMetadataDomain* Metadata, FName AttributeName, const DataType* DataPtr, const FProperty* InProperty)
 	{
 		if (!InProperty || !DataPtr || !Metadata)
 		{
@@ -33,7 +33,7 @@ namespace PCGMetadata
 	}
 
 	template<typename DataType>
-	bool SetAttributeFromPropertyHelper(FPCGMetadataLayer* Metadata, FName AttributeName, PCGMetadataEntryKey& EntryKey, const DataType* DataPtr, const FProperty* InProperty, bool bCreate)
+	bool SetAttributeFromPropertyHelper(FPCGMetadataDomain* Metadata, FName AttributeName, PCGMetadataEntryKey& EntryKey, const DataType* DataPtr, const FProperty* InProperty, bool bCreate)
 	{
 		if (!InProperty || !DataPtr || !Metadata)
 		{
@@ -94,11 +94,11 @@ namespace PCGMetadata
 
 
 //////////////////////////
-/// FPCGMetadataLayer
+/// FPCGMetadataDomain
 //////////////////////////
 
 
-void FPCGMetadataLayer::Serialize(FArchive& InArchive)
+void FPCGMetadataDomain::Serialize(FArchive& InArchive)
 {
 	int32 NumAttributes = (InArchive.IsLoading() ? 0 : Attributes.Num());
 	// We need to keep track of the max attribute Id, since it won't necessary be equal to the number of attributes + 1.
@@ -152,7 +152,7 @@ void FPCGMetadataLayer::Serialize(FArchive& InArchive)
 	}
 }
 
-void FPCGMetadataLayer::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool bFullDataCrc) const
+void FPCGMetadataDomain::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool bFullDataCrc) const
 {
 	check(Data);
 
@@ -209,14 +209,14 @@ void FPCGMetadataLayer::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool b
 	}
 }
 
-FPCGMetadataLayer::FPCGMetadataLayer(UPCGMetadata* InTopMetadata, FPCGMetadataLayerID InMetadataLayerID)
+FPCGMetadataDomain::FPCGMetadataDomain(UPCGMetadata* InTopMetadata, FPCGMetadataDomainID InMetadataDomainID)
 	: TopMetadata(InTopMetadata)
-	, LayerID(InMetadataLayerID)
+	, DomainID(InMetadataDomainID)
 {
 	check(InTopMetadata);
 }
 
-FPCGMetadataLayer::~FPCGMetadataLayer()
+FPCGMetadataDomain::~FPCGMetadataDomain()
 {
 	FWriteScopeLock ScopeLock(AttributeLock);
 	for (TPair<FName, FPCGMetadataAttributeBase*>& AttributeEntry : Attributes)
@@ -227,7 +227,7 @@ FPCGMetadataLayer::~FPCGMetadataLayer()
 	Attributes.Reset();
 }
 
-void FPCGMetadataLayer::Initialize(const FPCGMetadataLayer* InParent, bool bAddAttributesFromParent)
+void FPCGMetadataDomain::Initialize(const FPCGMetadataDomain* InParent, bool bAddAttributesFromParent)
 {
 	// If we are adding attributes from parent, then we use exclude filter with empty list so
 	// that all parameters added. Otherwise use include filter with empty list so none are added.
@@ -235,7 +235,7 @@ void FPCGMetadataLayer::Initialize(const FPCGMetadataLayer* InParent, bool bAddA
 	InitializeWithAttributeFilter(InParent, TSet<FName>(), bFilter);
 }
 
-void FPCGMetadataLayer::InitializeWithAttributeFilter(const FPCGMetadataLayer* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+void FPCGMetadataDomain::InitializeWithAttributeFilter(const FPCGMetadataDomain* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
 {
 	if (Parent || Attributes.Num() != 0)
 	{
@@ -254,12 +254,12 @@ void FPCGMetadataLayer::InitializeWithAttributeFilter(const FPCGMetadataLayer* I
 	}
 }
 
-void FPCGMetadataLayer::InitializeAsCopy(const FPCGMetadataLayer* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
+void FPCGMetadataDomain::InitializeAsCopy(const FPCGMetadataDomain* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
 {
 	InitializeAsCopyWithAttributeFilter(InMetadataToCopy, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes, EntriesToCopy);
 }
 
-void FPCGMetadataLayer::InitializeAsCopyWithAttributeFilter(const FPCGMetadataLayer* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
+void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataDomain* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
 {
 	if (!InMetadataToCopy)
 	{
@@ -321,7 +321,7 @@ void FPCGMetadataLayer::InitializeAsCopyWithAttributeFilter(const FPCGMetadataLa
 	}
 }
 
-bool FPCGMetadataLayer::AddAttributesFiltered(const FPCGMetadataLayer* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+bool FPCGMetadataDomain::AddAttributesFiltered(const FPCGMetadataDomain* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
 {
 	if (!InOther)
 	{
@@ -396,7 +396,7 @@ bool FPCGMetadataLayer::AddAttributesFiltered(const FPCGMetadataLayer* InOther, 
 	return bAttributeAdded;
 }
 
-bool FPCGMetadataLayer::AddAttribute(const FPCGMetadataLayer* InOther, FName AttributeName)
+bool FPCGMetadataDomain::AddAttribute(const FPCGMetadataDomain* InOther, FName AttributeName)
 {
 	if (!InOther || !InOther->HasAttribute(AttributeName) || HasAttribute(AttributeName))
 	{
@@ -406,7 +406,7 @@ bool FPCGMetadataLayer::AddAttribute(const FPCGMetadataLayer* InOther, FName Att
 	return CopyAttribute(InOther->GetConstAttribute(AttributeName), AttributeName, /*bKeepParent=*/InOther == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false) != nullptr;
 }
 
-void FPCGMetadataLayer::CopyAttributes(const FPCGMetadataLayer* InOther)
+void FPCGMetadataDomain::CopyAttributes(const FPCGMetadataDomain* InOther)
 {
 	if (!InOther || InOther == Parent)
 	{
@@ -432,7 +432,7 @@ void FPCGMetadataLayer::CopyAttributes(const FPCGMetadataLayer* InOther)
 	}
 }
 
-void FPCGMetadataLayer::CopyAttribute(const FPCGMetadataLayer* InOther, FName AttributeToCopy, FName NewAttributeName)
+void FPCGMetadataDomain::CopyAttribute(const FPCGMetadataDomain* InOther, FName AttributeToCopy, FName NewAttributeName)
 {
 	if (!InOther)
 	{
@@ -457,7 +457,7 @@ void FPCGMetadataLayer::CopyAttribute(const FPCGMetadataLayer* InOther, FName At
 	CopyAttribute(InOther->GetConstAttribute(AttributeToCopy), NewAttributeName, /*bKeepParent=*/false, /*bCopyEntries=*/true, /*bCopyValues=*/true);
 }
 
-const FPCGMetadataLayer* FPCGMetadataLayer::GetRoot() const
+const FPCGMetadataDomain* FPCGMetadataDomain::GetRoot() const
 {
 	if (Parent)
 	{
@@ -469,14 +469,14 @@ const FPCGMetadataLayer* FPCGMetadataLayer::GetRoot() const
 	}
 }
 
-bool FPCGMetadataLayer::HasParent(const FPCGMetadataLayer* InTentativeParent) const
+bool FPCGMetadataDomain::HasParent(const FPCGMetadataDomain* InTentativeParent) const
 {
 	if (!InTentativeParent)
 	{
 		return false;
 	}
 
-	const FPCGMetadataLayer* HierarchicalParent = Parent;
+	const FPCGMetadataDomain* HierarchicalParent = Parent;
 	while (HierarchicalParent && HierarchicalParent != InTentativeParent)
 	{
 		HierarchicalParent = HierarchicalParent->Parent;
@@ -485,7 +485,7 @@ bool FPCGMetadataLayer::HasParent(const FPCGMetadataLayer* InTentativeParent) co
 	return HierarchicalParent == InTentativeParent;
 }
 
-void FPCGMetadataLayer::FlattenImpl()
+void FPCGMetadataDomain::FlattenImpl()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSubMetadata::FlattenImpl);
 
@@ -523,7 +523,7 @@ void FPCGMetadataLayer::FlattenImpl()
 	ItemKeyOffset = 0;
 }
 
-bool FPCGMetadataLayer::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep)
+bool FPCGMetadataDomain::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSubMetadata::FlattenAndCompress);
 
@@ -551,23 +551,23 @@ bool FPCGMetadataLayer::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& In
 	return true;
 }
 
-void FPCGMetadataLayer::AddAttributeInternal(FName AttributeName, FPCGMetadataAttributeBase* Attribute)
+void FPCGMetadataDomain::AddAttributeInternal(FName AttributeName, FPCGMetadataAttributeBase* Attribute)
 {
 	// This call assumes we have a write lock on the attribute map.
 	Attributes.Add(AttributeName, Attribute);
 }
 
-void FPCGMetadataLayer::RemoveAttributeInternal(FName AttributeName)
+void FPCGMetadataDomain::RemoveAttributeInternal(FName AttributeName)
 {
 	Attributes.Remove(AttributeName);
 }
 
-void FPCGMetadataLayer::SetLastCachedSelectorOnOwner(FName AttributeName)
+void FPCGMetadataDomain::SetLastCachedSelectorOnOwner(FName AttributeName)
 {
 	TopMetadata->SetLastCachedSelectorOnOwner(AttributeName);
 }
 
-FPCGMetadataAttributeBase* FPCGMetadataLayer::GetMutableAttribute(FName AttributeName)
+FPCGMetadataAttributeBase* FPCGMetadataDomain::GetMutableAttribute(FName AttributeName)
 {
 	FPCGMetadataAttributeBase* Attribute = nullptr;
 
@@ -584,7 +584,7 @@ FPCGMetadataAttributeBase* FPCGMetadataLayer::GetMutableAttribute(FName Attribut
 	return Attribute;
 }
 
-const FPCGMetadataAttributeBase* FPCGMetadataLayer::GetConstAttribute(FName AttributeName) const
+const FPCGMetadataAttributeBase* FPCGMetadataDomain::GetConstAttribute(FName AttributeName) const
 {
 	const FPCGMetadataAttributeBase* Attribute = nullptr;
 
@@ -598,7 +598,7 @@ const FPCGMetadataAttributeBase* FPCGMetadataLayer::GetConstAttribute(FName Attr
 	return Attribute;
 }
 
-const FPCGMetadataAttributeBase* FPCGMetadataLayer::GetConstAttributeById(int32 InAttributeId) const
+const FPCGMetadataAttributeBase* FPCGMetadataDomain::GetConstAttributeById(int32 InAttributeId) const
 {
 	const FPCGMetadataAttributeBase* Attribute = nullptr;
 
@@ -616,13 +616,13 @@ const FPCGMetadataAttributeBase* FPCGMetadataLayer::GetConstAttributeById(int32 
 	return Attribute;
 }
 
-bool FPCGMetadataLayer::HasAttribute(FName AttributeName) const
+bool FPCGMetadataDomain::HasAttribute(FName AttributeName) const
 {
 	FReadScopeLock ScopeLock(AttributeLock);
 	return Attributes.Contains(AttributeName);
 }
 
-bool FPCGMetadataLayer::HasCommonAttributes(const FPCGMetadataLayer* InMetadata) const
+bool FPCGMetadataDomain::HasCommonAttributes(const FPCGMetadataDomain* InMetadata) const
 {
 	if (!InMetadata)
 	{
@@ -645,13 +645,13 @@ bool FPCGMetadataLayer::HasCommonAttributes(const FPCGMetadataLayer* InMetadata)
 	return bHasCommonAttribute;
 }
 
-int32 FPCGMetadataLayer::GetAttributeCount() const
+int32 FPCGMetadataDomain::GetAttributeCount() const
 {
 	FReadScopeLock ScopeLock(AttributeLock);
 	return Attributes.Num();
 }
 
-void FPCGMetadataLayer::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const
+void FPCGMetadataDomain::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const
 {
 	AttributeLock.ReadLock();
 	for (const TPair<FName, FPCGMetadataAttributeBase*>& Attribute : Attributes)
@@ -671,7 +671,7 @@ void FPCGMetadataLayer::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCG
 	AttributeLock.ReadUnlock();
 }
 
-FName FPCGMetadataLayer::GetLatestAttributeNameOrNone() const
+FName FPCGMetadataDomain::GetLatestAttributeNameOrNone() const
 {
 	FName LatestAttributeName = NAME_None;
 	int64 MaxAttributeId = -1;
@@ -690,37 +690,37 @@ FName FPCGMetadataLayer::GetLatestAttributeNameOrNone() const
 	return LatestAttributeName;
 }
 
-bool FPCGMetadataLayer::ParentHasAttribute(FName AttributeName) const
+bool FPCGMetadataDomain::ParentHasAttribute(FName AttributeName) const
 {
 	return Parent && Parent->HasAttribute(AttributeName);
 }
 
-bool FPCGMetadataLayer::CreateAttributeFromProperty(FName AttributeName, const UObject* Object, const FProperty* InProperty)
+bool FPCGMetadataDomain::CreateAttributeFromProperty(FName AttributeName, const UObject* Object, const FProperty* InProperty)
 {
 	return PCGMetadata::CreateAttributeFromPropertyHelper<UObject>(this, AttributeName, Object, InProperty);
 }
 
-bool FPCGMetadataLayer::CreateAttributeFromDataProperty(FName AttributeName, const void* Data, const FProperty* InProperty)
+bool FPCGMetadataDomain::CreateAttributeFromDataProperty(FName AttributeName, const void* Data, const FProperty* InProperty)
 {
 	return PCGMetadata::CreateAttributeFromPropertyHelper<void>(this, AttributeName, Data, InProperty);
 }
 
-bool FPCGMetadataLayer::SetAttributeFromProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* InProperty, bool bCreate)
+bool FPCGMetadataDomain::SetAttributeFromProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* InProperty, bool bCreate)
 {
 	return PCGMetadata::SetAttributeFromPropertyHelper<UObject>(this, AttributeName, EntryKey, Object, InProperty, bCreate);
 }
 
-bool FPCGMetadataLayer::SetAttributeFromDataProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* InProperty, bool bCreate)
+bool FPCGMetadataDomain::SetAttributeFromDataProperty(FName AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* InProperty, bool bCreate)
 {
 	return PCGMetadata::SetAttributeFromPropertyHelper<void>(this, AttributeName, EntryKey, Data, InProperty, bCreate);
 }
 
-bool FPCGMetadataLayer::CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent)
+bool FPCGMetadataDomain::CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent)
 {
 	return CopyAttribute(AttributeToCopy, NewAttributeName, bKeepParent, /*bCopyEntries=*/true, /*bCopyValues=*/true) != nullptr;
 }
 
-FPCGMetadataAttributeBase* FPCGMetadataLayer::CopyAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
+FPCGMetadataAttributeBase* FPCGMetadataDomain::CopyAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
 {
 	const FPCGMetadataAttributeBase* OriginalAttribute = nullptr;
 
@@ -745,10 +745,10 @@ FPCGMetadataAttributeBase* FPCGMetadataLayer::CopyAttribute(FName AttributeToCop
 	return CopyAttribute(OriginalAttribute, NewAttributeName, bKeepParent, bCopyEntries, bCopyValues);
 }
 
-FPCGMetadataAttributeBase* FPCGMetadataLayer::CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
+FPCGMetadataAttributeBase* FPCGMetadataDomain::CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
 {
 	check(OriginalAttribute);
-	check(OriginalAttribute->GetMetadataLayer()->GetRoot() == GetRoot() || !bKeepParent);
+	check(OriginalAttribute->GetMetadataDomain()->GetRoot() == GetRoot() || !bKeepParent);
 	FPCGMetadataAttributeBase* NewAttribute = OriginalAttribute->Copy(NewAttributeName, this, bKeepParent, bCopyEntries, bCopyValues);
 
 	if (NewAttribute)
@@ -766,7 +766,7 @@ FPCGMetadataAttributeBase* FPCGMetadataLayer::CopyAttribute(const FPCGMetadataAt
 	return NewAttribute;
 }
 
-bool FPCGMetadataLayer::RenameAttribute(FName AttributeToRename, FName NewAttributeName)
+bool FPCGMetadataDomain::RenameAttribute(FName AttributeToRename, FName NewAttributeName)
 {
 	if (!FPCGMetadataAttributeBase::IsValidName(NewAttributeName))
 	{
@@ -798,7 +798,7 @@ bool FPCGMetadataLayer::RenameAttribute(FName AttributeToRename, FName NewAttrib
 	return bRenamed;
 }
 
-void FPCGMetadataLayer::ClearAttribute(FName AttributeToClear)
+void FPCGMetadataDomain::ClearAttribute(FName AttributeToClear)
 {
 	FPCGMetadataAttributeBase* Attribute = nullptr;
 
@@ -817,7 +817,7 @@ void FPCGMetadataLayer::ClearAttribute(FName AttributeToClear)
 	}
 }
 
-void FPCGMetadataLayer::DeleteAttribute(FName AttributeToDelete)
+void FPCGMetadataDomain::DeleteAttribute(FName AttributeToDelete)
 {
 	FPCGMetadataAttributeBase* Attribute = nullptr;
 
@@ -840,7 +840,7 @@ void FPCGMetadataLayer::DeleteAttribute(FName AttributeToDelete)
 	}
 }
 
-bool FPCGMetadataLayer::ChangeAttributeType(FName AttributeName, int16 AttributeNewType)
+bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, int16 AttributeNewType)
 {
 	FPCGMetadataAttributeBase* Attribute = GetMutableAttribute(AttributeName);
 
@@ -872,25 +872,25 @@ bool FPCGMetadataLayer::ChangeAttributeType(FName AttributeName, int16 Attribute
 	return true;
 }
 
-int64 FPCGMetadataLayer::GetItemCountForChild() const
+int64 FPCGMetadataDomain::GetItemCountForChild() const
 {
 	FReadScopeLock ScopeLock(ItemLock);
 	return ParentKeys.Num() + ItemKeyOffset;
 }
 
-int64 FPCGMetadataLayer::GetLocalItemCount() const
+int64 FPCGMetadataDomain::GetLocalItemCount() const
 {
 	FReadScopeLock ScopeLock(ItemLock);
 	return ParentKeys.Num();
 }
 
-int64 FPCGMetadataLayer::AddEntry(int64 ParentEntry)
+int64 FPCGMetadataDomain::AddEntry(int64 ParentEntry)
 {
 	FWriteScopeLock ScopeLock(ItemLock);
 	return ParentKeys.Add(ParentEntry) + ItemKeyOffset;
 }
 
-TArray<int64> FPCGMetadataLayer::AddEntries(TArrayView<const int64> ParentEntryKeys)
+TArray<int64> FPCGMetadataDomain::AddEntries(TArrayView<const int64> ParentEntryKeys)
 {
 	TArray<int64> Result;
 	Result.Reserve(ParentEntryKeys.Num());
@@ -905,7 +905,7 @@ TArray<int64> FPCGMetadataLayer::AddEntries(TArrayView<const int64> ParentEntryK
 	return Result;
 }
 
-void FPCGMetadataLayer::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
+void FPCGMetadataDomain::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 {
 	FWriteScopeLock ScopeLock(ItemLock);
 	ParentKeys.Reserve(ParentKeys.Num() + ParentEntryKeys.Num());
@@ -915,13 +915,13 @@ void FPCGMetadataLayer::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 	}
 }
 
-int64 FPCGMetadataLayer::AddEntryPlaceholder()
+int64 FPCGMetadataDomain::AddEntryPlaceholder()
 {
 	FReadScopeLock ScopeLock(ItemLock);
 	return ParentKeys.Num() + DelayedEntriesIndex.IncrementExchange() + ItemKeyOffset;
 }
 
-void FPCGMetadataLayer::AddDelayedEntries(const TArray<TTuple<int64, int64>>& AllEntries)
+void FPCGMetadataDomain::AddDelayedEntries(const TArray<TTuple<int64, int64>>& AllEntries)
 {
 	FWriteScopeLock ScopeLock(ItemLock);
 	ParentKeys.AddUninitialized(AllEntries.Num());
@@ -935,7 +935,7 @@ void FPCGMetadataLayer::AddDelayedEntries(const TArray<TTuple<int64, int64>>& Al
 	DelayedEntriesIndex.Exchange(0);
 }
 
-bool FPCGMetadataLayer::InitializeOnSet(PCGMetadataEntryKey& InOutKey, PCGMetadataEntryKey InParentKeyA, const FPCGMetadataLayer* InParentMetadataA, PCGMetadataEntryKey InParentKeyB, const FPCGMetadataLayer* InParentMetadataB)
+bool FPCGMetadataDomain::InitializeOnSet(PCGMetadataEntryKey& InOutKey, PCGMetadataEntryKey InParentKeyA, const FPCGMetadataDomain* InParentMetadataA, PCGMetadataEntryKey InParentKeyB, const FPCGMetadataDomain* InParentMetadataB)
 {
 	if (InOutKey == PCGInvalidEntryKey)
 	{
@@ -966,7 +966,7 @@ bool FPCGMetadataLayer::InitializeOnSet(PCGMetadataEntryKey& InOutKey, PCGMetada
 	}
 }
 
-PCGMetadataEntryKey FPCGMetadataLayer::GetParentKey(PCGMetadataEntryKey LocalItemKey) const
+PCGMetadataEntryKey FPCGMetadataDomain::GetParentKey(PCGMetadataEntryKey LocalItemKey) const
 {
 	if (LocalItemKey < ItemKeyOffset)
 	{
@@ -988,7 +988,7 @@ PCGMetadataEntryKey FPCGMetadataLayer::GetParentKey(PCGMetadataEntryKey LocalIte
 	}
 }
 
-void FPCGMetadataLayer::GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask) const
+void FPCGMetadataDomain::GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask) const
 {
 	auto GetParentKey_Unsafe = [this](PCGMetadataEntryKey& LocalItemKey) -> void
 	{
@@ -1025,14 +1025,14 @@ void FPCGMetadataLayer::GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemK
 	}
 }
 
-void FPCGMetadataLayer::MergeAttributes(PCGMetadataEntryKey InKeyA, const FPCGMetadataLayer* InMetadataA, PCGMetadataEntryKey InKeyB, const FPCGMetadataLayer* InMetadataB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op)
+void FPCGMetadataDomain::MergeAttributes(PCGMetadataEntryKey InKeyA, const FPCGMetadataDomain* InMetadataA, PCGMetadataEntryKey InKeyB, const FPCGMetadataDomain* InMetadataB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op)
 {
 	MergeAttributesSubset(InKeyA, InMetadataA, InMetadataA, InKeyB, InMetadataB, InMetadataB, OutKey, Op);
 }
 
-void FPCGMetadataLayer::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const FPCGMetadataLayer* InMetadataA, const FPCGMetadataLayer* InMetadataSubsetA, PCGMetadataEntryKey InKeyB, const FPCGMetadataLayer* InMetadataB, const FPCGMetadataLayer* InMetadataSubsetB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op)
+void FPCGMetadataDomain::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const FPCGMetadataDomain* InMetadataA, const FPCGMetadataDomain* InMetadataSubsetA, PCGMetadataEntryKey InKeyB, const FPCGMetadataDomain* InMetadataB, const FPCGMetadataDomain* InMetadataSubsetB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op)
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMetadataLayer::MergeAttributesSubset);
+	//TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMetadataDomain::MergeAttributesSubset);
 	// Early out: nothing to do if both input metadata are null / points have no assigned metadata
 	if (!InMetadataA && !InMetadataB)
 	{
@@ -1082,7 +1082,7 @@ void FPCGMetadataLayer::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const 
 	AttributeLock.ReadUnlock();
 }
 
-void FPCGMetadataLayer::ResetWeightedAttributes(PCGMetadataEntryKey& OutKey)
+void FPCGMetadataDomain::ResetWeightedAttributes(PCGMetadataEntryKey& OutKey)
 {
 	InitializeOnSet(OutKey);
 
@@ -1099,7 +1099,7 @@ void FPCGMetadataLayer::ResetWeightedAttributes(PCGMetadataEntryKey& OutKey)
 	AttributeLock.ReadUnlock();
 }
 
-void FPCGMetadataLayer::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataLayer* InMetadata, float Weight, bool bSetNonInterpolableAttributes, PCGMetadataEntryKey& OutKey)
+void FPCGMetadataDomain::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataDomain* InMetadata, float Weight, bool bSetNonInterpolableAttributes, PCGMetadataEntryKey& OutKey)
 {
 	if (!InMetadata)
 	{
@@ -1137,7 +1137,7 @@ void FPCGMetadataLayer::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, 
 	AttributeLock.ReadUnlock();
 }
 
-void FPCGMetadataLayer::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const FPCGMetadataLayer* InMetadata)
+void FPCGMetadataDomain::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const TArrayView<TPair<PCGMetadataEntryKey, float>>& InWeightedKeys, const FPCGMetadataDomain* InMetadata)
 {
 	if (!InMetadata || InWeightedKeys.IsEmpty())
 	{
@@ -1170,12 +1170,12 @@ void FPCGMetadataLayer::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, co
 	AttributeLock.ReadUnlock();
 }
 
-int64 FPCGMetadataLayer::GetItemKeyCountForParent() const
+int64 FPCGMetadataDomain::GetItemKeyCountForParent() const
 {
 	return ItemKeyOffset;
 }
 
-void FPCGMetadataLayer::SetAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataLayer* InMetadata, PCGMetadataEntryKey& OutKey)
+void FPCGMetadataDomain::SetAttributes(PCGMetadataEntryKey InKey, const FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey& OutKey)
 {
 	if (!InMetadata)
 	{
@@ -1208,7 +1208,7 @@ void FPCGMetadataLayer::SetAttributes(PCGMetadataEntryKey InKey, const FPCGMetad
 	AttributeLock.ReadUnlock();
 }
 
-void FPCGMetadataLayer::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const FPCGMetadataLayer* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys, FPCGContext* OptionalContext)
+void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys, FPCGContext* OptionalContext)
 {
 	if (!InMetadata || InMetadata->GetAttributeCount() == 0 || GetAttributeCount() == 0 || InOriginalKeys.IsEmpty())
 	{
@@ -1343,7 +1343,7 @@ void FPCGMetadataLayer::SetAttributes(const TArrayView<const PCGMetadataEntryKey
 	}
 }
 
-void FPCGMetadataLayer::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InKeys, const FPCGMetadataLayer* InMetadata, const TArrayView<PCGMetadataEntryKey>& OutKeys, FPCGContext* OptionalContext)
+void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>& OutKeys, FPCGContext* OptionalContext)
 {
 	SetAttributes(InKeys, InMetadata, &OutKeys, OptionalContext);
 }

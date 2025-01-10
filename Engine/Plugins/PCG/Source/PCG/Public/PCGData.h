@@ -80,8 +80,8 @@ public:
 	virtual UPCGMetadata* MutableMetadata() { return Metadata; }
 
 	virtual void Flatten();
-	virtual FPCGMetadataLayerID GetDefaultMetadataLayerID() const { return PCGMetadataLayerID::Data; }
-	virtual TArray<FPCGMetadataLayerID> GetAllSupportedMetadataLayerIDs() const { return {PCGMetadataLayerID::Data}; }
+	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const { return PCGMetadataDomainID::Data; }
+	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const { return {PCGMetadataDomainID::Data}; }
 
 	// Not accessible through blueprint to make sure the constness is preserved.
 	UPROPERTY(VisibleAnywhere, Category = Metadata)

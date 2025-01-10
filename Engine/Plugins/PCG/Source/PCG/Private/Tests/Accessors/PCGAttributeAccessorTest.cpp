@@ -393,7 +393,7 @@ bool FPCGAttributeAccessorSingleSetDefaultTest::RunTest(const FString& Parameter
 bool FPCGAttributeAccessorSingleSetTest::RunTest(const FString& Parameters)
 {
 	FPCGAttributeAccessorTestHelpers::AttributeData AttributeData;
-	FPCGAttributeAccessorKeysEntries Keys(const_cast<FPCGMetadataLayer*>(AttributeData.FloatAttribute->GetMetadataLayer()));
+	FPCGAttributeAccessorKeysEntries Keys(const_cast<FPCGMetadataDomain*>(AttributeData.FloatAttribute->GetMetadataDomain()));
 
 	if (!TestTrue("Set float attribute", AttributeData.FloatAccessor->Set(*AttributeData.TempFloats, Keys))
 		|| !TestEqual("float value 0", AttributeData.FloatAttribute->GetValueFromItemKey(0), *AttributeData.TempFloats))
@@ -444,7 +444,7 @@ bool FPCGAttributeAccessorSingleInvalidKeySetTest::RunTest(const FString& Parame
 bool FPCGAttributeAccessorSetRangeTest::RunTest(const FString& Parameters)
 {
 	FPCGAttributeAccessorTestHelpers::AttributeData AttributeData;
-	FPCGAttributeAccessorKeysEntries Keys(const_cast<FPCGMetadataLayer*>(AttributeData.FloatAttribute->GetMetadataLayer()));
+	FPCGAttributeAccessorKeysEntries Keys(const_cast<FPCGMetadataDomain*>(AttributeData.FloatAttribute->GetMetadataDomain()));
 
 	const int32 Index = 0;
 

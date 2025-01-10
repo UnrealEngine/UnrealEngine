@@ -16,6 +16,8 @@
 #include "GameFramework/Actor.h"
 #include "Serialization/ArchiveCrc32.h"
 
+#define LOCTEXT_NAMESPACE "PCGBasePointData"
+
 static TAutoConsoleVariable<bool> CVarCacheFullPointDataCrc(
 	TEXT("pcg.Cache.FullPointDataCrc"),
 	true,
@@ -675,7 +677,7 @@ UPCGBasePointData::UPCGBasePointData(const FObjectInitializer& ObjectInitializer
 	: Super(ObjectInitializer)
 {
 	check(Metadata);
-	Metadata->SetupLayer(PCGMetadataLayerID::Elements, /*bIsDefault=*/true);
+	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
 }
 
 FPCGAttributeAccessorMethods UPCGBasePointData::GetPointAccessorMethods()
@@ -709,6 +711,10 @@ FPCGAttributeAccessorMethods UPCGBasePointData::GetPointAccessorMethods()
 		.CreateAccessorKeysFunc = CreateAccessorKeysFunc,
 		.CreateConstAccessorKeysFunc = CreateConstAccessorKeysFunc
 	};
+
+#if WITH_EDITOR
+	Methods.FillSelectorMenuEntryFromEnum<EPCGPointProperties>({LOCTEXT("PointSelectorMenuEntry", "Point")});
+#endif // WITH_EDITOR
 
 	return Methods;
 }
@@ -1491,3 +1497,5 @@ void UPCGBasePointData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 		PCGMetadata->AddToCrc(Ar, bFullDataCrc);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

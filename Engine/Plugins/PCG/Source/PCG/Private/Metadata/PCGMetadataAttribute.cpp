@@ -26,7 +26,7 @@ namespace PCGMetadataAttributeBase
 	}
 }
 
-FPCGMetadataAttributeBase::FPCGMetadataAttributeBase(FPCGMetadataLayer* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation)
+FPCGMetadataAttributeBase::FPCGMetadataAttributeBase(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation)
 	: Metadata(InMetadata)
 	, Parent(InParent)
 	, bAllowsInterpolation(bInAllowsInterpolation)
@@ -36,12 +36,12 @@ FPCGMetadataAttributeBase::FPCGMetadataAttributeBase(FPCGMetadataLayer* InMetada
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FPCGMetadataAttributeBase::FPCGMetadataAttributeBase(UPCGMetadata* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation)
-	: FPCGMetadataAttributeBase(InMetadata ? InMetadata->GetDefaultMetadataLayer() : nullptr, InName, InParent, bInAllowsInterpolation)
+	: FPCGMetadataAttributeBase(InMetadata ? InMetadata->GetDefaultMetadataDomain() : nullptr, InName, InParent, bInAllowsInterpolation)
 {}
 
 void FPCGMetadataAttributeBase::Serialize(UPCGMetadata* InMetadata, FArchive& InArchive)
 {
-	Serialize(InMetadata ? InMetadata->GetDefaultMetadataLayer() : nullptr, InArchive);
+	Serialize(InMetadata ? InMetadata->GetDefaultMetadataDomain() : nullptr, InArchive);
 }
 
 const UPCGMetadata* FPCGMetadataAttributeBase::GetMetadata() const
@@ -51,7 +51,7 @@ const UPCGMetadata* FPCGMetadataAttributeBase::GetMetadata() const
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void FPCGMetadataAttributeBase::Serialize(FPCGMetadataLayer* InMetadata, FArchive& InArchive)
+void FPCGMetadataAttributeBase::Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive)
 {
 	InArchive << EntryToValueKeyMap;
 	Metadata = InMetadata;

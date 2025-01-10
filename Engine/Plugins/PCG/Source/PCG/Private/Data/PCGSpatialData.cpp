@@ -19,7 +19,7 @@ UPCGSpatialData::UPCGSpatialData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	Metadata = ObjectInitializer.CreateDefaultSubobject<UPCGMetadata>(this, TEXT("Metadata"));
-	Metadata->SetupLayer(PCGMetadataLayerID::Data, /*bIsDefault=*/true);
+	Metadata->SetupDomain(PCGMetadataDomainID::Data, /*bIsDefault=*/true);
 }
 
 const UPCGBasePointData* UPCGSpatialData::ToBasePointData(FPCGContext* Context) const

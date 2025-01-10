@@ -6,7 +6,7 @@
 
 #include "UObject/ObjectPtr.h" // IWYU pragma: keep
 
-class FPCGMetadataLayer;
+class FPCGMetadataDomain;
 class UPCGMetadata;
 
 namespace PCGMetadataAttributeConstants
@@ -21,16 +21,16 @@ class PCG_API FPCGMetadataAttributeBase
 {
 public:
 	FPCGMetadataAttributeBase() = default;
-	FPCGMetadataAttributeBase(FPCGMetadataLayer* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
+	FPCGMetadataAttributeBase(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
 
-	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
 	FPCGMetadataAttributeBase(UPCGMetadata* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, bool bInAllowsInterpolation);
 
 	virtual ~FPCGMetadataAttributeBase() = default;
 	
-	virtual void Serialize(FPCGMetadataLayer* InMetadata, FArchive& InArchive);
+	virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive);
 
-	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
 	virtual void Serialize(UPCGMetadata* InMetadata, FArchive& InArchive);
 
 	/** Unparents current attribute by flattening the values, entries, etc. */
@@ -42,13 +42,13 @@ public:
 	virtual void Reset() = 0;
 	
 	const UPCGMetadata* GetMetadata() const;
-	const FPCGMetadataLayer* GetMetadataLayer() const { return Metadata; }
+	const FPCGMetadataDomain* GetMetadataDomain() const { return Metadata; }
 	
 	int16 GetTypeId() const { return TypeId; }
 
-	virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataLayer* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const = 0;
+	virtual FPCGMetadataAttributeBase* Copy(FName NewName, FPCGMetadataDomain* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const = 0;
 
-	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataLayer")
+	UE_DEPRECATED(5.6, "Use the version with FPCGMetadataDomain")
 	virtual FPCGMetadataAttributeBase* Copy(FName NewName, UPCGMetadata* InMetadata, bool bKeepParent, bool bCopyEntries = true, bool bCopyValues = true) const = 0;
 	
 	virtual FPCGMetadataAttributeBase* CopyToAnotherType(int16 Type) const = 0;
@@ -116,7 +116,7 @@ protected:
 	TMap<PCGMetadataEntryKey, PCGMetadataValueKey> EntryToValueKeyMap;
 	mutable FRWLock EntryMapLock;
 
-	FPCGMetadataLayer* Metadata = nullptr;
+	FPCGMetadataDomain* Metadata = nullptr;
 	const FPCGMetadataAttributeBase* Parent = nullptr;
 	int16 TypeId = 0;
 	bool bAllowsInterpolation = false;

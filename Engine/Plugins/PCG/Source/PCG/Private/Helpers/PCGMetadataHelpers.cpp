@@ -19,14 +19,14 @@ namespace PCGMetadataHelpers
 		return Metadata1 && Metadata2 && Metadata1->GetRoot() == Metadata2->GetRoot();
 	}
 	
-	bool HasSameRoot(const FPCGMetadataLayer* Metadata1, const FPCGMetadataLayer* Metadata2)
+	bool HasSameRoot(const FPCGMetadataDomain* Metadata1, const FPCGMetadataDomain* Metadata2)
 	{
 		return Metadata1 && Metadata2 && Metadata1->GetRoot() == Metadata2->GetRoot();
 	}
 	
-	FPCGMetadataLayer* GetDefaultMetadataLayer(UPCGMetadata* InMetadata)
+	FPCGMetadataDomain* GetDefaultMetadataDomain(UPCGMetadata* InMetadata)
 	{
-		return InMetadata ? InMetadata->GetDefaultMetadataLayer() : nullptr;
+		return InMetadata ? InMetadata->GetDefaultMetadataDomain() : nullptr;
 	}
 
 	const UPCGMetadata* GetParentMetadata(const UPCGMetadata* Metadata)
@@ -40,7 +40,7 @@ namespace PCGMetadataHelpers
 		return Parent.Get();
 	}
 
-	const FPCGMetadataLayer* GetParentMetadata(const FPCGMetadataLayer* Metadata)
+	const FPCGMetadataDomain* GetParentMetadata(const FPCGMetadataDomain* Metadata)
 	{
 		check(Metadata);
 		return Metadata->GetParent();
@@ -396,7 +396,7 @@ namespace PCGMetadataHelpers
 		return CopyAttributes(TargetData, SourceData, AttributeSelectors, /*bSameOrigin=*/false, OptionalContext);
 	}
 
-	void ComputePointWeightedAttribute(FPCGMetadataLayer* InOutMetadata, FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const FPCGMetadataLayer* InMetadata)
+	void ComputePointWeightedAttribute(FPCGMetadataDomain* InOutMetadata, FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const FPCGMetadataDomain* InMetadata)
 	{
 		check(InOutMetadata);
 		TArray<TPair<PCGMetadataEntryKey, float>, TInlineAllocator<4>> InWeightedKeys;
@@ -410,7 +410,7 @@ namespace PCGMetadataHelpers
 		InOutMetadata->ComputeWeightedAttribute(OutPoint.MetadataEntry, MakeArrayView(InWeightedKeys), InMetadata);
 	}
 
-	void SetPointAttributes(FPCGMetadataLayer* InOutMetadata, const TArrayView<const FPCGPoint>& InPoints, const FPCGMetadataLayer* InMetadata, const TArrayView<FPCGPoint>& OutPoints, FPCGContext* OptionalContext)
+	void SetPointAttributes(FPCGMetadataDomain* InOutMetadata, const TArrayView<const FPCGPoint>& InPoints, const FPCGMetadataDomain* InMetadata, const TArrayView<FPCGPoint>& OutPoints, FPCGContext* OptionalContext)
 	{
 		check(InOutMetadata);
 		if (!InMetadata || InMetadata->GetAttributeCount() == 0 || InOutMetadata->GetAttributeCount() == 0)

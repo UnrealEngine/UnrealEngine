@@ -44,62 +44,62 @@ enum class EPCGMetadataFilterMode : uint8
 };
 
 UENUM()
-enum class EPCGMetadataLayerFlag : uint8
+enum class EPCGMetadataDomainFlag : uint8
 {
-	/** Depends on the data. Should map to the same concept before multi-level metadata. */
+	/** Depends on the data. Should map to the same concept before multi-domain metadata. */
 	Default = 0,
 	
-	/** Metadata data at the data level. */
+	/** Metadata at the data domain. */
 	Data = 1,
 
 	/** Metadata on elements like points on point data and entries on param data. */
 	Elements = 2,
 
-	/** For data that can have more levels. */
+	/** For data that can have more domains. */
 	Custom = 255
 };
 
 USTRUCT(BlueprintType)
-struct FPCGMetadataLayerID
+struct FPCGMetadataDomainID
 {
 	GENERATED_BODY();
 
-	FPCGMetadataLayerID() = default;
+	FPCGMetadataDomainID() = default;
 	
-	FPCGMetadataLayerID(EPCGMetadataLayerFlag InFlag, int32 InCustomFlag = -1, FName InDebugName = NAME_None)
+	FPCGMetadataDomainID(EPCGMetadataDomainFlag InFlag, int32 InCustomFlag = -1, FName InDebugName = NAME_None)
 		: Flag(InFlag)
 		, CustomFlag(InCustomFlag)
 		, DebugName(InDebugName)
 	{
-		check(CustomFlag == -1 || InFlag == EPCGMetadataLayerFlag::Custom);
+		check(CustomFlag == -1 || InFlag == EPCGMetadataDomainFlag::Custom);
 	}
 
-	bool operator==(const FPCGMetadataLayerID& Other) const
+	bool operator==(const FPCGMetadataDomainID& Other) const
 	{
 		return Flag == Other.Flag && CustomFlag == Other.CustomFlag;
 	}
 
-	bool operator<(const FPCGMetadataLayerID& Other) const
+	bool operator<(const FPCGMetadataDomainID& Other) const
 	{
 		return Flag < Other.Flag || (Flag == Other.Flag && CustomFlag < Other.CustomFlag);
 	}
 
-	friend uint32 GetTypeHash(const FPCGMetadataLayerID& Item)
+	friend uint32 GetTypeHash(const FPCGMetadataDomainID& Item)
 	{
 		return HashCombine(static_cast<uint32>(Item.Flag), static_cast<uint32>(Item.CustomFlag));
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, FPCGMetadataLayerID& Item)
+	friend FArchive& operator<<(FArchive& Ar, FPCGMetadataDomainID& Item)
 	{
 		Ar << Item.Flag;
 		Ar << Item.CustomFlag;
 		return Ar;
 	}
 
-	bool IsDefault() const { return Flag == EPCGMetadataLayerFlag::Default; }
+	bool IsDefault() const { return Flag == EPCGMetadataDomainFlag::Default; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
-	EPCGMetadataLayerFlag Flag = EPCGMetadataLayerFlag::Default;
+	EPCGMetadataDomainFlag Flag = EPCGMetadataDomainFlag::Default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	int32 CustomFlag = -1;
@@ -108,11 +108,11 @@ struct FPCGMetadataLayerID
 	FName DebugName = NAME_None;
 };
 
-namespace PCGMetadataLayerID
+namespace PCGMetadataDomainID
 {
-	static const FPCGMetadataLayerID Default{EPCGMetadataLayerFlag::Default, -1, TEXT("Default")};
-	static const FPCGMetadataLayerID Elements{EPCGMetadataLayerFlag::Elements, -1, TEXT("Elements")};
-	static const FPCGMetadataLayerID Data{EPCGMetadataLayerFlag::Data, -1, TEXT("Data")};
+	static const FPCGMetadataDomainID Default{EPCGMetadataDomainFlag::Default, -1, TEXT("Default")};
+	static const FPCGMetadataDomainID Elements{EPCGMetadataDomainFlag::Elements, -1, TEXT("Elements")};
+	static const FPCGMetadataDomainID Data{EPCGMetadataDomainFlag::Data, -1, TEXT("Data")};
 }
 
 USTRUCT(BlueprintType)
@@ -124,9 +124,9 @@ struct FPCGAttributeIdentifier
 
 	// Needs to be backward compatible with FNames (and everything that can be constructed into a FName).
 	template <typename T = FName, std::enable_if_t<std::is_constructible_v<FName, T>, bool> = true>
-	FPCGAttributeIdentifier(const T& InName, FPCGMetadataLayerID InMetadataLayerID = PCGMetadataLayerID::Default)
+	FPCGAttributeIdentifier(const T& InName, FPCGMetadataDomainID InMetadataDomainID = PCGMetadataDomainID::Default)
 		: Name(InName)
-		, MetadataLayer(InMetadataLayerID)
+		, MetadataDomain(InMetadataDomainID)
 	{}
 
 	template <typename T = FName, std::enable_if_t<std::is_constructible_v<FName, T>, bool> = true>
@@ -144,18 +144,18 @@ struct FPCGAttributeIdentifier
 
 	bool operator==(const FPCGAttributeIdentifier& Other) const
 	{
-		return Name == Other.Name && MetadataLayer == Other.MetadataLayer;
+		return Name == Other.Name && MetadataDomain == Other.MetadataDomain;
 	}
 
 	friend uint32 GetTypeHash(const FPCGAttributeIdentifier& Item)
 	{
-		return HashCombine(GetTypeHash(Item.Name), GetTypeHash(Item.MetadataLayer));
+		return HashCombine(GetTypeHash(Item.Name), GetTypeHash(Item.MetadataDomain));
 	}
 	
 	friend FArchive& operator<<(FArchive& Ar, FPCGAttributeIdentifier& Item)
 	{
 		Ar << Item.Name;
-		Ar << Item.MetadataLayer;
+		Ar << Item.MetadataDomain;
 		return Ar;
 	}
 	
@@ -177,12 +177,12 @@ struct FPCGAttributeIdentifier
 	}
 
 	template <typename Container>
-	static TMap<FPCGMetadataLayerID, TSet<FName>> SplitByLayer(const Container& InContainer)
+	static TMap<FPCGMetadataDomainID, TSet<FName>> SplitByDomain(const Container& InContainer)
 	{
-		TMap<FPCGMetadataLayerID, TSet<FName>> OutMap;
+		TMap<FPCGMetadataDomainID, TSet<FName>> OutMap;
 		for (const FPCGAttributeIdentifier& It : InContainer)
 		{
-			OutMap.FindOrAdd(It.MetadataLayer).Add(It.Name);
+			OutMap.FindOrAdd(It.MetadataDomain).Add(It.Name);
 		}
 
 		return OutMap;
@@ -192,6 +192,6 @@ struct FPCGAttributeIdentifier
 	FName Name = NAME_None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ShowOnlyInnerProperties))
-	FPCGMetadataLayerID MetadataLayer;
+	FPCGMetadataDomainID MetadataDomain;
 };
 

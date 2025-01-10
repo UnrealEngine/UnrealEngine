@@ -5,7 +5,7 @@
 #include "Metadata/PCGMetadataCommon.h"
 
 class FPCGMetadataAttributeBase;
-class FPCGMetadataLayer;
+class FPCGMetadataDomain;
 struct FPCGPoint;
 class UPCGMetadata;
 class UPCGSplineData;
@@ -183,8 +183,8 @@ public:
 	explicit FPCGAttributeAccessorKeysEntries(const UPCGMetadata* Metadata, bool bAddDefaultValueIfEmpty = false);
 	explicit FPCGAttributeAccessorKeysEntries(UPCGMetadata* Metadata, bool bAddDefaultValueIfEmpty = true);
 
-	explicit FPCGAttributeAccessorKeysEntries(const FPCGMetadataLayer* Metadata, bool bAddDefaultValueIfEmpty = false);
-	explicit FPCGAttributeAccessorKeysEntries(FPCGMetadataLayer* Metadata, bool bAddDefaultValueIfEmpty = true);
+	explicit FPCGAttributeAccessorKeysEntries(const FPCGMetadataDomain* Metadata, bool bAddDefaultValueIfEmpty = false);
+	explicit FPCGAttributeAccessorKeysEntries(FPCGMetadataDomain* Metadata, bool bAddDefaultValueIfEmpty = true);
 
 	virtual int32 GetNum() const override { return Entries.Num(); }
 
@@ -192,7 +192,7 @@ protected:
 	virtual bool GetMetadataEntryKeys(int32 InStart, TArrayView<PCGMetadataEntryKey*> OutEntryKeys) override;
 	virtual bool GetMetadataEntryKeys(int32 InStart, TArrayView<const PCGMetadataEntryKey*> OutEntryKeys) const override;
 
-	void InitializeFromMetadata(const FPCGMetadataLayer* Metadata, bool bAddDefaultValueIfEmpty);
+	void InitializeFromMetadata(const FPCGMetadataDomain* Metadata, bool bAddDefaultValueIfEmpty);
 
 	TArrayView<PCGMetadataEntryKey> Entries;
 	TArray<PCGMetadataEntryKey> ExtractedEntries;

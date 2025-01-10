@@ -17,9 +17,9 @@ UPCGParamData::UPCGParamData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	Metadata = ObjectInitializer.CreateDefaultSubobject<UPCGMetadata>(this, TEXT("Metadata"));
-	for (const FPCGMetadataLayerID& MetadataLevel : UPCGParamData::GetAllSupportedMetadataLayerIDs())
+	for (const FPCGMetadataDomainID& MetadataLevel : UPCGParamData::GetAllSupportedMetadataDomainIDs())
 	{
-		Metadata->SetupLayer(MetadataLevel, MetadataLevel == UPCGParamData::GetDefaultMetadataLayerID());
+		Metadata->SetupDomain(MetadataLevel, MetadataLevel == UPCGParamData::GetDefaultMetadataDomainID());
 	}
 }
 

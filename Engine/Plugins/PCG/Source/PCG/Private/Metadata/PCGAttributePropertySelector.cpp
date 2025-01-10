@@ -14,9 +14,9 @@ namespace PCGAttributePropertySelectorConstants
 {
 	static const TCHAR* PropertyPrefix = TEXT("$");
 	static const TCHAR* ExtraSeparator = TEXT(".");
-	static const TCHAR* LayerPrefix = TEXT("@");
+	static const TCHAR* DomainPrefix = TEXT("@");
 	static const TCHAR PropertyPrefixChar = PropertyPrefix[0];
-	static const TCHAR LayerPrefixChar = LayerPrefix[0];
+	static const TCHAR DomainPrefixChar = DomainPrefix[0];
 	static const TCHAR ExtraSeparatorChar = ExtraSeparator[0];
 
 	static const FString ExportTextLeftSentinel = TEXT("PCGBegin(");
@@ -143,7 +143,7 @@ bool FPCGAttributePropertySelector::SetAttributeName(FName InAttributeName, bool
 	return bHasChanged;
 }
 
-bool FPCGAttributePropertySelector::SetLayerName(FName InLayerName, bool bResetExtraNames)
+bool FPCGAttributePropertySelector::SetDomainName(FName InDomainName, bool bResetExtraNames)
 {
 	bool bHasChanged = false;
 	if (bResetExtraNames)
@@ -151,9 +151,9 @@ bool FPCGAttributePropertySelector::SetLayerName(FName InLayerName, bool bResetE
 		bHasChanged |= ResetExtraNames();
 	}
 
-	if (GetLayerName() != InLayerName)
+	if (GetDomainName() != InDomainName)
 	{
-		LayerName = InLayerName;
+		DomainName = InDomainName;
 		bHasChanged = true;
 	}
 
@@ -206,21 +206,21 @@ bool FPCGAttributePropertySelector::SetExtraProperty(EPCGExtraProperties InExtra
 	return bHasChanged;
 }
 
-FString FPCGAttributePropertySelector::GetLayerString(bool bAddLeadingQualifier) const
+FString FPCGAttributePropertySelector::GetDomainString(bool bAddLeadingQualifier) const
 {
-	const FName Layer = GetLayerName();
-	if (Layer == NAME_None)
+	const FName Domain = GetDomainName();
+	if (Domain == NAME_None)
 	{
 		return FString{};
 	}
 	
 	if (bAddLeadingQualifier)
 	{
-		return FString(PCGAttributePropertySelectorConstants::LayerPrefix) + Layer.ToString();
+		return FString(PCGAttributePropertySelectorConstants::DomainPrefix) + Domain.ToString();
 	}
 	else
 	{
-		return Layer.ToString();
+		return Domain.ToString();
 	}
 }
 
@@ -258,17 +258,17 @@ FString FPCGAttributePropertySelector::GetAttributePropertyAccessorsString(bool 
 
 FString FPCGAttributePropertySelector::ToString() const
 {
-	const FString Layer = GetLayerString(/*bAddLeadingQualifier=*/true);
+	const FString Domain = GetDomainString(/*bAddLeadingQualifier=*/true);
 	const FString Attribute = GetAttributePropertyString(/*bAddPropertyQualifier=*/true);
 	const FString Accessors = GetAttributePropertyAccessorsString(/*bAddLeadingSeparator*/true);
 
-	if (Layer.IsEmpty())
+	if (Domain.IsEmpty())
 	{
 		return Attribute + Accessors;
 	}
 	else
 	{
-		return Layer + PCGAttributePropertySelectorConstants::ExtraSeparator + Attribute + Accessors;
+		return Domain + PCGAttributePropertySelectorConstants::ExtraSeparator + Attribute + Accessors;
 	}
 }
 
@@ -279,7 +279,7 @@ bool FPCGAttributePropertySelector::operator==(const FPCGAttributePropertySelect
 
 bool FPCGAttributePropertySelector::IsSame(const FPCGAttributePropertySelector& Other, bool bIncludeExtraNames) const
 {
-	if (GetSelection() != Other.GetSelection() || LayerName != Other.LayerName || (bIncludeExtraNames && ExtraNames != Other.ExtraNames))
+	if (GetSelection() != Other.GetSelection() || DomainName != Other.DomainName || (bIncludeExtraNames && ExtraNames != Other.ExtraNames))
 	{
 		return false;
 	}
@@ -300,7 +300,7 @@ bool FPCGAttributePropertySelector::IsSame(const FPCGAttributePropertySelector& 
 void FPCGAttributePropertySelector::ImportFromOtherSelector(const FPCGAttributePropertySelector& InOther)
 {
 	Selection = InOther.GetSelection();
-	LayerName = InOther.GetLayerName();
+	DomainName = InOther.GetDomainName();
 
 	switch (GetSelection())
 	{
@@ -368,9 +368,9 @@ bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 
 	check(!NewValues.IsEmpty())
 
-	// TODO: If we ever have to support multiple layers, this has to change
-	const bool bHasLayerName = NewValues[0].Len() > 1 && NewValues[0][0] == PCGAttributePropertySelectorConstants::LayerPrefixChar && !PCGAttributePropertySelector::IsReservedAttributeName(*NewValues[0]);
-	const int32 PropertyIndex = bHasLayerName ? 1 : 0;
+	// TODO: If we ever have to support multiple domains, this has to change
+	const bool bHasDomainName = NewValues[0].Len() > 1 && NewValues[0][0] == PCGAttributePropertySelectorConstants::DomainPrefixChar && !PCGAttributePropertySelector::IsReservedAttributeName(*NewValues[0]);
+	const int32 PropertyIndex = bHasDomainName ? 1 : 0;
 	const bool bHasProperty = NewValues.Num() > PropertyIndex && !NewValues[PropertyIndex].IsEmpty() && NewValues[PropertyIndex][0] == PCGAttributePropertySelectorConstants::PropertyPrefixChar;
 
 	const int32 ExtraNameIndex = PropertyIndex + 1;
@@ -384,8 +384,8 @@ bool FPCGAttributePropertySelector::Update(const FString& NewValue)
 	bool bHasChanged = ExtraNamesTemp != ExtraNames;
 	ExtraNames = MoveTemp(ExtraNamesTemp);
 
-	const FName NewLayerName = bHasLayerName ? FName{*NewValues[0].RightChop(1)} : FName{NAME_None};
-	bHasChanged |= SetLayerName(NewLayerName, /*bResetExtraNames=*/ false);
+	const FName NewDomainName = bHasDomainName ? FName{*NewValues[0].RightChop(1)} : FName{NAME_None};
+	bHasChanged |= SetDomainName(NewDomainName, /*bResetExtraNames=*/ false);
 
 	if (NewValues.Num() <= PropertyIndex)
 	{
@@ -418,7 +418,7 @@ void FPCGAttributePropertySelector::AddToCrc(FArchiveCrc32& Ar) const
 {
 	EPCGAttributePropertySelection RealSelection = GetSelection();
 	Ar << RealSelection;
-	Ar << const_cast<FName&>(LayerName);
+	Ar << const_cast<FName&>(DomainName);
 	Ar << const_cast<TArray<FString>&>(ExtraNames);
 
 	switch (RealSelection)
@@ -439,7 +439,7 @@ void FPCGAttributePropertySelector::AddToCrc(FArchiveCrc32& Ar) const
 
 uint32 GetTypeHash(const FPCGAttributePropertySelector& Selector)
 {
-	uint32 Hash = HashCombine(GetTypeHash(Selector.Selection), GetTypeHash(Selector.LayerName));
+	uint32 Hash = HashCombine(GetTypeHash(Selector.Selection), GetTypeHash(Selector.DomainName));
 	
 	switch (Selector.GetSelection())
 	{
@@ -620,9 +620,9 @@ bool UPCGAttributePropertySelectorBlueprintHelpers::SetPropertyName(FPCGAttribut
 	return Selector.SetPropertyName(InPropertyName, bResetExtraNames);
 }
 
-bool UPCGAttributePropertySelectorBlueprintHelpers::SetLayerName(FPCGAttributePropertySelector& Selector, FName InLayerName, bool bResetExtraNames)
+bool UPCGAttributePropertySelectorBlueprintHelpers::SetDomainName(FPCGAttributePropertySelector& Selector, FName InDomainName, bool bResetExtraNames)
 {
-	return Selector.SetLayerName(InLayerName, bResetExtraNames);
+	return Selector.SetDomainName(InDomainName, bResetExtraNames);
 }
 
 bool UPCGAttributePropertySelectorBlueprintHelpers::SetExtraProperty(FPCGAttributePropertySelector& Selector, EPCGExtraProperties InExtraProperty, bool bResetExtraNames)
@@ -660,9 +660,9 @@ FName UPCGAttributePropertySelectorBlueprintHelpers::GetPropertyName(const FPCGA
 	return Selector.GetPropertyName();
 }
 
-FName UPCGAttributePropertySelectorBlueprintHelpers::GetLayerName(const FPCGAttributePropertySelector& Selector)
+FName UPCGAttributePropertySelectorBlueprintHelpers::GetDomainName(const FPCGAttributePropertySelector& Selector)
 {
-	return Selector.GetLayerName();
+	return Selector.GetDomainName();
 }
 
 FName UPCGAttributePropertySelectorBlueprintHelpers::GetName(const FPCGAttributePropertySelector& Selector)

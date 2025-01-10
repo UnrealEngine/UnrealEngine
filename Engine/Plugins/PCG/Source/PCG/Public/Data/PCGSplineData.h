@@ -17,7 +17,7 @@ class UPCGSurfaceData;
 
 namespace PCGSplineData
 {
-	const FName ControlPointLayerName = "ControlPoints";
+	const FName ControlPointDomainName = "ControlPoints";
 }
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))

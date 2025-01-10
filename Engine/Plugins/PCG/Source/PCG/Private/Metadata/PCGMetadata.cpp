@@ -17,17 +17,17 @@
 ////////////////////////////
 
 template <typename Func, typename ...Args>
-decltype(auto) UPCGMetadata::WithMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs)
+decltype(auto) UPCGMetadata::WithMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc, Args&& ...InArgs)
 {
-	if (FPCGMetadataLayer* FoundMetadataLayer = GetMetadataLayer(InMetadataLayerID))
+	if (FPCGMetadataDomain* FoundMetadataDomain = GetMetadataDomain(InMetadataDomainID))
 	{
-		return Invoke(InFunc, *FoundMetadataLayer, std::forward<Args>(InArgs)...);
+		return Invoke(InFunc, *FoundMetadataDomain, std::forward<Args>(InArgs)...);
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find MetadataLayer with id %s"), *InMetadataLayerID.DebugName.ToString());
+		UE_LOG(LogPCG, Error, TEXT("Failed to find MetadataDomain with id %s"), *InMetadataDomainID.DebugName.ToString());
 		
-		using ReturnType = std::invoke_result_t<Func, FPCGMetadataLayer&, Args...>;
+		using ReturnType = std::invoke_result_t<Func, FPCGMetadataDomain&, Args...>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
 		{
 			return ReturnType{};
@@ -36,17 +36,17 @@ decltype(auto) UPCGMetadata::WithMetadataLayer(const FPCGMetadataLayerID& InMeta
 }
 
 template <typename Func>
-decltype(auto) UPCGMetadata::WithMetadataLayer_Lambda(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc)
+decltype(auto) UPCGMetadata::WithMetadataDomain_Lambda(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc)
 {
-	if (FPCGMetadataLayer* FoundMetadataLayer = GetMetadataLayer(InMetadataLayerID))
+	if (FPCGMetadataDomain* FoundMetadataDomain = GetMetadataDomain(InMetadataDomainID))
 	{
-		return InFunc(FoundMetadataLayer);
+		return InFunc(FoundMetadataDomain);
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find layer with id %s"), *InMetadataLayerID.DebugName.ToString());
+		UE_LOG(LogPCG, Error, TEXT("Failed to find domain with id %s"), *InMetadataDomainID.DebugName.ToString());
 		
-		using ReturnType = std::invoke_result_t<Func, FPCGMetadataLayer*>;
+		using ReturnType = std::invoke_result_t<Func, FPCGMetadataDomain*>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
 		{
 			return ReturnType{};
@@ -55,17 +55,17 @@ decltype(auto) UPCGMetadata::WithMetadataLayer_Lambda(const FPCGMetadataLayerID&
 }
 
 template <typename Func, typename ...Args>
-decltype(auto) UPCGMetadata::WithConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs) const
+decltype(auto) UPCGMetadata::WithConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc, Args&& ...InArgs) const
 {
-	if (const FPCGMetadataLayer* FoundMetadataLayer = GetConstMetadataLayer(InMetadataLayerID))
+	if (const FPCGMetadataDomain* FoundMetadataDomain = GetConstMetadataDomain(InMetadataDomainID))
 	{
-		return Invoke(InFunc, *FoundMetadataLayer, std::forward<Args>(InArgs)...);
+		return Invoke(InFunc, *FoundMetadataDomain, std::forward<Args>(InArgs)...);
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find layer with id %s"), *InMetadataLayerID.DebugName.ToString());
+		UE_LOG(LogPCG, Error, TEXT("Failed to find domain with id %s"), *InMetadataDomainID.DebugName.ToString());
 		
-		using ReturnType = typename std::invoke_result_t<Func, FPCGMetadataLayer&, Args...>;
+		using ReturnType = typename std::invoke_result_t<Func, FPCGMetadataDomain&, Args...>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
 		{
 			return ReturnType{};
@@ -74,28 +74,28 @@ decltype(auto) UPCGMetadata::WithConstMetadataLayer(const FPCGMetadataLayerID& I
 }
 
 template <typename Func>
-void UPCGMetadata::ForEachValidUniqueConstMetadataLayer(Func InFunc) const
+void UPCGMetadata::ForEachValidUniqueConstMetadataDomain(Func InFunc) const
 {
-	auto Apply = [this, &InFunc](const FPCGMetadataLayerID& LayerID)
+	auto Apply = [this, &InFunc](const FPCGMetadataDomainID& DomainID)
 	{
-		if (LayerID == DefaultLayer && !LayerID.IsDefault())
+		if (DomainID == DefaultDomain && !DomainID.IsDefault())
 		{
 			return;
 		}
 		
-		const FPCGMetadataLayer* CurrentMetadataLayer = MetadataLayers[LayerID].Get();
-		if (!CurrentMetadataLayer)
+		const FPCGMetadataDomain* CurrentMetadataDomain = MetadataDomains[DomainID].Get();
+		if (!CurrentMetadataDomain)
 		{
 			return;
 		}
 		
-		InFunc(LayerID, *CurrentMetadataLayer);
+		InFunc(DomainID, *CurrentMetadataDomain);
 	};
 
 	// Always check the default first
-	Apply(PCGMetadataLayerID::Default);
+	Apply(PCGMetadataDomainID::Default);
 	
-	for (const auto& It : MetadataLayers)
+	for (const auto& It : MetadataDomains)
 	{
 		if (It.Key.IsDefault())
 		{
@@ -107,28 +107,28 @@ void UPCGMetadata::ForEachValidUniqueConstMetadataLayer(Func InFunc) const
 }
 
 template <typename Func>
-void UPCGMetadata::ForEachValidUniqueMetadataLayer(Func InFunc)
+void UPCGMetadata::ForEachValidUniqueMetadataDomain(Func InFunc)
 {	
-	auto Apply = [this, &InFunc](const FPCGMetadataLayerID& LayerID)
+	auto Apply = [this, &InFunc](const FPCGMetadataDomainID& DomainID)
 	{
-		if (LayerID == DefaultLayer && !LayerID.IsDefault())
+		if (DomainID == DefaultDomain && !DomainID.IsDefault())
 		{
 			return;
 		}
 		
-		FPCGMetadataLayer* CurrentMetadataLayer = MetadataLayers[LayerID].Get();
-		if (!CurrentMetadataLayer)
+		FPCGMetadataDomain* CurrentMetadataDomain = MetadataDomains[DomainID].Get();
+		if (!CurrentMetadataDomain)
 		{
 			return;
 		}
 		
-		InFunc(LayerID, *CurrentMetadataLayer);
+		InFunc(DomainID, *CurrentMetadataDomain);
 	};
 	
 	// Always check the default first
-	Apply(PCGMetadataLayerID::Default);
+	Apply(PCGMetadataDomainID::Default);
 	
-	for (const auto& It : MetadataLayers)
+	for (const auto& It : MetadataDomains)
 	{
 		if (It.Key.IsDefault())
 		{
@@ -139,92 +139,92 @@ void UPCGMetadata::ForEachValidUniqueMetadataLayer(Func InFunc)
 	}
 }
 
-FPCGMetadataLayer* UPCGMetadata::GetMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID)
+FPCGMetadataDomain* UPCGMetadata::GetMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID)
 {
-	return FindOrCreateMetadataLayer(InMetadataLayerID);
+	return FindOrCreateMetadataDomain(InMetadataDomainID);
 }
 
-const FPCGMetadataLayer* UPCGMetadata::GetConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID) const
+const FPCGMetadataDomain* UPCGMetadata::GetConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID) const
 {
-	const TSharedPtr<FPCGMetadataLayer>* FoundMetadataLayer = MetadataLayers.Find(InMetadataLayerID);
-	return FoundMetadataLayer ? FoundMetadataLayer->Get() : nullptr;
+	const TSharedPtr<FPCGMetadataDomain>* FoundMetadataDomain = MetadataDomains.Find(InMetadataDomainID);
+	return FoundMetadataDomain ? FoundMetadataDomain->Get() : nullptr;
 }
 
-FPCGMetadataLayer* UPCGMetadata::FindOrCreateMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID)
+FPCGMetadataDomain* UPCGMetadata::FindOrCreateMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID)
 {
-	TSharedPtr<FPCGMetadataLayer>* FoundMetadataLayer = MetadataLayers.Find(InMetadataLayerID);
-	if(!ensure(FoundMetadataLayer))
+	TSharedPtr<FPCGMetadataDomain>* FoundMetadataDomain = MetadataDomains.Find(InMetadataDomainID);
+	if(!ensure(FoundMetadataDomain))
 	{
 		return nullptr;
 	}
 
-	if (!FoundMetadataLayer->IsValid())
+	if (!FoundMetadataDomain->IsValid())
 	{
-		UE::TScopeLock<UE::FSpinLock> Lock(MetadataLayersSpinLock);
+		UE::TScopeLock<UE::FSpinLock> Lock(MetadataDomainsSpinLock);
 		
-		FoundMetadataLayer = MetadataLayers.Find(InMetadataLayerID);
-		if (!FoundMetadataLayer->IsValid())
+		FoundMetadataDomain = MetadataDomains.Find(InMetadataDomainID);
+		if (!FoundMetadataDomain->IsValid())
 		{
-			CreateMetadataLayer_Unsafe(InMetadataLayerID);
+			CreateMetadataDomain_Unsafe(InMetadataDomainID);
 		}
 		
 	}
 
-	return FoundMetadataLayer->Get();
+	return FoundMetadataDomain->Get();
 }
 
-FPCGMetadataLayer* UPCGMetadata::CreateMetadataLayer_Unsafe(const FPCGMetadataLayerID& InMetadataLayerID)
+FPCGMetadataDomain* UPCGMetadata::CreateMetadataDomain_Unsafe(const FPCGMetadataDomainID& InMetadataDomainID)
 {
-	check(MetadataLayers.Contains(InMetadataLayerID) && !MetadataLayers[InMetadataLayerID].IsValid());
-	if (!InMetadataLayerID.IsDefault() && InMetadataLayerID == DefaultLayer)
+	check(MetadataDomains.Contains(InMetadataDomainID) && !MetadataDomains[InMetadataDomainID].IsValid());
+	if (!InMetadataDomainID.IsDefault() && InMetadataDomainID == DefaultDomain)
 	{
 		// Nothing to do
 	}
-	else if (!MetadataLayers[InMetadataLayerID].IsValid())
+	else if (!MetadataDomains[InMetadataDomainID].IsValid())
 	{
-		MetadataLayers[InMetadataLayerID] = MakeShared<FPCGMetadataLayer>(this, InMetadataLayerID);
+		MetadataDomains[InMetadataDomainID] = MakeShared<FPCGMetadataDomain>(this, InMetadataDomainID);
 	}
 	
-	return MetadataLayers[InMetadataLayerID].Get();
+	return MetadataDomains[InMetadataDomainID].Get();
 }
 
 UPCGMetadata::UPCGMetadata(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	// Always initialize the default level
-	SetupLayer(PCGMetadataLayerID::Default, /*bIsDefault=*/true);
-	CreateMetadataLayer_Unsafe(PCGMetadataLayerID::Default);
+	// Always initialize the default domain
+	SetupDomain(PCGMetadataDomainID::Default, /*bIsDefault=*/true);
+	CreateMetadataDomain_Unsafe(PCGMetadataDomainID::Default);
 }
 
-void UPCGMetadata::SetupLayer(FPCGMetadataLayerID LayerID, bool bIsDefault)
+void UPCGMetadata::SetupDomain(FPCGMetadataDomainID DomainID, bool bIsDefault)
 {
-	check(!MetadataLayers.Contains(LayerID));
-	if (bIsDefault && !LayerID.IsDefault())
+	check(!MetadataDomains.Contains(DomainID));
+	if (bIsDefault && !DomainID.IsDefault())
 	{
-		check(MetadataLayers.Contains(PCGMetadataLayerID::Default) && MetadataLayers[PCGMetadataLayerID::Default].IsValid());
-		// If the default level is not Default, we need to change it
-		if (!DefaultLayer.IsDefault())
+		check(MetadataDomains.Contains(PCGMetadataDomainID::Default) && MetadataDomains[PCGMetadataDomainID::Default].IsValid());
+		// If the default domain is not Default, we need to change it
+		if (!DefaultDomain.IsDefault())
 		{
-			check(MetadataLayers.Contains(DefaultLayer) && MetadataLayers[DefaultLayer] == MetadataLayers[PCGMetadataLayerID::Default]);
-			MetadataLayers[DefaultLayer].Reset();
+			check(MetadataDomains.Contains(DefaultDomain) && MetadataDomains[DefaultDomain] == MetadataDomains[PCGMetadataDomainID::Default]);
+			MetadataDomains[DefaultDomain].Reset();
 		}
 		
-		DefaultLayer = LayerID;
-		// Map the default layer to the DefaultID layer and update layer to the not-default layerID.
-		MetadataLayers.Emplace(LayerID, MetadataLayers[PCGMetadataLayerID::Default])->LayerID = LayerID;
+		DefaultDomain = DomainID;
+		// Map the default domain to the DefaultID domain and update domain to the not-default domain ID.
+		MetadataDomains.Emplace(DomainID, MetadataDomains[PCGMetadataDomainID::Default])->DomainID = DomainID;
 	}
 	else
 	{
-		MetadataLayers.Emplace(LayerID);
+		MetadataDomains.Emplace(DomainID);
 	}
 }
 
-void UPCGMetadata::SetupLayersFromPCGDataType(const TSubclassOf<UPCGData>& PCGDataType)
+void UPCGMetadata::SetupDomainsFromPCGDataType(const TSubclassOf<UPCGData>& PCGDataType)
 {
 	const UPCGData* CDO = *PCGDataType ? CastChecked<const UPCGData>(PCGDataType->GetDefaultObject()) : nullptr;
 	if (CDO)
 	{
-		SetupLayersFromOtherMetadataIfNeeded(CDO->ConstMetadata());
+		SetupDomainsFromOtherMetadataIfNeeded(CDO->ConstMetadata());
 	}
 }
 
@@ -234,45 +234,45 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 
 	InArchive.UsingCustomVersion(FPCGCustomVersion::GUID);
 
-	TArray<FPCGMetadataLayerID> LayerIDs;
+	TArray<FPCGMetadataDomainID> DomainIDs;
 	
 	if (InArchive.IsLoading())
 	{
 		if (InArchive.CustomVer(FPCGCustomVersion::GUID) < FPCGCustomVersion::MultiLevelMetadata)
 		{
 			const UPCGData* Outer = Cast<const UPCGData>(GetOuter());
-			FPCGMetadataLayer* DefaultMetadataLayer = GetDefaultMetadataLayer();
-			check(DefaultMetadataLayer);
-			DefaultMetadataLayer->Serialize(InArchive);
+			FPCGMetadataDomain* DefaultMetadataDomain = GetDefaultMetadataDomain();
+			check(DefaultMetadataDomain);
+			DefaultMetadataDomain->Serialize(InArchive);
 		}
 		else
 		{
-			FPCGMetadataLayerID ArchiveDefaultLevel;
-			InArchive << ArchiveDefaultLevel;
+			FPCGMetadataDomainID ArchiveDefaultDomain;
+			InArchive << ArchiveDefaultDomain;
 
-			if (ArchiveDefaultLevel != DefaultLayer)
+			if (ArchiveDefaultDomain != DefaultDomain)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Mismatch between default metadata levels while loading. "
+				UE_LOG(LogPCG, Warning, TEXT("Mismatch between default metadata domains while loading. "
 								 "You should make sure to update the serialized metadata with the new default. "
-								 "Serialized level: %s ; Current level: %s"),
-								 *ArchiveDefaultLevel.DebugName.ToString(), *DefaultLayer.DebugName.ToString());
+								 "Serialized domain: %s ; Current domain: %s"),
+								 *ArchiveDefaultDomain.DebugName.ToString(), *DefaultDomain.DebugName.ToString());
 			}
 			
-			InArchive << LayerIDs;
+			InArchive << DomainIDs;
 			
-			for (const FPCGMetadataLayerID& LayerID : LayerIDs)
+			for (const FPCGMetadataDomainID& DomainID : DomainIDs)
 			{
 				bool bIsValid = false;
 				InArchive << bIsValid;
 				
-				// If the layer is the default layer, nothing to do.
-				if (!LayerID.IsDefault())
+				// If the domain is the default domain, nothing to do.
+				if (!DomainID.IsDefault())
 				{
-					FPCGMetadataLayer* NewMetadataLayer = FindOrCreateMetadataLayer(LayerID);
-					check(NewMetadataLayer);
+					FPCGMetadataDomain* NewMetadataDomain = FindOrCreateMetadataDomain(DomainID);
+					check(NewMetadataDomain);
 					if (bIsValid)
 					{
-						NewMetadataLayer->Serialize(InArchive);
+						NewMetadataDomain->Serialize(InArchive);
 					}
 				}
 			}
@@ -280,21 +280,21 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 	}
 	else
 	{
-		MetadataLayers.GetKeys(LayerIDs);
-		// Sort the layers to always serialize in the same order.
-		LayerIDs.Sort();
+		MetadataDomains.GetKeys(DomainIDs);
+		// Sort the domains to always serialize in the same order.
+		DomainIDs.Sort();
 
-		InArchive << DefaultLayer;
-		InArchive << LayerIDs;
-		for (const FPCGMetadataLayerID& LayerID : LayerIDs)
+		InArchive << DefaultDomain;
+		InArchive << DomainIDs;
+		for (const FPCGMetadataDomainID& DomainID : DomainIDs)
 		{
-			bool bIsValid = MetadataLayers[LayerID].IsValid();
+			bool bIsValid = MetadataDomains[DomainID].IsValid();
 			InArchive << bIsValid;
 
-			// Don't serialize the default level
-			if (bIsValid &&  !LayerID.IsDefault())
+			// Don't serialize the default domain
+			if (bIsValid &&  !DomainID.IsDefault())
 			{
-				MetadataLayers[LayerID]->Serialize(InArchive);
+				MetadataDomains[DomainID]->Serialize(InArchive);
 			}
 		}
 	}
@@ -305,18 +305,18 @@ void UPCGMetadata::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	const UPCGData* Data = Cast<UPCGData>(GetOuter());
 	check(Data);
 	
-	TArray<FPCGMetadataLayerID> LayerIDs;
-	MetadataLayers.GetKeys(LayerIDs);
-	LayerIDs.Sort();
+	TArray<FPCGMetadataDomainID> DomainIDs;
+	MetadataDomains.GetKeys(DomainIDs);
+	DomainIDs.Sort();
 
-	for (const FPCGMetadataLayerID& LayerID : LayerIDs)
+	for (const FPCGMetadataDomainID& DomainID : DomainIDs)
 	{
-		bool bIsValid = MetadataLayers[LayerID].IsValid();
+		bool bIsValid = MetadataDomains[DomainID].IsValid();
 		Ar << bIsValid;
 
 		if (bIsValid)
 		{
-			MetadataLayers[LayerID]->AddToCrc(Ar, Data, bFullDataCrc);
+			MetadataDomains[DomainID]->AddToCrc(Ar, Data, bFullDataCrc);
 		}
 	}
 }
@@ -344,16 +344,16 @@ void UPCGMetadata::InitializeWithAttributeFilter(const UPCGMetadata* InParent, c
 
 	if (InParent != this && InParent)
 	{
-		SetupLayersFromOtherMetadataIfNeeded(InParent);
+		SetupDomainsFromOtherMetadataIfNeeded(InParent);
 		Parent = InParent;
 		
-		TMap<FPCGMetadataLayerID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByLayer(InFilteredAttributes);
+		TMap<FPCGMetadataDomainID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByDomain(InFilteredAttributes);
 		
-		InParent->ForEachValidUniqueConstMetadataLayer([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
+		InParent->ForEachValidUniqueConstMetadataDomain([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 		{
-			TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(LayerID);
-			FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
-			CurrentMetadataLayer->InitializeWithAttributeFilter(&OtherMetadataLayer, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator);
+			TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(DomainID);
+			FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID);
+			CurrentMetadataDomain->InitializeWithAttributeFilter(&OtherMetadataDomain, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator);
 		});
 	}
 }
@@ -383,14 +383,14 @@ void UPCGMetadata::InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMet
 		return;
 	}
 
-	SetupLayersFromOtherMetadataIfNeeded(InMetadataToCopy);
+	SetupDomainsFromOtherMetadataIfNeeded(InMetadataToCopy);
 		
-	TMap<FPCGMetadataLayerID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByLayer(InFilteredAttributes);
-	InMetadataToCopy->ForEachValidUniqueConstMetadataLayer([this, &FilteredAttributeSplit, InFilterMode, &EntriesToCopy](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
+	TMap<FPCGMetadataDomainID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByDomain(InFilteredAttributes);
+	InMetadataToCopy->ForEachValidUniqueConstMetadataDomain([this, &FilteredAttributeSplit, InFilterMode, &EntriesToCopy](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(LayerID);
-		FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
-		CurrentMetadataLayer->InitializeAsCopyWithAttributeFilter(&OtherMetadataLayer, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, EntriesToCopy);
+		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(DomainID);
+		FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID);
+		CurrentMetadataDomain->InitializeAsCopyWithAttributeFilter(&OtherMetadataDomain, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, EntriesToCopy);
 	});
 }
 
@@ -406,14 +406,14 @@ void UPCGMetadata::AddAttributesFiltered(const UPCGMetadata* InOther, const TSet
 		return;
 	}
 	
-	TMap<FPCGMetadataLayerID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByLayer(InFilteredAttributes);
+	TMap<FPCGMetadataDomainID, TSet<FName>> FilteredAttributeSplit = FPCGAttributeIdentifier::SplitByDomain(InFilteredAttributes);
 
-	InOther->ForEachValidUniqueConstMetadataLayer([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator, InOther](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
+	InOther->ForEachValidUniqueConstMetadataDomain([this, &FilteredAttributeSplit, InFilterMode, InMatchOperator, InOther](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(LayerID);
-		FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
+		TSet<FName>* FilteredAttributesPtr = FilteredAttributeSplit.Find(DomainID);
+		FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID);
 				
-		if (CurrentMetadataLayer->AddAttributesFiltered(&OtherMetadataLayer, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator))
+		if (CurrentMetadataDomain->AddAttributesFiltered(&OtherMetadataDomain, (FilteredAttributesPtr ? *FilteredAttributesPtr : TSet<FName>{}), InFilterMode, InMatchOperator))
 		{
 			if (InOther != Parent)
 			{
@@ -456,10 +456,10 @@ void UPCGMetadata::CopyAttributes(const UPCGMetadata* InOther)
 		return;
 	}
 
-	InOther->ForEachValidUniqueConstMetadataLayer([this](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& OtherMetadataLayer)
+	InOther->ForEachValidUniqueConstMetadataDomain([this](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& OtherMetadataDomain)
 	{
-		FPCGMetadataLayer* CurrentMetadataLayer = FindOrCreateMetadataLayer(LayerID);
-		CurrentMetadataLayer->CopyAttributes(&OtherMetadataLayer);
+		FPCGMetadataDomain* CurrentMetadataDomain = FindOrCreateMetadataDomain(DomainID);
+		CurrentMetadataDomain->CopyAttributes(&OtherMetadataDomain);
 	});
 }
 
@@ -539,7 +539,7 @@ void UPCGMetadata::FlattenImpl()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::FlattenImpl);
 	Modify();
 
-	ForEachValidUniqueMetadataLayer([](const FPCGMetadataLayerID& LayerID, FPCGMetadataLayer& MetadataLayer) { MetadataLayer.FlattenImpl();});
+	ForEachValidUniqueMetadataDomain([](const FPCGMetadataDomainID& DomainID, FPCGMetadataDomain& MetadataDomain) { MetadataDomain.FlattenImpl();});
 
 	Parent = nullptr;
 }
@@ -548,7 +548,7 @@ bool UPCGMetadata::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntry
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::FlattenAndCompress);
 	
-	ForEachValidUniqueMetadataLayer([&InEntryKeysToKeep](const FPCGMetadataLayerID& LayerID, FPCGMetadataLayer& MetadataLayer) { MetadataLayer.FlattenAndCompress(InEntryKeysToKeep);});
+	ForEachValidUniqueMetadataDomain([&InEntryKeysToKeep](const FPCGMetadataDomainID& DomainID, FPCGMetadataDomain& MetadataDomain) { MetadataDomain.FlattenAndCompress(InEntryKeysToKeep);});
 
 	Parent = nullptr;
 	return true;
@@ -556,12 +556,12 @@ bool UPCGMetadata::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntry
 
 FPCGMetadataAttributeBase* UPCGMetadata::GetMutableAttribute(FPCGAttributeIdentifier AttributeName)
 {
-	return WithMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::GetMutableAttribute, AttributeName.Name);
+	return WithMetadataDomain(AttributeName.MetadataDomain, &FPCGMetadataDomain::GetMutableAttribute, AttributeName.Name);
 }
 
 const FPCGMetadataAttributeBase* UPCGMetadata::GetConstAttribute(FPCGAttributeIdentifier AttributeName) const
 {
-	return WithConstMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::GetConstAttribute, AttributeName.Name);
+	return WithConstMetadataDomain(AttributeName.MetadataDomain, &FPCGMetadataDomain::GetConstAttribute, AttributeName.Name);
 }
 
 bool UPCGMetadata::BP_HasAttribute(FName AttributeName) const
@@ -571,7 +571,7 @@ bool UPCGMetadata::BP_HasAttribute(FName AttributeName) const
 
 bool UPCGMetadata::HasAttribute(FPCGAttributeIdentifier AttributeName) const
 {
-	return WithConstMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::HasAttribute, AttributeName.Name);
+	return WithConstMetadataDomain(AttributeName.MetadataDomain, &FPCGMetadataDomain::HasAttribute, AttributeName.Name);
 }
 
 bool UPCGMetadata::HasCommonAttributes(const UPCGMetadata* InMetadata) const
@@ -582,15 +582,15 @@ bool UPCGMetadata::HasCommonAttributes(const UPCGMetadata* InMetadata) const
 	}
 	
 	bool bHasCommonAttribute = false;
-	ForEachValidUniqueConstMetadataLayer([InMetadata, &bHasCommonAttribute](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer)
+	ForEachValidUniqueConstMetadataDomain([InMetadata, &bHasCommonAttribute](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& MetadataDomain)
 	{
 		if (bHasCommonAttribute)
 		{
 			return;
 		}
 		
-		const FPCGMetadataLayer* OtherMetadataLayer = InMetadata->GetConstMetadataLayer(LayerID);
-		bHasCommonAttribute = OtherMetadataLayer && MetadataLayer.HasCommonAttributes(OtherMetadataLayer);
+		const FPCGMetadataDomain* OtherMetadataDomain = InMetadata->GetConstMetadataDomain(DomainID);
+		bHasCommonAttribute = OtherMetadataDomain && MetadataDomain.HasCommonAttributes(OtherMetadataDomain);
 	});
 
 	return bHasCommonAttribute;
@@ -599,7 +599,7 @@ bool UPCGMetadata::HasCommonAttributes(const UPCGMetadata* InMetadata) const
 int32 UPCGMetadata::GetAttributeCount() const
 {
 	int32 Count = 0;
-	ForEachValidUniqueConstMetadataLayer([&Count](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer) { Count += MetadataLayer.GetAttributeCount(); });
+	ForEachValidUniqueConstMetadataDomain([&Count](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& MetadataDomain) { Count += MetadataDomain.GetAttributeCount(); });
 	
 	return Count;
 }
@@ -609,7 +609,7 @@ void UPCGMetadata::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetad
 	AttributeNames.Reset();
 	AttributeTypes.Reset();
 
-	ForEachValidUniqueConstMetadataLayer([&AttributeNames, &AttributeTypes](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer) { MetadataLayer.GetAttributes(AttributeNames, AttributeTypes); });
+	ForEachValidUniqueConstMetadataDomain([&AttributeNames, &AttributeTypes](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& MetadataDomain) { MetadataDomain.GetAttributes(AttributeNames, AttributeTypes); });
 }
 
 void UPCGMetadata::GetAllAttributes(TArray<FPCGAttributeIdentifier>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const
@@ -619,19 +619,19 @@ void UPCGMetadata::GetAllAttributes(TArray<FPCGAttributeIdentifier>& AttributeNa
 
 	TArray<FName> SubAttributeNames;
 
-	ForEachValidUniqueConstMetadataLayer([&AttributeNames, &AttributeTypes, &SubAttributeNames](const FPCGMetadataLayerID& LayerID, const FPCGMetadataLayer& MetadataLayer)
+	ForEachValidUniqueConstMetadataDomain([&AttributeNames, &AttributeTypes, &SubAttributeNames](const FPCGMetadataDomainID& DomainID, const FPCGMetadataDomain& MetadataDomain)
 	{
 		SubAttributeNames.Empty();
-		MetadataLayer.GetAttributes(SubAttributeNames, AttributeTypes);
-		Algo::Transform(SubAttributeNames, AttributeNames, [&LayerID](const FName Name) { return FPCGAttributeIdentifier(Name, LayerID);});
+		MetadataDomain.GetAttributes(SubAttributeNames, AttributeTypes);
+		Algo::Transform(SubAttributeNames, AttributeNames, [&DomainID](const FName Name) { return FPCGAttributeIdentifier(Name, DomainID);});
 	});
 }
 
 FName UPCGMetadata::GetLatestAttributeNameOrNone() const
 {
-	const FPCGMetadataLayer* DefaultMetadataLayer = GetConstDefaultMetadataLayer();
-	check(DefaultMetadataLayer);
-	return DefaultMetadataLayer->GetLatestAttributeNameOrNone();
+	const FPCGMetadataDomain* DefaultMetadataDomain = GetConstDefaultMetadataDomain();
+	check(DefaultMetadataDomain);
+	return DefaultMetadataDomain->GetLatestAttributeNameOrNone();
 }
 
 bool UPCGMetadata::ParentHasAttribute(FPCGAttributeIdentifier AttributeName) const
@@ -666,26 +666,26 @@ PCG_IMPL_CREATE_TYPED_ATTRIBUTE(CreateSoftClassPathAttribute, const FSoftClassPa
 
 bool UPCGMetadata::CreateAttributeFromProperty(FPCGAttributeIdentifier AttributeName, const UObject* Object, const FProperty* InProperty)
 {
-	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
-	return FoundMetadataLayer ? FoundMetadataLayer->CreateAttributeFromProperty(AttributeName.Name, Object, InProperty) : false;
+	FPCGMetadataDomain* FoundMetadataDomain = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
+	return FoundMetadataDomain ? FoundMetadataDomain->CreateAttributeFromProperty(AttributeName.Name, Object, InProperty) : false;
 }
 
 bool UPCGMetadata::CreateAttributeFromDataProperty(FPCGAttributeIdentifier AttributeName, const void* Data, const FProperty* InProperty)
 {
-	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
-	return FoundMetadataLayer ? FoundMetadataLayer->CreateAttributeFromDataProperty(AttributeName.Name, Data, InProperty) : false;
+	FPCGMetadataDomain* FoundMetadataDomain = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
+	return FoundMetadataDomain ? FoundMetadataDomain->CreateAttributeFromDataProperty(AttributeName.Name, Data, InProperty) : false;
 }
 
 bool UPCGMetadata::SetAttributeFromProperty(FPCGAttributeIdentifier AttributeName, PCGMetadataEntryKey& EntryKey, const UObject* Object, const FProperty* InProperty, bool bCreate)
 {
-	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
-	return FoundMetadataLayer ? FoundMetadataLayer->SetAttributeFromProperty(AttributeName.Name, EntryKey, Object, InProperty, bCreate) : false;
+	FPCGMetadataDomain* FoundMetadataDomain = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
+	return FoundMetadataDomain ? FoundMetadataDomain->SetAttributeFromProperty(AttributeName.Name, EntryKey, Object, InProperty, bCreate) : false;
 }
 
 bool UPCGMetadata::SetAttributeFromDataProperty(FPCGAttributeIdentifier AttributeName, PCGMetadataEntryKey& EntryKey, const void* Data, const FProperty* InProperty, bool bCreate)
 {
-	FPCGMetadataLayer* FoundMetadataLayer = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
-	return FoundMetadataLayer ? FoundMetadataLayer->SetAttributeFromDataProperty(AttributeName.Name, EntryKey, Data, InProperty, bCreate) : false;
+	FPCGMetadataDomain* FoundMetadataDomain = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
+	return FoundMetadataDomain ? FoundMetadataDomain->SetAttributeFromDataProperty(AttributeName.Name, EntryKey, Data, InProperty, bCreate) : false;
 }
 
 bool UPCGMetadata::BP_CopyExistingAttribute(FName AttributeToCopy, FName NewAttributeName, bool bKeepParent)
@@ -700,32 +700,32 @@ bool UPCGMetadata::CopyExistingAttribute(FPCGAttributeIdentifier AttributeToCopy
 
 FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
 {
-	return WithMetadataLayer_Lambda(AttributeToCopy.MetadataLayer, [&](FPCGMetadataLayer* MetadataLayer) { return MetadataLayer->CopyAttribute(AttributeToCopy.Name, NewAttributeName, bKeepParent, bCopyEntries, bCopyValues); });
+	return WithMetadataDomain_Lambda(AttributeToCopy.MetadataDomain, [&](FPCGMetadataDomain* MetadataDomain) { return MetadataDomain->CopyAttribute(AttributeToCopy.Name, NewAttributeName, bKeepParent, bCopyEntries, bCopyValues); });
 }
 
 FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(const FPCGMetadataAttributeBase* OriginalAttribute, FPCGAttributeIdentifier NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues)
 {
 	check(OriginalAttribute);
-	const FPCGMetadataLayer* OriginalMetadataLayer = OriginalAttribute->GetMetadataLayer();
-	check(OriginalMetadataLayer);
+	const FPCGMetadataDomain* OriginalMetadataDomain = OriginalAttribute->GetMetadataDomain();
+	check(OriginalMetadataDomain);
 	const UPCGMetadata* RootMetadata = GetRoot();
-	check((RootMetadata && RootMetadata->MetadataLayers.Contains(OriginalMetadataLayer->LayerID) && RootMetadata->MetadataLayers[OriginalMetadataLayer->LayerID].Get() == OriginalMetadataLayer->GetRoot()) || !bKeepParent);
+	check((RootMetadata && RootMetadata->MetadataDomains.Contains(OriginalMetadataDomain->DomainID) && RootMetadata->MetadataDomains[OriginalMetadataDomain->DomainID].Get() == OriginalMetadataDomain->GetRoot()) || !bKeepParent);
 
-	FPCGMetadataAttributeBase* Attribute = WithMetadataLayer_Lambda(NewAttributeName.MetadataLayer, [&](FPCGMetadataLayer* MetadataLayer) -> FPCGMetadataAttributeBase*
+	FPCGMetadataAttributeBase* Attribute = WithMetadataDomain_Lambda(NewAttributeName.MetadataDomain, [&](FPCGMetadataDomain* MetadataDomain) -> FPCGMetadataAttributeBase*
 	{
 		// TODO: Maybe the operation needs to be handled differently? 
-		if (OriginalMetadataLayer->LayerID != MetadataLayer->LayerID)
+		if (OriginalMetadataDomain->DomainID != MetadataDomain->DomainID)
 		{
-			// UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Can't copy across levels."));
+			// UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Can't copy across domains."));
 			// return nullptr;
 		}
 
-		return MetadataLayer->CopyAttribute(OriginalAttribute, NewAttributeName.Name, bKeepParent, bCopyEntries, bCopyValues);
+		return MetadataDomain->CopyAttribute(OriginalAttribute, NewAttributeName.Name, bKeepParent, bCopyEntries, bCopyValues);
 	});
 	
 	if (!Attribute)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Metadata level not existing in current metadata or copy failed."));
+		UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Metadata domain does not exist in current metadata or copy failed."));
 	}
 
 	return Attribute;
@@ -738,9 +738,9 @@ bool UPCGMetadata::BP_RenameAttribute(FName AttributeToRename, FName NewAttribut
 
 bool UPCGMetadata::RenameAttribute(FPCGAttributeIdentifier AttributeToRename, FName NewAttributeName)
 {
-	if (FPCGMetadataLayer* FoundMetadataLayer = GetMetadataLayer(AttributeToRename.MetadataLayer))
+	if (FPCGMetadataDomain* FoundMetadataDomain = GetMetadataDomain(AttributeToRename.MetadataDomain))
 	{
-		return FoundMetadataLayer->RenameAttribute(AttributeToRename.Name, NewAttributeName);
+		return FoundMetadataDomain->RenameAttribute(AttributeToRename.Name, NewAttributeName);
 	}
 	else
 	{
@@ -755,7 +755,7 @@ void UPCGMetadata::BP_ClearAttribute(FName AttributeToClear)
 
 void UPCGMetadata::ClearAttribute(FPCGAttributeIdentifier AttributeToClear)
 {
-	return WithMetadataLayer(AttributeToClear.MetadataLayer, &FPCGMetadataLayer::ClearAttribute, AttributeToClear.Name);
+	return WithMetadataDomain(AttributeToClear.MetadataDomain, &FPCGMetadataDomain::ClearAttribute, AttributeToClear.Name);
 }
 
 void UPCGMetadata::BP_DeleteAttribute(FName AttributeToDelete)
@@ -765,62 +765,62 @@ void UPCGMetadata::BP_DeleteAttribute(FName AttributeToDelete)
 
 void UPCGMetadata::DeleteAttribute(FPCGAttributeIdentifier AttributeToDelete)
 {
-	return WithMetadataLayer(AttributeToDelete.MetadataLayer, &FPCGMetadataLayer::DeleteAttribute, AttributeToDelete.Name);
+	return WithMetadataDomain(AttributeToDelete.MetadataDomain, &FPCGMetadataDomain::DeleteAttribute, AttributeToDelete.Name);
 }
 
 bool UPCGMetadata::ChangeAttributeType(FPCGAttributeIdentifier AttributeName, int16 AttributeNewType)
 {
-	return WithMetadataLayer(AttributeName.MetadataLayer, &FPCGMetadataLayer::ChangeAttributeType, AttributeName.Name, AttributeNewType);
+	return WithMetadataDomain(AttributeName.MetadataDomain, &FPCGMetadataDomain::ChangeAttributeType, AttributeName.Name, AttributeNewType);
 }
 
 int64 UPCGMetadata::GetItemCountForChild() const
 {
-	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetItemCountForChild);
+	return WithConstMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::GetItemCountForChild);
 }
 
 int64 UPCGMetadata::GetLocalItemCount() const
 {
-	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetLocalItemCount);
+	return WithConstMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::GetLocalItemCount);
 }
 
 int64 UPCGMetadata::AddEntry(int64 ParentEntry)
 {
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntry, ParentEntry);
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::AddEntry, ParentEntry);
 }
 
 TArray<int64> UPCGMetadata::AddEntries(TArrayView<const int64> ParentEntryKeys)
 {
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntries, ParentEntryKeys);
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::AddEntries, ParentEntryKeys);
 }
 
 void UPCGMetadata::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 {
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntriesInPlace, ParentEntryKeys);
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::AddEntriesInPlace, ParentEntryKeys);
 }
 
 int64 UPCGMetadata::AddEntryPlaceholder()
 {
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddEntryPlaceholder);
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::AddEntryPlaceholder);
 }
 
 void UPCGMetadata::AddDelayedEntries(const TArray<TTuple<int64, int64>>& AllEntries)
 {
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AddDelayedEntries, AllEntries);
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::AddDelayedEntries, AllEntries);
 }
 
 bool UPCGMetadata::InitializeOnSet(PCGMetadataEntryKey& InOutKey, PCGMetadataEntryKey InParentKeyA, const UPCGMetadata* InParentMetadataA, PCGMetadataEntryKey InParentKeyB, const UPCGMetadata* InParentMetadataB)
 {
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::InitializeOnSet, InOutKey, InParentKeyA, InParentMetadataA ? InParentMetadataA->GetConstMetadataLayer(PCGMetadataLayerID::Default) : nullptr, InParentKeyB, InParentMetadataB ? InParentMetadataB->GetConstMetadataLayer(PCGMetadataLayerID::Default) : nullptr);
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::InitializeOnSet, InOutKey, InParentKeyA, InParentMetadataA ? InParentMetadataA->GetConstMetadataDomain(PCGMetadataDomainID::Default) : nullptr, InParentKeyB, InParentMetadataB ? InParentMetadataB->GetConstMetadataDomain(PCGMetadataDomainID::Default) : nullptr);
 }
 
 PCGMetadataEntryKey UPCGMetadata::GetParentKey(PCGMetadataEntryKey LocalItemKey) const
 {
-	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetParentKey, LocalItemKey);
+	return WithConstMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::GetParentKey, LocalItemKey);
 }
 
 void UPCGMetadata::GetParentKeys(TArrayView<PCGMetadataEntryKey> LocalItemKeys, const TBitArray<>* Mask) const
 {
-	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetParentKeys, LocalItemKeys, Mask);
+	return WithConstMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::GetParentKeys, LocalItemKeys, Mask);
 }
 
 void UPCGMetadata::MergePointAttributes(const FPCGPoint& InPointA, const FPCGPoint& InPointB, FPCGPoint& OutPoint, EPCGMetadataOp Op)
@@ -840,32 +840,32 @@ void UPCGMetadata::MergeAttributes(PCGMetadataEntryKey InKeyA, const UPCGMetadat
 
 void UPCGMetadata::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const UPCGMetadata* InMetadataA, const UPCGMetadata* InMetadataSubsetA, PCGMetadataEntryKey InKeyB, const UPCGMetadata* InMetadataB, const UPCGMetadata* InMetadataSubsetB, PCGMetadataEntryKey& OutKey, EPCGMetadataOp Op)
 {
-	// TODO Support more levels?
-	const FPCGMetadataLayer* InMetadataLayerA = InMetadataA->GetConstMetadataLayer(PCGMetadataLayerID::Default);
-	const FPCGMetadataLayer* InMetadataLayerSubsetA = InMetadataSubsetA->GetConstMetadataLayer(PCGMetadataLayerID::Default);
-	const FPCGMetadataLayer* InMetadataLayerB = InMetadataB->GetConstMetadataLayer(PCGMetadataLayerID::Default);
-	const FPCGMetadataLayer* InMetadataLayerSubsetB = InMetadataSubsetB->GetConstMetadataLayer(PCGMetadataLayerID::Default);
+	// TODO Support more domains?
+	const FPCGMetadataDomain* InMetadataDomainA = InMetadataA->GetConstMetadataDomain(PCGMetadataDomainID::Default);
+	const FPCGMetadataDomain* InMetadataDomainSubsetA = InMetadataSubsetA->GetConstMetadataDomain(PCGMetadataDomainID::Default);
+	const FPCGMetadataDomain* InMetadataDomainB = InMetadataB->GetConstMetadataDomain(PCGMetadataDomainID::Default);
+	const FPCGMetadataDomain* InMetadataDomainSubsetB = InMetadataSubsetB->GetConstMetadataDomain(PCGMetadataDomainID::Default);
 
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::MergeAttributesSubset, InKeyA, InMetadataLayerA, InMetadataLayerSubsetA, InKeyB, InMetadataLayerB, InMetadataLayerSubsetB, OutKey, Op); 
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::MergeAttributesSubset, InKeyA, InMetadataDomainA, InMetadataDomainSubsetA, InKeyB, InMetadataDomainB, InMetadataDomainSubsetB, OutKey, Op); 
 }
 
 void UPCGMetadata::ResetWeightedAttributes(PCGMetadataEntryKey& OutKey)
 {
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::ResetWeightedAttributes, OutKey);
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::ResetWeightedAttributes, OutKey);
 }
 
 void UPCGMetadata::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey, const UPCGMetadata* InMetadata, float Weight, bool bSetNonInterpolableAttributes, PCGMetadataEntryKey& OutKey)
 {
-	// TODO: Support other levels?
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::AccumulateWeightedAttributes, InKey, InMetadata ? InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default) : nullptr, Weight, bSetNonInterpolableAttributes, OutKey);
+	// TODO: Support other domains?
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::AccumulateWeightedAttributes, InKey, InMetadata ? InMetadata->GetConstMetadataDomain(PCGMetadataDomainID::Default) : nullptr, Weight, bSetNonInterpolableAttributes, OutKey);
 }
 
 void UPCGMetadata::ComputePointWeightedAttribute(FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const UPCGMetadata* InMetadata)
 {
-	// TODO: Support other levels?
-	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&](FPCGMetadataLayer* MetadataLayer)
+	// TODO: Support other domains?
+	return WithMetadataDomain_Lambda(PCGMetadataDomainID::Default, [&](FPCGMetadataDomain* MetadataDomain)
 	{
-		PCGMetadataHelpers::ComputePointWeightedAttribute(MetadataLayer, OutPoint, InWeightedPoints, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default));
+		PCGMetadataHelpers::ComputePointWeightedAttribute(MetadataDomain, OutPoint, InWeightedPoints, InMetadata->GetConstMetadataDomain(PCGMetadataDomainID::Default));
 	});
 }
 
@@ -876,13 +876,13 @@ void UPCGMetadata::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, const T
 		return;
 	}
 
-	// TODO: Support other levels?
-	return WithMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::ComputeWeightedAttribute, OutKey, InWeightedKeys, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default));
+	// TODO: Support other domains?
+	return WithMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::ComputeWeightedAttribute, OutKey, InWeightedKeys, InMetadata->GetConstMetadataDomain(PCGMetadataDomainID::Default));
 }
 
 int64 UPCGMetadata::GetItemKeyCountForParent() const
 {
-	return WithConstMetadataLayer(PCGMetadataLayerID::Default, &FPCGMetadataLayer::GetItemKeyCountForParent);
+	return WithConstMetadataDomain(PCGMetadataDomainID::Default, &FPCGMetadataDomain::GetItemKeyCountForParent);
 }
 
 void UPCGMetadata::SetAttributes(PCGMetadataEntryKey InKey, const UPCGMetadata* InMetadata, PCGMetadataEntryKey& OutKey)
@@ -892,10 +892,10 @@ void UPCGMetadata::SetAttributes(PCGMetadataEntryKey InKey, const UPCGMetadata* 
 		return;
 	}
 
-	// TODO: Support other levels?
-	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&InKey, InMetadataLayer = InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default), &OutKey](FPCGMetadataLayer* MetadataLayer)
+	// TODO: Support other domains?
+	return WithMetadataDomain_Lambda(PCGMetadataDomainID::Default, [&InKey, InMetadataDomain = InMetadata->GetConstMetadataDomain(PCGMetadataDomainID::Default), &OutKey](FPCGMetadataDomain* MetadataDomain)
 	{
-		return MetadataLayer->SetAttributes(InKey, InMetadataLayer, OutKey);
+		return MetadataDomain->SetAttributes(InKey, InMetadataDomain, OutKey);
 	});
 }
 
@@ -906,10 +906,10 @@ void UPCGMetadata::SetPointAttributes(const TArrayView<const FPCGPoint>& InPoint
 		return;
 	}
 
-	// TODO: Support other levels?
-	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&](FPCGMetadataLayer* MetadataLayer)
+	// TODO: Support other domains?
+	return WithMetadataDomain_Lambda(PCGMetadataDomainID::Default, [&](FPCGMetadataDomain* MetadataDomain)
 	{
-		PCGMetadataHelpers::SetPointAttributes(MetadataLayer, InPoints, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default), OutPoints, OptionalContext);
+		PCGMetadataHelpers::SetPointAttributes(MetadataDomain, InPoints, InMetadata->GetConstMetadataDomain(PCGMetadataDomainID::Default), OutPoints, OptionalContext);
 	});
 }
 
@@ -920,10 +920,10 @@ void UPCGMetadata::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& In
 		return;
 	}
 
-	// TODO: Support other levels?
-	return WithMetadataLayer_Lambda(PCGMetadataLayerID::Default, [&](FPCGMetadataLayer* MetadataLayer)
+	// TODO: Support other domains?
+	return WithMetadataDomain_Lambda(PCGMetadataDomainID::Default, [&](FPCGMetadataDomain* MetadataDomain)
 	{
-		return MetadataLayer->SetAttributes(InOriginalKeys, InMetadata->GetConstMetadataLayer(PCGMetadataLayerID::Default), InOutOptionalKeys, OptionalContext);
+		return MetadataDomain->SetAttributes(InOriginalKeys, InMetadata->GetConstMetadataDomain(PCGMetadataDomainID::Default), InOutOptionalKeys, OptionalContext);
 	});
 }
 
@@ -986,22 +986,22 @@ void UPCGMetadata::SetLastCachedSelectorOnOwner(FName AttributeName)
 	}
 }
 
-void UPCGMetadata::SetupLayersFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata)
+void UPCGMetadata::SetupDomainsFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata)
 {
 	// Only do this if our outer is not a PCG data and we are not setuped.
 	// To be used with caution, only with floating metadata.
-	if (!OtherMetadata || OtherMetadata->DefaultLayer.IsDefault() || !DefaultLayer.IsDefault() || (GetOuter() && GetOuter()->IsA<UPCGData>()))
+	if (!OtherMetadata || OtherMetadata->DefaultDomain.IsDefault() || !DefaultDomain.IsDefault() || (GetOuter() && GetOuter()->IsA<UPCGData>()))
 	{
 		return;
 	}
 
-	for (const auto& It : OtherMetadata->MetadataLayers)
+	for (const auto& It : OtherMetadata->MetadataDomains)
 	{
-		if (MetadataLayers.Contains(It.Key))
+		if (MetadataDomains.Contains(It.Key))
 		{
 			continue;
 		}
 		
-		SetupLayer(It.Key, It.Key == OtherMetadata->DefaultLayer);
+		SetupDomain(It.Key, It.Key == OtherMetadata->DefaultDomain);
 	}
 }

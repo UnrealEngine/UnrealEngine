@@ -184,9 +184,9 @@ TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPC
 	static const FProperty* PCGSplineStructProperty = UPCGSplineData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UPCGSplineData, SplineStruct));
 	static const FProperty* SplineCurveProperty = FPCGSplineStruct::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FPCGSplineStruct, SplineCurves));
 
-	const FName LayerName = InSelector.GetLayerName();
+	const FName DomainName = InSelector.GetDomainName();
 
-	if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property && (LayerName.IsNone() || LayerName == PCGSplineData::ControlPointLayerName))
+	if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property && (DomainName.IsNone() || DomainName == PCGSplineData::ControlPointDomainName))
 	{
 		const FName PropertyName = InSelector.GetName();
 		TArray<const FProperty*> ExtraProperties = {PCGSplineStructProperty, SplineCurveProperty};

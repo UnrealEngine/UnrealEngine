@@ -61,7 +61,7 @@ public:
 	bool SetExtraProperty(EPCGExtraProperties InExtraProperty, bool bResetExtraNames = true);
 	bool SetAttributeName(FName InAttributeName, bool bResetExtraNames = true);
 	bool SetPropertyName(FName InPropertyName, bool bResetExtraNames = true);
-	bool SetLayerName(FName InLayerName, bool bResetExtraNames = true);
+	bool SetDomainName(FName InDomainName, bool bResetExtraNames = true);
 
 	// Getters
 	EPCGAttributePropertySelection GetSelection() const { return Selection; }
@@ -71,7 +71,7 @@ public:
 	EPCGPointProperties GetPointProperty() const;
 	EPCGExtraProperties GetExtraProperty() const { return ExtraProperty; }
 	FName GetPropertyName() const { return PropertyName; }
-	FName GetLayerName() const { return LayerName; }
+	FName GetDomainName() const { return DomainName; }
 
 	// Convenient function to know if it is a basic attribute (attribute and no extra names)
 	bool IsBasicAttribute() const;
@@ -82,8 +82,8 @@ public:
 	// Returns qualified attribute/property name with the accessors.
 	FString ToString() const;
 
-	// Returns attribute/property name only, with optional '@' qualifier for layers.
-	FString GetLayerString(bool bAddLeadingQualifier = true) const;
+	// Returns attribute/property name only, with optional '@' qualifier for domains.
+	FString GetDomainString(bool bAddLeadingQualifier = true) const;
 	
 	// Returns attribute/property name only, with optional '$' qualifier for properties and '.'.
 	FString GetAttributePropertyString(bool bAddPropertyQualifier = true) const;
@@ -111,44 +111,44 @@ public:
 
 	// Convenience templated static constructors
 	template <typename T = FPCGAttributePropertySelector>
-	static T CreateAttributeSelector(const FName AttributeName, const FName LayerName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
+	static T CreateAttributeSelector(const FName AttributeName, const FName DomainName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
 	{
 		static_assert(std::is_base_of_v<FPCGAttributePropertySelector, T>, "The type must be of base class 'FPCGAttributePropertySelector'");
 		T Selector;
-		Selector.SetLayerName(LayerName);
+		Selector.SetDomainName(DomainName);
 		Selector.SetAttributeName(AttributeName);
 		Selector.GetExtraNamesMutable() = InExtraNames;
 		return Selector;
 	}
 	
 	template <typename T = FPCGAttributePropertySelector>
-	static T CreatePropertySelector(FName PropertyName, const FName LayerName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
+	static T CreatePropertySelector(FName PropertyName, const FName DomainName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
 	{
 		static_assert(std::is_base_of_v<FPCGAttributePropertySelector, T>, "The type must be of base class 'FPCGAttributePropertySelector'");
 		T Selector;
-		Selector.SetLayerName(LayerName);
+		Selector.SetDomainName(DomainName);
 		Selector.SetPropertyName(PropertyName);
 		Selector.GetExtraNamesMutable() = InExtraNames;
 		return Selector;
 	}
 	
 	template <typename T = FPCGAttributePropertySelector>
-	static T CreatePointPropertySelector(EPCGPointProperties PointProperty, const FName LayerName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
+	static T CreatePointPropertySelector(EPCGPointProperties PointProperty, const FName DomainName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
 	{
 		static_assert(std::is_base_of_v<FPCGAttributePropertySelector, T>, "The type must be of base class 'FPCGAttributePropertySelector'");
 		T Selector;
-		Selector.SetLayerName(LayerName);
+		Selector.SetDomainName(DomainName);
 		Selector.SetPointProperty(PointProperty);
 		Selector.GetExtraNamesMutable() = InExtraNames;
 		return Selector;
 	}
 
 	template <typename T = FPCGAttributePropertySelector>
-	static T CreateExtraPropertySelector(EPCGExtraProperties ExtraProperty, const FName LayerName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
+	static T CreateExtraPropertySelector(EPCGExtraProperties ExtraProperty, const FName DomainName = NAME_None, const TArrayView<const FString>& InExtraNames = {})
 	{
 		static_assert(std::is_base_of_v<FPCGAttributePropertySelector, T>, "The type must be of base class 'FPCGAttributePropertySelector'");
 		T Selector;
-		Selector.SetLayerName(LayerName);
+		Selector.SetDomainName(DomainName);
 		Selector.SetExtraProperty(ExtraProperty);
 		Selector.GetExtraNamesMutable() = InExtraNames;
 		return Selector;
@@ -197,7 +197,7 @@ protected:
 	EPCGAttributePropertySelection Selection = EPCGAttributePropertySelection::Attribute;
 
 	UPROPERTY()
-	FName LayerName = NAME_None;
+	FName DomainName = NAME_None;
 
 	UPROPERTY()
 	FName AttributeName = NAME_None;
@@ -314,7 +314,7 @@ public:
 	static bool SetExtraProperty(UPARAM(ref) FPCGAttributePropertySelector& Selector, EPCGExtraProperties InExtraProperty, bool bResetExtraNames = true);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
-	static bool SetLayerName(UPARAM(ref) FPCGAttributePropertySelector& Selector, FName InLayerName, bool bResetExtraNames = true);
+	static bool SetDomainName(UPARAM(ref) FPCGAttributePropertySelector& Selector, FName InDomainName, bool bResetExtraNames = true);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static EPCGAttributePropertySelection GetSelection(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
@@ -329,7 +329,7 @@ public:
 	static FName GetPropertyName(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
-	static FName GetLayerName(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
+	static FName GetDomainName(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static EPCGExtraProperties GetExtraProperty(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);

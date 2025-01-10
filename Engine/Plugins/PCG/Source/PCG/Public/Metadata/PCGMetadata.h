@@ -6,7 +6,7 @@
 #include "PCGMetadataAttributeTraits.h"
 #include "PCGMetadataCommon.h" // IWYU pragma: keep
 #include "Metadata/PCGMetadataAttributeTpl.h"
-#include "Metadata/PCGMetadataLayer.h"
+#include "Metadata/PCGMetadataDomain.h"
 
 #include "Misc/SpinLock.h"
 
@@ -18,7 +18,7 @@ struct FPCGContext;
 UCLASS(BlueprintType)
 class PCG_API UPCGMetadata : public UObject
 {
-	friend FPCGMetadataLayer;
+	friend FPCGMetadataDomain;
 	
 	GENERATED_BODY()
 
@@ -29,14 +29,14 @@ public:
 	virtual void Serialize(FArchive& InArchive) override;
 	//~ End UObject interface
 
-	/** To be called by the outer pcg data to initialize the layers supported for this data. Can mark this one as default, will override previously set default. */
-	void SetupLayer(FPCGMetadataLayerID LayerID, bool bIsDefault);
+	/** To be called by the outer pcg data to initialize the domains supported for this data. Can mark this one as default, will override previously set default. */
+	void SetupDomain(FPCGMetadataDomainID DomainID, bool bIsDefault);
 
 	/** If we have floating metadata, setup it to match a given data type. */
 	template <typename DataType, std::enable_if_t<std::is_base_of_v<UPCGData, DataType>, int> = 0>
-	void SetupLayersFromPCGDataType() { SetupFromPCGDataType(DataType::StaticClass()); }
+	void SetupDomainsFromPCGDataType() { SetupFromPCGDataType(DataType::StaticClass()); }
 
-	void SetupLayersFromPCGDataType(const TSubclassOf<UPCGData>& PCGDataType);
+	void SetupDomainsFromPCGDataType(const TSubclassOf<UPCGData>& PCGDataType);
 
 	/** Initializes the metadata from a parent metadata, if any (can be null). Copies attributes and values. */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
@@ -391,36 +391,36 @@ public:
 	/** Computes Crc from all attributes & keys from outer's data. */
 	void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const;
 
-	/** Expected to be used when metadata layers are already setup. */
-	FPCGMetadataLayer* GetMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID);
+	/** Expected to be used when metadata domains are already setup. */
+	FPCGMetadataDomain* GetMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID);
 	
-	/** Expected to be used when metadata layer are already setup. */
-	const FPCGMetadataLayer* GetConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID) const;
+	/** Expected to be used when metadata domain are already setup. */
+	const FPCGMetadataDomain* GetConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID) const;
 
-	FPCGMetadataLayer* GetDefaultMetadataLayer() { return GetMetadataLayer(PCGMetadataLayerID::Default); }
-	const FPCGMetadataLayer* GetConstDefaultMetadataLayer() const { return GetConstMetadataLayer(PCGMetadataLayerID::Default); }
+	FPCGMetadataDomain* GetDefaultMetadataDomain() { return GetMetadataDomain(PCGMetadataDomainID::Default); }
+	const FPCGMetadataDomain* GetConstDefaultMetadataDomain() const { return GetConstMetadataDomain(PCGMetadataDomainID::Default); }
 
 private:
-	// Utility functions to forward calls to FPCGMetadataLayer.
+	// Utility functions to forward calls to FPCGMetadataDomain.
 	template <typename Func, typename ...Args>
-	decltype(auto) WithMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs);
+	decltype(auto) WithMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc, Args&& ...InArgs);
 	
 	template <typename Func>
-	decltype(auto) WithMetadataLayer_Lambda(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc);
+	decltype(auto) WithMetadataDomain_Lambda(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc);
 
 	template <typename Func, typename ...Args>
-	decltype(auto) WithConstMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID, Func InFunc, Args&& ...InArgs) const;
+	decltype(auto) WithConstMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID, Func InFunc, Args&& ...InArgs) const;
 
 	template <typename Func>
-	void ForEachValidUniqueConstMetadataLayer(Func InFunc) const;
+	void ForEachValidUniqueConstMetadataDomain(Func InFunc) const;
 
 	template <typename Func>
-	void ForEachValidUniqueMetadataLayer(Func InFunc);
+	void ForEachValidUniqueMetadataDomain(Func InFunc);
 
 protected:
-	FPCGMetadataLayer* FindOrCreateMetadataLayer(const FPCGMetadataLayerID& InMetadataLayerID);
+	FPCGMetadataDomain* FindOrCreateMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID);
 	
-	FPCGMetadataLayer* CreateMetadataLayer_Unsafe(const FPCGMetadataLayerID& InMetadataLayerID);
+	FPCGMetadataDomain* CreateMetadataDomain_Unsafe(const FPCGMetadataDomainID& InMetadataDomainID);
 	
 	FPCGMetadataAttributeBase* CopyAttribute(FPCGAttributeIdentifier AttributeToCopy, FName NewAttributeName, bool bKeepParent, bool bCopyEntries, bool bCopyValues);
 
@@ -428,7 +428,7 @@ protected:
 
 	void SetLastCachedSelectorOnOwner(FName AttributeName);
 
-	void SetupLayersFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata);
+	void SetupDomainsFromOtherMetadataIfNeeded(const UPCGMetadata* OtherMetadata);
 
 	UPROPERTY()
 	TObjectPtr<const UPCGMetadata> Parent;
@@ -438,15 +438,15 @@ protected:
 	UPROPERTY()
 	TSet<TWeakObjectPtr<const UPCGMetadata>> OtherParents;
 
-	FPCGMetadataLayerID DefaultLayer = PCGMetadataLayerID::Default;
-	TMap<FPCGMetadataLayerID, TSharedPtr<FPCGMetadataLayer>> MetadataLayers;
-	UE::FSpinLock MetadataLayersSpinLock;
+	FPCGMetadataDomainID DefaultDomain = PCGMetadataDomainID::Default;
+	TMap<FPCGMetadataDomainID, TSharedPtr<FPCGMetadataDomain>> MetadataDomains;
+	UE::FSpinLock MetadataDomainsSpinLock;
 };
 
 template<typename T>
 FPCGMetadataAttribute<T>* UPCGMetadata::CreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
 {
-	FPCGMetadataLayer* FoundSubMetadata = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
 	check(FoundSubMetadata);
 	return FoundSubMetadata->CreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent);
 }
@@ -454,14 +454,14 @@ FPCGMetadataAttribute<T>* UPCGMetadata::CreateAttribute(FPCGAttributeIdentifier 
 template<typename T>
 FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName)
 {
-	FPCGMetadataLayer* FoundSubMetadata = GetMetadataLayer(AttributeName.MetadataLayer);
+	FPCGMetadataDomain* FoundSubMetadata = GetMetadataDomain(AttributeName.MetadataDomain);
 	return FoundSubMetadata ? FoundSubMetadata->GetMutableTypedAttribute_Unsafe<T>(AttributeName.Name) : nullptr;
 }
 
 template<typename T>
 FPCGMetadataAttribute<T>* UPCGMetadata::FindOrCreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent, bool bOverwriteIfTypeMismatch)
 {
-	FPCGMetadataLayer* FoundSubMetadata = FindOrCreateMetadataLayer(AttributeName.MetadataLayer);
+	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
 	check(FoundSubMetadata);
 	return FoundSubMetadata->FindOrCreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent, bOverwriteIfTypeMismatch);
 }
