@@ -33,6 +33,7 @@ namespace UE::MLDeformer
 		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 		virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
 		virtual FString GetHeatMapDeformerGraphPath() const override;
+		virtual FString GetHeatMapDeformerGraphDualQuatPath() const override;
 		virtual void OnPreTraining() override;
 		virtual void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override;
 		virtual void OnMaxNumLODsChanged() override;

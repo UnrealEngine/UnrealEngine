@@ -579,6 +579,15 @@ namespace UE::MLDeformer
 		virtual void CreateHeatMapAssets();
 
 		/**
+		 * Get the heat map deformer that should currently be used (when heatmaps are enabled).
+		 * On default this will return the HeatMapDeformerGraph.
+		 * However, if your deformer supports let's say linear blend skinning and dual quaternion skinning, you could
+		 * make it return the appropriate deformer graph for skinning method that is currently used.
+		 * @return Returns a pointer to the mesh deformer to use when heatmaps are enabled.
+		 */
+		virtual UMeshDeformer* GetActiveHeatMapDeformer() const;
+
+		/**
 		 * Specify whether the heat map material should be enabled or not.
 		 * This will activate the heat map visualization, or deactivate it.
 		 * @param bEnabled Set to true to enable heat map mode.
@@ -654,10 +663,16 @@ namespace UE::MLDeformer
 		virtual FString GetHeatMapMaterialPath() const;
 
 		/**
-		 * Get the path to the heat map deformer graph asset.
+		 * Get the path to the heat map deformer graph asset, when using linear skinning.
 		 * @return The path to the heat map deformer graph asset.
 		 */
 		virtual FString GetHeatMapDeformerGraphPath() const;
+
+		/**
+		 * Get the path to the heat map deformer graph asset, when using dual quaternion skinning.
+		 * @return The path to the heat map deformer graph asset.
+		 */
+		virtual FString GetHeatMapDeformerGraphDualQuatPath() const;
 
 		/**
 		 * Refresh the contents of the input widget.
@@ -1221,6 +1236,9 @@ namespace UE::MLDeformer
 
 		/** The heatmap deformer graph. */
 		TObjectPtr<UMeshDeformer> HeatMapDeformerGraph = nullptr;
+
+		/** The dual quaternion based heat map. */
+		TObjectPtr<UMeshDeformer> HeatMapDeformerGraphDualQuat = nullptr;
 
 		/** A list of vertex attribute names that can be used inside combobox UI elements. */
 		TArray<TSharedPtr<FName>> VertexAttributeNames;

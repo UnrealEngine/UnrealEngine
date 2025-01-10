@@ -596,6 +596,19 @@ namespace UE::NearestNeighborModel
 		// Create all the detail categories and add the properties of the base class.
 		FMLDeformerMorphModelDetails::CustomizeDetails(DetailBuilder);
 
+		// Show a warning about this model being deprecated.
+		FDetailWidgetRow& GeomCacheMappingErrorRow = BaseMeshCategoryBuilder->AddCustomRow(FText::FromString("ModelDeprecationWarning"))
+			.WholeRowContent()
+			[
+				SNew(SBox)
+				.Padding(FMargin(0.0f, 4.0f))
+				[
+					SNew(SWarningOrErrorBox)
+					.MessageStyle(EMessageStyle::Warning)
+					.Message(LOCTEXT("ModelDeprecationWarningText", "The Nearest Neighbor Model has been deprecated and is being replaced by the Detail Pose Model. Please use that model instead."))
+				]
+			];
+
 		CustomizeTrainingSettingsCategory();
 		CustomizeNearestNeighborSettingsCategory();
 		CustomizeSectionsCategory(DetailBuilder);

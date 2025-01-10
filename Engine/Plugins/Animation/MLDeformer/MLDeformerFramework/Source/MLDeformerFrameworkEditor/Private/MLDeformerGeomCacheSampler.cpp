@@ -129,15 +129,26 @@ namespace UE::MLDeformer
 							FVector3f Delta = FVector3f::ZeroVector;
 							if (VertexDeltaSpace == EVertexDeltaSpace::PreSkinning)
 							{
-								// Calculate the inverse skinning transform for this vertex.
-								const FMatrix44f InvSkinningTransform = CalcInverseSkinningTransform(RenderVertexIndex, SkelMeshLODData, SkinWeightBuffer);
+								if (SkinningMode == EMLDeformerSkinningMode::Linear)
+								{
+									// Calculate the inverse skinning transform for this vertex.
+									const FMatrix44f InvSkinningTransform = CalcInverseSkinningTransform(RenderVertexIndex, SkelMeshLODData, SkinWeightBuffer);
 
-								// Calculate the pre-skinning data.
-								const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[0];
-								const FVector3f UnskinnedPosition = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(RenderVertexIndex);
-								const FVector3f GeomCacheVertexPos = (FVector3f)AlignmentTransform.TransformPosition((FVector)GeomCacheMeshData.Positions[GeomCacheVertexIndex]);
-								const FVector3f PreSkinningTargetPos = InvSkinningTransform.TransformPosition(GeomCacheVertexPos);
-								Delta = PreSkinningTargetPos - UnskinnedPosition;
+									// Calculate the pre-skinning data.
+									const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[0];
+									const FVector3f UnskinnedPosition = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(RenderVertexIndex);
+									const FVector3f GeomCacheVertexPos = (FVector3f)AlignmentTransform.TransformPosition((FVector)GeomCacheMeshData.Positions[GeomCacheVertexIndex]);
+									const FVector3f PreSkinningTargetPos = InvSkinningTransform.TransformPosition(GeomCacheVertexPos);
+									Delta = PreSkinningTargetPos - UnskinnedPosition;
+								}
+								else // Dual Quaternion Skinning.
+								{
+									const FVector3f SkinnedVertexPos = SkinnedVertexPositions[SkinnedVertexIndex];
+									const FVector3f GeomCacheVertexPos = (FVector3f)AlignmentTransform.TransformPosition((FVector)GeomCacheMeshData.Positions[GeomCacheVertexIndex]);
+									const FVector3f WorldDelta = GeomCacheVertexPos - SkinnedVertexPos;
+									const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[0];
+									Delta = CalcDualQuaternionDelta(RenderVertexIndex, WorldDelta, LODData, SkinWeightBuffer);
+								}
 							}
 							else if (VertexDeltaSpace == EVertexDeltaSpace::PostSkinning)
 							{

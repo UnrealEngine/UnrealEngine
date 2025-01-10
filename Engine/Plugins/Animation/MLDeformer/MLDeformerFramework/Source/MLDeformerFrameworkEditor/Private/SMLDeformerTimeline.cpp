@@ -1529,7 +1529,7 @@ namespace UE::MLDeformer
 										TSharedPtr<FMLDeformerEditorModel> EditorModel = Model.Pin();
 										check(EditorModel.IsValid());										
 										const EMLDeformerVizMode VizMode = EditorModel->GetModel()->GetVizSettings()->GetVisualizationMode();
-										return (VizMode == EMLDeformerVizMode::TrainingData && EditorModel->GetNumTrainingInputAnims() > 0) ? EVisibility::Visible : EVisibility::Hidden;
+										return (VizMode == EMLDeformerVizMode::TrainingData) ? EVisibility::Visible : EVisibility::Hidden;
 									}
 								)
 								[
@@ -1908,9 +1908,28 @@ namespace UE::MLDeformer
 
 	void SMLDeformerTimeline::SetTrainingAnimNames(const TArray<TSharedPtr<FMLDeformerTrainingInputAnimName>>& Names)
 	{
+		const int32 OldSelectedItemIndex = SelectedTrainingAnimNameIndex;
+
+		// Detect when the selected item index needs to be updated as the position in the name list changed.
+		TSharedPtr<FMLDeformerTrainingInputAnimName> PrevSelected;
+		if (SelectedTrainingAnimNameIndex != INDEX_NONE)
+		{
+			PrevSelected = TrainingAnimNames[SelectedTrainingAnimNameIndex];
+			if (Names.IsValidIndex(SelectedTrainingAnimNameIndex) && PrevSelected != Names[SelectedTrainingAnimNameIndex])
+			{
+				for (int32 Index = 0; Index < Names.Num(); ++Index)
+				{
+					if (Names[Index].IsValid() && Names[Index]->Name == PrevSelected->Name)
+					{
+						SelectedTrainingAnimNameIndex = Index;
+						break;
+					}
+				}
+			}
+		}
+
 		TrainingAnimNames = Names;
 
-		const int32 OldSelectedItemIndex = SelectedTrainingAnimNameIndex;
 		if (!Names.IsEmpty() && SelectedTrainingAnimNameIndex == INDEX_NONE)
 		{
 			SelectedTrainingAnimNameIndex = 0;

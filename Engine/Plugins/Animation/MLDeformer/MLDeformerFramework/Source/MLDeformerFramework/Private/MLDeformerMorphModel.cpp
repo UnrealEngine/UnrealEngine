@@ -191,9 +191,12 @@ int32 UMLDeformerMorphModel::GetNumMorphTargets(int32 LOD) const
 
 bool UMLDeformerMorphModel::CanDynamicallyUpdateMorphTargets() const
 {
-	const int32 LOD = 0;
-	const bool bResult = (GetMorphTargetDeltas().Num() == (GetNumBaseMeshVerts() * GetNumMorphTargets(LOD))) || bHasOnlyEmptyMorphs;
-	return bResult;
+	if (GetNumBaseMeshVerts() > 0)
+	{
+		return (GetMorphTargetDeltas().Num() % GetNumBaseMeshVerts() == 0) || bHasOnlyEmptyMorphs;
+	}
+
+	return false;
 }
 
 UMLDeformerModelInstance* UMLDeformerMorphModel::CreateModelInstance(UMLDeformerComponent* Component)

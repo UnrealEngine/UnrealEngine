@@ -191,3 +191,13 @@ bool UNeuralMorphInputInfo::HasInvalidGroups() const
 
 	return false;
 }
+
+EMLDeformerSkinningMode UNeuralMorphInputInfo::GetSkinningMode() const
+{
+	return SkinningMode;
+}
+
+void UNeuralMorphInputInfo::SetSkinningMode(EMLDeformerSkinningMode Mode)
+{
+	SkinningMode = Mode;
+}

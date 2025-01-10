@@ -20,10 +20,13 @@ namespace UE::MLDeformer
 	/**
 	 * The space in which the sampler will calculate its vertex deltas.
 	 */
-	enum class EVertexDeltaSpace
+	enum class EVertexDeltaSpace : int8
 	{
-		PreSkinning,	/** Vertex deltas will be in pre-skinning space. We train on pre-skinning deltas. */
-		PostSkinning	/** Vertex deltas will be in post-skinning space. Mostly used to visualize deltas in the viewport. */
+		/** Vertex deltas will be in pre-skinning space. We train on pre-skinning deltas. */
+		PreSkinning,
+
+		/** Vertex deltas will be in post-skinning space. Mostly used to visualize deltas in the viewport. */
+		PostSkinning
 	};
 
 	/**
@@ -61,7 +64,7 @@ namespace UE::MLDeformer
 		 * Get the current bone rotations that we can feed to a neural network. 
 		 * The number of floats in the buffer equals to NumBones * 6.
 		 * The six floats represent two columns of the 3x3 rotation matrix of the bone.
-		 * @return The arrray of floats that we can pass to the neural network as inputs.
+		 * @return The array of floats that we can pass to the neural network as inputs.
 		 */
 		const TArray<float>& GetBoneRotations() const					{ return BoneRotations; }
 
@@ -76,6 +79,12 @@ namespace UE::MLDeformer
 
 		/** Set the space in which we should calculate the vertex deltas. */
 		void SetVertexDeltaSpace(EVertexDeltaSpace DeltaSpace)			{ VertexDeltaSpace = DeltaSpace; }
+
+		/** Get the skinning mode. */
+		EMLDeformerSkinningMode GetSkinningMode() const					{ return SkinningMode; }
+
+		/** Set the skinning mode. This defines the type of skinning we use, like Linear Blend Skinning or Dual Quaternion skinning. */
+		void SetSkinningMode(const EMLDeformerSkinningMode Mode)		{ SkinningMode = Mode; }
 
 		/** Have we already initialized this sampler? Is it ready for sampling? */
 		bool IsInitialized() const										{ return SkelMeshActor.Get() != nullptr; }
@@ -115,6 +124,9 @@ namespace UE::MLDeformer
 
 		/** Calculate the inverse skinning transform, which is used to convert from post-skinning to pre-skinning space. */
 		FMatrix44f CalcInverseSkinningTransform(int32 VertexIndex, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
+
+		/** Calculate the delta using dual quaternions, taking a world space delta vector as input. */
+		FVector3f CalcDualQuaternionDelta(int32 VertexIndex, const FVector3f& WorldDelta, const FSkeletalMeshLODRenderData& SkelMeshLODData, const FSkinWeightVertexBuffer& SkinWeightBuffer) const;
 
 		/** Create a new actor with a specific name, in a specified world. */
 		AActor* CreateNewActor(UWorld* InWorld, const FName& Name) const;
@@ -196,5 +208,8 @@ namespace UE::MLDeformer
 
 		/** The vertex delta space (pre or post skinning) used when calculating the deltas. */
 		EVertexDeltaSpace VertexDeltaSpace = EVertexDeltaSpace::PreSkinning;
+
+		/** The skinning mode, which only works in combination with pre-skinning space. */
+		EMLDeformerSkinningMode SkinningMode = EMLDeformerSkinningMode::Linear;
 	};
 }	// namespace UE::MLDeformer

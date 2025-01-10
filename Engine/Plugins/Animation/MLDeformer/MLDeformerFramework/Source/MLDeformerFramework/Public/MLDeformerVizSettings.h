@@ -49,7 +49,7 @@ struct MLDEFORMERFRAMEWORK_API FMLDeformerCompareActor
 };
 
 /**
- * The vizualization settings.
+ * The visualization settings.
  */
 UCLASS()
 class MLDEFORMERFRAMEWORK_API UMLDeformerVizSettings

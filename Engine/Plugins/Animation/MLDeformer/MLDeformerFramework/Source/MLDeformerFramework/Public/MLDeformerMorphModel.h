@@ -223,6 +223,7 @@ public:
 	 * So the total number of items in the array returned equals (NumMorphTargets * NumBaseMeshVerts).
 	 */
 	const TArray<FVector3f>& GetMorphTargetDeltas() const				{ return MorphTargetDeltas; }
+	TArray<FVector3f>& GetMorphTargetDeltas()							{ return MorphTargetDeltas; }
 
 	/**
 	 * Get the morph target set.

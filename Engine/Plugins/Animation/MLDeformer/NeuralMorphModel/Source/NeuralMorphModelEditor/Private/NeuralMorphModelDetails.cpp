@@ -30,23 +30,24 @@ namespace UE::NeuralMorphModel
 		UNeuralMorphModel* NeuralMorphModel = Cast<UNeuralMorphModel>(Model);
 		check(NeuralMorphModel);
 
-		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, Mode), UNeuralMorphModel::StaticClass());
+		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, Mode), UNeuralMorphModel::StaticClass())
+			.Visibility(NeuralMorphModel->SupportsGlobalModeOnly() ? EVisibility::Collapsed : EVisibility::Visible);
 
 		// Local mode settings.
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, LocalNumMorphTargetsPerBone), UNeuralMorphModel::StaticClass())
-			.Visibility(NeuralMorphModel->Mode == ENeuralMorphMode::Local ? EVisibility::Visible : EVisibility::Collapsed);
+			.Visibility(NeuralMorphModel->GetModelMode() == ENeuralMorphMode::Local ? EVisibility::Visible : EVisibility::Collapsed);
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, LocalNumHiddenLayers), UNeuralMorphModel::StaticClass())
-			.Visibility(NeuralMorphModel->Mode == ENeuralMorphMode::Local ? EVisibility::Visible : EVisibility::Collapsed);
+			.Visibility(NeuralMorphModel->GetModelMode() == ENeuralMorphMode::Local ? EVisibility::Visible : EVisibility::Collapsed);
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, LocalNumNeuronsPerLayer), UNeuralMorphModel::StaticClass())
-			.Visibility(NeuralMorphModel->Mode == ENeuralMorphMode::Local ? EVisibility::Visible : EVisibility::Collapsed);
+			.Visibility(NeuralMorphModel->GetModelMode() == ENeuralMorphMode::Local ? EVisibility::Visible : EVisibility::Collapsed);
 
 		// Global mode settings.
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, GlobalNumMorphTargets), UNeuralMorphModel::StaticClass())
-			.Visibility(NeuralMorphModel->Mode == ENeuralMorphMode::Global ? EVisibility::Visible : EVisibility::Collapsed);
+			.Visibility(NeuralMorphModel->GetModelMode() == ENeuralMorphMode::Global ? EVisibility::Visible : EVisibility::Collapsed);
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, GlobalNumHiddenLayers), UNeuralMorphModel::StaticClass())
-			.Visibility(NeuralMorphModel->Mode == ENeuralMorphMode::Global ? EVisibility::Visible : EVisibility::Collapsed);
+			.Visibility(NeuralMorphModel->GetModelMode()== ENeuralMorphMode::Global ? EVisibility::Visible : EVisibility::Collapsed);
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, GlobalNumNeuronsPerLayer), UNeuralMorphModel::StaticClass())
-			.Visibility(NeuralMorphModel->Mode == ENeuralMorphMode::Global ? EVisibility::Visible : EVisibility::Collapsed);
+			.Visibility(NeuralMorphModel->GetModelMode() == ENeuralMorphMode::Global ? EVisibility::Visible : EVisibility::Collapsed);
 
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, NumIterations), UNeuralMorphModel::StaticClass());
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, BatchSize), UNeuralMorphModel::StaticClass());
@@ -54,6 +55,7 @@ namespace UE::NeuralMorphModel
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, RegularizationFactor), UNeuralMorphModel::StaticClass());
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, SmoothLossBeta), UNeuralMorphModel::StaticClass());
 		TrainingSettingsCategoryBuilder->AddProperty(GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, bEnableBoneMasks), UNeuralMorphModel::StaticClass());
+		TrainingSettingsCategoryBuilder->AddProperty(UNeuralMorphModel::GetSkinningModePropertyName(), UNeuralMorphModel::StaticClass());
 	}
 }	// namespace UE::NeuralMorphModel
 

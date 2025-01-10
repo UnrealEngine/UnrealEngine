@@ -7,7 +7,7 @@
 #include "MLDeformerMorphModelVizSettings.generated.h"
 
 /**
- * The vizualization settings specific to the UMLDeformerMorphModel class, or inherited classes.
+ * The visualization settings specific to the UMLDeformerMorphModel class, or inherited classes.
  */
 UCLASS()
 class MLDEFORMERFRAMEWORK_API UMLDeformerMorphModelVizSettings

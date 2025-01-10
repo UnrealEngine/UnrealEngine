@@ -44,6 +44,7 @@ namespace UE::NeuralMorphModel
 		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 		virtual bool GetSupportsPerTrainingInputAnimVertexMask() const override	{ return true; }
 		virtual void UpdateTrainingDeviceList() override;
+		virtual UMeshDeformer* GetActiveHeatMapDeformer() const override;
 		// ~END FMLDeformerEditorModel overrides.
 
 		// FMLDeformerMorphModelEditorModel overrides.

@@ -85,7 +85,7 @@ namespace UE::MLDeformer
 			Property->GetFName() == UMLDeformerMorphModel::GetGlobalMaskAttributePropertyName() ||
 			Property->GetFName() == UMLDeformerMorphModel::GetSkeletalMeshPropertyName())
 		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+			if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet || PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault)
 			{
 				if (GetMorphModel()->CanDynamicallyUpdateMorphTargets())
 				{
@@ -127,6 +127,11 @@ namespace UE::MLDeformer
 	FString FMLDeformerMorphModelEditorModel::GetHeatMapDeformerGraphPath() const
 	{
 		return FString(TEXT("/MLDeformerFramework/Deformers/DG_MLDeformerModel_GPUMorph_HeatMap.DG_MLDeformerModel_GPUMorph_HeatMap"));
+	}
+
+	FString FMLDeformerMorphModelEditorModel::GetHeatMapDeformerGraphDualQuatPath() const
+	{
+		return FString(TEXT("/MLDeformerFramework/Deformers/DG_MLDeformerModel_GPUMorph_HeatMap_DQ.DG_MLDeformerModel_GPUMorph_HeatMap_DQ"));
 	}
 
 	void FMLDeformerMorphModelEditorModel::OnPreTraining()
@@ -781,7 +786,7 @@ namespace UE::MLDeformer
 	void FMLDeformerMorphModelEditorModel::InitEngineMorphTargets(const TArray<FVector3f>& Deltas)
 	{
 		UMLDeformerMorphModel* MorphModel = GetMorphModel();
-		if (MorphModel->GetMorphTargetDeltas().IsEmpty())
+		if (Deltas.IsEmpty())
 		{
 			return;
 		}
@@ -790,7 +795,7 @@ namespace UE::MLDeformer
 		TArray<FVector3f> MorphTargetDeltas = Deltas;
 		ZeroDeltasByLengthThreshold(MorphTargetDeltas, MorphModel->GetMorphDeltaZeroThreshold());
 
-		// Turn the delta buffer in a set of engine morph targets.
+		// Turn the delta buffer into a set of engine morph targets.
 		const int32 LODZero = 0;
 		const bool bIncludeNormals = MorphModel->GetIncludeMorphTargetNormals();
 		const EMLDeformerMaskChannel MaskChannel = MorphModel->GetMaskChannel();

@@ -44,6 +44,17 @@ enum class EMLDeformerMaskChannel : uint8
 	VertexAttribute
 };
 
+/** The skinning mode to use as base. */
+UENUM()
+enum class EMLDeformerSkinningMode : int8
+{
+	/** Linear blend skinning. This is the fastest at runtime, but can have a harder time reconstructing the ground truth. */
+	Linear,
+
+	/** Dual quaternion skinning. This is slower at runtime, but can result in better deformations. */
+	DualQuaternion
+};
+
 
 namespace UE::MLDeformer
 {

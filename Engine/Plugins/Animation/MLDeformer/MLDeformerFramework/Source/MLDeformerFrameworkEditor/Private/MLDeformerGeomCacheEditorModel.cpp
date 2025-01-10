@@ -252,8 +252,7 @@ namespace UE::MLDeformer
 		FMLDeformerEditorModel::OnPropertyChanged(PropertyChangedEvent);
 
 		// Start frame changed.
-		if (PropertyChangedEvent.GetMemberPropertyName() == TEXT("TrainingInputAnims") && 
-			Property->GetFName() == FMLDeformerTrainingInputAnim::GetStartFramePropertyName())
+		if (PropertyChangedEvent.GetMemberPropertyName() == TEXT("TrainingInputAnims") && Property->GetFName() == FMLDeformerTrainingInputAnim::GetStartFramePropertyName())
 		{
 			for (FMLDeformerGeomCacheTrainingInputAnim& InputAnim : GetGeomCacheModel()->GetTrainingInputAnims())
 			{
@@ -265,9 +264,7 @@ namespace UE::MLDeformer
 			SetResamplingInputOutputsNeeded(true);
 			TriggerInputAssetChanged(true);
 		}
-		else // End Frame changed.
-		if (PropertyChangedEvent.GetMemberPropertyName() == TEXT("TrainingInputAnims") && 
-		Property->GetFName() == FMLDeformerTrainingInputAnim::GetEndFramePropertyName())
+		else if (PropertyChangedEvent.GetMemberPropertyName() == TEXT("TrainingInputAnims") && Property->GetFName() == FMLDeformerTrainingInputAnim::GetEndFramePropertyName())
 		{
 			for (FMLDeformerGeomCacheTrainingInputAnim& InputAnim : GetGeomCacheModel()->GetTrainingInputAnims())
 			{
@@ -279,9 +276,7 @@ namespace UE::MLDeformer
 			SetResamplingInputOutputsNeeded(true);
 			TriggerInputAssetChanged(true);
 		}
-		else
-		if (Property->GetFName() == UMLDeformerGeomCacheModel::GetTrainingInputAnimsPropertyName() ||
-		    PropertyChangedEvent.GetMemberPropertyName() == TEXT("TrainingInputAnims"))
+		else if (Property->GetFName() == UMLDeformerGeomCacheModel::GetTrainingInputAnimsPropertyName() || PropertyChangedEvent.GetMemberPropertyName() == TEXT("TrainingInputAnims"))
 		{
 			if (GetEditor() && GetEditor()->GetTimeSlider())
 			{

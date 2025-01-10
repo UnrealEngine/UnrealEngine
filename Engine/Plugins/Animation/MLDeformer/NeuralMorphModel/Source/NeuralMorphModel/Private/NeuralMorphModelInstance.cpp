@@ -237,7 +237,7 @@ void UNeuralMorphModelInstance::Execute(float ModelWeight)
 	}
 
 	// Make sure we have a valid network instance.
-	if (NetworkInstance == nullptr)
+	if (!NetworkInstance || MorphNetwork->IsEmpty())
 	{
 		WeightData->ZeroWeights();
 		return;
@@ -248,10 +248,10 @@ void UNeuralMorphModelInstance::Execute(float ModelWeight)
 	// Get the network output values, read the values and use them as morph target weights inside the skeletal mesh component.
 	const TArrayView<const float> NetworkOutputs = NetworkInstance->GetOutputs();
 	const int32 NumNetworkWeights = NetworkOutputs.Num();
-	const int32 NumMorphTargets = WeightData->Weights.Num();
+	const int32 NumMorphWeights = WeightData->Weights.Num();
 
-	// Set the weights to zero if we have no valid network.
-	if (MorphNetwork->IsEmpty() || NumMorphTargets != NumNetworkWeights + 1)	// Plus 1 because of the extra means morph target.
+	// Set the weights to zero if we don't have enough weights.
+	if (NumMorphWeights < NumNetworkWeights + 1)	// Plus 1 because of the extra means morph target.
 	{
 		WeightData->ZeroWeights();
 		return;

@@ -4,6 +4,23 @@
 #include "NeuralMorphEditorModel.h"
 #include "NeuralMorphModel.h"
 #include "NeuralMorphInputInfo.h"
+#include "MLDeformerSampler.h"
+
+void UNeuralMorphTrainingModel::Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel)
+{
+	Super::Init(InEditorModel);
+
+	UNeuralMorphModel* NeuralMorphModel = Cast<UNeuralMorphModel>(EditorModel->GetModel());
+	check(NeuralMorphModel);
+	for (int32 AnimIndex = 0; AnimIndex < EditorModel->GetNumTrainingInputAnims(); ++AnimIndex)
+	{
+		UE::MLDeformer::FMLDeformerSampler* Sampler = EditorModel->GetSamplerForTrainingAnim(AnimIndex);
+		if (Sampler)
+		{
+			Sampler->SetSkinningMode(NeuralMorphModel->GetSkinningMode());
+		}
+	}
+}
 
 int32 UNeuralMorphTrainingModel::GetNumBoneGroups() const
 {

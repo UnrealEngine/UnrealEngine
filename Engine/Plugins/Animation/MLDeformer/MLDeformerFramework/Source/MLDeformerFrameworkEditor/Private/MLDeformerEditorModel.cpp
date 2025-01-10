@@ -1162,6 +1162,8 @@ namespace UE::MLDeformer
 			return;
 		}
 
+		const bool bPropertyValueSetOrResetToDefault = (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) || (PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault);
+
 		// When we change one of these properties below, restart animations etc.
 		if (Property->GetFName() == UMLDeformerModel::GetSkeletalMeshPropertyName())
 		{
@@ -1219,7 +1221,7 @@ namespace UE::MLDeformer
 		}
 		else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMLDeformerCompareActor, DeformerAsset))
 		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+			if (bPropertyValueSetOrResetToDefault)
 			{
 				TriggerInputAssetChanged(true);
 				UpdateActorVisibility();
@@ -1228,7 +1230,7 @@ namespace UE::MLDeformer
 		}
 		else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMLDeformerCompareActor, Name))
 		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+			if (bPropertyValueSetOrResetToDefault)
 			{
 				UpdateCompareActorLabels();
 			}
@@ -1236,7 +1238,7 @@ namespace UE::MLDeformer
 		else
 		if (Property->GetFName() == UMLDeformerModel::GetAlignmentTransformPropertyName())
 		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+			if (bPropertyValueSetOrResetToDefault)
 			{
 				SetResamplingInputOutputsNeeded(true);
 				SampleDeltas();
@@ -1257,7 +1259,7 @@ namespace UE::MLDeformer
 		}
 		else if (Property->GetFName() == UMLDeformerModel::GetMaxNumLODsPropertyName())
 		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+			if (bPropertyValueSetOrResetToDefault)
 			{
 				OnMaxNumLODsChanged();
 			}
@@ -1903,7 +1905,7 @@ namespace UE::MLDeformer
 		{
 			const TArray<float>& VertexDeltas = Sampler->GetVertexDeltas();
 			const TArray<FVector3f>& LinearSkinnedPositions = Sampler->GetSkinnedVertexPositions();
-			bool bDrawDeltas = (VizSettings->GetDrawVertexDeltas() && (VertexDeltas.Num() / 3) == LinearSkinnedPositions.Num());
+			bool bDrawDeltas = VizSettings->GetDrawVertexDeltas();
 
 			// Disable drawing deltas when we're playing the training anim sequence, as that can get too slow.
 			const FMLDeformerEditorActor* BaseActor = FindEditorActor(ActorID_Train_Base);
@@ -1912,8 +1914,15 @@ namespace UE::MLDeformer
 				bDrawDeltas &= !BaseActor->IsPlaying();
 			}
 
-			// Draw the deltas for the current frame.
 			USkeletalMesh* SkelMesh = Model->GetSkeletalMesh();
+			if (bDrawDeltas && Sampler->GetVertexDeltas().IsEmpty() && Model->GetSkeletalMesh() && SkelMesh->GetImportedModel())
+			{
+				SampleDeltas();
+			}
+
+			bDrawDeltas &= ((VertexDeltas.Num() / 3) == LinearSkinnedPositions.Num());
+
+			// Draw the deltas for the current frame.
 			if (bDrawDeltas && Model->GetSkeletalMesh() && SkelMesh->GetImportedModel() && !IsScrubbingTimeline())
 			{
 				const FLinearColor DeltasColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.Deltas.Color");
@@ -2109,14 +2118,37 @@ namespace UE::MLDeformer
 	void FMLDeformerEditorModel::CreateHeatMapDeformerGraph()
 	{
 		const FString HeatMapDeformerPath = GetHeatMapDeformerGraphPath();
-		UObject* DeformerObject = StaticLoadObject(UMeshDeformer::StaticClass(), nullptr, *HeatMapDeformerPath);
-		HeatMapDeformerGraph = Cast<UMeshDeformer>(DeformerObject);
+		if (!HeatMapDeformerPath.IsEmpty())
+		{
+			UObject* DeformerObject = StaticLoadObject(UMeshDeformer::StaticClass(), nullptr, *HeatMapDeformerPath);
+			HeatMapDeformerGraph = Cast<UMeshDeformer>(DeformerObject);
+		}
+		else
+		{
+			HeatMapDeformerGraph = nullptr;
+		}
+
+		const FString HeatMapDeformerDualQuatPath = GetHeatMapDeformerGraphDualQuatPath();
+		if (!HeatMapDeformerDualQuatPath.IsEmpty())
+		{
+			UObject* DeformerObjectDualQuat = StaticLoadObject(UMeshDeformer::StaticClass(), nullptr, *HeatMapDeformerDualQuatPath);
+			HeatMapDeformerGraphDualQuat = Cast<UMeshDeformer>(DeformerObjectDualQuat);
+		}
+		else
+		{
+			HeatMapDeformerGraphDualQuat = nullptr;
+		}
 	}
 
 	void FMLDeformerEditorModel::CreateHeatMapAssets()
 	{
 		CreateHeatMapMaterial();
 		CreateHeatMapDeformerGraph();
+	}
+
+	UMeshDeformer* FMLDeformerEditorModel::GetActiveHeatMapDeformer() const
+	{
+		return HeatMapDeformerGraph;
 	}
 
 	void FMLDeformerEditorModel::SetHeatMapMaterialEnabled(bool bEnabled)
@@ -2209,7 +2241,7 @@ namespace UE::MLDeformer
 			{
 				UMeshDeformer* MeshDeformer = IsTrained() ? VizSettings->GetDeformerGraph() : nullptr;	
 				const bool bUseHeatMapDeformer = VizSettings->GetShowHeatMap();
-				SkelMeshComponent->SetMeshDeformer(bUseHeatMapDeformer ? HeatMapDeformerGraph.Get() : MeshDeformer);
+				SkelMeshComponent->SetMeshDeformer(bUseHeatMapDeformer ? GetActiveHeatMapDeformer() : MeshDeformer);
 			}
 		}
 
@@ -2234,6 +2266,10 @@ namespace UE::MLDeformer
 					{
 						UMeshDeformer* MeshDeformer = Asset->GetModel()->GetVizSettings()->GetDeformerGraph();	
 						const bool bUseHeatMapDeformer = VizSettings->GetShowHeatMap();
+
+						// NOTE: Even though we use a HeatMapDeformerGraph here, it is not entirely correct, as if we want to be fully correct
+						// we should be using the active heat map deformer from an editor model that fits the compare model.
+						// So right now we assume a linear skinned heatmap, but if the compare model uses dual quaternion skinning then it's heatmap would appear incorrect.
 						SkelMeshComponent->SetMeshDeformer(bUseHeatMapDeformer ? HeatMapDeformerGraph.Get() : MeshDeformer);
 					}
 				}
@@ -2687,6 +2723,11 @@ namespace UE::MLDeformer
 	FString FMLDeformerEditorModel::GetHeatMapDeformerGraphPath() const
 	{
 		return FString(TEXT("/MLDeformerFramework/Deformers/DG_MLDeformerModel_HeatMap.DG_MLDeformerModel_HeatMap"));
+	}
+
+	FString FMLDeformerEditorModel::GetHeatMapDeformerGraphDualQuatPath() const
+	{
+		return FString();
 	}
 
 	void FMLDeformerEditorModel::RefreshInputWidget()

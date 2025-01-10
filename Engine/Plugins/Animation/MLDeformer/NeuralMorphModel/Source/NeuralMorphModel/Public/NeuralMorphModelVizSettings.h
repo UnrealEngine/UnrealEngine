@@ -5,12 +5,13 @@
 #include "CoreTypes.h"
 #include "MLDeformerMorphModelVizSettings.h"
 #include "NeuralMorphTypes.h"
+#include "NeuralMorphModel.h"
 #include "NeuralMorphModelVizSettings.generated.h"
 
 /**
- * The vizualization settings specific to this model.
+ * The visualization settings specific to this model.
  * Even if we have no new properties compared to the morph model, we still need to
- * create this class in order to propertly register a detail customization for it in our editor module.
+ * create this class in order to properly register a detail customization for it in our editor module.
  */
 UCLASS()
 class NEURALMORPHMODEL_API UNeuralMorphModelVizSettings
@@ -19,6 +20,12 @@ class NEURALMORPHMODEL_API UNeuralMorphModelVizSettings
 	GENERATED_BODY()
 
 public:
+	UFUNCTION()
+	bool ShouldShowMaskVizMode() const
+	{
+		return Cast<UNeuralMorphModel>(GetOuter())->GetModelMode() == ENeuralMorphMode::Local;
+	}
+
 	/**
 	 * The visualization mode for the masks.
 	 * Each bone, curve, bone group or curve group has a specific mask area on the mesh.
@@ -26,6 +33,6 @@ public:
 	 * For example if you rotate the left arm, you don't want the right arm to deform. The mask for the left arm can be setup in a way that it only includes 
 	 * vertices around the area of the left arm to enforce this.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Live Settings")
+	UPROPERTY(EditAnywhere, Category = "Live Settings", meta = (EditCondition = "ShouldShowMaskVizMode()", EditConditionHides))
 	ENeuralMorphMaskVizMode MaskVizMode = ENeuralMorphMaskVizMode::WhenInFocus;
 };

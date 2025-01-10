@@ -37,7 +37,7 @@ namespace UE::MLDeformer
 	MLDEFORMERFRAMEWORK_API FText GetGeomCacheErrorText(USkeletalMesh* InSkeletalMesh, UGeometryCache* InGeomCache);
 
 	/**
-	 * Check for any issues between ageometry cache and an anim sequence when used together.
+	 * Check for any issues between a geometry cache and an anim sequence when used together.
 	 * This will check if the duration of both are the same or not.
 	 * @param InGeomCache The geometry cache object.
 	 * @param InAnimSequence The animation sequence object.

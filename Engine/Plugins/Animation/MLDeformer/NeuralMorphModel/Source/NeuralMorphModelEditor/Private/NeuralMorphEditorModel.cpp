@@ -68,14 +68,25 @@ namespace UE::NeuralMorphModel
 			UpdateIsReadyForTrainingState();
 			RebuildEditorMaskInfo();
 		}
-		else if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNeuralMorphModel, Mode))
+		else if (Property->GetFName() == UNeuralMorphModel::GetModePropertyName())
 		{
-			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+			if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet || PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault)
 			{
 				SetResamplingInputOutputsNeeded(true);
 				UpdateIsReadyForTrainingState();
 				GetEditor()->GetModelDetailsView()->ForceRefresh();
 				RebuildEditorMaskInfo();
+			}
+		}
+		else if (Property->GetFName() == UNeuralMorphModel::GetSkinningModePropertyName())
+		{	
+			SetResamplingInputOutputsNeeded(true);
+			for (TSharedPtr<FMLDeformerSampler> Sampler : Samplers)
+			{
+				if (Sampler.IsValid())
+				{
+					Sampler->SetSkinningMode(GetNeuralMorphModel()->GetSkinningMode());
+				}
 			}
 		}
 	}
@@ -99,12 +110,34 @@ namespace UE::NeuralMorphModel
 		}
 	}
 
+	UMeshDeformer* FNeuralMorphEditorModel::GetActiveHeatMapDeformer() const
+	{
+		if (Model->IsTrained())
+		{
+			UNeuralMorphInputInfo* NeuralMorphInputInfo = Cast<UNeuralMorphInputInfo>(Model->GetInputInfo());
+			check(NeuralMorphInputInfo);
+
+			const EMLDeformerSkinningMode SkinningMode = NeuralMorphInputInfo->GetSkinningMode();
+			if (SkinningMode == EMLDeformerSkinningMode::DualQuaternion)
+			{
+				return HeatMapDeformerGraphDualQuat;
+			}
+		}
+
+		// Default linear skinned heatmap.
+		return HeatMapDeformerGraph;
+	}
+
 	void FNeuralMorphEditorModel::Init(const InitSettings& Settings)
 	{
 		FMLDeformerMorphModelEditorModel::Init(Settings);
 
+		UNeuralMorphModel* NeuralModel = GetNeuralMorphModel();
+
+		check(NeuralModel->SupportsGlobalModeOnly() ? NeuralModel->Mode == ENeuralMorphMode::Global : true);
+
 		RemoveNonExistingMaskInfos();
-		if (GetNeuralMorphModel()->GetModelMode() == ENeuralMorphMode::Local)
+		if (NeuralModel->GetModelMode() == ENeuralMorphMode::Local)
 		{
 			RebuildEditorMaskInfo();
 		}
@@ -156,6 +189,8 @@ namespace UE::NeuralMorphModel
 		}
 
 		UNeuralMorphModel* NeuralMorphModel = Cast<UNeuralMorphModel>(Model);
+		NeuralInputInfo->SetSkinningMode(NeuralMorphModel->GetSkinningMode());
+
 		if (NeuralMorphModel->GetModelMode() != ENeuralMorphMode::Local)
 		{
 			return;

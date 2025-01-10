@@ -18,6 +18,8 @@ class NEURALMORPHMODELEDITOR_API UNeuralMorphTrainingModel
 	GENERATED_BODY()
 
 public:
+	virtual void Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel) override;
+
 	/**
 	 * Main training function, with implementation in python.
 	 * You need to implement this method. See the UMLDeformerTrainingModel documentation for more details.

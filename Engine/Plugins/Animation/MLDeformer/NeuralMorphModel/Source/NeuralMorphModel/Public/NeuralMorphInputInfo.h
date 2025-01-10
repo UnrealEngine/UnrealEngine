@@ -4,6 +4,7 @@
 #include "CoreTypes.h"
 #include "MLDeformerMorphModelInputInfo.h"
 #include "NeuralMorphTypes.h"
+#include "MLDeformerModel.h"
 #include "NeuralMorphInputInfo.generated.h"
 
 /**
@@ -74,6 +75,17 @@ public:
 	 */
 	bool HasInvalidGroups() const;
 
+	/**
+	 * Get the skinning mode that we trained with.
+	 * @return Returns the skinning mode, such as linear skinned or dual quaternion skinned.
+	 */
+	EMLDeformerSkinningMode GetSkinningMode() const;
+
+	/**
+	 * Set the skinning mode that was used to train with.
+	 */
+	void SetSkinningMode(EMLDeformerSkinningMode Mode);
+
 protected:
 	/** The groups of bones that generate morph targets together. */
 	UPROPERTY()
@@ -82,4 +94,8 @@ protected:
 	/** The groups of curves that generate morph targets together. */
 	UPROPERTY()
 	TArray<FNeuralMorphCurveGroup> CurveGroups;
+
+	/** The skinning mode that was trained for. */
+	UPROPERTY()
+	EMLDeformerSkinningMode SkinningMode = EMLDeformerSkinningMode::Linear;
 };

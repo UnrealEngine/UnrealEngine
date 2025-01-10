@@ -22,6 +22,8 @@ public:
 	virtual void Execute(float ModelWeight) override;
 	// ~END UMLDeformerModelInstance overrides.
 
+	UNeuralMorphNetworkInstance* GetNetworkInstance() const	{ return NetworkInstance.Get(); }
+
 protected:
 	/**
 	 * Set the network inputs.
