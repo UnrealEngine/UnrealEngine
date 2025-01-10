@@ -757,6 +757,21 @@ static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 	switch (Operator)
 	{
 		case UO_Negate: return -A;
+		case UO_Truncate:
+		{
+			if constexpr (std::is_same<T, float>::value)
+			{
+				return FMath::TruncToFloat(A);
+			}
+			else if constexpr (std::is_same<T, double>::value)
+			{
+				return FMath::TruncToDouble(A);
+			}
+			else
+			{
+				UE_MIR_UNREACHABLE();
+			}
+		}
 		case BO_Add: return A + B;
 		case BO_Subtract: return A - B;
 		case BO_Multiply: return A * B;
@@ -859,6 +874,7 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		/* No simplifications for these operations */
 		case UO_Negate:
 		case UO_Not:
+		case UO_Truncate:
 		case BO_Min:
 		case BO_Max:
 			break;

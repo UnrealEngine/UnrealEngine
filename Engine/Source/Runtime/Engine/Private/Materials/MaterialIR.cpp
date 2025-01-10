@@ -412,6 +412,9 @@ const TCHAR* OperatorToString(EOperator Op)
 	{
 		case O_Invalid: return TEXT("Invalid");
 
+		/* Unary Arithmetic */
+		case UO_Truncate: return TEXT("Truncate");
+
 		/* Binary Comparisons */
 		case BO_GreaterThan: return TEXT("GreaterThan");
 		case BO_GreaterThanOrEquals: return TEXT("GreaterThanOrEquals");

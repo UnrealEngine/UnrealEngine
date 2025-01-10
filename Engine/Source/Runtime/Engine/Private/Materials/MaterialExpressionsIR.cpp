@@ -425,8 +425,19 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 }
 
 /* Unary Operators */
+static void BuildUnaryArithmeticOperatorFromValue(
+	MIR::FEmitter& Emitter,
+	MIR::EOperator Op,
+	MIR::FValue* Value)
+{
+	// Emit the unary operator.
+	Value = Emitter.EmitOperator(Op, Value);
 
-static void BuildUnaryArithmeticOperator(
+	// And flow it out of the expression's only output.
+	Emitter.Output(0, Value);
+}
+
+static void BuildUnaryArithmeticOperatorFromInputWithDefault(
 	MIR::FEmitter& Emitter,
 	MIR::EOperator Op,
 	FExpressionInput* Input,
@@ -437,14 +448,29 @@ static void BuildUnaryArithmeticOperator(
 
 	UE_MIR_CHECKPOINT();
 
-	// Finally emit the unary operator.
-	Value = Emitter.EmitOperator(Op, Value);
-
-	// And flow it out of the expression's only output.
-	Emitter.Output(0, Value);
+	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
 }
 
-// TODO: Add the missing expressions 
+// Special case function which doesn't try to emit a default value and will error if you don't have an Input
+static void BuildUnaryArithmeticOperatorFromInput(
+	MIR::FEmitter& Emitter,
+	MIR::EOperator Op,
+	FExpressionInput* Input)
+{
+	// Get input after checking it has primitive type.
+	MIR::FValue* Value = Emitter.Input(Input);
+
+	UE_MIR_CHECKPOINT();
+
+	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
+}
+
+// TODO: Add the missing expressions
+
+void UMaterialExpressionTruncate::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Truncate, &Input);
+}
 
 /* Binary Operators */
 

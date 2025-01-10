@@ -459,6 +459,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			const TCHAR* OpString;
 			switch (Operator->Op)
 			{
+				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
 				case MIR::BO_Min: OpString = TEXT("min"); break;
 				case MIR::BO_Max: OpString = TEXT("max"); break;
 				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
@@ -466,9 +467,20 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				default: UE_MIR_UNREACHABLE();
 			}
 
-			Printer << OpString << "(" << LowerValue(Operator->AArg) << ", " << LowerValue(Operator->BArg);
+			// Unary
+			Printer << OpString << "(" << LowerValue(Operator->AArg);
+
+			// Binary
+			if (Operator->BArg)
+			{
+				check(MIR::IsBinaryOperator(Operator->Op));
+				Printer << ", " << LowerValue(Operator->BArg);
+			}
+
+			// Ternary
 			if (Operator->CArg)
 			{
+				check(MIR::IsTernaryOperator(Operator->Op));
 				Printer << ", " << LowerValue(Operator->CArg);
 			}
 			Printer << ")";

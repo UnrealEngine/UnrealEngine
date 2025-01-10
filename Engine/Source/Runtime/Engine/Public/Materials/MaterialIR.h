@@ -309,6 +309,7 @@ enum EOperator
 	/* Unary */
 	UO_Negate, 	// Arithmetic negation: negate(5) -> -5
 	UO_Not,		// Logical negation: not(true) -> false
+	UO_Truncate,
 	
 	/* Binary Comparison Operators */
 	BO_GreaterThan,
