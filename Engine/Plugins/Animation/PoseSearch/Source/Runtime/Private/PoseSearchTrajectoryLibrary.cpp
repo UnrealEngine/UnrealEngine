@@ -35,6 +35,11 @@ bool FPoseSearchTrajectoryData::UpdateData(
 	if (!Character)
 	{
 		const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Context);
+		if (!AnimInstance)
+		{
+			return false;
+		}
+
 		Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
 		if (!Character)
 		{
