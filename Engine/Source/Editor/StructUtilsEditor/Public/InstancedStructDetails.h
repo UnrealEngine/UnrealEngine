@@ -96,14 +96,11 @@ private:
 	/** Handle to the struct property being edited */
 	TSharedPtr<IPropertyHandle> StructProperty;
 
-	/** Struct provider for the structs. */
-	TSharedPtr<FInstancedStructProvider> StructProvider;
-
 	/** Delegate that can be used to refresh the child rows of the current struct (eg, when changing struct type) */
 	FSimpleDelegate OnRegenerateChildren;
 
-	/** True if we're currently handling a StructValuePostChange */
-	bool bIsHandlingStructValuePostChange = false;
+	/** True if we're allowed to handle a StructValuePostChange */
+	bool bCanHandleStructValuePostChange = false;
 	
 	FDelegateHandle UserDefinedStructReinstancedHandle;
 

@@ -346,6 +346,9 @@ void SInstancedStructPicker::StructPicked(const UScriptStruct* InStruct)
 		StructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
 		StructProperty->NotifyFinishedChangingProperties();
 
+		// After the type has changed, let's expand, so that the user can edit the newly appeared child properties
+		StructProperty->SetExpanded(true);
+
 		// Property tree will be invalid after changing the struct type, force update.
 		if (PropUtils.IsValid())
 		{
