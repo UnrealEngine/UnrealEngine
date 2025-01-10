@@ -73,6 +73,21 @@ THIRD_PARTY_INCLUDES_END
 #define CR_CLIENT_MAX_PATH_LEN 265
 #define CR_CLIENT_MAX_ARGS_LEN 256
 
+// MiniDumpWriteDump hangs in ASAN builds and stack walking can race with ASAN's usage of DbgHelp (which is not thread safe).
+#if PLATFORM_HAS_ASAN_INCLUDE
+#	if defined(__SANITIZE_ADDRESS__)
+#		define DISABLE_DEBUG_INFO_DUE_TO_ASAN 1
+#	elif defined(__has_feature)
+#		if __has_feature(address_sanitizer)
+#			define DISABLE_DEBUG_INFO_DUE_TO_ASAN 1
+#		endif
+#	endif
+#endif
+
+#ifndef DISABLE_DEBUG_INFO_DUE_TO_ASAN
+#	define DISABLE_DEBUG_INFO_DUE_TO_ASAN 0
+#endif
+
 #pragma comment( lib, "version.lib" )
 #pragma comment( lib, "Shlwapi.lib" )
 
@@ -107,6 +122,9 @@ namespace {
 	 // #CrashReport: 2014-10-08 Move to FWindowsPlatformCrashContext
 	bool WriteMinidump(HANDLE Process, DWORD ThreadId, FWindowsPlatformCrashContext& InContext, const TCHAR* Path, LPEXCEPTION_POINTERS ExceptionInfo)
 	{
+#if DISABLE_DEBUG_INFO_DUE_TO_ASAN
+		return false;
+#else
 		// Are we calling this in process or from an external process?
 		const BOOL bIsClientPointers = Process != GetCurrentProcess();
 
@@ -149,6 +167,7 @@ namespace {
 		CloseHandle(FileHandle);
 
 		return Result == TRUE;
+#endif
 	}
 	
 	/** Returns the crash timeout in seconds. */
@@ -1547,7 +1566,11 @@ private:
 				ContextWrapper = FWindowsPlatformStackWalk::MakeThreadContextWrapper(ExceptionInfo->ContextRecord, CrashingThreadHandle);
 			}
 			
+#if DISABLE_DEBUG_INFO_DUE_TO_ASAN
+			FCStringAnsi::Snprintf(StackTrace, StackTraceSize, "(callstack disabled due to ASAN)");
+#else
 			FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, ErrorProgramCounter, ContextWrapper);
+#endif
 			
 			if (ExceptionInfo->ExceptionRecord->ExceptionCode != EnsureExceptionCode && ExceptionInfo->ExceptionRecord->ExceptionCode != AssertExceptionCode)
 			{

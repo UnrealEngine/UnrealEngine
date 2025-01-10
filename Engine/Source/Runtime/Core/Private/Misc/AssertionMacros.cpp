@@ -29,6 +29,23 @@
 #include "HAL/IConsoleManager.h"
 #include "AutoRTFM/AutoRTFM.h"
 
+// Stack walking can race with ASAN's usage of DbgHelp (which is not thread safe), so we're
+// not going to report callstacks for failed ensures and checks if ASAN is enabled.
+#if PLATFORM_WINDOWS && PLATFORM_HAS_ASAN_INCLUDE
+#	if defined(__SANITIZE_ADDRESS__)
+#		define ASSERT_DISABLE_BACKTRACE_DUE_TO_ASAN 1
+#	elif defined(__has_feature)
+#		if __has_feature(address_sanitizer)
+#			define ASSERT_DISABLE_BACKTRACE_DUE_TO_ASAN 1
+#		endif
+#	endif
+#endif
+
+#ifndef ASSERT_DISABLE_BACKTRACE_DUE_TO_ASAN
+#	define ASSERT_DISABLE_BACKTRACE_DUE_TO_ASAN 0
+#endif
+
+
 namespace 
 {
 	// used to track state of assets/ensures
@@ -224,7 +241,11 @@ FORCENOINLINE void StaticFailDebugV(
 	ANSICHAR StackTrace[4096] = "";
 	if (FPlatformProperties::AllowsCallStackDumpDuringAssert() && !bIsEnsure)
 	{
+#if ASSERT_DISABLE_BACKTRACE_DUE_TO_ASAN
+		FCStringAnsi::Snprintf(StackTrace, UE_ARRAY_COUNT(StackTrace), "(callstack disabled due to ASAN)");
+#else
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, UE_ARRAY_COUNT(StackTrace), ProgramCounter);
+#endif
 	}
 
 	FErrorHistWriter Writer;
@@ -468,7 +489,11 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 				SCOPE_LOG_TIME_IN_SECONDS(*StackWalkPerfMessage, nullptr)
 #endif
 				StackTrace[0] = 0;
+#if ASSERT_DISABLE_BACKTRACE_DUE_TO_ASAN
+				FCStringAnsi::Snprintf(StackTrace, StackTraceSize, "(callstack disabled due to ASAN)");
+#else
 				FPlatformStackWalk::StackWalkAndDumpEx(StackTrace, StackTraceSize, ProgramCounter, FGenericPlatformStackWalk::EStackWalkFlags::FlagsUsedWhenHandlingEnsure);
+#endif
 			}
 
 			// Also append the stack trace
@@ -761,8 +786,12 @@ FORCENOINLINE void FDebug::DumpStackTraceToLog(const TCHAR* Heading, const ELogV
 #endif
 		StackTrace[0] = 0;
 
+#if ASSERT_DISABLE_BACKTRACE_DUE_TO_ASAN
+		FCStringAnsi::Snprintf(StackTrace, StackTraceSize, "(callstack disabled due to ASAN)");
+#else
 		const int32 NumStackFramesToIgnore = 1;
 		FPlatformStackWalk::StackWalkAndDumpEx(StackTrace, StackTraceSize, NumStackFramesToIgnore, FGenericPlatformStackWalk::EStackWalkFlags::FlagsUsedWhenHandlingEnsure);
+#endif
 	}
 
 	// Dump the error and flush the log.
