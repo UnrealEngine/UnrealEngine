@@ -191,6 +191,8 @@ void UStateTree::ResetCompiled()
 	bHasGlobalTransitionTasks = false;
 	bHasGlobalTickTasks = false;
 	bHasGlobalTickTasksOnlyOnEvents = false;
+	bCachedRequestGlobalTick = false;
+	bCachedRequestGlobalTickOnlyOnEvents = false;
 	bScheduledTickAllowed = false;
 	
 	ResetLinked();
@@ -701,6 +703,8 @@ void UStateTree::UpdateRuntimeFlags()
 		State.bHasTickTasks = false;
 		State.bHasTickTasksOnlyOnEvents = false;
 		State.bHasTransitionTasks = false;
+		State.bCachedRequestTick = false;
+		State.bCachedRequestTickOnlyOnEvents = false;
 		for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); ++TaskIndex)
 		{
 			const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
@@ -709,6 +713,11 @@ void UStateTree::UpdateRuntimeFlags()
 				State.bHasTickTasks |= Task.bShouldCallTick;
 				State.bHasTickTasksOnlyOnEvents |= Task.bShouldCallTickOnlyOnEvents;
 				State.bHasTransitionTasks |= Task.bShouldAffectTransitions;
+				if (Task.bConsideredForScheduling)
+				{
+					State.bCachedRequestTick |= Task.bShouldCallTick || Task.bShouldAffectTransitions;
+					State.bCachedRequestTickOnlyOnEvents |= Task.bShouldCallTickOnlyOnEvents;
+				}
 			}
 		}
 	}
@@ -718,6 +727,8 @@ void UStateTree::UpdateRuntimeFlags()
 		bHasGlobalTickTasks = false;
 		bHasGlobalTickTasksOnlyOnEvents = false;
 		bHasGlobalTransitionTasks = false;
+		bCachedRequestGlobalTick = false;
+		bCachedRequestGlobalTickOnlyOnEvents = false;
 		for (int32 TaskIndex = GlobalTasksBegin; TaskIndex < (GlobalTasksBegin + GlobalTasksNum); ++TaskIndex)
 		{
 			const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
@@ -726,6 +737,11 @@ void UStateTree::UpdateRuntimeFlags()
 				bHasGlobalTickTasks |= Task.bShouldCallTick;
 				bHasGlobalTickTasksOnlyOnEvents |= Task.bShouldCallTickOnlyOnEvents;
 				bHasGlobalTransitionTasks |= Task.bShouldAffectTransitions;
+				if (Task.bConsideredForScheduling)
+				{
+					bCachedRequestGlobalTick |= Task.bShouldCallTick || Task.bShouldAffectTransitions;
+					bCachedRequestGlobalTickOnlyOnEvents |= Task.bShouldCallTickOnlyOnEvents;
+				}
 			}
 		}
 	}

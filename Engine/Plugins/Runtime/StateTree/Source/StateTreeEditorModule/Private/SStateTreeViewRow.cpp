@@ -958,7 +958,9 @@ void SStateTreeViewRow::MakeFlagsWidget()
 	{
 		if (const FCompactStateTreeState* RuntimeState = StateTree->GetStateFromHandle(StateTree->GetStateHandleFromId(State->ID)))
 		{
-			if (RuntimeState->bHasTickTasks || RuntimeState->bHasTickTasksOnlyOnEvents || RuntimeState->bHasTransitionTasks || RuntimeState->bHasCustomTickRate)
+			const bool bHasEvents = true;
+			const bool bHasBroadcastedDelegates = true;
+			if (RuntimeState->DoesRequestTickTasks(bHasEvents) || RuntimeState->bHasCustomTickRate || RuntimeState->ShouldTickTransitions(bHasEvents, bHasBroadcastedDelegates))
 			{
 				TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
 				if (RuntimeState->bHasCustomTickRate)

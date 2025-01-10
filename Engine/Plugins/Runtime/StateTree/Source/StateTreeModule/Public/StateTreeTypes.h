@@ -685,6 +685,12 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	}
 
 	/** @return True if the state has any tasks that need ticking. */
+	bool DoesRequestTickTasks(bool bHasEvent) const
+	{
+		return bCachedRequestTick || (bHasEvent && bCachedRequestTickOnlyOnEvents);
+	}
+
+	/** @return True if the state has any tasks that ticks. */
 	bool ShouldTickTasks(bool bHasEvent) const
 	{
 		return bHasTickTasks || (bHasEvent && bHasTickTasksOnlyOnEvents);
@@ -828,9 +834,19 @@ struct STATETREEMODULE_API FCompactStateTreeState
 
 	/**
 	 * True if any task has bShouldCallTickOnlyOnEvents.
-	 * No effect if bHasGlobalTickTasks is true.
+	 * No effect if bHasTickTasks is true.
 	 */
 	uint8 bHasTickTasksOnlyOnEvents : 1 = false;
+	
+	
+	/** True if any global tasks request a tick every frame. */
+	uint8 bCachedRequestTick : 1 = false;
+
+	/**
+	 * True if any global tasks request a tick every frame but only if there are events.
+	 * No effect if bCachedRequestTick is true.
+	 */
+	uint8 bCachedRequestTickOnlyOnEvents : 1 = false;
 
 	/** True if the state contains transitions with tick trigger. */
 	UPROPERTY()

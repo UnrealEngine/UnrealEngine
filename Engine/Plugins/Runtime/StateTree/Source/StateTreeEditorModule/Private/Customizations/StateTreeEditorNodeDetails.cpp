@@ -724,9 +724,12 @@ void FStateTreeEditorNodeDetails::MakeFlagsWidget()
 			{
 				if (const FStateTreeTaskBase* CompiledTask = StateTreePtr->GetNode(StateTreePtr->GetNodeIndexFromId(EditorNode->ID).AsInt32()).GetPtr<const FStateTreeTaskBase>())
 				{
-					bShowCallTick = bShowCallTick || CompiledTask->bShouldCallTick;
-					bShouldCallTickOnlyOnEvents = bShouldCallTickOnlyOnEvents || CompiledTask->bShouldCallTickOnlyOnEvents;
-					bHasTransitionTick = bHasTransitionTick || CompiledTask->bShouldAffectTransitions;
+					if (CompiledTask->bConsideredForScheduling)
+					{
+						bShowCallTick = bShowCallTick || CompiledTask->bShouldCallTick;
+						bShouldCallTickOnlyOnEvents = bShouldCallTickOnlyOnEvents || CompiledTask->bShouldCallTickOnlyOnEvents;
+						bHasTransitionTick = bHasTransitionTick || CompiledTask->bShouldAffectTransitions;
+					}
 					bUseEditorData = false;
 				}
 			}
@@ -735,9 +738,12 @@ void FStateTreeEditorNodeDetails::MakeFlagsWidget()
 			{
 				if (const FStateTreeTaskBase* TreeTaskNodePtr = EditorNode->Node.GetPtr<FStateTreeTaskBase>())
 				{
-					bShowCallTick = bShowCallTick || TreeTaskNodePtr->bShouldCallTick;
-					bShouldCallTickOnlyOnEvents = bShouldCallTickOnlyOnEvents || TreeTaskNodePtr->bShouldCallTickOnlyOnEvents;
-					bHasTransitionTick = bHasTransitionTick || TreeTaskNodePtr->bShouldAffectTransitions;
+					if (TreeTaskNodePtr->bConsideredForScheduling)
+					{
+						bShowCallTick = bShowCallTick || TreeTaskNodePtr->bShouldCallTick;
+						bShouldCallTickOnlyOnEvents = bShouldCallTickOnlyOnEvents || TreeTaskNodePtr->bShouldCallTickOnlyOnEvents;
+						bHasTransitionTick = bHasTransitionTick || TreeTaskNodePtr->bShouldAffectTransitions;
+					}
 				}
 			}
 		}

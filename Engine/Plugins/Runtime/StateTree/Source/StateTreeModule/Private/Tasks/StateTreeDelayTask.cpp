@@ -7,6 +7,11 @@
 
 #define LOCTEXT_NAMESPACE "StateTree"
 
+FStateTreeDelayTask::FStateTreeDelayTask()
+{
+	bConsideredForScheduling = false;
+}
+
 EStateTreeRunStatus FStateTreeDelayTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
@@ -15,6 +20,8 @@ EStateTreeRunStatus FStateTreeDelayTask::EnterState(FStateTreeExecutionContext& 
 	{
 		InstanceData.RemainingTime = FMath::FRandRange(
 			FMath::Max(0.0f, InstanceData.Duration - InstanceData.RandomDeviation), (InstanceData.Duration + InstanceData.RandomDeviation));
+
+		InstanceData.ScheduledTickHandle = Context.AddScheduledTickRequest(FStateTreeScheduledTick::MakeCustomTickRate(InstanceData.RemainingTime));
 	}
 	
 	return EStateTreeRunStatus::Running;
@@ -30,11 +37,19 @@ EStateTreeRunStatus FStateTreeDelayTask::Tick(FStateTreeExecutionContext& Contex
 
 		if (InstanceData.RemainingTime <= 0.f)
 		{
+			Context.RemoveScheduledTickRequest(InstanceData.ScheduledTickHandle);
 			return EStateTreeRunStatus::Succeeded;
 		}
+		Context.UpdateScheduledTickRequest(InstanceData.ScheduledTickHandle, FStateTreeScheduledTick::MakeCustomTickRate(InstanceData.RemainingTime));
 	}
 	
 	return EStateTreeRunStatus::Running;
+}
+
+void FStateTreeDelayTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	Context.RemoveScheduledTickRequest(InstanceData.ScheduledTickHandle);
 }
 
 #if WITH_EDITOR

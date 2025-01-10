@@ -633,6 +633,82 @@ struct FStateTreeDelayedFinishedTask
 };
 
 
+/*
+ * Information on how a state tree should tick next.
+ */
+USTRUCT()
+struct STATETREEMODULE_API FStateTreeScheduledTick
+{
+	GENERATED_BODY()
+
+public:
+	FStateTreeScheduledTick() = default;
+
+	bool operator==(const FStateTreeScheduledTick&) const = default;
+	bool operator!=(const FStateTreeScheduledTick&) const = default;
+
+	/** Make a scheduled tick that returns Sleep. */
+	static FStateTreeScheduledTick MakeSleep();
+	/** Make a scheduled tick that returns EveryFrame. */
+	static FStateTreeScheduledTick MakeEveryFrames();
+	/** Make a scheduled tick that returns NextFrame. */
+	static FStateTreeScheduledTick MakeNextFrame();
+	/** Make a scheduled tick that returns a tick rate. The value needs to be greater than zero. */
+	static FStateTreeScheduledTick MakeCustomTickRate(float DeltaTime);
+
+public:
+	/** @return true if it doesn't need to tick until an event/delegate/transition/... occurs. */
+	bool ShouldSleep() const;
+	/** @return true if it the needs to tick every frame. */
+	bool ShouldTickEveryFrames() const;
+	/** @return true if it usually doesn't need to tick but it needs to tick once next frame. */
+	bool ShouldTickOnceNextFrame() const;
+	/** @return true if it has a custom tick rate. */
+	bool HasCustomTickRate() const;
+	/** @return the delay in seconds between ticks. */
+	float GetTickRate() const;
+
+private:
+	FStateTreeScheduledTick(float DeltaTime)
+		: NextDeltaTime(DeltaTime)
+	{}
+
+	UPROPERTY()
+	float NextDeltaTime = 0.0f;
+};
+
+
+namespace UE::StateTree
+{
+/*
+ * ID of a scheduled tick request.
+ */
+struct FScheduledTickHandle
+{
+public:
+	FScheduledTickHandle() = default;
+	FScheduledTickHandle(const FScheduledTickHandle&) = default;
+
+	STATETREEMODULE_API static FScheduledTickHandle GenerateNewHandle();
+
+	bool IsValid() const
+	{
+		return Value != 0;
+	}
+
+	bool operator==(const FScheduledTickHandle& Other) const = default;
+	bool operator!=(const FScheduledTickHandle& Other) const = default;
+
+private:
+	explicit FScheduledTickHandle(uint32 InValue)
+		: Value(InValue)
+	{}
+
+	uint32 Value = 0;
+};
+} // namespace UE::StateTree
+
+
 /** Describes added delegate listeners. */
 struct FStateTreeDelegateActiveListeners
 {
@@ -751,6 +827,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeExecutionState& operator=(FStateTreeExecutionState&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
+public:
 	void Reset()
 	{
 		*this = FStateTreeExecutionState();
@@ -762,6 +839,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "Use FindAndRemoveExpiredDelayedTransitions() instead or search through DelayedTransitions directly.")
 	FStateTreeTransitionDelayedState* FindDelayedTransition(const UStateTree* OwnerStateTree, const FStateTreeIndex16 TransitionIndex) { return nullptr; }
 
+	UE_DEPRECATED(5.6, "FindAndRemoveExpiredDelayedTransitions is not used anymore.")
 	/** Finds all delayed transition states for a specific transition and removes them. Returns their copies. */
 	TArray<FStateTreeTransitionDelayedState, TInlineAllocator<8>> FindAndRemoveExpiredDelayedTransitions(const UStateTree* OwnerStateTree, const FStateTreeIndex16 TransitionIndex)
 	{
@@ -778,6 +856,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Result;
 	}
 
+	/** @return whether it contains any shcedule tick requests. */
+	bool HasScheduledTickRequests() const
+	{
+		return ScheduledTickRequests.Num() > 0;
+	}
+
+	/** @return the best/smallest scheduled tick request of all the requests. */
+	FStateTreeScheduledTick GetScheduledTickRequest() const
+	{
+		return HasScheduledTickRequests() ? CachedScheduledTickRequest : FStateTreeScheduledTick();
+	}
+
+	/** Adds a scheduled tick request. */
+	UE::StateTree::FScheduledTickHandle AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick);
+
+	/** Updates the scheduled tick of a previous request. */
+	bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick);
+
+	/** Removes a request. */
+	bool RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
+
+private:
+	void CacheScheduledTickRequest();
+
+public:
 	/** Currently active frames (and states) */
 	UPROPERTY()
 	TArray<FStateTreeExecutionFrame> ActiveFrames;
@@ -796,6 +899,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Active delegate listeners. */
 	FStateTreeDelegateActiveListeners DelegateActiveListeners;
 
+private:
+	/** ScheduledTick */
+	struct FScheduledTickRequest
+	{
+		UE::StateTree::FScheduledTickHandle Handle;
+		FStateTreeScheduledTick ScheduledTick;
+	};
+	TArray<FScheduledTickRequest> ScheduledTickRequests;
+
+	/** The current computed value from ScheduledTickRequests. Only valid when ScheduledTickRequests is not empty. */
+	FStateTreeScheduledTick CachedScheduledTickRequest;
+
+public:
 #if WITH_STATETREE_TRACE
 	/** Id for the active instance used for debugging. */
 	mutable FStateTreeInstanceDebugId InstanceDebugId;
@@ -1012,45 +1128,4 @@ struct STATETREEMODULE_API FRecordedStateTreeTransitionResult
 	/** Root state the execution frame where the transition was requested. */
 	UPROPERTY()
 	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
-};
-
-/*
- * Information on how a state tree should tick next.
- */
-USTRUCT()
-struct STATETREEMODULE_API FStateTreeScheduledTick
-{
-	GENERATED_BODY()
-
-public:
-	FStateTreeScheduledTick() = default;
-
-	/** Make a scheduled tick that returns Sleep. */
-	static FStateTreeScheduledTick MakeSleep();
-	/** Make a scheduled tick that returns EveryFrame. */
-	static FStateTreeScheduledTick MakeEveryFrames();
-	/** Make a scheduled tick that returns NextFrame. */
-	static FStateTreeScheduledTick MakeNextFrame();
-	/** Make a scheduled tick that returns a tick rate. The value needs to be greater than zero. */
-	static FStateTreeScheduledTick MakeCustomTickRate(float DeltaTime);
-
-public:
-	/** @return true if it doesn't need to tick until an event/delegate/transition/... occurs. */
-	bool ShouldSleep() const;
-	/** @return true if it the needs to tick every frame. */
-	bool ShouldTickEveryFrames() const;
-	/** @return true if it usually doesn't need to tick but it needs to tick once next frame. */
-	bool ShouldTickOnceNextFrame() const;
-	/** @return true if it has a custom tick rate. */
-	bool HasCustomTickRate() const;
-	/** @return the delay in seconds between ticks. */
-	float GetTickRate() const;
-
-private:
-	FStateTreeScheduledTick(float DeltaTime)
-		: NextDeltaTime(DeltaTime)
-	{}
-
-	UPROPERTY()
-	float NextDeltaTime = 0.0f;
 };

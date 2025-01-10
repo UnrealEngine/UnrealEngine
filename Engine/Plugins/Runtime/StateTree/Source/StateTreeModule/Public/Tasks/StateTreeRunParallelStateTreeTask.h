@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "StateTreeExecutionContext.h"
 #include "StateTreeInstanceData.h"
 #include "StateTreeReference.h"
 #include "StateTreeTaskBase.h"
-
 #include "StateTreeRunParallelStateTreeTask.generated.h"
 
 USTRUCT()
@@ -22,6 +22,21 @@ struct FStateTreeRunParallelStateTreeTaskInstanceData
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UStateTree> RunningStateTree = nullptr;
+
+	/** The handle of the scheduled tick. */
+	UE::StateTree::FScheduledTickHandle ScheduledTickHandle;
+};
+
+USTRUCT()
+struct FStateTreeRunParallelStateTreeExecutionExtension : public FStateTreeExecutionExtension
+{
+	GENERATED_BODY()
+
+public:
+	virtual void ScheduleNextTick(const FContextParameters& Context) override;
+
+	FStateTreeWeakExecutionContext WeakExecutionContext;
+	UE::StateTree::FScheduledTickHandle ScheduledTickHandle;
 };
 
 /**

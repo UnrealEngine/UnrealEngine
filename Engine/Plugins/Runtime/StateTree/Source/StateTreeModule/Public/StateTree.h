@@ -165,6 +165,12 @@ public:
 	const FStateTreePropertyBindings& GetPropertyBindings() const { return PropertyBindings; }
 
 	/** @return True if there is any global tasks need ticking. */
+	bool DoesRequestTickGlobalTasks(bool bHasEvents) const
+	{
+		return bCachedRequestGlobalTick || (bHasEvents && bCachedRequestGlobalTickOnlyOnEvents);
+	}
+	
+	/** @return True if there is any global tasks that ticks. */
 	bool ShouldTickGlobalTasks(bool bHasEvents) const
 	{
 		return bHasGlobalTickTasks || (bHasEvents && bHasGlobalTickTasksOnlyOnEvents);
@@ -359,6 +365,15 @@ private:
 	 * Not ticking implies no property copy.
 	 */
 	uint8 bHasGlobalTickTasksOnlyOnEvents : 1 = false;
+	
+	/** True if any global tasks request a tick every frame. */
+	uint8 bCachedRequestGlobalTick : 1 = false;
+
+	/**
+	 * True if any global tasks request a tick every frame but only if there are events.
+	 * No effect if bCachedRequestGlobalTick is true.
+	 */
+	uint8 bCachedRequestGlobalTickOnlyOnEvents : 1 = false;
 
 	/** True when the scheduled tick is allowed by the schema. */
 	uint8 bScheduledTickAllowed : 1 = false;

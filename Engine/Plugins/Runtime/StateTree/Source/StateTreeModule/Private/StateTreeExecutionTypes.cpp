@@ -122,6 +122,79 @@ UE::StateTree::FActiveStatePath FStateTreeExecutionState::GetActiveStatePath() c
 	return UE::StateTree::FActiveStatePath(ActiveFrames[0].StateTree, MoveTemp(Elements));
 }
 
+UE::StateTree::FScheduledTickHandle FStateTreeExecutionState::AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick)
+{
+	UE::StateTree::FScheduledTickHandle Result = UE::StateTree::FScheduledTickHandle::GenerateNewHandle();
+	ScheduledTickRequests.Emplace(Result, ScheduledTick);
+	CacheScheduledTickRequest();
+	return Result;
+}
+
+bool FStateTreeExecutionState::UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick)
+{
+	FScheduledTickRequest* Found = ScheduledTickRequests.FindByPredicate([Handle](const FScheduledTickRequest& Other) { return Other.Handle == Handle; });
+	if (Found && Found->ScheduledTick != ScheduledTick)
+	{
+		Found->ScheduledTick = ScheduledTick;
+		CacheScheduledTickRequest();
+		return true;
+	}
+	return false;
+}
+
+bool FStateTreeExecutionState::RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle)
+{
+	const int32 IndexOf = ScheduledTickRequests.IndexOfByPredicate([Handle](const FScheduledTickRequest& Other) { return Other.Handle == Handle; });
+	if (IndexOf != INDEX_NONE)
+	{
+		ScheduledTickRequests.RemoveAtSwap(IndexOf);
+		CacheScheduledTickRequest();
+	}
+	return IndexOf != INDEX_NONE;
+}
+
+void FStateTreeExecutionState::CacheScheduledTickRequest()
+{
+	auto GetBestRequest = [](TConstArrayView<FScheduledTickRequest> ScheduledTickRequests)
+		{
+			const int32 ScheduledTickRequestsNum = ScheduledTickRequests.Num();
+			if (ScheduledTickRequestsNum == 0)
+			{
+				return FStateTreeScheduledTick();
+			}
+			if (ScheduledTickRequestsNum == 1)
+			{
+				return ScheduledTickRequests[0].ScheduledTick;
+			}
+
+			for (const FScheduledTickRequest& Request : ScheduledTickRequests)
+			{
+				if (Request.ScheduledTick.ShouldTickEveryFrames())
+				{
+					return Request.ScheduledTick;
+				}
+			}
+
+			for (const FScheduledTickRequest& Request : ScheduledTickRequests)
+			{
+				if (Request.ScheduledTick.ShouldTickOnceNextFrame())
+				{
+					return Request.ScheduledTick;
+				}
+			}
+
+			TOptional<float> CustomTickRate;
+			for (const FScheduledTickRequest& Request : ScheduledTickRequests)
+			{
+				const float CachedTickRate = Request.ScheduledTick.GetTickRate();
+				CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), CachedTickRate) : CachedTickRate;
+			}
+			return FStateTreeScheduledTick::MakeCustomTickRate(CustomTickRate.GetValue());
+		};
+
+	CachedScheduledTickRequest = GetBestRequest(ScheduledTickRequests);
+}
+
 //----------------------------------------------------------------------//
 // FStateTreeExecutionFrame
 //----------------------------------------------------------------------//
@@ -195,6 +268,28 @@ bool FStateTreeScheduledTick::HasCustomTickRate() const
 float FStateTreeScheduledTick::GetTickRate() const
 {
 	return NextDeltaTime;
+}
+
+//----------------------------------------------------------------------//
+// FScheduledTickHandle
+//----------------------------------------------------------------------//
+UE::StateTree::FScheduledTickHandle UE::StateTree::FScheduledTickHandle::GenerateNewHandle()
+{
+	static std::atomic<uint32> Value = 0;
+
+	uint32 Result = 0;
+	UE_AUTORTFM_OPEN
+	{
+		Result = ++Value;
+
+		// Check that we wrap round to 0, because we reserve 0 for invalid.
+		if (Result == 0)
+		{
+			Result = ++Value;
+		}
+	};
+
+	return FScheduledTickHandle(Result);
 }
 
 

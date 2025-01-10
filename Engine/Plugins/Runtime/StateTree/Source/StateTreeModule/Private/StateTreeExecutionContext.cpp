@@ -199,7 +199,7 @@ FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick(
 
 	// We wish to return in order: EveryFrames, then NextFrame, then CustomTickRate, then Sleep.
 	// Do we have a state that requires a tick or is waiting for an event.
-	TOptional<float> StateCustomTickRate;
+	TOptional<float> CustomTickRate;
 	{
 		bool bHasTaskWithEveryFramesTick = false;
 		for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
@@ -208,7 +208,7 @@ FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick(
 			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
 
 			// Test global tasks.
-			if (CurrentStateTree->ShouldTickGlobalTasks(bHasEvents))
+			if (CurrentStateTree->DoesRequestTickGlobalTasks(bHasEvents))
 			{
 				bHasTaskWithEveryFramesTick = true;
 			}
@@ -222,12 +222,11 @@ FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick(
 				{
 					if (State.bHasCustomTickRate)
 					{
-						StateCustomTickRate = StateCustomTickRate.IsSet() ? FMath::Min(StateCustomTickRate.GetValue(), State.CustomTickRate) : State.CustomTickRate;
+						CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), State.CustomTickRate) : State.CustomTickRate;
 					}
-					else if (!StateCustomTickRate.IsSet())
+					else if (!CustomTickRate.IsSet())
 					{
-						if (State.ShouldTickTasks(bHasEvents)
-							|| State.bHasTransitionTasks
+						if (State.DoesRequestTickTasks(bHasEvents)
 							|| State.ShouldTickTransitions(bHasEvents, bHasBroadcastedDelegates)
 							)
 						{
@@ -239,18 +238,31 @@ FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick(
 			}
 		}
 
-		if (!StateCustomTickRate.IsSet() && bHasTaskWithEveryFramesTick)
+		if (!CustomTickRate.IsSet() && bHasTaskWithEveryFramesTick)
 		{
 			return FStateTreeScheduledTick::MakeEveryFrames();
 		}
 
 		// If one state has a custom tick rate, then it overrides the tick rate for all states.
 		//Only return the CustomTickRate if it's > than NextFrame, the custom tick rate will be processed at the end.
-		if (StateCustomTickRate.IsSet() && StateCustomTickRate.GetValue() <= 0.0f)
+		if (CustomTickRate.IsSet() && CustomTickRate.GetValue() <= 0.0f)
 		{
 			// A state might override the custom tick rate with > 0, then another state overrides it again with 0 to tick back every frame.
 			return FStateTreeScheduledTick::MakeEveryFrames();
 		}
+	}
+
+	// Requests
+	if (Exec.HasScheduledTickRequests())
+	{
+		// The ScheduledTickRequests loop value is cached. Returns every frame or next frame. CustomTime needs to wait after the other tests.
+		const FStateTreeScheduledTick ScheduledTickRequest = Exec.GetScheduledTickRequest();
+		if (ScheduledTickRequest.ShouldTickEveryFrames() || ScheduledTickRequest.ShouldTickOnceNextFrame())
+		{
+			return ScheduledTickRequest;
+		}
+		const float CachedTickRate = ScheduledTickRequest.GetTickRate();
+		CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), CachedTickRate) : CachedTickRate;
 	}
 
 	// Transitions
@@ -276,17 +288,61 @@ FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick(
 	{
 		for (const FStateTreeTransitionDelayedState& Transition : Exec.DelayedTransitions)
 		{
-			StateCustomTickRate = StateCustomTickRate.IsSet() ? FMath::Min(StateCustomTickRate.GetValue(), Transition.TimeLeft) : Transition.TimeLeft;
+			CustomTickRate = CustomTickRate.IsSet() ? FMath::Min(CustomTickRate.GetValue(), Transition.TimeLeft) : Transition.TimeLeft;
 		}
 	}
 
 	// Custom tick rate for tasks and transitions.
-	if (StateCustomTickRate.IsSet())
+	if (CustomTickRate.IsSet())
 	{
-		return FStateTreeScheduledTick::MakeCustomTickRate(StateCustomTickRate.GetValue());
+		return FStateTreeScheduledTick::MakeCustomTickRate(CustomTickRate.GetValue());
 	}
 
 	return FStateTreeScheduledTick::MakeSleep();
+}
+
+UE::StateTree::FScheduledTickHandle FStateTreeMinimalExecutionContext::AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick)
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return UE::StateTree::FScheduledTickHandle();
+	}
+
+	UE::StateTree::FScheduledTickHandle Result = Storage.GetMutableExecutionState().AddScheduledTickRequest(ScheduledTick);
+	ScheduleNextTick();
+	return Result;
+}
+
+void FStateTreeMinimalExecutionContext::UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick)
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return;
+	}
+
+	if (Storage.GetMutableExecutionState().UpdateScheduledTickRequest(Handle, ScheduledTick))
+	{
+		ScheduleNextTick();
+	}
+}
+
+void FStateTreeMinimalExecutionContext::RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle)
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return;
+	}
+
+	if (Storage.GetMutableExecutionState().RemoveScheduledTickRequest(Handle))
+	{
+		ScheduleNextTick();
+	}
 }
 
 void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin)
@@ -5817,6 +5873,41 @@ bool FStateTreeWeakExecutionContext::FinishTask(const FStateTreeWeakTaskRef& Tas
 				Exec.DelayedFinishedTasks.Add(CompletedTask);
 				ScheduleNextTick(OwnerPinned.Get(), StateTreePinned.Get(), *StoragePinned);
 				bCompleted = true;
+			}
+		}
+
+		StoragePinned->ReleaseWriteAccess();
+	}
+
+	return bCompleted;
+}
+
+
+bool FStateTreeWeakExecutionContext::UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const
+{
+	bool bCompleted = false;
+
+	TStrongObjectPtr<UObject> OwnerPinned = Owner.Pin();
+	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
+	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
+	if (OwnerPinned && StateTreePinned && StoragePinned)
+	{
+		// Manually acquire and release the write access.
+		//The context may already exist and we want to confirm that we are on the same thread.
+		StoragePinned->AcquireWriteAccess();
+
+		bCompleted = true;
+
+		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
+		if (Exec.CurrentExecutionContext)
+		{
+			Exec.CurrentExecutionContext->UpdateScheduledTickRequest(Handle, ScheduledTick);
+		}
+		else
+		{
+			if (Exec.UpdateScheduledTickRequest(Handle, ScheduledTick))
+			{
+				ScheduleNextTick(OwnerPinned.Get(), StateTreePinned.Get(), *StoragePinned);
 			}
 		}
 

@@ -27,6 +27,9 @@ struct STATETREEMODULE_API FStateTreeDelayTaskInstanceData
 
 	/** Internal countdown in seconds. */
 	float RemainingTime = 0.f;
+
+	/** The handle of the scheduled tick request. */
+	UE::StateTree::FScheduledTickHandle ScheduledTickHandle;
 };
 
 /**
@@ -39,12 +42,14 @@ struct STATETREEMODULE_API FStateTreeDelayTask : public FStateTreeTaskCommonBase
 
 	using FInstanceDataType = FStateTreeDelayTaskInstanceData;
 	
-	FStateTreeDelayTask() = default;
+	FStateTreeDelayTask();
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
 #if WITH_EDITOR
 	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override

@@ -24,6 +24,7 @@ struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
 		, bShouldCopyBoundPropertiesOnTick(true)
 		, bShouldCopyBoundPropertiesOnExitState(true)
 		, bShouldAffectTransitions(false)
+		, bConsideredForScheduling(true)
 		, bTaskEnabled(true)
 	{
 	}
@@ -116,6 +117,13 @@ struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
 
 	/** If set to true, TriggerTransitions() is called during transition handling. Default false. */
 	uint8 bShouldAffectTransitions : 1;
+
+	/**
+	 * If set to true, the task is considered for scheduled tick. It will use these flags: bShouldCallTick, bShouldCallTickOnlyOnEvents, and bShouldAffectTransitions.
+	 * It doesn't affect how the task ticks.
+	 * Default true.
+	 */
+	uint8 bConsideredForScheduling : 1;
 
 	/** True if the node is Enabled (i.e. not explicitly disabled in the asset). */
 	UPROPERTY()

@@ -86,6 +86,19 @@ public:
 	/** @return the delta time for the next execution context tick. */
 	FStateTreeScheduledTick GetNextScheduledTick() const;
 
+	/** 
+	 * Adds a scheduled tick request.
+	 * The result of GetNextScheduledTick is affected by the request.
+	 * This allows a specific task to control when the tree ticks.
+	 */
+	UE::StateTree::FScheduledTickHandle AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick);
+
+	/** Updates the scheduled tick of a previous request. */
+	void UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick);
+
+	/** Removes a scheduled tick request. */
+	void RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
+
 	/** Sends event for the StateTree. */
 	void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
@@ -1213,6 +1226,12 @@ public:
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
 	bool FinishTask(const FStateTreeWeakTaskRef& Task, EStateTreeFinishTaskType FinishType) const;
+	
+	/**
+	 * Updates the scheduled tick of a previous request.
+	 * @return false if the context is not valid.
+	 */
+	bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
 
 private:
 	static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
