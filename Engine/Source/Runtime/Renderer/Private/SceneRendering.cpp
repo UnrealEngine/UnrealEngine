@@ -1090,7 +1090,7 @@ FRDGBufferSRVRef FViewInfo::GetRayTracingSceneLayerViewChecked(ERayTracingSceneL
 }
 #endif // RHI_RAYTRACING
 
-#if DO_CHECK || USING_CODE_ANALYSIS
+#if DO_CHECK
 bool FViewInfo::VerifyMembersChecks() const
 {
 	FSceneView::VerifyMembersChecks();

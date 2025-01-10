@@ -1079,7 +1079,7 @@ const FViewMatrices& FSceneView::GetShadowViewMatrices() const
 }
 #endif
 
-#if DO_CHECK || USING_CODE_ANALYSIS
+#if DO_CHECK
 bool FSceneView::VerifyMembersChecks() const
 {
 	bool bIsTemporalAccumulation = IsTemporalAccumulationBasedMethod(AntiAliasingMethod);

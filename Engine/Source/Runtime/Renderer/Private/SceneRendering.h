@@ -1604,7 +1604,7 @@ public:
 	*/
 	RENDERER_API virtual ~FViewInfo();
 
-#if DO_CHECK || USING_CODE_ANALYSIS
+#if DO_CHECK
 	/** Verifies all the assertions made on members. */
 	bool VerifyMembersChecks() const;
 #endif
