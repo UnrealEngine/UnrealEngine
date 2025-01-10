@@ -83,6 +83,14 @@ public:
 	virtual EAcceptConnection::Type NotifyAcceptingConnection() override;
 	virtual bool 					NotifyAcceptingChannel(class UChannel* Channel) override;
 	virtual void 					NotifyControlMessage(UNetConnection* GameServerConnection, uint8 MessageType, class FInBunch& Bunch) override;
+	virtual class ULocalPlayer* 	GetFirstGamePlayer();
+
+	/** Set the value to be returned by GetFirstGamePlayer(). */
+	void SetFirstPlayer(TObjectPtr<class ULocalPlayer> Player);
+
+private:
+	UPROPERTY()
+	TObjectPtr<class ULocalPlayer> FirstPlayer;
 };
 
 /** 
@@ -178,7 +186,8 @@ public:
 	bool IsConnectedToAllGameServers() const;
 
 	/** Enumerate through all outgoing connections to game servers. */
-	void ForEachRegisteredGameServer(TFunction<void(int32, FGameServerConnectionState*)> Func);
+	int32 GetGameServerConnectionCount() const;
+	FGameServerConnectionState* GetGameServerConnection(int32 Index);
 
 	virtual bool InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error) override;
 	virtual bool InitConnect(class FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error) override;
@@ -187,13 +196,18 @@ public:
 	virtual void NotifyActorChannelOpen(UActorChannel* Channel, AActor* Actor) override;
 	virtual void AddNetworkActor(AActor* Actor) override;
 
+	/** Get the next identifier for incoming client connections to the proxy. */
+	int32 GetNextProxyClientId();
+	
+	/** Get the next identifier for outgoing connections to game servers. */
+	int32 GetNextGameServerClientId();
+
 private:
 
 	friend class UProxyListenerNotify;
 
 	// Classes in EngineTest that test the behavior of UMultiServerProxy.
 	friend class FNetTestProxyRPCRouting;
-	friend class FNetTestProxyClientValidation;
 	friend class FNetTestProxyConnectionRouting;
 	
 	friend class UProxyBackendNetDriver;
@@ -216,7 +230,7 @@ private:
 	UPROPERTY()
 	TMap<FGameServerAndPlayerIndex, TObjectPtr<UNetConnection>> GameToProxyConnection;
 
-	/** Map a proxy connection to a proxy player. */
+	/** Map a proxy connection to a primary proxy player. */
 	UPROPERTY()
 	TMap<TObjectPtr<UNetConnection>, TObjectPtr<class ULocalPlayer>> ProxyConnectionToPrimaryPlayer;
 
@@ -235,4 +249,6 @@ private:
 	/** Proxy listener handshake logic. */
 	UPROPERTY()
 	TObjectPtr<UProxyListenerNotify> ProxyListenerNotify;
+
+	int32 NextGameServerClientId = 0;
 };

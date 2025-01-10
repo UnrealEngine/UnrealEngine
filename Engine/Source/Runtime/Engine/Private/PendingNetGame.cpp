@@ -65,7 +65,7 @@ void UPendingNetGame::InitNetDriver(UNetDriver* InNetDriver)
 		{
 			FNetDelegates::OnPendingNetGameConnectionCreated.Broadcast(this);
 
-			ULocalPlayer* LocalPlayer = GEngine->GetFirstGamePlayer(this);
+			ULocalPlayer* LocalPlayer = GetFirstGamePlayer();
 			if (LocalPlayer)
 			{
 				LocalPlayer->PreBeginHandshake(ULocalPlayer::FOnPreBeginHandshakeCompleteDelegate::CreateWeakLambda(this,
@@ -312,7 +312,7 @@ void UPendingNetGame::NotifyControlMessage(UNetConnection* Connection, uint8 Mes
 					}
 				}
 
-				ULocalPlayer* LocalPlayer = GEngine->GetFirstGamePlayer(this);
+				ULocalPlayer* LocalPlayer = GetFirstGamePlayer();
 				if (LocalPlayer)
 				{
 					// Send the player nickname if available
@@ -566,3 +566,7 @@ void UPendingNetGame::SendJoin()
 	NetDriver->ServerConnection->FlushNet(true);
 }
 
+ULocalPlayer* UPendingNetGame::GetFirstGamePlayer()
+{
+	return GEngine->GetFirstGamePlayer(this);
+}

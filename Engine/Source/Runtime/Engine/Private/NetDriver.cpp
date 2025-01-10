@@ -8699,11 +8699,20 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 		{
 			UE_LOG(LogNet, Display, TEXT("Printing Server Connection for: %s (Definition=%s)"), *NetDriver->NetDriverName.ToString(), *NetDriver->GetNetDriverDefinition().ToString());
 
-			UE_LOG(LogNet, Display, TEXT("\tServerConnection: ConnectionId=%u ViewTarget=%s FullDescription=%s"), 
+			UE_LOG(LogNet, Display, TEXT("\tServerConnection: ConnectionId=%u ViewTarget=%s FullDescription=%s Child=false"), 
 				NetDriver->ServerConnection->GetConnectionHandle().GetParentConnectionId(), 
 				*GetNameSafe(NetDriver->ServerConnection->ViewTarget),
 				*NetDriver->ServerConnection->Describe()
 			);
+
+			for (UNetConnection* ChildNetConnection : NetDriver->ServerConnection->Children)
+			{
+				UE_LOG(LogNet, Display, TEXT("\tServerConnection: ConnectionId=%u ViewTarget=%s FullDescription=%s Child=true"), 
+					   ChildNetConnection->GetConnectionHandle().GetParentConnectionId(), 
+					   *GetNameSafe(ChildNetConnection->ViewTarget),
+					   *ChildNetConnection->Describe()
+				);
+			}
 		}
 		else
 		{
@@ -8711,12 +8720,22 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 
 			for (UNetConnection* NetConnection : NetDriver->ClientConnections)
 			{
-				UE_LOG(LogNet, Display, TEXT("\tClientConnection: ConnectionId=%u ViewTarget=%s NetId=%s FullDescription=%s"), 
+				UE_LOG(LogNet, Display, TEXT("\tClientConnection: ConnectionId=%u ViewTarget=%s NetId=%s FullDescription=%s Child=false"), 
 					NetConnection->GetConnectionHandle().GetParentConnectionId(), 
 					*GetNameSafe(NetConnection->ViewTarget),
 					*NetConnection->PlayerId.ToDebugString(), 
 					*NetConnection->Describe()
 				);
+
+				for (UNetConnection* ChildNetConnection : NetConnection->Children)
+				{
+					UE_LOG(LogNet, Display, TEXT("\tClientConnection: ConnectionId=%u ViewTarget=%s NetId=%s FullDescription=%s Child=true"), 
+						   ChildNetConnection->GetConnectionHandle().GetParentConnectionId(), 
+						   *GetNameSafe(ChildNetConnection->ViewTarget),
+						   *ChildNetConnection->PlayerId.ToDebugString(), 
+						   *ChildNetConnection->Describe()
+					);
+				}
 			}
 		}
 	};

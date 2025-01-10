@@ -151,4 +151,8 @@ public:
 
 	/** Called by the engine after loadmapCompleted and the GameInstance has finished delaying */
 	virtual void TravelCompleted(UEngine* Engine, FWorldContext& Context);
+
+protected:
+
+	virtual class ULocalPlayer* GetFirstGamePlayer();
 };

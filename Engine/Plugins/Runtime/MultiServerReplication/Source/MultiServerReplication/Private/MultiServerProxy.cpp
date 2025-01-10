@@ -38,6 +38,16 @@ void UGameServerNotify::NotifyControlMessage(UNetConnection* GameServerConnectio
 	}
 }
 
+void UGameServerNotify::SetFirstPlayer(TObjectPtr<ULocalPlayer> Player)
+{
+	FirstPlayer = Player;
+}
+
+ULocalPlayer* UGameServerNotify::GetFirstGamePlayer()
+{
+	return FirstPlayer;
+}
+
 void UProxyListenerNotify::SetProxyNetDriver(TObjectPtr<class UProxyNetDriver> InProxyNetDriver)
 {
 	ProxyNetDriver = InProxyNetDriver;
@@ -62,7 +72,7 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 {
 	check(ProxyNetDriver);
 
-	auto ProcessConnectionJoin = [this, ProxyConnection](int32 GameServerConnectionStateIndex, FGameServerConnectionState* GameServerConnectionState)
+	auto ProcessConnectionJoin = [this, ProxyConnection](int32 GameServerConnectionStateIndex, FGameServerConnectionState* GameServerConnectionState, bool bIsPrimaryGameServer)
 	{
 		if (GameServerConnectionState->NetDriver == nullptr)
 		{
@@ -85,15 +95,15 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 		ProxyNetDriver->GetWorld()->AddController(NewController);
 					
 		// Add a player to use on the game server.
-		static int32 InternalUserId = 10;
-		FPlatformUserId UserId = FPlatformUserId::CreateFromInternalId(InternalUserId++);
-		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass);
+		const FPlatformUserId GameServerClientId = FPlatformUserId::CreateFromInternalId(ProxyNetDriver->GetNextGameServerClientId());
+		ULocalPlayer* NewPlayer = NewObject<ULocalPlayer>(GEngine, ULocalPlayer::StaticClass());
 		NewController->SetPlayer(NewPlayer);
-		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(NewPlayer, UserId);
+		ProxyNetDriver->GetWorld()->GetGameInstance()->AddLocalPlayer(NewPlayer, GameServerClientId);
 
-		// The player's primary game server is currently chosen as the first game server in the list
-		// of registered game servers.
-		bool bIsPrimaryGameServer = (ProxyNetDriver->ProxyConnectionToPrimaryPlayer.Find(ProxyConnection) == nullptr);
+		// The new player will use the same unique identifier as the incoming proxy connection so that it will be propogated up to 
+		// the game servers through UNetConnection::PlayerId. This way each game server's incoming connection will have a PlayerId 
+		// that corresponds to a client connected to the proxy.
+		NewPlayer->SetCachedUniqueNetId(ProxyConnection->PlayerId);
 
 		UNetConnection* GameServerConnection = GameServerConnectionState->NetDriver->ServerConnection;
 		const bool bIsFirstGameServerConnection = (GameServerConnection == nullptr);
@@ -114,6 +124,7 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 			GameServerConnectionState->GameServerNotify = NewObject<UGameServerNotify>();
 			GameServerConnectionState->GameServerNotify->Initialize(URL);
 			GameServerConnectionState->GameServerNotify->InitNetDriver(GameServerConnectionState->NetDriver);
+			GameServerConnectionState->GameServerNotify->SetFirstPlayer(NewPlayer);
 			GameServerConnection = GameServerConnectionState->NetDriver->ServerConnection;
 
 			ProxyNetDriver->PrepareGameServerConnection(GameServerConnection);
@@ -182,6 +193,8 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 
 		if (bIsPrimaryGameServer)
 		{
+			ensure(ProxyNetDriver->ProxyConnectionToPrimaryPlayer.Find(ProxyConnection) == nullptr);
+
 			ProxyConnection->PlayerController = NewController;
 			ProxyConnection->OwningActor = NewController;
 
@@ -199,7 +212,14 @@ void UProxyListenerNotify::NotifyControlMessage(UNetConnection* ProxyConnection,
 
 	if (MessageType == NMT_Join)
 	{
-		ProxyNetDriver->ForEachRegisteredGameServer(ProcessConnectionJoin);
+		// For now, the primary game server is always the first registered game server.
+		const int32_t PrimaryGameServerIndex = 0;
+
+		for (int32 Index = 0; Index < ProxyNetDriver->GetGameServerConnectionCount(); Index++)
+		{
+			const bool bIsPrimaryGameServer = Index == PrimaryGameServerIndex;
+			ProcessConnectionJoin(PrimaryGameServerIndex, ProxyNetDriver->GetGameServerConnection(Index), bIsPrimaryGameServer);
+		}
 	}
 	else
 	{
@@ -278,12 +298,19 @@ bool UProxyNetDriver::IsConnectedToAllGameServers() const
 	return true;
 }
 
-void UProxyNetDriver::ForEachRegisteredGameServer(TFunction<void(int32, FGameServerConnectionState*)> Func)
+int32 UProxyNetDriver::GetGameServerConnectionCount() const
 {
-	for (int32 GameServerConnectionIndex = 0; GameServerConnectionIndex < GameServerConnections.Num(); GameServerConnectionIndex++)
+	return GameServerConnections.Num();
+}
+
+FGameServerConnectionState* UProxyNetDriver::GetGameServerConnection(int32 Index)
+{
+	if (ensure(Index < GameServerConnections.Num()))
 	{
-		Func(GameServerConnectionIndex, &(GameServerConnections.GetData()[GameServerConnectionIndex]));
+		return &GameServerConnections[Index];
 	}
+
+	return nullptr;
 }
 
 bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, const FURL& URL, bool bReuseAddressAndPort, FString& Error)
@@ -399,6 +426,11 @@ void UProxyNetDriver::AddNetworkActor(AActor* Actor)
 	}
 
 	Super::AddNetworkActor(Actor);
+}
+
+int32 UProxyNetDriver::GetNextGameServerClientId()
+{
+	return NextGameServerClientId++;
 }
 
 ULocalPlayer* UProxyNetDriver::GetPlayer(UNetConnection* GameServerConnection, APlayerController* PlayerController)
