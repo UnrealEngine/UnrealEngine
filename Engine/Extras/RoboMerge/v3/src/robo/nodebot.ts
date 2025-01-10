@@ -14,6 +14,7 @@ import { MergeAction, OperationResult, PendingChange, resolveBranchArg, StompedR
 import { Conflicts } from './conflicts';
 import { EdgeBot, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
+import { GraphBot } from './graphbot';
 import { getPingTarget, isUserSlackGroup, makeClLink, SlackMessages } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
@@ -1567,6 +1568,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					return
 				}
 			}
+
+			GraphBot.checkCrashRequest(this.graphBotName)
 
 			const changeResult = await this._processAndMergeCl(availableEdges, change, false)
 
