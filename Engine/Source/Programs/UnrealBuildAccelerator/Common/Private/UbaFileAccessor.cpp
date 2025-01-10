@@ -509,9 +509,7 @@ namespace uba
 			{
 				*lastWriteTime = 0;
 				if (!GetFileLastWriteTime(*lastWriteTime, m_fileHandle))
-				{
 					m_logger.Warning(TC("Failed to get file time for %s %llu (%s)"), m_fileName, m_fileHandle, LastErrorToText().data);
-				}
 			}
 		}
 		else

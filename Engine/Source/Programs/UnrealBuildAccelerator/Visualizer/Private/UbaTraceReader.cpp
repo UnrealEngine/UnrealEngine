@@ -1205,10 +1205,7 @@ namespace uba
 	bool TraceReader::SaveAs(const tchar* fileName)
 	{
 		if (!m_memoryBegin)
-		{
-			m_logger.Warning(L"Can only save traces that are opened using -listen/-name.");
-			return false;
-		}
+			return m_logger.Warning(L"Can only save traces that are opened using -listen/-name.");
 
 		FileAccessor file(m_logger, fileName);
 		if (!file.CreateWrite())

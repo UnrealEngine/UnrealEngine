@@ -183,10 +183,7 @@ namespace uba
 		}
 
 		if (rc.error == 5)
-		{
-			m_logger.Warning(TC("A connection from a server with different uid was requested. Ignore"));
-			return false;
-		}
+			return m_logger.Warning(TC("A connection from a server with different uid was requested. Ignore"));
 
 		if (m_connectionCount.fetch_add(1) != 0)
 			return true;

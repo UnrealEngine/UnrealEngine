@@ -1282,10 +1282,8 @@ namespace uba
 			return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName.data, LastErrorToText().data);
 
 		if (fileSize < sizeof(u32))
-		{
-			m_logger.Warning(TC("CasTable file %s is corrupt (size: %u)"), fileName.data, fileSize);
-			return false;
-		}
+			return m_logger.Warning(TC("CasTable file %s is corrupt (size: %u)"), fileName.data, fileSize);
+
 		u8* buffer = new u8[fileSize];
 		auto memGuard = MakeGuard([&](){ delete[] buffer; });
 
@@ -1318,8 +1316,7 @@ namespace uba
 			if (reader.GetPosition() + 24 > fileSize)
 			{
 				m_fileTableLookup.clear();
-				m_logger.Warning(TC("CasTable file %s is corrupt"), fileName.data);
-				return false;
+				return m_logger.Warning(TC("CasTable file %s is corrupt"), fileName.data);
 			}
 			u64 size = reader.ReadU64();
 			u64 lastWritten = reader.ReadU64();
