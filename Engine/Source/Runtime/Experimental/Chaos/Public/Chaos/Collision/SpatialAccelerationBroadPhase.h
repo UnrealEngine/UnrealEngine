@@ -301,9 +301,7 @@ namespace Chaos
 		class FAssignMidPhaseTask
 		{
 		public:
-			FAssignMidPhaseTask(FSpatialAccelerationBroadPhase& InSpatialAccelerationBroadPhase, Private::FBroadPhaseContext& InBroadPhaseContext)
-				: SpatialAccelerationBroadPhase(InSpatialAccelerationBroadPhase)
-				, BroadPhaseContext(InBroadPhaseContext) {}
+			FAssignMidPhaseTask(FSpatialAccelerationBroadPhase& InSpatialAccelerationBroadPhase, Private::FBroadPhaseContext& InBroadPhaseContext);
 
 			TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FAssignMidPhaseTask, STATGROUP_TaskGraphTasks); }
 			static CHAOS_API ENamedThreads::Type GetDesiredThread();
@@ -314,15 +312,16 @@ namespace Chaos
 			void Process();
 			FSpatialAccelerationBroadPhase& SpatialAccelerationBroadPhase;
 			Private::FBroadPhaseContext& BroadPhaseContext;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			FChaosVDContext CVDContext;
+#endif
 		};
 
 		class FProcessMidPhaseTask
 		{
 		public:
-			FProcessMidPhaseTask(FSpatialAccelerationBroadPhase& InSpatialAccelerationBroadPhase, Private::FBroadPhaseContext& InBroadPhaseContext, FReal InDt)
-				: SpatialAccelerationBroadPhase(InSpatialAccelerationBroadPhase)
-				, BroadPhaseContext(InBroadPhaseContext)
-				, Dt(InDt) {}
+			FProcessMidPhaseTask(FSpatialAccelerationBroadPhase& InSpatialAccelerationBroadPhase, Private::FBroadPhaseContext& InBroadPhaseContext, FReal InDt);
 
 			TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FProcessMidPhaseTask, STATGROUP_TaskGraphTasks); }
 			static CHAOS_API ENamedThreads::Type GetDesiredThread();
@@ -333,6 +332,10 @@ namespace Chaos
 			FSpatialAccelerationBroadPhase& SpatialAccelerationBroadPhase;
 			Private::FBroadPhaseContext& BroadPhaseContext;
 			FReal Dt;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			FChaosVDContext CVDContext;
+#endif
 		};
 	}
 

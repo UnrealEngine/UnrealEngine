@@ -10,6 +10,12 @@ namespace Chaos
 	}
 	namespace Private
 	{
+		FAssignMidPhaseTask::FAssignMidPhaseTask(FSpatialAccelerationBroadPhase& InSpatialAccelerationBroadPhase,Private::FBroadPhaseContext& InBroadPhaseContext)
+		: SpatialAccelerationBroadPhase(InSpatialAccelerationBroadPhase)
+		, BroadPhaseContext(InBroadPhaseContext)
+		{
+			CVD_GET_CURRENT_CONTEXT(CVDContext);
+		}
 
 		ENamedThreads::Type FAssignMidPhaseTask::GetDesiredThread()
 		{
@@ -17,7 +23,16 @@ namespace Chaos
 		}
 		void FAssignMidPhaseTask::Process()
 		{
+			CVD_SCOPE_CONTEXT(CVDContext);
 			SpatialAccelerationBroadPhase.AssignMidPhases(BroadPhaseContext);
+		}
+
+		FProcessMidPhaseTask::FProcessMidPhaseTask(FSpatialAccelerationBroadPhase& InSpatialAccelerationBroadPhase, Private::FBroadPhaseContext& InBroadPhaseContext, FReal InDt)
+		: SpatialAccelerationBroadPhase(InSpatialAccelerationBroadPhase)
+		, BroadPhaseContext(InBroadPhaseContext)
+		, Dt(InDt)
+		{
+			CVD_GET_CURRENT_CONTEXT(CVDContext);
 		}
 
 		ENamedThreads::Type FProcessMidPhaseTask::GetDesiredThread()
@@ -26,6 +41,7 @@ namespace Chaos
 		}
 		void FProcessMidPhaseTask::Process()
 		{
+			CVD_SCOPE_CONTEXT(CVDContext);
 			SpatialAccelerationBroadPhase.ProcessMidPhases(Dt, BroadPhaseContext);
 		}
 	}
