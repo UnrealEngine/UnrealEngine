@@ -658,6 +658,10 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 					{
 						PinData.PinMode = EPinMode::Mutable;
 					}
+					else if (PinData.PinMode == EPinMode::Passthrough)
+					{
+						PinData.PinMode = EPinMode::Mutable;
+					}
 				}
 				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassThroughImage)
 				{
@@ -665,6 +669,10 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 
 					if (PinData.PinMode == EPinMode::Default &&
 						TextureParametersMode == ENodePinMode::Mutable)
+					{
+						PinData.PinMode = EPinMode::Passthrough;
+					}
+					else if (PinData.PinMode == EPinMode::Mutable)
 					{
 						PinData.PinMode = EPinMode::Passthrough;
 					}
