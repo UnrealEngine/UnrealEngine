@@ -237,7 +237,7 @@ public:
 	/**
 	 * Specialization of ReconstructNode UEdGraphNode function.
 	 *
-	 * @param RemapPins pointer to a remap pins action. Remap pins action which will be used once the node has been reconstructed. Can be null.
+	 * @param RemapPinsMode pointer to a remap pins action. Remap pins action which will be used once the node has been reconstructed. Can be null.
 	 */
 	virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPinsMode);
 
@@ -253,7 +253,7 @@ public:
 	 */
 	void SetPinHidden(const TArray<UEdGraphPin*>& Pins, bool bHidden);
 
-	/** Return true if a pin can be hidden. Override it to have a custom behaivour. */
+	/** Return true if a pin can be hidden. Override it to have a custom behaviour. */
 	virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const;
 
 	/** @return true if the details should spawn a Pin Viewer. */

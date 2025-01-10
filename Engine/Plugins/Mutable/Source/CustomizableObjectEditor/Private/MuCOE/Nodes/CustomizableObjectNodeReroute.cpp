@@ -5,7 +5,7 @@
 #include "SCustomizableObjectNodeReroute.h"
 #include "SGraphNodeKnot.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/GraphTraversal.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -37,6 +37,7 @@ FText UCustomizableObjectNodeReroute::GetTooltipText() const
 {
 	return LOCTEXT("KnotTooltip", "Reroute Node (reroutes wires)");
 }
+
 
 FText UCustomizableObjectNodeReroute::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
@@ -98,6 +99,26 @@ void UCustomizableObjectNodeReroute::NodeConnectionListChanged()
 UCustomizableObjectNodeRemapPins* UCustomizableObjectNodeReroute::CreateRemapPinsDefault() const
 {
 	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();
+}
+
+
+void UCustomizableObjectNodeReroute::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixedNoPinsInRerouteNodes)
+	{
+		// Case where the Pins array is empty when it should not be due to an inconmplete undo operation
+		if (Pins.IsEmpty())
+		{
+			// Extracted from UCustomizableObjectNodeReroute::AllocateDefaultPins
+			
+			UEdGraphPin* MyInputPin = CreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("InputPin"));
+			MyInputPin->bDefaultValueIsIgnored = true;
+
+			CreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Wildcard, TEXT("OutputPin"));
+		}
+	}
 }
 
 

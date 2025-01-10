@@ -221,13 +221,13 @@ void UCustomizableObjectNode::FixupReconstructPins(UCustomizableObjectNodeRemapP
 
 	RemoveWarnings();
 
-	// Move the existing orphan and non orphan pins to a saved array
+	// Move the existing orphan and non-orphan pins to a saved array
 	TArray<UEdGraphPin*> OldPins(Pins); // We can not empty Pins at this point since it will break all FEdGraphPinReference during the reconstruction.
 
 	// Recreate the new pins
 	FuncAllocateDefaultPins(this, RemapPinsAction);
 	
-	// Try to remap orphan and non orphan pins.
+	// Try to remap orphan and non-orphan pins.
 	TArray<UEdGraphPin*> NewPins;
 	NewPins.Reset(Pins.Num() - OldPins.Num());
 	for (UEdGraphPin* Pin : Pins)

@@ -166,6 +166,8 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectCustomVersion
 
 		SetDisplayNamePropertyAsPinNameOfTableNodes,
 
+		FixedNoPinsInRerouteNodes,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
