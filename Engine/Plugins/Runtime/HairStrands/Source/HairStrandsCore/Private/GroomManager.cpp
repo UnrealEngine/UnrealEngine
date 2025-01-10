@@ -716,7 +716,8 @@ static void RunHairBindingSurfaceUpdate(
 					Instance->BindingType == EHairBindingType::Skinning &&
 					(Instance->HairGroupPublicData->IsGlobalInterpolationEnable(HairLODIndex) ||
 					Instance->HairGroupPublicData->IsSimulationEnable(HairLODIndex) ||
-					Instance->HairGroupPublicData->bIsDeformationEnable);
+					Instance->HairGroupPublicData->bIsDeformationEnable ||
+					Instance->HairGroupPublicData->bIsSimulationCacheEnable);
 				if (bNeedSurfaceUpdate)
 				{
 					// Extract MeshLODData and MeshLODIndex
@@ -809,7 +810,7 @@ struct FGuideInstanceData
 		return 
 			(!bCheckMeshLODIndex || (bCheckMeshLODIndex && MeshLODIndex >= 0)) &&
 			(BindingType == EHairBindingType::Skinning) && 
-			(bGlobalDeformationEnable || bSimulationEnable || bDeformationEnable);
+			(bGlobalDeformationEnable || bSimulationEnable || bDeformationEnable || ActiveGroomCacheType==EGroomCacheType::Guides);
 	}
 };
 
