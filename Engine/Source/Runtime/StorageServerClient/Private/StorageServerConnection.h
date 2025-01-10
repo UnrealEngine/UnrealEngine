@@ -6,6 +6,7 @@
 #include "Compression/CompressedBuffer.h"
 #include "Containers/UnrealString.h"
 #include "Containers/AnsiString.h"
+#include "IO/IoChunkId.h"
 #include "Misc/StringBuilder.h"
 #include "Memory/MemoryFwd.h"
 #include "Templates/SharedPointer.h"
@@ -29,7 +30,6 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogStorageServerConnection, Log, All);
 
 struct FPackageStoreEntryResource;
-class FIoChunkId;
 
 class FStorageServerConnection
 {
@@ -50,6 +50,16 @@ public:
 		const TOptional<FIoBuffer> OptDestination,
 		const bool bHardwareTargetBuffer
 	);
+
+	// Matches RequestChunkEntry in zenserver httprojectstore.cpp
+	struct FChunkBatchRequestEntry {
+		FIoChunkId Id;
+		uint64 Offset;
+		uint64 Size;
+	};
+
+	TIoStatusOr<FIoBuffer> ReadChunkBatchRequest(const TArray<FChunkBatchRequestEntry>& Chunks);
+	
 	void ReadChunkRequestAsync(
 		const FIoChunkId& ChunkId,
 		const uint64 Offset,

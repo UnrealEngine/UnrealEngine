@@ -9,6 +9,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/App.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
@@ -18,7 +19,9 @@
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "ProfilingDebugging/PlatformFileTrace.h"
@@ -322,6 +325,10 @@ private:
 			PrecacheItems();
 			if (bExitWhenComplete)
 			{
+				// Clear out the final batch of requests which may have been added after the previous
+				// PrecacheItems() call had processed the queue, but before the HTTP response had
+				// returned from the server.
+				PrecacheItems();
 				break;
 			}
 		}
@@ -330,35 +337,123 @@ private:
 		return 0;
 	}
 
-	void PrecacheItems()
+	void HandleChunkBatchResponse(const FIoBuffer& Payload)
 	{
-		TTuple<FIoChunkId,int32> Item;
-		while (HighPriorityPrecacheFileRequests.Dequeue(Item) || PrecacheFileRequests.Dequeue(Item))
+		struct ResponseHeader
 		{
-			const FIoChunkId& FileChunkId = Item.Key;
-			const int32& FileSize = Item.Value;
+			uint32 Magic;
+			uint32 AttachmentCount;
+			uint32 Reserved[2];
+		} Header;
 
-			// make sure the total cache size doesn't grow out of control
-			if (CacheSize+FileSize > MaxCacheSize)
+		FMemoryReaderView View(Payload.GetView());
+		View.Serialize(&Header, sizeof(Header));
+
+		struct AttachmentInfo
+		{
+			uint64 PayloadSize;
+			uint32 Flags;
+			FIoHash Hash;
+		};
+
+		if (Header.Magic != 0xaa77aacc)
+		{
+			UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Read incorrect header magic from server response - expected %x, got %x"), 0xaa77aacc, Header.Magic);
+			return;
+		}
+
+		TArray<AttachmentInfo> Info;
+		Info.AddUninitialized(Header.AttachmentCount + 1); // one extra for the CbPackage root object
+
+		for (int32 i = 0; i < Info.Num(); ++i)
+		{
+			View.Serialize(&Info[i], sizeof(Info[i]));
+		}
+
+		FCbObjectView Root(Payload.GetData() + View.Tell());
+		FCbArrayView Chunks = Root["Chunks"].AsArrayView();
+
+		TMap<FIoHash, TArray<uint8>> AttachmentData;
+
+		uint64 Offset = View.Tell() + Root.GetSize();
+		for (int32 i = 1; i < Info.Num(); ++i) // skip the attachment info for the root object
+		{
+			FCompressedBuffer Buffer = FCompressedBuffer::FromCompressed(FSharedBuffer::MakeView(Payload.GetData() + Offset, Info[i].PayloadSize));
+			FCompressedBufferReader Reader(Buffer);
+
+			TArray<uint8> Data;
+			Data.AddUninitialized(Reader.GetRawSize());
+
+			if (!ensureMsgf(Reader.TryDecompressTo(FMutableMemoryView(Data.GetData(), Data.Num())), TEXT("Failed to decompress data from server response")))
 			{
 				continue;
 			}
 
-			TArray<uint8> TempBuffer;
-			TempBuffer.AddUninitialized(FileSize);
+			AttachmentData.Add(Info[i].Hash, MoveTemp(Data));
+			Offset += Info[i].PayloadSize;
+		}
 
-			TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerEngineStartupPrecache::SendReadMessage);
-			TIoStatusOr<FIoBuffer> Result = Connection.ReadChunkRequest(FileChunkId, 0, FileSize, FIoBuffer(FIoBuffer::Wrap, TempBuffer.GetData(), FileSize), false);
-			if (Result.IsOk())
+		for (FCbFieldView Field : Chunks)
+		{
+			FCbObjectView Chunk = Field.AsObjectView();
+			FCbObjectId Id = Chunk["Id"].AsObjectId();
+			FIoHash RawHash = Chunk["RawHash"].AsHash();
+			FIoHash FragmentHash = Chunk["FragmentHash"].AsHash();
+
+			if (!ensureMsgf(RawHash != FIoHash() || FragmentHash != FIoHash(), TEXT("Failed to find hash in chunk info returned from server")))
 			{
-				TempBuffer.SetNum(Result.ValueOrDie().GetSize());
-				CacheSize += TempBuffer.Num();
-				{
-					FWriteScopeLock Lock(CacheLock);
-					Cache.Add(FileChunkId, MoveTemp(TempBuffer));
-				}
+				continue;
+			}
+
+			FIoChunkId ChunkId;
+			ChunkId.Set(Id.GetView());
+			TArray<uint8>* Data = AttachmentData.Find(RawHash == FIoHash() ? FragmentHash : RawHash);
+
+			{
+				FWriteScopeLock Lock(CacheLock);
+				Cache.Add(ChunkId, *Data);
 			}
 		}
+	}
+
+	void PrecacheItems()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerEngineStartupPrecache::PrecacheItems);
+
+		TTuple<FIoChunkId,int32> Item;
+		uint32 CorrelationId = 0;
+
+		TArray<FStorageServerConnection::FChunkBatchRequestEntry> Items;
+
+		while (HighPriorityPrecacheFileRequests.Dequeue(Item) || PrecacheFileRequests.Dequeue(Item))
+		{
+			const FIoChunkId& Id = Item.Key;
+			const int32& Size = Item.Value;
+
+			// make sure the total cache size doesn't grow out of control
+			if (CacheSize + Size > MaxCacheSize)
+			{
+				break;
+			}
+
+			CacheSize += Size;
+			Items.Add(FStorageServerConnection::FChunkBatchRequestEntry{Id, 0, uint64(Size)});
+		}
+
+		if (Items.IsEmpty())
+		{
+			return;
+		}
+
+		TIoStatusOr<FIoBuffer> Response = Connection.ReadChunkBatchRequest(Items);	
+
+		if (!ensureMsgf(Response.IsOk(), TEXT("Failed to read chunk batch request from Zen server")))
+		{
+			return;
+		}
+
+		FIoBuffer ResponseBuffer = Response.ValueOrDie();
+		HandleChunkBatchResponse(ResponseBuffer);
 	}
 
 	FStorageServerConnection& Connection;

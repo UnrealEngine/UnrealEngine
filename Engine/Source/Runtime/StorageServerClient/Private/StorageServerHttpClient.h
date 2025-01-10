@@ -30,6 +30,7 @@ public:
 		EStorageServerContentType Accept = EStorageServerContentType::Unknown,
 		FAnsiStringView Verb = "GET",
 		TOptional<FIoBuffer> OptPayload = TOptional<FIoBuffer>(),
+		EStorageServerContentType PayloadContentType = EStorageServerContentType::Unknown,
 		TOptional<FIoBuffer> OptDestination = TOptional<FIoBuffer>(),
 		float TimeoutSeconds = -1.f,
 		const bool bReportErrors = true
@@ -41,6 +42,7 @@ public:
 		EStorageServerContentType Accept = EStorageServerContentType::Unknown,
 		FAnsiStringView Verb = "GET",
 		TOptional<FIoBuffer> OptPayload = TOptional<FIoBuffer>(),
+		EStorageServerContentType PayloadContentType = EStorageServerContentType::Unknown,
 		TOptional<FIoBuffer> OptDestination = TOptional<FIoBuffer>(),
 		float TimeoutSeconds = -1.f,
 		const bool bReportErrors = true

@@ -12,6 +12,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Memory/MemoryView.h"
 #include "Memory/SharedBuffer.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -307,6 +308,61 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 	return ResultBuffer;
 }
 
+TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBatchRequestEntry>& Chunks)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkBatchRequest);
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	FCbWriter Writer;
+
+	Writer.BeginObject();
+
+	Writer << "method" << "getchunks";
+
+	Writer.BeginObject("Request");
+	Writer.BeginArray("Chunks");
+
+	for (const FChunkBatchRequestEntry& Chunk : Chunks)
+	{
+		Writer.BeginObject();
+
+		Writer << "Offset" << Chunk.Offset;
+		Writer << "Size" << Chunk.Size;
+		Writer << "Oid" << Chunk.Id;
+
+		Writer.EndObject();
+	}
+
+	Writer.EndArray();
+	Writer.EndObject();
+	Writer.EndObject();
+
+	TAnsiStringBuilder<256> Uri;
+	Uri.Append(BaseURI).Append("/rpc");
+
+	FIoBuffer Payload(Writer.GetSaveSize());
+	Writer.Save(Payload.GetMutableView());
+
+	IStorageServerHttpClient::FResult HttpResult = HttpClient->RequestSync(
+		*Uri,
+		EStorageServerContentType::CompressedBinary,
+		"POST",
+		Payload,
+		EStorageServerContentType::CbObject
+	);
+
+	TIoStatusOr<FIoBuffer> Result = HttpResult.Get<0>();
+
+	if (Result.IsOk())
+	{
+		const double Duration = FPlatformTime::Seconds() - StartTime;
+		AddTimingInstance(Duration, Result.ValueOrDie().GetSize());
+	}
+
+	return Result;
+}
+
 void FStorageServerConnection::ReadChunkRequestAsync(
 	const FIoChunkId& ChunkId,
 	const uint64 Offset,
@@ -567,6 +623,7 @@ bool FStorageServerConnection::HandshakeRequest()
 		EStorageServerContentType::Unknown,
 		"GET",
 		TOptional<FIoBuffer>(),
+		EStorageServerContentType::Unknown,
 		TOptional<FIoBuffer>(),
 		ConnectionTimeoutSeconds,
 		false

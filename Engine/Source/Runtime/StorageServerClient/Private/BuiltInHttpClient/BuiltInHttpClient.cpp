@@ -10,7 +10,7 @@ static inline FAnsiStringView GetMimeTypeString(EStorageServerContentType Conten
 	switch (ContentType)
 	{
 		case EStorageServerContentType::CbObject:
-			return ANSITEXTVIEW("application/ue-x-cb");
+			return ANSITEXTVIEW("application/x-ue-cb");
 		case EStorageServerContentType::Binary:
 			return ANSITEXTVIEW("application/octet-stream");
 		case EStorageServerContentType::CompressedBinary:
@@ -51,6 +51,7 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	EStorageServerContentType Accept,
 	FAnsiStringView Verb,
 	TOptional<FIoBuffer> OptPayload,
+	EStorageServerContentType PayloadContentType,
 	TOptional<FIoBuffer> OptDestination,
 	float TimeoutSeconds,
 	const bool bReportErrors
@@ -73,6 +74,11 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	{
 		HeaderBuffer
 			<< "Content-Length: " << OptPayload->GetSize() << "\r\n";
+	}
+	if (PayloadContentType != EStorageServerContentType::Unknown)
+	{
+		HeaderBuffer
+			<< "Content-Type: " << GetMimeTypeString(PayloadContentType) << "\r\n";
 	}
 	HeaderBuffer << "\r\n";
 

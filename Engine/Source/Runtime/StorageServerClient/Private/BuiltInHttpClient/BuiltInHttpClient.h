@@ -38,6 +38,7 @@ public:
 		EStorageServerContentType Accept,
 		FAnsiStringView Verb,
 		TOptional<FIoBuffer> OptPayload,
+		EStorageServerContentType PayloadContentType,
 		TOptional<FIoBuffer> OptDestination,
 		float TimeoutSeconds,
 		const bool bReportErrors
@@ -49,13 +50,14 @@ public:
 		EStorageServerContentType Accept,
 		FAnsiStringView Verb,
 		TOptional<FIoBuffer> OptPayload,
+		EStorageServerContentType PayloadContentType,
 		TOptional<FIoBuffer> OptDestination,
 		float TimeoutSeconds,
 		const bool bReportErrors
 	) override
 	{
 		// This HTTP client doesn't support async requests
-		Callback(RequestSync(Url, Accept, Verb, OptPayload, OptDestination, TimeoutSeconds, bReportErrors));
+		Callback(RequestSync(Url, Accept, Verb, OptPayload, PayloadContentType, OptDestination, TimeoutSeconds, bReportErrors));
 	}
 private:
 	TUniquePtr<IBuiltInHttpClientSocketPool> SocketPool;
