@@ -53,7 +53,7 @@ public:
 	NIAGARAEDITOR_API virtual FText GetInheritanceMessage() const override;
 
 	virtual bool SupportsSummaryView() const override { return true; }
-	NIAGARAEDITOR_API virtual FNiagaraHierarchyIdentity DetermineSummaryIdentity() const override;
+	NIAGARAEDITOR_API virtual FHierarchyElementIdentity DetermineSummaryIdentity() const override;
 	
 	virtual bool SupportsRename() const override { return true; }
 

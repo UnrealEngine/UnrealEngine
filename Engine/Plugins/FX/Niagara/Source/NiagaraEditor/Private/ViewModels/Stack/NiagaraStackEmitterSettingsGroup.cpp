@@ -22,7 +22,7 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraSettings.h"
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
-#include "Widgets/SNiagaraHierarchyEditor.h"
+#include "Widgets/SHierarchyEditor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackEmitterSettingsGroup)
 

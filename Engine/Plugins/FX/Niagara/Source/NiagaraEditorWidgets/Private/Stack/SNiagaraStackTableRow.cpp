@@ -445,7 +445,7 @@ FReply SNiagaraStackTableRow::OnMouseButtonUp(const FGeometry& MyGeometry, const
 		{			
 			if(StackEntry->SupportsSummaryView())
 			{
-				FNiagaraHierarchyIdentity Identity = StackEntry->DetermineSummaryIdentity();
+				FHierarchyElementIdentity Identity = StackEntry->DetermineSummaryIdentity();
 				if(Identity.IsValid())
 				{
 					FUIAction ShowHideSummaryViewAction(
@@ -652,19 +652,19 @@ void SNiagaraStackTableRow::ToggleShowInSummaryView() const
 {
 	if(StackEntry->GetEmitterViewModel().IsValid())
 	{
-		FNiagaraHierarchyIdentity Identity = StackEntry->DetermineSummaryIdentity();
+		FHierarchyElementIdentity Identity = StackEntry->DetermineSummaryIdentity();
 		if(Identity.IsValid())
 		{
 			bool bItemExistsInHierarchy = StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->GetHierarchyRootViewModel()->FindViewModelForChild(Identity, true) != nullptr;
 			if(bItemExistsInHierarchy)
 			{
-				StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->DeleteItemWithIdentity(Identity);
+				StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->DeleteElementWithIdentity(Identity);
 			}
 			else
 			{
 				UClass* HierarchyClass = DetermineHierarchyClassForSummaryView();
 				check(HierarchyClass);
-				StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->AddItem(HierarchyClass, Identity);
+				StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->AddElementUnderRoot(HierarchyClass, Identity);
 			}
 		}
 	}
@@ -689,7 +689,7 @@ FText SNiagaraStackTableRow::GetToggleShowSummaryActionTooltip() const
 
 	FString ResultMessage;
 	FText CantToggleMessage = LOCTEXT("CantToggleSummaryViewBaseMessage", "You can not add or remove this item due to:\n");
-	FNiagaraHierarchyIdentity Identity = StackEntry->DetermineSummaryIdentity();
+	FHierarchyElementIdentity Identity = StackEntry->DetermineSummaryIdentity();
 	
 	bool bExistsInParentEmitter = StackEntry->ExistsInParentEmitterSummary();
 	bool bIsAnyParentInSummaryView = StackEntry->IsAnyParentInSummaryView();
@@ -728,10 +728,10 @@ void SNiagaraStackTableRow::NavigateToSummaryView() const
 {
 	StackEntry->GetSystemViewModel()->FocusTab(FName("NiagaraSystemEditor_SummaryViewHierarchyEditor"), true);
 	StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->SetActiveHierarchySection(nullptr);
-	StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->NavigateToItemInHierarchy(StackEntry->DetermineSummaryIdentity());
+	StackEntry->GetEmitterViewModel()->GetSummaryHierarchyViewModel()->NavigateToElementInHierarchy(StackEntry->DetermineSummaryIdentity());
 }
 
-TSubclassOf<UNiagaraHierarchyItemBase> SNiagaraStackTableRow::DetermineHierarchyClassForSummaryView() const
+TSubclassOf<UHierarchyElement> SNiagaraStackTableRow::DetermineHierarchyClassForSummaryView() const
 {
 	if(UNiagaraStackFunctionInput* FunctionInput = Cast<UNiagaraStackFunctionInput>(StackEntry))
 	{

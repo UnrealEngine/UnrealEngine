@@ -11,7 +11,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "NiagaraClipboard.generated.h"
 
-class UNiagaraHierarchyCategory;
+class UHierarchyCategory;
 class IPropertyHandle;
 class UNiagaraDataInterface;
 class UNiagaraScript;

@@ -13,7 +13,7 @@
 class UNiagaraNodeStaticSwitch;
 class UNiagaraParameterDefinitions;
 class UNiagaraScriptVariable;
-class UNiagaraHierarchyRoot;
+class UHierarchyRoot;
 struct FNiagaraCompileHashVisitorDebugInfo;
 struct FNiagaraScriptVariableData;
 struct FNiagaraStaticVariableSearchContext;
@@ -320,7 +320,7 @@ public:
 	NIAGARAEDITOR_API const FScriptVariableMap& GetAllMetaData() const;
 	NIAGARAEDITOR_API FScriptVariableMap& GetAllMetaData();
 
-	NIAGARAEDITOR_API UNiagaraHierarchyRoot* GetScriptParameterHierarchyRoot() const { return ParameterHierarchyRoot; }
+	NIAGARAEDITOR_API UHierarchyRoot* GetScriptParameterHierarchyRoot() const { return ParameterHierarchyRoot; }
 
 	UNiagaraScriptVariable* GetScriptVariable(FNiagaraVariable Parameter) const;
 	NIAGARAEDITOR_API UNiagaraScriptVariable* GetScriptVariable(FName ParameterName) const;
@@ -532,7 +532,7 @@ private:
 	TMap<FNiagaraVariable, TObjectPtr<UNiagaraScriptVariable>> VariableToScriptVariable;
 
 	UPROPERTY()
-	TObjectPtr<UNiagaraHierarchyRoot> ParameterHierarchyRoot;
+	TObjectPtr<UHierarchyRoot> ParameterHierarchyRoot;
 	
 	/** A map of parameters in the graph to their referencers. */
 	UPROPERTY(Transient)

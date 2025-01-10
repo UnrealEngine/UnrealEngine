@@ -5,7 +5,7 @@
 #include "Misc/FrameRate.h"
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEditorData.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 
 #include "NiagaraSystemEditorData.generated.h"
 
@@ -74,7 +74,7 @@ class UNiagaraSystemEditorData : public UNiagaraEditorDataBase
 public:
 	NIAGARAEDITOR_API UNiagaraSystemEditorData(const FObjectInitializer& ObjectInitializer);
 
-	NIAGARAEDITOR_API void PostInitProperties();
+	NIAGARAEDITOR_API virtual void PostInitProperties() override;
 
 	NIAGARAEDITOR_API virtual void PostLoadFromOwner(UObject* InOwner) override;
 #if WITH_EDITORONLY_DATA
@@ -135,7 +135,7 @@ public:
 	
 	/** Contains the root ids for organizing user parameters. */
 	UPROPERTY()
-	TObjectPtr<UNiagaraHierarchyRoot> UserParameterHierarchy;
+	TObjectPtr<UHierarchyRoot> UserParameterHierarchy;
 	
 private:
 	NIAGARAEDITOR_API void UpdatePlaybackRangeFromEmitters(UNiagaraSystem& OwnerSystem);

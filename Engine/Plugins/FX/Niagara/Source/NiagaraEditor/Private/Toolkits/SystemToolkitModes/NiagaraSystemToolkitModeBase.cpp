@@ -27,7 +27,7 @@
 #include "Widgets/SNiagaraScriptGraph.h"
 #include "Widgets/SNiagaraSelectedObjectsDetails.h"
 #include "Widgets/SNiagaraGeneratedCodeView.h"
-#include "Widgets/SNiagaraHierarchyEditor.h"
+#include "Widgets/SHierarchyEditor.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
@@ -874,12 +874,12 @@ TSharedRef<SDockTab> FNiagaraSystemToolkitModeBase::SpawnTab_UserParameters(cons
 	return SpawnedTab;
 }
 
-TSharedRef<SWidget> GenerateRowContentForUserParameterHierarchyEditor(TSharedRef<FNiagaraHierarchyItemViewModelBase> HierarchyItem, TSharedPtr<FNiagaraSystemViewModel> SystemViewModel)
+TSharedRef<SWidget> GenerateRowContentForUserParameterHierarchyEditor(TSharedRef<FHierarchyElementViewModel> HierarchyItem, TSharedPtr<FNiagaraSystemViewModel> SystemViewModel)
 {
-	if(HierarchyItem->GetDataMutable()->IsA<UNiagaraHierarchyCategory>())
+	if(HierarchyItem->GetDataMutable()->IsA<UHierarchyCategory>())
 	{
-		TSharedRef<FNiagaraHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FNiagaraHierarchyCategoryViewModel>(HierarchyItem);
-		return SNew(SNiagaraHierarchyCategory, TreeViewCategory);
+		TSharedRef<FHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FHierarchyCategoryViewModel>(HierarchyItem);
+		return SNew(SHierarchyCategory, TreeViewCategory);
 	}
 	else if(const UNiagaraHierarchyUserParameter* UserParameter = Cast<UNiagaraHierarchyUserParameter>(HierarchyItem->GetData()))
 	{
@@ -897,14 +897,14 @@ TSharedRef<SWidget> GenerateRowContentForUserParameterHierarchyEditor(TSharedRef
 	return SNullWidget::NullWidget;
 }
 
-TSharedRef<SWidget> GenerateCustomDetailsPanelNameWidgetForUserParameterEditor(TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyItem)
+TSharedRef<SWidget> GenerateCustomDetailsPanelNameWidgetForUserParameterEditor(TSharedPtr<FHierarchyElementViewModel> HierarchyItem)
 {
 	if(!HierarchyItem.IsValid())
 	{
 		return SNew(STextBlock).Text(FText::FromString("None selected"));
 	}
 	
-	if(HierarchyItem->GetData()->IsA<UNiagaraHierarchyCategory>() || HierarchyItem->GetData()->IsA<UNiagaraHierarchySection>())
+	if(HierarchyItem->GetData()->IsA<UHierarchyCategory>() || HierarchyItem->GetData()->IsA<UHierarchySection>())
 	{
 		return SNew(SBox).Padding(2.f)
 		[
@@ -913,7 +913,7 @@ TSharedRef<SWidget> GenerateCustomDetailsPanelNameWidgetForUserParameterEditor(T
 			{
 				return FText::FromString(HierarchyItem->ToString());
 			})
-			.TextStyle(&FNiagaraEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("NiagaraEditor.HierarchyEditor.CategoryTextBlock"))
+			.TextStyle(&FHierarchyEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("HierarchyEditor.CategoryTextBlock"))
 		];
 	}
 	else if(const UNiagaraHierarchyUserParameter* UserParameter = Cast<UNiagaraHierarchyUserParameter>(HierarchyItem->GetData()))
@@ -934,7 +934,7 @@ TSharedRef<SDockTab> FNiagaraSystemToolkitModeBase::SpawnTab_UserParametersHiera
 			SNew(SBox)
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("UserParameters")))
 			[
-				SNew(SNiagaraHierarchyEditor, SystemToolkit.Pin()->GetSystemViewModel()->GetUserParametersHierarchyViewModel())
+				SNew(SHierarchyEditor, SystemToolkit.Pin()->GetSystemViewModel()->GetUserParametersHierarchyViewModel())
 				.OnGenerateRowContentWidget_Static(&GenerateRowContentForUserParameterHierarchyEditor, SystemToolkit.Pin()->GetSystemViewModel())
 				.OnGenerateCustomDetailsPanelNameWidget_Static(&GenerateCustomDetailsPanelNameWidgetForUserParameterEditor)
 			]
@@ -943,7 +943,7 @@ TSharedRef<SDockTab> FNiagaraSystemToolkitModeBase::SpawnTab_UserParametersHiera
 	return SpawnedTab;
 }
 
-TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<FNiagaraHierarchyItemViewModelBase> HierarchyItem, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel)
+TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<FHierarchyElementViewModel> HierarchyItem, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel)
 {
 	if(const UNiagaraHierarchyModuleInput* ModuleInput = Cast<UNiagaraHierarchyModuleInput>(HierarchyItem->GetData()))
 	{
@@ -962,7 +962,7 @@ TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<F
 	}
 	else if(const UNiagaraHierarchyModule* Module = Cast<UNiagaraHierarchyModule>(HierarchyItem->GetDataMutable()))
 	{
-		TSharedPtr<FNiagaraHierarchyItemViewModelBase> ItemPtr = HierarchyItem;
+		TSharedPtr<FHierarchyElementViewModel> ItemPtr = HierarchyItem;
 		TSharedPtr<FNiagaraFunctionViewModel> ModuleViewModel = StaticCastSharedPtr<FNiagaraFunctionViewModel>(ItemPtr);
 
 		if(UNiagaraNodeAssignment* AssignmentNode = Cast<UNiagaraNodeAssignment>(ModuleViewModel->GetFunctionCallNode()))
@@ -976,7 +976,7 @@ TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<F
 	}
 	else if(const UNiagaraHierarchyRenderer* Renderer = Cast<UNiagaraHierarchyRenderer>(HierarchyItem->GetDataMutable()))
 	{
-		TSharedPtr<FNiagaraHierarchyItemViewModelBase> ItemPtr = HierarchyItem;
+		TSharedPtr<FHierarchyElementViewModel> ItemPtr = HierarchyItem;
 		TSharedPtr<FNiagaraHierarchyRendererViewModel> RendererViewModel = StaticCastSharedPtr<FNiagaraHierarchyRendererViewModel>(ItemPtr);
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -992,7 +992,7 @@ TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<F
 	}
 	else if(const UNiagaraHierarchyEventHandler* EventHandler = Cast<UNiagaraHierarchyEventHandler>(HierarchyItem->GetDataMutable()))
 	{
-		TSharedPtr<FNiagaraHierarchyItemViewModelBase> ItemPtr = HierarchyItem;
+		TSharedPtr<FHierarchyElementViewModel> ItemPtr = HierarchyItem;
 		TSharedPtr<FNiagaraHierarchyEventHandlerViewModel> EventHandlerViewModel = StaticCastSharedPtr<FNiagaraHierarchyEventHandlerViewModel>(ItemPtr);
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -1008,7 +1008,7 @@ TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<F
 	}
 	else if(const UNiagaraHierarchySimStage* SimStage = Cast<UNiagaraHierarchySimStage>(HierarchyItem->GetDataMutable()))
 	{
-		TSharedPtr<FNiagaraHierarchyItemViewModelBase> ItemPtr = HierarchyItem;
+		TSharedPtr<FHierarchyElementViewModel> ItemPtr = HierarchyItem;
 		TSharedPtr<FNiagaraHierarchySimStageViewModel> SimStageViewModel = StaticCastSharedPtr<FNiagaraHierarchySimStageViewModel>(ItemPtr);
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
@@ -1024,16 +1024,16 @@ TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<F
 	}
 	else if(const UNiagaraHierarchySimStageProperties* SimStageProperties = Cast<UNiagaraHierarchySimStageProperties>(HierarchyItem->GetDataMutable()))
 	{
-		TSharedPtr<FNiagaraHierarchyItemViewModelBase> ItemPtr = HierarchyItem;
+		TSharedPtr<FHierarchyElementViewModel> ItemPtr = HierarchyItem;
 		TSharedPtr<FNiagaraHierarchySimStagePropertiesViewModel> SimStagePropertiesViewModel = StaticCastSharedPtr<FNiagaraHierarchySimStagePropertiesViewModel>(ItemPtr);
 		return SNew(STextBlock).Text(SimStagePropertiesViewModel.ToSharedRef(), &FNiagaraHierarchySimStagePropertiesViewModel::ToStringAsText);
 	}
-	else if(HierarchyItem->GetDataMutable()->IsA<UNiagaraHierarchyCategory>())
+	else if(HierarchyItem->GetDataMutable()->IsA<UHierarchyCategory>())
 	{
-		TSharedRef<FNiagaraHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FNiagaraHierarchyCategoryViewModel>(HierarchyItem);
-		return SNew(SNiagaraHierarchyCategory, TreeViewCategory);
+		TSharedRef<FHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FHierarchyCategoryViewModel>(HierarchyItem);
+		return SNew(SHierarchyCategory, TreeViewCategory);
 	}
-	else if(const UNiagaraHierarchyItem* Item = Cast<UNiagaraHierarchyItem>(HierarchyItem->GetData()))
+	else if(const UHierarchyItem* Item = Cast<UHierarchyItem>(HierarchyItem->GetData()))
 	{
 		return SNew(STextBlock).Text(FText::FromString(HierarchyItem->ToString()));
 	}
@@ -1041,14 +1041,14 @@ TSharedRef<SWidget> GenerateRowContentForSummaryViewHierarchyEditor(TSharedRef<F
 	return SNullWidget::NullWidget;
 }
 
-TSharedRef<SWidget> GenerateCustomDetailsPanelNameWidgetForSummaryViewEditor(TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyItem)
+TSharedRef<SWidget> GenerateCustomDetailsPanelNameWidgetForSummaryViewEditor(TSharedPtr<FHierarchyElementViewModel> HierarchyItem)
 {
 	if(!HierarchyItem.IsValid())
 	{
 		return SNew(STextBlock).Text(FText::FromString("None selected"));
 	}
 	
-	if(HierarchyItem->GetData()->IsA<UNiagaraHierarchyCategory>() || HierarchyItem->GetData()->IsA<UNiagaraHierarchySection>())
+	if(HierarchyItem->GetData()->IsA<UHierarchyCategory>() || HierarchyItem->GetData()->IsA<UHierarchySection>())
 	{
 		return SNew(SBox).Padding(2.f)
 		[
@@ -1064,7 +1064,7 @@ TSharedRef<SWidget> GenerateCustomDetailsPanelNameWidgetForSummaryViewEditor(TSh
 		TSharedPtr<FNiagaraModuleInputViewModel> ModuleInputViewModel = StaticCastSharedPtr<FNiagaraModuleInputViewModel>(HierarchyItem);
 		return SNew(SNiagaraHierarchyModuleInput, ModuleInputViewModel.ToSharedRef());
 	}
-	else if(HierarchyItem->GetData()->IsA<UNiagaraHierarchyItem>())
+	else if(HierarchyItem->GetData()->IsA<UHierarchyItem>())
 	{
 		return SNew(STextBlock).Text(FText::FromString(HierarchyItem->ToString()));
 	}
@@ -1082,7 +1082,7 @@ TSharedRef<SWidget> FNiagaraSystemToolkitModeBase::CreateSummaryViewWidget() con
 		TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = SystemToolkit.Pin()->GetSystemViewModel()->GetEmitterHandleViewModels()[0]->GetEmitterViewModel();
 		UNiagaraSummaryViewViewModel* SummaryViewHierarchyViewModel = EmitterViewModel->GetSummaryHierarchyViewModel();
 		
-		ContentWidget = SNew(SNiagaraHierarchyEditor, SummaryViewHierarchyViewModel)
+		ContentWidget = SNew(SHierarchyEditor, SummaryViewHierarchyViewModel)
 		.OnGenerateRowContentWidget_Static(&GenerateRowContentForSummaryViewHierarchyEditor, EmitterViewModel)
 		.OnGenerateCustomDetailsPanelNameWidget_Static(&GenerateCustomDetailsPanelNameWidgetForSummaryViewEditor);
 	}
@@ -1102,7 +1102,7 @@ TSharedRef<SWidget> FNiagaraSystemToolkitModeBase::CreateSummaryViewWidget() con
 			TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel = SystemToolkit.Pin()->GetSystemViewModel()->GetEmitterHandleViewModelById(SelectedEmitterHandleGuids[0])->GetEmitterViewModel();
 			UNiagaraSummaryViewViewModel* SummaryViewHierarchyViewModel = EmitterViewModel->GetSummaryHierarchyViewModel();
 		
-			ContentWidget = SNew(SNiagaraHierarchyEditor, SummaryViewHierarchyViewModel)
+			ContentWidget = SNew(SHierarchyEditor, SummaryViewHierarchyViewModel)
 			.OnGenerateRowContentWidget_Static(&GenerateRowContentForSummaryViewHierarchyEditor, EmitterViewModel)
 			.OnGenerateCustomDetailsPanelNameWidget_Static(&GenerateCustomDetailsPanelNameWidgetForSummaryViewEditor);
 		}
@@ -1141,7 +1141,7 @@ TSharedRef<SWidget> FNiagaraSystemToolkitModeBase::CreateScratchPadHierarchyWidg
 	{
 		UNiagaraHierarchyScriptParametersViewModel* ScriptHierarchyViewModel = ActiveScratchPadViewModel->GetHierarchyViewModel();
 		
-		ContentWidget = SNew(SNiagaraHierarchyEditor, ScriptHierarchyViewModel)
+		ContentWidget = SNew(SHierarchyEditor, ScriptHierarchyViewModel)
 		.OnGenerateRowContentWidget_Static(&FNiagaraEditorUtilities::HierarchyEditor::Scripts::GenerateRowContentForScriptParameterHierarchyEditor);
 		//.OnGenerateCustomDetailsPanelNameWidget_Static(&GenerateCustomDetailsPanelNameWidgetForSummaryViewEditor);
 	}

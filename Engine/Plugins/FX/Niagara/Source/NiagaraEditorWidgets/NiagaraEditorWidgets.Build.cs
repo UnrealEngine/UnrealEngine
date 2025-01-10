@@ -35,7 +35,8 @@ public class NiagaraEditorWidgets : ModuleRules
 			"DesktopPlatform",
 			"ToolWidgets",
 			"KismetWidgets",
-			"ToolMenus"
+			"ToolMenus",
+			"HierarchyEditor"
 		});
 
 		PrivateIncludePathModuleNames.AddRange(new string[] {

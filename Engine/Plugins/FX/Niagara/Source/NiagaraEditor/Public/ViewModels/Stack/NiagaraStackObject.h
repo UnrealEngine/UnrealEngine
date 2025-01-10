@@ -80,7 +80,7 @@ public:
 
 	void SetObjectGuid(FGuid InGuid) { ObjectGuid = InGuid; }
 	virtual bool SupportsSummaryView() const override { return ObjectGuid.IsSet() && ObjectGuid->IsValid(); }
-	NIAGARAEDITOR_API virtual FNiagaraHierarchyIdentity DetermineSummaryIdentity() const override;
+	NIAGARAEDITOR_API virtual FHierarchyElementIdentity DetermineSummaryIdentity() const override;
 	
 	/** Gets a custom name for indentifying this stack object. */
 	FName GetCustomName() const { return CustomName; }

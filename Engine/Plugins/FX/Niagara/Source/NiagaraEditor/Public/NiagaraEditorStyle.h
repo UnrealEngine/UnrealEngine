@@ -54,7 +54,6 @@ private:
 	void InitScalabilityColors();
 	void InitScalabilityIcons();
 	void InitScratchStyle();
-	void InitHierarchyEditor();
 	void InitSimCacheEditor();
 
 	static TSharedPtr<FNiagaraEditorStyle> NiagaraEditorStyle;

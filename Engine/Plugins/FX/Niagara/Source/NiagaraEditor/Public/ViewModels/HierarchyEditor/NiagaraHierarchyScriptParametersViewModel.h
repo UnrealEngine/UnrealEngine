@@ -3,7 +3,7 @@
 #pragma once
 
 #include "NiagaraGraph.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "NiagaraScriptVariable.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
 #include "NiagaraHierarchyScriptParametersViewModel.generated.h"
@@ -12,7 +12,7 @@ class UNiagaraGraph;
 
 /** The refresh context is used to determine if hierarchy script variables should be removed. */
 UCLASS()
-class UNiagaraHierarchyScriptParameterRefreshContext : public UNiagaraHierarchyDataRefreshContext
+class UNiagaraHierarchyScriptParameterRefreshContext : public UHierarchyDataRefreshContext
 {
 	GENERATED_BODY()
 
@@ -26,7 +26,7 @@ private:
 
 /** A hierarchy script parameter is an optional object embedded in the hierarchy. */
 UCLASS()
-class UNiagaraHierarchyScriptParameter : public UNiagaraHierarchyItem
+class UNiagaraHierarchyScriptParameter : public UHierarchyItem
 {
 	GENERATED_BODY()
 
@@ -45,7 +45,7 @@ private:
 
 /** The category class used for the script hierarchy editor. It lets us add additional data later on. */
 UCLASS()
-class UNiagaraHierarchyScriptCategory : public UNiagaraHierarchyCategory
+class UNiagaraHierarchyScriptCategory : public UHierarchyCategory
 {
 	GENERATED_BODY()
 };
@@ -54,21 +54,20 @@ class UNiagaraHierarchyScriptCategory : public UNiagaraHierarchyCategory
  * The view model that defines the script editor's hierarchy editor for input parameters.
  */
 UCLASS()
-class NIAGARAEDITOR_API UNiagaraHierarchyScriptParametersViewModel : public UNiagaraHierarchyViewModelBase
+class NIAGARAEDITOR_API UNiagaraHierarchyScriptParametersViewModel : public UHierarchyViewModelBase
 {
 	GENERATED_BODY()
 public:
 	void Initialize(TSharedRef<FNiagaraScriptViewModel> InScriptViewModel);
 	TSharedRef<FNiagaraScriptViewModel> GetScriptViewModel() const;
 
-	/** UNiagaraHierarchyViewModelBase */
-	virtual UNiagaraHierarchyRoot* GetHierarchyRoot() const override;
-	virtual TSubclassOf<UNiagaraHierarchyCategory> GetCategoryDataClass() const override;
-	virtual TSharedPtr<FNiagaraHierarchyRootViewModel> CreateRootViewModelForData(UNiagaraHierarchyRoot* Root, bool bIsForHierarchy) override;
-	virtual TSharedPtr<FNiagaraHierarchyItemViewModelBase> CreateViewModelForData(UNiagaraHierarchyItemBase* ItemBase, TSharedPtr<FNiagaraHierarchyItemViewModelBase> Parent) override;
-	virtual void PrepareSourceItems(UNiagaraHierarchyRoot* SourceRoot, TSharedPtr<FNiagaraHierarchyRootViewModel> SourceRootViewModel) override;
+	/** UHierarchyViewModelBase */
+	virtual UHierarchyRoot* GetHierarchyRoot() const override;
+	virtual TSubclassOf<UHierarchyCategory> GetCategoryDataClass() const override;
+	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) override;
+	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) override;
 	virtual void SetupCommands() override;
-	virtual TSharedRef<FNiagaraHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FNiagaraHierarchyItemViewModelBase> Item) override;
+	virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item) override;
 	virtual bool SupportsDetailsPanel() override { return true; }
 	virtual void FinalizeInternal() override;
 private:
@@ -77,39 +76,39 @@ private:
 	TWeakPtr<FNiagaraScriptViewModel> ScriptViewModelWeak;
 };
 
-class FNiagaraHierarchyScriptParameterDragDropOp : public FNiagaraHierarchyDragDropOp
+class FNiagaraHierarchyScriptParameterDragDropOp : public FHierarchyDragDropOp
 {
 public:
-	DRAG_DROP_OPERATOR_TYPE(FNiagaraHierarchyScriptParameterDragDropOp, FNiagaraHierarchyDragDropOp)
+	DRAG_DROP_OPERATOR_TYPE(FNiagaraHierarchyScriptParameterDragDropOp, FHierarchyDragDropOp)
 
-	FNiagaraHierarchyScriptParameterDragDropOp(TSharedPtr<FNiagaraHierarchyItemViewModel> InputViewModel) : FNiagaraHierarchyDragDropOp(InputViewModel) {}
+	FNiagaraHierarchyScriptParameterDragDropOp(TSharedPtr<FHierarchyItemViewModel> InputViewModel) : FHierarchyDragDropOp(InputViewModel) {}
 	
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };
 
-struct FNiagaraHierarchyScriptParameterViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchyScriptParameterViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyScriptParameterViewModel(UNiagaraHierarchyScriptParameter* ScriptParameter, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ViewModel, bool bInIsForHierarchy)
-		: FNiagaraHierarchyItemViewModel(ScriptParameter, InParent, ViewModel, bInIsForHierarchy)	{}
+	FNiagaraHierarchyScriptParameterViewModel(UNiagaraHierarchyScriptParameter* ScriptParameter, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ViewModel)
+		: FHierarchyItemViewModel(ScriptParameter, InParent, ViewModel)	{}
 
 protected:
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override;
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override;
 	virtual UObject* GetDataForEditing() override { return Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetScriptVariable(); }
 	/** We want to be able to edit in the details panel regardless of source or hierarchy item. */
 	virtual bool AllowEditingInDetailsPanel() const override { return true; }
 	virtual bool CanRenameInternal() override { return false; }
 	
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase>, EItemDropZone ItemDropZone) override;
-	virtual void OnDroppedOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase> DroppedItem, EItemDropZone ItemDropZone) override;
+	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
+	virtual void OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
 	
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == true; }
 };
 
-struct FNiagaraHierarchyScriptRootViewModel : public FNiagaraHierarchyRootViewModel
+struct FNiagaraHierarchyScriptRootViewModel : public FHierarchyRootViewModel
 {
-	FNiagaraHierarchyScriptRootViewModel(UNiagaraHierarchyRoot* Root, TWeakObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ViewModel, bool bInIsForHierarchy)
-		: FNiagaraHierarchyRootViewModel(Root, ViewModel, bInIsForHierarchy)	{}
+	FNiagaraHierarchyScriptRootViewModel(UHierarchyRoot* Root, TWeakObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ViewModel, bool bInIsForHierarchy)
+		: FHierarchyRootViewModel(Root, ViewModel, bInIsForHierarchy)	{}
 
 protected:
 	// In the script, loose parameters are always added before categories (reverse of the default implementation)

@@ -10,7 +10,6 @@
 #include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "AssetRegistry/AssetData.h"
 
-struct FNiagaraHierarchyIdentity;
 class UEdGraph;
 class UEdGraphPin;
 class UNiagaraGraph;

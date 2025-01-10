@@ -399,9 +399,9 @@ FText UNiagaraStackRendererItem::GetInheritanceMessage() const
 	return LOCTEXT("RendererItemInheritanceMessage", "This renderer is inherited from a parent emitter.  Inherited\nrenderers can only be deleted while editing the parent emitter.");
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackRendererItem::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackRendererItem::DetermineSummaryIdentity() const
 {
-	FNiagaraHierarchyIdentity Identity;
+	FHierarchyElementIdentity Identity;
 	Identity.Guids.Add(GetRendererProperties()->GetMergeId());
 	return Identity;
 }

@@ -58,11 +58,11 @@ public:
 
 	UNiagaraNodeFunctionCall& GetOwningModuleNode() const { return *ModuleNode.Get(); }
 	UNiagaraNodeFunctionCall& GetOwningFunctionCallNode() const { return *OwningFunctionCallNode.Get(); }
-	UNiagaraHierarchyRoot* GetScriptParameterHierarchyRoot() const;
+	UHierarchyRoot* GetScriptParameterHierarchyRoot() const;
 	
-	NIAGARAEDITOR_API const TArray<UNiagaraHierarchySection*>& GetSections() const;
-	NIAGARAEDITOR_API const UNiagaraHierarchySection* GetActiveSection() const;
-	NIAGARAEDITOR_API void SetActiveSection(const UNiagaraHierarchySection* InActiveSection);
+	NIAGARAEDITOR_API const TArray<UHierarchySection*>& GetSections() const;
+	NIAGARAEDITOR_API const UHierarchySection* GetActiveSection() const;
+	NIAGARAEDITOR_API void SetActiveSection(const UHierarchySection* InActiveSection);
 
 	void SetShouldDisplayLabel(bool bInShouldDisplayLabel);
 	NIAGARAEDITOR_API bool GetShouldDisplayLabel() const;
@@ -80,7 +80,7 @@ protected:
 	 * a lot of information is static (categories, sorting etc.), whereas visibility is determined by the active configuration */
 	void RefreshInstanceData();
 	
-	const UNiagaraHierarchySection* FindSectionByName(FName SectionName);
+	const UHierarchySection* FindSectionByName(FName SectionName);
 	NIAGARAEDITOR_API virtual bool FilterByActiveSection(const UNiagaraStackEntry& Child) const;
 	NIAGARAEDITOR_API bool FilterForVisibleCondition(const UNiagaraStackEntry& NiagaraStackEntry) const;
 	bool FilterForIsInlineEditConditionToggle(const UNiagaraStackEntry& NiagaraStackEntry) const;
@@ -97,7 +97,7 @@ private:
 	
 	void OnScriptApplied(UNiagaraScript* NiagaraScript, FGuid Guid);
 protected:
-	TWeakObjectPtr<const UNiagaraHierarchySection> ActiveSection;
+	TWeakObjectPtr<const UHierarchySection> ActiveSection;
 
 	TWeakObjectPtr<UNiagaraNodeFunctionCall> ModuleNode;
 	TWeakObjectPtr<UNiagaraNodeFunctionCall> OwningFunctionCallNode;

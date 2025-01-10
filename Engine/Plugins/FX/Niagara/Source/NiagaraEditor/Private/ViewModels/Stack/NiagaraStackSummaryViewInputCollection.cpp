@@ -96,8 +96,8 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModelPinned = ViewModel->GetSharedScriptViewModel();
 	checkf(ScriptViewModelPinned.IsValid(), TEXT("Can not refresh children when the script view model has been deleted."));
 
-	const UNiagaraHierarchyRoot* Root = ViewModel->GetEditorData().GetSummaryRoot();
-	TSharedPtr<FNiagaraHierarchyRootViewModel> RootViewModel = ViewModel->GetSummaryHierarchyViewModel()->GetHierarchyRootViewModel();
+	const UHierarchyRoot* Root = ViewModel->GetEditorData().GetSummaryRoot();
+	TSharedPtr<FHierarchyRootViewModel> RootViewModel = ViewModel->GetSummaryHierarchyViewModel()->GetHierarchyRootViewModel();
 	//-TODO:Stateless: Do we need stateless support here?
 	if (RootViewModel == nullptr)
 	{
@@ -110,17 +110,17 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 	FNiagaraStackGraphUtilities::FInputDataCollection State;
 	FNiagaraStackGraphUtilities::GatherInputRelationsForStack(State, GetEmitterViewModel().ToSharedRef());
 	
-	TArray<TSharedPtr<FNiagaraHierarchyItemViewModelBase>> ChildrenViewModels;
-	RootViewModel->GetChildrenViewModelsForType<UNiagaraHierarchyItemBase, FNiagaraHierarchyItemViewModelBase>(ChildrenViewModels, false);
+	TArray<TSharedPtr<FHierarchyElementViewModel>> ChildrenViewModels;
+	RootViewModel->GetChildrenViewModelsForType<UHierarchyElement, FHierarchyElementViewModel>(ChildrenViewModels, false);
 
-	TArray<TSharedPtr<FNiagaraHierarchyItemViewModelBase>> AllChildrenViewModels;
-	RootViewModel->GetChildrenViewModelsForType<UNiagaraHierarchyItemBase, FNiagaraHierarchyItemViewModelBase>(AllChildrenViewModels, true);
+	TArray<TSharedPtr<FHierarchyElementViewModel>> AllChildrenViewModels;
+	RootViewModel->GetChildrenViewModelsForType<UHierarchyElement, FHierarchyElementViewModel>(AllChildrenViewModels, true);
 
 	// first we gather all function call nodes so we can create cache for them instead of looking it up for each input individually
 	TSet<UNiagaraNodeFunctionCall*> UsedFunctionCallNodes;
-	for(TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyViewModel : AllChildrenViewModels)
+	for(TSharedPtr<FHierarchyElementViewModel> HierarchyViewModel : AllChildrenViewModels)
 	{
-		UNiagaraHierarchyItemBase* Data = HierarchyViewModel->GetDataMutable();
+		UHierarchyElement* Data = HierarchyViewModel->GetDataMutable();
 		TOptional<FGuid> FunctionCallGuid;
 		if(UNiagaraHierarchyModuleInput* ModuleInput = Cast<UNiagaraHierarchyModuleInput>(Data))
 		{
@@ -159,9 +159,9 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 		}
 	}
 	
-	for(TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyViewModel : ChildrenViewModels)
+	for(TSharedPtr<FHierarchyElementViewModel> HierarchyViewModel : ChildrenViewModels)
 	{
-		UNiagaraHierarchyItemBase* Data = HierarchyViewModel->GetDataMutable();
+		UHierarchyElement* Data = HierarchyViewModel->GetDataMutable();
 
 		if(UNiagaraHierarchyModuleInput* ModuleInput = Cast<UNiagaraHierarchyModuleInput>(Data))
 		{
@@ -390,7 +390,7 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 			const TArray<FNiagaraEventScriptProperties>& EventScriptProperties = GetEmitterViewModel()->GetEmitter().GetEmitterData()->GetEventHandlers();
 			const FNiagaraEventScriptProperties* EventScriptPropertiesItem = EventScriptProperties.FindByPredicate([EventHandlerIdentity = EventHandlerProperties->GetPersistentIdentity()](const FNiagaraEventScriptProperties& Candidate)
 			{
-				FNiagaraHierarchyIdentity CandidateIdentity = UNiagaraHierarchyEventHandlerProperties::MakeIdentity(Candidate);
+				FHierarchyElementIdentity CandidateIdentity = UNiagaraHierarchyEventHandlerProperties::MakeIdentity(Candidate);
 				return CandidateIdentity == EventHandlerIdentity;
 			});
 
@@ -472,9 +472,9 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 				NewChildren.Add(SimStageProperties);	
 			}
 		}
-		else if(UNiagaraHierarchyCategory* HierarchyCategory = Cast<UNiagaraHierarchyCategory>(Data))
+		else if(UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Data))
 		{			
-			TSharedPtr<FNiagaraHierarchyCategoryViewModel> CategoryViewModel = StaticCastSharedPtr<FNiagaraHierarchyCategoryViewModel>(HierarchyViewModel);
+			TSharedPtr<FHierarchyCategoryViewModel> CategoryViewModel = StaticCastSharedPtr<FHierarchyCategoryViewModel>(HierarchyViewModel);
 			
 			UNiagaraStackSummaryCategory* StackCategory = FindCurrentChildOfTypeByPredicate<UNiagaraStackSummaryCategory>(CurrentChildren,
 			[&](UNiagaraStackSummaryCategory* StackCategoryCandidate)
@@ -562,22 +562,22 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 
 void UNiagaraStackSummaryViewCollection::GetSectionsInternal(TArray<FNiagaraStackSection>& OutStackSections) const
 {
-	const TArray<UNiagaraHierarchySection*>& HierarchySections = GetHierarchySections();
+	const TArray<UHierarchySection*>& HierarchySections = GetHierarchySections();
 
-	TMap<const UNiagaraHierarchySection*, TArray<UNiagaraHierarchyCategory*>> SectionToCategoryMap;
+	TMap<const UHierarchySection*, TArray<UHierarchyCategory*>> SectionToCategoryMap;
 
 	TSharedPtr<FNiagaraEmitterViewModel> ViewModel = GetEmitterViewModel();
-	const UNiagaraHierarchyRoot* Root = ViewModel->GetEditorData().GetSummaryRoot();
+	const UHierarchyRoot* Root = ViewModel->GetEditorData().GetSummaryRoot();
 	
-	TArray<UNiagaraHierarchyCategory*> HierarchyCategories;
-	Root->GetChildrenOfType<UNiagaraHierarchyCategory>(HierarchyCategories, false);
+	TArray<UHierarchyCategory*> HierarchyCategories;
+	Root->GetChildrenOfType<UHierarchyCategory>(HierarchyCategories, false);
 	
-	for(UNiagaraHierarchyCategory* TopLevelHierarchyCategories : HierarchyCategories)
+	for(UHierarchyCategory* TopLevelHierarchyCategories : HierarchyCategories)
 	{
 		SectionToCategoryMap.FindOrAdd(TopLevelHierarchyCategories->GetSection()).Add(TopLevelHierarchyCategories);
 	}
 	
-	for(const UNiagaraHierarchySection* HierarchySection : HierarchySections)
+	for(const UHierarchySection* HierarchySection : HierarchySections)
 	{
 		FNiagaraStackSection Section;
 		Section.SectionDisplayName = HierarchySection->GetSectionNameAsText();
@@ -585,7 +585,7 @@ void UNiagaraStackSummaryViewCollection::GetSectionsInternal(TArray<FNiagaraStac
 		
 		if(SectionToCategoryMap.Contains(HierarchySection))
 		{
-			for(UNiagaraHierarchyCategory* Category : SectionToCategoryMap[HierarchySection])
+			for(UHierarchyCategory* Category : SectionToCategoryMap[HierarchySection])
 			{
 				Section.Categories.Add(FText::FromString(Category->ToString()));
 			}
@@ -595,14 +595,14 @@ void UNiagaraStackSummaryViewCollection::GetSectionsInternal(TArray<FNiagaraStac
 	}
 }
 
-const TArray<UNiagaraHierarchySection*>& UNiagaraStackSummaryViewCollection::GetHierarchySections() const
+const TArray<UHierarchySection*>& UNiagaraStackSummaryViewCollection::GetHierarchySections() const
 {
 	if (GetEmitterViewModel().IsValid())
 	{
 		return GetEmitterViewModel()->GetEditorData().GetSummarySections();
 	}
 
-	static TArray<UNiagaraHierarchySection*> Dummy;
+	static TArray<UHierarchySection*> Dummy;
 	return Dummy;
 }
 

@@ -440,7 +440,7 @@ UNiagaraGraph::UNiagaraGraph()
 	Schema = UEdGraphSchema_Niagara::StaticClass();
 	ChangeId = FGuid::NewGuid();
 	
-	ParameterHierarchyRoot = CreateDefaultSubobject<UNiagaraHierarchyRoot>("ParameterHierarchyRoot");
+	ParameterHierarchyRoot = CreateDefaultSubobject<UHierarchyRoot>("ParameterHierarchyRoot");
 }
 
 void UNiagaraGraph::PostLoad()
@@ -2375,8 +2375,8 @@ TArray<FGuid> UNiagaraGraph::GetChildScriptVariableGuidsForInput(FGuid VariableG
 
 			if(MetaData.IsSet())
 			{
-				FNiagaraHierarchyIdentity Identity({MetaData.GetValue().GetVariableGuid()}, {});
-				if(UNiagaraHierarchyItemBase* FoundHierarchyParameter = ParameterHierarchyRoot->FindChildWithIdentity(Identity, true))
+				FHierarchyElementIdentity Identity({MetaData.GetValue().GetVariableGuid()}, {});
+				if(UHierarchyElement* FoundHierarchyParameter = ParameterHierarchyRoot->FindChildWithIdentity(Identity, true))
 				{
 					TArray<UNiagaraHierarchyScriptParameter*> ChildrenScriptParameters;
 					FoundHierarchyParameter->GetChildrenOfType(ChildrenScriptParameters, false);
@@ -4342,20 +4342,20 @@ bool UNiagaraGraph::ReferencesStaticVariable(FNiagaraStaticVariableSearchContext
 /** Migrates the deprecated data from the provided OwnerData and populates the ParameterHierarchyRoot */
 void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraScriptData& OwnerData)
 {
-	UNiagaraHierarchyRoot* ParameterRoot = GetScriptParameterHierarchyRoot();
+	UHierarchyRoot* ParameterRoot = GetScriptParameterHierarchyRoot();
 
-	TMap<FName, UNiagaraHierarchySection*> HierarchySections;
-	TMap<FName, UNiagaraHierarchyCategory*> IdentityCategoryMap;
+	TMap<FName, UHierarchySection*> HierarchySections;
+	TMap<FName, UHierarchyCategory*> IdentityCategoryMap;
 	TMap<FName, FName> SectionCategoryMapping;
 		
 	// First we transfer all sections and create contained categories
 	for(const FNiagaraStackSection& StackSection : OwnerData.InputSections_DEPRECATED)
 	{
 		FText SectionDisplayName = StackSection.SectionDisplayName.IsEmptyOrWhitespace() ? FText::FromName(StackSection.SectionIdentifier) : StackSection.SectionDisplayName;
-		UNiagaraHierarchySection* HierarchySection = ParameterRoot->AddSection(SectionDisplayName);
+		UHierarchySection* HierarchySection = ParameterRoot->AddSection(SectionDisplayName);
 		HierarchySection->SetTooltip(StackSection.Tooltip);
 
-		FNiagaraHierarchyIdentity SectionIdentity;
+		FHierarchyElementIdentity SectionIdentity;
 		SectionIdentity.Names.Add(StackSection.SectionIdentifier);
 		HierarchySection->SetIdentity(SectionIdentity);
 			
@@ -4405,7 +4405,7 @@ void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraS
 	for(const auto& ParentChildPair : ParentChildInputMap)
 	{
 		// By default, we add to the root directly, unless a category was specified
-		UNiagaraHierarchyItemBase* Owner = ParameterRoot;
+		UHierarchyElement* Owner = ParameterRoot;
 			
 		FText SpecifiedCategoryName = ParentChildPair.Key->Metadata.GetCategoryName_DEPRECATED();
 		if(SpecifiedCategoryName.IsEmptyOrWhitespace() == false)
@@ -4439,12 +4439,12 @@ void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraS
 	}
 
 	// now that we have created all inputs, categories and sections, we fix up the order
-	TArray<UNiagaraHierarchyCategory*> TopLevelCategories;
+	TArray<UHierarchyCategory*> TopLevelCategories;
 	ParameterRoot->GetChildrenOfType(TopLevelCategories, false);
 		
 	// inputs are generally sorted by editor sort priority, but within a given context (within a category etc.)
 	// child inputs also already are sorted when constructed
-	auto SortInputsPredicate = ([&](UNiagaraHierarchyItemBase& ItemA, UNiagaraHierarchyItemBase& ItemB)
+	auto SortInputsPredicate = ([&](UHierarchyElement& ItemA, UHierarchyElement& ItemB)
 	{
 		UNiagaraHierarchyScriptParameter* ScriptParameterA = Cast<UNiagaraHierarchyScriptParameter>(&ItemA);
 		UNiagaraHierarchyScriptParameter* ScriptParameterB = Cast<UNiagaraHierarchyScriptParameter>(&ItemB);
@@ -4476,8 +4476,8 @@ void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraS
 
 	// We now sort inputs, and keep track of the minimum sort order per category
 	// This is because the stack determined category order by input sort priority (the category with the parameter of the lowest priority value would come first)
-	TMap<UNiagaraHierarchyItemBase*, int32> CategoryMinimumInputSortOrderMap;
-	for(UNiagaraHierarchyCategory* Category : TopLevelCategories)
+	TMap<UHierarchyElement*, int32> CategoryMinimumInputSortOrderMap;
+	for(UHierarchyCategory* Category : TopLevelCategories)
 	{
 		Category->SortChildren(SortInputsPredicate, false);
 		if(Category->GetChildren().Num() > 0)
@@ -4494,9 +4494,9 @@ void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraS
 		}
 	}
 
-	auto SortRootChildrenPredicate = ([&](UNiagaraHierarchyItemBase& ItemA, UNiagaraHierarchyItemBase& ItemB)
+	auto SortRootChildrenPredicate = ([&](UHierarchyElement& ItemA, UHierarchyElement& ItemB)
 	{
-		if(ItemA.IsA<UNiagaraHierarchyCategory>() && ItemB.IsA<UNiagaraHierarchyCategory>())
+		if(ItemA.IsA<UHierarchyCategory>() && ItemB.IsA<UHierarchyCategory>())
 		{
 			if(CategoryMinimumInputSortOrderMap[&ItemA] != CategoryMinimumInputSortOrderMap[&ItemB])
 			{
@@ -4507,12 +4507,12 @@ void UNiagaraGraph::MigrateParameterScriptDataToHierarchyRoot(FVersionedNiagaraS
 		}
 
 		// Categories always come after items to ensure consistency with old behavior
-		if(ItemA.IsA<UNiagaraHierarchyCategory>() && ItemB.IsA<UNiagaraHierarchyItem>())
+		if(ItemA.IsA<UHierarchyCategory>() && ItemB.IsA<UHierarchyItem>())
 		{
 			return false;
 		}
 			
-		if(ItemB.IsA<UNiagaraHierarchyCategory>() && ItemA.IsA<UNiagaraHierarchyItem>())
+		if(ItemB.IsA<UHierarchyCategory>() && ItemA.IsA<UHierarchyItem>())
 		{
 			return true;
 		}

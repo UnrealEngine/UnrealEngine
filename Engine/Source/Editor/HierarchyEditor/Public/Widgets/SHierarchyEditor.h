@@ -5,28 +5,28 @@
 #include "CoreMinimal.h"
 #include "SDropTarget.h"
 #include "IDetailsView.h"
-#include "NiagaraEditorStyle.h"
+#include "HierarchyEditorStyle.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Styling/SlateTypes.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Misc/NotifyHook.h"
 #include "UObject/GCObject.h"
 
-class UNiagaraHierarchyViewModelBase;
-class UNiagaraHierarchySection;
-struct FNiagaraHierarchyItemViewModelBase;
-struct FNiagaraHierarchySectionViewModel;
+class UHierarchyViewModelBase;
+class UHierarchySection;
+struct FHierarchyElementViewModel;
+struct FHierarchySectionViewModel;
 
-class SNiagaraHierarchySection : public SCompoundWidget
+class HIERARCHYEDITOR_API SHierarchySection : public SCompoundWidget
 {
-	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FNiagaraHierarchySectionViewModel> SectionViewModel)
+	DECLARE_DELEGATE_OneParam(FOnSectionActivated, TSharedPtr<FHierarchySectionViewModel> SectionViewModel)
 	
-	SLATE_BEGIN_ARGS(SNiagaraHierarchySection)
+	SLATE_BEGIN_ARGS(SHierarchySection)
 		: _bForbidDropOn(false)
 		{}
 		SLATE_ATTRIBUTE(ECheckBoxState, IsSectionActive)
@@ -35,15 +35,15 @@ class SNiagaraHierarchySection : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedPtr<struct FNiagaraHierarchySectionViewModel> InSection, TWeakObjectPtr<UNiagaraHierarchyViewModelBase> HierarchyViewModel);
-	virtual ~SNiagaraHierarchySection() override;
+	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchySectionViewModel> InSection, TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel);
+	virtual ~SHierarchySection() override;
 
 	bool OnCanAcceptDrop(TSharedPtr<FDragDropOperation> DragDropOperation, EItemDropZone ItemDropZone) const;
 	FReply OnDroppedOn(const FGeometry&, const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const;
 
 	void TryEnterEditingMode() const;
 
-	TSharedPtr<struct FNiagaraHierarchySectionViewModel> GetSectionViewModel();
+	TSharedPtr<struct FHierarchySectionViewModel> GetSectionViewModel();
 private:
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
@@ -56,7 +56,7 @@ private:
 	
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
-	UNiagaraHierarchySection* TryGetSectionData() const;
+	UHierarchySection* TryGetSectionData() const;
 
 	FText GetText() const;
 	FText GetTooltipText() const;
@@ -72,8 +72,8 @@ private:
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 	TSharedPtr<SCheckBox> CheckBox;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
-	TWeakObjectPtr<UNiagaraHierarchyViewModelBase> HierarchyViewModel;
-	TSharedPtr<FNiagaraHierarchySectionViewModel> SectionViewModel;
+	TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel;
+	TSharedPtr<FHierarchySectionViewModel> SectionViewModel;
 private:
 	TAttribute<ECheckBoxState> IsSectionActive;
 	FOnSectionActivated OnSectionActivatedDelegate;
@@ -81,15 +81,15 @@ private:
 	mutable bool bDraggedOn = false;
 };
 
-class SNiagaraHierarchyEditor : public SCompoundWidget, public FGCObject, public FNotifyHook
+class HIERARCHYEDITOR_API SHierarchyEditor : public SCompoundWidget, public FGCObject, public FNotifyHook
 {
-	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateRowContentWidget, TSharedRef<FNiagaraHierarchyItemViewModelBase> HierarchyItem);
-	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateCustomDetailsPanelNameWidget, TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyItem);
+	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateRowContentWidget, TSharedRef<FHierarchyElementViewModel> HierarchyElement);
+	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateCustomDetailsPanelNameWidget, TSharedPtr<FHierarchyElementViewModel> HierarchyElement);
 
-	SLATE_BEGIN_ARGS(SNiagaraHierarchyEditor)
+	SLATE_BEGIN_ARGS(SHierarchyEditor)
 		: _bReadOnly(true)
 		, _ItemRowStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
-		, _CategoryRowStyle(&FNiagaraEditorStyle::Get().GetWidgetStyle<FTableRowStyle>("NiagaraEditor.HierarchyEditor.Row.Category"))
+		, _CategoryRowStyle(&FHierarchyEditorStyle::Get().GetWidgetStyle<FTableRowStyle>("HierarchyEditor.Row.Category"))
 	{}
 		SLATE_ARGUMENT(bool, bReadOnly)
 		SLATE_EVENT(FOnGenerateRowContentWidget, OnGenerateRowContentWidget)
@@ -99,8 +99,8 @@ class SNiagaraHierarchyEditor : public SCompoundWidget, public FGCObject, public
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TObjectPtr<UNiagaraHierarchyViewModelBase> InHierarchyViewModel);
-	virtual ~SNiagaraHierarchyEditor() override;
+	void Construct(const FArguments& InArgs, TObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel);
+	virtual ~SHierarchyEditor() override;
 
 	void RefreshSourceItems();
 	void RefreshAllViews(bool bFullRefresh = false);
@@ -112,18 +112,18 @@ public:
 	void RefreshSectionsView();
 	void RequestRefreshSectionsViewNextFrame();
 
-	void NavigateToHierarchyItem(FNiagaraHierarchyIdentity Identity) const;
-	void NavigateToHierarchyItem(TSharedPtr<FNiagaraHierarchyItemViewModelBase> Item) const;
-	bool IsItemSelected(TSharedPtr<FNiagaraHierarchyItemViewModelBase> Item) const;
+	void NavigateToHierarchyElement(FHierarchyElementIdentity Identity) const;
+	void NavigateToHierarchyElement(TSharedPtr<FHierarchyElementViewModel> Item) const;
+	bool IsItemSelected(TSharedPtr<FHierarchyElementViewModel> Item) const;
 	
 private:
 	// need to do this to enable focus so we can handle shortcuts
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	
-	TSharedRef<ITableRow> GenerateSourceItemRow(TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
-	TSharedRef<ITableRow> GenerateHierarchyItemRow(TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
+	TSharedRef<ITableRow> GenerateSourceItemRow(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
+	TSharedRef<ITableRow> GenerateHierarchyItemRow(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, const TSharedRef<STableViewBase>& TableViewBase);
 
-	bool FilterForSourceSection(TSharedPtr<const FNiagaraHierarchyItemViewModelBase> ItemViewModel) const;
+	bool FilterForSourceSection(TSharedPtr<const FHierarchyElementViewModel> ItemViewModel) const;
 private:
 	void Reinitialize();
 
@@ -131,33 +131,36 @@ private:
 	void UnbindFromHierarchyRootViewModel() const;
 	
 	/** Source items reflect the base, unedited status of items to edit into a hierarchy */
-	const TArray<TSharedPtr<FNiagaraHierarchyItemViewModelBase>>& GetSourceItems() const;
+	const TArray<TSharedPtr<FHierarchyElementViewModel>>& GetSourceItems() const;
 	
 	bool IsDetailsPanelEditingAllowed() const;
+	
+	void ClearSourceItems() const;
 	
 	void RequestRenameSelectedItem();
 	bool CanRequestRenameSelectedItem() const;
 
-	void ClearSourceItems() const;
-
-	void DeleteItems(TArray<TSharedPtr<FNiagaraHierarchyItemViewModelBase>> ItemsToDelete) const;
+	void DeleteItems(TArray<TSharedPtr<FHierarchyElementViewModel>> ItemsToDelete) const;
 	void DeleteSelectedHierarchyItems() const;
-	bool CanDeleteSelectedHierarchyItems() const;
+	bool CanDeleteSelectedElements() const;
+
+	void NavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
+	bool CanNavigateToMatchingHierarchyElementFromSelectedSourceElement() const;
 
 	void DeleteActiveSection() const;
 	bool CanDeleteActiveSection() const;
 
-	void OnItemAdded(TSharedPtr<FNiagaraHierarchyItemViewModelBase> AddedItem);
-	void OnHierarchySectionActivated(TSharedPtr<FNiagaraHierarchySectionViewModel> Section);
-	void OnSourceSectionActivated(TSharedPtr<FNiagaraHierarchySectionViewModel> Section);
-	void OnHierarchySectionAdded(TSharedPtr<FNiagaraHierarchySectionViewModel> AddedSection);
-	void OnHierarchySectionDeleted(TSharedPtr<FNiagaraHierarchySectionViewModel> DeletedSection);
+	void OnElementAdded(TSharedPtr<FHierarchyElementViewModel> AddedItem);
+	void OnHierarchySectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
+	void OnSourceSectionActivated(TSharedPtr<FHierarchySectionViewModel> Section);
+	void OnHierarchySectionAdded(TSharedPtr<FHierarchySectionViewModel> AddedSection);
+	void OnHierarchySectionDeleted(TSharedPtr<FHierarchySectionViewModel> DeletedSection);
 
-	void SetActiveSourceSection(TSharedPtr<struct FNiagaraHierarchySectionViewModel>);
-	TSharedPtr<FNiagaraHierarchySectionViewModel> GetActiveSourceSection() const;
-	UNiagaraHierarchySection* GetActiveSourceSectionData() const;
+	void SetActiveSourceSection(TSharedPtr<struct FHierarchySectionViewModel>);
+	TSharedPtr<FHierarchySectionViewModel> GetActiveSourceSection() const;
+	UHierarchySection* GetActiveSourceSectionData() const;
 	
-	void OnSelectionChanged(TSharedPtr<FNiagaraHierarchyItemViewModelBase> HierarchyItem, ESelectInfo::Type Type, bool bFromHierarchy) const;
+	void OnSelectionChanged(TSharedPtr<FHierarchyElementViewModel> HierarchyItem, ESelectInfo::Type Type, bool bFromHierarchy) const;
 
 	void RunSourceSearch();
 	void OnSourceSearchTextChanged(const FText& Text);
@@ -168,13 +171,16 @@ private:
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
+	FReply OnAddCategoryClicked() const;
+	FReply OnAddSectionClicked() const;
+
 	TSharedPtr<SWidget> SummonContextMenuForSelectedRows(bool bFromHierarchy) const;
 
 	struct FSearchItem
 	{
-		TArray<TSharedPtr<FNiagaraHierarchyItemViewModelBase>> Path;
+		TArray<TSharedPtr<FHierarchyElementViewModel>> Path;
 
-		TSharedPtr<FNiagaraHierarchyItemViewModelBase> GetEntry() const
+		TSharedPtr<FHierarchyElementViewModel> GetEntry() const
 		{
 			return Path.Num() > 0 ? 
 				Path[Path.Num() - 1] : 
@@ -188,13 +194,13 @@ private:
 	};
 
 	/** This will recursively generated parent chain paths for all items within the given root. Used for expansion purposes. */
-	void GenerateSearchItems(TSharedRef<FNiagaraHierarchyItemViewModelBase> Root, TArray<TSharedPtr<FNiagaraHierarchyItemViewModelBase>> ParentChain, TArray<FSearchItem>& OutSearchItems);
+	void GenerateSearchItems(TSharedRef<FHierarchyElementViewModel> Root, TArray<TSharedPtr<FHierarchyElementViewModel>> ParentChain, TArray<FSearchItem>& OutSearchItems);
 	void ExpandSourceSearchResults();
 	void SelectNextSourceSearchResult();
 	void SelectPreviousSourceSearchResult();
 	TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
 	
-	FNiagaraHierarchyItemViewModelBase::FCanPerformActionResults CanDropOnRoot(TSharedPtr<FNiagaraHierarchyItemViewModelBase> DraggedItem) const;
+	FHierarchyElementViewModel::FCanPerformActionResults CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
 
 	/** Callback functions for the root widget */
 	FReply HandleHierarchyRootDrop(const FGeometry&, const FDragDropEvent& DragDropEvent) const;
@@ -208,7 +214,7 @@ private:
 
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 private:
-	TWeakObjectPtr<UNiagaraHierarchyViewModelBase> HierarchyViewModel;
+	TWeakObjectPtr<UHierarchyViewModelBase> HierarchyViewModel;
 	
 	TArray<FSearchItem> SourceSearchResults;
 	TOptional<FSearchItem> FocusedSearchResult;
@@ -216,14 +222,14 @@ private:
 	const FTableRowStyle* CategoryRowStyle = nullptr;
 	const FTableRowStyle* ItemRowStyle = nullptr;
 	
-	mutable TWeakPtr<FNiagaraHierarchyItemViewModelBase> SelectedDetailsPanelItemViewModel;
+	mutable TWeakPtr<FHierarchyElementViewModel> SelectedDetailsPanelItemViewModel;
 
 private:
-	TObjectPtr<UNiagaraHierarchyRoot> SourceRoot = nullptr;
-	TSharedPtr<FNiagaraHierarchyRootViewModel> SourceRootViewModel;
-	TSharedPtr<STreeView<TSharedPtr<FNiagaraHierarchyItemViewModelBase>>> SourceTreeView;
-	TSharedPtr<STreeView<TSharedPtr<FNiagaraHierarchyItemViewModelBase>>> HierarchyTreeView;
-	TWeakPtr<struct FNiagaraHierarchySectionViewModel> ActiveSourceSection;
+	TObjectPtr<UHierarchyRoot> SourceRoot = nullptr;
+	TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel;
+	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> SourceTreeView;
+	TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> HierarchyTreeView;
+	TWeakPtr<struct FHierarchySectionViewModel> ActiveSourceSection;
 	TSharedPtr<class SWrapBox> SourceSectionBox;
 	TSharedPtr<class SWrapBox> HierarchySectionBox;
 	TSharedPtr<SSearchBox> SourceSearchBox;
@@ -236,15 +242,15 @@ private:
 	TSharedPtr<FActiveTimerHandle> RefreshSectionsViewNextFrameHandle;
 };
 
-class SNiagaraHierarchyCategory : public SCompoundWidget
+class HIERARCHYEDITOR_API SHierarchyCategory : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SNiagaraHierarchyCategory)
+	SLATE_BEGIN_ARGS(SHierarchyCategory)
 	{}
 		SLATE_EVENT(FIsSelected, IsSelected)
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedPtr<struct FNiagaraHierarchyCategoryViewModel> InCategoryViewModel);
+	void Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchyCategoryViewModel> InCategoryViewModel);
 
 	void EnterEditingMode() const;
 	bool OnVerifyCategoryRename(const FText& NewName, FText& OutTooltip) const;
@@ -253,26 +259,26 @@ public:
 	void OnRenameCategory(const FText& NewText, ETextCommit::Type) const;
 	
 private:
-	TWeakPtr<struct FNiagaraHierarchyCategoryViewModel> CategoryViewModel;
+	TWeakPtr<struct FHierarchyCategoryViewModel> CategoryViewModel;
 	TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
 };
 
-class SNiagaraSectionDragDropTarget : public SDropTarget
+class SSectionDragDropTarget : public SDropTarget
 {
 public:
-	SLATE_BEGIN_ARGS(SNiagaraSectionDragDropTarget)
+	SLATE_BEGIN_ARGS(SSectionDragDropTarget)
 		: _DropTargetArgs(SDropTarget::FArguments())
 	{}	
 		SLATE_ARGUMENT(SDropTarget::FArguments, DropTargetArgs)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<FNiagaraHierarchySectionViewModel> OwningSection, EItemDropZone ItemDropZone);
+	void Construct(const FArguments& InArgs, TSharedPtr<FHierarchySectionViewModel> OwningSection, EItemDropZone ItemDropZone);
 	
 	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
 
 private:
-	TSharedPtr<FNiagaraHierarchySectionViewModel> OwningSection;
+	TSharedPtr<FHierarchySectionViewModel> OwningSection;
 	/** The drop zone this drop target represents */
 	EItemDropZone DropZone = EItemDropZone::OntoItem;
 };

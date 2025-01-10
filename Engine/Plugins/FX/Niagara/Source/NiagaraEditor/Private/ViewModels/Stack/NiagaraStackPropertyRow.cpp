@@ -8,7 +8,7 @@
 #include "PropertyHandle.h"
 #include "IDetailPropertyRow.h"
 #include "ScopedTransaction.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackPropertyRow)
 
@@ -342,9 +342,9 @@ bool UNiagaraStackPropertyRow::SupportsSummaryView() const
 	return OwnerGuid.IsSet() && OwnerGuid->IsValid() && DetailTreeNode->GetNodeType() == EDetailNodeType::Item;
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackPropertyRow::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackPropertyRow::DetermineSummaryIdentity() const
 {
-	FNiagaraHierarchyIdentity Identity;
+	FHierarchyElementIdentity Identity;
 	Identity.Guids.Add(OwnerGuid.GetValue());
 	Identity.Names.Add(DetailTreeNode->GetNodeName());
 	return Identity;

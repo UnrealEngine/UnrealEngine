@@ -32,7 +32,7 @@
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapFor.h"
 #include "Materials/MaterialInterface.h"
-
+#include "ScopedTransaction.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 

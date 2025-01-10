@@ -2,14 +2,14 @@
 
 #pragma once
 
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraUserParametersHierarchyViewModel.generated.h"
 
 class FNiagaraSystemViewModel;
 
 UCLASS()
-class UNiagaraHierarchyUserParameterRefreshContext : public UNiagaraHierarchyDataRefreshContext
+class UNiagaraHierarchyUserParameterRefreshContext : public UHierarchyDataRefreshContext
 {
 	GENERATED_BODY()
 
@@ -22,7 +22,7 @@ private:
 };
 
 UCLASS()
-class UNiagaraHierarchyUserParameter : public UNiagaraHierarchyItem
+class UNiagaraHierarchyUserParameter : public UHierarchyItem
 {
 	GENERATED_BODY()
 
@@ -42,10 +42,10 @@ private:
 	TObjectPtr<UNiagaraScriptVariable> UserParameterScriptVariable;
 };
 
-struct FNiagaraHierarchyUserParameterViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchyUserParameterViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyUserParameterViewModel(UNiagaraHierarchyUserParameter* InItem, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraHierarchyViewModelBase> InHierarchyViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(InItem, InParent, InHierarchyViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchyUserParameterViewModel(UNiagaraHierarchyUserParameter* InItem, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UHierarchyViewModelBase> InHierarchyViewModel)
+	: FHierarchyItemViewModel(InItem, InParent, InHierarchyViewModel) {}
 	
 	/** For editing in the details panel we want to handle the script variable that is represented by the hierarchy item, not the hierarchy item itself. */
 	virtual UObject* GetDataForEditing() override;
@@ -53,11 +53,11 @@ struct FNiagaraHierarchyUserParameterViewModel : public FNiagaraHierarchyItemVie
 	virtual bool AllowEditingInDetailsPanel() const override { return true; }
 
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override;
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override;
 };
 
 UCLASS()
-class UNiagaraUserParametersHierarchyViewModel : public UNiagaraHierarchyViewModelBase
+class UNiagaraUserParametersHierarchyViewModel : public UHierarchyViewModelBase
 {
 	GENERATED_BODY()
 public:
@@ -70,13 +70,13 @@ public:
 
 	void Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel);
 	
-	virtual UNiagaraHierarchyRoot* GetHierarchyRoot() const override;
-	virtual TSharedPtr<FNiagaraHierarchyItemViewModelBase> CreateViewModelForData(UNiagaraHierarchyItemBase* ItemBase, TSharedPtr<FNiagaraHierarchyItemViewModelBase> Parent) override;
+	virtual UHierarchyRoot* GetHierarchyRoot() const override;
+	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* ItemBase, TSharedPtr<FHierarchyElementViewModel> Parent) override;
 	
-	virtual void PrepareSourceItems(UNiagaraHierarchyRoot* SourceRoot, TSharedPtr<FNiagaraHierarchyRootViewModel>) override;
+	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel>) override;
 	virtual void SetupCommands() override;
 	
-	virtual TSharedRef<FNiagaraHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FNiagaraHierarchyItemViewModelBase> Item) override;
+	virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item) override;
 	
 	virtual bool SupportsDetailsPanel() override { return true; }
 	virtual TArray<TTuple<UClass*, FOnGetDetailCustomizationInstance>> GetInstanceCustomizations() override;
@@ -86,16 +86,16 @@ private:
 	TWeakPtr<FNiagaraSystemViewModel> SystemViewModelWeak;
 };
 
-class FNiagaraUserParameterHierarchyDragDropOp : public FNiagaraHierarchyDragDropOp
+class FNiagaraUserParameterHierarchyDragDropOp : public FHierarchyDragDropOp
 {
 public:
-	DRAG_DROP_OPERATOR_TYPE(FNiagaraUserParameterHierarchyDragDropOp, FNiagaraHierarchyDragDropOp)
+	DRAG_DROP_OPERATOR_TYPE(FNiagaraUserParameterHierarchyDragDropOp, FHierarchyDragDropOp)
 
-	FNiagaraUserParameterHierarchyDragDropOp(TSharedPtr<FNiagaraHierarchyItemViewModelBase> UserParameterItem) : FNiagaraHierarchyDragDropOp(UserParameterItem) {}
+	FNiagaraUserParameterHierarchyDragDropOp(TSharedPtr<FHierarchyElementViewModel> UserParameterItem) : FHierarchyDragDropOp(UserParameterItem) {}
 
 	FNiagaraVariable GetUserParameter() const
 	{
-		const UNiagaraHierarchyUserParameter* HierarchyUserParameter = CastChecked<UNiagaraHierarchyUserParameter>(DraggedItem.Pin()->GetData());
+		const UNiagaraHierarchyUserParameter* HierarchyUserParameter = CastChecked<UNiagaraHierarchyUserParameter>(DraggedElement.Pin()->GetData());
 		return HierarchyUserParameter->GetUserParameter();
 	}
 	

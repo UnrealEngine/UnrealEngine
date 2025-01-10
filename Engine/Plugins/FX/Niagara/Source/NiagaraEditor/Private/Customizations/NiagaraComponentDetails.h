@@ -8,7 +8,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSimCacheCapture.h"
 #include "ViewModels/TNiagaraViewModelManager.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "NiagaraComponentDetails.generated.h"
 
 class UNiagaraSystem;

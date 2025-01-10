@@ -2,6 +2,8 @@
 
 #include "Widgets/SNiagaraScriptInputPreviewPanel.h"
 
+#include "HierarchyEditorStyle.h"
+#include "HierarchyViewModelBase.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraObjectSelection.h"
@@ -10,7 +12,6 @@
 #include "SlateOptMacros.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Toolkits/NiagaraScriptToolkit.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -55,7 +56,7 @@ void SNiagaraScriptInputPreviewPanel::Construct(const FArguments& InArgs, TShare
 		]
 		+ SVerticalBox::Slot()
 		[
-			SAssignNew(TreeView, STreeView<UNiagaraHierarchyItemBase*>)
+			SAssignNew(TreeView, STreeView<UHierarchyElement*>)
 			.TreeItemsSource(&RootArray)
 			.OnGenerateRow(this, &SNiagaraScriptInputPreviewPanel::OnGenerateRow)
 			.OnGetChildren(this, &SNiagaraScriptInputPreviewPanel::OnGetChildren)
@@ -78,7 +79,7 @@ void SNiagaraScriptInputPreviewPanel::Refresh()
 		return;
 	}
 	
-	TWeakObjectPtr<UNiagaraHierarchyRoot> Root = ScriptToolkit.Pin()->GetHierarchyViewModel()->GetHierarchyRoot();
+	TWeakObjectPtr<UHierarchyRoot> Root = ScriptToolkit.Pin()->GetHierarchyViewModel()->GetHierarchyRoot();
 	if(Root.IsValid())
 	{
 		TransientLeftoverParameters.Empty();
@@ -124,25 +125,25 @@ void SNiagaraScriptInputPreviewPanel::Refresh()
 	}
 }
 
-TSharedRef<ITableRow> SNiagaraScriptInputPreviewPanel::OnGenerateRow(UNiagaraHierarchyItemBase* Item, const TSharedRef<STableViewBase>& TableViewBase) const
+TSharedRef<ITableRow> SNiagaraScriptInputPreviewPanel::OnGenerateRow(UHierarchyElement* Item, const TSharedRef<STableViewBase>& TableViewBase) const
 {
-	TSharedPtr<STableRow<UNiagaraHierarchyItemBase*>> TableRow;
-	if(UNiagaraHierarchyCategory* Category = Cast<UNiagaraHierarchyCategory>(Item))
+	TSharedPtr<STableRow<UHierarchyElement*>> TableRow;
+	if(UHierarchyCategory* Category = Cast<UHierarchyCategory>(Item))
 	{		
-		TableRow = SNew(STableRow<UNiagaraHierarchyItemBase*>, TableViewBase)
-		.ToolTipText_UObject(Category, &UNiagaraHierarchyCategory::GetTooltip)
-		.Style(FNiagaraEditorStyle::Get(), "NiagaraEditor.HierarchyEditor.Row.Category")
+		TableRow = SNew(STableRow<UHierarchyElement*>, TableViewBase)
+		.ToolTipText_UObject(Category, &UHierarchyCategory::GetTooltip)
+		.Style(FHierarchyEditorStyle::Get(), "HierarchyEditor.Row.Category")
 		.Padding(FMargin(0.f, 6.f))
 		[
 			SNew(SRichTextBlock)
-			.Text_UObject(Item, &UNiagaraHierarchyItemBase::ToText)
+			.Text_UObject(Item, &UHierarchyElement::ToText)
 			.TextStyle(&FNiagaraEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("NiagaraEditor.Parameters.HeaderText"))
 		];
 	}
 	else if(UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(Item))
 	{
-		TWeakObjectPtr<UNiagaraHierarchyItemBase> WeakItem = ScriptParameter;
-		TableRow = SNew(STableRow<UNiagaraHierarchyItemBase*>, TableViewBase)
+		TWeakObjectPtr<UHierarchyElement> WeakItem = ScriptParameter;
+		TableRow = SNew(STableRow<UHierarchyElement*>, TableViewBase)
 		.ToolTipText_UObject(ScriptParameter, &UNiagaraHierarchyScriptParameter::GetTooltip)
 		.Padding(FMargin(0.f, 2.f))
 		[
@@ -153,7 +154,7 @@ TSharedRef<ITableRow> SNiagaraScriptInputPreviewPanel::OnGenerateRow(UNiagaraHie
 	return TableRow.ToSharedRef();
 }
 
-void SNiagaraScriptInputPreviewPanel::OnGetChildren(UNiagaraHierarchyItemBase* Item, TArray<UNiagaraHierarchyItemBase*>& OutChildren) const
+void SNiagaraScriptInputPreviewPanel::OnGetChildren(UHierarchyElement* Item, TArray<UHierarchyElement*>& OutChildren) const
 {
 	OutChildren.Append(Item->GetChildrenMutable());
 }
@@ -179,7 +180,7 @@ void SNiagaraScriptInputPreviewPanel::OnSearchTextChanged(const FText& Text)
 		FString TextAsString = Text.ToString();;
 
 		TArray<FSearchItem> SearchItems;
-		for(UNiagaraHierarchyItemBase* RootItem : RootArray)
+		for(UHierarchyElement* RootItem : RootArray)
 		{
 			GenerateSearchItems(RootItem, {}, SearchItems);
 			
@@ -230,12 +231,12 @@ void SNiagaraScriptInputPreviewPanel::OnSearchButtonClicked(SSearchBox::SearchDi
 	}
 }
 
-void SNiagaraScriptInputPreviewPanel::GenerateSearchItems(UNiagaraHierarchyItemBase* InRoot, TArray<UNiagaraHierarchyItemBase*> ParentChain, TArray<FSearchItem>& OutSearchItems)
+void SNiagaraScriptInputPreviewPanel::GenerateSearchItems(UHierarchyElement* InRoot, TArray<UHierarchyElement*> ParentChain, TArray<FSearchItem>& OutSearchItems)
 {
-	const TArray<UNiagaraHierarchyItemBase*>& Children = InRoot->GetChildren();
+	const TArray<UHierarchyElement*>& Children = InRoot->GetChildren();
 	ParentChain.Add(InRoot);
 	OutSearchItems.Add(FSearchItem{ParentChain});
-	for(UNiagaraHierarchyItemBase* Child : Children)
+	for(UHierarchyElement* Child : Children)
 	{
 		GenerateSearchItems(Child, ParentChain, OutSearchItems);
 	}
@@ -247,7 +248,7 @@ void SNiagaraScriptInputPreviewPanel::ExpandSourceSearchResults()
 
 	for(FSearchItem& SearchResult : SearchResults)
 	{
-		for(UNiagaraHierarchyItemBase* EntryInPath : SearchResult.Path)
+		for(UHierarchyElement* EntryInPath : SearchResult.Path)
 		{
 			TreeView->SetItemExpansion(EntryInPath, true);
 		}

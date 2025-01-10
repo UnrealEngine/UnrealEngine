@@ -577,7 +577,7 @@ public:
 	NIAGARAEDITOR_API void PasteStackNote();
 	
 	virtual bool SupportsSummaryView() const { return false; }
-	NIAGARAEDITOR_API virtual struct FNiagaraHierarchyIdentity DetermineSummaryIdentity() const;
+	NIAGARAEDITOR_API virtual struct FHierarchyElementIdentity DetermineSummaryIdentity() const;
 	NIAGARAEDITOR_API bool IsInSummaryView() const;
 	NIAGARAEDITOR_API bool IsAnyParentInSummaryView() const;
 	NIAGARAEDITOR_API bool IsAnyChildInSummaryView(bool bRecursive = false) const;

@@ -158,7 +158,7 @@ void UNiagaraStackSimulationStagePropertiesItem::RefreshChildrenInternal(const T
 	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackSimulationStagePropertiesItem::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackSimulationStagePropertiesItem::DetermineSummaryIdentity() const
 {
 	return UNiagaraHierarchySimStageProperties::MakeIdentity(*GetSimulationStage().Get());
 }
@@ -452,9 +452,9 @@ FText UNiagaraStackSimulationStageGroup::GetInheritanceMessage() const
 	return LOCTEXT("SimulationStageGroupInheritanceMessage", "This simulation stage is inherited from a parent emitter.  Inherited\nsimulation stages can only be deleted while editing the parent emitter.");
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackSimulationStageGroup::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackSimulationStageGroup::DetermineSummaryIdentity() const
 {
-	FNiagaraHierarchyIdentity Identity;
+	FHierarchyElementIdentity Identity;
 	Identity.Guids.Add(GetSimulationStage()->GetMergeId());
 	return Identity;
 }

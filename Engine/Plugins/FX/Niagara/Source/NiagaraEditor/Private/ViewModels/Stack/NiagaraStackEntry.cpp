@@ -12,7 +12,7 @@
 #include "NiagaraScriptMergeManager.h"
 #include "Misc/SecureHash.h"
 #include "ScopedTransaction.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
 #include "ViewModels/Stack/NiagaraStackClipboardUtilities.h"
 
@@ -1255,9 +1255,9 @@ void UNiagaraStackEntry::PasteStackNote()
 	}
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackEntry::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackEntry::DetermineSummaryIdentity() const
 {
-	return FNiagaraHierarchyIdentity();
+	return FHierarchyElementIdentity();
 }
 
 bool UNiagaraStackEntry::IsInSummaryView() const
@@ -1266,7 +1266,7 @@ bool UNiagaraStackEntry::IsInSummaryView() const
 	{
 		if(SupportsSummaryView())
 		{
-			FNiagaraHierarchyIdentity Identity = DetermineSummaryIdentity();
+			FHierarchyElementIdentity Identity = DetermineSummaryIdentity();
 			if(Identity.IsValid())
 			{
 				return GetEmitterViewModel()->GetSummaryHierarchyViewModel()->GetHierarchyRootViewModel()->FindViewModelForChild(Identity, true) != nullptr;
@@ -1329,7 +1329,7 @@ bool UNiagaraStackEntry::ExistsInParentEmitterSummary() const
 		if(GetEmitterViewModel()->GetParentEmitter().Emitter != nullptr)
 		{
 			FVersionedNiagaraEmitter BaseEmitter = GetEmitterViewModel()->GetParentEmitter();
-			FNiagaraHierarchyIdentity Identity = DetermineSummaryIdentity();
+			FHierarchyElementIdentity Identity = DetermineSummaryIdentity();
 			if(BaseEmitter.GetEmitterData() != nullptr && Identity.IsValid())
 			{
 				return Cast<UNiagaraEmitterEditorData>(BaseEmitter.GetEmitterData()->GetEditorData())->GetSummaryRoot()->FindChildWithIdentity(Identity, true) != nullptr;

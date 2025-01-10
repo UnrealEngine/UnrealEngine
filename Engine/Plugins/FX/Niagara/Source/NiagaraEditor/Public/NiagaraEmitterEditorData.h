@@ -5,7 +5,7 @@
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEditorCommon.h"
 #include "NiagaraStackSection.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "NiagaraEmitterEditorData.generated.h"
 
 class UNiagaraStackEditorData;
@@ -44,8 +44,8 @@ public:
 	NIAGARAEDITOR_API void SetShowSummaryView(bool bInShouldShowSummaryView);
 	NIAGARAEDITOR_API void ToggleShowSummaryView();
 	
-	UNiagaraHierarchyRoot* GetSummaryRoot() const { return SummaryViewRoot; }
-	const TArray<UNiagaraHierarchySection*>& GetSummarySections() const;
+	UHierarchyRoot* GetSummaryRoot() const { return SummaryViewRoot; }
+	const TArray<UHierarchySection*>& GetSummarySections() const;
 
 	UTexture2D* GetThumbnail() const { return EmitterThumbnail; }
 	void SetThumbnail(UTexture2D* InThumbnail) { EmitterThumbnail = InThumbnail; OnPersistentDataChanged().Broadcast(); }
@@ -70,7 +70,7 @@ private:
 	TArray<FNiagaraStackSection> SummarySections_DEPRECATED;
 
 	UPROPERTY()
-	TObjectPtr<UNiagaraHierarchyRoot> SummaryViewRoot = nullptr;
+	TObjectPtr<UHierarchyRoot> SummaryViewRoot = nullptr;
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> EmitterThumbnail = nullptr;

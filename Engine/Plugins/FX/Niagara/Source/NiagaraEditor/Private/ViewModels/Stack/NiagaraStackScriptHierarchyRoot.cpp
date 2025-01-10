@@ -49,23 +49,23 @@ void UNiagaraStackScriptHierarchyRoot::FinalizeInternal()
 	Super::FinalizeInternal();
 }
 
-const TArray<UNiagaraHierarchySection*>& UNiagaraStackScriptHierarchyRoot::GetSections() const
+const TArray<UHierarchySection*>& UNiagaraStackScriptHierarchyRoot::GetSections() const
 {
 	if(OwningFunctionCallNode->GetCalledUsage() == ENiagaraScriptUsage::Module)
 	{
 		return GetScriptParameterHierarchyRoot()->GetSectionData();
 	}
 	
-	static TArray<UNiagaraHierarchySection*> Dummy;
+	static TArray<UHierarchySection*> Dummy;
 	return Dummy;
 }
 
-const UNiagaraHierarchySection* UNiagaraStackScriptHierarchyRoot::GetActiveSection() const
+const UHierarchySection* UNiagaraStackScriptHierarchyRoot::GetActiveSection() const
 {
 	return ActiveSection.IsValid() ? ActiveSection.Get() : nullptr;
 }
 
-void UNiagaraStackScriptHierarchyRoot::SetActiveSection(const UNiagaraHierarchySection* InActiveSection)
+void UNiagaraStackScriptHierarchyRoot::SetActiveSection(const UHierarchySection* InActiveSection)
 {
 	ActiveSection = InActiveSection;
 	
@@ -81,7 +81,7 @@ void UNiagaraStackScriptHierarchyRoot::SetActiveSection(const UNiagaraHierarchyS
 	RefreshFilteredChildren();
 }
 
-UNiagaraHierarchyRoot* UNiagaraStackScriptHierarchyRoot::GetScriptParameterHierarchyRoot() const
+UHierarchyRoot* UNiagaraStackScriptHierarchyRoot::GetScriptParameterHierarchyRoot() const
 {
 	return OwningFunctionCallNode->GetFunctionScriptSource()->NodeGraph->GetScriptParameterHierarchyRoot();
 }
@@ -195,7 +195,7 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 		}
 	}
 	
-	for(const UNiagaraHierarchyItemBase* ChildHierarchyItem : GetScriptParameterHierarchyRoot()->GetChildren())
+	for(const UHierarchyElement* ChildHierarchyItem : GetScriptParameterHierarchyRoot()->GetChildren())
 	{
 		if(const UNiagaraHierarchyScriptParameter* HierarchyParameter = Cast<UNiagaraHierarchyScriptParameter>(ChildHierarchyItem))
 		{
@@ -227,7 +227,7 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 			NewChildren.AddUnique(InputChild);
 		}
 		
-		if(const UNiagaraHierarchyCategory* HierarchyCategory = Cast<UNiagaraHierarchyCategory>(ChildHierarchyItem))
+		if(const UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(ChildHierarchyItem))
 		{
 			// Try to find an already existing category to reuse
 			UNiagaraStackScriptHierarchyCategory* StackCategory = FindCurrentChildOfTypeByPredicate<UNiagaraStackScriptHierarchyCategory>(CurrentChildren,
@@ -281,9 +281,9 @@ void UNiagaraStackScriptHierarchyRoot::RefreshChildrenInternal(const TArray<UNia
 	}
 }
 
-const UNiagaraHierarchySection* UNiagaraStackScriptHierarchyRoot::FindSectionByName(FName SectionName)
+const UHierarchySection* UNiagaraStackScriptHierarchyRoot::FindSectionByName(FName SectionName)
 {
-	UNiagaraHierarchySection* const* FoundSection = GetSections().FindByPredicate([SectionName](UNiagaraHierarchySection* SectionCandidate)
+	UHierarchySection* const* FoundSection = GetSections().FindByPredicate([SectionName](UHierarchySection* SectionCandidate)
 	{
 		return SectionCandidate->GetSectionName() == SectionName;
 	});

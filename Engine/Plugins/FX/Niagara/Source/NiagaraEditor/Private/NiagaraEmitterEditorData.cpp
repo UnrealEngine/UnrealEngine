@@ -21,7 +21,7 @@ const FName UNiagaraEmitterEditorData::PrivateMemberNames::SummarySections = GET
 UNiagaraEmitterEditorData::UNiagaraEmitterEditorData(const FObjectInitializer& ObjectInitializer)
 {
 	StackEditorData = ObjectInitializer.CreateDefaultSubobject<UNiagaraStackEditorData>(this, TEXT("StackEditorData"));
-	SummaryViewRoot = CreateDefaultSubobject<UNiagaraHierarchyRoot>(TEXT("SummaryViewRoot"));
+	SummaryViewRoot = CreateDefaultSubobject<UHierarchyRoot>(TEXT("SummaryViewRoot"));
 	
 	if (StackEditorData != nullptr)
 	{
@@ -62,15 +62,15 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 		}
 	}
 
-	auto GenerateStableIdentityForCategories = [](UNiagaraHierarchyCategory* Category) -> TArray<FName>
+	auto GenerateStableIdentityForCategories = [](UHierarchyCategory* Category) -> TArray<FName>
 	{
 		TArray<FName> CategoryNameChain;
 		
-		const UNiagaraHierarchyCategory* OuterCategory = Category;
+		const UHierarchyCategory* OuterCategory = Category;
 
 		CategoryNameChain.Add(Category->GetCategoryName());
 
-		for (; OuterCategory != nullptr; OuterCategory = OuterCategory->GetTypedOuter<UNiagaraHierarchyCategory>() )
+		for (; OuterCategory != nullptr; OuterCategory = OuterCategory->GetTypedOuter<UHierarchyCategory>() )
 		{
 			if(OuterCategory != nullptr)
 			{
@@ -83,16 +83,16 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 	
 	TArray<UNiagaraNodeFunctionCall*> ModuleNodes = FNiagaraStackGraphUtilities::GetAllModuleNodes(EmitterGraph);
 	
-	TMap<FName, UNiagaraHierarchySection*> Sections;
-	TMap<FName, UNiagaraHierarchyCategory*> IdentityCategoryMap;
+	TMap<FName, UHierarchySection*> Sections;
+	TMap<FName, UHierarchyCategory*> IdentityCategoryMap;
 	TMap<FName, FName> SectionCategoryMapping;
 	if(SummarySections_DEPRECATED.Num() > 0)
 	{
 		for(FNiagaraStackSection& StackSection : SummarySections_DEPRECATED)
 		{
 			FText SectionDisplayName = StackSection.SectionDisplayName.IsEmptyOrWhitespace() ? FText::FromName(StackSection.SectionIdentifier) : StackSection.SectionDisplayName;
-			UNiagaraHierarchySection* Section = SummaryViewRoot->AddSection(SectionDisplayName);
-			FNiagaraHierarchyIdentity SectionIdentity;
+			UHierarchySection* Section = SummaryViewRoot->AddSection(SectionDisplayName);
+			FHierarchyElementIdentity SectionIdentity;
 			SectionIdentity.Names.Add(StackSection.SectionIdentifier);
 			Section->SetIdentity(SectionIdentity);
 			
@@ -101,7 +101,7 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 			for(const FText& CategoryIdentity : StackSection.Categories)
 			{
 				FName CategoryName = FName(CategoryIdentity.ToString());
-				UNiagaraHierarchyCategory* HierarchyCategory = SummaryViewRoot->AddChild<UNiagaraHierarchyCategory>();
+				UHierarchyCategory* HierarchyCategory = SummaryViewRoot->AddChild<UHierarchyCategory>();
 				HierarchyCategory->SetSection(Section);
 				HierarchyCategory->SetCategoryName(CategoryName);
 				IdentityCategoryMap.Add(CategoryName, HierarchyCategory);
@@ -115,17 +115,17 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 	if(SummaryViewFunctionInputMetadata_DEPRECATED.Num() > 0)
 	{
 		// we have a custom sort order cached explicitly for summary view. This takes precedence.
-		TMap<UNiagaraHierarchyItemBase*, int32> SummarySortOrder;
+		TMap<UHierarchyElement*, int32> SummarySortOrder;
 		// the original metadata defined in the script asset for a given input.
-		TMap<FNiagaraHierarchyIdentity, FNiagaraVariableMetaData> AssetVariableMetadata;
+		TMap<FHierarchyElementIdentity, FNiagaraVariableMetaData> AssetVariableMetadata;
 
 		// since the order in the new summary view data is completely explicit (or managed implicitly by certain classes)
 		// we have to sort inputs during transfer first by asset order, then summary sort order.
 		for(auto It = SummaryViewFunctionInputMetadata_DEPRECATED.CreateConstIterator(); It; ++It)
 		{
 			// The input identity we are constructing from the function call node guid & the variable guid
-			FNiagaraHierarchyIdentity ParentInputIdentity;
-			TArray<FNiagaraHierarchyIdentity> ChildInputIdentities;
+			FHierarchyElementIdentity ParentInputIdentity;
+			TArray<FHierarchyElementIdentity> ChildInputIdentities;
 
 			FName OriginalCategoryName;
 
@@ -170,7 +170,7 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 								{
 									if(CandidateChildScriptVariable->Metadata.GetParentAttribute_DEPRECATED().IsEqual(ScriptVariable->Variable.GetName()))
 									{
-										FNiagaraHierarchyIdentity ChildIdentity;
+										FHierarchyElementIdentity ChildIdentity;
 										ChildIdentity.Guids.Add(FunctionCall->NodeGuid);
 										ChildIdentity.Guids.Add(CandidateChildScriptVariable->Metadata.GetVariableGuid());
 										ChildInputIdentities.Add(ChildIdentity);
@@ -228,14 +228,14 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 				CategoryName = OriginalCategoryName;
 			}
 
-			UNiagaraHierarchyCategory* Category = nullptr;
+			UHierarchyCategory* Category = nullptr;
 			if(IdentityCategoryMap.Contains(CategoryName))
 			{
 				Category = IdentityCategoryMap[CategoryName];
 			}
 			else
 			{
-				Category = SummaryViewRoot->AddChild<UNiagaraHierarchyCategory>();
+				Category = SummaryViewRoot->AddChild<UHierarchyCategory>();
 				Category->SetCategoryName(CategoryName);
 				IdentityCategoryMap.Add(Category->GetCategoryName(), Category);
 			}
@@ -253,7 +253,7 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 				}
 				SummarySortOrder.Add(SummaryModuleInput, It.Value().SortIndex);
 
-				for(const FNiagaraHierarchyIdentity& ChildInputIdentity : ChildInputIdentities)
+				for(const FHierarchyElementIdentity& ChildInputIdentity : ChildInputIdentities)
 				{
 					UNiagaraHierarchyModuleInput* SummaryModuleChildInput = SummaryModuleInput->AddChild<UNiagaraHierarchyModuleInput>();		
 					SummaryModuleChildInput->SetIdentity(ChildInputIdentity);
@@ -269,12 +269,12 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 		}
 
 		// now that we have created all inputs, categories and sections, we fix up the order
-		TArray<UNiagaraHierarchyCategory*> TopLevelCategories;
+		TArray<UHierarchyCategory*> TopLevelCategories;
 		SummaryViewRoot->GetChildrenOfType(TopLevelCategories, false);
 
 		// we sort by summary sort order if specified, and use the asset order as fallback.
 		// advanced items always get put at the bottom
-		auto SortInputsPredicate = ([&](UNiagaraHierarchyItemBase& ItemA, UNiagaraHierarchyItemBase& ItemB)
+		auto SortInputsPredicate = ([&](UHierarchyElement& ItemA, UHierarchyElement& ItemB)
 		{
 			// while these should generally be valid, it's possible due to inheritance that a user created fluid system is executing this code despite the fluid plugin being disabled.
 			// in that case, asset variable metadata might not contain these entries.
@@ -310,8 +310,8 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 			return SortOrderA < SortOrderB;
 		});
 
-		TMap<UNiagaraHierarchyItemBase*, int32> CategoryMinimumInputSortOrderMap;
-		for(UNiagaraHierarchyCategory* Category : TopLevelCategories)
+		TMap<UHierarchyElement*, int32> CategoryMinimumInputSortOrderMap;
+		for(UHierarchyCategory* Category : TopLevelCategories)
 		{
 			Category->SortChildren(SortInputsPredicate, false);
 
@@ -327,7 +327,7 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 			if(Category->GetChildren().Num() > 0)
 			{
 				// since we have sorted the children by sort priority, child 0 has the lowest sort priority number (= highest priority)
-				UNiagaraHierarchyItemBase* MinimumItem = Category->GetChildren()[0];
+				UHierarchyElement* MinimumItem = Category->GetChildren()[0];
 				int32 MinimumCategorySortOrder = SummarySortOrder[MinimumItem];
 				if(MinimumCategorySortOrder == INDEX_NONE)
 				{
@@ -345,7 +345,7 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 			}
 		}
 
-		auto SortCategoriesPredicate = ([&](UNiagaraHierarchyItemBase& ItemA, UNiagaraHierarchyItemBase& ItemB)
+		auto SortCategoriesPredicate = ([&](UHierarchyElement& ItemA, UHierarchyElement& ItemB)
 		{
 			return CategoryMinimumInputSortOrderMap[&ItemA] < CategoryMinimumInputSortOrderMap[&ItemB];
 		});
@@ -354,12 +354,12 @@ void UNiagaraEmitterEditorData::PostLoad_TransferSummaryDataToNewFormat()
 
 		// we now perform identity fixup for categories using the chain of category names.
 		// we need to do this so the generated identity is stable instead of random.
-		TArray<UNiagaraHierarchyCategory*> AllCategories;
+		TArray<UHierarchyCategory*> AllCategories;
 		SummaryViewRoot->GetChildrenOfType(AllCategories, true);
 		
-		for(UNiagaraHierarchyCategory* Category : AllCategories)
+		for(UHierarchyCategory* Category : AllCategories)
 		{
-			FNiagaraHierarchyIdentity StableIdentity;
+			FHierarchyElementIdentity StableIdentity;
 			StableIdentity.Names = GenerateStableIdentityForCategories(Category);
 			Category->SetIdentity(StableIdentity);
 		}
@@ -426,7 +426,7 @@ void UNiagaraEmitterEditorData::PostLoad()
 
 	if(SummaryViewRoot == nullptr)
 	{
-		SummaryViewRoot = NewObject<UNiagaraHierarchyRoot>(this, TEXT("SummaryViewRoot"), RF_Transactional);
+		SummaryViewRoot = NewObject<UHierarchyRoot>(this, TEXT("SummaryViewRoot"), RF_Transactional);
 	}
 
 	if(UPackage* Package = GetPackage())
@@ -498,7 +498,7 @@ FSimpleMulticastDelegate& UNiagaraEmitterEditorData::OnSummaryViewStateChanged()
 	return OnSummaryViewStateChangedDelegate;
 }
 
-const TArray<UNiagaraHierarchySection*>& UNiagaraEmitterEditorData::GetSummarySections() const
+const TArray<UHierarchySection*>& UNiagaraEmitterEditorData::GetSummarySections() const
 {
 	return SummaryViewRoot->GetSectionData();
 }

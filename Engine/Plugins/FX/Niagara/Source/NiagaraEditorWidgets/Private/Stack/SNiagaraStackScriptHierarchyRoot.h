@@ -17,13 +17,13 @@ public:
 	SLATE_ATTRIBUTE(ECheckBoxState, IsChecked)
 SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, const UNiagaraHierarchySection* InSection);
+	void Construct(const FArguments& InArgs, const UHierarchySection* InSection);
 
 private:
 	FText GetSectionNameAsText() const;
 	FText GetTooltipText() const;
 private:
-	TWeakObjectPtr<const UNiagaraHierarchySection> Section;
+	TWeakObjectPtr<const UHierarchySection> Section;
 };
 
 class SNiagaraStackScriptHierarchyRoot : public SCompoundWidget
@@ -39,8 +39,8 @@ private:
 	
 	EVisibility GetLabelVisibility() const;
 
-	ECheckBoxState IsSectionChecked(const UNiagaraHierarchySection* NiagaraHierarchySection) const;
-	void OnCheckStateChanged(ECheckBoxState CheckBoxState, const UNiagaraHierarchySection* NiagaraHierarchySection);
+	ECheckBoxState IsSectionChecked(const UHierarchySection* NiagaraHierarchySection) const;
+	void OnCheckStateChanged(ECheckBoxState CheckBoxState, const UHierarchySection* NiagaraHierarchySection);
 
 	void HierarchyStructureChanged(ENiagaraStructureChangedFlags StructureChangedFlags);
 

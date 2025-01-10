@@ -48,7 +48,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraEmitter.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
 #include "TraversalCache/StaticContextBuilder.h"
 #include "TraversalCache/TraversalCache.h"
@@ -1192,7 +1192,7 @@ void FNiagaraStackGraphUtilities::GatherInputRelationsForStack(FInputDataCollect
 	TSet<const UEdGraphPin*> HiddenPins;
     TArray<const UEdGraphPin*> InputPins;
 	
-	UNiagaraHierarchyRoot* SummaryRoot = EmitterViewModel->GetEditorData().GetSummaryRoot();
+	UHierarchyRoot* SummaryRoot = EmitterViewModel->GetEditorData().GetSummaryRoot();
 
 	TArray<UNiagaraNodeOutput*> OutputNodes = GetAllOutputNodes(EmitterViewModel);
 

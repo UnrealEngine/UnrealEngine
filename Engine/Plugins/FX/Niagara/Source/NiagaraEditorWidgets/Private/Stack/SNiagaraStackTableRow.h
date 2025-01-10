@@ -11,7 +11,7 @@
 #include "Layout/Visibility.h"
 #include "Animation/CurveSequence.h"
 
-class UNiagaraHierarchyItemBase;
+class UHierarchyElement;
 class UNiagaraStackViewModel;
 class UNiagaraStackEntry;
 class FNiagaraStackCommandContext;
@@ -107,7 +107,7 @@ private:
 
 	void NavigateToSummaryView() const;
 	
-	TSubclassOf<UNiagaraHierarchyItemBase> DetermineHierarchyClassForSummaryView() const;
+	TSubclassOf<UHierarchyElement> DetermineHierarchyClassForSummaryView() const;
 private:
 	UNiagaraStackViewModel* StackViewModel;
 	UNiagaraStackEntry* StackEntry;

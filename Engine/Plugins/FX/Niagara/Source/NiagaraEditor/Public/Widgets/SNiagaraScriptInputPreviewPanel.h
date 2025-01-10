@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "NiagaraGraph.h"
 #include "NiagaraScriptVariable.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/STreeView.h"
@@ -31,17 +31,17 @@ public:
 	void SetupDelegates();
 	void RemoveDelegates();
 private:
-	TSharedRef<ITableRow> OnGenerateRow(UNiagaraHierarchyItemBase* Item, const TSharedRef<STableViewBase>& TableViewBase) const;
-	void OnGetChildren(UNiagaraHierarchyItemBase* Item, TArray<UNiagaraHierarchyItemBase*>& OutChildren) const;
+	TSharedRef<ITableRow> OnGenerateRow(UHierarchyElement* Item, const TSharedRef<STableViewBase>& TableViewBase) const;
+	void OnGetChildren(UHierarchyElement* Item, TArray<UHierarchyElement*>& OutChildren) const;
 	void OnParametersChanged(TOptional<UNiagaraGraph::FParametersChangedData> ParametersChangedData);
 
 	FReply SummonHierarchyEditor() const;
 
 	struct FSearchItem
 	{
-		TArray<UNiagaraHierarchyItemBase*> Path;
+		TArray<UHierarchyElement*> Path;
 
-		UNiagaraHierarchyItemBase* GetEntry() const
+		UHierarchyElement* GetEntry() const
 		{
 			return Path.Num() > 0 ? 
 				Path[Path.Num() - 1] : 
@@ -57,7 +57,7 @@ private:
 	void OnSearchTextChanged(const FText& Text);
 	void OnSearchTextCommitted(const FText& Text, ETextCommit::Type CommitType);
 	void OnSearchButtonClicked(SSearchBox::SearchDirection SearchDirection);
-	void GenerateSearchItems(UNiagaraHierarchyItemBase* Root, TArray<UNiagaraHierarchyItemBase*> ParentChain, TArray<FSearchItem>& OutSearchItems);
+	void GenerateSearchItems(UHierarchyElement* Root, TArray<UHierarchyElement*> ParentChain, TArray<FSearchItem>& OutSearchItems);
 	void ExpandSourceSearchResults();
 	void SelectNextSourceSearchResult();
 	void SelectPreviousSourceSearchResult();
@@ -71,11 +71,11 @@ private:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 private:
-	TArray<UNiagaraHierarchyItemBase*> RootArray;
+	TArray<UHierarchyElement*> RootArray;
 	TWeakPtr<FNiagaraScriptToolkit> ScriptToolkit;
 	TWeakPtr<FNiagaraObjectSelection> VariableObjectSelection;
 	TSharedPtr<SSearchBox> SearchBox;
-	TSharedPtr<STreeView<UNiagaraHierarchyItemBase*>> TreeView;
+	TSharedPtr<STreeView<UHierarchyElement*>> TreeView;
 
 	/** We construct and maintain an array of parameters _not_ in the hierarchy to ensure we display all parameters without requiring hierarchy setup. */
 	TArray<TObjectPtr<UNiagaraHierarchyScriptParameter>> TransientLeftoverParameters; 

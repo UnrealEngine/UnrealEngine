@@ -6,14 +6,14 @@
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraSimulationStageBase.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyViewModelBase.h"
+#include "HierarchyViewModelBase.h"
 #include "NiagaraSummaryViewViewModel.generated.h"
 
 class UNiagaraStackEventHandlerPropertiesItem;
 class FNiagaraEmitterViewModel;
 
 UCLASS()
-class UNiagaraHierarchySummaryDataRefreshContext : public UNiagaraHierarchyDataRefreshContext
+class UNiagaraHierarchySummaryDataRefreshContext : public UHierarchyDataRefreshContext
 {
 	GENERATED_BODY()
 
@@ -25,7 +25,7 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchyModule : public UNiagaraHierarchyItem
+class UNiagaraHierarchyModule : public UHierarchyItem
 {
 	GENERATED_BODY()
 public:
@@ -33,7 +33,7 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchyModuleInput : public UNiagaraHierarchyItem
+class UNiagaraHierarchyModuleInput : public UHierarchyItem
 {
 	GENERATED_BODY()
 
@@ -58,7 +58,7 @@ private:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchyAssignmentInput : public UNiagaraHierarchyItem
+class UNiagaraHierarchyAssignmentInput : public UHierarchyItem
 {
 	GENERATED_BODY()
 
@@ -76,7 +76,7 @@ private:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchyEmitterProperties : public UNiagaraHierarchyItem
+class UNiagaraHierarchyEmitterProperties : public UHierarchyItem
 {
 	GENERATED_BODY()
 public:
@@ -84,7 +84,7 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchyRenderer : public UNiagaraHierarchyItem
+class UNiagaraHierarchyRenderer : public UHierarchyItem
 {
 	GENERATED_BODY()
 public:
@@ -92,7 +92,7 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchyEventHandler : public UNiagaraHierarchyItem
+class UNiagaraHierarchyEventHandler : public UHierarchyItem
 {
 	GENERATED_BODY()
 public:
@@ -100,17 +100,17 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchyEventHandlerProperties : public UNiagaraHierarchyItem
+class UNiagaraHierarchyEventHandlerProperties : public UHierarchyItem
 {
 	GENERATED_BODY()
 public:
 	NIAGARAEDITOR_API void Initialize(const FNiagaraEventScriptProperties& EventHandler);
 	
-	static NIAGARAEDITOR_API FNiagaraHierarchyIdentity MakeIdentity(const FNiagaraEventScriptProperties& EventHandler);
+	static NIAGARAEDITOR_API FHierarchyElementIdentity MakeIdentity(const FNiagaraEventScriptProperties& EventHandler);
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchySimStage : public UNiagaraHierarchyItem
+class UNiagaraHierarchySimStage : public UHierarchyItem
 {
 	GENERATED_BODY()
 public:
@@ -118,17 +118,26 @@ public:
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraHierarchySimStageProperties : public UNiagaraHierarchyItem
+class UNiagaraHierarchySimStageProperties : public UHierarchyItem
 {
 	GENERATED_BODY()
 public:
 	NIAGARAEDITOR_API void Initialize(const UNiagaraSimulationStageBase& SimStage);
 	
-	static NIAGARAEDITOR_API FNiagaraHierarchyIdentity MakeIdentity(const UNiagaraSimulationStageBase& SimStage);
+	static NIAGARAEDITOR_API FHierarchyElementIdentity MakeIdentity(const UNiagaraSimulationStageBase& SimStage);
 };
 
 UCLASS(MinimalAPI)
-class UNiagaraSummaryViewViewModel : public UNiagaraHierarchyViewModelBase
+class UNiagaraHierarchyObjectProperty : public UHierarchyItem
+{
+	GENERATED_BODY()
+public:
+	/** To know what object this ObjectProperty is referring to, a persistent guid that can be mapped back to an object is required. */
+	NIAGARAEDITOR_API void Initialize(FGuid ObjectGuid, FString PropertyName);
+};
+
+UCLASS(MinimalAPI)
+class UNiagaraSummaryViewViewModel : public UHierarchyViewModelBase
 {
 	GENERATED_BODY()
 public:
@@ -142,13 +151,13 @@ public:
 	
 	NIAGARAEDITOR_API TSharedRef<FNiagaraEmitterViewModel> GetEmitterViewModel() const;
 	
-	NIAGARAEDITOR_API virtual UNiagaraHierarchyRoot* GetHierarchyRoot() const override;
-	NIAGARAEDITOR_API virtual TSharedPtr<FNiagaraHierarchyItemViewModelBase> CreateViewModelForData(UNiagaraHierarchyItemBase* ItemBase, TSharedPtr<FNiagaraHierarchyItemViewModelBase> Parent) override;
+	NIAGARAEDITOR_API virtual UHierarchyRoot* GetHierarchyRoot() const override;
+	NIAGARAEDITOR_API virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* ItemBase, TSharedPtr<FHierarchyElementViewModel> Parent) override;
 	
-	NIAGARAEDITOR_API virtual void PrepareSourceItems(UNiagaraHierarchyRoot* SourceRoot, TSharedPtr<FNiagaraHierarchyRootViewModel>) override;
+	NIAGARAEDITOR_API virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel>) override;
 	NIAGARAEDITOR_API virtual void SetupCommands() override;
 	
-	NIAGARAEDITOR_API virtual TSharedRef<FNiagaraHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FNiagaraHierarchyItemViewModelBase> Item) override;
+	NIAGARAEDITOR_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item) override;
 	
 	virtual bool SupportsDetailsPanel() override { return true; }
 	NIAGARAEDITOR_API virtual TArray<TTuple<UClass*, FOnGetDetailCustomizationInstance>> GetInstanceCustomizations() override;
@@ -171,10 +180,10 @@ protected:
 };
 
 /** The view model for both module nodes & dynamic input nodes */
-struct FNiagaraFunctionViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraFunctionViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraFunctionViewModel(UNiagaraHierarchyModule* HierarchyModule, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(HierarchyModule, InParent, ViewModel, bInIsForHierarchy)
+	FNiagaraFunctionViewModel(UNiagaraHierarchyModule* HierarchyModule, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(HierarchyModule, InParent, ViewModel)
 	{ }
 
 	virtual ~FNiagaraFunctionViewModel() override;
@@ -183,7 +192,7 @@ struct FNiagaraFunctionViewModel : public FNiagaraHierarchyItemViewModel
 	
 	bool IsFromBaseEmitter() const;
 
-	void SetSection(UNiagaraHierarchySection& InSection) { Section = &InSection; }
+	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
 
 	bool IsDynamicInput() const { return bIsDynamicInput; }
 private:	
@@ -196,11 +205,11 @@ private:
 	virtual FCanPerformActionResults IsEditableByUser() override;
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
 	virtual bool CanRenameInternal() override { return false; }
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase>, EItemDropZone ItemDropZone) override;
-	virtual const UNiagaraHierarchySection* GetSectionInternal() const override;
+	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
+	virtual const UHierarchySection* GetSectionInternal() const override;
 	
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetFunctionCallNode().IsValid(); }
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetFunctionCallNode().IsValid(); }
 	
 	void OnScriptApplied(UNiagaraScript* NiagaraScript, FGuid Guid);
 
@@ -208,7 +217,7 @@ private:
 private:
 	FDelegateHandle OnScriptAppliedHandle;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
-	TWeakObjectPtr<UNiagaraHierarchySection> Section;
+	TWeakObjectPtr<UHierarchySection> Section;
 	bool bIsDynamicInput = false;
 };
 
@@ -222,10 +231,10 @@ struct FInputData
 	UNiagaraNodeFunctionCall* FunctionCallNode;
 };
 
-struct FNiagaraModuleInputViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraModuleInputViewModel : public FHierarchyItemViewModel
 {	
-	FNiagaraModuleInputViewModel(UNiagaraHierarchyModuleInput* ModuleInput, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(ModuleInput, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraModuleInputViewModel(UNiagaraHierarchyModuleInput* ModuleInput, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(ModuleInput, InParent, ViewModel) {}
 
 public:
 	TOptional<FInputData> GetInputData() const;
@@ -246,29 +255,29 @@ protected:
 	virtual bool CanHaveChildren() const override;
 	virtual FCanPerformActionResults IsEditableByUser() override;
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetInputData().IsSet(); }
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetInputData().IsSet(); }
 	virtual void RefreshChildrenDataInternal() override;
 
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase>, EItemDropZone ItemDropZone) override;
-	virtual void OnDroppedOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase> DroppedItem, EItemDropZone ItemDropZone) override;
+	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
+	virtual void OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone) override;
 
-	virtual void PopulateDynamicContextMenuSection(FToolMenuSection& DynamicSection) override;
+	virtual void AppendDynamicContextMenuForSingleElement(UToolMenu* ToolMenu) override;
 private:
 	TOptional<FInputData> FindInputDataInternal() const;
 	void AddNativeChildrenInputs();
 	bool CanAddNativeChildrenInputs() const;
-	TArray<FNiagaraHierarchyIdentity> GetNativeChildInputIdentities() const;
+	TArray<FHierarchyElementIdentity> GetNativeChildInputIdentities() const;
 private:
 	mutable TOptional<FInputData> InputDataCache;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-struct FNiagaraAssignmentInputViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraAssignmentInputViewModel : public FHierarchyItemViewModel
 {	
-	FNiagaraAssignmentInputViewModel(UNiagaraHierarchyAssignmentInput* ModuleInput, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(ModuleInput, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraAssignmentInputViewModel(UNiagaraHierarchyAssignmentInput* ModuleInput, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(ModuleInput, InParent, ViewModel) {}
 
-	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase>, EItemDropZone ItemDropZone) override;
+	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel>, EItemDropZone ItemDropZone) override;
 	
 	TWeakObjectPtr<UNiagaraNodeAssignment> GetAssignmentNode() const;
 	TOptional<FNiagaraStackGraphUtilities::FMatchingFunctionInputData> GetInputData() const;
@@ -284,7 +293,7 @@ struct FNiagaraAssignmentInputViewModel : public FNiagaraHierarchyItemViewModel
 protected:
 	virtual FCanPerformActionResults IsEditableByUser() override;
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetInputData().IsSet(); }
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { ClearCache(); return GetInputData().IsSet(); }
 private:
 	TOptional<FNiagaraStackGraphUtilities::FMatchingFunctionInputData> FindInputDataInternal() const;
 private:
@@ -293,10 +302,10 @@ private:
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-struct FNiagaraHierarchySummaryCategoryViewModel : public FNiagaraHierarchyCategoryViewModel
+struct FNiagaraHierarchySummaryCategoryViewModel : public FHierarchyCategoryViewModel
 {
-	FNiagaraHierarchySummaryCategoryViewModel(UNiagaraHierarchyCategory* Category, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyCategoryViewModel(Category, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchySummaryCategoryViewModel(UHierarchyCategory* Category, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyCategoryViewModel(Category, InParent, ViewModel) {}
 	
 	bool IsFromBaseEmitter() const;
 	
@@ -306,34 +315,34 @@ protected:
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-struct FNiagaraHierarchyPropertyViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchyPropertyViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyPropertyViewModel(UNiagaraHierarchyObjectProperty* ObjectProperty, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-		: FNiagaraHierarchyItemViewModel(ObjectProperty, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchyPropertyViewModel(UNiagaraHierarchyObjectProperty* ObjectProperty, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+		: FHierarchyItemViewModel(ObjectProperty, InParent, ViewModel) {}
 
 	virtual FString ToString() const override;
 
 	bool IsFromBaseEmitter() const;
 protected:
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override;
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override;
 	
 	virtual FCanPerformActionResults IsEditableByUser() override;
 	
 	mutable TOptional<bool> IsFromBaseEmitterCache;	
 };
 
-struct FNiagaraHierarchyRendererViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchyRendererViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyRendererViewModel(UNiagaraHierarchyRenderer* Renderer, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(Renderer, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchyRendererViewModel(UNiagaraHierarchyRenderer* Renderer, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(Renderer, InParent, ViewModel) {}
 
 	virtual FString ToString() const override;
 	virtual bool CanRenameInternal() override { return false; }
 
 	UNiagaraRendererProperties* GetRendererProperties() const;
 
-	void SetSection(UNiagaraHierarchySection& InSection) { Section = &InSection; }
+	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
 
 	bool IsFromBaseEmitter() const;
 protected:
@@ -343,24 +352,24 @@ protected:
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { return GetRendererProperties() != nullptr;}
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetRendererProperties() != nullptr;}
 
-	virtual const UNiagaraHierarchySection* GetSectionInternal() const override;
+	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UNiagaraHierarchySection> Section;
+	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
 /** Emitter Properties currently don't list their individual properties since it's a mix of data of FVersionedNiagaraEmitterData & actual properties on the emitter which requires customization. */
-struct FNiagaraHierarchyEmitterPropertiesViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchyEmitterPropertiesViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyEmitterPropertiesViewModel(UNiagaraHierarchyEmitterProperties* EmitterProperties, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(EmitterProperties, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchyEmitterPropertiesViewModel(UNiagaraHierarchyEmitterProperties* EmitterProperties, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(EmitterProperties, InParent, ViewModel) {}
 
 	virtual FString ToString() const override;
 	virtual bool CanRenameInternal() override { return false; }
 
-	void SetSection(UNiagaraHierarchySection& InSection) { Section = &InSection; }
+	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
 
 	bool IsFromBaseEmitter() const;
 protected:	
@@ -368,25 +377,25 @@ protected:
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { return true; }
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return true; }
 
-	virtual const UNiagaraHierarchySection* GetSectionInternal() const override;
+	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UNiagaraHierarchySection> Section;
+	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-struct FNiagaraHierarchyEventHandlerViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchyEventHandlerViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyEventHandlerViewModel(UNiagaraHierarchyEventHandler* EventHandler, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(EventHandler, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchyEventHandlerViewModel(UNiagaraHierarchyEventHandler* EventHandler, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(EventHandler, InParent, ViewModel) {}
 
 	virtual FString ToString() const override;
 	virtual bool CanRenameInternal() override { return false; }
 
 	FNiagaraEventScriptProperties* GetEventScriptProperties() const;
 
-	void SetSection(UNiagaraHierarchySection& InSection) { Section = &InSection; }
+	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
 
 	bool IsFromBaseEmitter() const;
 protected:
@@ -396,18 +405,18 @@ protected:
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { return GetEventScriptProperties() != nullptr;}
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetEventScriptProperties() != nullptr;}
 
-	virtual const UNiagaraHierarchySection* GetSectionInternal() const override;
+	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UNiagaraHierarchySection> Section;
+	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-struct FNiagaraHierarchyEventHandlerPropertiesViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchyEventHandlerPropertiesViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyEventHandlerPropertiesViewModel(UNiagaraHierarchyEventHandlerProperties* EventHandlerProperties, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(EventHandlerProperties, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchyEventHandlerPropertiesViewModel(UNiagaraHierarchyEventHandlerProperties* EventHandlerProperties, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(EventHandlerProperties, InParent, ViewModel) {}
 
 	virtual FString ToString() const override;
 	virtual bool CanRenameInternal() override { return false; }
@@ -422,22 +431,22 @@ protected:
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { return GetEventScriptProperties() != nullptr;}
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetEventScriptProperties() != nullptr;}
 
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-struct FNiagaraHierarchySimStageViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchySimStageViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchySimStageViewModel(UNiagaraHierarchySimStage* SimStage, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(SimStage, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchySimStageViewModel(UNiagaraHierarchySimStage* SimStage, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(SimStage, InParent, ViewModel) {}
 
 	virtual FString ToString() const override;
 	virtual bool CanRenameInternal() override { return false; }
 
 	UNiagaraSimulationStageBase* GetSimStage() const;
 
-	void SetSection(UNiagaraHierarchySection& InSection) { Section = &InSection; }
+	void SetSection(UHierarchySection& InSection) { Section = &InSection; }
 
 	bool IsFromBaseEmitter() const;
 protected:
@@ -447,18 +456,18 @@ protected:
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { return GetSimStage() != nullptr;}
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetSimStage() != nullptr;}
 
-	virtual const UNiagaraHierarchySection* GetSectionInternal() const override;
+	virtual const UHierarchySection* GetSectionInternal() const override;
 	
-	TWeakObjectPtr<UNiagaraHierarchySection> Section;
+	TWeakObjectPtr<UHierarchySection> Section;
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-struct FNiagaraHierarchySimStagePropertiesViewModel : public FNiagaraHierarchyItemViewModel
+struct FNiagaraHierarchySimStagePropertiesViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchySimStagePropertiesViewModel(UNiagaraHierarchySimStageProperties* SimStage, TSharedPtr<FNiagaraHierarchyItemViewModelBase> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel, bool bInIsForHierarchy)
-	: FNiagaraHierarchyItemViewModel(SimStage, InParent, ViewModel, bInIsForHierarchy) {}
+	FNiagaraHierarchySimStagePropertiesViewModel(UNiagaraHierarchySimStageProperties* SimStage, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraSummaryViewViewModel> ViewModel)
+	: FHierarchyItemViewModel(SimStage, InParent, ViewModel) {}
 
 	virtual FString ToString() const override;
 	virtual bool CanRenameInternal() override { return false; }
@@ -473,17 +482,17 @@ protected:
 	virtual bool CanHaveChildren() const override { return bIsForHierarchy == false; }
 	
 	virtual bool RepresentsExternalData() const override { return true; }
-	virtual bool DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const override { return GetSimStage() != nullptr;}
+	virtual bool DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const override { return GetSimStage() != nullptr;}
 
 	mutable TOptional<bool> IsFromBaseEmitterCache;
 };
 
-class FNiagaraHierarchyInputParameterHierarchyDragDropOp : public FNiagaraHierarchyDragDropOp
+class FNiagaraHierarchyInputParameterHierarchyDragDropOp : public FHierarchyDragDropOp
 {
 public:
-	DRAG_DROP_OPERATOR_TYPE(FNiagaraInputParameterHierarchyDragDropOp, FNiagaraHierarchyDragDropOp)
+	DRAG_DROP_OPERATOR_TYPE(FNiagaraInputParameterHierarchyDragDropOp, FHierarchyDragDropOp)
 
-	FNiagaraHierarchyInputParameterHierarchyDragDropOp(TSharedPtr<FNiagaraModuleInputViewModel> InputViewModel) : FNiagaraHierarchyDragDropOp(InputViewModel) {}
+	FNiagaraHierarchyInputParameterHierarchyDragDropOp(TSharedPtr<FNiagaraModuleInputViewModel> InputViewModel) : FHierarchyDragDropOp(InputViewModel) {}
 	
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };

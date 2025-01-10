@@ -12,7 +12,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #define LOCTEXT_NAMESPACE "NiagaraEditor"
 
-void SNiagaraStackHierarchySection::Construct(const FArguments& InArgs, const UNiagaraHierarchySection* InSection)
+void SNiagaraStackHierarchySection::Construct(const FArguments& InArgs, const UHierarchySection* InSection)
 {
 	Section = InSection;
 	
@@ -79,12 +79,12 @@ EVisibility SNiagaraStackScriptHierarchyRoot::GetLabelVisibility() const
 	return ModuleHierarchyRoot->GetShouldDisplayLabel() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-ECheckBoxState SNiagaraStackScriptHierarchyRoot::IsSectionChecked(const UNiagaraHierarchySection* NiagaraHierarchySection) const
+ECheckBoxState SNiagaraStackScriptHierarchyRoot::IsSectionChecked(const UHierarchySection* NiagaraHierarchySection) const
 {
 	return ModuleHierarchyRoot->GetActiveSection() == NiagaraHierarchySection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-void SNiagaraStackScriptHierarchyRoot::OnCheckStateChanged(ECheckBoxState CheckBoxState, const UNiagaraHierarchySection* NiagaraHierarchySection)
+void SNiagaraStackScriptHierarchyRoot::OnCheckStateChanged(ECheckBoxState CheckBoxState, const UHierarchySection* NiagaraHierarchySection)
 {
 	if(CheckBoxState == ECheckBoxState::Checked)
 	{
@@ -95,7 +95,7 @@ void SNiagaraStackScriptHierarchyRoot::OnCheckStateChanged(ECheckBoxState CheckB
 void SNiagaraStackScriptHierarchyRoot::ConstructSectionButtons()
 {
 	SectionSelectorBox->ClearChildren();
-	for (const UNiagaraHierarchySection* Section : ModuleHierarchyRoot->GetSections())
+	for (const UHierarchySection* Section : ModuleHierarchyRoot->GetSections())
 	{
 		SectionSelectorBox->AddSlot()
 		[
@@ -108,8 +108,8 @@ void SNiagaraStackScriptHierarchyRoot::ConstructSectionButtons()
 	SectionSelectorBox->AddSlot()
 	[
 		SNew(SNiagaraStackHierarchySection, nullptr)
-		.OnCheckStateChanged(this, &SNiagaraStackScriptHierarchyRoot::OnCheckStateChanged, (const UNiagaraHierarchySection*) nullptr)
-		.IsChecked(this, &SNiagaraStackScriptHierarchyRoot::IsSectionChecked, (const UNiagaraHierarchySection*) nullptr)
+		.OnCheckStateChanged(this, &SNiagaraStackScriptHierarchyRoot::OnCheckStateChanged, (const UHierarchySection*) nullptr)
+		.IsChecked(this, &SNiagaraStackScriptHierarchyRoot::IsSectionChecked, (const UHierarchySection*) nullptr)
 	];
 }
 

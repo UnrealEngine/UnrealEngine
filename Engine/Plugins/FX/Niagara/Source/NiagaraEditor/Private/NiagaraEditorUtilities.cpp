@@ -80,7 +80,7 @@
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
-#include "Widgets/SNiagaraHierarchyEditor.h"
+#include "Widgets/SHierarchyEditor.h"
 #include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
 #include "Widgets/SToolTip.h"
 
@@ -4695,12 +4695,12 @@ FNiagaraVariable FNiagaraEditorUtilities::UserParameters::DuplicateUserParameter
 	return FNiagaraVariable();
 }
 
-TSharedRef<SWidget> FNiagaraEditorUtilities::HierarchyEditor::Scripts::GenerateRowContentForScriptParameterHierarchyEditor(TSharedRef<FNiagaraHierarchyItemViewModelBase> HierarchyItem)
+TSharedRef<SWidget> FNiagaraEditorUtilities::HierarchyEditor::Scripts::GenerateRowContentForScriptParameterHierarchyEditor(TSharedRef<FHierarchyElementViewModel> HierarchyItem)
 {
-	if(HierarchyItem->GetDataMutable()->IsA<UNiagaraHierarchyCategory>())
+	if(HierarchyItem->GetDataMutable()->IsA<UHierarchyCategory>())
 	{
-		TSharedRef<FNiagaraHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FNiagaraHierarchyCategoryViewModel>(HierarchyItem);
-		return SNew(SNiagaraHierarchyCategory, TreeViewCategory);
+		TSharedRef<FHierarchyCategoryViewModel> TreeViewCategory = StaticCastSharedRef<FHierarchyCategoryViewModel>(HierarchyItem);
+		return SNew(SHierarchyCategory, TreeViewCategory);
 	}
 	else if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(HierarchyItem->GetData()))
 	{

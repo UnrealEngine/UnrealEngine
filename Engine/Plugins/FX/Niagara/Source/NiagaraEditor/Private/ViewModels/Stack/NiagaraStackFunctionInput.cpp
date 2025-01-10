@@ -135,8 +135,8 @@ void UNiagaraStackFunctionInput::Initialize(
 	TOptional<FGuid> VariableGuid = OwningFunctionCallNode->GetFunctionScriptSource()->NodeGraph->GetScriptVariableGuid(FNiagaraVariable(InInputType, InInputParameterHandle));
 	if(VariableGuid.IsSet())
 	{
-		UNiagaraHierarchyRoot* HierarchyScriptParameterRoot = OwningFunctionCallNode->GetFunctionScriptSource()->NodeGraph->GetScriptParameterHierarchyRoot();
-		HierarchyScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(HierarchyScriptParameterRoot->FindChildWithIdentity(FNiagaraHierarchyIdentity({VariableGuid.GetValue()}, {}), true));
+		UHierarchyRoot* HierarchyScriptParameterRoot = OwningFunctionCallNode->GetFunctionScriptSource()->NodeGraph->GetScriptParameterHierarchyRoot();
+		HierarchyScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(HierarchyScriptParameterRoot->FindChildWithIdentity(FHierarchyElementIdentity({VariableGuid.GetValue()}, {}), true));
 	}
 
 	UNiagaraSystem& ParentSystem = GetSystemViewModel()->GetSystem();
@@ -510,9 +510,9 @@ bool UNiagaraStackFunctionInput::SupportsSummaryView() const
 	return true;
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackFunctionInput::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackFunctionInput::DetermineSummaryIdentity() const
 {
-	FNiagaraHierarchyIdentity Identity;
+	FHierarchyElementIdentity Identity;
 	Identity.Guids.Add(GetInputFunctionCallNode().NodeGuid);
 	if(Cast<UNiagaraNodeAssignment>(&GetInputFunctionCallNode()) != nullptr)
 	{

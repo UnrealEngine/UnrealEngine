@@ -163,9 +163,9 @@ void UNiagaraStackEventHandlerPropertiesItem::RefreshChildrenInternal(const TArr
 	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackEventHandlerPropertiesItem::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackEventHandlerPropertiesItem::DetermineSummaryIdentity() const
 {
-	FNiagaraHierarchyIdentity Identity;
+	FHierarchyElementIdentity Identity;
 	Identity.Guids.Add(GetEventScriptUsageId());
 	Identity.Names.Add("Category");
 	Identity.Names.Add("Properties");
@@ -362,9 +362,9 @@ FText UNiagaraStackEventScriptItemGroup::GetInheritanceMessage() const
 	return LOCTEXT("EventGroupInheritanceMessage", "This event handler is inherited from a parent emitter.  Inherited\nevent handlers can only be deleted while editing the parent emitter.");
 }
 
-FNiagaraHierarchyIdentity UNiagaraStackEventScriptItemGroup::DetermineSummaryIdentity() const
+FHierarchyElementIdentity UNiagaraStackEventScriptItemGroup::DetermineSummaryIdentity() const
 {
-	FNiagaraHierarchyIdentity Identity;
+	FHierarchyElementIdentity Identity;
 	Identity.Guids.Add(GetScriptUsageId());
 	return Identity;
 }

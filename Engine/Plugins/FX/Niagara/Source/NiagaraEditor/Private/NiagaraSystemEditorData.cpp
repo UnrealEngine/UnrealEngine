@@ -68,7 +68,7 @@ UNiagaraSystemEditorData::UNiagaraSystemEditorData(const FObjectInitializer& Obj
 {
 	RootFolder = ObjectInitializer.CreateDefaultSubobject<UNiagaraSystemEditorFolder>(this, TEXT("RootFolder"));
 	StackEditorData = ObjectInitializer.CreateDefaultSubobject<UNiagaraStackEditorData>(this, TEXT("StackEditorData"));
-	UserParameterHierarchy = CreateDefaultSubobject<UNiagaraHierarchyRoot>(TEXT("UserParameterHierarchyRoot"));
+	UserParameterHierarchy = CreateDefaultSubobject<UHierarchyRoot>(TEXT("UserParameterHierarchyRoot"));
 	OwnerTransform.SetLocation(FVector(0.0f, 0.0f, 0.0f));
 	PlaybackRangeMin = 0;
 	PlaybackRangeMax = 10;
@@ -104,7 +104,7 @@ void UNiagaraSystemEditorData::PostLoadFromOwner(UObject* InOwner)
 	}
 	if (UserParameterHierarchy == nullptr)
 	{
-		UserParameterHierarchy = NewObject<UNiagaraHierarchyRoot>(this, TEXT("UserParameterHierarchyRoot"), RF_Transactional);
+		UserParameterHierarchy = NewObject<UHierarchyRoot>(this, TEXT("UserParameterHierarchyRoot"), RF_Transactional);
 	}
 
 	TArray<FNiagaraVariable> UserParameters;
@@ -156,7 +156,7 @@ void UNiagaraSystemEditorData::DeclareConstructClasses(TArray<FTopLevelAssetPath
 	OutConstructClasses.Add(FTopLevelAssetPath(UEdGraph::StaticClass()));
 	OutConstructClasses.Add(FTopLevelAssetPath(UNiagaraOverviewNode::StaticClass()));
 	OutConstructClasses.Add(FTopLevelAssetPath(UNiagaraScriptVariable::StaticClass()));
-	OutConstructClasses.Add(FTopLevelAssetPath(UNiagaraHierarchyRoot::StaticClass()));
+	OutConstructClasses.Add(FTopLevelAssetPath(UHierarchyRoot::StaticClass()));
 }
 #endif
 

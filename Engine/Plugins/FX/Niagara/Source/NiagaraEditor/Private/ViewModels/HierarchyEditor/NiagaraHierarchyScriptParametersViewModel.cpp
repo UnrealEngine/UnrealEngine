@@ -6,6 +6,7 @@
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
 #include "NiagaraScriptSource.h"
+#include "ScopedTransaction.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraScriptParameterHierarchyEditor"
@@ -13,7 +14,7 @@
 void UNiagaraHierarchyScriptParameter::Initialize(UNiagaraScriptVariable& InParameterScriptVariable)
 {
 	ParameterScriptVariable = &InParameterScriptVariable;
-	SetIdentity(FNiagaraHierarchyIdentity({InParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
+	SetIdentity(FHierarchyElementIdentity({InParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
 }
 
 void UNiagaraHierarchyScriptParametersViewModel::Initialize(TSharedRef<FNiagaraScriptViewModel> InScriptViewModel)
@@ -21,7 +22,7 @@ void UNiagaraHierarchyScriptParametersViewModel::Initialize(TSharedRef<FNiagaraS
 	ScriptViewModelWeak = InScriptViewModel;
 
 	Cast<UNiagaraScriptSource>(ScriptViewModelWeak.Pin()->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().AddUObject(this, &UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged);
-	UNiagaraHierarchyViewModelBase::Initialize();
+	UHierarchyViewModelBase::Initialize();
 
 	UNiagaraHierarchyScriptParameterRefreshContext* ScriptParameterRefreshContext = NewObject<UNiagaraHierarchyScriptParameterRefreshContext>(this);
 	ScriptParameterRefreshContext->SetNiagaraGraph(Cast<UNiagaraScriptSource>(InScriptViewModel->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph);
@@ -36,7 +37,7 @@ TSharedRef<FNiagaraScriptViewModel> UNiagaraHierarchyScriptParametersViewModel::
 }
 
 
-UNiagaraHierarchyRoot* UNiagaraHierarchyScriptParametersViewModel::GetHierarchyRoot() const
+UHierarchyRoot* UNiagaraHierarchyScriptParametersViewModel::GetHierarchyRoot() const
 {
 	const TArray<FVersionedNiagaraScriptWeakPtr>& Scripts = GetScriptViewModel()->GetScripts();
 	if(ensure(Scripts.Num() >= 1 && Scripts[0].Pin().Script != nullptr) == false)
@@ -53,38 +54,32 @@ UNiagaraHierarchyRoot* UNiagaraHierarchyScriptParametersViewModel::GetHierarchyR
 	return Cast<UNiagaraScriptSource>(ScriptData->GetSource())->NodeGraph->GetScriptParameterHierarchyRoot();
 }
 
-TSubclassOf<UNiagaraHierarchyCategory> UNiagaraHierarchyScriptParametersViewModel::GetCategoryDataClass() const
+TSubclassOf<UHierarchyCategory> UNiagaraHierarchyScriptParametersViewModel::GetCategoryDataClass() const
 {
 	return UNiagaraHierarchyScriptCategory::StaticClass();
 }
 
-TSharedPtr<FNiagaraHierarchyRootViewModel> UNiagaraHierarchyScriptParametersViewModel::CreateRootViewModelForData(UNiagaraHierarchyRoot* Root, bool bIsForHierarchy)
+TSharedPtr<FHierarchyElementViewModel> UNiagaraHierarchyScriptParametersViewModel::CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent)
 {
-	return MakeShared<FNiagaraHierarchyScriptRootViewModel>(Root, this, bIsForHierarchy);
-}
-
-TSharedPtr<FNiagaraHierarchyItemViewModelBase> UNiagaraHierarchyScriptParametersViewModel::CreateViewModelForData(UNiagaraHierarchyItemBase* ItemBase, TSharedPtr<FNiagaraHierarchyItemViewModelBase> Parent)
-{
-	if(UNiagaraHierarchyScriptParameter* Item = Cast<UNiagaraHierarchyScriptParameter>(ItemBase))
+	if(UNiagaraHierarchyScriptParameter* Item = Cast<UNiagaraHierarchyScriptParameter>(Element))
 	{
-		return MakeShared<FNiagaraHierarchyScriptParameterViewModel>(Item, Parent, this, Parent.IsValid() ? Parent->IsForHierarchy() : false);
+		return MakeShared<FNiagaraHierarchyScriptParameterViewModel>(Item, Parent.ToSharedRef(), this);
 	}
-	else if(UNiagaraHierarchyCategory* Category = Cast<UNiagaraHierarchyCategory>(ItemBase))
+	else if(UHierarchyRoot* Root = Cast<UHierarchyRoot>(Element))
 	{
-		return MakeShared<FNiagaraHierarchyCategoryViewModel>(Category, Parent, this, Parent.IsValid() ? Parent->IsForHierarchy() : false);
+		// If the root is the hierarchy root, we know it's for the hierarchy. If not, it's the transient source root
+		bool bIsForHierarchy = GetHierarchyRoot() == Element;
+		return MakeShared<FNiagaraHierarchyScriptRootViewModel>(Root, this, bIsForHierarchy);
 	}
 
 	return nullptr;
 }
 
-void UNiagaraHierarchyScriptParametersViewModel::PrepareSourceItems(UNiagaraHierarchyRoot* SourceRoot, TSharedPtr<FNiagaraHierarchyRootViewModel> SourceRootViewModel)
+void UNiagaraHierarchyScriptParametersViewModel::PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel)
 {
 	UNiagaraScriptSourceBase* SourceBase = GetScriptViewModel()->GetStandaloneScript().GetScriptData()->GetSource();
 	UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(SourceBase);
 	const TMap<FNiagaraVariable, TObjectPtr<UNiagaraScriptVariable>>& ScriptVariableMap = ScriptSource->NodeGraph->GetAllMetaData();
-
-	TArray<UNiagaraHierarchyItemBase*> OldChildren = SourceRoot->GetChildrenMutable();
-	SourceRoot->GetChildrenMutable().Empty();
 
 	for(const auto& ScriptVariablePair : ScriptVariableMap)
 	{
@@ -95,14 +90,6 @@ void UNiagaraHierarchyScriptParametersViewModel::PrepareSourceItems(UNiagaraHier
 		}
 		
 		UNiagaraScriptVariable* ScriptVariable = ScriptVariablePair.Value;
-		if(UNiagaraHierarchyItemBase** ExistingChild = OldChildren.FindByPredicate([ScriptVariable](UNiagaraHierarchyItemBase* ItemBase)
-		{
-			return ItemBase->GetPersistentIdentity().Guids[0] == ScriptVariable->Metadata.GetVariableGuid();
-		}))
-		{
-			SourceRoot->GetChildrenMutable().Add(*ExistingChild);
-			continue;
-		}
 
 		// since the source items are transient we need to create them here and keep them around until the end of the tool's lifetime
 		UNiagaraHierarchyScriptParameter* ScriptParameterHierarchyObject = NewObject<UNiagaraHierarchyScriptParameter>(SourceRoot);
@@ -116,25 +103,24 @@ void UNiagaraHierarchyScriptParametersViewModel::SetupCommands()
 	Super::SetupCommands();
 }
 
-TSharedRef<FNiagaraHierarchyDragDropOp> UNiagaraHierarchyScriptParametersViewModel::CreateDragDropOp(TSharedRef<FNiagaraHierarchyItemViewModelBase> Item)
+TSharedRef<FHierarchyDragDropOp> UNiagaraHierarchyScriptParametersViewModel::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
 {
-	if(UNiagaraHierarchyCategory* HierarchyCategory = Cast<UNiagaraHierarchyCategory>(Item->GetDataMutable()))
+	if(UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Item->GetDataMutable()))
 	{
-		TSharedRef<FNiagaraHierarchyDragDropOp> CategoryDragDropOp = MakeShared<FNiagaraHierarchyDragDropOp>(Item);
-		CategoryDragDropOp->SetAdditionalLabel(FText::FromString(Item->ToString()));
+		TSharedRef<FHierarchyDragDropOp> CategoryDragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
 		CategoryDragDropOp->Construct();
 		return CategoryDragDropOp;
 	}
 	else if(UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(Item->GetDataMutable()))
 	{
-		TSharedPtr<FNiagaraHierarchyItemViewModel> ScriptParameterViewModel = StaticCastSharedRef<FNiagaraHierarchyItemViewModel>(Item);
-		TSharedRef<FNiagaraHierarchyDragDropOp> ScriptParameterDragDropOp = MakeShared<FNiagaraHierarchyScriptParameterDragDropOp>(ScriptParameterViewModel);
+		TSharedPtr<FHierarchyItemViewModel> ScriptParameterViewModel = StaticCastSharedRef<FHierarchyItemViewModel>(Item);
+		TSharedRef<FHierarchyDragDropOp> ScriptParameterDragDropOp = MakeShared<FNiagaraHierarchyScriptParameterDragDropOp>(ScriptParameterViewModel);
 		ScriptParameterDragDropOp->Construct();
 		return ScriptParameterDragDropOp;
 	}
 	
 	check(false);
-	return MakeShared<FNiagaraHierarchyDragDropOp>(nullptr);
+	return MakeShared<FHierarchyDragDropOp>(nullptr);
 }
 
 void UNiagaraHierarchyScriptParametersViewModel::FinalizeInternal()
@@ -147,8 +133,6 @@ void UNiagaraHierarchyScriptParametersViewModel::FinalizeInternal()
 			Graph->OnParametersChanged().RemoveAll(this);
 		}
 	}
-
-	Super::FinalizeInternal();
 }
 
 void UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged(TOptional<UNiagaraGraph::FParametersChangedData> ParametersChangedData)
@@ -158,7 +142,7 @@ void UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged(TOptional<U
 
 TSharedRef<SWidget> FNiagaraHierarchyScriptParameterDragDropOp::CreateCustomDecorator() const
 {
-	if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(DraggedItem.Pin()->GetData()))
+	if(const UNiagaraHierarchyScriptParameter* ScriptParameter = Cast<UNiagaraHierarchyScriptParameter>(DraggedElement.Pin()->GetData()))
 	{
 		return FNiagaraParameterUtilities::GetParameterWidget(ScriptParameter->GetVariable(), false, false);
 	}
@@ -166,7 +150,7 @@ TSharedRef<SWidget> FNiagaraHierarchyScriptParameterDragDropOp::CreateCustomDeco
 	return SNullWidget::NullWidget;
 }
 
-bool FNiagaraHierarchyScriptParameterViewModel::DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const
+bool FNiagaraHierarchyScriptParameterViewModel::DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const
 {
 	// During undo/redo it's possible the script variable becomes nullptr. If so, there is no need for this view model either
 	if(Cast<UNiagaraHierarchyScriptParameter>(GetDataMutable())->GetScriptVariable() == nullptr)
@@ -191,7 +175,7 @@ bool FNiagaraHierarchyScriptParameterViewModel::DoesExternalDataStillExist(const
 	return true;
 }
 
-FNiagaraHierarchyItemViewModelBase::FCanPerformActionResults FNiagaraHierarchyScriptParameterViewModel::CanDropOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase> DraggedItem, EItemDropZone ItemDropZone)
+FHierarchyElementViewModel::FCanPerformActionResults FNiagaraHierarchyScriptParameterViewModel::CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedItem, EItemDropZone ItemDropZone)
 {
 	// if the input isn't editable, we don't allow any drops on/above/below the item.
 	// Even though it technically works, the merge process will only re-add the item at the end and not preserve order so there is no point in allowing dropping above/below
@@ -202,7 +186,7 @@ FNiagaraHierarchyItemViewModelBase::FCanPerformActionResults FNiagaraHierarchySc
 
 	FCanPerformActionResults AllowDrop(false);
 	
-	TSharedPtr<FNiagaraHierarchyItemViewModelBase> TargetDropItem = AsShared();
+	TSharedPtr<FHierarchyElementViewModel> TargetDropItem = AsShared();
 
 	// we only allow drops if some general conditions are fulfilled
 	if(DraggedItem->GetData() != TargetDropItem->GetData() &&
@@ -231,7 +215,7 @@ FNiagaraHierarchyItemViewModelBase::FCanPerformActionResults FNiagaraHierarchySc
 				// we use default logic only if there is no parent input. Nested children are not allowed to contain anything but other inputs.
 				if(TargetDropItem->GetParent().Pin()->GetData<UNiagaraHierarchyScriptParameter>() == nullptr)
 				{
-					AllowDrop = FNiagaraHierarchyItemViewModel::CanDropOnInternal(DraggedItem, ItemDropZone);
+					AllowDrop = FHierarchyItemViewModel::CanDropOnInternal(DraggedItem, ItemDropZone);
 				}
 			}
 		}
@@ -240,11 +224,11 @@ FNiagaraHierarchyItemViewModelBase::FCanPerformActionResults FNiagaraHierarchySc
 	return AllowDrop;
 }
 
-void FNiagaraHierarchyScriptParameterViewModel::OnDroppedOnInternal(TSharedPtr<FNiagaraHierarchyItemViewModelBase> DroppedItem, EItemDropZone ItemDropZone)
+void FNiagaraHierarchyScriptParameterViewModel::OnDroppedOnInternal(TSharedPtr<FHierarchyElementViewModel> DroppedItem, EItemDropZone ItemDropZone)
 {
 	if(ItemDropZone != EItemDropZone::OntoItem)
 	{
-		return FNiagaraHierarchyItemViewModel::OnDroppedOnInternal(DroppedItem, ItemDropZone);
+		return FHierarchyItemViewModel::OnDroppedOnInternal(DroppedItem, ItemDropZone);
 	}
 	else
 	{
@@ -253,12 +237,12 @@ void FNiagaraHierarchyScriptParameterViewModel::OnDroppedOnInternal(TSharedPtr<F
 		
 		if(DroppedItem->IsForHierarchy() == false)
 		{
-			TSharedRef<FNiagaraHierarchyItemViewModelBase> AddedItemViewModel = DuplicateToThis(DroppedItem);
+			TSharedRef<FHierarchyElementViewModel> AddedItemViewModel = DuplicateToThis(DroppedItem);
 			AddedItemViewModel->SyncViewModelsToData();
 		}
 		else
 		{
-			TSharedRef<FNiagaraHierarchyItemViewModelBase> ReparentedViewModel = ReparentToThis(DroppedItem);
+			TSharedRef<FHierarchyElementViewModel> ReparentedViewModel = ReparentToThis(DroppedItem);
 			ReparentedViewModel->SyncViewModelsToData();
 		}
 
@@ -269,9 +253,9 @@ void FNiagaraHierarchyScriptParameterViewModel::OnDroppedOnInternal(TSharedPtr<F
 
 void FNiagaraHierarchyScriptRootViewModel::SortChildrenData() const
 {
-	GetDataMutable()->GetChildrenMutable().StableSort([](const UNiagaraHierarchyItemBase& ItemA, const UNiagaraHierarchyItemBase& ItemB)
+	GetDataMutable()->GetChildrenMutable().StableSort([](const UHierarchyElement& ItemA, const UHierarchyElement& ItemB)
 		{
-			return ItemA.IsA<UNiagaraHierarchyItem>() && ItemB.IsA<UNiagaraHierarchyCategory>();
+			return ItemA.IsA<UHierarchyItem>() && ItemB.IsA<UHierarchyCategory>();
 		});
 }
 

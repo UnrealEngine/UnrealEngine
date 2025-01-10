@@ -27,7 +27,7 @@ class UNiagaraDataInterface;
 class FNiagaraCompileRequestDataBase;
 class FNiagaraCompileRequestDuplicateDataBase;
 class UNiagaraConvertInPlaceUtilityBase;
-class UNiagaraHierarchyRoot;
+class UHierarchyRoot;
 
 #define NIAGARA_INVALID_MEMORY (0xBA)
 

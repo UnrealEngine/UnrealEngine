@@ -16,7 +16,7 @@
 void UNiagaraHierarchyUserParameter::Initialize(UNiagaraScriptVariable& InUserParameterScriptVariable)
 {
 	UserParameterScriptVariable = &InUserParameterScriptVariable;
-	SetIdentity(FNiagaraHierarchyIdentity({InUserParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
+	SetIdentity(FHierarchyElementIdentity({InUserParameterScriptVariable.Metadata.GetVariableGuid()}, {}));
 }
 
 UObject* FNiagaraHierarchyUserParameterViewModel::GetDataForEditing()
@@ -29,7 +29,7 @@ UObject* FNiagaraHierarchyUserParameterViewModel::GetDataForEditing()
 	return ScriptVariable.Get();
 }
 
-bool FNiagaraHierarchyUserParameterViewModel::DoesExternalDataStillExist(const UNiagaraHierarchyDataRefreshContext* Context) const
+bool FNiagaraHierarchyUserParameterViewModel::DoesExternalDataStillExist(const UHierarchyDataRefreshContext* Context) const
 {
 	const UNiagaraHierarchyUserParameterRefreshContext* UserParameterRefreshContext = CastChecked<UNiagaraHierarchyUserParameterRefreshContext>(Context);
 	const UNiagaraSystem* System = UserParameterRefreshContext->GetSystem();
@@ -46,7 +46,7 @@ TSharedRef<FNiagaraSystemViewModel> UNiagaraUserParametersHierarchyViewModel::Ge
 void UNiagaraUserParametersHierarchyViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
 	SystemViewModelWeak = InSystemViewModel;
-	UNiagaraHierarchyViewModelBase::Initialize();
+	UHierarchyViewModelBase::Initialize();
 
 	UNiagaraHierarchyUserParameterRefreshContext* UserParameterRefreshContext = NewObject<UNiagaraHierarchyUserParameterRefreshContext>(this);
 	UserParameterRefreshContext->SetSystem(&InSystemViewModel->GetSystem());
@@ -73,36 +73,28 @@ TSharedRef<SWidget> FNiagaraUserParameterHierarchyDragDropOp::CreateCustomDecora
 	return FNiagaraParameterUtilities::GetParameterWidget(GetUserParameter(), true, false);
 }
 
-UNiagaraHierarchyRoot* UNiagaraUserParametersHierarchyViewModel::GetHierarchyRoot() const
+UHierarchyRoot* UNiagaraUserParametersHierarchyViewModel::GetHierarchyRoot() const
 {
-	UNiagaraHierarchyRoot* RootItem = GetSystemViewModel()->GetEditorData().UserParameterHierarchy;
+	UHierarchyRoot* RootItem = GetSystemViewModel()->GetEditorData().UserParameterHierarchy;
 
 	ensure(RootItem != nullptr);
 	return RootItem;
 }
 
-TSharedPtr<FNiagaraHierarchyItemViewModelBase> UNiagaraUserParametersHierarchyViewModel::CreateViewModelForData(UNiagaraHierarchyItemBase* ItemBase, TSharedPtr<FNiagaraHierarchyItemViewModelBase> Parent)
+TSharedPtr<FHierarchyElementViewModel> UNiagaraUserParametersHierarchyViewModel::CreateCustomViewModelForElement(UHierarchyElement* ItemBase, TSharedPtr<FHierarchyElementViewModel> Parent)
 {
 	if(UNiagaraHierarchyUserParameter* UserParameter = Cast<UNiagaraHierarchyUserParameter>(ItemBase))
 	{
-		return MakeShared<FNiagaraHierarchyUserParameterViewModel>(UserParameter, Parent, this, Parent.IsValid() ? Parent->IsForHierarchy() : false);
+		return MakeShared<FNiagaraHierarchyUserParameterViewModel>(UserParameter, Parent.ToSharedRef(), this);
 	}
-	else if(UNiagaraHierarchyCategory* Category = Cast<UNiagaraHierarchyCategory>(ItemBase))
-	{
-		return MakeShared<FNiagaraHierarchyCategoryViewModel>(Category, Parent, this, Parent.IsValid() ? Parent->IsForHierarchy() : false);
-	}
-
-	check(false);
+	
 	return nullptr;
 }
 
-void UNiagaraUserParametersHierarchyViewModel::PrepareSourceItems(UNiagaraHierarchyRoot* SourceRoot, TSharedPtr<FNiagaraHierarchyRootViewModel>)
+void UNiagaraUserParametersHierarchyViewModel::PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel>)
 {	
 	TArray<FNiagaraVariable> UserParameters;
 	GetSystemViewModel()->GetSystem().GetExposedParameters().GetUserParameters(UserParameters);
-
-	TArray<UNiagaraHierarchyItemBase*> OldChildren = SourceRoot->GetChildrenMutable();
-	SourceRoot->GetChildrenMutable().Empty();
 
 	// we ensure we have one data child per user parameter, and we get rid of deleted ones
 	for(FNiagaraVariable& UserParameter : UserParameters)
@@ -110,15 +102,6 @@ void UNiagaraUserParametersHierarchyViewModel::PrepareSourceItems(UNiagaraHierar
 		FNiagaraVariable RedirectedUserParameter = UserParameter;
 		GetSystemViewModel()->GetSystem().GetExposedParameters().RedirectUserVariable(RedirectedUserParameter);
 		TObjectPtr<UNiagaraScriptVariable> ScriptVariable = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(RedirectedUserParameter, GetSystemViewModel());
-		
-		if(UNiagaraHierarchyItemBase** ExistingChild = OldChildren.FindByPredicate([ScriptVariable](UNiagaraHierarchyItemBase* ItemBase)
-		{
-			return ItemBase->GetPersistentIdentity().Guids[0] == ScriptVariable->Metadata.GetVariableGuid();
-		}))
-		{
-			SourceRoot->GetChildrenMutable().Add(*ExistingChild);
-			continue;
-		}
 		
 		// since the source items are transient we need to create them here and keep them around until the end of the tool's lifetime
 		UNiagaraHierarchyUserParameter* UserParameterHierarchyObject = NewObject<UNiagaraHierarchyUserParameter>(SourceRoot);
@@ -132,7 +115,7 @@ void UNiagaraUserParametersHierarchyViewModel::SetupCommands()
 	// no custom commands yet
 }
 
-TSharedRef<FNiagaraHierarchyDragDropOp> UNiagaraUserParametersHierarchyViewModel::CreateDragDropOp(TSharedRef<FNiagaraHierarchyItemViewModelBase> Item)
+TSharedRef<FHierarchyDragDropOp> UNiagaraUserParametersHierarchyViewModel::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
 {
 	if(const UNiagaraHierarchyUserParameter* UserParameter = Cast<UNiagaraHierarchyUserParameter>(Item->GetData()))
 	{
@@ -141,15 +124,14 @@ TSharedRef<FNiagaraHierarchyDragDropOp> UNiagaraUserParametersHierarchyViewModel
 		return ParameterDragDropOp;
 	}
 
-	if(UNiagaraHierarchyCategory* HierarchyCategory = Cast<UNiagaraHierarchyCategory>(Item->GetDataMutable()))
+	if(UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Item->GetDataMutable()))
 	{
-		TSharedRef<FNiagaraHierarchyDragDropOp> CategoryDragDropOp = MakeShared<FNiagaraHierarchyDragDropOp>(Item);
-		CategoryDragDropOp->SetAdditionalLabel(FText::FromName(HierarchyCategory->GetCategoryName()));
+		TSharedRef<FHierarchyDragDropOp> CategoryDragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
 		CategoryDragDropOp->Construct();
 		return CategoryDragDropOp;
 	}
 
-	return MakeShared<FNiagaraHierarchyDragDropOp>(nullptr);
+	return MakeShared<FHierarchyDragDropOp>(nullptr);
 }
 
 TArray<TTuple<UClass*, FOnGetDetailCustomizationInstance>> UNiagaraUserParametersHierarchyViewModel::GetInstanceCustomizations()

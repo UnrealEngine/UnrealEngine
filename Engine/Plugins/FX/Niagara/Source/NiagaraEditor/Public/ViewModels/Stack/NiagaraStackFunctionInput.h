@@ -124,7 +124,7 @@ public:
 	NIAGARAEDITOR_API virtual void Paste(const UNiagaraClipboardContent* ClipboardContent, FText& OutPasteWarning) override;
 	NIAGARAEDITOR_API virtual bool HasOverridenContent() const override;
 	NIAGARAEDITOR_API virtual bool SupportsSummaryView() const override;
-	NIAGARAEDITOR_API virtual FNiagaraHierarchyIdentity DetermineSummaryIdentity() const override;
+	NIAGARAEDITOR_API virtual FHierarchyElementIdentity DetermineSummaryIdentity() const override;
 	virtual bool GetCanExpand() const override;
 	virtual bool KeepExpanderIndentation() const override { return true; }
 
