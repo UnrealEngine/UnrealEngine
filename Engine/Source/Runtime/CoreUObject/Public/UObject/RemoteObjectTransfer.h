@@ -242,6 +242,10 @@ public:
 	{
 		return ServerId;
 	}
+	FORCEINLINE bool IsRemote() const
+	{
+		return UE::RemoteObject::Handle::IsRemote(ObjectId);
+	}
 
 	bool Serialize(FArchive& Ar)
 	{
