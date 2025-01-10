@@ -161,7 +161,6 @@ public:
 	 */
 	virtual void UnregisterCollector(IMPCollector* Collector) = 0;
 
-
 	/**
 	 * Gets the current cultures that are being cooked.
 	 */
@@ -179,8 +178,11 @@ public:
 	static COREUOBJECT_API FCookInfoEvent CookByTheBookStarted;
 	UE_DEPRECATED(5.5, "Use CookFinished, possibly restricting to the case CookInfo.GetCookType() == ECookType::ByTheBook.")
 	static COREUOBJECT_API FCookInfoEvent CookByTheBookFinished;
+	/** Called after a cook session has been initialized and is about to start ticking and loading/saving packages. */
 	static COREUOBJECT_API FCookInfoEvent CookStarted;
+	/** Called at the end of a cook session, after writing all cook artifacts. */
 	static COREUOBJECT_API FCookInfoEvent CookFinished;
+	/** Called after the cooker has loaded a requested package, before starting to save the package. */
 	static COREUOBJECT_API FValidateSourcePackage ValidateSourcePackage;
 };
 

@@ -197,7 +197,7 @@ public:
 	FThreadSafeUnsolicitedPackagesList UnsolicitedCookedPackages;
 	FThreadSafeQueue<FRecompileShaderRequest> RecompileRequests;
 
-	/** Packages to never cook - entries are localpaths in FPaths::MakeStandardFilename format. */
+	/** Packages to never cook - entries are LongPackageNames. */
 	FThreadSafeSet<FName> NeverCookPackageList;
 	TFastPointerMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
 

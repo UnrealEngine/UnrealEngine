@@ -766,6 +766,9 @@ bool UCookOnTheFlyServer::StartCookOnTheFly(FCookOnTheFlyStartupOptions InCookOn
 	InitializePollables();
 
 	const bool bInitialized = CookOnTheFlyRequestManager->Initialize();
+
+	BroadcastCookStarted();
+
 	return bInitialized;
 #else
 	return false;
