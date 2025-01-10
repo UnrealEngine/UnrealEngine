@@ -73,11 +73,12 @@ public:
 
 	/**
 	 * Project a location to navmesh to find adjusted height.
-	 * @param TestLocation		Location to project
-	 * @param NavFloorLocation	Location on navmesh
+	 * @param TestLocation			Location to project
+	 * @param OutNavFloorLocation	Location on navmesh
+	 * @param NavData				NavigationDataInterface to search TestLocation for
 	 * @return True if projection was performed (successfully or not)
 	 */
-	virtual bool FindNavFloor(const FVector& TestLocation, FNavLocation& NavFloorLocation) const;
+	virtual bool FindNavFloor(const FVector& TestLocation, FNavLocation& OutNavFloorLocation, const INavigationDataInterface* NavData) const;
 
 	// Returns the active turn generator. Note: you will need to cast the return value to the generator you expect to get, it can also be none
 	UFUNCTION(BlueprintPure, Category = Mover)

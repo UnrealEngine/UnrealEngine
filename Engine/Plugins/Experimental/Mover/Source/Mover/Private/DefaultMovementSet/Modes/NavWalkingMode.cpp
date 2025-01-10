@@ -170,6 +170,7 @@ void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMov
 	float SimpleHalfHeight = 0;
 	NavMoverComponent->GetSimpleCollisionCylinder(SimpleRadius, SimpleHalfHeight);
 	
+	const INavigationDataInterface* NavData = nullptr;
 	bool bSameNavLocation = false;
 	if (CachedNavLocation.NodeRef != INVALID_NAVNODEREF)
 	{
@@ -191,7 +192,9 @@ void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMov
 
 		if (bDeltaMoveNearlyZero && bSameNavLocation)
 		{
-			if (const INavigationDataInterface* NavData = GetNavData())
+			NavData = GetNavData();
+			
+			if (NavData)
 			{
 				if (!NavData->IsNodeRefValid(CachedNavLocation.NodeRef))
 				{
@@ -217,8 +220,13 @@ void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMov
 			UMovementUtils::SetGravityVerticalComponent(AdjustedDest, CachedNavLocation.Location.Dot(UpDirection), UpDirection);
 		}
 
+		if (!NavData)
+		{
+			NavData = GetNavData();
+		}
+		
 		// Find the point on the NavMesh
-		const bool bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation);
+		const bool bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation, NavData);
 		if (!bHasNavigationData)
 		{
 			// Can't find nav mesh, so fall back to normal walking mode and let it process the intended movement
@@ -263,9 +271,8 @@ void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMov
 	CaptureFinalState(UpdatedComponent, true, CurrentFloor, MoveRecord, OutputSyncState);
 }
 
-bool UNavWalkingMode::FindNavFloor(const FVector& TestLocation, FNavLocation& NavFloorLocation) const
+bool UNavWalkingMode::FindNavFloor(const FVector& TestLocation, FNavLocation& OutNavFloorLocation, const INavigationDataInterface* NavData) const
 {
-	const INavigationDataInterface* NavData = GetNavData();
 	if (NavData == nullptr || NavMoverComponent == nullptr)
 	{
 		return false;
@@ -275,7 +282,7 @@ bool UNavWalkingMode::FindNavFloor(const FVector& TestLocation, FNavLocation& Na
 	const float SearchRadius = AgentProps.AgentRadius * 2.0f;
 	const float SearchHeight = AgentProps.AgentHeight * AgentProps.NavWalkingSearchHeightScale;
 
-	return NavData->ProjectPoint(TestLocation, NavFloorLocation, FVector(SearchRadius, SearchRadius, SearchHeight));
+	return NavData->ProjectPoint(TestLocation, OutNavFloorLocation, FVector(SearchRadius, SearchRadius, SearchHeight));
 }
 
 UObject* UNavWalkingMode::GetTurnGenerator()
