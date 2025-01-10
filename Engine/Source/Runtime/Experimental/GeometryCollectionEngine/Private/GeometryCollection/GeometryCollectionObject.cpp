@@ -1041,7 +1041,9 @@ void UGeometryCollection::Serialize(FArchive& Ar)
 	// Important : this needs to remain after the call to Super::Serialize
 	if (bStrippedDataflowData)
 	{
+#if WITH_EDITORONLY_DATA
 		DataflowAsset = StrippedDataflowAsset;
+#endif
 		DataflowInstance = StrippedDataflowInstance;
 	}
 
@@ -2046,10 +2048,10 @@ void UGeometryCollection::MigrateDeprecatedDataflowData()
 	if (DataflowAsset != nullptr)
 	{
 		DataflowInstance.SetDataflowAsset(DataflowAsset);
-		DataflowInstance.SetDataflowTerminal(FName(DataflowTerminal));
+		DataflowInstance.SetDataflowTerminal(FName(DataflowTerminal_DEPRECATED));
 
 		DataflowAsset = nullptr;
-		DataflowTerminal.Empty();
+		DataflowTerminal_DEPRECATED.Empty();
 
 		// todo(ccaillaud) do not migrate the overrides until we have a solid plan to make sure they won't sync and risk of loosing them 
 	
@@ -2163,6 +2165,16 @@ void UGeometryCollection::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUs
 const TArray<UAssetUserData*>* UGeometryCollection::GetAssetUserDataArray() const
 {
 	return &ToRawPtrTArrayUnsafe(AssetUserData);
+}
+
+void UGeometryCollection::SetDataflowAsset(UDataflow* InDataflowAsset)
+{
+	DataflowInstance.SetDataflowAsset(InDataflowAsset);
+}
+
+UDataflow* UGeometryCollection::GetDataflowAsset() const
+{
+	return DataflowInstance.GetDataflowAsset();
 }
 
 TObjectPtr<UDataflowBaseContent> UGeometryCollection::CreateDataflowContent()

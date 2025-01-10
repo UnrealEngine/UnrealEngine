@@ -831,11 +831,15 @@ public:
 	//
 	// Dataflow
 	//
-	UPROPERTY(BlueprintReadWrite, Category = "Dataflow")
+#if WITH_EDITORONLY_DATA
+	// this is deprecated data replaced with Setter and Getter but it is exposed to blueprint 
+	// so we use the Setter/Getter to make sure the blueprint will use them 
+	UPROPERTY(BlueprintReadWrite, BlueprintSetter=SetDataflowAsset, BlueprintGetter = GetDataflowAsset, Category = "Dataflow")
 	TObjectPtr<UDataflow> DataflowAsset;
 
-	UPROPERTY()
-	FString DataflowTerminal = "GeometryCollectionTerminal";
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Dataflow terminal name is now stored in DataflowInstance"))
+	FString DataflowTerminal_DEPRECATED = "GeometryCollectionTerminal";
+#endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow", DisplayName = "DataFlow Overrides", meta = (DisplayAfter = "DataflowInstance"))
 	TMap<FString, FString> Overrides;
@@ -843,10 +847,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FDataflowInstance DataflowInstance;
 
+	UFUNCTION(BlueprintCallable, Category = "Dataflow")
+	void SetDataflowAsset(UDataflow* InDataflowAsset);
+
+	UFUNCTION(BlueprintCallable, Category = "Dataflow")
+	UDataflow* GetDataflowAsset() const;
+
 	//~ Begin IDataflowGeneratedAssetInterface
 	virtual const FDataflowInstance& GetDataflowInstance() const { return DataflowInstance; };
 	//~ End IDataflowGeneratedAssetInterface
-	
+
 	//~ Begin IDataflowContentOwner interface
 	virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
 	virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
