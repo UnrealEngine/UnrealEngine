@@ -622,7 +622,7 @@ bool FEditorViewportClient::RemoveRealtimeOverride(FText SystemDisplayName, bool
 			break;
 		}
 	}
-	ensureMsgf(!bCheckMissingOverride || bRemoved, TEXT("No realtime override was found with the given SystemDisplayName"));
+	ensureMsgf(!bCheckMissingOverride || bRemoved, TEXT("No realtime override was found with %s"), *SystemDisplayString);
 	
 	if (bRemoved)
 	{
