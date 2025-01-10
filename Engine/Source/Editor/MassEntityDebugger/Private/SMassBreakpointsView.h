@@ -2,11 +2,15 @@
 #pragma once
 
 #include "SMassDebuggerViewBase.h"
+#include "Widgets/Views/SListView.h"
+#include "MassEntityHandle.h"
 
 struct FMassDebuggerModel;
 struct FMassDebuggerArchetypeData;
 struct FMassDebuggerProcessorData;
-
+class ITableRow;
+class STableViewBase;
+class UMassProcessor;
 
 class SMassBreakpointsView : public SMassDebuggerViewBase
 {
@@ -39,4 +43,16 @@ protected:
 private:
 	FReply HandleAddWriteBreakpointClicked();
 	FReply ClearBreakpointsClicked();
+
+	struct FBreakpointDisplay
+	{
+		const UMassProcessor* Processor;
+		const UScriptStruct* WriteFragment;
+		FMassEntityHandle Entity;
+	};
+	TArray<TSharedPtr<FBreakpointDisplay>> WriteBreakpoints;
+	TSharedRef<ITableRow> OnGenerateBreakpointRow(TSharedPtr<FBreakpointDisplay> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedPtr<SListView<TSharedPtr<FBreakpointDisplay>>> WriteBreakpointsListView;
+
+	void RefreshBreakpoints();
 };

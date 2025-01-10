@@ -156,6 +156,7 @@ struct MASSENTITY_API FMassDebugger
 		void ClearBreakpoints();
 	};
 
+	DECLARE_TS_MULTICAST_DELEGATE(FOnBreakpointsChanged);
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnEntitySelected, const FMassEntityManager&, const FMassEntityHandle);
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnMassEntityManagerEvent, const FMassEntityManager&);
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnEnvironmentEvent, const FEnvironment&);
@@ -194,6 +195,7 @@ struct MASSENTITY_API FMassDebugger
 	static void HighlightEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
 	static FMassEntityHandle GetHighlightedEntity(const FMassEntityManager& EntityManager);
 
+	static FOnBreakpointsChanged OnBreakpointsChangedDelegate;
 	static FOnEntitySelected OnEntitySelectedDelegate;
 
 	static FOnMassEntityManagerEvent OnEntityManagerInitialized;
@@ -230,6 +232,7 @@ struct MASSENTITY_API FMassDebugger
 	static void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction);
 
 	static TConstArrayView<FEnvironment> GetEnvironments() { return ActiveEnvironments; }
+	static FEnvironment* FindEnvironmentForEntityManager(const FMassEntityManager& EntityManager);
 
 	/**
 	 * Determines whether given Archetype matches given Requirements. In case of a mismatch description of failed conditions will be added to OutputDevice.

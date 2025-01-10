@@ -18,6 +18,12 @@ void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassD
 {
 	Initialize(InDebuggerModel);
 
+	FMassDebugger::OnBreakpointsChangedDelegate.AddSP(this, &SMassBreakpointsView::RefreshBreakpoints);
+
+	WriteBreakpointsListView = SNew(SListView<TSharedPtr<FBreakpointDisplay>>)
+		.ListItemsSource(&WriteBreakpoints)
+		.OnGenerateRow(this, &SMassBreakpointsView::OnGenerateBreakpointRow);
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -33,11 +39,38 @@ void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassD
 		.AutoHeight()
 		.Padding(5)
 		[
+			WriteBreakpointsListView.ToSharedRef()
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5)
+		[
 			SNew(SButton)
 			.Text(LOCTEXT("ClearAllBreakpoints", "Clear All Breakpoints"))
 			.OnClicked(this, &SMassBreakpointsView::ClearBreakpointsClicked)
 		]
 	];
+}
+
+void SMassBreakpointsView::RefreshBreakpoints()
+{
+	WriteBreakpoints.Reset();
+	if (DebuggerModel && DebuggerModel->Environment)
+	{
+		FMassDebugger::FEnvironment* Env = FMassDebugger::FindEnvironmentForEntityManager(DebuggerModel->Environment->EntityManager.Pin().ToSharedRef().Get());
+		TMultiMap<const UScriptStruct*, FMassEntityHandle>::TIterator FragmentIterator = Env->FragmentWriteBreakpoints.CreateIterator();
+		for (; FragmentIterator; ++FragmentIterator)
+		{
+			TSharedPtr<FBreakpointDisplay> NewDisplay = MakeShared<FBreakpointDisplay>();
+			NewDisplay->WriteFragment = FragmentIterator.Key();
+			NewDisplay->Entity = FragmentIterator.Value();
+			WriteBreakpoints.Add(NewDisplay);
+		}
+	}
+	if (WriteBreakpointsListView)
+	{
+		WriteBreakpointsListView->RebuildList();
+	}
 }
 
 FReply SMassBreakpointsView::HandleAddWriteBreakpointClicked()
@@ -54,6 +87,71 @@ FReply SMassBreakpointsView::ClearBreakpointsClicked()
 	FMassDebugger::ClearAllBreakpoints();
 #endif
 	return FReply::Handled();
+}
+
+TSharedRef<ITableRow> SMassBreakpointsView::OnGenerateBreakpointRow(TSharedPtr<FBreakpointDisplay> InItem, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	return SNew(STableRow<TSharedPtr<FMassEntityHandle>>, OwnerTable)
+		.Content()
+		[
+#if WITH_MASSENTITY_DEBUG
+            SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+            .AutoWidth()
+            .Padding(5.0f, 2.0f)
+            [
+                // Add a button to remove the breakpoint
+                SNew(SButton)
+                .OnClicked_Lambda([this, InItem]()
+                {
+					if (DebuggerModel.IsValid() && DebuggerModel->Environment.IsValid())
+					{
+						const FMassEntityManager* EntityManager = DebuggerModel->Environment->EntityManager.Pin().Get();
+						if (EntityManager)
+						{
+							if (InItem->Processor)
+							{
+								FMassDebugger::ClearProcessorBreakpoint(*EntityManager, InItem->Processor, InItem->Entity);
+							}
+							else if (InItem->WriteFragment)
+							{
+								FMassDebugger::ClearFragmentWriteBreak(*EntityManager, InItem->WriteFragment, InItem->Entity);
+							}
+						}
+					}
+                    return FReply::Handled();
+                })
+				[
+					SNew(SImage)
+						.Image(FCoreStyle::Get().GetBrush("Icons.Delete"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+            ]
+            + SHorizontalBox::Slot()
+            .AutoWidth()
+            .Padding(5.0f, 2.0f)
+            [
+                // Display WriteFragment or Processor name
+                SNew(STextBlock)
+                .Text(InItem->WriteFragment 
+                    ? FText::FromString(InItem->WriteFragment->GetName()) 
+                    : (InItem->Processor 
+                        ? FText::FromString(InItem->Processor->GetName()) 
+                        : LOCTEXT("UnknownBreakpoint", "Unknown")))
+            ]
+            + SHorizontalBox::Slot()
+            .AutoWidth()
+            .Padding(5.0f, 2.0f)
+            [
+                // Display Entity handle
+                SNew(STextBlock)
+				.Text(FText::FromString(InItem->Entity.DebugGetDescription()))
+            ]
+#else
+			SNew(STextBlock)
+				.Text(LOCTEXT("MassEntityDebuggingNotEnabled", "Mass Entity Debugging Not Enabled for this configuration"))
+#endif
+		];
 }
 
 #undef LOCTEXT_NAMESPACE
