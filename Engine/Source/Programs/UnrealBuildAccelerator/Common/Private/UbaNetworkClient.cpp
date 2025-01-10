@@ -472,12 +472,25 @@ namespace uba
 			return false;
 		}
 
-		Connection& connection = *m_connectionsIt;
-		++m_connectionsIt;
-		if (m_connectionsIt == m_connections.end())
-			m_connectionsIt = m_connections.begin();
+		// Skip connections that has disconnected
+		Connection* connectionPtr = &*m_connectionsIt;
+		Connection* connectionPtrStart = connectionPtr;
+		while (true)
+		{
+			++m_connectionsIt;
+			if (m_connectionsIt == m_connections.end())
+				m_connectionsIt = m_connections.begin();
+			if (connectionPtr->connected)
+				break;
+			connectionPtr = &*m_connectionsIt;
+			if (connectionPtr == connectionPtrStart)
+				break;
+		}
+
 		connectionItLock.Leave();
 		connectionLock.Leave();
+
+		Connection& connection = *connectionPtr;
 
 		message.m_response = response;
 		message.m_responseCapacity = responseCapacity;

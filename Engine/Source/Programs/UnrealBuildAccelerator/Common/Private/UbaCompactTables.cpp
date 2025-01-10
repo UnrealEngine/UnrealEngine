@@ -387,12 +387,13 @@ namespace uba
 	{
 		if (!m_pathTableMem.memory)
 			m_pathTableMem.Init(PathTableMaxSize);
-		return (u8*)m_pathTableMem.AllocateNoLock(size, 1, TC("CompactPathTable"));
+		m_pathTableMem.ReserveNoLock(size, TC("CompactPathTable::BeginCommit"));
+		return (u8*)m_pathTableMem.memory + m_pathTableMem.writtenSize;
 	}
 
 	void CompactPathTable::EndCommit(u8* data, u64 written)
 	{
-		m_pathTableMem.writtenSize = data - m_pathTableMem.memory + written;
+		m_pathTableMem.AllocateNoLock(written, 1, TC("CompactPathTable::EndCommit"));
 	}
 
 	void CompactPathTable::Swap(CompactPathTable& other)
@@ -632,13 +633,13 @@ namespace uba
 			m_casKeyTableMem.Init(CasKeyTableMaxSize);
 		if (!m_offsets.IsInitialized())
 			m_offsets.Init(CasKeyLookupInitialCount);
-		void* mem = m_casKeyTableMem.AllocateNoLock(size, 1, TC("CompactCasKeyTable"));
-		return (u8*)mem;
+		m_casKeyTableMem.ReserveNoLock(size, TC("CompactCasKeyTable::BeginCommit"));
+		return (u8*)m_casKeyTableMem.memory + m_casKeyTableMem.writtenSize;
 	}
 
 	void CompactCasKeyTable::EndCommit(u8* data, u64 written)
 	{
-		m_casKeyTableMem.writtenSize = data - m_casKeyTableMem.memory + written;
+		m_casKeyTableMem.AllocateNoLock(written, 1, TC("CompactCasKeyTable::EndCommit"));
 	}
 
 	void CompactCasKeyTable::Debug(const CompactPathTable& pathTable)

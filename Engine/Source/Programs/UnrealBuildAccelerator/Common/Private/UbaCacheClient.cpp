@@ -1151,12 +1151,15 @@ namespace uba
 	{
 		u32 tableSize = bucket.serverCasKeyTableSize;
 		// CasKeyTable is 7bitEncoded(pathoffset) + CasKey... path table offset is minimum 1 byte
-		u32 neededSize = requiredCasTableOffset + 1 + sizeof(CasKey);
-		if (neededSize > tableSize)
+		u32 neededSizeMin = requiredCasTableOffset + 1 + sizeof(CasKey);
+		u32 neededSizeMax = neededSizeMin + 4;
+		if (neededSizeMax <= tableSize)
+			return true;
+		if (neededSizeMin > tableSize)
 			return false;
 		BinaryReader r(bucket.serverCasKeyTable.GetMemory(), requiredCasTableOffset, tableSize);
 		outPathOffset = u32(r.Read7BitEncoded());
-		neededSize = requiredCasTableOffset + Get7BitEncodedCount(outPathOffset) + sizeof(CasKey);
+		u32 neededSize = requiredCasTableOffset + Get7BitEncodedCount(outPathOffset) + sizeof(CasKey);
 		return neededSize <= tableSize;
 	}
 
