@@ -242,6 +242,13 @@ namespace HordeServer.Telemetry.Sinks
 				return;
 			}
 
+			// Only forward internal Horde events to the data router; other apps (like the engine) will write to the data
+			// router by themselves, and we want need duplicates.
+			if (!String.Equals(telemetryEvent.RecordMeta.AppId, TelemetryRecordMeta.HordeAppId, StringComparison.OrdinalIgnoreCase))
+			{
+				return;
+			}
+
 			TelemetryRecordMeta recordMeta = telemetryEvent.RecordMeta;
 			if (recordMeta.AppId == null || recordMeta.AppVersion == null || recordMeta.AppEnvironment == null)
 			{

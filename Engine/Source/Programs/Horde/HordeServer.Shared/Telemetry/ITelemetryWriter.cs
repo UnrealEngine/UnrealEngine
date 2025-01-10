@@ -37,7 +37,13 @@ namespace HordeServer.Telemetry
 	/// <param name="AppVersion">Version number of the application</param>
 	/// <param name="AppEnvironment">Name of the environment that the sending application is running in</param>
 	/// <param name="SessionId">Unique identifier for the current session</param>
-	public record class TelemetryRecordMeta(string? AppId = null, string? AppVersion = null, string? AppEnvironment = null, string? SessionId = null);
+	public record class TelemetryRecordMeta(string? AppId = null, string? AppVersion = null, string? AppEnvironment = null, string? SessionId = null)
+	{
+		/// <summary>
+		/// App id for events originating from Horde itself
+		/// </summary>
+		public const string HordeAppId = "Horde";
+	}
 
 	/// <summary>
 	/// Inactive implementation of <see cref="ITelemetryWriter"/>

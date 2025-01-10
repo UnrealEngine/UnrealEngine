@@ -35,7 +35,7 @@ namespace HordeServer.Telemetry
 			_tracer = tracer;
 			_logger = loggerFactory.CreateLogger<TelemetryManager>();
 			_ticker = clock.AddTicker<EpicTelemetrySink>(TimeSpan.FromSeconds(30.0), FlushAsync, _logger);
-			_serverEventMetadata = new TelemetryRecordMeta("Horde", serverInfo.Version.ToString(), serverInfo.Environment, serverInfo.SessionId);
+			_serverEventMetadata = new TelemetryRecordMeta(TelemetryRecordMeta.HordeAppId, serverInfo.Version.ToString(), serverInfo.Environment, serverInfo.SessionId);
 
 			TelemetrySinkConfig telemetrySinks = serverSettings.Value.Sinks;
 			if (telemetrySinks.Epic?.Enabled ?? false)
