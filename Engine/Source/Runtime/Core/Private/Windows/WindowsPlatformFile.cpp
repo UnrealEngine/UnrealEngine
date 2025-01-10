@@ -1510,20 +1510,30 @@ IFileHandle* FWindowsPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend
 	}
 }
 
-FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
 	int64 Size = FileSize(Filename);
-	if (Size < 1)
-	{
-		return MakeError(TEXT("File size is 0"));
-	}
-	uint32 Access = GENERIC_READ;
+	uint32  Access = GENERIC_READ;
+	uint32  WinFlags = FILE_SHARE_READ;
+	uint32  Create = OPEN_EXISTING;
+	DWORD	Protect = PAGE_READONLY;
+
 	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
 	{
-		Access |= GENERIC_WRITE;
+		Access = GENERIC_READ | GENERIC_WRITE;
+		WinFlags = FILE_SHARE_READ | FILE_SHARE_WRITE;
+		Create = CREATE_ALWAYS;
+		Protect = PAGE_READWRITE;
+		Size = MaximumSize;
 	}
-	uint32 WinFlags = FILE_SHARE_READ;
-	uint32 Create = OPEN_EXISTING;
+	else
+	{
+		if (Size < 1)
+		{
+			return MakeError(TEXT("File size is 0"));
+		}
+	}
+
 	FNormalizedFilename NormalizedFilename = FNormalizedFilename(Filename);
 
 	TRACE_PLATFORMFILE_BEGIN_OPEN(Filename);
@@ -1537,7 +1547,11 @@ FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
 		return MakeError(FString::Printf(TEXT("Failed to open file '%s'"), *NormalizedFilename));
 	}
-	HANDLE MappingHandle = CreateFileMapping(Handle, NULL, EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? PAGE_READWRITE : PAGE_READONLY, 0, 0, NULL);
+	if (MaximumSize == 0)
+	{
+		MaximumSize = Size;
+	}
+	HANDLE MappingHandle = CreateFileMapping(Handle, NULL, Protect, (DWORD)(MaximumSize >> 32), (DWORD)(MaximumSize), NULL);
 	if (MappingHandle == NULL)
 	{
 		TRACE_PLATFORMFILE_BEGIN_CLOSE(Handle);

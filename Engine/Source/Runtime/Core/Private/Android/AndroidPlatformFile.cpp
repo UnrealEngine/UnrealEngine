@@ -1453,7 +1453,7 @@ public:
 		return result;
 	}
 
-	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override
+	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override
 	{
 		FString LocalPath;
 		FString AssetPath;

@@ -76,6 +76,17 @@ public:
 	{
 	}
 
+	/**
+	* Synchronously flush part or all of the mapped region.
+	* This is only a hint, some platforms might ignore it.
+	* There are not guarantees how long this data will stay in paged out.
+	* @param FlushOffset		Offset into this region to flush
+	* @param BytesToFlush		number of bytes to flush. This is clamped to the size of the mapped region
+	**/
+	virtual void Flush(int64 FlushOffset = 0, int64 BytesToFlush = MAX_int64)
+	{
+	}
+
 	// Non-copyable
 	IMappedFileRegion(const IMappedFileRegion&) = delete;
 	IMappedFileRegion& operator=(const IMappedFileRegion&) = delete;
@@ -132,6 +143,10 @@ public:
 	* @return the mapped region interface. Returns nullptr on failure.
 	**/
 	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) = 0;
+
+	virtual void Flush(void)
+	{
+	}
 
 	// Non-copyable
 	IMappedFileHandle(const IMappedFileHandle&) = delete;

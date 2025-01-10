@@ -548,7 +548,7 @@ IMappedFileHandle* IPlatformFile::OpenMapped(const TCHAR* Filename)
 	return Result.StealValue().Release();
 }
 
-FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
 	return MakeError(TEXT("OpenMappedEx is not implemented on this platform"));
 }

@@ -1320,11 +1320,11 @@ bool FStorageServerPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FD
 	return bResult;
 }
 
-FOpenMappedResult FStorageServerPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FStorageServerPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
 	if (LowerLevel && IsNonServerFilenameAllowed(Filename))
 	{
-		return LowerLevel->OpenMappedEx(Filename, OpenOptions);
+		return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 	}
 	return MakeError(FString::Printf(TEXT("Can't open mapped file '%s'"), Filename));
 }

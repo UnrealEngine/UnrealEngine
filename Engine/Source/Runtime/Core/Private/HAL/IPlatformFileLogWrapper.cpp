@@ -88,7 +88,7 @@ FLoggedFileHandle::~FLoggedFileHandle()
 	FILE_LOG(LogPlatformFile, Log, TEXT("Close %s"), *Filename);
 }
 
-FOpenMappedResult FLoggedPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FLoggedPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
-	return LowerLevel->OpenMappedEx(Filename, OpenOptions);
+	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 }

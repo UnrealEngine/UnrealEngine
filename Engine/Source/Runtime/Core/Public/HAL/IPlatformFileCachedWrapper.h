@@ -456,9 +456,9 @@ public:
 	{
 		return LowerLevel->OpenAsyncRead(Filename, bAllowWrite);
 	}
-	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override
+	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override
 	{
-		return LowerLevel->OpenMappedEx(Filename, OpenOptions);
+		return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 	}
 	virtual void SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags MinPriority) override
 	{

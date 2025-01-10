@@ -226,7 +226,7 @@ public:
 
 	UE_DEPRECATED(5.6, "Please use overloaded value that returns error values properly")
 	SANDBOXFILE_API virtual IMappedFileHandle*		OpenMapped(const TCHAR* Filename) override;
-	SANDBOXFILE_API virtual FOpenMappedResult		OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override;
+	SANDBOXFILE_API virtual FOpenMappedResult		OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override;
 
 	friend class FSandboxVisitor;
 	friend class FSandboxStatVisitor;

@@ -996,14 +996,14 @@ IMappedFileHandle* FSandboxPlatformFile::OpenMapped(const TCHAR* Filename)
 	return Result.StealValue().Release();
 }
 
-FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
 	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
 	{
-		return LowerLevel->OpenMappedEx(*UserFilename, OpenOptions);
+		return LowerLevel->OpenMappedEx(*UserFilename, OpenOptions, MaximumSize);
 	}
-	return LowerLevel->OpenMappedEx(Filename, OpenOptions);
+	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 }
 
 /**

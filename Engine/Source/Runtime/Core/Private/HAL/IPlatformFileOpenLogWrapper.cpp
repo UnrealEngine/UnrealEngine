@@ -106,9 +106,9 @@ bool FPlatformFileOpenLog::Initialize(IPlatformFile* Inner, const TCHAR* Command
 	return true;
 }
 
-FOpenMappedResult FPlatformFileOpenLog::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+FOpenMappedResult FPlatformFileOpenLog::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
-	return LowerLevel->OpenMappedEx(Filename, OpenOptions);
+	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 }
 
 void FPlatformFileOpenLog::AddLabelInternal(const TCHAR* Fmt, ...)
