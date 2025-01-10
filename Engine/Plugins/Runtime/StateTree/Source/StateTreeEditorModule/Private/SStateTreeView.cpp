@@ -449,11 +449,13 @@ void SStateTreeView::HandleModelStatesChanged(const TSet<UStateTreeState*>& Affe
 	// and Paste or Duplicate an element in the array), The TreeView needs to be rebuilt because new elements came in or old elements have gone or both.
 	// This will not rebuild the list when we change an inner property in a condition or in a task node because of InstanceStruct wrapper
 	if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, Tasks)
-		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, EnterConditions))
+		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, EnterConditions)
+		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, bHasRequiredEventToEnter)
+		|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter))
 	{
 		TreeView->RebuildList();
 	}
-	// todo: find a better way to fetch/update Transition information so we don't have to hardcode the rules here
+	//@todo: find a better way to fetch/update Transition information so we don't have to hardcode the rules here
 	// We cache the information of Transitions when making SStateTreeViewRow and using cached info to display
 	// So we need to rebuild the list whenever the relevant information changes to update the view
 	// For State Transitions, this will cover any changes made on the Array and on each Transition
