@@ -54,8 +54,8 @@ namespace UnrealBuildTool
 			if (ClangVersion >= new VersionNumber(18))
 			{
 				Arguments.Add("-Wno-nan-infinity-disabled");            // https://clang.llvm.org/docs/DiagnosticsReference.html#wnan-infinity-disabled					// We use the NAN macro in a few places to initialize floats while we also set -ffast-math, which disables NaN support.
-																		// It could be easily fixed in the engine, but would create the risk of Win64 building fine and the code failing just on Clang-based platforms.
-																		// We tend to use NAN just as a bit pattern, and not rely on it in calculations, so it should be reasonably safe to disable.
+																																				// It could be easily fixed in the engine, but would create the risk of Win64 building fine and the code failing just on Clang-based platforms.
+																																				// We tend to use NAN just as a bit pattern, and not rely on it in calculations, so it should be reasonably safe to disable.
 			}
 			if (ClangVersion >= new VersionNumber(19))
 			{
