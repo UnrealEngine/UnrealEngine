@@ -714,9 +714,10 @@ public:
 	 *	will be cleaned out. 
 	 *	Note that calling SetRebuildingSuspended(true) won't suspend the nav generation 
 	 *	already in progress.
-	 *	Note2: due to all areas dirtied during generation suspension ending up in 
-	 *	SuspendedDirtyAreas care needs to be taken to not use this feature for 
-	 *	extended periods of time - otherwise SuspendedDirtyAreas can get very large. */
+	 *	Warning: Leaving generation suspended for extended periods of time can trigger a RebuildAll().
+	 *		To prevent the queue from growing out of control, it is limited by ai.navigation.MaxDirtyAreasCountWhileSuspended
+	 *		If that limit is reached, upon resuming, the entire navigation data will be rebuilt.
+	 */
 	NAVIGATIONSYSTEM_API virtual void SetRebuildingSuspended(const bool bNewSuspend);
 
 	/** Retrieves if this NavData instance's navigation generation is suspended */
@@ -1107,6 +1108,12 @@ protected:
 	 *	passed over to the generator instantly or cached in SuspendedDirtyAreas 
 	 *	to be applied at later date with SetRebuildingSuspended(false) call */
 	uint32 bRebuildingSuspended : 1;
+
+	/** Becomes true when too many dirty areas have been accumulated while rebuild
+	 *	was suspended (see SetRebuildingSuspended).
+	 *	If rebuilding is resumed after reaching the max count, this entire navigation
+	 *	data will be rebuilt. */
+	uint32 bReachedSuspendedAreasMaxCount : 1 = false;
 
 #if WITH_EDITORONLY_DATA
 	uint32 bIsBuildingOnLoad : 1;
