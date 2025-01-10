@@ -336,6 +336,23 @@ FString UReplaySubsystem::GetActiveReplayName() const
 	return FString();
 }
 
+float UReplaySubsystem::GetReplayTotalTime() const
+{
+	UWorld* CurrentWorld = GetWorld();
+
+	if (CurrentWorld != nullptr && CurrentWorld->GetDemoNetDriver() != nullptr)
+	{
+		return CurrentWorld->GetDemoNetDriver()->GetDemoTotalTime();
+	}
+
+	if (UReplayNetConnection* Connection = ReplayConnection.Get())
+	{
+		return Connection->GetReplayTotalTime();
+	}
+	
+	return 0.0f;
+}
+
 float UReplaySubsystem::GetReplayCurrentTime() const
 {
 	UWorld* CurrentWorld = GetWorld();

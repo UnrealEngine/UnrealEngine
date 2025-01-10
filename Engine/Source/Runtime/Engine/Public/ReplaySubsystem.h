@@ -62,6 +62,14 @@ public:
 	ENGINE_API FString GetActiveReplayName() const;
 
 	/**
+	 * Get current recording/playing total replay time
+	 *
+	* @return float total recording/playing time in seconds
+	*/
+	UFUNCTION(BlueprintCallable, Category = Replay)
+	ENGINE_API float GetReplayTotalTime() const;
+
+	/**
 	 * Get current recording/playing replay time
 	 *
 	 * @return float Current recording/playback time in seconds

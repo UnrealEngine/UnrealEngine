@@ -47,6 +47,7 @@ public:
 
 	FString GetActiveReplayName() const { return ReplayHelper.ActiveReplayName; }
 	float GetReplayCurrentTime() const { return ReplayHelper.DemoCurrentTime; }
+	float GetReplayTotalTime() const { return ReplayHelper.DemoTotalTime; }
 
 	ENGINE_API bool IsSavingCheckpoint() const;
 
