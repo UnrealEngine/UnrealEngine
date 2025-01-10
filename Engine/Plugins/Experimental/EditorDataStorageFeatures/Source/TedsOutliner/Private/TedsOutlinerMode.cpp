@@ -42,7 +42,10 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 
 FTedsOutlinerMode::~FTedsOutlinerMode()
 {
-	
+	if (TedsOutlinerImpl)
+	{
+		TedsOutlinerImpl->OnSelectionChanged().RemoveAll(this);
+	}
 }
 
 void FTedsOutlinerMode::Rebuild()
