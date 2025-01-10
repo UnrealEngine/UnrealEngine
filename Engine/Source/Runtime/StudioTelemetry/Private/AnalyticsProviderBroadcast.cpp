@@ -5,6 +5,7 @@
 #include "Interfaces/IAnalyticsProviderModule.h"
 #include "AnalyticsProviderConfigurationDelegate.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CommandLine.h"
 #include "HttpModule.h"
 #include "HttpManager.h"
 
@@ -33,6 +34,13 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 	const FString TelemetryProviderSection(TEXT("StudioTelemetry.Provider"));
 
 	TArray<FString> SectionNames;
+
+	FString ProviderName;
+
+	if (FParse::Value(FCommandLine::Get(), TEXT("ST_Provider="), ProviderName))
+	{
+		UE_LOG(LogAnalytics, Display, TEXT("Selected Telemetry Provider %s"), *ProviderName);
+	}
 	
 	if (GConfig->GetSectionNames(GEngineIni, SectionNames))
 	{
@@ -108,6 +116,12 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 					else if (Providers.Find(Name) )
 					{
 						UE_LOG(LogAnalytics, Warning, TEXT("An analytics provider with name %s already exists."), *Name);
+						continue;
+					}
+
+					if (ProviderName.Len() && Name != ProviderName)
+					{
+						// Skip over this provider because we don't want to use it
 						continue;
 					}
 
