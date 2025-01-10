@@ -1165,7 +1165,11 @@ DWORD Detoured_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWOR
 DWORD Detoured_GetFullPathNameW(LPCWSTR lpFileName, DWORD nBufferLength, LPWSTR lpBuffer, LPWSTR* lpFilePart)
 {
 	DETOURED_CALL(GetFullPathNameW);
-
+	if (!lpFileName)
+	{
+		SetLastError(ERROR_INVALID_NAME);
+		return 0;
+	}
 	StringBuffer<> fullPath;
 	FixPath(fullPath, lpFileName);
 	u64 requiredSize = fullPath.count + 1;
@@ -1184,10 +1188,13 @@ DWORD Detoured_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lp
 {
 	// Is verified that this does NOT always call GetFullPathNameW
 	DETOURED_CALL(GetFullPathNameA);
-
+	if (!lpFileName)
+	{
+		SetLastError(ERROR_INVALID_NAME);
+		return 0;
+	}
 	StringBuffer<> temp;
 	temp.Append(lpFileName);
-
 	StringBuffer<> fullPath;
 	FixPath(fullPath, temp.data);
 	u64 requiredSize = fullPath.count + 1;
