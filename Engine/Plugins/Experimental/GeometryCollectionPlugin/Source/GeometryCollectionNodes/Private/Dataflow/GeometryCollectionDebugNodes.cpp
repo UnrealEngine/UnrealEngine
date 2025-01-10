@@ -26,6 +26,15 @@ namespace UE::Dataflow
 	}
 }
 
+FConvexHullToMeshDataflowNode::FConvexHullToMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&OptionalSelectionFilter);
+	RegisterOutputConnection(&Mesh);
+	RegisterOutputConnection(&Meshes);
+}
+
 void FConvexHullToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	using namespace UE::Geometry;
@@ -49,6 +58,33 @@ void FConvexHullToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		NewMesh->SetMesh(MoveTemp(HullsMesh));
 		SetValue(Context, NewMesh, &Mesh);
 	}
+	else if (Out->IsA(&Meshes))
+	{
+		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+
+		TArray<int32> TransformSelection;
+		bool bHasSelection = IsConnected(&OptionalSelectionFilter);
+		if (bHasSelection)
+		{
+			const FDataflowTransformSelection& InOptionalSelectionFilter = GetValue(Context, &OptionalSelectionFilter);
+			TransformSelection = InOptionalSelectionFilter.AsArray();
+		}
+
+		TArray<FDynamicMesh3> HullsMeshes;
+		UE::FractureEngine::Convex::GetConvexHullsAsDynamicMeshes(InCollection, HullsMeshes, bHasSelection, TransformSelection);
+
+		TArray<TObjectPtr<UDynamicMesh>> NewMeshes;
+		NewMeshes.SetNum(HullsMeshes.Num());
+
+		for (FDynamicMesh3& HullMesh : HullsMeshes)
+		{
+			TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+			NewMesh->SetMesh(MoveTemp(HullMesh));
+			NewMeshes.Add(NewMesh);
+		}
+		SetValue(Context, MoveTemp(NewMeshes), &Meshes);
+	}
+
 }
 
 void FSphereCoveringToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const

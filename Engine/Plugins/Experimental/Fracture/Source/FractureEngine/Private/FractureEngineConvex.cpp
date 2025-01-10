@@ -129,6 +129,62 @@ namespace UE::FractureEngine::Convex
 		return bNoFailures;
 	}
 
+	bool GetConvexHullsAsDynamicMeshes(const FManagedArrayCollection& Collection, TArray<UE::Geometry::FDynamicMesh3>& OutMeshes, bool bRestrictToSelection, const TArrayView<const int32> TransformSelection)
+	{
+		OutMeshes.Reset();
+
+		if (!FGeometryCollectionConvexUtility::HasConvexHullData(&Collection))
+		{
+			// nothing to append
+			return false;
+		}
+
+		const TManagedArray<TSet<int32>>& TransformToConvexInds = Collection.GetAttribute<TSet<int32>>("TransformToConvexIndices", FTransformCollection::TransformGroup);
+		const TManagedArray<Chaos::FConvexPtr>& ConvexHulls = Collection.GetAttribute<Chaos::FConvexPtr>(FGeometryCollection::ConvexHullAttribute, FGeometryCollection::ConvexGroup);
+
+		GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
+		TArray<FTransform> GlobalTransformArray = TransformFacade.ComputeCollectionSpaceTransforms();
+
+		auto AppendBone = [&TransformToConvexInds, &ConvexHulls, &GlobalTransformArray, &OutMeshes](int32 BoneIdx) -> bool
+			{
+				if (BoneIdx < 0 || BoneIdx >= TransformToConvexInds.Num())
+				{
+					// invalid bone index
+					return false;
+				}
+				for (int32 ConvexIdx : TransformToConvexInds[BoneIdx])
+				{
+					constexpr bool bConvertNonManifold = true; // Add non-manifold faces so they are still included in the debug visualization
+					constexpr bool bInvertFaces = true; // FConvex mesh data appears to have opposite default winding from what we expect for triangle meshes
+					UE::Geometry::FDynamicMesh3& DynamicMesh = OutMeshes.AddDefaulted_GetRef();
+					AppendConvexHullToCompactDynamicMesh(ConvexHulls[ConvexIdx].GetReference(), DynamicMesh, &GlobalTransformArray[BoneIdx], bConvertNonManifold, bInvertFaces);
+				}
+				return true;
+			};
+
+		bool bNoFailures = true;
+
+		if (bRestrictToSelection)
+		{
+			for (int32 BoneIdx : TransformSelection)
+			{
+				bool bSuccess = AppendBone(BoneIdx);
+				bNoFailures = bNoFailures && bSuccess;
+			}
+		}
+		else
+		{
+			for (int32 BoneIdx = 0; BoneIdx < Collection.NumElements(FGeometryCollection::TransformGroup); ++BoneIdx)
+			{
+				bool bSuccess = AppendBone(BoneIdx);
+				bNoFailures = bNoFailures && bSuccess;
+			}
+		}
+
+		return bNoFailures;
+	}
+
+
 	bool SimplifyConvexHulls(FManagedArrayCollection& Collection, const FSimplifyHullSettings& Settings, bool bRestrictToSelection, const TArrayView<const int32> TransformSelection)
 	{
 		if (!FGeometryCollectionConvexUtility::HasConvexHullData(&Collection))
