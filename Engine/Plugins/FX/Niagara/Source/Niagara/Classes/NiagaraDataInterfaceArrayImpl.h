@@ -545,16 +545,22 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 	void SetArrayDataAndRecreateRenderState(TConstArrayView<TFromArrayType> InArrayData)
 	{
 		SetArrayData(InArrayData);
+		RecreateRenderState();
+	}
 
-		for (auto It=PerInstanceData_GameThread.CreateConstIterator(); It; ++It)
+	void RecreateRenderState()
+	{
+		for (auto It = PerInstanceData_GameThread.CreateConstIterator(); It; ++It)
 		{
 			FNDIArrayInstanceData_GameThread<TArrayType>* InstanceData = It.Value();
 			FNiagaraSystemInstance* SystemInstance = InstanceData->OwnerInstance;
 			USceneComponent* SceneComponent = SystemInstance ? SystemInstance->GetAttachComponent() : nullptr;
-			if (SceneComponent)
+			if (SceneComponent && SceneComponent->IsRenderStateCreated() && !SceneComponent->IsRenderStateRecreating())
 			{
 				SceneComponent->RecreateRenderState_Concurrent();
 			}
+			// Ideally we would replace this with a mark for recreate but things like renderers would need know how to handle changes
+			//SceneComponent->MarkForNeededEndOfFrameRecreate();
 		}
 	}
 
