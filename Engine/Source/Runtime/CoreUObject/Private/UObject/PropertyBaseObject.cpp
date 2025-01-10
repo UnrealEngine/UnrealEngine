@@ -435,10 +435,11 @@ const TCHAR* FObjectPropertyBase::ImportText_Internal( const TCHAR* InBuffer, vo
 		{
 			ExistingObject->Rename(nullptr, nullptr, REN_DontCreateRedirectors);
 		}
-
-		FObjectDuplicationParameters ObjectDuplicationParams = InitStaticDuplicateObjectParams(Result, Parent, DesiredName);
+		
+		const EObjectFlags MaskedOuterFlags = Parent ? Parent->GetMaskedFlags(RF_PropagateToSubObjects) : RF_AllFlags;
+		FObjectDuplicationParameters ObjectDuplicationParams = InitStaticDuplicateObjectParams(Result, Parent, DesiredName, MaskedOuterFlags);
 		EnumRemoveFlags(ObjectDuplicationParams.FlagMask, RF_ArchetypeObject);
-		if (Parent->IsTemplate())
+		if (Parent && Parent->IsTemplate())
 		{
 			EnumAddFlags(ObjectDuplicationParams.ApplyFlags, RF_ArchetypeObject);
 		}
