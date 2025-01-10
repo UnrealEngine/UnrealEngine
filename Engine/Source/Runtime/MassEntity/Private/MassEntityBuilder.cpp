@@ -166,8 +166,8 @@ FMassEntityHandle FEntityBuilder::Commit()
 	}
 	if (Composition.IsEmpty())
 	{
-		UE_VLOG_ALWAYS_UELOG(EntityManager->GetOwner(), LogMass, Warning, TEXT("%hs: Attempting to commit while no composition has been configured."), __FUNCTION__);
-		UE_CVLOG_ALWAYS_UELOG(EntityHandle.IsValid(), EntityManager->GetOwner(), LogMass, Error, TEXT("Failing to commit while the entity handle has already been reserved."));
+		UE_VLOG_UELOG(EntityManager->GetOwner(), LogMass, Warning, TEXT("%hs: Attempting to commit while no composition has been configured."), __FUNCTION__);
+		UE_CVLOG_UELOG(EntityHandle.IsValid(), EntityManager->GetOwner(), LogMass, Error, TEXT("Failing to commit while the entity handle has already been reserved."));
 		return FMassEntityHandle();
 	}
 

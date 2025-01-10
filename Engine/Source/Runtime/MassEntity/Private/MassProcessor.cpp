@@ -36,7 +36,7 @@ namespace UE::Mass::Debug
 
 // change to 1 to enable more detailed processing tasks logging
 #if 0
-#define PROCESSOR_TASK_LOG(Fmt, ...) UE_VLOG_ALWAYS_UELOG(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
+#define PROCESSOR_TASK_LOG(Fmt, ...) UE_VLOG_UELOG(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
 #else
 #define PROCESSOR_TASK_LOG(...) 
 #endif // 0

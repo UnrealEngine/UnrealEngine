@@ -292,7 +292,7 @@ int32 UEnvQueryManager::RunQuery(const TSharedPtr<FEnvQueryInstance>& QueryInsta
 	QueryInstance->FinishDelegate = FinishDelegate;
 	RunningQueries.Add(QueryInstance);
 
-	UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
+	UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
 		__FUNCTION__,
 		*QueryInstance->QueryName,
 		*GetNameSafe(QueryInstance->Owner.Get()));
@@ -320,7 +320,7 @@ void UEnvQueryManager::RunInstantQuery(const TSharedPtr<FEnvQueryInstance>& Quer
 		return;
 	}
 
-	UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
+	UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
 		__FUNCTION__,
 		*QueryInstance->QueryName,
 		*GetNameSafe(QueryInstance->Owner.Get()));
@@ -355,7 +355,7 @@ void UEnvQueryManager::RemoveAllQueriesByQuerier(const UObject& Querier, bool bE
 			{
 				QueryInstance->MarkAsAborted();
 
-				UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
+				UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
 					__FUNCTION__,
 					*QueryInstance->QueryName,
 					*GetNameSafe(QueryInstance->Owner.Get()));
@@ -377,7 +377,7 @@ TSharedPtr<FEnvQueryInstance> UEnvQueryManager::PrepareQueryInstance(const FEnvQ
 	TSharedPtr<FEnvQueryInstance> QueryInstance = CreateQueryInstance(Request.QueryTemplate, RunMode);
 	if (!QueryInstance.IsValid())
 	{
-		UE_VLOG_ALWAYS_UELOG(Request.Owner.Get(), LogEQS, Warning, TEXT("Error creating query instance for QueryTemplate: %s - Owner: %s"),
+		UE_VLOG_UELOG(Request.Owner.Get(), LogEQS, Warning, TEXT("Error creating query instance for QueryTemplate: %s - Owner: %s"),
 			Request.QueryTemplate != nullptr ? *Request.QueryTemplate->QueryName.ToString() : TEXT("NONE"),
 			*GetNameSafe(Request.Owner));
 
@@ -411,7 +411,7 @@ bool UEnvQueryManager::AbortQuery(int32 RequestID)
 		if (QueryInstance->QueryID == RequestID &&
 			QueryInstance->IsFinished() == false)
 		{
-			UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
+			UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Query: %s - Owner: %s"),
 				__FUNCTION__,
 				*QueryInstance->QueryName,
 				*GetNameSafe(QueryInstance->Owner.Get()));
@@ -487,7 +487,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 					// Always log that we executed total execution time at the end of the query.
 					if (QueryInstancePtr->TotalExecutionTime > ExecutionTimeWarningSeconds)
 					{
-						UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Warning, TEXT("Query %s (Owner: %s) has finished in %.2f ms, exceeding the configured limit of %.2f ms. Execution details: %s"), 
+						UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Warning, TEXT("Query %s (Owner: %s) has finished in %.2f ms, exceeding the configured limit of %.2f ms. Execution details: %s"), 
 							*QueryInstancePtr->QueryName, *GetNameSafe(QueryInstancePtr->Owner.Get()), 
 							1000.f * QueryInstancePtr->TotalExecutionTime, 1000.f * ExecutionTimeWarningSeconds, 
 							*QueryInstancePtr->GetExecutionTimeDescription());
@@ -508,7 +508,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 						EQSDebugger.StoreQuery(QueryInstance);
 #endif // USE_EQS_DEBUGGER
 
-						UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Finished Query: %s - Owner: %s"),
+						UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("%hs: Finished Query: %s - Owner: %s"),
 							__FUNCTION__,
 							*QueryInstance->QueryName,
 							*GetNameSafe(QueryInstance->Owner.Get()));
@@ -525,7 +525,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 							FunctionName = QueryInstancePtr->FinishDelegate.TryGetBoundFunctionName();
 	#endif // USE_DELEGATE_TRYGETBOUNDFUNCTIONNAME
 
-							UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Warning,
+							UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Warning,
 								TEXT("FinishDelegate for EQS query %s took %f seconds and is over handling time limit warning of %f. Delegate info: object = %s method = %s"),
 								*QueryInstancePtr->QueryName, ResultHandlingDuration, HandlingResultTimeWarningSeconds,
 								*GetNameSafe(QueryInstancePtr->FinishDelegate.GetUObject()),
@@ -552,7 +552,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 
 				if (QueryInstancePtr->TotalExecutionTime > ExecutionTimeWarningSeconds && !QueryInstancePtr->bHasLoggedTimeLimitWarning)
 				{
-					UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Warning, TEXT("Query %s (Owner: %s) has taken %.2f ms so far, exceeding the configured limit of %.2f ms. Execution details: %s"), 
+					UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Warning, TEXT("Query %s (Owner: %s) has taken %.2f ms so far, exceeding the configured limit of %.2f ms. Execution details: %s"), 
 						*QueryInstancePtr->QueryName, *GetNameSafe(QueryInstancePtr->Owner.Get()), 
 						1000.f * QueryInstancePtr->TotalExecutionTime, 1000.f * ExecutionTimeWarningSeconds, 
 						*QueryInstancePtr->GetExecutionTimeDescription());
@@ -659,25 +659,25 @@ void UEnvQueryManager::LogQueryInfo(bool bDisplayThresholdWarning) const
 {
 	if (bDisplayThresholdWarning)
 	{
-		UE_VLOG_ALWAYS_UELOG(this, LogEQS, Warning, TEXT("The number of EQS queries (%d) has reached the warning threshold (%d).  Logging queries."), RunningQueries.Num(), QueryCountWarningThreshold);
+		UE_VLOG_UELOG(this, LogEQS, Warning, TEXT("The number of EQS queries (%d) has reached the warning threshold (%d).  Logging queries."), RunningQueries.Num(), QueryCountWarningThreshold);
 	}
 	else
 	{
-		UE_VLOG_ALWAYS_UELOG(this, LogEQS, Warning, TEXT("The number of EQS queries is (%d).  Logging queries."), RunningQueries.Num());
+		UE_VLOG_UELOG(this, LogEQS, Warning, TEXT("The number of EQS queries is (%d).  Logging queries."), RunningQueries.Num());
 	}
 
 	for (const TSharedPtr<FEnvQueryInstance>& RunningQuery : RunningQueries)
 	{
 		if (RunningQuery.IsValid())
 		{
-			UE_VLOG_ALWAYS_UELOG(this, LogEQS, Warning, TEXT("Query: %s - Owner: %s - %s"),
+			UE_VLOG_UELOG(this, LogEQS, Warning, TEXT("Query: %s - Owner: %s - %s"),
 				*RunningQuery->QueryName,
 				RunningQuery->Owner.IsValid() ? *RunningQuery->Owner->GetName() : TEXT("Invalid"),
 				*RunningQuery->GetExecutionTimeDescription());
 		}
 		else
 		{
-			UE_VLOG_ALWAYS_UELOG(this, LogEQS, Warning, TEXT("Invalid query found in list!"));
+			UE_VLOG_UELOG(this, LogEQS, Warning, TEXT("Invalid query found in list!"));
 		}
 	}
 }
@@ -703,7 +703,7 @@ void UEnvQueryManager::OnWorldCleanup()
 			TSharedPtr<FEnvQueryInstance>& QueryInstance = RunningQueriesCopy[Index];
 			if (QueryInstance->IsFinished() == false)
 			{
-				UE_VLOG_ALWAYS_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("Query failed due to world cleanup: Query: %s - Owner: %s"),
+				UE_VLOG_UELOG(QueryInstance->Owner.Get(), LogEQS, Verbose, TEXT("Query failed due to world cleanup: Query: %s - Owner: %s"),
 					*QueryInstance->QueryName,
 					*GetNameSafe(QueryInstance->Owner.Get()));
 
@@ -779,7 +779,7 @@ TSharedPtr<FEnvQueryInstance> UEnvQueryManager::CreateQueryInstance(const UEnvQu
 {
 	if (Template == nullptr || Template->Options.Num() == 0)
 	{
-		UE_CVLOG_ALWAYS_UELOG(Template != nullptr && Template->Options.Num() == 0, this, LogEQS, Warning, TEXT("Query [%s] doesn't have any valid options!"), *Template->GetName());
+		UE_CVLOG_UELOG(Template != nullptr && Template->Options.Num() == 0, this, LogEQS, Warning, TEXT("Query [%s] doesn't have any valid options!"), *Template->GetName());
 		return nullptr;
 	}
 
@@ -836,17 +836,17 @@ TSharedPtr<FEnvQueryInstance> UEnvQueryManager::CreateQueryInstance(const UEnvQu
 			{
 				if (MyOption == nullptr)
 				{
-					UE_VLOG_ALWAYS_UELOG(this, LogEQS, Error, TEXT("Trying to spawn a query with broken Template (null option): %s, option %d"),
+					UE_VLOG_UELOG(this, LogEQS, Error, TEXT("Trying to spawn a query with broken Template (null option): %s, option %d"),
 						*GetNameSafe(LocalTemplate), OptionIndex);
 				} 
 				else if (MyOption->Generator == nullptr)
 				{
-					UE_VLOG_ALWAYS_UELOG(this, LogEQS, Error, TEXT("Trying to spawn a query with broken Template (generator:MISSING): %s, option %d"),
+					UE_VLOG_UELOG(this, LogEQS, Error, TEXT("Trying to spawn a query with broken Template (generator:MISSING): %s, option %d"),
 						*GetNameSafe(LocalTemplate), OptionIndex);
 				}
 				else
 				{
-					UE_VLOG_ALWAYS_UELOG(this, LogEQS, Error, TEXT("Trying to spawn a query with broken Template (generator:%s itemType:%s): %s, option %d"),
+					UE_VLOG_UELOG(this, LogEQS, Error, TEXT("Trying to spawn a query with broken Template (generator:%s itemType:%s): %s, option %d"),
 						MyOption->Generator->IsValidGenerator() ? TEXT("ok") : TEXT("invalid"),
 						MyOption->Generator->ItemType ? TEXT("ok") : TEXT("MISSING"),
 						*GetNameSafe(LocalTemplate), OptionIndex);
@@ -893,7 +893,7 @@ TSharedPtr<FEnvQueryInstance> UEnvQueryManager::CreateQueryInstance(const UEnvQu
 				UEnvQueryTest* TestOb = SortedTests[TestIndex];
 				if (TestOb == NULL || !TestOb->IsSupportedItem(GeneratedType))
 				{
-					UE_VLOG_ALWAYS_UELOG(this, LogEQS, Warning, TEXT("Query [%s] can't use test [%s] in option %d [%s], removing it"),
+					UE_VLOG_UELOG(this, LogEQS, Warning, TEXT("Query [%s] can't use test [%s] in option %d [%s], removing it"),
 						*GetNameSafe(LocalTemplate), *GetNameSafe(TestOb), OptionIndex, *MyOption->Generator->OptionName);
 
 					SortedTests.RemoveAt(TestIndex, EAllowShrinking::No);
@@ -1145,7 +1145,7 @@ bool UEnvQueryManager::Exec_Dev(UWorld* Inworld, const TCHAR* Cmd, FOutputDevice
 
 void UEnvQueryManager::Configure(const FEnvQueryManagerConfig& NewConfig)
 {
-	UE_VLOG_ALWAYS_UELOG(this, LogEQS, Log, TEXT("Applying new FEnvQueryManagerConfig: %s"), *NewConfig.ToString());
+	UE_VLOG_UELOG(this, LogEQS, Log, TEXT("Applying new FEnvQueryManagerConfig: %s"), *NewConfig.ToString());
 
 	MaxAllowedTestingTime = NewConfig.MaxAllowedTestingTime;
 	bTestQueriesUsingBreadth = NewConfig.bTestQueriesUsingBreadth;
