@@ -13,8 +13,6 @@
     "test": "node dist/robo/unit-tests.js"
   },
   "dependencies": {
-    "@hpcc-js/graph": "^2.27.0",
-    "@hpcc-js/wasm": "^0.3.14",
     "@sentry/node": "^5.7.1",
     "@types/ldapjs": "^1.0.3",
     "@types/marked": "^4.0.2",
@@ -24,6 +22,7 @@
     "@types/sanitize-html": "^1.20.2",
     "@types/semver": "^6.0.2",
     "@types/swagger-ui-dist": "^3.0.3",
+    "@viz-js/viz": "^3.11.0",
     "colors": "^1.4.0",
     "jsonlint": "^1.6.3",
     "ldapauth-fork": "^4.0.2",

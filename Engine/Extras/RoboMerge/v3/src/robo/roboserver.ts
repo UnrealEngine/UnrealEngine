@@ -137,13 +137,6 @@ export class RoboServer {
 		}
 
 		this.server.addFileMapping('/allbots', 'allbots.html')
-		this.server.addFileMapping('/js/*.wasm', 'bin/$1.wasm.gz', {
-			filetype: "application/wasm", 
-			headers: [
-				['Cache-Control', 'max-age=' + 60*60*24*7],
-				['Content-Encoding', 'gzip']
-			]
-			})
 		this.server.addFileMapping('/js/*.js', 'js/$1.js')
 		this.server.addFileMapping('/css/*.css', 'css/$1.css')
 		this.server.addFileMapping('/img/*.png', 'images/$1.png')
