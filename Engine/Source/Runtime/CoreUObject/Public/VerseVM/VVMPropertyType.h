@@ -286,7 +286,7 @@ struct VInterfacePropertyType final : VPropertyType
 
 protected:
 	VInterfacePropertyType(FAllocationContext Context, bool bInIsInstanced, VValue InInterfaceValue)
-		: VPropertyType(Context, EPropertyType::Class, &GlobalTrivialEmergentType.Get(Context))
+		: VPropertyType(Context, EPropertyType::Interface, &GlobalTrivialEmergentType.Get(Context))
 		, bIsInstanced(bInIsInstanced)
 		, InterfaceValue(Context, InInterfaceValue)
 	{
