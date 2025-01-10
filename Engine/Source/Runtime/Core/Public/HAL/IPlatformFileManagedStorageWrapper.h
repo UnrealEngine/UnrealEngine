@@ -354,6 +354,11 @@ public:
 		return GConfig && GConfig->IsReadyForUse() && FCommandLine::IsInitialized() && !GIsCriticalError;
 	}
 
+	static bool IsCreated()
+	{
+		return bCreated;
+	}
+
 	/** Singleton access **/
 	static CORE_API FPersistentStorageManager& Get();
 
@@ -608,6 +613,7 @@ public:
 private:
 	friend class FManagedStorageScopeFileLock; // For access to Categories
 
+	static bool bCreated;
 	bool bInitialized;
 
 	// Top level of all managed storage
