@@ -90,18 +90,6 @@ extern "C" {
 # define SQLITE_SYSAPI
 #endif
 
-// END UNREAL ENGINE CHANGE
-//
-// Preflights can fail in this file when running non-unity builds.  This is
-// because DLLEXPORT is not defined but we do define it in Platform.h.  This
-// makes it consistent and avoids any preflight issues with this updated library.
-// 
-#ifndef DLLEXPORT
-	#define DLLEXPORT
-	#define DLLIMPORT
-#endif
-// END UNREAL ENGINE CHANGE
-
 /*
 ** These no-op macros are used in front of interfaces to mark those
 ** interfaces as either deprecated or experimental.  New applications

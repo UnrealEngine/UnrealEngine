@@ -40,7 +40,8 @@ namespace UnrealBuildTool.Rules
 
 			// Enable Json extension
 			PrivateDefinitions.Add("SQLITE_ENABLE_JSON1");
-			
+
+			PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "..", "ThirdParty"));
 			// Use ICU with SQLite if it's available
 			if (Target.bCompileICU)
 			{
