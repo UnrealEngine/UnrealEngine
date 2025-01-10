@@ -9,11 +9,21 @@
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
-
+#include "DrawDebugHelpers.h"
 
 // -------------------------------------------------------------------
 // FTeleportEffect
 // -------------------------------------------------------------------
+
+static int32 ShowTeleportDiffs = 0;
+static float ShowTeleportDiffsLifetimeSecs = 3.0f;
+FAutoConsoleVariableRef CVarShowTeleportDiffs(
+	TEXT("mover.debug.ShowTeleportDiffs"),
+	ShowTeleportDiffs,
+	TEXT("Whether to draw teleportation differences (red is initially blocked, green is corrected).\n")
+	TEXT("0: Disable, 1: Enable"),
+	ECVF_Cheat);
+
 
 FTeleportEffect::FTeleportEffect()
 	: TargetLocation(FVector::ZeroVector)
@@ -28,6 +38,18 @@ bool FTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffec
 	
 	if (ApplyEffectParams.UpdatedComponent->GetOwner()->TeleportTo(TargetLocation, Rotation))
 	{
+		if (ShowTeleportDiffs)
+		{
+			const AActor* OwnerActor = ApplyEffectParams.UpdatedComponent->GetOwner();
+
+			if (!(ApplyEffectParams.UpdatedComponent->GetComponentLocation() - TargetLocation).IsNearlyZero())	// if it was adjusted, show the original error
+			{
+				DrawDebugCapsule(OwnerActor->GetWorld(), TargetLocation, OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor::Red, false, ShowTeleportDiffsLifetimeSecs);
+			}
+
+			DrawDebugCapsule(OwnerActor->GetWorld(), ApplyEffectParams.UpdatedComponent->GetComponentLocation(), OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor(100, 100, 255), false, ShowTeleportDiffsLifetimeSecs);
+		}
+
 		FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 		
 		if (const FMoverDefaultSyncState* StartingSyncState = ApplyEffectParams.StartState->SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
@@ -46,6 +68,12 @@ bool FTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffec
 
 			return true;
 		}
+	}
+
+	if (ShowTeleportDiffs)
+	{
+		const AActor* OwnerActor = ApplyEffectParams.UpdatedComponent->GetOwner();
+		DrawDebugCapsule(OwnerActor->GetWorld(), TargetLocation, OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor::Red, false, ShowTeleportDiffsLifetimeSecs);
 	}
 
 	return false;
@@ -95,25 +123,45 @@ bool FAsyncTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& Apply
 	FVector TeleportLocation = TargetLocation;
 	const FRotator TeleportRotation = bUseActorRotation ? ApplyEffectParams.UpdatedComponent->GetComponentRotation() : TargetRotation;
 
-	UMovementUtils::FindTeleportSpot(ApplyEffectParams.MoverComp, OUT TeleportLocation, TeleportRotation);
-
-	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
-
-	if (const FMoverDefaultSyncState* StartingSyncState = ApplyEffectParams.StartState->SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+	if (UMovementUtils::FindTeleportSpot(ApplyEffectParams.MoverComp, OUT TeleportLocation, TeleportRotation))
 	{
-		OutputSyncState.SetTransforms_WorldSpace(TeleportLocation,
-			TeleportRotation,
-			OutputSyncState.GetVelocity_WorldSpace(),
-			nullptr); // no movement base
-
-		// TODO: instead of invalidating it, consider checking for a floor. Possibly a dynamic base?
-		if (UMoverBlackboard* SimBlackboard = ApplyEffectParams.MoverComp->GetSimBlackboard_Mutable())
+		if (ShowTeleportDiffs)
 		{
-			SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
-			SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
+			const AActor* OwnerActor = ApplyEffectParams.UpdatedComponent->GetOwner();
+
+			if (!(TeleportLocation - TargetLocation).IsNearlyZero())	// if it was adjusted, show the original error
+			{
+				DrawDebugCapsule(OwnerActor->GetWorld(), TargetLocation, OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor::Red, false, ShowTeleportDiffsLifetimeSecs);
+			}
+
+			DrawDebugCapsule(OwnerActor->GetWorld(), TeleportLocation, OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor(100, 100, 255), false, ShowTeleportDiffsLifetimeSecs);
 		}
 
-		return true;
+		FMoverDefaultSyncState& OutputSyncState = OutputState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+
+		if (const FMoverDefaultSyncState* StartingSyncState = ApplyEffectParams.StartState->SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+		{
+			OutputSyncState.SetTransforms_WorldSpace(TeleportLocation,
+				TeleportRotation,
+				OutputSyncState.GetVelocity_WorldSpace(),
+				nullptr); // no movement base
+
+			// TODO: instead of invalidating it, consider checking for a floor. Possibly a dynamic base?
+			if (UMoverBlackboard* SimBlackboard = ApplyEffectParams.MoverComp->GetSimBlackboard_Mutable())
+			{
+				SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+				SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
+			}
+
+			return true;
+		}
+	}
+
+
+	if (ShowTeleportDiffs)
+	{
+		const AActor* OwnerActor = ApplyEffectParams.UpdatedComponent->GetOwner();
+		DrawDebugCapsule(OwnerActor->GetWorld(), TargetLocation, OwnerActor->GetSimpleCollisionHalfHeight(), OwnerActor->GetSimpleCollisionRadius(), FQuat::Identity, FColor::Red, false, ShowTeleportDiffsLifetimeSecs);
 	}
 
 	return false;

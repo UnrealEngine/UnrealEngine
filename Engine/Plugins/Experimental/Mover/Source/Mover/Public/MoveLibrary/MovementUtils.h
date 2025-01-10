@@ -225,8 +225,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static bool FindTeleportSpot(const UMoverComponent* MoverComp, FVector& TestLocation, FRotator TestRotation);
 
-	/** @Return true if MoverComp's Actor would encroach at TestLocation on something that blocks it.  Sets OutProposedAdjustment that might result in an unblocked TestLocation. */
-	static bool TestEncroachment(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation, OUT FVector* OutProposedAdjustment=nullptr);
+	/** Returns whether MoverComp's Actor would encroach at TestLocation on something that blocks it. */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static bool TestEncroachment(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation);
+
+	/** 
+	 * Returns whether MoverComp's Actor would encroach at TestLocation on something that blocks it.
+	 * If blocked, we'll attempt to find an adjustment and set OutProposedAdjustment accordingly. 
+	 * OutProposedAdjustment will be zero'd if there's no blockage or an adjustment could not be found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static bool TestEncroachmentAndAdjust(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation, FVector& OutProposedAdjustment);
 
 
 	// Internal functions - not meant to be called outside of this library
@@ -236,8 +245,12 @@ public:
 	 */
 	static bool TryMoveUpdatedComponent_Internal(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, EMoveComponentFlags MoveComponentFlags, FHitResult* OutHit, ETeleportType Teleport);
 
-	// Internal function for testing whether a Mover actor would encroach at a test location, and computes a proposed adjustment where they won't encrouch (if found).
-	static bool TestEncroachmentWithAdjustment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, OUT FVector& OutProposedAdjustment, const TArray<AActor*>& IgnoreActors);
+	// Internal function for testing whether a Mover actor would encroach at a test location
+	static bool TestEncroachment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors);
+
+
+	// Internal function for testing whether a Mover actor would encroach at a test location, and computes a proposed adjustment where they won't encroach (if found).
+	static bool TestEncroachmentWithAdjustment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors, OUT FVector& OutProposedAdjustment);
 
 };
 

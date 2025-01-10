@@ -575,29 +575,32 @@ bool UMovementUtils::FindTeleportSpot(const UMoverComponent* MoverComp, FVector&
 	{
 		return true;
 	}
-	FVector Adjust(0.f);
+	FVector ProposedTeleportAdjustment(0.f);
 
 	const FVector OriginalTestLocation = TestLocation;
 
-	// check if fits at desired location
-	if (!TestEncroachment(MoverComp, TestLocation, TestRotation, &Adjust))
+	// check if it fits at desired location
+	if (!TestEncroachmentAndAdjust(MoverComp, TestLocation, TestRotation, OUT ProposedTeleportAdjustment))
 	{
-		return true;
+		return true;	// it fits, so we're done
 	}
 
-	if (Adjust.IsNearlyZero())
+	if (ProposedTeleportAdjustment.IsNearlyZero())
 	{
+		// Doesn't fit and we didn't find an adjustment
 		// Reset in case Adjust is not actually zero
 		TestLocation = OriginalTestLocation;
 		return false;
 	}
 
+	// Feel around for a non-encroaching location
+	// 
 	// first do only Z
 	const FVector::FReal ZeroThreshold = UE_KINDA_SMALL_NUMBER;
-	const bool bZeroZ = FMath::IsNearlyZero(Adjust.Z, ZeroThreshold);
+	const bool bZeroZ = FMath::IsNearlyZero(ProposedTeleportAdjustment.Z, ZeroThreshold);
 	if (!bZeroZ)
 	{
-		TestLocation.Z += Adjust.Z;
+		TestLocation.Z += ProposedTeleportAdjustment.Z;
 		if (!TestEncroachment(MoverComp, TestLocation, TestRotation))
 		{
 			return true;
@@ -607,12 +610,12 @@ bool UMovementUtils::FindTeleportSpot(const UMoverComponent* MoverComp, FVector&
 	}
 
 	// now try just XY
-	const bool bZeroX = FMath::IsNearlyZero(Adjust.X, ZeroThreshold);
-	const bool bZeroY = FMath::IsNearlyZero(Adjust.Y, ZeroThreshold);
+	const bool bZeroX = FMath::IsNearlyZero(ProposedTeleportAdjustment.X, ZeroThreshold);
+	const bool bZeroY = FMath::IsNearlyZero(ProposedTeleportAdjustment.Y, ZeroThreshold);
 	if (!bZeroX || !bZeroY)
 	{
-		const float X = bZeroX ? 0.f : Adjust.X;
-		const float Y = bZeroY ? 0.f : Adjust.Y;
+		const float X = bZeroX ? 0.f : ProposedTeleportAdjustment.X;
+		const float Y = bZeroY ? 0.f : ProposedTeleportAdjustment.Y;
 		FVector Adjustments[8];
 		Adjustments[0] = FVector(X, Y, 0);
 
@@ -662,7 +665,7 @@ bool UMovementUtils::FindTeleportSpot(const UMoverComponent* MoverComp, FVector&
 			for (int i = 0; i < Iterations; ++i)
 			{
 				TestLocation = OriginalTestLocation + Adjustments[i];
-				TestLocation.Z += Adjust.Z;
+				TestLocation.Z += ProposedTeleportAdjustment.Z;
 				if (!TestEncroachment(MoverComp, TestLocation, TestRotation))
 				{
 					return true;
@@ -676,7 +679,25 @@ bool UMovementUtils::FindTeleportSpot(const UMoverComponent* MoverComp, FVector&
 	return false;
 }
 
-bool UMovementUtils::TestEncroachment(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation, OUT FVector* OutProposedAdjustment)
+bool UMovementUtils::TestEncroachment(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation)
+{
+	const AActor* OwnerActor = MoverComp->GetOwner();
+	const UWorld* OwnerWorld = OwnerActor->GetWorld();
+	const UPrimitiveComponent* MovingPrimitiveRoot = Cast<UPrimitiveComponent>(MoverComp->GetUpdatedComponent());
+	if (MovingPrimitiveRoot && MovingPrimitiveRoot->IsQueryCollisionEnabled())
+	{ 
+		FTransform const TestRootToWorld = FTransform(TestRotation, TestLocation);
+
+		TArray<AActor*> ChildActors;
+		OwnerActor->GetAllChildActors(ChildActors);
+
+		return TestEncroachment_Internal(OwnerWorld, OwnerActor, MovingPrimitiveRoot, TestRootToWorld, ChildActors);
+	}
+
+	return false;
+}
+
+bool UMovementUtils::TestEncroachmentAndAdjust(const UMoverComponent* MoverComp, FVector TestLocation, FRotator TestRotation, OUT FVector& OutProposedAdjustment)
 {
 	if (MoverComp == nullptr)
 	{
@@ -691,7 +712,6 @@ bool UMovementUtils::TestEncroachment(const UMoverComponent* MoverComp, FVector 
 
 	bool bFoundEncroacher = false;
 
-	FVector TotalAdjustment(0.f);
 	FTransform const TestRootToWorld = FTransform(TestRotation, TestLocation);
 	FTransform const WorldToOldRoot = RootComponent->GetComponentToWorld().Inverse();
 
@@ -711,34 +731,12 @@ bool UMovementUtils::TestEncroachment(const UMoverComponent* MoverComp, FVector 
 			TArray<AActor*> ChildActors;
 			MoverComp->GetOwner()->GetAllChildActors(ChildActors);
 
-			FVector FoundAdjustment;
-
-			if (TestEncroachmentWithAdjustment_Internal(MoverComp->GetOwner()->GetWorld(), MoverComp->GetOwner(), MovingPrimitiveRoot, CompToNewWorld, FoundAdjustment, ChildActors))
-			{
-				if (OutProposedAdjustment == nullptr)
-				{
-					// don't need an adjustment and we know we are overlapping, so we can be done
-					return true;
-				}
-				else
-				{
-					TotalAdjustment = FoundAdjustment;
-				}
-
-				bFoundEncroacher = true;
-			}
+			bFoundEncroacher = TestEncroachmentWithAdjustment_Internal(MoverComp->GetOwner()->GetWorld(), MoverComp->GetOwner(), MovingPrimitiveRoot, CompToNewWorld, ChildActors, OutProposedAdjustment);
 		}
-	}
-
-	// copy over total adjustment
-	if (OutProposedAdjustment)
-	{
-		*OutProposedAdjustment = TotalAdjustment;
 	}
 
 	return bFoundEncroacher;
 }
-
 
 
 bool UMovementUtils::TryMoveUpdatedComponent_Internal(const FMovingComponentSet& MovingComps, const FVector& Delta, const FQuat& NewRotation, bool bSweep, EMoveComponentFlags MoveComponentFlags, FHitResult* OutHit, ETeleportType Teleport)
@@ -763,8 +761,55 @@ bool UMovementUtils::TryMoveUpdatedComponent_Internal(const FMovingComponentSet&
 // How much to adjust out collision shape box during encroachment testing, for a little leeway. This is applied to each axis, in cm.
 static const float ENCROACH_SHRINK_EPSILON = 0.15f;
 
-bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, FVector& OutProposedAdjustment, const TArray<AActor*>& IgnoreActors)
+bool UMovementUtils::TestEncroachment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors)
 {
+	const float Epsilon = ENCROACH_SHRINK_EPSILON;
+
+	if (World && PrimComp)
+	{
+		bool bFoundBlockingHit = false;
+
+		ECollisionChannel const BlockingChannel = PrimComp->GetCollisionObjectType();
+		FCollisionShape const CollisionShape = PrimComp->GetCollisionShape(-Epsilon);
+
+		if (CollisionShape.IsBox() && (Cast<UBoxComponent>(PrimComp) == nullptr))
+		{
+			// we have a bounding box not for a box component, which means this was the fallback aabb
+			// since we don't need the penetration info, go ahead and test the component itself for overlaps, which is more accurate
+			if (PrimComp->IsRegistered())
+			{
+				// must be registered
+				TArray<FOverlapResult> Overlaps;
+				FComponentQueryParams Params(SCENE_QUERY_STAT(ComponentEncroachesBlockingGeometry_NoAdjustment), TestActor);
+				FCollisionResponseParams ResponseParams;
+				PrimComp->InitSweepCollisionParams(Params, ResponseParams);
+				Params.AddIgnoredActors(IgnoreActors);
+				return World->ComponentOverlapMultiByChannel(Overlaps, PrimComp, TestWorldTransform.GetLocation(), TestWorldTransform.GetRotation(), BlockingChannel, Params);
+			}
+			else
+			{
+				UE_LOG(LogMover, Log, TEXT("Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %s TestActor: %s"), *PrimComp->GetName(), *TestActor->GetName());
+				return false;
+			}
+		}
+		else
+		{
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(ComponentEncroachesBlockingGeometry_NoAdjustment), false, TestActor);
+			FCollisionResponseParams ResponseParams;
+			PrimComp->InitSweepCollisionParams(Params, ResponseParams);
+			Params.AddIgnoredActors(IgnoreActors);
+			return World->OverlapBlockingTestByChannel(TestWorldTransform.GetLocation(), TestWorldTransform.GetRotation(), BlockingChannel, CollisionShape, Params, ResponseParams);
+		}
+	}
+
+	return false;
+
+}
+
+bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World, const AActor* TestActor, const UPrimitiveComponent* PrimComp, const FTransform& TestWorldTransform, const TArray<AActor*>& IgnoreActors, OUT FVector& OutProposedAdjustment)
+{
+	// this function is based on UWorld's ComponentEncroachesBlockingGeometry
+
 	// init our output
 	OutProposedAdjustment = FVector::ZeroVector;
 
@@ -787,7 +832,7 @@ bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World
 			if (PrimComp->IsRegistered())
 			{
 				// must be registered
-				FComponentQueryParams Params(SCENE_QUERY_STAT(ComponentEncroachesBlockingGeometry_WithAdjustment), TestActor);
+				FComponentQueryParams Params(SCENE_QUERY_STAT(TestEncroachmentWithAdjustment), TestActor);
 				FCollisionResponseParams ResponseParams;
 				PrimComp->InitSweepCollisionParams(Params, ResponseParams);
 				Params.AddIgnoredActors(IgnoreActors);
@@ -796,13 +841,13 @@ bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Log, TEXT("Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %s TestActor: %s"), *PrimComp->GetName(), *TestActor->GetName());
+				UE_LOG(LogMover, Log, TEXT("Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %s TestActor: %s"), *PrimComp->GetName(), *TestActor->GetName());
 			}
 		}
 		else
 		{
 			// overlap our shape
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(ComponentEncroachesBlockingGeometry_WithAdjustment), false, TestActor);
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(TestEncroachmentWithAdjustment), false, TestActor);
 			FCollisionResponseParams ResponseParams;
 			PrimComp->InitSweepCollisionParams(Params, ResponseParams);
 			Params.AddIgnoredActors(IgnoreActors);
@@ -831,7 +876,7 @@ bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World
 					}
 					else
 					{
-						UE_LOG(LogPhysics, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not. Something is wrong"));
+						UE_LOG(LogMover, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not. Something is wrong"));
 						// It's not safe to use a partial result, that could push us out to an invalid location (like the other side of a wall).
 						OutProposedAdjustment = FVector::ZeroVector;
 						return true;
@@ -851,7 +896,7 @@ bool UMovementUtils::TestEncroachmentWithAdjustment_Internal(const UWorld* World
 						else
 						{
 							// Ignore this overlap.
-							UE_LOG(LogPhysics, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not (with smaller shape). Ignoring this overlap."));
+							UE_LOG(LogMover, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not (with smaller shape). Ignoring this overlap."));
 							NumBlockingHits--;
 							continue;
 						}
