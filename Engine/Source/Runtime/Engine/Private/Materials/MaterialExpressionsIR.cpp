@@ -498,6 +498,11 @@ void UMaterialExpressionDivide::Build(MIR::FEmitter& Emitter)
 	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Divide, &A, ConstA, &B, ConstB);
 }
 
+void UMaterialExpressionMin::Build(MIR::FEmitter& Emitter)
+{ 
+	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Min, &A, ConstA, &B, ConstB);
+}
+
 void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Emitter)
 {
 	// Default input to zero if not connected, then get it as a primitive.
