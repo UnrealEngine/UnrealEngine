@@ -4,4 +4,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(CriticalSection.h)
+#include COMPILED_PLATFORM_HEADER(CriticalSection.h)// IWYU pragma: export

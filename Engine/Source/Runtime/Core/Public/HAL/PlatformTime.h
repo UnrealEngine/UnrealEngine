@@ -4,4 +4,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformTime.h)
+#include COMPILED_PLATFORM_HEADER(PlatformTime.h) // IWYU pragma: export

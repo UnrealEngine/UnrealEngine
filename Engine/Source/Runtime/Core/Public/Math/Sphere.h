@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Math/MathFwd.h"
+#include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/Matrix.h"
 #include "Math/Transform.h"
 #include "Math/UnrealMathUtility.h"

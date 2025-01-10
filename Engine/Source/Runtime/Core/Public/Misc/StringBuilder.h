@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/StringFwd.h"
+#include "Containers/StringFwd.h" // IWYU pragma: export
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformString.h"

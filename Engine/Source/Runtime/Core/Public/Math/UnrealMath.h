@@ -2,6 +2,7 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
 #include "Math/Axis.h"
 #include "Math/Box.h"
 #include "Math/Box2D.h"
@@ -53,3 +54,4 @@
 #include "Math/Vector2DHalf.h"
 #include "Math/Vector4.h"
 #include "Math/VectorRegister.h"
+// IWYU pragma: end_exports

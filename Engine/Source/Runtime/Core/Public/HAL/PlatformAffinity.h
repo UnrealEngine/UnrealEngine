@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformAffinity.h)
+#include COMPILED_PLATFORM_HEADER(PlatformAffinity.h) // IWYU pragma: export
 
 struct FThreadAffinity 
 { 

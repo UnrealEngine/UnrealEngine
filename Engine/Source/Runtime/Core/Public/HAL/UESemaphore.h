@@ -4,4 +4,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(Semaphore.h)
+#include COMPILED_PLATFORM_HEADER(Semaphore.h) // IWYU pragma: export

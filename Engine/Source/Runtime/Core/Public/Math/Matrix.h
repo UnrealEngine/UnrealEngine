@@ -6,6 +6,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
+#include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
 #include "Math/Plane.h"

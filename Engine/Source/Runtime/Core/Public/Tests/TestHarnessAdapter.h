@@ -12,13 +12,11 @@
 #if WITH_LOW_LEVEL_TESTS
 #include "TestHarness.h" // HEADER_UNIT_IGNORE
 #elif defined(WITH_AUTOMATION_TESTS) || (WITH_DEV_AUTOMATION_TESTS || WITH_PERF_AUTOMATION_TESTS)
-#include "Misc/AutomationTest.h"
-#include "Misc/LowLevelTestAdapter.h"
+#include "Misc/AutomationTest.h" // IWYU pragma: export
+#include "Misc/LowLevelTestAdapter.h" // IWYU pragma: export
 #endif
 
 #define CHECK_AND_SET_ERROR_ON_FAIL(What, Value, Error) do { \
 	Error = Error || (!(Value)); \
 	CHECK_MESSAGE(What, Value); \
 } while (false)
-
-

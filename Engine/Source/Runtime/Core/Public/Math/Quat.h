@@ -7,6 +7,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
 #include "Logging/LogMacros.h"
+#include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/Vector.h"
 #include "Math/VectorRegister.h"
 #include "Math/Rotator.h"

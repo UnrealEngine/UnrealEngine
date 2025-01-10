@@ -3,5 +3,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformString.h)
-
+#include COMPILED_PLATFORM_HEADER(PlatformString.h) // IWYU pragma: export

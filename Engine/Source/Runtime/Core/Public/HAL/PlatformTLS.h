@@ -5,4 +5,4 @@
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformTLS.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformTLS.h)
+#include COMPILED_PLATFORM_HEADER(PlatformTLS.h) // IWYU pragma: export

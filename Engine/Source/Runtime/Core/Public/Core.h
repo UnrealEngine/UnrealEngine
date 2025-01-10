@@ -9,6 +9,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 	Low level includes.
 ----------------------------------------------------------------------------*/
 
+// IWYU pragma: begin_exports
 #include "CoreMinimal.h"
 #include "Containers/ContainersFwd.h"
 #include "Misc/Timespan.h"
@@ -311,6 +312,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Misc/Optional.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/EnumRange.h"
+// IWYU pragma: end_exports
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "Templates/IsTriviallyDestructible.h"

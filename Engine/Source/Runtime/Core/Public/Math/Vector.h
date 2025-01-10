@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
-#include "Math/MathFwd.h"
+#include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/NumericLimits.h"
 #include "Misc/Crc.h"
 #include "Math/UnrealMathUtility.h"

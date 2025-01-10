@@ -8,6 +8,6 @@
 // the Properties.h files are included in all other places, so just use #ifdef not #if in this special case
 #define PROPERTY_HEADER_SHOULD_DEFINE_TYPE
 
-#include COMPILED_PLATFORM_HEADER(PlatformProperties.h)
+#include COMPILED_PLATFORM_HEADER(PlatformProperties.h) // IWYU pragma: export
 
 #undef PROPERTY_HEADER_SHOULD_DEFINE_TYPE

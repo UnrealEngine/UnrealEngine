@@ -6,7 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "HAL/UnrealMemory.h"
-#include "Templates/FunctionFwd.h"
+#include "Templates/FunctionFwd.h" // IWYU pragma: export
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/Invoke.h"
 #include "Templates/UnrealTemplate.h"

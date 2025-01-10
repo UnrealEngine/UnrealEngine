@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/Crc.h"
 #include "Misc/Parse.h"
+#include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
 #include "Serialization/StructuredArchive.h"

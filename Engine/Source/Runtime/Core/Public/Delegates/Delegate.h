@@ -492,8 +492,8 @@ namespace UE::Delegates::Private
 #if !UE_BUILD_DOCS
 	#include "Delegates/DelegateInstanceInterface.h"
 	#include "Delegates/DelegateInstancesImpl.h"
-	#include "Delegates/DelegateSignatureImpl.inl"
-	#include "Delegates/DelegateCombinations.h"
+	#include "Delegates/DelegateSignatureImpl.inl" // IWYU pragma: export
+	#include "Delegates/DelegateCombinations.h" // IWYU pragma: export
 #endif
 
 // No longer allowed to include DelegateSignatureImpl.inl
@@ -506,4 +506,3 @@ namespace UE::Delegates::Private
 DECLARE_DELEGATE( FSimpleDelegate );
 DECLARE_MULTICAST_DELEGATE( FSimpleMulticastDelegate );
 DECLARE_TS_MULTICAST_DELEGATE( FTSSimpleMulticastDelegate );
-

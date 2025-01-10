@@ -4,4 +4,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformManualResetEvent.h)
+#include COMPILED_PLATFORM_HEADER(PlatformManualResetEvent.h) // IWYU pragma: export

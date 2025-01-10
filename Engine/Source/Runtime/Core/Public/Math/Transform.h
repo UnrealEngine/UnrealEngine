@@ -8,6 +8,7 @@
 
 #include "CoreTypes.h"
 #include "HAL/PreprocessorHelpers.h"
+#include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/Quat.h"
 #include "Math/ScalarRegister.h"
 #include "Math/TransformNonVectorized.h"

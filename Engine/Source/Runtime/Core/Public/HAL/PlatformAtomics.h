@@ -5,4 +5,4 @@
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformAtomics.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformAtomics.h)
+#include COMPILED_PLATFORM_HEADER(PlatformAtomics.h) // IWYU pragma: export

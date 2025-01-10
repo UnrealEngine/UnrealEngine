@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/ContainersFwd.h" // IWYU pragma: export
 #include "Misc/AssertionMacros.h"
 #include "Misc/ReverseIterate.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"

@@ -6,7 +6,7 @@
 #include "HAL/PlatformString.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
-#include "Memory/MemoryFwd.h"
+#include "Memory/MemoryFwd.h" // IWYU pragma: exports
 #include "Templates/AndOrNot.h"
 #include "Templates/EnableIf.h"
 #include "Templates/Identity.h"

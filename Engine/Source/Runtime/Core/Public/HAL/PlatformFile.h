@@ -4,4 +4,4 @@
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformFile.h)
+#include COMPILED_PLATFORM_HEADER(PlatformFile.h) // IWYU pragma: export

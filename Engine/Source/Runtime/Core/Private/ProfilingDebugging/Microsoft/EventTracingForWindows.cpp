@@ -10,7 +10,7 @@
 
 #if PLATFORM_SUPPORTS_PLATFORM_EVENTS
 
-#include COMPILED_PLATFORM_HEADER(PlatformEventTracingForWindows.h)
+#include COMPILED_PLATFORM_HEADER(PlatformEventTracingForWindows.h) // IWYU pragma: export
 
 /////////////////////////////////////////////////////////////////////
 

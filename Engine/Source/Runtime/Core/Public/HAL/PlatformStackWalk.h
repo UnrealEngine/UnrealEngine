@@ -3,4 +3,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformStackWalk.h)
+#include COMPILED_PLATFORM_HEADER(PlatformStackWalk.h) // IWYU pragma: export
