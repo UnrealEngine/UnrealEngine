@@ -63,4 +63,6 @@ struct FNiagaraStatelessRuntimeSpawnInfo
 	float	SpawnTimeEnd	= 0.0f;
 	float	Rate			= 0.0f;
 	int32	Amount			= 0;		// Note: When a burst this is the absolute amount burst, when rate this is the amount over the spawn duration
+	float	LifetimeMin		= 0.0f;
+	float	LifetimeMax		= 0.0f;
 };

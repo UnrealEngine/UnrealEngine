@@ -37,6 +37,21 @@ namespace NiagaraStatelessEmitterInstancePrivate
 		}
 		return RandomStream.RandRange(Distribution.Min, Distribution.Max);
 	}
+
+	bool EvaluateLifetime(const FNiagaraStatelessRangeFloat& Distribution, FRandomStream& RandomStream, const FNiagaraParameterStore& ParameterStore, float& OutMin, float& OutMax)
+	{
+		if (Distribution.ParameterOffset != INDEX_NONE)
+		{
+			FMemory::Memcpy(&OutMin, ParameterStore.GetParameterData(Distribution.ParameterOffset), sizeof(float));
+			OutMax = OutMin;
+		}
+		else
+		{
+			OutMin = Distribution.Min;
+			OutMax = Distribution.Max;
+		}
+		return (OutMin > 0.0f) || (OutMax > 0.0f);
+	}
 }
 
 FNiagaraDataBuffer* NiagaraStateless::FEmitterInstance_RT::GetDataToRender(FRHICommandListBase& RHICmdList, bool bIsLowLatencyTranslucent) const
@@ -618,6 +633,13 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 			continue;
 		}
 
+		float LifetimeMin = 0.0f;
+		float LifetimeMax = 0.0f;
+		if ( EvaluateLifetime(EmitterData->LifetimeRange, RandomStream, RendererBindings, LifetimeMin, LifetimeMax) == false )
+		{
+			continue;
+		}
+
 		const float SpawnAgeStart	= FMath::Min(InitializationAge + CurrentLoopDelay - SpawnInfo.ResidualSpawnTime, CurrentLoopAgeEnd);
 		const float ActiveDuration	= CurrentLoopAgeEnd - SpawnAgeStart;
 		const int32 NumSpawned		= FMath::FloorToInt(ActiveDuration * SpawnRate);
@@ -631,7 +653,12 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 			if ( SpawnInfos.Num() > 0 )
 			{
 				FNiagaraStatelessRuntimeSpawnInfo& ExistingInfo = SpawnInfos.Last();
-				if ( (ExistingInfo.Type == ENiagaraStatelessSpawnInfoType::Rate) && (ExistingInfo.Rate == SpawnRate) && (ExistingInfo.SpawnTimeEnd == SpawnAgeStart))
+				if ( (ExistingInfo.Type == ENiagaraStatelessSpawnInfoType::Rate) &&
+					 (ExistingInfo.Rate == SpawnRate) &&
+					 (ExistingInfo.SpawnTimeEnd == SpawnAgeStart) &&
+					 (ExistingInfo.LifetimeMin == LifetimeMin) &&
+					 (ExistingInfo.LifetimeMax == LifetimeMax)
+				)
 				{
 					if (ExistingInfo.UniqueOffset + ExistingInfo.Amount == UniqueIndexOffset)
 					{
@@ -652,6 +679,8 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 				NewSpawnInfo.SpawnTimeEnd	= SpawnAgeEnd;
 				NewSpawnInfo.Rate			= SpawnRate;
 				NewSpawnInfo.Amount			= NumSpawned;
+				NewSpawnInfo.LifetimeMin	= LifetimeMin;
+				NewSpawnInfo.LifetimeMax	= LifetimeMax;
 			}
 
 			UniqueIndexOffset += NumSpawned;
@@ -692,12 +721,21 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 			continue;
 		}
 
+		float LifetimeMin = 0.0f;
+		float LifetimeMax = 0.0f;
+		if ( EvaluateLifetime(EmitterData->LifetimeRange, RandomStream, RendererBindings, LifetimeMin, LifetimeMax) == false )
+		{
+			continue;
+		}
+
 		FNiagaraStatelessRuntimeSpawnInfo& NewSpawnInfo = SpawnInfos.AddDefaulted_GetRef();
 		NewSpawnInfo.Type			= ENiagaraStatelessSpawnInfoType::Burst;
 		NewSpawnInfo.UniqueOffset	= UniqueIndexOffset;
 		NewSpawnInfo.SpawnTimeStart	= SpawnTime;
 		NewSpawnInfo.SpawnTimeEnd	= SpawnTime;
 		NewSpawnInfo.Amount			= SpawnAmount;
+		NewSpawnInfo.LifetimeMin	= LifetimeMin;
+		NewSpawnInfo.LifetimeMax	= LifetimeMax;
 
 		UniqueIndexOffset += SpawnAmount;
 		bSpawnInfosDirty = true;
@@ -722,11 +760,10 @@ void FNiagaraStatelessEmitterInstance::TickSpawnInfos()
 		}
 	}
 
-	const float MaxLifetime = EmitterData->LifetimeRange.Max;
 	SpawnInfos.RemoveAll(
-		[this, &MaxLifetime](const FNiagaraStatelessRuntimeSpawnInfo& SpawnInfo)
+		[this](const FNiagaraStatelessRuntimeSpawnInfo& SpawnInfo)
 		{
-			return Age >= SpawnInfo.SpawnTimeEnd + MaxLifetime;
+			return Age >= SpawnInfo.SpawnTimeEnd + SpawnInfo.LifetimeMax;
 		}
 	);
 }
@@ -740,7 +777,6 @@ void FNiagaraStatelessEmitterInstance::CropSpawnInfos()
 
 	ActiveSpawnRates.Empty(SpawnInfos.Num());
 
-	const float MaxLifetime = EmitterData->LifetimeRange.Max;
 	for (auto it = SpawnInfos.CreateIterator(); it; ++it)
 	{
 		FNiagaraStatelessRuntimeSpawnInfo& SpawnInfo = *it;
@@ -749,7 +785,7 @@ void FNiagaraStatelessEmitterInstance::CropSpawnInfos()
 			SpawnInfo.SpawnTimeEnd = FMath::Min(SpawnInfo.SpawnTimeEnd, Age);
 			SpawnInfo.Amount = FMath::FloorToInt((SpawnInfo.SpawnTimeEnd - SpawnInfo.SpawnTimeStart) * SpawnInfo.Rate);
 		}
-		if (Age < SpawnInfo.SpawnTimeStart || Age >= SpawnInfo.SpawnTimeEnd + MaxLifetime)
+		if (Age < SpawnInfo.SpawnTimeStart || Age >= SpawnInfo.SpawnTimeEnd + SpawnInfo.LifetimeMax)
 		{
 			it.RemoveCurrent();
 		}

@@ -58,12 +58,6 @@ namespace NiagaraStatelessInternal
 			return false;
 		}
 
-		// Lifetime is not valid so we have nothing to every render with
-		if ((EmitterData.LifetimeRange.Min <= 0.0f) && (EmitterData.LifetimeRange.Max <= 0.0f))
-		{
-			return false;
-		}
-
 		// Validate we have output components if we don't there's no point simulating the emitter
 		if (!EmitterData.ParticleDataSetCompiledData.Get() || !EmitterData.ParticleDataSetCompiledData->Variables.Num())
 		{
@@ -284,18 +278,6 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 	StatelessEmitterData->EmitterState.LoopDuration.Min = FMath::Max(StatelessEmitterData->EmitterState.LoopDuration.Min, UE_KINDA_SMALL_NUMBER);
 	StatelessEmitterData->EmitterState.LoopDuration.Max = FMath::Max(StatelessEmitterData->EmitterState.LoopDuration.Max, UE_KINDA_SMALL_NUMBER);
 
-	// Find lifetime values
-	//-Note: We could abstact this out to be a more general modules implements Lifetime but this mirrors core Niagara where you always have Initialize Particle in 99% of cases
-	if (StatelessEmitterData->EmitterTemplate)
-	{
-		UNiagaraStatelessModule_InitializeParticle* InitializeParticleModule = nullptr;
-		Modules.FindItemByClass(&InitializeParticleModule);
-		if (ensure(InitializeParticleModule))
-		{
-			StatelessEmitterData->LifetimeRange = InitializeParticleModule->LifetimeDistribution.CalculateRange();
-		}
-	}
-
 	// Fill in common data, removing any spawn infos that are invalid to the simulation
 	StatelessEmitterData->bDeterministic = bDeterministic;
 	StatelessEmitterData->RandomSeed = RandomSeed ^ 0xdefa081;
@@ -395,6 +377,23 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			if (ParameterCollection)
 			{
 				StatelessEmitterData->BoundParameterCollections.Add(ParameterCollection);
+			}
+		}
+
+		// Find lifetime values
+		//-Note: We could abstact this out to be a more general modules implements Lifetime but this mirrors core Niagara where you always have Initialize Particle in 99% of cases
+		UNiagaraStatelessModule_InitializeParticle* InitializeParticleModule = nullptr;
+		if (StatelessEmitterData->EmitterTemplate)
+		{
+			Modules.FindItemByClass(&InitializeParticleModule);
+			if (ensure(InitializeParticleModule))
+			{
+				StatelessEmitterData->LifetimeRange = EmitterBuildContext.ConvertDistributionToRange(InitializeParticleModule->LifetimeDistribution, 0.0f);
+
+				if ((StatelessEmitterData->LifetimeRange.Min <= 0.0f) && (StatelessEmitterData->LifetimeRange.Max <= 0.0f) && StatelessEmitterData->LifetimeRange.ParameterOffset == INDEX_NONE)
+				{
+					StatelessEmitterData->bCanEverExecute = false;
+				}
 			}
 		}
 
@@ -598,7 +597,6 @@ NiagaraStateless::FCommonShaderParameters* UNiagaraStatelessEmitter::AllocateSha
 	);
 
 	NiagaraStateless::FCommonShaderParameters* CommonParameters = SetShaderParametersContext.GetParameterNestedStruct<NiagaraStateless::FCommonShaderParameters>();
-	CommonParameters->Common_LifetimeScaleBias	= FVector2f(StatelessEmitterData->LifetimeRange.Max - StatelessEmitterData->LifetimeRange.Min, StatelessEmitterData->LifetimeRange.Min);
 
 	for (UNiagaraStatelessModule* Module : Modules)
 	{
