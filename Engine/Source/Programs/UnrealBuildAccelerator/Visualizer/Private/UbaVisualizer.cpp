@@ -331,7 +331,7 @@ namespace uba
 			{
 				bool ctorSuccess = true;
 				NetworkClientCreateInfo ncci;
-				ncci.workerCount = 1;
+				ncci.workerCount = 0;
 				m_client = new NetworkClient(ctorSuccess, ncci);
 				if (!ctorSuccess)
 					return false;

@@ -107,6 +107,7 @@ namespace uba
 
 	void WorkManagerImpl::AddWork(const WorkFunction& work, u32 count, const tchar* desc, bool highPriority)
 	{
+		UBA_ASSERT(!m_workers.empty());
 		SCOPED_WRITE_LOCK(m_workLock, lock);
 		bool trackWork = m_workTracker.load();
 		for (u32 i = 0; i != count; ++i)

@@ -679,110 +679,30 @@ namespace uba
 
 				// Fetch output files from cache (and some files need to be "denormalized" before written to disk
 
+				Vector<u32> casKeyOffsets;
+
 				while (outputsReader.GetLeft())
+					casKeyOffsets.push_back(u32(outputsReader.Read7BitEncoded()));
+
+				if (!casKeyOffsets.empty())
 				{
-					u32 casKeyOffset = u32(outputsReader.Read7BitEncoded());
-					if (!FetchCasTable(bucket, cacheStats, casKeyOffset))
-						return false;
-
-					TimerScope fts(cacheStats.fetchOutput);
-
-					StringBuffer<MaxPath> path;
-					CasKey casKey;
-					if (!GetLocalPathAndCasKey(bucket, rootPaths, path, casKey, bucket.serverCasKeyTable, bucket.serverPathTable, casKeyOffset))
-						return false;
-					UBA_ASSERT(IsCompressed(casKey));
-
-					FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
-					fetcher.m_errorOnFail = false;
-
-					if (IsNormalized(casKey))
-					{
-						DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientNormalizedDownload"));
-						// Fetch into memory, file is in special format without absolute paths
-						MemoryBlock normalizedBlock(4*1024*1024);
-						bool destinationIsCompressed = false;
-						if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed, &normalizedBlock))
-							return logger.Error(TC("Failed to download cache output for %s"), info.GetDescription());
-
-						MemoryBlock localBlock(4*1024*1024);
-
-						u32 rootOffsets = *(u32*)(normalizedBlock.memory);
-						char* fileStart = (char*)(normalizedBlock.memory + sizeof(u32));
-						UBA_ASSERT(rootOffsets <= normalizedBlock.writtenSize);
-
-						// "denormalize" fetched file into another memory block that will be written to disk
-						u64 lastWritten = 0;
-						BinaryReader reader2(normalizedBlock.memory, rootOffsets, normalizedBlock.writtenSize);
-						while (reader2.GetLeft())
+					Atomic<bool> fetchSuccess = true;
+					m_storage.m_workManager->ParallelFor(u32(casKeyOffsets.size() - 1), casKeyOffsets, [&](auto& it)
 						{
-							u64 rootOffset = reader2.Read7BitEncoded();
-							if (u64 toWrite = rootOffset - lastWritten)
-								memcpy(localBlock.Allocate(toWrite, 1, TC("")), fileStart + lastWritten, toWrite);
-							u8 rootIndex = fileStart[rootOffset] - RootPaths::RootStartByte;
-							const TString& root = rootPaths.GetRoot(rootIndex);
-							if (root.empty())
-								return logger.Error(TC("Cache entry uses root path index %u which is not set for this startupinfo (%s)"), rootIndex, info.GetDescription());
-
-							#if PLATFORM_WINDOWS
-							StringBuffer<> pathTemp;
-							pathTemp.Append(root);
-							char rootPath[512];
-							u32 rootPathLen = pathTemp.Parse(rootPath, sizeof_array(rootPath));
-							UBA_ASSERT(rootPathLen);
-							--rootPathLen;
-							#else
-							const char* rootPath = root.data();
-							u32 rootPathLen = root.size();
-							#endif
-
-							if (u32 toWrite = rootPathLen)
-								memcpy(localBlock.Allocate(toWrite, 1, TC("")), rootPath, toWrite);
-							lastWritten = rootOffset + 1;
-						}
-
-						u64 fileSize = rootOffsets - sizeof(u32);
-						if (u64 toWrite = fileSize - lastWritten)
-							memcpy(localBlock.Allocate(toWrite, 1, TC("")), fileStart + lastWritten, toWrite);
-
-						FileAccessor destFile(logger, path.data);
-
-						bool useFileMapping = true;
-						if (useFileMapping)
-						{
-							if (!destFile.CreateMemoryWrite(false, DefaultAttributes(), localBlock.writtenSize))
-								return logger.Error(TC("Failed to create file for cache output %s for %s"), path.data, info.GetDescription());
-							MapMemoryCopy(destFile.GetData(), localBlock.memory, localBlock.writtenSize);
-						}
-						else
-						{
-							if (!destFile.CreateWrite())
-								return logger.Error(TC("Failed to create file for cache output %s for %s"), path.data, info.GetDescription());
-							if (!destFile.Write(localBlock.memory, localBlock.writtenSize))
-								return false;
-						}
-						if (!destFile.Close(&fetcher.lastWritten))
-							return false;
-
-						fetcher.sizeOnDisk = localBlock.writtenSize;
-						casKey = CalculateCasKey(localBlock.memory, localBlock.writtenSize, false, nullptr, path.data);
-					}
-					else
-					{
-						DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
-						bool destinationIsCompressed = IsFileCompressed(info, path, true);
-						if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed))
-							return logger.Error(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription());
-					}
-
-					cacheStats.fetchBytesRaw += fetcher.sizeOnDisk;
-					cacheStats.fetchBytesComp += fetcher.bytesReceived;
-
-					if (!m_storage.FakeCopy(casKey, path.data, fetcher.sizeOnDisk, fetcher.lastWritten, false))
-						return false;
-					if (!m_session.RegisterNewFile(path.data))
+							u32 casKeyOffset = *it;
+							if (!FetchCasTable(bucket, cacheStats, casKeyOffset))
+							{
+								fetchSuccess = false;
+								return;
+							}
+							TimerScope fts(cacheStats.fetchOutput);
+							if (!FetchFile(bucket, rootPaths, info, cacheStats, storageStats, casKeyOffset))
+								fetchSuccess = false;
+						}, TC(""));
+					if (!fetchSuccess)
 						return false;
 				}
+
 				outResult.hit = true;
 				success = true;
 				return true;
@@ -793,6 +713,107 @@ namespace uba
 			m_logger.Info(TC("Cache miss on %s because of mismatch of %s (entry: %u, local: %s cache: %s bucket: %u)"), info.GetDescription(), miss.path.data(), miss.entryIndex, CasKeyString(miss.local).str, CasKeyString(miss.cache).str, bucketId);
 
 		return false;
+	}
+
+	bool CacheClient::FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset)
+	{
+		StringBuffer<MaxPath> path;
+		CasKey casKey;
+		if (!GetLocalPathAndCasKey(bucket, rootPaths, path, casKey, bucket.serverCasKeyTable, bucket.serverPathTable, casKeyOffset))
+			return false;
+		UBA_ASSERT(IsCompressed(casKey));
+
+		FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
+		fetcher.m_errorOnFail = false;
+
+		if (IsNormalized(casKey))
+		{
+			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientNormalizedDownload"));
+			// Fetch into memory, file is in special format without absolute paths
+			MemoryBlock normalizedBlock(4*1024*1024);
+			bool destinationIsCompressed = false;
+			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed, &normalizedBlock))
+				return logger.Error(TC("Failed to download cache output for %s"), info.GetDescription());
+
+			MemoryBlock localBlock(4*1024*1024);
+
+			u32 rootOffsets = *(u32*)(normalizedBlock.memory);
+			char* fileStart = (char*)(normalizedBlock.memory + sizeof(u32));
+			UBA_ASSERT(rootOffsets <= normalizedBlock.writtenSize);
+
+			// "denormalize" fetched file into another memory block that will be written to disk
+			u64 lastWritten = 0;
+			BinaryReader reader2(normalizedBlock.memory, rootOffsets, normalizedBlock.writtenSize);
+			while (reader2.GetLeft())
+			{
+				u64 rootOffset = reader2.Read7BitEncoded();
+				if (u64 toWrite = rootOffset - lastWritten)
+					memcpy(localBlock.Allocate(toWrite, 1, TC("")), fileStart + lastWritten, toWrite);
+				u8 rootIndex = fileStart[rootOffset] - RootPaths::RootStartByte;
+				const TString& root = rootPaths.GetRoot(rootIndex);
+				if (root.empty())
+					return logger.Error(TC("Cache entry uses root path index %u which is not set for this startupinfo (%s)"), rootIndex, info.GetDescription());
+
+				#if PLATFORM_WINDOWS
+				StringBuffer<> pathTemp;
+				pathTemp.Append(root);
+				char rootPath[512];
+				u32 rootPathLen = pathTemp.Parse(rootPath, sizeof_array(rootPath));
+				UBA_ASSERT(rootPathLen);
+				--rootPathLen;
+				#else
+				const char* rootPath = root.data();
+				u32 rootPathLen = root.size();
+				#endif
+
+				if (u32 toWrite = rootPathLen)
+					memcpy(localBlock.Allocate(toWrite, 1, TC("")), rootPath, toWrite);
+				lastWritten = rootOffset + 1;
+			}
+
+			u64 fileSize = rootOffsets - sizeof(u32);
+			if (u64 toWrite = fileSize - lastWritten)
+				memcpy(localBlock.Allocate(toWrite, 1, TC("")), fileStart + lastWritten, toWrite);
+
+			FileAccessor destFile(logger, path.data);
+
+			bool useFileMapping = true;
+			if (useFileMapping)
+			{
+				if (!destFile.CreateMemoryWrite(false, DefaultAttributes(), localBlock.writtenSize))
+					return logger.Error(TC("Failed to create file for cache output %s for %s"), path.data, info.GetDescription());
+				MapMemoryCopy(destFile.GetData(), localBlock.memory, localBlock.writtenSize);
+			}
+			else
+			{
+				if (!destFile.CreateWrite())
+					return logger.Error(TC("Failed to create file for cache output %s for %s"), path.data, info.GetDescription());
+				if (!destFile.Write(localBlock.memory, localBlock.writtenSize))
+					return false;
+			}
+			if (!destFile.Close(&fetcher.lastWritten))
+				return false;
+
+			fetcher.sizeOnDisk = localBlock.writtenSize;
+			casKey = CalculateCasKey(localBlock.memory, localBlock.writtenSize, false, nullptr, path.data);
+		}
+		else
+		{
+			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
+			bool destinationIsCompressed = IsFileCompressed(info, path, true);
+			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed))
+				return logger.Error(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription());
+		}
+
+		cacheStats.fetchBytesRaw += fetcher.sizeOnDisk;
+		cacheStats.fetchBytesComp += fetcher.bytesReceived;
+
+		if (!m_storage.FakeCopy(casKey, path.data, fetcher.sizeOnDisk, fetcher.lastWritten, false))
+			return false;
+		if (!m_session.RegisterNewFile(path.data))
+			return false;
+
+		return true;
 	}
 
 	bool CacheClient::RequestServerShutdown(const tchar* reason)

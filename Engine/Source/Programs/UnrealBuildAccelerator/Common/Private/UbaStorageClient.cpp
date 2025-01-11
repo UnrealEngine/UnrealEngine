@@ -399,6 +399,7 @@ namespace uba
 					m_lastTestedProxyIp = proxyHost.data;
 
 					NetworkClientCreateInfo ncci(m_logger.m_writer);
+					ncci.workerCount = 0;
 					bool ctorSuccess = true;
 					proxy = new ProxyClient(ctorSuccess, ncci);
 
