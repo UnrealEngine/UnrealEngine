@@ -47,13 +47,16 @@ void UMovieSceneEventRepeaterSection::ImportEntityImpl(UMovieSceneEntitySystemLi
 	}
 
 	UMovieSceneEventSystem* EventSystem = nullptr;
+	bool bMimicChanged = false;
 
 	if (EventTrack->EventPosition == EFireEventsAtPosition::AtStartOfEvaluation)
 	{
+		bMimicChanged = true;
 		EventSystem = EntityLinker->LinkSystem<UMovieScenePreSpawnEventSystem>();
 	}
 	else if (EventTrack->EventPosition == EFireEventsAtPosition::AfterSpawn)
 	{
+		bMimicChanged = true;
 		EventSystem = EntityLinker->LinkSystem<UMovieScenePostSpawnEventSystem>();
 	}
 	else
@@ -76,8 +79,11 @@ void UMovieSceneEventRepeaterSection::ImportEntityImpl(UMovieSceneEntitySystemLi
 
 	EventSystem->AddEvent(ThisInstance.GetRootInstanceHandle(), TriggerData);
 
-	// Mimic the structure changing in order to ensure that the instantiation phase runs
-	EntityLinker->EntityManager.MimicStructureChanged();
+	if (bMimicChanged)
+	{
+		// Mimic the structure changing in order to ensure that the instantiation phase runs
+		EntityLinker->EntityManager.MimicStructureChanged();
+	}
 }
 
 bool UMovieSceneEventRepeaterSection::PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder)
