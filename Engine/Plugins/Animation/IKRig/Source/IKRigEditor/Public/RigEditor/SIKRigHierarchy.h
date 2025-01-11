@@ -60,7 +60,7 @@ public:
 	FOnRenameRequested OnRenameRequested;
 
 	/** get the underlying object */
-	TWeakObjectPtr< UObject > GetObject() const;
+	void GetStruct(const UScriptStruct*& OutType, uint8*& OutMemory) const;
 
 	/** get the name of the retarget chain this element belongs to (or NAME_None if not in a chain) */
 	FName GetChainName() const;

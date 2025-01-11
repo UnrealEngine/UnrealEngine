@@ -9,7 +9,6 @@
 struct FBoneChain;
 class USkeletalMesh;
 class UIKRigDefinition;
-class UIKRigSolver;
 
 /** Data used just to initialize an IKRigSkeleton from outside systems
  *

@@ -3,7 +3,7 @@
 #include "RigEditor/SIKRigHierarchy.h"
 
 #include "Rig/IKRigProcessor.h"
-#include "Rig/Solvers/IKRigSolver.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
 #include "Engine/SkeletalMesh.h"
 #include "IPersonaToolkit.h"
 #include "SKismetInspector.h"
@@ -39,19 +39,20 @@ void FIKRigTreeElement::RequestRename()
 	OnRenameRequested.ExecuteIfBound();
 }
 
-TWeakObjectPtr< UObject > FIKRigTreeElement::GetObject() const
+void FIKRigTreeElement::GetStruct(const UScriptStruct*& OutType, uint8*& OutMemory) const
 {
 	const TSharedPtr<FIKRigEditorController>& Controller = EditorController.Pin();
 	if (!Controller.IsValid())
 	{
-		return nullptr; 
+		return; 
 	}
 
 	if (Controller->AssetController == nullptr)
 	{
-		return nullptr;
+		return;
 	}
 
+	/* TODO
 	switch(ElementType)
 	{
 	case IKRigTreeElementType::BONE:
@@ -65,13 +66,13 @@ TWeakObjectPtr< UObject > FIKRigTreeElement::GetObject() const
 	case IKRigTreeElementType::GOAL:
 		return Controller->AssetController->GetGoal(GoalName);
 	case IKRigTreeElementType::SOLVERGOAL:
-		if (const UIKRigSolver* SolverWithEffector = Controller->AssetController->GetSolverAtIndex(EffectorIndex))
+		if (const FIKRigSolverBase* SolverWithEffector = Controller->AssetController->GetSolverAtIndex(EffectorIndex))
 		{
-			return SolverWithEffector->GetGoalSettings(EffectorGoalName);
+			return nullptr; // TODO SolverWithEffector->GetGoalSettings(EffectorGoalName);
 		}
 	default:
 		return nullptr;
-	}
+	}*/
 }
 
 FName FIKRigTreeElement::GetChainName() const
@@ -659,13 +660,13 @@ bool SIKRigHierarchy::IsElementConnectedToSolver(TWeakPtr<FIKRigTreeElement> InT
 {
 	const UIKRigController* AssetController = EditorController.Pin()->AssetController;
 	const TSharedPtr<FIKRigTreeElement> TreeElement = InTreeElement.Pin();
+	const FIKRigSolverBase* Solver = AssetController->GetSolverAtIndex(SolverIndex);
 	
-	if (!AssetController->GetSolverArray().IsValidIndex(SolverIndex))
+	if (!Solver)
 	{
 		return false; // not a valid solver index
 	}
-
-	const UIKRigSolver* Solver = AssetController->GetSolverAtIndex(SolverIndex);
+	
 	if (TreeElement->ElementType == IKRigTreeElementType::BONE)
 	{
 		// is this bone affected by this solver?
@@ -675,7 +676,7 @@ bool SIKRigHierarchy::IsElementConnectedToSolver(TWeakPtr<FIKRigTreeElement> InT
 	if (TreeElement->ElementType == IKRigTreeElementType::BONE_SETTINGS)
 	{
 		// is this bone setting belonging to the solver?
-		return (Solver->GetBoneSetting(TreeElement->BoneSettingBoneName) != nullptr);
+		return Solver->HasSettingsOnBone(TreeElement->BoneSettingBoneName);
 	}
 
 	if (TreeElement->ElementType == IKRigTreeElementType::GOAL)
@@ -779,7 +780,7 @@ void SIKRigHierarchy::BindCommands()
         FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleDisconnectGoalFromSolver),
         FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanDisconnectGoalFromSolvers));
 
-	CommandList->MapAction(Commands.SetRootBoneOnSolver,
+	CommandList->MapAction(Commands.SetStartBoneOnSolver,
         FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleSetRootBoneOnSolvers),
         FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanSetRootBoneOnSolvers));
 
@@ -847,7 +848,7 @@ void SIKRigHierarchy::FillContextMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection("BoneSettings", LOCTEXT("BoneSettingsOperations", "Bone Settings"));
-	MenuBuilder.AddMenuEntry(Actions.SetRootBoneOnSolver);
+	MenuBuilder.AddMenuEntry(Actions.SetStartBoneOnSolver);
 	MenuBuilder.AddMenuEntry(Actions.SetEndBoneOnSolver);
 	MenuBuilder.AddMenuEntry(Actions.AddBoneSettings);
 	MenuBuilder.AddMenuEntry(Actions.RemoveBoneSettings);
@@ -1059,7 +1060,7 @@ void SIKRigHierarchy::HandleSetRootBoneOnSolvers()
 	int32 SolverToShow = 0;
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		AssetController->SetRootBone(RootBoneName, Solver->IndexInStack);
+		AssetController->SetStartBone(RootBoneName, Solver->IndexInStack);
 		SolverToShow = Solver->IndexInStack;
 	}
 
@@ -1092,7 +1093,7 @@ bool SIKRigHierarchy::CanSetRootBoneOnSolvers()
 	Controller->GetSelectedSolvers(SelectedSolvers);
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->RequiresRootBone())
+		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->UsesStartBone())
 		{
 			return true;
 		}
@@ -1154,7 +1155,7 @@ bool SIKRigHierarchy::CanSetEndBoneOnSolvers() const
 	Controller->GetSelectedSolvers(SelectedSolvers);
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->RequiresEndBone())
+		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->UsesEndBone())
 		{
 			return true;
 		}
@@ -1719,7 +1720,7 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 	const TArray<UIKRigEffectorGoal*>& Goals = AssetController->GetAllGoals();
 	
 	// get all solvers
-	const TArray<UIKRigSolver*>& Solvers = AssetController->GetSolverArray();
+	const TArray<FIKRigSolverBase*> Solvers = AssetController->GetSolverArray();
 	// record bone element indices
 	TMap<FName, int32> BoneTreeElementIndices;
 
@@ -1770,7 +1771,7 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 		// create all "Bone Setting" tree elements for this bone
 		for (int32 SolverIndex=0; SolverIndex<Solvers.Num(); ++SolverIndex)
 		{
-			if (!Solvers[SolverIndex]->GetBoneSetting(BoneName))
+			if (!Solvers[SolverIndex]->HasSettingsOnBone(BoneName))
 			{
 				continue;
 			}
@@ -1832,8 +1833,7 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 			// add all solver settings connected to this goal
 			for (int32 SolverIndex=0; SolverIndex<Solvers.Num(); ++SolverIndex)
 			{
-				UObject* GoalSettings = AssetController->GetGoalSettingsForSolver(Goal->GoalName, SolverIndex);
-				if (!GoalSettings)
+				if (!AssetController->DoesSolverHaveCustomGoalSettings(Goal->GoalName, SolverIndex))
 				{
 					continue;
 				}

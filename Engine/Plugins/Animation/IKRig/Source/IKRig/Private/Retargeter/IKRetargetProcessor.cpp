@@ -2042,7 +2042,7 @@ void UIKRetargetProcessor::Initialize(
 				LOCTEXT("SuccessfulInit", "Success! The IK Retargeter is ready to transfer animation from the source, {0} to the target, {1}"),
 				FText::FromString(SourceSkeletalMesh->GetName()), FText::FromString(TargetSkeletalMesh->GetName())));
 	}
-
+	
 	// copy the initial settings from the asset
 	CopyIKRigSettingsFromAsset();
 	
@@ -2538,7 +2538,7 @@ void UIKRetargetProcessor::RunIKRetarget(
 		// run IK solve
 		IKRigProcessor->Solve();
 		// copy results of solve
-		IKRigProcessor->CopyOutputGlobalPoseToArray(OutTargetGlobalPose);
+		IKRigProcessor->GetOutputPoseGlobal(OutTargetGlobalPose);
 	}
 }
 
@@ -2991,12 +2991,12 @@ FName UIKRetargetProcessor::GetMappedChainName(
 
 #endif
 
-void UIKRetargetProcessor::CopyIKRigSettingsFromAsset()
+void UIKRetargetProcessor::CopyIKRigSettingsFromAsset() const
 {
 	// copy IK Rig settings
 	if (const UIKRigDefinition* TargetIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target))
 	{
-		IKRigProcessor->CopyAllInputsFromSourceAssetAtRuntime(TargetIKRig);
+		IKRigProcessor->CopyAllSettingsFromAsset(TargetIKRig);
 	}
 }
 

@@ -2,7 +2,7 @@
 
 #include "Rig/IKRigProcessor.h"
 #include "Rig/IKRigDefinition.h"
-#include "Rig/Solvers/IKRigSolver.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
 
 #include "Engine/SkeletalMesh.h"
 
@@ -110,16 +110,13 @@ void UIKRigProcessor::Initialize(
 		}
 
 		// warn if goal is not connected to any solvers
-		bool bIsGoalConnectedToAnySolver = false;
-		const TArray<UIKRigSolver*>& AssetSolvers = InRigAsset->GetSolverArray();
-		for (const UIKRigSolver* IKRigSolver : AssetSolvers)
+		const TArray<const FIKRigSolverBase*> AssetSolvers = InRigAsset->GetSolverArray();
+		TSet<FName> AllRequiredGoals;
+		for (const FIKRigSolverBase* AssetSolver : AssetSolvers)
 		{
-			if (IKRigSolver->IsGoalConnected(EffectorGoal->GoalName))
-			{
-				bIsGoalConnectedToAnySolver = true;
-			}
+			AssetSolver->GetRequiredGoals(AllRequiredGoals);
 		}
-		if (!bIsGoalConnectedToAnySolver)
+		if (!AllRequiredGoals.Contains(EffectorGoal->GoalName))
 		{
 			Log.LogWarning(FText::Format(
 				LOCTEXT("DisconnectedGoal", "IK Rig, '{0}' has a Goal, '{1}' that is not connected to any solvers. It will have no effect."),
@@ -130,12 +127,11 @@ void UIKRigProcessor::Initialize(
 	}
 
 	// create copies of all the solvers in the IK rig
-	const TArray<UIKRigSolver*>& AssetSolvers = InRigAsset->GetSolverArray();
+	const TArray<FInstancedStruct>& AssetSolvers = InRigAsset->GetSolverStructs();
 	Solvers.Reset(AssetSolvers.Num());
-	int32 SolverIndex = 0;
-	for (const UIKRigSolver* IKRigSolver : AssetSolvers)
+	for (const FInstancedStruct& AssetSolverStruct : AssetSolvers)
 	{
-		if (!IKRigSolver)
+		if (!AssetSolverStruct.IsValid())
 		{
 			// this can happen if asset references deleted IK Solver type which should only happen during development (if at all)
 			Log.LogWarning(FText::Format(
@@ -144,20 +140,22 @@ void UIKRigProcessor::Initialize(
 			continue;
 		}
 
-		// create duplicate solver instance with unique name
-		const FName BaseName = FName(*(IKRigSolver->GetName() + "_SolverInstance_"));
-		const FName UniqueName = MakeUniqueObjectName(this, IKRigSolver->GetClass(), BaseName, EUniqueObjectNameOptions::GloballyUnique);
-		UIKRigSolver* Solver = DuplicateObject(IKRigSolver, this, UniqueName);
+		// copy the solver memory
+		const UScriptStruct* ScriptStruct = AssetSolverStruct.GetScriptStruct();
+		FIKRigSolverBase* NewSolver = static_cast<FIKRigSolverBase*>(FMemory::Malloc(ScriptStruct->GetStructureSize()));
+		ScriptStruct->InitializeStruct(NewSolver);
+		ScriptStruct->CopyScriptStruct(NewSolver, AssetSolverStruct.GetMemory());
+		// store it in the runtime stack
+		Solvers.Emplace(TUniquePtr<FIKRigSolverBase>(NewSolver));
 
 		// remove excluded goals from the solver
 		for (const FName& ExcludedGoal : ExcludedGoals)
 		{
-			Solver->RemoveGoal(ExcludedGoal);
+			NewSolver->OnGoalRemoved(ExcludedGoal);
 		}
 
 		// initialize it and store in the processor
-		Solver->Initialize(Skeleton);
-		Solvers.Add(Solver);
+		NewSolver->Initialize(Skeleton);
 	}
 
 	// validate retarget chains
@@ -188,16 +186,10 @@ bool UIKRigProcessor::IsIKRigCompatibleWithSkeleton(
 	// first we validate that all the required bones are in the input skeleton...
 	
 	TSet<FName> RequiredBones;
-	const TArray<UIKRigSolver*>& AssetSolvers = InRigAsset->GetSolverArray();
-	for (const UIKRigSolver* Solver : AssetSolvers)
+	const TArray<const FIKRigSolverBase*> AssetSolvers = InRigAsset->GetSolverArray();
+	for (const FIKRigSolverBase* AssetSolver : AssetSolvers)
 	{
-		const FName RootBone = Solver->GetRootBone();
-		if (RootBone != NAME_None)
-		{
-			RequiredBones.Add(RootBone);
-		}
-
-		Solver->GetBonesWithSettings(RequiredBones);
+		AssetSolver->GetRequiredBones(RequiredBones);
 	}
 
 	const TArray<UIKRigEffectorGoal*>& Goals = InRigAsset->GetGoalArray();
@@ -205,6 +197,9 @@ bool UIKRigProcessor::IsIKRigCompatibleWithSkeleton(
 	{
 		RequiredBones.Add(Goal->BoneName);
 	}
+
+	// strip None out (in case of lost bones in solver)
+	RequiredBones.Remove(NAME_None);
 
 	bool bAllRequiredBonesFound = true;
 	for (const FName& RequiredBone : RequiredBones)
@@ -316,24 +311,21 @@ void UIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 	ResolveFinalGoalTransforms(ComponentToWorld);
 
 	// run all the solvers
-	for (UIKRigSolver* Solver : Solvers)
+	for (const TUniquePtr<FIKRigSolverBase>& Solver : Solvers)
 	{
-		#if WITH_EDITOR
 		if (Solver->IsEnabled())
 		{
 			Solver->Solve(Skeleton, GoalContainer);
 		}
-		#else
-		Solver->Solve(Skeleton, GoalContainer);
-		#endif
 	}
 
 	// make sure rotations are normalized coming out
 	Skeleton.NormalizeRotations(Skeleton.CurrentPoseGlobal);
 }
 
-void UIKRigProcessor::CopyOutputGlobalPoseToArray(TArray<FTransform>& OutputPoseGlobal) const
+void UIKRigProcessor::GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const
 {
+	// TODO, remove this copy
 	OutputPoseGlobal = Skeleton.CurrentPoseGlobal;
 }
 
@@ -352,7 +344,7 @@ void UIKRigProcessor::SetNeedsInitialized()
 	bTriedToInitialize = false;
 };
 
-void UIKRigProcessor::CopyAllInputsFromSourceAssetAtRuntime(const UIKRigDefinition* SourceAsset)
+void UIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset)
 {
 	check(SourceAsset)
 	
@@ -369,12 +361,13 @@ void UIKRigProcessor::CopyAllInputsFromSourceAssetAtRuntime(const UIKRigDefiniti
 	}
 
 	// copy solver settings
-	const TArray<UIKRigSolver*>& AssetSolvers = SourceAsset->GetSolverArray();
+	const TArray<const FIKRigSolverBase*> AssetSolvers = SourceAsset->GetSolverArray();
 	check(Solvers.Num() == AssetSolvers.Num()); // if number of solvers has been changed, processor should have been reinitialized
 	for (int32 SolverIndex=0; SolverIndex<Solvers.Num(); ++SolverIndex)
 	{
-		Solvers[SolverIndex]->SetEnabled(AssetSolvers[SolverIndex]->IsEnabled());
-		Solvers[SolverIndex]->UpdateSolverSettings(AssetSolvers[SolverIndex]);
+		const FIKRigSolverBase& AssetSolver = *AssetSolvers[SolverIndex];
+		FIKRigSolverBase* RunningSolver = Solvers[SolverIndex].Get();
+		RunningSolver->UpdateSettingsFromAsset(AssetSolver);
 	}
 }
 

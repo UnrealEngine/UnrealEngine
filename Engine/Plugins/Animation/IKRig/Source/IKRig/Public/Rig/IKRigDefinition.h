@@ -3,10 +3,11 @@
 #pragma once
 
 #include "BoneContainer.h"
-#include "IKRigLogger.h"
 #include "UObject/Object.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
 #include "IKRigSkeleton.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
 #if WITH_EDITOR
 #include "SAdvancedTransformInputBox.h"
 #endif
@@ -14,10 +15,10 @@
 #include "IKRigDefinition.generated.h"
 
 class IPropertyHandle;
-class UIKRigSolver;
+class UDEPRECATED_IKRigSolver;
 
 #if WITH_EDITORONLY_DATA
-UENUM(BlueprintType)
+UENUM()
 enum class EIKRigGoalPreviewMode : uint8
 {
 	Additive		UMETA(DisplayName = "Additive"),
@@ -160,7 +161,7 @@ struct IKRIG_API FBoneChain
 	FName IKGoalName;
 };
 
-USTRUCT(Blueprintable)
+USTRUCT(BlueprintType)
 struct IKRIG_API FRetargetDefinition
 {
 	GENERATED_BODY()
@@ -181,7 +182,7 @@ struct IKRIG_API FRetargetDefinition
 	FBoneChain* GetEditableBoneChainByName(FName ChainName);
 };
 
-UCLASS(Blueprintable)
+UCLASS(BlueprintType)
 class IKRIG_API UIKRigDefinition : public UObject, public IInterface_PreviewMeshProvider
 {
 	GENERATED_BODY()
@@ -201,7 +202,10 @@ public:
 	const TArray<UIKRigEffectorGoal*>& GetGoalArray() const { return Goals; };
 
 	/** runtime, read-only access to array of Solvers, all modifications must go through UIKRigController */
-	const TArray<UIKRigSolver*>& GetSolverArray() const { return Solvers; };
+	const TArray<const FIKRigSolverBase*> GetSolverArray() const;
+
+	/** runtime, read-only access to array of Solvers structs, all modifications must go through UIKRigController */
+	const TArray<FInstancedStruct> GetSolverStructs() const;
 
 	/** runtime, read-only access to Retarget Definition, all modifications must go through UIKRigController */
 	const TArray<FBoneChain>& GetRetargetChains() const { return RetargetDefinition.BoneChains; };
@@ -259,14 +263,19 @@ private:
 	/** goals, used as effectors by solvers that support them */
 	UPROPERTY()
 	TArray<TObjectPtr<UIKRigEffectorGoal>> Goals;
-	
+
 	/** polymorphic stack of solvers, executed in serial fashion where output of prior solve is input to the next */
-	UPROPERTY(instanced)
-	TArray<TObjectPtr<UIKRigSolver>> Solvers;
+	UPROPERTY(meta = (ExcludeBaseStruct, BaseStruct = "/Script/IKRig.IKRigSolverBase"))
+	TArray<FInstancedStruct> SolverStack;
 
 	/** bone chains for IK Retargeter */
 	UPROPERTY()
 	FRetargetDefinition RetargetDefinition;
 
 	friend class UIKRigController;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS 
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The pre 5.6 stack of UObject based solvers. Use SolverStack instead."))
+	TArray<TObjectPtr<UDEPRECATED_IKRigSolver>> Solvers_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS 
 };

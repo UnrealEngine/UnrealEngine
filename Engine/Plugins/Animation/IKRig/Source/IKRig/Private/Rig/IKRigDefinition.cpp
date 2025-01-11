@@ -4,6 +4,7 @@
 
 #include "IKRigObjectVersion.h"
 #include "Engine/SkeletalMesh.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigDefinition)
 
@@ -302,10 +303,73 @@ void UIKRigDefinition::Serialize(FArchive& Ar)
 
 void UIKRigDefinition::PostLoad()
 {
+	
 	Super::PostLoad();
 	
 	// very early versions of the asset may not have been set as standalone
 	SetFlags(RF_Standalone);
+
+	// validate the input FInstancedStruct is a valid subclass of FIKRigSolverVase
+	auto DerivesFromBaseSolverType = [](const FInstancedStruct& InConvertedSolver)
+	{
+		if (!InConvertedSolver.IsValid())
+		{
+			return false;
+		}
+		
+		bool bIsDerivedFromBase = false;
+		UStruct* CurrentSuperStruct = InConvertedSolver.GetScriptStruct()->GetSuperStruct();
+		while (CurrentSuperStruct)
+		{
+			if (CurrentSuperStruct == FIKRigSolverBase::StaticStruct())
+			{
+				bIsDerivedFromBase = true;
+				break;
+			}
+			CurrentSuperStruct = CurrentSuperStruct->GetSuperStruct();
+		}
+		
+		return bIsDerivedFromBase;
+	};
+	
+	// convert old UObject-based solver stack to new struct-based types
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	for (TObjectPtr<UDEPRECATED_IKRigSolver> Solver : Solvers_DEPRECATED)
+	{
+		FInstancedStruct ConvertedSolver;
+		Solver->ConvertToInstancedStruct(ConvertedSolver);
+		if (DerivesFromBaseSolverType(ConvertedSolver))
+		{
+			SolverStack.Add(ConvertedSolver);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("IK Rig: unable to load old UObject based solver type. Conversion failed for type:  %s"), *Solver->GetName());
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const TArray<const FIKRigSolverBase*> UIKRigDefinition::GetSolverArray() const
+{
+	TArray<const FIKRigSolverBase*> Result;
+	for (const FInstancedStruct& SolverStruct : SolverStack)
+	{
+		if (!ensureMsgf(SolverStruct.IsValid(), TEXT("IK Rig asset contains unknown solver type. Possibly due to an unloaded plugin?")))
+		{
+			// this can happen if asset references deleted or unknown IK Solver type
+			// which should only happen during development (if at all)
+			continue;
+		}
+		const FIKRigSolverBase* Solver = SolverStruct.GetPtr<FIKRigSolverBase>();
+		Result.Add(Solver);
+	}
+	return MoveTemp(Result);
+}
+
+const TArray<FInstancedStruct> UIKRigDefinition::GetSolverStructs() const
+{
+	return SolverStack;
 }
 
 const FBoneChain* UIKRigDefinition::GetRetargetChainByName(FName ChainName) const

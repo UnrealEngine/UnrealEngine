@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigEditor/IKRigDefinitionFactory.h"
+
+#include "AssetToolsModule.h"
 #include "Rig/IKRigDefinition.h"
 #include "AssetTypeCategories.h"
 #include "ContentBrowserModule.h"
@@ -54,5 +56,33 @@ FString UIKRigDefinitionFactory::GetDefaultNewAssetName() const
 {
 	return FString(TEXT("IK_NewIKRig"));
 }
+
+UIKRigDefinition* UIKRigDefinitionFactory::CreateNewIKRigAsset(const FString& InPackagePath, const FString& InAssetName)
+{
+	// add a trailing forward slash in case user forgot
+	FString DesiredPackagePath = InPackagePath;
+	if (!DesiredPackagePath.EndsWith(TEXT("/")))
+	{
+		DesiredPackagePath.Append(TEXT("/"));
+	}
+	DesiredPackagePath = DesiredPackagePath / InAssetName;
+	
+	// create unique package and asset names
+	FString UniqueAssetName = InAssetName;
+	FString UniquePackageName;
+	const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	AssetToolsModule.Get().CreateUniqueAssetName(DesiredPackagePath, TEXT(""), UniquePackageName, UniqueAssetName);
+	if (UniquePackageName.EndsWith(UniqueAssetName))
+	{
+		UniquePackageName = UniquePackageName.LeftChop(UniqueAssetName.Len() + 1);
+	}
+	
+	// create the new IK Rig asset
+	UIKRigDefinitionFactory* Factory = NewObject<UIKRigDefinitionFactory>();
+	UObject* NewAsset = AssetToolsModule.Get().CreateAsset(*UniqueAssetName, *UniquePackageName, nullptr, Factory);
+	UIKRigDefinition* IKRig = Cast<UIKRigDefinition>(NewAsset);
+	return IKRig;
+}
+
 #undef LOCTEXT_NAMESPACE
 

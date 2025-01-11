@@ -2,6 +2,7 @@
 
 #include "RigEditor/IKRigDetailCustomizations.h"
 
+#include "Editor.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
@@ -16,6 +17,48 @@
 namespace IKRigDetailCustomizationsConstants
 {
 	static const float ItemWidth = 125.0f;
+}
+
+TSharedRef<IDetailCustomization> FStructViewerCustomization::MakeInstance()
+{
+	return MakeShareable(new FStructViewerCustomization);
+}
+
+void FStructViewerCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
+	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
+	UStructViewer* StructViewer = Cast<UStructViewer>(ObjectsBeingCustomized[0]);
+	if (!ensure(StructViewer))
+	{
+		return;
+	}
+	if (!StructViewer->IsValid())
+	{
+		return;
+	}
+
+	// show the struct in the details panel
+	TSharedPtr<FStructOnScope> StructOnScope = StructViewer->GetStructOnScope();
+	FName StructTitle = StructViewer->GetStructName();
+	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(StructTitle);
+	TArray<IDetailPropertyRow*> OutRows;
+	TArray<TSharedPtr<IPropertyHandle>> Handles = CategoryBuilder.AddAllExternalStructureProperties(StructOnScope.ToSharedRef(), EPropertyLocation::Default, &OutRows);
+
+	// setup callbacks to begin/end an Undo transaction when property is edited
+	UObject* ObjectToTransact = StructViewer->GetStructOwner();
+	for (IDetailPropertyRow* Row : OutRows)
+	{
+		Row->GetPropertyHandle()->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([ObjectToTransact]()
+		{
+			GEditor->BeginTransaction(LOCTEXT("StructViewer", "Edited property."));
+			ObjectToTransact->Modify();
+		}));
+		Row->GetPropertyHandle()->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([ObjectToTransact]()
+		{
+			GEditor->EndTransaction();
+		}));
+	}
 }
 
 const TArray<FText>& FIKRigGenericDetailCustomization::GetButtonLabels()

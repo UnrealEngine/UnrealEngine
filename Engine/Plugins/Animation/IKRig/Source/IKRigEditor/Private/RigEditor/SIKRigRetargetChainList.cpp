@@ -768,7 +768,7 @@ void SIKRigRetargetChainList::MirrorSelectedChains() const
 		if (GoalOnOldChainName != NAME_None && GoalOnNewChain)
 		{
 			// connect to the same solvers
-			const TArray<UIKRigSolver*>& AllSolvers =  AssetController->GetSolverArray();
+			const TArray<FIKRigSolverBase*> AllSolvers =  AssetController->GetSolverArray();
 			for (int32 SolverIndex=0; SolverIndex<AllSolvers.Num(); ++SolverIndex)
 			{
 				if (AssetController->IsGoalConnectedToSolver(GoalOnOldChainName, SolverIndex))

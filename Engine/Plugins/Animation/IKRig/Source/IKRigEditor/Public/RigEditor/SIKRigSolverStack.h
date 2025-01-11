@@ -11,7 +11,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Framework/Commands/UICommandList.h"
 
-class UIKRigSolver;
+struct FIKRigSolverBase;
 class FIKRigEditorController;
 class SIKRigSolverStack;
 class FIKRigEditorToolkit;
@@ -60,7 +60,7 @@ public:
 	bool IsSolverEnabled() const;
 
 private:
-	UIKRigSolver* GetSolver(const bool bFromAsset) const;
+	const FIKRigSolverBase* GetSolver(const bool bFromAsset) const;
 	TWeakPtr<FSolverStackElement> StackElement;
 	TWeakPtr<SIKRigSolverStack> SolverStack;
 };
@@ -105,7 +105,7 @@ private:
 	/** END solver stack menu */
 	
 	/** menu command callback for adding a new solver */
-	void AddNewSolver(UClass* Class);
+	void AddNewSolver(UScriptStruct* SolverType);
 	/** delete solver from stack */
 	void DeleteSolver(TSharedPtr<FSolverStackElement> SolverToDelete);
 	/** when a solver is selected on in the stack view */

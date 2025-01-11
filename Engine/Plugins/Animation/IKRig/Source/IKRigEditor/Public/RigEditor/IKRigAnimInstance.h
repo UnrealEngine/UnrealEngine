@@ -10,7 +10,7 @@
 
 class UIKRigDefinition;
 
-UCLASS(transient, NotBlueprintable)
+UCLASS(transient, NotBlueprintType, NotBlueprintable)
 class UIKRigAnimInstance : public UAnimPreviewInstance
 {
 	GENERATED_UCLASS_BODY()

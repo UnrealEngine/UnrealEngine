@@ -28,7 +28,7 @@ public:
 	TSharedPtr< FUICommandInfo > DisconnectGoalFromSolver;
 
 	/** set root bone on selected solvers */
-	TSharedPtr< FUICommandInfo > SetRootBoneOnSolver;
+	TSharedPtr< FUICommandInfo > SetStartBoneOnSolver;
 
 	/** set end bone on selected solvers (Pole Solvers only)*/
 	TSharedPtr< FUICommandInfo > SetEndBoneOnSolver;

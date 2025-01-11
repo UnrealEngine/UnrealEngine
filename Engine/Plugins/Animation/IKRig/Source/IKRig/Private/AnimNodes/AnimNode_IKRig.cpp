@@ -6,7 +6,7 @@
 #include "Animation/AnimTrace.h"
 #include "Rig/IKRigProcessor.h"
 #include "Rig/IKRigDefinition.h"
-#include "Rig/Solvers/IKRigSolver.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "ActorComponents/IKRigInterface.h"
@@ -110,7 +110,7 @@ void FAnimNode_IKRig::AssignGoalTargets()
 
 	if (bDriveWithSourceAsset && !GIsTransacting)
 	{
-		IKRigProcessor->CopyAllInputsFromSourceAssetAtRuntime(RigDefinitionAsset);
+		IKRigProcessor->CopyAllSettingsFromAsset(RigDefinitionAsset);
 		return;
 	}
 	#endif

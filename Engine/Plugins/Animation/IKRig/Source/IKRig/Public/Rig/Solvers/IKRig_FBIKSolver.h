@@ -3,23 +3,19 @@
 #pragma once
 
 #include "Rig/IKRigDefinition.h"
-#include "IKRigSolver.h"
+#include "IKRigSolverBase.h"
 #include "Core/PBIKSolver.h"
 #include "PBIK_Shared.h"
 
 #include "IKRig_FBIKSolver.generated.h"
 
-UCLASS(BlueprintType)
-class IKRIG_API UIKRig_FBIKEffector : public UObject
+USTRUCT(BlueprintType)
+struct IKRIG_API FIKRigFBIKGoalSettings : public FIKRigGoalSettingsBase
 {
 	GENERATED_BODY()
 
-public:
-	UIKRig_FBIKEffector() { SetFlags(RF_Transactional); }
-	
-	/** The Goal that is driving this effector's transform. */
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Full Body IK Effector")
-	FName GoalName;
+	FIKRigFBIKGoalSettings() = default;
+	FIKRigFBIKGoalSettings(FName InGoalName, FName InBoneName) : BoneName(InBoneName) { Goal = InGoalName;}
 	
 	/** The bone that this effector will pull on. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Full Body IK Effector")
@@ -55,36 +51,15 @@ public:
 
 	UPROPERTY(Transient)
 	int32 IndexInSolver = -1;
-
-	void CopySettings(const UIKRig_FBIKEffector* Other)
-	{
-		ChainDepth = Other->ChainDepth;
-		StrengthAlpha = Other->StrengthAlpha;
-		PullChainAlpha = Other->PullChainAlpha;
-		PinRotation = Other->PinRotation;
-	}
 };
 
-UCLASS(BlueprintType)
-class IKRIG_API UIKRig_FBIKBoneSettings : public UObject
+USTRUCT(BlueprintType)
+struct IKRIG_API FIKRigFBIKBoneSettings : public FIKRigBoneSettingsBase
 {
 	GENERATED_BODY()
 
-public:
-	
-	UIKRig_FBIKBoneSettings()
-		: Bone(NAME_None), 
-		X(EPBIKLimitType::Free),
-		Y(EPBIKLimitType::Free),
-		Z(EPBIKLimitType::Free),
-		PreferredAngles(FVector::ZeroVector)
-	{
-		SetFlags(RF_Transactional);
-	}
-
-	/** The bone these settings are applied to. */
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Bone, meta = (Constant, CustomWidget = "BoneName"))
-	FName Bone;
+	FIKRigFBIKBoneSettings() = default;
+	FIKRigFBIKBoneSettings(FName InBoneName) { Bone = InBoneName; }
 	
 	/** Range is 0 to 1 (Default is 0). At higher values, the bone will resist rotating (forcing other bones to compensate). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Stiffness, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0.0", UIMax = "1.0"))
@@ -99,7 +74,7 @@ public:
 	 *Limited: rotation is clamped between the min/max angles relative to the Skeletal Mesh reference pose.
 	 *Locked: no rotation is allowed in this axis (will remain at reference pose angle). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Limits)
-	EPBIKLimitType X;
+	EPBIKLimitType X = EPBIKLimitType::Free;
 	/**Range is -180 to 0 (Default is 0). Degrees of rotation in the negative X direction to allow when joint is in "Limited" mode. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Limits, meta = (ClampMin = "-180", ClampMax = "0", UIMin = "-180.0", UIMax = "0.0"))
 	float MinX = 0.0f;
@@ -112,7 +87,7 @@ public:
 	*Limited: rotation is clamped between the min/max angles relative to the Skeletal Mesh reference pose.
 	*Locked: no rotation is allowed in this axis (will remain at input pose angle). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Limits)
-	EPBIKLimitType Y;
+	EPBIKLimitType Y = EPBIKLimitType::Free;
 	/**Range is -180 to 0 (Default is 0). Degrees of rotation in the negative Y direction to allow when joint is in "Limited" mode. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Limits, meta = (ClampMin = "-180", ClampMax = "0", UIMin = "-180.0", UIMax = "0.0"))
 	float MinY = 0.0f;
@@ -125,7 +100,7 @@ public:
 	*Limited: rotation is clamped between the min/max angles relative to the Skeletal Mesh reference pose.
 	*Locked: no rotation is allowed in this axis (will remain at input pose angle). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Limits)
-	EPBIKLimitType Z;
+	EPBIKLimitType Z = EPBIKLimitType::Free;
 	/**Range is -180 to 0 (Default is 0). Degrees of rotation in the negative Z direction to allow when joint is in "Limited" mode. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Limits, meta = (ClampMin = "-180", ClampMax = "0", UIMin = "-180.0", UIMax = "0.0"))
 	float MinZ = 0.0f;
@@ -142,7 +117,7 @@ public:
 	 * This happens by moving the effector at the tip of the chain towards the root of the chain.
 	 * This can be used to coerce knees and elbows to bend in the anatomically "correct" direction without resorting to limits (which may require more iterations to converge).*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = PreferredAngles)
-	FVector PreferredAngles;
+	FVector PreferredAngles = FVector::ZeroVector;
 
 	void CopyToCoreStruct(PBIK::FBoneSettings& Settings) const
 	{
@@ -162,40 +137,21 @@ public:
 		Settings.PreferredAngles.Yaw = PreferredAngles.Z;
 		Settings.PreferredAngles.Roll = PreferredAngles.X;
 	}
-
-	void CopySettings(const UIKRig_FBIKBoneSettings* Other)
-	{	
-		RotationStiffness = Other->RotationStiffness;
-		PositionStiffness = Other->PositionStiffness;
-		X = Other->X;
-		MinX = Other->MinX;
-		MaxX = Other->MaxX;
-		Y = Other->Y;
-		MinY = Other->MinY;
-		MaxY = Other->MaxY;
-		Z = Other->Z;
-		MinZ = Other->MinZ;
-		MaxZ = Other->MaxZ;
-		bUsePreferredAngles = Other->bUsePreferredAngles;
-		PreferredAngles = Other->PreferredAngles;
-	}
 };
 
-UCLASS(BlueprintType, EditInlineNew, config = Engine, hidecategories = UObject)
-class IKRIG_API UIKRigFBIKSolver : public UIKRigSolver
+USTRUCT(BlueprintType)
+struct IKRIG_API FIKRigFBIKSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()
 
-public:
-
-	/** All bones above this bone in the hierarchy will be completely ignored by the solver. Typically this is set to
+	/** All bones above this bone in the hierarchy will be completely ignored by the solver. Typically, this is set to
 	 * the top-most skinned bone in the Skeletal Mesh (ie Pelvis, Hips etc), NOT the actual root of the entire skeleton.
 	 *
 	 * If you want to use the solver on a single chain of bones, and NOT translate the chain, ensure that "PinRoot" is
 	 * checked on to disable the root from translating to reach the effector goals.*/
-	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category = "Full Body IK Settings")
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Full Body IK Settings")
 	FName RootBone;
-
+	
 	/** High iteration counts can help solve complex joint configurations with competing constraints, but will increase runtime cost. Default is 20. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0", ClampMax = "1000", UIMin = "0.0", UIMax = "200.0"))
 	int32 Iterations = 20;
@@ -225,7 +181,7 @@ public:
 
 	/** A global multiplier for all Pull Chain Alpha values on all effectors. Range is 0.0 to 1.0. Default is 1.0. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AdvancedSettings, meta = (ClampMin = "0", ClampMax = "1", UIMin = "0.0", UIMax = "1.0"))
-	float PullChainAlpha = 1.0f;
+	float GlobalPullChainAlpha = 1.0f;
 
 	/** Maximum angle that a joint can be rotated per constraint iteration. Lower this value if the solve is diverging. Range is 0.0 to 180.0. Default is 30. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AdvancedSettings, meta = (ClampMin = "0", ClampMax = "45", UIMin = "0.0", UIMax = "180.0"))
@@ -234,73 +190,300 @@ public:
 	/** Pushes constraints beyond their normal amount to speed up convergence. Increasing this may speed up convergence, but at the cost of stability. Range is 1.0 - 2.0. Default is 1.3. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AdvancedSettings, meta = (ClampMin = "1",  ClampMax = "2", UIMin = "1.0", UIMax = "2.0"))
 	float OverRelaxation = 1.3f;
+};
+
+
+USTRUCT(BlueprintType)
+struct IKRIG_API FIKRigFullBodyIKSolver : public FIKRigSolverBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FIKRigFBIKSettings Settings;
 	
-	/** DEPRECATED: When true, the solver is reset each tick to start from the current input pose. Default is true.
-	 * If false, incoming animated poses are ignored and the solver starts from the results of the previous solve.
-	 * In very limited circumstances, it can be beneficial to use the pose from the previous frame.*/
 	UPROPERTY()
-	bool bStartSolveFromInputPose_DEPRECATED = true;
-
-	UFUNCTION(BlueprintCallable, Category = "IKRig")
-	TArray<UIKRig_FBIKEffector*> GetEffectors()
-	{
-		return Effectors;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "IKRig")
-	TArray<UIKRig_FBIKBoneSettings*> GetBoneSettings()
-	{
-		return BoneSettings;
-	}
+	TArray<FIKRigFBIKGoalSettings> AllGoalSettings;
 
 	UPROPERTY()
-	TArray<TObjectPtr<UIKRig_FBIKEffector>> Effectors;
+	TArray<FIKRigFBIKBoneSettings> AllBoneSettings;
+	
+	// FIKRigSolverBase runtime interface
+	virtual void Initialize(const FIKRigSkeleton& InIKRigSkeleton) override;
+	virtual void Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals) override;
+	virtual void GetRequiredBones(TSet<FName>& OutRequiredBones) const override;
+	virtual void GetRequiredGoals(TSet<FName>& OutRequiredGoals) const override;
+	// END FIKRigSolverBase runtime interface
 
-	UPROPERTY()
-	TArray<TObjectPtr<UIKRig_FBIKBoneSettings>> BoneSettings;
+	// solver settings
+	virtual FIKRigSolverSettingsBase* GetSolverSettings() override;
+	virtual const UScriptStruct* GetSolverSettingsType() const override;
+	// END solver settings
+	
+	// goals
+	virtual void AddGoal(const UIKRigEffectorGoal& InNewGoal) override;
+	virtual void OnGoalRenamed(const FName& InOldName, const FName& InNewName) override;
+	virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
+	virtual void OnGoalRemoved(const FName& InGoalName) override;
+	// END goals
 
-	/** UIKRigSolver interface */
-	// runtime
-	virtual void Initialize(const FIKRigSkeleton& IKRigSkeleton) override;
-	virtual void Solve(FIKRigSkeleton& IKRigSkeleton, const FIKRigGoalContainer& Goals) override;
+	// goal settings
+	virtual bool UsesCustomGoalSettings() const override;
+	virtual FIKRigGoalSettingsBase* GetGoalSettings(const FName& InGoalName) override;
+	virtual const UScriptStruct* GetGoalSettingsType() const override;
+	virtual void GetGoalsWithSettings(TSet<FName>& OutGoalsWithSettings) const override;
+	// END goal settings
 
-	virtual FName GetRootBone() const override { return RootBone; };
+	// start bone
+	virtual bool UsesStartBone() const override;
+	virtual void SetStartBone(const FName& InStartBoneName) override;
+	virtual FName GetStartBone() const override;
+	// END start bone
+	
+	// bone settings
+	virtual bool UsesCustomBoneSettings() const override;
+	virtual void AddSettingsToBone(const FName& InBoneName) override;
+	virtual void RemoveSettingsOnBone(const FName& InBoneName) override;
+	virtual FIKRigBoneSettingsBase* GetBoneSettings(const FName& InBoneName) override;
+	virtual const UScriptStruct* GetBoneSettingsType() const override;
+	virtual bool HasSettingsOnBone(const FName& InBoneName) const override;
 	virtual void GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const override;
-
-	virtual void UpdateSolverSettings(UIKRigSolver* InSettings) override;
-	virtual void RemoveGoal(const FName& GoalName) override;
-	virtual bool IsGoalConnected(const FName& GoalName) const override;
+	// END bone settings
 	
 #if WITH_EDITOR
+	// return custom controller for scripting this solver
+	virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer) override;
+	// ui
 	virtual FText GetNiceName() const override;
 	virtual bool GetWarningMessage(FText& OutWarningMessage) const override;
-	// goals
-	virtual void AddGoal(const UIKRigEffectorGoal& NewGoal) override;
-	virtual void RenameGoal(const FName& OldName, const FName& NewName) override;
-	virtual void SetGoalBone(const FName& GoalName, const FName& NewBoneName) override;
-	virtual UObject* GetGoalSettings(const FName& GoalName) const override;
-	// bone settings
-	virtual void AddBoneSetting(const FName& BoneName) override;
-	virtual void RemoveBoneSetting(const FName& BoneName) override;
-	virtual UObject* GetBoneSetting(const FName& BoneName) const override;
-	virtual bool UsesBoneSettings() const override{ return true;};
-	virtual void DrawBoneSettings(const FName& BoneName, const FIKRigSkeleton& IKRigSkeleton, FPrimitiveDrawInterface* PDI) const override;
-	// root bone can be set on this solver
-	virtual bool RequiresRootBone() const override { return true; };
-	virtual void SetRootBone(const FName& RootBoneName) override;
-	virtual bool IsBoneAffectedBySolver(const FName& BoneName, const FIKRigSkeleton& IKRigSkeleton) const override;
-	/** END UIKRigSolver interface */
-
-	//** UObject */
-	virtual void PostLoad() override;
-	//** END UObject */
+	virtual bool IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const override;
 #endif
 
 private:
 
 	FPBIKSolver Solver;
 
-	int32 GetIndexOfGoal(const FName& GoalName) const;
+	int32 GetIndexOfGoal(const FName& InGoalName) const;
 };
 
 
+/* The blueprint/python API for modifying an Full-Body IK solver's settings in an IK Rig.
+ * Can adjust Solver, Goal and Bone settings. */
+UCLASS(BlueprintType)
+class IKRIG_API UIKRigFBIKController : public UIKRigSolverControllerBase
+{
+	GENERATED_BODY()
+	
+public:
+
+	/* Get the current solver settings as a struct.
+	 * @return FIKRigFBIKSettings struct with the current settings used by the solver. */
+	UFUNCTION(BlueprintCallable, Category = IKRig)
+	FIKRigFBIKSettings GetSolverSettings();
+
+	/* Set the solver settings. Input is a custom struct type for this solver.
+	 * @param InSettings a FIKRigFBIKSettings struct containing all the settings to apply to this solver */
+	UFUNCTION(BlueprintCallable, Category = IKRig)
+	void SetSolverSettings(FIKRigFBIKSettings InSettings);
+
+	/* Get the settings for the specified goal.
+	 * @param InGoalName the name of the goal to get settings for
+	 * @return FIKRigFBIKGoalSettings struct (empty if the specified goal does not belong to this solver) */
+	UFUNCTION(BlueprintCallable, Category = IKRig)
+	FIKRigFBIKGoalSettings GetGoalSettings(const FName InGoalName);
+
+	/* Set the settings for the specified goal.
+	 * @param InGoalName: the name of the goal to assign the settings to.
+	 * @param InSettings: a custom struct type with all the settings for an FBIK goal */
+	UFUNCTION(BlueprintCallable, Category = IKRig)
+	void SetGoalSettings(const FName InGoalName, FIKRigFBIKGoalSettings InSettings);
+
+	/* Get the settings associated with a particular bone.
+	 * Note that you must AddBoneSettings() using the IK Rig controller before a bone will have settings on it.
+	 * @param InBoneName the name of the bone to get settings for
+	 * @return FIKRigFBIKBoneSettings struct holding all the settings for the specified bone (or empty if the bone did not have settings) */
+	UFUNCTION(BlueprintCallable, Category = IKRig)
+	FIKRigFBIKBoneSettings GetBoneSettings(const FName InBoneName);
+
+	/* Apply settings to a given bone
+	 * @param InBoneName the name of the bone to apply the settings to
+	 * @param InSettings a FIKRigFBIKBoneSettings struct containing the settings */
+	UFUNCTION(BlueprintCallable, Category = IKRig)
+	void SetBoneSettings(const FName InBoneName, FIKRigFBIKBoneSettings InSettings);
+};
+
+//
+// BEGIN DEPRECATED CODE 5.6
+//
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+UCLASS(Deprecated)
+class
+UE_DEPRECATED(5.6, "This type has been replaced with FFBIKGoalSettings.")
+IKRIG_API UDEPRECATED_IKRig_FBIKEffector : public UObject
+{
+	GENERATED_BODY()
+	
+public:
+	
+	UPROPERTY()
+	FName GoalName;
+	UPROPERTY()
+	FName BoneName;
+	UPROPERTY()
+	int32 ChainDepth = 0;
+	UPROPERTY()
+	float StrengthAlpha = 1.0f;
+	UPROPERTY()
+	float PullChainAlpha = 1.0f;
+	UPROPERTY()
+	float PinRotation = 1.0f;
+};
+
+UCLASS(Deprecated)
+class
+UE_DEPRECATED(5.6, "This type has been replaced with FFBIKBoneSettings.")
+IKRIG_API UDEPRECATED_IKRig_FBIKBoneSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	
+	UPROPERTY()
+	FName Bone;
+	UPROPERTY()
+	float RotationStiffness = 0.0f;
+	UPROPERTY()
+	float PositionStiffness = 0.0f;
+	UPROPERTY()
+	EPBIKLimitType X;
+	UPROPERTY()
+	float MinX = 0.0f;
+	UPROPERTY()
+	float MaxX = 0.0f;
+	UPROPERTY()
+	EPBIKLimitType Y;
+	UPROPERTY()
+	float MinY = 0.0f;
+	UPROPERTY()
+	float MaxY = 0.0f;
+	UPROPERTY()
+	EPBIKLimitType Z;
+	UPROPERTY()
+	float MinZ = 0.0f;
+	UPROPERTY()
+	float MaxZ = 0.0f;
+	UPROPERTY()
+	bool bUsePreferredAngles = false;
+	UPROPERTY()
+	FVector PreferredAngles;
+};
+
+UCLASS(Deprecated)
+class
+UE_DEPRECATED(5.6, "This type has been replaced with FFBIKSolver.")
+IKRIG_API UDEPRECATED_IKRigFBIKSolver : public UDEPRECATED_IKRigSolver
+{
+	GENERATED_BODY()
+
+public:
+
+	// upgrade patch to new UStruct-based solver
+	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override
+	{
+		OutInstancedStruct.InitializeAs(FIKRigFullBodyIKSolver::StaticStruct());
+		
+		// load solver settings
+		FIKRigFullBodyIKSolver& NewSolver = OutInstancedStruct.GetMutable<FIKRigFullBodyIKSolver>();
+		NewSolver.SetEnabled(IsEnabled());
+		NewSolver.Settings.RootBone = RootBone;
+		NewSolver.Settings.Iterations = Iterations;
+		NewSolver.Settings.SubIterations = SubIterations;
+		NewSolver.Settings.MassMultiplier = MassMultiplier;
+		NewSolver.Settings.bAllowStretch = bAllowStretch;
+		NewSolver.Settings.RootBehavior = RootBehavior;
+		NewSolver.Settings.PrePullRootSettings = PrePullRootSettings;
+		NewSolver.Settings.GlobalPullChainAlpha = PullChainAlpha;
+		NewSolver.Settings.MaxAngle = MaxAngle;
+		NewSolver.Settings.OverRelaxation = OverRelaxation;
+
+		// load effectors into solver
+		for (UDEPRECATED_IKRig_FBIKEffector* OldEffector : Effectors_DEPRECATED)
+		{
+			FIKRigFBIKGoalSettings NewEffector;
+			NewEffector.Goal = OldEffector->GoalName;
+			NewEffector.BoneName = OldEffector->BoneName;
+			NewEffector.ChainDepth = OldEffector->ChainDepth;
+			NewEffector.StrengthAlpha = OldEffector->StrengthAlpha;
+			NewEffector.PullChainAlpha = OldEffector->PullChainAlpha;
+			NewEffector.PinRotation = OldEffector->PinRotation;
+			NewSolver.AllGoalSettings.Add(NewEffector);
+		}
+		
+		// load bone settings into solver
+		for (UDEPRECATED_IKRig_FBIKBoneSettings* OldBoneSetting : BoneSettings_DEPRECATED)
+		{
+			FIKRigFBIKBoneSettings NewBoneSetting;
+			NewBoneSetting.Bone = OldBoneSetting->Bone;
+			NewBoneSetting.RotationStiffness = OldBoneSetting->RotationStiffness;
+			NewBoneSetting.PositionStiffness = OldBoneSetting->PositionStiffness;
+			NewBoneSetting.X = OldBoneSetting->X;
+			NewBoneSetting.MinX = OldBoneSetting->MinX;
+			NewBoneSetting.MaxX = OldBoneSetting->MaxX;
+			NewBoneSetting.Y = OldBoneSetting->Y;
+			NewBoneSetting.MinY = OldBoneSetting->MinY;
+			NewBoneSetting.MaxY = OldBoneSetting->MaxY;
+			NewBoneSetting.Z = OldBoneSetting->Z;
+			NewBoneSetting.MinZ = OldBoneSetting->MinZ;
+			NewBoneSetting.MaxZ = OldBoneSetting->MaxZ;
+			NewBoneSetting.bUsePreferredAngles = OldBoneSetting->bUsePreferredAngles;
+			NewBoneSetting.PreferredAngles = OldBoneSetting->PreferredAngles;
+			NewSolver.AllBoneSettings.Add(NewBoneSetting);
+		}
+	};
+	
+	UPROPERTY()
+	FName RootBone;
+	UPROPERTY()
+	int32 Iterations = 20;
+	UPROPERTY()
+	int32 SubIterations = 0;
+	UPROPERTY()
+	float MassMultiplier = 1.0f;
+	UPROPERTY()
+	bool bAllowStretch = false;
+	UPROPERTY()
+	EPBIKRootBehavior RootBehavior = EPBIKRootBehavior::PrePull;
+	UPROPERTY()
+	FRootPrePullSettings PrePullRootSettings;
+	UPROPERTY()
+	float PullChainAlpha = 1.0f;
+	UPROPERTY()
+	float MaxAngle = 30.f;
+	UPROPERTY()
+	float OverRelaxation = 1.3f;
+
+	UE_DEPRECATED(5.6, "Deprecated UObject based FBIK solver.")
+	UFUNCTION(meta = (DeprecatedFunction))
+	TArray<UDEPRECATED_IKRig_FBIKEffector*> GetEffectors()
+	{
+		return Effectors_DEPRECATED;
+	}
+
+	UE_DEPRECATED(5.6, "Deprecated UObject based FBIK solver.")
+	UFUNCTION(meta = (DeprecatedFunction))
+	TArray<UDEPRECATED_IKRig_FBIKBoneSettings*> GetBoneSettings()
+	{
+		return BoneSettings_DEPRECATED;
+	}
+
+	UE_DEPRECATED(5.6, "IK Rig refactored to not use UObjects")
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TObjectPtr<UDEPRECATED_IKRig_FBIKEffector>> Effectors_DEPRECATED;
+
+	UE_DEPRECATED(5.6, "IK Rig refactored to not use UObjects")
+	UPROPERTY(meta = (DeprecatedProperty))
+	TArray<TObjectPtr<UDEPRECATED_IKRig_FBIKBoneSettings>> BoneSettings_DEPRECATED;
+};
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

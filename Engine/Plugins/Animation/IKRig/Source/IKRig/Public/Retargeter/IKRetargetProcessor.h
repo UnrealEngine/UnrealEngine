@@ -562,9 +562,6 @@ public:
 		const TMap<FName, float>& SpeedValuesFromCurves,
 		const float DeltaTime,
 		const FRetargetProfile& Profile);
-	
-	/** Apply the settings stored in the IKRig asset. */
-	void CopyIKRigSettingsFromAsset();
 
 	/** Does a partial reinitialization (at runtime) whenever the retarget pose is swapped to a different or if the
 	 * pose has been modified. Does nothing if the pose has not changed. */
@@ -612,7 +609,11 @@ public:
 	/** Set that this processor needs to be reinitialized. */
 	void SetNeedsInitialized();
 	
+	/** Apply the settings stored in the IKRig asset. */
+	void CopyIKRigSettingsFromAsset() const;
+	
 #if WITH_EDITOR
+	
 private:
 	DECLARE_MULTICAST_DELEGATE(FOnRetargeterInitialized);
 	FOnRetargeterInitialized RetargeterInitialized;

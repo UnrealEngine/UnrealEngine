@@ -10,7 +10,7 @@
 #include "IKRigProcessor.generated.h"
 
 class UIKRigDefinition;
-class UIKRigSolver;
+struct FIKRigSolverBase;
 
 USTRUCT()
 struct FGoalBone
@@ -36,7 +36,7 @@ public:
 	* 2. Initialize() with an IKRigDefinition asset
 	* 3. each tick, call SetIKGoal() and SetInputPoseGlobal()
 	* 4. Call Solve()
-	* 5. Copy output transforms with CopyOutputGlobalPoseToArray()
+	* 5. Copy output transforms with GetOutputPoseGlobal()
 	* 
 	*/
 
@@ -76,7 +76,7 @@ public:
 	void Solve(const FTransform& WorldToComponent = FTransform::Identity);
 
 	/** Get the results after calling Solve() */
-	void CopyOutputGlobalPoseToArray(TArray<FTransform>& OutputPoseGlobal) const;
+	void GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const;
 
 	/** Reset all internal data structures. Will require re-initialization before solving again. */
 	void Reset();
@@ -108,11 +108,12 @@ public:
 	/** logging system */
 	FIKRigLogger Log;
 
-	/** Used to propagate setting values from the source asset at runtime (settings that do not require re-initialization) */
-	void CopyAllInputsFromSourceAssetAtRuntime(const UIKRigDefinition* SourceAsset);
-
 	/** Get read-only access to currently running solvers */
-	const TArray<TObjectPtr<UIKRigSolver>>& GetSolvers(){ return Solvers; };
+	const TArray<TUniquePtr<FIKRigSolverBase>>& GetSolvers(){ return Solvers; };
+	
+	/** Used to propagate setting values from the source asset at runtime (settings that do not require re-initialization)
+	 * This allows the user to edit their IK Rig asset and see the effects in PIE. */
+	void CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset);
 	
 private:
 
@@ -120,8 +121,7 @@ private:
 	void ResolveFinalGoalTransforms(const FTransform& WorldToComponent);
 
 	/** the stack of solvers to run in order */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UIKRigSolver>> Solvers;
+	TArray<TUniquePtr<FIKRigSolverBase>> Solvers;
 
 	/** the named transforms that solvers use as end effectors */
 	FIKRigGoalContainer GoalContainer;

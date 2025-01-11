@@ -10,7 +10,7 @@ void FIKRigSkeletonCommands::RegisterCommands()
 	UI_COMMAND(DeleteElement, "Delete Goal or Effector", "Delete the selected IK Goal, Effector or Bone Settings.", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete), FInputChord(EKeys::BackSpace));
 	UI_COMMAND(ConnectGoalToSolver, "Connect Goal to Selected Solver", "Connect this goal to the selected solver.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(DisconnectGoalFromSolver, "Disconnect Goal from Selected Solver", "Disconnect this goal from the selected solver.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(SetRootBoneOnSolver, "Set Root Bone on Selected Solver", "Set the Root Bone setting on the selected solver.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SetStartBoneOnSolver, "Set Start Bone on Selected Solver", "Set the Start Bone on the selected solver.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SetEndBoneOnSolver, "Set End Bone on Selected Solver", "Set End Bone on selected solver.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(AddBoneSettings, "Add Settings to Selected Bone", "Apply settings to the selected bone for the selected solver (defined per-solver for limits, stiffness etc).", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RemoveBoneSettings, "Remove Settings on Selected Bone", "Remove all settings on the selected bone for the selected solver.", EUserInterfaceActionType::Button, FInputChord());

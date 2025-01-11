@@ -7,15 +7,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRig_FBIKSolver)
 
-#define LOCTEXT_NAMESPACE "UIKRigFBIKSolver"
+#define LOCTEXT_NAMESPACE "FFBIKSolver"
 
-void UIKRigFBIKSolver::Initialize(const FIKRigSkeleton& InSkeleton)
+void FIKRigFullBodyIKSolver::Initialize(const FIKRigSkeleton& InSkeleton)
 {	
 	// check how many effectors are assigned to a bone
 	int NumEffectors = 0;
-	for (const UIKRig_FBIKEffector* Effector : Effectors)
+	for (const FIKRigFBIKGoalSettings& Effector : AllGoalSettings)
 	{
-		if (InSkeleton.GetBoneIndexFromName(Effector->BoneName) != INDEX_NONE)
+		if (InSkeleton.GetBoneIndexFromName(Effector.BoneName) != INDEX_NONE)
 		{
 			++NumEffectors; // bone is set and exists!
 		}
@@ -23,7 +23,7 @@ void UIKRigFBIKSolver::Initialize(const FIKRigSkeleton& InSkeleton)
 
 	// validate inputs are ready to be initialized
 	const bool bHasEffectors = NumEffectors > 0;
-	const bool bRootIsAssigned = RootBone != NAME_None;
+	const bool bRootIsAssigned = Settings.RootBone != NAME_None;
 	if (!(bHasEffectors && bRootIsAssigned))
 	{
 		return; // not setup yet
@@ -42,33 +42,33 @@ void UIKRigFBIKSolver::Initialize(const FIKRigSkeleton& InSkeleton)
 		const FTransform OrigTransform = InSkeleton.RefPoseGlobal[BoneIndex];
 		const FVector InOrigPosition = OrigTransform.GetLocation();
 		const FQuat InOrigRotation = OrigTransform.GetRotation();
-		const bool bIsRoot = Name == RootBone;
+		const bool bIsRoot = Name == Settings.RootBone;
 		Solver.AddBone(Name, ParentIndex, InOrigPosition, InOrigRotation, bIsRoot);
 	}
 
 	// create effectors
-	for (UIKRig_FBIKEffector* Effector : Effectors)
+	for (FIKRigFBIKGoalSettings& Effector : AllGoalSettings)
 	{
-		Effector->IndexInSolver = Solver.AddEffector(Effector->BoneName);
+		Effector.IndexInSolver = Solver.AddEffector(Effector.BoneName);
 	}
 		
 	// initialize solver
 	Solver.Initialize();
 }
 
-void UIKRigFBIKSolver::Solve(FIKRigSkeleton& IKRigSkeleton, const FIKRigGoalContainer& Goals)
+void FIKRigFullBodyIKSolver::Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals)
 {
 	if (!Solver.IsReadyToSimulate())
 	{
 		return;
 	}
 
-	if (Solver.GetNumBones() != IKRigSkeleton.BoneNames.Num())
+	if (Solver.GetNumBones() != InIKRigSkeleton.BoneNames.Num())
 	{
 		return;
 	}
 
-	TArray<FTransform>& InOutTransforms = IKRigSkeleton.CurrentPoseGlobal;
+	TArray<FTransform>& InOutTransforms = InIKRigSkeleton.CurrentPoseGlobal;
 	
 	// set bones to input pose
 	for(int32 BoneIndex = 0; BoneIndex < Solver.GetNumBones(); BoneIndex++)
@@ -77,59 +77,58 @@ void UIKRigFBIKSolver::Solve(FIKRigSkeleton& IKRigSkeleton, const FIKRigGoalCont
 	}
 
 	// update bone settings
-	for (const UIKRig_FBIKBoneSettings* BoneSetting : BoneSettings)
+	for (const FIKRigFBIKBoneSettings& BoneSetting : AllBoneSettings)
 	{
-		const int32 BoneIndex = Solver.GetBoneIndex(BoneSetting->Bone);
+		const int32 BoneIndex = Solver.GetBoneIndex(BoneSetting.Bone);
 		if (PBIK::FBoneSettings* InternalSettings = Solver.GetBoneSettings(BoneIndex))
 		{
-			BoneSetting->CopyToCoreStruct(*InternalSettings);
+			BoneSetting.CopyToCoreStruct(*InternalSettings);
 		}
 	}
 
 	// update effectors
-	for (const UIKRig_FBIKEffector* Effector : Effectors)
+	for (const FIKRigFBIKGoalSettings& GoalSettings : AllGoalSettings)
 	{
-		if (Effector->IndexInSolver < 0)
+		if (GoalSettings.IndexInSolver < 0)
 		{
 			continue;
 		}
 		
-		const FIKRigGoal* Goal = Goals.FindGoalByName(Effector->GoalName);
+		const FIKRigGoal* Goal = InGoals.FindGoalByName(GoalSettings.Goal);
 		if (!Goal)
 		{
 			return;
 		}
 
-		PBIK::FEffectorSettings Settings;
-		Settings.PositionAlpha = 1.0f; // this is constant because IKRig manages offset alphas itself
-		Settings.RotationAlpha = 1.0f; // this is constant because IKRig manages offset alphas itself
-		Settings.StrengthAlpha = Effector->StrengthAlpha;
-		Settings.ChainDepth = Effector->ChainDepth;
-		Settings.PullChainAlpha = Effector->PullChainAlpha;
-		Settings.PinRotation = Effector->PinRotation;
+		PBIK::FEffectorSettings EffectorSettings;
+		EffectorSettings.PositionAlpha = 1.0f; // this is constant because IKRig manages offset alphas itself
+		EffectorSettings.RotationAlpha = 1.0f; // this is constant because IKRig manages offset alphas itself
+		EffectorSettings.StrengthAlpha = GoalSettings.StrengthAlpha;
+		EffectorSettings.ChainDepth = GoalSettings.ChainDepth;
+		EffectorSettings.PullChainAlpha = GoalSettings.PullChainAlpha;
+		EffectorSettings.PinRotation = GoalSettings.PinRotation;
 		
 		Solver.SetEffectorGoal(
-			Effector->IndexInSolver,
+			GoalSettings.IndexInSolver,
 			Goal->FinalBlendedPosition,
 			Goal->FinalBlendedRotation,
-			Settings);
+			EffectorSettings);
 	}
 
 	// update settings
-	FPBIKSolverSettings Settings;
-	Settings.Iterations = Iterations;
-	Settings.SubIterations = SubIterations;
-	Settings.MassMultiplier = MassMultiplier;
-	Settings.bAllowStretch = bAllowStretch;
-	Settings.RootBehavior = RootBehavior;
-	Settings.PrePullRootSettings = PrePullRootSettings;
-	Settings.GlobalPullChainAlpha = PullChainAlpha;
-	Settings.MaxAngle = MaxAngle;
-	Settings.OverRelaxation = OverRelaxation;
-	Settings.bStartSolveFromInputPose_DEPRECATED = bStartSolveFromInputPose_DEPRECATED;
+	FPBIKSolverSettings SolverSettings;
+	SolverSettings.Iterations = Settings.Iterations;
+	SolverSettings.SubIterations = Settings.SubIterations;
+	SolverSettings.MassMultiplier = Settings.MassMultiplier;
+	SolverSettings.bAllowStretch = Settings.bAllowStretch;
+	SolverSettings.RootBehavior = Settings.RootBehavior;
+	SolverSettings.PrePullRootSettings = Settings.PrePullRootSettings;
+	SolverSettings.GlobalPullChainAlpha = Settings.GlobalPullChainAlpha;
+	SolverSettings.MaxAngle = Settings.MaxAngle;
+	SolverSettings.OverRelaxation = Settings.OverRelaxation;
 
 	// solve
-	Solver.Solve(Settings);
+	Solver.Solve(SolverSettings);
 
 	// copy transforms back
 	for(int32 BoneIndex = 0; BoneIndex < Solver.GetNumBones(); BoneIndex++)
@@ -138,94 +137,212 @@ void UIKRigFBIKSolver::Solve(FIKRigSkeleton& IKRigSkeleton, const FIKRigGoalCont
 	}
 }
 
-void UIKRigFBIKSolver::GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const
+void FIKRigFullBodyIKSolver::GetRequiredBones(TSet<FName>& OutRequiredBones) const
 {
-	for (UIKRig_FBIKBoneSettings* BoneSetting : BoneSettings)
+	OutRequiredBones.Add(Settings.RootBone);
+	// TODO in the future make this bone agnostic, stop storing goal bone names and find dynamically at Init() time
+	for (const FIKRigFBIKGoalSettings& GoalSettings : AllGoalSettings)
 	{
-		if (BoneSetting)
-		{
-			OutBonesWithSettings.Add(BoneSetting->Bone);
-		}
+		OutRequiredBones.Add(GoalSettings.BoneName);
 	}
 }
 
-void UIKRigFBIKSolver::UpdateSolverSettings(UIKRigSolver* InSettings)
+void FIKRigFullBodyIKSolver::GetRequiredGoals(TSet<FName>& OutRequiredGoals) const
 {
-	if(UIKRigFBIKSolver* Settings = Cast<UIKRigFBIKSolver>(InSettings))
+	for (const FIKRigFBIKGoalSettings& GoalSettings : AllGoalSettings)
 	{
-		Iterations = Settings->Iterations;
-		SubIterations = Settings->SubIterations;
-		MassMultiplier = Settings->MassMultiplier;
-		bAllowStretch = Settings->bAllowStretch;
-		RootBehavior = Settings->RootBehavior;
-		PrePullRootSettings = Settings->PrePullRootSettings;
-		PullChainAlpha = Settings->PullChainAlpha;
-		MaxAngle = Settings->MaxAngle;
-		OverRelaxation = Settings->OverRelaxation;
-		bStartSolveFromInputPose_DEPRECATED = Settings->bStartSolveFromInputPose_DEPRECATED;
-
-		// copy effector settings
-		for (const UIKRig_FBIKEffector* InEffector : Settings->Effectors)
-		{
-			for (UIKRig_FBIKEffector* Effector : Effectors)
-			{
-				if (Effector && Effector->GoalName == InEffector->GoalName)
-				{
-					Effector->CopySettings(InEffector);
-					break;
-				}
-			}
-		}
-
-		// copy bone settings
-		for (const UIKRig_FBIKBoneSettings* InBoneSetting : Settings->BoneSettings)
-		{
-			for (UIKRig_FBIKBoneSettings* BoneSetting : BoneSettings)
-			{
-				if (BoneSetting && BoneSetting->Bone == InBoneSetting->Bone)
-				{
-					BoneSetting->CopySettings(InBoneSetting);
-					break;	
-				}
-			}
-		}
+		OutRequiredGoals.Add(GoalSettings.Goal);
 	}
 }
 
-void UIKRigFBIKSolver::RemoveGoal(const FName& GoalName)
+FIKRigSolverSettingsBase* FIKRigFullBodyIKSolver::GetSolverSettings()
+{
+	return &Settings;
+}
+
+const UScriptStruct* FIKRigFullBodyIKSolver::GetSolverSettingsType() const
+{
+	return FIKRigFBIKSettings::StaticStruct();
+}
+
+// GOAL SETTINGS
+
+void FIKRigFullBodyIKSolver::AddGoal(const UIKRigEffectorGoal& InNewGoal)
+{
+	AllGoalSettings.Emplace(InNewGoal.GoalName, InNewGoal.BoneName);
+}
+
+void FIKRigFullBodyIKSolver::OnGoalRenamed(const FName& InOldName, const FName& InNewName)
 {
 	// ensure goal even exists in this solver
-	const int32 GoalIndex = GetIndexOfGoal(GoalName);
+	const int32 GoalIndex = GetIndexOfGoal(InOldName);
+	if (GoalIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// rename
+	AllGoalSettings[GoalIndex].Goal = InNewName;
+}
+
+void FIKRigFullBodyIKSolver::OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InBoneName)
+{
+	// ensure goal even exists in this solver
+	const int32 GoalIndex = GetIndexOfGoal(InGoalName);
+	if (GoalIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// goal moved to different bone
+	AllGoalSettings[GoalIndex].BoneName = InBoneName;
+}
+
+void FIKRigFullBodyIKSolver::OnGoalRemoved(const FName& InGoalName)
+{
+	// ensure goal even exists in this solver
+	const int32 GoalIndex = GetIndexOfGoal(InGoalName);
 	if (GoalIndex == INDEX_NONE)
 	{
 		return;
 	}
 
 	// remove it
-	Effectors.RemoveAt(GoalIndex);
+	AllGoalSettings.RemoveAt(GoalIndex);
 }
 
-bool UIKRigFBIKSolver::IsGoalConnected(const FName& GoalName) const
+bool FIKRigFullBodyIKSolver::UsesCustomGoalSettings() const
 {
-	return GetIndexOfGoal(GoalName) != INDEX_NONE;
+	return true;
+}
+
+FIKRigGoalSettingsBase* FIKRigFullBodyIKSolver::GetGoalSettings(const FName& InGoalName)
+{
+	const int32 GoalIndex = GetIndexOfGoal(InGoalName);
+	if (GoalIndex == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	return &AllGoalSettings[GoalIndex];
+}
+
+const UScriptStruct* FIKRigFullBodyIKSolver::GetGoalSettingsType() const
+{
+	return FIKRigFBIKGoalSettings::StaticStruct();
+}
+
+void FIKRigFullBodyIKSolver::GetGoalsWithSettings(TSet<FName>& OutGoalsWithSettings) const
+{
+	for (const FIKRigFBIKGoalSettings& GoalSettings : AllGoalSettings)
+	{
+		OutGoalsWithSettings.Add(GoalSettings.Goal);
+	}
+}
+
+// START BONE
+
+bool FIKRigFullBodyIKSolver::UsesStartBone() const
+{
+	return true;
+}
+
+FName FIKRigFullBodyIKSolver::GetStartBone() const
+{
+	return Settings.RootBone;
+}
+
+void FIKRigFullBodyIKSolver::SetStartBone(const FName& InStartBoneName)
+{
+	Settings.RootBone = InStartBoneName;
+}
+
+// BONE SETTINGS
+
+bool FIKRigFullBodyIKSolver::UsesCustomBoneSettings() const
+{
+	return true;
+}
+
+void FIKRigFullBodyIKSolver::AddSettingsToBone(const FName& InBoneName)
+{
+	if (AllBoneSettings.ContainsByPredicate([&](const FIKRigFBIKBoneSettings& Element){return Element.Bone == InBoneName;}))
+	{
+		// bone already has settings
+		return;
+	}
+	
+	AllBoneSettings.Emplace(InBoneName);
+}
+
+void FIKRigFullBodyIKSolver::RemoveSettingsOnBone(const FName& InBoneName)
+{
+	AllBoneSettings.RemoveAll([&](const FIKRigFBIKBoneSettings& Element)
+	{
+		return Element.Bone == InBoneName;
+	});
+}
+
+FIKRigBoneSettingsBase* FIKRigFullBodyIKSolver::GetBoneSettings(const FName& InBoneName)
+{
+	for (FIKRigFBIKBoneSettings& BoneSetting : AllBoneSettings)
+	{
+		if (BoneSetting.Bone == InBoneName)
+		{
+			return &BoneSetting;
+		}
+	}
+	
+	return nullptr;
+}
+
+const UScriptStruct* FIKRigFullBodyIKSolver::GetBoneSettingsType() const
+{
+	return FIKRigFBIKBoneSettings::StaticStruct();
+}
+
+bool FIKRigFullBodyIKSolver::HasSettingsOnBone(const FName& InBoneName) const
+{
+	for (const FIKRigFBIKBoneSettings& BoneSetting : AllBoneSettings)
+	{
+		if (BoneSetting.Bone == InBoneName)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FIKRigFullBodyIKSolver::GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const
+{
+	for (const FIKRigFBIKBoneSettings& BoneSetting : AllBoneSettings)
+	{
+		OutBonesWithSettings.Add(BoneSetting.Bone);
+	}
 }
 
 #if WITH_EDITOR
 
-FText UIKRigFBIKSolver::GetNiceName() const
+UIKRigSolverControllerBase* FIKRigFullBodyIKSolver::GetSolverController(UObject* Outer)
+{
+	return CreateControllerIfNeeded(Outer, UIKRigFBIKController::StaticClass());
+}
+
+FText FIKRigFullBodyIKSolver::GetNiceName() const
 {
 	return FText(LOCTEXT("SolverName", "Full Body IK"));
 }
 
-bool UIKRigFBIKSolver::GetWarningMessage(FText& OutWarningMessage) const
+bool FIKRigFullBodyIKSolver::GetWarningMessage(FText& OutWarningMessage) const
 {
-	if (RootBone == NAME_None)
+	if (Settings.RootBone == NAME_None)
 	{
-		OutWarningMessage = LOCTEXT("MissingRoot", "Missing root bone.");
+		OutWarningMessage = LOCTEXT("MissingStart", "Missing start bone.");
 		return true;
 	}
 
-	if (Effectors.IsEmpty())
+	if (AllGoalSettings.IsEmpty())
 	{
 		OutWarningMessage = LOCTEXT("MissingGoal", "Missing goals.");
 		return true;
@@ -234,127 +351,24 @@ bool UIKRigFBIKSolver::GetWarningMessage(FText& OutWarningMessage) const
 	return false;
 }
 
-void UIKRigFBIKSolver::AddGoal(const UIKRigEffectorGoal& NewGoal)
-{
-	UIKRig_FBIKEffector* NewEffector = NewObject<UIKRig_FBIKEffector>(this, UIKRig_FBIKEffector::StaticClass());
-	NewEffector->GoalName = NewGoal.GoalName;
-	NewEffector->BoneName = NewGoal.BoneName;
-	Effectors.Add(NewEffector);
-}
-
-void UIKRigFBIKSolver::RenameGoal(const FName& OldName, const FName& NewName)
-{
-	// ensure goal even exists in this solver
-	const int32 GoalIndex = GetIndexOfGoal(OldName);
-	if (GoalIndex == INDEX_NONE)
-	{
-		return;
-	}
-
-	// rename
-	Effectors[GoalIndex]->Modify();
-	Effectors[GoalIndex]->GoalName = NewName;
-}
-
-void UIKRigFBIKSolver::SetGoalBone(const FName& GoalName, const FName& NewBoneName)
-{
-	// ensure goal even exists in this solver
-	const int32 GoalIndex = GetIndexOfGoal(GoalName);
-	if (GoalIndex == INDEX_NONE)
-	{
-		return;
-	}
-
-	// rename
-	Effectors[GoalIndex]->Modify();
-	Effectors[GoalIndex]->BoneName = NewBoneName;
-}
-
-void UIKRigFBIKSolver::SetRootBone(const FName& RootBoneName)
-{
-	RootBone = RootBoneName;
-}
-
-UObject* UIKRigFBIKSolver::GetGoalSettings(const FName& GoalName) const
-{
-	const int32 GoalIndex = GetIndexOfGoal(GoalName);
-	if (GoalIndex == INDEX_NONE)
-	{
-		return nullptr;
-	}
-
-	return Effectors[GoalIndex];
-}
-
-void UIKRigFBIKSolver::AddBoneSetting(const FName& BoneName)
-{
-	if (GetBoneSetting(BoneName))
-	{
-		return; // already have settings on this bone
-	}
-
-	UIKRig_FBIKBoneSettings* NewBoneSettings = NewObject<UIKRig_FBIKBoneSettings>(this, UIKRig_FBIKBoneSettings::StaticClass());
-	NewBoneSettings->Bone = BoneName;
-	BoneSettings.Add(NewBoneSettings);
-}
-
-void UIKRigFBIKSolver::RemoveBoneSetting(const FName& BoneName)
-{
-	UIKRig_FBIKBoneSettings* BoneSettingToRemove = nullptr; 
-	for (UIKRig_FBIKBoneSettings* BoneSetting : BoneSettings)
-	{
-		if (BoneSetting->Bone == BoneName)
-		{
-			BoneSettingToRemove = BoneSetting;
-			break; // can only be one with this name
-		}
-	}
-
-	if (BoneSettingToRemove)
-	{
-		BoneSettings.Remove(BoneSettingToRemove);
-	}
-}
-
-UObject* UIKRigFBIKSolver::GetBoneSetting(const FName& BoneName) const
-{
-	for (UIKRig_FBIKBoneSettings* BoneSetting : BoneSettings)
-	{
-		if (BoneSetting && BoneSetting->Bone == BoneName)
-		{
-			return BoneSetting;
-		}
-	}
-	
-	return nullptr;
-}
-
-void UIKRigFBIKSolver::DrawBoneSettings(
-	const FName& BoneName,
-	const FIKRigSkeleton& IKRigSkeleton,
-	FPrimitiveDrawInterface* PDI) const
-{
-	
-}
-
-bool UIKRigFBIKSolver::IsBoneAffectedBySolver(const FName& BoneName, const FIKRigSkeleton& IKRigSkeleton) const
+bool FIKRigFullBodyIKSolver::IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const
 {
 	// nothing is affected by solver without a root bone assigned or at least 1 effector
-	if (RootBone == NAME_None || Effectors.IsEmpty())
+	if (Settings.RootBone == NAME_None || AllGoalSettings.IsEmpty())
 	{
 		return false;
 	}
 
 	// has to be BELOW root
-	if (!IKRigSkeleton.IsBoneInDirectLineage(BoneName, RootBone))
+	if (!InIKRigSkeleton.IsBoneInDirectLineage(InBoneName, Settings.RootBone))
 	{
 		return false;
 	}
 
 	// has to be ABOVE an effector
-	for (UIKRig_FBIKEffector* Effector : Effectors)
+	for (const FIKRigFBIKGoalSettings& Effector : AllGoalSettings)
 	{
-		if (IKRigSkeleton.IsBoneInDirectLineage(Effector->BoneName, BoneName))
+		if (InIKRigSkeleton.IsBoneInDirectLineage(Effector.BoneName, InBoneName))
 		{
 			return true;
 		}
@@ -363,39 +377,59 @@ bool UIKRigFBIKSolver::IsBoneAffectedBySolver(const FName& BoneName, const FIKRi
 	return false;
 }
 
-void UIKRigFBIKSolver::PostLoad()
-{
-	Super::PostLoad();
-	
-	// patch for loading old effectors, we blow them away
-	bool bHasNullEffector = false;
-	for (const UIKRig_FBIKEffector* Effector : Effectors)
-	{
-		if (!Effector)
-		{
-			bHasNullEffector = true;
-		}
-	}
-
-	if (bHasNullEffector)
-	{
-		Effectors.Empty();
-	}
-}
-
 #endif
 
-int32 UIKRigFBIKSolver::GetIndexOfGoal(const FName& OldName) const
+int32 FIKRigFullBodyIKSolver::GetIndexOfGoal(const FName& InGoalName) const
 {
-	for (int32 i=0; i<Effectors.Num(); ++i)
+	return AllGoalSettings.IndexOfByPredicate([InGoalName](const FIKRigFBIKGoalSettings& Element)
 	{
-		if (Effectors[i]->GoalName == OldName)
-		{
-			return i;
-		}
-	}
+		return Element.Goal == InGoalName;
+	});
+}
 
-	return INDEX_NONE;
+//
+// BEGIN CONTROLLER
+//
+
+FIKRigFBIKSettings UIKRigFBIKController::GetSolverSettings()
+{
+	return *static_cast<FIKRigFBIKSettings*>(SolverToControl->GetSolverSettings());
+}
+
+void UIKRigFBIKController::SetSolverSettings(FIKRigFBIKSettings InSettings)
+{
+	SolverToControl->SetSolverSettings(&InSettings);
+}
+
+FIKRigFBIKGoalSettings UIKRigFBIKController::GetGoalSettings(const FName InGoalName)
+{
+	if (FIKRigGoalSettingsBase* GoalSettings = SolverToControl->GetGoalSettings(InGoalName))
+	{
+		return *static_cast<FIKRigFBIKGoalSettings*>(GoalSettings);
+	}
+	return FIKRigFBIKGoalSettings();
+}
+
+void UIKRigFBIKController::SetGoalSettings(const FName InGoalName, FIKRigFBIKGoalSettings InSettings)
+{
+	SolverToControl->SetGoalSettings(InGoalName, &InSettings);
+}
+
+FIKRigFBIKBoneSettings UIKRigFBIKController::GetBoneSettings(const FName InBoneName)
+{
+	if (FIKRigFBIKBoneSettings* BoneSettings = static_cast<FIKRigFBIKBoneSettings*>(SolverToControl->GetBoneSettings(InBoneName)))
+	{
+		return *BoneSettings;
+	}
+	
+	FIKRigFBIKBoneSettings NewBoneSettings;
+	NewBoneSettings.Bone = InBoneName;
+	return NewBoneSettings;
+}
+
+void UIKRigFBIKController::SetBoneSettings(const FName InBoneName, FIKRigFBIKBoneSettings InSettings)
+{
+	SolverToControl->SetBoneSettings(InBoneName, &InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

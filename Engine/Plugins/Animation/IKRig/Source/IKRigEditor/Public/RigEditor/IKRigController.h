@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
 
 #include "IKRigController.generated.h"
 
+class UStructViewer;
 struct FAutoCharacterizeResults;
 struct FAutoCharacterizer;
 struct FAutoFBIKCreator;
@@ -15,12 +17,16 @@ struct FRetargetDefinition;
 struct FIKRigInputSkeleton;
 struct FReferenceSkeleton;
 struct FIKRigSkeleton;
-class UIKRigSolver;
+struct FIKRigSolverBase;
+struct FIKRigBoneSettingsBase;
+struct FIKRigGoalSettingsBase;
+struct FInstancedStruct;
 class UIKRigDefinition;
 class UIKRigEffectorGoal;
 class USkeletalMesh;
 class USkeleton;
 struct FBoneChain;
+
 
 // A singleton (per-asset) class used to make modifications to a UIKRigDefinition asset
 //
@@ -30,7 +36,7 @@ struct FBoneChain;
 // of a running IK Rig processor instance.
 // The API here is split into public/scripting sections which are accessible from Blueprint/Python and sections that
 // are only relevant to editors in C++.
-UCLASS(config = Engine, hidecategories = UObject)
+UCLASS(BlueprintType, hidecategories = UObject)
 class IKRIGEDITOR_API UIKRigController : public UObject
 {
 	GENERATED_BODY()
@@ -44,16 +50,16 @@ public:
 	//
 	
 	// Use this to get the controller for the given IKRig
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category=IKRig, meta = (DisplayName = "Get IK Rig Controller"))
 	static UIKRigController* GetController(const UIKRigDefinition* InIKRigDefinition);
 	
 	// Sets the preview mesh to use. Loads the hierarchy into the asset's IKRigSkeleton.
 	// Returns true if the mesh was able to be set. False if it was incompatible for any reason. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig, meta = (DisplayName = "Set IK Rig Skeletal Mesh"))
 	bool SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const;
 
 	// Get the skeletal mesh this asset is initialized with 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category=IKRig, meta = (DisplayName = "Get IK Rig Skeletal Mesh"))
 	USkeletalMesh* GetSkeletalMesh() const;
 
 	// Returns true if the provided skeletal mesh could be used with this IK Rig.
@@ -85,20 +91,13 @@ public:
 	//
 
 	// Add a new solver of the given type to the bottom of the stack. Returns the stack index.
+	// The type here is the full package path of the UStruct type. For example: /Script/IKRig.FullBodyIKSolver
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
-	int32 AddSolver(TSubclassOf<UIKRigSolver> InSolverClass) const;
+	int32 AddSolver(const FString InIKRigSolverType) const;
 
 	// Remove the solver at the given stack index. 
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
 	bool RemoveSolver(const int32 SolverIndex) const;
-
-	// Get access to the given solver. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
-	UIKRigSolver* GetSolverAtIndex(int32 Index) const;
-
-	// Get access to the given solver. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
-	int32 GetIndexOfSolver(UIKRigSolver* Solver) const;
 
 	// Get the number of solvers in the stack. 
 	UFUNCTION(BlueprintCallable, Category=IKRig)
@@ -116,13 +115,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category=IKRig)
 	bool GetSolverEnabled(int32 SolverIndex) const;
 
-	// Set the root bone on a given solver. (not all solvers support root bones, checks CanSetRootBone() first) 
+	// Set the root bone on a given solver. (not all solvers support root bones, checks CanSetStartBone() first) 
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
-	bool SetRootBone(const FName RootBoneName, int32 SolverIndex) const;
+	bool SetStartBone(const FName RootBoneName, int32 SolverIndex) const;
 
-	// Get the name of the root bone on a given solver. (not all solvers support root bones, checks CanSetRootBone() first) 
+	// Get the name of the root bone on a given solver. (not all solvers support start bones, checks CanSetStartBone() first) 
 	UFUNCTION(BlueprintCallable, Category=IKRig)
-	FName GetRootBone(int32 SolverIndex) const;
+	FName GetStartBone(int32 SolverIndex) const;
 
 	// Set the end bone on a given solver. (not all solvers require extra end bones, checks CanSetEndBone() first) 
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
@@ -132,12 +131,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category=IKRig)
 	FName GetEndBone(int32 SolverIndex) const;
 
+	// Get a controller to customize the settings for a given solver in the stack 
+	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UIKRigSolverControllerBase* GetSolverController(int32 SolverIndex);
+
+	// Get the index for a given solver in the stack
+	// The input here is a solver controller (as returned by GetSolverController())
+	UFUNCTION(BlueprintCallable, Category=IKRig)
+	int32 GetIndexOfSolver(UIKRigSolverControllerBase* InController);
+
 	//
 	// SOLVERS C++ ONLY API
 	//
+
+	// Add a solver to the IK Rig asset's solver stack
+	int32 AddSolver(UScriptStruct* InIKRigSolverType) const;
+
+	// Get access to the given solver. 
+	FIKRigSolverBase* GetSolverAtIndex(int32 Index) const;
+
+	// Get access to the instanced struct for a given solver. 
+	FInstancedStruct* GetSolverStructAtIndex(int32 Index) const;
+
+	// Get access to the given solver. 
+	int32 GetIndexOfSolver(FIKRigSolverBase* Solver) const;
 	
 	// Get read-only access to the array of solvers. 
-	const TArray<UIKRigSolver*>& GetSolverArray() const;
+	const TArray<FIKRigSolverBase*> GetSolverArray() const;
 
 	// Get unique label for a given solver. Returns dash separated index and name like so, "0 - SolverName". 
 	FString GetSolverUniqueName(int32 SolverIndex) const;
@@ -192,12 +212,17 @@ public:
 
 	// Get access to the list of Goals. 
 	UFUNCTION(BlueprintCallable, Category=IKRig)
-  const TArray<UIKRigEffectorGoal*>& GetAllGoals() const;
+	const TArray<UIKRigEffectorGoal*>& GetAllGoals() const;
 
 	// Get the UObject for the settings associated with the given Goal in the given Solver.
 	// Solvers can define their own per-Goal settings depending on their needs. These are termed "Effectors".
+	UE_DEPRECATED(5.6, "In 5.6+ each solver provides it's own controller. Use GetSolverController(SolverIndex).GetGoalSettings(GoalName) instead.")
 	UFUNCTION(BlueprintCallable, Category=IKRig)
 	UObject* GetGoalSettingsForSolver(const FName GoalName, int32 SolverIndex) const;
+
+	// returns true if the goal has custom settings for the given solver
+	UFUNCTION(BlueprintCallable, Category=IKRig)
+	bool DoesSolverHaveCustomGoalSettings(const FName GoalName, int32 SolverIndex) const;
 	
 	//
 	// GOALS C++ ONLY API
@@ -247,17 +272,21 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
 	bool RemoveBoneSetting(const FName BoneName, int32 SolverIndex) const;
 
-	// Get the generic (Solver-specific) Bone settings UObject for this Bone in the given Solver.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
-	UObject* GetBoneSettings(const FName BoneName, int32 SolverIndex) const;
-
 	// Get the global-space retarget pose transform of the given Bone.
 	UFUNCTION(BlueprintCallable, Category=IKRig)
 	FTransform GetRefPoseTransformOfBone(const FName BoneName) const;
 
+	// Get the generic (Solver-specific) Bone settings UObject for this Bone in the given Solver.
+	UE_DEPRECATED(5.6, "In 5.6+ each solver provides it's own controller. Use GetSolverController(SolverIndex).GetBoneSettings(BoneName) instead.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UObject* GetBoneSettings(const FName BoneName, int32 SolverIndex) const;
+
 	//
 	// BONES C++ ONLY API
 	//
+
+	// Get the generic (Solver-specific) Bone settings UStruct for this Bone in the given Solver.
+	FIKRigBoneSettingsBase* GetSettingsForBone(const FName BoneName, int32 SolverIndex) const;
 
 	// Returns true if this Bone can have settings in the given Solver. 
 	bool CanAddBoneSetting(const FName BoneName, int32 SolverIndex) const;
@@ -369,6 +398,9 @@ public:
 	// Optionally provide a runtime skeleton from an IKRigProcessor to get indices for a running instance (otherwise uses stored hierarchy in asset)
 	bool ValidateChain( const FName ChainName, const FIKRigSkeleton* OptionalSkeleton, TSet<int32>& OutChainIndices) const;
 
+	// 
+	UStructViewer* GetStructViewer();
+
 private:
 
 	// Called whenever the rig is modified in such a way that would require re-initialization by dependent systems.
@@ -409,6 +441,10 @@ private:
 	// The actual IKRigDefinition asset that this Controller modifies. 
 	UPROPERTY(transient)
 	TObjectPtr<UIKRigDefinition> Asset = nullptr;
+
+	// a dummy UObject to wrap UStructs for the details panel
+	UPROPERTY(transient)
+	TObjectPtr<UStructViewer> StructViewer = nullptr;
 
 	// Static global map of assets to their associated controller
 	static TMap<UIKRigDefinition*, UIKRigController*> Controllers;

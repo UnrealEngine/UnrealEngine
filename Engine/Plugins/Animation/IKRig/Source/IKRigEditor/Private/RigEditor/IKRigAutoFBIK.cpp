@@ -60,14 +60,14 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 	}
 
 	// create IK solver and attach all the goals to it
-	const int32 SolverIndex = IKRigController.AddSolver(UIKRigFBIKSolver::StaticClass());
+	const int32 SolverIndex = IKRigController.AddSolver(FIKRigFullBodyIKSolver::StaticStruct());
 	for (const FName& GoalName : GoalNames)
 	{
 		IKRigController.ConnectGoalToSolver(GoalName, SolverIndex);	
 	}
 
 	// set the root of the solver
-	const bool bSetRoot = IKRigController.SetRootBone(CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.RootBone, SolverIndex);
+	const bool bSetRoot = IKRigController.SetStartBone(CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.RootBone, SolverIndex);
 	if (!bSetRoot)
 	{
 		Results.Outcome = EAutoFBIKResult::MissingRootBone;
@@ -75,11 +75,11 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 	}
 
 	// update solver settings for retargeting
-	UIKRigFBIKSolver* Solver = CastChecked<UIKRigFBIKSolver>(IKRigController.GetSolverAtIndex(SolverIndex));
+	FIKRigFullBodyIKSolver* Solver = static_cast<FIKRigFullBodyIKSolver*>(IKRigController.GetSolverAtIndex(SolverIndex));
 	// set the root behavior to "free", allows pelvis motion only when needed to reach goals
-	Solver->RootBehavior = EPBIKRootBehavior::Free;
+	Solver->Settings.RootBehavior = EPBIKRootBehavior::Free;
 	// removing pull chain alpha on all goals "calms" the motion down, especially when retargeting arms
-	Solver->PullChainAlpha = 0.0f;
+	Solver->Settings.GlobalPullChainAlpha = 0.0f;
 
 	// assign bone settings from template
 	const FAutoCharacterizer& Characterizer = IKRigController.GetAutoCharacterizer();
@@ -108,27 +108,27 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 		}
 
 		// get the bone settings for this bone for the FBIK solver (or add one if there is none)
-		auto GetOrAddBoneSettings = [SolverIndex, &IKRigController, BoneFullName]() -> UIKRig_FBIKBoneSettings*
+		auto GetOrAddBoneSettings = [SolverIndex, &IKRigController, BoneFullName]() -> FIKRigFBIKBoneSettings*
 		{
-			if (!IKRigController.GetBoneSettings(BoneFullName, SolverIndex))
+			if (!IKRigController.GetSettingsForBone(BoneFullName, SolverIndex))
 			{
 				IKRigController.AddBoneSetting(BoneFullName, SolverIndex);
 			}
 			
-			return CastChecked<UIKRig_FBIKBoneSettings>(IKRigController.GetBoneSettings(BoneFullName, SolverIndex));
+			return reinterpret_cast<FIKRigFBIKBoneSettings*>(IKRigController.GetSettingsForBone(BoneFullName, SolverIndex));
 		};
 
 		// apply rotational stiffness
 		if (BoneSettings.RotationStiffness > 0.f)
 		{
-			UIKRig_FBIKBoneSettings* Settings = GetOrAddBoneSettings();
+			FIKRigFBIKBoneSettings* Settings = GetOrAddBoneSettings();
 			Settings->RotationStiffness = FMath::Clamp(BoneSettings.RotationStiffness, 0.f, 1.0f);
 		}
 		
 		// apply preferred angles
 		if (BoneSettings.PreferredAxis != EPreferredAxis::None)
 		{
-			UIKRig_FBIKBoneSettings* Settings = GetOrAddBoneSettings();
+			FIKRigFBIKBoneSettings* Settings = GetOrAddBoneSettings();
 			Settings->bUsePreferredAngles = true;
 			Settings->PreferredAngles = BoneSettings.GetPreferredAxisAsAngles();
 		}
@@ -136,7 +136,7 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 		// apply locked axes
 		if (BoneSettings.bIsHinge)
 		{
-			UIKRig_FBIKBoneSettings* Settings = GetOrAddBoneSettings();
+			FIKRigFBIKBoneSettings* Settings = GetOrAddBoneSettings();
 			BoneSettings.LockNonPreferredAxes(Settings->X, Settings->Y, Settings->Z);	
 		}
 	}

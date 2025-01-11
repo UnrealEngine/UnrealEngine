@@ -5,12 +5,13 @@
 #include "IKRigEditor.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/IKRigProcessor.h"
-#include "Rig/Solvers/IKRigSolver.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "ScopedTransaction.h"
 #include "RigEditor/IKRigAutoCharacterizer.h"
 #include "RigEditor/IKRigAutoFBIK.h"
+#include "RigEditor/IKRigDetailCustomizations.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigController)
 
@@ -20,6 +21,8 @@ UIKRigController::UIKRigController()
 {
 	AutoCharacterizer = MakeUnique<FAutoCharacterizer>();
 	AutoFBIKCreator = MakeUnique<FAutoFBIKCreator>();
+
+	StructViewer = CreateDefaultSubobject<UStructViewer>(TEXT("SettingsViewer"));
 }
 
 UIKRigController* UIKRigController::GetController(const UIKRigDefinition* InIKRigDefinition)
@@ -51,7 +54,7 @@ TObjectPtr<UIKRigDefinition>& UIKRigController::GetAssetPtr()
 
 bool UIKRigController::AddBoneSetting(const FName BoneName, int32 SolverIndex) const
 {
-	check(Asset->Solvers.IsValidIndex(SolverIndex))
+	check(Asset->SolverStack.IsValidIndex(SolverIndex))
 
 	if (!CanAddBoneSetting(BoneName, SolverIndex))
 	{
@@ -61,15 +64,15 @@ bool UIKRigController::AddBoneSetting(const FName BoneName, int32 SolverIndex) c
 	
 	FScopedTransaction Transaction(LOCTEXT("AddBoneSetting_Label", "Add Bone Setting"));
 	FScopedReinitializeIKRig Reinitialize(this);
-	UIKRigSolver* Solver = Asset->Solvers[SolverIndex];
-	Solver->Modify();
-	Solver->AddBoneSetting(BoneName);
+	Asset->Modify();
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	Solver->AddSettingsToBone(BoneName);
 	return true;
 }
 
 bool UIKRigController::CanAddBoneSetting(const FName BoneName, int32 SolverIndex) const
 {
-	const UIKRigSolver* Solver = GetSolverAtIndex(SolverIndex);
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not exist at index: %d."), SolverIndex);
@@ -82,13 +85,13 @@ bool UIKRigController::CanAddBoneSetting(const FName BoneName, int32 SolverIndex
 		return false; // bone doesn't exist
 	}
 
-	if (!Asset->Solvers[SolverIndex]->UsesBoneSettings())
+	if (!Solver->UsesCustomBoneSettings())
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not support bone settings."));
 		return false; // solver doesn't support per-bone settings
 	}
 
-	if (Asset->Solvers[SolverIndex]->GetBoneSetting(BoneName))
+	if (Solver->HasSettingsOnBone(BoneName))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver already has settings on bone, %s."), *BoneName.ToString());
 		return false; // solve already has settings on this bone
@@ -99,7 +102,7 @@ bool UIKRigController::CanAddBoneSetting(const FName BoneName, int32 SolverIndex
 
 bool UIKRigController::RemoveBoneSetting(const FName BoneName, int32 SolverIndex) const
 {
-	UIKRigSolver* Solver = GetSolverAtIndex(SolverIndex);
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not exist at index: %d."), SolverIndex);
@@ -114,22 +117,23 @@ bool UIKRigController::RemoveBoneSetting(const FName BoneName, int32 SolverIndex
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveBoneSetting_Label", "Remove Bone Setting"));
 	FScopedReinitializeIKRig Reinitialize(this);
-	Solver->Modify();
-	Solver->RemoveBoneSetting(BoneName);
+	Asset->Modify();
+	
+	Solver->RemoveSettingsOnBone(BoneName);
 
 	return true;
 }
 
 bool UIKRigController::CanRemoveBoneSetting(const FName BoneName, int32 SolverIndex) const
 {
-	const UIKRigSolver* Solver = GetSolverAtIndex(SolverIndex);
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not exist at index: %d."), SolverIndex);
 		return false; // solver doesn't exist
 	}
 
-	if (!Solver->UsesBoneSettings())
+	if (!Solver->UsesCustomBoneSettings())
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not support bone settings."));
 		return false; // solver doesn't use bone settings
@@ -141,7 +145,7 @@ bool UIKRigController::CanRemoveBoneSetting(const FName BoneName, int32 SolverIn
 		return false; // bone doesn't exist
 	}
 
-	if (!Solver->GetBoneSetting(BoneName))
+	if (!Solver->HasSettingsOnBone(BoneName))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not have settings on bone, %s."), *BoneName.ToString());
 		return false; // solver doesn't have any settings for this bone
@@ -152,14 +156,18 @@ bool UIKRigController::CanRemoveBoneSetting(const FName BoneName, int32 SolverIn
 
 UObject* UIKRigController::GetBoneSettings(const FName BoneName, int32 SolverIndex) const
 {
-	const UIKRigSolver* Solver = GetSolverAtIndex(SolverIndex);
+	return nullptr;
+}
+
+FIKRigBoneSettingsBase* UIKRigController::GetSettingsForBone(const FName BoneName, int32 SolverIndex) const
+{
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not exist at index: %d."), SolverIndex);
-		return nullptr; // solver doesn't exist
+		return nullptr;
 	}
-	
-	return Solver->GetBoneSetting(BoneName);
+
+	return Solver->GetBoneSettings(BoneName);
 }
 
 bool UIKRigController::DoesBoneHaveSettings(const FName BoneName) const
@@ -169,9 +177,10 @@ bool UIKRigController::DoesBoneHaveSettings(const FName BoneName) const
 		return false; // bone doesn't exist (do not spam here)
 	}
 	
-	for (UIKRigSolver* Solver : Asset->Solvers)
+	for (int32 SolverIndex=0; SolverIndex < Asset->SolverStack.Num(); ++SolverIndex)
 	{
-		if (UObject* BoneSetting = Solver->GetBoneSetting(BoneName))
+		const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+		if (Solver->HasSettingsOnBone(BoneName))
 		{
 			return true;
 		}
@@ -596,6 +605,12 @@ bool UIKRigController::ValidateChain(
 	}
 }
 
+UStructViewer* UIKRigController::GetStructViewer()
+{
+	StructViewer->Reset();
+	return StructViewer;
+}
+
 FName UIKRigController::GetRetargetChainFromBone(const FName BoneName, const FIKRigSkeleton* OptionalSkeleton) const
 {
 	const FIKRigSkeleton& Skeleton = OptionalSkeleton ? *OptionalSkeleton : GetIKRigSkeleton();
@@ -686,6 +701,18 @@ const FIKRigSkeleton& UIKRigController::GetIKRigSkeleton() const
 	return Asset->Skeleton;
 }
 
+int32 UIKRigController::AddSolver(const FString InIKRigSolverType) const
+{
+	UScriptStruct* SolverType = FindObject<UScriptStruct>(nullptr, *InIKRigSolverType);
+	if (!SolverType)
+	{
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Specified solver type was not found, %s."), *InIKRigSolverType);
+		return INDEX_NONE;
+	}
+
+	return AddSolver(SolverType);
+}
+
 bool UIKRigController::SetBoneExcluded(const FName BoneName, const bool bExclude) const
 {
 	// does bone exist?
@@ -738,29 +765,34 @@ FTransform UIKRigController::GetRefPoseTransformOfBone(const FName BoneName) con
 // SOLVERS
 //
 
-int32 UIKRigController::AddSolver(TSubclassOf<UIKRigSolver> InIKRigSolverClass) const
+int32 UIKRigController::AddSolver(UScriptStruct* InIKRigSolverType) const
 {
 	check(Asset)
 
-	if (!InIKRigSolverClass)
+	if (!InIKRigSolverType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add solver to IK Rig. Invalid solver class specified."));
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add solver to IK Rig. No solver type specified."));
+		return INDEX_NONE;
+	}
+
+	if (!InIKRigSolverType->IsChildOf(FIKRigSolverBase::StaticStruct()))
+	{
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add solver to IK Rig. Invalid solver type specified. Must be child of FIKRigSolverBase."));
 		return INDEX_NONE;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("AddSolver_Label", "Add Solver"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	UIKRigSolver* NewSolver = NewObject<UIKRigSolver>(Asset, InIKRigSolverClass, NAME_None, RF_Transactional);
-	check(NewSolver);
-	return Asset->Solvers.Add(NewSolver);
+	const int32 NewSolverIndex = Asset->SolverStack.Emplace(InIKRigSolverType);
+	return NewSolverIndex;
 }
 
 bool UIKRigController::RemoveSolver(const int32 SolverIndex) const
 {
 	check(Asset)
 	
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	if (!Asset->SolverStack.IsValidIndex(SolverIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not removed. Invalid index, %d."), SolverIndex);
 		return false;
@@ -769,20 +801,20 @@ bool UIKRigController::RemoveSolver(const int32 SolverIndex) const
 	FScopedTransaction Transaction(LOCTEXT("RemoveSolver_Label", "Remove Solver"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	Asset->Solvers.RemoveAt(SolverIndex);
+	Asset->SolverStack.RemoveAt(SolverIndex);
 	return true;
 }
 
 bool UIKRigController::MoveSolverInStack(int32 SolverToMoveIndex, int32 TargetSolverIndex) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverToMoveIndex))
+	if (!Asset->SolverStack.IsValidIndex(SolverToMoveIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not moved. Invalid source index, %d."), SolverToMoveIndex);
 		return false;
 	}
 
 	// allow a target 1 greater than the last element (for dragging below last element of list)
-	if (TargetSolverIndex > Asset->Solvers.Num() || TargetSolverIndex < 0)
+	if (TargetSolverIndex > Asset->SolverStack.Num() || TargetSolverIndex < 0)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not moved. Invalid target index, %d."), TargetSolverIndex);
 		return false;
@@ -797,17 +829,16 @@ bool UIKRigController::MoveSolverInStack(int32 SolverToMoveIndex, int32 TargetSo
 	FScopedTransaction Transaction(LOCTEXT("ReorderSolver_Label", "Reorder Solvers"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	
-	UIKRigSolver* SolverToMove = Asset->Solvers[SolverToMoveIndex];
-	Asset->Solvers.RemoveAt(SolverToMoveIndex);
-	Asset->Solvers.Insert(SolverToMove, TargetSolverIndex);
+
+	Asset->SolverStack.Swap(SolverToMoveIndex, TargetSolverIndex);
 
 	return true;
 }
 
 bool UIKRigController::SetSolverEnabled(int32 SolverIndex, bool bIsEnabled) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not enabled or disabled. Invalid index, %d."), SolverIndex);
 		return false;
@@ -815,59 +846,61 @@ bool UIKRigController::SetSolverEnabled(int32 SolverIndex, bool bIsEnabled) cons
 	
 	FScopedTransaction Transaction(LOCTEXT("SetSolverEndabled_Label", "Enable/Disable Solver"));
 	FScopedReinitializeIKRig Reinitialize(this);
-	UIKRigSolver* Solver = Asset->Solvers[SolverIndex];
-	Solver->Modify();
+	Asset->Modify();
 	Solver->SetEnabled(bIsEnabled);
 	return true;
 }
 
 bool UIKRigController::GetSolverEnabled(int32 SolverIndex) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Invalid solver index, %d."), SolverIndex);
 		return false;
 	}
 
-	return Asset->Solvers[SolverIndex]->IsEnabled();
+	return Solver->IsEnabled();
 }
 
-bool UIKRigController::SetRootBone(const FName RootBoneName, int32 SolverIndex) const
+bool UIKRigController::SetStartBone(const FName RootBoneName, int32 SolverIndex) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Root bone not set. Invalid solver index, %d."), SolverIndex);
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Start bone not set. Invalid solver index, %d."), SolverIndex);
 		return false; // solver doesn't exist
 	}
 
 	if (Asset->Skeleton.GetBoneIndexFromName(RootBoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Root bone not set. Invalid bone specified, %s."), *RootBoneName.ToString());
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Start bone not set. Invalid bone specified, %s."), *RootBoneName.ToString());
 		return false; // bone doesn't exist
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("SetRootBone_Label", "Set Root Bone"));
+	FScopedTransaction Transaction(LOCTEXT("SetStartBone_Label", "Set Start Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
-	UIKRigSolver* Solver = Asset->Solvers[SolverIndex];
-	Solver->Modify();
-	Solver->SetRootBone(RootBoneName);
+	Asset->Modify();
+	Solver->SetStartBone(RootBoneName);
 	return true;
 }
 
-FName UIKRigController::GetRootBone(int32 SolverIndex) const
+FName UIKRigController::GetStartBone(int32 SolverIndex) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not query root bone. Invalid solver index, %d."), SolverIndex);
 		return NAME_None; // solver doesn't exist
 	}
 
-	return Asset->Solvers[SolverIndex]->GetRootBone();
+	return Solver->GetStartBone();
 }
 
 bool UIKRigController::SetEndBone(const FName EndBoneName, int32 SolverIndex) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("End bone not set. Invalid solver index, %d."), SolverIndex);
 		return false; // solver doesn't exist
@@ -879,7 +912,7 @@ bool UIKRigController::SetEndBone(const FName EndBoneName, int32 SolverIndex) co
 		return false; // bone doesn't exist
 	}
 
-	if (!Asset->Solvers[SolverIndex]->RequiresEndBone())
+	if (!Solver->UsesEndBone())
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("End bone not set. Specified solver does not support end bones."));
 		return false; //
@@ -887,63 +920,117 @@ bool UIKRigController::SetEndBone(const FName EndBoneName, int32 SolverIndex) co
 
 	FScopedTransaction Transaction(LOCTEXT("SetEndBone_Label", "Set End Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
-	UIKRigSolver* Solver = Asset->Solvers[SolverIndex];
-	Solver->Modify();
+	Asset->Modify();
 	Solver->SetEndBone(EndBoneName);
 	return true;
 }
 
 FName UIKRigController::GetEndBone(int32 SolverIndex) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("End bone not queried. Invalid solver index, %d."), SolverIndex);
 		return NAME_None; // solver doesn't exist
 	}
 
-	return Asset->Solvers[SolverIndex]->GetEndBone();
+	return Solver->GetEndBone();
 }
 
-const TArray<UIKRigSolver*>& UIKRigController::GetSolverArray() const
+UIKRigSolverControllerBase* UIKRigController::GetSolverController(int32 SolverIndex)
 {
-	return Asset->Solvers;
+	FIKRigSolverBase* SolverAtIndex = GetSolverAtIndex(SolverIndex);
+	if (!SolverAtIndex)
+	{
+		return nullptr;
+	}
+
+	return SolverAtIndex->GetSolverController(this);
+}
+
+int32 UIKRigController::GetIndexOfSolver(UIKRigSolverControllerBase* InController)
+{
+	if (!InController)
+	{
+		return INDEX_NONE;
+	}
+	
+	for (int32 SolverIndex = 0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
+	{
+		if (GetSolverAtIndex(SolverIndex) == InController->SolverToControl)
+		{
+			return SolverIndex;
+		}
+	}
+	
+	return INDEX_NONE;
+}
+
+const TArray<FIKRigSolverBase*> UIKRigController::GetSolverArray() const
+{
+	TArray<FIKRigSolverBase*> SolverPointers;
+	for (int32 SolverIndex = 0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
+	{
+		SolverPointers.Add(GetSolverAtIndex(SolverIndex));
+	}
+	return MoveTemp(SolverPointers);
 }
 
 FString UIKRigController::GetSolverUniqueName(int32 SolverIndex) const
 {
 	check(Asset)
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		checkNoEntry()
 		return "";
 	}
 
-	return FString::FromInt(SolverIndex+1) + " - " + Asset->Solvers[SolverIndex]->GetNiceName().ToString();
+	return FString::FromInt(SolverIndex+1) + " - " + Solver->GetNiceName().ToString();
 		
 }
 
 int32 UIKRigController::GetNumSolvers() const
 {
 	check(Asset)
-	return Asset->Solvers.Num();
+	return Asset->SolverStack.Num();
 }
 
-UIKRigSolver* UIKRigController::GetSolverAtIndex(int32 Index) const
+FIKRigSolverBase* UIKRigController::GetSolverAtIndex(int32 Index) const
 {
 	check(Asset)
 
-	if (Asset->Solvers.IsValidIndex(Index))
+	if (Asset->SolverStack.IsValidIndex(Index))
 	{
-		return Asset->Solvers[Index];
+		return Asset->SolverStack[Index].GetMutablePtr<FIKRigSolverBase>();
 	}
 	
 	return nullptr;
 }
 
-int32 UIKRigController::GetIndexOfSolver(UIKRigSolver* Solver) const
+FInstancedStruct* UIKRigController::GetSolverStructAtIndex(int32 Index) const
 {
 	check(Asset)
-	return Asset->Solvers.Find(Solver);
+
+	if (Asset->SolverStack.IsValidIndex(Index))
+	{
+		return &Asset->SolverStack[Index];
+	}
+	
+	return nullptr;
+}
+
+int32 UIKRigController::GetIndexOfSolver(FIKRigSolverBase* Solver) const
+{
+	for (int32 SolverIndex = 0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
+	{
+		if (GetSolverAtIndex(SolverIndex) == Solver)
+		{
+			return SolverIndex;
+		}
+	}
+	
+	return INDEX_NONE;
 }
 
 // -------------------------------------------------------
@@ -969,11 +1056,11 @@ FName UIKRigController::AddNewGoal(const FName GoalName, const FName BoneName) c
 	
 	FScopedTransaction Transaction(LOCTEXT("AddNewGoal_Label", "Add New Goal"));
 	FScopedReinitializeIKRig Reinitialize(this, true /*bGoalsChanged*/);
+	Asset->Modify();
 
 	UIKRigEffectorGoal* NewGoal = NewObject<UIKRigEffectorGoal>(Asset, UIKRigEffectorGoal::StaticClass(), NAME_None, RF_Transactional);
 	NewGoal->BoneName = BoneName;
 	NewGoal->GoalName = GoalName;
-	Asset->Modify();
 	Asset->Goals.Add(NewGoal);
 
 	// set initial transform
@@ -993,17 +1080,17 @@ bool UIKRigController::RemoveGoal(const FName GoalName) const
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveGoal_Label", "Remove Goal"));
 	FScopedReinitializeIKRig Reinitialize(this, true /*bGoalsChanged*/);
-
+	Asset->Modify();
+	
 	// remove from all the solvers
 	const FName GoalToRemove = Asset->Goals[GoalIndex]->GoalName;
-	for (UIKRigSolver* Solver : Asset->Solvers)
+	for (int32 SolverIndex=0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
 	{
-		Solver->Modify();
-		Solver->RemoveGoal(GoalToRemove);
+		FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+		Solver->OnGoalRemoved(GoalToRemove);
 	}
 
 	// remove from core system
-	Asset->Modify();
 	Asset->Goals.RemoveAt(GoalIndex);
 
 	// clean any retarget chains that might reference the missing goal
@@ -1039,9 +1126,9 @@ FName UIKRigController::RenameGoal(const FName OldName, const FName PotentialNew
 	
 	FScopedTransaction Transaction(LOCTEXT("RenameGoal_Label", "Rename Goal"));
 	FScopedReinitializeIKRig Reinitialize(this, true /*bGoalsChanged*/);
+	Asset->Modify();
 
 	// rename in core
-	Asset->Modify();
 	Asset->Goals[GoalIndex]->Modify();
 	Asset->Goals[GoalIndex]->GoalName = NewName;
 
@@ -1055,10 +1142,10 @@ FName UIKRigController::RenameGoal(const FName OldName, const FName PotentialNew
 	}
 
 	// rename in solvers
-	for (UIKRigSolver* Solver : Asset->Solvers)
+	for (int32 SolverIndex=0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
 	{
-		Solver->Modify();
-		Solver->RenameGoal(OldName, NewName);
+		FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+		Solver->OnGoalRenamed(OldName, NewName);
 	}
 
 	return NewName;
@@ -1121,6 +1208,7 @@ bool UIKRigController::SetGoalBone(const FName GoalName, const FName NewBoneName
 	
 	FScopedTransaction Transaction(LOCTEXT("SetGoalBone_Label", "Set Goal Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
+	Asset->Modify();
 
 	// update goal's bone name and it's initial transform
 	TObjectPtr<UIKRigEffectorGoal> Goal = Asset->Goals[GoalIndex]; 
@@ -1129,10 +1217,10 @@ bool UIKRigController::SetGoalBone(const FName GoalName, const FName NewBoneName
 	Goal->InitialTransform = GetRefPoseTransformOfBone(NewBoneName);
 	
 	// update in solvers
-	for (UIKRigSolver* Solver : Asset->Solvers)
+	for (int32 SolverIndex=0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
 	{
-		Solver->Modify();
-		Solver->SetGoalBone(GoalName, NewBoneName);
+		FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+		Solver->OnGoalMovedToDifferentBone(GoalName, NewBoneName);
 	}
 
 	return true;
@@ -1178,7 +1266,8 @@ bool UIKRigController::ConnectGoalToSolver(const FName GoalName, int32 SolverInd
 	}
 	
 	// can't add goal to a solver with an invalid index
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to connect Goal, %s to a unknown solver with index, %d."), *GoalName.ToString(), SolverIndex);
 		return false;
@@ -1186,9 +1275,7 @@ bool UIKRigController::ConnectGoalToSolver(const FName GoalName, int32 SolverInd
 
 	FScopedTransaction Transaction(LOCTEXT("ConnectGoalSolver_Label", "Connect Goal to Solver"));
 	FScopedReinitializeIKRig Reinitialize(this);
-	UIKRigSolver* Solver = Asset->Solvers[SolverIndex];
 	const UIKRigEffectorGoal& Goal = *GetGoal(GoalName);
-	Solver->Modify();
 	Solver->AddGoal(Goal);
 	return true;
 }
@@ -1203,7 +1290,8 @@ bool UIKRigController::DisconnectGoalFromSolver(const FName GoalToRemove, int32 
 	}
 	
 	// can't remove goal from a solver with an invalid index
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to disconnect Goal, %s from an unknown solver with index, %d."), *GoalToRemove.ToString(), SolverIndex);
 		return false;
@@ -1211,33 +1299,35 @@ bool UIKRigController::DisconnectGoalFromSolver(const FName GoalToRemove, int32 
 
     FScopedTransaction Transaction(LOCTEXT("DisconnectGoalSolver_Label", "Disconnect Goal from Solver"));
 	FScopedReinitializeIKRig Reinitialize(this);
-	UIKRigSolver* Solver = Asset->Solvers[SolverIndex];
-	Solver->Modify();
-	Solver->RemoveGoal(GoalToRemove);
+	Asset->Modify();
+	
+	Solver->OnGoalRemoved(GoalToRemove);
 	return true;
 }
 
 bool UIKRigController::IsGoalConnectedToSolver(const FName GoalName, int32 SolverIndex) const
 {
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
 		return false;
 	}
 
-	return Asset->Solvers[SolverIndex]->IsGoalConnected(GoalName);
+	TSet<FName> RequiredGoals;
+	Solver->GetRequiredGoals(RequiredGoals);
+
+	return RequiredGoals.Contains(GoalName);
 }
 
 bool UIKRigController::IsGoalConnectedToAnySolver(const FName GoalName) const
 {
-	for (const TObjectPtr<UIKRigSolver>& Solver : Asset->Solvers)
+	TSet<FName> RequiredGoals;
+	for (int32 SolverIndex=0; SolverIndex<Asset->SolverStack.Num(); SolverIndex++)
 	{
-		if (Solver->IsGoalConnected(GoalName))
-		{
-			return true;
-		}
+		GetSolverAtIndex(SolverIndex)->GetRequiredGoals(RequiredGoals);
 	}
 
-	return false;
+	return RequiredGoals.Contains(GoalName);
 }
 
 const TArray<UIKRigEffectorGoal*>& UIKRigController::GetAllGoals() const
@@ -1258,18 +1348,18 @@ UIKRigEffectorGoal* UIKRigController::GetGoal(const FName GoalName) const
 
 UObject* UIKRigController::GetGoalSettingsForSolver(const FName GoalName, int32 SolverIndex) const
 {
-	const int32 GoalIndex = GetGoalIndex(GoalName);
-	if (GoalIndex == INDEX_NONE)
-	{
-		return nullptr; // no goal with that index
-	}
+	return nullptr;
+}
 
-	if (!Asset->Solvers.IsValidIndex(SolverIndex))
+bool UIKRigController::DoesSolverHaveCustomGoalSettings(const FName GoalName, int32 SolverIndex) const
+{
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
 	{
-		return nullptr; // no solver with that index
+		return false;
 	}
-
-	return Asset->Solvers[SolverIndex]->GetGoalSettings(GoalName);
+	
+	return Solver->GetGoalSettings(GoalName) != nullptr;
 }
 
 FTransform UIKRigController::GetGoalCurrentTransform(const FName GoalName) const
@@ -1368,8 +1458,8 @@ void UIKRigController::BroadcastNeedsReinitialized() const
 {
 	// initialize all solvers
 	const FIKRigSkeleton& IKRigSkeleton = GetIKRigSkeleton();
-	const TArray<UIKRigSolver*>& Solvers = GetSolverArray(); 
-	for (UIKRigSolver* Solver: Solvers)
+	const TArray<FIKRigSolverBase*> Solvers = GetSolverArray(); 
+	for (FIKRigSolverBase* Solver: Solvers)
 	{
 		Solver->Initialize(IKRigSkeleton);
 	}

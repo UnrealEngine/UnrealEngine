@@ -31,7 +31,7 @@ enum class EAutoMapChainType : uint8
 
 // A stateless singleton (1-per-asset) class used to make modifications to a UIKRetargeter asset.
 // Use UIKRetargeter.GetController() to get the controller for the asset you want to modify.  
-UCLASS(config = Engine, hidecategories = UObject)
+UCLASS(BlueprintType, hidecategories = UObject)
 class IKRIGEDITOR_API UIKRetargeterController : public UObject
 {
 	GENERATED_BODY()
@@ -58,15 +58,15 @@ private:
 public:
 	
 	/** Use this to get the controller for the given retargeter asset */
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe, DisplayName = "Get IK Retarget Controller"))
 	static UIKRetargeterController* GetController(const UIKRetargeter* InRetargeterAsset);
 	
 	// Set the IK Rig to use as the source or target (to copy animation FROM/TO) 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe, DisplayName = "Set IK Rig"))
 	void SetIKRig(const ERetargetSourceOrTarget SourceOrTarget, UIKRigDefinition* IKRig) const;
 	
 	// Get either source or target IK Rig 
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe, DisplayName = "Get IK Rig"))
 	const UIKRigDefinition* GetIKRig(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Set the preview skeletal mesh for either source or target
@@ -220,11 +220,11 @@ private:
 	// convenience to get chain settings UObject by name
 	URetargetChainSettings* GetChainSettings(const FName& TargetChainName) const;
 
+public:
+
 	//
 	// RETARGET POSE PUBLIC/SCRIPTING API
 	//
-
-public:
 	
 	// Add new retarget pose. Returns the name of the new retarget pose.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))

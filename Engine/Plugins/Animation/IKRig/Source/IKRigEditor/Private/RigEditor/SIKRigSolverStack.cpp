@@ -5,7 +5,7 @@
 #include "RigEditor/IKRigEditorStyle.h"
 #include "RigEditor/IKRigToolkit.h"
 #include "RigEditor/IKRigEditorController.h"
-#include "Rig/Solvers/IKRigSolver.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
 
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -160,7 +160,7 @@ void SIKRigSolverStackItem::Construct(
 bool SIKRigSolverStackItem::GetWarningMessage(FText& Message) const
 {
 	constexpr bool bFromAsset = false;
-	if (const UIKRigSolver* Solver = GetSolver(bFromAsset))
+	if (const FIKRigSolverBase* Solver = GetSolver(bFromAsset))
 	{
 		return Solver->GetWarningMessage(Message);
 	}
@@ -171,7 +171,7 @@ bool SIKRigSolverStackItem::GetWarningMessage(FText& Message) const
 bool SIKRigSolverStackItem::IsSolverEnabled() const
 {
 	constexpr bool bFromAsset = true;
-	if (const UIKRigSolver* Solver = GetSolver(bFromAsset))
+	if (const FIKRigSolverBase* Solver = GetSolver(bFromAsset))
 	{
 		return Solver->IsEnabled();
 	}
@@ -179,7 +179,7 @@ bool SIKRigSolverStackItem::IsSolverEnabled() const
 	return false;
 }
 
-UIKRigSolver* SIKRigSolverStackItem::GetSolver(const bool bFromAsset) const
+const FIKRigSolverBase* SIKRigSolverStackItem::GetSolver(const bool bFromAsset) const
 {
 	if (!(StackElement.IsValid() && SolverStack.IsValid()))
 	{
@@ -206,7 +206,7 @@ UIKRigSolver* SIKRigSolverStackItem::GetSolver(const bool bFromAsset) const
 		{
 			if (Processor->GetSolvers().IsValidIndex(SolverIndex))
 			{
-				return Processor->GetSolvers()[SolverIndex];
+				return Processor->GetSolvers()[SolverIndex].Get();
 			}
 		}
 	}
@@ -312,16 +312,23 @@ void SIKRigSolverStack::BuildAddNewMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.BeginSection("AddNewSolver", LOCTEXT("AddOperations", "Add New Solver"));
 	
 	// add menu option to create each solver type
-	TArray<UClass*> SolverClasses;
-	for(TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+	TArray<UStruct*> SolverTypes;
+	const UStruct* BaseStruct = FIKRigSolverBase::StaticStruct();
+	for(TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
 	{
-		UClass* Class = *ClassIt;
+		UStruct* Struct = *StructIt;
 
-		if(Class->IsChildOf(UIKRigSolver::StaticClass()) && !Class->HasAnyClassFlags(CLASS_Abstract))
+		if(!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
 		{
-			UIKRigSolver* SolverCDO = Cast<UIKRigSolver>(Class->GetDefaultObject());
-			FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SIKRigSolverStack::AddNewSolver, Class));
-			MenuBuilder.AddMenuEntry(FText::FromString(SolverCDO->GetNiceName().ToString()), FText::GetEmpty(), FSlateIcon(), Action);
+			continue;
+		}
+
+		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
+		{
+			//UIKRigSolver* SolverCDO = Cast<UIKRigSolver>(Class->GetDefaultObject());
+			FString TypeName = ScriptStruct->GetName();
+			FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SIKRigSolverStack::AddNewSolver, ScriptStruct));
+			MenuBuilder.AddMenuEntry(FText::FromString(TypeName), FText::GetEmpty(), FSlateIcon(), Action);
 		}
 	}
 	
@@ -347,7 +354,7 @@ bool SIKRigSolverStack::IsAddSolverEnabled() const
 	return false;
 }
 
-void SIKRigSolverStack::AddNewSolver(UClass* Class)
+void SIKRigSolverStack::AddNewSolver(UScriptStruct* SolverType)
 {
 	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
 	if (!Controller.IsValid())
@@ -362,7 +369,7 @@ void SIKRigSolverStack::AddNewSolver(UClass* Class)
 	}
 	
 	// add the solver
-	const int32 NewSolverIndex = AssetController->AddSolver(Class);
+	const int32 NewSolverIndex = AssetController->AddSolver(SolverType);
 	// update stack view
 	RefreshStackView();
 	Controller->RefreshTreeView(); // updates solver indices in tree items
@@ -415,7 +422,7 @@ void SIKRigSolverStack::RefreshStackView()
 	const int32 NumSolvers = AssetController->GetNumSolvers();
 	for (int32 i=0; i<NumSolvers; ++i)
 	{
-		const UIKRigSolver* Solver = AssetController->GetSolverAtIndex(i);
+		const FIKRigSolverBase* Solver = AssetController->GetSolverAtIndex(i);
 		const FText DisplayName = Solver ? FText::FromString(AssetController->GetSolverUniqueName(i)) : UnknownSolverTxt;
 		TSharedPtr<FSolverStackElement> SolverItem = FSolverStackElement::Make(DisplayName, i);
 		ListViewItems.Add(SolverItem);
