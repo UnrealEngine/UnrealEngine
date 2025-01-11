@@ -19,6 +19,7 @@
 #define MI_TSAN 0
 
 #ifdef __cplusplus
+#include "HAL/Platform.h"
 THIRD_PARTY_INCLUDES_START
 #endif
 #include <mimalloc.h> // IWYU pragma: export
