@@ -171,6 +171,11 @@ void FGetDataflowVariableNode::UpdateOutputTypes(const FPropertyBagPropertyDesc&
 	}
 
 	Output->LockType();
+
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = WeakDataflowPtr.Pin())
+	{
+		DataflowAsset->RefreshEdNodeByGuid(GetGuid());
+	}
 }
 
 void FGetDataflowVariableNode::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent)

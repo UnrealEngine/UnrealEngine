@@ -395,6 +395,34 @@ const TArray<TObjectPtr<UDataflowSubGraph>>& UDataflow::GetSubGraphs() const
 	return DataflowSubGraphs;
 }
 
+void UDataflow::RefreshEdNodeByGuid(const FGuid NodeGuid)
+{
+	RefreshEdNode(FindEdNodeByDataflowNodeGuid(NodeGuid));
+}
+
+void UDataflow::RefreshEdNode(TObjectPtr<UDataflowEdNode> EdNode)
+{
+	if (EdNode)
+	{
+		EdNode->UpdatePinsFromDataflowNode();
+		if (Nodes.Contains(EdNode))
+		{
+			NotifyNodeChanged(EdNode);
+			//NotifyGraphChanged();
+			return;
+		}
+		for (TObjectPtr<UDataflowSubGraph> Subgraph : DataflowSubGraphs)
+		{
+			if (Subgraph && Subgraph->Nodes.Contains(EdNode))
+			{
+				Subgraph->NotifyNodeChanged(EdNode);
+				//Subgraph->NotifyGraphChanged();
+				return;
+			}
+		}
+	}
+}
+
 #if WITH_EDITOR
 bool UDataflow::CanEditChange(const FProperty* InProperty) const
 {

@@ -187,6 +187,13 @@ public:
 
 	DATAFLOWENGINE_API const TArray<TObjectPtr<UDataflowSubGraph>>& GetSubGraphs() const;
 
+	/** 
+	* Make sure EdNode gets refreshed from its dataflow node 
+	* This is useful when connections are changed
+	*/
+	DATAFLOWENGINE_API void RefreshEdNode(TObjectPtr<UDataflowEdNode> EdNode);
+	DATAFLOWENGINE_API void RefreshEdNodeByGuid(const FGuid NodeGuid);
+
 #if WITH_EDITORONLY_DATA
 
 	/*
