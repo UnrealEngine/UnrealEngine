@@ -584,29 +584,29 @@ namespace
 {
 DEFINE_FUNCTION(InvokeCalleeThunk)
 {
-	// This function expects to be run in the open
-	check(!AutoRTFM::IsClosed());
-
-	FRunningContext VMContext{FRunningContextPromise{}};
-	UVerseFunction* ThisFunction = CastChecked<UVerseFunction>(Stack.CurrentNativeFunction);
-
-	Verse::VValue Self(Context);
-	// TODO: Marshal arguments
-	Verse::VFunction::Args ArgValues;
-	P_FINISH;
-
-	// Invoke the callee
 	Verse::FOpResult OpResult{Verse::FOpResult::Error};
-	VMContext.EnterVM([VMContext, ThisFunction, Self, &ArgValues, &OpResult] {
-		Verse::VValue Callee = ThisFunction->Callee.Get();
-		if (Verse::VFunction* Function = Callee.DynamicCast<Verse::VFunction>())
-		{
-			OpResult = Function->InvokeWithSelf(VMContext, Self, MoveTemp(ArgValues));
-		}
-		else if (Verse::VNativeFunction* NativeFunction = Callee.DynamicCast<Verse::VNativeFunction>())
-		{
-			OpResult = NativeFunction->Thunk(VMContext, Self, ArgValues);
-		}
+
+	AutoRTFM::Open([&] {
+		// TODO: Marshal arguments
+		Verse::VFunction::Args ArgValues;
+		P_FINISH;
+
+		FRunningContext VMContext{FRunningContextPromise{}};
+		UVerseFunction* ThisFunction = CastChecked<UVerseFunction>(Stack.CurrentNativeFunction);
+		Verse::VValue Self(Context);
+
+		// Invoke the callee
+		VMContext.EnterVM([VMContext, ThisFunction, Self, &ArgValues, &OpResult] {
+			Verse::VValue Callee = ThisFunction->Callee.Get();
+			if (Verse::VFunction* Function = Callee.DynamicCast<Verse::VFunction>())
+			{
+				OpResult = Function->InvokeWithSelf(VMContext, Self, MoveTemp(ArgValues));
+			}
+			else if (Verse::VNativeFunction* NativeFunction = Callee.DynamicCast<Verse::VNativeFunction>())
+			{
+				OpResult = NativeFunction->Thunk(VMContext, Self, ArgValues);
+			}
+		});
 	});
 
 	// TODO: Marshal return value and handle other outcomes
