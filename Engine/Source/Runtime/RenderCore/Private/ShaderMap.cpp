@@ -381,7 +381,10 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 		const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
 		if (ShaderFormat != NAME_None)
 		{
-			Code->NotifyShadersCompiled(ShaderFormat);
+			if (Code)
+			{
+				Code->NotifyShadersCompiled(ShaderFormat);
+			}
 		}
 	}
 #endif
