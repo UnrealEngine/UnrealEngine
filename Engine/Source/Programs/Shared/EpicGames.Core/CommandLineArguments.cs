@@ -341,6 +341,15 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Consume positional arguments from command line
+		/// </summary>
+		/// <param name="count">Number of arguments to remove</param>
+		public void RemovePositionalArguments(int count)
+		{
+			_positionalArgumentIndices.RemoveRange(0, count);
+		}
+
+		/// <summary>
 		/// Gets the value specified by an argument with the given prefix. Throws an exception if the argument was not specified.
 		/// </summary>
 		/// <param name="prefix">The argument prefix (eg. "-Foo="). Must end with an '=' character.</param>
@@ -742,6 +751,20 @@ namespace EpicGames.Core
 				// Loop through all the attributes for different command line options that can modify it
 				foreach(CommandLineAttribute attribute in target.Attributes)
 				{
+					// Add in any positional arguments
+					if (attribute.Positional)
+					{
+						foreach (int argIdx in _positionalArgumentIndices)
+						{
+							string arg = _arguments[argIdx];
+							if (ApplyArgument(targetObject, target, arg, arg, assignedArgument, logger))
+							{
+								MarkAsUsed(argIdx);
+								assignedArgument = arg;
+							}
+						}
+					}
+
 					// Get the appropriate prefix for this attribute
 					string prefix = GetArgumentPrefix(target, attribute);
 

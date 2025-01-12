@@ -3,7 +3,6 @@
 using System.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
-using EpicGames.Horde.Storage.Nodes;
 using Microsoft.Extensions.Logging;
 
 namespace Horde.Commands.Workspace
@@ -33,7 +32,7 @@ namespace Horde.Commands.Workspace
 				return 1;
 			}
 
-			await workspace.SyncAsync(LayerId, "", new DirectoryNode(), cancellationToken);
+			await workspace.SyncAsync(LayerId, null, cancellationToken: cancellationToken);
 			workspace.RemoveLayer(LayerId);
 			await workspace.SaveAsync(cancellationToken);
 

@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -29,6 +31,7 @@ namespace EpicGames.Core
 	/// The rules are merged into a tree with nodes for each path fragments and rule numbers in each leaf, allowing tree traversal in an arbitrary order 
 	/// to how they are applied.
 	/// </summary>
+	[TypeConverter(typeof(FileFilterConverter))]
 	public class FileFilter
 	{
 		/// <summary>
@@ -85,6 +88,37 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Parse a filter pattern, determining the default rule type from the initial rule
+		/// </summary>
+		/// <param name="text">Sequence of patterns to parse. Entries may be separated by semicolons.</param>
+		public static FileFilter? Parse(string? text)
+		{
+			FileFilter? filter = null;
+			if (text != null)
+			{
+				string[] rules = text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+				filter = Parse(rules);
+			}
+			return filter;
+		}
+
+		/// <summary>
+		/// Parse a filter pattern, determining the default rule type from the initial rule
+		/// </summary>
+		/// <param name="rules">Array of rules</param>
+		public static FileFilter? Parse(IReadOnlyList<string>? rules)
+		{
+			FileFilter? filter = null;
+			if (rules != null && rules.Count > 0)
+			{
+				FileFilterType defaultType = rules[0].StartsWith("-", StringComparison.Ordinal) ? FileFilterType.Include : FileFilterType.Exclude;
+				filter = new FileFilter(defaultType);
+				filter.AddRules(rules);
+			}
+			return filter;
+		}
+
+		/// <summary>
 		/// Adds an include or exclude rule to the filter
 		/// </summary>
 		/// <param name="rule">Pattern to match. See CreateRegex() for details.</param>
@@ -108,24 +142,24 @@ namespace EpicGames.Core
 		public void AddRule(string rule, params string[] allowTags)
 		{
 			string cleanRule = rule.Trim();
-			if(cleanRule.StartsWith('{'))
+			if (cleanRule.StartsWith('{'))
 			{
 				// Find the end of the condition
 				int conditionEnd = cleanRule.IndexOf('}', StringComparison.Ordinal);
-				if(conditionEnd == -1)
+				if (conditionEnd == -1)
 				{
 					throw new Exception(String.Format("Missing closing parenthesis in rule: {0}", cleanRule));
 				}
 
 				// Check there's a matching tag
 				string[] ruleTags = cleanRule.Substring(1, conditionEnd - 1).Split(',').Select(x => x.Trim()).ToArray();
-				if(!ruleTags.Any(x => allowTags.Contains(x)))
+				if (!ruleTags.Any(x => allowTags.Contains(x)))
 				{
 					return;
 				}
 
 				// Strip the condition from the rule
-				cleanRule = cleanRule.Substring(conditionEnd + 1).TrimStart(); 
+				cleanRule = cleanRule.Substring(conditionEnd + 1).TrimStart();
 			}
 			AddRule(cleanRule);
 		}
@@ -136,7 +170,7 @@ namespace EpicGames.Core
 		/// <param name="rules">List of patterns to match.</param>
 		public void AddRules(IEnumerable<string> rules)
 		{
-			foreach(string rule in rules)
+			foreach (string rule in rules)
 			{
 				AddRule(rule);
 			}
@@ -149,7 +183,7 @@ namespace EpicGames.Core
 		/// <param name="type">Whether the rules are include or exclude rules</param>
 		public void AddRules(IEnumerable<string> rules, FileFilterType type)
 		{
-			foreach(string rule in rules)
+			foreach (string rule in rules)
 			{
 				AddRule(rule, type);
 			}
@@ -163,7 +197,7 @@ namespace EpicGames.Core
 		/// <param name="tags">Lookup for variables to test against</param>
 		public void AddRules(IEnumerable<string> rules, params string[] tags)
 		{
-			foreach(string rule in rules)
+			foreach (string rule in rules)
 			{
 				AddRule(rule, tags);
 			}
@@ -203,16 +237,16 @@ namespace EpicGames.Core
 		public void ReadRulesFromFile(FileReference fileName, string sectionName, params string[] allowTags)
 		{
 			bool bInSection = false;
-			foreach(string line in File.ReadAllLines(fileName.FullName))
+			foreach (string line in File.ReadAllLines(fileName.FullName))
 			{
 				string trimLine = line.Trim();
-				if(!trimLine.StartsWith(';') && trimLine.Length > 0)
+				if (!trimLine.StartsWith(';') && trimLine.Length > 0)
 				{
-					if(trimLine.StartsWith('['))
+					if (trimLine.StartsWith('['))
 					{
 						bInSection = (trimLine == "[" + sectionName + "]");
 					}
-					else if(bInSection)
+					else if (bInSection)
 					{
 						AddRule(line, allowTags);
 					}
@@ -295,7 +329,7 @@ namespace EpicGames.Core
 			{
 				normalizedPattern = normalizedPattern.Substring(1);
 			}
-			else if(!normalizedPattern.Contains('/', StringComparison.Ordinal) && !normalizedPattern.StartsWith("...", StringComparison.Ordinal))
+			else if (!normalizedPattern.Contains('/', StringComparison.Ordinal) && !normalizedPattern.StartsWith("...", StringComparison.Ordinal))
 			{
 				normalizedPattern = ".../" + normalizedPattern;
 			}
@@ -415,11 +449,20 @@ namespace EpicGames.Core
 		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <returns>List of files that pass the filter</returns>
 		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, bool bIgnoreSymlinks)
+			=> ApplyToDirectory(directoryName.ToDirectoryInfo(), bIgnoreSymlinks).ConvertAll(x => new FileReference(x));
+
+		/// <summary>
+		/// Finds a list of files within a given directory which match the filter.
+		/// </summary>
+		/// <param name="directoryInfo">File to match</param>
+		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
+		/// <returns>List of files that pass the filter</returns>
+		public List<FileInfo> ApplyToDirectory(DirectoryInfo directoryInfo, bool bIgnoreSymlinks)
 		{
-			List<FileReference> matchingFileNames = [];
-			if (DirectoryReference.Exists(directoryName))
+			List<FileInfo> matchingFileNames = [];
+			if (directoryInfo.Exists)
 			{
-				FindMatchesFromDirectory(new DirectoryInfo(directoryName.FullName), "", bIgnoreSymlinks, matchingFileNames);
+				FindMatchesFromDirectory(directoryInfo, "", bIgnoreSymlinks, matchingFileNames);
 			}
 			return matchingFileNames;
 		}
@@ -432,11 +475,21 @@ namespace EpicGames.Core
 		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <returns>List of files that pass the filter</returns>
 		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, string prefixPath, bool bIgnoreSymlinks)
+			=> ApplyToDirectory(directoryName.ToDirectoryInfo(), prefixPath, bIgnoreSymlinks).ConvertAll(x => new FileReference(x));
+
+		/// <summary>
+		/// Finds a list of files within a given directory which match the filter.
+		/// </summary>
+		/// <param name="directoryInfo">File to match</param>
+		/// <param name="prefixPath"></param>
+		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
+		/// <returns>List of files that pass the filter</returns>
+		public List<FileInfo> ApplyToDirectory(DirectoryInfo directoryInfo, string prefixPath, bool bIgnoreSymlinks)
 		{
-			List<FileReference> matchingFileNames = [];
-			if (DirectoryReference.Exists(directoryName))
+			List<FileInfo> matchingFileNames = [];
+			if (directoryInfo.Exists)
 			{
-				FindMatchesFromDirectory(new DirectoryInfo(directoryName.FullName), NormalizePath(prefixPath).TrimEnd('/') + "/", bIgnoreSymlinks, matchingFileNames);
+				FindMatchesFromDirectory(directoryInfo, NormalizePath(prefixPath).TrimEnd('/') + "/", bIgnoreSymlinks, matchingFileNames);
 			}
 			return matchingFileNames;
 		}
@@ -449,9 +502,9 @@ namespace EpicGames.Core
 		public static int FindWildcardIndex(string pattern)
 		{
 			int result = -1;
-			for(int idx = 0; idx < pattern.Length; idx++)
+			for (int idx = 0; idx < pattern.Length; idx++)
 			{
-				if(pattern[idx] == '?' || pattern[idx] == '*' || (pattern[idx] == '.' && idx + 2 < pattern.Length && pattern[idx + 1] == '.' && pattern[idx + 2] == '.'))
+				if (pattern[idx] == '?' || pattern[idx] == '*' || (pattern[idx] == '.' && idx + 2 < pattern.Length && pattern[idx + 1] == '.' && pattern[idx + 2] == '.'))
 				{
 					result = idx;
 					break;
@@ -467,9 +520,9 @@ namespace EpicGames.Core
 		/// <returns>List of files matching the wildcard</returns>
 		public static List<FileReference> ResolveWildcard(string pattern)
 		{
-			for(int idx = FindWildcardIndex(pattern); idx > 0; idx--)
+			for (int idx = FindWildcardIndex(pattern); idx > 0; idx--)
 			{
-				if(pattern[idx] == '/' || pattern[idx] == '\\')
+				if (pattern[idx] == '/' || pattern[idx] == '\\')
 				{
 					return ResolveWildcard(new DirectoryReference(pattern.Substring(0, idx)), pattern.Substring(idx + 1));
 				}
@@ -498,14 +551,14 @@ namespace EpicGames.Core
 		/// <param name="bIgnoreSymlinks">Whether to ignore symlinks in the output</param>
 		/// <param name="matchingFileNames">Receives a list of matching files</param>
 		/// <returns>True if the file passes the filter</returns>
-		void FindMatchesFromDirectory(DirectoryInfo currentDirectory, string namePrefix, bool bIgnoreSymlinks, List<FileReference> matchingFileNames)
+		void FindMatchesFromDirectory(DirectoryInfo currentDirectory, string namePrefix, bool bIgnoreSymlinks, List<FileInfo> matchingFileNames)
 		{
 			foreach (FileInfo nextFile in currentDirectory.EnumerateFiles())
 			{
 				string fileName = namePrefix + nextFile.Name;
 				if (Matches(fileName) && (!bIgnoreSymlinks || !nextFile.Attributes.HasFlag(FileAttributes.ReparsePoint)))
 				{
-					matchingFileNames.Add(new FileReference(nextFile));
+					matchingFileNames.Add(nextFile);
 				}
 			}
 			foreach (DirectoryInfo nextDirectory in currentDirectory.EnumerateDirectories())
@@ -601,6 +654,26 @@ namespace EpicGames.Core
 				}
 			}
 			return bestRuleNumber;
+		}
+	}
+
+	/// <summary>
+	/// Type converter for FileFilter objects. Allows parsing filters from command line arguments.
+	/// </summary>
+	class FileFilterConverter : TypeConverter
+	{
+		/// <inheritdoc/>
+		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
+			=> sourceType == typeof(string);
+
+		/// <inheritdoc/>
+		public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value)
+		{
+			if (value is string str)
+			{
+				return FileFilter.Parse(str);
+			}
+			return base.ConvertFrom(context, culture, value);
 		}
 	}
 }

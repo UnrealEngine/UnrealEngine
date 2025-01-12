@@ -36,7 +36,10 @@ namespace EpicGames.Horde.Commits
 		public CommitTag(string text)
 		{
 			Text = text;
-			StringId.ValidateArgument(new Utf8String(text), nameof(text));
+			if (!StringId.TryParse(text, out _, out string? errorMessage))
+			{
+				throw new ArgumentException(errorMessage, nameof(text));
+			}
 		}
 
 		/// <summary>

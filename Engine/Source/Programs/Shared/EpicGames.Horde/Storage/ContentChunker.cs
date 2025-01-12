@@ -531,6 +531,13 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Constructor
 		/// </summary>
+		public ParallelBuzHashChunker(AsyncPipeline pipeline, LeafChunkedDataNodeOptions options)
+			: this(pipeline, new byte[2 * 1024 * 1024], options)
+		{ }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
 		public ParallelBuzHashChunker(AsyncPipeline pipeline, Memory<byte> buffer, LeafChunkedDataNodeOptions options)
 		{
 			if (buffer.Length < options.MaxSize * 3)

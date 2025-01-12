@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 
 namespace EpicGames.Horde.Storage
@@ -18,6 +19,31 @@ namespace EpicGames.Horde.Storage
 		/// Name of the default layer
 		/// </summary>
 		public static WorkspaceLayerId Default { get; } = new WorkspaceLayerId(new StringId("default"));
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public WorkspaceLayerId(string id)
+			: this(new StringId(id))
+		{ }
+
+		/// <summary>
+		/// Parse an identifier
+		/// </summary>
+		public static bool TryParse(string text, out WorkspaceLayerId id, [NotNullWhen(false)] out string? errorMessage)
+		{
+			StringId stringId;
+			if (StringId.TryParse(text, out stringId, out errorMessage))
+			{
+				id = new WorkspaceLayerId(stringId);
+				return true;
+			}
+			else
+			{
+				id = default;
+				return false;
+			}
+		}
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();

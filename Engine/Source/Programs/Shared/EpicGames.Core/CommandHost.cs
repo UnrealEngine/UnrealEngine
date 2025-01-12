@@ -58,6 +58,11 @@ namespace EpicGames.Core
 		public bool Advertise { get; }
 
 		/// <summary>
+		/// Whether the command accepts positional arguments
+		/// </summary>
+		public bool AcceptsPositionalArguments { get; }
+
+		/// <summary>
 		/// Create a command instance
 		/// </summary>
 		public ICommand CreateInstance(IServiceProvider serviceProvider);
@@ -84,6 +89,11 @@ namespace EpicGames.Core
 		/// Whether to include the command in help listings
 		/// </summary>
 		public bool Advertise { get; set; } = true;
+
+		/// <summary>
+		/// Whether the command takes positional arguments
+		/// </summary>
+		public bool AcceptsPositionalArguments { get; set; } = false;
 
 		/// <summary>
 		/// Constructor
@@ -139,14 +149,16 @@ namespace EpicGames.Core
 		public IReadOnlyList<string> Names { get; }
 		public string Description { get; }
 		public bool Advertise { get; }
+		public bool AcceptsPositionalArguments { get; }
 
 		public Type Type { get; }
 
-		public CommandFactory(string[] names, string description, bool advertise, Type type)
+		public CommandFactory(string[] names, string description, bool advertise, bool acceptsPositionalArguments, Type type)
 		{
 			Names = names;
 			Description = description;
 			Advertise = advertise;
+			AcceptsPositionalArguments = acceptsPositionalArguments;
 			Type = type;
 		}
 
@@ -175,7 +187,7 @@ namespace EpicGames.Core
 					if (attribute != null)
 					{
 						services.AddTransient(type);
-						services.AddTransient(typeof(ICommandFactory), sp => new CommandFactory(attribute.Names, attribute.Description, attribute.Advertise, type));
+						services.AddTransient(typeof(ICommandFactory), sp => new CommandFactory(attribute.Names, attribute.Description, attribute.Advertise, attribute.AcceptsPositionalArguments, type));
 					}
 				}
 			}
@@ -233,8 +245,14 @@ namespace EpicGames.Core
 			{
 				foreach (ICommandFactory factory in commandFactories)
 				{
-					if (factory.Names.SequenceEqual(positionalArgs, StringComparer.OrdinalIgnoreCase))
+					IEnumerable<string> positionalArgsEnum = positionalArgs;
+					if (factory.AcceptsPositionalArguments && factory.Names.Count < positionalArgs.Length)
 					{
+						positionalArgsEnum = positionalArgsEnum.Take(factory.Names.Count);
+					}
+					if (factory.Names.SequenceEqual(positionalArgsEnum, StringComparer.OrdinalIgnoreCase))
+					{
+						args.RemovePositionalArguments(factory.Names.Count);
 						command = factory.CreateInstance(serviceProvider);
 						commandFactory = factory;
 						break;

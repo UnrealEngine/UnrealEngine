@@ -65,7 +65,12 @@ namespace EpicGames.Horde
 		/// <param name="text">Unique id for the string</param>
 		public StringId(Utf8String text)
 		{
-			Text = ValidateArgument(text, nameof(text));
+			StringId id;
+			if (!TryParse(text, out id, out string? errorMessage))
+			{
+				throw new ArgumentException(errorMessage, nameof(text));
+			}
+			Text = id.Text;
 		}
 
 		/// <summary>
@@ -133,18 +138,51 @@ namespace EpicGames.Horde
 		/// Validates the given string as a StringId, normalizing it if necessary.
 		/// </summary>
 		/// <param name="text">Text to validate as a StringId</param>
-		/// <param name="paramName">Name of the parameter to show if invalid characters are returned.</param>
-		/// <returns></returns>
-		public static Utf8String ValidateArgument(Utf8String text, string paramName)
+		/// <param name="id">Parsed identifier</param>
+		/// <returns>True if the identifier was parsed</returns>
+		public static bool TryParse(string text, out StringId id)
+			=> TryParse(new Utf8String(text), out id, out _);
+
+		/// <summary>
+		/// Validates the given string as a StringId, normalizing it if necessary.
+		/// </summary>
+		/// <param name="text">Text to validate as a StringId</param>
+		/// <param name="id">Parsed identifier</param>
+		/// <param name="errorMessage">Error message if the id cannot be parsed</param>
+		/// <returns>True if the identifier was parsed</returns>
+		public static bool TryParse(string text, out StringId id, [NotNullWhen(false)] out string? errorMessage)
+			=> TryParse(new Utf8String(text), out id, out errorMessage);
+
+		/// <summary>
+		/// Validates the given string as a StringId, normalizing it if necessary.
+		/// </summary>
+		/// <param name="text">Text to validate as a StringId</param>
+		/// <param name="id">Parsed identifier</param>
+		/// <returns>True if the identifier was parsed</returns>
+		public static bool TryParse(Utf8String text, out StringId id)
+			=> TryParse(text, out id, out _);
+
+		/// <summary>
+		/// Validates the given string as a StringId, normalizing it if necessary.
+		/// </summary>
+		/// <param name="text">Text to validate as a StringId</param>
+		/// <param name="id">Parsed identifier</param>
+		/// <param name="errorMessage">Error message if the id cannot be parsed</param>
+		/// <returns>True if the identifier was parsed</returns>
+		public static bool TryParse(Utf8String text, out StringId id, [NotNullWhen(false)] out string? errorMessage)
 		{
 			if (text.Length > MaxLength)
 			{
-				throw new ArgumentException($"String id '{text}' may not be longer than {MaxLength} characters", paramName);
+				id = default;
+				errorMessage = $"Id '{text}' is longer than {MaxLength} characters";
+				return false;
 			}
 
 			if (text.Length > 0 && (text[0] == '.' || text[^1] == '.'))
 			{
-				throw new ArgumentException($"'{text}' is not a valid string id (cannot start or end with a period)");
+				id = default;
+				errorMessage = $"'{text}' is not a valid id (cannot start or end with a period)";
+				return false;
 			}
 
 			for (int idx = 0; idx < text.Length; idx++)
@@ -158,12 +196,17 @@ namespace EpicGames.Horde
 					}
 					else
 					{
-						throw new ArgumentException($"'{text}' is not a valid string id (character '{(char)character}' is not allowed)", paramName);
+						id = default;
+						errorMessage = $"'{text}' is not a valid id (character '{(char)character}' is not allowed)";
+						return false;
+
 					}
 				}
 			}
 
-			return text;
+			id = new StringId(text, Validate.None);
+			errorMessage = null;
+			return true;
 		}
 
 		/// <summary>

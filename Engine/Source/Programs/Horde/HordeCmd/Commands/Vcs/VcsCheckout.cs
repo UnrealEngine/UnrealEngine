@@ -117,7 +117,7 @@ namespace Horde.Commands.Vcs
 		static async Task<FileState> CheckoutFileAsync(FileEntry fileRef, FileInfo fileInfo, ILogger logger)
 		{
 			logger.LogInformation("Updating {File} to {Hash}", fileInfo, fileRef.Hash);
-			await fileRef.CopyToFileAsync(fileInfo, CancellationToken.None);
+			await fileRef.Target.CopyToFileAsync(fileInfo, CancellationToken.None);
 			fileInfo.Refresh();
 			return new FileState(fileInfo, fileRef.Hash);
 		}

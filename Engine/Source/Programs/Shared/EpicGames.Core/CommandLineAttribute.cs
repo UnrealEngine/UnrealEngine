@@ -33,6 +33,11 @@ namespace EpicGames.Core
 		public bool MarkUsed { get; set; } = true;
 
 		/// <summary>
+		/// Accepts positional arguments (ie. without a preceding hyphen)
+		/// </summary>
+		public bool Positional { get; set; }
+
+		/// <summary>
 		/// For collection types, specifies the separator character between multiple arguments
 		/// </summary>
 		public char ListSeparator { get; set; } = '\0';
