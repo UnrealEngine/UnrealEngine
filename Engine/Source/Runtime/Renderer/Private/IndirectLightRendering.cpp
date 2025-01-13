@@ -890,8 +890,8 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	bool bHasLumenLights,
 	FAsyncLumenIndirectLightingOutputs& Outputs)
 {
-	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily);
-	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(ViewFamily);
+	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
+	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
 	extern int32 GLumenVisualizeIndirectDiffuse;
 	extern int32 GLumenScreenProbeTemporalFilter;
 	extern FLumenGatherCvarState GLumenGatherCvars;

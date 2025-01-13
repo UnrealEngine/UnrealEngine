@@ -35,7 +35,7 @@ namespace LumenReflections
 	END_SHADER_PARAMETER_STRUCT()
 
 	void SetupCompositeParameters(const FViewInfo& View, LumenReflections::FCompositeParameters& OutParameters);
-	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily);
+	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenReflectionsVisualizeTracesParameters, )

@@ -313,8 +313,20 @@ bool LumenReflections::UseSurfaceCacheFeedback()
 	return CVarLumenReflectionsSurfaceCacheFeedback.GetValueOnRenderThread() != 0;
 }
 
-bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
+bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
+	// Disable async if hit-lighting is used and RHI doesn't support async DispatchRays
+	if (!GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && Lumen::UseHardwareRayTracing(ViewFamily))
+	{
+		check(ViewFamily.Views.Num() > 0 && ViewFamily.Views[0]->bIsViewInfo);
+		const FViewInfo& View = *(const FViewInfo*)ViewFamily.Views[0];
+
+		if (LumenReflections::UseHitLighting(View, DiffuseIndirectMethod))
+		{
+			return false;
+		}
+	}
+
 	return Lumen::UseAsyncCompute(ViewFamily) && CVarLumenReflectionsAsyncCompute.GetValueOnRenderThread() != 0;
 }
 
