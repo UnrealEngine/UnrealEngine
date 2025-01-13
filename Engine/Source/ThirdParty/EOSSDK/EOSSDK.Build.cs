@@ -290,10 +290,20 @@ public class EOSSDK : ModuleRules
             {
 				PublicAdditionalLibraries.Add(Path.Combine(SDKBinariesDir, LibraryLinkName));
 
-				RuntimeDependencies.Add(Path.Combine(EngineBinariesDir, RuntimeLibraryFileName), Path.Combine(SDKBinariesDir, RuntimeLibraryFileName));
+				if (Target.Platform == UnrealTargetPlatform.Linux && bIsMonolithic)
+				{
+					// Monolithic Linux will not look in Engine/Binaries/Linux at runtime, so copy it to target output dir instead.
+					// Note: other libs do get found in Engine/Binaries/ThirdParty, via relative paths from the TargetOutputDir, We _could_
+					// do the same thing as this _is_ essentially a third party binary...
+					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", RuntimeLibraryFileName), Path.Combine(SDKBinariesDir, RuntimeLibraryFileName));
+				}
+				else
+				{
+					RuntimeDependencies.Add(Path.Combine(EngineBinariesDir, RuntimeLibraryFileName), Path.Combine(SDKBinariesDir, RuntimeLibraryFileName));
 
-				// needed for linux to find the .so
-				PublicRuntimeLibraryPaths.Add(EngineBinariesDir);
+					// needed for linux to find the .so
+					PublicRuntimeLibraryPaths.Add(EngineBinariesDir);
+				}
 				
 				if (bRequiresRuntimeLoad)
 				{
