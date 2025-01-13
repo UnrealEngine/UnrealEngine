@@ -22,6 +22,8 @@ class COREUOBJECT_API UVerseStruct : public UScriptStruct
 {
 	GENERATED_BODY()
 
+	virtual void Serialize(FArchive& Ar) override;
+
 	/** Creates the field/property links and gets structure ready for use at runtime */
 	virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;

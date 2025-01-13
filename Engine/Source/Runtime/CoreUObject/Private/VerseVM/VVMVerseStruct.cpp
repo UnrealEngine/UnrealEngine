@@ -34,11 +34,33 @@ UVerseStruct::UVerseStruct(
 		ExplicitAlignment)
 	, VerseClassFlags(VCLASS_UHTNative)
 {
+	// Mark this instance in such a way to prevent the loader from loading this UHT generated VNI object
+	SetFlags(RF_WasLoaded | RF_LoadCompleted);
 }
 
 UVerseStruct::UVerseStruct(const FObjectInitializer& ObjectInitializer)
 	: UScriptStruct(ObjectInitializer)
 {
+}
+
+void UVerseStruct::Serialize(FArchive& Ar)
+{
+	// If this is a UHT VNI objects, we want to track the cooking state and don't perform any serialization.
+	//
+	// In the long term, we want UHT generated VNI types excluded from cooked builds.
+	bool bIsNativeCooked = (VerseClassFlags & VCLASS_UHTNative) != 0 && Ar.IsCooking();
+	Ar << bIsNativeCooked;
+	if (!bIsNativeCooked)
+	{
+		Super::Serialize(Ar);
+	}
+	else
+	{
+		// This check is used to ensure that we aren't loading native classes from a cook.
+		// It has been verified that that it isn't triggering during a cook from a cooked UEFN
+		// build.  Leaving commented out just in case there are some unexpected edge cases.
+		// check(!Ar.IsLoading());
+	}
 }
 
 void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
