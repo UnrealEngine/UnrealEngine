@@ -9,7 +9,7 @@
 
 #if RHI_RAYTRACING
 
-static int32 GPersistentSBTEnabled = 1;
+static int32 GPersistentSBTEnabled = 0;
 static FAutoConsoleVariableRef CVarRayTracingPersistentSBT(
 	TEXT("r.RayTracing.PersistentSBT"),
 	GPersistentSBTEnabled,
