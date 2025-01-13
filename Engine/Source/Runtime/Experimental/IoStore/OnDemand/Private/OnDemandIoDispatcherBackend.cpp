@@ -1182,7 +1182,7 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 	bool bWasCancelled = false;
 	switch (ChunkRequest->CacheGetStatus)
 	{
-		case EIoErrorCode::Ok:
+	case EIoErrorCode::Ok:
 		check(ChunkRequest->Chunk.GetData() != nullptr);
 #if !UE_BUILD_SHIPPING
 		if (GIasPoisonCache)
