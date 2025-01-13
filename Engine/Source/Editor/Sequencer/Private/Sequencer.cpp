@@ -8514,6 +8514,8 @@ bool FSequencer::PasteObjectBindings(const FString& TextToImport, UMovieSceneFol
 		}
 	}
 
+	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+
 	bool bDuplicateExistingActors = false;
 	TArray<FString> ObjectNames = FSequencerUtilities::GetPasteBindingsObjectNames(AsShared(), TextToImport);
 
@@ -8525,12 +8527,6 @@ bool FSequencer::PasteObjectBindings(const FString& TextToImport, UMovieSceneFol
 	{
 		FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
 
-		UObject* ResolutionContext = FSequencerUtilities::FindResolutionContext(AsShared()
-			, *MovieScene->GetTypedOuter<UMovieSceneSequence>()
-			, *MovieScene
-			, Possessable.GetParent()
-			, GetPlaybackContext());
-
 		FGuid ThisGuid = Possessable.GetGuid();
 
 		for (TWeakObjectPtr<> WeakObject : FindBoundObjects(ThisGuid, GetFocusedTemplateID()))
@@ -8539,7 +8535,7 @@ bool FSequencer::PasteObjectBindings(const FString& TextToImport, UMovieSceneFol
 			{
 				AActor* Actor = Cast<AActor>(WeakObject.Get());
 
-				if (Actor && ObjectNames.Contains(Actor->GetPathName(ResolutionContext)))
+				if (Actor && ObjectNames.Contains(Actor->GetPathName(World)))
 				{
 					FText DuplicateActorsMsg = FText::Format(LOCTEXT("DuplicateActorsForPastedBinding", "Attempting to paste a binding that is already bound to {0}.\nShould the existing actor be duplicated for the pasted binding?"), FText::FromString(Actor->GetActorLabel()));
 
