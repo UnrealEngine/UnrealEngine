@@ -170,7 +170,7 @@ public:
 	UEdGraphNode* AddComment(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) const;
 	
 	/** Given a pin category name, get its friendly name (user readable). */
-	static FText GetPinCategoryName(const FName& PinCategory);
+	static FName GetPinCategoryName(const FName& PinCategory);
 	static FText GetPinCategoryFriendlyName(const FName& PinCategory);
 
 };
