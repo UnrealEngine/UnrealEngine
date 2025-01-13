@@ -192,27 +192,24 @@ AssetViewUtils::ELoadAssetsResult AssetViewUtils::LoadAssetsIfNeeded(TConstArray
 	bool bAnySucceeded = false;
 
 	// Build a list of unloaded assets
-	TArray<FSoftObjectPath> UnloadedObjectPaths;
-	bool bAtLeastOneUnloadedMap = false;
+	TSet<FName> UnloadedObjectPaths;
 	for (const FAssetData& Asset : Assets)
 	{
-		UObject* FoundObject = Asset.FastGetAsset(false);
-		if (FoundObject)
+		if (UObject* FoundObject = Asset.FastGetAsset(false))
 		{
 			OutLoadedObjects.Add(FoundObject);
 			bAnySucceeded = true;
 			continue;
 		}
-		else if (!Settings.bLoadWorldPartitionMaps && ULevel::GetIsLevelPartitionedFromAsset(Asset))
+
+		if (Settings.bLoadWorldPartitionMaps || !ULevel::GetIsLevelPartitionedFromAsset(Asset))
 		{
-			// Skip
-			bAtLeastOneUnloadedMap = true;
-		}
-		else
-		{
-			UnloadedObjectPaths.Add(Asset.GetSoftObjectPath());
+			UnloadedObjectPaths.Add(Asset.GetOptionalOuterPathName());
+			UnloadedObjectPaths.Add(Asset.PackageName);
 		}
 	}
+
+	UnloadedObjectPaths.Remove(NAME_None);
 
 	if (UnloadedObjectPaths.Num() == 0)
 	{
@@ -250,9 +247,9 @@ AssetViewUtils::ELoadAssetsResult AssetViewUtils::LoadAssetsIfNeeded(TConstArray
 		TGuardValueAccessors<bool> IsEditorLoadingPackageGuard(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, true);
 		const ELoadFlags LoadFlags = Settings.bFollowRedirectors ? LOAD_None : LOAD_NoRedirects;
 
-		for (const FSoftObjectPath& ObjectPath : UnloadedObjectPaths)
+		for (const FName& ObjectPath : UnloadedObjectPaths)
 		{
-			SlowTask.EnterProgressFrame(1, FText::Format(LOCTEXT("LoadingAsset", "Loading {0}..."), FText::FromName(ObjectPath.GetLongPackageFName())));
+			SlowTask.EnterProgressFrame(1, FText::Format(LOCTEXT("LoadingAsset", "Loading {0}..."), FText::FromName(ObjectPath)));
 
 			// Load up the object
 			FLinkerInstancingContext InstancingContext(Settings.bLoadAllExternalObjects ? TSet<FName>{ ULevel::LoadAllExternalObjectsTag } : TSet<FName>());
