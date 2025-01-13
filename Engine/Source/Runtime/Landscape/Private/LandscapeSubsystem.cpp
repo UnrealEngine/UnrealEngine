@@ -209,6 +209,13 @@ namespace UE::Landscape
 			}
 		}
 	}
+
+	static FAutoConsoleCommand CmdLandscapeRebuildPhysicalMaterial(
+		TEXT("landscape.RebuildPhysicalMaterial"),
+		TEXT("Force a rebuild of the physical material data for all landscapes."),
+		FConsoleCommandDelegate::CreateStatic(BuildPhysicalMaterial, EBuildFlags::ForceRebuild)
+	);
+
 #endif //WITH_EDITOR
 }
 
