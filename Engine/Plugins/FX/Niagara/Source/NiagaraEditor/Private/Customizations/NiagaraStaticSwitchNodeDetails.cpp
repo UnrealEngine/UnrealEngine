@@ -9,6 +9,7 @@
 #include "Layout/Margin.h"
 #include "NiagaraEditorStyle.h"
 #include "DetailWidgetRow.h"
+#include "ScopedTransaction.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
