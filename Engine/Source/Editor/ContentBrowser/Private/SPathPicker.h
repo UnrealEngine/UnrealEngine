@@ -40,6 +40,8 @@ public:
 
 	/** Return the associated SPathView */
 	const TSharedPtr<SPathView>& GetPathView() const;
+	
+	void SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync);
 
 	/** Handler for creating a new folder in the path picker */
 	void CreateNewFolder(FString FolderPath, FOnCreateNewFolder InOnCreateNewFolder);

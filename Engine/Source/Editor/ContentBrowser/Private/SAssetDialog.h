@@ -6,9 +6,12 @@
 #include "Containers/UnrealString.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDelegates.h"
+#include "HistoryManager.h"
 #include "HAL/Platform.h"
 #include "IAssetTypeActions.h"
 #include "IContentBrowserSingleton.h"
+#include "SNavigationBar.h"
+#include "Containers/MRUArray.h"
 #include "Input/Reply.h"
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
@@ -50,6 +53,8 @@ public:
 	virtual void Construct(const FArguments& InArgs, const FSharedAssetDialogConfig& InConfig);
 
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 
 	/** Sets the delegate handler for when an open operation is committed */
 	void SetOnAssetsChosenForOpen(const FOnAssetsChosenForOpen& InOnAssetsChosenForOpen);
@@ -71,6 +76,23 @@ private:
 	/** Moves keyboard focus to the name box if this is a save dialog */
 	void FocusNameBox();
 
+
+	// --- History Callbacks ---
+	bool IsBackEnabled() const;
+	bool IsForwardEnabled() const;
+
+	FText GetBackTooltip() const;
+	FText GetForwardTooltip() const;
+
+	FReply OnBackClicked();
+	FReply OnForwardClicked();
+
+	/** Handles when the history manager shifts to a different history state. */
+	void OnApplyHistoryData(const FHistoryData& History);
+	/** Fills in the history item with the current state. */
+	void OnUpdateHistoryData(FHistoryData& History) const;
+
+	
 	/** Gets the name to display in the asset name box */
 	FText GetAssetNameText() const;
 
@@ -86,11 +108,32 @@ private:
 	/** Gets the text to display in the name error label */
 	FText GetNameErrorLabelText() const;
 
-	/** Handler for when a path is selected in the path view */
-	void HandlePathSelected(const FString& NewPath);
+	
+	// --- Navigation Bar Behavior ---
+	/** Whether the navigation bar can be edited */
+	bool OnCanEditPathAsText(const FString& Text) const;
 
-	/** Handler for when a folder is entered in the asset view */
-	void HandleAssetViewFolderEntered(const FString& NewPath);
+	/** Respond to edited text from the navigation bar */
+	void OnPathTextEdited(const FString& NewPath);
+
+	/** Provides autocomplete for text-based path editing in the navigation bar */
+	TArray<FString> OnCompletePathPrefix(const FString& Prefix) const;
+	
+	/** Provide content for the navigation bar's breadcrumb menues. */
+	TSharedRef<SWidget> OnGetCrumbDelimiterContent(const FString& CrumbData) const;
+	void OnCrumbDelimiterItemClicked(FString ClickedPath);
+
+	/** Get a list of recently visited paths for the navigation bar. */
+	TArray<FString> GetRecentPaths() const;
+
+	
+	// --- Selection ---
+	/** Synchronizes all pickers & views to a new path state */
+	void SetCurrentlySelectedPath(const FString& NewPath, const EContentBrowserPathType InPathType);
+
+	/** Changes sources to show the specified items and selects them */
+	void SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync = false);
+
 
 	/** Determines if the confirm button (e.g. Open/Save) is enabled. */
 	bool IsConfirmButtonEnabled() const;
@@ -144,8 +187,6 @@ private:
 	/** Closes this dialog */
 	void CloseDialog();
 
-	void SetCurrentlySelectedPath(const FString& NewPath, const EContentBrowserPathType InPathType);
-
 	void SetCurrentlyEnteredAssetName(const FString& NewName);
 
 	FName GetCurrentSelectedVirtualPath() const;
@@ -164,6 +205,12 @@ private:
 
 	/** Whether this is an open or save dialog */
 	EAssetDialogType::Type DialogType;
+
+	/** Tracks the history data for the dialog */
+	FHistoryManager HistoryManager;
+
+	/** The most recently visited directories */
+	TMRUArray<FString> RecentDirectories;
 
 	/** Used to update the path view after it has been created */
 	FSetPathPickerPathsDelegate SetPathsDelegate;
@@ -224,6 +271,9 @@ private:
 	/** Path Picker used by the dialog */
 	TSharedPtr<SPathPicker> PathPicker;
 
+	/** Navigation Bar used by the dialog */
+	TSharedPtr<SNavigationBar> NavigationBar;
+	
 	/** Asset Picker used by the dialog */
 	TSharedPtr<SAssetPicker> AssetPicker;
 

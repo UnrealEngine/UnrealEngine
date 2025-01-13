@@ -355,7 +355,6 @@ private:
 	 */
 	TSharedRef<SWidget> OnGetCrumbDelimiterContent(const FString& CrumbData) const;
 
-	static FString FormatCollectionCrumbData(const ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
 	bool ParseCollectionCrumbData(const FString& CrumbData, FCollectionSource*& OutCollectionSource, FCollectionNameType& OutCollection) const;
 
 	/** Return a list of recently visited locations which can be used with OnNavigateToPath to return to those locations */

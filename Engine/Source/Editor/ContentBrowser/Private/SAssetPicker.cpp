@@ -658,6 +658,28 @@ void SAssetPicker::SyncToAssets(const TArray<FAssetData>& AssetDataList)
 	AssetViewPtr->SyncToLegacy(AssetDataList, TArray<FString>());
 }
 
+void SAssetPicker::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync, const bool bDisableFiltersThatHideAssets)
+{
+	if (bDisableFiltersThatHideAssets)
+	{
+		if (FilterListPtr)
+		{
+			FilterListPtr->DisableFiltersThatHideItems(ItemsToSync);
+		}
+		
+		if (SearchBoxPtr)
+		{
+			SetSearchBoxText(FText::GetEmpty());
+            SearchBoxPtr->SetText(FText::GetEmpty());
+            SearchBoxPtr->SetError(FText::GetEmpty());	
+		}
+	}
+	if (AssetViewPtr)
+	{
+		AssetViewPtr->SyncToItems(ItemsToSync, bAllowImplicitSync);
+	}
+}
+
 TArray< FAssetData > SAssetPicker::GetCurrentSelection()
 {
 	return AssetViewPtr->GetSelectedAssets();

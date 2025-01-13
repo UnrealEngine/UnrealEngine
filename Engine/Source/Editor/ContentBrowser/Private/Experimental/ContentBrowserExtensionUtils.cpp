@@ -9,27 +9,27 @@
 
 namespace UE::Editor::ContentBrowser::ExtensionUtils
 {
-	TOptional<FLinearColor> GetFolderColor(const FName& FolderPath)
+	TOptional<FLinearColor> GetFolderColor(const FContentBrowserItemPath& FolderPath)
 	{
-		const FName VirtualPath = IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(FolderPath);
-
 		TSharedPtr<ICollectionContainer> CollectionContainer;
 		FName CollectionName;
 		ECollectionShareType::Type CollectionFolderShareType = ECollectionShareType::CST_All;
 
-		if(ContentBrowserUtils::IsCollectionPath(VirtualPath.ToString(), &CollectionContainer , &CollectionName, &CollectionFolderShareType))
+		if (ContentBrowserUtils::IsCollectionPath(FolderPath.GetVirtualPathString(), &CollectionContainer , &CollectionName, &CollectionFolderShareType))
 		{
-			if(TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(CollectionContainer.Get(), CollectionName, CollectionFolderShareType))
+			if (TOptional<FLinearColor> Color = CollectionViewUtils::GetCustomColor(CollectionContainer.Get(), CollectionName, CollectionFolderShareType))
 			{
 				return Color;
 			}
 		}
-		if (TOptional<FLinearColor> Color = ContentBrowserUtils::GetPathColor(FolderPath.ToString()))
-		{
-			return Color.GetValue();
-		}
 
-		return TOptional<FLinearColor>();
+		return ContentBrowserUtils::GetPathColor(FolderPath.GetInternalPathString());
+	}
+	
+	TOptional<FLinearColor> GetFolderColor(const FName& FolderPath)
+	{
+		const FContentBrowserItemPath ItemPath(FolderPath, EContentBrowserPathType::Internal);
+		return GetFolderColor(ItemPath);
 	}
 
 	void SetFolderColor(const FName& FolderPath, const FLinearColor& FolderColor)

@@ -62,6 +62,9 @@ public:
 	void ExecuteRenameCommand();
 
 	TSharedPtr<SWidget> GetSearchBox() const;
+	
+	/** Syncs the AssetPicker to select the provided items. */
+	void SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync = false, const bool bDisableFiltersThatHideAssets = true);
 
 private:
 	/** Focuses the search box post-construct */

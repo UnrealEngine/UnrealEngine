@@ -21,6 +21,7 @@
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Editor.h"
+#include "ICollectionSource.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -51,7 +52,9 @@
 #include "SPrimaryButton.h"
 #include "SlateOptMacros.h"
 #include "SlotBase.h"
+#include "SNavigationBar.h"
 #include "SWarningOrErrorBox.h"
+#include "Experimental/ContentBrowserExtensionUtils.h"
 #include "Styling/AppStyle.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
@@ -104,6 +107,11 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 
 	AssetClassNames = InConfig.AssetClassNames;
 
+	HistoryManager.SetOnApplyHistoryData(FOnApplyHistoryData::CreateSP(this, &SAssetDialog::OnApplyHistoryData));
+	HistoryManager.SetOnUpdateHistoryData(FOnUpdateHistoryData::CreateSP(this, &SAssetDialog::OnUpdateHistoryData));
+
+	RecentDirectories.MaxItems = 30;
+
 	const FString DefaultPath = InConfig.DefaultPath;
 
 	RegisterActiveTimer( 0.f, FWidgetActiveTimerDelegate::CreateSP( this, &SAssetDialog::SetFocusPostConstruct ) );
@@ -111,7 +119,7 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 	FPathPickerConfig PathPickerConfig;
 	PathPickerConfig.DefaultPath = DefaultPath;
 	PathPickerConfig.bFocusSearchBoxWhenOpened = false;
-	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SAssetDialog::HandlePathSelected);
+	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SAssetDialog::SetCurrentlySelectedPath, EContentBrowserPathType::Virtual);
 	PathPickerConfig.SetPathsDelegates.Add(&SetPathsDelegate);
 	PathPickerConfig.OnGetFolderContextMenu = FOnGetFolderContextMenu::CreateSP(this, &SAssetDialog::OnGetFolderContextMenu);	
 	PathPickerConfig.bOnPathSelectedPassesVirtualPaths = true;
@@ -127,13 +135,11 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 	AssetPickerConfig.SaveSettingsName = TEXT("AssetDialog");
 	AssetPickerConfig.bCanShowFolders = true;
 	AssetPickerConfig.bCanShowDevelopersFolder = true;
-	AssetPickerConfig.OnFolderEntered = FOnPathSelected::CreateSP(this, &SAssetDialog::HandleAssetViewFolderEntered);
+	AssetPickerConfig.OnFolderEntered = FOnPathSelected::CreateSP(this, &SAssetDialog::SetCurrentlySelectedPath, EContentBrowserPathType::Virtual);
 	AssetPickerConfig.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateSP(this, &SAssetDialog::OnGetAssetContextMenu);
 	AssetPickerConfig.OnGetFolderContextMenu = FOnGetFolderContextMenu::CreateSP(this, &SAssetDialog::OnGetFolderContextMenu);
 
 	OnPathSelected = InConfig.OnPathSelected;
-
-	SetCurrentlySelectedPath(DefaultPath, EContentBrowserPathType::Internal);
 
 	// Open and save specific configuration
 	FText ConfirmButtonText;
@@ -211,22 +217,73 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 
 	AssetPicker = StaticCastSharedRef<SAssetPicker>(FContentBrowserSingleton::Get().CreateAssetPicker(AssetPickerConfig));
 
-	// Update AssetDialog's path to match PathPicker
-	if (SelectedVirtualPaths.Num() > 0)
-	{
-		const FName DefaultVirtualPath = IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(*DefaultPath);
-		if (DefaultVirtualPath != *SelectedVirtualPaths[0])
-		{
-			SetCurrentlySelectedPath(SelectedVirtualPaths[0], EContentBrowserPathType::Virtual);
-		}
-	}
-
 	FContentBrowserCommands::Register();
 	BindCommands();
 
 	// The root widget in this dialog.
 	TSharedRef<SVerticalBox> MainVerticalBox = SNew(SVerticalBox);
 
+	// Navigation & History
+	MainVerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			[
+				SNew(SHorizontalBox)
+				// History Back Button
+				+SHorizontalBox::Slot()
+				.Padding(10, 0, 0, 0)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.VAlign(VAlign_Center)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText(this, &SAssetDialog::GetBackTooltip )
+					.ContentPadding( FMargin(1, 0) )
+					.OnClicked(this, &SAssetDialog::OnBackClicked)
+					.IsEnabled(this, &SAssetDialog::IsBackEnabled)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.CircleArrowLeft"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+				// History Forward Button
+				+ SHorizontalBox::Slot()
+				.Padding(2, 0, 0, 0)
+				.AutoWidth()
+				[
+					SNew(SButton)
+					.VAlign(VAlign_Center)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText( this, &SAssetDialog::GetForwardTooltip )
+					.ContentPadding( FMargin(1, 0) )
+					.OnClicked(this, &SAssetDialog::OnForwardClicked)
+					.IsEnabled(this, &SAssetDialog::IsForwardEnabled)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.CircleArrowRight"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				.FillWidth(1.0f)
+				.Padding(2, 0, 0, 0)
+				[
+					SAssignNew(NavigationBar, SNavigationBar)
+					.OnPathClicked(this, &SAssetDialog::SetCurrentlySelectedPath, EContentBrowserPathType::Virtual)
+					.OnNavigateToPath(this, &SAssetDialog::OnPathTextEdited)
+					.OnCanEditPathAsText(this, &SAssetDialog::OnCanEditPathAsText)
+					.OnCompletePrefix(this, &SAssetDialog::OnCompletePathPrefix)
+					.GetPathMenuContent(this, &SAssetDialog::OnGetCrumbDelimiterContent)
+					.GetComboOptions(this, &SAssetDialog::GetRecentPaths)
+				]
+			]
+		];
+	
 	// Path/Asset view
 	MainVerticalBox->AddSlot()
 		.FillHeight(1)
@@ -363,6 +420,16 @@ void SAssetDialog::Construct(const FArguments& InArgs, const FSharedAssetDialogC
 	[
 		MainVerticalBox
 	];
+
+	// Sync path selection with the path picker
+	if (SelectedVirtualPaths.Num() > 0)
+	{
+		SetCurrentlySelectedPath(SelectedVirtualPaths[0], EContentBrowserPathType::Virtual);
+	}
+	else
+	{
+		SetCurrentlySelectedPath(DefaultPath, EContentBrowserPathType::Internal);
+	}
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -379,6 +446,40 @@ FReply SAssetDialog::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& In
 	}
 
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+FReply SAssetDialog::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	// Mouse back and forward buttons traverse history
+	if (MouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton)
+	{
+		HistoryManager.GoBack();
+		return FReply::Handled();
+	}
+	if (MouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton2)
+	{
+		HistoryManager.GoForward();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SAssetDialog::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+{
+	// Mouse back and forward buttons traverse history
+	if (InMouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton)
+	{
+		HistoryManager.GoBack();
+		return FReply::Handled();
+	}
+	if (InMouseEvent.GetEffectingButton() == EKeys::ThumbMouseButton2)
+	{
+		HistoryManager.GoForward();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 void SAssetDialog::BindCommands()
@@ -753,6 +854,71 @@ void SAssetDialog::FocusNameBox()
 	}
 }
 
+bool SAssetDialog::IsBackEnabled() const
+{
+	return HistoryManager.CanGoBack();
+}
+
+bool SAssetDialog::IsForwardEnabled() const
+{
+	return HistoryManager.CanGoForward();
+}
+
+FText SAssetDialog::GetBackTooltip() const
+{
+	if (HistoryManager.CanGoBack())
+	{
+		return FText::Format(LOCTEXT("HistoryBackTooltipFmt", "Back to {0}"), HistoryManager.GetBackDesc());
+	}
+	return FText::GetEmpty();
+}
+
+FText SAssetDialog::GetForwardTooltip() const
+{
+	if (HistoryManager.CanGoForward())
+	{
+		return FText::Format(LOCTEXT("HistoryForwardTooltipFmt", "Forward to {0}"), HistoryManager.GetForwardDesc());
+	}
+	return FText::GetEmpty();
+}
+
+FReply SAssetDialog::OnBackClicked()
+{
+	HistoryManager.GoBack();
+	return FReply::Handled();
+}
+
+FReply SAssetDialog::OnForwardClicked()
+{
+	HistoryManager.GoForward();
+	return FReply::Handled();
+}
+
+void SAssetDialog::OnApplyHistoryData(const FHistoryData& History)
+{
+	PathPicker->GetPathView()->ApplyHistoryData(History);
+	AssetPicker->GetAssetView()->ApplyHistoryData(History);
+
+	ContentBrowserUtils::UpdateNavigationBar(NavigationBar.ToSharedRef(), AssetPicker->GetAssetView().ToSharedRef(), PathPicker->GetPathView().ToSharedRef());
+}
+
+void SAssetDialog::OnUpdateHistoryData(FHistoryData& HistoryData) const
+{
+	const FContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
+	const TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
+
+	const FText NewSource = ContentSources.HasVirtualPaths() ? FText::FromName(ContentSources.GetVirtualPaths()[0]) : (ContentSources.HasCollections() ? FText::FromName(ContentSources.GetCollections()[0].Name) : LOCTEXT("AllAssets", "All Assets"));
+
+	HistoryData.HistoryDesc = NewSource;
+	HistoryData.ContentSources = ContentSources;
+
+	HistoryData.SelectionData.Reset();
+	for (const FContentBrowserItem& SelectedItem : SelectedItems)
+	{
+		HistoryData.SelectionData.SelectedVirtualPaths.Add(SelectedItem.GetVirtualPath());
+	}
+}
+
 FText SAssetDialog::GetAssetNameText() const
 {
 	return FText::FromString(CurrentlyEnteredAssetName);
@@ -788,28 +954,184 @@ FText SAssetDialog::GetNameErrorLabelText() const
 	return FText::GetEmpty();
 }
 
-void SAssetDialog::HandlePathSelected(const FString& NewPath)
+bool SAssetDialog::OnCanEditPathAsText(const FString& Text) const
 {
-	FName ConvertedPath;
-	const EContentBrowserPathType ConvertedPathType = IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(NewPath, ConvertedPath);
-
-	FARFilter NewFilter;
-
-	NewFilter.ClassPaths.Append(AssetClassNames);
-	NewFilter.PackagePaths.Add(*NewPath);
-
-	SetCurrentlySelectedPath(ConvertedPath.ToString(), ConvertedPathType);
-
-	SetFilterDelegate.ExecuteIfBound(NewFilter);
+	const FContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
+	if (ContentSources.HasCollections())
+	{
+		return false;
+	}
+	return true;
 }
 
-void SAssetDialog::HandleAssetViewFolderEntered(const FString& NewPath)
+void SAssetDialog::OnPathTextEdited(const FString& NewPath)
 {
-	SetCurrentlySelectedPath(NewPath, EContentBrowserPathType::Virtual);
+	FContentBrowserItem Item = ContentBrowserUtils::TryGetItemFromUserProvidedPath(NewPath);
+	if (Item.IsValid())
+	{
+		SyncToItems({ Item });
+	}
+}
 
-	TArray<FString> NewPaths;
-	NewPaths.Add(NewPath);
-	SetPathsDelegate.Execute(NewPaths);
+TArray<FString> SAssetDialog::OnCompletePathPrefix(const FString& Prefix) const
+{
+	FStringView PrefixView = Prefix;
+	
+	// Strip to last path separator
+	FName Parent;
+	if (int32 Index = UE::String::FindLastChar(PrefixView, '/'); Index != INDEX_NONE)
+	{	
+		PrefixView.LeftInline(Index);
+		Parent = FName(PrefixView);
+	}
+
+	// Find PrefixView in the available tree of data sources, get its direct children, and filter them by SuffixView
+	TArray<FContentBrowserItem> SubItems = ContentBrowserUtils::GetChildItemsFromVirtualPath(
+		Parent,
+		PathPicker->GetPathView()->GetContentBrowserItemCategoryFilter(),
+		PathPicker->GetPathView()->GetContentBrowserItemAttributeFilter(),
+		NAME_None,
+		*PathPicker->GetPathView()
+	);
+	
+	TArray<FString> Results;
+	for (const FContentBrowserItem& Item : SubItems)
+	{
+		FName Path = Item.GetVirtualPath();
+		FNameBuilder PathBuilder(Path);
+		if (PathBuilder.ToView().StartsWith(Prefix))
+		{
+			Results.Add(Item.GetVirtualPath().ToString());
+		}
+	}
+	return Results;
+}
+
+TSharedRef<SWidget> SAssetDialog::OnGetCrumbDelimiterContent(const FString& CrumbData) const
+{
+	TArray<FContentBrowserItem> SubItems = ContentBrowserUtils::GetChildItemsFromVirtualPath(
+		*CrumbData,
+		PathPicker->GetPathView()->GetContentBrowserItemCategoryFilter(),
+		PathPicker->GetPathView()->GetContentBrowserItemAttributeFilter(),
+		NAME_None,
+		*PathPicker->GetPathView()
+	);
+
+	SubItems.Sort([](const FContentBrowserItem& ItemOne, const FContentBrowserItem& ItemTwo)
+	{
+		return ItemOne.GetDisplayName().CompareTo(ItemTwo.GetDisplayName()) < 0;
+	});
+
+	if (SubItems.Num() > 0)
+	{
+		FMenuBuilder MenuBuilder( true, nullptr );
+
+		for (const FContentBrowserItem& SubItem : SubItems)
+		{
+			FName FolderBrushName = NAME_None;
+			FName FolderShadowBrushName = NAME_None;
+			ContentBrowserUtils::TryGetFolderBrushAndShadowNameSmall(SubItem, FolderBrushName, FolderShadowBrushName);
+
+			FText EntryName = SubItem.GetDisplayName();
+			FUIAction EntryAction = FUIAction(FExecuteAction::CreateSP(const_cast<SAssetDialog*>(this), &SAssetDialog::OnCrumbDelimiterItemClicked, SubItem.GetVirtualPath().ToString()));
+
+			if (FolderBrushName != NAME_None)
+			{
+				const FContentBrowserItemPath FolderPath(SubItem.GetVirtualPath(), SubItem.GetInternalPath());
+				FLinearColor FolderColor = UE::Editor::ContentBrowser::ExtensionUtils::GetFolderColor(FolderPath).Get(ContentBrowserUtils::GetDefaultColor());
+				
+				FMenuEntryParams Params;
+				Params.EntryWidget = ContentBrowserUtils::GetFolderWidgetForNavigationBar(EntryName, FolderBrushName, FolderColor);
+				Params.DirectActions = EntryAction;
+				MenuBuilder.AddMenuEntry(Params);
+			}
+			else
+			{
+				MenuBuilder.AddMenuEntry(
+					EntryName,
+					FText::GetEmpty(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), FolderBrushName),
+					EntryAction
+				);
+			}
+		}
+
+		return SNew(SVerticalBox)
+			+SVerticalBox::Slot()
+			.MaxHeight(400.0f)
+			[
+				MenuBuilder.MakeWidget()
+			];
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+void SAssetDialog::OnCrumbDelimiterItemClicked(FString ClickedPath)
+{
+	SetCurrentlySelectedPath(ClickedPath, EContentBrowserPathType::Virtual);
+}
+
+TArray<FString> SAssetDialog::GetRecentPaths() const
+{
+	return RecentDirectories;
+}
+
+void SAssetDialog::SetCurrentlySelectedPath(const FString& NewPath, const EContentBrowserPathType InPathType)
+{
+	CurrentlySelectedPath = NewPath;
+	CurrentlySelectedPathType = InPathType;
+
+	const FName NewVirtualPath = InPathType == EContentBrowserPathType::Virtual ? FName(NewPath) : IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(*NewPath);
+	
+	// Update Path View
+	if (PathPicker)
+	{
+		TArray<FString> SelectedVirtualPaths = PathPicker->GetPaths();
+		if (SelectedVirtualPaths.Num() == 0 || NewVirtualPath != *SelectedVirtualPaths[0])
+		{
+			SetPathsDelegate.Execute({ NewVirtualPath.ToString() });
+		}
+	}
+
+	if (AssetPicker)
+	{
+		// The asset picker uses the FARFilter::PackagePaths field to fill content sources.
+		// Thus, content sources must be checked rather than the filter itself.
+		const FContentSources& Sources = AssetPicker->GetAssetView()->GetContentSources();
+		if (!Sources.HasVirtualPaths() || Sources.GetVirtualPaths()[0] != NewVirtualPath)
+		{
+			FARFilter NewFilter;
+
+			NewFilter.ClassPaths.Append(AssetClassNames);
+			NewFilter.PackagePaths.Add(NewVirtualPath);
+
+			SetFilterDelegate.Execute(NewFilter);
+		}
+	}
+	
+	// Update Navigation Bar
+	if (NavigationBar && AssetPicker && PathPicker)
+	{
+		ContentBrowserUtils::UpdateNavigationBar(NavigationBar, AssetPicker->GetAssetView(), PathPicker->GetPathView());
+	}
+	
+	UpdateInputValidity();
+
+	HistoryManager.AddHistoryData();
+	RecentDirectories.AddUnique(InPathType == EContentBrowserPathType::Virtual ? NewPath : NewVirtualPath.ToString());
+
+	OnPathSelected.ExecuteIfBound(NewPath);
+}
+
+void SAssetDialog::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync)
+{
+	TArray<FContentBrowserItem> NewItemsToSync = ContentBrowserUtils::FilterOrAliasItems(ItemsToSync);
+	ItemsToSync = NewItemsToSync;
+	
+	// Tell the sources view first so the asset view will be up to date by the time we request the sync
+	PathPicker->SyncToItems(ItemsToSync, bAllowImplicitSync);
+	AssetPicker->SyncToItems(ItemsToSync, bAllowImplicitSync, true);
 }
 
 bool SAssetDialog::IsConfirmButtonEnabled() const
@@ -905,16 +1227,6 @@ void SAssetDialog::CloseDialog()
 	{
 		ContainingWindow->RequestDestroyWindow();
 	}
-}
-
-void SAssetDialog::SetCurrentlySelectedPath(const FString& NewPath, const EContentBrowserPathType InPathType)
-{
-	CurrentlySelectedPath = NewPath;
-	CurrentlySelectedPathType = InPathType;
-
-	UpdateInputValidity();
-
-	OnPathSelected.ExecuteIfBound(NewPath);
 }
 
 void SAssetDialog::SetCurrentlyEnteredAssetName(const FString& NewName)

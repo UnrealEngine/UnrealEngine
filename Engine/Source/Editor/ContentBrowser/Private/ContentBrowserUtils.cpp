@@ -6,12 +6,14 @@
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "CollectionManagerModule.h"
+#include "CollectionViewUtils.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "ContentBrowserConfig.h"
 #include "ContentBrowserDataFilter.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "ContentBrowserDataUtils.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
 #include "ContentBrowserSingleton.h"
@@ -66,6 +68,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Algo/Transform.h"
 #include "ContentBrowserStyle.h"
+#include "SNavigationBar.h"
 
 class SWidget;
 struct FGeometry;
@@ -1267,4 +1270,276 @@ FContentBrowserItem ContentBrowserUtils::TryGetItemFromUserProvidedPath(FStringV
 
 	return FContentBrowserItem();
 }
+
+FString ContentBrowserUtils::FormatCollectionCrumbData(const ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
+{
+	return FString::Printf(
+		TEXT("%s?%s?%s"),
+		*CollectionContainer.GetCollectionSource()->GetName().ToString(),
+		*Collection.Name.ToString(),
+		*FString::FromInt(Collection.Type));
+}
+
+void ContentBrowserUtils::UpdateNavigationBar(const TSharedPtr<SNavigationBar>& NavigationBar, const TSharedPtr<SAssetView>& AssetView, const TSharedPtr<SPathView>& PathView)
+{
+	const FContentSources& ContentSources = AssetView->GetContentSources();
+
+	NavigationBar->ClearPaths();
+
+	if (ContentSources.HasVirtualPaths())
+	{
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
+		TArray<FString> Crumbs;
+		ContentSources.GetVirtualPaths()[0].ToString().ParseIntoArray(Crumbs, TEXT("/"), true);
+
+		FContentBrowserDataFilter SubItemsFilter;
+		SubItemsFilter.ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeFolders;
+		SubItemsFilter.bRecursivePaths = false;
+		SubItemsFilter.ItemCategoryFilter = PathView->GetContentBrowserItemCategoryFilter();
+		SubItemsFilter.ItemAttributeFilter = PathView->GetContentBrowserItemAttributeFilter();
+
+		FString CrumbPath = TEXT("/");
+		for (const FString& Crumb : Crumbs)
+		{
+			CrumbPath += Crumb;
+
+			bool bHasSubItems = false;
+			ContentBrowserData->EnumerateItemsUnderPath(*CrumbPath, SubItemsFilter, [&bHasSubItems](FContentBrowserItemData&& InSubItem)
+			{
+				bHasSubItems = true;
+				return false;
+			});
+
+			const FContentBrowserItem CrumbFolderItem = ContentBrowserData->GetItemAtPath(*CrumbPath, EContentBrowserItemTypeFilter::IncludeFolders);
+			NavigationBar->PushPath(CrumbFolderItem.IsValid() ? CrumbFolderItem.GetDisplayName() : FText::FromString(Crumb), CrumbPath, bHasSubItems);
+
+			CrumbPath += TEXT("/");
+		}
+	}
+	else if (ContentSources.HasCollections())
+	{
+		const FCollectionRef& Collection = ContentSources.GetCollections()[0];
+
+		TArray<FCollectionNameType> CollectionPathItems;
+
+		// Walk up the parents of this collection so that we can generate a complete path (this loop also adds the child collection to the array)
+		for (TOptional<FCollectionNameType> CurrentCollection = FCollectionNameType(Collection.Name, Collection.Type);
+			CurrentCollection.IsSet(); 
+			CurrentCollection = Collection.Container->GetParentCollection(CurrentCollection->Name, CurrentCollection->Type))
+		{
+			CollectionPathItems.Insert(CurrentCollection.GetValue(), 0);
+		}
+
+		// Now add each part of the path to the breadcrumb trail
+		for (const FCollectionNameType& CollectionPathItem : CollectionPathItems)
+		{
+			const FString CrumbData = FormatCollectionCrumbData(*Collection.Container, CollectionPathItem);
+			
+			TArray<FCollectionNameType> ChildCollections;
+			Collection.Container->GetChildCollections(CollectionPathItem.Name, CollectionPathItem.Type, ChildCollections);
+			const bool bHasChildren = ChildCollections.Num() > 0;
+
+			FFormatNamedArguments Args;
+			Args.Add(TEXT("CollectionName"), FText::FromName(CollectionPathItem.Name));
+			const FText DisplayName = FText::Format(LOCTEXT("CollectionPathIndicator", "{CollectionName} (Collection)"), Args);
+
+			NavigationBar->PushPath(DisplayName, CrumbData, bHasChildren);
+		}
+	}
+	else
+	{
+		NavigationBar->PushPath(LOCTEXT("AllAssets", "All Assets"), TEXT(""), true); 
+	}
+}
+
+TArray<FContentBrowserItem> ContentBrowserUtils::FilterOrAliasItems(TArrayView<const FContentBrowserItem> Items)
+{
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+	const TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
+
+	// If any of the items to sync don't pass the permission filter, try to find an alias that might be visible
+	TArray<FContentBrowserItem> NewItems;
+	for (const FContentBrowserItem& Item : Items)
+	{
+		if (FolderPermissions->PassesStartsWithFilter(Item.GetInternalPath()))
+		{
+			NewItems.Add(Item);
+		}
+		else
+		{
+			TArray<FContentBrowserItemPath> Aliases = ContentBrowserData->GetAliasesForPath(Item.GetInternalPath());
+			for (const FContentBrowserItemPath& Alias : Aliases)
+			{
+				if (FolderPermissions->PassesStartsWithFilter(Alias.GetInternalPathName()))
+				{
+					FContentBrowserItem AliasedItem = ContentBrowserData->GetItemAtPath(Alias.GetVirtualPathName(), EContentBrowserItemTypeFilter::IncludeFiles);
+					if (AliasedItem.IsValid())
+					{
+						NewItems.Add(MoveTemp(AliasedItem));
+						break;
+					}
+				}
+			}
+		}
+	}
+	
+	return NewItems;
+}
+
+const FContentBrowserInstanceConfig* ContentBrowserUtils::GetConstInstanceConfig(const FName& ForInstance) 
+{
+	if (ForInstance.IsNone())
+	{
+		return nullptr;
+	}
+
+	UContentBrowserConfig* Config = UContentBrowserConfig::Get();
+	if (Config == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FContentBrowserInstanceConfig* InstanceConfig = Config->Instances.Find(ForInstance);
+	return InstanceConfig;
+}
+
+TArray<FContentBrowserItem> ContentBrowserUtils::GetChildItemsFromVirtualPath(
+	const FName& Path,
+	EContentBrowserItemCategoryFilter ItemCategoryFilter, 
+	EContentBrowserItemAttributeFilter ItemAttributeFilter,
+	const FName& ConfigInstanceName,
+	const SPathView& PathViewForFiltering 
+)
+{
+	const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>();
+	bool bDisplayEmpty = ContentBrowserSettings->DisplayEmptyFolders;
+	// check to see if we have an instance config that overrides the default in UContentBrowserSettings
+	if (const FContentBrowserInstanceConfig* EditorConfig = GetConstInstanceConfig(ConfigInstanceName))
+	{
+		bDisplayEmpty = EditorConfig->bShowEmptyFolders;
+	}
+	
+	EContentBrowserIsFolderVisibleFlags FolderFlags = ContentBrowserUtils::GetIsFolderVisibleFlags(bDisplayEmpty);
+
+	TOptional<FContentBrowserFolderContentsFilter> FolderFilter;
+	if (!bDisplayEmpty)
+	{
+		FolderFilter = FContentBrowserFolderContentsFilter{};
+		FolderFilter->ItemCategoryFilter = ItemCategoryFilter;
+	}
+
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
+	FContentBrowserDataFilter SubItemsFilter;
+	SubItemsFilter.ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeFolders;
+	SubItemsFilter.bRecursivePaths = false;
+	SubItemsFilter.ItemCategoryFilter = ItemCategoryFilter;
+	SubItemsFilter.ItemAttributeFilter = ItemAttributeFilter;
+
+	TArray<FContentBrowserItem> SubItems = ContentBrowserData->GetItemsUnderPath(Path, SubItemsFilter);
+
+	for (auto It = SubItems.CreateIterator(); It; ++It)
+	{
+		const FContentBrowserItem& Item = *It;
+		if (!Item.GetInternalPath().IsNone())
+		{
+			if (!PathViewForFiltering.InternalPathPassesBlockLists(FNameBuilder(Item.GetInternalPath())))
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+		}
+		else
+		{
+			// Test if any child internal paths pass for this fully virtual path
+			bool bPasses = false;
+			for (const FContentBrowserItemData& ItemData : Item.GetInternalItems())
+			{
+				UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource();
+				if (!ItemDataSource) 
+				{
+					continue;
+				}
+
+				auto OnSubPath = [&PathViewForFiltering, &bPasses, &SubItemsFilter](FName VirtualSubPath, FName InternalPath)
+				{
+					if (InternalPath.IsNone())
+					{
+						// Keep enumerating, this path only exist virtually e.g. /All/Plugins
+						return true;
+					}
+
+					const FNameBuilder InternalPathBuilder(InternalPath);
+					if (ContentBrowserDataUtils::PathPassesAttributeFilter(InternalPathBuilder, 0, SubItemsFilter.ItemAttributeFilter) 
+					&& PathViewForFiltering.InternalPathPassesBlockLists(InternalPathBuilder))
+					{
+						bPasses = true;
+						// Stop enumerating
+						return false;
+					}
+					return true;
+				}; 
+				ItemDataSource->GetRootPathVirtualTree().EnumerateSubPaths(Item.GetVirtualPath(), OnSubPath, /*bRecurse*/ true);
+
+				if (bPasses)
+				{
+					break;
+				}
+			}
+
+			if (!bPasses)
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+		}
+
+		if (!ContentBrowserData->IsFolderVisible(Item.GetVirtualPath(), FolderFlags, FolderFilter))
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+	}
+
+	return SubItems;
+}
+
+TSharedPtr<SWidget> ContentBrowserUtils::GetFolderWidgetForNavigationBar(const FText& InFolderName, const FName& InFolderBrushName, const FLinearColor& InFolderColor)
+{
+	const FSlateBrush* FolderBrush = FAppStyle::GetBrush(InFolderBrushName);
+
+	if (FolderBrush != FAppStyle::GetDefaultBrush())
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(2, 0, 6, 0))
+			[
+				SNew(SBox)
+				.WidthOverride(16.f)
+				.HeightOverride(16.f)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.DesiredSizeOverride(FVector2D(16, 16))
+					.Image(FolderBrush)
+					.ColorAndOpacity(InFolderColor)
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.Padding(FMargin(2, 0, 6, 0))
+			.VAlign( VAlign_Center )
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), TEXT("Menu.Label"))
+				.Text(InFolderName)
+			];
+	}
+	return nullptr;
+}
+
 #undef LOCTEXT_NAMESPACE

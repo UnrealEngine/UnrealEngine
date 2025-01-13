@@ -253,4 +253,13 @@ const TSharedPtr<SPathView>& SPathPicker::GetPathView() const
 	return PathViewPtr;
 }
 
+void SPathPicker::SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync)
+{
+	if (PathViewPtr->DisablePluginPathFiltersThatHideItems(ItemsToSync))
+	{
+		PathViewPtr->Populate();
+	}
+	PathViewPtr->SyncToItems(ItemsToSync, bAllowImplicitSync);
+}
+
 #undef LOCTEXT_NAMESPACE

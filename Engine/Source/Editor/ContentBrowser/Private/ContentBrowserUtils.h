@@ -22,6 +22,7 @@ class SAssetView;
 class SFilterList;
 class SPathView;
 class SWidget;
+class SNavigationBar;
 struct FARFilter;
 struct FAssetData;
 struct FContentBrowserDataFilter;
@@ -31,6 +32,7 @@ struct FContentBrowserItemPath;
 struct FPathViewConfig;
 enum class EContentBrowserIsFolderVisibleFlags : uint8;
 enum class EContentBrowserItemAttributeFilter : uint8;
+enum class EContentBrowserItemCategoryFilter : uint8;
 
 namespace ContentBrowserUtils
 {
@@ -196,4 +198,21 @@ namespace ContentBrowserUtils
 	 *  - A filesystem path to a uasset or umap file.
 	 */
 	FContentBrowserItem TryGetItemFromUserProvidedPath(FStringView RequestedPathView);
+
+	FString FormatCollectionCrumbData(const ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection);
+	
+	/** Updates a navigation bar based on the current state of an asset view and path view */
+	void UpdateNavigationBar(const TSharedPtr<SNavigationBar>& NavigationBar, const TSharedPtr<SAssetView>& AssetView, const TSharedPtr<SPathView>& PathView);
+
+	/** Filter a list of items based on permissions or find a valid alias. */
+	TArray<FContentBrowserItem> FilterOrAliasItems(TArrayView<const FContentBrowserItem> Items);
+
+	/** Retrieves a named config. */
+	const FContentBrowserInstanceConfig* GetConstInstanceConfig(const FName& ForInstance);
+
+	/** Finds the content items that are children of the supplied path, while obeying the supplied filters. */
+	TArray<FContentBrowserItem> GetChildItemsFromVirtualPath(const FName& Path, EContentBrowserItemCategoryFilter ItemCategoryFilter, EContentBrowserItemAttributeFilter ItemAttributeFilter, const FName& ConfigInstanceName, const SPathView& PathViewForFiltering);
+
+	/** Creates a widget that represents a folder with the given name, brush, and color. */
+	TSharedPtr<SWidget> GetFolderWidgetForNavigationBar(const FText& InFolderName, const FName& InFolderBrushName, const FLinearColor& InFolderColor);
 }
