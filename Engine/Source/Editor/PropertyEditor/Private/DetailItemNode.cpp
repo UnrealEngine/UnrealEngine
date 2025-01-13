@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DetailItemNode.h"
+
 #include "CategoryPropertyNode.h"
 #include "DetailCategoryGroupNode.h"
 #include "DetailGroup.h"
@@ -8,10 +9,11 @@
 #include "IDetailKeyframeHandler.h"
 #include "ObjectPropertyNode.h"
 #include "PropertyHandleImpl.h"
-#include "SConstrainedBox.h"
 #include "PropertyPermissionList.h"
+#include "SConstrainedBox.h"
 #include "SDetailCategoryTableRow.h"
 #include "SDetailSingleItemRow.h"
+#include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UObject/PropertyOptional.h"
 
 static const FName NAME_IsLooseMetadata = TEXT("IsLoose");
@@ -1010,7 +1012,7 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 	}
 
 	// set bForceHidden if this node is loose and loose properties are hidden
-	if( TSharedPtr<FPropertyNode> PropertyNodePin = Customization.GetPropertyNode())
+	if (TSharedPtr<FPropertyNode> PropertyNodePin = Customization.GetPropertyNode())
 	{
 		if (LIKELY(!InFilter.bShowLooseProperties))
 		{
@@ -1022,6 +1024,7 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 				}
 			}
 		}
+
 		if (!bForceHidden && InFilter.ShouldForceHideProperty.IsBound())
 		{
 			if (InFilter.ShouldForceHideProperty.Execute(PropertyNodePin.ToSharedRef()))
@@ -1029,8 +1032,22 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 				bForceHidden = true;
 			}
 		}
-	}
 
+		if (!bForceHidden)
+		{
+			if (FProperty* Property = PropertyNodePin->GetProperty())
+			{
+				static const FName Name_PropertyVisibilityOverride("PropertyVisibilityOverride"); // TODO: move name definition to centralized place
+				if (Property->GetBoolMetaData(Name_PropertyVisibilityOverride))
+				{
+					if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
+					{
+						bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHideProperty(Property);
+					}
+				}
+			}
+		}
+	}
 
 	bShouldBeVisibleDueToChildFiltering = false;
 
