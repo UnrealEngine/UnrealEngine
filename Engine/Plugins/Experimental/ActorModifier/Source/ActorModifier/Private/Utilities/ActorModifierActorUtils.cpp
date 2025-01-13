@@ -188,7 +188,7 @@ FOrientedBox UE::ActorModifier::ActorUtils::GetOrientedBox(const FBox& InLocalBo
 
 FRotator UE::ActorModifier::ActorUtils::FindLookAtRotation(const FVector& InEyePosition, const FVector& InTargetPosition, EActorModifierAxis InAxis, bool bInFlipAxis)
 {
-	const FVector Direction = bInFlipAxis ? (InTargetPosition - InEyePosition).GetSafeNormal() : (InEyePosition - InTargetPosition).GetSafeNormal();
+	const FVector Direction = bInFlipAxis ? (InEyePosition - InTargetPosition).GetSafeNormal() : (InTargetPosition - InEyePosition).GetSafeNormal();
 
 	if (Direction.IsNearlyZero())
 	{
@@ -205,11 +205,11 @@ FRotator UE::ActorModifier::ActorUtils::FindLookAtRotation(const FVector& InEyeP
 		break;
 
 	case EActorModifierAxis::Y:
-		AxisQuat = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(90.0f));
+		AxisQuat = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(-90.0f));
 		break;
 
 	case EActorModifierAxis::Z:
-		AxisQuat = FQuat(FVector::YAxisVector, FMath::DegreesToRadians(-90.0f));
+		AxisQuat = FQuat(FVector::YAxisVector, FMath::DegreesToRadians(90.0f));
 		break;
 
 	default:

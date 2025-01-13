@@ -68,7 +68,7 @@ void AvalancheModifiersLookAt::Define()
 			const FVector CurrentModifiedLocation = ModifiedActor->GetActorLocation();
 			const FVector CurrentReferenceLocation = ReferenceActor->GetActorLocation();
 			const FRotator ExpectedRotator = UKismetMathLibrary::FindLookAtRotation(
-				CurrentReferenceLocation, CurrentModifiedLocation);
+				CurrentModifiedLocation, CurrentReferenceLocation);
 
 			TestEqual("Modified actor didn't change location",
 			          CurrentModifiedLocation, InitialModifiedState.GetLocation());

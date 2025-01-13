@@ -27,16 +27,16 @@ public:
 	{
 		return ReferenceActor;
 	}
-
+	
 	/** Sets the axis that will point towards the reference actor. */
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|LookAt")
-	ACTORMODIFIERLAYOUT_API void SetAxis(const EActorModifierAlignment InAxis);
+	ACTORMODIFIERLAYOUT_API void SetOrientationAxis(EActorModifierAxis InAxis);
 
-	/** Returns the axis that will point towards t he reference actor. */
+	/** Returns the axis that will point towards the reference actor. */
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|LookAt")
-	EActorModifierAlignment GetAxis() const
+	EActorModifierAxis GetOrientationAxis() const
 	{
-		return Axis;
+		return OrientationAxis;
 	}
 
 	/** Sets the look-at direction to be flipped. */
@@ -80,18 +80,23 @@ protected:
 
 	UPROPERTY(EditInstanceOnly, Setter="SetReferenceActor", Getter="GetReferenceActor", Category="LookAt", meta=(ShowOnlyInnerProperties, AllowPrivateAccess="true"))
 	FActorModifierSceneTreeActor ReferenceActor;
-
-	/** The actor to look at. */
-	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ReferenceActor instead"))
-	TWeakObjectPtr<AActor> ReferenceActorWeak;
-
-	/** The axis that will point towards the reference actor. */
-	UPROPERTY(EditInstanceOnly, Setter="SetAxis", Getter="GetAxis", Category="LookAt", meta=(AllowPrivateAccess="true"))
-	EActorModifierAlignment Axis;
+	
+	/** The axis to orient look at */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="LookAt", meta=(AllowPrivateAccess="true"))
+	EActorModifierAxis OrientationAxis = EActorModifierAxis::None;
 
 	/** If true, will flip the look-at direction. */
 	UPROPERTY(EditInstanceOnly, Setter="SetFlipAxis", Getter="GetFlipAxis", Category="LookAt", meta=(AllowPrivateAccess="true"))
 	bool bFlipAxis = false;
+
+	/** The actor to look at. */
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ReferenceActor instead"))
+	TWeakObjectPtr<AActor> ReferenceActorWeak;
+	
+	/** The axis that will point towards the reference actor. */
+	UE_DEPRECATED(5.6, "Use OrientationAxis instead")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use OrientationAxis instead"))
+	EActorModifierAlignment Axis;
 
 	UPROPERTY()
 	bool bDeprecatedPropertiesMigrated = false;

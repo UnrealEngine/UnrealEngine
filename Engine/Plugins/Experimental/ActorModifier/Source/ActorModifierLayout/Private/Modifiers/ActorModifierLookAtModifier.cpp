@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/ITransaction.h"
 #include "Shared/ActorModifierTransformShared.h"
+#include "Utilities/ActorModifierActorUtils.h"
 
 #define LOCTEXT_NAMESPACE "ActorModifierLookAtModifier"
 
@@ -20,6 +21,11 @@ void UActorModifierLookAtModifier::OnModifierAdded(EActorModifierCoreEnableReaso
 		SceneExtension->TrackSceneTree(0, &ReferenceActor);
 	}
 
+	if (InReason == EActorModifierCoreEnableReason::User)
+	{
+		OrientationAxis = EActorModifierAxis::X;
+	}
+
 	bDeprecatedPropertiesMigrated = true;
 }
 
@@ -27,9 +33,9 @@ void UActorModifierLookAtModifier::OnModifierEnabled(EActorModifierCoreEnableRea
 {
 	Super::OnModifierEnabled(InReason);
 	
-	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(true))
+	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(/** CreateIfNone */true))
 	{
-		LayoutShared->SaveActorState(this, GetModifiedActor());
+		LayoutShared->SaveActorState(this, GetModifiedActor(), EActorModifierTransformSharedState::Rotation);
 	}
 }
 
@@ -37,9 +43,9 @@ void UActorModifierLookAtModifier::OnModifierDisabled(EActorModifierCoreDisableR
 {
 	Super::OnModifierDisabled(InReason);
 
-	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(false))
+	if (UActorModifierTransformShared* LayoutShared = GetShared<UActorModifierTransformShared>(/** CreateIfNone */false))
 	{
-		LayoutShared->RestoreActorState(this, GetModifiedActor());
+		LayoutShared->RestoreActorState(this, GetModifiedActor(), EActorModifierTransformSharedState::Rotation);
 	}
 }
 
@@ -54,49 +60,8 @@ void UActorModifierLookAtModifier::Apply()
 		return;
 	}
 
-	auto LookAtDirection = [this, ModifyActor, LookActor]() -> FVector
-	{
-		FVector OutDirection = bFlipAxis
-			? LookActor->GetActorLocation() - ModifyActor->GetActorLocation()
-			: ModifyActor->GetActorLocation() - LookActor->GetActorLocation();
-
-		OutDirection.Normalize();
-		if (OutDirection.SizeSquared() < 0.5f)
-		{
-			// Assert possible if OutDirection is not normalized.
-			OutDirection = FVector(1, 0, 0);
-		}
-
-		return OutDirection;
-	};
-
-	auto NormalOffset = [this, ModifyActor](const FQuat& InNewRotation) -> FQuat
-	{
-		FQuat OutNormal = bFlipAxis
-			? InNewRotation - ModifyActor->GetActorRotation().Quaternion()
-			: ModifyActor->GetActorRotation().Quaternion() - InNewRotation;
-
-		OutNormal.Normalize();
-
-		return OutNormal;
-	};
-
-	FMatrix NewRotation = FRotationMatrix::Identity;
-		
-	switch (Axis)
-	{
-		case EActorModifierAlignment::Horizontal:
-			NewRotation = FRotationMatrix::MakeFromX(LookAtDirection());
-			break;
-		case EActorModifierAlignment::Vertical:
-			NewRotation = FRotationMatrix::MakeFromY(LookAtDirection());
-			break;
-		case EActorModifierAlignment::Depth:
-			NewRotation = FRotationMatrix::MakeFromZ(LookAtDirection());
-			break;
-	}
-
-	ModifyActor->SetActorRotation(NewRotation.ToQuat());
+	const FRotator NewRotation = UE::ActorModifier::ActorUtils::FindLookAtRotation(ModifyActor->GetActorLocation(), LookActor->GetActorLocation(), OrientationAxis, bFlipAxis);
+	ModifyActor->SetActorRotation(NewRotation);
 
 	Next();
 }
@@ -118,6 +83,15 @@ void UActorModifierLookAtModifier::PostLoad()
 
 		bDeprecatedPropertiesMigrated = true;
 	}
+
+	if (OrientationAxis == EActorModifierAxis::None)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+		OrientationAxis = static_cast<EActorModifierAxis>(1 << static_cast<int32>(Axis));
+
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 	
 	Super::PostLoad();
 }
@@ -130,14 +104,14 @@ void UActorModifierLookAtModifier::PostEditChangeProperty(FPropertyChangedEvent&
 	const FName MemberName = PropertyChangedEvent.GetMemberPropertyName();
 	
 	static const FName ReferenceActorPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierLookAtModifier, ReferenceActor);
+	static const FName OrientationAxisPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierLookAtModifier, OrientationAxis);
 	static const FName FlipAxisPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierLookAtModifier, bFlipAxis);
-	static const FName AxisPropertyName = GET_MEMBER_NAME_CHECKED(UActorModifierLookAtModifier, Axis);
-	
+
 	if (MemberName == ReferenceActorPropertyName)
 	{
 		OnReferenceActorChanged();
 	}
-	else if (MemberName == AxisPropertyName
+	else if (MemberName == OrientationAxisPropertyName
 		|| MemberName == FlipAxisPropertyName)
 	{
 		MarkModifierDirty();
@@ -176,17 +150,25 @@ void UActorModifierLookAtModifier::OnReferenceActorChanged()
 	}
 }
 
-void UActorModifierLookAtModifier::SetAxis(const EActorModifierAlignment InAxis)
+void UActorModifierLookAtModifier::SetOrientationAxis(EActorModifierAxis InAxis)
 {
-	Axis = InAxis;
+	if (OrientationAxis == InAxis || OrientationAxis == EActorModifierAxis::None)
+	{
+		return;
+	}
 
+	OrientationAxis = InAxis;
 	MarkModifierDirty();
 }
 
 void UActorModifierLookAtModifier::SetFlipAxis(const bool bInFlipAxis)
 {
-	bFlipAxis = bInFlipAxis;
+	if (bFlipAxis == bInFlipAxis)
+	{
+		return;
+	}
 
+	bFlipAxis = bInFlipAxis;
 	MarkModifierDirty();
 }
 
