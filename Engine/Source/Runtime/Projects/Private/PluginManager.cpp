@@ -1455,7 +1455,7 @@ bool FPluginManager::ConfigureEnabledPlugins()
 					return false;
 				});
 
-				for (const FString& PluginListFilename : PluginListFilenames)
+				for (const FString& PluginListFilename : PluginListFilenames) //-V1078
 				{
 					FFileHelper::LoadFileToStringWithLineVisitor(*PluginListFilename, [&PluginsList](FStringView Line)
 					{
