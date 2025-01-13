@@ -8,6 +8,7 @@
 #include "MuR/SerialisationPrivate.h"
 #include "MuR/Operations.h"
 #include "MuR/ExtensionData.h"
+#include "MuR/ExtensionDataStreamer.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/ParametersPrivate.h"
@@ -109,17 +110,31 @@ namespace mu
 			AlwaysLoaded
 		};
 
-		void Serialise(FOutputArchive& Arch) const
+		// This should be initialized to a valid load state when Data is set
+		ELoadState LoadState = ELoadState::Invalid;
+
+		inline void Serialise(FOutputArchive& Arch) const
 		{
 			Arch << Data;
 		}
 		
-		void Unserialise(FInputArchive& Arch)
+		inline void Unserialise(FInputArchive& Arch)
 		{
 			Arch >> Data;
 
 			check(Data);
-			check(Data->Origin == FExtensionData::EOrigin::ConstantAlwaysLoaded || Data->Origin == FExtensionData::EOrigin::ConstantStreamed);
+			check(Data->Origin == FExtensionData::EOrigin::ConstantAlwaysLoaded
+				|| Data->Origin == FExtensionData::EOrigin::ConstantStreamed);
+
+			if (Data->Origin == FExtensionData::EOrigin::ConstantAlwaysLoaded)
+			{
+				LoadState = ELoadState::AlwaysLoaded;
+			}
+			else
+			{
+				// Streamed constants are assumed to be unloaded to start with
+				LoadState = ELoadState::Unloaded;
+			}
 		}
 	};
 
@@ -459,6 +474,12 @@ namespace mu
 			FExtensionDataConstant& NewConstant = ConstantExtensionData.AddDefaulted_GetRef();
 			NewConstant.Data = Data;
 
+			// The data is assumed to be loaded during compilation
+			NewConstant.LoadState =
+				Data->Origin == FExtensionData::EOrigin::ConstantAlwaysLoaded
+				? FExtensionDataConstant::ELoadState::AlwaysLoaded
+				: FExtensionDataConstant::ELoadState::CurrentlyLoaded;
+
 			return ConstantExtensionData.Num() - 1;
 		}
 
@@ -728,6 +749,7 @@ namespace mu
 		{
 			const FExtensionDataConstant& Constant = ConstantExtensionData[ConstantIndex];
 
+			check(Constant.LoadState != FExtensionDataConstant::ELoadState::Unloaded);
 			check(Constant.Data);
 
 			Result = Constant.Data;

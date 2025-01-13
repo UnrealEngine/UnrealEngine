@@ -263,7 +263,7 @@ public:
 	 * If no StreamableManager is provided, it will load assets synchronously. */
 	UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& OperationData);
 
-	void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> OperationData);
+	void AdditionalAssetsAsyncLoaded();
 
 	void TickUpdateCloseCustomizableObjects(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);
 	void UpdateInstanceIfNotGenerated(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);

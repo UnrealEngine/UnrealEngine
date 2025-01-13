@@ -1933,7 +1933,7 @@ namespace mu
 		friend class System;
     public:
 
-        Private(const FSettings&);
+        Private(const FSettings&, const TSharedPtr<FExtensionDataStreamer>& );
         ~Private();
 
         //-----------------------------------------------------------------------------------------
@@ -1954,7 +1954,9 @@ namespace mu
 		MUTABLERUNTIME_API TSharedPtr<const FInstance> BuildInstance(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS);
 		MUTABLERUNTIME_API TSharedPtr<const FLayout> BuildLayout(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
     	MUTABLERUNTIME_API FProjector BuildProjector(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-    	
+
+		FExtensionDataStreamer* GetExtensionDataStreamer() const { return ExtensionDataStreamer.Get(); }
+
         //!
         FSettings Settings;
 
@@ -1991,6 +1993,11 @@ namespace mu
 
 		//! Update some mutable core unreal stats.
 		void UpdateStats();
+
+	private:
+
+		/** Owned by this system. */
+		TSharedPtr<FExtensionDataStreamer> ExtensionDataStreamer;
     };
 
 }

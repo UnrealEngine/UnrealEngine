@@ -6,6 +6,7 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMath.h"
+#include "MuR/ExtensionDataStreamer.h"
 #include "MuR/Image.h"
 #include "MuR/Layout.h"
 #include "MuR/Operations.h"
@@ -272,6 +273,31 @@ namespace  mu
 
 		private:
 			uint32 RomIndex = 0;
+		};
+
+		class FLoadExtensionDataTask : public CodeRunner::FIssuedTask
+		{
+		public:
+			FLoadExtensionDataTask(const FScheduledOp& InOp, const TSharedPtr<const FExtensionData>& InExtensionData, int32 InModelConstantIndex)
+				: FIssuedTask(InOp)
+				, Data(InExtensionData)
+				, ModelConstantIndex(InModelConstantIndex)
+			{
+				check(Data.Get());
+				check(Data->Origin == FExtensionData::EOrigin::ConstantStreamed);
+			}
+
+			// FIssuedTask interface
+			virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
+			virtual bool Complete(CodeRunner*) override;
+			virtual bool IsComplete(CodeRunner*) override;
+
+		private:
+			TSharedPtr<const FExtensionData> Data;
+			// The index of this constant in FProgram::ConstantExtensionData
+			int32 ModelConstantIndex;
+
+			TSharedPtr<const FExtensionDataLoadHandle> LoadHandle;
 		};
 
 		class FLoadImageRomsTask : public CodeRunner::FIssuedTask

@@ -1579,6 +1579,9 @@ public:
 #if WITH_EDITORONLY_DATA
 	TArray<FProfileParameterDat>& GetInstancePropertiesProfiles();
 #endif
+	
+	const FCustomizableObjectResourceData* GetLoadedStreamedResource(int32 ResourceIndex);
+	void UnloadStreamedResource(int32 ResourceIndex);
 
 #if WITH_EDITORONLY_DATA
 	TObjectPtr<UEdGraph>& GetSource() const;
