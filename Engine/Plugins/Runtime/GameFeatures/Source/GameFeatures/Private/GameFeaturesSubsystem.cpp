@@ -2990,8 +2990,8 @@ struct FGameFeatureAssetStreamContext : public FGameFeaturePluginAssetStreamHand
 			}
 
 			// Check installed and not moving to a state less than installed
-			if (Machine->GetCurrentState() >= EGameFeaturePluginState::Installed &&
-				Machine->GetDestination() > EGameFeaturePluginState::StatusKnown)
+			if (Machine->GetCurrentState() < EGameFeaturePluginState::Installed ||
+				Machine->GetDestination() < EGameFeaturePluginState::Installed)
 			{
 				UE_LOGFMT(LogGameFeatures, Error, "Invalid GFP state for {MountPoint}", ("MountPoint", MountPoint));
 				UE::GameFeatures::FResult ErrorResult = MakeError(FString::Printf(TEXT("%.*s%s"),

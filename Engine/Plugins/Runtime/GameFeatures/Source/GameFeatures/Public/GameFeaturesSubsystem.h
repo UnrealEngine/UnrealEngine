@@ -286,7 +286,7 @@ struct FGameFeaturePluginPredownloadHandle : public FGameFeaturePluginAsyncHandl
 };
 
 /** Referencer to hold individual asset downloads in local cache */
-struct FGameFeaturePluginStreamedAssetsRef
+struct GAMEFEATURES_API FGameFeaturePluginStreamedAssetsRef
 {
 	explicit FGameFeaturePluginStreamedAssetsRef(FStringView DebugName);
 
