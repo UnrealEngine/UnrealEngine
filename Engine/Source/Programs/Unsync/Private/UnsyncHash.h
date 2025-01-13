@@ -49,7 +49,7 @@ enum class EHashType : uint8 {
 	Unknown_256,
 	MD5,		 // Standard 128 bit MD5
 	Blake3_128,	 // Blake3 hash, truncated to 128 bits
-	Blake3_160,	 // Blake3 hash, truncated to 128 bits, AKA Unreal Engine IoHash
+	Blake3_160,	 // Blake3 hash, truncated to 160 bits, AKA Unreal Engine IoHash
 	Blake3_256,	 // Blake3 hash, full 256 bits
 };
 

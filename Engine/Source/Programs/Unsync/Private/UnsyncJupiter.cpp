@@ -580,7 +580,7 @@ JupiterPush(const FDirectoryManifest& Manifest, const FRemoteDesc& RemoteDesc, c
 						}
 
 						// TODO: pipeline PUT commands
-						UNSYNC_ASSERT(Block.HashStrong.Type == EHashType::Blake3_160);
+						UNSYNC_ASSERT(Block.HashStrong.Type == MACRO_BLOCK_HASH_TYPE);
 						if (jupiter_put_raw_blob(*Connection,
 												 RemoteDesc.StorageNamespace,
 												 RemoteDesc.HttpHeaders,
@@ -978,7 +978,7 @@ FJupiterProtocolImpl::Download(const TArrayView<FNeedBlock> NeedBlocks, const FB
 														 MacroBlockRequest.Offset + MacroBlockRequest.Size - 1,
 														 ToStringView(HttpHeaders));
 
-				UNSYNC_ASSERT(MacroBlockRequest.Hash.Type == EHashType::Blake3_160);
+				UNSYNC_ASSERT(MacroBlockRequest.Hash.Type == MACRO_BLOCK_HASH_TYPE);
 				bool bRequestAdded = JupiterGetRawBlobBegin(Connection,
 															RemoteDesc.StorageNamespace,
 															ToStringView(RequestHeaders),

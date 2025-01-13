@@ -114,7 +114,7 @@ ComputeBlocksVariableT(FIOReader& Reader, const FComputeBlocksParams& Params)
 			const uint8* LastBlockEnd = DataBegin;
 
 			FGenericBlock CurrentMacroBlock;
-			CurrentMacroBlock.HashStrong.Type = EHashType::Blake3_160;
+			CurrentMacroBlock.HashStrong.Type = MACRO_BLOCK_HASH_TYPE;
 			CurrentMacroBlock.Offset		  = Task.Offset;
 
 			FBlake3Hasher MacroBlockHasher;
@@ -157,8 +157,9 @@ ComputeBlocksVariableT(FIOReader& Reader, const FComputeBlocksParams& Params)
 							(CurrentMacroBlock.Size + Block.Size > MaximumMacroBlockSize) || bLastBlock)
 						{
 							// Commit the macro block
-							const FHash256 MacroBlockHash = MacroBlockHasher.Finalize();
-							CurrentMacroBlock.HashStrong = FGenericHash::FromBlake3_256(MacroBlockHash);
+							const FHash256 MacroBlockHash	  = MacroBlockHasher.Finalize();
+							CurrentMacroBlock.HashStrong	  = FGenericHash::FromBlake3_256(MacroBlockHash);
+							CurrentMacroBlock.HashStrong.Type = MACRO_BLOCK_HASH_TYPE;
 
 							Task.MacroBlocks.push_back(CurrentMacroBlock);
 

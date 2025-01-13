@@ -18,7 +18,8 @@
 
 namespace unsync {
 
-static constexpr uint32 MAX_BLOCK_SIZE = uint32(1_MB);
+static constexpr uint32	   MAX_BLOCK_SIZE		 = uint32(1_MB);
+static constexpr EHashType MACRO_BLOCK_HASH_TYPE = EHashType::Blake3_160;  // Blake3 160bit (IoHash) is required for macro blocks due to back-end storage implementation
 
 enum class EChunkingAlgorithmID : uint64
 {

@@ -252,7 +252,7 @@ LoadMacroBlocks(FIOReaderStream& Reader, uint64 Version)
 	uint64 NumFiles = 0;
 	Serialize(Reader, NumFiles);
 
-	const EHashType MacroBlockHashType = EHashType::Blake3_160;
+	const EHashType MacroBlockHashType = MACRO_BLOCK_HASH_TYPE;
 	const uint32	MacroBlockHashSize = uint32(GetHashSize(MacroBlockHashType));
 
 	for (uint64 FileIndex = 0; FileIndex < NumFiles; ++FileIndex)
@@ -331,7 +331,7 @@ SaveMacroBlocks(const FDirectoryManifest& Manifest)
 	FBuffer			 Result;
 	FVectorStreamOut Writer(Result);
 
-	const EHashType MacroBlockHashType = EHashType::Blake3_160;
+	const EHashType MacroBlockHashType = MACRO_BLOCK_HASH_TYPE;
 	const uint32	MacroBlockHashSize = uint32(GetHashSize(MacroBlockHashType));
 
 	Writer.WriteT<uint64>(Manifest.Files.size());
