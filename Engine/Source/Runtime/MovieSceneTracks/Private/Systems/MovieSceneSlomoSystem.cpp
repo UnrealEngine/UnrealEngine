@@ -31,7 +31,7 @@ struct FSlomoUtil
 
 		if (WorldSettings)
 		{
-			WorldSettings->CinematicTimeDilation = TimeDilation;
+			WorldSettings->SetCinematicTimeDilation(TimeDilation);
 			WorldSettings->ForceNetUpdate();
 		}
 	}

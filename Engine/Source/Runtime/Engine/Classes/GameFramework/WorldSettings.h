@@ -711,6 +711,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Tick, AdvancedDisplay, meta = (UIMin = "0", ClampMin = "0"))
 	float MaxGlobalTimeDilation;
 
+	/** Lowest acceptable cinematic time dilation. */
+	UPROPERTY(config, EditAnywhere, Category = Tick, AdvancedDisplay, meta = (UIMin = "0", ClampMin = "0"))
+	float MinCinematicTimeDilation;
+
+	/** Highest acceptable cinematic time dilation. */
+	UPROPERTY(config, EditAnywhere, Category = Tick, AdvancedDisplay, meta = (UIMin = "0", ClampMin = "0"))
+	float MaxCinematicTimeDilation;
+
 	/** Smallest possible frametime, not considering dilation. Equiv to 1/FastestFPS. */
 	UPROPERTY(config, EditAnywhere, Category = Tick, AdvancedDisplay, meta = (UIMin = "0", ClampMin = "0"))
 	float MinUndilatedFrameTime;
@@ -805,7 +813,10 @@ public:
 	/** Sets the global time dilation value (subject to clamping). Returns the final value that was set. */
 	ENGINE_API virtual float SetTimeDilation(float NewTimeDilation);
 
-	/** @return configuration for NavigationSystem's creation. Null means 
+	/** Sets the cinematic time dilation value (subject to clamping). Returns the final value that was set. */
+	ENGINE_API virtual float SetCinematicTimeDilation(float NewCinematicTimeDilation);
+
+	/** @return configuration for NavigationSystem's creation. Null means
 	 *	no navigation system will be created*/
 	UNavigationSystemConfig* const GetNavigationSystemConfig() const { return NavigationSystemConfigOverride ? NavigationSystemConfigOverride : NavigationSystemConfig; }
 

@@ -173,6 +173,16 @@ void AWorldSettings::PostInitProperties()
 		MaxGlobalTimeDilation = 0;
 	}
 
+	if (MinCinematicTimeDilation < 0)
+	{
+		MinCinematicTimeDilation = 0;
+	}
+
+	if (MaxCinematicTimeDilation < 0)
+	{
+		MaxCinematicTimeDilation = 0;
+	}
+
 	if (MinUndilatedFrameTime < 0)
 	{
 		MinUndilatedFrameTime = 0;
@@ -323,6 +333,12 @@ float AWorldSettings::SetTimeDilation(float NewTimeDilation)
 {
 	TimeDilation = FMath::Clamp(NewTimeDilation, MinGlobalTimeDilation, MaxGlobalTimeDilation);
 	return TimeDilation;
+}
+
+float AWorldSettings::SetCinematicTimeDilation(float NewCinematicTimeDilation)
+{
+	CinematicTimeDilation = FMath::Clamp(NewCinematicTimeDilation, MinCinematicTimeDilation, MaxCinematicTimeDilation);
+	return CinematicTimeDilation;
 }
 
 void AWorldSettings::NotifyBeginPlay()
