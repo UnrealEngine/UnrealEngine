@@ -281,7 +281,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 				for (pxr::GfVec3f& Point : Points)
 				{
-					Point = ZToXAxis.Transform(Point);
+					Point = pxr::GfVec3f(ZToXAxis.Transform(Point));
 				}
 
 				return Points;
@@ -299,7 +299,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 				for (pxr::GfVec3f& Point : Points)
 				{
-					Point = ZToYAxis.Transform(Point);
+					Point = pxr::GfVec3f(ZToYAxis.Transform(Point));
 				}
 
 				return Points;
@@ -327,7 +327,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 				for (pxr::GfVec3f& Point : Points)
 				{
-					Point = ZToXAxis.Transform(Point);
+					Point = pxr::GfVec3f(ZToXAxis.Transform(Point));
 				}
 
 				return Points;
@@ -345,7 +345,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 				for (pxr::GfVec3f& Point : Points)
 				{
-					Point = ZToYAxis.Transform(Point);
+					Point = pxr::GfVec3f(ZToYAxis.Transform(Point));
 				}
 
 				return Points;

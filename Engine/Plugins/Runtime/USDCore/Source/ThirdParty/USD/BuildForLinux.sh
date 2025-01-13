@@ -8,16 +8,16 @@ REPOSITORY_NAME=OpenUSD
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 
-LIBRARY_VERSION=24.08
+LIBRARY_VERSION=24.11
 
 # This path may be adjusted to point to wherever the OpenUSD source is located.
 # It is typically obtained by either downloading a zip/tarball of the source
 # code, or more commonly by cloning the GitHub repository, e.g. for the
 # current engine OpenUSD version:
-#     git clone --branch v24.08 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
+#     git clone --branch v24.11 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
 # Then from inside the cloned OpenUSD_src directory, apply all patches sitting
 # next to this build script:
-#     git apply <build script dir>/OpenUSD_v2408_*.patch
+#     git apply <build script dir>/OpenUSD_v2411_*.patch
 # Note also that this path may be emitted as part of OpenUSD error messages, so
 # it is suggested that it not reveal any sensitive information.
 OPENUSD_SOURCE_LOCATION="/tmp/${REPOSITORY_NAME}_src"
@@ -30,9 +30,6 @@ UE_THIRD_PARTY_LOCATION="$UE_ENGINE_LOCATION/Source/ThirdParty"
 TBB_LOCATION="$UE_THIRD_PARTY_LOCATION/Intel/TBB/IntelTBB-2019u8"
 TBB_INCLUDE_LOCATION="$TBB_LOCATION/include"
 TBB_LIB_LOCATION="$TBB_LOCATION/lib/Linux"
-BOOST_LOCATION="$UE_THIRD_PARTY_LOCATION/Boost/Deploy/boost-1.85.0"
-BOOST_INCLUDE_LOCATION="$BOOST_LOCATION/include"
-BOOST_LIB_LOCATION="$BOOST_LOCATION/Unix/$ARCH_NAME/lib"
 IMATH_LOCATION="$UE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.9"
 IMATH_LIB_LOCATION="$IMATH_LOCATION/Unix/$ARCH_NAME"
 IMATH_CMAKE_LOCATION="$IMATH_LIB_LOCATION/lib/cmake/Imath"
@@ -89,11 +86,6 @@ CMAKE_ARGS=(
     -DCMAKE_PREFIX_PATH="$IMATH_CMAKE_LOCATION;$MATERIALX_CMAKE_LOCATION"
     -DTBB_INCLUDE_DIR="$TBB_INCLUDE_LOCATION"
     -DTBB_LIBRARY="$TBB_LIB_LOCATION"
-    -DBoost_NO_BOOST_CMAKE=ON
-    -DBoost_NO_SYSTEM_PATHS=ON
-    -DBoost_ARCHITECTURE="-x64"
-    -DBOOST_INCLUDEDIR="$BOOST_INCLUDE_LOCATION"
-    -DBOOST_LIBRARYDIR="$BOOST_LIB_LOCATION"
     -DPython3_EXECUTABLE="$PYTHON_EXECUTABLE_LOCATION"
     -DPython3_INCLUDE_DIR="$PYTHON_INCLUDE_LOCATION"
     -DPython3_LIBRARY="$PYTHON_LIBRARY_LOCATION"
