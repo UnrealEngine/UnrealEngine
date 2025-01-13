@@ -532,14 +532,12 @@ inline void PopulateReadWriteDependencies(const FOptionalReadAccess* In, FCompon
 inline void PopulateReadWriteDependencies(const FWriteAccess* In, FComponentMask& OutReadDependencies, FComponentMask& OutWriteDependencies)
 {
 	checkSlow(In->ComponentType);
-	OutReadDependencies.Set(In->ComponentType);
 	OutWriteDependencies.Set(In->ComponentType);
 }
 inline void PopulateReadWriteDependencies(const FOptionalWriteAccess* In, FComponentMask& OutReadDependencies, FComponentMask& OutWriteDependencies)
 {
 	if (In->ComponentType)
 	{
-		OutReadDependencies.Set(In->ComponentType);
 		OutWriteDependencies.Set(In->ComponentType);
 	}
 }

@@ -336,8 +336,13 @@ private:
 	/** Sparse bit set of all the tasks that have no prerequisites. Only valid after EndConstruction has been called. */
 	FTaskBitSet InitialTasks;
 
-	/** Map that defines tasks that write to specific components on specific allocations. */
-	TMap<TPair<int32, FComponentTypeID>, FTaskBitSet> ComponentWriteDepedenciesByAllocation;
+	struct FComponentDependencies
+	{
+		FTaskBitSet ReadTasks;
+		FTaskID WriteTask;
+	};
+	/** Map that defines tasks that read from/write to specific components on specific allocations. */
+	TMap<TPair<int32, FComponentTypeID>, FComponentDependencies> ComponentDepedenciesByAllocation;
 
 	TMap<uint16, FTaskPrerequisiteCache> AllPrerequisites;
 
