@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Modifiers/ActorModifierLayoutSplinePathModifier.h"
+#include "Modifiers/ActorModifierSplinePathModifier.h"
 
 #include "Components/SplineComponent.h"
 #include "Extensions/ActorModifierTransformUpdateExtension.h"
@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "ActorModifierLayoutSplinePathModifier"
 
-void UActorModifierLayoutSplinePathModifier::SetSplineActorWeak(TWeakObjectPtr<AActor> InActor)
+void UActorModifierSplinePathModifier::SetSplineActorWeak(TWeakObjectPtr<AActor> InActor)
 {
 	if (SplineActorWeak == InActor)
 	{
@@ -19,12 +19,12 @@ void UActorModifierLayoutSplinePathModifier::SetSplineActorWeak(TWeakObjectPtr<A
 	OnSplineActorWeakChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::SetSplineActor(AActor* InActor)
+void UActorModifierSplinePathModifier::SetSplineActor(AActor* InActor)
 {
 	SetSplineActorWeak(InActor);
 }
 
-void UActorModifierLayoutSplinePathModifier::SetSampleMode(EActorModifierLayoutSplinePathSampleMode InMode)
+void UActorModifierSplinePathModifier::SetSampleMode(EActorModifierLayoutSplinePathSampleMode InMode)
 {
 	if (SampleMode == InMode)
 	{
@@ -35,7 +35,7 @@ void UActorModifierLayoutSplinePathModifier::SetSampleMode(EActorModifierLayoutS
 	OnSplineOptionsChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::SetProgress(float InProgress)
+void UActorModifierSplinePathModifier::SetProgress(float InProgress)
 {
 	InProgress = FMath::Max(InProgress, 0.f);
 	if (FMath::IsNearlyEqual(Progress, InProgress))
@@ -47,7 +47,7 @@ void UActorModifierLayoutSplinePathModifier::SetProgress(float InProgress)
 	OnSplineOptionsChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::SetDistance(float InDistance)
+void UActorModifierSplinePathModifier::SetDistance(float InDistance)
 {
 	InDistance = FMath::Max(InDistance, 0.f);
 	if (FMath::IsNearlyEqual(Distance, InDistance))
@@ -59,7 +59,7 @@ void UActorModifierLayoutSplinePathModifier::SetDistance(float InDistance)
 	OnSplineOptionsChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::SetTime(float InTime)
+void UActorModifierSplinePathModifier::SetTime(float InTime)
 {
 	InTime = FMath::Max(InTime, 0.f);
 	if (FMath::IsNearlyEqual(Time, InTime))
@@ -71,7 +71,7 @@ void UActorModifierLayoutSplinePathModifier::SetTime(float InTime)
 	OnSplineOptionsChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::SetPointIndex(int32 InIndex)
+void UActorModifierSplinePathModifier::SetPointIndex(int32 InIndex)
 {
 	InIndex = FMath::Max(InIndex, 0);
 	if (PointIndex == InIndex)
@@ -83,7 +83,7 @@ void UActorModifierLayoutSplinePathModifier::SetPointIndex(int32 InIndex)
 	OnSplineOptionsChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::SetOrient(bool bInOrient)
+void UActorModifierSplinePathModifier::SetOrient(bool bInOrient)
 {
 	if (bOrient == bInOrient)
 	{
@@ -94,7 +94,18 @@ void UActorModifierLayoutSplinePathModifier::SetOrient(bool bInOrient)
 	OnSplineOptionsChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::SetScale(bool bInScale)
+void UActorModifierSplinePathModifier::SetBaseOrientation(const FRotator& InOrientation)
+{
+	if (BaseOrientation.Equals(InOrientation))
+	{
+		return;
+	}
+
+	BaseOrientation = InOrientation;
+	OnSplineOptionsChanged();
+}
+
+void UActorModifierSplinePathModifier::SetScale(bool bInScale)
 {
 	if (bScale == bInScale)
 	{
@@ -106,19 +117,25 @@ void UActorModifierLayoutSplinePathModifier::SetScale(bool bInScale)
 }
 
 #if WITH_EDITOR
-const TActorModifierPropertyChangeDispatcher<UActorModifierLayoutSplinePathModifier> UActorModifierLayoutSplinePathModifier::PropertyChangeDispatcher =
+FName UActorModifierSplinePathModifier::GetSplineActorWeakPropertyName()
 {
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, SplineActorWeak), &UActorModifierLayoutSplinePathModifier::OnSplineActorWeakChanged },
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, SampleMode), &UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged },
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, Progress), &UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged },
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, Distance), &UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged },
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, Time), &UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged },
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, PointIndex), &UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged },
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, bOrient), &UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged },
-	{ GET_MEMBER_NAME_CHECKED(UActorModifierLayoutSplinePathModifier, bScale), &UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged },
+	return GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, SplineActorWeak);
+}
+
+const TActorModifierPropertyChangeDispatcher<UActorModifierSplinePathModifier> UActorModifierSplinePathModifier::PropertyChangeDispatcher =
+{
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, SplineActorWeak), &UActorModifierSplinePathModifier::OnSplineActorWeakChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, SampleMode), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, Progress), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, Distance), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, Time), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, PointIndex), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, bOrient), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, BaseOrientation), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
+	{ GET_MEMBER_NAME_CHECKED(UActorModifierSplinePathModifier, bScale), &UActorModifierSplinePathModifier::OnSplineOptionsChanged },
 };
 
-void UActorModifierLayoutSplinePathModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+void UActorModifierSplinePathModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
@@ -126,7 +143,7 @@ void UActorModifierLayoutSplinePathModifier::PostEditChangeProperty(FPropertyCha
 }
 #endif
 
-void UActorModifierLayoutSplinePathModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)
+void UActorModifierSplinePathModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)
 {
 	if (InActor == SplineActorWeak.Get())
 	{
@@ -134,7 +151,7 @@ void UActorModifierLayoutSplinePathModifier::OnRenderStateUpdated(AActor* InActo
 	}
 }
 
-void UActorModifierLayoutSplinePathModifier::OnTransformUpdated(AActor* InActor, bool bInParentMoved)
+void UActorModifierSplinePathModifier::OnTransformUpdated(AActor* InActor, bool bInParentMoved)
 {
 	if (InActor == SplineActorWeak.Get())
 	{
@@ -142,7 +159,7 @@ void UActorModifierLayoutSplinePathModifier::OnTransformUpdated(AActor* InActor,
 	}
 }
 
-void UActorModifierLayoutSplinePathModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata)
+void UActorModifierSplinePathModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata)
 {
 	Super::OnModifierCDOSetup(InMetadata);
 
@@ -158,7 +175,7 @@ void UActorModifierLayoutSplinePathModifier::OnModifierCDOSetup(FActorModifierCo
 	});
 }
 
-void UActorModifierLayoutSplinePathModifier::OnModifierAdded(EActorModifierCoreEnableReason InReason)
+void UActorModifierSplinePathModifier::OnModifierAdded(EActorModifierCoreEnableReason InReason)
 {
 	Super::OnModifierAdded(InReason);
 	
@@ -166,7 +183,7 @@ void UActorModifierLayoutSplinePathModifier::OnModifierAdded(EActorModifierCoreE
 	AddExtension<FActorModifierTransformUpdateExtension>(this);
 }
 
-void UActorModifierLayoutSplinePathModifier::OnModifierDisabled(EActorModifierCoreDisableReason InReason)
+void UActorModifierSplinePathModifier::OnModifierDisabled(EActorModifierCoreDisableReason InReason)
 {
 	Super::OnModifierDisabled(InReason);
 	
@@ -176,7 +193,7 @@ void UActorModifierLayoutSplinePathModifier::OnModifierDisabled(EActorModifierCo
 	}
 }
 
-void UActorModifierLayoutSplinePathModifier::Apply()
+void UActorModifierSplinePathModifier::Apply()
 {
 	AActor* ActorModified = GetModifiedActor();
 	if (!ActorModified)
@@ -254,7 +271,7 @@ void UActorModifierLayoutSplinePathModifier::Apply()
 	if (bOrient)
 	{
 		LayoutShared->SaveActorState(this, ActorModified, EActorModifierTransformSharedState::Rotation);
-		const FRotator WorldRotation = SplineComponent->GetRotationAtDistanceAlongSpline(SampleDistance, ESplineCoordinateSpace::World);
+		const FRotator WorldRotation = BaseOrientation + SplineComponent->GetRotationAtDistanceAlongSpline(SampleDistance, ESplineCoordinateSpace::World);
 		ActorModified->SetActorRotation(WorldRotation);
 	}
 	else
@@ -276,7 +293,7 @@ void UActorModifierLayoutSplinePathModifier::Apply()
 	Next();
 }
 
-void UActorModifierLayoutSplinePathModifier::OnSplineActorWeakChanged()
+void UActorModifierSplinePathModifier::OnSplineActorWeakChanged()
 {
 	const AActor* SplineActor = SplineActorWeak.Get();
 
@@ -316,7 +333,7 @@ void UActorModifierLayoutSplinePathModifier::OnSplineActorWeakChanged()
 	OnSplineOptionsChanged();
 }
 
-void UActorModifierLayoutSplinePathModifier::OnSplineOptionsChanged()
+void UActorModifierSplinePathModifier::OnSplineOptionsChanged()
 {
 	MarkModifierDirty();
 }

@@ -2,7 +2,7 @@
 
 #include "Cloner/Customizations/CEEditorClonerSplineLayoutDetailCustomization.h"
 
-#include "CEEditorClonerCustomActorPickerNodeBuilder.h"
+#include "Cloner/Customizations/CEEditorClonerCustomActorPickerNodeBuilder.h"
 #include "Cloner/Layouts/CEClonerSplineLayout.h"
 #include "Components/SplineComponent.h"
 #include "DetailCategoryBuilder.h"

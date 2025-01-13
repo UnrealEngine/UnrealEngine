@@ -20,6 +20,8 @@ public class ActorModifierEditor : ModuleRules
             {
 	            "ActorModifierCore",
 	            "ActorModifier",
+				"ActorModifierLayout",
+				"ClonerEffectorEditor",
                 "CoreUObject",
                 "Engine",
                 "Projects",

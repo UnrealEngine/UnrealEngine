@@ -6,7 +6,7 @@
 #include "Extensions/ActorModifierTransformUpdateExtension.h"
 #include "Modifiers/ActorModifierCoreBase.h"
 #include "Utilities/ActorModifierPropertyChangeDispatcher.h"
-#include "ActorModifierLayoutSplinePathModifier.generated.h"
+#include "ActorModifierSplinePathModifier.generated.h"
 
 class USplineComponent;
 
@@ -23,13 +23,17 @@ enum class EActorModifierLayoutSplinePathSampleMode : uint8
  * This modifier allows to sample a spline and update the actor transform based on the spline path
  */
 UCLASS(MinimalAPI, BlueprintType)
-class UActorModifierLayoutSplinePathModifier : public UActorModifierCoreBase
+class UActorModifierSplinePathModifier : public UActorModifierCoreBase
 	, public IActorModifierRenderStateUpdateHandler
 	, public IActorModifierTransformUpdateHandler
 {
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	ACTORMODIFIERLAYOUT_API static FName GetSplineActorWeakPropertyName();
+#endif
+	
 	void SetSplineActorWeak(TWeakObjectPtr<AActor> InActor);
 	TWeakObjectPtr<AActor> GetSplineActorWeak() const
 	{
@@ -100,6 +104,15 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|SplinePath")
+	void SetBaseOrientation(const FRotator& InOrientation);
+
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|SplinePath")
+	const FRotator& GetBaseOrientation() const
+	{
+		return BaseOrientation;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|SplinePath")
 	void SetScale(bool bInScale);
 	
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|SplinePath")
@@ -162,7 +175,11 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter="SetOrient", Getter="GetOrient", Category="SplinePath", meta=(AllowPrivateAccess="true"))
 	bool bOrient = true;
 
-	/** Apply scale based on spline */
+	/** Base rotation added on top of the orientation rotation computed */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="SplinePath", meta=(EditCondition="bOrient", EditConditionHides, AllowPrivateAccess="true"))
+	FRotator BaseOrientation = FRotator::ZeroRotator;
+
+	/** Apply scale based on spline point scale */
 	UPROPERTY(EditInstanceOnly, Setter="SetScale", Getter="GetScale", Category="SplinePath", meta=(AllowPrivateAccess="true"))
 	bool bScale = false;
 
@@ -172,6 +189,6 @@ protected:
 
 private:
 #if WITH_EDITOR
-	static const TActorModifierPropertyChangeDispatcher<UActorModifierLayoutSplinePathModifier> PropertyChangeDispatcher;
+	static const TActorModifierPropertyChangeDispatcher<UActorModifierSplinePathModifier> PropertyChangeDispatcher;
 #endif
 };

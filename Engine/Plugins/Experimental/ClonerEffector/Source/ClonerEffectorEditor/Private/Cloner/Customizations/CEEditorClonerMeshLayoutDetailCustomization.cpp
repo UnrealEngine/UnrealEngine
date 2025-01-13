@@ -2,7 +2,7 @@
 
 #include "CEEditorClonerMeshLayoutDetailCustomization.h"
 
-#include "CEEditorClonerCustomActorPickerNodeBuilder.h"
+#include "Cloner/Customizations/CEEditorClonerCustomActorPickerNodeBuilder.h"
 #include "Cloner/Layouts/CEClonerMeshLayout.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"

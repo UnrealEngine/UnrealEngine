@@ -15,8 +15,7 @@ public class ClonerEffectorEditor : ModuleRules
 		        "CoreUObject",
 				"EditorSubsystem",
 		        "Engine",
-		        "Slate",
-		        "SlateCore",
+		        "PropertyEditor",
 		        "UnrealEd"
 	        }
         );
@@ -31,8 +30,9 @@ public class ClonerEffectorEditor : ModuleRules
 		        "NiagaraEditor",
 		        "NiagaraSimCaching",
 		        "Projects",
-				"PropertyEditor",
 				"Sequencer",
+				"Slate",
+				"SlateCore",
 				"ToolMenus"
 	        }
         );
