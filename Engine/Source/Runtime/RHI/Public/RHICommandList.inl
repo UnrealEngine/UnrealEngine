@@ -196,9 +196,9 @@ inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 			, *GetRHIPipelineName(Pipeline)
 			, *GetRHIPipelineName(RHICmdList.GetPipeline())
 		);
-	#endif
 
 		checkf(ThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("Manual breadcrumbs must be started and ended on the same thread."));
+	#endif
 
 		RHICmdList.EndBreadcrumbGPU(Node.Get(), RHICmdList.GetPipeline());
 		RHICmdList.EndBreadcrumbCPU(Node.Get(), true);
