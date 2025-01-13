@@ -397,7 +397,6 @@ TArray<INiagaraMergeManager::FMergeEmitterResults> UNiagaraEmitter::MergeChanges
 
 			// Update the last merged source and clear it's stand alone and public flags since it's not an asset.
 			VersionedParentAtLastMerge.Emitter = VersionedParent.Emitter->DuplicateWithoutMerging(this);
-			VersionedParentAtLastMerge.Emitter->ClearFlags(RF_Standalone | RF_Public);
 			VersionedParentAtLastMerge.Emitter->DisableVersioning(VersionedParent.Version);
 			VersionedParentAtLastMerge.Version = VersionedParent.Version;
 		}
@@ -470,6 +469,7 @@ UNiagaraEmitter* UNiagaraEmitter::DuplicateWithoutMerging(UObject* InOuter)
 	{
 		TParentGuard ParentGuard(VersionData);
 		Duplicate = Cast<UNiagaraEmitter>(StaticDuplicateObject(this, InOuter));
+		Duplicate->ClearFlags(RF_Standalone | RF_Public);
 	}
 	return Duplicate;
 }
@@ -3670,7 +3670,6 @@ void UNiagaraEmitter::SetParent(const FVersionedNiagaraEmitter& InParent)
 		FVersionedNiagaraEmitterData& EmitterData = VersionData[0];
 		EmitterData.VersionedParent = InParent;
 		EmitterData.VersionedParentAtLastMerge.Emitter = InParent.Emitter->DuplicateWithoutMerging(this);
-		EmitterData.VersionedParentAtLastMerge.Emitter->ClearFlags(RF_Standalone | RF_Public);
 		EmitterData.VersionedParentAtLastMerge.Emitter->DisableVersioning(InParent.Version);
 		EmitterData.VersionedParentAtLastMerge.Version = InParent.Version;
 

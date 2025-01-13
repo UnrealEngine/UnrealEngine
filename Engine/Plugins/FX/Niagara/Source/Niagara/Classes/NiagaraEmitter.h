@@ -908,7 +908,10 @@ public:
 	/** Merges in any changes from the parent emitter into this emitter. */
 	NIAGARA_API TArray<INiagaraMergeManager::FMergeEmitterResults> MergeChangesFromParent();	
 
-	/** Duplicates this emitter, but prevents the duplicate from merging in changes from the parent emitter.  The resulting duplicate will have no parent information. */
+	/**
+	Duplicates this emitter, but prevents the duplicate from merging in changes from the parent emitter.
+	The resulting duplicate will have no parent information and will clear RF_Standalone | RF_Public flags.
+	*/
 	NIAGARA_API UNiagaraEmitter* DuplicateWithoutMerging(UObject* InOuter);
 
 	NIAGARA_API void SetEditorData(UNiagaraEditorDataBase* InEditorData, const FGuid& VersionGuid);
