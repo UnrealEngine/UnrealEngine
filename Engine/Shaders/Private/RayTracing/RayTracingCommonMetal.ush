@@ -16,7 +16,7 @@
 
 // NOTE: Must be POD! (to avoid screwing up alignment for BLAS build).
 // Mirrors MTLAccelerationStructureUserIDInstanceDescriptor:
-struct FRayTracingInstanceDescriptor
+struct FPlatformRayTracingInstanceDescriptor
 {
     float Transform[4][3]; // MTLPackedFloat4x3 transformationMatrix;
     uint Options;  //  MTLAccelerationStructureInstanceOptions options;
@@ -26,36 +26,36 @@ struct FRayTracingInstanceDescriptor
     uint InstanceID; // uint32_t userID;
 };
 
-void SetRayTracingInstanceTransform(inout FRayTracingInstanceDescriptor Desc, float3x4 LocalToWorld)
+void SetRayTracingInstanceTransform(inout FPlatformRayTracingInstanceDescriptor Desc, float3x4 LocalToWorld)
 {
     for (uint j = 0; j < 4; j++)
         for (uint i = 0; i < 3; i++)
             Desc.Transform[j][i] = LocalToWorld[i][j];
 }
 
-uint GetRayTracingInstanceDescriptorInstanceId(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorInstanceId(FPlatformRayTracingInstanceDescriptor Desc)
 {
     return Desc.InstanceID;
 }
 
-uint GetRayTracingInstanceDescriptorMask(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorMask(FPlatformRayTracingInstanceDescriptor Desc)
 {
     return Desc.InstanceMask;
 }
 
-uint GetRayTracingInstanceDescriptorInstanceContributionToHitGroupIndex(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorInstanceContributionToHitGroupIndex(FPlatformRayTracingInstanceDescriptor Desc)
 {
     return Desc.InstanceContributionToHitGroupIndex;
 }
 
-uint GetRayTracingInstanceDescriptorFlags(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorFlags(FPlatformRayTracingInstanceDescriptor Desc)
 {
     return Desc.Options;
 }
 
-FRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint InstanceMask, uint InstanceId, uint InstanceFlags, uint InstanceContributionToHitGroupIndex, float3x4 LocalToWorld, uint2 AccelerationStructureAddress)
+FPlatformRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint InstanceMask, uint InstanceId, uint InstanceFlags, uint InstanceContributionToHitGroupIndex, float3x4 LocalToWorld, uint2 AccelerationStructureAddress)
 {
-    FRayTracingInstanceDescriptor Desc;
+    FPlatformRayTracingInstanceDescriptor Desc;
     Desc.Options = InstanceFlags;
     Desc.InstanceMask = InstanceMask;
     Desc.InstanceContributionToHitGroupIndex = InstanceContributionToHitGroupIndex;

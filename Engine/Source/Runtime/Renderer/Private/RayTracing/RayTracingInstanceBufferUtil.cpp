@@ -103,7 +103,7 @@ void FillRayTracingInstanceUploadBuffer(
 	TConstArrayView<uint32> BaseInstancePrefixSum,
 	uint32 NumNativeGPUSceneInstances,
 	uint32 NumNativeCPUInstances,
-	TArrayView<FRayTracingInstanceDescriptorInput> OutInstanceUploadData,
+	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
 	TArrayView<FVector4f> OutTransformData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FillRayTracingInstanceUploadBuffer);
@@ -154,7 +154,7 @@ void FillRayTracingInstanceUploadBuffer(
 
 			for (uint32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
 			{
-				FRayTracingInstanceDescriptorInput InstanceDesc;
+				FRayTracingInstanceDescriptor InstanceDesc;
 
 				if (bGpuSceneInstance)
 				{
@@ -221,15 +221,15 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParametersRHI, GPUSceneParameters)
 
-		SHADER_PARAMETER_UAV(RWStructuredBuffer, InstancesDescriptors)
-		SHADER_PARAMETER_SRV(StructuredBuffer<FRayTracingInstanceDescriptorInput>, InputInstanceDescriptors)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, OutPlatformInstanceDescriptors)
+		SHADER_PARAMETER_SRV(StructuredBuffer, InstanceDescriptors)
 		SHADER_PARAMETER_SRV(ByteAddressBuffer, AccelerationStructureAddresses)
 		SHADER_PARAMETER_SRV(StructuredBuffer, InstanceTransforms)
 
 		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
 
 		SHADER_PARAMETER(uint32, NumInstances)
-		SHADER_PARAMETER(uint32, InputDescOffset)
+		SHADER_PARAMETER(uint32, BaseInstanceDescriptorIndex)
 
 		SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
 		SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
@@ -288,7 +288,7 @@ void BuildRayTracingInstanceBuffer(
 	const FGPUScene* GPUScene,
 	const FDFVector3& PreViewTranslation,
 	uint32 NumInstances,
-	uint32 InputDescOffset,
+	uint32 BaseInstanceDescriptorIndex,
 	FRHIUnorderedAccessView* InstancesUAV,
 	FRHIShaderResourceView* InstanceUploadSRV,
 	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
@@ -298,13 +298,13 @@ void BuildRayTracingInstanceBuffer(
 	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
 {
 	FRayTracingBuildInstanceBufferCS::FParameters PassParams;
-	PassParams.InstancesDescriptors = InstancesUAV;
-	PassParams.InputInstanceDescriptors = InstanceUploadSRV;
+	PassParams.OutPlatformInstanceDescriptors = InstancesUAV;
+	PassParams.InstanceDescriptors = InstanceUploadSRV;
 	PassParams.AccelerationStructureAddresses = AccelerationStructureAddressesSRV;
 	PassParams.InstanceTransforms = InstanceTransformSRV;
 	PassParams.FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();	// LWC_TODO: Precision Loss
 	PassParams.NumInstances = NumInstances;
-	PassParams.InputDescOffset = InputDescOffset;
+	PassParams.BaseInstanceDescriptorIndex = BaseInstanceDescriptorIndex;
 	PassParams.PreViewTranslationHigh = PreViewTranslation.High;
 	PassParams.PreViewTranslationLow = PreViewTranslation.Low;
 
@@ -334,7 +334,6 @@ void BuildRayTracingInstanceBuffer(
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FGpuCullingDim>(CullingParameters != nullptr);
 
 	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FRayTracingBuildInstanceBufferCS>(PermutationVector);
-	const int32 GroupSize = FMath::DivideAndRoundUp(PassParams.NumInstances, FRayTracingBuildInstanceBufferCS::ThreadGroupSize);
 
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(PassParams.NumInstances, FRayTracingBuildInstanceBufferCS::ThreadGroupSize);
 

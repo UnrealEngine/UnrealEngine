@@ -18,14 +18,14 @@ struct FDFVector3;
 * The FRayTracingGeometryInstance array (ie: FRayTracingScene::Instances) used to create FRayTracingSceneRHI
 * can have mix of instances using GPUScene or CPU transforms.
 * In order to reduce the number of dispatches to build the native RayTracing Instance Buffer,
-* the upload buffer containing FRayTracingInstanceDescriptorInput is split in 2 sections, [GPUSceneInstances] [CPUInstances].
+* the upload buffer containing FRayTracingInstanceDescriptor is split in 2 sections, [GPUSceneInstances] [CPUInstances].
 * This way native GPUScene and CPU instance descriptors can be built in a single dispatch per type.
 * 
 * If the ray tracing scene contains multiple layers, the instance buffer is divided into multiple subranges as expected by the RHI.
 * 
 */
 
-struct FRayTracingInstanceDescriptorInput
+struct FRayTracingInstanceDescriptor
 {
 	uint32 GPUSceneInstanceOrTransformIndex;
 	uint32 OutputDescriptorIndex;
@@ -35,6 +35,8 @@ struct FRayTracingInstanceDescriptorInput
 	uint32 InstanceContributionToHitGroupIndex;
 	uint32 bApplyLocalBoundsTransform;
 };
+
+using FRayTracingInstanceDescriptorInput UE_DEPRECATED(5.6, "Use FRayTracingInstanceDescriptor instead.") = FRayTracingInstanceDescriptor;
 
 struct FRayTracingSceneInitializationData
 {
@@ -68,7 +70,7 @@ RENDERER_API void FillRayTracingInstanceUploadBuffer(
 	TConstArrayView<uint32> BaseInstancePrefixSum,
 	uint32 NumNativeGPUSceneInstances,
 	uint32 NumNativeCPUInstances,
-	TArrayView<FRayTracingInstanceDescriptorInput> OutInstanceUploadData,
+	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
 	TArrayView<FVector4f> OutTransformData);
 
 UE_DEPRECATED(5.6, "No longer need to provide RayTracingSceneRHI.")
@@ -81,7 +83,7 @@ inline void FillRayTracingInstanceUploadBuffer(
 	TConstArrayView<uint32> BaseInstancePrefixSum,
 	uint32 NumNativeGPUSceneInstances,
 	uint32 NumNativeCPUInstances,
-	TArrayView<FRayTracingInstanceDescriptorInput> OutInstanceUploadData,
+	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
 	TArrayView<FVector4f> OutTransformData)
 {
 	FillRayTracingInstanceUploadBuffer(

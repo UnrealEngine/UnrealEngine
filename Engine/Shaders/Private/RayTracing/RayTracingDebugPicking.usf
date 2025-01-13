@@ -13,7 +13,7 @@ StructuredBuffer<FRayTracingInstanceDebugData> InstancesDebugData;
 StructuredBuffer<FRayTracingPickingFeedback> PickingBuffer;
 
 RWStructuredBuffer<FRayTracingPickingFeedback> PickingOutput;
-StructuredBuffer<FRayTracingInstanceDescriptor> InstanceBuffer;
+StructuredBuffer<FPlatformRayTracingInstanceDescriptor> InstanceBuffer;
 
 RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugPickingRGS)
 {
@@ -42,7 +42,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugPickingRGS)
 	if (Payload.IsHit())
 	{
 		FRayTracingInstanceDebugData InstanceDebugData = InstancesDebugData[Payload.InstanceIndex];
-		FRayTracingInstanceDescriptor InstanceDescriptor = InstanceBuffer[Payload.InstanceIndex];
+		FPlatformRayTracingInstanceDescriptor InstanceDescriptor = InstanceBuffer[Payload.InstanceIndex];
 
 		PickingFeedback.GeometryAddress = InstanceDebugData.GeometryAddress;
 

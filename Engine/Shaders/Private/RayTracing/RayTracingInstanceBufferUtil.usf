@@ -13,7 +13,7 @@
 #define THREADGROUP_SIZE 1
 #endif
 
-struct FRayTracingInstanceDescriptorInput
+struct FRayTracingInstanceDescriptor
 {
 	uint GPUSceneInstanceOrTransformIndex;
 	uint OutputDescriptorIndex;
@@ -25,7 +25,7 @@ struct FRayTracingInstanceDescriptorInput
 };
 
 uint NumInstances;
-uint InputDescOffset;
+uint BaseInstanceDescriptorIndex;
 
 
 float3 FarFieldReferencePos;
@@ -33,9 +33,9 @@ float3 FarFieldReferencePos;
 float3 PreViewTranslationHigh;
 float3 PreViewTranslationLow;
 
-RWStructuredBuffer<FRayTracingInstanceDescriptor> InstancesDescriptors;
+RWStructuredBuffer<FPlatformRayTracingInstanceDescriptor> OutPlatformInstanceDescriptors;
 
-StructuredBuffer<FRayTracingInstanceDescriptorInput> InputInstanceDescriptors;
+StructuredBuffer<FRayTracingInstanceDescriptor> InstanceDescriptors;
 ByteAddressBuffer AccelerationStructureAddresses;
 // Transforms are float3x4 row-major matrices stored as 3 float4
 // because of FXC matrix packing issues when using StructuredBuffer<float3x4>
@@ -112,7 +112,7 @@ void RayTracingBuildInstanceBufferCS(uint GroupIndex : SV_GroupIndex, uint3 Grou
 
 	if (Index < NumInstances)
 	{
-		FRayTracingInstanceDescriptorInput InputDesc = InputInstanceDescriptors[InputDescOffset + Index];
+		FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[BaseInstanceDescriptorIndex + Index];
 
 #if USE_GPUSCENE
 		FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InputDesc.GPUSceneInstanceOrTransformIndex);
@@ -191,7 +191,7 @@ void RayTracingBuildInstanceBufferCS(uint GroupIndex : SV_GroupIndex, uint3 Grou
 			BlasAddress = 0;
 		}
 
-		InstancesDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(
+		OutPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(
 			InputDesc.InstanceMaskAndFlags & 0xFF,
 			InputDesc.InstanceId,
 			TranslateRayTracingInstanceFlags((InputDesc.InstanceMaskAndFlags >> 8) & 0xFF),

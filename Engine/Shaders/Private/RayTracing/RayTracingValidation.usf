@@ -110,7 +110,7 @@ void RayTracingValidateSceneBuildParamsCS(uint3 DispatchThreadId : SV_DispatchTh
 	}
 
 	uint InstanceAddress = InstanceBufferOffsetInBytes + InstanceBufferStrideInBytes * InstanceIndex;
-	FRayTracingInstanceDescriptor InstanceDesc = InstanceBuffer.Load<FRayTracingInstanceDescriptor>(InstanceAddress);
+	FPlatformRayTracingInstanceDescriptor InstanceDesc = InstanceBuffer.Load<FPlatformRayTracingInstanceDescriptor>(InstanceAddress);
 
 	// Check that the instance matrix is finite (if instance culling is required, it should be done through null BLAS address)
 	{

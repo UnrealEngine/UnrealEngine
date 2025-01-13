@@ -195,7 +195,7 @@ void name##_INTERNAL(uint3 DispatchThreadIndex)
 #define OVERRIDE_PLATFORM_RAYTRACING_INSTANCE_DESCRITOR
 
 // Must match D3D12_RAYTRACING_INSTANCE_DESC / VkAccelerationStructureInstanceKHR
-struct FRayTracingInstanceDescriptor
+struct FPlatformRayTracingInstanceDescriptor
 {
 	float3x4 Transform;
 	uint InstanceIdAndMask;
@@ -223,34 +223,34 @@ struct FRayTracingInstanceDescriptor
 	}
 };
 
-void SetRayTracingInstanceTransform(inout FRayTracingInstanceDescriptor Desc, float3x4 LocalToWorld)
+void SetRayTracingInstanceTransform(inout FPlatformRayTracingInstanceDescriptor Desc, float3x4 LocalToWorld)
 {
 	Desc.Transform = LocalToWorld;
 }
 
-uint GetRayTracingInstanceDescriptorInstanceId(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorInstanceId(FPlatformRayTracingInstanceDescriptor Desc)
 {
 	return Desc.GetInstanceId();
 }
 
-uint GetRayTracingInstanceDescriptorMask(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorMask(FPlatformRayTracingInstanceDescriptor Desc)
 {
 	return Desc.GetMask();
 }
 
-uint GetRayTracingInstanceDescriptorInstanceContributionToHitGroupIndex(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorInstanceContributionToHitGroupIndex(FPlatformRayTracingInstanceDescriptor Desc)
 {
 	return Desc.GetInstanceContributionToHitGroupIndex();
 }
 
-uint GetRayTracingInstanceDescriptorFlags(FRayTracingInstanceDescriptor Desc)
+uint GetRayTracingInstanceDescriptorFlags(FPlatformRayTracingInstanceDescriptor Desc)
 {
 	return Desc.GetFlags();
 }
 
-FRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint InstanceMask, uint InstanceId, uint InstanceFlags, uint InstanceContributionToHitGroupIndex, float3x4 LocalToWorld, uint2 AccelerationStructureAddress)
+FPlatformRayTracingInstanceDescriptor BuildPlatformRayTracingInstanceDesc(uint InstanceMask, uint InstanceId, uint InstanceFlags, uint InstanceContributionToHitGroupIndex, float3x4 LocalToWorld, uint2 AccelerationStructureAddress)
 {
-	FRayTracingInstanceDescriptor Desc;
+	FPlatformRayTracingInstanceDescriptor Desc;
 	Desc.InstanceIdAndMask = (InstanceMask << 24) | (InstanceId & 0x00FFFFFF);
 	Desc.InstanceContributionToHitGroupIndexAndFlags = (InstanceFlags << 24) | (InstanceContributionToHitGroupIndex & 0x00FFFFFF);
 	Desc.AccelerationStructure = AccelerationStructureAddress;
