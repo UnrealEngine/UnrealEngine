@@ -16,6 +16,8 @@ class UPCGNode;
 
 struct FPCGNodeLogEntry
 {
+	FPCGNodeLogEntry() = default;
+
 	explicit FPCGNodeLogEntry(const FText& InMessage, ELogVerbosity::Type InVerbosity)
 		: Message(InMessage)
 		, Verbosity(InVerbosity)
@@ -44,6 +46,15 @@ public:
 	/** Returns true if an issue with given severity was logged during last execution. */
 	bool HasLogsOfVerbosity(const FPCGStack& InPCGStack, ELogVerbosity::Type InVerbosity) const;
 
+	/** Returns all logs from a given stack */
+	FPCGPerNodeVisualLogs GetLogs(const FPCGStack& InPCGStack) const;
+
+	/** Returns all logs for a given node */
+	void GetLogs(const UPCGNode* InNode, FPCGPerNodeVisualLogs& OutLogs, TArray<const UPCGComponent*>& OutComponents) const;
+
+	/** Calls a function for all stacks that match in the logs or until the function returns false. */
+	void ForAllMatchingLogs(const FPCGStack& InPCGStack, TFunctionRef<bool(const FPCGStack&, const FPCGPerNodeVisualLogs&)> InFunc) const;
+
 	/** Summary text of all visual logs produced while executing the provided base stack, appropriate for display in graph editor tooltip. */
 	FText GetLogsSummaryText(const FPCGStack& InBaseStack, ELogVerbosity::Type* OutMinimumVerbosity = nullptr) const;
 
@@ -59,9 +70,10 @@ public:
 	/** Clear all errors and warnings corresponding to the given component. */
 	void ClearLogs(const UPCGComponent* InComponent);
 
-private:
-	const int MaxLogsInSummary = 8;
+	/** Generates summary text from log list, with optional component pointers to show actor label. */
+	static FText GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, const TArray<const UPCGComponent*>* InComponents, ELogVerbosity::Type* OutMinimumVerbosity = nullptr);
 
+private:
 	TMap<FPCGStack, FPCGPerNodeVisualLogs> StackToLogs;
 	mutable FRWLock LogsLock;
 };

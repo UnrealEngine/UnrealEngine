@@ -12,6 +12,13 @@
 
 #if WITH_EDITOR
 
+namespace PCGNodeVisualLogsConstants
+{
+	static constexpr int MaxLogsInSummary = 8;
+	static const FText Warning = LOCTEXT("PCGLogWarning", "Warning");
+	static const FText Error = LOCTEXT("PCGLogError", "Error");
+}
+
 void FPCGNodeVisualLogs::Log(const FPCGStack& InPCGStack, ELogVerbosity::Type InVerbosity, const FText& InMessage)
 {
 	bool bAdded = false;
@@ -96,101 +103,132 @@ bool FPCGNodeVisualLogs::HasLogsOfVerbosity(const FPCGStack& InPCGStack, ELogVer
 	return false;
 }
 
-FText FPCGNodeVisualLogs::GetLogsSummaryText(const UPCGNode* InNode, ELogVerbosity::Type& OutMinimumVerbosity) const
+FPCGPerNodeVisualLogs FPCGNodeVisualLogs::GetLogs(const FPCGStack& InPCGStack) const
+{
+	FPCGPerNodeVisualLogs Logs;
+
+	ForAllMatchingLogs(InPCGStack, [&Logs](const FPCGStack&, const FPCGPerNodeVisualLogs& InLogs)
+	{
+		Logs.Append(InLogs);
+		return true;
+	});
+	
+	return Logs;
+}
+
+void FPCGNodeVisualLogs::ForAllMatchingLogs(const FPCGStack& InPCGStack, TFunctionRef<bool(const FPCGStack&, const FPCGPerNodeVisualLogs&)> InFunc) const
 {
 	FReadScopeLock ScopedReadLock(LogsLock);
+	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
+	{
+		if (Entry.Key.BeginsWith(InPCGStack))
+		{
+			if (!InFunc(Entry.Key, Entry.Value))
+			{
+				break;
+			}
+		}
+	}
+}
 
-	// Compose user friendly summary of first N errors
-	FText Summary = FText::GetEmpty();
-	OutMinimumVerbosity = ELogVerbosity::All;
+void FPCGNodeVisualLogs::GetLogs(const UPCGNode* InNode, FPCGPerNodeVisualLogs& OutLogs, TArray<const UPCGComponent*>& OutComponents) const
+{
+	OutLogs.Reset();
+	OutComponents.Reset();
 
-	int LogCounter = 0;
-
+	FReadScopeLock ScopedReadLock(LogsLock);
 	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
 	{
 		const FPCGStack& Stack = Entry.Key;
-
 		if (Stack.HasObject(InNode))
 		{
-			const FPCGPerNodeVisualLogs& NodeLogs = Entry.Value;
-
-			for (int LogIndex = 0; LogIndex < NodeLogs.Num(); ++LogIndex)
+			OutLogs.Append(Entry.Value);
+			const UPCGComponent* RootComponent = Stack.GetRootComponent();
+			for (int LogIndex = 0; LogIndex < Entry.Value.Num(); ++LogIndex)
 			{
-				++LogCounter;
-
-				if (LogCounter >= MaxLogsInSummary)
-				{
-					Summary = FText::Format(FText::FromString(TEXT("{0}\n...")), Summary);
-					return Summary;
-				}
-
-				if (LogCounter > 1)
-				{
-					Summary = FText::Format(FText::FromString(TEXT("{0}\n")), Summary);
-				}
-
-				const UPCGComponent* Component = Stack.GetRootComponent();
-				FText ActorName = (Component && Component->GetOwner()) ? FText::FromString(Component->GetOwner()->GetActorLabel()) : FText::FromString(TEXT("MissingComponent"));
-				
-				OutMinimumVerbosity = FMath::Min(OutMinimumVerbosity, NodeLogs[LogIndex].Verbosity);
-				const FText VerbosityText = NodeLogs[LogIndex].Verbosity == ELogVerbosity::Warning ? FText::FromString(TEXT("Warning")) : FText::FromString(TEXT("Error"));
-
-				Summary = FText::Format(LOCTEXT("NodeTooltipLogWithActor", "{0}[{1}] {2}: {3}"), Summary, ActorName, VerbosityText, NodeLogs[LogIndex].Message);
+				OutComponents.Add(RootComponent);
 			}
 		}
+	}
+}
+
+FText FPCGNodeVisualLogs::GetSummaryText(const FPCGPerNodeVisualLogs& InLogs, const TArray<const UPCGComponent*>* InComponents, ELogVerbosity::Type* OutMinimumVerbosity)
+{
+	check(!InComponents || InLogs.Num() == InComponents->Num());
+
+	FText Summary = FText::GetEmpty();
+	ELogVerbosity::Type MinVerbosity = ELogVerbosity::All;
+
+	const int32 NumLogs = FMath::Min(InLogs.Num(), PCGNodeVisualLogsConstants::MaxLogsInSummary);
+
+	for (int32 LogIndex = 0; LogIndex < NumLogs; ++LogIndex)
+	{
+		const FPCGNodeLogEntry& LogEntry = InLogs[LogIndex];
+
+		const FText& MessageVerbosity = (LogEntry.Verbosity == ELogVerbosity::Warning ? PCGNodeVisualLogsConstants::Warning : PCGNodeVisualLogsConstants::Error);
+		if (InComponents)
+		{
+			const UPCGComponent* Component = (*InComponents)[LogIndex];
+			const FText ActorName = (Component && Component->GetOwner()) ? FText::FromString(Component->GetOwner()->GetActorLabel()) : LOCTEXT("PCGLogMissingComponent", "MissingComponent");
+
+			if (Summary.IsEmpty())
+			{
+				Summary = FText::Format(LOCTEXT("NodeTooltipLogWithActorEmpty", "[{0}] {1}: {2}"), ActorName, MessageVerbosity, LogEntry.Message);
+			}
+			else
+			{
+				Summary = FText::Format(LOCTEXT("NodeTooltipLogWithActor", "{0}\n[{1}] {2}: {3}"), Summary, ActorName, MessageVerbosity, LogEntry.Message);
+			}
+		}
+		else
+		{
+			if (Summary.IsEmpty())
+			{
+				Summary = FText::Format(LOCTEXT("NodeTooltipLogEmpty", "{1}: {2}"), MessageVerbosity, LogEntry.Message);
+			}
+			else
+			{
+				Summary = FText::Format(LOCTEXT("NodeTooltipLog", "{0}\n{1}: {2}"), Summary, MessageVerbosity, LogEntry.Message);
+			}
+		}
+
+		MinVerbosity = FMath::Min(MinVerbosity, LogEntry.Verbosity);
+	}
+
+	// Check log level for all entries, not only the first entries
+	for (int32 LogIndex = NumLogs; LogIndex < InLogs.Num(); ++LogIndex)
+	{
+		const FPCGNodeLogEntry& LogEntry = InLogs[LogIndex];
+		MinVerbosity = FMath::Min(MinVerbosity, LogEntry.Verbosity);
+	}
+
+	// Finally, if we had at most the limit of entries, we'll add an ellipsis.
+	if (InLogs.Num() > PCGNodeVisualLogsConstants::MaxLogsInSummary)
+	{
+		Summary = FText::Format(LOCTEXT("NodeTooltipEllipsis", "{0}\n..."), Summary);
+	}
+
+	if (OutMinimumVerbosity)
+	{
+		*OutMinimumVerbosity = MinVerbosity;
 	}
 
 	return Summary;
 }
 
+
+FText FPCGNodeVisualLogs::GetLogsSummaryText(const UPCGNode* InNode, ELogVerbosity::Type& OutMinimumVerbosity) const
+{
+	FPCGPerNodeVisualLogs Logs;
+	TArray<const UPCGComponent*> Components;
+	GetLogs(InNode, Logs, Components);
+
+	return GetSummaryText(Logs, &Components, &OutMinimumVerbosity);
+}
+
 FText FPCGNodeVisualLogs::GetLogsSummaryText(const FPCGStack& InBaseStack, ELogVerbosity::Type* OutMinimumVerbosity) const
 {
-	FReadScopeLock ScopedReadLock(LogsLock);
-
-	FText Summary = FText::GetEmpty();
-
-	if (OutMinimumVerbosity)
-	{
-		*OutMinimumVerbosity = ELogVerbosity::All;
-	}
-
-	int32 LogCounter = 0;
-
-	for (const TPair<FPCGStack, FPCGPerNodeVisualLogs>& Entry : StackToLogs)
-	{
-		if (!Entry.Key.BeginsWith(InBaseStack))
-		{
-			continue;
-		}
-
-		const FPCGPerNodeVisualLogs& NodeLogs = Entry.Value;
-
-		for (int32 LogIndex = 0; LogIndex < NodeLogs.Num(); ++LogIndex)
-		{
-			++LogCounter;
-
-			if (LogCounter > MaxLogsInSummary)
-			{
-				Summary = FText::Format(FText::FromString(TEXT("{0}\n...")), Summary);
-				return Summary;
-			}
-
-			if (LogCounter > 1)
-			{
-				Summary = FText::Format(FText::FromString(TEXT("{0}\n")), Summary);
-			}
-
-			if (OutMinimumVerbosity)
-			{
-				*OutMinimumVerbosity = FMath::Min(*OutMinimumVerbosity, NodeLogs[LogIndex].Verbosity);
-			}
-
-			const FText MessageVerbosity = NodeLogs[LogIndex].Verbosity == ELogVerbosity::Warning ? FText::FromString(TEXT("Warning")) : FText::FromString(TEXT("Error"));
-			Summary = FText::Format(LOCTEXT("NodeTooltipLog", "{0}{1}: {2}"), Summary, MessageVerbosity, NodeLogs[LogIndex].Message);
-		}
-	}
-
-	return Summary;
+	return GetSummaryText(GetLogs(InBaseStack), nullptr, OutMinimumVerbosity);
 }
 
 void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)

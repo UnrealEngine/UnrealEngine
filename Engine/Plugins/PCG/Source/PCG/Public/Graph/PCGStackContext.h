@@ -24,7 +24,7 @@ struct PCG_API FPCGStackFrame
 {
 	GENERATED_BODY()
 
-	FPCGStackFrame() {}
+	FPCGStackFrame() = default;
 
 	explicit FPCGStackFrame(const UObject* InObject)
 	{
@@ -146,6 +146,9 @@ public:
 
 	/** If current frame (top of stack) corresponds to a node returns that node, otherwise returns null. */
 	const UPCGNode* GetCurrentFrameNode() const;
+
+	/** Gets the node from the node frame closest to the top of the stack (most recent), or null if no such node present. */
+	const UPCGNode* GetNodeForCurrentFrame() const;
 
 	/** Stack has a frame corresponding to the given object. */
 	bool HasObject(const UObject* InObject) const;

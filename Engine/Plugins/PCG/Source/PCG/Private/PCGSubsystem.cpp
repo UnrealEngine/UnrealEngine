@@ -1791,7 +1791,7 @@ void UPCGSubsystem::ClearExecutionMetadata(UPCGComponent* InComponent)
 	ClearExecutionMetadata(Stack);
 }
 
-TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph)
+TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame)
 {
 	FReadScopeLock Lock(ExecutedStacksLock);
 
@@ -1799,7 +1799,8 @@ TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const UPCGComponent* InCompon
 
 	for (const FPCGStack& Stack : ExecutedStacks)
 	{
-		if ((!InComponent || Stack.GetRootComponent() == InComponent) && Stack.GetGraphForCurrentFrame() == InSubgraph)
+		if ((!InComponent || Stack.GetRootComponent() == InComponent) && 
+			((bOnlyWithSubgraphAsCurrentFrame && Stack.GetGraphForCurrentFrame() == InSubgraph) || (!bOnlyWithSubgraphAsCurrentFrame && Stack.HasObject(InSubgraph))))
 		{
 			MatchingStacks.Add(Stack);
 		}

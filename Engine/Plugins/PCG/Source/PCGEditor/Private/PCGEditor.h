@@ -51,6 +51,9 @@ public:
 	/** Sets the execution stack that want to inspect. */
 	void SetStackBeingInspected(const FPCGStack& FullStack);
 
+	/** Sets the execution stack from another editor, which will set directly in the debug object tree view. */
+	void SetStackBeingInspectedFromAnotherEditor(const FPCGStack& FullStack);
+
 	/** Clear current inspection. */
 	void ClearStackBeingInspected();
 

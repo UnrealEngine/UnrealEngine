@@ -10,6 +10,7 @@
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
+#include "PCGEditorStyle.h"
 
 #include "PropertyCustomizationHelpers.h"
 #include "Selection.h"
@@ -29,56 +30,107 @@ namespace PCGEditorGraphDebugObjectTree
 	{
 		const UObject* ItemObject = Item->GetObject();
 
-		if (Item->IsDebuggable())
+		if (!IsValid(ItemObject))
 		{
 			OutBrush = FAppStyle::Get().GetBrush("LevelEditor.Tabs.Debug");
 		}
-		else if (IsValid(ItemObject) && ItemObject->IsA<AActor>())
+		else if (ItemObject->IsA<AActor>())
 		{
 			OutBrush = FSlateIconFinder::FindIconBrushForClass(ItemObject->GetClass());
 		}
 		else
 		{
-			OutBrush = Item->IsExpanded() ? FAppStyle::Get().GetBrush("Icons.FolderOpen") : FAppStyle::Get().GetBrush("Icons.FolderClosed");
+			OutBrush = FSlateIconFinder::FindIconBrushForClass(UPCGGraph::StaticClass());
 		}
 
 		OutColorAndOpacity = Item->IsDebuggable() ? FLinearColor::White : FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
 	}
 
-	void GetErrorIconState(FPCGEditorGraphDebugObjectItemPtr Item, EVisibility& OutIconVisibility, FText& OutIconTooltipText, FLinearColor& OutColorAndOpacity)
+	void GetErrorInfo(FPCGEditorGraphDebugObjectItemPtr Item, EVisibility& OutIconVisibility, FText& OutIconTooltipText, FLinearColor& OutIconColorAndOpacity, FLinearColor& OutRowTextColorAndOpacity)
 	{
+		OutIconVisibility = EVisibility::Hidden;
 		OutIconTooltipText = FText();
-		OutColorAndOpacity = FLinearColor::White;
+		OutIconColorAndOpacity = FLinearColor::White;
+		OutRowTextColorAndOpacity = FLinearColor::White;
 
+		if (!ensure(Item->GetPCGStack()))
+		{
+			return;
+		}
+
+		ELogVerbosity::Type MinLocalVerbosity = ELogVerbosity::All;
 		ELogVerbosity::Type MinVerbosity = ELogVerbosity::All;
 
 		if (const UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance())
 		{
-			if (Item->GetPCGStack())
+			FPCGPerNodeVisualLogs Logs;
+			Subsystem->GetNodeVisualLogs().ForAllMatchingLogs(*Item->GetPCGStack(), [&Item, &Logs, &MinLocalVerbosity](const FPCGStack& InStack, const FPCGPerNodeVisualLogs& InLogs)
 			{
-				OutIconTooltipText = Subsystem->GetNodeVisualLogs().GetLogsSummaryText(*Item->GetPCGStack(), &MinVerbosity);
-			}
-			else
-			{
-				for (const FPCGEditorGraphDebugObjectItemPtr& Child : Item->GetChildren())
+				// Need to verify this, and clarify this when it's a loop item.
+				// i.e. should get the graph + loop index and compare
+				if (Item->GetPCGStack()->GetGraphForCurrentFrame() == InStack.GetGraphForCurrentFrame())
 				{
-					if (Child->GetPCGStack())
+					for (const FPCGNodeLogEntry& LogEntry : InLogs)
 					{
-						OutIconTooltipText = Subsystem->GetNodeVisualLogs().GetLogsSummaryText(*Child->GetPCGStack(), &MinVerbosity);
-						break;
+						MinLocalVerbosity = FMath::Min(MinLocalVerbosity, LogEntry.Verbosity);
 					}
 				}
-			}
+
+				Logs.Append(InLogs);
+				return true;
+			});
+
+			OutIconTooltipText = Subsystem->GetNodeVisualLogs().GetSummaryText(Logs, nullptr, &MinVerbosity);
 		}
 
 		OutIconVisibility = OutIconTooltipText.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible;
 
+		constexpr FLinearColor WarningColor(1.0f, 0.75f, 0.0f, 0.9f);
+		constexpr FLinearColor ErrorColor(1.0f, 0.0f, 0.0f, 0.9f);
+
+		if (MinLocalVerbosity < ELogVerbosity::All)
+		{
+			OutRowTextColorAndOpacity = MinLocalVerbosity <= ELogVerbosity::Error ? ErrorColor : WarningColor;
+		}
+
 		if (MinVerbosity < ELogVerbosity::All)
 		{
-			constexpr FLinearColor WarningColor(1.0f, 0.75f, 0.0f, 0.9f);
-			constexpr FLinearColor ErrorColor(1.0f, 0.0f, 0.0f, 0.9f);
+			OutIconColorAndOpacity = MinVerbosity <= ELogVerbosity::Error ? ErrorColor : WarningColor;
+		}
+	}
 
-			OutColorAndOpacity = MinVerbosity <= ELogVerbosity::Error ? ErrorColor : WarningColor;
+	FString GetStringFromName(FName InName, bool bForSorting)
+	{
+		if (bForSorting)
+		{
+			return InName.GetPlainNameString() + FString::Printf(TEXT("%06d"), InName.GetNumber());
+		}
+		else
+		{
+			return InName.ToString();
+		}
+	}
+
+	FSlateFontInfo GetRowFont(FPCGEditorGraphDebugObjectItemPtr Item)
+	{
+		const bool bUseBold = Item->IsSelected();
+		const bool bUseItalic = Item->IsDynamic();
+
+		if (!bUseBold && !bUseItalic)
+		{
+			return FAppStyle::GetFontStyle("NormalFont");
+		}
+		else if (bUseBold && !bUseItalic)
+		{
+			return FAppStyle::GetFontStyle("NormalFontBold");
+		}
+		else if (!bUseBold && bUseItalic)
+		{
+			return FAppStyle::GetFontStyle("NormalFontItalic");
+		}
+		else
+		{
+			return FAppStyle::GetFontStyle("NormalFontBoldItalic");
 		}
 	}
 }
@@ -122,7 +174,7 @@ void FPCGEditorGraphDebugObjectItem::SortChildren(bool bIsAscending, bool bIsRec
 		}
 
 		// Otherwise fall back to alphanumeric order.
-		return (InLHS->GetLabel() < InRHS->GetLabel()) == bIsAscending;
+		return (InLHS->GetLabel(/*bForSorting=*/true) < InRHS->GetLabel(/*bForSorting=*/true)) == bIsAscending;
 	});
 
 	if (bIsRecursive)
@@ -142,16 +194,16 @@ void FPCGEditorGraphDebugObjectItem::OnObjectsReplaced(const TMap<UObject*, UObj
 	}
 }
 
-FString FPCGEditorGraphDebugObjectItem_Actor::GetLabel() const
+FString FPCGEditorGraphDebugObjectItem_Actor::GetLabel(bool bForSorting) const
 {
 	return Actor.IsValid() ? Actor->GetActorNameOrLabel() : FString();
 }
 
-FString FPCGEditorGraphDebugObjectItem_PCGComponent::GetLabel() const
+FString FPCGEditorGraphDebugObjectItem_PCGComponent::GetLabel(bool bForSorting) const
 {
 	if (PCGComponent.IsValid() && PCGGraph.IsValid())
 	{
-		return PCGComponent->GetName() + FString(TEXT(" - ") + PCGGraph->GetName());
+		return PCGEditorGraphDebugObjectTree::GetStringFromName(PCGComponent->GetFName(), bForSorting) + FString(TEXT(" - ")) + PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting);
 	}
 
 	return FString();
@@ -167,17 +219,24 @@ void FPCGEditorGraphDebugObjectItem_PCGComponent::OnObjectsReplaced(const TMap<U
 	}
 }
 
-FString FPCGEditorGraphDebugObjectItem_PCGSubgraph::GetLabel() const
+FString FPCGEditorGraphDebugObjectItem_PCGSubgraph::GetLabel(bool bForSorting) const
 {
 	if (PCGNode.IsValid() && PCGGraph.IsValid())
 	{
-		return PCGNode->GetName() + FString(TEXT(" - ") + PCGGraph->GetName());
+		if (PCGNode->HasAuthoredTitle())
+		{
+			return PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting) + FString(TEXT(" - ")) + PCGNode->GetAuthoredTitleLine().ToString();
+		}
+		else
+		{
+			return PCGEditorGraphDebugObjectTree::GetStringFromName(PCGGraph->GetFName(), bForSorting) + FString(TEXT(" - ")) + PCGEditorGraphDebugObjectTree::GetStringFromName(PCGNode->GetFName(), bForSorting);
+		}
 	}
 
 	return FString();
 }
 
-FString FPCGEditorGraphDebugObjectItem_PCGLoopIndex::GetLabel() const
+FString FPCGEditorGraphDebugObjectItem_PCGLoopIndex::GetLabel(bool bForSorting) const
 {
 	return FString::Format(TEXT("{0}"), { LoopIndex });
 }
@@ -198,7 +257,8 @@ void SPCGEditorGraphDebugObjectItemRow::Construct(const FArguments& InArgs, cons
 	FText ErrorIconTooltipText;
 	EVisibility ErrorIconVisibility;
 	FLinearColor ErrorIconColorAndOpacity;
-	PCGEditorGraphDebugObjectTree::GetErrorIconState(InItem, ErrorIconVisibility, ErrorIconTooltipText, ErrorIconColorAndOpacity);
+	FLinearColor RowTextColorAndOpacity;
+	PCGEditorGraphDebugObjectTree::GetErrorInfo(InItem, ErrorIconVisibility, ErrorIconTooltipText, ErrorIconColorAndOpacity, RowTextColorAndOpacity);
 	
 	ChildSlot
 	[
@@ -217,8 +277,9 @@ void SPCGEditorGraphDebugObjectItemRow::Construct(const FArguments& InArgs, cons
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(Item->GetLabel()))
+			.Font_Lambda([this]() { return PCGEditorGraphDebugObjectTree::GetRowFont(Item); })
 			// Highlight based on data available for currently inspected node. Computed dynamically in lambda to respond to inspection changes.
-			.ColorAndOpacity_Lambda([this] { return Item->IsGrayedOut() ? FColor(75, 75, 75) : FColor::White; })
+			.ColorAndOpacity_Lambda([this, RowTextColorAndOpacity](){ return Item->IsGrayedOut() ? FColor(75, 75, 75) : RowTextColorAndOpacity; })
 		]
 		+SHorizontalBox::Slot()
 		.AutoWidth()
@@ -290,11 +351,6 @@ void SPCGEditorGraphDebugObjectTree::Construct(const FArguments& InArgs, TShared
 		LOCTEXT("SetDebugObject", "Set debug object from Level Editor selection."),
 		TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &SPCGEditorGraphDebugObjectTree::IsSetDebugObjectFromSelectionButtonEnabled)));
 
-	const TSharedRef<SWidget> BrowseButton = PropertyCustomizationHelpers::MakeBrowseButton(
-		FSimpleDelegate::CreateSP(this, &SPCGEditorGraphDebugObjectTree::SelectedDebugObject_OnClicked),
-		LOCTEXT("DebugSelectActor", "Select and frame the debug actor in the Level Editor."),
-		TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &SPCGEditorGraphDebugObjectTree::IsSelectDebugObjectButtonEnabled)));
-
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -315,7 +371,17 @@ void SPCGEditorGraphDebugObjectTree::Construct(const FArguments& InArgs, TShared
 			.VAlign(VAlign_Center)
 			.Padding(4.0f)
 			[
-				BrowseButton
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnClicked(this, &SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked)
+				.IsEnabled(this, &SPCGEditorGraphDebugObjectTree::IsFocusOnDebugObjectButtonEnabled)
+				.ToolTipText(LOCTEXT("DebugSelectActor", "Select and frame the debug actor in the Level Editor."))
+				.ContentPadding(0.0f)
+				[
+					SNew(SImage)
+					.Image(FPCGEditorStyle::Get().GetBrush("PCG.Editor.ZoomToSelection"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
 			]
 		]
 		+SVerticalBox::Slot()
@@ -376,31 +442,6 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 	}
 }
 
-void SPCGEditorGraphDebugObjectTree::SetDebugObjectSelection(const FPCGStack& FullStack)
-{
-	bDisableDebugObjectChangeNotification = true;
-
-	for (FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
-	{
-		const FPCGStack* ItemStack = Item->GetPCGStack();
-		const bool bSelected = ItemStack && *ItemStack == FullStack;
-
-		DebugObjectTreeView->SetItemSelection(Item, bSelected);
-
-		if (bSelected)
-		{
-			FPCGEditorGraphDebugObjectItemPtr Parent = Item->GetParent();
-			while (Parent)
-			{
-				DebugObjectTreeView->SetItemExpansion(Parent, true);
-				Parent = Parent->GetParent();
-			}
-		}
-	}
-
-	bDisableDebugObjectChangeNotification = false;
-}
-
 void SPCGEditorGraphDebugObjectTree::OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)
 {
 	for (FPCGEditorGraphDebugObjectItemPtr& GraphItem : AllGraphItems)
@@ -439,7 +480,7 @@ void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCG
 	RequestRefresh();
 }
 
-void SPCGEditorGraphDebugObjectTree::SelectedDebugObject_OnClicked() const
+FReply SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked() const
 {
 	if (UPCGComponent* PCGComponent = PCGEditor.Pin()->GetPCGComponentBeingInspected())
 	{
@@ -452,9 +493,11 @@ void SPCGEditorGraphDebugObjectTree::SelectedDebugObject_OnClicked() const
 			GEditor->SelectComponent(PCGComponent, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
 		}
 	}
+
+	return FReply::Handled();
 }
 
-bool SPCGEditorGraphDebugObjectTree::IsSelectDebugObjectButtonEnabled() const
+bool SPCGEditorGraphDebugObjectTree::IsFocusOnDebugObjectButtonEnabled() const
 {
 	return PCGEditor.IsValid() && (PCGEditor.Pin()->GetPCGComponentBeingInspected() != nullptr);
 }
@@ -500,29 +543,127 @@ void SPCGEditorGraphDebugObjectTree::SetDebugObjectFromSelection_OnClicked()
 
 			for (const FPCGStack& Stack : StackContext.GetStacks())
 			{
-				FPCGEditorGraphDebugObjectItemPtr* DebugObjectItem = AllGraphItems.FindByPredicate([&PCGComponent, &Stack](const FPCGEditorGraphDebugObjectItemPtr Item)
+				if (SetDebugObjectFromStack(Stack))
 				{
-					return Item->GetPCGComponent() == PCGComponent && *Item->GetPCGStack() == Stack;
-				});
-
-				if (DebugObjectItem)
-				{
-					DebugObjectTreeView->SetSingleExpandedItem(*DebugObjectItem);
-
-					FPCGEditorGraphDebugObjectItemPtr Parent = DebugObjectItem->Get()->GetParent();
-					while (Parent)
-					{
-						DebugObjectTreeView->SetItemExpansion(Parent, true);
-						Parent = Parent->GetParent();
-					}
-
-					DebugObjectTreeView->SetSelection(*DebugObjectItem);
-					DebugObjectTreeView->RequestScrollIntoView(*DebugObjectItem);
 					break;
 				}
 			}
 		}
 	}
+}
+
+bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStackFromAnotherEditor(const FPCGStack& InStack)
+{
+	RefreshTree();
+	return SetDebugObjectFromStack(InStack);
+}
+
+bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStack(const FPCGStack& InStack)
+{
+	if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(InStack))
+	{
+		ExpandAndSelectDebugObject(Item);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+void SPCGEditorGraphDebugObjectTree::ExpandAndSelectDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem)
+{
+	if (!InItem)
+	{
+		return;
+	}
+
+	FPCGEditorGraphDebugObjectItemPtr Parent = InItem->GetParent();
+	while (Parent)
+	{
+		DebugObjectTreeView->SetItemExpansion(Parent, true);
+		Parent = Parent->GetParent();
+	}
+
+	DebugObjectTreeView->SetSelection(InItem);
+	DebugObjectTreeView->RequestScrollIntoView(InItem);
+}
+
+FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetItemFromStack(const FPCGStack& InStack) const
+{
+	for (const FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+	{
+		if (Item->GetPCGStack() && *(Item->GetPCGStack()) == InStack)
+		{
+			return Item;
+		}
+	}
+
+	return nullptr;
+}
+
+bool SPCGEditorGraphDebugObjectTree::GetFirstStackFromSelection(const UPCGNode* InNode, const UPCGGraph* InGraph, FPCGStack& OutStack) const
+{
+	if (SelectedStack.GetStackFrames().IsEmpty())
+	{
+		return false;
+	}
+
+	for (const FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+	{
+		const FPCGStack* ItemStack = Item->GetPCGStack();
+
+		// Early validation - common stack
+		if (!ItemStack || !ItemStack->BeginsWith(SelectedStack))
+		{
+			continue;
+		}
+
+		// Then let's find the occurrence of the node
+		const TArray<FPCGStackFrame>& ItemStackFrames = ItemStack->GetStackFrames();
+		
+		const UPCGNode* ItemNode = nullptr;
+		int NodeIndex = SelectedStack.GetStackFrames().Num();
+		while (NodeIndex < ItemStackFrames.Num())
+		{
+			ItemNode = Cast<const UPCGNode>(ItemStackFrames[NodeIndex].Object.Get());
+			if (ItemNode)
+			{
+				break;
+			}
+			else
+			{
+				++NodeIndex;
+			}
+		}
+
+		if (ItemNode != InNode)
+		{
+			continue;
+		}
+
+		// And make sure the graph that's somewhere after it in the stack is present
+		// Implementation note: the graph is either the next (static) or the second next in the stack.
+		const UPCGGraph* ItemGraph = nullptr;
+
+		if (ItemStackFrames.IsValidIndex(NodeIndex + 1))
+		{
+			ItemGraph = Cast<const UPCGGraph>(ItemStackFrames[NodeIndex + 1].Object.Get());
+		}
+
+		if (!ItemGraph && ItemStackFrames.IsValidIndex(NodeIndex + 2))
+		{
+			ItemGraph = Cast<const UPCGGraph>(ItemStackFrames[NodeIndex + 2].Object.Get());
+		}
+
+		if (ItemGraph && (!InGraph || ItemGraph == InGraph))
+		{
+			OutStack = *Item->GetPCGStack();
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void SPCGEditorGraphDebugObjectTree::UpdateIsSetDebugObjectFromSelectionEnabled()
@@ -672,7 +813,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 		};
 
 		// Generic function to create the subgraph/loop item and hook it up to the parent properly
-		auto AddSubgraphOrLoopItemToStack = [&Stack, &InOutStackToItem, &AddToGraphItemsAndAttachItemToParent](const UPCGGraph* InGraph, const UPCGNode* InSubgraphNode, int FrameCutoff, bool bInIsDebuggable, bool bInDisplayGrayedOut)
+		auto AddSubgraphOrLoopItemToStack = [&Stack, &InOutStackToItem, &AddToGraphItemsAndAttachItemToParent](const UPCGGraph* InGraph, const UPCGNode* InSubgraphNode, int FrameCutoff, bool bInIsDebuggable, bool bInDisplayGrayedOut, bool bIsDynamic)
 		{
 			FPCGStack GraphStack = Stack;
 			GraphStack.GetStackFramesMutable().SetNum(FrameCutoff);
@@ -681,7 +822,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 			{
 				FPCGEditorGraphDebugObjectItemPtr GraphItem = InOutStackToItem.Emplace(
 					GraphStack,
-					MakeShared<FPCGEditorGraphDebugObjectItem_PCGSubgraph>(InSubgraphNode, InGraph, GraphStack, bInIsDebuggable, bInDisplayGrayedOut));
+					MakeShared<FPCGEditorGraphDebugObjectItem_PCGSubgraph>(InSubgraphNode, InGraph, GraphStack, bInIsDebuggable, bInDisplayGrayedOut, bIsDynamic));
 
 				AddToGraphItemsAndAttachItemToParent(GraphStack, GraphItem);
 			}
@@ -725,7 +866,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 				// Previous stack was node, therefore static subgraph.
 				else if (const UPCGNode* SubgraphNode = Cast<const UPCGNode>(PreviousStackFrame.Object.Get()))
 				{
-					AddSubgraphOrLoopItemToStack(StackGraph, SubgraphNode, FrameIndex + 1, bIsDebuggable, bDisplayGrayedOut);
+					AddSubgraphOrLoopItemToStack(StackGraph, SubgraphNode, FrameIndex + 1, bIsDebuggable, bDisplayGrayedOut, /*bIsDynamic=*/false);
 				}
 				// Previous stack was loop index, therefore loop subgraph.
 				else if (FrameIndex >= 2 && (PreviousStackFrame.LoopIndex != INDEX_NONE))
@@ -734,7 +875,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 					if (ensure(LoopSubgraphNode))
 					{
 						// Take the stack up to the looped subgraph node, add a item for the node + graph
-						AddSubgraphOrLoopItemToStack(StackGraph, LoopSubgraphNode, FrameIndex - 1, /*bIsDebuggable=*/false, /*bIsGrayedOut=*/false);
+						AddSubgraphOrLoopItemToStack(StackGraph, LoopSubgraphNode, FrameIndex - 1, /*bIsDebuggable=*/false, /*bIsGrayedOut=*/false, /*bIsDynamic=*/true);
 
 						// Take full stack up until this point which will be the unique stack for the loop iteration.
 						FPCGStack LoopIterationStack = Stack;
@@ -756,20 +897,8 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 					const UPCGNode* DynamicSubgraphNode = Cast<const UPCGNode>(StackFrames[FrameIndex - 2].Object.Get());
 					if (DynamicSubgraphNode)
 					{
-						AddSubgraphOrLoopItemToStack(StackGraph, DynamicSubgraphNode, FrameIndex + 1, bIsDebuggable, bDisplayGrayedOut);
+						AddSubgraphOrLoopItemToStack(StackGraph, DynamicSubgraphNode, FrameIndex + 1, bIsDebuggable, bDisplayGrayedOut, /*bIsDynamic=*/true);
 					}
-				}
-			}
-
-			// Check if any of the remaining stack frames contain valid debug targets - invocations of the current edited graph.
-			// If not then we will abandon this stack, pruning the tree.
-			bRemainingStackContainsEditedGraph = false;
-			for (int RemainingFrameIndex = FrameIndex + 1; RemainingFrameIndex < StackFrames.Num(); ++RemainingFrameIndex)
-			{
-				if (StackFrames[RemainingFrameIndex].Object == GraphBeingEdited)
-				{
-					bRemainingStackContainsEditedGraph = true;
-					break;
 				}
 			}
 		}
@@ -802,7 +931,7 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>> ActorItems;
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr> StackToItem;
 
-		TArray<FPCGStack> GraphStacks = Subsystem->GetExecutedStacks(nullptr, PCGGraph);
+		TArray<FPCGStack> GraphStacks = Subsystem->GetExecutedStacks(nullptr, PCGGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false);
 		TMap<const UPCGComponent*, TArray<FPCGStack>> ComponentsGraphStacks;
 		for (FPCGStack& GraphStack : GraphStacks)
 		{
@@ -852,7 +981,7 @@ void SPCGEditorGraphDebugObjectTree::SortTreeItems(bool bIsAscending, bool bIsRe
 {
 	RootItems.Sort([bIsAscending](const FPCGEditorGraphDebugObjectItemPtr& InLHS, const FPCGEditorGraphDebugObjectItemPtr& InRHS)
 	{
-		return (InLHS->GetLabel() < InRHS->GetLabel()) == bIsAscending;
+		return (InLHS->GetLabel(/*bForSorting=*/true) < InRHS->GetLabel(/*bForSorting=*/true)) == bIsAscending;
 	});
 
 	if (bIsRecursive)
@@ -871,34 +1000,23 @@ void SPCGEditorGraphDebugObjectTree::RestoreTreeState()
 	ExpandedStacks.Empty(ExpandedStacksBefore.Num());
 	for (const FPCGStack& ExpandedStack : ExpandedStacksBefore)
 	{
-		for (FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+		if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(ExpandedStack))
 		{
-			const FPCGStack* ItemStack = Item->GetPCGStack();
-
-			if (ItemStack && *ItemStack == ExpandedStack)
-			{
-				DebugObjectTreeView->SetItemExpansion(Item, true);
-			}
+			DebugObjectTreeView->SetItemExpansion(Item, true);
 		}
 	}
 
 	bool bFoundMatchingStack = false;
 
 	// Try to restore user item selection by exact matching.
-	for (FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+	if (FPCGEditorGraphDebugObjectItemPtr ExactMatchItem = GetItemFromStack(SelectedStack))
 	{
-		const FPCGStack* ItemStack = Item->GetPCGStack();
-
-		if (ItemStack && SelectedStack == *ItemStack)
+		if (!DebugObjectTreeView->IsItemSelected(ExactMatchItem))
 		{
-			if (!DebugObjectTreeView->IsItemSelected(Item))
-			{
-				DebugObjectTreeView->SetItemSelection(Item, true);
-			}
-			
-			bFoundMatchingStack = true;
-			break;
+			DebugObjectTreeView->SetItemSelection(ExactMatchItem, true);
 		}
+
+		bFoundMatchingStack = true;
 	}
 
 	// Try to restore user item selection by fuzzy matching (e.g. share the same owner) if no exactly matching stack was found.
@@ -1032,10 +1150,10 @@ UPCGGraph* SPCGEditorGraphDebugObjectTree::GetPCGGraph() const
 TSharedRef<ITableRow> SPCGEditorGraphDebugObjectTree::MakeTreeRowWidget(FPCGEditorGraphDebugObjectItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable)
 {
 	return SNew( STableRow<TSharedPtr<SPCGEditorGraphDebugObjectItemRow>>, InOwnerTable)
-		[
-			SNew(SPCGEditorGraphDebugObjectItemRow, InOwnerTable, InItem)
-				.OnDoubleClickFunc([this](const FPCGEditorGraphDebugObjectItemPtr& Item) { ExpandAndSelectDebugObject(Item); } )
-		];
+	[
+		SNew(SPCGEditorGraphDebugObjectItemRow, InOwnerTable, InItem)
+		.OnDoubleClickFunc([this](const FPCGEditorGraphDebugObjectItemPtr& Item) { ExpandAndSelectFirstLeafDebugObject(Item); } )
+	];
 }
 
 void SPCGEditorGraphDebugObjectTree::OnGetChildren(FPCGEditorGraphDebugObjectItemPtr InItem, TArray<FPCGEditorGraphDebugObjectItemPtr>& OutChildren) const
@@ -1057,6 +1175,12 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 	if (InSelectInfo != ESelectInfo::Direct)
 	{
 		PreviouslySelectedStack = SelectedStack;
+	}
+
+	// Unmark the previously selected object
+	if (FPCGEditorGraphDebugObjectItemPtr PreviousItem = GetItemFromStack(SelectedStack))
+	{
+		PreviousItem->SetSelected(false);
 	}
 
 	// Reset selected item information.
@@ -1089,19 +1213,71 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 		}
 	}
 
-	if (bDisableDebugObjectChangeNotification)
-	{
-		return;
-	}
+	// Backup selected stack if we're going to jump elsewhere
+	SelectedStackBeforeCulling = SelectedStack;
+
+	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
 
 	// Only attempt to inspect stacks that correspond to the edited graph. Other graphs need to be inspected in their own editor.
-	if (InItem && SelectedStack.GetGraphForCurrentFrame() == PCGEditor.Pin()->GetPCGGraph())
+	if (InItem)
 	{
-		PCGEditor.Pin()->SetStackBeingInspected(SelectedStack);
+		// Basically - if the selection is something from "upstream", then we can clear the stack being inspected.
+		if (SelectedStack.HasObject(CurrentGraph))
+		{
+			const UPCGNode* LastNode = nullptr;
+
+			// Two things should happen here:
+			// If the last graph in the stack is the current graph, then we can just use that as the selected stack
+			// Otherwise, we'll cut the stack down to the last instance of this graph, and instead move the editor selection
+			// to the first node after the graph
+			TArray<FPCGStackFrame>& StackFrames = SelectedStack.GetStackFramesMutable();
+			while(!StackFrames.IsEmpty())
+			{
+				const UObject* LastObject = StackFrames.Last().Object.Get();
+				if (LastObject == CurrentGraph)
+				{
+					break;
+				}
+				else if (const UPCGNode* Node = Cast<const UPCGNode>(LastObject))
+				{
+					LastNode = Node;
+				}
+
+				StackFrames.Pop();
+			}
+
+			if (ensure(!SelectedStack.GetStackFrames().IsEmpty()))
+			{
+				PCGEditor.Pin()->SetStackBeingInspected(SelectedStack);
+
+				if (LastNode)
+				{
+					PCGEditor.Pin()->JumpToNode(LastNode);
+				}
+			}
+			else
+			{
+				PCGEditor.Pin()->ClearStackBeingInspected();
+			}
+		}
+		else
+		{
+			// Selected an upstream item - let's clear the stack
+			PCGEditor.Pin()->ClearStackBeingInspected();
+		}
 	}
 	else
 	{
 		PCGEditor.Pin()->ClearStackBeingInspected();
+	}
+
+	// Finally mark the selected item as selected
+	if (SelectedStack.GetGraphForCurrentFrame() == CurrentGraph)
+	{
+		if (FPCGEditorGraphDebugObjectItemPtr CurrentSelectedItem = GetItemFromStack(SelectedStack))
+		{
+			CurrentSelectedItem->SetSelected(true);
+		}
 	}
 }
 
@@ -1146,40 +1322,50 @@ void SPCGEditorGraphDebugObjectTree::OnSetExpansionRecursive(FPCGEditorGraphDebu
 	}
 }
 
-void SPCGEditorGraphDebugObjectTree::ExpandAndSelectDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem)
+void SPCGEditorGraphDebugObjectTree::ExpandAndSelectFirstLeafDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem)
 {
 	if (!InItem.IsValid())
 	{
 		return;
 	}
 
-	// Expand this item in the tree view.
-	OnSetExpansionRecursive(InItem, /*bInExpand=*/true);
+	// Regardless of what happens, we'll expand the currently selected item.
+	DebugObjectTreeView->SetItemExpansion(InItem, true);
 
-	FPCGEditorGraphDebugObjectItemPtr Item = InItem;
-	int NumChildren = 1; // If we land on the deepest item already, we should just select it regardless of how many siblings it has.
+	// Find first occurrence of tree (breadth-first) of current graph in children.
+	FPCGEditorGraphDebugObjectItemPtr ItemToSelect;
 
-	// Find the deepest entry in this branch of the tree view.
-	while (true)
+	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
+	TArray<FPCGEditorGraphDebugObjectItemPtr> ToVisit = InItem->GetChildren().Array();
+	int32 VisitIndex = 0;
+	
+	while(VisitIndex < ToVisit.Num())
 	{
-		const TSet<TSharedPtr<FPCGEditorGraphDebugObjectItem>>& Children = Item->GetChildren();
-		TSet<FPCGEditorGraphDebugObjectItemPtr>::TConstIterator It = Children.CreateConstIterator();
-
-		if (!It)
+		const FPCGEditorGraphDebugObjectItemPtr& Item = ToVisit[VisitIndex]; 
+		const FPCGStack* ItemStack = Item ? Item->GetPCGStack() : nullptr;
+		if (ItemStack)
 		{
-			break;
-		}
-		else
-		{
-			Item = *It;
-			NumChildren = Children.Num();
+			if(!ItemStack->GetStackFrames().IsEmpty() && ItemStack->GetStackFrames().Last().Object == CurrentGraph)
+			{
+				ItemToSelect = Item;
+				break;
+			}
+			else
+			{
+				ToVisit.Append(Item->GetChildren().Array());
+				++VisitIndex;
+			}
 		}
 	}
 
-	// Set the discovered item as the debug object if it is the only child.
-	if (NumChildren == 1)
+	if (ItemToSelect.IsValid())
 	{
-		DebugObjectTreeView->SetSelection(Item);
+		ExpandAndSelectDebugObject(ItemToSelect);
+	}
+	else
+	{
+		// Nothing found, just reselect the original item
+		DebugObjectTreeView->SetSelection(InItem);
 	}
 }
 
@@ -1242,13 +1428,22 @@ void SPCGEditorGraphDebugObjectTree::ContextMenu_JumpToGraphInTree()
 			}
 		}
 
-		if (JumpToPCGGraph && JumpToPCGNode)
+		if (JumpToPCGGraph)
 		{
 			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(JumpToPCGGraph);
+			IAssetEditorInstance* EditorInstance = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(JumpToPCGGraph, /*bFocusIfOpen*/true);
+			FPCGEditor* OtherPCGEditor = static_cast<FPCGEditor*>(EditorInstance);
 
-			if (IAssetEditorInstance* EditorInstance = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(JumpToPCGGraph, /*bFocusIfOpen*/true))
+			if (OtherPCGEditor)
 			{
-				static_cast<FPCGEditor*>(EditorInstance)->JumpToNode(JumpToPCGNode);
+				// Implementation note - for selection purposes we had culled the stack to be in the local referential
+				// however in the case of the jump here we want the full stack
+				OtherPCGEditor->SetStackBeingInspectedFromAnotherEditor(SelectedStackBeforeCulling);
+
+				if (JumpToPCGNode)
+				{
+					OtherPCGEditor->JumpToNode(JumpToPCGNode);
+				}
 			}
 		}
 	}

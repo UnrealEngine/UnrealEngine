@@ -208,6 +208,19 @@ const UPCGNode* FPCGStack::GetCurrentFrameNode() const
 	return StackFrames.IsEmpty() ? nullptr : Cast<const UPCGNode>(StackFrames.Last().Object.Get());
 }
 
+const UPCGNode* FPCGStack::GetNodeForCurrentFrame() const
+{
+	for (int StackIndex = GetStackFrames().Num() - 1; StackIndex >= 0; --StackIndex)
+	{
+		if (const UPCGNode* Node = Cast<const UPCGNode>(StackFrames[StackIndex].Object.Get()))
+		{
+			return Node;
+		}
+	}
+
+	return nullptr;
+}
+
 bool FPCGStack::HasObject(const UObject* InObject) const
 {
 	return !!Algo::FindByPredicate(StackFrames, [InObject](const FPCGStackFrame& Frame)

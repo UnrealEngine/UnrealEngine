@@ -40,13 +40,18 @@ public:
 
 	bool IsGrayedOut() const { return bGrayedOut; }
 
+	bool IsSelected() const { return bSelected; }
+	void SetSelected(bool bInSelected) { bSelected = bInSelected; }
+
 	/** Optional sort priority, if returns INDEX_NONE then sort will fall back to alphabetical. */
 	virtual int32 GetSortPriority() const { return INDEX_NONE; }
 
 	/** Whether this item represents a currently debuggable object for the current edited graph. */
 	virtual bool IsDebuggable() const { return false; }
+	/** Whether this item represents a dynamically executed element (as in dynamic subgraph). */
+	virtual bool IsDynamic() const { return false; }
 
-	virtual FString GetLabel() const = 0;
+	virtual FString GetLabel(bool bForSorting = false) const = 0;
 	virtual UPCGComponent* GetPCGComponent() const = 0;
 	virtual const FPCGStack* GetPCGStack() const { return nullptr; }
 	virtual const UObject* GetObject() const  = 0;
@@ -62,6 +67,7 @@ protected:
 	TSet<TSharedPtr<FPCGEditorGraphDebugObjectItem>> Children;
 	bool bIsExpanded = false;
 	bool bGrayedOut = false;
+	bool bSelected = false;
 };
 
 class FPCGEditorGraphDebugObjectItem_Actor : public FPCGEditorGraphDebugObjectItem
@@ -74,7 +80,7 @@ public:
 		PCGStack.PushFrame(InActor.Get());
 	}
 
-	virtual FString GetLabel() const override;
+	virtual FString GetLabel(bool bForSorting = false) const override;
 	virtual UPCGComponent* GetPCGComponent() const override { return nullptr; }
 	virtual const UObject* GetObject() const override { return Actor.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
@@ -103,7 +109,7 @@ public:
 		, bIsDebuggable(bInIsDebuggable)
 	{}
 
-	virtual FString GetLabel() const override;
+	virtual FString GetLabel(bool bForSorting = false) const override;
 	virtual UPCGComponent* GetPCGComponent() const override { return PCGComponent.Get(); }
 	virtual const UObject* GetObject() const override { return PCGComponent.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
@@ -130,19 +136,22 @@ public:
 		TWeakObjectPtr<const UPCGGraph> InPCGGraph,
 		const FPCGStack& InPCGStack,
 		bool bInIsDebuggable,
-		bool bInHasInspectionData)
+		bool bInHasInspectionData,
+		bool bInIsDynamic)
 		: FPCGEditorGraphDebugObjectItem(bInHasInspectionData)
 		, PCGNode(InPCGNode)
 		, PCGGraph(InPCGGraph)
 		, PCGStack(InPCGStack)
 		, bIsDebuggable(bInIsDebuggable)
+		, bIsDynamic(bInIsDynamic)
 	{}
 
-	virtual FString GetLabel() const override;
+	virtual FString GetLabel(bool bForSorting = false) const override;
 	virtual UPCGComponent* GetPCGComponent() const override { return GetParent() ? GetParent()->GetPCGComponent() : nullptr; }
 	virtual const UObject* GetObject() const override { return PCGNode.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual bool IsDebuggable() const override { return bIsDebuggable; }
+	virtual bool IsDynamic() const override { return bIsDynamic; }
 	virtual const UPCGGraph* GetPCGGraph() const override { return PCGGraph.Get(); }
 
 protected:
@@ -153,6 +162,7 @@ protected:
 
 	FPCGStack PCGStack;
 	bool bIsDebuggable = false;
+	bool bIsDynamic = false;
 };
 
 class FPCGEditorGraphDebugObjectItem_PCGLoopIndex : public FPCGEditorGraphDebugObjectItem
@@ -173,7 +183,7 @@ public:
 
 	virtual int32 GetLoopIndex() const { return LoopIndex; }
 
-	virtual FString GetLabel() const override;
+	virtual FString GetLabel(bool bForSorting = false) const override;
 	virtual UPCGComponent* GetPCGComponent() const override { return GetParent() ? GetParent()->GetPCGComponent() : nullptr; }
 	virtual const UObject* GetObject() const override { return nullptr; };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
@@ -232,13 +242,17 @@ public:
 
 	void SetNodeBeingInspected(const UPCGNode* InPCGNode);
 
-	void SetDebugObjectSelection(const FPCGStack& FullStack);
-
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
+	/** If the stack matches to an item, Expands the tree view to make that item visible and select it, and return true. Otherwise, return false. */
+	bool SetDebugObjectFromStackFromAnotherEditor(const FPCGStack& InStack);
+
+	/** Return the first stack downstream of the currently selected stack with the provided node & graph. Return false if nothing is found. */
+	bool GetFirstStackFromSelection(const UPCGNode* InNode, const UPCGGraph* InGraph, FPCGStack& OutStack) const;
+
 private:
-	void SelectedDebugObject_OnClicked() const;
-	bool IsSelectDebugObjectButtonEnabled() const;
+	FReply FocusOnDebugObject_OnClicked() const;
+	bool IsFocusOnDebugObjectButtonEnabled() const;
 
 	void SetDebugObjectFromSelection_OnClicked();
 	bool IsSetDebugObjectFromSelectionButtonEnabled() const { return IsSetDebugObjectFromSelectionEnabled.IsSet() && IsSetDebugObjectFromSelectionEnabled.GetValue(); }
@@ -266,8 +280,15 @@ private:
 	void OnExpansionChanged(FPCGEditorGraphDebugObjectItemPtr InItem, bool bInIsExpanded);
 	void OnSetExpansionRecursive(FPCGEditorGraphDebugObjectItemPtr InItem, bool bInExpand) const;
 
-	/** Expand the given row and select the deepest entry as the debug object if it is unambiguous (the only entry at its level in the tree). */
+	/** Returns the matching item from the AllGraphItems array if any. */
+	FPCGEditorGraphDebugObjectItemPtr GetItemFromStack(const FPCGStack& InStack) const;
+	/** If the stack matches to an item, Expands the tree view to make that item visible and select it, and return true. Otherwise, return false. */
+	bool SetDebugObjectFromStack(const FPCGStack& InStack);
+	/** Expands the tree view to make an item visible and select it. */
 	void ExpandAndSelectDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem);
+
+	/** Expand the given row and select the deepest entry as the debug object if it is unambiguous (the only entry at its level in the tree). */
+	void ExpandAndSelectFirstLeafDebugObject(FPCGEditorGraphDebugObjectItemPtr InItem);
 
 	TSharedPtr<SWidget> OpenContextMenu();
 
@@ -283,9 +304,6 @@ private:
 
 	bool bNeedsRefresh = false;
 
-	/** Set true to avoid broadcasting debug object change notifications when setting the object from code. */
-	bool bDisableDebugObjectChangeNotification = false;
-
 	/** Latest value for IsSetDebugObjectFromSelectionButtonEnabled */
 	TOptional<bool> IsSetDebugObjectFromSelectionEnabled;
 
@@ -294,6 +312,9 @@ private:
 
 	/** Used to retain item selection state across tree refreshes. */
 	FPCGStack SelectedStack;
+
+	/** Stack before it was culled so it's in the local state. */
+	FPCGStack SelectedStackBeforeCulling;
 
 	/** Used to retain item selection state across tree refreshes if the SelectedStack is invalidated (e.g. through BP reconstruction). */
 	TWeakObjectPtr<const UPCGGraph> SelectedGraph = nullptr;

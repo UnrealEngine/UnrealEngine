@@ -266,6 +266,14 @@ UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph()
 	return PCGEditorGraph;
 }
 
+void FPCGEditor::SetStackBeingInspectedFromAnotherEditor(const FPCGStack& FullStack)
+{
+	if (DebugObjectTreeWidget)
+	{
+		DebugObjectTreeWidget->SetDebugObjectFromStackFromAnotherEditor(FullStack);
+	}
+}
+
 void FPCGEditor::SetStackBeingInspected(const FPCGStack& FullStack)
 {
 	if (FullStack == StackBeingInspected)
@@ -2820,15 +2828,38 @@ void FPCGEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
 {
 	if (Node != nullptr)
 	{
-		if (UObject* Object = Node->GetJumpTargetForDoubleClick())
+		UObject* Object = Node->GetJumpTargetForDoubleClick();
+
+		// "Normal" node
+		if (UPCGSettings* PCGSettings = Cast<UPCGSettings>(Object))
 		{
-			if (UPCGSettings* PCGSettings = Cast<UPCGSettings>(Object))
+			JumpToDefinition(PCGSettings->GetClass());
+		}
+		else
+		{
+			const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<const UPCGEditorGraphNodeBase>(Node);
+			const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+
+			FPCGStack StackToInspect;
+
+			// If we're inspecting, we'll try to find a match in the stacks for subgraphs instead of relying on the static/template subgraph
+			if (GetStackBeingInspected() && DebugObjectTreeWidget)
 			{
-				JumpToDefinition(PCGSettings->GetClass());
+				DebugObjectTreeWidget->GetFirstStackFromSelection(PCGNode, /*Graph=*/nullptr, StackToInspect);
+				Object = const_cast<UPCGGraph*>(StackToInspect.GetGraphForCurrentFrame());
 			}
-			else
+
+			if (Object)
 			{
+				// Open other editor...
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
+				IAssetEditorInstance* EditorInstance = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Object, /*bFocusIfOpen*/true);
+
+				FPCGEditor* OtherPCGEditor = static_cast<FPCGEditor*>(EditorInstance);
+				if (OtherPCGEditor && !StackToInspect.GetStackFrames().IsEmpty())
+				{
+					OtherPCGEditor->SetStackBeingInspectedFromAnotherEditor(StackToInspect);
+				}
 			}
 		}
 	}
