@@ -724,6 +724,13 @@ public:
             return With(ResultIsSpawned).With(NewRequiredType).With(NotInReferenceableContext);
         }
 
+        SExprCtx WithOuterIsAssignmentLhs(bool X) const
+        {
+            SExprCtx Result{*this};
+            Result.bOuterIsAssignmentLhs = X;
+            return Result;
+        }
+
         SExprCtx AllowReturnFromLeadingStatementsAsSubexpressionOfReturn() const
         {
             // Allow returns in statements that are subexpressions of another return, but precede
@@ -795,6 +802,7 @@ public:
         bool bAllowReservedUnderscoreFunctionIdentifier{false}; // this is temporary while '_' is a reserved identifier for future use
         bool bAllowExternalMacroCallInNonExternalRole{false};
         bool bAllowNonInvokedReferenceToOverloadedFunction{false};
+        bool bOuterIsAssignmentLhs{false};
 
     private:
         // we don't publicly provide this function because we have special handling for also resetting
@@ -12237,8 +12245,27 @@ private:
         return &NormalType.AsChecked<CReferenceType>();
     }
 
-    TSPtr<CExpressionBase> AnalyzeSet(const TSRef<CExprSet>& Set, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> AnalyzeSet(const TSRef<CExprSet>& Set, SExprCtx ExprCtx)
     {
+        {
+            // disallow `set` outside of assignment:
+            //
+            //   set X = 5  # ok
+            //   set X      # not ok
+
+            if (!ExprCtx.bOuterIsAssignmentLhs)
+            {
+                AppendGlitch(
+                    *Set,
+                    EDiagnostic::ErrSemantic_SetExprUsedOutsideAssignment,
+                    CUTF8String("`set ...` cannot appear on its own; it can only be used in the "
+                                "left-hand side of an assignment, eg: `set X = 2`"));
+                return ReplaceNodeWithError(Set);
+            }
+
+            ExprCtx = ExprCtx.WithOuterIsAssignmentLhs(false);
+        }
+
         if (auto NewOperand = AnalyzeExpressionAst(Set->Operand().AsRef(), ExprCtx.With(InReferenceableContext)))
         {
             Set->SetOperand(Move(NewOperand));
@@ -17653,7 +17680,12 @@ private:
 
     TSPtr<CExpressionBase> AnalyzeAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
     {
-        Assignment->SetLhs(AnalyzeInPlace(Assignment->Lhs(), &CSemanticAnalyzerImpl::AnalyzeExpressionAst, ExprCtx, SExprArgs{}));
+        Assignment->SetLhs(
+            AnalyzeInPlace(
+                Assignment->Lhs(),
+                &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
+                ExprCtx.WithOuterIsAssignmentLhs(true),
+                SExprArgs{}));
 
         if (TSPtr<CExpressionBase> R = TryAnalyzeParameterCollectionVarAssignment(Assignment, ExprCtx))
         {

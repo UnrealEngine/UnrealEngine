@@ -277,6 +277,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3679, Error,   ErrSemantic_DirectTypeLacksBaseType,         	"") \
     v(3680, Error,   ErrSemantic_MissingAttribute,         	        "") \
     v(3681, Error,   ErrSemantic_DuplicateAttributeNotAllowed,      "") \
+    v(3682, Error,   ErrSemantic_SetExprUsedOutsideAssignment,      "") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
