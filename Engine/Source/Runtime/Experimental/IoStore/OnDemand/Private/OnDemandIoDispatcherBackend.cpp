@@ -1720,7 +1720,7 @@ uint32 FOnDemandIoBackend::Run()
 		.Endpoints = AvailableEps.Urls,
 		.PrimaryEndpoint = AvailableEps.Current,
 		.MaxConnectionCount = GIasHttpConnectionCount,
-		.MaxRetryCount = FMath::Max(AvailableEps.Urls.Num() + 1, GIasHttpRetryCount),
+		.MaxRetryCount = FMath::Max(AvailableEps.Urls.Num(), GIasHttpRetryCount),
 		.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
 		.bChangeEndpointAfterSuccessfulRetry = GIasHttpChangeEndpointAfterSuccessfulRetry,
 	});
