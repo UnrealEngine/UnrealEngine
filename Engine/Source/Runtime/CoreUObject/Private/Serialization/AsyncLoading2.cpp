@@ -4841,8 +4841,8 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 				}
 			}
 
-#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 			bool bIsZenPackage = true;
+#if ALT2_ENABLE_LINKERLOAD_SUPPORT
 			FPackagePath::TryFromPackageName(PackageNameToLoad, Request.PackagePath);
 
 			// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
