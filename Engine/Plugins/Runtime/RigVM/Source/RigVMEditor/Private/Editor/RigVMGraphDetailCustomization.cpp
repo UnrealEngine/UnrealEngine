@@ -2859,8 +2859,6 @@ void FRigVMGraphEnumDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 
 	for (UObject* Object : Objects)
 	{
-		ObjectsBeingCustomized.Add(Object);
-
 		if(BlueprintBeingCustomized == nullptr)
 		{
 			BlueprintBeingCustomized = Object->GetTypedOuter<URigVMBlueprint>();
@@ -2869,6 +2867,11 @@ void FRigVMGraphEnumDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 		if(GraphBeingCustomized == nullptr)
 		{
 			GraphBeingCustomized = Object->GetTypedOuter<URigVMGraph>();
+		}
+
+		if (BlueprintBeingCustomized || GraphBeingCustomized)
+		{
+			ObjectsBeingCustomized.Add(Object);
 		}
 	}
 
@@ -3584,8 +3587,6 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeHeader(TSharedRef<IPropert
 
 	for (UObject* Object : Objects)
 	{
-		ObjectsBeingCustomized.Add(Object);
-
 		if(BlueprintBeingCustomized == nullptr)
 		{
 			BlueprintBeingCustomized = Object->GetTypedOuter<URigVMBlueprint>();
@@ -3594,6 +3595,11 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeHeader(TSharedRef<IPropert
 		if(GraphBeingCustomized == nullptr)
 		{
 			GraphBeingCustomized = Object->GetTypedOuter<URigVMGraph>();
+		}
+
+		if (BlueprintBeingCustomized || GraphBeingCustomized)
+		{
+			ObjectsBeingCustomized.Add(Object);
 		}
 	}
 
@@ -3644,8 +3650,6 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeChildren(TSharedRef<IPrope
 
 	for (UObject* Object : Objects)
 	{
-		ObjectsBeingCustomized.Add(Object);
-
 		if(BlueprintBeingCustomized == nullptr)
 		{
 			BlueprintBeingCustomized = Object->GetTypedOuter<URigVMBlueprint>();
@@ -3654,6 +3658,11 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeChildren(TSharedRef<IPrope
 		if(GraphBeingCustomized == nullptr)
 		{
 			GraphBeingCustomized = Object->GetTypedOuter<URigVMGraph>();
+		}
+
+		if (BlueprintBeingCustomized || GraphBeingCustomized)
+		{
+			ObjectsBeingCustomized.Add(Object);
 		}
 	}
 
