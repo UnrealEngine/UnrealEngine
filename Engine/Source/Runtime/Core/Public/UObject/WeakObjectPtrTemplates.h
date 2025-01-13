@@ -155,6 +155,27 @@ public:
 		return StrongPtr;
 	}
 
+	/**
+	* Pin the weak pointer and get a strongptr.
+	* @param bOutPinValid true if garbage collection was not in progress, and OutResult was successfully captured, false if garbage collection was in progress and OutResult was not captured
+	* @param bEvenIfPendingKill if this is true, pendingkill objects are considered valid
+	* @return nullptr if this object is gone or the weak pointer is explicitly null, otherwise a valid uobject pointer
+	*/
+	FORCEINLINE TStrongObjectPtr<T> TryPin(bool& bOutPinValid, bool bEvenIfPendingKill) const
+	{
+		TStrongObjectPtr<T> StrongPtr;
+		StrongPtr.Attach((T*)TWeakObjectPtrBase::TryPin(bOutPinValid, bEvenIfPendingKill).Detach());
+		return StrongPtr;
+	}
+
+	/**
+	 * Pin the weak pointer as a strong ptr. This is an optimized version implying bEvenIfPendingKill=false.
+	 */
+	FORCEINLINE TStrongObjectPtr<T> TryPin(bool& bOutPinValid /*, bool bEvenIfPendingKill = false */ ) const
+	{
+		return TryPin(bOutPinValid, false);
+	}
+
 	/** Deferences the weak pointer even if its marked RF_Unreachable. This is needed to resolve weak pointers during GC (such as ::AddReferenceObjects) */
 	FORCEINLINE T* GetEvenIfUnreachable() const
 	{

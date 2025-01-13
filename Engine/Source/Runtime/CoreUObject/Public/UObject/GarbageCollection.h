@@ -115,6 +115,18 @@ public:
 	COREUOBJECT_API ~FGCScopeGuard();
 };
 
+class FGCScopeTryGuard
+{
+public:
+	COREUOBJECT_API FGCScopeTryGuard();
+	COREUOBJECT_API ~FGCScopeTryGuard();
+
+	bool LockSucceeded() const { return bLockSuccessful;}
+
+private:
+	bool bLockSuccessful = false;
+};
+
 class FGCObject;
 
 /** Information about references to objects marked as Garbage that's gather by the Garbage Collector */
