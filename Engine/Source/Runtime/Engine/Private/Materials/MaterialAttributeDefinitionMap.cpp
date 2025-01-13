@@ -17,6 +17,7 @@
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "SubstrateDefinitions.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "MaterialShared"
 
@@ -434,8 +435,7 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterial(const FGu
 	TArray<TKeyValuePair<EMaterialShadingModel, FString>> CustomPinNames;
 	EMaterialProperty Property = GMaterialPropertyAttributesMap.Find(AttributeID)->Property;
 
-	static const IConsoleVariable* SubstrateCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.substrate"));
-	const bool bSubstrateEnabled = (SubstrateCVar && SubstrateCVar->GetInt() != 0);
+	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 
 	switch (Property)
 	{

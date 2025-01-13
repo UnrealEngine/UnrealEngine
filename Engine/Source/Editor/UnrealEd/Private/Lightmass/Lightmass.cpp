@@ -59,8 +59,6 @@
 
 extern FSwarmDebugOptions GSwarmDebugOptions;
 
-bool Lightmass_IsSubstrateEnabled();
-
 //@todo_ow: Potentially move to core for sharing ?
 class FObjectMemoryWriter : public  FMemoryWriter 
 {
@@ -1441,7 +1439,7 @@ void FLightmassExporter::GetMaterialHash(const UMaterialInterface* Material, FSH
 		}
 	}
 
-	if (Lightmass_IsSubstrateEnabled())
+	if (Substrate::IsSubstrateEnabled())
 	{
 		uint32 LightmassSubstrateVersion = 0XFA1081D0; // This can be change when the code/logic for converting material to Substrate for lightmap has changed.
 		HashState.Update((const uint8*)&LightmassSubstrateVersion, sizeof(LightmassSubstrateVersion));

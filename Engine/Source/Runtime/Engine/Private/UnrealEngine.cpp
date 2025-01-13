@@ -3527,8 +3527,7 @@ void UEngine::ConditionallyLoadPreIntegratedSkinBRDFTexture()
 
 void UEngine::LoadLTCTextures()
 {
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Substrate"));
-	const bool bSubstrateEnabled = CVar && CVar->GetValueOnAnyThread() > 0;
+	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 
 	const bool bGGX = true;
 	const bool bSheen = bSubstrateEnabled;
@@ -3555,8 +3554,7 @@ void UEngine::LoadEnergyTextures()
 	const bool bPathTracingEnabled = false;
 	#endif
 
-	static const auto CVarSubstrate = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Substrate"));
-	const bool bSubstrateEnabled = CVarSubstrate && CVarSubstrate->GetValueOnAnyThread() > 0;
+	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
 
 	static const auto CVarEnergyConservation = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.EnergyConservation"));
 	const bool bEnergyConservationEnabled = CVarEnergyConservation && CVarEnergyConservation->GetValueOnAnyThread() > 0;
