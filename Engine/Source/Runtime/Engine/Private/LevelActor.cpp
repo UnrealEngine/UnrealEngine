@@ -889,7 +889,11 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 			return false;
 		}
 
-		if (ThisActor->IsActorBeginningPlay())
+		if (ThisActor->IsActorBeginningPlay()
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+			&& IsActorTickAndUserCallbacksEnabled()
+#endif
+		)
 		{
 			FSetActorWantsDestroyDuringBeginPlay SetActorWantsDestroyDuringBeginPlay(ThisActor);
 			return true; // while we didn't actually destroy it now, we are going to, so tell the calling code it succeeded
