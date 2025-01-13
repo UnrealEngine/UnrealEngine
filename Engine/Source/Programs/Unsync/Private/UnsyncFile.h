@@ -25,12 +25,14 @@ enum class EFileMode : uint32 {
 
 	// Extended modes
 	IgnoreDryRun = 1 << 4,	// allow write operations even in dry run mode
+	Ordered		 = 1 << 5,	// make async operations complete in order they are issued
 
 	// Commonly used mode combinations
-	ReadOnly		   = Read,
-	ReadOnlyUnbuffered = Read | Unbuffered,
-	CreateReadWrite	   = Read | Write | Create,
-	CreateWriteOnly	   = Write | Create,
+	ReadOnly				  = Read,
+	ReadOnlyUnbuffered		  = Read | Unbuffered,
+	ReadOnlyUnbufferedOrdered = ReadOnlyUnbuffered | Ordered,
+	CreateReadWrite			  = Read | Write | Create,
+	CreateWriteOnly			  = Write | Create,
 
 	// Masks
 	CommonModeMask	 = Create | Read | Write | Unbuffered,
@@ -189,9 +191,11 @@ struct FWindowsFile : FIOReaderWriter
 	HANDLE FileHandle = INVALID_HANDLE_VALUE;
 	int32  LastError  = 0;
 
-	static constexpr uint32 NUM_QUEUES					 = 16;
-	HANDLE					OverlappedEvents[NUM_QUEUES] = {};
-	struct Command
+	static constexpr uint32 MAX_OVERLAPPED_COMMANDS = 16;
+
+	HANDLE OverlappedEvents[MAX_OVERLAPPED_COMMANDS] = {};
+
+	struct FOverlappedCommand
 	{
 		OVERLAPPED Overlapped	= {};
 		uint64	   SourceOffset = 0;
@@ -201,7 +205,10 @@ struct FWindowsFile : FIOReaderWriter
 		FIOBuffer  Buffer;
 		IOCallback Callback = {};
 	};
-	Command Commands[NUM_QUEUES] = {};
+	FOverlappedCommand Commands[MAX_OVERLAPPED_COMMANDS] = {};
+
+	uint32 MaxQueueDepth = MAX_OVERLAPPED_COMMANDS;
+	uint64 NumCommandsIssued = 0;
 
 	FPath Filename;
 
@@ -211,7 +218,7 @@ private:
 
 	// All internal methods expect the Mutex to be locked
 	void   InternalFlushAll();
-	uint32 CompleteReadCommand(Command& Cmd);
+	uint32 CompleteReadCommand(FOverlappedCommand& Cmd);
 	bool   OpenFileHandle(EFileMode InMode);
 
 private:
@@ -350,7 +357,7 @@ struct FNullReaderWriter : FIOReaderWriter
 	explicit FNullReaderWriter(FInvalid) : DataSize(0), bValid(false) {}
 
 	// IOBase
-	virtual void   FlushAll() override {};
+	virtual void   FlushAll() override{};
 	virtual uint64 GetSize() override { return DataSize; }
 	virtual bool   IsValid() override { return bValid; }
 	virtual void   Close() override {};

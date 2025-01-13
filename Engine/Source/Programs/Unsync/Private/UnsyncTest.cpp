@@ -858,6 +858,12 @@ RunTests(const std::string& Preset)
 		TestFiles();
 	}
 
+	if (Preset == "file_async_read" || Preset == "all")
+	{
+		extern void TestFileAsyncRead();
+		TestFileAsyncRead();
+	}
+
 	if (Preset == "build_target" || Preset == "all")
 	{
 		for (EWeakHashAlgorithmID Weak : WeakList)
