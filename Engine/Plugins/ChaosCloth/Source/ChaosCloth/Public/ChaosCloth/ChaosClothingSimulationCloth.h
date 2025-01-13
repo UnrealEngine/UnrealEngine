@@ -151,8 +151,8 @@ namespace Chaos
 
 		// Reference space transform
 		FRigidTransform3 ReferenceSpaceTransform;  // TODO: Add override in the style of LODIndexOverride
-		FVec3 ReferenceSpaceVelocity;
-		FVec3 ReferenceSpaceAngularVelocity;
+		FVec3 AppliedReferenceSpaceVelocity; // After scaling/clamping
+		FVec3 AppliedReferenceSpaceAngularVelocity; // After scaling/clamping
 
 		// LOD data
 		TArray<TUniquePtr<FLODData>> LODData;

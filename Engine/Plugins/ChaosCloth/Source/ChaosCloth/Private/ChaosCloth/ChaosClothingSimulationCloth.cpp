@@ -931,8 +931,8 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutLinearVelocityScale = FVec3f(1.f);
 			OutAngularVelocityScale = 1.f;
 			OutMaxVelocityScale = 1.f;
-			ReferenceSpaceAngularVelocity = FVec3(0.);
-			ReferenceSpaceVelocity = FVec3(0.);
+			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
+			AppliedReferenceSpaceVelocity = FVec3(0.);
 			bDisableFictitiousForces = true; // It doesn't actually matter what value we set here since AngularVelocityScale == 1 means fictitious forces will be 0.
 
 			// Reset to start pose
@@ -954,8 +954,8 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutLinearVelocityScale = FVec3f(0.f);
 			OutAngularVelocityScale = 0.f;
 			OutMaxVelocityScale = 1.f;
-			ReferenceSpaceAngularVelocity = FVec3(0.);
-			ReferenceSpaceVelocity = FVec3(0.);
+			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
+			AppliedReferenceSpaceVelocity = FVec3(0.);
 			bDisableFictitiousForces = true; // Disable fictitious forces. Otherwise they will be applied since AngularVelocityScale < 1.
 			UE_LOG(LogChaosCloth, Verbose, TEXT("Cloth in group Id %d Needs teleport."), GroupId);
 		}
@@ -978,8 +978,8 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			GroupId,
 			OldReferenceSpaceTransform,
 			ReferenceSpaceTransform,
-			ReferenceSpaceVelocity,
-			ReferenceSpaceAngularVelocity,
+			AppliedReferenceSpaceVelocity,
+			AppliedReferenceSpaceAngularVelocity,
 			VelocityScaleSpace,
 			OutLinearVelocityScale,
 			MaxLinearVelocity,
