@@ -1111,6 +1111,9 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 				if (ChunkRequest->bCached)
 				{
 					Stats.OnCacheDecodeError();
+
+					check(Cache.IsValid());
+					Cache->Evict(ChunkRequest->Params.ChunkKey);
 				}
 				else
 				{
