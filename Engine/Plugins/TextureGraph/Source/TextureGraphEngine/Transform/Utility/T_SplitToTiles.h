@@ -51,8 +51,8 @@ public:
 	{
 		if (NumThreadsX == 0 || NumThreadsY == 0)
 		{
-			NumThreadsX = RefBlob->GetWidth() / NumTilesX;
-			NumThreadsY = RefBlob->GetHeight() / NumTilesY;
+			NumThreadsX = FMath::Max((int32)RefBlob->GetWidth() / NumTilesX, 1);
+			NumThreadsY = FMath::Max((int32)RefBlob->GetHeight() / NumTilesY, 1);
 		}
 
 		check(NumThreadsX > 0 && NumThreadsY > 0);

@@ -78,6 +78,6 @@ public:
 
 public:
 	virtual FTG_Name GetDefaultName() const override { return TEXT("Resize Texture"); }
-	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Extracts the height from an input texture. Useful for doing maths on image dimensions.")); }
+	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Resizes an input texture to the given dimensions.")); }
 };
 

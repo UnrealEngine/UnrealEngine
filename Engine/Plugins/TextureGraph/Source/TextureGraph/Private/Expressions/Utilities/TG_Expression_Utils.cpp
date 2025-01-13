@@ -59,7 +59,7 @@ void UTG_Expression_Utils_GetHeight::Evaluate(FTG_EvaluationContext* InContext)
 //////////////////////////////////////////////////////////
 void UTG_Expression_Utils_Resize::Evaluate(FTG_EvaluationContext* InContext)
 {
-	if (!Input)
+	if (!Input || Input->GetWidth() < 8 || Input->GetHeight() < 8)
 	{
 		Output = FTG_Texture::GetBlack();
 		return;

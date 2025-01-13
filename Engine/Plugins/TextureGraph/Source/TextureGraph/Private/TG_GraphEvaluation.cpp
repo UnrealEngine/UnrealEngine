@@ -49,9 +49,20 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 
 	if (Arg.IsInput())
 	{
-		if (InPin->ConnectionNeedsConversion())
+		bool bNeedsConversion = InPin->ConnectionNeedsConversion();
+		FName ArrayConverterKey = InPin->GetInputVarConverterKey();
+		FTG_Var* OutVar = InPin->EditConvertedVar(); // Generate the converted version of the connected input into the CoonvertedVar of the Pin
+
+		if (!bNeedsConversion && (Var->IsArray() && !InPin->EditSelfVar()->IsArray()))
 		{
-			FTG_Evaluation::VarConverter* Converter = FTG_Evaluation::DefaultConverters.Find(InPin->GetInputVarConverterKey());
+			ArrayConverterKey = MakeConvertKey("FTG_VariantArray", Arg.CPPTypeName);
+			OutVar = InPin->EditSelfVar();
+			bNeedsConversion = true;
+		}
+
+		if (bNeedsConversion)
+		{
+			FTG_Evaluation::VarConverter* Converter = FTG_Evaluation::DefaultConverters.Find(ArrayConverterKey);
 			// If converter is null then the var is compatible, no need to convert.
 			// Else COnverter is valid and we need to run it 
 			if ((*Converter))
@@ -59,7 +70,7 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 				FTG_Evaluation::VarConverterInfo Info;
 				Info.Context = Context;
 				Info.InVar = Var;
-				Info.OutVar = InPin->EditConvertedVar(); // Generate the converted version of the connected input into the CoonvertedVar of the Pin
+				Info.OutVar = OutVar;
 				Info.Index = Index;
 
 				(*Converter)(Info);
