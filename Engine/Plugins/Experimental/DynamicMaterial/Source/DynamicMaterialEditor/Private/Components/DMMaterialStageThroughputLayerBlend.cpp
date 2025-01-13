@@ -245,7 +245,11 @@ int32 UDMMaterialStageThroughputLayerBlend::ResolveInput(const TSharedRef<FDMMat
 			if (UDMMaterialLayerObject* PreviousLayer = Layer->GetPreviousLayer(StageProperty, EDMMaterialLayerStage::Base))
 			{
 				PreviousLayer->GenerateExpressions(InBuildState);
-				OutExpressions.Append(InBuildState->GetLayerExpressions(PreviousLayer));
+
+				const TArray<UMaterialExpression*>& PreviousLayerExpressions = InBuildState->GetLayerExpressions(PreviousLayer);
+				check(!PreviousLayerExpressions.IsEmpty());
+
+				OutExpressions.Add(PreviousLayerExpressions.Last());
 				return 0;
 			}
 
@@ -271,7 +275,9 @@ int32 UDMMaterialStageThroughputLayerBlend::ResolveInput(const TSharedRef<FDMMat
 			check(BaseStage);
  
 			BaseStage->GenerateExpressions(InBuildState);
-			OutExpressions.Append(InBuildState->GetStageExpressions(BaseStage));
+
+			const TArray<UMaterialExpression*>& BaseStageExpressions = InBuildState->GetStageExpressions(BaseStage);
+			OutExpressions.Add(BaseStageExpressions.Last());
  
 			return OutChannel.OutputIndex;
 		}

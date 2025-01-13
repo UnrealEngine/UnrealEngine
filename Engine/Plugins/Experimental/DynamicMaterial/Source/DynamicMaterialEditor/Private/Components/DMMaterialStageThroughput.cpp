@@ -708,6 +708,7 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 	int32 InnateMaskOutput = INDEX_NONE;
 	int32 NodeOutputIndex = INDEX_NONE;
 	int32 OutputChannelOverride = INDEX_NONE;
+	UMaterialExpression* LastExpression = nullptr;
 
 	if (OutChannel.SourceIndex == FDMMaterialStageConnectorChannel::PREVIOUS_STAGE)
 	{
@@ -718,8 +719,9 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 		{
 			PreviousLayer->GenerateExpressions(InBuildState);
 
-			OutExpressions.Append(InBuildState->GetLayerExpressions(PreviousLayer));
-			check(!OutExpressions.IsEmpty());
+			const TArray<UMaterialExpression*>& PreviousLayerExpressions = InBuildState->GetLayerExpressions(PreviousLayer);
+			check(!PreviousLayerExpressions.IsEmpty());
+			LastExpression = PreviousLayerExpressions.Last();
 
 			UDMMaterialStage* PreviousStage = PreviousLayer->GetLastValidStage(EDMMaterialLayerStage::All);
 			check(PreviousStage);
@@ -738,6 +740,7 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 			UMaterialExpressionConstant3Vector* Black = InBuildState->GetBuildUtils().CreateExpression<UMaterialExpressionConstant3Vector>(UE_DM_NodeComment_Default);
 			Black->Constant = FLinearColor(0, 0, 0, 1);
 
+			LastExpression = Black;
 			OutExpressions.Add(Black);
 
 			NodeOutputIndex = 0;
@@ -756,6 +759,7 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 
 		OutExpressions.Append(InBuildState->GetStageSourceExpressions(InputValue));
 		check(!OutExpressions.IsEmpty());
+		LastExpression = OutExpressions.Last();
 
 		InputSourceOutputConnectors = &(InputValue->GetOutputConnectors());
 		check(InputSourceOutputConnectors->IsValidIndex(OutChannel.OutputIndex));
@@ -803,7 +807,7 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 		&& bOutputIsFloatType && OutputFloatCount > 0 && InputFloatCount > 0 && OutputFloatCount < InputFloatCount)
 	{
 		UMaterialExpressionAppendVector* Append = InBuildState->GetBuildUtils().CreateExpression<UMaterialExpressionAppendVector>(UE_DM_NodeComment_Default);
-		Append->A.Expression = OutExpressions.Last();
+		Append->A.Expression = LastExpression;
 		Append->A.OutputIndex = NodeOutputIndex;
 
 		switch (InputFloatCount - OutputFloatCount)

@@ -228,7 +228,7 @@ void FDMValueDetailsRowExtensions::FillPropertyRightClickMenu_TextureUV(FToolMen
 						.ClearKeyboardFocusOnCommit(true)
 						.MinDesiredWidth(100.f)
 						.OnTextCommitted_Lambda(
-							[TextureUVWeak, InPropertyName](const FText& InText, ETextCommit::Type InCommitType)
+							[TextureUVWeak, InPropertyName, InComponent](const FText& InText, ETextCommit::Type InCommitType)
 							{
 								if (InCommitType != ETextCommit::OnEnter)
 								{
@@ -249,7 +249,7 @@ void FDMValueDetailsRowExtensions::FillPropertyRightClickMenu_TextureUV(FToolMen
 									return;
 								}
 
-								SetTextureUVParameterName(TextureUVWeak, InPropertyName, ComponentX, FName(*InText.ToString()));
+								SetTextureUVParameterName(TextureUVWeak, InPropertyName, InComponent, FName(*InText.ToString()));
 							});
 				}));
 
