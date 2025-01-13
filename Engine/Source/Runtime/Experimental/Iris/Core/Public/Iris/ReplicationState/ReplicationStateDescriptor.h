@@ -179,8 +179,9 @@ enum class EReplicationStateTraits : uint32
 	// Whether delta compression is supported or not
 	SupportsDeltaCompression			= HasPushBasedDirtiness << 1U,
 	UseSerializerIsEqual				= SupportsDeltaCompression << 1U,
-	// Whether this is a descriptor for a struct derived from something with a NetSerializer.
-	IsDerivedStruct						= UseSerializerIsEqual << 1U,
+	// Whether this is a descriptor for a struct derived from something with a NetSerializer, but doesn't have a custom NetSerializer itself.
+	IsDerivedFromStructWithCustomSerializer	= UseSerializerIsEqual << 1U,
+	IsStructWithCustomSerializer = IsDerivedFromStructWithCustomSerializer << 1U,
 };
 ENUM_CLASS_FLAGS(EReplicationStateTraits);
 

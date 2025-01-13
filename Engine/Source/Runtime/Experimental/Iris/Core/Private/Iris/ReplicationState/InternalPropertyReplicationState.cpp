@@ -233,7 +233,7 @@ bool InternalCompareStructProperty(const FReplicationStateDescriptor* StructDesc
 	const FReplicationStateMemberPropertyDescriptor* MemberPropertyDescriptors = StructDescriptor->MemberPropertyDescriptors;
 
 	// For derived structs the first property is a NetSerializer for some super struct. Its property will be null so we can't use standard iteration over properties. Let's use serializer equal for it. 
-	if (EnumHasAnyFlags(StructDescriptor->Traits, EReplicationStateTraits::IsDerivedStruct))
+	if (EnumHasAnyFlags(StructDescriptor->Traits, EReplicationStateTraits::IsDerivedFromStructWithCustomSerializer))
 	{
 		FirstStructMemberForCompare = 1U;
 
@@ -270,12 +270,12 @@ bool InternalCompareStructProperty(const FReplicationStateDescriptor* StructDesc
 void InternalApplyStructProperty(const FReplicationStateDescriptor* StructDescriptor, void* RESTRICT Dst, const void* RESTRICT Src)
 {
 	uint32 FirstStructMemberForApply = 0U;
-	if (EnumHasAnyFlags(StructDescriptor->Traits, EReplicationStateTraits::IsDerivedStruct))
+	if (EnumHasAnyFlags(StructDescriptor->Traits, EReplicationStateTraits::IsStructWithCustomSerializer | EReplicationStateTraits::IsDerivedFromStructWithCustomSerializer))
 	{
 		// The first member in a derived struct descriptor is the base struct. We can skip after we've applied the value.
 		FirstStructMemberForApply = 1U;
 
-		// If derived struct has custom Apply we need to use it.
+		// If the custom serializer has an Apply method we need to use it.
 		const FReplicationStateMemberSerializerDescriptor& MemberSerializerDescriptor = StructDescriptor->MemberSerializerDescriptors[0];
 		if (EnumHasAnyFlags(MemberSerializerDescriptor.Serializer->Traits, ENetSerializerTraits::HasApply))
 		{
@@ -288,7 +288,7 @@ void InternalApplyStructProperty(const FReplicationStateDescriptor* StructDescri
 		}
 		else
 		{
-		// The base struct is the closest parent with a custom serializer. It was determined above that it did not have a custom apply so we should copy it in its entirety.
+			// For derived structs the base struct is the closest parent with a custom serializer. For root structs it's the actual struct.
 			const UScriptStruct* BaseStruct = StructDescriptor->BaseStruct;
 			BaseStruct->CopyScriptStruct(Dst, Src, 1);
 		}
@@ -392,7 +392,7 @@ void InternalApplyPropertyValue(const FReplicationStateDescriptor* Descriptor, u
 void InternalCopyStructProperty(const FReplicationStateDescriptor* StructDescriptor, void* RESTRICT Dst, const void* RESTRICT Src)
 {
 	uint32 FirstStructMemberForCopy = 0U;
-	if (EnumHasAnyFlags(StructDescriptor->Traits, EReplicationStateTraits::IsDerivedStruct))
+	if (EnumHasAnyFlags(StructDescriptor->Traits, EReplicationStateTraits::IsDerivedFromStructWithCustomSerializer))
 	{
 		// The base struct is the closest parent with a custom serializer, for which we always copy the entire state.
 		const UScriptStruct* BaseStruct = StructDescriptor->BaseStruct;

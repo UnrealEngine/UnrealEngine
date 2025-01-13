@@ -106,7 +106,6 @@ enum class EMemberPropertyTraits : uint32
 	HasConnectionSpecificSerialization	= IsInvalidFastArray << 1U,
 	HasPushBasedDirtiness				= HasConnectionSpecificSerialization << 1U,
 	UseSerializerIsEqual				= HasPushBasedDirtiness << 1U,
-	IsBaseStruct						= UseSerializerIsEqual << 1U,
 };
 ENUM_CLASS_FLAGS(EMemberPropertyTraits);
 
@@ -224,8 +223,21 @@ public:
 	void AddMemberProperty(const FMemberProperty& Info) { Members.Add(Info); }
 	void AddMemberFunction(const FMemberFunction& Info) { Functions.Add(Info); }
 
-	void SetStructSizeAndAlignment(SIZE_T Size, SIZE_T Alignment) { StructInfo.SizeAndAlignment.Size = Size; StructInfo.SizeAndAlignment.Alignment = Alignment; }
-	void SetStruct(const UStruct* Struct) { StructInfo.Struct = Struct; }
+	void SetStructSizeAndAlignment(SIZE_T Size, SIZE_T Alignment)
+	{
+		StructInfo.SizeAndAlignment.Size = Size;
+		StructInfo.SizeAndAlignment.Alignment = Alignment;
+	}
+
+	void SetStruct(const UStruct* Struct)
+	{
+		StructInfo.Struct = Struct;
+	}
+
+	void SetStructSerializerType(EStructNetSerializerType SerializerType)
+	{
+		StructInfo.SerializerType = SerializerType;
+	}
 
 	bool HasDataToBuild() const { return (Members.Num() > 0) || (Functions.Num() > 0U); }
 	TRefCountPtr<const FReplicationStateDescriptor> Build(const FString& StateName, FReplicationStateDescriptorRegistry* DescriptorRegistry, const FBuildParameters& BuildParams);
@@ -329,6 +341,7 @@ private:
 	{
 		FSizeAndAlignment SizeAndAlignment = {};
 		const UStruct* Struct = nullptr;
+		EStructNetSerializerType SerializerType = EStructNetSerializerType::Struct;
 	};
 
 	void AddSerializerConfigMemoryBlockToLayout(FMemoryLayoutUtil::FLayout& Layout, FOffsetAndSize& OutOffsetAndSize, const FMemberCache& MemberCache) const;
@@ -1562,16 +1575,23 @@ EReplicationStateTraits FPropertyReplicationStateDescriptorBuilder::BuildReplica
 		Traits |= EReplicationStateTraits::UseSerializerIsEqual;
 	}
 
-	// If one of the members have the IsBaseStruct trait we're building a descriptor for a derived struct.
-	if (EnumHasAnyFlags(PropertyTraits, EMemberPropertyTraits::IsBaseStruct))
-	{
-		Traits |= EReplicationStateTraits::IsDerivedStruct;
-	}
-
 	// Only set the PushBasedDirtiness trait if all properties are push based. An alternative could be to split into multiple states.
 	if (EnumHasAnyFlags(SharedPropertyTraits, EMemberPropertyTraits::HasPushBasedDirtiness))
 	{
 		Traits |= EReplicationStateTraits::HasPushBasedDirtiness;
+	}
+
+	// Struct traits
+	if (Context.BuildParams.DescriptorType == EDescriptorType::Struct)
+	{
+		if (StructInfo.SerializerType == EStructNetSerializerType::DerivedFromCustom)
+		{
+			Traits |= EReplicationStateTraits::IsDerivedFromStructWithCustomSerializer;
+		}
+		else if (StructInfo.SerializerType == EStructNetSerializerType::Custom)
+		{
+			Traits |= EReplicationStateTraits::IsStructWithCustomSerializer;
+		}
 	}
 
 	// Special traits when all members are replicated
@@ -1847,11 +1867,19 @@ FPropertyReplicationStateDescriptorBuilder::Build(const FString& StateName, FRep
 		}
 
 		// BaseStruct
-		if (EnumHasAnyFlags(Traits, EReplicationStateTraits::IsDerivedStruct))
+		if (BuildParams.DescriptorType == EDescriptorType::Struct)
 		{
-			const UScriptStruct* BaseStruct = Cast<const UScriptStruct>(FPropertyReplicationStateDescriptorBuilder::FindSuperStructWithCustomSerializer(StructInfo.Struct));
-			ensure(BaseStruct != nullptr);
-			Descriptor->BaseStruct = BaseStruct;
+			if (StructInfo.SerializerType == EStructNetSerializerType::DerivedFromCustom)
+			{
+				const UScriptStruct* BaseStruct = Cast<const UScriptStruct>(FPropertyReplicationStateDescriptorBuilder::FindSuperStructWithCustomSerializer(StructInfo.Struct));
+				ensure(BaseStruct != nullptr);
+				Descriptor->BaseStruct = BaseStruct;
+			}
+			else
+			{
+				Descriptor->BaseStruct = Cast<const UScriptStruct>(StructInfo.Struct);
+				ensure(Descriptor->BaseStruct);
+			}
 		}
 
 		if (LayoutData.MemberDebugDescriptorsSizeAndOffset.Size > 0)
@@ -2158,10 +2186,6 @@ EStructNetSerializerType FPropertyReplicationStateDescriptorBuilder::IsSupported
 	
 	// Init traits
 	OutMemberProperty.Traits = EMemberPropertyTraits::None;
-	if (SerializerType == EStructNetSerializerType::DerivedFromCustom)
-	{
-		OutMemberProperty.Traits |= EMemberPropertyTraits::IsBaseStruct;
-	}
 	GetSerializerTraits(OutMemberProperty, nullptr, NetSerializerInfo);
 
 	return SerializerType;
@@ -2600,6 +2624,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 
 	Builder.SetStructSizeAndAlignment(InStruct->GetStructureSize(), InStruct->GetMinAlignment());
 	Builder.SetStruct(InStruct);
+	Builder.SetStructSerializerType(SerializerType);
 
 	FLazyGetPathNameHelper LazyPathHelper;
 	FPropertyReplicationStateDescriptorBuilder::FBuildParameters BuildParameters = {};

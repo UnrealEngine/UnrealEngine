@@ -5,6 +5,7 @@
 #include "Iris/Core/IrisLog.h"
 #include "Net/Core/NetBitArray.h"
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
+#include "Iris/ReplicationState/InternalPropertyReplicationState.h"
 #include "Iris/ReplicationState/InternalReplicationStateDescriptorUtils.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
@@ -659,6 +660,11 @@ void FReplicationStateOperations::DeserializeDeltaWithMask(FNetSerializationCont
 			MemberSerializerDescriptor.Serializer->DeserializeDelta(Context, Args);
 		}
 	}
+}
+
+void FReplicationStateOperations::ApplyStruct(FNetSerializationContext& Context, uint8* RESTRICT DstExternalBuffer, const uint8* RESTRICT SrcExternalBuffer, const FReplicationStateDescriptor* Descriptor)
+{
+	Private::InternalApplyStructProperty(Descriptor, DstExternalBuffer, SrcExternalBuffer);
 }
 
 bool FReplicationInstanceOperations::PollAndCopyPropertyData(const FReplicationInstanceProtocol* InstanceProtocol, EReplicationFragmentTraits ExcludeTraits, EReplicationFragmentPollFlags PollOptions)

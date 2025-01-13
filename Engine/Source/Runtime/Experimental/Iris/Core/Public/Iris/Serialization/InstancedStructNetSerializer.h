@@ -34,6 +34,9 @@ public:
 	// Find descriptor for struct with fully qualified name.
 	TRefCountPtr<const FReplicationStateDescriptor> FindDescriptor(FName StructPath);
 
+	// Find descriptor for struct.
+	TRefCountPtr<const FReplicationStateDescriptor> FindDescriptor(const UScriptStruct* Struct);
+
 	// Find or create descriptor for struct with fully qualified name.
 	TRefCountPtr<const FReplicationStateDescriptor> FindOrAddDescriptor(FName StructPath);
 

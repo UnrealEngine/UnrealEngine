@@ -9,8 +9,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/NetObjectReference.h"
-#include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
+#include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
+#include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/NetSerializerArrayStorage.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
@@ -91,6 +92,8 @@ struct FInstancedStructNetSerializer
 	static void FreeDynamicState(FNetSerializationContext&, const FNetFreeDynamicStateArgs&);
 
 	static void CollectNetReferences(FNetSerializationContext&, const FNetCollectReferencesArgs&);
+
+	static void Apply(FNetSerializationContext&, const FNetApplyArgs&);
 
 private:
 	// Frees dynamic memory allocated by the struct instance. Zeros the struct storage. Does not free the struct storage. After the call the Value is ready to be re-purposed for a different type of struct.
@@ -470,6 +473,26 @@ void FInstancedStructNetSerializer::CollectNetReferences(FNetSerializationContex
 	}
 }
 
+void FInstancedStructNetSerializer::Apply(FNetSerializationContext& Context, const FNetApplyArgs& Args)
+{
+	const SourceType& Source = *reinterpret_cast<const SourceType*>(Args.Source);
+	SourceType& Target = *reinterpret_cast<SourceType*>(Args.Target);
+	FInstancedStructNetSerializerConfig* Config = const_cast<FInstancedStructNetSerializerConfig*>(static_cast<const FInstancedStructNetSerializerConfig*>(Args.NetSerializerConfig));
+
+	// If source and target has the same type make sure to not clobber not replicated properties.
+	const UScriptStruct* ScriptStruct = Source.GetScriptStruct();
+	if (ScriptStruct != Target.GetScriptStruct())
+	{
+		Target.InitializeAs(ScriptStruct);
+	}
+
+	if (ScriptStruct)
+	{
+		const TRefCountPtr<const FReplicationStateDescriptor> Descriptor = Config->DescriptorCache.FindOrAddDescriptor(ScriptStruct);
+		FReplicationStateOperations::ApplyStruct(Context, Target.GetMutableMemory(), Source.GetMemory(), Descriptor);
+	}
+}
+
 void FInstancedStructNetSerializer::FreeStructInstance(FNetSerializationContext& Context, FInstancedStructNetSerializerConfig* Config, QuantizedType& Value)
 {
 	InternalFreeStructInstance(Context, Config, Value);
@@ -640,6 +663,18 @@ TRefCountPtr<const FReplicationStateDescriptor> FInstancedStructDescriptorCache:
 	{
 		return DescriptorMap.FindRef(StructPath);
 	}
+}
+
+TRefCountPtr<const FReplicationStateDescriptor> FInstancedStructDescriptorCache::FindDescriptor(const UScriptStruct* Struct)
+{
+	if (!Struct)
+	{
+		return TRefCountPtr<const FReplicationStateDescriptor>();
+	}
+
+	const FString& PathNameString = Struct->GetPathName();
+	const FName PathName(PathNameString);
+	return FindDescriptor(PathName);
 }
 
 TRefCountPtr<const FReplicationStateDescriptor> FInstancedStructDescriptorCache::FindOrAddDescriptor(FName StructPath)

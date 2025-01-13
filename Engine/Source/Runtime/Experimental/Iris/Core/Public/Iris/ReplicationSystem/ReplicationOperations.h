@@ -73,6 +73,9 @@ struct FReplicationStateOperations
 
 	/** Deserialize Replication state from BitStream to internal buffer */
 	static IRISCORE_API void DeserializeDeltaWithMask(FNetSerializationContext& Context, const FNetBitArrayView& ChangeMask, const uint32 ChangeMaskOffset, uint8* RESTRICT DstInternalBuffer, const uint8* RESTRICT PrevInternalBuffer, const FReplicationStateDescriptor* Descriptor);
+
+	/** Apply/copy state for a descriptor created for a struct. */
+	static IRISCORE_API void ApplyStruct(FNetSerializationContext& Context, uint8* RESTRICT DstExternalBuffer, const uint8* RESTRICT SrcExternalBuffer, const FReplicationStateDescriptor* Descriptor);
 };
 
 struct FReplicationInstanceOperations
