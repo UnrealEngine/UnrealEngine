@@ -2,6 +2,7 @@
 
 #include "Async/WordMutex.h"
 
+#include "Async/Fundamental/Scheduler.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformManualResetEvent.h"
 
@@ -69,6 +70,10 @@ void FWordMutex::LockSlow()
 		{
 			continue;
 		}
+
+		// Do not enter oversubscription during a wait on a mutex since the wait is generally too short
+		// for it to matter and it can worsen performance a lot for heavily contended locks.
+		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
 
 		// Wait until another thread wakes this thread, which can happen as soon as the preceding store completes.
 		Self.Event.Wait();

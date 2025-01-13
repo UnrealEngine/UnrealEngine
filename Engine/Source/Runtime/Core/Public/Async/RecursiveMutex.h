@@ -28,10 +28,12 @@ public:
 	UE_API void Unlock();
 
 private:
-	union FState;
+	void LockSlow(uint32 CurrentState, uint32 CurrentThreadId);
+	void WakeWaitingThread();
 
-	void LockSlow(FState CurrentState, uint32 CurrentThreadId);
-	void UnlockSlow(FState CurrentState);
+	static constexpr uint32 HasWaitingLockFlag = 1 << 0;
+	static constexpr uint32 LockCountShift = 1;
+	static constexpr uint32 LockCountMask = 0xffff'fffe;
 
 	std::atomic<uint32> State = 0;
 	std::atomic<uint32> ThreadId = 0;

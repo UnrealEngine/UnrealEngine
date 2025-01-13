@@ -2,6 +2,7 @@
 
 #include "Async/RecursiveMutex.h"
 
+#include "Async/Fundamental/Scheduler.h"
 #include "Async/ParkingLot.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"
@@ -9,176 +10,143 @@
 namespace UE
 {
 
-union FRecursiveMutex::FState
-{
-	struct
-	{
-		uint32 bIsLocked : 1;
-		uint32 bHasWaitingThreads : 1;
-		uint32 RecurseCount : 30;
-	};
-	uint32 Value = 0;
-
-	constexpr FState() = default;
-
-	constexpr explicit FState(uint32 State)
-		: Value(State)
-	{
-	}
-
-	constexpr bool operator==(const FState& Other) const { return Value == Other.Value; }
-};
-
 bool FRecursiveMutex::TryLock()
 {
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
-	FState CurrentState(State.load(std::memory_order_acquire));
+	uint32 CurrentState = State.load(std::memory_order_relaxed);
 
 	// Try to acquire the lock if it was unlocked, even if there are waiting threads.
 	// Acquiring the lock despite the waiting threads means that this lock is not FIFO and thus not fair.
-	if (LIKELY(!CurrentState.bIsLocked))
+	if (LIKELY(!(CurrentState & LockCountMask)))
 	{
-		FState NewState = CurrentState;
-		NewState.bIsLocked = true;
-		if (LIKELY(State.compare_exchange_strong(CurrentState.Value, NewState.Value, std::memory_order_acquire)))
+		if (LIKELY(State.compare_exchange_strong(CurrentState, CurrentState | (1 << LockCountShift), std::memory_order_acquire, std::memory_order_relaxed)))
 		{
-			checkSlow(ThreadId.load(std::memory_order_relaxed) == 0 && CurrentState.RecurseCount == 0);
+			checkSlow(ThreadId.load(std::memory_order_relaxed) == 0);
 			ThreadId.store(CurrentThreadId, std::memory_order_relaxed);
 			return true;
 		}
 	}
 
-	if (LIKELY(ThreadId.load(std::memory_order_relaxed) != CurrentThreadId))
+	// Lock recursively if this is the thread that holds the lock.
+	if (ThreadId.load(std::memory_order_relaxed) == CurrentThreadId)
 	{
-		return false;
+		State.fetch_add(1 << LockCountShift, std::memory_order_relaxed);
+		return true;
 	}
 
-	// Lock recursively if this is the thread that holds the lock.
-	FState AddState;
-	AddState.RecurseCount = 1;
-	State.fetch_add(AddState.Value, std::memory_order_relaxed);
-	return true;
+	return false;
 }
 
 void FRecursiveMutex::Lock()
 {
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
-	FState CurrentState(State.load(std::memory_order_acquire));
+	uint32 CurrentState = State.load(std::memory_order_relaxed);
 
 	// Try to acquire the lock if it was unlocked, even if there are waiting threads.
 	// Acquiring the lock despite the waiting threads means that this lock is not FIFO and thus not fair.
-	if (LIKELY(!CurrentState.bIsLocked))
+	if (LIKELY(!(CurrentState & LockCountMask)))
 	{
-		FState NewState = CurrentState;
-		NewState.bIsLocked = true;
-		if (LIKELY(State.compare_exchange_weak(CurrentState.Value, NewState.Value, std::memory_order_acquire)))
+		if (LIKELY(State.compare_exchange_weak(CurrentState, CurrentState | (1 << LockCountShift), std::memory_order_acquire, std::memory_order_relaxed)))
 		{
-			checkSlow(ThreadId.load(std::memory_order_relaxed) == 0 && CurrentState.RecurseCount == 0);
+			checkSlow(ThreadId.load(std::memory_order_relaxed) == 0);
 			ThreadId.store(CurrentThreadId, std::memory_order_relaxed);
 			return;
 		}
 	}
 
-	if (LIKELY(ThreadId.load(std::memory_order_relaxed) != CurrentThreadId))
+	// Lock recursively if this is the thread that holds the lock.
+	if (ThreadId.load(std::memory_order_relaxed) == CurrentThreadId)
 	{
-		return LockSlow(CurrentState, CurrentThreadId);
+		State.fetch_add(1 << LockCountShift, std::memory_order_relaxed);
+		return;
 	}
 
-	// Lock recursively if this is the thread that holds the lock.
-	FState AddState;
-	AddState.RecurseCount = 1;
-	State.fetch_add(AddState.Value, std::memory_order_relaxed);
+	LockSlow(CurrentState, CurrentThreadId);
 }
 
-FORCENOINLINE void FRecursiveMutex::LockSlow(FState CurrentState, const uint32 CurrentThreadId)
+FORCENOINLINE void FRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 CurrentThreadId)
 {
 	constexpr int32 SpinLimit = 40;
 	int32 SpinCount = 0;
-
 	for (;;)
 	{
 		// Try to acquire the lock if it was unlocked, even if there are waiting threads.
 		// Acquiring the lock despite the waiting threads means that this lock is not FIFO and thus not fair.
-		if (LIKELY(!CurrentState.bIsLocked))
+		if (LIKELY(!(CurrentState & LockCountMask)))
 		{
-			FState NewState = CurrentState;
-			NewState.bIsLocked = true;
-			if (LIKELY(State.compare_exchange_weak(CurrentState.Value, NewState.Value, std::memory_order_acquire)))
+			if (LIKELY(State.compare_exchange_weak(CurrentState, CurrentState | (1 << LockCountShift), std::memory_order_acquire, std::memory_order_relaxed)))
 			{
-				checkSlow(ThreadId.load(std::memory_order_relaxed) == 0 && CurrentState.RecurseCount == 0);
+				checkSlow(ThreadId.load(std::memory_order_relaxed) == 0);
 				ThreadId.store(CurrentThreadId, std::memory_order_relaxed);
 				return;
 			}
 			continue;
 		}
 
-		if (LIKELY(!CurrentState.bHasWaitingThreads))
+		// Spin up to the spin limit while there are no waiting threads.
+		if (LIKELY(!(CurrentState & HasWaitingLockFlag) && SpinCount < SpinLimit))
 		{
-			// Spin up to the spin limit while there are no waiting threads.
-			if (LIKELY(SpinCount < SpinLimit))
-			{
-				FPlatformProcess::YieldThread();
-				++SpinCount;
-				CurrentState.Value = State.load(std::memory_order_acquire);
-				continue;
-			}
-
-			// Store that there are waiting threads. Restart if the state has changed since it was loaded.
-			FState NewState = CurrentState;
-			NewState.bHasWaitingThreads = true;
-			if (UNLIKELY(!State.compare_exchange_weak(CurrentState.Value, NewState.Value, std::memory_order_acquire)))
-			{
-				continue;
-			}
-			CurrentState = NewState;
+			FPlatformProcess::YieldThread();
+			++SpinCount;
+			CurrentState = State.load(std::memory_order_relaxed);
+			continue;
 		}
 
+		// Store that there are waiting threads. Restart if the state has changed since it was loaded.
+		if (LIKELY(!(CurrentState & HasWaitingLockFlag)))
+		{
+			if (UNLIKELY(!State.compare_exchange_weak(CurrentState, CurrentState | HasWaitingLockFlag, std::memory_order_relaxed)))
+			{
+				continue;
+			}
+			CurrentState |= HasWaitingLockFlag;
+		}
+
+		// Do not enter oversubscription during a wait on a mutex since the wait is generally too short
+		// for it to matter and it can worsen performance a lot for heavily contended locks.
+		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
+
 		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
-		ParkingLot::Wait(&State, [this, CurrentState] { return State.load(std::memory_order_acquire) == CurrentState.Value; }, []{});
-		CurrentState.Value = State.load(std::memory_order_acquire);
+		ParkingLot::Wait(&State, [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, []{});
+		CurrentState = State.load(std::memory_order_relaxed);
 	}
 }
 
 void FRecursiveMutex::Unlock()
 {
-	FState CurrentState(State.load(std::memory_order_relaxed));
-	checkSlow(CurrentState.bIsLocked);
+	uint32 CurrentState = State.load(std::memory_order_relaxed);
+	checkSlow(CurrentState & LockCountMask);
 	checkSlow(ThreadId.load(std::memory_order_relaxed) == FPlatformTLS::GetCurrentThreadId());
 
-	if (LIKELY(CurrentState.RecurseCount == 0))
+	if (LIKELY((CurrentState & LockCountMask) == (1 << LockCountShift)))
 	{
 		// Remove the association with this thread before unlocking.
 		ThreadId.store(0, std::memory_order_relaxed);
 
-		// Unlocking with no waiting threads only requires resetting the state.
-		if (LIKELY(!CurrentState.bHasWaitingThreads))
+		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		uint32 LastState = State.fetch_sub(1 << LockCountShift, std::memory_order_release);
+
+		// Wake one exclusive waiter if there are waiting threads.
+		if (UNLIKELY(LastState & HasWaitingLockFlag))
 		{
-			FState NewState;
-			if (LIKELY(State.compare_exchange_strong(CurrentState.Value, NewState.Value, std::memory_order_release, std::memory_order_relaxed)))
-			{
-				return;
-			}
+			WakeWaitingThread();
 		}
-
-		UnlockSlow(CurrentState);
-		return;
 	}
-
-	// When locked recursively, decrement the count and return.
-	FState SubState;
-	SubState.RecurseCount = 1;
-	State.fetch_sub(SubState.Value, std::memory_order_relaxed);
+	else
+	{
+		// This is recursively locked. Decrement the lock count.
+		State.fetch_sub(1 << LockCountShift, std::memory_order_relaxed);
+	}
 }
 
-FORCENOINLINE void FRecursiveMutex::UnlockSlow(FState CurrentState)
+FORCENOINLINE void FRecursiveMutex::WakeWaitingThread()
 {
-	// There is at least one thread waiting. Wake one thread and return.
 	ParkingLot::WakeOne(&State, [this](ParkingLot::FWakeState WakeState) -> uint64
 	{
-		FState NewState;
-		NewState.bHasWaitingThreads = WakeState.bHasWaitingThreads;
-		FState OldState(State.exchange(NewState.Value, std::memory_order_release));
-		checkSlow(OldState.bIsLocked && OldState.bHasWaitingThreads);
+		if (!WakeState.bHasWaitingThreads)
+		{
+			State.fetch_and(~HasWaitingLockFlag, std::memory_order_relaxed);
+		}
 		return 0;
 	});
 }

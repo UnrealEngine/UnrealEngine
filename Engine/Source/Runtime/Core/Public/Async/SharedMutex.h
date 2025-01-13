@@ -46,12 +46,14 @@ public:
 
 	inline void Unlock()
 	{
-		uint32 Expected = IsLockedFlag;
-		if (LIKELY(State.compare_exchange_weak(Expected, 0, std::memory_order_release, std::memory_order_relaxed)))
+		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		uint32 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
+		checkSlow(LastState & IsLockedFlag);
+		if (LIKELY(!(LastState & (HasWaitingLockFlag | HasWaitingSharedLockFlag))))
 		{
 			return;
 		}
-		UnlockSlow();
+		WakeWaitingThreads(LastState);
 	}
 
 	inline bool TryLockShared()
@@ -76,6 +78,7 @@ public:
 
 	inline void UnlockShared()
 	{
+		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
 		const uint32 LastState = State.fetch_sub(1 << SharedLockCountShift, std::memory_order_release);
 		checkSlow(LastState & SharedLockCountMask);
 		constexpr uint32 WakeState = HasWaitingLockFlag | (1 << SharedLockCountShift);
@@ -83,14 +86,14 @@ public:
 		{
 			return;
 		}
-		UnlockSharedSlow();
+		WakeWaitingThread();
 	}
 
 private:
 	UE_API void LockSlow();
-	UE_API void UnlockSlow();
 	UE_API void LockSharedSlow();
-	UE_API void UnlockSharedSlow();
+	UE_API void WakeWaitingThread();
+	UE_API void WakeWaitingThreads(uint32 LastState);
 
 	const void* GetLockAddress() const;
 	const void* GetSharedLockAddress() const;

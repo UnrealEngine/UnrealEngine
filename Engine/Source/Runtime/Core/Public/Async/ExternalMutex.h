@@ -44,18 +44,15 @@ public:
 
 	inline bool TryLock()
 	{
-		uint8 Expected = State.load(std::memory_order_acquire);
-		if (LIKELY(!(Expected & IsLockedFlag) && State.compare_exchange_strong(Expected, Expected | IsLockedFlag, std::memory_order_acquire)))
-		{
-			return true;
-		}
-		return false;
+		uint8 Expected = State.load(std::memory_order_relaxed);
+		return !(Expected & IsLockedFlag) &&
+			State.compare_exchange_strong(Expected, Expected | IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed);
 	}
 
 	inline void Lock()
 	{
-		uint8 Expected = State.load(std::memory_order_acquire) & ~IsLockedFlag & ~HasWaitingThreadsFlag;
-		if (LIKELY(State.compare_exchange_weak(Expected, Expected | IsLockedFlag, std::memory_order_acquire)))
+		uint8 Expected = State.load(std::memory_order_relaxed) & ~IsLockedFlag & ~HasWaitingLockFlag;
+		if (LIKELY(State.compare_exchange_weak(Expected, Expected | IsLockedFlag, std::memory_order_acquire, std::memory_order_relaxed)))
 		{
 			return;
 		}
@@ -64,20 +61,21 @@ public:
 
 	inline void Unlock()
 	{
-		uint8 Expected = (State.load(std::memory_order_acquire) | IsLockedFlag) & ~HasWaitingThreadsFlag;
-		if (LIKELY(State.compare_exchange_weak(Expected, Expected & ~IsLockedFlag, std::memory_order_release)))
+		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
+		if (LIKELY(!(LastState & HasWaitingLockFlag)))
 		{
 			return;
 		}
-		UnlockSlow();
+		WakeWaitingThread();
 	}
 
 private:
 	UE_API void LockSlow();
-	UE_API void UnlockSlow();
+	UE_API void WakeWaitingThread();
 
 	static constexpr uint8 IsLockedFlag = 1 << 0;
-	static constexpr uint8 HasWaitingThreadsFlag = 1 << 1;
+	static constexpr uint8 HasWaitingLockFlag = 1 << 1;
 
 	std::atomic<uint8>& State;
 };

@@ -86,7 +86,7 @@ bool FSharedRecursiveMutex::TryLock()
 	// Acquiring the lock despite the waiting threads means that this lock is not FIFO and thus not fair.
 	if (LIKELY(!(CurrentState & (LockCountMask | SharedLockCountMask))))
 	{
-		if (LIKELY(State.compare_exchange_weak(CurrentState, CurrentState | (1 << LockCountShift), std::memory_order_acquire, std::memory_order_relaxed)))
+		if (LIKELY(State.compare_exchange_strong(CurrentState, CurrentState | (1 << LockCountShift), std::memory_order_acquire, std::memory_order_relaxed)))
 		{
 			checkSlow(ThreadId.load(std::memory_order_relaxed) == 0);
 			ThreadId.store(CurrentThreadId, std::memory_order_relaxed);
@@ -133,7 +133,7 @@ void FSharedRecursiveMutex::Lock()
 	LockSlow(CurrentState, CurrentThreadId);
 }
 
-FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, uint32 CurrentThreadId)
+FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 CurrentThreadId)
 {
 	constexpr int32 SpinLimit = 40;
 	int32 SpinCount = 0;
@@ -141,9 +141,9 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, uint32 C
 	{
 		// Try to acquire the lock if it was unlocked, even if there are waiting threads.
 		// Acquiring the lock despite the waiting threads means that this lock is not FIFO and thus not fair.
-		if (!(CurrentState & (LockCountMask | SharedLockCountMask)))
+		if (LIKELY(!(CurrentState & (LockCountMask | SharedLockCountMask))))
 		{
-			if (State.compare_exchange_weak(CurrentState, CurrentState | (1 << LockCountShift), std::memory_order_acquire, std::memory_order_relaxed))
+			if (LIKELY(State.compare_exchange_weak(CurrentState, CurrentState | (1 << LockCountShift), std::memory_order_acquire, std::memory_order_relaxed)))
 			{
 				checkSlow(ThreadId.load(std::memory_order_relaxed) == 0);
 				ThreadId.store(CurrentThreadId, std::memory_order_relaxed);
@@ -153,7 +153,7 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, uint32 C
 		}
 
 		// Spin up to the spin limit while there are no waiting threads.
-		if (!(CurrentState & HasWaitingLockFlag) && SpinCount < SpinLimit)
+		if (LIKELY(!(CurrentState & HasWaitingLockFlag) && SpinCount < SpinLimit))
 		{
 			FPlatformProcess::YieldThread();
 			++SpinCount;
@@ -162,9 +162,9 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, uint32 C
 		}
 
 		// Store that there are waiting threads. Restart if the state has changed since it was loaded.
-		if (!(CurrentState & HasWaitingLockFlag))
+		if (LIKELY(!(CurrentState & HasWaitingLockFlag)))
 		{
-			if (!State.compare_exchange_weak(CurrentState, CurrentState | HasWaitingLockFlag, std::memory_order_relaxed))
+			if (UNLIKELY(!State.compare_exchange_weak(CurrentState, CurrentState | HasWaitingLockFlag, std::memory_order_relaxed)))
 			{
 				continue;
 			}
@@ -175,7 +175,7 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSlow(uint32 CurrentState, uint32 C
 		// for it to matter and it can worsen performance a lot for heavily contended locks.
 		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
 
-		// Wait if the state has not changed. Either way, loop back and try to acquire the lock trying to wait.
+		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
 		ParkingLot::Wait(GetLockAddress(), [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, []{});
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
@@ -195,7 +195,7 @@ void FSharedRecursiveMutex::Unlock()
 		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
 		uint32 LastState = State.fetch_sub(1 << LockCountShift, std::memory_order_release);
 
-		// Wake one exclusive waiter or every shared waiter.
+		// Wake one exclusive waiter or every shared waiter if there are waiting threads.
 		if (UNLIKELY(LastState & (HasWaitingLockFlag | HasWaitingSharedLockFlag)))
 		{
 			WakeWaitingThreads(CurrentState);
@@ -203,6 +203,7 @@ void FSharedRecursiveMutex::Unlock()
 	}
 	else
 	{
+		// This is recursively locked. Decrement the lock count.
 		State.fetch_sub(1 << LockCountShift, std::memory_order_relaxed);
 	}
 }
@@ -256,10 +257,10 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 	for (uint32 CurrentState = State.load(std::memory_order_relaxed);;)
 	{
 		// Try to acquire the lock if it is unlocked and there are no waiting threads.
-		if (!(CurrentState & (LockCountMask | HasWaitingLockFlag)))
+		if (LIKELY(!(CurrentState & (LockCountMask | HasWaitingLockFlag))))
 		{
 			checkSlow((CurrentState & SharedLockCountMask) != SharedLockCountMask);
-			if (State.compare_exchange_weak(CurrentState, CurrentState + (1 << SharedLockCountShift), std::memory_order_acquire, std::memory_order_relaxed))
+			if (LIKELY(State.compare_exchange_weak(CurrentState, CurrentState + (1 << SharedLockCountShift), std::memory_order_acquire, std::memory_order_relaxed)))
 			{
 				Link.Push(this);
 				return;
@@ -268,7 +269,7 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 		}
 
 		// Spin up to the spin limit while there are no waiting threads.
-		if (!(CurrentState & HasWaitingLockFlag) && SpinCount < SpinLimit)
+		if (LIKELY(!(CurrentState & HasWaitingLockFlag) && SpinCount < SpinLimit))
 		{
 			FPlatformProcess::YieldThread();
 			++SpinCount;
@@ -277,9 +278,9 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 		}
 
 		// Store that there are waiting threads. Restart if the state has changed since it was loaded.
-		if (!(CurrentState & HasWaitingSharedLockFlag))
+		if (LIKELY(!(CurrentState & HasWaitingSharedLockFlag)))
 		{
-			if (!State.compare_exchange_weak(CurrentState, CurrentState | HasWaitingSharedLockFlag, std::memory_order_relaxed))
+			if (UNLIKELY(!State.compare_exchange_weak(CurrentState, CurrentState | HasWaitingSharedLockFlag, std::memory_order_relaxed)))
 			{
 				continue;
 			}
@@ -290,7 +291,7 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 		// for it to matter and it can worsen performance a lot for heavily contended locks.
 		LowLevelTasks::Private::FOversubscriptionAllowedScope _(false);
 
-		// Wait if the state has not changed. Either way, loop back and try to acquire the lock trying to wait.
+		// Wait if the state has not changed. Either way, loop back and try to acquire the lock after trying to wait.
 		ParkingLot::Wait(GetSharedLockAddress(), [this, CurrentState] { return State.load(std::memory_order_relaxed) == CurrentState; }, []{});
 		CurrentState = State.load(std::memory_order_relaxed);
 	}
