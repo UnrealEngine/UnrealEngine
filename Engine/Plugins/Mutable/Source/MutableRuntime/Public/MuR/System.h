@@ -100,8 +100,7 @@ namespace mu
 		//! Constructor of a system object to build data.
         //! \param Settings Optional class with the settings to use in this system. The default
         //! value configures a production-ready system.
-		//! \param DataStreamer Optional interface to allow the Model to stream in ExtensionData from disk
-        FSystem( const FSettings& Settings = FSettings(), const TSharedPtr<FExtensionDataStreamer>& DataStreamer = nullptr);
+		FSystem( const FSettings& Settings = FSettings());
 
         //! Set a new provider for model data. 
         void SetStreamingInterface(const TSharedPtr<FModelReader>& );

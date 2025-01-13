@@ -60,14 +60,16 @@ public:
 	 * Note that in editor builds streamed Resource Data must always be loaded due to the package
 	 * structure, and therefore this function has no effect in editor builds.
 	 */
-	void Unload();
+	void Release();
 
 	/**
 	 * To stream this data in, load the object at the path returned by GetPath and then pass it
 	 * into NotifyLoaded.
 	 */
 	const TSoftObjectPtr<UCustomizableObjectResourceDataContainer>& GetPath() const { return ContainerPath; }
-	void NotifyLoaded(const UCustomizableObjectResourceDataContainer* LoadedContainer);
+
+	/** Keep a strong reference to the struct. */	
+	void Hold();
 
 private:
 	UPROPERTY()
