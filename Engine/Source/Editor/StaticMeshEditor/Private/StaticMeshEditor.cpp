@@ -1091,14 +1091,43 @@ void FStaticMeshEditor::SetSelectedSocket(UStaticMeshSocket* InSelectedSocket)
 	SocketManager->SetSelectedSocket(InSelectedSocket);
 }
 
+void FStaticMeshEditor::AddSelectedSocket(UStaticMeshSocket* InSelectedSocket)
+{
+	SocketManager->AddSelectedSocket(InSelectedSocket);
+}
+
+void FStaticMeshEditor::RemoveSelectedSocket(const UStaticMeshSocket* InSelectedSocket)
+{
+	SocketManager->RemoveSelectedSocket(InSelectedSocket);
+}
+
 UStaticMeshSocket* FStaticMeshEditor::GetSelectedSocket() const
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return SocketManager.IsValid() ? SocketManager->GetSelectedSocket() : nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+TArray<UStaticMeshSocket*> FStaticMeshEditor::GetSelectedSockets() const
+{
+	return SocketManager.IsValid() ? SocketManager->GetSelectedSockets() : TArray<UStaticMeshSocket*>();
+}
+
+bool FStaticMeshEditor::HasSelectedSockets() const
+{
+	return SocketManager.IsValid() ? SocketManager->HasSelectedSockets() : false;
 }
 
 void FStaticMeshEditor::DuplicateSelectedSocket()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SocketManager->DuplicateSelectedSocket();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FStaticMeshEditor::DuplicateSelectedSockets()
+{
+	SocketManager->DuplicateSelectedSockets();
 }
 
 void FStaticMeshEditor::RequestRenameSelectedSocket()
@@ -2450,7 +2479,7 @@ int32 FStaticMeshEditor::GetNumUVChannels( int32 LODLevel ) const
 
 void FStaticMeshEditor::DeleteSelected()
 {
-	if (GetSelectedSocket())
+	if (HasSelectedSockets())
 	{
 		DeleteSelectedSockets();
 	}
@@ -2463,14 +2492,14 @@ void FStaticMeshEditor::DeleteSelected()
 
 bool FStaticMeshEditor::CanDeleteSelected() const
 {
-	return GetOpenMethod() != EAssetOpenMethod::View && (GetSelectedSocket() != NULL || HasSelectedPrims());
+	return GetOpenMethod() != EAssetOpenMethod::View && (HasSelectedSockets() || HasSelectedPrims());
 }
 
 void FStaticMeshEditor::DeleteSelectedSockets()
 {
 	check(SocketManager.IsValid());
 
-	SocketManager->DeleteSelectedSocket();
+	SocketManager->DeleteSelectedSockets();
 }
 
 void FStaticMeshEditor::DeleteSelectedPrims()
@@ -2544,7 +2573,7 @@ void FStaticMeshEditor::DeleteSelectedPrims()
 
 void FStaticMeshEditor::DuplicateSelected()
 {
-	DuplicateSelectedSocket();
+	DuplicateSelectedSockets();
 
 	const FVector InitialOffset(20.f);
 	DuplicateSelectedPrims(&InitialOffset);
@@ -2552,7 +2581,7 @@ void FStaticMeshEditor::DuplicateSelected()
 
 bool FStaticMeshEditor::CanDuplicateSelected() const
 {
-	return GetOpenMethod() != EAssetOpenMethod::View && (GetSelectedSocket() != NULL || HasSelectedPrims());
+	return GetOpenMethod() != EAssetOpenMethod::View && (HasSelectedSockets() || HasSelectedPrims());
 }
 
 void FStaticMeshEditor::CopySelected()
@@ -2585,7 +2614,7 @@ bool FStaticMeshEditor::CanPasteCopied() const
 
 bool FStaticMeshEditor::CanRenameSelected() const
 {
-	return GetOpenMethod() != EAssetOpenMethod::View && (GetSelectedSocket() != NULL);
+	return GetOpenMethod() != EAssetOpenMethod::View && (HasSelectedSockets());
 }
 
 void FStaticMeshEditor::ExecuteFindInExplorer()
@@ -2783,12 +2812,15 @@ void FStaticMeshEditor::OnMeshChanged()
 
 void FStaticMeshEditor::OnSocketSelectionChanged()
 {
-	UStaticMeshSocket* SelectedSocket = GetSelectedSocket();
-	if (SelectedSocket)
+	if (HasSelectedSockets())
 	{
 		ClearSelectedPrims();
+		GetStaticMeshViewport()->GetViewportClient().OnSocketSelectionChanged(GetSelectedSockets()[0]);
 	}
-	GetStaticMeshViewport()->GetViewportClient().OnSocketSelectionChanged( SelectedSocket );
+	else
+	{
+		GetStaticMeshViewport()->GetViewportClient().OnSocketSelectionChanged(nullptr);
+	}
 }
 
 void FStaticMeshEditor::OnPostReimport(UObject* InObject, bool bSuccess)

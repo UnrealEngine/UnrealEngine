@@ -911,16 +911,32 @@ void SStaticMeshEditorViewport::BindCommands()
 void SStaticMeshEditorViewport::OnFocusViewportToSelection()
 {
 	// If we have selected sockets, focus on them
-	UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSocket();
-	if (SelectedSocket && PreviewMeshComponent)
+	const TArray<UStaticMeshSocket*> SelectedSockets = StaticMeshEditorPtr.Pin()->GetSelectedSockets();
+
+	if (SelectedSockets.Num() && PreviewMeshComponent)
 	{
 		FTransform SocketTransform;
-		SelectedSocket->GetSocketTransform(SocketTransform, PreviewMeshComponent);
-
-		const FVector Extent(30.0f);
+		SelectedSockets[0]->GetSocketTransform(SocketTransform, PreviewMeshComponent);
 
 		const FVector Origin = SocketTransform.GetLocation();
-		const FBox Box(Origin - Extent, Origin + Extent);
+
+		FBox Box(Origin, Origin);
+
+		for (const UStaticMeshSocket* Socket : SelectedSockets)
+		{
+			Socket->GetSocketTransform(SocketTransform, PreviewMeshComponent);
+
+			Box.Max.X = FMath::Max(SocketTransform.GetLocation().X, Box.Max.X);
+			Box.Max.Y = FMath::Max(SocketTransform.GetLocation().Y, Box.Max.Y);
+			Box.Max.Z = FMath::Max(SocketTransform.GetLocation().Z, Box.Max.Z);
+
+			Box.Min.X = FMath::Min(SocketTransform.GetLocation().X, Box.Min.X);
+			Box.Min.Y = FMath::Min(SocketTransform.GetLocation().Y, Box.Min.Y);
+			Box.Min.Z = FMath::Min(SocketTransform.GetLocation().Z, Box.Min.Z);
+		}
+
+		Box.Max += FVector(30.f);
+		Box.Min -= FVector(30.f);
 
 		EditorViewportClient->FocusViewportOnBox(Box);
 		return;

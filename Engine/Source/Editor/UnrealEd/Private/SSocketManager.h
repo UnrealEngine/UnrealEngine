@@ -37,12 +37,20 @@ public:
 
 	// ISocketManager interface
 	virtual UStaticMeshSocket* GetSelectedSocket() const override;
+	virtual TArray<UStaticMeshSocket*> GetSelectedSockets() const override;
+	virtual bool HasSelectedSockets() const override;
 	virtual void SetSelectedSocket(UStaticMeshSocket* InSelectedSocket) override;
+	virtual void AddSelectedSocket(UStaticMeshSocket* InSelectedSocket) override;
+	virtual void RemoveSelectedSocket(const UStaticMeshSocket* InSelectedSocket) override;
 	virtual void DeleteSelectedSocket() override;
+	virtual void DeleteSelectedSockets() override;
 	virtual void DuplicateSelectedSocket() override;
+	virtual void DuplicateSelectedSockets() override;
 	virtual void RequestRenameSelectedSocket() override;
 	virtual void UpdateStaticMesh() override;
 	// End of ISocketManager
+
+	virtual void SetSelectedSockets(TArray<UStaticMeshSocket*>& InSelectedSockets);
 
 		/**
 	 *	Checks for a duplicate socket using the name for comparison.
@@ -72,6 +80,7 @@ private:
 	 *	@param InSocket				The newly selected socket.
 	 */
 	void SocketSelectionChanged(UStaticMeshSocket* InSocket);
+	void SocketSelectionChanged(TArray<UStaticMeshSocket*> InSockets);
 
 	/** Callback for the list view when an item is selected. */
 	void SocketSelectionChanged_Execute( TSharedPtr<SocketListItem> InItem, ESelectInfo::Type SelectInfo );

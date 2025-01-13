@@ -173,47 +173,50 @@ bool FStaticMeshEditorViewportClient::InputWidgetDelta( FViewport* InViewport, E
 	{
 		if (CurrentAxis != EAxisList::None)
 		{
-			UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSocket();
-			if(SelectedSocket)
+			const TArray<UStaticMeshSocket*> SelectedSockets = StaticMeshEditorPtr.Pin()->GetSelectedSockets();
+			if (SelectedSockets.Num())
 			{
-				FProperty* ChangedProperty = NULL;
-				const UE::Widget::EWidgetMode MoveMode = GetWidgetMode();
-				if(MoveMode == UE::Widget::WM_Rotate)
+				for (UStaticMeshSocket* SelectedSocket : SelectedSockets)
 				{
-					ChangedProperty = FindFProperty<FProperty>( UStaticMeshSocket::StaticClass(), "RelativeRotation" );
-					SelectedSocket->PreEditChange(ChangedProperty);
+					FProperty* ChangedProperty = NULL;
+					const UE::Widget::EWidgetMode MoveMode = GetWidgetMode();
+					if (MoveMode == UE::Widget::WM_Rotate)
+					{
+						ChangedProperty = FindFProperty<FProperty>(UStaticMeshSocket::StaticClass(), "RelativeRotation");
+						SelectedSocket->PreEditChange(ChangedProperty);
 
-					FRotator CurrentRot = SelectedSocket->RelativeRotation;
-					FRotator SocketWinding, SocketRotRemainder;
-					CurrentRot.GetWindingAndRemainder(SocketWinding, SocketRotRemainder);
+						const FRotator CurrentRot = SelectedSocket->RelativeRotation;
+						FRotator SocketWinding, SocketRotRemainder;
+						CurrentRot.GetWindingAndRemainder(SocketWinding, SocketRotRemainder);
 
-					const FQuat ActorQ = SocketRotRemainder.Quaternion();
-					const FQuat DeltaQ = Rot.Quaternion();
-					const FQuat ResultQ = DeltaQ * ActorQ;
-					const FRotator NewSocketRotRem = FRotator( ResultQ );
-					FRotator DeltaRot = NewSocketRotRem - SocketRotRemainder;
-					DeltaRot.Normalize();
+						const FQuat ActorQ = SocketRotRemainder.Quaternion();
+						const FQuat DeltaQ = Rot.Quaternion();
+						const FQuat ResultQ = DeltaQ * ActorQ;
+						const FRotator NewSocketRotRem = FRotator(ResultQ);
+						FRotator DeltaRot = NewSocketRotRem - SocketRotRemainder;
+						DeltaRot.Normalize();
 
-					SelectedSocket->RelativeRotation += DeltaRot;
-					SelectedSocket->RelativeRotation = SelectedSocket->RelativeRotation.Clamp();
+						SelectedSocket->RelativeRotation += DeltaRot;
+						SelectedSocket->RelativeRotation = SelectedSocket->RelativeRotation.Clamp();
+					}
+					else if (MoveMode == UE::Widget::WM_Translate)
+					{
+						ChangedProperty = FindFProperty<FProperty>(UStaticMeshSocket::StaticClass(), "RelativeLocation");
+						SelectedSocket->PreEditChange(ChangedProperty);
+
+						//FRotationMatrix SocketRotTM( SelectedSocket->RelativeRotation );
+						//FVector SocketMove = SocketRotTM.TransformVector( Drag );
+
+						SelectedSocket->RelativeLocation += Drag;
+					}
+					if (ChangedProperty)
+					{
+						FPropertyChangedEvent PropertyChangedEvent(ChangedProperty);
+						SelectedSocket->PostEditChangeProperty(PropertyChangedEvent);
+					}
+
+					StaticMeshEditorPtr.Pin()->GetStaticMesh()->MarkPackageDirty();
 				}
-				else if(MoveMode == UE::Widget::WM_Translate)
-				{
-					ChangedProperty = FindFProperty<FProperty>( UStaticMeshSocket::StaticClass(), "RelativeLocation" );
-					SelectedSocket->PreEditChange(ChangedProperty);
-
-					//FRotationMatrix SocketRotTM( SelectedSocket->RelativeRotation );
-					//FVector SocketMove = SocketRotTM.TransformVector( Drag );
-
-					SelectedSocket->RelativeLocation += Drag;
-				}
-				if ( ChangedProperty )
-				{			
-					FPropertyChangedEvent PropertyChangedEvent( ChangedProperty );
-					SelectedSocket->PostEditChangeProperty(PropertyChangedEvent);
-				}
-
-				StaticMeshEditorPtr.Pin()->GetStaticMesh()->MarkPackageDirty();
 			}
 			else
 			{
@@ -253,8 +256,8 @@ void FStaticMeshEditorViewportClient::TrackingStarted( const struct FInputEventS
 	if( !bManipulating && bIsDraggingWidget && !bTrackingHandledExternally)
 	{
 		Widget->SetSnapEnabled(true);
-		const UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSocket();
-		if (SelectedSocket)
+		const TArray<UStaticMeshSocket*> SelectedSockets = StaticMeshEditorPtr.Pin()->GetSelectedSockets();
+		if (SelectedSockets.Num())
 		{
 			FText TransText;
 			if( GetWidgetMode() == UE::Widget::WM_Rotate )
@@ -269,7 +272,7 @@ void FStaticMeshEditorViewportClient::TrackingStarted( const struct FInputEventS
 					if ( bAltDown )
 					{
 						// Rather than moving/rotating the selected socket, copy it and move the copy instead
-						StaticMeshEditorPtr.Pin()->DuplicateSelectedSocket();
+						StaticMeshEditorPtr.Pin()->DuplicateSelectedSockets();
 					}
 				}
 
@@ -329,7 +332,7 @@ UE::Widget::EWidgetMode FStaticMeshEditorViewportClient::GetWidgetMode() const
 	{
 		return ModeTools->GetWidgetMode();
 	}
-	else if(StaticMeshEditorPtr.Pin()->GetSelectedSocket())
+	else if (StaticMeshEditorPtr.Pin()->HasSelectedSockets())
 	{
 		return WidgetMode;
 	}
@@ -369,11 +372,7 @@ bool FStaticMeshEditorViewportClient::CanSetWidgetMode(UE::Widget::EWidgetMode N
 		}
 		else if (NewMode != UE::Widget::WM_Scale)	// Sockets don't support scaling
 		{
-			const UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSocket();
-			if (SelectedSocket)
-			{
-				return true;
-			}
+			return StaticMeshEditorPtr.Pin()->HasSelectedSockets();
 		}
 	}
 	return false;
@@ -383,9 +382,9 @@ bool FStaticMeshEditorViewportClient::CanCycleWidgetMode() const
 {
 	if (!Widget->IsDragging())
 	{
-		const UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSocket();
+		const bool bHasSelectedSockets = StaticMeshEditorPtr.Pin()->HasSelectedSockets();
 		const bool bSelectedPrim = StaticMeshEditorPtr.Pin()->HasSelectedPrims();
-		if ((SelectedSocket || bSelectedPrim || IsCustomModeUsingWidget()))
+		if ((bHasSelectedSockets || bSelectedPrim || IsCustomModeUsingWidget()))
 		{
 			return true;
 		}
@@ -410,8 +409,9 @@ FVector FStaticMeshEditorViewportClient::GetWidgetLocation() const
 	{
 		return ModeTools->GetWidgetLocation();
 	}
-	else if (const UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSocket())
+	else if (StaticMeshEditorPtr.Pin()->HasSelectedSockets())
 	{
+		const UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSockets()[0];
 		FMatrix SocketTM;
 		SelectedSocket->GetSocketMatrix(SocketTM, StaticMeshComponent);
 
@@ -438,12 +438,12 @@ FMatrix FStaticMeshEditorViewportClient::GetWidgetCoordSystem() const
 		return ModeTools->GetCustomInputCoordinateSystem();
 	}
 
-	if(const UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSocket())
+	if (StaticMeshEditorPtr.Pin()->HasSelectedSockets())
 	{
 		//FMatrix SocketTM;
 		//SelectedSocket->GetSocketMatrix(SocketTM, StaticMeshComponent);
-
-		return FRotationMatrix( SelectedSocket->RelativeRotation );
+		const UStaticMeshSocket* SelectedSocket = StaticMeshEditorPtr.Pin()->GetSelectedSockets()[0];
+		return FRotationMatrix(SelectedSocket->RelativeRotation);
 	}
 
 	FTransform PrimTransform = FTransform::Identity;
@@ -593,17 +593,20 @@ void FStaticMeshEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDraw
 
 	if( bShowSockets )
 	{
-		const FColor SocketColor = FColor(255, 128, 128);
+		const FColor UnselectedSocketColor = FColor(255, 128, 128);
+		const FColor SelectedSocketColor = FColor(255, 220, 220);
 
 		for(int32 i=0; i < StaticMesh->Sockets.Num(); i++)
 		{
 			UStaticMeshSocket* Socket = StaticMesh->Sockets[i];
 			if(Socket)
 			{
+				const bool bIsSocketSelected = StaticMeshEditor->GetSelectedSockets().Contains(Socket);
+
 				FMatrix SocketTM;
 				Socket->GetSocketMatrix(SocketTM, StaticMeshComponent);
 				PDI->SetHitProxy( new HSMESocketProxy(i) );
-				DrawWireDiamond(PDI, SocketTM, 5.f, SocketColor, SDPG_Foreground);
+				DrawWireDiamond(PDI, SocketTM, 5.f, bIsSocketSelected ? SelectedSocketColor : UnselectedSocketColor, SDPG_Foreground);
 				PDI->SetHitProxy( NULL );
 			}
 		}
@@ -778,8 +781,7 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 					FCanvasTextItem TextItem(FVector2D(XPos, YPos), FText::FromString(Socket->SocketName.ToString()), GEngine->GetSmallFont(), FLinearColor(FColor(255, 196, 196)));
 					Canvas.DrawItem(TextItem);
 
-					const UStaticMeshSocket* SelectedSocket = StaticMeshEditor->GetSelectedSocket();
-					if (bManipulating && SelectedSocket == Socket)
+					if (bManipulating && StaticMeshEditor->GetSelectedSockets().Contains(Socket))
 					{
 						//Figure out the text height
 						FTextSizingParameters Parameters(GEngine->GetSmallFont(), 1.0f, 1.0f);
@@ -1075,7 +1077,22 @@ void FStaticMeshEditorViewportClient::ProcessClick(class FSceneView& InView, cla
 
 			if(Socket)
 			{
-				StaticMeshEditorPtr.Pin()->SetSelectedSocket(Socket);
+				if (!bCtrlDown)
+				{
+					StaticMeshEditorPtr.Pin()->SetSelectedSocket(Socket);
+				}
+				else
+				{
+					//Select the socket if it is unselected and vice versa
+					if (StaticMeshEditorPtr.Pin()->GetSelectedSockets().Contains(Socket))
+					{
+						StaticMeshEditorPtr.Pin()->RemoveSelectedSocket(Socket);
+					}
+					else
+					{
+						StaticMeshEditorPtr.Pin()->AddSelectedSocket(Socket);
+					}
+				}
 			}
 
 			ClearSelectedSockets = false;
@@ -1110,9 +1127,9 @@ void FStaticMeshEditorViewportClient::ProcessClick(class FSceneView& InView, cla
 		}
 		else if (IsShowSocketsChecked() && HitProxy->IsA(HSMEVertexProxy::StaticGetType()))
 		{
-			UStaticMeshSocket* Socket = StaticMeshEditorPtr.Pin()->GetSelectedSocket();
+			TArray<UStaticMeshSocket*> Sockets = StaticMeshEditorPtr.Pin()->GetSelectedSockets();
 
-			if (Socket)
+			for (UStaticMeshSocket* Socket : Sockets)
 			{
 				HSMEVertexProxy* VertexProxy = (HSMEVertexProxy*)HitProxy;
 				TSharedPtr<IStaticMeshEditor> StaticMeshEditor = StaticMeshEditorPtr.Pin();
@@ -1356,7 +1373,7 @@ void FStaticMeshEditorViewportClient::ProcessClick(class FSceneView& InView, cla
 		}
 	}
 
-	if (ClearSelectedSockets && StaticMeshEditorPtr.Pin()->GetSelectedSocket())
+	if (ClearSelectedSockets && StaticMeshEditorPtr.Pin()->HasSelectedSockets())
 	{
 		StaticMeshEditorPtr.Pin()->SetSelectedSocket(NULL);
 	}

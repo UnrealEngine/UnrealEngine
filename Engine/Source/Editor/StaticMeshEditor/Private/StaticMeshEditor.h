@@ -119,8 +119,13 @@ public:
 	virtual UStaticMeshComponent* GetStaticMeshComponent() const override;
 
 	virtual UStaticMeshSocket* GetSelectedSocket() const override;
+	virtual TArray<UStaticMeshSocket*> GetSelectedSockets() const override;
+	virtual bool HasSelectedSockets() const override;
 	virtual void SetSelectedSocket(UStaticMeshSocket* InSelectedSocket) override;
+	virtual void AddSelectedSocket(UStaticMeshSocket* InSelectedSocket) override;
+	virtual void RemoveSelectedSocket(const UStaticMeshSocket* InSelectedSocket) override;
 	virtual void DuplicateSelectedSocket() override;
+	virtual void DuplicateSelectedSockets() override;
 	virtual void RequestRenameSelectedSocket() override;
 
 	virtual bool IsPrimValid(const FPrimData& InPrimData) const override;
