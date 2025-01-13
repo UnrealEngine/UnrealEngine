@@ -91,7 +91,7 @@ namespace UE::AnimNext
 
 		// Check to see if this injection event was routed to us
 		ensure(Event.SerialNumber != 0);
-		if (Graph.InjectionSerialNumber == Event.SerialNumber)
+		if (Graph.InjectionData.InjectionSerialNumber == Event.SerialNumber)
 		{
 			const FAnimNextInjectionRequestArgs& RequestArgs = Event.Request->GetArgs();
 			ensureMsgf(!InstanceData->PendingRequest.IsValid(), TEXT("Injection site %s already contained a pending request, it will be overwritten"), *RequestArgs.Name.ToString());
@@ -114,7 +114,7 @@ namespace UE::AnimNext
 
 		// Check to see if this uninjection event was routed to us
 		ensure(Event.SerialNumber != 0);
-		if (Graph.InjectionSerialNumber == Event.SerialNumber)
+		if (Graph.InjectionData.InjectionSerialNumber == Event.SerialNumber)
 		{
 			// Reset any pending request we might have, and cancel it
 			InstanceData->PendingRequest.Reset();
@@ -128,6 +128,21 @@ namespace UE::AnimNext
 
 	void FInjectionSiteTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
+		auto TranslateBlendMode = [](EAnimNextInjectionBlendMode InBlendMode)
+		{
+			switch(InBlendMode)
+			{
+			case EAnimNextInjectionBlendMode::Standard:
+				return IBlendStack::EBlendMode::Standard;
+			case EAnimNextInjectionBlendMode::Inertialization:
+				return IBlendStack::EBlendMode::Inertialization;
+			default:
+				checkNoEntry();
+				break;
+			}
+			return IBlendStack::EBlendMode::Standard;
+		};
+
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -152,21 +167,6 @@ namespace UE::AnimNext
 			const FInjectionRequestPtr Request = InstanceData->PendingRequest.Request;
 			InstanceData->PendingRequest.Reset();
 
-			auto TranslateBlendMode = [](EAnimNextInjectionBlendMode InBlendMode)
-			{
-				switch(InBlendMode)
-				{
-				case EAnimNextInjectionBlendMode::Standard:
-					return IBlendStack::EBlendMode::Standard;
-				case EAnimNextInjectionBlendMode::Inertialization:
-					return IBlendStack::EBlendMode::Inertialization;
-				default:
-					checkNoEntry();
-					break;
-				}
-				return IBlendStack::EBlendMode::Standard;
-			};
-			
 			IBlendStack::FGraphRequest BlendStackRequest;
 			EInjectionTrackerState State = EInjectionTrackerState::Inactive;
 			if (Request && Request->GetArgs().Object)
@@ -186,7 +186,7 @@ namespace UE::AnimNext
 				BlendStackRequest.BlendArgs = RequestArgs.BlendInSettings.Blend;
 				BlendStackRequest.BlendMode = TranslateBlendMode(RequestArgs.BlendInSettings.BlendMode);
 			}
-			else if(bInjectionSiteChanged && Graph.Asset)
+			else if(Graph.Asset)
 			{
 				// Push request from a pin-value change
 				State = EInjectionTrackerState::ActivePin;
@@ -317,19 +317,44 @@ namespace UE::AnimNext
 						Context.RaiseOutputTraitEvent(StatusUpdateEvent);
 					}
 
-					// Add a request to blend in our source using blend out time
-					IBlendStack::FGraphRequest BlendStackRequest;
-					BlendStackRequest.Type = IBlendStack::EGraphRequestType::Child;
-					BlendStackRequest.ChildPtr = Context.AllocateNodeInstance(Binding, SharedData->Source);
-					BlendStackRequest.BlendArgs.BlendTime = BlendOutTime;
+					// Blend to source child or do we still have an active pin input?
+					if(Graph.Asset != nullptr)
+					{
+						// Add a request to blend in our fallback graph using blend out time
+						IBlendStack::FGraphRequest BlendStackRequest;
+						BlendStackRequest.Type = IBlendStack::EGraphRequestType::Owned;
+						BlendStackRequest.AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, Graph.Asset);
+						if (BlendStackRequest.AnimationGraph != nullptr)
+						{
+							IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, Graph.Asset, BlendStackRequest.AnimationGraph, BlendStackRequest.GraphPayload);
+						}
+						BlendStackRequest.BlendArgs.BlendTime = BlendOutTime;
+						BlendStackRequest.BlendMode = TranslateBlendMode(RequestArgs.BlendOutSettings.BlendMode);
 
-					InstanceData->PendingTracker.Initialize(FInjectionRequestPtr(), EInjectionTrackerState::ActiveSource);
-					ActiveChildIndex = BlendStackTrait.PushGraph(Context, MoveTemp(BlendStackRequest));
+						InstanceData->PendingTracker.Initialize(FInjectionRequestPtr(), EInjectionTrackerState::ActivePin);
+						ActiveChildIndex = BlendStackTrait.PushGraph(Context, MoveTemp(BlendStackRequest));
 
-					// Make sure we tracked it after blending
-					ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex) &&
-						InstanceData->InjectionTrackers[ActiveChildIndex].Request == FInjectionRequestPtr() && 
-						InstanceData->InjectionTrackers[ActiveChildIndex].State == EInjectionTrackerState::ActiveSource);
+						// Make sure we tracked it after blending
+						ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex) &&
+							InstanceData->InjectionTrackers[ActiveChildIndex].Request == FInjectionRequestPtr() && 
+							InstanceData->InjectionTrackers[ActiveChildIndex].State == EInjectionTrackerState::ActivePin);
+					}
+					else
+					{
+						// Add a request to blend in our source using blend out time
+						IBlendStack::FGraphRequest BlendStackRequest;
+						BlendStackRequest.Type = IBlendStack::EGraphRequestType::Child;
+						BlendStackRequest.ChildPtr = Context.AllocateNodeInstance(Binding, SharedData->Source);
+						BlendStackRequest.BlendArgs.BlendTime = BlendOutTime;
+
+						InstanceData->PendingTracker.Initialize(FInjectionRequestPtr(), EInjectionTrackerState::ActiveSource);
+						ActiveChildIndex = BlendStackTrait.PushGraph(Context, MoveTemp(BlendStackRequest));
+
+						// Make sure we tracked it after blending
+						ensure(InstanceData->InjectionTrackers.IsValidIndex(ActiveChildIndex) &&
+							InstanceData->InjectionTrackers[ActiveChildIndex].Request == FInjectionRequestPtr() && 
+							InstanceData->InjectionTrackers[ActiveChildIndex].State == EInjectionTrackerState::ActiveSource);
+					}
 				}
 			}
 		}
@@ -410,7 +435,7 @@ namespace UE::AnimNext
 		// Apply evaluation injection if present
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FAnimNextAnimGraph& Graph = SharedData->GetGraph(Binding);
-		if(TSharedPtr<IEvaluationModifier> EvaluationModifier = Graph.EvaluationModifier.Pin())
+		if(TSharedPtr<IEvaluationModifier> EvaluationModifier = Graph.InjectionData.EvaluationModifier.Pin())
 		{
 			EvaluationModifier->PreEvaluate(Context);
 		}
@@ -424,7 +449,7 @@ namespace UE::AnimNext
 		// Apply evaluation injection if present
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FAnimNextAnimGraph& Graph = SharedData->GetGraph(Binding);
-		if(TSharedPtr<IEvaluationModifier> EvaluationModifier = Graph.EvaluationModifier.Pin())
+		if(TSharedPtr<IEvaluationModifier> EvaluationModifier = Graph.InjectionData.EvaluationModifier.Pin())
 		{
 			EvaluationModifier->PostEvaluate(Context);
 		}

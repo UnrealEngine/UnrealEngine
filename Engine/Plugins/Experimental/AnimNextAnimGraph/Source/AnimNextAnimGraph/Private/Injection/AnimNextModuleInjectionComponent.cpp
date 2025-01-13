@@ -72,12 +72,11 @@ void FAnimNextModuleInjectionComponent::OnInjectionEvent(UE::AnimNext::FInjectio
 	switch(RequestArgs.Type)
 	{
 	case EAnimNextInjectionType::InjectObject:
-		// Update graph and bump serial number to identify this injection routing
+		// Bump serial number to identify this injection routing
 		ensureAlways(RequestArgs.Object != nullptr);
-		Graph.Asset = RequestArgs.Object;
-		Graph.InjectionSerialNumber = IncrementSerialNumber();
-		InEvent.SerialNumber = Graph.InjectionSerialNumber;
-		InjectionRecord.SerialNumber = Graph.InjectionSerialNumber;
+		Graph.InjectionData.InjectionSerialNumber = IncrementSerialNumber();
+		InEvent.SerialNumber = Graph.InjectionData.InjectionSerialNumber;
+		InjectionRecord.SerialNumber = Graph.InjectionData.InjectionSerialNumber;
 		InjectionRecord.GraphRequest = InEvent.Request;
 
 		// Note we dont consume here, as we want the event to forward to the injection site trait
@@ -85,7 +84,7 @@ void FAnimNextModuleInjectionComponent::OnInjectionEvent(UE::AnimNext::FInjectio
 	case EAnimNextInjectionType::EvaluationModifier:
 		// We dont increment serial number when applying evaluation modifiers as we dont want to trigger a graph instantiation
 		ensureAlways(RequestArgs.EvaluationModifier != nullptr);
-		Graph.EvaluationModifier = RequestArgs.EvaluationModifier;
+		Graph.InjectionData.EvaluationModifier = RequestArgs.EvaluationModifier;
 		InjectionRecord.ModifierRequest = InEvent.Request;
 
 		// Update status
@@ -126,16 +125,15 @@ void FAnimNextModuleInjectionComponent::OnUninjectionEvent(UE::AnimNext::FInject
 	{
 	case EAnimNextInjectionType::InjectObject:
 		// Update graph and bump serial number to identify this injection routing
-		Graph.Asset = nullptr;
-		Graph.InjectionSerialNumber = IncrementSerialNumber();
-		InEvent.SerialNumber = Graph.InjectionSerialNumber;
+		Graph.InjectionData.InjectionSerialNumber = IncrementSerialNumber();
+		InEvent.SerialNumber = Graph.InjectionData.InjectionSerialNumber;
 		InjectionRecord.GraphRequest.Reset();
 
 		// Note we dont consume here, as we want the event to forward to the injection site trait
 		break;
 	case EAnimNextInjectionType::EvaluationModifier:
 		// We dont increment serial number when applying evaluation modifiers as we dont want to trigger a graph instantiation
-		Graph.EvaluationModifier = nullptr;
+		Graph.InjectionData.EvaluationModifier = nullptr;
 		InjectionRecord.ModifierRequest.Reset();
 
 		// Update status
@@ -176,14 +174,12 @@ void FAnimNextModuleInjectionComponent::OnReapplyInjection(const UE::AnimNext::F
 		FAnimNextAnimGraph& Graph = InjectableGraph.Get<FAnimNextAnimGraph>();
 		if(RequestPair.Value.GraphRequest.IsValid())
 		{
-			const FInjectionRequestArgs& GraphRequestArgs = RequestPair.Value.GraphRequest->GetArgs();
-			Graph.Asset = GraphRequestArgs.Object;
-			Graph.InjectionSerialNumber = RequestPair.Value.SerialNumber;
+			Graph.InjectionData.InjectionSerialNumber = RequestPair.Value.SerialNumber;
 		}
 		if(RequestPair.Value.ModifierRequest.IsValid())
 		{
 			const FInjectionRequestArgs& ModifierRequestArgs = RequestPair.Value.ModifierRequest->GetArgs();
-			Graph.EvaluationModifier = ModifierRequestArgs.EvaluationModifier;
+			Graph.InjectionData.EvaluationModifier = ModifierRequestArgs.EvaluationModifier;
 		}
 	}
 }
