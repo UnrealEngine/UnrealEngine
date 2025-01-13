@@ -87,9 +87,6 @@ void FCustomizableObjectMeshStreamIn::Abort()
 				CustomizableObjectSystem->MutableTaskGraph.CancelMutableThreadTaskLowPriority(MutableTaskId);
 			}
 		}
-
-		// Clear MeshUpdate data
-		OperationData = nullptr;
 	}
 	else
 	{
@@ -259,13 +256,9 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 	
 	TaskSynchronization.Increment();
 
-	TRefCountPtr<FCustomizableObjectMeshStreamIn> RefThis = this;
-	TSharedPtr<FMutableMeshOperationData> SharedOperationData = OperationData;
-
-
 	MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
 		TEXT("Mutable_MeshUpdate"),
-		[SharedOperationData, RefThis]() mutable
+		[SharedOperationData = OperationData, RefThis = TRefCountPtr<FCustomizableObjectMeshStreamIn>(this)]() mutable
 		{
 			impl::Task_Mutable_UpdateMesh(SharedOperationData, RefThis);
 		});
