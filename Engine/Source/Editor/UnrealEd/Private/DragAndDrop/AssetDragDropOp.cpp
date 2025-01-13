@@ -90,6 +90,7 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 		{
 			FAssetThumbnailConfig AssetThumbnailConfig;
 			AssetThumbnailConfig.bShowAssetChip = true;
+			AssetThumbnailConfig.AssetChipBorderImageOverride = FAppStyle::GetBrush("ContentBrowser.ThumbnailDragDropBackground");
 			ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig);
 		}
 		else
@@ -127,6 +128,79 @@ TSharedPtr<SWidget> FAssetDragDropOp::GetDefaultDecorator() const
 		}
 	}
 
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ContentBrowser.DragDropBackground"))
+				.Padding(0.f)
+				[
+					SNew(SHorizontalBox)
+
+					// Left slot is for the thumbnail
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Left)
+					[
+						SNew(SBox)
+						.WidthOverride(ThumbnailSize)
+						.HeightOverride(ThumbnailSize)
+						[
+							SNew(SOverlay)
+
+							+SOverlay::Slot()
+							[
+								ThumbnailWidget.ToSharedRef()
+							]
+
+							+SOverlay::Slot()
+							.HAlign(HAlign_Center)
+							.VAlign(VAlign_Top)
+							.Padding(FMargin(0, 4, 0, 0))
+							[
+								SNew(SBorder)
+								.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+								.Visibility(TotalCount > 1 ? EVisibility::Visible : EVisibility::Collapsed)
+								.Content()
+								[
+									SNew(STextBlock)
+									.Text(FText::AsNumber(TotalCount))
+								]
+							]
+						]
+					]
+
+					// Right slot is for optional tooltip
+					+SHorizontalBox::Slot()
+					.Padding(8.f, 0.f, 0.f, 0.f)
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SBox)
+						.MinDesiredWidth(80.0f)
+						[
+							SNew(SHorizontalBox)
+
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(0.f, 0.f, 4.0f, 0.f)
+							.VAlign(VAlign_Center)
+							[
+								SNew(SImage) 
+								.Image(this, &FAssetDragDropOp::GetIcon)
+							]
+
+							+SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(0,0,8,0)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock) 
+								.Text(this, &FAssetDragDropOp::GetDecoratorText)
+							]
+						]
+					]
+				];
+	}
 	return 
 		SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetDragDropTooltipBackground"))

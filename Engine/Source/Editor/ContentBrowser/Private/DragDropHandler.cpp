@@ -166,10 +166,15 @@ bool ValidateGenericDragEvent(const FContentBrowserItem& InItem, const FDragDrop
 		{
 			int32 NumDraggedItems = ContentDragDropOp->GetDraggedItems().Num();
 			int32 NumCanMoveOrCopy = 0;
+			bool bCanCopyOnce = false;
+			bool bCanMoveOnce = false;
 			for (const FContentBrowserItem& DraggedItem : ContentDragDropOp->GetDraggedItems())
 			{
-				const bool bCanMoveOrCopy = DraggedItem.CanMove(InItem.GetVirtualPath()) || DraggedItem.CanCopy(InItem.GetVirtualPath());
-				if (bCanMoveOrCopy)
+				const bool bCanMove = DraggedItem.CanMove(InItem.GetVirtualPath());
+				const bool bCanCopy = DraggedItem.CanCopy(InItem.GetVirtualPath());
+				bCanCopyOnce |= bCanCopy;
+				bCanMoveOnce |= bCanMove;
+				if (bCanMove || bCanCopy)
 				{
 					++NumCanMoveOrCopy;
 				}
@@ -181,10 +186,24 @@ bool ValidateGenericDragEvent(const FContentBrowserItem& InItem, const FDragDrop
 			}
 			else
 			{
+				FText MoveOrCopyString = FText::GetEmpty();
+				if (bCanCopyOnce && bCanMoveOnce)
+				{
+					MoveOrCopyString = LOCTEXT("DragAndDropMoveOrCopy", "Move or copy");
+				}
+				else if (bCanCopyOnce)
+				{
+					MoveOrCopyString = LOCTEXT("DragAndDropCopy", "Copy");
+				}
+				else
+				{
+					MoveOrCopyString = LOCTEXT("DragAndDropMove", "Move");
+				}
+
 				const FText FirstItemText = ContentDragDropOp->GetDraggedItems()[0].GetDisplayName();
 				const FText MoveOrCopyText = (NumCanMoveOrCopy > 1)
-					? FText::Format(LOCTEXT("OnDragAssetsOverFolder_MultipleItems", "Move or copy '{0}' and {1} {1}|plural(one=other,other=others)"), FirstItemText, NumDraggedItems - 1)
-					: FText::Format(LOCTEXT("OnDragAssetsOverFolder_SingularItems", "Move or copy '{0}'"), FirstItemText);
+					? FText::Format(LOCTEXT("OnDragAssetsOverFolder_MultipleItems", "{0} '{1}' and {2} {2}|plural(one=other,other=others)"), MoveOrCopyString, FirstItemText, NumDraggedItems - 1)
+					: FText::Format(LOCTEXT("OnDragAssetsOverFolder_SingularItems", "{0} '{1}'"), MoveOrCopyString, FirstItemText);
 
 				if (NumCanMoveOrCopy < NumDraggedItems)
 				{
