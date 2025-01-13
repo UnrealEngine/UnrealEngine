@@ -201,7 +201,10 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 										ScrollAmount,
 										FModifierKeysState());
 
+									UCommonInputSubsystem& InputSubsytem = ActionRouter.GetInputSubsystem();
+									InputSubsytem.SetIsGamepadSimulatedClick(true);
 									SlateApp.ProcessMouseWheelOrGestureEvent(MouseEvent, nullptr);
+									InputSubsytem.SetIsGamepadSimulatedClick(false);
 								}
 							}
 						}
