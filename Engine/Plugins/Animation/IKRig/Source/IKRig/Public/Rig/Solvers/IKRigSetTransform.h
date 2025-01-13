@@ -5,7 +5,7 @@
 #include "Rig/IKRigDefinition.h"
 #include "IKRigSolverBase.h"
 
-#include "SetTransformSolver.generated.h"
+#include "IKRigSetTransform.generated.h"
 
 USTRUCT(BlueprintType)
 struct IKRIG_API FIKRigSetTransformSettings : public FIKRigSolverSettingsBase

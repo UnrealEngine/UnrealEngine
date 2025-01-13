@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Rig/Solvers/SetTransformSolver.h"
+#include "Rig/Solvers/IKRigSetTransform.h"
 #include "Rig/IKRigDataTypes.h"
 #include "Rig/IKRigSkeleton.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SetTransformSolver)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigSetTransform)
 
 #define LOCTEXT_NAMESPACE "SetTransformSolver"
 

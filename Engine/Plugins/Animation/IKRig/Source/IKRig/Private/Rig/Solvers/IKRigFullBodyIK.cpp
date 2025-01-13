@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Rig/Solvers/IKRig_FBIKSolver.h"
+#include "Rig/Solvers/IKRigFullBodyIK.h"
 
 #include "Rig/IKRigDataTypes.h"
 #include "Rig/IKRigSkeleton.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRig_FBIKSolver)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigFullBodyIK)
 
 #define LOCTEXT_NAMESPACE "FFBIKSolver"
 

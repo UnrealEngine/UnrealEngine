@@ -3,7 +3,7 @@
 #include "RigEditor/IKRigAutoFBIK.h"
 
 #include "IKRigEditor.h"
-#include "Rig/Solvers/IKRig_FBIKSolver.h"
+#include "Rig/Solvers/IKRigFullBodyIK.h"
 #include "RigEditor/IKRigAutoCharacterizer.h"
 #include "RigEditor/IKRigController.h"
 #include "Templates/SubclassOf.h"

@@ -7,7 +7,7 @@
 #include "Core/PBIKSolver.h"
 #include "PBIK_Shared.h"
 
-#include "IKRig_FBIKSolver.generated.h"
+#include "IKRigFullBodyIK.generated.h"
 
 USTRUCT(BlueprintType)
 struct IKRIG_API FIKRigFBIKGoalSettings : public FIKRigGoalSettingsBase
