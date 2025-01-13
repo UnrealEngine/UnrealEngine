@@ -7,6 +7,7 @@
 #include "HAL/RunnableThread.h"
 #include "HAL/IConsoleManager.h"
 #include "HttpManager.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Fork.h"
@@ -22,6 +23,12 @@ TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests(
 	UE_HTTP_DEFAULT_MAX_CONCURRENT_REQUESTS,
 	TEXT("The max number of http requests to run in parallel"),
 	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<int32> CVarHttpDurationInQueueToWarnInSeconds(
+	TEXT("http.DurationInQueueToWarnInSeconds"),
+	10,
+	TEXT("If http request waited more than this duration in the queue, output a warning before starting")
 );
 
 // Thread priority cvar (settable at runtime)
@@ -290,7 +297,7 @@ void FHttpThreadBase::StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& R
 			RateLimitedThreadedRequests.RemoveAt(0);
 
 			float DurationInQueue = FPlatformTime::Seconds() - ReadyThreadedRequest->GetTimeStartedWaitingInQueue();
-			UE_CLOG(DurationInQueue > 10.0f, LogHttp, Warning, TEXT("Request (%p) waited in queue for %.2fs before starting"), ReadyThreadedRequest, DurationInQueue);
+			UE_CLOG(!FApp::IsUnattended() && DurationInQueue > CVarHttpDurationInQueueToWarnInSeconds.GetValueOnAnyThread(), LogHttp, Warning, TEXT("Request (%p) waited in queue for %.2fs before starting"), ReadyThreadedRequest, DurationInQueue);
 			float StartImmediately = 0.01f;
 			if (DurationInQueue > StartImmediately)
 			{
