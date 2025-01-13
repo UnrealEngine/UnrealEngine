@@ -129,6 +129,7 @@ private:
 	/* Was part of the the section but should be at the track level since it takes the final blended result at the current time, not the section instance value*/
 	bool CreatePoseAsset(const TArray<UObject*> NewAssets, FGuid InObjectBinding);
 	void HandleCreatePoseAsset(FGuid InObjectBinding);
+	bool CanCreatePoseAsset(FGuid InObjectBinding) const;
 
 private:
 	/* For Anim Sequence UI Option with be gc'd*/

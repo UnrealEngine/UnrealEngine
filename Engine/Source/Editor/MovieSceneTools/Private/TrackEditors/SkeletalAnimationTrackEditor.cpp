@@ -56,6 +56,9 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Editor.h"
 
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
+
 #include "IDetailCustomization.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyEditorModule.h"
@@ -1293,6 +1296,20 @@ void FSkeletalAnimationTrackEditor::HandleCreatePoseAsset(FGuid InObjectBinding)
 	}
 }
 
+bool FSkeletalAnimationTrackEditor::CanCreatePoseAsset(FGuid InObjectBinding) const
+{
+	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+	const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule.GetGlobalClassViewerFilter();
+	TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs = ClassViewerModule.CreateFilterFuncs();
+	FClassViewerInitializationOptions ClassViewerOptions = {};
+
+	if (GlobalClassFilter.IsValid())
+	{
+		return GlobalClassFilter->IsClassAllowed(ClassViewerOptions, UPoseAsset::StaticClass(), ClassFilterFuncs);
+	}
+
+	return false;
+}
 
 FSkeletalAnimationTrackEditor::FSkeletalAnimationTrackEditor( TSharedRef<ISequencer> InSequencer )
 	: FMovieSceneTrackEditor( InSequencer ) 
@@ -1959,14 +1976,16 @@ void FSkeletalAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder
 				NAME_None,
 				EUserInterfaceActionType::Button);
 
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("CreatePoseAsset", "Bake Pose Asset"),
-				LOCTEXT("CreatePoseAsset_ToolTip", "Bake Animation from current Pose"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateRaw(this, &FSkeletalAnimationTrackEditor::HandleCreatePoseAsset, ObjectBindings[0])),
-				NAME_None,
-				EUserInterfaceActionType::Button);
-
+			if (CanCreatePoseAsset(ObjectBindings[0]))
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("CreatePoseAsset", "Bake Pose Asset"),
+					LOCTEXT("CreatePoseAsset_ToolTip", "Bake Animation from current Pose"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateRaw(this, &FSkeletalAnimationTrackEditor::HandleCreatePoseAsset, ObjectBindings[0])),
+					NAME_None,
+					EUserInterfaceActionType::Button);
+			}
 
 			MenuBuilder.EndSection();
 		}
