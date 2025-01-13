@@ -33,6 +33,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 				"DynamicMesh",
 				"Engine",
 				"GeometryCore",
+				"GeometryFramework",
 				"InputCore",
 				"MeshConversion",
 				"MeshDescription",

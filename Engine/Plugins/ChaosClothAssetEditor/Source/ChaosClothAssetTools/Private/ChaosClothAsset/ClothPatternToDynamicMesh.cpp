@@ -3,12 +3,12 @@
 #if WITH_EDITOR
 
 #include "ChaosClothAsset/ClothPatternToDynamicMesh.h"
+#include "ChaosClothAsset/ClothPatternToDynamicMeshMappingSupport.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "DynamicMesh/MeshNormals.h"
-#include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "Engine/SkeletalMesh.h"
 #include "SkeletalMeshAttributes.h"
 #include "ToDynamicMesh.h"
@@ -120,6 +120,7 @@ public:
 						TriIDs.Add(TriIndex);
 					}
 				}
+				NumTexCoords = 1; // SimPositions2D will be stored as UVs
 			}break;
 			default:
 				checkNoEntry();
@@ -210,6 +211,7 @@ public:
 						TriIDs.Add(TriIndex + FaceOffset);
 					}
 				}
+				NumTexCoords = 1; // SimPositions2D will be stored as UVs
 			} break;
 			default:
 				checkNoEntry();
@@ -378,13 +380,18 @@ public:
 	// -- Access to per-wedge attributes -- //
 	void GetWedgeIDs(const TriIDType& TriID, WedgeIDType& WID0, WedgeIDType& WID1, WedgeIDType& WID2) const
 	{
-		checkf(false, TEXT("FClothPatternWrapper: ClothPatterns are not expected to use Wedges"));
+		check(VertexDataType == EClothPatternVertexType::Sim3D);
+		const FIntVector& Face = Cloth.GetSimIndices2D()[TriID];
+
+		WID0 = Face[0];
+		WID1 = Face[1];
+		WID2 = Face[2];
 	}
 
 	FVector2f GetWedgeUV(int32 UVLayerIndex, WedgeIDType WID) const
 	{
-		checkf(false, TEXT("FClothPatternWrapper: ClothPatterns are not expected to use Wedges"));
-		return FVector2f();
+		check(VertexDataType == EClothPatternVertexType::Sim3D);
+		return Cloth.GetSimPosition2D()[WID];
 	}
 
 	FVector3f GetWedgeNormal(WedgeIDType WID) const
@@ -675,9 +682,27 @@ void FClothPatternToDynamicMesh::Convert(const TSharedRef<const FManagedArrayCol
 	if (!bVertexIndicesMatch)
 	{
 		MeshOut.EnableAttributes();
-		UE::Geometry::FNonManifoldMappingSupport::AttachNonManifoldVertexMappingData(PatternToDynamicMesh.ToSrcVertIDMap, MeshOut);
+		FClothPatternToDynamicMeshMappingSupport::AttachVertexMappingData(PatternToDynamicMesh.ToSrcVertIDMap, MeshOut);
 	}
-
+	const int32 NumTriangles = VertexDataType == EClothPatternVertexType::Render ? ClothFacade.GetNumRenderFaces() : ClothFacade.GetNumSimFaces();
+	bool bTriangleIndicesMatch = false;
+	if (PatternToDynamicMesh.ToSrcTriIDMap.Num() == NumTriangles)
+	{
+		bTriangleIndicesMatch = true;
+		for (int32 TriId = 0; TriId < NumTriangles; ++TriId)
+		{
+			if (PatternToDynamicMesh.ToSrcTriIDMap[TriId] != TriId)
+			{
+				bTriangleIndicesMatch = false;
+				break;
+			}
+		}
+	}
+	if (!bTriangleIndicesMatch)
+	{
+		MeshOut.EnableAttributes();
+		FClothPatternToDynamicMeshMappingSupport::AttachTriangleMappingData(PatternToDynamicMesh.ToSrcTriIDMap, MeshOut);
+	}
 }
 
 void FClothPatternToDynamicMesh::Convert(const UChaosClothAsset* ClothAssetMeshIn, int32 LODIndex, int32 PatternIndex, EClothPatternVertexType VertexDataType, UE::Geometry::FDynamicMesh3& MeshOut)
