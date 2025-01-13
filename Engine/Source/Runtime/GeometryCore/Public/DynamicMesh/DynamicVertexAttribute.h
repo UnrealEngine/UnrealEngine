@@ -518,6 +518,11 @@ public:
 		}
 	}
 
+	virtual SIZE_T GetByteCount() const override
+	{
+		return AttribValues.GetByteCount();
+	}
+
 
 protected:
 

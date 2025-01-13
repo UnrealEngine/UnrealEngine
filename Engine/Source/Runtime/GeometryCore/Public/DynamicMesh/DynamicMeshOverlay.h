@@ -611,6 +611,11 @@ public:
 	 */
 	void Serialize(FArchive& Ar, const FCompactMaps* CompactMaps, bool bUseCompression);
 
+	SIZE_T GetByteCount() const
+	{
+		return ElementsRefCounts.GetByteCount() + Elements.GetByteCount() + ParentVertices.GetByteCount() + ElementTriangles.GetByteCount();
+	}
+
 public:
 	/** Set a triangle's element indices to InvalidID */
 	void InitializeNewTriangle(int TriangleID);

@@ -227,6 +227,8 @@ public:
 		}
 	}
 
+	virtual SIZE_T GetByteCount() const { return 0; }
+
 protected:
 
 	/** 

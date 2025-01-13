@@ -583,6 +583,8 @@ public:
 	*/
 	GEOMETRYCORE_API void Serialize(FArchive& Ar, const FCompactMaps* CompactMaps, bool bUseCompression);
 
+	GEOMETRYCORE_API SIZE_T GetByteCount() const;
+
 protected:
 	/** Parent mesh of this attribute set */
 	FDynamicMesh3* ParentMesh;

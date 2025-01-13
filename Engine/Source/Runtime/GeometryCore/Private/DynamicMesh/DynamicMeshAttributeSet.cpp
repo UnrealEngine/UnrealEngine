@@ -1482,6 +1482,77 @@ void FDynamicMeshAttributeSet::Serialize(FArchive& Ar, const FCompactMaps* Compa
 	//Ar << GenericAttributes; // TODO
 }
 
+SIZE_T FDynamicMeshAttributeSet::GetByteCount() const
+{
+	SIZE_T ByteCount = 0;
+
+	for (const FDynamicMeshUVOverlay& UVLayer : UVLayers)
+	{
+		ByteCount += UVLayer.GetByteCount();
+	}
+
+	for (const FDynamicMeshNormalOverlay& NormalLayer : NormalLayers)
+	{
+		ByteCount += NormalLayer.GetByteCount();
+	}
+
+	if (ColorLayer)
+	{
+		ByteCount += ColorLayer->GetByteCount();
+	}
+
+	if (MaterialIDAttrib)
+	{
+		ByteCount += MaterialIDAttrib->GetByteCount();
+	}
+
+	for (const FDynamicMeshPolygroupAttribute& PolygroupLayer : PolygroupLayers)
+	{
+		ByteCount += PolygroupLayer.GetByteCount();
+	}
+
+	for (const FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
+	{
+		ByteCount += WeightLayer.GetByteCount();
+	}
+
+	if (BoneNameAttrib)
+	{
+		ByteCount += BoneNameAttrib->GetByteCount();
+	}
+	if (BoneParentIndexAttrib)
+	{
+		ByteCount += BoneParentIndexAttrib->GetByteCount();
+	}
+
+	if (BoneColorAttrib)
+	{
+		ByteCount += BoneColorAttrib->GetByteCount();
+	}
+	
+	if (BonePoseAttrib)
+	{
+		ByteCount += BonePoseAttrib->GetByteCount();
+	}
+	
+	if (BoneColorAttrib)
+	{
+		ByteCount += BoneColorAttrib->GetByteCount();
+	}
+
+	for (int SculptLayerIndex = 0; SculptLayerIndex < NumSculptLayers(); ++SculptLayerIndex)
+	{
+		ByteCount += SculptLayers.Layers[SculptLayerIndex].GetByteCount();
+	}
+	
+	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& GenericAttribute : GenericAttributes)
+	{
+		ByteCount += GenericAttribute.Value->GetByteCount();
+	}
+
+	return ByteCount;
+}
+
 
 void FDynamicMeshAttributeSet::EnableSculptLayers(int32 MinLayers)
 {

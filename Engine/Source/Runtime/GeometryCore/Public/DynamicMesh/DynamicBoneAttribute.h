@@ -91,6 +91,10 @@ public:
 	/** Add value at the end of the value array. */
 	void Append(const AttribValueType& InValue);
 
+	SIZE_T GetByteCount() const
+	{
+		return AttribValues.GetAllocatedSize();
+	}
 public:
 
     //

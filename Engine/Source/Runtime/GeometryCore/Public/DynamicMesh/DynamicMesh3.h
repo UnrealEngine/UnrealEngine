@@ -1477,6 +1477,8 @@ public:
 	 */
 	GEOMETRYCORE_API virtual FString MeshInfoString() const;
 
+	GEOMETRYCORE_API SIZE_T GetByteCount() const;
+
 	/**
 	 * Options for the IsSameAs check
 	 */

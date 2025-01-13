@@ -680,6 +680,11 @@ public:
 			ListBlocks.GetLength(), (LinkedListElements.GetLength() * sizeof(int32) / 1024));
 	}
 
+	SIZE_T GetByteCount() const
+	{
+		return ListHeads.GetByteCount() + FreeBlocks.GetByteCount() + ListBlocks.GetByteCount() + LinkedListElements.GetByteCount();
+	}
+
 };
 
 

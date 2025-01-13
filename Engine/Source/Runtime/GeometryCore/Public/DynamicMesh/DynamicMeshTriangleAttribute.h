@@ -517,6 +517,11 @@ public:
 			}
 		}
 	}
+
+	virtual SIZE_T GetByteCount() const
+	{
+		return AttribValues.GetByteCount();
+	}
 };
 
 

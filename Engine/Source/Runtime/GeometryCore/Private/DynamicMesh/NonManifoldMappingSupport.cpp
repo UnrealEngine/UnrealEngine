@@ -218,6 +218,11 @@ public:
 	{
 		bValid = false;
 	}
+
+	virtual SIZE_T GetByteCount() const override
+	{
+		return SourceVertexIds.GetByteCount();
+	}
 };
 
 void FNonManifoldSourceVertexIdAttributeChange::SaveInitialVertex(const FDynamicMeshAttributeBase* Attribute, int VertexID)

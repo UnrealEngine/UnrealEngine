@@ -501,6 +501,11 @@ public:
 			RefCounts.GetLength(), FreeIndices.GetLength(), (FreeIndices.GetByteCount() / 1024));
 	}
 
+	SIZE_T GetByteCount() const
+	{
+		return RefCounts.GetByteCount() + FreeIndices.GetByteCount();
+	}
+
 	/**
 	 * Serialization operator for FRefCountVector.
 	 *

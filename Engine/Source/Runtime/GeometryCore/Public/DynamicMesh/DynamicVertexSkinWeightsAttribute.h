@@ -636,6 +636,11 @@ public:
 		}
 	}
 
+	virtual SIZE_T GetByteCount() const override
+	{
+		return VertexBoneWeights.GetByteCount();
+	}
+
 protected:
 
 	// interpolation functions; default implementation assumes your attributes can be interpolated as reals

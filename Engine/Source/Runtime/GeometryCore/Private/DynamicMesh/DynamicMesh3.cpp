@@ -693,6 +693,16 @@ FString FDynamicMesh3::MeshInfoString() const
 	return VtxString + "\n" + TriString + "\n" + EdgeString + "\n" + AttribString + "\n" + InfoString;
 }
 
+SIZE_T FDynamicMesh3::GetByteCount() const
+{
+	SIZE_T ByteCount = VertexRefCounts.GetByteCount() + VertexEdgeLists.GetByteCount() + TriangleRefCounts.GetByteCount() + EdgeRefCounts.GetByteCount();
+	if (HasAttributes())
+	{
+		ByteCount += Attributes()->GetByteCount();
+	}
+	return ByteCount;
+}
+
 bool FDynamicMesh3::IsSameAs(const FDynamicMesh3& m2, const FSameAsOptions& Options) const
 {
 	return IsSameAs_Helper(m2, Options, nullptr);
