@@ -44,7 +44,4 @@ namespace UE::LiveLinkHub::FileUtilities::Private
 		/** The evaluated filename. */
 		FString FileName;
 	};
-
-	/** Parse a filename template for included template tokens and output the computed result. */
-	void ParseFilenameTemplate(const FString& InFilenameTemplate, FFilenameTemplateData& OutTemplateData);
 }

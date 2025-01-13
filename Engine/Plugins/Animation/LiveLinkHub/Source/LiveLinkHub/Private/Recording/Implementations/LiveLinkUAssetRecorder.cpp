@@ -20,6 +20,7 @@
 #include "LiveLinkTypes.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "NamingTokensEditorSubsystem.h"
 #include "Recording/Implementations/LiveLinkUAssetRecording.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkRecording.h"
@@ -151,14 +152,13 @@ bool FLiveLinkUAssetRecorder::OpenSaveDialog(const FString& InDefaultPath, const
 
 bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 {
-	using namespace UE::LiveLinkHub::FileUtilities::Private;
 	const FDateTime Today = FDateTime::Now();
 
 	TMap<FString, FStringFormatArg> FormatArgs;
 	FormatArgs.Add(TEXT("date"), Today.ToString());
-	
-	FFilenameTemplateData TemplateData;
-	ParseFilenameTemplate(GetDefault<ULiveLinkHubSettings>()->FilenameTemplate, TemplateData);
+
+	const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->NamingTokens;
+	FNamingTokenResultData TemplateData = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(GetDefault<ULiveLinkHubSettings>()->FilenameTemplate, Tokens);
 
 	const FString DefaultName = TemplateData.FileName;
 	const FString DefaultFolder = TemplateData.FolderPath;

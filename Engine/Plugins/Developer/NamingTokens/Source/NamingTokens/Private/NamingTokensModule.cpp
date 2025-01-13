@@ -1,0 +1,47 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "NamingTokensModule.h"
+
+#include "Customization/NamingTokensCustomization.h"
+#include "GlobalNamingTokens.h"
+#include "NamingTokenData.h"
+#include "NamingTokensEditorSubsystem.h"
+
+#include "Editor.h"
+#include "PropertyEditorModule.h"
+
+#define LOCTEXT_NAMESPACE "FNamingTokensModule"
+
+void FNamingTokensModule::StartupModule()
+{
+	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.RegisterCustomPropertyTypeLayout(FNamingTokenData::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNamingTokensCustomization::MakeInstance));
+
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FNamingTokensModule::OnPostEngineInit);
+}
+
+void FNamingTokensModule::ShutdownModule()
+{
+	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyModule.UnregisterCustomPropertyTypeLayout(FNamingTokenData::StaticStruct()->GetFName());
+
+	if (GEditor)
+	{
+		GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->UnregisterGlobalNamespace(UGlobalNamingTokens::GetGlobalNamespace());
+	}
+	
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+}
+
+void FNamingTokensModule::OnPostEngineInit()
+{
+	if (GEditor)
+	{
+		GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->RegisterGlobalNamespace(UGlobalNamingTokens::GetGlobalNamespace());
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
+	
+IMPLEMENT_MODULE(FNamingTokensModule, NamingTokens)

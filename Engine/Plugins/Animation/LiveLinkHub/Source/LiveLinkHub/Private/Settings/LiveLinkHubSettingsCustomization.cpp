@@ -6,7 +6,9 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Editor.h"
 #include "LiveLinkHubSettings.h"
+#include "NamingTokensEditorSubsystem.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubSettingsCustomization"
@@ -27,25 +29,6 @@ void FLiveLinkHubSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 	IDetailPropertyRow* AutomaticTokensRow = DetailBuilder.EditDefaultProperty(AutomaticTokensHandle);
 	check(AutomaticTokensRow);
 	
-	const FLiveLinkHubAutomaticTokens& AutomaticTokens = FLiveLinkHubAutomaticTokens::GetStaticTokens();
-	FString FormattedTokensString;
-	
-	for (TFieldIterator<FProperty> It(FLiveLinkHubAutomaticTokens::StaticStruct()); It; ++It)
-	{
-		FProperty* Property = *It;
-		if (const FStrProperty* StrProperty = CastField<FStrProperty>(Property))
-		{
-			const FString PropertyValue = StrProperty->GetPropertyValue_InContainer(&AutomaticTokens);
-			const FString Token = UE::LiveLinkHub::Tokens::Private::CreateToken(PropertyValue);
-
-			const FString Tooltip = Property->GetToolTipText().ToString();
-			if (!Tooltip.IsEmpty())
-			{
-				FormattedTokensString += FString::Printf(TEXT("%s - %s\n"), *Token, *Tooltip);
-			}
-		}
-	}
-
 	AutomaticTokensRow->CustomWidget()
 	.WholeRowContent()
 	[
@@ -62,10 +45,25 @@ void FLiveLinkHubSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 		.AutoHeight()
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(FormattedTokensString))
+			.Text_Raw(this, &FLiveLinkHubSettingsCustomization::GetDisplayTokenText)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 	];
+}
+
+FText FLiveLinkHubSettingsCustomization::GetDisplayTokenText() const
+{
+	FString FormattedTokensString = TEXT("None");
+	if (GEditor)
+	{
+		FNamingTokenFilterArgs Args;
+		if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->NamingTokens)
+		{
+			Args.NamespacesToInclude.Add(Tokens->GetNamespace());
+		}
+		FormattedTokensString = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->GetFormattedTokensStringForDisplay(MoveTemp(Args));
+	}
+	return FText::FromString(FormattedTokensString);
 }
 
 #undef LOCTEXT_NAMESPACE

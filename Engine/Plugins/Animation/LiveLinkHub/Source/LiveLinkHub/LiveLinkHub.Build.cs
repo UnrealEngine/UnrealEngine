@@ -46,6 +46,7 @@ public class LiveLinkHub : ModuleRules
 				"ToolWidgets",
 				"UnrealEd",
 				"OutputLog",
+				"NamingTokens",
 			});
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)

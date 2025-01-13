@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Config/LiveLinkHubTemplateTokens.h"
 #include "UObject/Object.h"
 #include "LiveLinkHubMessages.h"
 #include "Misc/FrameRate.h"
+#include "Templates/SubclassOf.h"
 
 #include "LiveLinkHubSettings.generated.h"
 
@@ -17,6 +19,10 @@ class LIVELINKHUB_API ULiveLinkHubSettings : public UObject
 	GENERATED_BODY()
 
 public:
+	ULiveLinkHubSettings();
+	
+	virtual void PostInitProperties() override;
+	
 	/** Parse templates and set example output fields. */
 	void CalculateExampleOutput();
 	
@@ -24,6 +30,9 @@ protected:
 	//~ Begin UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
+
+	/** Create or destroy naming tokens based on the naming tokens class. */
+	void CreateNamingTokens();
 	
 public:
 	/** If enabled, discovered clients will be automatically added to the current session. */
@@ -70,6 +79,17 @@ public:
 	UPROPERTY(VisibleAnywhere, Category="Templates", DisplayName="Output")
 	FString FilenameOutput;
 
+	/** The class to use for the naming tokens. */
+	UPROPERTY(config, EditAnywhere, NoClear, Category="Templates")
+	TSubclassOf<ULiveLinkHubNamingTokens> NamingTokensClass;
+
+	/**
+	 * Naming tokens for Live Link, instantiated each load based on the naming tokens class.
+	 * This isn't serialized to the config file, and exists here for singleton-like access.
+	 */
+	UPROPERTY(Instanced)
+	TObjectPtr<ULiveLinkHubNamingTokens> NamingTokens;
+	
 	/** Placeholder for a list of the automatic tokens, set from the customization. */
 	UPROPERTY(VisibleAnywhere, Category="Templates")
 	FText AutomaticTokens;
