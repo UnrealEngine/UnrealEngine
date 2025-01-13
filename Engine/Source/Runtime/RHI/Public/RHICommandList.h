@@ -3312,7 +3312,9 @@ public:
 		check(Breadcrumb && Breadcrumb != FRHIBreadcrumbNode::Sentinel);
 		check(IsSingleRHIPipeline(Pipeline));
 		check(EnumHasAllFlags(ActivePipelines, Pipeline));
+#if DO_CHECK
 		check(!EnumHasAnyFlags(ERHIPipeline(Breadcrumb->BeginPipes.fetch_or(std::underlying_type_t<ERHIPipeline>(Pipeline))), Pipeline));
+#endif
 
 		BreadcrumbAllocatorRefs.AddUnique(Breadcrumb->Allocator);
 
@@ -3339,7 +3341,9 @@ public:
 		check(Breadcrumb && Breadcrumb != FRHIBreadcrumbNode::Sentinel);
 		check(IsSingleRHIPipeline(Pipeline));
 		check(EnumHasAllFlags(ActivePipelines, Pipeline));
+#if DO_CHECK
 		check(!EnumHasAnyFlags(ERHIPipeline(Breadcrumb->EndPipes.fetch_or(std::underlying_type_t<ERHIPipeline>(Pipeline))), Pipeline));
+#endif
 
 		BreadcrumbAllocatorRefs.AddUnique(Breadcrumb->Allocator);
 

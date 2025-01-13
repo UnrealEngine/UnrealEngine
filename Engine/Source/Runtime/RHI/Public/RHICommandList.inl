@@ -179,7 +179,9 @@ inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 		, ThreadId(FPlatformTLS::GetCurrentThreadId())
 	#endif
 	{
+	#if DO_CHECK
 		check(Pipeline != ERHIPipeline::None);
+	#endif
 
 		Node->SetParent(RHICmdList.PersistentState.LocalBreadcrumb);
 		RHICmdList.BeginBreadcrumbCPU(Node.Get(), true);
@@ -189,10 +191,12 @@ inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 	inline void FRHIBreadcrumbEventManual::End(FRHIComputeCommandList& RHICmdList)
 	{
 		checkf(Node, TEXT("Manual breadcrumb was already ended."));
+	#if DO_CHECK
 		checkf(Pipeline == RHICmdList.GetPipeline(), TEXT("Manual breadcrumb was started and ended on different pipelines. Start: %s, End: %s")
 			, *GetRHIPipelineName(Pipeline)
 			, *GetRHIPipelineName(RHICmdList.GetPipeline())
 		);
+	#endif
 
 		checkf(ThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("Manual breadcrumbs must be started and ended on the same thread."));
 
