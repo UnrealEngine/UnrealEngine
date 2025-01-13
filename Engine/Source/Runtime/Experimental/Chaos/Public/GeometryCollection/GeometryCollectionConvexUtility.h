@@ -124,6 +124,8 @@ public:
 		int32 ConvexCount = 4;
 		double ErrorToleranceInCm = 0.0;
 		bool bUseExternalCollisionIfAvailable = true;
+		// Option to apply the same hull merging settings to leaf hulls
+		bool bAllowMergingLeafHulls = false;
 		EAllowConvexMergeMethod AllowMergesMethod = EAllowConvexMergeMethod::ByProximity;
 		UE::Geometry::FSphereCovering* EmptySpace = nullptr;
 	};

@@ -219,6 +219,7 @@ FGenerateClusterConvexHullsFromLeafHullsDataflowNode::FGenerateClusterConvexHull
 	RegisterInputConnection(&ConvexCount);
 	RegisterInputConnection(&ErrorTolerance);
 	RegisterInputConnection(&OptionalSelectionFilter);
+	RegisterInputConnection(&bAllowMergingLeafHulls);
 	RegisterInputConnection(&bProtectNegativeSpace);
 	RegisterInputConnection(&TargetNumSamples);
 	RegisterInputConnection(&MinSampleSpacing);
@@ -268,6 +269,7 @@ void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::Evaluate(UE::Dataflow
 			const double InErrorToleranceInCm = GetValue(Context, &ErrorTolerance);
 			FGeometryCollectionConvexUtility::FClusterConvexHullSettings HullMergeSettings(InConvexCount, InErrorToleranceInCm, bPreferExternalCollisionShapes);
 			HullMergeSettings.AllowMergesMethod = AllowMerges;
+			HullMergeSettings.bAllowMergingLeafHulls = GetValue(Context, &bAllowMergingLeafHulls);
 			HullMergeSettings.EmptySpace = bHasNegativeSpace ? &NegativeSpace : nullptr;
 
 			if (bHasSelectionFilter)

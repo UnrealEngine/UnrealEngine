@@ -1994,9 +1994,9 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 			return;
 		}
 
-		if (bUseDirectChildren)
+		if (bUseDirectChildren || Settings.bAllowMergingLeafHulls)
 		{
-			// If using direct children, order matters -- use depth-first order
+			// If using direct children, or merging leaf hulls, order matters -- use depth-first order
 			TSet<int32> ToProcessSet;
 			ToProcessSet.Append(TransformSubset);
 			TransformsToProcess.Reserve(TransformSubset.Num());
@@ -2032,12 +2032,16 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 			UE_LOG(LogChaos, Warning, TEXT("Transform Index %d out of bounds [0,%d)"), TransformIndex, SimulationTypeAttribute.Num());
 			continue;
 		}
-		// only do this for clusters
+		// only do this for clusters, unless we allow merging for leaf hulls too
 		const bool bIsCluster = (SimulationTypeAttribute.Get()[TransformIndex] == FGeometryCollection::ESimulationTypes::FST_Clustered);
-		if (bIsCluster)
+		if (bIsCluster || Settings.bAllowMergingLeafHulls)
 		{
 			TArray<int32> SourceTransformIndices;
-			if (bUseDirectChildren)
+			if (!bIsCluster)
+			{
+				SourceTransformIndices.Add(TransformIndex);
+			}
+			else if (bUseDirectChildren)
 			{
 				SourceTransformIndices = HierarchyFacade.GetChildrenAsArray(TransformIndex);
 				// TODO: consider expanding this recursively to children for any nodes without convex hulls, until we hit a leaf/rigid node
@@ -2100,7 +2104,7 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 					}
 				}
 				// Set HullProximity for convex merges -- the connections between convex hulls that can be merged
-				if (bUseDirectChildren || Settings.AllowMergesMethod == EAllowConvexMergeMethod::Any)
+				if (!bIsCluster || bUseDirectChildren || Settings.AllowMergesMethod == EAllowConvexMergeMethod::Any)
 				{
 					// With MergeMethod of Any, any pair of convex hulls can be merged
 					// Note: Currently bUseDirectChildren only supports this method
@@ -2126,7 +2130,7 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 								}
 							}
 							// Consider merges between convex hulls within a transform
-							if (bConsiderIntraTransformConvexMerges)
+							if (!bIsCluster || bConsiderIntraTransformConvexMerges)
 							{
 								for (int32 HullSubIdx = 0; HullSubIdx + 1 < HullIndicesA->Num(); ++HullSubIdx)
 								{
