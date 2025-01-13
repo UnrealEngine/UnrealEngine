@@ -3484,6 +3484,8 @@ void FBlueprintCompileReinstancer::CategorizeClassesAndInstances(
 		// if we have a script constructor we would have to check it for equivalence here
 		// but there are many obstacles to script constructors:
 		const FBlake3Hash* ConstructionVersion = ReinstancingState.ConstructionVersioningData.Find(NewClass);
+		// anim blueprints have uncontrolled backpointers to CDO data and therefore instances must
+		// be reconstructed after compilation:
 		if( ConstructionVersion && 
 			FStructUtils::TheSameLayout(OldClass, NewClass) &&
 			CalculateConstructionHash(NewClass) == *ConstructionVersion)
@@ -3557,6 +3559,8 @@ void FBlueprintCompileReinstancer::RestoreClass(
 		TArray<UObject*>& ObjectsToReplace = ReinstancingState.ObjectsToReplaceScratch;
 		GetObjectsToReinstance(OldClass, ObjectsToReplace);
 
+		const UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(NewClass);
+
 		for (UObject* Object : ObjectsToReplace)
 		{
 			Object->SetClass(NewClass); // class layouts match, so we can just set the object back to its original class
@@ -3566,6 +3570,7 @@ void FBlueprintCompileReinstancer::RestoreClass(
 				Object, 
 				ReinstancingState.OldToNewInstanceMap,
 				ReinstancingState.ReinstancedObjectsWeakReferenceMap);
+			BPGC->ReinitializeObjectAfterCompile(Object);
 		}
 	}
 }

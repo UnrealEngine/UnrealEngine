@@ -551,6 +551,10 @@ public:
 	ENGINE_API void InitializeFieldNotifies();
 
 #if WITH_EDITOR
+	/** Customization point for fixing up backpointers to the class or CDO after compile for instances that can be reused (e.g. no layout change) */
+	ENGINE_API void ReinitializeObjectAfterCompile(UObject* Object) const;
+	virtual void HandleReinitializeObjectAfterCompile(UObject* Object) const {}
+
 	/**
 	 * Called during serialization to allow the class to stash any sparse class data that needs to 
 	 * be conformed against the archetype once the CDO is available.

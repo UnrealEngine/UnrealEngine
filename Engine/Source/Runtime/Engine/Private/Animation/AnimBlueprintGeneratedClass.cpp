@@ -577,6 +577,11 @@ uint8* UAnimBlueprintGeneratedClass::GetPersistentUberGraphFrame(UObject* Obj, U
 }
 
 #if WITH_EDITOR
+void UAnimBlueprintGeneratedClass::HandleReinitializeObjectAfterCompile(UObject* Object) const
+{
+	InitializeAnimNodeData(Object, true);
+}
+
 void UAnimBlueprintGeneratedClass::PrepareToConformSparseClassData(UScriptStruct* SparseClassDataArchetypeStruct)
 {
 	// ABPGC sparse data is generated on compile, so there is nothing to conform
@@ -720,7 +725,7 @@ void UAnimBlueprintGeneratedClass::GenerateAnimationBlueprintFunctions()
 	}
 }
 
-void UAnimBlueprintGeneratedClass::InitializeAnimNodeData(UObject* DefaultObject, bool bForce)
+void UAnimBlueprintGeneratedClass::InitializeAnimNodeData(UObject* DefaultObject, bool bForce) const
 {
 #if WITH_EDITOR
 	// In editor, skip this work if properties and node data are mismatched. This will be rectified by compile-on-load

@@ -935,6 +935,11 @@ void UBlueprintGeneratedClass::PostLoadDefaultObject(UObject* Object)
 }
 
 #if WITH_EDITOR
+void UBlueprintGeneratedClass::ReinitializeObjectAfterCompile(UObject* Object) const
+{
+	HandleReinitializeObjectAfterCompile(Object);
+}
+
 void UBlueprintGeneratedClass::PrepareToConformSparseClassData(UScriptStruct* SparseClassDataArchetypeStruct)
 {
 	checkf(SparseClassDataPendingConformStruct.IsExplicitlyNull() && SparseClassDataPendingConform == nullptr, TEXT("PrepareToConformSparseClassData was called while data was already pending conform!"));
