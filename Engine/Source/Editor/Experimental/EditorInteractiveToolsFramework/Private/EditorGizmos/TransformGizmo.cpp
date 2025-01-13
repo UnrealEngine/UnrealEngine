@@ -611,19 +611,19 @@ void UTransformGizmo::EnableTranslate(EAxisList::Type InAxisListToDraw)
 
 	if (bEnableX && TranslateXAxisElement == nullptr)
 	{
-		TranslateXAxisElement = MakeTranslateAxis(ETransformGizmoPartIdentifier::TranslateXAxis, FVector(1.0f, 0.0f, 0.0f), FVector(0.0f, 1.0f, 0.0f), AxisMaterialX);
+		TranslateXAxisElement = MakeTranslateAxis(ETransformGizmoPartIdentifier::TranslateXAxis, FVector::XAxisVector, FVector::YAxisVector, AxisMaterialX);
 		GizmoElementRoot->Add(TranslateXAxisElement);
 	}
 
 	if (bEnableY && TranslateYAxisElement == nullptr)
 	{
-		TranslateYAxisElement = MakeTranslateAxis(ETransformGizmoPartIdentifier::TranslateYAxis, FVector(0.0f, 1.0f, 0.0f), FVector(0.0f, 0.0f, 1.0f), AxisMaterialY);
+		TranslateYAxisElement = MakeTranslateAxis(ETransformGizmoPartIdentifier::TranslateYAxis, FVector::YAxisVector, FVector::ZAxisVector, AxisMaterialY);
 		GizmoElementRoot->Add(TranslateYAxisElement);
 	}
 
 	if (bEnableZ && TranslateZAxisElement == nullptr)
 	{
-		TranslateZAxisElement = MakeTranslateAxis(ETransformGizmoPartIdentifier::TranslateZAxis, FVector(0.0f, 0.0f, 1.0f), FVector(1.0f, 0.0f, 0.0f), AxisMaterialZ);
+		TranslateZAxisElement = MakeTranslateAxis(ETransformGizmoPartIdentifier::TranslateZAxis, FVector::ZAxisVector, FVector::XAxisVector, AxisMaterialZ);
 		GizmoElementRoot->Add(TranslateZAxisElement);
 	}
 
@@ -636,16 +636,19 @@ void UTransformGizmo::EnableTranslate(EAxisList::Type InAxisListToDraw)
 	if (TranslateXAxisElement)
 	{
 		TranslateXAxisElement->SetEnabled(bEnableX);
+		TranslateXAxisElement->SetHitMask(TranslateScreenSpaceElement);
 	}
 
 	if (TranslateYAxisElement)
 	{
 		TranslateYAxisElement->SetEnabled(bEnableY);
+		TranslateYAxisElement->SetHitMask(TranslateScreenSpaceElement);
 	}
 
 	if (TranslateZAxisElement)
 	{
 		TranslateZAxisElement->SetEnabled(bEnableZ);
+		TranslateZAxisElement->SetHitMask(TranslateScreenSpaceElement);
 	}
 
 	if (TranslateScreenSpaceElement)

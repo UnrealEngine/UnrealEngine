@@ -77,6 +77,9 @@ public:
 	// Pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold) override;
 
+	// Hit Mask Gizmo element used for adaptive pixel hit threshold
+	INTERACTIVETOOLSFRAMEWORK_API void SetHitMask(const TWeakObjectPtr<UGizmoElementBase>& InHitMask);
+	
 protected:
 
 	// Update arrow cylinder based on parameters
@@ -138,4 +141,8 @@ protected:
 	// Head type
 	UPROPERTY()
 	EGizmoElementArrowHeadType HeadType = EGizmoElementArrowHeadType::Cone;
+
+	// Hit mask
+	UPROPERTY()
+	TWeakObjectPtr<UGizmoElementBase> HitMask = nullptr;
 };
