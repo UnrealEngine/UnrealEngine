@@ -1,0 +1,237 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DMMaterialValueMediaStream.h"
+
+#include "DMMaterialValueMediaStreamDynamic.h"
+#include "IMediaStreamPlayer.h"
+#include "MediaStream.h"
+
+#define LOCTEXT_NAMESPACE "DMMaterialValueMediaStream"
+
+UDMMaterialValueMediaStream::UDMMaterialValueMediaStream()
+{
+	MediaStream = CreateDefaultSubobject<UMediaStream>("MediaStream");
+
+#if WITH_EDITOR
+	EditableProperties.Add(GET_MEMBER_NAME_CHECKED(UDMMaterialValueMediaStream, MediaStream));
+#endif
+}
+
+UDMMaterialValueMediaStream::~UDMMaterialValueMediaStream()
+{
+}
+
+UMediaStream* UDMMaterialValueMediaStream::GetMediaStream() const
+{
+	return MediaStream;
+}
+
+#if WITH_EDITOR
+TSharedPtr<FJsonValue> UDMMaterialValueMediaStream::JsonSerialize() const
+{
+	if (!MediaStream)
+	{
+		return nullptr;
+	}
+
+	TMap<FString, TSharedPtr<FJsonValue>> Data;
+
+	const FMediaStreamSource& Source = MediaStream->GetSource();
+
+	Data.Add(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Scheme), FDMJsonUtils::Serialize(Source.Scheme));
+	Data.Add(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Path), FDMJsonUtils::Serialize(Source.Path));
+
+	if (TScriptInterface<IMediaStreamPlayer> Player = MediaStream->GetPlayer())
+	{
+		const FMediaStreamPlayerConfig& PlayerConfig = Player->GetPlayerConfig();
+		Data.Add(TEXT("PlayerConfig"), FDMJsonUtils::Serialize<FMediaStreamPlayerConfig>(PlayerConfig));
+
+		const FMediaStreamTextureConfig& TextureConfig = Player->GetTextureConfig();
+		Data.Add(TEXT("TextureConfig"), FDMJsonUtils::Serialize<FMediaStreamTextureConfig>(TextureConfig));
+	}
+
+	return FDMJsonUtils::Serialize(Data);
+}
+
+bool UDMMaterialValueMediaStream::JsonDeserialize(const TSharedPtr<FJsonValue>& InJsonValue)
+{
+	if (!MediaStream)
+	{
+		return false;
+	}
+
+	TMap<FString, TSharedPtr<FJsonValue>> Data;
+
+	if (!FDMJsonUtils::Deserialize(InJsonValue, Data))
+	{
+		return false;
+	}
+
+	bool bSuccess = true;
+
+	FMediaStreamSource Source;
+
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Scheme)))
+	{
+		FDMJsonUtils::Deserialize(*JsonValue, Source.Scheme);
+	}
+	else
+	{
+		bSuccess = false;
+	}
+
+	if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(GET_MEMBER_NAME_STRING_CHECKED(FMediaStreamSource, Path)))
+	{
+		FDMJsonUtils::Deserialize(*JsonValue, Source.Path);
+	}
+	else
+	{
+		bSuccess = false;
+	}
+
+	if (bSuccess)
+	{
+		MediaStream->SetSource(Source);
+	}
+
+	if (TScriptInterface<IMediaStreamPlayer> Player = MediaStream->GetPlayer())
+	{
+		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(TEXT("PlayerConfig")))
+		{
+			FMediaStreamPlayerConfig PlayerConfig;
+			FDMJsonUtils::Deserialize<FMediaStreamPlayerConfig>(*JsonValue, PlayerConfig);
+			Player->SetPlayerConfig(PlayerConfig);
+		}
+
+		if (const TSharedPtr<FJsonValue>* JsonValue = Data.Find(TEXT("TextureConfig")))
+		{
+			FMediaStreamTextureConfig TextureConfig;
+			FDMJsonUtils::Deserialize<FMediaStreamTextureConfig>(*JsonValue, TextureConfig);
+			Player->SetTextureConfig(TextureConfig);
+		}
+	}
+
+	return bSuccess;
+}
+
+UDMMaterialValueDynamic* UDMMaterialValueMediaStream::ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic)
+{
+	UDMMaterialValueMediaStreamDynamic* ValueDynamic = UDMMaterialValueDynamic::CreateValueDynamic<UDMMaterialValueMediaStreamDynamic>(InMaterialModelDynamic, this);
+
+	if (MediaStream)
+	{
+		if (UMediaStream* MediaStreamDynamic = ValueDynamic->GetMediaStream())
+		{
+			MediaStreamDynamic->SetSource(MediaStream->GetSource());
+		}
+	}
+
+	return ValueDynamic;
+}
+#endif
+
+#if WITH_EDITOR
+FString UDMMaterialValueMediaStream::GetComponentPathComponent() const
+{
+	return TEXT("MediaStream");
+}
+
+FText UDMMaterialValueMediaStream::GetComponentDescription() const
+{
+	return LOCTEXT("MediaStream", "Media Stream");
+}
+
+void UDMMaterialValueMediaStream::PostEditorDuplicate(UDynamicMaterialModel* InMaterialModel, UDMMaterialComponent* InParent)
+{
+	Super::PostEditorDuplicate(InMaterialModel, InParent);
+
+	UpdatePlayer();
+}
+
+void UDMMaterialValueMediaStream::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	UpdatePlayer();
+}
+
+void UDMMaterialValueMediaStream::PostLoad()
+{
+	Super::PostLoad();
+
+	UpdatePlayer();
+}
+
+void UDMMaterialValueMediaStream::UpdateTextureFromMediaStream()
+{
+	UTexture* MediaTexture = nullptr;
+
+	if (IsValid(MediaStream))
+	{
+		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+		{
+			MediaTexture = MediaStreamPlayer->GetMediaTexture();
+		}
+	}
+
+	SetValue(MediaTexture);
+}
+
+void UDMMaterialValueMediaStream::SubscribeToPlayerChange()
+{
+	if (IsValid(MediaStream))
+	{
+		MediaStream->GetOnPlayerChanged().AddDynamic(this, &UDMMaterialValueMediaStream::OnPlayerChanged);
+		SubscribedStreamWeak = MediaStream;
+	}
+	else
+	{
+		SubscribedStreamWeak.Reset();
+	}
+}
+
+void UDMMaterialValueMediaStream::UnsubscribeFromPlayerChange()
+{
+	if (UMediaStream* SubscribedStream = SubscribedStreamWeak.Get())
+	{
+		SubscribedStream->GetOnPlayerChanged().RemoveAll(this);
+	}
+
+	if (IsValid(MediaStream))
+	{
+		MediaStream->GetOnPlayerChanged().RemoveAll(this);
+	}
+}
+
+void UDMMaterialValueMediaStream::OnPlayerChanged(UMediaStream* InMediaStream, TScriptInterface<IMediaStreamPlayer> InPlayer)
+{
+	UpdatePlayer();
+
+	Update(this, EDMUpdateType::RefreshDetailView);
+}
+
+void UDMMaterialValueMediaStream::UpdatePlayer()
+{
+	UnsubscribeFromPlayerChange();
+	SubscribeToPlayerChange();
+	UpdateTextureFromMediaStream();
+}
+
+void UDMMaterialValueMediaStream::OnComponentAdded()
+{
+	Super::OnComponentAdded();
+
+	UpdatePlayer();
+}
+
+void UDMMaterialValueMediaStream::OnComponentRemoved()
+{
+	Super::OnComponentRemoved();
+
+	UnsubscribeFromPlayerChange();
+
+	SetValue(nullptr);
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE

@@ -1,22 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 
 #include "Components/MaterialValues/DMMaterialValueFloat.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 
-const FLazyName FDMWidgetStatics::PropertyValueWidget = TEXT("SPropertyValueWidget");
-
-FDMWidgetStatics& FDMWidgetStatics::Get()
+IDMWidgetLibrary& IDMWidgetLibrary::Get()
 {
-	 static FDMWidgetStatics Instance;
+	return FDMWidgetLibrary::Get();
+}
+
+const FLazyName FDMWidgetLibrary::PropertyValueWidget = TEXT("SPropertyValueWidget");
+
+FDMWidgetLibrary& FDMWidgetLibrary::Get()
+{
+	 static FDMWidgetLibrary Instance;
 	 return Instance;
 }
 
-bool FDMWidgetStatics::GetExpansionState(UObject* InOwner, FName InName, bool& bOutExpanded)
+bool FDMWidgetLibrary::GetExpansionState(UObject* InOwner, FName InName, bool& bOutExpanded)
 {
 	const FExpansionItem ExpansionItem = {InOwner, InName};
 
@@ -29,13 +35,13 @@ bool FDMWidgetStatics::GetExpansionState(UObject* InOwner, FName InName, bool& b
 	return false;
 }
 
-void FDMWidgetStatics::SetExpansionState(UObject* InOwner, FName InName, bool bInIsExpanded)
+void FDMWidgetLibrary::SetExpansionState(UObject* InOwner, FName InName, bool bInIsExpanded)
 {
 	const FExpansionItem ExpansionItem = {InOwner, InName};
 	ExpansionStates.FindOrAdd(ExpansionItem) = bInIsExpanded;
 }
 
-FDMPropertyHandle FDMWidgetStatics::GetPropertyHandle(const SWidget* InOwningWidget, UObject* InObject, FName InPropertyName)
+FDMPropertyHandle FDMWidgetLibrary::GetPropertyHandle(const SWidget* InOwningWidget, UObject* InObject, FName InPropertyName)
 {
 	TArray<FDMPropertyHandle>& PropertyHandles = PropertyHandleMap.FindOrAdd(InOwningWidget);
 
@@ -85,12 +91,17 @@ FDMPropertyHandle FDMWidgetStatics::GetPropertyHandle(const SWidget* InOwningWid
 	return NewHandle;
 }
 
-void FDMWidgetStatics::ClearPropertyHandles(const SWidget* InOwningWidget)
+FDMPropertyHandle FDMWidgetLibrary::GetPropertyHandle(const SDMMaterialComponentEditor* InOwningWidget, UObject* InObject, FName InPropertyName)
+{
+	return GetPropertyHandle(static_cast<const SWidget*>(InOwningWidget), InObject, InPropertyName);
+}
+
+void FDMWidgetLibrary::ClearPropertyHandles(const SWidget* InOwningWidget)
 {
 	PropertyHandleMap.Remove(InOwningWidget);
 }
 
-TSharedPtr<SWidget> FDMWidgetStatics::FindWidgetInHierarchy(const TSharedRef<SWidget>& InParent, const FName& InName)
+TSharedPtr<SWidget> FDMWidgetLibrary::FindWidgetInHierarchy(const TSharedRef<SWidget>& InParent, const FName& InName)
 {
 	if (InParent->GetType() == InName)
 	{
@@ -127,7 +138,7 @@ TSharedPtr<SWidget> FDMWidgetStatics::FindWidgetInHierarchy(const TSharedRef<SWi
 	return nullptr;
 }
 
-TSharedPtr<SWidget> FDMWidgetStatics::GetInnerPropertyValueWidget(const TSharedRef<SWidget>& InWidget)
+TSharedPtr<SWidget> FDMWidgetLibrary::GetInnerPropertyValueWidget(const TSharedRef<SWidget>& InWidget)
 {
 	if (FChildren* Children = InWidget->GetChildren())
 	{
@@ -140,13 +151,13 @@ TSharedPtr<SWidget> FDMWidgetStatics::GetInnerPropertyValueWidget(const TSharedR
 	return nullptr;
 }
 
-void FDMWidgetStatics::ClearData()
+void FDMWidgetLibrary::ClearData()
 {
 	ExpansionStates.Empty();
 	PropertyHandleMap.Empty();
 }
 
-FDMPropertyHandle FDMWidgetStatics::CreatePropertyHandle(const void* InOwningWidget, UObject* InObject, FName InPropertyName)
+FDMPropertyHandle FDMWidgetLibrary::CreatePropertyHandle(const void* InOwningWidget, UObject* InObject, FName InPropertyName)
 {
 	FDMPropertyHandle PropertyHandle;
 
@@ -173,7 +184,7 @@ FDMPropertyHandle FDMWidgetStatics::CreatePropertyHandle(const void* InOwningWid
 	return PropertyHandle;
 }
 
-TSharedPtr<IDetailTreeNode> FDMWidgetStatics::SearchNodesForProperty(const TArray<TSharedRef<IDetailTreeNode>>& InNodes, FName InPropertyName)
+TSharedPtr<IDetailTreeNode> FDMWidgetLibrary::SearchNodesForProperty(const TArray<TSharedRef<IDetailTreeNode>>& InNodes, FName InPropertyName)
 {
 	for (const TSharedRef<IDetailTreeNode>& ChildNode : InNodes)
 	{
@@ -208,12 +219,12 @@ TSharedPtr<IDetailTreeNode> FDMWidgetStatics::SearchNodesForProperty(const TArra
 	return nullptr;
 }
 
-TSharedPtr<IDetailTreeNode> FDMWidgetStatics::SearchGeneratorForNode(const TSharedRef<IPropertyRowGenerator>& InGenerator, FName InPropertyName)
+TSharedPtr<IDetailTreeNode> FDMWidgetLibrary::SearchGeneratorForNode(const TSharedRef<IPropertyRowGenerator>& InGenerator, FName InPropertyName)
 {
 	return SearchNodesForProperty(InGenerator->GetRootTreeNodes(), InPropertyName);
 }
 
-TSharedPtr<IPropertyRowGenerator> FDMWidgetStatics::SearchForGenerator(const TArray<FDMPropertyHandle>& InPropertyHandles, UObject* InObject)
+TSharedPtr<IPropertyRowGenerator> FDMWidgetLibrary::SearchForGenerator(const TArray<FDMPropertyHandle>& InPropertyHandles, UObject* InObject)
 {
 	if (!InObject)
 	{
@@ -237,7 +248,7 @@ TSharedPtr<IPropertyRowGenerator> FDMWidgetStatics::SearchForGenerator(const TAr
 	return nullptr;
 }
 
-void FDMWidgetStatics::AddPropertyMetaData(UObject* InObject, FName InPropertyName, FDMPropertyHandle& InPropertyHandle)
+void FDMWidgetLibrary::AddPropertyMetaData(UObject* InObject, FName InPropertyName, FDMPropertyHandle& InPropertyHandle)
 {
 	FProperty* Property = nullptr;
 
@@ -313,7 +324,7 @@ void FDMWidgetStatics::AddPropertyMetaData(UObject* InObject, FName InPropertyNa
 	}
 }
 
-EDMPropertyHandlePriority FDMWidgetStatics::GetPriority(const TSharedRef<IPropertyHandle>& InPropertyHandle)
+EDMPropertyHandlePriority FDMWidgetLibrary::GetPriority(const TSharedRef<IPropertyHandle>& InPropertyHandle)
 {
 	if (InPropertyHandle->HasMetaData("HighPriority"))
 	{
@@ -328,7 +339,7 @@ EDMPropertyHandlePriority FDMWidgetStatics::GetPriority(const TSharedRef<IProper
 	return EDMPropertyHandlePriority::Normal;
 }
 
-bool FDMWidgetStatics::IsKeyframeable(const TSharedRef<IPropertyHandle>& InPropertyHandle)
+bool FDMWidgetLibrary::IsKeyframeable(const TSharedRef<IPropertyHandle>& InPropertyHandle)
 {
 	return !InPropertyHandle->HasMetaData("NotKeyframeable");
 }

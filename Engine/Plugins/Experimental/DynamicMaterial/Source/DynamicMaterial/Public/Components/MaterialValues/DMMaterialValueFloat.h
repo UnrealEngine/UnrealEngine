@@ -14,7 +14,7 @@ class UDMMaterialValueFloat : public UDMMaterialValue
 	GENERATED_BODY()
  
 public:
-	UDMMaterialValueFloat();
+	DYNAMICMATERIAL_API UDMMaterialValueFloat();
 
 	/** The value range for any float component. If both values are the same, it is not set. */
 	UFUNCTION(BlueprintPure, Category = "Material Designer")

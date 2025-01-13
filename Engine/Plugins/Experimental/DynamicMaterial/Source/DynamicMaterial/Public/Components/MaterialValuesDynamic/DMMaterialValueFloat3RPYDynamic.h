@@ -15,7 +15,7 @@ class UDMMaterialValueFloat3RPYDynamic : public UDMMaterialValueDynamic
 	GENERATED_BODY()
 
 public:
-	UDMMaterialValueFloat3RPYDynamic();
+	DYNAMICMATERIAL_API UDMMaterialValueFloat3RPYDynamic();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	const FRotator& GetValue() const { return Value; }

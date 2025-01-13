@@ -14,7 +14,7 @@ class UDMMaterialValueFloat1Dynamic : public UDMMaterialValueDynamic
 	GENERATED_BODY()
  
 public:
-	UDMMaterialValueFloat1Dynamic();
+	DYNAMICMATERIAL_API UDMMaterialValueFloat1Dynamic();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	float GetValue() const { return Value; }

@@ -12,7 +12,7 @@
 #include "Items/ICustomDetailsViewCustomItem.h"
 #include "Items/ICustomDetailsViewItem.h"
 #include "Model/DynamicMaterialModelBase.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -26,7 +26,7 @@ void SDMObjectEditorWidgetBase::PrivateRegisterAttributes(FSlateAttributeDescrip
 
 SDMObjectEditorWidgetBase::~SDMObjectEditorWidgetBase()
 {
-	FDMWidgetStatics::Get().ClearPropertyHandles(this);
+	FDMWidgetLibrary::Get().ClearPropertyHandles(this);
 }
 
 void SDMObjectEditorWidgetBase::Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, UObject* InObject)
@@ -82,7 +82,7 @@ void SDMObjectEditorWidgetBase::Validate()
 
 TSharedRef<SWidget> SDMObjectEditorWidgetBase::CreateWidget()
 {
-	FDMWidgetStatics::Get().ClearPropertyHandles(this);
+	FDMWidgetLibrary::Get().ClearPropertyHandles(this);
 
 	UObject* Object = ObjectWeak.Get();
 
@@ -152,7 +152,7 @@ TSharedRef<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::GetDefaultCategory
 		InDetailsView->ExtendTree(InRootId, ECustomDetailsTreeInsertPosition::Child, DefaultCategoryItem.ToSharedRef());
 
 		bool bExpansionState = true;
-		FDMWidgetStatics::Get().GetExpansionState(ObjectWeak.Get(), DefaultCategoryName, bExpansionState);
+		FDMWidgetLibrary::Get().GetExpansionState(ObjectWeak.Get(), DefaultCategoryName, bExpansionState);
 
 		InDetailsView->SetItemExpansionState(
 			DefaultCategoryItem->GetItemId(), 
@@ -206,7 +206,7 @@ TSharedRef<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::GetCategoryForRow(
 	InDetailsView->ExtendTree(InRootId, ECustomDetailsTreeInsertPosition::Child, CategoryItem.ToSharedRef());
 
 	bool bExpansionState = true;
-	FDMWidgetStatics::Get().GetExpansionState(ObjectWeak.Get(), CategoryName, bExpansionState);
+	FDMWidgetLibrary::Get().GetExpansionState(ObjectWeak.Get(), CategoryName, bExpansionState);
 
 	InDetailsView->SetItemExpansionState(
 		CategoryItem->GetItemId(),
@@ -307,7 +307,7 @@ void SDMObjectEditorWidgetBase::OnExpansionStateChanged(const TSharedRef<ICustom
 		return;
 	}
 
-	FDMWidgetStatics::Get().SetExpansionState(ObjectWeak.Get(), *ItemId.GetItemName(), bInExpansionState);
+	FDMWidgetLibrary::Get().SetExpansionState(ObjectWeak.Get(), *ItemId.GetItemName(), bInExpansionState);
 }
 
 #undef LOCTEXT_NAMESPACE

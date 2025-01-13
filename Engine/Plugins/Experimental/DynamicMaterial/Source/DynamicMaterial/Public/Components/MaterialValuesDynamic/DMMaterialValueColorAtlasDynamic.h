@@ -14,7 +14,7 @@ class UDMMaterialValueColorAtlasDynamic : public UDMMaterialValueDynamic
 	GENERATED_BODY()
 
 public:
-	UDMMaterialValueColorAtlasDynamic();
+	DYNAMICMATERIAL_API UDMMaterialValueColorAtlasDynamic();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	float GetValue() const { return Value; }

@@ -26,7 +26,7 @@ class UDMMaterialValueTexture : public UDMMaterialValue
 	GENERATED_BODY()
  
 public:
-	UDMMaterialValueTexture();
+	DYNAMICMATERIAL_API UDMMaterialValueTexture();
 
 #if WITH_EDITOR
 	DYNAMICMATERIAL_API static FDMGetDefaultRGBTexture GetDefaultRGBTexture;

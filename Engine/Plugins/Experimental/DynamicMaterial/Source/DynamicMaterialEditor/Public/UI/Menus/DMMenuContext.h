@@ -20,7 +20,7 @@ class UDynamicMaterialModel;
 class UDynamicMaterialModelBase;
 class UToolMenu;
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UDMMenuContext : public UObject
 {
 	GENERATED_BODY()
@@ -48,19 +48,19 @@ public:
 
 	const TSharedPtr<SDMMaterialStage> GetStageWidget() const { return StageWidgetWeak.Pin(); }
 
-	UDMMaterialSlot* GetSlot() const;
+	DYNAMICMATERIALEDITOR_API UDMMaterialSlot* GetSlot() const;
 
-	UDynamicMaterialModelBase* GetModelBase() const;
+	DYNAMICMATERIALEDITOR_API UDynamicMaterialModelBase* GetModelBase() const;
 
-	UDynamicMaterialModel* GetModel() const;
+	DYNAMICMATERIALEDITOR_API UDynamicMaterialModel* GetModel() const;
 
-	UDMMaterialStage* GetStage() const;
+	DYNAMICMATERIALEDITOR_API UDMMaterialStage* GetStage() const;
 
-	UDMMaterialStageSource* GetStageSource() const;
+	DYNAMICMATERIALEDITOR_API UDMMaterialStageSource* GetStageSource() const;
 
-	UDMMaterialStageBlend* GetStageSourceAsBlend() const;
+	DYNAMICMATERIALEDITOR_API UDMMaterialStageBlend* GetStageSourceAsBlend() const;
 
-	UDMMaterialLayerObject* GetLayer() const;
+	DYNAMICMATERIALEDITOR_API UDMMaterialLayerObject* GetLayer() const;
 
 protected:
 	TWeakPtr<SDMMaterialEditor> EditorWidgetWeak;

@@ -14,7 +14,7 @@ class UDMMaterialValueBool : public UDMMaterialValue
 	GENERATED_BODY()
  
 public:
-	UDMMaterialValueBool();
+	DYNAMICMATERIAL_API UDMMaterialValueBool();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	bool GetValue() const { return Value; }

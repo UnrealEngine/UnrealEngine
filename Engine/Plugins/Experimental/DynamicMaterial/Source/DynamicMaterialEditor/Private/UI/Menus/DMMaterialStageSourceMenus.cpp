@@ -64,7 +64,7 @@ TSharedRef<SWidget> FDMMaterialStageSourceMenus::MakeChangeSourceMenu(const TSha
 			return SNullWidget::NullWidget;
 		}
 
-		FToolMenuSection& NewSection = NewToolMenu->AddSection("ChangeMaterialStage", LOCTEXT("ChangeStageSource", "Change Stage Source"));
+		FToolMenuSection& NewSection = NewToolMenu->FindOrAddSection("ChangeMaterialStage", LOCTEXT("ChangeStageSource", "Change Stage Source"));
 		NewSection.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateStatic(&CreateChangeMaterialStageSource));
 	}
 
@@ -670,7 +670,7 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_Slots(UToolMenu* InMe
 		}
 		else
 		{
-			FToolMenuSection& NewSection = InMenu->AddSection("ChangeSourceSlotTooltip", LOCTEXT("ChangeSourceSlot", "Change Source Slot"));
+			FToolMenuSection& NewSection = InMenu->FindOrAddSection("ChangeSourceSlotTooltip", LOCTEXT("ChangeSourceSlot", "Change Source Slot"));
 			NewSection.AddDynamicEntry(NAME_None,
 				FNewToolMenuSectionDelegate::CreateWeakLambda(
 					CurrentSlot,
@@ -817,7 +817,7 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_Advanced(UToolMenu* c
 		return;
 	}
 
-	FToolMenuSection& NewSection = InMenu->AddSection(
+	FToolMenuSection& NewSection = InMenu->FindOrAddSection(
 		NAME_None,
 		LOCTEXT("Advanced", "Advanced")
 	);

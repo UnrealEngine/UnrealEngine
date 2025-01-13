@@ -86,6 +86,14 @@ void UDMMaterialComponent::Update(UDMMaterialComponent* InSource, EDMUpdateType 
 	}
 
 #if WITH_EDITOR
+	if (EnumHasAnyFlags(InUpdateType, EDMUpdateType::RefreshDetailView))
+	{
+		if (UDMMaterialComponent* ParentComponent = GetParentComponent())
+		{
+			ParentComponent->Update(InSource, InUpdateType);
+		}
+	}
+
 	OnUpdate.Broadcast(this, InSource, InUpdateType);
 #endif
 }

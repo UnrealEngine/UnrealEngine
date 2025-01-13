@@ -6,24 +6,25 @@
 #include "Containers/Map.h"
 #include "DMEDefs.h"
 #include "Templates/SharedPointerFwd.h"
+#include "UI/Utils/IDMWidgetLibrary.h"
 #include "UObject/ObjectKey.h"
 
 class FName;
 class SWidget;
 class UObject;
 
-class FDMWidgetStatics
+class FDMWidgetLibrary : public IDMWidgetLibrary
 {
 public:
 	static const FLazyName PropertyValueWidget;
 
-	static FDMWidgetStatics& Get();
+	static FDMWidgetLibrary& Get();
+
+	virtual ~FDMWidgetLibrary() = default;
 
 	bool GetExpansionState(UObject* InOwner, FName InName, bool& bOutExpanded);
 
 	void SetExpansionState(UObject* InOwner, FName InName, bool bInIsExpanded);
-
-	FDMPropertyHandle GetPropertyHandle(const SWidget* InOwningWidget, UObject* InObject, FName InPropertyName);
 
 	void ClearPropertyHandles(const SWidget* InOwningWidget);
 
@@ -32,6 +33,11 @@ public:
 	TSharedPtr<SWidget> GetInnerPropertyValueWidget(const TSharedRef<SWidget>& InWidget);
 
 	void ClearData();
+
+	//~ Begin IDMWidgetLibrary
+	virtual FDMPropertyHandle GetPropertyHandle(const SWidget* InOwningWidget, UObject* InObject, FName InPropertyName) override;
+	virtual FDMPropertyHandle GetPropertyHandle(const SDMMaterialComponentEditor* InOwningWidget, UObject* InObject, FName InPropertyName) override;
+	//~ End IDMWidgetLibrary
 
 private:
 	struct FExpansionItem

@@ -7,7 +7,7 @@
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/Editor/SDMMaterialGlobalSettingsEditor.h"
 #include "Utils/DMPrivate.h"
 
@@ -83,7 +83,7 @@ void FDMMaterialModelPropertyRowGenerator::AddGlobalValue(const TSharedRef<SDMMa
 		}
 	}
 
-	FDMPropertyHandle& ComponentHandle = InOutPropertyRows.Add_GetRef(FDMWidgetStatics::Get().GetPropertyHandle(
+	FDMPropertyHandle& ComponentHandle = InOutPropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
 		&*InGlobalSettingEditorWidget,
 		InComponent,
 		UDMMaterialValue::ValueName
@@ -113,7 +113,7 @@ void FDMMaterialModelPropertyRowGenerator::AddGlobalValue(const TSharedRef<SDMMa
 void FDMMaterialModelPropertyRowGenerator::AddVariable(const TSharedRef<SDMMaterialGlobalSettingsEditor>& InGlobalSettingEditorWidget, 
 	UDynamicMaterialModelBase* InMaterialModelBase, TArray<FDMPropertyHandle>& InOutPropertyRows, UObject* InObject, FName InPropertyName)
 {
-	FDMPropertyHandle& ValueHandle = InOutPropertyRows.Add_GetRef(FDMWidgetStatics::Get().GetPropertyHandle(
+	FDMPropertyHandle& ValueHandle = InOutPropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
 		&*InGlobalSettingEditorWidget, 
 		InObject, InPropertyName
 	));

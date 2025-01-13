@@ -6,7 +6,7 @@
 #include "DynamicMaterialEditorModule.h"
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Runtime/Launch/Resources/Version.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 
@@ -99,7 +99,7 @@ void FDMComponentPropertyRowGenerator::AddPropertyEditRows(const TSharedRef<SDMM
 		}
 	}
 
-	FDMPropertyHandle& Handle = InOutPropertyRows.Add_GetRef(FDMWidgetStatics::Get().GetPropertyHandle(&*InComponentEditorWidget, InComponent, InProperty->GetFName()));
+	FDMPropertyHandle& Handle = InOutPropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InComponent, InProperty->GetFName()));
 	Handle.bEnabled = !IsDynamic(InComponentEditorWidget);
 }
 

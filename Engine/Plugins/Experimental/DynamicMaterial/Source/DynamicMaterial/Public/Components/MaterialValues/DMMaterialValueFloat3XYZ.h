@@ -14,7 +14,7 @@ class UDMMaterialValueFloat3XYZ : public UDMMaterialValueFloat
 	GENERATED_BODY()
  
 public: 
-	UDMMaterialValueFloat3XYZ();
+	DYNAMICMATERIAL_API UDMMaterialValueFloat3XYZ();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	const FVector& GetValue() const { return Value; }

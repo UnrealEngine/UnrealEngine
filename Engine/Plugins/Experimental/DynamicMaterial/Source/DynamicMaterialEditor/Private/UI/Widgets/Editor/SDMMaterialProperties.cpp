@@ -23,7 +23,7 @@
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "SAssetDropTarget.h"
 #include "Styling/StyleColors.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/Editor/SDMMaterialPropertySelector.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "UI/Widgets/Visualizers/SDMMaterialComponentPreview.h"
@@ -126,7 +126,7 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateSlot_Content()
 			DetailsView->ExtendTree(RootItem->GetItemId(), ECustomDetailsTreeInsertPosition::Child, CategoryItem);
 
 			bool bExpansionState = true;
-			FDMWidgetStatics::Get().GetExpansionState(MaterialModelBase, InName, bExpansionState);
+			FDMWidgetLibrary::Get().GetExpansionState(MaterialModelBase, InName, bExpansionState);
 
 			DetailsView->SetItemExpansionState(
 				CategoryItem->GetItemId(),
@@ -625,7 +625,7 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 	TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
 	FCustomDetailsViewItemId RootId = DetailsView->GetRootItem()->GetItemId();
 
-	FDMPropertyHandle PropertyHandle = FDMWidgetStatics::Get().GetPropertyHandle(this, AlphaObject, UDMMaterialValue::ValueName);
+	FDMPropertyHandle PropertyHandle = FDMWidgetLibrary::Get().GetPropertyHandle(this, AlphaObject, UDMMaterialValue::ValueName);
 
 	TSharedRef<ICustomDetailsViewItem> AlphaItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.DetailTreeNode.ToSharedRef());
 
@@ -653,9 +653,9 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 
 	if (ValueWidget.IsValid())
 	{
-		if (TSharedPtr<SWidget> FoundPropertyValueWidget = FDMWidgetStatics::Get().FindWidgetInHierarchy(ValueWidget.ToSharedRef(), FDMWidgetStatics::PropertyValueWidget))
+		if (TSharedPtr<SWidget> FoundPropertyValueWidget = FDMWidgetLibrary::Get().FindWidgetInHierarchy(ValueWidget.ToSharedRef(), FDMWidgetLibrary::PropertyValueWidget))
 		{
-			if (TSharedPtr<SWidget> InnerPropertyWidget = FDMWidgetStatics::Get().GetInnerPropertyValueWidget(FoundPropertyValueWidget.ToSharedRef()))
+			if (TSharedPtr<SWidget> InnerPropertyWidget = FDMWidgetLibrary::Get().GetInnerPropertyValueWidget(FoundPropertyValueWidget.ToSharedRef()))
 			{
 				ValueWidget = InnerPropertyWidget;
 			}
@@ -725,7 +725,7 @@ void SDMMaterialProperties::OnExpansionStateChanged(const TSharedRef<ICustomDeta
 		return;
 	}
 
-	FDMWidgetStatics::Get().SetExpansionState(MaterialModelBase, *ItemId.GetItemName(), bInExpansionState);
+	FDMWidgetLibrary::Get().SetExpansionState(MaterialModelBase, *ItemId.GetItemName(), bInExpansionState);
 }
 
 void SDMMaterialProperties::OnSettingsUpdated(const FPropertyChangedEvent& InPropertyChangedEvent)

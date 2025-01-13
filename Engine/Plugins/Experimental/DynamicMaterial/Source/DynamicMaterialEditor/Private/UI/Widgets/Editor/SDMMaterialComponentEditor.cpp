@@ -10,7 +10,7 @@
 #include "ICustomDetailsView.h"
 #include "Items/ICustomDetailsViewCustomCategoryItem.h"
 #include "Items/ICustomDetailsViewItem.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "Widgets/Input/SComboButton.h"
 
@@ -57,7 +57,7 @@ UDMMaterialComponent* SDMMaterialComponentEditor::GetComponent() const
 
 void SDMMaterialComponentEditor::OnComponentUpdated(UDMMaterialComponent* InComponent, UDMMaterialComponent* InSource, EDMUpdateType InUpdateType)
 {
-	if (EnumHasAnyFlags(InUpdateType, EDMUpdateType::Structure))
+	if (EnumHasAnyFlags(InUpdateType, EDMUpdateType::Structure | EDMUpdateType::RefreshDetailView))
 	{
 		if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
 		{
@@ -86,7 +86,7 @@ TSharedRef<ICustomDetailsViewItem> SDMMaterialComponentEditor::GetDefaultCategor
 		InDetailsView->ExtendTree(InRootId, ECustomDetailsTreeInsertPosition::Child, DefaultCategoryItem.ToSharedRef());
 
 		bool bExpansionState = true;
-		FDMWidgetStatics::Get().GetExpansionState(ObjectWeak.Get(), DefaultCategoryName, bExpansionState);
+		FDMWidgetLibrary::Get().GetExpansionState(ObjectWeak.Get(), DefaultCategoryName, bExpansionState);
 
 		InDetailsView->SetItemExpansionState(
 			DefaultCategoryItem->GetItemId(),

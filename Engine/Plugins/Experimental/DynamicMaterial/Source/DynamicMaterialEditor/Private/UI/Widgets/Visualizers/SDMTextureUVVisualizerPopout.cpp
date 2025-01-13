@@ -17,7 +17,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "UI/PropertyGenerators/DMTextureUVDynamicPropertyRowGenerator.h"
 #include "UI/PropertyGenerators/DMTextureUVPropertyRowGenerator.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "UI/Widgets/Visualizers/SDMTextureUVVisualizer.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -240,7 +240,7 @@ FVector2D SDMTextureUVVisualizerPopout::GetSideBlockSize() const
 
 TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMaterialComponent* InComponent)
 {
-	FDMWidgetStatics::Get().ClearPropertyHandles(this);
+	FDMWidgetLibrary::Get().ClearPropertyHandles(this);
 
 	if (!InComponent)
 	{

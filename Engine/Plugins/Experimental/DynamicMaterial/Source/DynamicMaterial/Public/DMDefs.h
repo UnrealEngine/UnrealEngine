@@ -79,7 +79,8 @@ enum class EDMUpdateType : uint8
 {
 	Value = 0,
 	Structure = 1 << 0,
-	AllowParentUpdate = 1 << 1
+	AllowParentUpdate = 1 << 1,
+	RefreshDetailView = 1 << 2
 };
 ENUM_CLASS_FLAGS(EDMUpdateType)
 

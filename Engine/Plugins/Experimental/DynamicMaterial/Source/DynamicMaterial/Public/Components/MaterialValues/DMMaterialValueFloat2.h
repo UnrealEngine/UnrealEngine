@@ -14,7 +14,7 @@ class UDMMaterialValueFloat2 : public UDMMaterialValueFloat
 	GENERATED_BODY()
  
 public: 
-	UDMMaterialValueFloat2();
+	DYNAMICMATERIAL_API UDMMaterialValueFloat2();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	const FVector2D& GetValue() const { return Value; }

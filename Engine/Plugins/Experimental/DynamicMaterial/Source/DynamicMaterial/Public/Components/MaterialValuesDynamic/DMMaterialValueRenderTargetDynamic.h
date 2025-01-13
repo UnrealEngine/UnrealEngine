@@ -12,7 +12,7 @@ class UDMMaterialValueRenderTargetDynamic : public UDMMaterialValueDynamic
 	GENERATED_BODY()
 
 public:
-	UDMMaterialValueRenderTargetDynamic();
+	DYNAMICMATERIAL_API UDMMaterialValueRenderTargetDynamic();
 
 #if WITH_EDITOR
 	//~ Begin IDMJsonSerializable

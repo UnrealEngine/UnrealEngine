@@ -7,7 +7,7 @@
 #include "Components/DMMaterialValueDynamic.h"
 #include "DMEDefs.h"
 #include "IDetailPropertyRow.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 
 const TSharedRef<FDMMaterialValueDynamicPropertyRowGenerator>& FDMMaterialValueDynamicPropertyRowGenerator::Get()
@@ -53,7 +53,7 @@ void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(const T
 
 	if (ParentValue->AllowEditValue())
 	{
-		FDMPropertyHandle Handle = FDMWidgetStatics::Get().GetPropertyHandle(&*InComponentEditorWidget, ValueDynamic, UDMMaterialValue::ValueName);
+		FDMPropertyHandle Handle = FDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, ValueDynamic, UDMMaterialValue::ValueName);
 
 		Handle.ResetToDefaultOverride = FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateUObject(ValueDynamic, &UDMMaterialValueDynamic::CanResetToDefault),

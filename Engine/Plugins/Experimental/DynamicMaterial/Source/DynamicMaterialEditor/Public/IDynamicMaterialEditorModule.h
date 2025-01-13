@@ -9,14 +9,21 @@
 #include "Templates/SharedPointerFwd.h"
 
 class AActor;
+class SDMMaterialComponentEditor;
 class UClass;
+class UDMMaterialComponent;
 class UDynamicMaterialInstance;
 class UDynamicMaterialModelBase;
 class UObject;
 struct FDMObjectMaterialProperty;
+struct FDMPropertyHandle;
 struct IDMOnWizardCompleteCallback;
 
 DECLARE_DELEGATE_RetVal_OneParam(TArray<FDMObjectMaterialProperty>, FDMGetObjectMaterialPropertiesDelegate, UObject* InObject)
+
+/** Creates property rows in the edit widget. */
+DECLARE_DELEGATE_FourParams(FDMComponentPropertyRowGeneratorDelegate, const TSharedRef<SDMMaterialComponentEditor>&, UDMMaterialComponent*,
+	TArray<FDMPropertyHandle>&, TSet<UDMMaterialComponent*>&)
 
 /** Material Designer - Build your own materials in a slimline editor! */
 class IDynamicMaterialEditorModule : public IModuleInterface
@@ -33,6 +40,20 @@ public:
 	static IDynamicMaterialEditorModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<IDynamicMaterialEditorModule>(ModuleName);
+	}
+
+	virtual void RegisterComponentPropertyRowGeneratorDelegate(UClass* InClass, FDMComponentPropertyRowGeneratorDelegate InComponentPropertyRowGeneratorDelegate) = 0;
+
+	template <class InObjClass, class InGenClass>
+	void RegisterComponentPropertyRowGeneratorDelegate()
+	{
+		RegisterComponentPropertyRowGeneratorDelegate(
+			InObjClass::StaticClass(),
+			FDMComponentPropertyRowGeneratorDelegate::CreateSP(
+				InGenClass::Get(),
+				&InGenClass::AddComponentProperties
+			)
+		);
 	}
 
 	virtual void RegisterCustomMaterialPropertyGenerator(UClass* InClass, FDMGetObjectMaterialPropertiesDelegate InGenerator) = 0;

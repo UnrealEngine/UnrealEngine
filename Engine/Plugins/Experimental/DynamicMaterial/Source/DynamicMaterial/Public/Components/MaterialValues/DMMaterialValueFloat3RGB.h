@@ -14,7 +14,7 @@ class UDMMaterialValueFloat3RGB : public UDMMaterialValueFloat
 	GENERATED_BODY()
  
 public: 
-	UDMMaterialValueFloat3RGB();
+	DYNAMICMATERIAL_API UDMMaterialValueFloat3RGB();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	const FLinearColor& GetValue() const { return Value; }

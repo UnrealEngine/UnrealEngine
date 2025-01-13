@@ -22,7 +22,7 @@ class UDMMaterialValueRenderTarget : public UDMMaterialValueTexture
 public:
 	DYNAMICMATERIAL_API static const FString RendererPathToken;
 
-	UDMMaterialValueRenderTarget();
+	DYNAMICMATERIAL_API UDMMaterialValueRenderTarget();
 
 	virtual ~UDMMaterialValueRenderTarget() override;
 

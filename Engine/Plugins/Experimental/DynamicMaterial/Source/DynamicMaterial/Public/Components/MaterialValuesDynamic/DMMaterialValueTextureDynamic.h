@@ -16,7 +16,7 @@ class UDMMaterialValueTextureDynamic : public UDMMaterialValueDynamic
 	GENERATED_BODY()
 
 public:
-	UDMMaterialValueTextureDynamic();
+	DYNAMICMATERIAL_API UDMMaterialValueTextureDynamic();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	UTexture* GetValue() const { return Value; }

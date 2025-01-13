@@ -37,7 +37,7 @@
 #include "UI/Menus/DMMaterialSlotLayerAddEffectMenus.h"
 #include "UI/Menus/DMMaterialSlotLayerMenus.h"
 #include "UI/Utils/DMDropTargetPrivateSetter.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "UI/Widgets/Editor/SlotEditor/SDMMaterialSlotLayerView.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
@@ -60,7 +60,7 @@ void SDMMaterialSlotEditor::PrivateRegisterAttributes(FSlateAttributeDescriptor:
 
 SDMMaterialSlotEditor::~SDMMaterialSlotEditor()
 {
-	FDMWidgetStatics::Get().ClearPropertyHandles(this);
+	FDMWidgetLibrary::Get().ClearPropertyHandles(this);
 
 	if (!FDynamicMaterialModule::AreUObjectsSafe())
 	{
@@ -649,7 +649,7 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_Container()
 
 TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_SlotSettings()
 {
-	FDMWidgetStatics::Get().ClearPropertyHandles(this);
+	FDMWidgetLibrary::Get().ClearPropertyHandles(this);
 
 	return CreateSlot_LayerOpacity();
 }
@@ -693,7 +693,7 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 							}
 						}
 
-						FDMPropertyHandle PropertyHandle = FDMWidgetStatics::Get().GetPropertyHandle(this, OpacityValue, UDMMaterialValue::ValueName);
+						FDMPropertyHandle PropertyHandle = FDMWidgetLibrary::Get().GetPropertyHandle(this, OpacityValue, UDMMaterialValue::ValueName);
 
 						FCustomDetailsViewArgs Args;
 						Args.KeyframeHandler = KeyframeHandler;
@@ -725,9 +725,9 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 
 	if (ValueWidget.IsValid())
 	{
-		if (TSharedPtr<SWidget> FoundPropertyValueWidget = FDMWidgetStatics::Get().FindWidgetInHierarchy(ValueWidget.ToSharedRef(), FDMWidgetStatics::PropertyValueWidget))
+		if (TSharedPtr<SWidget> FoundPropertyValueWidget = FDMWidgetLibrary::Get().FindWidgetInHierarchy(ValueWidget.ToSharedRef(), FDMWidgetLibrary::PropertyValueWidget))
 		{
-			if (TSharedPtr<SWidget> InnerPropertyWidget = FDMWidgetStatics::Get().GetInnerPropertyValueWidget(FoundPropertyValueWidget.ToSharedRef()))
+			if (TSharedPtr<SWidget> InnerPropertyWidget = FDMWidgetLibrary::Get().GetInnerPropertyValueWidget(FoundPropertyValueWidget.ToSharedRef()))
 			{
 				ValueWidget = InnerPropertyWidget;
 			}

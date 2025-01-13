@@ -10,7 +10,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "UI/Widgets/Visualizers/SDMTextureUVVisualizerProperty.h"
@@ -26,10 +26,10 @@ const TSharedRef<FDMTextureUVDynamicPropertyRowGenerator>& FDMTextureUVDynamicPr
 
 namespace UE::DynamicMaterialEditor::Private
 {
-	void AddTextureUVDynamicPropertyRow(const TSharedRef<SWidget>& InComponentEditorWidget, UDMMaterialComponent* InTextureUVDynamic, 
+	void AddTextureUVDynamicPropertyRow(const TSharedRef<SWidget>& InParentWidget, UDMMaterialComponent* InTextureUVDynamic,
 		FName InProperty, bool bInEnabled, TArray<FDMPropertyHandle>& InOutPropertyRows);
 
-	void AddTextureUVDynamicVisualizerRow(const TSharedRef<SWidget>& InComponentEditorWidget, UDMTextureUVDynamic* InTextureUVDynamic, 
+	void AddTextureUVDynamicVisualizerRow(const TSharedRef<SWidget>& InParentWidget, UDMTextureUVDynamic* InTextureUVDynamic,
 		TArray<FDMPropertyHandle>& InOutPropertyRows);
 
 	bool CanResetTextureUVDynamicDynamicPropertyToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
@@ -124,10 +124,10 @@ bool FDMTextureUVDynamicPropertyRowGenerator::AllowKeyframeButton(UDMMaterialCom
 	return FDMComponentPropertyRowGenerator::AllowKeyframeButton(InComponent, InProperty);
 }
 
-void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicPropertyRow(const TSharedRef<SWidget>& InComponentEditorWidget, 
+void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicPropertyRow(const TSharedRef<SWidget>& InParentWidget, 
 	UDMMaterialComponent* InTextureUVDynamic, FName InProperty, bool bInEnabled, TArray<FDMPropertyHandle>& InOutPropertyRows)
 {
-	FDMPropertyHandle& NewHandle = InOutPropertyRows.Add_GetRef(FDMWidgetStatics::Get().GetPropertyHandle(&*InComponentEditorWidget, InTextureUVDynamic, InProperty));
+	FDMPropertyHandle& NewHandle = InOutPropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(&*InParentWidget, InTextureUVDynamic, InProperty));
 
 	NewHandle.ResetToDefaultOverride = FResetToDefaultOverride::Create(
 		FIsResetToDefaultVisible::CreateStatic(&UE::DynamicMaterialEditor::Private::CanResetTextureUVDynamicDynamicPropertyToDefault),
@@ -137,7 +137,7 @@ void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicPropertyRow(const TS
 	NewHandle.bEnabled = bInEnabled;
 }
 
-void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(const TSharedRef<SWidget>& InComponentEditorWidget, UDMTextureUVDynamic* InTextureUVDynamic,
+void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(const TSharedRef<SWidget>& InParentWidget, UDMTextureUVDynamic* InTextureUVDynamic,
 	TArray<FDMPropertyHandle>& InOutPropertyRows)
 {
 	UDMTextureUV* TextureUV = InTextureUVDynamic->GetParentTextureUV();
@@ -155,12 +155,12 @@ void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(const 
 		return;
 	}
 
-	if (InComponentEditorWidget->GetWidgetClass().GetWidgetType() != SDMMaterialComponentEditor::StaticWidgetClass().GetWidgetType())
+	if (InParentWidget->GetWidgetClass().GetWidgetType() != SDMMaterialComponentEditor::StaticWidgetClass().GetWidgetType())
 	{
 		return;
 	}
 
-	TSharedPtr<SDMMaterialEditor> EditorWidget = StaticCastSharedRef<SDMMaterialComponentEditor>(InComponentEditorWidget)->GetEditorWidget();
+	TSharedPtr<SDMMaterialEditor> EditorWidget = StaticCastSharedRef<SDMMaterialComponentEditor>(InParentWidget)->GetEditorWidget();
 
 	if (!EditorWidget.IsValid())
 	{

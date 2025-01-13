@@ -17,7 +17,7 @@
 #include "Styling/StyleColors.h"
 #include "UI/DragDrop/DMSlotLayerDragDropOperation.h"
 #include "UI/Menus/DMMaterialStageSourceMenus.h"
-#include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "UI/Widgets/Editor/SDMMaterialSlotEditor.h"
 #include "UI/Widgets/Editor/SlotEditor/SDMMaterialLayerBlendMode.h"
@@ -114,7 +114,7 @@ bool SDMMaterialSlotLayerItem::AreEffectsExpanded() const
 
 	if (UDMMaterialLayerObject* Layer = GetLayer())
 	{
-		FDMWidgetStatics::Get().GetExpansionState(Layer, EffectViewName, bExpanded);
+		FDMWidgetLibrary::Get().GetExpansionState(Layer, EffectViewName, bExpanded);
 	}
 
 	return bExpanded;
@@ -124,7 +124,7 @@ void SDMMaterialSlotLayerItem::SetEffectsExpanded(bool bInExpanded)
 {
 	if (UDMMaterialLayerObject* Layer = GetLayer())
 	{
-		FDMWidgetStatics::Get().SetExpansionState(Layer, EffectViewName, bInExpanded);
+		FDMWidgetLibrary::Get().SetExpansionState(Layer, EffectViewName, bInExpanded);
 	}
 }
 

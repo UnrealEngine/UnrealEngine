@@ -15,7 +15,7 @@ class UDMMaterialValueFloat4Dynamic : public UDMMaterialValueDynamic
 	GENERATED_BODY()
 
 public:
-	UDMMaterialValueFloat4Dynamic();
+	DYNAMICMATERIAL_API UDMMaterialValueFloat4Dynamic();
 
 	UFUNCTION(BlueprintPure, Category = "Material Designer")
 	const FLinearColor& GetValue() const { return Value; }

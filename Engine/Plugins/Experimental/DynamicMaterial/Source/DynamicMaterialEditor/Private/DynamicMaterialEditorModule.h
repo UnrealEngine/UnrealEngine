@@ -35,10 +35,6 @@ DECLARE_MULTICAST_DELEGATE(FDMOnUIValueUpdate);
 /** Takes a UMaterialValue and returns the widget used to edit it. */
 DECLARE_DELEGATE_RetVal_TwoParams(TSharedPtr<SWidget>, FDMCreateValueEditWidgetDelegate, const TSharedPtr<SDMMaterialComponentEditor>&, UDMMaterialValue*);
 
-/** Creates property rows in the edit widget. */
-DECLARE_DELEGATE_FourParams(FDMComponentPropertyRowGeneratorDelegate, const TSharedRef<SDMMaterialComponentEditor>&, UDMMaterialComponent*,
-	TArray<FDMPropertyHandle>&, TSet<UDMMaterialComponent*>&)
-
 /**
  * Material Designer - Build your own materials in a slimline editor!
  */
@@ -50,8 +46,6 @@ public:
 
 	static FDynamicMaterialEditorModule& Get();
 
-	static void RegisterComponentPropertyRowGeneratorDelegate(UClass* InClass, FDMComponentPropertyRowGeneratorDelegate InComponentPropertyRowGeneratorDelegate);
-	template<class InObjClass, class InGenClass> static void RegisterComponentPropertyRowGeneratorDelegate();
 	static FDMComponentPropertyRowGeneratorDelegate GetComponentPropertyRowGeneratorDelegate(UClass* InClass);
 	static void GeneratorComponentPropertyRows(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent, 
 		TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects);
@@ -68,6 +62,7 @@ public:
 	void OnWizardComplete(UDynamicMaterialModel* InModel);
 
 	//~ Begin IDynamicMaterialEditorModule
+	virtual void RegisterComponentPropertyRowGeneratorDelegate(UClass* InClass, FDMComponentPropertyRowGeneratorDelegate InComponentPropertyRowGeneratorDelegate) override;
 	virtual void RegisterCustomMaterialPropertyGenerator(UClass* InClass, FDMGetObjectMaterialPropertiesDelegate InGenerator) override;
 	virtual void RegisterMaterialModelCreatedCallback(const TSharedRef<IDMOnWizardCompleteCallback> InCallback)  override;
 	virtual void UnregisterMaterialModelCreatedCallback(const TSharedRef<IDMOnWizardCompleteCallback> InCallback) override;
@@ -96,15 +91,3 @@ protected:
 	void MapCommands();
 	void UnmapCommands();
 };
-
-template <class InObjClass, class InGenClass>
-void FDynamicMaterialEditorModule::RegisterComponentPropertyRowGeneratorDelegate()
-{
-	RegisterComponentPropertyRowGeneratorDelegate(
-		InObjClass::StaticClass(),
-		FDMComponentPropertyRowGeneratorDelegate::CreateSP(
-			InGenClass::Get(),
-			&InGenClass::AddComponentProperties
-		)
-	);
-}
