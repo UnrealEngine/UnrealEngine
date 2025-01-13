@@ -11,10 +11,6 @@
 #include "UnsyncSerialization.h"
 #include "UnsyncThread.h"
 
-UNSYNC_THIRD_PARTY_INCLUDES_START
-#include <blake3.h>
-UNSYNC_THIRD_PARTY_INCLUDES_END
-
 namespace unsync {
 
 FDirectoryManifestInfo
@@ -115,28 +111,27 @@ LogManifestFiles(ELogLevel LogLevel, const FDirectoryManifest& Manifest)
 
 template<typename T>
 inline auto
-UpdateHashT(blake3_hasher& Hasher, const T& V)
+UpdateHashT(FBlake3Hasher& Hasher, const T& V)
 {
-	blake3_hasher_update(&Hasher, &V, sizeof(T));
+	Hasher.Update(&V, sizeof(T));
 }
 
 void
-UpdateHashBlocks(blake3_hasher& Hasher, const FGenericBlockArray& Blocks)
+UpdateHashBlocks(FBlake3Hasher& Hasher, const FGenericBlockArray& Blocks)
 {
 	for (const FGenericBlock& Block : Blocks)
 	{
 		UpdateHashT(Hasher, Block.Offset);
 		UpdateHashT(Hasher, Block.Size);
 		UpdateHashT(Hasher, Block.HashWeak);
-		blake3_hasher_update(&Hasher, Block.HashStrong.Data, Block.HashStrong.Size());
+		Hasher.Update(Block.HashStrong.Data, Block.HashStrong.Size());
 	}
 }
 
 FHash256
 ComputeManifestStableSignature(const FDirectoryManifest& Manifest)
 {
-	blake3_hasher Hasher;
-	blake3_hasher_init(&Hasher);
+	FBlake3Hasher Hasher;
 
 	UpdateHashT(Hasher, Manifest.Algorithm.ChunkingAlgorithmId);
 	UpdateHashT(Hasher, Manifest.Algorithm.WeakHashAlgorithmId);
@@ -152,7 +147,7 @@ ComputeManifestStableSignature(const FDirectoryManifest& Manifest)
 		ConvertWideToUtf8(FileName, FileNameUtf8);
 		std::replace(FileNameUtf8.begin(), FileNameUtf8.end(), '\\', '/');
 
-		blake3_hasher_update(&Hasher, FileNameUtf8.c_str(), FileNameUtf8.length());
+		Hasher.Update(FileNameUtf8.c_str(), FileNameUtf8.length());
 
 		UpdateHashT(Hasher, FileManifest.Mtime);
 		UpdateHashT(Hasher, FileManifest.Size);
@@ -162,8 +157,7 @@ ComputeManifestStableSignature(const FDirectoryManifest& Manifest)
 		UpdateHashBlocks(Hasher, FileManifest.MacroBlocks);
 	}
 
-	FHash256 Result;
-	blake3_hasher_finalize(&Hasher, Result.Data, sizeof(Result.Data));
+	FHash256 Result = Hasher.Finalize();
 
 	return Result;
 }

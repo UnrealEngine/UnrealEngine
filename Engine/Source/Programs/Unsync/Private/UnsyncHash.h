@@ -298,6 +298,20 @@ HashBlake3String(const std::wstring& Str)
 	return HashBlake3Bytes<HashResultType>((const uint8*)Str.c_str(), Str.length() * sizeof(Str[0]));
 }
 
+class alignas(8) FBlake3Hasher
+{
+public:
+	FBlake3Hasher();
+
+	void	 Update(const void* Data, size_t Size);
+	FHash256 Finalize();
+	void	 Reset();
+
+private:
+	static constexpr size_t STATE_SIZE = 1912;
+	uint8 State[STATE_SIZE];
+};
+
 FHash128 HashMd5Bytes(const uint8* Data, uint64 Size);
 
 FGenericHash HashBytes(const uint8* Data, uint64 Size, EHashType HashType);

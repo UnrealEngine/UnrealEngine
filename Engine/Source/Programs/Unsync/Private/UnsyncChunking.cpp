@@ -7,7 +7,6 @@
 #include "UnsyncScheduler.h"
 
 UNSYNC_THIRD_PARTY_INCLUDES_START
-#include <blake3.h>
 #include <md5-sse2.h>
 UNSYNC_THIRD_PARTY_INCLUDES_END
 
@@ -118,8 +117,7 @@ ComputeBlocksVariableT(FIOReader& Reader, const FComputeBlocksParams& Params)
 			CurrentMacroBlock.HashStrong.Type = EHashType::Blake3_160;
 			CurrentMacroBlock.Offset		  = Task.Offset;
 
-			blake3_hasher MacroBlockHasher;
-			blake3_hasher_init(&MacroBlockHasher);
+			FBlake3Hasher MacroBlockHasher;
 
 			auto ScanFn = [MacroBlockHashThreshold,
 						   MaximumMacroBlockSize,
@@ -149,7 +147,7 @@ ComputeBlocksVariableT(FIOReader& Reader, const FComputeBlocksParams& Params)
 
 					if (TargetMacroBlockSize)
 					{
-						blake3_hasher_update(&MacroBlockHasher, LastBlockEnd, ThisBlockSize);
+						MacroBlockHasher.Update(LastBlockEnd, ThisBlockSize);
 						CurrentMacroBlock.Size += Block.Size;
 
 						uint32 HashStrong32 = 0;
@@ -159,9 +157,9 @@ ComputeBlocksVariableT(FIOReader& Reader, const FComputeBlocksParams& Params)
 							(CurrentMacroBlock.Size + Block.Size > MaximumMacroBlockSize) || bLastBlock)
 						{
 							// Commit the macro block
-							blake3_hasher_finalize(&MacroBlockHasher,
-												   CurrentMacroBlock.HashStrong.Data,
-												   sizeof(CurrentMacroBlock.HashStrong.Data));
+							const FHash256 MacroBlockHash = MacroBlockHasher.Finalize();
+							CurrentMacroBlock.HashStrong = FGenericHash::FromBlake3_256(MacroBlockHash);
+
 							Task.MacroBlocks.push_back(CurrentMacroBlock);
 
 							if (Params.OnMacroBlockGenerated)
@@ -173,7 +171,7 @@ ComputeBlocksVariableT(FIOReader& Reader, const FComputeBlocksParams& Params)
 							}
 
 							// Reset macro block state
-							blake3_hasher_init(&MacroBlockHasher);
+							MacroBlockHasher.Reset();
 							CurrentMacroBlock.Offset += CurrentMacroBlock.Size;
 							CurrentMacroBlock.Size = 0;
 						}

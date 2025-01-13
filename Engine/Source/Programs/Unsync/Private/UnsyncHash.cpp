@@ -24,6 +24,39 @@ HashBlake3Bytes(const uint8* Data, uint64 Size)
 	return Result;
 }
 
+FBlake3Hasher::FBlake3Hasher()
+{
+	static_assert(sizeof(State) >= sizeof(blake3_hasher));
+	static_assert(sizeof(State) == sizeof(FBlake3Hasher));
+	static_assert(alignof(FBlake3Hasher) >= alignof(blake3_hasher));
+
+	blake3_hasher* Hasher = reinterpret_cast<blake3_hasher*>(State);
+	blake3_hasher_init(Hasher);
+}
+
+void
+FBlake3Hasher::Update(const void* Data, size_t Size)
+{
+	blake3_hasher* Hasher = reinterpret_cast<blake3_hasher*>(State);
+	blake3_hasher_update(Hasher, Data, Size);
+}
+
+FHash256
+FBlake3Hasher::Finalize()
+{
+	FHash256 Result;
+	blake3_hasher* Hasher = reinterpret_cast<blake3_hasher*>(State);
+	blake3_hasher_finalize(Hasher, Result.Data, sizeof(Result.Data));
+	return Result;
+}
+
+void
+FBlake3Hasher::Reset()
+{
+	blake3_hasher* Hasher = reinterpret_cast<blake3_hasher*>(State);
+	blake3_hasher_reset(Hasher);
+}
+
 template FHash128 HashBlake3Bytes<FHash128>(const uint8* data, uint64 size);
 template FHash160 HashBlake3Bytes<FHash160>(const uint8* data, uint64 size);
 template FHash256 HashBlake3Bytes<FHash256>(const uint8* data, uint64 size);
