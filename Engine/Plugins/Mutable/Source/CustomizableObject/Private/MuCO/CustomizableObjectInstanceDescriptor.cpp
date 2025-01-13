@@ -1265,15 +1265,6 @@ bool FCustomizableObjectInstanceDescriptor::HasAnyParameters() const
 
 void LogParameterNotFoundWarning(const FString& ParameterName, const int32 ObjectParameterIndex, const int32 InstanceParameterIndex, const UCustomizableObject* CustomizableObject, char const* CallingFunction)
 {
-#if !WITH_EDITOR
-	// Ensuring to help make sure we catch these critical data mismatches, but since we can handle these gracefully,
-	// don't ensure in Shipping builds.  We need to always log an error afterwards since the ensure will only fire
-	// once per session, and we don't want to always ensure since that might interfere with unrelated debugging.
-	ensureMsgf(false,
-		TEXT("Failed to find parameter (%s) on CO (%s). CO parameter index: (%d). COI parameter index: (%d)"),
-		*ParameterName, *GetNameSafe(CustomizableObject), ObjectParameterIndex, InstanceParameterIndex
-	);
-#endif
 	UE_LOG(LogMutable, Error,
 		TEXT("%hs: Failed to find parameter (%s) on CO (%s). CO parameter index: (%d). COI parameter index: (%d)s"),
 		CallingFunction, *ParameterName, *GetNameSafe(CustomizableObject), ObjectParameterIndex, InstanceParameterIndex
