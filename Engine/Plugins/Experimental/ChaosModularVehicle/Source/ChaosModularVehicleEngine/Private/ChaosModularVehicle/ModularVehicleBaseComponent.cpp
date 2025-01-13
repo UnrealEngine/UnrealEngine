@@ -1415,6 +1415,15 @@ void UModularVehicleBaseComponent::SetInputBool(const FName Name, const bool Val
 	}
 }
 
+void UModularVehicleBaseComponent::SetInputInteger(const FName Name, const int32 Value)
+{
+	if (InputProducer)
+	{
+		InputProducer->BufferInput(InputNameMap, Name, Value);
+	}
+}
+
+
 void UModularVehicleBaseComponent::SetInputAxis1D(const FName Name, const double Value)
 {
 	if (InputProducer)

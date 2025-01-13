@@ -214,6 +214,9 @@ public:
 	void SetInputBool(const FName Name, const bool Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
+	void SetInputInteger(const FName Name, const int32 Value);
+
+	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
 	void SetInputAxis1D(const FName Name, const double Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")

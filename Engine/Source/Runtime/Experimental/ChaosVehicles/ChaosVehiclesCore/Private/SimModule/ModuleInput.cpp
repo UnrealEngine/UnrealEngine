@@ -7,11 +7,31 @@ TArray<struct FModuleInputSetup>* FScopedModuleInputInitializer::InitSetupData =
 
 DEFINE_LOG_CATEGORY(LogModularInput);
 
+bool FModuleInputValue::IsNonZero(float Tolerance) const
+{
+	switch (ValueType)
+	{
+	case EModuleInputValueType::MBoolean:
+	case EModuleInputValueType::MInteger:
+		return ValueInt != 0;
+
+	case EModuleInputValueType::MAxis2D:
+	case EModuleInputValueType::MAxis1D:
+	case EModuleInputValueType::MAxis3D:
+		return Value.SizeSquared() >= Tolerance * Tolerance;
+	}
+
+	checkf(false, TEXT("Unsupported value type for module input value!"));
+	return false;
+}
 float FModuleInputValue::GetMagnitudeSq() const
 {
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
+	case EModuleInputValueType::MInteger:
+		return ValueInt * ValueInt;
+
 	case EModuleInputValueType::MAxis1D:
 		return Value.X * Value.X;
 	case EModuleInputValueType::MAxis2D:
@@ -29,6 +49,10 @@ float FModuleInputValue::GetMagnitude() const
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
+	case EModuleInputValueType::MInteger:
+		return ValueInt;
+	break;
+
 	case EModuleInputValueType::MAxis1D:
 		return Value.X;
 	case EModuleInputValueType::MAxis2D:
@@ -41,11 +65,36 @@ float FModuleInputValue::GetMagnitude() const
 	return 0.f;
 }
 
+int32 FModuleInputValue::GetMagnitudeInt() const
+{
+	float Tolerance = KINDA_SMALL_NUMBER;
+
+	switch (GetValueType())
+	{
+	case EModuleInputValueType::MBoolean:
+	case EModuleInputValueType::MInteger:
+		return ValueInt;
+
+	case EModuleInputValueType::MAxis2D:
+	case EModuleInputValueType::MAxis1D:
+	case EModuleInputValueType::MAxis3D:
+		return Value.SizeSquared() >= Tolerance * Tolerance;
+
+	}
+
+	checkf(false, TEXT("Unsupported value type for module input value!"));
+	return 0.f;
+}
+
 void FModuleInputValue::SetMagnitude(float NewSize)
 {
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
+	case EModuleInputValueType::MInteger:
+		ValueInt = (int32)(NewSize);
+	break;
+
 	case EModuleInputValueType::MAxis1D:
 		Value.X = NewSize;
 		break;
@@ -67,7 +116,7 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 
 	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero();
 	Ar.SerializeBits(&bIsNonZero, 1);
-	Ar.SerializeBits(&ValueType, 2);
+	Ar.SerializeBits(&ValueType, 3);
 	Ar.SerializeBits(&bApplyInputDecay, 1);
 
 	if (bIsNonZero)
@@ -76,14 +125,20 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 		{
 		case EModuleInputValueType::MBoolean:
 			{
-				bool bState = (Value.X != 0);
+				bool bState = (ValueInt != 0);
 				Ar.SerializeBits(&bState, 1);
 				if (Ar.IsLoading())
 				{
-					Value.X = bState ? 1.0f : 0.0f;
+					ValueInt = bState ? 1.0f : 0.0f;
 				}
 			}
 			break;
+
+		case EModuleInputValueType::MInteger:
+		{
+			Ar.SerializeIntPacked((uint32&)ValueInt);
+		}
+		break;
 
 		case EModuleInputValueType::MAxis3D:
 			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Z, Ar);
@@ -105,17 +160,37 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 	bOutSuccess = true;
 }
 
+void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)
+{
+	switch (GetValueType())
+	{
+	case EModuleInputValueType::MBoolean:
+	case EModuleInputValueType::MInteger:
+		ValueInt = Max.ValueInt; // don't lerp just use last value, is this correct for both cases?
+		break;
+
+	default:
+		Value = FMath::Lerp(Min.Value, Max.Value, Alpha);
+		break;
+	}
+}
+
 void FModuleInputValue::Merge(const FModuleInputValue& From)
 {
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
 		// ensure we capture edges of digitial inputs by taking largest absolute value
-		if (FMath::Abs(From.Value.X) >= FMath::Abs(Value.X))
+		if (FMath::Abs(From.ValueInt) >= FMath::Abs(ValueInt))
 		{
-			Value.X = From.Value.X;
+			ValueInt = From.ValueInt;
 		}
 		break;
+
+	case EModuleInputValueType::MInteger:
+		ValueInt = From.ValueInt; // use the last known value
+		break;
+
 	case EModuleInputValueType::MAxis1D:
 	case EModuleInputValueType::MAxis2D:
 	case EModuleInputValueType::MAxis3D:
@@ -140,6 +215,9 @@ void FModuleInputValue::Decay(const float DecayAmount)
 	case EModuleInputValueType::MBoolean:
 		// Don't decay boolean
 		break;
+	case EModuleInputValueType::MInteger:
+		// Don't decay integers
+		break;
 	case EModuleInputValueType::MAxis1D:
 	case EModuleInputValueType::MAxis2D:
 	case EModuleInputValueType::MAxis3D:
@@ -158,6 +236,8 @@ FString FModuleInputValue::ToString() const
 	{
 	case EModuleInputValueType::MBoolean:
 		return FString(IsNonZero() ? TEXT("true") : TEXT("false"));
+	case EModuleInputValueType::MInteger:
+		return FString(TEXT("%d"), ValueInt);
 	case EModuleInputValueType::MAxis1D:
 		return FString::Printf(TEXT("%3.3f"), Value.X);
 	case EModuleInputValueType::MAxis2D:
@@ -274,7 +354,17 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 
 int FModuleInputContainer::AddInput(EModuleInputValueType Type, TSubclassOf<UDefaultModularVehicleInputModifier>& InputModifierClass)
 {
-	InputValues.Add(FModuleInputValue(Type, FVector::ZeroVector));
+	switch(Type)
+	{
+		case EModuleInputValueType::MBoolean:
+		case EModuleInputValueType::MInteger:
+			InputValues.Add(FModuleInputValue(Type, 0));
+		break;
+
+		default:
+			InputValues.Add(FModuleInputValue(Type, FVector::ZeroVector));
+		break;
+	}
 	return InputValues.Num() - 1;
 }
 
@@ -367,6 +457,19 @@ float FInputInterface::GetMagnitude(const FName& InName) const
 	}
 
 	return 0.0f;
+}
+
+int32 FInputInterface::GetMagnitudeInt(const FName& InName) const
+{
+	if (ValueContainer.GetNumInputs() > 0)
+	{
+		if (const int* Index = NameMap.Find(InName))
+		{
+			return ValueContainer.GetValueAtIndex(*Index).GetMagnitudeInt();
+		}
+	}
+
+	return 0;
 }
 
 bool FInputInterface::InputsNonZero() const

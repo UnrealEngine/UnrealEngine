@@ -16,6 +16,7 @@ enum class EModuleInputValueType : uint8
 	// Value types in increasing size order (used for type promotion)
 
 	MBoolean	UMETA(DisplayName = "Digital (bool)"),
+	MInteger	UMETA(DisplayName = "Digital (int32)"),
 	MAxis1D		UMETA(DisplayName = "Axis1D (float)"),
 	MAxis2D		UMETA(DisplayName = "Axis2D (Vector2D)"),
 	MAxis3D		UMETA(DisplayName = "Axis3D (Vector)"),
@@ -162,6 +163,7 @@ public:
 	using MAxis1D = double; // #TODO: Axis1D (float) double or float? FVector2D and FVector are double
 	using MAxis2D = FVector2D;
 	using MAxis3D = FVector;
+	using MInteger = int32;
 
 	// Support all relevant default constructors (FModuleInputValue isn't movable)
 	FModuleInputValue() = default;
@@ -170,10 +172,11 @@ public:
 
 	// Specialized constructors for supported types
 	// Converting a value to a different type (e.g. Val = FVector(1, 1, 1); Val = true;) zeroes out any unused components to ensure getters continue to function correctly.
-	explicit FModuleInputValue(bool bInValue) : Value(bInValue ? 1.f : 0.f, 0.f, 0.f), ValueType(EModuleInputValueType::MBoolean) {}
-	FModuleInputValue(MAxis1D InValue) : Value(InValue, 0.f, 0.f), ValueType(EModuleInputValueType::MAxis1D) {}
-	FModuleInputValue(MAxis2D InValue) : Value(InValue.X, InValue.Y, 0.f), ValueType(EModuleInputValueType::MAxis2D) {}
-	FModuleInputValue(MAxis3D InValue) : Value(InValue), ValueType(EModuleInputValueType::MAxis3D) {}
+	FModuleInputValue(bool bInValue) : Value(FVector::ZeroVector), ValueInt(bInValue), ValueType(EModuleInputValueType::MBoolean) {}
+	FModuleInputValue(MInteger InValue) : Value(FVector::ZeroVector), ValueInt(InValue), ValueType(EModuleInputValueType::MInteger) {}
+	FModuleInputValue(MAxis1D InValue) : Value(InValue, 0.f, 0.f), ValueInt(0), ValueType(EModuleInputValueType::MAxis1D) {}
+	FModuleInputValue(MAxis2D InValue) : Value(InValue.X, InValue.Y, 0.f), ValueInt(0), ValueType(EModuleInputValueType::MAxis2D) {}
+	FModuleInputValue(MAxis3D InValue) : Value(InValue), ValueInt(0), ValueType(EModuleInputValueType::MAxis3D) {}
 
 	FModuleInputValue ReturnQuantized() const
 	{
@@ -182,6 +185,10 @@ public:
 		switch (ValueType)
 		{
 			case EModuleInputValueType::MBoolean:
+			case EModuleInputValueType::MInteger:
+				OutValue = FModuleInputValue(ValueType, ValueInt);
+			break;
+
 			case EModuleInputValueType::MAxis1D:
 				ModularQuantize::QuantizeValue<1, 16>(OutValue.Value.X);
 			break;
@@ -211,6 +218,8 @@ public:
 	// Build a specific type with an arbitrary Axis3D value
 	FModuleInputValue(EModuleInputValueType InValueType, MAxis3D InValue) : Value(InValue), ValueType(InValueType)
 	{
+		ValueInt = 0.0f; // not used in this case
+
 		// Clear out value components to match type
 		switch (ValueType)
 		{
@@ -227,14 +236,26 @@ public:
 		}
 	}
 
+	// Build a specific type with an Integer value
+	FModuleInputValue(EModuleInputValueType InValueType, MInteger InValue) : ValueInt(InValue), ValueType(InValueType)
+	{
+		// not used in thos case clear for good measure
+		Value.X = 0.f;
+		Value.Y = 0.f;
+		Value.Z = 0.f;
+	}
+
 	// Resets Value without affecting ValueType
 	void Reset()
 	{
 		Value = FVector::ZeroVector;
+		ValueInt = 0;
 	}
 
 	FModuleInputValue& operator+=(const FModuleInputValue& Rhs)
 	{
+		ensure(ValueType == Rhs.ValueType);
+
 		Value += Rhs.Value;
 		// Promote value type to largest number of bits.
 		ValueType = FMath::Max(ValueType, Rhs.ValueType);
@@ -243,6 +264,8 @@ public:
 
 	friend FModuleInputValue operator+(const FModuleInputValue& Lhs, const FModuleInputValue& Rhs)
 	{
+		ensure(Lhs.ValueType == Rhs.ValueType);
+
 		FModuleInputValue Result(Lhs);
 		Result += Rhs;
 		return Result;
@@ -250,6 +273,8 @@ public:
 
 	FModuleInputValue& operator-=(const FModuleInputValue& Rhs)
 	{
+		ensure(ValueType == Rhs.ValueType);
+
 		Value -= Rhs.Value;
 		// Promote value type to largest number of bits.
 		ValueType = FMath::Max(ValueType, Rhs.ValueType);
@@ -258,6 +283,8 @@ public:
 
 	friend FModuleInputValue operator-(const FModuleInputValue& Lhs, const FModuleInputValue& Rhs)
 	{
+		ensure(Lhs.ValueType == Rhs.ValueType);
+
 		FModuleInputValue Result(Lhs);
 		Result -= Rhs;
 		return Result;
@@ -266,12 +293,18 @@ public:
 	// Scalar operators
 	FModuleInputValue& operator*=(float Scalar)
 	{
+		ensure(ValueType != EModuleInputValueType::MBoolean);
+		ensure(ValueType != EModuleInputValueType::MInteger);
+
 		Value *= Scalar;
 		return *this;
 	}
 
 	friend FModuleInputValue operator*(const FModuleInputValue& Lhs, const float Rhs)
 	{
+		ensure(Lhs.GetValueType() != EModuleInputValueType::MBoolean);
+		ensure(Lhs.GetValueType() != EModuleInputValueType::MInteger);
+
 		FModuleInputValue Result(Lhs);
 		Result *= Rhs;
 		return Result;
@@ -302,8 +335,8 @@ public:
 	// Read only index based value accessor, doesn't care about type. Expect 0 when accessing unused components.
 	float operator[](int32 Index) const { return Value[Index]; }
 
-	bool IsNonZero(float Tolerance = KINDA_SMALL_NUMBER) const { return Value.SizeSquared() >= Tolerance * Tolerance; }
 	bool IsQuantizedNonZero(float Tolerance = KINDA_SMALL_NUMBER) const { return ReturnQuantized().IsNonZero(Tolerance); }
+	bool IsNonZero(float Tolerance = KINDA_SMALL_NUMBER) const;
 
 	// In-place type conversion
 	FModuleInputValue& ConvertToType(EModuleInputValueType Type)
@@ -320,14 +353,12 @@ public:
 
 	float GetMagnitudeSq() const;
 	float GetMagnitude() const;
+	int32 GetMagnitudeInt() const;
 
 	// Serialize values
 	void Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
-	void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)
-	{
-		Value = FMath::Lerp(Min.Value, Max.Value, Alpha);
-	}
+	void Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha);
 
 	void Merge(const FModuleInputValue& From);
 
@@ -345,6 +376,9 @@ protected:
 
 	UPROPERTY()
 	FVector Value = FVector::ZeroVector;
+
+	UPROPERTY()
+	int32 ValueInt = 0;
 
 	UPROPERTY()
 	EModuleInputValueType ValueType = EModuleInputValueType::MBoolean;
@@ -377,6 +411,12 @@ template<>
 inline FModuleInputValue::MAxis3D FModuleInputValue::Get() const
 {
 	return Value;
+}
+
+template<>
+inline FModuleInputValue::MInteger FModuleInputValue::Get() const
+{
+	return ValueInt;
 }
 
 
@@ -592,6 +632,7 @@ public:
 	void MergeValue(const FName& InName, const FModuleInputValue& InValue);
 	FModuleInputValue GetValue(const FName& InName) const;
 	float GetMagnitude(const FName& InName) const;
+	int32 GetMagnitudeInt(const FName& InName) const;
 	bool InputsNonZero() const;
 
 	const FInputNameMap& NameMap;			// per vehicle
