@@ -36,6 +36,11 @@ struct FAnimNode_DeadBlending : public FAnimNode_Base, public IBoneReferenceSkel
 	UPROPERTY(EditAnywhere, Category = Links)
 	FPoseLink Source;
 
+#if WITH_EDITORONLY_DATA
+	void SetTag(FName InTag) { Tag = InTag; }
+#endif
+	FName GetTag() { return Tag; }
+
 private:
 
 	// When enabled, the default blend settings will always be used rather than those coming from the inertialization request.
@@ -142,6 +147,19 @@ private:
 	*/	
 	UPROPERTY(EditAnywhere, Category = Blending)
 	bool bResetOnBecomingRelevant = true;
+
+	/**
+	* When enabled this option will forward inertialization requests through any downstream UseCachedPose nodes which 
+	* have had their update skipped (e.g. because they have already been updated in another location). This can be
+	* useful in the case where the same cached pose is used in multiple places, and having an inertialization request 
+	* that goes with it caught in only one of those places would create popping.
+	*/
+	UPROPERTY(EditAnywhere, Category = Requests)
+	bool bForwardRequestsThroughSkippedCachedPoseNodes = false;
+
+	/* UAnimGraphNode_Deadblending tag to match at runtime for filtering inertialization requests */
+	UPROPERTY()
+	FName Tag = NAME_None;
 
 #if WITH_EDITORONLY_DATA
 	

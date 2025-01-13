@@ -42,6 +42,8 @@ public:
 
 	// Add a record of this request
 	virtual void AddDebugRecord(const FAnimInstanceProxy& InSourceProxy, int32 InSourceNodeId) = 0;
+
+	virtual FName GetTag() const = 0;
 };
 
 }	// namespace UE::Anim
@@ -302,6 +304,11 @@ struct FAnimNode_Inertialization : public FAnimNode_Base, public IBoneReferenceS
 	UPROPERTY(EditAnywhere, Category = Links)
 	FPoseLink Source;
 
+#if WITH_EDITORONLY_DATA
+	void SetTag(FName InTag) { Tag = InTag; }
+#endif
+	FName GetTag() { return Tag; }
+
 private:
 
 	// Optional default blend profile to use when no blend profile is supplied with the inertialization request
@@ -336,6 +343,9 @@ private:
 	*/
 	UPROPERTY(EditAnywhere, Category = Requests)
 	bool bForwardRequestsThroughSkippedCachedPoseNodes = true;
+
+	UPROPERTY()
+	FName Tag = NAME_None;
 
 public: // FAnimNode_Inertialization
 

@@ -169,7 +169,7 @@ struct BLENDSTACK_API FAnimNode_BlendStack_Standalone : public FAnimNode_AssetPl
 	void BlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime = 0.f, bool bLoop = false, 
 		bool bMirrored = false, UMirrorDataTable* MirrorDataTable = nullptr, float BlendTime = 0.2f,
 		const UBlendProfile* BlendProfile = nullptr, EAlphaBlendOption BlendOption = EAlphaBlendOption::Linear, 
-		bool bUseInertialBlend = false, const FVector& BlendParameters = FVector::Zero(), float PlayRate = 1.f, float ActivationDelay = 0.f,
+		bool bUseInertialBlend = false, FName InertialBlendNodeTag = NAME_None, const FVector& BlendParameters = FVector::Zero(), float PlayRate = 1.f, float ActivationDelay = 0.f,
 		FName GroupName = NAME_None, EAnimGroupRole::Type GroupRole = EAnimGroupRole::CanBeLeader, EAnimSyncMethod Method = EAnimSyncMethod::DoNotSync, bool bOverridePositionWhenJoiningSyncGroupAsLeader = false);
 	void UpdatePlayRate(float PlayRate);
 	virtual void Reset();
@@ -191,7 +191,7 @@ protected:
 	void InternalBlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop, 
 		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime,
 		const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, 
-		bool bUseInertialBlend, const FVector& BlendParameters, float PlayRate, float ActivationDelay,
+		bool bUseInertialBlend, FName InertialBlendNodeTag, const FVector& BlendParameters, float PlayRate, float ActivationDelay,
 		FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod Method, bool bOverridePositionWhenJoiningSyncGroupAsLeader);
 
 	// Call this to update current blendspace player xy blend parameters. By default, we only update them on initial BlendTo.
@@ -297,9 +297,13 @@ struct BLENDSTACK_API FAnimNode_BlendStack : public FAnimNode_BlendStack_Standal
 	UPROPERTY(EditAnywhere, Category = Blendspace)
 	float BlendParametersDeltaThreshold = 0.0f;
 
-	// tunable animation transition blend time 
+	// Enable to use inertial blending
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bUseInertialBlend = false;
+
+	// Tag to force a specific inertialization / dead blending node to process inertial blend requests coming from this blend stack
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FName InertialBlendNodeTag = NAME_None;
 
 	// Reset the blend stack if it has become relevant to the graph after not being updated on previous frames.
 	UPROPERTY(EditAnywhere, Category = Settings)

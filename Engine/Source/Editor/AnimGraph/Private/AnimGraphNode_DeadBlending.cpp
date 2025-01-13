@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphNode_DeadBlending.h"
+#include "IAnimBlueprintCopyTermDefaultsContext.h"
 
 #define LOCTEXT_NAMESPACE "AnimGraphNode_DeadBlending"
 
@@ -30,4 +31,11 @@ void UAnimGraphNode_DeadBlending::GetInputLinkAttributes(FNodeAttributeArray& Ou
 	OutAttributes.Add(UE::Anim::IInertializationRequester::Attribute);
 }
 
+void UAnimGraphNode_DeadBlending::OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
+{
+	UAnimGraphNode_DeadBlending* TrueNode = InCompilationContext.GetMessageLog().FindSourceObjectTypeChecked<UAnimGraphNode_DeadBlending>(this);
+
+	FAnimNode_DeadBlending* DestinationNode = reinterpret_cast<FAnimNode_DeadBlending*>(InPerNodeContext.GetDestinationPtr());
+	DestinationNode->SetTag(TrueNode->GetTag());
+}
 #undef LOCTEXT_NAMESPACE

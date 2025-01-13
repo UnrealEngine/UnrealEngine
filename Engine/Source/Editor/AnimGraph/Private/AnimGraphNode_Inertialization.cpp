@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphNode_Inertialization.h"
+#include "IAnimBlueprintCopyTermDefaultsContext.h"
 
 #define LOCTEXT_NAMESPACE "AnimGraphNode_Inertialization"
 
@@ -30,4 +31,11 @@ void UAnimGraphNode_Inertialization::GetInputLinkAttributes(FNodeAttributeArray&
 	OutAttributes.Add(UE::Anim::IInertializationRequester::Attribute);
 }
 
+void UAnimGraphNode_Inertialization::OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData)
+{
+	UAnimGraphNode_Inertialization* TrueNode = InCompilationContext.GetMessageLog().FindSourceObjectTypeChecked<UAnimGraphNode_Inertialization>(this);
+
+	FAnimNode_Inertialization* DestinationNode = reinterpret_cast<FAnimNode_Inertialization*>(InPerNodeContext.GetDestinationPtr());
+	DestinationNode->SetTag(TrueNode->GetTag());
+}
 #undef LOCTEXT_NAMESPACE

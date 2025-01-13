@@ -943,7 +943,7 @@ float FAnimNode_BlendStack_Standalone::GetAccumulatedTime() const
 	return AnimPlayers.IsEmpty() ? 0.f : AnimPlayers[0].GetAccumulatedTime();
 }
 
-static void RequestInertialBlend(const FAnimationUpdateContext& Context, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption)
+static void RequestInertialBlend(const FAnimationUpdateContext& Context, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, FName InertialBlendNodeTag)
 {
 #if ENABLE_ANIM_DEBUG
 	if (!UE::BlendStack::GVarAnimBlendStackEnable)
@@ -954,7 +954,26 @@ static void RequestInertialBlend(const FAnimationUpdateContext& Context, float B
 
 	if (BlendTime > 0.0f)
 	{
-		UE::Anim::IInertializationRequester* InertializationRequester = Context.GetMessage<UE::Anim::IInertializationRequester>();
+		UE::Anim::IInertializationRequester* InertializationRequester = nullptr;
+		// If was have an inertialization node tag, find the corresponding node
+		if (InertialBlendNodeTag != NAME_None)
+		{
+			InertializationRequester = Context.FindMessage<UE::Anim::IInertializationRequester>([&InertialBlendNodeTag](UE::Anim::IInertializationRequester& InMessage)
+				{
+					if (InMessage.GetTag() == InertialBlendNodeTag)
+					{
+						return true;
+					}
+					return false;
+				});
+			ensureMsgf(InertializationRequester, TEXT("FAnimNode_BlendStack with inertialization node tag '%s' could not find a matching node to inertialize"), *InertialBlendNodeTag.ToString());
+
+		}
+		else
+		{
+			InertializationRequester = Context.GetMessage<UE::Anim::IInertializationRequester>();
+		}
+		
 		if (InertializationRequester)
 		{
 			FInertializationRequest Request;
@@ -962,6 +981,7 @@ static void RequestInertialBlend(const FAnimationUpdateContext& Context, float B
 			Request.BlendProfile = BlendProfile;
 			Request.bUseBlendMode = true;
 			Request.BlendMode = BlendOption;
+			Request.Tag = InertialBlendNodeTag;
 #if ANIM_TRACE_ENABLED
 			Request.NodeId = Context.GetCurrentNodeId();
 			Request.AnimInstance = Context.AnimInstanceProxy->GetAnimInstanceObject();
@@ -977,7 +997,7 @@ static void RequestInertialBlend(const FAnimationUpdateContext& Context, float B
 }
 
 void FAnimNode_BlendStack_Standalone::BlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
-	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend,
+	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend, FName InertialBlendNodeTag,
 	const FVector& BlendParameters, float PlayRate, float ActivationDelay, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader)
 {
 	using namespace UE::Anim;
@@ -1009,13 +1029,13 @@ void FAnimNode_BlendStack_Standalone::BlendTo(const FAnimationUpdateContext& Con
 					{
 						// blend to the selected animation stitch
 						InternalBlendTo(Context, StitchAnimationAsset, SearchResult.TimeOffsetSeconds, false, SearchResult.bMirrored, MirrorDataTable,
-							StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, BlendParameters, SearchResult.WantedPlayRate, ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
+							StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, SearchResult.WantedPlayRate, ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
 
 						// blend with an ActivationDelay of BlendTime - StitchBlendTime + ActivationDelay seconds
 						// to the AnimationAsset at AccumulatedTime + BlendTime - StitchBlendTime seconds in the future,
 						// so at BlendTime seconds ahead the AnimationAsset is playing the fully blended in pose at AccumulatedTime + BlendTime
 						InternalBlendTo(Context, AnimationAsset, AccumulatedTime + BlendTime - StitchBlendTime, bLoop, bMirrored, MirrorDataTable,
-							StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, BlendParameters, PlayRate, BlendTime - StitchBlendTime + ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
+							StitchBlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, PlayRate, BlendTime - StitchBlendTime + ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
 
 						bNeedToBlendTo = false;
 					}
@@ -1043,12 +1063,12 @@ void FAnimNode_BlendStack_Standalone::BlendTo(const FAnimationUpdateContext& Con
 	if (bNeedToBlendTo)
 	{
 		InternalBlendTo(Context, AnimationAsset, AccumulatedTime, bLoop, bMirrored, MirrorDataTable,
-			BlendTime, BlendProfile, BlendOption, bUseInertialBlend, BlendParameters, PlayRate, ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
+			BlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, PlayRate, ActivationDelay, GroupName, GroupRole, GroupMethod, bOverridePositionWhenJoiningSyncGroupAsLeader);
 	}
 }
 
 void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
-	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend,
+	bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption, bool bUseInertialBlend, FName InertialBlendNodeTag,
 	const FVector& BlendParameters, float PlayRate, float ActivationDelay, FName GroupName, EAnimGroupRole::Type GroupRole, EAnimSyncMethod GroupMethod, bool bOverridePositionWhenJoiningSyncGroupAsLeader)
 {
 	const bool bBlendStackIsEmpty = AnimPlayers.IsEmpty();
@@ -1061,7 +1081,7 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 
 	if (bUseInertialBlend)
 	{
-		RequestInertialBlend(Context, BlendTime, BlendProfile, BlendOption);
+		RequestInertialBlend(Context, BlendTime, BlendProfile, BlendOption, InertialBlendNodeTag);
 		BlendTime = 0.0f;
 	}
 
@@ -1284,7 +1304,7 @@ bool FAnimNode_BlendStack::ConditionalBlendTo(const FAnimationUpdateContext& Con
 	if (bExecuteBlendTo)
 	{
 		BlendTo(Context, AnimationAsset, AnimationTime, bLoop, bMirrored, MirrorDataTable.Get(),
-			BlendTime, BlendProfile, BlendOption, bUseInertialBlend, BlendParameters, WantedPlayRate, ActivationDelayTime,
+			BlendTime, BlendProfile, BlendOption, bUseInertialBlend, InertialBlendNodeTag, BlendParameters, WantedPlayRate, ActivationDelayTime,
 			GetGroupName(), GetGroupRole(), GetGroupMethod());
 	}
 

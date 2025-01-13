@@ -8,7 +8,6 @@
 #include "Animation/AnimNode_DeadBlending.h"
 #include "AnimGraphNode_DeadBlending.generated.h"
 
-
 UCLASS(MinimalAPI)
 class UAnimGraphNode_DeadBlending : public UAnimGraphNode_Base
 {
@@ -22,4 +21,5 @@ class UAnimGraphNode_DeadBlending : public UAnimGraphNode_Base
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FText GetMenuCategory() const override;
 	virtual void GetInputLinkAttributes(FNodeAttributeArray& OutAttributes) const override;
+	virtual void OnCopyTermDefaultsToDefaultObject(IAnimBlueprintCopyTermDefaultsContext& InCompilationContext, IAnimBlueprintNodeCopyTermDefaultsContext& InPerNodeContext, IAnimBlueprintGeneratedClassCompiledData& OutCompiledData) override;
 };

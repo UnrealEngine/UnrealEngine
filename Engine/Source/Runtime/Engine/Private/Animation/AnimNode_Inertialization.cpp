@@ -58,13 +58,15 @@ namespace UE::Anim
 			Node.RequestInertialization(InInertializationRequest);
 		}
 
-		virtual void AddDebugRecord(const FAnimInstanceProxy& InSourceProxy, int32 InSourceNodeId)
+		virtual void AddDebugRecord(const FAnimInstanceProxy& InSourceProxy, int32 InSourceNodeId) override
 		{
 #if WITH_EDITORONLY_DATA
 			Proxy.RecordNodeAttribute(InSourceProxy, NodeId, InSourceNodeId, IInertializationRequester::Attribute);
 #endif
 			TRACE_ANIM_NODE_ATTRIBUTE(Proxy, InSourceProxy, NodeId, InSourceNodeId, IInertializationRequester::Attribute);
 		}
+
+		virtual FName GetTag() const override { return Node.GetTag(); }
 
 		// Node to target
 		FAnimNode_Inertialization& Node;
@@ -272,7 +274,11 @@ void FAnimNode_Inertialization::RequestInertialization(const FInertializationReq
 {
 	if (Request.Duration >= 0.0f)
 	{
-		RequestQueue.AddUnique(Request);
+		// If the request has a specific tag, it needs to match ours
+		if (Request.Tag == NAME_None || Request.Tag == GetTag())
+		{
+			RequestQueue.AddUnique(Request);
+		}
 	}
 }
 

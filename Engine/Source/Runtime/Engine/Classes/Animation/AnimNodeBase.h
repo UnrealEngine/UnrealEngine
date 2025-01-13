@@ -238,7 +238,30 @@ public:
 		
 		return nullptr;
 	}
-	
+
+	// Find the innermost scoped message of the specified type matching the condition of InFunction
+	template<typename TGraphMessageType>
+	TGraphMessageType* FindMessage(TFunctionRef<bool(TGraphMessageType&)> InFunction) const
+	{
+		if (ensure(SharedContext != nullptr))
+		{
+			TGraphMessageType* Message = nullptr;
+			SharedContext->MessageStack.ForEachMessage<TGraphMessageType>([&Message, &InFunction](TGraphMessageType& InMessage)
+			{
+				if (InFunction(InMessage))
+				{
+					Message = &InMessage;
+					return UE::Anim::FMessageStack::EEnumerate::Stop;
+				}
+				return UE::Anim::FMessageStack::EEnumerate::Continue;
+			});
+				
+			return Message;
+		}
+
+		return nullptr;
+	}
+
 	// Get the innermost scoped message of the specified type
 	template<typename TGraphMessageType>
 	TGraphMessageType& GetMessageChecked() const

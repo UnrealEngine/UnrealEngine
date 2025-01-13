@@ -39,18 +39,20 @@ namespace UE::Anim
 			Node.RequestInertialization(FInertializationRequest(InRequestedDuration, InBlendProfile));
 		}
 
-		virtual void RequestInertialization(const FInertializationRequest& Request)
+		virtual void RequestInertialization(const FInertializationRequest& Request) override
 		{
 			Node.RequestInertialization(Request);
 		}
 
-		virtual void AddDebugRecord(const FAnimInstanceProxy& InSourceProxy, int32 InSourceNodeId)
+		virtual void AddDebugRecord(const FAnimInstanceProxy& InSourceProxy, int32 InSourceNodeId) override
 		{
 #if WITH_EDITORONLY_DATA
 			Proxy.RecordNodeAttribute(InSourceProxy, NodeId, InSourceNodeId, IInertializationRequester::Attribute);
 #endif
 			TRACE_ANIM_NODE_ATTRIBUTE(Proxy, InSourceProxy, NodeId, InSourceNodeId, IInertializationRequester::Attribute);
 		}
+
+		virtual FName GetTag() const override { return Node.GetTag(); }
 
 		// Node to target
 		FAnimNode_DeadBlending& Node;
@@ -706,7 +708,11 @@ void FAnimNode_DeadBlending::RequestInertialization(const FInertializationReques
 {
 	if (Request.Duration >= 0.0f)
 	{
-		RequestQueue.AddUnique(Request);
+		// If the request has a specific tag, it needs to match ours
+		if (Request.Tag == NAME_None || Request.Tag == GetTag())
+		{
+			RequestQueue.AddUnique(Request);
+		}
 	}
 }
 
@@ -809,7 +815,46 @@ void FAnimNode_DeadBlending::Update_AnyThread(const FAnimationUpdateContext& Con
 	// Catch the inertialization request message and call the node's RequestInertialization function with the request
 	UE::Anim::TScopedGraphMessage<UE::Anim::FDeadBlendingRequester> InertializationMessage(Context, Context, this);
 
-	Source.Update(Context);
+	if (bForwardRequestsThroughSkippedCachedPoseNodes)
+	{
+		const int32 NodeId = Context.GetCurrentNodeId();
+		const FAnimInstanceProxy& Proxy = *Context.AnimInstanceProxy;
+
+		// Handle skipped updates for cached poses by forwarding to inertialization nodes in those residual stacks
+		UE::Anim::TScopedGraphMessage<UE::Anim::FCachedPoseSkippedUpdateHandler> CachedPoseSkippedUpdate(Context, [this, NodeId, &Proxy](TArrayView<const UE::Anim::FMessageStack> InSkippedUpdates)
+		{
+			// If we have a pending request forward the request to other Inertialization nodes
+			// that were skipped due to pose caching.
+			if (RequestQueue.Num() > 0)
+			{
+				// Cached poses have their Update function called once even though there may be multiple UseCachedPose nodes for the same pose.
+				// Because of this, there may be Inertialization ancestors of the UseCachedPose nodes that missed out on requests.
+				// So here we forward 'this' node's requests to the ancestors of those skipped UseCachedPose nodes.
+				// Note that in some cases, we may be forwarding the requests back to this same node.  Those duplicate requests will ultimately
+				// be ignored by the 'AddUnique' in the body of FAnimNode_DeadBlending::RequestInertialization.
+				for (const UE::Anim::FMessageStack& Stack : InSkippedUpdates)
+				{
+					Stack.ForEachMessage<UE::Anim::IInertializationRequester>([this, NodeId, &Proxy](UE::Anim::IInertializationRequester& InMessage)
+					{
+						for (const FInertializationRequest& Request : RequestQueue)
+						{
+							InMessage.RequestInertialization(Request);
+						}
+						InMessage.AddDebugRecord(Proxy, NodeId);
+
+						return UE::Anim::FMessageStack::EEnumerate::Stop;
+					});
+				}
+			}
+		});
+
+		// Context message stack lifetime is scope based so we need to call Source.Update() before exiting the scope of the message above.
+		Source.Update(Context);
+	}
+	else
+	{
+		Source.Update(Context);
+	}
 
 	// Accumulate delta time between calls to Evaluate_AnyThread
 	DeltaTime += Context.GetDeltaTime();

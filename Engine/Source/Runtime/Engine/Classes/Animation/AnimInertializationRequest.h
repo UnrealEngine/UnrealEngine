@@ -67,6 +67,10 @@ struct FInertializationRequest
 	UPROPERTY(Transient)
 	TObjectPtr<UCurveFloat> CustomBlendCurve = nullptr;
 
+	// Inertialization / Dead blend node tag to force a particular node to handle the request.
+	UPROPERTY(Transient)
+	FName Tag = NAME_None;
+
 // if ANIM_TRACE_ENABLED - these properties are only used for debugging when ANIM_TRACE_ENABLED == 1
 	
 	UE_DEPRECATED(5.4, "Use DescriptionString instead.")
