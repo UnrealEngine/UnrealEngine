@@ -484,7 +484,7 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 				const bool bError		= TicketStatus.GetId() == FTicketStatus::EId::Error;
 				const bool bServerError = Request.StatusCode > 499 && Request.StatusCode < 600;
 
-				if ((bError || bServerError) && Request.RetryCount <= Config.MaxRetryCount)
+				if ((bError || bServerError) && Request.RetryCount < Config.MaxRetryCount)
 				{
 					RetryRequest(MoveTemp(Request));
 				}
@@ -532,7 +532,7 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 	FConnection& Connection = Request.Connection;
 
 	// Try a different host URL after the first retry
-	if (Request.RetryCount > 1 && Request.Host == Request.Connection.CurrentHost)
+	if (Request.RetryCount > 0 && Request.Host == Request.Connection.CurrentHost)
 	{
 		FAnsiStringView HostUrl = Request.Connection.HostGroup.CycleHost(Connection.CurrentHost);
 		if (Connection.Pools[Connection.CurrentHost].IsValid() == false)

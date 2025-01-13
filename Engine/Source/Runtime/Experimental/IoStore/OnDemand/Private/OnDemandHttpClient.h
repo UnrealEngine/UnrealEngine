@@ -102,6 +102,16 @@ struct FMultiEndpointHttpClientResponse
 	int32		HostIndex = INDEX_NONE;
 };
 
+/**
+ * Todo - More documentation on the client behavior.
+ * 
+ * Retry policy:
+ * If a request fails then the client will retry it up to FMultiEndpointHttpClientConfig::MaxRetryCount
+ * times. The first retry attempt will use the primary host with each subsequent attempt cycling to the
+ * next host in the FOnDemandHostGroup. If the end of the group is reached with retries remaining then
+ * the cycle will begin again at the start of the group.
+ * @see FOnDemandHostGroup for more info on how the host cycling works.
+ */
 class FMultiEndpointHttpClient
 {
 public:
