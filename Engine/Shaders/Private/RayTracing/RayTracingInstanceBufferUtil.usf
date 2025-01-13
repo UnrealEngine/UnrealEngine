@@ -108,113 +108,120 @@ bool IsTransformElementUnsafe(float Element)
 	return isnan(Element) || isinf(Element) || Element > 1e20f;
 }
 
-[numthreads(THREADGROUP_SIZE, 1, 1)]
-void RayTracingBuildInstanceBufferCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 {
 	const FDFVector3 PreViewTranslation = MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);
 
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
-
 	bool bCulled = false;
 
-	if (Index < NumInstances)
-	{
-		FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[BaseInstanceDescriptorIndex + Index];
-
 #if USE_GPUSCENE
-		FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InputDesc.GPUSceneInstanceOrTransformIndex);
-		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InputDesc.GPUSceneInstanceOrTransformIndex);
+	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
 
-		float4x4 LocalToTranslatedWorld4x4 = DFFastToTranslatedWorld(InstanceSceneData.LocalToWorld, PreViewTranslation);
+	float4x4 LocalToTranslatedWorld4x4 = DFFastToTranslatedWorld(InstanceSceneData.LocalToWorld, PreViewTranslation);
 
-		const bool bFarFieldInstance = PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_FAR_FIELD;
+	const bool bFarFieldInstance = PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_FAR_FIELD;
 
 #if GPU_CULLING
-		const bool bHasGroupId = PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_HAS_GROUPID;
-		if (!bHasGroupId)
-		{
-			bCulled = CullInstance(InstanceSceneData, PrimitiveData, LocalToTranslatedWorld4x4, bFarFieldInstance);
-		}
+	const bool bHasGroupId = PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_HAS_GROUPID;
+	if (!bHasGroupId)
+	{
+		bCulled = CullInstance(InstanceSceneData, PrimitiveData, LocalToTranslatedWorld4x4, bFarFieldInstance);
+	}
 #endif // GPU_CULLING
 
-		if (bFarFieldInstance)
-		{
-			LocalToTranslatedWorld4x4[3].xyz += FarFieldReferencePos;
-		}
+	if (bFarFieldInstance)
+	{
+		LocalToTranslatedWorld4x4[3].xyz += FarFieldReferencePos;
+	}
 
-		if (InputDesc.bApplyLocalBoundsTransform)
-		{
-			float4x4 ProcT;
-			ProcT[0] = float4(InstanceSceneData.LocalBoundsExtent.x * 2, 0, 0, 0);
-			ProcT[1] = float4(0, InstanceSceneData.LocalBoundsExtent.y * 2, 0, 0);
-			ProcT[2] = float4(0, 0, InstanceSceneData.LocalBoundsExtent.z * 2, 0);
-			ProcT[3] = float4(InstanceSceneData.LocalBoundsCenter, 1);
+	if (InputDesc.bApplyLocalBoundsTransform)
+	{
+		float4x4 ProcT;
+		ProcT[0] = float4(InstanceSceneData.LocalBoundsExtent.x * 2, 0, 0, 0);
+		ProcT[1] = float4(0, InstanceSceneData.LocalBoundsExtent.y * 2, 0, 0);
+		ProcT[2] = float4(0, 0, InstanceSceneData.LocalBoundsExtent.z * 2, 0);
+		ProcT[3] = float4(InstanceSceneData.LocalBoundsCenter, 1);
 
-			LocalToTranslatedWorld4x4 = mul(ProcT, LocalToTranslatedWorld4x4);
-		}
+		LocalToTranslatedWorld4x4 = mul(ProcT, LocalToTranslatedWorld4x4);
+	}
 
-		LocalToTranslatedWorld4x4 = transpose(LocalToTranslatedWorld4x4);
+	LocalToTranslatedWorld4x4 = transpose(LocalToTranslatedWorld4x4);
 
-		float3x4 LocalToTranslatedWorld;
-		LocalToTranslatedWorld[0] = LocalToTranslatedWorld4x4[0];
-		LocalToTranslatedWorld[1] = LocalToTranslatedWorld4x4[1];
-		LocalToTranslatedWorld[2] = LocalToTranslatedWorld4x4[2];
+	float3x4 LocalToTranslatedWorld;
+	LocalToTranslatedWorld[0] = LocalToTranslatedWorld4x4[0];
+	LocalToTranslatedWorld[1] = LocalToTranslatedWorld4x4[1];
+	LocalToTranslatedWorld[2] = LocalToTranslatedWorld4x4[2];
 
 #if OUTPUT_INSTANCE_GPUSCENE_INDEX
-		if (InputDesc.AccelerationStructureIndex != 0xFFFFFFFF && !bCulled)
-		{
-			RWDebugInstanceGPUSceneIndices[InputDesc.OutputDescriptorIndex] = InputDesc.GPUSceneInstanceOrTransformIndex;
-		}
+	if (InputDesc.AccelerationStructureIndex != 0xFFFFFFFF && !bCulled)
+	{
+		RWDebugInstanceGPUSceneIndices[InputDesc.OutputDescriptorIndex] = InputDesc.GPUSceneInstanceOrTransformIndex;
+	}
 #endif // OUTPUT_INSTANCE_GPUSCENE_INDEX
 
 #else
-		float3x4 LocalToTranslatedWorld;
-		LocalToTranslatedWorld[0] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 0];
-		LocalToTranslatedWorld[1] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 1];
-		LocalToTranslatedWorld[2] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 2];
+	float3x4 LocalToTranslatedWorld;
+	LocalToTranslatedWorld[0] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 0];
+	LocalToTranslatedWorld[1] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 1];
+	LocalToTranslatedWorld[2] = InstanceTransforms[InputDesc.GPUSceneInstanceOrTransformIndex * 3 + 2];
 #endif // USE_GPUSCENE
 
-		uint2 BlasAddress = 0;
+	uint2 BlasAddress = 0;
 
-		if (InputDesc.AccelerationStructureIndex != 0xFFFFFFFF && !bCulled)
-		{
-			BlasAddress = AccelerationStructureAddresses.Load2(InputDesc.AccelerationStructureIndex * 8);
-		}
+	if (InputDesc.AccelerationStructureIndex != 0xFFFFFFFF && !bCulled)
+	{
+		BlasAddress = AccelerationStructureAddresses.Load2(InputDesc.AccelerationStructureIndex * 8);
+	}
 
-		// temporary workaround for crash on some platforms
-		if(IsTransformElementUnsafe(LocalToTranslatedWorld[0][0])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[0][1])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[0][2])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[0][3])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][0])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][1])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][2])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][3])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][0])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][1])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][2])
-			|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][3]))
-		{
-			BlasAddress = 0;
-		}
+	// temporary workaround for crash on some platforms
+	if(IsTransformElementUnsafe(LocalToTranslatedWorld[0][0])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[0][1])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[0][2])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[0][3])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][0])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][1])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][2])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[1][3])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][0])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][1])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][2])
+		|| IsTransformElementUnsafe(LocalToTranslatedWorld[2][3]))
+	{
+		BlasAddress = 0;
+	}
 
-		OutPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(
-			InputDesc.InstanceMaskAndFlags & 0xFF,
-			InputDesc.InstanceId,
-			TranslateRayTracingInstanceFlags((InputDesc.InstanceMaskAndFlags >> 8) & 0xFF),
-			InputDesc.InstanceContributionToHitGroupIndex,
-			LocalToTranslatedWorld,
-			BlasAddress);
+	OutPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(
+		InputDesc.InstanceMaskAndFlags & 0xFF,
+		InputDesc.InstanceId,
+		TranslateRayTracingInstanceFlags((InputDesc.InstanceMaskAndFlags >> 8) & 0xFF),
+		InputDesc.InstanceContributionToHitGroupIndex,
+		LocalToTranslatedWorld,
+		BlasAddress);
 
 #if OUTPUT_STATS
-		if (!bCulled)
-		{
+	if (!bCulled)
+	{
 #if USE_WAVE_OPS
-			WaveInterlockedAddScalar(RWOutputStats[0], 1);
+		WaveInterlockedAddScalar(RWOutputStats[0], 1);
 #else
-			InterlockedAdd(RWOutputStats[0], 1);
-#endif
-		}
+		InterlockedAdd(RWOutputStats[0], 1);
 #endif
 	}
+#endif
+}
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void RayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
+
+	if (Index >= NumInstances)
+	{
+		return;
+	}
+
+	FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[BaseInstanceDescriptorIndex + Index];
+	ProcessInstance(InputDesc);
 }

@@ -95,6 +95,64 @@ FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConst
 	return MoveTemp(Output);
 }
 
+void WriteInstanceDescriptor(
+	const FRayTracingGeometryInstance& SceneInstance,
+	uint32 TransformIndex,
+	uint32 AccelerationStructureIndex,
+	bool bGpuSceneInstance,
+	bool bUseUniqueUserData,
+	uint32 BaseInstanceIndex,
+	uint32 BaseTransformIndex,
+	FRayTracingInstanceDescriptor& OutInstanceDescriptor)
+{
+	FRayTracingInstanceDescriptor InstanceDesc;
+
+	if (bGpuSceneInstance)
+	{
+		if (SceneInstance.BaseInstanceSceneDataOffset != -1)
+		{
+			InstanceDesc.GPUSceneInstanceOrTransformIndex = SceneInstance.BaseInstanceSceneDataOffset + TransformIndex;
+		}
+		else
+		{
+			InstanceDesc.GPUSceneInstanceOrTransformIndex = SceneInstance.InstanceSceneDataOffsets[TransformIndex];
+		}
+	}
+	else
+	{
+		InstanceDesc.GPUSceneInstanceOrTransformIndex = BaseTransformIndex + TransformIndex;
+	}
+
+	uint32 UserData;
+
+	if (bUseUniqueUserData)
+	{
+		UserData = SceneInstance.UserData[TransformIndex];
+	}
+	else
+	{
+		UserData = SceneInstance.DefaultUserData;
+
+		if (SceneInstance.bIncrementUserDataPerInstance)
+		{
+			UserData += TransformIndex;
+		}
+	}
+
+	InstanceDesc.OutputDescriptorIndex = BaseInstanceIndex + TransformIndex;
+	InstanceDesc.AccelerationStructureIndex = AccelerationStructureIndex;
+	InstanceDesc.InstanceId = UserData;
+	InstanceDesc.InstanceMaskAndFlags = SceneInstance.Mask | ((uint32)SceneInstance.Flags << 8);
+	InstanceDesc.InstanceContributionToHitGroupIndex = SceneInstance.InstanceContributionToHitGroupIndex;
+	InstanceDesc.bApplyLocalBoundsTransform = SceneInstance.bApplyLocalBoundsTransform;
+
+	checkf(InstanceDesc.InstanceId <= 0xFFFFFF, TEXT("InstanceId must fit in 24 bits."));
+	checkf(InstanceDesc.InstanceContributionToHitGroupIndex <= 0xFFFFFF, TEXT("InstanceContributionToHitGroupIndex must fit in 24 bits."));
+
+	// copy at the end to avoid reading from OutInstanceDescriptor in the checks above
+	OutInstanceDescriptor = InstanceDesc;
+}
+
 void FillRayTracingInstanceUploadBuffer(
 	FVector PreViewTranslation,
 	TConstArrayView<FRayTracingGeometryInstance> Instances,
@@ -144,71 +202,40 @@ void FillRayTracingInstanceUploadBuffer(
 			const uint32 BaseInstanceIndex = BaseInstancePrefixSum[SceneInstanceIndex];
 			const uint32 BaseTransformIndex = bCpuInstance ? BaseUploadBufferOffsets[SceneInstanceIndex] : 0;
 
-			uint32 BaseDescriptorIndex = BaseUploadBufferOffsets[SceneInstanceIndex];
-
-			// Upload buffer is split into 2 sections [GPUSceneInstances][CPUInstances]
-			if (!bGpuSceneInstance)
 			{
-				BaseDescriptorIndex += NumNativeGPUSceneInstances;
+				uint32 BaseDescriptorIndex = BaseUploadBufferOffsets[SceneInstanceIndex];
+
+				// Upload buffer is split into 2 sections [GPUSceneInstances][CPUInstances]
+				if (!bGpuSceneInstance)
+				{
+					BaseDescriptorIndex += NumNativeGPUSceneInstances;
+				}
+
+				for (uint32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+				{
+					WriteInstanceDescriptor(
+						SceneInstance,
+						TransformIndex,
+						AccelerationStructureIndex,
+						bGpuSceneInstance,
+						bUseUniqueUserData,
+						BaseInstanceIndex,
+						BaseTransformIndex,
+						OutInstanceUploadData[BaseDescriptorIndex + TransformIndex]);
+				}
 			}
 
-			for (uint32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+			if (bCpuInstance)
 			{
-				FRayTracingInstanceDescriptor InstanceDesc;
-
-				if (bGpuSceneInstance)
+				for (uint32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
 				{
-					if (SceneInstance.BaseInstanceSceneDataOffset != -1)
-					{
-						InstanceDesc.GPUSceneInstanceOrTransformIndex = SceneInstance.BaseInstanceSceneDataOffset + TransformIndex;
-					}
-					else
-					{
-						InstanceDesc.GPUSceneInstanceOrTransformIndex = SceneInstance.InstanceSceneDataOffsets[TransformIndex];
-					}
-				}
-				else
-				{
-					InstanceDesc.GPUSceneInstanceOrTransformIndex = BaseTransformIndex + TransformIndex;
-				}
-
-				uint32 UserData;
-
-				if (bUseUniqueUserData)
-				{
-					UserData = SceneInstance.UserData[TransformIndex];
-				}
-				else
-				{
-					UserData = SceneInstance.DefaultUserData;
-
-					if (SceneInstance.bIncrementUserDataPerInstance)
-					{
-						UserData += TransformIndex;
-					}
-				}
-
-				InstanceDesc.OutputDescriptorIndex = BaseInstanceIndex + TransformIndex;
-				InstanceDesc.AccelerationStructureIndex = AccelerationStructureIndex;
-				InstanceDesc.InstanceId = UserData;
-				InstanceDesc.InstanceMaskAndFlags = SceneInstance.Mask | ((uint32)SceneInstance.Flags << 8);
-				InstanceDesc.InstanceContributionToHitGroupIndex = SceneInstance.InstanceContributionToHitGroupIndex;
-				InstanceDesc.bApplyLocalBoundsTransform = SceneInstance.bApplyLocalBoundsTransform;
-
-				checkf(InstanceDesc.InstanceId <= 0xFFFFFF, TEXT("InstanceId must fit in 24 bits."));
-				checkf(InstanceDesc.InstanceContributionToHitGroupIndex <= 0xFFFFFF, TEXT("InstanceContributionToHitGroupIndex must fit in 24 bits."));
-
-				if (bCpuInstance)
-				{
-					const uint32 TransformDataOffset = InstanceDesc.GPUSceneInstanceOrTransformIndex * 3;
+					const uint32 TransformDataOffset = (BaseTransformIndex + TransformIndex) * 3;
 					FMatrix LocalToTranslatedWorld = SceneInstance.Transforms[TransformIndex].ConcatTranslation(PreViewTranslation);
 					const FMatrix44f LocalToTranslatedWorldF = FMatrix44f(LocalToTranslatedWorld.GetTransposed());
 					OutTransformData[TransformDataOffset + 0] = *(FVector4f*)&LocalToTranslatedWorldF.M[0];
 					OutTransformData[TransformDataOffset + 1] = *(FVector4f*)&LocalToTranslatedWorldF.M[1];
 					OutTransformData[TransformDataOffset + 2] = *(FVector4f*)&LocalToTranslatedWorldF.M[2];
 				}
-
-				OutInstanceUploadData[BaseDescriptorIndex + TransformIndex] = InstanceDesc;
 			}
 		});
 }
