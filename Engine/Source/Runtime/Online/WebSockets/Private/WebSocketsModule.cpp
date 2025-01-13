@@ -6,6 +6,7 @@
 #if WITH_WEBSOCKETS
 #include "PlatformWebSocket.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #endif // #if WITH_WEBSOCKETS
 
 DEFINE_LOG_CATEGORY(LogWebSockets);
@@ -41,12 +42,17 @@ void FWebSocketsModule::StartupModule()
 
 	WebSocketsManager = new FPlatformWebSocketsManager;
 	WebSocketsManager->InitWebSockets(Protocols);
+
+	// Subscrive to config changes so we can forward to WebSocketsManager  
+	FCoreDelegates::TSOnConfigSectionsChanged().AddRaw(this, &FWebSocketsModule::OnConfigSectionsChanged);
 #endif
 }
 
 void FWebSocketsModule::ShutdownModule()
 {
 #if WITH_WEBSOCKETS
+	FCoreDelegates::TSOnConfigSectionsChanged().RemoveAll(this);
+	
 	if (WebSocketsManager)
 	{
 		WebSocketsManager->ShutdownWebSockets();
@@ -57,6 +63,16 @@ void FWebSocketsModule::ShutdownModule()
 
 	Singleton = nullptr;
 }
+
+#if WITH_WEBSOCKETS
+void FWebSocketsModule::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
+{
+	if (WebSocketsManager)
+	{
+		WebSocketsManager->UpdateConfigs();
+	}
+}
+#endif
 
 FWebSocketsModule& FWebSocketsModule::Get()
 {

@@ -94,6 +94,9 @@ private:
 	IWebSocketsManager* WebSocketsManager;
 	friend class FLwsWebSocketsManager;
 	friend class FLwsWebSocket;
+
+	/** Delegate for config file changes. */
+	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
 #endif // #if WITH_WEBSOCKETS
 
 	/** singleton for the module while loaded and available */

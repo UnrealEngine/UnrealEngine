@@ -51,20 +51,6 @@ FLwsWebSocketsManager::FLwsWebSocketsManager()
 	LwsContext(nullptr)
 	, Thread(nullptr)
 {
-	ThreadTargetFrameTimeInSeconds = 1.0f / 30.0f; // 30Hz
-	GConfig->GetDouble(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadTargetFrameTimeInSeconds"), ThreadTargetFrameTimeInSeconds, GEngineIni);
-
-	ThreadMinimumSleepTimeInSeconds = 0.0f;
-	GConfig->GetDouble(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadMinimumSleepTimeInSeconds"), ThreadMinimumSleepTimeInSeconds, GEngineIni);
-
-	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableDomainAllowlist"), bDisableDomainAllowlist, GEngineIni);
-
-	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableCertValidation"), bDisableCertValidation, GEngineIni);
-	
-#if !UE_BUILD_SHIPPING
-	// Allow -lws-insecure= to override ini flags
-	FParse::Bool(FCommandLine::Get(), TEXT("lws-insecure="), bDisableCertValidation);
-#endif
 }
 
 FLwsWebSocketsManager& FLwsWebSocketsManager::Get()
@@ -74,8 +60,49 @@ FLwsWebSocketsManager& FLwsWebSocketsManager::Get()
 	return *Manager;
 }
 
+void FLwsWebSocketsManager::UpdateConfigs()
+{
+	const bool bWasPollingService = bPollService;
+	GConfig->GetBool(TEXT("WebSockets.LibWebSockets"), TEXT("bPollService"), bPollService, GEngineIni);
+	GConfig->GetDouble(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadTargetFrameTimeInSeconds"), ThreadTargetFrameTimeInSeconds, GEngineIni);
+	GConfig->GetDouble(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadMinimumSleepTimeInSeconds"), ThreadMinimumSleepTimeInSeconds, GEngineIni);
+	
+	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableDomainAllowlist"), bDisableDomainAllowlist, GEngineIni);
+	
+	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableCertValidation"), bDisableCertValidation, GEngineIni);
+	
+#if !UE_BUILD_SHIPPING
+	// Allow -lws-insecure= to override ini flags
+	FParse::Bool(FCommandLine::Get(), TEXT("lws-insecure="), bDisableCertValidation);
+#endif
+	
+	if (bWasPollingService != bPollService)
+	{
+		if (bPollService)
+		{
+			UE_LOG(LogWebSockets, Log, TEXT("FLwsWebSocketsManager::UpdateConfigs: Service polling enabled by config"));
+
+			if (LwsContext)
+			{
+				// Cancel blocking service call in FLwsWebSocketsManager::Tick to allow sleep, service, sleep polling loop to start in
+				// FLwsWebSocketsManager::Run   
+				lws_cancel_service(LwsContext);
+			}
+		}
+		else
+		{
+			UE_LOG(LogWebSockets, Log, TEXT("FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config"));
+		}
+	}
+}
+
 void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 {
+	UE_LOG(LogWebSockets, Log, TEXT("FLwsWebSocketsManager::InitWebSockets"));
+	
+	// Pull initial config values. UpdateConfigs may be called again later 
+	UpdateConfigs();
+	
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FLwsWebSocketsManager_InitWebSockets);
 	check(!Thread && LwsProtocols.Num() == 0);
 
@@ -246,10 +273,13 @@ uint32 FLwsWebSocketsManager::Run()
 		double BeginTime = FPlatformTime::Seconds();
 		Tick();
 		double EndTime = FPlatformTime::Seconds();
-
 		double TotalTime = EndTime - BeginTime;
-		double SleepTime = FMath::Max(ThreadTargetFrameTimeInSeconds - TotalTime, ThreadMinimumSleepTimeInSeconds);
-		FPlatformProcess::SleepNoStats(SleepTime);
+
+		if (bPollService)
+		{
+			double SleepTime = FMath::Max(ThreadTargetFrameTimeInSeconds - TotalTime, ThreadMinimumSleepTimeInSeconds);
+			FPlatformProcess::SleepNoStats(SleepTime);
+		}
 	}
 
 	return 0;
@@ -399,7 +429,7 @@ void FLwsWebSocketsManager::Tick()
 	}
 	if (LwsContext)
 	{
-		lws_service(LwsContext, 0);
+		lws_service(LwsContext, bPollService ? 0 : MAX_int32);
 	}
 	for (FLwsWebSocket* Socket : SocketsDestroyedDuringService)
 	{
@@ -429,6 +459,18 @@ void FLwsWebSocketsManager::StartProcessingWebSocket(FLwsWebSocket* Socket)
 {
 	Sockets.Emplace(Socket->AsShared());
 	SocketsToStart.Enqueue(Socket);
+	WakeService();
+}
+
+void FLwsWebSocketsManager::WakeService()
+{
+	if (bPollService)
+	{
+		return;
+	}
+	
+	// Safe to call from other threads
+	lws_cancel_service(LwsContext);
 }
 
 bool FLwsWebSocketsManager::GameThreadTick(float DeltaTime)
