@@ -131,7 +131,6 @@ struct FIOBase
 {
 	virtual ~FIOBase()		  = default;
 	virtual void   FlushAll() = 0;
-	virtual void   FlushOne() = 0;
 	virtual uint64 GetSize()  = 0;
 	virtual bool   IsValid()  = 0;
 	virtual void   Close()	  = 0;
@@ -174,7 +173,6 @@ struct FWindowsFile : FIOReaderWriter
 
 	// IOBase
 	virtual void   FlushAll() override;
-	virtual void   FlushOne() override;
 	virtual uint64 GetSize() override { return FileSize; }
 	virtual bool   IsValid() override;
 	virtual void   Close() override;
@@ -232,7 +230,6 @@ struct FUnixFile : FIOReaderWriter
 
 	// IOBase
 	virtual void   FlushAll() override;
-	virtual void   FlushOne() override;
 	virtual uint64 GetSize() override { return FileSize; }
 	virtual bool   IsValid() override { return FileHandle != nullptr; }
 	virtual void   Close() override;
@@ -296,7 +293,6 @@ struct FMemReader : FIOReader
 
 	// IOBase
 	virtual void   FlushAll() override {}
-	virtual void   FlushOne() override {}
 	virtual uint64 GetSize() override { return Size; }
 	virtual bool   IsValid() override { return Data != nullptr; }
 	virtual void   Close() override
@@ -354,11 +350,10 @@ struct FNullReaderWriter : FIOReaderWriter
 	explicit FNullReaderWriter(FInvalid) : DataSize(0), bValid(false) {}
 
 	// IOBase
-	virtual void   FlushAll() override{};
-	virtual void   FlushOne() override{};
+	virtual void   FlushAll() override {};
 	virtual uint64 GetSize() override { return DataSize; }
 	virtual bool   IsValid() override { return bValid; }
-	virtual void   Close() override{};
+	virtual void   Close() override {};
 	virtual int32  GetError() override { return 0; }
 
 	// IORead
@@ -390,7 +385,6 @@ struct FDeferredOpenReader : FIOReader
 
 	// IOBase
 	virtual void   FlushAll() override { GetOrOpenInner()->FlushAll(); }
-	virtual void   FlushOne() override { GetOrOpenInner()->FlushOne(); }
 	virtual uint64 GetSize() override { return GetOrOpenInner()->GetSize(); }
 	virtual bool   IsValid() override { return GetOrOpenInner()->IsValid(); }
 	virtual void   Close() override { if (Inner) { Inner->Close(); } }

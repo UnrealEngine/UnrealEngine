@@ -736,58 +736,6 @@ FWindowsFile::FlushAll()
 	InternalFlushAll();
 }
 
-void
-FWindowsFile::FlushOne()
-{
-	std::lock_guard<std::mutex> LockGuard(Mutex);
-
-	uint32 NumValidEvents			  = 0;
-	HANDLE Events[NUM_QUEUES]		  = {};
-	uint32 CommandIndices[NUM_QUEUES] = {};
-
-	// todo: maintain a list of outstanding commands in read()
-	for (uint32 I = 0; I < NUM_QUEUES; ++I)
-	{
-		if (Commands[I].Buffer.GetMemory())
-		{
-			Events[NumValidEvents]		   = OverlappedEvents[I];
-			CommandIndices[NumValidEvents] = I;
-			NumValidEvents++;
-		}
-	}
-
-	if (NumValidEvents == 0)
-	{
-		return;
-	}
-
-	DWORD WaitResult = WaitForMultipleObjects(NumValidEvents, OverlappedEvents, false, INFINITE);
-
-	uint32 CmdIdx = ~0u;
-	if (WaitResult >= WAIT_OBJECT_0 && WaitResult < NUM_QUEUES)
-	{
-		CmdIdx = CommandIndices[WaitResult - WAIT_OBJECT_0];
-	}
-
-	UNSYNC_ASSERT(CmdIdx < NUM_QUEUES);
-	FWindowsFile::Command& Cmd = Commands[CmdIdx];
-
-	uint32 ReadBytes = CompleteReadCommand(Cmd);
-
-	if (ReadBytes != Cmd.ReadSize)
-	{
-		return;
-	}
-
-	UNSYNC_ASSERT(Cmd.Buffer.GetMemory());
-	UNSYNC_ASSERT(ReadBytes);
-
-	Cmd.ReadSize = 0;
-	Cmd.UserData = 0;
-	Cmd.Buffer	 = {};
-	Cmd.Callback = {};
-}
-
 FFileAttributes
 GetFileAttrib(const FPath& Path, FFileAttributeCache* AttribCache)
 {
@@ -879,12 +827,6 @@ FUnixFile::~FUnixFile()
 
 void
 FUnixFile::FlushAll()
-{
-	// nothing to do, all file IO is synchronous
-}
-
-void
-FUnixFile::FlushOne()
 {
 	// nothing to do, all file IO is synchronous
 }
