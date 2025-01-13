@@ -17,6 +17,7 @@ namespace EpicGames.Localization
 		public bool bSkipSourceCheck { get; set; } = false;
 		public bool bValidateFormatPatterns { get; set; } = true;
 		public bool bValidateSafeWhitespace { get; set; } = false;
+		public bool bValidateRichTextTags { get; set; } = false;
 		public string NativeCulture { get; set; } = "";
 		public List<string> CulturesToGenerate { get; set; } = new List<string>();
 
@@ -39,6 +40,7 @@ namespace EpicGames.Localization
 			commonSettings.bSkipSourceCheck = false;
 			commonSettings.bValidateFormatPatterns = true;
 			commonSettings.bValidateSafeWhitespace = true;
+			commonSettings.bValidateRichTextTags = true;
 			return commonSettings;
 		}
 	}

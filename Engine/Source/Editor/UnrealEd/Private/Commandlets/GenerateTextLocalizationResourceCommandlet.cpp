@@ -155,6 +155,13 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		GenerateFlags |= (bValidateSafeWhitespace ? EGenerateLocResFlags::ValidateSafeWhitespace : EGenerateLocResFlags::None);
 	}
 
+	// Get whether to validate Rich Text tags.
+	{
+		bool bValidateRichTextTags = false;
+		GetBoolFromConfig(*SectionName, TEXT("bValidateRichTextTags"), bValidateRichTextTags, GatherTextConfigPath);
+		GenerateFlags |= (bValidateRichTextTags ? EGenerateLocResFlags::ValidateRichTextTags : EGenerateLocResFlags::None);
+	}
+
 	// Load the manifest and all archives
 	FLocTextHelper LocTextHelper(SourcePath, ManifestName, ArchiveName, NativeCultureName, CulturesToGenerate, GatherManifestHelper->GetLocFileNotifies(), GatherManifestHelper->GetPlatformSplitMode());
 	LocTextHelper.SetCopyrightNotice(GatherManifestHelper->GetCopyrightNotice());

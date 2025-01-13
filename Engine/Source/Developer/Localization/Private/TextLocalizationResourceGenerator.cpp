@@ -9,6 +9,81 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTextLocalizationResourceGenerator, Log, All);
 
+namespace UE::TextLocalizationResourceGenerator::Private
+{
+	// This function counts the number of opening rich text tags "<TagName>" and closing rich text tags "</>" in the rich text string InText
+	void CountRichTextTags(const FStringView& InText, int& OutOpeningRichTextTagCount, int& OutClosingRighTextTagCount)
+	{
+		TCHAR PreviousChar = 0;
+		TCHAR CurrentChar = 0;
+		int TagLength = 0;
+		bool bTagOpen = false;
+		for (int CharacterIndex = 0; CharacterIndex < InText.Len(); ++CharacterIndex)
+		{
+			CurrentChar = InText[CharacterIndex];
+			if (CurrentChar == TEXT('<'))
+			{
+				// Even if a tag was already "Opened" with a '<', then we assume it was not really a tag but now it might be.
+				bTagOpen = true;
+				TagLength = 0;
+			}
+			else if (bTagOpen)
+			{
+				if (CurrentChar == TEXT('>'))
+				{
+					if (InText[CharacterIndex - 1] == TEXT('/'))
+					{
+						if (TagLength == 1)
+						{
+							OutClosingRighTextTagCount++;
+						}
+						// else it is a self-closing tag and we don't count it
+					}
+					else
+					{
+						// There is one other exception: we need to support "<br>" as a self-closing tag.
+						// It was supported in Text Render Components before multi-edit editable text and we need to support it for historic reasons.
+						bool bIsBRTag = (TagLength == 2 && InText[CharacterIndex - 2] == 'b' && InText[CharacterIndex - 1] == 'r');
+
+						if (!bIsBRTag)
+						{
+							OutOpeningRichTextTagCount++;
+						}
+					}
+
+					bTagOpen = false;
+				}
+				TagLength++;
+			}
+		}
+	}
+
+	// Check that rich text tags are complete, balanced and symmetric across the source and one of its translation. (i.e. <text color="FFFFFFFF"> TEST </>)
+	bool ValidateRichTextTags(const FStringView& InSource, const FStringView& InTranslation)
+	{
+		int TranslationRichTextOpeningTagCount = 0;
+		int TranslationRichTextClosingTagCount = 0;
+		CountRichTextTags(InTranslation, TranslationRichTextOpeningTagCount, TranslationRichTextClosingTagCount);
+		if (TranslationRichTextOpeningTagCount != TranslationRichTextClosingTagCount) // The opening and closing tags are not balanced. Could be invalid.
+		{
+			// Check if the source has the same "issue". If so, we  might tolerate it as it probably is a special edgecase that 
+			// is desirable and we can't cover all edgecases (i.e. maybe it is unbalanced for concatenation).
+			int SourceRichTextOpenTagCount = 0;
+			int SourceRichTextClosedTagCount = 0;
+			CountRichTextTags(InSource, SourceRichTextOpenTagCount, SourceRichTextClosedTagCount);
+			// We consider that it is not a translation mistake but it is voluntary if the source follow the same pattern.
+			bool SourceHasTheSameCount = SourceRichTextOpenTagCount == TranslationRichTextOpeningTagCount && SourceRichTextClosedTagCount == TranslationRichTextClosingTagCount;
+			if (!SourceHasTheSameCount)
+			{
+				// Now, we can safely assume it is really a translation error.
+				return false;
+			}
+		}
+
+		return true;
+	}
+}
+
 bool FTextLocalizationResourceGenerator::GenerateLocMeta(const FLocTextHelper& InLocTextHelper, const FString& InResourceName, FTextLocalizationMetaDataResource& OutLocMeta)
 {
 	// Populate the meta-data
@@ -101,6 +176,12 @@ bool FTextLocalizationResourceGenerator::GenerateLocRes(const FLocTextHelper& In
 					{
 						UE_LOG(LogTextLocalizationResourceGenerator, Warning, TEXT("%s"), *FLocTextHelper::SanitizeLogOutput(FString::Printf(TEXT("Translation '%s' (%s,%s) has leading or trailing whitespace for '%s'"), *TranslationText.Text, *InManifestEntry->Namespace.GetString(), *Context.Key.GetString(), *InCultureToGenerate)));
 					}
+				}
+				
+				if (!bIsNativeCulture && EnumHasAnyFlags(InGenerateFlags, EGenerateLocResFlags::ValidateRichTextTags) && 
+					!UE::TextLocalizationResourceGenerator::Private::ValidateRichTextTags(InManifestEntry->Source.Text, TranslationText.Text))
+				{
+					UE_LOG(LogTextLocalizationResourceGenerator, Warning, TEXT("%s"), *FLocTextHelper::SanitizeLogOutput(FString::Printf(TEXT("Broken Rich Text Tag detected in a translation. An unbalanced tag (a complete/incomplet opening rich text tag (i.e. <TagName>) with an incomplet/complete closing tag(</>)) was detected in the translation but not in the source text. Find the problematic tag in the translation and fix it in the PO file to remove this warning. \tTarget: '%s'\tCulture: '%s'\tSource: '%s'\tTranslation: '%s' (%s,%s)"), *InLocTextHelper.GetTargetPath(), *InCultureToGenerate, *InManifestEntry->Source.Text, *TranslationText.Text, *InManifestEntry->Namespace.GetString(), *Context.Key.GetString())));
 				}
 
 				// Find the LocRes to update

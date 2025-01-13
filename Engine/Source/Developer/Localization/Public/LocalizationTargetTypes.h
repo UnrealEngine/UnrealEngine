@@ -343,6 +343,7 @@ struct FLocalizationCompilationSettings
 		: SkipSourceCheck(false)
 		, ValidateFormatPatterns(true)
 		, ValidateSafeWhitespace(false)
+		, ValidateRichTextTags(false)
 	{
 	}
 
@@ -357,6 +358,10 @@ struct FLocalizationCompilationSettings
 	/* Should we validate that text doesn't contain any unsafe whitespace (leading or trailing whitespace) that could get lost during the translation process. */
 	UPROPERTY(config, EditAnywhere, Category="Validation")
 	bool ValidateSafeWhitespace;
+
+	/* Should we validate translated text containing rich text tags to see if the translated text have broken rich text tags. (i.e. "Example of <b>broken tag</") */
+	UPROPERTY(config, EditAnywhere, Category = "Validation")
+	bool ValidateRichTextTags;
 };
 
 USTRUCT()

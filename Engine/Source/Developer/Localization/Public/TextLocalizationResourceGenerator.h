@@ -25,6 +25,8 @@ enum class EGenerateLocResFlags : uint8
 	ValidateFormatPatterns = 1<<1,
 	/** Validate that text doesn't contain any unsafe whitespace (leading or trailing whitespace) that could get lost during the translation process */
 	ValidateSafeWhitespace = 1<<2,
+	/** Validate that rich text tags have not been broken during translation */
+	ValidateRichTextTags = 1<<3,
 };
 ENUM_CLASS_FLAGS(EGenerateLocResFlags);
 
