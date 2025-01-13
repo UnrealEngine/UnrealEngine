@@ -163,12 +163,6 @@ void UNiagaraDataInterface::GetAssetTagsForContext(const UObject* InAsset,  FGui
 	}
 }
 
-void UNiagaraDataInterface::PostLoad()
-{
-	Super::PostLoad();
-	SetFlags(RF_Public);
-}
-
 #if WITH_EDITOR
 void UNiagaraDataInterface::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -176,6 +170,24 @@ void UNiagaraDataInterface::PostEditChangeProperty(struct FPropertyChangedEvent&
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif
+
+void UNiagaraDataInterface::Serialize(FStructuredArchive::FRecord Record)
+{
+	Super::Serialize(Record);
+#if WITH_EDITORONLY_DATA
+	if (Record.GetUnderlyingArchive().IsLoading())
+	{
+		if (BuildObjectFlagsForOwner(GetOuter()) & RF_Public)
+		{
+			SetFlags(RF_Public);
+		}
+		else
+		{
+			ClearFlags(RF_Public);
+		}
+	}
+#endif
+}
 
 bool UNiagaraDataInterface::CopyTo(UNiagaraDataInterface* Destination) const 
 {
@@ -325,6 +337,20 @@ FSimpleMulticastDelegate& UNiagaraDataInterface::OnErrorsRefreshed()
 }
 
 #endif
+
+// DataInterfaces owned by public objects or templates will be made public.  We might be able to further
+// refine this, but for now it provides a significant reduction in public DI which ensures that DI created
+// in the editor that are unnecessary in game will be stripped during the cook process and reduce our static
+// memory footprint.
+EObjectFlags UNiagaraDataInterface::BuildObjectFlagsForOwner(UObject* OwnerObject, EObjectFlags DefaultFlags)
+{
+	if (OwnerObject && (OwnerObject->HasAnyFlags(RF_Public) || OwnerObject->IsTemplate()))
+	{
+		return DefaultFlags | RF_Public;
+	}
+
+	return DefaultFlags;
+}
 
 //////////////////////////////////////////////////////////////////////////
 //FNDIGpuComputeContext

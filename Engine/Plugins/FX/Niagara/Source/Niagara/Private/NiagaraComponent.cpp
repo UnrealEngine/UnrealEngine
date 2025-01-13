@@ -2987,6 +2987,7 @@ void UNiagaraComponent::Serialize(FStructuredArchive::FRecord Record)
 	if (Record.GetUnderlyingArchive().IsLoading())
 	{
 		FixDataInterfaceOuters();
+		FixDataInterfaceObjectFlags();
 
 		// Check the the event handler here as well as in post load since post load isn't always called due to how components are managed when spawning
 		// actors with templates.
@@ -3453,7 +3454,9 @@ void UNiagaraComponent::ApplyOverridesToParameterStore()
 
 void UNiagaraComponent::FixDataInterfaceOuters()
 {
-	auto FixParameterOverrides = [this](TMap<FNiagaraVariableBase, FNiagaraVariant>& ParameterOverrides, TMap<FNiagaraVariableBase, UNiagaraDataInterface*>& OutFixedDataInterfaces)
+	const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
+
+	auto FixParameterOverrides = [this, DataInterfaceObjectFlags](TMap<FNiagaraVariableBase, FNiagaraVariant>& ParameterOverrides, TMap<FNiagaraVariableBase, UNiagaraDataInterface*>& OutFixedDataInterfaces)
 	{
 		for (TPair<FNiagaraVariableBase, FNiagaraVariant>& VariableValuePair : ParameterOverrides)
 		{
@@ -3461,7 +3464,7 @@ void UNiagaraComponent::FixDataInterfaceOuters()
 			{
 				if (VariableValuePair.Value.GetDataInterface()->GetOuter() != this)
 				{
-					UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, VariableValuePair.Value.GetDataInterface()->GetClass(), NAME_None, RF_Transactional | RF_Public);
+					UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, VariableValuePair.Value.GetDataInterface()->GetClass(), NAME_None, DataInterfaceObjectFlags);
 					VariableValuePair.Value.GetDataInterface()->CopyTo(FixedDataInterface);
 					VariableValuePair.Value.SetDataInterface(FixedDataInterface);
 					OutFixedDataInterfaces.Add(VariableValuePair.Key, FixedDataInterface);
@@ -3491,10 +3494,59 @@ void UNiagaraComponent::FixDataInterfaceOuters()
 		UNiagaraDataInterface* OverrideParameterDataInterface = OverrideParameters.GetDataInterface(i);
 		if (OverrideParameterDataInterface != nullptr && OverrideParameterDataInterface->GetOuter() != this)
 		{
-			UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, OverrideParameterDataInterface->GetClass(), NAME_None, RF_Transactional | RF_Public);
+			UNiagaraDataInterface* FixedDataInterface = NewObject<UNiagaraDataInterface>(this, OverrideParameterDataInterface->GetClass(), NAME_None, DataInterfaceObjectFlags);
 			OverrideParameterDataInterface->CopyTo(FixedDataInterface);
 			OverrideParameters.SetDataInterface(FixedDataInterface, i);
 		}
+	}
+}
+
+namespace NiagaraComponentImpl
+{
+
+void SetDataInterfaceFlags(UNiagaraDataInterface* DataInterface, bool bPublicDataInterfaces)
+{
+	if (DataInterface != nullptr)
+	{
+		if (DataInterface->HasAnyFlags(RF_Public) != bPublicDataInterfaces)
+		{
+			if (bPublicDataInterfaces)
+			{
+				DataInterface->SetFlags(RF_Public);
+			}
+			else
+			{
+				DataInterface->ClearFlags(RF_Public);
+			}
+		}
+	}
+}
+
+};
+
+void UNiagaraComponent::FixDataInterfaceObjectFlags()
+{
+	const bool bPublicDataInterfaces = !!(UNiagaraDataInterface::BuildObjectFlagsForOwner(this) & RF_Public);
+
+	auto FixParameterOverrides = [](TMap<FNiagaraVariableBase, FNiagaraVariant>& ParameterOverrides, bool bPublicDataInterfaces)
+	{
+		for (TPair<FNiagaraVariableBase, FNiagaraVariant>& VariableValuePair : ParameterOverrides)
+		{
+			if (VariableValuePair.Key.IsDataInterface())
+			{
+				NiagaraComponentImpl::SetDataInterfaceFlags(VariableValuePair.Value.GetDataInterface(), bPublicDataInterfaces);
+			}
+		}
+	};
+
+	// Fix data interfaces in the template and instance overrides.
+	FixParameterOverrides(TemplateParameterOverrides, bPublicDataInterfaces);
+	FixParameterOverrides(InstanceParameterOverrides, bPublicDataInterfaces);
+
+	// Fix any additional data interfaces in the override parameters which are still incorrect.
+	for (int32 i = 0; i < OverrideParameters.Num(); i++)
+	{
+		NiagaraComponentImpl::SetDataInterfaceFlags(OverrideParameters.GetDataInterface(i), bPublicDataInterfaces);
 	}
 }
 
@@ -3534,6 +3586,8 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 	}
 
 	// DataInterfaces are unique per component so we need to make new instances if they are not already
+	const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
+
 	for (int32 i = 0; i < AssetExposedParameters.GetDataInterfaces().Num(); ++i)
 	{
 		UNiagaraDataInterface* AssetDataInterface = AssetExposedParameters.GetDataInterface(i);
@@ -3552,7 +3606,7 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 		}
 		else
 		{
-			OverrideDataInterface = NewObject<UNiagaraDataInterface>(this, AssetDataInterface->GetClass(), NAME_None, RF_Transactional | RF_Public);
+			OverrideDataInterface = NewObject<UNiagaraDataInterface>(this, AssetDataInterface->GetClass(), NAME_None, DataInterfaceObjectFlags);
 			AssetDataInterface->CopyTo(OverrideDataInterface);
 			OverrideParameters.SetDataInterface(OverrideDataInterface, i);
 		}
@@ -3593,6 +3647,8 @@ void UNiagaraComponent::SynchronizeWithSourceSystem()
 #if WITH_EDITORONLY_DATA
 void FixInvalidDataInterfaceOverrides(TMap<FNiagaraVariableBase, FNiagaraVariant>& ParameterOverrides, const FString& OverrideSource, UNiagaraComponent* OwningComponent)
 {
+	const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(OwningComponent, RF_Transactional);
+
 	for (TPair<FNiagaraVariableBase, FNiagaraVariant>& VariableValuePair : ParameterOverrides)
 	{
 		FNiagaraVariableBase& Variable = VariableValuePair.Key;
@@ -3611,7 +3667,7 @@ void FixInvalidDataInterfaceOverrides(TMap<FNiagaraVariableBase, FNiagaraVariant
 			}
 			if (DataInterface == nullptr)
 			{
-				DataInterface = NewObject<UNiagaraDataInterface>(OwningComponent, Variable.GetType().GetClass(), NAME_None, RF_Transactional | RF_Public);
+				DataInterface = NewObject<UNiagaraDataInterface>(OwningComponent, Variable.GetType().GetClass(), NAME_None, DataInterfaceObjectFlags);
 				if (UNiagaraSystem* NiagaraSystem = OwningComponent->GetAsset())
 				{
 					const int32* DataInterfaceOffset = NiagaraSystem->GetExposedParameters().FindParameterOffset(Variable);
@@ -3629,6 +3685,8 @@ void FixInvalidDataInterfaceOverrides(TMap<FNiagaraVariableBase, FNiagaraVariant
 
 void UNiagaraComponent::FixInvalidUserParameterOverrideData()
 {
+	const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
+
 	FixInvalidDataInterfaceOverrides(TemplateParameterOverrides, TEXT("Template"), this);
 	FixInvalidDataInterfaceOverrides(InstanceParameterOverrides, TEXT("Instance"), this);
 
@@ -3683,7 +3741,7 @@ void UNiagaraComponent::FixInvalidUserParameterOverrideData()
 
 			if (DataInterface == nullptr)
 			{
-				DataInterface = NewObject<UNiagaraDataInterface>(this, ExistingVar.GetType().GetClass(), NAME_None, RF_Transactional | RF_Public);
+				DataInterface = NewObject<UNiagaraDataInterface>(this, ExistingVar.GetType().GetClass(), NAME_None, DataInterfaceObjectFlags);
 				if ( SourceVars.Contains(ExistingVar) )
 				{
 					if ( UNiagaraDataInterface* SourceDataInterface = Asset->GetExposedParameters().GetDataInterface(ExistingVar) )

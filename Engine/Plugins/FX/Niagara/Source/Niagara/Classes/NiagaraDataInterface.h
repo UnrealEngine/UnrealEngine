@@ -576,11 +576,13 @@ public:
 	NIAGARA_API virtual ~UNiagaraDataInterface() override;
 
 	// UObject Interface
-	NIAGARA_API virtual void PostLoad() override;
 #if WITH_EDITOR
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	NIAGARA_API virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	// UObject Interface END
 
+#if WITH_EDITOR
 	/** Does this data interface need setup and teardown for each stage when working a sim stage sim source? */
 	virtual bool SupportsSetupAndTeardownHLSL() const { return false; }
 	/** Generate the necessary HLSL to set up data when being added as a sim stage sim source. */
@@ -847,6 +849,8 @@ public:
 	You must write the parameters in the order you added them to the structure.
 	*/
 	virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const {}
+
+	static NIAGARA_API EObjectFlags BuildObjectFlagsForOwner(UObject* OwnerObject, EObjectFlags DefaultFlags = RF_NoFlags);
 
 protected:
 	virtual void PushToRenderThreadImpl() {}

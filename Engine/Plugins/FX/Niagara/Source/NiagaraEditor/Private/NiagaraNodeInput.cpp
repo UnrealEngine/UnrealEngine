@@ -146,7 +146,8 @@ void UNiagaraNodeInput::AllocateDefaultPins()
 	{
 		if (DataInterface == nullptr)
 		{
-			DataInterface = NewObject<UNiagaraDataInterface>(this, InputType.GetClass(), NAME_None, RF_Transactional | RF_Public);
+			const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
+			DataInterface = NewObject<UNiagaraDataInterface>(this, InputType.GetClass(), NAME_None, DataInterfaceObjectFlags);
 		}
 	}
 

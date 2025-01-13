@@ -699,6 +699,8 @@ private:
 	 * subobject handling on components when they're spawned from templates which can cause invalid cross package references.
  	 */
 	NIAGARA_API void FixDataInterfaceOuters();
+
+	void FixDataInterfaceObjectFlags();
 #endif
 
 public:
