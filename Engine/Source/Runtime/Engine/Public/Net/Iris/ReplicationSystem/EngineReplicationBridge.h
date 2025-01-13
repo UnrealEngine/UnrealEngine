@@ -31,10 +31,26 @@ ENGINE_API bool ShouldUseIrisReplication(const UObject* Actor);
 
 struct FActorReplicationParams
 {
-	/** When true we ignore the configured dynamic filter for this actor type and use the explicit filter instead */
-	bool bOverrideDynamicFilterConfig = false;
+	enum EFilterType
+	{
+		/** Let the config filter configs assign a filter based on the class type. */
+		ConfigFilter = 0,
+		/** When set don't assign any dynamic filter and default to being always relevant. */
+		AlwaysRelevant,
+		/** When set use the default spatial filter of the bridge. Generally that is the NetObjectGridFilter. */
+		DefaultSpatial,
+		/** When set use filter defined by ExplicitDynamicFilterName. */
+		ExplicitFilter,
+	};
 
-	/** Only used when bOverrideDynamicFilterConfig is true. The name of the dynamic filter to assign to this actor. Can be NAME_None if no filters should be set. */
+	/**
+	 * The default behavior for actors (e.g. ConfigFilter) is that they are automatically assigned a filter based on the class type via the engine config and UObjectReplicationBridgeConfig::FilterConfigs.
+	 * Choosing a different option allows you to ignore the automatic assignment and select a specific filter for the replicated actor.
+	 * @see FObjectReplicationBridgeFilterConfig
+	 */
+	EFilterType FilterType = ConfigFilter;
+
+	/** Only used when ExplicitFilter is the type used. The dynamic filter to assign to this actor. */
 	FName ExplicitDynamicFilterName;
 };
 

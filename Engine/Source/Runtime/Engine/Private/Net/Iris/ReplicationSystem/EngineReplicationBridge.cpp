@@ -191,7 +191,7 @@ void UEngineReplicationBridge::Deinitialize()
 	ObjectReferencePackageMap = nullptr;
 }
 
-UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* Actor, const FActorReplicationParams& Params)
+UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* Actor, const FActorReplicationParams& ActorParams )
 {
 	using namespace UE::Net;
 
@@ -283,8 +283,32 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		.bNeedsWorldLocationUpdate = true,
 		.bIsDormant = Actor->NetDormancy > DORM_Awake,
 		.StaticPriority = (Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) ? Actor->NetPriority : 0.0f,
-		.PollFrequency = Actor->GetNetUpdateFrequency()
+		.PollFrequency = Actor->GetNetUpdateFrequency(),
 	};
+
+	// Assign a specific filter if requested
+	if (ActorParams.FilterType != FActorReplicationParams::ConfigFilter)
+	{
+		RootObjectParams.bUseExplicitDynamicFilter = true;
+
+		switch(ActorParams.FilterType)
+		{
+			case FActorReplicationParams::AlwaysRelevant:				
+				RootObjectParams.ExplicitDynamicFilterName = NAME_None;
+				break;
+
+			case FActorReplicationParams::DefaultSpatial:
+				RootObjectParams.ExplicitDynamicFilterName = GetDefaultSpatialFilterName();
+				break;
+
+			case FActorReplicationParams::ExplicitFilter:
+				ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FActorReplicationParams::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
+				RootObjectParams.ExplicitDynamicFilterName = ActorParams.ExplicitDynamicFilterName;
+				break;
+		}
+	}
+	
+
 
 #if !UE_BUILD_SHIPPING
 	ensureMsgf(!(Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) || RootObjectParams.StaticPriority >= 1.0f, TEXT("Very low NetPriority %.02f for always relevant or owner relevant Actor %s. Set it to 1.0f or higher."), Actor->NetPriority, ToCStr(Actor->GetName()));
