@@ -17,7 +17,7 @@ private:
 #ifdef WITH_NNE_RUNTIME_COREML
 	TWeakObjectPtr<UNNERuntimeCoreML> NNERuntimeCoreML{ nullptr };
 #endif // WITH_NNE_RUNTIME_COREML
-
+	
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 };

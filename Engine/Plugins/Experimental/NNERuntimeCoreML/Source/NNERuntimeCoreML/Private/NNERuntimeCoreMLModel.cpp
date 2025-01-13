@@ -41,6 +41,26 @@ namespace UE::NNERuntimeCoreML::Private
 namespace Detail
 {
 #if defined(__APPLE__)
+
+	template< typename T > 
+	struct InstanceTypeTrait{ 
+	};
+
+	template<> 
+	struct InstanceTypeTrait<UE::NNE::IModelInstanceCPU>{ 
+		static MLComputeUnits GetComputeUnits() { return MLComputeUnitsCPUOnly; }
+	};
+
+	template<> 
+	struct InstanceTypeTrait<UE::NNE::IModelInstanceGPU>{ 
+		static MLComputeUnits GetComputeUnits() { return MLComputeUnitsCPUAndGPU; }
+	};
+
+	template<> 
+	struct InstanceTypeTrait<UE::NNE::IModelInstanceNPU>{ 
+		static MLComputeUnits GetComputeUnits() { return MLComputeUnitsCPUAndNeuralEngine; }
+	};
+
 	FString CreateTempDirPath(const FString& BasePath)
 	{
 		FString UniqueDirName;
@@ -174,34 +194,40 @@ namespace Detail
 #endif // defined(__APPLE__)
 } // namespace Detail
 
-FModelInstanceCoreMLCpu::~FModelInstanceCoreMLCpu()
+template <class InstanceType>
+FModelInstanceCoreMLBase<InstanceType>::~FModelInstanceCoreMLBase()
 {
 #if defined(__APPLE__)
 	[CoreMLModelInstance release];
-#endif
+#endif // defined(__APPLE__)
 }
 
-TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLCpu::GetInputTensorDescs() const
+template <class InstanceType>
+TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLBase<InstanceType>::GetInputTensorDescs() const
 {
 	return InputSymbolicTensors;
 }
 
-TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLCpu::GetOutputTensorDescs() const
+template <class InstanceType>
+TConstArrayView<NNE::FTensorDesc> FModelInstanceCoreMLBase<InstanceType>::GetOutputTensorDescs() const
 {
 	return OutputSymbolicTensors;
 }
 
-TConstArrayView<NNE::FTensorShape> FModelInstanceCoreMLCpu::GetInputTensorShapes() const
+template <class InstanceType>
+TConstArrayView<NNE::FTensorShape> FModelInstanceCoreMLBase<InstanceType>::GetInputTensorShapes() const
 {
 	return InputTensorShapes;
 }
 
-TConstArrayView<NNE::FTensorShape> FModelInstanceCoreMLCpu::GetOutputTensorShapes() const
+template <class InstanceType>
+TConstArrayView<NNE::FTensorShape> FModelInstanceCoreMLBase<InstanceType>::GetOutputTensorShapes() const
 {
 	return OutputTensorShapes;
 }
 
-FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLCpu::SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes)
+template <class InstanceType>
+FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<InstanceType>::SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes)
 {
 	InputTensorShapes.Reset(InInputShapes.Num());
 	OutputTensorShapes.Reset();
@@ -241,7 +267,8 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLCpu::Se
 	return FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus::Ok;
 }
 
-FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLCpu::RunSync(TConstArrayView<NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<NNE::FTensorBindingCPU> InOutputBindings)
+template <class InstanceType>
+FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::RunSync(TConstArrayView<NNE::FTensorBindingCPU> InInputBindings, TConstArrayView<NNE::FTensorBindingCPU> InOutputBindings)
 {
 #if defined(__APPLE__)
 	SCOPED_AUTORELEASE_POOL;
@@ -349,7 +376,8 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLCpu::RunSync(TConstA
 #endif // defined(__APPLE__)
 }
 
-bool FModelInstanceCoreMLCpu::Init(TConstArrayView64<uint8> ModelData)
+template <class InstanceType>
+bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> ModelData)
 {
 #if defined(__APPLE__)
 	SCOPED_AUTORELEASE_POOL;
@@ -390,7 +418,7 @@ bool FModelInstanceCoreMLCpu::Init(TConstArrayView64<uint8> ModelData)
 	NSError* ErrorCreationObj = nullptr;
 	MLModelConfiguration* ModelConfiguration = [[[MLModelConfiguration alloc] init] autorelease];
 	
-	ModelConfiguration.computeUnits = MLComputeUnitsCPUOnly;
+	ModelConfiguration.computeUnits = Detail::InstanceTypeTrait<InstanceType>::GetComputeUnits();
 	
 	MLModel* ModelInstance = [MLModel modelWithContentsOfURL:CompiledModelURL configuration:ModelConfiguration error:&ErrorCreationObj];
 	
@@ -440,7 +468,45 @@ TSharedPtr<NNE::IModelInstanceCPU> FModelCoreMLCpu::CreateModelInstanceCPU()
 	return ModelInstance;
 }
 
+TSharedPtr<NNE::IModelInstanceGPU> FModelCoreMLGpu::CreateModelInstanceGPU()
+{
+	TSharedPtr<FModelInstanceCoreMLGpu> ModelInstance = MakeShared<FModelInstanceCoreMLGpu>();
+	bool IsModelInitialized = ModelInstance->Init(ModelData->GetView());
+	
+	if (!IsModelInitialized)
+	{
+		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot initialize model instance"));
+		return TSharedPtr<NNE::IModelInstanceGPU>();
+	}
+
+	return ModelInstance;
+}
+
+TSharedPtr<NNE::IModelInstanceNPU> FModelCoreMLNpu::CreateModelInstanceNPU()
+{
+	TSharedPtr<FModelInstanceCoreMLNpu> ModelInstance = MakeShared<FModelInstanceCoreMLNpu>();
+	bool IsModelInitialized = ModelInstance->Init(ModelData->GetView());
+	
+	if (!IsModelInitialized)
+	{
+		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot initialize model instance"));
+		return TSharedPtr<NNE::IModelInstanceNPU>();
+	}
+
+	return ModelInstance;
+}
+
 FModelCoreMLCpu::FModelCoreMLCpu(TSharedRef<UE::NNE::FSharedModelData> InModelData) :
+	ModelData(InModelData)
+{
+}
+
+FModelCoreMLGpu::FModelCoreMLGpu(TSharedRef<UE::NNE::FSharedModelData> InModelData) :
+	ModelData(InModelData)
+{
+}
+
+FModelCoreMLNpu::FModelCoreMLNpu(TSharedRef<UE::NNE::FSharedModelData> InModelData) :
 	ModelData(InModelData)
 {
 }
