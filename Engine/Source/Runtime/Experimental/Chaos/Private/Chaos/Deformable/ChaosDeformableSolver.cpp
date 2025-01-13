@@ -710,7 +710,7 @@ namespace Chaos::Softs
 							if (!Proxy.CollisionBodies.Contains(AddBody.Key))
 							{
 								int32 Index = Evolution->AddCollisionParticle(INDEX_NONE, true);
-								int32 ViewIndex = Evolution->CollisionParticlesActiveView().GetRanges().Num() - 1;
+								int32 ViewIndex = Evolution->CollisionParticlesActiveView().GetNumRanges() - 1;
 								Evolution->CollisionParticles().SetX(Index, AddBody.Transform.GetTranslation());
 								Evolution->CollisionParticles().SetR(Index, AddBody.Transform.GetRotation());
 								Chaos::FImplicitObjectPtr UniquePtr(AddBody.Shapes); AddBody.Shapes = nullptr;
