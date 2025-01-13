@@ -45,6 +45,7 @@ public:
 
 private:
 	void OnOpenPluginProperties();
+	void OnShowPluginInContentBrowser();
 	bool HasAtLeastOneRealNodeSelected();
 
 	void OpenPluginProperties(const FString& PluginName);

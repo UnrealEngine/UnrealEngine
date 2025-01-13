@@ -20,6 +20,7 @@ public:
 	TSharedPtr<FUICommandInfo> ShowOptionalPlugins;
 
 	TSharedPtr<FUICommandInfo> OpenPluginProperties;
+	TSharedPtr<FUICommandInfo> ShowInContentBrowser;
 	TSharedPtr<FUICommandInfo> ZoomToFit;
 	TSharedPtr<FUICommandInfo> ReCenterGraph;
 };

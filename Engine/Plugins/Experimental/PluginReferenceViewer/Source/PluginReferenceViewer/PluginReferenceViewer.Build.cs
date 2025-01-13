@@ -38,6 +38,7 @@ public class PluginReferenceViewer : ModuleRules
 				"ToolMenus",
 				"ToolWidgets",
 				"PluginBrowser",
+				"ContentBrowserData"
 			}
 		);
 	}

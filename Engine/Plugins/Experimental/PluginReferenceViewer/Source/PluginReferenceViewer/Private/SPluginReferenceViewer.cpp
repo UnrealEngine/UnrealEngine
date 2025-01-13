@@ -2,8 +2,11 @@
 
 #include "SPluginReferenceViewer.h"
 
+#include "ContentBrowserModule.h"
 #include "EdGraphNode_PluginReference.h"
 #include "EdGraph_PluginReferenceViewer.h"
+#include "IContentBrowserDataModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Features/EditorFeatures.h"
 #include "Features/IModularFeatures.h"
 #include "Features/IPluginsEditorFeature.h"
@@ -180,6 +183,53 @@ void SPluginReferenceViewer::OnOpenPluginProperties()
 	if (Plugin != nullptr)
 	{
 		OpenPluginProperties(Plugin->GetName());
+	}
+}
+
+void SPluginReferenceViewer::OnShowPluginInContentBrowser()
+{
+	TSharedPtr<const IPlugin> Plugin;
+
+	const FGraphPanelSelectionSet& SelectedNodes = GraphEditorPtr->GetSelectedNodes();
+	if (!SelectedNodes.IsEmpty())
+	{
+		for (UObject* Node : SelectedNodes)
+		{
+			UEdGraphNode_PluginReference* PluginReferenceNode = Cast<UEdGraphNode_PluginReference>(Node);
+			if (PluginReferenceNode)
+			{
+				Plugin = PluginReferenceNode->GetPlugin();
+				break;
+			}
+		}
+	}
+
+	if (Plugin != nullptr)
+	{
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
+		FString MountedPath = Plugin->GetMountedAssetPath();
+		FStringView MountedPathView(MountedPath);
+		
+		// Remove any trailing slashes
+		if (MountedPathView.EndsWith('/'))
+		{
+			MountedPathView.LeftChopInline(1);
+		}
+
+		FName VirtualPath;
+		ContentBrowserData->ConvertInternalPathToVirtual(MountedPathView, VirtualPath);
+
+		if (!VirtualPath.IsNone())
+		{
+			FContentBrowserItem Item = ContentBrowserData->GetItemAtPath(VirtualPath, EContentBrowserItemTypeFilter::IncludeAll);
+			if (Item.IsValid())
+			{
+				TArray<FContentBrowserItem> Items = { Item };
+				IContentBrowserSingleton& ContentBrowser = FModuleManager::Get().GetModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+				ContentBrowser.SyncBrowserToItems(Items);
+			}	
+		}
 	}
 }
 
@@ -501,6 +551,11 @@ void SPluginReferenceViewer::RegisterActions()
 	PluginReferenceViewerActions->MapAction(
 		FPluginReferenceViewerCommands::Get().OpenPluginProperties,
 		FExecuteAction::CreateSP(this, &SPluginReferenceViewer::OnOpenPluginProperties),
+		FCanExecuteAction::CreateSP(this, &SPluginReferenceViewer::HasAtLeastOneRealNodeSelected));
+	
+	PluginReferenceViewerActions->MapAction(
+		FPluginReferenceViewerCommands::Get().ShowInContentBrowser,
+		FExecuteAction::CreateSP(this, &SPluginReferenceViewer::OnShowPluginInContentBrowser),
 		FCanExecuteAction::CreateSP(this, &SPluginReferenceViewer::HasAtLeastOneRealNodeSelected));
 
 	PluginReferenceViewerActions->MapAction(
