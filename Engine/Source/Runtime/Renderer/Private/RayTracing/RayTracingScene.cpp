@@ -358,7 +358,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 						Layer.TransformUploadSRV,
 						NumNativeGPUSceneInstances,
 						NumNativeCPUInstances,
-						CullingParameters.bUseInstanceCulling ? &CullingParameters : nullptr,
+						&CullingParameters,
 						PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
 						PassParams->DebugInstanceGPUSceneIndexBuffer ? PassParams->DebugInstanceGPUSceneIndexBuffer->GetRHI() : nullptr);
 				});

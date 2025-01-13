@@ -1763,9 +1763,10 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 	{
 		// whether to use angular culling instead of distance, angle is halved as it is compared against the projection of the radius rather than the diameter
 		const float CullAngle = FMath::Min(CVarRayTracingInstancesCullAngle.GetValueOnRenderThread(), 179.9f) * 0.5f;
+		const float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
 
-		const float UserNearCullDistance = UserData_AllInstances.MinDrawDistance;
-		const float UserFarCullDistance = UserData_AllInstances.EndCullDistance;
+		const float UserNearCullDistance = UserData_AllInstances.MinDrawDistance * MaxDrawDistanceScale;
+		const float UserFarCullDistance = UserData_AllInstances.EndCullDistance * MaxDrawDistanceScale;
 		if (CullAngle < 0.0f || UserFarCullDistance > 0.0f)
 		{
 			//
@@ -1786,7 +1787,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 				GetDistanceToInstance(InstanceIndex, InstanceRadius, DistanceToInstanceCenter, DistanceToInstanceStart);
 
 				// Cull instance based on distance
-				if ((DistanceToInstanceStart < UserNearCullDistance || DistanceToInstanceStart >= BVHFarCullRadius) && ApplyGeneralCulling)
+				if (((DistanceToInstanceCenter < UserNearCullDistance) || (DistanceToInstanceCenter > BVHFarCullRadius)) && ApplyGeneralCulling)
 					continue;
 
 				// Special culling for small scale objects

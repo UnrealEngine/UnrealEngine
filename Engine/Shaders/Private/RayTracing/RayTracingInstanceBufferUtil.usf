@@ -56,7 +56,7 @@ float AngleThresholdRatioSq;
 float3 ViewOrigin;
 uint CullingMode;
 
-bool CullInstance(FInstanceSceneData InstanceSceneData, float4x4 LocalToTranslatedWorld4x4, bool bFarFieldInstance)
+bool CullInstance(FInstanceSceneData InstanceSceneData, FPrimitiveSceneData PrimitiveData, float4x4 LocalToTranslatedWorld4x4, bool bFarFieldInstance)
 {
 	bool bIsVisible = true;
 
@@ -84,13 +84,20 @@ bool CullInstance(FInstanceSceneData InstanceSceneData, float4x4 LocalToTranslat
 		{
 			bIsVisible = bIsVisibleDistance && bIsVisibleAngle;
 		}
-		else
+		else if (CullingMode == 2)
 		{
 			bIsVisible = bIsVisibleDistance || bIsVisibleAngle;	
-		}
+		}		
 		
-	}	
+		const bool bDrawDistance = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_INSTANCE_DRAW_DISTANCE_CULL) != 0u;
+		if (bIsVisible && bDrawDistance)
+		{
+			const float MinDistanceSq = PrimitiveData.InstanceDrawDistanceMinMaxSquared.x;
+			const float MaxDistanceSq = PrimitiveData.InstanceDrawDistanceMinMaxSquared.y;
 
+			bIsVisible = InstanceDrawDistSq >= MinDistanceSq && InstanceDrawDistSq <= MaxDistanceSq;
+		}
+	}	
 	return !bIsVisible;
 }
 
@@ -126,7 +133,7 @@ void RayTracingBuildInstanceBufferCS(uint GroupIndex : SV_GroupIndex, uint3 Grou
 		const bool bHasGroupId = PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_HAS_GROUPID;
 		if (!bHasGroupId)
 		{
-			bCulled = CullInstance(InstanceSceneData, LocalToTranslatedWorld4x4, bFarFieldInstance);
+			bCulled = CullInstance(InstanceSceneData, PrimitiveData, LocalToTranslatedWorld4x4, bFarFieldInstance);
 		}
 #endif // GPU_CULLING
 
