@@ -175,34 +175,14 @@ void UCommonBoundActionBar::HandleDeferredDisplayUpdate()
 									return false;
 								}
 
-								if (CommonUI::IsEnhancedInputSupportEnabled())
+								const bool bIsValidEnhancedInputAction = CommonUI::IsEnhancedInputSupportEnabled() && CommonUI::ActionValidForInputType(ActionRouter->GetLocalPlayer(), PlayerInputType, Binding->InputAction.Get());
+								if (!bIsValidEnhancedInputAction)
 								{
-									if (TObjectPtr<const UInputAction> InputAction = Binding->InputAction.Get())
-									{
-										if (CommonUI::ActionValidForInputType(ActionRouter->GetLocalPlayer(), PlayerInputType, InputAction))
-										{
-											if (!bIgnoreDuplicateActions)
-											{
-												return true;
-											}
-											bool bAlreadyAccepted = false;
-											AcceptedBindings.Add(Binding->ActionName, &bAlreadyAccepted);
-											return !bAlreadyAccepted;
-										}
-										return false;
-									}
-								}
-
-								if (FCommonInputActionDataBase* LegacyData = Binding->GetLegacyInputActionData())
-								{
-									if (!LegacyData->CanDisplayInReflector(PlayerInputType, PlayerGamepadName))
+									const bool bIsValidDataTableInputAction = CommonUI::ActionValidForInputType(ActionRouter->GetLocalPlayer(), PlayerInputType, Binding->GetLegacyInputActionData());
+									if (!bIsValidDataTableInputAction)
 									{
 										return false;
 									}
-								}
-								else
-								{
-									return false; 
 								}
 
 								if (!bIgnoreDuplicateActions)

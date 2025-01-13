@@ -302,7 +302,7 @@ FSlateBrush CommonUI::GetIconForEnhancedInputAction(const UCommonInputSubsystem*
 
 bool CommonUI::ActionValidForInputType(const ULocalPlayer* LocalPlayer, ECommonInputType InputType, const UInputAction* InputAction)
 {
-	if (!LocalPlayer)
+	if (!LocalPlayer || !InputAction)
 	{
 		return false;
 	}
@@ -315,16 +315,7 @@ bool CommonUI::ActionValidForInputType(const ULocalPlayer* LocalPlayer, ECommonI
 
 	for (const FKey& Key : Keys)
 	{
-		if (!Key.IsValid())
-		{
-			continue;
-		}
-
-		bool bIsValidTouch = Key.IsTouch() && InputType == ECommonInputType::Touch;
-		bool bIsValidGamepad = Key.IsGamepadKey() && InputType == ECommonInputType::Gamepad;
-		bool bIsValidMouseAndKeyboard = !Key.IsTouch() && !Key.IsGamepadKey() && InputType == ECommonInputType::MouseAndKeyboard;
-
-		if (bIsValidTouch || bIsValidGamepad || bIsValidMouseAndKeyboard)
+		if (IsKeyValidForInputType(Key, InputType))
 		{
 			return true;
 		}
@@ -335,7 +326,7 @@ bool CommonUI::ActionValidForInputType(const ULocalPlayer* LocalPlayer, ECommonI
 
 FKey CommonUI::GetFirstKeyForInputType(const ULocalPlayer* LocalPlayer, ECommonInputType InputType, const UInputAction* InputAction)
 {
-	if (!LocalPlayer)
+	if (!LocalPlayer || !InputAction)
 	{
 		return FKey();
 	}
@@ -348,24 +339,40 @@ FKey CommonUI::GetFirstKeyForInputType(const ULocalPlayer* LocalPlayer, ECommonI
 
 	for (const FKey& Key : Keys)
 	{
-		if (!Key.IsValid())
-		{
-			continue;
-		}
-
-		if (Key.IsTouch() && InputType == ECommonInputType::Touch)
-		{
-			return Key;
-		}
-		else if (Key.IsGamepadKey() && InputType == ECommonInputType::Gamepad)
-		{
-			return Key;
-		}
-		else if (!Key.IsTouch() && !Key.IsGamepadKey() && InputType == ECommonInputType::MouseAndKeyboard)
+		if (IsKeyValidForInputType(Key, InputType))
 		{
 			return Key;
 		}
 	}
 
 	return FKey();
+}
+
+bool CommonUI::ActionValidForInputType(const ULocalPlayer* LocalPlayer, ECommonInputType InputType, const FCommonInputActionDataBase* InputAction)
+{
+	if (!LocalPlayer || !InputAction)
+	{
+		return false;
+	}
+	
+	UCommonInputSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UCommonInputSubsystem>();
+	const FCommonInputTypeInfo& TypeInfo = InputAction->GetInputTypeInfo(InputType, InputSubsystem->GetCurrentGamepadName());
+	return IsKeyValidForInputType(TypeInfo.GetKey(), InputType);
+}
+
+bool CommonUI::IsKeyValidForInputType(const FKey& Key, ECommonInputType InputType)
+{
+	switch (InputType)
+	{
+	case ECommonInputType::MouseAndKeyboard:
+		return !Key.IsTouch() && !Key.IsGamepadKey();
+	case ECommonInputType::Gamepad:
+		return Key.IsGamepadKey();
+	case ECommonInputType::Touch:
+		return Key.IsTouch();
+	case ECommonInputType::Count:
+	default:
+		checkNoEntry(); // Unhandled type
+		return false;
+	}
 }
