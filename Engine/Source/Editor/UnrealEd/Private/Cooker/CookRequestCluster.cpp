@@ -218,17 +218,17 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 			EUrgency Urgency = Discovery->Urgency;
 			DiscoveryQueue.PopFrontValue();
 			Discovery = nullptr;
-			if (!PackageData.IsInProgress() && PackageData.GetPlatformsNeedingCommitNum(EReachability::Runtime) == 0)
+			if (PackageData.IsInProgress())
+			{
+				PackageData.RaiseUrgency(Urgency, ESendFlags::QueueAddAndRemove);
+			}
+			else if (PackageData.GetPlatformsNeedingCommitNum(EReachability::Runtime) > 0 || !PackageData.AreAllReachablePlatformsVisitedByCluster(EReachability::Runtime))
 			{
 				PackageData.SendToState(EPackageState::Request, ESendFlags::QueueRemove,
 					EStateChangeReason::RequestCluster);
 				PackageData.RaiseUrgency(Urgency, ESendFlags::QueueNone);
 				FVertexData& Vertex = FindOrAddVertex(PackageData);
 				SetOwnedByCluster(Vertex, true /* bOwnedByCluster */, false /* bNeedsStateChange */);
-			}
-			else if (PackageData.IsInProgress())
-			{
-				PackageData.RaiseUrgency(Urgency, ESendFlags::QueueAddAndRemove);
 			}
 			continue;
 		}
@@ -471,7 +471,7 @@ void FRequestCluster::FetchPackageNames(const FCookerTimer& CookerTimer, bool& b
 					PackageData->SetUrgency(EUrgency::Blocking, ESendFlags::QueueAddAndRemove);
 				}
 			}
-			else if (PackageData->GetPlatformsNeedingCommitNum(EReachability::Runtime) > 0)
+			else if (PackageData->GetPlatformsNeedingCommitNum(EReachability::Runtime) > 0 || !PackageData->AreAllReachablePlatformsVisitedByCluster(EReachability::Runtime))
 			{
 				// If it's missing cookable platforms and not in progress we need to add it to the cluster for cooking
 				FVertexData& Vertex = FindOrAddVertex(*PackageData);
