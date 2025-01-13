@@ -129,7 +129,7 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 				Ar.SerializeBits(&bState, 1);
 				if (Ar.IsLoading())
 				{
-					ValueInt = bState ? 1.0f : 0.0f;
+					ValueInt = bState ? 1 : 0;
 				}
 			}
 			break;
