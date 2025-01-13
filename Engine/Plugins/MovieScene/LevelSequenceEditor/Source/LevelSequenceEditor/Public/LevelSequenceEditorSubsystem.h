@@ -158,7 +158,10 @@ public:
 	 * folders without relying on a single clipboard. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
-	void CopyFolders(const TArray<UMovieSceneFolder*>& Folders, FString& ExportedText);
+	void CopyFolders(const TArray<UMovieSceneFolder*>& Folders, FString& FoldersExportedText, FString& ObjectsExportedText, FString& TracksExportedText);
+
+	UE_DEPRECATED(5.5, "CopyFolders now gathers objects and tracks within the folders. Please use CopyFolders that outputs ObjectsExportedText and TracksExportedText")
+	void CopyFolders(const TArray<UMovieSceneFolder*>& Folders, FString& FoldersExportedText);
 
 	/** 
 	 * Paste folders 

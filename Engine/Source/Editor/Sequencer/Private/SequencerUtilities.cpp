@@ -1707,6 +1707,61 @@ void FSequencerUtilities::CopyFolders(const TArray<UMovieSceneFolder*>& Folders,
 	ExportObjectsToText(Objects, /*out*/ ExportedText);
 }
 
+void GatherFolderContents(UMovieSceneFolder* Folder, TArray<UMovieSceneFolder*>& Folders, TArray<UMovieSceneTrack*>& Tracks, TArray<FMovieSceneBindingProxy>& Bindings)
+{
+	if (!Folder)
+	{
+		return;
+	}
+
+	Folders.AddUnique(Folder);
+
+	UMovieScene* MovieScene = CastChecked<UMovieScene>(Folder->GetOuter());
+
+	UMovieSceneSequence* Sequence = CastChecked<UMovieSceneSequence>(MovieScene->GetOuter());
+
+	for (const FGuid& ObjectBinding : Folder->GetChildObjectBindings())
+	{
+		Bindings.AddUnique(FMovieSceneBindingProxy(ObjectBinding, Sequence));
+	}
+
+	for (UMovieSceneTrack* ChildTrack : Folder->GetChildTracks())
+	{
+		Tracks.AddUnique(ChildTrack);
+	}
+
+	for (UMovieSceneFolder* ChildFolder : Folder->GetChildFolders())
+	{
+		if (ChildFolder)
+		{
+			GatherFolderContents(ChildFolder, Folders, Tracks, Bindings);
+		}
+	}
+}
+
+void FSequencerUtilities::CopyFolders(TSharedRef<ISequencer> Sequencer, const TArray<UMovieSceneFolder*>& InFolders, FString& FoldersExportedText, FString& TracksExportedText, FString& ObjectsExportedText)
+{
+	TArray<UMovieSceneFolder*> Folders;
+	TArray<UMovieSceneTrack*> Tracks;
+	TArray<FMovieSceneBindingProxy> Bindings;
+
+	for (UMovieSceneFolder* Folder : InFolders)
+	{
+		GatherFolderContents(Folder, Folders, Tracks, Bindings);
+	}
+
+	CopyTracks(Tracks, Folders, TracksExportedText);
+	CopyBindings(Sequencer, Bindings, Folders, ObjectsExportedText);
+
+	TArray<UObject*> Objects;
+	for (UMovieSceneFolder* Folder : Folders)
+	{
+		Objects.Add(Folder);
+	}
+
+	ExportObjectsToText(Objects, /*out*/ FoldersExportedText);
+}
+
 class FFolderObjectTextFactory : public FCustomizableTextObjectFactory
 {
 public:

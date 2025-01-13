@@ -8424,9 +8424,9 @@ void FSequencer::CopySelectedTracks(TArray<TSharedPtr<FViewModel>>& TrackNodes, 
 	}
 }
 
-void FSequencer::CopySelectedFolders(const TArray<UMovieSceneFolder*>& Folders, FString& ExportedText)
+void FSequencer::CopySelectedFolders(const TArray<UMovieSceneFolder*>& Folders, FString& FoldersExportedText, FString& TracksExportedText, FString& ObjectExportedText)
 {
-	FSequencerUtilities::CopyFolders(Folders, ExportedText);
+	FSequencerUtilities::CopyFolders(AsShared(), Folders, FoldersExportedText, TracksExportedText, ObjectExportedText);
 
 	// Make sure to clear the clipboard for the keys
 	GClipboardStack.Empty();
@@ -10521,11 +10521,6 @@ void GatherTracksAndObjectsToCopy(TSharedRef<UE::Sequencer::FViewModel> Node, TA
 	else if (FFolderModel* FolderNode = Node->CastThis<FFolderModel>())
 	{
 		FoldersToCopy.Add(FolderNode->GetFolder());
-
-		for (TSharedPtr<FViewModel> ChildNode : FolderNode->GetChildren())
-		{
-			GatherTracksAndObjectsToCopy(ChildNode.ToSharedRef(), TracksToCopy, ObjectsToCopy, FoldersToCopy);
-		}
 	}
 }
 
@@ -10575,7 +10570,7 @@ void FSequencer::CopySelection()
 
 		if (FoldersToCopy.Num())
 		{
-			CopySelectedFolders(FoldersToCopy, FoldersExportedText);
+			CopySelectedFolders(FoldersToCopy, FoldersExportedText, ObjectsExportedText, TracksExportedText);
 		}
 
 		FString ExportedText;
