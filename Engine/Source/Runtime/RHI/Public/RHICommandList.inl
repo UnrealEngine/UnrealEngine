@@ -229,7 +229,58 @@ inline void TRHILambdaCommandMultiPipe<RHICmdListType, LAMBDA>::ExecuteAndDestru
 	Lambda.~LAMBDA();
 }
 
-FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline)
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::UpdateTrackedAccessInPlace(TArrayView<const FRHITransition*> Transitions)
+{
+	check(Bypass());
+
+	if (!NeedsAllPlanes())
+	{
+		return;
+	}
+
+	for (const FRHITransition* Transition : Transitions)
+	{
+		FRHITransitionCreateInfoData* TransitionCreateInfoData = Transition->CreationInfoData;
+		if (TransitionCreateInfoData)
+		{
+			const ERHIPipeline SrcPipeline = TransitionCreateInfoData->SrcPipelines;
+			const ERHIPipeline DestPipeline = TransitionCreateInfoData->DstPipelines;
+
+			if (SrcPipeline != DestPipeline)
+			{
+				continue;
+			}
+
+			for (int32 i = 0; i < TransitionCreateInfoData->TransitionInfos.Num(); i++)
+			{
+				const FRHITransitionInfo& TransitionInfo = TransitionCreateInfoData->TransitionInfos[i];
+
+				if ((TransitionInfo.Type == FRHITransitionInfo::EType::Buffer) && (GRHIGlobals.SupportImplicitBufferStateTracking))
+				{
+					// This RHI supports Buffers state tracking at platform level, so we don't need to track them
+					continue;
+				}
+
+				FRHIViewableResource* TransitionViewableResource = GetViewableResource(TransitionInfo);
+				if (TransitionViewableResource)
+				{
+					const bool bShouldSkipAfterState = ((EnumHasAnyFlags(TransitionInfo.Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo.AccessAfter == ERHIAccess::Unknown));
+					const bool bNeedUpdateAfterState = (bShouldSkipAfterState == false);
+
+					if (bNeedUpdateAfterState)
+					{
+						TransitionViewableResource->TrackedAccess.SetSubresourceState(TransitionInfo, TransitionInfo.AccessAfter);
+						TransitionViewableResource->TrackedAccess.CheckAllSubresourceSame();
+					}
+				}
+			}
+
+			Transition->CleanupInfoData();
+		}
+	}
+}
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline, bool bForceTrackingUpdate)
 {
 	if ((TransitionInfo->Type == FRHITransitionInfo::EType::Buffer) && (GRHIGlobals.SupportImplicitBufferStateTracking))
 	{
@@ -277,7 +328,11 @@ FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(FRHITra
 			TransitionInfo->AccessAfter = TransitionViewableResource->TrackedAccess.GetSubresourceState(SubResourceIndex);
 		}
 
-		if (bNeedUpdateAfterState)
+		// When NeedsAllPlanes is active, we might have a RenderPass querying TrackedAccess between the Begin/End if we remain on the Graphics pipe
+		const bool bCanUpdate = (bForceTrackingUpdate || !NeedsAllPlanes() || 
+			!EnumHasAnyFlags(SrcPipeline, ERHIPipeline::Graphics) || 
+			!EnumHasAnyFlags(DestPipeline, ERHIPipeline::Graphics));
+		if (bNeedUpdateAfterState && bCanUpdate)
 		{
 			TransitionViewableResource->TrackedAccess.SetSubresourceState(SubResourceIndex, TransitionInfo->AccessAfter);
 			TransitionViewableResource->TrackedAccess.CheckAllSubresourceSame();

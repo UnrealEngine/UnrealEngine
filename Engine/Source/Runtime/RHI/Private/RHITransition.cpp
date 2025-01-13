@@ -48,14 +48,18 @@ void FRHITransition::CleanupInfoData() const
 	CreationInfoData = nullptr;
 }
 
-void FRHITransition::CreatePlatformTransition() const
+void FRHITransition::CreatePlatformTransition(bool bCleanupInfoData) const
 {
 	checkSlow(GRHIGlobals.EnableHighLevelTransitionPatching);
 	if (IsPlatformLevelCreated() == false)
 	{
 		GDynamicRHI->RHICreateTransition(const_cast<FRHITransition*>(this), CreationInfoData->GetCreationInfo());
 		EnumAddFlags(Flags, ETransitionFlag::PlatformLevelCreated);
-		CleanupInfoData();
+
+		if (bCleanupInfoData)
+		{
+			CleanupInfoData();
+		}
 	}
 }
 
@@ -65,12 +69,8 @@ void FRHITransition::CreatePlatformTransitionThreadSafe() const
 	
 	UE::TUniqueLock Lock(TransitionCreationMutex);
 
-	if (IsPlatformLevelCreated() == false)
-	{
-		GDynamicRHI->RHICreateTransition(const_cast<FRHITransition*>(this), CreationInfoData->GetCreationInfo());
-		EnumAddFlags(Flags, ETransitionFlag::PlatformLevelCreated);
-		CleanupInfoData();
-	}
+	const bool bCleanupInfoData = true;
+	CreatePlatformTransition(bCleanupInfoData);
 }
 
 void FRHITransition::Cleanup() const

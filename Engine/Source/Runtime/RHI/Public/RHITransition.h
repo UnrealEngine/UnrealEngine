@@ -584,7 +584,9 @@ public:
 		if ((SubresourceIndex.IsWholeResource()) || (SubResourceCount == 1))
 		{
 			if (SubresourceIndex.IsWholeResource() == false)
+			{
 				check(SubresourceIndex.IsZeroIndexResource());
+			}
 
 			bAllSubresourcesSame = 1;
 			ResourceState = State;
@@ -859,7 +861,9 @@ private:
 	{}
 
 	~FRHITransition()
-	{}
+	{
+		checkSlow(CreationInfoData == nullptr);
+	}
 
 	// Give private access to specific functions/RHI commands that need to allocate or control transitions.
 	friend RHI_API FRHITransition* RHICreateTransition(const FRHITransitionCreateInfo& CreateInfo);
@@ -880,7 +884,7 @@ private:
 		return FMath::Max((uint64)alignof(FRHITransition), GRHITransitionPrivateData_AlignInBytes);
 	}
 	
-	RHI_API void CreatePlatformTransition() const;
+	RHI_API void CreatePlatformTransition(bool bCleanupInfoData) const;
 	RHI_API void CreatePlatformTransitionThreadSafe() const;
 
 	inline void MarkBegin(ERHIPipeline Pipeline) const

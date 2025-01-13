@@ -1519,14 +1519,16 @@ private:
 	TArray<FRenderPassPatchInfo, FRHICmdListBaseArrayAllocator> RenderPassInfoToPatch;
 	
 	// This will scan the array and keep track of transitions that needs patching later at Dispatch time
-	RHI_API void TrackResourceState(TArrayView<const FRHITransition*> Transitions);
-	
+	RHI_API void TrackResourceStateBegin(TArrayView<const FRHITransition*> Transitions);
+	RHI_API void TrackResourceStateEnd(TArrayView<const FRHITransition*> Transitions);
+
 	// Called at Dispatch time, in order of submission, it's when the Unknown and Discard transitions can be patched with the real state
 	void UpdateTransitionsAndResourceState();
 	
 	// Bypass needs to patch Transitions on the spot
-	inline void PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline);
+	inline void PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline, bool bForceTrackingUpdate=false);
 	inline void PatchTransitionsInPlace(TArrayView<const FRHITransition*> Transitions);
+	inline void UpdateTrackedAccessInPlace(TArrayView<const FRHITransition*> Transitions);
 
 protected:
 	inline void ResolveNopAccessInPlace(FRHIRenderPassInfo& InInfo);
@@ -2960,7 +2962,8 @@ public:
 			{
 				for (const FRHITransition* Transition : Transitions)
 				{
-					Transition->CreatePlatformTransition();
+					const bool bCleanupInfoData = !NeedsAllPlanes();
+					Transition->CreatePlatformTransition(bCleanupInfoData);
 				}
 			}
 
@@ -2973,7 +2976,8 @@ public:
 		}
 		else
 		{
-			TrackResourceState(Transitions);
+			TrackResourceStateBegin(Transitions);
+
 			// Copy the transition array into the command list
 			FRHITransition** DstTransitionArray = (FRHITransition**)Alloc(sizeof(FRHITransition*) * Transitions.Num(), alignof(FRHITransition*));
 			FMemory::Memcpy(DstTransitionArray, Transitions.GetData(), sizeof(FRHITransition*) * Transitions.Num());
@@ -2996,6 +3000,8 @@ public:
 				checkSlow(Transition->IsPlatformLevelCreated());
 			}
 #endif
+			UpdateTrackedAccessInPlace(Transitions);
+
 			GetComputeContext().RHIEndTransitions(Transitions);
 
 			for (const FRHITransition* Transition : Transitions)
@@ -3005,6 +3011,8 @@ public:
 		}
 		else
 		{
+			TrackResourceStateEnd(Transitions);
+
 			// Copy the transition array into the command list
 			FRHITransition** DstTransitionArray = (FRHITransition**)Alloc(sizeof(FRHITransition*) * Transitions.Num(), alignof(FRHITransition*));
 			FMemory::Memcpy(DstTransitionArray, Transitions.GetData(), sizeof(FRHITransition*) * Transitions.Num());
