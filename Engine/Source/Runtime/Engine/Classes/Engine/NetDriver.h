@@ -2347,6 +2347,9 @@ protected:
 	/** Called from RPC processing code to forward RPC to other NetDrivers if ShouldForwardFunction returns true. */
 	ENGINE_API virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms);
 
+	/** Determine the correct value for bNoTimeouts based on config/command line/PIE */
+	void EvaluateNoTimeouts();
+
 private:
 	/** Go over imported network guids and map them to the newly created object. */
 	void UpdateUnmappedObjects();

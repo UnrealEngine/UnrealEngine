@@ -685,15 +685,8 @@ void UNetDriver::PostInitProperties()
 
 		ProfileStats		= FParse::Param(FCommandLine::Get(),TEXT("profilestats"));
 
-#if !UE_BUILD_SHIPPING
-		bNoTimeouts = bNoTimeouts || FParse::Param(FCommandLine::Get(), TEXT("NoTimeouts")) ? true : false;
-#endif // !UE_BUILD_SHIPPING
+		EvaluateNoTimeouts();
 
-#if WITH_EDITOR
-		// Do not time out in PIE since the server is local.
-		bNoTimeouts = bNoTimeouts || (GEditor && GEditor->PlayWorld);
-#endif // WITH_EDITOR
-	
 		OnLevelRemovedFromWorldHandle = FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UNetDriver::OnLevelRemovedFromWorld);
 		OnLevelAddedToWorldHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UNetDriver::OnLevelAddedToWorld);
 		PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UNetDriver::PostGarbageCollect);
@@ -705,9 +698,27 @@ void UNetDriver::PostInitProperties()
 	NotifyGameInstanceUpdated();
 }
 
+void UNetDriver::EvaluateNoTimeouts()
+{
+#if !UE_BUILD_SHIPPING
+	bNoTimeouts = bNoTimeouts || FParse::Param(FCommandLine::Get(), TEXT("NoTimeouts")) ? true : false;
+#endif // !UE_BUILD_SHIPPING
+
+#if WITH_EDITOR
+	// Do not time out in PIE since the server is local.
+	bNoTimeouts = bNoTimeouts || (GEditor && GEditor->PlayWorld);
+#endif // WITH_EDITOR
+}
+
 void UNetDriver::PostReloadConfig(FProperty* PropertyToLoad)
 {
 	Super::PostReloadConfig(PropertyToLoad);
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		EvaluateNoTimeouts();
+	}
+
 	LoadChannelDefinitions();
 }
 
