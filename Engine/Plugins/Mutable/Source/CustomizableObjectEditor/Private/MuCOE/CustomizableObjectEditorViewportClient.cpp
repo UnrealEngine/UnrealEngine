@@ -741,6 +741,7 @@ void FCustomizableObjectEditorViewportClient::CreatePreviewActor(const TWeakObje
 
 	bUpdated = false;
 	
+	InInstance->PreSetSkeletalMeshNativeDelegate.AddSP(SharedThis(this), &FCustomizableObjectEditorViewportClient::OnPreSetSkeletalMesh);
 	InInstance->UpdatedNativeDelegate.AddSP(SharedThis(this), &FCustomizableObjectEditorViewportClient::OnInstanceUpdate);
 	
 	Invalidate();
@@ -785,8 +786,9 @@ void FCustomizableObjectEditorViewportClient::SetPreviewAnimationAsset(UAnimatio
 }
 
 
-void FCustomizableObjectEditorViewportClient::OnInstanceUpdate(UCustomizableObjectInstance* Instance)
+void FCustomizableObjectEditorViewportClient::OnPreSetSkeletalMesh(const FPreSetSkeletalMeshParams& Params)
 {
+	TObjectPtr<UCustomizableObjectInstance> Instance = Params.Instance;
 	if (!Instance)
 	{
 		return;
@@ -854,8 +856,11 @@ void FCustomizableObjectEditorViewportClient::OnInstanceUpdate(UCustomizableObje
 			}
 		}
 	}
+}
 
 
+void FCustomizableObjectEditorViewportClient::OnInstanceUpdate(UCustomizableObjectInstance* Instance)
+{
 	if (!bUpdated)
 	{
 		bUpdated = true;

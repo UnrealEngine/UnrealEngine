@@ -993,6 +993,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 	for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Pair : CustomizableObjectInstance->GetPrivate()->SkeletalMeshes)
 	{
 		FPreSetSkeletalMeshParams Params;
+		Params.Instance = CustomizableObjectInstance;
 		Params.SkeletalMesh = Pair.Value;
 		
 		CustomizableObjectInstance->PreSetSkeletalMeshDelegate.Broadcast(Params);

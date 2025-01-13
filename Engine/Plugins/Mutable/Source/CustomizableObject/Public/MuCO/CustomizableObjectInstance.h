@@ -206,6 +206,9 @@ struct FPreSetSkeletalMeshParams
 	GENERATED_BODY()
 
 	UPROPERTY()
+	TObjectPtr<UCustomizableObjectInstance> Instance;
+	
+	UPROPERTY()
 	TObjectPtr<USkeletalMesh> SkeletalMesh;
 };
 

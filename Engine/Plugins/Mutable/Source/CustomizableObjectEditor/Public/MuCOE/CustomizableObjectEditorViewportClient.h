@@ -324,8 +324,9 @@ private:
 	bool HandleBeginTransform();
 	bool HandleEndTransform();
 
-	void OnInstanceUpdate(UCustomizableObjectInstance* Instance);
+	void OnPreSetSkeletalMesh(const FPreSetSkeletalMeshParams& Params);
 
+	void OnInstanceUpdate(UCustomizableObjectInstance* Instance);
 
 	/** Preview Actor. All preview components are attached to this actor. */
 	TStrongObjectPtr<AActor> Actor;
