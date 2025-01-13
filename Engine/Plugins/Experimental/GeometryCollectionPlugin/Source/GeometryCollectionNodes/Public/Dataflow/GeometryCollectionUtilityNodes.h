@@ -377,6 +377,10 @@ public:
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowTransformSelection OptionalSelectionFilter;
 
+	/** Also allow the same hull merging process to run on leaf hulls (merging hulls on leaves in the selection) */
+	UPROPERTY(EditAnywhere, Category = "Convex", meta = (DataflowInput))
+	bool bAllowMergingLeafHulls = false;
+
 	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))
 	bool bProtectNegativeSpace = false;
