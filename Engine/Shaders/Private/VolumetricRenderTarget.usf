@@ -20,6 +20,7 @@
 SamplerState LinearTextureSampler;
 
 Texture2D HalfResDepthTexture;
+Texture2D QuarterResMinMaxDepthTexture;
 
 Texture2D<float4> TracingVolumetricTexture;
 Texture2D<float4> SecondaryTracingVolumetricTexture;
@@ -28,6 +29,7 @@ uint4 TracingVolumetricTextureValidCoordRect;
 float4 TracingVolumetricTextureValidUvRect;
 float MinimumDistanceKmToEnableReprojection;
 float2 TracingVolumetricTextureUVScale;
+float ThresholdToNearFarUpsamplingCm;
 
 struct FDepthData
 {
@@ -254,31 +256,33 @@ void ReconstructVolumetricRenderTargetPS(
 
 
 		#if PERMUTATION_CLOUD_MIN_AND_MAX_DEPTH
+				// Smalll floating point value to prevent division by zero
+				const float DistanceEpsilon = 0.000000000001; 
 
-
+				#if PERMUTATION_LARGE_DISTANCE_RECONSTRUCTION
+					// Fill up min/max quarter resolution depth from original texture.
+					NewDepthData.MinMaxDeviceZ = max(DistanceEpsilon, QuarterResMinMaxDepthTexture.Load(int3(CenterSample, 0)).rg);
+				#endif
 
 				//
 				// NOTE: The best temporal upsampling path reserver for mode 0 when compute is available.
 				//
-
 				const float SceneHalfResDeviceZ = HalfResDepthTexture.Load(int3(SVPos.xy + ViewViewRectMin, 0)).r;
-				const float SceneHalfResDepth = ConvertFromDeviceZ(max(0.000000000001, SceneHalfResDeviceZ));
+				const float SceneHalfResDepth = ConvertFromDeviceZ(max(DistanceEpsilon, SceneHalfResDeviceZ));
 
-				const float ThresholdToUpsamplingCm = 100000.0; // super arbitrary :/
+				const float NearCloudTracingDepth = ConvertFromDeviceZ(max(DistanceEpsilon, NewDepthData.MinMaxDeviceZ.x));
+				const float FarCloudTracingDepth  = ConvertFromDeviceZ(max(DistanceEpsilon, NewDepthData.MinMaxDeviceZ.y));
 
-				const float NearCloudTracingDepth = ConvertFromDeviceZ(max(0.000000000001, NewDepthData.MinMaxDeviceZ.x));
-				const float FarCloudTracingDepth  = ConvertFromDeviceZ(max(0.000000000001, NewDepthData.MinMaxDeviceZ.y));
-				if (abs(NearCloudTracingDepth - FarCloudTracingDepth) > ThresholdToUpsamplingCm)
+				if (abs(NearCloudTracingDepth - FarCloudTracingDepth) > ThresholdToNearFarUpsamplingCm)
 				{
 					// if the min/max depth has a large difference, then always upsample with the min and max traced data
 					float4 NewRGBANear = SafeLoadSecondaryTracingVolumetricTexture(CenterSample);
-					
+
 					const float LerpFactor = saturate((SceneHalfResDepth - NearCloudTracingDepth) / max(0.00001, FarCloudTracingDepth - NearCloudTracingDepth));
 					RGBA = lerp(NewRGBANear, NewRGBA, LerpFactor);
 
-				//	DepthData = NewDepthData;
-					DepthData.SceneDepthFromViewKm = SceneHalfResDepth * CENTIMETER_TO_KILOMETER;	// TODO trasform from scene depth to view depth.
-					DepthData.CloudFrontDepthFromViewKm = DepthData.SceneDepthFromViewKm;			// Keer far cloud tracing front depth. That should be good.
+					DepthData.SceneDepthFromViewKm = SceneHalfResDepth * CENTIMETER_TO_KILOMETER;	// TODO transform from scene depth to view depth.
+					DepthData.CloudFrontDepthFromViewKm = DepthData.SceneDepthFromViewKm;			// Keep far cloud tracing front depth. That should be good.
 						
 			#if DEBUGCOLORS
 					RGBA = float4(1, 1, 0, 0.5);
@@ -290,9 +294,7 @@ void ReconstructVolumetricRenderTargetPS(
 					FDepthData HistoryDepthData = SafeSamplePreviousFrameVolumetricDepthTexture(PrevScreenUVs);
 
 					const float HistorySceneDepthFromViewCm = HistoryDepthData.SceneDepthFromViewKm * KILOMETER_TO_CENTIMETER;
-
-					//if (HistorySceneDepthFromViewCm < (NearCloudTracingDepth - ThresholdToUpsamplingCm))
-					if (HistorySceneDepthFromViewCm < (NewDepthData.SceneDepthFromViewKm * KILOMETER_TO_CENTIMETER - ThresholdToUpsamplingCm))
+					if (HistorySceneDepthFromViewCm < (NewDepthData.SceneDepthFromViewKm * KILOMETER_TO_CENTIMETER - ThresholdToNearFarUpsamplingCm))
 					{
 						// History is closer than the near cloud tracing this frame. This means an object had move and an new disocluded area is discovered.
 						// So we simply use the new data from this frame according to the new depth
@@ -306,7 +308,7 @@ void ReconstructVolumetricRenderTargetPS(
 						RGBA = float4(1, 0, 0, 0.5);
 			#endif
 					}
-					else if (HistorySceneDepthFromViewCm > (NewDepthData.SceneDepthFromViewKm * KILOMETER_TO_CENTIMETER + ThresholdToUpsamplingCm))
+					else if (HistorySceneDepthFromViewCm > (NewDepthData.SceneDepthFromViewKm * KILOMETER_TO_CENTIMETER + ThresholdToNearFarUpsamplingCm))
 					{
 						// An area that just go covered (history is invalid because occluded)
 						RGBA = NewRGBA;
