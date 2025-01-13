@@ -165,6 +165,7 @@ uint2 HistoryVisibleLightHashViewMinInTiles;
 uint2 HistoryVisibleLightHashViewSizeInTiles;
 uint GuideByHistoryMode;
 float LightWasHiddenPDFWeightScale;
+float HistoryMissLightWasHiddenPDFWeightScale;
 
 uint DownsampledTileDataStride;
 float2 DownsampledBufferInvSize;
@@ -255,10 +256,13 @@ void SampleLight(
 	bool bWasVisibleInLastFrame = false;
 
 	#if GUIDE_BY_HISTORY
-	if (bHasValidHistory && LightTargetPDF.Weight > MinSampleWeight && PrevForwardLightIndex >= 0)
+	if (LightTargetPDF.Weight > MinSampleWeight && PrevForwardLightIndex >= 0)
 	{
 		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
-		LightTargetPDF.Weight *= bWasVisibleInLastFrame ? 1.0f : LightWasHiddenPDFWeightScale;
+		if (!bWasVisibleInLastFrame)
+		{
+			LightTargetPDF.Weight *= bHasValidHistory ? LightWasHiddenPDFWeightScale : HistoryMissLightWasHiddenPDFWeightScale;
+		}
 	}
 	#endif
 
@@ -419,13 +423,12 @@ void GenerateLightSamplesCS(
 					const float4 DistanceToHistoryValue = abs(HistorySampleSceneDepth4 - ReprojectedSceneDepth);
 					float4 DepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * DisocclusionDistanceThreshold, 0.0f, 1.0f);
 
-					// If we are in a disoccluded region, ignore history
-					// If our history was off-screen, it's still better to use the history at the edge of the screen
-					if (any(DepthWeights > 0.01f) || !bHistoryWasOnScreen)
+					if (any(DepthWeights > 0.01f) && bHistoryWasOnScreen)
 					{
 						bHasValidHistory = true;
-						PrevScreenCoord = HistoryScreenCoord;
 					}
+
+					PrevScreenCoord = HistoryScreenCoord;
 				}
 				#endif
 
@@ -469,8 +472,6 @@ void GenerateLightSamplesCS(
 					Print(DebugContext, bHasValidHistory, FontValue);
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | LFAtlas   | IESAtlas  | History"), FontSilver);
-
-					AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(1, 1, 0, 1));
 				}
 
 				uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];

@@ -63,8 +63,15 @@ static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistoryFilter(
 
 static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryHiddenPDFWeightScale(
 	TEXT("r.MegaLights.GuideByHistory.HiddenPDFWeightScale"),
-	.1f,
+	0.1f,
 	TEXT("Weight applied to PDF of lights which were hidden last frame. Low values efficiently discard samples from hidden lights, but add lag in discovering newly enabled lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryHistoryMissHiddenPDFWeightScale(
+	TEXT("r.MegaLights.GuideByHistory.HistoryMissHiddenPDFWeightScale"),
+	0.4f,
+	TEXT("HiddenPDFWeightScale for pixels which don't have exact history due to camera or object movement ."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -686,6 +693,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
 		SHADER_PARAMETER(uint32, GuideByHistoryMode)
 		SHADER_PARAMETER(float, LightWasHiddenPDFWeightScale)
+		SHADER_PARAMETER(float, HistoryMissLightWasHiddenPDFWeightScale)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
@@ -1667,6 +1675,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				PassParameters->VisibleLightMaskHashHistory = VisibleLightMaskHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightMaskHashHistory) : nullptr;
 				PassParameters->GuideByHistoryMode = CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
 				PassParameters->LightWasHiddenPDFWeightScale = CVarMegaLightsGuideByHistoryHiddenPDFWeightScale.GetValueOnRenderThread();
+				PassParameters->HistoryMissLightWasHiddenPDFWeightScale = CVarMegaLightsGuideByHistoryHistoryMissHiddenPDFWeightScale.GetValueOnRenderThread();
 				PassParameters->MegaLightsDepthHistory = SceneDepthHistory;
 				PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 				PassParameters->HistoryUVMinMax = HistoryUVMinMax;
