@@ -53,6 +53,8 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Hash/CityHash.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCO/CustomizableObjectResourceData.h"
+#include "MuCO/CustomizableObjectStreamedResourceData.h"
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
 #include "Serialization/BulkData.h"
 
@@ -3608,10 +3610,8 @@ void UCustomizableInstancePrivate::InitSkeletalMeshData(const TSharedRef<FUpdate
 	{
 		for (const FMutableRefAssetUserData& MutAssetUserData : RefSkeletalMeshData.AssetUserData)
 		{
-			if (MutAssetUserData.AssetUserData && MutAssetUserData.AssetUserData->Data.Type == ECOResourceDataType::AssetUserData)
+			if (const FCustomizableObjectAssetUserData* DataPtr = MutAssetUserData.AssetUserData->Data.Data.GetPtr<FCustomizableObjectAssetUserData>())
 			{
-				const FCustomizableObjectAssetUserData* DataPtr = MutAssetUserData.AssetUserData->Data.Data.GetPtr<FCustomizableObjectAssetUserData>();
-				check(DataPtr);
 #if WITH_EDITORONLY_DATA
 				SkeletalMesh->AddAssetUserData(DataPtr->AssetUserDataEditor);
 #else
@@ -5472,6 +5472,7 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 						const FCustomizableObjectStreamedResourceData& StreamedResource = ModelResources.StreamedResourceData[ResourceIndex];
 						if (!StreamedResource.IsLoaded())
 						{
+							OperationData->StreamedResourceIndex.Add(ResourceIndex);
 							AssetsToStream.AddUnique(StreamedResource.GetPath().ToSoftObjectPath());
 						}
 
@@ -5650,6 +5651,43 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 		AssetsToStream.Add(MeshRef.ToSoftObjectPath());
 	}
 
+	// Copy FExtensionData Object node input from the Instance to the InstanceUpdateData
+	for (int32 ExtensionDataIndex = 0; ExtensionDataIndex < OperationData->MutableInstance->GetExtensionDataCount(); ExtensionDataIndex++)
+	{
+		TSharedPtr<const mu::FExtensionData> ExtensionData;
+		FName Name;
+		OperationData->MutableInstance->GetExtensionData(ExtensionDataIndex, ExtensionData, Name);
+
+		check(ExtensionData);
+
+		FInstanceUpdateData::FNamedExtensionData& NewEntry = OperationData->InstanceUpdateData.ExtendedInputPins.AddDefaulted_GetRef();
+		NewEntry.Data = ExtensionData;
+		NewEntry.Name = Name;
+		check(NewEntry.Name != NAME_None);
+
+		if (!ModelResources.StreamedExtensionData.IsValidIndex(ExtensionData->Index))
+		{
+			// The compiled data appears to be out of sync with the CO's properties
+
+			UE_LOG(LogMutable, Error, TEXT("Couldn't find streamed Extension Data with index %d in %s. Compiled data may be stale."),
+				ExtensionData->Index, *CustomizableObject->GetFullName());
+
+			continue;
+		}
+
+		const FCustomizableObjectStreamedResourceData& StreamedData = ModelResources.StreamedExtensionData[ExtensionData->Index];
+		if (StreamedData.IsLoaded())
+		{
+			continue;
+		}
+
+		// Note that this just checks if the path is non-null, NOT if the object is loaded
+		check(!StreamedData.GetPath().IsNull());
+
+		OperationData->ExtensionStreamedResourceIndex.Add(ExtensionData->Index);
+		AssetsToStream.Add(StreamedData.GetPath().ToSoftObjectPath());
+	}
+	
 	TArray<UE::Tasks::FTaskEvent> StreamingCompletionEvents;
 	if (AssetsToStream.Num() > 0)
 	{
@@ -5667,7 +5705,7 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 
 		PrivateSystem->StreamableManager->RequestAsyncLoad(
 			AssetsToStream,
-			FStreamableDelegate::CreateUObject(this, &UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded),
+			FStreamableDelegate::CreateUObject(this, &UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded, OperationData),
 			bEnableHighPriorityLoading ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
 	}
 	
@@ -6003,7 +6041,7 @@ const TArray<TObjectPtr<UMaterialInterface>>* UCustomizableObjectInstance::GetOv
 }
 
 
-void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded()
+void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> OperationData)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded);
 
@@ -6013,8 +6051,18 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded()
 
 	UCustomizableObjectPrivate* CustomizableObjectPrivate = GetPublic()->GetCustomizableObject()->GetPrivate();
 
-	const FModelResources& ModelResources = CustomizableObjectPrivate->GetModelResources();
+	FModelResources& ModelResources = CustomizableObjectPrivate->GetModelResources();
 
+	for (int32 ResourceIndex : OperationData->StreamedResourceIndex)
+	{
+		ModelResources.StreamedResourceData[ResourceIndex].Hold();
+	}
+	
+	for (int32 ResourceIndex : OperationData->ExtensionStreamedResourceIndex)
+	{
+		ModelResources.StreamedExtensionData[ResourceIndex].Hold();
+	}
+	
 	// Loaded Materials
 	check(ObjectToInstanceIndexMap.Num() == ReferencedMaterials.Num());
 
@@ -6046,31 +6094,16 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded()
 	{
 		for (int32 ResourceIndex : ComponentData.StreamedResourceIndex)
 		{
-			const FCustomizableObjectResourceData* ResourceData = CustomizableObjectPrivate->GetLoadedStreamedResource(ResourceIndex);
-			if (!ResourceData)
-			{
-				check(false); // Invalid resource index?
-				continue;
-			}
+			const FCustomizableObjectResourceData& ResourceData = ModelResources.StreamedResourceData[ResourceIndex].GetLoadedData();
 
-			switch (ResourceData->Type)
+			if (const FCustomizableObjectAssetUserData* AUDResource = ResourceData.Data.GetPtr<FCustomizableObjectAssetUserData>())
 			{
-				case ECOResourceDataType::AssetUserData:
-				{
-					const FCustomizableObjectAssetUserData* AUDResource = ResourceData->Data.GetPtr<FCustomizableObjectAssetUserData>();
 #if WITH_EDITORONLY_DATA
-					ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserDataEditor);
+				ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserDataEditor);
 #else
-					ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserData);
+				ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserData);
 #endif
-					break;
-				}
-				default:
-					break;
 			}
-
-			// Unload by removing the reference to the container. Only if the platform has cooked data.
-			CustomizableObjectPrivate->UnloadStreamedResource(ResourceIndex);
 		}
 
 		// Loaded Skeletons
@@ -6175,7 +6208,7 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded()
 	}
 
 	PassThroughMeshesToLoad.Empty();
-
+	
 #if WITH_EDITOR
 	// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
 	// Reenable the throttling which disabled when launching the Async Load

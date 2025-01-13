@@ -625,6 +625,12 @@ public:
 
 	/** List of component names. Index is the ObjectComponentIndex. */
 	TArray<FName> ComponentNames;
+
+	/** Index of the resource in the StreamedResourceData array of the Model Resources. */
+	TArray<int32> StreamedResourceIndex;
+
+	/** Index of the resource in the ExtensionStreamedResourceData array of the Model Resources. */
+	TArray<int32> ExtensionStreamedResourceIndex;
 	
 	TMap<FName, uint8> NumLODsAvailable;
 
@@ -724,9 +730,7 @@ public:
 
 	// This object is responsible for streaming data to the MutableSystem.
 	TSharedPtr<class FUnrealMutableModelBulkReader> Streamer;
-
-	TSharedPtr<class FUnrealExtensionDataStreamer> ExtensionDataStreamer;
-
+	
 	// This object is responsible for providing custom images and meshes to mutable (for image parameters, etc.)
 	// This object is called from the mutable thread, and it should only access data already safely submitted from
 	// the game thread and stored in FUnrealMutableImageProvider::GlobalExternalImages.

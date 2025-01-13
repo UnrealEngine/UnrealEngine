@@ -13,7 +13,6 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/CodeRunner.h"
 #include "MuR/System.h"
-#include "MuR/ExtensionDataStreamer.h"
 #include "MuR/Image.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/Layout.h"
@@ -2246,94 +2245,7 @@ namespace mu
 		return bSuccess;
 	}
 
-
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	bool CodeRunner::FLoadExtensionDataTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
-	{
-		// This runs in the mutable Runner thread
-		MUTABLE_CPUPROFILER_SCOPE(FLoadExtensionDataTask_Prepare);
-		bOutFailed = false;
-
-		FProgram& Program = Runner->Model->GetPrivate()->Program;
-		check(Program.ConstantExtensionData.IsValidIndex(ModelConstantIndex));
-
-		const FExtensionDataConstant& Constant = Program.ConstantExtensionData[ModelConstantIndex];
-		check(Constant.Data == Data);
-
-		if (Constant.LoadState == FExtensionDataConstant::ELoadState::FailedToLoad)
-		{
-			// This already failed before, so don't waste time trying again.
-			//
-			// This behavior could be made an option in future if needed.
-			bOutFailed = true;
-			return false;
-		}
-
-		TArray<TSharedPtr<const FExtensionData>> UnloadedConstants;
-		LoadHandle = Runner->System->GetExtensionDataStreamer()->StartLoad(Data, UnloadedConstants);
-		check(LoadHandle.IsValid());
-
-		// Update the load state of any constants that were unloaded
-		for (const TSharedPtr<const FExtensionData>& Unloaded : UnloadedConstants)
-		{
-			check(Unloaded->Origin == FExtensionData::EOrigin::ConstantStreamed);
-
-			FExtensionDataConstant* FoundConstant = Algo::FindBy(Program.ConstantExtensionData, Unloaded, &FExtensionDataConstant::Data);
-			check(FoundConstant);
-
-			FoundConstant->LoadState = FExtensionDataConstant::ELoadState::Unloaded;
-		}
-
-		// No worker thread work
-		return false;
-	}
-
-
-	//---------------------------------------------------------------------------------------------
-	bool CodeRunner::FLoadExtensionDataTask::Complete(CodeRunner* Runner)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(FLoadExtensionDataTask_Complete);
-
-		bool bSuccess = true;
-
-		// Complete should only be called if the load is finished
-		check(LoadHandle->LoadState != FExtensionDataLoadHandle::ELoadState::Pending);
-
-		FProgram& Program = Runner->Model->GetPrivate()->Program;
-		check(Program.ConstantExtensionData.IsValidIndex(ModelConstantIndex));
-
-		FExtensionDataConstant& Constant = Program.ConstantExtensionData[ModelConstantIndex];
-		check(Constant.Data == Data);
-
-		// Update the load state in the Program
-		if (LoadHandle->LoadState == FExtensionDataLoadHandle::ELoadState::Loaded)
-		{
-			Constant.LoadState = FExtensionDataConstant::ELoadState::CurrentlyLoaded;
-		}
-		else
-		{
-			check(LoadHandle->LoadState == FExtensionDataLoadHandle::ELoadState::FailedToLoad);
-			Constant.LoadState = FExtensionDataConstant::ELoadState::FailedToLoad;
-			bSuccess = false;
-		}
-
-		// Process the constant op normally, now that the data is loaded.
-		Runner->RunCode(Op, Runner->Params, Runner->Model, Runner->LODMask);
-
-		return bSuccess;
-	}
-
-
-	//---------------------------------------------------------------------------------------------
-	bool CodeRunner::FLoadExtensionDataTask::IsComplete(CodeRunner* Runner)
-	{
-		check(LoadHandle.IsValid());
-		return LoadHandle->LoadState != FExtensionDataLoadHandle::ELoadState::Pending;
-	}
-
-
+	
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
@@ -2674,26 +2586,6 @@ namespace mu
 			else
 			{
 				// If already available, the rest of the constant code will run right away.
-			}
-			break;
-		}
-		
-		case EOpType::ED_CONSTANT:
-		{
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(item.At);
-
-			const FExtensionDataConstant::ELoadState LoadState = Program.ConstantExtensionData[Args.value].LoadState;
-
-			check(LoadState != FExtensionDataConstant::ELoadState::Invalid);
-			
-			if (LoadState == FExtensionDataConstant::ELoadState::AlwaysLoaded
-				|| LoadState == FExtensionDataConstant::ELoadState::CurrentlyLoaded)
-			{
-				// Already loaded. The rest of the constant code will run right away.
-			}
-			else
-			{
-				Issued = MakeShared<FLoadExtensionDataTask>(item, Program.ConstantExtensionData[Args.value].Data, Args.value);
 			}
 			break;
 		}

@@ -18,7 +18,6 @@
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/LogBenchmarkUtil.h"
-#include "MuCO/UnrealExtensionDataStreamer.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
@@ -581,8 +580,7 @@ void UCustomizableObjectSystem::InitSystem()
 	mu::FSettings Settings;
 	Settings.SetProfile(false);
 	Settings.SetWorkingMemoryBytes(Private->LastWorkingMemoryBytes);
-	Private->ExtensionDataStreamer = MakeShared<FUnrealExtensionDataStreamer>(Private);
-	Private->MutableSystem = MakeShared<mu::FSystem>(Settings, Private->ExtensionDataStreamer);
+	Private->MutableSystem = MakeShared<mu::FSystem>(Settings);
 	check(Private->MutableSystem);
 
 	Private->Streamer = MakeShared<FUnrealMutableModelBulkReader>();
@@ -926,6 +924,19 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	Context->UpdateCallback.ExecuteIfBound(ContextPublic);
 	Context->UpdateNativeCallback.Broadcast(ContextPublic);
 
+	if (Object)
+	{
+		for (const int32 ResourceIndex : Context->StreamedResourceIndex)
+		{
+			Object->GetPrivate()->GetModelResources().StreamedResourceData[ResourceIndex].Release();
+		}
+
+		for (const int32 ResourceIndex : Context->ExtensionStreamedResourceIndex)
+		{
+			Object->GetPrivate()->GetModelResources().StreamedExtensionData[ResourceIndex].Release();
+		}
+	}
+	
 	if (CVarFixLowPriorityTasksOverlap.GetValueOnGameThread())
 	{
 		if (SystemPrivate && Context->bLowPriorityTasksBlocked)
@@ -2155,21 +2166,6 @@ namespace impl
 		else
 		{
 			OperationData->RelevantParametersInProgress.Reset();
-		}
-
-		// Copy FExtensionData Object node input from the Instance to the InstanceUpdateData
-		for (int32 ExtensionDataIndex = 0; ExtensionDataIndex < OperationData->MutableInstance->GetExtensionDataCount(); ExtensionDataIndex++)
-		{
-			TSharedPtr<const mu::FExtensionData> ExtensionData;
-			FName Name;
-			OperationData->MutableInstance->GetExtensionData(ExtensionDataIndex, ExtensionData, Name);
-
-			check(ExtensionData);
-
-			FInstanceUpdateData::FNamedExtensionData& NewEntry = OperationData->InstanceUpdateData.ExtendedInputPins.AddDefaulted_GetRef();
-			NewEntry.Data = ExtensionData;
-			NewEntry.Name = Name;
-			check(NewEntry.Name != NAME_None);
 		}
 		
 		OperationData->TaskGetMeshTime = FPlatformTime::Seconds() - StartTime;
@@ -3423,10 +3419,7 @@ namespace impl
 		UCustomizableObjectSystemPrivate* SystemPrivateData = System->GetPrivate();
 
 		SystemPrivateData->CurrentInstanceBeingUpdated = CandidateInstance;
-
-		check(SystemPrivateData->ExtensionDataStreamer != nullptr);
-		SystemPrivateData->ExtensionDataStreamer->SetActiveObject(CustomizableObject);
-
+		
 		FString StateName = CandidateInstance->GetCustomizableObject()->GetPrivate()->GetStateName(CandidateInstance->GetPrivate()->GetState());
 		const FMutableStateData* StateData = CandidateInstance->GetCustomizableObject()->GetPrivate()->GetModelResources().StateUIDataMap.Find(StateName);
 

@@ -21,8 +21,6 @@ struct FCustomizableObjectResourceData
 {
 	GENERATED_BODY()
 
-public:
-
 	UPROPERTY()
 	ECOResourceDataType Type = ECOResourceDataType::None;
 

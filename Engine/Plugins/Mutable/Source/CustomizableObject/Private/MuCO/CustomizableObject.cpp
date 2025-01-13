@@ -2601,48 +2601,6 @@ TArray<FProfileParameterDat>& UCustomizableObjectPrivate::GetInstancePropertiesP
 }
 #endif
 
-const FCustomizableObjectResourceData* UCustomizableObjectPrivate::GetLoadedStreamedResource(int32 ResourceIndex)
-{
-#if WITH_EDITORONLY_DATA
-	FModelResources& LocalModelResources = ModelResourcesEditor;
-#else
-	FModelResources& LocalModelResources = ModelResources;
-#endif
-
-	if (LocalModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
-	{
-		FCustomizableObjectStreamedResourceData& Resource = LocalModelResources.StreamedResourceData[ResourceIndex];
-		if (!Resource.IsLoaded())
-		{
-			Resource.NotifyLoaded(Resource.GetPath().Get());
-		}
-
-		return &Resource.GetLoadedData();
-	}
-
-	return nullptr;
-}
-
-void UCustomizableObjectPrivate::UnloadStreamedResource(int32 ResourceIndex)
-{
-	// Only Unload in cooked builds. Unloading them when in the editor will trigger an assert. 
-	if (FPlatformProperties::RequiresCookedData())
-	{
-		return;
-	}
-
-#if WITH_EDITORONLY_DATA
-	FModelResources& LocalModelResources = ModelResourcesEditor;
-#else
-	FModelResources& LocalModelResources = ModelResources;
-#endif
-
-	if (LocalModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
-	{
-		LocalModelResources.StreamedResourceData[ResourceIndex].Unload();
-	}
-}
-
 
 #if WITH_EDITORONLY_DATA
 TObjectPtr<UEdGraph>& UCustomizableObjectPrivate::GetSource() const
@@ -4081,7 +4039,6 @@ void FMutableRefSkeletalMeshData::InitResources(UCustomizableObject* InOuter, FM
 
 		Data.AssetUserData = InModelResources.StreamedResourceData[Data.AssetUserDataIndex].GetPath().LoadSynchronous();
 		check(Data.AssetUserData);
-		check(Data.AssetUserData->Data.Type == ECOResourceDataType::AssetUserData);
 	}
 }
 

@@ -22,7 +22,6 @@
 #include "MuR/MutableMath.h"
 #include "MuR/MutableString.h"
 #include "MuR/MutableTrace.h"
-#include "MuR/NullExtensionDataStreamer.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/ParametersPrivate.h"
@@ -73,12 +72,12 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    FSystem::FSystem(const FSettings& InSettings, const TSharedPtr<FExtensionDataStreamer>& DataStreamer)
+    FSystem::FSystem(const FSettings& InSettings)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
         // Choose the implementation
-        m_pD = new FSystem::Private( InSettings, DataStreamer );
+        m_pD = new FSystem::Private(InSettings);
     }
 
 
@@ -103,7 +102,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    FSystem::Private::Private( const FSettings& InSettings, const TSharedPtr<mu::FExtensionDataStreamer>& InDataStreamer)
+    FSystem::Private::Private(const FSettings& InSettings)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -111,12 +110,6 @@ namespace mu
 	
 		WorkingMemoryManager.BudgetBytes = Settings.WorkingMemoryBytes;
 		WorkingMemoryManager.GeneratedResources.Reserve(WorkingMemoryManager.MaxGeneratedResourceCacheSize);
-
-		ExtensionDataStreamer = InDataStreamer;
-		if (!ExtensionDataStreamer)
-		{
-			ExtensionDataStreamer = MakeShared<NullExtensionDataStreamer>();
-		}
 
 		UpdateStats();
 	}
@@ -130,7 +123,6 @@ namespace mu
 
 		// Make it explicit to try to capture metrics
         StreamInterface = nullptr;
-		ExtensionDataStreamer = nullptr;
 		ExternalResourceProvider = nullptr;
     }
 
