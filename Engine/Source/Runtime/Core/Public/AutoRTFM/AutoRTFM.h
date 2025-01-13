@@ -1093,6 +1093,12 @@ namespace ForTheRuntime
 	// Sets the memory validation throttling mode.
 	UE_AUTORTFM_API void SetMemoryValidationThrottlingEnabled(bool bEnabled);
 
+	// Returns true if the memory validation statistics are enabled.
+	UE_AUTORTFM_API bool GetMemoryValidationStatisticsEnabled();
+
+	// Sets whether memory validation statistics are logged or not.
+	UE_AUTORTFM_API void SetMemoryValidationStatisticsEnabled(bool bEnabled);
+
 	// A debug helper that will break to the debugger if the hash of the memory
 	// write locations no longer matches the hash recorded when the transaction
 	// was opened. Useful for isolating where the open write happened.

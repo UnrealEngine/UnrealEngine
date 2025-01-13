@@ -105,6 +105,9 @@ int RunTests(int ArgC, const char* ArgV[])
 	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);
 	AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(false);
 
+	// Don't print memory validation stats.
+	AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(false);
+
 	int Result = Session.run();
 
 	FPlatformMisc::RequestExit(false);

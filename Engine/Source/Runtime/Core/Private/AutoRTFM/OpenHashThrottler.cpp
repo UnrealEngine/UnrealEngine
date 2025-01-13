@@ -192,6 +192,11 @@ void FOpenHashThrottler::UpdateThrottlingData()
 
 void FOpenHashThrottler::UpdateLogStats()
 {
+	if (!AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled())
+	{
+		return;
+	}
+
 	const double TimeSinceLastLog = LogStats.TimeSinceLastReset;
 	UE_LOG(LogAutoRTFM, Display,
 		TEXT("Transaction Hash Statistics\n")

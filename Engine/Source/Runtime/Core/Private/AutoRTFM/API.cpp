@@ -33,6 +33,7 @@ namespace
 	int GMemoryValidationLevel = static_cast<int>(GDefaultMemoryValidationLevel);
 	
 	bool GMemoryValidationThrottlingEnabled = true;
+	bool GMemoryValidationStatisticsEnabled = true;
 
 	bool GAutoRTFMAssertOnError = true;
 
@@ -80,12 +81,19 @@ namespace
 			return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Enabled"));
 		}
 	}
-	
+
 	void OnAutoRTFMMemoryValidationThrottlingChanged()
 	{
 		const TCHAR* Text = GMemoryValidationThrottlingEnabled ? TEXT("true") : TEXT("false");
-		UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation: %s"), Text);
+		UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation Throttling Enabled: %s"), Text);
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationThrottlingEnabled"), Text);
+	}
+
+	void OnAutoRTFMMemoryValidationStatisticsChanged()
+	{
+		const TCHAR* Text = GMemoryValidationStatisticsEnabled ? TEXT("true") : TEXT("false");
+		UE_LOG(LogCore, Log, TEXT("AutoRTFM Memory Validation Statistics Enabled: %s"), Text);
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationStatisticsEnabled"), Text);
 	}
 }
 
@@ -122,6 +130,14 @@ static FAutoConsoleVariableRef CVarAutoRTFMMemoryValidationThrottlingEnabled(
 	ECVF_Default
 );
 
+static FAutoConsoleVariableRef CVarAutoRTFMMemoryValidationStatisticsEnabled(
+	TEXT("AutoRTFMMemoryValidationStatisticsEnabled"),
+	GMemoryValidationStatisticsEnabled,
+	TEXT("Disable logging of memory validation statistics"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { OnAutoRTFMMemoryValidationStatisticsChanged(); }),
+	ECVF_Default
+);
+
 static FAutoConsoleVariableRef CVarAutoRTFMAssertOnError(
 	TEXT("AutoRTFMAssertOnError"),
 	GAutoRTFMAssertOnError,
@@ -135,6 +151,7 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 		OnAutoRTFMRetryTransactionsChanged();
 		OnAutoRTFMMemoryValidationLevelChanged();
 		OnAutoRTFMMemoryValidationThrottlingChanged();
+		OnAutoRTFMMemoryValidationStatisticsChanged();
 	});
 #endif
 
@@ -305,7 +322,23 @@ namespace AutoRTFM
 			GMemoryValidationThrottlingEnabled = bEnabled;
 #endif
 		}
-	
+
+		bool GetMemoryValidationStatisticsEnabled()
+		{
+#if UE_AUTORTFM
+			return GMemoryValidationStatisticsEnabled;
+#else
+			return false;
+#endif
+		}
+
+		void SetMemoryValidationStatisticsEnabled(bool bEnabled)
+		{
+#if UE_AUTORTFM
+			GMemoryValidationStatisticsEnabled = bEnabled;
+#endif
+		}
+
 		UE_AUTORTFM_ALWAYS_OPEN void DebugBreakIfMemoryValidationFails()
 		{
 #if UE_AUTORTFM
