@@ -50,7 +50,7 @@ struct FGeneratedToolMenuWidget
 
 struct FGeneratedToolMenuWidgets
 {
-	TArray<FGeneratedToolMenuWidget> Instances;
+	TArray<TSharedPtr<FGeneratedToolMenuWidget>> Instances;
 };
 
 /*
@@ -458,7 +458,7 @@ private:
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UToolMenu>> Menus;
 
-	TMap<FName, FGeneratedToolMenuWidgets> GeneratedMenuWidgets;
+	TMap<FName, TSharedPtr<FGeneratedToolMenuWidgets>> GeneratedMenuWidgets;
 
 	TMap<TWeakPtr<FMultiBox>, TArray<TObjectPtr<const UObject>>> WidgetObjectReferences;
 
