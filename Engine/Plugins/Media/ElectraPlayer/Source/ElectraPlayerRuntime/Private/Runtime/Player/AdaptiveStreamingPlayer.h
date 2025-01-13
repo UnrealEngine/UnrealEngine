@@ -87,7 +87,7 @@ public:
 	 * Returns a player option value.
 	 */
 	virtual FVariantValue GetMediaInfo(FName InKey) const = 0;
-	
+
 	/**
 	 * Sets the attributes for the stream to start buffering for and playing.
 	 * This must be set before calling SeekTo() or LoadManifest() to have an immediate effect.
@@ -285,8 +285,6 @@ public:
 	virtual void GetSeekableRange(FTimeRange& OutRange) const = 0;
 	//! Returns the timeline range.
 	virtual void GetTimelineRange(FTimeRange& OutRange) const = 0;
-	//! Fills the provided array with time values that can be seeked to. These are segment start times from the video (or audio if there is no video) track.
-	virtual void GetSeekablePositions(TArray<FTimespan>& OutPositions) const = 0;
 	//! Returns true when playback has finished.
 	virtual bool HasEnded() const = 0;
 	//! Returns true when data is being buffered/rebuffered, false otherwise.

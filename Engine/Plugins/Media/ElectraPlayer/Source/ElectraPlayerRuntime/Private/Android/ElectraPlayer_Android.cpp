@@ -66,22 +66,6 @@ bool FElectraPlayerPlatform::StartupPlatformResources(const Electra::FParamDict&
 }
 
 
-void FElectraPlayer::PlatformNotifyOfOptionChange()
-{
-	if (TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> PinnedAdapterDelegate = AdapterDelegate.Pin())
-	{
-		FVariantValue Value = PinnedAdapterDelegate->QueryOptions(IElectraPlayerAdapterDelegate::EOptionType::Android_VideoSurface);
-		if (Value.IsValid())
-		{
-			if (CurrentPlayer.IsValid() && CurrentPlayer->AdaptivePlayer.IsValid())
-			{
-				check(!"This is deprecated. Do not call any more");
-				//CurrentPlayer->AdaptivePlayer->Android_UpdateSurface(Value.GetSharedPointer<IOptionPointerValueContainer>());
-			}
-		}
-	}
-}
-
 void FElectraPlayer::PlatformSuspendOrResumeDecoders(bool bSuspend, const Electra::FParamDict& InOptions)
 {
 	if (CurrentPlayer.IsValid() && CurrentPlayer->AdaptivePlayer.IsValid())

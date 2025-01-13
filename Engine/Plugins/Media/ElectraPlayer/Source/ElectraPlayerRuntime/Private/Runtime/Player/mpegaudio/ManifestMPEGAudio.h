@@ -81,8 +81,6 @@ public:
 	FTimeRange GetSeekableTimeRange() const override
 	{ return GetTotalTimeRange(); }
 	FTimeRange GetPlaybackRange(EPlaybackRangeType InRangeType) const override;
-	void GetSeekablePositions(TArray<FTimespan>& OutPositions) const override
-	{ }
 	FTimeValue GetDuration() const override
 	{ return MediaAsset.IsValid() ? MediaAsset->GetDuration() : FTimeValue(); }
 	FTimeValue GetDefaultStartTime() const override

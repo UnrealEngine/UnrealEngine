@@ -42,10 +42,6 @@ bool FElectraPlayerPlatform::StartupPlatformResources(const Electra::FParamDict&
 }
 
 
-void FElectraPlayer::PlatformNotifyOfOptionChange()
-{
-}
-
 void FElectraPlayer::PlatformSuspendOrResumeDecoders(bool /*bSuspend*/, const Electra::FParamDict& /*InOptions*/)
 {
 }

@@ -121,8 +121,6 @@ public:
 	bool Seek(const FTimespan& Time, const FSeekParam& Param) override;
 	void SetFrameAccurateSeekMode(bool bEnableFrameAccuracy) override;
 
-	void ModifyOptions(const FParamDict& InOptionsToSetOrChange, const FParamDict& InOptionsToClear) override;
-
 	bool GetAudioTrackFormat(int32 TrackIndex, int32 FormatIndex, FAudioTrackFormat& OutFormat) const override;
 	bool GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, FVideoTrackFormat& OutFormat) const override;
 
@@ -138,10 +136,9 @@ public:
 	int32 GetNumVideoStreams(int32 TrackIndex) const override;
 	bool GetVideoStreamFormat(FVideoStreamFormat& OutFormat, int32 InTrackIndex, int32 InStreamIndex) const override;
 	bool GetActiveVideoStreamFormat(FVideoStreamFormat& OutFormat) const override;
-	virtual Electra::FVariantValue GetMediaInfo(FName InInfoName) const override;
+	Electra::FVariantValue GetMediaInfo(FName InInfoName) const override;
 	TSharedPtr<TMap<FString, TArray<TSharedPtr<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>>>, ESPMode::ThreadSafe> GetMediaMetadata() const override;
 
-	void NotifyOfOptionChange() override;
 	bool GetStreamBufferInformation(FStreamBufferInfo& OutBufferInformation, EPlayerTrackType InTrackType) const override;
 
 	void SuspendOrResumeDecoders(bool bSuspend, const Electra::FParamDict& InOptions) override;
@@ -323,7 +320,6 @@ private:
 	bool PresentAudioFrame(const IAudioDecoderOutputPtr& DecoderOutput);
 	bool PresentSubtitle(const ISubtitleDecoderOutputPtr& DecoderOutput);
 
-	void PlatformNotifyOfOptionChange();
 	void PlatformSuspendOrResumeDecoders(bool bSuspend, const Electra::FParamDict& InOptions);
 
 	void OnMediaPlayerEventReceived(TSharedPtrTS<IAdaptiveStreamingPlayerAEMSEvent> InEvent, IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode InDispatchMode);

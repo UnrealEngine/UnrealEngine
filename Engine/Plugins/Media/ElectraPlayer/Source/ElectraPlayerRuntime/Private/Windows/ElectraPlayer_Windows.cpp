@@ -135,10 +135,6 @@ bool FElectraPlayerPlatform::StartupPlatformResources(const Electra::FParamDict&
 	return FElectraDecoderResourceManagerWindows::Startup(Callbacks);
 }
 
-void FElectraPlayer::PlatformNotifyOfOptionChange()
-{
-}
-
 void FElectraPlayer::PlatformSuspendOrResumeDecoders(bool /*bSuspend*/, const Electra::FParamDict& /*InOptions*/)
 {
 }

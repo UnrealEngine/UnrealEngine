@@ -2136,11 +2136,6 @@ FTimeRange FActiveHLSPlaylist::GetSeekableTimeRange() const
 	return TimelineMediaAsset.IsValid() ? TimelineMediaAsset->GetSeekableTimeRange() : FTimeRange();
 }
 
-void FActiveHLSPlaylist::GetSeekablePositions(TArray<FTimespan>& OutPositions) const
-{
-	// This method is considered deprecated.
-}
-
 FTimeValue FActiveHLSPlaylist::GetDuration() const
 {
 	return TimelineMediaAsset.IsValid() ? TimelineMediaAsset->GetDuration() : FTimeValue();

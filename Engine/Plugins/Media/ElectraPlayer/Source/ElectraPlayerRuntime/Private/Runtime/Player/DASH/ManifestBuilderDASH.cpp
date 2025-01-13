@@ -2673,30 +2673,6 @@ FTimeRange FManifestDASHInternal::GetSeekableTimeRange() const
 	return SeekableTimeRange;
 }
 
-void FManifestDASHInternal::GetSeekablePositions(TArray<FTimespan>& OutPositions) const
-{
-	FTimeValue Anchor = GetAnchorTime();
-	for(int32 i=0; i<Periods.Num(); ++i)
-	{
-		if (!Periods[i]->GetIsEarlyPeriod())
-		{
-			if (GetPresentationType() == FManifestDASHInternal::EPresentationType::Static)
-			{
-				// The beginning of a period is a seekable position.
-				OutPositions.Emplace(FTimespan((Periods[i]->GetStart() + Anchor).GetAsHNS()));
-			}
-			else
-			{
-				/*
-					If the period is within the availability window we could add times.
-					But as with static presentations, without knowing the period contents there is nothing
-					we can really add here.
-				*/
-			}
-		}
-	}
-}
-
 FTimeValue FManifestDASHInternal::GetDuration() const
 {
 	// An MPD@mediaPresentationDuration is authoritative in both static and dynamic presentations.

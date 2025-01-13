@@ -572,14 +572,6 @@ void FElectraPlayer::SuspendOrResumeDecoders(bool bSuspend, const Electra::FPara
 
 //-----------------------------------------------------------------------------
 /**
-*/
-void FElectraPlayer::NotifyOfOptionChange()
-{
-	PlatformNotifyOfOptionChange();
-}
-
-//-----------------------------------------------------------------------------
-/**
  * Provides information about the time ranges that are currently available to the
  * player and those that are being loaded.
  */
@@ -1167,17 +1159,12 @@ void FElectraPlayer::TriggerFirstSeekIfNecessary()
 		if (PinnedAdapterDelegate.IsValid())
 		{
 			TSharedPtr<TArray<FTimespan>, ESPMode::ThreadSafe> SeekablePositions = MakeShared<TArray<FTimespan>, ESPMode::ThreadSafe>();
-			if (SeekablePositions.IsValid())
+			// Check with the delegate if it wants to start somewhere else.
+			FVariantValue Result = PinnedAdapterDelegate->QueryOptions(IElectraPlayerAdapterDelegate::EOptionType::PlaystartPosFromSeekPositions, FVariantValue(SeekablePositions));
+			if (Result.IsValid())
 			{
-				CurrentPlayer->AdaptivePlayer->GetSeekablePositions(*SeekablePositions);
-
-				// Check with the delegate if it wants to start somewhere else.
-				FVariantValue Result = PinnedAdapterDelegate->QueryOptions(IElectraPlayerAdapterDelegate::EOptionType::PlaystartPosFromSeekPositions, FVariantValue(SeekablePositions));
-				if (Result.IsValid())
-				{
-					check(Result.IsType(FVariantValue::EDataType::TypeInt64));
-					playParam.Time.SetFromHNS(Result.GetInt64());
-				}
+				check(Result.IsType(FVariantValue::EDataType::TypeInt64));
+				playParam.Time.SetFromHNS(Result.GetInt64());
 			}
 		}
 
@@ -1277,16 +1264,6 @@ void FElectraPlayer::SetFrameAccurateSeekMode(bool bEnableFrameAccuracy)
 		LockedPlayer->AdaptivePlayer->EnableFrameAccurateSeeking(bFrameAccurateSeeking.GetValue());
 	}
 }
-
-void FElectraPlayer::ModifyOptions(const FParamDict& InOptionsToSetOrChange, const FParamDict& InOptionsToClear)
-{
-	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> LockedPlayer = CurrentPlayer;
-	if (LockedPlayer.IsValid() && LockedPlayer->AdaptivePlayer.IsValid())
-	{
-		LockedPlayer->AdaptivePlayer->ModifyOptions(InOptionsToSetOrChange, InOptionsToClear);
-	}
-}
-
 
 void FElectraPlayer::SetPlaybackRange(const FPlaybackRange& InPlaybackRange)
 {
@@ -2974,14 +2951,6 @@ void FElectraPlayer::HandlePlayerMediaMetadataChanged(const TSharedPtrTS<Electra
 		TSharedPtr<TMap<FString, TArray<TSharedPtr<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>>>, ESPMode::ThreadSafe> NewMeta = InMetadata->GetMediaStreamMetadata();
 		CurrentStreamMetadata = MoveTemp(NewMeta);
 		DeferredEvents.Enqueue(IElectraPlayerAdapterDelegate::EPlayerEvent::MetadataChanged);
-
-		TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> PinnedAdapterDelegate = AdapterDelegate.Pin();
-		if (PinnedAdapterDelegate.IsValid())
-		{
-			// Send out the metadata through the option query interface for the time being.
-			// This should be removed in the near future.
-			/*FVariantValue Result =*/ PinnedAdapterDelegate->QueryOptions(IElectraPlayerAdapterDelegate::EOptionType::MediaMetadataUpdate, FVariantValue(InMetadata->GetAsJSON()));
-		}
 	}
 }
 

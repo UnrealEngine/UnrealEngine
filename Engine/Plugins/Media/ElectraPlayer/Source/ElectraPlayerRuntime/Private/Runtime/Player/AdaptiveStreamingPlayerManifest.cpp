@@ -297,13 +297,10 @@ bool FAdaptiveStreamingPlayer::SelectManifest()
 		check(Manifest == nullptr);
 		if (ManifestType != EMediaFormatType::Unknown)
 		{
-			TArray<FTimespan> SeekablePositions;
 			TSharedPtrTS<IManifest> NewPresentation = ManifestReader->GetManifest();
 			check(NewPresentation.IsValid());
 
 			PlaybackState.SetSeekableRange(NewPresentation->GetSeekableTimeRange());
-			NewPresentation->GetSeekablePositions(SeekablePositions);
-			PlaybackState.SetSeekablePositions(SeekablePositions);
 			PlaybackState.SetTimelineRange(NewPresentation->GetTotalTimeRange());
 			PlaybackState.SetDuration(NewPresentation->GetDuration());
 
@@ -382,10 +379,7 @@ void FAdaptiveStreamingPlayer::UpdateManifest()
 {
 	if (Manifest.IsValid())
 	{
-		TArray<FTimespan> SeekablePositions;
 		PlaybackState.SetSeekableRange(Manifest->GetSeekableTimeRange());
-		Manifest->GetSeekablePositions(SeekablePositions);
-		PlaybackState.SetSeekablePositions(SeekablePositions);
 		PlaybackState.SetTimelineRange(Manifest->GetTotalTimeRange());
 		PlaybackState.SetDuration(Manifest->GetDuration());
 	}

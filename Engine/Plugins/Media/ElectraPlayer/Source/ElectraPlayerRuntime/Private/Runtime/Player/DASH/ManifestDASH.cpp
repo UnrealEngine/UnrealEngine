@@ -402,15 +402,6 @@ FTimeRange FManifestDASH::GetPlaybackRange(EPlaybackRangeType InRangeType) const
 	return Manifest.IsValid() ? Manifest->GetPlayTimesFromURI(InRangeType) : FTimeRange();
 }
 
-void FManifestDASH::GetSeekablePositions(TArray<FTimespan>& OutPositions) const
-{
-	TSharedPtrTS<FManifestDASHInternal> Manifest(CurrentManifest);
-	if (Manifest.IsValid())
-	{
-		Manifest->GetSeekablePositions(OutPositions);
-	}
-}
-
 FTimeValue FManifestDASH::GetDuration() const
 {
 	TSharedPtrTS<FManifestDASHInternal> Manifest(CurrentManifest);

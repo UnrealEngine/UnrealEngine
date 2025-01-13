@@ -799,7 +799,6 @@ public:
 	FTimeValue GetAnchorTime() const;
 	FTimeRange GetTotalTimeRange() const;
 	FTimeRange GetSeekableTimeRange() const;
-	void GetSeekablePositions(TArray<FTimespan>& OutPositions) const;
 	FTimeValue GetDuration() const;
 	void PrepareDefaultStartTime();
 	FTimeValue GetDefaultStartTime() const;

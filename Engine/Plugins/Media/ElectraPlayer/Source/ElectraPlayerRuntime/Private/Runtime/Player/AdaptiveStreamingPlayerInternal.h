@@ -271,7 +271,6 @@ struct FPlaybackState
 	TArray<FTrackMetadata>					VideoTracks;
 	TArray<FTrackMetadata>					AudioTracks;
 	TArray<FTrackMetadata>					SubtitleTracks;
-	TArray<FTimespan>						SeekablePositions;
 	FTimeRange								CurrentSegmentDownloadTimeRange[4];	// 0=video, 1=audio, 2=subtitiles, 3=UNSUPPORTED
 
 
@@ -284,17 +283,6 @@ struct FPlaybackState
 	{
 		FScopeLock lock(&Lock);
 		OutRange = SeekableRange;
-	}
-
-	void SetSeekablePositions(const TArray<FTimespan>& InSeekablePositions)
-	{
-		FScopeLock lock(&Lock);
-		SeekablePositions = InSeekablePositions;
-	}
-	void GetSeekablePositions(TArray<FTimespan>& OutSeekablePositions) const
-	{
-		FScopeLock lock(&Lock);
-		OutSeekablePositions = SeekablePositions;
 	}
 
 	void SetTimelineRange(const FTimeRange& TimeRange)
@@ -1160,7 +1148,6 @@ public:
 	FTimeValue GetPlayPosition() const override;
 	void GetTimelineRange(FTimeRange& OutRange) const override;
 	void GetSeekableRange(FTimeRange& OutRange) const override;
-	void GetSeekablePositions(TArray<FTimespan>& OutPositions) const override;
 	bool HasEnded() const override;
 	bool IsSeeking() const override;
 	bool IsBuffering() const override;

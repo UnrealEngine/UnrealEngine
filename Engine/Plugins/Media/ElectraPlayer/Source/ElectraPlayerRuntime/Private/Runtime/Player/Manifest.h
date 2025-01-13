@@ -317,12 +317,6 @@ namespace Electra
 		virtual FTimeRange GetPlaybackRange(EPlaybackRangeType InRangeType) const = 0;
 
 		/**
-		 * Returns the timestamps of the segments from the video or audio track (if no video is present).
-		 * Segments are required to start with a keyframe and can thus be used to start playback with.
-		 */
-		virtual void GetSeekablePositions(TArray<FTimespan>& OutPositions) const = 0;
-
-		/**
 		 * Returns the duration of the assets on the timeline.
 		 * Typically this is the difference of the end and start values of the total time range
 		 * unless this is a Live presentation for which the duration will be set to infinite.

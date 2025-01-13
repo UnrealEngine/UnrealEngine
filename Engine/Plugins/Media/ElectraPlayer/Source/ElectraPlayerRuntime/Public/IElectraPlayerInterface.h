@@ -42,9 +42,7 @@ public:
 		PlayListData,
 		LicenseKeyData,
 		PlaystartPosFromSeekPositions,
-		MediaMetadataUpdate,
-		CustomAnalyticsMetric,
-		Android_VideoSurface,
+		CustomAnalyticsMetric
 	};
 	virtual Electra::FVariantValue QueryOptions(EOptionType Type, const Electra::FVariantValue& Param = Electra::FVariantValue()) = 0;
 
@@ -269,8 +267,6 @@ public:
 	virtual bool Seek(const FTimespan& Time, const FSeekParam& Param) = 0;
 	virtual void SetFrameAccurateSeekMode(bool bEnableFrameAccuracy) = 0;
 
-	virtual void ModifyOptions(const Electra::FParamDict& InOptionsToSetOrChange, const Electra::FParamDict& InOptionsToClear) = 0;
-
 	struct FAudioTrackFormat
 	{
 		uint32 BitsPerSample;
@@ -319,8 +315,6 @@ public:
 
 	virtual Electra::FVariantValue GetMediaInfo(FName InInfoName) const = 0;
 	virtual TSharedPtr<TMap<FString, TArray<TSharedPtr<Electra::IMediaStreamMetadata::IItem, ESPMode::ThreadSafe>>>, ESPMode::ThreadSafe> GetMediaMetadata() const = 0;
-
-	virtual void NotifyOfOptionChange() = 0;
 
 	struct FStreamBufferInfo
 	{

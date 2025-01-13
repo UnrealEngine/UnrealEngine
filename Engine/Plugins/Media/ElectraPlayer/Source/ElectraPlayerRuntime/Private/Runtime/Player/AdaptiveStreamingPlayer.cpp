@@ -695,17 +695,6 @@ void FAdaptiveStreamingPlayer::GetSeekableRange(FTimeRange& OutRange) const
 
 //-----------------------------------------------------------------------------
 /**
- * Fills the provided array with time values that can be seeked to. These are segment start times from the video (or audio if there is no video) track.
- *
- * @param OutPositions
- */
-void FAdaptiveStreamingPlayer::GetSeekablePositions(TArray<FTimespan>& OutPositions) const
-{
-	PlaybackState.GetSeekablePositions(OutPositions);
-}
-
-//-----------------------------------------------------------------------------
-/**
  * Returns the timeline range.
  *
  * @param OutRange
