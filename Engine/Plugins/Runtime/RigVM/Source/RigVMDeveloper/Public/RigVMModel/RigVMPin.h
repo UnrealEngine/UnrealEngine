@@ -365,6 +365,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UScriptStruct* GetScriptStruct() const;
 
+	// Returns the parent struct of the data type of the Pin
+	UFUNCTION(BlueprintCallable, Category = RigVMPin)
+	UScriptStruct* GetParentScriptStruct(const URigVMUnitNode* FallbackNode) const;
+
 	// Returns the enum of the data type of the Pin,
 	// or nullptr otherwise.
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)

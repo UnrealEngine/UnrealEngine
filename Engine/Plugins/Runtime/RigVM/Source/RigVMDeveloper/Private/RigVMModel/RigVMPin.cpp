@@ -1306,7 +1306,7 @@ FString URigVMPin::GetMetaData(FName InKey) const
 		}
 		else
 		{
-			if(const UScriptStruct* Struct = UnitNode->GetScriptStruct())
+			if(const UScriptStruct* Struct = GetParentScriptStruct(UnitNode))
 			{
 				if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
 				{
@@ -1691,6 +1691,23 @@ UObject* URigVMPin::GetCPPTypeObject() const
 UScriptStruct* URigVMPin::GetScriptStruct() const
 {
 	return Cast<UScriptStruct>(GetCPPTypeObject());
+}
+
+UScriptStruct* URigVMPin::GetParentScriptStruct(const URigVMUnitNode* FallbackNode) const
+{
+	if (const URigVMPin* ParentPin = GetParentPin())
+	{
+		if (ParentPin->GetScriptStruct())
+		{
+			return ParentPin->GetScriptStruct();
+		}
+		else
+		{
+			return GetParentScriptStruct(FallbackNode);
+		}
+	}
+
+	return FallbackNode ? FallbackNode->GetScriptStruct() : nullptr;
 }
 
 UEnum* URigVMPin::GetEnum() const

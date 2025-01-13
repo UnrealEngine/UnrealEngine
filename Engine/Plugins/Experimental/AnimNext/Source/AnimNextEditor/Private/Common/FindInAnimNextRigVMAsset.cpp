@@ -2,12 +2,13 @@
 
 #include "FindInAnimNextRigVMAsset.h"
 #include "IWorkspaceEditor.h"
+#include "AnimNextEdGraphNode.h"
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "RigVMModel/RigVMGraph.h"
 #include "EdGraph/RigVMEdGraph.h"
-#include "UncookedOnlyUtils.h"
 #include "GraphEditor.h"
+#include "RigVMModel/RigVMGraph.h"
+#include "UncookedOnlyUtils.h"
 
 #define LOCTEXT_NAMESPACE "FindInAnimNextRigVMAsset"
 
@@ -84,8 +85,40 @@ void SFindInAnimNextRigVMAsset::MatchTokens(const TArray<FString>& Tokens)
 }
 
 bool SFindInAnimNextRigVMAsset::MatchTokensInNode(const UEdGraphNode* Node, const TArray<FString>& Tokens)
-{
-	// For now no type-specific node matching
+{	
+	// Search all animnext node pins to see if any graphs are referenced. If so add them to the search list
+	if (const UAnimNextEdGraphNode* AnimNextEdGraphNode = Cast<UAnimNextEdGraphNode>(Node))
+	{
+		for (const UEdGraphPin* Pin : AnimNextEdGraphNode->Pins)
+		{
+			if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
+			{
+				if (URigVMPin* RigVMPin = AnimNextEdGraphNode->FindModelPinFromGraphPin(Pin))
+				{
+					if (UClass* PinClass = Cast<UClass>(RigVMPin->GetCPPTypeObject()))
+					{
+						if (PinClass->IsChildOf<UAnimNextRigVMAsset>() || RigVMPin->GetMetaData("GetAllowedClasses") == "/Script/AnimNextAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses")
+						{
+							// Search referenced asset if already loaded, don't change return value as this node still technically failed the search
+							const FSoftObjectPath ObjectPath(RigVMPin->GetDefaultValue());
+							if (UAnimNextRigVMAsset* AnimNextRigVMAsset = Cast<UAnimNextRigVMAsset>(ObjectPath.ResolveObject()))
+							{
+								if (UAnimNextRigVMAssetEditorData* AnimNextRigVMAssetEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
+								{
+									TArray<UEdGraph*> ContainedGraphs = AnimNextRigVMAssetEditorData->GetAllEdGraphs();
+									for (const UEdGraph* ContainedGraph : ContainedGraphs)
+									{
+										MatchTokensInGraph(ContainedGraph, Tokens);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
 	return false;
 }
 
