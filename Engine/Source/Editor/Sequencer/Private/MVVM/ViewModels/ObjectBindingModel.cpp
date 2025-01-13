@@ -845,7 +845,7 @@ void FObjectBindingModel::HandleAddTrackSubMenuNew(FMenuBuilder& AddTrackMenuBui
 			}
 			else
 			{
-				KeyableMenuData.MenuName = FObjectEditorUtils::GetCategoryFName(Property).ToString();
+				KeyableMenuData.MenuName = FObjectEditorUtils::GetCategory(Property);
 			}
 
 			PropertiesTraversed.Add(Property);
