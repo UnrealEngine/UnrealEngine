@@ -157,23 +157,11 @@ CUTF8String CFunction::GetDecoratedName(uint16_t StrFlags) const
 
     // we omit the full qualifier for async functions, at least for now, because
     // this gets included in the name of structures and gets overly verbose
-    if ((StrFlags & uint16_t(EFunctionStringFlag::Scoped_)) && !bIsAsync)
+    if ((StrFlags & uint16_t(EFunctionStringFlag::Qualified)) && !bIsAsync)
     {
-        if (StrFlags & uint16_t(EFunctionStringFlag::Qualified))
-        {
-            Builder.Append('(');
-        }
-
+        Builder.Append('(');
         Builder.Append(BaseCoercedOverriddenFunction->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).ToStringView());
-
-        if (StrFlags & uint16_t(EFunctionStringFlag::Qualified))
-        {
-            Builder.Append(":)");
-        }
-        else if (StrFlags & uint16_t(EFunctionStringFlag::QualifiedDotted))
-        {
-            Builder.Append('.');
-        }
+        Builder.Append(":)");
     }
 
     Builder.Append(BaseCoercedOverriddenFunction->AsNameStringView());
@@ -182,11 +170,15 @@ CUTF8String CFunction::GetDecoratedName(uint16_t StrFlags) const
 
     const CFunctionType* Type = Signature.GetFunctionType();
 
+    ETypeStringFlag ParamFlag = (StrFlags & uint16_t(EFunctionStringFlag::QualifiedParams))?
+        ETypeStringFlag::Qualified:
+        ETypeStringFlag::Simple;
+
     auto AppendParams = [&]
     {
         Builder.Append('(');
-        Builder.Append(Type->GetParamsType().AsParamsCode().AsCString());
-        Type->BuildTypeVariableCode(Builder);
+        Builder.Append(Type->GetParamsType().AsParamsCode(ETypeSyntaxPrecedence::Min, ParamFlag).AsCString());
+        Type->BuildTypeVariableCode(Builder, ParamFlag);
         Builder.Append(')');
     };
 

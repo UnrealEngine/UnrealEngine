@@ -189,16 +189,23 @@ void CClass::CreateNegativeFunction(const CFunction& PositiveFunction) const
     CreateNegativeMemberFunction(*_NegativeClass, PositiveFunction);
 }
 
-CUTF8String CClass::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CClass::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     if (GetParentScope()->GetKind() != CScope::EKind::Function)
     {
-        return CNominalType::AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable);
+        return CNominalType::AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag);
     }
     CUTF8StringBuilder Builder;
-    CSymbol Name = GetParentScope()->GetScopeName();
-    Builder.Append(Name.AsStringView());
-
+    if (Flag == ETypeStringFlag::Qualified)
+    {
+        CUTF8String Name = GetQualifiedNameString(*GetParentScope()->ScopeAsDefinition());
+        Builder.Append(Name.AsCString());
+    } 
+    else
+    {
+        CSymbol Name = GetParentScope()->GetScopeName();
+        Builder.Append(Name.AsStringView());
+    }
     Builder.Append('(');
 
     const TArray<STypeVariableSubstitution>* InstTypeVariables;
@@ -228,7 +235,7 @@ CUTF8String CClass::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArra
         {
             Type = InstTypeVariable._NegativeType;
         }
-        Builder.Append(Type->AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable));
+        Builder.Append(Type->AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag));
     }
 
     Builder.Append(')');

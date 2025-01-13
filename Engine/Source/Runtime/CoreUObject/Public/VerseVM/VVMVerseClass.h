@@ -234,6 +234,14 @@ public:
 	UPROPERTY()
 	TArray<TFieldPath<FProperty>> PropertiesWrittenByInitCDO;
 
+	// Store a mapping from all previous function mangled names used by the
+	// code generator to the current version of name mangling.  Store
+	// NAME_None if there are multiple possible current versions for any
+	// previous version.  If a previous function mangled name matches the
+	// current mangled name, nothing is stored.
+	UPROPERTY()
+	TMap<FName, FName> FunctionMangledNames;
+
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */
 	FString PreviousPathName;
@@ -306,6 +314,77 @@ public:
 	 * @param IterationFlags Additional options used when iterating over Verse Function properties
 	 */
 	COREUOBJECT_API void ForEachVerseFunction(UObject* Object, TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags = EFieldIterationFlags::None);
+
+	COREUOBJECT_API FName GetFunctionMangledName(FName MangledName)
+	{
+		if (FName* NewMangledName = FindFunctionMangledName(MangledName))
+		{
+			return *NewMangledName;
+		}
+		return MangledName;
+	}
+
+	COREUOBJECT_API FName* FindFunctionMangledName(FName MangledName)
+	{
+		if (FName* NewMangledName = FindClassFunctionMangledName(MangledName))
+		{
+			return NewMangledName;
+		}
+		if (FName* NewMangledName = FindInterfaceFunctionMangledName(MangledName))
+		{
+			return NewMangledName;
+		}
+		return nullptr;
+	}
+
+	COREUOBJECT_API FName* FindInterfaceFunctionMangledName(FName MangledName)
+	{
+		for (const FImplementedInterface& Interface : Interfaces)
+		{
+			if (UVerseClass* SuperVerseClass = Cast<UVerseClass>(Interface.Class))
+			{
+				if (FName* NewMangledName = SuperVerseClass->FunctionMangledNames.Find(MangledName))
+				{
+					// @note there may not be two interface methods where one does not override
+					// the other that share the same old mangled name, as the function name is
+					// based on the base overridden definition.
+					return NewMangledName;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	COREUOBJECT_API FName* FindClassFunctionMangledName(FName MangledName)
+	{
+		if (FName* NewMangledName = FunctionMangledNames.Find(MangledName))
+		{
+			return NewMangledName;
+		}
+		if (UVerseClass* SuperVerseClass = Cast<UVerseClass>(GetSuperClass()))
+		{
+			return SuperVerseClass->FindClassFunctionMangledName(MangledName);
+		}
+		return nullptr;
+	}
+
+	COREUOBJECT_API void AddFunctionMangledNames(FName OldMangledName, FName NewMangledName)
+	{
+		if (OldMangledName != NewMangledName)
+		{
+			if (FName* OtherNewMangledName = FindFunctionMangledName(OldMangledName))
+			{
+				if (*OtherNewMangledName != NewMangledName)
+				{
+					FunctionMangledNames.Add(OldMangledName, NAME_None);
+				}
+			}
+			else
+			{
+				FunctionMangledNames.Add(OldMangledName, NewMangledName);
+			}
+		}
+	}
 
 	/**
 	 * Returns a VerseFunction value given its display name

@@ -39,7 +39,7 @@ namespace uLang
         return static_cast<CExprScopedAccessLevelDefinition*>(CDefinition::GetIrNode(bForce));
     }
 
-    CUTF8String CScopedAccessLevelDefinition::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+    CUTF8String CScopedAccessLevelDefinition::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
     {
         CUTF8StringBuilder Builder;
         Builder.Append("scoped{");

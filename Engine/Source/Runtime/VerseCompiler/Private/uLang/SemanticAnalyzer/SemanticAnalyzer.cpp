@@ -8518,7 +8518,7 @@ private:
         auto&& UserAccessorAsString = [](const CFunction* Func)
         {
             CUTF8StringBuilder Result;
-            Result.AppendFormat("%s", Func->GetDecoratedName(uint16_t(EFunctionStringFlag::NoScope_)).AsCString());
+            Result.AppendFormat("%s", Func->GetDecoratedName(static_cast<uint16_t>(EFunctionStringFlag::Simple)).AsCString());
             Func->_Signature.GetFunctionType()->BuildEffectAttributeCode(Result);
             Result.AppendFormat(":%s", Func->_Signature.GetReturnType()->AsCode().AsCString());
             return Result.MoveToString();

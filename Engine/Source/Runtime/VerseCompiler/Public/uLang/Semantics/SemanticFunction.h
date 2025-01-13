@@ -17,16 +17,11 @@ namespace uLang
 
 enum class EFunctionStringFlag : uint16_t
 {
-    Qualified        = 1<<1,  // Prepends the scope `(/MyModule:)` (unless async or native) and then the name of the function
-    QualifiedDotted  = 1<<2,  // Prepends the scope `MyModule.` (unless async or native) and then the name of the function
-
-    // Common sets
-    NoScope_        = 0x0,              // function(:Type1,:Type2)
-    Overload_       = Qualified,        // (/MyModule:)function(:Type1,:Type2)
-    OverloadDotted_ = QualifiedDotted,  // MyModule.function(:Type1,:Type2)
-
-    // Masks
-    Scoped_         = Qualified|QualifiedDotted
+    Simple            = 0x0,  // function(:Type1,:Type2)
+    Qualified         = 1<<1, // Prepends the scope `(/MyModule:)` (unless async or native) and then the name of the function
+    QualifiedParams   = 1<<2, // Preform similar qualification of parameters
+    QualifiedVersion1 = Qualified,
+    QualifiedVersion2 = Qualified|QualifiedParams
 };
 
 /* No longer used, but good ideas
@@ -164,7 +159,7 @@ public:
     TOptional<const CNominalType*> GetMaybeContextType() const;
 
     /** Returns a decorated name for this function that includes its signature, for use in overloading. */
-    CUTF8String GetDecoratedName(uint16_t StrFlags = uint16_t(EFunctionStringFlag::Overload_)) const;
+    CUTF8String GetDecoratedName(uint16_t StrFlags = uint16_t(EFunctionStringFlag::QualifiedVersion2)) const;
 
     /* Returns the qualifier in canonical form */
     CUTF8String GetQualifier() const;

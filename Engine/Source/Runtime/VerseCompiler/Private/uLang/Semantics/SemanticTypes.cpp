@@ -51,8 +51,12 @@ SmallDefinitionArray CNormalType::FindTypeMember(const CSymbol& MemberName, EMem
 // CNominalType
 //=======================================================================================
 
-CUTF8String CNominalType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CNominalType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
+    if (Flag == ETypeStringFlag::Qualified)
+    {
+        return GetQualifiedNameString(*Definition());
+    }
     return Definition()->AsNameStringView();
 }
 
@@ -87,13 +91,13 @@ COptionType::COptionType(CSemanticProgram& Program, const CTypeBase* ValueType)
 //=======================================================================================
 // CTypeType
 //=======================================================================================
-CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     const CNormalType& NegativeType = _NegativeType->GetNormalType();
     const CNormalType& PositiveType = _PositiveType->GetNormalType();
     if (!bLinkable && &NegativeType == &PositiveType)
     {
-        return NegativeType.AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable).AsCString();
+        return NegativeType.AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag).AsCString();
     }
     if (&NegativeType == &GetProgram()._falseType)
     {
@@ -102,17 +106,17 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
             return "type";
         }
         const char* const KeywordString = RequiresCastable() ? "castable_subtype" : "subtype";
-        return CUTF8String("%s(%s)", KeywordString, PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable).AsCString());
+        return CUTF8String("%s(%s)", KeywordString, PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     if (_PositiveType == &GetProgram()._anyType)
     {
-        return CUTF8String("supertype(%s)", NegativeType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable).AsCString());
+        return CUTF8String("supertype(%s)", NegativeType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     // There isn't a good single expression to represent this.
     return CUTF8String(
         "type(%s, %s)",
-        NegativeType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable).AsCString(),
-        PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable).AsCString());
+        NegativeType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString(),
+        PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
 }
 
 
@@ -120,21 +124,21 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
 // CTupleType
 //=======================================================================================
 
-CUTF8String CTupleType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CTupleType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     CUTF8StringBuilder DestCode;
     DestCode.Append("tuple(");
-    DestCode.Append(AsParamsCode(OuterPrecedence, VisitedFlowTypes, false, bLinkable));
+    DestCode.Append(AsParamsCode(OuterPrecedence, VisitedFlowTypes, false, bLinkable, Flag));
     DestCode.Append(')');
     return DestCode.MoveToString();
 }
 
-CUTF8String CTupleType::AsParamsCode(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool WithColon) const
+CUTF8String CTupleType::AsParamsCode(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool WithColon, ETypeStringFlag Flag) const
 {
-    return AsParamsCode(OuterPrecedence, VisitedFlowTypes, WithColon, false);
+    return AsParamsCode(OuterPrecedence, VisitedFlowTypes, WithColon, false, Flag);
 }
 
-CUTF8String CTupleType::AsParamsCode(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool WithColon, bool bLinkable) const
+CUTF8String CTupleType::AsParamsCode(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool WithColon, bool bLinkable, ETypeStringFlag Flag) const
 {
     CUTF8StringBuilder DestCode;
     for (int32_t ElementIndex = 0; ElementIndex < _Elements.Num(); ++ElementIndex)
@@ -144,7 +148,7 @@ CUTF8String CTupleType::AsParamsCode(ETypeSyntaxPrecedence OuterPrecedence, TArr
         {
             DestCode.Append(':');
         }
-        DestCode.Append(Element->AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable));
+        DestCode.Append(Element->AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag));
         if (ElementIndex + 1 < _Elements.Num())
         {
             DestCode.Append(',');
@@ -239,7 +243,7 @@ const CTypeBase* CFunctionType::GetOrCreateParamType(CSemanticProgram& Program, 
     return GetOrCreateParamTypeImpl(Program, uLang::Move(ParamTypes), FirstNamedIndex);
 }
 
-void CFunctionType::BuildTypeVariableCode(CUTF8StringBuilder& Builder, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+void CFunctionType::BuildTypeVariableCode(CUTF8StringBuilder& Builder, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     const char* TypeVariableSeparator = " where ";
     for (const CTypeVariable* TypeVariable : GetTypeVariables())
@@ -250,7 +254,7 @@ void CFunctionType::BuildTypeVariableCode(CUTF8StringBuilder& Builder, TArray<co
         }
         Builder.Append(TypeVariableSeparator);
         TypeVariableSeparator = ",";
-        Builder.Append(TypeVariable->AsCodeRecursive(ETypeSyntaxPrecedence::Min, VisitedFlowTypes, bLinkable).AsCString());
+        Builder.Append(TypeVariable->AsCodeRecursive(ETypeSyntaxPrecedence::Min, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
 }
 
@@ -267,7 +271,7 @@ void CFunctionType::BuildEffectAttributeCode(CUTF8StringBuilder& Builder) const
     }
 }
 
-void CFunctionType::BuildParameterBlockCode(CUTF8StringBuilder& Builder, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+void CFunctionType::BuildParameterBlockCode(CUTF8StringBuilder& Builder, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     Builder.Append('(');
 
@@ -276,27 +280,26 @@ void CFunctionType::BuildParameterBlockCode(CUTF8StringBuilder& Builder, TArray<
     {
         Builder.Append(ParamSeparator);
         ParamSeparator = ",";
-
         Builder.Append(':');
-        Builder.Append(ParamType->AsCodeRecursive(ETypeSyntaxPrecedence::Definition, VisitedFlowTypes, false));
+        Builder.Append(ParamType->AsCodeRecursive(ETypeSyntaxPrecedence::Definition, VisitedFlowTypes, false, Flag));
     }
 
-    BuildTypeVariableCode(Builder, VisitedFlowTypes, bLinkable);
+    BuildTypeVariableCode(Builder, VisitedFlowTypes, bLinkable, Flag);
 
     Builder.Append(')');
 
     BuildEffectAttributeCode(Builder);
 }
 
-CUTF8String CFunctionType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CFunctionType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     CUTF8StringBuilder DestCode;
     if (_TypeVariables.Num() || _Effects != EffectSets::FunctionDefault)
     {
         DestCode.Append("type{_");
-        BuildParameterBlockCode(DestCode, VisitedFlowTypes, bLinkable);
+        BuildParameterBlockCode(DestCode, VisitedFlowTypes, bLinkable, Flag);
         DestCode.Append(':');
-        DestCode.Append(_ReturnType.AsCodeRecursive(ETypeSyntaxPrecedence::Definition, VisitedFlowTypes, bLinkable));
+        DestCode.Append(_ReturnType.AsCodeRecursive(ETypeSyntaxPrecedence::Definition, VisitedFlowTypes, bLinkable, Flag));
         DestCode.Append('}');
     }
     else
@@ -306,9 +309,9 @@ CUTF8String CFunctionType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence
         {
             DestCode.Append('(');
         }
-        DestCode.Append(_ParamsType->AsCodeRecursive(ETypeSyntaxPrecedence::To, VisitedFlowTypes, bLinkable));
+        DestCode.Append(_ParamsType->AsCodeRecursive(ETypeSyntaxPrecedence::To, VisitedFlowTypes, bLinkable, Flag));
         DestCode.Append("->");
-        DestCode.Append(_ReturnType.AsCodeRecursive(ETypeSyntaxPrecedence::To, VisitedFlowTypes, bLinkable));
+        DestCode.Append(_ReturnType.AsCodeRecursive(ETypeSyntaxPrecedence::To, VisitedFlowTypes, bLinkable, Flag));
         if (bNeedsParentheses)
         {
             DestCode.Append(')');
@@ -332,7 +335,7 @@ bool CFunctionType::CanBeCalledFromPredicts() const
 // CIntType
 //=======================================================================================
 
-CUTF8String CIntType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CIntType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     if (GetMin().IsInfinity() && GetMax().IsInfinity())
     {
@@ -374,7 +377,7 @@ CUTF8String CIntType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TAr
 // CFloatType
 //=======================================================================================
 
-CUTF8String CFloatType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CFloatType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     if (GetMin() == -INFINITY && std::isnan(GetMax()))
     {
@@ -522,7 +525,7 @@ const CNormalType& CFlowType::GetNormalType() const
     return GetChild()->GetNormalType();
 }
 
-CUTF8String CFlowType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CFlowType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     // Guard against trying to print types that have cycles via flow types.
     if (VisitedFlowTypes.Contains(this))
@@ -533,14 +536,14 @@ CUTF8String CFlowType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
     else
     {
         const int32_t Index = VisitedFlowTypes.Add(this);
-        const CUTF8String Result = GetChild()->AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable);
+        const CUTF8String Result = GetChild()->AsCodeRecursive(OuterPrecedence, VisitedFlowTypes, bLinkable, Flag);
         ULANG_ASSERT(Index == VisitedFlowTypes.Num() - 1);
         VisitedFlowTypes.Pop();
         return Result;
     }
 }
 
-CUTF8String CNamedType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
+CUTF8String CNamedType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const
 {
     CUTF8StringBuilder Builder;
     bool bNeedsParentheses = OuterPrecedence >= ETypeSyntaxPrecedence::Definition;
@@ -551,7 +554,7 @@ CUTF8String CNamedType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, T
     Builder.Append('?')
            .Append(_Name.AsStringView())
            .Append(':')
-           .Append(_ValueType->AsCodeRecursive(ETypeSyntaxPrecedence::Definition, VisitedFlowTypes, bLinkable));
+           .Append(_ValueType->AsCodeRecursive(ETypeSyntaxPrecedence::Definition, VisitedFlowTypes, bLinkable, Flag));
     if (_HasValue)
     {
         Builder.Append(" = ...");

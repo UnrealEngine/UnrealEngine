@@ -24,7 +24,7 @@ public:
 
     CUnknownType(const CSymbol& Name, CScope& EnclosingScope) : CNormalType(ETypeKind::Unknown, EnclosingScope.GetProgram()), _Name(Name) {}
 
-    virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence /*OuterPrecedence*/, TArray<const CFlowType*>& /*VisitedFlowTypes*/, bool bLinkable) const override { return "$unknown"; }
+    virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence /*OuterPrecedence*/, TArray<const CFlowType*>& /*VisitedFlowTypes*/, bool bLinkable, ETypeStringFlag Flag) const override { return "$unknown"; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
