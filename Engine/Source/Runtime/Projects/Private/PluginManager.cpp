@@ -1444,6 +1444,25 @@ bool FPluginManager::ConfigureEnabledPlugins()
 					PluginsListStr.ParseIntoArray(PluginsList, TEXT(","));
 				}
 
+				TArray<FString> PluginListFilenames;
+				PluginsList.RemoveAll([&PluginListFilenames](const FString& ExceptPluginName)
+				{
+					if (ExceptPluginName.EndsWith(TEXT(".txt")))
+					{
+						PluginListFilenames.Add(ExceptPluginName);
+						return true;
+					}
+					return false;
+				});
+
+				for (const FString& PluginListFilename : PluginListFilenames)
+				{
+					FFileHelper::LoadFileToStringWithLineVisitor(*PluginListFilename, [&PluginsList](FStringView Line)
+					{
+						PluginsList.Add(FString(Line));
+					});
+				}
+
 				TArray<FString> WildcardPluginsList;
 				PluginsList.RemoveAll([&WildcardPluginsList](const FString& ExceptPluginName)
 				{

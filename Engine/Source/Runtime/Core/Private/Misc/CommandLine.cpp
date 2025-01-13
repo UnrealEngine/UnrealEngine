@@ -79,22 +79,44 @@ bool FCommandLine::Set(const TCHAR* NewCommandLine)
 
 	FCString::Strncpy( CmdLine, NewCommandLine, UE_ARRAY_COUNT(CmdLine) );
 	FCString::Strncpy(LoggingCmdLine, NewCommandLine, UE_ARRAY_COUNT(LoggingCmdLine));
+
 	// If configured as part of the build, strip out any unapproved args
 	ApplyCommandLineAllowList();
 
 	bIsInitialized = true;
 	CmdLineVersion++;
 
+	// Check that the command line doesn't exceed our internal storage limit
+	int NewCommandLineLength = FCString::Strlen(NewCommandLine);
+	if (NewCommandLineLength >= UE_ARRAY_COUNT(CmdLine))
+	{
+		FText ErrorMessage = FText::Format(NSLOCTEXT("Engine", "CmdLineTooLong", "Error: Command-line exceeds internal storage limit.\nLength = {0}\nLimit={1}"),
+			NewCommandLineLength, int32(UE_ARRAY_COUNT(CmdLine)-1));
+#if !UE_BUILD_SHIPPING
+		// We can't call FApp::IsUnattended, because command line setting can be called before FApp::IsUnattended can read from the command line
+		if (!FParse::Param(FCommandLine::Get(), TEXT("UNATTENDED")))
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
+			return false;
+		}
+#endif
+		UE_LOG(LogInit, Fatal, TEXT("%s"), *ErrorMessage.ToString());
+	}
+
 	// Check for the '-' that normal ones get converted to in Outlook. It's important to do it AFTER the command line is initialized
 	if (StringHasBadDashes(NewCommandLine))
 	{
-		FText ErrorMessage = FText::Format(NSLOCTEXT("Engine", "ComdLineHasInvalidChar", "Error: Command-line contains an invalid '-' character, likely pasted from an email.\nCmdline = {0}"), FText::FromString(NewCommandLine));
+		FText ErrorMessage = FText::Format(NSLOCTEXT("Engine", "CmdLineHasInvalidChar", "Error: Command-line contains an invalid '-' character, likely pasted from an email.\nCmdline = {0}"),
+			FText::FromString(NewCommandLine));
 #if !UE_BUILD_SHIPPING
-		FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
-		return false;
-#else
-		UE_LOG(LogInit, Fatal, TEXT("%s"), *ErrorMessage.ToString());
+		// We can't call FApp::IsUnattended, because command line setting can be called before FApp::IsUnattended can read from the command line
+		if (!FParse::Param(FCommandLine::Get(), TEXT("UNATTENDED")))
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
+			return false;
+		}
 #endif
+		UE_LOG(LogInit, Fatal, TEXT("%s"), *ErrorMessage.ToString());
 	}
 
 	return true;

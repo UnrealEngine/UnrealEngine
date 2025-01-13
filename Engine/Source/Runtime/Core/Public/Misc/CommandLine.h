@@ -23,11 +23,7 @@
 struct FCommandLine
 {
 	/** maximum size of the command line */
-#if WITH_EDITOR
-	static constexpr inline uint32 MaxCommandLineSize = 20480;
-#else
 	static constexpr inline uint32 MaxCommandLineSize = 16384;
-#endif
 
 	/** 
 	 * Resets FCommandLine to an uninitialised state as if Set() has never been called
