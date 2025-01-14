@@ -8745,6 +8745,18 @@ private:
                     return;
                 }
 
+                if (AttributedExprType == CAttributable::EAttributableScope::Function
+                    && AttributeSource == EAttributeSource::Name
+                    && AttrClass == _Program->_predictsClass)
+                {
+                    AppendGlitch(
+                        AttributeExpr,
+                        EDiagnostic::ErrSemantic_InvalidAttributeScope,
+                        CUTF8String("`<predicts>` cannot be used with a function's name; to write a <predicts> function, "
+                                    "add `<predicts>` to the function's list of effects instead."));
+                    return;
+                }
+
                 // For the definition of parametric type functions, we need to allow some 
                 // attributes through so eventually they can be moved to the class type.
                 CAttributable::EAttributableScope NewAttributedExprType = AttributedExprType;
