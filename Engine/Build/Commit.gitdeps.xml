@@ -71693,6 +71693,7 @@
     <File Name="Engine/Plugins/Experimental/Animation/RigMapper/Content/Utilities/BP_RigMapperLinkedDefinitions_AssetActions.uasset" Hash="891116d08d365b575a4d41f88870ba0f88b2eaaa" />
     <File Name="Engine/Plugins/Experimental/Animation/SkeletalMeshModelingTools/Content/SkeletalMeshGizmoMaterial.uasset" Hash="4338a7809f37379900e34b0987d0addaa879035b" />
     <File Name="Engine/Plugins/Experimental/Animation/SkeletalMeshModelingTools/Resources/Icon128.png" Hash="432993770ab21715b9e130923c5327f4716856be" />
+    <File Name="Engine/Plugins/Experimental/Animation/SkeletalMeshMorphTargetEditingTools/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Content/CanvasMaterial.uasset" Hash="277b5824ac6af95c311334f878a5b70cc4e4e07c" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Content/ColorPickerAlphaMask.uasset" Hash="9f22e71233822e71427e571daac01a675d1878b8" />
     <File Name="Engine/Plugins/Experimental/Avalanche/Content/ColorPickerBrightnessSaturdationMaterial.uasset" Hash="2e3cef289346cee8e8d7b28a93bbd6d59bcc0b67" />
