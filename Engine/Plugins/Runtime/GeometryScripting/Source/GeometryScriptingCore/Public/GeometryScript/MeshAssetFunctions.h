@@ -12,6 +12,30 @@ class UStaticMesh;
 class UDynamicMesh;
 class UMaterialInterface;
 
+/** A set of options on how to handle the situation where the bone hierarchy on a skeletal geometry does not match the
+  * reference skeleton on the skeletal asset being copied to. Does not apply when copying geometry to static meshes.
+  */
+UENUM(BlueprintType)
+enum class EGeometryScriptBoneHierarchyMismatchHandling : uint8
+{
+	/** Do nothing to fix the mismatch. This is dangerous and should not be used lightly. The reference skeleton and the geometry's 
+	  * bone hierarchy may not match, resulting in visual glitches during rendering. */
+	DoNothing = 0,
+	
+	/** Remap the bone bindings and bone hierarchy on the geometry to match the reference skeleton. If no bone information is present
+	  * then all vertices are mapped to the root bone. 
+	  */
+	RemapGeometryToReferenceSkeleton = 1,
+	
+	/** Generate a new reference skeleton on the skeletal mesh asset that matches the bone hierarchy of the geometry being copied in.
+	  * Note that virtual bones are not retained from the old reference skeleton.  
+	  * If no bone information is present, then a ref skeleton is created, with a single root bone at the origin, and all vertices bound
+	  * to that root bone. 
+	  * No attempt is made to ensure that this reference skeleton is compatible with the skeleton object. If this is a requirement, then
+	  * it is the user's responsibility to ensure they are.
+	  */
+	CreateNewReferenceSkeleton = 2
+};
 
 
 USTRUCT(BlueprintType)
@@ -72,10 +96,16 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptCopyMeshToAssetOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bEnableRemoveDegenerates = false;
 
-	/** Remap the bone indices to match the asset. This requires the source mesh to have bone information present. If no bone information is present
-	 *  then all bone weights are mapped to the root.
-	 */
+	/** An option that specifies, for skeletal mesh assets, how mismatches between the existing reference skeleton on the asset, and the bone
+	  * hierarchy stored on the geometry are handled. By default, no attempt is made to resolve this mismatch.
+	  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptBoneHierarchyMismatchHandling BoneHierarchyMismatchHandling = EGeometryScriptBoneHierarchyMismatchHandling::DoNothing;
+	
+	/** Deprecated. Use BoneHierarchyMismatchHandling instead.
+	 */
+	// UE_DEPRECATED(5.6, "Deprecated. Use BoneHierarchyMismatchHandling instead.")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Deprecated)
 	bool bRemapBoneIndicesToMatchAsset = false;
 
 	/** Use the original vertex order found in the source data. This is useful if the inbound mesh was originally non-manifold, and needs to keep

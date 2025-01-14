@@ -899,11 +899,24 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 		GEditor->BeginTransaction(LOCTEXT("UpdateSkeletalMesh", "Update Skeletal Mesh"));
 	}
 
+	// If this option is set, override the bone hierarchy mismatch settings and warn the user that we're doing so.
+	if (Options.bRemapBoneIndicesToMatchAsset)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs,
+			LOCTEXT("RemapBoneIndicesToMatchAssetDeprecated", "The bRemapBoneIndicesToMatchAsset option is deprecated. Use BoneHierarchyMismatchHandling instead."));
+		Options.BoneHierarchyMismatchHandling = EGeometryScriptBoneHierarchyMismatchHandling::RemapGeometryToReferenceSkeleton;
+	}
+
 	// make sure transactional flag is on for this asset
 	ToSkeletalMeshAsset->SetFlags(RF_Transactional);
 
 	verify(ToSkeletalMeshAsset->Modify());
 
+	if (Options.bDeferMeshPostEditChange == false)
+	{
+		ToSkeletalMeshAsset->PreEditChange(nullptr);
+	}
+	
 	// Ensure we have enough LODInfos to cover up to the requested LOD.
 	for (int32 LODIndex = ToSkeletalMeshAsset->GetLODNum(); LODIndex <= TargetLOD.LODIndex; LODIndex++)
 	{
@@ -926,7 +939,7 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 	// to root, since we can't verify that any current skin binding is valid.
 	TArray<int32> BoneRemapping;
 	const FDynamicMesh3& Mesh{FromDynamicMesh->GetMeshRef()}; 
-	if (Options.bRemapBoneIndicesToMatchAsset && Mesh.HasAttributes() && Mesh.Attributes()->HasBones())
+	if (Options.BoneHierarchyMismatchHandling == EGeometryScriptBoneHierarchyMismatchHandling::RemapGeometryToReferenceSkeleton && Mesh.HasAttributes() && Mesh.Attributes()->HasBones())
 	{
 		const FDynamicMeshBoneNameAttribute* SrcBoneNames = Mesh.Attributes()->GetBoneNames();
 		TArray<FName> DstBoneNames = ToSkeletalMeshAsset->GetRefSkeleton().GetRawRefBoneNames();
@@ -960,25 +973,76 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 		Converter.Convert(&ReadMesh, *MeshDescription, !Options.bEnableRecomputeTangents);
 	});
 
-	if (Options.bRemapBoneIndicesToMatchAsset)
+	bool bForceRootBinding = false;
+	
+	switch (Options.BoneHierarchyMismatchHandling)
 	{
+	case EGeometryScriptBoneHierarchyMismatchHandling::DoNothing:
+		break;
+		
+	case EGeometryScriptBoneHierarchyMismatchHandling::RemapGeometryToReferenceSkeleton:
 		if (!BoneRemapping.IsEmpty())
 		{
 			FSkeletalMeshOperations::RemapBoneIndicesOnSkinWeightAttribute(*MeshDescription, BoneRemapping);
 		}
 		else
 		{
-			using namespace UE::AnimationCore;
-			FBoneWeight RootWeight(0, 1.0f);
-			FBoneWeights RootBinding = FBoneWeights::Create({RootWeight});
-			for (const FName AttributeName: MeshAttributes.GetSkinWeightProfileNames())
-			{
-				FSkinWeightsVertexAttributesRef SkinWeights(MeshAttributes.GetVertexSkinWeights(AttributeName));
+			bForceRootBinding = true;
+		}
+		break;
+	case EGeometryScriptBoneHierarchyMismatchHandling::CreateNewReferenceSkeleton:
+		// We only grab ref skeleton from LOD 0. As of now, it is left to the user to ensure that bone hierarchies
+		// for lower LODs are a strict subset of the ref skeleton (either being created). This restriction may be
+		// lifted in the future and automatic fixing/rejection performed. 
+		if (TargetLOD.LODIndex == 0)
+		{
+			static const FName RootBoneName("Root");
+			FReferenceSkeleton RefSkeleton;
 
-				for (FVertexID VertexID: MeshDescription->Vertices().GetElementIDs())
+			{
+				// Scoped here so that the modifier's destructor can complete the construction of the ref skeleton.
+				FReferenceSkeletonModifier Modifier(RefSkeleton, nullptr);
+				
+				if (MeshAttributes.GetNumBones())
 				{
-					SkinWeights.Set(VertexID, RootBinding);
+					// For now, we assume the bone hierarchy is consistent and can construct a well-formed ref skeleton.
+					FSkeletalMeshAttributesShared::FBoneNameAttributesConstRef BoneNames(MeshAttributes.GetBoneNames());
+					FSkeletalMeshAttributesShared::FBoneParentIndexAttributesConstRef BoneParents(MeshAttributes.GetBoneParentIndices());
+					FSkeletalMeshAttributesShared::FBonePoseAttributesConstRef BonePoses(MeshAttributes.GetBonePoses());
+
+					for (int32 BoneIndex = 0; BoneIndex < MeshAttributes.GetNumBones(); BoneIndex++)
+					{
+						Modifier.Add(FMeshBoneInfo(BoneNames.Get(BoneIndex), BoneNames.Get(BoneIndex).ToString(), BoneParents.Get(BoneIndex)),
+							BonePoses.Get(BoneIndex));
+					}
 				}
+				else
+				{
+					Modifier.Add(FMeshBoneInfo(RootBoneName, RootBoneName.ToString(), INDEX_NONE), FTransform::Identity);
+					bForceRootBinding = true;
+				}
+			}
+
+			ToSkeletalMeshAsset->SetRefSkeleton(RefSkeleton);
+			ToSkeletalMeshAsset->CalculateInvRefMatrices();
+		}
+		break;
+	}
+
+	if (bForceRootBinding)
+	{
+		MeshAttributes.BoneAttributes();
+		
+		using namespace UE::AnimationCore;
+		FBoneWeight RootWeight(0, 1.0f);
+		FBoneWeights RootBinding = FBoneWeights::Create({RootWeight});
+		for (const FName AttributeName: MeshAttributes.GetSkinWeightProfileNames())
+		{
+			FSkinWeightsVertexAttributesRef SkinWeights(MeshAttributes.GetVertexSkinWeights(AttributeName));
+
+			for (FVertexID VertexID: MeshDescription->Vertices().GetElementIDs())
+			{
+				SkinWeights.Set(VertexID, RootBinding);
 			}
 		}
 	}
