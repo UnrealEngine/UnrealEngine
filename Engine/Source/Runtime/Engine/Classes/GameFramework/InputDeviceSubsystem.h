@@ -199,12 +199,20 @@ public:
 	 * Returns the most recently used FInputDeviceId for the given platform user id.
 	 * 
 	 * This will be INPUTDEVICEID_NONE if there is no known device for the given user.
+	 * 
+	 * @param InUserId	The platform user to find the most recent device for
+	 * @param OfType	The type of input device to filter by. If unspecified, then the latest device regardless of its type will be returned.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Input Devices", meta = (ReturnDisplayName = "Latest Device Id"))
-	ENGINE_API FInputDeviceId GetMostRecentlyUsedInputDeviceId(const FPlatformUserId InUserId) const;
+	ENGINE_API FInputDeviceId GetMostRecentlyUsedInputDeviceId(const FPlatformUserId InUserId, const EHardwareDevicePrimaryType OfType = EHardwareDevicePrimaryType::Unspecified) const;
 	
 	UFUNCTION(BlueprintCallable, Category = "Input Devices")
 	ENGINE_API FHardwareDeviceIdentifier GetInputDeviceHardwareIdentifier(const FInputDeviceId InputDevice) const;
+
+	/**
+	 * Returns the latest used input device for a specific type of hardware
+	 */
+	ENGINE_API FInputDeviceId GetLatestDeviceOfType(const FPlatformUserId InUserId, const EHardwareDevicePrimaryType OfType) const;
 
 	/** A delegate that is fired when a platform user changes what Hardware Input device they are using */
 	UPROPERTY(BlueprintAssignable, Category = "Input Devices")
@@ -257,7 +265,9 @@ protected:
 	UPROPERTY(Transient)
 	TSet<FInputDevicePropertyHandle> PropertiesPendingRemoval;
 	
-	/** A map of an input device to it's most recent hardware device identifier */
+	/**
+	 * A map of an input device to it's most recent hardware device identifier
+	 */
 	TMap<FInputDeviceId, FHardwareDeviceIdentifier> LatestInputDeviceIdentifiers;
 
 	/**
@@ -265,19 +275,19 @@ protected:
 	 */
 	struct FLatestInputDeviceData
 	{
-		/** The input device ID of the latest device used */
+		/**
+		 * The most recently used input device by this user
+		 */
 		FInputDeviceId LatestDeviceId = INPUTDEVICEID_NONE;
-
-		/** The latest hardware device ID for the input device last used by the platform user. */
-		FHardwareDeviceIdentifier HardwareDeviceId = FHardwareDeviceIdentifier::Invalid;
-
-		bool operator==(const FLatestInputDeviceData& Other) const
-		{
-			return LatestDeviceId == Other.LatestDeviceId && HardwareDeviceId == Other.HardwareDeviceId;
-		}
+		
+		/**
+		 * A map of the latest used input device of each type for a single user.
+		 * This allows us to query the most recently used device of a specific type for the player
+		 */
+		TMap<EHardwareDevicePrimaryType, FInputDeviceId> LatestDevices;
 	};
 	
-	/** A map of platform user's to their most recent hardware device identifier */
+	/** A map of platform user's to their most recent hardware device identifiers */
 	TMap<FPlatformUserId, FLatestInputDeviceData> LatestUserDeviceIdentifiers;
 
 	/** An input processor that is used to determine the most recently used hardware device for each user*/

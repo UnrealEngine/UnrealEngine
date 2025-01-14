@@ -378,7 +378,9 @@ void XInputInterface::SetChannelValue( int32 ControllerId, const FForceFeedbackC
 
 	UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get();
 	check(DeviceSubsystem);
-	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetMostRecentlyUsedInputDeviceId(UserId);
+	
+	// Get the latest gamepad input device
+	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetLatestDeviceOfType(UserId, EHardwareDevicePrimaryType::Gamepad);
 	
 	if (ControllerId >= 0 && ControllerId < MAX_NUM_XINPUT_CONTROLLERS)
 	{
@@ -421,7 +423,7 @@ void XInputInterface::SetChannelValues( int32 ControllerId, const FForceFeedback
 
 	UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get();
 	check(DeviceSubsystem);
-	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetMostRecentlyUsedInputDeviceId(UserId);
+	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetLatestDeviceOfType(UserId, EHardwareDevicePrimaryType::Gamepad);
 	
 	if (ControllerId >= 0 && ControllerId < MAX_NUM_XINPUT_CONTROLLERS)
 	{
@@ -432,11 +434,20 @@ void XInputInterface::SetChannelValues( int32 ControllerId, const FForceFeedback
 			const FInputDeviceId CurrentDeviceId = InternalDeviceIdMappings.FindDeviceId(ControllerState.ControllerId);
 
 			if (ControllerState.bIsConnected &&
-				ControllerState.LastUsedValidPlatformUserId == UserId &&
-				CurrentDeviceId.IsValid() && CurrentDeviceId == MostRecentDevice)
+				ControllerState.LastUsedValidPlatformUserId == UserId)
 			{
-				ControllerState.ForceFeedback = Values;
-			}	
+				if (CurrentDeviceId.IsValid() && CurrentDeviceId == MostRecentDevice)
+				{
+					ControllerState.ForceFeedback = Values;
+				}
+				// Ensure that other gamepads mapped to this user are zero'd out if they are not currently active for force feedback
+				// This way you don't get a controller which is stuck in a force feedback loop if you change devices mid-effect if there are
+				// multiple devices mapped to the same user
+				else
+				{
+					ControllerState.ForceFeedback = FForceFeedbackValues();
+				}
+			}			
 		}		
 	}
 }
