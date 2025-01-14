@@ -349,6 +349,8 @@ void InjectMainPS(
 #include "LightGridCommon.ush"
 #include "LightData.ush"
 
+#include "LightFunctionAtlas/LightFunctionAtlasCommon.usf"
+
 //int VirtualShadowMapId;
 StructuredBuffer<uint> BatchedLocalLights;
 uint MaxBatchedLocalLights;
@@ -397,6 +399,7 @@ void InjectBatchMainPS(
 							ShadowFactor *= VirtualShadowMapSample.ShadowFactor;
 						}
 #endif
+
 						if (VolumeCascadeIndex == 1)
 						{
 							float FinalLerpFactor = GetBorderLerpFactor(Input.Vertex.UV, Input.LayerIndex);
@@ -405,7 +408,12 @@ void InjectBatchMainPS(
 							ShadowFactor = lerp(0.0f, ShadowFactor, FinalLerpFactor);
 						}
 
-						float3 Lighting = LightData.Color / PI * Attenuation * ShadowFactor;
+						FLightFunctionColor LightFunctionColor = 1.0f;
+					#if	USE_LIGHT_FUNCTION_ATLAS
+						LightFunctionColor = GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
+					#endif
+
+						float3 Lighting = LightFunctionColor * LightData.Color / PI * Attenuation * ShadowFactor;
 
 						float DirectionalLightContribution = 0;
 						AccumulateSHLighting(NormalizedLightVector, Lighting, DirectionalLightContribution,
