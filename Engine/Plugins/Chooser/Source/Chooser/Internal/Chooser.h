@@ -165,6 +165,9 @@ public:
 	// deprecated in favor of RootChooser
 	UPROPERTY()
 	TObjectPtr<UChooserTable> ParentTable;
+	
+	UPROPERTY()
+	float EditorResultsColumnWidth = 300;
 
 	UPROPERTY()
 	uint32 Version = 0;

@@ -92,6 +92,9 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category=Base)
 	bool bDisabled = false;
+	
+	UPROPERTY()
+	float EditorColumnWidth = 200;
 #endif
 };
 

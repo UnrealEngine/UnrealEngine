@@ -1075,7 +1075,8 @@ void FChooserTableEditor::UpdateTableColumns()
 	if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
 	{
 		HeaderRow->AddColumn(SHeaderRow::Column("Result")
-						.ManualWidth(300)
+						.ManualWidth_Lambda([Chooser]() { return Chooser->EditorResultsColumnWidth; } )
+						.OnWidthChanged_Lambda([Chooser](float NewWidth) { Chooser->EditorResultsColumnWidth = NewWidth; })
 						.HeaderContent()
 						[
 							SNew(SVerticalBox)
@@ -1103,7 +1104,9 @@ void FChooserTableEditor::UpdateTableColumns()
 		
 		HeaderRow->AddColumn(SHeaderRow::FColumn::FArguments()
 			.ColumnId(ColumnId)
-			.ManualWidth(200)
+			.ManualWidth(Column.EditorColumnWidth)
+			.ManualWidth_Lambda([&Column]() { return Column.EditorColumnWidth; } )
+			.OnWidthChanged_Lambda([&Column](float NewWidth) { Column.EditorColumnWidth = NewWidth; })
 			.HeaderComboVisibility(EHeaderComboVisibility::Ghosted)
 			.HeaderContent()
 			[
