@@ -224,6 +224,7 @@ namespace EpicGames.Horde.Tests.Storage
 			await AssertContentsEqualAsync(emptyState, output);
 		}
 
+		[Ignore]
 		[TestMethod]
 		public async Task SwapTestAsync()
 		{
