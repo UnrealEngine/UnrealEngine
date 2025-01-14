@@ -139,6 +139,7 @@ void RenderHardwareRayTracingShortRangeAO(
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->SceneTextures = SceneTextures;
+		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
 		PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 		PassParameters->MaxScreenTraceFraction = MaxScreenTraceFraction;
 		PassParameters->NumRays = NumPixelRays;
