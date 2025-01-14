@@ -416,7 +416,9 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 							}
 						}
 
-						if (bIsInCDO && OwnerType && Property->HasAnyPropertyFlags(CPF_RequiredParm))
+						// It is possible for the property and owner types to differ during re-instancing
+						// when a new CDO is created. Skip tracking in this case.
+						if (bIsInCDO && OwnerType && Property->HasAnyPropertyFlags(CPF_RequiredParm) && OwnerType->IsChildOf(Property->GetOwnerStruct()))
 						{
 							UE::FInitializedPropertyValueState(OwnerType, Owner).Set(Property);
 						}
