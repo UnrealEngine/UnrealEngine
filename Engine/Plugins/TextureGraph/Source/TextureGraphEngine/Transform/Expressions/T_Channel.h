@@ -6,6 +6,16 @@
 #include "FxMat/FxMaterial.h"
 #include "Model/Mix/MixUpdateCycle.h"
 #include <DataDrivenShaderPlatformInfo.h>
+#include "T_Channel.generated.h"
+
+UENUM(BlueprintType)
+enum class EColorChannel : uint8
+{
+	Red		= 0		UMETA(DisplayName = "Red"),
+	Green	= 1		UMETA(DisplayName = "Green"),
+	Blue	= 2		UMETA(DisplayName = "Blue"),
+	Alpha	= 3		UMETA(DisplayName = "Alpha"),
+};
 
 //////////////////////////////////////////////////////////////////////////
 /// Basic Channel Op
@@ -20,11 +30,8 @@ public:
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
-	{
-		return IsPCPlatform(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
-	}
-	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -68,7 +75,7 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-/// Basic Channel Op
+/// Channel Combiner
 //////////////////////////////////////////////////////////////////////////
 class TEXTUREGRAPHENGINE_API FSH_ChannelCombiner : public FSH_Base
 {
@@ -84,8 +91,33 @@ public:
 		SHADER_PARAMETER_TEXTURE(Texture2D, SourceAlpha)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool						ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return true; }
-	static void						ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& params, FShaderCompilerEnvironment& env) {}
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
+};
+
+//////////////////////////////////////////////////////////////////////////
+/// Channel Combiner
+//////////////////////////////////////////////////////////////////////////
+class FVar_SwizzleDstChannelRed : SHADER_PERMUTATION_INT("DST_CHANNEL_RED", 4);
+class FVar_SwizzleDstChannelGreen : SHADER_PERMUTATION_INT("DST_CHANNEL_GREEN", 4);
+class FVar_SwizzleDstChannelBlue : SHADER_PERMUTATION_INT("DST_CHANNEL_BLUE", 4);
+class FVar_SwizzleDstChannelAlpha : SHADER_PERMUTATION_INT("DST_CHANNEL_ALPHA", 4);
+
+class TEXTUREGRAPHENGINE_API FSH_ChannelSwizzle : public FSH_Base
+{
+public:
+	DECLARE_GLOBAL_SHADER(FSH_ChannelSwizzle);
+	SHADER_USE_PARAMETER_STRUCT(FSH_ChannelSwizzle, FSH_Base);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FStandardSamplerStates, SamplerStates)
+		SHADER_PARAMETER_TEXTURE(Texture2D, SourceTexture)
+	END_SHADER_PARAMETER_STRUCT()
+
+	using FPermutationDomain = TShaderPermutationDomain<FVar_SwizzleDstChannelRed, FVar_SwizzleDstChannelGreen, FVar_SwizzleDstChannelBlue, FVar_SwizzleDstChannelAlpha>;
+public:
+	TEXTURE_ENGINE_DEFAULT_PERMUTATION;
+	TEXTUREGRAPH_ENGINE_DEFAULT_COMPILATION_ENV;
 };
 
 //////////////////////////////////////////////////////////////////////////

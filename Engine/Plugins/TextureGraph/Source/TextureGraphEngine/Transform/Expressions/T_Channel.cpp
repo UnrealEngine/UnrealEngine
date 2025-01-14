@@ -14,3 +14,5 @@ IMPLEMENT_GLOBAL_SHADER(FSH_ChannelSplitter_Blue, "/Plugin/TextureGraph/Expressi
 IMPLEMENT_GLOBAL_SHADER(FSH_ChannelSplitter_Alpha, "/Plugin/TextureGraph/Expressions/Expression_ChannelSplitter.usf", "FSH_ChannelSplitter_Alpha", SF_Pixel);
 
 IMPLEMENT_GLOBAL_SHADER(FSH_ChannelCombiner, "/Plugin/TextureGraph/Expressions/Expression_ChannelCombiner.usf", "FSH_ChannelCombiner", SF_Pixel);
+
+IMPLEMENT_GLOBAL_SHADER(FSH_ChannelSwizzle, "/Plugin/TextureGraph/Expressions/Expression_ChannelSwizzle.usf", "FSH_ChannelSwizzle", SF_Pixel);
