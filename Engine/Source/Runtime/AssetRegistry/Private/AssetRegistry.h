@@ -147,6 +147,9 @@ public:
 	DECLARE_DERIVED_EVENT(UAssetRegistryImpl, IAssetRegistry::FScanEndedEvent, FScanEndedEvent);
 	virtual FScanEndedEvent& OnScanEnded() override;
 
+	DECLARE_DERIVED_EVENT(UAssetRegistryImpl, IAssetRegistry::FKnownGathersCompleteEvent, FKnownGathersCompleteEvent);
+	virtual FKnownGathersCompleteEvent& OnKnownGathersComplete() override;
+
 	virtual void AssetCreated(UObject* NewAsset) override;
 	virtual void AssetDeleted(UObject* DeletedAsset) override;
 	virtual void AssetRenamed(const UObject* RenamedAsset, const FString& OldObjectPath) override;
@@ -415,6 +418,9 @@ private:
 
 	/** The delegate to execute scanning has ended */
 	FScanEndedEvent ScanEndedEvent;
+
+	/** The delegate to execute when each batch of searching/gathering is complete */
+	FKnownGathersCompleteEvent KnownGathersCompleteEvent;
 
 	/** Storage for events that will be broadcast later on the game thread. Only safe
 	 *  to access under the DeferredEventsCriticalSection. 
