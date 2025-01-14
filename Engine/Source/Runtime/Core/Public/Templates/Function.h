@@ -782,6 +782,14 @@ public:
 	}
 
 	/**
+	 * Tests if the TFunction is callable.
+	 */
+	FORCEINLINE bool IsSet() const
+	{
+		return Super::IsSet();
+	}
+
+	/**
 	 * Nullptr equality operator.
 	 */
 	FORCEINLINE bool operator==(TYPE_OF_NULLPTR) const
@@ -896,6 +904,14 @@ public:
 	 * Tests if the TUniqueFunction is callable.
 	 */
 	FORCEINLINE explicit operator bool() const
+	{
+		return Super::IsSet();
+	}
+
+	/**
+	 * Tests if the TUniqueFunction is callable.
+	 */
+	FORCEINLINE bool IsSet() const
 	{
 		return Super::IsSet();
 	}

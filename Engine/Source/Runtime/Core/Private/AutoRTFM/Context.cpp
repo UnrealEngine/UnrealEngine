@@ -495,12 +495,12 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 				break;
 
 			case EContextStatus::AbortedByCascadingAbort:
-				ASSERT(!CascadingRetryTransactionWork);
+				ASSERT(!CascadingRetryTransactionWork.IsSet());
 				Result = ETransactionResult::AbortedByCascade;
 				break;
 
 			case EContextStatus::AbortedByCascadingRetry:
-				ASSERT(CascadingRetryTransactionWork);
+				ASSERT(CascadingRetryTransactionWork.IsSet());
 
 				// Clean up the transaction to get it ready for re-execution.
 				ClearTransactionStatus();
