@@ -1556,7 +1556,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	Request->StepResult = EContentRequestStepResult::Waiting;
 
 	auto MountPaksWorkFunc =
-		[ContentPaths = BundleInfo.ContentPaths.ContentPaths
+		[ContentPaths = GetPakMountList(Request, BundleInfo)
 		, LogVerbosityOverride = Request->LogVerbosityOverride]() mutable
 	{
 		return MountPaksInList(ContentPaths, LogVerbosityOverride);
@@ -1824,9 +1824,23 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 	Request->StepResult = EContentRequestStepResult::Done;
 }
 
-bool FDefaultInstallBundleManager::AllowIoStoreOnDemandMount(FContentRequestRef Request, FBundleInfo& BundleInfo)
+bool FDefaultInstallBundleManager::AllowIoStoreOnDemandMount(FContentRequestRef Request, const FBundleInfo& BundleInfo)
 {
 	return true;
+}
+
+TArray<FString> FDefaultInstallBundleManager::GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo)
+{
+	TArray<FString> PakList;
+	for (const FString& Path : BundleInfo.ContentPaths.ContentPaths)
+	{
+		if (Path.EndsWith(TEXTVIEW(".pak")))
+		{
+			PakList.Add(Path);
+		}
+	}
+
+	return PakList;
 }
 
 void FDefaultInstallBundleManager::WaitForShaderCache(FContentRequestRef Request)
