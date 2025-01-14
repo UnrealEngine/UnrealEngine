@@ -306,6 +306,12 @@ namespace LumenReflections
 	{
 		return FMath::Max(CVarLumenReflectionTemporalMaxFramesAccumulated.GetValueOnRenderThread(), 1);
 	}
+
+	void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED"), Substrate::IsStochasticLightingEnabled() ? 1 : 0);
+	}
 };
 
 bool LumenReflections::UseSurfaceCacheFeedback()
@@ -391,6 +397,7 @@ class FReflectionTileClassificationMarkCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWDownsampledDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledClosureIndex)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWReflectionClearTileIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWReflectionResolveTileIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWReflectionTracingTileIndirectArgs)
@@ -419,7 +426,7 @@ class FReflectionTileClassificationMarkCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 };
 
@@ -466,7 +473,7 @@ class FReflectionTileClassificationBuildListsCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 	}
 };
@@ -507,7 +514,7 @@ class FReflectionClearNeighborTileCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 	}
 };
@@ -522,6 +529,7 @@ class FReflectionGenerateRaysCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWRayBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWDownsampledDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledClosureIndex)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWRayTraceDistance)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(float, MaxTraceDistance)
@@ -547,7 +555,7 @@ class FReflectionGenerateRaysCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 };
 
@@ -563,6 +571,7 @@ class FLumenReflectionResolveCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWSpecularIndirectDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWBackgroundVisibility)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<float3>, TraceBackgroundVisibility)
+		SHADER_PARAMETER(uint32, ClosureIndex)
 		SHADER_PARAMETER(uint32, NumSpatialReconstructionSamples)
 		SHADER_PARAMETER(float, SpatialReconstructionKernelRadius)
 		SHADER_PARAMETER(float, SpatialReconstructionRoughnessScale)
@@ -582,6 +591,11 @@ class FLumenReflectionResolveCS : public FGlobalShader
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 
 	class FSpatialReconstruction : SHADER_PERMUTATION_BOOL("USE_SPATIAL_RECONSTRUCTION");
@@ -634,7 +648,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 
 	const bool bFrontLayer = FrontLayerReflectionGBuffer != nullptr;
 	const FIntPoint EffectiveTextureResolution = bFrontLayer ? SceneTextures.Config.Extent : Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
-	const uint32 ClosureCount = bFrontLayer ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
+	const uint32 TracedClosureCount = (bFrontLayer || Substrate::IsStochasticLightingActive()) ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
 
 	const FIntPoint ResolveTileViewportDimensions(
 		FMath::DivideAndRoundUp(View.ViewRect.Size().X, GReflectionResolveTileSize), 
@@ -654,8 +668,8 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 		FMath::DivideAndRoundUp(EffectiveTextureResolution.X, TracingTileSize),
 		FMath::DivideAndRoundUp(EffectiveTextureResolution.Y, TracingTileSize));
 
-	const int32 NumResolveTiles = ResolveTileBufferDimensions.X * ResolveTileBufferDimensions.Y * ClosureCount;
-	const int32 NumTracingTiles = TracingTileBufferDimensions.X * TracingTileBufferDimensions.Y * ClosureCount;
+	const int32 NumResolveTiles = ResolveTileBufferDimensions.X * ResolveTileBufferDimensions.Y * TracedClosureCount;
+	const int32 NumTracingTiles = TracingTileBufferDimensions.X * TracingTileBufferDimensions.Y * TracedClosureCount;
 
 	FRDGBufferRef ReflectionClearTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumResolveTiles), TEXT("Lumen.Reflections.ReflectionClearTileData"));
 	FRDGBufferRef ReflectionResolveTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumResolveTiles), TEXT("Lumen.Reflections.ReflectionResolveTileData"));
@@ -664,10 +678,11 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	FRDGBufferRef ReflectionResolveTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflections.ReflectionResolveTileIndirectArgs"));
 	FRDGBufferRef ReflectionTracingTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflections.ReflectionTracingTileIndirectArgs"));
 
-	FRDGTextureDesc ResolveTileUsedDesc = FRDGTextureDesc::Create2DArray(ResolveTileBufferDimensions, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
+	FRDGTextureDesc ResolveTileUsedDesc = FRDGTextureDesc::Create2DArray(ResolveTileBufferDimensions, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount);
 	FRDGTextureRef ResolveTileUsed = GraphBuilder.CreateTexture(ResolveTileUsedDesc, TEXT("Lumen.Reflections.ResolveTileUsed"));
 
 	{
+		FRDGTextureUAVRef RWDownsampledClosureIndex = Substrate::IsStochasticLightingEnabled() ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 		FRDGTextureUAVRef RWDownsampledDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledDepth), ERDGUnorderedAccessViewFlags::SkipBarrier);
 		FRDGBufferUAVRef RWReflectionClearTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionClearTileIndirectArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		FRDGBufferUAVRef RWReflectionResolveTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionResolveTileIndirectArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -678,6 +693,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 		{
 			FReflectionTileClassificationMarkCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionTileClassificationMarkCS::FParameters>();
 			PassParameters->RWDownsampledDepth = RWDownsampledDepth;
+			PassParameters->RWDownsampledClosureIndex = RWDownsampledClosureIndex;
 			PassParameters->RWReflectionClearTileIndirectArgs = RWReflectionClearTileIndirectArgs;
 			PassParameters->RWReflectionResolveTileIndirectArgs = RWReflectionResolveTileIndirectArgs;
 			PassParameters->RWReflectionTracingTileIndirectArgs = RWReflectionTracingTileIndirectArgs;
@@ -707,7 +723,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
-					FIntVector(ResolveTileViewportDimensions.X, ResolveTileViewportDimensions.Y, ClosureCount));
+					FIntVector(ResolveTileViewportDimensions.X, ResolveTileViewportDimensions.Y, TracedClosureCount));
 			}
 		};
 
@@ -758,7 +774,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	};
 
 	ReflectionTileClassificationBuildLists(false);
-	if (Substrate::IsSubstrateEnabled() && !bFrontLayer)
+	if (Substrate::IsSubstrateEnabled() && !(bFrontLayer || Substrate::IsStochasticLightingActive()))
 	{
 		ReflectionTileClassificationBuildLists(true);
 	}
@@ -791,7 +807,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 		// When using downsampled tracing, dispatch for all layers rather using linear sparse set of tiles (i.e., ClosureTilePerThreadDispatchIndirectBuffer) 
 		// for easing logic within the TileClassificationBuildList shader
 		FIntVector DispatchCount = FComputeShaderUtils::GetGroupCount(TracingTileViewportDimensions, FReflectionTileClassificationBuildListsCS::GetGroupSize());
-		DispatchCount.Z = ClosureCount;
+		DispatchCount.Z = TracedClosureCount;
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("TileClassificationBuildTracingLists"),
@@ -836,6 +852,7 @@ class FLumenReflectionDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<UNORM float>, NumFramesAccumulatedHistoryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VelocityTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, SceneDepthHistory)
+		SHADER_PARAMETER(uint32, ClosureIndex)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
 		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
@@ -864,7 +881,7 @@ class FLumenReflectionDenoiserTemporalCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 	}
 
@@ -890,11 +907,13 @@ class FLumenReflectionDenoiserClearCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTileParameters, ReflectionTileParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWResolvedSpecular)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWSpecularAndSecondMoment)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWFinalRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWBackgroundVisibility)
 		SHADER_PARAMETER(uint32, bClearToSceneColor)
+		SHADER_PARAMETER(uint32, ClosureIndex)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FClearFinalRadianceAndBackgroundVisibility : SHADER_PERMUTATION_BOOL("CLEAR_FINAL_RADIANCE_AND_BACKGROUND_VISIBILITY");
@@ -907,7 +926,7 @@ class FLumenReflectionDenoiserClearCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
 };
 
@@ -930,6 +949,7 @@ class FLumenReflectionDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, SpatialFilterNumSamples)
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
 		SHADER_PARAMETER(uint32, bCompositeSceneColor)
+		SHADER_PARAMETER(uint32, ClosureIndex)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FFrontLayerTranslucency : SHADER_PERMUTATION_BOOL("FRONT_LAYER_TRANSLUCENCY");
@@ -967,7 +987,7 @@ class FLumenReflectionDenoiserSpatialCS : public FGlobalShader
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		LumenReflections::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 	}
 
@@ -1048,7 +1068,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	{
 		BufferSize = Substrate::GetSubstrateTextureResolution(View, BufferSize);
 	}
-	const uint32 ClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
+
+	const uint32 TracedClosureCount = Substrate::IsStochasticLightingActive() ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
+	const uint32 ResolvedClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
 
 	const bool bUseFarField = LumenReflections::UseFarField(*View.Family);
 	const float NearFieldMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
@@ -1069,13 +1091,16 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	ReflectionTracingParameters.NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bUseFarField);
 	ReflectionTracingParameters.NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bUseFarField);
 
-	FRDGTextureDesc RayBufferDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+	FRDGTextureDesc RayBufferDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 	ReflectionTracingParameters.RayBuffer = GraphBuilder.CreateTexture(RayBufferDesc, TEXT("Lumen.Reflections.ReflectionRayBuffer"));
 
-	FRDGTextureDesc DownsampledDepthDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+	FRDGTextureDesc DownsampledDepthDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 	ReflectionTracingParameters.DownsampledDepth = GraphBuilder.CreateTexture(DownsampledDepthDesc, TEXT("Lumen.Reflections.ReflectionDownsampledDepth"));
 
-	FRDGTextureDesc RayTraceDistanceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+	FRDGTextureDesc DownsampledClosureIndexDesc(FRDGTextureDesc::Create2D(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
+	ReflectionTracingParameters.DownsampledClosureIndex = Substrate::IsStochasticLightingEnabled() ? GraphBuilder.CreateTexture(DownsampledClosureIndexDesc, TEXT("Lumen.Reflections.DownsampledClosureIndex")) : nullptr;
+
+	FRDGTextureDesc RayTraceDistanceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 	ReflectionTracingParameters.RayTraceDistance = GraphBuilder.CreateTexture(RayTraceDistanceDesc, TEXT("Lumen.Reflections.RayTraceDistance"));
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
@@ -1109,6 +1134,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FReflectionGenerateRaysCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionGenerateRaysCS::FParameters>();
 		PassParameters->RWRayBuffer = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayBuffer));
 		PassParameters->RWDownsampledDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledDepth));
+		PassParameters->RWDownsampledClosureIndex = Substrate::IsStochasticLightingEnabled() ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex)) : nullptr;
 		PassParameters->RWRayTraceDistance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayTraceDistance));
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
@@ -1143,22 +1169,22 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			0);
 	}
 
-	FRDGTextureDesc TraceRadianceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+	FRDGTextureDesc TraceRadianceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 	ReflectionTracingParameters.TraceRadiance = GraphBuilder.CreateTexture(TraceRadianceDesc, TEXT("Lumen.Reflections.TraceRadiance"));
 	ReflectionTracingParameters.RWTraceRadiance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.TraceRadiance));
 
-	FRDGTextureDesc TraceHitDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+	FRDGTextureDesc TraceHitDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 	ReflectionTracingParameters.TraceHit = GraphBuilder.CreateTexture(TraceHitDesc, TEXT("Lumen.Reflections.TraceHit"));
 	ReflectionTracingParameters.RWTraceHit = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.TraceHit));
 
 	// Hit lighting requires a few optional buffers
 	if (LumenReflections::UseHitLighting(View, DiffuseIndirectMethod))
 	{
-		FRDGTextureDesc TraceMaterialIdDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+		FRDGTextureDesc TraceMaterialIdDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 		ReflectionTracingParameters.TraceMaterialId = GraphBuilder.CreateTexture(TraceMaterialIdDesc, TEXT("Lumen.Reflections.TraceMaterialId"));
 		ReflectionTracingParameters.RWTraceMaterialId = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.TraceMaterialId));
 
-		FRDGTextureDesc TraceBookmarkDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R32G32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+		FRDGTextureDesc TraceBookmarkDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R32G32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 		ReflectionTracingParameters.TraceBookmark = GraphBuilder.CreateTexture(TraceBookmarkDesc, TEXT("Lumen.Reflections.TraceBookmark"));
 		ReflectionTracingParameters.RWTraceBookmark = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.TraceBookmark));
 	}
@@ -1192,11 +1218,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	const FIntPoint EffectiveViewExtent = FrameTemporaries.ViewExtent;
 
 	FRDGTextureRef ResolvedSpecularIndirect = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2DArray(EffectiveTextureResolution, PF_FloatRGB, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+		FRDGTextureDesc::Create2DArray(EffectiveTextureResolution, PF_FloatRGB, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV, ResolvedClosureCount),
 			bFrontLayer ? TEXT("Lumen.Reflections.FrontLayer.ResolvedSpecularIndirect") : TEXT("Lumen.Reflections.ResolvedSpecularIndirect"));
 
 	FRDGTextureRef ResolvedSpecularIndirectDepth = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2DArray(EffectiveTextureResolution, PF_R16F, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+		FRDGTextureDesc::Create2DArray(EffectiveTextureResolution, PF_R16F, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV, ResolvedClosureCount),
 			bFrontLayer ? TEXT("Lumen.Reflections.FrontLayer.ResolvedSpecularIndirectDepth") : TEXT("Lumen.Reflections.ResolvedSpecularIndirectDepth"));
 
 	const int32 NumReconstructionSamples = FMath::Clamp(FMath::RoundToInt(View.FinalPostProcessSettings.LumenReflectionQuality * GLumenReflectionScreenSpaceReconstructionNumSamples), GLumenReflectionScreenSpaceReconstructionNumSamples, 64);
@@ -1204,13 +1230,13 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	const bool bUseBilaterialFilter = bDenoise && GLumenReflectionBilateralFilter != 0;
 
 	FRDGTextureRef SpecularAndSecondMoment = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2DArray(View.GetSceneTexturesConfig().Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+		FRDGTextureDesc::Create2DArray(View.GetSceneTexturesConfig().Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ResolvedClosureCount),
 		bFrontLayer ? TEXT("Lumen.Reflections.FrontLayer.SpecularAndSecondMoment") : TEXT("Lumen.Reflections.SpecularAndSecondMoment"));
 
 	FRDGTextureUAVRef ResolvedSpecularUAV = GraphBuilder.CreateUAV(ResolvedSpecularIndirect, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 	// Clear tiles which won't be processed
-	if (bDenoise)
+	auto ReflectionDenoiserClear = [&](uint32 ClosureIndex)
 	{
 		FLumenReflectionDenoiserClearCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionDenoiserClearCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
@@ -1221,6 +1247,8 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->RWFinalRadiance = nullptr;
 		PassParameters->RWBackgroundVisibility = nullptr;
 		PassParameters->bClearToSceneColor = 0;
+		PassParameters->ClosureIndex = ClosureIndex;
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 		FLumenReflectionDenoiserClearCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenReflectionDenoiserClearCS::FClearFinalRadianceAndBackgroundVisibility>(false);
@@ -1235,11 +1263,20 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters,
 			ReflectionTileParameters.ClearIndirectArgs,
 			0);
+	};
+
+	if (bDenoise)
+	{
+		const uint32 ClearClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+		for (uint32 ClosureIndex =0;ClosureIndex<ClearClosureCount; ++ClosureIndex)
+		{
+			ReflectionDenoiserClear(ClosureIndex);
+		}
 	}
 
 	// Clear neighboring tile
 	const float SpatialReconstructionKernelRadius = CVarLumenReflectionScreenSpaceReconstructionKernelRadius.GetValueOnRenderThread();
-	const bool bClearNeighborTiles = Substrate::IsSubstrateEnabled() && ClosureCount > 1 && ReflectionTileParameters.ResolveTileUsed;
+	const bool bClearNeighborTiles = Substrate::IsSubstrateEnabled() && ResolvedClosureCount > 1 && ReflectionTileParameters.ResolveTileUsed;
 	if (bClearNeighborTiles)
 	{
 		const uint32 KernelRadiusInPixels = FMath::CeilToInt(LumenReflectionDownsampleFactor * SpatialReconstructionKernelRadius);
@@ -1265,10 +1302,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
-			FIntVector(PassParameters->ResolveTileViewportDimensions.X, PassParameters->ResolveTileViewportDimensions.Y, ClosureCount-1));
+			FIntVector(PassParameters->ResolveTileViewportDimensions.X, PassParameters->ResolveTileViewportDimensions.Y, ResolvedClosureCount-1));
 	}
 
 	// Resolve reflections
+	auto ResolveReflections = [&](uint32 ClosureIndex)
 	{
 		FLumenReflectionResolveCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionResolveCS::FParameters>();
 		PassParameters->RWSpecularIndirect = ResolvedSpecularUAV;
@@ -1290,7 +1328,8 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		}
 		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-		PassParameters->InvSubstrateMaxClosureCount = 1.0f / ClosureCount;
+		PassParameters->InvSubstrateMaxClosureCount = 1.0f / ResolvedClosureCount;
+		PassParameters->ClosureIndex = ClosureIndex;
 
 		const bool bDebug = GVarLumenReflectionsDebug.GetValueOnRenderThread() != 0;
 		if (bDebug)
@@ -1315,6 +1354,14 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters,
 			ReflectionTileParameters.ResolveIndirectArgs,
 			0);
+	};
+
+	{
+		const uint32 ResolveReflectionClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+		for (uint32 ClosureIndex =0;ClosureIndex<ResolveReflectionClosureCount; ++ClosureIndex)
+		{
+			ResolveReflections(ClosureIndex);
+		}
 	}
 
 	FRDGTextureRef SpecularIndirect = ResolvedSpecularIndirect;
@@ -1332,7 +1379,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		DenoiserParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		DenoiserParameters.ReflectionTileParameters = ReflectionTileParameters;
 		DenoiserParameters.ReflectionTracingParameters = ReflectionTracingParameters;
-		DenoiserParameters.InvSubstrateMaxClosureCount = 1.0f / ClosureCount;
+		DenoiserParameters.InvSubstrateMaxClosureCount = 1.0f / ResolvedClosureCount;
 
 		const bool bDebug = GVarLumenReflectionsDebug.GetValueOnRenderThread() != 0;
 		if (bDebug)
@@ -1383,10 +1430,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FRDGTextureRef SceneDepthHistory = View.ViewState->StochasticLighting.SceneDepthHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneDepthHistory) : nullptr;
 
 		FRDGTextureRef NumFramesAccumulated = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2DArray(View.GetSceneTexturesConfig().Extent, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+			FRDGTextureDesc::Create2DArray(View.GetSceneTexturesConfig().Extent, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ResolvedClosureCount),
 			bFrontLayer ? TEXT("Lumen.Reflections.FrontLayer.NumFramesAccumulated") : TEXT("Lumen.Reflections.NumFramesAccumulated"));
 
 		// Temporal accumulation
+		auto TemporalAccumulation = [&](uint32 ClosureIndex)
 		{
 			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 			FRDGTextureRef VelocityTexture = GetIfProduced(SceneTextures.Velocity, SystemTextures.Black);
@@ -1408,6 +1456,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
 			PassParameters->TemporalNeighborhoodClampScale = CVarLumenReflectionsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
 			PassParameters->HistoryDistanceThreshold = GLumenReflectionHistoryDistanceThreshold;
+			PassParameters->ClosureIndex = ClosureIndex;
 
 			FLumenReflectionDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FValidHistory>(SceneDepthHistory != nullptr && SpecularAndSecondMomentHistory != nullptr && bTemporal);
@@ -1423,14 +1472,23 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 				PassParameters,
 				ReflectionTileParameters.ResolveIndirectArgs,
 				0);
+		};
+
+		{
+			const uint32 TemporalAccumulationClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+			for (uint32 ClosureIndex =0;ClosureIndex<TemporalAccumulationClosureCount; ++ClosureIndex)
+			{
+				TemporalAccumulation(ClosureIndex);
+			}
 		}
 
 		// Temporally accumulated specular history and luminance second moment
 		SpecularIndirect = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2DArray(EffectiveTextureResolution, PF_FloatRGBA, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable, ClosureCount),
+			FRDGTextureDesc::Create2DArray(EffectiveTextureResolution, PF_FloatRGBA, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable, ResolvedClosureCount),
 			bFrontLayer ? TEXT("Lumen.Reflections.FrontLayer.SpecularIndirect") : TEXT("Lumen.Reflections.SpecularIndirect"));
 
 		// Spatial filter
+		auto SpatialFilter = [&](uint32 ClosureIndex)
 		{
 			FLumenReflectionDenoiserSpatialCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenReflectionDenoiserSpatialCS::FParameters>();
 			PassParameters->DenoiserParameters = DenoiserParameters;
@@ -1444,6 +1502,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters->SpatialFilterNumSamples = FMath::Clamp(GLumenReflectionBilateralFilterNumSamples, 0, 1024);
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
 			PassParameters->bCompositeSceneColor = 0;
+			PassParameters->ClosureIndex = ClosureIndex;
 
 			FLumenReflectionDenoiserSpatialCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FFrontLayerTranslucency>(bFrontLayer);
@@ -1460,6 +1519,14 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 				PassParameters,
 				ReflectionTileParameters.ResolveIndirectArgs,
 				0);
+		};
+
+		{
+			const uint32 SpatialFilterClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+			for (uint32 ClosureIndex =0;ClosureIndex<SpatialFilterClosureCount; ++ClosureIndex)
+			{
+				SpatialFilter(ClosureIndex);
+			}
 		}
 
 		if (ReflectionState && !View.bStatePrevViewInfoIsReadOnly)
@@ -1578,6 +1645,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	FRDGTextureDesc DownsampledDepthDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
 	ReflectionTracingParameters.DownsampledDepth = GraphBuilder.CreateTexture(DownsampledDepthDesc, TEXT("Lumen.RTTranslucency.DownsampledDepth"));
 
+	FRDGTextureDesc DownsampledClosureIndexDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
+	ReflectionTracingParameters.DownsampledClosureIndex = Substrate::IsStochasticLightingActive() ? GraphBuilder.CreateTexture(DownsampledClosureIndexDesc, TEXT("Lumen.RTTranslucency.DownsampledClosureIndex")) : nullptr;
+
 	FRDGTextureDesc RayTraceDistanceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount));
 	ReflectionTracingParameters.RayTraceDistance = GraphBuilder.CreateTexture(RayTraceDistanceDesc, TEXT("Lumen.RTTranslucency.RayTraceDistance"));
 
@@ -1597,6 +1667,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		FReflectionGenerateRaysCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionGenerateRaysCS::FParameters>();
 		PassParameters->RWRayBuffer = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayBuffer));
 		PassParameters->RWDownsampledDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledDepth));
+		PassParameters->RWDownsampledClosureIndex = Substrate::IsStochasticLightingEnabled() ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex)) : nullptr;
 		PassParameters->RWRayTraceDistance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayTraceDistance));
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
@@ -1702,6 +1773,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PassParameters->RWFinalRadiance = FinalRadianceUAV;
 		PassParameters->RWBackgroundVisibility = BackgroundVisibilityUAV;
 		PassParameters->bClearToSceneColor = bCompositeBackToSceneColor;
+		PassParameters->ClosureIndex = 0;
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 		FLumenReflectionDenoiserClearCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenReflectionDenoiserClearCS::FClearFinalRadianceAndBackgroundVisibility>(true);
@@ -1738,6 +1811,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PassParameters->ReflectionTileParameters = ReflectionTileParameters;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->InvSubstrateMaxClosureCount = 1.0f / ClosureCount;
+		PassParameters->ClosureIndex = 0;
 
 		const bool bDebug = CVarRayTracedTranslucencyDebug.GetValueOnRenderThread() != 0;
 		if (bDebug)
@@ -1848,6 +1922,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
 			PassParameters->TemporalNeighborhoodClampScale = CVarLumenReflectionsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
 			PassParameters->HistoryDistanceThreshold = GLumenReflectionHistoryDistanceThreshold;
+			PassParameters->ClosureIndex = 0;
 
 			FLumenReflectionDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FValidHistory>(SceneDepthHistory != nullptr && SpecularAndSecondMomentHistory != nullptr && bTemporal);
@@ -1879,6 +1954,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			PassParameters->SpatialFilterNumSamples = FMath::Clamp(GLumenReflectionBilateralFilterNumSamples, 0, 1024);
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
 			PassParameters->bCompositeSceneColor = bCompositeBackToSceneColor ? 1 : 0;
+			PassParameters->ClosureIndex = 0;
 
 			FLumenReflectionDenoiserSpatialCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FFrontLayerTranslucency>(true);

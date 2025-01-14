@@ -73,6 +73,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenReflectionTracingParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, RayBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, RayTraceDistance)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DownsampledDepth)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DownsampledClosureIndex)
 
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TraceHit)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TraceRadiance)

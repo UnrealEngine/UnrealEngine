@@ -193,18 +193,26 @@ FSubstrateSampledMaterial GetSampledMaterial(uint2 InPixelCoord, uint ClosureInd
 
 	// Evaluate environment lighting
 	FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(SubstrateBSDFContext, true /*bEnableSpecular*/, Settings);
+	
+	const uint BSDFType = SubstratePixelHeader.SubstrateGetBSDFType();
 
 	FSubstrateSampledMaterial Out = (FSubstrateSampledMaterial)0;
 	Out.bAllowSpatialFilter = true;
 	Out.bIsValid			= true;
 	Out.WorldNormal			= SubstrateGetWorldNormal(SubstratePixelHeader, BSDF, SubstrateAddressing);
+	Out.WorldTangent		= SubstrateGetWorldTangent(SubstratePixelHeader, BSDF, SubstrateAddressing);
 	Out.Roughness			= SubstrateGetBSDFRoughness(BSDF);
-	Out.bNeedResolve		= ClosureCount > 1;
 	Out.bIsSimple			= SubstratePixelHeader.IsSimpleMaterial();
 	Out.bIsSingle			= SubstratePixelHeader.IsSingleMaterial();
-	Out.bIsHair 			= SubstratePixelHeader.IsHair();
+	Out.bIsHair 			= BSDFType == SUBSTRATE_BSDF_TYPE_HAIR;
+	Out.bIsSLW				= BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
+	Out.bIsFirstPerson		= SubstratePixelHeader.IsFirstPerson();
+	Out.bHasSecondSpecularLobe= BSDF_GETHASHAZINESS(BSDF);
+	Out.bHasBackScattering	= BSDFType == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
 	Out.ClosureIndex		= ClosureIndex;
 	Out.PDF					= InPDF;
+	Out.Anisotropy			= SubstrateGetBSDFAnisotropy(BSDF);
+	Out.IrradianceAO		= SubstrateGetPackedIrradianceAndAO(SubstratePixelHeader);
 
 	float3 OutDiffuseColor  = BSDFThroughput * SubstrateEnvLight.DiffuseColor;  //SubstrateEnvLight.DiffuseWeight;
 	float3 OutSpecularColor = BSDFThroughput * SubstrateEnvLight.SpecularColor; //SubstrateEnvLight.SpecularWeight;
@@ -231,20 +239,30 @@ FSubstrateSampledMaterial GetSampledMaterial(uint2 InPixelCoord, uint ClosureInd
 }
 
 #if DEBUG_ENABLED
-void Print(FShaderPrintContext Ctx, FSubstrateSampledMaterial Out)
+void Print(inout FShaderPrintContext Ctx, FSubstrateSampledMaterial Out)
 {
 	Newline(Ctx);
+
 	PrintLineN(Ctx, Out.WorldNormal);
+	PrintLineN(Ctx, Out.WorldTangent);
 	PrintLineN(Ctx, Out.Roughness);
 	PrintLineN(Ctx, Out.DiffuseAlbedo);
 	PrintLineN(Ctx, Out.SpecularAlbedo);
+	PrintLineN(Ctx, Out.Anisotropy);
+	PrintLineN(Ctx, Out.PDF);
 	PrintLineN(Ctx, Out.ClosureIndex);
-	PrintLineN(Ctx, Out.bNeedResolve);
+	PrintLineN(Ctx, Out.IrradianceAO);
+
 	PrintLineN(Ctx, Out.bIsSimple);
+	PrintLineN(Ctx, Out.bIsSingle);
 	PrintLineN(Ctx, Out.bIsValid);
 	PrintLineN(Ctx, Out.bIsHair);
+	PrintLineN(Ctx, Out.bIsSLW);
 	PrintLineN(Ctx, Out.bAllowSpatialFilter);
 	PrintLineN(Ctx, Out.bNeedsSeparateSubsurfaceLightAccumulation);
+	PrintLineN(Ctx, Out.bIsFirstPerson);
+	PrintLineN(Ctx, Out.bHasSecondSpecularLobe);
+	PrintLineN(Ctx, Out.bHasBackScattering);
 }
 #endif
 
@@ -282,6 +300,15 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 			uint ClosureIndex = 0;
 			if (ClosureCount > 1)
 			{
+				// Uniform sampling rather directional albedo sampling seems to give better results as we can reuse neighborhood 
+				// results more easily for resolving lower/less probably layers
+				#define USE_UNIFORM_SAMPLING 1
+
+				#if USE_UNIFORM_SAMPLING
+				const float RandSample = ClosureCount * BlueNoiseScalar(PixelCoord, MegaLightsStateFrameIndex);
+				ClosureIndex = clamp(RandSample, 0, ClosureCount-1);
+				SlabPdf = 1.f / float(ClosureCount);
+				#else
 				float SlabCDF[SUBSTRATE_MAX_CLOSURE_COUNT];
 				float SlabCDFSum = 0.0;
 
@@ -314,12 +341,14 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 					SlabPdf = (SlabCDF[ClosureIndex] - PreviousCdfValue) / SlabCDFSum;
 
 					#if DEBUG_ENABLED
+					PrintLineN(Ctx, SlabPdf);
 					for (uint CDFIndex = 0; CDFIndex < ClosureCount; ++CDFIndex)
 					{
 						PrintLineN(Ctx, SlabCDF[CDFIndex]);
 					}
 					#endif
 				}
+				#endif // USE_UNIFORM_SAMPLING
 			}
 			else
 			{

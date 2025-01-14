@@ -2655,7 +2655,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			Substrate::AddSubstrateMaterialClassificationPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
 			Substrate::AddSubstrateDBufferPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
-			Substrate::AddSubstrateSampleMaterialPass(GraphBuilder, SceneTextures, Views);
+			Substrate::AddSubstrateSampleMaterialPass(GraphBuilder, Scene, SceneTextures, Views);
 		}
 
 		// Copy lighting channels out of stencil before deferred decals which overwrite those values

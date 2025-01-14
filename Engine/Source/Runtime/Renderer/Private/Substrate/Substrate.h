@@ -248,7 +248,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views);
 
 void AddSubstrateStencilPass(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures);
-void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
+void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
 
 void AddSubstrateOpaqueRoughRefractionPasses(
 	FRDGBuilder& GraphBuilder,
@@ -286,4 +286,7 @@ FSubstrateTilePassVS::FParameters SetTileParameters(FRDGBuilder& GraphBuilder, c
 FSubstrateTilePassVS::FParameters SetTileParameters(const FViewInfo& View, const ESubstrateTileType Type, EPrimitiveType& PrimitiveType);
 uint32 TileTypeDrawIndirectArgOffset(const ESubstrateTileType Type);
 uint32 TileTypeDispatchIndirectArgOffset(const ESubstrateTileType Type);
-};
+
+bool IsStochasticLightingActive();
+
+}; // namespace Substrate

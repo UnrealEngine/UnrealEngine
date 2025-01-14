@@ -69,10 +69,10 @@ static TAutoConsoleVariable<int32> CVarSubstrateTileCoord8Bits(
 	TEXT("Format of tile coord. This variable is read-only."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarSubstrateStochasticLighting(
-	TEXT("r.Substrate.StochasticLighting"),
+static TAutoConsoleVariable<int32> CVarSubstrateStochasticLightingActive(
+	TEXT("r.Substrate.StochasticLighting.Active"),
 	0,
-	TEXT("Enable stochastic lighting to get better performance."),
+	TEXT("Activate stochastic lighting to get better performance (runtime toggle for debugging). Requires r.Substrate.StochasticLighting to be enabled (which is read-only)"),
 	ECVF_RenderThreadSafe);
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstrateGlobalUniformParameters, "Substrate");
@@ -118,9 +118,10 @@ namespace MegaLights
 
 namespace Substrate
 {
-bool IsStochasticLightingEnabled()
+
+bool IsStochasticLightingActive()
 {
-	return CVarSubstrateStochasticLighting.GetValueOnRenderThread() > 0;
+	return Substrate::IsStochasticLightingEnabled() && CVarSubstrateStochasticLightingActive.GetValueOnRenderThread() > 0;
 }
 
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In)
@@ -303,14 +304,39 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 	}
 }
 
-static bool NeedsSampledMaterials(const FSceneViewFamily& ViewFamily)
+static bool NeedsSampledMaterials(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
-	return IsStochasticLightingEnabled() && MegaLights::IsEnabled(ViewFamily);
+	bool bNeedSampledMaterial = false;
+	if (IsStochasticLightingActive())
+	{
+		bNeedSampledMaterial = MegaLights::IsEnabled(ViewFamily);
+		if (!bNeedSampledMaterial)
+		{
+			for (const FSceneView* View : ViewFamily.Views)
+			{
+				// For now, we only used sampled material for Lumen Reflections, not for Lumen Screen Probe
+				// If later we need support for Lumen Screen Probe, we will need to add ShouldRenderLumenDiffuseGI(Scene, View)
+				if (ShouldRenderLumenReflections(*View))
+				{
+					bNeedSampledMaterial = true;
+					break;
+				}
+			}
+		}
+	}
+	return bNeedSampledMaterial;
+}
+
+static bool NeedsSampledMaterials(const FScene* Scene, const FViewInfo& View)
+{
+	// For now, we only used sampled material for Lumen Reflections, not for Lumen Screen Probe
+	// If later we need support for Lumen Screen Probe, we will need to add ShouldRenderLumenDiffuseGI(Scene, View)
+	return IsStochasticLightingActive() && (MegaLights::IsEnabled(*View.Family) || ShouldRenderLumenReflections(View));
 }
 
 static bool NeedsClosureOffsets(const FScene* Scene, const FViewInfo& View)
 {
-	return  ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View) || NeedsSampledMaterials(*View.Family) || Substrate::ShouldRenderSubstrateDebugPasses(View);
+	return  ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View) || NeedsSampledMaterials(Scene, *View.Family) || Substrate::ShouldRenderSubstrateDebugPasses(View);
 }
 
 static void RecordSubstrateAnalytics(EShaderPlatform InPlatform)
@@ -487,7 +513,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.ClosureOffsetTexture), 0u);
 		}
 
-		if (NeedsSampledMaterials(SceneRenderer.ViewFamily))
+		if (NeedsSampledMaterials(SceneRenderer.Scene, SceneRenderer.ViewFamily))
 		{
 			Out.SampledMaterialTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextureExtent, PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource), TEXT("Substrate.SampledMaterial"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.SampledMaterialTexture), 0u); // Needed?
@@ -519,7 +545,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 	Out.bRoughDiffuse = IsRoughDiffuseEnabled();
 	Out.PeelLayersAboveDepth = FMath::Max(CVarSubstrateDebugPeelLayersAboveDepth.GetValueOnRenderThread(), 0);
 	Out.bRoughnessTracking = CVarSubstrateDebugRoughnessTracking.GetValueOnRenderThread() > 0 ? 1 : 0;
-	Out.bStochasticLighting = IsStochasticLightingEnabled();
+	Out.bStochasticLighting = IsStochasticLightingActive();
 
 	if (bNeedsMaterialBuffer)
 	{
@@ -1709,7 +1735,7 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextu
 	}
 }
 
-void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views)
+void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views)
 {
 	if (Substrate::IsSubstrateEnabled())
 	{
@@ -1717,7 +1743,7 @@ void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FMinimalSce
 		bool bNeedSampleMaterial = false;
 		for (const FViewInfo& View : Views)
 		{
-			if (NeedsSampledMaterials(*View.Family))
+			if (NeedsSampledMaterials(Scene, *View.Family))
 			{
 				if (const FSubstrateSceneData* SubstrateSceneData = View.SubstrateViewData.SceneData)
 				{
@@ -1733,7 +1759,7 @@ void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FMinimalSce
 			RDG_EVENT_SCOPE(GraphBuilder, "Substrate::SampleMaterial");
 			for (const FViewInfo& View : Views)
 			{
-				if (MegaLights::IsEnabled(*View.Family))
+				if (NeedsSampledMaterials(Scene, View))
 				{
 					if (const FSubstrateSceneData* SubstrateSceneData = View.SubstrateViewData.SceneData)
 					{

@@ -249,6 +249,8 @@ FLightingHistory GetLightingHistory(float2 ScreenPosition, uint ClosureIndex, fl
 	return History;
 }
 
+uint ClosureIndex;
+
 [numthreads(REFLECTION_THREADGROUP_SIZE_2D, REFLECTION_THREADGROUP_SIZE_2D, 1)]
 void LumenReflectionDenoiserTemporalCS(
 	uint GroupId : SV_GroupID,
@@ -257,8 +259,7 @@ void LumenReflectionDenoiserTemporalCS(
 	FReflectionTileData TileData;
 	const uint2 ReflectionScreenCoord = GetReflectionResolveScreenCoord(GroupId, GroupThreadId, TileData);
 
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord, TileData);
-	bool bIsOverflow = TileData.ClosureIndex > 0;
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord, TileData, ClosureIndex);
 
 	FDebug Debug;
 
@@ -299,7 +300,7 @@ void LumenReflectionDenoiserTemporalCS(
 	if (all(Coord.SvPosition < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
 		float2 ScreenUV = (Coord.SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
-		const FLumenMaterialData Material = ReadMaterialData(Coord.SvPosition);
+		const FLumenMaterialData Material = ReadMaterialData(Coord.SvPosition, false/*bAllowStochaticMaterial*/);
 
 		const float DeviceZ = SceneDepthTexture[Coord.SvPosition].x;
 		const float SceneDepth = ConvertFromDeviceZ(DeviceZ);
@@ -337,6 +338,7 @@ void LumenReflectionDenoiserTemporalCS(
 			{
 				Print(Debug.Context, TEXT("TemporalAccumulation"));
 				Newline(Debug.Context);
+				PrintLineN(Debug.Context, ClosureIndex);
 				Print(Debug.Context, TEXT("ScreenCoord: "));
 				Print(Debug.Context, Coord.SvPosition);
 				Newline(Debug.Context);

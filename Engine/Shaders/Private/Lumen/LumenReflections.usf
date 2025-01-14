@@ -23,6 +23,7 @@ RWBuffer<uint> RWReflectionClearTileIndirectArgs;
 RWBuffer<uint> RWReflectionResolveTileIndirectArgs;
 RWBuffer<uint> RWReflectionTracingTileIndirectArgs;
 RWTexture2DArray<float> RWDownsampledDepth;
+RWTexture2D<float> RWDownsampledClosureIndex;
 
 groupshared uint SharedTileNeedsResolve[4][4];
 groupshared uint SharedTileNeedsTracing;
@@ -97,6 +98,9 @@ void ReflectionTileClassificationMarkCS(
 	if (SharedTileClassification == 0 && bIsDownSampleDepthCoordValid)
 	{
 		RWDownsampledDepth[uint3(DownSampleDepthCoord, Coord.ClosureIndex)] = -1.0f;
+		#if SUBSTRATE_ENABLED && SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
+		RWDownsampledClosureIndex[DownSampleDepthCoord] = SubstratePackClosureIndex(0);
+		#endif
 	}
 }
 
@@ -302,6 +306,7 @@ void ReflectionGenerateRaysCS(
 			// Use Substrate sampling routine only for opaque surface. 
 			// When FontLayerTranslucency is enable, LumenMaterial is built from custom packed data (i.e., non-Substrate)
 		#if SUBSTRATE_ENABLED && !FRONT_LAYER_TRANSLUCENCY
+			if (!Substrate.bStochasticLighting)
 			{
 				FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(Coord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 				const FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
@@ -325,11 +330,11 @@ void ReflectionGenerateRaysCS(
 				const FSubstrateBSDFContext Context = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
 				const float2 E = GenerateRandom(ReflectionTracingCoord.xy);
 				const FBxDFSample Sample = SubstrateImportanceSampleBSDF(Context, E, SHADING_TERM_SPECULAR, Settings);
-
 				RayDirection = normalize(Sample.L);
 				ConeAngle = 1.0f / max(Sample.PDF, 0.0001f);
 			}
-		#else
+			else
+		#endif
 			if (Material.TopLayerRoughness < 0.001f || bMirrorReflectionDebug)
 			{
 				RayDirection = reflect(CameraVector, Material.WorldNormal);
@@ -353,7 +358,6 @@ void ReflectionGenerateRaysCS(
 				RayDirection = reflect(CameraVector, WorldH);
 				ConeAngle = 1.0f / max(GGXSample.w, 0.0001f);
 			}
-		#endif
 
 			ConeAngle = max(ConeAngle, MinReflectionConeAngle);
 			ConeAngle = Material.bIsFirstPerson ? -ConeAngle : ConeAngle; // Encode first person-ness in the sign bit of ConeAngle/RayBuffer.w
@@ -386,6 +390,9 @@ void ReflectionGenerateRaysCS(
 		}
 
 		RWDownsampledDepth[ReflectionTracingCoord] = DownsampledDepth;
+		#if SUBSTRATE_ENABLED && SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
+		RWDownsampledClosureIndex[ReflectionTracingCoord.xy] = SubstratePackClosureIndex(Material.ClosureIndex);
+		#endif
 	}
 #if SUBSTRATE_ENABLED
 	// Check at the tile level if there are several BSDFs

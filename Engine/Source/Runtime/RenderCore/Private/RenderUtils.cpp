@@ -1896,11 +1896,22 @@ static TAutoConsoleVariable<int32> CVarSubstrateDebugAdvancedVisualizationShader
 	TEXT("Enable advanced Substrate material debug visualization shaders. Base pass shaders can output such advanced data."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateStochasticLighting(
+	TEXT("r.Substrate.StochasticLighting"),
+	0,
+	TEXT("Enable stochastic lighting to get better performance."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 namespace Substrate
 {
 	bool IsSubstrateEnabled()
 	{
 		return CVarSubstrate.GetValueOnAnyThread() > 0;
+	}
+
+	bool IsStochasticLightingEnabled()
+	{
+		return IsSubstrateEnabled() && CVarSubstrateStochasticLighting.GetValueOnAnyThread() > 0;
 	}
 
 	static uint32 InternalGetBytePerPixel(uint32 InBytePerPixel)

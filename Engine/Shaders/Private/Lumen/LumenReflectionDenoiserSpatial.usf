@@ -15,6 +15,7 @@ RWTexture2DArray<float4> RWSpecularIndirectAccumulated;
 Texture2D<float3> BackgroundVisibilityTexture;
 RWTexture2D<float4> RWTranslucencyLighting;
 
+uint ClosureIndex;
 float SpatialFilterDepthWeightScale;
 float SpatialFilterKernelRadius;
 uint SpatialFilterNumSamples;
@@ -53,8 +54,7 @@ void LumenReflectionDenoiserSpatialCS(
 	FReflectionTileData TileData;
 	const uint2 ReflectionScreenCoord = GetReflectionResolveScreenCoord(GroupId, GroupThreadId, TileData);
 
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord, TileData);
-	bool bIsOverflow = TileData.ClosureIndex > 0;
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord, TileData, ClosureIndex);
 
 #if DEBUG_MODE
 	int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : -1;
@@ -67,7 +67,7 @@ void LumenReflectionDenoiserSpatialCS(
 	{
 		float CenterSpecularStdDev = sqrt(max(CenterSpecularLightingAndSecondMoment.w - Pow2(Luminance(CenterSpecularLightingAndSecondMoment.xyz)), 0.0f));
 
-		const FLumenMaterialData Material = ApplySmoothBias(ReadMaterialData(Coord, MaxRoughnessToTrace), true /*bTopLayerRoughness*/);
+		const FLumenMaterialData Material = ApplySmoothBias(ReadMaterialData(Coord, MaxRoughnessToTrace, false/*bAllowStochaticMaterial*/), true /*bTopLayerRoughness*/);
 		float DisocclusionFactor = 0.0f;
 
 		// Run relaxed spatial filter until we accumulate enough frames to rely on temporal variance
@@ -108,7 +108,7 @@ void LumenReflectionDenoiserSpatialCS(
 				{
 					const float2 NeighborScreenUV = (NeighborCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 					const FLumenMaterialCoord NeighborMaterialCoord = GetLumenMaterialCoord(NeighborCoord, Coord.ClosureIndex);
-					const FLumenMaterialData NeighborMaterial = ApplySmoothBias(ReadMaterialData(NeighborMaterialCoord, MaxRoughnessToTrace), true /*bTopLayerRoughness*/);
+					const FLumenMaterialData NeighborMaterial = ApplySmoothBias(ReadMaterialData(NeighborMaterialCoord, MaxRoughnessToTrace, false/*bAllowStochaticMaterial*/), true /*bTopLayerRoughness*/);
 
 					// Depth weight
 					const float3 NeighborTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(NeighborScreenUV, NeighborMaterial.SceneDepth);

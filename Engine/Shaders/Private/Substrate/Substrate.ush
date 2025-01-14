@@ -1003,6 +1003,23 @@ void SubstrateComputeHazeRoughnessAndWeight(
 float SubstrateComputeHazeRoughness(float Roughness0)				{ float Roughness1=0; float MixLobe=0; SubstrateComputeHazeRoughnessAndWeight(Roughness0, 1.0f,     Roughness1, MixLobe);	return Roughness1; }
 float SubstrateComputeHazeWeight(float Roughness0, float Haziness)	{ float Roughness1=0; float MixLobe=0; SubstrateComputeHazeRoughnessAndWeight(Roughness0, Haziness, Roughness1, MixLobe);	return MixLobe; }
 
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Closure index
+
+float SubstratePackClosureIndex(uint In)
+{
+	return (In + 0.5f) / 255.f;
+}
+
+uint SubstrateUnpackClosureIndex(float In)
+{
+	return In * 0xFF;
+}
+
+uint4 SubstrateUnpackClosureIndex(float4 In)
+{
+	return In * 0xFF;
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -3531,6 +3548,11 @@ float SubstrateGetAO(in FSubstratePixelHeader Header)
 FSubstrateIrradianceAndOcclusion SubstrateGetIrradianceAndAO(in FSubstratePixelHeader Header)
 {
 	return SubstrateUnpackIrradianceAndOcclusion(HEADER_GETIRRADIANCE_AO(Header.State));
+}
+
+uint SubstrateGetPackedIrradianceAndAO(in FSubstratePixelHeader Header)
+{
+	return HEADER_GETIRRADIANCE_AO(Header.State);
 }
 
 float SubstrateGetLegacyShadingModels(in FSubstrateBSDF BSDF)

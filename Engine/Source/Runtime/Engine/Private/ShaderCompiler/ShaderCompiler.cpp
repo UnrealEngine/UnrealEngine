@@ -3846,6 +3846,9 @@ void GlobalBeginCompileShader(
 
 		const bool bSubstrateAdvDebug = bSubstrate && Substrate::IsAdvancedVisualizationEnabled();
 		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_ADVANCED_DEBUG_ENABLED, bSubstrateAdvDebug ? 1 : 0);
+
+		const bool IsStochasticLightingEnabled = bSubstrate && Substrate::IsStochasticLightingEnabled();
+		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_STOCHASTIC_LIGHTING_ENABLED, IsStochasticLightingEnabled ? 1 : 0);
 	}
 
 	{

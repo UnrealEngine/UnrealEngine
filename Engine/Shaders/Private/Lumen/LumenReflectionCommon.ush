@@ -267,13 +267,31 @@ FReflectionTracingCoord DecodeTraceTexel(uint TraceTexelData)
 	return GetReflectionTracingCoord(TraceCoord, ClosureIndex);
 }
 
-FLumenMaterialCoord GetLumenMaterialCoord_Reflection(in uint2 SvPosition, FReflectionTileData InTileData)
+FLumenMaterialCoord InternalGetLumenMaterialCoord_Reflection(in uint2 SvPosition, FReflectionTileData InTileData, bool bForceClosureIndex, uint InForcedClosureIndex)
 {
 	FLumenMaterialCoord Out = (FLumenMaterialCoord)0;
 	Out.ClosureIndex = SUBSTRATE_ENABLED ? InTileData.ClosureIndex : 0;
 	Out.SvPosition = SvPosition;
 	Out.SvPositionFlatten = uint3(Out.SvPosition, Out.ClosureIndex);
+
+	#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+	if (bForceClosureIndex)
+	{
+		Out.ClosureIndex = InForcedClosureIndex;
+		Out.SvPositionFlatten.z = InForcedClosureIndex;
+	}
+	#endif
 	return Out;
+}
+
+FLumenMaterialCoord GetLumenMaterialCoord_Reflection(in uint2 SvPosition, FReflectionTileData InTileData, uint InForcedClosureIndex)
+{
+	return InternalGetLumenMaterialCoord_Reflection(SvPosition, InTileData, Substrate.bStochasticLighting, InForcedClosureIndex);
+}
+
+FLumenMaterialCoord GetLumenMaterialCoord_Reflection(in uint2 SvPosition, FReflectionTileData InTileData)
+{
+	return InternalGetLumenMaterialCoord_Reflection(SvPosition, InTileData, false /*bAllowStochastic*/, 0);
 }
 
 FLumenMaterialData ApplySmoothBias(FLumenMaterialData In, bool bTopLayerRoughness)

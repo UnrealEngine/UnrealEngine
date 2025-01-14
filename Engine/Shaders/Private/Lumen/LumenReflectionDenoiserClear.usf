@@ -11,6 +11,7 @@ RWTexture2D<float4> RWFinalRadiance;
 RWTexture2D<float3> RWBackgroundVisibility;
 
 uint bClearToSceneColor;
+uint ClosureIndex;
 
 /**
  * Clear tiles which won't be processed, so that temporal and spatial denoising passes don't pickup uninitialized values.
@@ -23,7 +24,7 @@ void LumenReflectionDenoiserClearCS(
 	FReflectionTileData TileData;
 	const uint2 ReflectionScreenCoord = GetReflectionClearScreenCoord(GroupId, GroupThreadId, TileData);	
 
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord, TileData);
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ReflectionScreenCoord, TileData, ClosureIndex);
 
 	if (all(Coord.SvPosition < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{

@@ -17,6 +17,9 @@ Texture2DArray<float3> TraceBackgroundVisibility;
 float2 ReflectionTracingBufferInvSize;
 Texture2DArray<uint> ResolveTileUsed;
 
+Texture2D<float> DownsampledClosureIndex;
+
+uint ClosureIndex;
 uint NumSpatialReconstructionSamples;
 float SpatialReconstructionKernelRadius;
 float SpatialReconstructionRoughnessScale;
@@ -60,6 +63,22 @@ bool IsValidDownsampledCoord(uint2 DownsampledScreenCoord)
 	return all(DownsampledScreenCoord < ReflectionTracingViewMin + ReflectionTracingViewSize);
 }
 
+struct FReflectionLighting
+{
+	float3 Lighting;
+	float  WeightSum;
+	float  MinRayHitT;
+};
+
+FReflectionLighting InitReflectionLighting(float3 InitLighting=0.f)
+{
+	FReflectionLighting Out;
+	Out.Lighting = InitLighting;
+	Out.WeightSum = 0.f;
+	Out.MinRayHitT = FLOAT_32_MAX;
+	return Out;
+}
+
 [numthreads(REFLECTION_THREADGROUP_SIZE_2D, REFLECTION_THREADGROUP_SIZE_2D, 1)]
 void LumenReflectionResolveCS(
 	uint GroupId : SV_GroupID,
@@ -67,8 +86,7 @@ void LumenReflectionResolveCS(
 {
 	FReflectionTileData TileData;
 	uint2 ScreenCoord = GetReflectionResolveScreenCoord(GroupId, GroupThreadId, TileData);
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ScreenCoord, TileData);
-	const bool bIsOverflow = TileData.ClosureIndex > 0;
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ScreenCoord, TileData, ClosureIndex);
 
 #if DEBUG_MODE
 	int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : -1;
@@ -85,35 +103,48 @@ void LumenReflectionResolveCS(
 		Newline(Context);
 		Print(Context, Coord.SvPosition);
 		Newline(Context);
+		PrintLineN(Context, ClosureIndex);
 	}
 	#endif
 
-	FLumenMaterialData Material = ApplySmoothBias(ReadMaterialData(Coord, MaxRoughnessToTrace), true /*bTopLayerRoughness*/);
+	FLumenMaterialData Material = ApplySmoothBias(ReadMaterialData(Coord, MaxRoughnessToTrace, false/*bAllowStochaticMaterial*/), true /*bTopLayerRoughness*/);
+	bool bMatchSampledMaterialClosureIndex = false;
 
 	// Mark invalid values with INVALID_LIGHTING for history accumulation
-	float3 ReflectionLighting = INVALID_LIGHTING;
+	FReflectionLighting Center = InitReflectionLighting(INVALID_LIGHTING);
+	FReflectionLighting CenterFallback = InitReflectionLighting();
 	float3 BackgroundVisibility = 1.0f;
-	float MinRayHitT = FLOAT_32_MAX;
 
 	if (NeedRayTracedReflections(Material.TopLayerRoughness, Material))
 	{
 		uint2 ReflectionScreenCoord = ScreenCoord;
 		uint3 ReflectionScreenCoord_Flatten = uint3(ReflectionScreenCoord, Coord.ClosureIndex);
-		ReflectionLighting = 0.0f;
-
-		float WeightSum = 0.0f;
+		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+		if (Substrate.bStochasticLighting)
+		{
+			ReflectionScreenCoord_Flatten.z = 0; // Set the closure index to 0 as with stochastic lighting, the traced material has a single closure
+		}
+		#endif
+		Center.Lighting = 0.0f;
 
 		// Center sample
 		#if DOWNSAMPLE_FACTOR == 1
 		{
-			ReflectionLighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
+			Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
 
 			bool bHit;
-			MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
+			Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
 
 			BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
 
-			WeightSum += 1.0f;
+			Center.WeightSum += 1.0f;
+
+			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+			if (Substrate.bStochasticLighting)
+			{
+				bMatchSampledMaterialClosureIndex = ClosureIndex == SubstrateUnpackClosureIndex(DownsampledClosureIndex[Coord.SvPosition]);
+			}
+			#endif
 		}
 		#else
 		{
@@ -145,6 +176,24 @@ void LumenReflectionResolveCS(
 			UpsampleWeights.z = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(0, 1)) ? UpsampleWeights.z : 0.0f;
 			UpsampleWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(1, 1)) ? UpsampleWeights.w : 0.0f;
 
+			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+			if (Substrate.bStochasticLighting)
+			{
+				const uint4 ClosureWeight = SubstrateUnpackClosureIndex(DownsampledClosureIndex.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV.xy).wzxy);
+				float4 ClosureMatchWeights; 
+				ClosureMatchWeights.x = ClosureWeight.x == ClosureIndex ? 1.f : 0.f;
+				ClosureMatchWeights.y = ClosureWeight.y == ClosureIndex ? 1.f : 0.f;
+				ClosureMatchWeights.z = ClosureWeight.z == ClosureIndex ? 1.f : 0.f;
+				ClosureMatchWeights.w = ClosureWeight.w == ClosureIndex ? 1.f : 0.f;
+
+				bMatchSampledMaterialClosureIndex = any(ClosureMatchWeights * UpsampleWeights > 0);
+				if (bMatchSampledMaterialClosureIndex)
+				{
+					UpsampleWeights *= ClosureMatchWeights;
+				}
+			}
+			#endif
+
 			if (any(UpsampleWeights > 0.01f))
 			{
 				float Epsilon = 0.001f;
@@ -169,7 +218,7 @@ void LumenReflectionResolveCS(
 				}
 				#endif
 
-				ReflectionLighting = TraceRadiance0 * UpsampleWeights.x
+				Center.Lighting = TraceRadiance0 * UpsampleWeights.x
 					+ TraceRadiance1 * UpsampleWeights.y 
 					+ TraceRadiance2 * UpsampleWeights.z
 					+ TraceRadiance3 * UpsampleWeights.w;
@@ -195,18 +244,36 @@ void LumenReflectionResolveCS(
 				}
 
 				bool bHit;
-				MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
+				Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
 
 				BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
 
-				WeightSum += 1.0f;
+				Center.WeightSum += 1.0f;
 			}
+		}
+		#endif
+
+		float MinKernelRadiusInPixels = 0;
+		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+		if (Substrate.bStochasticLighting && !bMatchSampledMaterialClosureIndex)
+		{
+			// The center lighting does not match the current closure. It will only be used if we can't find good match among neighbors
+			CenterFallback.Lighting = Center.Lighting;
+			CenterFallback.WeightSum = 1.f;
+			CenterFallback.MinRayHitT = Center.MinRayHitT;
+
+			// Reset the center lighting, and will try to fill it with neighbors' values
+			Center.Lighting = 0.f;
+			Center.WeightSum = 0.f;
+			Center.MinRayHitT = FLOAT_32_MAX;
+
+			MinKernelRadiusInPixels = 1.f;
 		}
 		#endif
 
 		#if USE_SPATIAL_RECONSTRUCTION
 		{
-			float KernelRadiusInPixels = DOWNSAMPLE_FACTOR * SpatialReconstructionKernelRadius * saturate(Material.TopLayerRoughness * 8.0f);
+			const float KernelRadiusInPixels = max(DOWNSAMPLE_FACTOR * SpatialReconstructionKernelRadius * saturate(Material.TopLayerRoughness * 8.0f), MinKernelRadiusInPixels);
 
 			#if DEBUG_MODE
 			if (bDebug)
@@ -222,10 +289,10 @@ void LumenReflectionResolveCS(
 				Print(Context, KernelRadiusInPixels);
 				Newline(Context);
 				Print(Context, TEXT("ReflectionLighting: "));
-				Print(Context, ReflectionLighting);
+				Print(Context, Center.Lighting);
 				Newline(Context);
 				Print(Context, TEXT("WeightSum: "));
-				Print(Context, WeightSum);
+				Print(Context, Center.WeightSum);
 			}
 			#endif
 
@@ -271,7 +338,8 @@ void LumenReflectionResolveCS(
 					KernelMinorAxis = KernelDiameter.y * normalize(ProjY.xy * View.ViewSizeAndInvSize.xy - (Coord.SvPosition + 0.5f));
 				}
 
-				float CenterRayHitT = MinRayHitT;
+				// Reference RayHitT
+				const float CenterRayHitT = Center.MinRayHitT;
 
 				#if DEBUG_MODE
 				if (bDebug)
@@ -288,8 +356,9 @@ void LumenReflectionResolveCS(
 				}
 				#endif
 
-				float3 NeighborSpecular = 0;
-				float NeighborSpecularWeightSum = 0.0f;
+				FReflectionLighting Neighbor = InitReflectionLighting();
+				FReflectionLighting NeighborFallback = InitReflectionLighting();
+				NeighborFallback.MinRayHitT = Center.MinRayHitT;
 
 				for (uint NeighborIndex = 0; NeighborIndex < NumSpatialReconstructionSamples; ++NeighborIndex)
 				{
@@ -302,6 +371,12 @@ void LumenReflectionResolveCS(
 					if (all(and(NeighborTracingCoord >= ReflectionTracingViewMin, NeighborTracingCoord < ReflectionTracingViewMin + ReflectionTracingViewSize)))
 					{
 						int3 NeighborTracingCoord_Flatten = int3(NeighborTracingCoord, Coord.ClosureIndex);
+						#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+						if (Substrate.bStochasticLighting)
+						{
+							NeighborTracingCoord_Flatten.z = 0;
+						}
+						#endif
 
 						// DownsampledDepth is valid discriminant to know if a pixel is valid (i.e. has initialized ray/luminance data)
 						float2 NeighborScreenUV = GetScreenUVFromReflectionTracingCoord(NeighborTracingCoord);
@@ -353,48 +428,89 @@ void LumenReflectionResolveCS(
 							if (SampleWeight > 1e-6)
 							{
 								float3 SampleRadiance = TonemapLighting(TraceRadiance[NeighborTracingCoord_Flatten]);
-								NeighborSpecular += SampleRadiance * SampleWeight;
-								NeighborSpecularWeightSum += SampleWeight;
-								MinRayHitT = min(MinRayHitT, TraceHitDistance);
+
+								bool bIsNeighborSampleValid = true;
+								#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+								if (Substrate.bStochasticLighting)
+								{
+									const uint NClosureIndex = SubstrateUnpackClosureIndex(DownsampledClosureIndex[NeighborTracingCoord_Flatten.xy]);
+									bIsNeighborSampleValid = NClosureIndex == ClosureIndex;
+									if (!bIsNeighborSampleValid)
+									{
+										NeighborFallback.Lighting  += SampleRadiance * SampleWeight;
+										NeighborFallback.WeightSum += SampleWeight;
+										NeighborFallback.MinRayHitT = min(NeighborFallback.MinRayHitT, TraceHitDistance);
+									}
+								}
+								#endif // SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+
+								if (bIsNeighborSampleValid)
+								{
+									Neighbor.Lighting  += SampleRadiance * SampleWeight;
+									Neighbor.WeightSum += SampleWeight;
+									Center.MinRayHitT   = min(Center.MinRayHitT, TraceHitDistance);
+								}
 							}
 						}
 					}
 				}
 
-				// Re-weight neighborhood if we didn't find any good samples
-				if (NeighborSpecularWeightSum > 1e-6 && SpatialReconstructionMinWeight > NeighborSpecularWeightSum)
+				// If no valid lighting sample has been found among neighbors, 
+				// use their average despite not matching correctly
+				#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+				if (Neighbor.WeightSum == 0)
 				{
-					NeighborSpecular = (NeighborSpecular / NeighborSpecularWeightSum) * SpatialReconstructionMinWeight;
-					NeighborSpecularWeightSum = SpatialReconstructionMinWeight;
+					Neighbor.Lighting  = NeighborFallback.Lighting;
+					Neighbor.WeightSum = NeighborFallback.WeightSum;
+					Center.MinRayHitT  = NeighborFallback.MinRayHitT;
+				}
+				#endif
+
+				// Re-weight neighborhood if we didn't find any good samples
+				if (Neighbor.WeightSum > 1e-6 && SpatialReconstructionMinWeight > Neighbor.WeightSum)
+				{
+					Neighbor.Lighting = (Neighbor.Lighting / Neighbor.WeightSum) * SpatialReconstructionMinWeight;
+					Neighbor.WeightSum = SpatialReconstructionMinWeight;
 				}
 				
-				ReflectionLighting += NeighborSpecular;
-				WeightSum += NeighborSpecularWeightSum;
+				Center.Lighting += Neighbor.Lighting;
+				Center.WeightSum += Neighbor.WeightSum;
 			}
 		}
 		#endif
 
-		if (WeightSum > 1e-6)
+		// If no valid lighting samples have been found among center + neighbors, 
+		// use the center sample despite not matching correctly
+		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+		if (Center.WeightSum < 1e-6)
 		{
-			ReflectionLighting = ReflectionLighting / WeightSum;
+			Center.Lighting   = CenterFallback.Lighting;
+			Center.WeightSum  = CenterFallback.WeightSum;
+			Center.MinRayHitT = CenterFallback.MinRayHitT;
 		}
-		ReflectionLighting = InverseTonemapLighting(ReflectionLighting);
+		#endif
+
+		if (Center.WeightSum > 1e-6)
+		{
+			Center.Lighting = Center.Lighting / Center.WeightSum;
+		}
+		Center.Lighting = InverseTonemapLighting(Center.Lighting);
 
 		#if DEBUG_MODE
 		if (bDebug)
 		{
 			Newline(Context);
 			Print(Context, TEXT("WeightSum: "));
-			Print(Context, WeightSum);
+			Print(Context, Center.WeightSum);
 			Newline(Context);
 			Print(Context, TEXT("ReflectionLighting: "));
-			Print(Context, ReflectionLighting);
+			Print(Context, Center.Lighting);
 		}
 		#endif
 	}
 
-	RWSpecularIndirect[Coord.SvPositionFlatten] = ReflectionLighting;
-	RWSpecularIndirectDepth[Coord.SvPositionFlatten] = MinRayHitT;
+	RWSpecularIndirect[Coord.SvPositionFlatten] = Center.Lighting;
+	RWSpecularIndirectDepth[Coord.SvPositionFlatten] = Center.MinRayHitT;
 
 #if RESOLVE_BACKGROUND_VISIBILITY
 	RWBackgroundVisibility[Coord.SvPosition] = BackgroundVisibility;

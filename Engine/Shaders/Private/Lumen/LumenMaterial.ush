@@ -6,11 +6,16 @@
 #include "../ShadingModelsSampling.ush"
 #include "../ClearCoatCommon.ush"
 
+#ifndef SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+#define SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED 0
+#endif
+
 #if SUBSTRATE_ENABLED 
 #define SUBSTRATE_INLINE_SHADING 0
 #include "/Engine/Private/Substrate/Substrate.ush"
 #include "/Engine/Private/Substrate/SubstrateEvaluation.ush"
 #include "/Engine/Private/Substrate/SubstrateTile.ush"
+#include "../Substrate/SubstrateMaterialSampling.ush"
 #endif
 
 // Currently Substrate does not support direct lighting at it implies pre-blending rough specular, 
@@ -112,6 +117,7 @@ struct FLumenMaterialData
 	bool bIsValid;
 	bool bHasSecondSpecularLobe;
 	float3x3 TangentBasis;
+	uint ClosureIndex;
 #elif !FRONT_LAYER_TRANSLUCENCY
 	FGBufferData GBufferData;
 #endif
@@ -129,11 +135,61 @@ bool RequiresBxDFImportanceSampling(uint ShadingModelID)
 	}
 }
 
+#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, uint InClosureIndex, float MaxRoughnessToTraceSmoothReflection)
+{
+	FLumenMaterialData Out = (FLumenMaterialData)0;
+	#if SUBSTRATE_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
+	if (Substrate.bStochasticLighting)
+	{
+		const FSubstrateSampledMaterial SampledMaterial = UnpackSampledMaterial(Substrate.SampledMaterialTexture[InCoord]);
+		if (SampledMaterial.bIsValid)
+		{
+			const FSubstrateIrradianceAndOcclusion IrradianceAO = SubstrateUnpackIrradianceAndOcclusion(SampledMaterial.IrradianceAO);
+			
+			Out.DiffuseAlbedo 					= SampledMaterial.DiffuseAlbedo;
+			Out.SceneDepth						= ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(InCoord, 0)).r);
+			Out.WorldNormal						= SampledMaterial.WorldNormal;
+			Out.MaterialAO						= IrradianceAO.MaterialAO;
+			Out.ShadingID						= SHADINGMODELID_SUBSTRATE;
+			Out.DiffuseIndirectSampleOcclusion	= IrradianceAO.DiffuseIndirectSampleOcclusion;
+			Out.bNeedsSeparateLightAccumulation = SampledMaterial.bNeedsSeparateSubsurfaceLightAccumulation;
+			Out.bIsSLW							= SampledMaterial.bIsSLW;
+			Out.bIsHair							= SampledMaterial.bIsHair;
+			Out.bHasBackfaceDiffuse				= SampledMaterial.bHasBackScattering;;
+			Out.bRequiresBxDFImportanceSampling = Out.bIsHair;
+			Out.bIsFrontLayerTranslucency		= false;
+			Out.Anisotropy						= SampledMaterial.Anisotropy;
+			Out.bIsValid 						= true;
+			Out.Roughness						= SampledMaterial.Roughness;
+			Out.TopLayerRoughness				= SampledMaterial.Roughness;
+			Out.bHasSecondSpecularLobe			= SampledMaterial.bHasSecondSpecularLobe;
+			Out.ClosureIndex					= SampledMaterial.ClosureIndex;
+			Out.bIsFirstPerson 					= SampledMaterial.bIsFirstPerson;
+
+			if (Out.Anisotropy != 0)
+			{
+				Out.TangentBasis[0] = SampledMaterial.WorldTangent;
+				Out.TangentBasis[1] = cross(SampledMaterial.WorldNormal, SampledMaterial.WorldTangent);
+				Out.TangentBasis[2] = SampledMaterial.WorldNormal;
+			}
+		}
+	}
+	#endif
+	return Out;
+}
+
+FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InPixelPos)
+{
+	return InternalReadMaterialData_Substrate_Stochastic(InPixelPos,  0/*InClosureIndex*/, 0 /*MaxRoughnessToTraceSmoothReflection*/);
+}
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Read material data functions
 
 // Substrate material internal read function - Average/Top layer data
-FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InPixelPos)
+FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
 
@@ -181,6 +237,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InPixelPos)
 		Out.TangentBasis			= Context.TangentBasis;
 		Out.Anisotropy				= SubstrateGetBSDFAnisotropy(BSDF);
 		Out.DiffuseAlbedo 			= SubstrateGetBSDFDiffuseColor(BSDF);
+		Out.ClosureIndex 			= ClosureIndex;
 	}
 #endif // SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 #endif // SUBSTRATE_ENABLED
@@ -189,7 +246,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InPixelPos)
 }
 
 // Substrate material internal read function - Per-BSDF data
-FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InCoord, uint InClosureIndex, float MaxRoughnessToTraceSmoothReflection)
+FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uint InClosureIndex, float MaxRoughnessToTraceSmoothReflection)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
 #if SUBSTRATE_ENABLED && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
@@ -227,6 +284,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InCoord, uint InClos
 			Out.bIsFrontLayerTranslucency		= false;
 			Out.Anisotropy						= SubstrateGetBSDFAnisotropy(BSDF);
 			Out.bIsValid 						= true;
+			Out.ClosureIndex					= InClosureIndex;
 
 
 			Out.Roughness				= SubstrateGetBSDFRoughness(BSDF);
@@ -252,6 +310,35 @@ FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InCoord, uint InClos
 	}
 #endif
 	return Out;
+}
+
+// Substrate material internal read function - Per-BSDF data
+FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InCoord, uint InClosureIndex, float MaxRoughnessToTraceSmoothReflection, bool bAllowStochaticMaterial)
+{
+	#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+	if (Substrate.bStochasticLighting && bAllowStochaticMaterial)
+	{
+		return InternalReadMaterialData_Substrate_Stochastic(InCoord, InClosureIndex, MaxRoughnessToTraceSmoothReflection);
+	}
+	else
+	#endif
+	{
+		return InternalReadMaterialData_Substrate_Regular(InCoord, InClosureIndex, MaxRoughnessToTraceSmoothReflection);
+	}
+}
+
+FLumenMaterialData InternalReadMaterialData_Substrate(uint2 InPixelPos, bool bAllowStochaticMaterial)
+{
+	#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+	if (Substrate.bStochasticLighting && bAllowStochaticMaterial)
+	{
+		return InternalReadMaterialData_Substrate_Stochastic(InPixelPos);
+	}
+	else
+	#endif
+	{
+		return InternalReadMaterialData_Substrate_Regular(InPixelPos);
+	}
 }
 
 Texture2D FrontLayerTranslucencySceneDepth;
@@ -311,12 +398,12 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(uint2 InPixelPos) 	{ return 
 FLumenMaterialData InternalReadMaterialData_GBuffer(float2 InUV)		{ return InternalReadMaterialData_GBuffer(GetScreenSpaceData(InUV).GBuffer); }
 
 // Read material data
-FLumenMaterialData ReadMaterialData(uint2 InPixelPos)
+FLumenMaterialData ReadMaterialData(uint2 InPixelPos, bool bAllowStochaticMaterial=true)
 {
 #if FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InPixelPos);
 #elif SUBSTRATE_ENABLED
-	return InternalReadMaterialData_Substrate(InPixelPos);
+	return InternalReadMaterialData_Substrate(InPixelPos, bAllowStochaticMaterial);
 #else
 	return InternalReadMaterialData_GBuffer(InPixelPos);
 #endif
@@ -325,29 +412,29 @@ FLumenMaterialData ReadMaterialData(uint2 InPixelPos)
 FLumenMaterialData ReadMaterialDataFromSceneTextures(uint2 InPixelPos, float2 InBufferUV)
 {
 #if SUBSTRATE_ENABLED
-	return InternalReadMaterialData_Substrate(InPixelPos);
+	return InternalReadMaterialData_Substrate(InPixelPos, false);
 #else
 	return InternalReadMaterialData_GBuffer(GetGBufferDataFromSceneTextures(InBufferUV));
 #endif
 }
 
-FLumenMaterialData ReadMaterialData(uint2 InPixelPos, float2 InBufferUV)
+FLumenMaterialData ReadMaterialData(uint2 InPixelPos, float2 InBufferUV, bool bAllowStochaticMaterial=true)
 {
 #if FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InPixelPos);
 #elif SUBSTRATE_ENABLED
-	return InternalReadMaterialData_Substrate(InPixelPos);
+	return InternalReadMaterialData_Substrate(InPixelPos, bAllowStochaticMaterial);
 #else
 	return InternalReadMaterialData_GBuffer(InBufferUV);
 #endif
 }
 
-FLumenMaterialData ReadMaterialData(FLumenMaterialCoord InCoord, float MaxRoughnessToTraceSmoothReflection)
+FLumenMaterialData ReadMaterialData(FLumenMaterialCoord InCoord, float MaxRoughnessToTraceSmoothReflection, bool bAllowStochaticMaterial=true)
 {
 #if FRONT_LAYER_TRANSLUCENCY
 	return InternalReadMaterialData_FrontLayerTranslucency(InCoord.SvPosition);
 #elif SUBSTRATE_ENABLED
-	return InternalReadMaterialData_Substrate(InCoord.SvPosition, InCoord.ClosureIndex, MaxRoughnessToTraceSmoothReflection);
+	return InternalReadMaterialData_Substrate(InCoord.SvPosition, InCoord.ClosureIndex, MaxRoughnessToTraceSmoothReflection, bAllowStochaticMaterial);
 #else
 	return InternalReadMaterialData_GBuffer(InCoord.SvPosition);
 #endif
