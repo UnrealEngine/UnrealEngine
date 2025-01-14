@@ -139,6 +139,12 @@ public class BuildCookRun : BuildCommand, IProjectParamsHelpers
 			Params.AdditionalBuildOptions += " -EnablePlugins=\"" + string.Join(",", PluginsToEnable) + "\"";
 		}
 
+		bool WithUBA = ParseParamBool("UBA");
+		if (WithUBA)
+		{
+			Params.AdditionalBuildOptions += " -UBA";
+		}	
+
 		Params.ValidateAndLog();
 		return Params;
 	}

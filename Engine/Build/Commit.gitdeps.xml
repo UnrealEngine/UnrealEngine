@@ -85009,6 +85009,7 @@
     <File Name="Engine/Source/Programs/AutomationTool/IOS/Resources/SourceArt/IPhonePackagerIcon.png" Hash="af0f944167f5e7c3d4c9de5a73df232fff0ee258" />
     <File Name="Engine/Source/Programs/AutomationTool/IOS/Resources/SourceArt/LowResIcon.pdn" Hash="8a8e0a9b0997ad2d63eb52815f40dce1067b88a8" />
     <File Name="Engine/Source/Programs/AutomationTool/IOS/Resources/SourceArt/LowResIcon.png" Hash="8faf91b33391d051318a982a084bbd24299be05b" />
+    <File Name="Engine/Source/Programs/AutomationTool/Insights/Resources/ViewerMode.utrace" Hash="8b39a98921559a353f5e747c65f4d4d59f327a2f" />
     <File Name="Engine/Source/Programs/AutomationTool/Scripts/UAT.proj" Hash="018c69566cc94967d23ddc29580b116bc1a4f730" />
     <File Name="Engine/Source/Programs/AutomationToolLauncher/AutomationToolLauncher.uprogram" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/BenchmarkTool/Resources/Windows/BenchmarkTool.ico" Hash="b7d8e1442aec4db421d5c5d8427bbd5846a2cbd4" />
@@ -140530,6 +140531,7 @@
     <Blob Hash="8b373501b5c04a0281f1f80ff48f9ae70a61d93d" Size="452" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="64512" />
     <Blob Hash="8b38bcc8cb99b349dd85a19eb307a4a040ceb25c" Size="50" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1365412" />
     <Blob Hash="8b395de6ad74457ae719cd33e1f8a468cd52df91" Size="15808" PackHash="80cd07dd315260ff6ea60bdf5a70b45aaa38e63b" PackOffset="1681712" />
+    <Blob Hash="8b39a98921559a353f5e747c65f4d4d59f327a2f" Size="465564" PackHash="b936bcbe5f4ba1bbd0f1f024dd99c7bf9d287465" PackOffset="8" />
     <Blob Hash="8b3ca1a18d5c69a3bab83f5eae3d0e472c6e0c20" Size="434" PackHash="347724e5a86ca1069543b8b3cc0f816eabc7a0ba" PackOffset="1986105" />
     <Blob Hash="8b3cb0070084fe79f3313d7e99f43b771211433f" Size="4752" PackHash="23f8345e931944145e25d9464045e670fa2aa826" PackOffset="249970" />
     <Blob Hash="8b3d203aff62bbb6f54cd8af8c65b38bc3b123ee" Size="403208" PackHash="b9a10005ce52c9b4c32296df1a385e42a51dc3b4" PackOffset="1259344" />
@@ -176754,6 +176756,7 @@
     <Pack Hash="b92ae52a8ef577522f82afb402922cc9c4c0ebc8" Size="2094088" CompressedSize="970149" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="b92c1b3c3e27690246ad7643b484ab3e31b99413" Size="2097081" CompressedSize="734428" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="b934b52bb91912f15170bf92ebf9bfddce3f4582" Size="5861746" CompressedSize="1654280" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="b936bcbe5f4ba1bbd0f1f024dd99c7bf9d287465" Size="465572" CompressedSize="298714" RemotePath="UnrealEngine-39185858" />
     <Pack Hash="b93819287c6d9246b043a7b48c62c81cd07bdb3d" Size="1605548" CompressedSize="386682" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="b94077219195304e43da61d629ba45c47f2960c8" Size="460549" CompressedSize="219147" RemotePath="UnrealEngine-31118157" />
     <Pack Hash="b9412e33dbe1824616e038d998b75e60a6b8114c" Size="20629376" CompressedSize="9028778" RemotePath="UnrealEngine-25357016" />
