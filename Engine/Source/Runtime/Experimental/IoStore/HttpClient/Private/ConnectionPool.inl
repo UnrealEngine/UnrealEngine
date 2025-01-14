@@ -226,7 +226,7 @@ FOutcome FHost::Connect(FSocket& Socket)
 	}
 
 	Socket = MoveTemp(Candidate);
-	return FOutcome::Waiting();
+	return Outcome;
 }
 
 
