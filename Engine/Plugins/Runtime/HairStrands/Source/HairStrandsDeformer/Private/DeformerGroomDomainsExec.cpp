@@ -163,6 +163,10 @@ bool FOptimusGroomExecDataProviderProxy::IsValid(FValidationData const& InValida
 	{
 		return false;
 	}
+	if (GroupCounts.Num() == 0)
+	{
+		return false;
+	}
 	if(Domain == EOptimusGroomExecDomain::ControlPoint || Domain == EOptimusGroomExecDomain::Curve ||
 		Domain == EOptimusGroomExecDomain::StrandsEdges || Domain == EOptimusGroomExecDomain::StrandsObjects)
 	{
