@@ -632,45 +632,42 @@ FArchive& operator<<(FArchive& InArchive, FShaderValueTypeHandle& InHandle)
 	{
 		ValueTypePtr = &ValueTypeTemp;
 	}
+	else if (InHandle.ValueTypePtr)
+	{
+		ValueTypePtr = const_cast<FShaderValueType*>(InHandle.ValueTypePtr);
+	}
 	else
 	{
-		ValueTypePtr = const_cast<FShaderValueType *>(InHandle.ValueTypePtr);
+		ValueTypeTemp.Type = EShaderFundamentalType::None;
+		ValueTypePtr = &ValueTypeTemp;
 	}
 
-	if (ValueTypePtr)
-	{
-		InArchive << ValueTypePtr->Type;
+	InArchive << ValueTypePtr->Type;
 
-		// When the object version is added, bIsDynamicArray is also added
-		if (InArchive.CustomVer(FComputeFrameworkObjectVersion::GUID) >= FComputeFrameworkObjectVersion::InitialVersion)
-		{
-			InArchive << ValueTypePtr->bIsDynamicArray;
-		}
+	// When the object version is added, bIsDynamicArray is also added
+	if (InArchive.CustomVer(FComputeFrameworkObjectVersion::GUID) >= FComputeFrameworkObjectVersion::InitialVersion)
+	{
+		InArchive << ValueTypePtr->bIsDynamicArray;
+	}
 		
-		if (ValueTypePtr->Type == EShaderFundamentalType::Struct)
-		{
-			InArchive << ValueTypePtr->Name;
-			InArchive << ValueTypePtr->StructElements;
-		}
-		else
-		{
-			InArchive << ValueTypePtr->DimensionType;
-
-			if (ValueTypePtr->DimensionType == EShaderFundamentalDimensionType::Vector)
-			{
-				InArchive << ValueTypePtr->VectorElemCount;
-			}
-			else if (ValueTypePtr->DimensionType == EShaderFundamentalDimensionType::Matrix)
-			{
-				InArchive << ValueTypePtr->MatrixRowCount;
-				InArchive << ValueTypePtr->MatrixColumnCount;
-			}
-		}
-	}
-	else if (InArchive.IsSaving())
+	if (ValueTypePtr->Type == EShaderFundamentalType::Struct)
 	{
-		EShaderFundamentalType Type = EShaderFundamentalType::None;
-		InArchive << Type; 
+		InArchive << ValueTypePtr->Name;
+		InArchive << ValueTypePtr->StructElements;
+	}
+	else
+	{
+		InArchive << ValueTypePtr->DimensionType;
+
+		if (ValueTypePtr->DimensionType == EShaderFundamentalDimensionType::Vector)
+		{
+			InArchive << ValueTypePtr->VectorElemCount;
+		}
+		else if (ValueTypePtr->DimensionType == EShaderFundamentalDimensionType::Matrix)
+		{
+			InArchive << ValueTypePtr->MatrixRowCount;
+			InArchive << ValueTypePtr->MatrixColumnCount;
+		}
 	}
 
 	if (InArchive.IsLoading())
