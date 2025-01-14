@@ -1776,6 +1776,7 @@ private:
 	/** return true if a custom renderer is active */
 	GEOMETRYCOLLECTIONENGINE_API bool IsUsingCustomRenderer() const;
 
+	void InitializeCustomRenderer();
 	GEOMETRYCOLLECTIONENGINE_API void RegisterCustomRenderer();
 	GEOMETRYCOLLECTIONENGINE_API void UnregisterCustomRenderer();
 

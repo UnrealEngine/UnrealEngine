@@ -3537,6 +3537,20 @@ void UGeometryCollectionComponent::OnRegister()
 
 	InitializeEmbeddedGeometry();
 
+	InitializeCustomRenderer();
+
+	Super::OnRegister();
+}
+
+void UGeometryCollectionComponent::OnUnregister()
+{
+	Super::OnUnregister();
+
+	UnregisterCustomRenderer();
+}
+
+void UGeometryCollectionComponent::InitializeCustomRenderer()
+{
 	// Create a custom renderer object if a type is set on the component or the GC asset.
 	UClass* Type = bOverrideCustomRenderer ? CustomRendererType : (RestCollection ? RestCollection->CustomRendererType : nullptr);
 	if (Type && Type->ImplementsInterface(UGeometryCollectionExternalRenderInterface::StaticClass()))
@@ -3559,15 +3573,6 @@ void UGeometryCollectionComponent::OnRegister()
 	{
 		CustomRenderer = nullptr;
 	}
-
-	Super::OnRegister();
-}
-
-void UGeometryCollectionComponent::OnUnregister()
-{
-	Super::OnUnregister();
-
-	UnregisterCustomRenderer();
 }
 
 void UGeometryCollectionComponent::RegisterCustomRenderer()
@@ -4972,6 +4977,8 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 		{
 			InitializeEmbeddedGeometry();
 		}
+
+		InitializeCustomRenderer();
 
 		if (CustomRenderer)
 		{
