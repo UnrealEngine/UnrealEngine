@@ -82,24 +82,40 @@ struct INSTANCEDACTORS_API FInstancedActorsTagSet
 	bool IsEmpty() const { return Tags.IsEmpty(); }
 
 	const FGameplayTagContainer& GetTags() const { return Tags; }
+	
+	void CalcHash();
 
 	bool operator==(const FInstancedActorsTagSet& OtherTagSet) const
 	{
-		return Hash == OtherTagSet.Hash;
-	}
+		if (Hash.IsSet() && OtherTagSet.Hash.IsSet() && Hash.GetValue() != OtherTagSet.Hash.GetValue())
+		{
+			return false;
+		}
 
-	friend uint32 GetTypeHash(const FInstancedActorsTagSet&& TagSet)
-	{
-		return TagSet.Hash;
-	}
+		if (Tags.Num() != OtherTagSet.Tags.Num())
+		{
+			return false;
+		}
 
+		// Tags member will have already been constructed from a sorted TArray
+		for (int32 i = 0; i < Tags.Num(); ++i)
+		{
+			if (Tags.GetGameplayTagArray()[i] != OtherTagSet.Tags.GetGameplayTagArray()[i])
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+	
 private:
 
 	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
 	FGameplayTagContainer Tags;
 
-	UPROPERTY()
-	uint32 Hash = 0;
+	UPROPERTY(Transient)
+	TOptional<uint32> Hash;
 };
 
 

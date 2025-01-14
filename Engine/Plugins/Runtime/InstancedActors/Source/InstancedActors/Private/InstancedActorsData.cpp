@@ -859,6 +859,8 @@ void UInstancedActorsData::PostLoad()
 
 	// Prepare instance delta list for replication and persistence
 	InstanceDeltas.Initialize(*this);
+
+	AdditionalTags.CalcHash();
 }
 
 void UInstancedActorsData::UpdateCullDistance()

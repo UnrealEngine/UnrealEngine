@@ -68,11 +68,18 @@ FInstancedActorsTagSet::FInstancedActorsTagSet(const FGameplayTagContainer& InTa
 
 	Tags = FGameplayTagContainer::CreateFromArray(SortedTags);
 
-	Hash = 0;
-	for (const FGameplayTag& Tag : SortedTags)
+	CalcHash();
+}
+
+void FInstancedActorsTagSet::CalcHash()
+{
+	uint32 NewHash = 0;
+	for (const FGameplayTag& Tag : Tags.GetGameplayTagArray())
 	{
-		Hash = HashCombine(Hash, GetTypeHash(Tag));
+		NewHash = HashCombine(NewHash, GetTypeHash(Tag));
 	}
+	
+	Hash = NewHash;
 }
 
 //-----------------------------------------------------------------------------
