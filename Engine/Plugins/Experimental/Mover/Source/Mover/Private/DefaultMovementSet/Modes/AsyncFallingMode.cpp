@@ -127,7 +127,8 @@ void UAsyncFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, co
 	{
 		if (bShouldClampTerminalVerticalSpeed)
 		{
-			UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, -TerminalVerticalSpeed, UpDirection);
+			const float ClampedVerticalSpeed = FMath::Sign(VelocityWithGravity.Dot(UpDirection)) * TerminalVerticalSpeed;
+			UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, ClampedVerticalSpeed, UpDirection);
 		}
 		else
 		{
