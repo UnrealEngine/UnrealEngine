@@ -15,7 +15,7 @@
 #include "IPropertyTypeCustomization.h"
 #include "IPropertyUtilities.h"
 
-static const TArray<EMaterialProperty> DisabledProperties = { MP_Refraction };
+static const TArray<EMaterialProperty> DisabledProperties = { MP_Refraction, MP_FrontMaterial };
 
 TSharedRef<IPropertyTypeCustomization> FPropertyEntryCustomization::MakeInstance()
 {
