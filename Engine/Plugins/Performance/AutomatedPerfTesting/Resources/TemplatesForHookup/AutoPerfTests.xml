@@ -27,7 +27,7 @@
 <!-- Common Setting Overrides -->
 <Property Name="GauntletSettingsFile" Value="$(RootDir)/$(ProjectPath)/Build/Inc/GauntletSettings.xml" />
 
-<!-- This will declare an aggregate called BuildAndTest NaniteTest -->
+<!-- This will declare an aggregate called BuildAndTest **REPLACE_PROJECTNAME** -->
 <Include Script="$(RootDir)/Engine/Build/Graph/Tasks/BuildAndTestProject.xml" />
 
 </BuildGraph>

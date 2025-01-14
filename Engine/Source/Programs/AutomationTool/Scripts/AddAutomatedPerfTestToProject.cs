@@ -13,9 +13,11 @@ using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.OLE.Interop;
 using System.Threading.Tasks;
 using System.Security.AccessControl;
+using Microsoft.Build.Evaluation.Context;
 
 [Help("UAT command to enable PerfTesting hook ups for a project.")]
 [Help("-Project", "Path to the project to be instrumented.")]
+[Help("-Overwrite", "If set, will overwrite any template files that already exist.")]
 class AddAutomatedPerfTestToProject : BuildCommand
 {
 	/// <summary>
@@ -43,6 +45,26 @@ class AddAutomatedPerfTestToProject : BuildCommand
 	/// </summary>
 	const string AptProjectBuildGraphTemplateFile = "AutoPerfTests.xml";
 
+	/// <summary>
+	/// Name of the template file for running tests locally on Windows
+	/// </summary>
+	const string AptLocalTestBatchFile = "RunLocalTests.bat";
+	
+	/// <summary>
+	/// Name of the template file for running tests locally on Mac/Linux
+	/// </summary>
+	const string AptLocalTestShellFile = "RunLocalTests.sh";
+	
+	/// <summary>
+	/// Name of the dummy C# project file to ensure APT classes are included in builds
+	/// </summary>
+	const string AptCSProj = "PROJECT.AutoPerfTest.csproj";
+	
+	/// <summary>
+	/// Path to the engine's build/batchfiles directory relative to the engine root
+	/// </summary>
+	const string EngineBatchFilesFromRoot = "Engine/Build/BatchFiles";
+	
 	/// <summary>
 	/// Name of the config section for APT
 	/// </summary>
@@ -88,15 +110,6 @@ class AddAutomatedPerfTestToProject : BuildCommand
 		ProjectJson = null;
 		File.Delete(ProjectFilePath);
 		File.Move(TempFile, ProjectFilePath);
-		return true;
-	}
-	protected bool ModifyTargetCSFiles(string Project)
-	{
-		Logger.LogInformation("Modifying target files for the game/client configuration.");
-
-		// TODO: find either ProjectName.Target.cs or ProjectNameClient.Target.cs  (which needs 'Game' to be removed) and modify accordingly.
-		// Ideally just nix this step by making logging in Shipping and LLM in Test engine defaults
-
 		return true;
 	}
 
@@ -149,12 +162,23 @@ class AddAutomatedPerfTestToProject : BuildCommand
 	protected string GetProjectRelativePath(string ProjectFilePath) 
 	{
 		string ProjectPath = Path.GetDirectoryName(ProjectFilePath);
-		ProjectPath = ProjectPath.Replace(Unreal.EngineDirectory.FullName, "");
+		ProjectPath = Path.GetRelativePath(Unreal.RootDirectory.ToString(), ProjectPath);
 		ProjectPath = CommandUtils.ConvertSeparators(PathSeparator.Slash, ProjectPath);
 		return ProjectPath;
 	}
+	
+	/// <summary>
+	/// Return the path to RunUAT relative to the input file
+	/// </summary>
+	protected string GetRunUATRelativePath(string InFilePath) 
+	{
+		string InDirectoryPath = Path.GetDirectoryName(InFilePath);
+		string RunUATRelativePath = Path.GetRelativePath(InDirectoryPath, Path.Combine(Unreal.RootDirectory.ToString(), EngineBatchFilesFromRoot));
+		RunUATRelativePath = CommandUtils.ConvertSeparators(PathSeparator.Slash, RunUATRelativePath);
+		return RunUATRelativePath;
+	}
 
-	protected bool ModifyBuildGraphFiles(string ProjectFilePath)
+	protected bool ModifyBuildGraphFiles(string ProjectFilePath, bool Overwrite=false)
 	{
 		// work out the target directory
 		string ProjectDir = Path.GetDirectoryName(ProjectFilePath);
@@ -177,6 +201,10 @@ class AddAutomatedPerfTestToProject : BuildCommand
 			else
 			{
 				string SrcFile = Path.Combine(BuildGraphTemplates,AptGauntletIncludeFile);
+				if (File.Exists(DestFile) && Overwrite)
+				{
+					File.Delete(DestFile);
+				}
 				File.Copy(SrcFile,DestFile);
 			}
 		}
@@ -184,7 +212,7 @@ class AddAutomatedPerfTestToProject : BuildCommand
 		// copy example per-project BuildGraph file
 		{
 			string DestFile = Path.Combine(BuildGraphDest,AptProjectBuildGraphTemplateFile);
-			if(File.Exists(DestFile))
+			if(File.Exists(DestFile) && !Overwrite)
 			{
 				Logger.LogInformation("Project already has file {0}.",DestFile);
 			}
@@ -201,6 +229,72 @@ class AddAutomatedPerfTestToProject : BuildCommand
 		return true;
 	}
 
+	protected bool ModifyCSProj(string ProjectFilePath, bool Overwrite=false)
+	{
+		// work out the target directory
+		string ProjectDir = Path.GetDirectoryName(ProjectFilePath);
+
+		string TemplatesFolder = Path.Combine(AptPathFromRoot, AptTemplatesFromPluginRoot);
+
+		string CSProjDest = Path.Combine(ProjectDir, "Build", "Scripts");
+
+		string CSProjFileName = GetProjectName(ProjectFilePath) + ".AutoPerfTest.csproj";
+		
+		// copy example per-project csproj  file
+		Directory.CreateDirectory(CSProjDest);
+		{
+			string DestFile = Path.Combine(CSProjDest,CSProjFileName);
+			if(File.Exists(DestFile) && !Overwrite)
+			{
+				Logger.LogInformation("Project already has file {0}.",DestFile);
+			}
+			else
+			{
+				string SrcFile = Path.Combine(TemplatesFolder,AptCSProj);
+				string Template = File.ReadAllText(SrcFile);
+				Template = Template.Replace("**REPLACE_PROJECTNAME**", GetProjectName(ProjectFilePath));
+				Template = Template.Replace("**REPLACE_PROJECTPATH**",GetProjectRelativePath(ProjectFilePath));
+				File.WriteAllText(DestFile, Template);
+			}
+		}
+		return true;
+	}
+	
+	protected bool ModifyLocalTestsBatchFile(string ProjectFilePath, bool Overwrite=false)
+	{
+		// work out the target directory
+		string ProjectDir = Path.GetDirectoryName(ProjectFilePath);
+
+		string TemplatesFolder = Path.Combine(AptPathFromRoot, AptTemplatesFromPluginRoot);
+
+		string BatchFileDest = Path.Combine(ProjectDir, "Build", "BatchFiles");
+		
+		// copy example per-project csproj  file
+		Directory.CreateDirectory(BatchFileDest);
+		{
+			List<string> BatchFiles = [AptLocalTestBatchFile, AptLocalTestShellFile];
+			
+			foreach (string DestFileName in BatchFiles)
+			{
+				string DestFile = Path.Combine(BatchFileDest,DestFileName);
+				if(File.Exists(DestFile) && !Overwrite)
+				{
+					Logger.LogInformation("Project already has file {0}.",DestFile);
+				}
+				else
+				{
+					string SrcFile = Path.Combine(TemplatesFolder,DestFileName);
+					string Template = File.ReadAllText(SrcFile);
+					Template = Template.Replace("**REPLACE_PROJECTNAME**", GetProjectName(ProjectFilePath));
+					Template = Template.Replace("**REPLACE_PROJECTPATH**",GetProjectRelativePath(ProjectFilePath));
+					Template = Template.Replace("**RUN_UAT_RELATIVEPATH**",GetRunUATRelativePath(DestFile));
+					File.WriteAllText(DestFile, Template);
+				}	
+			}
+		}
+		return true;
+	}
+
 	public override void ExecuteBuild()
 	{
 		Logger.LogInformation("Adding AutomatedPerfTest hookups for a project.");
@@ -212,17 +306,15 @@ class AddAutomatedPerfTestToProject : BuildCommand
 			throw new AutomationException("Project to instrument was not specified, use -Project=<path_to_uproject>. Lookup via Default.uprojectdirs is not supported");
 		}
 
-		if (!File.Exists(Project))
-		{
-			throw new AutomationException("Specified project file '{0}' was not found", Project);
-		}
+		bool Overwrite = ParseParam("Overwrite");
 
 		Logger.LogInformation("Project {0} will be configured for AutomatedPerfTest plugin.", Project);
 		
 		EnablePlugin(Project);
 		ModifyProjectConfigFiles(Project);
-		ModifyTargetCSFiles(Project);
-		ModifyBuildGraphFiles(Project);
+		ModifyBuildGraphFiles(Project, Overwrite);
+		ModifyCSProj(Project, Overwrite);
+		ModifyLocalTestsBatchFile(Project, Overwrite);
 
 		Logger.LogInformation("Successfully added.");
 	}
