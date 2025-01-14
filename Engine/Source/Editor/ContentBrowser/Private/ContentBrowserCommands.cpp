@@ -10,6 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
+const FName FContentBrowserCommands::GenericCommandsName = TEXT("GenericCommands");
 
 void FContentBrowserCommands::RegisterCommands()
 {

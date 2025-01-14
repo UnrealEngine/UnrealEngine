@@ -17,9 +17,11 @@ class FContentBrowserCommands
 {
 public:
 
+	static const FName GenericCommandsName;
+
 	/** Default constructor. */
 	FContentBrowserCommands()
-		: TCommands<FContentBrowserCommands>(TEXT("ContentBrowser"), NSLOCTEXT( "ContentBrowser", "ContentBrowser", "Content Browser" ), "GenericCommands", FAppStyle::GetAppStyleSetName() )
+		: TCommands<FContentBrowserCommands>(TEXT("ContentBrowser"), NSLOCTEXT( "ContentBrowser", "ContentBrowser", "Content Browser" ), (FInputBindingManager::Get().GetContextByName(GenericCommandsName).IsValid() ? GenericCommandsName : NAME_None), FAppStyle::GetAppStyleSetName())
 	{ }
 
 public:
