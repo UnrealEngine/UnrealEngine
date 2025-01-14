@@ -17,6 +17,9 @@ struct FSubmitToolUserPrefs
 	
 	UPROPERTY()
 	bool bCloseOnSubmit = true;
+
+	UPROPERTY()
+	bool bOpenJiraOnSubmit = true;
 	
 	UPROPERTY()
 	bool bExpandFilesInCL = false;

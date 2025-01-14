@@ -158,8 +158,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 		.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType) { if(CommitType != ETextCommit::OnEnter) { ModelInterface->ValidateCLDescription(); }})
 		.AutoWrapText(true)
 		.OnIsTypedCharValid(FOnIsTypedCharValid::CreateLambda([](const TCHAR) { return true; }))
-		.IsReadOnly(false)
-		.IsEnabled_Static(&FModelInterface::GetInputEnabled);
+		.IsReadOnly_Lambda([]{ return !FModelInterface::GetInputEnabled();});
 
 	FString PerforceClientName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
@@ -418,6 +417,38 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
 					.Text(FText::FromString(TEXT("Submit On Successful Validation")))
+				]
+			]
+		]
+		+SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.HAlign(HAlign_Right)
+		.MaxWidth(700)
+		.AutoWidth()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit = !FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit; })
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+				.IsFocusable(false)	
+				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit = !FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit; return FReply::Handled(); })
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Left)
+					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+					.MinDesiredWidth(60)
+					.Text(FText::FromString(TEXT("Open Ticket on Submit")))
 				]
 			]
 		]
@@ -752,18 +783,7 @@ FReply SubmitToolWidget::SubmitClicked()
 
 		if(ModelInterface->IsCLValid())
 		{
-			if(ModelInterface->HasShelvedFiles())
-			{
-				EDialogFactoryResult DeleteShelveResult = ShowDeleteShelveDialog();
-				if(DeleteShelveResult == EDialogFactoryResult::Confirm)
-				{
-					ModelInterface->StartSubmitProcess();
-				}
-			}
-			else
-			{
-				ModelInterface->StartSubmitProcess();
-			}
+			ModelInterface->StartSubmitProcess();
 		}
 	}
 
@@ -789,16 +809,6 @@ FReply SubmitToolWidget::ValidateClicked()
 	}
 
 	return FReply::Handled();
-}
-
-EDialogFactoryResult SubmitToolWidget::ShowDeleteShelveDialog() const
-{
-	const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogTitle", "Delete shelved files?");
-	const FText TextDescription = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogDescription", "There are shelved files in this changelist. Do you want to delete your shelf?\nIf you do not, the submit will be cancelled.");
-	const FText TextCancel = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogCancel", "Cancel submit");
-	const FText TextConfirm = NSLOCTEXT("SourceControl.SubmitWindow", "DeleteShelvedFilesDialogConfirm", "Delete shelve");
-
-	return FDialogFactory::ShowConfirmDialog(TextTitle, TextDescription);
 }
 
 FText SubmitToolWidget::GetMainButtonText() const

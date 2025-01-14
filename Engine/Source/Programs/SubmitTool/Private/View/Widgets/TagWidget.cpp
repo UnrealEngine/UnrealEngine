@@ -164,7 +164,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 			}})
 			.Text_Lambda([&tag = Tag] {return FText::FromString(tag->GetValuesText()); })
 			.OnTextChanged(this, &STagWidget::OnTextChanged)
-			.IsEnabled_Lambda([]()->bool { return FModelInterface::GetInputEnabled(); })
+			.IsReadOnly_Lambda([] { return !FModelInterface::GetInputEnabled(); })
 		];
 	}
 
