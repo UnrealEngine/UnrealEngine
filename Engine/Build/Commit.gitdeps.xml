@@ -77447,6 +77447,7 @@
     <File Name="Engine/Plugins/Interchange/Assets/Content/CAD/Wire/Materials/M_WirePhongShader.uasset" Hash="e363bb81eb527465fe5839d67de49a80b1549344" />
     <File Name="Engine/Plugins/Interchange/Assets/Content/CAD/Wire/Materials/M_WirePhongTransparentShader.uasset" Hash="ae538d4f16e8d61b6af7bc83d32f0a81a86f341a" />
     <File Name="Engine/Plugins/Interchange/Assets/Content/Functions/MF_Iridescence.uasset" Hash="0c4f224d4e9c322c73e1d099cd19e929f4125dcb" />
+    <File Name="Engine/Plugins/Interchange/Assets/Content/Functions/MF_IridescenceNoLUT.uasset" Hash="329d2e79963b9a078060ed890cf3d2c0014df1e2" />
     <File Name="Engine/Plugins/Interchange/Assets/Content/Functions/MF_OrenNayerView.uasset" Hash="48e083b0f86ad5d42fbd3aed90a69b79bd88678c" />
     <File Name="Engine/Plugins/Interchange/Assets/Content/Functions/MF_PhongToMetalRoughness.uasset" Hash="0359f0f47106f077f7d328c6f3380fe107618a27" />
     <File Name="Engine/Plugins/Interchange/Assets/Content/Functions/MF_SchlickApprox.uasset" Hash="1695da454990b2fb79dd9cfa0bdcb65717378af7" />
@@ -118001,6 +118002,7 @@
     <Blob Hash="329a745fb27c029346d7fc567d1b718a8ea8a58b" Size="497" PackHash="cfdde72501677377262e268740f789d93fe8e1e3" PackOffset="1926477" />
     <Blob Hash="329ce0544ab1e5bbca5a76107493f029cecdfa93" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="856368" />
     <Blob Hash="329d0e7b0f060af38a17470596d60f4005f657f4" Size="172" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="1419104" />
+    <Blob Hash="329d2e79963b9a078060ed890cf3d2c0014df1e2" Size="38490" PackHash="a837fe927e27ca8b1d3bf47f4435757967cc024c" PackOffset="8" />
     <Blob Hash="329f494139b93a0578ba5ed94d4475b2d89f2fc7" Size="2061" PackHash="bede451f352817d5d81af1f0f1889bcc92bde088" PackOffset="1143910" />
     <Blob Hash="32a144c0a77e3f2cb6112259098557c3384c2127" Size="2467064" PackHash="5bc054ec6bda6b14f199c99bdd1a3ec773228cb6" PackOffset="8" />
     <Blob Hash="32a2502889981bf6e6fbedb1c92dc8c2441f9258" Size="28448" PackHash="59298857983f0ea775cd90e1acb5e493afdf40bc" PackOffset="18088" />
@@ -176184,6 +176186,7 @@
     <Pack Hash="a82ad4f3776654215e60968d99e378e5dfc41062" Size="117952" CompressedSize="43151" RemotePath="UnrealEngine-36132064" />
     <Pack Hash="a83092b4e453304d8ffc4da216d62a73982a2ad2" Size="10866952" CompressedSize="3181096" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="a833ec7e37d2ee5772825c3a72fe5618ad38e8ec" Size="1484072" CompressedSize="710549" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="a837fe927e27ca8b1d3bf47f4435757967cc024c" Size="38498" CompressedSize="14647" RemotePath="UnrealEngine-39198488" />
     <Pack Hash="a843c49e66aab1e2f01818248e03fcefebfcb3ef" Size="11601" CompressedSize="7262" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="a85ff700af4028bd349471dff5f572462b27d339" Size="1953723" CompressedSize="758544" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="a860b6750df772f3a2fb75165996c98167bcbfce" Size="1776360" CompressedSize="778120" RemotePath="UnrealEngine-25357016" />
