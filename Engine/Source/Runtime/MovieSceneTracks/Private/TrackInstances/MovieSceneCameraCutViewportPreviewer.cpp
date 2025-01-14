@@ -39,7 +39,7 @@ void FCameraCutViewportPreviewerTarget::Get(FLevelEditorViewportClient* InClient
 			FPreAnimatedCameraCutEditorState CachedValue = PreAnimatedStorage->GetCachedValue(StorageIndex);
 			OutLocation = CachedValue.ViewportLocation;
 			OutRotation = CachedValue.ViewportRotation;
-			OutFOV = CachedValue.ViewportFOV;
+			OutFOV = InClient->FOVAngle;
 			return;
 		}
 	}
