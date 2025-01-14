@@ -170,6 +170,27 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 	}
 }
 
+bool UAnimNextWorldSubsystem::IsHandleEnabled(UE::AnimNext::FModuleHandle InHandle) const
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	if (IsValidHandle(InHandle))
+	{
+		// The last pending action takes precedent here if present
+		int32 PendingActionIndex = PendingActions.FindLastByPredicate([&InHandle](const FModulePendingAction& PendingAction) { return PendingAction.Handle == InHandle && PendingAction.Type == FModulePendingAction::EType::EnableHandle;});
+
+		if (PendingActionIndex != INDEX_NONE)
+		{
+			return PendingActions[PendingActionIndex].Payload.Get<bool>();
+		}
+
+		// Otherwise return the current value on the instance
+		const FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+		return Instance.IsEnabled();
+	}
+	return false;
+}
+
 void UAnimNextWorldSubsystem::EnableHandle(UE::AnimNext::FModuleHandle InHandle, bool bInEnabled)
 {
 	using namespace UE::AnimNext;

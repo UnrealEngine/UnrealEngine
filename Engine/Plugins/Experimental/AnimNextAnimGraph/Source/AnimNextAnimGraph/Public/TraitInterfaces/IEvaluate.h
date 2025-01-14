@@ -27,6 +27,9 @@ namespace UE::AnimNext
 		template<class TaskType>
 		void AppendTask(TaskType&& Task) { EvaluationProgram.AppendTask(MoveTemp(Task)); }
 
+		template<class TaskType>
+		void AppendTaskPtr(const TSharedPtr<TaskType>& TaskPtr) { EvaluationProgram.AppendTaskPtr(TaskPtr); }
+
 	private:
 		explicit FEvaluateTraversalContext(FEvaluationProgram& InEvaluationProgram);
 

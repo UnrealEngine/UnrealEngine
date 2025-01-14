@@ -85,6 +85,9 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 		EAnimNextModuleInitMethod InInitMethod);
 	ANIMNEXT_API ~FAnimNextModuleInstance();
 
+	// Checks to see if this entry is ticking
+	bool IsEnabled() const;
+
 	// Enables/disables the ticking of this entry
 	void Enable(bool bInEnabled);
 

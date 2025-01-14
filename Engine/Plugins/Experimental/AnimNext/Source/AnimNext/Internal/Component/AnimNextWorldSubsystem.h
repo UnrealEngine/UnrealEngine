@@ -100,6 +100,10 @@ protected:
 	// Unregister a handle from the subsystem
 	void UnregisterHandle(UE::AnimNext::FModuleHandle& InOutHandle);
 
+	// Returns whether the module represented by the supplied handle is enabled.
+	// If there are pending actions they will take precedent over the actual current state.
+	bool IsHandleEnabled(UE::AnimNext::FModuleHandle InHandle) const;
+
 	// Enables or disables the module represented by the supplied handle
 	// This operation is deferred until the next time the schedule ticks
 	void EnableHandle(UE::AnimNext::FModuleHandle InHandle, bool bInEnabled);

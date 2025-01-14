@@ -181,6 +181,10 @@ public:
 		return SetVariableObject(Name, (UObject*)InValue);
 	}
 
+	// Whether this component is currently updating
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API bool IsEnabled() const;
+
 	// Enable or disable this component's update
 	UFUNCTION(BlueprintCallable, Category = "AnimNext")
 	ANIMNEXT_API void SetEnabled(bool bEnabled);

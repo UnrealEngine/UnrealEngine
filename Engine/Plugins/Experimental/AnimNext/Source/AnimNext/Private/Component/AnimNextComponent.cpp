@@ -857,6 +857,15 @@ bool UAnimNextComponent::SetVariableArrayRef(const FName Name, TFunctionRef<void
 	return false;
 }
 
+bool UAnimNextComponent::IsEnabled() const
+{
+	if (Subsystem)
+	{
+		return Subsystem->IsEnabled(this);
+	}
+	return false;
+}
+
 void UAnimNextComponent::SetEnabled(bool bEnabled)
 {
 	if(Subsystem)

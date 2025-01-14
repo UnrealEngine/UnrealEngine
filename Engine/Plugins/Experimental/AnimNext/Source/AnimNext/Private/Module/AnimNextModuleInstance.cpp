@@ -297,6 +297,15 @@ void FAnimNextModuleInstance::QueueOutputTraitEvent(FAnimNextTraitEventPtr Event
 	OutputEventList.Push(MoveTemp(Event));
 }
 
+bool FAnimNextModuleInstance::IsEnabled() const
+{
+	using namespace UE::AnimNext;
+
+	check(IsInGameThread());
+
+	return RunState == ERunState::Running;
+}
+
 void FAnimNextModuleInstance::Enable(bool bInEnabled)
 {
 	using namespace UE::AnimNext;

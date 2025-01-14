@@ -33,6 +33,14 @@ void UAnimNextComponentWorldSubsystem::SetEnabled(UAnimNextComponent* InComponen
 	EnableHandle(InComponent->ModuleHandle, bInEnabled);
 }
 
+bool UAnimNextComponentWorldSubsystem::IsEnabled(const UAnimNextComponent* InComponent) const
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent);
+	return IsHandleEnabled(InComponent->ModuleHandle);
+}
+
 #if UE_ENABLE_DEBUG_DRAWING
 void UAnimNextComponentWorldSubsystem::ShowDebugDrawing(UAnimNextComponent* InComponent, bool bInShowDebugDrawing)
 {

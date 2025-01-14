@@ -26,6 +26,9 @@ class UAnimNextComponentWorldSubsystem : public UAnimNextWorldSubsystem
 	// The full release of the module referenced by the component's handle will be deferred after this call is made
 	void Unregister(UAnimNextComponent* InComponent);
 
+	// Returns whether the module is enabled.
+	bool IsEnabled(const UAnimNextComponent* InComponent) const;
+
 	// Enables or disables the module represented by the supplied handle
 	// This operation is deferred until the next time the schedule ticks
 	void SetEnabled(UAnimNextComponent* InComponent, bool bInEnabled);
