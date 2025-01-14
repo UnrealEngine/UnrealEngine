@@ -24,6 +24,8 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 
+#include "RenderUtils.h"
+
 struct FExportMaterialCompiler : public FProxyMaterialCompiler
 {
 	FExportMaterialCompiler(FMaterialCompiler* InCompiler) :
