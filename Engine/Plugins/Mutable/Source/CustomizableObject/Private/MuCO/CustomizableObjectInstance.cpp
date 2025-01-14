@@ -6918,7 +6918,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								{
 									FLinearColor Color = Param.Vector;
 
-									if (FVector4f(Color) == mu::DefaultMutableColorValue)
+									// Decoding "None" color parameters that use the material color
+									if (FMath::IsNaN(Color.R))
 									{
 										FMaterialParameterInfo ParameterInfo(Param.ParamName);
 										MaterialTemplate->GetVectorParameterValue(ParameterInfo, Color);

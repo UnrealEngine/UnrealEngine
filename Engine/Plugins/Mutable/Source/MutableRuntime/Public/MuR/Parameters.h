@@ -18,9 +18,6 @@ namespace mu
     class FRangeIndex;
 	class FModel;
 
-	//! Default parameter values definition
-	static const FVector4f DefaultMutableColorValue(-UE_BIG_NUMBER);
-
 
     /** Model parameter types. */
     enum class EParameterType : uint32

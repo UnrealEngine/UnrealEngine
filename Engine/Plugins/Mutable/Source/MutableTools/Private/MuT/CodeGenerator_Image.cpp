@@ -1901,8 +1901,11 @@ namespace mu
 
 				if (!pImage)
 				{
-					FString Msg = FString::Printf(TEXT("Table has a missing image in column %d, row %d."), colIndex, row);
-					pErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
+					if (row != 0) // "None" option (row 0) is always a null image, do not trigger this error.
+					{
+						FString Msg = FString::Printf(TEXT("Table has a missing image in column %d, row %d."), colIndex, row);
+						pErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
+					}
 
 					return ImageOp;
 				}

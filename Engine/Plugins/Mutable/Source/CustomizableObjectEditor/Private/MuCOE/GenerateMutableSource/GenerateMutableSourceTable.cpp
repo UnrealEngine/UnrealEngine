@@ -17,6 +17,7 @@
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
@@ -68,10 +69,9 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 				return true;
 			}
 
-			// Getting Animation Blueprint and Animation Slot
+			// Getting Animation information (Anim Blueprints, Animation Slot and Anim Tags)
 			FString AnimBP, AnimSlot, GameplayTag, AnimBPAssetTag;
 			TArray<FGameplayTag> GameplayTags;
-
 			TableNode->GetAnimationColumns(ColumnName, AnimBP, AnimSlot, GameplayTag);
 
 			if (!AnimBP.IsEmpty())
@@ -676,7 +676,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::
 
 	else
 	{
-		// Unsuported Variable Type		
+		// Unsuported Variable Type
 		return false;
 	}
 
@@ -964,13 +964,29 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
 		}
 	}
 
-	for (int32 RowIndex = 0; RowIndex < RowNames.Num(); ++RowIndex)
+	// Variable to check if something failed during a Cell generation
+	bool bCellGenerated = true;
+	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+	check(Schema);
+
+	// At some point we may want more default values types
+	TSet<FName> ValidNonePinTypes({ Schema->PC_Color, Schema->PC_MaterialAsset });
+	
+	// Only set the "None" value of Material and Color columns
+	if (ValidNonePinTypes.Contains(Pin->PinType.PinCategory))
+	{
+		bCellGenerated = GenerateNoneRow(*TableNode, Pin, DataTableColumnName, MutableTable, GenerationContext);
+	}
+
+	// Set the value of each row
+	for (int32 RowIndex = 0; RowIndex < RowNames.Num() && bCellGenerated; ++RowIndex)
 	{
 		if (uint8* CellData = GetCellData(RowNames[RowIndex], *DataTable, *ColumnProperty))
 		{
-			bool bCellGenerated = FillTableColumn(TableNode, MutableTable, DataTableColumnName, RowNames[RowIndex].ToString(), RowIds[RowIndex], CellData, ColumnProperty,
+			bCellGenerated = FillTableColumn(TableNode, MutableTable, DataTableColumnName, RowNames[RowIndex].ToString(), RowIds[RowIndex], CellData, ColumnProperty,
 				LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, SectionMetadataId, bOnlyConnectedLOD, GenerationContext);
 
+			// Stop the compilation if something fails
 			if (!bCellGenerated)
 			{
 				return false;
@@ -1130,9 +1146,18 @@ mu::Ptr<mu::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, cons
 		TArray<uint32> RowIds;
 		TArray<FName> RowNames = GetRowsToCompile(*DataTable, *TableNode, GenerationContext, RowIds);
 
-		// Adding and filling Name Column
+		// Adding the Name Column
 		MutableTable->AddColumn("Name", mu::ETableColumnType::String);
 
+		// Always generate "None" row
+		{
+			FString NoneName = "None";
+			uint32 RowId = CityHash32(reinterpret_cast<const char*>(*NoneName), NoneName.Len() * sizeof(FString::ElementType));
+			MutableTable->AddRow(RowId);
+			MutableTable->SetCell(0, RowId, NoneName);
+		}
+
+		// Adding name rows
 		for (int32 RowIndex = 0; RowIndex < RowNames.Num(); ++RowIndex)
 		{
 			MutableTable->AddRow(RowIds[RowIndex]);
@@ -1142,6 +1167,7 @@ mu::Ptr<mu::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, cons
 		// Generating Parameter Metadata for new table parameters
 		GenerateTableParameterUIData(DataTable, TableNode, GenerationContext);
 
+		// Generating data for Table Cache
 		FMutableGraphGenerationContext::FGeneratedDataTablesData GeneratedTable;
 		GeneratedTable.GeneratedTable = MutableTable;
 		GeneratedTable.bDisableCheckedRows = TableNode->bDisableCheckedRows;
@@ -1350,5 +1376,61 @@ void LogRowGenerationMessage(const UCustomizableObjectNodeTable* TableNode, cons
 	GenerationContext.Log(FText::FromString(FinalMessage), TableNode);
 }
 
+
+bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGraphPin* Pin, const FString& ColumnName, mu::Ptr<mu::FTable> MutableTable, FMutableGraphGenerationContext& GenerationContext)
+{
+	if (!Pin || !MutableTable)
+	{
+		FText Message = FText::Format(LOCTEXT("NoneRowWarning_NullPinTable","Error creating [None] row for Table Node {0}. Null pin or Table."), FText::FromString(TableNode.ParameterName));
+		GenerationContext.Log(Message, &TableNode, EMessageSeverity::Error);
+
+		return false;
+	}
+
+	FString NoneName = "None";
+	uint32 RowId = CityHash32(reinterpret_cast<const char*>(*NoneName), NoneName.Len() * sizeof(FString::ElementType));
+	int32 ColumnId = MutableTable->FindColumn(ColumnName);
+	
+	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
+	check(Schema);
+
+	//Ensure that we are generating a material column and not a Texture column
+	FString EncodedSwitchParameterName = "__MutableMaterialId";
+
+	if (Pin->PinType.PinCategory == Schema->PC_MaterialAsset && ColumnName.Contains(EncodedSwitchParameterName))
+	{
+		// Add a scalar column if it has not been added yet
+		if (ColumnId == INDEX_NONE)
+		{
+			ColumnId = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Scalar);
+		}
+
+		// Get the material of the linked mesh section
+		if (!GenerationContext.ReferencedMaterials.IsValidIndex(GenerationContext.CurrentReferencedMaterialIndex))
+		{
+			FText Message = FText::Format(LOCTEXT("NoneRowWarning_InvalidMaterialIndex", "Error creating [None] row for Table Node {0}. Invalid Material Index."), FText::FromString(TableNode.ParameterName));
+			GenerationContext.Log(Message, &TableNode, EMessageSeverity::Error);
+
+			return false;
+		}
+
+		MutableTable->SetCell(ColumnId, RowId, GenerationContext.CurrentReferencedMaterialIndex);
+	}
+	else if (Pin->PinType.PinCategory == Schema->PC_Color)
+	{
+		// Add a color column if it has not been added yet
+		if (ColumnId == INDEX_NONE)
+		{
+			ColumnId = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Color);
+		}
+
+		// Encoding an invalid value. QuietNaN does not trigger errors nor checks. 
+		// It's checked in the moment that the material of the COI is generated.
+		FLinearColor InvalidColor(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f);
+		MutableTable->SetCell(ColumnId, RowId, TableNode.bUseMaterialColor ? InvalidColor : FLinearColor::Black);
+	}
+
+	return true;
+}
 
 #undef LOCTEXT_NAMESPACE

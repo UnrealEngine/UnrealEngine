@@ -912,6 +912,9 @@ public:
 	/** Version Bridge of the root object */
 	TObjectPtr<UObject> RootVersionBridge;
 
+	/** Index of the Referenced Material being generated */
+	int32 CurrentReferencedMaterialIndex = -1;
+
 private:
 
 	/** Two operation modes:

@@ -243,6 +243,12 @@ public:
 	UPROPERTY()
 	TMap<FString, FTableNodeColumnData> PinColumnDataMap;
 
+	/** If true, the "None" colors will use the color of the material parameter.
+		If false, the "None" colors will be black.
+		Note: if this option is true and the colors are used to generate textures, "None" option colors will be set to black.*/
+	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DisplayAfter = "bAddNoneOption", EditCondition = "bAddNoneOption==true", EditConditionHides))
+	bool bUseMaterialColor = false;
+
 public:
 
 	// UObject interface

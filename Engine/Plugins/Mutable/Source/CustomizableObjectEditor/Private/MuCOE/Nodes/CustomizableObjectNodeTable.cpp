@@ -256,6 +256,12 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 			}
 		}
 	}
+	
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::TableNoneOptionsMovedToUnrealCode)
+	{
+		// set this option to true for already generated pins with the none option.
+		bUseMaterialColor = bAddNoneOption;
+	}
 }
 
 

@@ -492,6 +492,13 @@ namespace mu
 			{
 				Ptr<NodeColourConstant> CellData = new NodeColourConstant();
 				FVector4f Colour = node.Table->GetPrivate()->Rows[row].Values[colIndex].Color;
+
+				// Break the NaN codification for colors that will end up generating an image
+				if (Options.bIsImage && FMath::IsNaN(node.Table->GetPrivate()->Rows[row].Values[colIndex].Color[0]))
+				{
+					Colour = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
+				}
+
 				CellData->Value = Colour;
 				FColorGenerationResult BranchResults;
 				GenerateColor(BranchResults, Options, CellData );

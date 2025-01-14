@@ -168,6 +168,8 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectCustomVersion
 
 		FixedNoPinsInRerouteNodes,
 
+		TableNoneOptionsMovedToUnrealCode,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -267,13 +267,12 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		FMutableGraphGenerationContext::FSharedSurface& SharedSurface = SharedSurfaces.Add_GetRef(FMutableGraphGenerationContext::FSharedSurface(GenerationContext.CurrentLOD, SurfNode));
 		SharedSurface.bMakeUnique = !TypedNodeMat->IsReuseMaterialBetweenLODs();
 
-		int32 ReferencedMaterialsIndex = -1;
 		uint32 SurfaceMetadataUniqueHash = 0; // Value 0 is used as invalid hash.
 		if (TypedNodeMat->GetMaterial())
 		{
 			GenerationContext.AddParticipatingObject(*TypedNodeMat->GetMaterial());
+			GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(TypedNodeMat->GetMaterial());
 
-			ReferencedMaterialsIndex = GenerationContext.ReferencedMaterials.AddUnique(TypedNodeMat->GetMaterial());
 			if (ConnectedMaterialPin)
 			{
 				if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false))
@@ -872,6 +871,9 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			FString VectorName = TypedNodeMat->GetParameterName(EMaterialParameterType::Vector, VectorIndex).ToString();
 			FNodeMaterialParameterId VectorId = TypedNodeMat->GetParameterId(EMaterialParameterType::Vector, VectorIndex);
 
+			GenerationContext.CurrentMaterialTableParameter = VectorName;
+			GenerationContext.CurrentMaterialTableParameterId = VectorId.ParameterId.ToString();
+
 			if (bVectorPinConnected)
 			{				
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VectorPin))
@@ -899,6 +901,9 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 			FString ScalarName = TypedNodeMat->GetParameterName(EMaterialParameterType::Scalar, ScalarIndex).ToString();
 			FNodeMaterialParameterId ScalarId = TypedNodeMat->GetParameterId(EMaterialParameterType::Scalar, ScalarIndex);
+
+			GenerationContext.CurrentMaterialTableParameter = ScalarName;
+			GenerationContext.CurrentMaterialTableParameterId = ScalarId.ParameterId.ToString();
 
 			if (bScalarPinConnected)
 			{
@@ -934,7 +939,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialPin))
 				{
 					// Adding pin ID to support multiple material columns
-					MaterialName += ConnectedPin->PinId.ToString();
+					MaterialName += MaterialPin->PinId.ToString();
 
 					GenerationContext.CurrentMaterialTableParameterId = MaterialName;
 					mu::NodeScalarPtr ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
@@ -946,7 +951,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			else
 			{
 				mu::NodeScalarConstantPtr ScalarNode = new mu::NodeScalarConstant();
-				ScalarNode->SetValue(ReferencedMaterialsIndex);
+				ScalarNode->SetValue(GenerationContext.CurrentReferencedMaterialIndex);
 
 				SurfNode->Scalars[MaterialIndex].Scalar = ScalarNode;
 				SurfNode->Scalars[MaterialIndex].Name = MaterialName;

@@ -310,75 +310,60 @@ namespace mu
 
 	Ptr<ASTOp> CodeGenerator::GenerateTableVariable( Ptr<const Node> InNode, const FTableCacheKey& CacheKey, bool bAddNoneOption, const FString& DefaultRowName)
 	{
-		Ptr<ASTOp> result;
+        FParameterDesc Param;
+		Param.Name = CacheKey.ParameterName;
 
-        FParameterDesc param;
-        param.Name = CacheKey.ParameterName;
-
-        if (param.Name.Len() == 0)
+        if (Param.Name.Len() == 0)
         {
-            param.Name = CacheKey.Table->GetName();
+			Param.Name = CacheKey.Table->GetName();
         }
         
-		param.Type = EParameterType::Int;
-        param.DefaultValue.Set<FParamIntType>(0);
+		Param.Type = EParameterType::Int;
+		Param.DefaultValue.Set<FParamIntType>(0);
 
 		// Add the possible values
 		{
 			// See if there is a string column. If there is one, we will use it as names for the
 			// options. Only the first string column will be used.
-			int32 nameCol = -1;
-			int32 cols = CacheKey.Table->GetPrivate()->Columns.Num();
-			for (int32 c = 0; c < cols && nameCol < 0; ++c)
+			int32 NameColumn = -1;
+			int32 Columns = CacheKey.Table->GetPrivate()->Columns.Num();
+			for (int32 ColumnIndex = 0; ColumnIndex < Columns && NameColumn < 0; ++ColumnIndex)
 			{
-				if (CacheKey.Table->GetPrivate()->Columns[c].Type == ETableColumnType::String)
+				if (CacheKey.Table->GetPrivate()->Columns[ColumnIndex].Type == ETableColumnType::String)
 				{
-					nameCol = c;
+					NameColumn = ColumnIndex;
 				}
 			}
 
-			if (bAddNoneOption)
-			{
-				FParameterDesc::FIntValueDesc nullValue;
-				nullValue.Value = -1;
-				nullValue.Name = "None";
-				param.PossibleValues.Add(nullValue);
-				param.DefaultValue.Set<FParamIntType>(nullValue.Value);
-			}
-
-			// Add every row
 			int32 RowCount = CacheKey.Table->GetPrivate()->Rows.Num();
 			check(RowCount < MAX_int16) // max FIntValueDesc allows
 
-			for (int32 RowIndex = 0; RowIndex < RowCount; ++RowIndex)
+			// Skip "None" option (first row) if it's not required
+			int32 StarCount = bAddNoneOption ? 0 : 1;
+
+			for (int32 RowIndex = StarCount; RowIndex < RowCount; ++RowIndex)
 			{
-				FParameterDesc::FIntValueDesc value;
-				value.Value = RowIndex;
+				FParameterDesc::FIntValueDesc Value;
+				Value.Value = RowIndex;
 
-				if (nameCol > -1)
+				if (NameColumn > -1)
 				{
-					value.Name = CacheKey.Table->GetPrivate()->Rows[RowIndex].Values[nameCol].String;
+					Value.Name = CacheKey.Table->GetPrivate()->Rows[RowIndex].Values[NameColumn].String;
 				}
 
-				param.PossibleValues.Add(value);
+				Param.PossibleValues.Add(Value);
 
-				// Set the first row as the default one (if there is none option)
-				if (RowIndex == 0 && !bAddNoneOption)
+				// Set the first row or the selected row as the default one.
+				if(RowIndex == StarCount || Value.Name == DefaultRowName)
 				{
-					param.DefaultValue.Set<FParamIntType>(value.Value);
-				}
-				
-				// Set the selected row as default (if exists)
-				if (value.Name == DefaultRowName)
-				{
-					param.DefaultValue.Set<FParamIntType>(value.Value);
+					Param.DefaultValue.Set<FParamIntType>(Value.Value);
 				}
             }
         }
 
 		Ptr<ASTOpParameter> op = new ASTOpParameter();
 		op->Type = EOpType::NU_PARAMETER;
-		op->Parameter = param;
+		op->Parameter = Param;
 
 		FirstPass.ParameterNodes.Add(InNode, op);
 
@@ -2873,53 +2858,4 @@ namespace mu
 			}
 		}
 	}
-
-
-	Ptr<ASTOp> CodeGenerator::GenerateDefaultTableValue(ETableColumnType NodeType)
-	{
-		switch (NodeType)
-		{
-		case mu::ETableColumnType::Scalar:
-		{
-			//TODO(Max):MTBL-1660
-			//Ptr<NodeScalarConstant> pNode = new NodeScalarConstant();
-			//pNode->SetValue(-UE_MAX_FLT);
-			//
-			//return Generate(pNode);
-			return nullptr;
-		}
-		case mu::ETableColumnType::Color:
-		{
-			mu::Ptr<mu::NodeColourConstant> pNode = new NodeColourConstant();
-			pNode->Value = mu::DefaultMutableColorValue;
-
-			FColorGenerationResult ChildResult;
-			FGenericGenerationOptions Options;
-			GenerateColor(ChildResult, Options, pNode);
-			return ChildResult.op;
-		}
-		case mu::ETableColumnType::Image:
-		{
-			//TODO(Max):MTBL-1660
-			//FImageGenerationOptions DummyOptions;
-			//FImageGenerationResult DefaultValue;
-			//
-			//mu::Ptr<mu::NodeImageReference> ImageNode = new mu::NodeImageReference();
-			//ImageNode->SetImageReference(-1);
-			//
-			//GenerateImage(DummyOptions, DefaultValue, ImageNode);
-			//
-			//return DefaultValue.op;
-			return nullptr;
-		}
-		case mu::ETableColumnType::Mesh:
-			/* The default mesh is always null */
-			return nullptr;
-		default:
-			break;
-		}
-
-		return nullptr;
-	}
-
 }

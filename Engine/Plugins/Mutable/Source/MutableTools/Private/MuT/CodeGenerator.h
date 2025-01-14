@@ -140,6 +140,9 @@ namespace mu
 
 			int32 State = -1;
 			TArray<FString> ActiveTags;
+
+			// Variable to identify if an operation will end up generating an image.
+			bool bIsImage = false;
 		};
 
 		struct FComponentGenerationOptions : public FGenericGenerationOptions
@@ -382,6 +385,7 @@ namespace mu
 			FImageGenerationOptions(int32 InComponentId)
 				: ComponentId(InComponentId)
 			{
+				bIsImage = true;
 			}
 
 			/** The id of the component that we are currently generating. */
@@ -805,11 +809,6 @@ namespace mu
         void GenerateSurface( FSurfaceGenerationResult&, const FSurfaceGenerationOptions&, Ptr<const NodeSurfaceNew> );
 
 		//-----------------------------------------------------------------------------------------
-		// Default Table FParameters
-		Ptr<ASTOp> GenerateDefaultTableValue(ETableColumnType NodeType);
-
-
-		//-----------------------------------------------------------------------------------------
 
 		struct FLayoutBlockDesc
 		{
@@ -913,7 +912,7 @@ namespace mu
         Ptr<ASTOpSwitch> SwitchOp = new ASTOpSwitch();
 		SwitchOp->type = OPTYPE;
 		SwitchOp->variable = Variable;
-		SwitchOp->def = GenerateDefaultTableValue(TYPE);
+		SwitchOp->def = nullptr;
 
 		for (int32 RowIndex = 0; RowIndex < NumRows; ++RowIndex)
         {
