@@ -356,7 +356,7 @@ namespace EpicGames.Horde.Storage
 		public override ValueTask<IHashedBlobRef> WriteBlobAsync(BlobType type, int size, IReadOnlyList<IBlobRef> imports, IReadOnlyList<AliasInfo> aliases, CancellationToken cancellationToken)
 		{
 			Memory<byte> memory = _memoryWriter.GetMemoryAndAdvance(size);
-			BlobData data = new BlobData(type, memory, imports.ToArray());
+			BlobData data = new BlobData(type, memory.ToArray(), imports.ToArray());
 			return new ValueTask<IHashedBlobRef>(new BlobRef(++_nextIndex, data));
 		}
 
