@@ -113,8 +113,8 @@ void FPixelShaderInOut_MainPS(
 #endif
 
 	// Apply any fixed color.
-	BaseColor = lerp(BaseColor, ResolvedView.RuntimeVirtualTextureDebugParams.xyz, ResolvedView.RuntimeVirtualTextureDebugParams.w);
-	Displacement = lerp(Displacement, ResolvedView.RuntimeVirtualTextureDebugParams.x, ResolvedView.RuntimeVirtualTextureDebugParams.w);
+	BaseColor =  lerp(BaseColor, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.xyz, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.w);
+	Displacement = lerp(Displacement, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.x, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.w);
 
 #if defined(OUT_BASECOLOR)
 	Out.MRT[0] = float4(BaseColor, 1.f) * Opacity;
@@ -133,7 +133,7 @@ void FPixelShaderInOut_MainPS(
 	Out.MRT[0] = float4(Mask4.xyz, 1.f) * Opacity;
 	Out.MRT[1] = float4(Mask4.w, 0.f, 0.f, 1.f) * Opacity;
 #elif defined(OUT_WORLDHEIGHT)
-	float PackedHeight = PackWorldHeight(WorldHeight, ResolvedView.RuntimeVirtualTexturePackHeight);
+	float PackedHeight = PackWorldHeight(WorldHeight, RuntimeVirtualTexturePassParameters.RuntimeVirtualTexturePackHeight);
 	Out.MRT[0] = float4(PackedHeight, 0.f, 0.f, 1.f);
 #elif defined(OUT_DISPLACEMENT)
 	Out.MRT[0] = float4(Displacement, 0.f, 0.f, 1.f) * Opacity;
