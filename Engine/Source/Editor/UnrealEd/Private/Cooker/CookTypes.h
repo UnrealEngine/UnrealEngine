@@ -515,7 +515,7 @@ struct FCookByTheBookOptions
 {
 public:
 	// Process-lifetime variables
-	TArray<FName>					StartupPackages;
+	TSet<FName>						StartupPackages;
 
 	// Session-lifetime variables
 	/**

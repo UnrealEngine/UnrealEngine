@@ -278,7 +278,7 @@ int64 FAssetRegistryGenerator::GetMaxChunkSizePerPlatform(const ITargetPlatform*
 	return -1;
 }
 
-TArray<int32> FAssetRegistryGenerator::GetExistingPackageChunkAssignments(FName PackageFName)
+TArray<int32> FAssetRegistryGenerator::GetExistingPackageChunkAssignments(FName PackageFName, const TSet<FName>& StartupPackages)
 {
 	TArray<int32> ExistingChunkIDs;
 	int32 PackageFNameHash = GetTypeHash(PackageFName);
@@ -843,7 +843,8 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 }
 
 void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& PackageFName, const FString& PackagePathName,
-	const FString& SandboxFilename, const FString& LastLoadedMapName, UE::Cook::FCookSandbox& InSandboxFile)
+	const FString& SandboxFilename, const FString& LastLoadedMapName, UE::Cook::FCookSandbox& InSandboxFile,
+	const TSet<FName>& StartupPackages)
 {
 	TArray<int32> TargetChunks;
 	TArray<int32> ExistingChunkIDs;
@@ -877,7 +878,7 @@ void FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest(const FName& 
 			}
 
 			PackageChunkIDs = GetExplicitChunkIDs(PackageNameThatDefinesChunks);
-			ExistingChunkIDs = GetExistingPackageChunkAssignments(PackageNameThatDefinesChunks);
+			ExistingChunkIDs = GetExistingPackageChunkAssignments(PackageNameThatDefinesChunks, StartupPackages);
 			PackageChunkIDs.Append(ExistingChunkIDs);
 			AssetManager.GetPackageChunkIds(PackageNameThatDefinesChunks, TargetPlatform, PackageChunkIDs, TargetChunks);
 		}
@@ -1175,10 +1176,9 @@ void FAssetRegistryGenerator::UpdateCollectionAssetData()
 	}
 }
 
-void FAssetRegistryGenerator::Initialize(const TArray<FName> &InStartupPackages, bool bInitializeFromExisting)
+void FAssetRegistryGenerator::Initialize(bool bInitializeFromExisting)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	StartupPackages.Append(InStartupPackages);
 
 	FAssetRegistrySerializationOptions SaveOptions;
 
@@ -1607,7 +1607,7 @@ void FAssetRegistryGenerator::ComputePackageRemovals(const FAssetRegistryState& 
 
 void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& InCookedPackages,
 	const TSet<FName>& InDevelopmentOnlyPackages, UE::Cook::FCookSandbox& InSandboxFile,
-	bool bGenerateStreamingInstallManifest)
+	bool bGenerateStreamingInstallManifest, const TSet<FName>& StartupPackages)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	// bGenerateNoChunks overrides bGenerateStreamingInstallManifest overrides ShouldPlatformGenerateStreamingInstallManifest
@@ -1706,7 +1706,8 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& InCookedPackag
 		const FString& SandboxFilename = AllCookedPackageSet.FindChecked(PackageFName);
 		const FString PackagePathName = PackageFName.ToString();
 
-		CalculateChunkIdsAndAssignToManifest(PackageFName, PackagePathName, SandboxFilename, FString(), InSandboxFile);
+		CalculateChunkIdsAndAssignToManifest(PackageFName, PackagePathName, SandboxFilename, FString(), InSandboxFile,
+			StartupPackages);
 	}
 	// anything that remains in the UnAssignedPackageSet is put in chunk0 by FixupPackageDependenciesForChunks
 
@@ -2616,39 +2617,6 @@ int32 FAssetRegistryGenerator::GetPakchunkIndex(int32 ChunkId) const
 	}
 
 	return ChunkId;
-}
-
-void FAssetRegistryGenerator::GetChunkAssignments(TArray<TSet<FName>>& OutAssignments) const
-{
-	if (ChunkManifests.Num())
-	{
-		// chunk 0 is special as it also contains startup packages
-		TSet<FName> PackagesInChunk0;
-		PackagesInChunk0.Append(StartupPackages);
-
-		if (ChunkManifests[0])
-		{
-			for (const TPair<FName,FString>& Pair: *ChunkManifests[0])
-			{
-				PackagesInChunk0.Add(Pair.Key);
-			}
-		}
-		OutAssignments.Add(PackagesInChunk0);
-
-		for (uint32 ChunkIndex = 1, MaxChunk = ChunkManifests.Num(); ChunkIndex < MaxChunk; ++ChunkIndex)
-		{
-			TSet<FName> PackagesInChunk;
-			if (ChunkManifests[ChunkIndex])
-			{
-				for (const TPair<FName,FString>& Pair : *ChunkManifests[ChunkIndex])
-				{
-					PackagesInChunk.Add(Pair.Key);
-				}
-			}
-
-			OutAssignments.Add(PackagesInChunk);
-		}
-	}
 }
 
 void FAssetRegistryGenerator::UpdateAssetRegistryData(FName PackageName, const UPackage* Package,

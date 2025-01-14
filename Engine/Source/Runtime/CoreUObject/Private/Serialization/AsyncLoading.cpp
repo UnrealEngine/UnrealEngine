@@ -6413,7 +6413,7 @@ void FAsyncPackage::AddImportDependency(const FName& PendingImport, const FName&
 		Info.ReferencerPackageOp = PackageAccessTrackingOps::NAME_Load;
 #endif
 #if WITH_EDITOR
-		Info.CookLoadType = ECookLoadType::Unexpected;
+		Info.CookLoadType = ECookLoadType::Unspecified;
 #endif
 		Info.SetInstancingContext(MoveTemp(InstancingContext));
 		PackageToStream = new FAsyncPackage(AsyncLoadingThread, Info, EDLBootNotificationManager);

@@ -55,27 +55,35 @@ FPackageTracker::FPackageTracker(UCookOnTheFlyServer& InCOTFS)
 
 FPackageTracker::~FPackageTracker()
 {
-	if (bTrackingInitialized)
+	Unsubscribe();
+}
+
+void FPackageTracker::Unsubscribe()
+{
+	if (bSubscribed)
 	{
+		bSubscribed = false;
 		GUObjectArray.RemoveUObjectDeleteListener(this);
 		GUObjectArray.RemoveUObjectCreateListener(this);
 	}
 }
 
-void FPackageTracker::InitializeTracking()
+void FPackageTracker::InitializeTracking(TSet<FName>& OutStartupPackages)
 {
 	check(!bTrackingInitialized);
 
 	LLM_SCOPE_BYTAG(Cooker);
 
 	FWriteScopeLock ScopeLock(Lock);
+	OutStartupPackages.Empty();
 	for (TObjectIterator<UPackage> It; It; ++It)
 	{
 		UPackage* Package = *It;
 
-		if (Package->GetOuter() == nullptr)
+		if (Package->GetOuter() == nullptr && Package != GetTransientPackage())
 		{
 			LoadedPackages.Add(Package);
+			OutStartupPackages.Add(Package->GetFName());
 		}
 	}
 
@@ -87,39 +95,49 @@ void FPackageTracker::InitializeTracking()
 
 	GUObjectArray.AddUObjectDeleteListener(this);
 	GUObjectArray.AddUObjectCreateListener(this);
+	bSubscribed = true;
 
+	TArray<TPair<FName, ECookLoadType>> StartupPackageLoadTypes;
+	FCookLoadScope::SetCookerStartupComplete(StartupPackageLoadTypes);
+
+	for (TPair<FName, ECookLoadType>& Pair : StartupPackageLoadTypes)
+	{
+		switch (Pair.Value)
+		{
+		case ECookLoadType::EditorOnly:
+		{
+			OutStartupPackages.Remove(Pair.Key);
+			FInstigator* Instigator = NewPackages.Find(Pair.Key);
+			if (Instigator)
+			{
+				*Instigator = FInstigator(EInstigator::EditorOnlyLoad);
+			}
+			break;
+		}
+		case ECookLoadType::UsedInGame:
+		{
+			FInstigator* Instigator = NewPackages.Find(Pair.Key);
+			if (Instigator)
+			{
+				*Instigator = FInstigator(EInstigator::StartupPackageCookLoadScope);
+			}
+			break;
+		}
+		default:
+			break;
+		}
+	}
 	bTrackingInitialized = true;
 }
 
 TMap<FName, FInstigator> FPackageTracker::GetNewPackages()
 {
-	if (!bTrackingInitialized)
-	{
-		InitializeTracking();
-		check(bTrackingInitialized);
-	}
+	check(bTrackingInitialized);
 
 	FWriteScopeLock ScopeLock(Lock);
 	TMap<FName, FInstigator> Result = MoveTemp(NewPackages);
 	NewPackages.Reset();
 	return Result;
-}
-
-void FPackageTracker::MarkLoadedPackagesAsNew()
-{
-	if (!bTrackingInitialized)
-	{
-		return;
-	}
-
-	LLM_SCOPE_BYTAG(Cooker);
-
-	FWriteScopeLock ScopeLock(Lock);
-	NewPackages.Reserve(LoadedPackages.Num());
-	for (UPackage* Package : LoadedPackages)
-	{
-		NewPackages.FindOrAdd(Package->GetFName(), FInstigator(EInstigator::StartupPackage));
-	}
 }
 
 void FPackageTracker::NotifyUObjectCreated(const class UObjectBase* Object, int32 Index)
@@ -191,8 +209,7 @@ void FPackageTracker::NotifyUObjectDeleted(const class UObjectBase* Object, int3
 
 void FPackageTracker::OnUObjectArrayShutdown()
 {
-	GUObjectArray.RemoveUObjectDeleteListener(this);
-	GUObjectArray.RemoveUObjectCreateListener(this);
+	Unsubscribe();
 }
 
 void FPackageTracker::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap)

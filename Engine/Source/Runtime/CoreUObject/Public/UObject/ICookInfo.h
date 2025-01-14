@@ -2,13 +2,16 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+#include "Misc/CoreMiscDefines.h"
+
 #if WITH_EDITOR
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
-#include "HAL/Platform.h"
 #include "UObject/CookEnums.h"
 #include "UObject/NameTypes.h"
+#include "Templates/Tuple.h"
 #endif
 
 #if WITH_EDITOR
@@ -19,6 +22,41 @@ class ITargetPlatform;
 class UPackage;
 
 namespace UE::Cook { class IMPCollector; }
+#endif
+
+/**
+ * A scope around loads when cooking that indicates whether the loaded package is needed in game or not.
+ * The default is Unexpected. Declare an FCookLoadScope to set the value.
+ * 
+ * If the package is marked as EditorOnly, that only suppresses the reference from the LoadPackage call.
+ * The package can still be pulled into the cook by UsedInGame references from the AssetRegistry or by being
+ * stored as an import in a cooked package.
+ *
+ * Packages that are declared in the AssetRegistry as an editoronly reference by the package that loads them
+ * are implicitly marked as ECookLoadType::EditorOnly for that load, and do not need an explicitly declared
+ * loadtype to be marked as EditorOnly.
+ *
+ * LoadTypes also apply to Startup packages, or packages loaded by systems without the load being owned by
+ * a referencer package. EditorOnly still suppresses these packages (for that single load) from being added
+ * to the cook, UsedInGame still forces them to be added. For Startup packages, marking the package as
+ * EditorOnly both removes its auto-inclusion in the cook, and also removes the special chunk rule for startup
+ * packages from it, if it ends up being pulled into the cook by another referencer. Startup packages are
+ * automatically added to Chunk0 when the project is using multiple pak files (aka streaming chunks);
+ * ECookLoadType::EditorOnly removes that chunk rule for the given package.
+ *
+ * This enum is declared in non-WITH_EDITOR builds to remove the need for #if WITH_EDITOR boilerplate, but
+ * it is ignored; all of the functions/classes that use it are noops if !WITH_EDITOR.
+ */
+enum class ECookLoadType : uint8
+{
+	Unspecified,
+	EditorOnly,
+	UsedInGame,
+
+	Unexpected UE_DEPRECATED(5.6, "Use ECookLoadType::Unspecified") = Unspecified,
+};
+
+#if WITH_EDITOR
 
 namespace UE::Cook
 {
@@ -35,6 +73,7 @@ namespace UE::Cook
 	CallbackMacro(NotYetRequested, true) \
 	CallbackMacro(Unspecified, false) \
 	CallbackMacro(StartupPackage, true) \
+	CallbackMacro(StartupPackageCookLoadScope, true) \
 	CallbackMacro(AlwaysCookMap, true) \
 	CallbackMacro(IniMapSection, false) \
 	CallbackMacro(IniAllMaps, true) \
@@ -198,21 +237,13 @@ COREUOBJECT_API const TCHAR* GetReferencedSetFilename();
 /** Return the name of the op used to store the ReferencedSet in the zenserver oplog. */
 COREUOBJECT_API const TCHAR* GetReferencedSetOpName();
 
-} // namespace UE::Cook
-
 /**
- * A scope around loads when cooking that indicates whether the loaded package is needed in game or not.
- * The default is Unexpected. Declare an FCookLoadScope to set the value.
- * Packages loads that are declared via AssetRegistry dependencies (imports or softobjectpaths in
- * the editor package) change the default to UsedInGame or EditorOnly dependending on whether they were saved
- * in an EditorOnly property or scope.
+ * Initialize some globals that are used to track engine activity relevant to the cook before the cooker
+ * is created. This should only be called when setting IsRunningCookCommandlet=true.
  */
-enum class ECookLoadType : uint8
-{
-	Unexpected,
-	EditorOnly,
-	UsedInGame,
-};
+COREUOBJECT_API void InitializeCookGlobals();
+
+} // namespace UE::Cook
 
 /** Set the ECookLoadType value in the current scope.*/
 struct FCookLoadScope
@@ -221,9 +252,24 @@ struct FCookLoadScope
 	COREUOBJECT_API ~FCookLoadScope();
 
 	COREUOBJECT_API static ECookLoadType GetCurrentValue();
+	COREUOBJECT_API static void SetCookerStartupComplete(TArray<TPair<FName, ECookLoadType>>& OutStartupPackageLoadTypes);
 
 private:
 	ECookLoadType PreviousScope;
+};
+
+#else // WITH_EDITOR
+
+/** Defined in !WITH_EDITOR to remove the need for #ifdef boilerplate, but it is a noop. */
+struct FCookLoadScope
+{
+	FORCEINLINE explicit FCookLoadScope(ECookLoadType ScopeType)
+	{
+	}
+
+	FORCEINLINE ~FCookLoadScope()
+	{
+	}
 };
 
 #endif // WITH_EDITOR

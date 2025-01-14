@@ -3658,7 +3658,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 			}
 			FPackagePath PackagePathToLoad = FPackagePath::FromPackageNameChecked(PackageToLoad);
 #if WITH_EDITOR
-			FCookLoadScope ResetCookLoadScopeToUnexpected(ECookLoadType::Unexpected);
+			FCookLoadScope ResetCookLoadScopeToUnspecified(ECookLoadType::Unspecified);
 #endif
 
 			Package = LoadPackageInternal(Package, PackagePathToLoad, InternalLoadFlags | LOAD_IsVerifying, this, nullptr /* InReaderOverride */,

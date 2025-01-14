@@ -51,7 +51,7 @@ public:
 	/**
 	 * Initializes manifest generator - creates manifest lists, hooks up delegates.
 	 */
-	void Initialize(const TArray<FName> &StartupPackages, bool bInitializeFromExisting);
+	void Initialize(bool bInitializeFromExisting);
 	/**
 	 * Used by DLC which does not Clone the entire global AR. Copies data from the global assetregistry
 	 * for all packages present in the previous AssetRegistry
@@ -156,9 +156,12 @@ public:
 	 *        If false, no manifest is written and all packages are implicitly assigned to chunk 0 by the automation tool.
 	 *        If true, packages are assigned to chunks based on settings (possibly all in chunk 0 if settings are empty)
 	 *        and a manifest of packagenames is written for each chunk
+	 * @param StartupPackages The packages the cooker recorded as being loaded at startup.
+	 *        These packages have special chunk rules.
 	 */
 	void FinalizeChunkIDs(const TSet<FName>& CookedPackages, const TSet<FName>& DevelopmentOnlyPackages,
-		UE::Cook::FCookSandbox& InSandboxFile, bool bGenerateStreamingInstallManifest);
+		UE::Cook::FCookSandbox& InSandboxFile, bool bGenerateStreamingInstallManifest,
+		const TSet<FName>& StartupPackages);
 
 	/**
 	 * Register a chunk data generator with this generator.
@@ -239,11 +242,6 @@ public:
 	int32 GetPakchunkIndex(int32 ChunkId) const;
 
 	/**
-	 * Returns the chunks
-	 */
-	void GetChunkAssignments(TArray<TSet<FName>>& OutAssignments) const;
-
-	/**
 	 * Attempts to update the metadata for a package in an asset registry generator.
 	 * This is only called for CookByTheBook.
 	 *
@@ -316,8 +314,6 @@ private:
 		TArray<FAssetDependency> PackageReferencers;
 	};
 	TMap<FName, FIterativelySkippedPackageUpdateData> PreviousPackagesToUpdate;
-	/** List of packages that were loaded at startup */
-	TSet<FName> StartupPackages;
 	/** List of packages that were successfully cooked */
 	TSet<FName> CookedPackages;
 	/** List of packages that were filtered out from cooking */
@@ -407,7 +403,7 @@ private:
 	int64 GetMaxChunkSizePerPlatform( const ITargetPlatform* Platform ) const;
 
 	/** Returns an array of chunks ID for a package name that have been assigned during the cook process. */
-	TArray<int32> GetExistingPackageChunkAssignments(FName PackageFName);
+	TArray<int32> GetExistingPackageChunkAssignments(FName PackageFName, const TSet<FName>& StartupPackages);
 
 	/**
 	 * Get chunks IDs for a package that were assigned to the package in the editor from AssetFileContextMenu.
@@ -417,7 +413,8 @@ private:
 
 	/** Calculate the final ChunkIds used by the package and store the package in the manifest for each of those chunks. */
 	void CalculateChunkIdsAndAssignToManifest(const FName& PackageFName, const FString& PackagePathName,
-		const FString& SandboxFilename, const FString& LastLoadedMapName, UE::Cook::FCookSandbox& InSandboxFile);
+		const FString& SandboxFilename, const FString& LastLoadedMapName, UE::Cook::FCookSandbox& InSandboxFile,
+		const TSet<FName>& StartupPackages);
 
 	/** Returns true if the specific platform desires multiple chunks suitable for streaming install */
 	bool ShouldPlatformGenerateStreamingInstallManifest(const ITargetPlatform* Platform) const;

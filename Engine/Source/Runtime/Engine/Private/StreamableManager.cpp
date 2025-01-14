@@ -357,7 +357,7 @@ FStreamableHandle::FStreamableHandle()
 	, StreamablesLoading(0)
 	, OwningManager(nullptr)
 #if WITH_EDITOR
-	, CookLoadType(ECookLoadType::Unexpected)
+	, CookLoadType(ECookLoadType::Unspecified)
 #endif
 {
 }

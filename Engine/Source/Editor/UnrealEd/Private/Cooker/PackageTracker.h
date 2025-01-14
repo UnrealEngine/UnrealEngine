@@ -176,14 +176,10 @@ public:
 	FPackageTracker(UCookOnTheFlyServer& InCOTFS);
 	~FPackageTracker();
 
+	void InitializeTracking(TSet<FName>& OutStartupPackages);
+
 	/** Returns all packages that have been loaded since the last time GetNewPackages was called */
 	TMap<FName, FInstigator> GetNewPackages();
-
-	/**
-	 * Copy all LoadedPackages into NewPackages. Called when reachability of all packages needs to be recalculated
-	 * because a new session platform was added.
-	 */
-	void MarkLoadedPackagesAsNew();
 
 	virtual void NotifyUObjectCreated(const class UObjectBase* Object, int32 Index) override;
 	virtual void NotifyUObjectDeleted(const class UObjectBase* Object, int32 Index) override;
@@ -234,7 +230,7 @@ public:
 	}
 
 private:
-	void InitializeTracking();
+	void Unsubscribe();
 
 	// Protects data for thread-safety
 	FRWLock Lock;
@@ -246,6 +242,7 @@ private:
 	// This list contains the UPackages loaded since last call to GetNewPackages
 	TMap<FName, FInstigator> NewPackages;
 	bool bTrackingInitialized = false;
+	bool bSubscribed = false;
 };
 
 } // namespace UE::Cook

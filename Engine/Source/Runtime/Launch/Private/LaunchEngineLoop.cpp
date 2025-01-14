@@ -132,6 +132,7 @@
 	#include "ShaderCompiler.h"
 	#include "Virtualization/VirtualizationSystem.h"
 	#include "AnimationUtils.h"
+	#include "UObject/ICookInfo.h"
 
 	#if PLATFORM_WINDOWS
 		#include "Windows/AllowWindowsPlatformTypes.h"
@@ -2399,6 +2400,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		if (CommandletName == TEXTVIEW("cookcommandlet"))
 		{
 			PRIVATE_GIsRunningCookCommandlet = true;
+			UE::Cook::InitializeCookGlobals();
 			PRIVATE_GIsRunningDLCCookCommandlet = (FCString::Strfind(FCommandLine::Get(), TEXT("-dlcname=")) != nullptr);
 		}
 #endif

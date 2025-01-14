@@ -4545,6 +4545,22 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		return;
 	}
 
+	auto AddToOutDiscovered = [OutDiscoveredPackageNames, OutInstigators](FPackageData* PackageData, const FInstigator& Instigator)
+		{
+			if (OutDiscoveredPackageNames)
+			{
+				if (!PackageData->IsInProgress())
+				{
+					FInstigator& Existing = OutInstigators->FindOrAdd(PackageData->GetPackageName());
+					if (Existing.Category == EInstigator::InvalidCategory)
+					{
+						OutDiscoveredPackageNames->Add(PackageData->GetPackageName());
+						Existing = Instigator;
+					}
+				}
+			}
+		};
+
 	TMap<FName, FInstigator> NewPackages = PackageTracker->GetNewPackages();
 
 	for (TPair<FName, FInstigator>& PackageWithInstigator : NewPackages)
@@ -4562,19 +4578,6 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			continue; // Generated pacakges are queued separately (with the correct instigator) in QueueGeneratedPackages
 		}
 
-		if (OutDiscoveredPackageNames)
-		{
-			if (!PackageData->IsInProgress())
-			{
-				FInstigator& Existing = OutInstigators->FindOrAdd(PackageData->GetPackageName());
-				if (Existing.Category == EInstigator::InvalidCategory)
-				{
-					OutDiscoveredPackageNames->Add(PackageData->GetPackageName());
-					Existing = Instigator;
-				}
-			}
-		}
-
 		if (Instigator.Category == EInstigator::EditorOnlyLoad)
 		{
 			// This load was expected so we do not need to add a hidden dependency for it.
@@ -4582,13 +4585,18 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			if (!bSkipOnlyEditorOnly)
 			{
 				QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
+				AddToOutDiscovered(PackageData, Instigator);
 			}
+			continue;
 		}
-		else if (bSkipOnlyEditorOnly &&
-					(Instigator.Category == EInstigator::ForceExplorableSaveTimeSoftDependency ||
-						(PackageTracker->NeverCookPackageList.Contains(PackageData->GetPackageName()) &&
-							INDEX_NONE != UE::String::FindFirst(WriteToString<256>(PackageData->GetPackageName()),
-								ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase))))
+
+		AddToOutDiscovered(PackageData, Instigator);
+
+		if (bSkipOnlyEditorOnly &&
+			(Instigator.Category == EInstigator::ForceExplorableSaveTimeSoftDependency ||
+				(PackageTracker->NeverCookPackageList.Contains(PackageData->GetPackageName()) &&
+					INDEX_NONE != UE::String::FindFirst(WriteToString<256>(PackageData->GetPackageName()),
+						ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase))))
 		{
 			// ONLYEDITORONLY_TODO: WorldPartition should mark up these loads with EInstigator::ForceExplorableSaveTimeSoftDependency rather than
 			// needing to use a naming convention. We should also mark them once, during Save, rather than marking them
@@ -5684,16 +5692,11 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	PollNextTimeIdleSeconds = MAX_flt;
 
 	CurrentAsyncCacheForType = MaxAsyncCacheForType;
+	TSet<FName> StartupPackages;
+	PackageTracker->InitializeTracking(StartupPackages);
 	if (IsCookByTheBookMode())
 	{
-		for (TObjectIterator<UPackage> It; It; ++It)
-		{
-			if ((*It) != GetTransientPackage())
-			{
-				CookByTheBookOptions->StartupPackages.Add(It->GetFName());
-				UE_LOG(LogCook, Verbose, TEXT("Cooker startup package %s"), *It->GetName());
-			}
-		}
+		CookByTheBookOptions->StartupPackages = MoveTemp(StartupPackages);
 	}
 
 	IdleStatus = EIdleStatus::Done;
@@ -7794,7 +7797,7 @@ void UCookOnTheFlyServer::RefreshPlatformAssetRegistries(const TArrayView<const 
 				bInitializeFromExisting = false;
 			}
 
-			PlatformData->RegistryGenerator->Initialize(CookByTheBookOptions->StartupPackages, bInitializeFromExisting);
+			PlatformData->RegistryGenerator->Initialize(bInitializeFromExisting);
 		}
 	}
 }
@@ -9471,7 +9474,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(BuildChunkManifest);
 				Generator.FinalizeChunkIDs(CookedPackageNames, IgnorePackageNames, *SandboxFile,
-					CookByTheBookOptions->bGenerateStreamingInstallManifests);
+					CookByTheBookOptions->bGenerateStreamingInstallManifests, CookByTheBookOptions->StartupPackages);
 			}
 			{
 				UE_SCOPED_HIERARCHICAL_COOKTIMER(SaveManifests);
@@ -9998,8 +10001,6 @@ void UCookOnTheFlyServer::ResetCook(TConstArrayView<TPair<const ITargetPlatform*
 			PackageTracker->UnsolicitedCookedPackages.GetPackagesForPlatformAndRemove(TargetPlatform, PackageNames);
 		}
 	}
-
-	PackageTracker->MarkLoadedPackagesAsNew();
 }
 
 void UCookOnTheFlyServer::ClearCachedCookedPlatformDataForPlatform(const ITargetPlatform* TargetPlatform)
@@ -11190,6 +11191,12 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 
 	// Add soft/hard startup references after collecting requested files and handling empty requests
 	FlushAsyncLoading();
+	// TODO: When we add a way for projects to change to NoStartupPackages by default, we will need to allow packages
+	// that have ECookLoadType::UsedInGame even if the project has opted out of StartupPackages. So we will need to
+	// call ProcessUnsolicitedPackages here even if the project has opted out of StartupPackages, and inside it
+	// skip the StartupPackages but keep the StartupPackageCookLoadScope packages.
+	// We will also need a separate container for StartupCookLoadScopeSoftObjectPackages, so we
+	// can add the SoftObjectPaths required by those packages.
 	if (!CookByTheBookOptions->bSkipHardReferences && !EnumHasAnyFlags(CookOptions, ECookByTheBookOptions::NoStartupPackages))
 	{
 		ProcessUnsolicitedPackages(&FilesInPath, &FilesInPathInstigators);
@@ -12470,6 +12477,7 @@ void UCookOnTheFlyServer::OnDiscoveredPackageDebug(FName PackageName, const UE::
 	switch (Instigator.Category)
 	{
 	case EInstigator::StartupPackage: [[fallthrough]];
+	case EInstigator::StartupPackageCookLoadScope: [[fallthrough]];
 	case EInstigator::GeneratedPackage: [[fallthrough]];
 	case EInstigator::ForceExplorableSaveTimeSoftDependency:
 	case EInstigator::BuildDependency:

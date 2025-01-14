@@ -528,7 +528,7 @@ struct FPackageReferencer
 #endif
 
 #if WITH_EDITOR
-	ECookLoadType CookLoadType = ECookLoadType::Unexpected;
+	ECookLoadType CookLoadType = ECookLoadType::Unspecified;
 #endif
 
 	static FPackageReferencer FromImport(FName ReferencerName)
@@ -539,7 +539,7 @@ struct FPackageReferencer
 		Result.ReferencerPackageOp = PackageAccessTrackingOps::NAME_Load;
 #endif
 #if WITH_EDITOR
-		Result.CookLoadType = ECookLoadType::Unexpected;
+		Result.CookLoadType = ECookLoadType::Unspecified;
 #endif
 		return Result;
 	}

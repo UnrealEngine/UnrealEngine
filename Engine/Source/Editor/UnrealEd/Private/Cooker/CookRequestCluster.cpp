@@ -236,6 +236,7 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 		// Startup packages and Generated packages are expected discovery types and do not need to add hidden
 		// dependencies.
 		if (Discovery->Instigator.Category != EInstigator::StartupPackage &&
+			Discovery->Instigator.Category != EInstigator::StartupPackageCookLoadScope &&
 			Discovery->Instigator.Category != EInstigator::GeneratedPackage)
 		{
 			// For unsolicited packages, we need to check load-reachability to decide whether the load was expected.

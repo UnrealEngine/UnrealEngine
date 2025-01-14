@@ -52,7 +52,7 @@ struct FAsyncPackageDesc
 		, Priority(InPriority)
 		, PIEInstanceID(InPIEInstanceID)
 #if WITH_EDITOR
-		, CookLoadType(ECookLoadType::Unexpected)
+		, CookLoadType(ECookLoadType::Unspecified)
 #endif
 	{
 		check(!PackagePath.IsEmpty());
