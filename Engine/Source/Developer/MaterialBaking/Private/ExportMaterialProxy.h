@@ -359,6 +359,53 @@ public:
 			switch (PropertyToCompile)
 			{
 			case MP_EmissiveColor:
+				Compiler->SetSubstrateMaterialExportType(SME_Emissive, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_BaseColor:
+				Compiler->SetSubstrateMaterialExportType(SME_BaseColor, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Specular:
+				Compiler->SetSubstrateMaterialExportType(SME_Specular, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Roughness:
+				Compiler->SetSubstrateMaterialExportType(SME_Roughness, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Anisotropy:
+				Compiler->SetSubstrateMaterialExportType(SME_Anisotropy, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Metallic:
+				Compiler->SetSubstrateMaterialExportType(SME_Metallic, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Opacity:
+				Compiler->SetSubstrateMaterialExportType(SME_Opacity, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_OpacityMask:
+				Compiler->SetSubstrateMaterialExportType(SME_OpacityMask, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_CustomData0:
+				Compiler->SetSubstrateMaterialExportType(SME_CustomData0, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_CustomData1:
+				Compiler->SetSubstrateMaterialExportType(SME_CustomData1, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_SubsurfaceColor:
+				Compiler->SetSubstrateMaterialExportType(SME_SubsurfaceColor, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Normal:
+				Compiler->SetSubstrateMaterialExportType(SME_Normal, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_Tangent:
+				Compiler->SetSubstrateMaterialExportType(SME_Tangent, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			case MP_ShadingModel:
+				Compiler->SetSubstrateMaterialExportType(SME_ShadingModel, ESubstrateMaterialExportContext::SMEC_Opaque, BLEND_Opaque);
+				break;
+			}
+
+
+			switch (PropertyToCompile)
+			{
+			case MP_EmissiveColor:
 			case MP_BaseColor:
 			case MP_Specular:
 			case MP_Roughness:
@@ -394,6 +441,17 @@ public:
 					return CompileInputForCustomOutput(&ProxyCompiler, CustomAttribute, InputIndex, ForceCast_Exact_Replicate);
 				}
 				break;
+			case MP_FrontMaterial:
+				if (Substrate::IsSubstrateEnabled())
+				{
+					// When using Substrate, material property always compile from material. 
+					// We cannot use rediction so instead we instruct the compiler the type of data export we are looking for.
+					return MaterialInterface->CompileProperty(&ProxyCompiler, MP_FrontMaterial);
+				}
+				else
+				{
+					return ProxyCompiler.SubstrateCreateAndRegisterNullMaterial();
+				}
 			default:
 				return Compiler->Constant(1.0f);
 			}
@@ -410,10 +468,13 @@ public:
 			// Pass through customized UVs
 			return MaterialInterface->CompileProperty(Compiler, Property);
 		}
+		else if (Property == MP_OpacityMask)
+		{
+			return MaterialInterface->CompileProperty(Compiler, MP_OpacityMask);
+		}
 		else if (Property == MP_ShadingModel)
 		{
 			return MaterialInterface->CompileProperty(Compiler, MP_ShadingModel);
-
 		}
 		else if (Property == MP_SurfaceThickness)
 		{
@@ -421,10 +482,23 @@ public:
 		}
 		else if (Property == MP_FrontMaterial)
 		{
-			return MaterialInterface->CompileProperty(Compiler, MP_FrontMaterial);
+			if (Substrate::IsSubstrateEnabled())
+			{
+				return MaterialInterface->CompileProperty(Compiler, MP_FrontMaterial);
+			}
+			else
+			{
+				return Compiler->SubstrateCreateAndRegisterNullMaterial();
+			}
 		}
 		else
 		{
+			if (Substrate::IsSubstrateEnabled() && Property == MP_Roughness)
+			{
+				// In this case return non 0.5 to not trigger the fully rough path from the Translator.
+				// This is because we do not only compile EmissiveColor only anymore since we use the specified shading model (see GetShadingModels below).
+				return Compiler->Constant(0.5f);
+			}
 			return Compiler->Constant(1.0f);
 		}
 	}
@@ -520,7 +594,14 @@ public:
 	virtual enum EBlendMode GetBlendMode() const override { return ProxyBlendMode; }
 	virtual enum ERefractionMode GetRefractionMode() const override { return Material ? (ERefractionMode)Material->RefractionMethod : RM_None; }
 	virtual bool GetRootNodeOverridesDefaultRefraction()const override { return Material ? Material->bRootNodeOverridesDefaultDistortion : false; }
-	virtual FMaterialShadingModelField GetShadingModels() const override { return MSM_DefaultLit; }
+
+	virtual FMaterialShadingModelField GetShadingModels() const override
+	{
+		// Substrate needs the real material shading model since the expressions access GetMaterialShadingModels() through the compiler to generate the substrate operators, 
+		// and we do not want unlit materials when it is a Slab or a ShadingModel node.
+		return Substrate::IsSubstrateEnabled() ? Material->GetShadingModels() : MSM_Unlit;
+	}
+
 	virtual bool IsShadingModelFromMaterialExpression() const override { return false; }
 	virtual float GetOpacityMaskClipValue() const override { return 0.5f; }
 	virtual bool GetCastDynamicShadowAsMasked() const override { return false; }

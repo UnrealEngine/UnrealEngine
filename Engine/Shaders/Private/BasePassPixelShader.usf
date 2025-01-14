@@ -1643,64 +1643,81 @@ void FPixelShaderInOut_MainPS(
 	// Export non-unlit materials (opaque or translucent)
 #if SUBSTRATE_MATERIAL_EXPORT_EXECUTED
 
-	float  Coverage = 0;
-	float3 TransmittancePreCoverage = 0;
-	float3 BaseColorPostCoverage = 0;
-	float3 WorldNormal = 0;
-	float3 EmissiveLuminance = 0;
 
-	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(true /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, SubstrateStruct.PeelLayersAboveDepth, SubstrateStruct.bRoughnessTracking);
+	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, SubstrateStruct.PeelLayersAboveDepth, SubstrateStruct.bRoughnessTracking);
 
 	const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
-	SubstrateMaterialExportOut(
+	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
-		SurfaceWorldNormal,
-		Coverage,
-		TransmittancePreCoverage,
-		BaseColorPostCoverage,
-		WorldNormal,
-		EmissiveLuminance);
+		SurfaceWorldNormal);
 
 	#if SUBSTRATE_MATERIAL_EXPORT_FROM_OPAQUE
-		#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_DIFFUSE_COLOR
-			SubstrateMaterialExport = float4(BaseColorPostCoverage, 1.0);
+		#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR_POST_COVERAGE
+			SubstrateMaterialExport = float4(Export.BaseColorPostCoverage, 1.0);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR
+			SubstrateMaterialExport = float4(Export.BaseColor, 1.0);
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_NORMAL
-			SubstrateMaterialExport = float4(WorldNormal * 0.5 + 0.5, 1.0);
+			SubstrateMaterialExport = float4(Export.WorldNormal * 0.5 + 0.5, 1.0);
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_EMISSIVE
-			SubstrateMaterialExport = float4(EmissiveLuminance, 1.0);
+			SubstrateMaterialExport = float4(Export.EmissiveLuminance, 1.0);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_SPECULAR
+			SubstrateMaterialExport = float4(Export.Specular.xxx, 1.0f);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_ROUGHNESS
+			SubstrateMaterialExport = float4(Export.Roughness.xxx, 1.0f);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_ANISOTROPY
+			SubstrateMaterialExport = float4(Export.Anisotropy.xxx, 1.0f);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_METALLIC
+			SubstrateMaterialExport = float4(Export.Metallic.xxx, 1.0f);
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_TRANSMITTANCE
-			SubstrateMaterialExport = float4(PixelMaterialInputs.OpacityMask.xxx, 1.0f); // when not masked, OpacityMask default to 1.
+			SubstrateMaterialExport = float4(Export.TransmittancePreCoverage * Export.Coverage + (1.0f - Export.Coverage), 1.0f);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_OPACITY
+			SubstrateMaterialExport = float4(Export.Coverage.xxx, 1.0f);
+			#if SUBSTRATE_USE_PREMULTALPHA_OVERRIDE
+			SubstrateMaterialExport = float4(GetMaterialOpacity(PixelMaterialInputs).xxx, 1.0f);
+			#endif
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_OPACITYMASK
+			SubstrateMaterialExport = float4(PixelMaterialInputs.OpacityMask.xxx, 1.0f);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_CUSTOMDATA0
+			SubstrateMaterialExport = Export.CustomData0;
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_CUSTOMDATA1
+			SubstrateMaterialExport = Export.CustomData1;
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_SUBSURFACECOLOR
+			SubstrateMaterialExport = float4(Export.SubsurfaceColor, 1.0f);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_TANGENT
+			SubstrateMaterialExport = float4(Export.Tangent * 0.5 + 0.5, 1.0f);
+		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_SHADINGMODEL
+			SubstrateMaterialExport = float4(Export.ShadingModel.xxx, 1.0f);
 		#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_MATERIAL_PREVIEW
 			SubstrateMaterialExport = float4(PixelMaterialInputs.EmissiveColor, 1.0f);
 		#endif
 	#elif SUBSTRATE_MATERIAL_EXPORT_FROM_TRANSLUCENT
 		#if SUBSTRATE_USES_CONVERSION_FROM_LEGACY
-			#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_DIFFUSE_COLOR
+			#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR || SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR_POST_COVERAGE
 				SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_NORMAL
 				SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_EMISSIVE
-				SubstrateMaterialExport = float4(EmissiveLuminance, 1.0);
+				SubstrateMaterialExport = float4(Export.EmissiveLuminance, 1.0);
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_TRANSMITTANCE
 				#if SUBSTRATE_MATERIAL_EXPORT_LEGACY_BLEND_MODE == SUBSTRATE_MATERIAL_EXPORT_LEGACY_BLEND_MODULATE
-					SubstrateMaterialExport = float4(BaseColorPostCoverage, 1.0f);
+					SubstrateMaterialExport = float4(Export.BaseColorPostCoverage, 1.0f);
 				#else
-					SubstrateMaterialExport = float4(BaseColorPostCoverage + saturate(1.0f - Coverage), 1.0f);
+					SubstrateMaterialExport = float4(Export.BaseColorPostCoverage + saturate(1.0f - Export.Coverage), 1.0f);
 				#endif
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_MATERIAL_PREVIEW
 				SubstrateMaterialExport = float4(PixelMaterialInputs.EmissiveColor, 1.0f);
 			#endif
 		#else
-			#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_DIFFUSE_COLOR
-				SubstrateMaterialExport = float4(BaseColorPostCoverage, 1.0);
+			#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR || SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR_POST_COVERAGE
+				SubstrateMaterialExport = float4(Export.BaseColorPostCoverage, 1.0);
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_NORMAL
-				SubstrateMaterialExport = float4(WorldNormal * 0.5 + 0.5, 1.0);
+				SubstrateMaterialExport = float4(Export.WorldNormal * 0.5 + 0.5, 1.0);
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_EMISSIVE
-				SubstrateMaterialExport = float4(EmissiveLuminance, 1.0);
+				SubstrateMaterialExport = float4(Export.EmissiveLuminance, 1.0);
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_TRANSMITTANCE
-				SubstrateMaterialExport = float4(TransmittancePreCoverage * Coverage + (1.0f - Coverage), 1.0f);
+				SubstrateMaterialExport = float4(Export.TransmittancePreCoverage * Coverage + (1.0f - Coverage), 1.0f);
 			#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_MATERIAL_PREVIEW
 				SubstrateMaterialExport = float4(PixelMaterialInputs.EmissiveColor, 1.0f);
 			#endif
@@ -1892,7 +1909,7 @@ void FPixelShaderInOut_MainPS(
 #if ((SUBSTRATE_OPAQUE_DEFERRED || (SUBSTRATE_OPAQUE_MATERIAL && SUBSTRATE_FORWARD_SHADING))) && !SUBSTRATE_MATERIAL_EXPORT_FROM_TRANSLUCENT
 	Opacity = 1.0f;
 
-#if   SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_DIFFUSE_COLOR
+#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR || SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR_POST_COVERAGE
 	SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);
 #elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_NORMAL
 	SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);
@@ -1911,7 +1928,7 @@ void FPixelShaderInOut_MainPS(
 	Opacity = 1.0f;
 
 #if SUBSTRATE_USES_CONVERSION_FROM_LEGACY
-	#if   SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_DIFFUSE_COLOR
+#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR || SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR_POST_COVERAGE
 		SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);
 	#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_NORMAL
 		SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);
@@ -1928,7 +1945,7 @@ void FPixelShaderInOut_MainPS(
 	#endif
 #else // SUBSTRATE_USES_CONVERSION_FROM_LEGACY
 	// The legacy unlit to lightmass conversion is weird and very specialized.
-	#if   SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_DIFFUSE_COLOR
+#if	  SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR || SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_BASE_COLOR_POST_COVERAGE
 		SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);
 	#elif SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_NORMAL
 		SubstrateMaterialExport = float4(0.0, 0.0, 0.0, 1.0);

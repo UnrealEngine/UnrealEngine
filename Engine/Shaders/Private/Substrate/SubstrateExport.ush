@@ -934,35 +934,45 @@ void PackSubstrateOut(
 
 #if SUBSTRATE_MATERIAL_EXPORT_TYPE > 0 || SUBSTRATE_GPU_LIGHTMASS > 0
 
-void SubstrateMaterialExportOut(
+struct FExportResult
+{
+	float  Coverage;
+	float3 TransmittancePreCoverage;
+	float3 BaseColorPostCoverage;
+	float3 BaseColor;
+	float3 WorldNormal;
+	float3 EmissiveLuminance;
+	float  Specular;
+	float  Roughness;
+	float  Anisotropy;
+	float  Metallic;
+	float3 CustomData0;
+	float3 CustomData1;
+	float3 SubsurfaceColor;
+	float3 Tangent;
+	float  ShadingModel;
+};
+
+// This is used to export very simple data for lightmaps, material baking or preview on editor node.
+// In this case we force full simplification and only recover a single BSDF in the end/ 
+FExportResult SubstrateMaterialExportOut(
 	in FSubstrateIntegrationSettings Settings,
 	in FSubstratePixelHeader SubstratePixelHeader,
 	in FSubstrateData SubstrateData,
-	in float3 SurfaceWorldNormal,
-	inout float  OutCoverage, 
-	inout float3 OutTransmittancePreCoverage, 
-	inout float3 OutBaseColorPostCoverage, 
-	inout float3 OutWorldNormal,
-	inout float3 OutEmissiveLuminance)
+	in float3 SurfaceWorldNormal)
 {
+	FExportResult Out = (FExportResult)0;
+
 	// Align V with N to not have any view dependent effect when exporting material data.
 	const float3 FakeV = SurfaceWorldNormal;
-
-	OutCoverage = 0.0f;
-	OutTransmittancePreCoverage = 0.0f;
-	OutBaseColorPostCoverage = 0.0f;
-	OutWorldNormal = 0.0f;
-	OutEmissiveLuminance = 0.0f;
 	
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 	{
 		// Update tree (coverage/transmittance/luminace weights)
-		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, FakeV, Settings, OutCoverage, OutTransmittancePreCoverage); 
+		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, FakeV, Settings, Out.Coverage, Out.TransmittancePreCoverage);
 
-		//
-		// Forward lighting
-		//
-		Substrate_for_unroll(int BSDFIdx = 0, BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount, ++BSDFIdx)
+		const int BSDFIdx = 0;
+		if(SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 		{
 		#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 
@@ -970,21 +980,31 @@ void SubstrateMaterialExportOut(
 			{
 				const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, CurrentBSDF);
 				const float3 N = TangentBasis[2];
+				const float3 T = TangentBasis[0];
 
-				const float GreyScaleWeight = dot(CurrentBSDF.LuminanceWeightV * CurrentBSDF.TransmittanceAboveAlongN, (1.0/3.0).xxx);
+				const float GreyScaleWeight = dot(CurrentBSDF.LuminanceWeightV, (1.0 / 3.0).xxx);
 
-				// Simply sum all BaseColors according to transmittance and coverage.
-				OutBaseColorPostCoverage += SubstrateGetBSDFBaseColor(CurrentBSDF) * CurrentBSDF.LuminanceWeightV * CurrentBSDF.TransmittanceAboveAlongN;
-
-				OutWorldNormal += N * GreyScaleWeight;
-
-				OutEmissiveLuminance += BSDF_GETEMISSIVE(CurrentBSDF) * CurrentBSDF.LuminanceWeightV;
+				Out.BaseColorPostCoverage	= SubstrateGetBSDFBaseColor(CurrentBSDF)	* CurrentBSDF.LuminanceWeightV;
+				Out.BaseColor				= SubstrateGetBSDFBaseColor(CurrentBSDF);
+				Out.WorldNormal				= N;
+				Out.EmissiveLuminance		= BSDF_GETEMISSIVE(CurrentBSDF)				* CurrentBSDF.LuminanceWeightV;
+				Out.Specular				= SubstrateGetBSDFSpecular(CurrentBSDF);
+				Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);
+				Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
+				Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
+				Out.CustomData0				= 0;											// SUBSTRATE_TODO not tested since not exposed in the only use case so far: material baking.
+				Out.CustomData1				= 0;											// idem
+				Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);	// idem
+				Out.Tangent					= T;
+				Out.ShadingModel			= SubstrateGetLegacyShadingModels(CurrentBSDF);	// idem
 			}
 		#undef CurrentBSDF
 		}
 
-		OutWorldNormal = all(OutWorldNormal == 0) ? float3(0.0, 0.0, 0.0) : normalize(OutWorldNormal);
+		Out.WorldNormal = all(Out.WorldNormal == 0) ? float3(0.0, 0.0, 0.0) : normalize(Out.WorldNormal);
 	}
+
+	return Out;
 }
 
 #endif // SUBSTRATE_MATERIAL_EXPORT_TYPE

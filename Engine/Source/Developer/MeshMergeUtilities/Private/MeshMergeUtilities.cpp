@@ -315,7 +315,11 @@ void FMeshMergeUtilities::BakeMaterialsForComponent(TArray<TWeakObjectPtr<UObjec
 				// Add all user defined properties for baking out
 				for (const FPropertyEntry& Entry : MaterialOptions->Properties)
 				{
-					if (!Entry.bUseConstantValue && Material->IsPropertyActive(Entry.Property) && Entry.Property != MP_MAX)
+					// With substrate, we cannot use connection on the root node to infer Active or Constant properties. So we activate all material input for now. 
+					// SUBSTRATE_TODO: gather information about the material used input, maybe using Material->GetSubstrateCompilationConfig().
+					const float bIsSubstrateEnabled = Substrate::IsSubstrateEnabled();
+
+					if ((bIsSubstrateEnabled || !Entry.bUseConstantValue && Material->IsPropertyActive(Entry.Property)) && Entry.Property != MP_MAX)
 					{
 						MaterialSettings.PropertySizes.Add(Entry.Property, Entry.bUseCustomSize ? Entry.CustomSize : MaterialOptions->TextureSize);
 					}

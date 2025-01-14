@@ -8,6 +8,8 @@
 // This is for matching legacy behavior. See ShadingModelsMaterial.ush.
 #define SUBSURFACE_PROFILE_OPACITY_THRESHOLD 1
 
+#define SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY (SUBSTRATE_TRANSLUCENT_MATERIAL || SUBSTRATE_MATERIAL_EXPORT_TYPE == SUBSTRATE_MATERIAL_EXPORT_OPACITY)
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Helpers
 
@@ -237,7 +239,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.Emissive = Emissive;
 
 		FinalWeight = 1.0f;
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		FinalWeight = Opacity;
 #endif
 	}
@@ -251,7 +253,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.Emissive = Emissive;
 
 		FinalWeight = 1.0f;
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		FinalWeight = Opacity;
 #endif
 	}
@@ -274,7 +276,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 
 		FinalWeight = 1.0f;
 
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		// SUBSTRATE_TODO 
 		// If we try to reduce the diffusion according to transmittance that will increase mfp and make the material disapear (make it optically thin).
 		// Instead for now we use a mfp of 0 and make the material vanish according to opacity.
@@ -307,7 +309,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.Emissive = Emissive;
 
 		FinalWeight = 1.0f;
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		FinalWeight = Opacity;
 #endif
 	}
@@ -330,7 +332,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.Emissive = Emissive;
 
 		FinalWeight = 1.0f;
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		FinalWeight = Opacity;
 #endif
 	}
@@ -351,7 +353,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.Weight = 1.f;
 
 		FinalWeight = 1.0f;
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		FinalWeight = Opacity;
 #endif
 	}
@@ -376,7 +378,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.bIsThinSurface = true;
 
 		FinalWeight = 1.0f;
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		FinalWeight = Opacity;
 #endif
 	}
@@ -395,7 +397,7 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 		LegacySlab.FuzzColor = SubSurfaceColor;
 
 		FinalWeight = 1.0f;
-#if SUBSTRATE_TRANSLUCENT_MATERIAL
+#if SUBSTRATE_LEGACYCONVERT_OUTPUT_OPACITY
 		FinalWeight = Opacity;
 #endif
 	}

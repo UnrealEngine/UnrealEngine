@@ -14756,6 +14756,7 @@ int32 FHLSLMaterialTranslator::SubstrateCompilePreview(int32 SubstrateDataCodeCh
 	// Instead of using a preview color, we might go with a sphere+lighting preview. 
 	// The only problem we would have to solve is to process the Substrate tree before for the sub tree. 
 	// Or have dedicated lighting preview functions for SubstrateData that have not be filled in by the Substrate tree processing.
+	// PreviewColor is filled up using SME_MaterialPreview, driving SUBSTRATE_MATERIAL_EXPORT_MATERIAL_PREVIEW.
 	int32 PreviewCodeChunk = AddCodeChunk(MCT_Float3, TEXT("%s.PreviewColor"), *GetParameterCode(SubstrateDataCodeChunk));
 	return PreviewCodeChunk;
 }
@@ -14763,6 +14764,7 @@ int32 FHLSLMaterialTranslator::SubstrateCompilePreview(int32 SubstrateDataCodeCh
 bool FHLSLMaterialTranslator::SubstrateSkipsOpacityEvaluation()
 {
 	return !IsTranslucentBlendMode(Material)
+		&& GetSubstrateMaterialExportType() == ESubstrateMaterialExport::SME_None	// We never skip when exporting information
 		&& Material->GetShadingModels().CountShadingModels() == 1
 		&& !Material->GetShadingModels().HasShadingModel(MSM_SingleLayerWater)
 		&& !Material->GetShadingModels().HasShadingModel(MSM_Subsurface)

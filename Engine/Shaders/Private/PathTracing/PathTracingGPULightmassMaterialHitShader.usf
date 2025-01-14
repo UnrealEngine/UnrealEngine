@@ -87,12 +87,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 #if MATERIAL_IS_SUBSTRATE
 	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
 	FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
-
-
 	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(true /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, -1/*SubstrateStruct.PeelLayersAboveDepth*/, false/*SubstrateStruct.bRoughnessTracking*/);
 
 	const float3 SurfaceWorldNormal = GeoNormal;
-	SubstrateMaterialExportOut(
+	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
@@ -102,6 +100,12 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(GPULightmassMaterialCHS,
 		BaseColorPostCoverage,
 		WorldNormal,
 		EmissiveLuminance);
+
+	Coverage = Export.Coverage;
+	TransmittancePreCoverage = Export.TransmittancePreCoverage;
+	BaseColorPostCoverage = Export.BaseColorPostCoverage;
+	WorldNormal = Export.WorldNormal;
+	EmissiveLuminance = Export.EmissiveLuminance;
 #endif // MATERIAL_IS_SUBSTRATE
 
 
@@ -405,7 +409,7 @@ RAY_TRACING_ENTRY_ANY_HIT(GPULightmassMaterialAHS,
 	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(true /*bForceFullyRough*/, false /*SubstrateStruct.bRoughDiffuse*/, -1/*SubstrateStruct.PeelLayersAboveDepth*/, false/*SubstrateStruct.bRoughnessTracking*/);
 
 	const float3 SurfaceWorldNormal = GeoNormal;
-	SubstrateMaterialExportOut(
+	FExportResult Export = SubstrateMaterialExportOut(
 		Settings,
 		SubstratePixelHeader,
 		SubstrateData,
@@ -415,6 +419,12 @@ RAY_TRACING_ENTRY_ANY_HIT(GPULightmassMaterialAHS,
 		BaseColorPostCoverage,
 		WorldNormal,
 		EmissiveLuminance);
+
+	Coverage = Export.Coverage;
+	TransmittancePreCoverage = Export.TransmittancePreCoverage;
+	BaseColorPostCoverage = Export.BaseColorPostCoverage;
+	WorldNormal = Export.WorldNormal;
+	EmissiveLuminance = Export.EmissiveLuminance;
 
 	float3 Transparency = saturate((1.0f - Coverage) + Coverage * TransmittancePreCoverage);
 #else

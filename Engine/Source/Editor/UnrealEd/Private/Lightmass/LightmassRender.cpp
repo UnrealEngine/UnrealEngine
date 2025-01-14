@@ -389,7 +389,7 @@ public:
 
 			if (Usage == EMaterialShaderMapUsage::LightmassExportDiffuse)
 			{
-				Compiler->SetSubstrateMaterialExportType(SME_Diffuse, SubstrateMaterialExportContext, BlendMode);
+				Compiler->SetSubstrateMaterialExportType(SME_BaseColorPostCoverage, SubstrateMaterialExportContext, BlendMode);
 			}
 			else if (Usage == EMaterialShaderMapUsage::LightmassExportNormal)
 			{
