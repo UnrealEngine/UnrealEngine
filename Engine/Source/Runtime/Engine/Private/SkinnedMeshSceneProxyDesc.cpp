@@ -426,7 +426,7 @@ FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData(const USkin
 	, bHasMeshDeformerInstance(InSkinnedMeshComponent->GetMeshDeformerInstance() != nullptr)
 	, bRenderStateRecreating(InSkinnedMeshComponent->IsRenderStateRecreating())
 {
-	checkf(InLeaderPoseComponent == nullptr || InSkinnedMeshComponent->GetLeaderBoneMap().Num() == InSkinnedMeshComponent->GetSkinnedAsset()->GetRefSkeleton().GetNum(),
+	ensureMsgf(InLeaderPoseComponent == nullptr || InSkinnedMeshComponent->GetLeaderBoneMap().Num() == InSkinnedMeshComponent->GetSkinnedAsset()->GetRefSkeleton().GetNum(),
 		TEXT("Leader pose component skeleton doesn't match follower. LeaderPoseComponent: %s SkinnedMeshComponent: %s"),
 		InLeaderPoseComponent ? *InLeaderPoseComponent->GetFullName() : *FString("NULL"),
 		InSkinnedMeshComponent ? *InSkinnedMeshComponent->GetFullName() : *FString("NULL"));

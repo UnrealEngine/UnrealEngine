@@ -526,7 +526,7 @@ void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, cons
 
 	const FReferenceSkeleton& RefSkeleton = InSkinnedAsset->GetRefSkeleton();
 	const TArrayView<const int32> LeaderBoneMap = InDynamicData.GetLeaderBoneMap();
-	const bool bIsLeaderCompValid = InDynamicData.HasLeaderPoseComponent();
+	const bool bIsLeaderCompValid = InDynamicData.HasLeaderPoseComponent() && LeaderBoneMap.Num() == InSkinnedAsset->GetRefSkeleton().GetNum();
 	const TArrayView<const FTransform> ComponentTransform = InDynamicData.GetPreviousComponentTransformsArray();
 	const TArrayView<const uint8> BoneVisibilityStates = InDynamicData.GetPreviousBoneVisibilityStates();
 	// Get inv ref pose matrices
