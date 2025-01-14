@@ -6,10 +6,11 @@
 #include "CoreTypes.h"
 #include "LiveLinkHubMessages.h"
 #include "LiveLinkPresetTypes.h"
+#include "LiveLinkHubSessionExtraData.h"
 #include "Misc/Guid.h"
 
-
 #include "LiveLinkHubSessionData.generated.h"
+
 
 /** Live link hub session data that can be saved to disk. */
 UCLASS()
@@ -63,4 +64,32 @@ public:
 	/** Whether the hub should be used as a CustomTimeStep source for connected clients. */
 	UPROPERTY()
 	bool bUseLiveLinkHubAsCustomTimeStepSource = false;
+
+	/** Generic / extensible storage for additional fields to be serialized with the session. */
+	UPROPERTY(Instanced) // Instanced so that the contained types are serialized inline.
+	TMap<TSubclassOf<ULiveLinkHubSessionExtraData>, TObjectPtr<ULiveLinkHubSessionExtraData>> ExtraDatas;
+
+public:
+	ULiveLinkHubSessionExtraData* GetExtraData(TSubclassOf<ULiveLinkHubSessionExtraData> InExtraDataClass)
+	{
+		if (TObjectPtr<ULiveLinkHubSessionExtraData>* MaybeData = ExtraDatas.Find(InExtraDataClass))
+		{
+			check(*MaybeData);
+			return *MaybeData;
+		}
+
+		return nullptr;
+	}
+
+	ULiveLinkHubSessionExtraData* GetOrCreateExtraData(TSubclassOf<ULiveLinkHubSessionExtraData> InExtraDataClass)
+	{
+		if (ULiveLinkHubSessionExtraData* ExistingData = GetExtraData(InExtraDataClass))
+		{
+			return ExistingData;
+		}
+
+		ULiveLinkHubSessionExtraData* NewData = NewObject<ULiveLinkHubSessionExtraData>(this, *InExtraDataClass);
+		ExtraDatas.Add(InExtraDataClass, NewData);
+		return NewData;
+	}
 };

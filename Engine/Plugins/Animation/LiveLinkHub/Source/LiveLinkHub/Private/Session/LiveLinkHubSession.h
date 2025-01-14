@@ -164,25 +164,25 @@ public:
 		SessionData->TimecodeSettings = TimecodeSettings;
 	}
 
-	virtual bool ShouldUseLiveLinkHubAsCustomTimeStepSource() const
+	virtual bool ShouldUseLiveLinkHubAsCustomTimeStepSource() const override
 	{
 		FReadScopeLock Locker(SessionDataLock);
 		return SessionData->bUseLiveLinkHubAsCustomTimeStepSource;
 	}
 
-	virtual void SetShouldUseLiveLinkHubAsCustomTimeStepSource(bool bUseLiveLinkHubAsCustomTimeStepSource)
+	virtual void SetShouldUseLiveLinkHubAsCustomTimeStepSource(bool bUseLiveLinkHubAsCustomTimeStepSource) override
 	{
 		FWriteScopeLock Locker(SessionDataLock);
 		SessionData->bUseLiveLinkHubAsCustomTimeStepSource = bUseLiveLinkHubAsCustomTimeStepSource;
 	}
 
-	virtual FLiveLinkHubCustomTimeStepSettings GetCustomTimeStepSettings() const
+	virtual FLiveLinkHubCustomTimeStepSettings GetCustomTimeStepSettings() const override
 	{
 		FReadScopeLock Locker(SessionDataLock);
 		return SessionData->CustomTimeStepSettings;
 	}
 
-	virtual void SetCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& CustomTimeStepSettings) const
+	virtual void SetCustomTimeStepSettings(const FLiveLinkHubCustomTimeStepSettings& CustomTimeStepSettings) const override
 	{
 		FWriteScopeLock Locker(SessionDataLock);
 		SessionData->CustomTimeStepSettings = CustomTimeStepSettings;

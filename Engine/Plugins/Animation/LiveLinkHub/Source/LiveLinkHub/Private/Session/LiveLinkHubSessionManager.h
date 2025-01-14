@@ -13,6 +13,7 @@
 #include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
+#include "LiveLinkHubSessionExtraData.h"
 #include "LiveLinkSourceSettings.h"
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "Settings/LiveLinkHubSettings.h"
@@ -140,9 +141,11 @@ public:
 			return;
 		}
 
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+
 		FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
 		TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = LiveLinkHubModule.GetLiveLinkProvider();
-		FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
+		FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
 
 		check(LiveLinkProvider);
 		check(LiveLinkHubClient);
@@ -155,26 +158,39 @@ public:
 
 		ULiveLinkHubSessionData* LiveLinkHubSessionData = CastChecked<ULiveLinkHubSessionData>(StaticCastSharedPtr<FLiveLinkHubSession>(CurrentSessionPtr)->SessionData.Get());
 
+		// Write sources
 		LiveLinkHubSessionData->Sources.Empty();
-		LiveLinkHubSessionData->Subjects.Empty();
-		
 		TArray<FGuid> SourceGuids = LiveLinkHubClient->GetSources();
 		for (const FGuid& SourceGuid : SourceGuids)
 		{
 			LiveLinkHubSessionData->Sources.Add(LiveLinkHubClient->GetSourcePreset(SourceGuid, nullptr));
 		}
 
+		// Write subjects
+		LiveLinkHubSessionData->Subjects.Empty();
 		TArray<FLiveLinkSubjectKey> Subjects = LiveLinkHubClient->GetSubjects(true, true);
 		for (const FLiveLinkSubjectKey& Subject : Subjects)
 		{
 			LiveLinkHubSessionData->Subjects.Add(LiveLinkHubClient->GetSubjectPreset(Subject, nullptr));
 		}
 
+		// Write clients
+		// FIXME?: We don't clear this one first like the others?
 		const TMap<FLiveLinkHubClientId, FLiveLinkHubUEClientInfo>& ClientMap = LiveLinkProvider->GetClientsMap();
-
 		for (const TTuple<FLiveLinkHubClientId, FLiveLinkHubUEClientInfo>& ClientKeyVal : ClientMap)
 		{
 			LiveLinkHubSessionData->Clients.Add(ClientKeyVal.Value);
+		}
+
+		// Write extra data
+		LiveLinkHubSessionData->ExtraDatas.Empty();
+		TArray<ILiveLinkHubSessionExtraDataHandler*> ExtraDataHandlers =
+			ILiveLinkHubSessionExtraDataHandler::GetRegisteredHandlers();
+		for (ILiveLinkHubSessionExtraDataHandler* Handler : ExtraDataHandlers)
+		{
+			TSubclassOf<ULiveLinkHubSessionExtraData> ExtraDataClass = Handler->GetExtraDataClass();
+			ULiveLinkHubSessionExtraData* ExtraData = LiveLinkHubSessionData->GetOrCreateExtraData(ExtraDataClass);
+			Handler->OnExtraDataSessionSaving(ExtraData);
 		}
 
 		if (!SavePath.IsEmpty())
@@ -349,7 +365,8 @@ private:
 
 		if (ULiveLinkHubSessionData* SessionData = UE::LiveLinkHub::FileUtilities::Private::LoadConfig(LastConfigPath))
 		{
-			FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
+			IModularFeatures& ModularFeatures = IModularFeatures::Get();
+			FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
 
 			const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
 			const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = LiveLinkHubModule.GetLiveLinkProvider();
@@ -399,6 +416,18 @@ private:
 			{
 				CurrentSessionPtr->AddRestoredClient(Client);
 			}
+
+			// Restore extra data
+			TArray<ILiveLinkHubSessionExtraDataHandler*> ExtraDataHandlers =
+				ILiveLinkHubSessionExtraDataHandler::GetRegisteredHandlers();
+			for (ILiveLinkHubSessionExtraDataHandler* Handler : ExtraDataHandlers)
+			{
+				TSubclassOf<ULiveLinkHubSessionExtraData> ExtraDataClass = Handler->GetExtraDataClass();
+				ULiveLinkHubSessionExtraData* ExtraData = SessionData->GetExtraData(ExtraDataClass);
+				// Might be null.
+				Handler->OnExtraDataSessionLoaded(ExtraData);
+			}
+
 			OnActiveSessionChangedDelegate.Broadcast(CurrentSessionPtr.ToSharedRef());
 		}
 	}
@@ -421,6 +450,14 @@ private:
 		{
 			FScopeLock Lock(&CurrentSessionCS);
 			CurrentSessionPtr = CurrentSession = MakeShared<FLiveLinkHubSession>(OnClientAddedToSessionDelegate, OnClientRemovedFromSessionDelegate);
+		}
+
+		// Issue nullptr extra data load events as a convenience; handlers probably still want to be aware of the session load event.
+		TArray<ILiveLinkHubSessionExtraDataHandler*> ExtraDataHandlers =
+			ILiveLinkHubSessionExtraDataHandler::GetRegisteredHandlers();
+		for (ILiveLinkHubSessionExtraDataHandler* Handler : ExtraDataHandlers)
+		{
+			Handler->OnExtraDataSessionLoaded(nullptr);
 		}
 
 		OnActiveSessionChangedDelegate.Broadcast(CurrentSessionPtr.ToSharedRef());
