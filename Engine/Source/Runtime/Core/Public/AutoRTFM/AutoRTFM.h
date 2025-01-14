@@ -133,7 +133,8 @@ typedef enum
 	autortfm_status_aborted_by_language,
 	autortfm_status_aborted_by_request,
 	autortfm_status_committing,
-	autortfm_status_aborted_by_cascade,
+	autortfm_status_aborted_by_cascading_abort,
+	autortfm_status_aborted_by_cascading_retry,
 	autortfm_status_in_static_local_initializer,
 	autortfm_status_in_retry_transaction
 } autortfm_status;
@@ -437,9 +438,13 @@ enum class EContextStatus : uint8_t
 	// A Committing status means we are currently attempting to commit a transaction.
 	Committing = autortfm_status_committing,
 
-	// An AbortedByCascade status means that a call to CascadingAbortTransaction occurred and
-	// we are currently aborting because of it.
-	AbortedByCascade = autortfm_status_aborted_by_cascade,
+	// An AbortedByCascadingAbort status means that a call to CascadingAbortTransaction occurred,
+	// and we are currently aborting because of it.
+	AbortedByCascadingAbort = autortfm_status_aborted_by_cascading_abort,
+
+	// An AbortedByCascadingRetry status means that a call to CascadingRetryTransaction occurred,
+	// and we are currently aborting because of it.
+	AbortedByCascadingRetry = autortfm_status_aborted_by_cascading_retry,
 
 	// Means we are in a static local initializer which always run in the open.
 	// `IsTransactional()` will return `false` when in this state.

@@ -32,7 +32,7 @@ public:
 	void StartTransaction(EMemoryValidationLevel MemoryValidationLevel);
 
 	ETransactionResult CommitTransaction();
-	ETransactionResult AbortTransaction(bool bIsClosed, bool bIsCascading);
+	ETransactionResult AbortTransaction(bool bIsClosed, EContextStatus NewStatus);
 	void ClearTransactionStatus();
 	bool IsAborting() const;
 	bool IsTransactional() const;

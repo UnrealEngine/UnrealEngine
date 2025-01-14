@@ -77,7 +77,7 @@ bool FRunningContext::EnterVM_Internal(TFunctor F, EEnterVMMode Mode)
 		Impl->PauseComputationWatchdog();
 	}
 
-	return AutoRTFM::ForTheRuntime::GetContextStatus() != AutoRTFM::EContextStatus::AbortedByCascade;
+	return AutoRTFM::ForTheRuntime::GetContextStatus() != AutoRTFM::EContextStatus::AbortedByCascadingAbort;
 }
 
 } // namespace Verse

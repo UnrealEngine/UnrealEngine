@@ -157,19 +157,25 @@ ETransactionResult FContext::CommitTransaction()
 	return Result;
 }
 
-ETransactionResult FContext::AbortTransaction(bool bIsClosed, bool bIsCascading)
+ETransactionResult FContext::AbortTransaction(bool bIsClosed, EContextStatus NewStatus)
 {
 	GAutoRTFMMetrics.NumTransactionsAborted++;
 
-	ETransactionResult Result = ETransactionResult::AbortedByRequest;
 	ASSERT(Status == EContextStatus::OnTrack);
-	Status = bIsCascading ? EContextStatus::AbortedByCascade : EContextStatus::AbortedByRequest;
+	ASSERT(NewStatus == EContextStatus::AbortedByRequest ||	   
+		   NewStatus == EContextStatus::AbortedByCascadingAbort ||
+		   NewStatus == EContextStatus::AbortedByCascadingRetry);
+
+	Status = NewStatus;
+
+	ETransactionResult Result = ETransactionResult::AbortedByRequest;
 
 	if (GetNumDeferredTransactions())
 	{
 		// The optimization worked! We didn't need to allocate an FTransaction for this.
 		NumDeferredTransactions -= 1;
-		if (bIsCascading)
+		if (Status == EContextStatus::AbortedByCascadingAbort ||
+			Status == EContextStatus::AbortedByCascadingRetry)
 		{
 			Result = ETransactionResult::AbortedByCascade;
 		}
@@ -207,7 +213,7 @@ void FContext::CascadingRetryTransaction(bool bIsClosed, TFunction<void()>&& Run
 	TFunction<void()> Copy(RunAfterAbortBeforeRetryWork);
 
 	CascadingRetryTransactionWork = MoveTemp(Copy);
-	AbortTransaction(bIsClosed, true);
+	AbortTransaction(bIsClosed, EContextStatus::AbortedByCascadingRetry);
 }
 
 bool FContext::IsAborting() const
@@ -326,7 +332,8 @@ void FContext::ClearTransactionStatus()
 		break;
 	case EContextStatus::AbortedByLanguage:
 	case EContextStatus::AbortedByRequest:
-	case EContextStatus::AbortedByCascade:
+	case EContextStatus::AbortedByCascadingAbort:
+	case EContextStatus::AbortedByCascadingRetry:
 	case EContextStatus::AbortedByFailedLockAcquisition:
 		Status = EContextStatus::OnTrack;
 		break;
@@ -353,7 +360,8 @@ ETransactionResult FContext::ResolveNestedTransaction(FTransaction* NewTransacti
 		return ETransactionResult::AbortedByRequest;
 	case EContextStatus::AbortedByLanguage:
 		return ETransactionResult::AbortedByLanguage;
-	case EContextStatus::AbortedByCascade:
+	case EContextStatus::AbortedByCascadingAbort:
+	case EContextStatus::AbortedByCascadingRetry:
 		return ETransactionResult::AbortedByCascade;
 	default:
 		AutoRTFM::InternalUnreachable();
@@ -486,33 +494,32 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 				Result = ETransactionResult::AbortedByLanguage;
 				break;
 
-			case EContextStatus::AbortedByCascade:
-				if (CascadingRetryTransactionWork)
-				{
-					// If we get here, it means we are retrying our transaction nest
-					// after a cascade. So clean up the transaction to get it ready
-					// for re-execution.
-					ClearTransactionStatus();
-					CurrentTransaction->Reset();
-
-					ASSERT(Status == EContextStatus::OnTrack);
-					Status = EContextStatus::InRetryTransaction;
-
-					// Then call the retry callback to do whatever work the user
-					// required be done before we attempt to re-execute.
-					CascadingRetryTransactionWork();
-					CascadingRetryTransactionWork.Reset();
-
-					ASSERT(Status == EContextStatus::InRetryTransaction);
-					Status = EContextStatus::OnTrack;
-
-					// Then get rolling!
-					CurrentTransaction->SetClosedActive();
-					continue;
-				}
-
+			case EContextStatus::AbortedByCascadingAbort:
+				ASSERT(!CascadingRetryTransactionWork);
 				Result = ETransactionResult::AbortedByCascade;
 				break;
+
+			case EContextStatus::AbortedByCascadingRetry:
+				ASSERT(CascadingRetryTransactionWork);
+
+				// Clean up the transaction to get it ready for re-execution.
+				ClearTransactionStatus();
+				CurrentTransaction->Reset();
+
+				ASSERT(Status == EContextStatus::OnTrack);
+				Status = EContextStatus::InRetryTransaction;
+
+				// Call the retry callback to do whatever work the user
+				// required be done before we attempt to re-execute.
+				CascadingRetryTransactionWork();
+				CascadingRetryTransactionWork.Reset();
+
+				ASSERT(Status == EContextStatus::InRetryTransaction);
+				Status = EContextStatus::OnTrack;
+
+				// Then get rolling!
+				CurrentTransaction->SetClosedActive();
+				continue;
 
 			case EContextStatus::AbortedByFailedLockAcquisition:
 				continue; // Retry the transaction

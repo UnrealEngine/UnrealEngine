@@ -102,7 +102,7 @@ public:
 						});
 					});
 
-					ensure(Status == AutoRTFM::EContextStatus::AbortedByCascade);
+					ensure(Status == AutoRTFM::EContextStatus::AbortedByCascadingRetry);
 				});
 
 				return -1;
@@ -206,7 +206,7 @@ public:
 							});
 						});
 
-						ensure(Status == AutoRTFM::EContextStatus::AbortedByCascade);
+						ensure(Status == AutoRTFM::EContextStatus::AbortedByCascadingRetry);
 					}
 				}
 			});

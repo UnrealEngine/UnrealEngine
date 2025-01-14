@@ -430,13 +430,13 @@ AUTORTFM_CORE_API void RTFM_autortfm_commit_transaction()
 AUTORTFM_CORE_API autortfm_result RTFM_autortfm_abort_transaction()
 {
 	FContext* const Context = FContext::Get();
-	return static_cast<autortfm_result>(Context->AbortTransaction(/* bIsClosed */ true, /* bIsCascading */ false));
+	return static_cast<autortfm_result>(Context->AbortTransaction(/* bIsClosed */ true, EContextStatus::AbortedByRequest));
 }
 
 AUTORTFM_CORE_API autortfm_result RTFM_autortfm_cascading_abort_transaction()
 {
 	FContext* const Context = FContext::Get();
-	return static_cast<autortfm_result>(Context->AbortTransaction(/* bIsClosed */ true, /* bIsCascading */ true));
+	return static_cast<autortfm_result>(Context->AbortTransaction(/* bIsClosed */ true, EContextStatus::AbortedByCascadingAbort));
 }
 
 AUTORTFM_CORE_API void RTFM_autortfm_clear_transaction_status()
@@ -742,7 +742,7 @@ extern "C" autortfm_result autortfm_abort_transaction()
 
 	UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_abort_transaction` was called from outside a transact."));
 	FContext* const Context = FContext::Get();
-	return static_cast<autortfm_result>(Context->AbortTransaction(false, false));
+	return static_cast<autortfm_result>(Context->AbortTransaction(false, EContextStatus::AbortedByRequest));
 }
 
 extern "C" autortfm_result autortfm_cascading_abort_transaction()
@@ -754,7 +754,7 @@ extern "C" autortfm_result autortfm_cascading_abort_transaction()
 
 	UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_cascading_abort_transaction` was called from outside a transact."));
 	FContext* const Context = FContext::Get();
-	return static_cast<autortfm_result>(Context->AbortTransaction(false, true));
+	return static_cast<autortfm_result>(Context->AbortTransaction(false, EContextStatus::AbortedByCascadingAbort));
 }
 
 extern "C" void autortfm_clear_transaction_status()

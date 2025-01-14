@@ -207,7 +207,7 @@ TEST_CASE("Abort.CascadeThroughOpen")
 				});
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascade == Status);
+			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
 		});
 	});
 
@@ -232,7 +232,7 @@ TEST_CASE("Abort.CascadeThroughManualTransaction")
 				AutoRTFM::CascadingAbortTransaction();
 			});
 
-			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascade == Status);
+			REQUIRE(AutoRTFM::EContextStatus::AbortedByCascadingAbort == Status);
 
 			// We need to clear the status ourselves.
 			AutoRTFM::ForTheRuntime::ClearTransactionStatus();
