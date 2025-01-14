@@ -217,14 +217,14 @@ static FAutoConsoleVariableRef CVar_ValidateDirectoryTreeSearchConsistency(
 	TEXT("pak.ValidateDirectoryTreeSearchConsistency"),
 	GPak_ValidateDirectoryTreeSearchConsistency,
 	TEXT("Validate consistency of directory tree index search by comparing results with directory index search"));
-#endif
+#endif // !UE_BUILD_SHIPPING
 
 bool GPak_UseDirectoryTreeForPakSearch = true;
 static FAutoConsoleVariableRef CVar_UseDirectoryTreeForPakSearch(
 	TEXT("pak.UseDirectoryTreeForPakSearch"),
 	GPak_UseDirectoryTreeForPakSearch,
 	TEXT("Enable use of directory tree when finding files"));
-#endif
+#endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
 
 
 TPakChunkHash ComputePakChunkHash(const void* InData, int64 InDataSizeInBytes)
@@ -5733,7 +5733,18 @@ uint64 GetRecursiveAllocatedSize(const FPakFile::FDirectoryIndex& Index)
 	}
 	return Size;
 }
-#endif
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+uint64 GetRecursiveAllocatedSize(const UE::PakFile::Private::FDirectoryTreeIndex& Index)
+{
+	uint64 Size = Index.GetAllocatedSize();
+	for (const TPair<FStringView, const FPakDirectory&> kvpair : Index)
+	{
+		Size += GetRecursiveAllocatedSize(kvpair.Value);
+	}
+	return Size;
+}
+#endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
+#endif // !UE_BUILD_SHIPPING
 
 static float GPakReaderReleaseDelay = 5.0f;
 static FAutoConsoleVariableRef CVarPakReaderReleaseDelay(
@@ -5791,7 +5802,7 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 	if (FPakFile::bSomePakNeedsPruning)
 	{
-		for (auto& Pak : Paks)
+		for (FPakListEntry& Pak : Paks)
 		{
 			FPakFile* PakFile = Pak.PakFile;
 			if (PakFile->bWillPruneDirectoryIndex)
@@ -5800,28 +5811,23 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 				FWriteScopeLock DirectoryLock(PakFile->DirectoryIndexLock);
 				if (PakFile->bNeedsLegacyPruning)
 				{
-					FPakFile::PruneDirectoryIndex(PakFile->DirectoryIndex, &PakFile->PrunedDirectoryIndex, PakFile->MountPoint);
+					FPakFile::PruneDirectoryIndexInternal(&PakFile->DirectoryIndex, &PakFile->DirectoryTreeIndex,
+						&PakFile->PrunedDirectoryIndex, &PakFile->PrunedDirectoryTreeIndex, PakFile->MountPoint);
 					PakFile->bNeedsLegacyPruning = false;
 				}
 
 				Swap(PakFile->DirectoryIndex, PakFile->PrunedDirectoryIndex);
 				PakFile->PrunedDirectoryIndex.Empty();
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+				Swap(PakFile->DirectoryTreeIndex, PakFile->PrunedDirectoryTreeIndex);
+				PakFile->PrunedDirectoryTreeIndex.Empty();
+#endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
 				PakFile->bHasFullDirectoryIndex = false;
 				PakFile->bWillPruneDirectoryIndex = false;
-#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
-				{
-					SCOPED_BOOT_TIMING("PakFile_ReinitializePruneDirectoryTree");
-					PakFile->DirectoryTreeIndex.Empty();
-					for (TMap<FString, FPakDirectory>::TIterator It(PakFile->DirectoryIndex); It; ++It)
-					{
-						PakFile->DirectoryTreeIndex.FindOrAdd(It.Key()) = &It.Value();
-					}
-				}
-#endif
 			}
 		}
 	}
-#endif
+#endif // ENABLE_PAKFILE_RUNTIME_PRUNING
 
 #if !UE_BUILD_SHIPPING
 	uint64 DirectoryHashSize = 0;
@@ -5829,26 +5835,29 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 	uint64 EntriesSize = 0;
 	uint64 DirTreeIndexSize = 0;
 
-	for (auto& Pak : Paks)
+	for (FPakListEntry& Pak : Paks)
 	{
 		FPakFile* PakFile = Pak.PakFile;
 		{
 			FPakFile::FScopedPakDirectoryIndexAccess ScopeAccess(*PakFile);
 			DirectoryHashSize += GetRecursiveAllocatedSize(PakFile->DirectoryIndex);
-#if ENABLE_PAKFILE_RUNTIME_PRUNING 
-			{
-				DirectoryHashSize += GetRecursiveAllocatedSize(PakFile->PrunedDirectoryIndex);
-			}
-		}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+			DirTreeIndexSize += GetRecursiveAllocatedSize(PakFile->DirectoryTreeIndex);
 #endif
+
+#if ENABLE_PAKFILE_RUNTIME_PRUNING
+			DirectoryHashSize += GetRecursiveAllocatedSize(PakFile->PrunedDirectoryIndex);
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+			DirTreeIndexSize += GetRecursiveAllocatedSize(PakFile->PrunedDirectoryTreeIndex);
+#endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
+#endif // ENABLE_PAKFILE_RUNTIME_PRUNING
+		}
 		PathHashSize += PakFile->PathHashIndex.GetAllocatedSize();
 		EntriesSize += PakFile->EncodedPakEntries.GetAllocatedSize();
 		EntriesSize += PakFile->Files.GetAllocatedSize();
-#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
-		DirTreeIndexSize += PakFile->DirectoryTreeIndex.GetAllocatedSize();
-#endif
 	}
-	UE_LOG(LogPakFile, Log, TEXT("AllPaks IndexSizes: DirectoryHashSize=%llu, PathHashSize=%llu, EntriesSize=%llu, DirTreeIndexSize=%llu, TotalSize=%llu"), DirectoryHashSize, PathHashSize, EntriesSize, DirTreeIndexSize, DirectoryHashSize + PathHashSize + EntriesSize + DirTreeIndexSize);
+	UE_LOG(LogPakFile, Log, TEXT("AllPaks IndexSizes: DirectoryHashSize=%llu, PathHashSize=%llu, EntriesSize=%llu, DirTreeIndexSize=%llu, TotalSize=%llu"),
+	 DirectoryHashSize, PathHashSize, EntriesSize, DirTreeIndexSize, DirectoryHashSize + PathHashSize + EntriesSize + DirTreeIndexSize);
 #endif
 }
 
@@ -6561,6 +6570,9 @@ void FPakPlatformFile::MakeUniquePakFilesForTheseFiles(const TArray<TArray<FStri
 
 				if (NewPakFile != nullptr)
 				{
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+					NewPakFile->bUseDirectoryTree = GPak_UseDirectoryTreeForPakSearch;
+#endif
 //					NewPakFile->SetUnderlyingCacheTrimDisabled(true);
 					NewPakFile->AddSpecialFile(FileEntry, *InFiles[k][i]);
 				}

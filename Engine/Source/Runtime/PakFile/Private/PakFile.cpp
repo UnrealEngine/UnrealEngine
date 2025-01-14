@@ -117,6 +117,9 @@ FPakFile::FPakFile(const TCHAR* Filename, bool bIsSigned)
 	, bWillPruneDirectoryIndex(false)
 	, bNeedsLegacyPruning(false)
 #endif
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	, bUseDirectoryTree(false)
+#endif
 	, PakchunkIndex(GetPakchunkIndexFromPakFile(Filename))
  	, MappedFileHandle(nullptr)
 	, CacheType(FPakFile::ECacheType::Shared)
@@ -147,6 +150,9 @@ FPakFile::FPakFile(IPlatformFile* LowerLevel, const TCHAR* Filename, bool bIsSig
 	, bWillPruneDirectoryIndex(false)
 	, bNeedsLegacyPruning(false)
 #endif
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	, bUseDirectoryTree(false)
+#endif
 	, PakchunkIndex(GetPakchunkIndexFromPakFile(Filename))
 	, MappedFileHandle(nullptr)
 	, CacheType(FPakFile::ECacheType::Shared)
@@ -173,6 +179,9 @@ FPakFile::FPakFile(FArchive* Archive)
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 	, bWillPruneDirectoryIndex(false)
 	, bNeedsLegacyPruning(false)
+#endif
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	, bUseDirectoryTree(false)
 #endif
 	, PakchunkIndex(INDEX_NONE)
 	, MappedFileHandle(nullptr)
@@ -337,12 +346,26 @@ void FPakFile::Initialize(FArchive& Reader, bool bLoadIndex)
 
 void FPakFile::LoadIndex(FArchive& Reader)
 {
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	bUseDirectoryTree = GPak_UseDirectoryTreeForPakSearch;
+	bool bStoreDirectoryTree = bUseDirectoryTree;
+	bool bStoreDirectoryTMap = !bUseDirectoryTree;
+#if !UE_BUILD_SHIPPING
+	bStoreDirectoryTMap |= GPak_ValidateDirectoryTreeSearchConsistency;
+#endif // !UE_BUILD_SHIPPING
+#else // !ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	constexpr bool bStoreDirectoryTMap = true;
+	constexpr bool bStoreDirectoryTree = false;
+#endif // else !ENABLE_PAKFILE_USE_DIRECTORY_TREE
+
 	if (Info.Version >= FPakInfo::PakFile_Version_PathHashIndex)
 	{
-		if (!LoadIndexInternal(Reader))
+		if (!LoadIndexInternal(Reader, DirectoryIndex, DirectoryTreeIndex, PrunedDirectoryIndex, PrunedDirectoryTreeIndex,
+			bStoreDirectoryTMap, bStoreDirectoryTree))
 		{
 			// Index loading failed. Try again
-			if (!LoadIndexInternal(Reader))
+			if (!LoadIndexInternal(Reader, DirectoryIndex, DirectoryTreeIndex, PrunedDirectoryIndex, PrunedDirectoryTreeIndex,
+				bStoreDirectoryTMap, bStoreDirectoryTree))
 			{
 				UE_LOG(LogPakFile, Fatal, TEXT("Corrupt pak index detected on pak file: %s"), *PakFilename);
 			}
@@ -351,27 +374,36 @@ void FPakFile::LoadIndex(FArchive& Reader)
 	else
 	{
 		SCOPED_BOOT_TIMING("PakFile_LoadLegacy");
-		if (!LoadLegacyIndex(Reader))
+		FDirectoryIndex LoadedTMap;
+		if (!LoadLegacyIndex(Reader, LoadedTMap))
 		{
 			// Index loading failed. Try again
-			if (!LoadLegacyIndex(Reader))
+			if (!LoadLegacyIndex(Reader, LoadedTMap))
 			{
 				UE_LOG(LogPakFile, Fatal, TEXT("Corrupt pak index detected on pak file: %s"), *PakFilename);
 			}
 		}
-	}
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
-	{
-		SCOPED_BOOT_TIMING("PakFile_PopulateDirectoryTree");
-		for (TMap<FString, FPakDirectory>::TIterator It(DirectoryIndex); It; ++It)
+		if (bStoreDirectoryTree)
 		{
-			DirectoryTreeIndex.FindOrAdd(It.Key()) = &It.Value();
+			for (TMap<FString, FPakDirectory>::TIterator It(LoadedTMap); It; ++It)
+			{
+				DirectoryTreeIndex.FindOrAdd(It->Key) =
+					bStoreDirectoryTMap ? FPakDirectory(It->Value) : MoveTemp(It->Value);
+			}
+			DirectoryTreeIndex.Shrink();
+		}
+#endif
+		if (bStoreDirectoryTMap)
+		{
+			DirectoryIndex = MoveTemp(LoadedTMap);
 		}
 	}
-#endif	// ENABLE_PAKFILE_USE_DIRECTORY_TREE
 }
 
-bool FPakFile::LoadIndexInternal(FArchive& Reader)
+bool FPakFile::LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectoryTMap,
+	FDirectoryTreeIndex& OutDirectoryTree, FDirectoryIndex& OutPrunedDirectoryTMap,
+	FDirectoryTreeIndex& OutPrunedDirectoryTree, bool bStoreDirectoryTMap, bool bStoreDirectoryTree)
 {
 	bHasPathHashIndex = false;
 	bHasFullDirectoryIndex = false;
@@ -580,7 +612,8 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader)
 		// Store the PrunedDirectoryIndex in our DirectoryIndex
 		{
 			SCOPED_BOOT_TIMING("PakFile_SerializePrunedDirectoryIndex");
-			PathHashIndexReader << DirectoryIndex;
+			LoadIndexInternal_DirectoryIndex(PathHashIndexReader, OutDirectoryTMap, OutDirectoryTree,
+				bStoreDirectoryTMap, bStoreDirectoryTree);
 		}
 		bHasFullDirectoryIndex = false;
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
@@ -630,7 +663,8 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader)
 		FMemoryReader SecondaryIndexReader(FullDirectoryIndexData);
 		{
 			SCOPED_BOOT_TIMING("PakFile_SerializeDirectoryIndex");
-			SecondaryIndexReader << DirectoryIndex;
+			LoadIndexInternal_DirectoryIndex(SecondaryIndexReader, OutDirectoryTMap, OutDirectoryTree,
+				bStoreDirectoryTMap, bStoreDirectoryTree);
 		}
 		bHasFullDirectoryIndex = true;
 
@@ -645,7 +679,8 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader)
 			check(bWillUsePathHashIndex); // Need to confirm that we have read the PathHashIndex bytes
 			{
 				SCOPED_BOOT_TIMING("PakFile_SerializePrunedDirectoryIndex");
-				PathHashIndexReader << PrunedDirectoryIndex;
+				LoadIndexInternal_DirectoryIndex(PathHashIndexReader, OutPrunedDirectoryTMap, OutPrunedDirectoryTree,
+					bStoreDirectoryTMap, bStoreDirectoryTree);
 			}
 			bWillPruneDirectoryIndex = true;
 			bSomePakNeedsPruning = true;
@@ -661,7 +696,76 @@ bool FPakFile::LoadIndexInternal(FArchive& Reader)
 	return true;
 }
 
-bool FPakFile::LoadLegacyIndex(FArchive& Reader)
+void FPakFile::LoadIndexInternal_DirectoryIndex(FArchive& Ar, FDirectoryIndex& OutDirectoryTMap,
+	FDirectoryTreeIndex& OutDirectoryTree, bool bLoadIntoDirectoryTMap, bool bLoadIntoDirectoryTree)
+{
+	FString DirectoryName;
+	FString FileName;
+	FPakEntryLocation FileData;
+	FPakDirectory DirectoryData;
+
+	int32 NumDirectories = 0;
+	Ar << NumDirectories;
+	OutDirectoryTMap.Reset();
+	if (bLoadIntoDirectoryTMap)
+	{
+		OutDirectoryTMap.Reserve(NumDirectories);
+	}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	OutDirectoryTree.Empty();
+#endif
+	for (; NumDirectories > 0; --NumDirectories)
+	{
+		Ar << DirectoryName;
+		int32 NumFiles = 0;
+		Ar << NumFiles;
+
+		DirectoryData.Reset();
+		DirectoryData.Reserve(NumFiles);
+		for (; NumFiles > 0; --NumFiles)
+		{
+			Ar << FileName;
+			Ar << FileData;
+			DirectoryData.Add(FileName, FileData);
+		}
+
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		if (bLoadIntoDirectoryTree)
+		{
+			OutDirectoryTree.FindOrAdd(DirectoryName) =
+				bLoadIntoDirectoryTMap ? FPakDirectory(DirectoryData) : MoveTemp(DirectoryData);
+
+		}
+#endif
+		if (bLoadIntoDirectoryTMap)
+		{
+			OutDirectoryTMap.FindOrAdd(DirectoryName) = MoveTemp(DirectoryData);
+		}
+	}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	OutDirectoryTree.Shrink();
+#endif
+}
+
+void FPakFile::SaveIndexInternal_DirectoryIndex(FArchive& Ar, const FDirectoryIndex& DirectoryTMap)
+{
+	int32 NumDirectories = DirectoryTMap.Num();
+	Ar << NumDirectories;
+	for (const TPair<FString, FPakDirectory>& DirPair : DirectoryTMap)
+	{
+		Ar << const_cast<FString&>(DirPair.Key);
+		int32 NumFiles = DirPair.Value.Num();
+		Ar << NumFiles;
+
+		for (const TPair<FString, FPakEntryLocation>& FilePair : DirPair.Value)
+		{
+			Ar << const_cast<FString&>(FilePair.Key);
+			Ar << const_cast<FPakEntryLocation&>(FilePair.Value);
+		}
+	}
+}
+
+bool FPakFile::LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTMap)
 {
 	bHasPathHashIndex = false;
 	bHasFullDirectoryIndex = false;
@@ -746,7 +850,7 @@ bool FPakFile::LoadLegacyIndex(FArchive& Reader)
 #endif
 	FPathHashIndex* PathHashToWrite = bCreatePathHash ? &PathHashIndex : nullptr;
 	FPakFile::EncodePakEntriesIntoIndex(NumEntries, ReadNextEntry, *PakFilename, Info, MountPoint, NumEncodedEntries, NumDeletedEntries, &PathHashSeed,
-		&DirectoryIndex, PathHashToWrite, EncodedPakEntries, Files, &CollisionDetection, Info.Version);
+		&OutDirectoryTMap, PathHashToWrite, EncodedPakEntries, Files, &CollisionDetection, Info.Version);
 	check(NumEncodedEntries + Files.Num() + NumDeletedEntries == NumEntries);
 	Files.Shrink();
 	EncodedPakEntries.Shrink();
@@ -851,11 +955,19 @@ void FPakFile::EncodePakEntriesIntoIndex(int32 InNumEntries, const ReadNextEntry
 		}
 
 		// Add the Entry into the requested Indexes
-		AddEntryToIndex(Pair.Filename, EntryLocation, MountPoint, PathHashSeed, OutDirectoryIndex, OutPathHashIndex, InOutCollisionDetection, PakFileVersion);
+		AddEntryToIndex(Pair.Filename, EntryLocation, MountPoint, PathHashSeed, OutDirectoryIndex,
+			nullptr /* DirectoryTreeIndex */, OutPathHashIndex, InOutCollisionDetection, PakFileVersion);
 	}
 }
 
-void FPakFile::PruneDirectoryIndex(FDirectoryIndex& InOutDirectoryIndex, FDirectoryIndex* PrunedDirectoryIndex, const FString& MountPoint)
+void FPakFile::PruneDirectoryIndex(FDirectoryIndex& InOutDirectoryIndex, FDirectoryIndex* InPrunedDirectoryIndex,
+	const FString& MountPoint)
+{
+	PruneDirectoryIndexInternal(&InOutDirectoryIndex, nullptr, InPrunedDirectoryIndex, nullptr, MountPoint);
+}
+
+void FPakFile::PruneDirectoryIndexInternal(FDirectoryIndex* InOutDirectoryIndex, FDirectoryTreeIndex* InOutDirectoryTreeIndex,
+	FDirectoryIndex* InPrunedDirectoryIndex, FDirectoryTreeIndex* InPrunedDirectoryTreeIndex, const FString& MountPoint)
 {
 	// Caller holds WriteLock on DirectoryIndexLock
 	TArray<FString> FileWildCards, DirectoryWildCards, OldWildCards;
@@ -866,133 +978,273 @@ void FPakFile::PruneDirectoryIndex(FDirectoryIndex& InOutDirectoryIndex, FDirect
 	FileWildCards.Append(OldWildCards);
 	int32 NumKeptEntries = 0;
 
-	if (PrunedDirectoryIndex)
+	if (InPrunedDirectoryIndex)
 	{
-		PrunedDirectoryIndex->Empty();
+		InPrunedDirectoryIndex->Empty();
 	}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (InPrunedDirectoryTreeIndex)
+	{
+		InPrunedDirectoryTreeIndex->Empty();
+	}
+#endif
 
 	TMap<FString, bool> KeepDirectory;
 
 	// Clear out those portions of the Index allowed by the user.
 	if (DirectoryWildCards.Num() > 0 || FileWildCards.Num() > 0)
 	{
-		for (auto It = InOutDirectoryIndex.CreateIterator(); It; ++It)
+		if (InOutDirectoryIndex)
 		{
-			const FString& DirectoryName = It.Key();
-			FPakDirectory& OriginalDirectory = It.Value();
-			const FString FullDirectoryName = PakPathCombine(MountPoint, DirectoryName);
-			check(IsPathInDirectoryFormat(FullDirectoryName));
-			FPakDirectory* PrunedDirectory = nullptr;
-			bool bKeepDirectory = false;
-
-			TArray<FString> RemoveFilenames;
-			for (auto FileIt = It->Value.CreateIterator(); FileIt; ++FileIt)
+			for (FDirectoryIndex::TIterator It = InOutDirectoryIndex->CreateIterator(); It; ++It)
 			{
-				const FString& FileNameWithoutPath = FileIt->Key;
-				const FString FullFilename = PakPathCombine(FullDirectoryName, FileNameWithoutPath);
-				bool bKeepFile = false;
+				const FString& DirectoryName = It.Key();
+				FPakDirectory& OriginalDirectory = It.Value();
+				const FString FullDirectoryName = PakPathCombine(MountPoint, DirectoryName);
+				check(IsPathInDirectoryFormat(FullDirectoryName));
+				FPakDirectory* PrunedDirectory = nullptr;
+				bool bKeepDirectory = false;
 
-				for (const FString& WildCard : FileWildCards)
+				TArray<FString> RemoveFilenames;
+				for (auto FileIt = It->Value.CreateIterator(); FileIt; ++FileIt)
 				{
-					if (FullFilename.MatchesWildcard(WildCard))
+					const FString& FileNameWithoutPath = FileIt->Key;
+					const FString FullFilename = PakPathCombine(FullDirectoryName, FileNameWithoutPath);
+					bool bKeepFile = false;
+
+					for (const FString& WildCard : FileWildCards)
 					{
-						bKeepFile = true;
-						break;
+						if (FullFilename.MatchesWildcard(WildCard))
+						{
+							bKeepFile = true;
+							break;
+						}
+					}
+
+					if (bKeepFile)
+					{
+						bKeepDirectory = true;
+						if (InPrunedDirectoryIndex)
+						{
+							if (!PrunedDirectory)
+							{
+								PrunedDirectory = &InPrunedDirectoryIndex->Add(DirectoryName);
+							}
+							PrunedDirectory->Add(FileNameWithoutPath, FileIt->Value);
+						}
+					}
+					else
+					{
+						if (!InPrunedDirectoryIndex)
+						{
+							RemoveFilenames.Add(FileNameWithoutPath);
+						}
+					}
+				}
+				if (!InPrunedDirectoryIndex)
+				{
+					for (const FString& FileNameWithoutPath : RemoveFilenames)
+					{
+						OriginalDirectory.Remove(FileNameWithoutPath);
 					}
 				}
 
-				if (bKeepFile)
+				if (!bKeepDirectory)
 				{
-					bKeepDirectory = true;
-					if (PrunedDirectoryIndex)
+					for (const FString& WildCard : DirectoryWildCards)
 					{
-						if (!PrunedDirectory)
+						if (FullDirectoryName.MatchesWildcard(WildCard))
 						{
-							PrunedDirectory = &PrunedDirectoryIndex->Add(DirectoryName);
+							bKeepDirectory = true;
+							break;
 						}
-						PrunedDirectory->Add(FileNameWithoutPath, FileIt->Value);
+					}
+				}
+				KeepDirectory.FindOrAdd(DirectoryName) = bKeepDirectory;
+			}
+
+			// For each kept directory, mark that we need to keep all of its parents up to the mount point
+			for (const TPair<FString, bool>& Pair : KeepDirectory)
+			{
+				if (Pair.Value)
+				{
+					FString CurrentDirectory = Pair.Key;
+					FString UnusedCleanFileName;
+					while (CurrentDirectory != MountPoint)
+					{
+						if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
+						{
+							break;
+						}
+						bool& bOldValue = KeepDirectory.FindOrAdd(CurrentDirectory);
+						if (bOldValue)
+						{
+							break;
+						}
+						bOldValue = true;
+					}
+				}
+			}
+
+			// Prune all of the directories
+			for (const TPair<FString, bool>& Pair : KeepDirectory)
+			{
+				const FString& DirectoryName = Pair.Key;
+				bool bKeep = Pair.Value;
+				if (bKeep)
+				{
+					if (InPrunedDirectoryIndex)
+					{
+						InPrunedDirectoryIndex->FindOrAdd(DirectoryName);
 					}
 				}
 				else
 				{
-					if (!PrunedDirectoryIndex)
+					if (!InPrunedDirectoryIndex)
 					{
-						RemoveFilenames.Add(FileNameWithoutPath);
+						InOutDirectoryIndex->Remove(DirectoryName);
 					}
 				}
 			}
-			if (!PrunedDirectoryIndex)
+		}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		if (InOutDirectoryTreeIndex)
+		{
+			for (FDirectoryTreeIndex::FIterator It(InOutDirectoryTreeIndex->CreateIterator()); It; ++It)
 			{
-				for (const FString& FileNameWithoutPath : RemoveFilenames)
+				FString DirectoryName = FString(It->Key);
+				FPakDirectory& OriginalDirectory = It->Value;
+				FString FullDirectoryName = PakPathCombine(MountPoint, DirectoryName);
+				if (!FullDirectoryName.EndsWith(TEXT("/")))
 				{
-					OriginalDirectory.Remove(FileNameWithoutPath);
+					FullDirectoryName += '/';
 				}
-			}
+				check(IsPathInDirectoryFormat(FullDirectoryName));
+				FPakDirectory* PrunedDirectory = nullptr;
+				bool bKeepDirectory = false;
 
-			if (!bKeepDirectory)
-			{
-				for (const FString& WildCard : DirectoryWildCards)
+				TArray<FString> RemoveFilenames;
+				for (FPakDirectory::TIterator FileIt = OriginalDirectory.CreateIterator(); FileIt; ++FileIt)
 				{
-					if (FullDirectoryName.MatchesWildcard(WildCard))
+					const FString& FileNameWithoutPath = FileIt->Key;
+					const FString FullFilename = PakPathCombine(FullDirectoryName, FileNameWithoutPath);
+					bool bKeepFile = false;
+
+					for (const FString& WildCard : FileWildCards)
+					{
+						if (FullFilename.MatchesWildcard(WildCard))
+						{
+							bKeepFile = true;
+							break;
+						}
+					}
+
+					if (bKeepFile)
 					{
 						bKeepDirectory = true;
-						break;
+						if (InPrunedDirectoryTreeIndex)
+						{
+							if (!PrunedDirectory)
+							{
+								PrunedDirectory = &InPrunedDirectoryTreeIndex->FindOrAdd(DirectoryName);
+							}
+							PrunedDirectory->Add(FileNameWithoutPath, FileIt->Value);
+						}
 					}
-				}
-			}
-			KeepDirectory.FindOrAdd(DirectoryName) = bKeepDirectory;
-		}
-
-		// For each kept directory, mark that we need to keep all of its parents up to the mount point
-		for (const TPair<FString, bool>& Pair : KeepDirectory)
-		{
-			if (Pair.Value)
-			{
-				FString CurrentDirectory = Pair.Key;
-				FString UnusedCleanFileName;
-				while (CurrentDirectory != MountPoint)
-				{
-					if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
+					else
 					{
-						break;
+						if (!InPrunedDirectoryTreeIndex)
+						{
+							RemoveFilenames.Add(FileNameWithoutPath);
+						}
 					}
-					bool& bOldValue = KeepDirectory.FindOrAdd(CurrentDirectory);
-					if (bOldValue)
+				}
+				if (!InPrunedDirectoryTreeIndex)
+				{
+					for (const FString& FileNameWithoutPath : RemoveFilenames)
 					{
-						break;
+						OriginalDirectory.Remove(FileNameWithoutPath);
 					}
-					bOldValue = true;
 				}
-			}
-		}
 
-		// Prune all of the directories
-		for (const TPair<FString, bool>& Pair : KeepDirectory)
-		{
-			const FString& DirectoryName = Pair.Key;
-			bool bKeep = Pair.Value;
-			if (bKeep)
-			{
-				if (PrunedDirectoryIndex)
+				if (!bKeepDirectory)
 				{
-					PrunedDirectoryIndex->FindOrAdd(DirectoryName);
+					for (const FString& WildCard : DirectoryWildCards)
+					{
+						if (FullDirectoryName.MatchesWildcard(WildCard))
+						{
+							bKeepDirectory = true;
+							break;
+						}
+					}
+				}
+				KeepDirectory.FindOrAdd(DirectoryName) = bKeepDirectory;
+			}
+
+			// For each kept directory, mark that we need to keep all of its parents up to the mount point
+			for (const TPair<FString, bool>& Pair : KeepDirectory)
+			{
+				if (Pair.Value)
+				{
+					FString CurrentDirectory = Pair.Key;
+					FString UnusedCleanFileName;
+					while (CurrentDirectory != MountPoint)
+					{
+						if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
+						{
+							break;
+						}
+						bool& bOldValue = KeepDirectory.FindOrAdd(CurrentDirectory);
+						if (bOldValue)
+						{
+							break;
+						}
+						bOldValue = true;
+					}
 				}
 			}
-			else
+
+			// Prune all of the directories
+			for (const TPair<FString, bool>& Pair : KeepDirectory)
 			{
-				if (!PrunedDirectoryIndex)
+				const FString& DirectoryName = Pair.Key;
+				bool bKeep = Pair.Value;
+				if (bKeep)
 				{
-					InOutDirectoryIndex.Remove(DirectoryName);
+					if (InPrunedDirectoryTreeIndex)
+					{
+						InPrunedDirectoryTreeIndex->FindOrAdd(DirectoryName);
+					}
+				}
+				else
+				{
+					if (!InPrunedDirectoryTreeIndex)
+					{
+						InOutDirectoryIndex->Remove(DirectoryName);
+					}
 				}
 			}
 		}
+#endif
 	}
 	else
 	{
-		if (!PrunedDirectoryIndex)
+		if (InOutDirectoryIndex)
 		{
-			InOutDirectoryIndex.Empty();
+			if (!InPrunedDirectoryIndex)
+			{
+				InOutDirectoryIndex->Empty();
+			}
 		}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		if (InOutDirectoryTreeIndex)
+		{
+			if (!InPrunedDirectoryTreeIndex)
+			{
+				InOutDirectoryTreeIndex->Empty();
+			}
+		}
+#endif
 	}
 }
 
@@ -1106,8 +1358,19 @@ bool FPakFile::ShouldValidatePrunedDirectory() const
 #endif
 }
 
-void FPakFile::AddEntryToIndex(const FString& Filename, const FPakEntryLocation& EntryLocation, const FString& MountPoint, uint64 PathHashSeed,
-	FDirectoryIndex* DirectoryIndex, FPathHashIndex* PathHashIndex, TMap<uint64, FString>* CollisionDetection, int32 PakFileVersion)
+bool FPakFile::ShouldUseDirectoryTree() const
+{
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	return bUseDirectoryTree;
+#else
+	return false;
+#endif
+}
+
+void FPakFile::AddEntryToIndex(const FString& Filename, const FPakEntryLocation& EntryLocation,
+	const FString& MountPoint, uint64 PathHashSeed, FDirectoryIndex* DirectoryIndex,
+	FDirectoryTreeIndex* DirectoryTreeIndex, FPathHashIndex* PathHashIndex, TMap<uint64, FString>* CollisionDetection,
+	int32 PakFileVersion)
 {
 	FString RelativePathFromMount;
 	if (FPaths::IsRelative(Filename))
@@ -1149,6 +1412,34 @@ void FPakFile::AddEntryToIndex(const FString& Filename, const FPakEntryLocation&
 		}
 		Directory->Add(CleanFileName, EntryLocation);
 	}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (DirectoryTreeIndex)
+	{
+		FString RelativeDirectoryFromMount = RelativePathFromMount;
+		FString CleanFileName;
+		SplitPathInline(RelativeDirectoryFromMount, CleanFileName);
+		FPakDirectory* Directory = DirectoryTreeIndex->Find(RelativeDirectoryFromMount);
+		if (Directory == nullptr)
+		{
+			// add the parent directories up to the mount point (mount point relative path is "/")
+			FString CurrentDirectory(RelativeDirectoryFromMount);
+			FString UnusedCleanFileName;
+			while (!CurrentDirectory.IsEmpty())
+			{
+				// FPaths::GetPath doesn't handle our / at the end of directories, so call FindLastChar(/)
+				if (!SplitPathInline(CurrentDirectory, UnusedCleanFileName))
+				{
+					break;
+				}
+				DirectoryTreeIndex->FindOrAdd(CurrentDirectory);
+			}
+
+			// Add the new directory; this has to come after the addition of the parent directories because we want to use the pointer afterwards and adding other directories would invalidate it
+			Directory = &DirectoryTreeIndex->FindOrAdd(RelativeDirectoryFromMount);
+		}
+		Directory->Add(CleanFileName, EntryLocation);
+	}
+#endif
 
 	// Add the entry into the PathHash index
 	if (CollisionDetection || PathHashIndex)
@@ -1461,8 +1752,9 @@ const FPakDirectory* FPakFile::FindPrunedDirectoryInternal(const FString& Relati
 #if ENABLE_PAKFILE_RUNTIME_PRUNING_VALIDATE
 	if (ShouldValidatePrunedDirectory())
 	{
-		PakDirectory = DirectoryIndex.Find(RelativePathFromMount);
-		const FPakDirectory* PrunedPakDirectory = PrunedDirectoryIndex.Find(RelativePathFromMount);
+		PakDirectory = FindPrunedDirectoryInIndexInternal(RelativePathFromMount, DirectoryIndex, DirectoryTreeIndex);
+		const FPakDirectory* PrunedPakDirectory = FindPrunedDirectoryInIndexInternal(RelativePathFromMount,
+			PrunedDirectoryIndex, PrunedDirectoryTreeIndex);
 		if ((PakDirectory != nullptr) != (PrunedPakDirectory != nullptr))
 		{
 			TSet<FString> FullFoundFiles, PrunedFoundFiles;
@@ -1481,7 +1773,36 @@ const FPakDirectory* FPakFile::FindPrunedDirectoryInternal(const FString& Relati
 	else
 #endif
 	{
-		PakDirectory = DirectoryIndex.Find(RelativePathFromMount);
+		PakDirectory = FindPrunedDirectoryInIndexInternal(RelativePathFromMount, DirectoryIndex, DirectoryTreeIndex);
+	}
+	return PakDirectory;
+}
+
+const FPakDirectory* FPakFile::FindPrunedDirectoryInIndexInternal(const FString& RelativePathFromMount,
+	const FDirectoryIndex& InDirectoryIndex, const FDirectoryTreeIndex& InTreeIndex) const
+{
+	const FPakDirectory* PakDirectory = nullptr;
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (ShouldUseDirectoryTree())
+	{
+		PakDirectory = InTreeIndex.Find(RelativePathFromMount);
+#if !UE_BUILD_SHIPPING
+		if (GPak_ValidateDirectoryTreeSearchConsistency)
+		{
+			const FPakDirectory* IndexedResult = InDirectoryIndex.Find(RelativePathFromMount);
+			if ((PakDirectory != nullptr) != (IndexedResult != nullptr) ||
+				(PakDirectory && PakDirectory->Num() != IndexedResult->Num()))
+			{
+				UE_LOG(LogPakFile, Fatal, TEXT("Mismatch between directoryindex and directorytreeindex search when searching for [%s] in pak [%s]"),
+					*FString(RelativePathFromMount), *GetFilename());
+			}
+		}
+#endif // !UE_BUILD_SHIPPING
+	}
+	else
+#endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	{
+		PakDirectory = InDirectoryIndex.Find(RelativePathFromMount);
 	}
 	return PakDirectory;
 }
@@ -1866,6 +2187,49 @@ const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath
 	return nullptr;
 }
 
+const FPakEntryLocation* FPakFile::FindLocationFromIndex(const FString& FullPath,
+	const FDirectoryIndex& InDirectoryIndex, const FDirectoryTreeIndex& InDirectoryTreeIndex) const
+{
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (ShouldUseDirectoryTree())
+	{
+		const FPakEntryLocation* Result = nullptr;
+		if (FullPath.StartsWith(MountPoint))
+		{
+			const TCHAR* RelativePathFromMount = (*FullPath) + MountPoint.Len();
+			FString RelativeDirName(RelativePathFromMount);
+			FString CleanFileName;
+			if (!RelativeDirName.IsEmpty())
+			{
+				SplitPathInline(RelativeDirName, CleanFileName);
+				const FPakDirectory* PakDirectory = InDirectoryTreeIndex.Find(RelativeDirName);
+				if (PakDirectory)
+				{
+					Result = PakDirectory->Find(CleanFileName);
+				}
+			}
+		}
+
+#if !UE_BUILD_SHIPPING
+		if (GPak_ValidateDirectoryTreeSearchConsistency)
+		{
+			const FPakEntryLocation* IndexedResult = FindLocationFromIndex(FullPath, MountPoint, InDirectoryIndex);
+			if ((Result != nullptr) != (IndexedResult != nullptr))
+			{
+				UE_LOG(LogPakFile, Fatal, TEXT("Mismatch between directoryindex and directorytreeindex search when searching for [%s] in pak [%s]"),
+					*FullPath, *GetFilename());
+			}
+		}
+#endif // !UE_BUILD_SHIPPING
+		return Result;
+	}
+	else
+#endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	{
+		return FindLocationFromIndex(FullPath, MountPoint, InDirectoryIndex);
+	}
+}
+
 FPakFile::EFindResult FPakFile::Find(const FString& FullPath, FPakEntry* OutEntry) const
 {
 	//QUICK_SCOPE_CYCLE_COUNTER(PakFileFind);
@@ -1881,7 +2245,7 @@ FPakFile::EFindResult FPakFile::Find(const FString& FullPath, FPakEntry* OutEntr
 
 		{
 			FScopedPakDirectoryIndexAccess ScopeAccess(*this);
-			DirectoryLocation = FindLocationFromIndex(FullPath, MountPoint, DirectoryIndex);
+			DirectoryLocation = FindLocationFromIndex(FullPath, DirectoryIndex, DirectoryTreeIndex);
 		}
 
 		if ((PathHashLocation != nullptr) != (DirectoryLocation != nullptr))
@@ -1906,9 +2270,12 @@ FPakFile::EFindResult FPakFile::Find(const FString& FullPath, FPakEntry* OutEntr
 		}
 		else
 		{
-			check(bHasFullDirectoryIndex);
+			// When we are using a pruned directory index, and no pathhash, calling Find with a filename will fail if the filename
+			// was pruned. Therefore we don't support calling it in pakfiles with a pruned directory index. But it's okay to call on
+			// an empty pakfile since that would return NotFound for every file.
+			check(Files.IsEmpty() || bHasFullDirectoryIndex);
 			FScopedPakDirectoryIndexAccess ScopeAccess(*this);
-			PakEntryLocation = FindLocationFromIndex(FullPath, MountPoint, DirectoryIndex);
+			PakEntryLocation = FindLocationFromIndex(FullPath, DirectoryIndex, DirectoryTreeIndex);
 		}
 	}
 	if (!PakEntryLocation)
@@ -1948,5 +2315,302 @@ void FPakFile::AddSpecialFile(const FPakEntry& Entry, const FString& Filename)
 	}
 
 	FPathHashIndex* PathHashToWrite = bHasPathHashIndex ? &PathHashIndex : nullptr;
-	AddEntryToIndex(Filename, EntryLocation, MountPoint, PathHashSeed, &DirectoryIndex, PathHashToWrite, nullptr /* CollisionDetection */, Info.Version);
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (ShouldUseDirectoryTree())
+	{
+		AddEntryToIndex(Filename, EntryLocation, MountPoint, PathHashSeed,
+#if !UE_BUILD_SHIPPING
+			GPak_ValidateDirectoryTreeSearchConsistency ? &DirectoryIndex : nullptr,
+#else
+			nullptr,
+#endif // !UE_BUILD_SHIPPING
+			&DirectoryTreeIndex,
+			PathHashToWrite, nullptr /* CollisionDetection */, Info.Version);
+	}
+	else
+#endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	{
+		AddEntryToIndex(Filename, EntryLocation, MountPoint, PathHashSeed, &DirectoryIndex, nullptr,
+			PathHashToWrite, nullptr /* CollisionDetection */, Info.Version);
+	}
 }
+
+FPakFile::FBaseIterator& FPakFile::FBaseIterator::operator++()
+{
+	switch (IteratorType)
+	{
+	case EIteratorType::PathHash:
+		++GetPathHashIt();
+		break;
+	case EIteratorType::DirectoryTree:
+		[[fallthrough]];
+	case EIteratorType::DirectoryIndex:
+		++GetFileIt();
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+	AdvanceToValid();
+	return *this;
+}
+
+FPakFile::FBaseIterator::operator bool() const
+{
+	switch (IteratorType)
+	{
+	case EIteratorType::PathHash:
+		return (bool)GetPathHashIt();
+	case EIteratorType::DirectoryTree:
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		return (bool)GetTreeIt();
+#else
+		check(false);
+		return false;
+#endif
+	case EIteratorType::DirectoryIndex:
+		return (bool)GetDirectoryIndexIt();
+	default:
+		checkNoEntry();
+		return false;
+	}
+}
+
+bool FPakFile::FBaseIterator::operator !() const
+{
+	return !(bool)*this;
+}
+
+const FPakEntry& FPakFile::FBaseIterator::Info() const
+{
+	PakFile->GetPakEntry(GetPakEntryIndex(), &PakEntry);
+	return PakEntry;
+}
+
+bool FPakFile::FBaseIterator::HasFilename() const
+{
+	return (IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree);
+}
+
+FPakFile::FBaseIterator::FBaseIterator(const FPakFile& InPakFile, bool bInIncludeDeleted, bool bInUsePathHash)
+	: PakFile(&InPakFile)
+	, bIncludeDeleted(bInIncludeDeleted)
+#if ENABLE_PAKFILE_RUNTIME_PRUNING
+	, bRequiresDirectoryIndexLock(false)
+#endif
+{
+	if (bInUsePathHash)
+	{
+		check(PakFile->bHasPathHashIndex);
+		IteratorType = EIteratorType::PathHash;
+		PathHashIt.Emplace(PakFile->PathHashIndex);
+	}
+	else
+	{
+#if ENABLE_PAKFILE_RUNTIME_PRUNING
+		bRequiresDirectoryIndexLock = PakFile->RequiresDirectoryIndexLock();
+		if (bRequiresDirectoryIndexLock)
+		{
+			PakFile->DirectoryIndexLock.ReadLock();
+		}
+#endif
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		if (PakFile->ShouldUseDirectoryTree())
+		{
+			IteratorType = EIteratorType::DirectoryTree;
+			TreeIt.Reset(new FDirectoryTreeIndex::FConstIterator(PakFile->DirectoryTreeIndex.CreateConstIterator()));
+		}
+		else
+#endif
+		{
+			IteratorType = EIteratorType::DirectoryIndex;
+			DirectoryIndexIt.Emplace(PakFile->DirectoryIndex);
+		}
+		if (IsDirectoryItValid())
+		{
+			FileIt.Emplace(GetDirectoryItValue());
+		}
+	}
+
+	AdvanceToValid();
+}
+
+#if ENABLE_PAKFILE_RUNTIME_PRUNING
+FPakFile::FBaseIterator::~FBaseIterator()
+{
+	if (bRequiresDirectoryIndexLock)
+	{
+		PakFile->DirectoryIndexLock.ReadUnlock();
+	}
+}
+#endif
+
+const FString& FPakFile::FBaseIterator::Filename() const
+{
+	if (IteratorType == EIteratorType::PathHash)
+	{
+		// Filenames are not supported, CachedFilename is always empty 
+	}
+	else
+	{
+		checkf((bool)*this, TEXT("It is not legal to call Filename() on an invalid iterator"));
+		if (CachedFilename.IsEmpty())
+		{
+			CachedFilename = PakPathCombine(GetDirectoryItKey(), GetFileIt()->Key);
+		}
+	}
+	return CachedFilename;
+}
+
+FPakEntryLocation FPakFile::FBaseIterator::GetPakEntryIndex() const
+{
+	switch (IteratorType)
+	{
+	case EIteratorType::PathHash:
+		return GetPathHashIt().Value();
+	case EIteratorType::DirectoryTree:
+		[[fallthrough]];
+	case EIteratorType::DirectoryIndex:
+		return GetFileIt().Value();
+	default:
+		checkNoEntry();
+		return FPakEntryLocation();
+	}
+}
+
+void FPakFile::FBaseIterator::AdvanceToValid()
+{
+	if (IteratorType == EIteratorType::PathHash)
+	{
+		while (GetPathHashIt() && !bIncludeDeleted && Info().IsDeleteRecord())
+		{
+			++GetPathHashIt();
+		}
+	}
+	else
+	{
+		check((IteratorType == EIteratorType::DirectoryTree) | (IteratorType == EIteratorType::DirectoryIndex));
+		while (IsDirectoryItValid() && (!GetFileIt() || (!bIncludeDeleted && Info().IsDeleteRecord())))
+		{
+			if (GetFileIt())
+			{
+				++GetFileIt();
+			}
+			else
+			{
+				// No more files in the current directory, jump to the next one.
+				IncrementDirectoryIt();
+				if (IsDirectoryItValid())
+				{
+					FileIt.Emplace(GetDirectoryItValue());
+				}
+			}
+		}
+		CachedFilename.Reset();
+	}
+}
+
+FPakFile::FPathHashIndex::TConstIterator& FPakFile::FBaseIterator::GetPathHashIt()
+{
+	check(IteratorType == EIteratorType::PathHash);
+	return *PathHashIt;
+}
+const FPakFile::FPathHashIndex::TConstIterator& FPakFile::FBaseIterator::GetPathHashIt() const
+{
+	return const_cast<FBaseIterator*>(this)->GetPathHashIt();
+}
+
+bool FPakFile::FBaseIterator::IsDirectoryItValid() const
+{
+	check((IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree));
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (IteratorType == EIteratorType::DirectoryTree)
+	{
+		return (bool)GetTreeIt();
+	}
+	else
+#endif
+	{
+		return (bool)GetDirectoryIndexIt();
+	}
+}
+
+void FPakFile::FBaseIterator::IncrementDirectoryIt()
+{
+	check((IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree));
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (IteratorType == EIteratorType::DirectoryTree)
+	{
+		++GetTreeIt();
+	}
+	else
+#endif
+	{
+		++GetDirectoryIndexIt();
+	}
+}
+
+FStringView FPakFile::FBaseIterator::GetDirectoryItKey() const
+{
+	check((IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree));
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (IteratorType == EIteratorType::DirectoryTree)
+	{
+		return GetTreeIt()->Key;
+	}
+	else
+#endif
+	{
+		return GetDirectoryIndexIt()->Key;
+	}
+}
+
+const FPakDirectory& FPakFile::FBaseIterator::GetDirectoryItValue() const
+{
+	check((IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree));
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	if (IteratorType == EIteratorType::DirectoryTree)
+	{
+		return GetTreeIt()->Value;
+	}
+	else
+#endif
+	{
+		return GetDirectoryIndexIt()->Value;
+	}
+}
+
+FPakDirectory::TConstIterator& FPakFile::FBaseIterator::GetFileIt()
+{
+	check((IteratorType == EIteratorType::DirectoryIndex) | (IteratorType == EIteratorType::DirectoryTree));
+	return *FileIt;
+}
+
+const FPakDirectory::TConstIterator& FPakFile::FBaseIterator::GetFileIt() const
+{
+	return const_cast<FBaseIterator*>(this)->GetFileIt();
+}
+
+FPakFile::FDirectoryIndex::TConstIterator& FPakFile::FBaseIterator::GetDirectoryIndexIt()
+{
+	check(IteratorType == EIteratorType::DirectoryIndex);
+	return *DirectoryIndexIt;
+}
+
+const FPakFile::FDirectoryIndex::TConstIterator& FPakFile::FBaseIterator::GetDirectoryIndexIt() const
+{
+	return const_cast<FBaseIterator*>(this)->GetDirectoryIndexIt();
+}
+
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+FPakFile::FDirectoryTreeIndex::FConstIterator& FPakFile::FBaseIterator::GetTreeIt()
+{
+	check(IteratorType == EIteratorType::DirectoryTree);
+	return *TreeIt;
+}
+
+const FPakFile::FDirectoryTreeIndex::FConstIterator& FPakFile::FBaseIterator::GetTreeIt() const
+{
+	return const_cast<FBaseIterator*>(this)->GetTreeIt();
+}
+#endif

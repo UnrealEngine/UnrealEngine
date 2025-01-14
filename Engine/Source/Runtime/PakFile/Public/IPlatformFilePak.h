@@ -32,6 +32,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/IEngineCrypto.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
@@ -715,6 +716,18 @@ public:
 /** Pak directory type mapping a filename to an FPakEntryLocation. */
 typedef TMap<FString, FPakEntryLocation> FPakDirectory;
 
+namespace UE::PakFile::Private
+{
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	typedef TDirectoryTree<FPakDirectory> FDirectoryTreeIndex;
+#else
+	struct FNullDirectoryTreeIndex
+	{
+	};
+	typedef FNullDirectoryTreeIndex FDirectoryTreeIndex;
+#endif
+}
+
 /* Convenience struct for building FPakFile indexes from an enumeration of (Filename,FPakEntry) pairs */
 struct FPakEntryPair
 {
@@ -801,20 +814,14 @@ private:
 	/** Pak Index organized as a map of directories to support searches by path.  This Index is pruned at runtime of all FileNames and Paths that are not allowed by DirectoryIndexKeepFiles */
 	FDirectoryIndex DirectoryIndex;
 
-#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
-	typedef TDirectoryTree<FPakDirectory*> FDirectoryTreeIndex;
-#else
-	struct FNullDirectoryTreeIndex
-	{
-	};
-	typedef FNullDirectoryTreeIndex FDirectoryTreeIndex;
-#endif
+	using FDirectoryTreeIndex = UE::PakFile::Private::FDirectoryTreeIndex;
 
 	FDirectoryTreeIndex DirectoryTreeIndex;
 
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 	/** Temporary-lifetime copy of the Pruned DirectoryIndex; all Pruned files have been removed form this copy.  This copy is used for validation that no queries are missing during runtime, and will be swapped into the DirectoryIndex when Pak Mounting is complete */
 	FDirectoryIndex PrunedDirectoryIndex;
+	FDirectoryTreeIndex PrunedDirectoryTreeIndex;
 	/** ReaderWriter lock to guard DirectoryIndex iteration from being interrupted by the swap of PrunedDirectoryIndex */
 	mutable FRWLock DirectoryIndexLock;
 #endif
@@ -845,6 +852,9 @@ private:
 	bool bWillPruneDirectoryIndex;
 	/* True if the Index of this PakFile was a legacy index that did not have the precomputed Pruned DirectoryIndex and we need to compute it before swapping the Pruned DirectoryIndex*/
 	bool bNeedsLegacyPruning;
+#endif
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	bool bUseDirectoryTree;
 #endif
 	/** ID for the chunk this pakfile is part of. INDEX_NONE if this isn't a pak chunk (derived from filename) */
 	int32 PakchunkIndex;
@@ -1130,24 +1140,39 @@ public:
 	 */
 	PAKFILE_API bool Check();
 
+	/** Internal IteratorType used by an FBaseIterator. */
+	enum class EIteratorType : uint8
+	{
+		PathHash,
+		DirectoryIndex,
+		DirectoryTree,
+	};
 	/** Base functionality for iterating over the DirectoryIndex. */
 	class FBaseIterator
 	{
 	private:
 		/** Owner pak file. */
-		const FPakFile& PakFile;
+		const FPakFile* PakFile;
 		/** Outer iterator over Directories when using the FDirectoryIndex. */
-		FDirectoryIndex::TConstIterator DirectoryIndexIt;
-		/** Inner iterator over Files when using the FDirectoryIndex. */
-		FPakDirectory::TConstIterator DirectoryIt;
+		TOptional<FDirectoryIndex::TConstIterator> DirectoryIndexIt;
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		/**
+		 * Outer iterator over Directories when using the FDirectoryTreeIndex.
+		 * A TDirectoryTree::FConstIterator has a large struct size. Store it as a TUniquePtr rather than a TOptional
+		 * so that the struct size of our struct can remain small.
+		 */
+		TUniquePtr<FDirectoryTreeIndex::FConstIterator> TreeIt;
+#endif
+		/** Inner iterator over Files when using the FDirectoryIndex or FDirectoryTreeIndex. */
+		TOptional<FPakDirectory::TConstIterator> FileIt;
 		/** Iterator when using the FPathHashIndex. */
-		FPathHashIndex::TConstIterator PathHashIt;
+		TOptional<FPathHashIndex::TConstIterator> PathHashIt;
 		/** The cached filename for return in Filename(). */
 		mutable FString CachedFilename;
 		/* The PakEntry for return in Info */
 		mutable FPakEntry PakEntry;
-		/* Whether to use the PathHashIndex. */
-		bool bUsePathHash;
+		/* Which type of internal iterator this iterator and its pakfile are using. */
+		EIteratorType IteratorType;
 		/** Whether to include delete records in the iteration. */
 		bool bIncludeDeleted;
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
@@ -1156,163 +1181,67 @@ public:
 #endif
 
 	public:
-		FBaseIterator& operator++()
-		{
-			if (bUsePathHash)
-			{
-				++PathHashIt;
-			}
-			else
-			{
-				++DirectoryIt;
-			}
-			AdvanceToValid();
-			return *this;
-		}
+		FBaseIterator(FBaseIterator&&) = default;
+		FBaseIterator& operator=(FBaseIterator&&) = default;
+		// PakFile iterators can be large, because they have to walk a tree, so do not copy them, move construct only.
+		FBaseIterator(const FBaseIterator&) = delete;
+		FBaseIterator& operator=(const FBaseIterator&) = delete;
+
+		PAKFILE_API FBaseIterator& operator++();
 
 		/** conversion to "bool" returning true if the iterator is valid. */
-		FORCEINLINE explicit operator bool() const
-		{
-			if (bUsePathHash)
-			{
-				return !!PathHashIt;
-			}
-			else
-			{
-				return !!DirectoryIndexIt;
-			}
-		}
+		PAKFILE_API explicit operator bool() const;
 
 		/** inverse of the "bool" operator */
-		FORCEINLINE bool operator !() const
-		{
-			return !(bool)*this;
-		}
+		PAKFILE_API bool operator !() const;
 
 		/** Return the FPakEntry. Invalid to call unless the iterator is currently valid. */
-		const FPakEntry& Info() const
-		{
-			PakFile.GetPakEntry(GetPakEntryIndex(), &PakEntry);
-			return PakEntry;
-		}
+		PAKFILE_API const FPakEntry& Info() const;
 
-		bool HasFilename() const
-		{
-			return !bUsePathHash;
-		}
+		PAKFILE_API bool HasFilename() const;
 
 	protected:
-		FBaseIterator(const FPakFile& InPakFile, bool bInIncludeDeleted, bool bInUsePathHash)
-			: PakFile(InPakFile)
-			, DirectoryIndexIt(FDirectoryIndex())
-			, DirectoryIt(FPakDirectory())
-			, PathHashIt(PakFile.PathHashIndex)
-			, bUsePathHash(bInUsePathHash)
-			, bIncludeDeleted(bInIncludeDeleted)
-#if ENABLE_PAKFILE_RUNTIME_PRUNING
-			, bRequiresDirectoryIndexLock(false)
-#endif
-		{
-			if (bUsePathHash)
-			{
-				check(PakFile.bHasPathHashIndex);
-			}
-			else
-			{
-#if ENABLE_PAKFILE_RUNTIME_PRUNING
-				bRequiresDirectoryIndexLock = PakFile.RequiresDirectoryIndexLock();
-				if (bRequiresDirectoryIndexLock)
-				{
-					PakFile.DirectoryIndexLock.ReadLock();
-				}
-#endif
-				DirectoryIndexIt.~TConstIterator();
-				new (&DirectoryIndexIt) FDirectoryIndex::TConstIterator(InPakFile.DirectoryIndex);
-				if (DirectoryIndexIt)
-				{
-					DirectoryIt.~TConstIterator();
-					new (&DirectoryIt) FPakDirectory::TConstIterator(DirectoryIndexIt.Value());
-				}
-			}
-
-			AdvanceToValid();
-		}
+		PAKFILE_API FBaseIterator(const FPakFile& InPakFile, bool bInIncludeDeleted, bool bUsePathHash);
 
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
-		~FBaseIterator()
-		{
-			if (bRequiresDirectoryIndexLock)
-			{
-				PakFile.DirectoryIndexLock.ReadUnlock();
-			}
-		}
+		PAKFILE_API ~FBaseIterator();
 #endif
 
 		/** Return the current filename, as the RelativePath from the MountPoint.  Only available when using the FDirectoryIndex, otherwise always returns empty string. Invalid to call unless the iterator is currently valid. */
-		const FString& Filename() const
-		{
-			if (bUsePathHash)
-			{
-				// Filenames are not supported, CachedFilename is always empty 
-			}
-			else
-			{
-				checkf(DirectoryIndexIt && DirectoryIt, TEXT("It is not legal to call Filename() on an invalid iterator"));
-				if (CachedFilename.IsEmpty())
-				{
-					CachedFilename = PakPathCombine(DirectoryIndexIt.Key(), DirectoryIt.Key());
-				}
-			}
-			return CachedFilename;
-		}
+		PAKFILE_API const FString& Filename() const;
 
 		/** Return the arbitrary index of the iteration. Invalid to call unless the iterator is currently valid. */
-		const FPakEntryLocation GetPakEntryIndex() const
-		{
-			if (bUsePathHash)
-			{
-				return PathHashIt.Value();
-			}
-			else
-			{
-				return DirectoryIt.Value();
-			}
-		}
+		PAKFILE_API FPakEntryLocation GetPakEntryIndex() const;
 
 	private:
 
 		/* Skips over deleted records and moves to the next Directory in the DirectoryIndex when necessary. */
-		FORCEINLINE void AdvanceToValid()
-		{
-			if (bUsePathHash)
-			{
-				while (PathHashIt && !bIncludeDeleted && Info().IsDeleteRecord())
-				{
-					++PathHashIt;
-				}
-			}
-			else
-			{
-				while (DirectoryIndexIt && (!DirectoryIt || (!bIncludeDeleted && Info().IsDeleteRecord())))
-				{
-					if (DirectoryIt)
-					{
-						++DirectoryIt;
-					}
-					else
-					{
-						// No more files in the current directory, jump to the next one.
-						++DirectoryIndexIt;
-						if (DirectoryIndexIt)
-						{
-							DirectoryIt.~TConstIterator();
-							new (&DirectoryIt) FPakDirectory::TConstIterator(DirectoryIndexIt.Value());
-						}
-					}
-				}
-				CachedFilename.Reset();
-			}
-		}
+		void AdvanceToValid();
+
+		/** With EIteratorType::PathHash, we have only a single iterator. */
+		FPathHashIndex::TConstIterator& GetPathHashIt();
+		const FPathHashIndex::TConstIterator& GetPathHashIt() const;
+
+		/**
+		 * With EIteratorType::DirectoryIndex or EIteratorType::DirectoryTree, we have an outer iterator that
+		 * traverses directories in the tree, and an inner iterator that traverses files in the directory.
+		 */
+		bool IsDirectoryItValid() const;
+		void IncrementDirectoryIt();
+		FStringView GetDirectoryItKey() const;
+		const FPakDirectory& GetDirectoryItValue() const;
+		FPakDirectory::TConstIterator& GetFileIt();
+		const FPakDirectory::TConstIterator& GetFileIt() const;
+
+		/** With EIteratorType::DirectoryIndex, GetDirectoryIndexIt is the outer iterator of directories. */
+		FDirectoryIndex::TConstIterator& GetDirectoryIndexIt();
+		const FDirectoryIndex::TConstIterator& GetDirectoryIndexIt() const;
+
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		/** With EIteratorType::DirectoryTree, GetTreeIt is the outer iterator of directories. */
+		FDirectoryTreeIndex::FConstIterator& GetTreeIt();
+		const FDirectoryTreeIndex::FConstIterator& GetTreeIt() const;
+#endif
 	};
 
 	/** Iterator class for every FPakEntry in the FPakFile, but does not provide filenames unless the PakFile has an unpruned DirectoryIndex. */
@@ -1474,22 +1403,26 @@ public:
 	}
 
 	/* Helper function to join two path strings that are in the PakPath format */
-	static FString PakPathCombine(const FString& Parent, const FString& Child)
+	static FString PakPathCombine(FStringView Parent, FStringView Child)
 	{
 		// Our paths are different than FPaths, because our dirs / at the end, and "/" is the relative path to the mountdirectory and should be mapped to the empty string when joining
 		check(Parent.Len() > 0 && Parent[Parent.Len() - 1] == TEXT('/'));
 		if (Parent.Len() == 1)
 		{
-			return Child;
+			return FString(Child);
 		}
 		else if (Child.Len() == 1 && Child[0] == TEXT('/'))
 		{
-			return Parent;
+			return FString(Parent);
 		}
 		else
 		{
 			check(Child.Len() == 0 || Child[0] != TEXT('/'));
-			return Parent + Child;
+			FString Result;
+			Result.Reserve(Parent.Len() + Child.Len());
+			Result += Parent;
+			Result += Child;
+			return Result;
 		}
 	}
 
@@ -1598,12 +1531,12 @@ private:
 	/**
 	 * Initializes the pak file.
 	 */
-	PAKFILE_API void Initialize(FArchive& Reader, bool bLoadIndex = true);
+	void Initialize(FArchive& Reader, bool bLoadIndex = true);
 
 	/**
 	 * Loads and initializes pak file index.
 	 */
-	PAKFILE_API void LoadIndex(FArchive& Reader);
+	void LoadIndex(FArchive& Reader);
 
 	/**
 	  * Returns the FPakEntry pointed to by the given FPakEntryLocation, forwards to the static GetPakEntry with data from *this
@@ -1613,24 +1546,24 @@ private:
 	/** Helper class to read IndexSettings from project delegate and commandline */
 	struct FIndexSettings;
 
-	static PAKFILE_API FIndexSettings& GetIndexSettings();
+	static FIndexSettings& GetIndexSettings();
 
 	/**
 	  * Returns the global,const flag for whether the current process should run directory queries on both the DirectoryIndex and the Pruned DirectoryIndex and log an error if they don't match.
 	  * Validation only occurs until the first call to OptimizeMemoryUsageForMountedPaks, after which the Full DirectoryIndex is dropped and there is nothing left to Validate
 	  * Has the same effect as IsPakDelayPruning, plus the addition of the error for any mismatches.
 	  */
-	static PAKFILE_API bool IsPakValidatePruning();
+	static bool IsPakValidatePruning();
 	/**
 	 * Returns the global,const flag for whether the current process should keep a copy of the Full DirectoryIndex around until OptimizeMemoryUsageForMountedPaks is called, so that systems can run
 	 * directory queries against the full index until then.
 	 * Note that validation will still occur if IsPakValidatePruning is true.
 	 */
-	static PAKFILE_API bool IsPakDelayPruning();
+	static bool IsPakDelayPruning();
 
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 	/** Global flag for whether a Pak has indicated it needs Pruning */
-	static PAKFILE_API bool bSomePakNeedsPruning;
+	static bool bSomePakNeedsPruning;
 #endif
 
 	/**
@@ -1645,6 +1578,12 @@ private:
 	PAKFILE_API bool ShouldValidatePrunedDirectory() const;
 
 	/**
+	 * Returns whether the current PakFile is using a TDirectoryTree for storage of its DirectoryTreeIndex rather than a TMap.
+	 * Returns false if !ENABLE_PAKFILE_USE_DIRECTORY_TREE or if PakFile TDirectoryTrees are disabled.
+	 */
+	PAKFILE_API bool ShouldUseDirectoryTree() const;
+
+	/**
 	  * Add the given (Filename,FPakEntryLocation) value into the provided indexes
 	  *
 	  * @param Filename The filename to add 
@@ -1652,30 +1591,45 @@ private:
 	  * @param MountPoint The mount point of the pakfile containing the FPakEntryLocation, used to create the filename in the DirectoryIndex
 	  * @param PathHashSeed the pakfile-specific seed for the hash of the path in the PathHasIndex
 	  * @param DirectoryIndex Optional FDirectoryIndex into which to insert the (Filename, FPakEntryLocation)
+	  * @param DirectoryTreeIndex Optional FDirectoryTreeIndex into which to insert the (Filename, FPakEntryLocation)
 	  * @param PathHashIndex Optional FPathHashIndex into which to insert the (Filename, FPakEntryLocation)
 	  * @param InOutCollisionDetection Optional parameter to detect hash collisions.  If present, the hashed filename will be check()'d for a collision against a different filename in InOutCollisionDetection, and will be added into InOutCollisionDetection
 	  * @param PakFileVersion Version of the pakfile containing the index, to support legacy formats
 	  */
-	static PAKFILE_API void AddEntryToIndex(const FString& Filename, const FPakEntryLocation& EntryLocation, const FString& MountPoint, uint64 PathHashSeed,
-		FDirectoryIndex* DirectoryIndex, FPathHashIndex* PathHashIndex, TMap<uint64, FString>* CollisionDetection, int32 PakFileVersion);
+	static void AddEntryToIndex(const FString& Filename, const FPakEntryLocation& EntryLocation,
+		const FString& MountPoint, uint64 PathHashSeed, FDirectoryIndex* DirectoryIndex,
+		FDirectoryTreeIndex* DirectoryTreeIndex, FPathHashIndex* PathHashIndex,
+		TMap<uint64, FString>* CollisionDetection, int32 PakFileVersion);
 
 	/* Encodes a pak entry as an array of bytes into the given archive.  Returns true if encoding succeeded.  If encoding did not succeed, caller will need to store the InPakEntry in an unencoded list */
-	static PAKFILE_API bool EncodePakEntry(FArchive& Ar, const FPakEntry& InPakEntry, const FPakInfo& InInfo);
+	static bool EncodePakEntry(FArchive& Ar, const FPakEntry& InPakEntry, const FPakInfo& InInfo);
 
 	/* Decodes a bit-encoded pak entry from a pointer to the start of its encoded bytes into the given OutEntry */
-	static PAKFILE_API void DecodePakEntry(const uint8* SourcePtr, FPakEntry& OutEntry, const FPakInfo& InInfo);
+	static void DecodePakEntry(const uint8* SourcePtr, FPakEntry& OutEntry, const FPakInfo& InInfo);
 
 	/* Internal index loading function that returns false if index loading fails due to an intermittent IO error. Allows LoadIndex to retry or throw a fatal as required */
-	PAKFILE_API bool LoadIndexInternal(FArchive& Reader);
+	bool LoadIndexInternal(FArchive& Reader, FDirectoryIndex& OutDirectoryTMap,
+		FDirectoryTreeIndex& OutDirectoryTree, FDirectoryIndex& OutPrunedDirectoryTMap,
+		FDirectoryTreeIndex& OutPrunedDirectoryTree, bool bStoreDirectoryTMap, bool bStoreDirectoryTree);
+	void LoadIndexInternal_DirectoryIndex(FArchive& Ar, FDirectoryIndex& OutDirectoryTMap,
+		FDirectoryTreeIndex& OutDirectoryTree, bool bLoadIntoDirectoryTMap, bool bLoadIntoDirectoryTree);
+	// This is an internal function that should only be called by FPakFile or by PakFileUtilities.cpp; it can change without deprecation.
+public:
+	PAKFILE_API static void SaveIndexInternal_DirectoryIndex(FArchive& Ar, const FDirectoryIndex& DirectoryTMap);
+private:
 
 	/* Legacy index loading function for PakFiles saved before FPakInfo::PakFile_Version_PathHashIndex */
-	PAKFILE_API bool LoadLegacyIndex(FArchive& Reader);
+	bool LoadLegacyIndex(FArchive& Reader, FDirectoryIndex& OutDirectoryTMap);
 
 	/* Helper function for LoadIndexInternal; each array of Index bytes read from the file needs to be independently decrypted and checked for corruption */
-	PAKFILE_API bool DecryptAndValidateIndex(FArchive& Reader, TArray<uint8>& IndexData, FSHAHash& InExpectedHash, FSHAHash& OutActualHash);
+	bool DecryptAndValidateIndex(FArchive& Reader, TArray<uint8>& IndexData, FSHAHash& InExpectedHash, FSHAHash& OutActualHash);
 
 	/* Manually add a file to a pak file */
-	PAKFILE_API void AddSpecialFile(const FPakEntry& Entry, const FString& Filename);
+	void AddSpecialFile(const FPakEntry& Entry, const FString& Filename);
+
+	static void PruneDirectoryIndexInternal(FDirectoryIndex* InOutDirectoryIndex,
+		FDirectoryTreeIndex* InOutDirectoryTreeIndex, FDirectoryIndex* PrunedDirectoryIndex,
+		FDirectoryTreeIndex* PrunedDirectoryTreeIndex, const FString& MountPoint);
 
 	template <typename ShouldVisitFunc>
 	struct FVisitFilter
@@ -1691,18 +1645,27 @@ private:
 	void FindPrunedFilesAtPathInternal(const TCHAR* InPath, ContainerType& OutFiles, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
 
 	/**
+	 * Lookup the FPakEntryLocation stored in the given DirectoryIndex or DirectoryTreeIndex,
+	 * return nullptr if not found
+	 */
+	PAKFILE_API const FPakEntryLocation* FindLocationFromIndex(const FString& FullPath,
+		const FDirectoryIndex& InDirectoryIndex, const FDirectoryTreeIndex& InDirectoryTreeIndex) const;
+
+	/**
 	 * Search the given FDirectoryIndex for all files under the given Directory.  Helper for FindFilesAtPath, called separately on the DirectoryIndex or Pruned DirectoryIndex. Does not use
 	 * FScopedPakDirectoryIndexAccess internally; caller is responsible for calling from within a lock.
 	 * Returned paths are full paths (include the mount point)
 	 */
 	template <typename ShouldVisitFunc, class ContainerType>
-	void FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const FDirectoryTreeIndex& TargetTreeIndex, ContainerType& OutFiles, const FString& Directory, 
+	void FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const FDirectoryTreeIndex& TargetTreeIndex,
+		ContainerType& OutFiles, const FString& FullSearchPath,
 		const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
 
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
 	template <typename ShouldVisitFunc, class ContainerType>
-	void FindFilesAtPathInTreeIndexInternal(const FString& Path, const FDirectoryTreeIndex& TargetTreeIndex, ContainerType& OutFiles, TArray<FString>& OutDirectories,
-		const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
+	void FindFilesAtPathInTreeIndexInternal(FStringView RelSearchPath, const FDirectoryTreeIndex& TargetTreeIndex,
+		ContainerType& OutFiles, TArray<FString>& OutDirectories,
+		const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
 
 #if !UE_BUILD_SHIPPING
 	template <class ContainerType>
@@ -1711,12 +1674,14 @@ private:
 #endif	// ENABLE_PAKFILE_USE_DIRECTORY_TREE
 
 	template <typename ShouldVisitFunc, class ContainerType>
-	void FindFilesAtPathInIndexInternal(const FStringView& Path, const FDirectoryIndex& TargetIndex, ContainerType& OutFiles, TArray<FString>& OutDirectories,
-		const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
+	void FindFilesAtPathInIndexInternal(const FStringView& RelSearchPath, const FDirectoryIndex& TargetIndex,
+		ContainerType& OutFiles, TArray<FString>& OutDirectories,
+		const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
 
 	template <typename ShouldVisitFunc, class ContainerType>
-	static void FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, const FString& Path, const FPakDirectory& PakDirectory, ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
-		const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter);
+	static void FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, FStringView RelPathInIndex,
+		const FPakDirectory& PakDirectory, ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
+		const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter);
 
 	/** Converts the path to a RelativePathFromMount and normalizes it to the expected format for Pak Directories.  Returns false if Path is not under the MountDir and hence can not be in this PakFile. */
 	PAKFILE_API bool NormalizeDirectoryQuery(const TCHAR* InPath, FString& OutRelativePathFromMount) const;
@@ -1726,6 +1691,8 @@ private:
 	 * Validates the result if IsPakValidatePruning. Does not use a critical section; caller is responsible for calling from within an FScopedPakDirectoryIndexAccess
 	 */
 	PAKFILE_API const FPakDirectory* FindPrunedDirectoryInternal(const FString& RelativePathFromMount) const;
+	const FPakDirectory* FindPrunedDirectoryInIndexInternal(const FString& RelativePathFromMount,
+		const FDirectoryIndex& InDirectoryIndex, const FDirectoryTreeIndex& InTreeIndex) const;
 
 #if ENABLE_PAKFILE_RUNTIME_PRUNING_VALIDATE
 	/* Logs an error if the two sets are not identical after removing all config-specified ignore paths */
@@ -2478,12 +2445,12 @@ public:
 			const FPakDirectory* PakDirectory = PakFile->FindPrunedDirectory(*Path);
 			if (PakDirectory != nullptr)
 			{
-				for (FPakDirectory::TConstIterator DirectoryIt(*PakDirectory); DirectoryIt; ++DirectoryIt)
+				for (FPakDirectory::TConstIterator FileIt(*PakDirectory); FileIt; ++FileIt)
 				{
 					FPakEntry PakEntry;
-					if (PakFile->GetPakEntry(DirectoryIt.Value(), &PakEntry) != FPakFile::EFindResult::NotFound && PakEntry.Offset == FileEntry.Offset)
+					if (PakFile->GetPakEntry(FileIt.Value(), &PakEntry) != FPakFile::EFindResult::NotFound && PakEntry.Offset == FileEntry.Offset)
 					{
-						const FString& RealFilename = DirectoryIt.Key();
+						const FString& RealFilename = FileIt.Key();
 						return Path / RealFilename;
 					}
 				}

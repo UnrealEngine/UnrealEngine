@@ -9,22 +9,22 @@
  */
 template <typename ShouldVisitFunc, class ContainerType>
 void FPakFile::FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const FDirectoryTreeIndex& TargetTreeIndex, ContainerType& OutFiles,
-	const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
+	const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FindFilesAtPathInIndex);
 
-	FStringView RelativeSearch;
-	if (Directory.StartsWith(MountPoint))
+	FStringView RelSearchPath;
+	if (FullSearchPath.StartsWith(MountPoint))
 	{
-		RelativeSearch = FStringView(Directory).RightChop(MountPoint.Len());
+		RelSearchPath = FStringView(FullSearchPath).RightChop(MountPoint.Len());
 	}
 	else
 	{
 		// Directory is unnormalized and might not end with /; MountPoint is guaranteed to end with /.
 		// Act as if we were called with a normalized directory if adding slash makes it match MountPoint.
-		if (FStringView(Directory).StartsWith(FStringView(MountPoint).LeftChop(1)))
+		if (FStringView(FullSearchPath).StartsWith(FStringView(MountPoint).LeftChop(1)))
 		{
-			RelativeSearch = FStringView();
+			RelSearchPath = FStringView();
 		}
 		else
 		{
@@ -36,20 +36,21 @@ void FPakFile::FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const 
 	TArray<FString> DirectoriesInPak; // List of all unique directories at path
 
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
-	// DirectoryTree does not work with an empty RelativePath as SearchIndex. Fallback to the index search in this case as there is no performance benefit from the DirectoryTree anyway.
-	if (GPak_UseDirectoryTreeForPakSearch && !RelativeSearch.IsEmpty())
+	if (ShouldUseDirectoryTree())
 	{
-		FindFilesAtPathInTreeIndexInternal(FString(RelativeSearch), TargetTreeIndex, OutFiles, DirectoriesInPak, Directory, VisitFilter);
+		FindFilesAtPathInTreeIndexInternal(RelSearchPath, TargetTreeIndex, OutFiles, DirectoriesInPak, FullSearchPath, VisitFilter);
 		
 #if !UE_BUILD_SHIPPING
 		if (GPak_ValidateDirectoryTreeSearchConsistency)
 		{
 			ContainerType OutFilesIndexed;
 			TArray<FString> OutDirectoriesInPakIndexed;
-			FindFilesAtPathInIndexInternal(RelativeSearch, TargetIndex, OutFilesIndexed, OutDirectoriesInPakIndexed, Directory, VisitFilter);
+			FindFilesAtPathInIndexInternal(RelSearchPath, TargetIndex, OutFilesIndexed, OutDirectoriesInPakIndexed, FullSearchPath, VisitFilter);
 			if (!ValidateDirectoryTreeSearchConsistency(OutFiles, DirectoriesInPak, OutFilesIndexed, OutDirectoriesInPakIndexed))
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("Mismatch between directoryindex and directorytreeindex search when searching for [%s] in pak [%s]"), *FString(RelativeSearch), *GetFilename());
+				UE_LOG(LogPakFile, Fatal,
+					TEXT("Mismatch between directoryindex and directorytreeindex search when searching for [%s] in pak [%s]"),
+					*FString(RelSearchPath), *GetFilename());
 			}
 		}
 #endif	// !UE_BUILD_SHIPPING
@@ -57,33 +58,49 @@ void FPakFile::FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const 
 	else
 #endif	// ENABLE_PAKFILE_USE_DIRECTORY_TREE
 	{
-		FindFilesAtPathInIndexInternal(RelativeSearch, TargetIndex, OutFiles, DirectoriesInPak, Directory, VisitFilter);
+		FindFilesAtPathInIndexInternal(RelSearchPath, TargetIndex, OutFiles, DirectoriesInPak, FullSearchPath, VisitFilter);
 	}
 	OutFiles.Append(MoveTemp(DirectoriesInPak));
 }
 
 #if ENABLE_PAKFILE_USE_DIRECTORY_TREE
 template <typename ShouldVisitFunc, class ContainerType>
-void FPakFile::FindFilesAtPathInTreeIndexInternal(const FString& Path, const FDirectoryTreeIndex& TargetTreeIndex, ContainerType& OutFiles, TArray<FString>& OutDirectories,
-	const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
+void FPakFile::FindFilesAtPathInTreeIndexInternal(FStringView RelSearchPath, const FDirectoryTreeIndex& TargetTreeIndex,
+	ContainerType& OutFiles, TArray<FString>& OutDirectories, const FString& FullSearchPath,
+	const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
 {
-	check(!Path.IsEmpty());
-	FPakDirectory* const* PakDirectory = TargetTreeIndex.Find(Path);
-	if (PakDirectory)
+	if (RelSearchPath.IsEmpty())
 	{
-		FindFilesAtPathInPakDirectoryInternal(MountPoint, Path, **PakDirectory, OutFiles, OutDirectories, Directory, VisitFilter);
-
-		if (VisitFilter.bRecursive || VisitFilter.bIncludeDirectories)
+		for (TPair<FStringView, const FPakDirectory&> Pair : TargetTreeIndex)
 		{
-			TArray<FString> OutChildDirectories;
-			TargetTreeIndex.TryGetChildren(Path, OutChildDirectories, VisitFilter.bRecursive ? EDirectoryTreeGetFlags::Recursive : EDirectoryTreeGetFlags::None);
-			for (const FString& ChildDirectoryPath : OutChildDirectories)
+			FindFilesAtPathInPakDirectoryInternal(MountPoint, Pair.Key, Pair.Value, OutFiles, OutDirectories,
+				FullSearchPath, VisitFilter);
+		}
+	}
+	else
+	{
+		const FPakDirectory* PakDirectory = TargetTreeIndex.Find(RelSearchPath);
+		if (PakDirectory)
+		{
+			FindFilesAtPathInPakDirectoryInternal(MountPoint, RelSearchPath, *PakDirectory, OutFiles, OutDirectories,
+				FullSearchPath, VisitFilter);
+
+			if (VisitFilter.bRecursive || VisitFilter.bIncludeDirectories)
 			{
-				FString ChildDirectoryPathFull = PakPathCombine(FString(Path), ChildDirectoryPath);
-				MakeDirectoryFromPath(ChildDirectoryPathFull);
-				if (FPakDirectory* const* PakDirectoryChild = TargetTreeIndex.Find(ChildDirectoryPathFull))
+				// TODO: Add TDirectoryTree::CreatePathIterator so we can avoid the copy of children and the redundant
+				// lookups of the children in the tree.
+				TArray<FString> OutChildDirectories;
+				TargetTreeIndex.TryGetChildren(RelSearchPath, OutChildDirectories,
+					VisitFilter.bRecursive ? EDirectoryTreeGetFlags::Recursive : EDirectoryTreeGetFlags::None);
+				for (const FString& ChildDirectoryPath : OutChildDirectories)
 				{
-					FindFilesAtPathInPakDirectoryInternal(MountPoint, ChildDirectoryPathFull, **PakDirectoryChild, OutFiles, OutDirectories, Directory, VisitFilter);
+					FString RelChildPath = PakPathCombine(RelSearchPath, ChildDirectoryPath);
+					MakeDirectoryFromPath(RelChildPath);
+					if (const FPakDirectory* PakDirectoryChild = TargetTreeIndex.Find(RelChildPath))
+					{
+						FindFilesAtPathInPakDirectoryInternal(MountPoint, RelChildPath,
+							*PakDirectoryChild, OutFiles, OutDirectories, FullSearchPath, VisitFilter);
+					}
 				}
 			}
 		}
@@ -131,68 +148,73 @@ bool FPakFile::ValidateDirectoryTreeSearchConsistency(const ContainerType& Files
 #endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
 
 template <typename ShouldVisitFunc, class ContainerType>
-void FPakFile::FindFilesAtPathInIndexInternal(const FStringView& Path, const FDirectoryIndex& TargetIndex, ContainerType& OutFiles, TArray<FString>& OutDirectories,
-	const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
+void FPakFile::FindFilesAtPathInIndexInternal(const FStringView& RelSearchPath, const FDirectoryIndex& TargetIndex,
+	ContainerType& OutFiles, TArray<FString>& OutDirectories,
+	const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
 {
 	for (TMap<FString, FPakDirectory>::TConstIterator It(TargetIndex); It; ++It)
 	{
 		// Check if the file is under the specified path.
-		if (FStringView(It.Key()).StartsWith(Path))
+		if (FStringView(It.Key()).StartsWith(RelSearchPath))
 		{
-			FindFilesAtPathInPakDirectoryInternal(MountPoint, It.Key(), It.Value(), OutFiles, OutDirectories, Directory, VisitFilter);
+			FindFilesAtPathInPakDirectoryInternal(MountPoint, It.Key(), It.Value(), OutFiles, OutDirectories,
+				FullSearchPath, VisitFilter);
 		}
 	}
 }
 
 template <typename ShouldVisitFunc, class ContainerType>
-void FPakFile::FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, const FString& Path, const FPakDirectory& PakDirectory, ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
-	const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter)
+void FPakFile::FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, FStringView RelPathInIndex,
+	const FPakDirectory& PakDirectory, ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
+	const FString& FullSearchPath, const FVisitFilter<ShouldVisitFunc>& VisitFilter)
 {
-	FString PakPath = PakPathCombine(MountPoint, Path);
+	FString FullPathInIndex = PakPathCombine(MountPoint, RelPathInIndex);
 	if (VisitFilter.bRecursive == true)
 	{
 		// Add everything
 		if (VisitFilter.bIncludeFiles)
 		{
-			for (FPakDirectory::TConstIterator DirectoryIt(PakDirectory); DirectoryIt; ++DirectoryIt)
+			for (FPakDirectory::TConstIterator FileIt(PakDirectory); FileIt; ++FileIt)
 			{
-				const FString& FilePathUnderDirectory = DirectoryIt.Key();
+				const FString& FilePathUnderDirectory = FileIt.Key();
 				if (VisitFilter.ShouldVisit(FilePathUnderDirectory))
 				{
-					OutFiles.Add(PakPathCombine(PakPath, FilePathUnderDirectory));
+					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory));
 				}
 			}
 		}
 		if (VisitFilter.bIncludeDirectories)
 		{
-			if (Directory != PakPath)
+			if (FullSearchPath != FullPathInIndex)
 			{
-				if (VisitFilter.ShouldVisit(PakPath))
+				if (VisitFilter.ShouldVisit(FullPathInIndex))
 				{
-					OutDirectoriesInPak.Add(MoveTemp(PakPath));
+					OutDirectoriesInPak.Add(MoveTemp(FullPathInIndex));
 				}
 			}
 		}
 	}
 	else
 	{
-		int32 SubDirIndex = PakPath.Len() > Directory.Len() ? PakPath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Directory.Len() + 1) : INDEX_NONE;
+		int32 SubDirIndex = FullPathInIndex.Len() > FullSearchPath.Len()
+			? FullPathInIndex.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, FullSearchPath.Len() + 1)
+			: INDEX_NONE;
 		// Add files in the specified folder only.
 		if (VisitFilter.bIncludeFiles && SubDirIndex == INDEX_NONE)
 		{
-			for (FPakDirectory::TConstIterator DirectoryIt(PakDirectory); DirectoryIt; ++DirectoryIt)
+			for (FPakDirectory::TConstIterator FileIt(PakDirectory); FileIt; ++FileIt)
 			{
-				const FString& FilePathUnderDirectory = DirectoryIt.Key();
+				const FString& FilePathUnderDirectory = FileIt.Key();
 				if (VisitFilter.ShouldVisit(FilePathUnderDirectory))
 				{
-					OutFiles.Add(PakPathCombine(PakPath, FilePathUnderDirectory));
+					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory));
 				}
 			}
 		}
 		// Add sub-folders in the specified folder only
 		if (VisitFilter.bIncludeDirectories && SubDirIndex >= 0)
 		{
-			FString SubDirPath = PakPath.Left(SubDirIndex + 1);
+			FString SubDirPath = FullPathInIndex.Left(SubDirIndex + 1);
 			if (VisitFilter.ShouldVisit(SubDirPath))
 			{
 				OutDirectoriesInPak.AddUnique(MoveTemp(SubDirPath));
@@ -215,13 +237,13 @@ template <typename ShouldVisitFunc, class ContainerType>
 void FPakFile::FindPrunedFilesAtPathInternal(const TCHAR* InPath, ContainerType& OutFiles, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const
 {
 	// Make sure all directory names end with '/'.
-	FString Directory(InPath);
-	MakeDirectoryFromPath(Directory);
+	FString FullSearchPath(InPath);
+	MakeDirectoryFromPath(FullSearchPath);
 
 	// Check the specified path is under the mount point of this pak file.
 	// The reverse case (MountPoint StartsWith Directory) is needed to properly handle
 	// pak files that are a subdirectory of the actual directory.
-	if (!Directory.StartsWith(MountPoint) && !MountPoint.StartsWith(Directory))
+	if (!FullSearchPath.StartsWith(MountPoint) && !MountPoint.StartsWith(FullSearchPath))
 	{
 		return;
 	}
@@ -231,8 +253,8 @@ void FPakFile::FindPrunedFilesAtPathInternal(const TCHAR* InPath, ContainerType&
 	if (ShouldValidatePrunedDirectory())
 	{
 		TSet<FString> FullFoundFiles, PrunedFoundFiles;
-		FindFilesAtPathInIndex(DirectoryIndex, DirectoryTreeIndex, FullFoundFiles, Directory, VisitFilter);
-		FindFilesAtPathInIndex(PrunedDirectoryIndex, DirectoryTreeIndex, PrunedFoundFiles, Directory, VisitFilter);
+		FindFilesAtPathInIndex(DirectoryIndex, DirectoryTreeIndex, FullFoundFiles, FullSearchPath, VisitFilter);
+		FindFilesAtPathInIndex(PrunedDirectoryIndex, PrunedDirectoryTreeIndex, PrunedFoundFiles, FullSearchPath, VisitFilter);
 		ValidateDirectorySearch(FullFoundFiles, PrunedFoundFiles, InPath);
 
 		for (const FString& FoundFile : FullFoundFiles)
@@ -243,6 +265,6 @@ void FPakFile::FindPrunedFilesAtPathInternal(const TCHAR* InPath, ContainerType&
 	else
 #endif
 	{
-		FindFilesAtPathInIndex(DirectoryIndex, DirectoryTreeIndex, OutFiles, Directory, VisitFilter);
+		FindFilesAtPathInIndex(DirectoryIndex, DirectoryTreeIndex, OutFiles, FullSearchPath, VisitFilter);
 	}
 }

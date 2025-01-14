@@ -3204,7 +3204,7 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 			{
 				FMemoryWriter& SecondaryWriter = PathHashIndexWriter.GetSecondaryWriter();
 				SecondaryWriter << PathHashIndex;
-				SecondaryWriter << PrunedDirectoryIndex;
+				FPakFile::SaveIndexInternal_DirectoryIndex(SecondaryWriter, PrunedDirectoryIndex);
 			}
 			PathHashIndexWriter.FinalizeAndRecordOffset(Footer.Info.IndexOffset + PrimaryIndexData.Num(), FinalizeIndexBlock);
 		}
@@ -3214,7 +3214,7 @@ void WritePakFooter(FArchive& PakHandle, FPakFooterInfo& Footer)
 		{
 			{
 				FMemoryWriter& SecondaryWriter = FullDirectoryIndexWriter.GetSecondaryWriter();
-				SecondaryWriter << DirectoryIndex;
+				FPakFile::SaveIndexInternal_DirectoryIndex(SecondaryWriter, DirectoryIndex);
 			}
 			FullDirectoryIndexWriter.FinalizeAndRecordOffset(Footer.Info.IndexOffset + PrimaryIndexData.Num() + PathHashIndexData.Num(), FinalizeIndexBlock);
 		}
@@ -3279,18 +3279,20 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 		UE_LOG(LogPakFile, Display, TEXT("Listing %s with mount point \"%s\""),
 			*FPaths::GetCleanFilename(InPakFilename), *PakFile.GetMountPoint());
 
-		TArray<FPakFile::FPakEntryIterator> Records;
+		TArray<TPair<TOptional<FString>, FPakEntry>> Records;
 
 		for (FPakFile::FPakEntryIterator It(PakFile,bIncludeDeleted); It; ++It)
 		{
-			Records.Add(It);
+			const FString* Filename = It.TryGetFilename();
+			Records.Add({ Filename ? TOptional<FString>(*Filename) : TOptional<FString>(), It.Info()});
 		}
 
 		struct FOffsetSort
 		{
-			FORCEINLINE bool operator()(const FPakFile::FPakEntryIterator& A, const FPakFile::FPakEntryIterator& B) const
+			FORCEINLINE bool operator()(const TPair<TOptional<FString>, FPakEntry>& A,
+				const TPair<TOptional<FString>, FPakEntry>& B) const
 			{
-				return A.Info().Offset < B.Info().Offset;
+				return A.Value.Offset < B.Value.Offset;
 			}
 		};
 
@@ -3305,9 +3307,9 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 		HashesBuffer.SetNum(FileCount * sizeof(FPakEntry::Hash));
 		uint8* Hashes = HashesBuffer.GetData();
 		int32 EntryIndex = 0;
-		for (auto It : Records)
+		for (const TPair<TOptional<FString>, FPakEntry>& It : Records)
 		{
-			PakFile.ReadHashFromPayload(It.Info(), Hashes + (EntryIndex++)*sizeof(FPakEntry::Hash));
+			PakFile.ReadHashFromPayload(It.Value, Hashes + (EntryIndex++)*sizeof(FPakEntry::Hash));
 		}
 
 		if (CSVFilename.Len() > 0)
@@ -3326,15 +3328,15 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 				OutputArchive->Logf(TEXT("Filename, Offset, Size, Hash, Deleted, Compressed, CompressionMethod"));
 			}
 			EntryIndex = 0;
-			for (auto It : Records)
+			for (const TPair<TOptional<FString>, FPakEntry>& It : Records)
 			{
-				const FPakEntry& Entry = It.Info();
+				const FPakEntry& Entry = It.Value;
 				uint8* Hash = Hashes + (EntryIndex++)*sizeof(FPakEntry::Hash);
 
 				bool bWasCompressed = Entry.CompressionMethodIndex != 0;
 				OutputArchive->Logf(
 					TEXT("%s%s, %lld, %lld, %s, %s, %s, %d"),
-					*MountPoint, It.TryGetFilename() ? **It.TryGetFilename() : TEXT("<FileNamesNotLoaded>"),
+					*MountPoint, It.Key ? **It.Key : TEXT("<FileNamesNotLoaded>"),
 					Entry.Offset, Entry.Size,
 					*BytesToHex(Hash, sizeof(FPakEntry::Hash)),
 					Entry.IsDeleteRecord() ? TEXT("true") : TEXT("false"),
@@ -3388,9 +3390,9 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 			}
 		}
 		EntryIndex = 0;
-		for (auto It : Records)
+		for (const TPair<TOptional<FString>, FPakEntry>& It : Records)
 		{
-			const FPakEntry& Entry = It.Info();
+			const FPakEntry& Entry = It.Value;
 			uint8* Hash = Hashes + (EntryIndex++) * sizeof(FPakEntry::Hash);
 			if (Entry.Size >= SizeFilter)
 			{
@@ -3403,8 +3405,10 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 					{
 						if (InspectChunks.Contains(Chunk))
 						{
-							UE_LOG(LogPakFile, Display, TEXT("[%d - %d] \"%s%s\" offset: %lld, size: %d bytes, sha1: %s, compression: %s."), FirstChunk, LastChunk, *MountPoint,
-								It.TryGetFilename() ? **It.TryGetFilename() : TEXT("<FileNamesNotLoaded"), Entry.Offset, Entry.Size, *BytesToHex(Hash, sizeof(FPakEntry::Hash)),
+							UE_LOG(LogPakFile, Display, TEXT("[%d - %d] \"%s%s\" offset: %lld, size: %d bytes, sha1: %s, compression: %s."),
+								FirstChunk, LastChunk, *MountPoint,
+								It.Key ? **It.Key : TEXT("<FileNamesNotLoaded"), Entry.Offset, Entry.Size,
+								*BytesToHex(Hash, sizeof(FPakEntry::Hash)),
 								*PakFile.GetInfo().GetCompressionMethod(Entry.CompressionMethodIndex).ToString());
 							break;
 						}
@@ -3412,8 +3416,10 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Display, TEXT("\"%s%s\" offset: %lld, size: %d bytes, sha1: %s, compression: %s."), *MountPoint, It.TryGetFilename() ? **It.TryGetFilename() : TEXT("<FileNamesNotLoaded"),
-						Entry.Offset, Entry.Size, *BytesToHex(Hash, sizeof(FPakEntry::Hash)), *PakFile.GetInfo().GetCompressionMethod(Entry.CompressionMethodIndex).ToString());
+					UE_LOG(LogPakFile, Display, TEXT("\"%s%s\" offset: %lld, size: %d bytes, sha1: %s, compression: %s."),
+						*MountPoint, It.Key ? **It.Key : TEXT("<FileNamesNotLoaded"),
+						Entry.Offset, Entry.Size, *BytesToHex(Hash, sizeof(FPakEntry::Hash)),
+						*PakFile.GetInfo().GetCompressionMethod(Entry.CompressionMethodIndex).ToString());
 				}
 			}
 			FileSize += Entry.Size;
