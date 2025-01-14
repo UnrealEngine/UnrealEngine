@@ -1989,46 +1989,46 @@ FStateTreeDataView FStateTreeExecutionContext::AddTemporaryInstance(const FState
 
 bool FStateTreeExecutionContext::CopyBatchOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch)
 {
-	const FStateTreePropertyCopyBatch& Batch = CurrentFrame.StateTree->PropertyBindings.GetBatch(BindingsBatch);
-	check(TargetView.GetStruct() == Batch.TargetStruct.Struct);
+	const FPropertyBindingCopyInfoBatch& Batch = CurrentFrame.StateTree->PropertyBindings.Super::GetBatch(BindingsBatch);
+	check(TargetView.GetStruct() == Batch.TargetStruct.Get().Struct);
 
 	if (Batch.PropertyFunctionsBegin != Batch.PropertyFunctionsEnd)
 	{
 		check(Batch.PropertyFunctionsBegin.IsValid() && Batch.PropertyFunctionsEnd.IsValid());
-		EvaluatePropertyFunctionsOnActiveInstances(ParentFrame, CurrentFrame, Batch.PropertyFunctionsBegin, Batch.PropertyFunctionsEnd.Get() - Batch.PropertyFunctionsBegin.Get());
+		EvaluatePropertyFunctionsOnActiveInstances(ParentFrame, CurrentFrame, FStateTreeIndex16(Batch.PropertyFunctionsBegin), Batch.PropertyFunctionsEnd.Get() - Batch.PropertyFunctionsBegin.Get());
 	}
 
 	bool bSucceed = true;
-	for (const FStateTreePropertyCopy& Copy : CurrentFrame.StateTree->PropertyBindings.GetBatchCopies(Batch))
+	for (const FPropertyBindingCopyInfo& Copy : CurrentFrame.StateTree->PropertyBindings.Super::GetBatchCopies(Batch))
 	{
-		const FStateTreeDataView SourceView = GetDataView(ParentFrame, CurrentFrame, Copy.SourceDataHandle);
-		bSucceed &= CurrentFrame.StateTree->PropertyBindings.CopyProperty(Copy, SourceView, TargetView);
+		const FStateTreeDataView SourceView = GetDataView(ParentFrame, CurrentFrame, Copy.SourceDataHandle.Get<FStateTreeDataHandle>());
+		bSucceed &= CurrentFrame.StateTree->PropertyBindings.Super::CopyProperty(Copy, SourceView, TargetView);
 	}
 	return bSucceed;
 }
 
 bool FStateTreeExecutionContext::CopyBatchWithValidation(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch)
 {
-	const FStateTreePropertyCopyBatch& Batch = CurrentFrame.StateTree->PropertyBindings.GetBatch(BindingsBatch);
-	check(TargetView.GetStruct() == Batch.TargetStruct.Struct);
+	const FPropertyBindingCopyInfoBatch& Batch = CurrentFrame.StateTree->PropertyBindings.Super::GetBatch(BindingsBatch);
+	check(TargetView.GetStruct() == Batch.TargetStruct.Get().Struct);
 
 	if (Batch.PropertyFunctionsBegin != Batch.PropertyFunctionsEnd)
 	{
 		check(Batch.PropertyFunctionsBegin.IsValid() && Batch.PropertyFunctionsEnd.IsValid());
-		EvaluatePropertyFunctionsWithValidation(ParentFrame, CurrentFrame, Batch.PropertyFunctionsBegin, Batch.PropertyFunctionsEnd.Get() - Batch.PropertyFunctionsBegin.Get());
+		EvaluatePropertyFunctionsWithValidation(ParentFrame, CurrentFrame, FStateTreeIndex16(Batch.PropertyFunctionsBegin), Batch.PropertyFunctionsEnd.Get() - Batch.PropertyFunctionsBegin.Get());
 	}
 
 	bool bSucceed = true;
-	for (const FStateTreePropertyCopy& Copy : CurrentFrame.StateTree->PropertyBindings.GetBatchCopies(Batch))
+	for (const FPropertyBindingCopyInfo& Copy : CurrentFrame.StateTree->PropertyBindings.Super::GetBatchCopies(Batch))
 	{
-		const FStateTreeDataView SourceView = GetDataViewOrTemporary(ParentFrame, CurrentFrame, Copy.SourceDataHandle);
+		const FStateTreeDataView SourceView = GetDataViewOrTemporary(ParentFrame, CurrentFrame, Copy.SourceDataHandle.Get<FStateTreeDataHandle>());
 		if (!SourceView.IsValid())
 		{
 			bSucceed = false;
 			break;
 		}
 		
-		bSucceed &= CurrentFrame.StateTree->PropertyBindings.CopyProperty(Copy, SourceView, TargetView);
+		bSucceed &= CurrentFrame.StateTree->PropertyBindings.Super::CopyProperty(Copy, SourceView, TargetView);
 	}
 	return bSucceed;
 }
@@ -2375,7 +2375,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 							// Reset copied properties that might contain object references.
 							if (Cond.BindingsBatch.IsValid())
 							{
-								CurrentFrame.StateTree->PropertyBindings.ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
+								CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
 							}
 						}
 					}
@@ -2715,7 +2715,7 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 								// Reset copied properties that might contain object references.
 								if (Cond.BindingsBatch.IsValid())
 								{
-									CurrentFrame.StateTree->PropertyBindings.ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
+									CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
 								}
 							}
 						}
@@ -2871,7 +2871,7 @@ void FStateTreeExecutionContext::StateCompleted()
 							// Reset copied properties that might contain object references.
 							if (Cond.BindingsBatch.IsValid())
 							{
-								CurrentFrame.StateTree->PropertyBindings.ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
+								CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
 							}
 						}
 					}
@@ -3570,7 +3570,7 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 			// Reset copied properties that might contain object references.
 			if (Cond.BindingsBatch.IsValid())
 			{
-				CurrentFrame.StateTree->PropertyBindings.ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
+				CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Cond.BindingsBatch, ConditionInstanceView);
 			}
 		}
 		else
@@ -3657,7 +3657,7 @@ float FStateTreeExecutionContext::EvaluateUtility(const FStateTreeExecutionFrame
 		// Reset copied properties that might contain object references.
 		if (Consideration.BindingsBatch.IsValid())
 		{
-			CurrentFrame.StateTree->PropertyBindings.ResetObjects(Consideration.BindingsBatch, ConsiderationInstanceView);
+			CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Consideration.BindingsBatch, ConsiderationInstanceView);
 		}
 
 		const int32 DeltaIndent = Consideration.DeltaIndent;
@@ -3718,7 +3718,7 @@ void FStateTreeExecutionContext::EvaluatePropertyFunctionsOnActiveInstances(cons
 		// Reset copied properties that might contain object references.
 		if (Func.BindingsBatch.IsValid())
 		{
-			CurrentFrame.StateTree->PropertyBindings.ResetObjects(Func.BindingsBatch, FuncInstanceView);
+			CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Func.BindingsBatch, FuncInstanceView);
 		}
 	}
 }
@@ -3743,7 +3743,7 @@ void FStateTreeExecutionContext::EvaluatePropertyFunctionsWithValidation(const F
 		// Reset copied properties that might contain object references.
 		if (Func.BindingsBatch.IsValid())
 		{
-			CurrentFrame.StateTree->PropertyBindings.ResetObjects(Func.BindingsBatch, FuncInstanceView);
+			CurrentFrame.StateTree->PropertyBindings.Super::ResetObjects(Func.BindingsBatch, FuncInstanceView);
 		}
 	}
 }

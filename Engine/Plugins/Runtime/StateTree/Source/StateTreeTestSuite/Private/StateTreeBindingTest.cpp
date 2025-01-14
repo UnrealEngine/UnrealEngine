@@ -76,23 +76,23 @@ struct FStateTreeTest_BindingsCompiler : FStateTreeTestBase
 
 		FStateTreeTest_PropertyCopy Target;
 
-		AITEST_TRUE("SourceAIndex should be less than max number of source structs.", SourceAIndex < Bindings.GetSourceStructNum());
-		AITEST_TRUE("SourceBIndex should be less than max number of source structs.", SourceBIndex < Bindings.GetSourceStructNum());
+		AITEST_TRUE("SourceAIndex should be less than max number of source structs.", SourceAIndex < Bindings.GetNumBindableStructDescriptors());
+		AITEST_TRUE("SourceBIndex should be less than max number of source structs.", SourceBIndex < Bindings.GetNumBindableStructDescriptors());
 
 		TArray<FStateTreeDataView> SourceViews;
-		SourceViews.SetNum(Bindings.GetSourceStructNum());
+		SourceViews.SetNum(Bindings.GetNumBindableStructDescriptors());
 		SourceViews[SourceAIndex] = FStateTreeDataView(FStructView::Make(SourceA));
 		SourceViews[SourceBIndex] = FStateTreeDataView(FStructView::Make(SourceB));
 		FStateTreeDataView TargetView(FStructView::Make(Target));
 
 		bool bCopyResult = true;
-		for (const FStateTreePropertyCopy& Copy : Bindings.GetBatchCopies(FStateTreeIndex16(CopyBatchIndex)))
+		for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FPropertyBindingIndex16(CopyBatchIndex)))
 		{
-			bCopyResult &= Bindings.CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.GetIndex()], TargetView);
+			bCopyResult &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], TargetView);
 		}
 		AITEST_TRUE("CopyTo should succeed", bCopyResult);
 
-		// Due to binding sorting, we expect them to executed in this order (sorted based on target access, earliest to latest)
+		// Due to binding sorting, we expect them to execute in this order (sorted based on target access, earliest to latest)
 		// SourceA.Array -> Target.Array
 		// SourceB.Item -> Target.Array[1]
 		// SourceA.Item.B -> Target.Array[1].B
@@ -256,17 +256,17 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 		Source.Class = UStateTreeTest_PropertyObject::StaticClass();
 		Source.SoftClass = UStateTreeTest_PropertyObject::StaticClass();
 
-		AITEST_TRUE("SourceIndex should be less than max number of source structs.", SourceIndex < Bindings.GetSourceStructNum());
+		AITEST_TRUE("SourceIndex should be less than max number of source structs.", SourceIndex < Bindings.GetNumBindableStructDescriptors());
 
 		TArray<FStateTreeDataView> SourceViews;
-		SourceViews.SetNum(Bindings.GetSourceStructNum());
+		SourceViews.SetNum(Bindings.GetNumBindableStructDescriptors());
 		SourceViews[SourceIndex] = FStateTreeDataView(FStructView::Make(Source));
 
 		FStateTreeTest_PropertyCopyObjects TargetA;
 		bool bCopyResultA = true;
-		for (const FStateTreePropertyCopy& Copy : Bindings.GetBatchCopies(FStateTreeIndex16(TargetACopyBatchIndex)))
+		for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FStateTreeIndex16(TargetACopyBatchIndex)))
 		{
-			bCopyResultA &= Bindings.CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.GetIndex()], FStructView::Make(TargetA));
+			bCopyResultA &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], FStructView::Make(TargetA));
 		}
 		AITEST_TRUE("CopyTo should succeed", bCopyResultA);
 
@@ -280,9 +280,9 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 		
 		FStateTreeTest_PropertyCopyObjects TargetB;
 		bool bCopyResultB = true;
-		for (const FStateTreePropertyCopy& Copy : Bindings.GetBatchCopies(FStateTreeIndex16(TargetBCopyBatchIndex)))
+		for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FStateTreeIndex16(TargetBCopyBatchIndex)))
 		{
-			bCopyResultB &= Bindings.CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.GetIndex()], FStructView::Make(TargetB));
+			bCopyResultB &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], FStructView::Make(TargetB));
 		}
 		AITEST_TRUE("CopyTo should succeed", bCopyResultB);
 
@@ -301,9 +301,9 @@ struct FStateTreeTest_CopyObjects : FStateTreeTestBase
 
 		FStateTreeTest_PropertyCopyObjects TargetC;
 		bool bCopyResultC = true;
-		for (const FStateTreePropertyCopy& Copy : Bindings.GetBatchCopies(FStateTreeIndex16(TargetACopyBatchIndex)))
+		for (const FPropertyBindingCopyInfo& Copy : Bindings.Super::GetBatchCopies(FStateTreeIndex16(TargetACopyBatchIndex)))
 		{
-			bCopyResultB &= Bindings.CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.GetIndex()], FStructView::Make(TargetC));
+			bCopyResultB &= Bindings.Super::CopyProperty(Copy, SourceViews[Copy.SourceDataHandle.Get<FStateTreeDataHandle>().GetIndex()], FStructView::Make(TargetC));
 		}
 
 		
@@ -484,7 +484,6 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 		FStateTreePropertyBindingCompiler BindingCompiler;
 
 		UStateTree& StateTree = NewStateTree();
-		FGuid RootParameter_ArrayValueID;
 		{
 			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
 			{

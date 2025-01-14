@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PropertyBindingBindableStructDescriptor.h"
 #include "PropertyBindingTypes.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -391,4 +392,165 @@ private:
 	/** Path segments pointing to a specific property on the path. */
 	UPROPERTY()
 	TArray<FPropertyBindingPathSegment> Segments;
+};
+
+
+/**
+ * Describes how the copy should be performed.
+ */
+UENUM()
+enum class EPropertyCopyType : uint8
+{
+	None,						// No copying
+	
+	CopyPlain,					// For plain old data types, we do a simple memcpy.
+	CopyComplex,				// For more complex data types, we need to call the properties copy function
+	CopyBool,					// Read and write properties using bool property helpers, as source/dest could be bitfield or boolean
+	CopyStruct,					// Use struct copy operation, as this needs to correctly handle CPP struct ops
+	CopyObject,					// Read and write properties using object property helpers, as source/dest could be regular/weak/soft etc.
+	CopyName,					// FName needs special case because its size changes between editor/compiler and runtime.
+	CopyFixedArray,				// Array needs special handling for fixed size TArrays
+
+	StructReference,			// Copies pointer to a source struct into a given struct specified by FPropertyBindingBindingCollection::PropertyReferenceStructType.
+
+	/* Promote the type during the copy */
+
+	/* Bool promotions */
+	PromoteBoolToByte,
+	PromoteBoolToInt32,
+	PromoteBoolToUInt32,
+	PromoteBoolToInt64,
+	PromoteBoolToFloat,
+	PromoteBoolToDouble,
+
+	/* Byte promotions */
+	PromoteByteToInt32,
+	PromoteByteToUInt32,
+	PromoteByteToInt64,
+	PromoteByteToFloat,
+	PromoteByteToDouble,
+
+	/* Int32 promotions */
+	PromoteInt32ToInt64,
+	PromoteInt32ToFloat,	// This is strictly sketchy because of potential data loss, but it is usually OK in the general case
+	PromoteInt32ToDouble,
+
+	/* UInt32 promotions */
+	PromoteUInt32ToInt64,
+	PromoteUInt32ToFloat,	// This is strictly sketchy because of potential data loss, but it is usually OK in the general case
+	PromoteUInt32ToDouble,
+
+	/* Float promotions */
+	PromoteFloatToInt32,
+	PromoteFloatToInt64,
+	PromoteFloatToDouble,
+
+	/* Double promotions */
+	DemoteDoubleToInt32,
+	DemoteDoubleToInt64,
+	DemoteDoubleToFloat,
+};
+
+/**
+ * Used internally.
+ * Property indirection is a resolved property path segment, used for accessing properties in structs.
+ */
+USTRUCT()
+struct FPropertyBindingPropertyIndirection
+{
+	GENERATED_BODY()
+
+	/** Index in the array the property points at. */
+	UPROPERTY()
+	FPropertyBindingIndex16 ArrayIndex;
+
+	/** Cached offset of the property */
+	UPROPERTY()
+	uint16 Offset = 0;
+
+	/** Cached offset of the property */
+	UPROPERTY()
+	FPropertyBindingIndex16 NextIndex;
+
+	/** Type of access/indirection. */
+	UPROPERTY()
+	EPropertyBindingPropertyAccessType Type = EPropertyBindingPropertyAccessType::Offset;
+
+	/** Type of the struct or object instance in case the segment is pointing into an instanced data. */
+	UPROPERTY()
+	TObjectPtr<const UStruct> InstanceStruct = nullptr;
+
+	/** Cached array property. */
+	const FArrayProperty* ArrayProperty = nullptr;
+};
+
+/**
+ * Used internally.
+ * Describes property copy, the property from source is copied into the property at the target.
+ * Copy target struct is described in the property copy batch.
+ */
+USTRUCT()
+struct FPropertyBindingCopyInfo
+{
+	GENERATED_BODY()
+
+	/** Source property access. */
+	UPROPERTY()
+	FPropertyBindingPropertyIndirection SourceIndirection;
+
+	/** Target property access. */
+	UPROPERTY()
+	FPropertyBindingPropertyIndirection TargetIndirection;
+
+	/** Cached pointer to the leaf property of the access. */
+	const FProperty* SourceLeafProperty = nullptr;
+
+	/** Cached pointer to the leaf property of the access. */
+	const FProperty* TargetLeafProperty = nullptr;
+
+	/** Type of the source data, used for validation. */
+	UPROPERTY(Transient)
+	TObjectPtr<const UStruct> SourceStructType = nullptr;
+
+	/** Cached property element size * dim. */
+	UPROPERTY()
+	int32 CopySize = 0;
+
+	/** Describes how to get the source data pointer for the copy. */
+	UPROPERTY()
+	FInstancedStruct SourceDataHandle;
+
+	/** Type of the copy */
+	UPROPERTY()
+	EPropertyCopyType Type = EPropertyCopyType::None;
+};
+
+/**
+ * Describes a batch of property copies from many sources to one target struct.
+ * Note: The batch is used to reference both bindings and copies (a binding turns into copy when resolved).
+ */
+USTRUCT()
+struct FPropertyBindingCopyInfoBatch
+{
+	GENERATED_BODY()
+
+	/** Expected target struct */
+	UPROPERTY()
+	TInstancedStruct<FPropertyBindingBindableStructDescriptor> TargetStruct;
+
+	/** Index to first binding/copy. */
+	UPROPERTY()
+	FPropertyBindingIndex16 BindingsBegin;
+
+	/** Index to one past the last binding/copy. */
+	UPROPERTY()
+	FPropertyBindingIndex16 BindingsEnd;
+
+	/** Index to first property function. */
+	UPROPERTY()
+	FPropertyBindingIndex16 PropertyFunctionsBegin;
+
+	/** Index to one past the last property function. */
+	UPROPERTY()
+	FPropertyBindingIndex16 PropertyFunctionsEnd;
 };

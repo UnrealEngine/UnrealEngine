@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"GameplayTags",
 					"GameplayTasks",
 					"NavigationSystem",
+					"PropertyBindingUtils",
 					"StateTreeModule",
 				}
 			);

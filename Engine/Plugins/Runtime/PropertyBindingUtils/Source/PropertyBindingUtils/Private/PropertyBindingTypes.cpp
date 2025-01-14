@@ -4,6 +4,13 @@
 
 DEFINE_LOG_CATEGORY(LogPropertyBindingUtils);
 
+namespace UE::PropertyBinding
+{
+#if WITH_EDITORONLY_DATA
+	TArray<TFunction<bool(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, TNotNull<FPropertyBindingIndex16*> Index)>> PropertyBindingIndex16ConversionFuncList;
+#endif
+}
+
 UE::PropertyBinding::EPropertyCompatibility UE::PropertyBinding::GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty)
 {
 	if (FromProperty == ToProperty)
@@ -149,4 +156,34 @@ void UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(const TArra
 			OutPropertyBag.SetValue(CreationDesc.PropertyDesc.Name, CreationDesc.SourceProperty, CreationDesc.SourceContainerAddress);
 		}
 	}
+}
+
+bool FPropertyBindingIndex16::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.Type == NAME_UInt16Property)
+	{
+		// Support loading from uint16.
+		// Note: 0xffff is silently read as invalid value.
+		uint16 OldValue = 0;
+		Slot << OldValue;
+
+		*this = FPropertyBindingIndex16(OldValue);
+		return true;
+	}
+#if WITH_EDITORONLY_DATA
+	if (Tag.Type == NAME_StructProperty)
+	{
+		for (auto& Func : UE::PropertyBinding::PropertyBindingIndex16ConversionFuncList)
+		{
+			if (Func(Tag, Slot, this))
+			{
+				return true;
+			}
+		}
+
+		return true;
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	return false;
 }

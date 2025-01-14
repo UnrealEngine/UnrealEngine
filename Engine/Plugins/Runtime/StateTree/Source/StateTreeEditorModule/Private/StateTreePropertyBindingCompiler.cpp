@@ -70,10 +70,10 @@ bool FStateTreePropertyBindingCompiler::CompileBatch(const FStateTreeBindableStr
 			return false;
 		}
 
-		FStateTreePropertyCopy DummyCopy;
+		FPropertyBindingCopyInfo DummyCopy;
 		FPropertyBindingPathIndirection LastSourceIndirection = !SourceIndirections.IsEmpty() ? SourceIndirections.Last() : FPropertyBindingPathIndirection(SourceStruct->Struct);
 		FPropertyBindingPathIndirection LastTargetIndirection = !TargetIndirections.IsEmpty() ? TargetIndirections.Last() : FPropertyBindingPathIndirection(TargetStruct.Struct);
-		if (!PropertyBindings->ResolveCopyType(LastSourceIndirection, LastTargetIndirection, DummyCopy))
+		if (!PropertyBindings->FPropertyBindingBindingCollection::ResolveCopyType(LastSourceIndirection, LastTargetIndirection, DummyCopy, FStateTreeStructRef::StaticStruct()))
 		{
 			Log->Reportf(EMessageSeverity::Error, TargetStruct,
 			TEXT("Cannot copy properties between %s and %s, properties are incompatible."),
@@ -121,13 +121,13 @@ bool FStateTreePropertyBindingCompiler::CompileBatch(const FStateTreeBindableStr
 		}
 		const int32 BindingsEnd = PropertyBindings->PropertyPathBindings.Num();
 
-		FStateTreePropertyCopyBatch& Batch = PropertyBindings->CopyBatches.AddDefaulted_GetRef();
-		Batch.TargetStruct = TargetStruct;
-		Batch.BindingsBegin = FStateTreeIndex16(BindingsBegin);
-		Batch.BindingsEnd = FStateTreeIndex16(BindingsEnd);
+		FPropertyBindingCopyInfoBatch& Batch = PropertyBindings->AddCopyBatch();
+		Batch.TargetStruct = TInstancedStruct<FStateTreeBindableStructDesc>::Make(TargetStruct);
+		Batch.BindingsBegin = FPropertyBindingIndex16(BindingsBegin);
+		Batch.BindingsEnd = FPropertyBindingIndex16(BindingsEnd);
 		Batch.PropertyFunctionsBegin = PropertyFuncsBegin;
 		Batch.PropertyFunctionsEnd = PropertyFuncsEnd;
-		OutBatchIndex = PropertyBindings->CopyBatches.Num() - 1;
+		OutBatchIndex = PropertyBindings->GetNumCopyBatches() - 1;
 	}
 
 	return true;

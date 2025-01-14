@@ -5,6 +5,7 @@
 #include "PropertyBindingBindableStructDescriptor.h"
 #include "PropertyBindingPath.h"
 #include "PropertyBindingBinding.h"
+#include "PropertyBindingBindingCollection.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeTypes.h"
 #include "StateTreePropertyRefHelpers.h"
@@ -51,8 +52,7 @@ enum class EStateTreeBindableStructSource : uint8
 /**
  * Describes how the copy should be performed.
  */
-UENUM()
-enum class EStateTreePropertyCopyType : uint8
+enum class UE_DEPRECATED(5.6, "Use EPropertyCopyType instead")  EStateTreePropertyCopyType : uint8
 {
 	None,						// No copying
 	
@@ -246,13 +246,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void PostSerialize(const FArchive& Ar);
 #endif // WITH_EDITORONLY_DATA
 
-	void SetSourceDataHandle(const FStateTreeDataHandle NewSourceDataHandle) { SourceDataHandle = NewSourceDataHandle; }
-	FStateTreeDataHandle GetSourceDataHandle() const { return SourceDataHandle; }
+	void SetSourceDataHandle(const FStateTreeDataHandle NewSourceDataHandle)
+	{
+		SourceDataHandle = NewSourceDataHandle;
+	}
 
-#if WITH_EDITOR
-	FConstStructView GetPropertyFunctionNode() const { return FConstStructView(PropertyFunctionNode); }
-	FStructView GetMutablePropertyFunctionNode() { return FStructView(PropertyFunctionNode); }
-#endif
+	FStateTreeDataHandle GetSourceDataHandle() const
+	{
+		return SourceDataHandle;
+	}
+
+protected:
+	virtual FConstStructView GetSourceDataHandleStruct() const override
+	{
+		return FConstStructView::Make(SourceDataHandle);
+	}
 
 private:
 	/** Describes how to get the source data pointer for the binding. */
@@ -314,34 +322,26 @@ private:
 	FStateTreeDataHandle SourceDataHandle = FStateTreeDataHandle::Invalid;
 };
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
  * Used internally.
  * Property indirection is a resolved property path segment, used for accessing properties in structs.
  */
-USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyIndirection
+struct UE_DEPRECATED(5.6, "Use FPropertyBindingPropertyIndirection instead") STATETREEMODULE_API FStateTreePropertyIndirection
 {
-	GENERATED_BODY()
-
 	/** Index in the array the property points at. */
-	UPROPERTY()
 	FStateTreeIndex16 ArrayIndex = FStateTreeIndex16::Invalid;
 
 	/** Cached offset of the property */
-	UPROPERTY()
 	uint16 Offset = 0;
 
 	/** Cached offset of the property */
-	UPROPERTY()
 	FStateTreeIndex16 NextIndex = FStateTreeIndex16::Invalid;
 
 	/** Type of access/indirection. */
-	UPROPERTY()
 	EPropertyBindingPropertyAccessType Type = EPropertyBindingPropertyAccessType::Offset;
 
 	/** Type of the struct or object instance in case the segment is pointing into an instanced data. */
-	UPROPERTY()
 	TObjectPtr<const UStruct> InstanceStruct = nullptr;
 
 	/** Cached array property. */
@@ -354,25 +354,12 @@ struct STATETREEMODULE_API FStateTreePropertyIndirection
  * Describes property copy, the property from source is copied into the property at the target.
  * Copy target struct is described in the property copy batch.
  */
-USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyCopy
+struct UE_DEPRECATED(5.6, "Use FPropertyBindingCopyInfo instead") STATETREEMODULE_API FStateTreePropertyCopy
 {
-	GENERATED_BODY()
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FStateTreePropertyCopy() = default;
-	FStateTreePropertyCopy(const FStateTreePropertyCopy&) = default;
-	FStateTreePropertyCopy(FStateTreePropertyCopy&&) = default;
-	FStateTreePropertyCopy& operator=(const FStateTreePropertyCopy&) = default;
-	FStateTreePropertyCopy& operator=(FStateTreePropertyCopy&&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** Source property access. */
-	UPROPERTY()
 	FStateTreePropertyIndirection SourceIndirection;
 
 	/** Target property access. */
-	UPROPERTY()
 	FStateTreePropertyIndirection TargetIndirection;
 
 	/** Cached pointer to the leaf property of the access. */
@@ -382,19 +369,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FProperty* TargetLeafProperty = nullptr;
 
 	/** Type of the source data, used for validation. */
-	UPROPERTY(Transient)
 	TObjectPtr<const UStruct> SourceStructType = nullptr;
 
 	/** Cached property element size * dim. */
-	UPROPERTY()
 	int32 CopySize = 0;
 
 	/** Describes how to get the source data pointer for the copy. */
-	UPROPERTY()
 	FStateTreeDataHandle SourceDataHandle = FStateTreeDataHandle::Invalid;
 
 	/** Type of the copy */
-	UPROPERTY()
 	EStateTreePropertyCopyType Type = EStateTreePropertyCopyType::None;
 };
 
@@ -403,31 +386,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  * Describes a batch of property copies from many sources to one target struct.
  * Note: The batch is used to reference both bindings and copies (a binding turns into copy when resolved).
  */
-USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyCopyBatch
+struct UE_DEPRECATED(5.6, "Use FPropertyBindingCopyInfoBatch instead") STATETREEMODULE_API FStateTreePropertyCopyBatch
 {
-	GENERATED_BODY()
-
 	/** Expected target struct */
-	UPROPERTY()
 	FStateTreeBindableStructDesc TargetStruct;
 
 	/** Index to first binding/copy. */
-	UPROPERTY()
 	FStateTreeIndex16 BindingsBegin;
 
 	/** Index to one past the last binding/copy. */
-	UPROPERTY()
 	FStateTreeIndex16 BindingsEnd;
 
 	/** Index to first property function. */
-	UPROPERTY()
 	FStateTreeIndex16 PropertyFunctionsBegin;
 
 	/** Index to one past the last property function. */
-	UPROPERTY()
 	FStateTreeIndex16 PropertyFunctionsEnd;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * Describes access to referenced property.
@@ -439,7 +415,7 @@ struct STATETREEMODULE_API FStateTreePropertyAccess
 
 	/** Source property access. */
 	UPROPERTY()
-	FStateTreePropertyIndirection SourceIndirection;
+	FPropertyBindingPropertyIndirection SourceIndirection;
 
 	/** Cached pointer to the leaf property of the access. */
 	const FProperty* SourceLeafProperty = nullptr;
@@ -457,30 +433,23 @@ struct STATETREEMODULE_API FStateTreePropertyAccess
  * Runtime storage and execution of property bindings.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyBindings
+struct STATETREEMODULE_API FStateTreePropertyBindings : public FPropertyBindingBindingCollection
 {
 	GENERATED_BODY()
+
+	FStateTreePropertyBindings();
 
 	/**
 	 * Clears all bindings.
 	 */
-	void Reset();
+	virtual void OnReset() override;
 
-	/**
-	 * Resolves paths to indirections.
-	 * @return True if resolve succeeded.
-	 */
-	[[nodiscard]] bool ResolvePaths();
-
-	/**
-	 * @return True if bindings have been resolved.
-	 */
-	bool IsValid() const { return bBindingsResolved; }
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
 	 * @return Number of source structs the copy expects.
 	 */
-	int32 GetSourceStructNum() const { return SourceStructs.Num(); }
+	UE_DEPRECATED(5.6, "Use GetNumBindableStructDescriptors instead")
+	int32 GetSourceStructNum() const;
 
 	/**
 	 * Copies a property from Source to Target based on the provided Copy.
@@ -489,31 +458,21 @@ struct STATETREEMODULE_API FStateTreePropertyBindings
 	 * @param TargetStructView Pointer and type for the target containing the property to be copied.
 	 * @return true if the property was copied successfully.
 	 */
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingCopyInfo instead")
 	bool CopyProperty(const FStateTreePropertyCopy& Copy, FStateTreeDataView SourceStructView, FStateTreeDataView TargetStructView) const;
 
 	/** @return copy batch at specified index. */
-	const FStateTreePropertyCopyBatch& GetBatch(const FStateTreeIndex16 TargetBatchIndex) const
-	{
-		check(TargetBatchIndex.IsValid());
-		return CopyBatches[TargetBatchIndex.Get()];
-	}
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingCopyInfo instead")
+	const FStateTreePropertyCopyBatch& GetBatch(const FStateTreeIndex16 TargetBatchIndex) const;
 
 	/** @return All the property copies for a specific batch. */
-	TConstArrayView<FStateTreePropertyCopy> GetBatchCopies(const FStateTreeIndex16 TargetBatchIndex) const
-	{
-		return GetBatchCopies(GetBatch(TargetBatchIndex));
-	}
+	UE_DEPRECATED(5.6, "Use the overload return FPropertyBindingCopyInfo and taking FPropertyBindingIndex16 instead")
+	TConstArrayView<FStateTreePropertyCopy> GetBatchCopies(const FStateTreeIndex16 TargetBatchIndex) const;
 
 	/** @return All the property copies for a specific batch. */
-	TConstArrayView<FStateTreePropertyCopy> GetBatchCopies(const FStateTreePropertyCopyBatch& Batch) const
-	{
-		const int32 Count = Batch.BindingsEnd.Get() - Batch.BindingsBegin.Get();
-		if (Count == 0)
-		{
-			return {};
-		}
-		return MakeArrayView(&PropertyCopies[Batch.BindingsBegin.Get()], Count);
-	}
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingCopyInfoBatch instead")
+	TConstArrayView<FStateTreePropertyCopy> GetBatchCopies(const FStateTreePropertyCopyBatch& Batch) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * @return Referenced property access for provided PropertyRef.
@@ -527,30 +486,39 @@ struct STATETREEMODULE_API FStateTreePropertyBindings
 	 * @return Pointer to referenced property if it's type match, nullptr otherwise.
 	 */
 	template<class T>
-	T* GetMutablePropertyPtr(FStateTreeDataView SourceView, const FStateTreePropertyAccess& PropertyAccess) const
-	{
-		check(SourceView.GetStruct() == PropertyAccess.SourceStructType);
+	T* GetMutablePropertyPtr(FStateTreeDataView SourceView, const FStateTreePropertyAccess& PropertyAccess) const;
 
-		if (!UE::StateTree::PropertyRefHelpers::Validator<T>::IsValid(*PropertyAccess.SourceLeafProperty))
-		{
-			return nullptr;
-		}
+	//~ Begin FPropertyBindingBindingCollection overrides
+	virtual int32 GetNumBindableStructDescriptors() const override;
+	virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
+	virtual void VisitSourceStructDescriptorInternal(TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor& Descriptor)> InFunction) const override;
+	//~ End FPropertyBindingBindingCollection overrides
+protected:
 
-		return reinterpret_cast<T*>(GetAddress(SourceView, PropertyAccess.SourceIndirection, PropertyAccess.SourceLeafProperty));
-	}
+	const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FStateTreeDataHandle InSourceHandle) const;
 
-	/**
-	 * Resets copied properties in TargetStructView. Can be used e.g. to erase UObject references.
-	 * @param TargetBatchIndex Batch index to copy (see FStateTreePropertyBindingCompiler).
-	 * @param TargetStructView View to struct where properties are copied to.
-	 * @return true if all resets succeeded (a reset can fail e.g. if source or destination struct view is invalid).
-	 */
+	//~ Begin FPropertyBindingBindingCollection overrides
+	[[nodiscard]] virtual bool OnResolvingPaths() override;
+
+	virtual int32 GetNumBindings() const override;
+	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	virtual void ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
+	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
+	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
+
+#if WITH_EDITOR
+	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) override;
+	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
+	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+#endif // WITH_EDITOR
+	//~ End FPropertyBindingBindingCollection overrides
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingIndex16 and FPropertyBindingDataView instead")
 	bool ResetObjects(const FStateTreeIndex16 TargetBatchIndex, FStateTreeDataView TargetStructView) const;
-
-	/**
-	 * @return true if any of the elements in the property bindings contains any of the structs in the set.
-	 */
-	bool ContainsAnyStruct(const TSet<const UStruct*>& Structs);
 
 	/**
 	 * Resolves what kind of copy type to use between specified property indirections.
@@ -559,47 +527,42 @@ struct STATETREEMODULE_API FStateTreePropertyBindings
 	 * @param OutCopy Resulting copy type.
 	 * @return true if copy was resolved, or false if no copy could be resolved between paths.
 	 */
+	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingCopyInfo instead")
 	[[nodiscard]] static bool ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use UE::PropertyBinding::GetPropertyCompatibility instead")
 	static EStateTreePropertyAccessCompatibility GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty);
 
 	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingPathIndirection instead")
 	[[nodiscard]] static bool ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection, const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy);
 
-	UE_DEPRECATED(5.5, "DebugPrintInternalLayout is deprecated. Use GetDebugInfo instead.")
+	UE_DEPRECATED(5.5, "DebugPrintInternalLayout is deprecated. Use DebugAsString instead.")
 	void DebugPrintInternalLayout(FString& OutString) const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#if WITH_EDITOR || WITH_STATETREE_DEBUG
-	[[nodiscard]] FString DebugInternalLayoutAsString() const;
-#endif
 
 private:
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPropertyIndirection instead.")
 	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection);
 
+	UE_DEPRECATED(5.6, "Use GetBindableStructDescriptorFromHandle instead.")
 	const FStateTreeBindableStructDesc* GetSourceDescByHandle(const FStateTreeDataHandle SourceDataHandle);
 
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingCopyInfo instead.")
 	void PerformCopy(const FStateTreePropertyCopy& Copy, uint8* SourceAddress, uint8* TargetAddress) const;
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingCopyInfo instead.")
 	void PerformResetObjects(const FStateTreePropertyCopy& Copy, uint8* TargetAddress) const;
+
+	UE_DEPRECATED(5.6, "Use the version taking FPropertyBinding types instead.")
 	uint8* GetAddress(FStateTreeDataView InStructView, const FStateTreePropertyIndirection& FirstIndirection, const FProperty* LeafProperty) const;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Array of expected source structs. */
 	UPROPERTY()
 	TArray<FStateTreeBindableStructDesc> SourceStructs;
 
-	/** Array of copy batches. */
-	UPROPERTY()
-	TArray<FStateTreePropertyCopyBatch> CopyBatches;
-
 	/** Array of property bindings, resolved into arrays of copies before use. */
 	UPROPERTY()
 	TArray<FStateTreePropertyPathBinding> PropertyPathBindings;
-
-	/** Array of property copies */
-	UPROPERTY(Transient)
-	TArray<FStateTreePropertyCopy> PropertyCopies;
 
 	/** Array of referenced property paths */
 	UPROPERTY()
@@ -609,21 +572,22 @@ private:
 	UPROPERTY()
 	TArray<FStateTreePropertyAccess> PropertyAccesses;
 
-	/** Array of property indirections, indexed by accesses*/
-	UPROPERTY(Transient)
-	TArray<FStateTreePropertyIndirection> PropertyIndirections;
-
-	/** Flag indicating if the properties has been resolved successfully . */
-	bool bBindingsResolved = false;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use the overload taking FPropertyBindingPathIndirection instead")
-	[[nodiscard]] bool ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	friend FStateTreePropertyBindingCompiler;
 	friend UStateTree;
 };
+
+template <class T>
+T* FStateTreePropertyBindings::GetMutablePropertyPtr(FStateTreeDataView SourceView, const FStateTreePropertyAccess& PropertyAccess) const
+{
+	check(SourceView.GetStruct() == PropertyAccess.SourceStructType);
+
+	if (!UE::StateTree::PropertyRefHelpers::Validator<T>::IsValid(*PropertyAccess.SourceLeafProperty))
+	{
+		return nullptr;
+	}
+
+	return reinterpret_cast<T*>(Super::GetAddress(SourceView, PropertyAccess.SourceIndirection, PropertyAccess.SourceLeafProperty));
+}
 
 /**
  * Helper interface to reason about bound properties. The implementation is in the editor plugin.

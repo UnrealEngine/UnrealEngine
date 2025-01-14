@@ -20,17 +20,7 @@ namespace UE::StateTree
 {
 	FString GetDescAndPathAsString(const FStateTreeBindableStructDesc& Desc, const FPropertyBindingPath& Path)
 	{
-		FStringBuilderBase Result;
-
-		Result += Desc.ToString();
-
-		if (!Path.IsPathEmpty())
-		{
-			Result += TEXT(" ");
-			Result += Path.ToString();
-		}
-
-		return Result.ToString();
+		return PropertyBinding::GetDescriptorAndPathAsString(Desc, Path);
 	}
 
 #if WITH_EDITOR
@@ -144,7 +134,8 @@ FString FStateTreeBindableStructDesc::ToString() const
 {
 	FStringBuilderBase Result;
 
-	Result += TEXT("'");
+	Result += *UEnum::GetDisplayValueAsText(DataSource).ToString();
+	Result += TEXT(" '");
 #if WITH_EDITORONLY_DATA
 	Result += StatePath;
 	Result += TEXT("/");
@@ -159,105 +150,68 @@ FString FStateTreeBindableStructDesc::ToString() const
 //  FStateTreePropertyBindings
 //----------------------------------------------------------------//
 
-void FStateTreePropertyBindings::Reset()
+FStateTreePropertyBindings::FStateTreePropertyBindings()
 {
-	SourceStructs.Reset();
-	CopyBatches.Reset();
-	PropertyPathBindings.Reset();
-	PropertyCopies.Reset();
-	PropertyAccesses.Reset();
-	PropertyReferencePaths.Reset();
-	PropertyIndirections.Reset();
-	
-	bBindingsResolved = false;
+	// StateTree supports Property references
+	PropertyReferenceStructType = FStateTreeStructRef::StaticStruct();
+
+	// Set copy function
+	PropertyReferenceCopyFunc = [](const FStructProperty& SourceStructProperty, uint8* SourceAddress, uint8* TargetAddress)
+	{
+		FStateTreeStructRef* Target = reinterpret_cast<FStateTreeStructRef*>(TargetAddress);
+		Target->Set(FStructView(SourceStructProperty.Struct, SourceAddress));
+	};
+
+	// Set reset function
+	PropertyReferenceResetFunc = [](uint8* TargetAddress)
+	{
+		reinterpret_cast<FStateTreeStructRef*>(TargetAddress)->Set(FStructView());
+	};
 }
 
-const FStateTreeBindableStructDesc* FStateTreePropertyBindings::GetSourceDescByHandle(const FStateTreeDataHandle SourceDataHandle)
+void FStateTreePropertyBindings::OnReset()
 {
-	TArray<FStateTreeBindableStructDesc> FoundDescs;
-	for (const FStateTreeBindableStructDesc& Desc : SourceStructs)
-	{
-		if (Desc.DataHandle == SourceDataHandle)
-		{
-			FoundDescs.Add(Desc);
-		}
-	}
+	SourceStructs.Reset();
+	PropertyPathBindings.Reset();
+	PropertyAccesses.Reset();
+	PropertyReferencePaths.Reset();
+}
 
-	if (FoundDescs.Num() > 1)
-	{
-		UE_LOG(LogStateTree, Error, TEXT("%hs: Found %d entries for handle %s."), __FUNCTION__, FoundDescs.Num(), *SourceDataHandle.Describe());
-	}
-	
-	return SourceStructs.FindByPredicate([SourceDataHandle](const FStateTreeBindableStructDesc& Desc)
+int32 FStateTreePropertyBindings::GetNumBindableStructDescriptors() const
+{
+	return SourceStructs.Num();
+}
+
+const FPropertyBindingBindableStructDescriptor* FStateTreePropertyBindings::GetBindableStructDescriptorFromHandle(const FConstStructView InSourceHandleView) const
+{
+	check(InSourceHandleView.GetScriptStruct() == FStateTreeDataHandle::StaticStruct());
+	return GetBindableStructDescriptorFromHandle(InSourceHandleView.Get<const FStateTreeDataHandle>());
+}
+
+const FPropertyBindingBindableStructDescriptor* FStateTreePropertyBindings::GetBindableStructDescriptorFromHandle(FStateTreeDataHandle InSourceHandle) const
+{
+	return SourceStructs.FindByPredicate([SourceDataHandle = InSourceHandle](const FStateTreeBindableStructDesc& Desc)
 	{
 		return Desc.DataHandle == SourceDataHandle;
 	});
 }
 
-bool FStateTreePropertyBindings::ResolvePaths()
+void FStateTreePropertyBindings::VisitSourceStructDescriptorInternal(
+	TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor& Descriptor)> InFunction) const
 {
-	PropertyIndirections.Reset();
-	PropertyCopies.SetNum(PropertyPathBindings.Num());
-
-	bBindingsResolved = true;
-
-	bool bResult = true;
-	
-	for (const FStateTreePropertyCopyBatch& Batch : CopyBatches)
+	for (const FStateTreeBindableStructDesc& SourceStruct : SourceStructs)
 	{
-		for (int32 i = Batch.BindingsBegin.Get(); i != Batch.BindingsEnd.Get(); i++)
+		if (InFunction(SourceStruct) == EVisitResult::Break)
 		{
-			const FStateTreePropertyPathBinding& Binding = PropertyPathBindings[i];
-			
-			FStateTreePropertyCopy& Copy = PropertyCopies[i];
-			Copy.SourceDataHandle = Binding.GetSourceDataHandle();
-
-			if (!Binding.GetSourceDataHandle().IsValid())
-			{
-				UE_LOG(LogStateTree, Error, TEXT("%hs: Invalid source struct for property binding %s."), __FUNCTION__, *Binding.GetSourcePath().ToString());
-				Copy.Type = EStateTreePropertyCopyType::None;
-				bBindingsResolved = false;
-				bResult = false;
-				continue;
-			}
-
-			const FStateTreeBindableStructDesc* SourceDesc = GetSourceDescByHandle(Copy.SourceDataHandle);
-			if (!SourceDesc)
-			{
-				UE_LOG(LogStateTree, Error, TEXT("%hs: Could not find data source for binding %s."), __FUNCTION__, *Binding.GetSourcePath().ToString());
-				Copy.Type = EStateTreePropertyCopyType::None;
-				bBindingsResolved = false;
-				bResult = false;
-				continue;
-			}
-
-			const UStruct* SourceStruct = SourceDesc->Struct;
-			const UStruct* TargetStruct = Batch.TargetStruct.Struct;
-			if (!SourceStruct || !TargetStruct)
-			{
-				Copy.Type = EStateTreePropertyCopyType::None;
-				bBindingsResolved = false;
-				bResult = false;
-				continue;
-			}
-
-			Copy.SourceStructType = SourceStruct;
-
-			// Resolve paths and validate the copy. Stops on first failure.
-			bool bSuccess = true;
-			FPropertyBindingPathIndirection SourceLeafIndirection;
-			FPropertyBindingPathIndirection TargetLeafIndirection;
-			bSuccess = bSuccess && ResolvePath(SourceStruct, Binding.GetSourcePath(), Copy.SourceIndirection, SourceLeafIndirection);
-			bSuccess = bSuccess && ResolvePath(TargetStruct, Binding.GetTargetPath(), Copy.TargetIndirection, TargetLeafIndirection);
-			bSuccess = bSuccess && ResolveCopyType(SourceLeafIndirection, TargetLeafIndirection, Copy);
-			if (!bSuccess) 
-			{
-				// Resolving or validating failed, make the copy a nop.
-				Copy.Type = EStateTreePropertyCopyType::None;
-				bResult = false;
-			}
+			break;
 		}
 	}
+}
+
+bool FStateTreePropertyBindings::OnResolvingPaths()
+{
+	// Base class handled common bindings, here we only need to handle Property references
+	bool bResult = true;
 
 	PropertyAccesses.Reset();
 	PropertyAccesses.Reserve(PropertyReferencePaths.Num());
@@ -267,11 +221,11 @@ bool FStateTreePropertyBindings::ResolvePaths()
 		FStateTreePropertyAccess& PropertyAccess = PropertyAccesses.AddDefaulted_GetRef();
 		
 		PropertyAccess.SourceDataHandle = ReferencePath.GetSourceDataHandle();
-		const FStateTreeBindableStructDesc* SourceDesc = GetSourceDescByHandle(PropertyAccess.SourceDataHandle);
+		const FPropertyBindingBindableStructDescriptor* SourceDesc = GetBindableStructDescriptorFromHandle(PropertyAccess.SourceDataHandle);
 		PropertyAccess.SourceStructType = SourceDesc->Struct;
 
 		FPropertyBindingPathIndirection SourceLeafIndirection;
-		if (!ResolvePath(SourceDesc->Struct, ReferencePath.GetSourcePath(), PropertyAccess.SourceIndirection, SourceLeafIndirection))
+		if (!Super::ResolvePath(SourceDesc->Struct, ReferencePath.GetSourcePath(), PropertyAccess.SourceIndirection, SourceLeafIndirection))
 		{
 			bResult = false;
 		}
@@ -282,427 +236,156 @@ bool FStateTreePropertyBindings::ResolvePaths()
 	return bResult;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FStateTreePropertyPathIndirection& OutLeafIndirection)
+int32 FStateTreePropertyBindings::GetNumBindings() const
 {
-	return ResolvePath(Struct, Path, OutFirstIndirection, static_cast<FPropertyBindingPathIndirection&>(OutLeafIndirection));
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
-{
-	if (!Struct)
- 	{
-		UE_LOG(LogStateTree, Error, TEXT("%hs: '%s' Invalid source struct."), __FUNCTION__, *Path.ToString());
-		return false;
-	}
-
-	FString Error;
-	TArray<FPropertyBindingPathIndirection> PathIndirections;
-	if (!Path.ResolveIndirections(Struct, PathIndirections, &Error))
-	{
-		UE_LOG(LogStateTree, Error, TEXT("%hs: %s"), __FUNCTION__, *Error);
-		return false;
-	}
-
-	// Casts array index to FStateTreeIndex16 (clamping INDEX_NONE to 0) or returns false if out if index bounds.
-	auto CastArrayIndexToIndex16 = [](const int32 Index)
-	{
-		const int32 ClampedIndex = FMath::Max(0, Index);
-		if (!FStateTreeIndex16::IsValidIndex(ClampedIndex))
-		{
-			return FStateTreeIndex16();
-		}
-		return FStateTreeIndex16(ClampedIndex);
-	};
-
-	TArray<FStateTreePropertyIndirection, TInlineAllocator<16>> TempIndirections;
-	for (FPropertyBindingPathIndirection& PathIndirection : PathIndirections)
-	{
-		FStateTreePropertyIndirection& Indirection = TempIndirections.AddDefaulted_GetRef();
-
-		check(PathIndirection.GetPropertyOffset() >= MIN_uint16 && PathIndirection.GetPropertyOffset() <= MAX_uint16);
-
-		Indirection.Offset = static_cast<uint16>(PathIndirection.GetPropertyOffset());
-		Indirection.Type = PathIndirection.GetAccessType();
-
-		if (Indirection.Type == EPropertyBindingPropertyAccessType::IndexArray)
-		{
-			if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PathIndirection.GetProperty()))
-			{
-				Indirection.ArrayProperty = ArrayProperty;
-				Indirection.ArrayIndex = CastArrayIndexToIndex16(PathIndirection.GetArrayIndex());
-				if (!Indirection.ArrayIndex.IsValid())
-				{
-					UE_LOG(LogStateTree, Error, TEXT("%hs: Array index %d at %s, is too large."),
-						__FUNCTION__, PathIndirection.GetArrayIndex(), *Path.ToString(PathIndirection.GetPathSegmentIndex(), TEXT("<"), TEXT(">")));
-					return false;
-				}
-			}
-			else
-			{
-				UE_LOG(LogStateTree, Error, TEXT("%hs: Expect property %s to be array property."),
-					__FUNCTION__, *Path.ToString(PathIndirection.GetPathSegmentIndex(), TEXT("<"), TEXT(">")));
-				return false;
-			}
-		}
-		else if (Indirection.Type == EPropertyBindingPropertyAccessType::StructInstance
-				|| Indirection.Type == EPropertyBindingPropertyAccessType::ObjectInstance)
-		{
-			if (PathIndirection.GetInstanceStruct())
-			{
-				Indirection.InstanceStruct = PathIndirection.GetInstanceStruct();
-			}
-			else
-			{
-				UE_LOG(LogStateTree, Error, TEXT("%hs: Expect instanced property access %s to have instance type specified."),
-					__FUNCTION__, *Path.ToString(PathIndirection.GetPathSegmentIndex(), TEXT("<"), TEXT(">")));
-				return false;
-			}
-		}
-	}
-
-	if (TempIndirections.Num() > 0)
-	{
-		for (int32 Index = 0; Index < TempIndirections.Num(); Index++)
-		{
-			FStateTreePropertyIndirection& Indirection = TempIndirections[Index];
-			if ((Index + 1) < TempIndirections.Num())
-			{
-				const FStateTreePropertyIndirection& NextIndirection = TempIndirections[Index + 1];
-				if (Indirection.Type == EPropertyBindingPropertyAccessType::Offset
-					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset)
-				{
-					// Collapse adjacent offset indirections
-					Indirection.Offset += NextIndirection.Offset;
-					TempIndirections.RemoveAt(Index + 1);
-					Index--;
-				}
-				else if (Indirection.Type == EPropertyBindingPropertyAccessType::IndexArray
-					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
-					&& NextIndirection.Offset == 0)
-				{
-					// Remove empty offset after array indexing.
-					TempIndirections.RemoveAt(Index + 1);
-					Index--;
-				}
-				else if (Indirection.Type == EPropertyBindingPropertyAccessType::StructInstance
-					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
-					&& NextIndirection.Offset == 0)
-				{
-					// Remove empty offset after struct indirection.
-					TempIndirections.RemoveAt(Index + 1);
-					Index--;
-				}
-				else if ((Indirection.Type == EPropertyBindingPropertyAccessType::Object
-						|| Indirection.Type == EPropertyBindingPropertyAccessType::ObjectInstance)
-					&& NextIndirection.Type == EPropertyBindingPropertyAccessType::Offset
-					&& NextIndirection.Offset == 0)
-				{
-					// Remove empty offset after object indirection.
-					TempIndirections.RemoveAt(Index + 1);
-					Index--;
-				}
-			}
-		}
-
-		OutLeafIndirection = PathIndirections.Last(); 
-
-		// Store indirections
-		OutFirstIndirection = TempIndirections[0];
-		FStateTreePropertyIndirection* PrevIndirection = &OutFirstIndirection;
-		for (int32 Index = 1; Index < TempIndirections.Num(); Index++)
-		{
-			const int32 IndirectionIndex = PropertyIndirections.Num();
-			PrevIndirection->NextIndex = FStateTreeIndex16(IndirectionIndex); // Set PrevIndirection before array add, as it can invalidate the pointer.
-			FStateTreePropertyIndirection& NewIndirection = PropertyIndirections.Add_GetRef(TempIndirections[Index]);
-			PrevIndirection = &NewIndirection;
-		}
-	}
-	else
-	{
-		// Indirections can be empty in case we're directly binding to source structs.
-		// Zero offset will return the struct itself.
-		OutFirstIndirection.Offset = 0;
-		OutFirstIndirection.Type = EPropertyBindingPropertyAccessType::Offset;
-
-		OutLeafIndirection = FPropertyBindingPathIndirection(Struct);
-	}
-
-	return true;
+	return PropertyPathBindings.Num();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool FStateTreePropertyBindings::ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection, const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
+void FStateTreePropertyBindings::ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const
 {
-	return ResolveCopyType(static_cast<const FPropertyBindingPathIndirection&>(SourceIndirection), TargetIndirection, OutCopy);
+	for (const FStateTreePropertyPathBinding& Binding : PropertyPathBindings)
+	{
+		InFunction(Binding);
+	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
+void FStateTreePropertyBindings::ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd
+	, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
 {
-	// @todo: see if GetPropertyCompatibility() can be implemented as call to ResolveCopyType() instead so that we write this logic just once.
-	
-	const FProperty* SourceProperty = SourceIndirection.GetProperty();
-	const UStruct* SourceStruct = SourceIndirection.GetContainerStruct();
-	
-	const FProperty* TargetProperty = TargetIndirection.GetProperty();
-	const UStruct* TargetStruct = TargetIndirection.GetContainerStruct();
+	ensureMsgf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
 
-	if (!SourceStruct || !TargetStruct)
+	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
 	{
-		return false;
+		InFunction(PropertyPathBindings[BindingIndex], BindingIndex);
 	}
+}
 
-	OutCopy.SourceLeafProperty = SourceProperty;
-	OutCopy.TargetLeafProperty = TargetProperty;
-	OutCopy.CopySize = 0;
-	OutCopy.Type = EStateTreePropertyCopyType::None;
-	
-	if (SourceProperty == nullptr)
+void FStateTreePropertyBindings::ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction)
+{
+	for (FStateTreePropertyPathBinding& Binding : PropertyPathBindings)
 	{
-		// Copy directly from the source struct, target must be.
-		if (const FStructProperty* TargetStructProperty = CastField<FStructProperty>(TargetProperty))
-		{
-			if (TargetStructProperty->Struct == SourceStruct)
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::CopyStruct;
-				return true;
-			}
-		}
-		else if (const FObjectPropertyBase* TargetObjectProperty = CastField<FObjectPropertyBase>(TargetProperty))
-		{
-			if (SourceStruct->IsChildOf(TargetObjectProperty->PropertyClass))
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::CopyObject;
-				return true;
-			}
-		}
-
-		return false;
+		InFunction(Binding);
 	}
+}
 
-	// Handle FStateTreeStructRef
-	if (const FStructProperty* TargetStructProperty = CastField<const FStructProperty>(TargetProperty))
+void FStateTreePropertyBindings::VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const
+{
+	for (const FStateTreePropertyPathBinding& Binding : PropertyPathBindings)
 	{
-		if (TargetStructProperty->Struct == TBaseStructure<FStateTreeStructRef>::Get())
+		if (InFunction(Binding) == EVisitResult::Break)
 		{
-			if (const FStructProperty* SourceStructProperty = CastField<const FStructProperty>(SourceProperty))
-			{
-				// FStateTreeStructRef to FStateTreeStructRef is copied as usual.
-				if (SourceStructProperty->Struct != TBaseStructure<FStateTreeStructRef>::Get())
-				{
-					OutCopy.Type = EStateTreePropertyCopyType::StructReference;
-					return true;
-				}
-			}
+			break;
 		}
 	}
+}
 
-	const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(SourceProperty, TargetProperty);
-
-	// Extract underlying types for enums
-	if (const FEnumProperty* EnumPropertyA = CastField<const FEnumProperty>(SourceProperty))
+void FStateTreePropertyBindings::VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction)
+{
+	for (FStateTreePropertyPathBinding& Binding : PropertyPathBindings)
 	{
-		SourceProperty = EnumPropertyA->GetUnderlyingProperty();
-	}
-
-	if (const FEnumProperty* EnumPropertyB = CastField<const FEnumProperty>(TargetProperty))
-	{
-		TargetProperty = EnumPropertyB->GetUnderlyingProperty();
-	}
-
-	if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Compatible)
-	{
-		if (CastField<FNameProperty>(TargetProperty))
+		if (InFunction(Binding) == EVisitResult::Break)
 		{
-			OutCopy.Type = EStateTreePropertyCopyType::CopyName;
-			return true;
-		}
-		else if (CastField<FBoolProperty>(TargetProperty))
-		{
-			OutCopy.Type = EStateTreePropertyCopyType::CopyBool;
-			return true;
-		}
-		else if (CastField<FStructProperty>(TargetProperty))
-		{
-			OutCopy.Type = EStateTreePropertyCopyType::CopyStruct;
-			return true;
-		}
-		else if (CastField<FObjectPropertyBase>(TargetProperty))
-		{
-			if (SourceProperty->IsA<FSoftObjectProperty>()
-				&& TargetProperty->IsA<FSoftObjectProperty>())
-			{
-				// Use CopyComplex when copying soft object to another soft object so that we do not try to dereference the object (just copies the path).
-				// This handles soft class too.
-				OutCopy.Type = EStateTreePropertyCopyType::CopyComplex;
-			}
-			else
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::CopyObject;
-			}
-			return true;
-		}
-		else if (CastField<FArrayProperty>(TargetProperty) && TargetProperty->HasAnyPropertyFlags(CPF_EditFixedSize))
-		{
-			// only apply array copying rules if the destination array is fixed size, otherwise it will be 'complex'
-			OutCopy.Type = EStateTreePropertyCopyType::CopyFixedArray;
-			return true;
-		}
-		else if (TargetProperty->PropertyFlags & CPF_IsPlainOldData)
-		{
-			OutCopy.Type = EStateTreePropertyCopyType::CopyPlain;
-			OutCopy.CopySize = SourceProperty->GetElementSize() * SourceProperty->ArrayDim;
-			return true;
-		}
-		else
-		{
-			OutCopy.Type = EStateTreePropertyCopyType::CopyComplex;
-			return true;
+			break;
 		}
 	}
-	else if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Promotable)
-	{
-		if (SourceProperty->IsA<FBoolProperty>())
-		{
-			if (TargetProperty->IsA<FByteProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteBoolToByte;
-				return true;
-			}
-			else if (TargetProperty->IsA<FIntProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteBoolToInt32;
-				return true;
-			}
-			else if (TargetProperty->IsA<FUInt32Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteBoolToUInt32;
-				return true;
-			}
-			else if (TargetProperty->IsA<FInt64Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteBoolToInt64;
-				return true;
-			}
-			else if (TargetProperty->IsA<FFloatProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteBoolToFloat;
-				return true;
-			}
-			else if (TargetProperty->IsA<FDoubleProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteBoolToDouble;
-				return true;
-			}
-		}
-		else if (SourceProperty->IsA<FByteProperty>())
-		{
-			if (TargetProperty->IsA<FIntProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteByteToInt32;
-				return true;
-			}
-			else if (TargetProperty->IsA<FUInt32Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteByteToUInt32;
-				return true;
-			}
-			else if (TargetProperty->IsA<FInt64Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteByteToInt64;
-				return true;
-			}
-			else if (TargetProperty->IsA<FFloatProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteByteToFloat;
-				return true;
-			}
-			else if (TargetProperty->IsA<FDoubleProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteByteToDouble;
-				return true;
-			}
-		}
-		else if (SourceProperty->IsA<FIntProperty>())
-		{
-			if (TargetProperty->IsA<FInt64Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteInt32ToInt64;
-				return true;
-			}
-			else if (TargetProperty->IsA<FFloatProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteInt32ToFloat;
-				return true;
-			}
-			else if (TargetProperty->IsA<FDoubleProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteInt32ToDouble;
-				return true;
-			}
-		}
-		else if (SourceProperty->IsA<FUInt32Property>())
-		{
-			if (TargetProperty->IsA<FInt64Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteUInt32ToInt64;
-				return true;
-			}
-			else if (TargetProperty->IsA<FFloatProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteUInt32ToFloat;
-				return true;
-			}
-			else if (TargetProperty->IsA<FDoubleProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteUInt32ToDouble;
-				return true;
-			}
-		}
-		else if (SourceProperty->IsA<FFloatProperty>())
-		{
-			if (TargetProperty->IsA<FIntProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteFloatToInt32;
-				return true;
-			}
-			else if (TargetProperty->IsA<FInt64Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteFloatToInt64;
-				return true;
-			}
-			else if (TargetProperty->IsA<FDoubleProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::PromoteFloatToDouble;
-				return true;
-			}
-		}
-		else if (SourceProperty->IsA<FDoubleProperty>())
-		{
-			if (TargetProperty->IsA<FIntProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::DemoteDoubleToInt32;
-				return true;
-			}
-			else if (TargetProperty->IsA<FInt64Property>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::DemoteDoubleToInt64;
-				return true;
-			}
-			else if (TargetProperty->IsA<FFloatProperty>())
-			{
-				OutCopy.Type = EStateTreePropertyCopyType::DemoteDoubleToFloat;
-				return true;
-			}
-		}
-	}
+}
 
+#if WITH_EDITOR
+FPropertyBindingBinding* FStateTreePropertyBindings::AddBindingInternal(const FPropertyBindingPath& InSourcePath
+	, const FPropertyBindingPath& InTargetPath)
+{
+	checkf(false, TEXT("Not expected to get called for StateTree runtime bindings."
+					" Editor operations for bindings are handled by FStateTreeEditorPropertyBindings"));
+	return nullptr;
+}
+
+void FStateTreePropertyBindings::AddBindingInternal(const FPropertyBindingBinding& InBinding)
+{
+	checkf(false, TEXT("Not expected to get called for StateTree runtime bindings."
+					" Editor operations for bindings are handled by FStateTreeEditorPropertyBindings"));
+}
+
+void FStateTreePropertyBindings::RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate)
+{
+	checkf(false, TEXT("Not expected to get called for StateTree runtime bindings."
+					" Editor operations for bindings are handled by FStateTreeEditorPropertyBindings"));
+}
+
+bool FStateTreePropertyBindings::HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const
+{
+	checkf(false, TEXT("Not expected to get called for StateTree runtime bindings."
+					" Editor operations for bindings are handled by FStateTreeEditorPropertyBindings"));
 	return false;
 }
 
+const FPropertyBindingBinding* FStateTreePropertyBindings::FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const
+{
+	checkf(false, TEXT("Not expected to get called for StateTree runtime bindings."
+					" Editor operations for bindings are handled by FStateTreeEditorPropertyBindings"));
+	return nullptr;
+}
+#endif // WITH_EDITOR
+
+bool FStateTreePropertyBindings::ResetObjects(const FStateTreeIndex16 TargetBatchIndex, FStateTreeDataView TargetStructView) const
+{
+	return Super::ResetObjects(TargetBatchIndex, TargetStructView);
+}
+
+const FStateTreePropertyAccess* FStateTreePropertyBindings::GetPropertyAccess(const FStateTreePropertyRef& InPropertyReference) const
+{
+	if (!InPropertyReference.GetRefAccessIndex().IsValid())
+	{
+		return nullptr;
+	}
+
+	if (!ensure(PropertyAccesses.IsValidIndex(InPropertyReference.GetRefAccessIndex().Get())))
+	{
+		return nullptr;
+	}
+
+	return &PropertyAccesses[InPropertyReference.GetRefAccessIndex().Get()];
+}
+
+void FStateTreePropertyBindings::DebugPrintInternalLayout(FString& OutString) const
+{
+#if WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG
+	OutString += DebugAsString();
+#endif
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+int32 FStateTreePropertyBindings::GetSourceStructNum() const
+{
+	return SourceStructs.Num();
+}
+
+const FStateTreePropertyCopyBatch& FStateTreePropertyBindings::GetBatch(const FStateTreeIndex16 TargetBatchIndex) const
+{
+	check(TargetBatchIndex.IsValid());
+	static FStateTreePropertyCopyBatch Batch;
+	return Batch;
+}
+
+TConstArrayView<FStateTreePropertyCopy> FStateTreePropertyBindings::GetBatchCopies(const FStateTreeIndex16 TargetBatchIndex) const
+{
+	return GetBatchCopies(GetBatch(TargetBatchIndex));
+}
+
+TConstArrayView<FStateTreePropertyCopy> FStateTreePropertyBindings::GetBatchCopies(const FStateTreePropertyCopyBatch& Batch) const
+{
+	return {};
+}
+
+bool FStateTreePropertyBindings::ResolveCopyType(const FStateTreePropertyPathIndirection& SourceIndirection, const FStateTreePropertyPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
+{
+	return false;
+}
+
+bool FStateTreePropertyBindings::ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FStateTreePropertyCopy& OutCopy)
+{
+	return false;
+}
+
 EStateTreePropertyAccessCompatibility FStateTreePropertyBindings::GetPropertyCompatibility(const FProperty* FromProperty, const FProperty* ToProperty)
 {
 	// Temporary using cast as this method is no longer used and will be removed so we don't care about matching values in both enums
@@ -711,528 +394,30 @@ EStateTreePropertyAccessCompatibility FStateTreePropertyBindings::GetPropertyCom
 	//	  UEnum::GetValueAsName<UE::PropertyBinding::EPropertyCompatibility>(Value));
 	return static_cast<EStateTreePropertyAccessCompatibility>(UE::PropertyBinding::GetPropertyCompatibility(FromProperty, ToProperty));
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, const FStateTreePropertyIndirection& FirstIndirection, const FProperty* LeafProperty) const
+bool FStateTreePropertyBindings::ResolvePath(const UStruct* Struct, const FPropertyBindingPath& Path
+	, FStateTreePropertyIndirection& OutFirstIndirection, FPropertyBindingPathIndirection& OutLeafIndirection)
 {
-	uint8* Address = (uint8*)InStructView.GetMutableMemory();
-	if (Address == nullptr)
-	{
-		// Failed indirection, will be reported by caller.
-		return nullptr;
-	}
+	return false;
+}
 
-	const FStateTreePropertyIndirection* Indirection = &FirstIndirection;
-
-	while (Indirection != nullptr && Address != nullptr)
-	{
-		switch (Indirection->Type)
-		{
-		case EPropertyBindingPropertyAccessType::Offset:
-		{
-			Address = Address + Indirection->Offset;
-			break;
-		}
-		case EPropertyBindingPropertyAccessType::Object:
-		{
-			UObject* Object = *reinterpret_cast<UObject**>(Address + Indirection->Offset);
-			Address = reinterpret_cast<uint8*>(Object);
-			break;
-		}
-		case EPropertyBindingPropertyAccessType::WeakObject:
-		{
-			TWeakObjectPtr<UObject>& WeakObjectPtr = *reinterpret_cast<TWeakObjectPtr<UObject>*>(Address + Indirection->Offset);
-			UObject* Object = WeakObjectPtr.Get();
-			Address = reinterpret_cast<uint8*>(Object);
-			break;
-		}
-		case EPropertyBindingPropertyAccessType::SoftObject:
-		{
-			FSoftObjectPtr& SoftObjectPtr = *reinterpret_cast<FSoftObjectPtr*>(Address + Indirection->Offset);
-			UObject* Object = SoftObjectPtr.Get();
-			Address = reinterpret_cast<uint8*>(Object);
-			break;
-		}
-		case EPropertyBindingPropertyAccessType::ObjectInstance:
-		{
-			check(Indirection->InstanceStruct);
-			UObject* Object = *reinterpret_cast<UObject**>(Address + Indirection->Offset);
-			if (Object
-				&& Object->GetClass()->IsChildOf(Indirection->InstanceStruct))
-			{
-				Address = reinterpret_cast<uint8*>(Object);
-			}
-			else
-			{
-				// Failed indirection, will be reported by caller.
-				return nullptr;
-			}
-			break;
-		}
-		case EPropertyBindingPropertyAccessType::StructInstance:
-		{
-			check(Indirection->InstanceStruct);
-			FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(Address + Indirection->Offset);
-			const UScriptStruct* InstanceType = InstancedStruct.GetScriptStruct(); 
-			if (InstanceType != nullptr
-				&& InstanceType->IsChildOf(Indirection->InstanceStruct))
-			{
-				Address = InstancedStruct.GetMutableMemory();
-			}
-			else
-			{
-				// Failed indirection, will be reported by caller.
-				return nullptr;
-			}
-			break;
-		}
-		case EPropertyBindingPropertyAccessType::IndexArray:
-		{
-			check(Indirection->ArrayProperty);
-			FScriptArrayHelper Helper(Indirection->ArrayProperty, Address + Indirection->Offset);
-			if (Helper.IsValidIndex(Indirection->ArrayIndex.Get()))
-			{
-				Address = Helper.GetRawPtr(Indirection->ArrayIndex.Get());
-			}
-			else
-			{
-				// Failed indirection, will be reported by caller.
-				return nullptr;
-			}
-			break;
-		}
-		default:
-			ensureMsgf(false, TEXT("FStateTreePropertyBindings::GetAddress: Unhandled indirection type %s for '%s'"),
-				*StaticEnum<EPropertyBindingPropertyAccessType>()->GetValueAsString(Indirection->Type), *LeafProperty->GetNameCPP());
-		}
-
-		Indirection = Indirection->NextIndex.IsValid() ? &PropertyIndirections[Indirection->NextIndex.Get()] : nullptr;
-	}
-
-	return (uint8*)Address;
+const FStateTreeBindableStructDesc* FStateTreePropertyBindings::GetSourceDescByHandle(const FStateTreeDataHandle SourceDataHandle)
+{
+	return nullptr;
 }
 
 void FStateTreePropertyBindings::PerformCopy(const FStateTreePropertyCopy& Copy, uint8* SourceAddress, uint8* TargetAddress) const
 {
-	// Source property can be null
-	check(SourceAddress);
-	check(Copy.TargetLeafProperty);
-	check(TargetAddress);
-
-	switch (Copy.Type)
-	{
-	case EStateTreePropertyCopyType::CopyPlain:
-		FMemory::Memcpy(TargetAddress, SourceAddress, Copy.CopySize);
-		break;
-	case EStateTreePropertyCopyType::CopyComplex:
-		Copy.TargetLeafProperty->CopyCompleteValue(TargetAddress, SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::CopyBool:
-		static_cast<const FBoolProperty*>(Copy.TargetLeafProperty)->SetPropertyValue(TargetAddress, static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress));
-		break;
-	case EStateTreePropertyCopyType::CopyStruct:
-		// If SourceProperty == nullptr (pointing to the struct source directly), the GetAddress() did the right thing and is pointing the the beginning of the struct. 
-		static_cast<const FStructProperty*>(Copy.TargetLeafProperty)->Struct->CopyScriptStruct(TargetAddress, SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::CopyObject:
-		if (Copy.SourceLeafProperty == nullptr)
-		{
-			// Source is pointing at object directly.
-			static_cast<const FObjectPropertyBase*>(Copy.TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, (UObject*)SourceAddress);
-		}
-		else
-		{
-			static_cast<const FObjectPropertyBase*>(Copy.TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, static_cast<const FObjectPropertyBase*>(Copy.SourceLeafProperty)->GetObjectPropertyValue(SourceAddress));
-		}
-		break;
-	case EStateTreePropertyCopyType::CopyName:
-		static_cast<const FNameProperty*>(Copy.TargetLeafProperty)->SetPropertyValue(TargetAddress, static_cast<const FNameProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress));
-		break;
-	case EStateTreePropertyCopyType::CopyFixedArray:
-	{
-		// Copy into fixed sized array (EditFixedSize). Resizable arrays are copied as Complex, and regular fixed sizes arrays via the regular copies (dim specifies array size).
-		const FArrayProperty* SourceArrayProperty = static_cast<const FArrayProperty*>(Copy.SourceLeafProperty);
-		const FArrayProperty* TargetArrayProperty = static_cast<const FArrayProperty*>(Copy.TargetLeafProperty);
-		FScriptArrayHelper SourceArrayHelper(SourceArrayProperty, SourceAddress);
-		FScriptArrayHelper TargetArrayHelper(TargetArrayProperty, TargetAddress);
-			
-		const int32 MinSize = FMath::Min(SourceArrayHelper.Num(), TargetArrayHelper.Num());
-		for (int32 ElementIndex = 0; ElementIndex < MinSize; ++ElementIndex)
-		{
-			TargetArrayProperty->Inner->CopySingleValue(TargetArrayHelper.GetRawPtr(ElementIndex), SourceArrayHelper.GetRawPtr(ElementIndex));
-		}
-		break;
-	}
-	case EStateTreePropertyCopyType::StructReference:
-	{
-		const FStructProperty* SourceStructProperty = static_cast<const FStructProperty*>(Copy.SourceLeafProperty);
-		FStateTreeStructRef* Target = (FStateTreeStructRef*)TargetAddress;
-		Target->Set(FStructView(SourceStructProperty->Struct, SourceAddress));
-		break;
-	}
-	// Bool promotions
-	case EStateTreePropertyCopyType::PromoteBoolToByte:
-		*reinterpret_cast<uint8*>(TargetAddress) = (uint8)static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteBoolToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteBoolToUInt32:
-		*reinterpret_cast<uint32*>(TargetAddress) = (uint32)static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteBoolToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteBoolToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteBoolToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)static_cast<const FBoolProperty*>(Copy.SourceLeafProperty)->GetPropertyValue(SourceAddress);
-		break;
-		
-	// Byte promotions	
-	case EStateTreePropertyCopyType::PromoteByteToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteByteToUInt32:
-		*reinterpret_cast<uint32*>(TargetAddress) = (uint32)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteByteToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteByteToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteByteToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const uint8*>(SourceAddress);
-		break;
-
-	// Int32 promotions
-	case EStateTreePropertyCopyType::PromoteInt32ToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const int32*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteInt32ToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const int32*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteInt32ToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const int32*>(SourceAddress);
-		break;
-
-	// Uint32 promotions
-	case EStateTreePropertyCopyType::PromoteUInt32ToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const uint32*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteUInt32ToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const uint32*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteUInt32ToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const uint32*>(SourceAddress);
-		break;
-
-	// Float promotions
-	case EStateTreePropertyCopyType::PromoteFloatToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const float*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteFloatToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const float*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::PromoteFloatToDouble:
-		*reinterpret_cast<double*>(TargetAddress) = (double)*reinterpret_cast<const float*>(SourceAddress);
-		break;
-
-	// Double promotions
-	case EStateTreePropertyCopyType::DemoteDoubleToInt32:
-		*reinterpret_cast<int32*>(TargetAddress) = (int32)*reinterpret_cast<const double*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::DemoteDoubleToInt64:
-		*reinterpret_cast<int64*>(TargetAddress) = (int64)*reinterpret_cast<const double*>(SourceAddress);
-		break;
-	case EStateTreePropertyCopyType::DemoteDoubleToFloat:
-		*reinterpret_cast<float*>(TargetAddress) = (float)*reinterpret_cast<const double*>(SourceAddress);
-		break;
-
-	default:
-		ensureMsgf(false, TEXT("FStateTreePropertyBindings::PerformCopy: Unhandled copy type %s between '%s' and '%s'"),
-			*StaticEnum<EStateTreePropertyCopyType>()->GetValueAsString(Copy.Type), *Copy.SourceLeafProperty->GetNameCPP(), *Copy.TargetLeafProperty->GetNameCPP());
-		break;
-	}
-}
-
-bool FStateTreePropertyBindings::CopyProperty(const FStateTreePropertyCopy& Copy, FStateTreeDataView SourceStructView, FStateTreeDataView TargetStructView) const
-{
-	// This is made ensure so that the programmers have the change to catch it (it's usually programming error not to call ResolvePaths(), and it wont spam log for others.
-	if (!ensureMsgf(bBindingsResolved, TEXT("Bindings must be resolved successfully before copying. See ResolvePaths()")))
-	{
-		return false;
-	}
-
-	// Copies that fail to be resolved (i.e. property path does not resolve, types changed) will be marked as None, skip them.
-	if (Copy.Type == EStateTreePropertyCopyType::None)
-	{
-		return true;
-	}
-
-	bool bResult = true;
-	
-	if (SourceStructView.IsValid() && TargetStructView.IsValid())
-	{
-		check(SourceStructView.GetStruct() == Copy.SourceStructType
-			|| (SourceStructView.GetStruct() && SourceStructView.GetStruct()->IsChildOf(Copy.SourceStructType)));
-			
-		uint8* SourceAddress = GetAddress(SourceStructView, Copy.SourceIndirection, Copy.SourceLeafProperty);
-		uint8* TargetAddress = GetAddress(TargetStructView, Copy.TargetIndirection, Copy.TargetLeafProperty);
-		
-		if (SourceAddress != nullptr && TargetAddress != nullptr)
-		{
-			PerformCopy(Copy, SourceAddress, TargetAddress);
-		}
-		else
-		{
-			bResult = false;
-		}
-	}
-	else
-	{
-		bResult = false;
-	}
-
-	return bResult;
 }
 
 void FStateTreePropertyBindings::PerformResetObjects(const FStateTreePropertyCopy& Copy, uint8* TargetAddress) const
 {
-	// Source property can be null
-	check(Copy.TargetLeafProperty);
-	check(TargetAddress);
-
-	switch (Copy.Type)
-	{
-	case EStateTreePropertyCopyType::CopyComplex:
-		Copy.TargetLeafProperty->InitializeValue(TargetAddress);
-		break;
-	case EStateTreePropertyCopyType::CopyStruct:
-		static_cast<const FStructProperty*>(Copy.TargetLeafProperty)->Struct->ClearScriptStruct(TargetAddress);
-		break;
-	case EStateTreePropertyCopyType::CopyObject:
-		static_cast<const FObjectPropertyBase*>(Copy.TargetLeafProperty)->SetObjectPropertyValue(TargetAddress, nullptr);
-		break;
-	case EStateTreePropertyCopyType::StructReference:
-		reinterpret_cast<FStateTreeStructRef*>(TargetAddress)->Set(FStructView());
-		break;
-	case EStateTreePropertyCopyType::CopyName:
-		break;
-	case EStateTreePropertyCopyType::CopyFixedArray:
-	{
-		// Copy into fixed sized array (EditFixedSize). Resizable arrays are copied as Complex, and regular fixed sizes arrays via the regular copies (dim specifies array size).
-		const FArrayProperty* TargetArrayProperty = static_cast<const FArrayProperty*>(Copy.TargetLeafProperty);
-		FScriptArrayHelper TargetArrayHelper(TargetArrayProperty, TargetAddress);
-		for (int32 ElementIndex = 0; ElementIndex < TargetArrayHelper.Num(); ++ElementIndex)
-		{
-			TargetArrayProperty->Inner->InitializeValue(TargetArrayHelper.GetRawPtr(ElementIndex));
-		}
-		break;
-	}
-	default:
-		break;
-	}
 }
 
-const FStateTreePropertyAccess* FStateTreePropertyBindings::GetPropertyAccess(const FStateTreePropertyRef& PropertyRef) const
+uint8* FStateTreePropertyBindings::GetAddress(FStateTreeDataView InStructView, const FStateTreePropertyIndirection& FirstIndirection
+	, const FProperty* LeafProperty) const
 {
-	if (!PropertyRef.GetRefAccessIndex().IsValid())
-	{
-		return nullptr;
-	}
-
-	if (!ensure(PropertyAccesses.IsValidIndex(PropertyRef.GetRefAccessIndex().Get())))
-	{
-		return nullptr;
-	}
-
-	return &PropertyAccesses[PropertyRef.GetRefAccessIndex().Get()];
+	return nullptr;
 }
 
-bool FStateTreePropertyBindings::ResetObjects(const FStateTreeIndex16 TargetBatchIndex, FStateTreeDataView TargetStructView) const
-{
-	// This is made ensure so that the programmers have the change to catch it (it's usually programming error not to call ResolvePaths(), and it wont spam log for others.
-	if (!ensureMsgf(bBindingsResolved, TEXT("Bindings must be resolved successfully before copying. See ResolvePaths()")))
-	{
-		return false;
-	}
-
-	if (TargetBatchIndex.IsValid() == false)
-	{
-		return false;
-	}
-
-	check(CopyBatches.IsValidIndex(TargetBatchIndex.Get()));
-	const FStateTreePropertyCopyBatch& Batch = CopyBatches[TargetBatchIndex.Get()];
-
-	check(TargetStructView.IsValid());
-	check(TargetStructView.GetStruct() == Batch.TargetStruct.Struct);
-
-	bool bResult = true;
-	
-	for (int32 i = Batch.BindingsBegin.Get(); i != Batch.BindingsEnd.Get(); i++)
-	{
-		const FStateTreePropertyCopy& Copy = PropertyCopies[i];
-		// Copies that fail to be resolved (i.e. property path does not resolve, types changed) will be marked as None, skip them.
-		if (Copy.Type == EStateTreePropertyCopyType::None)
-		{
-			continue;
-		}
-		
-		uint8* TargetAddress = GetAddress(TargetStructView, Copy.TargetIndirection, Copy.TargetLeafProperty);
-		check(TargetAddress != nullptr);
-		PerformResetObjects(Copy, TargetAddress);
-	}
-
-	return bResult;
-}
-
-bool FStateTreePropertyBindings::ContainsAnyStruct(const TSet<const UStruct*>& Structs)
-{
-	for (FStateTreeBindableStructDesc& SourceStruct : SourceStructs)
-	{
-		if (Structs.Contains(SourceStruct.Struct))
-		{
-			return true;
-		}
-	}
-
-	for (FStateTreePropertyCopyBatch& CopyBatch : CopyBatches)
-	{
-		if (Structs.Contains(CopyBatch.TargetStruct.Struct))
-		{
-			return true;
-		}
-	}
-
-	auto PathContainsStruct = [&Structs](const FPropertyBindingPath& PropertyPath)
-	{
-		for (const FPropertyBindingPathSegment& Segment : PropertyPath.GetSegments())
-		{
-			if (Structs.Contains(Segment.GetInstanceStruct()))
-			{
-				return true;
-			}
-		}
-		return false;
-	};
-	
-	for (FStateTreePropertyPathBinding& PropertyPathBinding : PropertyPathBindings)
-	{
-		if (PathContainsStruct(PropertyPathBinding.GetSourcePath()))
-		{
-			return true;
-		}
-		if (PathContainsStruct(PropertyPathBinding.GetTargetPath()))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-void FStateTreePropertyBindings::DebugPrintInternalLayout(FString& OutString) const
-{
-#if WITH_EDITOR || WITH_STATETREE_DEBUG
-	OutString += DebugInternalLayoutAsString();
-#endif
-}
-
-#if WITH_EDITOR || WITH_STATETREE_DEBUG
-FString FStateTreePropertyBindings::DebugInternalLayoutAsString() const
-{
-	FStringBuilderBase DebugString;
-	/** Array of expected source structs. */
-	DebugString.Appendf(TEXT("\nSourceStructs (%d)\n"), SourceStructs.Num());
-	if (SourceStructs.Num())
-	{
-		DebugString.Appendf(TEXT("  [ %-45s | % -40s | % -55s ]\n"), TEXT("Type"), TEXT("DataSource"), TEXT("Name"));
-		for (const FStateTreeBindableStructDesc& BindableStructDesc : SourceStructs)
-		{
-			DebugString.Appendf(TEXT("  | %-45s | %-40s | % -55s |\n"),
-				BindableStructDesc.Struct ? *BindableStructDesc.Struct->GetName() : TEXT("null"),
-				*UEnum::GetDisplayValueAsText(BindableStructDesc.DataSource).ToString(),
-				*BindableStructDesc.ToString());
-		}
-	}
-
-	/** Array of copy batches. */
-	DebugString.Appendf(TEXT("\nCopyBatches (%d)\n"), CopyBatches.Num());
-	if (CopyBatches.Num())
-	{
-		DebugString.Appendf(TEXT("  [ %-45s | %-45s | %-8s [%-5s:%-5s[ | %-8s [%-5s:%-5s[ ]\n"),
-			TEXT("Target Type"), TEXT("Target Name"),
-			TEXT("Bindings"), TEXT("Beg"), TEXT("End"),
-			TEXT("ProFunc"), TEXT("Beg"), TEXT("End"));
-		for (const FStateTreePropertyCopyBatch& CopyBatch : CopyBatches)
-		{
-			DebugString.Appendf(TEXT("  | %-45s | %-45s | %8s [%5d:%-5d[ | %8s [%5d:%-5d[ |\n"),
-				CopyBatch.TargetStruct.Struct ? *CopyBatch.TargetStruct.Struct->GetName() : TEXT("null"),
-				*CopyBatch.TargetStruct.ToString(),
-				TEXT(""), CopyBatch.BindingsBegin.Get(), CopyBatch.BindingsEnd.Get(),
-				TEXT(""), CopyBatch.PropertyFunctionsBegin.Get(), CopyBatch.PropertyFunctionsEnd.Get());
-		}
-	}
-
-	/** Array of property bindings, resolved into arrays of copies before use. */
-	DebugString.Appendf(TEXT("\nPropertyPathBindings (%d)\n"), PropertyPathBindings.Num());
-	if (PropertyPathBindings.Num())
-	{
-		DebugString.Appendf(TEXT("  [ %-45s | %-45s | %-45s ]\n"),
-			TEXT("Source"), TEXT("SrcPath"), TEXT("TargetPath"));
-		for (const FStateTreePropertyPathBinding& PropertyBinding : PropertyPathBindings)
-		{
-			DebugString.Appendf(TEXT("  | %-45s | %-45s | %-45s |\n"),
-				*PropertyBinding.GetSourceDataHandle().Describe(),
-				*PropertyBinding.GetSourcePath().ToString(),
-				*PropertyBinding.GetTargetPath().ToString());
-		}
-	}
-
-	/** Array of property copies */
-	DebugString.Appendf(TEXT("\nPropertyCopies (%d)\n"), PropertyCopies.Num());
-	if (PropertyCopies.Num())
-	{
-		DebugString.Appendf(TEXT("  [ %-7s | %-4s | %-7s | %-10s | %-7s | %-4s | %-7s | %-10s | %-15s | %-20s | %-4s ]\n"),
-			TEXT("Src Idx"), TEXT("Off."), TEXT("Next"), TEXT("Type"),
-			TEXT("Tgt Idx"), TEXT("Off."), TEXT("Next"), TEXT("Type"),
-			TEXT("Source"), TEXT("Copy Type"), TEXT("Size"));
-		for (const FStateTreePropertyCopy& PropertyCopy : PropertyCopies)
-		{
-			DebugString.Appendf(TEXT("  | %7d | %4d | %7d | %-10s | %7d | %4d | %7d | %-10s | %15s | %-20s | %4d |\n"),
-						PropertyCopy.SourceIndirection.ArrayIndex.Get(),
-						PropertyCopy.SourceIndirection.Offset,
-						PropertyCopy.SourceIndirection.NextIndex.Get(),
-						*UEnum::GetDisplayValueAsText(PropertyCopy.SourceIndirection.Type).ToString(),
-						PropertyCopy.TargetIndirection.ArrayIndex.Get(),
-						PropertyCopy.TargetIndirection.Offset,
-						PropertyCopy.TargetIndirection.NextIndex.Get(),
-						*UEnum::GetDisplayValueAsText(PropertyCopy.TargetIndirection.Type).ToString(),
-						*PropertyCopy.SourceDataHandle.Describe(),
-						*UEnum::GetDisplayValueAsText(PropertyCopy.Type).ToString(),
-						PropertyCopy.CopySize);
-		}
-	}
-
-	/** Array of property indirections, indexed by accesses */
-	DebugString.Appendf(TEXT("\nPropertyIndirections (%d)\n"), PropertyIndirections.Num());
-	if (PropertyIndirections.Num())
-	{
-		DebugString.Appendf(TEXT("[ %-4s | %-4s | %-4s | %-10s ] \n"),
-			TEXT("Idx"), TEXT("Off."), TEXT("Next"), TEXT("Access Type"));
-		for (const FStateTreePropertyIndirection& PropertyIndirection : PropertyIndirections)
-		{
-			DebugString.Appendf(TEXT("  | %4d | %4d | %4d | %-10s |\n"),
-				PropertyIndirection.ArrayIndex.Get(),
-				PropertyIndirection.Offset,
-				PropertyIndirection.NextIndex.Get(),
-				*UEnum::GetDisplayValueAsText(PropertyIndirection.Type).ToString());
-		}
-	}
-
-	return DebugString.ToString();
-}
-#endif // WITH_EDITOR || WITH_STATETREE_DEBUG
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

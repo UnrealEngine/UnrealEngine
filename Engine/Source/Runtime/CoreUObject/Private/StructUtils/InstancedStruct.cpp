@@ -368,6 +368,24 @@ bool FInstancedStruct::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStru
 		SerializeStructVariant();
 		return true;
 	}
+	
+	if (Tag.Type == NAME_StructProperty)
+	{
+		FPropertyTag InnerPropertyTag;
+		InnerPropertyTag.SetType(Tag.GetType().GetParameter(0));
+		InnerPropertyTag.Name = Tag.Name;
+		InnerPropertyTag.ArrayIndex = 0;
+
+		const FString StructName = *WriteToString<64>(Tag.GetType().GetParameter(0).GetName());
+		if (UScriptStruct* StructTypePtr = FindFirstObject<UScriptStruct>(*StructName
+			, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous))
+		{
+			InitializeAs(StructTypePtr);
+			StructTypePtr->SerializeItem(Slot, GetMutableMemory(), /*Defaults*/nullptr);
+
+			return true;
+		}
+	}
 
 	return false;
 }

@@ -22,6 +22,30 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorPropertyBindings : public FProp
 {
 	GENERATED_BODY()
 
+	/** @return const array view to all bindings. */
+	TConstArrayView<FStateTreePropertyPathBinding> GetBindings() const
+	{
+		return PropertyBindings;
+	}
+
+	/** @return array view to all bindings. */
+	TArrayView<FStateTreePropertyPathBinding> GetMutableBindings()
+	{
+		return PropertyBindings;
+	}
+
+	//~ Begin FPropertyBindingBindingCollection overrides
+	virtual int32 GetNumBindableStructDescriptors() const override;
+	virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
+
+	virtual int32 GetNumBindings() const override;
+	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
+	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
+	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
+	//~ End FPropertyBindingBindingCollection overrides
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
 	 * Adds binding between source and destination paths. Removes any bindings to TargetPath before adding the new one.
@@ -112,35 +136,20 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 	}
 
-	/** @return const array view to all bindings. */
-	TConstArrayView<FStateTreePropertyPathBinding> GetBindings() const
-	{
-		return PropertyBindings;
-	}
-
-	/** @return array view to all bindings. */
-	TArrayView<FStateTreePropertyPathBinding> GetMutableBindings()
-	{
-		return PropertyBindings;
-	}
-
-	virtual int32 GetNumBindings() const override;
-	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
-	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
-	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
-
 	UE_DEPRECATED(5.5, "Use GetPropertyBindingsFor returning pointers instead.")
 	void GetPropertyBindingsFor(const FGuid StructID, TArray<FStateTreePropertyPathBinding>& OutBindings) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-private:
+protected:
+	//~ Begin FPropertyBindingBindingCollection overrides
 	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
 	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) override;
-	virtual void RemoveBindingsInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) override;
+	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
 	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
 	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	//~ Begin FPropertyBindingBindingCollection overrides
 
+private:
 	UPROPERTY()
 	TArray<FStateTreePropertyPathBinding> PropertyBindings;
 };

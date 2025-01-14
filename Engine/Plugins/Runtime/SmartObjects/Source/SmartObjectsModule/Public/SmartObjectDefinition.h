@@ -355,6 +355,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 protected:
+	virtual FConstStructView GetSourceDataHandleStruct() const override
+	{
+		return FConstStructView::Make(SourceDataHandle);
+	}
+
 	UPROPERTY()
 	FSmartObjectDefinitionDataHandle SourceDataHandle;
 
@@ -395,27 +400,32 @@ struct SMARTOBJECTSMODULE_API FSmartObjectPropertyEditorBindings : public FPrope
 {
 	GENERATED_BODY()
 
-#if WITH_EDITOR
-protected:
-	virtual void OnBindingsOwnerSet(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner) override;
-	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
-	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) override;
-	virtual void RemoveBindingsInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) override;
-	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
-	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	//~ Begin FPropertyBindingBindingCollection overrides
+	virtual int32 GetNumBindableStructDescriptors() const override;
+	virtual const FPropertyBindingBindableStructDescriptor* GetBindableStructDescriptorFromHandle(FConstStructView InSourceHandleView) const override;
 
+protected:
+	virtual int32 GetNumBindings() const override;
 	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const override;
+	virtual void ForEachBinding(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const override;
 	virtual void ForEachMutableBinding(TFunctionRef<void(FPropertyBindingBinding& Binding)> InFunction) override;
 	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const override;
 	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
-	virtual int32 GetNumBindings() const override;
+
+#if WITH_EDITOR
+	virtual void OnBindingsOwnerSet(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner) override;
+	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
+	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) override;
+	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
+	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
+#endif // WITH_EDITOR
+	//~ End FPropertyBindingBindingCollection overrides
 
 private:
 	const TArray<FSmartObjectDefinitionPropertyBinding>& GetPropertyBindings() const;
 	TArray<FSmartObjectDefinitionPropertyBinding>& GetPropertyBindings();
-#endif // WITH_EDITOR
 
-private:
 	UPROPERTY()
 	TObjectPtr<USmartObjectDefinition> Definition;
 };

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "PropertyBindingTypes.h"
 
 #include "StateTreeIndexTypes.generated.h"
 
@@ -42,6 +43,23 @@ struct STATETREEMODULE_API FStateTreeIndex16
 	{
 		check(InIndex == INDEX_NONE || IsValidIndex(InIndex));
 		Value = InIndex == INDEX_NONE ? InvalidValue : (uint16)InIndex;
+	}
+
+	/**
+	 * Construct from FPropertyBindingIndex16 to facilitate transition to FPropertyBindingIndex16 in bindings
+	 */
+	explicit FStateTreeIndex16(const FPropertyBindingIndex16 InIndex) : Value(InIndex.Get())
+	{
+	}
+
+	/**
+	 * Conversion to from FPropertyBindingIndex16 to facilitate transition to FPropertyBindingIndex16 in bindings
+	 * (Intentionally not explicit for the initial refactoring)
+	 * @todo make this explicit and update StateTree code to use FPropertyBindingIndex16
+	 */
+	operator FPropertyBindingIndex16() const
+	{
+		return FPropertyBindingIndex16(Value);
 	}
 
 	/** @return value of the index or FStateTreeIndex16::InvalidValue (i.e. MAX_uint16) if invalid. */

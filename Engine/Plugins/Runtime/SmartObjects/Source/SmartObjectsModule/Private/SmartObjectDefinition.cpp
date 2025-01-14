@@ -966,11 +966,11 @@ bool USmartObjectDefinition::GetDataView(const FSmartObjectDefinitionDataHandle 
 	return false;
 }
 
-#if WITH_EDITOR
 
 //----------------------------------------------------------------//
 //  FSmartObjectPropertyEditorBindings
 //----------------------------------------------------------------//
+#if WITH_EDITOR
 void FSmartObjectPropertyEditorBindings::OnBindingsOwnerSet(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner)
 {
 	Definition = CastChecked<USmartObjectDefinition>(InBindingsOwner.GetObject());
@@ -982,7 +982,7 @@ FPropertyBindingBinding* FSmartObjectPropertyEditorBindings::AddBindingInternal(
 	return &GetPropertyBindings().Emplace_GetRef(InSourcePath, InTargetPath);
 }
 
-void FSmartObjectPropertyEditorBindings::RemoveBindingsInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate)
+void FSmartObjectPropertyEditorBindings::RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate)
 {
 	GetPropertyBindings().RemoveAllSwap(InPredicate);
 }
@@ -1000,6 +1000,19 @@ const FPropertyBindingBinding* FSmartObjectPropertyEditorBindings::FindBindingIn
 void FSmartObjectPropertyEditorBindings::AddBindingInternal(const FPropertyBindingBinding& InBinding)
 {
 	GetPropertyBindings().Add(FSmartObjectDefinitionPropertyBinding(InBinding));
+}
+#endif // WITH_EDITOR
+
+const FPropertyBindingBindableStructDescriptor* FSmartObjectPropertyEditorBindings::GetBindableStructDescriptorFromHandle(const FConstStructView InSourceHandleView) const
+{
+	// @todo implement once SmartObject definition is updated to use PropertyBindingUtils
+	return nullptr;
+}
+
+int32 FSmartObjectPropertyEditorBindings::GetNumBindableStructDescriptors() const
+{
+	// @todo implement once SmartObject definition is updated to use PropertyBindingUtils
+	return 0;
 }
 
 int32 FSmartObjectPropertyEditorBindings::GetNumBindings() const
@@ -1024,6 +1037,18 @@ void FSmartObjectPropertyEditorBindings::ForEachBinding(TFunctionRef<void(const 
 	for (const FPropertyBindingBinding& Binding : GetPropertyBindings())
 	{
 		InFunction(Binding);
+	}
+}
+
+void FSmartObjectPropertyEditorBindings::ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd
+	, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
+{
+	ensureMsgf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+
+	const TConstArrayView<FSmartObjectDefinitionPropertyBinding> Bindings = GetPropertyBindings();
+	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
+	{
+		InFunction(Bindings[BindingIndex], BindingIndex);
 	}
 }
 
@@ -1057,7 +1082,6 @@ void FSmartObjectPropertyEditorBindings::VisitMutableBindings(TFunctionRef<EVisi
 	}
 }
 
-#endif // WITH_EDITOR
 
 //----------------------------------------------------------------//
 //  FSmartObjectDefinitionPropertyBinding

@@ -106,6 +106,20 @@ void FStateTreeModule::StartupModule()
 	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FStateTreeModule::HandleObjectsReinstanced);
 	OnUserDefinedStructReinstancedHandle = UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.AddRaw(this, &FStateTreeModule::HandleUserDefinedStructReinstanced);
 	OnPreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FStateTreeModule::HandlePreBeginPIE);
+
+	 UE::PropertyBinding::PropertyBindingIndex16ConversionFuncList.Add([](const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, TNotNull<FPropertyBindingIndex16*> Index)
+	 {
+		static FName FStateTreeIndex16TypeName = FStateTreeIndex16::StaticStruct()->GetFName();
+		const FName StructFName = Tag.GetType().GetParameter(0).GetName();
+		if (FStateTreeIndex16TypeName == StructFName)
+		{
+			FStateTreeIndex16 StateTreeIndex16;
+			FStateTreeIndex16::StaticStruct()->SerializeItem(Slot, &StateTreeIndex16, /*Defaults*/nullptr);
+			*Index = StateTreeIndex16;
+			return true;
+		}
+		return false;
+	 });
 #endif //WITH_EDITOR
 }
 

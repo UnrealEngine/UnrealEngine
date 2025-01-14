@@ -30,6 +30,8 @@ struct FPropertyBindingBinding
 	}
 #endif
 
+	virtual ~FPropertyBindingBinding() = default;
+
 	const FPropertyBindingPath& GetSourcePath() const
 	{
 		return SourcePropertyPath;
@@ -50,6 +52,8 @@ struct FPropertyBindingBinding
 		return TargetPropertyPath;
 	}
 
+	virtual FConstStructView GetSourceDataHandleStruct() const PURE_VIRTUAL(FPropertyBindingBinding::GetSourceDataHandle, return {};);
+
 #if WITH_EDITOR
 	FConstStructView GetPropertyFunctionNode() const
 	{
@@ -60,7 +64,7 @@ struct FPropertyBindingBinding
 	{
 		return FStructView(PropertyFunctionNode);
 	}
-#endif
+#endif // WITH_EDITOR
 
 protected:
 	/** Source property path of the binding */
@@ -77,3 +81,18 @@ protected:
 	FInstancedStruct PropertyFunctionNode;
 #endif // WITH_EDITORONLY_DATA
 };
+
+template<>
+struct TStructOpsTypeTraits<FPropertyBindingBinding> :
+	TStructOpsTypeTraitsBase2<FPropertyBindingBinding>
+{
+	enum
+	{
+		WithPureVirtual = true,
+	};
+};
+
+namespace UE::PropertyBinding
+{
+	extern PROPERTYBINDINGUTILS_API FString GetDescriptorAndPathAsString(const FPropertyBindingBindableStructDescriptor& InDescriptor, const FPropertyBindingPath& InPath);
+}

@@ -46,7 +46,7 @@ FPropertyBindingBinding* FStateTreeEditorPropertyBindings::AddBindingInternal(co
 	return &PropertyBindings.Emplace_GetRef(InSourcePath, InTargetPath);
 }
 
-void FStateTreeEditorPropertyBindings::RemoveBindingsInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate)
+void FStateTreeEditorPropertyBindings::RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate)
 {
 	PropertyBindings.RemoveAllSwap(InPredicate);
 }
@@ -71,6 +71,17 @@ void FStateTreeEditorPropertyBindings::ForEachBinding(TFunctionRef<void(const FP
 	for (const FStateTreePropertyPathBinding& Binding : PropertyBindings)
 	{
 		InFunction(Binding);
+	}
+}
+
+void FStateTreeEditorPropertyBindings::ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd
+	, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
+{
+	ensureMsgf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+
+	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
+	{
+		InFunction(PropertyBindings[BindingIndex], BindingIndex);
 	}
 }
 
@@ -102,6 +113,19 @@ void FStateTreeEditorPropertyBindings::VisitMutableBindings(TFunctionRef<EVisitR
 			break;
 		}
 	}
+}
+
+const FPropertyBindingBindableStructDescriptor* FStateTreeEditorPropertyBindings::GetBindableStructDescriptorFromHandle(
+	FConstStructView InSourceHandleView) const
+{
+	// This is not used for Editor operation and handled at runtime in FStateTreePropertyBindings
+	return nullptr;
+}
+
+int32 FStateTreeEditorPropertyBindings::GetNumBindableStructDescriptors() const
+{
+	// This is not used for Editor operation and handled at runtime in FStateTreePropertyBindings
+	return 0;
 }
 
 int32 FStateTreeEditorPropertyBindings::GetNumBindings() const

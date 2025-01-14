@@ -752,7 +752,7 @@ void UStateTree::UpdateRuntimeFlags()
 bool UStateTree::PatchBindings()
 {
 	const TArrayView<FStateTreeBindableStructDesc> SourceStructs = PropertyBindings.SourceStructs;
-	const TArrayView<FStateTreePropertyCopyBatch> CopyBatches = PropertyBindings.CopyBatches;
+	TArrayView<FPropertyBindingCopyInfoBatch> CopyBatches = PropertyBindings.GetMutableCopyBatches();
 	const TArrayView<FStateTreePropertyPathBinding> PropertyPathBindings = PropertyBindings.PropertyPathBindings;
 
 	// Make mapping from data handle to source struct.
@@ -782,13 +782,13 @@ bool UStateTree::PatchBindings()
 			}
 		}
 	}
-	for (FStateTreePropertyCopyBatch& CopyBatch : CopyBatches)
+	for (FPropertyBindingCopyInfoBatch& CopyBatch : CopyBatches)
 	{
-		if (const UClass* TargetClass = Cast<UClass>(CopyBatch.TargetStruct.Struct))
+		if (const UClass* TargetClass = Cast<UClass>(CopyBatch.TargetStruct.Get().Struct))
 		{
 			if (TargetClass->HasAnyClassFlags(CLASS_NewerVersionExists))
 			{
-				CopyBatch.TargetStruct.Struct = TargetClass->GetAuthoritativeClass();
+				CopyBatch.TargetStruct.GetMutable<>().Struct = TargetClass->GetAuthoritativeClass();
 			}
 		}
 	}
@@ -848,8 +848,8 @@ bool UStateTree::PatchBindings()
 
 			if (State.ParameterBindingsBatch.IsValid())
 			{
-				FStateTreePropertyCopyBatch& Batch = CopyBatches[State.ParameterBindingsBatch.Get()];
-				Batch.TargetStruct.Struct = Params.Parameters.GetPropertyBagStruct();
+				FPropertyBindingCopyInfoBatch& Batch = CopyBatches[State.ParameterBindingsBatch.Get()];
+				Batch.TargetStruct.GetMutable().Struct = Params.Parameters.GetPropertyBagStruct();
 			}
 		}
 	}
@@ -966,13 +966,13 @@ bool UStateTree::PatchBindings()
 
 	for (int32 BatchIndex = 0; BatchIndex < CopyBatches.Num(); ++BatchIndex)
 	{
-		const FStateTreePropertyCopyBatch& Batch = CopyBatches[BatchIndex];
+		const FPropertyBindingCopyInfoBatch& Batch = CopyBatches[BatchIndex];
 
 		// Find data view for the binding target.
 		FStateTreeDataView TargetView = GetBindingBatchDataView(FStateTreeIndex16(BatchIndex));
 		if (!TargetView.IsValid())
 		{
-			UE_LOG(LogStateTree, Error, TEXT("%hs: Invalid target struct when trying to bind to '%s'."), __FUNCTION__, *Batch.TargetStruct.Name.ToString());
+			UE_LOG(LogStateTree, Error, TEXT("%hs: Invalid target struct when trying to bind to '%s'."), __FUNCTION__, *Batch.TargetStruct.Get().Name.ToString());
 			return false;
 		}
 
@@ -1340,7 +1340,9 @@ FString UStateTree::DebugInternalLayoutAsString() const
 	}
 
 	// Bindings
-	DebugString << PropertyBindings.DebugInternalLayoutAsString();
+#if WITH_PROPERTYBINDINGUTILS_DEBUG
+	DebugString << PropertyBindings.DebugAsString();
+#endif
 
 	// States
 	DebugString.Appendf(TEXT("\nStates(%d)\n"), States.Num());
