@@ -17,23 +17,20 @@ UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNa
 	{
 		if (const UClass* Class = InTokensClass.LoadSynchronous())
 		{
-			UNamingTokens* NamingTokensCDO = Class->GetDefaultObject<UNamingTokens>();
-			if (ensure(NamingTokensCDO->GetNamespace() == InNamespace))
+			UNamingTokens* NamingTokens = NewObject<UNamingTokens>(GetTransientPackage(), Class);
+			if (ensure(NamingTokens->GetNamespace() == InNamespace))
 			{
-				LoadedNamingTokens.Add(InNamespace, InTokensClass);
+				LoadedNamingTokens.Add(InNamespace, NamingTokens);
+				return NamingTokens;
 			}
-			return NamingTokensCDO;
 		}
 		return nullptr;
 	};
 
 	// Check cache.
-	if (const TSoftClassPtr<UNamingTokens>* Tokens = LoadedNamingTokens.Find(InNamespace))
+	if (const TObjectPtr<UNamingTokens>* Tokens = LoadedNamingTokens.Find(InNamespace))
 	{
-		if (UNamingTokens* CachedTokens = LoadNamingToken(*Tokens))
-		{
-			return CachedTokens;
-		}
+		return *Tokens;
 	}
 
 	const UClass* TargetClass = UNamingTokens::StaticClass();
@@ -88,7 +85,8 @@ UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNa
 				{
 					// Now check for the namespace match.
 					FString FoundNamespace;
-					if (AssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace))
+					if (AssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace)
+						&& FoundNamespace == InNamespace)
 					{
 						const TSoftClassPtr<UNamingTokens> SoftClassPath(ClassObjectPath.ToString());
 						return LoadNamingToken(SoftClassPath);

@@ -62,7 +62,8 @@ public:
 	
 private:
 	/** Naming tokens currently loaded from assets. */
-	mutable TMap<FString, TSoftClassPtr<UNamingTokens>> LoadedNamingTokens;
+	UPROPERTY(Transient)
+	mutable TMap<FString, TObjectPtr<UNamingTokens>> LoadedNamingTokens;
 
 	/** Namespaces considered global (don't need to include namespace to access). */
 	TSet<FString> GlobalNamespaces;
