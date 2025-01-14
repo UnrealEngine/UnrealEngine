@@ -213,11 +213,11 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 		FUsdLogManager::LogMessage(
 			EMessageSeverity::Error,
 			FText::Format(
-				LOCTEXT("ReimportErrorNoContext", "Failed to initialize reimport context for asset '{0}'!"),
+				LOCTEXT("ReimportErrorNoContext", "Failed to initialize re-import context for asset '{0}'!"),
 				FText::FromName(Obj->GetFName())
 			)
 		);
-		return EReimportResult::Failed;
+		return EReimportResult::Cancelled;
 	}
 
 	ImportContext.PackagePath = Obj->GetOutermost()->GetPathName();
