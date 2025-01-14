@@ -63,6 +63,9 @@ private:
 	ERHIBindlessConfiguration BindlessResourcesConfiguration{};
 	ERHIBindlessConfiguration BindlessSamplersConfiguration{};
 
+	uint32 MaxResourceHeapSize = 0;
+	uint32 MaxSamplerHeapSize = 0;
+
 	FCriticalSection ResourceHeapsCS;
 	FRHIHeapDescriptorAllocator* ResourceAllocator = nullptr;
 	FRHIHeapDescriptorAllocator* SamplerAllocator = nullptr;
