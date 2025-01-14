@@ -40,6 +40,8 @@ public:
 		SetPlaylistIndex(InIndex);
 	}
 
+	void LoadSource();
+
 	//~ Begin IMediaStreamPlayer
 	virtual UMediaStream* GetMediaStream() const override;
 	virtual bool IsReadOnly() const override;
@@ -62,6 +64,7 @@ public:
 	virtual int32 GetPlaylistIndex() const override;
 	virtual int32 GetPlaylistNum() const override;
 	virtual UMediaStream* GetSourceStream() const override;
+	virtual bool OpenSource() override;
 	virtual bool Play() override;
 	virtual bool Pause() override;
 	virtual bool Rewind() override;
@@ -117,9 +120,18 @@ protected:
 	FMediaStreamTextureConfig TextureConfig_PreUndo;
 	FMediaStreamPlayerConfig PlayerConfig_PreUndo;
 
-#if WITH_EDITOR
+	bool bPlayerNeedsUpdate = false;
+
+	/**
+	 * Determines whether local players can create or update media players when opening a source.
+	 */
+	bool bAllowOpenSource = true;
+
+	#if WITH_EDITOR
+	/**
+	 * Whether this object was duplicated into a PIE level.
+	 */
 	bool bIsPIE = false;
-	bool bPlayerSourceNeedsUpdate = false;
 #endif
 
 	/**
@@ -173,22 +185,4 @@ protected:
 	void OnMediaOpened(FString InOpenedUrl);
 
 	void UpdateSequencesWithCurrentPlayer();
-
-#if WITH_EDITOR
-	/**
-	 * Initializes PIE events
-	 */
-	void InitEditorPlaybackStateEvent();
-
-	/**
-	 * Deinitializes PIE events
-	 */
-	void DeinitEditorPlaybackStateEvent();
-
-	/**
-	 * Called when the editor button to start and stop playback in the editor is pressed.
-	 * @param InPlaybackState
-	 */
-	void OnEditorPlaybackStateEvent(EMediaStreamPlaybackState InPlaybackState);
-#endif
 };

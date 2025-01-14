@@ -8,11 +8,10 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Logging/LogMacros.h"
 
+class IMediaStreamPlayer;
 enum class EMediaStreamPlaybackState : uint8;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMediaStream, Log, All);
-
-DECLARE_MULTICAST_DELEGATE_OneParam(FMediaStreamEditorPlaybackStateDelegate, EMediaStreamPlaybackState)
 
 /**
  * Media Stream - Content/type agnostic chainable media proxy with media player integration.
@@ -22,13 +21,12 @@ class FMediaStreamModule : public IModuleInterface
 public:
 	MEDIASTREAM_API static FMediaStreamModule& Get();
 
-	MEDIASTREAM_API FMediaStreamEditorPlaybackStateDelegate& GetEditorPlaybackStateEvent();
+	MEDIASTREAM_API bool CanOpenSourceOnLoad();
+
+	MEDIASTREAM_API bool CanAutoplay() const;
 
 	//~ Begin IModuleInterface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface
-
-private:
-	FMediaStreamEditorPlaybackStateDelegate EditorPlaybackStateDelegate;
 };

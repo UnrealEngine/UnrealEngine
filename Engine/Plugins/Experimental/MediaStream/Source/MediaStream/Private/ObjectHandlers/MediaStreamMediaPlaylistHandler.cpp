@@ -12,21 +12,21 @@ UClass* FMediaStreamMediaPlaylistHandler::GetClass()
 	return UMediaPlaylist::StaticClass();
 }
 
-UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(UMediaStream* InMediaStream, UObject* InObject, UMediaPlayer* InCurrentPlayer)
+UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams)
 {
-	if (!InMediaStream)
+	if (!InParams.MediaStream)
 	{
 		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	if (!InObject)
+	if (!InParams.Source)
 	{
 		UE_LOG(LogMediaStream, Error, TEXT("Invalid Source Object in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	UMediaPlaylist* MediaPlaylist = Cast<UMediaPlaylist>(InObject);
+	UMediaPlaylist* MediaPlaylist = Cast<UMediaPlaylist>(InParams.Source);
 
 	if (!MediaPlaylist)
 	{
@@ -34,12 +34,27 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(UMediaStrea
 		return nullptr;
 	}
 
-	if (InCurrentPlayer && InCurrentPlayer->OpenPlaylist(MediaPlaylist))
+	if (InParams.CurrentPlayer)
 	{
-		return InCurrentPlayer;
+		UMediaSource* FirstPlaylistEntry = MediaPlaylist->Get(0);
+
+		const bool bIsValidPlayer = InParams.bCanOpenSource
+			? InParams.CurrentPlayer->OpenPlaylist(MediaPlaylist)
+			: (!FirstPlaylistEntry || InParams.CurrentPlayer->CanPlaySource(FirstPlaylistEntry));
+
+		if (bIsValidPlayer)
+		{
+			return InParams.CurrentPlayer;
+		}
 	}
 
-	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InMediaStream);
+	if (!InParams.bCanOpenSource)
+	{
+		UE_LOG(LogMediaStream, Error, TEXT("Cannot create new player at the moment in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer"));
+		return nullptr;
+	}
+
+	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InParams.MediaStream);
 
 	if (!MediaPlayer->OpenPlaylist(MediaPlaylist))
 	{

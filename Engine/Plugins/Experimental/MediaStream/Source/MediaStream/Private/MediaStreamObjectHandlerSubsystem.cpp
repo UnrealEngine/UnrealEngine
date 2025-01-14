@@ -36,9 +36,9 @@ bool UMediaStreamObjectHandlerSubsystem::CanHandleObject(const UClass* InClass) 
 	return FMediaStreamObjectHandlerManager::Get().CanHandleObject(InClass);
 }
 
-UMediaPlayer* UMediaStreamObjectHandlerSubsystem::CreateMediaPlayer(UMediaStream* InMediaStream, UObject* InPlaybackSource, UMediaPlayer* InCurrentPlayer) const
+UMediaPlayer* UMediaStreamObjectHandlerSubsystem::CreateMediaPlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams) const
 {
-	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdateMediaPlayer(InMediaStream, InPlaybackSource, InCurrentPlayer);
+	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdatePlayer(InParams);
 }
 
 bool UMediaStreamObjectHandlerSubsystem::HasObjectHandler(const UClass* InClass) const

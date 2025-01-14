@@ -2,6 +2,7 @@
 
 #include "SchemeHandlers/MediaStreamSubobjectSchemeHandler.h"
 
+#include "IMediaStreamObjectHandler.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
 #include "MediaStreamObjectHandlerManager.h"
@@ -34,23 +35,23 @@ FMediaStreamSource FMediaStreamSubobjectSchemeHandler::CreateSource(UObject* InO
 	return Source;
 }
 
-UMediaPlayer* FMediaStreamSubobjectSchemeHandler::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer)
+UMediaPlayer* FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams)
 {
-	if (!IsValid(InMediaStream))
+	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateOrUpdateMediaPlayer"));
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	UObject* Subobject = ResolveSubobjectPath(InMediaStream, InMediaStream->GetSource().Path);
+	UObject* Subobject = ResolveSubobjectPath(InParams.MediaStream, InParams.MediaStream->GetSource().Path);
 
 	if (!IsValid(Subobject))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Subobject in FMediaStreamSubobjectSchemeHandler::CreateOrUpdateMediaPlayer"));
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Subobject in FMediaStreamSubobjectSchemeHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdateMediaPlayer(InMediaStream, Subobject, InCurrentPlayer);
+	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdatePlayer(InParams << Subobject);
 }
 
 UObject* FMediaStreamSubobjectSchemeHandler::ResolveSubobjectPath(UObject* InOuter, const FString& InPath)

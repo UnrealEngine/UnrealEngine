@@ -6,15 +6,46 @@
 
 #include "Containers/ContainersFwd.h"
 
+#include "IMediaStreamSchemeHandler.generated.h"
+
 class IPropertyHandle;
 class UMediaPlayer;
 class UMediaStream;
 struct FMediaStreamSource;
+struct FMediaStreamObjectHandlerCreatePlayerParams;
 
 #if WITH_EDITOR
 class IDetailGroup;
 class IPropertyTypeCustomizationUtils;
 #endif
+
+USTRUCT(BlueprintType)
+struct FMediaStreamSchemeHandlerCreatePlayerParams
+{
+	GENERATED_BODY()
+
+	/** The container for the player. */
+	UPROPERTY(BlueprintReadWrite, Category = "Media Stream")
+	TObjectPtr<UMediaStream> MediaStream;
+
+	/**
+	 * The current player to update or null.
+	 * If a player is provided, it will be re-used to open the source, if it can be.
+	 * If no player is provided, a new player will be created (if allowed).
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Media Stream")
+	TObjectPtr<UMediaPlayer> CurrentPlayer;
+
+	/**
+	 * Whether the new player can open the source or not.
+	 * If this is false, it may mean that a new player is not created or
+	 * an existing player is not updated.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Media Stream")
+	bool bCanOpenSource;
+
+	FMediaStreamObjectHandlerCreatePlayerParams operator<<(UObject* InMediaSource) const;
+};
 
 /**
  * Implement this interface to add a new scheme handler.
@@ -34,12 +65,11 @@ public:
 	virtual FMediaStreamSource CreateSource(UObject* InOuter, const FString& InPath) = 0;
 
 	/**
-	 * Creates a media player for the given Media Stream based on its source.
-	 * @param InMediaStream The Media Stream to create a player for.
-	 * @param InCurrentPlayer The current player to update or null.
-	 * @return A media player or nullptr on failure.
+	 * Create or update a UMediaPlayer for the provided source.
+	 * Note: This usually means loading the media source. @see bCanLoadSource.
+	 * @return A player or nullptr.
 	 */
-	virtual UMediaPlayer* CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer) = 0;
+	virtual UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) = 0;
 
 #if WITH_EDITOR
 	virtual void CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils) = 0;

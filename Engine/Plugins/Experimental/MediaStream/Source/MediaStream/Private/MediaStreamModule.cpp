@@ -21,9 +21,18 @@ FMediaStreamModule& FMediaStreamModule::Get()
 	return FModuleManager::Get().GetModuleChecked<FMediaStreamModule>(UE_MODULE_NAME);
 }
 
-FMediaStreamEditorPlaybackStateDelegate& FMediaStreamModule::GetEditorPlaybackStateEvent()
+bool FMediaStreamModule::CanOpenSourceOnLoad()
 {
-	return EditorPlaybackStateDelegate;
+#if WITH_EDITOR
+	return !GIsEditor;
+#else
+	return true;
+#endif
+}
+
+bool FMediaStreamModule::CanAutoplay() const
+{
+	return !GIsEditor;
 }
 
 void FMediaStreamModule::StartupModule()

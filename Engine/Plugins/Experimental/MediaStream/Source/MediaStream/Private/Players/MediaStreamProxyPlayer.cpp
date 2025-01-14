@@ -304,6 +304,22 @@ int32 UMediaStreamProxyPlayer::GetPlaylistNum() const
 	return -1;
 }
 
+bool UMediaStreamProxyPlayer::OpenSource()
+{
+	if (!bReadOnly)
+	{
+		if (UMediaStream* MediaStream = GetSourceStream())
+		{
+			if (TScriptInterface<IMediaStreamPlayer> MediaStreamPlayer = MediaStream->GetPlayer())
+			{
+				return MediaStreamPlayer->OpenSource();
+			}
+		}
+	}
+
+	return false;
+}
+
 bool UMediaStreamProxyPlayer::Play()
 {
 	if (!bReadOnly)

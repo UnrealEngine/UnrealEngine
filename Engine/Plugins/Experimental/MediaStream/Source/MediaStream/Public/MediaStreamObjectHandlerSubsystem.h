@@ -8,6 +8,7 @@
 
 class UMediaPlayer;
 class UMediaStream;
+struct FMediaStreamObjectHandlerCreatePlayerParams;
 
 /**
  * Subsystem for blueprint-style interaction with the Object Handler Manager.
@@ -41,12 +42,10 @@ public:
 	MEDIASTREAM_API bool HasObjectHandler(const UClass* InClass) const;
 
 	/**
-	 * Creates a media player for a given Media Stream and source object.
-	 * @param InMediaStream The Media Stream container.
-	 * @param InPlaybackSource The playback source.
-	 * @param InCurrentPlayer The current player to update or null.
-	 * @return A media player or nullptr on failure.
+	 * Create or update a UMediaPlayer for the provided source.
+	 * Note: This usually means loading the media source. @see bCanLoadSource.
+	 * @return A player or nullptr.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media Stream|Object")
-	MEDIASTREAM_API UMediaPlayer* CreateMediaPlayer(UMediaStream* InMediaStream, UObject* InPlaybackSource, UMediaPlayer* InCurrentPlayer) const;
+	MEDIASTREAM_API UMediaPlayer* CreateMediaPlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams) const;
 };

@@ -3,6 +3,7 @@
 #include "SchemeHandlers/MediaStreamFileSchemeHandler.h"
 
 #include "HAL/FileManager.h"
+#include "IMediaStreamObjectHandler.h"
 #include "MediaSource.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
@@ -47,19 +48,19 @@ FMediaStreamSource FMediaStreamFileSchemeHandler::CreateSource(UObject* InOuter,
 	return Source;
 }
 
-UMediaPlayer* FMediaStreamFileSchemeHandler::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer)
+UMediaPlayer* FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams)
 {
-	if (!IsValid(InMediaStream))
+	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamFileSchemeHandler::CreateOrUpdateMediaPlayer"));
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	UObject* MediaObject = InMediaStream->GetSource().Object;
+	UObject* MediaObject = InParams.MediaStream->GetSource().Object;
 
 	if (!IsValid(MediaObject))
 	{
-		MediaObject = CreateMediaSource(InMediaStream, InMediaStream->GetSource().Path);
+		MediaObject = CreateMediaSource(InParams.MediaStream, InParams.MediaStream->GetSource().Path);
 
 		if (!IsValid(MediaObject))
 		{
@@ -71,11 +72,11 @@ UMediaPlayer* FMediaStreamFileSchemeHandler::CreateOrUpdateMediaPlayer(UMediaStr
 
 	if (!IsValid(MediaSource))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Path in FMediaStreamFileSchemeHandler::CreateOrUpdateMediaPlayer [%s]"), *MediaObject->GetClass()->GetName());
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Path in FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer [%s]"), *MediaObject->GetClass()->GetName());
 		return nullptr;
 	}
 
-	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdateMediaPlayer(InMediaStream, MediaSource, InCurrentPlayer);
+	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdatePlayer(InParams << MediaSource);
 }
 
 FString FMediaStreamFileSchemeHandler::ResolveFilePath(const FString& InPath)

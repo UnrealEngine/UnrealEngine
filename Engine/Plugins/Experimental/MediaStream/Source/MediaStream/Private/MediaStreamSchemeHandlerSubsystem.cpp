@@ -42,9 +42,9 @@ TArray<FName> UMediaStreamSchemeHandlerSubsystem::GetSchemeHandlerNames() const
 	return FMediaStreamSchemeHandlerManager::Get().GetSchemeHandlerNames();
 }
 
-UMediaPlayer* UMediaStreamSchemeHandlerSubsystem::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer) const
+UMediaPlayer* UMediaStreamSchemeHandlerSubsystem::CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) const
 {
-	return FMediaStreamSchemeHandlerManager::Get().CreateOrUpdateMediaPlayer(InMediaStream, InCurrentPlayer);
+	return FMediaStreamSchemeHandlerManager::Get().CreateOrUpdatePlayer(InParams);
 }
 
 FMediaStreamSource UMediaStreamSchemeHandlerSubsystem::CreateSource(UObject* InOuter, FName InScheme, const FString& InPath) const

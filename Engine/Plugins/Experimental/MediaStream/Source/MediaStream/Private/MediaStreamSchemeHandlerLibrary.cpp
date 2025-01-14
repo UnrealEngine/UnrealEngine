@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "IMediaStreamObjectHandler.h"
 #if WITH_EDITOR
 
 #include "IMediaStreamSchemeHandler.h"
@@ -7,6 +8,17 @@
 #include "MediaStreamSchemeHandlerManager.h"
 #include "MediaStreamSource.h"
 #include "PropertyHandle.h"
+
+FMediaStreamObjectHandlerCreatePlayerParams FMediaStreamSchemeHandlerCreatePlayerParams::operator<<(UObject* InMediaSource) const
+{
+	FMediaStreamObjectHandlerCreatePlayerParams NewParams;
+	NewParams.MediaStream = MediaStream;
+	NewParams.Source = InMediaSource;
+	NewParams.CurrentPlayer = CurrentPlayer;
+	NewParams.bCanOpenSource = bCanOpenSource;
+
+	return NewParams;
+}
 
 FMediaStreamSource* FMediaStreamSchemeHandlerLibrary::GetStreamSourcePtr(TWeakPtr<IPropertyHandle> InPropertyHandleWeak)
 {

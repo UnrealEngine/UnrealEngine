@@ -46,6 +46,7 @@ public:
 	virtual int32 GetPlaylistIndex() const override;
 	virtual int32 GetPlaylistNum() const override;
 	virtual UMediaStream* GetSourceStream() const override;
+	virtual bool OpenSource() override;
 	virtual bool Play() override;
 	virtual bool Pause() override;
 	virtual bool Rewind() override;

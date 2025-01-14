@@ -2,13 +2,17 @@
 
 #include "MediaStreamEditorToolbar.h"
 
+#include "Editor.h"
+#include "IMediaStreamPlayer.h"
+#include "MediaStream.h"
+#include "MediaStreamEditorSequencerLibrary.h"
 #include "MediaStreamEditorStyle.h"
-#include "MediaStreamModule.h"
 #include "Misc/Attribute.h"
 #include "Textures/SlateIcon.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "MediaStreamEditorToolbar"
 
@@ -26,11 +30,14 @@ FMediaStreamEditorToolbar& FMediaStreamEditorToolbar::Get()
 
 void FMediaStreamEditorToolbar::Integrate()
 {
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FMediaStreamEditorToolbar::OnEditorMapCleanup);
 	ExtendLevelEditorToolbar();
 }
 
 void FMediaStreamEditorToolbar::Disintegrate()
 {
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	UnextendLevelEditorToolbar();
 }
 
 void FMediaStreamEditorToolbar::ExtendLevelEditorToolbar()
@@ -60,7 +67,7 @@ void FMediaStreamEditorToolbar::ExtendLevelEditorToolbar()
 		TEXT("ToggleMediaStream"),
 		FToolUIActionChoice(Action),
 		FText::GetEmpty(),
-		LOCTEXT("MediaStreamToolTip", "Start or stop all Media Streams."),
+		LOCTEXT("MediaStreamToolTip", "Open, start and stop all Media Streams."),
 		TAttribute<FSlateIcon>::CreateRaw(this, &FMediaStreamEditorToolbar::GetIcon)
 	));
 }
@@ -88,6 +95,12 @@ void FMediaStreamEditorToolbar::UnextendLevelEditorToolbar()
 
 void FMediaStreamEditorToolbar::OnToolbarButtonClicked(const FToolMenuContext& InContext)
 {
+	if (!bHasTriggeredLoadAll)
+	{
+		LoadAllSources();
+		return;
+	}
+
 	switch (EditorPlaybackState)
 	{
 		case EMediaStreamPlaybackState::Pause:
@@ -102,13 +115,40 @@ void FMediaStreamEditorToolbar::OnToolbarButtonClicked(const FToolMenuContext& I
 			return;
 	}
 
-	FMediaStreamModule::Get().GetEditorPlaybackStateEvent().Broadcast(EditorPlaybackState);
+	for (UMediaStream* MediaStream : TObjectRange<UMediaStream>())
+	{
+		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		{
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+			{
+				switch (EditorPlaybackState)
+				{
+					case EMediaStreamPlaybackState::Pause:
+						MediaStreamPlayer->Pause();
+						break;
+
+					case EMediaStreamPlaybackState::Play:
+						MediaStreamPlayer->Play();
+						break;
+
+					default:
+						break;
+				}
+			}
+		}
+	}
 }
 
 FSlateIcon FMediaStreamEditorToolbar::GetIcon() const
 {
+	static const FSlateIcon OpenButton = FSlateIcon(FMediaStreamEditorStyle::Get()->GetStyleSetName(), TEXT("MediaStreamEditor.OpenMedia"));
 	static const FSlateIcon PlayButton = FSlateIcon(FMediaStreamEditorStyle::Get()->GetStyleSetName(), TEXT("MediaStreamEditor.PlayMedia"));
 	static const FSlateIcon PauseButton = FSlateIcon(FMediaStreamEditorStyle::Get()->GetStyleSetName(), TEXT("MediaStreamEditor.PauseMedia"));
+
+	if (!bHasTriggeredLoadAll)
+	{
+		return OpenButton;
+	}
 
 	switch (EditorPlaybackState)
 	{
@@ -121,6 +161,24 @@ FSlateIcon FMediaStreamEditorToolbar::GetIcon() const
 		default:
 			return FSlateIcon();
 	}
+}
+
+void FMediaStreamEditorToolbar::LoadAllSources()
+{
+	bHasTriggeredLoadAll = true;
+
+	for (UMediaStream* MediaStream : TObjectRange<UMediaStream>())
+	{
+		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+		{
+			MediaStreamPlayer->OpenSource();
+		}
+	}
+}
+
+void FMediaStreamEditorToolbar::OnEditorMapCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
+{
+	bHasTriggeredLoadAll = false;
 }
 
 #undef LOCTEXT_NAMESPACE

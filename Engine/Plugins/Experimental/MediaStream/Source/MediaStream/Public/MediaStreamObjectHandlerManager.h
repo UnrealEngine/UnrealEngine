@@ -10,6 +10,7 @@
 class IMediaStreamObjectHandler;
 class UMediaPlayer;
 class UMediaStream;
+struct FMediaStreamObjectHandlerCreatePlayerParams;
 struct FMediaStreamSource;
 
 /**
@@ -184,13 +185,11 @@ public:
 	}
 
 	/**
-	 * Creates a media player for a given Media Stream and source object.
-	 * @param InMediaStream The Media Stream container.
-	 * @param InSourceObject The playback source.
-	 * @param InCurrentPlayer The current player to update or null.
-	 * @return A media player or nullptr on failure.
+	 * Create or update a UMediaPlayer for the provided source.
+	 * Note: This usually means loading the media source. @see bCanLoadSource.
+	 * @return A player or nullptr.
 	 */
-	MEDIASTREAM_API UMediaPlayer* CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UObject* InSourceObject, UMediaPlayer* InCurrentPlayer) const;
+	MEDIASTREAM_API UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams) const;
 
 private:
 	TMap<FName, TSharedRef<IMediaStreamObjectHandler>> Handlers;

@@ -32,7 +32,7 @@ FMediaStreamSource FMediaStreamManagedSchemeHandler::CreateSource(UObject* InOut
 	return Source;
 }
 
-UMediaPlayer* FMediaStreamManagedSchemeHandler::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer)
+UMediaPlayer* FMediaStreamManagedSchemeHandler::CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams)
 {
 	// TODO: Get player from media source manager
 	return nullptr;

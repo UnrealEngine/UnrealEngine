@@ -10,6 +10,6 @@ public:
 	static UClass* GetClass();
 
 	//~ Begin IMediaStreamObjectHandler
-	virtual UMediaPlayer* CreateOrUpdatePlayer(UMediaStream* InMediaStream, UObject* InObject, UMediaPlayer* InCurrentPlayer) override;
+	virtual UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams) override;
 	//~ End IMediaStreamObjectHandler
 };

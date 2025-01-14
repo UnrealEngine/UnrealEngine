@@ -2,6 +2,7 @@
 
 #include "SchemeHandlers/MediaStreamAssetSchemeHandler.h"
 
+#include "IMediaStreamObjectHandler.h"
 #include "MediaSource.h"
 #include "MediaStream.h"
 #include "MediaStreamModule.h"
@@ -53,23 +54,23 @@ FMediaStreamSource FMediaStreamAssetSchemeHandler::CreateSource(UObject* InOuter
 	return Source;
 }
 
-UMediaPlayer* FMediaStreamAssetSchemeHandler::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer)
+UMediaPlayer* FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams)
 {
-	if (!IsValid(InMediaStream))
+	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamAssetSchemeHandler::CreateOrUpdateMediaPlayer"));
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	const FMediaStreamSource& Source = InMediaStream->GetSource();
+	const FMediaStreamSource& Source = InParams.MediaStream->GetSource();
 
 	if (!IsValid(Source.Object))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Asset in FMediaStreamAssetSchemeHandler::CreateOrUpdateMediaPlayer"));
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Asset in FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdateMediaPlayer(InMediaStream, Source.Object, InCurrentPlayer);
+	return FMediaStreamObjectHandlerManager::Get().CreateOrUpdatePlayer(InParams << Source.Object);
 }
 
 UObject* FMediaStreamAssetSchemeHandler::ResolveAsset(const FString& InPath)
@@ -143,6 +144,7 @@ void FMediaStreamAssetSchemeHandler::AddAssetSelector(TSharedRef<IPropertyHandle
 		.ThumbnailPool(InCustomizationUtils.GetThumbnailPool())
 		.DisplayThumbnail(true)
 		.AllowedClass(UMediaSource::StaticClass())
+		.PropertyHandle(InPropertyHandle)
 	];
 }
 

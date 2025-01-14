@@ -18,6 +18,7 @@ public:
 	void Disintegrate();
 
 private:
+	bool bHasTriggeredLoadAll = false;
 	EMediaStreamPlaybackState EditorPlaybackState = EMediaStreamPlaybackState::Pause;
 
 	void ExtendLevelEditorToolbar();
@@ -27,4 +28,8 @@ private:
 	void OnToolbarButtonClicked(const FToolMenuContext& InContext);
 
 	FSlateIcon GetIcon() const;
+
+	void LoadAllSources();
+
+	void OnEditorMapCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 };

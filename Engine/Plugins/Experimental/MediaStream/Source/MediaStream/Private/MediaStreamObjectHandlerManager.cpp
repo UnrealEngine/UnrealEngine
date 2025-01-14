@@ -40,66 +40,83 @@ bool FMediaStreamObjectHandlerManager::CanHandleObject(const UObject* InObject) 
 	return CanHandleObject(InObject->GetClass());
 }
 
-UMediaPlayer* FMediaStreamObjectHandlerManager::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UObject* InSourceObject, UMediaPlayer* InCurrentPlayer) const
+UMediaPlayer* FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams) const
 {
-	if (!IsValid(InMediaStream))
+	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FUMediaStreamObjectHandlerManager::CreateOrUpdateMediaPlayer"));
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	if (!IsValid(InSourceObject))
+	if (!IsValid(InParams.Source))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Object in FUMediaStreamObjectHandlerManager::CreateOrUpdateMediaPlayer"));
+		UE_LOG(LogMediaStream, Error, TEXT("Invalid Object in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	if (InCurrentPlayer)
+	if (InParams.CurrentPlayer)
 	{
-		if (UMediaSource* MediaSource = Cast<UMediaSource>(InSourceObject))
+		if (UMediaSource* MediaSource = Cast<UMediaSource>(InParams.Source))
 		{
-			if (InCurrentPlayer->OpenSource(MediaSource))
+			const bool bIsValidPlayer = InParams.bCanOpenSource
+				? InParams.CurrentPlayer->OpenSource(MediaSource)
+				: InParams.CurrentPlayer->CanPlaySource(MediaSource);
+
+			if (bIsValidPlayer)
 			{
-				return InCurrentPlayer;
+				return InParams.CurrentPlayer;
 			}
 		}
-		else if (UMediaPlaylist* Playlist = Cast<UMediaPlaylist>(InSourceObject))
+		else if (UMediaPlaylist* Playlist = Cast<UMediaPlaylist>(InParams.Source))
 		{
-			if (InCurrentPlayer->OpenPlaylist(Playlist))
+			UMediaSource* FirstPlaylistEntry = Playlist->Get(0);
+
+			const bool bIsValidPlayer = InParams.bCanOpenSource
+				? InParams.CurrentPlayer->OpenPlaylist(Playlist)
+				: (!FirstPlaylistEntry || InParams.CurrentPlayer->CanPlaySource(FirstPlaylistEntry));
+
+			if (bIsValidPlayer)
 			{
-				return InCurrentPlayer;
+				return InParams.CurrentPlayer;
 			}
 		}
 	}
 
-	if (TSharedPtr<IMediaStreamObjectHandler> Handler = GetHandler(InSourceObject->GetClass()))
+	if (TSharedPtr<IMediaStreamObjectHandler> Handler = GetHandler(InParams.Source->GetClass()))
 	{
-		UMediaPlayer* MediaPlayer = Handler->CreateOrUpdatePlayer(InMediaStream, InSourceObject, InCurrentPlayer);
+		UMediaPlayer* MediaPlayer = Handler->CreateOrUpdatePlayer(InParams);
 
 		if (!MediaPlayer)
 		{
-			UE_LOG(LogMediaStream, Error, TEXT("Failed to create Media Player in FUMediaStreamObjectHandlerManager::CreateOrUpdateMediaPlayer [%s] [%s]"), *InSourceObject->GetClass()->GetName(), *InSourceObject->GetName());
+			UE_LOG(LogMediaStream, Error, TEXT("Failed to create Media Player in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
 			return nullptr;
 		}
 
 		return MediaPlayer;
+	}
+
+	// We cannot allow players to open sources, which we cannot control beyond this point.
+	if (!InParams.bCanOpenSource)
+	{
+		UE_LOG(LogMediaStream, Error, TEXT("Cannot use Media Assets Module to create player at the moment in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
+		return nullptr;
 	}
 
 	if (IMediaAssetsModule* MediaAssetsModule = FModuleManager::LoadModulePtr<IMediaAssetsModule>("MediaAssets"))
 	{
 		UObject* PlayerProxy = nullptr;
-		UMediaPlayer* MediaPlayer = MediaAssetsModule->GetPlayerFromObject(InSourceObject, PlayerProxy);
+		UMediaPlayer* MediaPlayer = MediaAssetsModule->GetPlayerFromObject(InParams.Source, PlayerProxy);
 
 		if (!MediaPlayer)
 		{
-			UE_LOG(LogMediaStream, Error, TEXT("No player for Object in FUMediaStreamObjectHandlerManager::CreateOrUpdateMediaPlayer [%s] [%s]"), *InSourceObject->GetClass()->GetName(), *InSourceObject->GetName());
+			UE_LOG(LogMediaStream, Error, TEXT("No player for Object in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
 			return nullptr;
 		}
 
 		return MediaPlayer;
 	}
 
-	UE_LOG(LogMediaStream, Error, TEXT("Unable to get Media Assets Module in FUMediaStreamObjectHandlerManager::CreateOrUpdateMediaPlayer [%s] [%s]"), *InSourceObject->GetClass()->GetName(), *InSourceObject->GetName());
+	UE_LOG(LogMediaStream, Error, TEXT("Unable to get Media Assets Module in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
 	return nullptr;
 }
 

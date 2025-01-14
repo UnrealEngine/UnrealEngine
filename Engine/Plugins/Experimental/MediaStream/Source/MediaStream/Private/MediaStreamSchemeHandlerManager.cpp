@@ -68,18 +68,18 @@ TSharedPtr<IMediaStreamSchemeHandler> FMediaStreamSchemeHandlerManager::GetHandl
 	return nullptr;
 }
 
-UMediaPlayer* FMediaStreamSchemeHandlerManager::CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer) const
+UMediaPlayer* FMediaStreamSchemeHandlerManager::CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) const
 {
-	const FMediaStreamSource& Source = InMediaStream->GetSource();
+	const FMediaStreamSource& Source = InParams.MediaStream->GetSource();
 	const TSharedRef<IMediaStreamSchemeHandler>* HandlerPtr = Handlers.Find(Source.Scheme);
 
 	if (!HandlerPtr)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("No handler for scheme in FMediaStreamSchemeHandlerManager::CreateOrUpdateMediaPlayer [%s]"), *Source.Scheme.ToString());
+		UE_LOG(LogMediaStream, Error, TEXT("No handler for scheme in FMediaStreamSchemeHandlerManager::CreateOrUpdatePlayer [%s]"), *Source.Scheme.ToString());
 		return nullptr;
 	}
 
-	return (*HandlerPtr)->CreateOrUpdateMediaPlayer(InMediaStream, InCurrentPlayer);
+	return (*HandlerPtr)->CreateOrUpdatePlayer(InParams);
 }
 
 FMediaStreamSource FMediaStreamSchemeHandlerManager::CreateSource(UObject* InOuter, FName InScheme, const FString& InPath) const

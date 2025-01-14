@@ -18,7 +18,7 @@ public:
 
 	//~ Begin IMediaStreamSchemeHandler
 	virtual FMediaStreamSource CreateSource(UObject* InOuter, const FString& InPath) override;
-	virtual UMediaPlayer* CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer) override;
+	virtual UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) override;
 
 #if WITH_EDITOR
 	virtual void CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;

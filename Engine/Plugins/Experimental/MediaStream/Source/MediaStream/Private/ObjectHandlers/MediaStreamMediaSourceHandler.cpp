@@ -13,21 +13,21 @@ UClass* FMediaStreamMediaSourceHandler::GetClass()
 	return UMediaSource::StaticClass();
 }
 
-UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(UMediaStream* InMediaStream, UObject* InObject, UMediaPlayer* InCurrentPlayer)
+UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams)
 {
-	if (!InMediaStream)
+	if (!InParams.MediaStream)
 	{
 		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	if (!InObject)
+	if (!InParams.Source)
 	{
 		UE_LOG(LogMediaStream, Error, TEXT("Invalid Source Object in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	IMediaStreamPlayer* MediaStreamPlayer = InMediaStream->GetPlayer().GetInterface();
+	IMediaStreamPlayer* MediaStreamPlayer = InParams.MediaStream->GetPlayer().GetInterface();
 
 	if (!MediaStreamPlayer)
 	{
@@ -35,7 +35,7 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(UMediaStream*
 		return nullptr;
 	}
 
-	UMediaSource* MediaSource = Cast<UMediaSource>(InObject);
+	UMediaSource* MediaSource = Cast<UMediaSource>(InParams.Source);
 
 	if (!MediaSource)
 	{
@@ -43,12 +43,25 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(UMediaStream*
 		return nullptr;
 	}
 
-	if (InCurrentPlayer && InCurrentPlayer->OpenSource(MediaSource))
+	if (InParams.CurrentPlayer)
 	{
-		return InCurrentPlayer;
+		const bool bIsValidPlayer = InParams.bCanOpenSource
+			? InParams.CurrentPlayer->OpenSource(MediaSource)
+			: InParams.CurrentPlayer->CanPlaySource(MediaSource);
+
+		if (bIsValidPlayer)
+		{
+			return InParams.CurrentPlayer;
+		}
 	}
 
-	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InMediaStream, NAME_None, RF_Transactional);
+	if (!InParams.bCanOpenSource)
+	{
+		UE_LOG(LogMediaStream, Error, TEXT("Cannot create new player at the moment in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		return nullptr;
+	}
+
+	UMediaPlayer* MediaPlayer = NewObject<UMediaPlayer>(InParams.MediaStream, NAME_None, RF_Transactional);
 	const FMediaPlayerOptions Options = MediaStreamPlayer->GetPlayerConfig().CreateOptions(MediaStreamPlayer->GetRequestedSeekTime());
 
 	if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))

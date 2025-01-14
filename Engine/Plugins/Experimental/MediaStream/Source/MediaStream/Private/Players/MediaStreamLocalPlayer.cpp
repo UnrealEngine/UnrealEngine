@@ -3,6 +3,7 @@
 #include "Players/MediaStreamLocalPlayer.h"
 
 #include "CoreGlobals.h"
+#include "IMediaStreamSchemeHandler.h"
 #include "LevelSequence.h"
 #include "MediaPlaylist.h"
 #include "MediaStream.h"
@@ -49,10 +50,6 @@ void UMediaStreamLocalPlayer::Deinitialize()
 {
 	DeinitPlayer();
 	DeinitTexture();
-
-#if WITH_EDITOR
-	DeinitEditorPlaybackStateEvent();
-#endif
 }
 
 #if WITH_EDITOR
@@ -136,6 +133,8 @@ void UMediaStreamLocalPlayer::PostLoad()
 {
 	Super::PostLoad();
 
+	bAllowOpenSource = FMediaStreamModule::Get().CanOpenSourceOnLoad();
+
 	Initialize();
 }
 
@@ -155,9 +154,7 @@ void UMediaStreamLocalPlayer::BeginDestroy()
 
 void UMediaStreamLocalPlayer::OnSourceChanged(const FMediaStreamSource& InSource)
 {
-#if WITH_EDITOR
-	bPlayerSourceNeedsUpdate = true;
-#endif
+	bPlayerNeedsUpdate = true;
 
 	Initialize();
 }
@@ -230,23 +227,30 @@ void UMediaStreamLocalPlayer::ApplyPlayerConfig()
 
 	// Stop media playing on open in the editor (only in PIE)
 #if WITH_EDITOR
-	bool bOverridePlayOnOpen = GIsEditor && !bIsPIE; // Handle -game
-	bool bInitialPlayOnOpen = PlayerConfig.bPlayOnOpen;
+	const bool bOverridePlayOnOpen = !bIsPIE && !FMediaStreamModule::Get().CanAutoplay();
+#else
+	const bool bOverridePlayOnOpen = !FMediaStreamModule::Get().CanAutoplay();
+#endif
+
+	if (!bOverridePlayOnOpen)
+	{
+		PlayerConfig.ApplyConfig(*Player);
+		return;
+	}
+
+	const bool bInitialPlayOnOpen = PlayerConfig.bPlayOnOpen;
 
 	if (bOverridePlayOnOpen)
 	{
 		PlayerConfig.bPlayOnOpen = false;
 	}
-#endif
 
 	PlayerConfig.ApplyConfig(*Player);
 
-#if WITH_EDITOR
 	if (bOverridePlayOnOpen)
 	{
 		PlayerConfig.bPlayOnOpen = bInitialPlayOnOpen;
 	}
-#endif
 }
 
 float UMediaStreamLocalPlayer::GetRequestedSeekTime() const
@@ -295,12 +299,17 @@ bool UMediaStreamLocalPlayer::ApplyPlaybackState()
 			case EMediaStreamPlaybackState::Play:
 				if (UMediaTimeStampInfo* TimeStamp = Player->GetTimeStamp())
 				{
-					const double TotalTime = Player->GetDuration().GetTotalSeconds();
-					const double CurrentTime = TimeStamp->Time.GetTotalSeconds();
+					const float FrameRate = Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
 
-					if (!PlayerConfig.bLooping && FMath::IsNearlyEqual(TotalTime, CurrentTime, Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE) * 0.5))
+					if (!FMath::IsNearlyZero(FrameRate))
 					{
-						Player->Seek(0);
+						const double TotalTime = Player->GetDuration().GetTotalSeconds();
+						const double CurrentTime = TimeStamp->Time.GetTotalSeconds();
+
+						if (!PlayerConfig.bLooping && FMath::Abs(TotalTime - CurrentTime) < (2.0 / FrameRate))
+						{
+							Player->Seek(0);
+						}
 					}
 				}
 
@@ -351,6 +360,15 @@ int32 UMediaStreamLocalPlayer::GetPlaylistNum() const
 UMediaStream* UMediaStreamLocalPlayer::GetSourceStream() const
 {
 	return GetMediaStream();
+}
+
+bool UMediaStreamLocalPlayer::OpenSource()
+{
+	bAllowOpenSource = true;
+	bPlayerNeedsUpdate = true;
+	InitPlayer();
+
+	return Player && !Player->IsClosed();
 }
 
 bool UMediaStreamLocalPlayer::Play()
@@ -446,10 +464,6 @@ void UMediaStreamLocalPlayer::Initialize()
 {
 	InitTexture();
 	InitPlayer();
-
-#if WITH_EDITOR
-	InitEditorPlaybackStateEvent();
-#endif
 }
 
 void UMediaStreamLocalPlayer::InitTexture()
@@ -466,29 +480,22 @@ void UMediaStreamLocalPlayer::DeinitTexture()
 
 void UMediaStreamLocalPlayer::InitPlayer()
 {
-#if WITH_EDITOR
 	UMediaPlayer* CurrentPlayer = Player.Get();
 
-	if (bPlayerSourceNeedsUpdate || !IsValid(Player))
+	if (bPlayerNeedsUpdate || !IsValid(Player))
 	{
-		Player = FMediaStreamSchemeHandlerManager::Get().CreateOrUpdateMediaPlayer(GetMediaStream(), Player.Get());
-		bPlayerSourceNeedsUpdate = false;
+#if WITH_EDITOR
+		Player = FMediaStreamSchemeHandlerManager::Get().CreateOrUpdatePlayer({GetMediaStream(), Player.Get(), bIsPIE || bAllowOpenSource});
+#else
+		Player = FMediaStreamSchemeHandlerManager::Get().CreateOrUpdatePlayer({GetMediaStream(), Player.Get(), bAllowOpenSource});
+#endif
+		bPlayerNeedsUpdate = false;
 	}	
 
 	if (CurrentPlayer != Player)
 	{
 		UpdateSequencesWithCurrentPlayer();
 	}
-#else
-	if (!IsValid(Player))
-	{
-		return;
-	}
-	else
-	{
-		UpdateSequencesWithCurrentPlayer();
-	}
-#endif
 
 	const bool bIsPlayerValid = IsValid(Player);
 
@@ -563,21 +570,21 @@ void UMediaStreamLocalPlayer::UpdateSequencesWithCurrentPlayer()
 			continue;
 		}
 
-		ULevelSequence* LevelSequence = Cast<ULevelSequence>(MovieScene->GetOuter());
+		UMovieSceneSequence* MovieSequence = Cast<UMovieSceneSequence>(MovieScene->GetOuter());
 
-		if (!LevelSequence)
+		if (!MovieSequence)
 		{
 			continue;
 		}
 
-		UWorld* World = LevelSequence->GetWorld();
+		UWorld* World = MovieSequence->GetWorld();
 
 		if (!World)
 		{
 			continue;
 		}
 
-		const FMovieSceneBindingReferences* References = LevelSequence->GetBindingReferences();
+		const FMovieSceneBindingReferences* References = MovieSequence->GetBindingReferences();
 
 		if (!References)
 		{
@@ -594,56 +601,8 @@ void UMediaStreamLocalPlayer::UpdateSequencesWithCurrentPlayer()
 			continue;
 		}
 
-		Section->ExternalMediaPlayer = Player;
+		Section->bUseExternalMediaPlayer = true;
+		Section->ExternalMediaPlayer = Player;		
+		Section->TryModify();
 	}
 }
-
-#if WITH_EDITOR
-void UMediaStreamLocalPlayer::InitEditorPlaybackStateEvent()
-{
-	if (!GIsEditor)
-	{
-		return;
-	}
-
-	FMediaStreamEditorPlaybackStateDelegate::RegistrationType& PIEEvent = FMediaStreamModule::Get().GetEditorPlaybackStateEvent();
-
-	if (!PIEEvent.IsBoundToObject(this))
-	{
-		PIEEvent.AddUObject(this, &UMediaStreamLocalPlayer::OnEditorPlaybackStateEvent);
-	}
-}
-
-void UMediaStreamLocalPlayer::DeinitEditorPlaybackStateEvent()
-{
-	if (!GIsEditor)
-	{
-		return;
-	}
-
-	FMediaStreamModule::Get().GetEditorPlaybackStateEvent().RemoveAll(this);
-}
-
-void UMediaStreamLocalPlayer::OnEditorPlaybackStateEvent(EMediaStreamPlaybackState InPlaybackState)
-{
-	if (bIsPIE || PlaybackState == EMediaStreamPlaybackState::Pause || !IsValid(Player))
-	{
-		return;
-	}
-
-	if (InPlaybackState == EMediaStreamPlaybackState::Play)
-	{
-		if (!FMath::IsNearlyZero(PlayerConfig.Rate))
-		{
-			Player->SetRate(PlayerConfig.Rate);
-		}
-	}
-	else if (InPlaybackState == EMediaStreamPlaybackState::Pause)
-	{
-		if (!FMath::IsNearlyZero(Player->GetRate()))
-		{
-			Player->Pause();
-		}
-	}
-}
-#endif

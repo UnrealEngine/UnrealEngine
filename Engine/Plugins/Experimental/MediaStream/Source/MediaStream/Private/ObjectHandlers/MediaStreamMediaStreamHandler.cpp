@@ -12,21 +12,21 @@ UClass* FMediaStreamMediaStreamHandler::GetClass()
 	return UMediaStream::StaticClass();
 }
 
-UMediaPlayer* FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer(UMediaStream* InMediaStream, UObject* InObject, UMediaPlayer* InCurrentPlayer)
+UMediaPlayer* FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer(const FMediaStreamObjectHandlerCreatePlayerParams& InParams)
 {
-	if (!InMediaStream)
+	if (!InParams.MediaStream)
 	{
 		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	if (!InObject)
+	if (!InParams.Source)
 	{
 		UE_LOG(LogMediaStream, Error, TEXT("Invalid Source Object in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer"));
 		return nullptr;
 	}
 
-	UMediaStream* MediaStream = Cast<UMediaStream>(InObject);
+	UMediaStream* MediaStream = Cast<UMediaStream>(InParams.Source);
 
 	if (!MediaStream)
 	{

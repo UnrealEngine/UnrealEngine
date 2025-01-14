@@ -218,6 +218,9 @@ bool UMediaStream::ApplySource()
 			if (IMediaStreamPlayer* Player = Cast<IMediaStreamPlayer>(PlayerObject))
 			{
 				Player->Deinitialize();
+				Player->OnSourceChanged(Source);
+
+				OnPlayerChanged.Broadcast(this, PlayerObject);
 			}
 		}
 

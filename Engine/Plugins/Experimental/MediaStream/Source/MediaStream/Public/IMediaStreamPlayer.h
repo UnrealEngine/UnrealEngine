@@ -162,6 +162,13 @@ public:
 	virtual UMediaStream* GetSourceStream() const = 0;
 
 	/**
+	 * Opens the source if it is not already opened.
+	 * @return True if successful.
+	 */
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Media Stream|Player")
+	virtual bool OpenSource() = 0;
+
+	/**
 	 * Continues play of the current media.
 	 * @return True if successful.
 	 */

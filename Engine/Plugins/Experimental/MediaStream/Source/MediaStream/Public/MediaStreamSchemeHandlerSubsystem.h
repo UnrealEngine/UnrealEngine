@@ -7,14 +7,11 @@
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
 
-#if WITH_EDITOR
-#include "Templates/SharedPointerFwd.h"
-#endif
-
 #include "MediaStreamSchemeHandlerSubsystem.generated.h"
 
 class UMediaPlayer;
 class UMediaStream;
+struct FMediaStreamSchemeHandlerCreatePlayerParams;
 struct FMediaStreamSource;
 
 /**
@@ -57,11 +54,10 @@ public:
 	FMediaStreamSource CreateSource(UObject* InOuter, FName InScheme, const FString& InPath) const;
 
 	/**
-	 * Creates a media player for the given Media Stream based on its source.
-	 * @param InMediaStream The Media Stream to create a player for.
-	 * @param InCurrentPlayer
-	 * @return A media player or nullptr on failure.
+	 * Create or update a UMediaPlayer for the provided source.
+	 * Note: This usually means loading the media source. @see bCanLoadSource.
+	 * @return A player or nullptr.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media Stream|Scheme")
-	MEDIASTREAM_API UMediaPlayer* CreateOrUpdateMediaPlayer(UMediaStream* InMediaStream, UMediaPlayer* InCurrentPlayer) const;
+	MEDIASTREAM_API UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) const;
 };
