@@ -36,6 +36,27 @@ UDynamicMesh* UGeometryScriptLibrary_MeshTransformFunctions::TransformMesh(
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshTransformFunctions::InverseTransformMesh(
+	UDynamicMesh* TargetMesh,
+	FTransform Transform,
+	bool bFixOrientationForNegativeScale,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("InverseTransformMesh_InvalidInput", "InverseTransformMesh: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	// todo: publish correct change types
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
+	{
+		MeshTransforms::ApplyTransformInverse(EditMesh, (FTransformSRT3d)Transform, bFixOrientationForNegativeScale);
+
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshTransformFunctions::TranslateMesh(
@@ -143,6 +164,37 @@ UDynamicMesh* UGeometryScriptLibrary_MeshTransformFunctions::TransformMeshSelect
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshTransformFunctions::InverseTransformMeshSelection(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptMeshSelection Selection,
+	FTransform Transform,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("InverseTransformMeshSelection_InvalidInput", "InverseTransformMeshSelection: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	// todo: publish correct change types
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
+	{
+		TArray<int32> Vertices;
+		Selection.ConvertToMeshIndexArray(EditMesh, Vertices, EGeometryScriptIndexType::Vertex);
+		for ( int32 vid : Vertices)
+		{
+			if (EditMesh.IsVertex(vid))
+			{
+				EditMesh.SetVertex(vid, Transform.InverseTransformPosition( EditMesh.GetVertex(vid) ) );
+			}
+		}
+
+		// normals?
+
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshTransformFunctions::TranslateMeshSelection(

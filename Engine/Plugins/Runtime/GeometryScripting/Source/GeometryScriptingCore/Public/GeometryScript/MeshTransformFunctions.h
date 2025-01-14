@@ -29,6 +29,17 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
+	 * Applies the inverse of the provided Transform to the TargetMesh
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta = (ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	InverseTransformMesh(
+		UDynamicMesh* TargetMesh,
+		FTransform Transform,
+		bool bFixOrientationForNegativeScale = true,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
 	* Applies the provided Translation to the vertices of a Mesh.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod))
@@ -69,6 +80,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
 	TransformMeshSelection(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection Selection,
+		FTransform Transform,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Applies the inverse of the given Transform to the vertices identified by the Selection of the TargetMesh.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Transforms", meta=(ScriptMethod, AdvancedDisplay = "bFixOrientationForNegativeScale"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	InverseTransformMeshSelection(
 		UDynamicMesh* TargetMesh,
 		FGeometryScriptMeshSelection Selection,
 		FTransform Transform,
