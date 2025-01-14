@@ -1,0 +1,256 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Compute/PCGComputeKernel.h"
+
+#include "PCGModule.h"
+#include "PCGSettings.h"
+#include "Compute/PCGComputeGraph.h"
+#include "Compute/PCGDataBinding.h"
+#include "Compute/PCGPinPropertiesGPU.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeKernel)
+
+#define LOCTEXT_NAMESPACE "PCGComputeKernel"
+
+namespace PCGComputeKernel
+{
+	static TAutoConsoleVariable<bool> CVarWarnOnOverridePinUsage(
+		TEXT("pcg.Graph.GPU.WarnOnOverridePinUsage"),
+		true,
+		TEXT("Enables warnings when parameters are overidden on GPU nodes."));
+}
+
+void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const
+{
+	check(InBinding);
+
+	const FPCGPinPropertiesGPUStruct& Props = OutputPinProps.PropertiesGPU;
+
+	if (Props.InitializationMode == EPCGPinInitMode::FromInputPins)
+	{
+		TArray<FName> InitPins;
+		TArray<FPCGDataCollectionDesc> InputDescs;
+
+		for (FName PinToInitFrom : Props.PinsToInititalizeFrom)
+		{
+			if (const FPCGPinProperties* InputPinProps = InInputPinProps.FindByPredicate([PinToInitFrom](const FPCGPinProperties& InProps) { return InProps.Label == PinToInitFrom; }))
+			{
+				InitPins.Emplace(PinToInitFrom);
+
+				FPCGDataCollectionDesc& InputDesc = InputDescs.AddDefaulted_GetRef();
+				ensure(InBinding->GetKernelPinDataDesc_GameThread(this, PinToInitFrom, /*bIsInputPin=*/true, InputDesc));
+			}
+		}
+
+		const int NumInitPins = InitPins.Num();
+		check(NumInitPins == InputDescs.Num());
+
+		// Copies unique (non-reserved) attribute descriptions from 'InDataDesc' to 'OutDataDesc'.
+		auto AddAttributesFromData = [](const FPCGDataDesc& InDataDesc, FPCGDataDesc& OutDataDesc)
+		{
+			for (const FPCGKernelAttributeDesc& InAttrDesc : InDataDesc.AttributeDescs)
+			{
+				if (InAttrDesc.Index >= PCGComputeConstants::NUM_RESERVED_ATTRS
+					&& !OutDataDesc.AttributeDescs.ContainsByPredicate([InAttrDesc](const FPCGKernelAttributeDesc& OutAttrDesc)
+						{
+							// Note: We shouldn't need to check for uniqueness of attr Index, since attributes should all have unique index via
+							// the GlobalAttributeLookupTable
+							return InAttrDesc.Name == OutAttrDesc.Name;
+						}))
+				{
+					OutDataDesc.AttributeDescs.Emplace(InAttrDesc);
+				}
+			}
+		};
+
+		// Combines the data for index i of each pin into one data. Creates exactly 'MaxDataCount' datas.
+		auto AddDataPairwise = [&](int MaxDataCount)
+		{
+			for (int DataIndex = 0; DataIndex < MaxDataCount; ++DataIndex)
+			{
+				// Set element count to 0 for now, but we will overwrite it.
+				FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*SetNumElements=*/0);
+				int TotalNumElements = 0; // Total number of elements computed for this data index.
+
+				// For each data index, loop over all the pins and create the uber-data.
+				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
+				{
+					const FPCGDataCollectionDesc& InputDesc = InputDescs[InputPinIndex];
+
+					int ClampedDataIndex = DataIndex;
+
+					// If this pin does not have the same number of data, clamp it to the first data.
+					if (DataIndex != InputDesc.DataDescs.Num())
+					{
+						ClampedDataIndex = 0;
+					}
+
+					const FPCGDataDesc& InputDataDesc = InputDesc.DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc.DataDescs[ClampedDataIndex] : FPCGDataDesc(EPCGDataType::Any, 0);
+
+					if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
+					{
+						if (Props.ElementMultiplicity == EPCGElementMultiplicity::Product)
+						{
+							TotalNumElements = FMath::Max(TotalNumElements, 1) * InputDataDesc.ElementCount;
+						}
+						else if (Props.ElementMultiplicity == EPCGElementMultiplicity::Sum)
+						{
+							TotalNumElements += InputDataDesc.ElementCount;
+						}
+						else
+						{
+							checkNoEntry();
+						}
+					}
+					else if (Props.ElementCountMode == EPCGElementCountMode::Fixed)
+					{
+						TotalNumElements += Props.ElementCount;
+					}
+					else
+					{
+						checkNoEntry();
+					}
+
+					if (Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
+					{
+						AddAttributesFromData(InputDataDesc, DataDesc);
+					}
+
+					DataDesc.ElementCount = TotalNumElements;
+				}
+			}
+		};
+
+		if (Props.DataCountMode == EPCGDataCountMode::FromInputData)
+		{
+			// If this is the only input pin, we can just copy it.
+			if (NumInitPins == 1)
+			{
+				for (const FPCGDataDesc& InputDataDesc : InputDescs[0].DataDescs)
+				{
+					FPCGDataDesc& DataDesc = OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, InputDataDesc.ElementCount);
+
+					if (Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
+					{
+						AddAttributesFromData(InputDataDesc, DataDesc);
+					}
+				}
+			}
+			// Take pairs of datas, where the pairs are given by each data of each pin to each data of every other pin.
+			else if (Props.DataMultiplicity == EPCGDataMultiplicity::CartesianProduct)
+			{
+				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
+				{
+					const FPCGDataCollectionDesc& InputDesc = InputDescs[InputPinIndex];
+
+					for (int OtherInputPinIndex = InputPinIndex + 1; OtherInputPinIndex < NumInitPins; ++OtherInputPinIndex)
+					{
+						const FPCGDataCollectionDesc& OtherInputDesc = InputDescs[OtherInputPinIndex];
+
+						for (const FPCGDataDesc& InputDataDesc : InputDesc.DataDescs)
+						{
+							for (const FPCGDataDesc& OtherInputDataDesc : OtherInputDesc.DataDescs)
+							{
+								FPCGDataDesc* DataDesc = nullptr;
+
+								if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
+								{
+									if (Props.ElementMultiplicity == EPCGElementMultiplicity::Product)
+									{
+										DataDesc = &OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, InputDataDesc.ElementCount * OtherInputDataDesc.ElementCount);
+									}
+									else if (Props.ElementMultiplicity == EPCGElementMultiplicity::Sum)
+									{
+										DataDesc = &OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, InputDataDesc.ElementCount + OtherInputDataDesc.ElementCount);
+									}
+									else
+									{
+										checkNoEntry();
+									}
+								}
+								else if (Props.ElementCountMode == EPCGElementCountMode::Fixed)
+								{
+									DataDesc = &OutPinDesc.DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, Props.ElementCount);
+								}
+								else
+								{
+									checkNoEntry();
+								}
+
+								if (ensure(DataDesc) && Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
+								{
+									AddAttributesFromData(InputDataDesc, *DataDesc);
+									AddAttributesFromData(OtherInputDataDesc, *DataDesc);
+								}
+							}
+						}
+					}
+				}
+			}
+			// Combine elements for each set of datas, where the sets are given by the Nth datas on each pin (or the first data if there is only one data).
+			else if (Props.DataMultiplicity == EPCGDataMultiplicity::Pairwise)
+			{
+				int MaxDataCount = 0;
+
+				// Find the maximum number of data among the init pins. Note, they should all be the same number of data, or only one data.
+				for (int I = 0; I < NumInitPins; ++I)
+				{
+					MaxDataCount = FMath::Max(MaxDataCount, InputDescs[I].DataDescs.Num());
+				}
+
+				AddDataPairwise(MaxDataCount);
+			}
+			else
+			{
+				checkNoEntry();
+			}
+		}
+		else if (Props.DataCountMode == EPCGDataCountMode::Fixed)
+		{
+			AddDataPairwise(Props.DataCount);
+		}
+		else
+		{
+			checkNoEntry();
+		}
+	}
+	else if (Props.InitializationMode == EPCGPinInitMode::Custom)
+	{
+		for (int I = 0; I < Props.DataCount; ++I)
+		{
+			OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
+		}
+	}
+	else
+	{
+		checkNoEntry();
+	}
+}
+
+bool UPCGComputeKernel::ValidatePCGNode(FPCGContext* InContext, bool bQuiet, const UPCGSettings* InSettings) const
+{
+	check(InSettings);
+
+	if (PCGComputeKernel::CVarWarnOnOverridePinUsage.GetValueOnAnyThread() && !bQuiet)
+	{
+		for (const FPCGSettingsOverridableParam& Param : InSettings->OverridableParams())
+		{
+			if (ensure(!Param.PropertiesNames.IsEmpty()))
+			{
+				const FName PropertyName = Param.PropertiesNames[0];
+
+				if (InSettings->IsPropertyOverriddenByPin(PropertyName))
+				{
+					PCG_KERNEL_VALIDATION_WARN(InContext, InSettings, bQuiet, FText::Format(
+						LOCTEXT("ParamOverrideGPU", "Tried to override pin '{0}', but overrides are not supported on GPU nodes."),
+						FText::FromName(PropertyName)));
+				}
+			}
+		}
+	}
+
+	// Validate types of incident edges to make sure we catch invalid cases like Spatial -> Point.
+	return InSettings->AreInputEdgesValid(InContext, bQuiet);
+}
+
+#undef LOCTEXT_NAMESPACE

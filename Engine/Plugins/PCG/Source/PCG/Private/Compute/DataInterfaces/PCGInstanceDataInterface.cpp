@@ -9,6 +9,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
 #include "Data/PCGTextureData.h"
+#include "Elements/PCGStaticMeshSpawnerKernel.h"
 
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
@@ -129,12 +130,12 @@ UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider(TObjectPtr<U
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataInterface::CreateDataProvider);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-	check(ProducerSettings);
+	check(ProducerKernel);
 
 	TObjectPtr<UPCGInstanceDataProvider> DataProvider = NewObject<UPCGInstanceDataProvider>();
 
 	// If there were 0 input points (or too many input points) for this execution, we will not have created any primitives, so check for null.
-	if (FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(ProducerSettings))
+	if (FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(Cast<UPCGStaticMeshSpawnerKernel>(ProducerKernel)))
 	{
 		if (!ensure(FoundPrimitives->Primitives.Num() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))
 		{

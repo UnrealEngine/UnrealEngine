@@ -17,7 +17,6 @@ struct FPCGContext;
 struct FPCGMeshInstanceList;
 struct FPCGPackedCustomData;
 struct FPCGStaticMeshSpawnerContext;
-
 class UStaticMesh;
 
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta = (PrioritizeCategories = "Settings"))
@@ -29,16 +28,9 @@ public:
 	UPCGStaticMeshSpawnerSettings(const FObjectInitializer &ObjectInitializer);
 
 	// ~Begin UPCGSettings interface
-	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
-	virtual FString GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const override;
-	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
-	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const override;
-	virtual int ComputeKernelThreadCount(const UPCGDataBinding* Binding) const override;
-	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const override;
 #if WITH_EDITOR
-	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
-	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const override;
 	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
+	UPCGComputeKernel* CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const override;
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("StaticMeshSpawner")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spawner; }
@@ -125,9 +117,6 @@ public:
 protected:
 	void RefreshMeshSelector();
 	void RefreshInstancePacker();
-
-private:
-	static TCHAR const* TemplateFilePath;
 };
 
 class PCG_API FPCGStaticMeshSpawnerElement : public IPCGElement

@@ -5,14 +5,17 @@
 #include "Compute/PCGDataForGPU.h"
 
 #include "ComputeFramework/ComputeGraph.h"
+#include "ComputeFramework/ComputeKernel.h"
 #include "ComputeFramework/ComputeKernelCompileResult.h"
 
 #include "UObject/ObjectKey.h"
 
 #include "PCGComputeGraph.generated.h"
 
+class UPCGDataBinding;
 class UPCGNode;
 class UPCGPin;
+class UPCGStaticMeshSpawnerKernel;
 
 /** Helper struct for serializing data labels. */
 USTRUCT()
@@ -34,6 +37,37 @@ struct FPCGPinDataLabels
 	TMap</*PinLabel*/FName, FPCGDataLabels> PinToDataLabels;
 };
 
+/** An input or output pin of a kernel. Compute graph does not internally have 'pins' so this is useful for mapping between kernel data and PCG pins. */
+USTRUCT()
+struct FPCGKernelPin
+{
+	GENERATED_BODY()
+
+public:
+	FPCGKernelPin() = default;
+
+	explicit FPCGKernelPin(int32 InKernelIndex, FName InPinLabel, bool bInIsInput)
+		: KernelIndex(InKernelIndex)
+		, PinLabel(InPinLabel)
+		, bIsInput(bInIsInput)
+	{
+	}
+
+	bool operator==(const FPCGKernelPin& Other) const = default;
+
+public:
+	UPROPERTY()
+	int32 KernelIndex = INDEX_NONE;
+
+	UPROPERTY()
+	FName PinLabel = NAME_None;
+
+	UPROPERTY()
+	bool bIsInput = false;
+
+	friend uint32 GetTypeHash(const FPCGKernelPin& In);
+};
+
 UCLASS()
 class UPCGComputeGraph : public UComputeGraph
 {
@@ -47,38 +81,43 @@ public:
 	/** Get the attribute table collated statically during compilation. */
 	const FPCGKernelAttributeTable& GetAttributeStaticTable() const { return AttributeStaticTable; }
 
+	// TODO: Should be map from BindingIndex->Labels, but needs GPU compiler flow tweaked so that kernel index are available at DI creation time.
 	/** Get the data labels collated statically during compilation. */
 	const TMap<TSoftObjectPtr<const UPCGSettings>, FPCGPinDataLabels>& GetDataLabelsStaticTable() const { return DataLabelsStaticTable; }
 
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
+	// in PCG a pin is a data interface (multiple incident edges on an input pin will be merged using a DI).
+	// Possibly we shouldn't directly talk to UPCGDataBinding here
+	bool ComputeKernelBindingDataDesc(int32 InKernelIndex, FName InPinLabel, bool bInIsInputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+	bool ComputeKernelBindingDataDesc(int32 InEdgeIndex, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+
+	/** Bindings in compute graphs roughly map to a single API on a Data Interface, like GetNumData(). There can be multiple bindings per PCG edge. */
+	int32 GetBindingIndex(int32 InKernelIndex, FName InPinLabel, bool bInIsInput) const;
+
+	bool IsGraphValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
+
 public:
 	TMap<TObjectKey<const UPCGNode>, TArray<FComputeKernelCompileMessage>> KernelToCompileMessages;
 	
-	/** Set of input pins at the CPU -> GPU border. */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<const UPCGPin>> PinsReceivingDataFromCPU;
-
-	/** Pin label aliases, used for selecting data items corresponding to an input pin from the input data collection. */
-	UPROPERTY()
-	TMap<TSoftObjectPtr<const UPCGPin>, FName> InputPinLabelAliases;
-
-	/** Mapping from upstream output pin to downstream pin alias, used to select data items originating from upstream pin from the input data collection. */
-	UPROPERTY()
-	TMap<TSoftObjectPtr<const UPCGPin>, FName> OutputCPUPinToInputGPUPinAlias;
-
 	/** Node corresponding to each kernel, useful for compilation feedback. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<const UPCGNode>> KernelToNode;
 
 	/** List of settings for all nodes that spawn static meshes, so we can do required primitive & DI setup when compute graph element executes. */
 	UPROPERTY()
-	TArray<TSoftObjectPtr<const UPCGSettings>> StaticMeshSpawners;
+	TArray<TObjectPtr<const UPCGStaticMeshSpawnerKernel>> StaticMeshSpawners;
 
 	UPROPERTY()
 	bool bLogDataDescriptions = false;
 
 protected:
+	UPROPERTY()
+	TMap</*BindingIndex*/int32, /*PinLabel*/FName> KernelBindingToPinLabel;
+
+	UPROPERTY()
+	TMap</*DownstreamBindingIndex*/int32, /*UpstreamBindingIndex*/int32> DownstreamToUpstreamBinding;
+
 	/** Global attribute information collated during compilation. */
 	UPROPERTY()
 	FPCGKernelAttributeTable AttributeStaticTable;
@@ -90,6 +129,13 @@ protected:
 	/** String table collated during compilation. */
 	UPROPERTY()
 	TArray<FString> StringTable;
+
+	UPROPERTY()
+	TMap<FPCGKernelPin, /*FirstBindingIndex*/int32> KernelPinToFirstBinding;
+
+	/** Binding index to virtual label for bindings that are that receive data from nodes executing on the CPU or in separate compute graphs. */
+	UPROPERTY()
+	TMap</*BindingIndex*/int32, /*VirtualPinLabel*/FName> CPUDataBindingToVirtualPinLabel;
 
 	friend class FPCGGraphCompilerGPU;
 };

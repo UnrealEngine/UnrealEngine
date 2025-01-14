@@ -47,11 +47,6 @@ namespace PCGSettings
 		TEXT("pcg.Graph.WarnPinNameCollisions"),
 		false,
 		TEXT("Enables warnings when there are name collision between pin names and overrides/user parameters."));
-
-	static TAutoConsoleVariable<bool> CVarWarnOnOverridePinUsage(
-		TEXT("pcg.Graph.GPU.WarnOnOverridePinUsage"),
-		true,
-		TEXT("Enables warnings when parameters are overidden on GPU nodes."));
 }
 
 /** Custom Crc computation that ignores properties that will not affect the computed result of a node. */
@@ -218,82 +213,6 @@ void UPCGSettingsInterface::SetEnabled(bool bInEnabled)
 #endif
 		}
 	}
-}
-
-bool UPCGSettings::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
-{
-	if (PCGSettings::CVarWarnOnOverridePinUsage.GetValueOnAnyThread() && !bQuiet)
-	{
-		for (const FPCGSettingsOverridableParam& Param : OverridableParams())
-		{
-			if (ensure(!Param.PropertiesNames.IsEmpty()))
-			{
-				const FName PropertyName = Param.PropertiesNames[0];
-
-				if (IsPropertyOverriddenByPin(PropertyName))
-				{
-					PCG_KERNEL_VALIDATION_WARN(InContext, this, bQuiet, FText::Format(
-						LOCTEXT("ParamOverrideGPU", "Tried to override pin '{0}', but overrides are not supported on GPU nodes."),
-						FText::FromName(PropertyName)));
-				}
-			}
-		}
-	}
-
-	// Validate types of incident edges to make sure we catch invalid cases like Spatial -> Point.
-	bool bAllEdgesValid = true;
-
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
-	{
-		for (const UPCGPin* InputPin : Node->GetInputPins())
-		{
-			if (!InputPin)
-			{
-				continue;
-			}
-
-			for (const UPCGEdge* InputEdge : InputPin->Edges)
-			{
-				const UPCGPin* UpstreamPin = InputEdge ? InputEdge->GetOtherPin(InputPin) : nullptr;
-				if (UpstreamPin && InputPin->GetRequiredTypeConversion(UpstreamPin) != EPCGTypeConversion::NoConversionRequired)
-				{
-					PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, FText::Format(
-						LOCTEXT("InvalidInputPinEdge", "Unsupported connected upstream pin '{0}' on node '{1}' with type {2}. Recreate the edge to add required conversion nodes."),
-						FText::FromName(UpstreamPin->Properties.Label),
-						Node->GetNodeTitle(EPCGNodeTitleType::ListView),
-						StaticEnum<EPCGDataType>() ? StaticEnum<EPCGDataType>()->GetDisplayNameTextByValue(static_cast<int64>(UpstreamPin->Properties.AllowedTypes)) : FText::FromString(TEXT("MISSING"))));
-
-					bAllEdgesValid = false;
-				}
-			}
-		}
-	}
-
-	return bAllEdgesValid;
-}
-
-bool UPCGSettings::ComputeOutputPinDataDesc(const FName& OutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDesc) const
-{
-	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
-	return ComputeOutputPinDataDesc(Node->GetOutputPin(OutputPinLabel), InBinding, OutDesc);
-}
-
-bool UPCGSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDesc) const
-{
-	check(OutputPin);
-	check(InBinding);
-
-	const bool bSuccess = InBinding->ComputeCPUOutputPinDataDesc(OutputPin, OutDesc);
-
-	if (!bSuccess)
-	{
-		ensureMsgf(false, TEXT("Gathering data from CPU output pin '%s' on node '%s' failed. Pin was not present in OutputCPUPinToInputGPUPinAlias map (%d entries)."),
-			*OutputPin->Properties.Label.ToString(),
-			OutputPin->Node ? *OutputPin->Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MISSING"),
-			InBinding->Graph->OutputCPUPinToInputGPUPinAlias.Num());
-	}
-
-	return bSuccess;
 }
 
 uint32 UPCGSettings::GetTypeNameHash() const
@@ -639,6 +558,39 @@ EPCGDataType UPCGSettings::GetTypeUnionOfIncidentEdges(const FName& PinLabel) co
 	}
 
 	return Result;
+}
+
+bool UPCGSettings::AreInputEdgesValid(FPCGContext* InContext, bool bQuiet) const
+{
+	bool bAllEdgesValid = true;
+
+	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
+	{
+		for (const UPCGPin* InputPin : Node->GetInputPins())
+		{
+			if (!InputPin)
+			{
+				continue;
+			}
+
+			for (const UPCGEdge* InputEdge : InputPin->Edges)
+			{
+				const UPCGPin* UpstreamPin = InputEdge ? InputEdge->GetOtherPin(InputPin) : nullptr;
+				if (UpstreamPin && InputPin->GetRequiredTypeConversion(UpstreamPin) != EPCGTypeConversion::NoConversionRequired)
+				{
+					PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, FText::Format(
+						LOCTEXT("InvalidInputPinEdge", "Unsupported connected upstream pin '{0}' on node '{1}' with type {2}. Recreate the edge to add required conversion nodes."),
+						FText::FromName(UpstreamPin->Properties.Label),
+						Node->GetNodeTitle(EPCGNodeTitleType::ListView),
+						StaticEnum<EPCGDataType>() ? StaticEnum<EPCGDataType>()->GetDisplayNameTextByValue(static_cast<int64>(UpstreamPin->Properties.AllowedTypes)) : FText::FromString(TEXT("MISSING"))));
+
+					bAllEdgesValid = false;
+				}
+			}
+		}
+	}
+
+	return bAllEdgesValid;
 }
 
 TArray<FPCGPinProperties> UPCGSettings::AllOutputPinProperties() const

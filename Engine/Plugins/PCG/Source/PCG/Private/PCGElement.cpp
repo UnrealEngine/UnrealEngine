@@ -277,7 +277,6 @@ void IPCGElement::PreExecute(FPCGContext* Context) const
 	// to generate runtime errors/graph errors, then pass through.
 	if (Settings && Settings->ShouldExecuteOnGPU())
 	{
-		Settings->IsKernelValid(Context, /*bQuiet=*/false);
 		DisabledPassThroughData(Context);
 		Context->CurrentPhase = EPCGExecutionPhase::PostExecute;
 		return;

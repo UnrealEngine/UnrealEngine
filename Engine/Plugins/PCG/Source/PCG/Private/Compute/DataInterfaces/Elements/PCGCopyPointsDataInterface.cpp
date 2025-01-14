@@ -3,6 +3,7 @@
 #include "PCGCopyPointsDataInterface.h"
 
 #include "Elements/PCGCopyPoints.h"
+#include "Elements/PCGCopyPointsKernel.h"
 
 #include "GlobalRenderResources.h"
 #include "RHIResources.h"
@@ -95,13 +96,16 @@ void UPCGCopyPointsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDat
 UComputeDataProvider* UPCGCopyPointsDataInterface::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const
 {
 	TObjectPtr<UPCGCopyPointsDataProvider> DataProvider = NewObject<UPCGCopyPointsDataProvider>();
-	DataProvider->Settings = Cast<UPCGCopyPointsSettings>(Settings);
+	DataProvider->ProducerKernel = CastChecked<UPCGCopyPointsKernel>(ProducerKernel);
 
 	return DataProvider;
 }
 
 FComputeDataProviderRenderProxy* UPCGCopyPointsDataProvider::GetRenderProxy()
 {
+	const UPCGCopyPointsSettings* Settings = ProducerKernel->Settings;
+	check(Settings);
+
 	return new FPCGCopyPointsDataProviderProxy(
 		static_cast<uint32>(Settings->RotationInheritance),
 		static_cast<uint32>((Settings->RotationInheritance != EPCGCopyPointsInheritanceMode::Source || Settings->bApplyTargetRotationToPositions) ? 1 : 0),

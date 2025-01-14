@@ -6,11 +6,20 @@
 #include "PCGModule.h"
 #include "PCGNode.h"
 #include "Compute/PCGCompilerDiagnostic.h"
+#include "Compute/PCGComputeKernel.h"
+#include "Compute/PCGDataBinding.h"
 #include "Metadata/PCGMetadata.h"
 
 #include "ComputeFramework/ComputeKernelCompileResult.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeGraph)
+
+#define PCG_DATA_DESCRIPTION_LOGGING 0
+
+uint32 GetTypeHash(const FPCGKernelPin& In)
+{
+	return HashCombine(GetTypeHash(In.KernelIndex), GetTypeHash(In.PinLabel), GetTypeHash(In.bIsInput));
+}
 
 static FPCGCompilerDiagnostic ProcessCompilationMessage(const FComputeKernelCompileMessage& InMessage)
 {
@@ -86,3 +95,97 @@ void UPCGComputeGraph::OnKernelCompilationComplete(int32 InKernelIndex, FCompute
 		UE_LOG(LogPCG, Verbose, TEXT("Compilation message ignored for kernel index %d which has no associated node."), InKernelIndex);
 	}
 }
+
+bool UPCGComputeGraph::ComputeKernelBindingDataDesc(int32 InKernelIndex, FName InPinLabel, bool bInIsInputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+{
+	const int32 BindingIndex = GetBindingIndex(InKernelIndex, InPinLabel, bInIsInputPin);
+	if (BindingIndex != INDEX_NONE)
+	{
+		return ComputeKernelBindingDataDesc(BindingIndex, InBinding, OutDataDesc);
+	}
+	else
+	{
+		ensure(false);
+		return false;
+	}
+}
+
+bool UPCGComputeGraph::ComputeKernelBindingDataDesc(int32 InBindingIndex, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComputeGraph::ComputeKernelBindingDataDesc);
+
+	const FComputeGraphEdge& GraphEdge = GraphEdges[InBindingIndex];
+
+#if PCG_DATA_DESCRIPTION_LOGGING
+	UE_LOG(LogPCG, Warning, TEXT("Computing data desc for kernel %d, DI '%s', edge index %d (function '%s'), %s"),
+		GraphEdge.KernelIndex,
+		*DataInterfaces[GraphEdge.DataInterfaceIndex]->GetName(),
+		InBindingIndex,
+		*GraphEdge.BindingFunctionNameOverride,
+		GraphEdge.bKernelInput ? TEXT("INPUT") : TEXT("OUTPUT"));
+#endif
+
+	// Find out if this data is coming from CPU (either from CPU nodes or from a separate compute graph).
+	if (const FName* VirtualLabel = CPUDataBindingToVirtualPinLabel.Find(InBindingIndex))
+	{
+		// Create description from compute graph element input data.
+		OutDataDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(InBinding->InputDataCollection, *VirtualLabel, InBinding);
+		return true;
+	}
+	else if (GraphEdge.bKernelInput)
+	{
+		if (const int32* UpstreamBindingIndex = DownstreamToUpstreamBinding.Find(InBindingIndex))
+		{
+			return ComputeKernelBindingDataDesc(*UpstreamBindingIndex, InBinding, OutDataDesc);
+		}
+		else
+		{
+			ensure(false);
+			return {};
+		}
+	}
+	else
+	{
+		// Compute description of data from output binding. Data doesn't come from CPU but via a kernel. Consult the kernel for its data description.
+		check(KernelInvocations.IsValidIndex(GraphEdge.KernelIndex));
+		const UPCGComputeKernel* Kernel = CastChecked<UPCGComputeKernel>(KernelInvocations[GraphEdge.KernelIndex]);
+
+		if (const FName* OutputPinLabel = KernelBindingToPinLabel.Find(InBindingIndex))
+		{
+			return Kernel->ComputeOutputBindingDataDesc(this, *OutputPinLabel, InBinding, OutDataDesc);
+		}
+		else
+		{
+			ensure(false);
+			return {};
+		}
+	}
+}
+
+int32 UPCGComputeGraph::GetBindingIndex(int32 InKernelIndex, FName InPinLabel, bool bInIsInput) const
+{
+	if (const int32* BindingIndex = KernelPinToFirstBinding.Find(FPCGKernelPin(InKernelIndex, InPinLabel, bInIsInput)))
+	{
+		return *BindingIndex;
+	}
+	else
+	{
+		ensure(false);
+		return INDEX_NONE;
+	}
+}
+
+bool UPCGComputeGraph::IsGraphValid(FPCGContext* InContext, bool bQuiet) const
+{
+	bool bAllKernelsValid = true;
+
+	// Run validation on all kernels.
+	for (const UComputeKernel* Kernel : KernelInvocations)
+	{
+		bAllKernelsValid &= CastChecked<UPCGComputeKernel>(Kernel)->IsKernelValid(InContext, bQuiet);
+	}
+
+	return bAllKernelsValid;
+}
+
+#undef PCG_DATA_DESCRIPTION_LOGGING 

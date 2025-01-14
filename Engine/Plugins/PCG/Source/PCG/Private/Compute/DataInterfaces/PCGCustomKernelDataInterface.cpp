@@ -5,7 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGModule.h"
 #include "PCGSettings.h"
-#include "Compute/Elements/PCGCustomHLSL.h"
+#include "Compute/PCGComputeKernel.h"
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
@@ -93,21 +93,14 @@ UComputeDataProvider* UPCGCustomKernelDataInterface::CreateDataProvider(TObjectP
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomKernelDataInterface::CreateDataProvider);
 	check(Settings);
+	check(Kernel);
 
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 	check(Binding->SourceComponent.IsValid() && Binding->SourceComponent.Get());
 
 	UPCGCustomComputeKernelDataProvider* Provider = NewObject<UPCGCustomComputeKernelDataProvider>();
-	Provider->ThreadCount = Settings->ComputeKernelThreadCount(Binding);
-
-	if (const UPCGCustomHLSLSettings* CustomHLSLSettings = Cast<UPCGCustomHLSLSettings>(Settings))
-	{
-		Provider->ThreadCountMultiplier = CustomHLSLSettings->GetThreadCountMultiplier();
-	}
-	else
-	{
-		Provider->ThreadCountMultiplier = 1;
-	}
+	Provider->ThreadCount = Kernel->ComputeThreadCount(Binding);
+	Provider->ThreadCountMultiplier = Kernel->GetThreadCountMultiplier();
 
 	Provider->Seed = static_cast<uint32>(Settings->GetSeed(Binding->SourceComponent.Get()));
 	Provider->SeedSettings = static_cast<uint32>(Settings->Seed);

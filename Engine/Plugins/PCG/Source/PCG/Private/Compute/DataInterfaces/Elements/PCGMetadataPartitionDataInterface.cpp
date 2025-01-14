@@ -5,6 +5,7 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
+#include "Elements/Metadata/PCGMetadataPartitionKernel.h"
 
 #include "GlobalRenderResources.h"
 #include "RenderGraphBuilder.h"
@@ -83,12 +84,16 @@ UComputeDataProvider* UPCGMetadataPartitionDataInterface::CreateDataProvider(TOb
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionDataInterface::CreateDataProvider);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+	check(ProducerKernel);
+	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionKernel>(ProducerKernel)->Settings;
+	check(Settings);
 
 	TObjectPtr<UPCGMetaDataPartitionDataProvider> DataProvider = NewObject<UPCGMetaDataPartitionDataProvider>();
 
 	if (ensure(Settings->PartitionAttributeSelectors.Num() == 1 && Settings->PartitionAttributeSelectors[0].IsBasicAttribute()))
 	{
-		const FPCGDataCollectionDesc InputDataDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(Settings, PCGPinConstants::DefaultInputLabel, Binding);
+		FPCGDataCollectionDesc InputDataDesc;
+		ensure(Binding->GetKernelPinDataDesc_GameThread(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true, InputDataDesc));
 
 		const int32 PartitionAttributeId = Binding->GetAttributeId(Settings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
 		if (PartitionAttributeId != INDEX_NONE)

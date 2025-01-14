@@ -7,6 +7,7 @@
 
 #include "PCGComputeDataInterface.generated.h"
 
+class UPCGComputeKernel;
 class UPCGDataBinding;
 
 UCLASS(Abstract, ClassGroup = (Procedural))
@@ -27,6 +28,12 @@ public:
 		OutputPinLabel = InOutputPinLabel;
 		OutputPinLabelAlias = InOptionalOutputPinLabelAlias ? *InOptionalOutputPinLabelAlias : InOutputPinLabel;
 	}
+
+	UPROPERTY()
+	int32 GraphBindingIndex = INDEX_NONE;
+
+	UPROPERTY()
+	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 
 protected:
 	/** Label of output pin that this data interface is associated with. */

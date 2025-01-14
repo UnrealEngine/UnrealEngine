@@ -16,16 +16,11 @@
 
 class UPCGComponent;
 class UPCGPin;
-class UPCGComputeGraph;
-class UPCGDataBinding;
+class UPCGComputeKernel;
 class UPCGGraph;
-class UComputeDataInterface;
 class UPCGNode;
 class UPCGSettings;
-struct FPCGDataCollectionDesc;
 struct FPCGGPUCompilationContext;
-struct FPCGKernelAttributeKey;
-struct FPCGKernelAttributeTable;
 struct FPCGPinProperties;
 struct FPropertyChangedEvent;
 
@@ -225,6 +220,9 @@ public:
 
 	/** Bitwise union of the allowed types of each incident edge on pin. Returns None if no common bits, or no edges. */
 	EPCGDataType GetTypeUnionOfIncidentEdges(const FName& PinLabel) const;
+
+	/** Validate input edges, for example checking connected pin types are compatible. */
+	bool AreInputEdgesValid(FPCGContext* InContext, bool bQuiet) const;
 
 	// Internal functions, should not be used by any user.
 	// Return a different subset for input/output pin properties, in case of a default object.
@@ -506,65 +504,10 @@ public:
 	*/
 	virtual bool ShouldExecuteOnGPU() const { return bExecuteOnGPU; }
 
-	/** [EXPERIMENTAL] Performs validation and returns true if this node is suitable for deployment to the GPU.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const;
-
-	/** [EXPERIMENTAL] Produces the node specific portion of kernel shader source text, including the main entry point.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual FString GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const { return TEXT(""); }
-
-	/** [EXPERIMENTAL] Get all the attributes read or written by this node for which we know the name and type statically. In cases that only the
-	* attribute name used by the node is known (example: user specifies SM Spawner instance data attributes by name only, not type), the attribute
-	* is omitted from this list and must be resolved at execution time in the data provider.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const {}
-
-	/** [EXPERIMENTAL] Add any strings emitted by this node that are known statically at compile time.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const {};
-
-	/** [EXPERIMENTAL] Compute how many threads should be dispatched to execute this node on the GPU.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual int ComputeKernelThreadCount(const UPCGDataBinding* Binding) const { return 0; };
-
-	/** [EXPERIMENTAL] Compute a description of data that will be output from OutputPinLabel/OutputPin.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	bool ComputeOutputPinDataDesc(const FName& OutputPinLabel, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDesc) const;
-
-	/** [EXPERIMENTAL] Compute a description of data that will be output from OutputPinLabel/OutputPin.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDesc) const;
-
-	/** [EXPERIMENTAL] Whether the output pin should have a buffer of counters attached, useful for compaction and other counting requirements.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual bool DoesOutputPinRequireElementCounters(const UPCGPin* OutputPin) const { return false; }
-
 #if WITH_EDITOR
-	/** [EXPERIMENTAL] Create additional input data interfaces to marshal any required input data.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
+	virtual UPCGComputeKernel* CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const { return nullptr; }
 
-	/** [EXPERIMENTAL] Create additional output data interfaces to marshal any required output data.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
-	virtual void CreateAdditionalOutputDataInterfaces(TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
-
-	/** [EXPERIMENTAL] Get any data labels that are used statically by this node.
-	* Note: This API function is subject to change without deprecation.
-	*/
-	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
-
+	// TODO - should also move to kernel, but needs flow to be shuffled in the GPU graph compiler.
 	/** [EXPERIMENTAL] Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing.
 	* Note: This API function is subject to change without deprecation.
 	*/
@@ -591,6 +534,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "GPU", meta = (Tooltip = "Whether this node should be executed on the GPU.", EditCondition = "DisplayExecuteOnGPUSetting()", EditConditionHides, HideEditConditionToggle))
 	bool bExecuteOnGPU = false;
 
+public:
 	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
 	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Dump the cooked HLSL into the log after it is generated.", EditCondition = "bExecuteOnGPU", EditConditionHides))
 	bool bDumpCookedHLSL = false;
@@ -616,8 +560,33 @@ private:
 	FPCGCrc CachedCrc;
 #endif
 
-	friend class FPCGGraphCompilerGPU;
-	friend class UPCGDataBinding;
+public:
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const { return false; }
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual FString GetCookedKernelSource(const class UPCGComputeGraph* InComputeGraph) const { return FString(); }
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual void GetKernelAttributeKeys(TArray<struct FPCGKernelAttributeKey>& OutKeys) const {}
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const {};
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual int ComputeKernelThreadCount(const class UPCGDataBinding* Binding) const { return 0; };
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	bool ComputeOutputPinDataDesc(const FName& OutputPinLabel, const class UPCGDataBinding* InBinding, struct FPCGDataCollectionDesc& OutDesc) const { return false; }
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const class UPCGDataBinding* InBinding, struct FPCGDataCollectionDesc& OutDesc) const { return false; }
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual bool DoesOutputPinRequireElementCounters(const UPCGPin* OutputPin) const { return false; }
+#if WITH_EDITOR
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual void CreateAdditionalOutputDataInterfaces(TArray<TObjectPtr<class UComputeDataInterface>>& OutDataInterfaces) const {}
+	UE_DEPRECATED(5.6, "All GPU logic now resides separate kernel objects, see implementations of UPCGSettings::CreateKernel().")
+	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
+#endif
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))

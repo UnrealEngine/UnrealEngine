@@ -9,7 +9,9 @@
 
 class UPCGComponent;
 class UPCGComputeGraph;
+class UPCGComputeKernel;
 class UPCGProxyForGPUData;
+class UPCGStaticMeshSpawnerKernel;
 
 USTRUCT()
 struct FPCGSpawnerPrimitives
@@ -66,11 +68,8 @@ public:
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
 	/** Get description of data produced by an output pin. */
-	bool GetOutputPinDataDesc_GameThread(FName InProducerPinLabel, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const;
-	bool GetOutputPinDataDesc_GameThread(const UPCGPin* InProducerPin, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const;
-
-	/** If the output pin is a connected upstream pin of the compute graph (on a CPU node or a GPU node from a different compute graph), returns a description of this data. */
-	bool ComputeCPUOutputPinDataDesc(const UPCGPin* OutputPin, FPCGDataCollectionDesc& OutDesc) const;
+	bool GetKernelPinDataDesc_GameThread(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput, FPCGDataCollectionDesc& OutDescription) const;
+	bool GetKernelPinDataDesc_GameThread(int32 InGraphBindingIndex, FPCGDataCollectionDesc& OutDescription) const;
 
 	void ReceiveDataFromGPU_GameThread(const UPCGProxyForGPUData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
 
@@ -104,21 +103,12 @@ public:
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeGraph> Graph = nullptr;
 
-	/** All the node input pins that have edges that cross from CPU to GPU. */
-	UPROPERTY()
-	TSet<TSoftObjectPtr<const UPCGPin>> InputPins;
-
-	/** Input pin label aliases generated during compilation so that every GPU input pin receiving data from CPU has a unique label which can be used
-	 * to retrieve the data for this pin from the compute graph element data collection. */
-	UPROPERTY()
-	TMap<TSoftObjectPtr<const UPCGPin>, FName> InputPinLabelAliases;
-
 	/** Data arriving on compute graph element. Since the compute graph is collapsed to a single element, all data crossing from CPU to GPU is in a single collection. */
 	UPROPERTY()
 	FPCGDataCollection InputDataCollection;
 
 	UPROPERTY()
-	TMap<TObjectPtr<const UPCGSettings>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
+	TMap<TObjectPtr<const UPCGStaticMeshSpawnerKernel>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
 
 	TArray<FPCGDataToDebug> DataToDebug;
 	TArray<FPCGDataToDebug> DataToInspect;
@@ -139,5 +129,5 @@ protected:
 	TMap<FSourceBufferAndAttributeIndex, /*Attribute ID*/int32> AttributeIdRemap;
 
 	/** Cache of data descriptions computed for output pins to amortized cost of building data descriptions. */
-	mutable TMap<const UPCGPin*, FPCGDataCollectionDesc> OutputPinDataDescriptionCache;
+	mutable TMap</*Binding index*/int32, FPCGDataCollectionDesc> OutputPinDataDescriptionCache;
 };

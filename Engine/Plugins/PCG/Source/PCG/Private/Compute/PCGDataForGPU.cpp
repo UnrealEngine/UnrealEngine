@@ -594,54 +594,6 @@ namespace PCGDataForGPUHelpers
 
 		OutCustomFloatCount = OffsetFloats;
 	}
-
-	FPCGDataCollectionDesc ComputeInputPinDataDesc(const UPCGSettings* Settings, const FName& InputPinLabel, const UPCGDataBinding* Binding)
-	{
-		check(Settings);
-
-		const UPCGNode* Node = Cast<UPCGNode>(Settings->GetOuter());
-		const UPCGPin* InputPin = Node ? Node->GetInputPin(InputPinLabel) : nullptr;
-
-		if (ensure(InputPin))
-		{
-			return ComputeInputPinDataDesc(InputPin, Binding);
-		}
-		else
-		{
-			return {};
-		}
-	}
-
-	FPCGDataCollectionDesc ComputeInputPinDataDesc(const UPCGPin* InputPin, const UPCGDataBinding* Binding)
-	{
-		check(InputPin);
-		check(Binding);
-
-		FPCGDataCollectionDesc PinDesc;
-
-		// Grab data from all incident edges.
-		for (const UPCGEdge* Edge : InputPin->Edges)
-		{
-			// InputPin is upstream output pin.
-			const UPCGPin* UpstreamOutputPin = Edge->InputPin;
-			if (!UpstreamOutputPin)
-			{
-				continue;
-			}
-
-			const UPCGSettings* UpstreamSettings = UpstreamOutputPin->Node ? UpstreamOutputPin->Node->GetSettings() : nullptr;
-			check(UpstreamSettings);
-
-			// Add data from connected upstream output pin.
-			FPCGDataCollectionDesc EdgeDesc;
-			if (ensure(Binding->GetOutputPinDataDesc_GameThread(UpstreamOutputPin, UpstreamSettings, EdgeDesc)))
-			{
-				PinDesc.Combine(EdgeDesc);
-			}
-		}
-
-		return PinDesc;
-	}
 }
 
 bool FPCGKernelAttributeKey::operator==(const FPCGKernelAttributeKey& Other) const

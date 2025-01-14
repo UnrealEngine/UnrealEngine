@@ -10,6 +10,7 @@
 #include "PCGCustomKernelDataInterface.generated.h"
 
 class FPCGCustomKernelDataInterfaceParameters;
+class UPCGComputeKernel;
 
 /** Interface for any meta data provided to the compute kernel, such as num threads. */
 UCLASS(ClassGroup = (Procedural))
@@ -34,6 +35,9 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<const UPCGSettings> Settings = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<const UPCGComputeKernel> Kernel = nullptr;
 };
 
 /** Compute Framework Data Provider for each custom compute kernel. */

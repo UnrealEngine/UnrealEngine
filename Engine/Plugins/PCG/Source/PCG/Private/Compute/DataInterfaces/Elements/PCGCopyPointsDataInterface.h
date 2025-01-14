@@ -8,8 +8,7 @@
 #include "PCGCopyPointsDataInterface.generated.h"
 
 class FPCGCopyPointsDataInterfaceParameters;
-class UPCGCopyPointsSettings;
-class UPCGSettings;
+class UPCGCopyPointsKernel;
 
 /** Data Interface to marshal Copy Points settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
@@ -25,9 +24,6 @@ public:
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
-
-	UPROPERTY()
-	TObjectPtr<const UPCGSettings> Settings = nullptr;
 };
 
 UCLASS()
@@ -41,7 +37,7 @@ public:
 	//~ End UComputeDataProvider Interface
 
 	UPROPERTY()
-	TObjectPtr<const UPCGCopyPointsSettings> Settings;
+	TObjectPtr<const UPCGCopyPointsKernel> ProducerKernel;
 };
 
 class FPCGCopyPointsDataProviderProxy : public FComputeDataProviderRenderProxy

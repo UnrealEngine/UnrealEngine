@@ -31,17 +31,11 @@ public:
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
-	void SetProducerSettings(const UPCGSettings* InProducerSettings) { ProducerSettings = InProducerSettings; }
-
 public:
 	UPROPERTY()
 	FName InputPinProvidingData = NAME_None;
 
 private:
-	/** Settings of node that produces this data, normally the upstream node. */
-	UPROPERTY()
-	TObjectPtr<const UPCGSettings> ProducerSettings;
-
 	static TCHAR const* TemplateFilePath;
 };
 

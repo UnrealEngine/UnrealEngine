@@ -12,6 +12,8 @@
 
 #include "PCGGraphTask.generated.h"
 
+class UPCGComputeKernel;
+
 /** Dictates how to recreate an element if it does not exist. */
 UENUM()
 enum class EPCGElementSource
@@ -137,6 +139,9 @@ struct FPCGGraphTask
 	const UPCGNode* Node = nullptr;
 	FPCGContext* Context = nullptr;
 	TSharedPtr<const FPCGStackContext> StackContext;
+
+	/** Kernel for GPU execution if this task supports it. */
+	const UPCGComputeKernel* Kernel = nullptr;
 
 	// Whether SetupTask has been called on this task
 	bool bHasDoneSetup = false;

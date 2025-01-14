@@ -3,12 +3,13 @@
 #pragma once
 
 #include "PCGSettings.h"
-#include "Compute/PCGPinPropertiesGPU.h"
-
 #include "Compute/IPCGNodeSourceTextProvider.h"
+
+#include "Compute/PCGPinPropertiesGPU.h"
 
 #include "PCGCustomHLSL.generated.h"
 
+class UPCGComputeKernel;
 class UPCGPin;
 
 /** Type of kernel allows us to make decisions about execution automatically, streamlining authoring. */
@@ -56,6 +57,7 @@ public:
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGCustomHLSLElement", "NodeTitle", "Custom HLSL"); }
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGCustomHLSLElement", "NodeTooltip", "[EXPERIMENTAL] Produces a HLSL compute shader which will be executed on the GPU."); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::GPU; }
+	UPCGComputeKernel* CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const override;
 
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
 	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
@@ -63,16 +65,6 @@ public:
 
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
-
-	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const override;
-	virtual FString GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const override;
-	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override { OutKeys.Append(KernelAttributeKeys); }
-	virtual int ComputeKernelThreadCount(const UPCGDataBinding* Binding) const override;
-	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const override;
-
-#if WITH_EDITOR
-	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const override;
-#endif
 
 protected:
 #if WITH_EDITOR
@@ -131,15 +123,9 @@ protected:
 	const UPCGPin* GetPointProcessingInputPin() const;
 	const UPCGPin* GetFirstOutputPin() const;
 	const UPCGPin* GetFirstPointOutputPin() const;
-	int GetProcessingElemCountForInputPin(const UPCGPin* InputPin, const UPCGDataBinding* Binding) const;
-	bool AreKernelAttributesValid(FPCGContext* InContext, FText* OutErrorText) const;
-	bool AreAllOutputPinsWritten(FText* OutErrorText) const;
 
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const { return KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed; }
-
-	/** Apply any code gen or transformations or expansions to the shader source. */
-	virtual bool ProcessShaderSource(FString* InOutSource, FText* OutErrorText = nullptr) const;
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -202,6 +188,8 @@ protected:
 
 	/** Maps pins to their attribute keys and whether or not they were created on the GPU. */
 	TMap<FName, TArray<TTuple<FPCGKernelAttributeKey, bool /*bCreatedOnGPU*/>>> PinToAttributeKeys;
+
+	friend class UPCGCustomHLSLKernel;
 };
 
 class FPCGCustomHLSLElement : public IPCGElement
@@ -210,3 +198,23 @@ protected:
 	// This will only be called if the custom HLSL node is not set up correctly (valid nodes are replaced with a compute graph element).
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };
+
+namespace PCGHLSLElement
+{
+	const FString PinDeclTemplateStr = TEXT("{pin}");
+
+	/** First capture: Pin name (supports a - z, A - Z, and 0 - 9) */
+	constexpr int AttributePinCaptureGroup = 1;
+
+	/** Second capture: Function name (Get or Set) */
+	constexpr int AttributeFunctionCaptureGroup = 2;
+
+	/** Third capture: Attribute type (e.g. Int, Float, Rotator, etc.) */
+	constexpr int AttributeTypeCaptureGroup = 3;
+
+	/** Fourth capture: Attribute name (supports a-z, A-Z, 0-9, ' ', '-', '_', and '/') */
+	constexpr int AttributeNameCaptureGroup = 4;
+
+	/** Regex pattern used to detect and parse attribute function usage in kernels. */
+	constexpr TCHAR AttributeFunctionPattern[] = { TEXT("([a-zA-Z0-9]+)_(Get|Set)(.*?)[\\s]*?\\(.*?,.*?,.*?'([a-zA-Z0-9 -_\\/]*?)'") };
+}

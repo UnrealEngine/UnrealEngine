@@ -3,17 +3,13 @@
 #include "Elements/PCGCopyPoints.h"
 
 #include "PCGContext.h"
-#include "Compute/PCGComputeCommon.h"
-#include "Compute/PCGDataBinding.h"
-#include "Compute/DataInterfaces/Elements/PCGCopyPointsDataInterface.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
+#include "Elements/PCGCopyPointsKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 
-#include "RHIShaderPlatform.h"
-#include "ShaderCompilerCore.h"
 #include "Async/ParallelFor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCopyPoints)
@@ -25,114 +21,13 @@ FText UPCGCopyPointsSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "For each point pair from the source and the target, create a copy, inheriting properties & attributes depending on the node settings.");
 }
-#endif
 
-FString UPCGCopyPointsSettings::GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const
+UPCGComputeKernel* UPCGCopyPointsSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
 {
-	FString TemplateFile;
-	ensure(LoadShaderSourceFile(TEXT("/Plugin/PCG/Private/Elements/PCGCopyPoints.usf"), EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
-	return TemplateFile;
-}
+	UPCGCopyPointsKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
+	Kernel->Settings = this;
 
-bool UPCGCopyPointsSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const
-{
-	check(OutputPin);
-	check(Binding);
-
-	// First inspect data coming from CPU. Will return description if this node is a CPU node or in a different compute graph.
-	if (Binding->ComputeCPUOutputPinDataDesc(OutputPin, OutDesc))
-	{
-		return true;
-	}
-
-	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
-	const UPCGPin* SourcePin = Node->GetInputPin(PCGCopyPointsConstants::SourcePointsLabel);
-	const UPCGPin* TargetPin = Node->GetInputPin(PCGCopyPointsConstants::TargetPointsLabel);
-
-	FPCGDataCollectionDesc PinDesc;
-
-	if (ensure(SourcePin && TargetPin))
-	{
-		const FPCGDataCollectionDesc SourcePinDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(SourcePin, Binding);
-		const FPCGDataCollectionDesc TargetPinDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(TargetPin, Binding);
-
-		const int32 NumSources = SourcePinDesc.DataDescs.Num();
-		const int32 NumTargets = TargetPinDesc.DataDescs.Num();
-		const int32 NumIterations = bCopyEachSourceOnEveryTarget ? NumSources * NumTargets : FMath::Max(NumSources, NumTargets);
-
-		if (NumSources > 0 && NumTargets > 0 && (bCopyEachSourceOnEveryTarget || NumSources == NumTargets || NumSources == 1 || NumTargets == 1))
-		{
-			for (int32 I = 0; I < NumIterations; ++I)
-			{
-				const int32 SourceIndex = bCopyEachSourceOnEveryTarget ? (I / NumTargets) : FMath::Min(I, NumSources - 1);
-				const int32 TargetIndex = bCopyEachSourceOnEveryTarget ? (I % NumTargets) : FMath::Min(I, NumTargets - 1);
-
-				const FPCGDataDesc& SourceDesc = SourcePinDesc.DataDescs[SourceIndex];
-				const FPCGDataDesc& TargetDesc = TargetPinDesc.DataDescs[TargetIndex];
-
-				FPCGDataDesc& ResultDataDesc = PinDesc.DataDescs.Emplace_GetRef(EPCGDataType::Point, SourceDesc.ElementCount * TargetDesc.ElementCount);
-
-				if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::SourceFirst)
-				{
-					ResultDataDesc.AttributeDescs = SourceDesc.AttributeDescs;
-
-					for (const FPCGKernelAttributeDesc& AttrDesc : TargetDesc.AttributeDescs)
-					{
-						ResultDataDesc.AttributeDescs.AddUnique(AttrDesc);
-					}
-				}
-				else if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::TargetFirst)
-				{
-					ResultDataDesc.AttributeDescs = TargetDesc.AttributeDescs;
-
-					for (const FPCGKernelAttributeDesc& AttrDesc : SourceDesc.AttributeDescs)
-					{
-						ResultDataDesc.AttributeDescs.AddUnique(AttrDesc);
-					}
-				}
-				else if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::SourceOnly)
-				{
-					ResultDataDesc.AttributeDescs = SourceDesc.AttributeDescs;
-				}
-				else if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::TargetOnly)
-				{
-					ResultDataDesc.AttributeDescs = TargetDesc.AttributeDescs;
-				}
-			}
-		}
-	}
-
-	OutDesc = PinDesc;
-	return true;
-}
-
-int UPCGCopyPointsSettings::ComputeKernelThreadCount(const UPCGDataBinding* Binding) const
-{
-	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
-	const UPCGPin* OutPin = Node->GetOutputPin(PCGPinConstants::DefaultOutputLabel);
-
-	int ThreadCount = 0;
-
-	FPCGDataCollectionDesc OutputPinDesc;
-	if (ensure(Binding->GetOutputPinDataDesc_GameThread(OutPin, this, OutputPinDesc)))
-	{
-		for (const FPCGDataDesc& DataDesc : OutputPinDesc.DataDescs)
-		{
-			ThreadCount += DataDesc.ElementCount;
-		}
-	}
-
-	return ThreadCount;
-}
-
-#if WITH_EDITOR
-void UPCGCopyPointsSettings::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
-{
-	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
-
-	TObjectPtr<UPCGCopyPointsDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGCopyPointsDataInterface>(InObjectOuter);
-	NodeDI->Settings = this;
-	OutDataInterfaces.Add(NodeDI);
+	return Kernel;
 }
 #endif
 

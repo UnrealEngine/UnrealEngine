@@ -436,10 +436,12 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataInterface::CreateDataProvider);
 	check(ProducerSettings);
+
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+	check(Binding->Graph);
 
 	FPCGDataCollectionDesc PinDataDesc;
-	ensure(Binding->GetOutputPinDataDesc_GameThread(OutputPinLabel, ProducerSettings, PinDataDesc));
+	ensure(Binding->GetKernelPinDataDesc_GameThread(GraphBindingIndex, PinDataDesc));
 
 	if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDataDesc.ComputePackedSizeBytes()))
 	{

@@ -5,14 +5,9 @@
 #include "PCGComponent.h"
 #include "PCGCustomVersion.h"
 #include "PCGManagedResource.h"
-#include "Compute/PCGComputeCommon.h"
-#include "Compute/PCGDataBinding.h"
-#include "Compute/DataInterfaces/PCGInstanceDataInterface.h"
-#include "Compute/DataInterfaces/Elements/PCGSkinnedMeshSpawnerDataInterface.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGSkinnedMeshSpawnerContext.h"
-#include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
@@ -21,7 +16,6 @@
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Materials/MaterialInterface.h"
-#include "ShaderCompilerCore.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSpawner)
@@ -39,118 +33,7 @@ UPCGSkinnedMeshSpawnerSettings::UPCGSkinnedMeshSpawnerSettings(const FObjectInit
 	}
 }
 
-TCHAR const* UPCGSkinnedMeshSpawnerSettings::TemplateFilePath = TEXT("/Plugin/PCG/Private/Elements/PCGSkinnedMeshSpawner.usf");
-
-bool UPCGSkinnedMeshSpawnerSettings::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSpawnerSettings::IsKernelValid);
-
-	if (!Super::IsKernelValid(InContext, bQuiet))
-	{
-		return false;
-	}
-
-	if (MeshSelectorParameters == nullptr)
-	{
-		return false;
-	}
-
-	if (!MeshSelectorParameters->BankAttribute.IsValid())
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoBankAttribute", "Mesh selector bank attribute is invalid."));
-		return false;
-	}
-
-	if (!MeshSelectorParameters->SequenceIndexAttribute.IsValid())
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoSequenceIndexAttribute", "Mesh selector sequence index attribute is invalid."));
-		return false;
-	}
-
-	if (!MeshSelectorParameters->MeshAttribute.IsValid())
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("NoMeshAttribute", "Mesh selector mesh attribute is invalid."));
-		return false;
-	}
-
-	// Currently instance packers must be able to specify a full list of attribute names upfront, to build the attribute table at compile time.
-	// TODO: We should be able to augment a static attribute table with new attributes at execution time, which will allow other types like regex.
-	if (InstanceDataPackerParameters && !InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("InvalidInstancePacker", "Selected instance packer does not support GPU execution."));
-		return false;
-	}
-
-	return true;
-}
-
-FString UPCGSkinnedMeshSpawnerSettings::GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const
-{
-	FString TemplateFile;
-	ensure(LoadShaderSourceFile(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
-	return TemplateFile;
-}
-
-bool UPCGSkinnedMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const
-{
-	check(OutputPin);
-	check(Binding);
-
-	// Code assumes single output pin.
-	if (!ensure(OutputPin->Properties.Label == PCGPinConstants::DefaultOutputLabel))
-	{
-		return false;
-	}
-
-	check(MeshSelectorParameters);
-
-	// First inspect data coming from CPU. Will return description if this node is a CPU node or in a different compute graph.
-	if (Binding->ComputeCPUOutputPinDataDesc(OutputPin, OutDesc))
-	{
-		return true;
-	}
-
-	const FPCGDataCollectionDesc InputPinDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(this, PCGPinConstants::DefaultInputLabel, Binding);
-	
-	// First forward input data to output.
-	FPCGDataCollectionDesc OutputPinDesc = InputPinDesc;
-
-	OutDesc = OutputPinDesc;
-	return true;
-}
-
-void UPCGSkinnedMeshSpawnerSettings::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
-{
-}
-
-int UPCGSkinnedMeshSpawnerSettings::ComputeKernelThreadCount(const UPCGDataBinding* Binding) const
-{
-	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
-	const UPCGPin* Pin = Node->GetInputPin(PCGPinConstants::DefaultInputLabel);
-
-	return PCGDataForGPUHelpers::ComputeInputPinDataDesc(Pin, Binding).ComputeDataElementCount(EPCGDataType::Point);
-}
-
 #if WITH_EDITOR
-void UPCGSkinnedMeshSpawnerSettings::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
-{
-	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
-
-	TObjectPtr<UPCGSkinnedMeshSpawnerDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGSkinnedMeshSpawnerDataInterface>(InObjectOuter);
-	NodeDI->Settings = this;
-	OutDataInterfaces.Add(NodeDI);
-}
-
-void UPCGSkinnedMeshSpawnerSettings::CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
-{
-	Super::CreateAdditionalOutputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
-
-	UPCGInstanceDataInterface* InstanceDI = InOutContext.NewObject_AnyThread<UPCGInstanceDataInterface>(InObjectOuter);
-	InstanceDI->SetProducerSettings(this);
-	InstanceDI->InputPinProvidingData = PCGPinConstants::DefaultInputLabel;
-	OutDataInterfaces.Add(InstanceDI);
-}
-
 FText UPCGSkinnedMeshSpawnerSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "Instanced Skinned Mesh Spawner");

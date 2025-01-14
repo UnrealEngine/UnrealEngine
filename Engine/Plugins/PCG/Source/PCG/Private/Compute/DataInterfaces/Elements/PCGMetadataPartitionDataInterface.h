@@ -8,7 +8,6 @@
 #include "PCGMetadataPartitionDataInterface.generated.h"
 
 class FPCGMetadataPartitionDataInterfaceParameters;
-class UPCGMetadataPartitionSettings;
 
 /** Data Interface to marshal Attribute Partition settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
@@ -24,9 +23,6 @@ public:
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
-
-	UPROPERTY()
-	TObjectPtr<const UPCGMetadataPartitionSettings> Settings = nullptr;
 };
 
 UCLASS()

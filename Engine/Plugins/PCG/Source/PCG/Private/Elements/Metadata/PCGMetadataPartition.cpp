@@ -4,10 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
-#include "Compute/PCGComputeCommon.h"
-#include "Compute/PCGDataBinding.h"
-#include "Compute/Elements/PCGComputeGraphElement.h"
-#include "Compute/DataInterfaces/Elements/PCGMetadataPartitionDataInterface.h"
+#include "Elements/Metadata/PCGMetadataPartitionKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
@@ -18,16 +15,9 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Utils/PCGLogErrors.h"
 
-#include "ShaderCompilerCore.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataPartition)
 
 #define LOCTEXT_NAMESPACE "PCGMetadataPartitionElement"
-
-namespace PCGMetadataPartitionSettings
-{
-	static TCHAR const* TemplateFilePath = TEXT("/Plugin/PCG/Private/Elements/PCGMetadataPartition.usf");
-}
 
 TArray<FPCGPinProperties> UPCGMetadataPartitionSettings::OutputPinProperties() const
 {
@@ -65,176 +55,7 @@ void UPCGMetadataPartitionSettings::PostLoad()
 #endif // WITH_EDITOR
 }
 
-bool UPCGMetadataPartitionSettings::IsKernelValid(FPCGContext* InContext, bool bQuiet) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionSettings::IsKernelValid);
-	check(InContext);
-
-	if (!Super::IsKernelValid(InContext, bQuiet))
-	{
-		return false;
-	}
-
-	if (PartitionAttributeSelectors.Num() != 1)
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("MustProvideOnePartitionAttribute", "GPU implementation currently only supports a single partition attribute."));
-		return false;
-	}
-
-	if (!PartitionAttributeSelectors[0].IsBasicAttribute())
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("OnlyBasicAttributesSupported", "GPU implementation currently only supports basic attributes."));
-		return false;
-	}
-
-	FPCGComputeGraphContext* Context = InContext->IsComputeContext() ? static_cast<FPCGComputeGraphContext*>(InContext) : nullptr;
-
-	if (Context && Context->DataBinding)
-	{
-		const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
-		const UPCGPin* InputPin = Node->GetInputPin(PCGPinConstants::DefaultInputLabel);
-
-		FName AttributeName = PartitionAttributeSelectors[0].GetAttributeName();
-
-		if (ensure(InputPin))
-		{
-			FPCGDataCollectionDesc CollectionDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(InputPin, Context->DataBinding.Get());
-
-			FPCGKernelAttributeDesc AttributeDesc;
-			bool bConflictingTypesInData = false;
-			const bool bAttributePresent = CollectionDesc.GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData);
-
-			if (!bAttributePresent)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet, LOCTEXT("MustProvideOnePartitionAttribute", "GPU implementation currently only supports a single partition attribute."));
-				return false;
-			}
-
-			if (bConflictingTypesInData)
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, this, bQuiet,
-					FText::Format(LOCTEXT("PartitionAttributeTypeConflict", "Attribute '{0}' encountered with multiple different types in input data."), FText::FromName(AttributeName)));
-				return false;
-			}
-
-			if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey)
-			{
-				PCG_KERNEL_VALIDATION_ERR(Context, this, bQuiet, FText::Format(
-					LOCTEXT("PartitionAttributeTypeInvalid", "Attribute '{0}' not usable for partitioning, only attributes of type String Key are currently supported."),
-					FText::FromName(AttributeName)));
-				return false;
-			}
-		}
-	}
-
-	return true;
-}
-
-FString UPCGMetadataPartitionSettings::GetCookedKernelSource(const UPCGComputeGraph* InComputeGraph) const
-{
-	FString TemplateFile;
-	ensure(LoadShaderSourceFile(PCGMetadataPartitionSettings::TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
-
-	return TemplateFile;
-}
-
-void UPCGMetadataPartitionSettings::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
-{
-	// Register the attributes this node reads or writes for which we know the attribute type. Currently
-	// only StringKey attributes can be partitioned when executing on GPU, so declare the attribute here
-	// rather than doing work to resolve at runtime.
-	for (const FPCGAttributePropertyInputSelector& Selector : PartitionAttributeSelectors)
-	{
-		if (Selector.IsBasicAttribute())
-		{
-			OutKeys.Add(FPCGKernelAttributeKey(Selector.GetAttributeName(), EPCGKernelAttributeType::StringKey));
-		}
-	}
-
-	// Register output attribute created by this node.
-	if (bAssignIndexPartition)
-	{
-		OutKeys.AddUnique(FPCGKernelAttributeKey(PartitionIndexAttributeName, EPCGKernelAttributeType::Int));
-	}
-}
-
-int UPCGMetadataPartitionSettings::ComputeKernelThreadCount(const UPCGDataBinding* Binding) const
-{
-	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
-	const UPCGPin* Pin = Node->GetInputPin(PCGPinConstants::DefaultInputLabel);
-
-	return PCGDataForGPUHelpers::ComputeInputPinDataDesc(Pin, Binding).ComputeDataElementCount(EPCGDataType::Point);
-}
-
-bool UPCGMetadataPartitionSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const
-{
-	check(OutputPin);
-	check(Binding);
-
-	if (!ensure(OutputPin->Properties.Label == PCGPinConstants::DefaultOutputLabel))
-	{
-		return false;
-	}
-
-	// First inspect data coming from CPU. Will return description if this node is a CPU node or in a different compute graph.
-	if (Binding->ComputeCPUOutputPinDataDesc(OutputPin, OutDesc))
-	{
-		return true;
-	}
-
-	const FPCGDataCollectionDesc InputPinDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(this, PCGPinConstants::DefaultInputLabel, Binding);
-
-	const int32 PartitionAttributeId = Binding->GetAttributeId(PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
-
-	FPCGDataCollectionDesc OutputPinDesc;
-
-	// Emit a point data for each potential partition.
-	if (PartitionAttributeId != INDEX_NONE)
-	{
-		TArray<int32> UniqueStringKeyValues;
-		InputPinDesc.GetUniqueStringKeyValues(PartitionAttributeId, UniqueStringKeyValues);
-
-		for (const FPCGDataDesc& InputData : InputPinDesc.DataDescs)
-		{
-			// Before execution we don't know what string key value each attribute has, so we have to assume worst case - could be up to N points in M partitions.
-			for (int32 StringKeyValue : UniqueStringKeyValues)
-			{
-				FPCGDataDesc& Desc = OutputPinDesc.DataDescs.Add_GetRef(InputData);
-
-				// Set the unique string keys to reflect the partition operation.
-				for (FPCGKernelAttributeDesc& AttrDesc : Desc.AttributeDescs)
-				{
-					if (AttrDesc.Index == PartitionAttributeId)
-					{
-						AttrDesc.SetStringKeys(MakeArrayView(&StringKeyValue, 1));
-						break;
-					}
-				}
-			}
-		}
-	}
-
-	// Add output attribute (partition index).
-	if (bAssignIndexPartition)
-	{
-		OutputPinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(PartitionIndexAttributeName, EPCGKernelAttributeType::Int), Binding);
-	}
-
-	OutDesc = OutputPinDesc;
-
-	return true;
-}
-
 #if WITH_EDITOR
-void UPCGMetadataPartitionSettings::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
-{
-	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
-
-	TObjectPtr<UPCGMetadataPartitionDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGMetadataPartitionDataInterface>(InObjectOuter);
-	NodeDI->Settings = this;
-	OutDataInterfaces.Add(NodeDI);
-}
-
 void UPCGMetadataPartitionSettings::ApplyDeprecation(UPCGNode* InOutNode)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -245,6 +66,14 @@ void UPCGMetadataPartitionSettings::ApplyDeprecation(UPCGNode* InOutNode)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Super::ApplyDeprecation(InOutNode);
+}
+
+UPCGComputeKernel* UPCGMetadataPartitionSettings::CreateKernel(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter) const
+{
+	UPCGMetadataPartitionKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGMetadataPartitionKernel>(InObjectOuter);
+	Kernel->Settings = this;
+
+	return Kernel;
 }
 #endif // WITH_EDITOR
 

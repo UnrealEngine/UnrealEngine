@@ -26,9 +26,6 @@ public:
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
-	UPROPERTY()
-	TObjectPtr<const UPCGSettings> Settings = nullptr;
-
 	static constexpr uint32 MAX_ATTRIBUTES = 64;
 };
 
@@ -41,9 +38,6 @@ public:
 	//~ Begin UComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
-
-	UPROPERTY()
-	TObjectPtr<const UPCGStaticMeshSpawnerSettings> Settings = nullptr;
 
 	UPROPERTY()
 	TArray<FUintVector4> AttributeIdOffsetStrides;

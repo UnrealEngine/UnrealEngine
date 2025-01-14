@@ -7,6 +7,7 @@
 #include "PCGSettings.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
+#include "Compute/PCGComputeKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
 #include "Metadata/PCGMetadata.h"
@@ -35,62 +36,36 @@ void UPCGDataBinding::Initialize(
 #endif
 }
 
-bool UPCGDataBinding::GetOutputPinDataDesc_GameThread(FName InProducerPinLabel, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const
+bool UPCGDataBinding::GetKernelPinDataDesc_GameThread(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput, FPCGDataCollectionDesc& OutDescription) const
 {
-	check(InProducerSettings);
-	const UPCGNode* Node = CastChecked<UPCGNode>(InProducerSettings->GetOuter());
-
-	return GetOutputPinDataDesc_GameThread(Node->GetOutputPin(InProducerPinLabel), InProducerSettings, OutDescription);
+	return ensure(Graph && InKernel) && GetKernelPinDataDesc_GameThread(Graph->GetBindingIndex(InKernel->GetKernelIndex(), InPinLabel, bIsInput), OutDescription);
 }
 
-bool UPCGDataBinding::GetOutputPinDataDesc_GameThread(const UPCGPin* InProducerPin, const UPCGSettings* InProducerSettings, FPCGDataCollectionDesc& OutDescription) const
+bool UPCGDataBinding::GetKernelPinDataDesc_GameThread(int32 InGraphBindingIndex, FPCGDataCollectionDesc& OutDescription) const
 {
 	ensure(IsInGameThread());
 
-	if (const FPCGDataCollectionDesc* FoundDescription = OutputPinDataDescriptionCache.Find(InProducerPin))
+	if (InGraphBindingIndex == INDEX_NONE)
+	{
+		ensure(false);
+		return false;
+	}
+
+	if (const FPCGDataCollectionDesc* FoundDescription = OutputPinDataDescriptionCache.Find(InGraphBindingIndex))
 	{
 		OutDescription = *FoundDescription;
 		return true;
 	}
 
-	FPCGDataCollectionDesc Description;
-	if (InProducerSettings->ComputeOutputPinDataDesc(InProducerPin, this, Description))
+	if (Graph->ComputeKernelBindingDataDesc(InGraphBindingIndex, this, OutDescription))
 	{
-		OutputPinDataDescriptionCache.Add(InProducerPin, Description);
-		OutDescription = MoveTemp(Description);
+		OutputPinDataDescriptionCache.Add(InGraphBindingIndex, OutDescription);
 		return true;
 	}
 	else
 	{
 		return false;
 	}
-}
-
-bool UPCGDataBinding::ComputeCPUOutputPinDataDesc(const UPCGPin* OutputPin, FPCGDataCollectionDesc& OutDesc) const
-{
-	check(OutputPin);
-	check(Graph);
-
-	if (const FPCGDataCollectionDesc* FoundDescription = OutputPinDataDescriptionCache.Find(OutputPin))
-	{
-		OutDesc = *FoundDescription;
-		return true;
-	}
-
-	// Find the unique alias for the virtual pin created during compilation to receive the data from the upstream OutputPin.
-	// OutputPin can either be on a CPU node or on a GPU node in a different compute graph.
-	const FName* FoundPinAlias = Graph->OutputCPUPinToInputGPUPinAlias.Find(OutputPin);
-	if (!FoundPinAlias)
-	{
-		return false;
-	}
-
-	// Create description from compute graph element input data.
-	OutDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(InputDataCollection, *FoundPinAlias, this);
-
-	OutputPinDataDescriptionCache.Add(OutputPin, OutDesc);
-
-	return true;
 }
 
 void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
@@ -160,17 +135,6 @@ void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGra
 			UE_LOG(LogPCG, Warning, TEXT("Stripped input data that is not currently supported by GPU execution: %s"), *InputData.Data->GetName());
 		}
 	}
-
-	// Link each input pin to the data collection, so that data providers can find the data.
-	for (const TSoftObjectPtr<const UPCGPin>& InputPinPtr : Graph->PinsReceivingDataFromCPU)
-	{
-		if (const UPCGPin* InputPin = InputPinPtr.Get())
-		{
-			InputPins.Add(InputPin);
-		}
-	}
-
-	InputPinLabelAliases = Graph->InputPinLabelAliases;
 
 	// Augment static string table with attributes incoming from CPU.
 	AddInputDataAttributesToTable(InComputeGraphElementInputData);
@@ -368,35 +332,36 @@ void UPCGDataBinding::DebugLogDataDescriptions()
 		}
 	};
 
-	UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
-	for (const TSoftObjectPtr<const UPCGNode>& Node : Graph->KernelToNode)
-	{
-		const UPCGSettings* Settings = Node.IsValid() ? Node->GetSettings() : nullptr;
-		if (Settings && Settings->bDumpDataDescriptions)
-		{
-			UE_LOG(LogPCG, Display, TEXT("Node: %s"), *Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString());
+	// TODO - we don't have explicit pin lists for kernels because we don't need them. Decide how to bring this back or pivot the feature.
+	//UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
+	//for (const TSoftObjectPtr<const UPCGNode>& Node : Graph->KernelToNode)
+	//{
+	//	const UPCGSettings* Settings = Node.IsValid() ? Node->GetSettings() : nullptr;
+	//	if (Settings && Settings->bDumpDataDescriptions)
+	//	{
+	//		UE_LOG(LogPCG, Display, TEXT("Node: %s"), *Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString());
 
-			for (const UPCGPin* Pin : Node->GetInputPins())
-			{
-				const FPCGDataCollectionDesc DataDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(Pin, this);
-				UE_LOG(LogPCG, Display, TEXT("\tInput Pin: %s (%d data)"), *Pin->Properties.Label.ToString(), DataDesc.DataDescs.Num());
-				LogDataDescription(DataDesc);
-			}
+	//		for (const UPCGPin* Pin : Node->GetInputPins())
+	//		{
+	//			const FPCGDataCollectionDesc DataDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(Pin, this);
+	//			UE_LOG(LogPCG, Display, TEXT("\tInput Pin: %s (%d data)"), *Pin->Properties.Label.ToString(), DataDesc.DataDescs.Num());
+	//			LogDataDescription(DataDesc);
+	//		}
 
-			for (const UPCGPin* Pin : Node->GetOutputPins())
-			{
-				FPCGDataCollectionDesc DataDesc;
-				if (ensure(GetOutputPinDataDesc_GameThread(Pin, Settings, DataDesc)))
-				{
-					UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s (%d data)"), *Pin->Properties.Label.ToString(), DataDesc.DataDescs.Num());
-					LogDataDescription(DataDesc);
-				}
-				else
-				{
-					UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s MISSING!"), *Pin->Properties.Label.ToString());
-				}
-			}
-		}
-	}
+	//		for (const UPCGPin* Pin : Node->GetOutputPins())
+	//		{
+	//			FPCGDataCollectionDesc DataDesc;
+	//			if (ensure(GetOutputPinDataDesc_GameThread(Pin, Settings, DataDesc)))
+	//			{
+	//				UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s (%d data)"), *Pin->Properties.Label.ToString(), DataDesc.DataDescs.Num());
+	//				LogDataDescription(DataDesc);
+	//			}
+	//			else
+	//			{
+	//				UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s MISSING!"), *Pin->Properties.Label.ToString());
+	//			}
+	//		}
+	//	}
+	//}
 #endif
 }
