@@ -60,12 +60,12 @@ namespace UE::Editor::ContentBrowser
 	}
 }
 
-using namespace UE::Editor::ContentBrowser;
-
 FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
 	{
+		using namespace UE::Editor::ContentBrowser;
+
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 
 		static const FName AssetViewOptionsMenuName("ContentBrowser.AssetViewOptions");
@@ -520,6 +520,8 @@ FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
 	{
+		using namespace UE::Editor::ContentBrowser;
+
 		// @todo: Remove when old style is removed, all extensions are for the new style so early-out if it's not enabled
 		if (!IsNewStyleEnabled())
 		{

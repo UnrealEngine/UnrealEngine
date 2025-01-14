@@ -172,8 +172,6 @@ struct FSlateBrush;
 
 const FString SContentBrowser::SettingsIniSection = TEXT("ContentBrowser");
 
-using namespace UE::Editor::ContentBrowser::Private;
-
 class SContentBrowser::FCollectionSource
 {
 public:
@@ -315,6 +313,8 @@ bool SContentBrowser::ShouldShowRedirectors() const
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstanceName, const FContentBrowserConfig* Config )
 {
+	using namespace UE::Editor::ContentBrowser::Private;
+
 	InstanceName = InInstanceName;
 
 	JumpMRU.MaxItems = 30;

@@ -21,8 +21,6 @@
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
-using namespace UE::ContentBrowser::Private;
-
 namespace UE::Editor::ContentBrowser::Private
 {
 	static constexpr float MinBodyHeight = 88.0f;
@@ -170,6 +168,8 @@ namespace UE::Editor::ContentBrowser::Private
 
 	void SContentBrowserSourceTree::Construct(const FArguments& InArgs)
 	{
+		using namespace UE::ContentBrowser::Private;
+
 		constexpr float SourceTreeSectionPadding = 2.0f;
 		constexpr float SourceTreeSectionHandleSize = 8.0f;
 		constexpr float SourceTreeHeaderHeight = 36.0f;
@@ -222,6 +222,8 @@ namespace UE::Editor::ContentBrowser::Private
 		const TSharedPtr<FSourcesSearch>& InSearch,
 		TSharedRef<IScrollableWidget> InBody)
 	{
+		using namespace UE::ContentBrowser::Private;
+
 		check(!InId.IsNone());
 
 		Id = InId;
