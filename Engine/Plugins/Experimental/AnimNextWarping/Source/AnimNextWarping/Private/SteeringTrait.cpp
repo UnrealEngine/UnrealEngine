@@ -14,6 +14,13 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "VisualLogger/VisualLogger.h"
 
+bool bAnimNextSteeringTraitEnabled = true;
+static FAutoConsoleVariableRef CVarAnimNextSteeringTraitEnabled(
+	TEXT("a.AnimNext.SteeringTrait.Enabled"),
+	bAnimNextSteeringTraitEnabled,
+	TEXT("True will enable steering for AnimNext. Equivalent to setting alpha to non-zero.")
+);
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FSteeringTrait
 
@@ -123,7 +130,7 @@ void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 			InstanceData->TargetOrientation = InstanceData->FilteredTarget;
 		}
 
-		if (SharedData->Alpha > 0.0f)
+		if (SharedData->Alpha > 0.0f && bAnimNextSteeringTraitEnabled)
 		{
 			const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 			if (!RootMotionProvider)

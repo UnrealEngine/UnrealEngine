@@ -14,6 +14,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_Steering)
 
+bool bAnimNodeSteeringEnabled = true;
+static FAutoConsoleVariableRef CVarAnimNodeSteeringEnabled(
+	TEXT("a.AnimNode.Steering.Enabled"),
+	bAnimNodeSteeringEnabled,
+	TEXT("True will enable steering anim nodes. Equivalent to setting alpha to non-zero.")
+);
+
 void FAnimNode_Steering::UpdateInternal(const FAnimationUpdateContext& Context)
 {
 	FAnimNode_SkeletalControlBase::UpdateInternal(Context);
@@ -69,7 +76,7 @@ void FAnimNode_Steering::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseCo
 			TargetOrientation = FilteredTarget;
 		}
 		
-		if (Alpha > 0.0f)
+		if (Alpha > 0.0f && bAnimNodeSteeringEnabled)
 		{
 			const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 			ensureMsgf(RootMotionProvider, TEXT("Steering expected a valid root motion delta provider interface."));
