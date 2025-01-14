@@ -750,14 +750,18 @@ bool FWorkspaceEditor::AreAssetEntriesModified() const
 	{
 		if (Entry != nullptr)
 		{
-			if(UObject* Asset = Entry->Asset.Get())
+			if (Entry->Asset.IsValid())
 			{
-				const UPackage* Package = Asset->GetOutermost();
-				if (Package->IsDirty() || Package->GetExternalPackages().ContainsByPredicate([](const UPackage* ExternalPackage)  { return ExternalPackage && ExternalPackage->IsDirty(); }))
+				if (UObject* Asset = Entry->Asset.Get())
 				{
-					return true;
+					const UPackage* Package = Asset->GetOutermost();
+					if (Package->IsDirty() || Package->GetExternalPackages().ContainsByPredicate([](const UPackage* ExternalPackage)  { return ExternalPackage && ExternalPackage->IsDirty(); }))
+					{
+						return true;
+					}
 				}
 			}
+			
 		}
 	}
 	

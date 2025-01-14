@@ -268,9 +268,9 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 			// variables. Eventually we would want to recurse up to the root of the export hierarchy, which will entail changing the signature of
 			// FOnOutlinerSelectionChanged to include parent items somehow, or adding parent query functionality to the workspace API
 			const FAnimNextAssetEntryOutlinerData& EntryData = Export.GetData().Get<FAnimNextAssetEntryOutlinerData>();
-			if(EntryData.Entry)
+			if(EntryData.SoftEntryPtr.IsValid())
 			{
-				if(UAnimNextRigVMAsset* Asset = EntryData.Entry->GetTypedOuter<UAnimNextRigVMAsset>())
+				if(UAnimNextRigVMAsset* Asset = EntryData.GetEntry()->GetTypedOuter<UAnimNextRigVMAsset>())
 				{
 					Assets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Asset));
 				}
@@ -279,9 +279,9 @@ void SVariablesView::HandleWorkspaceOutlinerSelectionChanged(TConstArrayView<FWo
 		else if(Export.HasData() && Export.GetData().GetScriptStruct()->IsChildOf(FAnimNextGraphFunctionOutlinerData::StaticStruct()))
 		{
 			const FAnimNextGraphFunctionOutlinerData& EntryData = Export.GetData().Get<FAnimNextGraphFunctionOutlinerData>();
-			if(EntryData.EditorObject.IsValid())
+			if(EntryData.SoftEditorObject.IsValid())
 			{
-				if(URigVMEdGraph* EdGraph = EntryData.EditorObject.Get())
+				if(URigVMEdGraph* EdGraph = EntryData.SoftEditorObject.Get())
 				{
 					if(UAnimNextRigVMAsset* Asset = EdGraph->GetTypedOuter<UAnimNextRigVMAsset>())
 					{

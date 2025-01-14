@@ -274,7 +274,7 @@ bool UWorkspace::HasValidEntries() const
 {
 	for(const UWorkspaceAssetEntry* AssetEntry : AssetEntries)
 	{
-		if (AssetEntry && AssetEntry->Asset.IsValid())
+		if (AssetEntry && !AssetEntry->Asset.IsNull())
 		{
 			return true;
 		}

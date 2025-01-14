@@ -933,8 +933,7 @@ void FUtils::GetAssetOutlinerItems(const UAnimNextRigVMAssetEditorData* EditorDa
 
 				Export.GetData().InitializeAsScriptStruct(FAnimNextGraphOutlinerData::StaticStruct());
 				FAnimNextGraphOutlinerData& GraphData = Export.GetData().GetMutable<FAnimNextGraphOutlinerData>();
-				GraphData.Entry = Entry;
-				GraphData.GraphInterface = GraphInterface->_getUObject();
+				GraphData.SoftEntryPtr = Entry;
 
 				if (URigVMEdGraph* RigVMEdGraph = GraphInterface->GetEdGraph())
 				{
@@ -1029,7 +1028,7 @@ void FUtils::CreateSubGraphsOutlinerItemsRecursive(const UAnimNextRigVMAssetEdit
 				Export.GetData().InitializeAsScriptStruct(FAnimNextCollapseGraphOutlinerData::StaticStruct());
 			
 				FAnimNextCollapseGraphOutlinerData& FnGraphData = Export.GetData().GetMutable<FAnimNextCollapseGraphOutlinerData>();
-				FnGraphData.EditorObject = EditorObject;
+				FnGraphData.SoftEditorObject = EditorObject;
 
 				CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, EditorObject, Context);
 			}
@@ -1044,24 +1043,21 @@ void FUtils::CreateSubGraphsOutlinerItemsRecursive(const UAnimNextRigVMAssetEdit
 	{
 		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(EdNode->GetModelNode()))
 		{
-			if (URigVMLibraryNode* ReferencedNode = Cast<URigVMLibraryNode>(FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().ResolveObject()))
+			// Only export referenced functions which are part of same outer
+			const FRigVMGraphFunctionIdentifier FunctionIdentifier = FunctionReferenceNode->GetFunctionIdentifier();
+			if (FunctionIdentifier.HostObject == FSoftObjectPath(EditorData))
 			{
-				if (URigVMGraph* ContainedGraph = ReferencedNode->GetContainedGraph())
+				const URigVMLibraryNode* FunctionNode = EditorData->RigVMClient.GetFunctionLibrary()->FindFunction(FunctionIdentifier.GetFunctionFName());
+				if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
 				{
-					if (EditorData->GetEditorObjectForRigVMGraph(ContainedGraph) == nullptr)
-					{
-						continue; // Do not show references to other assets functions in the outliner
-					}
-
-					FWorkspaceOutlinerItemExport& Export = OutExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(ReferencedNode->GetFName(), ParentExport));
-
+					FWorkspaceOutlinerItemExport& Export = OutExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FunctionNode->GetFName(), ParentExport));
 					Export.GetData().InitializeAsScriptStruct(FAnimNextGraphFunctionOutlinerData::StaticStruct());
 					FAnimNextGraphFunctionOutlinerData& FnGraphData = Export.GetData().GetMutable<FAnimNextGraphFunctionOutlinerData>();
 
 					if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(EditorData->GetEditorObjectForRigVMGraph(ContainedGraph)))
 					{
-						FnGraphData.EditorObject = ContainedEdGraph;
-						FnGraphData.EdGraphNode = EdNode;
+						FnGraphData.SoftEditorObject = ContainedEdGraph;
+						FnGraphData.SoftEdGraphNode = EdNode;
 						
 						CreateSubGraphsOutlinerItemsRecursive(EditorData, OutExports, Export, ContainedEdGraph, Context);
 					}
@@ -1084,9 +1080,10 @@ void FUtils::CreateFunctionsOutlinerItemsRecursive(const UAnimNextRigVMAssetEdit
 {
 	for (const FRigVMGraphFunctionData& FunctionData : Functions)
 	{
-		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionData.Header.LibraryPointer.GetNodeSoftPath().ResolveObject()))
+		const URigVMLibraryNode* FunctionNode = EditorData->RigVMClient.GetFunctionLibrary()->FindFunction(FunctionData.Header.LibraryPointer.GetFunctionFName());
+		if (FunctionNode)
 		{
-			if (URigVMGraph* ContainedModelGraph = LibraryNode->GetContainedGraph())
+			if (URigVMGraph* ContainedModelGraph = FunctionNode->GetContainedGraph())
 			{
 				if (URigVMEdGraph* EditorObject = Cast<URigVMEdGraph>(EditorData->GetEditorObjectForRigVMGraph(ContainedModelGraph)))
 				{
@@ -1094,7 +1091,7 @@ void FUtils::CreateFunctionsOutlinerItemsRecursive(const UAnimNextRigVMAssetEdit
 
 					Export.GetData().InitializeAsScriptStruct(FAnimNextGraphFunctionOutlinerData::StaticStruct());
 					FAnimNextGraphFunctionOutlinerData& FnGraphData = Export.GetData().GetMutable<FAnimNextGraphFunctionOutlinerData>();
-					FnGraphData.EditorObject = EditorObject;
+					FnGraphData.SoftEditorObject = EditorObject;
 				}
 			}
 		}

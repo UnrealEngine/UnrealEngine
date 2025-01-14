@@ -32,9 +32,9 @@ bool FAnimNextGraphItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMe
 			if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 			{
 				const FAnimNextGraphOutlinerData& GraphData = Data.Get<FAnimNextGraphOutlinerData>();							
-				if (GraphData.GraphInterface)
+				if (GraphData.GetGraphInterface())
 				{
-					if (URigVMGraph* RigVMGraph = GraphData.GraphInterface->GetRigVMGraph())
+					if (URigVMGraph* RigVMGraph = GraphData.GetGraphInterface()->GetRigVMGraph())
 					{
 						if(const IRigVMClientHost* RigVMClientHost = RigVMGraph->GetImplementingOuter<IRigVMClientHost>())
 						{
@@ -73,12 +73,12 @@ void FAnimNextGraphItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItemExp
 		{
 			const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
 
-			UAnimNextRigVMAssetEditorData* EditorData = GraphData.Entry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+			UAnimNextRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 			if(EditorData == nullptr)
 			{
 				continue;
 			}
-			UAnimNextRigVMAssetEntry* Entry = GraphData.Entry;
+			UAnimNextRigVMAssetEntry* Entry = GraphData.GetEntry();
 			if(Entry == nullptr)
 			{
 				continue;
@@ -114,13 +114,13 @@ void FAnimNextGraphItemDetails::Rename(const FWorkspaceOutlinerItemExport& Expor
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
-		UAnimNextRigVMAssetEditorData* EditorData = GraphData.Entry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+		UAnimNextRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 		FName NewName = FName(*InName.ToString());
 		UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(NewName);
-		if (ExistingEntry == nullptr && GraphData.Entry->GetEntryName() != NewName)
+		if (ExistingEntry == nullptr && GraphData.GetEntry()->GetEntryName() != NewName)
 		{
 			FScopedTransaction Transaction(LOCTEXT("SetName", "Set Name"));
-			GraphData.Entry->SetEntryName(NewName);
+			GraphData.GetEntry()->SetEntryName(NewName);
 		}
 	}
 }
@@ -131,9 +131,9 @@ bool FAnimNextGraphItemDetails::ValidateName(const FWorkspaceOutlinerItemExport&
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
-		UAnimNextRigVMAssetEditorData* EditorData = GraphData.Entry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+		UAnimNextRigVMAssetEditorData* EditorData = GraphData.GetEntry()->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 		UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(FName(*InName.ToString()));
-		if(ExistingEntry && GraphData.Entry != ExistingEntry)
+		if(ExistingEntry && GraphData.GetEntry() != ExistingEntry)
 		{
 			OutErrorMessage = LOCTEXT("NameAlreadyExistsError", "Name already exists in this module");
 			return false;
@@ -152,9 +152,9 @@ UPackage* FAnimNextGraphItemDetails::GetPackage(const FWorkspaceOutlinerItemExpo
 	if (Data.IsValid() && Data.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())
 	{
 		const FAnimNextGraphOutlinerData& GraphData = Data.Get<FAnimNextGraphOutlinerData>();
-		if (GraphData.GraphInterface)
+		if (GraphData.SoftEntryPtr.IsValid())
 		{
-			return GraphData.GraphInterface.GetObject()->GetExternalPackage();
+			return GraphData.GetEntry()->GetExternalPackage();
 		}
 	}
 	return nullptr;

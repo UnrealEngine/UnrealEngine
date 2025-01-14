@@ -77,7 +77,7 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 		}
 
 		const FAnimNextRigVMAssetOutlinerData& OutlinerData = Data.Get<FAnimNextRigVMAssetOutlinerData>();
-		UAnimNextRigVMAsset* Asset = OutlinerData.Asset;
+		UAnimNextRigVMAsset* Asset = OutlinerData.GetAsset();
 		if(Asset == nullptr)
 		{
 			return;
@@ -238,7 +238,7 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 							if(SubEntryClass == UAnimNextVariableEntry::StaticClass())
 							{
 								TSharedRef<SAddVariablesDialog> AddVariablesDialog =
-									SNew(SAddVariablesDialog, TArray<UAnimNextRigVMAssetEditorData*>({ UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(OutlinerData.Asset.Get()) }));
+									SNew(SAddVariablesDialog, TArray<UAnimNextRigVMAssetEditorData*>({ UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(OutlinerData.GetAsset()) }));
 
 								TArray<FVariableToAdd> VariablesToAdd;
 								TArray<FDataInterfaceToAdd> DataInterfacesToAdd;
@@ -258,7 +258,7 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 							else if(SubEntryClass == UAnimNextDataInterfaceEntry::StaticClass())
 							{
 								TSharedRef<SAddVariablesDialog> AddVariablesDialog =
-									SNew(SAddVariablesDialog, TArray<UAnimNextRigVMAssetEditorData*>({ UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(OutlinerData.Asset.Get()) }))
+									SNew(SAddVariablesDialog, TArray<UAnimNextRigVMAssetEditorData*>({ UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(OutlinerData.GetAsset()) }))
 									.ShouldAddInitialVariable(false);
 
 								TArray<FVariableToAdd> VariablesToAdd;
