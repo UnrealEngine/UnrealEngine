@@ -14,6 +14,11 @@ class UMassStateTreeProcessor;
 class UMassSimulationSubsystem;
 struct FMassEntityManager;
 
+namespace UE::Mass::StateTree
+{
+	extern bool bDynamicSTProcessorsEnabled;
+}
+
 USTRUCT()
 struct MASSAIBEHAVIOR_API FMassStateTreeInstanceDataItem
 {

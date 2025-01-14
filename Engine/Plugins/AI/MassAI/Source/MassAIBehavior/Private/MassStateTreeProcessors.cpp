@@ -17,6 +17,7 @@
 #include "MassBehaviorSettings.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassDebugger.h"
+#include "MassStateTreeSubsystem.h"
 
 
 CSV_DEFINE_CATEGORY(StateTreeProcessor, true);
@@ -232,8 +233,13 @@ UMassStateTreeProcessor::UMassStateTreeProcessor(const FObjectInitializer& Objec
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Tasks);
 
-	bAutoRegisterWithProcessingPhases = false;
-	bAllowMultipleInstances = true;
+	if (UE::Mass::StateTree::bDynamicSTProcessorsEnabled
+		// we're not setting the values for CDO to keep it "default"
+		&& HasAnyFlags(RF_ClassDefaultObject) == false)
+	{
+		bAutoRegisterWithProcessingPhases = false;
+		bAllowMultipleInstances = true;
+	}
 }
 
 void UMassStateTreeProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)

@@ -12,6 +12,13 @@
 #include "MassStateTreeProcessors.h"
 
 
+namespace UE::Mass::StateTree
+{
+	bool bDynamicSTProcessorsEnabled = false;
+	FAutoConsoleVariableRef CVarDynamicSTEnabled(TEXT("ai.mass.DynamicSTProcessorsEnabled"), bDynamicSTProcessorsEnabled
+		, TEXT("Whether Dynamic ST processors will be created per distinct ST requirements."), ECVF_Default);
+}
+
 void UMassStateTreeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -49,7 +56,8 @@ FMassStateTreeInstanceHandle UMassStateTreeSubsystem::AllocateInstanceData(const
 	FMassStateTreeInstanceDataItem& Item = InstanceDataArray[Index];
 	Item.InstanceData.Reset();
 
-	if (StateTreeToProcessor.Find(StateTree) == nullptr)
+	if (UE::Mass::StateTree::bDynamicSTProcessorsEnabled
+		&& StateTreeToProcessor.Find(StateTree) == nullptr)
 	{
 		CreateProcessorForStateTree(StateTree);
 	}
