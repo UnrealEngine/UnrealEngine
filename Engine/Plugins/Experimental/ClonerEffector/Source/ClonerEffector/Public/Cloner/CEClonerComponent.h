@@ -116,6 +116,24 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetGlobalScale(const FVector& InScale);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	const FVector& GetGlobalScale() const
+	{
+		return GlobalScale;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Cloner")
+	CLONEREFFECTOR_API void SetGlobalRotation(const FRotator& InRotation);
+
+	UFUNCTION(BlueprintPure, Category="Cloner")
+	const FRotator& GetGlobalRotation() const
+	{
+		return GlobalRotation;
+	}
+
+	UFUNCTION(BlueprintCallable, Category="Cloner")
 	CLONEREFFECTOR_API void SetLayoutName(FName InLayoutName);
 
 	UFUNCTION(BlueprintPure, Category="Cloner")
@@ -178,7 +196,7 @@ public:
 
 #if WITH_EDITOR
 	/** This will force an update of the cloner attachment tree */
-	UFUNCTION(CallInEditor, Category="Cloner")
+	UFUNCTION(CallInEditor, Category="Utilities")
 	void ForceUpdateCloner();
 
 	/** Open project settings for cloner */
@@ -328,20 +346,34 @@ protected:
 	void OnActiveLayoutChanged();
 
 	/** Is this cloner enabled/disabled */
-	UPROPERTY(EditInstanceOnly, Setter="SetEnabled", Getter="GetEnabled", Category="Cloner")
+	UPROPERTY(EditInstanceOnly, Setter="SetEnabled", Getter="GetEnabled", Category=General)
 	bool bEnabled = true;
 
-	/** Interval to update the attachment tree and update the cloner meshes, 0 means each tick */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Cloner", AdvancedDisplay, meta=(ClampMin="0"))
-	float TreeUpdateInterval = 0.f;
-
 	/** Cloner instance seed for random deterministic patterns */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Cloner")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category=General)
 	int32 Seed = 0;
 
 	/** Cloner color when unaffected by effectors, color will be passed down to the material (ParticleColor) */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Cloner")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category=General)
 	FLinearColor Color = FLinearColor::White;
+
+	/** Global scale applied on all cloned items */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category=General, meta=(ClampMin="0", Delta="0.01", MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
+	FVector GlobalScale = FVector::OneVector;
+
+	/** Global rotation applied on all cloned items */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category=General)
+	FRotator GlobalRotation = FRotator::ZeroRotator;
+
+	/** Interval to update the attachment tree and update the cloner meshes, 0 means each tick */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category=General, AdvancedDisplay, meta=(ClampMin="0"))
+	float TreeUpdateInterval = 0.f;
+
+#if WITH_EDITORONLY_DATA
+	/** Toggle the sprite to visualize and click on this cloner */
+	UPROPERTY(EditInstanceOnly, AdvancedDisplay, Category=General, meta=(AllowPrivateAccess="true"))
+	bool bVisualizerSpriteVisible = true;
+#endif
 
 	/** Name of the layout to use */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Layout", Category="Layout", meta=(GetOptions="GetClonerLayoutNames"))
@@ -362,12 +394,6 @@ protected:
 	/** Layout extensions instances cached */
 	UPROPERTY()
 	TArray<TObjectPtr<UCEClonerExtensionBase>> ExtensionInstances;
-
-#if WITH_EDITORONLY_DATA
-	/** Toggle the sprite to visualize and click on this cloner */
-	UPROPERTY(EditInstanceOnly, AdvancedDisplay, Category="Cloner", meta=(AllowPrivateAccess="true"))
-	bool bVisualizerSpriteVisible = true;
-#endif
 
 private:
 	static constexpr TCHAR SpriteTexturePath[] = TEXT("/Script/Engine.Texture2D'/ClonerEffector/Textures/T_ClonerIcon.T_ClonerIcon'");
@@ -395,6 +421,8 @@ private:
 
 	void OnSeedChanged();
 	void OnColorChanged();
+	void OnGlobalScaleChanged();
+	void OnGlobalRotationChanged();
 	void OnLayoutNameChanged();
 
 #if WITH_EDITOR

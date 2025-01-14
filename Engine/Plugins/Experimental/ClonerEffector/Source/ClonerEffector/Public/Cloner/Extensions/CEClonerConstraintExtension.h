@@ -216,7 +216,7 @@ protected:
 	ECEClonerCompareMode TextureCompareMode = ECEClonerCompareMode::Greater;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint", meta=(ClampMin="0", EditCondition="Constraint == ECEClonerGridConstraint::Texture", EditConditionHides))
-	float TextureThreshold = 0.f;
+	float TextureThreshold = 0.1f;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint", meta=(EditCondition="Constraint == ECEClonerGridConstraint::Texture", EditConditionHides))
 	FVector2D TextureOffset = FVector2D::ZeroVector;

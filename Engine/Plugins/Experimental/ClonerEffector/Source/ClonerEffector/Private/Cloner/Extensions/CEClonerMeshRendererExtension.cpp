@@ -251,6 +251,8 @@ void UCEClonerMeshRendererExtension::OnClonerMeshesUpdated()
 			UStaticMesh* DefaultMesh = NewDefaultMeshes[MeshIndex].Get();
 			FNiagaraMeshRendererMeshProperties& MeshProperties = MeshRenderer->Meshes[MeshIndex];
 			MeshProperties.Mesh = DefaultMesh && DefaultMesh->GetNumTriangles(0) > 0 ? DefaultMesh : nullptr;
+			MeshProperties.Scale = ClonerComponent->GetGlobalScale();
+			MeshProperties.Rotation = ClonerComponent->GetGlobalRotation();
 		}
 	}
 

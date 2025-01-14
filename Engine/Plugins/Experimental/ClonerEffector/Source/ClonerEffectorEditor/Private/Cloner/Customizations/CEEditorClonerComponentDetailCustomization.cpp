@@ -43,6 +43,15 @@ void FCEEditorClonerComponentDetailCustomization::CustomizeDetails(IDetailLayout
 		LayoutCategoryBuilder.AddProperty(LayoutHandle);
 	}
 
+	{
+		IDetailCategoryBuilder& GeneralCategory = InDetailBuilder.EditCategory(TEXT("General"), LOCTEXT("GeneralCategory", "General"), ECategoryPriority::Important);
+		IDetailCategoryBuilder& TransformCategory = InDetailBuilder.EditCategory(TEXT("Transform"), LOCTEXT("TransformCategory", "Transform"), ECategoryPriority::Important);
+		TransformCategory.SetSortOrder(GeneralCategory.GetSortOrder() + 1);
+
+		const TSharedRef<FPropertySection> GeneralSection = PropertyModule.FindOrCreateSection(ComponentClassName, TEXT("General"), FText::FromName(TEXT("General")));
+		GeneralSection->AddCategory(TEXT("General"));
+	}
+
 	// Everything needs to be below Cloner category
 	const IDetailCategoryBuilder& ClonerCategoryBuilder = InDetailBuilder.EditCategory(TEXT("Cloner"), FText::FromName(TEXT("Cloner")));
 	const int32 ExtensionSortOrderOffset = 1;

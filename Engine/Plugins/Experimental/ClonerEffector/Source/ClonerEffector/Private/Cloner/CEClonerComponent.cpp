@@ -155,12 +155,15 @@ void UCEClonerComponent::PostEditUndo()
 
 const TCEPropertyChangeDispatcher<UCEClonerComponent> UCEClonerComponent::PropertyChangeDispatcher =
 {
+	/** General */
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, bEnabled), &UCEClonerComponent::OnEnabledChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, Seed), &UCEClonerComponent::OnSeedChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, Color), &UCEClonerComponent::OnColorChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, GlobalScale), &UCEClonerComponent::OnGlobalScaleChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, GlobalRotation), &UCEClonerComponent::OnGlobalRotationChanged },
+	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, bVisualizerSpriteVisible), &UCEClonerComponent::OnVisualizerSpriteVisibleChanged },
 	/** Layout */
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, LayoutName), &UCEClonerComponent::OnLayoutNameChanged },
-	{ GET_MEMBER_NAME_CHECKED(UCEClonerComponent, bVisualizerSpriteVisible), &UCEClonerComponent::OnVisualizerSpriteVisibleChanged },
 };
 
 void UCEClonerComponent::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -1323,6 +1326,28 @@ void UCEClonerComponent::SetColor(const FLinearColor& InColor)
 	OnColorChanged();
 }
 
+void UCEClonerComponent::SetGlobalScale(const FVector& InScale)
+{
+	if (GlobalScale.Equals(InScale))
+	{
+		return;
+	}
+
+	GlobalScale = InScale.ComponentMax(FVector(UE_KINDA_SMALL_NUMBER));;
+	OnGlobalScaleChanged();
+}
+
+void UCEClonerComponent::SetGlobalRotation(const FRotator& InRotation)
+{
+	if (GlobalRotation.Equals(InRotation))
+	{
+		return;
+	}
+
+	GlobalRotation = InRotation;
+	OnGlobalRotationChanged();
+}
+
 void UCEClonerComponent::SetLayoutName(FName InLayoutName)
 {
 	if (LayoutName == InLayoutName)
@@ -1668,6 +1693,17 @@ void UCEClonerComponent::OnSeedChanged()
 void UCEClonerComponent::OnColorChanged()
 {
 	SetColorParameter(TEXT("EffectorDefaultColor"), Color);
+}
+
+void UCEClonerComponent::OnGlobalScaleChanged()
+{
+	GlobalScale = GlobalScale.ComponentMax(FVector(UE_KINDA_SMALL_NUMBER));
+	bClonerMeshesDirty = true;
+}
+
+void UCEClonerComponent::OnGlobalRotationChanged()
+{
+	bClonerMeshesDirty = true;
 }
 
 void UCEClonerComponent::OnLayoutNameChanged()
@@ -2116,8 +2152,8 @@ void UCEClonerComponent::UpdateClonerMeshes()
 			{
 				if (const FCEClonerAttachmentItem* Item = ClonerTree.ItemAttachmentMap.Find(ClonerTree.RootActors[Idx]))
 				{
-					MeshProperties.Rotation = Item->ActorTransform.Rotator();
-					MeshProperties.Scale = Item->ActorTransform.GetScale3D();
+					MeshProperties.Rotation = GlobalRotation + Item->ActorTransform.Rotator();
+					MeshProperties.Scale = GlobalScale * Item->ActorTransform.GetScale3D();
 				}
 			}
 		}
