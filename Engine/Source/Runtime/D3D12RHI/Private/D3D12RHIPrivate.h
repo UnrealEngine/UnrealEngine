@@ -562,7 +562,43 @@ public:
 
 	virtual FD3D12ResourceDesc GetResourceDesc(const FRHITextureDesc& CreateInfo) const;
 
-	virtual FD3D12Texture* CreateD3D12Texture(const FRHITextureCreateDesc& CreateDesc, FRHICommandListBase* RHICmdList, ID3D12ResourceAllocator* ResourceAllocator = nullptr);
+	// Fills in the ClearValue argument based on the ResourceDesc and CreateDesc flags.
+	D3D12_CLEAR_VALUE* FillClearValue(D3D12_CLEAR_VALUE& ClearValue, const FD3D12ResourceDesc& ResourceDesc, const FRHITextureCreateDesc& CreateDesc) const;
+
+	struct FCreateTextureInternalResult
+	{
+		FD3D12Texture* Texture{};
+		D3D12_RESOURCE_STATES CreateState{};
+		D3D12_RESOURCE_STATES DesiredState{};
+	};
+
+	// Per-platform D3D12Texture creation.
+	virtual FCreateTextureInternalResult CreateTextureInternal(const FRHITextureCreateDesc& CreateDesc, bool bHasInitialData, ID3D12ResourceAllocator* ResourceAllocator = nullptr);
+
+	// Per-platform D3D12Texture post-creation adjustments, like changing the resource state or uploading data.
+	virtual FD3D12Texture* FinalizeCreateTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc, const FCreateTextureInternalResult& CreateResult) const;
+
+	// Create D3D12 texture with a resource allocator. Does not currently support any post-creation state or uploading of data.
+	FD3D12Texture* CreateD3D12Texture(const FRHITextureCreateDesc& CreateDesc, ID3D12ResourceAllocator* ResourceAllocator)
+	{
+		check(CreateDesc.BulkData == nullptr);
+		constexpr bool bHasInitialData = false;
+
+		FCreateTextureInternalResult CreateResult = CreateTextureInternal(CreateDesc, bHasInitialData, ResourceAllocator);
+		checkSlow(CreateResult.CreateState == CreateResult.DesiredState);
+		return CreateResult.Texture;
+	}
+
+	// Create D3D12 texture with a command list, meaning we can upload data and adjust resource states
+	FD3D12Texture* CreateD3D12Texture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
+	{
+		const bool bHasInitialData = (CreateDesc.BulkData != nullptr);
+		constexpr ID3D12ResourceAllocator* ResourceAllocator = nullptr;
+
+		const FCreateTextureInternalResult CreateResult = CreateTextureInternal(CreateDesc, bHasInitialData, ResourceAllocator);
+		return FinalizeCreateTexture(RHICmdList, CreateDesc, CreateResult);
+	}
+
 	FD3D12Buffer* CreateD3D12Buffer(class FRHICommandListBase* RHICmdList, FRHIBufferDesc const& BufferDesc, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo, ID3D12ResourceAllocator* ResourceAllocator = nullptr, bool bForceKeepUnlocked = false);
 	virtual FD3D12Texture* CreateNewD3D12Texture(const FRHITextureCreateDesc& CreateDesc, class FD3D12Device* Device);
 

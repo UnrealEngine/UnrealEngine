@@ -585,10 +585,37 @@ FD3D12Texture* FD3D12DynamicRHI::CreateNewD3D12Texture(const FRHITextureCreateDe
 	return new FD3D12Texture(CreateDesc, Device);
 }
 
-FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc& InCreateDesc, class FRHICommandListBase* RHICmdList, ID3D12ResourceAllocator* ResourceAllocator)
+D3D12_CLEAR_VALUE* FD3D12DynamicRHI::FillClearValue(D3D12_CLEAR_VALUE& ClearValue, const FD3D12ResourceDesc& ResourceDesc, const FRHITextureCreateDesc& CreateDesc) const
+{
+	bool bCreateRTV = EnumHasAnyFlags(ResourceDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+	bool bCreateDSV = EnumHasAnyFlags(ResourceDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
+
+	const DXGI_FORMAT PlatformResourceFormat = UE::DXGIUtilities::GetPlatformTextureResourceFormat((DXGI_FORMAT)GPixelFormats[CreateDesc.Format].PlatformFormat, CreateDesc.Flags);
+
+	D3D12_CLEAR_VALUE* ClearValuePtr = nullptr;
+	if (bCreateDSV && CreateDesc.ClearValue.ColorBinding == EClearBinding::EDepthStencilBound)
+	{
+		const DXGI_FORMAT PlatformDepthStencilFormat = UE::DXGIUtilities::FindDepthStencilFormat(PlatformResourceFormat);
+
+		ClearValue = CD3DX12_CLEAR_VALUE(PlatformDepthStencilFormat, CreateDesc.ClearValue.Value.DSValue.Depth, (uint8)CreateDesc.ClearValue.Value.DSValue.Stencil);
+		ClearValuePtr = &ClearValue;
+	}
+	else if (bCreateRTV && CreateDesc.ClearValue.ColorBinding == EClearBinding::EColorBound)
+	{
+		const bool bSRGB = EnumHasAnyFlags(CreateDesc.Flags, TexCreate_SRGB);
+		const DXGI_FORMAT PlatformRenderTargetFormat = UE::DXGIUtilities::FindShaderResourceFormat(PlatformResourceFormat, bSRGB);
+
+		ClearValue = CD3DX12_CLEAR_VALUE(PlatformRenderTargetFormat, CreateDesc.ClearValue.Value.Color);
+		ClearValuePtr = &ClearValue;
+	}
+
+	return ClearValuePtr;
+}
+
+FD3D12DynamicRHI::FCreateTextureInternalResult FD3D12DynamicRHI::CreateTextureInternal(const FRHITextureCreateDesc& InCreateDesc, bool bHasInitialData, ID3D12ResourceAllocator* ResourceAllocator)
 {
 #if PLATFORM_WINDOWS
-	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::CreateD3D12Texture);
+	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::CreateTextureInternal);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(InCreateDesc.DebugName), InCreateDesc.GetTraceClassName(), InCreateDesc.OwnerName);
 
 	// Make local copy of create desc because certain flags might be removed before actual texture creation
@@ -600,30 +627,19 @@ FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc&
 	// Get the resource desc
 	FD3D12ResourceDesc ResourceDesc = GetResourceDesc(CreateDesc);
 
-	const DXGI_FORMAT PlatformResourceFormat = UE::DXGIUtilities::GetPlatformTextureResourceFormat((DXGI_FORMAT)GPixelFormats[CreateDesc.Format].PlatformFormat, CreateDesc.Flags);
-	bool bCreateRTV = EnumHasAnyFlags(ResourceDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
-	bool bCreateDSV = EnumHasAnyFlags(ResourceDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
-
-	// Setup the clear value	
-	D3D12_CLEAR_VALUE* ClearValuePtr = nullptr;
 	D3D12_CLEAR_VALUE ClearValue;
-	if (bCreateDSV && CreateDesc.ClearValue.ColorBinding == EClearBinding::EDepthStencilBound)
-	{
-		const DXGI_FORMAT PlatformDepthStencilFormat = UE::DXGIUtilities::FindDepthStencilFormat(PlatformResourceFormat);
-		ClearValue = CD3DX12_CLEAR_VALUE(PlatformDepthStencilFormat, CreateDesc.ClearValue.Value.DSValue.Depth, (uint8)CreateDesc.ClearValue.Value.DSValue.Stencil);
-		ClearValuePtr = &ClearValue;
-	}
-	else if (bCreateRTV && CreateDesc.ClearValue.ColorBinding == EClearBinding::EColorBound)
-	{
-		const bool bSRGB = EnumHasAnyFlags(CreateDesc.Flags, TexCreate_SRGB);
-		const DXGI_FORMAT PlatformRenderTargetFormat = UE::DXGIUtilities::FindShaderResourceFormat(PlatformResourceFormat, bSRGB);
-		ClearValue = CD3DX12_CLEAR_VALUE(PlatformRenderTargetFormat, CreateDesc.ClearValue.Value.Color);
-		ClearValuePtr = &ClearValue;
-	}
+	D3D12_CLEAR_VALUE* ClearValuePtr = FillClearValue(ClearValue, ResourceDesc, CreateDesc);
 
 	const FD3D12Resource::FD3D12ResourceTypeHelper Type(ResourceDesc, D3D12_HEAP_TYPE_DEFAULT);
-	const D3D12_RESOURCE_STATES InitialState = Type.GetOptimalInitialState(CreateDesc.InitialState, true);
-	const D3D12_RESOURCE_STATES CreateState = (CreateDesc.BulkData != nullptr) ? D3D12_RESOURCE_STATE_COPY_DEST : InitialState;
+	const D3D12_RESOURCE_STATES DesiredState = Type.GetOptimalInitialState(CreateDesc.InitialState, true);
+
+	const D3D12_RESOURCE_STATES CreateState =
+		// When creating a resource with castable formats, d3d12 uses enhanced barriers behind the scenes which means we have to start it in the "common" state to use "legacy" barriers
+		ResourceDesc.SupportsUncompressedUAV() ? D3D12_RESOURCE_STATE_COMMON
+		// If we have initial data, we want the resource created in COPY_DEST so we can copy the data immediately
+		: bHasInitialData ? D3D12_RESOURCE_STATE_COPY_DEST
+		// Otherwise, create the resource in the caller's specified state
+		: DesiredState;
 
 	FD3D12Adapter* Adapter = &GetAdapter();
 	FD3D12Texture* D3D12TextureOut = Adapter->CreateLinkedObject<FD3D12Texture>(CreateDesc.GPUMask, [&](FD3D12Device* Device, FD3D12Texture* FirstLinkedObject)
@@ -665,10 +681,7 @@ FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc&
 			if (ResourceDesc.bReservedResource)
 			{
 				FD3D12Resource* Resource = nullptr;
-				VERIFYD3D12CREATETEXTURERESULT(
-					Adapter->CreateReservedResource(ResourceDesc, Device->GetGPUMask(), CreateState,
-						ED3D12ResourceStateMode::MultiState, CreateState, ClearValuePtr, &Resource, CreateDesc.DebugName, false),
-					ResourceDesc, Device->GetDevice());
+				VERIFYD3D12CREATETEXTURERESULT(Adapter->CreateReservedResource(ResourceDesc, Device->GetGPUMask(), CreateState, ED3D12ResourceStateMode::MultiState, CreateState, ClearValuePtr, &Resource, CreateDesc.DebugName, false), ResourceDesc, Device->GetDevice());
 
 				D3D12_RESOURCE_ALLOCATION_INFO AllocInfo = Device->GetResourceAllocationInfo(ResourceDesc);
 
@@ -681,8 +694,7 @@ FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc&
 			}
 			else
 			{
-				VERIFYD3D12CREATETEXTURERESULT(Device->GetTextureAllocator().AllocateTexture(
-					ResourceDesc, ClearValuePtr, CreateDesc.Format, Location, CreateState, CreateDesc.DebugName), ResourceDesc, Device->GetDevice());
+				VERIFYD3D12CREATETEXTURERESULT(Device->GetTextureAllocator().AllocateTexture(ResourceDesc, ClearValuePtr, CreateDesc.Format, Location, CreateState, CreateDesc.DebugName), ResourceDesc, Device->GetDevice());
 			}
 
 			Location.SetOwner(NewTexture);
@@ -702,34 +714,12 @@ FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc&
 		}
 
 		// Unlock immediately if no initial data
-		if (CreateDesc.BulkData == nullptr)
+		if (!bHasInitialData)
 		{
 			Location.UnlockPoolData();
 		}
 
 		check(Location.IsValid());
-
-		{
-			FD3D12Resource* CreatedResource = Location.GetResource();
-		
-			if (CreatedResource->NeedInitialStateReconcile())
-			{
-				const D3D12_RESOURCE_STATES RealInitialState = CreatedResource->GetInitialResourceState();
-
-				if (InitialState != RealInitialState)
-				{
-					uint32 GPUIndex = Device->GetGPUIndex();
-					RHICmdList->EnqueueLambda([CreatedResource, RealInitialState, InitialState, GPUIndex](FRHICommandListBase& ExecutingCmdList)
-						{
-#if UE_BUILD_DEBUG
-							UE_LOG(LogD3D12RHI, Warning, TEXT("Resource %s - Initial State Transition %s -> %s"), *CreatedResource->GetName().ToString(), *ConvertToResourceStateString(RealInitialState), *ConvertToResourceStateString(InitialState));
-#endif
-							FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
-							Context.AddTransitionBarrier(CreatedResource, RealInitialState, InitialState, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
-						});
-				}
-			}
-		}
 
 		if (ResourceDesc.NeedsUAVAliasWorkarounds())
 		{
@@ -750,28 +740,61 @@ FD3D12Texture* FD3D12DynamicRHI::CreateD3D12Texture(const FRHITextureCreateDesc&
 
 	FD3D12TextureStats::D3D12TextureAllocated(*D3D12TextureOut);
 
-	// Initialize if data is given
-	if (CreateDesc.BulkData != nullptr)
-	{
-		check(RHICmdList);
-		D3D12TextureOut->InitializeTextureData(*RHICmdList, CreateDesc, InitialState);
-		CreateDesc.BulkData->Discard();
-	}
+	FCreateTextureInternalResult Result{};
+	Result.Texture = D3D12TextureOut;
+	Result.CreateState = CreateState;
+	Result.DesiredState = DesiredState;
 
 	check( (D3D12TextureOut->GetTrackedSubResourceCount()) == (D3D12TextureOut->ResourceLocation.GetResource()->GetSubresourceCount()) );
 
-	return D3D12TextureOut;
+	return Result;
 #else
 	checkf(false, TEXT("XBOX_CODE_MERGE : Removed. The Xbox platform version should be used."));
-	return nullptr;
+	FCreateTextureInternalResult Result{};
+	return Result;
 #endif // PLATFORM_WINDOWS
 }
 
+static void ReconcileInitialState(FRHICommandListBase& RHICmdList, FD3D12Texture* Texture, D3D12_RESOURCE_STATES CurrentState, D3D12_RESOURCE_STATES NeededState)
+{
+	if (CurrentState != NeededState)
+	{
+		RHICmdList.EnqueueLambda([Texture, CurrentState, NeededState](FRHICommandListBase& ExecutingCmdList)
+		{
+			for (FD3D12Texture::FLinkedObjectIterator TextureIt(Texture); TextureIt; ++TextureIt)
+			{
+				const uint32 GPUIndex = TextureIt->GetParentDevice()->GetGPUIndex();
+
+				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
+				Context.AddTransitionBarrier(TextureIt->GetResource(), CurrentState, NeededState, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+			}
+		});
+	}
+}
+
+FD3D12Texture* FD3D12DynamicRHI::FinalizeCreateTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc, const FCreateTextureInternalResult& CreateResult) const
+{
+	if (CreateDesc.BulkData)
+	{
+		// Make sure the resource is in the copy dest state before enqueuing the copy
+		ReconcileInitialState(RHICmdList, CreateResult.Texture, CreateResult.CreateState, D3D12_RESOURCE_STATE_COPY_DEST);
+
+		// After the copy, make sure the resource is in the requested state
+		CreateResult.Texture->InitializeTextureData(RHICmdList, CreateDesc, CreateResult.DesiredState);
+		CreateDesc.BulkData->Discard();
+	}
+	else
+	{
+		// Make sure the resource is in the requested state
+		ReconcileInitialState(RHICmdList, CreateResult.Texture, CreateResult.CreateState, CreateResult.DesiredState);
+	}
+
+	return CreateResult.Texture;
+}
 
 FTextureRHIRef FD3D12DynamicRHI::RHICreateTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
 {
-	ID3D12ResourceAllocator* ResourceAllocator = nullptr;
-	return CreateD3D12Texture(CreateDesc, &RHICmdList, ResourceAllocator);
+	return CreateD3D12Texture(RHICmdList, CreateDesc);
 }
 
 class FWaitInitialMipDataUploadTask
@@ -1260,8 +1283,7 @@ FTextureRHIRef FD3D12DynamicRHI::AsyncReallocateTexture2D_RenderThread(FRHIComma
 	);
 
 	// Allocate a new texture.
-	ID3D12ResourceAllocator* ResourceAllocator = nullptr;
-	FD3D12Texture* NewTexture = CreateD3D12Texture(CreateDesc, &RHICmdList, ResourceAllocator);
+	FD3D12Texture* NewTexture = CreateD3D12Texture(RHICmdList, CreateDesc);
 
 	RHICmdList.EnqueueLambda([
 		RootOldTexture = OldTexture,

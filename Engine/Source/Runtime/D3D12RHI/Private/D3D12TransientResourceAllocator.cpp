@@ -177,7 +177,8 @@ FRHITransientTexture* FD3D12TransientResourceHeapAllocator::CreateTexture(const 
 			TRACE_CPUPROFILER_EVENT_SCOPE(AllocatePlacedTexture);
 			FResourceAllocatorAdapter ResourceAllocatorAdapter(Adapter, Heap, Allocation, Desc);
 			FRHITextureCreateDesc CreateDesc(InCreateInfo, ERHIAccess::Discard, InDebugName);
-			FRHITexture* Texture = DynamicRHI->CreateD3D12Texture(CreateDesc, nullptr, &ResourceAllocatorAdapter);
+
+			FD3D12Texture* Texture = DynamicRHI->CreateD3D12Texture(CreateDesc, &ResourceAllocatorAdapter);
 			return FRHITransientResource::FResourceTaskResult{ Texture, ResourceAllocatorAdapter.GpuVirtualAddress };
 
 		}, Initializer.Hash, Info.SizeInBytes, InCreateInfo);

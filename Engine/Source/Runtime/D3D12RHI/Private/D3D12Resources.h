@@ -222,7 +222,6 @@ private:
 	bool bRequiresResidencyTracking : 1;		//2nd bit
 	bool bDepthStencil : 1;						//3rd bit
 	bool bDeferDelete : 1;						//4th bit
-	bool bReconcileInitialState : 1;			//5th bit
 
 #if UE_BUILD_DEBUG
 	static int64 TotalResourceCount;
@@ -341,9 +340,6 @@ public:
 	{
 		return DebugName;
 	}
-
-	inline bool NeedInitialStateReconcile() { return bReconcileInitialState; }
-	inline void SetInitalStateReconcile(bool NewValue) { bReconcileInitialState = NewValue; }
 
 	void DoNotDeferDelete()
 	{

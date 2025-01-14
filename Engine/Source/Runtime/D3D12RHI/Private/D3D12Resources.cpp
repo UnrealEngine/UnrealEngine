@@ -98,7 +98,6 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	, bRequiresResidencyTracking(bool(ENABLE_RESIDENCY_MANAGEMENT))
 	, bDepthStencil(false)
 	, bDeferDelete(true)
-	, bReconcileInitialState(false)
 {
 #if UE_BUILD_DEBUG
 	FPlatformAtomics::InterlockedIncrement(&TotalResourceCount);
@@ -772,7 +771,6 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 #endif
 
 	HRESULT hr = S_OK;
-	bool bReconcileInitialState = false;
 #if INTEL_EXTENSIONS
 	if (InDesc.bRequires64BitAtomicSupport && IsRHIDeviceIntel() && GDX12INTCAtomicUInt64Emulation)
 	{
@@ -792,7 +790,9 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 
 		// Common layout is the required starting state for any "legacy" transitions
 		const D3D12_BARRIER_LAYOUT InitialLayout = D3D12_BARRIER_LAYOUT_COMMON;
-		
+
+		checkf(InInitialState == D3D12_RESOURCE_STATE_COMMON, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialState);
+
 		ID3D12ProtectedResourceSession* ProtectedSession = nullptr;
 
 		const TArray<DXGI_FORMAT, TInlineAllocator<4>> CastableFormats = InDesc.GetCastableFormats();
@@ -807,13 +807,6 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 			CastableFormats.Num(),
 			CastableFormats.GetData(),
 			IID_PPV_ARGS(pResource.GetInitReference()));
-
-		if (SUCCEEDED(hr))
-		{
-			// Change the initial state to match the initial layout on construction
-			InInitialState = D3D12_RESOURCE_STATE_COMMON;
-			bReconcileInitialState = true;
-		}
 	}
 	else
 #endif
@@ -830,7 +823,6 @@ HRESULT FD3D12Adapter::CreateCommittedResource(const FD3D12ResourceDesc& InDesc,
 		SetName(*ppOutResource, Name);
 
 		(*ppOutResource)->StartTrackingForResidency();
-		(*ppOutResource)->SetInitalStateReconcile(bReconcileInitialState);
 		
 
 		TraceMemoryAllocation(*ppOutResource);
@@ -893,6 +885,8 @@ HRESULT FD3D12Adapter::CreateReservedResource(const FD3D12ResourceDesc& InDesc, 
 #if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
 	if (InDesc.SupportsUncompressedUAV())
 	{
+		checkf(InInitialState == D3D12_RESOURCE_STATE_COMMON, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialState);
+
 		// Common layout is the require starting state for any "legacy" transitions
 		const D3D12_BARRIER_LAYOUT InitialLayout = D3D12_BARRIER_LAYOUT_COMMON;
 
@@ -907,12 +901,6 @@ HRESULT FD3D12Adapter::CreateReservedResource(const FD3D12ResourceDesc& InDesc, 
 			CastableFormats.Num(),
 			CastableFormats.GetData(),
 			IID_PPV_ARGS(pResource.GetInitReference()));
-
-		if (SUCCEEDED(hr))
-		{
-			// Change the initial state to match the initial layout on construction
-			InInitialState = D3D12_RESOURCE_STATE_COMMON;
-		}
 	}
 	else
 #endif
@@ -956,7 +944,6 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 	ID3D12Heap* Heap = BackingHeap->GetHeap();
 
 	TRefCountPtr<ID3D12Resource> pResource;
-	bool bReconcileInitialState = false;
 	HRESULT hr = S_OK;
 #if INTEL_EXTENSIONS
 	if (InDesc.bRequires64BitAtomicSupport && IsRHIDeviceIntel() && GDX12INTCAtomicUInt64Emulation)
@@ -973,6 +960,8 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 #if D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
 	if (InDesc.SupportsUncompressedUAV())
 	{
+		checkf(InInitialState == D3D12_RESOURCE_STATE_COMMON, TEXT("RESOURCE_STATE_COMMON is required for castable resources (Given: %d)"), InInitialState);
+
 		// Convert the desc to the version required by CreatePlacedResource2
 		const CD3DX12_RESOURCE_DESC1 LocalDesc(InDesc);
 
@@ -990,13 +979,6 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 			CastableFormats.Num(),
 			CastableFormats.GetData(),
 			IID_PPV_ARGS(pResource.GetInitReference()));
-
-		if (SUCCEEDED(hr))
-		{
-			// Change the initial state to match the initial layout on construction
-			InInitialState = D3D12_RESOURCE_STATE_COMMON;
-			bReconcileInitialState = true;
-		}
 	}
 	else
 #endif
@@ -1018,8 +1000,6 @@ HRESULT FD3D12Adapter::CreatePlacedResource(const FD3D12ResourceDesc& InDesc, FD
 			InDesc,
 			BackingHeap,
 			HeapDesc.Properties.Type);
-		
-		(*ppOutResource)->SetInitalStateReconcile(bReconcileInitialState);
 
 #if PLATFORM_WINDOWS
 		if (IsTrackingAllAllocations() && BackingHeap->GetHeapDesc().Properties.Type == D3D12_HEAP_TYPE_DEFAULT)
