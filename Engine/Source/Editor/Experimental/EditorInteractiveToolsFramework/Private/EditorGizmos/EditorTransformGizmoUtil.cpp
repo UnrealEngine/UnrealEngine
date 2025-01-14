@@ -311,9 +311,32 @@ void UEditorTransformGizmoContextObject::InitializeGizmoManagerBinding()
 	{
 		UseNewGizmosChangedHandled = UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().AddLambda(OnGizmoVariableChanged);
 	}
-	
+
 	// initialize default viewport list change binding
 	OnGizmoVariableChanged(UEditorInteractiveGizmoManager::UsesNewTRSGizmos());
+
+	// bind GizmosParametersChangedHandle if needed
+	auto OnGizmosParametersChanged = [this](const FGizmosParameters& InParameters)
+	{
+		if (!InParameters.bEnableExplicit)
+		{
+			// reset the coordinate system if explicit mode is not supported
+			if (ModeTools->GetCoordSystem() == COORD_Explicit)
+			{
+				ModeTools->SetCoordSystem(COORD_Local);
+			}
+		}
+	};
+	
+	if (!GizmosParametersChangedHandle.IsValid())
+	{
+		GizmosParametersChangedHandle = UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().AddLambda(OnGizmosParametersChanged);
+	}
+	
+	if (UEditorInteractiveGizmoManager::GetDefaultGizmosParameters())
+	{
+		OnGizmosParametersChanged(*UEditorInteractiveGizmoManager::GetDefaultGizmosParameters());
+	}
 }
 
 void UEditorTransformGizmoContextObject::InitializeViewportsBinding()
@@ -349,6 +372,12 @@ void UEditorTransformGizmoContextObject::RemoveGizmoManagerBinding()
 	{
 		UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Remove(UseNewGizmosChangedHandled);
 		UseNewGizmosChangedHandled.Reset();
+	}
+	
+	if (GizmosParametersChangedHandle.IsValid())
+	{
+		UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().Remove(GizmosParametersChangedHandle);
+		GizmosParametersChangedHandle.Reset();
 	}
 }
 

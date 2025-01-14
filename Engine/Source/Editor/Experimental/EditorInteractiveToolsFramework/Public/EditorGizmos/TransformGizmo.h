@@ -52,6 +52,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UObject;
 class UTransformProxy;
+class UGizmoElementGimbal;
 
 //
 // Interface for the Transform gizmo.
@@ -82,6 +83,9 @@ enum class ETransformGizmoPartIdentifier
 	RotateZAxis,
 	RotateScreenSpace,
 	RotateArcball,
+	RotateXGimbal,
+	RotateYGimbal,
+	RotateZGimbal,
 	ScaleAll,
 	ScaleXAxis,
 	ScaleYAxis,
@@ -115,6 +119,10 @@ struct FGizmosParameters
 	/** Property used to define whether the Y axis is indirectly controlled via CTRL+MMB or CTRL+RMB (and Z via CTRL+RMB or CTRL+LMB+RMB). */
 	UPROPERTY(EditAnywhere, Category = NewTRSGizmo)
 	bool bCtrlMiddleDoesY = true;
+
+	/** Enable/Disable the explicit coordinate system. */
+	UPROPERTY(EditAnywhere, Category = NewTRSGizmo)
+	bool bEnableExplicit = false;
 };
 
 /**
@@ -354,9 +362,21 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UGizmoElementTorus> RotateZAxisElement;
 
-	/** Rotate outer circle */
+	/** Gimbal Rotate X Axis */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementCircle> RotateOuterCircleElement;
+	TObjectPtr<UGizmoElementTorus> RotateXGimbalElement;
+
+	/** Gimbal Rotate Y Axis */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementTorus> RotateYGimbalElement;
+	
+	/** Gimbal Rotate Z Axis */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementTorus> RotateZGimbalElement;
+
+	/** Gimbal Rotate root element */
+	UPROPERTY()
+	TObjectPtr<UGizmoElementGimbal> RotateGimbalElement;
 
 	/** Rotate arcball inner circle */
 	UPROPERTY()
@@ -431,6 +451,9 @@ protected:
 	/** Update current gizmo mode based on transform source */
 	virtual void UpdateMode();
 
+	/** Update current gizmo rotation mode (default or gimbal)*/
+	void UpdateRotationMode();
+
 	/** Enable the given mode with the specified axes, EAxisList::Type::None will hide objects associated with mode */
 	virtual void EnableMode(EGizmoTransformMode InGizmoMode, EAxisList::Type InAxisListToDraw);
 
@@ -451,6 +474,9 @@ protected:
 
 	/** Construct scale axis handle */
 	virtual UGizmoElementArrow* MakeScaleAxis(ETransformGizmoPartIdentifier InPartId, const FVector& InAxisDir, const FVector& InSideDir, UMaterialInterface* InMaterial);
+
+	/** Construct the default rotate axis handle based on the ETransformGizmoPartIdentifier. */
+	UGizmoElementTorus* MakeDefaultRotateAxis(const ETransformGizmoPartIdentifier InPartId);
 
 	/** Construct rotate axis handle */
 	virtual UGizmoElementTorus* MakeRotateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& TorusAxis0, const FVector& TorusAxis1,
@@ -476,7 +502,10 @@ protected:
 	virtual FInputRayHit UpdateHoveredPart(const FInputDeviceRay& DevicePos);
 
 	/** Get current interaction axis */
-	virtual FVector GetWorldAxis(const FVector& InAxis);
+	virtual FVector GetWorldAxis(const FVector& InAxis) const;
+
+	/** Get gimbal rotation axis (InAxis is expected to be in [0,2] range) */
+	FVector GetGimbalRotationAxis(const int32 InAxis) const;
 
 	/** Get nearest param along input ray to the current interaction axis */
 	virtual float GetNearestRayParamToInteractionAxis(const FInputDeviceRay& InRay);
@@ -589,14 +618,34 @@ protected:
 
 	/** Get screen-space axis for rotation drag */
 	FVector2D GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos);
+	
+	/** Get screen-space axis for gimbal rotation drag */
+	FVector2D GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos);
+
+	/** Get screen-space axis based on a world space axis */
+	FVector2D GetWorldToScreenRotateAxisDir(const FInputDeviceRay& InPressPos, const FVector& InWorldAxis);
 
 	/** Compute rotate delta based on screen-space start/end positions */
 	virtual FQuat ComputeAxisRotateDelta(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos);
+
+	/** Compute gimbal rotate delta based on screen-space start/end positions */
+	FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
 
 	/** Prepares data for arc rotation. This will return false if this is not possible (the rotate handle is perpendicular to the view) */
 	bool OnClickPressRotateArc( const FInputDeviceRay& InPressPos,
 		const FVector& InPlaneNormal, const FVector& InPlaneAxis1, const FVector& InPlaneAxis2);
 
+	/**
+	 * Gimbal rotate interaction methods
+	 * note that gimbal rotation release functions use OnClickReleaseRotateAxis
+	 */
+
+	/** Handle click press for any gimbal rotate axis */
+	void OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPressPos);
+
+	/** Handle click drag for gimbal rotate axis */
+	virtual void OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragPos);
+	
 	/**
 	 * Screen-space rotate interaction methods
 	 */
@@ -719,6 +768,9 @@ protected:
 
 	// Returns whether the gizmo can interact. Note that this can be true even if the gizmo is not visible to support indirect manipulation.
 	bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
+
+	// Returns the current rotation context.
+	const FRotationContext& GetRotationContext() const;
 	
 protected:
 
@@ -901,6 +953,9 @@ protected:
 	/** Switch from tangential to normal projection based on the first mouse drag. */
 	bool bTrySwitchingToNormalPull = false;
 
+	/** Used to check if the gimbal mode is currently active (this is updated when ticking the gizmo) */
+	bool bGimbalRotationMode = false;
+	
 private:
 	/** Debug attributes to display the pull direction */
 	bool bDebugRotate = false;

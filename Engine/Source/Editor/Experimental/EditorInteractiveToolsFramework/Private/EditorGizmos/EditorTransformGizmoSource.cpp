@@ -117,6 +117,12 @@ EGizmoTransformScaleType UEditorTransformGizmoSource::GetScaleType() const
 	return EGizmoTransformScaleType::Default;
 }
 
+const FRotationContext& UEditorTransformGizmoSource::GetRotationContext() const
+{
+	static const FRotationContext DefaultContext;
+	return WeakContext.IsValid() ? WeakContext->RotationContext : DefaultContext;
+}
+
 UEditorTransformGizmoSource* UEditorTransformGizmoSource::CreateNew(UObject* Outer, const UEditorTransformGizmoContextObject* InContext)
 {
 	UEditorTransformGizmoSource* NewSource = NewObject<UEditorTransformGizmoSource>(Outer);

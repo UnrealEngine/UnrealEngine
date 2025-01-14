@@ -201,7 +201,7 @@ TSharedRef< SWidget > STransformViewportToolBar::MakeTransformToolBar( const TSh
 			if (UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
 			{
 				return LOCTEXT(	"CycleTransformGizmoCoordSystemWithParent_ToolTip",
-								"Cycles the transform gizmo coordinate systems between world, local and parent space");
+								"Cycles the transform gizmo coordinate systems between world, local, parent and explicit space");
 			}
 			return FEditorViewportCommands::Get().CycleTransformGizmoCoordSystem->GetDescription();
 		});

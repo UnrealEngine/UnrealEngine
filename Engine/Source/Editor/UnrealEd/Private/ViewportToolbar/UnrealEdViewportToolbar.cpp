@@ -673,6 +673,12 @@ FSlateIcon GetIconFromCoordSystem(ECoordSystem InCoordSystem)
 		static const FName ParentIcon("Icons.ConstraintManager.ParentHierarchy");
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), ParentIcon);
 	}
+	else if (InCoordSystem == COORD_Explicit)
+	{
+		// TODO: find a better icon for this
+		static const FName GimbalIcon("EditorViewport.RotateMode");
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), GimbalIcon);
+	}
 	else
 	{
 		static FName LocalIcon("Icons.Transform");
@@ -753,18 +759,26 @@ FToolMenuEntry CreateTransformsSubmenu()
 													);
 													UnnamedSection.AddEntry(WorldCoords);
 
+													FToolMenuEntry LocalCoords = FToolMenuEntry::InitMenuEntry(
+														FEditorViewportCommands::Get().RelativeCoordinateSystem_Local
+													);
+													UnnamedSection.AddEntry(LocalCoords);
+
 													if (UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
 													{
 														FToolMenuEntry ParentCoords = FToolMenuEntry::InitMenuEntry(
 															FEditorViewportCommands::Get().RelativeCoordinateSystem_Parent
 														);
 														UnnamedSection.AddEntry(ParentCoords);
-													}
 
-													FToolMenuEntry LocalCoords = FToolMenuEntry::InitMenuEntry(
-														FEditorViewportCommands::Get().RelativeCoordinateSystem_Local
-													);
-													UnnamedSection.AddEntry(LocalCoords);
+														if (UEditorInteractiveGizmoManager::IsExplicitModeEnabled())
+														{
+															FToolMenuEntry ExplicitCoords = FToolMenuEntry::InitMenuEntry(
+															   FEditorViewportCommands::Get().RelativeCoordinateSystem_Explicit
+														   );
+														   UnnamedSection.AddEntry(ExplicitCoords);
+														}
+													}
 												}
 											)
 										);

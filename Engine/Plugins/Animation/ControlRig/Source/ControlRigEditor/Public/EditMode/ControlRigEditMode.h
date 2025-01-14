@@ -49,6 +49,8 @@ enum class EMovieSceneDataChangeType;
 struct FMovieSceneChannelMetaData;
 class UMovieSceneSection;
 class UControlRigEditModeSettings;
+class UEditorTransformGizmoContextObject;
+struct FRotationContext;
 
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnGetRigElementTransform, const FRigElementKey& /*RigElementKey*/, bool /*bLocal*/, bool /*bOnDebugInstance*/);
 DECLARE_DELEGATE_ThreeParams(FOnSetRigElementTransform, const FRigElementKey& /*RigElementKey*/, const FTransform& /*Transform*/, bool /*bLocal*/);
@@ -234,6 +236,14 @@ public:
 
 protected:
 
+	enum class ETransformSpaceSpace
+	{
+		Default,
+		Parent,
+		Explicit
+	};
+	ETransformSpaceSpace GetTransformSpace() const;
+	
 	// shape related functions wrt enable/selection
 	/** Get the node name from the property path */
 	AControlRigShapeActor* GetControlShapeFromControlName(UControlRig* InControlRig,const FName& InControlName) const;
@@ -248,8 +258,9 @@ protected:
 	/** Updates cached pivot transforms */
 	void UpdatePivotTransforms();
 	bool ComputePivotFromEditedShape(UControlRig* InControlRig, FTransform& OutTransform) const;
-	bool ComputePivotFromShapeActors(UControlRig* InControlRig, const bool bEachLocalSpace, const bool bIsParentSpace, FTransform& OutTransform) const;
+	bool ComputePivotFromShapeActors(UControlRig* InControlRig, const bool bEachLocalSpace, const ETransformSpaceSpace InSpace, FTransform& OutTransform) const;
 	bool ComputePivotFromElements(UControlRig* InControlRig, FTransform& OutTransform) const;
+	FTransform GetPivotOrientation(const FRigElementKey& InControlKey, URigHierarchy* InHierarchy, const ETransformSpaceSpace InSpace, const FTransform& InComponentTransform) const;
 	
 	/** Get the current coordinate system space */
 	ECoordSystem GetCoordSystemSpace() const;
@@ -536,7 +547,7 @@ private:
 	bool CheckMovieSceneSig();
 	void SetControlShapeTransform( const AControlRigShapeActor* InShapeActor, const FTransform& InGlobalTransform,
 		const FTransform& InToWorldTransform, const FRigControlModifiedContext& InContext, const bool bPrintPython,
-		const bool bFixEulerFlips = true) const;
+		const FRotator& InRot, const bool bFixEulerFlips = true) const;
 	static FTransform GetControlShapeTransform(const AControlRigShapeActor* ShapeActor);
 
 	void ChangeControlShapeTransform(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag,
@@ -659,6 +670,10 @@ private:
 
 	//pose used by the hotkeys
 	TObjectPtr<UControlRigPoseAsset> StoredPose;
+	
+	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
+	FRotationContext& GetRotationContext() const;
+	void UpdateRotationContext();
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigEditor;

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "ToolContextInterfaces.h"
 #include "UnrealWidgetFwd.h"
+#include "EulerTransform.h"
 #include "TransformGizmoInterfaces.generated.h"
 
 class UMaterial;
@@ -33,6 +34,32 @@ enum class EViewportContext : uint8
 {
 	Hovered,
 	Focused
+};
+
+/**
+ * FRotationContext is a datastore for rotation data sent to the gizmo
+ */
+
+USTRUCT()
+struct FRotationContext
+{
+	GENERATED_BODY()
+
+	/** Enable explicit rotation axis */
+	UPROPERTY()
+	bool bUseExplicitRotator = false;
+
+	/** Order in which this rotation is expressed */
+	UPROPERTY()
+	EEulerRotationOrder RotationOrder = EEulerRotationOrder::XYZ;
+
+	/** Rotation values */
+	UPROPERTY()
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	/** Parent offset transform */
+	UPROPERTY()
+	FTransform Offset = FTransform::Identity;
 };
 
 UINTERFACE()
@@ -82,6 +109,11 @@ public:
 	 * Get current scale type
 	 */
 	virtual EGizmoTransformScaleType GetScaleType() const PURE_VIRTUAL(ITransformGizmoSource::GetScaleType, return EGizmoTransformScaleType::Default;);
+
+	/*
+	 * Get rotation context
+	 */
+	virtual const FRotationContext& GetRotationContext() const PURE_VIRTUAL(ITransformGizmoSource::GetRotationContext, static const FRotationContext Context; return Context;);
 };
 
 /**

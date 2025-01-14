@@ -215,6 +215,9 @@ public:
 	/** Parent-relative coordinate system */
 	TSharedPtr<FUICommandInfo> RelativeCoordinateSystem_Parent;
 
+	/** Explicit coordinate system (Rotation Order/Gimbal or Parent-relative coordinate system */
+	TSharedPtr<FUICommandInfo> RelativeCoordinateSystem_Explicit;
+
 	TSharedPtr< FUICommandInfo > CycleTransformGizmos;
 	TSharedPtr< FUICommandInfo > CycleTransformGizmoCoordSystem;
 

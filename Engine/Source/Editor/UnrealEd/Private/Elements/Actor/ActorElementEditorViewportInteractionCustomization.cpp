@@ -8,10 +8,11 @@
 #include "EditorModeManager.h"
 #include "AI/NavigationSystemBase.h"
 #include "Components/BrushComponent.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Engine/DocumentationActor.h"
 #include "Particles/Emitter.h"
 #include "Elements/Interfaces/TypedElementHierarchyInterface.h"
-#include "Elements/Framework/TypedElementRegistry.h"
+#include "Toolkits/IToolkitHost.h"
 
 void FActorElementEditorViewportInteractionCustomization::GizmoManipulationStarted(
 	const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle,
@@ -70,14 +71,32 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationDelta
 	const bool bRotatingActor = !DeltaRotation.IsZero();
 	if (bRotatingActor)
 	{			
-		if (RootActor->GetRootComponent())
+		if (USceneComponent* RootComponent = RootActor->GetRootComponent())
 		{
 			const FRotator OriginalRotation = RootActor->GetRootComponent()->GetComponentRotation();
 
-			RootActor->EditorApplyRotation(DeltaRotation, InInputState.bAltKeyDown, InInputState.bShiftKeyDown, InInputState.bCtrlKeyDown);
+			auto ShouldApplyDeltaDirectly = [ToolkitHostPtr = GetToolkitHost()]()
+			{
+				if (ToolkitHostPtr)
+				{
+					const FEditorModeTools& ModeManager = ToolkitHostPtr->GetEditorModeManager();
+					return ModeManager.GetRotationContext().bUseExplicitRotator;
+				}
+				return false;
+			};
+
+			if (ShouldApplyDeltaDirectly())
+			{
+				const FRotator RelativeRot = RootComponent->GetRelativeRotation();
+				RootComponent->SetRelativeRotationExact(RelativeRot + DeltaRotation);
+			}
+			else
+			{
+				RootActor->EditorApplyRotation(DeltaRotation, InInputState.bAltKeyDown, InInputState.bShiftKeyDown, InInputState.bCtrlKeyDown);
+			}
 
 			// Check to see if we should transform the rigid body
-			UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(RootActor->GetRootComponent());
+			UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(RootComponent);
 			if (bIsSimulatingInEditor && GIsPlayInEditorWorld && RootPrimitiveComponent)
 			{
 				FRotator ActorRotWind, ActorRotRem;

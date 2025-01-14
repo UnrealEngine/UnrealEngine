@@ -3,6 +3,7 @@
 #include "EditorInteractiveToolsFrameworkModule.h"
 
 #include "ComponentSourceInterfaces.h"
+#include "EditorGizmos/GizmoRotationUtil.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/UniquePtr.h"
 #include "Tools/EditorComponentSourceFactory.h"
@@ -20,6 +21,11 @@ void FEditorInteractiveToolsFrameworkModule::StartupModule()
 	// The Interactive Tools Framework needs to be explicitly loaded, at the very least to make sure that
 	// the InteractiveToolsSelectionStoreSubsystem gets initialized.
 	FModuleManager::Get().LoadModule(TEXT("InteractiveToolsFramework"));
+
+	// register relative transform interface
+	using namespace UE::GizmoRotationUtil;
+	FRelativeTransformInterfaceRegistry& Registry = FRelativeTransformInterfaceRegistry::Get();
+	Registry.RegisterDefaultInterfaces();
 }
 
 void FEditorInteractiveToolsFrameworkModule::ShutdownModule()

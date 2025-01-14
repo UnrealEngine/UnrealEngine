@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/TransformGizmo.h"
+
+#include "AnimationCoreLibrary.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseGizmos/AxisSources.h"
@@ -9,6 +11,8 @@
 #include "BaseGizmos/GizmoMath.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/StateTargets.h"
+#include "EditorGizmos/GizmoElementGimbal.h"
+#include "EditorGizmos/GizmoRotationUtil.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "Materials/Material.h"
@@ -52,6 +56,34 @@ static FAutoConsoleVariableRef CVarProjectIndirect(
 	TEXT("Project to the nearest point of the curve when handling indirect rotation.")
 	);
 
+//cf. GeometryCore implementation
+void MakePerpVectors(const FVector& Normal, FVector& OutPerp1, FVector& OutPerp2)
+{
+	// Duff et al method, from https://graphics.pixar.com/library/OrthonormalB/paper.pdf
+	if (Normal.Z < 0.0)
+	{
+		double A = 1.0 / (1.0 - Normal.Z);
+		double B = Normal.X * Normal.Y * A;
+		OutPerp1.X = 1.0 - Normal.X * Normal.X * A;
+		OutPerp1.Y = -B;
+		OutPerp1.Z = Normal.X;
+		OutPerp2.X = B;
+		OutPerp2.Y = Normal.Y * Normal.Y * A - 1.0;
+		OutPerp2.Z = -Normal.Y;
+	}
+	else
+	{
+		double A = 1.0 / (1.0 + Normal.Z);
+		double B = -Normal.X * Normal.Y * A;
+		OutPerp1.X = 1.0 - Normal.X * Normal.X * A;
+		OutPerp1.Y = B;
+		OutPerp1.Z = -Normal.X;
+		OutPerp2.X = B;
+		OutPerp2.Y = 1.0 - Normal.Y * Normal.Y * A;
+		OutPerp2.Z = -Normal.Y;
+	}
+}
+	
 }
 
 void UTransformGizmo::SetDisallowNegativeScaling(bool bDisallow)
@@ -82,6 +114,14 @@ void UTransformGizmo::Setup()
 	GizmoElementRoot->SetHoverLineColor(CurrentColor);
 	GizmoElementRoot->SetInteractLineColor(CurrentColor);
 
+	// the main gimbal rotation element that manages the three gimbal rotation axis as a group
+	RotateGimbalElement = NewObject<UGizmoElementGimbal>();
+	RotateGimbalElement->SetHoverMaterial(CurrentAxisMaterial);
+	RotateGimbalElement->SetInteractMaterial(CurrentAxisMaterial);
+	RotateGimbalElement->SetHoverLineColor(CurrentColor);
+	RotateGimbalElement->SetInteractLineColor(CurrentColor);
+	GizmoElementRoot->Add(RotateGimbalElement);
+
 	bInInteraction = false;
 
 	SetModeLastHitPart(EGizmoTransformMode::None, ETransformGizmoPartIdentifier::Default);
@@ -107,9 +147,12 @@ void UTransformGizmo::SetupBehaviors()
 
 void UTransformGizmo::SetupIndirectBehaviors()
 {
+	static constexpr int INDIRECT_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY-1;
+	
 	// Add middle mouse input behavior for indirect manipulation
 	ULocalClickDragInputBehavior* MiddleClickDragBehavior = NewObject<ULocalClickDragInputBehavior>();
 	MiddleClickDragBehavior->Initialize();
+	MiddleClickDragBehavior->SetDefaultPriority(INDIRECT_GIZMO_PRIORITY);
 	MiddleClickDragBehavior->SetUseMiddleMouseButton();
 	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 	{
@@ -151,6 +194,7 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	// Add left/right mouse input behavior for indirect manipulation
 	MultiIndirectClickDragBehavior = NewObject<UMultiButtonClickDragBehavior>();
 	MultiIndirectClickDragBehavior->Initialize();
+	MultiIndirectClickDragBehavior->SetDefaultPriority(INDIRECT_GIZMO_PRIORITY);
 	MultiIndirectClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
 	if (bCtrlMiddleDoesY)
 	{
@@ -222,10 +266,16 @@ void UTransformGizmo::SetupIndirectBehaviors()
 			ETransformGizmoPartIdentifier::ScaleYAxis,
 			ETransformGizmoPartIdentifier::ScaleZAxis};
 
+		static constexpr ETransformGizmoPartIdentifier GimbalIds [4] = {
+			ETransformGizmoPartIdentifier::Default,
+			ETransformGizmoPartIdentifier::RotateXGimbal,
+			ETransformGizmoPartIdentifier::RotateYGimbal,
+			ETransformGizmoPartIdentifier::RotateZGimbal};
+
 		switch (CurrentMode)
 		{
 		case EGizmoTransformMode::Translate: return TranslateIds[InAxis];
-		case EGizmoTransformMode::Rotate: return RotateIds[InAxis];
+		case EGizmoTransformMode::Rotate: return bGimbalRotationMode ? GimbalIds[InAxis] : RotateIds[InAxis];
 		case EGizmoTransformMode::Scale: return ScaleIds[InAxis];
 		default: break;
 		}
@@ -582,6 +632,67 @@ void UTransformGizmo::UpdateMode()
 		EnableMode(CurrentMode, NewAxisToDraw);
 		CurrentAxisToDraw = NewAxisToDraw;
 	}
+	else if (CurrentMode == EGizmoTransformMode::Rotate && bGimbalRotationMode != GetRotationContext().bUseExplicitRotator)
+	{
+		UpdateRotationMode();
+	}
+}
+
+void UTransformGizmo::UpdateRotationMode()
+{
+	EnableMode(EGizmoTransformMode::Rotate, CurrentAxisToDraw);
+
+	if (GetCurrentModeLastHitPart() != ETransformGizmoPartIdentifier::Default)
+	{
+		const ETransformGizmoPartIdentifier PreviousHitPart = GetCurrentModeLastHitPart();
+		UpdateInteractingState(false, PreviousHitPart, true);
+		
+		ETransformGizmoPartIdentifier NewHitPart = ETransformGizmoPartIdentifier::RotateArcball;
+
+		constexpr uint8 RotateId = static_cast<uint8>(EGizmoTransformMode::Rotate);
+		if (bGimbalRotationMode)
+		{
+			switch (LastHitPartPerMode[RotateId])
+			{
+			case ETransformGizmoPartIdentifier::RotateXAxis:
+				NewHitPart = ETransformGizmoPartIdentifier::RotateXGimbal;
+				break;
+			case ETransformGizmoPartIdentifier::RotateYAxis:
+				NewHitPart = ETransformGizmoPartIdentifier::RotateYGimbal;
+				break;
+			case ETransformGizmoPartIdentifier::RotateZAxis:
+				NewHitPart = ETransformGizmoPartIdentifier::RotateZGimbal;
+				break;
+			case ETransformGizmoPartIdentifier::RotateScreenSpace:
+				NewHitPart = ETransformGizmoPartIdentifier::RotateArcball;
+				break;
+			default:
+				break;
+			}
+		}
+		else
+		{
+			switch (LastHitPartPerMode[RotateId])
+			{
+			case ETransformGizmoPartIdentifier::RotateXGimbal:
+				NewHitPart = ETransformGizmoPartIdentifier::RotateXAxis;
+				break;
+			case ETransformGizmoPartIdentifier::RotateYGimbal:
+				NewHitPart = ETransformGizmoPartIdentifier::RotateYAxis;
+				break;
+			case ETransformGizmoPartIdentifier::RotateZGimbal:
+				NewHitPart = ETransformGizmoPartIdentifier::RotateZAxis;
+				break;
+			default:
+				break;
+			}
+		}
+
+		SetModeLastHitPart(CurrentMode, NewHitPart);
+
+		static constexpr bool bInInteracting = true, bIdOnly = true;
+		UpdateInteractingState(bInInteracting, NewHitPart, bIdOnly);
+	}
 }
 
 void UTransformGizmo::EnableMode(EGizmoTransformMode InMode, EAxisList::Type InAxisListToDraw)
@@ -713,72 +824,85 @@ void UTransformGizmo::EnableRotate(EAxisList::Type InAxisListToDraw)
 	const bool bEnableZ = static_cast<uint8>(InAxisListToDraw) & static_cast<uint8>(EAxisList::Z);
 	const bool bEnableAll = bEnableX && bEnableY && bEnableZ;
 
-	const FVector XAxis(1.0f, 0.0f, 0.0f);
-	const FVector YAxis(0.0f, 1.0f, 0.0f);
-	const FVector ZAxis(0.0f, 0.0f, 1.0f);
+	bGimbalRotationMode = (bEnableX || bEnableY || bEnableZ) && GetRotationContext().bUseExplicitRotator;
 
-	if (bEnableX && RotateXAxisElement == nullptr)
+	// default rotation handles
 	{
-		RotateXAxisElement = MakeRotateAxis(ETransformGizmoPartIdentifier::RotateXAxis, YAxis, ZAxis, AxisMaterialX, CurrentAxisMaterial);
-		GizmoElementRoot->Add(RotateXAxisElement);
+		auto EnableRotateElement = [this](TObjectPtr<UGizmoElementTorus>& InOutElement, const ETransformGizmoPartIdentifier InPartId, const bool bEnableAxis)
+		{
+			if (bEnableAxis)
+			{
+				if (!InOutElement)
+				{
+					InOutElement = MakeDefaultRotateAxis(InPartId);
+					GizmoElementRoot->Add(InOutElement);
+				}
+			}
+	
+			if (InOutElement)
+			{
+				InOutElement->SetEnabled(bEnableAxis && !bGimbalRotationMode);
+			}
+		};
+
+		EnableRotateElement(RotateXAxisElement, ETransformGizmoPartIdentifier::RotateXAxis, bEnableX);
+		EnableRotateElement(RotateYAxisElement, ETransformGizmoPartIdentifier::RotateYAxis, bEnableY);
+		EnableRotateElement(RotateZAxisElement, ETransformGizmoPartIdentifier::RotateZAxis, bEnableZ);
 	}
 
-	if (bEnableY && RotateYAxisElement == nullptr)
+	// gimbal rotation handles
 	{
-		RotateYAxisElement = MakeRotateAxis(ETransformGizmoPartIdentifier::RotateYAxis, ZAxis, XAxis, AxisMaterialY, CurrentAxisMaterial);
-		GizmoElementRoot->Add(RotateYAxisElement);
+		auto EnableGimbalRotateElement = [this](TObjectPtr<UGizmoElementTorus>& InOutElement, const ETransformGizmoPartIdentifier InPartId, const bool bEnable)
+		{
+			if (bEnable)
+			{
+				if (!InOutElement)
+				{
+					InOutElement = MakeDefaultRotateAxis(InPartId);
+					RotateGimbalElement->Add(InOutElement);
+				}
+			}
+	
+			if (InOutElement)
+			{
+				InOutElement->SetEnabled(bEnable && bGimbalRotationMode);
+			}
+		};
+
+		EnableGimbalRotateElement(RotateXGimbalElement, ETransformGizmoPartIdentifier::RotateXGimbal, bEnableX);
+		EnableGimbalRotateElement(RotateYGimbalElement, ETransformGizmoPartIdentifier::RotateYGimbal, bEnableY);
+		EnableGimbalRotateElement(RotateZGimbalElement, ETransformGizmoPartIdentifier::RotateZGimbal, bEnableZ);
+
+		if (RotateGimbalElement)
+		{
+			RotateGimbalElement->SetEnabled(bEnableAll && bGimbalRotationMode);
+		}
 	}
 
-	if (bEnableZ && RotateZAxisElement == nullptr)
-	{
-		RotateZAxisElement = MakeRotateAxis(ETransformGizmoPartIdentifier::RotateZAxis, XAxis, YAxis, AxisMaterialZ, CurrentAxisMaterial);
-		GizmoElementRoot->Add(RotateZAxisElement);
-	}
-
+	// screen space & arc ball handles
 	if (bEnableAll)
 	{
-		if (RotateScreenSpaceElement == nullptr)
+		if (!RotateScreenSpaceElement)
 		{
 			RotateScreenSpaceElement = MakeRotateCircleHandle(ETransformGizmoPartIdentifier::RotateScreenSpace, RotateScreenSpaceRadius, RotateScreenSpaceCircleColor, false);
 			GizmoElementRoot->Add(RotateScreenSpaceElement);
 		}
 
-		if (RotateArcballElement == nullptr)
+		if (!RotateArcballElement)
 		{
 			RotateArcballElement = MakeRotateCircleHandle(ETransformGizmoPartIdentifier::RotateArcball, RotateArcballSphereRadius, RotateArcballCircleColor, true);
 			GizmoElementRoot->Add(RotateArcballElement);
 		}
 	}
-
-	if (RotateXAxisElement)
-	{
-		RotateXAxisElement->SetEnabled(bEnableX);
-	}
-
-	if (RotateYAxisElement)
-	{
-		RotateYAxisElement->SetEnabled(bEnableY);
-	}
-
-	if (RotateZAxisElement)
-	{
-		RotateZAxisElement->SetEnabled(bEnableZ);
-	}
-
+	
 	if (RotateScreenSpaceElement)
-	{
-		RotateScreenSpaceElement->SetEnabled(bEnableAll);
-	}
-
-	if (RotateOuterCircleElement)
-	{
-		RotateOuterCircleElement->SetEnabled(bEnableAll);
-	}
-
-	if (RotateArcballElement)
-	{ 
-		RotateArcballElement->SetEnabled(bEnableAll);
-	}
+    {
+        RotateScreenSpaceElement->SetEnabled(bEnableAll && !bGimbalRotationMode);
+    }
+    if (RotateArcballElement)
+    { 
+        RotateArcballElement->SetEnabled(bEnableAll);
+    }
 }
 
 void UTransformGizmo::EnableScale(EAxisList::Type InAxisListToDraw)
@@ -868,6 +992,12 @@ bool UTransformGizmo::CanInteract(const EViewportContext InViewportContext) cons
 	return bValidMode && bVisible;
 }
 
+const FRotationContext& UTransformGizmo::GetRotationContext() const
+{
+	static const FRotationContext Context;
+	return TransformGizmoSource ? TransformGizmoSource->GetRotationContext() : Context;
+}
+
 void UTransformGizmo::Tick(float DeltaTime)
 {
 	if (PendingDragFunction)
@@ -879,6 +1009,12 @@ void UTransformGizmo::Tick(float DeltaTime)
 	UpdateMode();
 
 	UpdateCameraAxisSource();
+
+	// update gimbal handle's rotation context
+	if (RotateGimbalElement)
+	{
+		RotateGimbalElement->RotationContext = GetRotationContext();
+	}
 }
 
 void UTransformGizmo::SetActiveTarget(UTransformProxy* Target, IToolContextTransactionProvider* TransactionProvider, IGizmoStateTarget* InStateTarget)
@@ -958,7 +1094,7 @@ void UTransformGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMo
 	if (CurrentMode != EGizmoTransformMode::None && NewMode == CurrentMode)
 	{
 		const ETransformGizmoPartIdentifier CurrentModeLastHitPart = GetCurrentModeLastHitPart();
-		auto GetModeDefaultHitPart = [NewMode, CurrentModeLastHitPart]()
+		auto GetModeDefaultHitPart = [NewMode, CurrentModeLastHitPart, bGimbal = bGimbalRotationMode]()
 		{
 			const bool bIsRotateArcBall = (CurrentModeLastHitPart == ETransformGizmoPartIdentifier::RotateArcball);
 			switch (NewMode)
@@ -966,7 +1102,7 @@ void UTransformGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMo
 			case EGizmoTransformMode::Translate:
 				return ETransformGizmoPartIdentifier::TranslateScreenSpace;
 			case EGizmoTransformMode::Rotate:
-				return bIsRotateArcBall ? ETransformGizmoPartIdentifier::RotateScreenSpace : ETransformGizmoPartIdentifier::RotateArcball;
+				return bGimbal ? ETransformGizmoPartIdentifier::RotateArcball : bIsRotateArcBall ? ETransformGizmoPartIdentifier::RotateScreenSpace : ETransformGizmoPartIdentifier::RotateArcball;
 			case EGizmoTransformMode::Scale:
 				return ETransformGizmoPartIdentifier::ScaleUniform;
 			default:
@@ -1120,6 +1256,30 @@ UGizmoElementRectangle* UTransformGizmo::MakeTranslateScreenSpaceHandle()
 	return RectangleElement;
 }
 
+UGizmoElementTorus* UTransformGizmo::MakeDefaultRotateAxis(const ETransformGizmoPartIdentifier InPartId)
+{
+	switch (InPartId)
+	{
+	case ETransformGizmoPartIdentifier::RotateXAxis:
+	case ETransformGizmoPartIdentifier::RotateXGimbal:
+		return MakeRotateAxis(InPartId, FVector::YAxisVector, FVector::ZAxisVector, AxisMaterialX, CurrentAxisMaterial);
+		
+	case ETransformGizmoPartIdentifier::RotateYAxis:
+	case ETransformGizmoPartIdentifier::RotateYGimbal:
+		return MakeRotateAxis(InPartId, FVector::ZAxisVector, FVector::XAxisVector, AxisMaterialY, CurrentAxisMaterial);
+		
+	case ETransformGizmoPartIdentifier::RotateZAxis:
+	case ETransformGizmoPartIdentifier::RotateZGimbal:
+		return MakeRotateAxis(InPartId, FVector::XAxisVector, FVector::YAxisVector, AxisMaterialZ, CurrentAxisMaterial);
+		
+	default:
+		break;
+	}
+
+	ensure(false);
+	return nullptr;
+}
+
 UGizmoElementTorus* UTransformGizmo::MakeRotateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& TorusAxis0, const FVector& TorusAxis1,
 	UMaterialInterface* InMaterial, UMaterialInterface* InCurrentMaterial)
 {
@@ -1261,7 +1421,7 @@ FQuat UTransformGizmo::RotationSnapFunction(const FQuat& DeltaRotation) const
 	return SnappedDeltaRotation;
 }
 
-FVector UTransformGizmo::GetWorldAxis(const FVector& InAxis)
+FVector UTransformGizmo::GetWorldAxis(const FVector& InAxis) const
 {
 	auto GetCoordinateSystem = [&]()
 	{
@@ -1280,6 +1440,10 @@ FVector UTransformGizmo::GetWorldAxis(const FVector& InAxis)
 	return InAxis;
 }
 
+FVector UTransformGizmo::GetGimbalRotationAxis(const int32 InAxis) const
+{
+	return UE::GizmoRotationUtil::GetRotationAxis(CurrentTransform, GetRotationContext(), InAxis);
+}
 
 void UTransformGizmo::SetupOnClickFunctions()
 {
@@ -1307,6 +1471,9 @@ void UTransformGizmo::SetupOnClickFunctions()
 	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateZAxis)] = &UTransformGizmo::OnClickPressRotateZAxis;
 	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateScreenSpace)] = &UTransformGizmo::OnClickPressScreenSpaceRotate;
 	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateArcball)] = &UTransformGizmo::OnClickPressArcBallRotate;
+	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateXGimbal)] = &UTransformGizmo::OnClickPressGimbalRotateAxis;
+	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateYGimbal)] = &UTransformGizmo::OnClickPressGimbalRotateAxis;
+	OnClickPressFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateZGimbal)] = &UTransformGizmo::OnClickPressGimbalRotateAxis;
 
 	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateXAxis)] = &UTransformGizmo::OnClickDragTranslateAxis;
 	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateYAxis)] = &UTransformGizmo::OnClickDragTranslateAxis;
@@ -1327,6 +1494,9 @@ void UTransformGizmo::SetupOnClickFunctions()
 	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateZAxis)] = &UTransformGizmo::OnClickDragRotateAxis;
 	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateScreenSpace)] = &UTransformGizmo::OnClickDragScreenSpaceRotate;
 	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateArcball)] = &UTransformGizmo::OnClickDragArcBallRotate;
+	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateXGimbal)] = &UTransformGizmo::OnClickDragGimbalRotateAxis;
+	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateYGimbal)] = &UTransformGizmo::OnClickDragGimbalRotateAxis;
+	OnClickDragFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateZGimbal)] = &UTransformGizmo::OnClickDragGimbalRotateAxis;
 
 	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateXAxis)] = &UTransformGizmo::OnClickReleaseTranslateAxis;
 	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::TranslateYAxis)] = &UTransformGizmo::OnClickReleaseTranslateAxis;
@@ -1347,6 +1517,9 @@ void UTransformGizmo::SetupOnClickFunctions()
 	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateZAxis)] = &UTransformGizmo::OnClickReleaseRotateAxis;
 	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateScreenSpace)] = &UTransformGizmo::OnClickReleaseScreenSpaceRotate;
 	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateArcball)] = &UTransformGizmo::OnClickReleaseArcBallRotate;
+	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateXGimbal)] = &UTransformGizmo::OnClickReleaseRotateAxis;
+	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateYGimbal)] = &UTransformGizmo::OnClickReleaseRotateAxis;
+	OnClickReleaseFunctions[static_cast<int>(ETransformGizmoPartIdentifier::RotateZGimbal)] = &UTransformGizmo::OnClickReleaseRotateAxis;
 }
 
 
@@ -2105,7 +2278,7 @@ void UTransformGizmo::OnClickPressRotateZAxis(const FInputDeviceRay& InPressPos)
 	OnClickPressRotateAxis(InPressPos);
 }
 
-FVector2D UTransformGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos)
+FVector2D UTransformGizmo::GetWorldToScreenRotateAxisDir(const FInputDeviceRay& InPressPos, const FVector& InWorldAxis)
 {
 	// NOTE that function is not intended to remain here indefinitely, its purpose is to debug closest point computation
 	const auto PrintProjection = [this](const TCHAR* const InMessage)
@@ -2115,31 +2288,20 @@ FVector2D UTransformGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPress
 			UE_LOG(LogTransformGizmo, Warning, TEXT("%s"), InMessage);
 		}
 	};
-
-	static const TArray RotateIDs({	ETransformGizmoPartIdentifier::RotateXAxis,
-									ETransformGizmoPartIdentifier::RotateYAxis,
-									ETransformGizmoPartIdentifier::RotateZAxis,
-									ETransformGizmoPartIdentifier::RotateScreenSpace});
-	const int32 RotateID = RotateIDs.IndexOfByKey(LastHitPart);
-	if (!ensure(RotateID != INDEX_NONE))
-	{
-		return FVector2D::ZeroVector;
-	}
 	
 	const FRay& Ray = InPressPos.WorldRay;
 
 	// store world origin and axis
 	static const TArray RotateAxis({FVector::XAxisVector, FVector::YAxisVector, -FVector::ZAxisVector});
-	const FVector WorldAxis = RotateAxis.IsValidIndex(RotateID) ? GetWorldAxis(RotateAxis[RotateID]) : GizmoViewContext->GetViewDirection();
 	const FVector WorldOrigin = CurrentTransform.GetLocation();
 
 	// compute axis / view direction projection: is the rotation plane nearly perpendicular to the view plane?
 	const FVector ViewDirection = GizmoViewContext->IsPerspectiveProjection() ?
 		(WorldOrigin - GizmoViewContext->ViewLocation).GetSafeNormal() :
 		GizmoViewContext->GetViewDirection();
-	const bool bAxisPerpendicularToView = FMath::Abs(FVector::DotProduct(WorldAxis, ViewDirection)) < GizmoLocals::DotThreshold;
+	const bool bAxisPerpendicularToView = FMath::Abs(FVector::DotProduct(InWorldAxis, ViewDirection)) < GizmoLocals::DotThreshold;
 	// compute axis / ray direction projection: is the ray direction parallel to the axis?
-	const bool bRayPerpendicularToAxis = FMath::IsNearlyZero(FVector::DotProduct(WorldAxis, Ray.Direction));
+	const bool bRayPerpendicularToAxis = FMath::IsNearlyZero(FVector::DotProduct(InWorldAxis, Ray.Direction));
 
 	// compute closest point on the rotate handle
 	const bool bUseRayForIndirect = bIndirectManipulation && !GizmoLocals::ProjectIndirect;
@@ -2148,7 +2310,7 @@ FVector2D UTransformGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPress
 	FVector QueryPoint = Ray.Origin;
 	if (!bUseRayOrigin)
 	{
-		const FPlane Plane(WorldOrigin, WorldAxis);
+		const FPlane Plane(WorldOrigin, InWorldAxis);
 
 		// if the projection is in front of the camera then use it
 		const double HitDepth = FMath::RayPlaneIntersectionParam(Ray.Origin, Ray.Direction, Plane);
@@ -2170,25 +2332,24 @@ FVector2D UTransformGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPress
 	// compute nearest point
 	const float Radius = GetWorldRadius(RotateAxisOuterRadius);
 	FVector ClosestPointOnCircle;
-	GizmoMath::ClosetPointOnCircle(QueryPoint, WorldOrigin, WorldAxis, Radius, ClosestPointOnCircle);
+	GizmoMath::ClosetPointOnCircle(QueryPoint, WorldOrigin, InWorldAxis, Radius, ClosestPointOnCircle);
 
 	// compute world directions
 	const FVector ToClosestDirection = (ClosestPointOnCircle - WorldOrigin).GetSafeNormal();
-	const FVector PullDirection = FVector::CrossProduct(ToClosestDirection, WorldAxis);
+	const FVector PullDirection = FVector::CrossProduct(ToClosestDirection, InWorldAxis);
 
 	// compute screen projections
 	const FTransform ToClosest(ClosestPointOnCircle);
 	const FVector2D PullProjection = GetScreenProjectedAxis(GizmoViewContext, PullDirection, ToClosest);
-	const FVector2D AxisProjection = GetScreenProjectedAxis(GizmoViewContext, WorldAxis, ToClosest);
+	const FVector2D AxisProjection = GetScreenProjectedAxis(GizmoViewContext, InWorldAxis, ToClosest);
 	const FVector2D ToClosestProjection = GetScreenProjectedAxis(GizmoViewContext, ToClosestDirection, ToClosest);
 
 	// compute which projection to remove from drag
 	const double DotAxis = FMath::Abs( FVector2D::DotProduct(PullProjection, AxisProjection) );
 	const double DotClosest = FMath::Abs( FVector2D::DotProduct(PullProjection, ToClosestProjection) );
 	NormalProjectionToRemove = (DotAxis < DotClosest) ? AxisProjection : ToClosestProjection;
-	DebugNormalRemoved = (DotAxis < DotClosest) ? WorldAxis : ToClosestDirection;
-	DebugNormalSkip = (DotAxis < DotClosest) ? ToClosestDirection : WorldAxis;
-
+	DebugNormalRemoved = (DotAxis < DotClosest) ? InWorldAxis : ToClosestDirection;
+	DebugNormalSkip = (DotAxis < DotClosest) ? ToClosestDirection : InWorldAxis;
 
 	// debug
 	{
@@ -2197,6 +2358,39 @@ FVector2D UTransformGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPress
 	}
 	
 	return PullProjection;
+}
+
+FVector2D UTransformGizmo::GetScreenRotateAxisDir(const FInputDeviceRay& InPressPos)
+{
+	static const TArray RotateIDs({	ETransformGizmoPartIdentifier::RotateXAxis,
+									ETransformGizmoPartIdentifier::RotateYAxis,
+									ETransformGizmoPartIdentifier::RotateZAxis,
+									ETransformGizmoPartIdentifier::RotateScreenSpace});
+	const int32 RotateID = RotateIDs.IndexOfByKey(LastHitPart);
+	if (!ensure(RotateID != INDEX_NONE))
+	{
+		return FVector2D::ZeroVector;
+	}
+
+	// store world origin and axis
+	static const TArray RotateAxis({FVector::XAxisVector, FVector::YAxisVector, -FVector::ZAxisVector});
+	const FVector WorldAxis = RotateAxis.IsValidIndex(RotateID) ? GetWorldAxis(RotateAxis[RotateID]) : GizmoViewContext->GetViewDirection();
+
+	return GetWorldToScreenRotateAxisDir(InPressPos, WorldAxis);
+}
+
+FVector2D UTransformGizmo::GetScreenGimbalRotateAxisDir(const FInputDeviceRay& InPressPos)
+{
+	static const TArray RotateIDs({	ETransformGizmoPartIdentifier::RotateXGimbal,
+									ETransformGizmoPartIdentifier::RotateYGimbal,
+									ETransformGizmoPartIdentifier::RotateZGimbal});
+	const int32 RotateID = RotateIDs.IndexOfByKey(LastHitPart);
+	if (!ensure(RotateID != INDEX_NONE))
+	{
+		return FVector2D::ZeroVector;
+	}
+	
+	return GetWorldToScreenRotateAxisDir(InPressPos, GetGimbalRotationAxis(RotateID));
 }
 
 void UTransformGizmo::OnClickDragRotateAxis(const FInputDeviceRay& DragPos)
@@ -2277,11 +2471,138 @@ FQuat UTransformGizmo::ComputeAxisRotateDelta(const FVector2D& InStartPos, const
 	return DeltaRot.Quaternion();
 }
 
+FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos)
+{
+	FVector2D DragDir = InEndPos - InStartPos;
+
+	if (bTrySwitchingToNormalPull)
+	{
+		const double DotTangent = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
+		const double DotNormal = FVector2D::DotProduct(NormalProjectionToRemove, DragDir);
+		if (FMath::Abs(DotNormal) > FMath::Abs(DotTangent))
+		{
+			::Swap(NormalProjectionToRemove, InteractionScreenAxisDirection);
+			::Swap(DebugDirection, DebugNormalRemoved);
+			InteractionScreenAxisDirection *= FMath::Sign(DotTangent) * FMath::Sign(DotNormal);
+		}
+		bTrySwitchingToNormalPull = false;
+	}
+	
+	const FVector2D DragDirToRemove = NormalProjectionToRemove * FVector2D::DotProduct(DragDir, NormalProjectionToRemove);
+	DragDir -= DragDirToRemove;
+
+	const double Delta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * 0.25;
+	const FVector DeltaRot(
+	 	   InteractionAxisList == EAxisList::X ? Delta : 0.0,
+	 	   InteractionAxisList == EAxisList::Y ? Delta : 0.0,
+	 	   InteractionAxisList == EAxisList::Z ? Delta : 0.0);
+	
+	static constexpr bool bUseUEHandyness = true;
+	return AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
+}
+
 void UTransformGizmo::OnClickReleaseRotateAxis(const FInputDeviceRay& InReleasePos)
 {
 	bInInteraction = false;
 	bDebugRotate = false;
 	bTrySwitchingToNormalPull = false;
+}
+
+void UTransformGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPressPos)
+{
+	static const TArray RotateIDs({	ETransformGizmoPartIdentifier::RotateXGimbal,
+									ETransformGizmoPartIdentifier::RotateYGimbal,
+									ETransformGizmoPartIdentifier::RotateZGimbal});
+
+	const int32 RotateID = RotateIDs.IndexOfByKey(LastHitPart);
+	if (!ensure(RotateID != INDEX_NONE))
+	{
+		bTrySwitchingToNormalPull = false;
+		bInInteraction = false;
+		return;
+	}
+
+	static const TArray AxisList({EAxisList::X, EAxisList::Y, EAxisList::Z});
+	
+	bDebugRotate = true;
+	
+	// initialize pull data
+	InteractionScreenAxisDirection = GetScreenGimbalRotateAxisDir(InPressPos);
+	InteractionAxisDirection = GetGimbalRotationAxis(RotateID);
+	InteractionAxisList = AxisList[RotateID];
+	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
+	RotateMode = EAxisRotateMode::Pull;
+	
+	// initialize arc/mixed data
+	const bool bRotatePull = bIndirectManipulation || DefaultRotateMode == EAxisRotateMode::Pull;
+	if (!bRotatePull)
+	{		
+		const FVector WorldPlaneNormal = GetGimbalRotationAxis(RotateID);
+
+		FVector WorldPlaneAxis1, WorldPlaneAxis2;
+		GizmoLocals::MakePerpVectors(WorldPlaneNormal, WorldPlaneAxis1, WorldPlaneAxis2);
+		
+		const bool bCanRotateArc = OnClickPressRotateArc(InPressPos, WorldPlaneNormal, WorldPlaneAxis1, WorldPlaneAxis2);
+		if (bCanRotateArc)
+		{
+			RotateMode = EAxisRotateMode::Arc;
+		}
+	}
+
+	bTrySwitchingToNormalPull = bIndirectManipulation && RotateMode == EAxisRotateMode::Pull;
+	
+	bInInteraction = true;
+	SetModeLastHitPart(EGizmoTransformMode::Rotate, LastHitPart);
+}
+
+void UTransformGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragPos)
+{
+	static const TArray RotateIDs({	ETransformGizmoPartIdentifier::RotateXGimbal,
+									ETransformGizmoPartIdentifier::RotateYGimbal,
+									ETransformGizmoPartIdentifier::RotateZGimbal});
+
+	const int32 RotateID = RotateIDs.IndexOfByKey(LastHitPart);
+	if (!ensure(RotateID != INDEX_NONE))
+	{
+		return;
+	}
+
+	switch (RotateMode)
+	{
+	case EAxisRotateMode::Pull:
+		{
+			const FQuat DeltaRot = ComputeGimbalRotateDelta(InteractionScreenCurrPos, InDragPos.ScreenPosition);
+			ApplyRotateDelta(DeltaRot);
+			InteractionScreenCurrPos = InDragPos.ScreenPosition;
+			break;
+		}
+	case EAxisRotateMode::Arc:
+		{
+			float HitDepth;
+			if (GetRayParamIntersectionWithInteractionPlane(InDragPos, HitDepth))
+			{
+				const FVector HitPoint = InDragPos.WorldRay.Origin + InDragPos.WorldRay.Direction * HitDepth;
+				const float HitAngle = GizmoMath::ComputeAngleInPlane(HitPoint,
+					InteractionPlanarOrigin, InteractionPlanarNormal, InteractionPlanarAxisX, InteractionPlanarAxisY);
+
+				const float DeltaAngle = FMath::RadiansToDegrees(InteractionCurrAngle - HitAngle);
+				const FVector DeltaRot(
+					InteractionAxisList == EAxisList::X ? DeltaAngle : 0.0,
+					InteractionAxisList == EAxisList::Y ? DeltaAngle : 0.0,
+					InteractionAxisList == EAxisList::Z ? DeltaAngle : 0.0);
+	
+				static constexpr bool bUseUEHandyness = true;
+				const FQuat Delta = AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
+	
+				ApplyRotateDelta(Delta);
+				InteractionCurrAngle = HitAngle;
+			}
+			break;
+		}
+	default:
+		ensure(false);
+		break;
+	}
 }
 
 void UTransformGizmo::OnClickPressScreenSpaceRotate(const FInputDeviceRay& InPressPos)
@@ -2434,6 +2755,14 @@ namespace ArcBallLocals
 
 void UTransformGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 {
+	if (bGimbalRotationMode)
+	{
+		// arc ball rotation is disabled in gimbal mode but is still rendered to ease the visualization 
+		SetModeLastHitPart(EGizmoTransformMode::Rotate, LastHitPart);
+		bInInteraction = false;
+		return;
+	}
+	
 	check(GizmoViewContext);
 	
 	const FVector& RayOrigin = PressPos.WorldRay.Origin;

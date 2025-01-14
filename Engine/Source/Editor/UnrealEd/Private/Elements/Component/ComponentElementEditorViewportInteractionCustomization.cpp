@@ -8,6 +8,9 @@
 #include "Editor.h"
 #include "EditorModeManager.h"
 #include "EditorSupportDelegates.h"
+#include "EditorGizmos/TransformGizmoInterfaces.h"
+
+#include "Toolkits/IToolkitHost.h"
 
 bool FComponentElementEditorViewportInteractionCustomization::GetGizmoPivotLocation(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode, FVector& OutPivotLocation)
 {
@@ -38,7 +41,35 @@ void FComponentElementEditorViewportInteractionCustomization::GizmoManipulationD
 		const FRotator DeltaRotation = InDeltaTransform.Rotator();
 		const FVector DeltaScale3D = InDeltaTransform.GetScale3D();
 
-		FComponentElementEditorViewportInteractionCustomization::ApplyDeltaToComponent(SceneComponent, /*bDelta*/true, &DeltaTranslation, &DeltaRotation, &DeltaScale3D, InPivotLocation, InInputState);
+		auto ShouldApplyDeltaDirectly = [ToolkitHostPtr = GetToolkitHost()]()
+		{
+			if (ToolkitHostPtr)
+			{
+				const FEditorModeTools& ModeManager = ToolkitHostPtr->GetEditorModeManager();
+				return ModeManager.GetRotationContext().bUseExplicitRotator;
+			}
+			return false;
+		};
+
+		const FRotator* DeltaRotationPtr = &DeltaRotation;
+		if (ShouldApplyDeltaDirectly())
+		{
+			//
+			const FRotator RelativeRot = SceneComponent->GetRelativeRotation();
+			SceneComponent->SetRelativeRotationExact(RelativeRot + DeltaRotation);
+
+			//
+			FVector NewCompLocation = SceneComponent->GetRelativeLocation();
+			NewCompLocation -= InPivotLocation;
+			NewCompLocation = FRotationMatrix(DeltaRotation).TransformPosition(NewCompLocation);
+			NewCompLocation += InPivotLocation;
+			SceneComponent->SetRelativeLocation(NewCompLocation);
+
+			//
+			DeltaRotationPtr = nullptr;
+		}
+		
+		FComponentElementEditorViewportInteractionCustomization::ApplyDeltaToComponent(SceneComponent, /*bDelta*/true, &DeltaTranslation, DeltaRotationPtr, &DeltaScale3D, InPivotLocation, InInputState);
 	}
 }
 

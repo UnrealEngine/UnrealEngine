@@ -75,6 +75,9 @@ public:
 	 */
 	virtual EGizmoTransformScaleType GetScaleType() const override;
 
+	/** Get rotation context */
+	virtual const FRotationContext& GetRotationContext() const override;
+	
 	static UEditorTransformGizmoSource* CreateNew(
 		UObject* Outer = (UObject*)GetTransientPackage(),
 		const UEditorTransformGizmoContextObject* InContext = nullptr);

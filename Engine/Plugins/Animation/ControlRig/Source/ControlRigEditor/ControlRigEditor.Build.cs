@@ -11,8 +11,9 @@ namespace UnrealBuildTool.Rules
 				{
 					"MainFrame",
 					"AppFramework",
-                    "RigVMEditor", 
+                    "RigVMEditor",
 					"CurveEditor",
+                    "InteractiveToolsFramework"
 				}
 			);
 

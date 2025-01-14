@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "TransformGizmoInterfaces.h"
 #include "UObject/Object.h"
 #include "Containers/UnrealString.h"
 
 #include "EditorTransformGizmoUtil.generated.h"
 
+struct FGizmosParameters;
 class UInteractiveToolsContext;
 class UInteractiveToolManager;
 class UTransformGizmo;
@@ -90,6 +92,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmoCreated, UTransformGizmo*);
 	FOnGizmoCreated& OnGizmoCreatedDelegate();
 
+	UPROPERTY(Transient)
+	FRotationContext RotationContext;
 	
 private:
 
@@ -109,6 +113,7 @@ private:
 	FEditorModeTools* ModeTools = nullptr;
 	FDelegateHandle ViewportClientsChangedHandle;
 	FDelegateHandle UseNewGizmosChangedHandled;
+	FDelegateHandle GizmosParametersChangedHandle;
 	bool bGizmosRegistered = false;
 
 	TSharedPtr<FEditorTransformGizmoDataBinder> DataBinder;

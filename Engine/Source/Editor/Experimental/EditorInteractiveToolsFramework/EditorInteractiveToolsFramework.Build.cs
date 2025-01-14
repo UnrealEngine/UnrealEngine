@@ -35,8 +35,8 @@ public class EditorInteractiveToolsFramework : ModuleRules
 				"MeshDescription",
 				"StaticMeshDescription",
                 "EditorSubsystem",
-                "TypedElementRuntime"
-
+                "TypedElementRuntime",
+                "AnimationCore"
 				// ... add private dependencies that you statically link with here ...	
 			}
             );

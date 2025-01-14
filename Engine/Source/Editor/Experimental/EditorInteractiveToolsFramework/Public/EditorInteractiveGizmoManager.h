@@ -166,6 +166,11 @@ public:
 	 */
     static const TOptional<FGizmosParameters>& GetDefaultGizmosParameters();
 
+	/**
+	 * Returns true if the Explicit mode is enabled;
+	 */
+	static bool IsExplicitModeEnabled();
+
 protected:
 
 	/**

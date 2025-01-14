@@ -433,6 +433,13 @@ void SEditorViewport::BindCommands()
 	);
 
 	CommandListRef.MapAction(
+		Commands.RelativeCoordinateSystem_Explicit,
+		FExecuteAction::CreateSP(ClientRef, &FEditorViewportClient::SetWidgetCoordSystemSpace, COORD_Explicit),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SEditorViewport::IsCoordSystemActive, COORD_Explicit)
+	);
+	
+	CommandListRef.MapAction(
 		Commands.CycleTransformGizmos,
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnCycleWidgetMode ),
 		FCanExecuteAction::CreateSP( ClientRef, &FEditorViewportClient::CanCycleWidgetMode )
@@ -921,7 +928,12 @@ void SEditorViewport::OnCycleCoordinateSystem()
 	++CoordSystemAsInt;
 
 	// parent mode is only supported with new trs gizmos for now
-	const int CoordMax = UEditorInteractiveGizmoManager::UsesNewTRSGizmos() ? COORD_Max : COORD_Parent;
+	int CoordMax = COORD_Parent;
+	if (UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
+	{
+		CoordMax = UEditorInteractiveGizmoManager::IsExplicitModeEnabled() ? COORD_Max : COORD_Explicit;
+	}
+	
 	if( CoordSystemAsInt >= CoordMax )
 	{
 		CoordSystemAsInt = COORD_World;

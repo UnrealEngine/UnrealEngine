@@ -13,6 +13,8 @@
 
 #include "Elements/Framework/TypedElementSelectionSet.h"
 
+struct FRotationContext;
+class UEditorTransformGizmoContextObject;
 class ITypedElementWorldInterface;
 class FCanvas;
 class FEditorViewportClient;
@@ -139,6 +141,7 @@ public:
 	UNREALED_API FMatrix GetCustomInputCoordinateSystem() const;
 	UNREALED_API FMatrix GetLocalCoordinateSystem() const;
 	UNREALED_API FMatrix GetParentSpaceCoordinateSystem() const;
+	UNREALED_API FMatrix GetExplicitCoordinateSystem() const;
 	
 	/** 
 	 * Returns true if the passed in editor mode is active 
@@ -545,11 +548,14 @@ public:
 	/** @return ToolsContext for this Mode Manager */
 	UNREALED_API UModeManagerInteractiveToolsContext* GetInteractiveToolsContext() const;
 
-	/** New TRS Gizmo interface */
+	/** Begin New TRS Gizmo interface */
 	UNREALED_API IGizmoStateTarget* GetGizmoStateTarget();
 	UNREALED_API bool BeginTransform(const FGizmoState& InState);
 	UNREALED_API bool EndTransform(const FGizmoState& InState) const;
 	UNREALED_API bool HasOngoingTransform() const;
+	UNREALED_API UEditorTransformGizmoContextObject* GetGizmoContext() const;
+	UNREALED_API const FRotationContext& GetRotationContext() const;
+	/** End New TRS Gizmo interface */
 	
 protected:
 	/** 
@@ -645,7 +651,10 @@ private:
 	bool bIsExitingModesDuringTick = false;
 
 	/** GizmoStateTarget used to handle a new TRS gizmo transform begin/end sequence. */
-	TWeakObjectPtr<UEditorGizmoStateTarget> GizmoStateTarget;
+	TWeakObjectPtr<UEditorGizmoStateTarget> WeakGizmoStateTarget;
+
+	/** GizmoContext used to get context specific gizmo properties. */
+	mutable TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
 
 	/** Flag to track if we started a new TRS gizmo transform.
 	 * NOTE: we have to use it for now as StartTracking / EndTracking iterates thru the modes even if the ITF context captured something.
