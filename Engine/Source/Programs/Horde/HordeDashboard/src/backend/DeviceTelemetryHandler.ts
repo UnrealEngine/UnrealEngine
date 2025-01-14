@@ -187,7 +187,8 @@ export class PoolTelemetryHandler {
             if (!platformData || !platformData.reserved) {
                return;
             }
-            tdata.reservations += Object.keys(platformData.reserved).length;
+            // platform 'reserved' property is a map of streams, each item contains an array of the reserved devices
+            tdata.reservations += Object.values(platformData.reserved).reduce((acc, item) => acc + item.length, 0);
          });
          timeSeries.push(tdata);
       });
