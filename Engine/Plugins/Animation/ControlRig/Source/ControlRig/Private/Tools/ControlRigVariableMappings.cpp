@@ -11,7 +11,7 @@ namespace AnimNodeLocals
 
 const TCHAR* UseFunctionsName = TEXT("ControlRig.AnimNode.UseFunctions");
 
-static bool bUseFunctions = true;
+static bool bUseFunctions = false;
 static FAutoConsoleVariableRef CVarUseCachedFunctions(
    UseFunctionsName,
    bUseFunctions,
