@@ -329,13 +329,13 @@ FVulkanPendingComputeState::~FVulkanPendingComputeState()
 void FVulkanPendingComputeState::SetSRVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
 {
 	check(SRV);
-	CurrentState->SetSRV(Context.GetActiveCmdBuffer(), true, DescriptorSet, BindingIndex, SRV);
+	CurrentState->SetSRV(true, DescriptorSet, BindingIndex, SRV);
 }
 
 void FVulkanPendingComputeState::SetUAVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
 {
 	check(UAV);
-	CurrentState->SetUAV(Context.GetActiveCmdBuffer(), true, DescriptorSet, BindingIndex, UAV);
+	CurrentState->SetUAV(true, DescriptorSet, BindingIndex, UAV);
 }
 
 
@@ -574,13 +574,13 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanFramebuffer* Framebuf
 void FVulkanPendingGfxState::SetSRVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
 {
 	check(SRV);
-	CurrentState->SetSRV(Context.GetActiveCmdBuffer(), false, DescriptorSet, BindingIndex, SRV);
+	CurrentState->SetSRV(false, DescriptorSet, BindingIndex, SRV);
 }
 
 void FVulkanPendingGfxState::SetUAVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
 {
 	check(UAV);
-	CurrentState->SetUAV(Context.GetActiveCmdBuffer(), false, DescriptorSet, BindingIndex, UAV);
+	CurrentState->SetUAV(false, DescriptorSet, BindingIndex, UAV);
 }
 
 int32 GDSetCacheTargetSetsPerPool = 4096;

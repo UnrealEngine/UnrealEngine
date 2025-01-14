@@ -47,7 +47,6 @@ FVulkanQueue::FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex, EVulka
 	, QueueType(InQueueType)
 	, Device(InDevice)
 	, bUseTimelineSemaphores(InDevice.GetOptionalExtensions().HasKHRTimelineSemaphore && GAllowTimelineSemaphores)
-	, LayoutManager(false, nullptr)
 {
 	VulkanRHI::vkGetDeviceQueue(Device.GetInstanceHandle(), FamilyIndex, QueueIndex, &Queue);
 
@@ -189,9 +188,6 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TSet<VkS
 
 				CommandBuffer->State = FVulkanCommandBuffer::EState::Submitted;
 				CommandBuffer->SubmittedTime = FPlatformTime::Seconds();
-
-				// If we're tracking layouts for the queue, merge in the changes recorded in this command buffer's context
-				CommandBuffer->GetLayoutManager().TransferTo(LayoutManager);
 			}
 			SubmitInfo.commandBufferCount = Payload->CommandBuffers.Num();
 			SubmitInfo.pCommandBuffers = &CommandBufferStorage[FirstIndex];
@@ -417,9 +413,4 @@ void FVulkanQueue::FillSupportedStageBits()
 	{
 		SupportedStages |= VK_PIPELINE_STAGE_TRANSFER_BIT;
 	}
-}
-
-void FVulkanQueue::NotifyDeletedImage(VkImage Image)
-{
-	LayoutManager.NotifyDeletedImage(Image);
 }

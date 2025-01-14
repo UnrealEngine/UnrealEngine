@@ -4182,10 +4182,8 @@ namespace VulkanRHI
 					{
 						FVulkanTexture* Texture = EvictableOwner->GetEvictableTexture();
 
-						// Defrag works from the queue for layouts
 						// Only work with straightforward targets that are in a single layout
-						const FVulkanImageLayout* OriginalLayout = Context.Queue.GetLayoutManager().GetFullLayout(Texture->Image);
-						if (OriginalLayout && OriginalLayout->AreAllSubresourcesSameLayout() && (OriginalLayout->MainLayout != VK_IMAGE_LAYOUT_UNDEFINED))
+						if (Texture)
 						{
 							FVulkanAllocation Allocation;
 							// The current SubAllocator is tagged as locked, this will never allocate in the current SubAllocator.
@@ -4246,7 +4244,10 @@ namespace VulkanRHI
 				case EVulkanAllocationMetaImageOther:
 				{
 					FVulkanEvictable* Texture = Alloc.AllocationOwner;
-					Texture->Evict(Device, Context);
+					if (Texture->CanEvict())
+					{
+						Texture->Evict(Device, Context);
+					}
 				}
 				break;
 				default:

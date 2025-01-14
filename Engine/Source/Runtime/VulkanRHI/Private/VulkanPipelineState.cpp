@@ -703,13 +703,9 @@ void FVulkanDescriptorSetWriter::InitWrittenMasks(uint32 NumDescriptorWrites)
 #endif
 }
 
-void FVulkanCommonPipelineDescriptorState::SetSRV(FVulkanCommandBuffer* CmdBuffer, bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
+void FVulkanCommonPipelineDescriptorState::SetSRV(bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
 {
 	check(!bUseBindless);
-
-	ERHIAccess Access = bCompute
-		? ERHIAccess::SRVCompute
-		: ERHIAccess::SRVGraphics;
 
 	switch (SRV->GetViewType())
 	{
@@ -723,8 +719,9 @@ void FVulkanCommonPipelineDescriptorState::SetSRV(FVulkanCommandBuffer* CmdBuffe
 
 	case FVulkanView::EType::Texture:
 		{
+			const ERHIAccess Access = bCompute ? ERHIAccess::SRVCompute : ERHIAccess::SRVGraphics;
 			const FVulkanTexture* VulkanTexture = ResourceCast(SRV->GetTexture());
-			const VkImageLayout Layout = FVulkanLayoutManager::GetDefaultLayout(CmdBuffer, *VulkanTexture, Access);
+			const VkImageLayout Layout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, Access);
 			MarkDirty(DSWriter[DescriptorSet].WriteImage(BindingIndex, SRV->GetTextureView(), Layout));
 		}
 		break;
@@ -740,13 +737,9 @@ void FVulkanCommonPipelineDescriptorState::SetSRV(FVulkanCommandBuffer* CmdBuffe
 	}
 }
 
-void FVulkanCommonPipelineDescriptorState::SetUAV(FVulkanCommandBuffer* CmdBuffer, bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
+void FVulkanCommonPipelineDescriptorState::SetUAV(bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
 {
 	check(!bUseBindless);
-
-	ERHIAccess Access = bCompute
-		? ERHIAccess::UAVCompute
-		: ERHIAccess::UAVGraphics;
 
 	switch (UAV->GetViewType())
 	{
@@ -760,12 +753,12 @@ void FVulkanCommonPipelineDescriptorState::SetUAV(FVulkanCommandBuffer* CmdBuffe
 
 	case FVulkanView::EType::Texture:
 		{
+			const ERHIAccess Access = bCompute ? ERHIAccess::UAVCompute : ERHIAccess::UAVGraphics;
 			const FVulkanTexture* VulkanTexture = ResourceCast(UAV->GetTexture());
-			const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(CmdBuffer, *VulkanTexture, Access);
+			const VkImageLayout ExpectedLayout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, Access);
 			MarkDirty(DSWriter[DescriptorSet].WriteStorageImage(BindingIndex, UAV->GetTextureView(), ExpectedLayout));
 		}
 		break;
-
 
 	case FVulkanView::EType::StructuredBuffer:
 		check((ResourceCast(UAV->GetBuffer())->GetBufferUsageFlags() & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) == VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);

@@ -1559,9 +1559,6 @@ void FVulkanDevice::NotifyDeletedImage(VkImage Image, bool bRenderTarget)
 		// Delete framebuffers using this image
 		GetRenderPassManager().NotifyDeletedRenderTarget(Image);
 	}
-
-	//#todo-jn: Loop through all contexts!  And all queues!
-	GetImmediateContext().NotifyDeletedImage(Image);
 }
 
 void FVulkanDevice::SubmitCommands(FVulkanCommandListContext* Context)

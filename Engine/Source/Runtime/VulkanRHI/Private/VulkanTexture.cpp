@@ -120,6 +120,7 @@ void FVulkanTexture::InternalLockWrite(FVulkanContextCommon& Context, FVulkanTex
 
 	VulkanRHI::vkCmdCopyBufferToImage(StagingCommandBuffer, StagingBuffer->GetHandle(), Surface->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &Region);
 
+	// :todo-jn: replace with cmdlist layout tracking (ideally would happen on UploadContext)
 	{
 		FVulkanPipelineBarrier Barrier;
 		Barrier.AddImageLayoutTransition(Surface->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, Surface->GetDefaultLayout(), SubresourceRange);
@@ -505,9 +506,14 @@ static VkImageLayout ChooseVRSLayout()
 
 static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bIsDepthStencilTarget, bool bSupportReadOnlyOptimal)
 {
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::RTV) || RHIAccess == ERHIAccess::Present)
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::RTV))
 	{
 		return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	}
+
+	if (RHIAccess == ERHIAccess::Present)
+	{
+		return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 	}
 
 	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::DSVWrite))
@@ -548,8 +554,9 @@ static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bI
 	return VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
-void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& DestAllocation, VkImageLayout OriginalLayout)
+void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& DestAllocation)
 {
+
 	FImageCreateInfo ImageCreateInfo;
 	const FRHITextureDesc& Desc = GetDesc();
 	FVulkanTexture::GenerateImageCreateInfo(ImageCreateInfo, InDevice, Desc, &StorageFormat, &ViewFormat);
@@ -587,6 +594,9 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 		const uint32 NumberOfArrayLevels = GetNumberOfArrayLevels();
 		const VkImageSubresourceRange FullSubresourceRange = FVulkanPipelineBarrier::MakeSubresourceRange(FullAspectMask);
 
+		const ERHIAccess OriginalAccess = GetTrackedAccess_Unsafe();
+		const VkImageLayout OriginalLayout = GetInitialLayoutFromRHIAccess(OriginalAccess, IsDepthOrStencilAspect(), SupportsSampling());
+
 		// Transition to copying layouts
 		{
 			FVulkanPipelineBarrier Barrier;
@@ -613,6 +623,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 				Region.srcSubresource.mipLevel = i;
 				Region.dstSubresource.mipLevel = i;
 			}
+
 			VulkanRHI::vkCmdCopyImage(CommandBufferHandle,
 				Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				MovedImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -640,9 +651,6 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 	}
 
 	Image = MovedImage;
-
-	// Move is used for defrag, which uses layouts stored in the queue, update the layout stored there
-	Context.Queue.GetLayoutManager().SetFullLayout(*this, OriginalLayout);
 }
 
 void FVulkanTexture::DestroySurface()
@@ -837,12 +845,6 @@ void FVulkanTexture::SetInitialImageState(FRHICommandListBase& RHICmdList, VkIma
 				FVulkanPipelineBarrier Barrier;
 				Barrier.AddFullImageLayoutTransition(*VulkanTexture, CurrentLayout, InitialLayout);
 				Barrier.Execute(&CommandBuffer);
-			}
-
-			if (ExecutingCmdList.GetPipeline() != ERHIPipeline::None)
-			{
-				FVulkanCommandBuffer& TrackingCommandBuffer = FVulkanCommandListContext::Get(ExecutingCmdList).GetCommandBuffer();
-				TrackingCommandBuffer.GetLayoutManager().SetFullLayout(*VulkanTexture, InitialLayout);
 			}
 		});
 }
@@ -1045,10 +1047,6 @@ static void DoAsyncReallocateTexture2D(FVulkanContextCommon& Context, FVulkanTex
 		Barrier.AddImageLayoutTransition(OldTexture->Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, OldTexture->GetDefaultLayout(), SourceSubResourceRange);
 		Barrier.AddImageLayoutTransition(NewTexture->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, NewTexture->GetDefaultLayout(), DestSubResourceRange);
 		Barrier.Execute(&CommandBuffer);
-
-		// Add tracking for the appropriate subresources (intentionally leave added mips in VK_IMAGE_LAYOUT_UNDEFINED)
-		// NOTE: Overwriting whatever is contained in the layout manager for the new texture (circumvents issue with stale layouts and pointer reuse)
-		CommandBuffer.GetLayoutManager().SetLayout(*NewTexture, DestSubResourceRange, NewTexture->GetDefaultLayout());
 	}
 
 	// request is now complete
@@ -1164,7 +1162,7 @@ void FVulkanDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, c
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
 		[Texture, Region, StagingBuffer](FRHICommandListBase& ExecutingCmdList)
 		{
-			FVulkanTexture::InternalLockWrite(FVulkanUploadContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer);
+			FVulkanTexture::InternalLockWrite(FVulkanCommandListContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer);
 		});
 }
 
@@ -1219,7 +1217,7 @@ void FVulkanDynamicRHI::InternalUpdateTexture2D(FRHICommandListBase& RHICmdList,
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
 		[Texture, Region, StagingBuffer](FRHICommandListBase& ExecutingCmdList)
 		{
-			FVulkanTexture::InternalLockWrite(FVulkanUploadContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer);
+			FVulkanTexture::InternalLockWrite(FVulkanCommandListContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer);
 		});
 }
 
@@ -1313,7 +1311,7 @@ void FVulkanDynamicRHI::InternalUpdateTexture3D(FRHICommandListBase& RHICmdList,
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::InternalLockWrite"),
 		[Texture, Region, StagingBuffer](FRHICommandListBase& ExecutingCmdList)
 		{
-			FVulkanTexture::InternalLockWrite(FVulkanUploadContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer);
+			FVulkanTexture::InternalLockWrite(FVulkanCommandListContext::Get(ExecutingCmdList), Texture, Region, StagingBuffer);
 		});
 }
 
@@ -2001,19 +1999,13 @@ void FVulkanTexture::Move(FVulkanDevice& InDevice, FVulkanCommandListContext& Co
 		UE_LOG(LogVulkanRHI, Display, TEXT("Moved %8.4fkb %8.4fkb   TB %p  :: IMG %p   %-40s\n"), Size / (1024.f), TotalSize / (1024.f), this, reinterpret_cast<const void*>(Image), *GetName().ToString());
 	}
 
-	// Move is used for defrag, which uses layouts stored in the queue
-	const FVulkanImageLayout* OriginalLayout = Context.Queue.GetLayoutManager().GetFullLayout(Image);
-	check(OriginalLayout && OriginalLayout->AreAllSubresourcesSameLayout());
-
 	const ETextureCreateFlags UEFlags = GetDesc().Flags;
 	const bool bRenderTarget = EnumHasAnyFlags(UEFlags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
 	const bool bUAV = EnumHasAnyFlags(UEFlags, TexCreate_UAV);
 	checkf(bRenderTarget || bUAV, TEXT("Surface must be a RenderTarget or a UAV in order to be moved.  UEFlags=0x%x"), (int32)UEFlags);
 	checkf(Tiling == VK_IMAGE_TILING_OPTIMAL, TEXT("Tiling [%s] is not supported for move, only VK_IMAGE_TILING_OPTIMAL"), VK_TYPE_TO_STRING(VkImageTiling, Tiling));
-	checkf((OriginalLayout->NumMips == GetNumMips()), TEXT("NumMips reported by LayoutManager (%d) differs from surface (%d)"), OriginalLayout->NumMips, GetNumMips());
-	checkf((OriginalLayout->NumLayers == GetNumberOfArrayLevels()), TEXT("NumLayers reported by LayoutManager (%d) differs from surface (%d)"), OriginalLayout->NumLayers, GetNumberOfArrayLevels());
 
-	InternalMoveSurface(InDevice, Context, NewAllocation, OriginalLayout->MainLayout);
+	InternalMoveSurface(InDevice, Context, NewAllocation);
 	
 	// Swap in the new allocation for this surface
 	Allocation.Swap(NewAllocation);
@@ -2032,9 +2024,6 @@ void FVulkanTexture::Evict(FVulkanDevice& InDevice, FVulkanCommandListContext& C
 		FGenericPlatformMisc::LowLevelOutputDebugStringf(TEXT("Evicted %8.4fkb %8.4fkb   TB %p  :: IMG %p   %-40s\n"), Size / (1024.f), TotalSize / (1024.f), this, Image, *GetName().ToString());
 	}
 
-	// Eviction layouts are read from the queue
-	const FVulkanImageLayout* OriginalLayout = Context.Queue.GetLayoutManager().GetFullLayout(Image);
-	if (OriginalLayout && OriginalLayout->AreAllSubresourcesSameLayout())
 	{
 		check(0 == CpuReadbackBuffer);
 		checkf(MemProps == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, TEXT("Can't evict surface that isn't device local.  MemoryProperties=%s"), VK_FLAGS_TO_STRING(VkMemoryPropertyFlags, MemProps));
@@ -2047,8 +2036,6 @@ void FVulkanTexture::Evict(FVulkanDevice& InDevice, FVulkanCommandListContext& C
 		//none of this is supported for eviction
 		checkf(!bRenderTarget, TEXT("RenderTargets do not support evict."));
 		checkf(!bUAV, TEXT("UAV do not support evict."));
-		checkf((OriginalLayout->NumMips == GetNumMips()), TEXT("NumMips reported by LayoutManager (%d) differs from surface (%d)"), OriginalLayout->NumMips, GetNumMips());
-		checkf((OriginalLayout->NumLayers == GetNumberOfArrayLevels()), TEXT("NumLayers reported by LayoutManager (%d) differs from surface (%d)"), OriginalLayout->NumLayers, GetNumberOfArrayLevels());
 
 		MemProps = InDevice.GetDeviceMemoryManager().GetEvictedMemoryProperties();
 
@@ -2061,7 +2048,7 @@ void FVulkanTexture::Evict(FVulkanDevice& InDevice, FVulkanCommandListContext& C
 			checkNoEntry();
 		}
 
-		InternalMoveSurface(InDevice, Context, HostAllocation, OriginalLayout->MainLayout);
+		InternalMoveSurface(InDevice, Context, HostAllocation);
 
 		// Delete the original allocation and swap in the new host allocation
 		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
@@ -2203,11 +2190,6 @@ void FVulkanCommandListContext::RHICopyTexture(FRHITexture* SourceTexture, FRHIT
 	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 	check(CommandBuffer.IsOutsideRenderPass());
 
-	{
-		const VkImageLayout ExpectedSrcLayout = FVulkanLayoutManager::SetExpectedLayout(&CommandBuffer, *Source, ERHIAccess::CopySrc);
-		ensureMsgf((ExpectedSrcLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL), TEXT("Expected source texture to be in VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, actual layout is %s"), VK_TYPE_TO_STRING(VkImageLayout, ExpectedSrcLayout));
-	}
-
 	const FPixelFormatInfo& PixelFormatInfo = GPixelFormats[DestTexture->GetDesc().Format];
 	const FRHITextureDesc& SourceDesc = SourceTexture->GetDesc();
 	const FRHITextureDesc& DestDesc = DestTexture->GetDesc();
@@ -2263,11 +2245,6 @@ void FVulkanCommandListContext::RHICopyTexture(FRHITexture* SourceTexture, FRHIT
 	}
 	else
 	{
-		{
-			const VkImageLayout ExpectedDstLayout = FVulkanLayoutManager::SetExpectedLayout(&CommandBuffer, *Dest, ERHIAccess::CopyDest);
-			ensureMsgf((ExpectedDstLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL), TEXT("Expected destination texture to be in VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, actual layout is %s"), VK_TYPE_TO_STRING(VkImageLayout, ExpectedDstLayout));
-		}
-
 		VkImageCopy Region;
 		FMemory::Memzero(Region);
 		if (CopyInfo.Size == FIntVector::ZeroValue)

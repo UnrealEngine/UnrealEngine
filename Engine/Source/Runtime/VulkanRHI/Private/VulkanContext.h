@@ -120,11 +120,6 @@ public:
 
 	void SubmitActiveCmdBuffer(FVulkanDynamicRHI* DynamicRHI);
 
-	void NotifyDeletedImage(VkImage Image)
-	{
-		Queue.NotifyDeletedImage(Image);
-	}
-
 	uint64 GetFrameCounter() const
 	{
 		return FrameCounter;

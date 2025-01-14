@@ -22,28 +22,6 @@ static FAutoConsoleVariableRef CVarVulkanUseMemoryBarrierOpt(
 	ECVF_Default
 );
 
-int32 GVulkanAutoCorrectExpectedLayouts = 1;
-static FAutoConsoleVariableRef CVarVulkanAutoCorrectExpectedLayouts(
-	TEXT("r.Vulkan.AutoCorrectExpectedLayouts"),
-	GVulkanAutoCorrectExpectedLayouts,
-	TEXT("Will use layout tracking to correct mismatched layouts when setting expected layouts.  \n")
-	TEXT("This is unsafe for multi-threaded command buffer generations\n")
-	TEXT(" 0: Do not correct layouts.\n")
-	TEXT(" 1: Correct the layouts using layout tracking. (default)"),
-	ECVF_Default
-);
-
-int32 GVulkanAutoCorrectUnknownLayouts = 1;
-static FAutoConsoleVariableRef CVarVulkanAutoCorrectUnknownLayouts(
-	TEXT("r.Vulkan.AutoCorrectUnknownLayouts"),
-	GVulkanAutoCorrectUnknownLayouts,
-	TEXT("Will use layout tracking to correct unknown layouts.  \n")
-	TEXT("This is unsafe for multi-threaded command buffer generations\n")
-	TEXT(" 0: Do not correct layouts.\n")
-	TEXT(" 1: Correct the layouts using layout tracking. (default)"),
-	ECVF_Default
-);
-
 int32 GVulkanMaxBarriersPerBatch = -1;
 static FAutoConsoleVariableRef CVarVulkanMaxBarriersPerBatch(
 	TEXT("r.Vulkan.MaxBarriersPerBatch"),
@@ -255,9 +233,11 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 			return;
 
 		case ERHIAccess::Present:
-			StageFlags = bIsSourceState ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-			AccessFlags = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-			Layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+			StageFlags = bIsSourceState ? VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
+			// When transitionning out of present, the sema handles access.
+			// When transitioning into present, vkQueuePresentKHR guarantees visibility.
+			AccessFlags = 0;
+			Layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 			return;
 
 		case ERHIAccess::RTV:
@@ -482,7 +462,7 @@ static VkImageAspectFlags GetDepthStencilAspectMask(uint32 PlaneSlice)
 
 
 // Returns the VK_KHR_synchronization2 layout corresponding to an access type
-static VkImageLayout GetDepthOrStencilLayout(ERHIAccess Access)
+VkImageLayout FVulkanPipelineBarrier::GetDepthOrStencilLayout(ERHIAccess Access)
 {
 	VkImageLayout Layout;
 	if (Access == ERHIAccess::Unknown)
@@ -827,8 +807,8 @@ void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FR
 		if (bIsDepthStencil)
 		{
 			// if we use separate transitions, then just feed them in as they are
-			SrcLayout = GetDepthOrStencilLayout(Info.AccessBefore);
-			DstLayout = GetDepthOrStencilLayout(Info.AccessAfter);
+			SrcLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(Info.AccessBefore);
+			DstLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(Info.AccessAfter);
 			GetDepthOrStencilStageAndAccessFlags(Info.AccessBefore, SrcStageMask, SrcAccessFlags);
 			GetDepthOrStencilStageAndAccessFlags(Info.AccessAfter, DstStageMask, DstAccessFlags);
 		}
@@ -890,67 +870,21 @@ void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FR
 		FVulkanPipelineBarrier::ImageBarrierExtraData& ExtraData = Data->ImageBarrierExtras.AddDefaulted_GetRef();
 		ExtraData.BaseTexture = Texture;
 		ExtraData.IsAliasingBarrier = (Info.AccessBefore == ERHIAccess::Discard);
+		if (EnumHasAnyFlags(Info.Flags, EResourceTransitionFlags::FillOtherPlaneState))
+		{
+			checkSlow(bIsDepthStencil);
+			ExtraData.OtherPlaneLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(Info.OtherPlaneAccess);
+		}
+		else
+		{
+			checkSlow(!bIsDepthStencil || (Info.PlaneSlice == FRHISubresourceRange::kAllSubresources) || AspectFlags == Texture->GetFullAspectMask());
+		}
 	}
 }
 
 void FVulkanDynamicRHI::RHIReleaseTransition(FRHITransition* Transition)
 {
 	Transition->GetPrivateData<FVulkanPipelineBarrier>()->~FVulkanPipelineBarrier();
-}
-
-static void AddSubresourceTransitions(TArray<VkImageMemoryBarrier>& Barriers, VkPipelineStageFlags& SrcStageMask, const VkImageMemoryBarrier TemplateBarrier, VkImage ImageHandle, FVulkanImageLayout& CurrentLayout, VkImageLayout DstLayout)
-{
-	const bool bIsDepthStencil = VKHasAnyFlags(TemplateBarrier.subresourceRange.aspectMask, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
-
-	const uint32 FirstLayer = TemplateBarrier.subresourceRange.baseArrayLayer;
-	const uint32 LastLayer = FirstLayer + CurrentLayout.GetSubresRangeLayerCount(TemplateBarrier.subresourceRange);
-
-	const uint32 FirstMip = TemplateBarrier.subresourceRange.baseMipLevel;
-	const uint32 LastMip = FirstMip + CurrentLayout.GetSubresRangeMipCount(TemplateBarrier.subresourceRange);
-
-	for (uint32 LayerIdx = FirstLayer; LayerIdx < LastLayer; ++LayerIdx)
-	{
-		VkImageMemoryBarrier* PrevMipBarrier = nullptr;
-
-		for (uint32 MipIdx = FirstMip; MipIdx < LastMip; ++MipIdx)
-		{
-			VkImageLayout SrcLayout = CurrentLayout.GetSubresLayout(LayerIdx, MipIdx, 0);
-			if (bIsDepthStencil)
-			{
-				const VkImageLayout OtherLayout = (CurrentLayout.NumPlanes == 1) ? SrcLayout : CurrentLayout.GetSubresLayout(LayerIdx, MipIdx, 1);
-				SrcLayout = VulkanRHI::GetMergedDepthStencilLayout(SrcLayout, OtherLayout);
-			}
-
-			// Merge with the previous transition if the previous mip was in the same state as this mip.
-			if (PrevMipBarrier && PrevMipBarrier->oldLayout == SrcLayout)
-			{
-				PrevMipBarrier->subresourceRange.levelCount += 1;
-			}
-			else
-			{
-				if (SrcLayout == DstLayout)
-				{
-					continue;
-				}
-
-				SrcStageMask |= GetVkStageFlagsForLayout(SrcLayout);
-
-				VkImageMemoryBarrier& Barrier = Barriers.AddDefaulted_GetRef();
-				Barrier = TemplateBarrier;
-				Barrier.srcAccessMask = GetVkAccessMaskForLayout(SrcLayout);
-				Barrier.oldLayout = SrcLayout;
-				Barrier.newLayout = bIsDepthStencil ? VulkanRHI::GetMergedDepthStencilLayout(DstLayout, DstLayout) : DstLayout;
-				Barrier.image = ImageHandle;
-				Barrier.subresourceRange.baseMipLevel = MipIdx;
-				Barrier.subresourceRange.levelCount = 1;
-				Barrier.subresourceRange.baseArrayLayer = LayerIdx;
-				Barrier.subresourceRange.layerCount = 1;
-
-				PrevMipBarrier = &Barrier;
-			}
-		}
-	}
-	CurrentLayout.Set(DstLayout, TemplateBarrier.subresourceRange);
 }
 
 static void DowngradeBarrier(VkMemoryBarrier& OutBarrier, const VkMemoryBarrier2& InBarrier)
@@ -1222,136 +1156,80 @@ void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryB
 template <>
 void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier>::ApplyTracking(uint32_t TargetIndex, const FVulkanPipelineBarrier::ImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe)
 {
-	FVulkanLayoutManager& LayoutManager = Context.GetCommandBuffer().GetLayoutManager();
-
-	VkImageMemoryBarrier* ImageBarrier = &ImageBarriers[TargetIndex];
+	VkImageMemoryBarrier& ImageBarrier = ImageBarriers[TargetIndex];
 	FVulkanTexture* Texture = RemainingExtras->BaseTexture;
-	check(Texture->Image == ImageBarrier->image);
-
-	// Get a copy of the current layout, we will alter it and feed it back in the manager
-	FVulkanImageLayout Layout = *LayoutManager.GetFullLayout(*Texture, true);
-
-	check((Layout.NumMips == Texture->GetNumMips()) && (Layout.NumLayers == Texture->GetNumberOfArrayLevels()));
-	check((ImageBarrier->subresourceRange.baseArrayLayer + Layout.GetSubresRangeLayerCount(ImageBarrier->subresourceRange)) <= Layout.NumLayers);
-	check((ImageBarrier->subresourceRange.baseMipLevel + Layout.GetSubresRangeMipCount(ImageBarrier->subresourceRange)) <= Layout.NumMips);
-	check(ImageBarrier->newLayout != VK_IMAGE_LAYOUT_UNDEFINED);
+	check(Texture->Image == ImageBarrier.image);
+	check(ImageBarrier.newLayout != VK_IMAGE_LAYOUT_UNDEFINED);
+	check((ImageBarrier.oldLayout != VK_IMAGE_LAYOUT_UNDEFINED) || RemainingExtras->IsAliasingBarrier);
 
 	// For Depth/Stencil formats where only one of the aspects is transitioned, look ahead for other barriers on the same resource
-	if (Texture->IsDepthOrStencilAspect() && (Texture->GetFullAspectMask() != ImageBarrier->subresourceRange.aspectMask))
+	if (Texture->IsDepthOrStencilAspect())
 	{
-		check(VKHasAnyFlags(ImageBarrier->subresourceRange.aspectMask, VK_IMAGE_ASPECT_DEPTH_BIT |VK_IMAGE_ASPECT_STENCIL_BIT));
-		if ((ImageBarrier->oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) && (!RemainingExtras->IsAliasingBarrier))
+		if (Texture->GetFullAspectMask() != ImageBarrier.subresourceRange.aspectMask)
 		{
-			ImageBarrier->oldLayout = Layout.GetSubresLayout(ImageBarrier->subresourceRange.baseArrayLayer, ImageBarrier->subresourceRange.baseMipLevel, (VkImageAspectFlagBits)ImageBarrier->subresourceRange.aspectMask);
-		}
+			check(VKHasAnyFlags(ImageBarrier.subresourceRange.aspectMask, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));
 
-		const VkImageAspectFlagBits OtherAspectMask = (VkImageAspectFlagBits)(Texture->GetFullAspectMask() ^ ImageBarrier->subresourceRange.aspectMask);
-		VkImageLayout OtherAspectOldLayout = Layout.GetSubresLayout(ImageBarrier->subresourceRange.baseArrayLayer, ImageBarrier->subresourceRange.baseMipLevel, OtherAspectMask);
-		VkImageLayout OtherAspectNewLayout = OtherAspectOldLayout;
-		for (int32 OtherBarrierIndex = 0; OtherBarrierIndex < RemainingCount; ++OtherBarrierIndex)
-		{
-			VkImageMemoryBarrier& OtherImageBarrier = ImageBarriers[TargetIndex+OtherBarrierIndex];
-			FVulkanTexture* OtherTexture = RemainingExtras[OtherBarrierIndex].BaseTexture;
-			if ((OtherTexture->Image == ImageBarrier->image) && (OtherImageBarrier.subresourceRange.aspectMask == OtherAspectMask))
+			const VkImageAspectFlagBits OtherAspectMask = (VkImageAspectFlagBits)(Texture->GetFullAspectMask() ^ ImageBarrier.subresourceRange.aspectMask);
+			VkImageMemoryBarrier* OtherAspectImageBarrier = nullptr;
+			for (int32 OtherBarrierIndex = 0; OtherBarrierIndex < RemainingCount; ++OtherBarrierIndex)
 			{
-				check(ImageBarrier->subresourceRange.baseArrayLayer == OtherImageBarrier.subresourceRange.baseArrayLayer);
-				check(ImageBarrier->subresourceRange.baseMipLevel == OtherImageBarrier.subresourceRange.baseMipLevel);
-
-				OtherAspectNewLayout = OtherImageBarrier.newLayout;
-				if ((OtherImageBarrier.oldLayout != VK_IMAGE_LAYOUT_UNDEFINED) || RemainingExtras[OtherBarrierIndex].IsAliasingBarrier)
+				VkImageMemoryBarrier& OtherImageBarrier = ImageBarriers[TargetIndex + OtherBarrierIndex];
+				FVulkanTexture* OtherTexture = RemainingExtras[OtherBarrierIndex].BaseTexture;
+				if ((OtherTexture->Image == ImageBarrier.image) && (OtherImageBarrier.subresourceRange.aspectMask == OtherAspectMask))
 				{
-					OtherAspectOldLayout = OtherImageBarrier.oldLayout;
-				}
+					check(ImageBarrier.subresourceRange.baseArrayLayer == OtherImageBarrier.subresourceRange.baseArrayLayer);
+					check(ImageBarrier.subresourceRange.baseMipLevel == OtherImageBarrier.subresourceRange.baseMipLevel);
 
-				Layout.Set(OtherImageBarrier.newLayout, OtherImageBarrier.subresourceRange);
+					OtherAspectImageBarrier = &OtherImageBarrier;
+
+					break;
+				}
+			}
+
+			VkImageLayout OtherAspectOldLayout, OtherAspectNewLayout;
+			if (OtherAspectImageBarrier)
+			{
+				OtherAspectOldLayout = OtherAspectImageBarrier->oldLayout;
+				OtherAspectNewLayout = OtherAspectImageBarrier->newLayout;
 
 				// Make it invalid so that it gets removed when we reach it
-				OtherImageBarrier.subresourceRange.aspectMask = 0;
-
-				break;
-			}
-		}
-
-		Layout.Set(ImageBarrier->newLayout, ImageBarrier->subresourceRange);
-
-		// Merge the layout with its other half and set it in the barrier
-		if (OtherAspectMask == VK_IMAGE_ASPECT_STENCIL_BIT)
-		{
-			ImageBarrier->oldLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier->oldLayout, OtherAspectOldLayout);
-			ImageBarrier->newLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier->newLayout, OtherAspectNewLayout);
-		}
-		else
-		{
-			ImageBarrier->oldLayout = VulkanRHI::GetMergedDepthStencilLayout(OtherAspectOldLayout, ImageBarrier->oldLayout);
-			ImageBarrier->newLayout = VulkanRHI::GetMergedDepthStencilLayout(OtherAspectNewLayout, ImageBarrier->newLayout);
-		}
-        ImageBarrier->subresourceRange.aspectMask |= OtherAspectMask;
-
-		// Once we're done downgrading the barrier, make sure there are no sync2 states left
-		check((ImageBarrier->oldLayout != VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL) && (ImageBarrier->oldLayout != VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL));
-		check((ImageBarrier->newLayout != VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL) && (ImageBarrier->newLayout != VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL));
-	}
-	else
-	{
-		if ((ImageBarrier->oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) && (!RemainingExtras->IsAliasingBarrier))
-		{
-			if (Layout.AreAllSubresourcesSameLayout())
-			{
-				ImageBarrier->oldLayout = Layout.MainLayout;
-				ImageBarrier->srcAccessMask = GetVkAccessMaskForLayout(ImageBarrier->oldLayout);
-				MergedSrcStageMask |= GetVkStageFlagsForLayout(ImageBarrier->oldLayout);
+				OtherAspectImageBarrier->subresourceRange.aspectMask = 0;
 			}
 			else
 			{
-				// Slow path, adds one transition per subresource.
-				check(!IsCrossPipe);
-				AddSubresourceTransitions(ImageBarriers, MergedSrcStageMask, *ImageBarrier, Texture->Image, Layout, ImageBarrier->newLayout);
-                // Update the pointer to the current barrier as AddSubresourceTransitions can invalidate it when adding
-                ImageBarrier = &ImageBarriers[TargetIndex];
+				checkf((RemainingExtras->OtherPlaneLayout != VK_IMAGE_LAYOUT_MAX_ENUM), TEXT("This shouldn't happen with GRHIGlobals.NeedsAllPlanes set!"));
+
+				OtherAspectOldLayout = OtherAspectNewLayout = RemainingExtras->OtherPlaneLayout;
 			}
+
+			// Merge the layout with its other half and set it in the barrier
+			if (OtherAspectMask == VK_IMAGE_ASPECT_STENCIL_BIT)
+			{
+				ImageBarrier.oldLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier.oldLayout, OtherAspectOldLayout);
+				ImageBarrier.newLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier.newLayout, OtherAspectNewLayout);
+			}
+			else
+			{
+				ImageBarrier.oldLayout = VulkanRHI::GetMergedDepthStencilLayout(OtherAspectOldLayout, ImageBarrier.oldLayout);
+				ImageBarrier.newLayout = VulkanRHI::GetMergedDepthStencilLayout(OtherAspectNewLayout, ImageBarrier.newLayout);
+			}
+
+			ImageBarrier.subresourceRange.aspectMask |= OtherAspectMask;
 		}
 		else
 		{
-			checkSlow(RemainingExtras->IsAliasingBarrier || Layout.AreSubresourcesSameLayout(ImageBarrier->oldLayout, ImageBarrier->subresourceRange));
+			// Transitions every aspect of the depth(-stencil) texture
+			ImageBarrier.oldLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier.oldLayout, ImageBarrier.oldLayout);
+			ImageBarrier.newLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier.newLayout, ImageBarrier.newLayout);
 		}
-
-		const VkImageLayout TrackedNewLayout = ImageBarrier->newLayout;
-		if (Texture->IsDepthOrStencilAspect())
-		{
-			// The only way we end up here is if the barrier transitions every aspect of the depth(-stencil) texture
-			check(Texture->GetFullAspectMask() == ImageBarrier->subresourceRange.aspectMask);
-			ImageBarrier->oldLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier->oldLayout, ImageBarrier->oldLayout);
-			ImageBarrier->newLayout = VulkanRHI::GetMergedDepthStencilLayout(ImageBarrier->newLayout, ImageBarrier->newLayout);
-		}
-
-		MergedDstStageMask |= GetVkStageFlagsForLayout(ImageBarriers[TargetIndex].newLayout);
-
-		if (!IsCrossPipe)
-		{
-			if (ImageBarrier->oldLayout == ImageBarrier->newLayout)
-			{
-				// It turns out that we don't need a layout transition after all. We may still need a memory barrier if the
-				// previous access was writable.
-
-				if (MemoryBarriers.Num() == 0)
-				{
-					MemoryBarriers.AddDefaulted();
-					ZeroVulkanStruct(MemoryBarriers[0], VK_STRUCTURE_TYPE_MEMORY_BARRIER);
-				}
-
-				MemoryBarriers[0].srcAccessMask |= ImageBarrier->srcAccessMask;
-				MemoryBarriers[0].dstAccessMask |= ImageBarrier->dstAccessMask;
-			}
-		}
-
-		// Make sure these new barriers are downgraded (since we're already past that step by the time we apply tracking)
-		check((ImageBarrier->oldLayout != VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL) && (ImageBarrier->oldLayout != VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL));
-		check((ImageBarrier->newLayout != VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL) && (ImageBarrier->newLayout != VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL));
-
-		Layout.Set(TrackedNewLayout, ImageBarrier->subresourceRange);
 	}
 
-	LayoutManager.SetFullLayout(*Texture, Layout);
+	MergedSrcStageMask |= GetVkStageFlagsForLayout(ImageBarrier.oldLayout);
+	MergedDstStageMask |= GetVkStageFlagsForLayout(ImageBarrier.newLayout);
+
+	// Once we're done with the barrier, make sure there are no sync2 states left
+	check((ImageBarrier.oldLayout != VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL) && (ImageBarrier.oldLayout != VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL));
+	check((ImageBarrier.newLayout != VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL) && (ImageBarrier.newLayout != VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL));
 }
 
 
@@ -1461,52 +1339,7 @@ void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemor
 template <>
 void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2>::ApplyTracking(uint32 TargetIndex, const FVulkanPipelineBarrier::ImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe)
 {
-	if (GVulkanAutoCorrectUnknownLayouts)
-	{
-		VkImageMemoryBarrier2& ImageBarrier = ImageBarriers[TargetIndex];
-
-		if ((ImageBarrier.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) && (!RemainingExtras->IsAliasingBarrier))
-		{
-			FVulkanLayoutManager& LayoutManager = Context.GetCommandBuffer().GetLayoutManager();
-			FVulkanTexture* Texture = RemainingExtras->BaseTexture;
-			check(Texture->Image == ImageBarrier.image);
-			const FVulkanImageLayout* Layout = LayoutManager.GetFullLayout(*Texture, false);
-			if (Layout)
-			{
-				if (Layout->AreAllSubresourcesSameLayout())
-				{
-					ImageBarrier.oldLayout = Layout->MainLayout;
-				}
-				else
-				{
-					ForEachAspect(ImageBarrier.subresourceRange.aspectMask, [&](VkImageAspectFlagBits SingleAspect)
-						{
-							const uint32 LastLayer = ImageBarrier.subresourceRange.baseArrayLayer + ImageBarrier.subresourceRange.layerCount;
-							const uint32 LastMip = ImageBarrier.subresourceRange.baseMipLevel + ImageBarrier.subresourceRange.levelCount;
-							for (uint32 LayerIndex = ImageBarrier.subresourceRange.baseArrayLayer; LayerIndex < LastLayer; ++LayerIndex)
-							{
-								for (uint32 MipIndex = ImageBarrier.subresourceRange.baseMipLevel; MipIndex < LastMip; ++MipIndex)
-								{
-									const VkImageLayout SubresourceLayout = Layout->GetSubresLayout(LayerIndex, MipIndex, SingleAspect);
-									check((ImageBarrier.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED) || (ImageBarrier.oldLayout == SubresourceLayout));
-									ImageBarrier.oldLayout = SubresourceLayout;
-								}
-							}
-						});
-				}
-
-				ImageBarrier.srcAccessMask = GetVkAccessMaskForLayout(ImageBarrier.oldLayout);
-				ImageBarrier.srcStageMask = GetVkStageFlagsForLayout(ImageBarrier.oldLayout);
-			}
-		}
-	}
-
-	// Sync2 only needs to inform tracking of the new layout
-	Context.GetCommandBuffer().GetLayoutManager().SetLayout(*RemainingExtras->BaseTexture, ImageBarriers[TargetIndex].subresourceRange, ImageBarriers[TargetIndex].newLayout);
-
-	// No needs to worry about 'surprise' subresource transition
-	// No need to worry about partial depth/stencil layout changes
-	// Identical layouts are chill ("Image memory barriers that do not perform an image layout transition can be specified by setting oldLayout equal to newLayout")
+	// Nothing to do when VK_KHR_separate_depth_stencil_layouts and VK_KHR_synchronization2 are supported (requirements for SM6).
 }
 
 
@@ -1645,111 +1478,6 @@ void FVulkanPipelineBarrier::AddImageLayoutTransition(VkImage Image, VkImageLayo
 	SetupImageBarrier(ImgBarrier, Image, SrcStageMask, DstStageMask, SrcAccessFlags, DstAccessFlags, SrcLayout, DstLayout, SubresourceRange);
 }
 
-void FVulkanPipelineBarrier::AddImageLayoutTransition(VkImage Image, VkImageAspectFlags AspectMask, const FVulkanImageLayout& SrcLayout, VkImageLayout DstLayout)
-{
-	if (SrcLayout.AreAllSubresourcesSameLayout())
-	{
-		AddImageLayoutTransition(Image, SrcLayout.MainLayout, DstLayout, MakeSubresourceRange(AspectMask));
-		return;
-	}
-
-	const VkPipelineStageFlags DstStageMask = GetVkStageFlagsForLayout(DstLayout);
-	const VkAccessFlags DstAccessFlags = GetVkAccessMaskForLayout(DstLayout);
-
-	ForEachAspect(AspectMask, [&](VkImageAspectFlagBits SingleAspect)
-		{
-			VkImageSubresourceRange SubresourceRange = MakeSubresourceRange(SingleAspect, 0, 1, 0, 1);
-			for (; SubresourceRange.baseArrayLayer < SrcLayout.NumLayers; ++SubresourceRange.baseArrayLayer)
-			{
-				for (SubresourceRange.baseMipLevel = 0; SubresourceRange.baseMipLevel < SrcLayout.NumMips; ++SubresourceRange.baseMipLevel)
-				{
-					const VkImageLayout SubresourceLayout = SrcLayout.GetSubresLayout(SubresourceRange.baseArrayLayer, SubresourceRange.baseMipLevel, SingleAspect);
-					if (SubresourceLayout != DstLayout)
-					{
-						const VkPipelineStageFlags SrcStageMask = GetVkStageFlagsForLayout(SubresourceLayout);
-						const VkAccessFlags SrcAccessFlags = GetVkAccessMaskForLayout(SubresourceLayout);
-
-						VkImageMemoryBarrier2& ImgBarrier = ImageBarriers.AddDefaulted_GetRef();
-						SetupImageBarrier(ImgBarrier, Image, SrcStageMask, DstStageMask, SrcAccessFlags, DstAccessFlags, SubresourceLayout, DstLayout, SubresourceRange);
-					}
-				}
-			}
-		});
-}
-
-void FVulkanPipelineBarrier::AddImageLayoutTransition(VkImage Image, VkImageAspectFlags AspectMask, VkImageLayout SrcLayout, const FVulkanImageLayout& DstLayout)
-{
-	if (DstLayout.AreAllSubresourcesSameLayout())
-	{
-		AddImageLayoutTransition(Image, SrcLayout, DstLayout.MainLayout, MakeSubresourceRange(AspectMask));
-		return;
-	}
-
-	const VkPipelineStageFlags SrcStageMask = GetVkStageFlagsForLayout(SrcLayout);
-	const VkAccessFlags SrcAccessFlags = GetVkAccessMaskForLayout(SrcLayout);
-
-	ForEachAspect(AspectMask, [&](VkImageAspectFlagBits SingleAspect)
-		{
-			VkImageSubresourceRange SubresourceRange = MakeSubresourceRange(SingleAspect, 0, 1, 0, 1);
-			for (; SubresourceRange.baseArrayLayer < DstLayout.NumLayers; ++SubresourceRange.baseArrayLayer)
-			{
-				for (SubresourceRange.baseMipLevel = 0; SubresourceRange.baseMipLevel < DstLayout.NumMips; ++SubresourceRange.baseMipLevel)
-				{
-					const VkImageLayout SubresourceLayout = DstLayout.GetSubresLayout(SubresourceRange.baseArrayLayer, SubresourceRange.baseMipLevel, SingleAspect);
-					if (SubresourceLayout != SrcLayout)
-					{
-						const VkPipelineStageFlags DstStageMask = GetVkStageFlagsForLayout(SubresourceLayout);
-						const VkAccessFlags DstAccessFlags = GetVkAccessMaskForLayout(SubresourceLayout);
-
-						VkImageMemoryBarrier2& ImgBarrier = ImageBarriers.AddDefaulted_GetRef();
-						SetupImageBarrier(ImgBarrier, Image, SrcStageMask, DstStageMask, SrcAccessFlags, DstAccessFlags, SrcLayout, SubresourceLayout, SubresourceRange);
-					}
-				}
-			}
-		});
-}
-
-void FVulkanPipelineBarrier::AddImageLayoutTransition(VkImage Image, VkImageAspectFlags AspectMask, const FVulkanImageLayout& SrcLayout, const FVulkanImageLayout& DstLayout)
-{
-	if (SrcLayout.AreAllSubresourcesSameLayout())
-	{
-		AddImageLayoutTransition(Image, AspectMask, SrcLayout.MainLayout, DstLayout);
-	}
-	else if (DstLayout.AreAllSubresourcesSameLayout())
-	{
-		AddImageLayoutTransition(Image, AspectMask, SrcLayout, DstLayout.MainLayout);
-	}
-	else
-	{
-		checkf(SrcLayout.NumLayers == DstLayout.NumLayers, TEXT("Source (%d) and Destination (%d) layer count mismatch!"), SrcLayout.NumLayers, DstLayout.NumLayers);
-		checkf(SrcLayout.NumMips == DstLayout.NumMips, TEXT("Source (%d) and Destination (%d) mip count mismatch!"), SrcLayout.NumMips, DstLayout.NumMips);
-
-		ForEachAspect(AspectMask, [&](VkImageAspectFlagBits SingleAspect)
-			{
-				VkImageSubresourceRange SubresourceRange = MakeSubresourceRange(SingleAspect, 0, 1, 0, 1);
-				for (; SubresourceRange.baseArrayLayer < DstLayout.NumLayers; ++SubresourceRange.baseArrayLayer)
-				{
-					for (SubresourceRange.baseMipLevel = 0; SubresourceRange.baseMipLevel < DstLayout.NumMips; ++SubresourceRange.baseMipLevel)
-					{
-						const VkImageLayout SrcSubresourceLayout = SrcLayout.GetSubresLayout(SubresourceRange.baseArrayLayer, SubresourceRange.baseMipLevel, SingleAspect);
-						const VkImageLayout DstSubresourceLayout = DstLayout.GetSubresLayout(SubresourceRange.baseArrayLayer, SubresourceRange.baseMipLevel, SingleAspect);
-						if (SrcSubresourceLayout != DstSubresourceLayout)
-						{
-							const VkPipelineStageFlags SrcStageMask = GetVkStageFlagsForLayout(SrcSubresourceLayout);
-							const VkAccessFlags SrcAccessFlags = GetVkAccessMaskForLayout(SrcSubresourceLayout);
-
-							const VkPipelineStageFlags DstStageMask = GetVkStageFlagsForLayout(DstSubresourceLayout);
-							const VkAccessFlags DstAccessFlags = GetVkAccessMaskForLayout(DstSubresourceLayout);
-
-							VkImageMemoryBarrier2& ImgBarrier = ImageBarriers.AddDefaulted_GetRef();
-							SetupImageBarrier(ImgBarrier, Image, SrcStageMask, DstStageMask, SrcAccessFlags, DstAccessFlags, SrcSubresourceLayout, DstSubresourceLayout, SubresourceRange);
-						}
-					}
-				}
-			});
-	}
-}
-
 void FVulkanPipelineBarrier::AddImageAccessTransition(const FVulkanTexture& Surface, ERHIAccess SrcAccess, ERHIAccess DstAccess, const VkImageSubresourceRange& SubresourceRange, VkImageLayout& InOutLayout)
 {
 	// This function should only be used for known states.
@@ -1859,115 +1587,7 @@ void VulkanSetImageLayout(FVulkanCommandBuffer* CmdBuffer, VkImage Image, VkImag
 	Barrier.Execute(CmdBuffer);
 }
 
-bool FVulkanImageLayout::AreSubresourcesSameLayout(VkImageLayout Layout, const VkImageSubresourceRange& SubresourceRange) const
-{
-	if (SubresLayouts.Num() == 0)
-	{
-		return MainLayout == Layout;
-	}
-
-	const uint32 FirstPlane = (SubresourceRange.aspectMask == VK_IMAGE_ASPECT_STENCIL_BIT) ? NumPlanes - 1 : 0;
-	const uint32 LastPlane = (SubresourceRange.aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) ? NumPlanes : 1;
-
-	const uint32 FirstLayer = SubresourceRange.baseArrayLayer;
-	const uint32 LastLayer = FirstLayer + GetSubresRangeLayerCount(SubresourceRange);
-
-	const uint32 FirstMip = SubresourceRange.baseMipLevel;
-	const uint32 LastMip = FirstMip + GetSubresRangeMipCount(SubresourceRange);
-
-	for (uint32 PlaneIdx = FirstPlane; PlaneIdx < LastPlane; ++PlaneIdx)
-	{
-		for (uint32 LayerIdx = FirstLayer; LayerIdx < LastLayer; ++LayerIdx)
-		{
-			for (uint32 MipIdx = FirstMip; MipIdx < LastMip; ++MipIdx)
-			{
-				if (SubresLayouts[(PlaneIdx * NumLayers * NumMips) + (LayerIdx * NumMips) + MipIdx] != Layout)
-				{
-					return false;
-				}
-			}
-		}
-	}
-
-	return true;
-}
-
-void FVulkanImageLayout::CollapseSubresLayoutsIfSame()
-{
-	if (SubresLayouts.Num() == 0)
-	{
-		return;
-	}
-
-	const VkImageLayout Layout = SubresLayouts[0];
-	for (uint32 i = 1; i < NumPlanes * NumLayers * NumMips; ++i)
-	{
-		if (SubresLayouts[i] != Layout)
-		{
-			return;
-		}
-	}
-
-	MainLayout = Layout;
-	SubresLayouts.Reset();
-}
-
-void FVulkanImageLayout::Set(VkImageLayout Layout, const VkImageSubresourceRange& SubresourceRange)
-{
-	checkf(
-		(Layout != VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL) &&
-		(Layout != VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL) &&
-		(Layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) &&
-		(Layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL),
-		TEXT("Layout tracking should always use separate depth and stencil layouts.")
-	);
-
-	const uint32 FirstPlane = (SubresourceRange.aspectMask == VK_IMAGE_ASPECT_STENCIL_BIT) ? NumPlanes - 1 : 0;
-	const uint32 LastPlane = (SubresourceRange.aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) ? NumPlanes : 1;
-
-	const uint32 FirstLayer = SubresourceRange.baseArrayLayer;
-	const uint32 LayerCount = GetSubresRangeLayerCount(SubresourceRange);
-
-	const uint32 FirstMip = SubresourceRange.baseMipLevel;
-	const uint32 MipCount = GetSubresRangeMipCount(SubresourceRange);
-
-	if (FirstPlane == 0 && LastPlane == NumPlanes &&
-		FirstLayer == 0 && LayerCount == NumLayers && 
-		FirstMip == 0 && MipCount == NumMips)
-	{
-		// We're setting the entire resource to the same layout.
-		MainLayout = Layout;
-		SubresLayouts.Reset();
-		return;
-	}
-
-	if (SubresLayouts.Num() == 0)
-	{
-		const uint32 SubresLayoutCount = NumPlanes * NumLayers * NumMips;
-		SubresLayouts.SetNum(SubresLayoutCount);
-		for (uint32 i = 0; i < SubresLayoutCount; ++i)
-		{
-			SubresLayouts[i] = MainLayout;
-		}
-	}
-
-	for (uint32 Plane = FirstPlane; Plane < LastPlane; ++Plane)
-	{
-		for (uint32 Layer = FirstLayer; Layer < FirstLayer + LayerCount; ++Layer)
-		{
-			for (uint32 Mip = FirstMip; Mip < FirstMip + MipCount; ++Mip)
-			{
-				SubresLayouts[Plane * (NumLayers * NumMips) + Layer * NumMips + Mip] = Layout;
-			}
-		}
-	}
-
-	// It's possible we've just set all the subresources to the same layout. If that's the case, get rid of the
-	// subresource info and set the main layout appropriatedly.
-	CollapseSubresLayoutsIfSame();
-}
-
-VkImageLayout FVulkanLayoutManager::GetDefaultLayout(FVulkanCommandBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess)
+VkImageLayout FVulkanPipelineBarrier::GetDefaultLayout(const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess)
 {
 	switch (DesiredAccess)
 	{
@@ -1979,19 +1599,13 @@ VkImageLayout FVulkanLayoutManager::GetDefaultLayout(FVulkanCommandBuffer* CmdBu
 	{
 		if (VulkanTexture.IsDepthOrStencilAspect())
 		{
-			const bool bSupportsParallelRendering = CmdBuffer->Device.SupportsParallelRendering();
-			if (bSupportsParallelRendering)
+			if (VulkanTexture.Device->SupportsParallelRendering())
 			{
 				return VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-
 			}
 			else
 			{
-				// The only layout that can't be hardcoded...  Even if we only use depth, we need to know stencil
-				FVulkanLayoutManager& LayoutMgr = CmdBuffer->GetLayoutManager();
-				const VkImageLayout DepthLayout = LayoutMgr.GetDepthStencilHint(VulkanTexture, VK_IMAGE_ASPECT_DEPTH_BIT);
-				const VkImageLayout StencilLayout = LayoutMgr.GetDepthStencilHint(VulkanTexture, VK_IMAGE_ASPECT_STENCIL_BIT);
-				return VulkanRHI::GetMergedDepthStencilLayout(DepthLayout, StencilLayout);
+				return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 			}
 		}
 		else
@@ -2025,75 +1639,5 @@ VkImageLayout FVulkanLayoutManager::GetDefaultLayout(FVulkanCommandBuffer* CmdBu
 	default:
 		checkNoEntry();
 		return VK_IMAGE_LAYOUT_UNDEFINED;
-	}
-}
-
-VkImageLayout FVulkanLayoutManager::SetExpectedLayout(FVulkanCommandBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess)
-{
-	const VkImageLayout ExpectedLayout = GetDefaultLayout(CmdBuffer, VulkanTexture, DesiredAccess);
-	VkImageLayout PreviousLayout = ExpectedLayout;
-
-	FVulkanLayoutManager& LayoutMgr = CmdBuffer->GetLayoutManager();
-
-	// This code path is not safe for multi-threaded code
-	if (!LayoutMgr.bWriteOnly || GVulkanAutoCorrectExpectedLayouts)
-	{
-		const FVulkanImageLayout* SrcLayout = LayoutMgr.Layouts.Find(VulkanTexture.Image);
-
-		if (!SrcLayout)
-		{
-			FVulkanLayoutManager& QueueLayoutMgr = CmdBuffer->GetOwner()->GetContext().Queue.GetLayoutManager();
-			SrcLayout = QueueLayoutMgr.Layouts.Find(VulkanTexture.Image);
-		}
-
-		if (SrcLayout && (!SrcLayout->AreAllSubresourcesSameLayout() || (SrcLayout->MainLayout != ExpectedLayout)))
-		{
-			FVulkanPipelineBarrier Barrier;
-			if (VulkanTexture.IsDepthOrStencilAspect() && (SrcLayout->NumPlanes > 1) && !LayoutMgr.bWriteOnly)
-			{
-				const VkImageLayout MergedLayout = VulkanRHI::GetMergedDepthStencilLayout(SrcLayout->GetSubresLayout(0, 0, VK_IMAGE_ASPECT_DEPTH_BIT), SrcLayout->GetSubresLayout(0, 0, VK_IMAGE_ASPECT_STENCIL_BIT));
-				Barrier.AddImageLayoutTransition(VulkanTexture.Image, MergedLayout, ExpectedLayout, FVulkanPipelineBarrier::MakeSubresourceRange(VulkanTexture.GetFullAspectMask()));
-				PreviousLayout = MergedLayout;
-			}
-			else
-			{
-				Barrier.AddImageLayoutTransition(VulkanTexture.Image, VulkanTexture.GetFullAspectMask(), *SrcLayout, ExpectedLayout);
-				check(SrcLayout->AreAllSubresourcesSameLayout());
-				PreviousLayout = SrcLayout->MainLayout;
-			}
-			Barrier.Execute(CmdBuffer);
-		}
-	}
-
-	return PreviousLayout;
-}
-
-// todo-jn: these function are called hints, but it more of a temporary hack to access depth/stencil information for render passes
-VkImageLayout FVulkanLayoutManager::GetDepthStencilHint(const FVulkanTexture& VulkanTexture, VkImageAspectFlagBits AspectBit)
-{
-	check(AspectBit == VK_IMAGE_ASPECT_DEPTH_BIT || AspectBit == VK_IMAGE_ASPECT_STENCIL_BIT);
-	FVulkanImageLayout* Layout = Layouts.Find(VulkanTexture.Image);
-	if (Layout)
-	{
-		return Layout->GetSubresLayout(0, 0, AspectBit);
-	}
-	else if (Fallback)
-	{
-		return Fallback->GetDepthStencilHint(VulkanTexture, AspectBit);
-	}
-	return VK_IMAGE_LAYOUT_UNDEFINED;
-}
-
-void FVulkanLayoutManager::NotifyDeletedImage(VkImage Image)
-{
-	Layouts.Remove(Image);
-}
-
-void FVulkanLayoutManager::TransferTo(FVulkanLayoutManager& Destination)
-{
-	if (Layouts.Num())
-	{
-		Destination.Layouts.Append(Layouts);
-		Layouts.Empty();
 	}
 }

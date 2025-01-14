@@ -166,7 +166,7 @@ struct FVulkanResourceBinder
 		{
 			FVulkanTexture* VulkanTexture = ResourceCast(TextureRHI);
 			const ERHIAccess RHIAccess = (Frequency == SF_Compute) ? ERHIAccess::SRVCompute : ERHIAccess::SRVGraphics;
-			const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(Context.GetActiveCmdBuffer(), *VulkanTexture, RHIAccess);
+			const VkImageLayout ExpectedLayout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, RHIAccess);
 			PendingState->SetTextureForUBResource(Stage, Index, VulkanTexture, ExpectedLayout);
 		}
 	}
@@ -351,7 +351,7 @@ void FVulkanCommandListContext::RHISetUAVParameter(FRHIComputeShader* ComputeSha
 void FVulkanCommandListContext::RHISetShaderTexture(FRHIGraphicsShader* ShaderRHI, uint32 TextureIndex, FRHITexture* NewTextureRHI)
 {
 	FVulkanTexture* VulkanTexture = ResourceCast(NewTextureRHI);
-	const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(GetActiveCmdBuffer(), *VulkanTexture, ERHIAccess::SRVGraphics);
+	const VkImageLayout ExpectedLayout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, ERHIAccess::SRVGraphics);
 
 	ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
 	PendingGfxState->SetTextureForStage(Stage, TextureIndex, VulkanTexture, ExpectedLayout);
@@ -364,7 +364,7 @@ void FVulkanCommandListContext::RHISetShaderTexture(FRHIComputeShader* ComputeSh
 	check(PendingComputeState->GetCurrentShader() == ComputeShader);
 
 	FVulkanTexture* VulkanTexture = ResourceCast(NewTextureRHI);
-	const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(GetActiveCmdBuffer(), *VulkanTexture, ERHIAccess::SRVCompute);
+	const VkImageLayout ExpectedLayout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, ERHIAccess::SRVCompute);
 	PendingComputeState->SetTextureForStage(TextureIndex, VulkanTexture, ExpectedLayout);
 	NewTextureRHI->SetLastRenderTime((float)FPlatformTime::Seconds());
 }

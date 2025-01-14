@@ -1331,6 +1331,11 @@ public:
 		return TrackedAccess.GetResourceState();
 	}
 
+	bool AreAllSubresourcesSame_Unsafe() const
+	{
+		return TrackedAccess.AreAllSubresourcesSame();
+	}
+
 	FName GetName() const
 	{
 		return Name;

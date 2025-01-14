@@ -182,26 +182,6 @@ FVulkanCommandBuffer* FVulkanContextCommon::PrepareNewCommandBuffer(bool bTransf
 		NewCommandBuffer = Pool.Create();
 	}
 
-	// Move the layout mgr forward to the new commandbuffer
-	// NOTE: LayoutMgr should be in context, but it will get removed soon anyhow
-	if (bTransferLayoutMgr && Payloads.Num())
-	{
-		FVulkanCommandBuffer* LastCommandBuffer = nullptr;
-		for (int32 PayloadIndex = Payloads.Num() - 1; PayloadIndex >= 0; --PayloadIndex)
-		{
-			if (Payloads[PayloadIndex]->CommandBuffers.Num())
-			{
-				LastCommandBuffer = Payloads[PayloadIndex]->CommandBuffers.Last();
-				break;
-			}
-		}
-
-		if (LastCommandBuffer)
-		{
-			LastCommandBuffer->GetLayoutManager().TransferTo(NewCommandBuffer->GetLayoutManager());
-		}
-	}
-
 	NewCommandBuffer->Begin();
 	return NewCommandBuffer;
 }

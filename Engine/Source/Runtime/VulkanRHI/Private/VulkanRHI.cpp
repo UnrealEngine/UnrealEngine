@@ -855,6 +855,10 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsMSAAShaderResolve = Device->GetOptionalExtensions().HasQcomRenderPassShaderResolve ? true : false;
 		GRHISupportsRayTracing = RHISupportsRayTracing(GMaxRHIShaderPlatform) && Device->GetOptionalExtensions().HasRaytracingExtensions();
 
+		GRHIGlobals.EnableHighLevelTransitionPatching = true;
+		GRHIGlobals.NeedExtraTransitions = true;
+		GRHIGlobals.NeedsAllPlanes = true;
+
 		// Use this compatibility mode avoid known issues at launch time with latest drivers at the time of release 5.5.  This will:
 		// - disable inline ray tracing and use ray tracing pipelines everywhere (instead of a mix of both)
 		// - disable mesh shaders until issues can be resolved (holes in Nanite meshes)

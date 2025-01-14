@@ -11,7 +11,6 @@
 
 class FVulkanDynamicRHI;
 class FVulkanDevice;
-class FVulkanLayoutManager;
 class FVulkanPayload;
 
 namespace VulkanRHI
@@ -54,13 +53,6 @@ public:
 	{
 		return SupportedStages;
 	}
-
-	inline FVulkanLayoutManager& GetLayoutManager()
-	{
-		return LayoutManager;
-	}
-
-	void NotifyDeletedImage(VkImage Image);
 
 	const VulkanRHI::FSemaphore* GetTimelineSemaphore() const
 	{
@@ -115,9 +107,6 @@ private:
 
 	TQueue<FVulkanPayload*, EQueueMode::Mpsc> PendingSubmission;
 	TQueue<FVulkanPayload*, EQueueMode::Spsc> PendingInterrupt;
-
-	// Last known layouts submitted on this queue, used for defrag
-	FVulkanLayoutManager LayoutManager;
 
 	void FillSupportedStageBits();
 };

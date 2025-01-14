@@ -23,7 +23,6 @@ static FAutoConsoleVariableRef CVarVulkanUseSingleQueue(
 #define CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING		10
 
 const uint32 GNumberOfFramesBeforeDeletingDescriptorPool = 300;
-extern int32 GVulkanAutoCorrectUnknownLayouts;
 
 FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool* InCommandBufferPool)
 	: CurrentStencilRef(0)
@@ -37,8 +36,6 @@ FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanComma
 	, CommandBufferHandle(VK_NULL_HANDLE)
 	, CommandBufferPool(InCommandBufferPool)
 	, LastValidTiming(0)
-	, LayoutManager(InDevice.SupportsParallelRendering() && !GVulkanAutoCorrectUnknownLayouts,
-		&InCommandBufferPool->GetContext().Queue.GetLayoutManager())
 {
 	{
 		FScopeLock ScopeLock(CommandBufferPool->GetCS());

@@ -191,27 +191,15 @@ void FVulkanDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rec
 		CopyRegion.imageExtent.depth = 1;
 
 		RHICmdList.EnqueueLambda([CopyRegion, StagingBuffer, &Surface](FRHICommandListBase& ExecutingCmdList)
-			{
-				FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
-				FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+		{
+			FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+			FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+			VulkanRHI::vkCmdCopyImageToBuffer(CommandBuffer.GetHandle(), Surface.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, StagingBuffer->GetHandle(), 1, &CopyRegion);
 
-				const VkImageLayout PreviousLayout = FVulkanLayoutManager::SetExpectedLayout(&CommandBuffer, Surface, ERHIAccess::CopySrc);
-
-				VulkanRHI::vkCmdCopyImageToBuffer(CommandBuffer.GetHandle(), Surface.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, StagingBuffer->GetHandle(), 1, &CopyRegion);
-
-				FVulkanPipelineBarrier AfterBarrier;
-				if ((PreviousLayout != VK_IMAGE_LAYOUT_UNDEFINED) && (PreviousLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL))
-				{
-					AfterBarrier.AddImageLayoutTransition(Surface.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, PreviousLayout, FVulkanPipelineBarrier::MakeSubresourceRange(Surface.GetFullAspectMask()));
-				}
-				else
-				{
-					CommandBuffer.GetLayoutManager().SetFullLayout(Surface, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-				}
-
-				AfterBarrier.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
-				AfterBarrier.Execute(&CommandBuffer);
-			});
+			FVulkanPipelineBarrier AfterBarrier;
+			AfterBarrier.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
+			AfterBarrier.Execute(&CommandBuffer);
+		});
 	}
 
 	// We need to execute the command list so we can read the data from the map below
@@ -317,27 +305,15 @@ void FVulkanDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRec
 
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 		RHICmdList.EnqueueLambda([CopyRegion, StagingBuffer, &VulkanTexture](FRHICommandListBase& ExecutingCmdList)
-			{
-				FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
-				FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
-				const VkImageLayout OriginalLayout = FVulkanLayoutManager::SetExpectedLayout(&CommandBuffer, VulkanTexture, ERHIAccess::CopySrc);
+		{
+			FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+			FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+			VulkanRHI::vkCmdCopyImageToBuffer(CommandBuffer.GetHandle(), VulkanTexture.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, StagingBuffer->GetHandle(), 1, &CopyRegion);
 
-				VulkanRHI::vkCmdCopyImageToBuffer(CommandBuffer.GetHandle(), VulkanTexture.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, StagingBuffer->GetHandle(), 1, &CopyRegion);
-
-				FVulkanPipelineBarrier AfterBarrier;
-				if ((OriginalLayout != VK_IMAGE_LAYOUT_UNDEFINED) && (OriginalLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL))
-				{
-					const VkImageSubresourceRange ImageSubresource = FVulkanPipelineBarrier::MakeSubresourceRange(VulkanTexture.GetFullAspectMask());
-					AfterBarrier.AddImageLayoutTransition(VulkanTexture.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, OriginalLayout, ImageSubresource);
-				}
-				else
-				{
-					CommandBuffer.GetLayoutManager().SetFullLayout(VulkanTexture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-				}
-
-				AfterBarrier.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
-				AfterBarrier.Execute(&CommandBuffer);
-			});
+			FVulkanPipelineBarrier AfterBarrier;
+			AfterBarrier.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
+			AfterBarrier.Execute(&CommandBuffer);
+		});
 
 		// We need to execute the command list so we can read the data from the map below
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
@@ -455,28 +431,15 @@ void FVulkanDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntR
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHICmdList.EnqueueLambda([CopyRegion, StagingBuffer, &Surface](FRHICommandListBase& ExecutingCmdList)
-		{
-			FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
-			FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+	{
+		FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+		FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+		VulkanRHI::vkCmdCopyImageToBuffer(CommandBuffer.GetHandle(), Surface.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, StagingBuffer->GetHandle(), 1, &CopyRegion);
 
-			const VkImageLayout OriginalLayout = FVulkanLayoutManager::SetExpectedLayout(&CommandBuffer, Surface, ERHIAccess::CopySrc);
-
-			VulkanRHI::vkCmdCopyImageToBuffer(CommandBuffer.GetHandle(), Surface.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, StagingBuffer->GetHandle(), 1, &CopyRegion);
-
-			FVulkanPipelineBarrier AfterBarrier;
-			if ((OriginalLayout != VK_IMAGE_LAYOUT_UNDEFINED) && (OriginalLayout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL))
-			{
-				AfterBarrier.AddImageLayoutTransition(Surface.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, OriginalLayout, FVulkanPipelineBarrier::MakeSubresourceRange(Surface.GetFullAspectMask()));
-			}
-			else
-			{
-				CommandBuffer.GetLayoutManager().SetFullLayout(Surface, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-			}
-
-
-			AfterBarrier.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
-			AfterBarrier.Execute(&CommandBuffer);
-		});
+		FVulkanPipelineBarrier AfterBarrier;
+		AfterBarrier.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
+		AfterBarrier.Execute(&CommandBuffer);
+	});
 
 	// We need to execute the command list so we can read the data from the map below
 	RHICmdList.SubmitAndBlockUntilGPUIdle();
@@ -565,70 +528,36 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 		FVulkanTexture& VulkanTexture = *ResourceCast(DSTexture);
 		const VkImageAspectFlags AspectFlags = VulkanTexture.GetFullAspectMask();
 
-		if (Device.SupportsParallelRendering())
+		const FExclusiveDepthStencil ExclusiveDepthStencil = InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil;
+		if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_DEPTH_BIT))
 		{
-			const FExclusiveDepthStencil ExclusiveDepthStencil = InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil;
-			if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_DEPTH_BIT))
+			if (ExclusiveDepthStencil.IsDepthWrite())
 			{
-				if (ExclusiveDepthStencil.IsDepthWrite())
-				{
-					CurrentDepthLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-				}
-				else
-				{
-					// todo-jn: temporarily use tracking illegally because sometimes depth is left in ATTACHMENT_OPTIMAL for Read passes
-					CurrentDepthLayout = CmdBuffer->GetLayoutManager().GetDepthStencilHint(VulkanTexture, VK_IMAGE_ASPECT_DEPTH_BIT);
-					if (CurrentDepthLayout == VK_IMAGE_LAYOUT_UNDEFINED)
-					{
-						CurrentDepthLayout = Queue.GetLayoutManager().GetDepthStencilHint(VulkanTexture, VK_IMAGE_ASPECT_DEPTH_BIT);
-						if (CurrentDepthLayout == VK_IMAGE_LAYOUT_UNDEFINED)
-						{
-							if (ExclusiveDepthStencil.IsDepthRead())
-							{
-								CurrentDepthLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-							}
-							else
-							{
-								UE_LOG(LogVulkanRHI, Warning, TEXT("Render pass [%s] used an unknown depth state!"), InName ? InName : TEXT("unknown"));
-							}
-						}
-					}
-				}
+				CurrentDepthLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
 			}
-
-			if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_STENCIL_BIT))
+			else if (ExclusiveDepthStencil.IsDepthRead())
 			{
-				if (ExclusiveDepthStencil.IsStencilWrite())
-				{
-					CurrentStencilLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-				}
-				else if (ExclusiveDepthStencil.IsStencilRead())
-				{
-					CurrentStencilLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-				}
-				else
-				{
-					// todo-jn: temporarily use tracking illegally because stencil is no-op so we can't know expected layout
-					CurrentStencilLayout = CmdBuffer->GetLayoutManager().GetDepthStencilHint(VulkanTexture, VK_IMAGE_ASPECT_STENCIL_BIT);
-					if (CurrentStencilLayout == VK_IMAGE_LAYOUT_UNDEFINED)
-					{
-						CurrentStencilLayout = Queue.GetLayoutManager().GetDepthStencilHint(VulkanTexture, VK_IMAGE_ASPECT_STENCIL_BIT);
-						// If the layout is still UNDEFINED, FVulkanRenderTargetLayout will force it into a known state
-					}
-				}
+				CurrentDepthLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
+			}
+			else
+			{
+				CurrentDepthLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(InInfo.NopAccess);
 			}
 		}
-		else
+
+		if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_STENCIL_BIT))
 		{
-			const FVulkanImageLayout* FullLayout = CmdBuffer->GetLayoutManager().GetFullLayout(VulkanTexture);
-			check(FullLayout);
-			if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_DEPTH_BIT))
+			if (ExclusiveDepthStencil.IsStencilWrite())
 			{
-				CurrentDepthLayout = FullLayout->GetSubresLayout(0, 0, VK_IMAGE_ASPECT_DEPTH_BIT);
+				CurrentStencilLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
 			}
-			if (VKHasAnyFlags(AspectFlags, VK_IMAGE_ASPECT_STENCIL_BIT))
+			else if (ExclusiveDepthStencil.IsStencilRead())
 			{
-				CurrentStencilLayout = FullLayout->GetSubresLayout(0, 0, VK_IMAGE_ASPECT_STENCIL_BIT);
+				CurrentStencilLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
+			}
+			else
+			{
+				CurrentStencilLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(InInfo.NopAccess);
 			}
 		}
 	}

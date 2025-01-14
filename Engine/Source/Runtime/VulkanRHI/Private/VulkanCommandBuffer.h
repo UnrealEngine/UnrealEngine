@@ -77,11 +77,6 @@ public:
 		return CommandBufferHandle;
 	}
 
-	FVulkanLayoutManager& GetLayoutManager()
-	{
-		return LayoutManager;
-	}
-
 	void Begin();
 	void End();
 
@@ -146,14 +141,11 @@ private:
 	void AllocMemory();
 	void FreeMemory();
 
-	FVulkanLayoutManager LayoutManager;
-
 public:
 	//#todo-rco: Hide this
 	TMap<uint32, class FVulkanTypedDescriptorPoolSet*> TypedDescriptorPoolSets;
 
 	friend class FVulkanDynamicRHI;
-	friend FVulkanLayoutManager;
 	friend FVulkanContextCommon;
 };
 

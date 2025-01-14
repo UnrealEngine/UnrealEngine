@@ -1912,7 +1912,7 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 }
 
 
-static FVulkanPipelineBarrier SetRayGenResources(FVulkanDevice& Device, FVulkanCommandBuffer* const CmdBuffer, const FRayTracingShaderBindings& InGlobalResourceBindings, FVulkanRayTracingShaderTable* ShaderTable)
+static void SetRayGenResources(FVulkanDevice& Device, FVulkanCommandBuffer* const CmdBuffer, const FRayTracingShaderBindings& InGlobalResourceBindings, FVulkanRayTracingShaderTable* ShaderTable)
 {
 	TArray<const FVulkanUniformBuffer*> UniformBuffers;
 	UniformBuffers.Reserve(UE_ARRAY_COUNT(InGlobalResourceBindings.UniformBuffers));
@@ -1963,151 +1963,6 @@ static FVulkanPipelineBarrier SetRayGenResources(FVulkanDevice& Device, FVulkanC
 		const FVulkanUniformBuffer* VulkanUniformBuffer = ResourceCast(UniformBuffer.GetReference());
 		UniformBuffers.AddUnique(VulkanUniformBuffer);
 	}
-
-	// Track all the missing transitions for the dispatch to be able to bring it back afterwards (will not touch tracking)
-	FVulkanPipelineBarrier PreDispatch, PostDispatch;
-	{
-		auto TransitionBuffer = [&PreDispatch, &PostDispatch](bool bReadOnly)
-		{
-			// :todo-jn: tighten these barriers
-			const VkAccessFlags RWAccessFlags = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-			const VkAccessFlags DesiredAccessFlags = bReadOnly ? VK_ACCESS_MEMORY_READ_BIT : VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-			PreDispatch.AddMemoryBarrier(RWAccessFlags, DesiredAccessFlags, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR);
-			PostDispatch.AddMemoryBarrier(DesiredAccessFlags, RWAccessFlags, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-		};
-
-		// Make sure we only transition textures once, accumulate them in sets
-		TSet<FRHITexture*> SRVTransitions;
-		TSet<FRHITexture*> UAVTransitions;
-		for (const FVulkanUniformBuffer* UniformBuffer : UniformBuffers)
-		{
-			const TArray<TRefCountPtr<FRHIResource>>& ResourceTable = UniformBuffer->GetResourceTable();
-			for (const TRefCountPtr<FRHIResource>& RHIResourceRef : ResourceTable)
-			{
-				const FRHIResource* RHIResource = RHIResourceRef.GetReference();
-				if (!RHIResource)
-				{
-					continue;
-				}
-
-				switch (RHIResource->GetType())
-				{
-				case RRT_Texture:
-				case RRT_Texture2D:
-				case RRT_Texture2DArray:
-				case RRT_Texture3D:
-				case RRT_TextureCube:
-					SRVTransitions.Add((FRHITexture*)RHIResource);
-					break;
-
-				case RRT_TextureReference:
-					SRVTransitions.Add(((FRHITextureReference*)RHIResource)->GetReferencedTexture());
-					break;
-
-				case RRT_UnorderedAccessView:
-				{
-					const FRHIUnorderedAccessView* RHIUnorderedAccessView = (FRHIUnorderedAccessView*)RHIResource;
-					if (RHIUnorderedAccessView->IsTexture())
-					{
-						UAVTransitions.Add(RHIUnorderedAccessView->GetTexture());
-					}
-					else
-					{
-						TransitionBuffer(false);
-					}
-					break;
-				}
-
-				case RRT_ShaderResourceView:
-				{
-					const FRHIShaderResourceView* RHIShaderResourceView = (FRHIShaderResourceView*)RHIResource;
-					if (RHIShaderResourceView->IsTexture())
-					{
-						SRVTransitions.Add(RHIShaderResourceView->GetTexture());
-					}
-					else
-					{
-						TransitionBuffer(true);
-					}
-					break;
-				}
-
-				case RRT_RayTracingAccelerationStructure:
-				case RRT_StagingBuffer:
-				case RRT_Buffer:
-					TransitionBuffer(true);
-					break;
-
-				case RRT_SamplerState: [[fallthrough]];
-				default:
-					// Do nothing
-					break;
-				};
-			}
-		}
-
-		auto TransitionTexture = [&PreDispatch, &PostDispatch, CmdBuffer](FRHITexture* RHITexture, bool bReadOnly)
-		{
-			const FVulkanTexture* Texture = ResourceCast(RHITexture);
-
-			// Because Sync2 is a prereq to ray tracing, use the conveniently generic layout
-			const VkImageLayout TargetLayout = bReadOnly ? VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
-			const FVulkanImageLayout* OriginalLayout = CmdBuffer->GetLayoutManager().GetFullLayout(Texture->Image);
-			if (!OriginalLayout)
-			{
-				return;
-			}
-
-			// If all the subresource are already in a correct layout for the desired RendOnly state, then skip the barrier
-			if (!OriginalLayout->AreAllSubresourcesSameLayout() ||
-				(
-					(bReadOnly && (OriginalLayout->MainLayout != VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL) && (OriginalLayout->MainLayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
-					|| (!bReadOnly && (OriginalLayout->MainLayout != VK_IMAGE_LAYOUT_GENERAL)) // :todo-jn: prevent overlap?
-					))
-			{
-				PreDispatch.AddImageLayoutTransition(Texture->Image, Texture->GetFullAspectMask(), *OriginalLayout, TargetLayout);
-
-				// Transition back to where it was, leaving any undefined transitions to whatever we set them to
-				{
-					FVulkanImageLayout FinalLayout = *OriginalLayout;
-					if (FinalLayout.AreAllSubresourcesSameLayout())
-					{
-						if (FinalLayout.MainLayout == VK_IMAGE_LAYOUT_UNDEFINED)
-						{
-							FinalLayout.MainLayout = TargetLayout;
-						}
-					}
-					else
-					{
-						for (int32 SubResIndex = 0; SubResIndex < FinalLayout.SubresLayouts.Num(); ++SubResIndex)
-						{
-							if (FinalLayout.SubresLayouts[SubResIndex] == VK_IMAGE_LAYOUT_UNDEFINED)
-							{
-								FinalLayout.SubresLayouts[SubResIndex] = TargetLayout;
-							}
-						}
-					}
-					PostDispatch.AddImageLayoutTransition(Texture->Image, Texture->GetFullAspectMask(), TargetLayout, FinalLayout);
-				}
-			}
-		};
-
-		for (FRHITexture* RHITexture : UAVTransitions)
-		{
-			TransitionTexture(RHITexture, false);
-
-			// If a resource shows up as both, use it in VK_IMAGE_LAYOUT_GENERAL
-			SRVTransitions.Remove(RHITexture);
-		}
-
-		for (FRHITexture* RHITexture : SRVTransitions)
-		{
-			TransitionTexture(RHITexture, true);
-		}
-	}
-
-	PreDispatch.Execute(CmdBuffer);
-	return PostDispatch;
 }
 
 void FVulkanCommandListContext::RHIRayTraceDispatch(
@@ -2127,7 +1982,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);
 	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
-	FVulkanPipelineBarrier PostDispatch = SetRayGenResources(Device, CmdBuffer, InGlobalResourceBindings, ShaderTable);
+	SetRayGenResources(Device, CmdBuffer, InGlobalResourceBindings, ShaderTable);
 
 	VulkanRHI::vkCmdTraceRaysKHR(
 		CmdBuffer->GetHandle(),
@@ -2136,8 +1991,6 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 		ShaderTable->GetRegion(SF_RayHitGroup),
 		ShaderTable->GetRegion(SF_RayCallable),
 		InWidth, InHeight, 1);
-
-	PostDispatch.Execute(CmdBuffer);
 }
 
 void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
@@ -2159,7 +2012,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);
 	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
-	FVulkanPipelineBarrier PostDispatch = SetRayGenResources(Device, CmdBuffer, InGlobalResourceBindings, ShaderTable);
+	SetRayGenResources(Device, CmdBuffer, InGlobalResourceBindings, ShaderTable);
 
 	FVulkanBuffer* ArgumentBuffer = ResourceCast(InArgumentBuffer);
 	const VkDeviceAddress IndirectDeviceAddress = ArgumentBuffer->GetDeviceAddress() + InArgumentOffset;
@@ -2171,8 +2024,6 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 		ShaderTable->GetRegion(SF_RayHitGroup),
 		ShaderTable->GetRegion(SF_RayCallable),
 		IndirectDeviceAddress);
-
-	PostDispatch.Execute(CmdBuffer);
 }
 
 
