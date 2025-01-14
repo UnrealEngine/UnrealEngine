@@ -282,35 +282,39 @@ void FMutableTaskGraph::TryLaunchGameThreadTask()
 {
 	MUTABLE_CPUPROFILER_SCOPE(AdvanceCurrentOperation);
 
-	FGameThreadTask* PendingTask = GameThreadTasks.Peek();
-	if (!PendingTask)
+	// Scope where PendingTask is valid.
 	{
-		return;
-	}
-
-	if (!PendingTask->AreDependenciesComplete())
-	{
-		return;
-	}
-	
-	if (PendingTask->bLockMutableThread)
-	{
-		AsyncLockMutableThread();
-
-		if (!IsMutableThreadLocked())
+		FGameThreadTask* PendingTask = GameThreadTasks.Peek();
+		if (!PendingTask)
 		{
 			return;
 		}
-	}
 
-	PendingTask->Body();
+		if (!PendingTask->AreDependenciesComplete())
+		{
+			return;
+		}
 	
-	if (PendingTask->bLockMutableThread)
+		if (PendingTask->bLockMutableThread)
+		{
+			AsyncLockMutableThread();
+
+			if (!IsMutableThreadLocked())
+			{
+				return;
+			}
+		}
+	}
+	
+	FGameThreadTask CurrentTask;
+	GameThreadTasks.Dequeue(CurrentTask);
+	
+	CurrentTask.Body();
+	
+	if (CurrentTask.bLockMutableThread)
 	{
 		UnlockMutableThread();
 	}
-
-	GameThreadTasks.Pop();
 }
 
 
