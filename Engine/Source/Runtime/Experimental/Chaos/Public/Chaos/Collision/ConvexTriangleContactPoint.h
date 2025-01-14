@@ -13,6 +13,8 @@ namespace Chaos
 		template<typename ConvexType>
 		extern CHAOS_API bool FindClosestFeatures(const ConvexType& Convex, const FTriangle& Triangle, const FVec3& TriangleNormal, const FVec3& ConvexRelativeMovement, const FReal CullDistance, FConvexContactPoint& OutContact);
 
+		template<> CHAOS_API bool FindClosestFeatures<FImplicitSphere3>(const FImplicitSphere3& Convex, const FTriangle& Triangle, const FVec3& TriangleNormal, const FVec3& ConvexRelativeMovement, const FReal CullDistance, FConvexContactPoint& OutContactPoint);
+
 		template <typename ConvexType>
 		extern CHAOS_API void ConvexTriangleManifoldFromContact(const ConvexType& Convex, const FTriangle& Triangle, const FVec3& TriangleNormal, const FConvexContactPoint& Contact, const FReal CullDistance, FContactPointManifold& OutManifold);
 	}
