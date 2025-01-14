@@ -615,7 +615,7 @@ uint64 USmartObjectDefinition::GetVariationParametersHash(const FInstancedProper
 	return 0;
 }
 
-USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstancedPropertyBag& VariationParameters, TNotNull<UWorld*> World)
+USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstancedPropertyBag& VariationParameters, UWorld* World)
 {
 	// If no parameters, return this asset.
 	if (!VariationParameters.IsValid())

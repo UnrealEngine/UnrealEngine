@@ -43,7 +43,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionReference
 	 * Returns a variation of the USmartObjectDefinition based on the parameters defined in the reference.
 	 * @return Pointer to an asset variation.
 	 */
-	USmartObjectDefinition* GetAssetVariation(TNotNull<UWorld*> World) const;
+	USmartObjectDefinition* GetAssetVariation(UWorld* World) const;
 
 	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
 	USmartObjectDefinition* GetAssetVariation() const

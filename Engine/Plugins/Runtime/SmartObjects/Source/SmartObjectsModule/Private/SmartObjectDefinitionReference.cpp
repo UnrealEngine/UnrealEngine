@@ -6,7 +6,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectDefinitionReference)
 
-USmartObjectDefinition* FSmartObjectDefinitionReference::GetAssetVariation(TNotNull<UWorld*> World) const
+USmartObjectDefinition* FSmartObjectDefinitionReference::GetAssetVariation(UWorld* World) const
 {
 	USmartObjectDefinition* BaseDefinitionAsset = const_cast<USmartObjectDefinition*>(GetSmartObjectDefinition());
 	return BaseDefinitionAsset != nullptr ? BaseDefinitionAsset->GetAssetVariation(GetParameters(), World) : nullptr;
