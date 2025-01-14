@@ -38,8 +38,8 @@ trap on_exit EXIT
 # Make WineUAT are built on Linux *not* Wine/Windows as it is very slow and broken
 # if UBT is not built, building WineUAT will build it
 
-# See if we have the no compile arg
-if echo "$@" | grep -q -w -i "\-nocompile"; then
+# See if we have the no compile uat arg
+if echo "$@" | grep -q -w -i "\-nocompileuat"; then
     WineUATCompileArg=
 else
     WineUATCompileArg=-compile

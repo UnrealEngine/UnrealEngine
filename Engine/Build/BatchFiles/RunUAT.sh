@@ -58,8 +58,8 @@ if [ ! -f Build/BatchFiles/RunUAT.sh ]; then
 	exit 1
 fi
 
-# see if we have the no compile arg
-if echo "$@" | grep -q -w -i "\-nocompile"; then
+# see if we have the no compile uat arg
+if echo "$@" | grep -q -w -i "\-nocompileuat"; then
 	UATCompileArg=
 else
 	UATCompileArg=-compile
