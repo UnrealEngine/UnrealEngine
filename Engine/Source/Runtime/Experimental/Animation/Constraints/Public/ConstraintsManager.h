@@ -261,6 +261,9 @@ public:
 
 	/** Remove constraint by ptr*/
 	CONSTRAINTS_API bool RemoveConstraint(UTickableConstraint* InConstraint, bool bDoNotCompensate = false);
+	
+	/** Disable a constraint and remove it from the subsystem. */
+	CONSTRAINTS_API bool UnregisterConstraint(UTickableConstraint* InConstraint);
 
 	/** Remove All Constraints*/
 	CONSTRAINTS_API bool RemoveAllConstraints(bool bDoNotCompensate = false);

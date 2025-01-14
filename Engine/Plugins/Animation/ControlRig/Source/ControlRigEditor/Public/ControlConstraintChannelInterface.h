@@ -23,7 +23,7 @@ class UTransformableControlHandle;
 
 struct FControlConstraintChannelInterface : ITransformConstraintChannelInterface
 {
-	virtual ~FControlConstraintChannelInterface() = default;
+	virtual ~FControlConstraintChannelInterface() override = default;
 
 	/** Get the UMovieSceneControlRigParameterSection from the ControlRig. */
 	
@@ -46,6 +46,9 @@ struct FControlConstraintChannelInterface : ITransformConstraintChannelInterface
 		const TArray<FTransform>& InLocalTransforms,
 		const EMovieSceneTransformChannel& InChannels) override;
 
+protected:
+		virtual void UnregisterTrack(UMovieSceneTrack* InTrack, UWorld* InWorld) override;
+	
 private:
 	static UMovieSceneControlRigParameterSection* GetControlSection(const UTransformableControlHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bIsConstraint);
 };

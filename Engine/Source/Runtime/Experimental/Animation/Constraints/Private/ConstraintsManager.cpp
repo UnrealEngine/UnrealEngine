@@ -556,6 +556,28 @@ bool FConstraintsManagerController::RemoveConstraint(UTickableConstraint* InCons
 	return RemoveConstraint(Index, bDoNotCompensate);
 }
 
+bool FConstraintsManagerController::UnregisterConstraint(UTickableConstraint* InConstraint)
+{
+	if (!InConstraint)
+	{
+		return false;
+	}
+	
+	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	static constexpr bool bDoNotCompensate = true;
+	if (Subsystem->HasConstraint(World, InConstraint))
+	{
+		Subsystem->RemoveConstraint(World, InConstraint, bDoNotCompensate);
+		return true;
+	}
+	return false;
+}
+
 bool FConstraintsManagerController::RemoveConstraint(const int32 InConstraintIndex,bool bDoNotCompensate) 
 {
 	UConstraintSubsystem* Subsystem = UConstraintSubsystem::Get();

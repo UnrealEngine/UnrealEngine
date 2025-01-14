@@ -2,10 +2,15 @@
 
 #pragma once
 
+#include "Containers/Map.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
-#include "Containers/Map.h"
 
+class UMovieScene;
+class UMovieSceneSequence;
+class UMovieSceneSubTrack;
+class UMovieSceneTrack;
 struct FMovieSceneConstraintChannel;
 class IMovieSceneConstrainedSection;
 class UWorld;
@@ -22,12 +27,11 @@ enum class EMovieSceneTransformChannel : uint32;
 
 struct ITransformConstraintChannelInterface
 {
-	virtual ~ITransformConstraintChannelInterface() = default;
+	virtual MOVIESCENETOOLS_API ~ITransformConstraintChannelInterface();
 
 	/** Get the section where the channels live from the object that the handle wraps. */
 	virtual UMovieSceneSection* GetHandleSection(const UTransformableHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer) = 0;
 	virtual UMovieSceneSection* GetHandleConstraintSection(const UTransformableHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer) = 0;
-	// MOVIESCENETOOLS_API IMovieSceneConstrainedSection* GetHandleConstraintSection(const UTransformableHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer);
 
 	/** Get the world from the object that the handle wraps. */
 	virtual UWorld* GetHandleWorld(UTransformableHandle* InHandle) = 0;
@@ -37,7 +41,7 @@ struct ITransformConstraintChannelInterface
 		UTickableTransformConstraint* InConstraint, const TOptional<bool>& InOptActive,
 		const FFrameNumber& InTime, const TSharedPtr<ISequencer>& InSequencer) = 0;
 
-	/** Add keys on the transform channels of the the object that the handle wraps. */
+	/** Add keys on the transform channels of the object that the handle wraps. */
 	virtual void AddHandleTransformKeys(
 		const TSharedPtr<ISequencer>& InSequencer,
 		const UTransformableHandle* InHandle,
@@ -46,7 +50,23 @@ struct ITransformConstraintChannelInterface
 		const EMovieSceneTransformChannel& InChannels) = 0;
 
 protected:
+
+	MOVIESCENETOOLS_API ITransformConstraintChannelInterface();
+
 	static MOVIESCENETOOLS_API bool CanAddKey(FMovieSceneConstraintChannel& ActiveChannel, const FFrameNumber& InTime, bool& ActiveValue);
+
+	void Initialize();
+	void Shutdown();
+	
+	void OnSequencerCreated(TSharedRef<ISequencer> InSequencer);
+	void OnSequencerClosed(TSharedRef<ISequencer> InSequencer);
+
+	virtual void MOVIESCENETOOLS_API UnregisterTrack(UMovieSceneTrack* InTrack, UWorld* InWorld);
+	static MOVIESCENETOOLS_API void UnregisterConstraints(IMovieSceneConstrainedSection* InSection, UWorld* InWorld);
+	void UnregisterMovieScene(const UMovieScene* InMovieScene, UWorld* InWorld);
+	
+	FDelegateHandle SequencerCreatedHandle;
+	TArray<TWeakPtr<ISequencer>> Sequencers;
 };
 
 /**

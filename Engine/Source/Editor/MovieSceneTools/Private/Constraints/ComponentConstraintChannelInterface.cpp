@@ -470,3 +470,24 @@ void FComponentConstraintChannelInterface::RecomposeTransforms(
 		}
 	}
 }
+
+void FComponentConstraintChannelInterface::UnregisterTrack(UMovieSceneTrack* InTrack, UWorld* InWorld)
+{
+	ITransformConstraintChannelInterface::UnregisterTrack(InTrack, InWorld);
+	
+	UMovieScene3DTransformTrack* TransformTrack = Cast<UMovieScene3DTransformTrack>(InTrack);
+	if (!TransformTrack)
+	{
+		return;
+	}
+
+	const TArray<UMovieSceneSection*>& AllSections = TransformTrack->GetAllSections();
+	UMovieScene3DTransformSection* Section =
+		AllSections.IsEmpty() ? nullptr : Cast<UMovieScene3DTransformSection>(AllSections[0]);
+	if (!Section)
+	{
+		return;
+	}
+	
+	UnregisterConstraints(Section, InWorld);
+}

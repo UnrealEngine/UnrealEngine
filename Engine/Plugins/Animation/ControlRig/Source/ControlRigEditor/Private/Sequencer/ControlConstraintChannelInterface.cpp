@@ -300,4 +300,26 @@ UMovieSceneControlRigParameterSection* FControlConstraintChannelInterface::GetCo
 	return Cast<UMovieSceneControlRigParameterSection>(Section);
 }
 
+void FControlConstraintChannelInterface::UnregisterTrack(UMovieSceneTrack* InTrack, UWorld* InWorld)
+{
+	ITransformConstraintChannelInterface::UnregisterTrack(InTrack, InWorld);
+	
+	UMovieSceneControlRigParameterTrack* ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(InTrack);
+	if (!ControlRigTrack)
+	{
+		return;
+	}
+
+	const TArray<UMovieSceneSection*>& AllSections = ControlRigTrack->GetAllSections();
+	UMovieSceneControlRigParameterSection* Section =
+		AllSections.IsEmpty() ? nullptr : Cast<UMovieSceneControlRigParameterSection>(AllSections[0]);
+	
+	if (!Section)
+	{
+		return;
+	}
+
+	UnregisterConstraints(Section, InWorld);
+}
+
 #undef LOCTEXT_NAMESPACE

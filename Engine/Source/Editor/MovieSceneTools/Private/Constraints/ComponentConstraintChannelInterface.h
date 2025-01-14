@@ -36,6 +36,9 @@ struct FComponentConstraintChannelInterface : ITransformConstraintChannelInterfa
 		const TArray<FTransform>& InLocalTransforms,
 		const EMovieSceneTransformChannel& InChannels) override;
 
+protected:
+	virtual void UnregisterTrack(UMovieSceneTrack* InTrack, UWorld* InWorld) override;
+	
 private:
 		static UMovieScene3DTransformSection* GetComponentSection(const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint);
 	
