@@ -6,6 +6,7 @@
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformTLS.h"
 #include "Logging/LogSuppressionInterface.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/Paths.h"
@@ -325,6 +326,11 @@ int RunTests(int32 ArgC, const ANSICHAR* ArgV[])
 		
 		FModuleManager::Get().UnloadModulesAtShutdown();
 		RequestEngineExit(TEXT("Exiting"));
+		// TearDown GLog at the end so RequestEngineExit can properly log ExitCode
+		if (GLog)
+		{
+			GLog->TearDown();
+		}
 	};
 
 	int CatchReturn = TestRunner.RunCatchSession();
