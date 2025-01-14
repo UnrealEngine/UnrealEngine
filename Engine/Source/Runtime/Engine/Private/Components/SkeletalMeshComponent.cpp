@@ -325,6 +325,7 @@ USkeletalMeshComponent::USkeletalMeshComponent(const FObjectInitializer& ObjectI
 
 	ClothTeleportMode = EClothingTeleportMode::None;
 	PrevRootBoneMatrix = GetBoneMatrix(0); // save the root bone transform
+	PrevRootRigidBodyScale = FVector3f(GetRelativeScale3D());
 
 	// pre-compute cloth teleport thresholds for performance
 	ComputeTeleportRotationThresholdInRadians();

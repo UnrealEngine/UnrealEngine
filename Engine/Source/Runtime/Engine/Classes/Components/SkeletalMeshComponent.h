@@ -1565,6 +1565,9 @@ private:
 	/** previous root bone matrix to compare the difference and decide to do clothing teleport  */
 	FMatrix	PrevRootBoneMatrix;
 
+	/** previous root body scale to compare the difference when the actor scale is updated. */
+	FVector3f PrevRootRigidBodyScale;
+
 	/** 
 	 * Clothing simulation objects.
 	 * ClothingSimulation is responsible for maintaining and siulating clothing actors
@@ -2366,6 +2369,9 @@ public:
 	 * Should be called when scene changes or world position changes
 	 */
 	ENGINE_API void UpdateClothTransform(ETeleportType TeleportType);
+
+	/** Update rigid body scaling when the actor is set with a new uniform scale. */
+	void UpdateRigidBodyScaling(ETeleportType TeleportType);
 
 	/** Set the cloth transform update to trigger with no teleport option. */
 	void UpdateClothTransform() { UpdateClothTransform(ETeleportType::None); }
