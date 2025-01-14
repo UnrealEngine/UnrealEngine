@@ -586,6 +586,7 @@ public:
 	friend class UE::Anim::FAnimSyncGroupScope;
 	friend class UE::Anim::FActiveStateMachineScope;
 	friend struct FAnimNode_ControlRigInputPose;
+	friend struct FSequencerMixedAnimInstanceProxy;
 	
 protected:
 	/** Called when our anim instance is being initialized */

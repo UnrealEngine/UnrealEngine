@@ -22,7 +22,7 @@ namespace UE::AnimNext
 
 		if (VM.IsValid())
 		{
-			for (const TUniquePtr<FAnimNextEvaluationTask>& Task : Tasks)
+			for (const TSharedPtr<FAnimNextEvaluationTask>& Task : Tasks)
 			{
 				Task->Execute(VM);
 			}
@@ -34,7 +34,7 @@ namespace UE::AnimNext
 		FStringBuilderBase Result;
 
 		FString PropertyValue;
-		for (const TUniquePtr<FAnimNextEvaluationTask>& Task : Tasks)
+		for (const TSharedPtr<FAnimNextEvaluationTask>& Task : Tasks)
 		{
 			const UScriptStruct* TaskStruct = Task->GetStruct();
 

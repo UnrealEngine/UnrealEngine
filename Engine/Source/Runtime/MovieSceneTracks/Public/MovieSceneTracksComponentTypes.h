@@ -787,6 +787,8 @@ struct FMovieSceneTracksComponentTypes
 		FComponentTypeID CustomPrimitiveData;
 		FComponentTypeID Slomo;
 		FComponentTypeID Visibility;
+		// Tag specifying that this entity produces skeleton poses that are evaluated through the anim mixer. 
+		FComponentTypeID AnimMixerPoseProducer;
 	} Tags;
 
 	TComponentTypeID<FLevelVisibilityComponentData> LevelVisibility;

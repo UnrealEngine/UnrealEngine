@@ -25,11 +25,11 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextExecuteProgramTask : public FAnimNextEvalu
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextExecuteProgramTask)
 
-	static FAnimNextExecuteProgramTask Make(const UE::AnimNext::FEvaluationProgram* Program);
+	static FAnimNextExecuteProgramTask Make(TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program);
 
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
 	// The program to execute
-	const UE::AnimNext::FEvaluationProgram* Program = nullptr;
+	TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program = nullptr;
 };

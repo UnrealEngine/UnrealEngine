@@ -5,7 +5,7 @@
 #include "EvaluationVM/EvaluationProgram.h"
 #include "EvaluationVM/EvaluationVM.h"
 
-FAnimNextExecuteProgramTask FAnimNextExecuteProgramTask::Make(const UE::AnimNext::FEvaluationProgram* Program)
+FAnimNextExecuteProgramTask FAnimNextExecuteProgramTask::Make(TSharedPtr<const UE::AnimNext::FEvaluationProgram> Program)
 {
 	FAnimNextExecuteProgramTask Task;
 	Task.Program = Program;
@@ -14,7 +14,7 @@ FAnimNextExecuteProgramTask FAnimNextExecuteProgramTask::Make(const UE::AnimNext
 
 void FAnimNextExecuteProgramTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 {
-	if (Program != nullptr)
+	if (Program.IsValid())
 	{
 		Program->Execute(VM);
 	}

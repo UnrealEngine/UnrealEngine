@@ -36,6 +36,10 @@ namespace UE::AnimNext
 		template<class TaskType>
 		void AppendTask(TaskType&& Task);
 
+		// Same as above, but uses TaskType copy constructor to move the task into the program.
+		template<class TaskType>
+		void AppendTaskPtr(const TSharedPtr<TaskType>& TaskPtr);
+
 		// Executes the current program on the provided virtual machine
 		void Execute(FEvaluationVM& VM) const;
 
@@ -48,7 +52,7 @@ namespace UE::AnimNext
 		FEvaluationProgram& operator=(const FEvaluationProgram&) = delete;
 
 		// List of tasks
-		TArray<TUniquePtr<FAnimNextEvaluationTask>> Tasks;
+		TArray<TSharedPtr<FAnimNextEvaluationTask>> Tasks;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
@@ -60,7 +64,15 @@ namespace UE::AnimNext
 		static_assert(std::is_base_of<FAnimNextEvaluationTask, TaskType>::value, "Task type must derive from FAnimNextEvaluationTask");
 
 		// TODO: Use a fancy allocator to ensure all tasks are contiguous and tightly packed
-		TUniquePtr<FAnimNextEvaluationTask> TaskCopy = MakeUnique<TaskType>(MoveTemp(Task));
+		TSharedPtr<FAnimNextEvaluationTask> TaskCopy = MakeShared<TaskType>(MoveTemp(Task));
 		Tasks.Add(MoveTemp(TaskCopy));
+	}
+
+	template<class TaskType>
+	inline void FEvaluationProgram::AppendTaskPtr(const TSharedPtr<TaskType>& TaskPtr)
+	{
+		static_assert(std::is_base_of<FAnimNextEvaluationTask, TaskType>::value, "Task type must derive from FAnimNextEvaluationTask");
+
+		Tasks.Add(TaskPtr);
 	}
 }

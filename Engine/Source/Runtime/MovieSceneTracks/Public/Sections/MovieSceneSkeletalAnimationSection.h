@@ -8,6 +8,8 @@
 #include "Animation/AnimSequenceBase.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
+#include "StructUtils/InstancedStruct.h"
+#include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneSkeletalAnimationSection.generated.h"
 
 struct FMovieSceneSkeletalAnimRootMotionTrackParams;
@@ -33,12 +35,12 @@ struct FMovieSceneSkeletalAnimationParams
 	 * Convert a sequence frame to a time in seconds inside the animation clip, taking into account start/end offsets,
 	 * looping, etc.
 	 */
-	double MapTimeToAnimation(const UMovieSceneSection* InSection, FFrameTime InPosition, FFrameRate InFrameRate) const;
+	double MOVIESCENETRACKS_API MapTimeToAnimation(const UMovieSceneSection* InSection, FFrameTime InPosition, FFrameRate InFrameRate) const;
 
 	/**
 	 * As above, but with already computed section bounds.
 	 */
-	double MapTimeToAnimation(FFrameNumber InSectionStartTime, FFrameNumber InSectionEndTime, FFrameTime InPosition, FFrameRate InFrameRate) const;
+	double MOVIESCENETRACKS_API MapTimeToAnimation(FFrameNumber InSectionStartTime, FFrameNumber InSectionEndTime, FFrameTime InPosition, FFrameRate InFrameRate) const;
 
 	/**
 	 * Make a transform structure from these animation parameters
@@ -239,6 +241,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Root Motions")
 	uint8 bShowSkeleton : 1;
 #endif
+
+	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
+	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
+
+	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
+	int32 MixedAnimationPriority = 0;
+
 	//Previous transform used to specify the global OffsetTransform while calculting the root motions.
 	FTransform PreviousTransform;
 

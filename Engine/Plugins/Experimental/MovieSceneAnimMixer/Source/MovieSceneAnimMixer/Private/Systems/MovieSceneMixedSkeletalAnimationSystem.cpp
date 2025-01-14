@@ -1,0 +1,411 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
+
+#include "Async/TaskGraphInterfaces.h"
+#include "EntitySystem/BuiltInComponentTypes.h"
+#include "AnimMixerComponentTypes.h"
+#include "EntitySystem/MovieSceneEntityIDs.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "EntitySystem/MovieSceneEntitySystemRunner.h"
+#include "EntitySystem/MovieSceneEntitySystemTask.h"
+#include "MovieSceneTracksComponentTypes.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
+
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshRestoreState.h"
+
+#include "Systems/WeightAndEasingEvaluatorSystem.h"
+#include "Systems/MovieSceneObjectPropertySystem.h"
+#include "EntitySystem/MovieScenePreAnimatedStateSystem.h"
+
+#include "Components/SkeletalMeshComponent.h"
+#include "Component/AnimNextComponent.h"
+#include "Systems/MovieSceneComponentTransformSystem.h"
+#include "Systems/MovieSceneQuaternionInterpolationRotationSystem.h"
+#include "EntitySystem/MovieSceneBoundObjectInstantiator.h"
+#include "EntitySystem/MovieSceneBoundSceneComponentInstantiator.h"
+#include "EntitySystem/MovieSceneEntityMutations.h"
+#include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
+#include "AnimSequencerInstanceProxy.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimRootMotionProvider.h"
+#include "BonePose.h"
+#include "DecompressionTools.h"
+#include "EvaluationVM/EvaluationVM.h"
+#include "EvaluationVM/KeyframeState.h"
+#include "Animation/BuiltInAttributeTypes.h"
+#include "EntitySystem/MovieSceneEvalTimeSystem.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneMixedSkeletalAnimationSystem)
+
+
+namespace UE::MovieScene
+{
+
+// Adds required anim mixer components onto skeletal animation section entities
+struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
+{
+	FBuiltInComponentTypes* BuiltInComponents;
+	FMovieSceneTracksComponentTypes* TrackComponents; 
+	FAnimMixerComponentTypes* AnimMixerComponents;
+	FSkeletalAnimMixerMutation()
+	{
+		BuiltInComponents = FBuiltInComponentTypes::Get();
+		TrackComponents = FMovieSceneTracksComponentTypes::Get();
+		AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	}
+
+	virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const
+	{
+		InOutEntityComponentTypes->SetAll(
+		{
+			TrackComponents->Tags.AnimMixerPoseProducer,
+			AnimMixerComponents->Priority,
+			AnimMixerComponents->Target,
+			AnimMixerComponents->Task,
+			AnimMixerComponents->RootMotionType,
+			AnimMixerComponents->Tags.RequiresBlending
+		});
+	}
+
+	virtual void InitializeAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+	{
+		const int32 Num = Allocation->Num();
+		FEntityAllocationWriteContext WriteContext = FEntityAllocationWriteContext::NewAllocation();
+		TComponentReader<FMovieSceneSkeletalAnimationComponentData> SkeletalAnimationData = Allocation->ReadComponents(TrackComponents->SkeletalAnimation);
+		TComponentWriter<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutAnimTargets = Allocation->WriteComponents(AnimMixerComponents->Target, WriteContext);
+		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
+		TComponentWriter<int32> OutPriorities = Allocation->WriteComponents(AnimMixerComponents->Priority, WriteContext);
+		TComponentWriter<ESwapRootBone> OutRootMotionTypes = Allocation->WriteComponents(AnimMixerComponents->RootMotionType, WriteContext);
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			// Initialize a null (empty) task, will be written during evaluation
+			OutTasks[Index] = nullptr;
+
+			const FMovieSceneSkeletalAnimationComponentData& SkeletalAnim = SkeletalAnimationData[Index];
+			if (SkeletalAnim.Section)
+			{
+				if (SkeletalAnim.Section->MixedAnimationTarget.IsValid())
+				{
+					// Set the assigned target
+					OutAnimTargets[Index] = SkeletalAnim.Section->MixedAnimationTarget;
+				}
+				else
+				{
+					// Set a default target
+					OutAnimTargets[Index] = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
+				}
+
+				OutPriorities[Index] = SkeletalAnim.Section->MixedAnimationPriority;
+				OutRootMotionTypes[Index] = SkeletalAnim.Section->Params.SwapRootBone;
+			}
+		}
+	}
+};
+
+/** ------------------------------------------------------------------------- */
+/** Task for gathering active skeletal animations and setting up their tasks. */
+struct FGatherMixableSkeletalAnimations
+{
+	const FInstanceRegistry* InstanceRegistry;
+
+	FGatherMixableSkeletalAnimations(const FInstanceRegistry* InInstanceRegistry)
+		: InstanceRegistry(InInstanceRegistry)
+	{
+	}
+
+	void ForEachAllocation(
+		const FEntityAllocationProxy AllocationProxy,
+		TRead<FMovieSceneEntityID> EntityIDs,
+		TRead<FInstanceHandle> InstanceHandles,
+		TRead<UObject*> BoundObjects,
+		TRead<FMovieSceneSkeletalAnimationComponentData> SkeletalAnimations,
+		TReadOptional<FFrameTime> OptionalEvalTimes,
+		TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask) const
+	{
+		// Gather all the skeletal animations currently active in all sequences.
+		// We map these animations to their bound object, which means we might blend animations from different sequences
+		// that have bound to the same object.
+		const FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+		const FEntityAllocation* Allocation = AllocationProxy.GetAllocation();
+		const int32 Num = Allocation->Num();
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			FMovieSceneEntityID EntityID(EntityIDs[Index]);
+			const FInstanceHandle& InstanceHandle(InstanceHandles[Index]);
+			UObject* BoundObject(BoundObjects[Index]);
+			const FMovieSceneSkeletalAnimationComponentData& SkeletalAnimation(SkeletalAnimations[Index]);
+
+			// Get the full context, so we can get both the current and previous evaluation times.
+			const FSequenceInstance& SequenceInstance = InstanceRegistry->GetInstance(InstanceHandle);
+			const FMovieSceneContext& Context = SequenceInstance.GetContext();
+
+			const FFrameTime EvalFrameTime = OptionalEvalTimes ? OptionalEvalTimes[Index] : Context.GetTime();
+
+			// Calculate the time at which to evaluate the animation
+			const UMovieSceneSkeletalAnimationSection* AnimSection = SkeletalAnimation.Section;
+			const FMovieSceneSkeletalAnimationParams& AnimParams = AnimSection->Params;
+
+			// Get the bound skeletal mesh component.
+			USkeletalMeshComponent* SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(BoundObject);
+			if (!SkeletalMeshComponent || AnimParams.Animation == nullptr)
+			{
+				continue;
+			}
+			const float EvalTime = AnimParams.MapTimeToAnimation(AnimSection, EvalFrameTime, Context.GetFrameRate());
+			const float PreviousEvalTime = AnimParams.MapTimeToAnimation(AnimSection, Context.GetPreviousTime(), Context.GetFrameRate());
+
+			const EMovieScenePlayerStatus::Type PlayerStatus = Context.GetStatus();
+
+			const bool bPreviewPlayback = ShouldUsePreviewPlayback(PlayerStatus, *BoundObject);
+
+			// If the playback status is jumping, ie. one such occurrence is setting the time for thumbnail generation, disable anim notifies updates because it could fire audio.
+			// If the playback status is scrubbing, we disable notifies for now because we can't properly fire them in all cases until we get evaluation range info.
+			// We now layer this with the passed in notify toggle to force a disable in this case.
+			const bool bFireNotifies = !bPreviewPlayback || (PlayerStatus != EMovieScenePlayerStatus::Jumping && PlayerStatus != EMovieScenePlayerStatus::Stopped && PlayerStatus != EMovieScenePlayerStatus::Scrubbing);
+			const bool bPlaying = PlayerStatus == EMovieScenePlayerStatus::Playing;
+
+			// Don't fire notifies if looping around.
+			bool bLooped = false;
+			if (AnimParams.bReverse)
+			{
+				if (PreviousEvalTime <= EvalTime)
+				{
+					bLooped = true;
+				}
+			}
+			else if (PreviousEvalTime >= EvalTime)
+			{
+				bLooped = true;
+			}
+
+			TOptional<FSkeletalAnimationRootMotionOverride> RootMotionOverride;
+			UMovieSceneSkeletalAnimationSection::FRootMotionParams RootMotionParams;
+
+			AnimSection->GetRootMotion(EvalFrameTime, RootMotionParams);
+			if (RootMotionParams.Transform.IsSet())
+			{
+				RootMotionOverride = FSkeletalAnimationRootMotionOverride();
+				RootMotionOverride.GetValue().RootMotion = RootMotionParams.Transform.GetValue();
+				RootMotionOverride.GetValue().bBlendFirstChildOfRoot = RootMotionParams.bBlendFirstChildOfRoot;
+				RootMotionOverride.GetValue().ChildBoneIndex = RootMotionParams.ChildBoneIndex;
+				RootMotionOverride.GetValue().PreviousTransform = RootMotionParams.PreviousTransform.GetValue();
+			}
+
+			FMixedAnimSkeletalAnimationData AnimData;
+			AnimData.AnimSequence = Cast<UAnimSequence>(AnimParams.Animation);
+			AnimData.RootMotionOverride = RootMotionOverride;
+			AnimData.FromPosition = PreviousEvalTime;
+			AnimData.ToPosition = EvalTime;
+			AnimData.bFireNotifies = bFireNotifies && !AnimParams.bSkipAnimNotifiers && !bLooped;
+			AnimData.SwapRootBone = AnimParams.SwapRootBone;
+			// TODO: We want to allow for additive to be set on the section properties
+			AnimData.bAdditive = AnimData.AnimSequence->IsValidAdditive();
+
+			// TODO: Need to create a mirroring task and add that if appropriate
+			// TODO: Notifies- perhaps this should be a part of the animnext side of things?
+
+			if (!EvalTask[Index].IsValid())
+			{ 
+				// Create task if not yet created
+				EvalTask[Index] = MakeShared<FMovieSceneSkeletalAnimationEvaluationTask>();
+			}
+			TSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask> AnimTask = StaticCastSharedPtr<FMovieSceneSkeletalAnimationEvaluationTask>(EvalTask[Index]);
+			AnimTask->AnimationData = AnimData;
+		}
+	}
+
+private:
+
+	static bool ShouldUsePreviewPlayback(EMovieScenePlayerStatus::Type PlayerStatus, UObject& RuntimeObject)
+	{
+		// We also use PreviewSetAnimPosition in PIE when not playing, as we can preview in PIE.
+		bool bIsNotInPIEOrNotPlaying = (RuntimeObject.GetWorld() && !RuntimeObject.GetWorld()->HasBegunPlay()) || PlayerStatus != EMovieScenePlayerStatus::Playing;
+		return GIsEditor && bIsNotInPIEOrNotPlaying;
+	}
+};
+	
+} // namespace UE::MovieScene
+
+void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+{
+	using namespace UE::AnimNext;
+	using namespace UE::MovieScene;
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	if (const UAnimSequence* AnimSequencePtr = AnimationData.AnimSequence.Get())
+	{
+		const bool bIsAdditive = AnimSequencePtr->IsValidAdditive();
+		FDeltaTimeRecord DeltaTime;
+		DeltaTime.Set(AnimationData.FromPosition, AnimationData.ToPosition);
+
+		const bool bExtractRootMotion = AnimationData.RootMotionOverride.IsSet();
+		const FAnimExtractContext ExtractionContext(AnimationData.ToPosition, bExtractRootMotion, DeltaTime, false);
+
+		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);
+
+		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, Keyframe.Pose);
+
+
+		bool bGrabbedRootTransform = false;
+
+		TOptional<FTransform> RootBoneTransform;
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+		{
+			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, Keyframe.Pose, bUseRawData);
+
+			if (AnimationData.RootMotionOverride.IsSet())
+			{
+				int32 PoseIndex = INDEX_NONE;
+				if (!AnimationData.RootMotionOverride->bBlendFirstChildOfRoot)
+				{
+					PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+				}
+				else if (AnimationData.RootMotionOverride->ChildBoneIndex != INDEX_NONE)
+				{
+					PoseIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(AnimationData.RootMotionOverride->ChildBoneIndex);
+				}					
+				if (PoseIndex != INDEX_NONE)
+				{
+					Keyframe.Pose.LocalTransformsView[PoseIndex] = AnimationData.RootMotionOverride->RootMotion * AnimationData.RootMotionOverride->PreviousTransform;
+				}
+			}
+
+			// Extract the root motion if we've chosen that option
+			if (AnimationData.SwapRootBone != ESwapRootBone::SwapRootBone_None)
+			{
+				int32 RootIndex = Keyframe.Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
+				RootBoneTransform = Keyframe.Pose.LocalTransformsView[RootIndex];
+				Keyframe.Pose.LocalTransformsView[RootIndex] = FTransform::Identity;
+			}
+		}
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+		{
+			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, Keyframe.Curves, bUseRawData);
+		}
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
+		{
+			FDecompressionTools::GetAnimationAttributes(AnimSequencePtr, ExtractionContext, Keyframe.Pose.GetRefPose(), Keyframe.Attributes, bUseRawData);
+		}
+
+		// Trajectory is currently held as an attribute
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
+		{
+			// If the sequence has root motion enabled, allow sampling of a root motion delta into the custom attribute container of the outgoing pose
+			if (AnimSequencePtr->HasRootMotion())
+			{
+				// TODO: We should cache the provider in the VM
+				// We have to grab two locks to get it and it won't change during graph evaluation
+				if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
+				{
+					RootMotionProvider->SampleRootMotion(ExtractionContext.DeltaTimeRecord, *AnimSequencePtr, ExtractionContext.bLooping, Keyframe.Attributes);
+					// TODO: Do I need to override this too?
+				}
+			}
+
+			// If we haven't already grabbed the root transform, grab it here in case we're not doing the full bone sample
+			if (AnimationData.SwapRootBone != ESwapRootBone::SwapRootBone_None && !RootBoneTransform.IsSet())
+			{
+				if (AnimationData.RootMotionOverride.IsSet())
+				{
+					RootBoneTransform = AnimationData.RootMotionOverride->RootMotion * AnimationData.RootMotionOverride->PreviousTransform;
+				}
+				else
+				{
+					RootBoneTransform = AnimSequencePtr->ExtractRootTrackTransform(FAnimExtractContext(AnimationData.ToPosition), nullptr);
+				}
+			}
+		}
+
+		if (RootBoneTransform.IsSet())
+		{
+			FTransformAnimationAttribute* RootMotionAttribute = Keyframe.Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+			RootMotionAttribute->Value = RootBoneTransform.GetValue();
+		}
+
+		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+	}
+	else
+	{
+		constexpr bool bIsAdditive = false;
+		FKeyframeState Keyframe = VM.MakeReferenceKeyframe(bIsAdditive);
+		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+	}
+}
+
+UMovieSceneMixedSkeletalAnimationSystem::UMovieSceneMixedSkeletalAnimationSystem(const FObjectInitializer& ObjInit)
+	: Super(ObjInit)
+{
+	using namespace UE::MovieScene;
+
+	FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	RelevantComponent = TrackComponents->SkeletalAnimation;
+	Phase = ESystemPhase::Instantiation | ESystemPhase::Scheduling;
+	SystemCategories = EEntitySystemCategory::BlenderSystems;
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get(); 
+
+		DefineImplicitPrerequisite(UMovieSceneEvalTimeSystem::StaticClass(), GetClass());
+		DefineImplicitPrerequisite(UMovieSceneGenericBoundObjectInstantiator::StaticClass(), GetClass());
+		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
+		DefineComponentConsumer(GetClass(), BuiltInComponents->BoundObject);
+		DefineComponentConsumer(GetClass(), TrackComponents->SkeletalAnimation);
+		DefineComponentProducer(GetClass(), TrackComponents->Tags.AnimMixerPoseProducer);
+		DefineImplicitPrerequisite(GetClass(), UMovieSceneRestorePreAnimatedStateSystem::StaticClass());
+		DefineComponentProducer(GetClass(), AnimMixerComponents->Task);
+		DefineComponentProducer(GetClass(), AnimMixerComponents->Target);
+		DefineComponentProducer(GetClass(), AnimMixerComponents->Priority);
+
+	}
+	SystemCategories |= FSystemInterrogator::GetExcludedFromInterrogationCategory();
+}
+
+void UMovieSceneMixedSkeletalAnimationSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
+{
+	using namespace UE::MovieScene;
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+	FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+	TSharedRef<FMovieSceneEntitySystemRunner> Runner = Linker->GetRunner();
+
+	if (Runner->GetCurrentPhase() == ESystemPhase::Instantiation)
+	{
+		FEntityComponentFilter Filter;
+		Filter.All({ BuiltInComponents->BoundObject, TrackComponents->SkeletalAnimation, BuiltInComponents->Tags.NeedsLink });
+		Filter.None({ BuiltInComponents->Tags.ImportedEntity });
+
+		// Initialize components for skeletal animation mixing
+		FSkeletalAnimMixerMutation SkeletalAnimMixerMutation;
+		Linker->EntityManager.MutateAll(Filter, SkeletalAnimMixerMutation);
+	}
+}
+
+void UMovieSceneMixedSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)
+{
+	using namespace UE::MovieScene;
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+	FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+
+	// Gather all skel anim section entities that have been marked with the AnimMixerPoseProducer tag
+	FTaskID GatherTask = FEntityTaskBuilder()
+		.ReadEntityIDs()
+		.Read(BuiltInComponents->InstanceHandle)
+		.Read(BuiltInComponents->BoundObject)
+		.Read(TrackComponents->SkeletalAnimation)
+		.ReadOptional(BuiltInComponents->EvalTime)
+		.Write(AnimMixerComponents->Task)
+		.FilterAll( { TrackComponents->Tags.AnimMixerPoseProducer })
+		.FilterNone({ BuiltInComponents->Tags.Ignored})
+		.Schedule_PerAllocation<FGatherMixableSkeletalAnimations>(&Linker->EntityManager, TaskScheduler,
+			Linker->GetInstanceRegistry());
+}

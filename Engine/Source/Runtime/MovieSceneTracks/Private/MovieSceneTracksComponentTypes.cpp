@@ -642,6 +642,8 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	// should be interpreted as an index for custom primitive data.
 	Tags.CustomPrimitiveData = ComponentRegistry->NewTag(TEXT("Custom Primitive Data"));
 
+	Tags.AnimMixerPoseProducer = ComponentRegistry->NewTag(TEXT("Anim Mixer Pose Producer"));
+
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
 	// --------------------------------------------------------------------------------------------
@@ -898,6 +900,7 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	// --------------------------------------------------------------------------------------------
 	// Set up SkeletalAnimation components
 	ComponentRegistry->Factories.DuplicateChildComponent(SkeletalAnimation);
+	ComponentRegistry->Factories.DefineChildComponent(Tags.AnimMixerPoseProducer, Tags.AnimMixerPoseProducer);
 
 	// --------------------------------------------------------------------------------------------
 	// Set up custom primitive data components
