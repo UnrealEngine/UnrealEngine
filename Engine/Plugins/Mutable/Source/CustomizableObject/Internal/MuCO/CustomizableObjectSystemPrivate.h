@@ -312,36 +312,6 @@ struct FGeneratedMaterial
 };
 
 
-DECLARE_DELEGATE(FMutableTaskDelegate);
-struct FMutableTask
-{
-	/** Actual function to perform in this task. */
-	FMutableTaskDelegate Function;
-
-	TArray<UE::Tasks::FTask, TFixedAllocator<2>> Dependencies; 
-	
-	/** Check if all the dependencies of this task have been completed. */
-	FORCEINLINE bool AreDependenciesComplete() const
-	{
-		for (const UE::Tasks::FTask& Dependency : Dependencies)
-		{
-			if (!Dependency.IsCompleted())
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	/** Free the handles for any dependency of this task. */
-	FORCEINLINE void ClearDependencies()
-	{
-		Dependencies.Empty();
-	}
-};
-
-
 // Mutable data generated during the update steps.
 // We keep it from begin to end update, and it is used in several steps.
 struct FInstanceUpdateData
@@ -746,10 +716,7 @@ public:
 
 	// The pending instance updates, discards or releases
 	FMutablePendingInstanceWork MutablePendingInstanceWork;
-
-	// Queue of game-thread tasks that need to be executed for the current operation. TQueue is thread safe
-	TQueue<FMutableTask> PendingTasks;
-
+	
 	static int32 EnableMutableProgressiveMipStreaming;
 	static int32 EnableMutableLiveUpdate;
 	static int32 EnableReuseInstanceTextures;
@@ -775,8 +742,6 @@ public:
 
 	UCustomizableObjectSystem* GetPublic() const;
 	
-	void AddGameThreadTask(const FMutableTask& Task);
-
 	// Remove references to cached objects that have been deleted in the unreal
 	// side, and cannot be cached anyway.
 	// This should only happen in the game thread

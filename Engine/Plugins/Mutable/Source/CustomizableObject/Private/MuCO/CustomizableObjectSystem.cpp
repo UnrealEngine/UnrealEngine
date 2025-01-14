@@ -636,10 +636,7 @@ void UCustomizableObjectSystem::BeginDestroy()
 			FTSTicker::GetCoreTicker().RemoveTicker(Private->TickDelegateHandle);			
 		}
 #endif // !UE_SERVER
-
-		// Discard pending game thread tasks
-		Private->PendingTasks.Empty();
-
+		
 		// Complete pending taskgraph tasks
 		Private->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(false, false);
 		check(Private->Streamer);
@@ -683,12 +680,6 @@ UCustomizableObjectSystem* UCustomizableObjectSystemPrivate::GetPublic() const
 	check(Public);
 
 	return Public;
-}
-
-
-void UCustomizableObjectSystemPrivate::AddGameThreadTask(const FMutableTask& Task)
-{
-	PendingTasks.Enqueue(Task);
 }
 
 
@@ -3074,21 +3065,20 @@ namespace impl
 
 			// Next Task: Callbacks
 			//-------------------------------------------------------------
-			TArray<UE::Tasks::FTask, TFixedAllocator<2>> Dependencies;
+			TArray<UE::Tasks::FTask> Dependencies;
 			if (CVarFixLowPriorityTasksOverlap.GetValueOnGameThread())
 			{
 				Dependencies.Add(Mutable_ReleaseInstanceTask);
 			}
 			
-			CustomizableObjectSystemPrivateData->AddGameThreadTask(
+			CustomizableObjectSystemPrivateData->MutableTaskGraph.AddGameThreadTask(
+				TEXT("Task_Game_Callbacks"),
+				[OperationData]()
 				{
-				FMutableTaskDelegate::CreateLambda(
-					[OperationData]()
-					{
-						Task_Game_Callbacks(OperationData);
-					}),
-					 Dependencies 
-				});
+					Task_Game_Callbacks(OperationData);
+				},
+				false,
+				Dependencies);
 		}
 		else
 		{
@@ -3211,16 +3201,14 @@ namespace impl
 
 		// Next-next Task: Convert Resources
 		//-------------------------------------------------------------
-		SystemPrivateData->AddGameThreadTask(
-			FMutableTask 
+		SystemPrivateData->MutableTaskGraph.AddGameThreadTask(
+			TEXT("Task_Game_ConvertResources"),
+			[OperationData]()
 			{
-				FMutableTaskDelegate::CreateLambda(
-				[OperationData]()
-				{
-					Task_Game_ConvertResources(OperationData);
-				}),
-				{ Game_LoadUnrealAssets, Mutable_GetImagesTask }
-			});
+				Task_Game_ConvertResources(OperationData);
+			},
+			false,
+			{ Game_LoadUnrealAssets, Mutable_GetImagesTask });
 	}
 
 
@@ -3273,16 +3261,14 @@ namespace impl
 				Task_Mutable_GetMeshes(Operation);
 			}, { Requisite });
 
-		SystemPrivate->AddGameThreadTask(
-			FMutableTask
+		SystemPrivate->MutableTaskGraph.AddGameThreadTask(
+			TEXT("Task_Game_LockCache"),
+			[Operation]()
 			{
-				FMutableTaskDelegate::CreateLambda(
-				[Operation]()
-				{
-					impl::Task_Game_LockCache(Operation);
-				}),
-				{ Dependency }
-			});
+				impl::Task_Game_LockCache(Operation);
+			},
+			false,
+			{ Dependency });
 	}
 	
 
@@ -3327,6 +3313,14 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Game_StartUpdate)
 
+#if WITH_EDITOR
+if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
+{
+		UCustomizableObject* CO = Operation->Instance->GetCustomizableObject();
+		CO->GetPrivate()->LogMemory();
+}
+#endif
+		
 		// Check if a level has been loaded
 		if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled() && GWorld)
 		{
@@ -3581,17 +3575,15 @@ namespace impl
 					impl::Task_Mutable_GetMeshID(Operation);
 				});
 
-			SystemPrivateData->AddGameThreadTask(
-				FMutableTask 
+			SystemPrivateData->MutableTaskGraph.AddGameThreadTask(
+				TEXT("Task_Game_LockMeshCache"),
+				 [Operation, CacheRuntimeTexturesEvent]()
 				{
-					FMutableTaskDelegate::CreateLambda(
-					[Operation, CacheRuntimeTexturesEvent]()
-					{
-						impl::Task_Game_LockMeshCache(Operation, CacheRuntimeTexturesEvent);
-					}),
-					{ Mutable_GetMeshTask }
-				});
-		}
+					impl::Task_Game_LockMeshCache(Operation, CacheRuntimeTexturesEvent);
+				},
+				false,
+				{ Mutable_GetMeshTask });
+	}
 		else
 		{
 			Mutable_GetMeshTask = SystemPrivateData->MutableTaskGraph.AddMutableThreadTask(
@@ -3605,71 +3597,18 @@ namespace impl
 			//-------------------------------------------------------------
 			{
 				// Task inputs
-				SystemPrivateData->AddGameThreadTask(
-					FMutableTask 
+				SystemPrivateData->MutableTaskGraph.AddGameThreadTask(
+					TEXT("Task_Game_LockCache"),
+					[Operation]()
 					{
-						FMutableTaskDelegate::CreateLambda(
-						[Operation]()
-						{
-							impl::Task_Game_LockCache(Operation);
-						}),
-						{ Mutable_GetMeshTask }
-					});
+						impl::Task_Game_LockCache(Operation);
+					},
+					false,
+					{ Mutable_GetMeshTask });
 			}
 		}
 	}
 } // namespace impl
-
-
-void UCustomizableObjectSystem::AdvanceCurrentOperation() 
-{
-	MUTABLE_CPUPROFILER_SCOPE(AdvanceCurrentOperation);
-
-	check(Private != nullptr);
-
-	// See if we have a game-thread task to process
-	FMutableTask* PendingTask = Private->PendingTasks.Peek();
-	if (PendingTask)
-	{
-		if (PendingTask->AreDependenciesComplete())
-		{
-			PendingTask->ClearDependencies();
-			PendingTask->Function.Execute();
-			Private->PendingTasks.Pop();
-		}
-
-		// Don't do anything else until the pending work is completed.
-		return;
-	}
-
-	// It is safe to do this now.
-	Private->UpdateMemoryLimit();
-
-	// If we don't have an ongoing operation, don't do anything.
-	if (!Private->CurrentMutableOperation.IsValid())
-	{
-		return;
-	}
-
-	// If we reach here it means:
-	// - we have an ongoing operations
-	// - we have no pending work for the ongoing operation
-	// - so we are starting it.
-	{
-		MUTABLE_CPUPROFILER_SCOPE(OperationUpdate);
-
-#if WITH_EDITOR
-		if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
-		{
-			UCustomizableObject* CO = Private->CurrentMutableOperation->Instance->GetCustomizableObject();
-			CO->GetPrivate()->LogMemory();
-		}
-#endif
-
-		// Start the first task of the update process. See namespace impl comments above.
-		impl::Task_Game_StartUpdate(Private->CurrentMutableOperation.ToSharedRef());
-	}
-}
 
 
 bool UCustomizableObjectSystem::Tick(float DeltaTime)
@@ -3941,12 +3880,6 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 		// Free memory before starting the new update
 		DiscardInstances();
 		ReleaseInstanceIDs();
-	}
-	
-	// Advance the current operation
-	if (Private->CurrentMutableOperation)
-	{
-		AdvanceCurrentOperation();
 	}
 	
 	const int32 RemainingTasks = Private->MutableTaskGraph.Tick();
@@ -4461,8 +4394,20 @@ void UCustomizableObjectSystemPrivate::StartUpdateSkeletalMesh(const TSharedRef<
 			LogStartedUpdateUnmute = CurrentTime + MuteTime;
 		}
 	}
+
+	// It is safe to do this now.
+	UpdateMemoryLimit();
 	
+	check(!CurrentMutableOperation);
 	CurrentMutableOperation = Context;
+
+	MutableTaskGraph.AddGameThreadTask(
+		TEXT("Task_Game_StartUpdate"),
+		[Context]
+		{
+			impl::Task_Game_StartUpdate(Context);
+		},
+		true);
 }
 
 

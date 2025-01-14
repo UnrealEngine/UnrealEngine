@@ -358,10 +358,7 @@ private:
 
 	/** Returns the number of remaining operations. */
 	int32 TickInternal(bool bBlocking);
-
-	// If there is an on-going operation, advance it.
-	void AdvanceCurrentOperation();
-
+	
 	void DiscardInstances();
 	void ReleaseInstanceIDs();
 
