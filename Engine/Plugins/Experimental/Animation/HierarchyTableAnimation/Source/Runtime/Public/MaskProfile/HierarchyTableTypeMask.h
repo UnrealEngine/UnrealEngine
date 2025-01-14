@@ -6,7 +6,7 @@
 
 #include "HierarchyTableTypeMask.generated.h"
 
-USTRUCT()
+USTRUCT(DisplayName = "Mask")
 struct FHierarchyTable_ElementType_Mask final : public FHierarchyTable_ElementType
 {
 	GENERATED_BODY()

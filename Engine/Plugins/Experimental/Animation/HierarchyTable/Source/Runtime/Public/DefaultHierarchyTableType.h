@@ -6,7 +6,7 @@
 
 #include "DefaultHierarchyTableType.generated.h"
 
-USTRUCT()
+USTRUCT(DisplayName = "Default")
 struct FHierarchyTable_TableType_Default final : public FHierarchyTable_TableType
 {
 	GENERATED_BODY()
