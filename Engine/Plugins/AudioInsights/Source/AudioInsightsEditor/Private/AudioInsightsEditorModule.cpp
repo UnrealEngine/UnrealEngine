@@ -75,7 +75,7 @@ namespace UE::Audio::Insights
 
 	FAudioInsightsEditorModule& FAudioInsightsEditorModule::GetChecked()
 	{
-		return static_cast<FAudioInsightsEditorModule&>(FModuleManager::GetModuleChecked<IAudioInsightsEditorModule>(AudioInsightsEditorModuleName));
+		return static_cast<FAudioInsightsEditorModule&>(FModuleManager::LoadModuleChecked<IAudioInsightsEditorModule>(AudioInsightsEditorModuleName));
 	}
 
 	IAudioInsightsTraceModule& FAudioInsightsEditorModule::GetTraceModule()
