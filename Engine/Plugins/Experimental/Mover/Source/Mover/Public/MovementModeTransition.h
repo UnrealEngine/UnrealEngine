@@ -32,29 +32,38 @@ struct MOVER_API FTransitionEvalResult
 /**
  * Base class for all transitions
  */
-UCLASS(Abstract, Blueprintable, BlueprintType, EditInlineNew)
+UCLASS(Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class MOVER_API UBaseMovementModeTransition : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
-	void DoRegister();
-	void DoUnregister();
+	virtual UWorld* GetWorld() const override;
+	
+	virtual void OnRegistered();
+	virtual void OnUnregistered();
 
+	/** Gets the MoverComponent that ultimately owns this transition */
 	UFUNCTION(BlueprintCallable, Category = Mover, meta = (DisplayName = "Get Mover Component"))
-	UMoverComponent* GetMoverComponent() const;
+	UMoverComponent* K2_GetMoverComponent() const;
 
-	/** Templated convenience version of GetMoverComponent which checks the type is as presumed. */
-	template<class T>
-	T* GetMoverComponentChecked() const
+	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<UMoverComponent, MoverT>)>
+	MoverT* GetMoverComponent() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const UMoverComponent>::Value, "'T' template parameter to GetMoverComponentChecked must be derived from UMoverComponent");
-		return CastChecked<T>(GetMoverComponent());
+		return Cast<MoverT>(K2_GetMoverComponent());
+	}
+	
+	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<UMoverComponent, MoverT>)>
+	MoverT& GetMoverComponentChecked() const
+	{
+		return *CastChecked<MoverT>(K2_GetMoverComponent());
 	}
 
-	FTransitionEvalResult DoEvaluate(const FSimulationTickParams& Params) const;
+	UFUNCTION(BlueprintNativeEvent, Category = MovementModeTransition)
+	FTransitionEvalResult Evaluate(const FSimulationTickParams& Params) const;
 
-	void DoTrigger(const FSimulationTickParams& Params);
+	UFUNCTION(BlueprintNativeEvent, Category = MovementModeTransition)
+	void Trigger(const FSimulationTickParams& Params);
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
@@ -66,27 +75,19 @@ public:
 
 	/** Whether this transition should reenter a mode if it evaluates true and wants to transition into a mode the actor is already in */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = Mover)
-	bool bAllowModeReentry;
+	bool bAllowModeReentry = false;
 	
 protected:
-	virtual void OnRegistered();
+	UFUNCTION(BlueprintImplementableEvent, Category = MovementModeTransition, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
+	void K2_OnRegistered();
+	
+	UFUNCTION(BlueprintImplementableEvent, Category = MovementModeTransition, meta = (DisplayName = "On Unregistered", ScriptName = "OnUnregistered"))
+	void K2_OnUnregistered();
 
-	virtual void OnUnregistered();
-
+	UE_DEPRECATED(5.6, "OnEvaluate() has been replaced with an Evaluate() BlueprintNativeEvent. Rename your override to Evaluate_Implementation().")
 	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const;
-
-	UFUNCTION(BlueprintImplementableEvent, DisplayName = "OnEvaluate", meta = (ScriptName = "OnEvaluate"))
-	FTransitionEvalResult K2_OnEvaluate(const FSimulationTickParams& Params) const;
-
-
-	virtual void OnTrigger(const FSimulationTickParams& Params);
-
-	UFUNCTION(BlueprintImplementableEvent, DisplayName = "OnTrigger", meta = (ScriptName = "OnTrigger"))
-	void K2_OnTrigger(const FSimulationTickParams& Params);
-
-private:
-	bool bHasBlueprintEvaluate = false;
-	bool bHasBlueprintTrigger = false;
+	UE_DEPRECATED(5.6, "OnTrigger() has been replaced with a Trigger() BlueprintNativeEvent. Rename your override to Trigger_Implementation().")
+	virtual void OnTrigger(const FSimulationTickParams& Params) {}
 };
 
 

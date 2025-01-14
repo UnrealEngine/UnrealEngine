@@ -13,12 +13,12 @@ UFollowPathMode::UFollowPathMode(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-void UFollowPathMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UFollowPathMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	// TODO: Rework to maintain the split between generating and executing moves
 }
 
-void UFollowPathMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const FMoverTickStartData& StartState = Params.StartState;
 	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();

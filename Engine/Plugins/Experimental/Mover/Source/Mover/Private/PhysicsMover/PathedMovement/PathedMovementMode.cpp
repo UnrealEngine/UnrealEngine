@@ -75,7 +75,7 @@ void UPathedPhysicsMovementMode::PostEditChangeChainProperty(FPropertyChangedCha
 }
 #endif
 
-void UPathedPhysicsMovementMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UPathedPhysicsMovementMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 	

@@ -46,12 +46,12 @@ UFollowSplineMode::UFollowSplineMode(const FObjectInitializer& ObjectInitializer
 {
 }
 
-void UFollowSplineMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UFollowSplineMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	// TODO: Rework to maintain the split between generating and executing moves
 }
 
-void UFollowSplineMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UFollowSplineMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const FMoverTickStartData& StartState = Params.StartState;
 	const FMovingComponentSet& MovingComps = Params.MovingComps;

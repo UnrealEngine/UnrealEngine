@@ -71,7 +71,7 @@ UZipliningMode::UZipliningMode(const FObjectInitializer& ObjectInitializer)
 }
 
 
-void UZipliningMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UZipliningMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	UMoverComponent* MoverComp = GetMoverComponent();
 
@@ -80,7 +80,7 @@ void UZipliningMode::OnGenerateMove(const FMoverTickStartData& StartState, const
 
 }
 
-void UZipliningMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UZipliningMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	// Are we continuing a move or starting fresh?
 	const FZipliningState* StartingZipState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FZipliningState>();

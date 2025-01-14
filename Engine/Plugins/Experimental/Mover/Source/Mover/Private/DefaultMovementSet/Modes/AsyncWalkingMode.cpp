@@ -26,7 +26,7 @@ UAsyncWalkingMode::UAsyncWalkingMode(const FObjectInitializer& ObjectInitializer
 	GameplayTags.AddTag(Mover_IsOnGround);
 }
 
-void UAsyncWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UAsyncWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -115,7 +115,7 @@ void UAsyncWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, co
 	}
 }
 
-void UAsyncWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UAsyncWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	if (!CommonLegacySettings.IsValid())
 	{

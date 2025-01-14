@@ -27,11 +27,10 @@ class MOVER_API UAsyncNavWalkingMode : public UBaseMovementMode
 public:
 	UAsyncNavWalkingMode();
 
-	UFUNCTION(BlueprintCallable, Category = Mover)
-	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-
-	UFUNCTION(BlueprintCallable, Category = Mover)
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void Activate_Implementation() override;
+	virtual void Deactivate_Implementation() override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	/**
 	 * Whether or not the actor should sweep for collision geometry while walking.
@@ -102,11 +101,7 @@ protected:
 
 	/** Switch collision settings for NavWalking mode (ignore world collisions) */
 	virtual void SetCollisionForNavWalking(bool bEnable);
-
-	virtual void OnActivate() override;
-
-	virtual void OnDeactivate() override;
-
+	
 	/** Get Navigation data for the actor. Returns null if there is no associated nav data. */
 	const INavigationDataInterface* GetNavData() const;
 

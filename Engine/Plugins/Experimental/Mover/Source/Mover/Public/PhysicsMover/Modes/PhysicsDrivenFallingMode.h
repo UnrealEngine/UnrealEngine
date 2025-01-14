@@ -21,7 +21,7 @@ class MOVER_API UPhysicsDrivenFallingMode : public UFallingMode, public IPhysics
 
 public:
 	virtual void OnRegistered(const FName ModeName) override;
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;
 
 #if WITH_EDITOR

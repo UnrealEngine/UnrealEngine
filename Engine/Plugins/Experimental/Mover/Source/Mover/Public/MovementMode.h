@@ -36,27 +36,51 @@ public:
 UCLASS(Abstract, Within = MoverComponent, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class MOVER_API UBaseMovementMode : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
+	virtual UWorld* GetWorld() const override;
 	
-	void DoRegister(const FName ModeName);
-	void DoUnregister();
-	void DoGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const;
-	void DoSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState);
-	void DoActivate();
-	void DoDeactivate();
+	virtual void OnRegistered(const FName ModeName);
+	virtual void OnUnregistered();
 
-	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Get Mover Component"))
-	UMoverComponent* GetMoverComponent() const;
+	UFUNCTION(BlueprintNativeEvent)
+	void Activate();
+	
+	UFUNCTION(BlueprintNativeEvent)
+	void Deactivate();
+	
+	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Move"))
+	void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const;
 
-	/** Templated convenience version of GetMoverComponent which checks the type is as presumed. */
-	template<class T = UMoverComponent>
-	T* GetMoverComponentChecked() const
+	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Simulation Tick"))
+	void SimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState);
+	
+	/** Gets the MoverComponent that owns this movement mode */
+	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Get Mover Component", ScriptName = GetMoverComponent))
+	UMoverComponent* K2_GetMoverComponent() const;
+
+	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<MoverT, UMoverComponent>)>
+	MoverT* GetMoverComponent() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const UMoverComponent>::Value, "'T' template parameter to GetMoverComponentChecked must be derived from UMoverComponent");
-		return CastChecked<T>(GetOuterUMoverComponent());
+		return Cast<MoverT>(GetOuterUMoverComponent());
 	}
+
+	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<MoverT, UMoverComponent>)>
+	MoverT& GetMoverComponentChecked() const
+	{
+		return *CastChecked<MoverT>(GetOuterUMoverComponent());
+	}
+
+	/**
+   	 * Check Movement Mode for a gameplay tag.
+   	 *
+   	 * @param TagToFind			Tag to check on the Mover systems
+   	 * @param bExactMatch		If true, the tag has to be exactly present, if false then TagToFind will include it's parent tags while matching
+   	 * 
+   	 * @return True if the TagToFind was found
+   	 */
+	virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
@@ -73,54 +97,20 @@ public:
 	/** A list of gameplay tags associated with this movement mode */
 	UPROPERTY(EditDefaultsOnly, Category = Mover)
 	FGameplayTagContainer GameplayTags;
-
-	/**
-   	 * Check Movement Mode for a gameplay tag.
-   	 *
-   	 * @param TagToFind			Tag to check on the Mover systems
-   	 * @param bExactMatch		If true, the tag has to be exactly present, if false then TagToFind will include it's parent tags while matching
-   	 * 
-   	 * @return True if the TagToFind was found
-   	 */
-	virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 	
 protected:
-
-	virtual void OnRegistered(const FName ModeName);
-
-	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "OnRegistered", ScriptName = "OnRegistered"))
+	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
 	void K2_OnRegistered(const FName ModeName);
 
-
-	virtual void OnUnregistered();
-
-	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "OnUnregistered", ScriptName = "OnUnregistered"))
+	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Unregistered", ScriptName = "OnUnregistered"))
 	void K2_OnUnregistered();
 
-
-	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const;
-
-	UFUNCTION(BlueprintImplementableEvent, DisplayName = "OnGenerateMove", meta = (ScriptName = "OnGenerateMove"))
-	FProposedMove K2_OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep) const;
-
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState);
-	
-	UFUNCTION(BlueprintImplementableEvent, DisplayName = "OnSimulationTick", meta = (ScriptName = "OnSimulationTick"))
-	FMoverTickEndData K2_OnSimulationTick(const FSimulationTickParams& Params);
-
-	virtual void OnActivate();
-
-	UFUNCTION(BlueprintImplementableEvent, DisplayName = "OnActivate", meta = (ScriptName = "OnActivate"))
-	void K2_OnActivate();
-
-	virtual void OnDeactivate();
-
-	UFUNCTION(BlueprintImplementableEvent, DisplayName = "OnDeactivate", meta = (ScriptName = "OnDeactivate"))
-	void K2_OnDeactivate();
-
-private:
-	bool bHasBlueprintGenerateMove = false;
-	bool bHasBlueprintSimulationTick = false;
-	bool bHasBlueprintOnActivate = false;
-	bool bHasBlueprintOnDeactivate = false;
+	UE_DEPRECATED(5.6, "OnActivate() has been replaced with an Activate() BlueprintNativeEvent. Rename your override to Activate_Implementation().")
+	virtual void OnActivate() {}
+	UE_DEPRECATED(5.6, "OnDeactivate() has been replaced with a Deactivate() BlueprintNativeEvent. Rename your override to Deactivate_Implementation().")
+	virtual void OnDeactivate() {}
+	UE_DEPRECATED(5.6, "OnGenerateMove() has been replaced with a GenerateMove() BlueprintNativeEvent. Rename your override to GenerateMove_Implementation().")
+	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const {}
+	UE_DEPRECATED(5.6, "OnSimulationTick() has been replaced with a SimulationTick() BlueprintNativeEvent. Rename your override to SimulationTick_Implementation().")
+	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) {}
 };

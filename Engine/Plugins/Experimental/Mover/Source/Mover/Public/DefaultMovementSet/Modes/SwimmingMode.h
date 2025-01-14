@@ -196,11 +196,9 @@ class MOVER_API USwimmingMode : public UBaseMovementMode
 
 public:
 
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Water Control")
 	FSwimmingControlSettings SurfaceSwimmingWaterControlSettings;

@@ -36,11 +36,8 @@ class MOVEREXAMPLES_API UFollowPathMode : public UBaseMovementMode
 
 
 public:
-	UFUNCTION(BlueprintCallable, Category = Mover)
-	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-
-	UFUNCTION(BlueprintCallable, Category = Mover)
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	// List of ordered path locations to visit
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Pathing)

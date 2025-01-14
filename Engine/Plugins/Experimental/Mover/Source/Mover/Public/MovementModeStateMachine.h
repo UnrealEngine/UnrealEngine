@@ -21,7 +21,7 @@ class UNullMovementMode : public UBaseMovementMode
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	const static FName NullModeName;
 };
@@ -121,8 +121,8 @@ private:
 	 GENERATED_UCLASS_BODY()
 
  public:
-	 virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const override;
-	 virtual void OnTrigger(const FSimulationTickParams& Params) override;
+	 virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	 virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 
 	 bool IsSet() const { return !NextMode.IsNone(); }

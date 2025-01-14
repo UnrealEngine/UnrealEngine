@@ -16,7 +16,7 @@ class UZiplineStartTransition : public UBaseMovementModeTransition
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const override;
+	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
 
 	UPROPERTY(EditAnywhere, Category = "Ziplining")
 	FName ZipliningModeName = ExtendedModeNames::Ziplining;
@@ -31,8 +31,8 @@ class UZiplineEndTransition : public UBaseMovementModeTransition
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const override;
-	virtual void OnTrigger(const FSimulationTickParams& Params) override;
+	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	// Mode to enter when exiting the zipline
 	UPROPERTY(EditAnywhere, Category = "Ziplining")

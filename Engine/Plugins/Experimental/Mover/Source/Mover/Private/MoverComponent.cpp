@@ -1886,7 +1886,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 					// Generate next move from current step state
 					FProposedMove StepMove;
-					CurrentMovementMode->DoGenerateMove(StepState, FutureTimeStep, StepMove);
+					CurrentMovementMode->GenerateMove(StepState, FutureTimeStep, StepMove);
 
 					// Advance state based on move
 					StepSyncState->SetTransforms_WorldSpace(StepSyncState->GetLocation_WorldSpace() + (StepMove.LinearVelocity * PredictionParams.SecondsPerSample),

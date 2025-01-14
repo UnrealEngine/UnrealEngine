@@ -20,7 +20,7 @@ UNullMovementMode::UNullMovementMode(const FObjectInitializer& ObjectInitializer
 {
 }
 
-void UNullMovementMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UNullMovementMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 }
 
@@ -45,7 +45,7 @@ void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TObjectPtr<
 		DefaultModeName = ModeName;
 	}
 
-	Mode->DoRegister(ModeName);
+	Mode->OnRegistered(ModeName);
 }
 
 
@@ -64,18 +64,18 @@ void UMovementModeStateMachine::UnregisterMovementMode(FName ModeName)
 
 	if (ModeToUnregister)
 	{
-		ModeToUnregister->DoUnregister();
+		ModeToUnregister->OnUnregistered();
 	}
 }
 
 void UMovementModeStateMachine::ClearAllMovementModes()
 {
+	Modes.Empty();
+
 	for (TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : Modes)
 	{
-		Element.Value->DoUnregister();
+		Element.Value->OnUnregistered();
 	}
-
-	Modes.Empty();
 
 	ConstructDefaultModes();	// Note that we're resetting to our defaults so we keep the null movement mode
 }
@@ -91,12 +91,12 @@ void UMovementModeStateMachine::RegisterGlobalTransition(TObjectPtr<UBaseMovemen
 {
 	GlobalTransitions.Add(Transition);
 
-	Transition->DoRegister();
+	Transition->OnRegistered();
 }
 
 void UMovementModeStateMachine::UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition)
 {
-	Transition->DoUnregister();
+	Transition->OnUnregistered();
 
 	GlobalTransitions.Remove(Transition);
 }
@@ -105,7 +105,7 @@ void UMovementModeStateMachine::ClearAllGlobalTransitions()
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : GlobalTransitions)
 	{
-		Transition->DoUnregister();
+		Transition->OnUnregistered();
 	}
 
 	GlobalTransitions.Empty();
@@ -265,7 +265,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		{
 			UBaseMovementMode* CurrentMode = Modes[CurrentModeName];
 			FProposedMove CombinedMove;
-			CurrentMode->DoGenerateMove(SubstepStartData, SubTimeStep, OUT CombinedMove);
+			CurrentMode->GenerateMove(SubstepStartData, SubTimeStep, OUT CombinedMove);
 
 			if (bHasLayeredMoveContributions)
 			{
@@ -301,7 +301,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				{
 					if (IsValid(Transition))
 					{
-						EvalResult = Transition->DoEvaluate(SimTickParams);
+						EvalResult = Transition->Evaluate(SimTickParams);
 
 						if (!EvalResult.NextMode.IsNone())
 						{
@@ -320,7 +320,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 					{
 						if (IsValid(Transition))
 						{
-							EvalResult = Transition->DoEvaluate(SimTickParams);
+							EvalResult = Transition->Evaluate(SimTickParams);
 
 							if (!EvalResult.NextMode.IsNone())
 							{
@@ -338,11 +338,11 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				{
 					OutputState.MovementEndState.NextModeName = EvalResult.NextMode;
 					OutputState.MovementEndState.RemainingMs = SimTickParams.TimeStep.StepMs; 	// Pass all remaining time to next mode
-					TransitionToTrigger->DoTrigger(SimTickParams);
+					TransitionToTrigger->Trigger(SimTickParams);
 				}
 				else
 				{
-					CurrentMode->DoSimulationTick(SimTickParams, OutputState);
+					CurrentMode->SimulationTick(SimTickParams, OutputState);
 				}
 
 				OutputState.MovementEndState.RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
@@ -510,10 +510,10 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 
 		if (PreviousModeName != NAME_None && Modes.Contains(PreviousModeName))
 		{
-			Modes[PreviousModeName]->DoDeactivate();
+			Modes[PreviousModeName]->Deactivate();
 		}
 
-		Modes[CurrentModeName]->DoActivate();
+		Modes[CurrentModeName]->Activate();
 
 		// signal movement mode change event
 		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
@@ -658,7 +658,7 @@ UImmediateMovementModeTransition::UImmediateMovementModeTransition(const FObject
 	Clear();
 }
 
-FTransitionEvalResult UImmediateMovementModeTransition::OnEvaluate(const FSimulationTickParams& Params) const
+FTransitionEvalResult UImmediateMovementModeTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
 	if (NextMode != NAME_None)
 	{
@@ -675,7 +675,7 @@ FTransitionEvalResult UImmediateMovementModeTransition::OnEvaluate(const FSimula
 	return FTransitionEvalResult::NoTransition;
 }
 
-void UImmediateMovementModeTransition::OnTrigger(const FSimulationTickParams& Params)
+void UImmediateMovementModeTransition::Trigger_Implementation(const FSimulationTickParams& Params)
 {
 	Clear();
 }

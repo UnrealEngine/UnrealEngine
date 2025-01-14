@@ -29,7 +29,7 @@ UNavWalkingMode::UNavWalkingMode()
 	GameplayTags.AddTag(Mover_IsNavWalking);
 }
 
-void UNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -111,7 +111,7 @@ void UNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, cons
 	}
 }
 
-void UNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const UMoverComponent* MoverComp = Cast<UMoverComponent>(GetMoverComponent());
 	if (!ensureMsgf(MoverComp, TEXT("Nav Walking Mode couldn't find a valid MoverComponent!")))
@@ -345,12 +345,12 @@ void UNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 	}
 }
 
-void UNavWalkingMode::OnActivate()
+void UNavWalkingMode::Activate_Implementation()
 {
 	SetCollisionForNavWalking(true);
 }
 
-void UNavWalkingMode::OnDeactivate()
+void UNavWalkingMode::Deactivate_Implementation()
 {
 	SetCollisionForNavWalking(false);
 }

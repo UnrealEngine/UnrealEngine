@@ -97,6 +97,15 @@ void UMoverPathedPhysicsLiaisonComponent::ConsumeOutput_External(const FPhysicsM
 	}
 }
 
+void UMoverPathedPhysicsLiaisonComponent::PostPhysicsUpdate_External()
+{
+	Super::PostPhysicsUpdate_External();
+
+	//@todo DanH: Does this help with jitter on non-PBCM CMCs?
+	const UMoverComponent& MoverComp = GetMoverComponent();
+	MoverComp.GetUpdatedComponent()->ComponentVelocity = MoverComp.GetVelocity();
+}
+
 void UMoverPathedPhysicsLiaisonComponent::SetPathOrigin(const FTransform& NewPathOrigin)
 {
 	if (!GetPathOrigin().Equals(NewPathOrigin) && GetOwnerRole() == ROLE_Authority)
@@ -315,16 +324,16 @@ void UMoverPathedPhysicsLiaisonComponent::PerformPreSimulate_Internal(const FPhy
 		Chaos::FPBDRigidsEvolution& Evolution = *GetPhysicsSolver()->GetEvolution();
 		
 		const Chaos::FRigidTransform3 TargetWorldTransform = Chaos::FRigidTransform3::MultiplyNoScale(TargetRelativeTransform, OutputMoveState.MutableProps.PathOrigin);
-		if (OutputMoveState.MutableProps.bIsJointEnabled)
-		{
-			Chaos::FKinematicGeometryParticleHandle* EndpointParticleHandle = GetJointConstraint()->GetKinematicEndPoint()->GetHandle_LowLevel()->CastToKinematicParticle();
-			Evolution.SetParticleKinematicTarget(EndpointParticleHandle, Chaos::FKinematicTarget::MakePositionTarget(TargetWorldTransform));
-		}
-		else
+		Chaos::FKinematicGeometryParticleHandle* EndpointParticleHandle = GetJointConstraint()->GetKinematicEndPoint()->GetHandle_LowLevel()->CastToKinematicParticle();
+		Evolution.SetParticleKinematicTarget(EndpointParticleHandle, Chaos::FKinematicTarget::MakePositionTarget(TargetWorldTransform));
+		if (!OutputMoveState.MutableProps.bIsJointEnabled)
 		{
 			// When we don't want to use the joint, just move the pathed component kinematically
 			Evolution.SetParticleKinematicTarget(GetControlledParticle_Internal(), Chaos::FKinematicTarget::MakePositionTarget(TargetWorldTransform));
 		}
+		// else
+		// {
+		// }
 	}
 }
 
@@ -368,6 +377,7 @@ void UMoverPathedPhysicsLiaisonComponent::CreateTargetJoint()
 			{
 				FChaosEngineInterface::ReleaseConstraint(Handle);
 			}
+		
 		}
 	}
 }

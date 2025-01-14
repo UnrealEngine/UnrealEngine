@@ -32,7 +32,7 @@ UAsyncNavWalkingMode::UAsyncNavWalkingMode()
 	GameplayTags.AddTag(Mover_IsNavWalking);
 }
 
-void UAsyncNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UAsyncNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	if (!CommonLegacySettings.IsValid())
 	{
@@ -119,7 +119,7 @@ void UAsyncNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState,
 	}
 }
 
-void UAsyncNavWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
 	const UMoverComponent* MoverComp = Cast<UMoverComponent>(GetMoverComponent());
 	if (!MoverComp || !NavMoverComponent.IsValid() || !CommonLegacySettings.IsValid())
@@ -342,7 +342,7 @@ void UAsyncNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 	}
 }
 
-void UAsyncNavWalkingMode::OnActivate()
+void UAsyncNavWalkingMode::Activate_Implementation()
 {
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
@@ -358,7 +358,7 @@ void UAsyncNavWalkingMode::OnActivate()
 	NavMeshProjectionTimer = (NavMeshProjectionInterval > 0.f) ? FMath::FRandRange(-NavMeshProjectionInterval, 0.f) : 0.f;
 }
 
-void UAsyncNavWalkingMode::OnDeactivate()
+void UAsyncNavWalkingMode::Deactivate_Implementation()
 {
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{

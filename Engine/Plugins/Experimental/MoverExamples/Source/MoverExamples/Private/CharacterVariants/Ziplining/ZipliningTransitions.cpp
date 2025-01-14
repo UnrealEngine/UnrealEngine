@@ -15,7 +15,7 @@ UZiplineStartTransition::UZiplineStartTransition(const FObjectInitializer& Objec
 {
 }
 
-FTransitionEvalResult UZiplineStartTransition::OnEvaluate(const FSimulationTickParams& Params) const
+FTransitionEvalResult UZiplineStartTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
 	FTransitionEvalResult EvalResult = FTransitionEvalResult::NoTransition;
 
@@ -59,7 +59,7 @@ UZiplineEndTransition::UZiplineEndTransition(const FObjectInitializer& ObjectIni
 }
 
 
-FTransitionEvalResult UZiplineEndTransition::OnEvaluate(const FSimulationTickParams& Params) const
+FTransitionEvalResult UZiplineEndTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
 	FTransitionEvalResult EvalResult = FTransitionEvalResult::NoTransition;
 
@@ -74,7 +74,7 @@ FTransitionEvalResult UZiplineEndTransition::OnEvaluate(const FSimulationTickPar
 	return EvalResult;
 }
 
-void UZiplineEndTransition::OnTrigger(const FSimulationTickParams& Params)
+void UZiplineEndTransition::Trigger_Implementation(const FSimulationTickParams& Params)
 {
 	//TODO: create a small jump, using current directionality
 }

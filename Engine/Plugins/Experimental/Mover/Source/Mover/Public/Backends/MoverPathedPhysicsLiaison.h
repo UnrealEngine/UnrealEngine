@@ -31,6 +31,7 @@ public:
 	virtual void OnDestroyPhysicsState() override;
 	
 	virtual void ConsumeOutput_External(const FPhysicsMoverAsyncOutput& Output, const double OutputTimeInSeconds) override;
+	virtual void PostPhysicsUpdate_External() override;
 
 	const FTransform& GetPathOrigin() const { return Inputs_External.PathOrigin; }
 	void SetPathOrigin(const FTransform& NewPathOrigin);

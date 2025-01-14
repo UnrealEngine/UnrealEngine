@@ -21,15 +21,11 @@ class MOVER_API UAsyncFlyingMode : public UBaseMovementMode
 
 
 public:
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-
-protected:
 	virtual void OnRegistered(const FName ModeName) override;
 	virtual void OnUnregistered() override;
+	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
+protected:
 	TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
 };

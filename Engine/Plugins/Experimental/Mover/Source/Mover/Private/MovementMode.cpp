@@ -9,105 +9,61 @@
 #include "Misc/DataValidation.h"
 #endif
 
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovementMode)
 
 #define LOCTEXT_NAMESPACE "Mover"
 
-UBaseMovementMode::UBaseMovementMode(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+UWorld* UBaseMovementMode::GetWorld() const
 {
-
+	return GetOuterUMoverComponent()->GetWorld();
 }
 
-void UBaseMovementMode::DoRegister(const FName ModeName)
-{
-	auto IsImplementedInBlueprint = [](const UFunction* Func) -> bool
-	{
-		return Func && ensure(Func->GetOuter())
-			&& Func->GetOuter()->IsA(UBlueprintGeneratedClass::StaticClass());
-	};
 
-	static FName SimTickFuncName = FName(TEXT("K2_OnSimulationTick"));
-	UFunction* SimulationTickFunction = GetClass()->FindFunctionByName(SimTickFuncName);
-	bHasBlueprintSimulationTick = IsImplementedInBlueprint(SimulationTickFunction);
-
-	static FName GenMoveFuncName = FName(TEXT("K2_OnGenerateMove"));
-	UFunction* GenMoveFunction = GetClass()->FindFunctionByName(GenMoveFuncName);
-	bHasBlueprintGenerateMove = IsImplementedInBlueprint(GenMoveFunction);
-
-	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
-	{
-		Transition->DoRegister();
-	}
-
-	OnRegistered(ModeName);
-}
-
-void UBaseMovementMode::DoUnregister()
+void UBaseMovementMode::OnRegistered(const FName ModeName)
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
-		Transition->DoUnregister();
+		Transition->OnRegistered();
 	}
-
-	OnUnregistered();
+	
+	K2_OnRegistered(ModeName);
 }
 
-
-void UBaseMovementMode::DoGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UBaseMovementMode::OnUnregistered()
 {
-	if (bHasBlueprintGenerateMove)
+	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
-		OutProposedMove = K2_OnGenerateMove(StartState, TimeStep);
+		Transition->OnUnregistered();
 	}
-	else
-	{
-		OnGenerateMove(StartState, TimeStep, OutProposedMove);
-	}
+
+	K2_OnUnregistered();
 }
 
-
-void UBaseMovementMode::DoSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UBaseMovementMode::Activate_Implementation()
 {
-	if (bHasBlueprintSimulationTick)
-	{
-		OutputState = K2_OnSimulationTick(Params);
-	}
-	else
-	{
-		OnSimulationTick(Params, OutputState);
-	}
+	OnActivate();
 }
 
-void UBaseMovementMode::DoActivate()
+void UBaseMovementMode::Deactivate_Implementation()
 {
-	if (bHasBlueprintOnActivate)
-	{
-		K2_OnActivate();
-	}
-	else
-	{
-		OnActivate();
-	}
+	OnDeactivate();
 }
 
-void UBaseMovementMode::DoDeactivate()
+void UBaseMovementMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
-	if (bHasBlueprintOnDeactivate)
-	{
-		K2_OnDeactivate();
-	}
-	else
-	{
-		OnDeactivate();
-	}
+	OnGenerateMove(StartState, TimeStep, OutProposedMove);
 }
 
-
-UMoverComponent* UBaseMovementMode::GetMoverComponent() const
+void UBaseMovementMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
-	return CastChecked<UMoverComponent>(GetOuter());
+	OnSimulationTick(Params, OutputState);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UMoverComponent* UBaseMovementMode::K2_GetMoverComponent() const
+{
+	return GetOuterUMoverComponent();
 }
 
 #if WITH_EDITOR
@@ -142,30 +98,6 @@ bool UBaseMovementMode::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch)
 	}
 
 	return GameplayTags.HasTag(TagToFind);
-}
-
-void UBaseMovementMode::OnRegistered(const FName ModeName)
-{
-}
-
-void UBaseMovementMode::OnUnregistered()
-{
-}
-
-void UBaseMovementMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
-{
-}
-
-void UBaseMovementMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
-{
-}
-
-void UBaseMovementMode::OnActivate()
-{
-}
-
-void UBaseMovementMode::OnDeactivate()
-{
 }
 
 #undef LOCTEXT_NAMESPACE

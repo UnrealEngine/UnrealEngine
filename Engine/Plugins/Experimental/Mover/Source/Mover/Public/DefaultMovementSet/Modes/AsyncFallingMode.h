@@ -22,11 +22,10 @@ class MOVER_API UAsyncFallingMode : public UBaseMovementMode
 public:
 	UAsyncFallingMode(const FObjectInitializer& ObjectInitializer);
 
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-
-	UFUNCTION(BlueprintCallable, Category=Mover)
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void OnRegistered(const FName ModeName) override;
+    virtual void OnUnregistered() override;
+	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	// Broadcast when this actor lands on a valid surface.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
@@ -89,9 +88,6 @@ protected:
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover)
 	virtual void ProcessLanded(const FFloorCheckResult& FloorResult, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const;
-	
-	virtual void OnRegistered(const FName ModeName) override;
-	virtual void OnUnregistered() override;
 
 	void CaptureFinalState(const FVector FinalLocation, const FRotator FinalRotation, const FFloorCheckResult& FloorResult, float DeltaSeconds, float DeltaSecondsUsed, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData, FMovementRecord& Record) const;
 

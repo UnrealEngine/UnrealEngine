@@ -21,7 +21,7 @@ class MOVER_API UPhysicsDrivenFlyingMode : public UFlyingMode, public IPhysicsCh
 
 public:
 
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;
 

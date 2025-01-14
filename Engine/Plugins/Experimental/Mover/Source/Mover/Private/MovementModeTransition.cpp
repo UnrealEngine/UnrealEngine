@@ -11,92 +11,47 @@
 
 const FTransitionEvalResult FTransitionEvalResult::NoTransition = FTransitionEvalResult();
 
-UBaseMovementModeTransition::UBaseMovementModeTransition(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, bAllowModeReentry(false)
+UWorld* UBaseMovementModeTransition::GetWorld() const
 {
-}
-
-void UBaseMovementModeTransition::DoRegister()
-{
-	auto IsImplementedInBlueprint = [](const UFunction* Func) -> bool
+	if (UMoverComponent* MoverComponent = GetMoverComponent())
 	{
-		return Func && ensure(Func->GetOuter())
-			&& Func->GetOuter()->IsA(UBlueprintGeneratedClass::StaticClass());
-	};
-
-	static FName EvaluateFuncName = FName(TEXT("K2_OnEvaluate"));
-	UFunction* EvaluateFunction = GetClass()->FindFunctionByName(EvaluateFuncName);
-	bHasBlueprintEvaluate = IsImplementedInBlueprint(EvaluateFunction);
-
-	static FName TriggerFuncName = FName(TEXT("K2_OnTrigger"));
-	UFunction* TriggerFunction = GetClass()->FindFunctionByName(TriggerFuncName);
-	bHasBlueprintTrigger = IsImplementedInBlueprint(TriggerFunction);
-
-	OnRegistered();
-}
-
-void UBaseMovementModeTransition::DoUnregister()
-{
-	OnUnregistered();
+		return MoverComponent->GetWorld();
+	}
+	return nullptr;
 }
 
 void UBaseMovementModeTransition::OnRegistered()
 {
+	K2_OnRegistered();
 }
 
 void UBaseMovementModeTransition::OnUnregistered()
 {
+	K2_OnUnregistered();
 }
 
-UMoverComponent* UBaseMovementModeTransition::GetMoverComponent() const
+UMoverComponent* UBaseMovementModeTransition::K2_GetMoverComponent() const
 {
-	// Transitions can belong to either the mover component or to
-	// a particular movement mode
-	if (UBaseMovementMode* MovementMode = Cast<UBaseMovementMode>(GetOuter()))
-	{
-		return MovementMode->GetMoverComponent();
-	}
-	else
-	{
-		return Cast<UMoverComponent>(GetOuter());
-	}
+	// Transitions can belong to either a mode or the component itself - either way they're always ultimately outer'd to a mover comp
+	return GetTypedOuter<UMoverComponent>();
 }
 
-FTransitionEvalResult UBaseMovementModeTransition::DoEvaluate(const FSimulationTickParams& Params) const
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FTransitionEvalResult UBaseMovementModeTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	if (bHasBlueprintEvaluate)
-	{
-		return K2_OnEvaluate(Params);
-	}
-	else
-	{
-		return OnEvaluate(Params);
-	}
+	return OnEvaluate(Params);
 }
+
+void UBaseMovementModeTransition::Trigger_Implementation(const FSimulationTickParams& Params)
+{
+	OnTrigger(Params);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FTransitionEvalResult UBaseMovementModeTransition::OnEvaluate(const FSimulationTickParams& Params) const
 {
 	return FTransitionEvalResult::NoTransition;
 }
-
-
-void UBaseMovementModeTransition::DoTrigger(const FSimulationTickParams& Params)
-{
-	if (bHasBlueprintTrigger)
-	{
-		return K2_OnTrigger(Params);
-	}
-	else
-	{
-		return OnTrigger(Params);
-	}
-}
-
-void UBaseMovementModeTransition::OnTrigger(const FSimulationTickParams& Params)
-{
-}
-
 
 #if WITH_EDITOR
 EDataValidationResult UBaseMovementModeTransition::IsDataValid(FDataValidationContext& Context) const

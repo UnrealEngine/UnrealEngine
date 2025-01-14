@@ -21,7 +21,7 @@ class MOVER_API UPhysicsDrivenSwimmingMode : public USwimmingMode, public IPhysi
 
 public:
 	virtual void OnRegistered(const FName ModeName) override;
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 	virtual bool AttemptJump(float UpwardsSpeed, FMoverTickEndData& Output) override;
 
 	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;

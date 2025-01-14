@@ -15,8 +15,8 @@ class MOVER_API UPhysicsJumpCheck : public UBaseMovementModeTransition
 
 
 public:
-	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const override;
-	virtual void OnTrigger(const FSimulationTickParams& Params) override;
+	virtual FTransitionEvalResult Evaluate_Implementation(const FSimulationTickParams& Params) const override;
+	virtual void Trigger_Implementation(const FSimulationTickParams& Params) override;
 
 	/** Instantaneous speed induced in an actor upon jumping */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))

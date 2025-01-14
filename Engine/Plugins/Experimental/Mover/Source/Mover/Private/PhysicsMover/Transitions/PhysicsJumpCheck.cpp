@@ -40,7 +40,7 @@ UPhysicsJumpCheck::UPhysicsJumpCheck(const FObjectInitializer& ObjectInitializer
 	TransitionToMode = DefaultModeNames::Falling;
 }
 
-FTransitionEvalResult UPhysicsJumpCheck::OnEvaluate(const FSimulationTickParams& Params) const
+FTransitionEvalResult UPhysicsJumpCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
 	FTransitionEvalResult EvalResult; 
 
@@ -56,7 +56,7 @@ FTransitionEvalResult UPhysicsJumpCheck::OnEvaluate(const FSimulationTickParams&
 	return EvalResult;
 }
 
-void UPhysicsJumpCheck::OnTrigger(const FSimulationTickParams& Params)
+void UPhysicsJumpCheck::Trigger_Implementation(const FSimulationTickParams& Params)
 {
 	TSharedPtr<FJumpImpulseEffect> JumpMove = MakeShared<FJumpImpulseEffect>();
 
