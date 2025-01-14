@@ -109,6 +109,13 @@ static FAutoConsoleVariableRef CVar_IasHttpConnectionCount(
 	TEXT("Number of open HTTP connections to the on demand endpoint(s).")
 );
 
+static int32 GIasHttpFailTimeOutMs = 4 * 1000;
+static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
+	TEXT("ias.HttpFailTimeOutMs"),
+	GIasHttpFailTimeOutMs,
+	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)")
+);
+
 /**
  *This is only applied when the connection was made to a single ServiceUrl rather than a DistributedUrl.
  * In the latter case we will make two attempts on the primary CDN followed by a single attempt for the
@@ -1722,6 +1729,7 @@ uint32 FOnDemandIoBackend::Run()
 		.MaxConnectionCount = GIasHttpConnectionCount,
 		.MaxRetryCount = FMath::Max(AvailableEps.Urls.Num(), GIasHttpRetryCount),
 		.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
+		.TimeoutMs = GIasHttpFailTimeOutMs,
 		.bChangeEndpointAfterSuccessfulRetry = GIasHttpChangeEndpointAfterSuccessfulRetry,
 	});
 

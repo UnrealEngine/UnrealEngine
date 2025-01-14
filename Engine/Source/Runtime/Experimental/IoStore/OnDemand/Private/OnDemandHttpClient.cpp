@@ -14,14 +14,6 @@
 namespace UE::IoStore
 {
 
-static int32 GIasHttpFailTimeOutMs = 4 * 1000;
-static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
-	TEXT("ias.HttpFailTimeOutMs"),
-	GIasHttpFailTimeOutMs,
-	TEXT("Fail infinite network waits that take longer than this (in ms, 0=disabled)")
-);
-
-
 static bool GIasHttpAllowChunkedXfer = false;
 static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
 	TEXT("ias.HttpAllowChunkedXfer"),
@@ -156,7 +148,7 @@ FHttpClient::FHttpClient(FHttpClientConfig&& ClientConfig)
 	Connections.SetNum(Config.Endpoints.Num());
 	SetEndpoint(Config.PrimaryEndpoint);
 
-	EventLoop.SetFailTimeout(GIasHttpFailTimeOutMs);
+	EventLoop.SetFailTimeout(Config.TimeoutMs);
 }
 
 TUniquePtr<FHttpClient> FHttpClient::Create(FHttpClientConfig&& ClientConfig)
@@ -390,6 +382,7 @@ TIoStatusOr<FIoBuffer> FHttpClient::Get(FStringView Url, uint32 RetryCount, EHtt
 FMultiEndpointHttpClient::FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& InConfig)
 	: Config(InConfig)
 {
+	EventLoop.SetFailTimeout(Config.TimeoutMs);
 }
 
 TUniquePtr<FMultiEndpointHttpClient> FMultiEndpointHttpClient::Create(const FMultiEndpointHttpClientConfig& Config)

@@ -1312,9 +1312,14 @@ void FEventLoop::FImpl::Throttle(uint32 KiBPerSec)
 ////////////////////////////////////////////////////////////////////////////////
 void FEventLoop::FImpl::SetFailTimeout(int32 TimeoutMs)
 {
-	// While TimeoutMs must be >=0, it is signed so that MAX_uint32 can't be used
-	check(TimeoutMs > 0);
-	FailTimeoutMs = TimeoutMs;
+	if (TimeoutMs > 0)
+	{
+		FailTimeoutMs = TimeoutMs;
+	}
+	else
+	{
+		FailTimeoutMs = GIdleMs; // Reset to default
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////

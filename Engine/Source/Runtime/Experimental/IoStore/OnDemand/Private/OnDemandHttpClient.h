@@ -33,6 +33,7 @@ struct FHttpClientConfig
 	int32 MaxConnectionCount = 8;
 	int32 MaxRetryCount = 1;
 	int32 ReceiveBufferSize = -1;
+	int32 TimeoutMs = 0;
 	bool bChangeEndpointAfterSuccessfulRetry = true;
 };
 
@@ -87,6 +88,7 @@ struct FMultiEndpointHttpClientConfig
 	int32			MaxConnectionCount = 4;
 	int32			ReceiveBufferSize = -1;
 	uint32			MaxRetryCount = 0;
+	int32			TimeoutMs = 0;
 	EHttpRedirects	Redirects = EHttpRedirects::Follow;
 };
 
