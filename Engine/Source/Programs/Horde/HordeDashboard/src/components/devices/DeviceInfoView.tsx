@@ -1,5 +1,4 @@
 import { DefaultButton, DetailsList, DetailsRow, IColumn, IconButton, IDetailsListProps, Label, Modal, PrimaryButton, SelectionMode, Spinner, SpinnerSize, Stack, Text, TextField } from "@fluentui/react";
-import { observer } from "mobx-react-lite";
 import moment from "moment";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -9,13 +8,13 @@ import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { projectStore } from "../../backend/ProjectStore";
 import { displayTimeZone } from "../../base/utilities/timeUtils";
 import { getHordeStyling } from "../../styles/Styles";
-import { DeviceHandler } from "./DeviceEditor";
+import { DeviceHandler, DeviceStatusLabels } from "../../backend/DeviceHandler";
 import { deviceHealthRateBar } from "./DeviceHealthWidgets"
 import { DeviceStatusIcon } from "../StatusIcon";
 
 const streamIdToFullname = new Map<string, string>();
 
-export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetDeviceResponse | undefined, onEdit: (device: GetDeviceResponse) => void, onClose: () => void }> = observer(({ handler, deviceIn, onEdit, onClose }) => {
+export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetDeviceResponse | undefined, onEdit: (device: GetDeviceResponse) => void, onClose: () => void }> = ({ handler, deviceIn, onEdit, onClose }) => {
 
    type JobItem = {
       job: JobData,
@@ -235,6 +234,7 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
    }
 
    const failureRate = jobState.telemetryItems.length == 0? 0 : Math.floor(jobState.telemetryItems.filter(item => !!item.job.problemTimeUtc).length / jobState.telemetryItems.length * 100);
+   const status = handler.getDeviceStatus(deviceIn);
 
    return (<Modal isOpen={true} styles={{ main: { padding: 8, width: 1140, height: '800px', backgroundColor: '#FFFFFF' } }} className={hordeClasses.modal} onDismiss={() => { onClose() }}>
       <Stack styles={{ root: { paddingTop: 8, paddingLeft: 24, paddingRight: 12, paddingBottom: 8 } }}>
@@ -257,20 +257,23 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
                   <Stack tokens={{ childrenGap: 12 }}>
 
                      <Stack>
-                        <TextField label="Pool" value={deviceIn.poolId?.toUpperCase()} disabled={true} />
+                        <TextField label="Pool" value={deviceIn.poolId?.toUpperCase()} disabled={true} readOnly={true} />
                      </Stack>
 
                      <Stack>
-                        <TextField label="Address" value={deviceIn.address} disabled={true} />
+                        <TextField label="Model" value={deviceIn.modelId ? deviceIn.modelId : "Base"} disabled={true} readOnly={true} />
                      </Stack>
 
                      <Stack>
-                        <TextField label="Model" value={deviceIn.modelId ? deviceIn.modelId : "Base"} disabled={true} />
+                        <TextField label="Address" value={deviceIn.address} disabled={true} readOnly={true} />
                      </Stack>
 
+                     <Stack>
+                        <TextField label="Status" value={DeviceStatusLabels.get(status)} disabled={true} readOnly={true} />
+                     </Stack>
 
                      <Stack>
-                        <TextField label="Last Modified By" value={jobState.modifiedByUser ? jobState.modifiedByUser : ""} disabled={true} />
+                        <TextField label="Last Modified By" value={jobState.modifiedByUser ? jobState.modifiedByUser : ""} disabled={true} readOnly={true} />
                      </Stack>
 
                      <Stack horizontal style={{ paddingTop: 24 }}>
@@ -322,6 +325,4 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
       </Stack>
 
    </Modal >);
-});
-
-
+}

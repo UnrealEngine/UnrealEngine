@@ -1,11 +1,9 @@
 import { SpinnerSize, DialogType, IDropdownOption, MessageBarType, Text, Checkbox, DefaultButton, Dialog, DialogFooter, Dropdown, MessageBar, Modal, PrimaryButton, Spinner, Stack, TextField } from "@fluentui/react";
-import moment from "moment";
 import React, { useState } from "react";
 import backend from "../../backend";
-import { GetDevicePlatformResponse, GetDevicePoolResponse, GetDeviceReservationResponse, GetDeviceResponse, GetUserResponse } from "../../backend/Api";
-import dashboard from "../../backend/Dashboard";
-import { PollBase } from "../../backend/PollBase";
+import { GetDeviceResponse } from "../../backend/Api";
 import { getHordeStyling } from "../../styles/Styles";
+import { DeviceHandler, DeviceStatus } from "../../backend/DeviceHandler";
 
 type DeviceEditData = {
    // if defined, existing device
@@ -19,147 +17,6 @@ type DeviceEditData = {
    maintenance: boolean;
    notes?: string;
 };
-
-// in sort order
-export enum DeviceStatus {
-   Available = 0,
-   Reserved = 1,
-   Maintenance = 2,
-   Problem = 3,
-   Disabled = 4
-}
-
-export class DeviceHandler extends PollBase {
-
-   constructor(pollTime = 5000) {
-      super(pollTime);
-   }
-
-   clear() {
-      super.stop();
-      this.loaded = false;
-      this.devices = [];
-      this.reservations = [];
-      this.pools.clear();
-      this.platforms.clear();
-   }
-
-   async poll(): Promise<void> {
-
-      try {
-
-         this.devices = await backend.getDevices();
-         this.reservations = await backend.getDeviceReservations();
-
-         // filter out utilization to entries which contain job id (legacy reservations don't)
-         this.devices.forEach(d => d.utilization = d.utilization?.filter(u => !!u.jobId));
-
-         const userIds = new Set<string>();
-         this.devices.forEach(d => {
-            if (d.checkedOutByUserId && !this.users.has(d.checkedOutByUserId)) {
-               userIds.add(d.checkedOutByUserId);
-            }
-         });
-
-         if (!this.users.get(dashboard.userId)) {
-            userIds.add(dashboard.userId);
-         }
-
-         if (userIds.size) {
-            const users = await backend.getUsers({ ids: Array.from(userIds) });
-            users.forEach(u => this.users.set(u.id, u));
-         }
-
-         if (!this.devices.length || this.devices.find(d => !this.platforms.has(d.platformId))) {
-            // we need to get platforms
-            const platforms = await backend.getDevicePlatforms();
-            this.platforms.clear();
-            platforms.forEach(p => {
-               this.platforms.set(p.id, p);
-            });
-
-            const pools = await backend.getDevicePools();
-            this.pools.clear();
-            pools.forEach(p => {
-               this.pools.set(p.id, p);
-            });
-
-         }
-         
-         this.loaded = true;         
-         this.setUpdated();
-
-      } catch (err) {
-
-      }
-
-   }
-
-   getUserDeviceCheckouts(userId: string): GetDeviceResponse[] {
-      return this.devices.filter(d => d.checkedOutByUserId === userId);
-   }
-
-   getReservation(device: GetDeviceResponse): GetDeviceReservationResponse | undefined {
-      return this.reservations.find(r => !!r.devices.find(d => d === device.id));
-   }
-
-   getDeviceWriteAccess(device: GetDeviceResponse): boolean {
-
-      const pool = this.pools.get(device.poolId);
-
-      if (!pool) {
-         return false;
-      }
-
-      return pool.writeAccess;
-
-   }
-
-   getDeviceStatus(device: GetDeviceResponse): DeviceStatus {
-
-      if (this.getReservation(device)) {
-         return DeviceStatus.Reserved;
-      }
-
-      if (!device.enabled) {
-         return DeviceStatus.Disabled;
-      }
-
-      if (device.maintenanceTime) {
-         return DeviceStatus.Maintenance;
-      }
-
-      if (device.problemTime) {
-
-         const end = moment.utc();
-         const d = moment.duration(end.diff(moment(device.problemTime)));
-
-         // note this must match reservation selection for problem time in backend
-         if (d.asMinutes() < dashboard.deviceProblemCooldownMinutes) {
-            return DeviceStatus.Problem;
-         }
-      }
-
-      return DeviceStatus.Available;
-   }
-
-   getDevices(platformId?: string) {
-      return this.devices.filter(d => !platformId || d.platformId === platformId);
-   }
-
-   loaded = false;
-
-   private devices: GetDeviceResponse[] = [];
-
-   platforms: Map<string, GetDevicePlatformResponse> = new Map();
-
-   pools: Map<string, GetDevicePoolResponse> = new Map();
-
-   users: Map<string, GetUserResponse> = new Map();
-
-   private reservations: GetDeviceReservationResponse[] = [];
-}
-
 
 export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDeviceResponse | undefined, editNote?: boolean, onClose: () => void }> = ({ handler, deviceIn, editNote, onClose }) => {
 

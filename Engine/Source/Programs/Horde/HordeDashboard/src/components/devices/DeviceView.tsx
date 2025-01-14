@@ -1,4 +1,4 @@
-import { DefaultButton, DetailsList, DetailsListLayoutMode, Dropdown, FocusZone, FocusZoneDirection, IColumn, Icon, IconButton, IGroup, Label, Link as FluentLink, mergeStyleSets, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, SelectionMode, Spinner, SpinnerSize, Stack, Text, TextField, themeRulesStandardCreator, TooltipHost, DirectionalHint, } from "@fluentui/react";
+import { DefaultButton, DetailsList, DetailsListLayoutMode, Dropdown, FocusZone, FocusZoneDirection, IColumn, Icon, IconButton, IGroup, GroupHeader, Label, Link as FluentLink, mergeStyleSets, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, SelectionMode, Spinner, SpinnerSize, Stack, Text, TextField, IDetailsGroupDividerProps, IGroupHeaderProps } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import { observable, action, makeObservable } from "mobx";
 import moment from "moment";
@@ -10,8 +10,10 @@ import dashboard from "../../backend/Dashboard";
 import { useWindowSize } from "../../base/utilities/hooks";
 import { getNiceTime } from "../../base/utilities/timeUtils";
 import { Breadcrumbs } from "../Breadcrumbs";
-import { DeviceEditor, DeviceHandler, DeviceStatus } from "./DeviceEditor";
+import { DeviceHandler, DeviceStatus, DeviceStatusLabels, DeviceHealthStatus } from "../../backend/DeviceHandler";
+import { DeviceEditor } from "./DeviceEditor";
 import { DeviceInfoModal } from "./DeviceInfoView";
+import { deviceHealthBadge, DeviceGroupHeader } from "./DeviceHealthWidgets";
 import { DevicePoolTelemetryModal } from "./DevicePoolTelemetry";
 import { TopNav } from "../TopNav";
 import { getHordeStyling } from "../../styles/Styles";
@@ -197,14 +199,6 @@ class LocalState {
    private initialized = false;
 }
 
-export const StatusNames = new Map<DeviceStatus, string>([
-   [DeviceStatus.Available, "Available"],
-   [DeviceStatus.Problem, "Problem"],
-   [DeviceStatus.Reserved, "Reserved"],
-   [DeviceStatus.Disabled, "Disabled"],
-   [DeviceStatus.Maintenance, "Maintenance"]
-]);
-
 const dropDownStyle: any = () => {
 
    return {
@@ -289,7 +283,7 @@ const DevicePanel: React.FC = observer(() => {
    const { hordeClasses } = getHordeStyling();
    const hordeTheme = getHordeTheme();
 
-   if (handler.updated) { }
+   handler.subscribe();
 
    let message = "";
    let linkText = "device service configuration.";
@@ -387,7 +381,7 @@ const DevicePanel: React.FC = observer(() => {
 
       let color = status === DeviceStatus.Disabled ? "#777777 !important" : "#ffffff";
       let backgroundColor = StatusColors.get(status)!
-      let text = StatusNames.get(status)!;
+      let text = DeviceStatusLabels.get(status)!;
 
 
       if (device.checkedOutByUserId) {
@@ -398,7 +392,7 @@ const DevicePanel: React.FC = observer(() => {
       }
 
       // @todo: support deleting reservations
-      return <Stack verticalFill={true} verticalAlign="center">
+      return <Stack verticalFill={true} verticalAlign="center" horizontal>
          <PrimaryButton styles={{ root: { border: "0px", width: 84, height: 24, fontSize: 12, fontFamily: "Horde Open Sans SemiBold !important", selectors: { ".ms-Button-label": { color: color } }, backgroundColor: backgroundColor } }} text={text}
             onClick={(ev) => {
                ev.stopPropagation(); ev.preventDefault();
@@ -512,6 +506,10 @@ const DevicePanel: React.FC = observer(() => {
       // Automation Kit
 
       const r = handler.getReservation(device);
+      let health = automationTab? handler.getDeviceHealth(device.id) : DeviceHealthStatus.Unknown;
+      if (health === DeviceHealthStatus.Healthy && handler.getDeviceStatus(device) === DeviceStatus.Problem) {
+         health = DeviceHealthStatus.Unreliable;
+      }
 
       let url = "";
 
@@ -524,8 +522,6 @@ const DevicePanel: React.FC = observer(() => {
       return <Stack verticalFill={true} verticalAlign="center">
          <Stack horizontal tokens={{ childrenGap: 12 }}>
             {automationTab && <Stack verticalFill={true} verticalAlign="center">
-               <TooltipHost content="History" delay={0} closeDelay={250}
-                  styles={{root: {display: 'inline-block'}}} directionalHint={DirectionalHint.leftCenter}>
                   <div style={{ cursor: "pointer" }} onClick={(ev) => {
                      ev.stopPropagation(); ev.preventDefault();
                      setEditState({
@@ -533,12 +529,11 @@ const DevicePanel: React.FC = observer(() => {
                      })
                      localState.setHistoryItem(item.device.id);
                   }}>
-                     <Stack horizontal tokens={{ childrenGap: 18 }}>
+                     <Stack horizontal tokens={{ childrenGap: 8 }}>
                         <Icon style={{ padding: 2 }} iconName="History"/>
+                        {!!health && deviceHealthBadge(health, handler.telemetryHoursRange)}
                      </Stack>
                   </div>
-               </TooltipHost>
-
             </Stack>}
             {!!r && <Stack>
                {!!url && <Link to={url}><Text variant="small">Job Details</Text></Link>}
@@ -717,18 +712,34 @@ const DevicePanel: React.FC = observer(() => {
       else if (d.platformId !== curPlatform) {
          curPlatform = d.platformId;
          const key = `group_${d.platformId}`;
+         const groupDevices = devices.filter(cd => cd.device.platformId === d.platformId).map(d => d.device.id);
          newGroups.push({
             key: key,
             name: platforms.get(d.platformId)!.name,
+            data: {devices: groupDevices},
             startIndex: index,
-            count: devices.filter(cd => cd.device.platformId === d.platformId).length,
+            count: groupDevices.length,
             level: 0,
-            isCollapsed: groups.find(g => g.key === key)?.isCollapsed
+            // Collapse if it was collapsed by the user, or filtering is not an exact match, or there is more than one device listed
+            isCollapsed: (groups.find(g => g.key === key)?.isCollapsed ?? !exactMatch) && devices.length !== 1
          });
       }
    })
 
    groups = newGroups;
+
+   const groupTitleRenderer = (props: IGroupHeaderProps): JSX.Element => {
+      return <DeviceGroupHeader
+         group={props.group!}
+         handler={handler}
+         devices={props.group!.data!.devices}
+      />
+   }
+
+   const groupHeaderRenderer = (props: IDetailsGroupDividerProps): JSX.Element => {
+      const onRenderName = automationTab ? groupTitleRenderer : undefined;
+      return <GroupHeader {...props} onRenderName={onRenderName} />
+   }
 
    const pivotItems: JSX.Element[] = [];
 
@@ -908,6 +919,7 @@ const DevicePanel: React.FC = observer(() => {
                         }}
                         items={devices}
                         groups={groups}
+                        groupProps={{onRenderHeader: groupHeaderRenderer}}
                         columns={columns}
                         selectionMode={SelectionMode.none}
                         layoutMode={DetailsListLayoutMode.justified}
