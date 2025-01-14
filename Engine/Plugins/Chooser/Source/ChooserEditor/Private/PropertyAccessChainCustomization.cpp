@@ -62,8 +62,36 @@ void FPropertyAccessChainCustomization::CustomizeHeader(TSharedRef<IPropertyHand
 			PropertyHandle->GetValueData(data);
 			return reinterpret_cast<FChooserPropertyBinding*>(data);
 		})
-		.OnValueChanged_Lambda([PropertyHandle]()
+		.OnAddBinding_Lambda([PropertyHandle, this, HasContext, TypeFilter](FName /*InPropertyName*/, const TArray<FBindingChainElement>& InBindingChain)
 		{
+			FChooserPropertyBinding ContextProperty;
+			SPropertyAccessChainWidget::SetPropertyBinding(HasContext, InBindingChain, ContextProperty);
+
+			UObject* TransactionObject = Cast<UObject>(HasContext);
+            	
+            const FScopedTransaction Transaction(NSLOCTEXT("PropertyAccessChainCustomization", "Set Binding", "Set Binding"));
+   
+			TArray<UObject*> OuterObjects;
+			PropertyHandle->GetOuterObjects(OuterObjects);
+			for (UObject* OuterObject : OuterObjects)
+			{
+				OuterObject->Modify();				
+			}
+			
+			
+			if (FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty()))
+			{
+				if (StructProperty->Struct == FChooserPropertyBinding::StaticStruct())
+				{
+					TArray<void*> PropertyDatas;
+					PropertyHandle->AccessRawData(PropertyDatas);
+					for (void* PropertyData : PropertyDatas)
+					{
+						*static_cast<FChooserPropertyBinding*>(PropertyData) = ContextProperty;
+					}
+				}
+			}
+			
 			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 		})
 	];

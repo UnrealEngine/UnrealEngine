@@ -16,6 +16,58 @@
 namespace UE::ChooserEditor
 {
 	
+void SPropertyAccessChainWidget::SetPropertyBinding(IHasContextClass* HasContext, const TArray<FBindingChainElement>& InBindingChain, FChooserPropertyBinding& OutPropertyBinding)
+{
+	Chooser::CopyPropertyChain(InBindingChain, OutPropertyBinding);
+	
+	FField* Property = InBindingChain.Last().Field.ToField();
+		
+	OutPropertyBinding.DisplayName = "";
+	if (InBindingChain.Num() == 1)
+	{
+		// direct binding to a context struct/class, set display name to the struct/clase name
+		if (HasContext)
+		{
+			TConstArrayView<FInstancedStruct> ContextData = HasContext->GetContextData();
+			if (ContextData.IsValidIndex(InBindingChain[0].ArrayIndex))
+			{
+				if (const FContextObjectTypeStruct* StructContext = ContextData[InBindingChain[0].ArrayIndex].GetPtr<FContextObjectTypeStruct>())
+				{
+					if (StructContext->Struct)
+					{
+						OutPropertyBinding.DisplayName = StructContext->Struct->GetDisplayNameText().ToString();
+					}
+				}
+				else if (const FContextObjectTypeClass* ClassContext = ContextData[InBindingChain[0].ArrayIndex].GetPtr<FContextObjectTypeClass>())
+				{
+					if (ClassContext->Class)
+					{
+						OutPropertyBinding.DisplayName = ClassContext->Class->GetDisplayNameText().ToString();
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		// set displayname from property name
+		if (Property)
+		{
+			OutPropertyBinding.DisplayName = Property->GetDisplayNameText().ToString();
+			static const int ShortNameLength = 5;
+			if (OutPropertyBinding.DisplayName.Len() < ShortNameLength && InBindingChain.Num() > 2)
+			{
+				FField* ParentProperty = InBindingChain[InBindingChain.Num() - 2].Field.ToField();
+				OutPropertyBinding.DisplayName = ParentProperty->GetDisplayNameText().ToString() + "." + OutPropertyBinding.DisplayName;
+			}
+		}
+	}
+
+	OutPropertyBinding.SetPropertyData(HasContext,Property);
+	
+	OutPropertyBinding.Compile(HasContext);
+}
+
 TSharedRef<SWidget> SPropertyAccessChainWidget::CreatePropertyAccessWidget()
 {
 	FPropertyBindingWidgetArgs Args;
@@ -161,107 +213,14 @@ TSharedRef<SWidget> SPropertyAccessChainWidget::CreatePropertyAccessWidget()
 			{
 				if (PropertyBindingValue.IsSet())
 				{
-					UObject* TransactionObject = Cast<UObject>(ContextClassOwner);
 					FChooserPropertyBinding* ContextProperty = PropertyBindingValue.Get();
-					const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
-					TransactionObject->Modify(true);
-
-					// todo: move these to a virtual function on FChooserPropertyBinding
-					Chooser::CopyPropertyChain(InBindingChain, *PropertyBindingValue.Get());
 					
-					FField* Property = InBindingChain.Last().Field.ToField();
-						
-					ContextProperty->DisplayName = "";
-					if (InBindingChain.Num() == 1)
-					{
-						// direct binding to a context struct/class, set display name to the struct/clase name
-						if (ContextClassOwner)
-						{
-							TConstArrayView<FInstancedStruct> ContextData = ContextClassOwner->GetContextData();
-							if (ContextData.IsValidIndex(InBindingChain[0].ArrayIndex))
-							{
-								if (const FContextObjectTypeStruct* StructContext = ContextData[InBindingChain[0].ArrayIndex].GetPtr<FContextObjectTypeStruct>())
-								{
-									if (StructContext->Struct)
-									{
-										ContextProperty->DisplayName = StructContext->Struct->GetDisplayNameText().ToString();
-									}
-								}
-								else if (const FContextObjectTypeClass* ClassContext = ContextData[InBindingChain[0].ArrayIndex].GetPtr<FContextObjectTypeClass>())
-								{
-									if (ClassContext->Class)
-									{
-										ContextProperty->DisplayName = ClassContext->Class->GetDisplayNameText().ToString();
-									}
-								}
-							}
-						}
-					}
-					else
-					{
-						// set displayname from property name
-						if (Property)
-						{
-							ContextProperty->DisplayName = Property->GetDisplayNameText().ToString();
-							static const int ShortNameLength = 5;
-							if (ContextProperty->DisplayName.Len() < ShortNameLength && InBindingChain.Num() > 2)
-							{
-								FField* ParentProperty = InBindingChain[InBindingChain.Num() - 2].Field.ToField();
-								ContextProperty->DisplayName = ParentProperty->GetDisplayNameText().ToString() + "." + ContextProperty->DisplayName;
-							}
-						}
-					}
-					
-					if (TypeFilter == "enum")
-					{
-						FChooserEnumPropertyBinding* EnumPropertyValue = static_cast<FChooserEnumPropertyBinding*>(ContextProperty);
-						
-						if (const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Property))
-						{
-							EnumPropertyValue->Enum = EnumProperty->GetEnum();
-						}
-						else if (const FByteProperty* ByteProperty = CastField<const FByteProperty>(Property))
-						{
-							EnumPropertyValue->Enum = ByteProperty->Enum;
-						}
-					}
-					if (TypeFilter == "object")
-					{
-						FChooserObjectPropertyBinding* ObjectPropertyBinding = static_cast<FChooserObjectPropertyBinding*>(ContextProperty);
-						
-						if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property))
-						{
-							ObjectPropertyBinding->AllowedClass = ObjectProperty->PropertyClass;
-						}
-					}
-					if (TypeFilter == "struct")
-					{
-						FChooserStructPropertyBinding* StructPropertyBinding = static_cast<FChooserStructPropertyBinding*>(ContextProperty);
+					UObject* TransactionObject = Cast<UObject>(ContextClassOwner);
+                    
+                    const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
+                    TransactionObject->Modify(true);
 
-						StructPropertyBinding->StructType = nullptr;
-
-						if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
-						{
-							StructPropertyBinding->StructType = StructProperty->Struct;
-						}
-						else if (InBindingChain.Num() == 1)
-						{
-							// direct binding to a context struct
-							if (ContextClassOwner)
-							{
-								TConstArrayView<FInstancedStruct> ContextData = ContextClassOwner->GetContextData();
-								if (ContextData.IsValidIndex(InBindingChain[0].ArrayIndex))
-								{
-									if (const FContextObjectTypeStruct* StructContext = ContextData[InBindingChain[0].ArrayIndex].GetPtr<FContextObjectTypeStruct>())
-									{
-										StructPropertyBinding->StructType = StructContext->Struct;
-									}
-								}
-							}
-						}
-					}
-
-					ContextProperty->Compile(ContextClassOwner);
+					SetPropertyBinding(ContextClassOwner, InBindingChain, *PropertyBindingValue.Get());
 					OnValueChanged.ExecuteIfBound();
 				}
 			});
@@ -298,13 +257,18 @@ TSharedRef<SWidget> SPropertyAccessChainWidget::CreatePropertyAccessWidget()
 
 		return CurrentValue;	
 	});
-	
+
 	Args.CurrentBindingText = MakeAttributeLambda([this]()
 			{
 				const FText Bind = NSLOCTEXT("ContextPropertyWidget", "Bind", "Bind");
 				FText CurrentValue = Bind;
 		
 				const FChooserPropertyBinding* PropertyValue = PropertyBindingValue.Get();
+
+				if (PropertyValue == nullptr)
+				{
+					return FText();
+				}
 	
 				int BindingChainLength = PropertyValue->PropertyBindingChain.Num();
 				if (BindingChainLength == 0)

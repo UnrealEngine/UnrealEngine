@@ -10,6 +10,7 @@
 namespace UE::ChooserEditor
 {
 DECLARE_DELEGATE(FPropertyAccessChainChanged)
+
 		
 // Wrapper widget for Property access widget, which can update when the target Class changes
 class CHOOSEREDITOR_API SPropertyAccessChainWidget : public SCompoundWidget
@@ -30,6 +31,9 @@ public:
 
 	void Construct( const FArguments& InArgs);
 	virtual ~SPropertyAccessChainWidget();
+	
+	// Assign result from Property Access Widget to an FChooserPropertyBinding (Helper for OnAddBinding implementations)
+	static void SetPropertyBinding(IHasContextClass* HasContext, const TArray<FBindingChainElement>& InBindingChain, FChooserPropertyBinding& OutPropertyBinding);
 
 private:
 	TSharedRef<SWidget> CreatePropertyAccessWidget();

@@ -311,6 +311,53 @@ void FChooserPropertyBinding::Compile(IHasContextClass* Owner, bool bForce)
  	}
 }
 
+#if WITH_EDITORONLY_DATA
+void FChooserEnumPropertyBinding::SetPropertyData(const IHasContextClass* HasContext, FField* Property)
+{
+	if (const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Property))
+	{
+		Enum = EnumProperty->GetEnum();
+	}
+	else if (const FByteProperty* ByteProperty = CastField<const FByteProperty>(Property))
+	{
+		Enum = ByteProperty->Enum;
+	}
+}
+
+void FChooserObjectPropertyBinding::SetPropertyData(const IHasContextClass* HasContext, FField* Property)
+{
+	if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property))
+	{
+		AllowedClass = ObjectProperty->PropertyClass;
+	}
+}
+
+void FChooserStructPropertyBinding::SetPropertyData(const IHasContextClass* HasContext, FField* Property)
+{
+	StructType = nullptr;
+
+	if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
+	{
+		StructType = StructProperty->Struct;
+	}
+	else if (this->IsBoundToRoot)
+	{
+		// direct binding to a context struct
+		if (HasContext)
+		{
+			TConstArrayView<FInstancedStruct> ContextData = HasContext->GetContextData();
+			if (ContextData.IsValidIndex(ContextIndex))
+			{
+				if (const FContextObjectTypeStruct* StructContext = ContextData[ContextIndex].GetPtr<FContextObjectTypeStruct>())
+				{
+					StructType = StructContext->Struct;
+				}
+			}
+		}
+	}
+}
+#endif
+
 
 namespace UE::Chooser
 {

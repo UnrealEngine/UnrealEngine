@@ -79,6 +79,8 @@ USTRUCT()
 struct CHOOSER_API FChooserPropertyBinding 
 {
 	GENERATED_BODY()
+
+	virtual ~FChooserPropertyBinding() {}
 	
 	UPROPERTY()
 	TArray<FName> PropertyBindingChain;
@@ -94,6 +96,8 @@ struct CHOOSER_API FChooserPropertyBinding
 	FString DisplayName;
 
 	FText CompileMessage;
+
+	virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) {}
 #endif
 
 	TSharedPtr<UE::Chooser::FCompiledBinding> CompiledBinding;
@@ -101,7 +105,6 @@ struct CHOOSER_API FChooserPropertyBinding
 	FName GetUniqueId() const;
 
 	void Compile(IHasContextClass* HasContext, bool bForce = false);
-
 	
 	template <typename T>
 	bool GetValuePtr(FChooserEvaluationContext& Context, T*& Value) const;
@@ -117,35 +120,41 @@ struct CHOOSER_API FChooserPropertyBinding
 };
 
 USTRUCT()
-struct FChooserEnumPropertyBinding : public FChooserPropertyBinding
+struct CHOOSER_API FChooserEnumPropertyBinding : public FChooserPropertyBinding
 {
 	GENERATED_BODY()
 	
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<const UEnum> Enum = nullptr;
+
+	virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
 #endif
 };
 
 USTRUCT()
-struct FChooserObjectPropertyBinding : public FChooserPropertyBinding
+struct CHOOSER_API FChooserObjectPropertyBinding : public FChooserPropertyBinding
 {
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UClass> AllowedClass = nullptr;
+	
+	virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
 #endif
 };
 
 USTRUCT()
-struct FChooserStructPropertyBinding : public FChooserPropertyBinding
+struct CHOOSER_API FChooserStructPropertyBinding : public FChooserPropertyBinding
 {
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UScriptStruct> StructType = nullptr;
+	
+	virtual void SetPropertyData(const IHasContextClass* HasContext, FField* Property) override;
 #endif
 };
 
