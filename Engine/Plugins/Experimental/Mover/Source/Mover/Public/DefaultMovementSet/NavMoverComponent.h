@@ -54,7 +54,7 @@ private:
 
 	/** Associated Movement component that will actually move the actor */ 
 	UPROPERTY()
-	TObjectPtr<UMoverComponent> MoverComponent;
+	TWeakObjectPtr<UMoverComponent> MoverComponent;
 
 	UPROPERTY(Transient)
 	bool bShouldClearNavMoveInputs = false;
