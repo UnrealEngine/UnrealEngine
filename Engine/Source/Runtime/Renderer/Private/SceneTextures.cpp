@@ -1211,22 +1211,26 @@ void SetupMobileSceneTextureUniformParameters(
 
 		if (SceneTextures->Config.bIsUsingGBuffers)
 		{
-			if (HasBeenProduced(SceneTextures->GBufferA))
+			if (HasBeenProduced(SceneTextures->GBufferA) &&
+				!EnumHasAnyFlags(SceneTextures->GBufferA->Desc.Flags, TexCreate_Memoryless))
 			{
 				SceneTextureParameters.GBufferATexture = SceneTextures->GBufferA;
 			}
 
-			if (HasBeenProduced(SceneTextures->GBufferB))
+			if (HasBeenProduced(SceneTextures->GBufferB) &&
+				!EnumHasAnyFlags(SceneTextures->GBufferB->Desc.Flags, TexCreate_Memoryless))
 			{
 				SceneTextureParameters.GBufferBTexture = SceneTextures->GBufferB;
 			}
 
-			if (HasBeenProduced(SceneTextures->GBufferC))
+			if (HasBeenProduced(SceneTextures->GBufferC) &&
+				!EnumHasAnyFlags(SceneTextures->GBufferC->Desc.Flags, TexCreate_Memoryless))
 			{
 				SceneTextureParameters.GBufferCTexture = SceneTextures->GBufferC;
 			}
 
-			if (HasBeenProduced(SceneTextures->GBufferD))
+			if (HasBeenProduced(SceneTextures->GBufferD) &&
+				!EnumHasAnyFlags(SceneTextures->GBufferD->Desc.Flags, TexCreate_Memoryless))
 			{
 				SceneTextureParameters.GBufferDTexture = SceneTextures->GBufferD;
 			}
@@ -1234,7 +1238,8 @@ void SetupMobileSceneTextureUniformParameters(
 
 		if (EnumHasAnyFlags(SetupMode, EMobileSceneTextureSetupMode::SceneDepthAux))
 		{
-			if (HasBeenProduced(SceneTextures->DepthAux.Resolve))
+			if (HasBeenProduced(SceneTextures->DepthAux.Resolve) &&
+				!EnumHasAnyFlags(SceneTextures->DepthAux.Resolve->Desc.Flags, TexCreate_Memoryless))
 			{
 				SceneTextureParameters.SceneDepthAuxTexture = SceneTextures->DepthAux.Resolve;
 				SceneTextureParameters.SceneDepthAuxTextureArray = SceneTextures->DepthAux.Resolve;

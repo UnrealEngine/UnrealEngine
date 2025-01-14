@@ -4567,6 +4567,10 @@ void FRDGBuilder::SetPooledTextureRHI(FRDGTexture* Texture, FRDGPooledTexture* P
 		Owner->NextOwner = Texture->Handle;
 		Owner->bSkipLastTransition = true;
 	}
+	else
+	{
+		Texture->bSkipLastTransition = EnumHasAnyFlags(Texture->Desc.Flags, TexCreate_Memoryless);
+	}
 
 	Owner = Texture;
 }
