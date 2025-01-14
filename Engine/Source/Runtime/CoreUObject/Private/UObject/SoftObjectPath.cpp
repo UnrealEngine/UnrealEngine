@@ -32,13 +32,6 @@ static FAutoConsoleVariableRef CVarEnablePathFixupOutsideEditor(TEXT("SoftObject
 FName FSoftObjectPath::NAME_Untracked(TEXT("Untracked"));
 #endif
 
-// Deprecated constructor
-FSoftObjectPath::FSoftObjectPath(FName InAssetPathName, FString InSubPathString)
-{
-	AssetPath = FTopLevelAssetPath(WriteToString<FName::StringBufferSize>(InAssetPathName).ToView());
-	SubPathString = MoveTemp(InSubPathString);
-}
-
 /** Static methods for more meaningful construction sites. */
 FSoftObjectPath FSoftObjectPath::ConstructFromPackageAssetSubpath(FName InPackageName, FName InAssetName, const FString& InSubPathString)
 {
@@ -158,19 +151,6 @@ void FSoftObjectPath::AppendString(FString& Builder) const
 	}
 }
 
-FName FSoftObjectPath::GetAssetPathName() const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return AssetPath.ToFName();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-// Deprecated setter
-void FSoftObjectPath::SetAssetPathName(FName InPath)
-{
-	AssetPath = WriteToString<FName::StringBufferSize>(InPath).ToView();
-}
-
 /** Helper function that adds info about the object currently being serialized when triggering an ensure about invalid soft object path */
 static FString GetObjectBeingSerializedForSoftObjectPath()
 {
@@ -265,12 +245,6 @@ void FSoftObjectPath::SetPath(FUtf8StringView Path)
 	TStringBuilder<256> Wide;
 	Wide << Path;
 	SetPath(Wide);
-}
-
-// Deprecated setter
-void FSoftObjectPath::SetPath(FName PathName)
-{
-	SetPath(PathName.ToString());
 }
 
 #if WITH_EDITOR

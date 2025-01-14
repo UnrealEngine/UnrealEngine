@@ -154,14 +154,6 @@ public:
 	 */
 	void ClearUnloadedAssetActions(const FSoftObjectPath& ObjectPath);
 
-	UE_DEPRECATED(5.1, "FNames containing full asset paths are deprecated. Use FSoftObjectPath instead.")
-	void ClearUnloadedAssetActions(FName ObjectPath)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ClearUnloadedAssetActions(FSoftObjectPath(ObjectPath));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	/**
 	 * Moves the unloaded asset actions from one location to another
 	 *
@@ -169,14 +161,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param TargetObjectPath	The object path that the data should be moved to
 	 */
 	void MoveUnloadedAssetActions(const FSoftObjectPath& SourceObjectPath, const FSoftObjectPath& TargetObjectPath);
-
-	UE_DEPRECATED(5.1, "FNames containing full asset paths are deprecated. Use FSoftObjectPath instead.")
-	void MoveUnloadedAssetActions(FName SourceObjectPath, FName TargetObjectPath) 
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		MoveUnloadedAssetActions(FSoftObjectPath(SourceObjectPath), FSoftObjectPath(TargetObjectPath));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	/** */
 	FOnDatabaseEntryUpdated& OnEntryUpdated() { return EntryRefreshDelegate; }

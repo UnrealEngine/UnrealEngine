@@ -507,12 +507,10 @@ void UContentBrowserAliasDataSource::RemoveFoldersRecursively(FStringView LeafFo
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UContentBrowserAliasDataSource::RemoveAlias(FName ObjectPath, const FName Alias)
 {
-	RemoveAlias(FSoftObjectPath(ObjectPath), Alias);
+	RemoveAlias(FSoftObjectPath(ObjectPath.ToString()), Alias);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UContentBrowserAliasDataSource::RemoveAlias(const FSoftObjectPath& ObjectPath, const FName Alias)
 {
@@ -592,12 +590,10 @@ void UContentBrowserAliasDataSource::RebuildAliases()
 	OnRebuildAliases().Broadcast();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UContentBrowserAliasDataSource::RemoveAliases(FName ObjectPath)
 {
-	RemoveAliases(FSoftObjectPath(ObjectPath));
+	RemoveAliases(FSoftObjectPath(ObjectPath.ToString()));
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UContentBrowserAliasDataSource::RemoveAliases(const FSoftObjectPath& ObjectPath)
 {
@@ -1063,9 +1059,7 @@ FContentBrowserItemData UContentBrowserAliasDataSource::CreateAssetFileItem(cons
 	{
 		LLM_SCOPE(ELLMTag::UI);
 		FName VirtualizedPath;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FName InternalPath = AliasData->ObjectPath.ToFName();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FName InternalPath = *AliasData->ObjectPath.ToString();
 		TryConvertInternalPathToVirtual(InternalPath, VirtualizedPath);
 
 		// Since AliasID is PackagePath/AssetName, AssetName should also be passed as the ItemName here. This provides the functionality of

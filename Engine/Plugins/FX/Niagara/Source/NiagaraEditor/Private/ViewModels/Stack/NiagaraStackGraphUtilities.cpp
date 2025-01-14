@@ -2415,13 +2415,12 @@ bool FNiagaraStackGraphUtilities::FindScriptModulesInStack(FAssetData ModuleScri
 
 	OutFunctionCalls.Empty();
 	FString ModuleObjectName = ModuleScriptAsset.GetObjectPathString();
+	FName ModuleScriptAssetSoftObjectPathName = *ModuleScriptAsset.GetSoftObjectPath().ToString();
 	for (UEdGraphNode* Node : Nodes)
 	{
 		if (UNiagaraNodeFunctionCall* FunctionCallNode = Cast<UNiagaraNodeFunctionCall>(Node))
 		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (FunctionCallNode->FunctionScriptAssetObjectPath == ModuleScriptAsset.GetSoftObjectPath().ToFName() ||
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (FunctionCallNode->FunctionScriptAssetObjectPath == ModuleScriptAssetSoftObjectPathName ||
 				(FunctionCallNode->FunctionScript != nullptr && FunctionCallNode->FunctionScript->GetPathName() == ModuleObjectName))
 			{
 				OutFunctionCalls.Add(FunctionCallNode);
@@ -2527,9 +2526,7 @@ UNiagaraNodeFunctionCall* FNiagaraStackGraphUtilities::AddScriptModuleToStack(FA
 
 	FGraphNodeCreator<UNiagaraNodeFunctionCall> ModuleNodeCreator(*Graph);
 	UNiagaraNodeFunctionCall* NewModuleNode = ModuleNodeCreator.CreateNode();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	NewModuleNode->FunctionScriptAssetObjectPath = ModuleScriptAsset.GetSoftObjectPath().ToFName();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	NewModuleNode->FunctionScriptAssetObjectPath = FName(*ModuleScriptAsset.GetSoftObjectPath().ToString());
 	ModuleNodeCreator.Finalize();
 
 	if (NewModuleNode->HasValidScriptAndGraph() == false)

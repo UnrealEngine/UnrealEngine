@@ -765,9 +765,7 @@ void FWorldPartitionActorDesc::Serialize(FArchive& Ar)
 		{ 
 			FName ActorPathName;
 			Ar << ActorPathName;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			ActorPath = FSoftObjectPath(ActorPathName);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			ActorPath = FSoftObjectPath(ActorPathName.ToString());
 		}
 		else
 		{

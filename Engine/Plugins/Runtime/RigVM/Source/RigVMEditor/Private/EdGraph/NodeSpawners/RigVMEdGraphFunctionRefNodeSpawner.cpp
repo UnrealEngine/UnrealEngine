@@ -154,9 +154,7 @@ URigVMEdGraphFunctionRefNodeSpawner* URigVMEdGraphFunctionRefNodeSpawner::Create
 		NewArgument.Direction = Arg.Direction;
 		NewArgument.bIsArray = Arg.bIsArray;
 		NewArgument.CPPType = Arg.CPPType;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		NewArgument.CPPTypeObject = FSoftObjectPath(Arg.CPPTypeObjectPath);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		NewArgument.CPPTypeObject = FSoftObjectPath(Arg.CPPTypeObjectPath.ToString());
 		Header.Arguments.Add(NewArgument);
 	}
 	NodeSpawner->AssetPath = InAssetData.ToSoftObjectPath();

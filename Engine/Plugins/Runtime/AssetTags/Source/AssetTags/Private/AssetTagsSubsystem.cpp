@@ -184,9 +184,7 @@ bool UAssetTagsSubsystem::K2_AddAssetToCollection(const FName Name, const FSoftO
 
 bool UAssetTagsSubsystem::AddAssetToCollection(const FName Name, const FName AssetPathName)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return K2_AddAssetToCollection(Name, FSoftObjectPath(AssetPathName));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return K2_AddAssetToCollection(Name, FSoftObjectPath(AssetPathName.ToString()));
 }
 
 bool UAssetTagsSubsystem::AddAssetDataToCollection(const FName Name, const FAssetData& AssetData)
@@ -272,9 +270,7 @@ bool UAssetTagsSubsystem::K2_RemoveAssetFromCollection(const FName Name, const F
 
 bool UAssetTagsSubsystem::RemoveAssetFromCollection(const FName Name, const FName AssetPathName)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return K2_RemoveAssetFromCollection(Name, FSoftObjectPath(AssetPathName));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return K2_RemoveAssetFromCollection(Name, FSoftObjectPath(AssetPathName.ToString()));
 }
 
 bool UAssetTagsSubsystem::RemoveAssetDataFromCollection(const FName Name, const FAssetData& AssetData)
@@ -492,9 +488,7 @@ TArray<FName> UAssetTagsSubsystem::K2_GetCollectionsContainingAsset(const FSoftO
 
 TArray<FName> UAssetTagsSubsystem::GetCollectionsContainingAsset(const FName AssetPathName)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return K2_GetCollectionsContainingAsset(FSoftObjectPath(AssetPathName));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return K2_GetCollectionsContainingAsset(FSoftObjectPath(AssetPathName.ToString()));
 }
 
 TArray<FName> UAssetTagsSubsystem::GetCollectionsContainingAssetData(const FAssetData& AssetData)

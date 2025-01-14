@@ -206,9 +206,6 @@ public:
 	/** Sees if the passed in object path is a registered primary asset, if so return it. Returns invalid Identifier if not found */
 	ENGINE_API virtual FPrimaryAssetId GetPrimaryAssetIdForPath(const FSoftObjectPath& ObjectPath) const;
 
-	UE_DEPRECATED(5.1, "FName asset paths are deprecated, use FSoftObjectPath instead.")
-	ENGINE_API virtual FPrimaryAssetId GetPrimaryAssetIdForPath(FName ObjectPath) const;
-
 	/** Sees if the package has a primary asset, useful if only the package name is available */
 	ENGINE_API virtual FPrimaryAssetId GetPrimaryAssetIdForPackage(FName PackagePath) const;
 
@@ -459,8 +456,6 @@ public:
 	ENGINE_API virtual FPrimaryAssetId DeterminePrimaryAssetIdForObject(const UObject* Object) const;
 
 	/** Reads AssetManagerSettings for specifically redirected asset paths. This is useful if you need to convert older saved data */
-	UE_DEPRECATED(5.1, "Asset path FNames are deprecated, use FSoftObjectPath instead.")
-	ENGINE_API virtual FName GetRedirectedAssetPath(FName OldPath) const;
 	ENGINE_API virtual FSoftObjectPath GetRedirectedAssetPath(const FSoftObjectPath& OldPath) const;
 
 	/** Extracts all FSoftObjectPaths from a Class/Struct */

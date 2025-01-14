@@ -1594,13 +1594,6 @@ FPrimaryAssetId UAssetManager::GetPrimaryAssetIdForPath(const FSoftObjectPath& O
 	return FPrimaryAssetId();
 }
 
-FPrimaryAssetId UAssetManager::GetPrimaryAssetIdForPath(FName ObjectPath) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetPrimaryAssetIdForPath(FSoftObjectPath(ObjectPath));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 FPrimaryAssetId UAssetManager::GetPrimaryAssetIdForPackage(FName PackagePath) const
 {
 	FString PackageString = PackagePath.ToString();
@@ -2871,18 +2864,6 @@ void UAssetManager::GetPreviousPrimaryAssetIds(const FPrimaryAssetId& NewId, TAr
 			OutOldIds.AddUnique(FPrimaryAssetId(Redirect.Key, NewId.PrimaryAssetName));
 		}
 	}
-}
-
-FName UAssetManager::GetRedirectedAssetPath(FName OldPath) const
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FSoftObjectPath* Redirected = AssetPathRedirects.Find(FSoftObjectPath(OldPath));
-	if (Redirected)
-	{
-		return Redirected->ToFName();
-	}
-	return NAME_None;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FSoftObjectPath UAssetManager::GetRedirectedAssetPath(const FSoftObjectPath& ObjectPath) const

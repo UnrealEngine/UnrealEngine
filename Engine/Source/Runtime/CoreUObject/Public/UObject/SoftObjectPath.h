@@ -69,18 +69,6 @@ struct FSoftObjectPath
 	explicit FSoftObjectPath(const ANSICHAR* Path)				{ SetPath(FAnsiStringView(Path)); }
 	explicit FSoftObjectPath(TYPE_OF_NULLPTR)					{}
 
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated. This constructor should be used only temporarily to fix up old codepaths that produce an FName.")
-	explicit FSoftObjectPath(FName Path) 
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		SetPath(Path); 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
-
-	/** Construct from an asset FName and subobject pair */
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated. This constructor should be used only temporarily to fix up old codepaths that produce an FName.")
-	COREUOBJECT_API FSoftObjectPath(FName InAssetPathName, FString InSubPathString);
-	
 	template <typename T>
 	FSoftObjectPath(const TObjectPtr<T>& InObject)
 	{
@@ -125,20 +113,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	FSoftObjectPath& operator=(const ANSICHAR* Path)					{ SetPath(FAnsiStringView(Path)); return *this; }
 	FSoftObjectPath& operator=(TYPE_OF_NULLPTR)							{ Reset(); return *this; }
 
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated. This assignment operator should be used only temporarily to fix up old codepaths that produce an FName.")
-	FSoftObjectPath& operator=(FName Path) 
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		SetPath(Path); 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-		return *this;
-	}
-
 	/** Returns string representation of reference, in form /package/path.assetname[:subpath] */
 	COREUOBJECT_API FString ToString() const;
-
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated. This function should be used only temporarily to interface with old APIs that require an FName.")
-	FName ToFName() const { return *ToString(); }
 
 	/** Append string representation of reference, in form /package/path.assetname[:subpath] */
 	COREUOBJECT_API void ToString(FStringBuilderBase& Builder) const;
@@ -160,13 +136,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	{
 		return FSoftObjectPath(AssetPath, {});
 	}
-	
-	/** Returns the entire asset path as an FName, including both package and asset but not sub object */
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated. Use GetAssetPath instead.")
-	COREUOBJECT_API FName GetAssetPathName() const;
-	
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated. Use SetAssetPath instead.")
-	COREUOBJECT_API void SetAssetPathName(FName InAssetPathName);
 
 	/** Returns string version of asset path, including both package and asset but not sub object */
 	FORCEINLINE FString GetAssetPathString() const
@@ -221,8 +190,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	COREUOBJECT_API void SetPath(FWideStringView Path);
 	COREUOBJECT_API void SetPath(FAnsiStringView Path);
 	COREUOBJECT_API void SetPath(FUtf8StringView Path);
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated. This function should be used only temporarily to fix up old codepaths that produce an FName.")
-	COREUOBJECT_API void SetPath(FName Path);
 	void SetPath(const WIDECHAR* Path)			{ SetPath(FWideStringView(Path)); }
 	void SetPath(const ANSICHAR* Path)			{ SetPath(FAnsiStringView(Path)); }
 	void SetPath(const FString& Path)			{ SetPath(FStringView(Path)); }
@@ -351,16 +318,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		return Hash;
 	}
 
-	UE_DEPRECATED(5.4, "The current object tag is no longer used by TSoftObjectPtr, you can remove all calls")
-	static int32 GetCurrentTag()
-	{
-		return 0;
-	}
-	UE_DEPRECATED(5.4, "The current object tag is no longer used by TSoftObjectPtr, you can remove all calls")
-	static int32 InvalidateTag()
-	{
-		return 0;
-	}
 	static COREUOBJECT_API FSoftObjectPath GetOrCreateIDForObject(FObjectPtr Object);
 	static FORCEINLINE FSoftObjectPath GetOrCreateIDForObject(const UObject* Object)
 	{
@@ -495,12 +452,6 @@ private:
 	/** Forbidden. This class is for UClass only. Use FSoftObjectPath instead. */
 	static COREUOBJECT_API FSoftObjectPath GetOrCreateIDForObject(const UObject *Object);
 };
-
-UE_DEPRECATED(5.0, "FStringAssetReference was renamed to FSoftObjectPath as it is now not always a string and can also refer to a subobject")
-typedef FSoftObjectPath FStringAssetReference;
-
-UE_DEPRECATED(5.0, "FStringClassReference was renamed to FSoftClassPath")
-typedef FSoftClassPath FStringClassReference;
 
 /** Options for how to set soft object path collection */
 enum class ESoftObjectPathCollectType : uint8
@@ -657,7 +608,10 @@ namespace UE::SoftObjectPath::Private
 		TArray<FName> Out;
 		Out.Reserve(InPaths.Num());
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Algo::Transform(InPaths, Out, [](const FSoftObjectPath& Path) { return Path.ToFName(); });
+		Algo::Transform(InPaths, Out, [](const FSoftObjectPath& Path)
+		{
+			return FName(*Path.ToString());
+		});
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Out;
 	}
@@ -668,7 +622,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TArray<FSoftObjectPath> Out;
 		Out.Reserve(InPaths.Num());
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Algo::Transform(InPaths, Out, [](FName Name) { return FSoftObjectPath(Name); });
+		Algo::Transform(InPaths, Out, [](FName Name)
+		{
+				FSoftObjectPath Result;
+				Result.SetPath(Name.ToString());
+				return Result;
+		});
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Out;
 	}
