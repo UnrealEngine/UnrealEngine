@@ -2283,6 +2283,9 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	// Skinning is supported by this proxy
 	bSkinnedMesh = true;
 
+	// Re-evaluate this flag, as bSkinnedMesh above often drives this logic
+	bIsAlwaysVisible = SupportsAlwaysVisible();
+
 	// Use fast path that does not update static draw lists.
 	bStaticElementsAlwaysUseProxyPrimitiveUniformBuffer = true;
 
