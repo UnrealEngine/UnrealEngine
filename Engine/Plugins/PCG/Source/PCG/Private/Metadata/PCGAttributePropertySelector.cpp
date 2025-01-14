@@ -184,6 +184,13 @@ bool FPCGAttributePropertySelector::SetPointProperty(EPCGPointProperties InPoint
 	check(EnumPtr);
 	
 	const bool bHasChanged = SetPropertyName(*EnumPtr->GetNameStringByValue(static_cast<int64>(InPointProperty)), bResetExtraNames);
+
+#if WITH_EDITOR
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Not doing this will break the CDO for all nodes that set this explicitly in their constructor.
+	PointProperty_DEPRECATED = InPointProperty;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
 	
 	return bHasChanged;
 }
