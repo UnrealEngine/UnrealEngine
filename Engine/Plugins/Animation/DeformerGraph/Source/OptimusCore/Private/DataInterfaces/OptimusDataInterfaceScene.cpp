@@ -105,9 +105,9 @@ FOptimusSceneDataProviderProxy::FOptimusSceneDataProviderProxy(USceneComponent* 
 	bool bUseSceneTime = bIsValid;
 #if WITH_EDITOR
 	// Don't tick time in Editor unless in PIE.
-	if (GIsEditor && bIsValid)
+	if (GIsEditor && bUseSceneTime)
 	{
-		bIsValid &= (bUseSceneTime && SceneComponent->GetWorld() != nullptr && SceneComponent->GetWorld()->WorldType != EWorldType::Editor);
+		bUseSceneTime = SceneComponent->GetWorld() != nullptr && SceneComponent->GetWorld()->WorldType != EWorldType::Editor;
 	}
 #endif
 	GameTime = bUseSceneTime ? SceneComponent->GetWorld()->TimeSeconds : 0;
