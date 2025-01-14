@@ -2,6 +2,10 @@
 
 #include "AsyncMessage.h"
 
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+#include "HAL/PlatformStackWalk.h"
+#endif
+
 FAsyncMessage::FAsyncMessage(
 	const FAsyncMessageId& InMessageId,
 	const FAsyncMessageId& InMessageSourceId,
@@ -70,3 +74,59 @@ FConstStructView FAsyncMessage::GetPayloadView() const
 {
 	return FConstStructView(PayloadCopy);
 }
+
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+
+const FString& FAsyncMessage::FMessageDebugData::GetOrCreateNativeCallstackAsString() const
+{
+	if (NativeCallstackAsString.Len() > 0)
+	{
+		return NativeCallstackAsString;
+	}
+
+	// Decode the callstack and cache it in a string
+	for (int32 i = 0; i < NativeCallstack.Num(); i++)
+	{
+		FProgramCounterSymbolInfo LineInfo;
+		FPlatformStackWalk::ProgramCounterToSymbolInfo(NativeCallstack[i], LineInfo);
+
+		const ANSICHAR* FilenameWithoutPath = nullptr;
+		if ((FilenameWithoutPath = FCStringAnsi::Strrchr(LineInfo.Filename, '/')) == nullptr)
+		{
+			if ((FilenameWithoutPath = FCStringAnsi::Strrchr(LineInfo.Filename, '\\')) == nullptr)
+			{
+				FilenameWithoutPath = LineInfo.Filename;
+			}
+		}
+
+		ANSICHAR LineString[MAX_SPRINTF];
+		FCStringAnsi::Sprintf(LineString, "%-64s (%s:%i)\n", LineInfo.FunctionName, FilenameWithoutPath+1, LineInfo.LineNumber);
+
+		NativeCallstackAsString.Append(LineString);
+	}
+
+	return NativeCallstackAsString;
+}
+
+const FString& FAsyncMessage::GetNativeCallstack() const
+{
+	static const FString Unknown = TEXT("Unknown");
+	return DebugData ? DebugData->GetOrCreateNativeCallstackAsString() : Unknown;
+}
+
+const FString& FAsyncMessage::GetBlueprintScriptCallstack() const
+{
+	static const FString Unknown = TEXT("Unknown");
+	return DebugData ? DebugData->BlueprintScriptCallstack : Unknown;
+}
+
+const uint32 FAsyncMessage::GetDebugMessageId() const
+{
+	return DebugData ? DebugData->MessageId : 0u;
+}
+
+void FAsyncMessage::SetDebugData(FMessageDebugData* InData)
+{
+	DebugData = InData;
+}
+#endif	// #if ENABLE_ASYNC_MESSAGES_DEBUG

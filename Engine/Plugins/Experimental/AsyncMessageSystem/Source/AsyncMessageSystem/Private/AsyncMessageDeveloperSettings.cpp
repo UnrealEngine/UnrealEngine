@@ -36,3 +36,8 @@ bool UAsyncMessageDeveloperSettings::ShouldPrintScriptCallstackOnMessageQueue() 
 {
 	return bPrintScriptCallstackWhenMessageQueued;
 }
+
+bool UAsyncMessageDeveloperSettings::ShouldRecordQueueCallstackOnMessages() const
+{
+	return bShouldRecordQueueCallstackOnMessages;
+}

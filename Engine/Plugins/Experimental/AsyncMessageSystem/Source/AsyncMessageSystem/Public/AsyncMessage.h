@@ -8,6 +8,20 @@
 
 #include "AsyncMessage.generated.h"
 
+// A pre-processor define which will allow you to log the callstack of messages when they are queued.
+// This can be helpful when debugging a build to see what messages are being queued and from where,
+// since it can be hard to determine that information from the listener.
+//
+// By default, this will be enabled in the editor and non-shipping bulids.
+//
+// If you would like to enable this in a shipping build, then add a define to your game's .build.cs file:
+//		PublicDefinitions.Add("ENABLE_ASYNC_MESSAGES_DEBUG=1");
+//
+// It is not recommended that you log out on every message, because it will add significant performance cost.
+#ifndef ENABLE_ASYNC_MESSAGES_DEBUG
+	#define ENABLE_ASYNC_MESSAGES_DEBUG WITH_EDITOR || !UE_BUILD_SHIPPING
+#endif
+
 /**
  * A single async message which has been queued for broadcasting, and listeners are
  * interested in receiving the data from.
@@ -159,5 +173,56 @@ private:
 	FInstancedStruct PayloadCopy;
 
 	// TODO: We could perhaps define a "lifetime" concept on these messages, similar to how AnimNext's
-	// TraitEvents (TraitEvent.h) work, as well as consumption perhaps?	
+	// TraitEvents (TraitEvent.h) work, as well as consumption perhaps?
+
+	/////////////////////////////////////////////////////////////////////
+	// Debugging helpers
+	
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+public:
+	
+	struct FMessageDebugData
+	{
+		/**
+		 * The native stack back trace at the time of this message being queued.
+		 * Populated by FPlatformStackWalk::CaptureStackBackTrace in FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl.
+		 */
+		TArray<uint64> NativeCallstack;
+	
+		/**
+		 * A debugging nicety. This is a string which holds the callstack from where this message was queued from.
+		 * Mutable so that we can cache the value in GetOrCreateNativeCallstackAsString.
+		 */
+		mutable FString NativeCallstackAsString;
+
+		/**
+		 * A debugging nicety. This is a string which holds the blueprint/script callstack from where this message was queued from.
+		 */
+		FString BlueprintScriptCallstack;
+
+		/**
+		* Unique int id assigned at the time of creation. Each message gets a unique ID which can then be used to look up
+		* the debug data on the message store. 
+		*/
+		uint32 MessageId = 0u;
+
+		/**
+		 * Generates and caches the FString version of the platform callstack
+		 * @return the Cachced string which represents the callstack.
+		 */
+		const FString& GetOrCreateNativeCallstackAsString() const;
+	};
+	
+	const FString& GetNativeCallstack() const;
+
+	const FString& GetBlueprintScriptCallstack() const;
+
+	const uint32 GetDebugMessageId() const;
+
+	void SetDebugData(FMessageDebugData* InData);
+	
+private:
+
+	FMessageDebugData* DebugData = nullptr;
+#endif	// #if ENABLE_ASYNC_MESSAGES_DEBUG
 };

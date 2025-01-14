@@ -38,3 +38,21 @@ FString UAsyncMessageSystemBlueprintLibrary::Conv_AsyncMessageIdToString(const F
 {
 	return MessageId.ToString();
 }
+
+FString UAsyncMessageSystemBlueprintLibrary::GetMessageNativeQueueCallstack(const FAsyncMessage& Message)
+{
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+	return Message.GetNativeCallstack();
+#else
+	return TEXT("Unknown: ENABLE_ASYNC_MESSAGES_DEBUG is disabled in this build configuration");
+#endif	// #if ENABLE_ASYNC_MESSAGES_DEBUG
+}
+
+FString UAsyncMessageSystemBlueprintLibrary::GetMessageBlueprintScriptCallstack(const FAsyncMessage& Message)
+{
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+	return Message.GetBlueprintScriptCallstack();
+#else
+	return TEXT("Unknown: ENABLE_ASYNC_MESSAGES_DEBUG is disabled in this build configuration");
+#endif	// #if ENABLE_ASYNC_MESSAGES_DEBUG
+}

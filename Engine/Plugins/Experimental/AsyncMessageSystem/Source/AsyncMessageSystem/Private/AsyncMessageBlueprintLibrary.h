@@ -42,4 +42,27 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Utilities|String", meta=(DisplayName = "To String (Async Message Id)", CompactNodeTitle = "->", BlueprintAutocast))
 	static FString Conv_AsyncMessageIdToString(const FAsyncMessageId& MessageId);
+
+	/**
+	 * Gets the given message's callstack of when and where it was queued from native C++ code.
+	 *
+	 * Note: bShouldRecordQueueCallstackOnMessages must be enabled in the project settings for this to have accurate data
+	 * 
+	 * @param Message The async message to get the callstack of to determine when and where it was queued.
+	 * @return The callstack of where the message was queued from
+	 */
+	UFUNCTION(BlueprintPure, Category = "Async Messages|Debug")
+	static FString GetMessageNativeQueueCallstack(const FAsyncMessage& Message);
+
+	/**
+	 * Gets the given message's callstack of when and where it was queued from in blueprints/script
+	 *
+	 * Note: bShouldRecordQueueCallstackOnMessages must be enabled in the project settings for this to have accurate data
+	 * 
+	 * @param Message The async message to get the callstack of to determine when and where it was queued.
+	 * @return The script callstack of where the message was queued from
+	 */
+	UFUNCTION(BlueprintPure, Category = "Async Messages|Debug")
+	static FString GetMessageBlueprintScriptCallstack(const FAsyncMessage& Message);
+	
 };

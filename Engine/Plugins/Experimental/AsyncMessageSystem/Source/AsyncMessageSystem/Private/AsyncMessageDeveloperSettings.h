@@ -33,6 +33,13 @@ public:
 	 */
 	[[nodiscard]] bool ShouldPrintScriptCallstackOnMessageQueue() const;
 
+	/**
+	 * @return True if the callstack should be recorded as a property on the Async Message itself. This
+	 * can make debugging where a message was queued from signifigantly easier if you are starting from the
+	 * listener. 
+	 */
+	[[nodiscard]] bool ShouldRecordQueueCallstackOnMessages() const;
+
 private:
 	
 	/**
@@ -72,6 +79,16 @@ private:
 	 */
 	UPROPERTY(EditDefaultsOnly, Config, Category = "Async Messages|Debug", meta=(EditCondition="bMessageQueueDebugEnabled"))
 	bool bPrintScriptCallstackWhenMessageQueued = false;
+
+	/**
+	 * If true, then the callstack at the time of a message being queued will be recorded and stored on the
+	 * FAsyncMessage instance itself. This can make debugging listeners significantly easier if you
+	 * need to get an idea of where a message is coming from.
+	 *
+	 * @see FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl
+	 */
+	UPROPERTY(EditDefaultsOnly, Config, Category = "Async Messages|Debug")
+	bool bShouldRecordQueueCallstackOnMessages = false;
 
 	/**
 	 * If true, then ALL messages queued for broadcast will have their debug information processed.

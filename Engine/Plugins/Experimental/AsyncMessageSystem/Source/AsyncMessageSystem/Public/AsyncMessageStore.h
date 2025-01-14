@@ -82,4 +82,27 @@ protected:
 	 * the listeners of the messages to control _when_ they receive an message during the frame. 
 	 */
 	TMap<FAsyncMessageBindingOptions, FBindingOptionsMessageQueue> MessageBindingQueues;
+
+#if ENABLE_ASYNC_MESSAGES_DEBUG
+	/**
+	 * Unique ID assigned to a message if we are recording its queue callstack.
+	 * 0 would be an invalid message id.
+	 */
+	std::atomic<uint32> NextDebugMessageId = 1u;
+
+	/**
+	 * Creates and adds a debug messsage to the MessageDebugCallstacks map.
+	 * Records the current native and BP/script callstacks 
+	 * @return Debug message Id which can be used to look it up in the MessageDebugCallstacks map.
+	 */
+	uint32 CreateDebugMessageData();
+
+	/**
+	 * A map of DebugMessageId's to their associated debug data.
+	 * The uint32 in the TTuple is the number of remaining message queues to be processed
+	 * for that message. It is decremented every time the message queue is processed, and when
+	 * it reaches zero is removed from this map.
+	 */
+	TMap<uint32, TTuple<uint32, FAsyncMessage::FMessageDebugData>> MessageDebugCallstacks;
+#endif
 };
