@@ -1665,7 +1665,7 @@ bool FCollectionContainer::EmptyCollection(FName CollectionName, ECollectionShar
 		(*CollectionRefPtr)->Empty();
 		
 		constexpr bool bForceCommitToRevisionControl = true;
-		if (InternalSaveCollection(Guard, *CollectionRefPtr, OutError, bForceCommitToRevisionControl))
+		if (!InternalSaveCollection(Guard, *CollectionRefPtr, OutError, bForceCommitToRevisionControl))
 		{
 			return false;
 		}
