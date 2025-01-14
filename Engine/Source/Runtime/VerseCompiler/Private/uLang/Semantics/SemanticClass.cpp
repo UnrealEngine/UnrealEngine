@@ -363,6 +363,22 @@ bool CClass::IsPersistable() const
     return _Definition->_EffectAttributable.HasAttributeClassHack(GetProgram()._persistableClass, GetProgram());
 }
 
+bool CClass::ImplementsInterface(const CInterface& Interface) const
+{
+    for (const CInterface* SuperInterface : _SuperInterfaces)
+    {
+        if (SuperInterface->IsInterface(Interface))
+        {
+            return true;
+        }
+    }
+    if (_Superclass)
+    {
+        return _Superclass->ImplementsInterface(Interface);
+    }
+    return false;
+}
+
 void CClassDefinition::SetAstNode(CExprClassDefinition* AstNode)
 {
     CDefinition::SetAstNode(AstNode);

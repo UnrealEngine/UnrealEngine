@@ -104,6 +104,9 @@ public:
     /// Determine if current class is a superclass / ancestor / parent of the specified `Class` (and not the same class!)
     bool IsSuperclassOf(const CClass& Subclass) const;
 
+    /// Determine if current class implements `Interface`
+    bool ImplementsInterface(const CInterface& Interface) const;
+
     /// Is this class a struct?
     bool IsStruct() const { return _StructOrClass == EStructOrClass::Struct; }
 

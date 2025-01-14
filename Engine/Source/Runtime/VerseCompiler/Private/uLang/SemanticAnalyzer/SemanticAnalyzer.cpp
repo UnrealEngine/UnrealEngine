@@ -1203,9 +1203,9 @@ public:
                     CUTF8String("Duplicate access levels:%s. Only one access level may be used or omit for default access.", GetLevelsString().AsCString()));
             }
         }
-        else if ((ProtectedCount || PrivateCount) && _Context._Scope->GetKind() != CScope::EKind::Class)
+        else if ((ProtectedCount || PrivateCount) && _Context._Scope->GetKind() !=  Cases<CScope::EKind::Class, CScope::EKind::Interface>)
         {
-            // Allow `protected`/`private` only inside classes
+            // Allow `protected`/`private` only inside classes and interfaces
             AppendGlitch(
                 &ErrorNode,
                 EDiagnostic::ErrSemantic_InvalidAccessLevel,

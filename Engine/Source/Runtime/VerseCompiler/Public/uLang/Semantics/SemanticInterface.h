@@ -134,6 +134,9 @@ public:
 
     /// Does this interface hold a <final_super_base> attribute?
     bool HasFinalSuperBaseAttribute() const;
+
+    /// Determine if current interface is the same interface or a sub interface of the specified `Interface`
+    bool IsInterface(const CInterface& Interface) const;
 };
 
 class VERSECOMPILER_API CInstantiatedInterface : public CInstantiatedType

@@ -194,6 +194,22 @@ bool CInterface::HasFinalSuperBaseAttribute() const
     return _EffectAttributable.HasAttributeClass(GetProgram()._finalSuperBaseClass, GetProgram());
 }
 
+bool CInterface::IsInterface(const CInterface& Interface) const
+{
+    if (this == &Interface)
+    {
+        return true;
+    }
+    for (const CInterface* SuperInterface : _SuperInterfaces)
+    {
+        if (SuperInterface->IsInterface(Interface))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 const CNormalType& CInstantiatedInterface::CreateNormalType() const
 {
     if (CInterface* InstInterface = InstantiateInterface(*_Interface, GetPolarity(), GetSubstitutions()))
