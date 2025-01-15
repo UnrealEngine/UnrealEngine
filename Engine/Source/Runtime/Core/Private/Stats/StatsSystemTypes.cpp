@@ -933,11 +933,6 @@ private:
 
 FThreadStatsPool::FThreadStatsPool()
 {
-	LLM_SCOPE(ELLMTag::Stats);
-	for (int32 Index = 0; Index < NUM_ELEMENTS_IN_POOL; ++Index)
-	{
-		Pool.Push(new FThreadStats(EConstructor::FOR_POOL));
-	}
 }
 
 FThreadStatsPool& FThreadStatsPool::Get()
@@ -949,14 +944,13 @@ FThreadStatsPool& FThreadStatsPool::Get()
 FThreadStats* FThreadStatsPool::GetFromPool()
 {
 	LLM_SCOPE(ELLMTag::Stats);
-	FPlatformMisc::MemoryBarrier();
-	FThreadStats* Address = Pool.Pop();
-	while (!Address)
+
+	if (void* Address = Pool.Pop())
 	{
-		Pool.Push(new FThreadStats(EConstructor::FOR_POOL));
-		Address = Pool.Pop();
+		return new (Address) FThreadStats;
 	}
-	return new(Address) FThreadStats();
+
+	return new FThreadStats;
 }
 
 void FThreadStatsPool::ReturnToPool(FThreadStats* Instance)
@@ -977,34 +971,32 @@ FThreadSafeCounter FThreadStats::PrimaryDisableChangeTagLock;
 bool FThreadStats::bPrimaryEnable = false;
 bool FThreadStats::bPrimaryDisableForever = false;
 bool FThreadStats::bIsRawStatsActive = false;
+FEndOfPipeStats FEndOfPipeStats::EndOfPipeStats;
 
-FThreadStats::FThreadStats() :
-	CurrentGameFrame(UE::Stats::FStats::GameThreadStatsFrame.Load(EMemoryOrder::Relaxed)),
-	ScopeCount(0),
-	bWaitForExplicitFlush(0),
-	MemoryMessageScope(0),
-	bReentranceGuard(false),
-	bSawExplicitFlush(false)
+FThreadStats::FThreadStats(EThreadType::Type InThreadType)
+	: Packet(InThreadType)
+	, CurrentGameFrame(UE::Stats::FStats::GameThreadStatsFrame.Load(EMemoryOrder::Relaxed))
 {
-	Packet.SetThreadProperties();
+	if (Packet.ThreadType == EThreadType::Invalid)
+	{
+		Packet.SetThreadProperties();
+	}
 
-	check(FPlatformTLS::IsValidTlsSlot(TlsSlot));
-	FPlatformTLS::SetTlsValue(TlsSlot, this);
+	if (Packet.ThreadType != EThreadType::EndOfPipe)
+	{
+		check(FPlatformTLS::IsValidTlsSlot(TlsSlot));
+		FPlatformTLS::SetTlsValue(TlsSlot, this);
+	}
 }
-
-FThreadStats::FThreadStats(EConstructor) :
-	CurrentGameFrame(-1),
-	ScopeCount(0),
-	bWaitForExplicitFlush(0),
-	MemoryMessageScope(0),
-	bReentranceGuard(false),
-	bSawExplicitFlush(false)
-{}
 
 void FThreadStats::CheckEnable()
 {
-	bool bOldPrimaryEnable(bPrimaryEnable);
-	bool bNewPrimaryEnable(WillEverCollectData() && (!IsRunningCommandlet() || UE::Stats::FStats::EnabledForCommandlet()) && IsThreadingReady() && (PrimaryEnableCounter.GetValue()));
+	bool bNewPrimaryEnable = 
+		   WillEverCollectData()
+		&& (!IsRunningCommandlet() || UE::Stats::FStats::EnabledForCommandlet())
+		&& IsThreadingReady()
+		&& PrimaryEnableCounter.GetValue();
+
 	if (bPrimaryEnable != bNewPrimaryEnable)
 	{
 		PrimaryDisableChangeTagLockAdd();

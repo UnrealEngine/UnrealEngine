@@ -269,7 +269,6 @@ struct FStat_##StatName\
 	{ \
 		const FName StatName = GET_STATFNAME(Stat); \
 		FThreadStats::AddMessage(StatName, EStatOperation::Add, int64(1));\
-		TRACE_STAT_INCREMENT(StatName); \
 	} \
 }
 #define INC_FLOAT_STAT_BY(Stat, Amount) \
@@ -281,7 +280,6 @@ struct FStat_##StatName\
 		{ \
 			const FName StatName = GET_STATFNAME(Stat); \
 			FThreadStats::AddMessage(StatName, EStatOperation::Add, AddAmount); \
-			TRACE_STAT_ADD(StatName, AddAmount); \
 		} \
 	} \
 }
@@ -294,7 +292,6 @@ struct FStat_##StatName\
 		{ \
 			const FName StatName = GET_STATFNAME(Stat); \
 			FThreadStats::AddMessage(StatName, EStatOperation::Add, AddAmount); \
-			TRACE_STAT_ADD(StatName, AddAmount); \
 		} \
 	} \
 }
@@ -307,7 +304,6 @@ struct FStat_##StatName\
 		{ \
 			const FName StatName = GET_STATFNAME(Stat); \
 			FThreadStats::AddMessage(StatName, EStatOperation::Add, AddAmount); \
-			TRACE_STAT_ADD(StatName, AddAmount); \
 		} \
 	} \
 }
@@ -317,7 +313,6 @@ struct FStat_##StatName\
 	{ \
 		const FName StatName = GET_STATFNAME(Stat); \
 		FThreadStats::AddMessage(StatName, EStatOperation::Subtract, int64(1));\
-		TRACE_STAT_DECREMENT(StatName); \
 	} \
 }
 #define DEC_FLOAT_STAT_BY(Stat,Amount) \
@@ -329,7 +324,6 @@ struct FStat_##StatName\
 		{ \
 			const FName StatName = GET_STATFNAME(Stat); \
 			FThreadStats::AddMessage(StatName, EStatOperation::Subtract, SubtractAmount); \
-			TRACE_STAT_ADD(StatName, -SubtractAmount); \
 		} \
 	} \
 }
@@ -342,7 +336,6 @@ struct FStat_##StatName\
 		{ \
 			const FName StatName = GET_STATFNAME(Stat); \
 			FThreadStats::AddMessage(StatName, EStatOperation::Subtract, SubtractAmount); \
-			TRACE_STAT_ADD(StatName, -SubtractAmount); \
 		} \
 	} \
 }
@@ -355,7 +348,6 @@ struct FStat_##StatName\
 		{ \
 			const FName StatName = GET_STATFNAME(Stat); \
 			FThreadStats::AddMessage(StatName, EStatOperation::Subtract, SubtractAmount); \
-			TRACE_STAT_ADD(StatName, -SubtractAmount); \
 		} \
 	} \
 }
@@ -366,7 +358,6 @@ struct FStat_##StatName\
 		const FName StatName = GET_STATFNAME(Stat); \
 		int64 SetValue = int64(Value); \
 		FThreadStats::AddMessage(StatName, EStatOperation::Set, SetValue); \
-		TRACE_STAT_SET(StatName, SetValue); \
 	} \
 }
 #define SET_DWORD_STAT(Stat,Value) \
@@ -376,7 +367,6 @@ struct FStat_##StatName\
 		const FName StatName = GET_STATFNAME(Stat); \
 		int64 SetValue = int64(Value); \
 		FThreadStats::AddMessage(StatName, EStatOperation::Set, SetValue); \
-		TRACE_STAT_SET(StatName, SetValue); \
 	} \
 }
 #define SET_FLOAT_STAT(Stat,Value) \
@@ -386,7 +376,6 @@ struct FStat_##StatName\
 		const FName StatName = GET_STATFNAME(Stat); \
 		double SetValue = double(Value); \
 		FThreadStats::AddMessage(StatName, EStatOperation::Set, SetValue); \
-		TRACE_STAT_SET(StatName, SetValue); \
 	} \
 }
 
@@ -407,7 +396,6 @@ struct FStat_##StatName\
 #define INC_DWORD_STAT_FName(Stat) \
 {\
 	FThreadStats::AddMessage(Stat, EStatOperation::Add, int64(1));\
-	TRACE_STAT_INCREMENT(Stat); \
 }
 #define INC_FLOAT_STAT_BY_FName(Stat, Amount) \
 {\
@@ -415,7 +403,6 @@ struct FStat_##StatName\
 	if (AddAmount != 0.0) \
 	{ \
 		FThreadStats::AddMessage(Stat, EStatOperation::Add, AddAmount); \
-		TRACE_STAT_ADD(Stat, AddAmount); \
 	} \
 }
 #define INC_DWORD_STAT_BY_FName(Stat, Amount) \
@@ -424,7 +411,6 @@ struct FStat_##StatName\
 	if (AddAmount != 0) \
 	{ \
 		FThreadStats::AddMessage(Stat, EStatOperation::Add, AddAmount); \
-		TRACE_STAT_ADD(Stat, AddAmount); \
 	} \
 }
 #define INC_DWORD_STAT_FNAME_BY(Stat, Amount) INC_DWORD_STAT_BY_FName(Stat, Amount)
@@ -434,13 +420,11 @@ struct FStat_##StatName\
 	if (AddAmount != 0) \
 	{ \
 		FThreadStats::AddMessage(Stat, EStatOperation::Add, AddAmount); \
-		TRACE_STAT_ADD(Stat, AddAmount); \
 	} \
 }
 #define DEC_DWORD_STAT_FName(Stat) \
 {\
 	FThreadStats::AddMessage(Stat, EStatOperation::Subtract, int64(1));\
-	TRACE_STAT_DECREMENT(Stat); \
 }
 #define DEC_FLOAT_STAT_BY_FName(Stat,Amount) \
 {\
@@ -448,7 +432,6 @@ struct FStat_##StatName\
 	if (SubtractAmount != 0.0) \
 	{ \
 		FThreadStats::AddMessage(Stat, EStatOperation::Subtract, SubtractAmount); \
-		TRACE_STAT_ADD(Stat, -SubtractAmount); \
 	} \
 }
 #define DEC_DWORD_STAT_BY_FName(Stat,Amount) \
@@ -457,7 +440,6 @@ struct FStat_##StatName\
 	if (SubtractAmount != 0) \
 	{ \
 		FThreadStats::AddMessage(Stat, EStatOperation::Subtract, SubtractAmount); \
-		TRACE_STAT_ADD(Stat, -SubtractAmount); \
 	} \
 }
 #define DEC_DWORD_STAT_FNAME_BY(Stat,Amount) DEC_DWORD_STAT_BY_FName(Stat,Amount)
@@ -467,26 +449,22 @@ struct FStat_##StatName\
 	if (SubtractAmount != 0) \
 	{ \
 		FThreadStats::AddMessage(Stat, EStatOperation::Subtract, SubtractAmount); \
-		TRACE_STAT_ADD(Stat, -SubtractAmount); \
 	} \
 }
 #define SET_MEMORY_STAT_FName(Stat,Value) \
 {\
 	int64 SetValue = int64(Value); \
 	FThreadStats::AddMessage(Stat, EStatOperation::Set, SetValue); \
-	TRACE_STAT_SET(Stat, SetValue); \
 }
 #define SET_DWORD_STAT_FName(Stat,Value) \
 {\
 	int64 SetValue = int64(Value); \
 	FThreadStats::AddMessage(Stat, EStatOperation::Set, SetValue); \
-	TRACE_STAT_SET(Stat, SetValue); \
 }
 #define SET_FLOAT_STAT_FName(Stat,Value) \
 {\
 	double SetValue = double(Value); \
 	FThreadStats::AddMessage(Stat, EStatOperation::Set, SetValue); \
-	TRACE_STAT_SET(Stat, SetValue); \
 }
 
 #elif UE_USE_LIGHTWEIGHT_STATS // STATS

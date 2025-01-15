@@ -344,6 +344,10 @@ static void AdvanceRenderingThreadStats(int64 StatsFrame, int32 DisableChangeTag
 		Frame = -StatsFrame; // mark this as a bad frame
 	}
 	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventRenderThread, Frame);
+
+	// @todo remove this when the new GPU profiler is using the end-of-pipe stats timeline
+	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, Frame);
+
 	if( IsInActualRenderingThread() )
 	{
 		FThreadStats::ExplicitFlush();

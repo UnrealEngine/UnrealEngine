@@ -72,28 +72,6 @@ DECLARE_FLOAT_COUNTER_STAT(TEXT("Thermal Status"), STAT_ThermalStatus, STATGROUP
 CSV_DEFINE_STAT(AndroidCPU, ThermalStress);
 DECLARE_FLOAT_COUNTER_STAT(TEXT("Thermal Stress"), STAT_ThermalStress, STATGROUP_AndroidCPU);
 
-#if STATS
-
-#define SET_DWORD_STAT_BY_FNAME(Stat, Amount) \
-{\
-	if (Amount != 0 && FThreadStats::IsCollectingData()) \
-	{ \
-		FThreadStats::AddMessage(Stat, EStatOperation::Set, int64(Amount));\
-		TRACE_STAT_SET(Stat, int64(Amount)); \
-	} \
-}
-
-#define SET_FLOAT_STAT_BY_FNAME(Stat, Amount) \
-{\
-	if (Amount != 0 && FThreadStats::IsCollectingData()) \
-	{ \
-		FThreadStats::AddMessage(Stat, EStatOperation::Set, double(Amount));\
-		TRACE_STAT_SET(Stat, double(Amount)); \
-	} \
-}
-
-#endif
-
 #if CSV_PROFILER_STATS
 
 #define CSV_STAT_PTR(StatName)									&_GCsvStat_##StatName
@@ -413,18 +391,18 @@ void FAndroidStats::UpdateAndroidStats()
 	for (int32 FrequencyGroupIndex = 0; FrequencyGroupIndex < FrequencyGroups.Num(); FrequencyGroupIndex++)
 	{
 		const FFrequencyGroup& FrequencyGroup = FrequencyGroups[FrequencyGroupIndex];
-		SET_DWORD_STAT_BY_FNAME(AndroidFrequencyGroupMaxFreqStats[FrequencyGroupIndex], FrequencyGroup.MaxFrequency);
-		SET_DWORD_STAT_BY_FNAME(AndroidFrequencyGroupNumCoresStats[FrequencyGroupIndex], FrequencyGroup.CoreCount);
-		//SET_DWORD_STAT_BY_FNAME(AndroidFrequencyGroupMinFreqStats[FrequencyGroupIndex], FrequencyGroup.MinFrequency);
-		SET_DWORD_STAT_BY_FNAME(AndroidFrequencyGroupCurrentFreqStats[FrequencyGroupIndex], CurrentFrequencies[FrequencyGroupIndex]);
-		SET_FLOAT_STAT_BY_FNAME(AndroidFrequencyGroupCurrentFreqPercentageStats[FrequencyGroupIndex], CurrentFrequencies[FrequencyGroupIndex]);
-		SET_FLOAT_STAT_BY_FNAME(AndroidFrequencyGroupMaxCoresUtilizationStats[FrequencyGroupIndex], MaxSingleCoreUtilization[FrequencyGroupIndex]);
+		SET_DWORD_STAT_FName(AndroidFrequencyGroupMaxFreqStats[FrequencyGroupIndex], FrequencyGroup.MaxFrequency);
+		SET_DWORD_STAT_FName(AndroidFrequencyGroupNumCoresStats[FrequencyGroupIndex], FrequencyGroup.CoreCount);
+		//SET_DWORD_STAT_FName(AndroidFrequencyGroupMinFreqStats[FrequencyGroupIndex], FrequencyGroup.MinFrequency);
+		SET_DWORD_STAT_FName(AndroidFrequencyGroupCurrentFreqStats[FrequencyGroupIndex], CurrentFrequencies[FrequencyGroupIndex]);
+		SET_FLOAT_STAT_FName(AndroidFrequencyGroupCurrentFreqPercentageStats[FrequencyGroupIndex], CurrentFrequencies[FrequencyGroupIndex]);
+		SET_FLOAT_STAT_FName(AndroidFrequencyGroupMaxCoresUtilizationStats[FrequencyGroupIndex], MaxSingleCoreUtilization[FrequencyGroupIndex]);
 	}
 
 	static const FName CPUStatName = GET_STATFNAME(STAT_CPUTemp);
 	static const FName ThermalStatus = GET_STATFNAME(STAT_ThermalStatus);
-	SET_FLOAT_STAT_BY_FNAME(CPUStatName, CPUTemp);
-	SET_FLOAT_STAT_BY_FNAME(ThermalStatus, GThermalStatus);
+	SET_FLOAT_STAT_FName(CPUStatName, CPUTemp);
+	SET_FLOAT_STAT_FName(ThermalStatus, GThermalStatus);
 #endif
 
 	UpdateGPUStats();

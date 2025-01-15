@@ -83,6 +83,7 @@ namespace UE::Stats
 		{
 			// There is no rendering thread, so this message is sufficient to make stats happy and don't leak memory.
 			FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventRenderThread, Frame);
+			FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, Frame);
 		}
 
 		FThreadStats::ExplicitFlush(bDiscardCallstack);

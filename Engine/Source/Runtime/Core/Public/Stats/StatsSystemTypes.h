@@ -164,7 +164,7 @@ private:
 
 /**
  * For packet messages, this indicated what sort of thread timing we use.
- * Game and Other use CurrentGameFrame, Renderer is CurrentRenderFrame
+ * Game and Other use CurrentGameFrame, Renderer is CurrentRenderFrame, EndOfPipe is CurrentEndOfPipeFrame
  */
 namespace EThreadType
 {
@@ -173,6 +173,7 @@ namespace EThreadType
 		Invalid,
 		Game,
 		Renderer,
+		EndOfPipe,
 		Other,
 	};
 }
@@ -218,6 +219,8 @@ struct EStatOperation
 		AdvanceFrameEventGameThread,
 		/** Special message for advancing the stats frame from the render thread. */
 		AdvanceFrameEventRenderThread,
+		/** Special message for advancing the stats frame from the end of pipe thread. */
+		AdvanceFrameEventEndOfPipe,
 		/** Indicates begin of the cycle scope. */
 		CycleScopeStart,
 		/** Indicates end of the cycle scope. */
@@ -1043,24 +1046,21 @@ typedef TChunkedArray<FStatMessage, (uint32)EStatMessagesArrayConstants::MESSAGE
 struct FStatPacket
 {
 	/** Assigned later, this is the frame number this packet is for. @see FStatsThreadState::ScanForAdvance or FThreadStats::DetectAndUpdateCurrentGameFrame */
-	int64 Frame;
+	int64 Frame = 1;
 	/** ThreadId this packet came from **/
-	uint32 ThreadId;
+	uint32 ThreadId = 0;
 	/** type of thread this packet came from **/
 	EThreadType::Type ThreadType;
 	/** true if this packet has broken callstacks **/
-	bool bBrokenCallstacks;
+	bool bBrokenCallstacks = false;
 	/** messages in this packet **/
 	FStatMessagesArray StatMessages;
 	/** Size we presize the message buffer to, currently the max of what we have seen for the last PRESIZE_MAX_NUM_ENTRIES. **/
 	TArray<int32> StatMessagesPresize;
 
 	/** constructor **/
-	FStatPacket()
-		: Frame(1)
-		, ThreadId(0)
-		, ThreadType(EThreadType::Invalid)
-		, bBrokenCallstacks(false)
+	FStatPacket(EThreadType::Type InThreadType = EThreadType::Invalid)
+		: ThreadType(InThreadType)
 	{
 	}
 
@@ -1094,7 +1094,6 @@ struct FStatPacket
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-
 	void AssignFrame(int64 InFrame)
 	{
 		Frame = InFrame;
@@ -1123,18 +1122,8 @@ protected:
 struct FThreadStatsPool
 {
 private:
-	enum
-	{
-		/**
-		 *	Number of elements preallocated in the pool.
-		 *  Should be enough to handle all threads.
-		 *  Increase if you encounter a crash.
-		 */
-		NUM_ELEMENTS_IN_POOL = 512
-	};
-
 	/** Lock free pool of FThreadStats instances. */
-	TLockFreePointerListUnordered<FThreadStats, 0> Pool;
+	TLockFreePointerListUnordered<void, 0> Pool;
 
 public:
 	/** Default constructor. */
@@ -1148,12 +1137,6 @@ public:
 
 	/** Return an instance to the pool. */
 	CORE_API void ReturnToPool(FThreadStats* Instance);
-};
-
-/** Fake type to distinguish constructors. */
-enum EConstructor
-{
-	FOR_POOL
 };
 
 /**
@@ -1188,31 +1171,27 @@ class FThreadStats : FNoncopyable
 	int32 CurrentGameFrame;
 
 	/** Tracks current stack depth for cycle counters. **/
-	int32 ScopeCount;
+	int32 ScopeCount = 0;
 
 	/** Tracks current stack depth for cycle counters. **/
-	int32 bWaitForExplicitFlush;
+	int32 bWaitForExplicitFlush = 0;
 
 	/**
 	 * Tracks the progress of adding a new memory stat message and prevents from using the memory profiler in the scope.
 	 * Mostly related to ignoring all memory allocations in AddStatMessage().
 	 * Memory usage of the stats messages is handled by the STAT_StatMessagesMemory.
 	 */
-	int32 MemoryMessageScope;
+	int32 MemoryMessageScope = 0;
 
 	/** We have a scoped cycle counter in the FlushRawStats which causes an infinite recursion, ReentranceGuard will solve that issue. */
-	bool bReentranceGuard;
+	bool bReentranceGuard = false;
 
 	/** Tracks current stack depth for cycle counters. **/
-	bool bSawExplicitFlush;
+	bool bSawExplicitFlush = false;
 
+protected:
 	/** Gathers information about the current thread and sets up the TLS value. **/
-	CORE_API FThreadStats();
-
-	/** Constructor used for the pool. */
-	CORE_API FThreadStats(EConstructor);
-
-	void SendMessage_Async(FStatPacket* ToSend);
+	CORE_API FThreadStats(EThreadType::Type InThreadType = EThreadType::Invalid);
 
 public:
 	/** Checks the TLS for a thread packet and if it isn't found, it makes a new one. **/
@@ -1259,11 +1238,76 @@ public:
 	/** Checks the command line whether we want to enable collecting startup stats. */
 	static CORE_API void CheckForCollectingStartupStats();
 
+private:
+	void SendMessage_Async(FStatPacket* ToSend);
+
 	FORCEINLINE_STATS void AddStatMessage(const FStatMessage& StatMessage)
 	{
 		LLM_SCOPE(ELLMTag::Stats);
 		FStatMessageLock MessageLock(MemoryMessageScope);
 		Packet.StatMessages.AddElement(StatMessage);
+	}
+
+protected:
+	/** Any non-clock operation with an ordinary payload. **/
+	template <typename TValue>
+	FORCEINLINE_STATS void AddMessageInner(FName InStatName, EStatOperation::Type InStatOperation, TValue Value, bool bIsCycle = false)
+	{
+		AddStatMessage(FStatMessage(InStatName, InStatOperation, Value, bIsCycle));
+
+		if constexpr (std::is_same_v<std::decay_t<TValue>, double> || std::is_same_v<std::decay_t<TValue>, int64>)
+		{
+			switch (InStatOperation)
+			{
+			case EStatOperation::Set:      TRACE_STAT_SET(InStatName,  Value); break;
+			case EStatOperation::Add:      TRACE_STAT_ADD(InStatName,  Value); break;
+			case EStatOperation::Subtract: TRACE_STAT_ADD(InStatName, -Value); break;
+			}
+		}
+
+		if (!ScopeCount)
+		{
+			Flush();
+		}
+		else if (bIsRawStatsActive)
+		{
+			FlushRawStats();
+		}
+	}
+
+	/** Clock operation. **/
+	FORCEINLINE_STATS void AddMessageInner(FName InStatName, EStatOperation::Type InStatOperation)
+	{
+		checkStats((InStatOperation == EStatOperation::CycleScopeStart || InStatOperation == EStatOperation::CycleScopeEnd));
+
+		// these branches are handled by the optimizer
+		if (InStatOperation == EStatOperation::CycleScopeStart)
+		{
+			ScopeCount++;
+			AddStatMessage(FStatMessage(InStatName, InStatOperation));
+
+			if (bIsRawStatsActive)
+			{
+				FlushRawStats();
+			}
+		}
+		else if (InStatOperation == EStatOperation::CycleScopeEnd)
+		{
+			if (ScopeCount > bWaitForExplicitFlush)
+			{
+				AddStatMessage(FStatMessage(InStatName, InStatOperation));
+				ScopeCount--;
+				if (!ScopeCount)
+				{
+					Flush();
+				}
+				else if (bIsRawStatsActive)
+				{
+					FlushRawStats();
+				}
+			}
+			// else we dumped this frame without closing scope, so we just drop the closes on the floor
+		}
 	}
 
 public:
@@ -1283,35 +1327,9 @@ public:
 	/** Clock operation. **/
 	static FORCEINLINE_STATS void AddMessage(FName InStatName, EStatOperation::Type InStatOperation)
 	{
-		checkStats((InStatOperation == EStatOperation::CycleScopeStart || InStatOperation == EStatOperation::CycleScopeEnd));
-		FThreadStats* ThreadStats = GetThreadStats();
-		// these branches are handled by the optimizer
-		if (InStatOperation == EStatOperation::CycleScopeStart)
+		if (!InStatName.IsNone() && WillEverCollectData() && IsThreadingReady())
 		{
-			ThreadStats->ScopeCount++;
-			ThreadStats->AddStatMessage(FStatMessage(InStatName, InStatOperation));
-
-			if (bIsRawStatsActive)
-			{
-				ThreadStats->FlushRawStats();
-			}
-		}
-		else if (InStatOperation == EStatOperation::CycleScopeEnd)
-		{
-			if (ThreadStats->ScopeCount > ThreadStats->bWaitForExplicitFlush)
-			{
-				ThreadStats->AddStatMessage(FStatMessage(InStatName, InStatOperation));
-				ThreadStats->ScopeCount--;
-				if (!ThreadStats->ScopeCount)
-				{
-					ThreadStats->Flush();
-				}
-				else if (bIsRawStatsActive)
-				{
-					ThreadStats->FlushRawStats();
-				}
-			}
-			// else we dumped this frame without closing scope, so we just drop the closes on the floor
+			GetThreadStats()->AddMessageInner(InStatName, InStatOperation);
 		}
 	}
 
@@ -1321,16 +1339,7 @@ public:
 	{
 		if (!InStatName.IsNone() && WillEverCollectData() && IsThreadingReady())
 		{
-			FThreadStats* ThreadStats = GetThreadStats();
-			ThreadStats->AddStatMessage(FStatMessage(InStatName, InStatOperation, Value, bIsCycle));
-			if (!ThreadStats->ScopeCount)
-			{
-				ThreadStats->Flush();
-			}
-			else if (bIsRawStatsActive)
-			{
-				ThreadStats->FlushRawStats();
-			}
+			GetThreadStats()->AddMessageInner(InStatName, InStatOperation, Value, bIsCycle);
 		}
 	}
 
@@ -1422,41 +1431,6 @@ public:
 		return PrimaryEnableUpdateNumber.GetValue();
 	}
 
-	/** Indicate that you would like the system to begin collecting data, if it isn't already collecting data. Think reference count. **/
-	UE_DEPRECATED(5.1, "Use PrimaryEnableAdd instead")
-		static FORCEINLINE_STATS void MasterEnableAdd(int32 Value = 1)
-	{
-		PrimaryEnableAdd(Value);
-	}
-
-	/** Indicate that you no longer need stat data, if nobody else needs stat data, then no stat data will be collected. Think reference count. **/
-	UE_DEPRECATED(5.1, "Use PrimaryEnableSubtract instead")
-		static FORCEINLINE_STATS void MasterEnableSubtract(int32 Value = 1)
-	{
-		PrimaryEnableSubtract(Value);
-	}
-
-	/** Indicate that you no longer need stat data, forever. **/
-	UE_DEPRECATED(5.1, "Use PrimaryDisableForever instead")
-		static FORCEINLINE_STATS void MasterDisableForever()
-	{
-		PrimaryDisableForever();
-	}
-
-	/** This is called before we start to change something that will invalidate. **/
-	UE_DEPRECATED(5.1, "Use PrimaryDisableChangeTagLockAdd instead")
-		static FORCEINLINE_STATS void MasterDisableChangeTagLockAdd(int32 Value = 1)
-	{
-		PrimaryDisableChangeTagLockAdd(Value);
-	}
-
-	/** Indicate that you no longer need stat data, if nobody else needs stat data, then no stat data will be collected. Think reference count. **/
-	UE_DEPRECATED(5.1, "Use PrimaryDisableChangeTagLockSubtract instead")
-		static FORCEINLINE_STATS void MasterDisableChangeTagLockSubtract(int32 Value = 1)
-	{
-		PrimaryDisableChangeTagLockSubtract(Value);
-	}
-
 	/** Call this if something disrupts data gathering. For example when the render thread is killed, data is abandoned.**/
 	static FORCEINLINE_STATS void FrameDataIsIncomplete()
 	{
@@ -1487,6 +1461,38 @@ public:
 	static CORE_API void WaitForStats();
 };
 
+/*
+ * Wrapper used by the end-of-pipe tasks to report stats on the appropriate timeline.
+ * Acts as a singleton instance of FThreadStats, since the end-of-pipe is a logical part of the frame, not a specific thread.
+ */
+class FEndOfPipeStats : private FThreadStats
+{
+	static CORE_API FEndOfPipeStats EndOfPipeStats;
+
+	FEndOfPipeStats()
+		: FThreadStats(EThreadType::EndOfPipe)
+	{}
+
+public:
+	static FEndOfPipeStats* Get()
+	{
+		return &EndOfPipeStats;
+	}
+
+	template<typename TValue>
+	void AddMessage(FName InStatName, EStatOperation::Type InStatOperation, TValue Value, bool bIsCycle = false)
+	{
+		if (!InStatName.IsNone() && WillEverCollectData() && IsThreadingReady())
+		{
+			FThreadStats::AddMessageInner(InStatName, InStatOperation, Value, bIsCycle);
+		}
+	}
+
+	void Flush()
+	{
+		FThreadStats::Flush(false, true);
+	}
+};
 
 /**
  * This is a utility class for counting the number of cycles during the

@@ -633,6 +633,7 @@ FStatsThreadState::FStatsThreadState(int32 InHistoryFrames)
 	, bFindMemoryExtensiveStats(false)
 	, CurrentGameFrame(1)
 	, CurrentRenderFrame(1)
+	, CurrentEndOfPipeFrame(1)
 {
 }
 
@@ -751,6 +752,28 @@ void FStatsThreadState::ScanForAdvance(const FStatMessagesArray& Data)
 			}
 			CurrentRenderFrame = NewRenderFrame;
 		}
+		else if (Op == EStatOperation::AdvanceFrameEventEndOfPipe)
+		{
+			check(Item.NameAndInfo.GetField<EStatDataType>() == EStatDataType::ST_int64);
+			int64 NewEndOfPipeFrame = Item.GetValue_int64();
+
+			if (NewEndOfPipeFrame < 0)
+			{
+				NewEndOfPipeFrame = -NewEndOfPipeFrame;
+				BadFrames.Add(NewEndOfPipeFrame - 1);
+			}
+
+			if (CurrentEndOfPipeFrame > STAT_FRAME_SLOP && CurrentEndOfPipeFrame + 1 != NewEndOfPipeFrame)
+			{
+				// this packet has multiple advances in it. They are all bad.
+				check(CurrentEndOfPipeFrame + 1 < NewEndOfPipeFrame);
+				for (int64 Frame = CurrentEndOfPipeFrame + 1; Frame <= NewEndOfPipeFrame; Frame++)
+				{
+					BadFrames.Add(Frame - 1);
+				}
+			}
+			CurrentEndOfPipeFrame = NewEndOfPipeFrame;
+		}
 	}
 
 	// We don't care about bad frame when the raw stats are active.
@@ -778,6 +801,10 @@ void FStatsThreadState::ScanForAdvance(FStatPacketArray& NewData)
 
 			case EThreadType::Game:
 				Packet->AssignFrame( CurrentGameFrame );
+				break;
+
+			case EThreadType::EndOfPipe:
+				Packet->AssignFrame( CurrentEndOfPipeFrame );
 				break;
 
 			case EThreadType::Other:
@@ -840,7 +867,8 @@ void FStatsThreadState::ProcessNonFrameStats(FStatMessagesArray& Data, TSet<FNam
 				Op != EStatOperation::ChildrenEnd &&
 				Op != EStatOperation::Leaf &&
 				Op != EStatOperation::AdvanceFrameEventGameThread &&
-				Op != EStatOperation::AdvanceFrameEventRenderThread
+				Op != EStatOperation::AdvanceFrameEventRenderThread &&
+				Op != EStatOperation::AdvanceFrameEventEndOfPipe
 				))
 			{
 				UE_LOG(LogStats, Fatal, TEXT( "Stat %s was not cleared every frame, but was used with a scope cycle counter." ), *Item.NameAndInfo.GetRawName().ToString() );
@@ -914,7 +942,7 @@ void FStatsThreadState::AddToHistoryAndEmpty(FStatPacketArray& NewData)
 	History.GenerateKeyArray(Frames);
 	Frames.Sort();
 
-	int64 LatestFinishedFrame = FMath::Min<int64>(CurrentGameFrame, CurrentRenderFrame) - 1;
+	int64 LatestFinishedFrame = FMath::Min<int64>(CurrentGameFrame, CurrentRenderFrame, CurrentEndOfPipeFrame) - 1;
 
 	for (int64 FrameNum : Frames)
 	{
@@ -946,8 +974,6 @@ void FStatsThreadState::AddToHistoryAndEmpty(FStatPacketArray& NewData)
 			if (PacketToCopyForNonFrame && !BadFrames.Contains(FrameNum))
 			{
 				// add the non frame stats as a new last packet
-
-				FThreadStats* ThreadStats = FThreadStats::GetThreadStats();
 				FStatPacket* NonFramePacket = nullptr;
 
 				for (const TPair<FName, FStatMessage>& It : NotClearedEveryFrame)
@@ -1050,7 +1076,7 @@ void FStatsThreadState::AddToHistoryAndEmpty(FStatPacketArray& NewData)
 	if (BadFrames.Num() > HistoryFrames * 2 + 5)
 	{
 		UE_LOG(LogStats, Display, TEXT("BadFrames.Num(): %d, History.Num(): %d, HistoryFrames: %d"), BadFrames.Num(), History.Num(), HistoryFrames);
-		UE_LOG(LogStats, Display, TEXT("CurrentGameFrame: %lld, CurrentRenderFrame: %lld, LastFullFrameMetaAndNonFrame: %lld"), CurrentGameFrame, CurrentRenderFrame, LastFullFrameMetaAndNonFrame);
+		UE_LOG(LogStats, Display, TEXT("CurrentGameFrame: %lld, CurrentRenderFrame: %lld, CurrentEndOfPipeFrame: %lld, LastFullFrameMetaAndNonFrame: %lld"), CurrentGameFrame, CurrentRenderFrame, CurrentEndOfPipeFrame, LastFullFrameMetaAndNonFrame);
 		for (int64 BadFrame : BadFrames)
 		{
 			UE_LOG(LogStats, Display, TEXT("Bad frame: %lld"), BadFrame);
@@ -1690,6 +1716,11 @@ FName FStatsThreadState::GetStatThreadName( const FStatPacket& Packet ) const
 	{
 		ThreadName = NAME_RenderThread;
 	}
+	else if ( Packet.ThreadType == EThreadType::EndOfPipe )
+	{
+		static const FName NAME_EndOfPipe = TEXT("EndOfPipe");
+		ThreadName = NAME_EndOfPipe;
+	}
 	else if( Packet.ThreadType == EThreadType::Other )
 	{
 		TMap<uint32, FName>& MutableThreads = const_cast<TMap<uint32, FName>&>(Threads);
@@ -1714,6 +1745,7 @@ void FStatsThreadState::Condense(int64 TargetFrame, TArray<FStatMessage>& OutSta
 {
 	OutStats.Emplace(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventGameThread, TargetFrame, false);
 	OutStats.Emplace(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventRenderThread, TargetFrame, false);
+	OutStats.Emplace(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, TargetFrame, false);
 	FRawStatStackNode Root;
 	GetRawStackStats(TargetFrame, Root, &OutStats);
 	TArray<FStatMessage> StackStats;

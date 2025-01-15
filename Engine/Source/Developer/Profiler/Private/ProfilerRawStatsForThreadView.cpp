@@ -447,7 +447,7 @@ void FRawProfilerSession::ProcessStatPacketArray( const FStatPacketArray& StatPa
 				continue;
 			}
 
-			if (Op == EStatOperation::CycleScopeStart || Op == EStatOperation::CycleScopeEnd || Op == EStatOperation::AdvanceFrameEventRenderThread)
+			if (Op == EStatOperation::CycleScopeStart || Op == EStatOperation::CycleScopeEnd)
 			{
 				//check( Item.NameAndInfo.GetFlag( EStatMetaFlags::IsCycle ) );
 				if (Op == EStatOperation::CycleScopeStart)
@@ -471,11 +471,7 @@ void FRawProfilerSession::ProcessStatPacketArray( const FStatPacketArray& StatPa
 					StartStack.Add( &Item );
 					Current = ChildNode;
 				}
-				// Workaround for render thread hierarchy. EStatOperation::AdvanceFrameEventRenderThread is called within the scope.
-				if (Op == EStatOperation::AdvanceFrameEventRenderThread)
-				{
-					int k = 0; k++;
-				}
+
 				if (Op == EStatOperation::CycleScopeEnd)
 				{
 					const FStatMessage ScopeStart = *StartStack.Pop();
@@ -485,11 +481,6 @@ void FRawProfilerSession::ProcessStatPacketArray( const FStatPacketArray& StatPa
 
 					Current->CycleCounterStartTimeMS = MetaData->ConvertCyclesToMS( uint32(Current->CyclesStart) );
 					Current->CycleCounterEndTimeMS = MetaData->ConvertCyclesToMS( uint32(Current->CyclesEnd) );
-
-					if (Current->CycleCounterStartTimeMS > Current->CycleCounterEndTimeMS)
-					{
-						int k = 0; k++;
-					}
 
 					check( Current->CycleCounterEndTimeMS >= Current->CycleCounterStartTimeMS );
 

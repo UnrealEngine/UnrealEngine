@@ -498,12 +498,10 @@ public:
 				if (bKnownStat)
 				{
 					FThreadStats::AddMessage(Event.GetStatName(), EStatOperation::Add, EventTimeMs);
-					TRACE_STAT_ADD(Event.GetStatName(), EventTimeMs);
 				}
 				else
 				{
 					FThreadStats::AddMessage(Event.GetStatName(), EStatOperation::Set, EventTimeMs);
-					TRACE_STAT_SET(Event.GetStatName(), EventTimeMs);
 				}
 #endif
 
@@ -521,7 +519,6 @@ public:
 
 #if STATS
 		FThreadStats::AddMessage(GET_STATFNAME(Stat_GPU_Total), EStatOperation::Set, TotalMs);
-		TRACE_STAT_SET(GET_STATFNAME(Stat_GPU_Total), TotalMs);
 #endif
 
 #if CSV_PROFILER_STATS

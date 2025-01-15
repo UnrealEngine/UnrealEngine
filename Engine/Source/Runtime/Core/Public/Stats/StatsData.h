@@ -612,6 +612,8 @@ public:
 	/** New packets on the render thread as assign this frame **/
 	int64 CurrentRenderFrame;
 
+	int64 CurrentEndOfPipeFrame;
+
 	/** List of the stats, with data of all of the things that are NOT cleared every frame. We need to accumulate these over the entire life of the executable. **/
 	TMap<FName, FStatMessage> NotClearedEveryFrame;
 

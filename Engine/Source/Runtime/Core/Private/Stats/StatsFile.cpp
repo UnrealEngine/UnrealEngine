@@ -168,6 +168,7 @@ void FStatsLoadedState::AdvanceFrameForLoad( TArray<FStatMessage>& CondensedMess
 
 	CurrentGameFrame = AdvanceGameThread.GetValue_int64();
 	CurrentRenderFrame = CurrentGameFrame;
+	CurrentEndOfPipeFrame = CurrentGameFrame;
 
 	if (CurrentGameFrame > MaxFrameSeen)
 	{
