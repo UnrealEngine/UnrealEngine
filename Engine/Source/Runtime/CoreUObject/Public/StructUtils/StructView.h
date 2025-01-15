@@ -144,7 +144,7 @@ public:
 
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
 	TStructView(T& InStruct)
-		: FStructView(TBaseStructure<T>::Get(), reinterpret_cast<uint8*>(&InStruct))
+		: FStructView(T::StaticStruct(), reinterpret_cast<uint8*>(&InStruct))
 	{}
 
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
@@ -345,8 +345,8 @@ struct TConstStructView : FConstStructView
 	explicit TConstStructView() = default;
 
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>
-	TConstStructView(const BaseStructT& InStruct)
-		: FConstStructView(TBaseStructure<T>::Get(), reinterpret_cast<const uint8*>(&InStruct))
+	TConstStructView(const T& InStruct)
+		: FConstStructView(T::StaticStruct(), reinterpret_cast<const uint8*>(&InStruct))
 	{}
 
 	template<typename T = BaseStructT, typename = std::enable_if_t<std::is_base_of_v<BaseStructT, std::decay_t<T>>>>

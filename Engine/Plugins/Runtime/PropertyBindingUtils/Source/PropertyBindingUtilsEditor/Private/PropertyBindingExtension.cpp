@@ -1303,7 +1303,7 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 
 							if (PropertyInfoOverrides.IsEmpty())
 							{
-								InMenuBuilder.AddMenuEntry(FExecuteAction::CreateSP(InCachedBindingData, &FCachedBindingData::PromoteToParameter, PropertyName, TConstStructView(ContextStruct), TSharedPtr<const FPropertyInfoOverride>()),
+								InMenuBuilder.AddMenuEntry(FExecuteAction::CreateSP(InCachedBindingData, &FCachedBindingData::PromoteToParameter, PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct), TSharedPtr<const FPropertyInfoOverride>()),
 									MakeContextStructWidget(ContextStruct));
 							}
 							else
@@ -1320,7 +1320,7 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 														InCachedBindingData,
 														&FCachedBindingData::PromoteToParameter,
 														PropertyName,
-														TConstStructView(ContextStruct),
+														TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct),
 														PropertyInfoOverride),
 													MakeBindingPropertyInfoWidget(PropertyInfoOverride->TypeNameText, PropertyInfoOverride->PinType));
 											}
