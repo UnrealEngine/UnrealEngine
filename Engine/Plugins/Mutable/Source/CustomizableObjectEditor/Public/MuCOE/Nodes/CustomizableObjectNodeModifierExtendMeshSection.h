@@ -30,6 +30,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EnableTags)
 	TArray<FString> Tags;
 
+	/** First LOD where the modifier is applied to. */
+	UPROPERTY(EditAnywhere, Category = LOD, meta = (ClampMin = 0, ClampMax = 255))
+	uint32 FirstLOD = 0;
+
 public:
 	
 	// Begin EdGraphNode interface

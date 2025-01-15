@@ -251,9 +251,9 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 		SurfNode->LODs.SetNum(LODCount);
 
-		for (int32 LODIndex=0; LODIndex<LODCount; ++LODIndex)
+		for (int32 LODIndex= TypedNodeExt->FirstLOD; LODIndex<LODCount; ++LODIndex)
 		{
-			GenerationContext.FromLOD = 0;
+			GenerationContext.FromLOD = TypedNodeExt->FirstLOD;
 			GenerationContext.CurrentLOD = LODIndex;
 
 			mu::Ptr<mu::NodeMesh> AddMeshNode;
