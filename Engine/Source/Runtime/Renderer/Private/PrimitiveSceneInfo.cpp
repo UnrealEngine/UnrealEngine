@@ -652,7 +652,7 @@ void FPrimitiveSceneInfo::CacheMeshDrawCommands(FScene* Scene, TArrayView<FPrimi
 			NumBatches, 
 			[&DrawListContexts, &DoWorkLambda](int32 Index)
 			{
-				FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 				DoWorkLambda(DrawListContexts[Index], Index);
 			},
 			EParallelForFlags::Unbalanced
@@ -772,7 +772,7 @@ void FPrimitiveSceneInfo::CacheNaniteMaterialBins(FScene* Scene, const TArrayVie
 				SceneInfos.Num(),
 				[Scene, &SceneInfos, bLumenEnabled](FNaniteMaterialListContext& Context, int32 Index)
 				{
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					BuildNaniteMaterialBins(Scene, SceneInfos[Index], bLumenEnabled, Context);
 				}
 			);
@@ -1187,7 +1187,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 				[Scene](int32 ContextIndex, int32 NumContexts) { return Scene; },
 				[Scene, &SceneInfos](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
 				{
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
 					FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
 					FRayTracingInstance RayTracingInstance;
@@ -1393,7 +1393,7 @@ void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScen
 	{
 		ParallelForTemplate(SceneInfos.Num(), [Scene, &SceneInfos](int32 Index)
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddStaticMeshes_DrawStaticElements, FColor::Magenta);
 			FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
 			// Cache the primitive's static mesh elements.

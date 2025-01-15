@@ -2013,7 +2013,7 @@ void FRDGBuilder::Execute()
 			{
 				ParallelExecute.TasksAwait->AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 				{
-					FOptionalTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
 					SetupDispatchPassExecute();
 
 				}, UE::Tasks::ETaskPriority::High));
@@ -2982,7 +2982,7 @@ void FRDGBuilder::SetupParallelExecute(TStaticArray<void*, MAX_NUM_GPUS> const& 
 		{
 			SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(TEXT("ParallelExecute (Await)"), FColor::Emerald, !bTaskModeAsync);
 			SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(TEXT("ParallelExecute (Async)"), FColor::Emerald, bTaskModeAsync);
-			FOptionalTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
 
 #if WITH_RHI_BREADCRUMBS
 			// Push all the CPU breadcrumbs this RDG builder is executing under

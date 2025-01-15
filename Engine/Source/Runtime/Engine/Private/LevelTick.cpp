@@ -1062,7 +1062,7 @@ void UWorld::SendAllEndOfFrameUpdates()
 	auto ParallelWork = [IsUsingParallelNotifyEvents](int32 Index)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DeferredRenderUpdates);
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 #if WITH_EDITOR
 		if (!IsInParallelGameThread() && IsInGameThread() && IsUsingParallelNotifyEvents)
 		{

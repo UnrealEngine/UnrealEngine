@@ -3846,7 +3846,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		PrepareViewStateTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [SceneUpdateInputs]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(PrepareViewRects);
-			FOptionalTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope TagScope(ETaskTag::EParallelRenderingThread);
 		
 			for (FSceneRenderer* Renderer : SceneUpdateInputs->Renderers)
 			{

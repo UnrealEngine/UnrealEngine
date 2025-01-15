@@ -1395,7 +1395,7 @@ void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex,
 
 		ParallelFor(TEXT("RenderAssetStreaming"), Packets.Num(), 1, [this, &Packets, &bWaitForMipFading, &bAsync](int32 PacketIndex)
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
 			for (int32 Index = Packets[PacketIndex].StartIndex; Index < Packets[PacketIndex].EndIndex; ++Index)
 			{
@@ -1784,7 +1784,7 @@ public:
 	}
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 		Manager->UpdateStreamingRenderAssets(StageIdx, NumUpdateStages, bWaitForMipFading, true);
 	}
 };

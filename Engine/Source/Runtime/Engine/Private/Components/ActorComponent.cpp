@@ -244,7 +244,7 @@ void FRegisterComponentContext::Process()
 		ParallelFor(AddPrimitiveBatches.Num(),
 			[&](int32 Index)
 			{
-				FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 				UPrimitiveComponent* Component = AddPrimitiveBatches[Index];
 
 				// AActor::PostRegisterAllComponents (called by AActor::IncrementalRegisterComponents) can trigger code 

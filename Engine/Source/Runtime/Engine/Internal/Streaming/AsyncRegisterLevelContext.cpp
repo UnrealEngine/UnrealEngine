@@ -338,7 +338,7 @@ void FAsyncAddPrimitiveQueue::FAddPrimitivesTask::Execute(const TArray<FPrimitiv
 
 	ParallelFor(Num, [&](int32 Index)
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 		UPrimitiveComponent* Component = GetComponent(Index);
 		FAddPrimitivesTask::Execute(Component, InScene, bAppCanEverRender);
 	});

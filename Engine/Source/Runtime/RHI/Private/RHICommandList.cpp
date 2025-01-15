@@ -565,7 +565,7 @@ void FRHICommandListExecutor::FTaskPipe::Execute(FTask* Task, FGraphEventRef con
 {
 	struct FParallelThreadScope
 	{
-		FOptionalTaskTagScope TaskTag;
+		FTaskTagScope TaskTag;
 		FParallelThreadScope()
 			: TaskTag(ETaskTag::EParallelRhiThread)
 		{}
@@ -576,7 +576,7 @@ void FRHICommandListExecutor::FTaskPipe::Execute(FTask* Task, FGraphEventRef con
 		// This lock is used to implement StallRHIThread()
 		FScopeLock StallCSLock;
 
-		TOptional<FOptionalTaskTagScope> TaskTag;
+		TOptional<FTaskTagScope> TaskTag;
 
 		// Task threads acting as the RHI thread must take ownership of the RHI before calling platform APIs.
 		TOptional<FScopedRHIThreadOwnership> ThreadOwnershipScope;

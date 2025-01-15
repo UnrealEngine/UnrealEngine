@@ -1215,7 +1215,7 @@ void FRelevancePacket::LaunchComputeRelevanceTask()
 
 		ComputeRelevanceTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			FDynamicPrimitiveIndexList DynamicPrimitiveIndexList;
 			ComputeRelevance(DynamicPrimitiveIndexList);
 
@@ -2127,7 +2127,7 @@ void FComputeAndMarkRelevance::Finalize()
 	{
 		ParallelFor(Packets.Num(), [this](int32 Index)
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			FDynamicPrimitiveIndexList DynamicPrimitiveIndexList;
 
 			FRelevancePacket* Packet = Packets[Index];
@@ -3136,7 +3136,7 @@ void FGPUOcclusionParallelPacket::LaunchOcclusionCullTask()
 
 	Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &TaskConfig]
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
 		FPrimitiveIndexList PrimitiveIndexList;
 		const FOcclusionCullResult Result = OcclusionCullTask(PrimitiveIndexList);
@@ -3539,7 +3539,7 @@ FVisibilityViewPacket::FVisibilityViewPacket(FVisibilityTaskData& InTaskData, FS
 				// Launch a follow-up task to finalize occlusion results after all occlusion packets have completed.
 				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 				{
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					Relevance.CommandPipe.ReleaseNumCommands(1);
 					OcclusionCull.ContextIfParallel->Finalize();
 
@@ -3712,7 +3712,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 					TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_AlwaysVisible);
 					SCOPE_CYCLE_COUNTER(STAT_UpdateAlwaysVisible);
 
-					FOptionalTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 					UpdateAlwaysVisible(Scene, View, Flags, TaskConfig, TaskIndex, CurrentWorldTime);
 
 				}, PrerequisiteTask, TaskConfig.TaskPriority, UE::Tasks::EExtendedTaskPriority::None));
@@ -3733,7 +3733,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Flags, MaxDrawDistanceScale, HLODState, VisibleNodes, TaskIndex]() mutable
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_FrustumCull);
-					FOptionalTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 					int32 NumCulledPrimitives = FrustumCull(Scene, View, Flags, MaxDrawDistanceScale, HLODState, VisibleNodes, TaskConfig, TaskIndex);
 
 					FPrimitiveRange PrimitiveRange;
@@ -3798,7 +3798,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 		ParallelFor(TaskConfig.AlwaysVisible.NumTasks, [this, Flags, CurrentWorldTime](int32 TaskIndex)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_AlwaysVisible);
-			FOptionalTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 			UpdateAlwaysVisible(Scene, View, Flags, TaskConfig, TaskIndex, CurrentWorldTime);
 
 		}, bSingleThreaded);
@@ -3806,7 +3806,7 @@ void FVisibilityViewPacket::BeginInitVisibility()
 		ParallelFor(TaskConfig.FrustumCull.NumTasks, [this, Flags, MaxDrawDistanceScale, HLODState, VisibleNodes](int32 TaskIndex)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SceneVisibility_FrustumCull);
-			FOptionalTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 			int32 NumCulledPrimitives = FrustumCull(Scene, View, Flags, MaxDrawDistanceScale, HLODState, VisibleNodes, TaskConfig, TaskIndex);
 			TaskConfig.FrustumCull.NumCulledPrimitives.fetch_add(NumCulledPrimitives, std::memory_order_relaxed);
 
@@ -3929,7 +3929,7 @@ UE::Tasks::FTask FDynamicMeshElementContext::LaunchAsyncTask(FDynamicPrimitiveIn
 {
 	return Pipe.Launch(UE_SOURCE_LOCATION, [this, PrimitiveIndexQueue]
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 		FDynamicPrimitiveIndex PrimitiveIndex;
 
 		while (PrimitiveIndexQueue->Pop(PrimitiveIndex))
@@ -4314,7 +4314,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 	Tasks.LightVisibility.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 		SceneRenderer.ComputeLightVisibility();
 
 	}, TaskConfig.TaskPriority));
@@ -4336,7 +4336,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 			Tasks.BeginInitVisibility.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewPacket]
 			{
-				FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 				ViewPacket.BeginInitVisibility();
 
 			}, BeginInitVisibilityPrerequisites, TaskConfig.TaskPriority));
@@ -4678,7 +4678,7 @@ void FVisibilityTaskData::FinishGatherDynamicMeshElements(FExclusiveDepthStencil
 
 	Tasks.MeshPassSetup = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, BasePassDepthStencilAccess, &InstanceCullingManager]
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 		SetupMeshPasses(BasePassDepthStencilAccess, InstanceCullingManager);
 
 	}, TaskConfig.TaskPriority);

@@ -712,7 +712,7 @@ public:
  *
  * @param CtorSignature InTag the Tag to use
  */
-class FOptionalTaskTagScope : public FTaskTagScope
+class UE_DEPRECATED(5.6, "Use FTaskTagScope instead which is now always optional by default.") FOptionalTaskTagScope : public FTaskTagScope
 {
 public:
 	FOptionalTaskTagScope(ETaskTag InTag = ETaskTag::ENone) : FTaskTagScope(InTag)

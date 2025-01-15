@@ -1239,7 +1239,7 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 
 			ParallelForTemplate(TEXT("GPUScene Upload Primitives Task"), TaskContext.NumPrimitiveDataUploads, 1, [&TaskContext, &UploadDataSourceAdapter](int32 ItemIndex)
 			{
-				FOptionalTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
 				FVector4f* DstData = static_cast<FVector4f*>(TaskContext.PrimitiveUploader->GetRef(ItemIndex));
 				UploadDataSourceAdapter.GetPrimitiveShaderData(ItemIndex, DstData);

@@ -307,7 +307,7 @@ void FShadowMapPendingTexture::CreateUObjects()
 
 void FShadowMapPendingTexture::StartEncoding(const FStaticLightingBuildContext* LightingContext, ITextureCompressorModule* Compressor)
 {
-	FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+	FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
 	// Create the shadow-map texture.
 	CreateUObjects();

@@ -959,7 +959,7 @@ void FRealtimeGPUProfiler::EndFrame(FRHICommandListImmediate& RHICmdList)
 			// since RDG scopes reference the profiler events by raw pointer.
 			CleanUpTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Frame = MoveTemp(*FramePtr)] () mutable
 			{
-				FOptionalTaskTagScope TaskTag(ETaskTag::EParallelRenderingThread);
+				FTaskTagScope TaskTag(ETaskTag::EParallelRenderingThread);
 				Frame = {};
 
 			}, MakeArrayView({ CleanUpTask, FRDGBuilder::GetAsyncDeleteTask() }), UE::Tasks::ETaskPriority::High, UE::Tasks::EExtendedTaskPriority::Inline);

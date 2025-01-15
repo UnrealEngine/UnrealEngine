@@ -2679,7 +2679,7 @@ UE::Tasks::FTask LaunchSceneRenderTask(const TCHAR* DebugName, LambdaType&& Lamb
 
 	return UE::Tasks::Launch(DebugName, [Lambda = Forward<LambdaType&&>(Lambda)] () mutable
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			Lambda();
 		}, 
 		Forward<PrerequisiteTaskCollectionType&&>(Prerequisites),
@@ -2695,7 +2695,7 @@ UE::Tasks::FTask LaunchSceneRenderTask(const TCHAR* DebugName, LambdaType&& Lamb
 
 	return UE::Tasks::Launch(DebugName, [Lambda = Forward<LambdaType&&>(Lambda)] () mutable
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			Lambda();
 		},
 		TaskPriority,
@@ -2710,7 +2710,7 @@ UE::Tasks::TTask<ReturnType> LaunchSceneRenderTask(const TCHAR* DebugName, Lambd
 
 	return UE::Tasks::Launch(DebugName, [Lambda = Forward<LambdaType&&>(Lambda)] () mutable
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			return Lambda();
 		},
 		Forward<PrerequisiteTaskCollectionType&&>(Prerequisites),

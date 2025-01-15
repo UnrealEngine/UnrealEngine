@@ -90,7 +90,7 @@ public:
 		{
 			Pipe.Launch(Pipe.GetDebugName(), [this]
 			{
-				FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 				SCOPED_NAMED_EVENT_TCHAR(Pipe.GetDebugName(), FColor::Magenta);
 
 				TArray<CommandType, SceneRenderingAllocator> Commands;

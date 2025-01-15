@@ -593,7 +593,7 @@ UE::Tasks::FTask FRDGBuilder::AddSetupTask(
 
 	auto OuterLambda = [TaskLambda = MoveTemp(TaskLambda)]() mutable
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 		TaskLambda();
 	};
 
@@ -684,7 +684,7 @@ UE::Tasks::FTask FRDGBuilder::AddCommandListSetupTask(
 
 	auto OuterLambda = [this, TaskLambda = MoveTemp(TaskLambda), RHICmdListTask, bAllocateCommandListForTask]() mutable
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
 		if (bAllocateCommandListForTask)
 		{

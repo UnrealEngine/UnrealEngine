@@ -1274,7 +1274,7 @@ void DispatchBasePass(
 
 				UE::Tasks::Launch(UE_SOURCE_LOCATION, [RHICmdListTask, Intermediates = MoveTemp(Intermediates), &ShadingCommands, ShaderBundle, ViewRect, DataByteOffset, ShadingConfig]
 				{
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TRACE_CPUPROFILER_EVENT_SCOPE(RecordBundleShadingCommandsTask);
 					DispatchComputeShaderBundle(*RHICmdListTask, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, DataByteOffset);
 					RHICmdListTask->FinishRecording();
@@ -1298,7 +1298,7 @@ void DispatchBasePass(
 
 					UE::Tasks::Launch(UE_SOURCE_LOCATION, [RHICmdListTask, &ShadingCommands, Intermediates = Intermediates, IndirectArgsStride, DataByteOffset, StartIndex, NumCommands, ShadingConfig]
 					{
-						FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+						FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 						TRACE_CPUPROFILER_EVENT_SCOPE(RecordShadingCommandsTask);
 
 						for (int32 CommandIndex = 0; CommandIndex < NumCommands; ++CommandIndex)
@@ -2267,7 +2267,7 @@ void FNaniteShadingPipelines::ComputeRelevance(ERHIFeatureLevel::Type InFeatureL
 				ShadingIdList.Num(),
 				[this, InFeatureLevel](FRelevanceContext& Context, int32 Index)
 				{
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					const FNaniteShadingPipelines::FShadingId& ShadingId = ShadingIdList[Index];
 					ComputeMaterialRelevance_Thread(InFeatureLevel, PipelineMap, ShadingId, Context.MaterialRelevance);
 				}

@@ -4633,7 +4633,7 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 		TEXT("SetupShadowDepthView"), ShadowsToSetupViews.Num(), SetupShadowDepthViewBatchSize,
 		[this, ShadowsToSetupViews](int32 Index)
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			ShadowsToSetupViews[Index]->SetupShadowDepthView(this);
 		},
 		GSupportsParallelRenderingTasksWithSeparateRHIThread ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread
@@ -4713,7 +4713,7 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 					MeshCollector->GetPipe().Launch(UE_SOURCE_LOCATION,
 						[this, &TaskData, MeshCollector]() mutable
 				{
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TArray<const FSceneView*> LocalViews;
 					LocalViews.AddZeroed(1);
 
@@ -4759,7 +4759,7 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 
 		TaskData.SetupMeshPassTask.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &TaskData, SerialPass] () mutable
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 			TRACE_CPUPROFILER_EVENT_SCOPE(SetupShadowMeshPass);
 
 			TArray<const FSceneView*> LocalViews;
@@ -4828,7 +4828,7 @@ struct FGatherShadowPrimitivesPacket
 
 	void AnyThreadTask(FDynamicShadowsTaskData& TaskData)
 	{
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
 		const int32 NumPreShadows = TaskData.PreShadows.Num();
 		const int32 NumVDWSShadows = TaskData.ViewDependentWholeSceneShadows.Num();
@@ -5116,7 +5116,7 @@ struct FGatherShadowPrimitivesPrepareTask
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
 		SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesPrepareTask", FColor::Green);
-		FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
 		if (TaskData.bMultithreadedCreateAndFilterShadows)
 		{
@@ -5167,7 +5167,7 @@ struct FGatherShadowPrimitivesPrepareTask
 			FGraphEventRef FinalizeTask = FFunctionGraphTask::CreateAndDispatchWhenReady([TaskData = &TaskData]()
 				{
 					SCOPED_NAMED_EVENT_TEXT("FGatherShadowPrimitivesFinalizeTask", FColor::Green);
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
 					// Reserve only once up to total number of elements gathered from stats to avoid reallocations, especially important for really dense scenes
 					TaskData->PresizeViewDependentWholeSceneShadows();
@@ -5194,7 +5194,7 @@ struct FGatherShadowPrimitivesPrepareTask
 				FFunctionGraphTask::CreateAndDispatchWhenReady([TaskData = &TaskData]
 					{
 						SCOPED_NAMED_EVENT_TEXT("GatherShadowDynamicMeshElements", FColor::Green);
-						FOptionalTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+						FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 						TaskData->SceneRenderer->GatherShadowDynamicMeshElements(*TaskData);
 					},
 					TStatId(),

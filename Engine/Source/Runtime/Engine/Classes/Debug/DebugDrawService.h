@@ -39,7 +39,7 @@ private:
 	 *		primitives added in batch through
 	 *			ParallelFor(AddPrimitiveBatches.Num(), [&](int32 Index)
 	 *			{
-	 *				FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+	 *				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 	 *				Scene->AddPrimitive(...);
 	 *			}
 	 *		or

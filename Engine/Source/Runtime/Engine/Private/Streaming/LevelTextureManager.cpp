@@ -223,7 +223,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 				LevelContext.SetForceNoUseBuiltData(true);
 				ParallelFor(TEXT("PreAddComponents"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
 				{
-					FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+					FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 					const UPrimitiveComponent* Primitive = UnprocessedComponents[UnprocessedComponentCount - Index - 1];
 					FRenderAssetInstanceState::PreAddComponent(Primitive, LevelContext, MaxTextureUVDensity, Payloads[Index]);
 				});
@@ -320,7 +320,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 					LevelContext.SetForceNoUseBuiltData(true);
 					ParallelFor(TEXT("PreAddComponents"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
 					{
-						FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+						FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 						FRenderAssetInstanceState::PreAddComponent(PendingComponents[Index], LevelContext, MaxTextureUVDensity, Payloads[Index]);
 					});
 					LevelContext.SetForceNoUseBuiltData(false);

@@ -117,7 +117,7 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 			Payloads.SetNum(ToProcessComponentCount);
 			ParallelFor(TEXT("PreAddComponentsIgnoreBounds"), ToProcessComponentCount, MinBatchSize, [&](int32 Index)
 			{
-				FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+				FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 				const UPrimitiveComponent* Component = PendingComponents[Index];
 				check(Component);
 				if (!Component->bAttachedToStreamingManagerAsDynamic && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))

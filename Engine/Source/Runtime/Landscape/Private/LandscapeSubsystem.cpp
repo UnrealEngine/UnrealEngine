@@ -1003,7 +1003,7 @@ TArray<TTuple<ALandscapeProxy*, UE::Landscape::EOutdatedDataFlags>> ULandscapeSu
 	TArray<ProxyAndFlagsArray> TaskContexts;
 	ParallelForWithTaskContext(TaskContexts, Proxies.Num(), [this, InMatchingOutdatedDataFlags, bInMustMatchAllFlags](ProxyAndFlagsArray& InTaskContext, int32 InIndex)
 		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 			ALandscapeProxy* ValidProxy = Proxies[InIndex].Get();
 			const UE::Landscape::EOutdatedDataFlags ProxyOutdatedDataFlags = ValidProxy->GetOutdatedDataFlags();
 
