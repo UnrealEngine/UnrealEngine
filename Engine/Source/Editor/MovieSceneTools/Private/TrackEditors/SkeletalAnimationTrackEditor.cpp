@@ -1308,7 +1308,7 @@ bool FSkeletalAnimationTrackEditor::CanCreatePoseAsset(FGuid InObjectBinding) co
 		return GlobalClassFilter->IsClassAllowed(ClassViewerOptions, UPoseAsset::StaticClass(), ClassFilterFuncs);
 	}
 
-	return false;
+	return true;
 }
 
 FSkeletalAnimationTrackEditor::FSkeletalAnimationTrackEditor( TSharedRef<ISequencer> InSequencer )
