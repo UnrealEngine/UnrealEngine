@@ -52,7 +52,7 @@
 #include "UObject/UnrealNames.h"
 
 #ifndef ENABLE_PAKFILE_USE_DIRECTORY_TREE
-#define ENABLE_PAKFILE_USE_DIRECTORY_TREE 0
+#define ENABLE_PAKFILE_USE_DIRECTORY_TREE 1
 #endif
 
 class FChunkCacheWorker;
