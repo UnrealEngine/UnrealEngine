@@ -2,6 +2,7 @@
 
 #include "Conditions/StateTreeObjectConditions.h"
 #include "StateTreeExecutionContext.h"
+#include "StateTreeNodeDescriptionHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeObjectConditions)
 
@@ -19,6 +20,18 @@ bool FStateTreeObjectIsValidCondition::TestCondition(FStateTreeExecutionContext&
 	return bResult ^ bInvert;
 }
 
+#if WITH_EDITOR
+FText FStateTreeObjectIsValidCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
+{
+	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(bInvert, Formatting);
+	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
+		? LOCTEXT("ObjectIsValidConditionsRich", "{EmptyOrNot}<s>Is Object Valid</>")
+		: LOCTEXT("ObjectIsValidCondition", "{EmptyOrNot}Is Object Valid");
+	return FText::FormatNamed(Format,
+		TEXT("EmptyOrNot"), InvertText);
+}
+#endif
+
 //----------------------------------------------------------------------//
 //  FStateTreeCondition_ObjectEquals
 //----------------------------------------------------------------------//
@@ -29,6 +42,18 @@ bool FStateTreeObjectEqualsCondition::TestCondition(FStateTreeExecutionContext& 
 	const bool bResult = InstanceData.Left == InstanceData.Right;
 	return bResult ^ bInvert;
 }
+
+#if WITH_EDITOR
+FText FStateTreeObjectEqualsCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
+{
+	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(bInvert, Formatting);
+	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
+		? LOCTEXT("ObjectEqualsConditionRich", "{EmptyOrNot}<s>Is Object Equals</>")
+		: LOCTEXT("ObjectEqualsCondition", "{EmptyOrNot}Is Object Equals");
+	return FText::FormatNamed(Format,
+		TEXT("EmptyOrNot"), InvertText);
+}
+#endif
 
 //----------------------------------------------------------------------//
 //  FStateTreeCondition_ObjectIsChildOfClass
@@ -41,5 +66,17 @@ bool FStateTreeObjectIsChildOfClassCondition::TestCondition(FStateTreeExecutionC
 						&& InstanceData.Object->GetClass()->IsChildOf(InstanceData.Class);
 	return bResult ^ bInvert;
 }
+
+#if WITH_EDITOR
+FText FStateTreeObjectIsChildOfClassCondition::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
+{
+	const FText InvertText = UE::StateTree::DescHelpers::GetInvertText(bInvert, Formatting);
+	const FText Format = (Formatting == EStateTreeNodeFormatting::RichText)
+		? LOCTEXT("ObjectIsValidConditionsRich", "{EmptyOrNot}<s>Is Child Of Class</>")
+		: LOCTEXT("ObjectIsValidCondition", "{EmptyOrNot}Is Child Of Class");
+	return FText::FormatNamed(Format,
+		TEXT("EmptyOrNot"), InvertText);
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

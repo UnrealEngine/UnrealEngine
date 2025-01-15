@@ -29,8 +29,15 @@ struct STATETREEMODULE_API FStateTreeObjectIsValidCondition : public FStateTreeC
 		: bInvert(InInverts == EStateTreeCompare::Invert)
 	{}
 
-	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+#if WITH_EDITOR
+	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+#endif
 
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	bool bInvert = false;
@@ -64,8 +71,15 @@ struct STATETREEMODULE_API FStateTreeObjectEqualsCondition : public FStateTreeCo
 		: bInvert(InInverts == EStateTreeCompare::Invert)
 	{}
 
-	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+#if WITH_EDITOR
+	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+#endif
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bInvert = false;
@@ -99,8 +113,15 @@ struct STATETREEMODULE_API FStateTreeObjectIsChildOfClassCondition : public FSta
 		: bInvert(InInverts == EStateTreeCompare::Invert)
 	{}
 
-	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
 	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+#if WITH_EDITOR
+		virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+#endif
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bInvert = false;
