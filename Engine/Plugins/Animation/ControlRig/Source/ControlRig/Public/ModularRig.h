@@ -71,7 +71,7 @@ public:
 	TMap<FName, FRigVMExternalVariable> VariableBindings;
 
 	TArray<FRigModuleInstance*> CachedChildren;
-	mutable const FRigConnectorElement* PrimaryConnector = nullptr;
+	mutable FCachedRigElement PrimaryConnector;
 
 	FString GetShortName() const;
 	FString GetLongName() const

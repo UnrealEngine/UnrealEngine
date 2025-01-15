@@ -169,15 +169,16 @@ const FRigModuleInstance* FRigModuleInstance::GetRootModule() const
 
 const FRigConnectorElement* FRigModuleInstance::FindPrimaryConnector() const
 {
-	if(PrimaryConnector)
-	{
-		return PrimaryConnector;
-	}
-	
 	if(const UControlRig* Rig = GetRig())
 	{
 		if(const URigHierarchy* Hierarchy = Rig->GetHierarchy())
 		{
+			PrimaryConnector.UpdateCache(Hierarchy);
+			if(PrimaryConnector.IsValid())
+			{
+				return Cast<FRigConnectorElement>(PrimaryConnector.GetElement());
+			}
+	
 			const FString MyModulePath = GetPath();
 			const TArray<FRigConnectorElement*> AllConnectors = Hierarchy->GetConnectors();
 			for(const FRigConnectorElement* Connector : AllConnectors)
@@ -189,8 +190,8 @@ const FRigConnectorElement* FRigModuleInstance::FindPrimaryConnector() const
 					{
 						if(ModulePath.Equals(MyModulePath, ESearchCase::IgnoreCase))
 						{
-							PrimaryConnector = Connector;
-							return PrimaryConnector;
+							PrimaryConnector.UpdateCache(Connector->GetKey(), Hierarchy);
+							return Cast<FRigConnectorElement>(PrimaryConnector.GetElement());
 						}
 					}
 				}
@@ -636,6 +637,7 @@ void UModularRig::ResetModules(bool bDestroyModuleRigs)
 	for (FRigModuleInstance& Module : Modules)
 	{
 		Module.CachedChildren.Reset();
+		Module.PrimaryConnector.Reset();
 
 		if(bDestroyModuleRigs)
 		{
@@ -761,11 +763,19 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TS
 		return nullptr;
 	}
 
-	FRigModuleInstance& NewModule = Modules.Add_GetRef(FRigModuleInstance());
-	NewModule.Name = InModuleName;
+	// InParent ptr will become invalid once we add the new module in the Modules array
+	// Get the information we need before that.
+	FString ParentPath;
 	if (InParent)
 	{
-		NewModule.ParentPath = InParent->GetPath();
+		ParentPath = InParent->GetPath();
+	}
+
+	FRigModuleInstance& NewModule = Modules.Add_GetRef(FRigModuleInstance());
+	NewModule.Name = InModuleName;
+	if (!ParentPath.IsEmpty())
+	{
+		NewModule.ParentPath = ParentPath;
 	}
 	const FString Name = NewModule.GetPath();
 
