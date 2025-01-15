@@ -9,8 +9,11 @@
 #include "UniversalObjectLocatorFragmentDebugging.h"
 #include "UniversalObjectLocatorRegistry.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectThreadContext.h"
 #include "Containers/SparseArray.h"
+#include "Logging/MessageLog.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/UObjectToken.h"
 #include "Templates/AlignmentTemplates.h"
 
 #define LOCTEXT_NAMESPACE "UOL"
@@ -649,8 +652,16 @@ bool FUniversalObjectLocatorFragment::Serialize(FArchive& Ar)
 				Reset();
 
 				// Big error - what do we do?
-				UE_LOG(LogUniversalObjectLocator, Error, TEXT("WARNING: POTENTIAL DATA LOSS! Universal Object Reference FragmentType %s is not recognized! This reference will be lost if re-saved."), *FragmentTypeID.ToString());
-				checkf(false, TEXT("WARNING: POTENTIAL DATA LOSS! Universal Object Reference FragmentType %s! This reference will be lost if re-saved."), *FragmentTypeID.ToString());
+				FMessageLog Log("UOL");
+				TSharedRef<FTokenizedMessage> Message = Log.Error(FText::Format(LOCTEXT("DataLossWarning", "WARNING: POTENTIAL DATA LOSS! Universal Object Reference FragmentType {0}! This reference will be lost if re-saved."), FText::FromString(FragmentTypeID.ToString())));
+
+				FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+				if (SerializeContext && SerializeContext->SerializedObject)
+				{
+					Message->AddToken(FUObjectToken::Create(SerializeContext->SerializedObject));
+				}
+
+				Log.Open(EMessageSeverity::Error);
 
 				// Deserialize an empty payload so we don't corrupt the serialization data
 				FUniversalObjectLocatorEmptyPayload Empty;

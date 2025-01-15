@@ -22,6 +22,7 @@ public class UniversalObjectLocatorEditor : ModuleRules
 				"CoreUObject",
 				"EditorWidgets",
 				"Engine",
+				"MessageLog",
 				"PropertyEditor",
 				"SceneOutliner",
 				"Slate",

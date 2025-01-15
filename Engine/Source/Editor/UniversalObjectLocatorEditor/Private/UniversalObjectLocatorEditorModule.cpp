@@ -11,6 +11,8 @@
 
 #include "ISequencerModule.h"
 
+#include "MessageLogModule.h"
+
 namespace UE::UniversalObjectLocator
 {
 
@@ -25,6 +27,9 @@ void FUniversalObjectLocatorEditorModule::StartupModule()
 		RegisterLocatorEditor("AnimInstance", MakeShared<FAnimInstanceLocatorEditor>());
 		RegisterLocatorEditor("Asset", MakeShared<FAssetLocatorEditor>());
 	}
+
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	MessageLogModule.RegisterLogListing("UOL", NSLOCTEXT("UOL", "UOLMessageLabel", "Universal Object Locator"));
 }
 
 void FUniversalObjectLocatorEditorModule::ShutdownModule()
