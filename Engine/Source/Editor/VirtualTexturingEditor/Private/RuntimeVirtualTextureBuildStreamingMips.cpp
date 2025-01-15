@@ -168,8 +168,16 @@ namespace RuntimeVirtualTexture
 			return true;
 		}
 
+		if (!InComponent->IsRegistered())
+		{
+			UE_LOG(LogVirtualTexturing, Error, TEXT("Trying to build streaming mips for a component (from actor %s) that is not registered. It will be ignored"), *InComponent->GetOwner()->GetActorNameOrLabel());
+			return false;
+		}
+
 		URuntimeVirtualTexture* RuntimeVirtualTexture = InComponent->GetVirtualTexture();
 		FSceneInterface* Scene = InComponent->GetScene();
+		checkf(Scene != nullptr, TEXT("Trying to build streaming mips for a component (from actor %s) that doesn't have a valid scene"), *InComponent->GetOwner()->GetActorNameOrLabel());
+
 		const uint32 VirtualTextureSceneIndex = RuntimeVirtualTexture::GetRuntimeVirtualTextureSceneIndex_GameThread(InComponent);
 		const FTransform Transform = InComponent->GetComponentTransform();
 		const FBox Bounds = InComponent->Bounds.GetBox();
@@ -210,7 +218,7 @@ namespace RuntimeVirtualTexture
 
 		int64 RenderTileResourcesBytes = RenderTileResources.GetTotalSizeBytes();
 
-		UE_LOG(LogVirtualTexturing,Display,TEXT("Allocating %uMiB for RenderTileResourcesBytes"),(uint32)(RenderTileResourcesBytes/(1024*1024)));
+		UE_LOG(LogVirtualTexturing, Display, TEXT("Allocating %uMiB for RenderTileResourcesBytes"),(uint32)(RenderTileResourcesBytes/(1024*1024)));
 
 		// Final pixels will contain image data for each virtual texture layer in order
 		TArray64<uint8> FinalPixels;
@@ -344,7 +352,8 @@ namespace RuntimeVirtualTexture
 		TArray<URuntimeVirtualTextureComponent*> Components[2];
 		for (URuntimeVirtualTextureComponent* Component : InParams.Components)
 		{
-			if (Component->GetWorld() == InParams.World)
+			check(Component->GetWorld() == InParams.World);
+			if (Component->IsRegistered())
 			{
 				if (HasStreamedMips(CurShadingPath, Component))
 				{
@@ -355,6 +364,10 @@ namespace RuntimeVirtualTexture
 				{
 					Components[1].Add(Component);
 				}
+			}
+			else
+			{
+				UE_LOG(LogVirtualTexturing, Error, TEXT("Trying to build streaming mips for a component (from actor %s) that is not registered. It will be ignored"), *Component->GetOwner()->GetActorNameOrLabel());
 			}
 		}
 
