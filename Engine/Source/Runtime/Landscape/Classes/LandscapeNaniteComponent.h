@@ -31,6 +31,7 @@ namespace UE::Landscape::Nanite
 	};
 
 	// Context for an Async Static Mesh (nanite) build
+	// Also serving double duty as input parameter bag for ExportToRawMeshDataCopy
 	struct FAsyncBuildData
 	{
 		using ComponentDataMap = TMap<ULandscapeComponent*, FAsyncComponentData>;
@@ -48,11 +49,32 @@ namespace UE::Landscape::Nanite
 		FStaticMeshSourceModel* SourceModel = nullptr;
 		TSharedPtr<FStaticMeshAttributes> MeshAttributes;
 
+		// event triggered when this build is complete (only used in the async case)
+		FGraphEventRef BuildCompleteEvent;
+
 		int32 LOD = 0;
 
-		bool bExportResult = false;
-		bool bIsComplete = false;
-		bool bCancelled = false;
+		std::atomic<bool> bExportResult = false;
+		std::atomic<bool> bIsComplete = false;
+		std::atomic<bool> bCancelled = false;
+		std::atomic<bool> bStaticMeshNeedsToCallPostMeshBuild = false;	// true if we are waiting for the UStaticMesh PostMeshBuild async callback
+		FDelegateHandle PostMeshBuildDelegateHandle;					// post mesh build delegate handle (so we can remove it cleanly)
+
+		bool bWarnedStall = false;										// true if we've notified the user of a stall on this task
+
+		double TimeStamp_Requested = -1.0;								// when the Nanite build was requested
+		double TimeStamp_ExportMeshStart = -1.0;						// start of the export mesh task
+		double TimeStamp_ExportMeshEnd = -1.0;							// end of the export mesh task
+		double TimeStamp_StaticMeshBuildStart = -1.0;					// start of the mesh build task
+		double TimeStamp_StaticMeshBatchBuildStart = -1.0;				// call to UStaticMesh::BatchBuild
+		double TimeStamp_StaticMeshBatchBuildPostMeshBuildCall = -1.0;	// when we received the async PostMeshBuild callback (if async) - may be out of order
+		double TimeStamp_StaticMeshBuildEnd = -1.0;						// end of the mesh build task
+		double TimeStamp_LandscapeUpdateStart = -1.0;					// start of the LandscapeUpdate / CompleteStaticMesh call
+		double TimeStamp_LandscapeUpdateEnd = -1.0;						// end of the LandscapeUpdate / CompleteStaticMesh call
+		double TimeStamp_Complete = -1.0;								// time we marked the task bIsComplete
+		double TimeStamp_Cancelled = -1.0;								// first time that the pipeline realized the task was cancelled
+
+		bool CheckForStallAndWarn();
 	};
 }
 
@@ -126,7 +148,13 @@ public:
 	 */
 	LANDSCAPE_API bool InitializeForLandscape(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex);
 
-	LANDSCAPE_API FGraphEventRef InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, bool bInIsAsync, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex);
+	LANDSCAPE_API FGraphEventRef InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex);
+
+	UE_DEPRECATED(5.6, "Use the new version of InitializeForLandscapeAsync (above)")
+	LANDSCAPE_API FGraphEventRef InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, bool bInIsAsyncUNUSED, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
+	{
+		return InitializeForLandscapeAsync(Landscape, NewProxyContentId, InComponentsToExport, InNaniteComponentIndex);
+	}
 
 	/**
 	 * Ensures the cooked cached platform data of the Nanite static mesh is finished. It is necessary to ensure that StreamablePages are loaded from DDC

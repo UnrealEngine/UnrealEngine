@@ -410,12 +410,8 @@ void ULandscapeSubsystem::Deinitialize()
 	
 #if WITH_EDITOR
 	
-	while (NaniteBuildsInFlight != 0)
-	{
-		ENamedThreads::Type CurrentThread = FTaskGraphInterface::Get().GetCurrentThreadIfKnown();
-		FTaskGraphInterface::Get().ProcessThreadUntilIdle(CurrentThread);
-		FAssetCompilingManager::Get().ProcessAsyncTasks();
-	}
+	FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags::Default);
+	check(NaniteBuildsInFlight == 0);
 
 	delete PhysicalMaterialBuilder;
 	delete NotificationManager;
@@ -796,7 +792,18 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		}
 	}
 
-	NaniteMeshBuildEvents.RemoveAllSwap([](const FGraphEventRef& Ref) -> bool { return Ref->IsComplete(); });
+	for (auto It = NaniteMeshBuildStates.CreateIterator(); It; ++It)
+	{
+		UE::Landscape::Nanite::FAsyncBuildData& BuildState = It->Get();
+		if (BuildState.BuildCompleteEvent->IsComplete())
+		{
+			It.RemoveCurrentSwap();
+		}
+		else if (BuildState.CheckForStallAndWarn())
+		{
+			// build may be stalled (bug).  User has been warned, no need to do anything else (it may complete eventually...)
+		}
+	}
 
 	LastTickFrameNumber = FrameNumber;
 
@@ -1090,30 +1097,14 @@ void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, T
 		AsyncEvents.Add(LandscapeProxy->UpdateNaniteRepresentationAsync(nullptr));
 	}
 
+	// It's not clear what this GraphTask does -- it waits for all AsyncEvents to complete, does nothing, and no one depends on it.
 	FGraphEventRef WaitForAllNaniteUpdates = FFunctionGraphTask::CreateAndDispatchWhenReady([]() {},
 		TStatId(),
 		&AsyncEvents,
 		ENamedThreads::GameThread);
-	
-	int32 LastRemainingMeshes = NaniteBuildsInFlight.load();
-	int32 TotalMeshes = LastRemainingMeshes;
-	FScopedSlowTask SlowTask(TotalMeshes, (LOCTEXT("Landscape_BuildNanite", "Building Nanite Landscape Meshes")));
-	// todo [don.boogert] - need mechanism to abort all the current work here : the cancellation should also lead to a different final log message...
-	const bool bShowCancelButton = false;
-	SlowTask.MakeDialog(bShowCancelButton);
 
-	// we have to drain the game thread tasks and static mesh builds
-	while (NaniteBuildsInFlight != 0)
-	{
-		int32 Remaining = NaniteBuildsInFlight.load();
-		int32 MeshesProcessed = LastRemainingMeshes - Remaining;
-		LastRemainingMeshes = Remaining;
-
-		ENamedThreads::Type CurrentThread = FTaskGraphInterface::Get().GetCurrentThreadIfKnown();
-		FTaskGraphInterface::Get().ProcessThreadUntilIdle(CurrentThread);
-		FAssetCompilingManager::Get().ProcessAsyncTasks();
-		SlowTask.EnterProgressFrame(MeshesProcessed, FText::Format(LOCTEXT("Landscape_BuildNaniteProgress", "Building Nanite Landscape Mesh ({0} of {1})"), FText::AsNumber(TotalMeshes - LastRemainingMeshes), FText::AsNumber(SlowTask.TotalAmountOfWork)));
-	}
+	FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags::DisplaySlowTaskDialog);
+	check(NaniteBuildsInFlight == 0);
 
 	if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
 	{
@@ -1388,9 +1379,110 @@ FDateTime ULandscapeSubsystem::GetAppCurrentDateTime()
 }
 
 
+// deprecated
 void ULandscapeSubsystem::AddAsyncEvent(FGraphEventRef GraphEventRef)
 {
-	NaniteMeshBuildEvents.Add(GraphEventRef);
+}
+
+TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ULandscapeSubsystem::CreateTrackedNaniteBuildState(
+	ALandscapeProxy* LandscapeProxy, int32 InLODToExport, const TArray<ULandscapeComponent*>& InComponentsToExport)
+{
+	check(Proxies.Contains(LandscapeProxy)); // proxies should be registered before attempting to build nanite
+	TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> AsyncBuildData = LandscapeProxy->MakeAsyncNaniteBuildData(InLODToExport, InComponentsToExport);
+	AsyncBuildData->BuildCompleteEvent = FGraphEvent::CreateGraphEvent();
+	AsyncBuildData->TimeStamp_Requested = FPlatformTime::Seconds();
+	NaniteMeshBuildStates.Add(AsyncBuildData);
+	return AsyncBuildData;
+}
+
+bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags FinishFlags)
+{
+	check(IsInGameThread());
+
+	const int32 TotalMeshes = NaniteBuildsInFlight.load();
+
+	const bool bAllowCancel = EnumHasAnyFlags(FinishFlags, EFinishAllNaniteBuildsInFlightFlags::AllowCancel);
+
+	TOptional<FSlowTask> SlowTask;
+	if (EnumHasAnyFlags(FinishFlags, EFinishAllNaniteBuildsInFlightFlags::DisplaySlowTaskDialog))
+	{
+		SlowTask.Emplace(TotalMeshes, LOCTEXT("Landscape_BuildNanite", "Building Nanite Landscape Meshes"));
+
+		const bool bShowCancelButton = bAllowCancel;
+		SlowTask.GetValue().Initialize();
+		SlowTask.GetValue().MakeDialog(bShowCancelButton);
+	}
+
+	TArray<UObject*> IncompleteMeshes;
+
+	// we have to drain the game thread tasks and static mesh builds
+	bool bCancelled = false;
+	int32 LastRemainingMeshes = TotalMeshes;
+	while (AreNaniteBuildsInProgress())
+	{
+		int32 Remaining = NaniteBuildsInFlight.load();
+		int32 MeshesProcessed = LastRemainingMeshes - Remaining;
+		LastRemainingMeshes = Remaining;
+
+		if (SlowTask.IsSet())
+		{
+			SlowTask.GetValue().EnterProgressFrame(MeshesProcessed, FText::Format(LOCTEXT("Landscape_BuildNaniteProgress", "Building Nanite Landscape Mesh ({0} of {1})"),
+				FText::AsNumber(TotalMeshes - LastRemainingMeshes),
+				FText::AsNumber(TotalMeshes)));
+		}
+
+		// what does this do, exactly?
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+
+		IncompleteMeshes.Reset();
+		bool bAnyStalled = false;
+		bool bAnyNotStalled = false;
+		for (TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> AsyncBuildData : NaniteMeshBuildStates)
+		{
+			if (!AsyncBuildData->bIsComplete) // event IsComplete?
+			{
+				if (AsyncBuildData->CheckForStallAndWarn())
+				{
+					bAnyStalled = true;
+				}
+				else
+				{
+					bAnyNotStalled = true;
+				}
+				IncompleteMeshes.Add(AsyncBuildData->NaniteStaticMesh);
+			}
+		}
+
+		if (IncompleteMeshes.Num() > 0)
+		{
+			FAssetCompilingManager::Get().FinishCompilationForObjects(IncompleteMeshes);
+		}
+
+		const bool bCancelWhenAllStalled = false; // this is disabled (stall detection is not perfect) - for now we remain in the loop hoping it will complete.
+		if (bCancelWhenAllStalled && bAnyStalled && !bAnyNotStalled)
+		{
+			// all remaining meshes are stalled..
+			UE_LOG(LogLandscape, Warning, TEXT("Cancelling Nanite Build because it is taking too long, nanite meshes may not be up to date"));
+			bCancelled = true;
+			break;
+		}
+
+		if (bAllowCancel && SlowTask.IsSet() && SlowTask.GetValue().ShouldCancel())
+		{
+			// TODO [chris.tchou] Currently this just closes the dialog, but lets the tasks continue -- we should set the cancel flag in the outstanding tasks
+			// to early out, and test to make sure this doesn't leave anything hanging or in a bad state.
+			bCancelled = true;
+			break;
+		}
+	}
+
+	if (SlowTask.IsSet())
+	{
+		SlowTask.GetValue().Destroy();
+		SlowTask.Reset();	// should destroy and teardown the slow task
+	}
+
+	return !bCancelled && !AreNaniteBuildsInProgress();
 }
 
 int32 LiveRebuildNaniteOnModification = 0;

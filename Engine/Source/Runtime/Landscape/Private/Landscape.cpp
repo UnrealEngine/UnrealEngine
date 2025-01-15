@@ -196,6 +196,12 @@ static FAutoConsoleVariableRef CVarNaniteUpdateLag(
 	LandscapeNaniteBuildLag,
 	TEXT("Time to wait in seconds after the last landscape update before triggering a nanite rebuild"));
 
+float LandscapeNaniteStallDetectionTimeout = 3.0f * 60.0f;	// 3 minutes
+static FAutoConsoleVariableRef CVarNaniteStallDetectionTimeout(
+	TEXT("landscape.Nanite.StallDetectionTimeout"),
+	LandscapeNaniteStallDetectionTimeout,
+	TEXT("Time, in seconds, after which we consider a landscape nanite async build to have stalled or deadlocked."));
+
 static FAutoConsoleVariable CVarForceInvalidateNaniteOnLoad(
 	TEXT("landscape.ForceInvalidateNaniteOnLoad"),
 	false,
@@ -444,7 +450,7 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 
 			if (bNaniteContentDirty)
 			{
-				FGraphEventRef ComponentProcessTask = NaniteComponents[i]->InitializeForLandscapeAsync(this, NaniteContentId, Subsystem->IsMultithreadedNaniteBuildEnabled(), GatherSourceComponentsForNaniteComponent(i), i);
+				FGraphEventRef ComponentProcessTask = NaniteComponents[i]->InitializeForLandscapeAsync(this, NaniteContentId, GatherSourceComponentsForNaniteComponent(i), i);
 				SingleProxyDependencies.Add(ComponentProcessTask);
 			}
 
@@ -468,8 +474,6 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 		}
 
 		BatchBuildEvent = FFunctionGraphTask::CreateAndDispatchWhenReady([] {}, TStatId(), &UpdateDependencies, ENamedThreads::GameThread);
-
-
 	}
 	else
 	{
@@ -493,12 +497,8 @@ void ALandscapeProxy::UpdateNaniteRepresentation(const ITargetPlatform* InTarget
 
 	if (!Subsystem->IsMultithreadedNaniteBuildEnabled() || IsRunningCookCommandlet())
 	{
-		while (!GraphEvent->IsComplete())
-		{
-			ENamedThreads::Type CurrentThread = FTaskGraphInterface::Get().GetCurrentThreadIfKnown();
-			FTaskGraphInterface::Get().ProcessThreadUntilIdle(CurrentThread);
-			FAssetCompilingManager::Get().ProcessAsyncTasks();
-		}
+		Subsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
+		check(!Subsystem->AreNaniteBuildsInProgress());
 	}
 }
 
@@ -5519,20 +5519,10 @@ void ULandscapeInfo::UpdateNanite(const ITargetPlatform* InTargetPlatform)
 		return;
 	}
 
-	FGraphEventRef WaitForAllNaniteUpdates = FFunctionGraphTask::CreateAndDispatchWhenReady([]() {
-		},
-		TStatId(),
-			&AsyncEvents,
-			ENamedThreads::GameThread);
-
 	// we have to drain the game thread tasks and static mesh builds
 	ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
-	while (LandscapeSubsystem->AreNaniteBuildsInProgress())
-	{
-		ENamedThreads::Type CurrentThread = FTaskGraphInterface::Get().GetCurrentThreadIfKnown();
-		FTaskGraphInterface::Get().ProcessThreadUntilIdle(CurrentThread);
-		FAssetCompilingManager::Get().ProcessAsyncTasks();
-	}
+	LandscapeSubsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
+	check(!LandscapeSubsystem->AreNaniteBuildsInProgress());
 #endif //WITH_EDITOR
 
 }

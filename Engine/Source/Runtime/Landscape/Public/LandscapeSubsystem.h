@@ -56,6 +56,11 @@ namespace UE::Landscape
 	void LANDSCAPE_API BuildAll();
 	void LANDSCAPE_API BuildAll(EBuildFlags InBuildFlags);
 #endif // WITH_EDITOR
+
+	namespace Nanite
+	{
+		struct FAsyncBuildData;
+	}
 } // end of namespace UE::Landscape
 
 #if WITH_EDITOR
@@ -169,7 +174,21 @@ public:
 	FOnHeightmapStreamedDelegate& GetOnHeightmapStreamedDelegate() { return OnHeightmapStreamed; }
 	bool AnyViewShowCollisions() const { return bAnyViewShowCollisions; }  //! Returns true if any view has view collisions enabled.
 	FDateTime GetAppCurrentDateTime();
+
+	UE_DEPRECATED(5.6, "AddAsyncEvent is now deprecated")
 	LANDSCAPE_API void AddAsyncEvent(FGraphEventRef GraphEventRef);
+
+	TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> CreateTrackedNaniteBuildState(ALandscapeProxy* LandscapeProxy, int32 InLODToExport, const TArray<ULandscapeComponent*>& InComponentsToExport);
+
+	enum class EFinishAllNaniteBuildsInFlightFlags
+	{
+		Default = 0x00,
+		DisplaySlowTaskDialog = 0x01,
+		AllowCancel = 0x02,
+	};
+
+	// returns true if all nanite builds were completed (false if cancelled, or failed to complete)
+	bool FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags FinishFlags);
 
 	// Returns true if we should build nanite meshes in parallel asynchronously. 
 	bool IsMultithreadedNaniteBuildEnabled();
@@ -240,7 +259,7 @@ private:
 	FDateTime AppCurrentDateTime; // Represents FDateTime::Now(), at the beginning of the frame (useful to get a human-readable date/time that is fixed during the frame)
 	int32 LastTickFrameNumber = -1;
 
-	TArray<FGraphEventRef> NaniteMeshBuildEvents;
+	TArray<TSharedRef<UE::Landscape::Nanite::FAsyncBuildData>> NaniteMeshBuildStates;
 	float NumNaniteMeshUpdatesAvailable = 0.0f;
 
 	std::atomic<int32> NaniteBuildsInFlight;
