@@ -541,26 +541,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		return true;
 	}
 
-	void FixSkeletalMeshDescriptionColors(FMeshDescription& MeshDescription)
-	{
-		// FSkeletalMeshImportData::GetMeshDescription() will reinterpret our Wedge FColors as linear, and put those
-		// sRGB values disguised as linear into the mesh description. This also seems to disagree with the patch on
-		// cl 32791826, so here we have to fix that up and get our mesh description colors to be actually linear...
-		//
-		// This will hopefully go away once we have our own skinned mesh to FMeshDescription conversion function.
-		//
-		// Note: Weirdly enough skeletal meshes seem to put linear colors on VertexColor output, while static meshes
-		// put sRGB colors? Maybe this is why the comment above the change on 32791826 mentions to remove the ToFColor on
-		// StaticMeshBuilder? This is overall very confusing
-		FStaticMeshAttributes Attributes(MeshDescription);
-		TVertexInstanceAttributesRef<FVector4f> VertexColor = Attributes.GetVertexInstanceColors();
-		for (FVertexInstanceID VertexInstanceID : MeshDescription.VertexInstances().GetElementIDs())
-		{
-			const FColor ActualSRGB = FLinearColor(VertexColor[VertexInstanceID]).ToFColor(false);
-			VertexColor[VertexInstanceID] = FLinearColor{ActualSRGB};
-		}
-	}
-
 	void FixMaterialSlotNames(FMeshDescription& MeshDescription, const TArray<UsdUtils::FUsdPrimMaterialSlot>& MeshAssingmentSlots)
 	{
 		// Fixup material slot names to match the material that is assigned. For Interchange it is better to have the material
@@ -2711,25 +2691,18 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		FSkeletalMeshImportData SkelMeshImportData;
 		UsdUtils::FUsdPrimMaterialAssignmentInfo TempMaterialInfo;
-		bool bSuccess = UsdToUnreal::ConvertSkinnedMesh(SkinningQuery, SkelQuery, SkelMeshImportData, TempMaterialInfo, Options);
+		FMeshDescription TempMeshDescription;
+
+		pxr::UsdSkelSkinningQuery& PxrSkelSkinningQueryPtr = SkinningQuery;
+		pxr::UsdSkelSkeletonQuery& PxrSkelSkeletonQueryPtr = SkelQuery;
+
+		bool bSuccess = UsdToUnreal::ConvertGeomMesh(Prim, TempMeshDescription, TempMaterialInfo, Options, &PxrSkelSkinningQueryPtr, &PxrSkelSkeletonQueryPtr);
 		if (!bSuccess)
 		{
 			return false;
 		}
 
-		// TODO: Swap this code path with some function to directly convert a skinned USD mesh to MeshDescription.
-		// We need that on the other USD workflows as well, not only here...
-		//
-		// Note: This is also doubly bad because it internally recomputes tangents and normals, which will also
-		// be done by Interchange later..
-		const USkeletalMesh* UnusedSkelMesh = nullptr;
-		FSkeletalMeshBuildSettings* UnusedBuildSettings = nullptr;
-		FMeshDescription TempMeshDescription;
-		bSuccess = SkelMeshImportData.GetMeshDescription(UnusedSkelMesh, UnusedBuildSettings, TempMeshDescription);
-		if (!bSuccess)
-		{
-			return false;
-		}
+		OutMeshDescription = MoveTemp(TempMeshDescription);
 
 		UsdUtils::FUsdPrimMaterialAssignmentInfo* AssignmentPtr = &TempMaterialInfo;
 		if (bIsLODMesh)
@@ -2748,10 +2721,6 @@ namespace UE::InterchangeUsdTranslator::Private
 				AssignmentPtr = CachedInfo;
 			}
 		}
-
-		OutMeshDescription = MoveTemp(TempMeshDescription);
-
-		FixSkeletalMeshDescriptionColors(OutMeshDescription);
 
 		FixMaterialSlotNames(OutMeshDescription, AssignmentPtr->Slots);
 

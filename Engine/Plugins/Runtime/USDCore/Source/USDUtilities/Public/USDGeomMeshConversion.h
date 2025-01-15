@@ -22,6 +22,8 @@ PXR_NAMESPACE_OPEN_SCOPE
 	class UsdPrim;
 	class UsdShadeMaterial;
 	class UsdTyped;
+	class UsdSkelSkinningQuery;
+	class UsdSkelSkeletonQuery;
 PXR_NAMESPACE_CLOSE_SCOPE
 #endif	  // USE_USD_SDK
 
@@ -104,24 +106,31 @@ namespace UsdToUnreal
 	 * If a PrimvarToUVIndex mapping is provided in InOutMaterialAssignments, it will be used to remap the read
 	 * primvars into UV sets. Otherwise, a new PrimvarToUVIndex map will be constructed on-demand and assigned
 	 * to InOutMaterialAssignments instead.
+	 * If SkinningQuery and SkeletonQuery are provided we parse the Skeletal Attributes and fill the FMeshDescription accordingly.
 	 *
 	 * @param Mesh - Mesh prim to convert
 	 * @param InOutMeshDescription - Input/Output parameter that will be filled with the converted data
 	 * @param InOutMaterialAssignments - Input/Output parameter that will be filled with the material data extracted from Mesh
 	 * @param CommonOptions - Shared options used for the conversion
+	 * @param SkinningQuery - For computing Skinned Points, if the target and source data set is for a SkeletalMesh.
+	 * @param SkeletonQuery - For computing Skinned Points, if the target and source data set is for a SkeletalMesh. (primarily for MeshToSkeletonRestPose calculations)
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertGeomMesh(
 		const pxr::UsdGeomMesh& Mesh,
 		FMeshDescription& InOutMeshDescription,
 		UsdUtils::FUsdPrimMaterialAssignmentInfo& InOutMaterialAssignments,
-		const FUsdMeshConversionOptions& CommonOptions = FUsdMeshConversionOptions::DefaultOptions
+		const FUsdMeshConversionOptions& CommonOptions = FUsdMeshConversionOptions::DefaultOptions,
+		const pxr::UsdSkelSkinningQuery* SkinningQuery = nullptr,
+		const pxr::UsdSkelSkeletonQuery* SkeletonQuery = nullptr
 	);
 	USDUTILITIES_API bool ConvertGeomMesh(
 		const pxr::UsdPrim& MeshPrim,
 		FMeshDescription& InOutMeshDescription,
 		UsdUtils::FUsdPrimMaterialAssignmentInfo& InOutMaterialAssignments,
-		const FUsdMeshConversionOptions& CommonOptions = FUsdMeshConversionOptions::DefaultOptions
+		const FUsdMeshConversionOptions& CommonOptions = FUsdMeshConversionOptions::DefaultOptions,
+		const pxr::UsdSkelSkinningQuery* SkinningQuery = nullptr,
+		const pxr::UsdSkelSkeletonQuery* SkeletonQuery = nullptr
 	);
 
 	/** Bake a point instancer prim into a single FMeshDescription and MaterialAssignments, manually "instancing" all

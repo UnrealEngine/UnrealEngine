@@ -43,6 +43,7 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"StaticMeshDescription",
+					"SkeletalMeshDescription"
 				}
 			);
 
