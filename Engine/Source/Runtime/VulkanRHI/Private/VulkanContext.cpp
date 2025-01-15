@@ -108,15 +108,38 @@ FVulkanPayload* FVulkanContextCommon::FlushResetQueryPools()
 	return nullptr;
 }
 
-// :todo-jn: deprecated, on its way to being removed.  Should not be called, bypasses potential UploadContext which could mess up ordering.
-void FVulkanContextCommon::SubmitActiveCmdBuffer(FVulkanDynamicRHI* DynamicRHI)
+void FVulkanContextCommon::FlushCommands(EVulkanFlushFlags FlushFlags)
 {
+	FVulkanSyncPointRef SyncPoint;
+	if (EnumHasAnyFlags(FlushFlags, EVulkanFlushFlags::WaitForCompletion))
+	{
+		SyncPoint = GetContextSyncPoint();
+	}
+
+	FGraphEventRef SubmissionEvent;
+	if (EnumHasAnyFlags(FlushFlags, EVulkanFlushFlags::WaitForSubmission))
+	{
+		SubmissionEvent = FGraphEvent::CreateGraphEvent();
+		GetPayload(EPhase::Signal).SubmissionEvent = SubmissionEvent;
+	}
+
 	FVulkanPlatformCommandList* FinalizedPayloads = new FVulkanPlatformCommandList;
 	Finalize(*FinalizedPayloads);
 
 	FDynamicRHI::FRHISubmitCommandListsArgs Args;
 	Args.CommandLists.Add(FinalizedPayloads);
-	DynamicRHI->RHISubmitCommandLists(MoveTemp(Args));
+	FVulkanDynamicRHI::Get().RHISubmitCommandLists(MoveTemp(Args));
+
+	if (SyncPoint)
+	{
+		SyncPoint->Wait();
+	}
+
+	if (SubmissionEvent && !SubmissionEvent->IsComplete())
+	{
+		SCOPED_NAMED_EVENT_TEXT("Submission_Wait", FColor::Turquoise);
+		SubmissionEvent->Wait();
+	}
 }
 
 #if VULKAN_DELETE_STALE_CMDBUFFERS
@@ -212,10 +235,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 	{
 		// Insert the Begin frame timestamp query. On EndDrawingViewport() we'll insert the End and immediately after a new Begin()
 		WriteBeginTimestamp(GetActiveCmdBuffer());
-
-		// Flush the cmd buffer immediately to ensure a valid
-		// 'Last submitted' cmd buffer exists at frame 0.
-		SubmitActiveCmdBuffer();
 	}
 
 	// Create Pending state, contains pipeline states such as current shader and etc..

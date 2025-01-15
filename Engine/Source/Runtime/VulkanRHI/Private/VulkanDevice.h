@@ -472,8 +472,6 @@ public:
 	}
 #endif
 
-	void SubmitCommandsAndFlushGPU();
-
 	FVulkanOcclusionQueryPool* AcquireOcclusionQueryPool(FVulkanContextCommon* InCommonContext, uint32 NumQueries);
 	void ReleaseUnusedOcclusionQueryPools();
 
@@ -539,9 +537,6 @@ private:
 	void MapFormatSupport(EPixelFormat UEFormat, std::initializer_list<VkFormat> PrioritizedFormats, const VkComponentMapping& ComponentMapping);
 	void MapFormatSupport(EPixelFormat UEFormat, std::initializer_list<VkFormat> PrioritizedFormats, const VkComponentMapping& ComponentMapping, int32 BlockBytes);
 	void MapFormatSupport(EPixelFormat UEFormat, std::initializer_list<VkFormat> PrioritizedFormats, const VkComponentMapping& ComponentMapping, EPixelFormatCapabilities RequiredCapabilities);
-
-	void SubmitCommands(FVulkanCommandListContext* Context);
-
 
 	VkDevice Device;
 

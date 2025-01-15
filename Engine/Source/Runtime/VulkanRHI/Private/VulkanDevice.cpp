@@ -1541,6 +1541,8 @@ void FVulkanDevice::Destroy()
 
 void FVulkanDevice::WaitUntilIdle()
 {
+	RHI->RHIBlockUntilGPUIdle();
+
 	VERIFYVULKANRESULT(VulkanRHI::vkDeviceWaitIdle(Device));
 }
 
@@ -1559,23 +1561,6 @@ void FVulkanDevice::NotifyDeletedImage(VkImage Image, bool bRenderTarget)
 		// Delete framebuffers using this image
 		GetRenderPassManager().NotifyDeletedRenderTarget(Image);
 	}
-}
-
-void FVulkanDevice::SubmitCommands(FVulkanCommandListContext* Context)
-{
-	Context->SubmitActiveCmdBuffer();
-}
-
-void FVulkanDevice::SubmitCommandsAndFlushGPU()
-{
-	if (ComputeContext != ImmediateContext)
-	{
-		SubmitCommands(ComputeContext);
-	}
-
-	SubmitCommands(ImmediateContext);
-
-	//#todo-rco: Process other contexts first!
 }
 
 void FVulkanDevice::NotifyDeletedGfxPipeline(class FVulkanRHIGraphicsPipelineState* Pipeline)

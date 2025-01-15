@@ -149,8 +149,12 @@ protected:
 	bool TryAcquireImageIndex();
 	void InitImages(FVulkanContextCommon& Context, TConstArrayView<VkImage> Images);
 
-	void RecreateSwapchain(FVulkanCommandListContext& Context, void* NewNativeWindow);
-	void RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PreferredPixelFormat);
+	void RecreateSwapchain(FVulkanCommandListContext& Context);
+	void RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PreferredPixelFormat, void* NewNativeWindow);
+	void RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList)
+	{
+		RecreateSwapchainFromRT(RHICmdList, PixelFormat, WindowHandle);
+	}
 	void Resize(uint32 InSizeX, uint32 InSizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat);
 
 	bool DoCheckedSwapChainJob(FVulkanCommandListContext& Context, TFunction<int32(FVulkanViewport*)> SwapChainJob);

@@ -2008,7 +2008,9 @@ void FVulkanDynamicRHI::DestroySwapChain()
 		[Viewports](FRHICommandListImmediate& RHICmdList)
 	{
 		UE_LOG(LogVulkanRHI, Log, TEXT("Destroy swapchain ... "));
-		
+
+		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+
 		for (FVulkanViewport* Viewport : Viewports)
 		{
 			Viewport->DestroySwapchain(nullptr);
@@ -2038,10 +2040,7 @@ void FVulkanDynamicRHI::RecreateSwapChain(void* NewNativeWindow)
 			
 			for (FVulkanViewport* Viewport : Viewports)
 			{
-				RHICmdList.EnqueueLambda(TEXT("RecreateSwapchain"), [Viewport, NewNativeWindow](FRHICommandListImmediate& ExecutingCmdList)
-				{
-					Viewport->RecreateSwapchain(FVulkanCommandListContext::Get(ExecutingCmdList), NewNativeWindow);
-				});
+				Viewport->RecreateSwapchainFromRT(RHICmdList, Viewport->PixelFormat, NewNativeWindow);
 			}
 
 			RHICmdList.SubmitAndBlockUntilGPUIdle();

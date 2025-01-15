@@ -855,11 +855,6 @@ bool FVulkanDynamicRHI::RHIIsRenderingSuspended()
 	return false;
 }
 
-void FVulkanDynamicRHI::RHIBlockUntilGPUIdle()
-{
-	Device->WaitUntilIdle();
-}
-
 uint32 FVulkanDynamicRHI::RHIGetGPUFrameCycles(uint32 GPUIndex)
 {
 	check(GPUIndex == 0);

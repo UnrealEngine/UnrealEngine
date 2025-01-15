@@ -19,6 +19,12 @@ class IHeadMountedDisplayVulkanExtensions;
 class FVulkanThread;
 struct FRHITransientHeapAllocation;
 struct FVulkanPlatformCommandList;
+
+namespace VulkanRHI
+{
+	class FSemaphore;
+};
+
 struct FOptionalVulkanInstanceExtensions
 {
 	union
@@ -283,12 +289,17 @@ protected:
 	void InitializeSubmissionPipe();
 	void ShutdownSubmissionPipe();
 	bool ProcessSubmissionQueue();
-	bool ProcessInterruptQueue(bool bWaitForProgress);
+	bool ProcessInterruptQueue();
+	bool WaitAndProcessInterruptQueue();
+	void KickSubmissionThread();
+	void KickInterruptThread();
 
 	FCriticalSection SubmissionCS;
 	FVulkanThread* SubmissionThread = nullptr;
 	FCriticalSection InterruptCS;
 	FVulkanThread* InterruptThread = nullptr;
+	VulkanRHI::FSemaphore* CPUTimelineSemaphore = nullptr;  // used to wake up interrupt thread from CPU
+	std::atomic<uint64> CPUTimelineSemaphoreValue = 0;
 	TQueue<FVulkanPlatformCommandList*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
 	TSet<VkSemaphore> SignaledSemaphores;
 	FGraphEventRef EopTask;

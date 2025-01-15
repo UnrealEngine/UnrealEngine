@@ -543,7 +543,7 @@ void FVulkanGPUProfiler::EndFrame()
 	{
 		if (bTrackingEvents)
 		{
-			CmdContext->Device.SubmitCommandsAndFlushGPU();
+			CmdContext->FlushCommands(EVulkanFlushFlags::None);
 
 			SetEmitDrawEvents(bOriginalGEmitDrawEvents);
 			UE_LOG(LogRHI, Warning, TEXT(""));

@@ -20,6 +20,21 @@ class FVulkanQueue;
 class FVulkanSwapChain;
 
 
+enum class EVulkanFlushFlags
+{
+	None = 0,
+
+	// Block the calling thread until the submission thread has dispatched all work.
+	WaitForSubmission = 1,
+
+	// Both the calling thread until the GPU has signaled completion of all dispatched work.
+	WaitForCompletion = 2
+};
+ENUM_CLASS_FLAGS(EVulkanFlushFlags)
+
+
+
+
 class FVulkanContextCommon
 {
 	// Phases are used to track where we are at in filling the current payload.
@@ -118,7 +133,8 @@ public:
 
 	void FreeUnusedCmdBuffers(bool bTrimMemory);
 
-	void SubmitActiveCmdBuffer(FVulkanDynamicRHI* DynamicRHI);
+	// Should only ne used when we are certain there are no other pending contexts (like UploadContext)
+	void FlushCommands(EVulkanFlushFlags FlushFlags = EVulkanFlushFlags::None);
 
 	uint64 GetFrameCounter() const
 	{
@@ -335,11 +351,6 @@ public:
 	}
 
 	void ReleasePendingState();
-
-	void SubmitActiveCmdBuffer()
-	{
-		FVulkanContextCommon::SubmitActiveCmdBuffer(RHI);
-	}
 
 protected:
 	FVulkanDynamicRHI* RHI;

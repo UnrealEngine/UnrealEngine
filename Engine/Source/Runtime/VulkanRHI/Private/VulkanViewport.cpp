@@ -203,11 +203,10 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context, 
 			check(0);
 		}
 
-		RecreateSwapchain(Context, WindowHandle);
+		RecreateSwapchain(Context);
 
 		// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
-		Device->SubmitCommandsAndFlushGPU();
-		Device->WaitUntilIdle();
+		Context.FlushCommands(EVulkanFlushFlags::WaitForCompletion);
 
 		Status = SwapChainJob(this);
 
@@ -292,7 +291,7 @@ void FVulkanViewport::IssueFrameEvent()
 	{
 		FVulkanCommandListContextImmediate& ImmediateContext = Device->GetImmediateContext();
 		LastFrameSyncPoint = ImmediateContext.GetContextSyncPoint();
-		Device->SubmitCommandsAndFlushGPU();
+		ImmediateContext.FlushCommands();
 	}
 }
 
@@ -672,15 +671,17 @@ bool FVulkanFramebuffer::Matches(const FRHISetRenderTargetsInfo& InRTInfo) const
 }
 
 // Tear down and recreate swapchain and related resources.
-void FVulkanViewport::RecreateSwapchain(FVulkanCommandListContext& Context, void* NewNativeWindow)
+void FVulkanViewport::RecreateSwapchain(FVulkanCommandListContext& Context)
 {
+	// Make sure everything is submitted and submission queue is idle
+	Context.FlushCommands(EVulkanFlushFlags::WaitForCompletion);
+
 	FScopeLock LockSwapchain(&RecreatingSwapchain);
 
 	TRHICommandList_RecursiveHazardous<FVulkanCommandListContext> RHICmdList(&Context);
 
 	FVulkanSwapChainRecreateInfo RecreateInfo = { VK_NULL_HANDLE, VK_NULL_HANDLE };
 	DestroySwapchain(&RecreateInfo);
-	WindowHandle = NewNativeWindow;
 	CreateSwapchain(RHICmdList, &RecreateInfo);
 	check(RecreateInfo.Surface == VK_NULL_HANDLE);
 	check(RecreateInfo.SwapChain == VK_NULL_HANDLE);
@@ -696,7 +697,7 @@ void FVulkanViewport::Tick(float DeltaTime)
 		ENQUEUE_RENDER_COMMAND(UpdateVsync)(
 			[this](FRHICommandListImmediate& RHICmdList)
 		{
-			RecreateSwapchainFromRT(RHICmdList, PixelFormat);
+			RecreateSwapchainFromRT(RHICmdList);
 		});
 		FlushRenderingCommands();
 	}
@@ -707,20 +708,22 @@ void FVulkanViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscree
 	SizeX = InSizeX;
 	SizeY = InSizeY;
 	bIsFullscreen = bInIsFullscreen;
+	PixelFormat = PreferredPixelFormat;
 
-	RecreateSwapchainFromRT(FRHICommandListImmediate::Get(), PreferredPixelFormat);
+	RecreateSwapchainFromRT(FRHICommandListImmediate::Get());
 }
 
-void FVulkanViewport::RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PreferredPixelFormat)
+void FVulkanViewport::RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PreferredPixelFormat, void* NewNativeWindow)
 {
 	check(IsInRenderingThread());
 
 	// TODO: should flush RHIT commands here?
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-	
+
 	FVulkanSwapChainRecreateInfo RecreateInfo = { VK_NULL_HANDLE, VK_NULL_HANDLE};
 	DestroySwapchain(&RecreateInfo);
 	PixelFormat = PreferredPixelFormat;
+	WindowHandle = NewNativeWindow;
 	CreateSwapchain(RHICmdList, &RecreateInfo);
 	check(RecreateInfo.Surface == VK_NULL_HANDLE);
 	check(RecreateInfo.SwapChain == VK_NULL_HANDLE);
@@ -846,10 +849,6 @@ void FVulkanViewport::CreateSwapchain(FRHICommandListBase& RHICmdList, FVulkanSw
 
 void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInfo)
 {
-	// Submit all command buffers here
-	Device->SubmitCommandsAndFlushGPU();
-	Device->WaitUntilIdle();
-	
 	// Intentionally leave RenderingBackBuffer alive, so it can be used a dummy backbuffer while we don't have swapchain images
 	// RenderingBackBuffer = nullptr;
 	
@@ -1001,11 +1000,12 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 	check(Context.IsImmediate());
 
 	FPlatformAtomics::AtomicStore(&LockToVsync, bLockToVsync ? 1 : 0);
-	bool bFailedToDelayAcquireBackbuffer = false;
 
 	//Transition back buffer to presentable and submit that command
 	if (SupportsStandardSwapchain())
 	{
+		bool bFailedToDelayAcquireBackbuffer = false;
+
 		if (GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire && RenderingBackBuffer)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_VulkanAcquireBackBuffer);
@@ -1037,10 +1037,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 				check(RHIBackBuffer != nullptr && RHIBackBuffer->Image == RenderingBackBuffer->Image);
 			}
 		}
-	}
 
-	if (SupportsStandardSwapchain())
-	{
 		if (LIKELY(!bFailedToDelayAcquireBackbuffer))
 		{
 			if (GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire)
@@ -1052,8 +1049,6 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 			{
 				Context.AddSignalSemaphore(RenderingDoneSemaphores[AcquiredImageIndex]);
 			}
-
-			Context.SubmitActiveCmdBuffer();  // :todo-jn: deprecated
 		}
 		else
 		{
@@ -1062,23 +1057,18 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanQueue* 
 
 			UE_LOG(LogVulkanRHI, Log, TEXT("AcquireNextImage() failed due to the outdated swapchain, not even attempting to present."));
 
-			// cannot just throw out this command buffer (needs to be submitted or other checks fail)
-			Context.SubmitActiveCmdBuffer();  // :todo-jn: deprecated
-			RecreateSwapchain(Context, WindowHandle);
+			RecreateSwapchain(Context);
 
 			// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
-			Device->SubmitCommandsAndFlushGPU();  // :todo-jn: deprecated
-			Device->WaitUntilIdle();
+			Context.FlushCommands(EVulkanFlushFlags::WaitForCompletion);
 
 			// early exit
 			return (int32)FVulkanSwapChain::EStatus::Healthy;
 		}
 	}
-	else
-	{
-		// Submit active command buffer if not supporting standard swapchain (e.g. XR devices).
-		Context.SubmitActiveCmdBuffer();  // :todo-jn: deprecated
-	}
+
+	// Submit any accumulated commands or syncs, wait until they hit the queue so that we can present
+	Context.FlushCommands(EVulkanFlushFlags::WaitForSubmission);
 
 	//#todo-rco: Proper SyncInterval bLockToVsync ? RHIConsoleVariables::SyncInterval : 0
 	int32 SyncInterval = 0;
@@ -1193,7 +1183,7 @@ void FVulkanViewport::OnSystemResolutionChanged(uint32 ResX, uint32 ResY)
 		ENQUEUE_RENDER_COMMAND(RecreateSwapchain)(
 			[this](FRHICommandListImmediate& RHICmdList)
 			{
-				RecreateSwapchainFromRT(RHICmdList, PixelFormat);
+				RecreateSwapchainFromRT(RHICmdList);
 			});
 		FlushRenderingCommands();
 	}
