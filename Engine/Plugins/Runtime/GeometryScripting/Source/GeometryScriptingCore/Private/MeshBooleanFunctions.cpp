@@ -55,6 +55,18 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBooleanFunctions::ApplyMeshBoolean(
 	case EGeometryScriptBooleanOperation::Subtract: 
 		ApplyOperation = FMeshBoolean::EBooleanOp::Difference;
 		break;	
+	case EGeometryScriptBooleanOperation::TrimInside:
+		ApplyOperation = FMeshBoolean::EBooleanOp::TrimInside;
+		break;
+	case EGeometryScriptBooleanOperation::TrimOutside:
+		ApplyOperation = FMeshBoolean::EBooleanOp::TrimOutside;
+		break;
+	case EGeometryScriptBooleanOperation::NewPolyGroupInside:
+		ApplyOperation = FMeshBoolean::EBooleanOp::NewGroupInside;
+		break;
+	case EGeometryScriptBooleanOperation::NewPolyGroupOutside:
+		ApplyOperation = FMeshBoolean::EBooleanOp::NewGroupOutside;
+		break;
 	}
 
 	FDynamicMesh3 NewResultMesh;

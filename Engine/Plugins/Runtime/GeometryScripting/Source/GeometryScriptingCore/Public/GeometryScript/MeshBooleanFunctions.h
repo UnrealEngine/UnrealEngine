@@ -14,7 +14,11 @@ enum class EGeometryScriptBooleanOperation : uint8
 {
 	Union,
 	Intersection,
-	Subtract
+	Subtract,
+	TrimInside,
+	TrimOutside,
+	NewPolyGroupInside UMETA(DisplayName = "New PolyGroup Inside"),
+	NewPolyGroupOutside UMETA(DisplayName = "New PolyGroup Outside")
 };
 
 
