@@ -125,11 +125,6 @@ static void TearDown()
 	FPlatformApplicationMisc::TearDown();
 	FPlatformMisc::PlatformTearDown();
 
-	if (GLog)
-	{
-		GLog->TearDown();
-	}
-
 	FCoreDelegates::OnExit.Broadcast();
 	FModuleManager::Get().UnloadModulesAtShutdown();
 
@@ -147,6 +142,11 @@ static void TearDown()
 	}
 
 	FTraceAuxiliary::Shutdown();
+	
+	if (GLog)
+	{
+		GLog->TearDown();
+	}
 }
 
 // Adds redirects to a non-existent file for all the Engine .uasset files that
