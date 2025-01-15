@@ -1191,6 +1191,18 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 		bTouch = false;
 		//bReadOnly = true;
 	}
+	
+	// We are forcing remote cache stores to be read-only if the executable was clang compiled to ensure that differences in floating
+	// point precision don't cause writes to DDC keys with contents that differ from what an MSVC build would produce.
+#if PLATFORM_WINDOWS && WITH_EDITOR && defined(__clang__)
+	if (bRemote)
+	{
+		UE_LOG(LogDerivedDataCache, Display,
+			TEXT("%s: Forcing read-only mode for clang build of editor on windows."),
+			*CachePath);
+		bReadOnly = true;
+	}
+#endif
 
 	if (FString(FCommandLine::Get()).Contains(TEXT("Run=DerivedDataCache")))
 	{

@@ -1789,6 +1789,20 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 		// In the future this could be extended to allow the Remote flag by default (even for locally launched instances) if they have upstreams configured.
 		bool bRemote = Params.bRemote.Get(!bIsLocalConnection);
 
+		bool bReadOnly = Params.bReadOnly;
+
+		// We are forcing remote cache stores to be read-only if the executable was clang compiled to ensure that differences in floating
+		// point precision don't cause writes to DDC keys with contents that differ from what an MSVC build would produce.
+#if PLATFORM_WINDOWS && WITH_EDITOR && defined(__clang__)
+		if (bRemote)
+		{
+			UE_LOG(LogDerivedDataCache, Display,
+				TEXT("%s: Forcing read-only mode for clang build of editor on windows."),
+				*GetName());
+			bReadOnly = true;
+		}
+#endif
+
 		DeactivateAtMs = Params.DeactivateAtMs;
 
 		ECacheStoreFlags Flags = ECacheStoreFlags::Query;
