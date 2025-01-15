@@ -459,6 +459,12 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			const TCHAR* OpString;
 			switch (Operator->Op)
 			{
+				case MIR::UO_ACos: OpString = TEXT("acos"); break;
+				case MIR::UO_ASin: OpString = TEXT("asin"); break;
+				case MIR::UO_ATan: OpString = TEXT("atan"); break;
+				case MIR::UO_Cos: OpString = TEXT("cos"); break;
+				case MIR::UO_Sin: OpString = TEXT("sin"); break;
+				case MIR::UO_Tan: OpString = TEXT("tan"); break;
 				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
 				case MIR::BO_Min: OpString = TEXT("min"); break;
 				case MIR::BO_Max: OpString = TEXT("max"); break;

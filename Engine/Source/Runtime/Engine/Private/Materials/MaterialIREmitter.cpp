@@ -752,11 +752,42 @@ static bool FoldComparisonOperatorScalar(EOperator Operator, T A, T B)
 }
 
 template <typename T>
+static T FoldFloatScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
+{
+	if constexpr (std::is_same<T, float>::value || std::is_same<T, double>::value)
+	{
+		switch (Operator)
+		{
+			case UO_ACos: return FMath::Acos(A);
+			case UO_ASin: return FMath::Asin(A);
+			case UO_ATan: return FMath::Atan(A);
+			case UO_Cos: return FMath::Cos(A);
+			case UO_Sin: return FMath::Sin(A);
+			case UO_Tan: return FMath::Tan(A);
+			default: UE_MIR_UNREACHABLE();
+		}
+	}
+	else
+	{
+		UE_MIR_UNREACHABLE();
+	}
+}
+
+template <typename T>
 static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 {
 	switch (Operator)
 	{
 		case UO_Negate: return -A;
+		case UO_ACos: [[fallthrough]];
+		case UO_ASin: [[fallthrough]];
+		case UO_ATan: [[fallthrough]];
+		case UO_Cos: [[fallthrough]];
+		case UO_Sin: [[fallthrough]];
+		case UO_Tan:
+		{
+			return FoldFloatScalarArithmeticOperator<T>(Operator, A, B, C);
+		}
 		case UO_Truncate:
 		{
 			if constexpr (std::is_same<T, float>::value)
@@ -872,8 +903,14 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 			break; // todo
 
 		/* No simplifications for these operations */
+		case UO_ACos:
+		case UO_ASin:
+		case UO_ATan:
+		case UO_Cos:
 		case UO_Negate:
 		case UO_Not:
+		case UO_Sin:
+		case UO_Tan:
 		case UO_Truncate:
 		case BO_Min:
 		case BO_Max:
@@ -937,7 +974,7 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		{
 			case ScalarKind_Int:
 			{
-				int Result = FoldScalarArithmeticOperator<TInteger>(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
+				TInteger Result = FoldScalarArithmeticOperator<TInteger>(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
 				return Emitter->EmitConstantIntScalar(Result);
 			}
 

@@ -472,6 +472,36 @@ void UMaterialExpressionTruncate::Build(UE::MIR::FEmitter& Emitter)
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Truncate, &Input);
 }
 
+void UMaterialExpressionArccosine::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ACos, &Input);
+}
+
+void UMaterialExpressionArcsine::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ASin, &Input);
+}
+
+void UMaterialExpressionArctangent::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ATan, &Input);
+}
+
+void UMaterialExpressionCosine::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Cos, &Input);
+}
+
+void UMaterialExpressionSine::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Sin, &Input);
+}
+
+void UMaterialExpressionTangent::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Tan, &Input);
+}
+
 /* Binary Operators */
 
 static void BuildBinaryArithmeticOperator(

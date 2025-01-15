@@ -393,12 +393,12 @@ bool IsBitOperator(EOperator Op)
 
 bool IsBinaryOperator(EOperator Op)
 {
-	return Op >= BO_GreaterThan && Op <= BO_Max;
+	return Op >= BO_FirstBinaryOperator && Op < TO_FirstTernaryOperator;
 }
 
 bool IsTernaryOperator(EOperator Op)
 {
-	return Op >= TO_Lerp;
+	return Op >= TO_FirstTernaryOperator;
 }
 
 bool IsBinaryInfixOperator(EOperator Op)
@@ -413,6 +413,12 @@ const TCHAR* OperatorToString(EOperator Op)
 		case O_Invalid: return TEXT("Invalid");
 
 		/* Unary Arithmetic */
+		case UO_ACos: return TEXT("Arccosine");
+		case UO_ASin: return TEXT("Arcsine");
+		case UO_ATan: return TEXT("Arctangent");
+		case UO_Cos: return TEXT("Cosine");
+		case UO_Sin: return TEXT("Sine");
+		case UO_Tan: return TEXT("Tangent");
 		case UO_Truncate: return TEXT("Truncate");
 
 		/* Binary Comparisons */

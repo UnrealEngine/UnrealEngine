@@ -307,12 +307,24 @@ enum EOperator
 	O_Invalid,
 
 	/* Unary */
-	UO_Negate, 	// Arithmetic negation: negate(5) -> -5
-	UO_Not,		// Logical negation: not(true) -> false
-	UO_Truncate,
+	UO_FirstUnaryOperator,
+
+	UO_Negate = UO_FirstUnaryOperator, 	// Arithmetic negation: negate(5) -> -5
+	UO_Not,							// Logical negation: not(true) -> false
 	
+	/* Unary Intrinsic Operators */
+	UO_ACos,
+	UO_ASin,
+	UO_ATan,
+	UO_Cos,
+	UO_Sin,
+	UO_Tan,
+	UO_Truncate,
+
 	/* Binary Comparison Operators */
-	BO_GreaterThan,
+	BO_FirstBinaryOperator,
+
+	BO_GreaterThan = BO_FirstBinaryOperator,
 	BO_GreaterThanOrEquals,
 	BO_LowerThan,
 	BO_LowerThanOrEquals,
@@ -327,11 +339,15 @@ enum EOperator
 	BO_Or,
 	BO_And,
 	BO_Xor,
-	BO_Min,
+
+	/* Binary Intrinsic Operators */
 	BO_Max,
+	BO_Min,
 
 	/* Ternary Arithmetic Operators */
-	TO_Lerp,
+	TO_FirstTernaryOperator,
+
+	TO_Lerp = TO_FirstTernaryOperator,
 	TO_Smoothstep,
 };
 
