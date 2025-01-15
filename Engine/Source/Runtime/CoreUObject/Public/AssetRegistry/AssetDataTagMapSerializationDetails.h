@@ -28,19 +28,18 @@ namespace FixedTagPrivate
 	{
 	public:
 		FMarshalledText() = default;
-		COREUOBJECT_API explicit FMarshalledText(const FUtf8String& InString);
 		COREUOBJECT_API explicit FMarshalledText(const FString& InString);
-		COREUOBJECT_API explicit FMarshalledText(FUtf8String&& InString);
+		COREUOBJECT_API explicit FMarshalledText(FString&& InString);
 		COREUOBJECT_API explicit FMarshalledText(const FText& InText);
 		COREUOBJECT_API explicit FMarshalledText(FText&& InText);
 
-		COREUOBJECT_API const FUtf8String& GetAsComplexString() const;
+		COREUOBJECT_API const FString& GetAsComplexString() const;
 		COREUOBJECT_API FText GetAsText() const;
 		COREUOBJECT_API int32 CompareToCaseIgnored(const FMarshalledText& Other) const;
 		COREUOBJECT_API int64 GetResourceSize() const;
 
 	private:
-		FUtf8String String;
+		FString String;
 	};
 
 	/// Stores a fixed set of values and all the key-values maps used for lookup
@@ -132,7 +131,6 @@ namespace FixedTagPrivate
 	};
 
 	uint32 HashCaseSensitive(const TCHAR* Str, int32 Len);
-	uint32 HashCaseSensitive(const UTF8CHAR* Str, int32 Len);
 	uint32 HashCombineQuick(uint32 A, uint32 B);
 	uint32 HashCombineQuick(uint32 A, uint32 B, uint32 C);
 
@@ -163,15 +161,7 @@ namespace FixedTagPrivate
 			{
 				return A.Equals(B, ESearchCase::CaseSensitive);
 			}
-			static bool Matches(const FUtf8String& A, const FUtf8String& B)
-			{
-				return A.Equals(B, ESearchCase::CaseSensitive);
-			}
 			static uint32 GetKeyHash(const FString& Key)
-			{
-				return HashCaseSensitive(&Key[0], Key.Len());
-			}
-			static uint32 GetKeyHash(const FUtf8String& Key)
 			{
 				return HashCaseSensitive(&Key[0], Key.Len());
 			}
@@ -273,12 +263,12 @@ namespace FixedTagPrivate
 		/// Won't load FNames to allow concurrent name batch loading
 		/// 
 		/// @return handle to step 3
-		COREUOBJECT_API TFuture<void> ReadInitialDataAndKickLoad(FArchive& Ar, uint32 MaxWorkerTasks, FAssetRegistryVersion::Type HeaderVersion);
+		COREUOBJECT_API TFuture<void> ReadInitialDataAndKickLoad(FArchive& Ar, uint32 MaxWorkerTasks);
 
 		/// 2) Read remaining data, including FNames
 		///
 		/// @return indexed store, usable for FPartialMapHandle::MakeFullHandle()
-		COREUOBJECT_API TRefCountPtr<const FStore> LoadFinalData(FArchive& Ar, FAssetRegistryVersion::Type HeaderVersion);
+		COREUOBJECT_API TRefCountPtr<const FStore> LoadFinalData(FArchive& Ar);
 
 	private:
 		TRefCountPtr<FStore> Store;

@@ -15,7 +15,6 @@
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "Containers/Utf8String.h"
 #include "Containers/VersePathFwd.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/UnrealMemory.h"
@@ -99,7 +98,6 @@ struct FAssetRegistryVersion
 		AddedHeader,						// Added header with bFilterEditorOnlyData flag 
 		AssetPackageDataHasExtension,		// Added Extension to AssetPackageData.
 		AssetPackageDataHasPackageLocation,	// Added PackageLocation to AssetPackageData.
-		MarshalledTextAsUTF8String,			// Replaced 2 byte wide string with UTF8 String
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
