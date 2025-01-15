@@ -12,14 +12,16 @@
 
 class AActor;
 class UActorComponent;
-struct FActorReplicationParams;
+class UEngine;
 class UEngineReplicationBridge;
 class UObject;
-class FRepChangedPropertyTracker;
 class UReplicationSystem;
 class UWorld;
 class UNetConnection;
 class UNetDriver;
+class FRepChangedPropertyTracker;
+
+struct FActorReplicationParams;
 
 namespace UE::Net
 {
@@ -32,6 +34,12 @@ namespace UE::Net
 // Helper methods to interact with ReplicationSystem from engine code
 struct FReplicationSystemUtil
 {
+	/** Call a function on all ReplicationSystems of a specific world. */
+	ENGINE_API static void ForEachReplicationSystem(const UEngine* Engine, const UWorld* World, TFunctionRef<void(UReplicationSystem*)> Function);
+
+	/** Call a function on all existing ReplicationSystems. This could include systems from other clients (e.g. PIE worlds) */
+	ENGINE_API static void ForEachReplicationSystem(TFunctionRef<void(UReplicationSystem*)> Function);
+
 	/** Returns the UReplicationSystem for the main NetDriver assigned to the Actor. Note that an Actor may be replicated by multiple ReplicationSystems. May return null. */
 	ENGINE_API static UReplicationSystem* GetReplicationSystem(const AActor* Actor);
 
