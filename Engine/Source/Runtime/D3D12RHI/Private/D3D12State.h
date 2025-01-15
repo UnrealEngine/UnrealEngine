@@ -20,6 +20,8 @@ public:
 	FD3D12SamplerState(FD3D12Device* InParent, const D3D12_SAMPLER_DESC& Desc, uint16 SamplerID, FD3D12SamplerState* FirstLinkedObject);
 	~FD3D12SamplerState();
 
+	void FreeDescriptor();
+
 	virtual FRHIDescriptorHandle GetBindlessHandle() const final { return BindlessHandle; }
 };
 

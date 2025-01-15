@@ -110,6 +110,7 @@ FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 #endif
 	, GlobalSamplerHeap        (this)
 	, OnlineDescriptorManager  (this)
+	, SamplerCache			(D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE)
 	, DefaultBufferAllocator   (this, FRHIGPUMask::All()) //Note: Cross node buffers are possible 
 	, DefaultFastAllocator     (this, FRHIGPUMask::All(), D3D12_HEAP_TYPE_UPLOAD, 1024 * 1024 * 4)
 	, TextureAllocator         (this, FRHIGPUMask::All())
@@ -156,7 +157,7 @@ FD3D12Device::~FD3D12Device()
 	TextureAllocator.CleanUpAllocations();
 	TextureAllocator.Destroy();
 
-	SamplerMap.Empty();
+	SamplerCache.Empty();
 }
 
 FD3D12Device::FResidencyManager::FResidencyManager(FD3D12Device& Parent)

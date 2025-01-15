@@ -18,6 +18,8 @@ D3D12Device.h: D3D12 Device Interfaces
 #include "D3D12Submission.h"
 #include "D3D12GPUProfiler.h"
 
+#include "Containers/LruCache.h"
+
 class FD3D12Device;
 class FD3D12DynamicRHI;
 class FD3D12Buffer;
@@ -336,7 +338,7 @@ private:
 
 	TArray<FD3D12Queue, TInlineAllocator<(uint32)ED3D12QueueType::Count>> Queues;
 
-	TMap<D3D12_SAMPLER_DESC, TRefCountPtr<FD3D12SamplerState>> SamplerMap;
+	TLruCache<D3D12_SAMPLER_DESC, TRefCountPtr<FD3D12SamplerState>> SamplerCache;
 	uint32 SamplerID = 0;
 
 	/** Hashmap used to cache resource allocation size information */
