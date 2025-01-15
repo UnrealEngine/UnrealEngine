@@ -73,10 +73,12 @@ struct CQTEST_API FMapTestSpawner : public FSpawnHelper
 	 * Loads the map specified from the MapDirectory and MapName to be prepared for the test.
 	 *
 	 * @param TestRunner - TestRunner used to send the latent command needed for map preparations.
+	 * @param Timeout - Duration that the latent command can execute before reporting an error.
 	 * 
 	 * @note Must be called outside of a latent action. Preferably within BEFORE_TEST.
+	 * @note If no value is provided for the timeout, value will be pulled from the `TestFramework.CQTest.CommandTimeout.MapTest` CVar.
 	 */
-	void AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner);
+	void AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout);
 
 	/**
 	 * Finds the first pawn in the given map.

@@ -3,6 +3,8 @@
 #include "CQTest.h"
 #include "CQTestUnitTestHelper.h"
 
+#include "CQTestSettings.h"
+
 TEST_CLASS(RunSequenceBasicTests, "TestFramework.CQTest.Core")
 {
 	TSharedPtr<IAutomationLatentCommand> Cmd1;
@@ -657,3 +659,108 @@ TEST_CLASS(AsyncExecuteTimeoutTests, "TestFramework.CQTest.Core")
 		));
 	}
 };
+
+TEST_CLASS(WaitUntilTests, "TestFramework.CQTest.Core")
+{
+	TEST_METHOD(Timeout_WithNoValueProvided_IsGreaterThanZero)
+	{
+		FWaitUntil command(*TestRunner, []() { return true; });
+		ASSERT_THAT(IsTrue(command.Timeout > FTimespan::Zero()));
+	}
+
+	TEST_METHOD(Timeout_WithSpecificValue_IsUsed)
+	{
+		FTimespan Timeout = FTimespan::FromSeconds(100);
+		FWaitUntil command(*TestRunner, []() { return true; }, Timeout);
+		ASSERT_THAT(AreEqual(Timeout, command.Timeout));
+	}
+
+	TEST_METHOD(Timeout_WithDefaultValue_UsesCVar)
+	{
+		FWaitUntil command(*TestRunner, []() { return true; }, CQTest::DefaultTimeout);
+		ASSERT_THAT(IsNear(CQTestConsoleVariables::CommandTimeout, static_cast<float>(command.Timeout.GetTotalSeconds()), SMALL_NUMBER));
+	}
+
+	TEST_METHOD(Timeout_WithOverriddenCvar_UsesOverriddenValue)
+	{
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(CQTestConsoleVariables::CommandTimeoutName);
+		ASSERT_THAT(IsNotNull(ConsoleVariable));
+
+		const float NewTimeout = ConsoleVariable->GetFloat() + 1;
+		FString NewTimeoutStr = FString::Printf(TEXT("%f"), NewTimeout);
+		TSharedPtr<FScopedTestEnvironment> TestEnvironment = UCQTestSettings::SetTestClassTimeouts(FTimespan::FromSeconds(NewTimeout));
+
+		FWaitUntil command(*TestRunner, []() { return true; }, CQTest::DefaultTimeout);
+		ASSERT_THAT(IsNear(NewTimeout, static_cast<float>(command.Timeout.GetTotalSeconds()), SMALL_NUMBER));
+	}
+};
+
+TEST_CLASS(WaitUntilClassTimeoutTest, "TestFramework.CQTest.Core")
+{
+	TEST_METHOD(Timeout_SetInBeforeEach_PersistsInTest)
+	{
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(CQTestConsoleVariables::CommandTimeoutName);
+		ASSERT_THAT(IsNotNull(ConsoleVariable));
+
+		const double TimeoutValue = ConsoleVariable->GetFloat() + 1;
+		TSharedPtr<FScopedTestEnvironment> TestEnvironment = UCQTestSettings::SetTestClassTimeouts(FTimespan::FromSeconds(TimeoutValue));
+
+		FWaitUntil command(*TestRunner, []() { return true; }, CQTest::DefaultTimeout);
+		ASSERT_THAT(IsNear(TimeoutValue, command.Timeout.GetTotalSeconds(), 0.01));
+	}
+};
+
+#if WITH_EDITOR
+// Test checks to make sure that editing the timeout property is reflected. Can only be done within the Editor.
+TEST_CLASS_WITH_FLAGS(WaitUntilUserSettingTimeout, "TestFramework.CQTest.Core", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+{
+	double ExpectedTimeout{0.0};
+	FString OriginalTimeout;
+
+	bool SetPropertyValue(const FName& PropertyName, const FString& PropertyValue, FString& OutError)
+	{
+		UCQTestSettings* DefaultSettings = GetMutableDefault<UCQTestSettings>();
+		if (!IsValid(DefaultSettings))
+		{
+			OutError = TEXT("Could not load default CQTest Settings.");
+			return false;
+		}
+
+		if (FProperty* Property = FindFProperty<FFloatProperty>(UCQTestSettings::StaticClass(), PropertyName))
+		{
+			Property->ImportText_InContainer(*PropertyValue, DefaultSettings, DefaultSettings, PPF_None);
+
+			FPropertyChangedEvent ChangeEvent(Property, EPropertyChangeType::ValueSet);
+			DefaultSettings->PostEditChangeProperty(ChangeEvent);
+			return true;
+		}
+
+		OutError = FString::Format(TEXT("Property '{0}' was not found in the CQTest Settings."), { PropertyName.ToString() });
+		return false;
+	}
+
+	BEFORE_EACH()
+	{
+		float DefaultTimeout = GetDefault<UCQTestSettings>()->CommandTimeout;
+		ExpectedTimeout = DefaultTimeout + 1;
+		OriginalTimeout = FString::SanitizeFloat(DefaultTimeout);
+
+		FString ErrorMessage;
+		const bool bWasUpdated = SetPropertyValue(TEXT("CommandTimeout"), FString::SanitizeFloat(ExpectedTimeout), ErrorMessage);
+		AddErrorIfFalse(bWasUpdated, ErrorMessage);
+	}
+
+	AFTER_EACH()
+	{
+		FString ErrorMessage;
+		const bool bWasUpdated = SetPropertyValue(TEXT("CommandTimeout"), OriginalTimeout, ErrorMessage);
+		AddErrorIfFalse(bWasUpdated, ErrorMessage);
+	}
+
+	TEST_METHOD(Timeout_SetInBeforeEach_PersistsInTest)
+	{
+		FWaitUntil command(*TestRunner, []() { return true; }, CQTest::DefaultTimeout);
+		ASSERT_THAT(IsNear(ExpectedTimeout, command.Timeout.GetTotalSeconds(), 0.01));
+	}
+};
+#endif // WITH_EDITOR

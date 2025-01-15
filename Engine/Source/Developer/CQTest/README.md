@@ -309,6 +309,16 @@ Instead, it is better to add the actions as a series of self-contained steps.
 
 The framework has been designed to allow for extensions in a couple areas.  In-code examples can be found within the CQTest plugin used to test the framework. See _/Engine/Plugins/Tests/CQTest/Source/CQTestTests/Private/ExtensionTests.cpp_ for in-code examples.
 
+## Test Settings
+
+The framework also comes with settings that can be applied per project.  The settings are saved to the project's Engine configuration file located in _Config/DefaultEngine.ini_ under the section `[/Script/CQTest.CQTestSettings]`. Some of the available settings are:
+- `TestFramework.CQTest.CommandTimeout` - Timeout value, in seconds, that is applied to commands that wait on an action to be evaluated to true and no user defined timeout is specified.
+- `TestFramework.CQTest.CommandTimeout.Network` - Timeout value, in seconds, that is applied to commands that wait on a PIENetworkComponent action to be evaluated to true and no user defined timeout is specified.
+- `TestFramework.CQTest.CommandTimeout.MapTest` - Timeout value, in seconds, that is applied to the `FMapTestSpawner::AddWaitUntilLoadedCommand` method for loading a map and starting a PIE session.
+
+The above mentioned settings are stored as Console Variables and can also be adjusted within the Editor or Game build targets through the console.
+**NOTE:** Adjusting the variables through the console will only have the value applied through the duration of the application run and will reset to the defaults if no prior saved settings exist upon exit.  Changes must be modified through the Editor by going into the **Project Settings** and then finding **CQ Test Settings** under the **Engine** category.
+
 ## Test Components
 
 This testing framework embraces composition over inheritence.  Creating new components should be the default mechanism for extending the framework.  Some of the components available to you are:
@@ -324,6 +334,9 @@ This testing framework embraces composition over inheritence.  Creating new comp
 
 ### Notable Changes
 
+#### 5.6
+- Default timeout durations are able to be configured per project via the **Project Settings** within the Editor or through CVars.
+   
 #### 5.5
 - **CQTest** - The core **CQTest** framework has been extracted out from the plugin and is now an Engine Module. While the plugin still exists and is used to test that the core functionality works; it is deprecated and not necessary to be included as part of the project. No action needs to be taken for existing projects to have the core **CQTest** framework available.
 - **CQTestEnhancedInput** - **BREAKING CHANGE** Due to the move of **CQTest** being a module, the components that used the **EnhancedInput** plugin had to be extracted out into a separate plugin. **EnhancedInput** is currently an Engine plugin, similar to what **CQTest** used to be. Because both were considered Engine plugins, they were able to reference each other. With the move of **CQTest** being in the Engine and cannot reference an Engine plugin, there is a need to add `CQTestEnhancedInput` to the project's Build.cs file, similar to how `CQTest` was added. This will only impact the project if the `InputTestAction` component was being used, but does not have an impact on the core **CQTest** framework.

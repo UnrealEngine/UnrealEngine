@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commands/TestCommands.h"
+#include "CQTestSettings.h"
 #include "Logging/LogMacros.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCqTest, Log, All)
@@ -43,6 +44,23 @@ bool CQTEST_API FWaitUntil::Update()
 		return true;
 	}
 	return false;
+}
+
+FTimespan FWaitUntil::MakeTimeout(TOptional<FTimespan> InTimeout)
+{
+	if (InTimeout.IsSet())
+	{
+		return InTimeout.GetValue();
+	}
+	else if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(CQTestConsoleVariables::CommandTimeoutName))
+	{
+		return FTimespan::FromSeconds(ConsoleVariable->GetFloat());
+	}
+	else
+	{
+		UE_LOG(LogCqTest, Warning, TEXT("CVar '%s' was not found. Defaulting to %f seconds."), CQTestConsoleVariables::CommandTimeoutName, CQTestConsoleVariables::CommandTimeout);
+		return FTimespan::FromSeconds(CQTestConsoleVariables::CommandTimeout);
+	}
 }
 
 bool CQTEST_API FWaitDelay::Update()

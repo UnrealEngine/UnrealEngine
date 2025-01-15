@@ -5,14 +5,19 @@
 #include "Misc/AutomationTest.h"
 #include "Async/AsyncResult.h"
 
+namespace CQTest
+{
+inline static const TOptional<FTimespan> DefaultTimeout = NullOpt;
+}
+
 /** Latent Command that waits until the Query evaluates to `true` or the timeout has exceeded. */
 class CQTEST_API FWaitUntil : public IAutomationLatentCommand
 {
 public:
-	FWaitUntil(FAutomationTestBase& InTestRunner, TFunction<bool()> Query, FTimespan Timeout = FTimespan::FromSeconds(10), const TCHAR* InDescription = nullptr)
+	FWaitUntil(FAutomationTestBase& InTestRunner, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout, const TCHAR* InDescription = nullptr)
 		: TestRunner(InTestRunner)
-		, Query(MoveTemp(Query))
-		, Timeout(Timeout)
+		, Query(MoveTemp(Query)) 
+		, Timeout(MakeTimeout(Timeout))
 		, Description(InDescription)
 	{}
 
@@ -24,6 +29,9 @@ public:
 	FDateTime StartTime;
 	const TCHAR* Description;
 	bool bHasTimerStarted = false;
+
+private:
+	FTimespan MakeTimeout(TOptional<FTimespan> InTimeout);
 };
 
 /** Latent Command that waits a set time frame.
@@ -113,8 +121,6 @@ class TAsyncExecute;
 /** This namespace provides a set of variables and functions intended for internal use within the TAsyncExecute class */
 namespace AsyncExecuteDetails
 {
-	static const FTimespan DefaultTimeout = FTimespan::FromSeconds(10);
-
 	static const TCHAR* CreateInternalCommandDescription(TArray<FString>& OutDescriptions, const TCHAR* External, const TCHAR* Internal)
 	{
 		if (!External) { return nullptr; }
@@ -156,7 +162,7 @@ namespace AsyncExecuteDetails
 			TArray<FString>& OutDescriptions,
 			const TCHAR* BaseDescription,
 			TFunction<bool(typename TAsyncResultCallbackArg<ResultType>::Type)>&& InFunc,
-			FTimespan Timeout = DefaultTimeout)
+			TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 		{
 			return MakeShared<FWaitUntil>(
 				TestRunner,
@@ -179,7 +185,7 @@ public:
 	TAsyncExecute(
 		FAutomationTestBase& TestRunner,
 		TFunction<TAsyncResult<ResultType>()> AsyncAction,
-		FTimespan AsyncActionTimeout = AsyncExecuteDetails::DefaultTimeout,
+		TOptional<FTimespan> AsyncActionTimeout = CQTest::DefaultTimeout,
 		const TCHAR* Description = nullptr,
 		ResultCommandArgs&&... Args
 	)

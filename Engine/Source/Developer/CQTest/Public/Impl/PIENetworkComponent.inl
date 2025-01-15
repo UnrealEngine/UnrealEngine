@@ -59,33 +59,35 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 }
 
 template <typename NetworkDataType>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilServer(TFunction<bool(NetworkDataType&)> Query, FTimespan Timeout)
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilServer(TFunction<bool(NetworkDataType&)> Query, TOptional<FTimespan> Timeout)
 {
 	return UntilServer(nullptr, Query, Timeout);
 }
 
 template <typename NetworkDataType>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilServer(const TCHAR* Description, TFunction<bool(NetworkDataType&)> Query, FTimespan Timeout)
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilServer(const TCHAR* Description, TFunction<bool(NetworkDataType&)> Query, TOptional<FTimespan> Timeout)
 {
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	CommandBuilder->Until(Description, [this, Query]() { 
 		return Query(static_cast<NetworkDataType&>(*ServerState)); 
-	}, Timeout);
+	}, TimeoutValue);
 
 	return *this;
 }
 
 template <typename NetworkDataType>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClients(TFunction<bool(NetworkDataType&)> Query, FTimespan Timeout)
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClients(TFunction<bool(NetworkDataType&)> Query, TOptional<FTimespan> Timeout)
 {
 	return UntilClients(nullptr, Query, Timeout);
 }
 
 template <typename NetworkDataType>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClients(const TCHAR* Description, TFunction<bool(NetworkDataType&)> Query, FTimespan Timeout)
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClients(const TCHAR* Description, TFunction<bool(NetworkDataType&)> Query, TOptional<FTimespan> Timeout)
 {
 	// Capture a mutable array of bools (by value) to track which clients have already finished to avoid calling them again
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	TArray<bool> ClientsFinishedTask{};
-	CommandBuilder->Until(Description, [this, Query, Timeout, ClientsFinishedTask]() mutable {
+	CommandBuilder->Until(Description, [this, Query, ClientsFinishedTask]() mutable {
 		// Array with be initially empty and will need to be resized to match our current client count
 		// It is safe to assume that no clients will join in the middle of this action so the resize will occur only once
 		if (ClientsFinishedTask.Num() < ClientStates.Num())
@@ -110,19 +112,21 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 		}
 
 		return bIsAllDone;
-	});
+	}, TimeoutValue);
 
 	return *this;
 }
+
 template <typename NetworkDataType>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClient(int32 ClientIndex, TFunction<bool(NetworkDataType&)> Query, FTimespan Timeout)
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClient(int32 ClientIndex, TFunction<bool(NetworkDataType&)> Query, TOptional<FTimespan> Timeout)
 {
 	return UntilClient(nullptr, ClientIndex, Query, Timeout);
 }
 
 template <typename NetworkDataType>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClient(const TCHAR* Description, int32 ClientIndex, TFunction<bool(NetworkDataType&)> Query, FTimespan Timeout)
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::UntilClient(const TCHAR* Description, int32 ClientIndex, TFunction<bool(NetworkDataType&)> Query, TOptional<FTimespan> Timeout)
 {
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	CommandBuilder->Until(Description, [this, Query, ClientIndex]() {
 		if (!ClientStates.IsValidIndex(ClientIndex))
 		{
@@ -130,14 +134,15 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 			return true;
 		}
 		return Query(static_cast<NetworkDataType&>(*ClientStates[ClientIndex]));
-	}, Timeout);
+	}, TimeoutValue);
 
 	return *this;
 }
 
 template <typename NetworkDataType>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::ThenClientJoins()
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::ThenClientJoins(TOptional<FTimespan> Timeout)
 {
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	Do(TEXT("Update Server State"), [this]() {
 		int32 NextClientIndex = ServerState->ClientCount++;
 		ClientStates.Add(MakeUnique<NetworkDataType>(NetworkDataType{}));
@@ -145,52 +150,54 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 		ServerState->ClientConnections.SetNum(ServerState->ClientCount);
 		GEditor->RequestLateJoin();
 	})
-	.Until(TEXT("Setting Worlds"), [this]() { return SetWorlds(); })
+	.Until(TEXT("Setting Worlds"), [this]() { return SetWorlds(); }, TimeoutValue)
 	.Then(TEXT("Setup Packet Settings"), [this]() { SetPacketSettings(); })
 	.Then(TEXT("Connect Clients to Server"), [this]() { ConnectClientsToServer(); });
 
 	UntilClient(TEXT("Replicate to new Client"), ServerState->ClientCount, [this](NetworkDataType& State) {
 		return ReplicateToClients(State);
-	});
+	}, TimeoutValue);
 	
 	return *this;
 }
 
 template <typename NetworkDataType>
 template <typename ActorToSpawn, ActorToSpawn* NetworkDataType::*ResultStorage>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate()
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate(TOptional<FTimespan> Timeout)
 {
-	return SpawnAndReplicate<ActorToSpawn, ResultStorage>({}, {});
+	return SpawnAndReplicate<ActorToSpawn, ResultStorage>({}, {}, Timeout);
 }
 
 template <typename NetworkDataType>
 template<typename ActorToSpawn, ActorToSpawn* NetworkDataType::* ResultStorage>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate(const FActorSpawnParameters& SpawnParameters) {
-	return SpawnAndReplicate<ActorToSpawn, ResultStorage>(SpawnParameters, {});
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate(const FActorSpawnParameters& SpawnParameters, TOptional<FTimespan> Timeout) {
+	return SpawnAndReplicate<ActorToSpawn, ResultStorage>(SpawnParameters, {}, Timeout);
 }
 
 template <typename NetworkDataType>
 template<typename ActorToSpawn, ActorToSpawn* NetworkDataType::* ResultStorage>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate(TFunction<void(ActorToSpawn&)> BeforeReplicate) {
-	return SpawnAndReplicate<ActorToSpawn, ResultStorage>({}, BeforeReplicate);
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate(TFunction<void(ActorToSpawn&)> BeforeReplicate, TOptional<FTimespan> Timeout) {
+	return SpawnAndReplicate<ActorToSpawn, ResultStorage>({}, BeforeReplicate, Timeout);
 }
 
 template <typename NetworkDataType>
 template<typename ActorToSpawn, ActorToSpawn* NetworkDataType::* ResultStorage>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate(const FActorSpawnParameters& SpawnParameters, TFunction<void(ActorToSpawn&)> BeforeReplicate) 
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnAndReplicate(const FActorSpawnParameters& SpawnParameters, TFunction<void(ActorToSpawn&)> BeforeReplicate, TOptional<FTimespan> Timeout)
 {
-	SpawnOnServer<ActorToSpawn, ResultStorage>(SpawnParameters, BeforeReplicate);
-	UntilClients([this](NetworkDataType& ClientState) { return ReplicateToClients(ClientState); });
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
+	SpawnOnServer<ActorToSpawn, ResultStorage>(SpawnParameters, BeforeReplicate, TimeoutValue);
+	UntilClients([this](NetworkDataType& ClientState) { return ReplicateToClients(ClientState); }, TimeoutValue);
 		
 	return *this;
 }
 
 template <typename NetworkDataType>
 template<typename ActorToSpawn, ActorToSpawn* NetworkDataType::* ResultStorage>
-inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnOnServer(const FActorSpawnParameters& SpawnParameters, TFunction<void(ActorToSpawn&)> BeforeReplicate) {
+inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataType>::SpawnOnServer(const FActorSpawnParameters& SpawnParameters, TFunction<void(ActorToSpawn&)> BeforeReplicate, TOptional<FTimespan> Timeout) {
 	static_assert(std::is_convertible_v<ActorToSpawn*, AActor*>, "ActorToSpawn must derive from AActor");
 	static_assert(std::is_default_constructible<NetworkDataType>::value, "NetworkDataType must have a default constructor accessible");
 
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	// TODO: Consider passing in a constructed actor from an FTestSpawner instead
 	// That would allow using TObjectBuilder as well.
 	// Need a version which takes the Server's world instead of creating its own
@@ -226,7 +233,7 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 		SpawnedActors.Add(NetGUID, StorageOffset);
 		State.LocallySpawnedActors.Add(NetGUID);
 		return true;
-	});
+	}, TimeoutValue);
 	
 	return *this;
 }

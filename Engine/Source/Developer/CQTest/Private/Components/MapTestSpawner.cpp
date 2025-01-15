@@ -4,6 +4,7 @@
 
 #if WITH_AUTOMATION_TESTS
 #include "Commands/TestCommands.h"
+#include "CQTestSettings.h"
 #include "Tests/AutomationCommon.h"
 #include "GameDelegates.h"
 #include "GameFramework/PlayerController.h"
@@ -98,7 +99,7 @@ TUniquePtr<FMapTestSpawner> FMapTestSpawner::CreateFromTempLevel(FTestCommandBui
 #endif // WITH_EDITOR
 }
 
-void FMapTestSpawner::AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner)
+void FMapTestSpawner::AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner, TOptional<FTimespan> Timeout)
 {
 	check(PieWorld == nullptr);
 
@@ -114,6 +115,21 @@ void FMapTestSpawner::AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner)
 
 	bool bOpened = AutomationOpenMap(LongPackageName, true);
 	check(bOpened);
+
+	FTimespan TimeoutValue;
+	if (Timeout.IsSet())
+	{
+		TimeoutValue = Timeout.GetValue();
+	}
+	else if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(CQTestConsoleVariables::MapTestTimeoutName))
+	{
+		TimeoutValue = FTimespan::FromSeconds(ConsoleVariable->GetFloat());
+	}
+	else
+	{
+		UE_LOG(LogMapTest, Warning, TEXT("CVar '%s' was not found. Defaulting to %f seconds."), CQTestConsoleVariables::MapTestTimeoutName, CQTestConsoleVariables::MapTestTimeout);
+		TimeoutValue = FTimespan::FromSeconds(CQTestConsoleVariables::MapTestTimeout);
+	}
 
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitUntil(*TestRunner, [this]() -> bool {
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
@@ -137,7 +153,7 @@ void FMapTestSpawner::AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner)
 		}
 
 		return false;
-	}));
+	}, TimeoutValue));
 }
 
 UWorld* FMapTestSpawner::CreateWorld()

@@ -19,7 +19,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogNetworkTest, Log, All);
 
-FBasePIENetworkComponent::FBasePIENetworkComponent(FAutomationTestBase* InTestRunner, FTestCommandBuilder& InCommandBuilder, bool IsInitializing)
+FBasePIENetworkComponent::FBasePIENetworkComponent(FAutomationTestBase* InTestRunner, FTestCommandBuilder& InCommandBuilder, bool IsInitializing, TOptional<FTimespan> Timeout)
 	: TestRunner(InTestRunner)
 	, CommandBuilder(&InCommandBuilder)
 {
@@ -28,14 +28,15 @@ FBasePIENetworkComponent::FBasePIENetworkComponent(FAutomationTestBase* InTestRu
 		return;
 	}
 
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
 	CommandBuilder
 		->Do(TEXT("Stop PIE"), [this]() { StopPie(); })
 		.Then(TEXT("Create New Map"), [this]() { FAutomationEditorCommonUtils::CreateNewMap(); })
 		.Then(TEXT("Start PIE"), [this]() { StartPie(); })
-		.Until(TEXT("Set Worlds"), [this]() { return SetWorlds(); })
+		.Until(TEXT("Set Worlds"), [this]() { return SetWorlds(); }, TimeoutValue)
 		.Then(TEXT("Setup Packet Settings"), [this]() { SetPacketSettings(); })
 		.Then(TEXT("Connect Clients to Server"), [this]() { ConnectClientsToServer(); })
-		.Until(TEXT("Await Clients Ready"), [this]() { return AwaitClientsReady(); })
+		.Until(TEXT("Await Clients Ready"), [this]() { return AwaitClientsReady(); }, TimeoutValue)
 		.OnTearDown(TEXT("Restore Editor State"), [this]() { RestoreState(); });
 }
 
@@ -62,27 +63,31 @@ FBasePIENetworkComponent& FBasePIENetworkComponent::Do(const TCHAR* Description,
 	return *this;
 }
 
-FBasePIENetworkComponent& FBasePIENetworkComponent::Until(TFunction<bool()> Query, FTimespan Timeout)
+FBasePIENetworkComponent& FBasePIENetworkComponent::Until(TFunction<bool()> Query, TOptional<FTimespan> Timeout)
 {
-	CommandBuilder->Until(Query, Timeout);
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
+	CommandBuilder->Until(Query, TimeoutValue);
 	return *this;
 }
 
-FBasePIENetworkComponent& FBasePIENetworkComponent::Until(const TCHAR* Description, TFunction<bool()> Query, FTimespan Timeout)
+FBasePIENetworkComponent& FBasePIENetworkComponent::Until(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout)
 {
-	CommandBuilder->Until(Description, Query, Timeout);
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
+	CommandBuilder->Until(Description, Query, TimeoutValue);
 	return *this;
 }
 
-FBasePIENetworkComponent& FBasePIENetworkComponent::StartWhen(TFunction<bool()> Query, FTimespan Timeout)
+FBasePIENetworkComponent& FBasePIENetworkComponent::StartWhen(TFunction<bool()> Query, TOptional<FTimespan> Timeout)
 {
-	CommandBuilder->StartWhen(Query, Timeout);
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
+	CommandBuilder->StartWhen(Query, TimeoutValue);
 	return *this;
 }
 
-FBasePIENetworkComponent& FBasePIENetworkComponent::StartWhen(const TCHAR* Description, TFunction<bool()> Query, FTimespan Timeout)
+FBasePIENetworkComponent& FBasePIENetworkComponent::StartWhen(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout)
 {
-	CommandBuilder->StartWhen(Description, Query, Timeout);
+	FTimespan TimeoutValue = MakeTimeout(Timeout);
+	CommandBuilder->StartWhen(Description, Query, TimeoutValue);
 	return *this;
 }
 
@@ -269,4 +274,22 @@ void FBasePIENetworkComponent::RestoreState()
 		StateRestorer.Restore();
 	}
 }
+
+FTimespan FBasePIENetworkComponent::MakeTimeout(TOptional<FTimespan> Timeout)
+{
+	if (Timeout.IsSet())
+	{
+		return Timeout.GetValue();
+	}
+	else if (IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(CQTestConsoleVariables::NetworkTimeoutName))
+	{
+		return FTimespan::FromSeconds(ConsoleVariable->GetFloat());
+	}
+	else
+	{
+		UE_LOG(LogNetworkTest, Warning, TEXT("CVar '%s' was not found. Defaulting to %f seconds."), CQTestConsoleVariables::NetworkTimeoutName, CQTestConsoleVariables::NetworkTimeout);
+		return FTimespan::FromSeconds(CQTestConsoleVariables::NetworkTimeout);
+	}
+}
+
 #endif // ENABLE_PIE_NETWORK_TEST

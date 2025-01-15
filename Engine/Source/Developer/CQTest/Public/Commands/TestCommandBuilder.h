@@ -41,7 +41,7 @@ public:
 		return Do(Description, Action);
 	}
 
-	FTestCommandBuilder& Until(const TCHAR* Description, TFunction<bool()> Query, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& Until(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		if (!TestRunner.HasAnyErrors())
 		{
@@ -50,13 +50,13 @@ public:
 		return *this;
 	}
 
-	FTestCommandBuilder& Until(TFunction<bool()> Query, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& Until(TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return Until(nullptr, Query, Timeout);
 	}
 
 	template <typename ResultType>
-	FTestCommandBuilder& DoAsync(const TCHAR* Description, TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& DoAsync(const TCHAR* Description, TFunction<TAsyncResult<ResultType>()> AsyncAction, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		if (!TestRunner.HasAnyErrors())
 		{
@@ -66,7 +66,7 @@ public:
 	}
 
 	template <typename ResultType>
-	FTestCommandBuilder& DoAsync(TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& DoAsync(TFunction<TAsyncResult<ResultType>()> AsyncAction, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), Timeout);
 	}
@@ -76,7 +76,7 @@ public:
 		const TCHAR* Description,
 		TFunction<TAsyncResult<ResultType>()> AsyncAction,
 		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
-		FTimespan Timeout = FTimespan::FromSeconds(10))
+		TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		if (!TestRunner.HasAnyErrors())
 		{
@@ -89,19 +89,19 @@ public:
 	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type DoAsync(
 		TFunction<TAsyncResult<ResultType>()> AsyncAction,
 		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
-		FTimespan Timeout = FTimespan::FromSeconds(10))
+		TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), MoveTemp(ResultCallback), Timeout);
 	}
 
 	template <typename ResultType>
-	FTestCommandBuilder& ThenAsync(const TCHAR* Description, TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& ThenAsync(const TCHAR* Description, TFunction<TAsyncResult<ResultType>()> AsyncAction, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return DoAsync<ResultType>(Description, MoveTemp(AsyncAction), Timeout);
 	}
 
 	template <typename ResultType>
-	FTestCommandBuilder& ThenAsync(TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& ThenAsync(TFunction<TAsyncResult<ResultType>()> AsyncAction, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), Timeout);
 	}
@@ -111,7 +111,7 @@ public:
 		const TCHAR* Description,
 		TFunction<TAsyncResult<ResultType>()> AsyncAction,
 		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
-		FTimespan Timeout = FTimespan::FromSeconds(10))
+		TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return DoAsync<ResultType>(Description, MoveTemp(AsyncAction), MoveTemp(ResultCallback), Timeout);
 	}
@@ -120,7 +120,7 @@ public:
 	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type ThenAsync(
 		TFunction<TAsyncResult<ResultType>()> AsyncAction,
 		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
-		FTimespan Timeout = FTimespan::FromSeconds(10))
+		TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), MoveTemp(ResultCallback), Timeout);
 	}
@@ -130,8 +130,8 @@ public:
 		const TCHAR* Description,
 		TFunction<TAsyncResult<ResultType>()> AsyncAction,
 		TFunction<bool(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
-		FTimespan AsyncActionTimeout = FTimespan::FromSeconds(10),
-		FTimespan ConditionTimeout = FTimespan::FromSeconds(10))
+		TOptional<FTimespan> AsyncActionTimeout = CQTest::DefaultTimeout,
+		TOptional<FTimespan> ConditionTimeout = CQTest::DefaultTimeout)
 	{
 		if (!TestRunner.HasAnyErrors())
 		{
@@ -144,18 +144,18 @@ public:
 	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type UntilAsync(
 		TFunction<TAsyncResult<ResultType>()> AsyncAction,
 		TFunction<bool(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
-		FTimespan AsyncActionTimeout = FTimespan::FromSeconds(10),
-		FTimespan ConditionTimeout = FTimespan::FromSeconds(10))
+		TOptional<FTimespan> AsyncActionTimeout = CQTest::DefaultTimeout,
+		TOptional<FTimespan> ConditionTimeout = CQTest::DefaultTimeout)
 	{
 		return UntilAsync<ResultType>(nullptr, MoveTemp(AsyncAction), MoveTemp(ResultCallback), AsyncActionTimeout, ConditionTimeout);
 	}
 
-	FTestCommandBuilder& StartWhen(TFunction<bool()> Query, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& StartWhen(TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return Until(Query, Timeout);
 	}
 
-	FTestCommandBuilder& StartWhen(const TCHAR* Description, TFunction<bool()> Query, FTimespan Timeout = FTimespan::FromSeconds(10))
+	FTestCommandBuilder& StartWhen(const TCHAR* Description, TFunction<bool()> Query, TOptional<FTimespan> Timeout = CQTest::DefaultTimeout)
 	{
 		return Until(Description, Query, Timeout);
 	}
