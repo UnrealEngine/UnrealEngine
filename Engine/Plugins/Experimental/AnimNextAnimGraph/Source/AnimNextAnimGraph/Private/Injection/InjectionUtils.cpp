@@ -77,6 +77,7 @@ namespace UE::AnimNext
 		PlayNativeInterface.AnimSequence = InAnimSequence;
 		PlayNativeInterface.PlayRate = InPlayRate;
 		PlayNativeInterface.StartPosition = InStartPosition;
+		PlayNativeInterface.Loop = InAnimSequence->bLoop;
 
 		FInjectionRequestArgs RequestArgs;
 		RequestArgs.Name = InSiteName;
