@@ -691,36 +691,37 @@ BuildTargetFromPack(FIOWriter& Output, const FPackDatabase& PackDb, TArrayView<F
 		Output.Write(Decompressed.GetData(), Item.Block->Offset, Item.Block->Size);
 	};
 
+	std::unique_ptr<FAsyncReader> AsyncReader;
+
 	for (uint64 ScheduleIndex = 0; ScheduleIndex < Schedule.size(); ++ScheduleIndex)
 	{
 		const FScheduleItem& Item = Schedule[ScheduleIndex];
 		if (CurrentPackId != Item.PackIndex)
 		{
-			if (PackFile)
-			{
-				PackFile->FlushAll();
-			}
+			std::shared_ptr<FNativeFile> NextPackFile = PackDb.GetPackFile(Item.PackIndex);
 
-			PackFile = PackDb.GetPackFile(Item.PackIndex);
-
-			if (!PackFile->IsValid())
+			if (!NextPackFile->IsValid())
 			{
 				UNSYNC_ERROR(L"Failed to open pack file '%ls'", PackDb.PackFilenames[Item.PackIndex].wstring().c_str());
 				return false;
 			}
+
+			AsyncReader	  = NextPackFile->CreateAsyncReader();
+			std::swap(PackFile, NextPackFile);
 
 			CurrentPackId = Item.PackIndex;
 		}
 
 		UNSYNC_ASSERT(Item.IndexEntry->PackBlockOffset < PackFile->GetSize());
 		UNSYNC_ASSERT(Item.IndexEntry->PackBlockOffset + Item.IndexEntry->PackBlockSize <= PackFile->GetSize());
-		PackFile->ReadAsync(Item.IndexEntry->PackBlockOffset, Item.IndexEntry->PackBlockSize, ScheduleIndex, ReadCallback);
+		AsyncReader->EnqueueRead(Item.IndexEntry->PackBlockOffset, Item.IndexEntry->PackBlockSize, ScheduleIndex, ReadCallback);
 	}
 
-	if (PackFile)
+	if (AsyncReader)
 	{
-		PackFile->FlushAll();
+		AsyncReader->Flush();
 	}
+	AsyncReader = {};
 
 	return true;
 }

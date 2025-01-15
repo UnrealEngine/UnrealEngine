@@ -306,6 +306,8 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 		static constexpr uint32 MaxActiveLargeRequests							= 2;
 		uint64					ActiveLargeRequestSizes[MaxActiveLargeRequests] = {};
 
+		std::unique_ptr<FAsyncReader> AsyncReader = DataProvider.CreateAsyncReader();
+
 		while (!ReadSchedule.Requests.empty() && !Error)
 		{
 			uint64 BlockIndex = ~0ull;
@@ -383,7 +385,7 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 				AddGlobalProgress(CmdReadSize, ListType);
 			};
 
-			DataProvider.ReadAsync(Block.SourceOffset, Block.Size, 0, ReadCallback);
+			AsyncReader->EnqueueRead(Block.SourceOffset, Block.Size, 0, ReadCallback);
 
 			for (uint32 I = 0; I < MaxActiveLargeRequests; ++I)
 			{
@@ -402,9 +404,7 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 			ProgressLogger.Add(ReadBytes);
 		}
 
-		DataProvider.FlushAll();
-
-		Output.FlushAll();
+		AsyncReader->Flush();
 
 		ProgressLogger.Complete();
 

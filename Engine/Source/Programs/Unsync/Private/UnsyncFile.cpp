@@ -313,6 +313,75 @@ struct FCreateFileInfo
 	}
 };
 
+struct FWindowsAsyncFileReader final : FAsyncReader
+{
+	UNSYNC_DISALLOW_COPY_ASSIGN(FWindowsAsyncFileReader)
+
+	struct FOverlappedCommand
+	{
+		OVERLAPPED Overlapped	= {};
+		uint64	   SourceOffset = 0;
+		uint64	   ReadSize		= 0;
+		uint64	   UserData		= 0;
+		uint32	   ErrorCode	= 0;
+		bool	   bActive		= false;
+		FIOBuffer  Buffer;
+		IOCallback Callback = {};
+	};
+
+	FWindowsAsyncFileReader(FWindowsFile& InReader, uint32 InMaxPipelineDepth);
+
+	virtual ~FWindowsAsyncFileReader();
+	virtual uint64 GetSize() override { return Inner.GetSize(); }
+	virtual bool   IsValid() override { return Inner.IsValid(); }
+	virtual bool   EnqueueRead(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback);
+	virtual void   Flush() override;
+
+	// NOTE: Expects that Inner.Mutex is locked
+	uint32 CompleteReadCommand(FOverlappedCommand& Cmd);
+
+	FWindowsFile& Inner;
+	const uint32  MaxQueueDepth;
+
+	static constexpr uint32 MAX_OVERLAPPED_COMMANDS = MAX_IO_PIPELINE_DEPTH;
+
+	HANDLE			   OverlappedEvents[MAX_OVERLAPPED_COMMANDS] = {};
+	FOverlappedCommand Commands[MAX_OVERLAPPED_COMMANDS]		 = {};
+	uint64			   NumCommandsIssued						 = 0;
+
+	std::mutex Mutex;
+};
+
+FWindowsAsyncFileReader::FWindowsAsyncFileReader(FWindowsFile& InReader, uint32 InMaxPipelineDepth)
+: Inner(InReader)
+, MaxQueueDepth(InMaxPipelineDepth)
+{
+	for (uint32 I = 0; I < MaxQueueDepth; ++I)
+	{
+		OverlappedEvents[I]			  = CreateEvent(nullptr, true, true, nullptr);
+		Commands[I].Overlapped.hEvent = OverlappedEvents[I];
+	}
+
+	std::lock_guard<std::mutex> LockGuard(Inner.Mutex);
+	Inner.AsyncReaders.push_back(this);
+}
+
+FWindowsAsyncFileReader::~FWindowsAsyncFileReader()
+{
+	Flush();
+
+	for (HANDLE EventHandle : OverlappedEvents)
+	{
+		if (EventHandle)
+		{
+			CloseHandle(EventHandle);
+		}
+	}
+
+	std::lock_guard<std::mutex> LockGuard(Inner.Mutex);
+	Inner.AsyncReaders.erase(std::remove(Inner.AsyncReaders.begin(), Inner.AsyncReaders.end(), this), Inner.AsyncReaders.end());
+}
+
 FWindowsFile::FWindowsFile(const FPath& InFilename, EFileMode InMode, uint64 InSize) : Mode(InMode)
 {
 	Filename = MakeExtendedAbsolutePath(InFilename);
@@ -370,17 +439,14 @@ FWindowsFile::FWindowsFile(const FPath& InFilename, EFileMode InMode, uint64 InS
 		{
 			UNSYNC_ERROR(L"Unexpected file mode %d", (int)InMode);
 		}
-
-		for (uint32 I = 0; I < MaxQueueDepth; ++I)
-		{
-			OverlappedEvents[I]			  = CreateEvent(nullptr, true, true, nullptr);
-			Commands[I].Overlapped.hEvent = OverlappedEvents[I];
-		}
 	}
 }
 FWindowsFile::~FWindowsFile()
 {
 	Close();
+	
+	std::lock_guard<std::mutex> LockGuard(Mutex);
+	UNSYNC_ASSERT(AsyncReaders.empty());
 }
 
 bool
@@ -416,90 +482,43 @@ FWindowsFile::IsValid()
 void
 FWindowsFile::Close()
 {
-	InternalFlushAll();
+	FlushAsyncReaders();
 
+	std::lock_guard<std::mutex> LockGuard(Mutex);
 	if (FileHandle != INVALID_HANDLE_VALUE)
 	{
 		CloseHandle(FileHandle);
 		FileHandle = INVALID_HANDLE_VALUE;
 	}
-	for (uint32 I = 0; I < MaxQueueDepth; ++I)
-	{
-		if (OverlappedEvents[I])
-		{
-			CloseHandle(OverlappedEvents[I]);
-			OverlappedEvents[I] = 0;
-		}
-	}
 }
 
 uint32
-FWindowsFile::CompleteReadCommand(FOverlappedCommand& Cmd)
+FWindowsAsyncFileReader::CompleteReadCommand(FOverlappedCommand& Cmd)
 {
-	// Expects that Mutex is locked
+	// Expects that Inner.Mutex is locked
 
 	UNSYNC_ASSERT(Cmd.bActive);
-	const uint32 MaxAttempts = 100;
 
 	DWORD ReadBytes = 0;
 
-	bool bRecoveredFromError = false;
-
-	const uint64 ExpectedReadEnd   = std::min(FileSize, Cmd.SourceOffset + Cmd.ReadSize);
+	const uint64 ExpectedReadEnd   = std::min(Inner.FileSize, Cmd.SourceOffset + Cmd.ReadSize);
 	const uint64 ExpectedReadBytes = ExpectedReadEnd - Cmd.SourceOffset;
 
-	for (uint32 Attempt = 0; Attempt < MaxAttempts; ++Attempt)
+	BOOL OverlappedResultOk = GetOverlappedResult(Inner.FileHandle, &Cmd.Overlapped, &ReadBytes, true);
+
+	if (OverlappedResultOk)
 	{
-		BOOL OverlappedResultOk = GetOverlappedResult(FileHandle, &Cmd.Overlapped, &ReadBytes, true);
-
-		LastError = 0;
-		if (!OverlappedResultOk)
-		{
-			LastError = GetLastError();
-		}
-
-		if (ReadBytes == ExpectedReadBytes || ReadBytes == Cmd.ReadSize)
-		{
-			break;
-		}
-		else
-		{
-			UNSYNC_WARNING(L"FNativeFile expected to read %lld bytes, but read %lld. %hs",
-						   (uint64)ExpectedReadBytes,
-						   (uint64)ReadBytes,
-						   FormatSystemErrorMessage(LastError).c_str());
-
-			UNSYNC_LOG(L"Trying to recover from error (attempt %d of %d)", Attempt + 1, MaxAttempts);
-
-			SchedulerSleep(1000);
-
-			// Cancel any active overlapped IO commands
-			for (FOverlappedCommand& It : Commands)
-			{
-				if (It.bActive && (&It != &Cmd))
-				{
-					CancelIoEx(FileHandle, &It.Overlapped);
-					WaitForSingleObject(It.Overlapped.hEvent, INFINITE);
-				}
-			}
-
-			// Re-open the file handle
-			CloseHandle(FileHandle);
-			bool bOpenedOk = OpenFileHandle(Mode);
-			if (!bOpenedOk)
-			{
-				LastError = GetLastError();
-				UNSYNC_ERROR(L"Failed to re-open the file. %hs", FormatSystemErrorMessage(LastError).c_str());
-				break;
-			}
-
-			// Try reading this block again
-			ResetEvent(Cmd.Overlapped.hEvent);
-			ReadFile(FileHandle, Cmd.Buffer.GetMemory(), CheckedNarrow(Cmd.ReadSize), nullptr, &Cmd.Overlapped);
-
-			bRecoveredFromError = true;
-		}
+		Cmd.ErrorCode = 0;
 	}
+	else
+	{
+		Cmd.ErrorCode = GetLastError();
+	}
+
+	Inner.LastError = Cmd.ErrorCode;
+
+	// TODO: retry read command a few times to retry from errors
+	UNSYNC_ASSERT(ReadBytes == ExpectedReadBytes);
 
 	const uint64 ReadBytesClamped = std::min<uint64>(Cmd.Buffer.GetSize(), ReadBytes);
 
@@ -509,19 +528,6 @@ FWindowsFile::CompleteReadCommand(FOverlappedCommand& Cmd)
 	}
 
 	Cmd.bActive = false;
-
-	if (bRecoveredFromError)
-	{
-		// Re-issue the read requests using new file handle
-		for (FOverlappedCommand& It : Commands)
-		{
-			if (It.bActive)
-			{
-				ResetEvent(It.Overlapped.hEvent);
-				ReadFile(FileHandle, It.Buffer.GetMemory(), CheckedNarrow(It.ReadSize), nullptr, &It.Overlapped);
-			}
-		}
-	}
 
 	return CheckedNarrow(ReadBytesClamped);
 }
@@ -537,7 +543,7 @@ FWindowsFile::Write(const void* Data, uint64 DestOffset, uint64 TotalSize)
 
 	if (!IsWriteOnly(Mode))
 	{
-		InternalFlushAll();	 // flush any outstanding read requests before writing
+		FlushAsyncReaders();	 // flush any outstanding read requests before writing
 	}
 
 	LARGE_INTEGER Pos;
@@ -605,7 +611,10 @@ FWindowsFile::Read(void* Dest, uint64 SourceOffset, uint64 ReadSize)
 {
 	std::lock_guard<std::mutex> LockGuard(Mutex);
 
-	UNSYNC_ASSERTF((Mode & EFileMode::Unbuffered) == 0, L"Unbuffered files only support ReadAsync");
+	UNSYNC_ASSERTF(((Mode & EFileMode::Unbuffered) == 0) ||
+					   ((SourceOffset % UNBUFFERED_READ_ALIGNMENT == 0) && (ReadSize % UNBUFFERED_READ_ALIGNMENT == 0)),
+				   L"Unbuffered files only support Read when offset and size are aligned to 4KB");
+
 	UNSYNC_ASSERT(IsReadable(Mode));
 
 	LARGE_INTEGER Pos;
@@ -650,37 +659,26 @@ FWindowsFile::Read(void* Dest, uint64 SourceOffset, uint64 ReadSize)
 }
 
 bool
-FWindowsFile::ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback)
+FWindowsAsyncFileReader::EnqueueRead(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback)
 {
-	std::lock_guard<std::mutex> LockGuard(Mutex);
+	std::lock_guard<std::mutex> LockGuard(Inner.Mutex);
+
+	const EFileMode Mode = Inner.Mode;
 
 	UNSYNC_ASSERT(IsReadable(Mode));
 
 	uint32 CmdIdx = ~0u;
 
-	const bool bIsOrdered = !!(Mode & EFileMode::Ordered);
+	// Async commands are always strictly ordered
+	const uint32 WaitSlotIndex = uint32(NumCommandsIssued % MaxQueueDepth);
+	const DWORD WaitResult = WaitForSingleObject(OverlappedEvents[WaitSlotIndex], INFINITE);
+	UNSYNC_ASSERT(WaitResult == WAIT_OBJECT_0);
+	CmdIdx = WaitSlotIndex;
 
-	if (bIsOrdered)
-	{
-		const uint32 WaitSlotIndex = uint32(NumCommandsIssued % MaxQueueDepth);
-		const DWORD WaitResult = WaitForSingleObject(OverlappedEvents[WaitSlotIndex], INFINITE);
-		UNSYNC_ASSERT(WaitResult == WAIT_OBJECT_0);
-		CmdIdx = WaitSlotIndex;
-	}
-	else
-	{
-		// find available queue or wait for one to complete
-		const DWORD WaitResult = WaitForMultipleObjects(MaxQueueDepth, OverlappedEvents, false, INFINITE);
-
-		if (WaitResult >= WAIT_OBJECT_0 && WaitResult < MaxQueueDepth)
-		{
-			CmdIdx = WaitResult - WAIT_OBJECT_0;
-		}
-	}
 
 	UNSYNC_ASSERT(CmdIdx < MaxQueueDepth);
 
-	FWindowsFile::FOverlappedCommand& Cmd = Commands[CmdIdx];
+	FOverlappedCommand& Cmd = Commands[CmdIdx];
 
 	if (Cmd.bActive)
 	{
@@ -693,8 +691,8 @@ FWindowsFile::ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCal
 		uint64 OriginalBegin = SourceOffset;
 		uint64 OriginalEnd	 = SourceOffset + Size;
 
-		uint64 AlignedBegin = AlignDownToMultiplePow2(OriginalBegin, UNBUFFERED_READ_ALIGNMENT);
-		uint64 AlignedEnd	= AlignUpToMultiplePow2(OriginalEnd, UNBUFFERED_READ_ALIGNMENT);
+		uint64 AlignedBegin = AlignDownToMultiplePow2(OriginalBegin, FWindowsFile::UNBUFFERED_READ_ALIGNMENT);
+		uint64 AlignedEnd	= AlignUpToMultiplePow2(OriginalEnd, FWindowsFile::UNBUFFERED_READ_ALIGNMENT);
 
 		SourceOffset = AlignedBegin;
 		Size		 = AlignedEnd - AlignedBegin;
@@ -719,10 +717,10 @@ FWindowsFile::ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCal
 	Cmd.Callback			  = Callback;
 
 	ResetEvent(Cmd.Overlapped.hEvent);
-	DWORD ReadOk = ReadFile(FileHandle, Cmd.Buffer.GetMemory(), CheckedNarrow(Size), nullptr, &Cmd.Overlapped);
+	DWORD ReadOk = ReadFile(Inner.FileHandle, Cmd.Buffer.GetMemory(), CheckedNarrow(Size), nullptr, &Cmd.Overlapped);
 	if (!ReadOk)
 	{
-		LastError = GetLastError();
+		Inner.LastError = GetLastError();
 	}
 	Cmd.bActive = true;
 
@@ -732,8 +730,10 @@ FWindowsFile::ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCal
 }
 
 void
-FWindowsFile::InternalFlushAll()
+FWindowsAsyncFileReader::Flush()
 {
+	std::lock_guard<std::mutex> LockGuard(Inner.Mutex);
+
 	for (uint32 I = 0; I < MaxQueueDepth; ++I)
 	{
 		const uint64 CommandIndex = (NumCommandsIssued + I) % MaxQueueDepth;
@@ -744,12 +744,19 @@ FWindowsFile::InternalFlushAll()
 	}
 }
 
-void
-FWindowsFile::FlushAll()
+void FWindowsFile::FlushAsyncReaders()
 {
-	std::lock_guard<std::mutex> LockGuard(Mutex);
+	for (FWindowsAsyncFileReader* It : AsyncReaders)
+	{
+		It->Flush();
+	}
+}
 
-	InternalFlushAll();
+std::unique_ptr<FAsyncReader>
+FWindowsFile::CreateAsyncReader(uint32 MaxPipelineDepth)
+{
+	MaxPipelineDepth = std::min(MaxPipelineDepth, FWindowsAsyncFileReader::MAX_OVERLAPPED_COMMANDS);
+	return std::unique_ptr<FAsyncReader>(new FWindowsAsyncFileReader(*this, MaxPipelineDepth));
 }
 
 FFileAttributes
@@ -842,12 +849,6 @@ FUnixFile::~FUnixFile()
 }
 
 void
-FUnixFile::FlushAll()
-{
-	// nothing to do, all file IO is synchronous
-}
-
-void
 FUnixFile::Close()
 {
 	if (FileHandle)
@@ -869,21 +870,10 @@ FUnixFile::Read(void* dest, uint64 SourceOffset, uint64 ReadSize)
 	return read_bytes;
 }
 
-bool
-FUnixFile::ReadAsync(uint64 SourceOffset, uint64 size, uint64 UserData, IOCallback callback)
-{
-	return FIOReader::ReadAsync(SourceOffset, size, UserData, callback);
-}
-
 uint64
 FUnixFile::Write(const void* data, uint64 DestOffset, uint64 WriteSize)
 {
 	UNSYNC_ASSERT(IsWritable(Mode));
-
-	if (!IsWriteOnly(Mode))
-	{
-		FlushAll();	 // flush any outstanding read requests before writing
-	}
 
 	// TODO: handle partial writes (pwrite returning 0 < x < WriteSize)
 	uint64 wrote_bytes = pwrite(FileDescriptor, data, WriteSize, DestOffset);
@@ -1524,11 +1514,13 @@ TestFileTime()
 }
 
 uint64
-BlockingReadLarge(FIOReader& Reader, uint64 Offset, uint64 Size, uint8* OutputBuffer, uint64 OutputBufferSize)
+BlockingReadLarge(FIOReader& InReader, uint64 Offset, uint64 Size, uint8* OutputBuffer, uint64 OutputBufferSize)
 {
 	const uint64 BytesPerRead = 2_MB;
-	const uint64 ReadEnd	  = std::min(Offset + Size, Reader.GetSize());
+	const uint64 ReadEnd	  = std::min(Offset + Size, InReader.GetSize());
 	const uint64 ClampedSize  = ReadEnd - Offset;
+
+	std::unique_ptr<FAsyncReader> AsyncReader = InReader.CreateAsyncReader();
 
 	std::atomic<uint64> TotalReadSize = 0;
 
@@ -1562,10 +1554,10 @@ BlockingReadLarge(FIOReader& Reader, uint64 Offset, uint64 Size, uint8* OutputBu
 				});
 		};
 
-		Reader.ReadAsync(ThisReadOffset, ThisBatchSize, OutputOffset, ReadCallback);
+		AsyncReader->EnqueueRead(ThisReadOffset, ThisBatchSize, OutputOffset, ReadCallback);
 	}
 
-	Reader.FlushAll();
+	AsyncReader->Flush();
 	CopyTasks.wait();
 
 	return TotalReadSize;
@@ -1798,6 +1790,32 @@ SystemTimeFromFileTime(std::filesystem::file_time_type FileTime)
 #endif // 0
 }
 
+FDummyAsyncReader::FDummyAsyncReader(FIOReader& InReader) : Inner(InReader)
+{
+}
+
+bool
+FDummyAsyncReader::EnqueueRead(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback)
+{
+	if (Size != 0)
+	{
+		FIOBuffer Buffer   = FIOBuffer::Alloc(Size, L"FDummyAsyncReader::ReadAsync");
+		uint64	  ReadSize = Inner.Read(Buffer.GetData(), SourceOffset, Size);
+		Callback(std::move(Buffer), SourceOffset, ReadSize, UserData);
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+std::unique_ptr<FAsyncReader>
+FIOReader::CreateAsyncReader(uint32 MaxPipelineDepth)
+{
+	return std::unique_ptr<FDummyAsyncReader>(new FDummyAsyncReader(*this));
+}
+
 void
 TestFileAsyncRead()
 {
@@ -1842,7 +1860,9 @@ TestFileAsyncRead()
 
 		memset(TempBufferData, 0, TestFileSize);
 
-		FNativeFile		 TestFile(TestFilename, EFileMode::ReadOnlyUnbuffered);
+		FNativeFile					  TestFile(TestFilename, EFileMode::ReadOnlyUnbuffered);
+		std::unique_ptr<FAsyncReader> TestFileReader = TestFile.CreateAsyncReader();
+
 		constexpr uint64 ChunkSize = 8_MB;
 		static_assert(TestFileSize % ChunkSize == 0);
 
@@ -1859,10 +1879,10 @@ TestFileAsyncRead()
 		{
 			uint64 ChunkOffset = ChunkIndex * ChunkSize;
 
-			TestFile.ReadAsync(ChunkOffset, ChunkSize, 0, IoCallback);
+			TestFileReader->EnqueueRead(ChunkOffset, ChunkSize, 0, IoCallback);
 		}
 
-		TestFile.FlushAll();
+		TestFileReader->Flush();
 
 		const FTimePoint ReadDoneTime = TimePointNow();
 
@@ -1884,14 +1904,16 @@ TestFileAsyncRead()
 		UNSYNC_ASSERT(ActualHash == ExpectedHash);
 	}
 
-	UNSYNC_LOG(L"ReadOnlyUnbufferedOrdered");
+	UNSYNC_LOG(L"ReadOnlyUnbufferedStreaming");
 
 	{
 		UNSYNC_LOG_INDENT;
 
 		memset(TempBufferData, 0, TestFileSize);
 
-		FNativeFile		 TestFile(TestFilename, EFileMode::ReadOnlyUnbufferedOrdered);
+		FNativeFile					  TestFile(TestFilename, EFileMode::ReadOnlyUnbuffered);
+		std::unique_ptr<FAsyncReader> TestFileReader = TestFile.CreateAsyncReader();
+
 		constexpr uint64 ChunkSize = 1_MB;
 		static_assert(TestFileSize % ChunkSize == 0);
 
@@ -1916,10 +1938,10 @@ TestFileAsyncRead()
 		for (uint32 ChunkIndex = 0; ChunkIndex < NumChunks; ++ChunkIndex)
 		{
 			uint64 ChunkOffset = ChunkIndex * ChunkSize;
-			TestFile.ReadAsync(ChunkOffset, ChunkSize, 0, IoCallback);
+			TestFileReader->EnqueueRead(ChunkOffset, ChunkSize, 0, IoCallback);
 		}
 
-		TestFile.FlushAll();
+		TestFileReader->Flush();
 		const FTimePoint ReadDoneTime = TimePointNow();
 
 		FHash256 ActualHash = Hasher.Finalize();

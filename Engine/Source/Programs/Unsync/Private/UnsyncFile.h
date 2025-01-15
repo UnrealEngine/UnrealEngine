@@ -15,6 +15,8 @@ namespace unsync {
 
 extern bool GForceBufferedFiles;
 
+static constexpr uint32 MAX_IO_PIPELINE_DEPTH = 16;
+
 enum class EFileMode : uint32 {
 	None	   = 0,
 
@@ -25,12 +27,10 @@ enum class EFileMode : uint32 {
 
 	// Extended modes
 	IgnoreDryRun = 1 << 4,	// allow write operations even in dry run mode
-	Ordered		 = 1 << 5,	// make async operations complete in order they are issued
 
 	// Commonly used mode combinations
 	ReadOnly				  = Read,
 	ReadOnlyUnbuffered		  = Read | Unbuffered,
-	ReadOnlyUnbufferedOrdered = ReadOnlyUnbuffered | Ordered,
 	CreateReadWrite			  = Read | Write | Create,
 	CreateWriteOnly			  = Write | Create,
 
@@ -132,30 +132,39 @@ using IOCallback = std::function<void(FIOBuffer Buffer, uint64 SourceOffset, uin
 struct FIOBase
 {
 	virtual ~FIOBase()		  = default;
-	virtual void   FlushAll() = 0;
 	virtual uint64 GetSize()  = 0;
 	virtual bool   IsValid()  = 0;
 	virtual void   Close()	  = 0;
 	virtual int32  GetError() = 0;
 };
 
+struct FAsyncReader
+{
+	virtual ~FAsyncReader()																			   = default;
+	virtual uint64 GetSize()																		   = 0;
+	virtual bool   IsValid()																		   = 0;
+	virtual bool   EnqueueRead(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback) = 0;
+	virtual void   Flush()																			   = 0;
+};
+
 struct FIOReader : virtual FIOBase
 {
 	virtual uint64 Read(void* Dest, uint64 SourceOffset, uint64 Size) = 0;
-	virtual bool   ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback)
-	{
-		if (Size != 0)
-		{
-			FIOBuffer Buffer   = FIOBuffer::Alloc(Size, L"FIOReader::ReadAsync");
-			uint64	  ReadSize = Read(Buffer.GetData(), SourceOffset, Size);
-			Callback(std::move(Buffer), SourceOffset, ReadSize, UserData);
-			return true;
-		}
-		else
-		{
-			return false;
-		}
-	}
+
+	virtual std::unique_ptr<FAsyncReader> CreateAsyncReader(uint32 MaxPipelineDepth = MAX_IO_PIPELINE_DEPTH);
+};
+
+struct FDummyAsyncReader final : FAsyncReader
+{
+	FDummyAsyncReader(FIOReader& InReader);
+
+	virtual uint64 GetSize() override { return Inner.GetSize(); }
+	virtual bool   IsValid() override { return Inner.IsValid(); }
+	virtual bool   EnqueueRead(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback) override;
+	virtual void   Flush() override {};
+
+private:
+	FIOReader& Inner;
 };
 
 struct FIOWriter : virtual FIOBase
@@ -170,19 +179,20 @@ struct FIOReaderWriter : FIOReader, FIOWriter
 #if UNSYNC_PLATFORM_WINDOWS
 struct FWindowsFile : FIOReaderWriter
 {
+	friend struct FWindowsAsyncFileReader;
+
 	FWindowsFile(const FPath& Filename, EFileMode Mode = EFileMode::ReadOnly, uint64 InSize = 0);
 	~FWindowsFile();
 
 	// IOBase
-	virtual void   FlushAll() override;
 	virtual uint64 GetSize() override { return FileSize; }
 	virtual bool   IsValid() override;
 	virtual void   Close() override;
 	virtual int32  GetError() override { return LastError; }
 
 	// IORead
-	virtual uint64 Read(void* Dest, uint64 SourceOffset, uint64 ReadSize) override;
-	virtual bool   ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback) override;
+	virtual uint64						  Read(void* Dest, uint64 SourceOffset, uint64 ReadSize) override;
+	virtual std::unique_ptr<FAsyncReader> CreateAsyncReader(uint32 MaxPipelineDepth = MAX_IO_PIPELINE_DEPTH) override;
 
 	// IOWrite
 	virtual uint64 Write(const void* InData, uint64 DestOffset, uint64 WriteSize) override;
@@ -191,25 +201,6 @@ struct FWindowsFile : FIOReaderWriter
 	HANDLE FileHandle = INVALID_HANDLE_VALUE;
 	int32  LastError  = 0;
 
-	static constexpr uint32 MAX_OVERLAPPED_COMMANDS = 16;
-
-	HANDLE OverlappedEvents[MAX_OVERLAPPED_COMMANDS] = {};
-
-	struct FOverlappedCommand
-	{
-		OVERLAPPED Overlapped	= {};
-		uint64	   SourceOffset = 0;
-		uint64	   ReadSize		= 0;
-		uint64	   UserData		= 0;
-		bool	   bActive		= false;
-		FIOBuffer  Buffer;
-		IOCallback Callback = {};
-	};
-	FOverlappedCommand Commands[MAX_OVERLAPPED_COMMANDS] = {};
-
-	uint32 MaxQueueDepth = MAX_OVERLAPPED_COMMANDS;
-	uint64 NumCommandsIssued = 0;
-
 	FPath Filename;
 
 	static constexpr uint32 UNBUFFERED_READ_ALIGNMENT = 4096;
@@ -217,14 +208,15 @@ struct FWindowsFile : FIOReaderWriter
 private:
 
 	// All internal methods expect the Mutex to be locked
-	void   InternalFlushAll();
-	uint32 CompleteReadCommand(FOverlappedCommand& Cmd);
 	bool   OpenFileHandle(EFileMode InMode);
 
 private:
 	EFileMode Mode;
 
 	std::mutex Mutex;
+
+	void FlushAsyncReaders();
+	std::vector<FWindowsAsyncFileReader*> AsyncReaders;
 };
 using FNativeFile = FWindowsFile;
 #endif	// UNSYNC_PLATFORM_WINDOWS
@@ -236,7 +228,6 @@ struct FUnixFile : FIOReaderWriter
 	~FUnixFile();
 
 	// IOBase
-	virtual void   FlushAll() override;
 	virtual uint64 GetSize() override { return FileSize; }
 	virtual bool   IsValid() override { return FileHandle != nullptr; }
 	virtual void   Close() override;
@@ -244,7 +235,6 @@ struct FUnixFile : FIOReaderWriter
 
 	// IORead
 	virtual uint64 Read(void* Dest, uint64 SourceOffset, uint64 ReadSize) override;
-	virtual bool   ReadAsync(uint64 SourceOffset, uint64 ReadSize, uint64 UserData, IOCallback Callback) override;
 
 	// IOWrite
 	virtual uint64 Write(const void* Indata, uint64 DestOffset, uint64 WriteSize) override;
@@ -299,7 +289,6 @@ struct FMemReader : FIOReader
 	FMemReader(const uint8* InData, uint64 InDataSize);
 
 	// IOBase
-	virtual void   FlushAll() override {}
 	virtual uint64 GetSize() override { return Size; }
 	virtual bool   IsValid() override { return Data != nullptr; }
 	virtual void   Close() override
@@ -357,7 +346,6 @@ struct FNullReaderWriter : FIOReaderWriter
 	explicit FNullReaderWriter(FInvalid) : DataSize(0), bValid(false) {}
 
 	// IOBase
-	virtual void   FlushAll() override{};
 	virtual uint64 GetSize() override { return DataSize; }
 	virtual bool   IsValid() override { return bValid; }
 	virtual void   Close() override {};
@@ -368,13 +356,6 @@ struct FNullReaderWriter : FIOReaderWriter
 	{
 		memset(Dest, 0, ReadSize);
 		return ReadSize;
-	}
-	virtual bool ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback) override
-	{
-		FIOBuffer Buffer   = FIOBuffer::Alloc(Size, L"NullReaderWriter::ReadAsync");
-		uint64	  ReadSize = Read(Buffer.GetData(), SourceOffset, Size);
-		Callback(std::move(Buffer), SourceOffset, ReadSize, UserData);
-		return true;
 	}
 
 	// IOWrite
@@ -391,7 +372,6 @@ struct FDeferredOpenReader : FIOReader
 	FDeferredOpenReader(FOpenCallback InOpenCallback) : OpenCallback(InOpenCallback) {}
 
 	// IOBase
-	virtual void   FlushAll() override { GetOrOpenInner()->FlushAll(); }
 	virtual uint64 GetSize() override { return GetOrOpenInner()->GetSize(); }
 	virtual bool   IsValid() override { return GetOrOpenInner()->IsValid(); }
 	virtual void   Close() override { if (Inner) { Inner->Close(); } }
@@ -402,9 +382,9 @@ struct FDeferredOpenReader : FIOReader
 	{
 		return GetOrOpenInner()->Read(Dest, SourceOffset, ReadSize);
 	}
-	virtual bool ReadAsync(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback) override
+	virtual std::unique_ptr<FAsyncReader> CreateAsyncReader(uint32 MaxPipelineDepth = MAX_IO_PIPELINE_DEPTH) override
 	{
-		return GetOrOpenInner()->ReadAsync(SourceOffset, Size, UserData, Callback);
+		return GetOrOpenInner()->CreateAsyncReader(MaxPipelineDepth);
 	}
 
 	FIOReader* GetOrOpenInner()

@@ -385,6 +385,8 @@ ComputeBlocksFixedT(FIOReader& Reader, const FComputeBlocksParams& Params)
 	{
 		FSchedulerSemaphore IoSemaphore(*GScheduler, 16);
 		FTaskGroup			TaskGroup = GScheduler->CreateTaskGroup(&IoSemaphore);
+		
+		std::unique_ptr<FAsyncReader> AsyncReader = Reader.CreateAsyncReader();
 
 		for (uint64 I = 0; I < NumReads; ++I)
 		{
@@ -438,9 +440,9 @@ ComputeBlocksFixedT(FIOReader& Reader, const FComputeBlocksParams& Params)
 					});
 			};
 
-			Reader.ReadAsync(Offset, ThisReadSize, 0, ReadCallback);
+			AsyncReader->EnqueueRead(Offset, ThisReadSize, 0, ReadCallback);
 		}
-		Reader.FlushAll();
+		AsyncReader->Flush();
 		TaskGroup.wait();
 	}
 

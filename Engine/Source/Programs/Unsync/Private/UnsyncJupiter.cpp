@@ -536,6 +536,8 @@ JupiterPush(const FDirectoryManifest& Manifest, const FRemoteDesc& RemoteDesc, c
 			return FError{.Code = -1};
 		}
 
+		std::unique_ptr<FAsyncReader> AsyncReader = File.CreateAsyncReader();
+
 		for (const FGenericBlock& Block : FileManifest.MacroBlocks)
 		{
 			if (bGotError)
@@ -610,7 +612,7 @@ JupiterPush(const FDirectoryManifest& Manifest, const FRemoteDesc& RemoteDesc, c
 					UploadTasks.run(Task);
 				};
 
-			File.ReadAsync(Block.Offset, Block.Size, 0, ReadCallback);
+			AsyncReader->EnqueueRead(Block.Offset, Block.Size, 0, ReadCallback);
 
 			if (TimePointNow() > NextProgressLogTime && ProcessedBytes > 0)
 			{
@@ -623,7 +625,7 @@ JupiterPush(const FDirectoryManifest& Manifest, const FRemoteDesc& RemoteDesc, c
 			}
 		}
 
-		File.FlushAll();
+		AsyncReader->Flush();
 
 		UploadTasks.wait();
 	}

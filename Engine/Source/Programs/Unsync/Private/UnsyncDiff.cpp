@@ -159,6 +159,8 @@ DiffBlocksParallelT(FIOReader&				  BaseDataReader,
 	FSchedulerSemaphore IoSemaphore(*GScheduler, 16);
 	FTaskGroup			TaskGroup = GScheduler->CreateTaskGroup(&IoSemaphore);
 
+	std::unique_ptr<FAsyncReader> AsyncReader = BaseDataReader.CreateAsyncReader();
+
 	for (uint64 I = 0; I < NumTasks; ++I)
 	{
 		FTask& Task		 = Tasks[I];
@@ -248,10 +250,10 @@ DiffBlocksParallelT(FIOReader&				  BaseDataReader,
 				});
 		};
 
-		BaseDataReader.ReadAsync(Task.Offset, Task.Size, I, ReadCallback);
+		AsyncReader->EnqueueRead(Task.Offset, Task.Size, I, ReadCallback);
 	}
 
-	BaseDataReader.FlushAll();
+	AsyncReader->Flush();
 	TaskGroup.wait();
 
 	THashSet<FGenericBlock, FBlockStrongHash, FBlockStrongHashEq> BaseStrongHashSet;

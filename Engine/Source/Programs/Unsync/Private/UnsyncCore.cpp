@@ -204,6 +204,8 @@ ValidateTarget(FIOReader& Reader, const FNeedList& NeedList, EStrongHashAlgorith
 	uint64 BatchBegin	  = 0;
 	uint64 BatchSizeBytes = 0;
 
+	std::unique_ptr<FAsyncReader> AsyncReader = Reader.CreateAsyncReader();
+
 	for (uint64 BlockIndex = 0; BlockIndex < ValidationBlocks.size(); ++BlockIndex)
 	{
 		const FGenericBlock& CurrBlock = ValidationBlocks[BlockIndex];
@@ -278,7 +280,7 @@ ValidateTarget(FIOReader& Reader, const FNeedList& NeedList, EStrongHashAlgorith
 			});
 		};
 
-		Reader.ReadAsync(ReadOffset, BatchSizeBytes, 0, ReadCallback);
+		AsyncReader->EnqueueRead(ReadOffset, BatchSizeBytes, 0, ReadCallback);
 
 		if (NumInvalidBlocks)
 		{
@@ -289,7 +291,7 @@ ValidateTarget(FIOReader& Reader, const FNeedList& NeedList, EStrongHashAlgorith
 		BatchBegin	   = BlockIndex + 1;
 	}
 
-	Reader.FlushAll();
+	AsyncReader->Flush();
 	TaskGroup.wait();
 
 	ValidationProgressLogger.Complete();

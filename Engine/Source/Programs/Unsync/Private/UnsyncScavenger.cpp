@@ -456,9 +456,11 @@ BuildTargetFromScavengedData(FIOWriter&						Output,
 				
 			};
 
+			std::unique_ptr<FAsyncReader> AsyncReader = LocalSourceFile.CreateAsyncReader();
+
 			for (const FCopyCommandWithBlockRange& Command : CopyCommands)
 			{
-				LocalSourceFile.ReadAsync(Command.SourceOffset, Command.Size, (uint64)(&Command), ReadCallback);
+				AsyncReader->EnqueueRead(Command.SourceOffset, Command.Size, (uint64)(&Command), ReadCallback);
 				if (bFoundInvalidBlock)
 				{
 					// If an invalid block is encountered in a source file, then assume that is corrupt and should not be used from this point.
@@ -467,7 +469,7 @@ BuildTargetFromScavengedData(FIOWriter&						Output,
 				}
 			}
 
-			LocalSourceFile.FlushAll();
+			AsyncReader->Flush();
 		}
 
 		auto FilterResult =
