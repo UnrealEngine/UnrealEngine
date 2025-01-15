@@ -1110,17 +1110,32 @@ void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransact
 			FMetasoundFrontendLiteral Default;
 			if (Literal->TryFindDefault(Default, InPageID))
 			{
-				Builder.SetGraphInputDefault(MemberName, Default, InPageID);
+				const FMetasoundFrontendLiteral* ExistingDefault = Builder.GetGraphInputDefault(MemberName, InPageID);
+				if (!ExistingDefault || *ExistingDefault != Default)
+				{
+					Builder.SetGraphInputDefault(MemberName, Default, InPageID);
+				}
 			}
 		}
 		else
 		{
+			bool bDefaultsModified = false; 
 			TArray<FMetasoundFrontendClassInputDefault> NewDefaults;
-			Literal->IterateDefaults([&NewDefaults](const FGuid& PageID, FMetasoundFrontendLiteral Default)
+			Literal->IterateDefaults([&NewDefaults, &MemberName, &Builder, &bDefaultsModified](const FGuid& PageID, FMetasoundFrontendLiteral Default)
 			{
+				const FMetasoundFrontendLiteral* ExistingDefault = Builder.GetGraphInputDefault(MemberName, &PageID);
+				if (!ExistingDefault || *ExistingDefault != Default)
+				{
+					bDefaultsModified |= true;
+				}
 				NewDefaults.Add(FMetasoundFrontendClassInputDefault(PageID, MoveTemp(Default)));
 			});
-			Builder.SetGraphInputDefaults(MemberName, MoveTemp(NewDefaults));
+			
+			const FMetasoundFrontendClassInput* GraphInput = Builder.FindGraphInput(MemberName);
+			if (!GraphInput || bDefaultsModified || NewDefaults.Num() != GraphInput->GetDefaults().Num())
+			{
+				Builder.SetGraphInputDefaults(MemberName, MoveTemp(NewDefaults));
+			}
 		}
 	}
 }

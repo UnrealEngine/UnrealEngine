@@ -1553,6 +1553,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FScopedTransaction Transaction(LOCTEXT("SetPresetInputOverrideTransaction", "Set MetaSound Preset Input Overridden"));
 
 					Input->GetOutermost()->Modify();
+					Input->GetOutermostObject()->Modify();
 					Input->Modify();
 					MemberDefaultLiteral->Modify();
 
@@ -1563,11 +1564,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					Input->UpdateFrontendDefaultLiteral(false /* bPostTransaction */);
 
-					if (UMetasoundEditorGraphMemberDefaultLiteral* Literal = Input->GetLiteral())
-					{
-						Literal->ForceRefresh();
-					}
-
+					MemberDefaultLiteral->ForceRefresh();
+					
 					if (UObject* Metasound = Input->GetOutermostObject())
 					{
 						FGraphBuilder::RegisterGraphWithFrontend(*Metasound);
@@ -1585,6 +1583,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FScopedTransaction Transaction(LOCTEXT("ClearPresetInputOverrideTransaction", "Clear MetaSound Preset Input Overridden"));
 
 					Input->GetOutermost()->Modify();
+					Input->GetOutermostObject()->Modify();
 					Input->Modify();
 					MemberDefaultLiteral->Modify();
 
