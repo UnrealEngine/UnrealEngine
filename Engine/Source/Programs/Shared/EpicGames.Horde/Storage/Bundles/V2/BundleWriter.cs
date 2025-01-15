@@ -349,7 +349,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			try
 			{
-				await bundle._lockTask;
+				await bundle._lockTask.WaitAsync(cancellationToken);
 			}
 			catch
 			{
