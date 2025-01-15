@@ -56,6 +56,11 @@ void UTG_Expression_Utils_GetHeight::Evaluate(FTG_EvaluationContext* InContext)
 }
 #endif 
 
+void UTG_Expression_Utils_MakeVector4::Evaluate(FTG_EvaluationContext* InContext)
+{
+	Output = FVector4f(X, Y, Z, W);
+}
+
 //////////////////////////////////////////////////////////
 void UTG_Expression_Utils_Resize::Evaluate(FTG_EvaluationContext* InContext)
 {
