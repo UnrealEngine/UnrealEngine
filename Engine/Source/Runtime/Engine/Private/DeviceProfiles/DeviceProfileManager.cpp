@@ -217,10 +217,10 @@ void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTrack
 		}
 	}
 
-	if (CVarSetMode() > 0)
+	const TSet<FString>* DeviceProfileSections = ChangeTracker->ModifiedSectionsPerBranch.Find(*GDeviceProfilesIni);
+	if (DeviceProfileSections != nullptr)
 	{
-		const TSet<FString>* DeviceProfileSections = ChangeTracker->ModifiedSectionsPerBranch.Find(*GDeviceProfilesIni);
-		if (DeviceProfileSections != nullptr)
+		if (CVarSetMode() > 0)
 		{
 			UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
 			IConsoleManager& ConsoleManager = IConsoleManager::Get();
@@ -245,6 +245,20 @@ void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTrack
 					TMap<FName, FString> DeviceProfileCVars = DPManager.GatherDeviceProfileCVars(DPName.ToString(), UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleDP);
 					ConsoleManager.BatchUpdateTag(DPName, DeviceProfileCVars);
 				}
+			}
+		}
+		else
+		{
+			TSet<FString> DeviceProfilesToQuery;
+			int32 DeviceProfilePatternLength = UDeviceProfile::StaticClass()->GetName().Len() + 1;
+			for (const FString& Section : *DeviceProfileSections)
+			{
+				DeviceProfilesToQuery.Add(Section.LeftChop(DeviceProfilePatternLength));
+			}
+
+			if (UDeviceProfileManager::Get().DoActiveProfilesReference(DeviceProfilesToQuery))
+			{
+				UDeviceProfileManager::Get().ReapplyDeviceProfile();
 			}
 		}
 	}
