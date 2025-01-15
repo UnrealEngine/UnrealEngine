@@ -125,8 +125,6 @@ public:
 	 */
 	FMetalBufferPtr IRSideUploadToBuffer(void const* Content, uint64 Size);
 	
-	FMetalBufferPtr GetOrCreateBackingBufferCopy(FMetalUniformBuffer* UB);
-
     template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
     void IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder);
 
@@ -310,17 +308,13 @@ private:
 		
 #if METAL_USE_METAL_SHADER_CONVERTER
     static constexpr uint32 TopLevelABNumEntry = 16;
-	TMap<FMetalBuffer*, FMetalBufferPtr>  UniformBufferVAs;
-	
-    uint64                 CBVTable[EMetalShaderStages::Num][TopLevelABNumEntry];
+    uint64 CBVTable[EMetalShaderStages::Num][TopLevelABNumEntry];
 	
 	IRRuntimeVertexBuffer VertexBufferVAs[31];
 	
 	TStaticArray<TSet<MTL::Heap*>, EMetalShaderStages::Num> HeapsUsedByStage;
 	TStaticArray<TSet<MTL::Resource*>, EMetalShaderStages::Num> RWResourcesByStage;
 	TStaticArray<TSet<MTL::Resource*>, EMetalShaderStages::Num> ROResourcesByStage;
-	
-	TArray<FMetalBufferPtr> TemporaryBuffers;
 #endif
 
 	FMetalQueryBuffer* VisibilityResults;

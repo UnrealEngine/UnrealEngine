@@ -332,14 +332,6 @@ void FMetalStateCache::Reset()
 					CBVTable[Frequency][i] = 0ull;
 				}
 			}
-			
-			// Free temporary allocations
-			for (FMetalBufferPtr TemporaryBuffer : TemporaryBuffers)
-			{
-				FMetalDynamicRHI::Get().DeferredDelete(TemporaryBuffer);
-			}
-			TemporaryBuffers.Reset();
-			UniformBufferVAs.Reset();
 		}
 	}
 #endif
@@ -1710,25 +1702,10 @@ void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, 
 
 void FMetalStateCache::IRBindUniformBuffer(EMetalShaderStages const Frequency, int32 Index, FMetalUniformBuffer* UB)
 {
-	FMetalBufferPtr Buffer = GetOrCreateBackingBufferCopy(UB);
+	FMetalBufferPtr Buffer = UB->BackingBuffer;
 	CacheOrSkipResourceResidencyUpdate(Buffer->GetMTLBuffer(), Frequency, true);
 
 	CBVTable[Frequency][Index] = Buffer->GetGPUAddress();
-}
-	
-FMetalBufferPtr FMetalStateCache::GetOrCreateBackingBufferCopy(FMetalUniformBuffer* UB)
-{
-	FMetalBufferPtr* CachedCopy = UniformBufferVAs.Find(UB->BackingBuffer.Get());
-	if (CachedCopy != nullptr)
-	{
-		return *CachedCopy;
-	}
-	
-	uint8* ConstantSpace =  reinterpret_cast<uint8*>(UB->BackingBuffer->Contents());
-	FMetalBufferPtr Buffer = IRSideUploadToBuffer(ConstantSpace, UB->GetSize());
-	UniformBufferVAs.Add(UB->BackingBuffer.Get(), Buffer);
-	
-	return Buffer;
 }
 #endif
 
