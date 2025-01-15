@@ -57,6 +57,17 @@ struct TWeakInterfacePtr
 	}
 
 	/**
+	 * Construct from a TScriptInterface of the same interface type
+	 * @param ScriptInterface 	The TScriptInterface to copy from.
+	 * 							No validation is done here; passing an invalid TScriptInterface in will result in an invalid TWeakInterfacePtr.
+	 */
+	TWeakInterfacePtr(const TScriptInterface<T>& ScriptInterface)
+	{
+		ObjectInstance = ScriptInterface.GetObject();
+		InterfaceInstance = ScriptInterface.GetInterface();
+	}
+
+	/**
 	 * Reset the weak pointer back to the null state.
 	 */
 	FORCEINLINE void Reset()
