@@ -31,7 +31,7 @@
 
 #include <atomic>
 #include "HazardPointer.h"
-
+#include "HAL/PlatformProcess.h"
 
 /**
  * <h1> Fetch-And-Add Array Queue </h1>
@@ -261,6 +261,19 @@ private:
 				}
                 continue;
             }
+
+			// When there is more consumers than producers we can end up stealing
+			// empty slots that producers have reserved but not yet had time to write into.
+			// This leads to a lot of retries on the producers side so help this case
+			// by spinning just a little bit when we know the deqidx we got is valid
+			// and is likely to be written to very soon.
+			if (lhead->items[idx].load() == nullptr && idx <= lhead->enqidx.load())
+			{
+				for (int32 Try = 0; lhead->items[idx].load() == nullptr && Try < 10; ++Try)
+				{
+					FPlatformProcess::Yield();
+				}
+			}
 
             T* item = lhead->items[idx].exchange(GetTakenPointer());
 			if (item == nullptr)

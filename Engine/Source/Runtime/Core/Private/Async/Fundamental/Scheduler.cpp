@@ -84,6 +84,8 @@ namespace LowLevelTasks
 
 	void FScheduler::StartWorkers(uint32 NumForegroundWorkers, uint32 NumBackgroundWorkers, FThread::EForkable IsForkable, EThreadPriority InWorkerPriority,  EThreadPriority InBackgroundPriority, uint64 InWorkerAffinity, uint64 InBackgroundAffinity)
 	{
+		// It always been a given that only the game thread should start workers so just add validation.
+		check(IsInGameThread());
 		int32 Value = 0;
 		if (FParse::Value(FCommandLine::Get(), TEXT("TaskGraphUseDynamicPrioritization="), Value))
 		{
@@ -131,6 +133,12 @@ namespace LowLevelTasks
 			const int32 MaxBackgroundWorkers = FMath::CeilToInt(float(NumBackgroundWorkers) * OversubscriptionRatio);
 			const int32 MaxWorkers = MaxForegroundWorkers + MaxBackgroundWorkers;
 			const EThreadPriority ActualBackgroundPriority = GTaskGraphUseDynamicPrioritization ? WorkerPriority : BackgroundPriority;
+
+			if (GameThreadLocalQueue == nullptr)
+			{
+				GameThreadLocalQueue = MakeUnique<FSchedulerTls::FLocalQueueType>(QueueRegistry, Private::ELocalQueueType::EForeground);
+			}
+			FSchedulerTls::LocalQueue = GameThreadLocalQueue.Get();
 
 			WorkerEvents.SetNum(MaxWorkers);
 			WorkerLocalQueues.Reserve(MaxWorkers);
@@ -284,6 +292,8 @@ namespace LowLevelTasks
 
 	void FScheduler::StopWorkers(bool bDrainGlobalQueue)
 	{
+		// It always been a given that only the game thread should stop workers so just add validation.
+		check(IsInGameThread());
 		uint32 OldActiveWorkers = ActiveWorkers.load(std::memory_order_relaxed);
 		if (OldActiveWorkers != 0 && ActiveWorkers.compare_exchange_strong(OldActiveWorkers, 0, std::memory_order_relaxed))
 		{
@@ -305,6 +315,9 @@ namespace LowLevelTasks
 
 			WaitingQueue[0].FinishShutdown();
 			WaitingQueue[1].FinishShutdown();
+
+			GameThreadLocalQueue.Reset();
+			FSchedulerTls::LocalQueue = nullptr;
 
 			NextWorkerId = 0;
 			WorkerThreads.Reset();
@@ -346,6 +359,7 @@ namespace LowLevelTasks
 			const bool bIsBackgroundTask = Task.IsBackgroundTask();
 			const bool bIsBackgroundWorker = FSchedulerTls::IsBackgroundWorker();
 			const bool bIsStandbyWorker = FSchedulerTls::IsStandbyWorker();
+			FSchedulerTls::FLocalQueueType* const CachedLocalQueue = FSchedulerTls::LocalQueue;
 
 			// Standby workers always enqueue to the global queue and perform wakeup
 			// as they can go to sleep whenever the oversubscription period is done
@@ -356,11 +370,18 @@ namespace LowLevelTasks
 				QueuePreference = EQueuePreference::GlobalQueuePreference;
 			}
 
-			bWakeUpWorker |= bIsStandbyWorker || FSchedulerTls::LocalQueue == nullptr;
+			bWakeUpWorker |= bIsStandbyWorker || CachedLocalQueue == nullptr;
 
-			if (FSchedulerTls::LocalQueue && QueuePreference != EQueuePreference::GlobalQueuePreference)
+			// Always force local queue usage when launching from the game thread to minimize cost.
+			if (CachedLocalQueue && CachedLocalQueue == GameThreadLocalQueue.Get())
 			{
-				FSchedulerTls::LocalQueue->Enqueue(&Task, uint32(Task.GetPriority()));
+				QueuePreference = EQueuePreference::LocalQueuePreference;
+				bWakeUpWorker = true; // The game thread is never pumping its local queue directly, need to always perform a wakeup.
+			}
+
+			if (CachedLocalQueue && QueuePreference != EQueuePreference::GlobalQueuePreference)
+			{
+				CachedLocalQueue->Enqueue(&Task, uint32(Task.GetPriority()));
 			}
 			else
 			{
@@ -369,7 +390,7 @@ namespace LowLevelTasks
 
 			if (bWakeUpWorker)
 			{
-				if (bWakeUpWorker && !WakeUpWorker(bIsBackgroundTask) && !bIsBackgroundTask)
+				if (!WakeUpWorker(bIsBackgroundTask) && !bIsBackgroundTask)
 				{
 					WakeUpWorker(true);
 				}
@@ -476,7 +497,8 @@ namespace LowLevelTasks
 		while (true)
 		{
 			bool bExecutedSomething = false;
-			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, true>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
+			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::StealLocal, true>(WorkerEvent, GameThreadLocalQueue.Get(), OutOfWork, bPermitBackgroundWork)
+				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, true>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
 				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::DequeueSteal, true>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork))
 			{
 				bPreparingStandby = false;
@@ -517,7 +539,8 @@ namespace LowLevelTasks
 		while (true)
 		{
 			bool bExecutedSomething = false;
-			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, false>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
+			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::StealLocal, false>(WorkerEvent, GameThreadLocalQueue.Get(), OutOfWork, bPermitBackgroundWork)
+				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, false>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
 				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::DequeueSteal, false>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork))
 			{
 				bPreparingWait = false;

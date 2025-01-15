@@ -237,6 +237,7 @@ namespace LowLevelTasks
 		TArray<std::atomic<FThread*>>                  WorkerThreads;
 		TAlignedArray<FSchedulerTls::FLocalQueueType>  WorkerLocalQueues;
 		TAlignedArray<Private::FWaitEvent>             WorkerEvents;
+		TUniquePtr<FSchedulerTls::FLocalQueueType>     GameThreadLocalQueue;
 		std::atomic_uint                               ActiveWorkers { 0 };
 		std::atomic_uint                               NextWorkerId { 0 };
 		std::atomic<int32>                             ForegroundCreationIndex{ 0 };

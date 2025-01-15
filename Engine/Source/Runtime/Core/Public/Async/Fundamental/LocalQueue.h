@@ -218,6 +218,21 @@ public:
 			}
 		}
 
+		inline FTask* StealLocal(bool GetBackGroundTasks)
+		{
+			const int32 MaxPriority = GetBackGroundTasks ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
+
+			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
+			{
+				FTask* Item;
+				if (LocalQueues[PriorityIndex].Steal(Item))
+				{
+					return Item;
+				}
+			}
+			return nullptr;
+		}
+
 		// Check both the local and global queue in priority order
 		inline FTask* Dequeue(bool GetBackGroundTasks)
 		{
