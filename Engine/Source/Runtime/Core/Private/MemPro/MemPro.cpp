@@ -4545,7 +4545,7 @@ namespace MemPro
 		#ifdef MEMPRO64
 			#ifdef _M_ARM64
 				// this will get CNTVCT_EL0, which appears to be the best replacement on arm
-				return (int)_ReadStatusReg(ARM64_SYSREG(0x3, 0x3, 0xe, 0x0, 0x2));
+				return (int)_ReadStatusReg(ARM64_CNTVCT);
 			#else
 				return (int64)__rdtsc();
 			#endif

@@ -12,6 +12,7 @@
 #include "RHITypes.h"
 #include "SceneView.h"
 
+#if WITH_INTELOIDN
 #include "OpenImageDenoise/oidn.hpp"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDenoiseTextureParameters, )
@@ -320,3 +321,5 @@ void FOpenImageDenoiseModule::ShutdownModule()
 	// Release scratch memory and destroy the OIDN device and filters
 	UnregisterDenoiser(TEXT("OIDN"));
 }
+
+#endif
