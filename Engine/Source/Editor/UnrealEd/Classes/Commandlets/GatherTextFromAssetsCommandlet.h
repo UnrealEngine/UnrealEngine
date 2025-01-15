@@ -117,11 +117,15 @@ private:
 
 	TArray<FPackagePendingGather> PackagesPendingGather;
 
+	TSet<FName> PackagesWithDuplicateLocalizationIds;
+
 	/** Run a GC if the free system memory is less than this value (or zero to disable) */
 	uint64 MinFreeMemoryBytes;
 
 	/** Run a GC if the used process memory is greater than this value (or zero to disable) */
 	uint64 MaxUsedMemoryBytes;
+
+	uint64 NumPackagesDupLocId;
 
 	/** Array of objects that should be kept alive during the next call to CollectGarbage (used by PurgeGarbage and AddReferencedObjects) */
 	TSet<TObjectPtr<UObject>> ObjectsToKeepAlive;
@@ -133,4 +137,5 @@ private:
 	bool bFixMissingGatherCache;
 	bool bShouldGatherFromEditorOnlyData;
 	bool bShouldExcludeDerivedClasses;
+	bool bFixPackageLocalizationIdConflict;
 };
