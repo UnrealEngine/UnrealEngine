@@ -8,7 +8,6 @@
 
 static float GVerseHangDetectionThresholdSeconds = 3.0f;
 static float GVerseHangDetectionThresholdSecondsDuringCook = 120.0f;
-static float GVerseHangDetectionThresholdSecondsWithAutoRTFMMemoryValidationEnabled = 120.0f;
 static bool GVerseHangDetectionDuringDebugging = false;
 
 static void OnVerseHangDetectionThresholdChanged()
@@ -45,11 +44,25 @@ float VerseHangThreshold()
 	{
 		return GVerseHangDetectionThresholdSecondsDuringCook;
 	}
+
+	const float ValidationHangThresholdToUse = 120.0f;
+
+	// If we are using the memory validator, that can significantly increase the runtime of Verse code as we are
+	// performing additional checks that transactional code behaves correctly with respect to memory, and thus
+	// we bump the hang threshold to compensate for this additional checking.
 	if (AutoRTFM::ForTheRuntime::GetMemoryValidationLevel() != AutoRTFM::EMemoryValidationLevel::Disabled)
 	{
-		return GVerseHangDetectionThresholdSecondsWithAutoRTFMMemoryValidationEnabled;
+		return ValidationHangThresholdToUse;
+	}
+
+	// If we are using the aborteroonie 'retry all transactions at least once to check we abort correctly' mode, we
+	// bump the hang threshold as we are running every transaction nest at least *twice*.
+	if (AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry)
+	{
+		return ValidationHangThresholdToUse;
 	}
 #endif // UE_BUILD_SHIPPING
+
 	return GVerseHangDetectionThresholdSeconds;
 }
 
