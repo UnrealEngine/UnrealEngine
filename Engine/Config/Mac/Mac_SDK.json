@@ -7,6 +7,6 @@
 	"DeploymentTarget": "13.00",
 	"BuildTarget": "13.00",
 
-	// macOS Ventura 13.0 (Released October 24, 2022)
+	"//": "macOS Ventura 13.0 (Released October 24, 2022)",
 	"MinSoftwareVersion": "13.00"
 }

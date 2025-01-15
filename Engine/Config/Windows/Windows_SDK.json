@@ -11,20 +11,25 @@
 	],
 	"MinimumClangVersion": "16.0.0",
 
-	// this is a strange format, but instead of a version range, this mapping min clang version for each MSVC version
+	"//01": "this is a strange format, but instead of a version range, this maps min clang version for each MSVC version",
+	"//02": "14.40 = VS2022 17.10.x -> clang 17",
+	"//03": "14.37 = VS2022 17.7.x-17.9.x -> clang 16",
 	"MinimumRequiredClangVersion": [
-		"14.40-17", // VS2022 17.10.x
-		"14.37-16" // VS2022 17.7.x - 17.9.x
+		"14.40-17",
+		"14.37-16"
 	],
 
-	// Version number is the MSVC family, which is the version in the Visual Studio folder
+	"//04": "Version number is the MSVC family, which is the version in the Visual Studio folder",
+	"//05": "14.38.33130-14.38.99999 = VS2022 17.8.x",
 	"PreferredVisualCppVersions": [
-		"14.38.33130-14.38.99999" // VS2022 17.8.x
+		"14.38.33130-14.38.99999"
 	],
 
+	"//06": "14.40.x -- VS2022 17.10.0: Codegen issue causes runtime crash for AVX/2/512. 17.10.x: PGO optimize issue causes runtime crash",
+	"//07": "14.39.x -- VS2022 17.9.0 - 17.9.3: Internal compiler errors. 17.9.x: Codegen issue causes runtime crash for AVX/2/512",
 	"BannedVisualCppVersions": [
-		"14.40.33807-14.40.99999", // VS2022 17.10.0: Codegen issue causes runtime crash for AVX/2/512. 17.10.x: PGO optimize issue causes runtime crash
-		"14.39.33519-14.39.99999" // VS2022 17.9.0 - 17.9.3: Internal compiler errors. 17.9.x: Codegen issue causes runtime crash for AVX/2/512
+		"14.40.33807-14.40.99999",
+		"14.39.33519-14.39.99999"
 	],
 	"MinimumVisualCppVersion": "14.38.33130",
 
@@ -33,11 +38,13 @@
 	],
 	"MinimumIntelOneApiVersion": "2025.0.0",
 
+	"//08": "Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64 -- Only LTSC versions of MSVC should be suggested",
+	"//09": "Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL -- Match version of MSVC",
 	"VisualStudioSuggestedComponents": [
 		"Microsoft.Net.Component.4.6.2.TargetingPack",
 		"Microsoft.VisualStudio.Component.Unreal.Workspace",
-		"Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64", // Only LTSC versions of MSVC should be suggested
-		"Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL", // Match version of MSVC
+		"Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64",
+		"Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL",
 		"Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
 		"Microsoft.VisualStudio.Component.Windows11SDK.22621",
 		"Microsoft.VisualStudio.Workload.CoreEditor",
@@ -55,7 +62,8 @@
 
 	"MinimumVisualStudio2022Version": "17.8",
 
+	"//10": "X64 -- 0x601 = Win7",
+	"//11": "Arm64 -- 0xA00 = Win10",
 	"MinimumWindowsX64TargetVersion": "0x601", // Win7
 	"MinimumWindowsArm64TargetVersion": "0xA00" // Win10
-
 }

@@ -1,4 +1,4 @@
 {
-	// inherit the IOS MinSoftwareVersion
+	"//": "inherit the IOS MinSoftwareVersion",
 	"ParentSDKFile": "../IOS/IOS_SDK.json"
 }
