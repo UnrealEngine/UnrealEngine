@@ -609,8 +609,8 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 			break;
 		}
 
-		Payload.EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(
-			Args.FrameNumber
+		// CPU timestamp for the frame boundary event is filled in by the submission thread
+		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(0, Args.FrameNumber
 		#if WITH_RHI_BREADCRUMBS
 			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
 		#endif

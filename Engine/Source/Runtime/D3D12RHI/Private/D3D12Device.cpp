@@ -36,8 +36,10 @@ static uint32 GetQueryHeapPoolIndex(D3D12_QUERY_HEAP_TYPE HeapType)
 FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType)
 	: Device(Device)
 	, QueueType(QueueType)
+	, Fence(this)
 	, BarrierTimestamps(Device, QueueType, D3D12_QUERY_TYPE_TIMESTAMP)
 	, bSupportsTileMapping(FD3D12DynamicRHI::GetD3DRHI()->QueueSupportsTileMapping(QueueType))
+	, ExecuteCommandListsFence(this)
 {
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
 
@@ -96,6 +98,7 @@ UE::RHI::GPUProfiler::FQueue FD3D12Queue::GetProfilerQueue() const
 FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 	: FD3D12SingleNodeGPUObject(InGPUMask)
 	, FD3D12AdapterChild       (InAdapter)
+	, TileMappingFence         (nullptr)
 #if (RHI_NEW_GPU_PROFILER == 0)
 	, GPUProfilingData         (this)
 #endif

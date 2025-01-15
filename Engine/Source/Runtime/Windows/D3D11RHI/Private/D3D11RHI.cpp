@@ -38,8 +38,10 @@ void FD3D11DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		auto& EndWork = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
 		InsertProfilerTimestamp(&EndWork.GPUTimestampBOP);
 
+		uint64 Timestamp = FPlatformTime::Cycles64();
+
 		// Insert frame boundary
-		EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(Args.FrameNumber
+		EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(Timestamp, Args.FrameNumber
 	#if WITH_RHI_BREADCRUMBS
 			, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
 	#endif
@@ -86,7 +88,7 @@ void FD3D11DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		}
 
 		// Start the next frame's GPU work
-		auto& BeginWork = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(FPlatformTime::Cycles64());
+		auto& BeginWork = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(Timestamp);
 		InsertProfilerTimestamp(&BeginWork.GPUTimestampTOP);
 	}
 

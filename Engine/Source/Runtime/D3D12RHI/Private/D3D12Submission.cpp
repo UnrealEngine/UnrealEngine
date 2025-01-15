@@ -669,20 +669,27 @@ uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FPayloadArray& Payload
 
 	// Keep the latest fence value in the submitted payload.
 	// The interrupt thread uses this to determine when work has completed.
-	PayloadToSubmit->CompletionFenceValue = ++Fence.NextCompletionValue;
-	PayloadToSubmit->bAlwaysSignal |= bRequiresSignal;
+	uint64 NextCompletionValue = Fence.NextCompletionValue;
 
 	// Set the fence/value pair into any sync points we need to signal.
 	for (FD3D12SyncPointRef& SyncPoint : PayloadToSubmit->SyncPointsToSignal)
 	{
 		check(!SyncPoint->ResolvedFence.IsSet());
-		SyncPoint->ResolvedFence.Emplace(Fence, PayloadToSubmit->CompletionFenceValue);
+		SyncPoint->ResolvedFence.Emplace(Fence, NextCompletionValue);
+	}
+
+	PayloadToSubmit->CompletionFenceValue = NextCompletionValue;
+	PayloadToSubmit->bAlwaysSignal |= bRequiresSignal;
+
+	if (PayloadToSubmit->bAlwaysSignal || PayloadToSubmit->SyncPointsToSignal.Num())
+	{
+		++Fence.NextCompletionValue;
 	}
 
 	PayloadsToHandDown.Add(PayloadToSubmit);
 	PayloadToSubmit = nullptr;
 
-	return Fence.NextCompletionValue;
+	return NextCompletionValue;
 }
 
 void FD3D12DynamicRHI::UpdateReservedResources(FD3D12Payload* Payload)
@@ -734,11 +741,10 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 		for (auto& [LocalFence, Value] : Payload->QueueFencesToWait)
 		{
 		#if RHI_NEW_GPU_PROFILER
-			// Use the raw ID3D12Fence pointer as the fence's unique ID, since we never release these.
 			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FWaitFence>(
 				  FPlatformTime::Cycles64()
-				, reinterpret_cast<uint64>(LocalFence.D3DFence.GetReference())
 				, Value
+				, LocalFence.OwnerQueue->GetProfilerQueue()
 			);
 		#endif
 
@@ -849,10 +855,8 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 			check(Queue.Fence.LastSignaledValue < Payload->CompletionFenceValue);
 
 		#if RHI_NEW_GPU_PROFILER
-			// Use the raw ID3D12Fence pointer as the fence's unique ID, since we never release these.
 			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FSignalFence>(
 				  FPlatformTime::Cycles64()
-				, reinterpret_cast<uint64>(Queue.Fence.D3DFence.GetReference())
 				, Payload->CompletionFenceValue
 			);
 		#endif
@@ -860,6 +864,14 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Signal(Queue.Fence.D3DFence, Payload->CompletionFenceValue));
 			Queue.Fence.LastSignaledValue.store(Payload->CompletionFenceValue, std::memory_order_release);
 		}
+
+	#if RHI_NEW_GPU_PROFILER
+		if (Payload->EndFrameEvent.IsSet())
+		{
+			Payload->EndFrameEvent->CPUTimestamp = FPlatformTime::Cycles64();
+			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(*Payload->EndFrameEvent);
+		}
+	#endif
 
 		// Submission of this payload is completed. Signal the submission event if one was provided.
 		if (Payload->SubmissionEvent)

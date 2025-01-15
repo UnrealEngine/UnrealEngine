@@ -40,10 +40,15 @@ enum class ED3D12SyncPointType
 // Fence type used by the device queues to manage GPU completion
 struct FD3D12Fence
 {
+	FD3D12Queue* const OwnerQueue;
 	TRefCountPtr<ID3D12Fence> D3DFence;
-	uint64 NextCompletionValue = 0;
+	uint64 NextCompletionValue = 1;
 	std::atomic<uint64> LastSignaledValue = 0;
 	bool bInterruptAwaited = false;
+
+	FD3D12Fence(FD3D12Queue* OwnerQueue)
+		: OwnerQueue(OwnerQueue)
+	{}
 };
 
 // Used by FD3D12SyncPoint and the submission thread to fix up signaled fence values at the end-of-pipe
@@ -241,6 +246,7 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 
 #if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FEventStream EventStream;
+	TOptional<UE::RHI::GPUProfiler::FEvent::FFrameBoundary> EndFrameEvent;
 #endif
 
 	virtual ~FD3D12PayloadBase();
@@ -269,7 +275,11 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 
 	virtual bool HasSignalWork() const
 	{
-		return RequiresQueueFenceSignal() || ManualFencesToSignal.Num() > 0 || SubmissionEvent != nullptr;
+		return RequiresQueueFenceSignal() || ManualFencesToSignal.Num() > 0 || SubmissionEvent != nullptr
+		#if RHI_NEW_GPU_PROFILER
+			|| EndFrameEvent.IsSet()
+		#endif
+		;
 	}
 
 protected:

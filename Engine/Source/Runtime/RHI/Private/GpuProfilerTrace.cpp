@@ -328,7 +328,7 @@ UE_TRACE_EVENT_END()
 struct FGPUProfilerSink_Trace final : public FEventSink
 {
 	bool bInitialized = false;
-	TArray<FQueue> CachedQueues;
+	TSet<FQueue> CachedQueues;
 
 	void Initialize()
 	{
@@ -342,7 +342,7 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 		bInitialized = true;
 	}
 
-	void TraceQueues(TConstArrayView<FQueue> Queues)
+	void TraceQueues(TSet<FQueue>& Queues)
 	{
 		for (FQueue const& Queue : Queues)
 		{
@@ -353,27 +353,12 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 		}
 	}
 
-	void InitializeQueues(TConstArrayView<FQueue> Queues) override
+	bool ProcessStream(FQueueState& QueueState, FIterator& Iterator) override
 	{
 		if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(GpuChannel))
 		{
-			CachedQueues.Append(Queues);
-			return;
-		}
-
-		if (!bInitialized)
-		{
-			Initialize();
-		}
-
-		TraceQueues(Queues);
-	}
-
-	void ProcessEvents(FQueue Queue, FEventStream const& EventStream) override
-	{
-		if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(GpuChannel))
-		{
-			return;
+			CachedQueues.Add(QueueState.Queue);
+			return true;
 		}
 
 		if (!bInitialized)
@@ -387,7 +372,9 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 			CachedQueues.Empty();
 		}
 
-		for (FEvent const* Event : EventStream)
+		FQueue Queue = QueueState.Queue;
+
+		while (FEvent const* Event = Iterator.Pop())
 		{
 			switch (Event->GetType())
 			{
@@ -475,6 +462,8 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 				}
 			}
 		}
+
+		return true;
 	}
 
 } GGPUProfilerSink_Trace;
