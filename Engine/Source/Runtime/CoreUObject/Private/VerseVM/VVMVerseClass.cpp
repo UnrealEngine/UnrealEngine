@@ -532,9 +532,12 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		return;
 	}
 
-	if (GIsClient && !GIsEditor && !WITH_VERSE_COMPILER)
+	if ((GIsClient || GIsEditor) && !WITH_VERSE_COMPILER)
 	{
 		// SOL-4610: Don't run the InitInstance function on clients.
+		// FORT-728544: Also, don't run the InitInstance function on
+		// the Editor. Note that InitInstance should still be called
+		// during the verse test run via VerseTestScriptCmd.
 		return;
 	}
 
