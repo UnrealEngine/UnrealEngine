@@ -53,6 +53,8 @@ void UMassComponentHitSubsystem::Initialize(FSubsystemCollectionBase& Collection
 			UnregisterForComponentHit(AgentComponent.GetEntityHandle(), *CapsuleComponent);
 		}
 	});
+
+	OverrideSubsystemTraits<UMassComponentHitSubsystem>(Collection);
 }
 
 void UMassComponentHitSubsystem::Deinitialize()

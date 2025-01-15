@@ -8,7 +8,6 @@
 #include "MassEntityManager.h"
 #include "MassDebugVisualizer.h"
 #include "MassDebugger.h"
-#include "MassEntityManager.h"
 
 
 void UMassDebuggerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -23,6 +22,8 @@ void UMassDebuggerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #if WITH_MASSENTITY_DEBUG
 	OnEntitySelectedHandle = FMassDebugger::OnEntitySelectedDelegate.AddUObject(this, &UMassDebuggerSubsystem::OnEntitySelected);
 #endif // WITH_MASSENTITY_DEBUG
+
+	OverrideSubsystemTraits<UMassDebuggerSubsystem>(Collection);
 }
 
 void UMassDebuggerSubsystem::Deinitialize()

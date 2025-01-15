@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassEntityElementTypes.h"
+#include "Subsystems/Subsystem.h"
 
 
 namespace UE::Mass
@@ -27,6 +28,9 @@ namespace UE::Mass
 
 	template<typename T>
 	concept CElement = CNonTag<T> || CTag<T>;
+
+	template<typename T>
+	concept CSubsystem = TIsDerivedFrom<typename TRemoveReference<T>::Type, USubsystem>::Value;
 
 	namespace Private
 	{

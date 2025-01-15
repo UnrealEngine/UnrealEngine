@@ -19,6 +19,7 @@
 #include "Annotations/SmartObjectAnnotation_SlotUserCollision.h"
 #include "Misc/EnumerateRange.h"
 #include "Types/TargetingSystemTypes.h"
+#include "MassSubsystemBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectSubsystem)
 
@@ -284,6 +285,15 @@ ________________________________________________________________________________
 USmartObjectSubsystem::USmartObjectSubsystem()
 	: SmartObjectContainer(this)
 {
+}
+
+void USmartObjectSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
+	// Child class can always override the traits registered this way.
+	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<USmartObjectSubsystem>());
 }
 
 void USmartObjectSubsystem::OnWorldComponentsUpdated(UWorld& World)

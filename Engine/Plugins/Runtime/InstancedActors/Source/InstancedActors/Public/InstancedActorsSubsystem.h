@@ -280,12 +280,3 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<const UScriptStruct> SettingsType;
 };
-
-template<>
-struct TMassExternalSubsystemTraits<UInstancedActorsSubsystem> final
-{
-	enum
-	{
-		GameThreadOnly = true
-	};
-};

@@ -19,7 +19,6 @@
 #include "Algo/RandomShuffle.h"
 #include "Engine/World.h"
 #include "MassLODFragments.h"
-#include "MassGameplayExternalTraits.h"
 #include "MassDebugger.h"
 
 

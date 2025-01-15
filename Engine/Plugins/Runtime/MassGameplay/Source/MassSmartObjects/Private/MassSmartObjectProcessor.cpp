@@ -5,7 +5,6 @@
 #include "MassCommonTypes.h"
 #include "MassDebugger.h"
 #include "MassExecutionContext.h"
-#include "MassGameplayExternalTraits.h"
 #include "MassSignalSubsystem.h"
 #include "MassSmartObjectBehaviorDefinition.h"
 #include "MassSmartObjectFragments.h"

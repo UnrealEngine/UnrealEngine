@@ -102,7 +102,7 @@ struct FMassSubsystemRequirements
 		return *this;
 	}
 
-	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly = true)
+	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const bool bGameThreadOnly)
 	{
 		check(AccessMode != EMassFragmentAccess::None && AccessMode != EMassFragmentAccess::MAX);
 
@@ -123,6 +123,17 @@ struct FMassSubsystemRequirements
 		return *this;
 	}
 
+	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode, const TSharedRef<FMassEntityManager>& EntityManager)
+	{
+		return AddSubsystemRequirement(SubsystemClass, AccessMode, IsGameThreadOnlySubsystem(SubsystemClass, EntityManager));
+	}
+
+	UE_DEPRECATED(5.6, "This flavor of FMassSubsystemRequirements::AddSubsystemRequirement is deprecated. Use one of the other flavors, or call FMassEntityQuery::AddSubsystemRequirement if applicable.")
+	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode)
+	{
+		return AddSubsystemRequirement(SubsystemClass, AccessMode, /*bGameThreadOnly=*/true);
+	}
+
 	MASSENTITY_API void Reset();
 
 	const FMassExternalSubsystemBitSet& GetRequiredConstSubsystems() const;
@@ -135,6 +146,8 @@ struct FMassSubsystemRequirements
 	friend uint32 GetTypeHash(const FMassSubsystemRequirements& Instance);
 
 protected:
+	MASSENTITY_API static bool IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
+
 	FMassExternalSubsystemBitSet RequiredConstSubsystems;
 	FMassExternalSubsystemBitSet RequiredMutableSubsystems;
 

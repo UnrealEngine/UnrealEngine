@@ -3,17 +3,28 @@
 #pragma once
 
 #include "Subsystems/WorldSubsystem.h"
+#include "MassTypeManager.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "MassEntityConcepts.h"
 #include "MassSubsystemBase.generated.h"
 
 
-namespace UE::Mass::Subsystems
+struct FMassEntityManager;
+
+namespace UE::Mass
 {
-	struct FInitializationState
+	namespace Subsystems
 	{
-		uint8 bInitializeCalled : 1 = false;
-		uint8 bPostInitializeCalled : 1 = false;
-		uint8 bOnWorldBeginPlayCalled : 1 = false;
-	};
+		struct FInitializationState
+		{
+			uint8 bInitializeCalled : 1 = false;
+			uint8 bPostInitializeCalled : 1 = false;
+			uint8 bOnWorldBeginPlayCalled : 1 = false;
+		};
+
+		MASSENTITY_API void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits);
+		MASSENTITY_API void RegisterSubsystemType(TSharedRef<FMassEntityManager> EntityManager, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits);
+	}
 }
 
 /** 
@@ -45,6 +56,16 @@ protected:
 	void HandleLateCreation();
 
 	/**
+	 * Registers given subsystem class as part of Mass type information. Needs to be called as part of Initialize override.
+	 * Note that calling the function is only required if the registered traits differ from the parent class'.
+	 */
+	template <UE::Mass::CSubsystem T>
+	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
+	{
+		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSubsystemTypeTraits::Make<T>());
+	}
+
+	/**
 	 * Tracks which initialization function had already been called. Requires the child classes to call Super implementation
 	 * for their Initialize, PostInitialize, Deinitialize and OnWorldBeginPlayCalled overrides
 	 */
@@ -71,6 +92,16 @@ protected:
 	virtual void Deinitialize() override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	//~End of USubsystem interface
+
+	/**
+	 * Registers given subsystem class as part of Mass type information. Needs to be called as part of Initialize override.
+	 * Note that calling the function is only required if the registered traits differ from the parent class'.
+	 */
+	template <UE::Mass::CSubsystem T>
+	void OverrideSubsystemTraits(FSubsystemCollectionBase& Collection)
+	{
+		UE::Mass::Subsystems::RegisterSubsystemType(Collection, T::StaticClass(), UE::Mass::FSubsystemTypeTraits::Make<T>());
+	}
 
 	/**
 	 * Needs to be called in Initialize for subsystems we want to behave properly when dynamically added after UWorld::BeginPlay

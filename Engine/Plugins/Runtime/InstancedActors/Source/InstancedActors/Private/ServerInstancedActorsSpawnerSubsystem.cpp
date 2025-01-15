@@ -3,13 +3,14 @@
 
 #include "ServerInstancedActorsSpawnerSubsystem.h"
 #include "InstancedActorsComponent.h"
-#include "InstancedActorsManager.h"
 #include "InstancedActorsData.h"
 #include "Engine/World.h"
 #include "MassEntitySubsystem.h"
 #include "InstancedActorsSettings.h"
 
-
+//-----------------------------------------------------------------------------
+// UServerInstancedActorsSpawnerSubsystem
+//-----------------------------------------------------------------------------
 bool UServerInstancedActorsSpawnerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	if (!Super::ShouldCreateSubsystem(Outer))

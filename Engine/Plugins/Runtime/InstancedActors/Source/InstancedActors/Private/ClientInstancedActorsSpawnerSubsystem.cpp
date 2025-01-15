@@ -3,15 +3,8 @@
 #include "ClientInstancedActorsSpawnerSubsystem.h"
 #include "InstancedActorsComponent.h"
 #include "InstancedActorsDebug.h"
-#include "InstancedActorsData.h"
-#include "InstancedActorsTypes.h"
-
-#include "Components/StaticMeshComponent.h"
 #include "MassEntitySubsystem.h"
 #include "Engine/Level.h"
-#include "MassEntityManager.h"
-#include "MassEntitySubsystem.h"
-#include "InstancedActorsManager.h"
 #include "InstancedActorsSettings.h"
 
 

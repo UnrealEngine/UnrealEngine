@@ -4,7 +4,6 @@
 
 #include "MassActorSubsystem.h"
 #include "MassCommonFragments.h"
-#include "MassGameplayExternalTraits.h" // required for USmartObjectSubsystem trait (i.e. TMassExternalSubsystemTraits<USmartObjectSubsystem>)
 #include "MassExecutionContext.h"
 #include "MassSignalSubsystem.h"
 #include "SmartObjectSubsystem.h"

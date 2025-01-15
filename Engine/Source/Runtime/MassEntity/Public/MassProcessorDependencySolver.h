@@ -9,6 +9,10 @@
 
 
 class UMassProcessor;
+namespace UE::Mass
+{
+	struct FTypeManager;
+}
 
 namespace EMassAccessOperation
 {
@@ -189,18 +193,17 @@ protected:
 	void BuildDependencies();
 	void Solve(TArray<FMassProcessorOrderInfo>& OutResult);
 	void LogNode(const FNode& Node, int Indent = 0);
-	
-	// @todo due to fundamental change to how nodes are organized the graph generation needs reimplementation
-	// friend struct FDumpGraphDependencyUtils;
-	// void DumpGraph(FArchive& LogFile) const;
 
+	/** Finds out which subsystems handle multithreaded RW operations, and caches the result in MultiThreadedSystemsBitSet */
+	void GatherSubsystemInformation(const UE::Mass::FTypeManager& TypeManager);
+	
 	TArrayView<UMassProcessor* const> Processors;
 	bool bAnyCyclesDetected = false;
 	/**
-	 * indicates whether we're generating processor order to be run in single- or multi-threaded environment (usually
-	 * this meas Dedicated Server vs Any other configuration). In Single-Threaded mode we can skip a bunch of expensive, 
-	 * fine tunning tests.
-	 * @Note: currently the value depends on MASS_DO_PARALLEL and there's no way to configure it otherwise, but there's 
+	 * indicates whether we're generating processor order to be run in single-threaded or multithreaded environment (usually
+	 * this means Dedicated Server vs Any other configuration). In Single-Threaded mode we can skip a bunch of expensive,
+	 * fine-tuning tests.
+	 * @Note currently the value depends on MASS_DO_PARALLEL and there's no way to configure it otherwise, but there's 
 	 * nothing inherently stopping us from letting users configure it.
 	 */
 	const bool bSingleThreadTarget = bool(!MASS_DO_PARALLEL);
@@ -208,4 +211,7 @@ protected:
 	FString DependencyGraphFileName;
 	TArray<FNode> AllNodes;
 	TMap<FName, int32> NodeIndexMap;
+
+	/** Stores the subsystems we know of that handle multithreaded access well - we filter those out, we don't need to consider them. */
+	FMassExternalSubsystemBitSet MultiThreadedSystemsBitSet;
 };

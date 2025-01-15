@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "MassExternalSubsystemTraits.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "ClientInstancedActorsSpawnerSubsystem.generated.h"
 

@@ -27,12 +27,11 @@ struct TMassExternalSubsystemTraits final
 {
 	enum
 	{
-		// Note that we're not supplying a default value for this property to be able to statically catch code that tries
-		// to access given subsystem without including the appropriate headers. See the comment above if you want to use
-		// a UWorldSubsystem that has not had its traits defined before. 
-		// GameThreadOnly = true,
-		ThreadSafeRead = false,
-		ThreadSafeWrite = false,
+		// Unless configured otherwise each subsystem will be treated as "game-thread only".
+		GameThreadOnly = true,
+
+		// If set to true all RW and RO operations will be viewed as RO when calculating processor dependencies
+		ThreadSafeWrite = !GameThreadOnly,
 	};
 };
 
@@ -46,5 +45,6 @@ struct TMassSharedFragmentTraits final
 	enum
 	{
 		GameThreadOnly = false,
+		ThreadSafeWrite = false,
 	};
 };

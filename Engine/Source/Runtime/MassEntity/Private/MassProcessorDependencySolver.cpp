@@ -3,6 +3,7 @@
 #include "MassProcessorDependencySolver.h"
 #include "MassProcessingTypes.h"
 #include "MassProcessor.h"
+#include "MassTypeManager.h"
 #include "Logging/MessageLog.h"
 #include "HAL/FileManager.h"
 #include "Engine/World.h"
@@ -119,6 +120,10 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 {
 	using UE::Mass::Private::DoArchetypeContainersOverlap;
 
+	// when considering subsystem access we don't care about archetypes, so we cache the information whether
+	// we're dealing with subsystems and use that to potentially short-circuit the checks below.
+	constexpr bool bSubsystems = std::is_same_v<TBitSet, FMassExternalSubsystemBitSet>;
+
 	// for every bit set in TestedRequirements we do the following:
 	// 1. For every read-only requirement we make InOutNode depend on the currently stored Writer of this resource
 	//    - note that this operation is not destructive, meaning we don't destructively consume the data, since all 
@@ -143,7 +148,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 	{
 		for (int32 UserIndex : ElementAccess.Write.Access[*It].Users)
 		{
-			if (DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 			}
@@ -156,7 +161,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Read.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Read.Access[*It].Users[i];
-			if (DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
 			{	
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				ElementAccess.Read.Access[*It].Users.RemoveAtSwap(i);
@@ -166,7 +171,7 @@ void FMassProcessorDependencySolver::FResourceUsage::HandleElementType(TMassExec
 		for (int32 i = ElementAccess.Write.Access[*It].Users.Num() - 1; i >= 0; --i)
 		{
 			const int32 UserIndex = ElementAccess.Write.Access[*It].Users[i];
-			if (DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
+			if (bSubsystems || DoArchetypeContainersOverlap(AllNodesView[UserIndex].ValidArchetypes, InOutNode.ValidArchetypes))
 			{
 				InOutNode.OriginalDependencies.Add(UserIndex);
 				ElementAccess.Write.Access[*It].Users.RemoveAtSwap(i);
@@ -430,6 +435,10 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 	ProcessorNode.ExecuteAfter.Append(ExecutionOrder.ExecuteAfter);
 	ProcessorNode.ExecuteBefore.Append(ExecutionOrder.ExecuteBefore);
 	Processor.ExportRequirements(ProcessorNode.Requirements);
+	// we're clearing out information about the thread-safe subsystems since
+	// we don't need to consider them while tracking subsystem access for thread-safety purposes
+	ProcessorNode.Requirements.RequiredSubsystems.Write -= MultiThreadedSystemsBitSet;
+	ProcessorNode.Requirements.RequiredSubsystems.Read -= MultiThreadedSystemsBitSet;
 	ProcessorNode.Requirements.CountResourcesUsed();
 
 	if (ParentGroupNodeIndex > 0)
@@ -710,6 +719,8 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		EntityManager = MakeShareable(new FMassEntityManager());
 	}
 
+	GatherSubsystemInformation(EntityManager->GetTypeManager());
+
 	// gather the processors information first
 	for (UMassProcessor* Processor : Processors)
 	{
@@ -825,4 +836,29 @@ bool FMassProcessorDependencySolver::IsResultUpToDate(const FMassProcessorDepend
 	return true;
 }
 
-#undef LOCTEXT_NAMESPACE 
+void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::FTypeManager& TypeManager)
+{
+	using namespace UE::Mass;
+
+	if (TypeManager.IsEmpty())
+	{
+		return;
+	}
+
+	for (FTypeManager::FSubsystemTypeConstIterator SubsystemTypeIterator = TypeManager.MakeSubsystemIterator(); SubsystemTypeIterator; ++SubsystemTypeIterator)
+	{
+		if (const FTypeInfo* TypeInfo = TypeManager.GetTypeInfo(*SubsystemTypeIterator))
+		{
+			const FSubsystemTypeTraits* SubsystemTraits = TypeInfo->GetAsSystemTraits();
+			check(SubsystemTraits);
+			if (SubsystemTraits->bThreadSafeWrite)
+			{
+				const UClass* SubsystemClass = Cast<UClass>(SubsystemTypeIterator->ResolveObjectPtr());
+				check(SubsystemClass);
+				MultiThreadedSystemsBitSet.Add(*SubsystemClass);
+			}
+		}
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

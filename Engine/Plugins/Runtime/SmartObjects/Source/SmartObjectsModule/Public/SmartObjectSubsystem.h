@@ -10,6 +10,7 @@
 #include "AI/Navigation/NavigationTypes.h"
 #include "AI/Navigation/NavQueryFilter.h"
 #include "Misc/MTAccessDetector.h"
+#include "MassExternalSubsystemTraits.h"
 
 #ifndef WITH_SMARTOBJECT_MT_INSTANCE_LOCK
 #define WITH_SMARTOBJECT_MT_INSTANCE_LOCK 0
@@ -992,6 +993,7 @@ protected:
 	virtual void OnWorldBeginPlay(UWorld& World) override;
 
 	// USubsystem BEGIN
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	// USubsystem END
@@ -1608,4 +1610,14 @@ public:
 	}
 
 	/** DEPRECATED BLOCK END */
+};
+
+template<>
+struct TMassExternalSubsystemTraits<USmartObjectSubsystem> final
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = true
+	};
 };

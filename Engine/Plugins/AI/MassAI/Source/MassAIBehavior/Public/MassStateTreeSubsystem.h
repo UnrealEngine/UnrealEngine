@@ -115,12 +115,3 @@ protected:
 	UPROPERTY(Config, EditDefaultsOnly, Category=Mass)
 	TSubclassOf<UMassStateTreeProcessor> DynamicProcessorClass;
 };
-
-template<>
-struct TMassExternalSubsystemTraits<UMassStateTreeSubsystem> final
-{
-	enum
-	{
-		GameThreadOnly = true
-	};
-};

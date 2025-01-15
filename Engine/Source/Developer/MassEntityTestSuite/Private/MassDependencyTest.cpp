@@ -3,6 +3,7 @@
 #include "AITestsCommon.h"
 #include "MassProcessorDependencySolver.h"
 #include "MassEntityTestTypes.h"
+#include "MassTypeManager.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -27,6 +28,11 @@ struct FDependencySolverBase : FAITestBase
 	{
 		EntityManager = MakeShareable(new FMassEntityManager());
 		Processors.Reset();
+
+		EntityManager->GetTypeManager().RegisterType<FTestSharedFragment_Int>();
+		EntityManager->GetTypeManager().RegisterType<UMassTestWorldSubsystem>();
+		EntityManager->GetTypeManager().RegisterType<UMassTestParallelSubsystem>();
+
 		return true;
 	}
 
@@ -34,7 +40,7 @@ struct FDependencySolverBase : FAITestBase
 	{
 		Result.Reset();
 		FMassProcessorDependencySolver Solver(MakeArrayView((UMassProcessor**)Processors.GetData(), Processors.Num()));
-		Solver.ResolveDependencies(Result);
+		Solver.ResolveDependencies(Result, EntityManager);
 	}
 };	
 
@@ -129,7 +135,6 @@ struct FMissingDependency : FDependencySolverBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FMissingDependency, "System.Mass.Dependencies.MissingDependencies");
-
 
 struct FDeepGroup : FDependencySolverBase
 {
@@ -233,6 +238,61 @@ struct FComplexScenario : FDependencySolverBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FComplexScenario, "System.Mass.Dependencies.Complex");
 
+struct FThreadUnsafeWriteSubsystem : FDependencySolverBase
+{
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
+			Proc->EntityQuery.AddSubsystemRequirement<UMassTestWorldSubsystem>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
+			Proc->EntityQuery.AddSubsystemRequirement<UMassTestWorldSubsystem>(EMassFragmentAccess::ReadWrite);
+		}
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		Solve();
+
+		AITEST_TRUE("Dependency between processors is expected", Result[0].Dependencies.IsEmpty() != Result[1].Dependencies.IsEmpty());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FThreadUnsafeWriteSubsystem, "System.Mass.Dependencies.ThreadUnsafeWriteSubsystem");
+
+struct FThreadSafeWriteSubsystem : FDependencySolverBase
+{
+	virtual bool SetUp() override
+	{
+		FDependencySolverBase::SetUp();
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_A>(EntityManager));
+			Proc->EntityQuery.AddSubsystemRequirement<UMassTestParallelSubsystem>(EMassFragmentAccess::ReadWrite);
+		}
+		{
+			UMassTestProcessorBase* Proc = Processors.Add_GetRef(NewTestProcessor<UMassTestProcessor_B>(EntityManager));
+			Proc->EntityQuery.AddSubsystemRequirement<UMassTestParallelSubsystem>(EMassFragmentAccess::ReadWrite);
+		}
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		Solve();
+
+		AITEST_TRUE("No dependency between processors is expected", Result[0].Dependencies.IsEmpty() && Result[1].Dependencies.IsEmpty());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FThreadSafeWriteSubsystem, "System.Mass.Dependencies.ThreadSafeWriteSubsystem");
 
 struct FBadInput_Empty : FDependencySolverBase
 {

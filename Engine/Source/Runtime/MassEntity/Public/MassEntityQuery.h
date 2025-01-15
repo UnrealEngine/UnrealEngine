@@ -125,6 +125,14 @@ public:
 		EntitySubsystemHash = 0;
 		LastUpdatedArchetypeDataVersion = 0;
 	}
+
+	using FMassSubsystemRequirements::AddSubsystemRequirement;
+
+	FMassSubsystemRequirements& AddSubsystemRequirement(const TSubclassOf<USubsystem> SubsystemClass, const EMassFragmentAccess AccessMode)
+	{
+		FMassSubsystemRequirements::AddSubsystemRequirement(SubsystemClass, AccessMode, CachedEntityManager.ToSharedRef());
+		return *this;
+	}
 	
 	bool DoesRequireGameThreadExecution() const 
 	{ 

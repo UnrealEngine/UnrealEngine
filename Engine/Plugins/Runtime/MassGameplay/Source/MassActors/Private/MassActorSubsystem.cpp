@@ -98,6 +98,8 @@ void UMassActorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		ActorManager = MakeShareable(new FMassActorManager(EntitySubsystem->GetMutableEntityManager().AsShared()));
 	}
+
+	OverrideSubsystemTraits<UMassActorSubsystem>(Collection);
 }
 
 void UMassActorSubsystem::Deinitialize()

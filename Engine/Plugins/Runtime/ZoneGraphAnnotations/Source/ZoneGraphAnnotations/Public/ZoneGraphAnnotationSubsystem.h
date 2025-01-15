@@ -8,7 +8,7 @@
 #include "Misc/MTAccessDetector.h"
 #include "Misc/SpinLock.h"
 #include "Subsystems/WorldSubsystem.h"
-
+#include "MassExternalSubsystemTraits.h"
 #include "ZoneGraphAnnotationSubsystem.generated.h"
 
 class UZoneGraphAnnotationComponent;
@@ -148,4 +148,14 @@ private:
 	 * It's marked as "private" to ensure the correctness of the assumptions regarding when it can change. 
 	 */
 	int32 CurrentEventStream = 0;
+};
+
+template<>
+struct TMassExternalSubsystemTraits<UZoneGraphAnnotationSubsystem> final
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
+	};
 };

@@ -21,12 +21,3 @@ protected:
 
 	FDelegateHandle OnSettingsChangedHandle;
 };
-
-template<>
-struct TMassExternalSubsystemTraits<UInstancedActorsRepresentationSubsystem> final
-{
-	enum
-	{
-		GameThreadOnly = true
-	};
-};

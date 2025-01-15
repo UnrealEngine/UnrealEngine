@@ -5,6 +5,7 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphData.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "MassExternalSubsystemTraits.h"
 #if WITH_EDITOR
 #include "ZoneGraphBuilder.h"
 #endif
@@ -161,4 +162,14 @@ protected:
 	FDelegateHandle OnRequestRebuildHandle;
 	FZoneGraphBuilder Builder;
 #endif
+};
+
+template<>
+struct TMassExternalSubsystemTraits<UZoneGraphSubsystem> final
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
+	};
 };

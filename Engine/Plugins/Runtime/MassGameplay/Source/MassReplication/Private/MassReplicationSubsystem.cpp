@@ -26,6 +26,8 @@ void UMassReplicationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	check(MassLODSubsystem);
 
 	EntityManager = UE::Mass::Utils::GetEntityManagerChecked(*World).AsShared();
+
+	OverrideSubsystemTraits<UMassReplicationSubsystem>(Collection);
 }
 
 void UMassReplicationSubsystem::Deinitialize()

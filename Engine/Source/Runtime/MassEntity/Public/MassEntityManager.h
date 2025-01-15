@@ -36,6 +36,7 @@ enum class EForkProcessRole : uint8;
 namespace UE::Mass
 {
 	struct FEntityBuilder;
+	struct FTypeManager;
 	namespace Private
 	{
 		struct FEntityStorageInitializer;
@@ -1002,6 +1003,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	[[nodiscard]] UE::Mass::FEntityBuilder MakeEntityBuilder();
 
+	const UE::Mass::FTypeManager& GetTypeManager() const;
+	UE::Mass::FTypeManager& GetTypeManager();
+
 	FMassObserverManager& GetObserverManager() { return ObserverManager; }
 
 	FOnNewArchetypeDelegate& GetOnNewArchetypeEvent() { return OnNewArchetypeEvent; }
@@ -1273,6 +1277,8 @@ private:
 
 	FMassObserverManager ObserverManager;
 
+	TSharedRef<UE::Mass::FTypeManager> TypeManager;
+
 	TMap<const FName, const int32> GroupNameToTypeIndex;
 	// @todo we'll probably have some "GroupTypeInformation" here in the future
 	TArray<const FName> GroupTypes;
@@ -1383,4 +1389,14 @@ void FMassEntityManager::ForEachConstSharedFragmentConditional(TFunctionRef< boo
 			}
 		}
 	}
+}
+
+inline const UE::Mass::FTypeManager& FMassEntityManager::GetTypeManager() const
+{
+	return *TypeManager;
+}
+
+inline UE::Mass::FTypeManager& FMassEntityManager::GetTypeManager()
+{
+	return *TypeManager;
 }

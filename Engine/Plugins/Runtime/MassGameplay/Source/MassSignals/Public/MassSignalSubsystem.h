@@ -133,6 +133,9 @@ struct TMassExternalSubsystemTraits<UMassSignalSubsystem> final
 {
 	enum
 	{
-		GameThreadOnly = false
+		GameThreadOnly = false,
+		// @todo this subsystem not being thread-safe when writing is an obstacle in
+		// parallelizing multiple processors
+		ThreadSafeWrite = false,
 	};
 };

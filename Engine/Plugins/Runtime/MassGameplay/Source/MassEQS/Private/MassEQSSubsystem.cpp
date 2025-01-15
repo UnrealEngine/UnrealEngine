@@ -97,6 +97,8 @@ void UMassEQSSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	bIsInitialized = true;
+
+	OverrideSubsystemTraits<UMassEQSSubsystem>(Collection);
 }
 
 void UMassEQSSubsystem::Deinitialize()

@@ -200,6 +200,10 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		UE_CLOG(LODSubsystem->IsUsingPlayerPawnLocationInsteadOfCamera() == false
 			, LogInstancedActors, Log, TEXT("Using Player's camera location for instanced actors LOD calculations - this can skew the LOD calculations in non-FPP games."));
 	}
+
+	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
+	// Child class can always override the traits registered this way.
+	UE::Mass::Subsystems::RegisterSubsystemType(EntityManager.ToSharedRef(), GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UInstancedActorsSubsystem>());
 }
 
 void UInstancedActorsSubsystem::Deinitialize()

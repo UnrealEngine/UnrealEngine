@@ -16,5 +16,7 @@ void UMassNavigationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	Collection.InitializeDependency<UMassSimulationSubsystem>();
+
+	OverrideSubsystemTraits<UMassNavigationSubsystem>(Collection);
 }
 

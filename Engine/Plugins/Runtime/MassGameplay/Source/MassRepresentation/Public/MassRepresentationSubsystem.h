@@ -228,12 +228,3 @@ protected:
 	/** Keeping track of all the mass agent this subsystem is responsible for spawning actors */
 	TMap<FMassEntityHandle, int32> HandledMassAgents;
 };
-
-template<>
-struct TMassExternalSubsystemTraits<UMassRepresentationSubsystem> final
-{
-	enum
-	{
-		GameThreadOnly = true
-	};
-};

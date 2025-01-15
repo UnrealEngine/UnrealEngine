@@ -11,6 +11,7 @@
 #include "Engine/LevelBounds.h"
 #include "Engine/Level.h"
 #include "EngineUtils.h"
+#include "MassSubsystemBase.h"
 #if WITH_EDITOR
 #include "LevelEditorViewport.h"
 #endif
@@ -28,6 +29,10 @@ void UZoneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	OnActorMovedHandle = GEngine->OnActorMoved().AddUObject(this, &UZoneGraphSubsystem::OnActorMoved);
 	OnRequestRebuildHandle = UE::ZoneGraphDelegates::OnZoneGraphRequestRebuild.AddUObject(this, &UZoneGraphSubsystem::OnRequestRebuild);
 #endif
+
+	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
+	// Child class can always override the traits registered this way.
+	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UZoneGraphSubsystem>());
 
 	bInitialized = true;
 }

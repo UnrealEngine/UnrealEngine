@@ -3,6 +3,8 @@
 #include "MassRequirements.h"
 #include "MassArchetypeData.h"
 #include "MassProcessorDependencySolver.h"
+#include "MassTypeManager.h"
+#include "MassEntityManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRequirements)
 
@@ -65,6 +67,22 @@ void FMassSubsystemRequirements::Reset()
 	RequiredConstSubsystems.Reset();
 	RequiredMutableSubsystems.Reset();
 	bRequiresGameThreadExecution = false;
+}
+
+bool FMassSubsystemRequirements::IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	const UE::Mass::FTypeInfo* TypeInfo = EntityManager->GetTypeManager().GetTypeInfo(SubsystemClass);
+	if (ensureMsgf(TypeInfo, TEXT("Failed to find type information for %s"), *GetNameSafe(SubsystemClass)))
+	{
+		const UE::Mass::FSubsystemTypeTraits* SystemTraits = TypeInfo->GetAsSystemTraits();
+		if (ensureMsgf(SystemTraits, TEXT("Type information for %s doesn't represent subsystem traits"), *GetNameSafe(SubsystemClass)))
+		{
+			return SystemTraits->bGameThreadOnly;
+		}
+	}
+	// using `true` as default as the safer one of the options
+	// since it's safer to run everything on GT rather than on an arbitrary thread
+	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -147,9 +165,20 @@ void FMassFragmentRequirements::SortRequirements()
 
 bool FMassFragmentRequirements::IsGameThreadOnlySharedFragment(TNotNull<const UScriptStruct*> SharedFragmentType) const
 {
+	checkf(CachedEntityManager, TEXT("Not having a cached EntityManager at this point is not expected."));
+
+	const UE::Mass::FTypeInfo* TypeInfo = CachedEntityManager->GetTypeManager().GetTypeInfo(SharedFragmentType);
+	if (ensureMsgf(TypeInfo, TEXT("Failed to find type information for %s"), *SharedFragmentType->GetName()))
+	{
+		const UE::Mass::FSharedFragmentTypeTraits* SharedFragmentTraits = TypeInfo->GetAsSharedFragmentTraits();
+		if (ensureMsgf(SharedFragmentTraits, TEXT("Type information for %s doesn't represent shared fragment traits"), *SharedFragmentType->GetName()))
+		{
+			return SharedFragmentTraits->bGameThreadOnly;
+		}
+	}
+	// using `true` as default as the safer one of the options
+	// since it's safer to run everything on GT rather than on an arbitrary thread
 	return true;
-	// @todo always returning true at the moment, in near future it will be more like:
-	// return CachedEntityManager->GetTypeTraits(SharedFragmentType).IsGameThreadOnly();	
 }
 
 FORCEINLINE void FMassFragmentRequirements::CacheProperties() const

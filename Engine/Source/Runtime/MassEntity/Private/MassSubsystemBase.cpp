@@ -3,45 +3,64 @@
 #include "MassSubsystemBase.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
+#include "MassEntityManager.h"
+#include "MassEntitySubsystem.h"
 
-
-namespace UE::Mass::Private
+namespace UE::Mass
 {
-/** 
- * A helper function calling PostInitialize and OnWorldBeginPlay for the given subsystem, provided the world has already begun play.
- * @see UMassSubsystemBase::HandleLateCreation for more detail
- */
-void HandleLateCreation(UWorldSubsystem& MassWorldSubsystem, const UE::Mass::Subsystems::FInitializationState InitializationState)
-{
-	// handle late creation
-	UWorld* World = MassWorldSubsystem.GetWorld();
-	if (World)
+	namespace Subsystems
 	{
-		if (World->IsInitialized() == true && InitializationState.bPostInitializeCalled == false)
+		void RegisterSubsystemType(TSharedRef<FMassEntityManager> EntityManager, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits)
 		{
-			MassWorldSubsystem.PostInitialize();
+			EntityManager->GetTypeManager().RegisterType(SubsystemClass, MoveTemp(Traits));
 		}
-		if (World->HasBegunPlay() == true && InitializationState.bOnWorldBeginPlayCalled == false)
+
+		void RegisterSubsystemType(FSubsystemCollectionBase& Collection, TSubclassOf<USubsystem> SubsystemClass, FSubsystemTypeTraits&& Traits)
 		{
-			MassWorldSubsystem.OnWorldBeginPlay(*World);
+			if (UMassEntitySubsystem* EntitySubsystem = Collection.InitializeDependency<UMassEntitySubsystem>())
+			{
+				RegisterSubsystemType(EntitySubsystem->GetMutableEntityManager().AsShared(), SubsystemClass, MoveTemp(Traits));
+			}
 		}
-	}
-}
+	} // namespace UE::Mass::Subsystem
 
-bool bRuntimeSubsystemsEnabled = true;
-
-namespace
-{
-	FAutoConsoleVariableRef AnonymousCVars[] =
+	namespace Private
 	{
-		{ TEXT("mass.RuntimeSubsystemsEnabled")
-		, bRuntimeSubsystemsEnabled
-		, TEXT("true by default, setting to false will prevent auto-creation of game-time Mass-related subsystems. Needs to be set before world loading.")
-		, ECVF_Default }
-	};
-}
-} // UE::Mass::Private
+		/** 
+		 * A helper function calling PostInitialize and OnWorldBeginPlay for the given subsystem, provided the world has already begun play.
+		 * @see UMassSubsystemBase::HandleLateCreation for more detail
+		 */
+		void HandleLateCreation(UWorldSubsystem& MassWorldSubsystem, const UE::Mass::Subsystems::FInitializationState InitializationState)
+		{
+			// handle late creation
+			UWorld* World = MassWorldSubsystem.GetWorld();
+			if (World)
+			{
+				if (World->IsInitialized() == true && InitializationState.bPostInitializeCalled == false)
+				{
+					MassWorldSubsystem.PostInitialize();
+				}
+				if (World->HasBegunPlay() == true && InitializationState.bOnWorldBeginPlayCalled == false)
+				{
+					MassWorldSubsystem.OnWorldBeginPlay(*World);
+				}
+			}
+		}
 
+		bool bRuntimeSubsystemsEnabled = true;
+
+		namespace
+		{
+			FAutoConsoleVariableRef AnonymousCVars[] =
+			{
+				{ TEXT("mass.RuntimeSubsystemsEnabled")
+				, bRuntimeSubsystemsEnabled
+				, TEXT("true by default, setting to false will prevent auto-creation of game-time Mass-related subsystems. Needs to be set before world loading.")
+				, ECVF_Default }
+			};
+		}
+	} // UE::Mass::Private
+} // namespace UE::Mass
 
 //-----------------------------------------------------------------------------
 // UMassSubsystemBase
@@ -60,16 +79,25 @@ void UMassSubsystemBase::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we dont expect it to ever trigger unless users start to manually call the functions
+	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
 	ensureMsgf(InitializationState.bInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
 	InitializationState.bInitializeCalled = true;
+
+	// register the given child class with default traits. Child-class can always override the traits data registered here.
+	// Note that we're not performing the registration for UMassEntitySubsystem since that's the subsystem
+	// we use to get access to the EntityManager instance in the first place. UMassEntitySubsystem has to perform the registration manually
+	if (GetClass()->IsChildOf(UMassEntitySubsystem::StaticClass()) == false)
+	{
+		// register the given child class with default traits. Child-class can always override the traits data registered here.
+		UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UMassSubsystemBase>());
+	}
 }
 
 void UMassSubsystemBase::PostInitialize()
 {
 	Super::PostInitialize();
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we dont expect it to ever trigger unless users start to manually call the functions
+	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
 	ensureMsgf(InitializationState.bPostInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
 	InitializationState.bPostInitializeCalled = true;
 }
@@ -85,7 +113,7 @@ void UMassSubsystemBase::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we dont expect it to ever trigger unless users start to manually call the functions
+	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
 	ensureMsgf(InitializationState.bOnWorldBeginPlayCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
 	InitializationState.bOnWorldBeginPlayCalled = true;
 }
@@ -107,16 +135,19 @@ void UMassTickableSubsystemBase::Initialize(FSubsystemCollectionBase& Collection
 {
 	Super::Initialize(Collection);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we dont expect it to ever trigger unless users start to manually call the functions
+	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
 	ensureMsgf(InitializationState.bInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
 	InitializationState.bInitializeCalled = true;
+
+	// register the given child class with default traits. Child-class can always override the traits data registered here.
+	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UMassTickableSubsystemBase>());
 }
 
 void UMassTickableSubsystemBase::PostInitialize()
 {
 	Super::PostInitialize();
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we dont expect it to ever trigger unless users start to manually call the functions
+	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
 	ensureMsgf(InitializationState.bPostInitializeCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
 	InitializationState.bPostInitializeCalled = true;
 }
@@ -132,7 +163,7 @@ void UMassTickableSubsystemBase::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 
-	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we dont expect it to ever trigger unless users start to manually call the functions
+	// This ensure is here to make sure we handle HandleLateCreation() gracefully, we don't expect it to ever trigger unless users start to manually call the functions
 	ensureMsgf(InitializationState.bOnWorldBeginPlayCalled == false, TEXT("%hs called multiple times"), __FUNCTION__);
 	InitializationState.bOnWorldBeginPlayCalled = true;
 }

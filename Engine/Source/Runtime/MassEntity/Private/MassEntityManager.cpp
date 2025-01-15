@@ -15,6 +15,7 @@
 #include "Algo/Find.h"
 #include "MassEntityUtils.h"
 #include "MassEntityBuilder.h"
+#include "MassTypeManager.h"
 
 #define CHECK_SYNC_API() checkf(IsProcessing() == false, TEXT("Synchronous API function %hs called during mass processing. Use asynchronous API instead."), __FUNCTION__)
 
@@ -146,6 +147,7 @@ void FMassEntityManager::FEntityCreationContext::ForceUpdateCurrentThreadID()
 //-----------------------------------------------------------------------------
 FMassEntityManager::FMassEntityManager(UObject* InOwner)
 	: ObserverManager(*this)
+	, TypeManager(new UE::Mass::FTypeManager(*this))
 	, Owner(InOwner)
 {
 #if WITH_MASSENTITY_DEBUG

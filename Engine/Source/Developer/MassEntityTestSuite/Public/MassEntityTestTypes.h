@@ -14,6 +14,7 @@
 #include "Misc/MTAccessDetector.h"
 #include "MassExternalSubsystemTraits.h"
 #include "MassProcessingPhaseManager.h"
+#include "MassSubsystemBase.h"
 #include "MassEntityTestTypes.generated.h"
 
 
@@ -118,6 +119,15 @@ struct FTestSharedFragment_Int : public FMassSharedFragment
 	int32 Value = 0;
 
 	FTestSharedFragment_Int(const int32 InValue = 0) : Value(InValue) {}
+};
+
+template<>
+struct TMassSharedFragmentTraits<FTestSharedFragment_Int> final
+{
+	enum
+	{
+		GameThreadOnly = true
+	};
 };
 
 USTRUCT()
@@ -384,8 +394,23 @@ struct TMassExternalSubsystemTraits<UMassTestWorldSubsystem>
 	enum
 	{
 		GameThreadOnly = false,
-		ThreadSafeRead = true,
 		ThreadSafeWrite = false,
+	};
+};
+
+UCLASS()
+class UMassTestParallelSubsystem : public UMassSubsystemBase
+{
+	GENERATED_BODY()
+};
+
+template<>
+struct TMassExternalSubsystemTraits<UMassTestParallelSubsystem>
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = true,
 	};
 };
 
@@ -401,7 +426,6 @@ struct TMassExternalSubsystemTraits<UMassTestEngineSubsystem>
 	enum
 	{
 		GameThreadOnly = false,
-		ThreadSafeRead = true,
 		ThreadSafeWrite = false,
 	};
 };
@@ -418,7 +442,6 @@ struct TMassExternalSubsystemTraits<UMassTestLocalPlayerSubsystem>
 	enum
 	{
 		GameThreadOnly = false,
-		ThreadSafeRead = true,
 		ThreadSafeWrite = false,
 	};
 }; 
@@ -435,7 +458,6 @@ struct TMassExternalSubsystemTraits<UMassTestGameInstanceSubsystem>
 	enum
 	{
 		GameThreadOnly = false,
-		ThreadSafeRead = true,
 		ThreadSafeWrite = false,
 	};
 };

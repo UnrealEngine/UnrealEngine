@@ -1,11 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ZoneGraphAnnotationSubsystem.h"
-#include "Subsystems/Subsystem.h"
 #include "ZoneGraphAnnotationComponent.h"
 #include "ZoneGraphSubsystem.h"
 #include "ZoneGraphDelegates.h"
 #include "ZoneGraphSettings.h"
+#include "MassSubsystemBase.h"
+
 
 UZoneGraphAnnotationSubsystem::UZoneGraphAnnotationSubsystem()
 {
@@ -35,6 +36,10 @@ void UZoneGraphAnnotationSubsystem::Initialize(FSubsystemCollectionBase& Collect
 
 	OnPostZoneGraphDataAddedHandle = UE::ZoneGraphDelegates::OnPostZoneGraphDataAdded.AddUObject(this, &UZoneGraphAnnotationSubsystem::PostZoneGraphDataAdded);
 	OnPreZoneGraphDataRemovedHandle = UE::ZoneGraphDelegates::OnPreZoneGraphDataRemoved.AddUObject(this, &UZoneGraphAnnotationSubsystem::PreZoneGraphDataRemoved);
+
+	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
+	// Child class can always override the traits registered this way.
+	UE::Mass::Subsystems::RegisterSubsystemType(Collection, GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UZoneGraphAnnotationSubsystem>());
 }
 
 void UZoneGraphAnnotationSubsystem::RegisterAnnotationComponent(UZoneGraphAnnotationComponent& Component)

@@ -208,12 +208,3 @@ public:
 	UE_DEPRECATED(5.4, "GetViewerHandleFromPlayerController is deprecated. Use more teneric GetViewerHandleFromActor")
 	FMassViewerHandle GetViewerHandleFromPlayerController(const APlayerController* PlayerController) const;
 };
-
-template<>
-struct TMassExternalSubsystemTraits<UMassLODSubsystem> final
-{
-	enum
-	{
-		GameThreadOnly = true
-	};
-};

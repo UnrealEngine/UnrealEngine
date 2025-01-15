@@ -199,13 +199,14 @@ struct TMassExternalSubsystemTraits<UMassActorSubsystem> final
 {
 	enum
 	{
-		GameThreadOnly = false
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
 	};
 };
 
-/**
- * UMassActorSubsystem's inlines
- */
+//----------------------------------------------------------------------//
+//  INLINES
+//----------------------------------------------------------------------//
 FMassEntityHandle UMassActorSubsystem::GetEntityHandleFromActor(const TObjectKey<const AActor> Actor)
 {
 	return ActorManager->GetEntityHandleFromActor(Actor);

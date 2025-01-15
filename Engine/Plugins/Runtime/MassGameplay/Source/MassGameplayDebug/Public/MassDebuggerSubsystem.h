@@ -73,12 +73,12 @@ protected:
 	FDelegateHandle OnEntitySelectedHandle;
 };
 
-
 template<>
 struct TMassExternalSubsystemTraits<UMassDebuggerSubsystem> final
 {
 	enum
 	{
-		GameThreadOnly = true
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
 	};
 };

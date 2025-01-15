@@ -342,6 +342,7 @@ struct TMassExternalSubsystemTraits<UMassReplicationSubsystem> final
 {
 	enum
 	{
-		GameThreadOnly = false
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
 	};
 };

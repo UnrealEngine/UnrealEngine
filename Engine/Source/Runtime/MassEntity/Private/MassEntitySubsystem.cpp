@@ -75,6 +75,8 @@ void UMassEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	
 	EntityManager->Initialize(InitializationParams);
 	HandleLateCreation();
+
+	UE::Mass::Subsystems::RegisterSubsystemType(EntityManager.ToSharedRef(), GetClass(), UE::Mass::FSubsystemTypeTraits::Make<UMassEntitySubsystem>());
 }
 
 void UMassEntitySubsystem::PostInitialize()

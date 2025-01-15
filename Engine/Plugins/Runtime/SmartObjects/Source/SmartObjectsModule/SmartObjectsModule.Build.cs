@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 				"NavigationSystem",
 				"TargetingSystem",
 				"PropertyBindingUtils",
+				"MassEntity",
 			}
 			);
 

@@ -5,7 +5,6 @@
 #include "MassZoneGraphNavigationFragments.h"
 #include "MassZoneGraphAnnotationFragments.h"
 #include "MassZoneGraphAnnotationTypes.h"
-#include "MassGameplayExternalTraits.h"
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphAnnotationSubsystem.h"
 #include "MassSignalSubsystem.h"

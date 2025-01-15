@@ -16,6 +16,8 @@ void UMassSignalSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	CachedWorld = &GetWorldRef();
 	checkf(CachedWorld, TEXT("UMassSignalSubsystem instances are expected to always be tied to a valid UWorld instance"));
+
+	OverrideSubsystemTraits<UMassSignalSubsystem>(Collection);
 }
 
 void UMassSignalSubsystem::Deinitialize()

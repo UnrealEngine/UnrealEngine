@@ -90,7 +90,6 @@ struct TMassExternalSubsystemTraits<UMassEQSSubsystem> final
 	enum
 	{
 		GameThreadOnly = false,
-		ThreadSafeRead = true,
 		ThreadSafeWrite = true,
 	};
 };

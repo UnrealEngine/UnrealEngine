@@ -84,6 +84,8 @@ void UMassCrowdSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #endif
 
 	HandleLateCreation();
+
+	OverrideSubsystemTraits<UMassCrowdSubsystem>(Collection);
 }
 
 void UMassCrowdSubsystem::Deinitialize()

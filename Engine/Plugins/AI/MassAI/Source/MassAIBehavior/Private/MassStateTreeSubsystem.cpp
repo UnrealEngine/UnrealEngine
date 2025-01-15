@@ -127,8 +127,9 @@ void UMassStateTreeSubsystem::CreateProcessorForStateTree(TNotNull<const UStateT
 					}
 					else if (Dependency.Type->IsChildOf(USubsystem::StaticClass()))
 					{
+						check(ĘntityManager);
 						TSubclassOf<USubsystem> SubsystemClass = Cast<UClass>(const_cast<UStruct*>(Dependency.Type.Get()));
-						SubsystemRequirements.AddSubsystemRequirement(SubsystemClass, Dependency.Access);
+						SubsystemRequirements.AddSubsystemRequirement(SubsystemClass, Dependency.Access, ĘntityManager.ToSharedRef());
 					}
 					else
 					{

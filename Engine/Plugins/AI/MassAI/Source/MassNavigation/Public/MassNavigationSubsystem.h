@@ -56,6 +56,7 @@ struct TMassExternalSubsystemTraits<UMassNavigationSubsystem> final
 {
 	enum
 	{
-		GameThreadOnly = false
+		GameThreadOnly = false,
+		ThreadSafeWrite = false
 	};
 };

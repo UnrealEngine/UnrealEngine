@@ -50,3 +50,13 @@ protected:
 	UPROPERTY()
 	TMap<FMassEntityHandle, TObjectPtr<UActorComponent>> EntityToComponentMap;
 };
+
+template<>
+struct TMassExternalSubsystemTraits<UMassComponentHitSubsystem>
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
+	};
+};
