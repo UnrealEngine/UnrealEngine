@@ -417,6 +417,11 @@ const TCHAR* OperatorToString(EOperator Op)
 		case UO_ASin: return TEXT("Arcsine");
 		case UO_ATan: return TEXT("Arctangent");
 		case UO_Cos: return TEXT("Cosine");
+		case UO_Exponential: return TEXT("Exponential");
+		case UO_Exponential2: return TEXT("Exponential2");
+		case UO_Logarithm: return TEXT("Logarithm");
+		case UO_Logarithm2: return TEXT("Logarithm2");
+		case UO_Logarithm10: return TEXT("Logarithm10");
 		case UO_Sin: return TEXT("Sine");
 		case UO_Tan: return TEXT("Tangent");
 		case UO_Truncate: return TEXT("Truncate");

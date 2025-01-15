@@ -466,6 +466,11 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 				case MIR::UO_Sin: OpString = TEXT("sin"); break;
 				case MIR::UO_Tan: OpString = TEXT("tan"); break;
 				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
+				case MIR::UO_Exponential: OpString = TEXT("exp"); break;
+				case MIR::UO_Exponential2: OpString = TEXT("exp2"); break;
+				case MIR::UO_Logarithm: OpString = TEXT("log"); break;
+				case MIR::UO_Logarithm2: OpString = TEXT("log2"); break;
+				case MIR::UO_Logarithm10: OpString = TEXT("log10"); break;
 				case MIR::BO_Min: OpString = TEXT("min"); break;
 				case MIR::BO_Max: OpString = TEXT("max"); break;
 				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;

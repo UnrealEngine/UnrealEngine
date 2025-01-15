@@ -752,6 +752,26 @@ static bool FoldComparisonOperatorScalar(EOperator Operator, T A, T B)
 }
 
 template <typename T>
+static bool ValidateFoldScalarArithmeticOperator(FEmitter* Emitter, EOperator Operator, T A, T B, T C)
+{
+	switch (Operator)
+	{
+		case UO_Logarithm:
+		case UO_Logarithm2:
+		case UO_Logarithm10:
+		{
+			if (A <= 0)
+			{
+				Emitter->Errorf(TEXT("Logarithm of 0 or a negative number is not valid."));
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+template <typename T>
 static T FoldFloatScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 {
 	if constexpr (std::is_same<T, float>::value || std::is_same<T, double>::value)
@@ -788,6 +808,11 @@ static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 		{
 			return FoldFloatScalarArithmeticOperator<T>(Operator, A, B, C);
 		}
+		case UO_Exponential: return FGenericPlatformMath::Pow(UE_EULERS_NUMBER, A);
+		case UO_Exponential2: return FGenericPlatformMath::Pow(2.0f, A);
+		case UO_Logarithm: return FGenericPlatformMath::LogX(UE_EULERS_NUMBER, A);
+		case UO_Logarithm2: return FGenericPlatformMath::LogX(2.0f, A);
+		case UO_Logarithm10: return FGenericPlatformMath::LogX(10.0f, A);
 		case UO_Truncate:
 		{
 			if constexpr (std::is_same<T, float>::value)
@@ -912,6 +937,11 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		case UO_Sin:
 		case UO_Tan:
 		case UO_Truncate:
+		case UO_Exponential:
+		case UO_Exponential2:
+		case UO_Logarithm:
+		case UO_Logarithm2:
+		case UO_Logarithm10:
 		case BO_Min:
 		case BO_Max:
 			break;
@@ -974,12 +1004,22 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		{
 			case ScalarKind_Int:
 			{
+				if (!ValidateFoldScalarArithmeticOperator<TInteger>(Emitter, Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0))
+				{
+					return nullptr;
+				}
+
 				TInteger Result = FoldScalarArithmeticOperator<TInteger>(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
 				return Emitter->EmitConstantIntScalar(Result);
 			}
 
 			case ScalarKind_Float:
 			{
+				if (!ValidateFoldScalarArithmeticOperator<TFloat>(Emitter, Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0))
+				{
+					return nullptr;
+				}
+
 				TFloat Result = FoldScalarArithmeticOperator<TFloat>(Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0);
 				return Emitter->EmitConstantFloatScalar(Result);
 			}
