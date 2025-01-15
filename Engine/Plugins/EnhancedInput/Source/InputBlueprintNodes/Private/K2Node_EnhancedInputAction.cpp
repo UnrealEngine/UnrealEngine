@@ -49,14 +49,17 @@ UK2Node_EnhancedInputAction::UK2Node_EnhancedInputAction(const FObjectInitialize
 {
 }
 
-void ForEachEventPinName(TFunctionRef<void(ETriggerEvent Event, FName PinName)> PinLambda)
+void ForEachEventPinName(TFunctionRef<bool(ETriggerEvent Event, FName PinName)> PinLambda)
 {
 	UEnum* EventEnum = StaticEnum<ETriggerEvent>();
 	for (int32 i = 0; i < EventEnum->NumEnums() - 1; ++i)
 	{
 		if (!EventEnum->HasMetaData(TEXT("Hidden"), i))
 		{
-			PinLambda(ETriggerEvent(EventEnum->GetValueByIndex(i)), *EventEnum->GetNameStringByIndex(i));
+			if (!PinLambda(ETriggerEvent(EventEnum->GetValueByIndex(i)), *EventEnum->GetNameStringByIndex(i)))
+			{
+				break;
+			}
 		}
 	}
 }
@@ -141,6 +144,9 @@ void UK2Node_EnhancedInputAction::AllocateDefaultPins()
 			NewPin->PinToolTip += UnsuportedTooltip.ToString();
 			NewPin->PinFriendlyName = FText::Format(LOCTEXT("UnsupportedPinFriendlyName", "(Unsupported) {0}"), FText::FromName(NewPin->GetFName()));
 		}
+
+		// Continue iterating
+		return true;
 	});
 	
 	HideEventPins(nullptr);
@@ -181,6 +187,9 @@ void UK2Node_EnhancedInputAction::HideEventPins(UEdGraphPin* RetainPin)
 			
 			Pin->bAdvancedView = !(GetDefault<UEnhancedInputEditorSettings>()->VisibleEventPinsByDefault & static_cast<uint8>(Event)) || !bIsSupported;
 		}
+
+		// Continue iterating
+		return true;
 	});
 }
 
@@ -350,20 +359,19 @@ void UK2Node_EnhancedInputAction::ExpandNode(FKismetCompilerContext& CompilerCon
 	};
 
 	const ETriggerEventsSupported SupportedTriggerEvents = GetDefault<UBlueprintEditorSettings>()->bEnableInputTriggerSupportWarnings ? InputAction->GetSupportedTriggerEvents() : ETriggerEventsSupported::All;
-	
+		
 	TArray<ActivePinData> ActivePins;
-	ForEachEventPinName([this, &ActivePins, &SupportedTriggerEvents, &CompilerContext](ETriggerEvent Event, FName PinName) 
+	ForEachActiveEventPin([this, &ActivePins, &SupportedTriggerEvents, &CompilerContext](ETriggerEvent Event, UEdGraphPin& InputActionPin)
 	{
-		UEdGraphPin* InputActionPin = FindPin(PinName, EEdGraphPinDirection::EGPD_Output);
-		if (InputActionPin && InputActionPin->LinkedTo.Num() > 0)
+		ActivePins.Add(ActivePinData(&InputActionPin, Event));
+		// Check if this exec pin is supported!
+		if (UE::Input::bShouldWarnOnUnsupportedInputPin && !UInputTrigger::IsSupportedTriggerEvent(SupportedTriggerEvents, Event))
 		{
-			ActivePins.Add(ActivePinData(InputActionPin, Event));
-			// Check if this exec pin is supported!
-			if (UE::Input::bShouldWarnOnUnsupportedInputPin && !UInputTrigger::IsSupportedTriggerEvent(SupportedTriggerEvents, Event))
-			{
-				CompilerContext.MessageLog.Warning(*FText::Format(LOCTEXT("UnsuportedEventTypeOnAction", "'{0}'on @@ may not be executed because it is not a supported trigger on this action!"), InputActionPin->GetDisplayName()).ToString(), this);
-			}
+			CompilerContext.MessageLog.Warning(*FText::Format(LOCTEXT("UnsuportedEventTypeOnAction", "'{0}'on @@ may not be executed because it is not a supported trigger on this action!"), InputActionPin.GetDisplayName()).ToString(), this);
 		}
+
+		// Continue iterating
+		return true;
 	});
 
 	if (ActivePins.Num() == 0)
@@ -547,6 +555,32 @@ TSharedPtr<FEdGraphSchemaAction> UK2Node_EnhancedInputAction::GetEventNodeAction
 	TSharedPtr<FEdGraphSchemaAction_K2InputAction> EventNodeAction = MakeShareable(new FEdGraphSchemaAction_K2InputAction(ActionCategory, GetNodeTitle(ENodeTitleType::EditableTitle), GetTooltipText(), 0));
 	EventNodeAction->NodeTemplate = this;
 	return EventNodeAction;
+}
+
+bool UK2Node_EnhancedInputAction::HasAnyConnectedEventPins() const
+{
+	bool bHasAnyConnectedEventPins = false;
+	ForEachActiveEventPin([&bHasAnyConnectedEventPins](ETriggerEvent, UEdGraphPin& Pin)
+	{
+		// Stop iterating on the first active pin
+		bHasAnyConnectedEventPins = true;
+		return false;
+	});
+
+	return bHasAnyConnectedEventPins;
+}
+
+void UK2Node_EnhancedInputAction::ForEachActiveEventPin(TFunctionRef<bool(ETriggerEvent, UEdGraphPin&)> Predicate) const
+{
+	ForEachEventPinName([this, Predicate](ETriggerEvent Event, FName PinName) 
+	{
+		UEdGraphPin* InputActionPin = FindPin(PinName, EEdGraphPinDirection::EGPD_Output);
+		if (InputActionPin && InputActionPin->LinkedTo.Num() > 0)
+		{
+			return Predicate(Event, *InputActionPin);
+		}
+		return true;
+	});
 }
 
 #undef LOCTEXT_NAMESPACE

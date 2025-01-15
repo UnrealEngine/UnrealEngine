@@ -75,9 +75,14 @@ class INPUTBLUEPRINTNODES_API UK2Node_EnhancedInputAction : public UK2Node, publ
 	virtual TSharedPtr<FEdGraphSchemaAction> GetEventNodeAction(const FText& ActionCategory) override;
 	//~ End IK2Node_EventNodeInterface Interface.
 
+	bool HasAnyConnectedEventPins() const;
+
 private:
 	FName GetActionName() const;
 	void HideEventPins(UEdGraphPin* RetainPin);
+
+	// Iterates each connected trigger event pin until Predicate returns false or we've iterated all active pins 
+	void ForEachActiveEventPin(TFunctionRef<bool(ETriggerEvent, UEdGraphPin&)> Predicate) const;
 
 	/** Gets the ETriggerEvent from an exec pin based on the Pins name. */
 	const ETriggerEvent GetTriggerTypeFromExecPin(const UEdGraphPin* ExecPin) const;

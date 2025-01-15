@@ -17,14 +17,14 @@ namespace UE::Input
 		ECVF_Default);
 
 	/**
-	 * Returns true if the given widget BP has any nodes of the enhanced input type
+	 * Returns true if the given widget BP has any linked nodes of the enhanced input type
 	 * in any of its graphs.
 	 */
-	static bool HasAnyEnhancedInputNodes(const UWidgetBlueprint* WidgetBP)
+	static bool HasAnyActiveEnhancedInputNodes(const UWidgetBlueprint* WidgetBP)
 	{
 		check(WidgetBP);
 		
-		bool bHasAnyEnhancedInputNodes = false;
+		bool bHasAnyActiveEnhancedInputNodes = false;
 		
 		TArray<UEdGraph*> Graphs;
 		WidgetBP->GetAllGraphs(Graphs);
@@ -34,15 +34,22 @@ namespace UE::Input
 			TArray<UK2Node_EnhancedInputAction*> EventNodes;
 			Graph->GetNodesOfClass(EventNodes);
 
-			bHasAnyEnhancedInputNodes |= !EventNodes.IsEmpty();
+			for (UK2Node_EnhancedInputAction* EventNode : EventNodes)
+			{
+				if (EventNode && EventNode->HasAnyConnectedEventPins())
+				{
+					bHasAnyActiveEnhancedInputNodes = true;
+					break;
+				}
+			}
 
-			if (bHasAnyEnhancedInputNodes)
+			if (bHasAnyActiveEnhancedInputNodes)
 			{
 				break;
 			}
 		}
 
-		return bHasAnyEnhancedInputNodes;
+		return bHasAnyActiveEnhancedInputNodes;
 	}
 }
 
@@ -71,7 +78,7 @@ EDataValidationResult UEnhancedInputUserWidgetValidator::ValidateWidgetBlueprint
 	}
 
 	// If there are no Enhanced Input nodes then there is no need to check further
-	if (!UE::Input::HasAnyEnhancedInputNodes(WidgetBP))
+	if (!UE::Input::HasAnyActiveEnhancedInputNodes(WidgetBP))
 	{
 		return EDataValidationResult::Valid;
 	}
@@ -84,7 +91,7 @@ EDataValidationResult UEnhancedInputUserWidgetValidator::ValidateWidgetBlueprint
 
 	// ... otherwise, this widget is invalid.
 	// Widgets require the bAutomaticallyRegisterInputOnConstruction to be true in order to receive enhanced input events. 
-	const FText CurrentError = NSLOCTEXT("EnhancedInput", "Input.Widget.Error", "'bAutomaticallyRegisterInputOnConstruction' must be true in order to use Enhanced Input in the widget");
+	const FText CurrentError = NSLOCTEXT("EnhancedInput", "Input.Widget.Error", "'bAutomaticallyRegisterInputOnConstruction' failed to automatically update but must be true in order to use Enhanced Input in the widget");
 	
 	AssetMessage(InAssetData, EMessageSeverity::Error, CurrentError);
 	return EDataValidationResult::Invalid;	
