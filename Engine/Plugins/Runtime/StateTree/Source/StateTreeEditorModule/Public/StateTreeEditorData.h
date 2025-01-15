@@ -233,7 +233,7 @@ public:
 		FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
 		EditorNode.ID = FGuid::NewGuid();
 		EditorNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		T& Task = EditorNode.Node.GetMutable<T>();
+		const FStateTreeNodeBase& Task = EditorNode.Node.Get<FStateTreeNodeBase>();
 		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetInstanceDataType()))
 		{
 			EditorNode.Instance.InitializeAs(InstanceType);

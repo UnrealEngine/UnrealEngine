@@ -607,6 +607,140 @@ struct FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset : FStateTreeTestBa
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset, "System.StateTree.LinkedAsset.EmptyStateWithTickTransition");
 
+struct FStateTreeTest_RecursiveLinkedAsset : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//	Root
+		//		StateLinkedTree1 (Tree2) -> Next
+		//		StateA -> Succeeded
+		//Tree 2
+		//	Root
+		//		StateLinkedTreeA (Tree1) -> Next
+		//		StateA -> Succeeded
+
+		UStateTree& StateTree1 = NewStateTree();
+		UStateTreeState* Root1 = nullptr;
+		// Asset 1 definition
+		{
+			UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+			Root1 = &EditorData1.AddSubTree("Tree1StateRoot");
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree1);
+			AITEST_TRUE("StateTree 1 should get compiled", bResult);
+		}
+
+		UStateTree& StateTree2 = NewStateTree();
+		UStateTreeState* Root2 = nullptr;
+		// Asset 2 definition
+		{
+			UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
+			Root2 = &EditorData2.AddSubTree("Tree2StateRoot");
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree2);
+			AITEST_TRUE("StateTree 2 should get compiled", bResult);
+		}
+		// Asset 1 implementation
+		{
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root1->AddTask<FTestTask_PrintValue>("Tree1StateRootTaskA");
+				Task1.GetInstanceData().Value = 101;
+			}
+			{
+				UStateTreeState& C1 = Root1->AddChildState("Tree1StateLinkedTree1", EStateTreeStateType::LinkedAsset);
+				C1.Tag = GetTestTag1();
+				C1.SetLinkedStateAsset(&StateTree2);
+				C1.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
+			}
+			{
+				UStateTreeState& StateA = Root1->AddChildState("Tree1StateA", EStateTreeStateType::State);
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateA.AddTask<FTestTask_PrintValue>("Tree1StateA");
+				Task.GetInstanceData().Value = 102;
+				FStateTreeTransition& Transition = StateA.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, Root1);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 1.0f;
+			}
+
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree1);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+		// Asset 2 implementation
+		UStateTreeState* Tree2StateLinkedTree1 = nullptr;
+		{
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root2->AddTask<FTestTask_PrintValue>("Tree2StateRootTaskA");
+				Task1.GetInstanceData().Value = 201;
+			}
+			{
+				UStateTreeState& C1 = Root2->AddChildState("Tree2StateLinkedTree1", EStateTreeStateType::LinkedAsset);
+				C1.Tag = GetTestTag2();
+				C1.SetLinkedStateAsset(&StateTree2);
+				C1.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::NextState);
+				Tree2StateLinkedTree1 = &C1;
+			}
+			{
+				UStateTreeState& StateD = Root2->AddChildState("Tree2StateA", EStateTreeStateType::State);
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateD.AddTask<FTestTask_PrintValue>("Tree2StateA");
+				Task.GetInstanceData().Value = 202;
+				FStateTreeTransition& Transition = StateD.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, Root2);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 1.0f;
+			}
+
+			// circular dependency detected
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree2);
+			AITEST_FALSE("StateTree should not compiled", bResult);
+		}
+		// Fix circular dependency
+		{
+			Tree2StateLinkedTree1->SetLinkedStateAsset(&StateTree1);
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree2);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+		// Run test
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			{
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+			}
+
+			{
+				GetTestRunner().AddExpectedError(TEXT("Trying to recursively enter subtree"), EAutomationExpectedErrorFlags::Contains, 1);
+
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1StateRootTaskA", TEXT("EnterState101"));
+				AITEST_TRUE(TEXT("Start should enter Tree1StateRootTaskA"), LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("EnterState201"));
+				AITEST_TRUE(TEXT("Start should enter Tree2StateRootTaskA"), LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateA", TEXT("EnterState202"));
+				AITEST_TRUE(TEXT("Start should enter Tree2StateA"), LogOrder);
+				Exec.LogClear();
+				AITEST_TRUE("Doesn't have the expected error message.", GetTestRunner().HasMetExpectedMessages());
+			}
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+
+
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RecursiveLinkedAsset, "System.StateTree.LinkedAsset.RecursiveLinkedAsset");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

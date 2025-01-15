@@ -905,27 +905,91 @@ struct FStateTreeTest_StateRequiringEvent : FStateTreeTestBase
 
 		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
 		FStateTreeInstanceData InstanceData;
-		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
-		const bool bInitSucceeded = Exec.IsValid();
-		AITEST_TRUE("StateTree should init", bInitSucceeded);
 
 		const FString EnterStateStr(TEXT("EnterState"));
 
-		Status = Exec.Start();
-		AITEST_TRUE("StateTree TaskInitial should enter state", Exec.Expect(TaskInitial.GetName(), EnterStateStr));
-		Exec.LogClear();
+		auto Test=[&](FTestStateTreeExecutionContext& Exec)
+		{
+			AITEST_FALSE("StateTree TaskA should not enter state", Exec.Expect(TaskA.GetName(), EnterStateStr));
+			AITEST_FALSE("StateTree TaskB should not enter state", Exec.Expect(TaskB.GetName(), EnterStateStr));
+			AITEST_FALSE("StateTree TaskC should not enter state", Exec.Expect(TaskC.GetName(), EnterStateStr));
+			AITEST_FALSE("StateTree TaskD should not enter state", Exec.Expect(TaskD.GetName(), EnterStateStr));
+			AITEST_TRUE("StateTree TaskE should enter state", Exec.Expect(TaskE.GetName(), EnterStateStr));
+			return true;
+		};
 
-		Exec.SendEvent(ValidTag, FConstStructView::Make(FValidPayload()));
-		Status = Exec.Tick(0.1f);
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
 
-		AITEST_FALSE("StateTree TaskA should not enter state", Exec.Expect(TaskA.GetName(), EnterStateStr));
-		AITEST_FALSE("StateTree TaskB should not enter state", Exec.Expect(TaskB.GetName(), EnterStateStr));
-		AITEST_FALSE("StateTree TaskC should not enter state", Exec.Expect(TaskC.GetName(), EnterStateStr));
-		AITEST_FALSE("StateTree TaskD should not enter state", Exec.Expect(TaskD.GetName(), EnterStateStr));
-		AITEST_TRUE("StateTree TaskE should enter state", Exec.Expect(TaskE.GetName(), EnterStateStr));
-		Exec.LogClear();
-		
-		Exec.Stop();
+			Status = Exec.Start();
+			AITEST_TRUE("StateTree TaskInitial should enter state", Exec.Expect(TaskInitial.GetName(), EnterStateStr));
+			Exec.LogClear();
+
+			Exec.SendEvent(ValidTag, FConstStructView::Make(FValidPayload()));
+			Status = Exec.Tick(0.1f);
+
+			if (!Test(Exec))
+			{
+				return false;
+			}
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+		// Same test but event sent with weak context while the FTestStateTreeExecutionContext still exist
+		{
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			Status = Exec.Start();
+			AITEST_TRUE("StateTree TaskInitial should enter state", Exec.Expect(TaskInitial.GetName(), EnterStateStr));
+			Exec.LogClear();
+
+			FStateTreeWeakExecutionContext WeakExec = Exec.MakeWeakExecutionContext();
+			WeakExec.SendEvent(ValidTag, FConstStructView::Make(FValidPayload()));
+			Status = Exec.Tick(0.1f);
+
+			if (!Test(Exec))
+			{
+				return false;
+			}
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+		// Same test but event sent with weak context
+		{
+			FStateTreeWeakExecutionContext WeakExec;
+			{
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+				Status = Exec.Start();
+				AITEST_TRUE("StateTree TaskInitial should enter state", Exec.Expect(TaskInitial.GetName(), EnterStateStr));
+				Exec.LogClear();
+
+				WeakExec = Exec.MakeWeakExecutionContext();
+			}
+			{
+				WeakExec.SendEvent(ValidTag, FConstStructView::Make(FValidPayload()));
+			}
+			{
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				Status = Exec.Tick(0.1f);
+
+				if (!Test(Exec))
+				{
+					return false;
+				}
+				Exec.LogClear();
+
+				Exec.Stop();
+			}
+		}
 
 		return true;
 	}
@@ -1637,6 +1701,51 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_NestedOverride, "System.StateTree.NestedOverride");
+
+// Test parallel tree event priority handling.
+struct FStateTreeTest_RecursiveParallelTask : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//	Root (with task that runs Tree 1)
+
+		UStateTree& StateTree1 = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData1 = *Cast<UStateTreeEditorData>(StateTree1.EditorData);
+			UStateTreeState* Root1 = &EditorData1.AddSubTree("Tree1StateRoot");
+
+			TStateTreeEditorNode<FStateTreeRunParallelStateTreeTask>& GlobalTask = EditorData1.AddGlobalTask<FStateTreeRunParallelStateTreeTask>();
+			GlobalTask.GetInstanceData().StateTree.SetStateTree(&StateTree1);
+
+			TStateTreeEditorNode<FTestTask_PrintValue>& RootTask = Root1->AddTask<FTestTask_PrintValue>();
+			RootTask.GetInstanceData().Value = 101;
+		}
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree1);
+			AITEST_TRUE("StateTreePar should get compiled", bResult);
+		}
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			{
+				GetTestRunner().AddExpectedError(TEXT("Trying to start a new parallel tree from the same tree"), EAutomationExpectedErrorFlags::Contains, 1);
+
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with failed"), Status, EStateTreeRunStatus::Failed);
+				AITEST_TRUE(TEXT(""), GetTestRunner().HasMetExpectedMessages());
+			}
+		}
+		return true;
+	}
+};
+
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RecursiveParallelTask, "System.StateTree.RecursiveParallelTask");
 
 // Test parallel tree event priority handling.
 struct FStateTreeTest_ParallelEventPriority : FStateTreeTestBase
