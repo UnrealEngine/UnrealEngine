@@ -14,6 +14,7 @@
 #include "SDetailCategoryTableRow.h"
 #include "SDetailSingleItemRow.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
+#include "UObject/PropertyNames.h"
 #include "UObject/PropertyOptional.h"
 
 static const FName NAME_IsLooseMetadata = TEXT("IsLoose");
@@ -1037,8 +1038,7 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 		{
 			if (FProperty* Property = PropertyNodePin->GetProperty())
 			{
-				static const FName Name_PropertyVisibilityOverride("PropertyVisibilityOverride"); // TODO: move name definition to centralized place
-				if (Property->GetBoolMetaData(Name_PropertyVisibilityOverride))
+				if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
 				{
 					if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
 					{
