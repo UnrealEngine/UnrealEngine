@@ -778,8 +778,6 @@ void FOutputDeviceRedirector::Panic()
 	}
 }
 
-static bool GWasOutputDeviceRedirectorTornDown = false;
-
 void FOutputDeviceRedirector::TearDown()
 {
 	SetCurrentThreadAsPrimaryThread();
@@ -808,8 +806,6 @@ void FOutputDeviceRedirector::TearDown()
 	{
 		OutputDevice->TearDown();
 	}
-	
-	GWasOutputDeviceRedirectorTornDown = true;
 }
 
 bool FOutputDeviceRedirector::IsBacklogEnabled() const
@@ -820,5 +816,5 @@ bool FOutputDeviceRedirector::IsBacklogEnabled() const
 
 CORE_API FOutputDeviceRedirector* GetGlobalLogSingleton()
 {
-	return GWasOutputDeviceRedirectorTornDown ? nullptr : FOutputDeviceRedirector::Get();
+	return FOutputDeviceRedirector::Get();
 }
