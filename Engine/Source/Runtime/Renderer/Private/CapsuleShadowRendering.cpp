@@ -616,7 +616,7 @@ bool FSceneRenderer::RenderCapsuleDirectShadows(
 
 				FUpsampleCapsuleShadowParameters* PassParameters = GraphBuilder.AllocParameters<FUpsampleCapsuleShadowParameters>();
 
-				if (View.Aspects.IsMobileMultiViewEnabled() && !View.Aspects.IsInstancedStereoEnabled()) // Native mobile multi view
+				if (GRHISupportsBindingTexArrayPerSlice) // Native mobile multi view
 				{
 					PassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenShadowMaskTexture, ERenderTargetLoadAction::ELoad, /*MipIndex*/ 0, /*ArraySlice*/ ViewIndex);
 				}

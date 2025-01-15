@@ -719,6 +719,9 @@ struct FRHIGlobals
 
 	/** True if lossy/fixed-rate compression of render targets is supporterd. */
 	bool SupportsLossyFramebufferCompression = false;
+
+	/** True if RHI supports supports using any slice or all slices of a texture array as render targets without creating the texture with the TargetArraySlicesIndependently flag. */
+	bool SupportsBindingTexArrayPerSlice = false;
 };
 
 extern RHI_API FRHIGlobals GRHIGlobals;
@@ -894,6 +897,7 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHISupportsMSAAShaderResolve						   GRHIGlobals.SupportsMSAAShaderResolve
 #define GRHISupportsDepthStencilResolve                        GRHIGlobals.SupportsDepthStencilResolve
 #define GRHISupportsLossyFramebufferCompression                GRHIGlobals.SupportsLossyFramebufferCompression
+#define GRHISupportsBindingTexArrayPerSlice					   GRHIGlobals.SupportsBindingTexArrayPerSlice
 
 // Utility Getters
 

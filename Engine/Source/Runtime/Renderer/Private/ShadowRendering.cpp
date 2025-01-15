@@ -2415,7 +2415,12 @@ void FMobileSceneRenderer::RenderMobileShadowProjections(
 	RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderMobileShadowProjections);
 
 	FRDGTextureRef ScreenShadowMaskTexture = GraphBuilder.RegisterExternalTexture(GScreenSpaceShadowMaskTextureMobileOutputs.ScreenSpaceShadowMaskTextureMobile, TEXT("ScreenSpaceShadowMaskTextureMobile"));
-	AddClearRenderTargetPass(GraphBuilder, ScreenShadowMaskTexture);
+	FRDGTextureClearInfo TextureClearInfo;
+	if (GRHISupportsBindingTexArrayPerSlice)
+	{
+		TextureClearInfo.NumSlices = ScreenShadowMaskTexture->Desc.ArraySize;
+	}
+	AddClearRenderTargetPass(GraphBuilder, ScreenShadowMaskTexture, TextureClearInfo);
 
 	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
 	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
