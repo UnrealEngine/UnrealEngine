@@ -156,7 +156,7 @@ UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 	}
 
 	// Show the import dialog only when not in a "yes to all" state or when automating import
-	bool bIsAutomated = IsAutomatedImport();
+	bool bIsAutomated = IsAutomatedImport() || IsAutomatedReimport();
 	bool bShowImportDialog = !bIsAutomated;
 
 	ImportOptions = GetImportOptions(DNAImporter, ImportUI, bShowImportDialog, bIsAutomated, InParent->GetPathName(), bOutOperationCanceled, UFactory::CurrentFilename);
