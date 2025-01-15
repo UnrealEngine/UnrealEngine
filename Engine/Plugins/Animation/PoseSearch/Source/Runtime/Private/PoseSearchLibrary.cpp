@@ -765,6 +765,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	else
 	{
 		InOutMotionMatchingState.ElapsedPoseSearchTime += DeltaTime;
+		InOutMotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch = true;
 	}
 
 	// @todo: consider moving this into if (bSearch) to avoid calling SearchContext.GetCachedQuery if no search is required

@@ -107,6 +107,7 @@ namespace UE::AnimNext
 		// @see IBlendStack::GetActiveGraph
 		int32 GetActiveGraph(FExecutionContext& Context, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
 		{
+			OutGraphRequest = nullptr; // Ensure request will be initialized
 			return GetInterface()->GetActiveGraph(Context, *this, OutGraphRequest);
 		}
 

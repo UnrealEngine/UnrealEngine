@@ -84,10 +84,14 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate
 	struct FInstanceData : FTrait::FInstanceData
 	{
 		FMotionMatchingState MotionMatchingState;
+		
+		// Cached version of the last playback rate set on the active graph
+		float GraphPlaybackRate = 1.0f;
 	};
 
 	// IUpdate impl
 	virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
+	virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
 };
 
 } // namespace UE::AnimNext

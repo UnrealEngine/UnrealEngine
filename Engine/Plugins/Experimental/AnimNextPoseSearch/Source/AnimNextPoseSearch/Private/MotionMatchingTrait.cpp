@@ -26,6 +26,15 @@ namespace UE::AnimNext
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMotionMatchingTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
+	void FMotionMatchingTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		IUpdate::OnBecomeRelevant(Context, Binding, TraitState);
+
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		check(InstanceData);
+		InstanceData->GraphPlaybackRate = 1.0f;
+	}
+
 	void FMotionMatchingTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
 	{
 		using namespace UE::PoseSearch;
@@ -84,6 +93,7 @@ namespace UE::AnimNext
 		if (bNeedsReset)
 		{
 			MotionMatchingState.Reset();
+			InstanceData->GraphPlaybackRate = 1.0f;
 			
 			// @todo: implement me!
 			//BlendStackBinding.ResetBlendStack();
@@ -104,26 +114,6 @@ namespace UE::AnimNext
 		}
 		else
 		{
-			// code snippet on how to retrieve the currently playing animation from the blendstack via FAnimNextPlayAnimPayload
-			
-			//IBlendStack::FGraphRequestPtr ActiveGraphRequest;
-			//BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
-
-			//FPoseSearchContinuingProperties ContinuingProperties;
-			//if (ActiveGraphRequest)
-			//{
-			//	check(ActiveGraphRequest->AnimationGraph);
-
-			//	for (const FInstancedStruct& Payload : ActiveGraphRequest->Payloads)
-			//	{
-			//		if (const FAnimNextPlayAnimPayload* PlayAnimPayload = Payload.GetPtr<FAnimNextPlayAnimPayload>())
-			//		{
-			//			ContinuingProperties.PlayingAsset = PlayAnimPayload->AnimationObject;
-			//			break;
-			//		}
-			//	}
-			//}
-
 			const float DeltaTime = TraitState.GetDeltaTime();
 			const UObject* AnimContext = nullptr;
 			if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
@@ -182,13 +172,33 @@ namespace UE::AnimNext
 						NewGraphRequest.AnimationGraph = AnimationGraph;
 
 						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
+						InstanceData->GraphPlaybackRate = MotionMatchingState.WantedPlayRate;
+					}
+				}
+			}
+		}
+		else if(!FMath::IsNearlyEqual(InstanceData->GraphPlaybackRate, MotionMatchingState.WantedPlayRate))
+		{
+			// Sync latest motion matching wanted playrate to current graph
+			IBlendStack::FGraphRequestPtr ActiveGraphRequest;
+			BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
+
+			if (ActiveGraphRequest)
+			{
+				check(ActiveGraphRequest->AnimationGraph);
+				for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())
+				{
+					if (FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
+					{
+						PlayAnimPayload->PlayRate = MotionMatchingState.WantedPlayRate;
+						InstanceData->GraphPlaybackRate = MotionMatchingState.WantedPlayRate;
+						break;
 					}
 				}
 			}
 		}
 
 		// @todo: implement me!
-		// FAnimNode_BlendStack_Standalone::UpdatePlayRate(MotionMatchingState.WantedPlayRate * PlayRateMultiplier);
 		// FAnimNode_BlendStack_Standalone::UpdateBlendspaceParameters(GetBlendspaceUpdateMode(), GetBlendspaceParameters());
 	}
 }
