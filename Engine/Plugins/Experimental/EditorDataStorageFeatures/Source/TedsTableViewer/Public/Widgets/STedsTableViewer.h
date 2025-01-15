@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "ITedsTableViewer.h"
 #include "Elements/Common/TypedElementHandles.h"
 #include "QueryStack/IQueryStackNode_Row.h"
 #include "TedsTableViewerModel.h"
@@ -26,7 +27,7 @@ namespace UE::Editor::DataStorage
      *		.QueryStack(MakeShared<UE::Editor::DataStorage::FQueryStackNode_RowView>(&Rows))
 	 *		.Columns({FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct());
 	 */
-	class STedsTableViewer : public SCompoundWidget
+	class STedsTableViewer : public SCompoundWidget, public ITableViewer
 	{
 	public:
 		
@@ -74,18 +75,20 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API void AddCustomColumn(const TSharedRef<FTedsTableViewerColumn>& InColumn);
 
 		// Execute the given callback for each row that is selected in the table viewer
-		TEDSTABLEVIEWER_API void ForEachSelectedRow(TFunctionRef<void(RowHandle)> InCallback) const;
+		TEDSTABLEVIEWER_API virtual void ForEachSelectedRow(TFunctionRef<void(RowHandle)> InCallback) const override;
 
 		// Get the row handle for the widget row the table viewer's contents are stored in
-		TEDSTABLEVIEWER_API RowHandle GetWidgetRowHandle() const;
+		TEDSTABLEVIEWER_API virtual RowHandle GetWidgetRowHandle() const override;
 		
 		// Select the given row in the table viewer
-		TEDSTABLEVIEWER_API void SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const;
+		TEDSTABLEVIEWER_API virtual void SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const override;
 
 		// Scroll the given row into view in the table viewer
-		TEDSTABLEVIEWER_API void ScrollIntoView(RowHandle Row) const;
+		TEDSTABLEVIEWER_API virtual void ScrollIntoView(RowHandle Row) const override;
 
-		TEDSTABLEVIEWER_API void ClearSelection() const;
+		TEDSTABLEVIEWER_API virtual void ClearSelection() const override;
+		
+		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;
 
 	protected:
 		
@@ -93,13 +96,13 @@ namespace UE::Editor::DataStorage
 
 		bool IsItemVisible(TableViewerItemPtr InItem) const;
 
-		void AssignChildSlot();
+		void CreateInternalWidget();
 
 		void RefreshColumnWidgets();
 
 		void OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo);
 
-		void CreateTedsWidget();
+		void AddWidgetColumns();
 
 	private:
 

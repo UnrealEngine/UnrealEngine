@@ -12,13 +12,14 @@ class IEditorDataStorageProvider;
 namespace UE::Editor::DataStorage
 {
 	class FQueryStackNode_RowView;
-	class STedsTableViewer;
+	class ITableViewer;
 }
 
 class FAssetViewItem;
 
 namespace UE::Editor::ContentBrowser
 {
+	
 	// A custom view for the content browser that uses the TEDS asset registry integration to display rows with widgets using TEDS UI
 	class FTedsContentBrowserViewExtender : public IContentBrowserViewExtender
 	{
@@ -43,7 +44,6 @@ namespace UE::Editor::ContentBrowser
 		virtual void OnItemListChanged(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource) override;
 		// ~IContentBrowserViewExtender interface
 
-
 		// Refresh the rows in the current view by syncing the the items source
 		void RefreshRows(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource);
 
@@ -55,13 +55,24 @@ namespace UE::Editor::ContentBrowser
 
 		DataStorage::RowHandle GetRowFromAssetViewItem(const TSharedPtr<FAssetViewItem>& Item);
 
+	protected:
+
+		// Update the table viewer used by the integration to use a list view
+		void CreateListView();
+
+		// Update the table viewer used by the integration to use a tile view
+		void CreateTileView();
+
+		// Bind the table viewer's columns to CB delegates
+		void BindViewColumns();
+
 	private:
 
 		// Ptr to the data storage interface
 		IEditorDataStorageProvider* DataStorage;
 		
 		// The actual table viewer widget
-		TSharedPtr<DataStorage::STedsTableViewer> TableViewer;
+		TSharedPtr<DataStorage::ITableViewer> TableViewer;
 		
 		// Query stack used by the table viewer
 		TSharedPtr<DataStorage::FQueryStackNode_RowView> RowQueryStack;

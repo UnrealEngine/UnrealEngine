@@ -17,6 +17,7 @@
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Widgets/STedsTableViewer.h"
+#include "Widgets/STedsTileViewer.h"
 #include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "TedsContentBrowserModule"
@@ -46,6 +47,18 @@ namespace UE::Editor::ContentBrowser
 				ContentBrowserModule.SetContentBrowserViewExtender(nullptr);
 			}
 		}));
+
+	enum class ETableViewerMode : int32
+	{
+		List = 0,
+		Tile = 1
+	};
+
+	static int32 TableViewerMode = static_cast<int>(ETableViewerMode::List);
+	static FAutoConsoleVariableRef CvarSetTableViewMode(
+		TEXT("TEDS.UI.TedsContentBrowserViewMode"),
+		TableViewerMode,
+		TEXT("Set the view mode of the TEDS-CB. 0 = List View, 1 = Tile View. (requires re-opening any currently open content browsers)")); 
 
 	TSharedPtr<IContentBrowserViewExtender> FTedsContentBrowserModule::CreateContentBrowserViewExtender()
 	{
@@ -131,12 +144,8 @@ namespace UE::Editor::ContentBrowser
 		return RowHandle;
 	}
 
-	FTedsContentBrowserViewExtender::FTedsContentBrowserViewExtender()
+	void FTedsContentBrowserViewExtender::CreateListView()
 	{
-		DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		
-		RowQueryStack = MakeShared<FQueryStackNode_RowView>(&Rows);
-
 		// Sample dynamic column to display the "Skeleton" attribute on skeletal meshes
 		// We probably want the dynamic columns in the table viewer to be data driven based on the rows in the future
 		const UScriptStruct* DynamicSkeletalMeshSkeletonColumn = DataStorage->GenerateDynamicColumn(FDynamicColumnDescription
@@ -162,33 +171,62 @@ namespace UE::Editor::ContentBrowser
 							OnSelectionChangedDelegate.Execute(AssetViewItem, ESelectInfo::Direct);
 						}
 					});
+		
+		BindViewColumns();
+	}
 
+	void FTedsContentBrowserViewExtender::CreateTileView()
+	{
+		// Create the table viewer widget
+		TableViewer = SNew(STedsTileViewer)
+					.QueryStack(RowQueryStack)
+					.WidgetPurpose(TEXT("ContentBrowser.RowLabel"))
+					.SelectionMode(ESelectionMode::Multi)
+					.OnSelectionChanged_Lambda([this](RowHandle Row)
+					{
+						if(TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
+						{
+							// CB 2.0 TODO: Does the CB use ESelectInfo and we need to propagate it from the table viewer?
+							OnSelectionChangedDelegate.Execute(AssetViewItem, ESelectInfo::Direct);
+						}
+					});
+		
+		BindViewColumns();
+	}
+
+	void FTedsContentBrowserViewExtender::BindViewColumns()
+	{
+		if (!TableViewer)
+		{
+			return;
+		}
+		
 		// Bind the delegates the CB view extender requires to delegates in TEDS columns on the widget row that are fired
 		// when the event occurs
 		const RowHandle WidgetRow = TableViewer->GetWidgetRowHandle();
 
-		if(FWidgetContextMenuColumn* ContextMenuColumn = DataStorage->GetColumn<FWidgetContextMenuColumn>(WidgetRow))
+		if (FWidgetContextMenuColumn* ContextMenuColumn = DataStorage->GetColumn<FWidgetContextMenuColumn>(WidgetRow))
 		{
 			ContextMenuColumn->OnContextMenuOpening.BindLambda([this]()
 			{
 				return OnContextMenuOpenedDelegate.Execute();
 			});
 		}
-		if(FWidgetRowScrolledIntoView* ScrolledIntoViewColumn = DataStorage->GetColumn<FWidgetRowScrolledIntoView>(WidgetRow))
+		if (FWidgetRowScrolledIntoView* ScrolledIntoViewColumn = DataStorage->GetColumn<FWidgetRowScrolledIntoView>(WidgetRow))
 		{
 			ScrolledIntoViewColumn->OnItemScrolledIntoView.BindLambda([this](FTedsRowHandle Row, const TSharedPtr<ITableRow>& TableRow)
 			{
-				if(TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
+				if (TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
 				{
 					return OnItemScrolledIntoViewDelegate.Execute(AssetViewItem, TableRow);
 				}
 			});
 		}
-		if(FWidgetDoubleClickedColumn* DoubleClickedColumn = DataStorage->GetColumn<FWidgetDoubleClickedColumn>(WidgetRow))
+		if (FWidgetDoubleClickedColumn* DoubleClickedColumn = DataStorage->GetColumn<FWidgetDoubleClickedColumn>(WidgetRow))
 		{
 			DoubleClickedColumn->OnMouseButtonDoubleClick.BindLambda([this](FTedsRowHandle Row)
 			{
-				if(TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
+				if (TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
 				{
 					return OnItemDoubleClickedDelegate.Execute(AssetViewItem);
 				}
@@ -196,10 +234,32 @@ namespace UE::Editor::ContentBrowser
 		}
 	}
 
+	FTedsContentBrowserViewExtender::FTedsContentBrowserViewExtender()
+	{
+		DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		
+		RowQueryStack = MakeShared<FQueryStackNode_RowView>(&Rows);
+	}
+
 	TSharedRef<SWidget> FTedsContentBrowserViewExtender::CreateView(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource)
 	{
+		switch (static_cast<ETableViewerMode>(TableViewerMode))
+		{
+		case ETableViewerMode::List:
+			CreateListView();
+			break;
+
+		case ETableViewerMode::Tile:
+			CreateTileView();
+			break;
+
+		default:
+			CreateListView();
+		}
+		
 		RefreshRows(InItemsSource);
-		return TableViewer.ToSharedRef();
+		
+		return TableViewer->AsWidget();
 	}
 	
 	void FTedsContentBrowserViewExtender::OnItemListChanged(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource)
@@ -247,18 +307,18 @@ namespace UE::Editor::ContentBrowser
 
 	FText FTedsContentBrowserViewExtender::GetViewDisplayName()
 	{
-		return LOCTEXT("TedsCBViewName", "TEDS List View");
+		return LOCTEXT("TedsCBViewName", "TEDS Table View");
 	}
 
 	FText FTedsContentBrowserViewExtender::GetViewTooltipText()
 	{
-		return LOCTEXT("TedsCBViewTooltip", "A List view populated using TEDS UI and the asset registry data in TEDS");
+		return LOCTEXT("TedsCBViewTooltip", "A table viewer populated using TEDS UI and the asset registry data in TEDS");
 	}
 
 	void FTedsContentBrowserViewExtender::FocusList()
 	{
 		// CB 2.0 TODO: Do we need to focus the internal list? If so, implement using a Teds column
-		FSlateApplication::Get().SetKeyboardFocus(TableViewer, EFocusCause::SetDirectly);
+		FSlateApplication::Get().SetKeyboardFocus(TableViewer->AsWidget(), EFocusCause::SetDirectly);
 	}
 
 	void FTedsContentBrowserViewExtender::SetSelection(const TSharedPtr<FAssetViewItem>& Item, bool bSelected, const ESelectInfo::Type SelectInfo)

@@ -26,8 +26,12 @@ namespace UE::Editor::DataStorage
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(true);
 
-		// Create the internal Teds Widget
-		CreateTedsWidget();
+		ChildSlot
+		[
+			SAssignNew(TedsWidget, STedsWidget)
+		];
+		
+		AddWidgetColumns();
 
 		// Attribute binder to bind widget columns to attributes on the ListView
 		FAttributeBinder Binder(TedsWidget->GetRowHandle());
@@ -42,7 +46,7 @@ namespace UE::Editor::DataStorage
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
 			.OnMouseButtonDoubleClick(Binder.BindEvent(&FWidgetDoubleClickedColumn::OnMouseButtonDoubleClick));
 
-		AssignChildSlot();
+		CreateInternalWidget();
 		
 		// Add each Teds column from the model to our header row widget
 		Model->ForEachColumn([this](const TSharedRef<FTedsTableViewerColumn>& Column)
@@ -54,14 +58,12 @@ namespace UE::Editor::DataStorage
 		Model->GetOnModelChanged().AddLambda([this]()
 		{
 			ListView->RequestListRefresh();
-			AssignChildSlot();
+			CreateInternalWidget();
 		});
 	}
 
-	void STedsTableViewer::CreateTedsWidget()
+	void STedsTableViewer::AddWidgetColumns()
 	{
-		TedsWidget = SNew(STedsWidget);
-
 		if(IEditorDataStorageProvider* DataStorage = Model->GetDataStorageInterface())
 		{
 			const RowHandle WidgetRowHandle = TedsWidget->GetRowHandle();
@@ -77,14 +79,9 @@ namespace UE::Editor::DataStorage
 				DataStorage->AddColumn(WidgetRowHandle, FWidgetDoubleClickedColumn::StaticStruct());
 			}
 		}
-
-		ChildSlot
-		[
-			TedsWidget.ToSharedRef()
-		];
 	}
 
-	void STedsTableViewer::AssignChildSlot()
+	void STedsTableViewer::CreateInternalWidget()
 	{
 		TSharedPtr<SWidget> ContentWidget;
 
@@ -127,7 +124,7 @@ namespace UE::Editor::DataStorage
 			HeaderRowWidget->AddColumn(Column->ConstructHeaderRowColumn());
 		});
 
-		AssignChildSlot();
+		CreateInternalWidget();
 	}
 
 	void STedsTableViewer::OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo)
@@ -181,6 +178,11 @@ namespace UE::Editor::DataStorage
 	void STedsTableViewer::ClearSelection() const
 	{
 		ListView->ClearSelection();
+	}
+
+	TSharedRef<SWidget> STedsTableViewer::AsWidget()
+	{
+		return AsShared();
 	}
 
 	bool STedsTableViewer::IsItemVisible(TableViewerItemPtr InItem) const

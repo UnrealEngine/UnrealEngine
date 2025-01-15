@@ -1,0 +1,102 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "ITedsTableViewer.h"
+#include "Elements/Common/TypedElementHandles.h"
+#include "QueryStack/IQueryStackNode_Row.h"
+#include "TedsTableViewerModel.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/STileView.h"
+
+class ITableRow;
+class STableViewBase;
+class SHeaderRow;
+class STedsWidget;
+
+namespace UE::Editor::DataStorage
+{
+	/* Table Viewer where each row is represented as a tile using STileView
+	 * Unlike STedsTableViewer which takes a list of columns to display the tile viewer simply uses a single widget purpose
+	 * to create tiles for each row.
+	 */
+	class STedsTileViewer : public SCompoundWidget, public ITableViewer
+	{
+	public:
+		
+		// Delegate fired when the selection in the table viewer changes
+		DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle)
+
+		SLATE_BEGIN_ARGS(STedsTileViewer)
+			: _WidgetPurpose(TEXT("General.Cell")) // TODO: Have a better "default" widget for tiles
+			, _SelectionMode(ESelectionMode::Type::Single)
+		{
+			
+		}
+
+		// Query Stack that will supply the rows to be displayed
+		SLATE_ARGUMENT(TSharedPtr<IQueryStackNode_Row>, QueryStack)
+
+		// The widget purpose to use to create the widgets
+		SLATE_ARGUMENT(FName, WidgetPurpose)
+		
+		// Delegate called when the selection changes
+		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+			
+		// The selection mode for the table viewer (single/multi etc)
+		SLATE_ARGUMENT(ESelectionMode::Type, SelectionMode)
+
+		SLATE_END_ARGS()
+
+	public:
+		
+		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs);
+
+		// Execute the given callback for each row that is selected in the table viewer
+		TEDSTABLEVIEWER_API virtual void ForEachSelectedRow(TFunctionRef<void(RowHandle)> InCallback) const override;
+
+		// Get the row handle for the widget row the table viewer's contents are stored in
+		TEDSTABLEVIEWER_API virtual RowHandle GetWidgetRowHandle() const override;
+		
+		// Select the given row in the table viewer
+		TEDSTABLEVIEWER_API virtual void SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const override;
+
+		// Scroll the given row into view in the table viewer
+		TEDSTABLEVIEWER_API virtual void ScrollIntoView(RowHandle Row) const override;
+
+		// Deselect all items in the table viewer
+		TEDSTABLEVIEWER_API virtual void ClearSelection() const override;
+
+		// Get the table viewer as an SWidget
+		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;
+
+	protected:
+		
+		TSharedRef<ITableRow> MakeTileWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
+
+		bool IsItemVisible(TableViewerItemPtr InItem) const;
+
+		void OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo);
+
+		void AddWidgetColumns();
+		
+		void CreateTileWidgetConstructor();
+
+	private:
+
+		// The actual ListView widget that displays the rows
+		TSharedPtr<STileView<TableViewerItemPtr>> TileView;
+
+		// Our model class
+		TSharedPtr<FTedsTableViewerModel> Model;
+
+		// Delegate fired when the selection changes
+		FOnSelectionChanged OnSelectionChanged;
+
+		// Wrapper Teds Widget around our contents so we can use Teds columns to specify behavior
+		TSharedPtr<STedsWidget> TedsWidget;
+
+		// The widget purpose used to generate tiles
+		FName WidgetPurpose;
+	};
+}
