@@ -154,16 +154,17 @@ void FControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(UControlRig* InC
 	ParentPoseIndices.Reset();
 	RequiresHierarchyForSpaceConversion.Reset();
 	ElementIndexToPoseIndex.Reset();
+	PoseIndexToElementIndex.Reset();
+	GlobalPose.Reset();
+	LocalPose.Reset();
+	HierarchyCurveLookup.Reset();
 
 	const int32 NumBonesInPose = InRequiredBones.GetCompactPoseNumBones();
 
-	GlobalPose.Reset();
-	LocalPose.Reset();
 	ParentPoseIndices.Reserve(NumBonesInPose);
 	RequiresHierarchyForSpaceConversion.Reserve(NumBonesInPose);
 	GlobalPose.AddDefaulted(NumBonesInPose);
 	LocalPose.AddDefaulted(NumBonesInPose);
-	HierarchyCurveLookup.Reset();
 
 	bTransferInLocalSpace = !(bInTransferPoseInGlobalSpace || InNodeMappingContainer.IsValid());
 
