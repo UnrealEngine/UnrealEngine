@@ -25,14 +25,14 @@ public:
 	
 	/** Parse templates and set example output fields. */
 	void CalculateExampleOutput();
+
+	/** Get the naming tokens for Live Link Hub. */
+	TObjectPtr<ULiveLinkHubNamingTokens> GetNamingTokens() const;
 	
 protected:
 	//~ Begin UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject interface
-
-	/** Create or destroy naming tokens based on the naming tokens class. */
-	void CreateNamingTokens();
 	
 public:
 	/** If enabled, discovered clients will be automatically added to the current session. */
@@ -78,19 +78,16 @@ public:
 	/** Example parsed output of the template. */
 	UPROPERTY(VisibleAnywhere, Category="Templates", DisplayName="Output")
 	FString FilenameOutput;
-
-	/** The class to use for the naming tokens. */
-	UPROPERTY(config, EditAnywhere, NoClear, Category="Templates")
-	TSubclassOf<ULiveLinkHubNamingTokens> NamingTokensClass;
-
-	/**
-	 * Naming tokens for Live Link, instantiated each load based on the naming tokens class.
-	 * This isn't serialized to the config file, and exists here for singleton-like access.
-	 */
-	UPROPERTY(Instanced)
-	TObjectPtr<ULiveLinkHubNamingTokens> NamingTokens;
 	
 	/** Placeholder for a list of the automatic tokens, set from the customization. */
 	UPROPERTY(VisibleAnywhere, Category="Templates")
 	FText AutomaticTokens;
+
+private:
+	/**
+	 * Naming tokens for Live Link, instantiated each load based on the naming tokens class.
+	 * This isn't serialized to the config file, and exists here for singleton-like access.
+	 */
+	UPROPERTY(Instanced, Transient)
+	mutable TObjectPtr<ULiveLinkHubNamingTokens> NamingTokens;
 };

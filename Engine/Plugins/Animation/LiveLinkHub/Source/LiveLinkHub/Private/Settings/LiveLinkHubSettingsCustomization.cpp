@@ -57,7 +57,7 @@ FText FLiveLinkHubSettingsCustomization::GetDisplayTokenText() const
 	if (GEditor)
 	{
 		FNamingTokenFilterArgs Args;
-		if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->NamingTokens)
+		if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->GetNamingTokens())
 		{
 			Args.NamespacesToInclude.Add(Tokens->GetNamespace());
 		}

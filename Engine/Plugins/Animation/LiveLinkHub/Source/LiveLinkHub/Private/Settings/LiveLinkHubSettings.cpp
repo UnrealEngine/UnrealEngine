@@ -2,7 +2,6 @@
 
 #include "LiveLinkHubSettings.h"
 
-#include "Config/LiveLinkHubFileUtilities.h"
 #include "Config/LiveLinkHubTemplateTokens.h"
 #include "NamingTokensEditorSubsystem.h"
 
@@ -16,40 +15,20 @@ void ULiveLinkHubSettings::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	{
 		CalculateExampleOutput();
 	}
-	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkHubSettings, NamingTokensClass))
-	{
-		CreateNamingTokens();
-		CalculateExampleOutput();
-	}
-}
-
-void ULiveLinkHubSettings::CreateNamingTokens()
-{
-	if (NamingTokensClass)
-	{
-		NamingTokens = NewObject<ULiveLinkHubNamingTokens>(GetTransientPackage(), NamingTokensClass.Get());
-		NamingTokens->CreateDefaultTokens();
-	}
-	else
-	{
-		NamingTokens = nullptr;
-	}
 }
 
 ULiveLinkHubSettings::ULiveLinkHubSettings()
 {
-	NamingTokensClass = ULiveLinkHubNamingTokens::StaticClass();
 }
 
 void ULiveLinkHubSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
-	CreateNamingTokens();
 }
 
 void ULiveLinkHubSettings::CalculateExampleOutput()
 {
-	if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->NamingTokens)
+	if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetNamingTokens())
 	{
 		const FNamingTokenResultData TemplateData = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(
 			GetDefault<ULiveLinkHubSettings>()->FilenameTemplate,Tokens);
@@ -59,4 +38,16 @@ void ULiveLinkHubSettings::CalculateExampleOutput()
 	{
 		FilenameOutput = GetDefault<ULiveLinkHubSettings>()->FilenameTemplate;
 	}
+}
+
+TObjectPtr<ULiveLinkHubNamingTokens> ULiveLinkHubSettings::GetNamingTokens() const
+{
+	if (NamingTokens == nullptr)
+	{
+		NamingTokens = NewObject<ULiveLinkHubNamingTokens>(const_cast<ULiveLinkHubSettings*>(this),
+			ULiveLinkHubNamingTokens::StaticClass());
+		NamingTokens->CreateDefaultTokens();
+	}
+
+	return NamingTokens;
 }

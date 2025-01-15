@@ -7,8 +7,8 @@
 
 #include "LiveLinkHubTemplateTokens.generated.h"
 
-UCLASS()
-class ULiveLinkHubNamingTokenContext : public UNamingTokenContext
+UCLASS(NotBlueprintable)
+class ULiveLinkHubNamingTokenContext final: public UNamingTokenContext
 {
 	GENERATED_BODY()
 
@@ -18,8 +18,8 @@ public:
 	FString SessionName;
 };
 
-UCLASS()
-class ULiveLinkHubNamingTokens : public UNamingTokens
+UCLASS(NotBlueprintable)
+class ULiveLinkHubNamingTokens final: public UNamingTokens
 {
 	GENERATED_BODY()
 
