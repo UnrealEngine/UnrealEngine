@@ -40,8 +40,6 @@ FRayTracingSceneInitializationData BuildRayTracingSceneInitializationData(TConst
 
 	Experimental::TSherwoodMap<FRHIRayTracingGeometry*, uint32> UniqueGeometries;
 
-	// Compute geometry segment prefix sum used by GetHitRecordBaseIndex() during resource binding
-
 	uint32 NumNativeInstances = 0;
 
 	for (uint32 InstanceIndex = 0; InstanceIndex < NumSceneInstances; ++InstanceIndex)

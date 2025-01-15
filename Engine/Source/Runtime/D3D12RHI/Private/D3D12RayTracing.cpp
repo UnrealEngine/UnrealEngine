@@ -3072,8 +3072,6 @@ public:
 		ShaderTablesPerGPU[GPUIndex] = nullptr;
 	}
 
-	uint32 GetHitRecordBaseIndex(uint32 GlobalSegmentIndex) const { return GlobalSegmentIndex * Initializer.NumShaderSlotsPerGeometrySegment; }
-
 private:
 
 	void InitForDevice(FD3D12Device* Device)
