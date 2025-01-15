@@ -233,24 +233,16 @@ void SAvaRundownPageDetails::OnManagedInstanceCacheEntryInvalidated(const FSoftO
 {
 	if (!bRefreshSelectedPageQueued)
 	{
-		if (TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin())
+		const FRundownContext RundownContext = GetRundownContext();
+		const FAvaRundownPage& SelectedPage = GetSelectedPage(RundownContext);
+		if (SelectedPage.IsValidPage())
 		{
-			UAvaRundown* Rundown = RundownEditor->GetRundown();
-
-			if (IsValid(Rundown))
+			if (SelectedPage.GetAssetPath(RundownContext.GetRundown()) == InAssetPath)
 			{
-				const FAvaRundownPage& SelectedPage = GetSelectedPage();
-
-				if (SelectedPage.IsValidPage())
-				{
-					if (SelectedPage.GetAssetPath(Rundown) == InAssetPath)
-					{
-						// Queue a refresh on next tick.
-						// We don't want to refresh immediately to avoid issues with
-						// cascading events within the managed instance cache.
-						QueueUpdateAndRefreshSelectedPage();
-					}
-				}
+				// Queue a refresh on next tick.
+				// We don't want to refresh immediately to avoid issues with
+				// cascading events within the managed instance cache.
+				QueueUpdateAndRefreshSelectedPage();
 			}
 		}
 	}
@@ -288,25 +280,38 @@ const FSlateBrush* SAvaRundownPageDetails::GetExposedPropertiesVisibilityBrush()
 	}
 }
 
-const FAvaRundownPage& SAvaRundownPageDetails::GetSelectedPage() const
+bool SAvaRundownPageDetails::FRundownContext::IsValid() const
 {
-	const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin();
+	return RundownEditor && RundownEditor->IsRundownValid(); 
+}
 
-	if (HasSelectedPage() && RundownEditor && RundownEditor->IsRundownValid())
+UAvaRundown* SAvaRundownPageDetails::FRundownContext::GetRundown() const
+{
+	return IsValid() ? RundownEditor->GetRundown() : nullptr; 
+}
+
+SAvaRundownPageDetails::FRundownContext SAvaRundownPageDetails::GetRundownContext() const
+{
+	FRundownContext RundownContext;
+	RundownContext.RundownEditor = RundownEditorWeak.Pin();
+	return RundownContext;
+}
+
+const FAvaRundownPage& SAvaRundownPageDetails::GetSelectedPage(const FRundownContext& InRundownContext) const
+{
+	if (HasSelectedPage() && InRundownContext.IsValid())
 	{
-		return RundownEditor->GetRundown()->GetPage(ActivePageId);
+		return InRundownContext.GetRundown()->GetPage(ActivePageId);
 	}
 
 	return FAvaRundownPage::NullPage;
 }
 
-FAvaRundownPage& SAvaRundownPageDetails::GetMutableSelectedPage() const
+FAvaRundownPage& SAvaRundownPageDetails::GetMutableSelectedPage(const FRundownContext& InRundownContext) const
 {
-	const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin();
-
-	if (HasSelectedPage() && RundownEditor && RundownEditor->IsRundownValid())
+	if (HasSelectedPage() && InRundownContext.IsValid())
 	{
-		return RundownEditor->GetRundown()->GetPage(ActivePageId);
+		return InRundownContext.GetRundown()->GetPage(ActivePageId);
 	}
 
 	return FAvaRundownPage::NullPage;
@@ -322,7 +327,8 @@ void SAvaRundownPageDetails::QueueRefreshSelectedPage()
 	
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float)
 	{
-		const FAvaRundownPage& SelectedPage = GetSelectedPage();
+		const FRundownContext RundownContext = GetRundownContext();
+		const FAvaRundownPage& SelectedPage = GetSelectedPage(RundownContext);
 		if (SelectedPage.IsValidPage())
 		{
 			RemoteControlProps->Refresh({SelectedPage.GetPageId()});
@@ -343,7 +349,8 @@ void SAvaRundownPageDetails::QueueUpdateAndRefreshSelectedPage()
 
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float)
 	{
-		const FAvaRundownPage& SelectedPage = GetSelectedPage();
+		const FRundownContext RundownContext = GetRundownContext();
+		const FAvaRundownPage& SelectedPage = GetSelectedPage(RundownContext);
 		if (SelectedPage.IsValidPage())
 		{
 			RemoteControlProps->UpdateDefaultValuesAndRefresh({SelectedPage.GetPageId()});
@@ -366,7 +373,8 @@ bool SAvaRundownPageDetails::HasSelectedPage() const
 
 FText SAvaRundownPageDetails::GetPageId() const
 {
-	const FAvaRundownPage& SelectedPage = GetSelectedPage();
+	const FRundownContext RundownContext = GetRundownContext();
+	const FAvaRundownPage& SelectedPage = GetSelectedPage(RundownContext);
 
 	if (SelectedPage.IsValidPage())
 	{
@@ -395,33 +403,31 @@ void SAvaRundownPageDetails::OnPageIdCommitted(const FText& InNewText, ETextComm
 		return;
 	}
 
-	FAvaRundownPage& SelectedPage = GetMutableSelectedPage();
+	const FRundownContext RundownContext = GetRundownContext();
+
+	if (!RundownContext.IsValid())
+	{
+		return;
+	}
+
+	const FAvaRundownPage& SelectedPage = GetSelectedPage(RundownContext);
 
 	if (!SelectedPage.IsValidPage()) // Not FAvaRundownPage::NullPage
 	{
 		return;
 	}
 
-	int32 NewId = FCString::Atoi(*InNewText.ToString());
+	const int32 NewId = FCString::Atoi(*InNewText.ToString());
 
 	if (NewId == SelectedPage.GetPageId())
 	{
 		return;
 	}
 
-	const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin();
-
-	if (!RundownEditor.IsValid() || !IsValid(RundownEditor->GetRundown()))
+	if (RundownContext.GetRundown()->RenumberPageId(SelectedPage.GetPageId(), NewId))
 	{
-		return;
-	}
+		const TSharedPtr<SAvaRundownInstancedPageList> PageList = RundownContext.RundownEditor->GetActiveListWidget();
 
-	const bool bSuccessful = RundownEditor->GetRundown()->RenumberPageId(SelectedPage.GetPageId(), NewId);
-
-	if (bSuccessful)
-	{
-		TSharedPtr<SAvaRundownInstancedPageList> PageList = RundownEditor->GetActiveListWidget();
-		
 		if (PageList.IsValid())
 		{
 			PageList->SelectPage(NewId);
@@ -431,7 +437,8 @@ void SAvaRundownPageDetails::OnPageIdCommitted(const FText& InNewText, ETextComm
 
 FText SAvaRundownPageDetails::GetPageDescription() const
 {
-	const FAvaRundownPage& SelectedPage = GetSelectedPage();
+	const FRundownContext RundownContext = GetRundownContext();
+	const FAvaRundownPage& SelectedPage = GetSelectedPage(RundownContext);
 
 	if (SelectedPage.IsValidPage())
 	{
@@ -443,38 +450,43 @@ FText SAvaRundownPageDetails::GetPageDescription() const
 
 void SAvaRundownPageDetails::OnPageNameChanged(const FText& InNewText)
 {
-	FAvaRundownPage& SelectedPage = GetMutableSelectedPage();
+	const FRundownContext RundownContext = GetRundownContext();
+	FAvaRundownPage& SelectedPage = GetMutableSelectedPage(RundownContext);
 
 	if (SelectedPage.IsValidPage()) // Not FAvaRundownPage::NullPage
 	{
 		SelectedPage.SetPageFriendlyName(InNewText);
+		
+		if (UAvaRundown* Rundown = RundownContext.GetRundown())
+		{
+			Rundown->GetOnPagesChanged().Broadcast(Rundown, SelectedPage, EAvaRundownPageChanges::FriendlyName);
+		}
 	}
 }
 
 FReply SAvaRundownPageDetails::DuplicateSelectedPage()
 {
-	FAvaRundownPage& SelectedPage = GetMutableSelectedPage();
+	const FRundownContext RundownContext = GetRundownContext();
+	if (!RundownContext.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+	
+	const FAvaRundownPage& SelectedPage = GetSelectedPage(RundownContext);
 
 	if (!SelectedPage.IsValidPage()) // Not FAvaRundownPage::NullPage
 	{
 		return FReply::Unhandled();
 	}
 
-	const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin();
-
-	if (!RundownEditor.IsValid())
-	{
-		return FReply::Unhandled();
-	}
-
-	TSharedPtr<SAvaRundownInstancedPageList> PageList = RundownEditor->GetActiveListWidget();
+	const TSharedPtr<SAvaRundownInstancedPageList> PageList = RundownContext.RundownEditor->GetActiveListWidget();
 
 	if (!PageList.IsValid())
 	{
 		return FReply::Unhandled();
 	}
 
-	TArray<int32> SelectedPages = TArray<int32>(PageList->GetSelectedPageIds());
+	const TArray<int32> SelectedPages = PageList->GetSelectedPageIds();
 	PageList->SelectPage(SelectedPage.GetPageId());
 	PageList->DuplicateSelectedPages();
 	PageList->SelectPages(SelectedPages);

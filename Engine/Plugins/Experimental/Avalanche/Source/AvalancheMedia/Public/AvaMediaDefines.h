@@ -250,6 +250,8 @@ enum class EAvaRundownPageChanges : uint8
 	Blueprint				= 1 << 2,
 	Channel					= 1 << 3,
 	Status					= 1 << 4,
+	Name					= 1 << 5,
+	FriendlyName			= 1 << 6,
 
 	All              = 0xFF,
 };

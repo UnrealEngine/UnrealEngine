@@ -408,6 +408,24 @@ void SAvaRundownTemplatePageList::CreateInstance()
 	}
 }
 
+class FAvaRundownTemplatePageListErrorContext : public FOutputDevice
+{
+public:
+	const TCHAR* ContextName;
+
+	FAvaRundownTemplatePageListErrorContext(const TCHAR* InContextName)
+		: FOutputDevice()
+		, ContextName(InContextName)
+	{
+	}
+
+	virtual void Serialize(const TCHAR* InText, ELogVerbosity::Type InVerbosity, const class FName& InCategory) override
+	{
+		UE_LOG(LogAvaRundown, Error, TEXT("%s: %s"), ContextName, InText);
+	}
+};
+
+
 void SAvaRundownTemplatePageList::CreateComboTemplate()
 {
 	UAvaRundown* Rundown = GetValidRundown();
@@ -417,55 +435,8 @@ void SAvaRundownTemplatePageList::CreateComboTemplate()
 		return;
 	}
 
-	TSet<FAvaTagId> LayerIds;
-	TArray<int32> TemplateIds;
-	FAvaPlayableRemoteControlValues MergedValues;
-	
-	for (const int32 SelectedPageId : SelectedPageIds)
-	{
-		const FAvaRundownPage& Page = Rundown->GetPage(SelectedPageId);
-		if (!Page.IsValidPage())
-		{
-			UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Template %d is not valid."), SelectedPageId);
-			continue;
-		}
-		if (!Page.IsTemplate())
-		{
-			UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Page %d is not a template."), SelectedPageId);
-			continue;
-		}
-		if (Page.IsComboTemplate())
-		{
-			UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Template %d is already a combo template."), SelectedPageId);
-			continue;
-		}
-		if (!Page.HasTransitionLogic(Rundown))
-		{
-			UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Template %d doesn't have transition logic."), SelectedPageId);
-			continue;
-		}
-		if (!Page.GetTransitionLayer(Rundown).IsValid())
-		{
-			UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Template %d doesn't have a valid transition logic layer."), SelectedPageId);
-			continue;
-		}
-		if (LayerIds.Contains(Page.GetTransitionLayer(Rundown).TagId))
-		{
-			UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Template %d's layer %s is already in the selection."), SelectedPageId, *Page.GetTransitionLayer(Rundown).ToString());
-			continue;
-		}
-
-		// Make sure the RC values can merge correctly. If not, original template needs fixing.
-		if (MergedValues.HasIdCollisions(Page.GetRemoteControlValues()))
-		{
-			UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Template %d's RemoteControl values have Id collisions with other templates in the selection."), SelectedPageId);
-			continue;
-		}
-		
-		MergedValues.Merge(Page.GetRemoteControlValues());
-		LayerIds.Add(Page.GetTransitionLayer(Rundown).TagId);
-		TemplateIds.Add(Page.GetPageId());
-	}
+	FAvaRundownTemplatePageListErrorContext ErrorContext(TEXT("CreateComboTemplate"));
+	const TArray<int32> TemplateIds = Rundown->ValidateTemplateIdsForComboTemplate(SelectedPageIds, ErrorContext);
 
 	if (TemplateIds.Num() > 1)
 	{
@@ -473,7 +444,7 @@ void SAvaRundownTemplatePageList::CreateComboTemplate()
 	}
 	else
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("CreateComboTemplate: Need at least 2 suitable templates to create a combo template."));
+		ErrorContext.Log(TEXT("Need at least 2 suitable templates to create a combo template."));
 	}
 }
 

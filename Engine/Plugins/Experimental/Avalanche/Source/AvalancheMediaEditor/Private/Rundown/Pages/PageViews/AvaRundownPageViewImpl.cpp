@@ -162,6 +162,7 @@ bool FAvaRundownPageViewImpl::Rename(const FText& InNewName)
 		Rundown->Modify();
 		
 		Page.Rename(InNewName.ToString());
+		Rundown->GetOnPagesChanged().Broadcast(Rundown, Page, EAvaRundownPageChanges::Name);
 		return true;
 	}
 	return false;
@@ -182,6 +183,7 @@ bool FAvaRundownPageViewImpl::RenameFriendlyName(const FText& InNewName)
 		Rundown->Modify();
 		
 		Page.RenameFriendlyName(InNewName.ToString());
+		Rundown->GetOnPagesChanged().Broadcast(Rundown, Page, EAvaRundownPageChanges::FriendlyName);
 		return true;
 	}
 	return false;

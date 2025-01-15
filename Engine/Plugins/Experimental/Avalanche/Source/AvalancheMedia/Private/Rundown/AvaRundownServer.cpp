@@ -399,6 +399,7 @@ void FAvaRundownServer::Init(const FString& InAssignedHostName)
 	MessageEndpoint = FMessageEndpoint::Builder("MotionDesignRundownServer")
 	.Handling<FAvaRundownPing>(this, &FAvaRundownServer::HandleRundownPing)
 	.Handling<FAvaRundownGetServerInfo>(this, &FAvaRundownServer::HandleGetRundownServerInfo)
+	.Handling<FAvaRundownGetPlayableAssets>(this, &FAvaRundownServer::HandleGetPlayableAssets)
 	.Handling<FAvaRundownGetRundowns>(this, &FAvaRundownServer::HandleGetRundowns)
 	.Handling<FAvaRundownLoadRundown>(this, &FAvaRundownServer::HandleLoadRundown)
 	.Handling<FAvaRundownCreateRundown>(this, &FAvaRundownServer::HandleCreateRundown)
@@ -409,11 +410,13 @@ void FAvaRundownServer::Init(const FString& InAssignedHostName)
 	.Handling<FAvaRundownCreatePage>(this, &FAvaRundownServer::HandleCreatePage)
 	.Handling<FAvaRundownDeletePage>(this, &FAvaRundownServer::HandleDeletePage)
 	.Handling<FAvaRundownCreateTemplate>(this, &FAvaRundownServer::HandleCreateTemplate)
+	.Handling<FAvaRundownCreateComboTemplate>(this, &FAvaRundownServer::HandleCreateComboTemplate)
 	.Handling<FAvaRundownDeleteTemplate>(this, &FAvaRundownServer::HandleDeleteTemplate)
 	.Handling<FAvaRundownChangeTemplateBP>(this, &FAvaRundownServer::HandleChangeTemplateBP)
 	.Handling<FAvaRundownGetPages>(this, &FAvaRundownServer::HandleGetPages)
 	.Handling<FAvaRundownGetPageDetails>(this, &FAvaRundownServer::HandleGetPageDetails)
 	.Handling<FAvaRundownPageChangeChannel>(this, &FAvaRundownServer::HandleChangePageChannel)
+	.Handling<FAvaRundownChangePageName>(this, &FAvaRundownServer::HandleChangePageName)
 	.Handling<FAvaRundownUpdatePageFromRCP>(this, &FAvaRundownServer::HandleUpdatePageFromRCP)
 	.Handling<FAvaRundownPageAction>(this, &FAvaRundownServer::HandlePageAction)
 	.Handling<FAvaRundownPagePreviewAction>(this, &FAvaRundownServer::HandlePagePreviewAction)
@@ -524,46 +527,33 @@ void FAvaRundownServer::OnPageListChanged(const FAvaRundownPageListChangeParams&
 
 void FAvaRundownServer::OnPagesChanged(const UAvaRundown* InRundown, const FAvaRundownPage& InPage, EAvaRundownPageChanges InChange) const
 {
-	switch (InChange)
+	if (EnumHasAnyFlags(InChange, EAvaRundownPageChanges::AnimationSettings))
 	{
-	case EAvaRundownPageChanges::AnimationSettings:
-		{
-			PageAnimSettingsChanged(InRundown, InPage);
-			break;
-		}
-	case EAvaRundownPageChanges::Blueprint:
-		{
-			PageBlueprintChanged(InRundown, InPage, InPage.GetAssetPath(InRundown).ToString());
-			break;
-		}
-	case EAvaRundownPageChanges::Status:
-		{
-			PageStatusChanged(InRundown, InPage);
-			break;
-		}
-	case EAvaRundownPageChanges::Channel:
-		{
-			PageChannelChanged(InRundown, InPage, InPage.GetChannelName().ToString());
-			break;
-		}
-	case EAvaRundownPageChanges::RemoteControlValues:
-		{
-			break;
-		}
-	case EAvaRundownPageChanges::All:
-		{
-			break;
-		}
-	case EAvaRundownPageChanges::None:
-		{
-			break;
-		}
-	default:
-		{
-			break;
-		}
+		PageAnimSettingsChanged(InRundown, InPage);
 	}
-	
+	if (EnumHasAnyFlags(InChange, EAvaRundownPageChanges::Blueprint))
+	{
+		PageBlueprintChanged(InRundown, InPage, InPage.GetAssetPath(InRundown).ToString());
+	}
+	if (EnumHasAnyFlags(InChange, EAvaRundownPageChanges::Status))
+	{
+		PageStatusChanged(InRundown, InPage);
+	}
+	if (EnumHasAnyFlags(InChange, EAvaRundownPageChanges::Channel))
+	{
+		PageChannelChanged(InRundown, InPage, InPage.GetChannelName().ToString());
+	}
+	if (EnumHasAnyFlags(InChange, EAvaRundownPageChanges::Name))
+	{
+		PageNameChanged(InRundown, InPage, /*bInFriendlyName*/ false);
+	}
+	if (EnumHasAnyFlags(InChange, EAvaRundownPageChanges::FriendlyName))
+	{
+		PageNameChanged(InRundown, InPage, /*bInFriendlyName*/ true);
+	}
+
+	// todo: EAvaRundownPageChanges::RemoteControlValues
+	// -> tbd: rundown server api doesn't expose RC value directly.
 }
 void FAvaRundownServer::PageStatusChanged(const UAvaRundown* InRundown, const FAvaRundownPage& InPage) const
 {
@@ -588,6 +578,16 @@ void FAvaRundownServer::PageChannelChanged(const UAvaRundown* InRundown, const F
 	ReplyMessage->Rundown = FSoftObjectPath(InRundown).ToString();
 	ReplyMessage->PageId = InPage.GetPageId();
 	ReplyMessage->ChannelName = InChannelName;
+	SendResponse(ReplyMessage, ClientAddresses);
+}
+
+void FAvaRundownServer::PageNameChanged(const UAvaRundown* InRundown, const FAvaRundownPage& InPage, bool bInFriendlyName) const
+{
+	FAvaRundownPageNameChanged* ReplyMessage = FMessageEndpoint::MakeMessage<FAvaRundownPageNameChanged>();
+	ReplyMessage->Rundown = FSoftObjectPath(InRundown).ToString();
+	ReplyMessage->PageId = InPage.GetPageId();
+	ReplyMessage->PageName = bInFriendlyName ? InPage.GetPageFriendlyName().ToString() : InPage.GetPageName();
+	ReplyMessage->bFriendlyName = bInFriendlyName;
 	SendResponse(ReplyMessage, ClientAddresses);
 }
 
@@ -719,6 +719,48 @@ void FAvaRundownServer::HandleGetRundownServerInfo(const FAvaRundownGetServerInf
 	ServerInfo->RemoteControlWebSocketServerPort = RCSettings->RemoteControlWebSocketServerPort;
 
 	SendResponse(ServerInfo, InContext->GetSender());
+}
+
+void FAvaRundownServer::HandleGetPlayableAssets(const FAvaRundownGetPlayableAssets& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+{
+	FAvaRundownPlayableAssets* Response = FMessageEndpoint::MakeMessage<FAvaRundownPlayableAssets>();
+	Response->RequestId = InMessage.RequestId;
+	
+	if (const IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		FARFilter Filter;
+		
+		// todo: Add all supported playable asset types. Hardcoded for now, need a extensible factory system.
+		Filter.ClassPaths.Add(UWorld::StaticClass()->GetClassPathName());
+		
+		TArray<FAssetData> Assets;
+		AssetRegistry->GetAssets(Filter, Assets);
+
+		for (const FAssetData& AssetData : Assets)
+		{
+			if (FAvaPlaybackUtils::IsPlayableAsset(AssetData))
+			{
+				if (!InMessage.Query.IsEmpty())
+				{
+					if (AssetData.AssetName.ToString().Contains(*InMessage.Query))
+					{
+						Response->Assets.Add(AssetData.ToSoftObjectPath());
+					}
+				}
+				else
+				{
+					Response->Assets.Add(AssetData.ToSoftObjectPath());
+				}
+
+				if (InMessage.Limit > 0 && Response->Assets.Num() >= InMessage.Limit)
+				{
+					break;
+				}
+			}
+		}
+	}
+
+	SendResponse(Response, InContext->GetSender());
 }
 
 void FAvaRundownServer::HandleGetRundowns(const FAvaRundownGetRundowns& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
@@ -1190,15 +1232,81 @@ void FAvaRundownServer::HandleCreateTemplate(const FAvaRundownCreateTemplate& In
 	{
 		return; // Response sent by GetOrLoadRundownForEdit.
 	}
+
+	const FAvaRundownPageIdGeneratorParams IdGeneratorParams(InMessage.IdGeneratorParams.ReferenceId, InMessage.IdGeneratorParams.Increment);
+	const FString& AssetPath = InMessage.AssetPath;
+	FString ErrorString;
+
+	// Note: using AddTemplateInternal because it doesn't add the template if there is an error and we can capture the error in the lambda.
+	const int32 TemplateId = Rundown->AddTemplateInternal(IdGeneratorParams, [&AssetPath, &ErrorString](FAvaRundownPage& InNewTemplate)
+	{
+		if (!AssetPath.IsEmpty())
+		{
+			constexpr bool bInReimportPage = true; // Ensures the asset is updated in the template.
+			if (!InNewTemplate.UpdateAsset(AssetPath, bInReimportPage))
+			{
+				ErrorString = FString::Printf(TEXT("asset \"%s\" is invalid"), *AssetPath);
+				return false;
+			}
+		}
+		return true;
+	});
 	
-	const int32 TemplateId = Rundown->AddTemplate();
 	if (TemplateId != FAvaRundownPage::InvalidPageId)
 	{
 		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Log, TEXT("Template %d Created"), TemplateId);
 	}
+	else if (!ErrorString.IsEmpty())
+	{
+		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error, TEXT("Failed to create a new template: %s"), *ErrorString);
+	}
 	else
 	{
 		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error, TEXT("Failed to create a new template"));
+	}
+}
+
+class FAvaRundownServerErrorContext : public FOutputDevice
+{
+public:
+	TArray<FString> Errors;
+	
+	virtual void Serialize(const TCHAR* InText, ELogVerbosity::Type InVerbosity, const class FName& InCategory) override
+	{
+		Errors.Add(InText);
+	}
+};
+
+void FAvaRundownServer::HandleCreateComboTemplate(const FAvaRundownCreateComboTemplate& InMessage,
+	const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+{
+	UAvaRundown* Rundown = GetOrLoadRundownForEdit(InContext->GetSender(), InMessage.RequestId, InMessage.Rundown);
+	if (!Rundown)
+	{
+		return; // Response sent by GetOrLoadRundownForEdit.
+	}
+
+	FAvaRundownServerErrorContext ErrorContext;
+	const TArray<int32> TemplateIds = Rundown->ValidateTemplateIdsForComboTemplate(InMessage.CombinedTemplateIds, ErrorContext);
+
+	if (TemplateIds.Num() > 2)
+	{
+		const FAvaRundownPageIdGeneratorParams IdGeneratorParams(InMessage.IdGeneratorParams.ReferenceId, InMessage.IdGeneratorParams.Increment);
+		const int32 TemplateId = Rundown->AddComboTemplate(TemplateIds, IdGeneratorParams);
+	
+		if (TemplateId != FAvaRundownPage::InvalidPageId)
+		{
+			SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Log, TEXT("Template %d Created"), TemplateId);
+		}
+		else
+		{
+			SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error, TEXT("Failed to create a new combo template"));
+		}
+	}
+	else
+	{
+		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error,
+			TEXT("Need at least 2 suitable templates to create a combo template: %s"), *FString::Join(ErrorContext.Errors, TEXT("; ")));
 	}
 }
 
@@ -1212,16 +1320,31 @@ void FAvaRundownServer::HandleChangeTemplateBP(const FAvaRundownChangeTemplateBP
 	}
 
 	FAvaRundownPage& Page = Rundown->GetPage(InMessage.TemplateId);
-	if (Page.IsValidPage() && Page.IsTemplate())
+
+	if (!Page.IsValidPage())
 	{
-		if (Page.UpdateAsset(InMessage.AssetPath))
-		{
-			SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Log, TEXT("Asset change of template: %d to %s"), InMessage.TemplateId, *InMessage.AssetPath);
-			Rundown->GetOnPagesChanged().Broadcast(Rundown, Page, EAvaRundownPageChanges::Blueprint);
-			return;
-		}
+		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error,
+			TEXT("Asset change of template failed: PageId %d is not a valid page."), InMessage.TemplateId);
+		return;
 	}
-	LogAndSendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error, TEXT("Asset change of template: %d to %s failed."), InMessage.TemplateId, *InMessage.AssetPath);
+
+	if (!Page.IsTemplate())
+	{
+		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error,
+			TEXT("Asset change of template failed: PageId %d is not a template."), InMessage.TemplateId);
+		return;
+	}
+	
+	if (Page.UpdateAsset(InMessage.AssetPath, InMessage.bReimport))
+	{
+		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Log, TEXT("Asset change of template: %d to %s"), InMessage.TemplateId, *InMessage.AssetPath);
+		Rundown->GetOnPagesChanged().Broadcast(Rundown, Page, EAvaRundownPageChanges::Blueprint);
+	}
+	else
+	{
+		SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error,
+			TEXT("Asset change of template: %d to %s failed."), InMessage.TemplateId, *InMessage.AssetPath);	
+	}
 }
 
 void FAvaRundownServer::HandleGetPageDetails(const FAvaRundownGetPageDetails& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
@@ -1326,6 +1449,36 @@ void FAvaRundownServer::HandleChangePageChannel(const FAvaRundownPageChangeChann
 	Page.SetChannelName(ChannelName);
 	Rundown->GetOnPagesChanged().Broadcast(Rundown, Page, EAvaRundownPageChanges::Channel);
 	SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Log, TEXT("Channel changed"));
+}
+
+void FAvaRundownServer::HandleChangePageName(const FAvaRundownChangePageName& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+{
+	UAvaRundown* Rundown = GetOrLoadRundownForEdit(InContext->GetSender(), InMessage.RequestId, InMessage.Rundown);
+	if (!Rundown)
+	{
+		return; // Response sent by GetOrLoadRundownForEdit.
+	}
+
+	FAvaRundownPage& Page = Rundown->GetPage(InMessage.PageId);
+	if (!Page.IsValidPage())
+	{
+		LogAndSendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Error, TEXT("PageId %d is invalid."), InMessage.PageId);
+		return;
+	}
+
+	if (InMessage.bSetFriendlyName)
+	{
+		Page.RenameFriendlyName(InMessage.PageName);
+		Rundown->GetOnPagesChanged().Broadcast(Rundown, Page, EAvaRundownPageChanges::FriendlyName);
+	}
+	else
+	{
+		Page.Rename(InMessage.PageName);
+		Rundown->GetOnPagesChanged().Broadcast(Rundown, Page, EAvaRundownPageChanges::Name);
+	}
+
+	SendMessage(InContext->GetSender(), InMessage.RequestId, ELogVerbosity::Log,
+		TEXT("Page %d Name Changed to \"%s\""), InMessage.PageId, *InMessage.PageName);
 }
 
 void FAvaRundownServer::HandleUpdatePageFromRCP(const FAvaRundownUpdatePageFromRCP& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
@@ -2094,7 +2247,6 @@ void FAvaRundownServer::RegisterConsoleCommands()
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAvaRundownServer::ShowStatusCommand),
 			ECVF_Default
 			));
-
 }
 
 void FAvaRundownServer::ShowStatusCommand(const TArray<FString>& InArgs)

@@ -234,6 +234,42 @@ struct FAvaRundownServerInfo : public FAvaRundownMsgBase
 };
 
 /**
+ * Requests a list of playable assets that can be added to a
+ * rundown template.
+ * Response is FAvaRundownPlayableAssets.
+ */
+USTRUCT()
+struct FAvaRundownGetPlayableAssets : public FAvaRundownMsgBase
+{
+	GENERATED_BODY()
+
+	/**
+	 * The search query which will be compared with the asset names.
+	*/
+	UPROPERTY()
+	FString Query;
+
+	/**
+	 * The maximum number of search results returned.
+	*/
+	UPROPERTY()
+	int32 Limit = 0;
+};
+
+/**
+ *	List of all available playable assets on the server.
+ *	Expected Response from FAvaRundownGetPlayableAssets.
+ */
+USTRUCT()
+struct FAvaRundownPlayableAssets : public FAvaRundownMsgBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FSoftObjectPath> Assets;
+};
+
+/**
  *	Requests the list of rundowns that can be opened on the current server.
  *	Response is FAvaRundownRundowns.
  */
@@ -451,6 +487,29 @@ public:
 };
 
 /**
+ * Defines the parameters for the page id generator algorithm.
+ * The Id generator uses a sequence strategy to search for an unused id.
+ * It is defined by a starting id and a search direction.
+ */
+USTRUCT()
+struct FAvaRundownCreatePageIdGeneratorParams
+{
+	GENERATED_BODY()
+
+	/** Starting Id for the search. */
+	UPROPERTY()
+	int32 ReferenceId = FAvaRundownPage::InvalidPageId;
+
+	/**
+	 * @brief (Initial) Search increment.
+	 * @remark For negative increment search, the limit of the search space can be reached. If no unique id is found,
+	 *		   the search will continue in the positive direction instead.		   
+	 */
+	UPROPERTY()
+	int32 Increment = 1;
+};
+
+/**
  * Requests a new page be created from the specified template in the given rundown.
  */
 USTRUCT()
@@ -462,6 +521,10 @@ struct FAvaRundownCreatePage : public FAvaRundownMsgBase
 	UPROPERTY()
 	FString Rundown;
 
+	/** Defines the parameters for the page id generator algorithm. */
+	UPROPERTY()
+	FAvaRundownCreatePageIdGeneratorParams IdGeneratorParams;
+	
 	/** Specifies the template for the newly created page. */
 	UPROPERTY()
 	int32 TemplateId = FAvaRundownPage::InvalidPageId;
@@ -498,6 +561,40 @@ struct FAvaRundownCreateTemplate : public FAvaRundownMsgBase
 	/** Rundown asset path: [PackagePath]/[AssetName].[AssetName] */
 	UPROPERTY()
 	FString Rundown;
+
+	/** Defines the parameters for the page id generator algorithm. */
+	UPROPERTY()
+	FAvaRundownCreatePageIdGeneratorParams IdGeneratorParams;
+
+	/** Specifies the asset path to assign to the template. */
+	UPROPERTY()
+	FString AssetPath;
+};
+
+/**
+ * Requests the creation of a new combo template.
+ * If successful, the response is FAvaRundownServerMsg with a "Template [Id] Created" text.
+ * The id of the created template can be parsed from that message's text.
+ * Also a secondary FAvaRundownPageListChanged event with added template id will be sent.
+ *
+ * @remark A combination template can only be created using transition logic templates that are in different transition layers.
+ */
+USTRUCT()
+struct FAvaRundownCreateComboTemplate : public FAvaRundownMsgBase
+{
+	GENERATED_BODY()
+
+	/** Rundown asset path: [PackagePath]/[AssetName].[AssetName] */
+	UPROPERTY()
+	FString Rundown;
+
+	/** Defines the parameters for the page id generator algorithm. */
+	UPROPERTY()
+	FAvaRundownCreatePageIdGeneratorParams IdGeneratorParams;
+
+	/** Specifies the template ids that are combined. */
+	UPROPERTY()
+	TArray<int32> CombinedTemplateIds;
 };
 
 /** Requests deletion of the given template. */
@@ -534,6 +631,10 @@ public:
 	/** Specifies the asset path to assign. */
 	UPROPERTY()
 	FString AssetPath;
+
+	/** If true, the asset will be re-imported and the template information will be refresh from the source asset. */
+	UPROPERTY()
+	bool bReimport = false;
 };
 
 /** Page Information */
@@ -777,6 +878,31 @@ struct FAvaRundownPageChannelChanged : public FAvaRundownMsgBase
 };
 
 /**
+ * Event sent when a page's name is modified.
+ */
+USTRUCT()
+struct FAvaRundownPageNameChanged : public FAvaRundownMsgBase
+{
+	GENERATED_BODY()
+
+	/** Rundown asset path: [PackagePath]/[AssetName].[AssetName] */
+	UPROPERTY()
+	FString Rundown;
+
+	/** Specified the modified page id. */
+	UPROPERTY()
+	int32 PageId = FAvaRundownPage::InvalidPageId;
+
+	/** new page name is currently assigned to (post modification). */
+	UPROPERTY()
+	FString PageName;
+
+	/** Indicate whether the name or friendly name that changed. */ 
+	UPROPERTY()
+	bool bFriendlyName = true;
+};
+
+/**
  * Event sent when a page's animation settings is modified.
  */
 USTRUCT()
@@ -815,6 +941,39 @@ struct FAvaRundownPageChangeChannel : public FAvaRundownMsgBase
 	UPROPERTY()
 	FString ChannelName;
 };
+
+/**
+ * Sets page name. Works for template or instance pages.
+ * By default, the command will set the page's "friendly" name as it is the one used for
+ * display purposes. The page name is reserved for native code uses.
+ * Along with the corresponding response, this will also trigger a FAvaRundownPageNameChanged event.
+ */
+USTRUCT()
+struct FAvaRundownChangePageName : public FAvaRundownMsgBase
+{
+	GENERATED_BODY()
+
+	/** Rundown asset path: [PackagePath]/[AssetName].[AssetName] */
+	UPROPERTY()
+	FString Rundown;
+
+	/** Specifies the page or template that will be modified. */
+	UPROPERTY()
+	int32 PageId = FAvaRundownPage::InvalidPageId;
+
+	/** Specifies the new page name. */
+	UPROPERTY()
+	FString PageName;
+
+	/**
+	 * If true, the page's friendly name will be set.
+	 * The page name is usually set by the native code.
+	 * For display purposes, it is preferable to use the "friendly" name.
+	 */
+	UPROPERTY()
+	bool bSetFriendlyName = true;
+};
+
 
 /** This is a request to save the managed Remote Control Preset (RCP) back to the corresponding page values. */
 USTRUCT()

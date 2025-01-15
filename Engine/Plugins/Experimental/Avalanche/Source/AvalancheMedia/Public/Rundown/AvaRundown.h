@@ -352,7 +352,23 @@ public:
 	/** Add empty template. */
 	int32 AddTemplate(const FAvaRundownPageIdGeneratorParams& InIdGeneratorParams = FAvaRundownPageIdGeneratorParams());
 
+	/**
+	 * Creates a combination template which combines other templates.
+	 * @remark This function does not validate the templates, use ValidateTemplateIdsForComboTemplate independently.
+	 */ 
 	int32 AddComboTemplate(const TArray<int32>& InTemplateIds, const FAvaRundownPageIdGeneratorParams& InIdGeneratorParams = FAvaRundownPageIdGeneratorParams());
+
+	/**
+	 * Combo Templates have specific requirement for the sub-templates.
+	 * This function validates a given list of templates to use as sub-templates for a combo template.
+	 * A combination template can only be created using transition logic templates that are on different
+	 * transition layers.
+	 * 
+	 * @param InTemplateIds Templates to validate.
+	 * @param InErrorLog Used to log the reasons for invalid templates. 
+	 * @return validated template Ids.
+	 */
+	TArray<int32> ValidateTemplateIdsForComboTemplate(const TArray<int32>& InTemplateIds, FOutputDevice& InErrorLog);
 
 	/**
 	 * @brief Add templates from existing source.

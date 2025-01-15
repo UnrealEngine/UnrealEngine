@@ -299,6 +299,61 @@ int32 UAvaRundown::AddComboTemplate(const TArray<int32>& InTemplateIds, const FA
 	});
 }
 
+TArray<int32> UAvaRundown::ValidateTemplateIdsForComboTemplate(const TArray<int32>& InTemplateIds, FOutputDevice& InErrorLog)
+{
+	TSet<FAvaTagId> LayerIds;
+	TArray<int32> TemplateIds;
+	TemplateIds.Reserve(InTemplateIds.Num());
+	FAvaPlayableRemoteControlValues MergedValues;
+	
+	for (const int32 SelectedPageId : InTemplateIds)
+	{
+		const FAvaRundownPage& Page = GetPage(SelectedPageId);
+		if (!Page.IsValidPage())
+		{
+			InErrorLog.Logf(TEXT("Template %d is not valid."), SelectedPageId);
+			continue;
+		}
+		if (!Page.IsTemplate())
+		{
+			InErrorLog.Logf(TEXT("Page %d is not a template."), SelectedPageId);
+			continue;
+		}
+		if (Page.IsComboTemplate())
+		{
+			InErrorLog.Logf(TEXT("Template %d is already a combo template."), SelectedPageId);
+			continue;
+		}
+		if (!Page.HasTransitionLogic(this))
+		{
+			InErrorLog.Logf(TEXT("Template %d doesn't have transition logic."), SelectedPageId);
+			continue;
+		}
+		if (!Page.GetTransitionLayer(this).IsValid())
+		{
+			InErrorLog.Logf(TEXT("Template %d doesn't have a valid transition logic layer."), SelectedPageId);
+			continue;
+		}
+		if (LayerIds.Contains(Page.GetTransitionLayer(this).TagId))
+		{
+			InErrorLog.Logf(TEXT("Template %d's layer %s is already in the selection."), SelectedPageId, *Page.GetTransitionLayer(this).ToString());
+			continue;
+		}
+
+		// Make sure the RC values can merge correctly. If not, original template needs fixing.
+		if (MergedValues.HasIdCollisions(Page.GetRemoteControlValues()))
+		{
+			InErrorLog.Logf(TEXT("Template %d's RemoteControl values have Id collisions with other templates in the selection."), SelectedPageId);
+			continue;
+		}
+		
+		MergedValues.Merge(Page.GetRemoteControlValues());
+		LayerIds.Add(Page.GetTransitionLayer(this).TagId);
+		TemplateIds.Add(Page.GetPageId());
+	}
+	return TemplateIds;
+}
+
 TArray<int32> UAvaRundown::AddTemplates(const TArray<FAvaRundownPage>& InSourceTemplates)
 {
 	if (!CanAddPage() || InSourceTemplates.IsEmpty())
@@ -2017,7 +2072,7 @@ namespace UE::AvaMedia::Rundown::Private
 			// Check if we have a corresponding template.
 			if (PlayingTemplate.IsComboTemplate())
 			{
-				if(!PlayingTemplate.GetCombinedTemplateIds().Contains(SubTemplate.GetPageId()))
+				if (!PlayingTemplate.GetCombinedTemplateIds().Contains(SubTemplate.GetPageId()))
 				{
 					continue;
 				}

@@ -39,8 +39,18 @@ protected:
 
 	const FSlateBrush* GetExposedPropertiesVisibilityBrush() const;
 
-	const FAvaRundownPage& GetSelectedPage() const;
-	FAvaRundownPage& GetMutableSelectedPage() const;
+	/** Encapsulate how the rundown is accessed for this widget to reduce duplicated code. */
+	struct FRundownContext
+	{
+		bool IsValid() const;
+		UAvaRundown* GetRundown() const;
+
+		TSharedPtr<FAvaRundownEditor> RundownEditor;
+	};
+	FRundownContext GetRundownContext() const;
+	
+	const FAvaRundownPage& GetSelectedPage(const FRundownContext& InRundownContext) const;
+	FAvaRundownPage& GetMutableSelectedPage(const FRundownContext& InRundownContext) const;
 
 	void QueueRefreshSelectedPage();
 	void QueueUpdateAndRefreshSelectedPage();
