@@ -220,12 +220,7 @@ void ULensComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 				if (bOverrideCameraOverscan)
 				{
 					const float DesiredOverscan = FMath::Clamp(LensDistortionHandler->GetOverscanFactor() - 1.0f, 0.0f, 1.0f);
-
-					// Only override the camera overscan if the existing amount is too small for lens distortion
-					if (CineCameraComponent->Overscan < DesiredOverscan)
-					{
-						CineCameraComponent->Overscan = DesiredOverscan;
-					}
+					CineCameraComponent->Overscan = DesiredOverscan;
 
 					// The overscan factor used by the post process material needs to be equivalent to what is set on the camera in order for the PPM and SVE paths to render the same
 					LensDistortionHandler->SetOverscanFactor(CineCameraComponent->Overscan + 1.0f);

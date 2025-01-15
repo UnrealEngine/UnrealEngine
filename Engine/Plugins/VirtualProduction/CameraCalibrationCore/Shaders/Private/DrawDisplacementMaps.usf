@@ -54,6 +54,30 @@ float2 SphericalDistort(float2 InputUV)
 	return result;
 }
 
+bool IsDistortionWellOriented(float2 InputUV, float2 DistortedUV, float2 UVOffset)
+{
+	float2 DistortedXOffset = SphericalDistort(InputUV + UVOffset * int2(1, 0));
+	float2 DistortedYOffset = SphericalDistort(InputUV + UVOffset * int2(0, 1));
+
+	float2 XOffset = DistortedXOffset - DistortedUV;
+	float2 YOffset = DistortedYOffset - DistortedUV;
+	
+	bool bIsFrontFacing = (XOffset.x * YOffset.y - XOffset.y * YOffset.x) >= 0;
+	bool bIsRightSideUp = (XOffset.x * UVOffset.x) >= 0 && (YOffset.y * UVOffset.y) >= 0;
+	return bIsFrontFacing && bIsRightSideUp;
+}
+
+float2 TrySphericalDistort(float2 InputUV)
+{
+	float2 DistortedPosition = SphericalDistort(InputUV);
+	float2 UVOffset = 0.5 * ThreadIdToUV;
+	bool bIsOrientedWell =
+		IsDistortionWellOriented(InputUV, DistortedPosition, UVOffset) &&
+		IsDistortionWellOriented(InputUV, DistortedPosition, -UVOffset);
+
+	return lerp(InputUV, DistortedPosition, bIsOrientedWell);
+}
+
 [numthreads(8, 8, 1)]
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -63,7 +87,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// Rescale the UV by an overscan factor (>= 1.0) to widen the range of UVs to be distorted
 	UndistortedUV = ((UndistortedUV - 0.5) * InverseOverscan * CameraOverscan) + 0.5;
 	
-	float2 DistortedUV = SphericalDistort(UndistortedUV);
+	float2 DistortedUV = TrySphericalDistort(UndistortedUV);
 	
 	// Compute the UV displacement and scale it by the CameraOverscan to account for the increased resolution of the overscanned scene texture 
 	OutDistortionMap[DispatchThreadId.xy] = (DistortedUV - UndistortedUV) / CameraOverscan;
