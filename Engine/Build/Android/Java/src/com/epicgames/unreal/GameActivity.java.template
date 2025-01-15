@@ -6553,7 +6553,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	}
 	
 	//virtual keyboard input class - custom EditText
-	public class VirtualKeyboardInput extends androidx.appcompat.widget.AppCompatEditText 
+	public class VirtualKeyboardInput extends EditText
 	{
 		public VirtualKeyboardInput(Context context, AttributeSet attrs, int defStyle) 
 		{
@@ -6586,7 +6586,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		@Override   
 		protected void onSelectionChanged(int selStart, int selEnd) 
 		{
-			super.onSelectionChanged(selStart, selEnd);
+			//super.onSelectionChanged(selStart, selEnd);
 			nativeVirtualKeyboardSendSelection(selStart, selEnd);
 		}
 

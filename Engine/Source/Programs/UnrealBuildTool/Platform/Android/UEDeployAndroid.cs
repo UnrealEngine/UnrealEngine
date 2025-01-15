@@ -3096,6 +3096,12 @@ namespace UnrealBuildTool
 			}
 			else
 			{
+				if (bPackageForMetaQuest)
+				{
+					// needed for virtual keyboard to work on MetaQuest
+					Text.AppendLine("\t<uses-feature android:name=\"oculus.software.overlay_keyboard\" android:required=\"false\"/>");
+				}
+
 				Text.AppendLine("\t<uses-feature android:glEsVersion=\"" + AndroidToolChain.GetGLESVersion(bBuildForES31) + "\" android:required=\"true\" />");
 				Text.AppendLine("\t<uses-permission android:name=\"android.permission.INTERNET\"/>");
 				if (Configuration != "Shipping" || !bUseExternalFilesDir)
