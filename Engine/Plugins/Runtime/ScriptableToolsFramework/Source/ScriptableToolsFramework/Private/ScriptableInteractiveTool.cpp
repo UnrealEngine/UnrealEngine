@@ -938,6 +938,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 	ConfigureGizmoTranslation(EScriptableToolGizmoTranslation::TranslatePlaneXY, ETransformGizmoSubElements::TranslatePlaneXY);
 	ConfigureGizmoTranslation(EScriptableToolGizmoTranslation::TranslatePlaneXZ, ETransformGizmoSubElements::TranslatePlaneXZ);
 	ConfigureGizmoTranslation(EScriptableToolGizmoTranslation::TranslatePlaneYZ, ETransformGizmoSubElements::TranslatePlaneYZ);
+	ConfigureGizmoTranslation(EScriptableToolGizmoTranslation::FreeTranslate, ETransformGizmoSubElements::FreeTranslate);
 
 	auto ConfigureGizmoRotation = [&SubElements, &GizmoOptions](EScriptableToolGizmoRotation SettingFlag, ETransformGizmoSubElements GizmoFlag)
 	{
@@ -946,6 +947,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 	ConfigureGizmoRotation(EScriptableToolGizmoRotation::RotateAxisX, ETransformGizmoSubElements::RotateAxisX);
 	ConfigureGizmoRotation(EScriptableToolGizmoRotation::RotateAxisY, ETransformGizmoSubElements::RotateAxisY);
 	ConfigureGizmoRotation(EScriptableToolGizmoRotation::RotateAxisZ, ETransformGizmoSubElements::RotateAxisZ);
+	ConfigureGizmoRotation(EScriptableToolGizmoRotation::FreeRotate, ETransformGizmoSubElements::FreeRotate);
 
 	auto ConfigureGizmoScale = [&SubElements, &GizmoOptions](EScriptableToolGizmoScale SettingFlag, ETransformGizmoSubElements GizmoFlag)
 	{
@@ -957,6 +959,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 	ConfigureGizmoScale(EScriptableToolGizmoScale::ScalePlaneXY, ETransformGizmoSubElements::ScalePlaneXY);
 	ConfigureGizmoScale(EScriptableToolGizmoScale::ScalePlaneXZ, ETransformGizmoSubElements::ScalePlaneXZ);
 	ConfigureGizmoScale(EScriptableToolGizmoScale::ScalePlaneYZ, ETransformGizmoSubElements::ScalePlaneYZ);
+	ConfigureGizmoScale(EScriptableToolGizmoScale::ScaleUniform, ETransformGizmoSubElements::ScaleUniform);
 
 	if (SubElements == ETransformGizmoSubElements::None)
 	{

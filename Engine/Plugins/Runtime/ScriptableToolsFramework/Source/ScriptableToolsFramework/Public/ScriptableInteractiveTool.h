@@ -95,6 +95,7 @@ enum class EScriptableToolGizmoTranslation : uint8
 	TranslatePlaneXY = 1 << 4,
 	TranslatePlaneXZ = 1 << 5,
 	TranslatePlaneYZ = 1 << 6,
+	FreeTranslate = 1 << 7,
 
 	All = 0xFF UMETA(Hidden)
 };
@@ -109,6 +110,8 @@ enum class EScriptableToolGizmoRotation : uint8
 	RotateAxisX = 1 << 1,
 	RotateAxisY = 1 << 2,
 	RotateAxisZ = 1 << 3,
+
+	FreeRotate = 1 << 7,
 
 	All = 0xFF UMETA(Hidden)
 };
