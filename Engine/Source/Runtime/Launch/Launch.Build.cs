@@ -173,7 +173,6 @@ public class Launch : ModuleRules
 		{
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
 				"ProfileVisualizer",
-				"RealtimeProfiler",
 			});
 
 			if (Target.GlobalDefinitions.Contains("UE_DEPRECATED_PROFILER_ENABLED=1"))
