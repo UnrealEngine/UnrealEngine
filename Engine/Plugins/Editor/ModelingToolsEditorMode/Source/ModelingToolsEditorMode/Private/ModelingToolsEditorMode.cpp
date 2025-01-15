@@ -935,6 +935,26 @@ void UModelingToolsEditorMode::Enter()
 	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Expand>(), ToolManagerCommands.BeginSelectionAction_Expand, true);
 	RegisterSelectionCommand(NewObject<UModifyGeometrySelectionCommand_Contract>(), ToolManagerCommands.BeginSelectionAction_Contract, true);
 
+	// Register Selection Lock Toggle
+	FUIAction ToggleSelectionLocking(
+		FExecuteAction::CreateLambda([this]
+		{
+			SelectionManager->SetCurrentTargetsLockState(!SelectionManager->GetAnyCurrentTargetsLocked());
+		}),
+		FCanExecuteAction::CreateLambda([this]
+		{
+			return Toolkit.IsValid()
+			&& StaticCast<FModelingToolsEditorModeToolkit*>(Toolkit.Get())->IsInActiveTool() == false
+			&& SelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None
+			&& SelectionManager->GetAnyCurrentTargetsLockable();
+		}),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return SelectionManager->GetAnyCurrentTargetsLocked();
+		})
+	);
+	CommandList->MapAction(ToolManagerCommands.SelectionLocking, ToggleSelectionLocking);
+
 	// register extensions
 	TArray<IModelingModeToolExtension*> Extensions = IModularFeatures::Get().GetModularFeatureImplementations<IModelingModeToolExtension>(
 		IModelingModeToolExtension::GetModularFeatureName());
@@ -1710,9 +1730,10 @@ bool UModelingToolsEditorMode::BoxSelect(FBox& InBox, bool InSelect)
 
 bool UModelingToolsEditorMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect)
 {
-	if (bIsToolActive)
+	// Disable FrustumSelect when a tool is active
+	if (!Toolkit.IsValid() || StaticCast<FModelingToolsEditorModeToolkit*>(Toolkit.Get())->IsInActiveTool() )
 	{
-		return true; // will signal that Frustum Select does not need to do anything; disables all frustum select when tool is active
+		return true;
 	}
 
 	if (GetMeshElementSelectionSystemEnabled()
@@ -1772,8 +1793,6 @@ void UModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager* Manager, U
 	// the result. This apparently broken behavior is currently by-design.
 	FSlateThrottleManager::Get().DisableThrottle(true);
 
-	bIsToolActive = true;
-
 	FModelingToolActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), false);
 	if (TryGetExtensionToolCommandGetter(Manager, Tool, ExtensionToolCommandsGetter) && ensure(ExtensionToolCommandsGetter))
 	{
@@ -1801,8 +1820,6 @@ void UModelingToolsEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UIn
 
 	// re-enable slate throttling (see OnToolStarted)
 	FSlateThrottleManager::Get().DisableThrottle(false);
-
-	bIsToolActive = false;
 
 	FModelingToolActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), true);
 	if (ExtensionToolCommandsGetter)

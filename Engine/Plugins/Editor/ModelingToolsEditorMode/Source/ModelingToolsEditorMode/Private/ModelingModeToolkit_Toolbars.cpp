@@ -703,29 +703,6 @@ void FModelingToolsEditorModeToolkit::MakeSelectionPaletteOverlayWidget()
 			})
 	);
 
-	FUIAction ToggleSelectionLocking(
-		FExecuteAction::CreateLambda([this]
-		{
-			GetMeshSelectionManager()->SetCurrentTargetsLockState(!GetMeshSelectionManager()->GetAnyCurrentTargetsLocked());
-		}),
-		FCanExecuteAction::CreateLambda([this]
-		{
-			return IsInActiveTool() == false
-			&& (GetMeshSelectionManager()->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None
-			|| GetMeshSelectionManager()->GetAnyCurrentTargetsLockable() == false);
-		}),
-		FIsActionChecked::CreateLambda([this]()
-		{
-			return GetMeshSelectionManager()->GetAnyCurrentTargetsLocked();
-		})
-	);
-
-	const TSharedRef<FUICommandList>& CommandList = GetToolkitCommands();
-
-	// map lock target commands
-	CommandList->MapAction(Commands.SelectionLocking, ToggleSelectionLocking);
-
-
 	ToolbarBuilder.BeginStyleOverride(FName("SelectionToolBar.RedButton"));
 	ToolbarBuilder.AddToolBarButton(UnlockTargetAction, NAME_None,
 		LOCTEXT("Selection_UnlockTarget", "Unlock"),
