@@ -647,7 +647,7 @@ namespace UnrealBuildTool
 				);
 
 				StringBuilder Output = new StringBuilder();
-				Output.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+				Output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 
 				XmlWriterSettings XmlSettings = new XmlWriterSettings();
 				XmlSettings.Encoding = new UTF8Encoding(false);
