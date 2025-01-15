@@ -10,6 +10,7 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSceneProxy.h"
 #include "NiagaraGpuComputeDataManager.h"
+#include "NiagaraRendererReadback.h"
 #include "NiagaraStats.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraComponent.h"
@@ -555,7 +556,7 @@ struct FNiagaraRibbonGPUInitComputeBuffers
 		
 		if (SortBuffer.NumBytes < NeededSize * sizeof(int32))
 		{
-			SortBuffer.Initialize(RHICmdList, TEXT("NiagarGPUInit-SortedIndices"), sizeof(uint32), NeededSize, EPixelFormat::PF_R32_UINT, InitialAccess);
+			SortBuffer.Initialize(RHICmdList, TEXT("NiagarGPUInit-SortedIndices"), sizeof(uint32), NeededSize, EPixelFormat::PF_R32_UINT, InitialAccess | ERHIAccess::VertexOrIndexBuffer);
 		}
 
 		const uint32 TessellationBufferSize = NeededSize * (bWantsTessellation? (bWantsTessellationTwist? FTessellationStatsEntry::NumElements : FTessellationStatsEntryNoTwist::NumElements) : 0);
@@ -997,6 +998,14 @@ void FNiagaraRendererRibbons::GetDynamicMeshElements(const TArray<const FSceneVi
 			SetupMeshBatchAndCollectorResourceForView(RHICmdList, RenderingViewResources->IndexGenerationSettings, DynamicData, SourceParticleData, View, ViewFamily, SceneProxy, RenderingResources.RibbonResources, RenderingViewResources, MeshBatch, DynamicData->bUseGPUInit);
 
 			Collector.AddMesh(ViewIndex, MeshBatch);
+
+		#if WITH_NIAGARA_RENDERER_READBACK
+			if (NiagaraRendererReadback::IsCapturing())
+			{
+				const uint32 NumVertices = DynamicData->bUseGPUInit ? RenderingViewResources->IndexGenerationSettings.TotalNumIndices : RenderingViewResources->IndexGenerationSettings.CPUTriangleCount * 3;
+				NiagaraRendererReadback::CaptureMeshBatch(View, SceneProxy, MeshBatch, 1, NumVertices);
+			}
+		#endif //WITH_NIAGARA_RENDERER_READBACK
 		}
 	}
 

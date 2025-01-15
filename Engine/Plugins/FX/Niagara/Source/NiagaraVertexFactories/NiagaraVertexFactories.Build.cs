@@ -11,7 +11,8 @@ public class NiagaraVertexFactories : ModuleRules
 				"Core",
 				"Engine",		
 				"RenderCore",
-                "RHI",
+				"Renderer",
+				"RHI",
             }
         );
 

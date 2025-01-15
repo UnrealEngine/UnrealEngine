@@ -11,6 +11,7 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraGPUSortInfo.h"
+#include "NiagaraRendererReadback.h"
 #include "NiagaraSceneProxy.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSortingGPU.h"
@@ -1073,6 +1074,13 @@ void FNiagaraRendererSprites::GetDynamicMeshElements(const TArray<const FSceneVi
 				FMeshBatch& MeshBatch = Collector.AllocateMesh();
 				CreateMeshBatchForView(RHICmdList, ParticleSpriteRenderData, MeshBatch, *View, *SceneProxy, VertexFactory, NumInstances, GPUCountBufferOffset, ParticleSpriteRenderData.bNeedsCull);
 				Collector.AddMesh(ViewIndex, MeshBatch);
+
+			#if WITH_NIAGARA_RENDERER_READBACK
+				if (NiagaraRendererReadback::IsCapturing())
+				{
+					NiagaraRendererReadback::CaptureMeshBatch(View, SceneProxy, MeshBatch, NumInstances, NumIndicesPerInstance);
+				}
+			#endif //WITH_NIAGARA_RENDERER_READBACK
 			}
 		}
 	}

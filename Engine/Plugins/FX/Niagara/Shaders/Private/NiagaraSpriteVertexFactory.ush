@@ -245,6 +245,26 @@ FPrimitiveSceneData GetPrimitiveData(FVertexFactoryIntermediates Intermediates)
 	return Intermediates.SceneData.Primitive;
 }
 
+float2 GetUV(FVertexFactoryIntermediates Intermediates, uint CoordIndex)
+{
+	switch (CoordIndex)
+	{
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 4
+		case 3:		return Intermediates.TexCoord_Unflipped.zw;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 3
+		case 2:		return Intermediates.TexCoord_Unflipped.xy;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 2
+		case 1:		return Intermediates.TexCoord.zw;
+	#endif
+	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 1
+		case 0:		return Intermediates.TexCoord.xy;
+	#endif
+		default:	return float2(0,0);
+	}
+}
+
 #if NUM_TEX_COORD_INTERPOLATORS
 bool UVIndexUseZW(int UVIndex)
 {
@@ -453,20 +473,18 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.Particle.Random = 0.0f;
 #endif
 
-#if NUM_MATERIAL_TEXCOORDS_VERTEX
-	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 1
-		Result.TexCoords[0] = Intermediates.TexCoord.xy;
-	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 2
-		Result.TexCoords[1] = Intermediates.TexCoord.zw;
-	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 3
-		Result.TexCoords[2] = Intermediates.TexCoord_Unflipped.xy;
-	#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 4
-		Result.TexCoords[3] = Intermediates.TexCoord_Unflipped.zw;
-	#endif	// >= 4
-	#endif	// >= 3
-	#endif	// >= 2
-	#endif	// >= 1
-#endif	//NUM_MATERIAL_TEXCOORDS_VERTEX
+#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 1
+	Result.TexCoords[0] = GetUV(Intermediates, 0);
+#endif
+#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 2
+	Result.TexCoords[1] = GetUV(Intermediates, 1);
+#endif
+#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 3
+	Result.TexCoords[2] = GetUV(Intermediates, 2);
+#endif
+#if NUM_MATERIAL_TEXCOORDS_VERTEX >= 4
+	Result.TexCoords[3] = GetUV(Intermediates, 3);
+#endif
 
 #if USE_PARTICLE_SUBUVS
 	Result.Particle.SubUVCoords[0] = Intermediates.TexCoord.xy;
@@ -1321,5 +1339,43 @@ uint VertexFactoryGetPrimitiveId(FVertexFactoryInterpolantsVSToPS Interpolants)
 {
 	return 0;
 }
+
+#if WITH_NIAGARA_VERTEX_FACTORY_EXPORT
+FVertexFactoryInput NiagaraVertexFactoryExport_InitVertexFactoryInput(uint TriangleIndex, int VertexIndex, uint PrimitiveId, uint DrawInstanceId)
+{
+	return LoadVertexFactoryInputForHGS(TriangleIndex, VertexIndex);
+}
+
+uint NiagaraVertexFactoryExport_GetIndirectVertexCount()
+{
+	return 6 * NiagaraSpriteVFLooseParameters.IndirectArgsBuffer[NiagaraSpriteVFLooseParameters.IndirectArgsOffset + 1];
+}
+
+float3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	//FLWCVector3 Origin = LWCGetOrigin(DFToTileOffset(GetPrimitiveDataFromUniformBuffer().LocalToWorld));
+	//return LWCToFloat(LWCSubtract(Intermediates.VertexWorldPosition, Origin));
+
+	return LWCToFloat(Intermediates.VertexWorldPosition);
+}
+
+float4 NiagaraVertexFactoryExport_GetColor(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+#if NEEDS_PARTICLE_COLOR
+	return Intermediates.Color;
+#endif
+	return float4(1,1,1,1);
+}
+
+float3x3 NiagaraVertexFactoryExport_GetTangentBasis(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return CalcTangentBasis(Intermediates);
+}
+
+float2 NiagaraVertexFactoryExport_GetTexCoord(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, uint CoordIndex)
+{
+	return GetUV(Intermediates, CoordIndex);
+}
+#endif //WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 
 #include "/Engine/Private/VertexFactoryDefaultInterface.ush"
