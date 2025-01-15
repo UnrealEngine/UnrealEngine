@@ -69,7 +69,7 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 					if (ConnectedDisplacementShaderNode && InputNormal)
 					{
 						//add the input normal from the surfaceshader to the displacement
-						ConnectedDisplacementShaderNode->addInput()->copyContentFrom(InputNormal);
+						ConnectedDisplacementShaderNode->addInput("normal", InputNormal->getType())->copyContentFrom(InputNormal);
 						// now remove the normal input from the surfaceshader
 						ConnectedNode->removeInput(InputNormal->getName());
 					}
