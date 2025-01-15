@@ -1181,7 +1181,16 @@ struct TCallTraits<TObjectPtr<T>> : public TCallTraitsBase<TObjectPtr<T>>
 template <typename T>
 FORCEINLINE TWeakObjectPtr<T> MakeWeakObjectPtr(TObjectPtr<T> Ptr)
 {
-	return TWeakObjectPtr<T>(Ptr);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ptr.IsRemote())
+	{
+		return TWeakObjectPtr<T>(Ptr.GetRemoteId());
+	}
+	else
+#endif
+	{
+		return TWeakObjectPtr<T>(Ptr);
+	}
 }
 
 FORCEINLINE TObjectPtr<UObject>& FObjectPtr::ToTObjectPtr()

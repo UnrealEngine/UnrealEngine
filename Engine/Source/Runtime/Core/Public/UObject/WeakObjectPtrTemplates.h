@@ -14,6 +14,7 @@
 struct FFieldPath;
 struct FWeakObjectPtr;
 struct FUObjectItem;
+struct FRemoteObjectId;
 
 /**
  * TWeakObjectPtr is the templated version of the generic FWeakObjectPtr
@@ -76,6 +77,13 @@ public:
 		WeakPtr(Other.WeakPtr) // we do a C-style cast to private base here to avoid clang 3.6.0 compilation problems with friend declarations
 	{
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	explicit TWeakObjectPtr(const FRemoteObjectId& RemoteId)
+		: WeakPtr(RemoteId)
+	{
+	}
+#endif
 
 	/**
 	 * Reset the weak pointer back to the null state
