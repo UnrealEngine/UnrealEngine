@@ -35,6 +35,7 @@ public:
 	virtual TSharedRef<ITextureEditorToolkit> CreateTextureEditor( const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UTexture* Texture ) override
 	{
 		TSharedRef<FTextureEditorToolkit> NewTextureEditor(new FTextureEditorToolkit());
+		Texture->bMarkAsEditorStreamingPool = true;
 		NewTextureEditor->InitTextureEditor(Mode, InitToolkitHost, Texture);
 
 		return NewTextureEditor;

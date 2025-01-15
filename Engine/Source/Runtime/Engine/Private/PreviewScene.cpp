@@ -130,6 +130,13 @@ void FPreviewScene::Uninitialize()
 			}
 		}
 
+#if WITH_EDITOR
+		if (UMeshComponent* pMesh = Cast<UMeshComponent>(Component))
+		{
+			pMesh->SetMarkTextureAsEditorStreamingPool(false);
+		}
+#endif
+
 		Component->UnregisterComponent();
 	}
 
@@ -177,6 +184,13 @@ void FPreviewScene::AddComponent(UActorComponent* Component,const FTransform& Lo
 			pMesh->SetTextureForceResidentFlag(true);
 		}
 	}
+
+#if WITH_EDITOR
+	if (UMeshComponent* pMesh = Cast<UMeshComponent>(Component))
+	{
+		pMesh->SetMarkTextureAsEditorStreamingPool(true);
+	}
+#endif
 
 	{
 		UStaticMeshComponent* pStaticMesh = Cast<UStaticMeshComponent>(Component);

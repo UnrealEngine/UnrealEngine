@@ -1074,6 +1074,11 @@ FMaterialEditor::~FMaterialEditor()
 {
 	bDestructing = true;
 
+	if(Material != nullptr)
+	{
+		Material->SetMarkTextureAsEditorStreamingPool(false);
+	}
+
 	if (OnWorldCleanupDelegateHandle.IsValid())
 	{
 		FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupDelegateHandle);

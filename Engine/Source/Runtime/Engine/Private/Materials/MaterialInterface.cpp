@@ -2154,4 +2154,17 @@ void UMaterialInterfaceEditorOnlyData::Serialize(FArchive& Ar)
 	}
 }
 
+#if WITH_EDITOR
+void UMaterialInterface::SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEditorStreamingPool)
+{
+	TArray<UTexture*> Textures;
+	GetUsedTextures(Textures, EMaterialQualityLevel::High, true, ERHIFeatureLevel::SM5, true);
+
+	for (UTexture* Texture : Textures)
+	{
+		Texture->bMarkAsEditorStreamingPool = bInMarkAsEditorStreamingPool;
+	}
+}
+#endif
+
 #undef LOCTEXT_NAMESPACE 

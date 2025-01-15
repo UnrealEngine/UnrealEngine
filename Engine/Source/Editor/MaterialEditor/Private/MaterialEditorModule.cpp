@@ -100,6 +100,7 @@ public:
 	virtual TSharedRef<IMaterialEditor> CreateMaterialEditor(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UMaterial* Material) override
 	{
 		TSharedRef<FMaterialEditor> NewMaterialEditor(new FMaterialEditor());
+		Material->SetMarkTextureAsEditorStreamingPool(true);
 		NewMaterialEditor->InitEditorForMaterial(Material);
 		OnMaterialEditorOpened().Broadcast(NewMaterialEditor);
 		NewMaterialEditor->InitMaterialEditor(Mode, InitToolkitHost, Material);
@@ -118,6 +119,7 @@ public:
 	virtual TSharedRef<IMaterialEditor> CreateMaterialInstanceEditor(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UMaterialInstance* MaterialInstance) override
 	{
 		TSharedRef<FMaterialInstanceEditor> NewMaterialInstanceEditor(new FMaterialInstanceEditor());
+		MaterialInstance->SetMarkTextureAsEditorStreamingPool(true);
 		NewMaterialInstanceEditor->InitEditorForMaterial(MaterialInstance);
 		OnMaterialInstanceEditorOpened().Broadcast(NewMaterialInstanceEditor);
 		NewMaterialInstanceEditor->InitMaterialInstanceEditor(Mode, InitToolkitHost, MaterialInstance);

@@ -768,6 +768,8 @@ FMaterialInstanceEditor::~FMaterialInstanceEditor()
 	// The streaming data will be null if there were any edits
 	if (MaterialEditorInstance && MaterialEditorInstance->SourceInstance && !MaterialEditorInstance->SourceInstance->HasTextureStreamingData())
 	{
+		MaterialEditorInstance->SourceInstance->SetMarkTextureAsEditorStreamingPool(false);
+
 		UPackage* Package = MaterialEditorInstance->SourceInstance->GetOutermost();
 		if (Package && Package->IsDirty() && Package != GetTransientPackage())
 		{

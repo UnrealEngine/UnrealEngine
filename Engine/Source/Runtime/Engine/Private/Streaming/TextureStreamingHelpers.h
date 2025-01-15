@@ -170,6 +170,9 @@ struct FRenderAssetStreamingStats
 	int64 NonStreamingMips;		// Estimated memory in bytes the streamer deemed non-streamable
 
 	int64 RequiredPool;			// Estimated memory in bytes the streamer would use if there was no limit
+#if WITH_EDITOR
+	int64 RequiredPool_Editor;	// Estimated memory in bytes used by the Editor
+#endif
 	int64 VisibleMips;			// Estimated memory in bytes used by visible assets
 	int64 HiddenMips;			// Estimated memory in bytes used by hidden (e.g. culled by view frustum or occlusion) assets
 	int64 ForcedMips;			// Estimated memory in bytes used by forced-fully-load assets

@@ -1279,6 +1279,13 @@ private:
 	static UEnum* SamplerTypeEnum;
 
 #if WITH_EDITOR
+public:
+	/**
+	 *	Set the bMarkAsEditorStreamingPool on all textures used by this MaterialInterface.
+	 *	@param bInMarkAsEditorStreamingPool		Whether textures should only be counted for the Editor pool stats.
+	 */
+	ENGINE_API void SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEditorStreamingPool);
+
 protected:
 	mutable TOptional<FStaticParameterSet> CachedStaticParameterValues;
 	mutable uint8 AllowCachingStaticParameterValuesCounter = 0;

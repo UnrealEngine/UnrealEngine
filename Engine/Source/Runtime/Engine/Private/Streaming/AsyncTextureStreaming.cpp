@@ -10,6 +10,11 @@ AsyncTextureStreaming.cpp: Definitions of classes used for texture streaming asy
 #include "Engine/Level.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
+#if ALLOW_OTHER_PLATFORM_CONFIG && WITH_EDITOR
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#endif
+
 CSV_DECLARE_CATEGORY_EXTERN(TextureStreaming);
 
 void FAsyncRenderAssetStreamingData::Init(
@@ -963,10 +968,28 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 
 	Stats.SafetyPool = MemoryMargin; 
 	Stats.TemporaryPool = TempMemoryBudget;
+
+#if ALLOW_OTHER_PLATFORM_CONFIG && WITH_EDITOR
+	UDeviceProfileManager& DeviceProfileManager = UDeviceProfileManager::Get();
+	UDeviceProfile* PreviewDeviceProfile = DeviceProfileManager.GetPreviewDeviceProfile();
+	if (PreviewDeviceProfile)
+	{
+		const FString* PoolSizeString = PreviewDeviceProfile->GetAllExpandedCVars().Find(TEXT("r.Streaming.PoolSize"));
+		if (PoolSizeString != nullptr)
+		{
+			int64 PoolSizePreview = FCString::Atoi(**PoolSizeString);
+			MemoryBudget = PoolSizePreview * 1024 * 1024;
+		}
+	}
+#endif
 	Stats.StreamingPool = MemoryBudget;
+
 	Stats.NonStreamingMips = AllocatedMemory;
 
 	Stats.RequiredPool = 0;
+#if WITH_EDITOR
+	Stats.RequiredPool_Editor = 0;
+#endif
 	Stats.VisibleMips = 0;
 	Stats.HiddenMips = 0;
 
@@ -1001,6 +1024,18 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 		const int64 BudgetedSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.BudgetedMips);
 		const int64 MaxSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.MaxAllowedMips);
 		const int64 VisibleWantedSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.VisibleWantedMips);
+
+#if WITH_EDITOR
+		if (StreamingRenderAsset.IsTexture() && StreamingRenderAsset.RenderAsset->bMarkAsEditorStreamingPool)
+		{
+			// Remove from the non streaming budget what is actually taken by streaming.
+			Stats.NonStreamingMips -= RequiredSize;
+
+			// Editor resources should be forced resident
+			Stats.RequiredPool_Editor += RequiredSize;
+			continue;
+		}
+#endif
 
 		// How much the streamer would use if there was no limit.
 		Stats.RequiredPool += RequiredSize;

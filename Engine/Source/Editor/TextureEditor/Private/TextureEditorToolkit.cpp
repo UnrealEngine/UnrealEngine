@@ -177,6 +177,7 @@ FTextureEditorToolkit::~FTextureEditorToolkit( )
 	
 	// we are leaving the texture editor
 	// restore any temporary encoding settings we may have changed
+	Texture->bMarkAsEditorStreamingPool = false;
 
 	if ( Texture->DeferCompression || 
 		Texture->OverrideRunningPlatformName != NAME_None ||

@@ -380,6 +380,20 @@ void UMeshComponent::SetTextureForceResidentFlag( bool bForceMiplevelsToBeReside
 	}
 }
 
+#if WITH_EDITOR
+void UMeshComponent::SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEditorStreamingPool)
+{
+	TArray<UTexture*> Textures;
+	GetUsedTextures(/*out*/ Textures, EMaterialQualityLevel::Num);
+	FTextureCompilingManager::Get().FinishCompilation(Textures);
+
+	for (UTexture* Texture : Textures)
+	{
+		Texture->bMarkAsEditorStreamingPool = bInMarkAsEditorStreamingPool;
+	}
+}
+#endif
+
 TArray<class UMaterialInterface*> UMeshComponent::GetMaterials() const
 {
 	TArray<class UMaterialInterface*> OutMaterials;

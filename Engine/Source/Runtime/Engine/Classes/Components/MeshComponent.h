@@ -103,6 +103,14 @@ public:
 	 */
 	ENGINE_API virtual void SetTextureForceResidentFlag( bool bForceMiplevelsToBeResident );
 
+#if WITH_EDITOR
+	/**
+	 *	Set the bMarkAsEditorStreamingPool on all textures used by this component.
+	 *	@param bInMarkAsEditorStreamingPool		Whether textures should only be counted for the Editor pool stats.
+	 */
+	ENGINE_API void SetMarkTextureAsEditorStreamingPool(bool bInMarkAsEditorStreamingPool);
+#endif
+
 	/**
 	 *	Tell the streaming system to start loading all textures with all mip-levels.
 	 *	@param Seconds							Number of seconds to force all mip-levels to be resident
