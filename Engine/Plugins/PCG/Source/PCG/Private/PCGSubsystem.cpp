@@ -693,7 +693,7 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiG
 			}
 
 			return true;
-		}, PCGComponent, ExecutionDependencyTasks, DataDependencyTasks);
+		}, PCGComponent, ExecutionDependencyTasks, DataDependencyTasks, /*bSupportBasePointDataInput=*/true);
 	}
 	else
 	{

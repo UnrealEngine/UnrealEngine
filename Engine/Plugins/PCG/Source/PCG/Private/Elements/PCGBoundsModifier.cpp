@@ -28,15 +28,9 @@ FText UPCGBoundsModifierSettings::GetNodeTooltipText() const
 }
 #endif // WITH_EDITOR
 
-EPCGPointNativeProperties FPCGBoundsModifier::GetPropertiesToAllocate(const UPCGBasePointData* Input) const
+EPCGPointNativeProperties FPCGBoundsModifier::GetPropertiesToAllocate(FPCGContext* InContext) const
 {
-	EPCGPointNativeProperties PropertiesToAllocate = Input->GetAllocatedProperties();
-	
-	PropertiesToAllocate |= EPCGPointNativeProperties::BoundsMin;
-	PropertiesToAllocate |= EPCGPointNativeProperties::BoundsMax;
-	PropertiesToAllocate |= EPCGPointNativeProperties::Steepness;
-
-	return PropertiesToAllocate;
+	return EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax | EPCGPointNativeProperties::Steepness;
 }
 
 bool FPCGBoundsModifier::ExecuteInternal(FPCGContext* Context) const
@@ -54,8 +48,6 @@ bool FPCGBoundsModifier::ExecuteInternal(FPCGContext* Context) const
 		case EPCGBoundsModifierMode::Intersect:
 			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				InputData->CopyPointsTo(OutputData, StartIndex, StartIndex, Count);
-
 				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
 				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
 				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
@@ -81,8 +73,6 @@ bool FPCGBoundsModifier::ExecuteInternal(FPCGContext* Context) const
 		case EPCGBoundsModifierMode::Include:
 			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				InputData->CopyPointsTo(OutputData, StartIndex, StartIndex, Count);
-
 				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
 				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
 				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
@@ -108,8 +98,6 @@ bool FPCGBoundsModifier::ExecuteInternal(FPCGContext* Context) const
 		case EPCGBoundsModifierMode::Translate:
 			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				InputData->CopyPointsTo(OutputData, StartIndex, StartIndex, Count);
-
 				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
 				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
 				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
@@ -131,8 +119,6 @@ bool FPCGBoundsModifier::ExecuteInternal(FPCGContext* Context) const
 		case EPCGBoundsModifierMode::Scale:
 			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				InputData->CopyPointsTo(OutputData, StartIndex, StartIndex, Count);
-							
 				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
 				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
 				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
@@ -154,8 +140,6 @@ bool FPCGBoundsModifier::ExecuteInternal(FPCGContext* Context) const
 		case EPCGBoundsModifierMode::Set:
 			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				InputData->CopyPointsTo(OutputData, StartIndex, StartIndex, Count);
-
 				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
 				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
 				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();

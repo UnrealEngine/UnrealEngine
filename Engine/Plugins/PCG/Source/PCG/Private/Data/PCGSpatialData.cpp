@@ -293,22 +293,17 @@ UPCGMetadata* UPCGSpatialData::CreateEmptyMetadata()
 	return Metadata;
 }
 
-void UPCGSpatialData::InitializeFromData(const UPCGSpatialData* InSource, const UPCGMetadata* InMetadataParentOverride, bool bInheritMetadata, bool bInheritAttributes)
+void UPCGSpatialData::InitializeMetadataInternal(const FPCGInitializeFromDataParams& InParams)
 {
-	if (InSource && TargetActor.IsExplicitlyNull())
-	{
-		TargetActor = InSource->TargetActor;
-	}
-
 	if (!Metadata)
 	{
 		Metadata = NewObject<UPCGMetadata>(this);
 	}
 
-	if (!bInheritMetadata || InMetadataParentOverride || InSource)
+	if (!InParams.bInheritMetadata || InParams.MetadataParentOverride || InParams.Source)
 	{
-		const UPCGMetadata* ParentMetadata = bInheritMetadata ? (InMetadataParentOverride ? InMetadataParentOverride : (InSource ? InSource->Metadata : nullptr)) : nullptr;
-		Metadata->Initialize(ParentMetadata, bInheritAttributes);
+		const UPCGMetadata* ParentMetadata = InParams.bInheritMetadata ? (InParams.MetadataParentOverride ? InParams.MetadataParentOverride : (InParams.Source ? InParams.Source->Metadata : nullptr)) : nullptr;
+		Metadata->Initialize(ParentMetadata, InParams.bInheritAttributes);
 	}
 	else
 	{
@@ -316,14 +311,40 @@ void UPCGSpatialData::InitializeFromData(const UPCGSpatialData* InSource, const 
 	}
 }
 
+void UPCGSpatialData::InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams)
+{
+	if (InParams.Source && TargetActor.IsExplicitlyNull())
+	{
+		TargetActor = InParams.Source->TargetActor;
+	}
+}
+
+void UPCGSpatialData::InitializeFromData(const UPCGSpatialData* InSource, const UPCGMetadata* InMetadataParentOverride, bool bInheritMetadata, bool bInheritAttributes)
+{
+	FPCGInitializeFromDataParams Params(InSource);
+	Params.MetadataParentOverride = InMetadataParentOverride;
+	Params.bInheritMetadata = bInheritMetadata;
+	Params.bInheritAttributes = bInheritAttributes;
+	Params.bInheritSpatialData = true;
+	InitializeFromDataWithParams(MoveTemp(Params));
+}
+
+void UPCGSpatialData::InitializeFromDataWithParams(const FPCGInitializeFromDataParams& InParams)
+{	
+	InitializeSpatialDataInternal(InParams);
+	InitializeMetadataInternal(InParams);
+}
+
 UPCGSpatialData* UPCGSpatialData::DuplicateData(FPCGContext* Context, bool bInitializeMetadata) const
 {
 	UPCGSpatialData* NewSpatialData = CopyInternal(Context);
 	check(NewSpatialData);
 
+	NewSpatialData->InitializeSpatialDataInternal(this);
+
 	if (bInitializeMetadata)
 	{
-		NewSpatialData->InitializeFromData(this);
+		NewSpatialData->InitializeMetadataInternal(this);
 	}
 
 	if (bHasCachedLastSelector)

@@ -12,6 +12,7 @@
 
 class AActor;
 struct FPCGContext;
+class UPCGSpatialData;
 class UPCGBasePointData;
 class UPCGPointData;
 class UPCGPointArrayData;
@@ -19,6 +20,34 @@ class UPCGIntersectionData;
 class UPCGUnionData;
 class UPCGDifferenceData;
 class UPCGProjectionData;
+
+USTRUCT(BlueprintType)
+struct PCG_API FPCGInitializeFromDataParams
+{
+	GENERATED_BODY()
+
+	FPCGInitializeFromDataParams() = default;
+
+	FPCGInitializeFromDataParams(const UPCGSpatialData* InSource)
+		: Source(InSource)
+	{
+	}
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	TObjectPtr<const UPCGSpatialData> Source = nullptr;
+	
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	TObjectPtr<const UPCGMetadata> MetadataParentOverride = nullptr;
+		
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	bool bInheritMetadata = true;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	bool bInheritAttributes = true;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Default)
+	bool bInheritSpatialData = true;
+};
 
 /**
 * "Concrete" data base class for PCG generation
@@ -166,11 +195,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = SpatialData)
 	void InitializeFromData(const UPCGSpatialData* InSource, const UPCGMetadata* InMetadataParentOverride = nullptr, bool bInheritMetadata = true, bool bInheritAttributes = true);
 
+	UFUNCTION(BlueprintCallable, Category = SpatialData)
+	void InitializeFromDataWithParams(const FPCGInitializeFromDataParams& InParams);
+
 	/** True if this operation does not have an inverse and cannot be queried analytically/implicitly, and therefore must be collapsed to an explicit point representation. */
 	virtual bool RequiresCollapseToSample() const { return false; }
 
 	/** Find the first concrete (non-composite) shape in the network. Depth first search. */
 	virtual const UPCGSpatialData* FindFirstConcreteShapeFromNetwork() const { return !!(GetDataType() & EPCGDataType::Concrete) ? this : nullptr; }
+
+	/** True if subclass UPCGData instances support inheriting data from parent UPCGData */
+	virtual bool SupportsSpatialDataInheritance() const { return false; }
+	
+	/** True if data inherits from parent */
+	virtual bool HasSpatialDataParent() const { return false; }
 
 	/** Recipient of any artifacts generated using this data. */
 	UPROPERTY(Transient, BlueprintReadWrite, EditAnywhere, Category = Data)
@@ -184,6 +222,9 @@ protected:
 	virtual UPCGSpatialData* CopyInternal() const { return nullptr; }
 
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const PURE_VIRTUAL(UPCGSpatialData::CopyInternal, return nullptr;);
+
+	void InitializeMetadataInternal(const FPCGInitializeFromDataParams& InParams);
+	virtual void InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams);
 
 private:
 	/** Cache to keep track of the latest attribute manipulated on this data. */

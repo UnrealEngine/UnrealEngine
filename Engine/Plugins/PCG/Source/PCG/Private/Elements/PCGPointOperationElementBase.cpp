@@ -58,7 +58,17 @@ bool FPCGPointOperationElementBase::PreparePointOperationData(ContextType* InCon
 			OutState.OutputData = SupportsBasePointDataInputs(InContext) ? FPCGContext::NewPointData_AnyThread(InContext) : FPCGContext::NewObject_AnyThread<UPCGPointData>(InContext);
 			OutState.OutputData->InitializeFromData(OutState.InputData);
 			OutState.OutputData->SetNumPoints(OutState.NumPoints);
-			OutState.OutputData->AllocateProperties(GetPropertiesToAllocate(OutState.InputData));
+
+			// Allocate properties that we are going to modify
+			EPCGPointNativeProperties PropertiesToAllocate = GetPropertiesToAllocate(InContext);
+			
+			// If data doesn't support parenting also allocate properties we are going to copy from input
+			if (!OutState.OutputData->HasSpatialDataParent())
+			{
+				PropertiesToAllocate |= OutState.InputData->GetAllocatedProperties();
+			}
+
+			OutState.OutputData->AllocateProperties(PropertiesToAllocate);
 
 			Output.Data = OutState.OutputData;
 
@@ -75,7 +85,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace PCGPointOperationElementBase
 {
-	bool ExecuteSliceOneToOne(FPCGPointOperationElementBase::ContextType* Context, const FPCGPointOperationElementBase::IterStateType& IterState, TFunctionRef<bool(const FPCGPoint& InPoint, FPCGPoint& OutPoint)> Callback, int32 PointsPerChunk)
+	bool ExecuteSliceOneToOne(FPCGPointOperationElementBase::ContextType* Context, const FPCGPointOperationElementBase::IterStateType& IterState, TFunctionRef<bool(const FPCGPoint& InPoint, FPCGPoint& OutPoint)> Callback, int32 PointsPerChunk, bool bShouldCopyPoints)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		check(IterState.InputPointData && IterState.OutputPointData);
@@ -84,8 +94,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Conversion lambda from index to point ref for ease of use
-		auto InternalPointFunction = [&Callback, &InPoints, &OutPoints](int32 ReadIndex, int32 WriteIndex) -> bool
+		auto InternalPointFunction = [&Callback, &InPoints, &OutPoints, bShouldCopyPoints](int32 ReadIndex, int32 WriteIndex) -> bool
 		{
+			if(bShouldCopyPoints)
+			{
+				OutPoints[WriteIndex] = InPoints[ReadIndex];
+			}
+
 			return Callback(InPoints[ReadIndex], OutPoints[WriteIndex]);
 		};
 
@@ -98,14 +113,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PointsPerChunk);
 	}
 
-	bool ExecuteSliceRange(FPCGPointOperationElementBase::ContextType* Context, const FPCGPointOperationElementBase::IterStateType& IterState, TFunctionRef<bool(const UPCGBasePointData* InPointData, UPCGBasePointData* OutPointData, int32 InStartIndex, int32 InCount)> Callback, int32 PointsPerChunk)
+	bool ExecuteSliceRange(FPCGPointOperationElementBase::ContextType* Context, const FPCGPointOperationElementBase::IterStateType& IterState, TFunctionRef<bool(const UPCGBasePointData* InPointData, UPCGBasePointData* OutPointData, int32 InStartIndex, int32 InCount)> Callback, int32 PointsPerChunk, bool bShouldCopyPoints)
 	{
 		const UPCGBasePointData* InputData = IterState.InputData;
 		UPCGBasePointData* OutputData = IterState.OutputData;
 
-		auto ProcessRangeFunc = [&Callback, &InputData, &OutputData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+		auto ProcessRangeFunc = [&Callback, &InputData, &OutputData, bShouldCopyPoints](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
 		{
 			check(StartReadIndex == StartWriteIndex);
+			if(bShouldCopyPoints && !OutputData->HasSpatialDataParent())
+			{
+				InputData->CopyPointsTo(OutputData, StartReadIndex, StartReadIndex, Count);
+			}
+						
 			Callback(InputData, OutputData, StartReadIndex, Count);
 			return Count;
 		};
@@ -122,7 +142,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	template <typename Func>
-	bool ExecutePointOperation(const FPCGPointOperationElementBase* Element, FPCGPointOperationElementBase::ContextType* Context, Func Callback, int32 PointsPerChunk)
+	bool ExecutePointOperation(const FPCGPointOperationElementBase* Element, FPCGPointOperationElementBase::ContextType* Context, Func Callback, int32 PointsPerChunk, bool bShouldCopyPoints)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGPointOperationElementBase::ExecutePointProcessing);
 		check(Context);
@@ -134,7 +154,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return true;
 		}
 
-		return Element->ExecuteSlice(Context, [&Callback, &PointsPerChunk](FPCGPointOperationElementBase::ContextType* Context, const FPCGPointOperationElementBase::ExecStateType& ExecState, const FPCGPointOperationElementBase::IterStateType& IterState, const uint32 IterIndex)
+		return Element->ExecuteSlice(Context, [&Callback, &PointsPerChunk, &bShouldCopyPoints](FPCGPointOperationElementBase::ContextType* Context, const FPCGPointOperationElementBase::ExecStateType& ExecState, const FPCGPointOperationElementBase::IterStateType& IterState, const uint32 IterIndex)
 		{
 			// If this input created an error, result in no output
 			if (Context->GetIterationStateResult(IterIndex) != EPCGTimeSliceInitResult::Success)
@@ -146,11 +166,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			bool bAsyncDone = false;
 			if constexpr (std::is_invocable_v<Func, const FPCGPoint&, FPCGPoint&>)
 			{
-				bAsyncDone = ExecuteSliceOneToOne(Context, IterState, Callback, PointsPerChunk);
+				bAsyncDone = ExecuteSliceOneToOne(Context, IterState, Callback, PointsPerChunk, bShouldCopyPoints);
 			}
 			else
 			{
-				bAsyncDone = ExecuteSliceRange(Context, IterState, Callback, PointsPerChunk);
+				bAsyncDone = ExecuteSliceRange(Context, IterState, Callback, PointsPerChunk, bShouldCopyPoints);
 			}
 
 			if (bAsyncDone)
@@ -165,12 +185,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FPCGPointOperationElementBase::ExecutePointOperationWithPoints(ContextType* Context, TFunctionRef<bool(const FPCGPoint& InPoint, FPCGPoint& OutPoint)> Callback, int32 PointsPerChunk) const
 {
-	return PCGPointOperationElementBase::ExecutePointOperation(this, Context, Callback, PointsPerChunk);
+	return PCGPointOperationElementBase::ExecutePointOperation(this, Context, Callback, PointsPerChunk, ShouldCopyPoints());
 }
 
 bool FPCGPointOperationElementBase::ExecutePointOperationWithIndices(ContextType* Context, TFunctionRef<bool(const UPCGBasePointData* InPointData, UPCGBasePointData* OutPointData, int32 InStartIndex, int32 InCount)> Callback, int32 PointsPerChunk) const
 {
-	return PCGPointOperationElementBase::ExecutePointOperation(this, Context, Callback, PointsPerChunk);
+	return PCGPointOperationElementBase::ExecutePointOperation(this, Context, Callback, PointsPerChunk, ShouldCopyPoints());
 }
 
 #undef LOCTEXT_NAMESPACE

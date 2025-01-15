@@ -63,7 +63,10 @@ protected:
 	/** Mandatory call. Using the context, prepares the state data for time slice execution */
 	bool PreparePointOperationData(ContextType* Context, FName InputPinLabel = PCGPinConstants::DefaultInputLabel) const;
 
-	virtual EPCGPointNativeProperties GetPropertiesToAllocate(const UPCGBasePointData* Input) const { return EPCGPointNativeProperties::All; }
+	virtual EPCGPointNativeProperties GetPropertiesToAllocate(FPCGContext* InContext) const { return EPCGPointNativeProperties::All; }
+	
+	/** If True, input points will be copied into output points before each point operation. The copy will only happen if output doesn't support inheritance */
+	virtual bool ShouldCopyPoints() const { return false; }
 
 private:
 	bool ExecutePointOperationWithPoints(ContextType* Context, TFunctionRef<bool(const FPCGPoint& InPoint, FPCGPoint& OutPoint)> Callback, int32 PointsPerChunk) const;

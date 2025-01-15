@@ -726,8 +726,13 @@ FBox UPCGBasePointData::GetBounds() const
 	return Bounds;
 }
 
-void UPCGBasePointData::CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const
+void UPCGBasePointData::CopyPropertiesTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count, EPCGPointNativeProperties Properties) const
 {
+	if (EPCGPointNativeProperties::None == Properties)
+	{
+		return;
+	}
+
 	const TConstPCGValueRange<FTransform> FromTransformRange = GetConstTransformValueRange();
 	const TConstPCGValueRange<float> FromSteepnessRange = GetConstSteepnessValueRange();
 	const TConstPCGValueRange<float> FromDensityRange = GetConstDensityValueRange();
@@ -736,8 +741,8 @@ void UPCGBasePointData::CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex
 	const TConstPCGValueRange<FVector4> FromColorRange = GetConstColorValueRange();
 	const TConstPCGValueRange<int64> FromMetadataEntryRange = GetConstMetadataEntryValueRange();
 	const TConstPCGValueRange<int32> FromSeedRange = GetConstSeedValueRange();
-	
-	To->AllocateProperties(GetAllocatedProperties());
+
+	To->AllocateProperties(Properties);
 
 	TPCGValueRange<FTransform> ToTransformRange = To->GetTransformValueRange(/*bAllocate=*/false);
 	TPCGValueRange<float> ToSteepnessRange = To->GetSteepnessValueRange(/*bAllocate=*/false);
@@ -750,22 +755,55 @@ void UPCGBasePointData::CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex
 
 	check(ReadStartIndex + Count <= GetNumPoints() && WriteStartIndex + Count <= To->GetNumPoints());
 
-	for (int32 Index = 0; Index < Count; ++Index)
+	if (EPCGPointNativeProperties::All == Properties)
 	{
-		const int32 ReadIndex = ReadStartIndex + Index;
-		const int32 WriteIndex = WriteStartIndex + Index;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const int32 ReadIndex = ReadStartIndex + Index;
+			const int32 WriteIndex = WriteStartIndex + Index;
 
-		ToTransformRange[WriteIndex] = FromTransformRange[ReadIndex];
-		ToDensityRange[WriteIndex] = FromDensityRange[ReadIndex];
-		ToBoundsMinRange[WriteIndex] = FromBoundsMinRange[ReadIndex];
-		ToBoundsMaxRange[WriteIndex] = FromBoundsMaxRange[ReadIndex];
-		ToColorRange[WriteIndex] = FromColorRange[ReadIndex];
-		ToSteepnessRange[WriteIndex] = FromSteepnessRange[ReadIndex];
-		ToSeedRange[WriteIndex] = FromSeedRange[ReadIndex];
-		ToMetadataEntryRange[WriteIndex] = FromMetadataEntryRange[ReadIndex];
+			ToTransformRange[WriteIndex] = FromTransformRange[ReadIndex];
+			ToDensityRange[WriteIndex] = FromDensityRange[ReadIndex];
+			ToBoundsMinRange[WriteIndex] = FromBoundsMinRange[ReadIndex];
+			ToBoundsMaxRange[WriteIndex] = FromBoundsMaxRange[ReadIndex];
+			ToColorRange[WriteIndex] = FromColorRange[ReadIndex];
+			ToSteepnessRange[WriteIndex] = FromSteepnessRange[ReadIndex];
+			ToSeedRange[WriteIndex] = FromSeedRange[ReadIndex];
+			ToMetadataEntryRange[WriteIndex] = FromMetadataEntryRange[ReadIndex];
+		}
+	}
+	else
+	{
+		auto CopyRangeIf = [ReadStartIndex, WriteStartIndex, Count, Properties]<typename T>(TPCGValueRange<T>& ToRange, const TConstPCGValueRange<T>& FromRange, EPCGPointNativeProperties Property)
+		{
+			if (EnumHasAllFlags(Properties, Property))
+			{
+				for (int32 Index = 0; Index < Count; ++Index)
+				{
+					const int32 ReadIndex = ReadStartIndex + Index;
+					const int32 WriteIndex = WriteStartIndex + Index;
+
+					ToRange[WriteIndex] = FromRange[ReadIndex];
+				}
+			}
+		};
+
+		CopyRangeIf(ToTransformRange, FromTransformRange, EPCGPointNativeProperties::Transform);
+		CopyRangeIf(ToDensityRange, FromDensityRange, EPCGPointNativeProperties::Density);
+		CopyRangeIf(ToBoundsMinRange, FromBoundsMinRange, EPCGPointNativeProperties::BoundsMin);
+		CopyRangeIf(ToBoundsMaxRange, FromBoundsMaxRange, EPCGPointNativeProperties::BoundsMax);
+		CopyRangeIf(ToColorRange, FromColorRange, EPCGPointNativeProperties::Color);
+		CopyRangeIf(ToSteepnessRange, FromSteepnessRange, EPCGPointNativeProperties::Steepness);
+		CopyRangeIf(ToSeedRange, FromSeedRange, EPCGPointNativeProperties::Seed);
+		CopyRangeIf(ToMetadataEntryRange, FromMetadataEntryRange, EPCGPointNativeProperties::MetadataEntry);
 	}
 
 	To->DirtyCache();
+}
+
+void UPCGBasePointData::CopyPointsTo(UPCGBasePointData* To, int32 ReadStartIndex, int32 WriteStartIndex, int32 Count) const
+{
+	CopyPropertiesTo(To, ReadStartIndex, WriteStartIndex, Count, EPCGPointNativeProperties::All);
 }
 
 void UPCGBasePointData::CopyPointsFrom(const UPCGBasePointData* InData, const TArray<int32>& InDataIndices)
@@ -804,14 +842,14 @@ void UPCGBasePointData::CopyPoints(const UPCGBasePointData* From, UPCGBasePointD
 	{
 		const int32 PointIndex = bCopyAll ? Index : InDataIndices[Index];
 
-		ToTransformRange[PointIndex] = FromTransformRange[PointIndex];
-		ToSteepnessRange[PointIndex] = FromSteepnessRange[PointIndex];
-		ToDensityRange[PointIndex] = FromDensityRange[PointIndex];
-		ToBoundsMinRange[PointIndex] = FromBoundsMinRange[PointIndex];
-		ToBoundsMaxRange[PointIndex] = FromBoundsMaxRange[PointIndex];
-		ToColorRange[PointIndex] = FromColorRange[PointIndex];
-		ToMetadataEntryRange[PointIndex] = FromMetadataEntryRange[PointIndex];
-		ToSeedRange[PointIndex] = FromSeedRange[PointIndex];
+		ToTransformRange[Index] = FromTransformRange[PointIndex];
+		ToSteepnessRange[Index] = FromSteepnessRange[PointIndex];
+		ToDensityRange[Index] = FromDensityRange[PointIndex];
+		ToBoundsMinRange[Index] = FromBoundsMinRange[PointIndex];
+		ToBoundsMaxRange[Index] = FromBoundsMaxRange[PointIndex];
+		ToColorRange[Index] = FromColorRange[PointIndex];
+		ToMetadataEntryRange[Index] = FromMetadataEntryRange[PointIndex];
+		ToSeedRange[Index] = FromSeedRange[PointIndex];
 	}
 
 	To->DirtyCache();

@@ -26,7 +26,7 @@ public:
 		const TConstPCGValueRange<T> RangeA = PointDataA->GetConstValueRange<T>(NativeProperty);
 		const TConstPCGValueRange<T> RangeB = PointDataB->GetConstValueRange<T>(NativeProperty);
 
-		UTEST_EQUAL(PCG_FMT("RangeA.Num() == RangeB.Num()", *StaticEnum<EPCGPointNativeProperties>()->GetNameStringByValue((int64)NativeProperty)), RangeA.Num(), RangeB.Num());
+		UTEST_EQUAL("RangeA.Num() == RangeB.Num()", RangeA.Num(), RangeB.Num());
 
 		for (int32 i = 0; i < RangeA.Num(); ++i)
 		{

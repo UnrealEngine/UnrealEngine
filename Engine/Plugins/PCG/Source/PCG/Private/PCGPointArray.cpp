@@ -151,16 +151,47 @@ bool FPCGPointArray::Serialize(FArchive& Ar)
 	return true;
 }
 
-void FPCGPointArray::CopyPointsTo(FPCGPointArray& OutPointArray, int32 StartReadIndex, int32 StartWriteIndex, int32 Count) const
+void FPCGPointArray::CopyPropertiesTo(FPCGPointArray& OutPointArray, int32 StartReadIndex, int32 StartWriteIndex, int32 Count, EPCGPointNativeProperties Properties) const
 {
-	Transform.CopyTo(OutPointArray.Transform, StartReadIndex, StartWriteIndex, Count);
-	Density.CopyTo(OutPointArray.Density, StartReadIndex, StartWriteIndex, Count);
-	BoundsMin.CopyTo(OutPointArray.BoundsMin, StartReadIndex, StartWriteIndex, Count);
-	BoundsMax.CopyTo(OutPointArray.BoundsMax, StartReadIndex, StartWriteIndex, Count);
-	Color.CopyTo(OutPointArray.Color, StartReadIndex, StartWriteIndex, Count);
-	Steepness.CopyTo(OutPointArray.Steepness, StartReadIndex, StartWriteIndex, Count);
-	Seed.CopyTo(OutPointArray.Seed, StartReadIndex, StartWriteIndex, Count);
-	MetadataEntry.CopyTo(OutPointArray.MetadataEntry, StartReadIndex, StartWriteIndex, Count);
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Transform))
+	{
+		Transform.CopyTo(OutPointArray.Transform, StartReadIndex, StartWriteIndex, Count);
+	}
+
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Density))
+	{
+		Density.CopyTo(OutPointArray.Density, StartReadIndex, StartWriteIndex, Count);
+	}
+
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::BoundsMin))
+	{
+		BoundsMin.CopyTo(OutPointArray.BoundsMin, StartReadIndex, StartWriteIndex, Count);
+	}
+
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::BoundsMax))
+	{
+		BoundsMax.CopyTo(OutPointArray.BoundsMax, StartReadIndex, StartWriteIndex, Count);
+	}
+
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Color))
+	{
+		Color.CopyTo(OutPointArray.Color, StartReadIndex, StartWriteIndex, Count);
+	}
+
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Steepness))
+	{
+		Steepness.CopyTo(OutPointArray.Steepness, StartReadIndex, StartWriteIndex, Count);
+	}
+
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::Seed))
+	{
+		Seed.CopyTo(OutPointArray.Seed, StartReadIndex, StartWriteIndex, Count);
+	}
+
+	if (EnumHasAllFlags(Properties, EPCGPointNativeProperties::MetadataEntry))
+	{
+		MetadataEntry.CopyTo(OutPointArray.MetadataEntry, StartReadIndex, StartWriteIndex, Count);
+	}
 }
 
 EPCGPointNativeProperties FPCGPointArray::GetAllocatedProperties() const

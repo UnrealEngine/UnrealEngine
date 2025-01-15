@@ -86,21 +86,24 @@ public:
 	FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies);
 
 	/** General job scheduling
-	*  @param InOperation:               Callback that takes a Context as argument and returns true if the task is done, false otherwise
-	*  @param InSourceComponent:         PCG component associated with this task. Can be null.
-	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
-	*  @param TaskDataDependencies:      Task will wait on these tasks to execute and will take their output data as input.
+	*  @param InOperation:                Callback that takes a Context as argument and returns true if the task is done, false otherwise
+	*  @param InSourceComponent:          PCG component associated with this task. Can be null.
+	*  @param TaskExecutionDependencies:  Task will wait on these tasks to execute and won't take their output data as input.
+	*  @param TaskDataDependencies:       Task will wait on these tasks to execute and will take their output data as input.
+	*  @param bSupportBasePointDataInput: When true, generic element will not convert input to UPCGPointData, this is false by default to preserver backward compatibility.
+	* 
 	*/
-	FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
+	FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput = false);
 
 	/** General job scheduling
-	*  @param InOperation:               Callback that takes a Context as argument and returns true if the task is done, false otherwise
-	*  @param InAbortOperation:          Callback that is called if the task is aborted (cancelled) before fully executed.
-	*  @param InSourceComponent:         PCG component associated with this task. Can be null.
-	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
-	*  @param TaskDataDependencies:      Task will wait on these tasks to execute and will take their output data as input.
+	*  @param InOperation:                Callback that takes a Context as argument and returns true if the task is done, false otherwise
+	*  @param InAbortOperation:           Callback that is called if the task is aborted (cancelled) before fully executed.
+	*  @param InSourceComponent:          PCG component associated with this task. Can be null.
+	*  @param TaskExecutionDependencies:  Task will wait on these tasks to execute and won't take their output data as input.
+	*  @param TaskDataDependencies:       Task will wait on these tasks to execute and will take their output data as input.
+	*  @param bSupportBasePointDataInput: When true, generic element will not convert input to UPCGPointData, this is false by default to preserver backward compatibility.
 	*/
-	FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
+	FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, UPCGComponent* InSourceComponent, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies, bool bSupportBasePointDataInput = false);
 
 	/** Gets data in the output results. Returns false if data is not ready. */
 	bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
@@ -358,6 +361,7 @@ public:
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
 
 class FPCGPreGraphElement : public IPCGElement
@@ -368,6 +372,7 @@ public:
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
 
 class FPCGGenericElement : public IPCGElement
@@ -389,6 +394,15 @@ public:
 	{
 		return new FPCGContext();
 	});
+
+	FPCGGenericElement(
+		TFunction<bool(FPCGContext*)> InOperation,
+		TFunction<void(FPCGContext*)> InAbortOperation,
+		bool bInSupportBasePointDataInput,
+		const FContextAllocator& InContextAllocator = (FContextAllocator)[](const FPCGDataCollection&, TWeakObjectPtr<UPCGComponent>, const UPCGNode*)
+	{
+		return new FPCGContext();
+	});
 	
 	virtual FPCGContext* Initialize(const FPCGDataCollection& InputData, TWeakObjectPtr<UPCGComponent> SourceComponent, const UPCGNode* Node) override;
 
@@ -401,6 +415,7 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual void AbortInternal(FPCGContext* Context) const override;
 	virtual bool IsCancellable() const override { return false; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return bSupportBasePointDataInput; }
 
 #if WITH_EDITOR
 	virtual bool ShouldLog() const override { return false; }
@@ -409,6 +424,7 @@ protected:
 private:
 	TFunction<bool(FPCGContext*)> Operation;
 	TFunction<void(FPCGContext*)> AbortOperation;
+	bool bSupportBasePointDataInput = false;
 
 	/** Creates a context object for this element. */
 	FContextAllocator ContextAllocator;

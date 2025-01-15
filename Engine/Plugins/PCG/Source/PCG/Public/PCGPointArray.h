@@ -27,7 +27,7 @@ struct FPCGPointArrayProperty
 {
 public:
 	/** Defined for serialization purposes(FPCGPointArray trait WithIdenticalViaEquality) */
-	bool operator==(const FPCGPointArrayProperty<T>& Other) const
+	[[nodiscard]] FORCEINLINE bool operator==(const FPCGPointArrayProperty<T>& Other) const
 	{
 		if (NumValues != Other.NumValues || Values.Num() != Other.Values.Num())
 		{
@@ -63,13 +63,13 @@ public:
 	}
 	
 	/** If 'Values' isn't currently allocated, allocate it and copy 'Value' at every index of 'Values[0, NumValues - 1]' */
-	void Allocate()
+	FORCEINLINE void Allocate()
 	{
 		SetNum(NumValues, /*bAllocate=*/true);
 	}
 
 	/** Set the 'NumValues', optionally allocating 'Values' */
-	void SetNum(int32 NewNum, bool bAllocate)
+	FORCEINLINE void SetNum(int32 NewNum, bool bAllocate)
 	{
 		NumValues = NewNum;
 
@@ -89,14 +89,19 @@ public:
 		}
 	};
 
+	FORCEINLINE int32 Num() const
+	{
+		return NumValues;
+	}
+
 	/** Free 'Values', effectively resets all values to 'Value' */
-	void Free()
+	FORCEINLINE void Free()
 	{
 		Values.Reset();
 	}
 
 	/** Set all values('Value/Values') to InValue */
-	void SetValue(const T& InValue)
+	FORCEINLINE void SetValue(const T& InValue)
 	{
 		for (int32 i = 0; i < Values.Num(); ++i)
 		{
@@ -106,7 +111,7 @@ public:
 	}
 
 	/** Return value at Index */
-	const T& GetValue(int32 Index) const
+	[[nodiscard]] FORCEINLINE const T& GetValue(int32 Index) const
 	{
 		ensure(Index >= 0 && Index < NumValues);
 		if (Values.Num() == 0)
@@ -118,7 +123,7 @@ public:
 	}
 
 	/** Move ranges of values(moves them back into the array).Used by the PCGAsync api */
-	void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
+	FORCEINLINE void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)
 	{
 		if (IsAllocated())
 		{
@@ -128,14 +133,14 @@ public:
 	}
 
 	/* Returns true if 'Values' is allocated */
-	bool IsAllocated() const
+	[[nodiscard]] FORCEINLINE bool IsAllocated() const
 	{
 		ensure(Values.Num() == 0 || Values.Num() == NumValues);
 		return Values.Num() != 0;
 	}
 
 	/** Returns a TArray copy of size NumValues */
-	TArray<T> GetCopy() const
+	[[nodiscard]] FORCEINLINE TArray<T> GetCopy() const
 	{
 		if (IsAllocated())
 		{
@@ -153,7 +158,7 @@ public:
 	}
 
 	/** Returns a TPCGValueRange<T> of NumValues and optionally allocate 'Values' */
-	TPCGValueRange<T> GetValueRange(bool bAllocate)
+	[[nodiscard]] FORCEINLINE TPCGValueRange<T> GetValueRange(bool bAllocate)
 	{
 		if (bAllocate)
 		{
@@ -165,17 +170,17 @@ public:
 	}
 
 	/** Returns a TConstPCGValueRange<T> of NumValues */
-	TConstPCGValueRange<T> GetConstValueRange() const
+	[[nodiscard]] FORCEINLINE TConstPCGValueRange<T> GetConstValueRange() const
 	{
 		return TConstPCGValueRange<T>(IsAllocated() ? MakeConstStridedView(Values) : MakeConstStridedView(sizeof(Value), &Value, 1), NumValues);
 	}
 		
-	SIZE_T GetSizeBytes() const
+	[[nodiscard]] FORCEINLINE SIZE_T GetSizeBytes() const
 	{
 		return Values.GetAllocatedSize() + sizeof(Value) + sizeof(NumValues) + sizeof(Values);
 	}
 
-	void Serialize(FArchive& Ar)
+	FORCEINLINE void Serialize(FArchive& Ar)
 	{
 		Ar << NumValues;
 		Ar << Value;
@@ -325,8 +330,11 @@ public:
 	// WithSerializer & WithIdenticalViaEquality needed for this struct to properly serialize
 	bool Serialize(FArchive& Ar);
 
-	void CopyPointsTo(FPCGPointArray& OutPointArray, int32 InStartReadIndex, int32 InStartWriteIndex, int32 Count) const;
+	void CopyPropertiesTo(FPCGPointArray& OutPointArray, int32 InStartReadIndex, int32 InStartWriteIndex, int32 Count, EPCGPointNativeProperties Properties) const;
+
 private:
+	friend class UPCGPointArrayData;
+	
 	FPCGPointArrayProperty<FTransform>	Transform;
 	FPCGPointArrayProperty<float>		Density;
 	FPCGPointArrayProperty<FVector>		BoundsMin;
