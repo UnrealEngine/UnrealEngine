@@ -4,16 +4,23 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "VerseVM/VVMLog.h"
 
 static float GVerseHangDetectionThresholdSeconds = 3.0f;
 static float GVerseHangDetectionThresholdSecondsDuringCook = 120.0f;
 static float GVerseHangDetectionThresholdSecondsWithAutoRTFMMemoryValidationEnabled = 120.0f;
 static bool GVerseHangDetectionDuringDebugging = false;
 
+static void OnVerseHangDetectionThresholdChanged()
+{
+	UE_LOG(LogVerseVM, Log, TEXT("Verse hang detection threshold changed to '%f'"), GVerseHangDetectionThresholdSeconds);
+}
+
 static FAutoConsoleVariableRef CVarVerseHangDetectionThreshold(
 	TEXT("verse.HangDetectionThresholdSeconds"),
 	GVerseHangDetectionThresholdSeconds,
 	TEXT("Maximum time a Verse script is permitted to run before a runtime error is triggered.\n"),
+	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable*) { OnVerseHangDetectionThresholdChanged(); }),
 	ECVF_Default);
 
 static FAutoConsoleVariableRef CVarVerseHangDetectionThresholdDuringCook(

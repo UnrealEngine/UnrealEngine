@@ -2,13 +2,13 @@
 
 #pragma once
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
 #include "Logging/LogMacros.h"
 #include "VVMUnreachable.h"
 
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseVM, Log, All);
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogVerseGC, Log, All);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #define V_DIE(Format, ...)                                      \
 	do                                                          \
