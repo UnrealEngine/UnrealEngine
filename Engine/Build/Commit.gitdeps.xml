@@ -86153,6 +86153,7 @@
     <File Name="Engine/Source/Runtime/BinkAudioDecoder/SDK/BinkAudio/Lib/binka_ue_decode_win64_static.lib" Hash="92c11266c269bfa90e97e37c212154eade4d723b" />
     <File Name="Engine/Source/Runtime/BinkAudioDecoder/SDK/BinkAudio/Lib/binka_ue_decode_winarm64_static.lib" Hash="2f8c0e448069dca329721c32e8127ccb60ff58a8" />
     <File Name="Engine/Source/Runtime/BinkAudioDecoder/SDK/BinkAudio/Lib/binka_ue_encode_win64_static.lib" Hash="67830ba4a2e57a609e9074c114200145e91cdf56" />
+    <File Name="Engine/Source/Runtime/BinkAudioDecoder/SDK/BinkAudio/Lib/binka_ue_encode_winarm64_static.lib" Hash="5dc4a636a1c70a3f945ef9aa413d5c7b7f883b9a" />
     <File Name="Engine/Source/Runtime/BinkAudioDecoder/SDK/BinkAudio/Lib/libbinka_ue_decode_ios_static.a" Hash="f3c5d675e345df9c481dc8b2d44ad0566137a24e" />
     <File Name="Engine/Source/Runtime/BinkAudioDecoder/SDK/BinkAudio/Lib/libbinka_ue_decode_ios_static_sim.a" Hash="72419e0e0522611cb19accf2552b85354d81eef8" />
     <File Name="Engine/Source/Runtime/BinkAudioDecoder/SDK/BinkAudio/Lib/libbinka_ue_decode_lnx64_static.a" Hash="46eb82365e308cf751862123218864301ceded18" />
@@ -129008,6 +129009,7 @@
     <Blob Hash="5dc17345ca7c911a69963d500f48013365ab4125" Size="24304" PackHash="5e3f2d1549cef4de499dd48cf5cebeda76f921ed" PackOffset="37537" />
     <Blob Hash="5dc1a70bdb07e0c283113165dacd542b377322cf" Size="251" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="464390" />
     <Blob Hash="5dc34d2b8d5f701ed5d36c060319afdddc8c3307" Size="137082" PackHash="7fe9b5ec8a7c2b4a98d46991db83291048f47de7" PackOffset="55283" />
+    <Blob Hash="5dc4a636a1c70a3f945ef9aa413d5c7b7f883b9a" Size="208146" PackHash="8948e8858c6957c7c63605373069ec9d5c0efd02" PackOffset="8" />
     <Blob Hash="5dc5d1dc912af5abd1b43880a2370b978c8e7cc6" Size="20480" PackHash="c8c545e6829f73fbf579206e6c8345246c7c9073" PackOffset="1879048" />
     <Blob Hash="5dc64b56f767170a12e09182de36a3a9f8af979d" Size="10837" PackHash="ea0c547600fdda4205939616c86d7164b0b38e44" PackOffset="832965" />
     <Blob Hash="5dc76ea7b9cffe57eb504121fefaf960887b9800" Size="150" PackHash="e5a01027d8b451fd895b62de540392b558e8ea5e" PackOffset="25367" />
@@ -175167,6 +175169,7 @@
     <Pack Hash="89320817835baf2f24f1bebc0827c32adcdc9438" Size="2092029" CompressedSize="1595751" RemotePath="UnrealEngine-38407098" />
     <Pack Hash="893471edcb51d0a107efe620c9043260a7175e8d" Size="10985528" CompressedSize="4584135" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="893bb3934e7beee9806dcf6a764d8e05c5399e22" Size="53248562" CompressedSize="19634324" RemotePath="UnrealEngine-36427299" />
+    <Pack Hash="8948e8858c6957c7c63605373069ec9d5c0efd02" Size="208154" CompressedSize="80136" RemotePath="UnrealEngine-39209589" />
     <Pack Hash="8949914508f277a06c20f04fdc6941654dc13b3f" Size="2095624" CompressedSize="842522" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="894f629786b38b81918a3c1eb6981caa71c11e49" Size="42808840" CompressedSize="16487420" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="895bb155121ddc9f895f3883f7708392445326ea" Size="1746996" CompressedSize="406711" RemotePath="UnrealEngine-25357016" />

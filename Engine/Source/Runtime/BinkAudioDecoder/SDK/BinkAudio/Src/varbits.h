@@ -171,7 +171,15 @@ RADDEFFUNC void VarBitsCopy(VARBITS* dest,VARBITS* src,U32 size);
 
   #ifdef _MSC_VER
 
-    #define getbitlevelvar(n) (U32) (32 - _arm_clz(n))
+    #ifdef _M_ARM64
+
+        #define getbitlevelvar(n) (U32) (32 - _CountLeadingZeros(n)) 
+
+    #else
+
+       #define getbitlevelvar(n) (U32) (32 - _arm_clz(n))
+
+    #endif
 
   #else
 
