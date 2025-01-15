@@ -17,26 +17,6 @@ UCustomizableSkeletalComponent::UCustomizableSkeletalComponent()
 }
 
 
-#if WITH_EDITOR
-void UCustomizableSkeletalComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	if (!PropertyChangedEvent.MemberProperty)
-	{
-		return;
-	}
-	
-	const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
-
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCustomizableSkeletalComponent, ComponentName))
-	{
-		SetComponentName(ComponentName);
-	}
-}
-#endif
-
-
 UCustomizableSkeletalComponentPrivate::UCustomizableSkeletalComponentPrivate()
 {
 	InstanceUsage = CreateDefaultSubobject<UCustomizableObjectInstanceUsage>(TEXT("InstanceUsage"));
@@ -103,14 +83,13 @@ USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetAttachedSkeletalMesh() 
 
 void UCustomizableSkeletalComponent::SetComponentName(const FName& Name)
 {
-	ComponentIndex = INDEX_NONE;
 	ComponentName = Name;
 }
 
 
 FName UCustomizableSkeletalComponent::GetComponentName() const
 {
-	if (ComponentIndex == INDEX_NONE)
+	if (!ComponentName.IsNone())
 	{
 		return ComponentName;	
 	}

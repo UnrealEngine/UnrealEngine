@@ -28,7 +28,7 @@ public:
 	/** This component index refers to the object list of components 
 	* DEPRECATED: Use FNames instead with Get/SetComponentName
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = CustomizableSkeletalComponent)
+	UPROPERTY(BlueprintReadWrite, Category = CustomizableSkeletalComponent)
 	int32 ComponentIndex;
 
 private:
@@ -54,13 +54,10 @@ private:
 	TObjectPtr<UCustomizableSkeletalComponentPrivate> Private;
 
 public:
+	
 	UCustomizableSkeletalComponent();
 	
-	// UObject interface
 protected:
-#if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
 
 	// USceneComponent interface
 	virtual void OnAttachmentChanged() override;
