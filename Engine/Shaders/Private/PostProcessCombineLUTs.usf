@@ -346,37 +346,26 @@ float4 CombineLUTsCommon(float2 InUV, uint InLayerIndex)
 		OutDeviceColor = LinearTo709Branchless( OutputGamutColor );
 	}
 
-	// ACES 1000nit transform with PQ/2084 encoding, user specified gamut 
-	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB)
+	// ACES transform with PQ/2084 encoding, user specified gamut 
+	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084)
 	{		
-		// 1000 nit ODT
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
-		float3 ODTColor = ACESOutputTransforms1000( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
+		float3 ODTColor = ACESOutputTransform( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
 
-		// Convert from AP1 to specified output gamut except for ScRGB as it might contain negative values. 
-		// In this case, the AP1->output conversion happens through ST2084ToScRGB in the tonemap function
-		if( GetOutputDevice() != TONEMAPPER_OUTPUT_ACES1000nitScRGB )
-		{
-			ODTColor = mul(AP1_2_Output, ODTColor);
-		}
+		ODTColor = mul(AP1_2_Output, ODTColor);
 
 		// Apply conversion to ST-2084 (Dolby PQ)
 		OutDeviceColor = LinearToST2084( ODTColor );
 	}
 
-	// ACES 2000nit transform with PQ/2084 encoding, user specified gamut 
-	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitST2084 || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
+	// ACES transform with PQ/2084 encoding, AP1 gamut
+	else if( GetOutputDevice() == TONEMAPPER_OUTPUT_ACES1000nitScRGB || GetOutputDevice() == TONEMAPPER_OUTPUT_ACES2000nitScRGB)
 	{		
-		// 2000 nit ODT
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
-		float3 ODTColor = ACESOutputTransforms2000( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
+		float3 ODTColor = ACESOutputTransform( GradedColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
 
-		// Convert from AP1 to specified output gamut except for ScRGB as it might contain negative values. 
+		// No conversion from AP1 to specified output gamut for ScRGB as it might contain negative values. 
 		// In this case, the AP1->output conversion happens through ST2084ToScRGB in the tonemap function
-		if ( GetOutputDevice() != TONEMAPPER_OUTPUT_ACES2000nitScRGB)
-		{
-			ODTColor = mul(AP1_2_Output, ODTColor);
-		}
 
 		// Apply conversion to ST-2084 (Dolby PQ)
 		OutDeviceColor = LinearToST2084( ODTColor );
