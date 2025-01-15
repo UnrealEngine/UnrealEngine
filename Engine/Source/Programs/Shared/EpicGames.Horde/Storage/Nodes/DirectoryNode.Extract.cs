@@ -178,7 +178,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="logger"></param>
 		/// <param name="cancellationToken"></param>
 		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
-		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken)
+		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken = default)
 			=> ExtractAsync(directoryRef, directoryInfo, new ExtractOptions(), logger, cancellationToken);
 
 		/// <summary>
@@ -190,7 +190,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
-		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, IProgress<IExtractStats>? progress, ILogger logger, CancellationToken cancellationToken)
+		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, IProgress<IExtractStats>? progress, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			return ExtractAsync(directoryRef, directoryInfo, new ExtractOptions { Progress = progress }, logger, cancellationToken);
 		}
@@ -205,7 +205,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
-		public static async Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, IProgress<IExtractStats>? progress, TimeSpan frequency, ILogger logger, CancellationToken cancellationToken)
+		public static async Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, IProgress<IExtractStats>? progress, TimeSpan frequency, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			DirectoryNode directoryNode = await directoryRef.ReadBlobAsync(cancellationToken);
 			await ExtractAsync(directoryNode, directoryInfo, new ExtractOptions { Progress = progress, ProgressUpdateFrequency = frequency }, logger, cancellationToken);
@@ -218,8 +218,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="directoryInfo">Direcotry to write to</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
-		public static Task ExtractAsync(this DirectoryNode directoryNode, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken)
+		public static Task ExtractAsync(this DirectoryNode directoryNode, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken = default)
 			=> ExtractAsync(directoryNode, directoryInfo, new ExtractOptions(), logger, cancellationToken);
 
 		/// <summary>
@@ -230,7 +229,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="options">Options for the download</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static async Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ExtractOptions? options, ILogger logger, CancellationToken cancellationToken)
+		public static async Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ExtractOptions? options, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			DirectoryNode directoryNode = await directoryRef.ReadBlobAsync(cancellationToken);
 			await ExtractAsync(directoryNode, directoryInfo, options, logger, cancellationToken);
@@ -244,7 +243,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="options">Options for the download</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static async Task ExtractAsync(this DirectoryNode directoryNode, DirectoryInfo directoryInfo, ExtractOptions? options, ILogger logger, CancellationToken cancellationToken)
+		public static async Task ExtractAsync(this DirectoryNode directoryNode, DirectoryInfo directoryInfo, ExtractOptions? options, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			options ??= new ExtractOptions();
 

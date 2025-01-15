@@ -97,7 +97,7 @@ namespace Horde.Commands.Archives
 				List<FileInfo> fileInfos = files.ConvertAll(x => x.ToFileInfo());
 				UpdateStatsLogger updateStatsLogger = new UpdateStatsLogger(files.Count, fileInfos.Sum(x => x.Length), logger);
 
-				IHashedBlobRef<DirectoryNode> nodeRef = await writer.WriteFilesAsync(baseDir.ToDirectoryInfo(), fileInfos, options, updateStatsLogger, CancellationToken.None);
+				IHashedBlobRef<DirectoryNode> nodeRef = await writer.AddFilesAsync(baseDir.ToDirectoryInfo(), fileInfos, options, updateStatsLogger, CancellationToken.None);
 
 				await writer.FlushAsync();
 

@@ -235,7 +235,7 @@ namespace AutomationTool.Tasks
 						Logger.LogInformation(ex, "Unable to read previous artifact: {Message}", ex.Message);
 					}
 
-					rootRef = await dedupeWriter.WriteFilesAsync(baseDir, files);
+					rootRef = await dedupeWriter.AddFilesAsync(baseDir, files);
 
 					StorageStats stats = dedupeWriter.GetStats();
 					Logger.LogInformation("Stats:");
@@ -243,7 +243,7 @@ namespace AutomationTool.Tasks
 				}
 				else
 				{
-					rootRef = await blobWriter.WriteFilesAsync(baseDir, files);
+					rootRef = await blobWriter.AddFilesAsync(baseDir, files);
 				}
 			}
 			double uploadTimeSecs = timer.Elapsed.TotalSeconds;

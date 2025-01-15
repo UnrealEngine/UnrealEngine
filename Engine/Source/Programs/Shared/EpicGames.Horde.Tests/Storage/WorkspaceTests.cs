@@ -74,7 +74,7 @@ namespace EpicGames.Horde.Tests.Storage
 			DirectoryInfo tempDir = CreateTempDirectory();
 			await input.ExtractAsync(tempDir, new ExtractOptions(), NullLogger.Instance, default);
 
-			IHashedBlobRef<DirectoryNode> output = await blobWriter.WriteFilesAsync(new DirectoryReference(tempDir), null, null, default);
+			IHashedBlobRef<DirectoryNode> output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);
 			await AssertContentsEqualAsync(input, output);
 		}
 
@@ -101,7 +101,7 @@ namespace EpicGames.Horde.Tests.Storage
 			Assert.AreEqual(0, updateStats.NumBytesReused);
 			Assert.AreEqual(0, updateStats.NumBytesDownloaded);
 
-			IHashedBlobRef<DirectoryNode> output = await blobWriter.WriteFilesAsync(new DirectoryReference(tempDir), null, null, default);
+			IHashedBlobRef<DirectoryNode> output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);
 			await AssertContentsEqualAsync(initialState, output);
 		}
 
@@ -128,7 +128,7 @@ namespace EpicGames.Horde.Tests.Storage
 			}
 			await ws.SyncAsync(WorkspaceLayerId.Default, updatedState, null);
 
-			IHashedBlobRef<DirectoryNode> output = await blobWriter.WriteFilesAsync(new DirectoryReference(tempDir), null, null, default);
+			IHashedBlobRef<DirectoryNode> output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);
 			await AssertContentsEqualAsync(updatedState, output);
 		}
 
@@ -156,7 +156,7 @@ namespace EpicGames.Horde.Tests.Storage
 			}
 			await ws.SyncAsync(WorkspaceLayerId.Default, updatedState, null);
 
-			IHashedBlobRef<DirectoryNode> output = await blobWriter.WriteFilesAsync(new DirectoryReference(tempDir), null, null, default);
+			IHashedBlobRef<DirectoryNode> output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);
 			await AssertContentsEqualAsync(updatedState, output);
 		}
 
@@ -210,7 +210,7 @@ namespace EpicGames.Horde.Tests.Storage
 			Assert.AreEqual(stats.NumBytesDownloaded, 0);
 
 			// Check it's still the same
-			IHashedBlobRef<DirectoryNode> output = await blobWriter.WriteFilesAsync(new DirectoryReference(tempDir), null, null, default);
+			IHashedBlobRef<DirectoryNode> output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);
 			await AssertContentsEqualAsync(initialState, output);
 
 			// Remove layer A
@@ -220,7 +220,7 @@ namespace EpicGames.Horde.Tests.Storage
 			Assert.AreEqual(stats.NumBytesDownloaded, 0);
 
 			// Check it's empty
-			output = await blobWriter.WriteFilesAsync(new DirectoryReference(tempDir), null, null, default);
+			output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);
 			await AssertContentsEqualAsync(emptyState, output);
 		}
 
@@ -261,7 +261,7 @@ namespace EpicGames.Horde.Tests.Storage
 			WorkspaceSyncStats syncStats = new WorkspaceSyncStats();
 			await ws.SyncAsync(WorkspaceLayerId.Default, updatedState, stats: syncStats);
 
-			IHashedBlobRef<DirectoryNode> output = await blobWriter.WriteFilesAsync(new DirectoryReference(tempDir), null, null, default);
+			IHashedBlobRef<DirectoryNode> output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);
 			await AssertContentsEqualAsync(updatedState, output);
 
 			Assert.AreEqual(3, syncStats.NumFilesMoved);

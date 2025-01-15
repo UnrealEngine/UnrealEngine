@@ -33,7 +33,7 @@ class ToolUpload(IHordeClient hordeClient) : Command
 		IHashedBlobRef<DirectoryNode> target;
 		await using (IBlobWriter writer = storageNamespace.CreateBlobWriter(ToolId.ToString(), null))
 		{
-			target = await writer.WriteFilesAsync(InputDir);
+			target = await writer.AddFilesAsync(InputDir);
 		}
 		
 		using HordeHttpClient httpClient = hordeClient.CreateHttpClient();
