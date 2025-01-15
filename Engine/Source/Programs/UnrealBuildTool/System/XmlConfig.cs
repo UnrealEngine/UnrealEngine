@@ -76,6 +76,11 @@ namespace UnrealBuildTool
 			// Find all the configurable types
 			List<Type> configTypes = FindConfigurableTypes();
 
+			if (projectRootDirectory == null)
+			{
+				logger.LogDebug("No project directory provided for project scope BuildConfiguration.xml resolution.");
+			}
+
 			// Update the cache if necessary
 			if (overrideCacheFile != null)
 			{
@@ -117,6 +122,7 @@ namespace UnrealBuildTool
 					FileReference projectRootConfigLocation = FileReference.Combine(projectRootDirectory, "Saved", "UnrealBuildTool", "BuildConfiguration.xml");
 					if (!FileReference.Exists(projectRootConfigLocation))
 					{
+						logger.LogDebug("No project scope config file at {ProjectRootConfigLocation}. Creating default.", projectRootConfigLocation.FullName);
 						CreateDefaultConfigFile(projectRootConfigLocation);
 					}
 
@@ -162,6 +168,7 @@ namespace UnrealBuildTool
 						new Dictionary<Type, Dictionary<XmlConfigData.TargetMember, XmlConfigData.ValueInfo>>();
 					foreach (FileReference inputFile in inputFileLocations)
 					{
+						logger.LogDebug("Reading configuration file from: {Location}", inputFile.FullName);
 						if (!TryReadFile(inputFile, categoryToFields, typeToValues, schema, logger))
 						{
 							throw new BuildException("Failed to properly read XML file : {0}", inputFile.FullName);
