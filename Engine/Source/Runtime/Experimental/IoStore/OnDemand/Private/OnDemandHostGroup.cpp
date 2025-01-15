@@ -57,7 +57,7 @@ FAnsiStringView FOnDemandHostGroup::Host(int32 Index) const
 	return Impl->HostUrls.IsEmpty() ? FAnsiStringView() : Impl->HostUrls[Index];
 }
 
-FAnsiStringView FOnDemandHostGroup::CycleHost(int32& InOutIndex)
+FAnsiStringView FOnDemandHostGroup::CycleHost(int32& InOutIndex) const
 {
 	InOutIndex = (InOutIndex + 1) % Impl->HostUrls.Num();
 	return Host(InOutIndex);

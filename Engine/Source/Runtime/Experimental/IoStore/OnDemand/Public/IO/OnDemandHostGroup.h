@@ -29,7 +29,7 @@ public:
 	/** Get the URL at the specified index. */
 	UE_API FAnsiStringView Host(int32 Index) const;
 	/** Get the next available host starting from the specified index. */
-	UE_API FAnsiStringView CycleHost(int32& InOutIndex);
+	UE_API FAnsiStringView CycleHost(int32& InOutIndex) const;
 	/** Set the primary host URL. */
 	UE_API void SetPrimaryHost(int32 Index);
 	/** Get the primary host URL. */
