@@ -79,11 +79,9 @@ class _Cleaner(object):
 
         if os.name == "nt":
             sp.Popen(
-                ("cmd.exe", "/c", "rd", "/q/s", str(self._rubbish_dir)),
+                ("cmd.exe", "/d/c", "rd", "/q/s", str(self._rubbish_dir)),
                 stdout=sp.DEVNULL,
-                stderr=sp.DEVNULL
-                )
-            pass
+                stderr=sp.DEVNULL)
         else:
             if self._rubbish_dir.is_dir() and self._rubbish_dir != "/": # paranoia!
                 sp.Popen(

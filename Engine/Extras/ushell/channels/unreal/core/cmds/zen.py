@@ -329,7 +329,8 @@ class ImportSnapshot(unreal.zencmd.ZenUtilityBaseCmd):
         if not self.add_args_from_descriptor(snapshot, args):
             return False
 
-        if snapshot['type'] == 'cloud':
+        snapshot_type = snapshot['type']
+        if snapshot_type == 'cloud' or snapshot_type == 'builds':
             if not self.refresh_zen_token():
                 return False
 
