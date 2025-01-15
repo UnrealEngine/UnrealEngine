@@ -75,6 +75,7 @@ namespace Chaos
 	namespace CVars
 	{
 		extern CHAOS_API bool bChaosConvexSimplifyUnion;
+		extern bool bChaosEnableOverrideSingleParticleTypeToCluster;
 	}
 
 	template <typename TProxy=FGeometryCollectionPhysicsProxy>
@@ -1098,6 +1099,13 @@ namespace Chaos
 
 		if (!ensureMsgf(MChildren.Contains(ClusteredParticle), TEXT("Removing Cluster that does not exist!")))
 		{
+			return ActivatedChildren;
+		}
+
+		if (CVars::bChaosEnableOverrideSingleParticleTypeToCluster)
+		{
+			// early out so components that are added from static and skeletal meshes that rely on SingleParticlePhysicsProxy will not fall to pieces immediately!
+			// TODO: This means they are currently unbreakable which is currently ok, but we may need them to have damage in the future
 			return ActivatedChildren;
 		}
 

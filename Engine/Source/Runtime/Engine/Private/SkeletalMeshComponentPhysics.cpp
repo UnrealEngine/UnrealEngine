@@ -1622,6 +1622,11 @@ bool USkeletalMeshComponent::ShouldCreatePhysicsState() const
 	return bShouldCreatePhysicsState;
 }
 
+bool USkeletalMeshComponent::HasValidPhysicsState() const
+{
+	return !Bodies.IsEmpty();
+}
+
 void USkeletalMeshComponent::OnCreatePhysicsState()
 {
 	// Init physics

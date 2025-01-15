@@ -2121,7 +2121,7 @@ int32 FChaosEngineInterface::GetAllShapes_AssumedLocked(const FPhysicsActorHandl
 	return GetAllShapesInternalImp_AssumedLocked(InActorHandle,OutShapes);
 }
 
-void FChaosEngineInterface::CreateActor(const FActorCreationParams& InParams,FPhysicsActorHandle& Handle)
+void FChaosEngineInterface::CreateActor(const FActorCreationParams& InParams,FPhysicsActorHandle& Handle, UObject* InOwner)
 {
 	LLM_SCOPE(ELLMTag::ChaosActor);
 	using namespace Chaos;
@@ -2199,7 +2199,7 @@ void FChaosEngineInterface::CreateActor(const FActorCreationParams& InParams,FPh
 		Particle->SetSpatialIdx(SpatialIndex);
 	}
 
-	Handle = Chaos::FSingleParticlePhysicsProxy::Create(MoveTemp(Particle));
+	Handle = Chaos::FSingleParticlePhysicsProxy::Create(MoveTemp(Particle), InOwner);
 	Chaos::FRigidBodyHandle_External& Body_External = Handle->GetGameThreadAPI();
 
 	// Set up the new particle's game-thread data. This will be sent to physics-thread when

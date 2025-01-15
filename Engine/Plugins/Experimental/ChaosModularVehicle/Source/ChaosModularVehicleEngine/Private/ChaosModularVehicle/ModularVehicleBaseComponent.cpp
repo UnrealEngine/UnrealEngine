@@ -12,6 +12,7 @@
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PhysicsEngine/ClusterUnionComponent.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/PlayerController.h"
@@ -21,6 +22,8 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 
 #include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 
@@ -268,7 +271,7 @@ void UModularVehicleBaseComponent::CacheRootPhysicsObject(IPhysicsProxyBase* Pro
 	}
 }
 
-void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut)
+void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent* ParentComponent, USceneComponent* AttachedComponent, int ParentIndex, int InTransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut)
 {
 	using namespace Chaos;
 	if (AttachedComponent == nullptr || ClusterUnionComponent == nullptr)
@@ -281,14 +284,58 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 		CacheRootPhysicsObject(GetPhysicsProxy());
 	}
 
-	UE_LOG(LogModularBase, Log, TEXT("CreateAssociatedSimComponents Attaching %s, TransformIndex %d"), *AttachedComponent->GetName(), TransformIndex);
+	UE_LOG(LogModularBase, Log, TEXT("CreateAssociatedSimComponents Attaching %s, TransformIndex %d"), *AttachedComponent->GetName(), InTransformIndex);
 
 	TArray<Chaos::FClusterUnionChildData> ChildParticles = ClusterUnionComponent->GetPhysicsProxy()->GetSyncedData_External().ChildParticles;
+
+	int TransformIndex = InTransformIndex;
 
 	ensure(TransformIndex < ChildParticles.Num());
 
 	if (IVehicleSimBaseComponentInterface* ComponentInterface = Cast<IVehicleSimBaseComponentInterface>(AttachedComponent))
 	{
+
+		// if we find the parent is a skeletal mesh then the indices are ...
+		if (ParentComponent)
+		{
+			if (USkeletalMeshComponent* SKMComponent = Cast<USkeletalMeshComponent>(ParentComponent))
+			{
+				const FName BoneName = ComponentInterface->GetBoneName();
+
+				int32 BodyBoneIndex = INDEX_NONE;
+
+				for (int32 ArrayIndex = 0; ArrayIndex < SKMComponent->Bodies.Num(); ArrayIndex++)
+				{
+					// Get body index of bone
+					if (SKMComponent->Bodies[ArrayIndex] && SKMComponent->Bodies[ArrayIndex]->IsValidBodyInstance())
+					{
+						const FName BodyName = SKMComponent->Bodies[ArrayIndex]->GetBodySetup()->BoneName;
+
+						if (BodyName == BoneName)
+						{
+							BodyBoneIndex = ArrayIndex;
+							break;
+						}
+
+					}
+				}
+
+				if (BodyBoneIndex != INDEX_NONE)
+				{
+					TransformIndex = InTransformIndex + BodyBoneIndex;
+				}
+
+			}
+			else
+			{
+				TransformIndex = InTransformIndex;
+			}
+
+		}
+
+		ensure(TransformIndex < ChildParticles.Num());
+
+
 		FTransform ClusterUnionComponentTransform = ClusterUnionComponent->GetComponentTransform();
 		FTransform ComponentTransform = AttachedComponent->GetComponentTransform().GetRelativeTransform(ClusterUnionComponentTransform);
 
@@ -337,7 +384,7 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 		{
 			// if bone already exists then use that (seperate wheel and suspension modules can share same bone)
 
-			int FoundIndex = -1;
+			int FoundIndex = INDEX_NONE;
 			if (ComponentBoneName != NAME_None)
 			{
 				for (int I = 0; I < ModuleAnimationSetups.Num(); I++)
@@ -351,7 +398,7 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 			}
 
 			const FVector& ComponentAnimationOffset = ComponentInterface->GetAnimationOffset();
-			if (FoundIndex != -1)
+			if (FoundIndex != INDEX_NONE)
 			{
 				NewModule->SetAnimationData(ComponentBoneName, ComponentAnimationOffset, FoundIndex);
 			}
@@ -382,7 +429,7 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 	{
 		if (IVehicleSimBaseComponentInterface* ChildSimComponent = Cast<IVehicleSimBaseComponentInterface>(Child))
 		{
-			CreateAssociatedSimComponents(Child, ParentIndex, TransformIndex, TreeUpdatesOut);
+			CreateAssociatedSimComponents(AttachedComponent, Child, ParentIndex, TransformIndex, TreeUpdatesOut);
 		}
 	}
 
@@ -454,7 +501,7 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 		{
 			// if bone already exists then use that (seperate wheel and suspension modules can share same bone)
 
-			int FoundIndex = -1;
+			int FoundIndex = INDEX_NONE;
 			for (int I = 0; I < ModuleAnimationSetups.Num(); I++)
 			{
 				if (ModuleAnimationSetups[I].BoneName == ComponentBoneName)
@@ -465,7 +512,7 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 			}
 
 			const FVector& ComponentAnimationOffset = ComponentInterface->GetAnimationOffset();
-			if (FoundIndex != -1)
+			if (FoundIndex != INDEX_NONE)
 			{
 				NewModule->SetAnimationData(ComponentBoneName, ComponentAnimationOffset, FoundIndex);
 			}
@@ -597,7 +644,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 		}
 		else
 		{
-			AddGeometryCollectionsFromOwnedActor();
+			AddComponentsFromOwnedActor();
 		}
 	}
 
@@ -1113,7 +1160,7 @@ void UModularVehicleBaseComponent::AddComponentToSimulationImpl(UPrimitiveCompon
 		int ParentID = FindParentsLastSimComponent(InComponent);
 
 		Chaos::FSimTreeUpdates LatestTreeUpdates;
-		CreateAssociatedSimComponents(InComponent, ParentID, NextTransformIndex, LatestTreeUpdates);
+		CreateAssociatedSimComponents(nullptr, InComponent, ParentID, NextTransformIndex, LatestTreeUpdates);
 
 		Chaos::FSimTreeUpdates* NextTreeUpdates = nullptr;
 		if (LastComponentAddIndex + 1 == ComponentAddOrder)
@@ -1129,7 +1176,13 @@ void UModularVehicleBaseComponent::AddComponentToSimulationImpl(UPrimitiveCompon
 			PendingTreeUpdates.Add(InComponent, MoveTemp(LatestTreeUpdates));
 		}
 
-		NextTransformIndex++;
+		int Size = 1; // for UStaticMeshComponent && UGeometryCollectionComponent cases
+		if (USkeletalMeshComponent* SKMComponent = Cast<USkeletalMeshComponent>(InComponent))
+		{
+			Size = SKMComponent->Bodies.Num();
+		}
+
+		NextTransformIndex += Size;
 	}
 }
 
@@ -1311,6 +1364,45 @@ void UModularVehicleBaseComponent::DestroyVehicleSim()
 
 }
 
+
+void UModularVehicleBaseComponent::AddComponentToCluster(USceneComponent* Component)
+{
+	TArray<int32> BoneIds;
+
+	if (UGeometryCollectionComponent* GCComponent = Cast<UGeometryCollectionComponent>(Component))
+	{
+		BoneIds.Add(0);
+
+		UE_LOG(LogModularBase, Log, TEXT("AddComponentToCluster: Geometry Collection"));
+		ClusterUnionComponent->AddComponentToCluster(GCComponent, BoneIds);
+	}
+
+	if (UStaticMeshComponent* SMComponent = Cast<UStaticMeshComponent>(Component))
+	{
+		if (SMComponent->HasValidPhysicsState())
+		{
+			BoneIds.Add(0);
+
+			UE_LOG(LogModularBase, Log, TEXT("AddComponentToCluster: Static Mesh"));
+			ClusterUnionComponent->AddComponentToCluster(SMComponent, BoneIds);
+		}
+	}
+
+	if (USkeletalMeshComponent* SKMComponent = Cast<USkeletalMeshComponent>(Component))
+	{
+		for (int I = 0; I < SKMComponent->Bodies.Num(); I++)
+		{
+			BoneIds.Add(I);
+		}
+		if (BoneIds.Num() > 0)
+		{
+			UE_LOG(LogModularBase, Log, TEXT("AddComponentToCluster: Skeletal Mesh"));
+			ClusterUnionComponent->AddComponentToCluster(SKMComponent, BoneIds);
+		}
+	}
+}
+
+
 void UModularVehicleBaseComponent::AddOverlappingComponentsToCluster()
 {
 	//if (UWorld* World = GetWorld())
@@ -1339,7 +1431,7 @@ void UModularVehicleBaseComponent::AddOverlappingComponentsToCluster()
 	//}
 }
 
-bool UModularVehicleBaseComponent::AddGeometryCollectionsFromOwnedActor()
+bool UModularVehicleBaseComponent::AddComponentsFromOwnedActor()
 {
 	bool bSuccess = false;
 
@@ -1355,11 +1447,7 @@ bool UModularVehicleBaseComponent::AddGeometryCollectionsFromOwnedActor()
 
 			for (USceneComponent* Component : ChildComponents)
 			{
-				if (UGeometryCollectionComponent* GCComponent = Cast<UGeometryCollectionComponent>(Component))
-				{
-					ClusterUnionComponent->AddComponentToCluster(GCComponent, BoneIds);
-					bSuccess = true;
-				}
+				AddComponentToCluster(Component);
 			}
 		}
 	}

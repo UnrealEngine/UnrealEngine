@@ -132,7 +132,7 @@ public:
 	void ProduceInput(int32 PhysicsStep, int32 NumSteps);
 
 	// Create sim components hierarchy from parent component - used by original cluster code union path
-	virtual void CreateAssociatedSimComponents(USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+	virtual void CreateAssociatedSimComponents(USceneComponent* ParentComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
 
 	// Create sim components in hierarchy from parent component - used by code path that does not rely on cluster union
 	virtual void CreateIndependentSimComponents(USceneComponent* RootComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
@@ -291,7 +291,8 @@ protected:
 	void DestroyVehicleSim();
 	void UpdatePhysicalProperties();
 	void AddOverlappingComponentsToCluster();
-	bool AddGeometryCollectionsFromOwnedActor();
+	void AddComponentToCluster(USceneComponent* Component);
+	bool AddComponentsFromOwnedActor();
 	void SetupSkeletalAnimationStructure();
 	void AssimilateComponentInputs(TArray<FModuleInputSetup>& OutCombinedInputs);
 	void CacheRootPhysicsObject(IPhysicsProxyBase* Proxy);

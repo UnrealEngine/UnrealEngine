@@ -1011,6 +1011,7 @@ void UClusterUnionComponent::SyncClusterUnionFromProxy(const FTransform& NewTran
 					}
 				}
 
+				ensure(ChildData.BoneId != INDEX_NONE);
 				Chaos::FPhysicsObjectHandle Handle = Component->GetPhysicsObjectById(ChildData.BoneId);
 				Chaos::FPBDRigidParticle* Particle = Interface->GetRigidParticle(Handle);
 

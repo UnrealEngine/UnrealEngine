@@ -414,6 +414,8 @@ namespace Chaos
 		int32 ChaosVisualDebuggerEnable = 1;
 		FAutoConsoleVariableRef CVarChaosVisualDebuggerEnable(TEXT("p.Chaos.VisualDebuggerEnable"), ChaosVisualDebuggerEnable, TEXT("Enable/Disable pushing/saving data to the visual debugger"));
 
+		bool bChaosEnableOverrideSingleParticleTypeToCluster = false;
+		FAutoConsoleVariableRef CVarChaosEnableOverrideSingleParticleTypeToCluster(TEXT("p.Chaos.EnableOverrideSingleParticleTypeToCluster"), bChaosEnableOverrideSingleParticleTypeToCluster, TEXT("When enabled particles are promoted to cluster type so they may be used with cluster unions"));
 
 		// Enable a couple bug fixes with temporary roll-back just in case
 		bool bRemoveParticleFromMovingKinematicsOnDisable = true;
@@ -1598,7 +1600,19 @@ namespace Chaos
 							{
 								case EParticleType::Static: return Particles.CreateStaticParticles(1, UniqueIdx)[0];
 								case EParticleType::Kinematic: return Particles.CreateKinematicParticles(1, UniqueIdx)[0];
-								case EParticleType::Rigid: return Particles.CreateDynamicParticles(1, UniqueIdx)[0];
+
+								case EParticleType::Rigid: 
+								{
+									if (CVars::bChaosEnableOverrideSingleParticleTypeToCluster)
+									{
+										return Particles.CreateClusteredParticles(1, UniqueIdx)[0];
+									}
+									else
+									{
+										return Particles.CreateDynamicParticles(1, UniqueIdx)[0];
+									}
+								}
+								
 								default: check(false); return nullptr;
 							}
 						});
@@ -2122,35 +2136,19 @@ namespace Chaos
 
 			for (TPBDRigidParticleHandleImp<FReal, 3, false>& DirtyParticle : DirtyParticles)
 			{
+				const EParticleType ParticleType = DirtyParticle.GetParticleType();
+				if ((ParticleType == EParticleType::Kinematic) || (ParticleType == EParticleType::Static))
+				{
+					ensure(false);
+				}
+
 				if(IPhysicsProxyBase* Proxy = DirtyParticle.Handle()->PhysicsProxy())
 				{
-					switch(DirtyParticle.GetParticleType())
+					switch (Proxy->GetType())
 					{
-						case EParticleType::Rigid:
+						case EPhysicsProxyType::GeometryCollectionType:
+						case EPhysicsProxyType::ClusterUnionProxy:
 						{
-							if(!bIsResim || DirtyParticle.SyncState() == ESyncState::HardDesync)
-							{
-								// Although per-particle we can control the syncing of target positions (see ShouldUpdateFromSimulation)
-								// we cannot avoid marking kinematics as dirty (unless the global config Chaos::SyncKinematicOnGameThread
-								// forces it) because we always need the correct velocities/dynamics to be synced back from the kinematic
-								// target.
-								// FSingleParticlePhysicsProxy::PullFromPhysicsState will use the proper checks to see whether it needs
-								// to sync the particle positions when the dirty particle is processed.
-								if(!(Chaos::SyncKinematicOnGameThread == 0 && DirtyParticle.ObjectState() == EObjectStateType::Kinematic))
-								{
-									ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)Proxy);
-								}
-							}
-							break;
-						}
-						case EParticleType::Kinematic:
-						case EParticleType::Static:
-							ensure(false);
-							break;
-						case EParticleType::GeometryCollection:
-							ActiveGC.AddUnique((FGeometryCollectionPhysicsProxy*)(Proxy));
-							break;
-						case EParticleType::Clustered:
 							if (auto ClusterParticle = DirtyParticle.CastToClustered())
 							{
 								if (ClusterParticle->InternalCluster())
@@ -2168,17 +2166,17 @@ namespace Chaos
 									// otherwise we should not need a full update (if the cluster is still we only
 									// need to consider de-clustered objects which should be in other parts of the 
 									// dirty view)
-									if(bActivateChildren)
+									if (bActivateChildren)
 									{
 										const TSet<IPhysicsProxyBase*> Proxies = ClusterParticle->PhysicsProxies();
-										for(IPhysicsProxyBase* ClusterProxy : Proxies)
+										for (IPhysicsProxyBase* ClusterProxy : Proxies)
 										{
-											if(!ClusterProxy)
+											if (!ClusterProxy)
 											{
 												continue;
 											}
 
-											switch(ClusterProxy->GetType())
+											switch (ClusterProxy->GetType())
 											{
 											case EPhysicsProxyType::SingleParticleProxy:
 												ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)ClusterProxy);
@@ -2195,14 +2193,50 @@ namespace Chaos
 								}
 								else
 								{
-									ActiveGC.AddUnique((FGeometryCollectionPhysicsProxy*)(Proxy));
+									switch (Proxy->GetType())
+									{
+									case EPhysicsProxyType::SingleParticleProxy:
+										ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)Proxy);
+										break;
+									case EPhysicsProxyType::GeometryCollectionType:
+										ActiveGC.AddUnique((FGeometryCollectionPhysicsProxy*)(Proxy));
+										break;
+									default:
+										ensure(false);
+										break;
+									}
 								}
 							}
-							break;
+							else
+							{
+								ensure(false);
+							}
+						}
+						break;
+						case EPhysicsProxyType::SingleParticleProxy:
+						{
+							if (!bIsResim || DirtyParticle.SyncState() == ESyncState::HardDesync)
+							{
+								// Although per-particle we can control the syncing of target positions (see ShouldUpdateFromSimulation)
+								// we cannot avoid marking kinematics as dirty (unless the global config Chaos::SyncKinematicOnGameThread
+								// forces it) because we always need the correct velocities/dynamics to be synced back from the kinematic
+								// target.
+								// FSingleParticlePhysicsProxy::PullFromPhysicsState will use the proper checks to see whether it needs
+								// to sync the particle positions when the dirty particle is processed.
+								if (!(Chaos::SyncKinematicOnGameThread == 0 && DirtyParticle.ObjectState() == EObjectStateType::Kinematic))
+								{
+									ActiveRigid.AddUnique((FSingleParticlePhysicsProxy*)Proxy);
+								}
+							}
+						}
+						break;
+
 						default:
 							check(false);
+							break;
 					}
-				}	
+
+				}
 			}
 		}
 

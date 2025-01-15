@@ -15,6 +15,11 @@ namespace Chaos
 	static int32 GShallowCopyClusterUnionGeometryOnUpdate = 1;
 	FAutoConsoleVariableRef CVar_ShallowCopyClusterUnionGeometryOnUpdate(TEXT("p.ShallowCopyOnClusterUnionUpdate"), GShallowCopyClusterUnionGeometryOnUpdate, TEXT("If 1, shallow copy the root union geometry of a cluster union when its geometry updates, otherwise deep copy the geometry hierarchy"));
 
+	namespace CVars
+	{
+		extern bool bChaosEnableOverrideSingleParticleTypeToCluster;
+	}
+
 	namespace
 	{
 		FPBDRigidsEvolutionGBF* GetEvolution(FClusterUnionPhysicsProxy* Proxy)
@@ -662,6 +667,28 @@ namespace Chaos
 			}
 		}
 		
+		// Note: Is their a better way to achieve this? 
+		// Don't want to iterate over all children if we don't need to so using flag
+		if (CVars::bChaosEnableOverrideSingleParticleTypeToCluster)
+		{
+			for (const FDirtyClusterUnionParticleData& InData : CurrentPullData.ChildParticles)
+			{
+				// SingleParticleProxies will not render in the correct location if they are still part on an intact cluster
+				// so update the transform of these 'kinematic' child particles
+				if (InData.Proxy && InData.Proxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+				{
+					if (Chaos::FSingleParticlePhysicsProxy* SingleParticleProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(InData.Proxy))
+					{
+						Chaos::FRigidBodyHandle_External& Body_External = SingleParticleProxy->GetGameThreadAPI();
+						FTransform ClusterTransform(Particle_External->R(), Particle_External->X());
+						FTransform ChildWorldTransform = InData.ChildToParent * ClusterTransform;
+						Body_External.SetX(ChildWorldTransform.GetLocation());
+						Body_External.SetR(ChildWorldTransform.GetRotation());
+					}
+				}
+			}
+		}
+			
 		Particle_External->UpdateShapeBounds();
 		return true;
 	}
@@ -706,6 +733,11 @@ namespace Chaos
 						// A bit hacky, but the only way we can communicate what particle we care about back to the cluster union on the GT.
 						FGeometryCollectionPhysicsProxy* GCProxy = static_cast<FGeometryCollectionPhysicsProxy*>(Proxy);
 						Data.BoneId = GCProxy->GetTransformGroupIndexFromHandle(Particle);
+					}
+					else if (Proxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+					{
+						// There's no way to reconstitute the BoneID! BoneID is used to match the particle on the client, but this makes no sense when dealing with SingleParticle
+						Data.BoneId = BufferData.ChildParticles.Num(); // This could be wrong, but seems to work for now!
 					}
 
 					BufferData.ChildParticles.Add(Data);

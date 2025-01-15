@@ -1771,6 +1771,8 @@ public:
 	//~ End UObject Interface.
 
 	//~ Begin UActorComponent Interface.
+	ENGINE_API virtual bool HasValidPhysicsState() const override;
+
 protected:
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;

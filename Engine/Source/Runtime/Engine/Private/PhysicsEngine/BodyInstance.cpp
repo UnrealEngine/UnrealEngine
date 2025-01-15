@@ -1290,11 +1290,11 @@ void TInitBodiesHelperBase<InAllocatorType>::CreateActor_AssumesLocked(FBodyInst
 	{
 		ActorParams.bStatic = true;
 
-		FPhysicsInterface::CreateActor(ActorParams, Instance->ActorHandle);
+		FPhysicsInterface::CreateActor(ActorParams, Instance->ActorHandle, PrimitiveComp);
 	}
 	else
 	{
-		FPhysicsInterface::CreateActor(ActorParams, Instance->ActorHandle);
+		FPhysicsInterface::CreateActor(ActorParams, Instance->ActorHandle, PrimitiveComp);
 		FPhysicsInterface::SetCcdEnabled_AssumesLocked(Instance->ActorHandle, Instance->bUseCCD);
 		FPhysicsInterface::SetMACDEnabled_AssumesLocked(Instance->ActorHandle, Instance->IsUsingMACD());
 		FPhysicsInterface::SetIsKinematic_AssumesLocked(Instance->ActorHandle, !Instance->ShouldInstanceSimulatingPhysics());
