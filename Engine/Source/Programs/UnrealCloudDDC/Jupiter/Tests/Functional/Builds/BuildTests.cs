@@ -290,7 +290,8 @@ namespace Jupiter.FunctionalTests.Builds
 				CbWriter writer = new CbWriter();
 				writer.BeginObject();
 
-				writer.WriteInteger("changelist", 1341);
+				// this is string on purpose to validate that we can handle fields accidentally written as strings
+				writer.WriteString("changelist", "1341"); 
 				writer.WriteString("platform", "windows");
 				writer.WriteDateTime("createdAt", baseline.AddHours(4.1));
 				writer.WriteString("name", "search-build-4");

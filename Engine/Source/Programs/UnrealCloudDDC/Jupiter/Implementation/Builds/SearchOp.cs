@@ -52,7 +52,7 @@ namespace Jupiter.Implementation.Builds
 
 		private static bool MatchesJson(CbField field, JsonElement expectedField, OpType op)
 		{
-			bool isComparable = field.IsFloat() || field.IsInteger() || field.IsDateTime() || field.IsTimeSpan();
+			bool isComparable = field.IsFloat() || field.IsInteger() || field.IsDateTime() || field.IsTimeSpan() || field.IsString();
 			bool isCompareOp = op is OpType.GreaterThen or OpType.GreaterThenOrEquals or OpType.LessThen or OpType.LessThenOrEquals;
 
 			bool isArray = expectedField.ValueKind == JsonValueKind.Array;
@@ -113,7 +113,36 @@ namespace Jupiter.Implementation.Builds
 					{
 						throw new InvalidCastException($"Unable to convert value {rawText} to timespan when comparing field {field.Name} in op {op}.");
 					}
-				} 
+				}
+				else if (field.IsString())
+				{
+					string s = field.AsString();
+					// we lack enough information to know for certain what type this is, as such we just test different types that are increasingly more likely to pass
+					if (TimeSpan.TryParse(rawText, out TimeSpan timespanType))
+					{
+						expectedType = timespanType;
+						actualType = TimeSpan.Parse(s);
+					} 
+					else if (DateTime.TryParse(rawText, out DateTime dtType))
+					{
+						expectedType = dtType;
+						actualType = DateTime.Parse(s);
+					} 
+					else if (double.TryParse(rawText, out double doubleType))
+					{
+						expectedType = doubleType;
+						actualType = double.Parse(s);
+					}
+					else if (long.TryParse(rawText, out long longType))
+					{
+						expectedType = longType;
+						actualType = long.Parse(s);
+					}
+					else
+					{
+						throw new NotImplementedException($"Unable to guess compare type of string value \'{s}\', if you want to use a comparable op then make sure the original object uses a comparable type");
+					}
+				}
 				else
 				{
 					throw new NotImplementedException($"Type ({field.TypeWithFlags.ToString()}) of field {field.Name} not convertible to a comparable type");
@@ -227,7 +256,7 @@ namespace Jupiter.Implementation.Builds
 
 		private static bool MatchesCB(CbField field, CbField expectedField, OpType op)
 		{
-			bool isComparable = field.IsFloat() || field.IsInteger() || field.IsDateTime() || field.IsTimeSpan();
+			bool isComparable = field.IsFloat() || field.IsInteger() || field.IsDateTime() || field.IsTimeSpan() || field.IsString();
 			bool isCompareOp = op is OpType.GreaterThen or OpType.GreaterThenOrEquals or OpType.LessThen or OpType.LessThenOrEquals;
 
 			bool isArray = expectedField.IsArray();
@@ -276,7 +305,60 @@ namespace Jupiter.Implementation.Builds
 				else if (field.IsTimeSpan())
 				{
 					actualType = field.AsTimeSpan();
-				} 
+				}
+				else if (field.IsString())
+				{
+					// attempt to parse our string value into the type we are comparing against
+					string s = field.AsString();
+					if (expectedField.IsInteger())
+					{
+						if (long.TryParse(s, out long longResult))
+						{
+							actualType = longResult;
+						}
+						else
+						{
+							throw new Exception($"Failed to parse \'{s}\' into a integer for comparison");
+						}
+					}
+					else if (expectedField.IsFloat())
+					{
+						if (double.TryParse(s, out double doubleResult))
+						{
+							actualType = doubleResult;
+						}
+						else
+						{
+							throw new Exception($"Failed to parse \'{s}\' into a double for comparison");
+						}
+					}
+					else if (expectedField.IsDateTime())
+					{
+						if (DateTime.TryParse(s, out DateTime dtResult))
+						{
+							actualType = dtResult;
+						}
+						else
+						{
+							throw new Exception($"Failed to parse \'{s}\' into a datetime for comparison");
+						}
+					}
+					else if (expectedField.IsTimeSpan())
+					{
+						if (TimeSpan.TryParse(s, out TimeSpan tsResult))
+						{
+							actualType = tsResult;
+						}
+						else
+						{
+							throw new Exception($"Failed to parse \'{s}\' into a timespan for comparison");
+						}
+					}
+					else
+					{
+						throw new NotImplementedException($"Failed to convert string value of field {field.Name} to type \'{expectedField}\'");
+					}
+				}
 				else
 				{
 					throw new NotImplementedException($"Type ({field.TypeWithFlags.ToString()}) of field {field.Name} not convertible to a comparable type");
