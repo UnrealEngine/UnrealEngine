@@ -33,11 +33,11 @@ public:
 
 	ETransactionResult CommitTransaction();
 	ETransactionResult AbortTransaction(bool bIsClosed, EContextStatus NewStatus);
+	ETransactionResult AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TFunction<void()>&& InCallback);
 	void ClearTransactionStatus();
 	bool IsAborting() const;
 	bool IsTransactional() const;
 	bool IsCommittingOrAborting() const;
-	void CascadingRetryTransaction(bool bIsClosed, TFunction<void()> && RunAfterAbortBeforeRetryWork);
 
     // Record that a write is about to occur at the given LogicalAddress of Size bytes.
     void RecordWrite(void* LogicalAddress, size_t Size);
@@ -163,7 +163,7 @@ private:
     EContextStatus Status{EContextStatus::Idle};
 	uint32 CurrentThreadId{ FPlatformTLS::InvalidTlsSlot };
 	uint32 StackLocalInitializerDepth = 0;
-	TFunction<void()> CascadingRetryTransactionWork;
+	TFunction<void()> PostAbortCallback;
 	FOpenHashThrottler OpenHashThrottler{
 		/* LogInterval            */ 10,   // Log every 10 seconds.
 		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.

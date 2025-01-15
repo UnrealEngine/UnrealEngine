@@ -136,7 +136,7 @@ typedef enum
 	autortfm_status_aborted_by_cascading_abort,
 	autortfm_status_aborted_by_cascading_retry,
 	autortfm_status_in_static_local_initializer,
-	autortfm_status_in_retry_transaction
+	autortfm_status_in_post_abort
 } autortfm_status;
 
 #if UE_AUTORTFM_ENABLED
@@ -204,12 +204,6 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_commit(void (*UninstrumentedWork)(v
 UE_AUTORTFM_API autortfm_result autortfm_abort_transaction();
 #else
 static UE_AUTORTFM_FORCEINLINE autortfm_result autortfm_abort_transaction() { return autortfm_aborted_by_request; }
-#endif
-
-#if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API autortfm_result autortfm_cascading_abort_transaction();
-#else
-static UE_AUTORTFM_FORCEINLINE autortfm_result autortfm_cascading_abort_transaction() { return autortfm_aborted_by_cascade; }
 #endif
 
 #if UE_AUTORTFM_ENABLED
@@ -450,9 +444,10 @@ enum class EContextStatus : uint8_t
 	// `IsTransactional()` will return `false` when in this state.
 	InStaticLocalInitializer = autortfm_status_in_static_local_initializer,
 
-	// Means we are in a transaction retry currently, inbetween the aborted previous transaction
-	// and the re-runned retried transaction.
-	InRetryTransaction = autortfm_status_in_retry_transaction,
+	// An InPostAbort status means that a transaction has just been aborted, but we have not yet
+	// thrown back to the caller or retried the transaction. We are only in this state when 
+	// executing the post-abort callback.
+	InPostAbort = autortfm_status_in_post_abort,
 };
 
 // An enumerator of transactional memory validation levels.
@@ -477,6 +472,7 @@ enum class EMemoryValidationLevel : uint8_t
 #if UE_AUTORTFM
 namespace ForTheRuntime
 {
+	UE_AUTORTFM_API ETransactionResult CascadingAbortTransactionInternal(TFunction<void()>&& RunAfterAbort);
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TFunction<void()>&& RunAfterAbortBeforeRetryWork);
 	UE_AUTORTFM_API void OnCommitInternal(TFunction<void()>&& Work);
 	UE_AUTORTFM_API void OnAbortInternal(TFunction<void()>&& Work);
@@ -594,11 +590,32 @@ static UE_AUTORTFM_FORCEINLINE ETransactionResult AbortTransaction()
 
 // End a transaction nest and discard all effects. This cascades, meaning
 // an abort of a nested transaction will cause all transactions in the
-// nest to abort.
+// nest to abort. Once the transaction has aborted, `RunAfterAbort` will
+// be called. Finally, control will be returned to the end of the outermost 
+// Transact.
+#if UE_AUTORTFM
+template <typename FunctorType>
+static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction(FunctorType&& RunAfterAbort)
+{
+	return ForTheRuntime::CascadingAbortTransactionInternal(std::forward<FunctorType>(RunAfterAbort));
+}
+
 static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction()
 {
-	return static_cast<ETransactionResult>(autortfm_cascading_abort_transaction());
+	return ForTheRuntime::CascadingAbortTransactionInternal({});
 }
+#else
+template <typename FunctorType>
+static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction(FunctorType&&)
+{
+	return ETransactionResult::AbortedByCascade;
+}
+
+static UE_AUTORTFM_FORCEINLINE ETransactionResult CascadingAbortTransaction()
+{
+	return ETransactionResult::AbortedByCascade;
+}
+#endif
 
 namespace Detail
 {
@@ -791,12 +808,12 @@ template<typename FunctorType> [[nodiscard]] static UE_AUTORTFM_FORCEINLINE ECon
 			const_cast<void*>(static_cast<const void*>(&Functor))));
 }
 
-#if UE_AUTORTFM
 // Force a transaction nest to be retried. Once the transaction has aborted,
 // it will call `RunAfterAbortBeforeRetryWork`, before retrying the
 // transaction. This is an expensive operation and should thus be used with
 // extreme caution. If this is called outside of a transaction then the
 // `RunAfterAbortBeforeRetryWork` callback is never executed.
+#if UE_AUTORTFM
 template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void CascadingRetryTransaction(FunctorType&& RunAfterAbortBeforeRetryWork)
 {
 	if (autortfm_is_closed())
@@ -805,14 +822,8 @@ template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void CascadingRetr
 	}
 }
 #else
-// Force a transaction nest to be retried. Once the transaction has aborted,
-// it will call `RunAfterAbortBeforeRetryWork`, before retrying the
-// transaction. This is an expensive operation and should thus be used with
-// extreme caution. If this is called outside of a transaction then the
-// `RunAfterAbortBeforeRetryWork` callback is never executed.
-template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void CascadingRetryTransaction(FunctorType&& RunAfterAbortBeforeRetryWork)
+template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void CascadingRetryTransaction(FunctorType&&)
 {
-	UE_AUTORTFM_UNUSED(RunAfterAbortBeforeRetryWork);
 }
 #endif
 

@@ -174,11 +174,6 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, EContextStatus New
 	{
 		// The optimization worked! We didn't need to allocate an FTransaction for this.
 		NumDeferredTransactions -= 1;
-		if (Status == EContextStatus::AbortedByCascadingAbort ||
-			Status == EContextStatus::AbortedByCascadingRetry)
-		{
-			Result = ETransactionResult::AbortedByCascade;
-		}
 	}
 	else
 	{
@@ -200,20 +195,36 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, EContextStatus New
 		Throw();
 	}
 
+	// If this is a cascading abort, we should reflect that in the returned result.
+	if (Result == ETransactionResult::AbortedByRequest &&
+		(Status == EContextStatus::AbortedByCascadingAbort ||
+		 Status == EContextStatus::AbortedByCascadingRetry))
+	{
+		Result = ETransactionResult::AbortedByCascade;
+	}
+
 	return Result;
 }
 
-void FContext::CascadingRetryTransaction(bool bIsClosed, TFunction<void()>&& RunAfterAbortBeforeRetryWork)
+ETransactionResult FContext::AbortTransactionWithPostAbortCallback(bool bIsClosed, EContextStatus NewStatus, TFunction<void()>&& InCallback)
 {
-	ASSERT(!CascadingRetryTransactionWork);
-	
-	// We explicitly must copy the function here because the original was allocated
-	// within a transactional context, and thus the memory is allocating under
-	// transactionalized conditions. By copying, we create an open copy of the callback.
-	TFunction<void()> Copy(RunAfterAbortBeforeRetryWork);
+	// The callback parameter is only honored by the cascading aborts.
+	ASSERT(NewStatus == EContextStatus::AbortedByCascadingAbort ||
+		   NewStatus == EContextStatus::AbortedByCascadingRetry);
 
-	CascadingRetryTransactionWork = MoveTemp(Copy);
-	AbortTransaction(bIsClosed, EContextStatus::AbortedByCascadingRetry);
+	// We must explicitly copy the passed-in callback here, because the original may have been
+	// allocated within a transactional context; if so, its memory was allocated under
+	// transactionalized conditions. By copying, we create an open copy of the callback.
+	if (!PostAbortCallback.IsSet())
+	{
+		PostAbortCallback = InCallback;
+	}
+	else if (InCallback.IsSet())
+	{
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("Only one post-abort callback at a time is supported."));
+	}
+
+	return AbortTransaction(bIsClosed, NewStatus);
 }
 
 bool FContext::IsAborting() const
@@ -487,6 +498,7 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 				break;
 
 			case EContextStatus::AbortedByRequest:
+				ASSERT(!PostAbortCallback.IsSet());
 				Result = ETransactionResult::AbortedByRequest;
 				break;
 
@@ -495,26 +507,38 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 				break;
 
 			case EContextStatus::AbortedByCascadingAbort:
-				ASSERT(!CascadingRetryTransactionWork.IsSet());
+				if (PostAbortCallback.IsSet())
+				{
+					// Call the post-abort callback to do whatever work the user
+					// required be done before throwing.
+					Status = EContextStatus::InPostAbort;
+
+					PostAbortCallback();
+					PostAbortCallback.Reset();
+
+					ASSERT(Status == EContextStatus::InPostAbort);
+					Status = EContextStatus::AbortedByCascadingAbort;
+				}
+
 				Result = ETransactionResult::AbortedByCascade;
 				break;
 
 			case EContextStatus::AbortedByCascadingRetry:
-				ASSERT(CascadingRetryTransactionWork.IsSet());
-
+				ASSERT(PostAbortCallback.IsSet());
+			
 				// Clean up the transaction to get it ready for re-execution.
 				ClearTransactionStatus();
 				CurrentTransaction->Reset();
 
 				ASSERT(Status == EContextStatus::OnTrack);
-				Status = EContextStatus::InRetryTransaction;
+				Status = EContextStatus::InPostAbort;
 
-				// Call the retry callback to do whatever work the user
+				// Call the post-abort callback to do whatever work the user
 				// required be done before we attempt to re-execute.
-				CascadingRetryTransactionWork();
-				CascadingRetryTransactionWork.Reset();
+				PostAbortCallback();
+				PostAbortCallback.Reset();
 
-				ASSERT(Status == EContextStatus::InRetryTransaction);
+				ASSERT(Status == EContextStatus::InPostAbort);
 				Status = EContextStatus::OnTrack;
 
 				// Then get rolling!
