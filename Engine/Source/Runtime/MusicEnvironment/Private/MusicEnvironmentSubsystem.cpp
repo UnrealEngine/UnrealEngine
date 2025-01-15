@@ -44,5 +44,5 @@ TScriptInterface<IMusicEnvironmentMetronome> UMusicEnvironmentSubsystem::SpawnMe
 	{
 		return nullptr;
 	}
-	return TScriptInterface<IMusicEnvironmentMetronome>(NewObject<UObject>(Outer, MetronomeType.Get(), Name, RF_Transient));
+	return TScriptInterface<IMusicEnvironmentMetronome>(NewObject<UObject>(Outer, MetronomeType.Get(), MakeUniqueObjectName(Outer, MetronomeType.Get(), Name), RF_Transient));
 }
