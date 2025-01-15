@@ -82,18 +82,21 @@ namespace UE::ADM::Spatialization
 	{
 	public:
 		FADMClient() = default;
-		FADMClient(const FIPv4Endpoint& InEndpoint);
+		FADMClient(const FIPv4Endpoint& InEndpoint, const int32 InObjectIndexOffset = 0);
 
-		static FOSCAddress CreateConfigAddress(int32 SourceId, FString InMethod);
-		static FOSCAddress CreatePositionAddress(int32 SourceId, FString InMethod);
-
-		void InitSource(int32 InSourceId, bool bCartesian = true);
+		void InitObjectIndex(int32 InObjIndex, bool bCartesian = true);
 		bool IsSet() const;
 
-		void SetPosition(int32 InSourceId, const FVector& InPosition);
+		void SetPosition(int32 InObjIndex, const FVector& InPosition);
 
 	private:
 		TUniquePtr<UE::OSC::IClientProxy> ClientProxy;
+		int32 ObjectIndexOffset = 0;
+
+		int32 GetObjectIndexOffset() const;
+
+		FOSCAddress CreateConfigAddress(int32 InObjIndex, FString InMethod) const;
+		FOSCAddress CreatePositionAddress(int32 InObjIndex, FString InMethod) const;
 	};
 
 
@@ -119,6 +122,8 @@ namespace UE::ADM::Spatialization
 		float SampleRate = 0.f;
 
 		TArray<FSourceDirectOut> DirectOuts;
+		/** Maps Source ID to Channel index */
+		TMap<int32, int32> SourceIdChannelMap;
 
 		FADMClient Client;
 	};

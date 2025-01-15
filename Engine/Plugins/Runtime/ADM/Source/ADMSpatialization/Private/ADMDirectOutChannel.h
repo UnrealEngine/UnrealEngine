@@ -18,10 +18,13 @@ namespace UE::ADM::Spatialization
 		~FSourceDirectOut();
 
 		void ProcessDirectOut(const FAudioPluginSourceInputData& InInputData);
-		void ProcessSilience();
+		void ProcessSilence();
 
 		void SetIsActive(const bool bInIsActive) { bIsActive = bInIsActive;  }
 		bool GetIsActive() const { return bIsActive; }
+
+		void SetSourceId(const int32 InSourceId) { SourceId = InSourceId; }
+		int32 GetSourceId() const { return SourceId; }
 
 	private:
 		static TUniquePtr<Audio::FAlignedFloatBuffer> SilienceBuffer;
@@ -30,6 +33,7 @@ namespace UE::ADM::Spatialization
 
 		bool bIsActive = false;
 		Audio::IAudioMixerPlatformInterface* MixerPlatform = nullptr;
+		int32 SourceId = INDEX_NONE;
 		int32 ChannelIndex = INDEX_NONE;
 
 		void InitializeTempBuffers(const uint32 InNumSamples);

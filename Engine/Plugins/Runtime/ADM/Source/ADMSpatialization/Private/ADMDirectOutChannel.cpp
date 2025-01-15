@@ -62,7 +62,7 @@ namespace UE::ADM::Spatialization
 		DestructorCriticalSection.Unlock();
 	}
 
-	void FSourceDirectOut::ProcessSilience()
+	void FSourceDirectOut::ProcessSilence()
 	{
 		if (!DestructorCriticalSection.TryLock())
 		{
