@@ -53,6 +53,7 @@ public:
 		FName InOutputPinLabel,
 		FName InOutputPinLabelAlias,
 		EPCGExportMode InExportMode,
+		uint32 InElementCountMultiplier,
 		bool bInExposeElementCounters);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface

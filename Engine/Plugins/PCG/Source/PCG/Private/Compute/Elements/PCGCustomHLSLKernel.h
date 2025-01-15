@@ -25,6 +25,7 @@ public:
 	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const override;
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
 	virtual uint32 GetThreadCountMultiplier() const override;
+	virtual uint32 GetElementCountMultiplier(FName InOutputPinLabel) const override;
 
 protected:
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */

@@ -49,7 +49,16 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataProviderDataCollectionUpload::GetRenderProxy);
 
-	FPCGDataProviderDataCollectionUploadProxy* Proxy = new FPCGDataProviderDataCollectionUploadProxy(DataAdaptor, this, PinDesc, DownstreamInputPinLabels, OutputPinLabel, OutputPinLabelAlias, ExportMode, bExposeElementCounters);
+	FPCGDataProviderDataCollectionUploadProxy* Proxy = new FPCGDataProviderDataCollectionUploadProxy(
+		DataAdaptor,
+		this,
+		PinDesc,
+		DownstreamInputPinLabels,
+		OutputPinLabel,
+		OutputPinLabelAlias,
+		ExportMode,
+		ElementCountMultiplier,
+		bExposeElementCounters);
 
 #if WITH_EDITOR
 	if (const UPCGNode* Node = Cast<UPCGNode>(ProducerSettings ? ProducerSettings->GetOuter() : nullptr))
@@ -73,8 +82,9 @@ FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadP
 	FName InOutputPinLabel,
 	FName InOutputPinLabelAlias,
 	EPCGExportMode InExportMode,
+	uint32 InElementCountMultiplier,
 	bool bInExposeElementCounters)
-	: FPCGDataCollectionDataProviderProxy(InDataProvider, InPinDesc, InExportMode, bInExposeElementCounters, InOutputPinLabel, InOutputPinLabelAlias)
+	: FPCGDataCollectionDataProviderProxy(InDataProvider, InPinDesc, InExportMode, InElementCountMultiplier, bInExposeElementCounters, InOutputPinLabel, InOutputPinLabelAlias)
 	, DataAdaptor(InDataAdaptor)
 	, DownstreamInputPinLabels(InDownstreamInputPinLabels)
 {

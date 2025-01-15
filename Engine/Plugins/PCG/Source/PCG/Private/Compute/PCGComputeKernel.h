@@ -67,6 +67,9 @@ public:
 	/** Get multiplier to be applied to the dispatched thread count. */
 	virtual uint32 GetThreadCountMultiplier() const { return 1u; }
 
+	/** Multiplier to be applied to the element count of each output data. */
+	virtual uint32 GetElementCountMultiplier(FName InOutputPinLabel) const { return 1u; }
+
 	/** Helper to compute data descriptions when data is entirely determined by pin properties. */
 	void ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const;
 

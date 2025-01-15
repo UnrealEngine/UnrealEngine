@@ -4,6 +4,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPinPropertiesGPU)
 
+uint32 FPCGPinPropertiesGPU::GetElementCountMultiplier() const
+{
+	if (PropertiesGPU.ElementCountMode != EPCGElementCountMode::Fixed)
+	{
+		return static_cast<uint32>(FMath::Max(PropertiesGPU.ElementCountMultiplier, 1));
+	}
+	else
+	{
+		return 1u;
+	}
+}
+
 #if WITH_EDITOR
 bool FPCGPinPropertiesGPU::CanEditChange(const FEditPropertyChain& PropertyChain) const
 {

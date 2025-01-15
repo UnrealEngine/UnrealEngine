@@ -252,6 +252,16 @@ bool UPCGCustomHLSLKernel::IsKernelValid(FPCGContext* InContext, bool bQuiet) co
 					return false;
 				}
 			}
+
+			if (Props.ElementCountMultiplier < 1)
+			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, bQuiet, FText::Format(
+					LOCTEXT("InvalidElementCountMultiplier", "Invalid element count multiplier {0} on output pin '{1}'. Must be greater than 0."),
+					FText::AsNumber(Props.ElementCountMultiplier),
+					FText::FromName(Properties.Label)));
+
+				return false;
+			}
 		}
 
 		bIsFirstOutputPin = false;
@@ -745,7 +755,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 				FPCGDataCollectionDesc Desc;
 				if (ensure(ComputeOutputBindingDataDesc(InBinding->Graph, OutputPin->Label, InBinding, Desc)))
 				{
-					ThreadCount = Desc.ComputeDataElementCount(EPCGDataType::Any);
+					ThreadCount = OutputPin->GetElementCountMultiplier() * Desc.ComputeDataElementCount(EPCGDataType::Any);
 				}
 			}
 		}
@@ -755,7 +765,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 			{
 				if (const FPCGPinProperties* InputPin = Settings->InputPins.FindByPredicate([PinLabel](const FPCGPinProperties& InProps) { return InProps.Label == PinLabel; }))
 				{
-					ThreadCount = GetElementCountForInputPin(*InputPin, InBinding);
+					ThreadCount = FMath::Max(ThreadCount, 1) * GetElementCountForInputPin(*InputPin, InBinding);
 				}
 			}
 		}
@@ -801,6 +811,19 @@ void UPCGCustomHLSLKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>
 uint32 UPCGCustomHLSLKernel::GetThreadCountMultiplier() const
 {
 	return Settings->ThreadCountMultiplier;
+}
+
+uint32 UPCGCustomHLSLKernel::GetElementCountMultiplier(FName InOutputPinLabel) const
+{
+	if (const FPCGPinPropertiesGPU* PinProps = Settings->OutputPins.FindByPredicate([InOutputPinLabel](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == InOutputPinLabel; }))
+	{
+		return PinProps->GetElementCountMultiplier();
+	}
+	else
+	{
+		ensure(false);
+		return 1u;
+	}
 }
 
 bool UPCGCustomHLSLKernel::IsThreadCountMultiplierInUse() const

@@ -42,6 +42,8 @@ public:
 
 	void SetRequiresExport(bool bInRequiresExport) { bRequiresExport = bInRequiresExport; }
 
+	void SetElementCountMultiplier(uint32 InElementCountMultiplier) { ElementCountMultiplier = InElementCountMultiplier; }
+
 	void SetExposeElementCounters(bool bInExposeElementCounters) { bExposeElementCounters = bInExposeElementCounters; }
 
 protected:
@@ -52,6 +54,9 @@ protected:
 	/** Whether this data is passed to downstream tasks outside of this compute graph. */
 	UPROPERTY()
 	bool bRequiresExport = false;
+
+	UPROPERTY()
+	uint32 ElementCountMultiplier = 0;
 
 	UPROPERTY()
 	bool bExposeElementCounters = false;
@@ -92,6 +97,9 @@ public:
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 
 	UPROPERTY()
+	uint32 ElementCountMultiplier = 0;
+
+	UPROPERTY()
 	bool bExposeElementCounters = false;
 
 	UPROPERTY()
@@ -117,6 +125,7 @@ public:
 		TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
 		const FPCGDataCollectionDesc& InPinDesc,
 		EPCGExportMode InExportMode,
+		uint32 InElementCountMultiplier,
 		bool bInExposeElementCounters,
 		FName InOutputPinLabel,
 		FName InOutputPinLabelAlias);
@@ -140,6 +149,8 @@ protected:
 	uint32 SizeBytes = 0;
 
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
+
+	uint32 ElementCountMultiplier = 0;
 
 	bool bExposeElementCounters = false;
 

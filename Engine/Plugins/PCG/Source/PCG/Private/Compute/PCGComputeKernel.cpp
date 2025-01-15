@@ -213,6 +213,13 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		{
 			checkNoEntry();
 		}
+
+		// Apply element count multiplier.
+		const uint32 Multiplier = OutputPinProps.GetElementCountMultiplier();
+		for (FPCGDataDesc& Desc : OutPinDesc.DataDescs)
+		{
+			Desc.ElementCount *= Multiplier;
+		}
 	}
 	else if (Props.InitializationMode == EPCGPinInitMode::Custom)
 	{

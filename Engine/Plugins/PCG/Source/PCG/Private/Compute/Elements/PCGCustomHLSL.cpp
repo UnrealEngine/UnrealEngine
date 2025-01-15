@@ -580,8 +580,11 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 
 		if (bMultiPin)
 		{
-			OutputDeclarations += TEXT("// Valid pins: ") + FString::Join(DataCollectionDataPins, TEXT(", ")) + TEXT("\n");
+			OutputDeclarations += TEXT("// Valid pins: ") + FString::Join(DataCollectionDataPins, TEXT(", ")) + TEXT("\n\n");
 		}
+
+		OutputDeclarations += FString::Format(TEXT("void {0}_GetElementCountMultiplier();\n\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : DataCollectionDataPins[0] });
 
 		OutputDeclarations += FString::Format(TEXT(
 			"// Valid types: bool, int, float, float2, float3, float4, Rotator (float3), Quat (float4), Transform (float4x4), StringKey (int), Name (uint2)\n"

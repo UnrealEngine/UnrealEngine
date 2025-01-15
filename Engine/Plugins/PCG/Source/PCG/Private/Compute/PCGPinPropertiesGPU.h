@@ -95,6 +95,10 @@ struct FPCGPinPropertiesGPUStruct
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || ElementCountMode == EPCGElementCountMode::Fixed)", EditConditionHides, ClampMin = 1))
 	int ElementCount = 1;
 
+	/** Fixed number of elements to create in each output data. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && (InitializationMode == EPCGPinInitMode::Custom || ElementCountMode == EPCGElementCountMode::FromInputData)", EditConditionHides, ClampMin = 1))
+	int ElementCountMultiplier = 1;
+
 	/** How to inherit attribute names, types, and values. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowEditInitMode && InitializationMode == EPCGPinInitMode::FromInputPins", EditConditionHides))
 	EPCGAttributeInheritanceMode AttributeInheritanceMode = EPCGAttributeInheritanceMode::CopyAttributeSetup;
@@ -132,6 +136,8 @@ public:
 	explicit FPCGPinPropertiesGPU(const FPCGPinProperties& InPinProps)
 		: FPCGPinProperties(InPinProps.Label, InPinProps.AllowedTypes)
 	{}
+
+	uint32 GetElementCountMultiplier() const;
 
 #if WITH_EDITOR
 	bool CanEditChange(const FEditPropertyChain& PropertyChain) const;

@@ -379,7 +379,10 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.AddParam(EShaderFundamentalType::Uint)
 			.AddParam(EShaderFundamentalType::Uint)
 			.AddParam(EShaderFundamentalType::Float, 4, 4);
+	}
 
+	// Misc
+	{
 		OutFunctions.AddDefaulted_GetRef()
 			.SetName(TEXT("RemovePoint"))
 			.AddParam(EShaderFundamentalType::Uint) // DataIndex
@@ -389,11 +392,16 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 			.SetName(TEXT("InitializePoint"))
 			.AddParam(EShaderFundamentalType::Uint)
 			.AddParam(EShaderFundamentalType::Uint);
+
+		OutFunctions.AddDefaulted_GetRef()
+			.SetName(TEXT("GetElementCountMultiplier"))
+			.AddReturnType(EShaderFundamentalType::Uint);
 	}
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataCollectionDataInterfaceParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataCollectionBuffer)
+	SHADER_PARAMETER(uint32, ElementCountMultiplier)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, ElementCountersBuffer)
 	SHADER_PARAMETER(uint32, ElementCountersPresent)
 END_SHADER_PARAMETER_STRUCT()
@@ -455,6 +463,8 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 
 	Provider->ExportMode = bRequiresExport ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
+	Provider->ElementCountMultiplier = ElementCountMultiplier;
+
 	Provider->bExposeElementCounters = bExposeElementCounters;
 
 #if WITH_EDITOR
@@ -482,7 +492,7 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::GetRenderProxy);
 
-	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, bExposeElementCounters, OutputPinLabel, OutputPinLabelAlias);
+	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, ElementCountMultiplier, bExposeElementCounters, OutputPinLabel, OutputPinLabelAlias);
 
 #if WITH_EDITOR
 	if (const UPCGNode* Node = Cast<UPCGNode>(ProducerSettings ? ProducerSettings->GetOuter() : nullptr))
@@ -544,10 +554,12 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
 	TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
 	const FPCGDataCollectionDesc& InPinDesc,
 	EPCGExportMode InExportMode,
+	uint32 InElementCountMultiplier,
 	bool bInExposeElementCounters,
 	FName InOutputPinLabel,
 	FName InOutputPinLabelAlias)
 	: ExportMode(InExportMode)
+	, ElementCountMultiplier(InElementCountMultiplier)
 	, bExposeElementCounters(bInExposeElementCounters)
 	, PinDesc(InPinDesc)
 	, DataProviderWeakPtr(InDataProvider)
@@ -583,6 +595,7 @@ void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.DataCollectionBuffer = BufferUAV;
+		Parameters.ElementCountMultiplier = ElementCountMultiplier;
 		Parameters.ElementCountersBuffer = CountersUAV;
 		Parameters.ElementCountersPresent = bExposeElementCounters ? 1 : 0;
 	}
