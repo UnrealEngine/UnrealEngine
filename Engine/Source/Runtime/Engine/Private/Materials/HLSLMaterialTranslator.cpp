@@ -1465,7 +1465,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		for (UMaterialExpression* Expression : UMaterial->GetExpressions())
 		{
 			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-			if (Expression->ContainsInputLoop(VisitedExpressions))
+			if (Expression && Expression->ContainsInputLoop(VisitedExpressions))
 			{
 				AppendExpressionError(Expression, TEXT("Expression is part of a cycle. Please make sure the material graph is acyclic."));
 				TranslationResult = EHLSLMaterialTranslatorResult::Failure;

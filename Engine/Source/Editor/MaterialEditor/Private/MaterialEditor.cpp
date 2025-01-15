@@ -7300,16 +7300,23 @@ void FMaterialEditor::PostUndo(bool bSuccess)
 {
 	if (bSuccess)
 	{	
+		// Due to the order of invocation of callbacks when undo/redo is performed, it may occur that some expression pointers in
+		// the material expression collection are null. Sanitize the list here for safety.
 		if (MaterialFunction)
 		{
+			MaterialFunction->GetExpressionCollection().RemoveExpression(nullptr);
 			Material->AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
+		}
+		else
+		{
+			Material->GetExpressionCollection().RemoveExpression(nullptr);
 		}
 
 		if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 		{
 			FocusedGraphEd->ClearSelectionSet();
 		}
-		
+
 		// After an undo operation, objects material expressions reference have their back-references to the material expressions
 		// cleared (the serializer sets it to null). Loop through all material expressions in the material and fix-up these secondary references.
 		for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
