@@ -119,7 +119,7 @@ void FDiskCacheInterface::GrowMapping(SIZE_T size, bool firstrun)
 		mCurrentFileMapSize = fileSize;
 	}
 
-	mMemoryMap = CreateFileMapping(mFile, NULL, PAGE_READWRITE, 0, (uint32)mCurrentFileMapSize, NULL);
+	mMemoryMap = CreateFileMapping(mFile, NULL, PAGE_READWRITE, (uint32)(mCurrentFileMapSize >> 32), (uint32)(mCurrentFileMapSize & 0xFFFFFFFF), NULL);
 	if (mMemoryMap == (HANDLE)nullptr)
 	{
 		//error state!

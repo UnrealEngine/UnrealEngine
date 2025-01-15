@@ -19,7 +19,7 @@ class FDiskCacheInterface
 	{
 		uint32 mHeaderVersion;
 		uint32 mNumPsos;
-		uint32 mSizeInBytes; // The number of bytes after the header
+		size_t mSizeInBytes; // The number of bytes after the header
 	};
 
 private:
