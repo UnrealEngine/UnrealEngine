@@ -41,6 +41,10 @@ namespace UE::MoveSceneTools
 		FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues(&ThumbnailRenderTarget, &Scene, FEngineShowFlags(ESFIM_Game))
 		.SetTime(FGameTime::GetTimeSinceAppStart())
 		.SetResolveScene(true));
+		
+		// When GRayTracingMode is disabled(default: disabled) and MegaLights is enabled(default: enabled), we'll get a red warning text on the thumbnail.
+		// Even if the project was set up to use ray tracing, we don't need thumbnails to use raytracing anyways (performance), so just disable. 
+		ViewFamily.EngineShowFlags.SetMegaLights(false);
 
 		FSceneViewStateInterface* ViewStateInterface = nullptr;
 
