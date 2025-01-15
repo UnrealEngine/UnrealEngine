@@ -29,7 +29,8 @@ namespace CreateReleaseNotes
 		{
 			"...",
 			"-/Engine/Source/Programs/Horde/HordeDashboard/...",
-			"-/Engine/Source/Programs/Horde/HordeServer/...",
+			"-/Engine/Source/Programs/Horde/HordeServer*/...",
+			"-/Engine/Source/Programs/Horde/Plugins/*/HordeServer*/...",
 		};
 
 		static readonly string[] s_dashboardFilter =
