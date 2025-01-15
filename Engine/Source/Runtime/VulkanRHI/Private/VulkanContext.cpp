@@ -132,7 +132,7 @@ void FVulkanContextCommon::FlushCommands(EVulkanFlushFlags FlushFlags)
 
 	if (SyncPoint)
 	{
-		SyncPoint->Wait();
+		FVulkanDynamicRHI::Get().ProcessInterruptQueueUntil(SyncPoint);
 	}
 
 	if (SubmissionEvent && !SubmissionEvent->IsComplete())

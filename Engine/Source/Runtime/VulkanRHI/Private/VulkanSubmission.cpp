@@ -168,6 +168,7 @@ void FVulkanDynamicRHI::KickInterruptThread()
 		ZeroVulkanStruct(SignalInfo, VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO);
 		SignalInfo.semaphore = CPUTimelineSemaphore->GetHandle();
 		SignalInfo.value = (uint64_t)CPUTimelineSemaphoreValue++;
+		VERIFYVULKANRESULT(VulkanRHI::vkSignalSemaphoreKHR(Device->GetInstanceHandle(), &SignalInfo));
 
 		InterruptThread->Kick();
 	}
