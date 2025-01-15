@@ -18677,6 +18677,14 @@ private:
             {
                 break;
             }
+            if (const CClass* Superclass = Class._Superclass)
+            {
+                FillTypeVariablePolaritiesImpl(Superclass, Polarity, TypeVariablePolarities, Visited);
+            }
+            for (const CInterface* SuperInterface : Class._SuperInterfaces)
+            {
+                FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
+            }
             for (CDataDefinition* DataMember : Class.GetDefinitionsOfKind<CDataDefinition>())
             {
                 FillTypeVariablePolaritiesImpl(
@@ -18782,6 +18790,10 @@ private:
             if (Interface.GetParentScope()->GetKind() != CScope::EKind::Function)
             {
                 break;
+            }
+            for (const CInterface* SuperInterface : Interface._SuperInterfaces)
+            {
+                FillTypeVariablePolaritiesImpl(SuperInterface, Polarity, TypeVariablePolarities, Visited);
             }
             for (const CFunction* Function : Interface.GetDefinitionsOfKind<CFunction>())
             {
