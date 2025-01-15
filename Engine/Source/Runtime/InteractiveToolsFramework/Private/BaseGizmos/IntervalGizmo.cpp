@@ -147,11 +147,13 @@ AIntervalGizmoActor* AIntervalGizmoActor::ConstructDefaultIntervalGizmo(UWorld* 
 
 	const FLinearColor MintGreen(152 / 255.f, 1.f, 152 / 255.f);
 	
-	// add components 
+	// add all possible interval components (note: some may be hidden / unused)
 	NewActor->UpIntervalComponent      = AddDefaultLineHandleComponent(World, NewActor, GizmoViewContext, MintGreen, FVector(0, 1, 0), FVector(0, 0, 1));
 	NewActor->DownIntervalComponent    = AddDefaultLineHandleComponent(World, NewActor, GizmoViewContext, MintGreen, FVector(0, 1, 0), FVector(0, 0, 1));
 	NewActor->ForwardIntervalComponent = AddDefaultLineHandleComponent(World, NewActor, GizmoViewContext, MintGreen, FVector(1, 0, 0), FVector(0, 1, 0));
-
+	NewActor->BackwardIntervalComponent = AddDefaultLineHandleComponent(World, NewActor, GizmoViewContext, MintGreen, FVector(1, 0, 0), FVector(0, 1, 0));
+	NewActor->RightIntervalComponent = AddDefaultLineHandleComponent(World, NewActor, GizmoViewContext, MintGreen, FVector(0, 0, 1), FVector(1, 0, 0));
+	NewActor->LeftIntervalComponent = AddDefaultLineHandleComponent(World, NewActor, GizmoViewContext, MintGreen, FVector(0, 0, 1), FVector(1, 0, 0));
 
 	return NewActor;
 }
@@ -280,21 +282,14 @@ void UIntervalGizmo::Tick(float DeltaTime)
 		GizmoComponent->SetWorldTransform(TargetTransform);
 	}
 	// Update the lengths
+	EnumerateValidIntervals([this](UGizmoLocalFloatParameterSource* Source, UGizmoLineHandleComponent* Component, UGizmoComponentAxisSource* Axis, UE::Geometry::FInterval1f& IntervalRange, FVector3d Direction, float DirectionAxisSign)
 	{
-		if (GizmoActor->UpIntervalComponent != nullptr && UpIntervalSource != nullptr)
+		if (Component)
 		{
-			GizmoActor->UpIntervalComponent->Length = UpIntervalSource->GetParameter();
+			Component->Length = Source->GetParameter();
 		}
-		if (GizmoActor->DownIntervalComponent != nullptr && DownIntervalSource != nullptr)
-		{
-			GizmoActor->DownIntervalComponent->Length = DownIntervalSource->GetParameter();
-		}
-		if (GizmoActor->ForwardIntervalComponent != nullptr && ForwardIntervalSource != nullptr)
-		{
-			GizmoActor->ForwardIntervalComponent->Length = ForwardIntervalSource->GetParameter();
-		}
-	}
-
+	});
+	
 	if (UpdateCoordSystemFunction)
 	{
 		for (UPrimitiveComponent* Component : ActiveComponents)
@@ -303,14 +298,21 @@ void UIntervalGizmo::Tick(float DeltaTime)
 		}
 	}
 }
+void UIntervalGizmo::SetActiveTarget(UTransformProxy* TransformTargetIn, UGizmoLocalFloatParameterSource* UpInterval, UGizmoLocalFloatParameterSource* DownInterval, UGizmoLocalFloatParameterSource* ForwardInterval, IToolContextTransactionProvider* TransactionProvider)
+{
+	FParameterSources Sources;
+	Sources.UpInterval = UpInterval;
+	Sources.DownInterval = DownInterval;
+	Sources.ForwardInterval = ForwardInterval;
+	SetActiveTarget(TransformTargetIn, Sources, TransactionProvider);
+}
 
-void UIntervalGizmo::SetActiveTarget(UTransformProxy* TransformTargetIn, UGizmoLocalFloatParameterSource* UpInterval , UGizmoLocalFloatParameterSource* DownInterval, UGizmoLocalFloatParameterSource* ForwardInterval, IToolContextTransactionProvider* TransactionProvider)
+void UIntervalGizmo::SetActiveTarget(UTransformProxy* TransformTargetIn, const FParameterSources& ParameterSources, IToolContextTransactionProvider* TransactionProvider)
 {
 	if (TransformProxy != nullptr)
 	{
 		ClearActiveTarget();
 		ClearSources();
-
 	}
 
 	// This state target emits an explicit FChange that moves the GizmoActor root component during undo/redo.
@@ -323,20 +325,56 @@ void UIntervalGizmo::SetActiveTarget(UTransformProxy* TransformTargetIn, UGizmoL
 	TransformProxy = TransformTargetIn;
 
 	// parameters and init lengths for each interval
-	UpIntervalSource      = UpInterval;
-	DownIntervalSource    = DownInterval;
-	ForwardIntervalSource = ForwardInterval;
+	UpIntervalSource      = ParameterSources.UpInterval;
+	DownIntervalSource    = ParameterSources.DownInterval;
+	ForwardIntervalSource = ParameterSources.ForwardInterval;
+	BackwardIntervalSource = ParameterSources.BackwardInterval;
+	RightIntervalSource = ParameterSources.RightInterval;
+	LeftIntervalSource = ParameterSources.LeftInterval;
+
+	if (ParameterSources.InitParameterRanges == EDefaultParameterRanges::HalfRange)
+	{
+		EnumerateAllIntervals([](UGizmoLocalFloatParameterSource* Source, UGizmoLocalFloatParameterSource* OppositeSource, UGizmoLineHandleComponent* Component, UE::Geometry::FInterval1f& IntervalRange, float DirectionAxisSign)
+			{
+				IntervalRange = DirectionAxisSign < 0 ? UE::Geometry::FInterval1f(-FLT_MAX, 0.f) : UE::Geometry::FInterval1f(0.f, FLT_MAX);
+			}
+		);
+	}
+	else if (ParameterSources.InitParameterRanges == EDefaultParameterRanges::FullRange)
+	{
+		EnumerateAllIntervals([](UGizmoLocalFloatParameterSource* Source, UGizmoLocalFloatParameterSource* OppositeSource, UGizmoLineHandleComponent* Component, UE::Geometry::FInterval1f& IntervalRange, float DirectionAxisSign)
+			{
+				IntervalRange = UE::Geometry::FInterval1f(-FLT_MAX, FLT_MAX);
+			}
+		);
+	}
+	else // EDefaultParameterRanges::HalfIfMatched
+	{
+		EnumerateAllIntervals([](UGizmoLocalFloatParameterSource* Source, UGizmoLocalFloatParameterSource* OppositeSource, UGizmoLineHandleComponent* Component, UE::Geometry::FInterval1f& IntervalRange, float DirectionAxisSign)
+			{
+				IntervalRange = UE::Geometry::FInterval1f(-FLT_MAX, FLT_MAX);
+				if (OppositeSource) // if opposite interval exists, cut range in half
+				{
+					if (DirectionAxisSign < 0)
+					{
+						IntervalRange.Max = 0;
+					}
+					else
+					{
+						IntervalRange.Min = 0;
+					}
+				}
+			}
+		);
+	}
 
 	// Get the parameter source to notify our delegate of any changes
-	UpIntervalSource->OnParameterChanged.AddWeakLambda(this, [this](IGizmoFloatParameterSource*, FGizmoFloatParameterChange Change) {
-		OnIntervalChanged.Broadcast(this, FVector::ZAxisVector, Change.CurrentValue);
+	EnumerateValidIntervals([this](UGizmoLocalFloatParameterSource* Source, UGizmoLineHandleComponent* Component, UGizmoComponentAxisSource* Axis, UE::Geometry::FInterval1f& IntervalRange, FVector3d Direction, float DirectionAxisSign)
+	{
+		Source->OnParameterChanged.AddWeakLambda(this, [this, Direction, DirectionAxisSign](IGizmoFloatParameterSource*, FGizmoFloatParameterChange Change) {
+			OnIntervalChanged.Broadcast(this, Direction, DirectionAxisSign * Change.CurrentValue);
 		});
-	DownIntervalSource->OnParameterChanged.AddWeakLambda(this, [this](IGizmoFloatParameterSource*, FGizmoFloatParameterChange Change) {
-		OnIntervalChanged.Broadcast(this, -FVector::ZAxisVector, -Change.CurrentValue);
-		});
-	ForwardIntervalSource->OnParameterChanged.AddWeakLambda(this, [this](IGizmoFloatParameterSource*, FGizmoFloatParameterChange Change) {
-		OnIntervalChanged.Broadcast(this, FVector::YAxisVector, Change.CurrentValue);
-		});
+	});
 
 	USceneComponent* GizmoComponent = GizmoActor->GetRootComponent();
 
@@ -363,43 +401,37 @@ void UIntervalGizmo::SetActiveTarget(UTransformProxy* TransformTargetIn, UGizmoL
 	StateTarget = UGizmoTransformChangeStateTarget::Construct(GizmoComponent,
 		LOCTEXT("UIntervalGizmoTransaction", "Interval"), TransactionProvider, this);
 	StateTarget->DependentChangeSources.Add(MakeUnique<FTransformProxyChangeSource>(TransformProxy));
-	StateTarget->DependentChangeSources.Add(MakeUnique<FGizmoFloatParameterChangeSource>(UpIntervalSource));
-	StateTarget->DependentChangeSources.Add(MakeUnique<FGizmoFloatParameterChangeSource>(DownIntervalSource));
-	StateTarget->DependentChangeSources.Add(MakeUnique<FGizmoFloatParameterChangeSource>(ForwardIntervalSource));
+	EnumerateValidIntervals([this](UGizmoLocalFloatParameterSource* Source, UGizmoLineHandleComponent* Component, UGizmoComponentAxisSource* Axis, UE::Geometry::FInterval1f& IntervalRange, FVector3d Direction, float DirectionAxisSign)
+	{
+		StateTarget->DependentChangeSources.Add(MakeUnique<FGizmoFloatParameterChangeSource>(Source));
+	});
 
 	// Have the state target notify us of the start/end of drags
 	StateTarget->DependentChangeSources.Add(MakeUnique<FIntervalGizmoChangeBroadcaster>(this));
 
-	// root component provides local Y/Z axis, identified by AxisIndex
+	// root component provides local X/Y/Z axis, identified by AxisIndex
+	AxisXSource = UGizmoComponentAxisSource::Construct(GizmoComponent, 0, true, this);
 	AxisYSource = UGizmoComponentAxisSource::Construct(GizmoComponent, 1, true, this);
 	AxisZSource = UGizmoComponentAxisSource::Construct(GizmoComponent, 2, true, this);
-
 	
-	
-	if (GizmoActor->UpIntervalComponent != nullptr)
+	EnumerateAllIntervals([](UGizmoLocalFloatParameterSource* Source, UGizmoLocalFloatParameterSource* OppositeSource, UGizmoLineHandleComponent* Component, UE::Geometry::FInterval1f& IntervalRange, float DirectionAxisSign)
 	{
-		float IntervalMin = 0.f;
-		float IntervalMax = FLT_MAX;
-		AddIntervalHandleGizmo(GizmoComponent, GizmoActor->UpIntervalComponent, AxisZSource, UpIntervalSource, IntervalMin, IntervalMax, StateTarget);
-		ActiveComponents.Add(GizmoActor->UpIntervalComponent);
-	}
-
-	if (GizmoActor->DownIntervalComponent != nullptr)
+		Component->SetVisibility(false);
+	});
+	EnumerateValidIntervals([this, GizmoComponent](UGizmoLocalFloatParameterSource* Source, UGizmoLineHandleComponent* Component, UGizmoComponentAxisSource* Axis, UE::Geometry::FInterval1f& IntervalRange, FVector3d Direction, float DirectionAxisSign)
 	{
-		float IntervalMin = -FLT_MAX;
-		float IntervalMax = 0.f;
-		AddIntervalHandleGizmo(GizmoComponent, GizmoActor->DownIntervalComponent, AxisZSource, DownIntervalSource, IntervalMin, IntervalMax, StateTarget);
-		ActiveComponents.Add(GizmoActor->DownIntervalComponent);
-	}
+		AddIntervalHandleGizmo(GizmoComponent, Component, Axis, Source, IntervalRange.Min, IntervalRange.Max, StateTarget);
+		ActiveComponents.Add(Component);
+		Component->SetVisibility(true);
+	});
+}
 
-	if (GizmoActor->ForwardIntervalComponent != nullptr)
-	{
-		float IntervalMin = -FLT_MAX;
-		float IntervalMax = FLT_MAX;
-		AddIntervalHandleGizmo(GizmoComponent, GizmoActor->ForwardIntervalComponent, AxisYSource, ForwardIntervalSource, IntervalMin, IntervalMax, StateTarget);
-		ActiveComponents.Add(GizmoActor->ForwardIntervalComponent);
-	}
-
+void UIntervalGizmo::SetVisibility(bool bVisible)
+{
+	GizmoActor->SetActorHiddenInGame(bVisible == false);
+#if WITH_EDITOR
+	GizmoActor->SetIsTemporarilyHiddenInEditor(bVisible == false);
+#endif
 }
 
 void UIntervalGizmo::ClearSources()
@@ -407,6 +439,9 @@ void UIntervalGizmo::ClearSources()
 	UpIntervalSource = nullptr;
 	DownIntervalSource = nullptr;
 	ForwardIntervalSource = nullptr;
+	BackwardIntervalSource = nullptr;
+	RightIntervalSource = nullptr;
+	LeftIntervalSource = nullptr;
 }
 
 void UIntervalGizmo::ClearActiveTarget()
@@ -415,8 +450,8 @@ void UIntervalGizmo::ClearActiveTarget()
 	{
 		GetGizmoManager()->DestroyGizmo(Gizmo);
 	}
-	ActiveGizmos.SetNum(0);
-	ActiveComponents.SetNum(0);
+	ActiveGizmos.Empty();
+	ActiveComponents.Empty();
 	
 	ClearSources();
 
@@ -468,6 +503,54 @@ UInteractiveGizmo* UIntervalGizmo::AddIntervalHandleGizmo(
 	ActiveGizmos.Add(IntervalGizmo);
 
 	return IntervalGizmo;
+}
+
+// Call IterFn on each Source/Component combination where the Source is not null. Note IterFn will still be called if the component and/or axis are null.
+void UIntervalGizmo::EnumerateValidIntervals(
+	TFunctionRef<void(UGizmoLocalFloatParameterSource* Source, UGizmoLineHandleComponent* Component, UGizmoComponentAxisSource* Axis, UE::Geometry::FInterval1f& IntervalRange, FVector3d Direction, float DirectionAxisSign)> IterFn
+)
+{
+	constexpr float IntervalMax = FLT_MAX;
+	if (RightIntervalSource)
+	{
+		IterFn(RightIntervalSource, GizmoActor ? GizmoActor->RightIntervalComponent : nullptr, AxisXSource, RightIntervalRange, FVector3d(1, 0, 0), 1.f);
+	}
+	if (LeftIntervalSource)
+	{
+		IterFn(LeftIntervalSource, GizmoActor ? GizmoActor->LeftIntervalComponent : nullptr, AxisXSource, LeftIntervalRange, FVector3d(-1, 0, 0), -1.f);
+	}
+
+	if (ForwardIntervalSource)
+	{
+		IterFn(ForwardIntervalSource, GizmoActor ? GizmoActor->ForwardIntervalComponent : nullptr, AxisYSource, ForwardIntervalRange, FVector3d(0, 1, 0), 1.f);
+	}
+	if (BackwardIntervalSource)
+	{
+		IterFn(BackwardIntervalSource, GizmoActor ? GizmoActor->BackwardIntervalComponent : nullptr, AxisYSource, BackwardIntervalRange, FVector3d(0, -1, 0), -1.f);
+	}
+
+	if (UpIntervalSource)
+	{
+		IterFn(UpIntervalSource, GizmoActor ? GizmoActor->UpIntervalComponent : nullptr, AxisZSource, UpIntervalRange, FVector3d(0, 0, 1), 1.f);
+	}
+	if (DownIntervalSource)
+	{
+		IterFn(DownIntervalSource, GizmoActor ? GizmoActor->DownIntervalComponent : nullptr, AxisZSource, DownIntervalRange, FVector3d(0, 0, -1), -1.f);
+	}
+}
+
+// Call IterFn on each Source/Component combination, including those where the Source is null
+void UIntervalGizmo::EnumerateAllIntervals(TFunctionRef<void(UGizmoLocalFloatParameterSource* Source, UGizmoLocalFloatParameterSource* OppositeSource, UGizmoLineHandleComponent* Component, UE::Geometry::FInterval1f& IntervalRange, float DirectionAxisSign)> IterFn)
+{
+	if (GizmoActor)
+	{
+		IterFn(RightIntervalSource, LeftIntervalSource, GizmoActor->RightIntervalComponent, RightIntervalRange, 1.f);
+		IterFn(LeftIntervalSource, RightIntervalSource, GizmoActor->LeftIntervalComponent, LeftIntervalRange, -1.f);
+		IterFn(ForwardIntervalSource, BackwardIntervalSource, GizmoActor->ForwardIntervalComponent, ForwardIntervalRange, 1.f);
+		IterFn(BackwardIntervalSource, ForwardIntervalSource, GizmoActor->BackwardIntervalComponent, BackwardIntervalRange, -1.f);
+		IterFn(UpIntervalSource, DownIntervalSource, GizmoActor->UpIntervalComponent, UpIntervalRange, 1.f);
+		IterFn(DownIntervalSource, UpIntervalSource, GizmoActor->DownIntervalComponent, DownIntervalRange, -1.f);
+	}
 }
 
 float UGizmoAxisIntervalParameterSource::GetParameter() const

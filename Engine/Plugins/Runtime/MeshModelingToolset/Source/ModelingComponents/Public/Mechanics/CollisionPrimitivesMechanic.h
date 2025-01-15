@@ -20,9 +20,13 @@ class ULineSetComponent;
 class UMouseHoverBehavior;
 class USingleClickInputBehavior;
 class UCombinedTransformGizmo;
+class UIntervalGizmo;
+class UGizmoLocalFloatParameterSource;
 class UTransformProxy;
 class FPhysicsDataCollection;
 struct FKAggregateGeom;
+struct FKBoxElem;
+struct FKSphylElem;
 
 UCLASS()
 class MODELINGCOMPONENTS_API UCollisionPrimitivesMechanic : 
@@ -153,16 +157,35 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UCombinedTransformGizmo> FullTransformGizmo = nullptr;
 
+	UPROPERTY()
+	TObjectPtr<UIntervalGizmo> BoxIntervalGizmo = nullptr;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> BoxXIntervalSource;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> BoxYIntervalSource;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> BoxZIntervalSource;
+
+	UPROPERTY()
+	TObjectPtr<UIntervalGizmo> CapsuleIntervalGizmo = nullptr;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> CapsuleRadiusIntervalSource;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> CapsuleLengthIntervalSource;
+
 	// Used to make it easy to tell whether the gizmo was moved by the user or by undo/redo or
 	// some other change that we shouldn't respond to. Basing our movement undo/redo on the
 	// gizmo turns out to be quite a pain, though may someday be easier if the transform proxy
 	// is able to manage arbitrary objects.
 	bool bGizmoBeingDragged = false;
 
-	// Callbacks we'll receive from the gizmo proxy
+	// Callbacks we'll receive from the gizmo proxies
 	void GizmoTransformChanged(UTransformProxy* Proxy, FTransform Transform);
 	void GizmoTransformStarted(UTransformProxy* Proxy);
 	void GizmoTransformEnded(UTransformProxy* Proxy);
+
+	// Callbacks we'll receive from the interval gizmo
+	void IntervalGizmoValueChanged(UIntervalGizmo* IntervalGizmo, const FVector& Direction, float Value);
 
 	// Support for hovering
 	TFunction<bool(const FVector3d&, const FVector3d&)> GeometrySetToleranceTest;
@@ -258,4 +281,10 @@ protected:
 
 private:
 	UE::TransactionUtil::FLongTransactionTracker LongTransactions;
+
+	// Helper to get a 'safe' copy of scale in which no elements are zero, so we can divide by each dimension
+	FVector3d GetSafeAbsScale(FVector3d Scale3D) const;
+	
+	void SetBoxShapeFromIntervals(FKBoxElem* BoxElem) const;
+	void SetCapsuleShapeFromIntervals(FKSphylElem* CapsuleElem) const;
 };

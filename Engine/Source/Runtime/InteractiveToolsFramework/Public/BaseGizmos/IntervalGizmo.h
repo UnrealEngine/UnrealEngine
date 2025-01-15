@@ -10,6 +10,7 @@
 #include "BaseGizmos/GizmoActor.h"
 #include "BaseGizmos/TransformProxy.h"
 #include "ParameterSourcesFloat.h"
+#include "BoxTypes.h"
 #include "IntervalGizmo.generated.h"
 
 class UInteractiveGizmoManager;
@@ -29,7 +30,6 @@ class UGizmoViewContext;
  * FIntervalGizmoActorFactory returns an instance of this Actor type (or a subclass).
  *
  * If a particular sub-Gizmo is not required, simply set that UProperty to null.
-
  */
 UCLASS(Transient, NotPlaceable, Hidden, NotBlueprintable, NotBlueprintType, MinimalAPI)
 class AIntervalGizmoActor : public AGizmoActor
@@ -50,11 +50,19 @@ public:
 	UPROPERTY()
 	TObjectPtr<UGizmoLineHandleComponent> ForwardIntervalComponent = nullptr;
 
+	UPROPERTY()
+	TObjectPtr<UGizmoLineHandleComponent> BackwardIntervalComponent = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UGizmoLineHandleComponent> RightIntervalComponent = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UGizmoLineHandleComponent> LeftIntervalComponent = nullptr;
 
 public:
 	/**
 	 * Create a new instance of AIntervalGizmoActor and populate the various
-	 * sub-components with standard GizmoXComponent instances suitable for a 3-interval Gizmo
+	 * sub-components with standard GizmoXComponent instances
 	 */
 	static INTERACTIVETOOLSFRAMEWORK_API AIntervalGizmoActor* ConstructDefaultIntervalGizmo(UWorld* World, 
 		UGizmoViewContext* GizmoViewContext);
@@ -156,9 +164,37 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Shutdown() override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual void Tick(float DeltaTime) override;
 
+	enum class EDefaultParameterRanges
+	{
+		// Init all interval ranges to [0, +/- FLT_MAX] in the axis direction
+		HalfRange,
+		// Init all interval ranges to [-FLT_MAX, FLT_MAX]
+		FullRange,
+		// Init interval ranges to 'half range' if 'matched' by the opposite interval on the same axis, or 'full range' otherwise
+		HalfIfMatched
+	};
+
+	// Input parameter sources and related configuration
+	struct FParameterSources
+	{
+		// +/- X axis parameter sources
+		UGizmoLocalFloatParameterSource* RightInterval = nullptr;
+		UGizmoLocalFloatParameterSource* LeftInterval = nullptr;
+		// +/- Y axis parameter sources
+		UGizmoLocalFloatParameterSource* ForwardInterval = nullptr;
+		UGizmoLocalFloatParameterSource* BackwardInterval = nullptr;
+		// +/- Z axis parameter sources
+		UGizmoLocalFloatParameterSource* UpInterval = nullptr;
+		UGizmoLocalFloatParameterSource* DownInterval = nullptr;
+
+		EDefaultParameterRanges InitParameterRanges = EDefaultParameterRanges::HalfIfMatched;
+		
+	};
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetActiveTarget(UTransformProxy* TransformTargetIn, UGizmoLocalFloatParameterSource* UpInterval, UGizmoLocalFloatParameterSource* DownInterval, UGizmoLocalFloatParameterSource* ForwardInterval,
 		                         IToolContextTransactionProvider* TransactionProvider = nullptr);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetActiveTarget(UTransformProxy* TransformTargetIn, const FParameterSources& ParameterSources,
+		IToolContextTransactionProvider* TransactionProvider = nullptr);
 
 	/** Sets functions that allow the endpoints of the intervals to be snapped to world geometry when ShouldAlignDestination is true */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetWorldAlignmentFunctions(
@@ -185,6 +221,9 @@ public:
 	 */
 	INTERACTIVETOOLSFRAMEWORK_API virtual FTransform GetGizmoTransform() const;
 
+	/** Set visibility of the Gizmo */
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetVisibility(bool bVisible);
+
 	/** State target is shared across gizmos, and created internally during SetActiveTarget() */
 	UPROPERTY()
 	TObjectPtr<UGizmoTransformChangeStateTarget> StateTarget = nullptr;
@@ -206,9 +245,11 @@ public:
 protected:
 
 	/** GizmoActors will be spawned in this World */
-	UWorld* World;
+	UPROPERTY()
+	TObjectPtr<UWorld> World;
 
-	AIntervalGizmoActor* GizmoActor = nullptr;
+	UPROPERTY()
+	TObjectPtr<AIntervalGizmoActor> GizmoActor = nullptr;
 
 	/** The gizmo tracks the location and orientation of the transform in this TransformProxy. */
 	UPROPERTY()
@@ -222,10 +263,25 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UInteractiveGizmo>> ActiveGizmos;
 
-	UGizmoLocalFloatParameterSource* UpIntervalSource = nullptr;
-	UGizmoLocalFloatParameterSource* DownIntervalSource = nullptr;
-	UGizmoLocalFloatParameterSource* ForwardIntervalSource = nullptr;
-
+	// +/- Z axis parameter sources
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> UpIntervalSource = nullptr;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> DownIntervalSource = nullptr;
+	// +/- Y axis parameter sources
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> ForwardIntervalSource = nullptr;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> BackwardIntervalSource = nullptr;
+	// +/- X axis parameter sources
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> RightIntervalSource = nullptr;
+	UPROPERTY()
+	TObjectPtr<UGizmoLocalFloatParameterSource> LeftIntervalSource = nullptr;
+	
+	/** X-axis source is shared across Gizmos, and created internally during SetActiveTarget() */
+	UPROPERTY()
+	TObjectPtr<UGizmoComponentAxisSource> AxisXSource = nullptr;
 	
 	/** Y-axis source is shared across Gizmos, and created internally during SetActiveTarget() */
 	UPROPERTY()
@@ -262,6 +318,16 @@ protected:
 		float MaxParameter,
 		IGizmoStateTarget* StateTargetIn);
 
+private:
+
+	// Valid ranges for intervals
+	UE::Geometry::FInterval1f UpIntervalRange, DownIntervalRange, ForwardIntervalRange, BackwardIntervalRange, RightIntervalRange, LeftIntervalRange;
+
+	// Call IterFn on each Source/Component combination where the Source is not null. Note IterFn will still be called if the component and/or axis are null.
+	void EnumerateValidIntervals(TFunctionRef<void(UGizmoLocalFloatParameterSource* Source, UGizmoLineHandleComponent* Component, UGizmoComponentAxisSource* Axis, UE::Geometry::FInterval1f& IntervalRange, FVector3d Direction, float DirectionAxisSign)> IterFn);
+
+	// Call IterFn on each interval Component (including those without a Source)
+	void EnumerateAllIntervals(TFunctionRef<void(UGizmoLocalFloatParameterSource* Source, UGizmoLocalFloatParameterSource* OppositeSource, UGizmoLineHandleComponent* Component, UE::Geometry::FInterval1f& IntervalRange, float DirectionAxisSign)> IterFn);
 };
 
 /**
