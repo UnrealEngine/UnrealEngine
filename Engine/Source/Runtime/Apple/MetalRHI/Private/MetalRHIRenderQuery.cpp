@@ -101,9 +101,6 @@ FMetalQueryBuffer* FMetalQueryBufferPool::GetCurrentQueryBuffer()
 		}
 		else
 		{
-			LLM_SCOPE_METAL(ELLMTagMetal::Buffers);
-			LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Buffers);
-
 			METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), EQueryBufferMaxSize, MTL::ResourceStorageModeShared)));
 			
 			MTL::ResourceOptions HazardTrackingMode = MTL::ResourceHazardTrackingModeUntracked;
@@ -115,10 +112,6 @@ FMetalQueryBuffer* FMetalQueryBufferPool::GetCurrentQueryBuffer()
 			
 			Buffer = Device.GetResourceHeap().CreateBuffer(EQueryBufferMaxSize, 16, BUF_Dynamic, FMetalCommandQueue::GetCompatibleResourceOptions((MTL::ResourceOptions)(BUFFER_CACHE_MODE | HazardTrackingMode | MTL::ResourceStorageModeShared)), true);
 			FMemory::Memzero((((uint8*)Buffer->Contents())), EQueryBufferMaxSize);
-
-#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
-			MetalLLM::LogAllocBuffer(Buffer);
-#endif // STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 		}
 
 		CurrentBuffer = new FMetalQueryBuffer(this, MoveTemp(Buffer));

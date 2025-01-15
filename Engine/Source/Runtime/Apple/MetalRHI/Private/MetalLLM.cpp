@@ -146,16 +146,10 @@ static EPixelFormat MetalToRHIPixelFormat(MTL::PixelFormat Format)
 	return PF_MAX;
 }
 
-void MetalLLM::LogAllocTexture(FMetalDevice& Device, MTL::TextureDescriptor* Desc, MTL::Texture* Texture)
+void MetalLLM::LogAllocTexture(MTL::Texture* Texture)
 {
-	MTL::SizeAndAlign SizeAlign;
-	if (Device.SupportsFeature(EMetalFeaturesGPUCaptureManager))
-	{
-		SizeAlign = Device.GetDevice()->heapTextureSizeAndAlign(Desc);
-	}
-	
+	uint64 Size = Texture->allocatedSize();
 	void* Ptr = (void*)Texture;
-	uint64 Size = SizeAlign.size;
 	
 #if PLATFORM_IOS
 	bool bMemoryless = (Texture->storageMode() == MTL::StorageModeMemoryless);
@@ -166,90 +160,66 @@ void MetalLLM::LogAllocTexture(FMetalDevice& Device, MTL::TextureDescriptor* Des
 	}
 	INC_DWORD_STAT(STAT_MetalTextureCount);
 	
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::System));
-	// Assign a dealloc handler to untrack the memory - but don't track the dispatch block!
+	if (Texture->usage() & MTL::TextureUsageRenderTarget)
 	{
-		LLM_SCOPED_PAUSE_TRACKING(ELLMAllocType::System);
-		
-		if (Desc->usage() & MTL::TextureUsageRenderTarget)
-		{
-			objc_setAssociatedObject((__bridge id<MTLTexture>)Texture, (void*)&MetalLLM::LogAllocTexture,
-			[[[FMetalDeallocHandler alloc] initWithBlock:^{
-				LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::RenderTargets);
-				
-				LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::System));
-				
-#if PLATFORM_IOS
-				if (!bMemoryless)
-#endif
-				{
-					DEC_MEMORY_STAT_BY(STAT_MetalTextureMemory, Size);
-				}
-				DEC_DWORD_STAT(STAT_MetalTextureCount);
-			}] autorelease],
-			OBJC_ASSOCIATION_RETAIN);
-		}
-		else
-		{
-			objc_setAssociatedObject((__bridge id<MTLTexture>)Texture, (void*)&MetalLLM::LogAllocTexture,
-			[[[FMetalDeallocHandler alloc] initWithBlock:^{
-				LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Textures);
-			
-				LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::System));
-			
-#if PLATFORM_IOS
-				if (!bMemoryless)
-#endif
-				{
-					DEC_MEMORY_STAT_BY(STAT_MetalTextureMemory, Size);
-				}
-				DEC_DWORD_STAT(STAT_MetalTextureCount);
-			}] autorelease],
-			OBJC_ASSOCIATION_RETAIN);
-		}
+		LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::RenderTargets);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::System));
+	}
+	else
+	{
+		LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Textures);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::System));
 	}
 }
 
-void MetalLLM::LogAllocBuffer(FMetalBuffer* Buffer)
+void MetalLLM::LogFreeTexture(MTL::Texture* Texture)
 {
-	void* Ptr = (void*)Buffer;
-	uint64 Size = Buffer->GetLength();
+	uint64 Size = Texture->allocatedSize();
+	void* Ptr = (void*)Texture;
 	
-	INC_MEMORY_STAT_BY(STAT_MetalBufferMemory, Size);
-	INC_DWORD_STAT(STAT_MetalBufferCount);
+#if PLATFORM_IOS
+	bool bMemoryless = (Texture->storageMode() == MTL::StorageModeMemoryless);
+	if (!bMemoryless)
+#endif
+	{
+		DEC_MEMORY_STAT_BY(STAT_MetalTextureMemory, Size);
+	}
+	DEC_DWORD_STAT(STAT_MetalTextureCount);
 	
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::System));
-}
-
-void MetalLLM::LogAllocBuffer(FMetalBufferPtr Buffer)
-{
-	LogAllocBuffer(Buffer.Get());
+	if (Texture->usage() & MTL::TextureUsageRenderTarget)
+	{
+		LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::RenderTargets);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::System));
+	}
+	else
+	{
+		LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Textures);
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::System));
+	}
 }
 
 void MetalLLM::LogAllocBufferNative(MTL::Buffer* Buffer)
 {
     void* Ptr = (void*)Buffer;
     uint64 Size = Buffer->length();
-    
+
+	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Buffers);
     INC_MEMORY_STAT_BY(STAT_MetalBufferMemory, Size);
     INC_DWORD_STAT(STAT_MetalBufferCount);
     
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::System));
-    // Assign a dealloc handler to untrack the memory - but don't track the dispatch block!
-    {
-        LLM_SCOPED_PAUSE_TRACKING(ELLMAllocType::System);
-        
-        objc_setAssociatedObject((__bridge id<MTLBuffer>)Buffer, (void*)&MetalLLM::LogAllocBufferNative,
-        [[[FMetalDeallocHandler alloc] initWithBlock:^{
-            LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Buffers);
-            
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::System));
-            
-            DEC_MEMORY_STAT_BY(STAT_MetalBufferMemory, Size);
-            DEC_DWORD_STAT(STAT_MetalBufferCount);
-        }] autorelease],
-        OBJC_ASSOCIATION_RETAIN);
-    }
+}
+
+void MetalLLM::LogFreeBufferNative(MTL::Buffer* Buffer)
+{
+	void* Ptr = (void*)Buffer;
+	uint64 Size = Buffer->length();
+	
+	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Buffers);
+	DEC_MEMORY_STAT_BY(STAT_MetalBufferMemory, Size);
+	DEC_DWORD_STAT(STAT_MetalBufferCount);
+	
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::System));
 }
 
 void MetalLLM::LogAllocHeap(MTL::Heap* Heap)
@@ -284,3 +254,12 @@ void MetalLLM::LogAliasTexture(MTL::Texture* Texture)
 	objc_setAssociatedObject((__bridge id<MTLTexture>)Texture, (void*)&MetalLLM::LogAllocTexture, nullptr, OBJC_ASSOCIATION_RETAIN);
 }
 
+void MetalBufferStats::UpdateBufferStats(const FRHIBufferDesc& BufferDesc, int64 BufferSize, bool bAllocating)
+{
+	UE::RHICore::UpdateGlobalBufferStats(BufferDesc, BufferSize, bAllocating);
+}
+
+void MetalBufferStats::UpdateUniformBufferStats(int64 BufferSize, bool bAllocating)
+{
+	UE::RHICore::UpdateGlobalUniformBufferStats(BufferSize, bAllocating);
+}

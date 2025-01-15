@@ -5,6 +5,7 @@
 #include "MetalRHIPrivate.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Apple/AppleLLM.h"
+#include "RHICoreStats.h"
 
 class FMetalBuffer;
 typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
@@ -50,13 +51,17 @@ class FMetalDevice;
 // These work without the LLM module
 namespace MetalLLM
 {
-	void LogAllocTexture(FMetalDevice& Device, MTL::TextureDescriptor* Desc, MTL::Texture* Texture);
-	void LogAllocBuffer(FMetalBuffer* Buffer);
-	void LogAllocBuffer(FMetalBufferPtr Buffer);
+	void LogAllocTexture(MTL::Texture* Texture);
+	void LogFreeTexture(MTL::Texture* Texture);
     void LogAllocBufferNative(MTL::Buffer* Buffer);
+	void LogFreeBufferNative(MTL::Buffer* Buffer);
 	void LogAllocHeap(MTL::Heap* Heap);
 	
 	void LogAliasTexture(MTL::Texture* Texture);
 }
 
-
+namespace MetalBufferStats
+{
+	void UpdateBufferStats(const FRHIBufferDesc& BufferDesc, int64 BufferSize, bool bAllocating);
+	void UpdateUniformBufferStats(int64 BufferSize, bool bAllocating);
+}

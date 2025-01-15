@@ -16,10 +16,6 @@
 
 #define METAL_POOL_BUFFER_BACKING 1
 
-#if !METAL_POOL_BUFFER_BACKING
-DECLARE_MEMORY_STAT(TEXT("Used Device Buffer Memory"), STAT_MetalDeviceBufferMemory, STATGROUP_MetalRHI);
-#endif
-
 #if STATS
 #define METAL_INC_DWORD_STAT_BY(Name, Size, Usage) do { if (EnumHasAnyFlags(Usage, BUF_IndexBuffer)) { INC_DWORD_STAT_BY(STAT_MetalIndex##Name, Size); } else { INC_DWORD_STAT_BY(STAT_MetalVertex##Name, Size); } } while (false)
 #else
@@ -116,22 +112,6 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 	{
 		checkf(InBufferDesc.Size <= Device.GetDevice()->maxBufferLength(), TEXT("Requested buffer size larger than supported by device."));
 		
-		// Temporary buffers less than the buffer page size - currently 4Kb - is better off going through the set*Bytes API if available.
-		// These can't be used for shader resources or UAVs if we want to use the 'Linear Texture' code path
-		
-		// TODO: Carl - Strip this code as Volatile is not used with buffer uploads
-		/*if (!bWantsView
-			&& bIsVolatile
-			&& !EnumHasAnyFlags(MetalUsage, EMetalBufferUsage::GPUOnly)
-			&& InBufferDesc.Size < MetalBufferPageSize
-			&& InBufferDesc.Size < MetalBufferBytesSize)
-		{
-            Data = new FMetalBufferData();
-            Data->InitWithSize(InBufferDesc.Size);
-			METAL_INC_DWORD_STAT_BY(MemAlloc, InBufferDesc.Size, InBufferDesc.Usage);
-		}
-		else
-		*/
 		{
 			// Static buffers will never be discarded. You can update them directly.
 			if(bIsStatic)
@@ -214,11 +194,20 @@ FMetalRHIBuffer::~FMetalRHIBuffer()
     ReleaseOwnership();
 }
 
-void FMetalRHIBuffer::AllocateBuffers()
+void FMetalRHIBuffer::AllocateBufferAtSlot(uint32_t Idx)
 {
 	uint32 AllocSize = Size;
 	
 	const bool bWantsView = EnumHasAnyFlags(GetDesc().Usage, BUF_ShaderResource | BUF_UnorderedAccess);
+	
+	// These allocations will not go into the pool.
+	uint32 RequestedBufferOffsetAlignment = BufferOffsetAlignment;
+	if(bWantsView)
+	{
+		// Buffer backed linear textures have specific align requirements
+		// We don't know upfront the pixel format that may be requested for an SRV so we can't use minimumLinearTextureAlignmentForPixelFormat:
+		RequestedBufferOffsetAlignment = BufferBackedLinearTextureOffsetAlignment;
+	}
 	
 	const EMetalBufferUsage MetalUsage = GetMetalBufferUsage(GetDesc().Usage);
 	
@@ -268,69 +257,59 @@ void FMetalRHIBuffer::AllocateBuffers()
 			AllocSize = Align(AllocSize, 1024);
 		}
 	}
-	
-	BufferPool.SetNum(NumberOfBuffers);
-	
-	// These allocations will not go into the pool.
-	uint32 RequestedBufferOffsetAlignment = BufferOffsetAlignment;
-	if(bWantsView)
-	{
-		// Buffer backed linear textures have specific align requirements
-		// We don't know upfront the pixel format that may be requested for an SRV so we can't use minimumLinearTextureAlignmentForPixelFormat:
-		RequestedBufferOffsetAlignment = BufferBackedLinearTextureOffsetAlignment;
-	}
-	
 	AllocSize = Align(AllocSize, RequestedBufferOffsetAlignment);
-	for(uint32 i = 0; i < NumberOfBuffers; i++)
-	{
-		FMetalBufferPtr Buffer = nullptr;
+	
+	FMetalBufferPtr Buffer = nullptr;
 
 #if METAL_POOL_BUFFER_BACKING
-		FMetalPooledBufferArgs ArgsCPU(&Device, AllocSize, GetDesc().Usage, Mode);
-		Buffer = Device.CreatePooledBuffer(ArgsCPU);
+	FMetalPooledBufferArgs ArgsCPU(&Device, AllocSize, GetDesc().Usage, Mode);
+	Buffer = Device.CreatePooledBuffer(ArgsCPU);
 #else
-		NS::UInteger Options = (((NS::UInteger) Mode) << MTL::ResourceStorageModeShift);
-		
-		METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), AllocSize, Options)));
-		// Allocate one.
-		MTL::Buffer* BufferPtr = NS::TransferPtr(Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options));
-		Buffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));
-		
-		#if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
-			MetalLLM::LogAllocBuffer(Buffer);
-		#endif
-		INC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, Buffer->GetLength());
-		
-		METAL_FATAL_ASSERT(Buffer, TEXT("Failed to create buffer of size %u and resource options %u"), Size, (uint32)Options);
-		
-		const bool bIsStatic = EnumHasAnyFlags(GetDesc().Usage, BUF_Static);
-		if(bIsStatic)
-		{
-			FString Label = FString::Printf(TEXT("Static on frame %u"), Device.GetFrameNumberRHIThread());
-			BufferPtr->setLabel(FStringToNSString(Label));
-		}
-		else
-		{
-			FString Label = FString::Printf(TEXT("Buffer on frame %u"), Device.GetFrameNumberRHIThread());
-			BufferPtr->setLabel(FStringToNSString(Label));
-		}
-#endif
-		BufferPool[i] = Buffer;
-		
-		check(Buffer);
-		check(AllocSize <= Buffer->GetLength());
-		check(Buffer->GetMTLBuffer()->storageMode() == Mode);
+	NS::UInteger Options = (((NS::UInteger) Mode) << MTL::ResourceStorageModeShift);
+	
+	METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), AllocSize, Options)));
+	// Allocate one.
+	MTL::Buffer* BufferPtr = NS::TransferPtr(Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options));
+	Buffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));
+	
+	METAL_FATAL_ASSERT(Buffer, TEXT("Failed to create buffer of size %u and resource options %u"), Size, (uint32)Options);
+	
+	const bool bIsStatic = EnumHasAnyFlags(GetDesc().Usage, BUF_Static);
+	if(bIsStatic)
+	{
+		FString Label = FString::Printf(TEXT("Static on frame %u"), Device.GetFrameNumberRHIThread());
+		BufferPtr->setLabel(FStringToNSString(Label));
 	}
+	else
+	{
+		FString Label = FString::Printf(TEXT("Buffer on frame %u"), Device.GetFrameNumberRHIThread());
+		BufferPtr->setLabel(FStringToNSString(Label));
+	}
+#endif
+	
+	MetalBufferStats::UpdateBufferStats(GetDesc(), Buffer->GetLength(), true);
+	BufferPool[Idx] = Buffer;
+	
+	check(Buffer);
+	check(AllocSize <= Buffer->GetLength());
+	check(Buffer->GetMTLBuffer()->storageMode() == Mode);
+}
+
+void FMetalRHIBuffer::AllocateBuffers()
+{
+	BufferPool.SetNum(NumberOfBuffers);
 }
 
 void FMetalRHIBuffer::ReleaseBuffers()
 {
 	for (FMetalBufferPtr Buffer : BufferPool)
 	{
-		check(Buffer);
-		
-		METAL_INC_DWORD_STAT_BY(MemFreed, Buffer->GetLength(), GetUsage());
-		FMetalDynamicRHI::Get().DeferredDelete(Buffer);
+		if(Buffer)
+		{	
+			MetalBufferStats::UpdateBufferStats(GetDesc(), Buffer->GetLength(), false);
+			METAL_INC_DWORD_STAT_BY(MemFreed, Buffer->GetLength(), GetUsage());
+			FMetalDynamicRHI::Get().DeferredDelete(Buffer);
+		}
 	}
 } 
 
@@ -585,8 +564,6 @@ void FMetalRHIBuffer::TakeOwnership(FMetalRHIBuffer& Other)
 
 void FMetalRHIBuffer::ReleaseOwnership()
 {
-    FRHIBuffer::ReleaseOwnership();
-    
     if(TransferBuffer)
     {
         METAL_INC_DWORD_STAT_BY(MemFreed, TransferBuffer->GetLength(), GetUsage());
@@ -611,6 +588,8 @@ void FMetalRHIBuffer::ReleaseOwnership()
         AccelerationStructureHandle = nullptr;
     }
 #endif // METAL_RHI_RAYTRACING
+	
+	FRHIBuffer::ReleaseOwnership();
 }
 
 FBufferRHIRef FMetalDynamicRHI::RHICreateBuffer(FRHICommandListBase& RHICmdList, FRHIBufferDesc const& Desc, ERHIAccess /*ResourceState*/, FRHIResourceCreateInfo& CreateInfo)

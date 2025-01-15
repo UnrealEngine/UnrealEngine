@@ -298,6 +298,7 @@ public:
 	
 	bool RequiresTransferBuffer();
 	
+	void AllocateBufferAtSlot(uint32_t Idx);
 	void AllocateBuffers();
 	void ReleaseBuffers();
 	
@@ -313,6 +314,10 @@ public:
 	
 	FMetalBufferPtr GetCurrentBuffer()
 	{
+		if(BufferPool[CurrentIndex] == nullptr)
+		{
+			AllocateBufferAtSlot(CurrentIndex);
+		}
 		return BufferPool[CurrentIndex];
 	}
 	

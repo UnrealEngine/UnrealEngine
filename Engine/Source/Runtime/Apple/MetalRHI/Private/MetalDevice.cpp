@@ -52,18 +52,18 @@ static FAutoConsoleVariableRef CVarMetalBufferScribble(
 	GMetalBufferScribble,
 	TEXT("Debug option: when enabled will scribble over the buffer contents with a single value when releasing buffer objects, or regions thereof. (Default: 0, Off)"));
 
-int32 GMetalResourcePurgeOnDelete = 0;
-static FAutoConsoleVariableRef CVarMetalResourcePurgeOnDelete(
-	TEXT("rhi.Metal.ResourcePurgeOnDelete"),
-	GMetalResourcePurgeOnDelete,
-	TEXT("Debug option: when enabled all MTLResource objects will have their backing stores purged on release - any subsequent access will be invalid and cause a command-buffer failure. Useful for making intermittent resource lifetime errors more common and easier to track. (Default: 0, Off)"));
-
 static int32 GMetalResourceDeferDeleteNumFrames = 0;
 static FAutoConsoleVariableRef CVarMetalResourceDeferDeleteNumFrames(
 	TEXT("rhi.Metal.ResourceDeferDeleteNumFrames"),
 	GMetalResourceDeferDeleteNumFrames,
 	TEXT("Debug option: set to the number of frames that must have passed before resource free-lists are processed and resources disposed of. (Default: 0, Off)"));
 #endif
+
+int32 GMetalResourcePurgeOnDelete = 1;
+static FAutoConsoleVariableRef CVarMetalResourcePurgeOnDelete(
+	TEXT("rhi.Metal.ResourcePurgeOnDelete"),
+	GMetalResourcePurgeOnDelete,
+	TEXT("When enabled all MTLResource objects will have their backing stores purged on release - any subsequent access will be invalid and cause a command-buffer failure. Useful for making intermittent resource lifetime errors more common and easier to track. (Default: 0, Off)"));
 
 #if UE_BUILD_SHIPPING
 int32 GMetalRuntimeDebugLevel = 0;
@@ -652,12 +652,10 @@ void FMetalDevice::GarbageCollect()
 MTLTexturePtr FMetalDevice::CreateTexture(FMetalSurface* Surface, MTL::TextureDescriptor* Descriptor)
 {
 	MTLTexturePtr Tex = Heap.CreateTexture(Descriptor, Surface);
-#if METAL_DEBUG_OPTIONS
 	if (GMetalResourcePurgeOnDelete && !Tex->heap())
 	{
 		Tex->setPurgeableState(MTL::PurgeableStateNonVolatile);
 	}
-#endif
 	
 	return Tex;
 }
@@ -685,13 +683,12 @@ FMetalBufferPtr FMetalDevice::CreatePooledBuffer(FMetalPooledBufferArgs const& A
     FMetalBufferPtr Buffer = Heap.CreateBuffer(Args.Size, RequestedBufferOffsetAlignment, Args.Flags, FMetalCommandQueue::GetCompatibleResourceOptions((MTL::ResourceOptions)(CpuResourceOption | HazardTrackingMode | ((NS::UInteger)Args.Storage << MTL::ResourceStorageModeShift))));
 	
     check(Buffer);
-#if METAL_DEBUG_OPTIONS
+
     MTL::Buffer* MTLBuffer = Buffer->GetMTLBuffer();
 	if (GMetalResourcePurgeOnDelete && !MTLBuffer->heap())
 	{
         MTLBuffer->setPurgeableState(MTL::PurgeableStateNonVolatile);
 	}
-#endif
 	
 	return Buffer;
 }

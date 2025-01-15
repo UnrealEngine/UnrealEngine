@@ -1565,18 +1565,9 @@ void FMetalDynamicRHI::ProcessDeferredDeleteQueue()
 				}
 				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<FMetalBufferPtr>():
 				{
-					FMetalBufferPtr Buffer = Object.Storage.Get<FMetalBufferPtr>();
-					
+					FMetalBufferPtr Buffer = Object.Storage.Get<FMetalBufferPtr>();	
 					Buffer->MarkDeleted();
-					
-#if METAL_DEBUG_OPTIONS
-					MTL::Buffer* MTLBuffer = Buffer->GetMTLBuffer();
-					if (GMetalResourcePurgeOnDelete && !MTLBuffer->heap() &&
-						Buffer->GetOffset() == 0 && Buffer->GetLength() == MTLBuffer->length())
-					{
-						MTLBuffer->setPurgeableState(MTL::PurgeableStateEmpty);
-					}
-#endif
+				
 					break;
 				}
 				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<MTLTexturePtr>():
@@ -1585,12 +1576,6 @@ void FMetalDynamicRHI::ProcessDeferredDeleteQueue()
 					
 					if (!Texture->buffer() && !Texture->parentTexture())
 					{
-#if METAL_DEBUG_OPTIONS
-						if (GMetalResourcePurgeOnDelete && !Texture->heap())
-						{
-							Texture->setPurgeableState(MTL::PurgeableStateEmpty);
-						}
-#endif
 						Device->GetResourceHeap().ReleaseTexture(nullptr, Texture);
 					}
 					break;
