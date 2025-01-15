@@ -59,10 +59,10 @@ public:
 	TArray<FEntityInfo> Entities;
 
 	/** Initializes the entities that the component manages. */
-	void InitializeLearningComponent();
+	virtual void InitializeLearningComponent();
 
 	/** Resets entities that the component manages. */
-	void ResetLearningComponent();
+	virtual void ResetLearningComponent();
 
 	/** Spawns a single pooled entity. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")

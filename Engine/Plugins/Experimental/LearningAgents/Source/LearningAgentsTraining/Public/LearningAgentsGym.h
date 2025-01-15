@@ -15,7 +15,7 @@ class ILearningAgentsLearningComponentInterface;
 /**
  * The Gym Base abstract class handles the start and reset of entities training in a single gym.
  */
-UCLASS(Abstract, NotBlueprintable)
+UCLASS(Abstract, BlueprintType)
 class LEARNINGAGENTSTRAINING_API ALearningAgentsGymBase : public AActor
 {
 	GENERATED_BODY()
