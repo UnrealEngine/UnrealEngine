@@ -387,7 +387,7 @@ struct FInstallBundleSourceUpdateContentResultInfo
 
 	TArray<FString> ContentPaths;
 	TArray<FString> AdditionalRootDirs;
-	// Support platforms that need shaderlibs in the physical FS
+	UE_DEPRECATED(5.6, "All shader libs are now packaged and avialable via UFS")
 	TSet<FString> NonUFSShaderLibPaths;
 	TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> OnDemandMountArgs;
 	FString ProjectName;

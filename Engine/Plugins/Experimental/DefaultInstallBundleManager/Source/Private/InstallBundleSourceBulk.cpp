@@ -617,20 +617,8 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 		ResultInfo.ContentPaths = *BundleFileList;
 	}
 
-	TArray<FString> NonUFSShaderLibPathsExtensions;
-	GConfig->GetArray(TEXT("InstallBundleManager.Shaderlib"), TEXT("ExtensionList"), NonUFSShaderLibPathsExtensions, GInstallBundleIni);
-
 	for (const FString& Path : ResultInfo.ContentPaths)
 	{
-		for (const FString& Ext : NonUFSShaderLibPathsExtensions)
-		{
-			if (Path.EndsWith(*Ext))
-			{
-				LOG_SOURCE_BULK_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Found metallib %s for Bundle %s"), *Path, *Context.BundleName.ToString());
-				ResultInfo.NonUFSShaderLibPaths.Add(FPaths::GetPath(Path));
-			}
-		}
-
 		if (Path.EndsWith(TEXTVIEW(".uondemandtoc")))
 		{
 			TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();

@@ -313,6 +313,8 @@ bool FInstallBundleCombinedContentState::GetAnyBundleHasState(EInstallBundleInst
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FInstallBundleSourceUpdateContentResultInfo::FInstallBundleSourceUpdateContentResultInfo() = default;
 FInstallBundleSourceUpdateContentResultInfo::FInstallBundleSourceUpdateContentResultInfo(FInstallBundleSourceUpdateContentResultInfo&&) = default;
 FInstallBundleSourceUpdateContentResultInfo::~FInstallBundleSourceUpdateContentResultInfo() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
