@@ -994,7 +994,14 @@ void UWorld::SendAllEndOfFrameUpdates()
 
 	// Wait for tasks that are generating data for the render proxies, but are not awaited in any TickFunctions 
 	// E.g., see cloth USkeletalMeshComponent::UpdateClothStateAndSimulate
-	for (UActorComponent* Component : ComponentsThatNeedPreEndOfFrameSync)
+	static TArray<TObjectPtr<UActorComponent>> LocalComponentsThatNeedPreEndOfFrameSync;
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostTickComponentUpdate_PreEndOfFrameSync_Gather);
+		check(IsInGameThread() && !LocalComponentsThatNeedPreEndOfFrameSync.Num());
+		LocalComponentsThatNeedPreEndOfFrameSync.Append(ComponentsThatNeedPreEndOfFrameSync.Array());
+	}
+
+	for (UActorComponent* Component : LocalComponentsThatNeedPreEndOfFrameSync)
 	{
 		if (Component)
 		{
@@ -1006,6 +1013,7 @@ void UWorld::SendAllEndOfFrameUpdates()
 			FMarkComponentEndOfFrameUpdateState::ClearMarkedForPreEndOfFrameSync(Component);
 		}
 	}
+	LocalComponentsThatNeedPreEndOfFrameSync.Reset();
 	ComponentsThatNeedPreEndOfFrameSync.Reset();
 
 	//If we call SendAllEndOfFrameUpdates during a tick, we must ensure that all marked objects have completed any async work etc before doing the updates.
