@@ -243,8 +243,8 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	AIMODULE_API virtual void UpdateCachedComponents();
 
 	/** start movement along path
-	  * @return MoveId of requested move
-	  */
+	 * @return MoveId of requested move
+	 */
 	AIMODULE_API virtual FAIRequestID RequestMove(const FAIMoveRequest& RequestData, FNavPathSharedPtr InPath);
 
 	/** aborts following path */
@@ -256,11 +256,11 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	AIMODULE_API FAIRequestID RequestMoveWithImmediateFinish(EPathFollowingResult::Type Result, EPathFollowingVelocityMode VelocityMode = EPathFollowingVelocityMode::Reset);
 
 	/** pause path following
-	*  @param RequestID - request to pause, FAIRequestID::CurrentRequest means pause current request, regardless of its ID */
+	 *  @param RequestID - request to pause, FAIRequestID::CurrentRequest means pause current request, regardless of its ID */
 	AIMODULE_API virtual void PauseMove(FAIRequestID RequestID = FAIRequestID::CurrentRequest, EPathFollowingVelocityMode VelocityMode = EPathFollowingVelocityMode::Reset);
 
 	/** resume path following
-	*  @param RequestID - request to resume, FAIRequestID::CurrentRequest means restor current request, regardless of its ID */
+	 *  @param RequestID - request to resume, FAIRequestID::CurrentRequest means restor current request, regardless of its ID */
 	AIMODULE_API virtual void ResumeMove(FAIRequestID RequestID = FAIRequestID::CurrentRequest);
 
 	/** notify about finished movement */
@@ -337,13 +337,23 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	/** Returns current location on navigation data */
 	AIMODULE_API FNavLocation GetCurrentNavLocation() const;
 
-	FORCEINLINE EPathFollowingStatus::Type GetStatus() const { return Status; }
+	FORCEINLINE EPathFollowingStatus::Type GetStatus() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Status;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 	FORCEINLINE float GetAcceptanceRadius() const { return AcceptanceRadius; }
 	FORCEINLINE float GetDefaultAcceptanceRadius() const { return MyDefaultAcceptanceRadius; }
 	AIMODULE_API void SetAcceptanceRadius(const float InAcceptanceRadius);
 	FORCEINLINE AActor* GetMoveGoal() const { return DestinationActor.Get(); }
 	FORCEINLINE bool HasPartialPath() const { return Path.IsValid() && Path->IsPartial(); }
-	FORCEINLINE bool DidMoveReachGoal() const { return bLastMoveReachedGoal && (Status == EPathFollowingStatus::Idle); }
+	FORCEINLINE bool DidMoveReachGoal() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return bLastMoveReachedGoal && (Status == EPathFollowingStatus::Idle);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	FORCEINLINE FAIRequestID GetCurrentRequestId() const { return CurrentRequestId; }
 	FORCEINLINE uint32 GetCurrentPathIndex() const { return MoveSegmentStartIndex; }
@@ -388,12 +398,11 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	UFUNCTION()
 	AIMODULE_API virtual void OnActorBump(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit);
 
-	// IPathFollowingAgentInterface begin
-	AIMODULE_API virtual void OnUnableToMove(const UObject& Instigator) override;		
-	//virtual void OnMoveBlockedBy(const FHitResult& BlockingImpact) {}
+	//~ IPathFollowingAgentInterface begin
+	AIMODULE_API virtual void OnUnableToMove(const UObject& Instigator) override;
 	AIMODULE_API virtual void OnStartedFalling() override;
 	virtual void OnLanded() override {}
-	// IPathFollowingAgentInterface end
+	//~ IPathFollowingAgentInterface end
 
 	/** Check if path following can be activated */
 	AIMODULE_API virtual bool IsPathFollowingAllowed() const;
@@ -404,12 +413,12 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 	/** called when owner is preparing new pathfinding request */
 	virtual void OnPathfindingQuery(FPathFindingQuery& Query) {}
 
-	// IAIResourceInterface begin
+	//~ IAIResourceInterface begin
 	AIMODULE_API virtual void LockResource(EAIRequestPriority::Type LockSource) override;
 	AIMODULE_API virtual void ClearResourceLock(EAIRequestPriority::Type LockSource) override;
 	AIMODULE_API virtual void ForceUnlockResource() override;
 	AIMODULE_API virtual bool IsResourceLocked() const override;
-	// IAIResourceInterface end
+	//~ IAIResourceInterface end
 
 	/** path observer */
 	AIMODULE_API void OnPathEvent(FNavigationPath* InPath, ENavPathEvent::Type Event);
@@ -430,6 +439,8 @@ class UPathFollowingComponent : public UActorComponent, public IAIResourceInterf
 #endif
 
 protected:
+	/** Sets the current status and activates/deactivates the component if necessary */
+	AIMODULE_API void SetStatus(EPathFollowingStatus::Type InStatus);
 
 	/** deprecated associated movement component */
 	UE_DEPRECATED(5.5, "MovementComp is deprecated, please use NavMovementComp and the INavMoveInterface instead.")
@@ -512,6 +523,7 @@ protected:
 	 *	to acceptance radius */
 	int32 PreciseAcceptanceRadiusCheckStartNodeIndex;
 
+	UE_DEPRECATED_FORGAME(5.6, "This member should no longer be accessed directly, please use GetStatus/SetStatus instead.")
 	/** current status */
 	TEnumAsByte<EPathFollowingStatus::Type> Status;
 
@@ -552,6 +564,12 @@ protected:
 
 	/** True if the next segment is a custom link that has its own reach conditions. */
 	uint8 bMoveSegmentIsUsingCustomLinkReachCondition : 1;
+
+	/**
+	 * Indicates if the component activation/ticking is controlled by setting the Status (Moving --> Activated, other --> Deactivated)
+	 * Note that this optimization is not used for any derived classes since those might need to tick in other cases.
+	 */
+	uint8 bTickComponentOnlyWhenMoving : 1;
 
 	/** detect blocked movement when distance between center of location samples and furthest one (centroid radius) is below threshold */
 	float BlockDetectionDistance;

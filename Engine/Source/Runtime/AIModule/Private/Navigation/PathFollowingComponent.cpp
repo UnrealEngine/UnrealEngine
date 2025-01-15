@@ -127,7 +127,11 @@ const float UPathFollowingComponent::DefaultAcceptanceRadius = -1.f;
 UPathFollowingComponent::UPathFollowingComponent(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	bAutoActivate = true;
+
+	// Activation/Ticking is controlled by Status if this instance is of type UPathFollowingComponent (not a derived class)
+	bTickComponentOnlyWhenMoving = StaticClass() == GetClass();
+	PrimaryComponentTick.bStartWithTickEnabled = !bTickComponentOnlyWhenMoving;
+	bAutoActivate = !bTickComponentOnlyWhenMoving;
 
 	MinAgentRadiusPct = 1.1f;
 	MinAgentHalfHeightPct = 1.05f;
@@ -163,6 +167,29 @@ UPathFollowingComponent::UPathFollowingComponent(const FObjectInitializer& Objec
 #if !UE_BUILD_SHIPPING
 	DEBUG_bMovingDirectlyToGoal = false;
 #endif // !UE_BUILD_SHIPPING
+}
+
+void UPathFollowingComponent::SetStatus(const EPathFollowingStatus::Type InStatus)
+{
+	Status = InStatus;
+
+	if (bTickComponentOnlyWhenMoving)
+	{
+		if (Status == EPathFollowingStatus::Moving)
+		{
+			if (!IsActive())
+			{
+				Activate();
+			}
+		}
+		else
+		{
+			if (IsActive())
+			{
+				Deactivate();
+			}
+		}
+	}
 }
 
 void UPathFollowingComponent::LogPathHelper(const AActor* LogOwner, FNavigationPath* InLogPath, const AActor* LogGoalActor)
@@ -302,7 +329,7 @@ bool UPathFollowingComponent::HandlePathUpdateEvent()
 
 	if (Status == EPathFollowingStatus::Waiting || Status == EPathFollowingStatus::Moving)
 	{
-		Status = EPathFollowingStatus::Moving;
+		SetStatus(EPathFollowingStatus::Moving);
 
 		const int32 CurrentSegment = DetermineStartingPathPoint(Path.Get());
 		SetMoveSegment(CurrentSegment);
@@ -422,7 +449,7 @@ FAIRequestID UPathFollowingComponent::RequestMove(const FAIMoveRequest& RequestD
 			// with async pathfinding paths can be incomplete, movement will start after receiving path event 
 			if (!bIsUsingMetaPath && Path.IsValid() && Path->IsValid())
 			{
-				Status = EPathFollowingStatus::Moving;
+				SetStatus(EPathFollowingStatus::Moving);
 
 				// determine with path segment should be followed
 				const uint32 CurrentSegment = DetermineStartingPathPoint(InPath.Get());
@@ -430,7 +457,7 @@ FAIRequestID UPathFollowingComponent::RequestMove(const FAIMoveRequest& RequestD
 			}
 			else
 			{
-				Status = EPathFollowingStatus::Waiting;
+				SetStatus(EPathFollowingStatus::Waiting);
 				GetWorld()->GetTimerManager().SetTimer(WaitingForPathTimer, this, &UPathFollowingComponent::OnWaitingPathTimeout, WaitingTimeout);
 			}
 		}
@@ -498,7 +525,7 @@ void UPathFollowingComponent::ResumeMove(FAIRequestID RequestID)
 		const bool bIsOnPath = IsOnPath();
 		if (bIsOnPath)
 		{
-			Status = EPathFollowingStatus::Moving;
+			SetStatus(EPathFollowingStatus::Moving);
 
 			const bool bWasPathUpdatedRecently = Path.IsValid() ? (Path->GetTimeStamp() > PathTimeWhenPaused) : false;
 			if (bMovedDuringPause || bWasPathUpdatedRecently)
@@ -514,7 +541,7 @@ void UPathFollowingComponent::ResumeMove(FAIRequestID RequestID)
 		else if (Path.IsValid() && Path->IsValid() && Path->GetNavigationDataUsed() == NULL)
 		{
 			// this means it's a scripted path, just resume
-			Status = EPathFollowingStatus::Moving;
+			SetStatus(EPathFollowingStatus::Moving);
 			UpdateMoveFocus();
 		}
 		else
@@ -797,7 +824,7 @@ void UPathFollowingComponent::Reset()
 	OriginalMoveRequestGoalLocation = FAISystem::InvalidLocation;
 
 	CurrentRequestId = FAIRequestID::InvalidRequest;
-	Status = EPathFollowingStatus::Idle;
+	SetStatus(EPathFollowingStatus::Idle);
 
 	if (WaitingForPathTimer.IsValid())
 	{

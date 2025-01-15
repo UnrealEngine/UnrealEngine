@@ -54,7 +54,7 @@ FVector UCrowdFollowingComponent::GetCrowdAgentLocation() const
 FVector UCrowdFollowingComponent::GetCrowdAgentVelocity() const
 {
 	FVector Velocity(NavMovementInterface.IsValid() ? NavMovementInterface->GetVelocityForNavMovement() : FVector::ZeroVector);
-	Velocity *= (Status == EPathFollowingStatus::Moving) ? 1.0f : 0.25f;
+	Velocity *= (GetStatus() == EPathFollowingStatus::Moving) ? 1.0f : 0.25f;
 	return Velocity;
 }
 
@@ -383,7 +383,7 @@ void UCrowdFollowingComponent::UpdateDestinationForMovingGoal(const FVector& New
 void UCrowdFollowingComponent::ApplyCrowdAgentVelocity(const FVector& NewVelocity, const FVector& DestPathCorner, bool bTraversingLink, bool bIsNearEndOfPath)
 {
 	bCanCheckMovingTooFar = !bTraversingLink && bIsNearEndOfPath;
-	if (IsCrowdSimulationEnabled() && Status == EPathFollowingStatus::Moving && NavMovementInterface.IsValid())
+	if (IsCrowdSimulationEnabled() && GetStatus() == EPathFollowingStatus::Moving && NavMovementInterface.IsValid())
 	{
 		const bool bIsNotFalling = (NavMovementInterface == nullptr || !NavMovementInterface->IsFalling());
 		if (bAffectFallingVelocity || bIsNotFalling)
@@ -513,7 +513,7 @@ void UCrowdFollowingComponent::BeginDestroy()
 
 void UCrowdFollowingComponent::AbortMove(const UObject& Instigator, FPathFollowingResultFlags::Type AbortFlags, FAIRequestID RequestID, EPathFollowingVelocityMode VelocityMode)
 {
-	if (IsCrowdSimulationEnabled() && (Status != EPathFollowingStatus::Idle) && RequestID.IsEquivalent(GetCurrentRequestId()))
+	if (IsCrowdSimulationEnabled() && (GetStatus() != EPathFollowingStatus::Idle) && RequestID.IsEquivalent(GetCurrentRequestId()))
 	{
 		UCrowdManager* CrowdManager = UCrowdManager::GetCurrent(GetWorld());
 		if (CrowdManager)
@@ -527,7 +527,7 @@ void UCrowdFollowingComponent::AbortMove(const UObject& Instigator, FPathFollowi
 
 void UCrowdFollowingComponent::PauseMove(FAIRequestID RequestID, EPathFollowingVelocityMode VelocityMode)
 {
-	if (IsCrowdSimulationEnabled() && (Status != EPathFollowingStatus::Paused) && RequestID.IsEquivalent(GetCurrentRequestId()))
+	if (IsCrowdSimulationEnabled() && (GetStatus() != EPathFollowingStatus::Paused) && RequestID.IsEquivalent(GetCurrentRequestId()))
 	{
 		UCrowdManager* CrowdManager = UCrowdManager::GetCurrent(GetWorld());
 		if (CrowdManager)
@@ -541,7 +541,7 @@ void UCrowdFollowingComponent::PauseMove(FAIRequestID RequestID, EPathFollowingV
 
 void UCrowdFollowingComponent::ResumeMove(FAIRequestID RequestID)
 {
-	if (IsCrowdSimulationEnabled() && (Status == EPathFollowingStatus::Paused) && RequestID.IsEquivalent(GetCurrentRequestId()))
+	if (IsCrowdSimulationEnabled() && (GetStatus() == EPathFollowingStatus::Paused) && RequestID.IsEquivalent(GetCurrentRequestId()))
 	{
 		UCrowdManager* CrowdManager = UCrowdManager::GetCurrent(GetWorld());
 		if (CrowdManager)
@@ -935,7 +935,7 @@ void UCrowdFollowingComponent::UpdatePathSegment()
 	// if agent has control over its movement, check finish conditions
 	const FVector CurrentLocation = NavMovementInterface->GetFeetLocation();
 	const bool bCanReachTarget = NavMovementInterface->CanStopPathFollowing();
-	if (bCanReachTarget && Status == EPathFollowingStatus::Moving)
+	if (bCanReachTarget && GetStatus() == EPathFollowingStatus::Moving)
 	{
 		const FVector GoalLocation = GetCurrentTargetLocation();
 
@@ -987,11 +987,11 @@ void UCrowdFollowingComponent::UpdatePathSegment()
 		}
 	}
 
-	if (bCanReachTarget && Status == EPathFollowingStatus::Moving)
+	if (bCanReachTarget && GetStatus() == EPathFollowingStatus::Moving)
 	{
 		// check waypoint switch condition in meta paths
 		FMetaNavMeshPath* MetaNavPath = bIsUsingMetaPath ? Path->CastPath<FMetaNavMeshPath>() : nullptr;
-		if (MetaNavPath && Status == EPathFollowingStatus::Moving)
+		if (MetaNavPath && GetStatus() == EPathFollowingStatus::Moving)
 		{
 			MetaNavPath->ConditionalMoveToNextSection(CurrentLocation, EMetaPathUpdateReason::MoveTick);
 		}
@@ -1045,7 +1045,7 @@ FVector UCrowdFollowingComponent::GetMoveFocus(bool bAllowStrafe) const
 
 		// if we're not moving, falling, or don't have a crowd agent move direction, set our focus to ahead of the rotation of our owner to keep the same rotation,
 		// otherwise use the Crowd Agent Move Direction to move in the direction we're supposed to be going
-		const FVector ForwardDir = NavMovementInterface->GetOwnerAsObject() && ((Status != EPathFollowingStatus::Moving) || (NavMovementInterface->IsFalling()) || CrowdAgentMoveDirection.IsNearlyZero()) ?
+		const FVector ForwardDir = NavMovementInterface->GetOwnerAsObject() && ((GetStatus() != EPathFollowingStatus::Moving) || (NavMovementInterface->IsFalling()) || CrowdAgentMoveDirection.IsNearlyZero()) ?
 			NavMovementInterface->GetForwardVector() :
 			CrowdAgentMoveDirection.GetSafeNormal2D();
 
@@ -1057,7 +1057,7 @@ FVector UCrowdFollowingComponent::GetMoveFocus(bool bAllowStrafe) const
 
 void UCrowdFollowingComponent::OnNavNodeChanged(NavNodeRef NewPolyRef, NavNodeRef PrevPolyRef, int32 CorridorSize)
 {
-	if (IsCrowdSimulationEnabled() && Status != EPathFollowingStatus::Idle)
+	if (IsCrowdSimulationEnabled() && GetStatus() != EPathFollowingStatus::Idle)
 	{
 		// update last visited path poly
 		FNavMeshPath* NavPath = Path.IsValid() ? Path->CastPath<FNavMeshPath>() : NULL;
@@ -1144,7 +1144,7 @@ void UCrowdFollowingComponent::GetDebugStringTokens(TArray<FString>& Tokens, TAr
 		Flags.Add(EPathFollowingDebugTokens::FailedValue);
 	}
 
-	if (Status != EPathFollowingStatus::Moving)
+	if (GetStatus() != EPathFollowingStatus::Moving)
 	{
 		return;
 	}
@@ -1226,7 +1226,7 @@ void UCrowdFollowingComponent::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) c
 	FNavMeshPath* NavMeshPath = Path.IsValid() ? Path->CastPath<FNavMeshPath>() : NULL;
 	FAbstractNavigationPath* DirectPath = Path.IsValid() ? Path->CastPath<FAbstractNavigationPath>() : NULL;
 
-	if (Status == EPathFollowingStatus::Moving)
+	if (GetStatus() == EPathFollowingStatus::Moving)
 	{
 		StatusDesc += FString::Printf(TEXT(" [path:%d, visited:%d]"), PathStartIndex, LastPathPolyIndex);
 	}
