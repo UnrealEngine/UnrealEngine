@@ -17,7 +17,6 @@ static FAutoConsoleVariableRef CVarHairStrandsLoadAsset(TEXT("r.HairStrands.Reim
 
 struct FHairGroupSettings
 {
-	//uint32 GroupIndex = 0;
 	FHairGroupInfoWithVisibility Info;
 	FHairGroupsRendering Rendering;
 	FHairGroupsPhysics Physics;
@@ -26,6 +25,7 @@ struct FHairGroupSettings
 	float EffectiveLODBias = 0;
 };
 
+// Extract all the settings from a groom asset
 static TArray<FHairGroupSettings> GetHairGroupSettings(const UGroomAsset* In)
 {
 	TArray<FHairGroupSettings> Out;
@@ -43,6 +43,7 @@ static TArray<FHairGroupSettings> GetHairGroupSettings(const UGroomAsset* In)
 	return Out;
 }
 
+// Apply all the settings to a groom asset
 static void SetHairGroupSettings(UGroomAsset* OutAsset, const TArray<FHairGroupSettings>& InSettings, const TArray<int32>& OldToNewGroupIndexMapping)
 {
 	for (uint32 GroupIndex = 0, GroupCount = OutAsset->GetNumHairGroups(); GroupIndex < GroupCount; ++GroupIndex)
@@ -69,93 +70,72 @@ static void SetHairGroupSettings(UGroomAsset* OutAsset, const TArray<FHairGroupS
 	}
 }
 
-static bool FindHairGroupSettings(uint32 InGroupID, const FName& InGroupName, const TArray<FHairGroupSettings>& InSettings, FHairGroupSettings& Out)
-{
-	for (const FHairGroupSettings& Group : InSettings)
-	{
-		// For now, only use GroupName, as if no group name is provided, the group name is built from the GroupID
-		if (Group.Info.GroupName == InGroupName)
-		{
-			Out = Group;
-			return true;
-		}
-	}
-	return false;
-}
-
+// Remap group settings
 static void RemapHairGroupSettings(
-	const UGroomAsset* InGroomAsset, 
-	const FHairDescriptionGroups& InHairDescriptionGroups, 
-	const TArray<FHairGroupsInterpolation> ImportedInterpolationSettings,
-	TArray<FHairGroupSettings>& OutNewSettings, 
-	TArray<int32>& OutRemapping)
+	const TArray<int32>& NewToOldGroupIndexMapping,
+	const TArray<FHairGroupSettings> InOldSettings,
+	const FHairDescriptionGroups& InNewHairDescriptionGroups, 
+	const TArray<FHairGroupsInterpolation> InNewImportedInterpolationSettings,
+	TArray<FHairGroupSettings>& OutNewSettings)
 {
 	const FHairGroupsLOD DefaultLOD = FHairGroupsLOD::GetDefault();
 
-	const bool bUseGroupRemapping = GHairStrandsReimportGroupRemapping > 0;
-	if (bUseGroupRemapping)
+	OutNewSettings.SetNum(InNewHairDescriptionGroups.HairGroups.Num());
+	for (const FHairDescriptionGroup& NewGroupDesc : InNewHairDescriptionGroups.HairGroups)
 	{
-		// 1. Extract existing settings from the old groom asset
-		const TArray<FHairGroupSettings> OldSettings = GetHairGroupSettings(InGroomAsset);
-		OutRemapping.Init(-1, OldSettings.Num());
+		FHairGroupSettings& NewGroup = OutNewSettings[NewGroupDesc.Info.GroupIndex];
 
-		// 2. Remap old settings to the new asset (use GroupName/GroomID to do the remapping)	
-		const uint32 GroupCount = InHairDescriptionGroups.HairGroups.Num();
-		OutNewSettings.SetNum(GroupCount);
-		for (const FHairDescriptionGroup& GroupDesc : InHairDescriptionGroups.HairGroups)
+		const int32 OldGroupIndex = NewToOldGroupIndexMapping[NewGroupDesc.Info.GroupIndex];
+		if (InOldSettings.IsValidIndex(OldGroupIndex))
 		{
-			FHairGroupSettings OldGroup;
-			FHairGroupSettings& NewGroup = OutNewSettings[GroupDesc.Info.GroupIndex];
-			if (FindHairGroupSettings(GroupDesc.Info.GroupID, GroupDesc.Info.GroupName, OldSettings, OldGroup))
-			{
-				NewGroup = OldGroup;
-				OutRemapping[OldGroup.Info.GroupIndex] = GroupDesc.Info.GroupIndex;
-			}
-			else
-			{
-				NewGroup.LOD = DefaultLOD;
-			}
-
-			// Preserve the new group GroupIndex/GroupID/GroupName
-			NewGroup.Info.GroupIndex = GroupDesc.Info.GroupIndex;
-			NewGroup.Info.GroupID    = GroupDesc.Info.GroupID;
-			NewGroup.Info.GroupName  = GroupDesc.Info.GroupName;
-
-			// Use import interpolation settings
-			NewGroup.Interpolation   = ImportedInterpolationSettings[GroupDesc.Info.GroupIndex];
+			NewGroup = InOldSettings[OldGroupIndex];
 		}
+		else
+		{
+			NewGroup.LOD = DefaultLOD;
+		}
+
+
+		// Preserve the new group GroupIndex/GroupID/GroupName
+		NewGroup.Info.GroupIndex = NewGroupDesc.Info.GroupIndex;
+		NewGroup.Info.GroupID    = NewGroupDesc.Info.GroupID;
+		NewGroup.Info.GroupName  = NewGroupDesc.Info.GroupName;
+
+		// Use import interpolation settings
+		NewGroup.Interpolation   = InNewImportedInterpolationSettings[NewGroupDesc.Info.GroupIndex];
 	}
 }
 
 void RemapHairGroupInteprolationSettings(
-	const UGroomAsset* InGroomAsset, 
-	const FHairDescriptionGroups& InHairDescriptionGroups,
-	TArray<FHairGroupsInterpolation>& OutInterpolationSettings)
+	const UGroomAsset* InOldGroomAsset, 
+	const FHairDescriptionGroups& InNewHairDescriptionGroups,
+	const UGroomHairGroupsMapping* InGroupsMapping, 
+	TArray<FHairGroupsInterpolation>& OutNewInterpolationSettings)
 {
 	// Remap existing interpolation settings based on GroupName/GroupID if possible, otherwise initialize them to default
 	// Populate the interpolation settings based on the group count from the description
-	const uint32 GroupCount = InHairDescriptionGroups.HairGroups.Num();
-	OutInterpolationSettings.Init(FHairGroupsInterpolation(), GroupCount);
+	const uint32 NewGroupCount = InNewHairDescriptionGroups.HairGroups.Num();
+	OutNewInterpolationSettings.Init(FHairGroupsInterpolation(), NewGroupCount);
 
 	const bool bUseGroupRemapping = GHairStrandsReimportGroupRemapping > 0;
-	if (bUseGroupRemapping)
+	if (InGroupsMapping && bUseGroupRemapping)
 	{
-		const TArray<FHairGroupSettings> OldSettings = GetHairGroupSettings(InGroomAsset);
-		for (const FHairDescriptionGroup& Group : InHairDescriptionGroups.HairGroups)
+		const TArray<FHairGroupSettings> OldSettings = GetHairGroupSettings(InOldGroomAsset);
+		for (const FHairDescriptionGroup& NewGroupDesc : InNewHairDescriptionGroups.HairGroups)
 		{			
-			FHairGroupSettings GroupSettings;
-			if (FindHairGroupSettings(Group.Info.GroupID, Group.Info.GroupName, OldSettings, GroupSettings))
+			const int32 OldGroupIndex = InGroupsMapping->NewToOldGroupIndexMapping[NewGroupDesc.Info.GroupIndex];
+			if (OldSettings.IsValidIndex(OldGroupIndex))
 			{
-				OutInterpolationSettings[Group.Info.GroupIndex] = GroupSettings.Interpolation;
+				OutNewInterpolationSettings[NewGroupDesc.Info.GroupIndex] = OldSettings[OldGroupIndex].Interpolation;
 			}
 		}
 	}
 	else
 	{
 		// Old path
-		for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+		for (uint32 GroupIndex = 0; GroupIndex < NewGroupCount; ++GroupIndex)
 		{
-			OutInterpolationSettings[GroupIndex] = InGroomAsset->GetHairGroupsInterpolation()[GroupIndex];
+			OutNewInterpolationSettings[GroupIndex] = InOldGroomAsset->GetHairGroupsInterpolation()[GroupIndex];
 		}
 	}
 }
@@ -171,13 +151,13 @@ FHairImportContext::FHairImportContext(UGroomImportOptions* InImportOptions, UOb
 {
 }
 
-UGroomAsset* FHairStrandsImporter::ImportHair(const FHairImportContext& ImportContext, FHairDescription& HairDescription, UGroomAsset* ExistingHair)
+UGroomAsset* FHairStrandsImporter::ImportHair(const FHairImportContext& ImportContext, FHairDescription& NewHairDescription, UGroomAsset* OldExistingHair, const UGroomHairGroupsMapping* InGroupsMapping)
 {
 	const uint32 GroupCount = ImportContext.ImportOptions->InterpolationSettings.Num();
 	UGroomAsset* OutHairAsset = nullptr;
-	if (ExistingHair)
+	if (OldExistingHair)
 	{
-		OutHairAsset = ExistingHair;
+		OutHairAsset = OldExistingHair;
 	}
 	else
 	{
@@ -190,20 +170,33 @@ UGroomAsset* FHairStrandsImporter::ImportHair(const FHairImportContext& ImportCo
 	}
 
 	const bool bUseGroupRemapping = GHairStrandsReimportGroupRemapping > 0;
-	if (ExistingHair && bUseGroupRemapping)
+	if (OldExistingHair && bUseGroupRemapping)
 	{
-		FHairDescriptionGroups HairDescriptionGroups;
-		FGroomBuilder::BuildHairDescriptionGroups(HairDescription, HairDescriptionGroups);
+		FHairDescriptionGroups NewHairDescriptionGroups;
+		FGroomBuilder::BuildHairDescriptionGroups(NewHairDescription, NewHairDescriptionGroups);
 
-		// Remap group settings when reimporting the asset and group number/order mismatch
-		TArray<FHairGroupSettings> NewSettings;
+		// 1. Extract/Build group remapping
 		TArray<int32> OldToNewGroupIndexMapping;
+		TArray<int32> NewToOldGroupIndexMapping;
+		if (InGroupsMapping)
+		{
+			OldToNewGroupIndexMapping = InGroupsMapping->OldToNewGroupIndexMapping;
+			NewToOldGroupIndexMapping = InGroupsMapping->NewToOldGroupIndexMapping;
+		}
+		else
+		{
+			UGroomHairGroupsMapping::RemapHairDescriptionGroups(OldExistingHair->GetHairDescriptionGroups(), NewHairDescriptionGroups, OldToNewGroupIndexMapping);
+			UGroomHairGroupsMapping::RemapHairDescriptionGroups(NewHairDescriptionGroups, OldExistingHair->GetHairDescriptionGroups(), NewToOldGroupIndexMapping);
+		}
+
+		// 2. Remap group settings when reimporting the asset and group number/order mismatch
+		TArray<FHairGroupSettings> NewSettings;	
 		RemapHairGroupSettings(
-			ExistingHair, 
-			HairDescriptionGroups, 
-			ImportContext.ImportOptions->InterpolationSettings,
-			NewSettings, 
-			OldToNewGroupIndexMapping);
+			NewToOldGroupIndexMapping,
+			GetHairGroupSettings(OldExistingHair),
+			NewHairDescriptionGroups, 
+			ImportContext.ImportOptions->InterpolationSettings, // New interpolation settings, already remapped
+			NewSettings);
 
 		// 3. Apply new settings to the new asset
 		OutHairAsset->ClearNumGroup(GroupCount);
@@ -226,13 +219,13 @@ UGroomAsset* FHairStrandsImporter::ImportHair(const FHairImportContext& ImportCo
 	check(OutHairAsset->AreGroupsValid());
 	check(uint32(OutHairAsset->GetNumHairGroups()) == GroupCount);
 
-	OutHairAsset->CommitHairDescription(MoveTemp(HairDescription), UGroomAsset::EHairDescriptionType::Source);
+	OutHairAsset->CommitHairDescription(MoveTemp(NewHairDescription), UGroomAsset::EHairDescriptionType::Source);
 
 	const bool bSucceeded = OutHairAsset->CacheDerivedDatas();
 	if (!bSucceeded)
 	{
 		// Purge the newly created asset that failed to import
-		if (OutHairAsset != ExistingHair)
+		if (OutHairAsset != OldExistingHair)
 		{
 			OutHairAsset->ClearFlags(RF_Standalone);
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);

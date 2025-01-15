@@ -15,6 +15,7 @@ class SButton;
 class UGroomImportOptions;
 class UGroomCacheImportOptions;
 class UGroomHairGroupsPreview;
+class UGroomHairGroupsMapping;
 struct FHairGroupInfo;
 
 UENUM()
@@ -48,6 +49,7 @@ public:
 		: _ImportOptions(nullptr)
 		, _GroomCacheImportOptions(nullptr)
 		, _GroupsPreview(nullptr)
+		, _GroupsMapping(nullptr)
 		, _WidgetWindow()
 		, _FullPath()
 		, _ButtonLabel()
@@ -56,6 +58,7 @@ public:
 	SLATE_ARGUMENT(UGroomImportOptions*, ImportOptions)
 	SLATE_ARGUMENT(UGroomCacheImportOptions*, GroomCacheImportOptions)
 	SLATE_ARGUMENT(UGroomHairGroupsPreview*, GroupsPreview)
+	SLATE_ARGUMENT(UGroomHairGroupsMapping*, GroupsMapping)
 	SLATE_ARGUMENT(TSharedPtr<SWindow>, WidgetWindow)
 	SLATE_ARGUMENT(FText, FullPath)
 	SLATE_ARGUMENT(FText, ButtonLabel)
@@ -69,11 +72,13 @@ public:
 		UGroomImportOptions* ImportOptions, 
 		UGroomCacheImportOptions* GroomCacheImportOptions, 
 		UGroomHairGroupsPreview* GroupsPreview,
+		UGroomHairGroupsMapping* GroupsMapping,
 		const FString& FilePath);
 
 	static TSharedPtr<SGroomImportOptionsWindow> DisplayRebuildOptions(
 		UGroomImportOptions* ImportOptions,
 		UGroomHairGroupsPreview* GroupsPreview,
+		UGroomHairGroupsMapping* GroupsMapping,
 		const FString& FilePath);
 
 	FReply OnImport()
@@ -116,6 +121,7 @@ public:
 		, GroomCacheImportOptions(nullptr)
 		, bShouldImport(false)
 		, GroupsPreview(nullptr)
+		, GroupsMapping(nullptr)
 	{}
 
 private:
@@ -137,9 +143,11 @@ private:
 	TSharedPtr<class IDetailsView> DetailsView;
 	TSharedPtr<class IDetailsView> GroomCacheDetailsView;
 	TSharedPtr<class IDetailsView> DetailsView2;
+	TSharedPtr<class IDetailsView> DetailsView3;
 	TWeakPtr<SWindow> WidgetWindow;
 	TSharedPtr<SButton> ImportButton;
 	bool bShouldImport;
 public:
 	UGroomHairGroupsPreview* GroupsPreview;
+	UGroomHairGroupsMapping* GroupsMapping;
 };

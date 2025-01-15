@@ -4,10 +4,15 @@
 #include "DetailLayoutBuilder.h"
 #include "GroomBindingAsset.h"
 #include "GroomCreateBindingOptions.h"
+#include "GroomImportOptions.h"
 #include "DetailWidgetRow.h"
 #include "GroomBindingCompiler.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Text/STextBlock.h"
+#include "PropertyCustomizationHelpers.h" 
+#include "IDetailChildrenBuilder.h"
+
+#define LOCTEXT_NAMESPACE "GroomBindingDetails"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -200,3 +205,83 @@ TSharedRef<IDetailCustomization> FGroomCreateBindingDetailsCustomization::MakeIn
 {
 	return MakeShared<FGroomCreateBindingDetailsCustomization>();
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Customization for UGroomHairGroupsMapping
+void FGroomHairGroomRemappingDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder)
+{
+	UGroomHairGroupsMapping* Mapping = GetCutomizeDetailObject<UGroomHairGroupsMapping>(LayoutBuilder);
+
+	LayoutBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UGroomHairGroupsMapping, OldToNewGroupIndexMapping));
+	LayoutBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UGroomHairGroupsMapping, NewToOldGroupIndexMapping));
+	LayoutBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UGroomHairGroupsMapping, OldGroupNames));
+
+	TSharedRef<IPropertyHandle> Property = LayoutBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UGroomHairGroupsMapping, NewGroupNames), UGroomHairGroupsMapping::StaticClass());
+	if (Property->IsValidHandle())
+	{
+		TSharedRef<FDetailArrayBuilder> PropertyBuilder = MakeShareable(new FDetailArrayBuilder(Property, false, false, false));
+		PropertyBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(this, &FGroomHairGroomRemappingDetailsCustomization::OnGenerateElementForBindingAsset, &LayoutBuilder, Mapping));
+
+		FName CategoryName = FName(TEXT("GroupMapping"));
+		IDetailCategoryBuilder& GroupMappingCategory = LayoutBuilder.EditCategory(CategoryName, FText::GetEmpty(), ECategoryPriority::TypeSpecific);
+		GroupMappingCategory.AddCustomBuilder(PropertyBuilder, false);
+	}
+}
+
+void FGroomHairGroomRemappingDetailsCustomization::OnGenerateElementForBindingAsset(TSharedRef<IPropertyHandle> StructProperty, int32 InNewGroupIndex, IDetailChildrenBuilder& ChildrenBuilder, IDetailLayoutBuilder* DetailLayout, UGroomHairGroupsMapping* InMapping)
+{
+	FProperty* Property = StructProperty->GetProperty();
+	const FLinearColor Color = FLinearColor::White;
+	ChildrenBuilder.AddCustomRow(FText::FromString(TEXT("Preview")))
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(FText::FromName(InMapping->NewGroupNames[InNewGroupIndex]))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	]
+	.ValueContent()
+	[
+		SNew(SComboBox<TSharedPtr<FString>>)
+		.OptionsSource(&InMapping->GetOldGroupNames())
+		.OnGenerateWidget_Lambda([](TSharedPtr<FString> InItem)
+		{
+			return SNew(STextBlock)
+			.Text(FText::FromString(*InItem));
+		})
+		.OnSelectionChanged_Lambda([InNewGroupIndex, InMapping](TSharedPtr<FString> InItem, ESelectInfo::Type SelectInfo)
+		{
+			FName Item = FName(*InItem);
+			int32 OldGroupIndex = 0;
+			for (FName OldName : InMapping->OldGroupNames)
+			{
+				if (OldName == Item)
+				{
+					break;
+				}
+				++OldGroupIndex;
+			}
+			InMapping->SetIndex(InNewGroupIndex, OldGroupIndex);
+		})
+		[
+			SNew(STextBlock)
+			.Text_Lambda([InNewGroupIndex, InMapping] 
+			{ 
+				FText OldText = FText::FromString(TEXT("Default"));
+				int32 OldIndex = InMapping->NewToOldGroupIndexMapping[InNewGroupIndex];
+				if (InMapping->OldGroupNames.IsValidIndex(OldIndex))
+				{
+					OldText = FText::FromName(InMapping->OldGroupNames[OldIndex]);
+				}
+				return OldText; 
+			})
+		]
+	];
+}
+
+TSharedRef<IDetailCustomization> FGroomHairGroomRemappingDetailsCustomization::MakeInstance()
+{
+	return MakeShared<FGroomHairGroomRemappingDetailsCustomization>();
+}
+
+#undef LOCTEXT_NAMESPACE

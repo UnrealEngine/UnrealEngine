@@ -8,6 +8,7 @@
 class FHairDescription;
 class UGroomAsset;
 class UGroomImportOptions;
+class UGroomHairGroupsMapping;
 
 struct HAIRSTRANDSEDITOR_API FHairImportContext
 {
@@ -22,5 +23,5 @@ struct HAIRSTRANDSEDITOR_API FHairImportContext
 
 struct HAIRSTRANDSEDITOR_API FHairStrandsImporter
 {
-	static UGroomAsset* ImportHair(const FHairImportContext& ImportContext, FHairDescription& HairDescription, UGroomAsset* ExistingHair = nullptr);
+	static UGroomAsset* ImportHair(const FHairImportContext& ImportContext, FHairDescription& HairDescription, UGroomAsset* ExistingHair = nullptr, const UGroomHairGroupsMapping* GroupsMapping=nullptr);
 };

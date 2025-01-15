@@ -23,6 +23,7 @@
 #include "GroomEditorCommands.h"
 #include "GroomEditorMode.h"
 #include "GroomPluginSettings.h"
+#include "GroomImportOptions.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
@@ -121,6 +122,7 @@ void FGroomEditor::StartupModule()
 		PropertyModule.RegisterCustomClassLayout(UGroomComponent::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FGroomComponentDetailsCustomization::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(UGroomBindingAsset::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FGroomBindingDetailsCustomization::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(UGroomCreateBindingOptions::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FGroomCreateBindingDetailsCustomization::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout(UGroomHairGroupsMapping::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FGroomHairGroomRemappingDetailsCustomization::MakeInstance));
 		PropertyModule.RegisterCustomPropertyTypeLayout(FGroomCacheImportSettings::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGroomCacheImportSettingsCustomization::MakeInstance));
 	}
 

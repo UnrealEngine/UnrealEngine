@@ -4,6 +4,10 @@
 
 #include "IDetailCustomization.h"
 
+class UGroomHairGroupsMapping;
+class IDetailChildrenBuilder;
+class IPropertyHandle;
+
 struct FGroomBindingAttributeSelection
 {
 	int32 SelectedBindingAttribute = INDEX_NONE;
@@ -28,4 +32,14 @@ public:
 	/** End IDetailCustomization interface */
 	static TSharedRef<IDetailCustomization> MakeInstance();
 	FGroomBindingAttributeSelection BindingAttributeSelection;
+};
+
+class FGroomHairGroomRemappingDetailsCustomization : public IDetailCustomization
+{
+public:
+	/** Begin IDetailCustomization interface */
+	virtual void CustomizeDetails(IDetailLayoutBuilder& LayoutBuilder) override;
+	void OnGenerateElementForBindingAsset(TSharedRef<IPropertyHandle> StructProperty, int32 InIndex, IDetailChildrenBuilder& ChildrenBuilder, IDetailLayoutBuilder* DetailLayout, UGroomHairGroupsMapping* InMapping);
+	/** End IDetailCustomization interface */
+	static TSharedRef<IDetailCustomization> MakeInstance();
 };

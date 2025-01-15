@@ -130,11 +130,11 @@ namespace ReimportGroomAssetHelpers
 		}
 	}
 
-	UGroomAsset* ReimportGroom(const FString& SourceFilename, FMD5Hash& FileHash, TSharedPtr<IGroomTranslator> Translator, FHairImportContext& HairImportContext, FHairDescription& HairDescription, UGroomAsset* HairAsset, const FGroomCacheImportSettings& Settings)
+	UGroomAsset* ReimportGroom(const FString& SourceFilename, FMD5Hash& FileHash, TSharedPtr<IGroomTranslator> Translator, FHairImportContext& HairImportContext, FHairDescription& HairDescription, UGroomAsset* HairAsset, const FGroomCacheImportSettings& Settings, const UGroomHairGroupsMapping* InGroupsMapping)
 	{
 		if (Settings.bImportGroomAsset)
 		{
-			UGroomAsset* ReimportedHair = FHairStrandsImporter::ImportHair(HairImportContext, HairDescription, HairAsset);
+			UGroomAsset* ReimportedHair = FHairStrandsImporter::ImportHair(HairImportContext, HairDescription, HairAsset, InGroupsMapping);
 			if (ReimportedHair)
 			{
 				// Move the transient ImportOptions to the asset package and set it on the GroomAssetImportData for serialization
@@ -259,9 +259,10 @@ namespace ReimportGroomCacheHelpers
 }
 
 void RemapHairGroupInteprolationSettings(
-	const UGroomAsset* InGroomAsset, 
-	const FHairDescriptionGroups& InHairDescriptionGroups,
-	TArray<FHairGroupsInterpolation>& OutInterpolationSettings);
+	const UGroomAsset* InOldGroomAsset, 
+	const FHairDescriptionGroups& InNewHairDescriptionGroups,
+	const UGroomHairGroupsMapping* InGroupsMapping, 
+	TArray<FHairGroupsInterpolation>& OutNewInterpolationSettings);
 
 EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 {
@@ -343,6 +344,8 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 
 	FGroomAnimationInfo AnimInfo;
 
+	UGroomHairGroupsMapping* GroupsMapping = NewObject<UGroomHairGroupsMapping>();
+
 	// Load the alembic file upfront to preview & report any potential issue
 	FHairDescriptionGroups OutDescription;
 	{
@@ -358,8 +361,11 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 
 		FGroomBuilder::BuildHairDescriptionGroups(HairDescription, OutDescription);
 
+		// Group remapping
+		GroupsMapping->Map(HairAsset->GetHairDescriptionGroups(), OutDescription);
+
 		// Remap existing interpolation settings based on GroupName if possible, otherwise initialize them to default
-		RemapHairGroupInteprolationSettings(HairAsset, OutDescription, GroomReimportOptions->InterpolationSettings);
+		RemapHairGroupInteprolationSettings(HairAsset, OutDescription, GroupsMapping, GroomReimportOptions->InterpolationSettings);
 	}
 
 	FGroomCacheImporter::SetupImportSettings(GroomCacheReimportOptions->ImportSettings, AnimInfo);
@@ -387,7 +393,7 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 			}
 		}
 
-		TSharedPtr<SGroomImportOptionsWindow> GroomOptionWindow = SGroomImportOptionsWindow::DisplayImportOptions(GroomReimportOptions, GroomCacheReimportOptions, GroupsPreview, CurrentFilename);
+		TSharedPtr<SGroomImportOptionsWindow> GroomOptionWindow = SGroomImportOptionsWindow::DisplayImportOptions(GroomReimportOptions, GroomCacheReimportOptions, GroupsPreview, GroupsMapping, CurrentFilename);
 
 		if (!GroomOptionWindow->ShouldImport())
 		{
@@ -416,7 +422,7 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 	// Reimport the GroomAsset
 	FMD5Hash ReimportedFileHash;
 	FHairImportContext HairImportContext(GroomReimportOptions, HairAsset, nullptr, FName(), EObjectFlags::RF_Public | EObjectFlags::RF_Standalone | EObjectFlags::RF_Transactional);
-	UGroomAsset* AssociatedGroomAsset = ReimportGroomAssetHelpers::ReimportGroom(CurrentFilename, ReimportedFileHash, SelectedTranslator, HairImportContext, HairDescription, HairAsset, GroomCacheReimportOptions->ImportSettings);
+	UGroomAsset* AssociatedGroomAsset = ReimportGroomAssetHelpers::ReimportGroom(CurrentFilename, ReimportedFileHash, SelectedTranslator, HairImportContext, HairDescription, HairAsset, GroomCacheReimportOptions->ImportSettings, GroupsMapping);
 
 	// Reimport the GroomCaches
 	ReimportGroomCacheHelpers::ReimportGroomCaches(CurrentFilename, ReimportedFileHash, SelectedTranslator, HairImportContext, AnimInfo, AssociatedGroomAsset, GroomCacheReimportOptions->ImportSettings, SourceGroomCache);

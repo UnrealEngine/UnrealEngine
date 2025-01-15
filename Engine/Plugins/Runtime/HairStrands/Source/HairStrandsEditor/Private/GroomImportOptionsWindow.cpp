@@ -195,6 +195,37 @@ static void AddAttribute(SVerticalBox::FScopedWidgetSlotArguments& Slot, FText A
 	];
 }
 
+static void AddGroupRemappingNoFoundMessage(SVerticalBox::FScopedWidgetSlotArguments& Slot, UGroomHairGroupsMapping* InMapping)
+{
+	const FLinearColor AttributeColor(0.0f, 0.72f, 0.0f);
+	const FSlateFontInfo AttributeFont = FAppStyle::GetFontStyle("CurveEd.InfoFont");
+	const FSlateFontInfo AttributeResultFont = FAppStyle::GetFontStyle("CurveEd.InfoFont");
+
+	FText MessageText = LOCTEXT("GroomGroupMapping_NotFound", "No mapping found using group names. Edit the mapping manually or use default values.");
+	FLinearColor MessageColor = FLinearColor::Red;
+
+	Slot
+	.AutoHeight()
+	.Padding(2)
+	[
+		SNew(SBorder)
+		.Padding(FMargin(3))
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(10, 0, 0, 0)
+			[
+				SNew(STextBlock)
+				.Font(AttributeFont)
+				.Text(MessageText)
+				.ColorAndOpacity(MessageColor)
+			]
+		]
+	];
+}
+
 FText GetHairAttributeLocText(EHairAttribute In, uint32 InFlags)
 {
 	// If a new optional attribute is added, please add its UI/text description here
@@ -218,6 +249,7 @@ void SGroomImportOptionsWindow::Construct(const FArguments& InArgs)
 	ImportOptions = InArgs._ImportOptions;
 	GroomCacheImportOptions = InArgs._GroomCacheImportOptions;
 	GroupsPreview = InArgs._GroupsPreview;
+	GroupsMapping = InArgs._GroupsMapping;
 	WidgetWindow = InArgs._WidgetWindow;
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -230,6 +262,9 @@ void SGroomImportOptionsWindow::Construct(const FArguments& InArgs)
 	
 	DetailsView2 = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailsView2->SetObject(GroupsPreview);
+
+	DetailsView3 = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	DetailsView3->SetObject(GroupsMapping);
 
 	GroomCacheDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	GroomCacheDetailsView->SetObject(GroomCacheImportOptions);
@@ -369,6 +404,13 @@ void SGroomImportOptionsWindow::Construct(const FArguments& InArgs)
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
+		.Padding(2)
+		[
+			DetailsView3->AsShared()
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		.HAlign(HAlign_Right)
 		.Padding(2)
 		[
@@ -401,6 +443,12 @@ void SGroomImportOptionsWindow::Construct(const FArguments& InArgs)
 			SVerticalBox::FScopedWidgetSlotArguments SlotArg = VerticalSlot->InsertSlot(AttributeSlotIndex++);
 			AddAttribute(SlotArg, GetHairAttributeLocText(AttributeType, AttributeFlags));
 		}
+	}
+
+	if (GroupsMapping && !GroupsMapping->HasValidMapping())
+	{
+		SVerticalBox::FScopedWidgetSlotArguments SlotArg = VerticalSlot->InsertSlot(AttributeSlotIndex++);
+		AddGroupRemappingNoFoundMessage(SlotArg, GroupsMapping);
 	}
 
 	this->ChildSlot
@@ -441,6 +489,7 @@ TSharedPtr<SGroomImportOptionsWindow> DisplayOptions(
 	UGroomImportOptions* ImportOptions, 
 	UGroomCacheImportOptions* GroomCacheImportOptions, 
 	UGroomHairGroupsPreview* GroupsPreview,
+	UGroomHairGroupsMapping* GroupsMapping,
 	const FString& FilePath, 
 	EGroomOptionsVisibility VisibilityFlag, 
 	FText WindowTitle, 
@@ -476,6 +525,7 @@ TSharedPtr<SGroomImportOptionsWindow> DisplayOptions(
 		.ImportOptions(ImportOptions)
 		.GroomCacheImportOptions(GroomCacheImportOptions)
 		.GroupsPreview(GroupsPreview)
+		.GroupsMapping(GroupsMapping)
 		.WidgetWindow(Window)
 		.FullPath(FText::FromString(FileName))
 		.ButtonLabel(InButtonLabel)
@@ -494,16 +544,16 @@ TSharedPtr<SGroomImportOptionsWindow> DisplayOptions(
 	return OptionsWindow;
 }
 
-TSharedPtr<SGroomImportOptionsWindow> SGroomImportOptionsWindow::DisplayImportOptions(UGroomImportOptions* ImportOptions, UGroomCacheImportOptions* GroomCacheImportOptions, UGroomHairGroupsPreview* GroupsPreview, const FString& FilePath)
+TSharedPtr<SGroomImportOptionsWindow> SGroomImportOptionsWindow::DisplayImportOptions(UGroomImportOptions* ImportOptions, UGroomCacheImportOptions* GroomCacheImportOptions, UGroomHairGroupsPreview* GroupsPreview, UGroomHairGroupsMapping* GroupsMapping, const FString& FilePath)
 {
 	// If there's no groom cache to import, don't show its import options
 	UGroomCacheImportOptions* GroomCacheOptions = GroomCacheImportOptions && GroomCacheImportOptions->ImportSettings.bImportGroomCache ? GroomCacheImportOptions : nullptr;
-	return DisplayOptions(ImportOptions, GroomCacheOptions, GroupsPreview, FilePath, EGroomOptionsVisibility::All, LOCTEXT("GroomImportWindowTitle", "Groom Import Options"), LOCTEXT("Import", "Import"));
+	return DisplayOptions(ImportOptions, GroomCacheOptions, GroupsPreview, GroupsMapping, FilePath, EGroomOptionsVisibility::All, LOCTEXT("GroomImportWindowTitle", "Groom Import Options"), LOCTEXT("Import", "Import"));
 }
 
-TSharedPtr<SGroomImportOptionsWindow> SGroomImportOptionsWindow::DisplayRebuildOptions(UGroomImportOptions* ImportOptions, UGroomHairGroupsPreview* GroupsPreview, const FString& FilePath)
+TSharedPtr<SGroomImportOptionsWindow> SGroomImportOptionsWindow::DisplayRebuildOptions(UGroomImportOptions* ImportOptions, UGroomHairGroupsPreview* GroupsPreview, UGroomHairGroupsMapping* GroupsMapping, const FString& FilePath)
 {
-	return DisplayOptions(ImportOptions, nullptr, GroupsPreview, FilePath, EGroomOptionsVisibility::BuildOptions, LOCTEXT("GroomRebuildWindowTitle ", "Groom Build Options"), LOCTEXT("Build", "Build"));
+	return DisplayOptions(ImportOptions, nullptr, GroupsPreview, GroupsMapping, FilePath, EGroomOptionsVisibility::BuildOptions, LOCTEXT("GroomRebuildWindowTitle ", "Groom Build Options"), LOCTEXT("Build", "Build"));
 }
 
 
