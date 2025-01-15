@@ -393,6 +393,11 @@ FBakeOutput ToBakeOutput(FBakeOutputEx& BakeOutputEx)
 		BakeOutput.HDRPropertyData.Add(PropertyDataPair.Key.Type, MoveTemp(PropertyDataPair.Value));
 	}
 
+	for (TPair<FMaterialPropertyEx, bool>& PropertyDataPair : BakeOutputEx.PropertyIsLinearColor)
+	{
+		BakeOutput.PropertyIsLinearColor.Add(PropertyDataPair.Key.Type, PropertyDataPair.Value);
+	}
+
 	return BakeOutput;
 }
 
@@ -549,6 +554,8 @@ protected:
 			{
 				BakeOutput.HDRPropertyData.Add(Property);
 			}
+
+			BakeOutput.PropertyIsLinearColor.Add(Property, MaterialBakingModule.IsLinearBake(Property));
 		}
 	}
 

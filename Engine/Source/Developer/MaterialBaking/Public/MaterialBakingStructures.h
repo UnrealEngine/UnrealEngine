@@ -166,6 +166,9 @@ struct FBakeOutput
 	/** Contains the resulting HDR texture data for baking out a material's property, may be empty */
 	TMap<EMaterialProperty, TArray<FFloat16Color>> HDRPropertyData;
 
+	/** Wether or not a baked texture data is using a linear color or sRGB encoding. */
+	TMap<EMaterialProperty, bool> PropertyIsLinearColor;
+
 	/** Scale used to allow having wide ranges of emissive values in the source materials, the final proxy material will use this value to scale the emissive texture's pixel values */
 	float EmissiveScale = 1.0f;
 };
@@ -181,6 +184,9 @@ struct FBakeOutputEx
 
 	/** Contains the resulting HDR texture data for baking out a material's property, may be empty */
 	TMap<FMaterialPropertyEx, TArray<FFloat16Color>> HDRPropertyData;
+
+	/** Wether or not a baked texture data is using a linear color or sRGB encoding. */
+	TMap<FMaterialPropertyEx, bool> PropertyIsLinearColor;
 
 	/** Scale used to allow having wide ranges of emissive values in the source materials, the final proxy material will use this value to scale the emissive texture's pixel values */
 	float EmissiveScale = 1.0f;
