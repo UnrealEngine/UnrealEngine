@@ -18,4 +18,9 @@ struct MOVIESCENETRACKS_API FMovieSceneMixedAnimationTarget
 	GENERATED_BODY() 
 
 	virtual ~FMovieSceneMixedAnimationTarget() {}
+
+	FORCEINLINE friend uint32 GetTypeHash(const FMovieSceneMixedAnimationTarget& Target)
+	{
+		return GetTypeHash(FMovieSceneMixedAnimationTarget::StaticStruct());
+	}
 };
