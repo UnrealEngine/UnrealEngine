@@ -350,9 +350,19 @@ namespace AutomatedPerfTest
 				Logger.LogError("Failed to find perf report utility at this path: \"{ToolPath}\".", ToolPath);
 				return;
 			}
-			
-			var ReportConfigDir = Path.Combine(Context.Options.ProjectPath.Directory.FullName, "Build", "Scripts", "PerfReport");
-			var ReportPath = Path.Combine(ArtifactPath, "Reports", "Performance");
+
+			var ReportConfigDir = GetCachedConfiguration().ReportConfigDir;
+			if (string.IsNullOrEmpty(ReportConfigDir))
+			{
+				// default to the report types and graphs provided by APT 
+				ReportConfigDir = Path.Combine(Unreal.EngineDirectory.ToString(), "Plugins", "Performance", "AutomatedPerfTesting", "Build", "Scripts", "PerfReport");	
+			}
+
+			var ReportPath = GetCachedConfiguration().ReportPath;
+			if(string.IsNullOrEmpty(ReportPath))
+			{
+				ReportPath = Path.Combine(ArtifactPath, "Reports", "Performance");
+			};
 
 			// Csv files may have been output in one of two places.
 			// Check both...

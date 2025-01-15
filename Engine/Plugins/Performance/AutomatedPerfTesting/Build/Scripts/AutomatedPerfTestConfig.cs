@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using EpicGame;
+using UnrealBuildBase;
 using Gauntlet;
 using Microsoft.Extensions.Logging;
 using Log = EpicGames.Core.Log;
@@ -93,6 +94,19 @@ namespace AutomatedPerfTest
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.UseShippingInsights")]
 		public bool UseShippingInsights;
+
+		/// <summary>
+		/// Used to find the report type and report graph xmls for generating local reports
+		/// Defaults to those provided in the AutomatedPerfTesting plugin
+		/// </summary>
+		[AutoParamWithNames("",  "AutomatedPerfTest.ReportConfigDir")]
+		public string ReportConfigDir;
+		
+		/// <summary>
+		/// Used to specify where performance reports should be saved
+		/// </summary>
+		[AutoParamWithNames("",  "AutomatedPerfTest.ReportPath")]
+		public string ReportPath;
 		
 		public string DataSourceName;
 
