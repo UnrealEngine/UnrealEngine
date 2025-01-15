@@ -29,6 +29,7 @@ struct FNiagaraCameraDIFunctionVersion
         AddedPreViewTranslation = 1,
 		AddedBufferSizeInvSizeForGPU = 2,
 		LWCConversion = 3,
+		AddGPUNearPlane = 4,
 
         VersionPlusOne,
         LatestVersion = VersionPlusOne - 1
@@ -214,6 +215,7 @@ void UNiagaraDataInterfaceCamera::GetFunctionsInternal(TArray<FNiagaraFunctionSi
 	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("PreViewTranslation")), LOCTEXT("PreViewTranslationDescription", "Returns the translation to apply for the various 'Translated XX to XX' transforms."));
 	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec4Def(), TEXT("Buffer Size And Inverse Size")), LOCTEXT("BufferSizeAndInverseSizeDescription", "Returns a vec4 - the x and y values are width and height of the buffer; the z and w values are the inverse width and height."));
 	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetVec2Def(), TEXT("Viewport Offset")), LOCTEXT("ViewportOffsetDescription", "Returns the viewport offset in the buffer."));
+	Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Near Plane")), LOCTEXT("NearPlaneDescription", "Returns the near plane value."));
 	OutFunctions.Add(Sig);
 
 
@@ -385,8 +387,9 @@ bool UNiagaraDataInterfaceCamera::UpgradeFunctionCall(FNiagaraFunctionSignature&
 		bWasChanged = true;
 	}
 
-	// LWC upgrades
-	if (FunctionSignature.FunctionVersion < FNiagaraCameraDIFunctionVersion::LWCConversion)
+	// LWCConversion
+	// AddGPUNearPlane
+	if (FunctionSignature.FunctionVersion < FNiagaraCameraDIFunctionVersion::LatestVersion)
 	{
 		TArray<FNiagaraFunctionSignature> AllFunctions;
 		GetFunctionsInternal(AllFunctions);

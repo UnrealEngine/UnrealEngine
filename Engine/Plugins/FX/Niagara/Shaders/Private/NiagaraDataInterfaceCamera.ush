@@ -29,7 +29,8 @@ void GetCameraPropertiesCPUASC47GPU_{ParameterName}(out float3 Out_CameraPositio
 }
 
 void GetViewPropertiesGPU_{ParameterName}(out float3 Out_ViewPositionWorld, out float3 Out_ViewForwardVector, out float3 Out_ViewUpVector, out float3 Out_ViewRightVector, out float4 Out_ViewSizeAndInverseSize,
-	out float4 Out_ScreenToViewSpace, out float2 Out_Current_TAAJitter, out float2 Out_Previous_TAAJitter, out float3 Out_PreViewTranslation, out float4 Out_BufferSizeAndInverseSize, out float2 Out_ViewportOffset)
+	out float4 Out_ScreenToViewSpace, out float2 Out_Current_TAAJitter, out float2 Out_Previous_TAAJitter, out float3 Out_PreViewTranslation, out float4 Out_BufferSizeAndInverseSize, out float2 Out_ViewportOffset,
+	out float Out_NearPlane)
 {
 	FLWCVector3 ViewPos = PrimaryView.TileOffset.WorldViewOrigin;
 	LWCSetTile(ViewPos, LWCGetTile(ViewPos) - GetEngineOwnerLWCTile()); // convert to simulation space
@@ -44,6 +45,7 @@ void GetViewPropertiesGPU_{ParameterName}(out float3 Out_ViewPositionWorld, out 
 	Out_PreViewTranslation = DFHackToFloat(PrimaryView.PreViewTranslation);
 	Out_BufferSizeAndInverseSize = View.BufferSizeAndInvSize;
 	Out_ViewportOffset = View.ViewRectMin.xy;
+	Out_NearPlane = View.NearPlane;
 }
 
 void GetClipSpaceTransformsGPU_{ParameterName}(out float4x4 Out_WorldToClipTransform, out float4x4 Out_TranslatedWorldToClipTransform, out float4x4 Out_ClipToWorldTransform, out float4x4 Out_ClipToViewTransform,
