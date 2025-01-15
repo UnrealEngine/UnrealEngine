@@ -828,12 +828,6 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE(FScanEndedEvent);
 	virtual FScanEndedEvent& OnScanEnded() = 0;
 
-	/** Event for when the asset registry is done with all currently known gathers. This will fire after both the
-	 *  initial asset scan and again after each subsequent batch of additional mount searches
-	 */
-	DECLARE_TS_MULTICAST_DELEGATE(FKnownGathersCompleteEvent);
-	virtual FKnownGathersCompleteEvent& OnKnownGathersComplete() = 0;
-
 	/** Payload data for a file progress update */
 	struct FFileLoadProgressUpdateData
 	{
