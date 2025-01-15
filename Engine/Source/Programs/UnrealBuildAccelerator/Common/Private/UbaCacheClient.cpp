@@ -955,7 +955,10 @@ namespace uba
 					writer.WriteBytes(logLines, logLinesSize);
 
 			if (!msg.Send(reader))
+			{
+				m_logger.Info(TC("Failed to send cache entry. CasTable: %u/%u PathTable: %u/%u"), bucket.casKeyTableSizeSent, bucket.sendCasKeyTable.GetSize(), bucket.pathTableSizeSent, bucket.sendPathTable.GetSize());
 				return false;
+			}
 		}
 
 		// Server has all content for caskeys.. upload is done

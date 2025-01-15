@@ -1494,7 +1494,11 @@ namespace uba
 			CasKey casKey;
 			StringBuffer<> path;
 			if (!connectionBucket.casKeyTable.GetPathAndKey(path, casKey, connectionBucket.pathTable, offset))
-				return m_logger.Error(TC("Client %u has provided corrupt key or path table (CasKey: %s ClientVersion: %u PathtableVersion: %u)"), clientId, CasKeyString(casKey).str, clientVersion, connectionBucket.pathTable.GetVersion());
+			{
+				BinaryReader reader2(connectionBucket.casKeyTable.GetMemory(), offset, connectionBucket.casKeyTable.GetSize());
+				u32 pathOffset = u32(reader2.Read7BitEncoded());
+				return m_logger.Error(TC("Client %u has provided corrupt key or path table (CasKey: %s Offset: %u TableSize: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, CasKeyString(casKey).str, offset, connectionBucket.casKeyTable.GetSize(), pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+			}
 			UBA_ASSERT(path.count);
 
 			if (casKey == CasKeyZero)
