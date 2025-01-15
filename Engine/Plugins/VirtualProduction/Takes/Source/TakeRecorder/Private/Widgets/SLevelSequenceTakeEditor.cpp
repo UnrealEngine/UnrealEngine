@@ -240,7 +240,7 @@ TSharedRef<SWidget> SLevelSequenceTakeEditor::OnGenerateSourcesMenu()
 			TSubclassOf<UTakeRecorderSource> SubclassOf = Class;
 
 			MenuBuilder.AddMenuEntry(
-				FText::FromString(Class->GetMetaData(TEXT("TakeRecorderDisplayName"))),
+				Class->GetMetaDataText(TEXT("TakeRecorderDisplayName")),
 				Class->GetToolTipText(true),
 				FSlateIconFinder::FindIconForClass(Class),
 				FUIAction(
