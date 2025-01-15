@@ -51,7 +51,7 @@ namespace UE::AnimNext
 		FTimelineState() = default;
 
 		// Construct with a specific state
-		FTimelineState(float InPosition, float InDuration, float InPlayRate, float InDelta, bool bInIsLooping)
+		FTimelineState(float InPosition, float InDuration, float InPlayRate, bool bInIsLooping)
 			: Position(InPosition)
 			, Duration(InDuration)
 			, PlayRate(InPlayRate)

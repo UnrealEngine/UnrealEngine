@@ -99,7 +99,6 @@ namespace UE::AnimNext
 				InstanceData->InternalTimeAccumulator,
 				AnimSeq->GetPlayLength(),
 				SharedData->GetPlayRate(Binding),
-				InstanceData->DeltaTimeRecord.Delta,
 				SharedData->GetbLoop(Binding));
 		}
 
