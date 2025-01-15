@@ -79,7 +79,7 @@ namespace Gauntlet
 				{
 					CommandLineParams = new GauntletCommandLine();
 				}
-				return CommandLineParams.GenerateFullCommandLine(CanAlterCommandArgs);
+				return CommandLineParams.GenerateFullCommandLine();
 			}
 			set
 			{

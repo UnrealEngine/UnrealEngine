@@ -50,7 +50,7 @@ namespace Gauntlet
 					// If the build already exists on this drive, we can skip installation
 					string BuildVolume = GetVolumeName(BuildDir);
 					string LocalRoot = GetVolumeName(Environment.CurrentDirectory);
-					if (!string.IsNullOrEmpty(BuildVolume) && BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase))
+					if (BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase))
 					{
 						Log.Info("Build exists on desired volume, skipping installation");
 						return;
@@ -241,7 +241,7 @@ namespace Gauntlet
 			string LocalRoot = GetVolumeName(Environment.CurrentDirectory);
 
 			// Must be on our volume to run
-			if (!string.IsNullOrEmpty(BuildVolume) && BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase) == false)
+			if (BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase) == false)
 			{
 				string SubDir = string.IsNullOrEmpty(AppConfig.Sandbox) ? AppConfig.ProjectName : AppConfig.Sandbox;
 				string InstallDir = Path.Combine(InstallRoot, SubDir, AppConfig.ProcessType.ToString());
@@ -273,7 +273,7 @@ namespace Gauntlet
 
 			string BuildVolume = GetVolumeName(TargetDir);
 			string LocalRoot = GetVolumeName(Environment.CurrentDirectory);
-			if (!string.IsNullOrEmpty(BuildVolume) && BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase))
+			if (BuildVolume.Equals(LocalRoot, StringComparison.OrdinalIgnoreCase))
 			{
 				string SubDir = string.IsNullOrEmpty(Sandbox) ? Project : Sandbox;
 				string InstallDir = Path.Combine(InstallRoot, SubDir, ProcessType);

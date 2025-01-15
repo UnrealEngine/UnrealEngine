@@ -27,7 +27,6 @@ namespace Gauntlet
 		EditorServer,
 		Client,
 		Server,
-		Host,
 		CookedEditor,
 	};
 
@@ -79,11 +78,6 @@ namespace Gauntlet
 		public static bool IsClient(this UnrealTargetRole Type)
 		{
 			return Type == UnrealTargetRole.EditorGame || Type == UnrealTargetRole.Client;
-		}
-
-		public static bool IsHost(this UnrealTargetRole Type)
-		{
-			return Type == UnrealTargetRole.Host;
 		}
 
 		public static bool IsEditor(this UnrealTargetRole Type)

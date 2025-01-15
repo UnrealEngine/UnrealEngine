@@ -904,7 +904,8 @@ namespace Gauntlet
 				}
 			}
 
-			return true;
+			Log.Info(KnownLogEvents.Gauntlet_DeviceEvent, "Unable to reserve service devices:");
+			return false;
 		}
 
 		/// <summary>

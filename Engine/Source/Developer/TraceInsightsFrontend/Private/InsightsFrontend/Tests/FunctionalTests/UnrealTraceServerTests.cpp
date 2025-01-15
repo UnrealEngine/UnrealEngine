@@ -77,8 +77,8 @@ bool FUnrealTraceServerStartingTest::RunTest(const FString& Parameters)
 	bIsUnrealTraceServerRunning = WaitForUTSProcess(UnrealTraceServerName, Timeout, false);
 	TestFalse("UnrealTraceServer should not be in processes", bIsUnrealTraceServerRunning);
 
-	bConnectionStatus = WaitForConnectionIconStatus(TraceStoreConnection, Timeout, true);
-	TestTrue("Connection status should be true", bConnectionStatus);
+	bConnectionStatus = WaitForConnectionIconStatus(TraceStoreConnection, Timeout, false);
+	TestFalse("Connection status should be false", bConnectionStatus);
 
 	FString UEPath = FPlatformProcess::GenerateApplicationPath("UnrealEditor", EBuildConfiguration::Development);
 	FString UEParameters = TEXT("");

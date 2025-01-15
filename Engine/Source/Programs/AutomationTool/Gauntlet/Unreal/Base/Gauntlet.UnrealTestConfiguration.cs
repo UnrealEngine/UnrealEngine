@@ -285,22 +285,19 @@ namespace Gauntlet
 		/// in quotes etc.
 		/// This is the function we use, as well, when accessing the Role's commandline itself.
 		/// </summary>
-		/// <param name="CanAlterCommandArgs">Some tests require that the command is not altered by any Gauntlet logic and only the provided args are used.</param>
 		/// <returns></returns>
-		public string GenerateFullCommandLine(bool CanAlterCommandArgs = true)
+		public string GenerateFullCommandLine()
 		{
 			string FinalCommandline = "";
-			if (CanAlterCommandArgs)
+			if (!string.IsNullOrEmpty(Project))
 			{
-				if (!string.IsNullOrEmpty(Project))
-				{
-					FinalCommandline += string.Format("\"{0}\" ", Project);
-				}
-				if (!string.IsNullOrEmpty(GameMap))
-				{
-					FinalCommandline += string.Format("\"{0}\" ", GameMap);
-				}
+				FinalCommandline += string.Format("\"{0}\" ", Project);
 			}
+			if (!string.IsNullOrEmpty(GameMap))
+			{
+				FinalCommandline += string.Format("\"{0}\" ", GameMap);
+			}
+
 			foreach (string Key in Params.Keys)
 			{
 				string CurrentArgument;
@@ -901,7 +898,6 @@ namespace Gauntlet
 				UnrealTargetRole.EditorGame,
 				UnrealTargetRole.Server,
 				UnrealTargetRole.EditorServer,
-				UnrealTargetRole.Host,
 				UnrealTargetRole.Editor,
 				UnrealTargetRole.CookedEditor
 			};

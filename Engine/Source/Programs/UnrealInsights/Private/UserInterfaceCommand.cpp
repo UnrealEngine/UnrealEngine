@@ -9,7 +9,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/TabManager.h"
-#include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Interfaces/IPluginManager.h"
@@ -221,7 +220,6 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 		const bool bInitializeTesting = FParse::Param(FCommandLine::Get(), TEXT("InsightsTest"));
 		if (bInitializeTesting)
 		{
-			GUseCrashReportClient = false;
 			const bool bInitAutomationModules = true;
 			TraceInsightsModule.InitializeTesting(bInitAutomationModules, bAutoQuit);
 		}
@@ -302,7 +300,6 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 			TraceInsightsFrontendModule.RunAutomationTests(AutomationTests);
 		}
 	}
-	UE_LOG(LogSlate, Display, TEXT("Insights slate application initialized successfully."));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

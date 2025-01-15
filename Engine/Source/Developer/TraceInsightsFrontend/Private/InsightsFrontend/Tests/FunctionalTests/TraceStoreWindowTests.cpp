@@ -163,11 +163,8 @@ void FAutomationDriverUnrealInsightsSessionBrowserTest::Define()
 	{
 		Driver.Reset();
 		IAutomationDriverModule::Get().Disable();
-		if (AutomationWindow)
-		{
-			AutomationWindow->Restore();
-			AutomationWindow.Reset();
-		}
+		AutomationWindow->Restore();
+		AutomationWindow.Reset();
 	});
 }
 
