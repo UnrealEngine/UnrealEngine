@@ -97,6 +97,11 @@ public:
 	{
 		StaticMeshVertexBuffer.SetUseFullPrecisionUVs(true);
 		StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(true);
+
+#if RHI_RAYTRACING
+		EnumAddFlags(IndexBuffer.UsageFlags, EBufferUsageFlags::ShaderResource);
+		EnumAddFlags(SecondaryIndexBuffer.UsageFlags, EBufferUsageFlags::ShaderResource);
+#endif // RHI_RAYTRACING
 	}
 
 	virtual ~FMeshRenderBufferSet()
