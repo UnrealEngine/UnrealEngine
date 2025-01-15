@@ -241,13 +241,6 @@ void FSteamSharedModule::LoadSteamModules()
 		return;
 	}
 
-#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
-	if (!WriteSteamAppIdToDisk())
-	{
-		UE_LOG(LogSteamShared, Warning, TEXT("Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail."));
-	}
-#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR 
-		
 	UE_LOG(LogSteamShared, Display, TEXT("Loading Steam SDK %s"), STEAM_SDK_VER);
 
 #if PLATFORM_WINDOWS
@@ -357,6 +350,13 @@ FSteamClientInstanceHandler::FSteamClientInstanceHandler(FSteamSharedModule* Ste
 	// A module must be loaded in order for us to initialize the Steam API.
 	if (SteamInitializer != nullptr && SteamInitializer->AreSteamDllsLoaded())
 	{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+		if (!WriteSteamAppIdToDisk())
+		{
+			UE_LOG(LogSteamShared, Warning, TEXT("Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail."));
+		}
+#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR 
+
 		if (SteamAPI_Init())
 		{
 			UE_LOG(LogSteamShared, Verbose, TEXT("SteamAPI initialized"));
