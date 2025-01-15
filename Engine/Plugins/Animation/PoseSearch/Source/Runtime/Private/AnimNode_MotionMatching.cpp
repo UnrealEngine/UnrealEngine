@@ -72,31 +72,6 @@ void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
 		RootMotionTransformDelta = FTransform::Identity;
 		RootMotionProvider = nullptr;
 	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// applying MotionMatchingState.ComponentDeltaYaw (considered as root bone delta yaw) to the root bone and the root motion delta transform
-	if (!FMath::IsNearlyZero(MotionMatchingState.ComponentDeltaYaw))
-	{
-		const FQuat RootBoneDelta(FRotator(0.f, MotionMatchingState.ComponentDeltaYaw, 0.f));
-		FCompactPoseBoneIndex RootBoneIndex(RootBoneIndexType);
-
-		// @todo: this code assumes the root bone from animation is always identity. Implement if not the case as
-		//		Output.Pose[RootBoneIndex].SetRotation(Output.Pose[RootBoneIndex].GetRotation() * RootBoneDelta);
-		//		Output.Pose[RootBoneIndex].NormalizeRotation();
-		// 		etc etc
-		check(Output.Pose[RootBoneIndex].GetRotation().IsIdentity());
-
-		Output.Pose[RootBoneIndex].SetRotation(RootBoneDelta);
-		RootMotionTransformDelta.SetTranslation(RootBoneDelta.RotateVector(RootMotionTransformDelta.GetTranslation()));
-
-		if (RootMotionProvider)
-		{
-			RootMotionProvider->OverrideRootMotion(RootMotionTransformDelta, Output.CustomAttributes);
-		}
-	}
-
-	MotionMatchingState.AnimationDeltaYaw = FRotator(RootMotionTransformDelta.GetRotation()).Yaw;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& Context)

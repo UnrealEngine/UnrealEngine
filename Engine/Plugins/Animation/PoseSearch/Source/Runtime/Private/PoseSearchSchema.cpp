@@ -367,6 +367,7 @@ void UPoseSearchSchema::PostLoad()
 {
 	Super::PostLoad();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Skeleton_DEPRECATED)
 	{
 		Skeletons.AddDefaulted_GetRef().Skeleton = Skeleton_DEPRECATED;
@@ -385,6 +386,7 @@ void UPoseSearchSchema::PostLoad()
 		}
 		MirrorDataTable_DEPRECATED = nullptr;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (FPoseSearchRoledSkeleton& Skeleton : Skeletons)
 	{

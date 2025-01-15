@@ -64,6 +64,7 @@ class POSESEARCH_API UPoseSearchSchema : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	UE_DEPRECATED(5.5, "Use Skeletons[i].Skeleton instead")
 	UPROPERTY()
 	TObjectPtr<USkeleton> Skeleton_DEPRECATED;
 	
@@ -84,6 +85,7 @@ private:
 	TArray<TObjectPtr<UPoseSearchFeatureChannel>> FinalizedChannels;
 
 public:
+	UE_DEPRECATED(5.5, "Use Skeletons[i].MirrorDataTable instead")
 	UPROPERTY()
 	TObjectPtr<UMirrorDataTable> MirrorDataTable_DEPRECATED;
 

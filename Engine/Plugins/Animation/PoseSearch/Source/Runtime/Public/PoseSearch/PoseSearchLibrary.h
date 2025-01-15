@@ -75,23 +75,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bJumpedToPose = false;
 
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
-
-	// Component delta yaw (also considered as root bone delta yaw)
-	UE_DEPRECATED(5.4, "Use Steering, OrientationWarping, OffsetRootBone nodes instead")
-	float ComponentDeltaYaw = 0.f;
-
-	// Internal component yaw in world space. Initialized as FRotator(AnimInstanceProxy->GetComponentTransform().GetRotation()).Yaw, but then integrated by ComponentDeltaYaw
-	UE_DEPRECATED(5.4, "Use Steering, OrientationWarping, OffsetRootBone nodes instead")
-	float ComponentWorldYaw = 0.f;
-	
-	// RootMotionTransformDelta yaw at the end of FAnimNode_MotionMatching::Evaluate_AnyThread (it represents the previous frame animation delta yaw)
-	UE_DEPRECATED(5.4, "Use Steering, OrientationWarping, OffsetRootBone nodes instead")
-	float AnimationDeltaYaw = 0.f;
-
-#if UE_POSE_SEARCH_TRACE_ENABLED
-	UE_DEPRECATED(5.4, "Debug RootMotionDelta is now calculated in-place.")
-	FTransform RootMotionTransformDelta = FTransform::Identity;
-#endif //UE_POSE_SEARCH_TRACE_ENABLED
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
@@ -170,20 +153,6 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		TraceMotionMatching(SearchContext, CurrentResult, ElapsedPoseSearchTime, DeltaTime, bSearch, 1.f);
 	}
 
-	UE_DEPRECATED(5.4, "Use TraceMotionMatching instead")
-	static void TraceMotionMatchingState(
-		UE::PoseSearch::FSearchContext& SearchContext,
-		const UE::PoseSearch::FSearchResult& CurrentResult,
-		float ElapsedPoseSearchTime,
-		const FTransform& RootMotionTransformDelta,
-		int32 NodeId,
-		float DeltaTime,
-		bool bSearch,
-		float RecordingTime)
-	{
-		TraceMotionMatching(SearchContext, CurrentResult, ElapsedPoseSearchTime, DeltaTime, bSearch, 1.f);
-	}
-	
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 public:
@@ -281,43 +250,6 @@ public:
 		const TArrayView<const UObject*> AssetsToSearch,
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const FPoseSearchFutureProperties& Future);
-
-	UE_DEPRECATED(5.4, "Use other MotionMatch signatures instead")
-	static void MotionMatch(
-		const TArrayView<UAnimInstance*> AnimInstances,
-		const TArrayView<const UE::PoseSearch::FRole> Roles,
-		const TArrayView<const UObject*> AssetsToSearch,
-		const FName PoseHistoryName,
-		const FPoseSearchContinuingProperties& ContinuingProperties,
-		const FPoseSearchFutureProperties& Future,
-		FPoseSearchBlueprintResult& Result,
-		const int32 DebugSessionUniqueIdentifier);
-
-	UE_DEPRECATED(5.4, "Use other MotionMatch signatures instead")
-	static UE::PoseSearch::FSearchResult MotionMatch(
-		const TArrayView<UAnimInstance*> AnimInstances,
-		const TArrayView<const UE::PoseSearch::FRole> Roles,
-		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
-		const TArrayView<const UObject*> AssetsToSearch,
-		const FPoseSearchContinuingProperties& ContinuingProperties,
-		const FPoseSearchFutureProperties& Future,
-		const int32 DebugSessionUniqueIdentifier);
-
-	UE_DEPRECATED(5.4, "Use other MotionMatch signatures instead")
-	static UE::PoseSearch::FSearchResult MotionMatch(
-		const FAnimationBaseContext& Context,
-		TArrayView<const UObject*> AssetsToSearch,
-		const FPoseSearchContinuingProperties& ContinuingProperties);
-		
-	UE_DEPRECATED(5.4, "Use other MotionMatch signatures instead")
-	static UE::PoseSearch::FSearchResult MotionMatch(
-		TArrayView<UAnimInstance*> AnimInstances,
-		TArrayView<const UE::PoseSearch::FRole> Roles,
-		TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
-		TArrayView<const UObject*> AssetsToSearch,
-		const FPoseSearchContinuingProperties& ContinuingProperties,
-		const int32 DebugSessionUniqueIdentifier,
-		float DesiredPermutationTimeOffset = 0.f);
 
 	static const FAnimNode_PoseSearchHistoryCollector_Base* FindPoseHistoryNode(
 		const FName PoseHistoryName,

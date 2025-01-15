@@ -86,7 +86,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	virtual int64 GetEditorMemSize() const;
 	virtual int64 GetApproxCookedSize() const { return GetEditorMemSize(); }
 
-	bool IsSynchronizedWithExternalDependency() const { return bSynchronizeWithExternalDependency_DEPRECATED || BranchInId != 0; }
+	bool IsSynchronizedWithExternalDependency() const { return BranchInId != 0; }
 
 	// This allows users to enable or exclude animations from this database. Useful for debugging.
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayPriority = 1))
@@ -101,12 +101,7 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayPriority = 3))
 	EPoseSearchMirrorOption MirrorOption = EPoseSearchMirrorOption::UnmirroredOnly;
 
-	// SynchronizeWithExternalDependency is true when this asset has been added via SynchronizeWithExternalDependencies.
-	// To delete it, remove the PoseSearchBranchIn notify state
-	UPROPERTY()
-	bool bSynchronizeWithExternalDependency_DEPRECATED = false;
-
-	// SynchronizeWithExternalDependency is true when this asset has been added via SynchronizeWithExternalDependencies.
+	// BranchInId != 0 when this asset has been added via SynchronizeWithExternalDependencies.
 	// To delete it, remove the PoseSearchBranchIn notify state
 	UPROPERTY(VisibleAnywhere, Category = "Settings", meta = (DisplayPriority = 20))
 	uint32 BranchInId = 0;
@@ -118,7 +113,6 @@ struct POSESEARCH_API FPoseSearchDatabaseAnimationAssetBase
 		return A.bEnabled == B.bEnabled &&
 			A.bDisableReselection == B.bDisableReselection &&
 			A.MirrorOption == B.MirrorOption &&
-			A.bSynchronizeWithExternalDependency_DEPRECATED == B.bSynchronizeWithExternalDependency_DEPRECATED &&
 			A.BranchInId == B.BranchInId;
 #else // WITH_EDITORONLY_DATA
 		return true;
@@ -432,11 +426,11 @@ public:
 	FFloatInterval AdditionalExtrapolationTime = FFloatInterval(-100.f, 100.f);
 #endif // WITH_EDITORONLY_DATA
 
-	// use GetNumAnimationAssets() and GetDatabaseAnimationAsset(...) APIs to query for AnimationAssets
-	UE_DEPRECATED(5.4, "This property will be made private")
+private:
 	UPROPERTY()
 	TArray<FInstancedStruct> AnimationAssets;
 
+public:
 	/** Array of tags that can be used as metadata. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Database")
 	TArray<FName> Tags;
@@ -523,27 +517,6 @@ public:
 	template<typename TDatabaseAnimationAsset> TDatabaseAnimationAsset* GetMutableDatabaseAnimationAsset(int32 AnimationAssetIndex);
 	template<typename TDatabaseAnimationAsset> TDatabaseAnimationAsset* GetMutableDatabaseAnimationAsset(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset);
 
-	UE_DEPRECATED(5.4, "Use GetNumAnimationAssets to iterate over GetDatabaseAnimationAsset instead")
-	const TArray<FInstancedStruct>& GetAnimationAssets() const;
-
-	UE_DEPRECATED(5.4, "Use GetDatabaseAnimationAsset instead")
-	const FInstancedStruct& GetAnimationAssetStruct(int32 AnimationAssetIndex) const;
-	UE_DEPRECATED(5.4, "Use GetDatabaseAnimationAsset instead")
-	const FInstancedStruct& GetAnimationAssetStruct(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
-	UE_DEPRECATED(5.4, "Use GetMutableDatabaseAnimationAsset instead")
-	FInstancedStruct& GetMutableAnimationAssetStruct(int32 AnimationAssetIndex);
-	UE_DEPRECATED(5.4, "Use GetMutableDatabaseAnimationAsset instead")
-	FInstancedStruct& GetMutableAnimationAssetStruct(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset);
-	
-	UE_DEPRECATED(5.4, "Use GetDatabaseAnimationAsset instead")
-	const FPoseSearchDatabaseAnimationAssetBase* GetAnimationAssetBase(int32 AnimationAssetIndex) const { return GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex); }
-	UE_DEPRECATED(5.4, "Use GetDatabaseAnimationAsset instead")
-	const FPoseSearchDatabaseAnimationAssetBase* GetAnimationAssetBase(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const { return GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset); }
-	UE_DEPRECATED(5.4, "Use GetMutableDatabaseAnimationAsset instead")
-	FPoseSearchDatabaseAnimationAssetBase* GetMutableAnimationAssetBase(int32 AnimationAssetIndex) { return GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex); }
-	UE_DEPRECATED(5.4, "Use GetMutableDatabaseAnimationAsset instead")
-	FPoseSearchDatabaseAnimationAssetBase* GetMutableAnimationAssetBase(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) { return GetMutableDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset); }
-
 	float GetRealAssetTime(int32 PoseIdx) const;
 	float GetNormalizedAssetTime(int32 PoseIdx) const;
 
@@ -614,12 +587,10 @@ private:
 template<typename TDatabaseAnimationAsset>
 inline const TDatabaseAnimationAsset* UPoseSearchDatabase::GetDatabaseAnimationAsset(int32 AnimationAssetIndex) const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (AnimationAssets.IsValidIndex(AnimationAssetIndex))
 	{
 		return AnimationAssets[AnimationAssetIndex].GetPtr<TDatabaseAnimationAsset>();
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return nullptr;
 }
 
@@ -632,12 +603,10 @@ inline const TDatabaseAnimationAsset* UPoseSearchDatabase::GetDatabaseAnimationA
 template<typename TDatabaseAnimationAsset>
 inline TDatabaseAnimationAsset* UPoseSearchDatabase::GetMutableDatabaseAnimationAsset(int32 AnimationAssetIndex)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (AnimationAssets.IsValidIndex(AnimationAssetIndex))
 	{
 		return AnimationAssets[AnimationAssetIndex].GetMutablePtr<TDatabaseAnimationAsset>();
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return nullptr;
 }
 

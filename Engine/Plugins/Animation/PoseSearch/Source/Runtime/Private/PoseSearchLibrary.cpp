@@ -302,9 +302,6 @@ void FMotionMatchingState::Reset(const FTransform& ComponentTransform)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bJumpedToPose = false;
-	ComponentDeltaYaw = 0.f;
-	ComponentWorldYaw = FRotator(ComponentTransform.GetRotation()).Yaw;
-	AnimationDeltaYaw = 0.f;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Reset();
@@ -1306,79 +1303,6 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 	}
 
 	return MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future);
-}
-
-void UPoseSearchLibrary::MotionMatch(
-	const TArrayView<UAnimInstance*> AnimInstances,
-	const TArrayView<const UE::PoseSearch::FRole> Roles,
-	const TArrayView<const UObject*> AssetsToSearch,
-	const FName PoseHistoryName,
-	const FPoseSearchContinuingProperties& ContinuingProperties,
-	const FPoseSearchFutureProperties& Future,
-	FPoseSearchBlueprintResult& Result,
-	const int32 DebugSessionUniqueIdentifier)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MotionMatch(AnimInstances, Roles, AssetsToSearch, PoseHistoryName, ContinuingProperties, Future, Result);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
-	const TArrayView<UAnimInstance*> AnimInstances,
-	const TArrayView<const UE::PoseSearch::FRole> Roles,
-	const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
-	const TArrayView<const UObject*> AssetsToSearch,
-	const FPoseSearchContinuingProperties& ContinuingProperties,
-	const FPoseSearchFutureProperties& Future,
-	const int32 DebugSessionUniqueIdentifier)
-{
-	TArray<const UObject*, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimContexts;
-	AnimContexts.Reserve(AnimInstances.Num());
-
-	for (UAnimInstance* AnimInstance : AnimInstances)
-	{
-		AnimContexts.Add(AnimInstance);
-	}
-
-	return MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future);
-}
-
-UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
-	const FAnimationBaseContext& Context,
-	TArrayView<const UObject*> AssetsToSearch,
-	const FPoseSearchContinuingProperties& ContinuingProperties)
-{
-	using namespace UE::PoseSearch;
-
-	const IPoseHistory* PoseHistory = nullptr;
-	if (FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
-	{
-		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
-	}
-
-	const UObject* AnimContext = Context.AnimInstanceProxy->GetAnimInstanceObject();
-	return MotionMatch(MakeArrayView(&AnimContext, 1), MakeArrayView(&DefaultRole, 1), MakeArrayView(&PoseHistory, 1),
-		AssetsToSearch, ContinuingProperties, FPoseSearchFutureProperties());
-}
-		
-UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
-	TArrayView<UAnimInstance*> AnimInstances,
-	TArrayView<const UE::PoseSearch::FRole> Roles,
-	TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
-	TArrayView<const UObject*> AssetsToSearch,
-	const FPoseSearchContinuingProperties& ContinuingProperties,
-	const int32 DebugSessionUniqueIdentifier,
-	float DesiredPermutationTimeOffset)
-{
-	TArray<const UObject*, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimContexts;
-	AnimContexts.Reserve(AnimInstances.Num());
-
-	for (UAnimInstance* AnimInstance : AnimInstances)
-	{
-		AnimContexts.Add(AnimInstance);
-	}
-
-	return MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, FPoseSearchFutureProperties());
 }
 
 // End deprecated signatures
