@@ -443,6 +443,11 @@ public:
 		return InValue.Get<FModuleInputValue::MAxis3D>();
 	}
 
+	static int32 ToInteger(FModuleInputValue& InValue)
+	{
+		return InValue.Get<FModuleInputValue::MInteger>();
+	}
+
 	static FString ToString(FModuleInputValue& ActionValue)
 	{
 		return ActionValue.ToString();
