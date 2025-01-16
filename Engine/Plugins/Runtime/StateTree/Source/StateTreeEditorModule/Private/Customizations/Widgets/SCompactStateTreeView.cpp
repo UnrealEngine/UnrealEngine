@@ -239,6 +239,7 @@ void SCompactStateTreeView::CacheState(TSharedPtr<FStateTreeStateItem> ParentNod
 	{
 		TSharedRef<FStateTreeStateItem> StateItem = MakeShared<FStateTreeStateItem>();
 		StateItem->Desc = FText::FromName(State->Name);
+		StateItem->TooltipText = FText::FromString(State->Description);
 		StateItem->StateID = State->ID;
 		StateItem->bIsSubTree = State->Type == EStateTreeStateType::Subtree;
 		StateItem->bIsEnabled = State->bEnabled;
@@ -303,7 +304,6 @@ TSharedRef<ITableRow> SCompactStateTreeView::GenerateStateItemRow(TSharedPtr<FSt
 			.Text(Item->Desc)
 			.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
 			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-			.ToolTipText(Item->TooltipText)
 			.IsEnabled(Item->bIsEnabled)
 			.HighlightText_Lambda([this]() { return SearchBox.IsValid() ? SearchBox->GetText() : FText::GetEmpty(); })
 			+SRichTextBlock::Decorator(FTextStyleDecorator::Create(TEXT(""), FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal")))
@@ -348,6 +348,7 @@ TSharedRef<ITableRow> SCompactStateTreeView::GenerateStateItemRow(TSharedPtr<FSt
 		[
 			SNew(SBorder)
 			.BorderBackgroundColor(Item.Get(), &FStateTreeStateItem::GetBorderColor)
+			.ToolTipText(Item->TooltipText)
 			[
 				Container
 			]

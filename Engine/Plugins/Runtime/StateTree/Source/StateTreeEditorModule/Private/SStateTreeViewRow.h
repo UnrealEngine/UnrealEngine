@@ -77,6 +77,9 @@ private:
 	EVisibility GetWarningsVisibility() const;
 	FText GetWarningsTooltipText() const;
 
+	EVisibility GetStateDescriptionVisibility() const;
+	FText GetStateDescription() const;
+
 	EVisibility GetTransitionDashVisibility() const;
 	
 	enum class ETransitionDescRequirement : uint8

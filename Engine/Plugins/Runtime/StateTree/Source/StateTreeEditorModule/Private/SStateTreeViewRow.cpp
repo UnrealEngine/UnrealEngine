@@ -301,6 +301,23 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 												.IsSelected(this, &SStateTreeViewRow::IsStateSelected)
 											]
 
+											// Description
+											+ SHorizontalBox::Slot()
+											.VAlign(VAlign_Center)
+											.AutoWidth()
+											[
+												SNew(SBox)
+												.Padding(FMargin(2.f, 0.f, 2.f, 1.f))
+												.Visibility(this, &SStateTreeViewRow::GetStateDescriptionVisibility)
+												[
+													SNew(SImage)
+													.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Comment")))
+													.ColorAndOpacity(FStyleColors::Foreground)
+													.ColorAndOpacity(IconTint)
+													.ToolTipText(this, &SStateTreeViewRow::GetStateDescription)
+												]
+											]
+
 											// Flags icons
 											+ SHorizontalBox::Slot()
 											.VAlign(VAlign_Center)
@@ -2105,6 +2122,24 @@ EVisibility SStateTreeViewRow::GetTransitionsBreakpointVisibility(const EStateTr
 	}
 	
 	return EVisibility::Collapsed;
+}
+
+EVisibility SStateTreeViewRow::GetStateDescriptionVisibility() const
+{
+	if (const UStateTreeState* State = WeakState.Get())
+	{
+		return State->Description.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+	}
+	return EVisibility::Collapsed;
+}
+
+FText SStateTreeViewRow::GetStateDescription() const
+{
+	if (const UStateTreeState* State = WeakState.Get())
+	{
+		return FText::FromString(State->Description);
+	}
+	return FText::GetEmpty();
 }
 
 EVisibility SStateTreeViewRow::GetTransitionDashVisibility() const

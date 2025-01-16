@@ -341,6 +341,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	FName Name;
 
+	/** Description of the State */
+	UPROPERTY(EditDefaultsOnly, Category = "State", meta=(MultiLine))
+	FString Description;
+
 	/** GameplayTag describing the State */
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	FGameplayTag Tag;
