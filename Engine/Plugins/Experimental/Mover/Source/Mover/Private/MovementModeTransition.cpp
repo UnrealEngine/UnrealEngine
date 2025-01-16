@@ -36,21 +36,13 @@ UMoverComponent* UBaseMovementModeTransition::K2_GetMoverComponent() const
 	return GetTypedOuter<UMoverComponent>();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FTransitionEvalResult UBaseMovementModeTransition::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	return OnEvaluate(Params);
+	return FTransitionEvalResult::NoTransition;
 }
 
 void UBaseMovementModeTransition::Trigger_Implementation(const FSimulationTickParams& Params)
 {
-	OnTrigger(Params);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-FTransitionEvalResult UBaseMovementModeTransition::OnEvaluate(const FSimulationTickParams& Params) const
-{
-	return FTransitionEvalResult::NoTransition;
 }
 
 #if WITH_EDITOR

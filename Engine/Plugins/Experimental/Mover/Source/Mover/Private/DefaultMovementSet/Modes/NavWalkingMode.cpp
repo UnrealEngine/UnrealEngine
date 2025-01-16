@@ -345,14 +345,16 @@ void UNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 	}
 }
 
-void UNavWalkingMode::Activate_Implementation()
+void UNavWalkingMode::Activate()
 {
+	Super::Activate();
 	SetCollisionForNavWalking(true);
 }
 
-void UNavWalkingMode::Deactivate_Implementation()
+void UNavWalkingMode::Deactivate()
 {
 	SetCollisionForNavWalking(false);
+	Super::Deactivate();
 }
 
 const INavigationDataInterface* UNavWalkingMode::GetNavData() const

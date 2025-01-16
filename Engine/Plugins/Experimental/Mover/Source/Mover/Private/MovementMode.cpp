@@ -15,6 +15,13 @@
 
 UWorld* UBaseMovementMode::GetWorld() const
 {
+#if WITH_EDITOR
+	// In the editor, GetWorld() is called on the CDO as part of checking ImplementsGetWorld(). Only the CDO can exist without being outer'd to a MoverComponent.
+	if (IsTemplate())
+	{
+		return nullptr;
+	}
+#endif
 	return GetOuterUMoverComponent()->GetWorld();
 }
 
@@ -39,27 +46,23 @@ void UBaseMovementMode::OnUnregistered()
 	K2_OnUnregistered();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UBaseMovementMode::Activate_Implementation()
+void UBaseMovementMode::Activate()
 {
-	OnActivate();
+	K2_OnActivated();
 }
 
-void UBaseMovementMode::Deactivate_Implementation()
+void UBaseMovementMode::Deactivate()
 {
-	OnDeactivate();
+	K2_OnDeactivated();
 }
 
 void UBaseMovementMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
-	OnGenerateMove(StartState, TimeStep, OutProposedMove);
 }
 
 void UBaseMovementMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
-	OnSimulationTick(Params, OutputState);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UMoverComponent* UBaseMovementMode::K2_GetMoverComponent() const
 {

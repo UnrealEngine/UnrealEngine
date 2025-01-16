@@ -43,12 +43,9 @@ public:
 	
 	virtual void OnRegistered(const FName ModeName);
 	virtual void OnUnregistered();
-
-	UFUNCTION(BlueprintNativeEvent)
-	void Activate();
 	
-	UFUNCTION(BlueprintNativeEvent)
-	void Deactivate();
+	virtual void Activate();
+	virtual void Deactivate();
 	
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Move"))
 	void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const;
@@ -99,18 +96,24 @@ public:
 	FGameplayTagContainer GameplayTags;
 	
 protected:
+	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Activated", ScriptName = "OnActivated"))
+	void K2_OnActivated();
+
+	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Deactivated", ScriptName = "OnDeactivated"))
+	void K2_OnDeactivated();
+	
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Registered", ScriptName = "OnRegistered"))
 	void K2_OnRegistered(const FName ModeName);
 
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "On Unregistered", ScriptName = "OnUnregistered"))
 	void K2_OnUnregistered();
 
-	UE_DEPRECATED(5.6, "OnActivate() has been replaced with an Activate() BlueprintNativeEvent. Rename your override to Activate_Implementation().")
-	virtual void OnActivate() {}
-	UE_DEPRECATED(5.6, "OnDeactivate() has been replaced with a Deactivate() BlueprintNativeEvent. Rename your override to Deactivate_Implementation().")
-	virtual void OnDeactivate() {}
+	UE_DEPRECATED(5.6, "OnActivate() has been renamed to Activate().")
+	virtual void OnActivate() final {}
+	UE_DEPRECATED(5.6, "OnDeactivate() has been renamed to Deactivate().")
+	virtual void OnDeactivate() final  {}
 	UE_DEPRECATED(5.6, "OnGenerateMove() has been replaced with a GenerateMove() BlueprintNativeEvent. Rename your override to GenerateMove_Implementation().")
-	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const {}
+	virtual void OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const final {}
 	UE_DEPRECATED(5.6, "OnSimulationTick() has been replaced with a SimulationTick() BlueprintNativeEvent. Rename your override to SimulationTick_Implementation().")
-	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) {}
+	virtual void OnSimulationTick(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) final {}
 };

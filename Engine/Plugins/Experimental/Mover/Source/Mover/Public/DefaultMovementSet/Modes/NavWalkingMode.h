@@ -31,8 +31,8 @@ class MOVER_API UNavWalkingMode : public UBaseMovementMode
 public:
 	UNavWalkingMode();
 	
-	virtual void Activate_Implementation() override;
-	virtual void Deactivate_Implementation() override;
+	virtual void Activate() override;
+	virtual void Deactivate() override;
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 

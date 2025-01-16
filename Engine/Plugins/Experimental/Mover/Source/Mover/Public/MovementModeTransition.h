@@ -85,9 +85,9 @@ protected:
 	void K2_OnUnregistered();
 
 	UE_DEPRECATED(5.6, "OnEvaluate() has been replaced with an Evaluate() BlueprintNativeEvent. Rename your override to Evaluate_Implementation().")
-	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const;
+	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const final { return FTransitionEvalResult::NoTransition; }
 	UE_DEPRECATED(5.6, "OnTrigger() has been replaced with a Trigger() BlueprintNativeEvent. Rename your override to Trigger_Implementation().")
-	virtual void OnTrigger(const FSimulationTickParams& Params) {}
+	virtual void OnTrigger(const FSimulationTickParams& Params) final {}
 };
 
 

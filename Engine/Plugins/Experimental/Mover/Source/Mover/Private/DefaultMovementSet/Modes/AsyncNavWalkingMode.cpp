@@ -342,8 +342,10 @@ void UAsyncNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 	}
 }
 
-void UAsyncNavWalkingMode::Activate_Implementation()
+void UAsyncNavWalkingMode::Activate()
 {
+	Super::Activate();
+	
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
 		// TEMP solution for our inability to change collision settings outside of the game thread
@@ -358,12 +360,14 @@ void UAsyncNavWalkingMode::Activate_Implementation()
 	NavMeshProjectionTimer = (NavMeshProjectionInterval > 0.f) ? FMath::FRandRange(-NavMeshProjectionInterval, 0.f) : 0.f;
 }
 
-void UAsyncNavWalkingMode::Deactivate_Implementation()
+void UAsyncNavWalkingMode::Deactivate()
 {
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
 		MoverComp->OnPostFinalize.AddDynamic(this, &UAsyncNavWalkingMode::PostFinalizeRestoreOriginalCollision);
 	}
+	
+	Super::Deactivate();
 }
 
 const INavigationDataInterface* UAsyncNavWalkingMode::GetNavData() const
