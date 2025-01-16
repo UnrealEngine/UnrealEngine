@@ -29,24 +29,23 @@ static FAutoConsoleVariableRef CVarDisableLatencyMarkers(
 
 void FReflexLatencyMarkers::Initialize()
 {
-	if ((RHIGetInterfaceType() == ERHIInterfaceType::D3D11 || RHIGetInterfaceType() == ERHIInterfaceType::D3D12))
-	{
-		// No vendor or driver version required for basic Latency Marker support.
-		bFeatureSupport = true;
-		bFlashIndicatorDriverControlled = false;
+	bFeatureSupport = false;
 
+	if ( (IsRHIDeviceNVIDIA()) && (RHIGetInterfaceType() == ERHIInterfaceType::D3D11 || RHIGetInterfaceType() == ERHIInterfaceType::D3D12))
+	{
+		bFeatureSupport = true;
+		
 		// Check for flash indicator sub-feature support, which still requires
 		// a minimum NVIDIA driver version.
-		if (IsRHIDeviceNVIDIA())
-		{
-			NvU32 DriverVersion = 0;
-			NvAPI_ShortString BranchString;
-			NvAPI_SYS_GetDriverAndBranchVersion(&DriverVersion, BranchString);
+		bFlashIndicatorDriverControlled = false;
 
-			if (DriverVersion >= 51123)
-			{
-				bFlashIndicatorDriverControlled = true;
-			}
+		NvU32 DriverVersion = 0;
+		NvAPI_ShortString BranchString;
+		NvAPI_SYS_GetDriverAndBranchVersion(&DriverVersion, BranchString);
+
+		if (DriverVersion >= 51123)
+		{
+			bFlashIndicatorDriverControlled = true;
 		}
 	}
 }
