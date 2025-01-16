@@ -170,7 +170,7 @@ public:
 	void SetDayLength(float InHours);
 
 	/**
-	 * Get the duration of each day cycle in hours.
+	 * Get the duration of each day cycle in hours (assuming PlayRate is 1.0)
 	 *
 	 * @return float, time in hours
 	 */
@@ -181,17 +181,34 @@ public:
 	 * Set the duration of a day cycle in real time in hours.
 	 *
 	 * This is currently intentionally not exposed to Blueprint since
-	 * this property can only be realized by rebuilding the root sequence.
+	 * the effect is achieved by changing PlayRate at runtime.
 	 *
 	 * @param InHours time per cycle in hours.
 	 */
 	void SetTimePerCycle(float InHours);
 
 	/**
+	 * Sets the play rate of the day cycle at runtime.
+	 * A play rate of 2.0 will result in a day cycle that is half as long as Time Per Cycle.
+	 *
+	 * @param NewRate The new play rate.
+	 */
+	UFUNCTION(BlueprintCallable, NetMulticast, Reliable, Category=RuntimeDayCycle)
+	void SetPlayRate(float NewRate);
+
+	/**
+	 * Gets the play rate of the day cycle at runtime. Always 1 in editor worlds.
+	 *
+	 * @return The current play rate.
+	 */
+	UFUNCTION(BlueprintCallable, Category=RuntimeDayCycle)
+	float GetPlayRate() const;
+	
+	/**
 	 * Set the duration of a day cycle in real time in hours and update
 	 * the root sequence in game.
 	 *
-	 * This method is the the network multicast variant of SetTimePerCycle.
+	 * This method is the network multicast variant of SetTimePerCycle.
 	 * In game, this will properly update the root sequence and subsequence
 	 * time scales on both the server and the client. These changes must
 	 * be invoked on both server and client since only playback position &
@@ -199,6 +216,7 @@ public:
 	 *
 	 * @param InHours time per cycle in hours.
 	 */
+	UE_DEPRECATED(5.6, "Multicast_SetTimePerCycle is deprecated, use SetPlayRate instead.")
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_SetTimePerCycle(float InHours);
 
@@ -364,6 +382,7 @@ protected:
 	//~ Begin UObject interface
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
+	virtual void BeginDestroy() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -435,6 +454,9 @@ protected:
 	void OnSequencePlayerUpdate(const UDaySequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 	virtual void SequencePlayerUpdated(float CurrentTime, float PreviousTime);
 
+	/* Callback for changes to the DaySequence.UsePlayRate cvar. Keeps actor in a good state when the CVar changes. */
+	void OnUsePlayRateChanged(IConsoleVariable* UsePlayRateVariable);
+	
 public:
 	/**
 	 * User-provided interpolation curve that maps day cycle times to desired cycle times (usually from 0-24 hours).
@@ -592,5 +614,9 @@ protected:
 	
 	UPROPERTY(Transient)
 	TMap<TSubclassOf<UDaySequenceConditionTag>, TObjectPtr<UDaySequenceConditionTag>> TrackConditionMap;
+
+private:
+	/* Used to change TimePerCycle while a player is active. Must be called on server and all clients in order to prevent synchronization issues. */
+	void Runtime_SetTimePerCycle_Impl(float InHours);
 };
 

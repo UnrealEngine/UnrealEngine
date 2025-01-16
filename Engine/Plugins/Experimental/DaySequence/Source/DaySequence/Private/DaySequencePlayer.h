@@ -467,6 +467,12 @@ private:
 	void RPC_OnFinishPlaybackEvent(FFrameTime StoppedTime, int32 NewSerialNumber);
 
 	/**
+	 * Called on the server when PlaybackSettings.PlayRate changes so that clients can discard server time samples.
+	 */
+	UFUNCTION(netmulticast, reliable)
+	void RPC_OnPlayRateChanged();
+	
+	/**
 	 * Check whether this sequence player is an authority, as determined by its outer Actor
 	 */
 	bool HasAuthority() const;

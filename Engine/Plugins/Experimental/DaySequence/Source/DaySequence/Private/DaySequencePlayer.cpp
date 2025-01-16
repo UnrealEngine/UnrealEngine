@@ -690,6 +690,12 @@ float UDaySequencePlayer::GetPlayRate() const
 void UDaySequencePlayer::SetPlayRate(float PlayRate)
 {
 	PlaybackSettings.PlayRate = PlayRate;
+
+	if (HasAuthority())
+	{
+		// Explicitly notify clients of change so they can discard server time samples.
+		RPC_OnPlayRateChanged();
+	}
 }
 
 FFrameTime UDaySequencePlayer::GetLastValidTime() const
@@ -1588,6 +1594,11 @@ void UDaySequencePlayer::RPC_OnFinishPlaybackEvent_Implementation(FFrameTime Sto
 	AdvanceClientSerialNumberTo(NewSerialNumber);
 
 	FinishPlaybackInternal(StoppedTime);
+}
+
+void UDaySequencePlayer::RPC_OnPlayRateChanged_Implementation()
+{
+	ServerTimeSamples.Reset();
 }
 
 void UDaySequencePlayer::PostNetReceive()

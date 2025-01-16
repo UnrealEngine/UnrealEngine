@@ -69,10 +69,17 @@ namespace UE::DaySequence
 	);
 
 	static TAutoConsoleVariable<bool> CVarDumpStackTraceOnSetTimeOfDay(
-	TEXT("DaySequence.DumpStackTraceOnSetTimeOfDay"),
-	false,
-	TEXT("When true, calls to SetTimeOfDay will dump the stack trace."),
-	ECVF_Default
+		TEXT("DaySequence.DumpStackTraceOnSetTimeOfDay"),
+		false,
+		TEXT("When true, calls to SetTimeOfDay will dump the stack trace."),
+		ECVF_Default
+	);
+
+	static TAutoConsoleVariable<bool> CVarUsePlayRate(
+		TEXT("DaySequence.UsePlayRate"),
+		true,
+		TEXT("When true, changing attempting to change TimePerCycle at runtime will instead adjust the player's play rate. When false, we properly change TimePerCycle."),
+		ECVF_Default
 	);
 
 	bool IsTimePerCycleOverflow(const FDaySequenceTime& InTimePerCycle, const UMovieScene& InMovieScene)
@@ -208,6 +215,11 @@ void ADaySequenceActor::PostInitializeComponents()
 	}
 	
 	InitializePlayer();
+
+	if (IConsoleVariable* UsePlayRateVariable = UE::DaySequence::CVarUsePlayRate.AsVariable())
+	{
+		UsePlayRateVariable->OnChangedDelegate().AddUObject(this, &ADaySequenceActor::OnUsePlayRateChanged);
+	}
 }
 
 #if WITH_EDITOR
@@ -337,6 +349,16 @@ void ADaySequenceActor::PostLoad()
 		LocalSpriteComponent->SetupAttachment(RootComponent);
 	}
 #endif
+}
+
+void ADaySequenceActor::BeginDestroy()
+{
+	Super::BeginDestroy();
+	
+	if (IConsoleVariable* UsePlayRateVariable = UE::DaySequence::CVarUsePlayRate.AsVariable())
+	{
+		UsePlayRateVariable->OnChangedDelegate().RemoveAll(this);
+	}
 }
 
 void ADaySequenceActor::BeginPlay()
@@ -968,6 +990,87 @@ void ADaySequenceActor::SequencePlayerUpdated(float CurrentTime, float PreviousT
 {
 }
 
+void ADaySequenceActor::Runtime_SetTimePerCycle_Impl(float InHours)
+{
+	using namespace UE::DaySequence;
+
+	const TOptional<FFrameRate> FrameRate = RootSequence ? RootSequence->GetMovieScene()->GetDisplayRate() : TOptional<FFrameRate>();
+
+	const bool bIsGameWorld = GetWorld()->IsGameWorld();
+	const float CurrentTimeOfDay = bIsGameWorld ? GetTimeOfDay() : 0.f;
+
+	// Set min cycle length to 1 second.
+	InHours = FMath::Max(InHours, FDaySequenceTime::FromSeconds(1.f).ToHours());
+	const FDaySequenceTime NewTimePerCycle = FDaySequenceTime::FromHours(InHours);
+	if (NewTimePerCycle != TimePerCycle)
+	{
+		UMovieScene* RootMovieScene = RootSequence->GetMovieScene();
+		
+		TimePerCycle = NewTimePerCycle;
+		
+		// Update playback range for the root sequence.
+		SetRootSequencePlaybackRange(TimePerCycle, *RootSequence);
+
+		// Iterate over subsequences and update their time scales.
+		for (UMovieSceneSection* Section : RootMovieScene->GetAllSections())
+		{
+			if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
+			{
+				UpdateSubSectionTimeScale(SubSection);
+			}
+		}
+
+		if (bIsGameWorld)
+		{
+			// Update the sequence player frame range from the root sequence play range
+			const TRange<FFrameNumber> PlaybackRange = RootMovieScene->GetPlaybackRange();
+			const FFrameRate DisplayRate = RootMovieScene->GetDisplayRate();
+			const FFrameRate TickResolution = RootMovieScene->GetTickResolution();
+			
+			const FFrameNumber SrcStartFrame = UE::MovieScene::DiscreteInclusiveLower(PlaybackRange);
+			const FFrameNumber SrcEndFrame   = UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange);
+
+			const FFrameTime EndingTime = ConvertFrameTime(SrcEndFrame, TickResolution, DisplayRate);
+
+			const FFrameNumber StartingFrame = ConvertFrameTime(SrcStartFrame, TickResolution, DisplayRate).FloorToFrame();
+			const FFrameNumber EndingFrame   = EndingTime.FloorToFrame();
+
+			if (UDaySequencePlayer* Player = GetSequencePlayerInternal())
+			{
+				Player->SetFrameRange(StartingFrame.Value, (EndingFrame - StartingFrame).Value, EndingTime.GetSubFrame());
+			}
+
+			// Finally update the play position to match the current time of day
+			SetTimeOfDay(CurrentTimeOfDay);
+		}
+	}
+}
+
+void ADaySequenceActor::OnUsePlayRateChanged(IConsoleVariable* UsePlayRateVariable)
+{
+	// This function really only makes sense if we are running client/server in the same process as it will be called for both actors.
+	// If we are not in a single process, this function will likely do more harm than good.
+	if (UDaySequencePlayer* Player = GetSequencePlayerInternal())
+	{
+		const ADaySequenceActor* CDO =  GetClass()->GetDefaultObject<ADaySequenceActor>();
+		
+		if (UsePlayRateVariable->GetBool())
+		{
+			// determine play rate from current TPC compared to CDO value, set TPC back to default, and set play rate
+			float EffectivePlayRate = CDO->TimePerCycle.ToHours() / TimePerCycle.ToHours();
+			Runtime_SetTimePerCycle_Impl(CDO->TimePerCycle.ToHours());
+			Player->SetPlayRate(EffectivePlayRate);
+		}
+		else
+		{
+			// determine TPC from current play rate, set TPC, set player play rate back to 1.f
+			float EffectiveTimePerCycleHours = CDO->TimePerCycle.ToHours() / Player->GetPlayRate();
+			Runtime_SetTimePerCycle_Impl(EffectiveTimePerCycleHours);
+			Player->SetPlayRate(1.f);
+		}
+	}
+}
+
 void ADaySequenceActor::StartDaySequenceUpdateTimer()
 {
 	if (GetNetMode() == NM_DedicatedServer)
@@ -1169,65 +1272,61 @@ float ADaySequenceActor::GetTimePerCycle() const
 
 void ADaySequenceActor::SetTimePerCycle(float InHours)
 {
+	if (GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+	
 	// Set min cycle length to 1 second.
 	InHours = FMath::Max(InHours, FDaySequenceTime::FromSeconds(1.f).ToHours());
 	TimePerCycle = FDaySequenceTime::FromHours(InHours);
 }
 
+void ADaySequenceActor::SetPlayRate_Implementation(float NewRate)
+{
+	if (UE::DaySequence::CVarUsePlayRate.GetValueOnAnyThread())
+	{
+		// we are assuming TimePerCycle is default here. should be enforced by CVar callback
+		if (UDaySequencePlayer* Player = GetSequencePlayerInternal())
+		{
+			Player->SetPlayRate(NewRate);
+		}
+	}
+	else
+	{
+		const ADaySequenceActor* CDO = GetClass()->GetDefaultObject<ADaySequenceActor>();
+		const float EffectiveTimePerCycleHours = CDO->TimePerCycle.ToHours() / NewRate;
+		Runtime_SetTimePerCycle_Impl(EffectiveTimePerCycleHours);
+	}
+}
+	
+float ADaySequenceActor::GetPlayRate() const
+{
+	if (UE::DaySequence::CVarUsePlayRate.GetValueOnAnyThread())
+	{
+		if (const UDaySequencePlayer* Player = GetSequencePlayerInternal())
+		{
+			return Player->GetPlayRate();
+		}	
+	}
+	else
+	{
+		const ADaySequenceActor* CDO = GetClass()->GetDefaultObject<ADaySequenceActor>();
+		return CDO->TimePerCycle.ToHours() / TimePerCycle.ToHours();
+	}
+	
+	return 1.f;
+}
+
 void ADaySequenceActor::Multicast_SetTimePerCycle_Implementation(float InHours)
 {
 	using namespace UE::DaySequence;
-	
-	const TOptional<FFrameRate> FrameRate = RootSequence ? RootSequence->GetMovieScene()->GetDisplayRate() : TOptional<FFrameRate>();
 
-	const bool bIsGameWorld = GetWorld()->IsGameWorld();
-	const float CurrentTimeOfDay = bIsGameWorld ? GetTimeOfDay() : 0.f;
+	const ADaySequenceActor* CDO = GetClass()->GetDefaultObject<ADaySequenceActor>();
+	const float DesiredPlayRate = CDO->TimePerCycle.ToHours() / InHours;
 
-	// Set min cycle length to 1 second.
-	InHours = FMath::Max(InHours, FDaySequenceTime::FromSeconds(1.f).ToHours());
-	const FDaySequenceTime NewTimePerCycle = FDaySequenceTime::FromHours(InHours);
-	if (NewTimePerCycle != TimePerCycle)
-	{
-		UMovieScene* RootMovieScene = RootSequence->GetMovieScene();
-		
-		TimePerCycle = NewTimePerCycle;
-		
-		// Update playback range for the root sequence.
-		SetRootSequencePlaybackRange(TimePerCycle, *RootSequence);
-
-		// Iterate over subsequences and update their time scales.
-		for (UMovieSceneSection* Section : RootMovieScene->GetAllSections())
-		{
-			if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
-			{
-				UpdateSubSectionTimeScale(SubSection);
-			}
-		}
-
-		if (bIsGameWorld)
-		{
-			// Update the sequence player frame range from the root sequence play range
-			const TRange<FFrameNumber> PlaybackRange = RootMovieScene->GetPlaybackRange();
-			const FFrameRate DisplayRate = RootMovieScene->GetDisplayRate();
-			const FFrameRate TickResolution = RootMovieScene->GetTickResolution();
-			
-			const FFrameNumber SrcStartFrame = UE::MovieScene::DiscreteInclusiveLower(PlaybackRange);
-			const FFrameNumber SrcEndFrame   = UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange);
-
-			const FFrameTime EndingTime = ConvertFrameTime(SrcEndFrame, TickResolution, DisplayRate);
-
-			const FFrameNumber StartingFrame = ConvertFrameTime(SrcStartFrame, TickResolution, DisplayRate).FloorToFrame();
-			const FFrameNumber EndingFrame   = EndingTime.FloorToFrame();
-
-			if (UDaySequencePlayer* Player = GetSequencePlayerInternal())
-			{
-				Player->SetFrameRange(StartingFrame.Value, (EndingFrame - StartingFrame).Value, EndingTime.GetSubFrame());
-			}
-
-			// Finally update the play position to match the current time of day
-			SetTimeOfDay(CurrentTimeOfDay);
-		}
-	}
+	// We are explicitly calling the implementation because this function itself is already NetMulticast.
+	SetPlayRate_Implementation(DesiredPlayRate);
 }
 
 float ADaySequenceActor::GetInitialTimeOfDay() const

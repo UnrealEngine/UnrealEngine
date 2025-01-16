@@ -37,11 +37,7 @@ void UDaySequenceCheatManagerExtension::SetTimeOfDay(float NewTimeOfDay) const
 
 void UDaySequenceCheatManagerExtension::SetTimeOfDaySpeed(float NewTimeOfDaySpeedMultiplier) const
 {
-	ADaySequenceActor* DaySequenceActor = GetDaySequenceActor();
-	const UClass* Class = DaySequenceActor ? DaySequenceActor->GetClass() : nullptr;
-	const ADaySequenceActor* CDO = Class ? Class->GetDefaultObject<ADaySequenceActor>() : nullptr;
-	
-	if (DaySequenceActor && CDO)
+	if (ADaySequenceActor* DaySequenceActor = GetDaySequenceActor())
 	{
 		if (NewTimeOfDaySpeedMultiplier < 0.f)
 		{
@@ -54,8 +50,7 @@ void UDaySequenceCheatManagerExtension::SetTimeOfDaySpeed(float NewTimeOfDaySpee
 		}
 		else
 		{
-			const float DesiredTimePerCycle = CDO->GetTimePerCycle() / NewTimeOfDaySpeedMultiplier;
-			DaySequenceActor->Multicast_SetTimePerCycle(DesiredTimePerCycle);
+			DaySequenceActor->SetPlayRate(NewTimeOfDaySpeedMultiplier);
 			DaySequenceActor->Play();
 		}
 	}
