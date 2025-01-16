@@ -13,7 +13,6 @@
 #include "MuT/ASTOpMeshRemoveMask.h"
 #include "MuT/ASTOpImageMultiLayer.h"
 #include "MuT/ASTOpParameter.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "Trace/Detail/Channel.h"
 
 #include <atomic>
@@ -89,11 +88,11 @@ ASTChild& ASTChild::operator=( ASTChild&& rhs )
 //-------------------------------------------------------------------------------------------------
 void ASTOp::ForEachParent(const TFunctionRef<void(ASTOp*)> f) const
 {
-	for (ASTOp* p : m_parents)
+	for (ASTOp* Parent : Parents)
 	{
-		if (p)
+		if (Parent)
 		{
-			f(p);
+			f(Parent);
 		}
 	}
 }
@@ -170,8 +169,8 @@ void ASTOp::Assert()
 //                }
 //            });
 //            check(found);
-            check( c.ParentIndexInChild < size_t(c.child()->m_parents.Num()) );
-            check( c.child()->m_parents[c.ParentIndexInChild]==this );
+            check( c.ParentIndexInChild < c.child()->Parents.Num() );
+            check( c.child()->Parents[c.ParentIndexInChild]==this );
         }
      });
 }
@@ -815,9 +814,9 @@ void ASTOp::Traverse_BottomUp_Unique
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-int ASTOp::GetParentCount() const
+int32 ASTOp::GetParentCount() const
 {
-    int result=0;
+    int32 result=0;
     ForEachParent( [&](const ASTOp* p)
     {
         if (p!=nullptr) ++result;
@@ -833,13 +832,13 @@ void ASTOp::Replace( const Ptr<ASTOp>& node, const Ptr<ASTOp>& other )
         return;
     }
 
-	TArray<ASTOp*, TInlineAllocator<4> > parentsCopy = node->m_parents;
+	TArray<ASTOp*, TInlineAllocator<4> > ParentsCopy = node->Parents;
 
-    for(ASTOp* p:parentsCopy)
+    for(ASTOp* Parent: ParentsCopy)
     {
-        if(p)
+        if(Parent)
         {
-            p->ForEachChild( [=](ASTChild& c)
+			Parent->ForEachChild( [=](ASTChild& c)
             {
                 if(c.Child==node)
                 {
@@ -1041,6 +1040,12 @@ bool ASTOpFixed::IsEqual(const ASTOp& otherUntyped) const
         return op==other->op && children==other->children;
     }
     return false;
+}
+
+
+EOpType ASTOpFixed::GetOpType() const 
+{ 
+	return op.type; 
 }
 
 

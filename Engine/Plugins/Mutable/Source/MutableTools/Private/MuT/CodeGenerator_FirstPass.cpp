@@ -15,7 +15,6 @@
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeModifierMeshClipDeform.h"
 #include "MuT/NodeModifierMeshClipMorphPlane.h"
@@ -46,7 +45,7 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-    void FirstPassGenerator::Generate( Ptr<mu::ErrorLog> InErrorLog,
+    void FirstPassGenerator::Generate( TSharedPtr<FErrorLog> InErrorLog,
                                        const Node* Root,
 									   bool bIgnoreStates,
 									   CodeGenerator* InGenerator )
@@ -575,7 +574,7 @@ namespace mu
                 FString Msg = FString::Printf( TEXT("State [%s] has more than %d runtime parameters. Their update may fail."), 
 					*s.Name,
                     MUTABLE_MAX_RUNTIME_PARAMETERS_PER_STATE);
-				ErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
+				ErrorLog->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
             }
         }
 
@@ -656,7 +655,7 @@ namespace mu
 						{
 							FString Msg = FString::Printf(TEXT("The Group Node [%s] has type Toggle and its direct child is a Group node, which is not allowed. Change the type or add a Child Object node in between them."),
 								*Private->Name);
-							ErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
+							ErrorLog->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
 						}
 						else
 						{

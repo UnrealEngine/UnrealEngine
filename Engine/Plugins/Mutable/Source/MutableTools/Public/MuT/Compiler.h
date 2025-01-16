@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuT/ErrorLog.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Image.h"
@@ -19,10 +20,6 @@ namespace mu
     class Transform;
     using TransformPtr=Ptr<Transform>;
     using TransformPtrConst=Ptr<const Transform>;
-
-    class ErrorLog;
-    using ErrorLogPtr=Ptr<ErrorLog>;
-    using ErrorLogPtrConst=Ptr<const ErrorLog>;
 
     class Node;
     class NodeTransformedObject;
@@ -163,7 +160,7 @@ namespace mu
 		TSharedPtr<FModel> Compile( const Ptr<Node>& pNode );
 
         //! Return the log of messages of all the compile operations executed so far.
-        ErrorLogPtrConst GetLog() const;
+        TSharedPtr<FErrorLog> GetLog() const;
 
     protected:
 

@@ -232,7 +232,7 @@ namespace mu
 		FirstPassGenerator FirstPass;
 
         //!
-        ErrorLogPtr ErrorLog;
+        TSharedPtr<FErrorLog> ErrorLog;
 
         //! After the entire code generation this contains the information about all the states
         typedef TArray< TPair<FObjectState, Ptr<ASTOp>> > StateList;
@@ -892,18 +892,18 @@ namespace mu
 
 		if (NumRows == 0)
 		{
-			ErrorLog->GetPrivate()->Add("The table has no rows.", ELMT_ERROR, node.GetMessageContext());
+			ErrorLog->Add("The table has no rows.", ELMT_ERROR, node.GetMessageContext());
 			return nullptr;
 		}
         else if (ColIndex < 0)
         {
-            ErrorLog->GetPrivate()->Add("Table column not found.", ELMT_ERROR, node.GetMessageContext());
+            ErrorLog->Add("Table column not found.", ELMT_ERROR, node.GetMessageContext());
             return nullptr;
         }
 
         if (NodeTable->GetPrivate()->Columns[ ColIndex ].Type != TYPE )
         {
-            ErrorLog->GetPrivate()->Add("Table column type is not the right type.", ELMT_ERROR, node.GetMessageContext());
+            ErrorLog->Add("Table column type is not the right type.", ELMT_ERROR, node.GetMessageContext());
             return nullptr;
         }
 
@@ -919,7 +919,7 @@ namespace mu
             check(RowIndex <= 0xFFFF);
 			auto Condition = (uint16)RowIndex;
 
-            Ptr<ASTOp> Branch = GenerateOption( node, ColIndex, (int)RowIndex, ErrorLog.get() );
+            Ptr<ASTOp> Branch = GenerateOption( node, ColIndex, RowIndex, ErrorLog.Get() );
 
 			if (Branch || TYPE != ETableColumnType::Mesh)
 			{

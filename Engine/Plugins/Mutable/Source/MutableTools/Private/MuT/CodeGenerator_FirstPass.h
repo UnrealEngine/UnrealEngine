@@ -40,7 +40,7 @@ namespace mu
 
 		FirstPassGenerator();
 
-        void Generate(Ptr<ErrorLog>, const Node* Root, bool bIgnoreStates, class CodeGenerator*);
+        void Generate(TSharedPtr<FErrorLog>, const Node* Root, bool bIgnoreStates, class CodeGenerator*);
 
 	private:
 
@@ -216,7 +216,7 @@ namespace mu
 		CodeGenerator* Generator = nullptr;
 
         //!
-        Ptr<ErrorLog> ErrorLog;
+		TSharedPtr<FErrorLog> ErrorLog;
 	};
 
 }

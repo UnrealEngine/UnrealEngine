@@ -537,7 +537,7 @@ namespace mu
 
         //! Operations referring to this one. They may be null: elements are never removed
         //! from this TArray.
-		TArray<ASTOp*, TInlineAllocator<4> > m_parents;
+		TArray<ASTOp*, TInlineAllocator<4> > Parents;
 
     public:
 
@@ -1143,9 +1143,7 @@ namespace mu
     };
 
 
-    //---------------------------------------------------------------------------------------------
-    //! This class of operation is used to ease the transition from legacy code generation.
-    //---------------------------------------------------------------------------------------------
+    /** This class of operation is used to ease the transition from legacy code generation. */
     class ASTOpFixed : public ASTOp
     {
     public:
@@ -1163,8 +1161,7 @@ namespace mu
 
         ~ASTOpFixed() override;
 
-		virtual EOpType GetOpType() const override { return op.type; }
-
+		virtual EOpType GetOpType() const override;
 		virtual Ptr<ASTOp> Clone( MapChildFuncRef mapChild ) const override;
 		virtual void ForEachChild( const TFunctionRef<void(ASTChild&)> f ) override;
 		virtual void Link( FProgram& program, FLinkerOptions* Options) override;
@@ -1182,9 +1179,7 @@ namespace mu
 		virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const override;
 
-        //---------------------------------------------------------------------------------------------
-        //! Add child for OP fixed nodes.
-        //---------------------------------------------------------------------------------------------
+        /** Add child for OP fixed nodes. */
         inline void SetChild( OP::ADDRESS& at, const Ptr<ASTOp>& child )
         {
             // hack check
@@ -1255,22 +1250,69 @@ namespace mu
     };
 
 
+	/** This operation represents another operation that is still being generated. */
+	//class ASTOpFuture : public ASTOp
+	//{
+	//public:
+
+	//	//! Fixed size op structure. Any code ADDRESS in it, refers to the children TArray below.
+	//	OP op;
+
+	//public:
+	//	ASTOpFuture();
+
+	//	// ASTOp interface
+	//	virtual EOpType GetOpType() const override
+	//	{
+	//		EnsureReady();
+	//		return Real->GetOpType();
+	//	}
+	//	virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
+	//	virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> f) override;
+	//	virtual void Link(FProgram& program, FLinkerOptions* Options) override;
+	//	virtual bool IsEqual(const ASTOp& otherUntyped) const override;
+	//	virtual uint64 Hash() const override;
+	//	virtual FImageDesc GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const override;
+	//	virtual void GetLayoutBlockSize(int* pBlockX, int* pBlockY) override;
+	//	virtual Ptr<ASTOp> OptimiseSize() const override;
+	//	virtual Ptr<ASTOp> OptimiseSemantic(const FModelOptimizationOptions&, int32 Pass) const override;
+	//	virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
+	//	virtual FBoolEvalResult EvaluateBool(ASTOpList& facts, FEvaluateBoolCache* cache) const override;
+	//	virtual int32 EvaluateInt(ASTOpList& facts, bool& unknown) const override;
+	//	virtual bool IsImagePlainConstant(FVector4f& colour) const override;
+	//	virtual bool IsColourConstant(FVector4f& colour) const override;
+	//	virtual Ptr<ImageSizeExpression> GetImageSizeExpression() const override;
+	//	virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const override;
+
+	//	// Own interface
+
+	//	/** Wait until the real operation has been completely generated. */
+	//	void EnsureReady() const
+	//	{
+
+	//	}
+
+	//private:
+
+	//};
+
+
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
     inline void ASTChild::AddParent()
     {
-        ParentIndexInChild = Child->m_parents.Num();
-        Child->m_parents.Add(Parent);
+        ParentIndexInChild = Child->Parents.Num();
+        Child->Parents.Add(Parent);
     }
 
     //---------------------------------------------------------------------------------------------
     inline void ASTChild::ClearParent()
     {
-        check( ParentIndexInChild<Child->m_parents.Num() );
+        check( ParentIndexInChild<Child->Parents.Num() );
 		// Can't do this, because the indices are stored in children.
 		//Child->m_parents.RemoveAtSwap(ParentIndexInChild);
-		Child->m_parents[ParentIndexInChild] = nullptr;
+		Child->Parents[ParentIndexInChild] = nullptr;
 	}
 
 

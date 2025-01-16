@@ -14,7 +14,6 @@
 #include "MuT/ASTOpParameter.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeProjectorPrivate.h"
 #include "MuT/NodeRange.h"
@@ -151,8 +150,7 @@ namespace mu
 		const void* errorContext)
 	{
 		// Log an error message
-		ErrorLog->GetPrivate()->Add("Required projector connection not found.",
-			ELMT_ERROR, errorContext);
+		ErrorLog->Add("Required projector connection not found.", ELMT_ERROR, errorContext);
 
 		FProjector p;
 		p.type = EProjectorType::Planar;

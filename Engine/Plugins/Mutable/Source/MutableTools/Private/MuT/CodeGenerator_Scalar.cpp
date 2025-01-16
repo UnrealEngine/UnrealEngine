@@ -19,7 +19,6 @@
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeMeshGeometryOperation.h"
 #include "MuT/NodeMeshTable.h"
@@ -182,8 +181,11 @@ namespace mu
 		{
 			FParameterDesc param;
 			param.Name = node.Name;
-			bool bParseOk = FGuid::Parse(node.UID, param.UID);
-			check(bParseOk);
+			if (!node.UID.IsEmpty())
+			{
+				bool bParseOk = FGuid::Parse(node.UID, param.UID);
+				check(bParseOk);
+			}
 			param.Type = EParameterType::Int;
 			param.DefaultValue.Set<FParamIntType>(node.DefaultValue);
 
@@ -304,7 +306,7 @@ namespace mu
 			{
 				FString Msg = FString::Printf(TEXT("Unknown tag found in image variation [%s]."), *tag);
 
-				ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, Typed->GetMessageContext());
+				ErrorLog->Add(Msg, ELMT_WARNING, Typed->GetMessageContext());
 				continue;
 			}
 
@@ -410,7 +412,7 @@ namespace mu
 		const NodeScalarTable& node = *Typed;
 
 		Ptr<ASTOp> Op = GenerateTableSwitch<NodeScalarTable, ETableColumnType::Scalar, EOpType::SC_SWITCH>(node,
-			[this,&Options](const NodeScalarTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
+			[this,&Options](const NodeScalarTable& node, int32 colIndex, int32 row, FErrorLog*)
 			{
 				NodeScalarConstantPtr pCell = new NodeScalarConstant();
 				float scalar = node.Table->GetPrivate()->Rows[row].Values[colIndex].Scalar;
@@ -427,7 +429,7 @@ namespace mu
 	{
 		// Log a warning
 		FString Msg = FString::Printf(TEXT("Required connection not found: %s"), strWhere );
-		ErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, errorContext);
+		ErrorLog->Add(Msg, ELMT_ERROR, errorContext);
 
 		// Create a constant node
 		NodeScalarConstantPtr pNode = new NodeScalarConstant();

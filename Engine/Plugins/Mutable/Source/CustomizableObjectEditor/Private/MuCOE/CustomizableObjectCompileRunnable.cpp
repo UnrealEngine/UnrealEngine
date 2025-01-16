@@ -249,8 +249,8 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	Model = Compiler->Compile(MutableRoot);
 
 	// Dump all the log messages from the compiler
-	mu::Ptr<const mu::ErrorLog> pLog = Compiler->GetLog();
-	for (int i = 0; i < pLog->GetMessageCount(); ++i)
+	TSharedPtr<const mu::FErrorLog> pLog = Compiler->GetLog();
+	for (int32 i = 0; i < pLog->GetMessageCount(); ++i)
 	{
 		const FString& Message = pLog->GetMessageText(i);
 		const mu::ErrorLogMessageType MessageType = pLog->GetMessageType(i);
@@ -269,11 +269,11 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			}
 			}();
 
-			if (MessageAttachedData.m_unassignedUVs && MessageAttachedData.m_unassignedUVsSize > 0) 
+			if (MessageAttachedData.UnassignedUVs && MessageAttachedData.UnassignedUVsSize > 0) 
 			{			
 				TSharedPtr<FErrorAttachedData> ErrorAttachedData = MakeShared<FErrorAttachedData>();
 				ErrorAttachedData->UnassignedUVs.Reset();
-				ErrorAttachedData->UnassignedUVs.Append(MessageAttachedData.m_unassignedUVs, MessageAttachedData.m_unassignedUVsSize);
+				ErrorAttachedData->UnassignedUVs.Append(MessageAttachedData.UnassignedUVs, MessageAttachedData.UnassignedUVsSize);
 				const UObject* Context = static_cast<const UObject*>(pLog->GetMessageContext(i));
 				ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), ErrorAttachedData, Context, SpamBin));
 			}

@@ -21,7 +21,6 @@
 #include "MuR/Skeleton.h"
 #include "MuR/System.h"
 #include "MuR/MutableRuntimeModule.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "Templates/Tuple.h"
 #include "Trace/Detail/Channel.h"
 
@@ -29,40 +28,17 @@
 namespace mu
 {
 
-	ErrorLog::ErrorLog()
+    int32 FErrorLog::GetMessageCount() const
 	{
-		m_pD = new Private();
+		return Messages.Num();
 	}
 
 
-	ErrorLog::~ErrorLog()
+	const FString& FErrorLog::GetMessageText( int32 Index ) const
 	{
-        check( m_pD );
-		delete m_pD;
-		m_pD = 0;
-	}
-
-
-	ErrorLog::Private* ErrorLog::GetPrivate() const
-	{
-		return m_pD;
-	}
-
-
-    int32 ErrorLog::GetMessageCount( ErrorLogMessageType ) const
-	{
-        // \todo: by type argument
-		return (int32)m_pD->Messages.Num();
-	}
-
-
-	const FString& ErrorLog::GetMessageText( int32 index ) const
-	{
-		const char* strResult = "";
-
-		if (m_pD->Messages.IsValidIndex(index))
+		if (Messages.IsValidIndex(Index))
 		{
-			return m_pD->Messages[index].Text;
+			return Messages[Index].Text;
 		}
 
 		static FString Empty;
@@ -70,82 +46,84 @@ namespace mu
 	}
 
 
-	const void* ErrorLog::GetMessageContext(int32 index) const
+	const void* FErrorLog::GetMessageContext(int32 Index) const
 	{
-		const void* result = 0;
+		const void* Result = 0;
 
-		if (m_pD->Messages.IsValidIndex(index))
+		if (Messages.IsValidIndex(Index))
 		{
-			result = m_pD->Messages[index].Context;
+			Result = Messages[Index].Context;
 		}
 
-		return result;
+		return Result;
 	}
 
 
-	const void* ErrorLog::GetMessageContext2(int32 index) const
+	const void* FErrorLog::GetMessageContext2(int32 Index) const
 	{
-		const void* result = 0;
+		const void* Result = 0;
 
-		if (m_pD->Messages.IsValidIndex(index))
+		if (Messages.IsValidIndex(Index))
 		{
-			result = m_pD->Messages[index].Context2;
+			Result = Messages[Index].Context2;
 		}
 
-		return result;
+		return Result;
 	}
 
 
-	ErrorLogMessageType ErrorLog::GetMessageType( int32 index ) const
+	ErrorLogMessageType FErrorLog::GetMessageType( int32 Index ) const
 	{
-		ErrorLogMessageType result = ELMT_NONE;
+		ErrorLogMessageType Result = ELMT_NONE;
 
-		if (m_pD->Messages.IsValidIndex(index))
+		if (Messages.IsValidIndex(Index))
 		{
-			result = m_pD->Messages[index].Type;
+			Result = Messages[Index].Type;
 		}
 
-		return result;
+		return Result;
 	}
 
 
-	ErrorLogMessageSpamBin ErrorLog::GetMessageSpamBin(int32 index) const
+	ErrorLogMessageSpamBin FErrorLog::GetMessageSpamBin(int32 Index) const
 	{
-		ErrorLogMessageSpamBin result = ELMSB_ALL;
+		ErrorLogMessageSpamBin Result = ELMSB_ALL;
 
-		if (m_pD->Messages.IsValidIndex(index))
+		if (Messages.IsValidIndex(Index))
 		{
-			result = m_pD->Messages[index].Spam;
+			Result = Messages[Index].Spam;
 		}
 
-		return result;
+		return Result;
 	}
 
 
-	ErrorLogMessageAttachedDataView ErrorLog::GetMessageAttachedData( int32 index ) const
+	ErrorLogMessageAttachedDataView FErrorLog::GetMessageAttachedData( int32 Index ) const
 	{
-        ErrorLogMessageAttachedDataView result;
+        ErrorLogMessageAttachedDataView Result;
 
-		if (m_pD->Messages.IsValidIndex(index))
+		if (Messages.IsValidIndex(Index))
 		{
-			const Private::FMessage& message = m_pD->Messages[index];
+			const FMessage& message = Messages[Index];
             
             if ( message.Data ) 
             {
-                result.m_unassignedUVs = message.Data->UnassignedUVs.GetData();
-			    result.m_unassignedUVsSize = message.Data->UnassignedUVs.Num();
+                Result.UnassignedUVs = message.Data->UnassignedUVs.GetData();
+			    Result.UnassignedUVsSize = message.Data->UnassignedUVs.Num();
             }
 		}
 
-		return result;
+		return Result;
 	}
 
 
-	void ErrorLog::Private::Add(const FString& InMessage,
+	void FErrorLog::Add(const FString& InMessage,
 		ErrorLogMessageType InType,
 		const void* InContext,
 		ErrorLogMessageSpamBin InSpamBin)
 	{
+		UE::TUniqueLock Lock(MessageMutex);
+
 		FMessage& Msg = Messages.Emplace_GetRef();
 		Msg.Type = InType;
 		Msg.Spam = InSpamBin;
@@ -154,12 +132,14 @@ namespace mu
 	}
 
 
-	void ErrorLog::Private::Add(const FString& InMessage,
+	void FErrorLog::Add(const FString& InMessage,
 		ErrorLogMessageType InType,
 		const void* InContext,
 		const void* InContext2,
 		ErrorLogMessageSpamBin InSpamBin)
 	{
+		UE::TUniqueLock Lock(MessageMutex);
+
 		FMessage& Msg = Messages.Emplace_GetRef();
 		Msg.Type = InType;
 		Msg.Spam = InSpamBin;
@@ -169,12 +149,14 @@ namespace mu
 	}
 
 
-	void ErrorLog::Private::Add(const FString& InMessage,
+	void FErrorLog::Add(const FString& InMessage,
                                 const ErrorLogMessageAttachedDataView& InDataView,
                                 ErrorLogMessageType InType, 
 								const void* InContext,
 								ErrorLogMessageSpamBin InSpamBin)
 	{
+		UE::TUniqueLock Lock(MessageMutex);
+
 		FMessage& Msg = Messages.Emplace_GetRef();
 		Msg.Type = InType;
 		Msg.Spam = InSpamBin;
@@ -182,19 +164,19 @@ namespace mu
 		Msg.Context = InContext;
 		Msg.Data = MakeShared<FErrorData>();
 
-        if ( InDataView.m_unassignedUVs && InDataView.m_unassignedUVsSize > 0 )
+        if ( InDataView.UnassignedUVs && InDataView.UnassignedUVsSize > 0 )
         {
 			// \TODO: Review
-			Msg.Data->UnassignedUVs.Append(InDataView.m_unassignedUVs, InDataView.m_unassignedUVsSize);
+			Msg.Data->UnassignedUVs.Append(InDataView.UnassignedUVs, InDataView.UnassignedUVsSize);
         }
 	}
 	
 	
-	void ErrorLog::Log() const
+	void FErrorLog::Log() const
 	{
 		UE_LOG(LogMutableCore, Log, TEXT(" Error Log :\n"));
 
-		for ( const Private::FMessage& msg : m_pD->Messages )
+		for ( const FMessage& msg : Messages )
 		{
 			switch ( msg.Type )
 			{
@@ -207,15 +189,11 @@ namespace mu
 	}
 
 
-	void ErrorLog::Merge( const ErrorLog* pOther )
+	void FErrorLog::Merge( const FErrorLog* Other )
 	{
-		m_pD->Messages.Append(pOther->GetPrivate()->Messages);
+		Messages.Append(Other->Messages);
 	}
 
-
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
     
     // clang-format off
 
@@ -352,11 +330,5 @@ namespace mu
 	static_assert(sizeof(s_opNames) / sizeof(void*) == int32(EOpType::COUNT));
 
     // clang-format on
-
-    const TCHAR* GetOpName( EOpType type )
-    {
-        //check( type>=0 && type<(int32)EOpType::COUNT );
-        return s_opNames[(int32)type];
-    }
 
 }

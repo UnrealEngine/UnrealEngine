@@ -46,7 +46,7 @@
 #include "MuT/CodeGenerator_SecondPass.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/CompilerPrivate.h"
-#include "MuT/ErrorLogPrivate.h"
+#include "MuT/ErrorLog.h"
 #include "MuT/NodeColour.h"
 #include "MuT/NodeColourConstant.h"
 #include "MuT/NodeComponent.h"
@@ -104,7 +104,7 @@ namespace mu
 		CompilerOptions = options;
 
 		// Create the message log
-		ErrorLog = new mu::ErrorLog;
+		ErrorLog = MakeShared<FErrorLog>();
 
 		// Add the parent at the top of the hierarchy
 		CurrentParents.Add(FParentKey());
@@ -689,7 +689,7 @@ namespace mu
 
 			if (TagIndex < 0)
 			{
-				ErrorLog->GetPrivate()->Add(
+				ErrorLog->Add(
 					FString::Printf(TEXT("Unknown tag found in component variation [%s]."), *Tag),
 					ELMT_WARNING,
 					Node->GetMessageContext(),
@@ -1266,7 +1266,7 @@ namespace mu
 						if (LayoutIndex >= MeshResults.GeneratedLayouts.Num() ||
 							LayoutIndex >= MeshResults.LayoutOps.Num())
 						{
-							ErrorLog->GetPrivate()->Add("Missing layout in object, or its parent.", ELMT_ERROR, SurfaceNode->GetMessageContext());
+							ErrorLog->Add("Missing layout in object, or its parent.", ELMT_ERROR, SurfaceNode->GetMessageContext());
 						}
 						else
 						{
@@ -1892,7 +1892,7 @@ namespace mu
 				if (usedNames.Contains(strChildName))
 				{
 					FString Msg = FString::Printf(TEXT("Object group has more than one children with the same name [%s]."), *strChildName );
-					ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, InNode->GetMessageContext());
+					ErrorLog->Add(Msg, ELMT_WARNING, InNode->GetMessageContext());
 				}
 				else
 				{
@@ -1908,7 +1908,7 @@ namespace mu
     {
         // Log a warning
 		FString Msg = FString::Printf(TEXT("Required connection not found: %s"), Where);
-        ErrorLog->GetPrivate()->Add( Msg, ELMT_ERROR, ErrorContext);
+        ErrorLog->Add( Msg, ELMT_ERROR, ErrorContext);
 
         // Create a constant node
         Ptr<NodeBoolConstant> pNode = new NodeBoolConstant();
@@ -2061,7 +2061,7 @@ namespace mu
 						{
 							// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
 							FString Msg = FString::Printf(TEXT("Extended mesh section layout count is differenta than the mesh being extended."));
-							ErrorLog->GetPrivate()->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
+							ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
 						}
 
 						for (int32 LayoutIndex = 0; LayoutIndex < BaseMeshResult.GeneratedLayouts.Num(); ++LayoutIndex)
@@ -2083,7 +2083,7 @@ namespace mu
 							{
 								// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
 								FString Msg = FString::Printf(TEXT("Extended mesh section layout [%d] is using a different strategy than the section being extended. The base strategy will be used."), LayoutIndex);
-								ErrorLog->GetPrivate()->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
+								ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
 							}
 						}
 					}
@@ -2307,7 +2307,7 @@ namespace mu
 
 				if (!op->clip)
 				{
-					ErrorLog->GetPrivate()->Add("Clip mesh has not been generated", ELMT_ERROR, ErrorContext);
+					ErrorLog->Add("Clip mesh has not been generated", ELMT_ERROR, ErrorContext);
 					continue;
 				}
 
@@ -2368,7 +2368,7 @@ namespace mu
 
 					if (!op->MaskImage)
 					{
-						ErrorLog->GetPrivate()->Add("Clip UV mask has not been generated", ELMT_ERROR, ErrorContext);
+						ErrorLog->Add("Clip UV mask has not been generated", ELMT_ERROR, ErrorContext);
 						continue;
 					}
 				}
@@ -2504,8 +2504,7 @@ namespace mu
 
 				if (!ClipOp->ClipShape)
 				{
-					ErrorLog->GetPrivate()->Add
-					("Clip shape mesh has not been generated", ELMT_ERROR, ErrorContext);
+					ErrorLog->Add("Clip shape mesh has not been generated", ELMT_ERROR, ErrorContext);
 				}
 				else
 				{
@@ -2560,7 +2559,7 @@ namespace mu
 
 						if (!TransformOp->boundingMesh)
 						{
-							ErrorLog->GetPrivate()->Add("Bounding mesh has not been generated", ELMT_ERROR, ErrorContext);
+							ErrorLog->Add("Bounding mesh has not been generated", ELMT_ERROR, ErrorContext);
 							continue;
 						}
 						else
@@ -2568,7 +2567,7 @@ namespace mu
 							ASTOp::EClosedMeshTest IsClosed = TransformOp->boundingMesh->IsClosedMesh();
 							if (IsClosed==ASTOp::EClosedMeshTest::No)
 							{
-								ErrorLog->GetPrivate()->Add("Mesh used for clipping is not closed.", ELMT_WARNING, ErrorContext);
+								ErrorLog->Add("Mesh used for clipping is not closed.", ELMT_WARNING, ErrorContext);
 							}
 						}
 					}
@@ -2720,7 +2719,7 @@ namespace mu
 					{
 						// When extending a mesh section it is mandatory to provide textures for all section textures handled by Mutable.
 						FString Msg = FString::Printf(TEXT("Required texture [%s] is missing when trying to extend a mesh section."), *ImageData.MaterialParameterName);
-						ErrorLog->GetPrivate()->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ModifiedNodeErrorContext);
+						ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ModifiedNodeErrorContext);
 					}
 
 					continue;
@@ -2730,7 +2729,7 @@ namespace mu
 
 				if (LayoutIndex >= ExtraLayouts.Num() || !ExtraLayouts[LayoutIndex].Layout)
 				{
-					ErrorLog->GetPrivate()->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_WARNING, Edit->GetMessageContext(), ModifiedNodeErrorContext);
+					ErrorLog->Add(TEXT("Trying to extend a layout that doesn't exist."), ELMT_WARNING, Edit->GetMessageContext(), ModifiedNodeErrorContext);
 				}
 				else
 				{
@@ -2853,7 +2852,7 @@ namespace mu
 
 				if (!bAtLeastSomeTexture)
 				{
-					ErrorLog->GetPrivate()->Add(TEXT("A mesh section modifier applies to a section but no texture matches."), ELMT_WARNING, Edit->GetMessageContext(), Node.GetMessageContext());
+					ErrorLog->Add(TEXT("A mesh section modifier applies to a section but no texture matches."), ELMT_WARNING, Edit->GetMessageContext(), Node.GetMessageContext());
 				}
 			}
 		}

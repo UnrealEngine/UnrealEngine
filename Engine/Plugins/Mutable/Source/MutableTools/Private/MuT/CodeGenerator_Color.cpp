@@ -19,7 +19,6 @@
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/Node.h"
 #include "MuT/NodeColour.h"
 #include "MuT/NodeColourArithmeticOperation.h"
@@ -260,7 +259,7 @@ namespace mu
 			if (tagIndex < 0)
 			{
 				FString Msg = FString::Printf(TEXT("Unknown tag found in color variation [%s]."), *tag);
-				ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, Typed->GetMessageContext());
+				ErrorLog->Add(Msg, ELMT_WARNING, Typed->GetMessageContext());
 				continue;
 			}
 
@@ -488,7 +487,7 @@ namespace mu
 		const NodeColourTable& node = *Typed;
 
 		result.op = GenerateTableSwitch<NodeColourTable, ETableColumnType::Color, EOpType::CO_SWITCH>(node,
-			[this, &Options](const NodeColourTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
+			[this, &Options](const NodeColourTable& node, int32 colIndex, int32 row, FErrorLog*)
 			{
 				Ptr<NodeColourConstant> CellData = new NodeColourConstant();
 				FVector4f Colour = node.Table->GetPrivate()->Rows[row].Values[colIndex].Color;
@@ -508,11 +507,11 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> CodeGenerator::GenerateMissingColourCode(const TCHAR* strWhere, const void* errorContext)
+	mu::Ptr<ASTOp> CodeGenerator::GenerateMissingColourCode(const TCHAR* StrWhere, const void* ErrorContext)
 	{
 		// Log a warning
-		FString Msg = FString::Printf(TEXT("Required connection not found: %s"), strWhere);
-		ErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, errorContext);
+		FString Msg = FString::Printf(TEXT("Required connection not found: %s"), StrWhere);
+		ErrorLog->Add(Msg, ELMT_ERROR, ErrorContext);
 
 		// Create a constant colour node
 		Ptr<NodeColourConstant> pNode = new NodeColourConstant();

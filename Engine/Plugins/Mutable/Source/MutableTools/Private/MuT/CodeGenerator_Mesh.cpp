@@ -37,7 +37,6 @@
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeLayout.h"
 #include "MuT/NodeMesh.h"
@@ -110,7 +109,7 @@ namespace mu
 	void CodeGenerator::PrepareMeshForLayout( const FGeneratedLayout& GeneratedLayout,
 		TSharedPtr<FMesh> Mesh,
 		int32 LayoutChannel,
-		const void* errorContext,
+		const void* ErrorContext,
 		const FMeshGenerationOptions& MeshOptions,
 		bool bUseAbsoluteBlockIds
 		)
@@ -193,7 +192,7 @@ namespace mu
 			FString Msg = FString::Printf(TEXT("Source mesh has %d layout block overlapping in LOD %d"),
 				OverlappingBlocks.Num() + 1, CurrentParents.Last().Lod
 			);
-			ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, errorContext);
+			ErrorLog->Add(Msg, ELMT_WARNING, ErrorContext);
 		}
 
 		// Get the information about the texture coordinates channel
@@ -249,7 +248,7 @@ namespace mu
 			if (bNonNormalizedUVs && !bIsOverlayLayout)
 			{
 				FString Msg = FString::Printf(TEXT("Source mesh has non-normalized UVs in LOD %d"), CurrentParents.Last().Lod );
-				ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, errorContext);
+				ErrorLog->Add(Msg, ELMT_WARNING, ErrorContext);
 			}
 		}
 
@@ -481,11 +480,11 @@ namespace mu
 			{
 				FString Msg = FString::Printf(TEXT("Source mesh has %d vertices not assigned to any layout block in LOD %d"), UnassignedUVs.Num(), CurrentParents.Last().Lod);
 
-				ErrorLogMessageAttachedDataView attachedDataView;
-				attachedDataView.m_unassignedUVs = UnassignedUVs.GetData();
-				attachedDataView.m_unassignedUVsSize = (size_t)UnassignedUVs.Num();
+				ErrorLogMessageAttachedDataView AttachedDataView;
+				AttachedDataView.UnassignedUVs = UnassignedUVs.GetData();
+				AttachedDataView.UnassignedUVsSize = UnassignedUVs.Num();
 
-				ErrorLog->GetPrivate()->Add(Msg, attachedDataView, ELMT_WARNING, errorContext);
+				ErrorLog->Add(Msg, AttachedDataView, ELMT_WARNING, ErrorContext);
 			}
 		}
 
@@ -656,8 +655,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add( "Mesh morph base node is not set.",
-                                            ELMT_ERROR, InMorphNode->GetMessageContext());
+            ErrorLog->Add( "Mesh morph base node is not set.", ELMT_ERROR, InMorphNode->GetMessageContext());
         }        
 
 		if (node.Morph)
@@ -755,8 +753,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add( "Mesh make morph base node is not set.",
-                                            ELMT_ERROR, InMakeMorphNode->GetMessageContext());
+            ErrorLog->Add( "Mesh make morph base node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
         }
 
         // Target
@@ -774,8 +771,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add( "Mesh make morph target node is not set.",
-                                            ELMT_ERROR, InMakeMorphNode->GetMessageContext());
+            ErrorLog->Add( "Mesh make morph target node is not set.", ELMT_ERROR, InMakeMorphNode->GetMessageContext());
         }
 
         OutResult.MeshOp = op;
@@ -813,7 +809,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add( "Mesh fragment source is not set.", ELMT_ERROR, Node->GetMessageContext());
+            ErrorLog->Add( "Mesh fragment source is not set.", ELMT_ERROR, Node->GetMessageContext());
         }
 
         OutResult.BaseMeshOp = BaseResult.BaseMeshOp;
@@ -900,9 +896,7 @@ namespace mu
         {
             // TODO
             //op.args.MeshInterpolate.target[0] = GenerateMissingImageCode( "First mesh", RGB_UByte );
-            ErrorLog->GetPrivate()->Add
-                ( "Mesh interpolation: at least the first mesh is required.",
-                  ELMT_ERROR, InterpolateNode->GetMessageContext());
+            ErrorLog->Add( "Mesh interpolation: at least the first mesh is required.", ELMT_ERROR, InterpolateNode->GetMessageContext());
         }
     }
 
@@ -976,7 +970,7 @@ namespace mu
 		bool bFirstRowGenerated = false;
 
 		Ptr<ASTOp> Op = GenerateTableSwitch<NodeMeshTable, ETableColumnType::Mesh, EOpType::ME_SWITCH>(*TableNode,
-			[this, &NewResult, &bFirstRowGenerated, &InOptions] (const NodeMeshTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
+			[this, &NewResult, &bFirstRowGenerated, &InOptions] (const NodeMeshTable& node, int32 colIndex, int32 row, FErrorLog*)
 			{
 				TSharedPtr<mu::FMesh> pMesh = node.Table->GetPrivate()->Rows[row].Values[colIndex].Mesh;
 				FMeshGenerationResult BranchResults;
@@ -1066,7 +1060,7 @@ namespace mu
 
             if ( tagIndex < 0 )
             {
-                ErrorLog->GetPrivate()->Add( 
+                ErrorLog->Add( 
 					FString::Printf(TEXT("Unknown tag found in mesh variation [%s]."), *tag),
 					ELMT_WARNING,
 					VariationNode->GetMessageContext(),
@@ -1136,7 +1130,7 @@ namespace mu
 			EmptyMesh->MeshIDPrefix = ConstantOp->GetValueHash();
 
 			// Log an error message
-			ErrorLog->GetPrivate()->Add("Constant mesh not set.", ELMT_WARNING, InNode->GetMessageContext());
+			ErrorLog->Add("Constant mesh not set.", ELMT_WARNING, InNode->GetMessageContext());
 
 			return;
 		}
@@ -1144,7 +1138,7 @@ namespace mu
 		if (pMesh->IsReference())
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
-			ReferenceOp->type = EOpType::ME_REFERENCE;
+			ReferenceOp->Type = EOpType::ME_REFERENCE;
 			ReferenceOp->ID = pMesh->GetReferencedMesh();
 			ReferenceOp->bForceLoad = pMesh->IsForceLoad();
 
@@ -1399,7 +1393,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add("Mesh transform base node is not set.", ELMT_ERROR, TransformNode->GetMessageContext() );
+            ErrorLog->Add("Mesh transform base node is not set.", ELMT_ERROR, TransformNode->GetMessageContext() );
         }
 
         op->matrix = node.Transform;
@@ -1426,8 +1420,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add("Mesh clip-morph-plane source node is not set.",
-                ELMT_ERROR, ClipNode->GetMessageContext());
+            ErrorLog->Add("Mesh clip-morph-plane source node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
         }
 
         // Morph to an ellipse
@@ -1491,8 +1484,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add("Mesh clip-with-mesh source node is not set.",
-                ELMT_ERROR, ClipNode->GetMessageContext());
+            ErrorLog->Add("Mesh clip-with-mesh source node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
         }
 
         // Clipping mesh
@@ -1510,8 +1502,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add("Mesh clip-with-mesh clipping mesh node is not set.",
-                ELMT_ERROR, ClipNode->GetMessageContext());
+            ErrorLog->Add("Mesh clip-with-mesh clipping mesh node is not set.", ELMT_ERROR, ClipNode->GetMessageContext());
         }
 
         OutResult.MeshOp = op;
@@ -1532,7 +1523,7 @@ namespace mu
 		else
 		{
 			// This argument is required
-			ErrorLog->GetPrivate()->Add("Mesh Clip Deform base mesh node is not set.", ELMT_ERROR, ClipDeform->GetMessageContext());
+			ErrorLog->Add("Mesh Clip Deform base mesh node is not set.", ELMT_ERROR, ClipDeform->GetMessageContext());
 		}
 
 		// Base Shape
@@ -1571,8 +1562,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add("Mesh apply-pose base node is not set.",
-                ELMT_ERROR, PoseNode->GetMessageContext());
+            ErrorLog->Add("Mesh apply-pose base node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
         }
 
         // Pose mesh
@@ -1590,8 +1580,7 @@ namespace mu
         else
         {
             // This argument is required
-            ErrorLog->GetPrivate()->Add("Mesh apply-pose pose node is not set.",
-                ELMT_ERROR, PoseNode->GetMessageContext());
+            ErrorLog->Add("Mesh apply-pose pose node is not set.", ELMT_ERROR, PoseNode->GetMessageContext());
         }
 
         OutResult.MeshOp = op;
@@ -1614,8 +1603,7 @@ namespace mu
 		else
 		{
 			// This argument is required
-			ErrorLog->GetPrivate()->Add("Mesh geometric op mesh-a node is not set.",
-				ELMT_ERROR, GeomNode->GetMessageContext());
+			ErrorLog->Add("Mesh geometric op mesh-a node is not set.", ELMT_ERROR, GeomNode->GetMessageContext());
 		}
 
 		// Mesh B
@@ -1675,7 +1663,7 @@ namespace mu
 		else
 		{
 			// This argument is required
-			ErrorLog->GetPrivate()->Add("Mesh reshape base node is not set.", ELMT_ERROR, Reshape->GetMessageContext());
+			ErrorLog->Add("Mesh reshape base node is not set.", ELMT_ERROR, Reshape->GetMessageContext());
 		}
 
 		// Base and target shapes shouldn't have layouts or modifiers.

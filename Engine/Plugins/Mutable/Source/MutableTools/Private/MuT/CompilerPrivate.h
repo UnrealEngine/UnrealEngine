@@ -5,9 +5,10 @@
 #include "MuT/Compiler.h"
 
 #include "MuT/AST.h"
-#include "MuT/ErrorLogPrivate.h"
+#include "MuT/ErrorLog.h"
 #include "MuT/NodeObjectPrivate.h"
 #include "MuR/Operations.h"
+#include "Templates/SharedPointer.h"
 
 
 namespace mu
@@ -88,31 +89,16 @@ namespace mu
 
         Private()
         {
-            ErrorLog = new mu::ErrorLog();
+            ErrorLog = MakeShared<FErrorLog>();
         }
 
-        Ptr<ErrorLog> ErrorLog;
+        TSharedPtr<FErrorLog> ErrorLog;
 
         /** */
         Ptr<CompilerOptions> Options;
 
-		/** Store for additional data generated during compilation, but not necessary for the runtime. */
-		struct FAdditionalData
-		{
-			/** Source data descriptor for every image constant that has been generated. 
-			* It must have the same size than the Program::ConstantImages array.
-			*/
-			TArray<FSourceDataDescriptor> SourceImagePerConstant;
-
-			/** Source data descriptor for every mesh constant that has been generated.
-			* It must have the same size than the Program::ConstantMeshes array.
-			*/
-			TArray<FSourceDataDescriptor> SourceMeshPerConstant;
-		};
-
-		//!
+		/** */
 		void GenerateRoms(FModel*, const FLinkerOptions::FAdditionalData&);
-
     };
 
 }

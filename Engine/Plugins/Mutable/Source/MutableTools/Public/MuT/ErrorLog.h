@@ -5,19 +5,14 @@
 #include "HAL/PlatformCrt.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
+#include "Templates/SharedPointer.h"
+#include "Async/Mutex.h"
 
 
 namespace mu
 {
 
-	// Forward declarations
-	class ErrorLog;
-	typedef Ptr<ErrorLog> ErrorLogPtr;
-	typedef Ptr<const ErrorLog> ErrorLogPtrConst;
-
-
-	//! Types of message stored in the log
-	//! \ingroup tools
+	/** Types of message stored in the log. */
 	typedef enum
 	{
         ELMT_NONE=0,
@@ -26,8 +21,7 @@ namespace mu
 		ELMT_INFO
 	} ErrorLogMessageType;
 
-	//! Categories of message stored in the log for the purpose of limiiting duplication of non-identical messages
-	//! \ingroup tools
+	/** Categories of message stored in the log for the purpose of limiiting duplication of non - identical messages. */
 	typedef enum
 	{
 		ELMSB_ALL = 0,
@@ -36,21 +30,40 @@ namespace mu
 
 	struct ErrorLogMessageAttachedDataView 
 	{
-		const float* m_unassignedUVs = nullptr;
-		size_t m_unassignedUVsSize = 0;
+		const float* UnassignedUVs = nullptr;
+		int32 UnassignedUVsSize = 0;
 	};
 
-	//! Class used to store the error, warning and information messages from several processes
-	//! performed by the tools library, like model transformation or compilation.
-	//! \ingroup tools
-	class MUTABLETOOLS_API ErrorLog : public RefCounted
+	/** Storage for mutable error, warning and information messages from several processes performed by the tools library, like compilation. 
+	* It support concurrent addition of messages, but not retrieval.
+	*/	
+	class MUTABLETOOLS_API FErrorLog
 	{
 	public:
 
-		//-----------------------------------------------------------------------------------------
-		// Life cycle
-		//-----------------------------------------------------------------------------------------
-		ErrorLog();
+		struct FErrorData
+		{
+			TArray< float > UnassignedUVs;
+		};
+
+		struct FMessage
+		{
+			ErrorLogMessageType Type = ELMT_NONE;
+			ErrorLogMessageSpamBin Spam = ELMSB_ALL;
+			FString Text;
+			TSharedPtr<FErrorData> Data;
+			const void* Context = nullptr;
+			const void* Context2 = nullptr;
+		};
+
+	private:
+
+		/** This mutex is used to control the access to the messages array when adding them. */
+		UE::FMutex MessageMutex;
+
+		TArray<FMessage> Messages;
+
+	public:
 
 		//-----------------------------------------------------------------------------------------
 		// Own interface
@@ -58,14 +71,14 @@ namespace mu
 
 		//! Get the number of messages.
 		//! If a message type is provided, return the number of that type of message only.
-		int32 GetMessageCount( ErrorLogMessageType type = ELMT_NONE ) const;
+		int32 GetMessageCount() const;
 
 		//! Get the text of a message.
-		//! \param index index of the message from 0 to GetMessageCount(ELMT_NONE)-1
+		//! \param index index of the message from 0 to GetMessageCount()-1
 		const FString& GetMessageText( int32 index ) const;
 
 		//! Get the opaque context of a message.
-		//! \param index index of the message from 0 to GetMessageCount(ELMT_NONE)-1
+		//! \param index index of the message from 0 to GetMessageCount()-1
 		const void* GetMessageContext(int32 index) const;
 		const void* GetMessageContext2(int32 index) const;
 
@@ -83,22 +96,14 @@ namespace mu
 		void Log() const;
 
 		//!
-		void Merge( const ErrorLog* pOther );
+		void Merge( const FErrorLog* Other );
 
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-		Private* GetPrivate() const;
+		//!
+		void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
+		void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, const void* Context2, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
 
-	protected:
-
-		//! Forbidden. Manage with the Ptr<> template.
-		~ErrorLog();
-
-	private:
-
-		Private* m_pD;
+		//!
+		void Add(const FString& Message, const ErrorLogMessageAttachedDataView& Data, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
 
 	};
 	

@@ -30,7 +30,7 @@ namespace mu
 		SecondPassGenerator( FirstPassGenerator*, const CompilerOptions::Private*  );
 
 		// Return true on success.
-        bool Generate( Ptr<ErrorLog>, const Node* Root );
+        bool Generate(TSharedPtr<FErrorLog>, const Node* Root );
 
 	private:
 
@@ -39,7 +39,7 @@ namespace mu
 
 
         //!
-        Ptr<ErrorLog> ErrorLog;
+		TSharedPtr<FErrorLog> ErrorLog;
 
         //!
         struct FConditionGenerationKey

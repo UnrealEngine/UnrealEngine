@@ -3,8 +3,6 @@
 #pragma once
 
 #include "MuT/Table.h"
-
-#include "MuT/ErrorLogPrivate.h"
 #include "MuR/MutableMath.h"
 
 

@@ -10,7 +10,6 @@
 #include "MuT/CodeOptimiser.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/Node.h"
 #include "MuT/NodePrivate.h"
 #include "MuT/Table.h"
@@ -303,7 +302,7 @@ namespace mu
         MUTABLE_CPUPROFILER_SCOPE(Compile);
 
         TArray< FStateCompilationData > states;
-        Ptr<ErrorLog> genErrorLog;
+        TSharedPtr<FErrorLog> genErrorLog;
 		TArray<FParameterDesc> Parameters;
         {
             CodeGenerator gen( m_pD->Options->GetPrivate() );
@@ -424,7 +423,7 @@ namespace mu
 						"safely dismissed in case of partial compilation."), 
 						*s.nodeState.Name,
 						*s.nodeState.RuntimeParams[RuntimeParameterIndex]);
-                    m_pD->ErrorLog->GetPrivate()->Add(Temp, ELMT_WARNING, pNode->GetMessageContext() );
+                    m_pD->ErrorLog->Add(Temp, ELMT_WARNING, pNode->GetMessageContext() );
                 }
             }
 
@@ -482,8 +481,8 @@ namespace mu
 		UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("Program size"), int64(Program.OpAddress.Num()));
 
         // Merge the log in the right order
-        genErrorLog->Merge( m_pD->ErrorLog.get() );
-        m_pD->ErrorLog = genErrorLog.get();
+        genErrorLog->Merge( m_pD->ErrorLog.Get() );
+        m_pD->ErrorLog = genErrorLog;
 
 		// Pack data
 		m_pD->GenerateRoms(pResult.Get(), LinkerOptions.AdditionalData );
@@ -506,7 +505,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    ErrorLogPtrConst Compiler::GetLog() const
+	TSharedPtr<FErrorLog> Compiler::GetLog() const
     {
         return m_pD->ErrorLog;
     }

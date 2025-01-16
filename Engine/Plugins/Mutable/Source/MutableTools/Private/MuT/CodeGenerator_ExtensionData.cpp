@@ -17,7 +17,6 @@
 #include "MuT/CodeGenerator.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeExtensionData.h"
 #include "MuT/NodeExtensionDataConstant.h"
@@ -75,7 +74,7 @@ class Node;
 			Data = MakeShared<FExtensionData>();
 			
 			// Log an error message
-			ErrorLog->GetPrivate()->Add("Constant extension data not set", ELMT_WARNING, Constant->GetMessageContext());
+			ErrorLog->Add("Constant extension data not set", ELMT_WARNING, Constant->GetMessageContext());
 		}
 
 		Op->Value = Data;
@@ -157,7 +156,7 @@ class Node;
 			if (TagIndex == INDEX_NONE)
 			{
 				const FString Msg = FString::Printf(TEXT("Unknown tag found in Extension Data variation [%s]"), *Tag);
-				ErrorLog->GetPrivate()->Add(Msg, ELMT_WARNING, Variation->GetMessageContext());
+				ErrorLog->Add(Msg, ELMT_WARNING, Variation->GetMessageContext());
 				continue;
 			}
 
@@ -191,7 +190,7 @@ class Node;
 	{
 		// Log a warning
 		const FString Msg = FString::Printf(TEXT("Required connection not found: %s"), StrWhere);
-		ErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, ErrorContext);
+		ErrorLog->Add(Msg, ELMT_ERROR, ErrorContext);
 
 		// Create a constant extension data
 		Ptr<const NodeExtensionDataConstant> Node = new NodeExtensionDataConstant;

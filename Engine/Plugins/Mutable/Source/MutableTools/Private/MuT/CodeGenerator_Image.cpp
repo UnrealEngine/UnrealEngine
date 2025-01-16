@@ -40,7 +40,6 @@
 #include "MuT/Compiler.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
-#include "MuT/ErrorLogPrivate.h"
 #include "MuT/Node.h"
 #include "MuT/NodeBool.h"
 #include "MuT/NodeColour.h"
@@ -182,14 +181,14 @@ namespace mu
             pImage = GenerateMissingImage(EImageFormat::RGB_UByte );
 
             // Log an error message
-            ErrorLog->GetPrivate()->Add( "Constant image not set.", ELMT_WARNING, InNode->GetMessageContext());
+            ErrorLog->Add( "Constant image not set.", ELMT_WARNING, InNode->GetMessageContext());
         }
 
 
 		if (pImage->IsReference())
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
-			ReferenceOp->type = EOpType::IM_REFERENCE;
+			ReferenceOp->Type = EOpType::IM_REFERENCE;
 			ReferenceOp->ID = pImage->GetReferencedTexture();
 			ReferenceOp->bForceLoad = pImage->IsForceLoad();
 			ReferenceOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
@@ -251,7 +250,7 @@ namespace mu
 					ensure(false);
 
 					// Log an error message
-					ErrorLog->GetPrivate()->Add("A layout block goes across different texture tiles. This is not supported yet.", ELMT_ERROR, InNode->GetMessageContext());
+					ErrorLog->Add("A layout block goes across different texture tiles. This is not supported yet.", ELMT_ERROR, InNode->GetMessageContext());
 				}
 				else
 				{
@@ -1443,7 +1442,7 @@ namespace mu
 			}
 			else
 			{
-				ErrorLog->GetPrivate()->Add("Layout or block index error.", ELMT_ERROR, InNode->GetMessageContext());
+				ErrorLog->Add("Layout or block index error.", ELMT_ERROR, InNode->GetMessageContext());
 			}
 
 			// TODO: 
@@ -1518,7 +1517,7 @@ namespace mu
             cop->Type = EOpType::ME_CONSTANT;
             cop->SetValue(TempMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
 			ProjectOp->SetChild(ProjectOp->op.args.MeshProject.mesh, cop );
-            ErrorLog->GetPrivate()->Add( "Projector mesh not set.", ELMT_ERROR, InNode->GetMessageContext() );
+            ErrorLog->Add( "Projector mesh not set.", ELMT_ERROR, InNode->GetMessageContext() );
         }
 
 
@@ -1819,7 +1818,7 @@ namespace mu
             {
 				FString Msg = FString::Printf(TEXT("Unknown tag found in image variation [%s]."), *tag );
 
-                ErrorLog->GetPrivate()->Add( Msg, ELMT_WARNING, InNode->GetMessageContext() );
+                ErrorLog->Add( Msg, ELMT_WARNING, InNode->GetMessageContext() );
                 continue;
             }
 
@@ -1887,7 +1886,7 @@ namespace mu
 		const NodeImageTable& node = *InNode;
 
 		Result.op = GenerateTableSwitch<NodeImageTable, ETableColumnType::Image, EOpType::IM_SWITCH>(node,
-			[this, InNode, Options](const NodeImageTable& node, int32 colIndex, int32 row, mu::ErrorLog* pErrorLog)
+			[this, InNode, Options](const NodeImageTable& node, int32 colIndex, int32 row, FErrorLog* ErrorLog)
 			{
 				const FTableValue& CellData = node.Table->GetPrivate()->Rows[row].Values[colIndex];
 				TSharedPtr<const FImage> pImage = nullptr;
@@ -1904,7 +1903,7 @@ namespace mu
 					if (row != 0) // "None" option (row 0) is always a null image, do not trigger this error.
 					{
 						FString Msg = FString::Printf(TEXT("Table has a missing image in column %d, row %d."), colIndex, row);
-						pErrorLog->GetPrivate()->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
+						ErrorLog->Add(Msg, ELMT_ERROR, InNode->GetMessageContext());
 					}
 
 					return ImageOp;
@@ -2037,11 +2036,11 @@ namespace mu
 	}
 
 
-	Ptr<ASTOp> CodeGenerator::GenerateMissingImageCode(const TCHAR* strWhere, EImageFormat format, const void* errorContext, const FImageGenerationOptions& Options )
+	Ptr<ASTOp> CodeGenerator::GenerateMissingImageCode(const TCHAR* strWhere, EImageFormat format, const void* ErrorContext, const FImageGenerationOptions& Options )
 	{
 		// Log an error message
 		FString Msg = FString::Printf(TEXT("Required connection not found: %s"), strWhere );
-		ErrorLog->GetPrivate()->Add( Msg, ELMT_ERROR, errorContext );
+		ErrorLog->Add( Msg, ELMT_ERROR, ErrorContext);
 
 		// Make a checkered debug image
 		TSharedPtr<FImage> GeneratedImage = GenerateMissingImage( format );

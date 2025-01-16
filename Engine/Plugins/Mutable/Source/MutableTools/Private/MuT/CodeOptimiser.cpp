@@ -2,7 +2,7 @@
 
 #include "MuT/CodeOptimiser.h"
 
-#include "MuT/ErrorLogPrivate.h"
+#include "MuT/ErrorLog.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpConditional.h"
