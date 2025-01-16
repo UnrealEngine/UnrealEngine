@@ -888,7 +888,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		// Call CustomizableObjectInstanceUsages updated callbacks.
 		for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It) // Since iterating objects is expensive, for now CustomizableObjectInstanceUsage does not have a FinishUpdate function.
 		{
-			const UCustomizableObjectInstanceUsage* InstanceUsage = *It;
+			UCustomizableObjectInstanceUsage* InstanceUsage = *It;
 			if (!IsValid(InstanceUsage))
 			{
 				continue;
@@ -3952,7 +3952,47 @@ void UCustomizableObjectSystem::DiscardInstances()
 				COIPrivateData->LastMinSquareDistFromComponentToPlayer > FMath::Square(GetPrivate()->CurrentInstanceLODManagement->GetOnlyUpdateCloseCustomizableObjectsDist()))
 			{
 				COIPrivateData->DiscardResources();
-				COIPrivateData->SetDefaultSkeletalMesh(!IsReplaceDiscardedWithReferenceMeshEnabled());
+
+				if (UCustomizableObject* CustomizableObject = COI->GetCustomizableObject())
+				{
+					const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+				
+					for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
+					{
+						UCustomizableObjectInstanceUsage* InstanceUsage = *It;
+						if (InstanceUsage->GetCustomizableObjectInstance() != COI)
+						{
+							continue;
+						}
+
+#if WITH_EDITOR
+						if (InstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+						{
+							continue;
+						}
+#endif
+
+						const FName& ComponentName = InstanceUsage->GetComponentName();
+						const int32 ObjectComponentIndex = COI->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+						if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+						{
+							USkeletalMesh* SkeletalMesh = nullptr;
+					
+							if (IsReplaceDiscardedWithReferenceMeshEnabled())
+							{
+								// Force load the reference mesh if necessary. 
+								SkeletalMesh = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SoftSkeletalMesh.LoadSynchronous();
+							}
+		
+							InstanceUsage->GetPrivate()->SetSkeletalMesh(SkeletalMesh);
+						}
+					
+						for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
+						{
+							Extension->OnCustomizableObjectInstanceUsageDiscarded(*InstanceUsage);
+						}
+					}
+				}
 			}
 		}
 

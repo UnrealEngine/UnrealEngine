@@ -121,6 +121,14 @@ public:
 	 * that the large data itself isn't being copied.
 	 */
 	virtual FInstancedStruct GenerateExtensionInstanceData(const TArray<FInputPinDataContainer>& InputPinData) const { return FInstancedStruct(); }
-	
-	virtual void OnCustomizableObjectInstanceUsageUpdated(const UCustomizableObjectInstanceUsage* Usage) const {}
+
+	/** Called when a Customizable Object Instance Usage is being updated.
+	 * 
+	 * @param Usage Customizable Object Instance Usage being updated. */
+	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage) const {}
+
+	/** Called when a Customizable Object Instance Usage is being discarded.
+	 * 
+	 * @param Usage Customizable Object Instance Usage being discarded. */
+	virtual void OnCustomizableObjectInstanceUsageDiscarded(UCustomizableObjectInstanceUsage& Usage) const {}
 };

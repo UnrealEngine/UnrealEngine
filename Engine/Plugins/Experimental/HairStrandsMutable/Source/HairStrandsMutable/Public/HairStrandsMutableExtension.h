@@ -70,9 +70,9 @@ public:
 	/** UCustomizableObjectExtension interface */
 	virtual TArray<FCustomizableObjectPinType> GetPinTypes() const override;
 	virtual TArray<FObjectNodeInputPin> GetAdditionalObjectNodePins() const override;
-	virtual FInstancedStruct GenerateExtensionInstanceData(
-		const TArray<FInputPinDataContainer>& InputPinData) const override;
-	virtual void OnCustomizableObjectInstanceUsageUpdated(const UCustomizableObjectInstanceUsage* Usage) const override;
+	virtual FInstancedStruct GenerateExtensionInstanceData(const TArray<FInputPinDataContainer>& InputPinData) const override;
+	virtual void OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& Usage) const override;
+	virtual void OnCustomizableObjectInstanceUsageDiscarded(UCustomizableObjectInstanceUsage& Usage) const override;
 
 	HAIRSTRANDSMUTABLE_API static const FName GroomPinType;
 	HAIRSTRANDSMUTABLE_API static const FName GroomsBaseNodePinName;

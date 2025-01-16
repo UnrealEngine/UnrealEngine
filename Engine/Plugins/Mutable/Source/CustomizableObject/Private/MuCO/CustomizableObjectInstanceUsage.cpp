@@ -30,11 +30,11 @@ ETickableTickType UCustomizableObjectInstanceUsagePrivate::GetTickableTickType()
 }
 
 
-void UCustomizableObjectInstanceUsagePrivate::Callbacks() const
+void UCustomizableObjectInstanceUsagePrivate::Callbacks()
 {
 	for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
 	{
-		Extension->OnCustomizableObjectInstanceUsageUpdated(GetPublic());
+		Extension->OnCustomizableObjectInstanceUsageUpdated(*GetPublic());
 	}
 	
 	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetCustomizableSkeletalComponent())

@@ -66,15 +66,17 @@ FInstancedStruct UHairStrandsMutableExtension::GenerateExtensionInstanceData(
 }
 
 
-void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(const UCustomizableObjectInstanceUsage* InstanceUsage) const
+void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(UCustomizableObjectInstanceUsage& InstanceUsage) const
 {
-	UCustomizableObjectInstance* Instance = InstanceUsage->GetCustomizableObjectInstance();
+	Super::OnCustomizableObjectInstanceUsageUpdated(InstanceUsage);
+	
+	UCustomizableObjectInstance* Instance = InstanceUsage.GetCustomizableObjectInstance();
 	if (!Instance)
 	{
 		return;
 	}
 
-	USkeletalMeshComponent* AttachedParent = InstanceUsage->GetAttachParent();
+	USkeletalMeshComponent* AttachedParent = InstanceUsage.GetAttachParent();
 	if (!AttachedParent)
 	{
 		return;
@@ -87,13 +89,13 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(cons
 		return;
 	}
 
-	USceneComponent* AttachParent = InstanceUsage->GetAttachParent();
+	USceneComponent* AttachParent = InstanceUsage.GetAttachParent();
 	
 	TArray<UGroomComponent*> UpdateGroomComponents; // Grooms that must be present at the end of this update.
 
 	for (const FGroomPinData& GroomPinData : InstanceData->Grooms)
 	{
-		if (GroomPinData.ComponentName != InstanceUsage->GetComponentName())
+		if (GroomPinData.ComponentName != InstanceUsage.GetComponentName())
 		{
 			continue;
 		}
@@ -153,6 +155,29 @@ void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageUpdated(cons
 		if (Child->IsA(UGroomComponent::StaticClass()) &&
 			Child->ComponentTags.Contains(GroomComponentTag) &&
 			!UpdateGroomComponents.Contains(Child))
+		{
+			Child->DestroyComponent();
+		}
+	}
+}
+
+
+void UHairStrandsMutableExtension::OnCustomizableObjectInstanceUsageDiscarded(UCustomizableObjectInstanceUsage& InstanceUsage) const
+{
+	Super::OnCustomizableObjectInstanceUsageDiscarded(InstanceUsage);
+
+	USceneComponent* AttachParent = InstanceUsage.GetAttachParent();
+	if (!AttachParent)
+	{
+		return;
+	}
+
+	TArray<USceneComponent*> Children;
+	AttachParent->GetChildrenComponents(false, Children);
+	for (USceneComponent* Child : Children)
+	{
+		if (Child->IsA(UGroomComponent::StaticClass()) &&
+			Child->ComponentTags.Contains(GroomComponentTag))
 		{
 			Child->DestroyComponent();
 		}

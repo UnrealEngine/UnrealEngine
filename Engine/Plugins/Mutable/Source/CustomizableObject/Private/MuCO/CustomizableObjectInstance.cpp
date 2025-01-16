@@ -3083,12 +3083,17 @@ void UCustomizableInstancePrivate::DiscardResources()
 void UCustomizableInstancePrivate::SetDefaultSkeletalMesh(bool bSetEmptyMesh) const
 {
 	UCustomizableObjectInstance* Instance = Cast<UCustomizableObjectInstance>(GetOuter());
-	if (!Instance || !Instance->GetCustomizableObject())
+	if (!Instance)
 	{
 		return;
 	}
 
 	UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
+	if (!CustomizableObject)
+	{
+		return;
+	}
+	
 	const FModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
 	
 	for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)

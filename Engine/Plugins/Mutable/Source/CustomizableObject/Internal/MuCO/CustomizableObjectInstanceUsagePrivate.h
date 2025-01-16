@@ -30,7 +30,7 @@ public:
 	// Own interface
 	
 	/** Common end point of all updates. Even those which failed. */
-	void Callbacks() const;
+	void Callbacks();
 
 	void SetSkeletalMeshAndOverrideMaterials(USkeletalMeshComponent& Parent, USkeletalMesh* SkeletalMesh, const UCustomizableObjectInstance& CustomizableObjectInstance, bool* bOutSkeletalMeshUpdated, bool* bOutMaterialsUpdated);
 
