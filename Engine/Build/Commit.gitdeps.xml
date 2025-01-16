@@ -69574,12 +69574,14 @@
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraEditor-DeleteCameraRig.svg" Hash="e48a3ebbbba00c1e56e24f9428f3226eb62918c5" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraEditor-RenameCameraRig.svg" Hash="4de85ff8d5cb1ac693ba6e966284ee16044b8b6c" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraEditor-SharedTransitions.svg" Hash="05416edad753c77ab378714a2bc38eec4acfd92d" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraParameter-Pill.svg" Hash="2e6d1945cd57b7b779a2be372db23ba57f9f623f" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraParameter-Variable.svg" Hash="535f8a5e3b0e2b88d3bb51c8e36a92ffbc88baff" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-BuildStatus_Background.svg" Hash="5c1579a4ac556e46d60fd7975a824cf13dbf80f1" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-BuildStatus_Fail_Badge.svg" Hash="b4da60d7fd906df73c05fbc8806906fccadb8a5f" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-BuildStatus_Good_Badge.svg" Hash="afee3d8a8bd69aba2782668ba96a70cbf9fceffa" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-BuildStatus_Unknown_Badge.svg" Hash="1d8b1a6b63ddec86936530e79e6dbbaff5242c2a" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-BuildStatus_Warning_Badge.svg" Hash="36a9d3b6ff597f4908fa59aaa4e6d6e414ba2c9e" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-InterfaceParameters.svg" Hash="5e23b27458abac9b262edede7ebed22232036466" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-LiveUpdate.svg" Hash="c6428128aff27b0ad0651a491cb93037c62b1b10" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-NodeHierarchy.svg" Hash="710325273e8319689de7040846165967b16c1a6a" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CameraRig-Toolbox.svg" Hash="caef345cff13cba791b1601ba7573d12157cfd3f" />
