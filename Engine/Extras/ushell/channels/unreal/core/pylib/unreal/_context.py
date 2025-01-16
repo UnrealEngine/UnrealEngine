@@ -439,11 +439,7 @@ class _Project(_UfsNode):
         if target_type != TargetType.GAME:
             target_name += type_name
 
-        target = _Target(target_name, target_type, self.get_root_mount())
-        if create_temp and Platform.get_host() != "Mac":
-            self._create_temp_target(target)
-
-        return target
+        return _Target(target_name, target_type, self.get_root_mount())
 
 
 
