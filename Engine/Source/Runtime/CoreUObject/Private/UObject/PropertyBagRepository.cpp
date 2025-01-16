@@ -811,17 +811,20 @@ UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchi
 	UObject* InstanceDataObject = StaticConstructObject_Internal(Params);
 
 	// Load the IDO.
-	const int64 OffsetToRestore = Archive.Tell();
-	FScopedObjectSerializeContext ObjectSerializeContext(InstanceDataObject, Archive);
-	Archive.Seek(StartOffset);
+	if (StartOffset != EndOffset)
 	{
-		FGuardValue_Bitfield(Archive.ArMergeOverrides, true);
-		InstanceDataObject->SerializeScriptProperties(Archive);
+		const int64 OffsetToRestore = Archive.Tell();
+		FScopedObjectSerializeContext ObjectSerializeContext(InstanceDataObject, Archive);
+		Archive.Seek(StartOffset);
+		{
+			FGuardValue_Bitfield(Archive.ArMergeOverrides, true);
+			InstanceDataObject->SerializeScriptProperties(Archive);
+		}
+		ensureMsgf(Archive.Tell() == EndOffset,
+			TEXT("Serializing %s into its IDO consumed %" INT64_FMT " bytes when %" INT64_FMT " bytes were expected."),
+			*Owner->GetPathName(), Archive.Tell() - StartOffset, EndOffset - StartOffset);
+		Archive.Seek(OffsetToRestore);
 	}
-	ensureMsgf(Archive.Tell() == EndOffset,
-		TEXT("Serializing %s into its IDO consumed %" INT64_FMT " bytes when %" INT64_FMT " bytes were expected."),
-		*Owner->GetPathName(), Archive.Tell() - StartOffset, EndOffset - StartOffset);
-	Archive.Seek(OffsetToRestore);
 
 	InstanceDataObjectToOwner.Add(InstanceDataObject, Owner);
 	BagData.InstanceDataObject = InstanceDataObject;

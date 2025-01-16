@@ -253,7 +253,14 @@ namespace UE
 	FAutoConsoleVariableRef EnableIDOSupportCVar(
 		TEXT("IDO.Enable"),
 		bEnableIDOSupport,
-		TEXT("Allows property bags and IDOs to be created for supported classes.")
+		TEXT("Allows an IDO to be created for an object if its class has support.")
+	);
+
+	bool bEnableIDOSupportOnEveryObject = false;
+	FAutoConsoleVariableRef EnableIDOSupportOnEveryObjectCVar(
+		TEXT("IDO.EnableOnEveryObject"),
+		bEnableIDOSupportOnEveryObject,
+		TEXT("Allows an IDO to be created for every object.")
 	);
 
 	FString ExcludedLoosePropertyTypesVar = TEXT("VerseFunctionProperty");
@@ -292,6 +299,11 @@ namespace UE
 		if (!IsInstanceDataObjectSupportEnabled() || !InObject)
 		{
 			return false;
+		}
+
+		if (bEnableIDOSupportOnEveryObject)
+		{
+			return true;
 		}
 
 		if (IsInstanceDataObject(InObject))
@@ -488,11 +500,13 @@ namespace UE
 
 		if (FStructProperty* AsStructProperty = CastField<FStructProperty>(Property))
 		{
-			if (!AsStructProperty->Struct->UseNativeSerialization())
+			// Structs that use native or binary serialization cannot safely generate an IDO.
+			if (!AsStructProperty->Struct->UseNativeSerialization() && !(AsStructProperty->Struct->StructFlags & STRUCT_Immutable))
 			{
 				//@note: Transfer existing metadata over as we build the InstanceDataObject from the struct or it owners, if any, this is useful for testing purposes
 				FString OriginalName;
-				if (const FString* OriginalType = FindOriginalTypeName(AsStructProperty))
+				if (TGuardValue<bool> ImpersonateScope(FUObjectThreadContext::Get().GetSerializeContext()->bImpersonateProperties, true);
+					const FString* OriginalType = FindOriginalTypeName(AsStructProperty))
 				{
 					OriginalName = *OriginalType;
 				}

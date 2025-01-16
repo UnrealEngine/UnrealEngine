@@ -147,6 +147,9 @@ FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject* InObject, 
 	bSavedTrackUnknownEnumNames = SerializeContext->bTrackUnknownEnumNames;
 	bSavedImpersonateProperties = SerializeContext->bImpersonateProperties;
 
+	SerializeContext->SerializedObjectScriptStartOffset = -1;
+	SerializeContext->SerializedObjectScriptEndOffset = -1;
+
 	SerializeContext->SerializedObject = Object;
 
 	const bool bIsLoading = Archive.IsLoading();
