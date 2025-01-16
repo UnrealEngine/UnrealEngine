@@ -58,5 +58,6 @@ public:
 
 #if WITH_EDITOR
 	AIMODULE_API virtual FName GetNodeIconName() const override;
+	AIMODULE_API virtual FString GetErrorMessage() const override;
 #endif // WITH_EDITOR
 };

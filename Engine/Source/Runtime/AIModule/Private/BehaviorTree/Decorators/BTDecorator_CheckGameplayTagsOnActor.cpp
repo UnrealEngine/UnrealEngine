@@ -82,16 +82,28 @@ void UBTDecorator_CheckGameplayTagsOnActor::PostEditChangeProperty(FPropertyChan
 	BuildDescription();
 }
 
+FString UBTDecorator_CheckGameplayTagsOnActor::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
+}
+
 #endif	// WITH_EDITOR
 
 void UBTDecorator_CheckGameplayTagsOnActor::InitializeFromAsset(UBehaviorTree& Asset)
 {
 	Super::InitializeFromAsset(Asset);
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (ensure(BBAsset))
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		ActorToCheck.ResolveSelectedKey(*BBAsset);
+	}
+	else
+	{
+		ActorToCheck.InvalidateResolvedKey();
 	}
 
 #if WITH_EDITOR

@@ -43,7 +43,7 @@ protected:
 #if WITH_EDITOR
 	/** describe decorator and cache it */
 	AIMODULE_API virtual void BuildDescription();
-
+	AIMODULE_API virtual FString GetErrorMessage() const override;
 	AIMODULE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 

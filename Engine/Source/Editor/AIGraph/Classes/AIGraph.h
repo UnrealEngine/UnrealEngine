@@ -35,7 +35,12 @@ class AIGRAPH_API UAIGraph : public UEdGraph
 	virtual void OnNodesPasted(const FString& ImportStr);
 
 	bool UpdateUnknownNodeClasses();
+
+	UE_DEPRECATED(5.6, "This method was only used to fetch error messages and log them. It has been renamed to better fit its purpose. Use UpdateErrorMessages instead.")
 	void UpdateDeprecatedClasses();
+
+	/** Sets error messages and logs errors about nodes. */
+	void UpdateErrorMessages();
 	void RemoveOrphanedNodes();
 	void UpdateClassData();
 

@@ -17,10 +17,25 @@ void UBTTask_WaitBlackboardTime::InitializeFromAsset(UBehaviorTree& Asset)
 {
 	Super::InitializeFromAsset(Asset);
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (ensure(BBAsset))
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		BlackboardKey.ResolveSelectedKey(*BBAsset);
 		WaitTime.SetKey(BlackboardKey.SelectedKeyName);
 	}
+	else
+	{
+		BlackboardKey.InvalidateResolvedKey();
+		WaitTime = {};
+	}
 }
+
+#if WITH_EDITOR
+FString UBTTask_WaitBlackboardTime::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
+}
+#endif // WITH_EDITOR

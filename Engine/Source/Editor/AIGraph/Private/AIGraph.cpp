@@ -37,7 +37,7 @@ void UAIGraph::OnCreated()
 
 void UAIGraph::OnLoaded()
 {
-	UpdateDeprecatedClasses();
+	UpdateErrorMessages();
 	UpdateUnknownNodeClasses();
 }
 
@@ -123,10 +123,14 @@ void UpdateAIGraphNodeErrorMessage(UAIGraphNode& Node)
 	}
 }
 
+// deprecated
 void UAIGraph::UpdateDeprecatedClasses()
 {
-	// This function sets error messages and logs errors about nodes.
+	UpdateErrorMessages();
+}
 
+void UAIGraph::UpdateErrorMessages()
+{
 	for (int32 Idx = 0, IdxNum = Nodes.Num(); Idx < IdxNum; ++Idx)
 	{
 		UAIGraphNode* Node = Cast<UAIGraphNode>(Nodes[Idx]);
@@ -150,12 +154,12 @@ void UAIGraph::Serialize(FArchive& Ar)
 	// Overridden to flags up errors in the behavior tree while cooking.
 	Super::Serialize(Ar);
 
-	// Execute UpdateDeprecatedClasses only when saving to persistent storage,
+	// Execute UpdateErrorMessages only when saving to persistent storage,
 	// otherwise node instances might not be fully created (i.e. transaction buffer while loading the asset).
 	if ((Ar.IsSaving() && Ar.IsPersistent()) || Ar.IsCooking())
 	{
-		// Logging of errors happens in UpdateDeprecatedClasses
-		UpdateDeprecatedClasses();
+		// Logging of errors happens in UpdateErrorMessages
+		UpdateErrorMessages();
 	}
 }
 

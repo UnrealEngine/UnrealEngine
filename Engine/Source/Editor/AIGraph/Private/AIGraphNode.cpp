@@ -41,6 +41,7 @@ void UAIGraphNode::PostPlacedNewNode()
 			NodeInstance = NewObject<UObject>(GraphOwner, NodeClass);
 			NodeInstance->SetFlags(RF_Transactional);
 			InitializeInstance();
+			UpdateErrorMessage();
 		}
 	}
 }

@@ -26,6 +26,10 @@ class UBTTask_WaitBlackboardTime : public UBTTask_Wait
 
 protected:
 
+#if WITH_EDITOR
+	AIMODULE_API virtual FString GetErrorMessage() const override;
+#endif
+
 	/** blackboard key selector */
 	UPROPERTY(EditAnywhere, Category=Blackboard)
 	struct FBlackboardKeySelector BlackboardKey;

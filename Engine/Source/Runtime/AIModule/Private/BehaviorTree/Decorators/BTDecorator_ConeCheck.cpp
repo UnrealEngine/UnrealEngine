@@ -31,12 +31,17 @@ void UBTDecorator_ConeCheck::InitializeFromAsset(UBehaviorTree& Asset)
 {
 	Super::InitializeFromAsset(Asset);
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (ensure(BBAsset))
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		ConeOrigin.ResolveSelectedKey(*BBAsset);
 		ConeDirection.ResolveSelectedKey(*BBAsset);
 		Observed.ResolveSelectedKey(*BBAsset);
+	}
+	else
+	{
+		ConeOrigin.InvalidateResolvedKey();
+		ConeDirection.InvalidateResolvedKey();
+		Observed.InvalidateResolvedKey();
 	}
 }
 
@@ -159,6 +164,15 @@ void UBTDecorator_ConeCheck::CleanupMemory(UBehaviorTreeComponent& OwnerComp, ui
 FName UBTDecorator_ConeCheck::GetNodeIconName() const
 {
 	return FName("BTEditor.Graph.BTNode.Decorator.ConeCheck.Icon");
+}
+
+FString UBTDecorator_ConeCheck::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
 }
 
 #endif	// WITH_EDITOR

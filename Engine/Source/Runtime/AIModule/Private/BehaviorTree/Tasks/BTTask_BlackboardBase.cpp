@@ -15,14 +15,24 @@ void UBTTask_BlackboardBase::InitializeFromAsset(UBehaviorTree& Asset)
 {
 	Super::InitializeFromAsset(Asset);
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (BBAsset)
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		BlackboardKey.ResolveSelectedKey(*BBAsset);
 	}
 	else
 	{
-		UE_LOG(LogBehaviorTree, Warning, TEXT("Can't initialize task: %s, make sure that behavior tree specifies blackboard asset!"), *GetName());
+		BlackboardKey.InvalidateResolvedKey();
 	}
 }
+
+#if WITH_EDITOR
+FString UBTTask_BlackboardBase::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
+}
+#endif // WITH_EDITOR
 

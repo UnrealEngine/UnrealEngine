@@ -39,11 +39,15 @@ void UBTDecorator_DoesPathExist::InitializeFromAsset(UBehaviorTree& Asset)
 		bUseSelf = false;
 	}
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (ensure(BBAsset))
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		BlackboardKeyA.ResolveSelectedKey(*BBAsset);
 		BlackboardKeyB.ResolveSelectedKey(*BBAsset);
+	}
+	else
+	{
+		BlackboardKeyA.InvalidateResolvedKey();
+		BlackboardKeyB.InvalidateResolvedKey();
 	}
 }
 
@@ -104,6 +108,15 @@ FString UBTDecorator_DoesPathExist::GetStaticDescription() const
 FName UBTDecorator_DoesPathExist::GetNodeIconName() const
 {
 	return FName("BTEditor.Graph.BTNode.Decorator.DoesPathExist.Icon");
+}
+
+FString UBTDecorator_DoesPathExist::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
 }
 
 #endif	// WITH_EDITOR

@@ -21,14 +21,12 @@ void UBTDecorator_BlackboardBase::InitializeFromAsset(UBehaviorTree& Asset)
 {
 	Super::InitializeFromAsset(Asset);
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (BBAsset)
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		BlackboardKey.ResolveSelectedKey(*BBAsset);
 	}
 	else
 	{
-		UE_LOG(LogBehaviorTree, Warning, TEXT("Can't initialize %s due to missing blackboard data."), *GetName());
 		BlackboardKey.InvalidateResolvedKey();
 	}
 }
@@ -72,6 +70,15 @@ EBlackboardNotificationResult UBTDecorator_BlackboardBase::OnBlackboardKeyValueC
 FName UBTDecorator_BlackboardBase::GetNodeIconName() const
 {
 	return FName("BTEditor.Graph.BTNode.Decorator.Blackboard.Icon");
+}
+
+FString UBTDecorator_BlackboardBase::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
 }
 
 #endif	// WITH_EDITOR

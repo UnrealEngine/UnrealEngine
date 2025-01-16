@@ -93,6 +93,8 @@ void UBehaviorTreeGraph::UpdateBlackboardChange()
 			}
 		}
 	}
+
+	UpdateErrorMessages();
 }
 
 void UBehaviorTreeGraph::UpdateAsset(int32 UpdateFlags)

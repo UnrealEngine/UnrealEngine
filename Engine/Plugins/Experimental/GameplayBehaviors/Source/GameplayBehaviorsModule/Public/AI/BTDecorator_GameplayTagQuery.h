@@ -58,7 +58,7 @@ protected:
 		do this only once and cache it.
 	*/
 	virtual void CacheGameplayTagsInsideQuery();
-
+	virtual FString GetErrorMessage() const override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 

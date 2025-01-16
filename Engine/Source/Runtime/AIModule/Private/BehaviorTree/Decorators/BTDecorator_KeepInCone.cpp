@@ -48,11 +48,15 @@ void UBTDecorator_KeepInCone::InitializeFromAsset(UBehaviorTree& Asset)
 		bUseSelfAsObserved = false;
 	}
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (ensure(BBAsset))
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		ConeOrigin.ResolveSelectedKey(*BBAsset);
 		Observed.ResolveSelectedKey(*BBAsset);
+	}
+	else
+	{
+		ConeOrigin.InvalidateResolvedKey();
+		Observed.InvalidateResolvedKey();
 	}
 }
 
@@ -151,6 +155,15 @@ void UBTDecorator_KeepInCone::CleanupMemory(UBehaviorTreeComponent& OwnerComp, u
 FName UBTDecorator_KeepInCone::GetNodeIconName() const
 {
 	return FName("BTEditor.Graph.BTNode.Decorator.KeepInCone.Icon");
+}
+
+FString UBTDecorator_KeepInCone::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
 }
 
 #endif	// WITH_EDITOR

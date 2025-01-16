@@ -17,11 +17,15 @@ void UBTDecorator_CompareBBEntries::InitializeFromAsset(UBehaviorTree& Asset)
 {
 	Super::InitializeFromAsset(Asset);
 
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (ensure(BBAsset))
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		BlackboardKeyA.ResolveSelectedKey(*BBAsset);
 		BlackboardKeyB.ResolveSelectedKey(*BBAsset);
+	}
+	else
+	{
+		BlackboardKeyA.InvalidateResolvedKey();
+		BlackboardKeyB.InvalidateResolvedKey();
 	}
 }
 
@@ -95,6 +99,15 @@ EBlackboardNotificationResult UBTDecorator_CompareBBEntries::OnBlackboardKeyValu
 FName UBTDecorator_CompareBBEntries::GetNodeIconName() const
 {
 	return FName("BTEditor.Graph.BTNode.Decorator.CompareBlackboardEntries.Icon");
+}
+
+FString UBTDecorator_CompareBBEntries::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
 }
 
 #endif	// WITH_EDITOR

@@ -14,10 +14,24 @@ UBTService_BlackboardBase::UBTService_BlackboardBase(const FObjectInitializer& O
 void UBTService_BlackboardBase::InitializeFromAsset(UBehaviorTree& Asset)
 {
 	Super::InitializeFromAsset(Asset);
-	UBlackboardData* BBAsset = GetBlackboardAsset();
-	if (ensure(BBAsset))
+
+	if (const UBlackboardData* BBAsset = GetBlackboardAsset())
 	{
 		BlackboardKey.ResolveSelectedKey(*BBAsset);
 	}
+	else
+	{
+		BlackboardKey.InvalidateResolvedKey();
+	}
 }
 
+#if WITH_EDITOR
+FString UBTService_BlackboardBase::GetErrorMessage() const
+{
+	if (GetBlackboardAsset() == nullptr)
+	{
+		return UE::BehaviorTree::Messages::BlackboardNotSet.ToString();
+	}
+	return Super::GetErrorMessage();
+}
+#endif // WITH_EDITOR

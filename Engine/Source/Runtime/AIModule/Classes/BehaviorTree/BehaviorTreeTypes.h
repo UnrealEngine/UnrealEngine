@@ -51,6 +51,13 @@ template <> struct TIsValidVariadicFunctionArg<FBlackboard::FKey>
 };
 #endif
 
+#if WITH_EDITORONLY_DATA
+namespace UE::BehaviorTree::Messages
+{
+	extern AIMODULE_API FText BlackboardNotSet;
+}
+#endif // WITH_EDITORONLY_DATA
+
 enum class EBlackboardNotificationResult : uint8
 {
 	RemoveObserver,

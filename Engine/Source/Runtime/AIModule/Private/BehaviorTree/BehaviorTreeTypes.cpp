@@ -24,6 +24,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BehaviorTreeTypes)
 
+#if WITH_EDITORONLY_DATA
+FText UE::BehaviorTree::Messages::BlackboardNotSet(NSLOCTEXT("BehaviorTree", "BlackboardNotSet", "Blackboard not set"));
+#endif
+
 //----------------------------------------------------------------------//
 // FBehaviorTreeInstance
 //----------------------------------------------------------------------//
