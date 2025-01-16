@@ -25,19 +25,6 @@ public:
 	void Bind(const FShaderParameterMap& ParameterMap)
 	{
 		FNiagaraVertexFactoryShaderParametersBase::Bind(ParameterMap);
-
-		NumCutoutVerticesPerFrame.Bind(ParameterMap, TEXT("NumCutoutVerticesPerFrame"));
-		CutoutGeometry.Bind(ParameterMap, TEXT("CutoutGeometry"));
-
-		//  		NiagaraParticleDataInt.Bind(ParameterMap, TEXT("NiagaraParticleDataInt"));
-		//  		Int32DataOffset.Bind(ParameterMap, TEXT("NiagaraInt32DataOffset"));
-		//  		Int32DataStride.Bind(ParameterMap, TEXT("NiagaraInt3DataStride"));
-
-		ParticleAlignmentMode.Bind(ParameterMap, TEXT("ParticleAlignmentMode"));
-		ParticleFacingMode.Bind(ParameterMap, TEXT("ParticleFacingMode"));
-
-		SortedIndices.Bind(ParameterMap, TEXT("SortedIndices"));
-		SortedIndicesOffset.Bind(ParameterMap, TEXT("SortedIndicesOffset"));
 	}
 
 	void GetElementShaderBindings(
@@ -55,37 +42,8 @@ public:
 
 		const FNiagaraSpriteVertexFactory* SpriteVF = static_cast<const FNiagaraSpriteVertexFactory*>(VertexFactory);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FNiagaraSpriteUniformParameters>(), SpriteVF->GetSpriteUniformBuffer());
-
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FNiagaraSpriteVFLooseParameters>(), SpriteVF->LooseParameterUniformBuffer);
-
-		ShaderBindings.Add(NumCutoutVerticesPerFrame, SpriteVF->GetNumCutoutVerticesPerFrame());
-		FRHIShaderResourceView* NullSRV = GFNiagaraNullCutoutVertexBuffer.VertexBufferSRV;
-		ShaderBindings.Add(CutoutGeometry, SpriteVF->GetCutoutGeometrySRV() ? SpriteVF->GetCutoutGeometrySRV() : NullSRV);
-
-		ShaderBindings.Add(ParticleAlignmentMode, SpriteVF->GetAlignmentMode());
-		ShaderBindings.Add(ParticleFacingMode, SpriteVF->GetFacingMode());
-
-		ShaderBindings.Add(SortedIndices, SpriteVF->GetSortedIndicesSRV() ? SpriteVF->GetSortedIndicesSRV() : GFNiagaraNullSortedIndicesVertexBuffer.VertexBufferSRV.GetReference());
-		ShaderBindings.Add(SortedIndicesOffset, SpriteVF->GetSortedIndicesOffset());
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FNiagaraSpriteVFLooseParameters>(), SpriteVF->GetLooseParameterUniformBuffer());
 	}
-
-private:
-
-	LAYOUT_FIELD(FShaderParameter, NumCutoutVerticesPerFrame);
-
-	LAYOUT_FIELD(FShaderParameter, ParticleAlignmentMode);
-	LAYOUT_FIELD(FShaderParameter, ParticleFacingMode);
-
-	LAYOUT_FIELD(FShaderResourceParameter, CutoutGeometry);
-
-
-	//  	LAYOUT_FIELD(FShaderResourceParameter, NiagaraParticleDataInt);
-	//  	LAYOUT_FIELD(FShaderParameter, Int32DataOffset);
-	//  	LAYOUT_FIELD(FShaderParameter, Int32DataStride);
-
-	LAYOUT_FIELD(FShaderResourceParameter, SortedIndices);
-	LAYOUT_FIELD(FShaderParameter, SortedIndicesOffset);
-
 };
 
 IMPLEMENT_TYPE_LAYOUT(FNiagaraSpriteVertexFactoryShaderParametersVS);

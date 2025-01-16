@@ -92,7 +92,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT( FNiagaraSpriteUniformParameters, NIAGARAVE
 typedef TUniformBufferRef<FNiagaraSpriteUniformParameters> FNiagaraSpriteUniformBufferRef;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNiagaraSpriteVFLooseParameters, NIAGARAVERTEXFACTORIES_API)
-	SHADER_PARAMETER(uint32, NumCutoutVerticesPerFrame)
+	SHADER_PARAMETER(uint32, CutoutParameters)
 	SHADER_PARAMETER(uint32, NiagaraFloatDataStride)
 	SHADER_PARAMETER(uint32, ParticleAlignmentMode)
 	SHADER_PARAMETER(uint32, ParticleFacingMode)
@@ -117,27 +117,8 @@ class FNiagaraSpriteVertexFactory : public FNiagaraVertexFactoryBase
 public:
 
 	/** Default constructor. */
-	FNiagaraSpriteVertexFactory(ENiagaraVertexFactoryType InType, ERHIFeatureLevel::Type InFeatureLevel )
-		: FNiagaraVertexFactoryBase(InType, InFeatureLevel)
-		, LooseParameterUniformBuffer(nullptr)
-		, NumCutoutVerticesPerFrame(0)
-		, CutoutGeometrySRV(nullptr)
-		, AlignmentMode(0)
-		, FacingMode(0)
-		, SortedIndicesSRV(nullptr)
-		, SortedIndicesOffset(0)
-	{}
-
-	FNiagaraSpriteVertexFactory()
-		: FNiagaraVertexFactoryBase(NVFT_MAX, ERHIFeatureLevel::Num)
-		, LooseParameterUniformBuffer(nullptr)
-		, NumCutoutVerticesPerFrame(0)
-		, CutoutGeometrySRV(nullptr)
-		, AlignmentMode(0)
-		, FacingMode(0)
-		, SortedIndicesSRV(nullptr)
-		, SortedIndicesOffset(0)
-	{}
+	FNiagaraSpriteVertexFactory(ENiagaraVertexFactoryType InType, ERHIFeatureLevel::Type InFeatureLevel ) : FNiagaraVertexFactoryBase(InType, InFeatureLevel) {}
+	FNiagaraSpriteVertexFactory() : FNiagaraVertexFactoryBase(NVFT_MAX, ERHIFeatureLevel::Num) {}
 
 	// FRenderResource interface.
 	NIAGARAVERTEXFACTORIES_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -161,29 +142,17 @@ public:
 
 	NIAGARAVERTEXFACTORIES_API void SetTexCoordBuffer(const FVertexBuffer* InTexCoordBuffer);
 	
-	/**
-	 * Set the uniform buffer for this vertex factory.
-	 */
-	FORCEINLINE void SetSpriteUniformBuffer( const FNiagaraSpriteUniformBufferRef& InSpriteUniformBuffer )
-	{
-		SpriteUniformBuffer = InSpriteUniformBuffer;
-	}
+	void SetSpriteUniformBuffer(const FNiagaraSpriteUniformBufferRef& InSpriteUniformBuffer ) {SpriteUniformBuffer = InSpriteUniformBuffer; }
+	FRHIUniformBuffer* GetSpriteUniformBuffer() const { return SpriteUniformBuffer; }
 
-	/**
-	 * Retrieve the uniform buffer for this vertex factory.
-	 */
-	FORCEINLINE FRHIUniformBuffer* GetSpriteUniformBuffer() const
+	void SetCutoutParameters(bool bUseSubImage, int32 InNumCutoutVertexPerSubImage)
 	{
-		return SpriteUniformBuffer;
+		check((InNumCutoutVertexPerSubImage & 1) == 0);
+		CutoutParameters = InNumCutoutVertexPerSubImage | (bUseSubImage ? 1 : 0);
 	}
+	uint32 GetCutoutParameters() const { return CutoutParameters; }
 
-	void SetCutoutParameters(int32 InNumCutoutVerticesPerFrame, FRHIShaderResourceView* InCutoutGeometrySRV)
-	{
-		NumCutoutVerticesPerFrame = InNumCutoutVerticesPerFrame;
-		CutoutGeometrySRV = InCutoutGeometrySRV;
-	}
-
-	inline int32 GetNumCutoutVerticesPerFrame() const { return NumCutoutVerticesPerFrame; }
+	void SetCutoutGeometry(FRHIShaderResourceView* InCutoutGeometrySRV) { CutoutGeometrySRV = InCutoutGeometrySRV; }
 	inline FRHIShaderResourceView* GetCutoutGeometrySRV() const { return CutoutGeometrySRV; }
 
 	void SetSortedIndices(const FShaderResourceViewRHIRef& InSortedIndicesSRV, uint32 InSortedIndicesOffset)
@@ -192,41 +161,19 @@ public:
 		SortedIndicesOffset = InSortedIndicesOffset;
 	}
 
-	FORCEINLINE FRHIShaderResourceView* GetSortedIndicesSRV() const
-	{
-		return SortedIndicesSRV;
-	}
+	FRHIShaderResourceView* GetSortedIndicesSRV() const { return SortedIndicesSRV; }
+	int32 GetSortedIndicesOffset() const { return SortedIndicesOffset; }
 
-	FORCEINLINE int32 GetSortedIndicesOffset() const
-	{
-		return SortedIndicesOffset;
-	}
+	void SetFacingMode(uint32 InMode) { FacingMode = InMode; }
+	uint32 GetFacingMode() const { return FacingMode; }
 
-	void SetFacingMode(uint32 InMode)
-	{
-		FacingMode = InMode;
-	}
+	void SetAlignmentMode(uint32 InMode) { AlignmentMode = InMode; }
+	uint32 GetAlignmentMode() const { return AlignmentMode; }
 
-	uint32 GetFacingMode() const
-	{
-		return FacingMode;
-	}
+	void SetVertexBufferOverride(const FVertexBuffer* InVertexBufferOverride) { VertexBufferOverride = InVertexBufferOverride; }
 
-	void SetAlignmentMode(uint32 InMode)
-	{
-		AlignmentMode = InMode;
-	}
-
-	uint32 GetAlignmentMode() const
-	{
-		return AlignmentMode;
-	}
-
-	void SetVertexBufferOverride(const FVertexBuffer* InVertexBufferOverride)
-	{
-		VertexBufferOverride = InVertexBufferOverride;
-	}
-	FUniformBufferRHIRef LooseParameterUniformBuffer;
+	void SetLooseParameterUniformBuffer(FUniformBufferRHIRef InBuffer) { LooseParameterUniformBuffer = InBuffer; }
+	FRHIUniformBuffer* GetLooseParameterUniformBuffer() const { return LooseParameterUniformBuffer; }
 
 protected:
 	/** Initialize streams for this vertex factory. */
@@ -234,16 +181,16 @@ protected:
 
 private:
 
-	const FVertexBuffer* VertexBufferOverride = nullptr;
+	const FVertexBuffer*		VertexBufferOverride = nullptr;
+	FUniformBufferRHIRef		LooseParameterUniformBuffer;
 
 	/** Uniform buffer with sprite parameters. */
-	FUniformBufferRHIRef SpriteUniformBuffer;
+	FUniformBufferRHIRef		SpriteUniformBuffer;
+	uint32						CutoutParameters = 0;
+	FShaderResourceViewRHIRef	CutoutGeometrySRV;
+	uint32						AlignmentMode = 0;
+	uint32						FacingMode = 0;
 
-	int32 NumCutoutVerticesPerFrame;
-	FShaderResourceViewRHIRef CutoutGeometrySRV;
-	uint32 AlignmentMode;
-	uint32 FacingMode;
-
-	FShaderResourceViewRHIRef SortedIndicesSRV;
-	uint32 SortedIndicesOffset;
+	FShaderResourceViewRHIRef	SortedIndicesSRV;
+	uint32						SortedIndicesOffset = 0;
 };

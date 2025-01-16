@@ -515,12 +515,11 @@ void FNiagaraRendererSprites::SetupVertexFactory(FRHICommandListBase& RHICmdList
 	const bool bUseCutout = CutoutVertexBuffer.VertexBufferRHI.IsValid();
 	if (bUseCutout)
 	{
-		if (bUseSubImage)
+		VertexFactory.SetCutoutParameters(bUseSubImage, NumCutoutVertexPerSubImage);
+		VertexFactory.SetCutoutGeometry(CutoutVertexBuffer.VertexBufferSRV);
+		if (bUseSubImage == false)
 		{
-			VertexFactory.SetCutoutParameters(NumCutoutVertexPerSubImage, CutoutVertexBuffer.VertexBufferSRV);
-		}
-		else // Otherwise simply replace the input stream with the single cutout geometry
-		{
+			// Replace the vertex buffer used for cutouts which do not use sub image animation, this is more optimal in the shader
 			VertexFactory.SetVertexBufferOverride(&CutoutVertexBuffer);
 		}
 	}
@@ -868,7 +867,7 @@ void FNiagaraRendererSprites::CreateMeshBatchForView(
 	FMaterialRenderProxy* MaterialRenderProxy = ParticleSpriteRenderData.DynamicDataSprites->Material;
 	check(MaterialRenderProxy);
 
-	VFLooseParams.NumCutoutVerticesPerFrame = VertexFactory.GetNumCutoutVerticesPerFrame();
+	VFLooseParams.CutoutParameters = VertexFactory.GetCutoutParameters();
 	VFLooseParams.CutoutGeometry = VertexFactory.GetCutoutGeometrySRV() ? VertexFactory.GetCutoutGeometrySRV() : GFNiagaraNullCutoutVertexBuffer.VertexBufferSRV.GetReference();
 	VFLooseParams.ParticleAlignmentMode = VertexFactory.GetAlignmentMode();
 	VFLooseParams.ParticleFacingMode = VertexFactory.GetFacingMode();
@@ -903,7 +902,7 @@ void FNiagaraRendererSprites::CreateMeshBatchForView(
 		VFLooseParams.IndirectArgsOffset = 0;
 	}
 
-	VertexFactory.LooseParameterUniformBuffer = FNiagaraSpriteVFLooseParametersRef::CreateUniformBufferImmediate(VFLooseParams, UniformBuffer_SingleFrame);
+	VertexFactory.SetLooseParameterUniformBuffer(FNiagaraSpriteVFLooseParametersRef::CreateUniformBufferImmediate(VFLooseParams, UniformBuffer_SingleFrame));
 
 	MeshBatch.VertexFactory = &VertexFactory;
 	MeshBatch.CastShadow = SceneProxy.CastsDynamicShadow() && bCastShadows;

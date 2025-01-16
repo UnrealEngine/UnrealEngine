@@ -43,21 +43,30 @@ struct FVertexFactoryInput
 	uint InstanceId					: SV_InstanceID;
 };
 
+uint GetCutoutNumVertices()
+{
+	return NiagaraSpriteVFLooseParameters.CutoutParameters & ~0x1;
+}
+
+bool GetCutoutUseSubImage()
+{
+	return (NiagaraSpriteVFLooseParameters.CutoutParameters & 0x1) != 0;
+}
+
 // RHI_RAYTRACING
 #if COMPUTESHADER || RAYHITGROUPSHADER
 FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexIndex)
 {
 	// Different numbers of cutout vertices correspond to different index buffers
 	// For 8 verts, use GSixTriangleParticleIndexBuffer
-	if (NiagaraSpriteVFLooseParameters.NumCutoutVerticesPerFrame == 8)
+	if (GetCutoutNumVertices() == 8)
 	{		
 		FVertexFactoryInput Input;
 		
 		// Hard coded GSixTriangleParticleIndexBuffer
 		uint IndexBuffer[18] = { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7 };
 		uint VertexId = IndexBuffer[(TriangleIndex * 3 + VertexIndex) % 18];
-		float2 TexCoords[4] = { float2(0.0f, 0.0f), float2(0.0f, 1.0f), float2(1.0f, 1.0f), float2(1.0f, 0.0f) };
-		Input.TexCoord = TexCoords[VertexId];
+		Input.TexCoord = NiagaraSpriteVFLooseParameters.CutoutGeometry[VertexId];
 		Input.VertexId = VertexId;
 		Input.InstanceId = TriangleIndex / 6;
 	
@@ -70,8 +79,15 @@ FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexI
 		
 		uint IndexBuffer[6] = { 0, 2, 3, 0, 1, 2 };
 		uint VertexId = IndexBuffer[(TriangleIndex * 3 + VertexIndex) % 6];
-		float2 TexCoords[4] = { float2(0.0f, 0.0f), float2(0.0f, 1.0f), float2(1.0f, 1.0f), float2(1.0f, 0.0f) };
-		Input.TexCoord = TexCoords[VertexId];
+		if (GetCutoutNumVertices() > 0)
+		{
+			Input.TexCoord = NiagaraSpriteVFLooseParameters.CutoutGeometry[VertexId];
+		}
+		else
+		{
+			float2 TexCoords[4] = { float2(0.0f, 0.0f), float2(0.0f, 1.0f), float2(1.0f, 1.0f), float2(1.0f, 0.0f) };
+			Input.TexCoord = TexCoords[VertexId];
+		}
 		Input.VertexId = VertexId;
 		Input.InstanceId = TriangleIndex / 2;
 	
@@ -85,7 +101,9 @@ FVertexFactoryInput LoadVertexFactoryInputForDynamicUpdate(uint TriangleIndex, i
 }
 uint GetNumRayTracingDynamicMeshVerticesIndirect()
 {
-	return 6 * NiagaraSpriteVFLooseParameters.IndirectArgsBuffer[NiagaraSpriteVFLooseParameters.IndirectArgsOffset + 1];
+	const uint NumVertices = NiagaraSpriteVFLooseParameters.IndirectArgsBuffer[NiagaraSpriteVFLooseParameters.IndirectArgsOffset + 0];
+	const uint NumInstances = NiagaraSpriteVFLooseParameters.IndirectArgsBuffer[NiagaraSpriteVFLooseParameters.IndirectArgsOffset + 1];
+	return NumVertices * NumInstances;
 }
 #endif
 
@@ -656,10 +674,11 @@ void ComputeBillboardUVs(FVertexFactoryInput Input, float2 ParticleSize, float S
 {
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM4
 	BRANCH
-	if (NiagaraSpriteVFLooseParameters.NumCutoutVerticesPerFrame > 0)
+	if (GetCutoutUseSubImage())
 	{
 		// Avoid uint divide which is extremely slow on GCN
-		const uint VertexIndexMask = NiagaraSpriteVFLooseParameters.NumCutoutVerticesPerFrame == 8 ? 7 : 3; // BVC_FourVertices || BVC_EightVertices
+		const uint NumCutOutVertices = GetCutoutNumVertices();
+		const uint VertexIndexMask = NumCutOutVertices == 8 ? 7 : 3; // BVC_FourVertices || BVC_EightVertices
 		uint CutoutVertexIndex = Input.VertexId & VertexIndexMask;
 		const float NumFrames = NiagaraSpriteVF.SubImageSize.x * NiagaraSpriteVF.SubImageSize.y;
 		const uint SubImageIndexInt = (uint)fmod(SubImageIndex, NumFrames);
@@ -670,11 +689,11 @@ void ComputeBillboardUVs(FVertexFactoryInput Input, float2 ParticleSize, float S
 		FLATTEN
 		if (UVFlip.x * UVFlip.y < 0.0f)
 		{
-			CutoutVertexIndex = NiagaraSpriteVFLooseParameters.NumCutoutVerticesPerFrame - 1 - CutoutVertexIndex;
+			CutoutVertexIndex = NumCutOutVertices - 1 - CutoutVertexIndex;
 		}
 
 		// Fetch the billboard space positions from the appropriate frame of the preprocessed cutout geometry
-		UVForPosition = NiagaraSpriteVFLooseParameters.CutoutGeometry[SubImageIndexInt * NiagaraSpriteVFLooseParameters.NumCutoutVerticesPerFrame + CutoutVertexIndex];
+		UVForPosition = NiagaraSpriteVFLooseParameters.CutoutGeometry[SubImageIndexInt * NumCutOutVertices + CutoutVertexIndex];
 		UVForTexturingUnflipped = UVForPosition;
 		UVForTexturing = UVForPosition;
 		
@@ -1108,7 +1127,7 @@ float3 VertexFactoryGetPositionForVertexLighting(FVertexFactoryInput Input, FVer
 {
 #if (TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL)
 	// Do per-vertex lighting with particle position instead of vertex position when we're using SubUV cutouts, since the vertex positions vary per-frame which would cause popping
-	return NiagaraSpriteVFLooseParameters.NumCutoutVerticesPerFrame > 0 ? Intermediates.TranslatedWorldPosition : TranslatedWorldPosition;
+	return GetCutoutUseSubImage() ? Intermediates.TranslatedWorldPosition : TranslatedWorldPosition;
 #else
 	return TranslatedWorldPosition;
 #endif
@@ -1343,12 +1362,18 @@ uint VertexFactoryGetPrimitiveId(FVertexFactoryInterpolantsVSToPS Interpolants)
 #if WITH_NIAGARA_VERTEX_FACTORY_EXPORT
 FVertexFactoryInput NiagaraVertexFactoryExport_InitVertexFactoryInput(uint TriangleIndex, int VertexIndex, uint PrimitiveId, uint DrawInstanceId)
 {
+	const uint VertsPerInstance = GetCutoutNumVertices() == 0 ? 6 : ((GetCutoutNumVertices() - 2) * 3);
+	const uint TrisPerInstance = VertsPerInstance / 3;
+	TriangleIndex += TrisPerInstance * DrawInstanceId;
+	VertexIndex += VertsPerInstance * DrawInstanceId;
 	return LoadVertexFactoryInputForHGS(TriangleIndex, VertexIndex);
 }
 
 uint NiagaraVertexFactoryExport_GetIndirectVertexCount()
 {
-	return 6 * NiagaraSpriteVFLooseParameters.IndirectArgsBuffer[NiagaraSpriteVFLooseParameters.IndirectArgsOffset + 1];
+	const uint NumVertices = NiagaraSpriteVFLooseParameters.IndirectArgsBuffer[NiagaraSpriteVFLooseParameters.IndirectArgsOffset + 0];
+	const uint NumInstances = NiagaraSpriteVFLooseParameters.IndirectArgsBuffer[NiagaraSpriteVFLooseParameters.IndirectArgsOffset + 1];
+	return NumVertices * NumInstances;
 }
 
 float3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
