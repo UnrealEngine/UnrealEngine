@@ -410,12 +410,19 @@ bool CSourceProjectWriter::WriteSourceSnippet(const CSourceModule& Module, const
 }
 
 /*
-(FORT-819850) This was added as digests are located in places where the 'path combining' logic of WriteSnippet did not make sense... ie:
+(FORT-819850) This was added as digests for cooked data from plugins, such as 'EntityFrameworkFortnite' or 'GameFeatures', would
+be written out to the wrong location when using the 'WriteSourceSnippet' logic which assumes the target snippet/module
+live under the same root path which is not true for cooked plugin data... ie the above examples would be written out to these locations:
 
-(Module Path:) <root>/CookedBuild/WindowsClient/FortniteGame/Plugins/EntityFrameworkFortnite/Source/BridgeComponent/Verse/
-(Snippet Path:) <root>/CookedBuild/WindowsClient/FortniteGame/Saved/VerseProject/FortniteGame/EntityFrameworkFortnite-BridgeComponent/BridgeComponent.digest.verse
+(Dev build:) <root>\Saved\VerseProject\FortniteGame\CoronadoVerse-CoronadoVerse\CoronadoVerse.digest.verse (wrong!)
+(Dev build:) <root>\CookedBuild\WindowsClient\Saved\VerseProject\FortniteGame\EntityFrameworkFortnite-BridgeComponent\BridgeComponent.digest.verse (wrong!)
 
-So, instead we split the snippet at the 'flat-package-name' and append it to the target directory's path
+So, instead we split the snippet at the 'flat-package-name' and append it to the target directory's path and get correct paths now:
+
+(Dev build:) <root>\CookedBuild\WindowsClient\FortniteGame\Saved\VerseSnapshot\TestDigestLocation\CoronadoVerse-CoronadoVerse\CoronadoVerse.digest.verse"
+(Dev build:) <root>\CookedBuild\WindowsClient\FortniteGame\Saved\VerseSnapshot\TestDigestLocation\EntityFrameworkFortnite-BridgeComponent\BridgeComponent.digest.verse
+
+Note: Shipping builds were not affected by this as they do not snapshot the source digests
 */
 bool CSourceProjectWriter::WriteDigestSnippet(const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir, const CUTF8String& FlatPackageName) const
 {
