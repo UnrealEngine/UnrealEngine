@@ -555,7 +555,27 @@ void SPCGEditorGraphDebugObjectTree::SetDebugObjectFromSelection_OnClicked()
 bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStackFromAnotherEditor(const FPCGStack& InStack)
 {
 	RefreshTree();
-	return SetDebugObjectFromStack(InStack);
+
+	const UPCGGraph* CurrentGraph = PCGEditor.Pin()->GetPCGGraph();
+	if (InStack.GetGraphForCurrentFrame() == CurrentGraph)
+	{
+		return SetDebugObjectFromStack(InStack);
+	}
+	else
+	{
+		// Find first instance that starts with the given stack but has the current graph at its end.
+		for (const FPCGEditorGraphDebugObjectItemPtr& Item : AllGraphItems)
+		{
+			const FPCGStack* ItemStack = Item->GetPCGStack();
+
+			if (ItemStack && ItemStack->BeginsWith(InStack) && ItemStack->GetGraphForCurrentFrame() == CurrentGraph)
+			{
+				return SetDebugObjectFromStack(*ItemStack);
+			}
+		}
+
+		return false;
+	}
 }
 
 bool SPCGEditorGraphDebugObjectTree::SetDebugObjectFromStack(const FPCGStack& InStack)

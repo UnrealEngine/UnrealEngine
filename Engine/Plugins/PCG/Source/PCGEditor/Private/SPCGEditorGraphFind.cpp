@@ -77,7 +77,8 @@ FReply FPCGEditorGraphFindResult::OnClick(TWeakPtr<FPCGEditor> InPCGEditorPtr)
 
 FReply FPCGEditorGraphFindResult::OnDoubleClick(TWeakPtr<FPCGEditor> InPCGEditorPtr)
 {
-	TSharedPtr<FPCGEditor> Editor = InPCGEditorPtr.Pin();
+	TSharedPtr<FPCGEditor> CurrentEditor = InPCGEditorPtr.Pin();
+	TSharedPtr<FPCGEditor> Editor = CurrentEditor;
 
 	if (ParentGraph)
 	{
@@ -87,6 +88,11 @@ FReply FPCGEditorGraphFindResult::OnDoubleClick(TWeakPtr<FPCGEditor> InPCGEditor
 
 	if (Editor)
 	{
+		if (Editor != CurrentEditor && CurrentEditor->GetStackBeingInspected())
+		{
+			Editor->SetStackBeingInspectedFromAnotherEditor(*CurrentEditor->GetStackBeingInspected());
+		}
+
 		if (UEdGraphPin* ResolvedPin = Pin.Get())
 		{
 			Editor->JumpToNode(ResolvedPin->GetOwningNode());
