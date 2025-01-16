@@ -2280,52 +2280,31 @@ namespace UnrealBuildTool
 					IEnumerable<UEBuildTarget> Shared = BuildTargets.Where(x => x.bUseSharedBuildEnvironment);
 					IEnumerable<UEBuildTarget> Unique = BuildTargets.Where(x => !x.bUseSharedBuildEnvironment);
 
-					IEnumerable<UEBuildTarget> SharedEngine = Shared.Where(x => x.ProjectFile == null);
-					IEnumerable<UEBuildTarget> SharedProject = Shared.Except(SharedEngine);
+					IEnumerable<IGrouping<(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType), UEBuildTarget>> ParallelGroups = Shared.GroupBy(x => (x.Platform, x.Configuration, x.TargetType));
 
-					IEnumerable<IGrouping<(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType), UEBuildTarget>> ParallelGroupsEngine = SharedEngine.GroupBy(x => (x.Platform, x.Configuration, x.TargetType));
-					IEnumerable<IGrouping<(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, TargetType TargetType), UEBuildTarget>> ParallelGroupsProject = SharedProject.GroupBy(x => (x.Platform, x.Configuration, x.TargetType));
-
-					// Shared engine targets should be processed before shared project targets
 					// Unique environments can be processed in parallel
 					// Shared environments can be processed in parallel, but each unique combination of Platform\Configuration\TargetType must be processed serially
 					// DebugGame can not be run in parallel with Development
 					// This could be made more async but it's complicated
 
-					Parallel.ForEach(ParallelGroupsEngine.Where(x => x.Key.Configuration != UnrealTargetConfiguration.DebugGame), Group =>
-					{
-						foreach (UEBuildTarget Target in Group)
-						{
-							Gen(Target);
-						}
-					});
-
-					Parallel.ForEach(ParallelGroupsEngine.Where(x => x.Key.Configuration == UnrealTargetConfiguration.DebugGame), Group =>
-					{
-						foreach (UEBuildTarget Target in Group)
-						{
-							Gen(Target);
-						}
-					});
-					
-					Parallel.ForEach(ParallelGroupsProject.Where(x => x.Key.Configuration != UnrealTargetConfiguration.DebugGame), Group =>
-					{
-						foreach (UEBuildTarget Target in Group)
-						{
-							Gen(Target);
-						}
-					});
-
-					Parallel.ForEach(ParallelGroupsProject.Where(x => x.Key.Configuration == UnrealTargetConfiguration.DebugGame), Group =>
-					{
-						foreach (UEBuildTarget Target in Group)
-						{
-							Gen(Target);
-						}
-					});
-
 					Parallel.ForEach(Unique.Where(x => x.Configuration != UnrealTargetConfiguration.DebugGame), Target => Gen(Target));
 					Parallel.ForEach(Unique.Where(x => x.Configuration == UnrealTargetConfiguration.DebugGame), Target => Gen(Target));
+					
+					Parallel.ForEach(ParallelGroups.Where(x => x.Key.Configuration != UnrealTargetConfiguration.DebugGame), Group =>
+					{
+						foreach (UEBuildTarget Target in Group)
+						{
+							Gen(Target);
+						}
+					});
+
+					Parallel.ForEach(ParallelGroups.Where(x => x.Key.Configuration == UnrealTargetConfiguration.DebugGame), Group =>
+					{
+						foreach (UEBuildTarget Target in Group)
+						{
+							Gen(Target);
+						}
+					});
 				}
 			}
 		}
