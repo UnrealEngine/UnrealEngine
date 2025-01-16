@@ -42,6 +42,24 @@ void FSpeedTreeWindNullUniformBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 
 static TGlobalResource< FSpeedTreeWindNullUniformBuffer > GSpeedTreeWindNullUniformBuffer;
 
+class FGPUSkinPassThroughFactoryNullUniformBuffer : public TUniformBuffer<FGPUSkinPassThroughFactoryLooseParameters>
+{
+	typedef TUniformBuffer<FGPUSkinPassThroughFactoryLooseParameters> Super;
+public:
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+	{
+		FGPUSkinPassThroughFactoryLooseParameters Parameters;
+		Parameters.FrameNumber = -1;
+		Parameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
+		Parameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
+		Parameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
+		SetContentsNoUpdate(Parameters);
+		Super::InitRHI(RHICmdList);
+	}
+};
+
+static TGlobalResource<FGPUSkinPassThroughFactoryNullUniformBuffer> GGPUSkinPassThroughFactoryNullUniformBuffer;
+
 void FLocalVertexFactoryShaderParametersBase::Bind(const FShaderParameterMap& ParameterMap)
 {
 	LODParameter.Bind(ParameterMap, TEXT("SpeedTreeLODInfo"));
@@ -49,8 +67,6 @@ void FLocalVertexFactoryShaderParametersBase::Bind(const FShaderParameterMap& Pa
 }
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryUniformShaderParameters, "LocalVF");
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryLooseParameters, "LocalVFLooseParameters");
-
 
 void GetLocalVFUniformShaderParameters(
 	FLocalVertexFactoryUniformShaderParameters& UniformParameters,
@@ -133,7 +149,7 @@ void FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(
 {
 	const auto* LocalVertexFactory = static_cast<const FLocalVertexFactory*>(VertexFactory);
 	
-	if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+	if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || IsStaticLightingAllowed())
 	{
 		if (!VertexFactoryUniformBuffer)
 		{
@@ -198,14 +214,17 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 	ShaderBindings.Add(IsGPUSkinPassThrough, (uint32)(LocalVertexFactory->bGPUSkinPassThrough ? 1 : 0));
 	if (LocalVertexFactory->bGPUSkinPassThrough)
 	{
+		const FGPUSkinPassthroughVertexFactory* GPUSkinPassthroughVF = static_cast<const FGPUSkinPassthroughVertexFactory*>(LocalVertexFactory);
 		// Bind vertex streams.
-		static_cast<FGPUSkinPassthroughVertexFactory const*>(LocalVertexFactory)->GetOverrideVertexStreams(VertexStreams);
+		GPUSkinPassthroughVF->GetOverrideVertexStreams(VertexStreams);
 
 		// Bind the vertex factory uniform buffer.
-		if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel))
+		if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || IsStaticLightingAllowed())
 		{
 			ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
 		}
+
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), GPUSkinPassthroughVF->LooseParametersUniformBuffer);
 	}
 	else
 	{
@@ -223,9 +242,9 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 			VertexFactoryUniformBuffer,
 			ShaderBindings,
 			VertexStreams);
-	}
 
-	ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryLooseParameters>(), LocalVertexFactory->LooseParametersUniformBuffer);
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), GGPUSkinPassThroughFactoryNullUniformBuffer);
+	}
 }
 
 /**
@@ -411,18 +430,11 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	const int32 DefaultBaseVertexIndex = 0;
 	const int32 DefaultPreSkinBaseVertexIndex = 0;
 
-	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || bCanUseGPUScene)
+	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsStaticLightingAllowed()) // for LODLightmapDataIndex
 	{
 		SCOPED_LOADTIMER(FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer);
 		UniformBuffer = CreateLocalVFUniformBuffer(this, Data.LODLightmapDataIndex, nullptr, DefaultBaseVertexIndex, DefaultPreSkinBaseVertexIndex);
 	}
-
-	FLocalVertexFactoryLooseParameters LooseParameters;
-	LooseParameters.FrameNumber = -1;
-	LooseParameters.GPUSkinPassThroughPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
-	LooseParameters.GPUSkinPassThroughPreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
-	LooseParameters.GPUSkinPassThroughPreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
-	LooseParametersUniformBuffer = TUniformBufferRef<FLocalVertexFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 
 	check(IsValidRef(GetDeclaration()));
 }

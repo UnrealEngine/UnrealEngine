@@ -27,13 +27,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryUniformShaderParameters,
 	SHADER_PARAMETER_SRV(Buffer<float4>, VertexFetch_ColorComponentsBuffer)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryLooseParameters,)
-	SHADER_PARAMETER(uint32, FrameNumber)
-	SHADER_PARAMETER_SRV(Buffer<float>, GPUSkinPassThroughPositionBuffer)
-	SHADER_PARAMETER_SRV(Buffer<float>, GPUSkinPassThroughPreviousPositionBuffer)
-	SHADER_PARAMETER_SRV(Buffer<float4>, GPUSkinPassThroughPreSkinnedTangentBuffer)
-END_GLOBAL_SHADER_PARAMETER_STRUCT()
-
 extern ENGINE_API void GetLocalVFUniformShaderParameters(
 	FLocalVertexFactoryUniformShaderParameters& UniformParameters,
 	const class FLocalVertexFactory* VertexFactory, 
@@ -105,7 +98,6 @@ public:
 	virtual void ReleaseRHI() override
 	{
 		UniformBuffer.SafeRelease();
-		LooseParametersUniformBuffer.SafeRelease();
 		FVertexFactory::ReleaseRHI();
 	}
 
@@ -193,8 +185,7 @@ protected:
 
 	FDataType Data;
 	TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> UniformBuffer;
-	TUniformBufferRef<FLocalVertexFactoryLooseParameters> LooseParametersUniformBuffer;
-
+	
 	int32 ColorStreamIndex;
 
 	bool bGPUSkinPassThrough = false;

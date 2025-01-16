@@ -1285,6 +1285,8 @@ IMPLEMENT_GPUSKINNING_VERTEX_FACTORY_TYPE(TGPUSkinAPEXClothVertexFactory, "/Engi
 );
 
 
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinPassThroughFactoryLooseParameters, "GPUSkinPassThroughVFLooseParameters");
+
 /*-----------------------------------------------------------------------------
 FGPUSkinPassthroughVertexFactory
 -----------------------------------------------------------------------------*/
@@ -1373,6 +1375,13 @@ void FGPUSkinPassthroughVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		VertexAttributesToBind |= EVertexAttributeFlags::Tangent;
 	}
 
+	FGPUSkinPassThroughFactoryLooseParameters LooseParameters;
+	LooseParameters.FrameNumber = -1;
+	LooseParameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
+	LooseParameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
+	LooseParameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
+	LooseParametersUniformBuffer = TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
+
 	FLocalVertexFactory::InitRHI(RHICmdList);
 }
 
@@ -1398,11 +1407,11 @@ void FGPUSkinPassthroughVertexFactory::UpdateLooseUniformBuffer(FRHICommandListB
 	FRHIShaderResourceView* PositionSRV = SRVs[EShaderResource::Position] != nullptr ? SRVs[EShaderResource::Position] : (FRHIShaderResourceView*)InSourceVertexFactory->GetPositionsSRV();
 	FRHIShaderResourceView* PrevPositionSRV = SRVs[EShaderResource::PreviousPosition] != nullptr ? SRVs[EShaderResource::PreviousPosition] : PositionSRV;
 
-	FLocalVertexFactoryLooseParameters Parameters;
+	FGPUSkinPassThroughFactoryLooseParameters Parameters;
 	Parameters.FrameNumber = InFrameNumber;
-	Parameters.GPUSkinPassThroughPositionBuffer = PositionSRV;
-	Parameters.GPUSkinPassThroughPreviousPositionBuffer = PrevPositionSRV;
-	Parameters.GPUSkinPassThroughPreSkinnedTangentBuffer = InSourceVertexFactory->GetTangentsSRV();
+	Parameters.PositionBuffer = PositionSRV;
+	Parameters.PreviousPositionBuffer = PrevPositionSRV;
+	Parameters.PreSkinnedTangentBuffer = InSourceVertexFactory->GetTangentsSRV();
 	LooseParametersUniformBuffer.UpdateUniformBufferImmediate(RHICmdList, Parameters);
 }
 

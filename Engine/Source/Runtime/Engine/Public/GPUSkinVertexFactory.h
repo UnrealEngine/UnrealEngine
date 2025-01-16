@@ -728,6 +728,12 @@ protected:
 	FGPUSkinAPEXClothDataType* ClothDataPtr = nullptr;
 };
 
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinPassThroughFactoryLooseParameters,)
+	SHADER_PARAMETER(uint32, FrameNumber)
+	SHADER_PARAMETER_SRV(Buffer<float>, PositionBuffer)
+	SHADER_PARAMETER_SRV(Buffer<float>, PreviousPositionBuffer)
+	SHADER_PARAMETER_SRV(Buffer<float4>, PreSkinnedTangentBuffer)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /**
  * Vertex factory with vertex stream components for GPU-skinned streams.
@@ -797,8 +803,16 @@ public:
 
 	void GetOverrideVertexStreams(FVertexInputStreamArray& VertexStreams) const;
 
+public:
+	TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters> LooseParametersUniformBuffer;
+
 private:
 	void InitRHI(FRHICommandListBase& RHICmdList) override;
+	void ReleaseRHI() override
+	{
+		LooseParametersUniformBuffer.SafeRelease();
+		FLocalVertexFactory::ReleaseRHI();
+	}
 	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList, FGPUBaseSkinVertexFactory const* InSourceVertexFactory);
 	void UpdateLooseUniformBuffer(FRHICommandListBase& RHICmdList, FGPUBaseSkinVertexFactory const* InSourceVertexFactory, uint32 InFrameNumber);
 	
