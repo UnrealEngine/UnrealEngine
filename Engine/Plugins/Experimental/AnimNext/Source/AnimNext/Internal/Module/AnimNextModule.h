@@ -72,7 +72,12 @@ protected:
 	friend UE::AnimNext::FAnimNextModuleImpl;
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend struct UE::AnimNext::FParametersProxy;
+	friend FAnimNextModuleInstance;
 
+	// All components that are required on startup for this module
+	UPROPERTY()
+	TArray<TObjectPtr<UScriptStruct>> RequiredComponents;
+	
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FAnimNextGraphState DefaultState_DEPRECATED;

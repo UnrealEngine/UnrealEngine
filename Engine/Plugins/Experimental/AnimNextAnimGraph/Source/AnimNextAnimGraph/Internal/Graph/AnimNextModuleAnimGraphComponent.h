@@ -15,10 +15,7 @@ struct FAnimNextModuleAnimGraphComponent : public FAnimNextModuleInstanceCompone
 {
 	GENERATED_BODY()
 
-	ANIMNEXT_DECLARE_MODULE_INSTANCE_COMPONENT(FAnimNextModuleAnimGraphComponent);
-
 	FAnimNextModuleAnimGraphComponent() = default;
-	explicit FAnimNextModuleAnimGraphComponent(FAnimNextModuleInstance& InOwnerInstance);
 
 	TWeakPtr<FAnimNextGraphInstance> AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextGraphInstance* InParentInstance = nullptr, FName InEntryPoint = NAME_None);
 

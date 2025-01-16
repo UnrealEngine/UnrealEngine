@@ -235,6 +235,17 @@ void FAnimNextModuleInstance::Initialize()
 		// Now initialize the 'instance', cache memory handles etc. in the context
 		VM->InitializeInstance(ExtendedExecuteContext);
 
+		// Allocate compiled-in module components
+		for(UScriptStruct* ComponentStruct : Module->RequiredComponents)
+		{
+			const FName ComponentName = ComponentStruct->GetFName();
+			const int32 ComponentNameHash = GetTypeHash(ComponentName);
+
+			TInstancedStruct<FAnimNextModuleInstanceComponent> Component(ComponentStruct);
+			Component.GetMutable<FAnimNextModuleInstanceComponent>().Initialize(*this);
+			AddComponentInternal(ComponentNameHash, ComponentName, MoveTemp(Component));
+		}
+
 		// Just pause now if we arent needing an initial update
 		if(InitMethod == EAnimNextModuleInitMethod::None)
 		{

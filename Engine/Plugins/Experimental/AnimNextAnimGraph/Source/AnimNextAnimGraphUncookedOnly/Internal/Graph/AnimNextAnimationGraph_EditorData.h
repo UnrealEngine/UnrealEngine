@@ -64,9 +64,6 @@ public:
 	UAnimNextAnimationGraphEntry* AddAnimationGraph(FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 protected:
-	// IRigVMClientHost interface
-	virtual void RecompileVM() override;
-
 	// UAnimNextRigVMAssetEditorData interface
 	virtual TSubclassOf<URigVMController> GetControllerClass() const override { return UAnimNextController::StaticClass(); }
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
@@ -74,7 +71,10 @@ protected:
 	virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const override;
 	virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 	virtual void InitializeAssetUserData() override;
-	virtual void GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) override;
+	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
+	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) override;
+	virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& InOutGraphs) override;
+	virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) override;
 
 	// Super overrides
 	virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const override;

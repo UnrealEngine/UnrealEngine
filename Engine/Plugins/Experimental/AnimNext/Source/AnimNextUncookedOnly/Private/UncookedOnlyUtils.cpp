@@ -69,7 +69,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNext
 
 	// Gather programmatic variables regenerated each compile
 	TArray<FAnimNextProgrammaticVariable> ProgrammaticVariables;
-	EditorData->GetProgrammaticVariables(InSettings, ProgrammaticVariables);
+	EditorData->OnPreCompileGetProgrammaticVariables(InSettings, ProgrammaticVariables);
 
 	struct FStructEntryInfo
 	{

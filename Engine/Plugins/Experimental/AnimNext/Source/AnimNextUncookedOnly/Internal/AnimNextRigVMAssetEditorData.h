@@ -307,12 +307,25 @@ protected:
 	// Override to allow assets to prevent certain entries being created
 	virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const { return true; }
 
-	// Allows this asset to generate variables to be injected at compilation time, separate method to allow programmatic graphs to use these vars
-	// These variables will be regenerated each compile, and are not saved between compiles
-	virtual void GetProgrammaticVariables(const FRigVMCompileSettings& InSettings, TArray<FAnimNextProgrammaticVariable>& OutVariables) {}
+	// Begin Compilation overrides, in order of operation
 
-	// Allows this asset to generate graphs to be injected at compilation time
-	virtual void GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) {}
+	// Compilation phase 1: Called before RigVM compilation to setup compiler settings and clean our outer asset of compiler-generated data
+	virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) {}
+
+	// Compilation phase 2: Called before RigVM compilation to allow this asset to generate variables to be injected, separate method to allow programmatic graphs to use these vars
+	// These variables will be regenerated each compile, and are not saved between compiles
+	virtual void OnPreCompileGetProgrammaticVariables(const FRigVMCompileSettings& InSettings, TArray<FAnimNextProgrammaticVariable>& OutVariables) {}
+
+	// Compilation phase 3: Called before RigVM compilation to allow this asset to generate graphs to be injected
+	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) {}
+
+	// Compilation phase 4: Called before RigVM compilation to allow this asset to process, transform or replace the graphs that will be compiled
+	virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& InOutGraphs) {}
+
+	// Compilation phase 5: Called after RigVM compilation to clean up/finish the compilation process
+	virtual void OnPostCompileCleanup(const FRigVMCompileSettings& InSettings) {}
+
+	// End Compilation overrides
 
 	// Customization point for derived types to transform new asset entries
 	virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const {}
@@ -465,6 +478,9 @@ protected:
 
 	// Remove any programmatic graphs generated during compilation and consign them to the transient package
 	void RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs);
+
+	// Remove any transient graphs in the passed-in array (e.g. generated during compilation) and consign them to the transient package
+	void RemoveTransientGraphs(TArrayView<URigVMGraph*> InGraphs);
 
 	// Handle removing a notify
 	static void HandleRemoveNotify(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase);

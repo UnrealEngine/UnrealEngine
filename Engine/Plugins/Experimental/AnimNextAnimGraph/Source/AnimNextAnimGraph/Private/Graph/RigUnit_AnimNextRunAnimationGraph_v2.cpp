@@ -94,9 +94,6 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 			Hosts.Add(&Adapter);
 		}
 
-		// Ensure we have an injection component, as this node acts as a top-level injection site
-		ModuleInstance.GetComponent<FAnimNextModuleInjectionComponent>();
-
 		// Inject the default graph if there is any (_after_ pin-exposed variables so they cant override it)
 		FGraphInstanceInjectionComponent& HostInjectionComponent = HostInstance.GetComponent<FGraphInstanceInjectionComponent>();
 		FName GraphName;

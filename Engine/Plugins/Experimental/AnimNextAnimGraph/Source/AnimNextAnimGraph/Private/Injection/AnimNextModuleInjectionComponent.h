@@ -21,16 +21,14 @@ struct FAnimNextModuleInjectionComponent : public FAnimNextModuleInstanceCompone
 {
 	GENERATED_BODY()
 
-	ANIMNEXT_DECLARE_MODULE_INSTANCE_COMPONENT(FAnimNextModuleInjectionComponent);
-
 	FAnimNextModuleInjectionComponent() = default;
-	explicit FAnimNextModuleInjectionComponent(FAnimNextModuleInstance& InOwnerInstance);
 
 	// Get the cached injection info for our module 
 	const UE::AnimNext::FInjectionInfo& GetInjectionInfo() const { return InjectionInfo; }
 
 private:
 	// FAnimNextModuleInstanceComponent interface
+	virtual void OnInitialize(FAnimNextModuleInstance& InOwnerInstance) override;
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 
 	void OnInjectionEvent(UE::AnimNext::FInjection_InjectEvent& InEvent);

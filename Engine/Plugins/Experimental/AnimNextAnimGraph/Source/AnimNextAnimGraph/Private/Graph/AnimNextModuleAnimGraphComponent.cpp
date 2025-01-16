@@ -5,11 +5,6 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
 
-FAnimNextModuleAnimGraphComponent::FAnimNextModuleAnimGraphComponent(FAnimNextModuleInstance& InOwnerInstance)
-	: FAnimNextModuleInstanceComponent(InOwnerInstance)
-{
-}
-
 TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextGraphInstance* InParentInstance, FName InEntryPoint)
 {
 	check(InAnimationGraph);

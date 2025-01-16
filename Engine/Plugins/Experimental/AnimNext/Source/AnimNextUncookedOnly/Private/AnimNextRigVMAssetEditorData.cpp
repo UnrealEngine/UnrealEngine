@@ -764,6 +764,15 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
 	FScopedCompilerResults CompilerResults(Asset);
 
+	VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
+	FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
+	Settings.SurpressInfoMessages = false;
+	Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextRigVMAssetEditorData::HandleReportFromCompiler);
+
+	Asset->VMRuntimeSettings = VMRuntimeSettings;
+
+	OnPreCompileAsset(Settings);
+
 	CachedExports.Reset();  // asset variables and other tags will be updated at the end by AssetRegistry->AssetUpdateTags
 
 	bWarningsDuringCompilation = false;
@@ -777,27 +786,22 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
 		TGuardValue<bool> ReentrantGuardOthers(RigVMClient.bSuspendModelNotificationsForOthers, true);
 
-		VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
-		FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
-		Settings.SurpressInfoMessages = false;
-		Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextRigVMAssetEditorData::HandleReportFromCompiler);
-
 		FUtils::RecreateVM(Asset);
 
 		FUtils::CompileVariables(Settings, Asset);
 
-		GetProgrammaticGraphs(Settings, ProgrammaticGraphs);
+		OnPreCompileGetProgrammaticGraphs(Settings, ProgrammaticGraphs);
 		for(URigVMGraph* ProgrammaticGraph : ProgrammaticGraphs)
 		{
 			check(ProgrammaticGraph != nullptr);
 		}
 
-		Asset->VMRuntimeSettings = VMRuntimeSettings;
-
 		FRigVMClient* VMClient = GetRigVMClient();
 
 		TArray<URigVMGraph*> AllGraphs = VMClient->GetAllModels(false, false);
 		AllGraphs.Append(ProgrammaticGraphs);
+
+		OnPreCompileProcessGraphs(Settings, AllGraphs);
 
 		if(AllGraphs.Num() > 0)
 		{
@@ -844,6 +848,10 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 			RemoveProgrammaticGraphs(ProgrammaticGraphs);
 		}
 
+		RemoveTransientGraphs(AllGraphs);
+
+		OnPostCompileCleanup(Settings);
+
 #if WITH_EDITOR
 		//	RefreshBreakpoints(EditorData);
 #endif
@@ -864,6 +872,20 @@ void UAnimNextRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGr
 	{
 		VMClient->RemoveController(Graph);
 		Graph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::RemoveTransientGraphs(TArrayView<URigVMGraph*> InGraphs)
+{
+	FRigVMClient* VMClient = GetRigVMClient();
+	
+	for(URigVMGraph* Graph : InGraphs)
+	{
+		if(Graph->HasAnyFlags(RF_Transient))
+		{
+			VMClient->RemoveController(Graph);
+			Graph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		}
 	}
 }
 

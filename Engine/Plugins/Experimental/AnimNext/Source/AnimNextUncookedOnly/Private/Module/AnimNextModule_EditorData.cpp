@@ -8,6 +8,7 @@
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Entries/AnimNextDataInterfaceEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
+#include "String/ParseTokens.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
@@ -41,11 +42,63 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextModule_EditorDat
 	return Classes;
 }
 
-void UAnimNextModule_EditorData::GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
+void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+
+	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
+
+	Module->RequiredComponents.Empty();
+}
+
+void UAnimNextModule_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
 {
 	using namespace UE::AnimNext::UncookedOnly;
 
 	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UAnimNextModule>(this), OutGraphs);
+}
+
+void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& InOutGraphs)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+
+	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
+
+	// Gather any required components from node metadata
+	for(URigVMGraph* Graph : InOutGraphs)
+	{
+		for(URigVMNode* Node : Graph->GetNodes())
+		{
+			URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(Node);
+			if(TemplateNode == nullptr)
+			{
+				continue;
+			}
+
+			UScriptStruct* Struct = TemplateNode->GetScriptStruct();
+			if(Struct == nullptr)
+			{
+				continue;
+			}
+
+			static FName Metadata_RequiredComponents("RequiredComponents");
+			FString ComponentsString = Struct->GetMetaData(Metadata_RequiredComponents);
+			if(ComponentsString.Len() == 0)
+			{
+				continue;
+			}
+
+			UE::String::ParseTokens(ComponentsString, TEXT(','), [Module](FStringView InToken)
+			{
+				FString StructName(InToken);
+				UScriptStruct* ComponentStruct = FindFirstObject<UScriptStruct>(*StructName);
+				if(ComponentStruct)
+				{
+					Module->RequiredComponents.Add(ComponentStruct);
+				}
+			});
+		}
+	}
 }
 
 void UAnimNextModule_EditorData::CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const

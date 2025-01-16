@@ -23,7 +23,7 @@ struct FAnimNextRunGraphWorkData_v2
 };
 
 /** Runs an animation graph */
-USTRUCT(meta=(DisplayName="Run Graph", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Trait,Stack"))
+USTRUCT(meta=(DisplayName="Run Graph", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Trait,Stack", RequiredComponents="AnimNextModuleInjectionComponent"))
 struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextRunAnimationGraph_v2 : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()

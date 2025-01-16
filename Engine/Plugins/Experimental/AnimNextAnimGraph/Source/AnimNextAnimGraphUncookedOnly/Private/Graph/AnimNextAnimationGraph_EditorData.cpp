@@ -321,7 +321,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 		}
 	}
 
-	FTraitGraph CollectGraphInfo(FRigVMCompileSettings& InSettings, const UAnimNextAnimationGraph* InAnimationGraph, const URigVMGraph* VMGraph, URigVMController* VMController)
+	FTraitGraph CollectGraphInfo(const FRigVMCompileSettings& InSettings, const UAnimNextAnimationGraph* InAnimationGraph, const URigVMGraph* VMGraph, URigVMController* VMController)
 	{
 		const TArray<URigVMNode*>& VMNodes = VMGraph->GetNodes();
 		URigVMUnitNode* VMRootNode = FindRootNode(VMNodes);
@@ -469,253 +469,171 @@ namespace UE::AnimNext::UncookedOnly::Private
 	}
 }
 
-void UAnimNextAnimationGraph_EditorData::RecompileVM()
+void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
 	using namespace UE::AnimNext::UncookedOnly;
-	using namespace UE::AnimNext::UncookedOnly::Private;
 
-	if (bIsCompiling)
-	{
-		return;
-	}
-
-	TGuardValue<bool> CompilingGuard(bIsCompiling, true);
+	InSettings.ASTSettings.bSetupTraits = false; // disable the default implementation of decorators for now
 
 	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
-	FScopedCompilerResults CompilerResults(AnimationGraph);
 
 	// Before we re-compile a graph, we need to release and live instances since we need the metadata we are about to replace
 	// to call trait destructors etc
 	AnimationGraph->FreezeGraphInstances();
 
-	CachedExports.Reset(); // asset variables and other tags will be updated at the end by AssetRegistry->AssetUpdateTags
+	AnimationGraph->EntryPoints.Empty();
+	AnimationGraph->ResolvedRootTraitHandles.Empty();
+	AnimationGraph->ResolvedEntryPoints.Empty();
+	AnimationGraph->ExecuteDefinition = FAnimNextGraphEvaluatorExecuteDefinition();
+	AnimationGraph->SharedDataBuffer.Empty();
+	AnimationGraph->GraphReferencedObjects.Empty();
+	AnimationGraph->GraphReferencedSoftObjects.Empty();
+	AnimationGraph->DefaultEntryPoint = NAME_None;
+}
 
-	bWarningsDuringCompilation = false;
-	bErrorsDuringCompilation = false;
+void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& InOutGraphs)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::AnimNext::UncookedOnly::Private;
 
-	RigGraphDisplaySettings.MinMicroSeconds = RigGraphDisplaySettings.LastMinMicroSeconds = DBL_MAX;
-	RigGraphDisplaySettings.MaxMicroSeconds = RigGraphDisplaySettings.LastMaxMicroSeconds = (double)INDEX_NONE;
+	FRigVMClient* VMClient = GetRigVMClient();
+	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
 
-	TArray<URigVMGraph*> ProgrammaticGraphs;
+	TArray<URigVMGraph*> AnimGraphs;
+	TArray<URigVMGraph*> NonAnimGraphs;
+	for(URigVMGraph* SourceGraph : InOutGraphs)
 	{
-		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
-		TGuardValue<bool> ReentrantGuardOthers(RigVMClient.bSuspendModelNotificationsForOthers, true);
-
-		VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
-		FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
-		Settings.SurpressInfoMessages = false;
-		Settings.ASTSettings.bSetupTraits = false; // disable the default implementation of decorators for now
-		Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextAnimationGraph_EditorData::HandleReportFromCompiler);
-
-		FUtils::RecreateVM(AnimationGraph);
-
-		FUtils::CompileVariables(Settings, AnimationGraph);
-
-		AnimationGraph->VMRuntimeSettings = VMRuntimeSettings;
-		AnimationGraph->EntryPoints.Empty();
-		AnimationGraph->ResolvedRootTraitHandles.Empty();
-		AnimationGraph->ResolvedEntryPoints.Empty();
-		AnimationGraph->ExecuteDefinition = FAnimNextGraphEvaluatorExecuteDefinition();
-		AnimationGraph->SharedDataBuffer.Empty();
-		AnimationGraph->GraphReferencedObjects.Empty();
-		AnimationGraph->GraphReferencedSoftObjects.Empty();
-		AnimationGraph->DefaultEntryPoint = NAME_None;
-
-		FRigVMClient* VMClient = GetRigVMClient();
-
-		GetProgrammaticGraphs(Settings, ProgrammaticGraphs);
-		for(URigVMGraph* ProgrammaticGraph : ProgrammaticGraphs)
+		// We use a temporary graph models to build our final graphs that we'll compile
+		if(SourceGraph->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
 		{
-			check(ProgrammaticGraph != nullptr);
-		}
-	
-		TArray<URigVMGraph*> AllGraphs = VMClient->GetAllModels(false, false);
-		AllGraphs.Append(ProgrammaticGraphs);
-
-		if(AllGraphs.Num() == 0)
-		{
-			return;
-		}
-
-		TArray<URigVMGraph*> AnimGraphs;
-		TArray<URigVMGraph*> NonAnimGraphs;
-		for(URigVMGraph* SourceGraph : AllGraphs)
-		{
-			// We use a temporary graph models to build our final graphs that we'll compile
-			if(SourceGraph->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
+			TMap<UObject*, UObject*> CreatedObjects;
+			FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(SourceGraph, this, NAME_None, RF_Transient);
+			Parameters.CreatedObjects = &CreatedObjects;
+			URigVMGraph* TempGraph = CastChecked<URigVMGraph>(StaticDuplicateObjectEx(Parameters));
+			TempGraph->SetExternalPackage(nullptr);
+			for(URigVMNode* SourceNode : SourceGraph->GetNodes())
 			{
-				TMap<UObject*, UObject*> CreatedObjects;
-				FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(SourceGraph, this, NAME_None, RF_Transient);
-				Parameters.CreatedObjects = &CreatedObjects;
-				URigVMGraph* TempGraph = CastChecked<URigVMGraph>(StaticDuplicateObjectEx(Parameters));
-				TempGraph->SetExternalPackage(nullptr);
-				for(URigVMNode* SourceNode : SourceGraph->GetNodes())
-				{
-					FScopedCompilerResults::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
-				}
-
-				UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(TempGraph));
-				TempGraph->SetFlags(RF_Transient);
-				AnimGraphs.Add(TempGraph);
-			}
-			else
-			{
-				NonAnimGraphs.Add(SourceGraph);
-			}
-		}
-
-		if(AnimGraphs.Num() > 0)
-		{
-			UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(AnimGraphs[0]));
-
-			UE::AnimNext::FTraitWriter TraitWriter;
-
-			FRigVMPinInfoArray LatentPins;
-			TMap<FName, URigVMPin*> LatentPinMapping;
-			TArray<FTraitGraph> TraitGraphs;
-
-			// Build entry points and extract their required latent pins
-			for(const URigVMGraph* AnimGraph : AnimGraphs)
-			{
-				// Gather our trait stacks
-				FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(CollectGraphInfo(Settings, AnimationGraph, AnimGraph, TempController->GetControllerForGraph(AnimGraph)));
-				check(!TraitGraph.TraitStackNodes.IsEmpty());
-
-				FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
-				EntryPoint.EntryPointName = TraitGraph.EntryPoint;
-
-				// Extract latent pins for this graph
-				CollectLatentPins(TraitGraph.TraitStackNodes, LatentPins, LatentPinMapping);
-
-				// Iterate over every trait stack and register our node templates
-				for (FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
-				{
-					NodeMapping.TraitStackNodeHandle = RegisterTraitNodeTemplate(TraitWriter, NodeMapping.DecoratorStackNode);
-				}
-
-				// Find our root node handle, if we have any stack nodes, the first one is our root stack
-				if (TraitGraph.TraitStackNodes.Num() != 0)
-				{
-					EntryPoint.RootTraitHandle = FAnimNextEntryPointHandle(TraitGraph.TraitStackNodes[0].TraitStackNodeHandle);
-				}
+				FScopedCompilerResults::GetLog().NotifyIntermediateObjectCreation(CreatedObjects.FindChecked(SourceNode), SourceNode);
 			}
 
-			// Set default entry point
-			if(AnimationGraph->EntryPoints.Num() > 0)
-			{
-				AnimationGraph->DefaultEntryPoint = AnimationGraph->EntryPoints[0].EntryPointName;
-			}
-
-			// Remove our old root nodes
-			for (FTraitGraph& TraitGraph : TraitGraphs)
-			{
-				URigVMController* GraphController = TempController->GetControllerForGraph(TraitGraph.RootNode->GetGraph());
-				GraphController->RemoveNode(TraitGraph.RootNode, false, false);
-			}
-
-			if(LatentPins.Num() > 0)
-			{
-				// We need a unique method name to match our unique argument list
-				AnimationGraph->ExecuteDefinition = GetGraphEvaluatorExecuteMethod(LatentPins);
-
-				// Add our runtime shim root node
-				URigVMUnitNode* TempShimRootNode = TempController->AddUnitNode(FRigUnit_AnimNextShimRoot::StaticStruct(), FRigUnit_AnimNextShimRoot::EventName, FVector2D::ZeroVector, FString(), false);
-				URigVMUnitNode* GraphEvaluatorNode = TempController->AddUnitNodeWithPins(FRigUnit_AnimNextGraphEvaluator::StaticStruct(), LatentPins, *AnimationGraph->ExecuteDefinition.MethodName, FVector2D::ZeroVector, FString(), false);
-
-				// Link our shim and evaluator nodes together using the execution context
-				TempController->AddLink(
-					TempShimRootNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextShimRoot, ExecuteContext)),
-					GraphEvaluatorNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphEvaluator, ExecuteContext)),
-					false);
-
-				// Link our latent pins
-				for (const FRigVMPinInfo& LatentPin : LatentPins)
-				{
-					TempController->AddLink(
-						LatentPinMapping[LatentPin.Name],
-						GraphEvaluatorNode->FindPin(LatentPin.Name.ToString()),
-						false);
-				}
-			}
-
-			// Write our node shared data
-			TraitWriter.BeginNodeWriting();
-
-			for(FTraitGraph& TraitGraph : TraitGraphs)
-			{
-				for (const FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
-				{
-					WriteTraitProperties(TraitWriter, NodeMapping, TraitGraph.TraitStackNodes);
-				}
-			}
-
-			TraitWriter.EndNodeWriting();
-
-			// Cache our compiled metadata
-			AnimationGraph->SharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
-			AnimationGraph->GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
-			AnimationGraph->GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
-
-			// Populate our runtime metadata
-			AnimationGraph->LoadFromArchiveBuffer(AnimationGraph->SharedDataArchiveBuffer);
-		}
-
-		TArray<URigVMGraph*> GraphsToCompile = MoveTemp(AnimGraphs);
-		GraphsToCompile.Append(NonAnimGraphs);
-
-		UAnimNextController* Controller = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(GraphsToCompile[0]));
-		URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
-		Compiler->Compile(Settings, GraphsToCompile, Controller, AnimationGraph->VM, AnimationGraph->ExtendedExecuteContext, AnimationGraph->GetExternalVariables(), &PinToOperandMap);
-
-		// Initialize right away, in packaged builds we initialize during PostLoad
-		AnimationGraph->VM->Initialize(AnimationGraph->ExtendedExecuteContext);
-		AnimationGraph->GenerateUserDefinedDependenciesData(AnimationGraph->ExtendedExecuteContext);
-
-		// Notable difference with vanilla RigVM host behavior - we init the VM here at the moment as we only have one 'instance'
-		AnimationGraph->InitializeVM(FRigUnit_AnimNextBeginExecution::EventName);
-
-		if (bErrorsDuringCompilation)
-		{
-			if(Settings.SurpressErrors)
-			{
-				Settings.Reportf(EMessageSeverity::Info, AnimationGraph, TEXT("Compilation Errors may be suppressed for AnimNext asset: %s. See VM Compile Settings for more Details"), *AnimationGraph->GetName());
-			}
-		}
-
-		bVMRecompilationRequired = false;
-		if(AnimationGraph->VM)
-		{
-			RigVMCompiledEvent.Broadcast(AnimationGraph, AnimationGraph->VM, AnimationGraph->ExtendedExecuteContext);
-		}
-
-		// Remove the temp anim graphs
-		RemoveProgrammaticGraphs(AnimGraphs);
-
-		// Now that the graph has been re-compiled, re-allocate the previous live instances
-		AnimationGraph->ThawGraphInstances();
-
-#if WITH_EDITOR
-		// Display programmatic graphs
-		if(CVarDumpProgrammaticGraphs.GetValueOnGameThread())
-		{
-			FUtils::OpenProgrammaticGraphs(this, ProgrammaticGraphs);
+			UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(TempGraph));
+			TempGraph->SetFlags(RF_Transient);
+			AnimGraphs.Add(TempGraph);
 		}
 		else
-#endif
 		{
-			RemoveProgrammaticGraphs(ProgrammaticGraphs);
-		}
-
-#if WITH_EDITOR
-		//	RefreshBreakpoints(EditorData);
-#endif
-
-		// Refresh CachedExports, also updates variables at UAnimNextRigVMAssetEditorData::GetAssetRegistryTags
-		if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
-		{
-			AssetRegistry->AssetUpdateTags(GetTypedOuter<UAnimNextAnimationGraph>(), EAssetRegistryTagsCaller::Fast);
+			NonAnimGraphs.Add(SourceGraph);
 		}
 	}
+
+	if(AnimGraphs.Num() > 0)
+	{
+		UAnimNextController* TempController = CastChecked<UAnimNextController>(VMClient->GetOrCreateController(AnimGraphs[0]));
+
+		UE::AnimNext::FTraitWriter TraitWriter;
+
+		FRigVMPinInfoArray LatentPins;
+		TMap<FName, URigVMPin*> LatentPinMapping;
+		TArray<FTraitGraph> TraitGraphs;
+
+		// Build entry points and extract their required latent pins
+		for(const URigVMGraph* AnimGraph : AnimGraphs)
+		{
+			// Gather our trait stacks
+			FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(CollectGraphInfo(InSettings, AnimationGraph, AnimGraph, TempController->GetControllerForGraph(AnimGraph)));
+			check(!TraitGraph.TraitStackNodes.IsEmpty());
+
+			FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
+			EntryPoint.EntryPointName = TraitGraph.EntryPoint;
+
+			// Extract latent pins for this graph
+			CollectLatentPins(TraitGraph.TraitStackNodes, LatentPins, LatentPinMapping);
+
+			// Iterate over every trait stack and register our node templates
+			for (FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
+			{
+				NodeMapping.TraitStackNodeHandle = RegisterTraitNodeTemplate(TraitWriter, NodeMapping.DecoratorStackNode);
+			}
+
+			// Find our root node handle, if we have any stack nodes, the first one is our root stack
+			if (TraitGraph.TraitStackNodes.Num() != 0)
+			{
+				EntryPoint.RootTraitHandle = FAnimNextEntryPointHandle(TraitGraph.TraitStackNodes[0].TraitStackNodeHandle);
+			}
+		}
+
+		// Set default entry point
+		if(AnimationGraph->EntryPoints.Num() > 0)
+		{
+			AnimationGraph->DefaultEntryPoint = AnimationGraph->EntryPoints[0].EntryPointName;
+		}
+
+		// Remove our old root nodes
+		for (FTraitGraph& TraitGraph : TraitGraphs)
+		{
+			URigVMController* GraphController = TempController->GetControllerForGraph(TraitGraph.RootNode->GetGraph());
+			GraphController->RemoveNode(TraitGraph.RootNode, false, false);
+		}
+
+		if(LatentPins.Num() > 0)
+		{
+			// We need a unique method name to match our unique argument list
+			AnimationGraph->ExecuteDefinition = GetGraphEvaluatorExecuteMethod(LatentPins);
+
+			// Add our runtime shim root node
+			URigVMUnitNode* TempShimRootNode = TempController->AddUnitNode(FRigUnit_AnimNextShimRoot::StaticStruct(), FRigUnit_AnimNextShimRoot::EventName, FVector2D::ZeroVector, FString(), false);
+			URigVMUnitNode* GraphEvaluatorNode = TempController->AddUnitNodeWithPins(FRigUnit_AnimNextGraphEvaluator::StaticStruct(), LatentPins, *AnimationGraph->ExecuteDefinition.MethodName, FVector2D::ZeroVector, FString(), false);
+
+			// Link our shim and evaluator nodes together using the execution context
+			TempController->AddLink(
+				TempShimRootNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextShimRoot, ExecuteContext)),
+				GraphEvaluatorNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphEvaluator, ExecuteContext)),
+				false);
+
+			// Link our latent pins
+			for (const FRigVMPinInfo& LatentPin : LatentPins)
+			{
+				TempController->AddLink(
+					LatentPinMapping[LatentPin.Name],
+					GraphEvaluatorNode->FindPin(LatentPin.Name.ToString()),
+					false);
+			}
+		}
+
+		// Write our node shared data
+		TraitWriter.BeginNodeWriting();
+
+		for(FTraitGraph& TraitGraph : TraitGraphs)
+		{
+			for (const FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
+			{
+				WriteTraitProperties(TraitWriter, NodeMapping, TraitGraph.TraitStackNodes);
+			}
+		}
+
+		TraitWriter.EndNodeWriting();
+
+		// Cache our compiled metadata
+		AnimationGraph->SharedDataArchiveBuffer = TraitWriter.GetGraphSharedData();
+		AnimationGraph->GraphReferencedObjects = TraitWriter.GetGraphReferencedObjects();
+		AnimationGraph->GraphReferencedSoftObjects = TraitWriter.GetGraphReferencedSoftObjects();
+
+		// Populate our runtime metadata
+		AnimationGraph->LoadFromArchiveBuffer(AnimationGraph->SharedDataArchiveBuffer);
+	}
+
+	InOutGraphs = MoveTemp(AnimGraphs);
+	InOutGraphs.Append(NonAnimGraphs);
+}
+
+void UAnimNextAnimationGraph_EditorData::OnPostCompileCleanup(const FRigVMCompileSettings& InSettings)
+{
+	using namespace UE::AnimNext::UncookedOnly;
+
+	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+
+	// Now that the graph has been re-compiled, re-allocate the previous live instances
+	AnimationGraph->ThawGraphInstances();
 }
 
 TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextAnimationGraph_EditorData::GetEntryClasses() const
@@ -854,11 +772,11 @@ void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
 	Super::InitializeAssetUserData();
 }
 
-void UAnimNextAnimationGraph_EditorData::GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
+void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs)
 {
 	using namespace UE::AnimNext::UncookedOnly;
 
-	Super::GetProgrammaticGraphs(InSettings, OutGraphs);
+	Super::OnPreCompileGetProgrammaticGraphs(InSettings, OutGraphs);
 
 	// Gather all 'call function' traits and create shim-calls for them.
 	// For the compiler to pick them up if they are not public we need a calling reference to the function from a graph

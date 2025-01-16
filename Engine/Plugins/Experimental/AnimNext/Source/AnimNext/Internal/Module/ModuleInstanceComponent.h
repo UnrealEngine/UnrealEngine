@@ -8,11 +8,6 @@
 struct FAnimNextModuleInstance;
 struct FAnimNextTraitEvent;
 
-// Declares a module instance component and implements the necessary boilerplate
-#define ANIMNEXT_DECLARE_MODULE_INSTANCE_COMPONENT(ComponentType) \
-	static FName StaticComponentName() { return FName(TEXT(#ComponentType)); } \
-	virtual FName GetComponentName() const override { return StaticComponentName(); }
-
 /**
  * FAnimNextModuleInstanceComponent
  *
@@ -25,17 +20,18 @@ struct FAnimNextModuleInstanceComponent
 	GENERATED_BODY()
 
 	FAnimNextModuleInstanceComponent() = default;
-	explicit FAnimNextModuleInstanceComponent(FAnimNextModuleInstance& InOwnerInstance) : OwnerInstance(&InOwnerInstance) {}
 	virtual ~FAnimNextModuleInstanceComponent() {}
 
-	static FName StaticComponentName() { return FName(TEXT("FAnimNextModuleInstanceComponent")); }
-	virtual FName GetComponentName() const { return StaticComponentName(); }
+	ANIMNEXT_API void Initialize(FAnimNextModuleInstance& InOwnerInstance);
 
 	// Returns the owning module instance this component lives on
 	FAnimNextModuleInstance& GetModuleInstance() { return *OwnerInstance; }
 
 	// Returns the owning module instance this component lives on
 	const FAnimNextModuleInstance& GetModuleInstance() const { return *OwnerInstance; }
+
+	// Called when the component is first created to initialize it
+	virtual void OnInitialize(FAnimNextModuleInstance& InOwnerInstance) {}
 
 	// Called during module execution for any events to be handled
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) {}

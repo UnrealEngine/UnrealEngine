@@ -39,10 +39,6 @@ struct FAnimNextNotifyDispatcherComponent : public FAnimNextModuleInstanceCompon
 
 	FAnimNextNotifyDispatcherComponent() = default;
 
-	FAnimNextNotifyDispatcherComponent(FAnimNextModuleInstance& InOwnerInstance)
-		: FAnimNextModuleInstanceComponent(InOwnerInstance)
-	{}
-
 	// FAnimNextModuleInstanceComponent interface
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
 	virtual void OnEndExecution(float InDeltaTime) override;

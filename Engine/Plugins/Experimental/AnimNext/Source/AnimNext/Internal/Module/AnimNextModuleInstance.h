@@ -307,7 +307,7 @@ struct TStructOpsTypeTraits<FAnimNextModuleInstance> : public TStructOpsTypeTrai
 template<typename ComponentType>
 ComponentType& FAnimNextModuleInstance::GetComponent()
 {
-	const FName ComponentName = ComponentType::StaticComponentName();
+	const FName ComponentName = ComponentType::StaticStruct()->GetFName();
 	const int32 ComponentNameHash = GetTypeHash(ComponentName);
 
 	if (ComponentType* Component = static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName)))
@@ -315,13 +315,15 @@ ComponentType& FAnimNextModuleInstance::GetComponent()
 		return *Component;
 	}
 
-	return static_cast<ComponentType&>(AddComponentInternal(ComponentNameHash, ComponentName, TInstancedStruct<ComponentType>::Make(*this)));
+	TInstancedStruct<ComponentType> ComponentStruct = TInstancedStruct<ComponentType>::Make();
+	ComponentStruct.template GetMutable<ComponentType>().Initialize(*this);
+	return static_cast<ComponentType&>(AddComponentInternal(ComponentNameHash, ComponentName, MoveTemp(ComponentStruct)));
 }
 
 template<class ComponentType>
 ComponentType* FAnimNextModuleInstance::TryGetComponent()
 {
-	const FName ComponentName = ComponentType::StaticComponentName();
+	const FName ComponentName = ComponentType::StaticStruct()->GetFName();
 	const int32 ComponentNameHash = GetTypeHash(ComponentName);
 
 	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
@@ -330,7 +332,7 @@ ComponentType* FAnimNextModuleInstance::TryGetComponent()
 template<class ComponentType>
 const ComponentType* FAnimNextModuleInstance::TryGetComponent() const
 {
-	const FName ComponentName = ComponentType::StaticComponentName();
+	const FName ComponentName = ComponentType::StaticStruct()->GetFName();
 	const int32 ComponentNameHash = GetTypeHash(ComponentName);
 
 	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
