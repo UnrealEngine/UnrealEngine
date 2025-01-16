@@ -8,7 +8,7 @@
 #include "IREECompilerRDG.generated.h"
 
 USTRUCT()
-struct FIREECompileRDGArchitectureInfoCPU
+struct FIREECompilerRDGBuildTargetResult
 {
 	GENERATED_BODY()
 
@@ -19,22 +19,19 @@ struct FIREECompileRDGArchitectureInfoCPU
 	FString RelativeDirPath;
 	
 	UPROPERTY()
-	FString SharedLibraryFileName;
+	TArray<FString> SharedLibraryFileNames;
 
 	UPROPERTY()
 	FString VmfbFileName;
-
-	UPROPERTY()
-	FString SharedLibraryEntryPointName;
 };
 
 USTRUCT()
-struct FIREECompileRDGCompilerResultCPU
+struct FIREECompilerRDGResult
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TArray<FIREECompileRDGArchitectureInfoCPU> ArchitectureInfos;
+	TArray<FIREECompilerRDGBuildTargetResult> ArchitectureInfos;
 };
 
 #ifdef WITH_IREE_DRIVER_RDG
@@ -80,7 +77,7 @@ namespace UE::IREE::Compiler::RDG
 		static TUniquePtr<FCompiler> Make(const ITargetPlatform* TargetPlatform);
 
 	public:
-		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FIREECompileRDGCompilerResultCPU& OutCompilerResult);
+		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FIREECompilerRDGResult& OutCompilerResult);
 
 	private:
 		const ITargetPlatform* TargetPlatform;

@@ -242,25 +242,25 @@ private:
 		return iree_ok_status();
 	}
 
-	static iree_status_t QueueFill(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList,const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, const void* Pattern, iree_host_size_t PatternLength, iree_hal_fill_flags_t Flags)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
-	}
+	// static iree_status_t QueueFill(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList,const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, const void* Pattern, iree_host_size_t PatternLength, iree_hal_fill_flags_t Flags)
+	// {
+	// 	UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+	// 	return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
+	// }
 
-	static iree_status_t QueueUpdate(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, const void* SourceBuffer, iree_host_size_t SourceOffset, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, iree_hal_update_flags_t Flags)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
-	}
+	// static iree_status_t QueueUpdate(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, const void* SourceBuffer, iree_host_size_t SourceOffset, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, iree_hal_update_flags_t Flags)
+	// {
+	// 	UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+	// 	return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
+	// }
 
-	static iree_status_t QueueCopy(iree_hal_device_t* device, iree_hal_queue_affinity_t queue_affinity, const iree_hal_semaphore_list_t wait_semaphore_list, const iree_hal_semaphore_list_t signal_semaphore_list, iree_hal_buffer_t* source_buffer, iree_device_size_t source_offset, iree_hal_buffer_t* target_buffer, iree_device_size_t target_offset, iree_device_size_t length, iree_hal_copy_flags_t flags)
-	{
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
-		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
-	}
+	// static iree_status_t QueueCopy(iree_hal_device_t* device, iree_hal_queue_affinity_t queue_affinity, const iree_hal_semaphore_list_t wait_semaphore_list, const iree_hal_semaphore_list_t signal_semaphore_list, iree_hal_buffer_t* source_buffer, iree_device_size_t source_offset, iree_hal_buffer_t* target_buffer, iree_device_size_t target_offset, iree_device_size_t length, iree_hal_copy_flags_t flags)
+	// {
+	// 	UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+	// 	return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
+	// }
 
-	static iree_status_t QueueRead(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_file_t* SourceFile, uint64_t SourceOffset, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, iree_hal_read_flags_t Flags)
+	static iree_status_t QueueRead(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_file_t* SourceFile, uint64_t SourceOffset, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, uint32_t Flags)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		
@@ -277,12 +277,12 @@ private:
 		return LoopStatus;
 	}
 
-	static iree_status_t QueueWrite(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_buffer_t* SourceBuffer, iree_device_size_t SourceOffset, iree_hal_file_t* TargetFile, uint64_t TargetOffset, iree_device_size_t Length, iree_hal_read_flags_t Flags)
+	static iree_status_t QueueWrite(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_buffer_t* SourceBuffer, iree_device_size_t SourceOffset, iree_hal_file_t* TargetFile, uint64_t TargetOffset, iree_device_size_t Length, uint32_t Flags)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
-	static iree_status_t QueueExecute(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_command_buffer_t* CommandBuffer, iree_hal_buffer_binding_table_t BindingTable)
+	static iree_status_t QueueExecute(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_host_size_t CommandBufferCount, iree_hal_command_buffer_t* const* CommandBuffers, iree_hal_buffer_binding_table_t const* BindingTables)
 	{
 		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
 		
@@ -295,30 +295,49 @@ private:
 		// buffers on demand here. When we natively support them we'll still need to
 		// process the binding table prior to submission but that can be done in a
 		// much more lightweight way depending on our concurrency needs.
-		iree_hal_command_buffer_t* TranslatedCommandBuffer = NULL;
+		if (IREE_UNLIKELY(CommandBufferCount > 32)) {
+			// Guard the stack allocation, yuck.
+			return iree_make_status(IREE_STATUS_RESOURCE_EXHAUSTED, "currently limited to a reasonable number of command buffers per submission");
+		}
+
+		iree_hal_command_buffer_t** TranslatedCommandBuffers = (iree_hal_command_buffer_t**)iree_alloca(sizeof(iree_hal_command_buffer_t*) * CommandBufferCount);
 		iree_status_t status = iree_ok_status();
-		if (CommandBuffer != NULL) {
-			if (iree_hal_deferred_command_buffer_isa(CommandBuffer)) {
-				iree_hal_command_buffer_mode_t Mode = iree_hal_command_buffer_mode(CommandBuffer) | IREE_HAL_COMMAND_BUFFER_MODE_ONE_SHOT |
+		for (iree_host_size_t i = 0; i < CommandBufferCount; ++i)
+		{
+			iree_hal_command_buffer_t* CommandBuffer = CommandBuffers[i];
+			if (iree_hal_deferred_command_buffer_isa(CommandBuffers[i]))
+			{
+				iree_hal_command_buffer_t* translated_command_buffer = NULL;
+				iree_hal_buffer_binding_table_t BindingTable = BindingTables ? BindingTables[i] : iree_hal_buffer_binding_table_empty();
+				
+				status = CreateCommandBuffer(
+					BaseDevice,
+					iree_hal_command_buffer_mode(CommandBuffer) | IREE_HAL_COMMAND_BUFFER_MODE_ONE_SHOT |
 						// NOTE: we need to validate if a binding table is provided as the
 						// bindings were not known when it was originally recorded.
-						(iree_hal_buffer_binding_table_is_empty(BindingTable) ? IREE_HAL_COMMAND_BUFFER_MODE_UNVALIDATED : 0);
-				iree_hal_command_category_t Categories = iree_hal_command_buffer_allowed_categories(CommandBuffer);
-				iree_host_size_t BindingCapacity = 0;
+						(iree_hal_buffer_binding_table_is_empty(BindingTable) ? IREE_HAL_COMMAND_BUFFER_MODE_UNVALIDATED : 0),
+					iree_hal_command_buffer_allowed_categories(CommandBuffer),
+					QueueAffinity, /*binding_capacity=*/0, &translated_command_buffer);
 
-				status = CreateCommandBuffer(BaseDevice, Mode, Categories, QueueAffinity, BindingCapacity, &TranslatedCommandBuffer);
-				if (iree_status_is_ok(status)) {
-					status = iree_hal_deferred_command_buffer_apply(CommandBuffer, TranslatedCommandBuffer, BindingTable);
+				if (iree_status_is_ok(status))
+				{
+					status = iree_hal_deferred_command_buffer_apply(CommandBuffer, translated_command_buffer, BindingTable);
 				}
-			} else {
-				TranslatedCommandBuffer = CommandBuffer;
+
+				TranslatedCommandBuffers[i] = translated_command_buffer;
+			}
+			else
+			{
+				TranslatedCommandBuffers[i] = CommandBuffer;
 				iree_hal_command_buffer_retain(CommandBuffer);
 			}
 		}
 
 		// TODO(indirect-cmd): when async these need to be retained until the
 		// submission completes.
-		iree_hal_command_buffer_release(TranslatedCommandBuffer);
+		for (iree_host_size_t i = 0; i < CommandBufferCount; ++i) {
+			iree_hal_command_buffer_release(TranslatedCommandBuffers[i]);
+		}
 
 		return iree_ok_status();
 	}
@@ -385,9 +404,9 @@ const iree_hal_device_vtable_t FDevice::VTable =
 	.query_semaphore_compatibility = FDevice::QuerySemaphoreCompatibility,
 	.queue_alloca = FDevice::QueueAlloca,
 	.queue_dealloca = FDevice::QueueDealloca,
-	.queue_fill = FDevice::QueueFill,
-	.queue_update = FDevice::QueueUpdate,
-	.queue_copy = FDevice::QueueCopy,
+	// .queue_fill = iree_hal_device_queue_emulated_fill,
+	// .queue_update = iree_hal_device_queue_emulated_update,
+	// .queue_copy = iree_hal_device_queue_emulated_copy,
 	.queue_read = FDevice::QueueRead,
 	.queue_write = FDevice::QueueWrite,
 	.queue_execute = FDevice::QueueExecute,

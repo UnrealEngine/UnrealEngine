@@ -76,14 +76,14 @@ namespace UE::NNERuntimeIREE::CPU::Private
 		return FPaths::Combine("Intermediate", "Build", GetBinariesSubdirectory(PlatformName), UE_PLUGIN_NAME, RuntimeName, ModelName);
 	}
 
-	FString GetStagedModelDirPath(const FString& PlatformName, const FString& RuntimeName)
+	FString GetStagedModelDirPath(const FString& PlatformName, const FString& RuntimeName, const FString& ModelName)
 	{
-		return FPaths::Combine("Binaries", GetBinariesSubdirectory(PlatformName), UE_PLUGIN_NAME, RuntimeName);
+		return FPaths::Combine("Binaries", GetBinariesSubdirectory(PlatformName), UE_PLUGIN_NAME, RuntimeName, ModelName);
 	}
 
-	FString GetPackagedModelDirPath(const FString& PlatformName, const FString& RuntimeName)
+	FString GetPackagedModelDirPath(const FString& PlatformName, const FString& RuntimeName, const FString& ModelName)
 	{
-		return GetStagedModelDirPath(PlatformName, RuntimeName);
+		return GetStagedModelDirPath(PlatformName, RuntimeName, ModelName);
 	}
 
 	FString GetSharedLibDirPath(const FString& PlatformName, const FString& RuntimeName, const FString& ModelName)
@@ -91,8 +91,25 @@ namespace UE::NNERuntimeIREE::CPU::Private
 #if WITH_EDITOR
 	return GetIntermediateModelDirPath(PlatformName, RuntimeName, ModelName);
 #else
-	return GetPackagedModelDirPath(PlatformName, RuntimeName);
+	return GetPackagedModelDirPath(PlatformName, RuntimeName, ModelName);
 #endif // WITH_EDITOR
+	}
+
+	FString GetRuntimeSubdir(bool bIsCooking = false)
+	{
+#if WITH_EDITOR
+		if (bIsCooking)
+		{
+			return TEXT("Cooked");
+		}
+		else
+		{
+			return TEXT("Editor");
+		}
+#else
+		check(!bIsCooking);
+		return {};
+#endif
 	}
 } // UE::NNERuntimeIREE::CPU::Private
 
@@ -226,7 +243,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 	}
 
 	// Copy files for staging
-	FString StagingDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetPackagedModelDirPath(TargetPlatformName, GetRuntimeName())));
+	FString StagingDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetPackagedModelDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
 	for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
 	{
 		SCOPED_NAMED_EVENT_TEXT("Copy", FColor::Magenta);
@@ -536,15 +553,18 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
+	const bool bIsCooking = TargetPlatform != nullptr;
+	const FString RuntimeSubdir = GetRuntimeSubdir(bIsCooking);
+
 	const FString FileIdString = FileId.ToString(EGuidFormats::Digits).ToLower();
-	const FString IntermediateDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetIntermediateModelDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
-	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
+	const FString IntermediateDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetIntermediateModelDirPath(TargetPlatformName, GetRuntimeName(), FileIdString), RuntimeSubdir));
+	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(TargetPlatformName, GetRuntimeName(), FileIdString), RuntimeSubdir));
 
 	FString IREEModelDataFilePath = FPaths::Combine(IntermediateDirFullPath, FileIdString) + ".ireemodeldata";
 
 	TArray64<uint8> ResultData;
 	TWeakObjectPtr<UNNERuntimeIREEModelData> IREEModelData = NewObject<UNNERuntimeIREEModelData>();
-	FIREECompileRDGCompilerResultCPU CompilerResult{};
+	FIREECompilerRDGResult CompilerResult{};
 
 	bool bNeedCompileMlir = true;
 	if (PlatformFile.FileExists(*IREEModelDataFilePath))
@@ -562,20 +582,25 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 
 		{
 			FMemoryReaderView Reader(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
-			FIREECompileRDGCompilerResultCPU::StaticStruct()->SerializeBin(Reader, &CompilerResult);
+			FIREECompilerRDGResult::StaticStruct()->SerializeBin(Reader, &CompilerResult);
 		}
 
 		bNeedCompileMlir = false;
 		for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
 		{
-			const FIREECompileRDGArchitectureInfoCPU& Info = CompilerResult.ArchitectureInfos[i];
+			const FIREECompilerRDGBuildTargetResult& Info = CompilerResult.ArchitectureInfos[i];
 			const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
 
-			const FString SharedLibraryFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.SharedLibraryFileName);
 			const FString VmfbFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
 
-			bNeedCompileMlir |= !PlatformFile.FileExists(*SharedLibraryFilePath);
 			bNeedCompileMlir |= !PlatformFile.FileExists(*VmfbFilePath);
+
+			for (const FString& ShaderMapFilename : Info.SharedLibraryFileNames)
+			{
+				const FString SharedLibraryFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, ShaderMapFilename);
+
+				bNeedCompileMlir |= !PlatformFile.FileExists(*SharedLibraryFilePath);
+			}
 		}
 	}
 	
@@ -619,7 +644,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		}
 		{
 			FMemoryWriter64 Writer(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
-			FIREECompileRDGCompilerResultCPU::StaticStruct()->SerializeBin(Writer, &CompilerResult);
+			FIREECompilerRDGResult::StaticStruct()->SerializeBin(Writer, &CompilerResult);
 		}
 
 		{
@@ -630,24 +655,32 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		FFileHelper::SaveArrayToFile(ResultData, *IREEModelDataFilePath);
 	}
 
-	// Copy files for staging
-	FString StagingDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetPackagedModelDirPath(TargetPlatformName, GetRuntimeName())));
-	for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
+	// Only stage when cooking
+	if (bIsCooking)
 	{
-		SCOPED_NAMED_EVENT_TEXT("Copy", FColor::Magenta);
+		// Copy files for staging
+		FString StagingDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetPackagedModelDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
+		for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
+		{
+			SCOPED_NAMED_EVENT_TEXT("Copy", FColor::Magenta);
 
-		const FIREECompileRDGArchitectureInfoCPU& Info = CompilerResult.ArchitectureInfos[i];
-		const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
-		const FString StagingSubDirFullPath = FPaths::Combine(StagingDirFullPath, Info.Architecture);
-		
-		const FString SharedLibraryFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.SharedLibraryFileName);
-		const FString VmfbFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
+			const FIREECompilerRDGBuildTargetResult& Info = CompilerResult.ArchitectureInfos[i];
+			const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
+			const FString StagingSubDirFullPath = FPaths::Combine(StagingDirFullPath, Info.RelativeDirPath /* Info.Architecture */);
+			
+			const FString VmfbFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
+			const FString VmfbFilePathDest = FPaths::Combine(StagingSubDirFullPath, Info.VmfbFileName);
 
-		const FString SharedLibraryFilePathDest = FPaths::Combine(StagingSubDirFullPath, Info.SharedLibraryFileName);
-		const FString VmfbFilePathDest = FPaths::Combine(StagingSubDirFullPath, Info.VmfbFileName);
+			IFileManager::Get().Copy(*VmfbFilePathDest, *VmfbFilePathSrc, bNeedCompileMlir);
 
-		IFileManager::Get().Copy(*SharedLibraryFilePathDest, *SharedLibraryFilePathSrc, bNeedCompileMlir);
-		IFileManager::Get().Copy(*VmfbFilePathDest, *VmfbFilePathSrc, bNeedCompileMlir);
+			for (const FString& ShaderMapFilename : Info.SharedLibraryFileNames)
+			{
+				const FString SharedLibraryFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, ShaderMapFilename);
+				const FString SharedLibraryFilePathDest = FPaths::Combine(StagingSubDirFullPath, ShaderMapFilename);
+
+				IFileManager::Get().Copy(*SharedLibraryFilePathDest, *SharedLibraryFilePathSrc, bNeedCompileMlir);
+			}
+		}
 	}
 
 	return MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(ResultData)), 0);
@@ -734,10 +767,10 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 		return {};
 	}
 
-	FIREECompileRDGCompilerResultCPU CompilerResult{};
+	FIREECompilerRDGResult CompilerResult{};
 	{
 		FMemoryReaderView Reader(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
-		FIREECompileRDGCompilerResultCPU::StaticStruct()->SerializeBin(Reader, &CompilerResult);
+		FIREECompilerRDGResult::StaticStruct()->SerializeBin(Reader, &CompilerResult);
 	}
 
 	int32 ArchitectureIndex = -1;
@@ -755,10 +788,11 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 		return {};
 	}
 
-	const FIREECompileRDGArchitectureInfoCPU& ArchitectureInfo = CompilerResult.ArchitectureInfos[ArchitectureIndex];
+	const FIREECompilerRDGBuildTargetResult& ArchitectureInfo = CompilerResult.ArchitectureInfos[ArchitectureIndex];
 
 	const FString FileIdString = IREEModelData->FileId.ToString(EGuidFormats::Digits).ToLower();
-	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), GetRuntimeName(), FileIdString)));
+	const FString RuntimeSubdir = GetRuntimeSubdir();
+	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), GetRuntimeName(), FileIdString), RuntimeSubdir));
 	const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, ArchitectureInfo.RelativeDirPath);
 
 	TSharedPtr<UE::NNE::IModelRDG> Model = UE::NNERuntimeIREE::RDG::FModel::Make(SharedLibrarySubDirFullPath, ArchitectureInfo.VmfbFileName, *ModuleMetaData);

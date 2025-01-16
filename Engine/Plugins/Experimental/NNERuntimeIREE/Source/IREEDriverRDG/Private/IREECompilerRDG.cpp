@@ -9,6 +9,7 @@
 #include "NNERuntimeIREEShaderShared.h"
 #include "ShaderParameterMetadataBuilder.h"
 
+#include "DataDrivenShaderPlatformInfo.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
@@ -23,6 +24,7 @@
 #include "Misc/MonitoredProcess.h"
 #include "Misc/Paths.h"
 #include "NNE.h"
+#include "Serialization/ArchiveSavePackageDataBuffer.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/SharedPointer.h"
@@ -120,7 +122,7 @@ namespace UE::IREE::Compiler
 				}
 			}
 
-			bool CompileAndSerializeFromSpirv(const FString& Filepath, const ITargetPlatform* TargetPlatform, bool bDumpHLSL)
+			bool CompileAndSerializeFromSpirv(const FString& Filepath, EShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform, const FString& Outdir, bool bDumpHLSL)
 			{
 				TArray<uint8> SpirvCode;
 				if (!FFileHelper::LoadFileToArray(SpirvCode, *Filepath))
@@ -150,14 +152,13 @@ namespace UE::IREE::Compiler
 					return false;
 				}
 
-				const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
-				const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
+				const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
 
 				const FString HlslEntryPointName = TEXT("main");
 
 				TUniquePtr<FNNERuntimeIREEResource> KernelResource = MakeUnique<FNNERuntimeIREEResource>();
 				KernelResource->SetupResource(
-					CacheFeatureLevel,
+					FeatureLevel.operator ERHIFeatureLevel::Type(),
 					HlslEntryPointName, // TODO include module name,
 					HlslEntryPointName,
 					FString(),
@@ -170,12 +171,21 @@ namespace UE::IREE::Compiler
 				if (!KernelResource->CacheShaders(ShaderPlatform, TargetPlatform, true, true))
 				{
 					UE_LOG(LogIREEDriverRDG, Warning, TEXT("Failed to compile FNNERuntimeIREEResource [%s] for platform [%s]."), *KernelResource->GetFriendlyName(), *LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString());
+					return false;
 				}
 
-				const FString ShaderMapOutputFilepath = FPaths::GetBaseFilename(Filepath, false) + ".ireeshadermap";
+				const FString ShaderMapOutputFilepath = FPaths::Combine(Outdir, FPaths::GetBaseFilename(Filepath, true) + ".ireeshadermap");
+
+				TOptional<FArchiveSavePackageDataBuffer> ArchiveSavePackageData;
 
 				TArray/*64*/<uint8> ResultData;
 				FMemoryWriter/*64*/ Writer(ResultData, /*bIsPersitent =*/ true);
+
+				if (TargetPlatform != nullptr)
+				{
+					ArchiveSavePackageData.Emplace(TargetPlatform);
+					Writer.SetSavePackageData(&ArchiveSavePackageData.GetValue());
+				}
 
 				FIREEDriverRDGShaderParametersMetadata::StaticStruct()->SerializeBin(Writer, &IREEShaderParametersMetadata);
 
@@ -303,9 +313,11 @@ namespace UE::IREE::Compiler
 			return TUniquePtr<FCompiler>(new FCompiler(TargetPlatform, CompilerCommand, LinkerCommand, SharedLibExt, BuildTargets));
 		}
 
-		bool FCompiler::CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FIREECompileRDGCompilerResultCPU& OutCompilerResult)
+		bool FCompiler::CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FIREECompilerRDGResult& OutCompilerResult)
 		{
 			using namespace Private;
+
+			UE_LOG(LogIREEDriverRDG, Log, TEXT("FCompiler::CompileMlir %s"), *InModelName);
 
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -315,6 +327,25 @@ namespace UE::IREE::Compiler
 				SCOPED_NAMED_EVENT_TEXT("InputFile", FColor::Magenta);
 
 				FFileHelper::SaveArrayToFile(InFileData, *InputFilePath);
+			}
+
+			TArray<EShaderPlatform> ShaderPlatforms;
+			if (TargetPlatform)
+			{
+				TArray<FName> DesiredShaderFormats;
+				TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
+
+				for (const FName& ShaderFormatName : DesiredShaderFormats)
+				{
+					ShaderPlatforms.Add(ShaderFormatToLegacyShaderPlatform(ShaderFormatName));
+				}
+			}
+			else
+			{
+				const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
+				const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
+
+				ShaderPlatforms.Add(ShaderPlatform);
 			}
 
 			bool bResult = true;
@@ -346,24 +377,53 @@ namespace UE::IREE::Compiler
 				{
 					UE_LOG(LogIREEDriverRDG, Warning, TEXT("No SPIR-V files generated."));
 				}
-				for (const FString& Filename : SpirvFilenames)
-				{
-					UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *Filename);
-
-					CompileAndSerializeFromSpirv(Filename, TargetPlatform, true);
-				}
 
 				TArray<FString> ShaderMapFilenames;
-				PlatformFile.FindFiles(ShaderMapFilenames, *IntermediateDirPath, TEXT(".ireeshadermap"));
-				check(ShaderMapFilenames.Num() == SpirvFilenames.Num());
+				for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
+				{
+					const FString ShaderPlatformName = LexToString(ShaderPlatform);
+					const FString OutDir = FPaths::Combine(IntermediateDirPath, ShaderPlatformName);
 
-				// check(ShaderMapFilenames.Num() == 1); // TODO
+					const FStaticFeatureLevel FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
+					ERHIFeatureLevel::Type FeatureLevelType = FeatureLevel.operator ERHIFeatureLevel::Type();
 
-				FIREECompileRDGArchitectureInfoCPU ArchitectureInfo;
+					if (FeatureLevelType != ERHIFeatureLevel::Type::SM6)
+					{
+						const FString FeatureLevelName = LexToString(FeatureLevelType);
+						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Minimum RHI Feature level is SM6 (desired feature level %s)!"), *FeatureLevelName);
+
+						continue;
+					}
+
+					for (const FString& Filename : SpirvFilenames)
+					{
+						UE_LOG(LogIREEDriverRDG, Log, TEXT("Process %s"), *Filename);
+
+						CompileAndSerializeFromSpirv(Filename, ShaderPlatform, TargetPlatform, OutDir, true);
+					}
+
+					TArray<FString> ShaderPlatformShaderMapFilenames;
+					PlatformFile.FindFiles(ShaderPlatformShaderMapFilenames, *OutDir, TEXT(".ireeshadermap"));
+					
+					if (ShaderPlatformShaderMapFilenames.Num() != SpirvFilenames.Num())
+					{
+						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Not all shaders could be generated!"));
+
+						continue;
+					}
+
+					for (const FString& ShaderMapFilepath : ShaderPlatformShaderMapFilenames)
+					{
+						ShaderMapFilenames.Add(FPaths::Combine(ShaderPlatformName, FPaths::GetCleanFilename(ShaderMapFilepath)));
+					}
+				}
+
+				FIREECompilerRDGBuildTargetResult ArchitectureInfo;
 				ArchitectureInfo.Architecture = BuildTargets[i].Architecture;
 				ArchitectureInfo.RelativeDirPath = BuildTargets[i].Architecture;
 				ArchitectureInfo.VmfbFileName = InModelName + ".vmfb";
-				ArchitectureInfo.SharedLibraryFileName = FPaths::GetCleanFilename(ShaderMapFilenames[0]);
+				ArchitectureInfo.SharedLibraryFileNames = ShaderMapFilenames;
+			
 				OutCompilerResult.ArchitectureInfos.Add(MoveTemp(ArchitectureInfo));
 			}
 
