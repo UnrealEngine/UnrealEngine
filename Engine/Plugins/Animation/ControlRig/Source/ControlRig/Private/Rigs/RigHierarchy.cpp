@@ -4003,10 +4003,6 @@ void URigHierarchy::QueueNotification(ERigHierarchyNotification InNotification, 
 		Entry.Key = InSubject.Component->GetElementKey();
 		Entry.ComponentName = InSubject.Component->GetFName();
 	}
-	else
-	{
-		checkNoEntry();
-	}
 	QueuedNotifications.Enqueue(Entry);
 }
 
