@@ -721,7 +721,6 @@ bool UPCGTextureData::InitializeFromGPUTexture()
 	{
 		return false;
 	}
-	bReadbackFromGPUInitiated = true;
 
 	if (ResourceType == EPCGTextureResourceType::TextureObject)
 	{
@@ -729,15 +728,18 @@ bool UPCGTextureData::InitializeFromGPUTexture()
 		{
 			return true;
 		}
-#if WITH_EDITOR
-		// Force a wait on any incomplete async texture compilation and caching operations
-		Texture->FinishCachePlatformData();
-#endif
 
-		// TODO: Forcing a resource update is problematic. Clears cooked platform data and may break other usages of this texture
-		// But it is necessary to force the texture memory to be present on the first dispatch
-		Texture->UpdateResource();
-		Texture->WaitForPendingInitOrStreaming();
+		if (!bUpdatedReadbackTextureResource)
+		{
+			Texture->UpdateResource();
+
+			bUpdatedReadbackTextureResource = true;
+		}
+
+		if (Texture->HasPendingInitOrStreaming(/*bWaitForLODTransition=*/true))
+		{
+			return false;
+		}
 	}
 
 	if (FTextureRHIRef TextureRHI = GetTextureRHI())
@@ -814,6 +816,8 @@ bool UPCGTextureData::InitializeFromGPUTexture()
 				This->PostInitializeCallback();
 			}
 		});
+
+		bReadbackFromGPUInitiated = true;
 	}
 	else
 	{

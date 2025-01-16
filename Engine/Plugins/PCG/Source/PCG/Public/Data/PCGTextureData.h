@@ -227,10 +227,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	int TextureIndex = 0;
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
+	UPROPERTY(Transient, BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	bool bSuccessfullyInitialized = false;
 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	bool bReadbackFromGPUInitiated = false;
 
 	// Added to help deprecation in 5.5. To be removed when the deprecated Initialized function is removed.
@@ -244,7 +243,13 @@ protected:
 	/** If initialized from an exported texture this holds a reference to the resource. */
 	TRefCountPtr<IPooledRenderTarget> TextureHandle = nullptr;
 
+	bool bUpdatedReadbackTextureResource = false;
+
 public:
 	UE_DEPRECATED(5.5, "Will be removed. Poll the alternate Initialize API until it returns true instead of passing in a callback.")
 	PCG_API void Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, const TFunction<void()>& InPostInitializeCallback, bool bCreateCPUDuplicateEditorOnly = false);
+
+	UE_DEPRECATED(5.6, "Internal object state removed from blueprint.")
+	UPROPERTY()
+	bool bReadbackFromGPUInitiated_DEPRECATED = false;
 };
