@@ -157,6 +157,7 @@ private:
 	bool bSavingWorkspace = false;
 	bool bSavingAssetEntries = false;
 	bool bClosingDown = false;
+	bool bSettingFocussedDocument = false;
 
 	TArray<TPair<FGlobalSelectionId, FOnClearGlobalSelection>> GlobalSelections;
 	FOnOutlinerSelectionChanged OnOutlinerSelectionChangedDelegate;

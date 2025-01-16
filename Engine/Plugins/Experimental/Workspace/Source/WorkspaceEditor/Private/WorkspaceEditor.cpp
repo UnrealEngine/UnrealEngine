@@ -452,6 +452,12 @@ void FWorkspaceEditor::SetGlobalSelection(FGlobalSelectionId SelectionId, FOnCle
 
 void FWorkspaceEditor::SetFocussedDocument(const TObjectPtr<UObject> InDocument)
 {
+	if (bSettingFocussedDocument)
+	{
+		return;
+	}	
+	TGuardValue<bool> SetValueGuard(bSettingFocussedDocument, true);
+	
 	FAssetEditorModeManager* ModeManager = static_cast<FAssetEditorModeManager*>(&GetEditorModeManager());	
 	ModeManager->GetSelectedObjects()->DeselectAll();
 
