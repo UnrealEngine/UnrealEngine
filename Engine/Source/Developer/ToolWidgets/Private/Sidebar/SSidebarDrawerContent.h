@@ -39,7 +39,7 @@ private:
 
 	TArray<TSharedRef<ISidebarDrawerContent>> GetOrderedSections() const;
 
-	void AddContentSlot(const TSharedRef<ISidebarDrawerContent>& InDrawerContent, const TOptional<float>& InFillSize = TOptional<float>());
+	void AddContentSlot(const TSharedRef<ISidebarDrawerContent>& InDrawerContent);
 
 	TWeakPtr<FSidebarDrawer> OwnerDrawerWeak;
 
