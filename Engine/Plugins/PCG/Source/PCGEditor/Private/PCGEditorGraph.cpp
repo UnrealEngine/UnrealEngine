@@ -3,15 +3,15 @@
 #include "PCGEditorGraph.h"
 
 #include "PCGEdge.h"
-#include "PCGEditorGraphNode.h"
-#include "PCGEditorGraphNodeInput.h"
-#include "PCGEditorGraphNodeOutput.h"
-#include "PCGEditorGraphNodeReroute.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
 #include "PCGPin.h"
 #include "Elements/PCGReroute.h"
 #include "Elements/PCGUserParameterGet.h"
+#include "Nodes/PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNodeInput.h"
+#include "Nodes/PCGEditorGraphNodeOutput.h"
+#include "Nodes/PCGEditorGraphNodeReroute.h"
 
 #include "EdGraph/EdGraphPin.h"
 

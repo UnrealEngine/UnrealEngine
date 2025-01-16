@@ -7,9 +7,8 @@
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNode.h"
 
-#include "Framework/Views/TableViewMetadata.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"

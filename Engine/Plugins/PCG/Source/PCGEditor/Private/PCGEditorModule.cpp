@@ -19,7 +19,6 @@
 #include "WorldPartitionBuilder/PCGWorldPartitionBuilder.h"
 
 #include "PCGEditorCommands.h"
-#include "PCGEditorGraphNodeFactory.h"
 #include "PCGEditorMenuUtils.h"
 #include "PCGEditorProgressNotification.h"
 #include "PCGEditorSettings.h"
@@ -39,6 +38,7 @@
 #include "Details/PCGGraphInstanceDetails.h"
 #include "Details/PCGInstancedPropertyBagOverrideDetails.h"
 #include "Details/PCGVolumeDetails.h"
+#include "Nodes/PCGEditorGraphNodeFactory.h"
 
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"

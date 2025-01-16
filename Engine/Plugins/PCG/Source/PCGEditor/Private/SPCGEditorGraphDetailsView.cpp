@@ -7,7 +7,7 @@
 #include "PCGSettings.h"
 
 #include "PCGEditor.h"
-#include "PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNode.h"
 
 #include "DetailsViewArgs.h"
 #include "IDetailsView.h"

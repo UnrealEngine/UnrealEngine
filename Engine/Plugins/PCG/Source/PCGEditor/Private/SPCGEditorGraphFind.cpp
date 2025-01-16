@@ -4,16 +4,15 @@
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphNodeBase.h"
 #include "PCGEditorStyle.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 
 #include "EdGraph/EdGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Views/TableViewMetadata.h"
 #include "Layout/WidgetPath.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"

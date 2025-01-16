@@ -4,9 +4,9 @@
 
 #include "PCGEditorCommon.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphNode.h"
-#include "PCGEditorGraphNodeReroute.h"
 #include "PCGEditorModule.h"
+#include "Nodes/PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNodeReroute.h"
 
 #include "PCGDataAsset.h"
 #include "PCGGraph.h"

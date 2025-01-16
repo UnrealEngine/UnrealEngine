@@ -5,13 +5,11 @@
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGSubgraph.h"
-#include "Graph/PCGStackContext.h"
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNode.h"
 
-#include "Framework/Views/TableViewMetadata.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"

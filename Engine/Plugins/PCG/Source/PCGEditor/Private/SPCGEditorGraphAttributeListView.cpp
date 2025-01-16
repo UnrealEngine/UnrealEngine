@@ -23,8 +23,8 @@
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
-#include "PCGEditorGraphNodeBase.h"
 #include "PCGEditorStyle.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 
 #include "Fonts/FontMeasure.h"
 #include "Framework/Commands/GenericCommands.h"
