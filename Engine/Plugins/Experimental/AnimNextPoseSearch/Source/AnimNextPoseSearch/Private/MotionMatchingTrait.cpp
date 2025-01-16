@@ -15,6 +15,28 @@
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
 
+#if ENABLE_ANIM_DEBUG
+namespace UE::Private
+{
+	enum EPlayRateState : int8
+	{
+		Disabled = 0,
+		Enabled = 1,
+		PoseSearchOnly = 2
+	};
+} // namespace UE::Private
+
+static int32 GVarAnimNextMotionMatchingPlayRateEnabled = UE::Private::EPlayRateState::Enabled;
+static FAutoConsoleVariableRef CVarAnimNextMotionMatchingPlayRateEnabled(
+	TEXT("a.AnimNext.MotionMatchingTrait.DebugPlayRateEnabled"),
+	GVarAnimNextMotionMatchingPlayRateEnabled,
+	TEXT("Toggles if PlayRate is used in motion matching. Same as setting PlayRate to (1,1) when disabled.\n")
+	TEXT("0: Completely disable PlayRate usage.\n")
+	TEXT("1: Enable all usages of PlayRate.\n")
+	TEXT("2: Enable PlayRate in PoseSeach only (Not used in actual playback).\n")
+);
+#endif // ENABLE_ANIM_DEBUG
+
 namespace UE::AnimNext
 {
 	AUTO_REGISTER_ANIM_TRAIT(FMotionMatchingTrait)
@@ -121,6 +143,12 @@ namespace UE::AnimNext
 				AnimContext = ModuleInstance->GetObject();
 			}
 
+			FFloatInterval PoseSearchPlayRate = SharedData->GetPlayRate(Binding);
+#if ENABLE_ANIM_DEBUG
+			bool bPoseSearchPlayRateEnabled = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
+			PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
+#endif // ENABLE_ANIM_DEBUG
+
 			UPoseSearchLibrary::UpdateMotionMatchingState(
 				AnimContext,
 				PoseHistory,
@@ -129,7 +157,7 @@ namespace UE::AnimNext
 				SharedData->GetPoseJumpThresholdTime(Binding),
 				SharedData->GetPoseReselectHistory(Binding),
 				SharedData->GetbShouldSearch(Binding) ? SharedData->GetSearchThrottleTime(Binding) : UE_BIG_NUMBER,
-				SharedData->GetPlayRate(Binding),
+				PoseSearchPlayRate,
 				MotionMatchingState,
 				SharedData->GetNextUpdateInterruptMode(Binding),
 				SharedData->GetbShouldUseCachedChannelData(Binding)
@@ -140,6 +168,11 @@ namespace UE::AnimNext
 //#endif // ENABLE_ANIM_DEBUG
 			);
 		}
+
+		float DesiredPlayRate = MotionMatchingState.WantedPlayRate;
+#if ENABLE_ANIM_DEBUG
+		DesiredPlayRate = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled ? DesiredPlayRate : 1.0f;
+#endif // ENABLE_ANIM_DEBUG
 
 		const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
 		if (bJumpToPose)
@@ -161,7 +194,7 @@ namespace UE::AnimNext
 						NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
 						FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
 						NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-						NewNativeInterface.PlayRate = MotionMatchingState.WantedPlayRate;
+						NewNativeInterface.PlayRate = DesiredPlayRate;
 						NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
 						NewNativeInterface.Loop = SearchIndexAsset->IsLooping();
 
@@ -177,7 +210,7 @@ namespace UE::AnimNext
 				}
 			}
 		}
-		else if(!FMath::IsNearlyEqual(InstanceData->GraphPlaybackRate, MotionMatchingState.WantedPlayRate))
+		else if(!FMath::IsNearlyEqual(InstanceData->GraphPlaybackRate, DesiredPlayRate))
 		{
 			// Sync latest motion matching wanted playrate to current graph
 			IBlendStack::FGraphRequestPtr ActiveGraphRequest;
@@ -190,8 +223,8 @@ namespace UE::AnimNext
 				{
 					if (FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
 					{
-						PlayAnimPayload->PlayRate = MotionMatchingState.WantedPlayRate;
-						InstanceData->GraphPlaybackRate = MotionMatchingState.WantedPlayRate;
+						PlayAnimPayload->PlayRate = DesiredPlayRate;
+						InstanceData->GraphPlaybackRate = DesiredPlayRate;
 						break;
 					}
 				}

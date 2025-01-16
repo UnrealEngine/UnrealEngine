@@ -21,6 +21,16 @@
 #define LOCTEXT_NAMESPACE "AnimNode_MotionMatching"
 
 #if ENABLE_ANIM_DEBUG
+namespace UE::Private
+{
+	enum EPlayRateState : int8
+	{
+		Disabled = 0,
+		Enabled = 1,
+		PoseSearchOnly = 2
+	};
+} // namespace UE::Private
+
 static bool GVarAnimNodeMotionMatchingDrawQuery = false;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawQuery(TEXT("a.AnimNode.MotionMatching.DebugDrawQuery"), GVarAnimNodeMotionMatchingDrawQuery, TEXT("Draw input query"));
 
@@ -35,6 +45,16 @@ static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawInfoVerbose(TEXT("a
 
 static float GVarAnimNodeMotionMatchingDrawInfoHeight = 50.f;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawInfoHeight(TEXT("a.AnimNode.MotionMatching.DebugDrawInfoHeight"), GVarAnimNodeMotionMatchingDrawInfoHeight, TEXT("Vertical offset for DebugDrawInfo"));
+
+static int32 GVarAnimNodeMotionMatchingPlayRateEnabled = UE::Private::EPlayRateState::Enabled;
+static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingPlayRateEnabled(
+	TEXT("a.AnimNode.MotionMatching.DebugPlayRateEnabled"), 
+	GVarAnimNodeMotionMatchingPlayRateEnabled,
+	TEXT("Toggles if PlayRate is used in motion matching. Same as setting PlayRate to (1,1) when disabled.\n")
+	TEXT("0: Completely disable PlayRate usage.\n")
+	TEXT("1: Enable all usages of PlayRate.\n")
+	TEXT("2: Enable PlayRate in PoseSeach only (Not used in actual playback).\n")
+);
 #endif
 
 /////////////////////////////////////////////////////
@@ -170,6 +190,12 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			PoseHistory = &PoseHistoryProvider->GetPoseHistory();
 		}
 
+		FFloatInterval PoseSearchPlayRate = PlayRate;
+#if ENABLE_ANIM_DEBUG
+		bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
+		PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
+#endif // ENABLE_ANIM_DEBUG
+
 		UPoseSearchLibrary::UpdateMotionMatchingState(
 			Context.AnimInstanceProxy->GetAnimInstanceObject(),
 			PoseHistory,
@@ -178,7 +204,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			PoseJumpThresholdTime,
 			PoseReselectHistory,
 			bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER,
-			PlayRate,
+			PoseSearchPlayRate,
 			MotionMatchingState,
 			NextUpdateInterruptMode,
 			bShouldUseCachedChannelData
@@ -194,6 +220,11 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatchingState.bJumpedToPose = bJumpToPose;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	float DesiredPlayRate = MotionMatchingState.WantedPlayRate * PlayRateMultiplier;
+#if ENABLE_ANIM_DEBUG
+	DesiredPlayRate = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled ? DesiredPlayRate : PlayRateMultiplier;
+#endif // ENABLE_ANIM_DEBUG
 
 	UE::Anim::FNodeFunctionCaller::CallFunction(GetOnUpdateMotionMatchingStateFunction(), Context, *this);
 
@@ -241,7 +272,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				{
 					FAnimNode_BlendStack_Standalone::BlendTo(Context, AnimationAsset, MotionMatchingState.CurrentSearchResult.AssetTime,
 						SearchIndexAsset->IsLooping(), SearchIndexAsset->IsMirrored(), CurrentResultDatabase->Schema->GetMirrorDataTable(DefaultRole), BlendTime,
-						BlendProfile, BlendOption, bUseInertialBlend, NAME_None, SearchIndexAsset->GetBlendParameters(), MotionMatchingState.WantedPlayRate * PlayRateMultiplier, 0,
+						BlendProfile, BlendOption, bUseInertialBlend, NAME_None, SearchIndexAsset->GetBlendParameters(), DesiredPlayRate, 0,
 						GetGroupName(), GetGroupRole(), GetGroupMethod(), GetOverridePositionWhenJoiningSyncGroupAsLeader());
 				}
 			}
@@ -255,7 +286,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	const bool bDidBlendToRequestAnInertialBlend = bJumpToPose && bUseInertialBlend;
 	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bDidBlendToRequestAnInertialBlend, Context);
 	
-	FAnimNode_BlendStack_Standalone::UpdatePlayRate(MotionMatchingState.WantedPlayRate * PlayRateMultiplier);
+	FAnimNode_BlendStack_Standalone::UpdatePlayRate(DesiredPlayRate);
 	FAnimNode_BlendStack_Standalone::UpdateBlendspaceParameters(GetBlendspaceUpdateMode(), GetBlendspaceParameters());
 
 	FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(Context);
