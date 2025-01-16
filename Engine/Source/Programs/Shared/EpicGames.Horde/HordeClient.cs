@@ -31,7 +31,7 @@ namespace EpicGames.Horde
 	/// <summary>
 	/// Default implementation of <see cref="IHordeClient"/>
 	/// </summary>
-	public abstract class HordeClient : IHordeClient, IAsyncDisposable
+	public abstract class HordeClient : IHordeClientWithLifetime
 	{
 		readonly Uri _serverUrl;
 		readonly BundleCache _bundleCache;
