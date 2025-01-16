@@ -12,6 +12,7 @@
 class UAudioComponent;
 class UMetaSoundSourceBuilder;
 class UMusicClockComponent;
+class UMidiFile;
 class UWorld;
 class AActor;
 
@@ -59,6 +60,9 @@ private:
 	TObjectPtr<UMusicClockComponent> MusicClockComponent;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UMidiFile> MidiFile;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UMetaSoundSourceBuilder> SourceBuilder;
 	UPROPERTY(Transient)
 	FMetaSoundBuilderNodeOutputHandle OnPlayNodeOutput;
@@ -71,7 +75,9 @@ private:
 	float CurrentTempo = 120.0f;
 	
 	bool BuildAndStartMetasound(UWorld* InWorld);
+	bool RebuildMidiFile();
 	bool BuildMetasound();
+	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, UMidiFile* MidiFile) const;
 	FMetaSoundBuilderNodeOutputHandle AddGraphInput(const FName& InputName, const float Value) const;
 	FMetaSoundBuilderNodeOutputHandle AddGraphInputTrigger(const FName& InputName) const;
 	bool SetNodeInputDefault(const FMetaSoundNodeHandle& Node, const FName& InputName, const int32 Value) const;
