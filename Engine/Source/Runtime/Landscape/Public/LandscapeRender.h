@@ -364,6 +364,8 @@ public:
 	FLandscapeVertexFactory* VertexFactory;
 	FLandscapeVertexFactory* FixedGridVertexFactory;
 	FLandscapeVertexBuffer* VertexBuffer;
+
+	TArray<TUniformBuffer<FLandscapeFixedGridUniformShaderParameters>> LandscapeFixedGridUniformShaderParameters;
 	
 	FRenderResource* TileMesh;
 	FLandscapeVertexFactory* TileVertexFactory;
@@ -874,9 +876,7 @@ protected:
 #endif
 
 	TUniformBuffer<FLandscapeUniformShaderParameters> LandscapeUniformShaderParameters;
-
-	TArray<TUniformBuffer<FLandscapeFixedGridUniformShaderParameters>> LandscapeFixedGridUniformShaderParameters;
-
+	
 	// Cached versions of these
 	FMatrix WorldToLocal;
 
