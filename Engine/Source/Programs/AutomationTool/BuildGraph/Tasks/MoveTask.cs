@@ -104,7 +104,7 @@ namespace AutomationTool.Tasks
 				{
 					if (_parameters.ErrorIfNotFound)
 					{
-						Logger.LogError("No files found matching '{SourcePattern}'", sourcePattern);
+						throw new AutomationException("No files found matching '{0}'", sourcePattern);
 					}
 					else
 					{
@@ -129,11 +129,11 @@ namespace AutomationTool.Tasks
 			{
 				if (_parameters.ErrorIfNotFound)
 				{
-					Logger.LogError("Error while trying to create file pattern match for '{SourcePattern}', error {ExceptionString}", sourcePattern, ex.ToString());
+					throw new AutomationException(ex, "Error while trying to create file pattern match for '{0}': {1}", sourcePattern, ex.Message);
 				}
 				else
 				{
-					Logger.LogInformation("Error while trying to create file pattern match for '{SourcePattern}', error {ExceptionString}", sourcePattern, ex.ToString());
+					Logger.LogInformation(ex, "Error while trying to create file pattern match for '{SourcePattern}': {Message}", sourcePattern, ex.Message);
 				}
 			}
 
