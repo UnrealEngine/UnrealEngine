@@ -800,6 +800,7 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	Settings.ValidationUsecase = EDataValidationUsecase::PreSubmit;
 	Settings.bLoadAssetsForValidation = GetDefault<UDataValidationSettings>()->bLoadAssetsWhenValidatingChangelists;
 	Settings.MessageLogPageTitle = FText::Format(LOCTEXT("MessageLogPageTitle.ValidateChangelist", "Changelist Validation: {0}"), FText::FromString(InChangelist->GetIdentifier()));
+	Settings.ShowMessageLogSeverity = { EMessageSeverity::Warning };
 
 	FValidateAssetsResults Results;
 	OutResult = ValidateChangelist(Changelist, Settings, Results);
@@ -928,6 +929,11 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 	EDataValidationResult AssetResult = ValidateAssetsInternal(DataValidationLog, MoveTemp(AssetsToValidate), Settings, OutResults);
 	Result = CombineDataValidationResults(Result, AssetResult);
 	LogAssetValidationSummary(DataValidationLog, Settings, Result, OutResults);
+
+	if (const EMessageSeverity::Type* Severity = Settings.ShowMessageLogSeverity.GetPtrOrNull())
+	{
+		DataValidationLog.Open(*Severity, false);
+	}
 
 	return Result;
 }
