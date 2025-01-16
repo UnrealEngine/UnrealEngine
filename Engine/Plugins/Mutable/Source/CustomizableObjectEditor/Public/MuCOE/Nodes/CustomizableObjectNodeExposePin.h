@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
 #include "CustomizableObjectNodeExposePin.generated.h"
@@ -33,6 +34,7 @@ public:
 	FText GetTooltipText() const override;
 	virtual bool GetCanRenameNode() const override { return true; }
 	virtual void OnRenameNode(const FString& NewName) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// UCustomizableObjectNode interface
 	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
@@ -47,10 +49,11 @@ public:
 	
 	UEdGraphPin* InputPin() const
 	{
-		return FindPin(TEXT("Object"));
+		const FName InputPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(PinType);
+		return FindPin(InputPinName);
 	}
 
-	/** Boradcasted when the UPROPERTY Name changes. */
+	/** Broadcasted when the UPROPERTY Name changes. */
 	FOnNameChangedDelegate OnNameChangedDelegate;
 	
 private:

@@ -69,6 +69,13 @@ public:
 	TObjectPtr<UCustomizableObject> ExternalObject;
 
 private:
+	
+	/**
+	 * Computes the name to be used by the pin. 
+	 * @return the name that the pin should use
+	 */
+	FName GeneratePinName() const;
+	
 	/** Linked Node Expose Pin node guid. */
 	UPROPERTY()
 	FGuid ExternalObjectNodeId;

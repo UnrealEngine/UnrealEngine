@@ -327,7 +327,7 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 	}
 	
 	{
-		const FString PinFriendlyName = TEXT("Table Material");
+		const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Schema->PC_MaterialAsset).ToString();
 		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
 		UEdGraphPin* TableMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_MaterialAsset, FName(*PinName));
 		TableMaterialPin->PinFriendlyName = FText::FromString(PinFriendlyName);
@@ -733,7 +733,21 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 			MaterialPin->PinName = FName(PinName);
 			MaterialPin->PinFriendlyName = FText::FromString(PinFriendlyName);
 		}
+	}
 
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::UpdatedNodesPinName)
+	{
+		const FString ExpectedPinFriendlyName = "Table Material";
+		const FString ExpectedPinName = ExpectedPinFriendlyName + FString(TEXT("_Input_Pin"));	
+		
+		if (UEdGraphPin* FoundPin = FindPin(ExpectedPinName,EGPD_Input))
+		{
+			const FString TargetPinFriendlyName = "Material";
+			const FString TargetPinName = TargetPinFriendlyName + FString(TEXT("_Input_Pin"));
+			
+			FoundPin->PinFriendlyName = FText::FromString(TargetPinFriendlyName);
+			FoundPin->PinName = FName(TargetPinName);
+		}
 	}
 }
 
@@ -792,11 +806,7 @@ FText UCustomizableObjectNodeMaterial::GetNodeTitle(ENodeTitleType::Type TitleTy
 }
 
 
-FLinearColor UCustomizableObjectNodeMaterial::GetNodeTitleColor() const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Material);
-}
+
 
 
 UEdGraphPin* UCustomizableObjectNodeMaterial::OutputPin() const
@@ -847,8 +857,8 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMeshPin() const
 
 UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
 {
-	FString PinFriendlyName = TEXT("Table Material");
-	FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
+	const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(UEdGraphSchema_CustomizableObject::PC_MaterialAsset).ToString();
+	const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
 
 	UEdGraphPin* Pin = FindPin(PinName);
 
@@ -858,7 +868,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
 	}
 	else
 	{
-		return FindPin(TEXT("Table Material"));
+		return FindPin(PinFriendlyName);
 	}
 }
 

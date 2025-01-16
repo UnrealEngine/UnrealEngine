@@ -142,12 +142,15 @@ public:
 	 * @return Return -1 if the UV Index is set to Ignore. Return >= 0 for a valid UV Index.  */ 
 	virtual int32 GetImageUVLayout(int32 ImageIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetImageUVLayout, return {}; );
 
-	// This method should be overidden in all derived classes
+	// This method should be overridden in all derived classes
 	virtual UEdGraphPin* OutputPin() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::OutputPin, return {}; );
 	
 	virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate() PURE_VIRTUAL(UCustomizableObjectNodeMaterial::OutputPin, return {}; );
 	
 	/** Return true if a Material Parameter has changed on which we had a pin connected or data saved. */
 	virtual bool RealMaterialDataHasChanged() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::OutputPin, return {}; );
+
+	// UEdGraphNode interface
+	virtual FLinearColor GetNodeTitleColor() const override;
 };
 

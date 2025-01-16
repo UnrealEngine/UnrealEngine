@@ -12,7 +12,6 @@
 #include "Materials/MaterialInterface.h"
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/ICustomizableObjectModule.h"
-#include "MuCOE/CustomizableObjectEditorNodeContextCommands.h"
 #include "MuCOE/ICustomizableObjectEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeColorArithmeticOp.h"
@@ -32,7 +31,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatArithmeticOp.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeGroupProjectorParameter.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialSwitch.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
@@ -45,7 +43,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithUVMask.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshGeometryOperation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackApplication.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackDefinition.h"
@@ -88,7 +85,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeReroute.h"
 #include "Toolkits/ToolkitManager.h"
 #include "PropertyEditorModule.h"
-#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformConstant.h"
@@ -709,7 +705,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 {
 	if (TypeString == PC_Enum)
 	{
-		return FLinearColor(0.357667f, 0.500000f, 0.060000f, 1.000000f); // Light green
+		return FLinearColor(0.004f, 0.42f, 0.384f, 1.000000f); // Light green
 	}
 	else if (TypeString == PC_Float)
 	{
@@ -725,27 +721,23 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 	}
 	else if (TypeString == PC_Projector)
 	{
-		return FLinearColor(1.000000f, 0.500000f, 1.000000f, 0.600000f); // Light pink
+		return FLinearColor(FColorList::Aquamarine);
 	}
 	else if (TypeString == PC_GroupProjector)
 	{
-		return FLinearColor(1.000000f, 0.172585f, 0.000000f, 1.000000f); // Orange
+		return FLinearColor(FColorList::DarkTan);
 	}
 	else if (TypeString == PC_Mesh)
 	{
-		return FLinearColor(0.100000f, 0.000000f, 0.500000f, 1.000000f); // Purple
+		return FLinearColor(FColorList::MediumOrchid); 
 	}
 	else if (TypeString == PC_Layout)
 	{
 		return FLinearColor(0.500000f, 0.500000f, 0.100000f, 1.000000f); // Light yellow
 	}
-	else if (TypeString == PC_Image)
+	else if (TypeString == PC_Image || TypeString == PC_PassThroughImage)
 	{
-		return FLinearColor(0.353393f, 0.454175f, 1.000000f, 1.000000f); // Grey
-	}
-	else if (TypeString == PC_PassThroughImage)
-	{
-		return FLinearColor(0.353393f, 0.454175f, 0.353393f, 1.000000f); // Dark green
+		return FLinearColor(0.75294f, 0.08098f, 0.08098f, 1.000000f); // Soft Red
 	}
 	else if (TypeString == PC_Material)
 	{
@@ -753,7 +745,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 	}
 	else if (TypeString == PC_Modifier)
 	{
-		return FColor::Silver;
+		return FLinearColor(FColorList::LightGrey); 
 	}
 	else if (TypeString == PC_Object)
 	{
@@ -761,7 +753,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 	}
 	else if (TypeString == PC_Component)
 	{
-		return FLinearColor(FColorList::MediumOrchid); 
+		return FLinearColor(FColorList::DarkOrchid); 
 	}
 	else if (TypeString == PC_Stack)
 	{
@@ -781,7 +773,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 	}
 	else if (TypeString == PC_Transform)
 	{
-		return FLinearColor(0.5f, 1.0f, 1.0f, 1.0f); // Cyan
+		return FLinearColor(FColorList::Orange); 
 	}
 
 	for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
@@ -1416,7 +1408,7 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	}
 	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_MaterialAsset)
 	{
-		return TEXT("Table Material");
+		return TEXT("Material");
 	}
 	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard)
 	{
@@ -1449,7 +1441,7 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 
 FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName& PinCategory)
 {
-if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Object)
+	if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Object)
 	{
 		return LOCTEXT("Object_Pin_Category", "Object");
 	}
@@ -1511,7 +1503,7 @@ if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Object)
 	}
 	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_MaterialAsset)
 	{
-		return LOCTEXT("Material_Asset_Pin_Category", "Table Material");
+		return LOCTEXT("Material_Asset_Pin_Category", "Material");
 	}
 	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard)
 	{
