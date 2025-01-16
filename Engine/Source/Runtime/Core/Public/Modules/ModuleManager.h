@@ -279,7 +279,7 @@ public:
 	/**
 	 * Queries information about all of the currently known modules.
 	 *
-	 * @param OutModuleStatuses Status of all modules.
+	 * @param OutModuleStatuses Status of all modules. Note that the array will be cleared before the results are added to it.
 	 * @see QueryModule
 	 */
 	CORE_API void QueryModules( TArray<FModuleStatus>& OutModuleStatuses ) const;

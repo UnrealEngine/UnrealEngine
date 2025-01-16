@@ -1247,8 +1247,9 @@ bool FModuleManager::QueryModule( const FName InModuleName, FModuleStatus& OutMo
 
 void FModuleManager::QueryModules( TArray< FModuleStatus >& OutModuleStatuses ) const
 {
-	OutModuleStatuses.Reset();
 	FScopeLock Lock(&ModulesCriticalSection);
+	OutModuleStatuses.Reset(Modules.Num());
+
 	for (const TPair<FName, ModuleInfoRef>& ModuleIt : Modules)
 	{
 		const FModuleInfo& CurModule = *ModuleIt.Value;
@@ -1263,7 +1264,7 @@ void FModuleManager::QueryModules( TArray< FModuleStatus >& OutModuleStatuses ) 
 			ModuleStatus.bIsGameModule = CurModule.Module->IsGameModule();
 		}
 
-		OutModuleStatuses.Add( ModuleStatus );
+		OutModuleStatuses.Add(MoveTemp(ModuleStatus));
 	}
 }
 
