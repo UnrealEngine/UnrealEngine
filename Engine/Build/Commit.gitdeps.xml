@@ -72262,6 +72262,11 @@
     <File Name="Engine/Plugins/Experimental/ChaosNiagara/Content/Modules/SetGeometryCollectionTransform.uasset" Hash="1d58d65190f48668649f2b365f094f5d0b9da9c5" />
     <File Name="Engine/Plugins/Experimental/ChaosNiagara/Content/Modules/SpawnFromChaos.uasset" Hash="94e4cab7a7176b114a7afeb84b75d85ada98dfb9" />
     <File Name="Engine/Plugins/Experimental/ChaosNiagara/Resources/Icon128.png" Hash="d77c572b66b158204f284cc6a58a5b1c7910f88c" />
+    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Content/BP_OutfitPreview.uasset" Hash="4925aad89222c32d719df041e195ef0f830e5566" />
+    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Content/OutfitAssetTemplate.uasset" Hash="cdee05545ae67b9a85c3f4ffa0015a5447b5d661" />
+    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Resources/Icon128.png" Hash="7a12b97a0ce061499a29f055c7a4434c1abf637a" />
+    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Resources/OutfitAsset_16.svg" Hash="a8f538e631fed55de7a316a7e750d07e409d3737" />
+    <File Name="Engine/Plugins/Experimental/ChaosOutfitAsset/Resources/OutfitAsset_64.svg" Hash="9e60c1a1c696cf803e0cb5e2906d6ac9e7b8d53e" />
     <File Name="Engine/Plugins/Experimental/ChaosSolverPlugin/Resources/ChaosSolver_16.svg" Hash="d68d2cf4b288c85ac734e20751e932b22ec3c334" />
     <File Name="Engine/Plugins/Experimental/ChaosSolverPlugin/Resources/ChaosSolver_64.svg" Hash="736ecb19d0b822496f1613783cd4ce02e8570751" />
     <File Name="Engine/Plugins/Experimental/ChaosSolverPlugin/Resources/ChaosVehicles_16.svg" Hash="cc5d94796296687f6819a27865c12b07bcb8026e" />
@@ -157620,6 +157625,7 @@
     <Blob Hash="cdec1ef26a5ffe867482aef8a032a58b9975c2ee" Size="51" PackHash="02b6d48115ae7b19afaceb4f737811a626327fed" PackOffset="2085013" />
     <Blob Hash="cdec22aef166714b74bc83b6dbfbfa508ca3d0b4" Size="13200" PackHash="84cf9528f0fc2dc022992108916c996e6faae36a" PackOffset="1988366" />
     <Blob Hash="cded7421866bbbe381db479f99ef25dab30f847e" Size="354575" PackHash="dfa00d2667ec21bba17dfd2dd603c357a5dd7942" PackOffset="1598890" />
+    <Blob Hash="cdee05545ae67b9a85c3f4ffa0015a5447b5d661" Size="3454" PackHash="776f3da970a086c1f56acd81f70d2d3078650a7b" PackOffset="8" />
     <Blob Hash="cdef555381219bf36a30af4e8a606339f6d47fd7" Size="1032" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1082067" />
     <Blob Hash="cdefc3ed60943daf70fd3f5532dae78f6545466e" Size="79947" PackHash="46f32fd8a8d853e07066364caaa1ca5bc1ec8b62" PackOffset="591765" />
     <Blob Hash="cdf148cc6a30662ea744bfd83de9dafc8dbb5b1f" Size="370" PackHash="87b1687656cf567d5dd91dd5c14faa4ca57d12e7" PackOffset="1801665" />
@@ -174535,6 +174541,7 @@
     <Pack Hash="775e38a7ce3711c8d0a639cd8f50136335254a4c" Size="5387986" CompressedSize="1846419" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="775ef08f05fee5f74c95222e9c69bc42e54ea0d7" Size="4456269" CompressedSize="588485" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="776b0e7472a443fd7a966927eff2af9412be73ea" Size="1457482" CompressedSize="340134" RemotePath="UnrealEngine-39023578" />
+    <Pack Hash="776f3da970a086c1f56acd81f70d2d3078650a7b" Size="3462" CompressedSize="1552" RemotePath="UnrealEngine-39252278" />
     <Pack Hash="7770ff45147d3a69eac0c0e5c31ce7b9be81ef22" Size="6535692" CompressedSize="1776487" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="7773dac549ea852177ac9b0e4601e88bc5181732" Size="1843537" CompressedSize="290750" RemotePath="UnrealEngine-31104742" />
     <Pack Hash="777ab53a7d428f7add4bd055729914aae61ddec1" Size="115180" CompressedSize="89156" RemotePath="UnrealEngine-36296344" />

@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Styling/SlateStyle.h"
+
+namespace UE::Chaos::ClothAsset
+{
+	/**
+	 * Editor style setting up the outfit asset icons in editor.
+	 */
+	class FOutfitAssetEditorStyle final : public FSlateStyleSet
+	{
+	public:
+		static FOutfitAssetEditorStyle& Get();
+		static void TearDown();
+
+	private:
+		friend class FLazySingleton;
+
+		FOutfitAssetEditorStyle();
+		virtual ~FOutfitAssetEditorStyle() override;
+	};
+}  // namespace UE::Chaos::ClothAsset
