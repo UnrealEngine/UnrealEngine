@@ -95,6 +95,13 @@ namespace EpicGames.Horde
 	}
 
 	/// <summary>
+	/// Interface for a Horde client with a known lifetime
+	/// </summary>
+	public interface IHordeClientWithLifetime : IHordeClient, IAsyncDisposable
+	{
+	}
+
+	/// <summary>
 	/// Extension methods for <see cref="IHordeClient"/>
 	/// </summary>
 	public static class HordeClientExtensions
