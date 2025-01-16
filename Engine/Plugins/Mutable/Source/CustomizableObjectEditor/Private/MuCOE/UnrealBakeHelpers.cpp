@@ -36,29 +36,27 @@ UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FS
 
 	UPackage* Package = CreatePackage(*FinalPkgName);
 	Package->FullyLoad();
-
-	FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(Object, Package, *FinalObjName, RF_AllFlags, nullptr, EDuplicateMode::Normal);
+	
+	UMaterialInstance* MatInstance = Cast<UMaterialInstance>(Object);
 
 	UObject* DupObject = nullptr;
-	UMaterialInterface* MatInterface = Cast<UMaterialInterface>(Object);
-	// Only generate constant material instances if the original material is actually an instance, so check it here. 
-	// Otherwise just duplicate
-	UMaterialInstance* MatInstance = Cast<UMaterialInstance>(Object);
 	
-	if (bGenerateConstantMaterialInstances && MatInterface && MatInstance)
+	// Only generate UMaterialInstanceConstant constant material instances if the original material is actually an instance, so check it here. Otherwise just duplicate
+	if (bGenerateConstantMaterialInstances && MatInstance)
 	{
 		UMaterialInstanceConstantFactoryNew* MaterialFactory = NewObject<UMaterialInstanceConstantFactoryNew>();
 		MaterialFactory->InitialParent = MatInstance->Parent;
-		FString MaterialInstanceName = FinalObjName;
-		DupObject = (UMaterialInstanceConstant*)MaterialFactory->FactoryCreateNew(UMaterialInstanceConstant::StaticClass(),
-			Package, FName(MaterialInstanceName), RF_NoFlags, NULL, GWarn);
-		ensure(DupObject);
 
-		TMap<int, UTexture*> EmptyTextureReplacementMap;
-		CopyAllMaterialParameters(DupObject, MatInterface, EmptyTextureReplacementMap);
+		UMaterialInstanceConstant* MatInstanceConst = CastChecked<UMaterialInstanceConstant>(MaterialFactory->FactoryCreateNew(UMaterialInstanceConstant::StaticClass(), Package, FName(FinalObjName), RF_NoFlags, nullptr, GWarn));
+
+		TMap<int32, UTexture*> EmptyTextureReplacementMap;
+		CopyAllMaterialParameters<UMaterialInstanceConstant>(*MatInstanceConst, *MatInstance, EmptyTextureReplacementMap);
+		
+		DupObject = MatInstanceConst;
 	}
 	else
 	{
+		FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(Object, Package, *FinalObjName, RF_AllFlags, nullptr, EDuplicateMode::Normal);
 		DupObject = StaticDuplicateObjectEx(Params);
 	}
 
@@ -272,111 +270,3 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 	return DupTex;
 }
 
-
-void FUnrealBakeHelpers::CopyAllMaterialParameters(UObject* DestMaterial, UMaterialInterface* OriginMaterial, const TMap<int, UTexture*>& TextureReplacementMap)
-{
-	UMaterial* Material = OriginMaterial ? OriginMaterial->GetMaterial() : nullptr;
-	UMaterialInterface* DupMaterialInterface = Cast<UMaterialInterface>(DestMaterial);
-	UMaterial* DupMaterial = DupMaterialInterface ? DupMaterialInterface->GetMaterial() : nullptr;
-	UMaterialInstanceConstant* DupMaterialInstanceConstant = Cast<UMaterialInstanceConstant>(DestMaterial);
-
-	if (Material && DupMaterial)
-	{
-		// copy scalar parameters
-		TArray<FMaterialParameterInfo> ScalarParameterInfoArray;
-		TArray<FGuid> GuidArray;
-		OriginMaterial->GetAllScalarParameterInfo(ScalarParameterInfoArray, GuidArray);
-		for (const FMaterialParameterInfo& Param : ScalarParameterInfoArray)
-		{
-			float Value = 0.f;
-			if (OriginMaterial->GetScalarParameterValue(Param, Value))
-			{
-				if (DupMaterialInstanceConstant)
-				{
-					DupMaterialInstanceConstant->SetScalarParameterValueEditorOnly(Param.Name, Value);
-				}
-				else
-				{
-					DupMaterial->SetScalarParameterValueEditorOnly(Param.Name, Value);
-				}
-			}
-		}
-
-		// copy vector parameters
-		TArray<FMaterialParameterInfo> VectorParameterInfoArray;
-		OriginMaterial->GetAllVectorParameterInfo(VectorParameterInfoArray, GuidArray);
-		for (const FMaterialParameterInfo& Param : VectorParameterInfoArray)
-		{
-			FLinearColor Value;
-			if (OriginMaterial->GetVectorParameterValue(Param, Value))
-			{
-				if (DupMaterialInstanceConstant)
-				{
-					DupMaterialInstanceConstant->SetVectorParameterValueEditorOnly(Param.Name, Value);
-				}
-				else
-				{
-					DupMaterial->SetVectorParameterValueEditorOnly(Param.Name, Value);
-				}
-			}
-		}
-
-		// copy switch parameters								
-		TArray<FMaterialParameterInfo> StaticSwitchParameterInfoArray;
-		OriginMaterial->GetAllStaticSwitchParameterInfo(StaticSwitchParameterInfoArray, GuidArray);
-		for (int i = 0; i < StaticSwitchParameterInfoArray.Num(); ++i)
-		{
-			bool Value = false;
-			if (OriginMaterial->GetStaticSwitchParameterValue(StaticSwitchParameterInfoArray[i].Name, Value, GuidArray[i]))
-			{
-				DupMaterial->SetStaticSwitchParameterValueEditorOnly(StaticSwitchParameterInfoArray[i].Name, Value, GuidArray[i]);
-			}
-		}
-
-		// Replace Textures
-		TArray<FName> ParameterNames = GetTextureParameterNames(Material);
-		for (const TPair<int, UTexture*>& it : TextureReplacementMap)
-		{
-			if (ParameterNames.IsValidIndex(it.Key))
-			{
-				DupMaterial->SetTextureParameterValueEditorOnly(ParameterNames[it.Key], it.Value);
-			}
-		}
-
-		// Fix potential errors compiling materials due to Sampler Types
-		for (const TObjectPtr<UMaterialExpression>& Expression : DupMaterial->GetExpressions())
-		{
-			if (UMaterialExpressionTextureBase* MatExpressionTexBase = Cast<UMaterialExpressionTextureBase>(Expression))
-			{
-				MatExpressionTexBase->AutoSetSampleType();
-			}
-		}
-
-		DestMaterial->PreEditChange(NULL);
-		DestMaterial->PostEditChange();
-	}
-	else
-	{
-		ensure(false);
-	}
-}
-
-
-TArray<FName> FUnrealBakeHelpers::GetTextureParameterNames(UMaterial* Material)
-{
-	TArray<FGuid> Guids;
-	TArray<FName> ParameterNames;
-
-	TArray<FMaterialParameterInfo> OutParameterInfo;
-	Material->GetAllTextureParameterInfo(OutParameterInfo, Guids);
-
-	const int32 MaxIndex = OutParameterInfo.Num();
-	ParameterNames.SetNum(MaxIndex);
-
-	for (int32 i = 0; i < MaxIndex; i++)
-	{
-		ParameterNames[i] = OutParameterInfo[i].Name;
-	}
-
-	return ParameterNames;
-}

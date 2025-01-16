@@ -480,10 +480,15 @@ bool BakeCustomizableObjectInstance(
 				
 				if (Material != nullptr && Inst != nullptr)
 				{
-					TArray<FName> ParameterNames = FUnrealBakeHelpers::GetTextureParameterNames(Material);
-					for (int32 i = 0; i < ParameterNames.Num(); i++)
+					TArray<FGuid> Guids;
+					TArray<FMaterialParameterInfo> OutParameterInfo;
+					Material->GetAllTextureParameterInfo(OutParameterInfo, Guids);
+					
+					for (int32 Index = 0; Index < OutParameterInfo.Num(); Index++)
 					{
-						if (Inst->GetTextureParameterValue(ParameterNames[i], Texture))
+						const FName& ParameterName = OutParameterInfo[Index].Name;
+						
+						if (Inst->GetTextureParameterValue(ParameterName, Texture))
 						{
 							UTexture2D* SrcTex = Cast<UTexture2D>(Texture);
 							if (!SrcTex)
@@ -491,7 +496,7 @@ bool BakeCustomizableObjectInstance(
 								continue;
 							}
 
-							FString ParameterSanitized = ParameterNames[i].GetPlainNameString();
+							FString ParameterSanitized = ParameterName.GetPlainNameString();
 							RemoveRestrictedChars(ParameterSanitized);
 							ResourceName = ObjectName + "_" + MaterialName + "_" + ParameterSanitized;
 							if (!GetUniqueResourceName(SrcTex, ResourceName, ArrayCachedObject, ArrayCachedElement))
@@ -527,7 +532,7 @@ bool BakeCustomizableObjectInstance(
 								{
 									// Recover original name of the texture parameter value, now substituted by the generated Mutable texture
 									UTexture* OriginalTexture = nullptr;
-									Inst->Parent->GetTextureParameterValue(FName(*ParameterNames[i].GetPlainNameString()), OriginalTexture);
+									Inst->Parent->GetTextureParameterValue(FName(*ParameterName.GetPlainNameString()), OriginalTexture);
 
 									PackageName = AssetPath + FString("/") + ResourceName;
 									TMap<UObject*, UObject*> FakeReplacementMap;
@@ -540,7 +545,7 @@ bool BakeCustomizableObjectInstance(
 
 									if (OriginalTexture != nullptr)
 									{
-										TextureReplacementMaps[m].Add(i, DupTex);
+										TextureReplacementMaps[m].Add(Index, DupTex);
 									}
 								}
 							}
@@ -558,7 +563,7 @@ bool BakeCustomizableObjectInstance(
 								OutSavedPackages.Add(PackageToSave);
 
 								UTexture* DupTexture = Cast<UTexture>(DuplicatedObject);
-								TextureReplacementMaps[m].Add(i, DupTexture);
+								TextureReplacementMaps[m].Add(Index, DupTexture);
 							}
 						}
 					}
@@ -599,7 +604,10 @@ bool BakeCustomizableObjectInstance(
 					TPair<EPackageSaveResolutionType, UPackage*> PackageToSave {SaveType, DuplicatedObject->GetPackage()};
 					OutSavedPackages.Add(PackageToSave);
 
-					FUnrealBakeHelpers::CopyAllMaterialParameters(DuplicatedObject, Interface, TextureReplacementMaps[m]);
+					if (UMaterial* DuplicatedMaterial = Cast<UMaterial>(DuplicatedObject))
+					{
+						FUnrealBakeHelpers::CopyAllMaterialParameters<UMaterial>(*DuplicatedMaterial, *Interface, TextureReplacementMaps[m]);
+					}
 				}
 			}
 		}
