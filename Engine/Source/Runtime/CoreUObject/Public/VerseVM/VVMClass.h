@@ -186,18 +186,18 @@ struct VClass : VNamedType
 	/**
 	   Creates a new class.
 
-	   @param InPackageScope         Containing package or null.
-	 * @param InRelativePath  Path within containing package.
-	 * @param InClassName     Unqualified name.
+	   @param InPackageScope        Containing package or null.
+	   @param InRelativePath        Path within containing package.
+	   @param InClassName           Unqualified name.
 	   @param InAttributeIndices
 	   @param InAttributes
-	   @param InImportStruct           The Unreal class/struct that is being reflected by this Verse VM type.
+	   @param InImportStruct        The Unreal class/struct that is being reflected by this Verse VM type.
 	   @param bNativeBound
-	   @param bNativeRepresentation       `true` if this represents a native class (i.e. defined in C++).
-	   @param InKind                   Class, Struct or Interface.
-	   @param InInherited              An array of base classes, in order of inheritance.
-	   @param InArchetype              The sequence of fields and blocks in the class body.
-	   @param InConstructor            The class body's bytecode that initializes its fields.
+	   @param bNativeRepresentation `true` if this represents a native class (i.e. defined in C++).
+	   @param InKind                Class, Struct or Interface.
+	   @param InInherited           An array of base classes, in order of inheritance.
+	   @param InArchetype           The sequence of fields and blocks in the class body.
+	   @param InConstructor         The class body's bytecode that initializes its fields.
 	 */
 	static VClass& New(
 		FAllocationContext Context,
@@ -233,13 +233,14 @@ private:
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
 	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VArchetype::VEntry>& Entries, const VArchetype& Base);
 
-	/// Walks a given archetype's entries recursively (through delegating archetypes, if any) and allows for a callback
-	/// procedure to process each entry.
-	void WalkArchetypeFields(
+	/// Walks a chain of archetypes recursively, calling FieldCallbackProc for each entry.
+	/// BaseIndex is added to the entry indices passed to FieldCallbackProc; initial callers probably just want 0.
+	static void WalkArchetypeFields(
 		FAllocationContext Context,
 		VArchetype& InArchetype,
-		const bool bConstructBases,
-		TFunction<void(const VArchetype::VEntry&, VUniqueString&, const uint32)> FieldCallbackProc);
+		int32 BaseIndex,
+		bool bConstructBases,
+		TFunction<void(const VArchetype::VEntry&, int32)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
@@ -251,9 +252,12 @@ private:
 
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
 
-	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(const VArchetype::VEntry&, const uint32)>&& CreateProperty);
+	void CreateShapeForUStruct(
+		Verse::FAllocationContext Context,
+		TFunction<FProperty*(const VArchetype::VEntry&, int32)>&& CreateProperty,
+		TFunction<UFunction*(const VArchetype::VEntry&)>&& CreateFunction);
 	void ValidateShape();
-	void MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
+	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	EKind Kind;
 
