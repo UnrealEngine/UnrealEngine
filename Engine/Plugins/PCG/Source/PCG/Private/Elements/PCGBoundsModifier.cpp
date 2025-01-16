@@ -41,122 +41,101 @@ bool FPCGBoundsModifier::ExecuteInternal(FPCGContext* Context) const
 	FPCGBoundsModifier::ContextType* BoundsModifierContext = static_cast<FPCGBoundsModifier::ContextType*>(Context);
 
 	const UPCGBoundsModifierSettings* Settings = Context->GetInputSettings<UPCGBoundsModifierSettings>();
+	const FBox SettingsBounds(Settings->BoundsMin, Settings->BoundsMax);
 	check(Settings);
+
+	auto SetBoundsLoop = [Settings, &SettingsBounds](UPCGBasePointData* OutputData, int32 StartIndex, int32 Count, TFunctionRef<void(const FBox&, const FBox&, FVector&, FVector&, float&)> BoundsModifierLoop)
+	{
+		TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
+		TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
+		TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
+				
+		for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
+		{
+			FVector& BoundsMin = BoundsMinRange[Index];
+			FVector& BoundsMax = BoundsMaxRange[Index];
+			float& Steepness = SteepnessRange[Index];
+
+			const FBox LocalBounds = PCGPointHelpers::GetLocalBounds(BoundsMin, BoundsMax);
+
+			BoundsModifierLoop(SettingsBounds, LocalBounds, BoundsMin, BoundsMax, Steepness);
+		}
+
+		return true;
+	};
 
 	switch (Settings->Mode)
 	{
 		case EPCGBoundsModifierMode::Intersect:
-			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			return ExecutePointOperation(BoundsModifierContext, [SetBoundsLoop, Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
-				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
-				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
-
-				const FBox SettingsBounds(Settings->BoundsMin, Settings->BoundsMax);
-
-				for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
+				return SetBoundsLoop(OutputData, StartIndex, Count, [Settings](const FBox& SettingsBounds, const FBox& LocalBounds, FVector& OutBoundsMin, FVector& OutBoundsMax, float& OutSteepness)
 				{
-					FVector& BoundsMin = BoundsMinRange[Index];
-					FVector& BoundsMax = BoundsMaxRange[Index];
-					const FBox LocalBounds = PCGPointHelpers::GetLocalBounds(BoundsMin, BoundsMax);
-					PCGPointHelpers::SetLocalBounds(LocalBounds.Overlap(SettingsBounds), BoundsMin, BoundsMax);
-				
+					PCGPointHelpers::SetLocalBounds(LocalBounds.Overlap(SettingsBounds), OutBoundsMin, OutBoundsMax);
+
 					if (Settings->bAffectSteepness)
 					{
-						SteepnessRange[Index] = FMath::Min(SteepnessRange[Index], Settings->Steepness);
+						OutSteepness = FMath::Min(OutSteepness, Settings->Steepness);
 					}
-				}
-
-				return true;
+				});
 			}, PCGBoundsModifier::PointsPerChunk);
 
 		case EPCGBoundsModifierMode::Include:
-			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			return ExecutePointOperation(BoundsModifierContext, [SetBoundsLoop, Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
-				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
-				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
-
-				const FBox SettingsBounds(Settings->BoundsMin, Settings->BoundsMax);
-
-				for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
+				return SetBoundsLoop(OutputData, StartIndex, Count, [Settings](const FBox& SettingsBounds, const FBox& LocalBounds, FVector& OutBoundsMin, FVector& OutBoundsMax, float& OutSteepness)
 				{
-					FVector& BoundsMin = BoundsMinRange[Index];
-					FVector& BoundsMax = BoundsMaxRange[Index];
-					const FBox LocalBounds = PCGPointHelpers::GetLocalBounds(BoundsMin, BoundsMax);
-					PCGPointHelpers::SetLocalBounds(LocalBounds + SettingsBounds, BoundsMin, BoundsMax);
-				
+					PCGPointHelpers::SetLocalBounds(LocalBounds + SettingsBounds, OutBoundsMin, OutBoundsMax);
+
 					if (Settings->bAffectSteepness)
 					{
-						SteepnessRange[Index] = FMath::Max(SteepnessRange[Index], Settings->Steepness);
+						OutSteepness = FMath::Max(OutSteepness, Settings->Steepness);
 					}
-				}
-
-				return true;
+				});
 			}, PCGBoundsModifier::PointsPerChunk);
 
 		case EPCGBoundsModifierMode::Translate:
-			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			return ExecutePointOperation(BoundsModifierContext, [SetBoundsLoop, Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
-				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
-				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
-
-				for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
+				return SetBoundsLoop(OutputData, StartIndex, Count, [Settings](const FBox& SettingsBounds, const FBox& LocalBounds, FVector& OutBoundsMin, FVector& OutBoundsMax, float& OutSteepness)
 				{
-					BoundsMinRange[Index] += Settings->BoundsMin;
-					BoundsMaxRange[Index] += Settings->BoundsMax;
+					OutBoundsMin += Settings->BoundsMin;
+					OutBoundsMax += Settings->BoundsMax;
 
 					if (Settings->bAffectSteepness)
 					{
-						SteepnessRange[Index] = FMath::Clamp(SteepnessRange[Index] + Settings->Steepness, 0.0f, 1.0f);
+						OutSteepness = FMath::Clamp(OutSteepness + Settings->Steepness, 0.0f, 1.0f);
 					}
-				}
-						
-				return true;
+				});
 			}, PCGBoundsModifier::PointsPerChunk);
 
 		case EPCGBoundsModifierMode::Scale:
-			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			return ExecutePointOperation(BoundsModifierContext, [SetBoundsLoop, Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
-				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
-				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
-
-				for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
+				return SetBoundsLoop(OutputData, StartIndex, Count, [Settings](const FBox& SettingsBounds, const FBox& LocalBounds, FVector& OutBoundsMin, FVector& OutBoundsMax, float& OutSteepness)
 				{
-					BoundsMinRange[Index] *= Settings->BoundsMin;
-					BoundsMaxRange[Index] *= Settings->BoundsMax;
+					OutBoundsMin *= Settings->BoundsMin;
+					OutBoundsMax *= Settings->BoundsMax;
 
 					if (Settings->bAffectSteepness)
 					{
-						SteepnessRange[Index] = FMath::Clamp(SteepnessRange[Index] * Settings->Steepness, 0.0f, 1.0f);
+						OutSteepness = FMath::Clamp(OutSteepness * Settings->Steepness, 0.0f, 1.0f);
 					}
-				}
-			
-				return true;
+				});
 			}, PCGBoundsModifier::PointsPerChunk);
 
 		case EPCGBoundsModifierMode::Set:
-			return ExecutePointOperation(BoundsModifierContext, [Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			return ExecutePointOperation(BoundsModifierContext, [SetBoundsLoop, Settings](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				TPCGValueRange<FVector> BoundsMinRange = OutputData->GetBoundsMinValueRange();
-				TPCGValueRange<FVector> BoundsMaxRange = OutputData->GetBoundsMaxValueRange();
-				TPCGValueRange<float> SteepnessRange = OutputData->GetSteepnessValueRange();
-
-				const FBox SettingsBounds(Settings->BoundsMin, Settings->BoundsMax);
-
-				for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
+				return SetBoundsLoop(OutputData, StartIndex, Count, [Settings](const FBox& SettingsBounds, const FBox& LocalBounds, FVector& OutBoundsMin, FVector& OutBoundsMax, float& OutSteepness)
 				{
-					PCGPointHelpers::SetLocalBounds(SettingsBounds, BoundsMinRange[Index], BoundsMaxRange[Index]);
-				
+					PCGPointHelpers::SetLocalBounds(SettingsBounds, OutBoundsMin, OutBoundsMax);
+
 					if (Settings->bAffectSteepness)
 					{
-						SteepnessRange[Index] = Settings->Steepness;
+						OutSteepness = Settings->Steepness;
 					}
-				}
-
-				return true;
+				});
 			}, PCGBoundsModifier::PointsPerChunk);
 
 		default:

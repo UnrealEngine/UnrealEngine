@@ -3,8 +3,8 @@
 #include "Elements/PCGDensityRemapElement.h"
 
 #include "PCGContext.h"
-
 #include "PCGPoint.h"
+#include "Data/PCGBasePointData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDensityRemapElement)
 
@@ -18,6 +18,11 @@ UPCGDensityRemapSettings::UPCGDensityRemapSettings()
 FPCGElementPtr UPCGDensityRemapSettings::CreateElement() const
 {
 	return MakeShared<FPCGDensityRemapElement>();
+}
+
+EPCGPointNativeProperties FPCGDensityRemapElement::GetPropertiesToAllocate(FPCGContext* InContext) const
+{
+	return EPCGPointNativeProperties::Density;
 }
 
 bool FPCGDensityRemapElement::ExecuteInternal(FPCGContext* InContext) const
@@ -59,15 +64,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Intercept = OutRangeMin;
 	}
 
-	return ExecutePointOperation(Context, [bExcludeValuesOutsideInputRange, InRangeTrueMin, InRangeTrueMax, Slope, InRangeMin, Intercept](const FPCGPoint& InPoint, FPCGPoint& OutPoint)
+	return ExecutePointOperation(Context, [bExcludeValuesOutsideInputRange, InRangeTrueMin, InRangeTrueMax, Slope, InRangeMin, Intercept](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 	{
-		OutPoint = InPoint;
-		const float SourceDensity = InPoint.Density;
+		const TConstPCGValueRange<float> SourceDensityRange = InputData->GetConstDensityValueRange();
+		TPCGValueRange<float> DensityRange = OutputData->GetDensityValueRange();
 
-		if (!bExcludeValuesOutsideInputRange || (SourceDensity >= InRangeTrueMin && SourceDensity <= InRangeTrueMax))
+		for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
 		{
-			const float UnclampedDensity = Slope * (SourceDensity - InRangeMin) + Intercept;
-			OutPoint.Density = FMath::Clamp(UnclampedDensity, 0.f, 1.f);
+			const float SourceDensity = SourceDensityRange[Index];
+			if (!bExcludeValuesOutsideInputRange || (SourceDensity >= InRangeTrueMin && SourceDensity <= InRangeTrueMax))
+			{
+				const float UnclampedDensity = Slope * (SourceDensity - InRangeMin) + Intercept;
+				DensityRange[Index] = FMath::Clamp(UnclampedDensity, 0.f, 1.f);
+			}
 		}
 
 		return true;

@@ -38,18 +38,19 @@ bool FPCGApplyScaleToBoundsTest_Basic::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
+		
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 10);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	const TConstPCGValueRange<FVector> BoundsMinRange = OutPointData->GetConstBoundsMinValueRange();
+	const TConstPCGValueRange<FVector> BoundsMaxRange = OutPointData->GetConstBoundsMaxValueRange();
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 10);
-
-	for (int i = 0; i < OutPoints.Num(); ++i)
+	for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 	{
-		UTEST_EQUAL("Output points should have a Bounds Min of -3", OutPoints[i].BoundsMin, FVector(-3));
-		UTEST_EQUAL("Output points should have a Bounds Max of 3", OutPoints[i].BoundsMax, FVector(3));
+		UTEST_EQUAL("Output points should have a Bounds Min of -3", BoundsMinRange[i], FVector(-3));
+		UTEST_EQUAL("Output points should have a Bounds Max of 3", BoundsMaxRange[i], FVector(3));
 	}
 
 	return true;
@@ -86,19 +87,21 @@ bool FPCGApplyScaleToBoundsTest_NegativeScale::RunTest(const FString& Parameters
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 10);
 
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 10);
+	const TConstPCGValueRange<FTransform> TransformRange = OutPointData->GetConstTransformValueRange();
+	const TConstPCGValueRange<FVector> BoundsMinRange = OutPointData->GetConstBoundsMinValueRange();
+	const TConstPCGValueRange<FVector> BoundsMaxRange = OutPointData->GetConstBoundsMaxValueRange();
 
-	for (int i = 0; i < OutPoints.Num(); ++i)
+	for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 	{
-		UTEST_EQUAL("Output points should have a Bounds Min of -2", OutPoints[i].BoundsMin, FVector(-2.0));
-		UTEST_EQUAL("Output points should have a Bounds Min of 2", OutPoints[i].BoundsMax, FVector(2.0));
-		UTEST_EQUAL("Output points Bounds Max should be negative -1", OutPoints[i].Transform.GetScale3D(), FVector(-1.0));
+		UTEST_EQUAL("Output points should have a Bounds Min of -2", BoundsMinRange[i], FVector(-2.0));
+		UTEST_EQUAL("Output points should have a Bounds Max of 2", BoundsMaxRange[i], FVector(2.0));
+		UTEST_EQUAL("Output points Bounds Max should be negative -1", TransformRange[i].GetScale3D(), FVector(-1.0));
 	}
 
 	return true;

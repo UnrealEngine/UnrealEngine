@@ -41,4 +41,7 @@ class FPCGResetPointCenterElement : public FPCGPointOperationElementBase
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	virtual EPCGPointNativeProperties GetPropertiesToAllocate(FPCGContext* InContext) const override;
+	virtual bool ShouldCopyPoints() const override { return true; }
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };

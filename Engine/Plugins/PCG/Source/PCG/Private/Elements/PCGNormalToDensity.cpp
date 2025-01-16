@@ -11,6 +11,11 @@ FPCGElementPtr UPCGNormalToDensitySettings::CreateElement() const
 	return MakeShared<FPCGNormalToDensityElement>();
 }
 
+EPCGPointNativeProperties FPCGNormalToDensityElement::GetPropertiesToAllocate(FPCGContext* Context) const
+{
+	return EPCGPointNativeProperties::Density;
+}
+
 bool FPCGNormalToDensityElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGNormalToDensityElement::Execute);
@@ -27,76 +32,88 @@ bool FPCGNormalToDensityElement::ExecuteInternal(FPCGContext* InContext) const
 
 	const double InvStrength = 1.0/FMath::Max(0.0001, Strength);
 
-	const auto CalcValue = [Normal, Offset, InvStrength](const FPCGPoint& InPoint)
+	const auto CalcValue = [Normal, Offset, InvStrength](const FTransform& InPointTransform)
 	{
-		const FVector Up = InPoint.Transform.GetUnitAxis(EAxis::Z);
+		const FVector Up = InPointTransform.GetUnitAxis(EAxis::Z);
 		return FMath::Pow(FMath::Clamp(Up.Dot(Normal) + Offset, 0.0, 1.0), InvStrength);
+	};
+
+	const auto SetDensityLoop = [CalcValue](UPCGBasePointData* OutputData, int32 StartIndex, int32 Count, TFunctionRef<void(float, float&)> SetDensityFunc)
+	{
+		TConstPCGValueRange<FTransform> TransformRange = OutputData->GetConstTransformValueRange();
+		TPCGValueRange<float> DensityRange = OutputData->GetDensityValueRange();
+
+		for (int32 Index = StartIndex; Index < (StartIndex + Count); ++Index)
+		{
+			SetDensityFunc(CalcValue(TransformRange[Index]), DensityRange[Index]);
+		}
+
+		return true;
 	};
 
 	switch (DensityMode)
 	{
 		case PCGNormalToDensityMode::Set:
-			return ExecutePointOperation(Context, [CalcValue](const FPCGPoint& InPoint, FPCGPoint& OutPoint)
+			return ExecutePointOperation(Context, [SetDensityLoop](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
 			{
-				OutPoint = InPoint;
-
-				OutPoint.Density = CalcValue(InPoint);
-
-				return true;
+				return SetDensityLoop(OutputData, StartIndex, Count, [](float InNormalDensity, float& OutDensity)
+				{
+					OutDensity = InNormalDensity;
+				});
 			});
-
+			
 		case PCGNormalToDensityMode::Minimum:
-			return ExecutePointOperation(Context, [CalcValue](const FPCGPoint& InPoint, FPCGPoint& OutPoint)->bool{
-				OutPoint = InPoint;
-
-				OutPoint.Density = FMath::Min(InPoint.Density, CalcValue(InPoint));
-
-				return true;
+			return ExecutePointOperation(Context, [SetDensityLoop](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			{
+				return SetDensityLoop(OutputData, StartIndex, Count, [](float InNormalDensity, float& OutDensity)
+				{
+					OutDensity = FMath::Min(OutDensity, InNormalDensity);
+				});
 			});
 
 		case PCGNormalToDensityMode::Maximum:
-			return ExecutePointOperation(Context, [CalcValue](const FPCGPoint& InPoint, FPCGPoint& OutPoint)->bool{
-				OutPoint = InPoint;
-
-				OutPoint.Density = FMath::Max(InPoint.Density, CalcValue(InPoint));
-
-				return true;
+			return ExecutePointOperation(Context, [SetDensityLoop](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			{
+				return SetDensityLoop(OutputData, StartIndex, Count, [](float InNormalDensity, float& OutDensity)
+				{
+					OutDensity = FMath::Max(OutDensity, InNormalDensity);
+				});
 			});
 
 		case PCGNormalToDensityMode::Add:
-			return ExecutePointOperation(Context, [CalcValue](const FPCGPoint& InPoint, FPCGPoint& OutPoint)->bool{
-				OutPoint = InPoint;
-
-				OutPoint.Density += CalcValue(InPoint);
-
-				return true;
+			return ExecutePointOperation(Context, [SetDensityLoop](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			{
+				return SetDensityLoop(OutputData, StartIndex, Count, [](float InNormalDensity, float& OutDensity)
+				{
+					OutDensity += InNormalDensity;
+				});
 			});
 
 		case PCGNormalToDensityMode::Subtract:
-			return ExecutePointOperation(Context, [CalcValue](const FPCGPoint& InPoint, FPCGPoint& OutPoint)->bool{
-				OutPoint = InPoint;
-
-				OutPoint.Density -= CalcValue(InPoint);
-
-				return true;
+			return ExecutePointOperation(Context, [SetDensityLoop](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			{
+				return SetDensityLoop(OutputData, StartIndex, Count, [](float InNormalDensity, float& OutDensity)
+				{
+					OutDensity -= InNormalDensity;
+				});
 			});
 
 		case PCGNormalToDensityMode::Multiply:
-			return ExecutePointOperation(Context, [CalcValue](const FPCGPoint& InPoint, FPCGPoint& OutPoint)->bool{
-				OutPoint = InPoint;
-
-				OutPoint.Density *= CalcValue(InPoint);
-
-				return true;
+			return ExecutePointOperation(Context, [SetDensityLoop](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			{
+				return SetDensityLoop(OutputData, StartIndex, Count, [](float InNormalDensity, float& OutDensity)
+				{
+					OutDensity *= InNormalDensity;
+				});
 			});
 
 		case PCGNormalToDensityMode::Divide:
-			return ExecutePointOperation(Context, [CalcValue](const FPCGPoint& InPoint, FPCGPoint& OutPoint)->bool{
-				OutPoint = InPoint;
-
-				OutPoint.Density = UKismetMathLibrary::SafeDivide(OutPoint.Density, CalcValue(InPoint));
-
-				return true;
+			return ExecutePointOperation(Context, [SetDensityLoop](const UPCGBasePointData* InputData, UPCGBasePointData* OutputData, int32 StartIndex, int32 Count)
+			{
+				return SetDensityLoop(OutputData, StartIndex, Count, [](float InNormalDensity, float& OutDensity)
+				{
+					OutDensity = UKismetMathLibrary::SafeDivide(OutDensity, InNormalDensity);
+				});
 			});
 	}
 
