@@ -19,10 +19,8 @@ namespace Gauntlet
 
 		static ReportGenUtils()
 		{
-			char PathDelimter;
 			if (BuildHostPlatform.Current.Platform.IsInGroup("Windows"))
 			{
-				PathDelimter = ';';
 				DotnetPathLocation = "dotnet.exe";
 				BasePythonLocation = @"Engine\Binaries\ThirdParty\Python3\Win64\python.exe";
 			}
@@ -37,17 +35,10 @@ namespace Gauntlet
 				}
 				else
 				{
-					PathDelimter = ':';
-					DotnetPathLocation = "dotnet";
 					BasePythonLocation = @"Engine/Binaries/ThirdParty/Python3/Mac/bin/python3";
 				}
 			}
-
-			DotnetPathLocation = Path.Combine(Environment.GetEnvironmentVariable("PATH")
-				.Split(PathDelimter)
-				.Select(Executable => Executable.TrimEnd('\\').TrimEnd('/'))
-				.Where(Executable => Executable.Contains("dotnet"))
-				.FirstOrDefault(), DotnetPathLocation);
+			DotnetPathLocation = UnrealBuildBase.Unreal.DotnetPath.FullName;
 
 			if (string.IsNullOrEmpty(DotnetPathLocation))
 			{
@@ -87,7 +78,15 @@ namespace Gauntlet
 
 		public static string GetCsvToolPath(string ToolName)
 		{
-			string Extension = BuildHostPlatform.Current.Platform.IsInGroup("Windows") ? ".exe" : ".dll";
+			string Extension = BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) ? ".exe" : ".dll";
+			if (BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+			{
+				return Path.Combine(CommandUtils.CmdEnv.LocalRoot, "Engine", "Binaries", "DotNet", "CsvTools", "Mac",  ToolName) + Extension;
+			}
+			if (BuildHostPlatform.Current.Platform.IsInGroup(UnrealPlatformGroup.Unix))
+			{
+				return Path.Combine(CommandUtils.CmdEnv.LocalRoot, "Engine", "Binaries", "DotNet","CSVTools", "Linux", ToolName) + Extension;
+			}
 			return Path.Combine(CommandUtils.CmdEnv.LocalRoot, "Engine", "Binaries", "DotNet", "CsvTools", ToolName) + Extension;
 		}
 

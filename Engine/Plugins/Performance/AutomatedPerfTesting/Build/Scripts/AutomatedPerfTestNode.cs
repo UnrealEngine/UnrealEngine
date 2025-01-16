@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Linq;
 using EpicGame;
@@ -344,7 +345,21 @@ namespace AutomatedPerfTest
 		{
 			var ReportCacheDir = GetCachedConfiguration().PerfCacheRoot;	// see if this is appropriate
 
-			var ToolPath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "CsvTools", "PerfreportTool.exe");
+			string perfreportExe = "";
+			if (OperatingSystem.IsWindows())
+			{
+			 	perfreportExe = "PerfreportTool.exe";
+			}
+			else if (OperatingSystem.IsLinux())
+			{
+				perfreportExe = Path.Combine("Linux", "PerfreportTool.dll");
+			}
+			else if (OperatingSystem.IsMacOS())
+			{
+				perfreportExe = Path.Combine("Mac", "PerfreportTool.dll");
+			}
+
+			var ToolPath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "DotNET", "CsvTools", perfreportExe);
 			if (!FileReference.Exists(ToolPath))
 			{
 				Logger.LogError("Failed to find perf report utility at this path: \"{ToolPath}\".", ToolPath);
@@ -427,7 +442,7 @@ namespace AutomatedPerfTest
 			string SearchPattern = $"{Context.BuildInfo.ProjectName}*";
 			
 			// Produce the detailed report, and update the perf cache
-			CommandUtils.RunAndLog(ToolPath.FullName, $"-csvdir \"{NewestDir}\" -o \"{ReportPath}\" -reportxmlbasedir \"{ReportConfigDir}\" -summaryTable \"{SummaryTable}\" -summaryTableCache \"{ReportCacheDir}\" -searchpattern {SearchPattern} -metadatafilter platform=\"{PlatformNameFilter}\"", out int ErrorCode);
+			CommandUtils.RunAndLog(CommandUtils.CmdEnv, CommandUtils.CmdEnv.DotnetMsbuildPath, $" {ToolPath.FullName} -csvdir \"{NewestDir}\" -o \"{ReportPath}\" -reportxmlbasedir \"{ReportConfigDir}\" -summaryTable \"{SummaryTable}\" -summaryTableCache \"{ReportCacheDir}\" -searchpattern {SearchPattern} -metadatafilter platform=\"{PlatformNameFilter}\"", out int ErrorCode);
 			if (ErrorCode != 0)
 			{
 				Logger.LogError("PerfReportTool returned error code \"{ErrorCode}\" while generating detailed report.", ErrorCode);
@@ -457,6 +472,7 @@ namespace AutomatedPerfTest
 			{
 				var Args = new[]
 				{
+					$"{ToolPath.FullName}",
 					$"-summarytablecachein \"{ReportCacheDir}\"",
 					$"-summaryTableFilename \"{Name}.html\"",
 					$"-reportxmlbasedir \"{ReportConfigDir}\"",
@@ -470,7 +486,7 @@ namespace AutomatedPerfTest
 
 				var ArgStr = string.Join(" ", Args);
 
-				CommandUtils.RunAndLog(ToolPath.FullName, ArgStr, out ErrorCode);
+				CommandUtils.RunAndLog(CommandUtils.CmdEnv, CommandUtils.CmdEnv.DotnetMsbuildPath, ArgStr, out ErrorCode);
 				if (ErrorCode != 0)
 				{
 					Logger.LogError("PerfReportTool returned error code \"{ErrorCode}\" while generating historic report.", ErrorCode);

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Linq;
 using System.Text;
 using System.IO;
@@ -15,6 +16,7 @@ using System.Threading;
 
 using PerfSummaries;
 using CSVTools;
+
 
 using System.Text.Json;
 
@@ -2191,7 +2193,20 @@ namespace PerfReportTool
 
 		Process LaunchCsvToSvgAsync(string args)
 		{
-			string csvToolPath = Path.Combine(GetBaseDirectory(), "CSVToSVG.exe");
+			string csvToolPath = "";
+			if (OperatingSystem.IsWindows())
+			{
+			 	csvToolPath = Path.Combine(GetBaseDirectory(), "CSVToSVG.exe");
+			}
+			else if (OperatingSystem.IsLinux())
+			{
+				csvToolPath = Path.Combine("Linux", "CSVToSVG.dll");
+			}
+			else if (OperatingSystem.IsMacOS())
+			{
+				csvToolPath = Path.Combine("Mac", "CSVToSVG.dll");
+			}
+
 			string binary = csvToolPath;
 
 			if (Host == HostPlatform.Windows)
@@ -2201,11 +2216,11 @@ namespace PerfReportTool
 					binary = binary.Replace("\\perfreporttool\\", "\\CsvToSVG\\", StringComparison.InvariantCultureIgnoreCase);
 				}
 			}
-			// run mono on non-Windows hosts
-			else
+			else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
 			{
-				// note, on Mac mono will not be on path
-				binary = Host == HostPlatform.Linux ? "mono" : "/Library/Frameworks/Mono.framework/Versions/Current/Commands/mono";
+				// Get the dotnet that we were running with and just spawn
+				// using the same one.
+				binary = Process.GetCurrentProcess().MainModule.FileName;
 				args = csvToolPath + " " + args;
 			}
 
