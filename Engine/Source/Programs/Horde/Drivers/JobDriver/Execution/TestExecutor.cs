@@ -9,6 +9,7 @@ using Horde.Common.Rpc;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
+using EpicGames.Horde;
 
 namespace JobDriver.Execution
 {
@@ -44,9 +45,9 @@ namespace JobDriver.Execution
 			return result;
 		}
 
-		public override async Task InitializeAsync(RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
+		public override async Task InitializeAsync(IHordeClient hordeClient, RpcBeginBatchResponse batch, ILogger logger, CancellationToken cancellationToken)
 		{
-			await base.InitializeAsync(batch, logger, cancellationToken);
+			await base.InitializeAsync(hordeClient, batch, logger, cancellationToken);
 
 			logger.LogInformation("Initializing");
 
@@ -68,7 +69,7 @@ namespace JobDriver.Execution
 			}
 		}
 
-		protected override async Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override async Task<bool> SetupAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogInformation("**** BEGIN JOB SETUP ****");
 
@@ -170,7 +171,7 @@ namespace JobDriver.Execution
 			return nameToDependencyNames;
 		}
 
-		protected override async Task<bool> ExecuteAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
+		protected override async Task<bool> ExecuteAsync(IHordeClient hordeClient, JobStepInfo step, ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogInformation("**** BEGIN NODE {StepName} ****", step.Name);
 

@@ -448,16 +448,16 @@ namespace EpicGames.Horde
 		/// <summary>
 		/// Create a client using the user's default access token
 		/// </summary>
-		public HordeClient Create(Uri? serverUrl = null, string? accessToken = null)
+		public HordeClient Create(Uri? serverUrl = null, string? accessToken = null, ILoggerFactory? loggerFactory = null)
 		{
 			serverUrl ??= GetDefaultServerUrl();
 			if (accessToken == null)
 			{
-				return new HordeClientWithDynamicCredentials(serverUrl, _bundleCache, _httpMessageHandler, _hordeOptions, _loggerFactory);
+				return new HordeClientWithDynamicCredentials(serverUrl, _bundleCache, _httpMessageHandler, _hordeOptions, loggerFactory ?? _loggerFactory);
 			}
 			else
 			{
-				return new HordeClientWithStaticCredentials(serverUrl, accessToken, _httpMessageHandler, _bundleCache, _hordeOptions, _loggerFactory);
+				return new HordeClientWithStaticCredentials(serverUrl, accessToken, _httpMessageHandler, _bundleCache, _hordeOptions, loggerFactory ?? _loggerFactory);
 			}
 		}
 	}
