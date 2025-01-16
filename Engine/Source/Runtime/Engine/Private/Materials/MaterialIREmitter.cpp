@@ -207,7 +207,11 @@ FValue* FEmitter::Input(const FExpressionInput* InInput)
 	FValue* Value = TryInput(InInput);
 	if (!Value)
 	{
-		Errorf(TEXT("Input '%s' has no input value."), *SlowFindInputName(Expression, InInput).ToString());
+		// Add the node type to the error message
+		const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
+		const FString ErrorClassName = Expression->GetClass()->GetName();
+
+		Errorf(TEXT("(Node %s) Missing '%s' input value."), *ErrorClassName.Right(ErrorClassName.Len() - ChopCount), *SlowFindInputName(Expression, InInput).ToString());
 		return MIR::FPoison::Get();
 	}
 	return Value;
