@@ -1360,11 +1360,38 @@ namespace UnrealBuildTool
 				Logger.LogInformation("");
 				Logger.LogInformation("Generating QueryTargets data for editor...");
 
-				// Generate all the target info files for the editor
-				foreach (FileReference ProjectFile in AllGameProjects)
+				ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = new();
+				using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
 				{
-					RulesAssembly RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, false, false, false, Logger);
-					QueryTargetsMode.WriteTargetInfo(ProjectFile, RulesAssembly, QueryTargetsMode.GetDefaultOutputFile(ProjectFile), new CommandLineArguments(GetTargetArguments(Arguments)), Logger);
+					int TasksFinished = 0;
+
+					// Engine targets
+					ProjectFileToRules.Add(new(null, RulesCompiler.CreateEngineRulesAssembly(false, false, false, Logger)));
+					Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
+
+					// Project targets
+					foreach (FileReference ProjectFile in AllGameProjects)
+					{
+						RulesAssembly RulesAssembly = RulesCompiler.CreateProjectRulesAssembly(ProjectFile, false, false, false, Logger);
+						ProjectFileToRules.Add(new(ProjectFile, RulesAssembly));
+						Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
+					}
+				}
+
+				// Generate all the target info files for the editor
+				using (ProgressWriter Progress = new ProgressWriter("Write Query Target Info", true, Logger))
+				{
+					int TasksFinished = 0;
+					Parallel.ForEach(ProjectFileToRules, Item =>
+					{
+						QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger);
+
+						lock (Progress)
+						{
+							Interlocked.Increment(ref TasksFinished);
+							Progress.Write(TasksFinished, ProjectFileToRules.Count);
+						}
+					});
 				}
 			}
 

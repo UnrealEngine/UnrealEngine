@@ -112,9 +112,9 @@ namespace UnrealBuildTool
 			List<string> TargetNames = new List<string>();
 			Assembly.GetAllTargetNames(TargetNames, bIncludeParentAssembly);
 
-			// Write the output file
-			DirectoryReference.CreateDirectory(OutputFile.Directory);
-			using (JsonWriter Writer = new JsonWriter(OutputFile))
+			// Generate json
+			using System.IO.StringWriter StringWriter = new();
+			using (JsonWriter Writer = new(StringWriter))
 			{
 				Writer.WriteObjectStart();
 				Writer.WriteArrayStart("Targets");
@@ -181,6 +181,10 @@ namespace UnrealBuildTool
 				Writer.WriteArrayEnd();
 				Writer.WriteObjectEnd();
 			}
+
+			// Write the output file
+			DirectoryReference.CreateDirectory(OutputFile.Directory);
+			FileReference.WriteAllTextIfDifferent(OutputFile, StringWriter.ToString());
 		}
 	}
 }
