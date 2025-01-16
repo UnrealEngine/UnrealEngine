@@ -22,6 +22,7 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/ForEach.h"
+#include "Engine/Engine.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
 #include "Tasks/Task.h"
@@ -890,9 +891,9 @@ void FPCGGraphExecutor::ExecuteTasksEnded()
 	}
 
 	// Purge things from cache if memory usage is too high
-	if (GraphCache.EnforceMemoryBudget())
+	if (GraphCache.EnforceMemoryBudget() && GEngine)
 	{
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+		GEngine->ForceGarbageCollection(/*bFullPurge=*/true);
 	}
 }
 
