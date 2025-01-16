@@ -4302,7 +4302,7 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 		// This will flush the rendering thread which is necessary before changing bHasStaticPermutationResource, since the RT is reading from that directly
 		FlushRenderingCommands();
 
-		bHasStaticPermutationResource = bWantsStaticPermutationResource;
+		bHasStaticPermutationResource = bWantsStaticPermutationResource || bForceStaticPermutationUpdate;
 		StaticParametersRuntime = CompareParameters.GetRuntime();
 		EditorOnly->StaticParameters = CompareParameters.EditorOnly;
 
