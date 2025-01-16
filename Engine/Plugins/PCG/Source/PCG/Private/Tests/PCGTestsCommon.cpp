@@ -17,6 +17,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Components/SceneComponent.h"
 #endif
 
 namespace PCGTestsCommon
@@ -57,6 +58,15 @@ namespace PCGTestsCommon
 		UPCGGraph* TestGraph = NewObject<UPCGGraph>(TestPCGComponent, FName(TEXT("Test PCG Graph")), RF_Transient);
 		check(TestGraph);
 		TestPCGComponent->SetGraphLocal(TestGraph);
+
+		// Add Root Component to actor if none exists
+		if (!TestActor->GetRootComponent())
+		{
+			USceneComponent* NewRootComponent = NewObject<USceneComponent>(TestActor, FName(TEXT("DefaultSceneRoot")), RF_Transient);
+			TestActor->SetRootComponent(NewRootComponent);
+			TestActor->AddInstanceComponent(NewRootComponent);
+			NewRootComponent->RegisterComponent();
+		}
 
 		// Initialize CRC to avoid asserts.
 		InputData.ComputeCrcs(/*bFullDataCrc=*/false);
