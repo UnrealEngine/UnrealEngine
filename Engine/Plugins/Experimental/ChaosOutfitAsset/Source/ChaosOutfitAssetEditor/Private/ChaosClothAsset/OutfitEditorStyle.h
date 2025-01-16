@@ -17,9 +17,6 @@ namespace UE::Chaos::ClothAsset
 		static FOutfitEditorStyle& Get();
 		static void TearDown();
 
-	private:
-		friend class FLazySingleton;
-
 		FOutfitEditorStyle();
 		virtual ~FOutfitEditorStyle() override;
 	};
