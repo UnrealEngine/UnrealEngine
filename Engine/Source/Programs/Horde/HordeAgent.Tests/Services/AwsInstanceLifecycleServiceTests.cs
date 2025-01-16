@@ -50,6 +50,7 @@ public class FakeAwsImds : HttpMessageHandler
 	public FakeAwsImds(IClock clock)
 	{
 		_clock = clock;
+		_responses["/"] = req => Res(HttpStatusCode.OK, "Metadata server");
 		_responses[AwsInstanceLifecycleService.ImdsTokenPath] = req =>
 		{
 			if (req.Method != HttpMethod.Put)
