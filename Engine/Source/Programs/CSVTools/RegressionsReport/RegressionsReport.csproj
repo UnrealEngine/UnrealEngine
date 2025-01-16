@@ -16,7 +16,7 @@
     <None Remove="Properties\AssemblyInfo.cs~RF273305d.TMP" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\CsvStats\CSVStats.csproj" />
+    <ProjectReference Include="..\CsvStats\CsvStats.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Drawing.Common" Version="7.0.0" />
