@@ -854,7 +854,7 @@ bool UE::PipelineCacheUtilities::SaveChunkInfo(const FString& ShaderLibraryName,
 	TArray<FString> BundledFiles;
 	for (FName ShaderFormat : ShaderFormats)
 	{
-		FString BundledFile = FString::Printf(TEXT("%s_%s_Chunk%d.stable.upipelinecache"), *ShaderLibraryName, *ShaderFormat.ToString(), InChunkId);
+		FString BundledFile = FString::Printf(TEXT("%s_Chunk%d_%s.stable.upipelinecache"), *ShaderLibraryName, InChunkId, *ShaderFormat.ToString());
 		OutChunkFilenames.Add(BundledFile);
 		BundledFiles.Add(BundledFile);
 	}
