@@ -26,7 +26,14 @@ class UCaptureData : public UObject
 
 public:
 	/** Returns true is the capture data is fully initialized with all required information present */
-	virtual bool IsInitialized() const PURE_VIRTUAL(UCaptureData::IsInitialized, return false;);
+
+	enum EInitializedCheck
+	{
+		Full = 0,
+		ImageSequencesOnly,
+	};
+
+	virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const PURE_VIRTUAL(UCaptureData::IsInitialized, return false;);
 
 	FOnCaptureDataInternalsChanged& OnCaptureDataInternalsChanged()
 	{
@@ -69,7 +76,7 @@ class CAPTUREDATACORE_API UMeshCaptureData : public UCaptureData
 
 public:
 	// UCaptureData interface
-	virtual bool IsInitialized() const override;
+	virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
 
 public:
 	/** Gets the data in the format expected by the face fitting API */
@@ -196,7 +203,7 @@ public:
 	using FVerifyResult = TValueOrError<void, FString>;
 
 	//~Begin UCaptureData interface
-	virtual bool IsInitialized() const override;
+	virtual bool IsInitialized(EInitializedCheck InInitializedCheck) const override;
 	//~End UCaptureData interface
 
 	//~Begin UObject interface
@@ -262,7 +269,7 @@ public:
 	FTimecode GetEffectiveAudioTimecode() const;
 	FFrameRate GetEffectiveAudioTimecodeRate() const;
 
-	FVerifyResult VerifyData() const;
+	FVerifyResult VerifyData(EInitializedCheck InInitializedCheck) const;
 
 	struct FPathAssociation
 	{
@@ -282,7 +289,7 @@ public:
 
 private:
 	/** Checks if camera calibration and views are valid. */
-	FVerifyResult ViewsContainsValidData() const;
+	FVerifyResult ViewsContainsValidData(EInitializedCheck InInitializedCheck) const;
 	FVerifyResult MetadataContainsValidData() const;
 	FVerifyResult CalibrationContainsValidData() const;
 
