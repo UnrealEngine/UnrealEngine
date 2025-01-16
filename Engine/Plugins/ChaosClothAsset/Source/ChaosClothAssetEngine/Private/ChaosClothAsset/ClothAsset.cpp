@@ -251,6 +251,17 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 void UChaosClothAsset::PostLoad()
 {
 	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	if (DataflowAsset_DEPRECATED != nullptr)
+	{
+		DataflowInstance.SetDataflowAsset(DataflowAsset_DEPRECATED);
+		DataflowInstance.SetDataflowTerminal(FName(DataflowTerminal_DEPRECATED));
+
+		DataflowAsset_DEPRECATED = nullptr;
+		DataflowTerminal_DEPRECATED.Empty();
+	}
+#endif  // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITOR
@@ -1062,8 +1073,8 @@ void UChaosClothAsset::WriteDataflowContent(const TObjectPtr<UDataflowBaseConten
 {
 	if(const TObjectPtr<UDataflowSkeletalContent> SkeletalContent = Cast<UDataflowSkeletalContent>(DataflowContent))
 	{
-		SkeletalContent->SetDataflowAsset(DataflowAsset);
-		SkeletalContent->SetDataflowTerminal(DataflowTerminal);
+		SkeletalContent->SetDataflowAsset(DataflowInstance.GetDataflowAsset());
+		SkeletalContent->SetDataflowTerminal(DataflowInstance.GetDataflowTerminal().ToString());
 
 #if WITH_EDITORONLY_DATA
 		SkeletalContent->SetAnimationAsset(GetPreviewSceneAnimation());
