@@ -23,6 +23,7 @@ void Main(
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
 	, float3 PixelPositionExcludingWPO : TEXCOORD7
 #endif
+	, in FStereoPSInput StereoInput
 	OPTIONAL_IsFrontFace
 	OPTIONAL_OutDepthConservative,
 #endif
@@ -33,11 +34,7 @@ void Main(
 	)
 {
 #if !MATERIALBLENDING_SOLID || OUTPUT_PIXEL_DEPTH_OFFSET
-	#if INSTANCED_STEREO
-		ResolvedView = ResolveView(FactoryInterpolants.EyeIndex);
-	#else
-		ResolvedView = ResolveView();
-	#endif
+	StereoSetupPS(StereoInput);
 
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(FactoryInterpolants, SvPosition);
 	FPixelMaterialInputs PixelMaterialInputs;

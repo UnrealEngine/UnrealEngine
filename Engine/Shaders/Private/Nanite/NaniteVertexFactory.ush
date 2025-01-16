@@ -79,6 +79,8 @@ void GetNaniteMaterialSceneData(FVisibleCluster VisibleCluster, inout FPrimitive
 
 struct FVertexFactoryInput
 {
+	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 };
 
 struct FVertexFactoryIntermediates

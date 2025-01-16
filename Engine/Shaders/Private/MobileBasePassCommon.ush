@@ -51,10 +51,6 @@ struct FSharedMobileBasePassInterpolants
 	float OutClipDistance : SV_ClipDistance;
 #endif
 
-#if MOBILE_MULTI_VIEW
-	nointerpolation uint MultiViewId : VIEW_ID;
-#endif
-
 // Keep this dummy at the bottom of the structure for the DXC compiler
 // as it currently uses indexing for interpolator naming.  Otherwise
 // the VS to PS attribute mapping won't match

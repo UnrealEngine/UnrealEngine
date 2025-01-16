@@ -27,9 +27,7 @@
 SCREEN_PASS_TEXTURE_VIEWPORT(Color)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
-#define MOBILE_MULTI_VIEW_FALLBACK (MOBILE_MULTI_VIEW && INSTANCED_STEREO)
-
-#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+#if MOBILE_MULTI_VIEW
 Texture2DArray ColorTexture;
 #else
 Texture2D ColorTexture;
@@ -41,7 +39,7 @@ FScreenTransform ColorToBloom;
 float2 BloomUVViewportBilinearMin;
 float2 BloomUVViewportBilinearMax;
 
-#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+#if MOBILE_MULTI_VIEW
 	Texture2DArray BloomTexture;
 #else
 	Texture2D BloomTexture;
@@ -266,20 +264,13 @@ void MainVS(
 	out noperspective 	float2 OutVignette				: TEXCOORD1,
 	out noperspective 	float4 OutGrainUV 				: TEXCOORD2,
 	out noperspective 	float2 OutScreenPos 			: TEXCOORD3,
-	out noperspective 	float2 OutFullViewUV 			: TEXCOORD4
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in uint InstanceId : SV_InstanceID
-	, out nointerpolation uint OutViewId : VIEW_ID
-	, out uint LayerIndex : SV_RenderTargetArrayIndex
-#endif
-	, out 				float4 OutPosition 				: SV_POSITION
+	out noperspective 	float2 OutFullViewUV 			: TEXCOORD4,
+	in FStereoVSInput StereoInput,
+	out FStereoVSOutput StereoOutput,
+	out 				float4 OutPosition 				: SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	OutViewId = GetEyeIndex(InstanceId);
-	LayerIndex = OutViewId;
-#endif
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord);
     TonemapCommonVS(OutPosition, OutTexCoord, OutVignette, OutGrainUV, OutScreenPos, OutFullViewUV);
 }
@@ -292,7 +283,7 @@ float max4(float4 x)
 float4 SampleSceneColor(float2 SceneUV, float ArrayIndex)
 {
 	SceneUV = clamp(SceneUV, Color_UVViewportBilinearMin, Color_UVViewportBilinearMax);
-#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+#if MOBILE_MULTI_VIEW
 	return Texture2DArraySample(ColorTexture, ColorSampler, float3(SceneUV.xy,ArrayIndex));
 #else
 	return Texture2DSample(ColorTexture, ColorSampler, SceneUV);
@@ -382,7 +373,7 @@ float4 TonemapCommonPS(
 		#endif
 
 		float4 RawBloom;
-		#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+		#if MOBILE_MULTI_VIEW
 			RawBloom = Texture2DArraySample(BloomTexture, BloomSampler, float3(BloomUV,ArrayIndex));
 		#else
 			RawBloom = Texture2DSample(BloomTexture, BloomSampler, BloomUV);
@@ -622,12 +613,8 @@ void MainPS(
 	in noperspective float2 InVignette : TEXCOORD1,
 	in noperspective float4 GrainUV : TEXCOORD2,
 	in noperspective float2 ScreenPos : TEXCOORD3,
-	in noperspective float2 FullViewUV : TEXCOORD4,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in nointerpolation uint InViewId : VIEW_ID,
-#elif MOBILE_MULTI_VIEW
-	in uint InViewId : SV_ViewID,
-#endif
+	in noperspective float2 FullViewUV : TEXCOORD4, 
+	in FStereoPSInput StereoInput,
 	float4 SvPosition : SV_POSITION,		// after all interpolators
 	out float4 OutColor : SV_Target0
 #if OUTPUT_LUMINANCE
@@ -635,12 +622,8 @@ void MainPS(
 #endif
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif
-
 	float Luminance;
-	float3 UVI = float3(UV.xy, InViewId);
+	float3 UVI = float3(UV.xy, GetEyeIndex(StereoInput));
 	OutColor = TonemapCommonPS(UVI, InVignette, GrainUV, ScreenPos, FullViewUV, SvPosition, Luminance);
 #if OUTPUT_LUMINANCE
 	OutLuminance = Luminance;
@@ -703,7 +686,7 @@ half4 FetchAndResolveSceneColor(float2 UV, float ArrayIndex)
 		SceneColor = half4(VulkanSubpassFetch0());
 	#endif
 #else
-	#if USE_MULTI_VIEW_ID_SV || MOBILE_MULTI_VIEW_FALLBACK
+	#if MOBILE_MULTI_VIEW
 		SceneColor = Texture2DArraySample(ColorTexture, ColorSampler, float3(UV.xy,ArrayIndex));
 	#else
 		SceneColor = Texture2DSample(ColorTexture, ColorSampler, UV);
@@ -715,28 +698,15 @@ half4 FetchAndResolveSceneColor(float2 UV, float ArrayIndex)
 void MobileCustomResolve_MainPS(
 	in float4 SvPosition							: SV_POSITION, 
 	in noperspective float2 UV						: TEXCOORD0,
-	out				 float4 OutColor				: SV_Target0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint EyeIndex				: VIEW_ID
-#elif USE_MULTI_VIEW_ID_SV
-	, in nointerpolation uint MultiViewId : SV_ViewID
-#endif
+	out				 float4 OutColor				: SV_Target0,
+	in FStereoPSInput StereoInput
 )
 {
-	uint ArrayIndex = 0;
-#if USE_MULTI_VIEW_ID_SV
-	ResolvedView = ResolveView(MultiViewId);
-	ArrayIndex = MultiViewId;
-#elif MOBILE_MULTI_VIEW_FALLBACK
-	ResolvedView = ResolveView(EyeIndex);
-	ArrayIndex = EyeIndex;
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupPS(StereoInput);
 	
 	const float OneOverPreExposure = ResolvedView.OneOverPreExposure;
 
-	half4 SceneColor = FetchAndResolveSceneColor(UV, ArrayIndex);
+	half4 SceneColor = FetchAndResolveSceneColor(UV, GetEyeIndex(StereoInput));
 	SceneColor.a = 1.0;
 
 	half3 LinearColor = SceneColor.rgb * OneOverPreExposure;

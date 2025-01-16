@@ -55,7 +55,8 @@ void ClipOccludedPixel(float PixelZ, float SceneZ)
 void Main(
 	FVertexFactoryInterpolantsVSToPS Interpolants,
 	float4	PixelPosition	: TEXCOORD6,
-	in float4 SvPosition	: SV_Position
+	in float4 SvPosition	: SV_Position,
+	in FStereoPSInput StereoInput
 	OPTIONAL_IsFrontFace,
 	out float4 OutColor		: SV_Target0
 #if SUBSTRATE_ENABLED
@@ -66,13 +67,8 @@ void Main(
 #endif
 	)
 {
-#if INSTANCED_STEREO
-	const uint EyeIndex = Interpolants.EyeIndex;
-	ResolvedView = ResolveView(Interpolants.EyeIndex);
-#else
-	const uint EyeIndex = 0;
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupPS(StereoInput);
+	const uint EyeIndex = GetEyeIndex(StereoInput);
 
 	// material parameter inputs
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);

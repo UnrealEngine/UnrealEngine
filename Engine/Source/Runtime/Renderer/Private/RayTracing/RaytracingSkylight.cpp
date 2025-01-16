@@ -637,7 +637,7 @@ class FCompositeSkyLightPS : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SkyLightTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SkyLightTextureSampler)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 	END_SHADER_PARAMETER_STRUCT()
@@ -666,7 +666,7 @@ void FDeferredShadingSceneRenderer::CompositeRayTracingSkyLight(
 		FCompositeSkyLightPS::FParameters *PassParameters = GraphBuilder.AllocParameters<FCompositeSkyLightPS::FParameters>();
 		PassParameters->SkyLightTexture = SkyLightRT;
 		PassParameters->SkyLightTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		PassParameters->ViewUniformBuffer = Views[ViewIndex].ViewUniformBuffer;
+		PassParameters->View = Views[ViewIndex].GetShaderParameters();
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
 		PassParameters->SceneTextures = SceneTextureParameters;
 

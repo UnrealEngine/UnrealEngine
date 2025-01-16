@@ -41,7 +41,7 @@
 float4 DecalPositionHigh;
 // from SvPosition to decal space (for position), used like this: mul(float4(SvPosition.xyz, 1), SvPositionToDecal);
 float4x4 SvPositionToDecal;
-#if MOBILE_MULTI_VIEW || (INSTANCED_STEREO && MOBILE_MULTI_VIEW)
+#if MOBILE_MULTI_VIEW
 // For stereo rendering.
 float4x4 RightEyeSvPositionToDecal;
 #endif
@@ -60,26 +60,15 @@ float4 DecalColorParam;
 
 // Global decal vertex shader
 void MainVS(
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW // Mobile multi view fallback path
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#elif MOBILE_MULTI_VIEW
-	in nointerpolation uint ViewId : SV_ViewID,
-#endif
+	in FStereoVSInput StereoInput,
 	in float4 InPosition : ATTRIBUTE0,
-	out float4 OutPosition : SV_POSITION
+	out float4 OutPosition : SV_POSITION,
+	out FStereoVSOutput StereoOutput
 )
 {
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-	ResolvedView = ResolveView(EyeIndex);
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-#endif
+	StereoSetupVS(StereoInput, StereoOutput);
 	
-#if MOBILE_MULTI_VIEW || (INSTANCED_STEREO && MOBILE_MULTI_VIEW)
+#if MOBILE_MULTI_VIEW
 	float4x4 FrustumToClip = mul(FrustumComponentToClip, ResolvedView.MobileMultiviewDecalTransform);
 #else
 	float4x4 FrustumToClip = FrustumComponentToClip;
@@ -127,16 +116,10 @@ float4 SvPositionToScreenPosition2(float4 SvPosition)
 // is called in MainPS() from PixelShaderOutputCommon.usf
 void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out, uint ArrayIndex)
 {
-#if (MOBILE_MULTI_VIEW || (INSTANCED_STEREO && MOBILE_MULTI_VIEW))
-	ResolvedView = ResolveView(ArrayIndex);
-#else
-	ResolvedView = ResolveView();
-#endif
-
 	float2 ScreenUV = SvPositionToBufferUV(In.SvPosition);
 
 	// make SvPosition appear to be rasterized with the depth from the depth buffer
-#if (MOBILE_MULTI_VIEW || (INSTANCED_STEREO && MOBILE_MULTI_VIEW))
+#if MOBILE_MULTI_VIEW
 	In.SvPosition.z = LookupDeviceZ(ScreenUV, ArrayIndex);
 	float4x4 SvPositionToDecalForSlice = ArrayIndex ? RightEyeSvPositionToDecal : SvPositionToDecal;
 #else

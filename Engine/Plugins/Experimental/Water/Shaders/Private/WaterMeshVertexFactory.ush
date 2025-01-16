@@ -39,10 +39,6 @@ struct FVertexFactoryInterpolantsVSToPS
 #if VF_USE_PRIMITIVE_SCENE_DATA
 	nointerpolation uint PrimitiveId : PRIMITIVE_ID;
 #endif
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
-#endif
 };
 
 /**
@@ -72,6 +68,7 @@ struct FVertexFactoryInput
 
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 };
 
 /** 
@@ -95,6 +92,7 @@ struct FPositionOnlyVertexFactoryInput
 
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(1)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 };
 
 /** 
@@ -119,6 +117,7 @@ struct FPositionAndNormalOnlyVertexFactoryInput
 
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(1)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 };
 
 /** 
@@ -378,7 +377,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 
 #if WATER_MESH_DRAW_INDIRECT_INTERNAL
 #if INSTANCED_STEREO
-	const uint InstanceIndex = Input.InstanceId / StereoPassInstanceFactor;
+	const uint InstanceIndex = GetInstanceIdFromVF(Input) / StereoPassInstanceFactor;
 	const uint InstanceDataIndex = InstanceDataOffsetsBuffer.Load(DrawBucketIndex) + InstanceIndex;
 	const uint InstanceData0 = InstanceData0Buffer.Load(InstanceDataIndex);
 	const uint InstanceData1 = InstanceData1Buffer.Load(InstanceDataIndex);
@@ -449,7 +448,7 @@ float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFact
 #if WITH_WATER_SELECTION_SUPPORT_VF
 #if WATER_MESH_DRAW_INDIRECT_INTERNAL
 	#if INSTANCED_STEREO
-	const uint InstanceIndex = Input.InstanceId / StereoPassInstanceFactor;
+	const uint InstanceIndex = GetInstanceIdFromVF(Input) / StereoPassInstanceFactor;
 	const uint InstanceDataIndex = InstanceDataOffsetsBuffer.Load(DrawBucketIndex) + InstanceIndex;
 	return float4(UnpackRGBA8(InstanceData3Buffer.Load(InstanceDataIndex)).bgr, 0);
 	#else

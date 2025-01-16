@@ -3305,7 +3305,7 @@ public:
 	using FPermutationDomain = TShaderPermutationDomain<FNaniteCompositeDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, SceneStencilTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NaniteShadingMask)
 		RENDER_TARGET_BINDING_SLOTS()
@@ -3377,7 +3377,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(LightingChannelsTexture, View.DecayLoadAction(LoadAction));
 			PassParameters->SceneStencilTexture = SceneStencilTexture;
 			PassParameters->NaniteShadingMask = bNaniteComposite ? NaniteShadingMasks[ViewIndex] : nullptr;
-			PassParameters->View = View.ViewUniformBuffer;
+			PassParameters->View = View.GetShaderParameters();
 
 			const FScreenPassTextureViewport Viewport(LightingChannelsTexture, View.ViewRect);
 

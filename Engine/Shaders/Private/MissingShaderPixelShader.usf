@@ -17,11 +17,5 @@ void Main(
 	out float4 OutColor : SV_Target0
 	)
 {
-#if INSTANCED_STEREO
-	ResolvedView = ResolveView(DebugInputs.EyeIndex);
-#else
-	ResolvedView = ResolveView();
-#endif
-
 	OutColor = RETURN_COLOR(float4(UNDEFINED_VALUE, UNDEFINED_VALUE, UNDEFINED_VALUE, .25f));
 }

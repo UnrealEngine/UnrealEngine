@@ -23,6 +23,7 @@ struct FDistortAccumulateVSToPS
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
 	float4	PixelPosition	: TEXCOORD6;
 	float4	Position		: SV_POSITION;
+	FStereoVSOutput StereoOutput;
 };
 
 #define VS_OUTPUT_TYPE FDistortAccumulateVSToPS
@@ -36,16 +37,9 @@ void Main(
 #if USE_GLOBAL_CLIP_PLANE
 	, out float OutGlobalClipPlaneDistance : SV_ClipDistance
 #endif
-#if INSTANCED_STEREO
-	, out uint ViewportIndex : SV_ViewPortArrayIndex
-#endif
 	)
 {
-#if INSTANCED_STEREO
-	const uint EyeIndex = GetEyeIndexFromVF(Input);
-	ViewportIndex = EyeIndex;
-#endif
-	ResolvedView = ResolveViewFromVF(Input);
+	StereoSetupVF(Input, Output.StereoOutput);
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
 	float4	WorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
@@ -67,10 +61,6 @@ void Main(
 #endif
 
 	Output.PixelPosition = WorldPosition;
-
-#if INSTANCED_STEREO
-	Output.FactoryInterpolants.EyeIndex = EyeIndex;
-#endif
 }
 
 #endif // VERTEXSHADER

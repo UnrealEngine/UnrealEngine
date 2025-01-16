@@ -35,30 +35,11 @@ void Main(
 #if USE_GLOBAL_CLIP_PLANE
 	, out float OutGlobalClipPlaneDistance : SV_ClipDistance
 #endif
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	, out uint LayerIndex : SV_RenderTargetArrayIndex
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint ViewId : SV_ViewID
-#elif INSTANCED_STEREO
-	, out uint ViewportIndex : SV_ViewPortArrayIndex
-#endif
+	, out FStereoVSOutput StereoOutput
 	)
 {
-#if INSTANCED_STEREO
-	uint EyeIndex = GetEyeIndexFromVF(Input);
-	#if MOBILE_MULTI_VIEW
-		LayerIndex = EyeIndex;
-	#else
-		ViewportIndex = EyeIndex;
-	#endif
-#endif
-#if INSTANCED_STEREO
-	ResolvedView = ResolveViewFromVF(Input);
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-#else
-	ResolvedView = ResolveView();
-#endif
+
+	StereoSetupVF(Input, StereoOutput);
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
 	float4 WorldPos = VertexFactoryGetWorldPosition(Input, VFIntermediates);
@@ -94,10 +75,6 @@ void Main(
 	// Masked and transparent materials need texture coords to clip, and tessellated
 	// materials need texture coords to displace
 	Output.FactoryInterpolants = VertexFactoryGetInterpolants(Input, VFIntermediates, VertexParameters);
-
-#if INSTANCED_STEREO
-	Output.FactoryInterpolants.EyeIndex = EyeIndex;
-#endif
 
 #endif
 

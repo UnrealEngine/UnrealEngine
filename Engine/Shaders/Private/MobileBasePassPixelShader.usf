@@ -299,6 +299,7 @@ PIXELSHADER_EARLYDEPTHSTENCIL
 void Main( 
 	FVertexFactoryInterpolantsVSToPS Interpolants
 	, FMobileBasePassInterpolantsVSToPS BasePassInterpolants
+	, FStereoPSInput StereoInput
 	, in float4 SvPosition : SV_Position
 	OPTIONAL_IsFrontFace
 #if MOBILE_USE_GBUFFER
@@ -346,11 +347,8 @@ void Main(
 	half4 OutColor1;
 #endif
 
-#if MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(BasePassInterpolants.MultiViewId);
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupPS(StereoInput);
+	const uint EyeIndex = GetEyeIndex(StereoInput);
 
 #if USE_GLOBAL_CLIP_PLANE && !PLATFORM_SUPPORTS_CLIP_DISTANCE
 	clip(BasePassInterpolants.OutClipDistance);
@@ -365,7 +363,7 @@ void Main(
 	FPixelMaterialInputs PixelMaterialInputs;
 	{
 #if MOBILE_MULTI_VIEW
-		MaterialParameters.ViewId = BasePassInterpolants.MultiViewId;
+		MaterialParameters.ViewId = EyeIndex;
 #endif
 		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
 		float3 WorldPosition = BasePassInterpolants.PixelPosition.xyz;
@@ -487,11 +485,6 @@ void Main(
 		if (ValidDBufferTargetMask)
 		{
 			float2 BufferUV = SvPositionToBufferUV(SvPosition);
-		#if MOBILE_MULTI_VIEW
-			const uint EyeIndex = BasePassInterpolants.MultiViewId;
-		#else
-			const uint EyeIndex = 0;
-		#endif
 
 		#if SUBSTRATE_ENABLED 
 			#if SUBSTRATE_INLINE_SHADING && !SUBSTRATE_OPTIMIZED_UNLIT
@@ -705,9 +698,7 @@ void Main(
 
 		// TODO: needed? Remove?
 		float3 VolumetricLightmapBrickTextureUVs = 0;
-
 		const float SceneDepth = MaterialParameters.ScreenPosition.w;;
-		const uint EyeIndex = 0;
 		Color = SubstrateMobileForwardLighting(
 			EyeIndex,
 			SvPosition,
@@ -880,11 +871,6 @@ void Main(
 
 	// Directional light
 #if !MATERIAL_SHADINGMODEL_UNLIT
-#if MOBILE_MULTI_VIEW
-	const uint EyeIndex = BasePassInterpolants.MultiViewId;
-#else 
-	const uint EyeIndex = 0;
-#endif
 	AccumulateDirectionalLighting(GBuffer, MaterialParameters.WorldPosition_CamRelative, CameraVector, MaterialParameters.ScreenPosition, SvPosition, DynamicShadowFactors, DirectionalLightShadow, DirectLighting, EyeIndex);
 #endif
 
@@ -931,12 +917,6 @@ void Main(
 	}
 #elif  MERGED_LOCAL_LIGHTS_MOBILE == 2
 	{
-#if MOBILE_MULTI_VIEW
-		const uint EyeIndex = BasePassInterpolants.MultiViewId;
-#else
-		const uint EyeIndex = 0;
-#endif
-
 		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
 
 		float3 MergedLightColor = uint3(0.f, 0.f , 0.f);
@@ -973,12 +953,6 @@ void Main(
 	}
 #elif  (!MATERIAL_SHADINGMODEL_SINGLELAYERWATER && ENABLE_CLUSTERED_LIGHTS)
 	{
-#if MOBILE_MULTI_VIEW
-		const uint EyeIndex = BasePassInterpolants.MultiViewId;
-#else
-		const uint EyeIndex = 0;
-#endif
-
 		const FCulledLightsGridHeader CulledLightGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
 
 		half4 LocalLightDynamicShadowFactors = 1.0f;
@@ -1009,7 +983,6 @@ void Main(
 		half3 V = MaterialParameters.CameraVector;
 		half NoV = saturate(abs(dot(N, V)) + 1e-5);
 		const float3 EnvBrdf = GetEnvBRDF(GBuffer.SpecularColor, GBuffer.Roughness, NoV);
-		const uint EyeIndex = 0;
 
 		const float4 NullDistortionParams = 1.0f;
 		WaterVolumeLightingOutput WaterLighting = EvaluateWaterVolumeLighting(

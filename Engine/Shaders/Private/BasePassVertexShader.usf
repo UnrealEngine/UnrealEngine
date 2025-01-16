@@ -35,18 +35,10 @@ void Main(
 #if USE_GLOBAL_CLIP_PLANE
 	, out float OutGlobalClipPlaneDistance : SV_ClipDistance
 #endif
-#if INSTANCED_STEREO
-	, out uint ViewportIndex : SV_ViewPortArrayIndex
-#endif
 	)
 {
-#if INSTANCED_STEREO
+	StereoSetupVF(Input, Output.StereoOutput);
 	const uint EyeIndex = GetEyeIndexFromVF(Input);
-	ViewportIndex = EyeIndex;
-#else
-	const uint EyeIndex = 0;
-#endif
-	ResolvedView = ResolveViewFromVF(Input);
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
 	float4 WorldPositionExcludingWPO = VertexFactoryGetWorldPosition(Input, VFIntermediates);
@@ -87,10 +79,6 @@ void Main(
 	#endif
 
 	Output.FactoryInterpolants = VertexFactoryGetInterpolants(Input, VFIntermediates, VertexParameters);
-
-#if INSTANCED_STEREO
-	Output.FactoryInterpolants.EyeIndex = EyeIndex;
-#endif
 
 // Calculate the fog needed for translucency
 #if NEEDS_BASEPASS_VERTEX_FOGGING

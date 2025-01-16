@@ -36,6 +36,9 @@ SamplerState AttributesTextureSampler;
 Texture2D CurveTexture;
 SamplerState CurveTextureSampler;
 
+#undef GetInstanceIdFromVF
+#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
+
 /**
  * Vertex attributes to fetch.
  */
@@ -47,6 +50,8 @@ struct FVertexFactoryInput
 	uint InstanceId			: SV_InstanceID;
 	/** Per-vertex: texture coordinate. */
 	float2 TexCoord			: ATTRIBUTE0;
+	
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 };
 
 /**
@@ -101,10 +106,6 @@ struct FVertexFactoryInterpolantsVSToPS
 
 #if USE_PARTICLE_SPRITE_ROTATION
 	float ParticleSpriteRotation : PARTICLE_SPRITE_ROTATION;
-#endif
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
 #endif
 };
 
@@ -736,10 +737,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS( FVertexFact
 
 #if USE_PARTICLE_SPRITE_ROTATION
 	Interpolants.ParticleSpriteRotation = Intermediates.ParticleSpriteRotation;
-#endif
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
 #endif
 
 	return Interpolants;

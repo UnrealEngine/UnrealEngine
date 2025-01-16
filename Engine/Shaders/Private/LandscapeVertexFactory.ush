@@ -152,13 +152,21 @@ struct FVertexFactoryInput
 	uint4 Position : ATTRIBUTE0;
 
 #if LANDSCAPE_TILE
+	#undef GetInstanceIdFromVF
 	// UByte4
 	uint4 TileData : ATTRIBUTE1;
+#if INSTANCED_STEREO
+	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
+	uint InstanceId : SV_InstanceID;
+#else
+	#define GetInstanceIdFromVF(VFInput)				(0)
+#endif // INSTANCED_STEREO
 #else
 	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE1
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(1)
+	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK() 
 #endif
-	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 };
 
 // RHI_RAYTRACING
@@ -239,10 +247,6 @@ struct FVertexFactoryInterpolantsVSToPS
 	float2	LightMapCoordinate		: TEXCOORD3;
 	float2	ShadowMapCoordinate		: TEXCOORD4;
 #endif
-#endif
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
@@ -762,10 +766,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	#else
 		Interpolants.ShadowMapCoordinate = 0;
 	#endif
-#endif
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
 #endif
 	
 #if VF_USE_PRIMITIVE_SCENE_DATA

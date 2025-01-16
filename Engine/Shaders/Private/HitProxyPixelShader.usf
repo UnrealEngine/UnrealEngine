@@ -25,17 +25,14 @@ void Main(
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
 	float3 PixelPositionExcludingWPO : TEXCOORD7,
 #endif
+	in FStereoPSInput StereoInput,
 	in INPUT_POSITION_QUALIFIERS float4 SvPosition	: SV_Position
 	OPTIONAL_IsFrontFace
 	OPTIONAL_OutDepthConservative
 	,out float4 OutColor		: SV_Target0
 	)
 {
-	#if INSTANCED_STEREO
-		ResolvedView = ResolveView(Interpolants.EyeIndex);
-	#else
-		ResolvedView = ResolveView();
-	#endif
+	StereoSetupPS(StereoInput);
 
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
 	FPixelMaterialInputs PixelMaterialInputs;

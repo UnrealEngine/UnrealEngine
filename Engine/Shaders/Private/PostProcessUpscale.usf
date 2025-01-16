@@ -81,9 +81,13 @@ float Gaussian(float Scale, float2 Offset)
 // vertex shader entry point
 void MainVS(
 	in uint VertexId : SV_VertexID,
+	in FStereoVSInput StereoInput,
 	out noperspective float4 OutTexCoord : TEXCOORD0,
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION)
 {
+	StereoSetupVS(StereoInput, StereoOutput);
+	
 	// amount of Quads in X and Y, from GTesselatedScreenRectangleIndexBuffer
 	uint2 RectangleTessellation = uint2(TESS_RECT_X, TESS_RECT_Y);
 
@@ -112,29 +116,24 @@ float4 AccumulateAndApplyWeight(in float4 DataRGBA, in float Weight, inout float
 	return DataRGBA * Weight;
 }
 
-void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, 
-#if MOBILE_MULTI_VIEW && INSTANCED_STEREO
-	in nointerpolation uint EyeIndex : VIEW_ID,
-#endif
-float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoPSInput StereoInput, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
-#if MOBILE_MULTI_VIEW && INSTANCED_STEREO
-	ResolvedView = ResolveView(EyeIndex);
-#endif
-
+	StereoSetupPS(StereoInput);
+	const uint EyeIndex = GetEyeIndex(StereoInput);
+	
 	OutColor = 0;
 
 #if METHOD == UPSCALE_METHOD_NEAREST
 	// Nearest sampling (not blurry but blocky, more for testing)
 	#if ES3_1_PROFILE
 		#if MOBILE_MULTI_VIEW
-			OutColor = Texture2DArraySample(PointSceneColorTextureArray, PointSceneColorSampler, float3(UVAndScreenPos.xy,0));
+			OutColor = Texture2DArraySample(PointSceneColorTextureArray, PointSceneColorSampler, float3(UVAndScreenPos.xy,EyeIndex));
 		#else
 			OutColor = Texture2DSample(PointSceneColorTexture, PointSceneColorSampler, UVAndScreenPos.xy);
 		#endif
 	#else
 		#if MOBILE_MULTI_VIEW
-			OutColor = PointSceneColorTextureArray.SampleLevel(PointSceneColorSampler, vec3(UVAndScreenPos.xy,0), 0, int2(0, 0));
+			OutColor = PointSceneColorTextureArray.SampleLevel(PointSceneColorSampler, vec3(UVAndScreenPos.xy,EyeIndex), 0, int2(0, 0));
 		#else
 			OutColor = PointSceneColorTexture.SampleLevel(PointSceneColorSampler, UVAndScreenPos.xy, 0, int2(0, 0));
 		#endif

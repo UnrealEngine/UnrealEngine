@@ -55,6 +55,7 @@ struct FVertexFactoryInput
 
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 };
 
 #if RAYHITGROUPSHADER
@@ -367,10 +368,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 
 	SetTangents(Interpolants, Intermediates.TangentToWorld[0], Intermediates.TangentToWorld[2], Intermediates.TangentToWorldSign);
 	SetColor(Interpolants, Intermediates.VertexColors);
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
-#endif
 
 	FHairCardsPoint CardsPoint = GetVertexPosition(Input);
 	Interpolants.HairPrimitiveUV			= CardsPoint.CardsUVs;

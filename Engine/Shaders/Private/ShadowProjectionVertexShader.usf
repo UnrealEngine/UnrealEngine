@@ -7,19 +7,13 @@
 #include "Common.ush"
 
 void ShadowProjectionNoTransformVS(
-	in float4 InPosition : ATTRIBUTE0
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	, in uint InstanceId : SV_InstanceID
-	, out nointerpolation uint EyeIndex : VIEW_ID
-	, out nointerpolation uint LayerIndex : SV_RenderTargetArrayIndex
-#endif
-	, out float4 OutPosition : SV_POSITION
+	in float4 InPosition : ATTRIBUTE0,
+	in FStereoVSInput StereoInput,
+	out float4 OutPosition : SV_POSITION,
+	out FStereoVSOutput StereoOutput
 )
 {
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
+	StereoSetupVS(StereoInput, StereoOutput);
 	OutPosition = float4(InPosition.xyz, 1);
 }
 
@@ -29,26 +23,14 @@ float4x4 InvReceiverInnerMatrix;
 float4 PreShadowToPreViewTranslation;
 
 void ShadowVolumeBoundProjectionVS(
-	in float4 InPosition : ATTRIBUTE0
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	, in uint InstanceId : SV_InstanceID
-	, out nointerpolation uint EyeIndex : VIEW_ID
-	, out uint LayerIndex : SV_RenderTargetArrayIndex
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint ViewId : SV_ViewID
-#endif
-	, out float4 OutPosition : SV_POSITION
+	in float4 InPosition : ATTRIBUTE0,
+	in FStereoVSInput StereoInput,
+	out float4 OutPosition : SV_POSITION,
+	out FStereoVSOutput StereoOutput
 )
 {
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-	ResolvedView = ResolveView(EyeIndex);
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupVS(StereoInput, StereoOutput);
+
 	float4 UnprojectedVertex = mul(float4(InPosition.xyz, 1), InvReceiverInnerMatrix);
 	float3 OutVertex = UnprojectedVertex.xyz / UnprojectedVertex.w + PreShadowToPreViewTranslation.xyz;
 

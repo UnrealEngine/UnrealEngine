@@ -109,10 +109,13 @@ struct FVertexFactoryInput
 #endif //USE_INSTANCING
 
 #if USE_INSTANCING
+	#undef GetInstanceIdFromVF
+	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
 	uint InstanceId	: SV_InstanceID;
 #else
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 #endif
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 
 #if SUPPORT_GPUSKIN_PASSTHROUGH && !MANUAL_VERTEX_FETCH
 	float4	PreSkinPosition	: ATTRIBUTE14;
@@ -229,10 +232,13 @@ struct FPositionOnlyVertexFactoryInput
 #endif	// USE_INSTANCING
 
 #if USE_INSTANCING
+	#undef GetInstanceIdFromVF
+	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
 	uint InstanceId : SV_InstanceID;
 #else
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 #endif
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 
 #if MANUAL_VERTEX_FETCH
 	uint VertexId : SV_VertexID;
@@ -258,10 +264,13 @@ struct FPositionAndNormalOnlyVertexFactoryInput
 #endif	// USE_INSTANCING
 
 #if USE_INSTANCING
+	#undef GetInstanceIdFromVF
+	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
 	uint InstanceId : SV_InstanceID;
 #else
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 #endif
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 
 #if MANUAL_VERTEX_FETCH
 	uint VertexId : SV_VertexID;
@@ -402,7 +411,7 @@ FVertexFactoryInstanceInput ManualFetchInstanceInput(uint InstanceId)
 	return Result;
 }
 
-#define LOCALVF_GET_INSTANCE_INPUT(VFInput) ManualFetchInstanceInput(GetInstanceId(VFInput.InstanceId))
+#define LOCALVF_GET_INSTANCE_INPUT(VFInput) ManualFetchInstanceInput(GetInstanceId(GetInstanceIdFromVF(VFInput)))
 
 #else
 
@@ -646,7 +655,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	#if	NEEDS_PER_INSTANCE_PARAMS
 	Result.PerInstanceParams = Intermediates.PerInstanceParams;
 	#endif
-	Result.InstanceId = GetInstanceId(Input.InstanceId); 
+	Result.InstanceId = GetInstanceId(GetInstanceIdFromVF(Input));
 	Result.InstanceOffset = InstanceOffset;
 	Result.PrevFrameLocalToWorld = DFMultiply(GetInstancePrevTransform(Intermediates), PrimitiveData.PreviousLocalToWorld);
 	Result.PerInstanceRandom = GetInstanceRandom(Intermediates);
@@ -958,7 +967,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 #endif
 
 #if USE_INSTANCING && MANUAL_VERTEX_FETCH
-	uint InstanceId = GetInstanceId(Input.InstanceId);
+	uint InstanceId = GetInstanceIdFromVF(Input);
 	Intermediates.InstanceLightMapAndShadowMapUVBias = InstanceVF.VertexFetch_InstanceLightmapBuffer[(InstanceId + InstanceOffset)];
 #elif USE_INSTANCING
 	Intermediates.InstanceLightMapAndShadowMapUVBias = Input.InstanceLightMapAndShadowMapUVBias;
@@ -994,7 +1003,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	
 		#if USES_PER_INSTANCE_CUSTOM_DATA
 			// index into instance CustomData
-			Intermediates.PerInstanceParams.w = asfloat(GetInstanceId(Input.InstanceId) + InstanceOffset);
+			Intermediates.PerInstanceParams.w = asfloat(GetInstanceId(GetInstanceIdFromVF(Input)) + InstanceOffset);
 		#endif
 
 		// Disable WPO if this instance is not visible for dithered LOD transition or instance fade reasons
@@ -1166,10 +1175,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	#else
 		Interpolants.PerInstanceRandom = InstanceData.RandomID;
 	#endif
-#endif
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
 #endif
 
 	SetPrimitiveId(Interpolants, Intermediates.Common.SceneData.PrimitiveId);

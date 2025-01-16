@@ -25,6 +25,7 @@ struct FBasePassVSToPS
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
 	FBasePassInterpolantsVSToPS BasePassInterpolants;
 	INVARIANT_OUTPUT float4 Position : SV_POSITION;
+	FStereoVSOutput StereoOutput;
 };
 
 #define FBasePassVSOutput FBasePassVSToPS

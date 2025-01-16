@@ -210,7 +210,7 @@ float LookupDeviceZ( float2 ScreenUV, float ArrayIndex )
 	return SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 #elif FORCE_DEPTH_TEXTURE_READS || PLATFORM_NEEDS_DEPTH_TEXTURE_READS
 	// native Depth buffer lookup
-	#if (INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW
+	#if MOBILE_MULTI_VIEW
 		return Texture2DArraySample(MobileSceneTextures.SceneDepthTextureArray, MobileSceneTextures.SceneDepthTextureSampler, float3(ScreenUV.xy,ArrayIndex)).r;
 	#else
 		return Texture2DSampleLevel(MobileSceneTextures.SceneDepthTexture, MobileSceneTextures.SceneDepthTextureSampler, ScreenUV, 0).r;
@@ -224,14 +224,14 @@ float LookupDeviceZ( float2 ScreenUV, float ArrayIndex )
 #elif (USE_SCENE_DEPTH_AUX && !MOBILE_DEFERRED_SHADING)
 	// SceneDepth texture is discarded after BasePass (with forward shading) 
 	// instead fetch DeviceZ from SceneDepthAuxTexture
-	#if (INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW
+	#if MOBILE_MULTI_VIEW
 		return Texture2DArraySample(MobileSceneTextures.SceneDepthAuxTextureArray, MobileSceneTextures.SceneDepthAuxTextureSampler, float3(ScreenUV.xy,ArrayIndex)).r;
 	#else
 		return Texture2DSampleLevel(MobileSceneTextures.SceneDepthAuxTexture, MobileSceneTextures.SceneDepthAuxTextureSampler, ScreenUV, 0).r;
 	#endif
 #else
 	// native Depth buffer lookup
-	#if (INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW
+	#if MOBILE_MULTI_VIEW
 		return Texture2DArraySample(MobileSceneTextures.SceneDepthTextureArray, MobileSceneTextures.SceneDepthTextureSampler, float3(ScreenUV.xy,ArrayIndex)).r;
 	#else
 		return Texture2DSampleLevel(MobileSceneTextures.SceneDepthTexture, MobileSceneTextures.SceneDepthTextureSampler, ScreenUV, 0).r;
@@ -252,7 +252,7 @@ float4 GatherDeviceZ( float2 ScreenUV )
 	return SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 #elif FORCE_DEPTH_TEXTURE_READS || PLATFORM_NEEDS_DEPTH_TEXTURE_READS
 	// native Depth buffer lookup
-	#if (INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW
+	#if MOBILE_MULTI_VIEW
 	return MobileSceneTextures.SceneDepthTextureArray.GatherRed(MobileSceneTextures.SceneDepthTextureSampler, float3(ScreenUV.xy,ArrayIndex));
 	#else
 		return MobileSceneTextures.SceneDepthTexture.GatherRed(MobileSceneTextures.SceneDepthTextureSampler, ScreenUV);
@@ -260,14 +260,14 @@ float4 GatherDeviceZ( float2 ScreenUV )
 #elif (USE_SCENE_DEPTH_AUX && !MOBILE_DEFERRED_SHADING)
 	// SceneDepth texture is discarded after BasePass (with forward shading) 
 	// instead fetch DeviceZ from SceneDepthAuxTexture
-	#if (INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW
+	#if MOBILE_MULTI_VIEW
 		return MobileSceneTextures.SceneDepthAuxTextureArray.GatherRed(MobileSceneTextures.SceneDepthAuxTextureSampler, float3(ScreenUV.xy,ArrayIndex));
 	#else
 		return MobileSceneTextures.SceneDepthAuxTexture.GatherRed(MobileSceneTextures.SceneDepthAuxTextureSampler, ScreenUV);
 	#endif
 #else
 	// native Depth buffer lookup
-	#if (INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW
+	#if MOBILE_MULTI_VIEW
 		return MobileSceneTextures.SceneDepthTextureArray.GatherRed(MobileSceneTextures.SceneDepthTextureSampler, float3(ScreenUV.xy,ArrayIndex));
 	#else
 		return MobileSceneTextures.SceneDepthTexture.GatherRed(MobileSceneTextures.SceneDepthTextureSampler, ScreenUV);
@@ -281,7 +281,7 @@ float CalcSceneDepth(float2 ScreenUV, float ArrayIndex)
 #if SCENE_TEXTURES_DISABLED
 	return SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 #else
-	#if (INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW
+	#if MOBILE_MULTI_VIEW
 			return ConvertFromDeviceZ(LookupDeviceZ(ScreenUV, ArrayIndex));
 	#else
 			return ConvertFromDeviceZ(LookupDeviceZ(ScreenUV));

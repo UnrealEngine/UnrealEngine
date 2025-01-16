@@ -17,7 +17,8 @@ struct FVertexFactoryInput
 	float4 DynamicParameter0		: ATTRIBUTE5;
 #endif	//USE_DYNAMIC_PARAMETERS
 
-	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()  
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 };
 
 struct FVertexFactoryInterpolantsVSToPS
@@ -35,10 +36,6 @@ struct FVertexFactoryInterpolantsVSToPS
 #if USE_DYNAMIC_PARAMETERS
 	float4 DynamicParameter0	: TEXCOORD4;
 #endif	//USE_DYNAMIC_PARAMETERS
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
-#endif
 };
 
 struct FVertexFactoryIntermediates
@@ -283,10 +280,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	Interpolants.TangentToWorld0.xyz = TangentToWorld[0];
 	Interpolants.TangentToWorld0.w = 0;
 	Interpolants.TangentToWorld2 = float4(TangentToWorld[2], sign(determinant(TangentToLocal)));
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
-#endif
 
 	return Interpolants;
 }

@@ -9,9 +9,7 @@
 #include "PostprocessHistogramCommon.ush"
 #include "ScreenPass.ush"
 
-#define MOBILE_MULTI_VIEW_FALLBACK (INSTANCED_STEREO && MOBILE_MULTI_VIEW)
-
-#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+#if MOBILE_MULTI_VIEW
 #define MultiViewTexture2D Texture2DArray<float4>
 #else
 #define MultiViewTexture2D Texture2D<float4>
@@ -142,7 +140,7 @@ half2 SunConstDepthMaskScaleBias()
 
 half4 SampleMultiViewTexture(MultiViewTexture2D Texture, SamplerState Sampler, float2 SceneUV, float ArrayIndex)
 {
-#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+#if MOBILE_MULTI_VIEW
 	return Texture.Sample(Sampler, float3(SceneUV.xy,ArrayIndex));
 #else
 	return Texture.Sample(Sampler, SceneUV);
@@ -188,24 +186,15 @@ half4 SampleBloomUp(float2 SceneUV, float ArrayIndex)
 #if SHADER_SUN_MASK
 
 void SunMaskPS_Mobile(
-	float4 InUVPos : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in uint InViewId : SV_ViewID
-#endif
-	, out HALF_TYPE OutSunShaftAndDof : SV_Target0
+	float4 InUVPos : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF_TYPE OutSunShaftAndDof : SV_Target0
 #if MOBILE_USESUN && METAL_MSAA_HDR_DECODE
 	, out HALF4_TYPE OutColor : SV_Target1
 #endif
 	)
 {
-
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif
-
-	half4 SceneColor = SampleSceneColor(InUVPos.xy,InViewId);
+	half4 SceneColor = SampleSceneColor(InUVPos.xy,GetEyeIndex(StereoInput));
 
 	#if MOBILE_USEDEPTHTEXTURE 
 		half InDepth = ConvertFromDeviceZ(Texture2DSampleLevel(MobileSceneTextures.SceneDepthTexture, MobileSceneTextures.SceneDepthTextureSampler, InUVPos.xy, 0).r);
@@ -263,7 +252,7 @@ void PreTonemapMSAA_Mobile(
 #endif
 }
 
-#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+#if MOBILE_MULTI_VIEW
 	Texture2DArray InputTexture;
 #else
 	Texture2D InputTexture;
@@ -272,7 +261,7 @@ SamplerState InputSampler;
 
 float4 SampleInput(float2 SceneUV, float ArrayIndex)
 {
-#if MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK
+#if MOBILE_MULTI_VIEW
 	return Texture2DArraySample(InputTexture, InputSampler, float3(SceneUV.xy,ArrayIndex));
 #else
 	return Texture2DSample(InputTexture, InputSampler, SceneUV);
@@ -298,20 +287,13 @@ void MSAADecodeAndCopyRectPS(
 void BloomVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float2 OutTexCoords[4] : TEXCOORD0,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint OutViewId : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif 
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {	
-#if MOBILE_MULTI_VIEW_FALLBACK
-	OutViewId = GetEyeIndex(InstanceId);
-	LayerIndex = OutViewId;
-#endif 
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	float2 TransformedUV;
 	DrawRectangle(InPosition, InTexCoord, OutPosition, TransformedUV);
 
@@ -339,12 +321,8 @@ float HdrWeightInv4(float3 Color)
 }
 
 void BloomPS_Mobile(
-	float2 InUVs[4] : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
+	float2 InUVs[4] : TEXCOORD0,
+	in FStereoPSInput StereoInput
 #if MOBILE_USEBLOOM
 
 	, out HALF4_TYPE OutColor : SV_Target0
@@ -391,14 +369,10 @@ void BloomPS_Mobile(
 
 #if MOBILE_USEBLOOM || MOBILE_USESUN || MOBILE_USEEYEADAPTATION
 	
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
-	
-	float4 C0 = SampleSceneColor(InUVs[0],InViewId);
-	float4 C1 = SampleSceneColor(InUVs[1],InViewId);
-	float4 C2 = SampleSceneColor(InUVs[2],InViewId);
-	float4 C3 = SampleSceneColor(InUVs[3],InViewId);
+	float4 C0 = SampleSceneColor(InUVs[0],GetEyeIndex(StereoInput));
+	float4 C1 = SampleSceneColor(InUVs[1],GetEyeIndex(StereoInput));
+	float4 C2 = SampleSceneColor(InUVs[2],GetEyeIndex(StereoInput));
+	float4 C3 = SampleSceneColor(InUVs[3],GetEyeIndex(StereoInput));
 
 	C0 *= HdrWeight4(C0);
 	C1 *= HdrWeight4(C1);
@@ -509,19 +483,13 @@ float BloomDownScale;
 void BloomDownVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float4 OutTexCoords[8] : TEXCOORD0,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
+	StereoSetupVS(StereoInput, StereoOutput);
 
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
@@ -547,34 +515,27 @@ void BloomDownVS_Mobile(
 }
 
 void BloomDownPS_Mobile(
-	float4 InUVs[8] : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF4_TYPE OutColor : SV_Target0
+	float4 InUVs[8] : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
-
-	half4 N0 = SampleBloomDown(InUVs[0].xy, InViewId).rgba;
-	half4 N1 = SampleBloomDown(InUVs[0].zw, InViewId).rgba;
-	half4 N2 = SampleBloomDown(InUVs[1].xy, InViewId).rgba;
-	half4 N3 = SampleBloomDown(InUVs[1].zw, InViewId).rgba;
-	half4 N4 = SampleBloomDown(InUVs[2].xy, InViewId).rgba;
-	half4 N5 = SampleBloomDown(InUVs[2].zw, InViewId).rgba;
-	half4 N6 = SampleBloomDown(InUVs[3].xy, InViewId).rgba;
-	half4 N7 = SampleBloomDown(InUVs[3].zw, InViewId).rgba;
-	half4 N8 = SampleBloomDown(InUVs[4].xy, InViewId).rgba;
-	half4 N9 = SampleBloomDown(InUVs[4].zw, InViewId).rgba;
-	half4 N10 = SampleBloomDown(InUVs[5].xy, InViewId).rgba;
-	half4 N11 = SampleBloomDown(InUVs[5].zw, InViewId).rgba;
-	half4 N12 = SampleBloomDown(InUVs[6].xy, InViewId).rgba;
-	half4 N13 = SampleBloomDown(InUVs[6].zw, InViewId).rgba;
-	half4 N14 = SampleBloomDown(InUVs[7].xy, InViewId).rgba;
+	const uint EyeIndex = GetEyeIndex(StereoInput);
+	half4 N0 = SampleBloomDown(InUVs[0].xy, EyeIndex).rgba;
+	half4 N1 = SampleBloomDown(InUVs[0].zw, EyeIndex).rgba;
+	half4 N2 = SampleBloomDown(InUVs[1].xy, EyeIndex).rgba;
+	half4 N3 = SampleBloomDown(InUVs[1].zw, EyeIndex).rgba;
+	half4 N4 = SampleBloomDown(InUVs[2].xy, EyeIndex).rgba;
+	half4 N5 = SampleBloomDown(InUVs[2].zw, EyeIndex).rgba;
+	half4 N6 = SampleBloomDown(InUVs[3].xy, EyeIndex).rgba;
+	half4 N7 = SampleBloomDown(InUVs[3].zw, EyeIndex).rgba;
+	half4 N8 = SampleBloomDown(InUVs[4].xy, EyeIndex).rgba;
+	half4 N9 = SampleBloomDown(InUVs[4].zw, EyeIndex).rgba;
+	half4 N10 = SampleBloomDown(InUVs[5].xy, EyeIndex).rgba;
+	half4 N11 = SampleBloomDown(InUVs[5].zw, EyeIndex).rgba;
+	half4 N12 = SampleBloomDown(InUVs[6].xy, EyeIndex).rgba;
+	half4 N13 = SampleBloomDown(InUVs[6].zw, EyeIndex).rgba;
+	half4 N14 = SampleBloomDown(InUVs[7].xy, EyeIndex).rgba;
 	float W = 1.0/15.0;
 	OutColor.rgb = 
 		(N0 * W) +
@@ -605,20 +566,13 @@ float2 BloomUpScales;
 void BloomUpVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float4 OutTexCoords[8] : TEXCOORD0,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-	
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
 	float Start;
@@ -655,36 +609,30 @@ float4 BloomTintA;
 float4 BloomTintB;
 
 void BloomUpPS_Mobile(
-	float4 InUVs[8] : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF4_TYPE OutColor : SV_Target0
+	float4 InUVs[8] : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
+	const uint EyeIndex = GetEyeIndex(StereoInput);
 
-	half3 A0 = SampleBloomUpA(InUVs[0].xy, InViewId).rgb;
-	half3 A1 = SampleBloomUpA(InUVs[0].zw, InViewId).rgb;
-	half3 A2 = SampleBloomUpA(InUVs[1].xy, InViewId).rgb;
-	half3 A3 = SampleBloomUpA(InUVs[1].zw, InViewId).rgb;
-	half3 A4 = SampleBloomUpA(InUVs[2].xy, InViewId).rgb;
-	half3 A5 = SampleBloomUpA(InUVs[2].zw, InViewId).rgb;
-	half3 A6 = SampleBloomUpA(InUVs[3].xy, InViewId).rgb;
-	half3 A7 = SampleBloomUpA(InUVs[3].zw, InViewId).rgb;
+	half3 A0 = SampleBloomUpA(InUVs[0].xy, EyeIndex).rgb;
+	half3 A1 = SampleBloomUpA(InUVs[0].zw, EyeIndex).rgb;
+	half3 A2 = SampleBloomUpA(InUVs[1].xy, EyeIndex).rgb;
+	half3 A3 = SampleBloomUpA(InUVs[1].zw, EyeIndex).rgb;
+	half3 A4 = SampleBloomUpA(InUVs[2].xy, EyeIndex).rgb;
+	half3 A5 = SampleBloomUpA(InUVs[2].zw, EyeIndex).rgb;
+	half3 A6 = SampleBloomUpA(InUVs[3].xy, EyeIndex).rgb;
+	half3 A7 = SampleBloomUpA(InUVs[3].zw, EyeIndex).rgb;
 										   
-	half3 B0 = SampleBloomUpB(InUVs[3].zw, InViewId).rgb;
-	half3 B1 = SampleBloomUpB(InUVs[4].xy, InViewId).rgb;
-	half3 B2 = SampleBloomUpB(InUVs[4].zw, InViewId).rgb;
-	half3 B3 = SampleBloomUpB(InUVs[5].xy, InViewId).rgb;
-	half3 B4 = SampleBloomUpB(InUVs[5].zw, InViewId).rgb;
-	half3 B5 = SampleBloomUpB(InUVs[6].xy, InViewId).rgb;
-	half3 B6 = SampleBloomUpB(InUVs[6].zw, InViewId).rgb;
-	half3 B7 = SampleBloomUpB(InUVs[7].xy, InViewId).rgb;
+	half3 B0 = SampleBloomUpB(InUVs[3].zw, EyeIndex).rgb;
+	half3 B1 = SampleBloomUpB(InUVs[4].xy, EyeIndex).rgb;
+	half3 B2 = SampleBloomUpB(InUVs[4].zw, EyeIndex).rgb;
+	half3 B3 = SampleBloomUpB(InUVs[5].xy, EyeIndex).rgb;
+	half3 B4 = SampleBloomUpB(InUVs[5].zw, EyeIndex).rgb;
+	half3 B5 = SampleBloomUpB(InUVs[6].xy, EyeIndex).rgb;
+	half3 B6 = SampleBloomUpB(InUVs[6].zw, EyeIndex).rgb;
+	half3 B7 = SampleBloomUpB(InUVs[7].xy, EyeIndex).rgb;
 
 	// A is the same size source.
 	half3 WA = BloomTintA.rgb;
@@ -719,21 +667,14 @@ void BloomUpPS_Mobile(
 void DofNearVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float2 OutTexCoords2 : TEXCOORD0,
 	out float4 OutTexCoords4[4] : TEXCOORD1,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
 	OutTexCoords2 = InTexCoord;
@@ -748,19 +689,12 @@ void DofNearVS_Mobile(
 }
 
 void DofNearPS_Mobile(
-	float2 InUVs2 : TEXCOORD0
-	, float4 InUVs[4] : TEXCOORD1
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF_TYPE OutColor : SV_Target0
+	float2 InUVs2 : TEXCOORD0,
+	float4 InUVs[4] : TEXCOORD1,
+	in FStereoPSInput StereoInput,
+	out HALF_TYPE OutColor : SV_Target0
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
 
 	half N0 = SunShaftAndDofTexture.Sample(SunShaftAndDofSampler, InUVs2).r;
 	half N1 = SunShaftAndDofTexture.Sample(SunShaftAndDofSampler, InUVs[0].xy).r;
@@ -812,20 +746,13 @@ void DofNearPS_Mobile(
 void DofDownVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float2 OutTexCoords[5] : TEXCOORD0,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
 	// Near position fixed to use UV based out output position.
@@ -838,13 +765,9 @@ void DofDownVS_Mobile(
 }
 
 void DofDownPS_Mobile(
-	float2 InUVs[5] : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF4_TYPE OutColor : SV_Target0
+	float2 InUVs[5] : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
 	// This shader needs float precision to work.
@@ -852,14 +775,12 @@ void DofDownPS_Mobile(
 	// Fetch near diolation and scale to (0 to 16384.0) range.
 	float N = DofNearTexture.Sample(DofNearSampler, InUVs[0]).r * 16384.0;
 
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
+	const uint EyeIndex = GetEyeIndex(StereoInput);
 
-	float4 A = SampleSceneColor(InUVs[1], InViewId);
-	float4 B = SampleSceneColor(InUVs[2], InViewId);
-	float4 C = SampleSceneColor(InUVs[3], InViewId);
-	float4 D = SampleSceneColor(InUVs[4], InViewId);
+	float4 A = SampleSceneColor(InUVs[1], EyeIndex);
+	float4 B = SampleSceneColor(InUVs[2], EyeIndex);
+	float4 C = SampleSceneColor(InUVs[3], EyeIndex);
+	float4 D = SampleSceneColor(InUVs[4], EyeIndex);
 
 	A.a = SunShaftAndDofTexture.Sample(SunShaftAndDofSampler, InUVs[1]).r;
 	B.a = SunShaftAndDofTexture.Sample(SunShaftAndDofSampler, InUVs[2]).r;
@@ -968,20 +889,13 @@ half DofWeight(half Coc)
 void DofBlurVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float2 OutTexCoords[5] : TEXCOORD0,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
     OutTexCoords[0] = InTexCoord.xy;
@@ -992,19 +906,11 @@ void DofBlurVS_Mobile(
 }
 
 void DofBlurPS_Mobile(
-	float2 InUVs[5] : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF4_TYPE OutColor : SV_Target0
+	float2 InUVs[5] : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
-
 	// Near diolation size is copied into alpha for the tonemapper pass.
 	OutColor.a = DofNearTexture.Sample(DofNearSampler, InUVs[0]).r;
 
@@ -1037,21 +943,14 @@ void DofBlurPS_Mobile(
 void IntegrateDOFVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float4 OutTexCoords : TEXCOORD0,
 	out float2 OutFineDofGrain : TEXCOORD1,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 )
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoords.xy);
 
 	// Fine adjustment is inside the possible non-full viewport in the full resolution texture.
@@ -1065,22 +964,16 @@ void IntegrateDOFVS_Mobile(
 }
 
 void IntegrateDOFPS_Mobile(
-	in float4 TexCoords : TEXCOORD0
-	, in float2 FineDofGrain : TEXCOORD1
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF4_TYPE OutColor : SV_Target0
+	in float4 TexCoords : TEXCOORD0,
+	in float2 FineDofGrain : TEXCOORD1,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
 )
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
+	const uint EyeIndex = GetEyeIndex(StereoInput);
 	
-	half4 SceneColor = SampleSceneColor(TexCoords.xy, InViewId);
-	half4 DofFine = SampleSceneColor(FineDofGrain.xy, InViewId);
+	half4 SceneColor = SampleSceneColor(TexCoords.xy, EyeIndex);
+	half4 DofFine = SampleSceneColor(FineDofGrain.xy, EyeIndex);
 
 	half4 Dof = Texture2DSample(DofBlurTexture, DofBlurSampler, TexCoords.zw);
 	half DofCoc = Texture2DSample(SunShaftAndDofTexture, SunShaftAndDofSampler, TexCoords.xy).r;
@@ -1152,20 +1045,13 @@ float2 SunShaftRect(float2 InPosition, float amount)
 void SunAlphaVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float2 OutTexCoords[8] : TEXCOORD0,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
     OutTexCoords[0] = SunShaftRect(OutPosition.xy, 1.0 - SUN_P0 * SUN_M);
@@ -1192,19 +1078,11 @@ half SunUnBias(half A)
 }
 
 void SunAlphaPS_Mobile(
-	float2 InUVs[8] : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF_TYPE OutColor : SV_Target0
+	float2 InUVs[8] : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF_TYPE OutColor : SV_Target0
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
-
 	OutColor = 
 		SunUnBias(SunShaftAndDofTexture.Sample(SunShaftAndDofSampler, InUVs[0]).r) * 0.125 +
 		SunUnBias(SunShaftAndDofTexture.Sample(SunShaftAndDofSampler, InUVs[1]).r) * 0.125 +
@@ -1229,20 +1107,13 @@ void SunAlphaPS_Mobile(
 void SunBlurVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float2 OutTexCoords[8] : TEXCOORD0,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
     OutTexCoords[0] = SunShaftRect(OutPosition.xy, 1.0 - SUN_P0 * SUN_M);
@@ -1258,19 +1129,11 @@ void SunBlurVS_Mobile(
 #undef SUN_M
 
 void SunBlurPS_Mobile(
-	float2 InUVs[8] : TEXCOORD0
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF_TYPE OutColor : SV_Target0
+	float2 InUVs[8] : TEXCOORD0,
+	in FStereoPSInput StereoInput,
+	out HALF_TYPE OutColor : SV_Target0
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
-
 	OutColor = 
 		SunAlphaTexture.Sample(SunAlphaSampler, InUVs[0]).r * 0.125 +
 		SunAlphaTexture.Sample(SunAlphaSampler, InUVs[1]).r * 0.125 +
@@ -1292,21 +1155,14 @@ void SunBlurPS_Mobile(
 void SunMergeVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
+	in FStereoVSInput StereoInput,
 	out float4 OutTexCoordVignette : TEXCOORD0,
 	out float4 OutTexCoords[7] : TEXCOORD1,
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#endif
+	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-#endif
-	
+	StereoSetupVS(StereoInput, StereoOutput);
 	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
 
 	OutTexCoordVignette.xy = InTexCoord.xy;
@@ -1346,19 +1202,13 @@ SamplerState BloomDirtMaskSampler;
 float4 BloomDirtMaskTint;
 
 void SunMergePS_Mobile(
-	float4 InUVVignette : TEXCOORD0
-	, float4 InUVs[7] : TEXCOORD1
-#if MOBILE_MULTI_VIEW_FALLBACK
-	, in nointerpolation uint InViewId : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint InViewId : SV_ViewID
-#endif
-	, out HALF4_TYPE OutColor : SV_Target0
+	float4 InUVVignette : TEXCOORD0,
+	float4 InUVs[7] : TEXCOORD1,
+	in FStereoPSInput StereoInput,
+	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
-#if !(MOBILE_MULTI_VIEW || MOBILE_MULTI_VIEW_FALLBACK)
-	const uint InViewId = 0;
-#endif 
+	const uint EyeIndex = GetEyeIndex(StereoInput);
 
 	#if MOBILE_USEBLOOM
 
@@ -1367,15 +1217,15 @@ void SunMergePS_Mobile(
 		float Scale2 = 1.0/7.0;
 
 		half3 Bloom2 = (
-			SampleBloomSetup(InUVVignette.xy, InViewId).rgba *Scale1 +
-			SampleBloomSetup(InUVs[0].xy, InViewId).rgba * Scale2 +
-			SampleBloomSetup(InUVs[1].xy, InViewId).rgba * Scale2 +
-			SampleBloomSetup(InUVs[2].xy, InViewId).rgba * Scale2 +
-			SampleBloomSetup(InUVs[3].xy, InViewId).rgba * Scale2 +
-			SampleBloomSetup(InUVs[4].xy, InViewId).rgba * Scale2 +
-			SampleBloomSetup(InUVs[5].xy, InViewId).rgba * Scale2) * rcp(Scale1 * 1.0 + Scale2 * 6.0);
+			SampleBloomSetup(InUVVignette.xy, EyeIndex).rgba *Scale1 +
+			SampleBloomSetup(InUVs[0].xy, EyeIndex).rgba * Scale2 +
+			SampleBloomSetup(InUVs[1].xy, EyeIndex).rgba * Scale2 +
+			SampleBloomSetup(InUVs[2].xy, EyeIndex).rgba * Scale2 +
+			SampleBloomSetup(InUVs[3].xy, EyeIndex).rgba * Scale2 +
+			SampleBloomSetup(InUVs[4].xy, EyeIndex).rgba * Scale2 +
+			SampleBloomSetup(InUVs[5].xy, EyeIndex).rgba * Scale2) * rcp(Scale1 * 1.0 + Scale2 * 6.0);
 
-		OutColor.rgb = SampleBloomUp(InUVVignette.xy, InViewId);
+		OutColor.rgb = SampleBloomUp(InUVVignette.xy, EyeIndex);
 
 		half3 BloomDirtMaskColor = BloomDirtMaskTexture.Sample(BloomDirtMaskSampler, InUVVignette.xy).rgb * BloomDirtMaskTint.rgb;
 

@@ -62,27 +62,14 @@ struct FMeshDecalVSToPS
 /** transform mesh as normal */
 void MainVS(
 	FVertexFactoryInput Input,
-	out VS_OUTPUT_TYPE Output
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	, out nointerpolation uint EyeIndex : VIEW_ID
-	, out uint LayerIndex : SV_RenderTargetArrayIndex
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint ViewId : SV_ViewID
-#endif
+	out VS_OUTPUT_TYPE Output,
+	out FStereoVSOutput StereoOutput
 #if USE_GLOBAL_CLIP_PLANE
 	, out float OutGlobalClipPlaneDistance : SV_ClipDistance
 #endif
 	)
 {
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	EyeIndex = GetEyeIndexFromVF(Input);
-	ResolvedView = ResolveView(EyeIndex);
-	LayerIndex = EyeIndex;
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupVF(Input, StereoOutput);
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
 	float4 WorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
@@ -126,12 +113,6 @@ void FPixelShaderInOut_MainPS(
 	inout FPixelShaderOut Out,
 	uint EyeIndex)
 {
-#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(EyeIndex);
-#else
-	ResolvedView = ResolveView();
-#endif
-
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(FactoryInterpolants, In.SvPosition);
 
 	FPixelMaterialInputs PixelMaterialInputs;

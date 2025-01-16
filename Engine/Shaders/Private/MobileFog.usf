@@ -2,8 +2,6 @@
 #if SHADING_PATH_MOBILE
 #include "Common.ush"
 
-#define MOBILE_MULTI_VIEW_FALLBACK (INSTANCED_STEREO && MOBILE_MULTI_VIEW)
-
 // Reroute MobileSceneTextures uniform buffer references to the base pass uniform buffer 
 #define MobileSceneTextures MobileBasePass.SceneTextures
 #define FogStruct MobileBasePass.Fog
@@ -26,28 +24,15 @@ SamplerState HalfResLocalFogVolumeDepthSRVSampler;
 float StartDepthZ;
 
 void MobileFogVS(
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in uint InstanceId : SV_InstanceID,
-	out nointerpolation uint EyeIndex : VIEW_ID,
-	out uint LayerIndex : SV_RenderTargetArrayIndex,
-#elif MOBILE_MULTI_VIEW
-	in nointerpolation uint ViewId : SV_ViewID,
-#endif
+	in FStereoVSInput StereoInput,
+	out FStereoVSOutput StereoOutput,
 	in float2 InPosition : ATTRIBUTE0,
 	out float2 OutTexCoord : TEXCOORD0,
 	out float3 OutScreenVector : TEXCOORD1,
 	out float4 OutPosition : SV_POSITION
 	)
 {
-#if MOBILE_MULTI_VIEW_FALLBACK
-	EyeIndex = GetEyeIndex(InstanceId);
-	LayerIndex = EyeIndex;
-	ResolvedView = ResolveView(EyeIndex);
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupVS(StereoInput, StereoOutput);
 
 	// screenspace position from vb
 	OutPosition = float4(InPosition,StartDepthZ,1);
@@ -58,38 +43,25 @@ void MobileFogVS(
 }
 
 void MobileFogPS(
-#if MOBILE_MULTI_VIEW_FALLBACK
-	in nointerpolation uint EyeIndex : VIEW_ID,
-#elif MOBILE_MULTI_VIEW
-	in nointerpolation uint ViewId : SV_ViewID,
-#endif
+	in FStereoPSInput StereoInput,
 	float2 TexCoord : TEXCOORD0,
 	float3 ScreenVector : TEXCOORD1,
 	float4 SVPos : SV_POSITION,
 	out float4 OutColor : SV_Target0
 	)
 {
-	uint ArrayIndex = 0;
-#if MOBILE_MULTI_VIEW_FALLBACK
-	ResolvedView = ResolveView(EyeIndex);
-	ArrayIndex = EyeIndex;
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-	ArrayIndex = ViewId;
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupPS(StereoInput);
 
 	half4 FinalFog = half4(0,0,0,1);
 	
-	float DeviceZ = LookupDeviceZ(TexCoord, ArrayIndex);
+	float DeviceZ = LookupDeviceZ(TexCoord, GetEyeIndex(StereoInput));
 	float SceneDepth = ConvertFromDeviceZ(DeviceZ);
 	float3 WorldPositionRelativeToCamera = ScreenVector.xyz * SceneDepth;
 	float3 TranslatedWorldPosition = WorldPositionRelativeToCamera + GetTranslatedWorldCameraPosFromView(SVPos.xy);
 
 // at least one of these is active
 #if PERMUTATION_SUPPORT_HEIGHT_FOG
-	FinalFog = CalculateHeightFog(WorldPositionRelativeToCamera, ArrayIndex, ResolvedView);
+	FinalFog = CalculateHeightFog(WorldPositionRelativeToCamera, GetEyeIndex(StereoInput), ResolvedView);
 #endif
 
 #if PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME == 1
@@ -165,7 +137,7 @@ void MobileFogPS(
 	if (FogStruct.ApplyVolumetricFog > 0) 
 	{
 		float3 VolumeUV = ComputeVolumeUVFromTranslatedPos(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip, ResolvedView);
-		FinalFog = CombineVolumetricFog(FinalFog, VolumeUV, ArrayIndex, SceneDepth, ResolvedView);
+		FinalFog = CombineVolumetricFog(FinalFog, VolumeUV, GetEyeIndex(StereoInput), SceneDepth, ResolvedView);
 	}
 #endif
 

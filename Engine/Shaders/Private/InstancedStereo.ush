@@ -86,4 +86,104 @@ uint GetInstanceId(uint InstanceId)
 #endif
 }
 
-#define USE_MULTI_VIEW_ID_SV (MOBILE_MULTI_VIEW && (COMPILER_VULKAN && !INSTANCED_STEREO))
+#define MOBILE_MULTI_VIEW_FALLBACK (INSTANCED_STEREO && MOBILE_MULTI_VIEW)
+
+struct FStereoVSInput
+{
+#if INSTANCED_STEREO
+    uint InstanceId : SV_InstanceID;
+#elif MOBILE_MULTI_VIEW
+    nointerpolation uint ViewId : SV_ViewID;
+#endif
+};
+
+struct FStereoVSToPS
+{
+#if INSTANCED_STEREO 
+	nointerpolation uint EyeIndex : VIEW_ID;
+#endif
+};
+
+struct FStereoVSOutput
+{
+	FStereoVSToPS StereoInterpolants;
+#if INSTANCED_STEREO 
+	#if MOBILE_MULTI_VIEW
+		uint TargetIndex : SV_RenderTargetArrayIndex;
+	#else
+		uint TargetIndex : SV_ViewPortArrayIndex;
+	#endif
+#endif
+};
+
+struct FStereoPSInput
+{
+#if MOBILE_MULTI_VIEW  && !INSTANCED_STEREO
+	nointerpolation uint ViewId : SV_ViewID;
+#endif
+	FStereoVSToPS StereoInterpolants;
+};
+
+void StereoSetupVS(const uint EyeIndex, out FStereoVSOutput Output)
+{
+#if INSTANCED_STEREO
+	Output.TargetIndex = EyeIndex;
+	Output.StereoInterpolants.EyeIndex = EyeIndex;
+	ResolvedView = ResolveView(EyeIndex);
+#elif MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(EyeIndex);
+#else
+	ResolvedView = ResolveView();
+#endif
+}
+	
+void StereoSetupVS(FStereoVSInput StereoInput, out FStereoVSOutput Output)
+{
+#if INSTANCED_STEREO
+	StereoSetupVS(GetEyeIndex(StereoInput.InstanceId), Output);
+#elif MOBILE_MULTI_VIEW
+	StereoSetupVS(StereoInput.ViewId, Output);
+#else
+	StereoSetupVS(0, Output);
+#endif
+}
+
+void ScreenPassStereoOutputSetupVS(FStereoVSInput StereoInput, out FStereoVSOutput Output)
+{
+	// Screen passes are only drawn twice so the instance id corresponds to the eye index.
+#if INSTANCED_STEREO
+	Output.StereoInterpolants.EyeIndex = StereoInput.InstanceId;
+	Output.TargetIndex = StereoInput.InstanceId;
+#endif
+}
+
+void StereoSetupPS(FStereoPSInput StereoInput)
+{
+#if INSTANCED_STEREO
+	ResolvedView = ResolveView(StereoInput.StereoInterpolants.EyeIndex);
+#elif MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(StereoInput.ViewId);
+#else
+	ResolvedView = ResolveView();
+#endif
+	}
+
+void StereoSetupCS(uint EyeIndex = 0)
+{
+#if INSTANCED_STEREO || MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(EyeIndex);
+#else
+	ResolvedView = ResolveView();
+#endif
+	}
+
+uint GetEyeIndex(FStereoPSInput StereoInput)
+{
+#if INSTANCED_STEREO
+	return StereoInput.StereoInterpolants.EyeIndex;
+#elif MOBILE_MULTI_VIEW
+	return StereoInput.ViewId;
+#else
+	return 0;
+#endif
+	}

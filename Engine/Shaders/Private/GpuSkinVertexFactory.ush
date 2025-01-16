@@ -102,6 +102,7 @@ struct FVertexFactoryInput
 	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE16
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(16)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 };
 
 #if GPUSKIN_APEX_CLOTH
@@ -170,10 +171,6 @@ struct FVertexFactoryInterpolantsVSToPS
 #if NUM_TEX_COORD_INTERPOLATORS
 	// Pack interpolators to reduce the number of semantics used
 	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS+1)/2]	: TEXCOORD0;
-#endif
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
@@ -866,10 +863,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 
 #if INTERPOLATE_VERTEX_COLOR
 	Interpolants.Color = Intermediates.Color;
-#endif
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA

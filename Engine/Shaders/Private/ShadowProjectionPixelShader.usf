@@ -106,34 +106,21 @@ float2 ShadowNearAndFarDepth;
 EARLYDEPTHSTENCIL
 #endif
 void Main(
+	in float4 SVPos : SV_POSITION,
+	in FStereoPSInput StereoInput,
 	out float4 OutColor : SV_Target0
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	, in nointerpolation uint EyeIndex : VIEW_ID
-#elif MOBILE_MULTI_VIEW
-	, in nointerpolation uint ViewId : SV_ViewID
-#endif
-	, in float4 SVPos : SV_POSITION
 	)
 {
 	#if USE_FADE_PLANE
 	const bool bUseFadePlane = true;
 	#endif
 	
-	float ArrayIndex = 0;
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(EyeIndex);
-	ArrayIndex = EyeIndex;
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-	ArrayIndex = ViewId;
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupPS(StereoInput);
 
 	const FPQMPContext PQMPContext = PQMPInit(SVPos.xy);
 	float2 ScreenUV = float2(SVPos.xy * ResolvedView.BufferSizeAndInvSize.zw);
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE
-	float SceneW = CalcSceneDepth(ScreenUV, ArrayIndex);
+#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE
+	float SceneW = CalcSceneDepth(ScreenUV, GetEyeIndex(StereoInput));
 #else
 	float SceneW = CalcSceneDepth(ScreenUV);
 #endif
@@ -149,7 +136,7 @@ void Main(
 	
 	float4 ShadowPosition = float4(0, 0, 0, 0);
 	
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE
+#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE
 	ShadowPosition = mul(ScreenPosition, ResolvedView.MobileMultiviewShadowTransform);
 	ShadowPosition = mul(ShadowPosition, ScreenToShadowMatrix);
 #else
@@ -434,30 +421,16 @@ float2 PointLightProjParameters;
 
 /** Pixel shader for projecting a one pass point light shadow from a cube map. */
 void MainOnePassPointLightPS(
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	in nointerpolation uint EyeIndex : VIEW_ID,
-#elif MOBILE_MULTI_VIEW
-	in nointerpolation uint ViewId : SV_ViewID,
-#endif
 	in float4 SVPos : SV_POSITION,
+	in FStereoPSInput StereoInput,
 	out float4 OutColor : SV_Target0
 	)
 {
-	
-	float ArrayIndex = 0;
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(EyeIndex);
-	ArrayIndex = EyeIndex;
-#elif MOBILE_MULTI_VIEW
-	ResolvedView = ResolveView(ViewId);
-	ArrayIndex = ViewId;
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupPS(StereoInput);
 
 	float2 ScreenUV = float2( SVPos.xy * ResolvedView.BufferSizeAndInvSize.zw );
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE
-	float SceneW = CalcSceneDepth(ScreenUV, ArrayIndex);
+#if SHADING_PATH_MOBILE
+	float SceneW = CalcSceneDepth(ScreenUV, GetEyeIndex(StereoInput));
 #else
 	float SceneW = CalcSceneDepth( ScreenUV );
 #endif

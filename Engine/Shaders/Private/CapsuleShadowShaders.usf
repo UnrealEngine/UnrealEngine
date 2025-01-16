@@ -1135,12 +1135,16 @@ void CapsuleShadowingUpsampleVS(
 	uint VertexId : SV_VertexID,
 	uint InstanceId : SV_InstanceID, 
 	out float4 OutPosition : SV_POSITION
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
+// This is a hack to target a different slice of the RT target array in mobile multi view fallback
+// because the D3D RHI does not allow to set slice 1 of a texture2darray as a render target
+// and the capsule shadows shaders are run view-by-view.
+// Mobile multi view on vulkan does not need this hack.
+#if MOBILE_MULTI_VIEW_FALLBACK
 	, out uint LayerIndex : SV_RenderTargetArrayIndex
 #endif
 	)
 {
-#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
+#if MOBILE_MULTI_VIEW_FALLBACK
 	LayerIndex = EyeIndex;
 #endif
 	// Compute the actual instance id for when multiple tiles are packed into the vertex buffer

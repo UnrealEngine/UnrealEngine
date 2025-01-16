@@ -10,13 +10,20 @@
 #if INSTANCED_STEREO
 	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
 	#define GetEyeIndexFromVF(VFInput)					(IsInstancedStereo() ? (GetInstanceIdFromVF(VFInput) & 1) : 0)
-	#define ResolveViewFromVF(VFInput)					(ResolveView(GetEyeIndexFromVF(VFInput)))
+#elif MOBILE_MULTI_VIEW
+	#define GetInstanceIdFromVF(VFInput)				(0)
+	#define GetEyeIndexFromVF(VFInput)					(VFInput.ViewId)
 #else
 	#define GetInstanceIdFromVF(VFInput)				(0)
 	#define GetEyeIndexFromVF(VFInput)					(0)
-	#define ResolveViewFromVF(VFInput)					(ResolveView())
-#endif // INSTANCED_STEREO
+#endif
 
+#if MOBILE_MULTI_VIEW && !INSTANCED_STEREO
+    #define VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() \
+        uint ViewId : SV_ViewID;
+#else
+	#define VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
+#endif // MOBILE_MULTI_VIEW && !INSTANCED_STEREO
 
 //  
 // Required VF inputs to support dynamic instancing 
@@ -86,8 +93,12 @@
 	#error GetEyeIndexFromVF() should be defined.
 #endif
 
-#if !defined(ResolveViewFromVF)
-	#error ResolveViewFromVF() should be defined.
+#if INSTANCED_STEREO
+    #define StereoSetupVF(VFInput, Output)			StereoSetupVS((IsInstancedStereo() ? (GetInstanceIdFromVF(VFInput) & 1) : 0), Output);
+#elif MOBILE_MULTI_VIEW
+    #define StereoSetupVF(VFInput, Output)			StereoSetupVS(VFInput.ViewId, Output);
+#else
+    #define StereoSetupVF(VFInput, Output)			StereoSetupVS(0, Output); // This will resolve the view regardless of the EyeIndex
 #endif
 
 FDFVector3 TransformLocalToWorld(float3 LocalPosition, FDFMatrix LocalToWorld)

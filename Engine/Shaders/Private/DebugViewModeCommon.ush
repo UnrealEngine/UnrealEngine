@@ -19,9 +19,7 @@ struct FDebugVSToPS
 	float3 TangentToWorld0 : TEXCOORD3;
 	float3 TangentToWorld1 : TEXCOORD4;
 	float3 TangentToWorld2 : TEXCOORD5;
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : EYE_INDEX;
-#endif
+	FStereoVSOutput StereoOutput;
 };
 
 struct FDebugPSIn
@@ -33,9 +31,7 @@ struct FDebugPSIn
 	float3 TangentToWorld0 : TEXCOORD3;
 	float3 TangentToWorld1 : TEXCOORD4;
 	float3 TangentToWorld2 : TEXCOORD5;
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : EYE_INDEX;
-#endif
+	FStereoPSInput StereoInput;
 	uint SvPrimitiveID : SV_PrimitiveID;
 };
 

@@ -553,11 +553,7 @@ void Main(
 	out float4 OutColor : SV_Target0
 	)
 {
-#if INSTANCED_STEREO
-	ResolvedView = ResolveView(DebugInputs.EyeIndex);
-#else
-	ResolvedView = ResolveView();
-#endif
+	StereoSetupPS(DebugInputs.StereoInput);
 
 	// If we see pink something went wrong.
 	float4 VisualizeColor = float4(1, 0, 1, 1);

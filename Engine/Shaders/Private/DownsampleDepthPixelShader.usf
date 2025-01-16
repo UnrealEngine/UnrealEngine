@@ -34,6 +34,7 @@ float GetDeviceZ(float2 UV)
 
 void Main(
 	noperspective float4 OutUVAndScreenPos : TEXCOORD0,
+	in FStereoPSInput StereoInput,
 	in float4 SVPos : SV_POSITION,
 #if OUTPUT_MIN_AND_MAX_DEPTH
 	out float4 OutColor : SV_Target0
@@ -100,6 +101,7 @@ void Main(
 
 void CopyStencilToLightingChannelsPS(  
 	noperspective float4 InUV : TEXCOORD0,
+	in FStereoPSInput StereoInput,
 	out uint4 OutValue : SV_Target0
 	)
 {

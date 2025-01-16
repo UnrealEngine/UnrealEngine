@@ -36,11 +36,15 @@
 /** Blends between FaceCamera and FaceCameraPosition.*/
 #define FACING_MODE_FACECAMERADISTANCEBLEND 4
 
+#undef GetInstanceIdFromVF
+#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
+
 struct FVertexFactoryInput
 {
 	float2	TexCoord				: ATTRIBUTE0;
 	uint VertexId					: SV_VertexID;
 	uint InstanceId					: SV_InstanceID;
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 };
 
 uint GetCutoutNumVertices()
@@ -171,10 +175,6 @@ struct FVertexFactoryInterpolantsVSToPS
 
 #if USE_PARTICLE_RANDOM
 	nointerpolation float ParticleRandom : PARTICLE_RANDOM;
-#endif
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
 #endif
 };
 
@@ -908,7 +908,7 @@ float3 GetNiagaraPreviousParticleAlignmentVector(uint InstanceID)
 FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput Input)
 {
 	FVertexFactoryIntermediates Intermediates = (FVertexFactoryIntermediates)0;
-	uint ParticleID = GetInstanceId(Input.InstanceId); // NOTE: Handles instanced stereo
+	uint ParticleID = GetInstanceId(GetInstanceIdFromVF(Input)); // NOTE: Handles instanced stereo
 
 	if(NiagaraSpriteVFLooseParameters.SortedIndicesOffset != 0xFFFFFFFF)
 	{
@@ -1212,10 +1212,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 
 #if USE_PARTICLE_RANDOM
 	Interpolants.ParticleRandom = Intermediates.ParticleRandom;
-#endif
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
 #endif
 
 	return Interpolants;

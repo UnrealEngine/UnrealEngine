@@ -10,11 +10,15 @@ StructuredBuffer<QuadRenderInstance> InstanceBuffer;
 float3 LodViewOrigin;
 float4 LodDistances;
 
+#undef GetInstanceIdFromVF
+#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
+
 /** Per-vertex inputs. No vertex buffers are bound. */
 struct FVertexFactoryInput
 {
 	uint InstanceId : SV_InstanceID;
 	uint VertexId : SV_VertexID;
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 };
 
 /** Cached intermediates that would otherwise have to be computed multiple times. Avoids relying on the compiler to optimize out redundant operations. */
@@ -38,9 +42,6 @@ struct FVertexFactoryInterpolantsVSToPS
 {
 #if NUM_TEX_COORD_INTERPOLATORS
 	float4 TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2] : TEXCOORD0;
-#endif
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
 #endif
 };
 

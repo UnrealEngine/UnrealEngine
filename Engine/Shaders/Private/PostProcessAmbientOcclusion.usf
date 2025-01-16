@@ -155,8 +155,10 @@
 #include "PostProcessAmbientOcclusionCommon.ush"
 
 // downsample the input of the ambient occlusion pass for better performance, can take input from setup or another downsample pass
-void MainSetupPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition : SV_POSITION, out float4 OutColor0 : SV_Target0)
+void MainSetupPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput, float4 SvPosition : SV_POSITION, out float4 OutColor0 : SV_Target0)
 {
+	StereoSetupPS(StereoInput);
+
 	float2 ViewPortSize = AOViewport_ViewportSize;
 	float2 InUV = UVAndScreenPos.xy;
 
@@ -452,7 +454,7 @@ void MainPSandCS(in float4 UVAndScreenPos, float4 SvPosition, out float4 OutColo
 #endif
 }
 
-void MainPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+void MainPS(in noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
 	MainPSandCS(UVAndScreenPos, SvPosition, OutColor);	
 }

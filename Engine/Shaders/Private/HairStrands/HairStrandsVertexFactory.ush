@@ -93,8 +93,9 @@ struct FVertexFactoryInput
 	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE13
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
 
-	// Instanced stereo related params
+	// Stereo rendering related params
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 
 	uint VertexId : SV_VertexID;
 };
@@ -832,10 +833,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
 
 	SetTangents(Interpolants, Intermediates.TangentToWorld[0], Intermediates.TangentToWorld[2], Intermediates.TangentToWorldSign);
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
-#endif
 	
 	Interpolants.HairControlPointId = Intermediates.HairControlPointId;
 	Interpolants.HairPrimitiveUV = Intermediates.HairPrimitiveUV;

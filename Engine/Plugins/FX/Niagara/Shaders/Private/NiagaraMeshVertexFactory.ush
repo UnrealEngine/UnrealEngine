@@ -71,8 +71,12 @@ struct FVertexFactoryInput
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 #else
+	#undef GetInstanceIdFromVF
+	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
+	
 	uint InstanceId	: SV_InstanceID;
 #endif
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 
 #if PASS_NEEDS_VERTEX_ID || MANUAL_VERTEX_FETCH
 	uint VertexId : SV_VertexID;
@@ -138,10 +142,6 @@ struct FVertexFactoryInterpolantsVSToPS
 
 #if USE_PARTICLE_WORLD_TO_LOCAL
 	nointerpolation float4 WorldToParticle[3] : PARTICLE_WORLD_TO_LOCAL;
-#endif
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
 #endif
 
 #if (VF_USE_PRIMITIVE_SCENE_DATA == 1)
@@ -498,7 +498,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 #else
 	Intermediates.SceneData = GetSceneDataIntermediates();
 
-	const uint InstanceId = GetInstanceId(Input.InstanceId); // NOTE: Handles instanced stereo	
+	const uint InstanceId = GetInstanceId(GetInstanceIdFromVF(Input)); // NOTE: Handles instanced stereo	
 	BRANCH
 	if (NiagaraMeshVF.SortedIndicesOffset == -1)
 	{
@@ -828,10 +828,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	Interpolants.WorldToParticle[0] = WorldToParticleT[0];
 	Interpolants.WorldToParticle[1] = WorldToParticleT[1];
 	Interpolants.WorldToParticle[2] = WorldToParticleT[2];
-#endif
-
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA

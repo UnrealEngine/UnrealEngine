@@ -110,10 +110,13 @@ struct FVertexFactoryInput
 
 	// Optional instance ID for vertex layered rendering
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM4 && ONEPASS_POINTLIGHT_SHADOW && USING_VERTEX_SHADER_LAYER
+	#undef GetInstanceIdFromVF
+	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
 	uint InstanceId					: SV_InstanceID;
 #else
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
 #endif
+	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()	
 
 };
 
@@ -246,10 +249,6 @@ struct FVertexFactoryInterpolantsVSToPS
 
 #if USE_PARTICLE_RANDOM
 	float ParticleRandom : PARTICLE_RANDOM;
-#endif
-
-#if INSTANCED_STEREO
-	nointerpolation uint EyeIndex : PACKED_EYE_INDEX;
 #endif
 };
 
@@ -964,10 +963,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	// GetNiagaraParticleTangents() technically makes the determinant to be always 1.
 	Interpolants.TangentToWorld2 = float4(TangentToWorld[2], 1 /*sign(determinant(TangentToWorld))*/);
 
-#if INSTANCED_STEREO
-	Interpolants.EyeIndex = 0;
-#endif
-
 	return Interpolants;
 }
 
@@ -1113,10 +1108,6 @@ FVertexFactoryRayTracingInterpolants VertexFactoryInterpolate(FVertexFactoryRayT
 
 #if USE_PARTICLE_RANDOM
 	INTERPOLATE_MEMBER(InterpolantsVSToPS.ParticleRandom);
-#endif
-
-#if INSTANCED_STEREO
-	O.InterpolantsVSToPS.EyeIndex = 0;
 #endif
 
 	return O;

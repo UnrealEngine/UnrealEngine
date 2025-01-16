@@ -434,7 +434,7 @@ FDBufferData GetDBufferData(float2 BufferUV, uint RTMaskBit, uint EyeIndex)
 	BRANCH
 	if (RTMaskBit & 0x1)
 	{
-	#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE
+	#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE
 		DBufferA = Texture2DArraySampleLevel(OpaqueBasePassDBufferATextureArray, OpaqueBasePassDBufferATextureSampler, float3(BufferUV.xy, EyeIndex), 0);
 	#else
 		DBufferA = Texture2DSampleLevel(OpaqueBasePassDBufferATexture, OpaqueBasePassDBufferATextureSampler, BufferUV, 0);
@@ -444,7 +444,7 @@ FDBufferData GetDBufferData(float2 BufferUV, uint RTMaskBit, uint EyeIndex)
 	BRANCH
 	if (RTMaskBit & 0x2)
 	{
-	#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE
+	#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE
 		DBufferB = Texture2DArraySampleLevel(OpaqueBasePassDBufferBTextureArray, OpaqueBasePassDBufferBTextureSampler, float3(BufferUV.xy, EyeIndex), 0);
 	#else
 		DBufferB = Texture2DSampleLevel(OpaqueBasePassDBufferBTexture, OpaqueBasePassDBufferBTextureSampler, BufferUV, 0);
@@ -454,7 +454,7 @@ FDBufferData GetDBufferData(float2 BufferUV, uint RTMaskBit, uint EyeIndex)
 	BRANCH
 	if (RTMaskBit & 0x4)
 	{
-	#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE
+	#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE
 		DBufferC = Texture2DArraySampleLevel(OpaqueBasePassDBufferCTextureArray, OpaqueBasePassDBufferCTextureSampler, float3(BufferUV.xy, EyeIndex), 0);
 	#else
 		DBufferC = Texture2DSampleLevel(OpaqueBasePassDBufferCTexture, OpaqueBasePassDBufferCTextureSampler, BufferUV, 0);

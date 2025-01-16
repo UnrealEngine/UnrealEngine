@@ -35,7 +35,7 @@
 #define FOG_MATERIALBLENDING_OVERRIDE 0
 #endif
 
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE && PIXELSHADER
+#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 	#define FogStructISR MobileBasePass.Fog
 #elif INSTANCED_STEREO
 	#if MATERIALBLENDING_ANY_TRANSLUCENT
@@ -87,7 +87,7 @@ struct FogStructData
 FogStructData GetFogStructData(uint EyeIndex)
 {
 	FogStructData Out;
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE && PIXELSHADER
+#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 	BRANCH
 	if (EyeIndex == 0)
 	{
@@ -110,7 +110,7 @@ FogStructData GetFogStructData(uint EyeIndex)
 		// Intentionally commented out to avoid spir-v generation issue - copying texture types is not supported
 		//Out.FogInscatteringColorCubemap = FogStruct.FogInscatteringColorCubemap;
 		//Out.IntegratedLightScattering = FogStruct.IntegratedLightScattering;
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE && PIXELSHADER
+#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 	}
 	else
 	{	
@@ -153,13 +153,13 @@ float3 ComputeInscatteringColor(float3 CameraToReceiver, float CameraToReceiverL
 		float3 NonDirectionalColor;
 // Spir-v does not support copying texture types so FogInscatteringColorCubemap needs to be fetched directly
 // from FogStruct or FogStructISR instead of being stored in FogData.
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE && PIXELSHADER
+#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 		if(EyeIndex == 0)
 		{
 #endif
 			DirectionalColor = TextureCubeSampleLevel(FogStruct.FogInscatteringColorCubemap, SharedFogInColorScatteringSampler, CubemapLookupVector, 0).xyz;
 			NonDirectionalColor = TextureCubeSampleLevel(FogStruct.FogInscatteringColorCubemap, SharedFogInColorScatteringSampler, CubemapLookupVector, FogData.FogInscatteringTextureParameters.z).xyz;
-#if ((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE && PIXELSHADER
+#if MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER
 		}
 		else
 		{
@@ -427,7 +427,7 @@ float4 CombineVolumetricFog(float4 GlobalFog, float3 VolumeUV, uint EyeIndex, fl
 	float VolFogStartDistance = 0.0f;
 	if (FogStruct.ApplyVolumetricFog > 0)
 	{
-	#if INSTANCED_STEREO || (((INSTANCED_STEREO && MOBILE_MULTI_VIEW) || MOBILE_MULTI_VIEW) && SHADING_PATH_MOBILE && PIXELSHADER)
+	#if INSTANCED_STEREO || (MOBILE_MULTI_VIEW && SHADING_PATH_MOBILE && PIXELSHADER)
 		if (EyeIndex == 0)
 		{
 			VolFogStartDistance = FogStruct.VolumetricFogStartDistance;
