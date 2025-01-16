@@ -3,8 +3,7 @@
 #pragma once
 
 #include "CoreFwd.h"
-#include "Templates/RemoveReference.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
+#include <type_traits>
 
 #define LOCTEXT_NAMESPACE "ExpressionParser"
 
@@ -17,7 +16,7 @@ namespace Impl
 	/** Interface for a wrapper utility for any moveable/copyable data */
 	struct IExpressionNodeStorage
 	{
-		virtual ~IExpressionNodeStorage() {}
+		virtual ~IExpressionNodeStorage() = default;
 		/** Move this type into another unallocated buffer (move-construct a new type from our wrapped value) */
 		virtual void Reseat(uint8* Dst) = 0;
 		/** Move this type to a buffer already allocated to the same type (uses type-defined move-assignment) */
@@ -34,15 +33,27 @@ namespace Impl
 		/** The data itself, allocated on the stack */
 		T Value;
 
-		/** Constructor/destructor */
-		FInlineDataStorage(T InValue) : Value(MoveTemp(InValue)) {}
-		~FInlineDataStorage(){}
-		
+		FInlineDataStorage(T InValue)
+			: Value(MoveTemp(InValue))
+		{
+		}
+
 		const T* Access() const { return &Value; }
 
-		virtual void Reseat(uint8* Dst) override 			{ ::new((void*)Dst) FInlineDataStorage(MoveTemp(Value)); }
-		virtual void MoveAssign(uint8* Dst) override 		{ reinterpret_cast<FInlineDataStorage*>(Dst)->Value = MoveTemp(Value); }
-		virtual FExpressionNode Copy() const override		{ return Value; }
+		virtual void Reseat(uint8* Dst) override
+		{
+			::new((void*)Dst) FInlineDataStorage(MoveTemp(Value));
+		}
+
+		virtual void MoveAssign(uint8* Dst) override
+		{
+			reinterpret_cast<FInlineDataStorage*>(Dst)->Value = MoveTemp(Value);
+		}
+
+		virtual FExpressionNode Copy() const override
+		{
+			return Value;
+		}
 	};
 
 	/** Data is stored on the heap in this implementation */
@@ -53,22 +64,36 @@ namespace Impl
 		TUniquePtr<T> Value;
 		
 		/** Constructor/destructor */
-		FHeapDataStorage(T InValue) : Value(new T(MoveTemp(InValue))) {}
-		FHeapDataStorage(FHeapDataStorage&& In) : Value(MoveTemp(In.Value)) {}
-		~FHeapDataStorage(){}
-		
-		const T* Access() const { return Value.Get(); }
+		FHeapDataStorage(T InValue)
+			: Value(MakeUnique<T>(MoveTemp(InValue)))
+		{
+		}
 
-		virtual void Reseat(uint8* Dst) override 			{ ::new((void*)Dst) FHeapDataStorage(MoveTemp(*this)); }
-		virtual void MoveAssign(uint8* Dst) override 		{ reinterpret_cast<FHeapDataStorage*>(Dst)->Value = MoveTemp(Value); }
-		virtual FExpressionNode Copy() const override		{ return *Value; }
+		const T* Access() const
+		{
+			return Value.Get();
+		}
+
+		virtual void Reseat(uint8* Dst) override
+		{
+			::new((void*)Dst) FHeapDataStorage(MoveTemp(*this));
+		}
+
+		virtual void MoveAssign(uint8* Dst) override
+		{
+			reinterpret_cast<FHeapDataStorage*>(Dst)->Value = MoveTemp(Value);
+		}
+		virtual FExpressionNode Copy() const override
+		{
+			return *Value;
+		}
 	};
 
-	template<typename T, uint32 MaxStackAllocationSize, typename Enabled=void> struct TStorageTypeDeduction;
-	template<typename T, uint32 MaxStackAllocationSize> struct TStorageTypeDeduction<T, MaxStackAllocationSize, typename TEnableIf<(sizeof(FInlineDataStorage<T>) <= MaxStackAllocationSize)>::Type>
-		{ typedef FInlineDataStorage<T> Type; };
-	template<typename T, uint32 MaxStackAllocationSize> struct TStorageTypeDeduction<T, MaxStackAllocationSize, typename TEnableIf<(sizeof(FInlineDataStorage<T>) >  MaxStackAllocationSize)>::Type>
-		{ typedef FHeapDataStorage<T> 	Type; };
+	template<typename T, uint32 MaxStackAllocationSize>
+	struct TStorageTypeDeduction
+	{
+		using Type = std::conditional_t<sizeof(FInlineDataStorage<T>) <= MaxStackAllocationSize, FInlineDataStorage<T>, FHeapDataStorage<T>>;
+	};
 
 
 	/** Machinery required for operator mapping */
@@ -76,95 +101,165 @@ namespace Impl
 	template <typename> struct TCallableInfoImpl;
 
 	template <typename Ret_, typename T, typename Arg1_>
-	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_)> { typedef Ret_ Ret; typedef Arg1_ Arg1; enum { NumArgs = 1 }; };
+	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_)>
+	{
+		using Ret = Ret_;
+		using Arg1 = Arg1_;
+		static constexpr uint32 NumArgs = 1;
+	};
+
 	template <typename Ret_, typename T, typename Arg1_>
-	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_) const> { typedef Ret_ Ret; typedef Arg1_ Arg1; enum { NumArgs = 1 };  };
+	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_) const>
+	{
+		using Ret = Ret_;
+		using Arg1 = Arg1_;
+		static constexpr uint32 NumArgs = 1;
+	};
 
 	template <typename Ret_, typename T, typename Arg1_, typename Arg2_>
-	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_)> { typedef Ret_ Ret; typedef Arg1_ Arg1; typedef Arg2_ Arg2; enum { NumArgs = 2 };  };
+	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_)>
+	{
+		using Ret = Ret_;
+		using Arg1 = Arg1_;
+		using Arg2 = Arg2_;
+		static constexpr uint32 NumArgs = 2;
+	};
+
 	template <typename Ret_, typename T, typename Arg1_, typename Arg2_>
-	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_) const> { typedef Ret_ Ret; typedef Arg1_ Arg1; typedef Arg2_ Arg2; enum { NumArgs = 2 };  };
+	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_) const>
+	{
+		using Ret = Ret_;
+		using Arg1 = Arg1_;
+		using Arg2 = Arg2_;
+		static constexpr uint32 NumArgs = 2;
+	};
 	
 	template <typename Ret_, typename T, typename Arg1_, typename Arg2_, typename Arg3_>
-	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_, Arg3_)> { typedef Ret_ Ret; typedef Arg1_ Arg1; typedef Arg2_ Arg2; typedef Arg3_ Arg3; enum { NumArgs = 3 }; };
-	template <typename Ret_, typename T, typename Arg1_, typename Arg2_, typename Arg3_>
-	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_, Arg3_) const> { typedef Ret_ Ret; typedef Arg1_ Arg1; typedef Arg2_ Arg2; typedef Arg3_ Arg3; enum { NumArgs = 3 }; };
+	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_, Arg3_)>
+	{
+		using Ret = Ret_;
+		using Arg1 = Arg1_;
+		using Arg2 = Arg2_;
+		using Arg3 = Arg3_;
+		static constexpr uint32 NumArgs = 3;
+	};
 
-	/** @todo: decltype(&T::operator()) can go directly in the specialization below if it weren't for VS2012 support */
-	template<typename T>
-	struct TGetOperatorCallPtr { typedef decltype(&T::operator()) Type; };
+	template <typename Ret_, typename T, typename Arg1_, typename Arg2_, typename Arg3_>
+	struct TCallableInfoImpl<Ret_ (T::*)(Arg1_, Arg2_, Arg3_) const>
+	{
+		using Ret = Ret_;
+		using Arg1 = Arg1_;
+		using Arg2 = Arg2_;
+		using Arg3 = Arg3_;
+		static constexpr uint32 NumArgs = 3;
+	};
 
 	template <typename T>
-	struct TCallableInfo : TCallableInfoImpl<typename TGetOperatorCallPtr<T>::Type> {};
+	struct TCallableInfo : TCallableInfoImpl<decltype(&T::operator())>
+	{
+	};
 
 	/** Overloaded function that returns an FExpressionResult, regardless of what is passed in */
 	template<typename T>
-	inline FExpressionResult ForwardReturnType(T&& Result) 			{ return MakeValue(MoveTemp(Result)); }
-	inline FExpressionResult ForwardReturnType(FExpressionResult&& Result) 	{ return MoveTemp(Result); }
+	inline FExpressionResult ForwardReturnType(T&& Result)
+	{
+		return MakeValue(MoveTemp(Result));
+	}
+	inline FExpressionResult ForwardReturnType(FExpressionResult&& Result)
+	{
+		return MoveTemp(Result);
+	}
 
 	/** Wrapper function for supplied functions of the signature T(A) */
 	template<typename OperandType, typename ContextType, typename FuncType>
-	inline typename TEnableIf<Impl::TCallableInfo<FuncType>::NumArgs == 1, typename TOperatorJumpTable<ContextType>::FUnaryFunction>::Type WrapUnaryFunction(FuncType In)
+	inline typename TOperatorJumpTable<ContextType>::FUnaryFunction WrapUnaryFunction(FuncType In)
 	{
-		// Ignore the context
-		return [=](const FExpressionNode& InOperand, const ContextType* Context) {
-			return ForwardReturnType(In(*InOperand.Cast<OperandType>()));
-		};
-	}
+		constexpr uint32 NumArgs = Impl::TCallableInfo<FuncType>::NumArgs;
 
-	/** Wrapper function for supplied functions of the signature T(A, const ContextType* Context) */
-	template<typename OperandType, typename ContextType, typename FuncType>
-	inline typename TEnableIf<Impl::TCallableInfo<FuncType>::NumArgs == 2, typename TOperatorJumpTable<ContextType>::FUnaryFunction>::Type WrapUnaryFunction(FuncType In)
-	{
-		// Ignore the context
-		return [=](const FExpressionNode& InOperand, const ContextType* Context) {
-			return ForwardReturnType(In(*InOperand.Cast<OperandType>(), Context));
-		};
+		if constexpr (NumArgs == 1)
+		{
+			// Ignore the context
+			return [=](const FExpressionNode& InOperand, const ContextType* Context)
+			{
+				return ForwardReturnType(In(*InOperand.Cast<OperandType>()));
+			};
+		}
+		else if constexpr (NumArgs == 2)
+		{
+			return [=](const FExpressionNode& InOperand, const ContextType* Context)
+			{
+				return ForwardReturnType(In(*InOperand.Cast<OperandType>(), Context));
+			};
+		}
+		else
+		{
+			// sizeof(OperandType) == 0 is used to create a false value based on a template parameter
+			static_assert(sizeof(OperandType) == 0, "FuncType has an unexpected number of parameters");
+		}
 	}
 
 	/** Wrapper function for supplied functions of the signature T(A, B) */
 	template<typename LeftOperandType, typename RightOperandType, typename ContextType, typename FuncType>
-	inline typename TEnableIf<Impl::TCallableInfo<FuncType>::NumArgs == 2, typename TOperatorJumpTable<ContextType>::FBinaryFunction>::Type WrapBinaryFunction(FuncType In)
+	inline typename TOperatorJumpTable<ContextType>::FBinaryFunction WrapBinaryFunction(FuncType In)
 	{
-		// Ignore the context
-		return [=](const FExpressionNode& InLeftOperand, const FExpressionNode& InRightOperand, const ContextType* Context) {
-			return ForwardReturnType(In(*InLeftOperand.Cast<LeftOperandType>(), *InRightOperand.Cast<RightOperandType>()));
-		};
-	}
+		constexpr uint32 NumArgs = Impl::TCallableInfo<FuncType>::NumArgs;
 
-	/** Wrapper function for supplied functions of the signature T(A, B, const ContextType* Context) */
-	template<typename LeftOperandType, typename RightOperandType, typename ContextType, typename FuncType>
-	inline typename TEnableIf<Impl::TCallableInfo<FuncType>::NumArgs == 3, typename TOperatorJumpTable<ContextType>::FBinaryFunction>::Type WrapBinaryFunction(FuncType In)
-	{
-		// Ignore the context
-		return [=](const FExpressionNode& InLeftOperand, const FExpressionNode& InRightOperand, const ContextType* Context) {
-			return ForwardReturnType(In(*InLeftOperand.Cast<LeftOperandType>(), *InRightOperand.Cast<RightOperandType>(), Context));
-		};
+		if constexpr (NumArgs == 2)
+		{
+			// Ignore the context
+			return [=](const FExpressionNode& InLeftOperand, const FExpressionNode& InRightOperand, const ContextType* Context)
+			{
+				return ForwardReturnType(In(*InLeftOperand.Cast<LeftOperandType>(), *InRightOperand.Cast<RightOperandType>()));
+			};
+		}
+		else if constexpr (NumArgs == 3)
+		{
+			return [=](const FExpressionNode& InLeftOperand, const FExpressionNode& InRightOperand, const ContextType* Context)
+			{
+				return ForwardReturnType(In(*InLeftOperand.Cast<LeftOperandType>(), *InRightOperand.Cast<RightOperandType>(), Context));
+			};
+		}
+		else
+		{
+			// sizeof(LeftOperandType) == 0 is used to create a false value based on a template parameter
+			static_assert(sizeof(LeftOperandType) == 0, "FuncType has an unexpected number of parameters");
+		}
 	}
 
 	/** Wrapper function for supplied functions of the signature bool(A, const ContextType* Context) */
 	template<typename OperandType, typename ContextType, typename FuncType>
-	inline typename TEnableIf<Impl::TCallableInfo<FuncType>::NumArgs == 1, typename TOperatorJumpTable<ContextType>::FShortCircuit>::Type WrapShortCircuitFunction(FuncType In)
+	inline typename TOperatorJumpTable<ContextType>::FShortCircuit WrapShortCircuitFunction(FuncType In)
 	{
-		// Ignore the context
-		return [=](const FExpressionNode& InOperand, const ContextType* Context) {
-			return In(*InOperand.Cast<OperandType>());
-		};
-	}
+		constexpr uint32 NumArgs = Impl::TCallableInfo<FuncType>::NumArgs;
 
-	/** Wrapper function for supplied functions of the signature bool(A, const ContextType* Context) */
-	template<typename OperandType, typename ContextType, typename FuncType>
-	inline typename TEnableIf<Impl::TCallableInfo<FuncType>::NumArgs == 2, typename TOperatorJumpTable<ContextType>::FShortCircuit>::Type WrapShortCircuitFunction(FuncType In)
-	{
-		// Ignore the context
-		return [=](const FExpressionNode& InOperand, const ContextType* Context) {
-			return In(*InOperand.Cast<OperandType>(), Context);
-		};
+		if constexpr (NumArgs == 1)
+		{
+			// Ignore the context
+			return [=](const FExpressionNode& InOperand, const ContextType* Context)
+			{
+				return In(*InOperand.Cast<OperandType>());
+			};
+		}
+		else if constexpr (NumArgs == 2)
+		{
+			return [=](const FExpressionNode& InOperand, const ContextType* Context)
+			{
+				return In(*InOperand.Cast<OperandType>(), Context);
+			};
+		}
+		else
+		{
+			// sizeof(OperandType) == 0 is used to create a false value based on a template parameter
+			static_assert(sizeof(OperandType) == 0, "FuncType has an unexpected number of parameters");
+		}
 	}
 }
 
-template<typename T>
-FExpressionNode::FExpressionNode(T In, typename TEnableIf<!TPointerIsConvertibleFromTo<T,FExpressionNode>::Value>::Type*)
+template <
+	typename T
+	UE_REQUIRES_DEFINITION(!std::is_convertible_v<T*, FExpressionNode*>)
+>
+FExpressionNode::FExpressionNode(T In)
 	: TypeId(TGetExpressionNodeTypeId<T>::GetTypeId())
 {
 	// Choose the relevant allocation strategy based on the size of the type
@@ -245,7 +340,7 @@ template<typename ContextType>
 template<typename OperatorType, typename FuncType>
 void TOperatorJumpTable<ContextType>::MapPreUnary(FuncType InFunc)
 {
-	typedef std::remove_const_t<typename TRemoveReference<typename Impl::TCallableInfo<FuncType>::Arg1>::Type> OperandType;
+	using OperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
 
 	FOperatorFunctionID ID = {
 		TGetExpressionNodeTypeId<OperatorType>::GetTypeId(),
@@ -260,7 +355,7 @@ template<typename ContextType>
 template<typename OperatorType, typename FuncType>
 void TOperatorJumpTable<ContextType>::MapPostUnary(FuncType InFunc)
 {
-	typedef std::remove_const_t<typename TRemoveReference<typename Impl::TCallableInfo<FuncType>::Arg1>::Type> OperandType;
+	using OperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
 
 	FOperatorFunctionID ID = {
 		TGetExpressionNodeTypeId<OperatorType>::GetTypeId(),
@@ -275,8 +370,8 @@ template<typename ContextType>
 template<typename OperatorType, typename FuncType>
 void TOperatorJumpTable<ContextType>::MapBinary(FuncType InFunc)
 {
-	typedef std::remove_const_t<typename TRemoveReference<typename Impl::TCallableInfo<FuncType>::Arg1>::Type> LeftOperandType;
-	typedef std::remove_const_t<typename TRemoveReference<typename Impl::TCallableInfo<FuncType>::Arg2>::Type> RightOperandType;
+	using LeftOperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
+	using RightOperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg2>;
 
 	FOperatorFunctionID ID = {
 		TGetExpressionNodeTypeId<OperatorType>::GetTypeId(),
@@ -291,7 +386,7 @@ template<typename ContextType>
 template<typename OperatorType, typename FuncType>
 void TOperatorJumpTable<ContextType>::MapShortCircuit(FuncType InFunc)
 {
-	typedef std::remove_const_t<typename TRemoveReference<typename Impl::TCallableInfo<FuncType>::Arg1>::Type> OperandType;
+	using OperandType = std::decay_t<typename Impl::TCallableInfo<FuncType>::Arg1>;
 
 	FOperatorFunctionID ID = {
 		TGetExpressionNodeTypeId<OperatorType>::GetTypeId(),
@@ -303,6 +398,6 @@ void TOperatorJumpTable<ContextType>::MapShortCircuit(FuncType InFunc)
 }
 
 
-typedef TOperatorEvaluationEnvironment<> FOperatorEvaluationEnvironment;
+using FOperatorEvaluationEnvironment = TOperatorEvaluationEnvironment<>;
 
 #undef LOCTEXT_NAMESPACE
