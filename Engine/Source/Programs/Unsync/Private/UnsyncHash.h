@@ -312,6 +312,35 @@ private:
 	uint8 State[STATE_SIZE];
 };
 
+class alignas(8) FMD5Hasher
+{
+public:
+	FMD5Hasher();
+
+	void	 Update(const void* Data, size_t Size);
+	FHash128 Finalize();
+	void	 Reset();
+
+private:
+	static constexpr size_t STATE_SIZE = 88;
+	uint8					State[STATE_SIZE];
+};
+
+class FStrongHasher
+{
+public:
+	FStrongHasher(EStrongHashAlgorithmID InAlgorithm) : Algorithm(InAlgorithm) {}
+
+	void		 Reset();
+	void		 Update(const void* Data, uint64 Size);
+	FGenericHash Finalize();
+
+private:
+	const EStrongHashAlgorithmID Algorithm;
+	FBlake3Hasher				 Blake3;
+	FMD5Hasher					 MD5;
+};
+
 FHash128 HashMd5Bytes(const uint8* Data, uint64 Size);
 
 FGenericHash HashBytes(const uint8* Data, uint64 Size, EHashType HashType);
