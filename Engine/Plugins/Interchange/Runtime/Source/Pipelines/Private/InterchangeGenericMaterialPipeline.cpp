@@ -1805,6 +1805,11 @@ void UInterchangeGenericMaterialPipeline::HandleCommonParameters(const UIntercha
 			{
 				MaterialFactoryNode->ConnectOutputToDisplacement(DisplacementExpressionFactoryNode.Get<0>()->GetUniqueID(), DisplacementExpressionFactoryNode.Get<1>());
 			}
+
+			if (float DisplacementCenter; ShaderGraphNode->GetCustomDisplacementCenterMode(DisplacementCenter))
+			{
+				MaterialFactoryNode->SetCustomDisplacementCenter(DisplacementCenter);
+			}
 		}
 	}
 }
@@ -3743,6 +3748,11 @@ bool UInterchangeGenericMaterialPipeline::HandleSubstrate(const UInterchangeShad
 			if(DisplacementFactoryNode.Get<0>())
 			{
 				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(MaterialFactoryNode, SubstrateMaterial::Parameters::Displacement.ToString(), DisplacementFactoryNode.Get<0>()->GetUniqueID(), DisplacementFactoryNode.Get<1>());
+			}
+
+			if (float DisplacementCenter; ShaderGraphNode->GetCustomDisplacementCenterMode(DisplacementCenter))
+			{
+				MaterialFactoryNode->SetCustomDisplacementCenter(DisplacementCenter);
 			}
 		}
 
