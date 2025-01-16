@@ -40,7 +40,7 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** The Cloth Asset to import into a collection. */
-	UPROPERTY(EditAnywhere, Category = "Cloth Asset Import")
+	UPROPERTY(EditAnywhere, Category = "Cloth Asset Import", Meta = (DataflowInput))
 	TObjectPtr<const UChaosClothAsset> ClothAsset;
 
 	/** The LOD to import into the collection. Only one LOD can be imported at a time. */
