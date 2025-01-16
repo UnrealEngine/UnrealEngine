@@ -1176,7 +1176,7 @@ void UAnimationSequencerDataModel::GeneratePoseData(UControlRig* ControlRig, FAn
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_GetMappings);
 
 				const bool bDifferentBoneContainerReferenceSkeleton = &InOutPoseData.GetPose().GetBoneContainer().GetReferenceSkeleton() != &GetSkeleton()->GetReferenceSkeleton();
-				RigHierarchy->ForEach<FRigBoneElement>([&MeshRefSkeleton, &RequiredBones, &SkeletonRefSkeleton, &RigHierarchy, &RetargetingScope, &RigPose, bDifferentBoneContainerReferenceSkeleton](FRigBoneElement* BoneElement) -> bool
+				RigHierarchy->ForEach<FRigBoneElement>([this, &MeshRefSkeleton, &RequiredBones, &SkeletonRefSkeleton, &RigHierarchy, &RetargetingScope, &RigPose, bDifferentBoneContainerReferenceSkeleton](const FRigBoneElement* BoneElement) -> bool
 				{
 					const FName& BoneName = BoneElement->GetFName();
 					const int32 BoneIndex = MeshRefSkeleton.FindBoneIndex(BoneName);
@@ -1202,6 +1202,12 @@ void UAnimationSequencerDataModel::GeneratePoseData(UControlRig* ControlRig, FAn
 								RetargetingScope.AddTrackedBone(CompactPoseBoneIndex, SkeletonBoneIndex);
 								// Retrieve evaluated bone transform from Hierarchy
 								RigPose[CompactPoseBoneIndex] = CurrentTransform;
+
+								if (RigPose[CompactPoseBoneIndex].ContainsNaN())
+								{
+									IAnimationDataController::ReportObjectWarningf(this, LOCTEXT("BoneTransformNaN", "Bone transform for {0} contains NaN value, resetting to reference bone pose"), FText::FromName(BoneName));
+									RigPose[CompactPoseBoneIndex] = RigHierarchy->GetLocalTransform(BoneElement->GetKey(), true);
+								}
 							}
 						}
 					}
@@ -1210,12 +1216,12 @@ void UAnimationSequencerDataModel::GeneratePoseData(UControlRig* ControlRig, FAn
 				});
 
 				RigHierarchy->ForEach<FRigCurveElement>([this, &RigHierarchy, &Curve](const FRigCurveElement* CurveElement) -> bool
-					{
-						const FName& CurveName = CurveElement->GetFName();
-					Curve.Add(CurveName, RigHierarchy->GetCurveValue(CurveElement->GetKey()));
-						return true;
-					});
-				}
+				{
+					const FName& CurveName = CurveElement->GetFName();
+				Curve.Add(CurveName, RigHierarchy->GetCurveValue(CurveElement->GetKey()));
+					return true;
+				});
+			}
 
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_NormalizeRotations);
@@ -1248,6 +1254,11 @@ void UAnimationSequencerDataModel::GeneratePoseData(UControlRig* ControlRig, FAn
 							RigPose[BoneIndex].SetRotation(LocalTransform.GetRotation() * Value.GetRotation());
 							RigPose[BoneIndex].SetTranslation(LocalTransform.TransformPosition(Value.GetTranslation()));
 							RigPose[BoneIndex].SetScale3D(LocalTransform.GetScale3D() * Value.GetScale3D());
+							if (RigPose[BoneIndex].ContainsNaN())
+							{
+								IAnimationDataController::ReportObjectWarningf(this, LOCTEXT("TransformCurveBoneNaN", "Applying transform curve {0} results in NaN value, reverting back to animated bone pose"), FText::FromName(CurveName));
+								RigPose[BoneIndex] = LocalTransform;
+							}
 						}
 					}
 					else
@@ -1272,7 +1283,18 @@ void UAnimationSequencerDataModel::GeneratePoseData(UControlRig* ControlRig, FAn
 					{
 						const FTransform Source = CSPose1.GetComponentSpaceTransform(VB.SourceIndex);
 						const FTransform Target = CSPose1.GetComponentSpaceTransform(VB.TargetIndex);
-						RigPose[VB.VBIndex] = Target.GetRelativeTransform(Source);
+						const FTransform RelativeTransform = Target.GetRelativeTransform(Source);
+
+						if (RelativeTransform.ContainsNaN())
+						{
+							const FSkeletonPoseBoneIndex SkeletonIndex = RequiredBones.GetSkeletonPoseIndexFromCompactPoseIndex(VB.VBIndex);
+							ensure(SkeletonIndex != INDEX_NONE);
+							const FName VBName = RequiredBones.GetReferenceSkeleton().GetBoneName(SkeletonIndex.GetInt());							
+							IAnimationDataController::ReportObjectWarningf(this, LOCTEXT("VirtualBoneTransformNaN", "Virtual Bone transform for {0} contains NaN value, ignoring calculated pose"), FText::FromName(VBName));
+							continue;
+						}
+
+						RigPose[VB.VBIndex] = RelativeTransform;
 					}
 				}
 			}
