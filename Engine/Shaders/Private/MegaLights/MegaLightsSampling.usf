@@ -594,30 +594,30 @@ void GenerateLightSamplesCS(
 								const float Weight01 = VisibleInLastFrameMask & 0x4 ? 1.0f : LightWasHiddenPDFWeightScale;
 								const float Weight11 = VisibleInLastFrameMask & 0x8 ? 1.0f : LightWasHiddenPDFWeightScale;
 
-								// Warp samples across Y to fit desired distribution
-								float SplitY = (Weight00 + Weight01) / (Weight00 + Weight10 + Weight01 + Weight11);
+								// Warp samples across X to fit desired distribution
+								float SplitX = (Weight00 + Weight01) / (Weight00 + Weight10 + Weight01 + Weight11);
 
-								if (LightSampleRay.UV.x < SplitY)
+								if (LightSampleRay.UV.x < SplitX)
 								{
-									LightSampleRay.UV.x = LightSampleRay.UV.x / SplitY;
+									LightSampleRay.UV.x = LightSampleRay.UV.x / SplitX;
 									LightSampleRay.UV.x *= 0.5f;
 								}
 								else
 								{
-									LightSampleRay.UV.x = (LightSampleRay.UV.x - SplitY) / (1.0f - SplitY);
+									LightSampleRay.UV.x = (LightSampleRay.UV.x - SplitX) / (1.0f - SplitX);
 									LightSampleRay.UV.x = LightSampleRay.UV.x * 0.5f + 0.5f;
 								}
 
-								// Warp samples across X to fit desired distribution
-								float SplitX = LightSampleRay.UV.x < 0.5f ? (Weight00 / (Weight00 + Weight01)) : (Weight10 / (Weight10 + Weight11));
-								if (LightSampleRay.UV.y < SplitX)
+								// Warp samples across Y to fit desired distribution
+								float SplitY = LightSampleRay.UV.x < 0.5f ? (Weight00 / (Weight00 + Weight01)) : (Weight10 / (Weight10 + Weight11));
+								if (LightSampleRay.UV.y < SplitY)
 								{
-									LightSampleRay.UV.y = LightSampleRay.UV.y / SplitX;
+									LightSampleRay.UV.y = LightSampleRay.UV.y / SplitY;
 									LightSampleRay.UV.y *= 0.5f;
 								}
 								else
 								{
-									LightSampleRay.UV.y = (LightSampleRay.UV.y - SplitX) / (1.0f - SplitX);
+									LightSampleRay.UV.y = (LightSampleRay.UV.y - SplitY) / (1.0f - SplitY);
 									LightSampleRay.UV.y = LightSampleRay.UV.y * 0.5f + 0.5f;
 								}
 
@@ -649,10 +649,10 @@ void GenerateLightSamplesCS(
 
 						const uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, ForwardLightData.PrevLocalLightIndex);
 						uint VisibleInLastFrameMaskDebug = 0;
-						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x1 ? 1 : 0;
-						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x2 ? 10 : 0;
-						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x4 ? 100 : 0;
-						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x8 ? 1000 : 0;
+						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x1 ? 1000 : 0;
+						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x2 ? 100 : 0;
+						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x4 ? 10 : 0;
+						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x8 ? 1 : 0;
 						Print(DebugContext, VisibleInLastFrameMaskDebug, FontValue);
 
 						Print(DebugContext, bGuidedAsVisible ? 1u : 0u, FontValue);
