@@ -1413,6 +1413,9 @@ void FSequencer::FocusSequenceInstance(UMovieSceneSubSection& InSubSection)
 
 	ScrubPositionParent.Reset();
 
+	// Always reset the hotspot so that it can be regenerated when rebuilding
+	ViewModel->GetTrackArea()->SetHotspot(nullptr);
+
 	// Reset data that is only used for the previous movie scene
 	ResetPerMovieSceneData();
 	SequencerWidget->UpdateBreadcrumbs();
