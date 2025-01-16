@@ -313,22 +313,15 @@ void FXGEControllerModule::ShutdownModule()
 		// Cancel any remaining tasks
 		for (auto Iter = DispatchedTasks.CreateIterator(); Iter; ++Iter)
 		{
-			FDistributedBuildTaskResult Result;
-			Result.ReturnCode = 0;
-			Result.bCompleted = false;
-
 			FTask* Task = Iter.Value();
-			Task->Promise.SetValue(Result);
+			Task->Cancel();
 			delete Task;
 		}
 
 		FTask* Task;
 		while (PendingTasks.Dequeue(Task))
 		{
-			FDistributedBuildTaskResult Result;
-			Result.ReturnCode = 0;
-			Result.bCompleted = false;
-			Task->Promise.SetValue(Result);
+			Task->Cancel();
 			delete Task;
 		}
 
@@ -559,11 +552,7 @@ void FXGEControllerModule::ReadBackThreadProc()
 				Task = DispatchedTasks.FindAndRemoveChecked(CompletedTaskResponse.ID);
 			}
 
-			FDistributedBuildTaskResult Result;
-			Result.ReturnCode = CompletedTaskResponse.ReturnCode;
-			Result.bCompleted = true;
-
-			Task->Promise.SetValue(Result);
+			Task->Finalize(CompletedTaskResponse.ReturnCode);
 			delete Task;
 		}
 

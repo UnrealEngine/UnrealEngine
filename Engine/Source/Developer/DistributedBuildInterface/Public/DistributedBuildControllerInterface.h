@@ -38,10 +38,29 @@ struct FTask
 	TPromise<FDistributedBuildTaskResult> Promise;
 
 	FTask(uint32 ID, const FTaskCommandData& CommandData, TPromise<FDistributedBuildTaskResult>&& Promise)
-        : ID(ID)
-        , CommandData(CommandData)
-        , Promise(MoveTemp(Promise))
-	{}
+		: ID(ID)
+		, CommandData(CommandData)
+		, Promise(MoveTemp(Promise))
+	{
+	}
+
+	/** Sets the promised task result to being incomplete, i.e. FDistributedBuildTaskResult::bCompleted=false. */
+	void Cancel()
+	{
+		FDistributedBuildTaskResult Result;
+		Result.ReturnCode = 0;
+		Result.bCompleted = false;
+		Promise.SetValue(Result);
+	}
+
+	/** Sets the promised task result to being completed with the specified return code. */
+	void Finalize(int32 InReturnCode)
+	{
+		FDistributedBuildTaskResult Result;
+		Result.ReturnCode = InReturnCode;
+		Result.bCompleted = true;
+		Promise.SetValue(Result);
+	}
 };
 
 struct FTaskResponse

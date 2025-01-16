@@ -219,10 +219,7 @@ void FUbaControllerModule::ShutdownModule()
 		FTask* Task;
 		while (PendingRequestedCompilationTasks.Dequeue(Task))
 		{
-			FDistributedBuildTaskResult Result;
-			Result.ReturnCode = 0;
-			Result.bCompleted = false;
-			Task->Promise.SetValue(Result);
+			Task->Cancel();
 			delete Task;
 		}
 
@@ -300,10 +297,7 @@ void FUbaControllerModule::ReportJobProcessed(const FTaskResponse& InTaskRespons
 {
 	if (CompileTask)
 	{
-		FDistributedBuildTaskResult Result;
-		Result.ReturnCode = InTaskResponse.ReturnCode;
-		Result.bCompleted = true;
-		CompileTask->Promise.SetValue(Result);
+		CompileTask->Finalize(InTaskResponse.ReturnCode);
 		delete CompileTask;
 	}
 }
