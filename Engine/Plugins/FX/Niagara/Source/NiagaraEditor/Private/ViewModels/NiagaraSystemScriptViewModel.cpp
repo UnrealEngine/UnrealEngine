@@ -16,16 +16,21 @@ FNiagaraSystemScriptViewModel::FNiagaraSystemScriptViewModel(bool bInIsForDataPr
 {
 }
 
-void FNiagaraSystemScriptViewModel::Initialize(UNiagaraSystem& InSystem)
+void FNiagaraSystemScriptViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel)
 {
-	System = &InSystem;
-	SetScript(FVersionedNiagaraScript(System->GetSystemSpawnScript()));
-	System->OnSystemCompiled().AddSP(this, &FNiagaraSystemScriptViewModel::OnSystemVMCompiled);
+	SystemViewModelWeak = InSystemViewModel;
+
+	UNiagaraSystem* System = GetSystem();
+	if (ensure(System))
+	{
+		SetScript(FVersionedNiagaraScript(System->GetSystemSpawnScript()));
+		System->OnSystemCompiled().AddSP(this, &FNiagaraSystemScriptViewModel::OnSystemVMCompiled);
+	}
 }
 
 FNiagaraSystemScriptViewModel::~FNiagaraSystemScriptViewModel()
 {
-	if (System.IsValid())
+	if (UNiagaraSystem* System = GetSystem())
 	{
 		System->OnSystemCompiled().RemoveAll(this);
 	}
@@ -33,9 +38,12 @@ FNiagaraSystemScriptViewModel::~FNiagaraSystemScriptViewModel()
 
 void FNiagaraSystemScriptViewModel::OnSystemVMCompiled(UNiagaraSystem* InSystem)
 {
-	if (InSystem != System.Get())
 	{
-		return;
+		UNiagaraSystem* System = GetSystem();
+		if (!ensure(System) || InSystem != System)
+		{
+			return;
+		}
 	}
 
 	TArray<ENiagaraScriptCompileStatus> InCompileStatuses;
@@ -147,42 +155,51 @@ FNiagaraSystemScriptViewModel::FOnSystemCompiled& FNiagaraSystemScriptViewModel:
 
 void FNiagaraSystemScriptViewModel::CompileSystem(bool bForce)
 {
-	System->RequestCompile(bForce);
+	UNiagaraSystem* System = GetSystem();
+	if (ensure(System))
+	{
+		System->RequestCompile(bForce);
+	}
 }
 
 ENiagaraScriptCompileStatus FNiagaraSystemScriptViewModel::GetLatestCompileStatus(FGuid VersionGuid)
 {
-	TArray<UNiagaraScript*> SystemScripts;
-	SystemScripts.Add(System->GetSystemSpawnScript());
-	SystemScripts.Add(System->GetSystemUpdateScript());
-
-	for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	UNiagaraSystem* System = GetSystem();
+	if (ensure(System))
 	{
-		if (Handle.GetIsEnabled())
+		TArray<UNiagaraScript*> SystemScripts;
+		SystemScripts.Add(System->GetSystemSpawnScript());
+		SystemScripts.Add(System->GetSystemUpdateScript());
+
+		for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
 		{
-			Handle.GetEmitterData()->GetScripts(SystemScripts, true);
+			if (Handle.GetIsEnabled())
+			{
+				Handle.GetEmitterData()->GetScripts(SystemScripts, true);
+			}
+		}
+
+		bool bDirty = false;
+		for (int32 i = 0; i < SystemScripts.Num(); i++)
+		{
+			if (!SystemScripts[i])
+			{
+				continue;
+			}
+
+			if (SystemScripts[i]->IsCompilable() && !SystemScripts[i]->AreScriptAndSourceSynchronized(VersionGuid))
+			{
+				bDirty = true;
+				break;
+			}
+		}
+
+		if (bDirty)
+		{
+			return ENiagaraScriptCompileStatus::NCS_Dirty;
 		}
 	}
 
-	bool bDirty = false;
-	for (int32 i = 0; i < SystemScripts.Num(); i++)
-	{
-		if (!SystemScripts[i])
-		{
-			continue;
-		}
-
-		if (SystemScripts[i]->IsCompilable() && !SystemScripts[i]->AreScriptAndSourceSynchronized(VersionGuid))
-		{
-			bDirty = true;
-			break;
-		}
-	}
-
-	if (bDirty)
-	{
-		return ENiagaraScriptCompileStatus::NCS_Dirty;
-	}
 	return LastCompileStatus;
 }
 

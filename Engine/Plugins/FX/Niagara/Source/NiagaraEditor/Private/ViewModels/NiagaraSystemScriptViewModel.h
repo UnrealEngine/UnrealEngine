@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ViewModels/NiagaraScriptViewModel.h"
+#include "ViewModels/NiagaraSystemViewModel.h"
 
 class FNiagaraSystemViewModel;
 class FNiagaraScriptViewModel;
@@ -17,7 +18,7 @@ public:
 public:
 	explicit FNiagaraSystemScriptViewModel(bool bInIsForDataProcessingOnly);
 
-	void Initialize(UNiagaraSystem& InSystem);
+	void Initialize(TSharedRef<FNiagaraSystemViewModel> InSystemViewModel);
 
 	virtual ~FNiagaraSystemScriptViewModel() override;
 
@@ -28,11 +29,22 @@ public:
 	virtual ENiagaraScriptCompileStatus GetLatestCompileStatus(FGuid VersionGuid = FGuid()) override;
 
 private:
+
 	void OnSystemVMCompiled(UNiagaraSystem* InSystem);
+
+	FORCEINLINE UNiagaraSystem* GetSystem() const
+	{
+		if (const TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin())
+		{
+			return &SystemViewModel->GetSystem();
+		}
+
+		return nullptr;
+	}
 
 private:
 	/** The System who's script is getting viewed and edited by this view model. */
-	TWeakObjectPtr<UNiagaraSystem> System;
+	TWeakPtr<FNiagaraSystemViewModel> SystemViewModelWeak;
 
 	FOnSystemCompiled OnSystemCompiledDelegate;
 };
