@@ -2249,7 +2249,7 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 #if PLATFORM_WINDOWS && WITH_EDITOR && defined(__clang__)
 			UE_LOG(LogDerivedDataCache, Display,
 				TEXT("%s: Forcing read-only mode for clang build of editor on windows."),
-				NodeName);
+				*NodeName);
 			bReadOnly = true;
 #endif
 			const ECacheStoreFlags Flags = ECacheStoreFlags::Remote | ECacheStoreFlags::Query |
