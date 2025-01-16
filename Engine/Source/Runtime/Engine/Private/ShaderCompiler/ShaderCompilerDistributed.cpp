@@ -523,6 +523,8 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		else
 		{
 			// The compile job was canceled. Return the jobs to the manager's compile queue.
+			UE_LOG(LogShaderCompilers, Display, TEXT("Distributed build task did not complete; returning %d jobs to the compile queue"), Task->ShaderJobs.Num());
+			FScopeLock Lock(&Manager->CompileQueueSection);
 			Manager->AllJobs.SubmitJobs(Task->ShaderJobs);
 		}
 
