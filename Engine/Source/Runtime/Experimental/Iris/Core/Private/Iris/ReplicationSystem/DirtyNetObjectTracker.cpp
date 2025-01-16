@@ -9,9 +9,6 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Traits/IntType.h"
 
-#include <atomic>
-
-
 DEFINE_LOG_CATEGORY(LogIrisDirtyTracker)
 
 namespace UE::Net::Private
@@ -221,8 +218,6 @@ void FDirtyNetObjectTracker::ReconcilePolledList(const FNetBitArrayView& Objects
 	DirtyNetObjects.ClearAllBits();
 
 	AllowExternalAccess();
-
-	std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
 #if UE_NET_IRIS_CSV_STATS

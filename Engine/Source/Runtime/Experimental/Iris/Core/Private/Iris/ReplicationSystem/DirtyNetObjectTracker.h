@@ -124,7 +124,7 @@ private:
 	bool bShouldResetPolledGlobalDirtyTracker = false;
 
 #if UE_NET_THREAD_SAFETY_CHECK
-	std::atomic_bool bIsExternalAccessAllowed = false;
+	bool bIsExternalAccessAllowed = false;
 #endif
 
 #if UE_NET_IRIS_CSV_STATS
