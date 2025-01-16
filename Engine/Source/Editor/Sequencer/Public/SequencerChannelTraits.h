@@ -10,6 +10,7 @@
 #include "CoreTypes.h"
 #include "Curves/KeyHandle.h"
 #include "Evaluation/MovieSceneRootOverridePath.h"
+#include "Evaluation/MovieSceneTimeTransform.h"
 #include "ISequencer.h"
 #include "ISequencerChannelInterface.h"
 #include "Math/Range.h"
@@ -428,7 +429,13 @@ namespace Sequencer
 
 		auto ForEachKey = [Section, PasteAt, &NewRange, &ChannelData, &OutPastedKeys, &SrcEnvironment, &DstEnvironment](const FMovieSceneClipboardKey& Key)
 		{
-			FFrameNumber Time = (PasteAt + FFrameRate::TransformTime(Key.GetTime(), SrcEnvironment.TickResolution, DstEnvironment.TickResolution)).FloorToFrame();
+			FFrameTime SrcTime = Key.GetTime();
+			SrcTime = SrcTime * SrcEnvironment.TimeTransform.Inverse();
+
+			FFrameTime DstTime = FFrameRate::TransformTime(SrcTime, SrcEnvironment.TickResolution, DstEnvironment.TickResolution);
+			DstTime = DstTime * DstEnvironment.TimeTransform;
+
+			FFrameNumber Time = (PasteAt + DstTime).FloorToFrame();
 
 			NewRange = TRange<FFrameNumber>::Hull(NewRange, TRange<FFrameNumber>(Time));
 

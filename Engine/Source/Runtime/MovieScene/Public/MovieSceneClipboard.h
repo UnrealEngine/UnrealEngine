@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "CoreMinimal.h"
+#include "Evaluation/MovieSceneTimeTransform.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Misc/AssertionMacros.h"
@@ -286,6 +287,9 @@ struct FMovieSceneClipboardEnvironment
 
 	/** The cardinal time for a copy-paste operation. */
 	FFrameTime CardinalTime;
+
+	/** The time transform for the copy-paste operation. */
+	FMovieSceneTimeTransform TimeTransform;
 
 	/** The date/time at which the copy operation was performed */
 	FDateTime DateTime;
