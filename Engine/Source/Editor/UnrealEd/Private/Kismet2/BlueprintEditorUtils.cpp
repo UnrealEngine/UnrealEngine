@@ -1909,7 +1909,20 @@ bool FBlueprintEditorUtils::ShouldRegenerateBlueprint(UBlueprint* Blueprint)
 
 bool FBlueprintEditorUtils::IsCompileOnLoadDisabled(UBlueprint* Blueprint)
 {
-	bool bCompilationDisabled = false;
+	bool bCompilationDisabled = !Blueprint->bRecompileOnLoad;
+	if(bCompilationDisabled)
+	{
+		// bRecompileOnLoad has been unused for awhile, warn once about its use,
+		// in case it is unintentional or the user has forgotten they've disabled
+		// it:
+		static bool bHasWarned = false;
+		if(!bHasWarned)
+		{
+			bHasWarned = true;
+			UE_LOG(LogBlueprint, Warning, 
+				TEXT("Blueprints are loading but RecompileOnLoad is disabled - no bytecode will be available unless SkipByteCodeSerialization is disabled"));
+		}
+	}
 	if(Blueprint->GetLinker())
 	{
 		bCompilationDisabled = (Blueprint->GetLinker()->LoadFlags & LOAD_DisableCompileOnLoad) != LOAD_None;
@@ -1918,7 +1931,7 @@ bool FBlueprintEditorUtils::IsCompileOnLoadDisabled(UBlueprint* Blueprint)
 	// it's already cooked, if will already be up to date (likely they shouldn't exist, but in case they do we need to make them work)
 	if (Blueprint->GetOutermost()->bIsCookedForEditor)
 	{
-		return true;
+		bCompilationDisabled = true;
 	}
 	return bCompilationDisabled;
 }

@@ -289,6 +289,7 @@ public:
 	/**
 	 * Whether or not the blueprint should regenerate its class on load or not.  This prevents macros and other BP types not marked for reconstruction from being recompiled all the time
 	 */
+	UE_DEPRECATED(5.6, "Replace with IsCompileOnLoadDisabled, ShouldRegenerateBlueprint handles reentrancy which is no longer possible.")
 	static UNREALED_API bool ShouldRegenerateBlueprint(UBlueprint* Blueprint);
 
 	/** Returns true if compilation for the given blueprint has been disabled */
