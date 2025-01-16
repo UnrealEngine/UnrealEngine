@@ -610,6 +610,21 @@ public:
 	static ENGINE_API void MakeSkeletonRefPoseFromMesh(const USkeletalMesh* InMesh, const USkeleton* InSkeleton, TArray<FTransform>& OutBoneBuffer);
 
 	/**
+	 * Get the translational retargeting mode for a given bone on the target skeleton when sampling a given source animation.
+	 * If bUseSourceRetargetModes is set to true, and SourceSkeletonBoneIndex is INDEX_NONE, then the target bone and target skeleton are used instead.
+	 * If bUseSourceRetargetModes is set to false, the SourceSkeleton and SourceSkeletonBoneIndex values are ignored and we get the retarget mode directly from the target skeleton using the target bone index.
+	 * 
+	 * @param	bUseSourceRetargetModes		Set to true when you wish to extract the retarget mode from the source skeleton instead of the target skeleton.
+	 * @param	SourceSkeletonBoneIndex		The skeleton bone index of the bone on the source skeleton to get the retarget mode from.
+	 * @param	TargetSkeletonBoneIndex		The target bone index of the bone on the target skeleton to get the retarget mode from.
+	 * @param	SourceSkeleton				A pointer to the skeleton of the source (the animation's skeleton for example).
+	 * @param	TargetSkeleton				A pointer to the target skeleton, which is the skeleton to apply transforms to.
+	 * @param	bDisableRetargeting			Is translational retargeting disabled?
+	 * @return	The retargeting mode for the specific bone.
+	 */
+	static ENGINE_API EBoneTranslationRetargetingMode::Type GetBoneTranslationRetargetingMode(const bool bUseSourceRetargetModes, const int32 SourceSkeletonBoneIndex, const int32 TargetSkeletonBoneIndex, const USkeleton* SourceSkeleton, const USkeleton* TargetSkeleton, const bool bDisableRetargeting);
+
+	/**
 	 * Calculate the component-space bone transform for the specified bone. This is similar to GetComponentSpaceTransform(), but uses a cached array of 
 	 * transforms to prevent re-calculations when requesting transforms for multiple bones with shared parents. This is only likely to be more efficient than
 	 * FillUpComponentSpaceTransforms if you only need a relatively small number of bone transforms.

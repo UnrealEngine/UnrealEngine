@@ -2374,5 +2374,15 @@ UAnimCurveMetaData* USkeleton::GetOrCreateCurveMetaDataObject()
 	return AnimCurveMetaData;
 }
 
+bool USkeleton::GetUseRetargetModesFromCompatibleSkeleton() const
+{
+	return bUseRetargetModesFromCompatibleSkeleton;
+}
+
+void USkeleton::SetUseRetargetModesFromCompatibleSkeleton(bool bUse)
+{
+	bUseRetargetModesFromCompatibleSkeleton = bUse;
+}
+
 #undef LOCTEXT_NAMESPACE 
 

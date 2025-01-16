@@ -8,6 +8,7 @@
 #include "Animation/AnimCurveTypes.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/SkeletonRemapping.h"
+#include "AnimationRuntime.h"
 
 LLM_DEFINE_TAG(BoneContainer);
 
@@ -444,7 +445,17 @@ const FRetargetSourceCachedData& FBoneContainer::GetRetargetSourceCachedData(
 			const int32 TargetSkeletonBoneIndex = CompactPoseToSkeletonIndex[CompactBoneIndex];
 			const int32 SourceSkeletonBoneIndex = InRemapping.IsValid() ? InRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex) : TargetSkeletonBoneIndex;
 
-			if (AssetSkeleton.GetEvenIfUnreachable()->GetBoneTranslationRetargetingMode(TargetSkeletonBoneIndex, bDisableRetargeting) == EBoneTranslationRetargetingMode::OrientAndScale)
+			// Check what retarget mode to use for the translational retargeting for this specific bone.
+			const bool bUseSourceRetargetModes = AssetSkeleton.GetEvenIfUnreachable()->GetUseRetargetModesFromCompatibleSkeleton();
+			const EBoneTranslationRetargetingMode::Type RetargetMode = FAnimationRuntime::GetBoneTranslationRetargetingMode(
+				bUseSourceRetargetModes,
+				SourceSkeletonBoneIndex,
+				TargetSkeletonBoneIndex,
+				SourceSkeleton,
+				AssetSkeleton.GetEvenIfUnreachable(),
+				bDisableRetargeting);
+
+			if (RetargetMode == EBoneTranslationRetargetingMode::OrientAndScale)
 			{
 				if(AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
 				{

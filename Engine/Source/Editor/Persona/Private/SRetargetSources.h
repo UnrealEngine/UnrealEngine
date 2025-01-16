@@ -23,4 +23,7 @@ public:
 		const FArguments& InArgs,
 		const TSharedRef<class IEditableSkeleton>& InEditableSkeleton,
 		FSimpleMulticastDelegate& InOnPostUndo);
+
+private:
+	TWeakPtr<class IEditableSkeleton> EditableSkeletonWeakPtr;
 };

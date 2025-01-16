@@ -344,6 +344,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = CompatibleSkeletons)
 	TArray<TSoftObjectPtr<USkeleton>> CompatibleSkeletons;
 
+	/**
+	 * Should we use the per bone translational retarget mode from the source (compatible) skeleton's instead of from this skeleton? On default this is disabled.
+	 * Enabling this would allow you to have one shared set of animations. You would configure the retarget settings on the animation skeleton.
+	 * Then every character that plays animations from this source skeleton will use the translational retarget settings from the source skeleton, which saves you from
+	 * having to configure the retarget modes for every bone in every character as they can be setup just once now on the animation skeleton.
+	 */
+	UPROPERTY(EditAnywhere, Category = CompatibleSkeletons)
+	bool bUseRetargetModesFromCompatibleSkeleton = false;
+
 public:
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
@@ -466,6 +475,9 @@ public:
 
 	UE_DEPRECATED(5.2, "Please use UE::Anim::FSkeletonRemappingRegistry::GetRemapping.")
 	ENGINE_API const FSkeletonRemapping* GetSkeletonRemapping(const USkeleton* SourceSkeleton) const;
+
+	ENGINE_API bool GetUseRetargetModesFromCompatibleSkeleton() const;
+	ENGINE_API void SetUseRetargetModesFromCompatibleSkeleton(bool bUse);
 
 #if WITH_EDITOR
 	// Get existing (seen) sync marker names for this Skeleton
