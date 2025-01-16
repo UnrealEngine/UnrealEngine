@@ -412,6 +412,7 @@ protected:
 private:
 	UPROPERTY()
 	TArray<TObjectPtr<ULineSetComponent>> VoronoiLineSets;
+	UPROPERTY()
 	TArray<TObjectPtr<UDynamicMeshComponent>> VoronoiNoisePreviews;
 
 
