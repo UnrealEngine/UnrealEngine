@@ -2821,7 +2821,7 @@ namespace NameReuse
 				ReturnName = GNameRangeCache.Find(Parent, BaseId, BaseName);
 			}
 
-			if (ReturnName.IsNone())
+			if (!ReturnName.IsNone())
 			{
 				// Store this name for reuse 
 				GRecentNameCache.Store(Parent, BaseId, ReturnName);
