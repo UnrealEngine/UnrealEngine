@@ -194,14 +194,6 @@ namespace mu
 					break;
 				}
 
-				case EOpType::ME_INTERPOLATE:
-				{
-					// Sink, ignoring the op
-					const ASTOpFixed* Typed = static_cast<const ASTOpFixed*>(at.get());
-					newAt = Visit(Typed->children[Typed->op.args.MeshInterpolate.base].child(), CurrentSinkingOp);
-					break;
-				}
-
 				case EOpType::ME_CONDITIONAL:
 				{
 					Ptr<ASTOpConditional> NewConditional = mu::Clone<ASTOpConditional>(at);

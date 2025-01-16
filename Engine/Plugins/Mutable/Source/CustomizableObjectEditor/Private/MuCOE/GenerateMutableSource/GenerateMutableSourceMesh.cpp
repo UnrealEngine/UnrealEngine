@@ -26,7 +26,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshGeometryOperation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackApplication.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackDefinition.h"
@@ -39,7 +38,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "MuT/NodeMeshConstant.h"
-#include "MuT/NodeMeshGeometryOperation.h"
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeMeshMorph.h"
 #include "MuT/NodeMeshReshape.h"
@@ -3970,73 +3968,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				mu::NodeMeshPtr ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, VariationMeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
 				MeshNode->SetVariationMesh(VariationIndex, ChildNode.get());
 				MeshData.Combine(VariationMeshData);
-			}
-		}
-	}
-
-	else if (const UCustomizableObjectNodeMeshGeometryOperation* TypedNodeGeometry = Cast<const UCustomizableObjectNodeMeshGeometryOperation>(Node))
-	{
-		mu::Ptr<mu::NodeMeshGeometryOperation> MeshNode = new mu::NodeMeshGeometryOperation();
-		Result = MeshNode;
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeGeometry->MeshAPin()))
-		{
-			FMutableGraphMeshGenerationData ChildMeshData;
-			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, ChildMeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
-			if (ChildNode)
-			{
-				MeshNode->SetMeshA(ChildNode.get());
-				MeshData.Combine(ChildMeshData);
-			}
-			else
-			{
-				GenerationContext.Log(LOCTEXT("MeshGenerationFailed", "Mesh generation failed."), Node);
-			}
-		}
-		else
-		{
-			FText Text = FText::Format(LOCTEXT("MeshGeometryMissingDef", "Geometry Operation node requires the {0} value."), TypedNodeGeometry->MeshAPin()->PinFriendlyName);
-			GenerationContext.Log(Text, Node);
-		}
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeGeometry->MeshBPin()))
-		{
-			FMutableGraphMeshGenerationData ChildMeshData;
-			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, ChildMeshData, SurfaceMetadataId, false, bOnlyConnectedLOD);
-			if (ChildNode)
-			{
-				MeshNode->SetMeshB(ChildNode.get());
-				MeshData.Combine(ChildMeshData);
-			}
-			else
-			{
-				GenerationContext.Log(LOCTEXT("MeshGenerationFailed", "Mesh generation failed."), Node);
-			}
-		}
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeGeometry->ScalarAPin()))
-		{
-			mu::NodeScalarPtr ChildNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			if (ChildNode)
-			{
-				MeshNode->SetScalarA(ChildNode.get());
-			}
-			else
-			{
-				GenerationContext.Log(LOCTEXT("ScalarGenerationFailed", "Scalar generation failed."), Node);
-			}
-		}
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeGeometry->ScalarBPin()))
-		{
-			mu::NodeScalarPtr ChildNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			if (ChildNode)
-			{
-				MeshNode->SetScalarB(ChildNode.get());
-			}
-			else
-			{
-				GenerationContext.Log(LOCTEXT("ScalarGenerationFailed", "Scalar generation failed."), Node);
 			}
 		}
 	}

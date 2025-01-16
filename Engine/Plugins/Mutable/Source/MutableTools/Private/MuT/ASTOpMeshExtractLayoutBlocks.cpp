@@ -206,23 +206,6 @@ namespace mu
 			break;
 		}
 
-		case EOpType::ME_INTERPOLATE:
-		{
-			Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
-			newOp->SetChild(newOp->op.args.MeshInterpolate.base, Visit(newOp->children[newOp->op.args.MeshInterpolate.base].child(), currentSinkOp));
-
-			for (int32 t = 0; t < MUTABLE_OP_MAX_INTERPOLATE_COUNT - 1; ++t)
-			{
-				if (newOp->children[newOp->op.args.MeshInterpolate.targets[t]])
-				{
-					newOp->SetChild(newOp->op.args.MeshInterpolate.targets[t], Visit(newOp->children[newOp->op.args.MeshInterpolate.targets[t]].child(), currentSinkOp));
-				}
-			}
-
-			newAt = newOp;
-			break;
-		}
-
 		case EOpType::ME_REMOVEMASK:
 		{
 			// TODO: Make mask smaller?

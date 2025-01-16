@@ -165,31 +165,6 @@ namespace mu
                         break;
                     }
 
-                    case EOpType::ME_INTERPOLATE:
-                    {
-						const ASTOpFixed* typed = static_cast<const ASTOpFixed*>(At.get());
-						FPendingItem ChildItem;
-                        ChildItem.ItemType = 0;
-                        ChildItem.OnlyLayoutsRelevant = item.OnlyLayoutsRelevant;
-
-                        if ( item.OnlyLayoutsRelevant==0 )
-                        {
-                            ChildItem.At = typed->children[typed->op.args.MeshInterpolate.factor].child();
-                            AddIfNeeded(ChildItem);
-                        }
-
-                        ChildItem.At = typed->children[typed->op.args.MeshInterpolate.base].child();
-                        AddIfNeeded(ChildItem);
-
-                        for (int32 t=0;t<MUTABLE_OP_MAX_INTERPOLATE_COUNT-1;++t)
-                        {
-                            ChildItem.At = typed->children[typed->op.args.MeshInterpolate.targets[t]].child();
-                            AddIfNeeded(ChildItem);
-                        }
-
-                        break;
-                    }
-
                     default:
                     {
                         At->ForEachChild([&](ASTChild& ref)

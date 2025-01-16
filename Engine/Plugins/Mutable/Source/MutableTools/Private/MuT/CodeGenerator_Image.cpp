@@ -93,7 +93,6 @@
 #include "MuT/NodeImageTransformPrivate.h"
 #include "MuT/NodeImageVariation.h"
 #include "MuT/NodeImageVariationPrivate.h"
-#include "MuT/NodeMeshGeometryOperation.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeRange.h"

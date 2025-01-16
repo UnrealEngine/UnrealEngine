@@ -260,16 +260,6 @@ namespace mu
 			break;
 		}
 
-		case EOpType::ME_INTERPOLATE:
-		{
-			// TODO: should be sink only if no imageAt?
-			auto typedSource = static_cast<const ASTOpFixed*>(sourceAt.get());
-			Ptr<ASTOpImageRasterMesh> rasterOp = mu::Clone<ASTOpImageRasterMesh>(this);
-			rasterOp->mesh = typedSource->children[typedSource->op.args.MeshInterpolate.base].child();
-			at = rasterOp;
-			break;
-		}
-
 		case EOpType::ME_MORPH:
 		{
 			// TODO: should be sink only if no imageAt?

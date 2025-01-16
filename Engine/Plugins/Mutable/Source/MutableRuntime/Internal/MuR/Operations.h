@@ -232,9 +232,6 @@ namespace mu
         //! Merge a mesh to a mesh
         ME_MERGE,
 
-        //! Interpolate between several meshes.
-        ME_INTERPOLATE,
-
         //! Create a new mask mesh selecting all the faces of a source that are inside a given
         //! clip mesh.
         ME_MASKCLIPMESH,
@@ -272,10 +269,6 @@ namespace mu
 
         //! Deform a skinned mesh applying a skeletal pose
         ME_APPLYPOSE,
-
-		//! Apply a geometry core operation to a mesh.
-		//! \TODO: Deprecated?
-		ME_GEOMETRYOPERATION,
 
 		//! Calculate the binding of a mesh on a shape
 		ME_BINDSHAPE,

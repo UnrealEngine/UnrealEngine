@@ -31,7 +31,6 @@
 #include "MuT/NodeColourVariation.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageProject.h"
-#include "MuT/NodeMeshGeometryOperation.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeRange.h"
 #include "MuT/NodeScalar.h"

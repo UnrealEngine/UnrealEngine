@@ -394,37 +394,6 @@ mu::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMe
 		break;
 	}
 
-	case EOpType::ME_INTERPOLATE:
-	{
-		// Move the format down the base of the morph
-		Ptr<ASTOpFixed> newOp = mu::Clone<ASTOpFixed>(at);
-		newOp->SetChild(newOp->op.args.MeshInterpolate.base, Visit(newOp->children[newOp->op.args.MeshInterpolate.base].child(), currentFormatOp));
-
-		// Reformat the morph targets to match the new format.
-		TSharedPtr<const FMesh> pTargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
-		TSharedPtr<const FMesh> pTargetMorphFormat = MakeMorphTargetFormat(pTargetFormat);
-
-		mu::Ptr<ASTOpConstantResource> TargetMorphFormatOp = new ASTOpConstantResource();
-		TargetMorphFormatOp->Type = EOpType::ME_CONSTANT;
-		TargetMorphFormatOp->SetValue(pTargetMorphFormat, nullptr );
-		TargetMorphFormatOp->SourceDataDescriptor = at->GetSourceDataDescriptor();
-
-		for (int32 t = 0; t < MUTABLE_OP_MAX_INTERPOLATE_COUNT - 1; ++t)
-		{
-			if (newOp->children[newOp->op.args.MeshInterpolate.targets[t]])
-			{
-				mu::Ptr<ASTOpMeshFormat> newFormat = mu::Clone<ASTOpMeshFormat>(currentFormatOp);
-				newFormat->Flags = OP::MeshFormatArgs::Vertex | OP::MeshFormatArgs::IgnoreMissing;
-				newFormat->Format = TargetMorphFormatOp;
-
-				newOp->SetChild(newOp->op.args.MeshInterpolate.targets[t], Visit(newOp->children[newOp->op.args.MeshInterpolate.targets[t]].child(), newFormat.get()));
-			}
-		}
-
-		newAt = newOp;
-		break;
-	}
-
 	case EOpType::ME_REMOVEMASK:
 	{
 		auto newOp = mu::Clone<ASTOpMeshRemoveMask>(at);

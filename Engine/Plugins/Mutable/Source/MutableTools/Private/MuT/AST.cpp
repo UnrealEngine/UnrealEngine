@@ -1717,9 +1717,6 @@ FSourceDataDescriptor ASTOpFixed::GetSourceDataDescriptor(FGetSourceDataDescript
 	case EOpType::ME_MERGE:
 		Result = GetSourceDataDescriptor(op.args.MeshMerge.base, Context);
 		break;	
-	case EOpType::ME_INTERPOLATE:
-		Result = GetSourceDataDescriptor(op.args.MeshInterpolate.base, Context);
-		break;	
 	case EOpType::ME_MASKDIFF:
 		Result = GetSourceDataDescriptor(op.args.MeshMaskDiff.source, Context);
 		break;	

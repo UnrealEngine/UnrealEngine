@@ -20,7 +20,6 @@
 #include "MuT/CodeGenerator_FirstPass.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeImage.h"
-#include "MuT/NodeMeshGeometryOperation.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeRange.h"
 #include "MuT/NodeScalar.h"

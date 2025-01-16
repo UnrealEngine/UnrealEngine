@@ -170,7 +170,6 @@ namespace mu
 		{   0, -20,   0,   0 },	// ME_DIFFERENCE
 		{   0,   0, -10,   0 },	// ME_MORPH2
 		{   0,   0,   0,   0 },	// ME_MERGE
-		{   0,   0, -20,   0 },	// ME_INTERPOLATE
 		{   0, -10,   0,   0 },	// ME_MASKCLIPMESH
 		{   0, -10,   0,   0 },	// ME_MASKCLIPUVMASK
 		{   0, -10,   0,   0 },	// ME_MASKDIFF
@@ -183,7 +182,6 @@ namespace mu
 		{   0,   0,   0,   0 },	// ME_SETSKELETON
 		{   0,   0,   0,   0 },	// ME_PROJECT
 		{   0,   0,   0,   0 },	// ME_APPLYPOSE
-		{   0,   0,   0,   0 },	// ME_GEOMETRYOPERATION
 		{   0, -20,   0,   0 },	// ME_BINDSHAPE
 		{   0, -10,   0,   0 },	// ME_APPLYSHAPE
 		{   0, -10,   0,   0 },	// ME_CLIPDEFORM

@@ -25,7 +25,6 @@
 #include "MuT/ASTOpMeshClipMorphPlane.h"
 #include "MuT/ASTOpMeshExtractLayoutBlocks.h"
 #include "MuT/ASTOpMeshFormat.h"
-#include "MuT/ASTOpMeshGeometryOperation.h"
 #include "MuT/ASTOpMeshMorphReshape.h"
 #include "MuT/ASTOpMeshTransform.h"
 #include "MuT/ASTOpMeshDifference.h"
@@ -50,10 +49,6 @@
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFormatPrivate.h"
 #include "MuT/NodeMeshFragment.h"
-#include "MuT/NodeMeshGeometryOperation.h"
-#include "MuT/NodeMeshGeometryOperationPrivate.h"
-#include "MuT/NodeMeshInterpolate.h"
-#include "MuT/NodeMeshInterpolatePrivate.h"
 #include "MuT/NodeMeshMakeMorph.h"
 #include "MuT/NodeMeshMakeMorphPrivate.h"
 #include "MuT/NodeMeshMorph.h"
@@ -604,7 +599,6 @@ namespace mu
 		case Node::EType::MeshMorph: GenerateMesh_Morph(InOptions, OutResult, static_cast<const NodeMeshMorph*>(Node)); break;
 		case Node::EType::MeshMakeMorph: GenerateMesh_MakeMorph(InOptions, OutResult, static_cast<const NodeMeshMakeMorph*>(Node)); break;
 		case Node::EType::MeshFragment: GenerateMesh_Fragment(InOptions, OutResult, static_cast<const NodeMeshFragment*>(Node)); break;
-		case Node::EType::MeshInterpolate: GenerateMesh_Interpolate(InOptions, OutResult, static_cast<const NodeMeshInterpolate*>(Node)); break;
 		case Node::EType::MeshSwitch: GenerateMesh_Switch(InOptions, OutResult, static_cast<const NodeMeshSwitch*>(Node)); break;
 		case Node::EType::MeshTransform: GenerateMesh_Transform(InOptions, OutResult, static_cast<const NodeMeshTransform*>(Node)); break;
 		case Node::EType::MeshClipMorphPlane: GenerateMesh_ClipMorphPlane(InOptions, OutResult, static_cast<const NodeMeshClipMorphPlane*>(Node)); break;
@@ -612,7 +606,6 @@ namespace mu
 		case Node::EType::MeshApplyPose: GenerateMesh_ApplyPose(InOptions, OutResult, static_cast<const NodeMeshApplyPose*>(Node)); break;
 		case Node::EType::MeshVariation: GenerateMesh_Variation(InOptions, OutResult, static_cast<const NodeMeshVariation*>(Node)); break;
 		case Node::EType::MeshTable: GenerateMesh_Table(InOptions, OutResult, static_cast<const NodeMeshTable*>(Node)); break;
-		case Node::EType::MeshGeometryOperation: GenerateMesh_GeometryOperation(InOptions, OutResult, static_cast<const NodeMeshGeometryOperation*>(Node)); break;
 		case Node::EType::MeshReshape: GenerateMesh_Reshape(InOptions, OutResult, static_cast<const NodeMeshReshape*>(Node)); break;
 		case Node::EType::MeshClipDeform: GenerateMesh_ClipDeform(InOptions, OutResult, static_cast<const NodeMeshClipDeform*>(Node)); break;
 		default: check(false);
@@ -815,90 +808,6 @@ namespace mu
         OutResult.BaseMeshOp = BaseResult.BaseMeshOp;
 		OutResult.GeneratedLayouts = BaseResult.GeneratedLayouts;
 	}
-
-
-    //---------------------------------------------------------------------------------------------
-    void CodeGenerator::GenerateMesh_Interpolate(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult,
-		const NodeMeshInterpolate* InterpolateNode )
-    {
-        NodeMeshInterpolate::Private& node = *InterpolateNode->GetPrivate();
-
-        // Generate the code
-        Ptr<ASTOpFixed> op = new ASTOpFixed();
-        op->op.type = EOpType::ME_INTERPOLATE;
-        OutResult.MeshOp = op;
-
-        // Factor
-        if ( Node* pFactor = node.m_pFactor.get() )
-        {
-            op->SetChild( op->op.args.MeshInterpolate.factor, Generate_Generic( pFactor, InOptions ) );
-        }
-        else
-        {
-            // This argument is required
-            op->SetChild( op->op.args.MeshInterpolate.factor,
-                          GenerateMissingScalarCode(TEXT("Interpolation factor"), 0.5f, InterpolateNode->GetMessageContext()) );
-        }
-
-        //
-        Ptr<ASTOp> base = 0;
-        int32 count = 0;
-        for ( int32 t=0
-            ; t<node.m_targets.Num() && t<MUTABLE_OP_MAX_INTERPOLATE_COUNT-1
-            ; ++t )
-        {
-            if ( NodeMesh* pA = node.m_targets[t].get() )
-            {
-				FMeshGenerationOptions TargetOptions = InOptions;
-				TargetOptions.OverrideLayouts.Empty();
-
-                FMeshGenerationResult TargetResult;
-                GenerateMesh( TargetOptions, TargetResult, pA );
-
-
-                // The first target is the base
-                if (count==0)
-                {
-                    base = TargetResult.MeshOp;
-                    op->SetChild( op->op.args.MeshInterpolate.base, TargetResult.MeshOp );
-
-                    OutResult.BaseMeshOp = TargetResult.BaseMeshOp;
-					OutResult.GeneratedLayouts = TargetResult.GeneratedLayouts;
-				}
-                else
-                {
-                    Ptr<ASTOpMeshDifference> dop = new ASTOpMeshDifference();
-                    dop->Base = base;
-                    dop->Target = TargetResult.MeshOp;
-
-                    // \todo Texcoords are broken?
-                    dop->bIgnoreTextureCoords = true;
-
-                    for ( size_t c=0; c<node.m_channels.Num(); ++c)
-                    {
-                        check( int32(node.m_channels[c].semantic) < 256 );
-						check(node.m_channels[c].semanticIndex < 256);
-						
-						ASTOpMeshDifference::FChannel Channel;
-						Channel.Semantic = uint8(node.m_channels[c].semantic);
-						Channel.SemanticIndex = uint8(node.m_channels[c].semanticIndex);
-						dop->Channels.Add(Channel);
-                    }
-
-                    op->SetChild( op->op.args.MeshInterpolate.targets[count-1], dop );
-                }
-                count++;
-            }
-        }
-
-        // At least one mesh is required
-        if (!count)
-        {
-            // TODO
-            //op.args.MeshInterpolate.target[0] = GenerateMissingImageCode( "First mesh", RGB_UByte );
-            ErrorLog->Add( "Mesh interpolation: at least the first mesh is required.", ELMT_ERROR, InterpolateNode->GetMessageContext());
-        }
-    }
 
 
     //---------------------------------------------------------------------------------------------
@@ -1585,45 +1494,6 @@ namespace mu
 
         OutResult.MeshOp = op;
     }
-
-
-	//---------------------------------------------------------------------------------------------
-	void CodeGenerator::GenerateMesh_GeometryOperation(const FMeshGenerationOptions& InOptions, FMeshGenerationResult& OutResult, const NodeMeshGeometryOperation* GeomNode)
-	{
-		const auto& node = *GeomNode->GetPrivate();
-
-		Ptr<ASTOpMeshGeometryOperation> op = new ASTOpMeshGeometryOperation();
-
-		// Mesh A
-		if (node.m_pMeshA)
-		{
-			GenerateMesh(InOptions, OutResult, node.m_pMeshA);
-			op->meshA = OutResult.MeshOp;
-		}
-		else
-		{
-			// This argument is required
-			ErrorLog->Add("Mesh geometric op mesh-a node is not set.", ELMT_ERROR, GeomNode->GetMessageContext());
-		}
-
-		// Mesh B
-		if (node.m_pMeshB)
-		{
-			FMeshGenerationOptions OtherOptions = InOptions;
-			OtherOptions.bLayouts = false;
-			OtherOptions.OverrideLayouts.Empty();
-			OtherOptions.ActiveTags.Empty();
-
-			FMeshGenerationResult bResult;
-			GenerateMesh(OtherOptions, bResult, node.m_pMeshB);
-			op->meshB = bResult.MeshOp;
-		}
-
-		op->scalarA = Generate_Generic(node.m_pScalarA, InOptions);
-		op->scalarB = Generate_Generic(node.m_pScalarB, InOptions);
-
-		OutResult.MeshOp = op;
-	}
 
 
 	//---------------------------------------------------------------------------------------------
