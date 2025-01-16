@@ -163,14 +163,6 @@ ComputeBlocksVariableT(FIOReader& Reader, const FComputeBlocksParams& Params)
 
 							Task.MacroBlocks.push_back(CurrentMacroBlock);
 
-							if (Params.OnMacroBlockGenerated)
-							{
-								FBufferView BlockView;
-								BlockView.Data = (LastBlockEnd + Block.Size) - CurrentMacroBlock.Size;
-								BlockView.Size = CurrentMacroBlock.Size;
-								Params.OnMacroBlockGenerated(CurrentMacroBlock, SourceInfo, BlockView);
-							}
-
 							// Reset macro block state
 							MacroBlockHasher.Reset();
 							CurrentMacroBlock.Offset += CurrentMacroBlock.Size;
