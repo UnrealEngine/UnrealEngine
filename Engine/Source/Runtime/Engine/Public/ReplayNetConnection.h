@@ -23,7 +23,15 @@ public:
 	ENGINE_API virtual FString LowLevelGetRemoteAddress(bool bAppendPort = false) override;
 	ENGINE_API virtual FString LowLevelDescribe() override;
 	ENGINE_API virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
-	ENGINE_API virtual int32 IsNetReady(bool Saturate) override;
+	
+	UE_DEPRECATED(5.6, "Replaced with a version that doesn't have a saturate option.")
+	ENGINE_API virtual int32 IsNetReady(bool bSaturate) override;
+
+	virtual bool IsNetReady() const override
+	{
+		return true;
+	}
+	
 	ENGINE_API virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection) override;
 	ENGINE_API virtual TSharedPtr<const FInternetAddr> GetRemoteAddr() override;
 	ENGINE_API virtual bool ClientHasInitializedLevel(const ULevel* TestLevel) const override;

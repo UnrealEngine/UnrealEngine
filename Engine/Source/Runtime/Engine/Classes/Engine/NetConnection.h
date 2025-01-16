@@ -455,9 +455,19 @@ public:
 	double			LastGoodPacketRealtime;	// Last real time a packet was considered valid
 	double			LastSendTime;			// Last time a packet was sent, for keepalives.
 	double			LastTickTime;			// Last time of polling.
-	int32			QueuedBits;			// Bits assumed to be queued up.
-	int32			TickCount;				// Count of ticks.
-	uint32			LastProcessedFrame;   // The last frame where we gathered and processed actors for this connection
+
+	/** 
+	 * The amount of bits allowed to be sent in a given tick to respect the bandwidth per second net speed.
+	 * Starts negative and increases with every serialized bits. When >0 it means we sent more bits then allowed.
+	 * Set at the end of every Tick based on the data sent that tick.
+	 */
+	int32			QueuedBits;
+
+	/** Count of ticks. */
+	int32			TickCount;
+
+	/** The last frame where we gathered and processed actors for this connection */
+	uint32			LastProcessedFrame;
 
 	double GetLastRecvAckTime() const { return LastRecvAckTimestamp; }
 	double GetConnectTime() const { return ConnectTimestamp; }
@@ -1025,7 +1035,11 @@ public:
 	ENGINE_API virtual void Tick(float DeltaSeconds);
 
 	/** Return whether this connection is ready for sending. */
-	ENGINE_API virtual int32 IsNetReady( bool Saturate );
+	UE_DEPRECATED(5.6, "Replaced with a version that doesn't have a saturate option. Call Saturate() directly if passing true before." )
+	ENGINE_API virtual int32 IsNetReady( bool bSaturate);
+
+	/** Returns true if the connection is ready to send and has not exceeded the bandwidth limit yet. */
+	ENGINE_API virtual bool IsNetReady() const;
 
 	/**
 	 * Return whether this connection can send packets without exhausting the packet sequence history window, as it could cause packets to be NAKed even when they've been received by the remote peer. 

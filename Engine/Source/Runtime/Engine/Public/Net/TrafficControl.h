@@ -81,7 +81,7 @@ public:
 	ENGINE_API FNetworkCongestionControl(double ConfiguredNetSpeed, uint32 MaxPackets);
 
 	ENGINE_API void OnAck(const FAckSample& AckSample);
-	ENGINE_API bool IsReadyToSend(double Timestamp);
+	ENGINE_API bool IsReadyToSend(double Timestamp) const;
 	ENGINE_API void OnSend(const FSeqSample& SeqSample);
 
 private:

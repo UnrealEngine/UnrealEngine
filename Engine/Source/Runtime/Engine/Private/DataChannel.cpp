@@ -1617,15 +1617,27 @@ FString UChannel::Describe()
 	return FString::Printf(TEXT("[UChannel] ChIndex: %d, Closing: %d %s"), ChIndex, (int32)Closing, Connection ? *Connection->Describe() : TEXT( "NULL CONNECTION" ));
 }
 
-
 int32 UChannel::IsNetReady( bool Saturate )
+{
+	// If saturation allowed, ignore queued byte count.
+	if (NumOutRec >= RELIABLE_BUFFER - 1)
+	{
+		return false;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return Connection->IsNetReady(Saturate);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool UChannel::IsNetReady() const
 {
 	// If saturation allowed, ignore queued byte count.
 	if( NumOutRec>=RELIABLE_BUFFER-1 )
 	{
-		return 0;
+		return false;
 	}
-	return Connection->IsNetReady( Saturate );
+	return Connection->IsNetReady();
 }
 
 void UChannel::ReceivedAck( int32 AckPacketId )

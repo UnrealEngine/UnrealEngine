@@ -193,7 +193,7 @@ FOutBunch* UMinimalClient::CreateChannelBunchByName(const FName& ChName, int32 C
 		// Hack to force IsNetReady
 		UnitConn->QueuedBits = -(MAX_PACKET_SIZE * 8);
 
-		if (ControlChan != nullptr && ControlChan->IsNetReady(false))
+		if (ControlChan != nullptr && ControlChan->IsNetReady())
 		{
 			int32 BunchSequence = ++UnitConn->OutReliable[ChIndex];
 
@@ -391,7 +391,7 @@ bool UMinimalClient::SendRPCChecked(UObject* Target, const TCHAR* FunctionName, 
 #if 0
 			if (UnitConn != nullptr)
 			{
-				if (UnitConn->IsNetReady(false))
+				if (UnitConn->IsNetReady())
 				{
 					Target->ProcessEvent(TargetFunc, Parms);
 				}
@@ -545,7 +545,7 @@ bool UMinimalClient::PostSendRPC(FString RPCName, UObject* Target/*=nullptr*/)
 			{
 				LogAppend += TEXT(", GetNetConnection() returned nullptr");
 			}
-			else if (!TargetConn->IsNetReady(false))
+			else if (!TargetConn->IsNetReady())
 			{
 				LogAppend += TEXT(", IsNetReady() returned FALSE (NOTE: This should not block reliable packets!)");
 			}

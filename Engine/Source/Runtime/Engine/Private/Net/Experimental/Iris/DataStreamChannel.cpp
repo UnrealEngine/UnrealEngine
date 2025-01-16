@@ -34,13 +34,6 @@
 
 namespace UE::Net::Private
 {
-	static bool bIrisSaturateBandwidth = false;
-	static FAutoConsoleVariableRef CVarIrisSaturateBandwidth(
-		TEXT("net.Iris.SaturateBandwidth"),
-		bIrisSaturateBandwidth,
-		TEXT("Whether to saturate the bandwidth or not. Default is false."
-		));
-
 	static int32 IrisPacketSequenceSafetyMargin = 4;
 	static FAutoConsoleVariableRef CVarIrisPacketSequenceSafetyMargin(
 		TEXT("net.Iris.PacketSequenceSafetyMargin"),
@@ -208,7 +201,7 @@ void UDataStreamChannel::PostTickDispatch()
 	}
 
 	// We probably want separate bandwidth management for iris as we are not pre-filling sendbuffer before call to NetReady.
-	if (!IsNetReady(UE::Net::Private::bIrisSaturateBandwidth))
+	if (!IsNetReady())
 	{
 		return;
 	}
@@ -241,7 +234,7 @@ void UDataStreamChannel::Tick()
 	}
 
 	// We probably want separate bandwidth management for iris as we are not pre-filling sendbuffer before call to NetReady.
-	if (!IsNetReady(UE::Net::Private::bIrisSaturateBandwidth))
+	if (!IsNetReady())
 	{
 		UE_CLOG(bHandshakeComplete, LogIris, Log, TEXT("Disallowed to write first packet in batch, with Iris this is not good!"))
 		return;
@@ -295,7 +288,7 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	// Currently we want to use a full bunch so we flush if we have to
 	bool bNeedsPreSendFlush = Connection->SendBuffer.GetNumBits() > MAX_PACKET_HEADER_BITS;
 
-	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, MaxBunchBits, MaxBytes]()
+	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, MaxBunchBits, MaxBytes]() -> UDataStream::EWriteResult
 	{
 		if (bNeedsPreSendFlush)
 		{
@@ -324,7 +317,8 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 #endif
 
 		const FDataStreamRecord* Record = nullptr;
-		UDataStream::EWriteResult WriteResult = DataStreamManager->WriteData(SerializationContext, Record);
+		const UDataStream::EWriteResult WriteResult = DataStreamManager->WriteData(SerializationContext, Record);
+
 		if (WriteResult == UDataStream::EWriteResult::NoData || SerializationContext.HasError())
 		{
 			IRIS_PROFILER_SCOPE(UDataStreamChannel_NoDataSent);
@@ -370,8 +364,8 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 
 		if (PacketIds.First == INDEX_NONE)
 		{
-			check(PacketIds.First != INDEX_NONE);
 			// Something went wrong.
+			check(PacketIds.First != INDEX_NONE);
 			return UDataStream::EWriteResult::NoData;
 		}
 
@@ -393,11 +387,25 @@ void UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		return;
 	}
 
+
+	bool bContinueWriting = false;
 	do 
 	{
+		bContinueWriting = false;
+
 		// Write data until we are not allowed to write more
+		const UDataStream::EWriteResult Result = WriteDataFunction();
+
+		if (Result == UDataStream::EWriteResult::HasMoreData)
+		{
+			if (IsNetReady() && !IsPacketWindowFull())
+			{
+				bContinueWriting = true;
+			}
+		}
+
 	}
-	while ((WriteDataFunction() == UDataStream::EWriteResult::HasMoreData) && IsNetReady(UE::Net::Private::bIrisSaturateBandwidth) && (!IsPacketWindowFull()));
+	while (bContinueWriting);
 
 	// call end write to cleanup data initialized in BeginWrite	
 	DataStreamManager->EndWrite();

@@ -158,7 +158,11 @@ public:
 	ENGINE_API virtual FPacketIdRange SendBunch(FOutBunch* Bunch, bool Merge);
 	
 	/** Return whether this channel is ready for sending. */
+	UE_DEPRECATED(5.6, "Replaced with a version that doesn't have a saturate option.")
 	ENGINE_API int32 IsNetReady( bool Saturate );
+
+	/** Returns true if this channel is ready to send and has not exceeded the bandwidth limit yet. */
+	ENGINE_API bool IsNetReady() const;
 
 	/** Make sure the incoming buffer is in sequence and there are no duplicates. */
 	ENGINE_API void AssertInSequenced();

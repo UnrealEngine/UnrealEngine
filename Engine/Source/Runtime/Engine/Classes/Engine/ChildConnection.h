@@ -60,9 +60,17 @@ public:
 		Parent->FlushNet(bIgnoreSimulation);
 	}
 
+	UE_DEPRECATED(5.6, "Replaced with a version that doesn't have a saturate option.")
 	virtual int32 IsNetReady(bool Saturate) override
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Parent->IsNetReady(Saturate);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	virtual bool IsNetReady() const override
+	{
+		return Parent->IsNetReady();
 	}
 
 	virtual bool IsEncryptionEnabled() const override

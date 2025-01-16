@@ -2543,23 +2543,30 @@ bool UNetConnection::ShouldDropOutgoingPacketForLossSimulation(int64 NumBits) co
 }
 #endif
 
-int32 UNetConnection::IsNetReady(bool Saturate)
+int32 UNetConnection::IsNetReady(bool bSaturate)
+{
+	if (!IsReplay() && bSaturate)
+	{
+		// Note that this doesn't immediately saturate, but instead forces the buffer to be on the threshold of being saturated.
+		// So IsNetReady will be true but the next serialized bit will make it go over the limit and then IsNetReady will return false
+		// Due to this confusion between name and effect it was removed as an option.
+		QueuedBits = -SendBuffer.GetNumBits();
+	}
+
+	return (int32)IsNetReady();
+}
+
+bool UNetConnection::IsNetReady() const
 {
 	if (IsReplay())
 	{
-		return 1;
-	}
-
-	// Return whether we can send more data without saturation the connection.
-	if (Saturate)
-	{
-		QueuedBits = -SendBuffer.GetNumBits();
+		return true;
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (CVarDisableBandwithThrottling.GetValueOnAnyThread() > 0)
 	{
-		return 1;
+		return true;
 	}
 #endif
 
@@ -4810,7 +4817,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 	// Update queued byte count.
 	// this should be at the end so that the cap is applied *after* sending (and adjusting QueuedBytes for) any remaining data for this tick
 
-	SaturationAnalytics.TrackFrame(!IsNetReady(false));
+	SaturationAnalytics.TrackFrame(!IsNetReady());
 
 	if (!IsReplay())
 	{

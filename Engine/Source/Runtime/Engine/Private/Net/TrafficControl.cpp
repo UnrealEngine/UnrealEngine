@@ -36,7 +36,7 @@ void FNetworkCongestionControl::OnAck(const FAckSample& AckSample)
 	UpdateMinRTT(AckSample.Timestamp);
 }
 
-bool FNetworkCongestionControl::IsReadyToSend(double Timestamp)
+bool FNetworkCongestionControl::IsReadyToSend(double Timestamp) const
 {
 	uint32 BytesInFlight = Analyzer.GetBytesInFlight();
 	uint32 PacketsInFlight = Analyzer.GetPacketsInFlight();
