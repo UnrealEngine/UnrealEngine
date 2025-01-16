@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsMover/PhysicsMoverSimulationTypes.h"
+
+#include "Backends/MoverNetworkPhysicsLiaison.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/DataValidation.h"
 
 //////////////////////////////////////////////////////////////////////////
 // Debug
@@ -22,6 +25,25 @@ FAutoConsoleVariableRef CVarPhysicsDrivenMotionMinStepUpDistance(TEXT("p.mover.p
 
 FAutoConsoleVariableRef CVarPhysicsDrivenMotionMaxCharacterGroundMassRatio(TEXT("p.mover.physics.MaxCharacterGroundMassRatio"),
 	GPhysicsDrivenMotionDebugParams.MaxCharacterGroundMassRatio, TEXT("Maximum ratio between character mass and ground mass as seen by the ground constraint."));
+
+//////////////////////////////////////////////////////////////////////////
+// PhysicsMovementModeUtils
+
+namespace PhysicsMovementModeUtils
+{
+	void ValidateBackendClass(UMoverComponent* MoverComponent, FDataValidationContext& Context, EDataValidationResult& Result)
+	{
+		if (MoverComponent)
+		{
+			const UClass* BackendClass = MoverComponent->BackendClass;
+			if (BackendClass && !BackendClass->IsChildOf<UMoverNetworkPhysicsLiaisonComponent>())
+			{
+				Context.AddError(NSLOCTEXT("PhysicsMovementModeUtils", "PhysicsMovementModeHasValidPhysicsLiaison", "Physics movement modes need to have a backend class that supports physics (UMoverNetworkPhysicsLiaisonComponent)."));
+				Result = EDataValidationResult::Invalid;
+			}
+		}
+	}	
+}
 
 //////////////////////////////////////////////////////////////////////////
 // FMovementSettingsInputs

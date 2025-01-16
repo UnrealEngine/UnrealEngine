@@ -99,6 +99,12 @@ public:
 	virtual void OnContactModification_Internal(const FPhysicsMoverSimulationContactModifierParams& Params, Chaos::FCollisionContactModifier& Modifier) const {};
 };
 
+class FDataValidationContext;
+namespace PhysicsMovementModeUtils
+{
+	void ValidateBackendClass(UMoverComponent* MoverComponent, FDataValidationContext& Context, EDataValidationResult& Result);
+}
+
 //////////////////////////////////////////////////////////////////////////
 // FMovementSettingsInputs
 
