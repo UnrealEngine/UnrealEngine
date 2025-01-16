@@ -44,6 +44,7 @@
 #include "ReadOnlyCVARCache.h"
 
 using namespace UE::Geometry;
+using namespace ShadowRendering;
 
 /** Number of cube map shadow depth surfaces that will be created and used for rendering one pass point light shadows. */
 static const int32 NumCubeShadowDepthSurfaces = 5;
@@ -2638,7 +2639,7 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForProjectionStenciling(FSceneRe
 						false, CF_DepthNearOrEqual,
 						true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
 						false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-						0xff, 0xff
+						ShadowStencilMask, ShadowStencilMask
 						>::GetRHI());
 
 					DrawRenderState.SetStencilRef(1);
