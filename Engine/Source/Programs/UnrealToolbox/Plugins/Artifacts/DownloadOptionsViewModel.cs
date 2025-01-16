@@ -79,6 +79,9 @@ namespace UnrealToolbox.Plugins.Artifacts
 		public bool _appendBuildName;
 
 		[ObservableProperty]
+		public bool _patchExistingData;
+
+		[ObservableProperty]
 		[NotifyPropertyChangedFor(nameof(ShowErrorMessage))]
 		string _errorMessage = String.Empty;
 
@@ -150,6 +153,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 				Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) ??
 				Directory.GetCurrentDirectory();
 			_appendBuildName = settings?.AppendBuildName ?? true;
+			_patchExistingData = settings?.PatchExistingData ?? false;
 			_hordeClientProvider = hordeClientProvider;
 		}
 
@@ -170,7 +174,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 				return null;
 			}
 
-			return new DownloadOptions(Artifact.BaseUrl, Artifact.RefName, new DirectoryReference(OutputDir));
+			return new DownloadOptions(Artifact.BaseUrl, Artifact.RefName, new DirectoryReference(OutputDir), PatchExistingData);
 		}
 
 		public async Task<bool> RefreshArtifactAsync()

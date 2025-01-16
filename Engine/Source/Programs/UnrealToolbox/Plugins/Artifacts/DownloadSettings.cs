@@ -19,6 +19,11 @@ namespace UnrealToolbox.Plugins.Artifacts
 		public bool AppendBuildName { get; set; }
 
 		/// <summary>
+		/// Whether to patch existing data when writing the new build
+		/// </summary>
+		public bool PatchExistingData { get; set; }
+
+		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public DownloadSettings()
@@ -31,6 +36,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 		{
 			OutputDir = other.OutputDir;
 			AppendBuildName = other.AppendBuildName;
+			PatchExistingData = other.PatchExistingData;
 		}
 	}
 }

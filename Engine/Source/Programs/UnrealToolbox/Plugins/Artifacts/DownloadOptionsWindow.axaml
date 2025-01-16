@@ -61,6 +61,7 @@
 					<Button Margin="16 0 0 0" Grid.Column="1" Command="{Binding SelectOutputDirAsync}" Width="120">Browse...</Button>
 				</Grid>
 				<CheckBox IsChecked="{Binding AppendBuildName}" Content="Append build name"/>
+				<CheckBox IsChecked="{Binding PatchExistingData}" Content="Reuse existing data for patching"/>
 			</StackPanel>
 		</Border>
 

@@ -88,9 +88,6 @@ namespace UnrealToolbox.Plugins.Artifacts
 			{
 				CancellationToken linkedCancellationToken = cancellationTokenSource.Token;
 
-				DirectoryReference stateFolder = DirectoryReference.Combine(options.OutputDir, ".ugs");
-				DirectoryReference.CreateDirectory(stateFolder);
-
 				Uri serverUrl = new Uri(options.BaseUrl.GetLeftPart(UriPartial.Authority));
 
 				using IHordeClientRef? hordeClientRef = _hordeClientProvider.GetClientRef();
@@ -103,11 +100,24 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 					IBlobRef<DirectoryNode>? blobRef = await storageNamespace.ReadRefAsync<DirectoryNode>(options.RefName, cancellationToken: linkedCancellationToken);
 
-					DirectoryNode node = await blobRef.ReadBlobAsync(cancellationToken: linkedCancellationToken);
-					progress.SetTotalSize(node.Length);
+					if (options.PatchExistingData)
+					{
+						Workspace workspace = await Workspace.CreateOrOpenAsync(options.OutputDir, _logger, cancellationToken);
 
-					progress.Status = "Starting...";
-					await blobRef.ExtractAsync(options.OutputDir.ToDirectoryInfo(), new ExtractOptions { Progress = progress, ProgressUpdateFrequency = TimeSpan.FromSeconds(0.2) }, _logger, linkedCancellationToken);
+						progress.Status = "Reconciling current data...";
+						await workspace.ReconcileAsync(cancellationToken);
+
+						DirectoryNode node = await blobRef.ReadBlobAsync(cancellationToken: linkedCancellationToken);
+						progress.SetTotalSize(node.Length);
+
+						progress.Status = "Starting...";
+						await workspace.SyncAsync(WorkspaceLayerId.Default, blobRef, new ExtractOptions { Progress = progress, ProgressUpdateFrequency = TimeSpan.FromSeconds(0.2) }, cancellationToken: cancellationToken);
+					}
+					else
+					{
+						progress.Status = "Starting...";
+						await blobRef.ExtractAsync(options.OutputDir.ToDirectoryInfo(), new ExtractOptions { Progress = progress, ProgressUpdateFrequency = TimeSpan.FromSeconds(0.2) }, _logger, linkedCancellationToken);
+					}
 
 					progress.Status = "Download complete.";
 					progress.MarkComplete();

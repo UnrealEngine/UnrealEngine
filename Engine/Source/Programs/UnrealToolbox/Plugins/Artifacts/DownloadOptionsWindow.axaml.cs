@@ -54,6 +54,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 					DownloadSettings newSettings = new DownloadSettings(_settings.Current);
 					newSettings.OutputDir = _viewModel.BaseOutputDir;
 					newSettings.AppendBuildName = _viewModel.AppendBuildName;
+					newSettings.PatchExistingData = _viewModel.PatchExistingData;
 					_settings.UpdateSettings(newSettings);
 				}
 
