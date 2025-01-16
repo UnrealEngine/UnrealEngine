@@ -360,6 +360,27 @@ void FillDeveloperMenu(UToolMenu* InMenu)
 		FToolMenuSection& Section = InMenu->AddSection("FileDeveloperCompilerSettings", LOCTEXT("CompileOptionsHeading", "Compiler Settings"));
 		Section.AddMenuEntry(Commands.LogCompilationResult);
 	}
+	{
+		FToolMenuSection& Section = InMenu->AddSection("FileDeveloperSettings", LOCTEXT("DeveloperOptionsHeading", "Settings"));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(
+			"DisplayItemIds",
+			LOCTEXT("DisplayItemIds", "Display Nodes IDs"),
+			UE::StateTree::Editor::CVarDisplayItemIds->GetDetailedHelp(),
+			TAttribute<FSlateIcon>(),
+			FUIAction(
+				FExecuteAction::CreateLambda([]()
+					{
+						UE::StateTree::Editor::CVarDisplayItemIds->Set(!UE::StateTree::Editor::CVarDisplayItemIds->GetBool(), ECVF_SetByConsole);
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([]()
+					{
+						return UE::StateTree::Editor::CVarDisplayItemIds->GetBool();
+					})
+				),
+			EUserInterfaceActionType::ToggleButton
+			));
+	}
 }
 void FillDynamicDeveloperMenu(FToolMenuSection& Section)
 {

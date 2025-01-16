@@ -1150,9 +1150,9 @@ private:
  * You are responsible to make SendEvent threadsafe if needed.
  *
  *		ThreadSafeAsyncCallback.AddLambda(
- *			[MyTag, MiminalExecutionContext = Context.MakeWeakExecutionContext]()
+ *			[MyTag, WeakContext = Context.MakeWeakExecutionContext]()
  *			{
- *				if (MiminalExecutionContext.SendEvent(MyTag))
+ *				if (WeakContext.SendEvent(MyTag))
  *				{
  *					...
  *				}
