@@ -22,6 +22,17 @@ enum class EGeometryScriptBooleanOperation : uint8
 };
 
 
+// Options for the output coordinate space for the mesh boolean result
+UENUM(BlueprintType)
+enum class EGeometryScriptBooleanOutputSpace : uint8
+{
+	// Transform the boolean result into the local space of the target mesh
+	TargetTransformSpace,
+	// Transform the boolean result into the local space of the tool mesh
+	ToolTransformSpace,
+	// Keep the boolean result in the shared space where the boolean was computed
+	SharedTransformSpace
+};
 
 USTRUCT(BlueprintType)
 struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptMeshBooleanOptions
@@ -40,6 +51,10 @@ public:
 	// Whether to allow the Mesh Boolean operation to generate an empty mesh as its result
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bAllowEmptyResult = false;
+
+	// The coordinate space to use for the result mesh
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptBooleanOutputSpace OutputTransformSpace = EGeometryScriptBooleanOutputSpace::TargetTransformSpace;
 };
 
 

@@ -98,8 +98,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBooleanFunctions::ApplyMeshBoolean(
 		return TargetMesh;
 	}
 
-	// Boolean result is in the space of TargetTransform, so invert that
-	MeshTransforms::ApplyTransformInverse(NewResultMesh, (FTransformSRT3d)TargetTransform, true);
+	if (Options.OutputTransformSpace == EGeometryScriptBooleanOutputSpace::TargetTransformSpace)
+	{
+		// Put the result in the local space of the target mesh
+		MeshTransforms::ApplyTransformInverse(NewResultMesh, (FTransformSRT3d)TargetTransform, true);
+	}
+	else if (Options.OutputTransformSpace == EGeometryScriptBooleanOutputSpace::ToolTransformSpace)
+	{
+		// Put the result in the local space of the tool mesh
+		MeshTransforms::ApplyTransformInverse(NewResultMesh, (FTransformSRT3d)ToolTransform, true);
+	}
+	// Note EGeometryScriptBooleanOutputSpace::SharedTransformSpace does not need a transform
 
 	if (NewBoundaryEdges.Num() > 0 && Options.bFillHoles)
 	{
