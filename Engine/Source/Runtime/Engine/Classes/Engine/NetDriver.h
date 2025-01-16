@@ -1986,6 +1986,15 @@ public:
 	/** Adds (fully initialized, ready to go) client connection to the ClientConnections list + any other game related setup */
 	ENGINE_API void	AddClientConnection(UNetConnection * NewConnection);
 
+	/** 
+	 * Enumerate through each client connection (including any child connections).
+	 * 
+	 * Func is a function that is called with the current instance of UNetConnection in the enumeration, and
+	 * should return true if the enumeration must stop (i.e. no more calls to Func) or false for the enumeration
+	 * to continue.
+	 */
+	ENGINE_API void ForEachClientConnection(TFunction<bool(TObjectPtr<UNetConnection>)> Func);
+
 	//~ This method should only be called by internal networking systems.
 	ENGINE_API void NotifyActorFullyDormantForConnection(AActor* Actor, UNetConnection* Connection);
 

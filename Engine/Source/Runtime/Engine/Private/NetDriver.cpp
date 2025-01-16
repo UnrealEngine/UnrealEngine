@@ -6626,6 +6626,25 @@ void UNetDriver::AddClientConnection(UNetConnection* NewConnection)
 	UpdateCrashContext();
 }
 
+void UNetDriver::ForEachClientConnection(TFunction<bool(TObjectPtr<UNetConnection>)> Func)
+{
+	for (TObjectPtr<UNetConnection> ParentConnection : ClientConnections)
+	{
+		if (Func(ParentConnection))
+		{
+			return;
+		}
+		
+		for (TObjectPtr<UNetConnection> ChildConnection : ParentConnection->Children)
+		{
+			if (Func(ChildConnection))
+			{
+				return;
+			}
+		}
+	}
+}
+
 void UNetDriver::UpdateCrashContext(ECrashContextUpdate UpdateType)
 {
 	if (NetDriverDefinition != NAME_GameNetDriver)
