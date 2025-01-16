@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
+
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphPipeline.h"
+#include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
 #include "SceneView.h"
 #include "MoviePipelineUtils.h"
 #include "LegacyScreenPercentageDriver.h"
@@ -151,6 +153,28 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 	EViewModeIndex ViewModeIndex = InInitData.ViewModeIndex;
 	FEngineShowFlags ShowFlags = InInitData.ShowFlags;
 
+	// Viewport rendering mode may need to customize the show flags and view mode index
+	bool bIsViewportLook = false;
+#if WITH_EDITOR
+	if (InInitData.TimeData.EvaluatedConfig)
+	{
+		constexpr bool bIncludeCDOs = false;
+		constexpr bool bExactMatch = true;
+		if (const UMovieGraphApplyViewportLookNode* ViewportLookNode = InInitData.TimeData.EvaluatedConfig->GetSettingForBranch<UMovieGraphApplyViewportLookNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch))
+		{
+			EViewModeIndex ViewportViewModeIndex;
+			FEngineShowFlags ViewportShowFlags(ESFIM_Editor);
+			bIsViewportLook = true;
+			
+			if (ViewportLookNode->GetViewportInfo(ViewportShowFlags, ViewportViewModeIndex))
+			{
+				ViewModeIndex = ViewportViewModeIndex;
+				ShowFlags = ViewportShowFlags;
+			}
+		}
+	}
+#endif	// WITH_EDITOR
+
 	const bool bIsPerspective = InInitData.ProjectionMode == ECameraProjectionMode::Type::Perspective;
 
 	// Allow the Engine Showflag system to override our engine showflags, based on our view mode index.
@@ -158,7 +182,7 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 	ApplyViewMode(/*In*/ ViewModeIndex, bIsPerspective, /*InOut*/ShowFlags);
 
 	// And then we have to let another system override them again (based on cvars, etc.)
-	EngineShowFlagOverride(ESFIM_Game, ViewModeIndex, ShowFlags, false);
+	EngineShowFlagOverride(bIsViewportLook ? ESFIM_Editor : ESFIM_Game, ViewModeIndex, ShowFlags, false);
 
 	TSharedRef<FSceneViewFamilyContext> OutViewFamily = MakeShared<FSceneViewFamilyContext>(FSceneViewFamily::ConstructionValues(
 		InInitData.RenderTarget,

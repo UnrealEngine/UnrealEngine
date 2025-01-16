@@ -64,6 +64,10 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InExecutorType"), Category = "Movie Render Pipeline|Rendering")
 	UMoviePipelineExecutorBase* RenderQueueWithExecutor(TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
 
+	/** Like RenderQueueWithExecutor(), but a specific queue instance is used rather than the current queue. */
+	UFUNCTION(BlueprintCallable, meta = (DeterminesOutputType = "InExecutorType"), Category = "Movie Render Pipeline|Rendering")
+	UMoviePipelineExecutorBase* RenderQueueInstanceWithExecutor(UMoviePipelineQueue* InQueue, TSubclassOf<UMoviePipelineExecutorBase> InExecutorType);
+
 	/**
 	* Starts processing the current queue with the supplied executor. This starts an async process which
 	* may or may not run in a separate process (or on separate machines), determined by the executor implementation.
@@ -73,6 +77,10 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
 	void RenderQueueWithExecutorInstance(UMoviePipelineExecutorBase* InExecutor);
+
+	/** Like RenderQueueWithExecutorInstance(), but a specific queue instance is used rather than the current queue. */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Rendering")
+	void RenderQueueInstanceWithExecutorInstance(UMoviePipelineQueue* InQueue, UMoviePipelineExecutorBase* InExecutor);
 
 	/**
 	* Returns true if there is an active executor working on producing a movie. This could be actively rendering frames,

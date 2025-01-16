@@ -19,6 +19,7 @@ UMovieRenderPipelineProjectSettings::UMovieRenderPipelineProjectSettings()
 	DefaultRemoteExecutor = UMoviePipelineNewProcessExecutor::StaticClass();
 	DefaultExecutorJob = UMoviePipelineExecutorJob::StaticClass();
 	DefaultGraph = GetDefaultGraphPath();
+	DefaultQuickRenderGraph = GetDefaultQuickRenderGraphPath();
 
 	DefaultClasses.Add(UMoviePipelineImageSequenceOutput_JPG::StaticClass());
 	DefaultClasses.Add(UMoviePipelineDeferredPassBase::StaticClass());
@@ -29,4 +30,11 @@ FSoftObjectPath UMovieRenderPipelineProjectSettings::GetDefaultGraphPath()
 	static const FSoftObjectPath DefaultGraphPath(TEXT("/MovieRenderPipeline/DefaultRenderGraph.DefaultRenderGraph"));
 	
 	return DefaultGraphPath;
+}
+
+FSoftObjectPath UMovieRenderPipelineProjectSettings::GetDefaultQuickRenderGraphPath()
+{
+	static const FSoftObjectPath DefaultQuickRenderGraphPath(TEXT("/MovieRenderPipeline/DefaultQuickRenderGraph.DefaultQuickRenderGraph"));
+	
+	return DefaultQuickRenderGraphPath;
 }

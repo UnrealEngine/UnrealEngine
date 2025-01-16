@@ -42,6 +42,7 @@
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothAssetInteractor.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Graph/Nodes/MovieGraphSubgraphNode.h"
 
 namespace UE
 {
@@ -235,6 +236,118 @@ namespace MoviePipeline
 		InOutFileMetadata.Add(TEXT("unreal/shotName"), ShotName);
 	}
 
+	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
+	{
+		for (TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
+		{
+			const TSoftObjectPtr<UMovieGraphConfig> SoftGraphConfig = VariableAssignment->GetGraphConfig();
+			if (SoftGraphConfig.Get() == InGraph)
+			{
+#if WITH_EDITOR
+				VariableAssignment->UpdateGraphVariableOverrides();
+#endif
+				
+				return VariableAssignment;
+			}
+		}
+
+		// Create the variable assignments container if it wasn't found
+		TObjectPtr<UMovieJobVariableAssignmentContainer> NewVariableAssignments = NewObject<UMovieJobVariableAssignmentContainer>(InAssignmentsOwner);
+		InVariableAssignments.Add(NewVariableAssignments);
+		NewVariableAssignments->SetGraphConfig(const_cast<UMovieGraphConfig*>(InGraph));
+
+#if WITH_EDITOR
+		NewVariableAssignments->UpdateGraphVariableOverrides();
+#endif
+	
+		return NewVariableAssignments;
+	}
+
+	void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
+	{
+		if (!InRootGraph)
+		{
+			return;
+		}
+	
+		TSet<UMovieGraphConfig*> AllGraphs = {InRootGraph};
+		InRootGraph->GetAllContainedSubgraphs(AllGraphs);
+
+		// Add/update variable assignments for the graph on the job and all of its subgraphs
+		for (const UMovieGraphConfig* Graph : AllGraphs)
+		{
+			GetOrCreateJobVariableAssignmentsForGraph(Graph, InVariableAssignments, InAssignmentsOwner);
+		}
+
+		// Remove any stale variable assignments for graphs/subgraphs which are no longer part of the job
+		InVariableAssignments.RemoveAll([&AllGraphs](const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment)
+		{
+			return !AllGraphs.Contains(VariableAssignment->GetGraphConfig().LoadSynchronous());
+		});
+	}
+
+	UMovieGraphConfig* DuplicateConfigRecursive(UMovieGraphConfig* InGraphToDuplicate, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutDuplicatedGraphs)
+	{
+		UMovieGraphConfig* DuplicateConfig;
+
+		// Duplicate the graph. If the graph has been duplicated already, don't re-duplicate it, but continue updating variable assignments.
+		if (OutDuplicatedGraphs.Contains(InGraphToDuplicate))
+		{
+			DuplicateConfig = OutDuplicatedGraphs[InGraphToDuplicate];
+		}
+		else
+		{
+			// The transient package is used because graphs don't belong to the executor job usually (they belong to an asset package)
+			FObjectDuplicationParameters GraphDuplicationParams(InGraphToDuplicate, GetTransientPackage());
+			GraphDuplicationParams.DestName = FName(FString::Format(TEXT("{0}_Duplicate"), {InGraphToDuplicate->GetFName().ToString()}));
+			GraphDuplicationParams.FlagMask = RF_AllFlags & ~(RF_Standalone | RF_Transactional);
+			GraphDuplicationParams.ApplyFlags = RF_Transient;
+			DuplicateConfig = Cast<UMovieGraphConfig>(StaticDuplicateObjectEx(GraphDuplicationParams));
+			
+			OutDuplicatedGraphs.Add(InGraphToDuplicate, DuplicateConfig);
+		}
+
+		// Duplicate sub-graphs also.
+		for (const TObjectPtr<UMovieGraphNode>& Node : DuplicateConfig->GetNodes())
+		{
+			UMovieGraphSubgraphNode* SubgraphNode = Cast<UMovieGraphSubgraphNode>(Node);
+			if (!SubgraphNode)
+			{
+				continue;
+			}
+
+			// Only duplicate if the subgraph node has a graph asset assigned to it.
+			if (UMovieGraphConfig* SubgraphConfig = SubgraphNode->GetSubgraphAsset())
+			{
+				// Don't recurse into this graph if it was already duplicated. Check BOTH the keys (the original graph) AND value (the duplicated graph)
+				// to prevent recursion. Checking the key ensures that we only duplicate if this graph has never been encountered. Checking the value
+				// ensures that we don't re-duplicate a graph that has already been duplicated (the subgraph node was already updated).
+				bool bHasBeenDuplicated = false;
+				for (const TPair<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& DuplicateMapping : OutDuplicatedGraphs)
+				{
+					if ((DuplicateMapping.Key == SubgraphConfig) || (DuplicateMapping.Value == SubgraphConfig))
+					{
+						bHasBeenDuplicated = true;
+						break;
+					}
+				}
+				
+				if (!bHasBeenDuplicated)
+				{
+					DuplicateConfigRecursive(SubgraphConfig, OutDuplicatedGraphs);
+				}
+
+				// Update the subgraph node to use the duplicated graph. This should always be done, even if the graph was already duplicated (since
+				// a graph can be included as a subgraph in multiple locations).
+				if (const TObjectPtr<UMovieGraphConfig>* DuplicatedGraph = OutDuplicatedGraphs.Find(SubgraphConfig))
+				{
+					SubgraphNode->SetSubGraphAsset(*DuplicatedGraph);
+				}
+			}
+		}
+		
+		return DuplicateConfig;
+	}
 }
 
 //namespace UE

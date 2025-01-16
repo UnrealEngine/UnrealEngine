@@ -264,6 +264,11 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 			return A.RenderLayerIndex < B.RenderLayerIndex;
 		});
 
+		// Keep track of the render layer that media types were first found in
+		FString ImagesFirstFoundOnLayer;
+		FString ProResFirstFoundOnLayer;
+		FString AvidFirstFoundOnLayer;
+
 		// Add the images/videos for each render layer within the shot (only the first render layer may be considered depending on settings)
 		for (const TPair<FMovieGraphRenderDataIdentifier, FMovieGraphRenderLayerOutputData>& PassData : OutputData.RenderLayerData)
 		{
@@ -283,16 +288,18 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 				const bool bIsProResNode = NodeClass->GetName().Contains(TEXT("ProRes"), ESearchCase::CaseSensitive);
 				const bool bIsAvidNode = NodeClass->GetName().Contains(TEXT("Avid"), ESearchCase::CaseSensitive);
 				
-				// Don't continue to the next render layer if we're only getting files for one render layer
-				if (bIsImageNode && bFirstRenderLayerOnly_Images)
+				// Don't continue processing this node if the node's media type has already been found for this render layer. Note that the render
+				// layer name check is to allow media of the same category (eg, several image types like PNG and EXR) to be processed for a single
+				// render layer. This loop should process all nodes within the render layer.
+				if (bIsImageNode && bFirstRenderLayerOnly_Images && (!ImagesFirstFoundOnLayer.IsEmpty() && ImagesFirstFoundOnLayer != PassData.Key.LayerName))
 				{
 					continue;
 				}
-				if (bIsProResNode && bFirstRenderLayerOnly_ProRes)
+				if (bIsProResNode && bFirstRenderLayerOnly_ProRes && (!ProResFirstFoundOnLayer.IsEmpty() && ProResFirstFoundOnLayer != PassData.Key.LayerName))
 				{
 					continue;
 				}
-				if (bIsAvidNode && bFirstRenderLayerOnly_Avid)
+				if (bIsAvidNode && bFirstRenderLayerOnly_Avid && (!AvidFirstFoundOnLayer.IsEmpty() && AvidFirstFoundOnLayer != PassData.Key.LayerName))
 				{
 					continue;
 				}
@@ -308,6 +315,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 					
 					if (bIsImageNode)
 					{
+						ImagesFirstFoundOnLayer = PassData.Key.LayerName;
 						ImagesByExtension.FindOrAdd(Extension).Add(NodeFile);
 
 						// The render layer will contain a set of frame templated file paths, in addition to normal file paths. Determine if this
@@ -323,6 +331,15 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 					}
 					else
 					{
+						if (bIsProResNode)
+						{
+							ProResFirstFoundOnLayer = PassData.Key.LayerName;
+						}
+						else if (bIsAvidNode)
+						{
+							AvidFirstFoundOnLayer = PassData.Key.LayerName;
+						}
+						
 						VideosByExtension.FindOrAdd(Extension).Add(NodeFile);
 					}
 				}

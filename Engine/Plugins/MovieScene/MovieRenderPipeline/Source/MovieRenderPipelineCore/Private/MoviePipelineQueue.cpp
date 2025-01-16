@@ -5,70 +5,12 @@
 #include "MoviePipelineSetting.h"
 #include "LevelSequence.h"
 #include "MoviePipelineBlueprintLibrary.h"
+#include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 
 #include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineQueue)
-
-namespace UE::MovieGraph::Private
-{
-	/**
-	 * Gets the job variable assignments for a specific graph. Creates a new variable assignments container if one was not found for the given graph.
-	 * The owner of the variable assignments must be provided in case a new assignment needs to be created.
-	 */
-	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(
-		const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
-	{
-		for (TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
-		{
-			const TSoftObjectPtr<UMovieGraphConfig> SoftGraphConfig = VariableAssignment->GetGraphConfig();
-			if (SoftGraphConfig.Get() == InGraph)
-			{
-#if WITH_EDITOR
-				VariableAssignment->UpdateGraphVariableOverrides();
-#endif
-				
-				return VariableAssignment;
-			}
-		}
-
-		// Create the variable assignments container if it wasn't found
-		TObjectPtr<UMovieJobVariableAssignmentContainer> NewVariableAssignments = NewObject<UMovieJobVariableAssignmentContainer>(InAssignmentsOwner);
-		InVariableAssignments.Add(NewVariableAssignments);
-		NewVariableAssignments->SetGraphConfig(const_cast<UMovieGraphConfig*>(InGraph));
-
-#if WITH_EDITOR
-		NewVariableAssignments->UpdateGraphVariableOverrides();
-#endif
-	
-		return NewVariableAssignments;
-	}
-
-	/** Refreshes the variable assignments for the given graph and its associated subgraphs. */
-	void RefreshVariableAssignments(UMovieGraphConfig* InRootGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner)
-	{
-		if (!InRootGraph)
-		{
-			return;
-		}
-	
-		TSet<UMovieGraphConfig*> AllGraphs = {InRootGraph};
-		InRootGraph->GetAllContainedSubgraphs(AllGraphs);
-
-		// Add/update variable assignments for the graph on the job and all of its subgraphs
-		for (const UMovieGraphConfig* Graph : AllGraphs)
-		{
-			GetOrCreateJobVariableAssignmentsForGraph(Graph, InVariableAssignments, InAssignmentsOwner);
-		}
-
-		// Remove any stale variable assignments for graphs/subgraphs which are no longer part of the job
-		InVariableAssignments.RemoveAll([&AllGraphs](const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment)
-		{
-			return !AllGraphs.Contains(VariableAssignment->GetGraphConfig().LoadSynchronous());
-		});
-	}
-}
 
 UMoviePipelineQueue::UMoviePipelineQueue()
 	: QueueSerialNumber(0)
@@ -298,7 +240,7 @@ TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& UMoviePipelineExecutor
 
 void UMoviePipelineExecutorJob::RefreshAllVariableAssignments()
 {
-	UE::MovieGraph::Private::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this);
+	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this);
 
 	// Notify all shots that they should refresh their assignments as well (this could be needed, for example, when the primary graph preset changes)
 	for (TObjectPtr<UMoviePipelineExecutorShot>& ShotJob : ShotInfo)
@@ -362,7 +304,7 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorJob::GetOrCreateJobV
 {
 	if (InGraph)
 	{
-		return UE::MovieGraph::Private::GetOrCreateJobVariableAssignmentsForGraph(InGraph, GraphVariableAssignments, this);
+		return MoviePipeline::GetOrCreateJobVariableAssignmentsForGraph(InGraph, GraphVariableAssignments, this);
 	}
 
 	return nullptr;
@@ -425,7 +367,7 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorShot::GetOrCreateJob
 {
 	if (InGraph)
 	{
-		return UE::MovieGraph::Private::GetOrCreateJobVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments, this);
+		return MoviePipeline::GetOrCreateJobVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments, this);
 	}
 
 	return nullptr;
@@ -545,14 +487,14 @@ TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& UMoviePipelineExecutor
 
 void UMoviePipelineExecutorShot::RefreshAllVariableAssignments()
 {
-	UE::MovieGraph::Private::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this);
+	MoviePipeline::RefreshVariableAssignments(GraphPreset.LoadSynchronous(), GraphVariableAssignments, this);
 
 	// Refresh the associated primary graph variable override assignments as well
 	if (const UMoviePipelineExecutorJob* PrimaryJob = GetTypedOuter<UMoviePipelineExecutorJob>())
 	{
 		if (UMovieGraphConfig* PrimaryGraph = PrimaryJob->GetGraphPreset())
 		{
-			UE::MovieGraph::Private::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this);
+			MoviePipeline::RefreshVariableAssignments(PrimaryGraph, PrimaryGraphVariableAssignments, this);
 		}
 	}
 }

@@ -75,6 +75,11 @@ public:
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category="Movie Render Pipeline")
 	TSoftObjectPtr<UMovieGraphConfig> DefaultGraph;
 
+	// TODO: Delete this once there's a full Settings dialog for Quick Render
+	/** The graph that quick renders will use. */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category="Movie Render Pipeline")
+	TSoftObjectPtr<UMovieGraphConfig> DefaultQuickRenderGraph;
+
 	/**
 	* The settings specified here will automatically be added to a Movie Pipeline Primary Configuration when using the UI. 
 	* This does not apply to scripting and does not apply to runtime. It is only a convenience function so that when a job is
@@ -89,4 +94,7 @@ public:
 public:
 	/** Gets the path to the default graph asset supplied by MRQ. */
 	static FSoftObjectPath GetDefaultGraphPath();
+
+	/** Gets the path to the default quick render graph asset supplied by MRQ. */
+	static FSoftObjectPath GetDefaultQuickRenderGraphPath();
 };

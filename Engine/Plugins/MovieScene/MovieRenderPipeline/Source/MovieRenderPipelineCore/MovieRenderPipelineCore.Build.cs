@@ -26,6 +26,7 @@ public class MovieRenderPipelineCore : ModuleRules
 				"OpenColorIOWrapper",
 				"ImageCore",
 				"ChaosClothAssetEngine",
+				"Renderer",
 			}
 		);
 

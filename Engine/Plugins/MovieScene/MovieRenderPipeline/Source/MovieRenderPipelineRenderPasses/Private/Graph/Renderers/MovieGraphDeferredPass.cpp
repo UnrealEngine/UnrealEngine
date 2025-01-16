@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/Renderers/MovieGraphDeferredPass.h"
+#include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/MovieGraphDataTypes.h"
@@ -285,6 +286,15 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 		 
 		// Construct a View to go within this family.
 		FSceneView* NewView = CreateSceneView(SceneViewInitOptions, ViewFamily, CameraInfo);
+
+		// Viewport-look mode may need to apply additional customizations to the view
+#if WITH_EDITOR
+		constexpr bool bExactMatch = true;
+		if (const UMovieGraphApplyViewportLookNode* ViewportLookNode = InTimeData.EvaluatedConfig->GetSettingForBranch<UMovieGraphApplyViewportLookNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch))
+		{
+			ViewportLookNode->UpdateSceneView(NewView);
+		}
+#endif	// WITH_EDITOR
 		
 		// Then apply Movie Render Queue specific overrides to the ViewFamily, and then to the SceneView.
 		ApplyMovieGraphOverridesToViewFamily(ViewFamily, ViewFamilyInitData);

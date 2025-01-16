@@ -71,6 +71,8 @@ public class MovieRenderPipelineEditor : ModuleRules
 				"ApplicationCore",
 				"KismetWidgets",
 				"BlueprintGraph",
+				"OpenColorIO",
+				"OpenColorIOEditor",
 				"Imath",		// This and UEOpenExr are only required for use of UMovieGraphImageSequenceOutputNode. Ideally these are refactored
 				"UEOpenExr",	// out of the ImageSequenceOutputNode header at some point so these dependencies can be removed.
 			}

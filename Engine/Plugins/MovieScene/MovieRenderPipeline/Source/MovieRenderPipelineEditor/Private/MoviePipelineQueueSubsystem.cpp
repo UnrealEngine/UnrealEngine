@@ -89,7 +89,7 @@ bool UMoviePipelineQueueSubsystem::IsQueueDirty() const
 	return bHasNoQueueOrigin || Queue->IsDirty();
 }
 
-UMoviePipelineExecutorBase* UMoviePipelineQueueSubsystem::RenderQueueWithExecutor(TSubclassOf<UMoviePipelineExecutorBase> InExecutorType)
+UMoviePipelineExecutorBase* UMoviePipelineQueueSubsystem::RenderQueueInstanceWithExecutor(UMoviePipelineQueue* InQueue, TSubclassOf<UMoviePipelineExecutorBase> InExecutorType)
 {
 	if(!ensureMsgf(!IsRendering(), TEXT("RenderQueueWithExecutor cannot be called while already rendering!")))
 	{
@@ -97,11 +97,25 @@ UMoviePipelineExecutorBase* UMoviePipelineQueueSubsystem::RenderQueueWithExecuto
 	}
 
 	ActiveExecutor = NewObject<UMoviePipelineExecutorBase>(this, InExecutorType);
-	RenderQueueWithExecutorInstance(ActiveExecutor);
+
+	if (InQueue)
+	{
+		RenderQueueInstanceWithExecutorInstance(InQueue, ActiveExecutor);
+	}
+	else
+	{
+		RenderQueueWithExecutorInstance(ActiveExecutor);
+	}
+	
 	return ActiveExecutor;
 }
 
-void UMoviePipelineQueueSubsystem::RenderQueueWithExecutorInstance(UMoviePipelineExecutorBase* InExecutor)
+UMoviePipelineExecutorBase* UMoviePipelineQueueSubsystem::RenderQueueWithExecutor(TSubclassOf<UMoviePipelineExecutorBase> InExecutorType)
+{
+	return RenderQueueInstanceWithExecutor(nullptr, InExecutorType);
+}
+
+void UMoviePipelineQueueSubsystem::RenderQueueInstanceWithExecutorInstance(UMoviePipelineQueue* InQueue, UMoviePipelineExecutorBase* InExecutor)
 {
 	if (!ensureMsgf(!IsRendering(), TEXT("RenderQueueWithExecutor cannot be called while already rendering!")))
 	{
@@ -123,7 +137,12 @@ void UMoviePipelineQueueSubsystem::RenderQueueWithExecutorInstance(UMoviePipelin
 
 	ActiveExecutor = InExecutor;
 	ActiveExecutor->OnExecutorFinished().AddUObject(this, &UMoviePipelineQueueSubsystem::OnExecutorFinished);
-	ActiveExecutor->Execute(GetQueue());
+	ActiveExecutor->Execute(InQueue);
+}
+
+void UMoviePipelineQueueSubsystem::RenderQueueWithExecutorInstance(UMoviePipelineExecutorBase* InExecutor)
+{
+	RenderQueueInstanceWithExecutorInstance(GetQueue(), InExecutor);
 }
 
 void UMoviePipelineQueueSubsystem::OnSequencerContextBinding(bool& bAllowBinding)

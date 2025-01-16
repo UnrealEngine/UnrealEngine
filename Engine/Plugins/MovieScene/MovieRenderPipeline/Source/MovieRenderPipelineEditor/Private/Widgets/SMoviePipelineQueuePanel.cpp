@@ -8,6 +8,7 @@
 #include "Widgets/MoviePipelineWidgetConstants.h"
 #include "SMoviePipelineQueueEditor.h"
 #include "SMoviePipelineConfigPanel.h"
+#include "MovieRenderPipelineEditorUtils.h"
 #include "MovieRenderPipelineSettings.h"
 #include "MovieRenderPipelineStyle.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
@@ -277,44 +278,16 @@ UE_ENABLE_OPTIMIZATION_SHIP
 
 FReply SMoviePipelineQueuePanel::OnRenderLocalRequested()
 {
-	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-	check(Subsystem);
-
-	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-	TSubclassOf<UMoviePipelineExecutorBase> ExecutorClass = ProjectSettings->DefaultLocalExecutor.TryLoadClass<UMoviePipelineExecutorBase>();
-
-	// OnRenderLocalRequested should only get called if IsRenderLocalEnabled() returns true, meaning there's a valid class.
-	check(ExecutorClass != nullptr);
-	Subsystem->RenderQueueWithExecutor(ExecutorClass);
-
-	constexpr bool bIsLocal = true;
-	FMoviePipelineTelemetry::SendRendersRequestedTelemetry(bIsLocal, Subsystem->GetQueue()->GetJobs());
+	UE::MovieRenderPipelineEditor::Private::PerformLocalRender();
 	
 	return FReply::Handled();
 }
 
 bool SMoviePipelineQueuePanel::IsRenderLocalEnabled() const
 {
-	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-	check(Subsystem);
-
-	const UMovieRenderPipelineProjectSettings* ProjectSettings = GetDefault<UMovieRenderPipelineProjectSettings>();
-	const bool bHasExecutor = ProjectSettings->DefaultLocalExecutor.TryLoadClass<UMoviePipelineExecutorBase>() != nullptr;
-	const bool bNotRendering = !Subsystem->IsRendering();
 	const bool bConfigWindowIsOpen = WeakEditorWindow.IsValid();
 
-	bool bAtLeastOneJobAvailable = false;
-	for (UMoviePipelineExecutorJob* Job : Subsystem->GetQueue()->GetJobs())
-	{
-		if (!Job->IsConsumed() && Job->IsEnabled())
-		{
-			bAtLeastOneJobAvailable = true;
-			break;
-		}
-	}
-
-	const bool bWorldIsActive = GEditor->IsPlaySessionInProgress();
-	return bHasExecutor && bNotRendering && bAtLeastOneJobAvailable && !bWorldIsActive && !bConfigWindowIsOpen;
+	return UE::MovieRenderPipelineEditor::Private::CanPerformLocalRender() && !bConfigWindowIsOpen;
 }
 
 FReply SMoviePipelineQueuePanel::OnRenderRemoteRequested()

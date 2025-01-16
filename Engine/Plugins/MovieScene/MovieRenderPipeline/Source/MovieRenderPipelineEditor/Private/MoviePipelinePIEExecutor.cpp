@@ -371,7 +371,6 @@ void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 	FEditorDelegates::EndPIE.RemoveAll(this);
 
 	CachedOutputDataParams = FMoviePipelineOutputData();
-	UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline);
 
 	// Only call Shutdown if the pipeline hasn't been finished.
 	if (ActiveMoviePipeline && ActiveMoviePipeline->GetPipelineState() != EMovieRenderPipelineState::Finished)
@@ -382,10 +381,16 @@ void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 		ActiveMoviePipeline->Shutdown(true);
 		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelinePIEExecutor: Stalling finished, pipeline has shut down."));
 	}
-	if (PipelineAsLegacy)
+
+	// Cache off the output data so we can use it in DelayedFinishNotification, at which point ActiveMoviePipeline is null.	
+	if (UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline))
 	{
-		// Cache this off so we can use it in DelayedFinishNotification, at which point ActiveMoviePipeline is null.
 		CachedOutputDataParams = PipelineAsLegacy->GetOutputDataParams();
+	}
+	else if (UMovieGraphPipeline* GraphPipeline = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
+	{
+		// We only set GraphData for the graph pipeline
+		CachedOutputDataParams.GraphData = GraphPipeline->GetGeneratedOutputData();
 	}
 
 	// We need to null out this reference this frame, otherwise we try to hold onto a PIE
