@@ -12,7 +12,7 @@
  * Having a cloth factory allows the cloth asset to be created from the Editor's menus.
  */
 UCLASS(Experimental)
-class UChaosClothAssetFactory : public UFactory
+class CHAOSCLOTHASSETTOOLS_API UChaosClothAssetFactory : public UFactory
 {
 	GENERATED_BODY()
 public:
