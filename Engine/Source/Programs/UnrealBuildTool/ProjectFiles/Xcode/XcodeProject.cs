@@ -228,9 +228,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public Metadata(DirectoryReference ProductDirectory, DirectoryReference XcodeProject, ConfigHierarchy Ini, bool bSupportsMac, bool bSupportsIOSOrTVOS, ILogger Logger)
 		{
-			DirectoryReference ResourceFolder = DirectoryReference.Combine(Unreal.EngineDirectory, "Build/Mac/Resources/");
 			if (bSupportsMac)
 			{
+				DirectoryReference ResourceFolder = DirectoryReference.Combine(Unreal.EngineDirectory, "Build/Mac/Resources/");
+	
 				// All editor use template plist which is just a copy of default info.plist, user should not need to modify or change this
 				// TEMP: currently cooked editor (e.g. QAGCookedEditor) uses this hardcoded file too, we should find a way to expose this in Game/Config/DefaultEngine.ini
 				PlistFiles[MetadataPlatform.MacEditor] = new MetadataItem(ProductDirectory, XcodeProject, Ini,
@@ -289,6 +290,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 			if (bSupportsIOSOrTVOS)
 			{
+				DirectoryReference ResourceFolder = DirectoryReference.Combine(Unreal.EngineDirectory, "Build/IOS/Resources/");
+
 				// Try Premade first
 				PlistFiles[MetadataPlatform.IOS] = new MetadataItem(ProductDirectory, XcodeProject, Ini,
 					"PremadeIOSPlist",
