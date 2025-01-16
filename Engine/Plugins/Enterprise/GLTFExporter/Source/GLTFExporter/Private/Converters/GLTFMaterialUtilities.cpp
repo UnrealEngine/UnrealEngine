@@ -733,8 +733,8 @@ FGLTFImportMaterialMatchMakingHelper::FGLTFImportMaterialMatchMakingHelper(FGLTF
 			}
 		}
 #endif
-#endif
 	}
+#endif
 }
 
 bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, float& OutValue)
