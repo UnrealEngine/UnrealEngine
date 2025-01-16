@@ -28,6 +28,7 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 	AnsiPath << InPath;
 
 	FEventLoop Loop;
+	Loop.SetFailTimeout(InTimeOutMs);
 
 	for (int32& Result : OutResults)
 	{
@@ -44,7 +45,12 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 			});
 
 		uint64 Cycles = FPlatformTime::Cycles64();
-		while (Loop.Tick(InTimeOutMs) != 0);
+		
+		while (Loop.Tick(InTimeOutMs) != 0)
+		{
+
+		}
+
 		Cycles = FPlatformTime::Cycles64() - Cycles;
 
 		Result = Ok ? int32(Cycles) : -1;
@@ -54,7 +60,9 @@ void LatencyTest(FAnsiStringView InUrl, FStringView InPath, uint32 InTimeOutMs, 
 	for (int32& Result : OutResults)
 	{
 		if (Result == -1)
+		{
 			continue;
+		}
 
 		Result = int32((int64(Result) * 1000) / Freq);
 	}
