@@ -38,7 +38,7 @@ namespace EPerforceState
 		/** File is marked for delete */
 		MarkedForDelete	= 8,
 
-		/** Not under client root */
+		/** Not under client root or in client view */
 		NotUnderClientRoot	= 9,
 
 		/** Opened for branch */
