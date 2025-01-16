@@ -30,7 +30,7 @@ void UTG_Expression_Transform::Evaluate(FTG_EvaluationContext* InContext)
 	};
 
 	T_Transform::CellParameter CellParam{
-		.Zoom = Zoom,
+		.Zoom = Zoom * 0.01f,
 		.StretchToFit = StretchToFit,
 		.Spacing = Spacing,
 		.Stagger = {(StaggerOffset * StaggerHorizontally), (StaggerOffset * (1 - StaggerHorizontally))},

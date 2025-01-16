@@ -58,12 +58,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", UIMin = "-180", ClampMin = "-180", UIMax = "180", ClampMax = "180", Delta = "1", Units="Degrees"))
 	float									Rotation = 0;
 
-	// Uniform scaling of the cell aka the zoom effect:
-	// -1 => Zoom OUT => scale so that entire image fits in 1 pixel of the cell 
-	// 0 =>  No Zoom  => scale of 1 Source image completely visible in the cell
-	// +1 => Zoom IN  => scale so that one pixel of the source fills the cell 
-	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", UIMin = "-1.0", ClampMin = "-1.0", UIMax = "1.0", ClampMax = "1.0", Multiple = "0.001"))
-	float									Zoom = 0.0f;
+	// Uniform scaling of the image within the tiled cell.
+	// Value is a percentage, default value is 100% meaning the image fully fill the cell:
+	// Zoom out with value in the range [0,100]
+	// Zoom in with value above 100%
+	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", UIMin = "0", ClampMin = "0", UIMax = "100", ClampMax = "100000", Multiple = "1", Delta = "1", Units="Percent"))
+	float									Zoom = 100.0f;
 
 	// Keep the AspectRatio of the source image (0) or stretch to fit the cell rectangle (1)
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Setting", DisplayName = "Stretch to fit", UIMin = "0.0", ClampMin = "0.0", UIMax = "1.0", ClampMax = "1.0", Multiple = "0.01"))

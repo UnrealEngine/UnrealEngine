@@ -127,7 +127,7 @@ float4 FSH_TransformBlit(float2 uv : TEXCOORD0) : SV_Target0
 	float2 spacedCellPos = ( (cellPos - cellTilePos) - spacing * 0.5) / (1 - spacing);
 
 	// and a last scaling to apply the zoom control
-	float scaling = lerp((exp(log(rcp(2 * length(pixelSize))) * (-Zoom))), (1 - Zoom), (Zoom >= 0)); 
+	float scaling = rcp(max(length(pixelSize), Zoom)); 
 	spacedCellPos = ((spacedCellPos * 2 - 1) * scaling) * 0.5 + 0.5;
 
 	// Eval the cell grid masked  for debug
