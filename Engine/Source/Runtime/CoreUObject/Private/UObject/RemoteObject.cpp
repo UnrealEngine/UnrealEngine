@@ -46,7 +46,7 @@ public:
 		return nullptr;
 	}
 
-	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId Id, FRemoteServerId OwnerServerId = FRemoteServerId())
+	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId Id, FRemoteServerId ResidentServerId = FRemoteServerId())
 	{
 		using namespace UE::RemoteObject::Handle;
 
@@ -56,7 +56,7 @@ public:
 		{
 			Stub = new FRemoteObjectStub();
 			Stub->Id = Id;
-			Stub->RemoteServerId = OwnerServerId.IsValid() ? OwnerServerId : Id.GetServerId();
+			Stub->ResidentServerId = ResidentServerId.IsValid() ? ResidentServerId : Id.GetServerId();
 		}		
 		return Stub;
 	}
@@ -71,7 +71,7 @@ public:
 		{
 			Stub = new FRemoteObjectStub(Object);
 		}
-		Stub->RemoteServerId = DestinationServerId;
+		Stub->ResidentServerId = DestinationServerId;
 		FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 		checkf(ObjectItem, TEXT("Attempting to get a serial number for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
 		Stub->SerialNumber = ObjectItem->SerialNumber;
@@ -126,9 +126,9 @@ void InitRemoteObjects()
 	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::WaitForServersToSync);
 }
 
-void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId)
+void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId)
 {
-	ObjectMaps->FindOrAddRemoteObjectStub(ObjectId, OwnerServerId);
+	ObjectMaps->FindOrAddRemoteObjectStub(ObjectId, ResidentServerId);
 }
 
 void RegisterSharedObject(UObject* Object)
@@ -263,7 +263,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 
 		UObject* Outer = Object ? Object->GetOuter() : StaticFindObjectFastInternal(Stub->OuterId);
 
-		MigrateObjectFromRemoteServer(Stub->Id, Stub->RemoteServerId, Outer);
+		MigrateObjectFromRemoteServer(Stub->Id, Stub->ResidentServerId, Outer);
 
 		// if running transactionally, we will have aborted and not reached here
 
@@ -294,7 +294,7 @@ bool RequestObject(const FRemoteObjectStub* Stub)
 
 	if (bRemoteObject)
 	{
-		RequestObjectData(Stub->Id, Stub->RemoteServerId, GetGlobalServerId());
+		RequestObjectData(Stub->Id, Stub->ResidentServerId, GetGlobalServerId());
 	}
 
 	return !bRemoteObject;

@@ -434,18 +434,18 @@ void MigrateObjectToRemoteServerWithExplicitPriority(uint32 RequestToken, FRemot
 			UE_LOG(LogRemoteObject, Verbose, TEXT("    : MigrateObjectToRemoteServer(%u) did not find obj %s (also no stub)"), RequestToken,*ObjectId.ToString());
 		}
 
-		FRemoteServerId CurrentOwnerServerId = RemoteObjectStub ? RemoteObjectStub->RemoteServerId : ObjectId.GetServerId();
-		checkf(CurrentOwnerServerId != GetGlobalServerId(), TEXT("PeerId:%s attempting to forward request for object %s to PeerId:%s but object location is unknown"), 
+		FRemoteServerId CurrentResidentServerId = RemoteObjectStub ? RemoteObjectStub->ResidentServerId : ObjectId.GetServerId();
+		checkf(CurrentResidentServerId != GetGlobalServerId(), TEXT("PeerId:%s attempting to forward request for object %s to PeerId:%s but object location is unknown"), 
 			*GetGlobalServerId().ToString(), *ObjectId.ToString(), *DestinationServerId.ToString());
 
-		if (CurrentOwnerServerId != DestinationServerId)
+		if (CurrentResidentServerId != DestinationServerId)
 		{
-			UE_LOG(LogRemoteObject, Verbose, TEXT("    : MigrateObjectToRemoteServer(%u) forwarding request (we believe %s owns the Object)"), RequestToken, *CurrentOwnerServerId.ToString());
-			GTransferQueue.RequestRemoteObject(RequestToken, RequestPriority, ObjectId, CurrentOwnerServerId, DestinationServerId);
+			UE_LOG(LogRemoteObject, Verbose, TEXT("    : MigrateObjectToRemoteServer(%u) forwarding request (we believe %s owns the Object)"), RequestToken, *CurrentResidentServerId.ToString());
+			GTransferQueue.RequestRemoteObject(RequestToken, RequestPriority, ObjectId, CurrentResidentServerId, DestinationServerId);
 		}
 		else
 		{
-			UE_LOG(LogRemoteObject, Verbose, TEXT("    : MigrateObjectToRemoteServer(%u) denying request %s (we believe %s already has the Object)"), RequestToken, *ObjectId.ToString(), *CurrentOwnerServerId.ToString());
+			UE_LOG(LogRemoteObject, Verbose, TEXT("    : MigrateObjectToRemoteServer(%u) denying request %s (we believe %s already has the Object)"), RequestToken, *ObjectId.ToString(), *CurrentResidentServerId.ToString());
 			RemoteObjectDeniedTransferDelegate.Execute(RequestToken, ObjectId, DestinationServerId);
 		}
 	}
@@ -818,7 +818,7 @@ FRemoteObjectReference::FRemoteObjectReference(const FObjectPtr& Ptr)
 		}
 		else if (UE::RemoteObject::Handle::FRemoteObjectStub* Stub = UE::RemoteObject::Private::FindRemoteObjectStub(ObjectId))
 		{
-			ServerId = Stub->RemoteServerId;
+			ServerId = Stub->ResidentServerId;
 		}
 	}
 }

@@ -38,8 +38,8 @@ namespace UE::RemoteObject::Handle
 		/** SerialNumber this object had on this server */
 		int32 SerialNumber = 0;
 
-		/** Server id that currently owns the object */
-		FRemoteServerId RemoteServerId;
+		/** Server id that where the object currently resides */
+		FRemoteServerId ResidentServerId;
 
 		FRemoteObjectStub() = default;
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
