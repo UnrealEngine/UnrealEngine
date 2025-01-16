@@ -4,7 +4,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "ICurveEditorModule.h"
 #include "Extensions/CurveEditorFocusExtension.h"
-#include "Extensions/TweenEditorExtension.h"
+#include "Extensions/Tweening/TweenEditorExtension.h"
 #include "CurveEditorToolCommands.h"
 #include "Tools/CurveEditorTransformTool.h"
 #include "Tools/CurveEditorRetimeTool.h"
@@ -122,7 +122,7 @@ TSharedRef<ICurveEditorExtension> FCurveEditorToolsModule::CreateFocusExtension(
 
 TSharedRef<ICurveEditorExtension> FCurveEditorToolsModule::CreateTweenExtension(TWeakPtr<FCurveEditor> InCurveEditor)
 {
-	return MakeShared<UE::CurveEditor::FTweenEditorExtension>(InCurveEditor);
+	return MakeShared<UE::CurveEditorTools::FTweenEditorExtension>(InCurveEditor);
 }
 
 TUniquePtr<ICurveEditorToolExtension> FCurveEditorToolsModule::CreateTransformToolExtension(TWeakPtr<FCurveEditor> InCurveEditor)

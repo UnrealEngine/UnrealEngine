@@ -12,6 +12,12 @@ FCurveTweenModel::FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, con
 	, WeakCurveEditor(InWeakCurveEditor)
 {}
 
+bool FCurveTweenModel::HasAnythingToBlend() const
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	return CurveEditor && !CurveEditor->GetSelection().IsEmpty();
+}
+
 void FCurveTweenModel::StartBlendOperation()
 {
 	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();

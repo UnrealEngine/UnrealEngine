@@ -35,75 +35,79 @@ static int32 GetIndex(const TArray<FKeyPosition>& Keys, double Time)
 	return Index;
 }
 
-static TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> ComputeKeyMap(const FCurveEditor& InCurveEditor)
+static void AppendKeyArray(
+	const FCurveEditor& InCurveEditor,
+	const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> KeysToBlend,
+	TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray>& OutKeyMap
+	)
 {
-	using FContiguousKeysArray = FContiguousKeyMapping::FContiguousKeysArray;
-	
-	TArray<FKeyHandle> AllKeyHandles;
-	TArray<FKeyPosition> AllKeyPositions;
-
-	TArray<FKeyHandle> SelectedKeyHandles;
-	TArray<FKeyPosition> SelectedKeyPositions;
-
-	const TMap<FCurveModelID, FKeyHandleSet>& SelectionKeyMap = InCurveEditor.Selection.GetAll();
-
-	TArray<int32> ContiguousKeyIndices;
-
-	TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> KeyMap;
-	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : SelectionKeyMap)
+	if (const FCurveModel* Curve = InCurveEditor.FindCurve(InCurveId))
 	{
-		if (const FCurveModel* Curve = InCurveEditor.FindCurve(Pair.Key))
+		TArray<FKeyHandle> AllKeyHandles;
+		Curve->GetKeys(
+			TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(),
+			AllKeyHandles
+			);
+		
+		TArray<FKeyPosition> AllKeyPositions;
+		AllKeyPositions.SetNum(AllKeyHandles.Num());
+		Curve->GetKeyPositions(AllKeyHandles, AllKeyPositions);
+
+		// Get all the selected keys
+		TArray<FKeyPosition> KeyPositions;
+		KeyPositions.SetNum(KeysToBlend.Num());
+		Curve->GetKeyPositions(KeysToBlend, KeyPositions);
+
+		FContiguousKeyMapping::FContiguousKeysArray& KeyArray = OutKeyMap.Add(
+			InCurveId, FContiguousKeyMapping::FContiguousKeysArray(AllKeyHandles, AllKeyPositions)
+			);
+
+		TArray<int32> SelectedIndices;
+		for (int32 Index = 0; Index < KeyPositions.Num(); ++Index)
 		{
-			AllKeyHandles.Reset();
-			Curve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), AllKeyHandles);
-			AllKeyPositions.SetNum(AllKeyHandles.Num());
-			Curve->GetKeyPositions(AllKeyHandles, AllKeyPositions);
-			SelectedKeyHandles.Reset(Pair.Value.Num());
-			SelectedKeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
-
-			// Get all the selected keys
-			SelectedKeyPositions.SetNum(SelectedKeyHandles.Num());
-			Curve->GetKeyPositions(SelectedKeyHandles, SelectedKeyPositions);
-
-			ContiguousKeyIndices.Reset();
-			FContiguousKeysArray& KeyArray = KeyMap.Add(Pair.Key, FContiguousKeysArray(AllKeyHandles, AllKeyPositions));
-
-			TArray<int32> SelectedIndices;
-			for (int32 Index = 0; Index < SelectedKeyPositions.Num(); ++Index)
+			int32 AllKeysIndex = GetIndex(AllKeyPositions, KeyPositions[Index].InputValue);
+			SelectedIndices.Add(AllKeysIndex);
+		}
+		SelectedIndices.Sort();
+		
+		TArray<int32> ContiguousKeyIndices;
+		for(int32 AllKeysIndex: SelectedIndices)
+		{
+			if (ContiguousKeyIndices.Num() > 0) //see if this key is next to the previous one
 			{
-				int32 AllKeysIndex = GetIndex(AllKeyPositions, SelectedKeyPositions[Index].InputValue);
-				SelectedIndices.Add(AllKeysIndex);
-			}
-			SelectedIndices.Sort();
-			for(int32 AllKeysIndex: SelectedIndices)
-			{
-				if (ContiguousKeyIndices.Num() > 0) //see if this key is next to the previous one
-				{
-					if (ContiguousKeyIndices[ContiguousKeyIndices.Num() - 1] + 1 == AllKeysIndex)
-					{
-						ContiguousKeyIndices.Add(AllKeysIndex);
-					}
-					else //not contiguous, so need to add to the OutKeyMap
-					{
-						//now start new set with the new index
-						KeyArray.Add(ContiguousKeyIndices);
-						ContiguousKeyIndices.Reset();
-						ContiguousKeyIndices.Add(AllKeysIndex);
-					}
-				}
-				else//first key in this set so just add
+				if (ContiguousKeyIndices[ContiguousKeyIndices.Num() - 1] + 1 == AllKeysIndex)
 				{
 					ContiguousKeyIndices.Add(AllKeysIndex);
 				}
+				else //not contiguous, so need to add to the OutKeyMap
+				{
+					//now start new set with the new index
+					KeyArray.Add(ContiguousKeyIndices);
+					ContiguousKeyIndices.Reset();
+					ContiguousKeyIndices.Add(AllKeysIndex);
+				}
 			}
-			if (ContiguousKeyIndices.Num() > 0)
+			else//first key in this set so just add
 			{
-				KeyArray.Add(ContiguousKeyIndices);
-				ContiguousKeyIndices.Reset();
+				ContiguousKeyIndices.Add(AllKeysIndex);
 			}
 		}
+		if (ContiguousKeyIndices.Num() > 0)
+		{
+			KeyArray.Add(ContiguousKeyIndices);
+			ContiguousKeyIndices.Reset();
+		}
 	}
-	
+}
+
+static TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> ComputeKeyMap(const FCurveEditor& InCurveEditor)
+{
+	const TMap<FCurveModelID, FKeyHandleSet>& SelectionKeyMap = InCurveEditor.Selection.GetAll();
+	TMap<FCurveModelID, FContiguousKeyMapping::FContiguousKeysArray> KeyMap;
+	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : SelectionKeyMap)
+	{
+		AppendKeyArray(InCurveEditor, Pair.Key, Pair.Value.AsArray(), KeyMap);
+	}
 	return KeyMap;
 }
 
@@ -148,4 +152,9 @@ void FContiguousKeyMapping::FContiguousKeysArray::Add(const TArray<int32>& InCon
 FContiguousKeyMapping::FContiguousKeyMapping(const FCurveEditor& InCurveEditor)
 	: KeyMap(ComputeKeyMap(InCurveEditor))
 {}
+
+void FContiguousKeyMapping::Append(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeysToBlend)
+{
+	AppendKeyArray(InCurveEditor, InCurveId, InKeysToBlend, KeyMap);
+}
 }

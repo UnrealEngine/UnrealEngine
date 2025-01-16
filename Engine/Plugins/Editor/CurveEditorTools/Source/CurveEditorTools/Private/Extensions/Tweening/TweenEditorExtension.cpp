@@ -2,15 +2,16 @@
 
 #include "TweenEditorExtension.h"
 
+#include "ContextAwareTweeningModel.h"
+#include "CurveEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "ICurveEditorModule.h"
 #include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
-#include "Widgets/MVC/Models/CurveTweenModel.h"
+#include "Misc/Optional.h"
 #include "Widgets/MVC/Models/TransactionalTweenModelProxy.h"
 #include "Widgets/MVC/TweenToolbarController.h"
 
-namespace UE::CurveEditor
+namespace UE::CurveEditorTools
 {
 FTweenEditorExtension::FTweenEditorExtension(TWeakPtr<FCurveEditor> InCurveEditor)
 	: WeakCurveEditor(InCurveEditor)
@@ -71,9 +72,11 @@ bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommand
 	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin(); ensure(CurveEditorPin))
 	{
 		using namespace TweeningUtilsEditor;
-		const TSharedRef<TTransactionalTweenModelProxy<FCurveTweenModel>> TweenModel = MakeShared<TTransactionalTweenModelProxy<FCurveTweenModel>>(
-			WeakCurveEditor,
-			BlendFunctionContainer->GetFunction(0).ToSharedRef()
+		using FModel = FContextAwareTweeningModel;
+
+		const TSharedRef<ITweenFunction> InitialFunction = BlendFunctionContainer->GetFunction(0).ToSharedRef();
+		const TSharedRef<TTransactionalTweenModelProxy<FModel>> TweenModel = MakeShared<TTransactionalTweenModelProxy<FModel>>(
+			WeakCurveEditor, InitialFunction
 			);
 		TweenControllers.Emplace(TweenModel, InCommandList, BlendFunctionContainer);
 		return true;

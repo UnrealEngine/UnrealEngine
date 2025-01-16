@@ -6,23 +6,20 @@
 #include "Templates/SharedPointer.h"
 #include "TweenModel.h"
 
-namespace UE::TweeningUtilsEditor
-{
-	class ITweenFunction;
-}
-
 class FCurveEditor;
 
 namespace UE::TweeningUtilsEditor
 {
+class ITweenFunction;
+	
 /** Base class for models that want to implement BlendValues based off of some injectable ITweenFunction. */
 class FFunctionBasedTweenModel : public FTweenModel
 {
 public:
 
-	explicit FFunctionBasedTweenModel(const TSharedRef<ITweenFunction>& InTweenFunction) : TweenFunction(InTweenFunction) {}
+	explicit FFunctionBasedTweenModel(const TSharedRef<ITweenFunction>& InInitialFunction) : TweenFunction(InInitialFunction) {}
 
-	void SetTweenFunction(const TSharedRef<ITweenFunction>& InTweenFunction) { TweenFunction = InTweenFunction; }
+	virtual void SetTweenFunction(const TSharedRef<ITweenFunction>& InTweenFunction) { TweenFunction = InTweenFunction; }
 	const TSharedRef<ITweenFunction>& GetTweenFunction() const { return TweenFunction; }
 	
 private:

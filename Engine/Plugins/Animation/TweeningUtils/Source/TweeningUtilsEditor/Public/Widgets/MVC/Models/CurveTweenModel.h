@@ -16,6 +16,9 @@ class TWEENINGUTILSEDITOR_API FCurveTweenModel : public FFunctionBasedTweenModel
 public:
 
 	explicit FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, const TSharedRef<ITweenFunction>& InTweenFunction);
+
+	/** @return Whether it makes sense to call StartBlendOperation, etc. */
+	bool HasAnythingToBlend() const;
 	
 	//~ Begin FTweenModel Interface
 	virtual void StartBlendOperation() override;
@@ -23,11 +26,11 @@ public:
 	virtual void BlendValues(float InNormalizedValue) override;
 	//~ Begin FTweenModel Interface
 
-private:
-
+protected:
+	
 	/** The curve editor on which to tween the curves. */
 	const TWeakPtr<FCurveEditor> WeakCurveEditor;
-	
+
 	/** Created in StartBlendOperation and used for the entirety of the blend operation. */
 	FContiguousKeyMapping ContiguousKeySelection;
 };

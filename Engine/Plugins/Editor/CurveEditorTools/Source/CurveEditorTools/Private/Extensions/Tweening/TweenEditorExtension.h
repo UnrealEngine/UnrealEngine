@@ -11,15 +11,11 @@
 
 class FCurveEditor;
 class FExtender;
+namespace UE::TweeningUtilsEditor { class FBuiltInTweenFunctionContainer; }
+namespace UE::TweeningUtilsEditor { class FFunctionBasedTweenModel; }
+namespace UE::TweeningUtilsEditor { class ITweenFunctionContainer; }
 
-namespace UE::TweeningUtilsEditor
-{
-	class FBuiltInTweenFunctionContainer;
-	class FFunctionBasedTweenModel;
-	class ITweenFunctionContainer;
-}
-
-namespace UE::CurveEditor
+namespace UE::CurveEditorTools
 {
 /** Manages the tweening tool in the curve editor. */
 class FTweenEditorExtension : public ICurveEditorExtension, public FNoncopyable

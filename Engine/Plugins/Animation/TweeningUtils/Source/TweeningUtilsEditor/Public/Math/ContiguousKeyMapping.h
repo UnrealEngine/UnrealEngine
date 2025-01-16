@@ -41,6 +41,9 @@ struct TWEENINGUTILSEDITOR_API FContiguousKeyMapping
 	FContiguousKeyMapping() = default;
 	explicit FContiguousKeyMapping(const FCurveEditor& InCurveEditor);
 
+	/** Appends keys from the given curve.*/
+	void Append(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeysToBlend);
+
 	TMap<FCurveModelID, FContiguousKeysArray> KeyMap;
 };
 }
