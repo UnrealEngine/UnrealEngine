@@ -1,32 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ContentSources.h"
+#include "AssetViewContentSources.h"
 
 #include "ICollectionContainer.h"
 
-FContentSources::FContentSources(FName InVirtualPath)
+FAssetViewContentSources::FAssetViewContentSources(FName InVirtualPath)
 	: VirtualPaths({ InVirtualPath })
 {
 }
 
-FContentSources::FContentSources(TArray<FName> InVirtualPaths)
+FAssetViewContentSources::FAssetViewContentSources(TArray<FName> InVirtualPaths)
 	: VirtualPaths(MoveTemp(InVirtualPaths))
 {
 }
 
-FContentSources::FContentSources(FCollectionRef InCollection)
+FAssetViewContentSources::FAssetViewContentSources(FCollectionRef InCollection)
 	: Collections({ InCollection })
 {
 	SanitizeCollections();
 }
 
-FContentSources::FContentSources(TArray<FCollectionRef> InCollections)
+FAssetViewContentSources::FAssetViewContentSources(TArray<FCollectionRef> InCollections)
 	: Collections(MoveTemp(InCollections))
 {
 	SanitizeCollections();
 }
 
-FContentSources::FContentSources(TArray<FName> InVirtualPaths, TArray<FCollectionRef> InCollections)
+FAssetViewContentSources::FAssetViewContentSources(TArray<FName> InVirtualPaths, TArray<FCollectionRef> InCollections)
 	: VirtualPaths(MoveTemp(InVirtualPaths))
 	, Collections(MoveTemp(InCollections))
 {
@@ -36,21 +36,21 @@ FContentSources::FContentSources(TArray<FName> InVirtualPaths, TArray<FCollectio
 	SanitizeCollections();
 }
 
-void FContentSources::SetVirtualPath(FName InVirtualPath)
+void FAssetViewContentSources::SetVirtualPath(FName InVirtualPath)
 {
 	Reset();
 
 	VirtualPaths.Add(InVirtualPath);
 }
 
-void FContentSources::SetVirtualPaths(const TArray<FName>& InVirtualPaths)
+void FAssetViewContentSources::SetVirtualPaths(const TArray<FName>& InVirtualPaths)
 {
 	VirtualPaths = InVirtualPaths;
 
 	Collections.Reset();
 }
 
-void FContentSources::SetCollection(const FCollectionRef& InCollection)
+void FAssetViewContentSources::SetCollection(const FCollectionRef& InCollection)
 {
 	Reset();
 
@@ -59,7 +59,7 @@ void FContentSources::SetCollection(const FCollectionRef& InCollection)
 	SanitizeCollections();
 }
 
-void FContentSources::SetCollections(const TArray<FCollectionRef>& InCollections)
+void FAssetViewContentSources::SetCollections(const TArray<FCollectionRef>& InCollections)
 {
 	VirtualPaths.Reset();
 
@@ -68,7 +68,7 @@ void FContentSources::SetCollections(const TArray<FCollectionRef>& InCollections
 	SanitizeCollections();
 }
 
-bool FContentSources::IsDynamicCollection() const
+bool FAssetViewContentSources::IsDynamicCollection() const
 {
 	if (Collections.Num() == 1)
 	{
@@ -80,14 +80,14 @@ bool FContentSources::IsDynamicCollection() const
 	return false;
 }
 
-void FContentSources::Reset()
+void FAssetViewContentSources::Reset()
 {
 	VirtualPaths.Reset();
 
 	Collections.Reset();
 }
 
-void FContentSources::SanitizeCollections()
+void FAssetViewContentSources::SanitizeCollections()
 {
 	verify(Collections.RemoveAll([](const FCollectionRef& Collection) { return !Collection.Container.IsValid(); }) == 0);
 }

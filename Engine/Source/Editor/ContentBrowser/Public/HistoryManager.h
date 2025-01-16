@@ -5,7 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/SparseArray.h"
-#include "ContentSources.h"
+#include "AssetViewContentSources.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
@@ -63,7 +63,7 @@ struct FHistoryData
 	FText HistoryDesc;
 
 	/** The base set of filters on the asset view which includes selected paths and collections */
-	FContentSources ContentSources;
+	FAssetViewContentSources ContentSources;
 
 	UE_DEPRECATED(5.6, "Use ContentSources instead.")
 	FSourcesData SourcesData;

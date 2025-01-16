@@ -53,7 +53,7 @@ private:
 	TSharedPtr<class FAssetTextFilter> SearchFilter;
 
 	/** Source data for the asset view */
-	TSharedPtr<struct FContentSources> LibraryContentSources;
+	TSharedPtr<struct FAssetViewContentSources> LibraryContentSources;
 
 	/** Source item path storage for asset view, accessed via delegate */
 	TArray<FContentBrowserItemPath> SourceItemPaths;

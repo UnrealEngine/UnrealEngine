@@ -678,7 +678,7 @@ void SAssetDialog::SelectDefaultPaths()
 
 	PathPicker->GetPathView()->SetSelectedPaths(DefaultSelectedPaths);
 
-	FContentSources DefaultContentSources(DefaultVirtualPathsToSelect);
+	FAssetViewContentSources DefaultContentSources(DefaultVirtualPathsToSelect);
 	AssetPicker->GetAssetView()->SetContentSources(DefaultContentSources);
 }
 
@@ -904,7 +904,7 @@ void SAssetDialog::OnApplyHistoryData(const FHistoryData& History)
 
 void SAssetDialog::OnUpdateHistoryData(FHistoryData& HistoryData) const
 {
-	const FContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
 	const TArray<FContentBrowserItem> SelectedItems = AssetPicker->GetAssetView()->GetSelectedItems();
 
 	const FText NewSource = ContentSources.HasVirtualPaths() ? FText::FromName(ContentSources.GetVirtualPaths()[0]) : (ContentSources.HasCollections() ? FText::FromName(ContentSources.GetCollections()[0].Name) : LOCTEXT("AllAssets", "All Assets"));
@@ -956,7 +956,7 @@ FText SAssetDialog::GetNameErrorLabelText() const
 
 bool SAssetDialog::OnCanEditPathAsText(const FString& Text) const
 {
-	const FContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetPicker->GetAssetView()->GetContentSources();
 	if (ContentSources.HasCollections())
 	{
 		return false;
@@ -1098,7 +1098,7 @@ void SAssetDialog::SetCurrentlySelectedPath(const FString& NewPath, const EConte
 	{
 		// The asset picker uses the FARFilter::PackagePaths field to fill content sources.
 		// Thus, content sources must be checked rather than the filter itself.
-		const FContentSources& Sources = AssetPicker->GetAssetView()->GetContentSources();
+		const FAssetViewContentSources& Sources = AssetPicker->GetAssetView()->GetContentSources();
 		if (!Sources.HasVirtualPaths() || Sources.GetVirtualPaths()[0] != NewVirtualPath)
 		{
 			FARFilter NewFilter;

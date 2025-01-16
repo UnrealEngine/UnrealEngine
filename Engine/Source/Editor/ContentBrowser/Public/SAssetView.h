@@ -17,7 +17,7 @@
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserTelemetry.h"
-#include "ContentSources.h"
+#include "AssetViewContentSources.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Experimental/ContentBrowserViewExtender.h"
@@ -209,7 +209,7 @@ public:
 		SLATE_ARGUMENT( bool, bShowPathViewFilters )
 
 		/** The initial base sources filter */
-		SLATE_ARGUMENT( FContentSources, InitialContentSources )
+		SLATE_ARGUMENT( FAssetViewContentSources, InitialContentSources )
 
 		/** The initial base sources filter */
 		SLATE_ARGUMENT_DEPRECATED( FSourcesData, InitialSourcesData, 5.6, "Use InitialContentSources instead." )
@@ -330,13 +330,13 @@ public:
 	void Construct( const FArguments& InArgs );
 
 	/** Changes the base sources for this view */
-	void SetContentSources(const FContentSources& InContentSources);
+	void SetContentSources(const FAssetViewContentSources& InContentSources);
 
 	UE_DEPRECATED(5.6, "Use SetContentSources() instead.")
 	void SetSourcesData(const FSourcesData& InSourcesData);
 
 	/** Returns the sources filter applied to this asset view */
-	const FContentSources& GetContentSources() const;
+	const FAssetViewContentSources& GetContentSources() const;
 
 	UE_DEPRECATED(5.6, "Use GetContentSources() instead.")
 	FSourcesData GetSourcesData() const;
@@ -1007,7 +1007,7 @@ private:
 	TWeakPtr<SFilterList> FilterBar;
 
 	/** The current base source filter for the view */
-	FContentSources ContentSources;
+	FAssetViewContentSources ContentSources;
 	FARFilter BackendFilter;
 	TSharedPtr<FPathPermissionList> AssetClassPermissionList;
 	TSharedPtr<FPathPermissionList> FolderPermissionList;

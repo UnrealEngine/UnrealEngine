@@ -102,7 +102,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	CurrentContentSources = FContentSources(InArgs._AssetPickerConfig.Filter.PackagePaths, MoveTemp(CollectionsFilter));
+	CurrentContentSources = FAssetViewContentSources(InArgs._AssetPickerConfig.Filter.PackagePaths, MoveTemp(CollectionsFilter));
 	CurrentBackendFilter = InArgs._AssetPickerConfig.Filter;
 	CurrentBackendFilter.PackagePaths.Reset();
 

@@ -112,7 +112,7 @@ void FAssetContextMenu::BindCommands(TSharedPtr< FUICommandList >& Commands)
 	}
 }
 
-TSharedRef<SWidget> FAssetContextMenu::MakeContextMenu(TArrayView<const FContentBrowserItem> InSelectedItems, const FContentSources& InContentSources, TSharedPtr< FUICommandList > InCommandList)
+TSharedRef<SWidget> FAssetContextMenu::MakeContextMenu(TArrayView<const FContentBrowserItem> InSelectedItems, const FAssetViewContentSources& InContentSources, TSharedPtr< FUICommandList > InCommandList)
 {
 	FWarnIfAssetsLoadedInScope WarnIfAssetsLoaded;
 	

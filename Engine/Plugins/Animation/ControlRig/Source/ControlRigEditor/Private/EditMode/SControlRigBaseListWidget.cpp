@@ -1348,7 +1348,7 @@ FReply SControlRigBaseListWidget::ExecuteDeleteFolderConfirmed()
 				DefaultSelectedPaths.Add(TEXT("/Game"));
 				PathPicker->GetPathView()->SetSelectedPaths(DefaultSelectedPaths);
 
-				FContentSources DefaultContentSources(FName("/Game"));
+				FAssetViewContentSources DefaultContentSources(FName("/Game"));
 				AssetPicker->GetAssetView()->SetContentSources(DefaultContentSources);
 			}
 		}

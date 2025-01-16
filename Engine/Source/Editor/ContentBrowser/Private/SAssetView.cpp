@@ -383,7 +383,7 @@ public:
 	 * @param bAllowItemRecycling Whether or not to allow reuse of items and therefore widgets. 
 	 * 	Setting to false can avoid lots of time firing modification delegates for recursive searches.
 	 */
-	void RefreshItemsFromBackend(const FContentSources& ContentSources, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling);
+	void RefreshItemsFromBackend(const FAssetViewContentSources& ContentSources, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling);
 	
 	/** 
 	 * Find an FAssetViewItem containing the given content browser data if one exists.
@@ -1200,7 +1200,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 			Collections,
 			[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
 
-		ContentSources = FContentSources(InArgs._InitialSourcesData.VirtualPaths, MoveTemp(Collections));
+		ContentSources = FAssetViewContentSources(InArgs._InitialSourcesData.VirtualPaths, MoveTemp(Collections));
 
 		ContentSources.OnEnumerateCustomSourceItemDatas = InArgs._InitialSourcesData.OnEnumerateCustomSourceItemDatas;
 		ContentSources.bIncludeVirtualPaths = InArgs._InitialSourcesData.IsIncludingVirtualPaths();
@@ -1524,7 +1524,7 @@ TOptional< float > SAssetView::GetIsWorkingProgressBarState() const
 	return 0.0f;
 }
 
-void SAssetView::SetContentSources(const FContentSources& InContentSources)
+void SAssetView::SetContentSources(const FAssetViewContentSources& InContentSources)
 {
 	TSet<TSharedPtr<ICollectionContainer>> OldCollectionContainers;
 	for (const FCollectionRef& Collection : ContentSources.GetCollections())
@@ -1577,7 +1577,7 @@ void SAssetView::SetSourcesData(const FSourcesData& InSourcesData)
 		Collections,
 		[](const FCollectionNameType& Collection) { return FCollectionRef(FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer(), Collection); });
 
-	FContentSources NewContentSources(InSourcesData.VirtualPaths, MoveTemp(Collections));
+	FAssetViewContentSources NewContentSources(InSourcesData.VirtualPaths, MoveTemp(Collections));
 
 	NewContentSources.OnEnumerateCustomSourceItemDatas = InSourcesData.OnEnumerateCustomSourceItemDatas;
 	NewContentSources.bIncludeVirtualPaths = InSourcesData.IsIncludingVirtualPaths();
@@ -1587,7 +1587,7 @@ void SAssetView::SetSourcesData(const FSourcesData& InSourcesData)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-const FContentSources& SAssetView::GetContentSources() const
+const FAssetViewContentSources& SAssetView::GetContentSources() const
 {
 	return ContentSources;
 }
@@ -3055,7 +3055,7 @@ void SAssetView::RefreshSourceItems()
 		FPlatformTime::Seconds() - RefreshSourceItemsStartTime);
 }
 
-void FAssetViewItemCollection::RefreshItemsFromBackend(const FContentSources& ContentSources, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling)
+void FAssetViewItemCollection::RefreshItemsFromBackend(const FAssetViewContentSources& ContentSources, const FContentBrowserDataFilter& DataFilter, bool bAllowItemRecycling)
 {
 	AbortTextFiltering();
 

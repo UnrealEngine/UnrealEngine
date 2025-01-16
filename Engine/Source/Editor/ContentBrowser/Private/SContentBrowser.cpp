@@ -40,7 +40,7 @@
 #include "ContentBrowserStyle.h"
 #include "ContentBrowserUtils.h"
 #include "ContentBrowserVirtualPathTree.h"
-#include "ContentSources.h"
+#include "AssetViewContentSources.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Editor.h"
@@ -842,7 +842,7 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	if (SelectedCollection.IsSet() && SelectedCollection.GetValue().IsValid())
 	{
 		// Select the specified collection by default
-		FContentSources DefaultContentSources(SelectedCollection.GetValue());
+		FAssetViewContentSources DefaultContentSources(SelectedCollection.GetValue());
 		AssetViewPtr->SetContentSources(DefaultContentSources);
 	}
 	else
@@ -852,7 +852,7 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 		FName DefaultVirtualPath;
 		IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(DefaultInvariantPath, DefaultVirtualPath);
 
-		FContentSources DefaultContentSources(DefaultVirtualPath);
+		FAssetViewContentSources DefaultContentSources(DefaultVirtualPath);
 		AssetViewPtr->SetContentSources(DefaultContentSources);
 	}
 
@@ -2415,7 +2415,7 @@ void SContentBrowser::SourcesChanged(const TArray<FString>& SelectedPaths, const
 	FString NewSource = SelectedPaths.Num() > 0 ? SelectedPaths[0] : (SelectedCollections.Num() > 0 ? SelectedCollections[0].Name.ToString() : TEXT("None"));
 	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("The content browser source was changed by the sources view to '%s'"), *NewSource);
 
-	FContentSources ContentSources;
+	FAssetViewContentSources ContentSources;
 	{
 		TArray<FName> SelectedPathNames;
 		SelectedPathNames.Reserve(SelectedPaths.Num());
@@ -2423,7 +2423,7 @@ void SContentBrowser::SourcesChanged(const TArray<FString>& SelectedPaths, const
 		{
 			SelectedPathNames.Add(FName(*SelectedPath));
 		}
-		ContentSources = FContentSources(MoveTemp(SelectedPathNames), SelectedCollections);
+		ContentSources = FAssetViewContentSources(MoveTemp(SelectedPathNames), SelectedCollections);
 	}
 
 	// A dynamic collection should apply its search query to the CB search, so we need to stash the current search so that we can restore it again later
@@ -2659,7 +2659,7 @@ void SContentBrowser::OnApplyHistoryData( const FHistoryData& History )
 
 void SContentBrowser::OnUpdateHistoryData(FHistoryData& HistoryData) const
 {
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 	const TArray<FContentBrowserItem> SelectedItems = AssetViewPtr->GetSelectedItems();
 
 	const FText NewSource = ContentSources.HasVirtualPaths() ? FText::FromName(ContentSources.GetVirtualPaths()[0]) : (ContentSources.HasCollections() ? FText::FromName(ContentSources.GetCollections()[0].Name) : LOCTEXT("AllAssets", "All Assets"));
@@ -2890,7 +2890,7 @@ void SContentBrowser::OnNavigateToPath(const FString& NewPath)
 
 void SContentBrowser::OnPathClicked( const FString& CrumbData )
 {
-	FContentSources ContentSources = AssetViewPtr->GetContentSources();
+	FAssetViewContentSources ContentSources = AssetViewPtr->GetContentSources();
 
 	if (ContentSources.HasCollections() )
 	{
@@ -2936,7 +2936,7 @@ void SContentBrowser::OnPathMenuItemClicked(FString ClickedPath)
 
 bool SContentBrowser::OnCanEditPathAsText(const FString& Text) const
 {
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 	if (ContentSources.HasCollections())
 	{
 		// Do not present collections as text because their names are not very user friendly right now.
@@ -2980,7 +2980,7 @@ TArray<FString> SContentBrowser::OnCompletePathPrefix(const FString& Prefix) con
 
 TSharedRef<SWidget> SContentBrowser::OnGetCrumbDelimiterContent(const FString& CrumbData) const
 {
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 
 	TSharedPtr<SWidget> Widget = SNullWidget::NullWidget;
 	TSharedPtr<SWidget> MenuWidget;
@@ -3119,7 +3119,7 @@ bool SContentBrowser::ParseCollectionCrumbData(const FString& CrumbData, FCollec
 FString SContentBrowser::GetCurrentPath(const EContentBrowserPathType PathType) const
 {
 	FString CurrentPath;
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 	if ( ContentSources.HasVirtualPaths() && ContentSources.GetVirtualPaths()[0] != NAME_None )
 	{
 		if (PathType == EContentBrowserPathType::Virtual)
@@ -3180,7 +3180,7 @@ void SContentBrowser::AppendNewMenuContextObjects(const EContentBrowserDataMenuC
 
 TSharedRef<SWidget> SContentBrowser::MakeAddNewContextMenu(const EContentBrowserDataMenuContext_AddNewMenuDomain InDomain, UContentBrowserToolbarMenuContext* CommonContext)
 {
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 
 	bool bCanBeModified = false;
 
@@ -3267,7 +3267,7 @@ bool SContentBrowser::CanWriteToCurrentPath() const
 {
 	if (AssetViewPtr.IsValid())
 	{
-		const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+		const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 		if (ContentSources.GetVirtualPaths().Num() == 1)
 		{
 			FName CurrentPath = ContentSources.GetVirtualPaths()[0];
@@ -3358,7 +3358,7 @@ bool SContentBrowser::IsAddNewEnabled() const
 
 FText SContentBrowser::GetAddNewToolTipText() const
 {
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 
 	if ( ContentSources.GetVirtualPaths().Num() == 1 )
 	{
@@ -4061,7 +4061,7 @@ FText SContentBrowser::GetPathText() const
 
 	if ( IsFilteredBySource() )
 	{
-		const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+		const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 
 		// At least one source is selected
 		const int32 NumSources = ContentSources.GetVirtualPaths().Num() + ContentSources.GetCollections().Num();
@@ -4086,7 +4086,7 @@ FText SContentBrowser::GetPathText() const
 
 bool SContentBrowser::IsFilteredBySource() const
 {
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 	return !ContentSources.IsEmpty();
 }
 
@@ -4270,7 +4270,7 @@ void SContentBrowser::HideCollectionContainer(const TSharedRef<ICollectionContai
 {
 	RemoveSlotForCollectionContainer(CollectionContainer);
 
-	auto UpdateContentSources = [&CollectionContainer](const FContentSources& ContentSources, FContentSources& OutNewContentSources)
+	auto UpdateContentSources = [&CollectionContainer](const FAssetViewContentSources& ContentSources, FAssetViewContentSources& OutNewContentSources)
 		{
 			auto Predicate = [&CollectionContainer](const FCollectionRef& Collection)
 				{
@@ -4290,7 +4290,7 @@ void SContentBrowser::HideCollectionContainer(const TSharedRef<ICollectionContai
 		};
 
 	{
-		FContentSources NewContentSources;
+		FAssetViewContentSources NewContentSources;
 		if (UpdateContentSources(AssetViewPtr->GetContentSources(), NewContentSources))
 		{
 			AssetViewPtr->SetContentSources(NewContentSources);
@@ -4299,7 +4299,7 @@ void SContentBrowser::HideCollectionContainer(const TSharedRef<ICollectionContai
 
 	HistoryManager.RemoveHistoryData([&UpdateContentSources](FHistoryData& HistoryData)
 		{
-			FContentSources NewContentSources;
+			FAssetViewContentSources NewContentSources;
 			if (UpdateContentSources(HistoryData.ContentSources, NewContentSources))
 			{
 				if (!NewContentSources.HasCollections())
@@ -4329,7 +4329,7 @@ void SContentBrowser::HandleIsHiddenChanged(ICollectionContainer& CollectionCont
 void SContentBrowser::HandleCollectionRemoved(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
 {
 	// Remove Collection from ContentSources.
-	auto UpdateContentSources = [&CollectionContainer, &Collection](const FContentSources& ContentSources, FContentSources& OutNewContentSources)
+	auto UpdateContentSources = [&CollectionContainer, &Collection](const FAssetViewContentSources& ContentSources, FAssetViewContentSources& OutNewContentSources)
 		{
 			const int32 FoundIndex = ContentSources.GetCollections().IndexOfByPredicate([&CollectionContainer, &Collection](const FCollectionRef& CollectionRef)
 				{
@@ -4350,7 +4350,7 @@ void SContentBrowser::HandleCollectionRemoved(ICollectionContainer& CollectionCo
 		};
 
 	{
-		FContentSources NewContentSources;
+		FAssetViewContentSources NewContentSources;
 		if (UpdateContentSources(AssetViewPtr->GetContentSources(), NewContentSources))
 		{
 			AssetViewPtr->SetContentSources(NewContentSources);
@@ -4359,7 +4359,7 @@ void SContentBrowser::HandleCollectionRemoved(ICollectionContainer& CollectionCo
 
 	HistoryManager.RemoveHistoryData([&UpdateContentSources](FHistoryData& HistoryData)
 	{
-		FContentSources NewContentSources;
+		FAssetViewContentSources NewContentSources;
 		if (UpdateContentSources(HistoryData.ContentSources, NewContentSources))
 		{
 			if (!NewContentSources.HasCollections())
@@ -4377,7 +4377,7 @@ void SContentBrowser::HandleCollectionRemoved(ICollectionContainer& CollectionCo
 void SContentBrowser::HandleCollectionRenamed(ICollectionContainer& CollectionContainer, const FCollectionNameType& OriginalCollection, const FCollectionNameType& NewCollection)
 {
 	// Replaces OriginalCollection with NewCollection in ContentSources.
-	auto UpdateContentSources = [&CollectionContainer, &OriginalCollection, &NewCollection](const FContentSources& ContentSources, FContentSources& OutNewContentSources)
+	auto UpdateContentSources = [&CollectionContainer, &OriginalCollection, &NewCollection](const FAssetViewContentSources& ContentSources, FAssetViewContentSources& OutNewContentSources)
 		{
 			const int32 FoundIndex = ContentSources.GetCollections().IndexOfByPredicate([&CollectionContainer, &OriginalCollection](const FCollectionRef& Collection)
 				{
@@ -4398,7 +4398,7 @@ void SContentBrowser::HandleCollectionRenamed(ICollectionContainer& CollectionCo
 		};
 
 	{
-		FContentSources NewContentSources;
+		FAssetViewContentSources NewContentSources;
 		if (UpdateContentSources(AssetViewPtr->GetContentSources(), NewContentSources))
 		{
 			AssetViewPtr->SetContentSources(NewContentSources);
@@ -4407,7 +4407,7 @@ void SContentBrowser::HandleCollectionRenamed(ICollectionContainer& CollectionCo
 
 	HistoryManager.RewriteHistoryData([&UpdateContentSources](FHistoryData& HistoryData)
 		{
-			FContentSources NewContentSources;
+			FAssetViewContentSources NewContentSources;
 			if (UpdateContentSources(HistoryData.ContentSources, NewContentSources))
 			{
 				HistoryData.ContentSources = MoveTemp(NewContentSources);
@@ -4417,7 +4417,7 @@ void SContentBrowser::HandleCollectionRenamed(ICollectionContainer& CollectionCo
 
 void SContentBrowser::HandleCollectionUpdated(ICollectionContainer& CollectionContainer, const FCollectionNameType& Collection)
 {
-	const FContentSources& ContentSources = AssetViewPtr->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetViewPtr->GetContentSources();
 
 	// If we're currently viewing the dynamic collection that was updated, make sure our active filter text is up-to-date
 	if (ContentSources.IsDynamicCollection())

@@ -110,7 +110,7 @@ void FWidgetTemplateListViewModel::ConstructListView(TArray<TSharedPtr<FWidgetTe
 		}
 
 		// Provide a dummy invalid virtual path to make sure nothing tries to enumerate root "/"
-		LibraryContentSources = MakeShared<FContentSources>(FName(TEXT("/UMGWidgetTemplateListViewModel")));
+		LibraryContentSources = MakeShared<FAssetViewContentSources>(FName(TEXT("/UMGWidgetTemplateListViewModel")));
 		// Disable any enumerate of virtual path folders
 		LibraryContentSources->bIncludeVirtualPaths = false;
 		// Supply a custom list of source items to display

@@ -9,7 +9,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
-#include "ContentSources.h"
+#include "AssetViewContentSources.h"
 #include "IContentBrowserSingleton.h"
 #include "SourcesData.h"
 
@@ -127,7 +127,7 @@ private:
 	EAssetTypeCategories::Type DefaultFilterMenuExpansion;
 
 	/** The sources data currently used by the picker */
-	FContentSources CurrentContentSources;
+	FAssetViewContentSources CurrentContentSources;
 
 	/** Current filter we are using, needed reset asset view after we have custom filtered */
 	FARFilter CurrentBackendFilter;

@@ -8,7 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "ContentBrowserDelegates.h"
-#include "ContentSources.h"
+#include "AssetViewContentSources.h"
 #include "HAL/Platform.h"
 #include "IAssetTypeActions.h"
 #include "IContentBrowserSingleton.h"
@@ -198,7 +198,7 @@ private:
 	EAssetTypeCategories::Type DefaultFilterMenuExpansion;
 
 	/** The sources data currently used by the picker */
-	FContentSources CurrentContentSources;
+	FAssetViewContentSources CurrentContentSources;
 
 	/** Current filter we are using, needed reset asset view after we have custom filtered */
 	FARFilter CurrentBackendFilter;

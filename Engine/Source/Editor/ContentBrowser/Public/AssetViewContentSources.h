@@ -5,28 +5,28 @@
 #include "CoreMinimal.h"
 #include "CollectionManagerTypes.h"
 
-struct FContentSources
+struct FAssetViewContentSources
 {
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnEnumerateCustomSourceItemDatas, TFunctionRef<bool(class FContentBrowserItemData&&)>)
 
 	FOnEnumerateCustomSourceItemDatas OnEnumerateCustomSourceItemDatas;
 	bool bIncludeVirtualPaths = true;
 
-	FContentSources() = default;
+	FAssetViewContentSources() = default;
 
-	CONTENTBROWSER_API explicit FContentSources(FName InVirtualPath);
-	CONTENTBROWSER_API explicit FContentSources(TArray<FName> InVirtualPaths);
+	CONTENTBROWSER_API explicit FAssetViewContentSources(FName InVirtualPath);
+	CONTENTBROWSER_API explicit FAssetViewContentSources(TArray<FName> InVirtualPaths);
 
-	CONTENTBROWSER_API explicit FContentSources(FCollectionRef InCollection);
-	CONTENTBROWSER_API explicit FContentSources(TArray<FCollectionRef> InCollections);
+	CONTENTBROWSER_API explicit FAssetViewContentSources(FCollectionRef InCollection);
+	CONTENTBROWSER_API explicit FAssetViewContentSources(TArray<FCollectionRef> InCollections);
 
-	CONTENTBROWSER_API FContentSources(TArray<FName> InVirtualPaths, TArray<FCollectionRef> InCollections);
+	CONTENTBROWSER_API FAssetViewContentSources(TArray<FName> InVirtualPaths, TArray<FCollectionRef> InCollections);
 
-	FContentSources(const FContentSources&) = default;
-	FContentSources(FContentSources&&) = default;
+	FAssetViewContentSources(const FAssetViewContentSources&) = default;
+	FAssetViewContentSources(FAssetViewContentSources&&) = default;
 
-	FContentSources& operator=(const FContentSources&) = default;
-	FContentSources& operator=(FContentSources&&) = default;
+	FAssetViewContentSources& operator=(const FAssetViewContentSources&) = default;
+	FAssetViewContentSources& operator=(FAssetViewContentSources&&) = default;
 
 	bool IsEmpty() const
 	{

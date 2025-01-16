@@ -1282,7 +1282,7 @@ FString ContentBrowserUtils::FormatCollectionCrumbData(const ICollectionContaine
 
 void ContentBrowserUtils::UpdateNavigationBar(const TSharedPtr<SNavigationBar>& NavigationBar, const TSharedPtr<SAssetView>& AssetView, const TSharedPtr<SPathView>& PathView)
 {
-	const FContentSources& ContentSources = AssetView->GetContentSources();
+	const FAssetViewContentSources& ContentSources = AssetView->GetContentSources();
 
 	NavigationBar->ClearPaths();
 

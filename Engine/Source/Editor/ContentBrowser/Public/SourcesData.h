@@ -8,7 +8,7 @@
 #include "ICollectionManager.h"
 #include "CollectionManagerModule.h"
 
-UE_DEPRECATED(5.6, "FSourcesData has been deprecated in favor of FContentSources.");
+UE_DEPRECATED(5.6, "FSourcesData has been deprecated in favor of FAssetViewContentSources");
 struct FSourcesData
 {
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnEnumerateCustomSourceItemDatas, TFunctionRef<bool(class FContentBrowserItemData&&)>)
