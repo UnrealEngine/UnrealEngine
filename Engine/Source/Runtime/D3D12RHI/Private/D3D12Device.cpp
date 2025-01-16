@@ -33,6 +33,13 @@ static uint32 GetQueryHeapPoolIndex(D3D12_QUERY_HEAP_TYPE HeapType)
 	}
 }
 
+FD3D12Timing::FD3D12Timing(FD3D12Queue& Queue)
+	: Queue(Queue)
+#if RHI_NEW_GPU_PROFILER
+	, EventStream(Queue.GetProfilerQueue())
+#endif
+{}
+
 FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType)
 	: Device(Device)
 	, QueueType(QueueType)

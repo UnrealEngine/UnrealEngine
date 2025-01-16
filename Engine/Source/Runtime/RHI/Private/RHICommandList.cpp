@@ -1078,9 +1078,12 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 		FDynamicRHI::FRHIEndFrameArgs EndFrameArgs
 		{
 			.FrameNumber = GRHICommandList.FrameNumber++,
-#if WITH_RHI_BREADCRUMBS
-			.GPUBreadcrumbs = Args.GPUBreadcrumbs
-#endif
+		#if WITH_RHI_BREADCRUMBS
+			.GPUBreadcrumbs = Args.GPUBreadcrumbs,
+		#endif
+		#if STATS
+			.StatsFrame = Args.StatsFrame,
+		#endif
 		};
 
 		GDynamicRHI->RHIEndFrame(EndFrameArgs);
@@ -1226,7 +1229,13 @@ RHI_API void FRHICommandListExecutor::Submit(TConstArrayView<FRHICommandListBase
 	if (EnumHasAnyFlags(SubmitFlags, ERHISubmitFlags::SubmitToGPU))
 	{
 		EnqueueDispatchTask({},
-			[this, State = SubmitState]() mutable
+			[
+				  this
+				, State = SubmitState
+			#if STATS
+				, LocalStatsFrame = StatsFrame
+			#endif
+			]() mutable
 			{
 				SCOPED_NAMED_EVENT(RHI_FinalizeAndSubmit, FColor::White);
 
@@ -1234,12 +1243,15 @@ RHI_API void FRHICommandListExecutor::Submit(TConstArrayView<FRHICommandListBase
 				State->FinalizeCurrent();
 
 				FSubmitState::FSubmitArgs Args;
-#if WITH_RHI_BREADCRUMBS
+			#if WITH_RHI_BREADCRUMBS
 				for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 				{
 					Args.GPUBreadcrumbs[Pipeline] = GRHICommandList.Breadcrumbs.GPU[Pipeline].Current;
 				}
-#endif
+			#endif
+			#if STATS
+				Args.StatsFrame = LocalStatsFrame;
+			#endif
 
 				// Submission thread
 				EnqueueSubmitTask(MoveTemp(State->TranslateEvents),

@@ -792,6 +792,12 @@ protected:
 		#if WITH_RHI_BREADCRUMBS
 			FRHIBreadcrumbAllocatorArray BreadcrumbAllocators{};
 		#endif
+
+			FFrame()
+		#if RHI_NEW_GPU_PROFILER
+				: EventStream(UE::RHI::GPUProfiler::FQueue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0))
+		#endif
+			{}
 		};
 
 		FFrame Current;

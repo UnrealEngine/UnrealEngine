@@ -93,9 +93,7 @@ public:
 
 #endif
 
-	FD3D12Timing(FD3D12Queue& Queue)
-		: Queue(Queue)
-	{}
+	FD3D12Timing(FD3D12Queue& Queue);
 };
 
 // Encapsulates a single D3D command queue, and maintains the 

@@ -45,6 +45,9 @@ void FD3D11DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	#if WITH_RHI_BREADCRUMBS
 			, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
 	#endif
+	#if STATS
+			, Args.StatsFrame
+	#endif
 		);
 
 		// Issue a completion query so we know when to readback these profiler results.
@@ -81,7 +84,7 @@ void FD3D11DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 			PollQueryResults();
 
 			// Previous frame has completed and the data is available. Publish the profiler events.
-			UE::RHI::GPUProfiler::ProcessEvents(UE::RHI::GPUProfiler::FQueue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0), MoveTemp(PreviousFrame->EventStream));
+			UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&PreviousFrame->EventStream, 1));
 
 			Profiler.EventPool.Push(MoveTemp(PreviousFrame->CompletionQuery));
 			Profiler.Pending.Pop();

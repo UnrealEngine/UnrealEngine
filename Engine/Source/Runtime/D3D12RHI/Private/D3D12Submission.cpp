@@ -1313,6 +1313,9 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 
 FD3D12PayloadBase::FD3D12PayloadBase(FD3D12Queue& Queue)
 	: Queue(Queue)
+#if RHI_NEW_GPU_PROFILER
+	, EventStream(Queue.GetProfilerQueue())
+#endif
 {}
 
 FD3D12PayloadBase::~FD3D12PayloadBase()
@@ -1344,12 +1347,14 @@ static TAutoConsoleVariable<int32> CVarGPUTimeFromTimestamps(
 void FD3D12DynamicRHI::ProcessTimestamps(FD3D12TimingArray const& TimingPerQueue)
 {
 #if RHI_NEW_GPU_PROFILER
-
-	for (auto const& Timing : TimingPerQueue)
 	{
-		UE::RHI::GPUProfiler::ProcessEvents(Timing->Queue.GetProfilerQueue(), MoveTemp(Timing->EventStream));
+		TArray<UE::RHI::GPUProfiler::FEventStream, TInlineAllocator<GD3D12MaxNumQueues>> Streams;
+		for (auto const& Timing : TimingPerQueue)
+		{
+			Streams.Add(MoveTemp(Timing->EventStream));
+		}
+		UE::RHI::GPUProfiler::ProcessEvents(Streams);
 	}
-
 #else
 
 	// The total number of cycles where at least one GPU pipe was busy during the frame.

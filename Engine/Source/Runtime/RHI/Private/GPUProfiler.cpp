@@ -11,6 +11,7 @@
 #include "RHI.h"
 #include "GpuProfilerTrace.h"
 #include "Containers/AnsiString.h"
+#include "Stats/StatsData.h"
 
 #if !UE_BUILD_SHIPPING
 #include "VisualizerEvents.h"
@@ -721,17 +722,608 @@ bool FGPUTiming::GAreGlobalsInitialized = false;
 
 namespace UE::RHI::GPUProfiler
 {
+	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
+
+	static TArray<FEventSink*>& GetSinks()
+	{
+		static TArray<FEventSink*> Sinks;
+		return Sinks;
+	}
+
+	FEventSink::FEventSink()
+	{
+		GetSinks().Add(this);
+	}
+
+	FEventSink::~FEventSink()
+	{
+		GetSinks().RemoveSingle(this);
+	}
+
+	void ProcessEvents(TArrayView<FEventStream> EventStreams)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::RHI::GPUProfiler::ProcessEvents);
+
+		TArray<TSharedRef<FEventStream>> SharedStreams;
+		SharedStreams.Reserve(EventStreams.Num());
+
+		for (FEventStream& Stream : EventStreams)
+		{
+			if (!Stream.IsEmpty())
+			{
+				SharedStreams.Emplace(MakeShared<FEventStream>(MoveTemp(Stream)));
+			}
+		}
+
+		if (SharedStreams.Num())
+		{
+			for (FEventSink* Sink : GetSinks())
+			{
+				Sink->ProcessStreams(SharedStreams);
+			}
+		}
+	}
+
+	void InitializeQueues(TConstArrayView<FQueue> Queues)
+	{
+		for (FEventSink* Sink : GetSinks())
+		{
+			Sink->InitializeQueues(Queues);
+		}
+	}
+
+#if WITH_PROFILEGPU
+	template <uint32 Width>
+	struct TUnicodeHorizontalBar
+	{
+		TCHAR Text[Width + 1];
+
+		// 0 <= Value <= 1
+		TUnicodeHorizontalBar(double Value)
+		{
+			TCHAR* Output = Text;
+			int32 Solid, Partial, Blank;
+			{
+				double Integer;
+				double Remainder = FMath::Modf(FMath::Clamp(Value, 0.0, 1.0) * Width, &Integer);
+
+				Solid = (int32)Integer;
+				Partial = (int32)FMath::Floor(Remainder * 8);
+				Blank = (Width - Solid - (Partial > 0 ? 1 : 0));
+			}
+
+			// Solid characters
+			for (int32 Index = 0; Index < Solid; ++Index)
+			{
+				*Output++ = TEXT('█');
+			}
+
+			// Partially filled character
+			if (Partial > 0)
+			{
+				static constexpr TCHAR const Data[] = TEXT("▏▎▍▌▋▊▉");
+				*Output++ = Data[Partial - 1];
+			}
+
+			// Blank Characters to pad out the width
+			for (int32 Index = 0; Index < Blank; ++Index)
+			{
+				*Output++ = TEXT(' ');
+			}
+
+			*Output++ = 0;
+			check(uintptr_t(Output) == (uintptr_t(Text) + sizeof(Text)));
+		}
+	};
+
+	struct FNode
+	{
+		FString Name;
+
+		FNode* Parent = nullptr;
+		FNode* Next = nullptr;
+
+		TArray<FNode*> Children;
+
+		struct FStats
+		{
+			uint32 NumDraws      = 0;
+			uint32 NumDispatches = 0;
+			uint32 NumPrimitives = 0;
+			uint32 NumVertices   = 0;
+
+			uint64 BusyCycles    = 0;
+			uint64 IdleCycles    = 0;
+			uint64 WaitCycles    = 0;
+
+			double GetBusyMilliseconds() const
+			{
+				return FPlatformTime::ToMilliseconds64(BusyCycles);
+			}
+
+			bool HasWork() const
+			{
+				return NumDraws > 0 || NumDispatches > 0;
+			}
+
+			FStats& operator += (FStats const& Stats)
+			{
+				NumDraws      += Stats.NumDraws;
+				NumDispatches += Stats.NumDispatches;
+				NumPrimitives += Stats.NumPrimitives;
+				NumVertices   += Stats.NumVertices;
+				BusyCycles    += Stats.BusyCycles;
+				IdleCycles    += Stats.IdleCycles;
+				WaitCycles    += Stats.WaitCycles;
+				return *this;
+			}
+
+			FStats& operator += (FEvent::FStats const& Stats)
+			{
+				NumDraws      += Stats.NumDraws;
+				NumDispatches += Stats.NumDispatches;
+				NumPrimitives += Stats.NumPrimitives;
+				NumVertices   += Stats.NumVertices;
+
+				return *this;
+			}
+
+			void Accumulate(uint64 Busy, uint64 Wait, uint64 Idle)
+			{
+				BusyCycles += Busy;
+				IdleCycles += Idle;
+				WaitCycles += Wait;
+			}
+		};
+
+		// Exclusive stats for this node
+		FStats Exclusive;
+
+		// Sum of stats including all children
+		FStats Inclusive;
+
+		FNode(FString&& Name)
+			: Name(MoveTemp(Name))
+		{}
+	};
+
+	struct FTable
+	{
+		bool const bUnicodeOutput;
+
+		FTable()
+			: bUnicodeOutput(GCVarProfileGPU_UnicodeOutput.GetValueOnAnyThread())
+		{}
+
+		enum class EColumn : uint32
+		{
+			Exclusive_NumDraws,
+			Exclusive_NumDispatches,
+			Exclusive_NumPrimitives,
+			Exclusive_NumVertices,
+			Exclusive_Percent,
+			Exclusive_Time,
+
+			Inclusive_NumDraws,
+			Inclusive_NumDispatches,
+			Inclusive_NumPrimitives,
+			Inclusive_NumVertices,
+			Inclusive_Percent,
+			Inclusive_Time,
+
+			Events,
+
+			Num
+		};
+
+		uint32 GetColumnMinimumWidth(EColumn Column) const
+		{
+			switch (Column)
+			{
+			case EColumn::Events:
+				return 6;
+			}
+
+			return 0;
+		}
+
+		TCHAR const* GetColumnHeader(EColumn Column) const
+		{
+			switch (Column)
+			{
+			case EColumn::Exclusive_NumDraws:
+			case EColumn::Inclusive_NumDraws:
+				return TEXT("Draws");
+
+			case EColumn::Exclusive_NumDispatches:
+			case EColumn::Inclusive_NumDispatches:
+				return TEXT("Dsptch");
+				
+			case EColumn::Exclusive_NumPrimitives:
+			case EColumn::Inclusive_NumPrimitives:
+				return TEXT("Prim");
+
+			case EColumn::Exclusive_NumVertices:
+			case EColumn::Inclusive_NumVertices:
+				return TEXT("Vert");
+
+			case EColumn::Exclusive_Percent:
+			case EColumn::Inclusive_Percent:
+				return TEXT("Percent");
+				
+			case EColumn::Exclusive_Time:
+			case EColumn::Inclusive_Time:
+				return TEXT("Time");
+			}
+
+			return TEXT("");
+		}
+
+		uint32 GetColumnGroup(EColumn Column) const
+		{
+		switch (Column)
+			{
+			case EColumn::Exclusive_NumDraws:
+			case EColumn::Exclusive_NumDispatches:
+			case EColumn::Exclusive_NumPrimitives:
+			case EColumn::Exclusive_NumVertices:
+			case EColumn::Exclusive_Percent:
+			case EColumn::Exclusive_Time:
+				return 0;
+
+			case EColumn::Inclusive_NumDraws:
+			case EColumn::Inclusive_NumDispatches:
+			case EColumn::Inclusive_NumPrimitives:
+			case EColumn::Inclusive_NumVertices:
+			case EColumn::Inclusive_Percent:
+			case EColumn::Inclusive_Time:
+				return 1;
+
+			default:
+			case EColumn::Events:
+				return 2;
+			}
+		}
+
+		TCHAR const* GetGroupName(uint32 GroupIndex) const
+		{
+			switch (GroupIndex)
+			{
+			case 0: return TEXT("Exclusive");
+			case 1: return TEXT("Inclusive");
+			case 2: return TEXT("Events");
+			}
+			return TEXT("");
+		}
+
+		uint32 NumRows = 0;
+		TStaticArray<TArray<FString>, uint32(EColumn::Num)> Columns { InPlace };
+		TArray<bool> RowBreaks;
+
+		FString& Col(EColumn Column)
+		{
+			return Columns[uint32(Column)].Emplace_GetRef();
+		}
+
+		bool HasRows() const
+		{
+			return NumRows > 0;
+		}
+
+		void AddRow(FNode* Root, FNode::FStats const& Inclusive, FNode::FStats const& Exclusive, FString const& Name, uint32 Level)
+		{
+			double ExclusivePercent = double(Exclusive.BusyCycles) / Root->Inclusive.BusyCycles;
+			double InclusivePercent = double(Inclusive.BusyCycles) / Root->Inclusive.BusyCycles;
+
+			static constexpr uint32 BarWidth = 8;
+			TUnicodeHorizontalBar<BarWidth> ExclusiveBar = ExclusivePercent;
+			TUnicodeHorizontalBar<BarWidth> InclusiveBar = InclusivePercent;
+
+			static constexpr TCHAR const BarSeparator[] = TEXT(" ┊ ");
+
+			Col(EColumn::Exclusive_NumDraws     ) = FString::Printf(TEXT("%d"), Exclusive.NumDraws);
+			Col(EColumn::Exclusive_NumDispatches) = FString::Printf(TEXT("%d"), Exclusive.NumDispatches);
+			Col(EColumn::Exclusive_NumPrimitives) = FString::Printf(TEXT("%d"), Exclusive.NumPrimitives);
+			Col(EColumn::Exclusive_NumVertices  ) = FString::Printf(TEXT("%d"), Exclusive.NumVertices);
+			Col(EColumn::Exclusive_Percent      ) = FString::Printf(TEXT("%.1f%%%s%s"), ExclusivePercent * 100.0, bUnicodeOutput ? BarSeparator : TEXT(""), bUnicodeOutput ? ExclusiveBar.Text : TEXT(""));
+			Col(EColumn::Exclusive_Time         ) = FString::Printf(TEXT("%.3f ms"), FPlatformTime::ToMilliseconds64(Exclusive.BusyCycles));
+
+			Col(EColumn::Inclusive_NumDraws     ) = FString::Printf(TEXT("%d"), Inclusive.NumDraws);
+			Col(EColumn::Inclusive_NumDispatches) = FString::Printf(TEXT("%d"), Inclusive.NumDispatches);
+			Col(EColumn::Inclusive_NumPrimitives) = FString::Printf(TEXT("%d"), Inclusive.NumPrimitives);
+			Col(EColumn::Inclusive_NumVertices  ) = FString::Printf(TEXT("%d"), Inclusive.NumVertices);
+			Col(EColumn::Inclusive_Percent      ) = FString::Printf(TEXT("%.1f%%%s%s"), InclusivePercent * 100.0, bUnicodeOutput ? BarSeparator : TEXT(""), bUnicodeOutput ? InclusiveBar.Text : TEXT(""));
+			Col(EColumn::Inclusive_Time         ) = FString::Printf(TEXT("%.3f ms"), FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles));
+				
+			static constexpr uint32 SpacesPerIndent = 3;
+			Col(EColumn::Events) = FString::Printf(TEXT("%*s"), Name.Len() + (Level * SpacesPerIndent), *Name);
+
+			// Insert a horizontal rule before each root level row.
+			RowBreaks.Add(Level == 0);
+
+			NumRows++;
+		}
+
+		struct FChars
+		{
+			TCHAR const* Left;
+			TCHAR const* GroupSeparator;
+			TCHAR const* LastGroupSeparator;
+			TCHAR const* Right;
+			TCHAR const* CellSeparator;
+		};
+
+		struct FFormat
+		{
+			TCHAR const* LineMajor;
+			TCHAR const* LineMinor;
+
+			FChars const TopRow;
+			FChars const GroupNameRow;
+			FChars const GroupBorderRow;
+			FChars const ValueRow;
+			FChars const DividorRow;
+			FChars const BottomRow;
+		};
+
+		FString ToString() const
+		{
+			if (bUnicodeOutput)
+			{
+				static constexpr FFormat Unicode = 
+				{
+					.LineMajor  = TEXT("━"),
+					.LineMinor  = TEXT("─"),
+
+					//                     Left     GrpSep     LastGrp     Right     CellSep
+					.TopRow        { TEXT("    ┏"), TEXT("┳"), TEXT("┳"), TEXT("┓"), TEXT(" ") },
+					.GroupNameRow  { TEXT("    ┃"), TEXT("┃"), TEXT("┃"), TEXT("┃"), TEXT(" ") },
+					.GroupBorderRow{ TEXT("    ┠"), TEXT("╂"), TEXT("┨"), TEXT("┃"), TEXT("┬") },
+					.ValueRow      { TEXT("    ┃"), TEXT("┃"), TEXT("┃"), TEXT("┃"), TEXT("│") },
+					.DividorRow    { TEXT("    ┠"), TEXT("╂"), TEXT("╂"), TEXT("┨"), TEXT("┼") },
+					.BottomRow     { TEXT("    ┗"), TEXT("┻"), TEXT("┻"), TEXT("┛"), TEXT("┷") },
+				};
+
+				return ToStringInner(Unicode);
+			}
+			else
+			{
+				static constexpr FFormat Ascii = 
+				{
+					.LineMajor  = TEXT("-"),
+					.LineMinor  = TEXT("-"),
+
+					//                     Left     GrpSep     LastGrp     Right     CellSep
+					.TopRow        { TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("+"), TEXT(" ") },
+					.GroupNameRow  { TEXT("    |"), TEXT("|"), TEXT("|"), TEXT("|"), TEXT(" ") },
+					.GroupBorderRow{ TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("|"), TEXT("+") },
+					.ValueRow      { TEXT("    |"), TEXT("|"), TEXT("|"), TEXT("|"), TEXT("|") },
+					.DividorRow    { TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("+"), TEXT("+") },
+					.BottomRow     { TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("+"), TEXT("+") },
+				};
+
+				return ToStringInner(Ascii);
+			}
+		}
+
+		FString ToStringInner(FFormat const& Format) const
+		{
+			struct FGroup  { uint32 Index, Width; };
+			struct FColumn { uint32 Index, Width; };
+
+			static constexpr uint32 NumGroups = 3;
+			static constexpr uint32 CellPadding = 1;
+
+			// Auto-size column widths to their contents
+			TStaticArray<int32, uint32(EColumn::Num)> ColumnWidths{ InPlace, 0 };
+			for (uint32 ColumnIndex = 0; ColumnIndex < uint32(EColumn::Num); ++ColumnIndex)
+			{
+				if (Columns[ColumnIndex].Num() == 0)
+					continue;
+
+				check(Columns[ColumnIndex].Num() == NumRows);
+
+				int32& Width = ColumnWidths[ColumnIndex];
+
+				// Auto-size column width
+				Width = GetColumnMinimumWidth(EColumn(ColumnIndex));
+				Width = FMath::Max(Width, FCString::Strlen(GetColumnHeader(EColumn(ColumnIndex))));
+
+				for (FString const& Cell : Columns[ColumnIndex])
+				{
+					Width = FMath::Max(Width, Cell.Len());
+				}
+			}
+
+			FString Result;
+
+			auto EmitGroupRow = [&](FChars const& Chars, TUniqueFunction<void(FGroup)> GroupCallback)
+			{
+				uint32 const CellSeparatorLength = FCString::Strlen(Chars.CellSeparator);
+
+				Result += Chars.Left;
+
+				uint32 GroupWidth = 0;
+				uint32 GroupIndex = 0;
+
+				for (uint32 ColumnIndex = 0; ColumnIndex < uint32(EColumn::Num); ++ColumnIndex)
+				{
+					if (Columns[ColumnIndex].Num() == 0)
+						continue;
+
+					GroupWidth += ColumnWidths[ColumnIndex] + CellPadding * 2;
+					GroupIndex = GetColumnGroup(EColumn(ColumnIndex));
+
+					if (GroupIndex != GetColumnGroup(EColumn(ColumnIndex + 1)))
+					{ 
+						// Group Change
+						GroupCallback({ GroupIndex, GroupWidth });
+
+						// Add the group separator character
+						Result += GroupIndex < NumGroups - 2
+							? Chars.GroupSeparator
+							: Chars.LastGroupSeparator;
+
+						GroupWidth = 0;
+					}
+					else if (ColumnIndex < uint32(EColumn::Num) - 1)
+					{
+						// Same group. Count the (missing) cell division
+						GroupWidth += CellSeparatorLength;
+					}
+				}
+
+				// Emit final group
+				GroupCallback({ GroupIndex, GroupWidth });
+
+				// Close the row
+				Result += Chars.Right;
+				Result += TEXT("\n");
+			};
+
+			auto EmitValueRow = [&](FChars const& Chars, TUniqueFunction<void(FColumn)> CellCallback)
+			{
+				Result += Chars.Left;
+
+				for (uint32 ColumnIndex = 0; ColumnIndex < uint32(EColumn::Num); ++ColumnIndex)
+				{
+					if (Columns[ColumnIndex].Num() == 0)
+						continue;
+
+					CellCallback({ ColumnIndex, ColumnWidths[ColumnIndex] + (CellPadding * 2) });
+
+					if (ColumnIndex < uint32(EColumn::Num) - 1)
+					{
+						uint32 GroupIndex = GetColumnGroup(EColumn(ColumnIndex));
+						if (GroupIndex != GetColumnGroup(EColumn(ColumnIndex + 1)))
+						{
+							// Group change, add the group separator
+							Result += GroupIndex < NumGroups - 2
+								? Chars.GroupSeparator
+								: Chars.LastGroupSeparator;
+						}
+						else
+						{
+							// Same group, add the cell separator
+							Result += Chars.CellSeparator;
+						}
+					}
+				}
+
+				// Close the row
+				Result += Chars.Right;
+				Result += TEXT("\n");
+			};
+
+			auto AlignCenter = [&](TCHAR const* Str, uint32 Width)
+			{
+				int32 PaddingLeft = FMath::Max(0, int32(Width) - FCString::Strlen(Str));
+				int32 PaddingRight = (PaddingLeft / 2) + (PaddingLeft & 1);
+				PaddingLeft /= 2;
+
+				Result += FString::Printf(TEXT("%*s%s%*s"), PaddingLeft, TEXT(""), Str, PaddingRight, TEXT(""));
+			};
+
+			// Top Border
+			EmitGroupRow(Format.TopRow, [&](FGroup Group)
+			{
+				while (Group.Width--)
+				{
+					Result += Format.LineMajor;
+				}
+			});
+
+			// Exclusive / Inclusive Group Row
+			EmitGroupRow(Format.GroupNameRow, [&](FGroup Group)
+			{
+				TCHAR const* Str = Group.Index != GetColumnGroup(EColumn::Events)
+					? GetGroupName(Group.Index)
+					: TEXT("");
+
+				AlignCenter(Str, Group.Width);
+			});
+
+			// Events Group Row
+			EmitValueRow(Format.GroupBorderRow, [&](FColumn Column)
+			{
+				if (Column.Index == uint32(EColumn::Events))
+				{
+					AlignCenter(GetGroupName(GetColumnGroup(EColumn::Events)), Column.Width);
+				}
+				else
+				{
+					while (Column.Width--)
+					{
+						Result += Format.LineMinor;
+					}
+				}
+			});
+
+			// Header Row
+			EmitValueRow(Format.ValueRow, [&](FColumn Column)
+			{
+				AlignCenter(GetColumnHeader(EColumn(Column.Index)), Column.Width);
+			});
+
+			// Header Border Row
+			EmitValueRow(Format.DividorRow, [&](FColumn Column)
+			{
+				while (Column.Width--)
+				{
+					Result += Format.LineMinor;
+				}
+			});
+
+			// Value rows
+			for (uint32 RowIndex = 0; RowIndex < NumRows; ++RowIndex)
+			{
+				if (RowIndex > 0 && RowBreaks[RowIndex])
+				{
+					// Add a horizontal rule
+					EmitValueRow(Format.DividorRow, [&](FColumn Column)
+					{
+						while (Column.Width--)
+						{
+							Result += Format.LineMinor;
+						}
+					});
+				}
+
+				EmitValueRow(Format.ValueRow, [&](FColumn Column)
+				{
+					int32 Width = Column.Width - (CellPadding * 2);
+					if (EColumn(Column.Index) == EColumn::Events)
+					{
+						Width = -Width; // Align left
+					}
+
+					FString const& Cell = Columns[Column.Index][RowIndex];
+					Result += FString::Printf(TEXT("%*s%*s%*s")
+						, CellPadding, TEXT("")
+						, Width, *Cell
+						, CellPadding, TEXT(""));
+				});
+			}
+
+			// Bottom Border
+			EmitValueRow(Format.BottomRow, [&](FColumn Column)
+			{
+				while (Column.Width--)
+				{
+					Result += Format.LineMajor;
+				}
+			});
+
+			return Result;
+		}
+	};
+#endif
+
 #if HAS_GPU_STATS
 	// Per queue GPU stats
 
 	// Total busy time on the current queue.
 	static FGPUStat GPUStat_Total(TEXT("Queue Total"));
-
-	// Total time idle, waiting for more commands to arrive from the CPU.
-	static FGPUStat GPUStat_Idle(TEXT("Queue Idle"));
-
-	// Total time blocked waiting on another GPU queue / fence.
-	static FGPUStat GPUStat_Waiting(TEXT("Queue Waiting"));
 #endif
 
 	TMap<FGPUStat::FStatIdentifier, TUniquePtr<FGPUStat::FStatCategory>> FGPUStat::Categories;
@@ -842,192 +1434,7 @@ namespace UE::RHI::GPUProfiler
 	}
 #endif
 
-	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
-
-	static TArray<FEventSink*>& GetSinks()
-	{
-		static TArray<FEventSink*> Sinks;
-		return Sinks;
-	}
-
-	FEventSink::FEventSink()
-	{
-		GetSinks().Add(this);
-	}
-
-	FEventSink::~FEventSink()
-	{
-		GetSinks().RemoveSingle(this);
-	}
-
-	void ProcessEvents(FQueue Queue, FEventStream EventStream)
-	{
-		if (EventStream.IsEmpty())
-		{
-			return;
-		}
-
-		TRACE_CPUPROFILER_EVENT_SCOPE(UE::RHI::GPUProfiler::ProcessEvents);
-		TSharedRef<FEventStream> SharedStream = MakeShared<FEventStream>(MoveTemp(EventStream));
-
-		for (FEventSink* Sink : GetSinks())
-		{
-			Sink->AppendStream(Queue, SharedStream);
-			Sink->ProcessStreams();
-		}
-	}
-
-	void InitializeQueues(TConstArrayView<FQueue> Queues)
-	{
-		for (FQueue Queue : Queues)
-		{
-			for (FEventSink* Sink : GetSinks())
-			{
-				Sink->QueueStates.Add(Queue, Sink->CreateQueueState(Queue));
-			}
-		}
-	}
-
-	TUniquePtr<FEventSink::FQueueState> FEventSink::CreateQueueState(FQueue Queue) const
-	{
-		return MakeUnique<FQueueState>(Queue);
-	}
-
-	void FEventSink::AppendStream(FQueue Queue, TSharedRef<FEventStream> const& NewEventStream)
-	{
-		FQueueState& QueueState = *QueueStates.FindChecked(Queue);
-		QueueState.PendingStreams.Enqueue(FIterator(NewEventStream));
-	}
-
-	void FEventSink::ProcessStreams()
-	{
-		// Process the queue as far as possible
-		bool bProgress;
-		do
-		{
-			bProgress = false;
-			for (auto& [Queue, QueueState] : QueueStates)
-			{
-				while (FIterator* Iterator = QueueState->PendingStreams.Peek())
-				{
-					FEvent const* Start = Iterator->Peek();
-
-					bool bPaused = !ProcessStream(*QueueState.Get(), *Iterator);
-
-					FEvent const* End = Iterator->Peek();
-					bProgress |= End != Start;
-
-					if (bPaused)
-					{
-						// The queue was paused by a Wait event
-						check(End);
-						break;
-					}
-
-					if (!End)
-					{
-						// This stream has been fully processed.
-						QueueState->PendingStreams.Dequeue();
-					}
-				}
-			}
-		} while (bProgress);
-	}
-
-	void FEventSink::FQueueState::ResolveSignal(FEvent::FSignalFence const& SignalFenceEvent)
-	{
-		FResolvedSignal& Result = Signals.Emplace_GetRef();
-		
-		//
-		// Take the max between the previous GPU EndWork event and the CPU timestamp. The signal cannot have happened on the GPU until the CPU has submitted the command to the driver.
-		// 
-		// An example would be a GPU queue that completes work and goes idle at time T. Later, the CPU issues a Signal without other prior work at time T + 100ms.
-		// The fence signal cannot have happened until time T + 100ms because the CPU hadn't instructed the GPU to do so until then.
-		// LastGPUCycles would still be set to time T, since that was the time of the preceeding EndWork event.
-		//
-		Result.GPUTimestampBOP = FMath::Max(LastGPUCycles, SignalFenceEvent.CPUTimestamp);
-		Result.Value = SignalFenceEvent.Value;
-
-		//
-		// Fences signals *MUST* be sequential, to remove ambiguity caused by trimming the Signals array.
-		// 
-		// To explain why, assume non-sequential signals are allowed, and consider the following example events on an arbitrary queue:
-		// 
-		//		     [Signal 2]
-		//		-- Frame Boundary --
-		//		     [Signal 4]
-		//
-		// Assume, after trimming events earlier than the frame boundary, that only [Signal 4] remains in the Signals array.
-		// Then, some other queue attempts to [Wait 3]. We need to compute when [Wait 3] is resolved with only the information about [Signal 4].
-		// 
-		// Given that fences resolve waits as soon as the signalled value is >= the wait value, we could assume the fence was resolved at [Signal 4].
-		// However, we don't know if the fence was already signalled to value 3 before the frame boundary and the trimming.
-		// 
-		// Without this information, it is ambiguous whether [Wait 3] is already resolved by a [Signal 3] before the frame boundary that is no longer
-		// in the Signals array, or won't be resolved until [Signal 4]. We could have had this sequence of events:
-		// 
-		//		     [Signal 2]
-		//		     [Signal 3]
-		//		-- Frame Boundary --
-		//		     [Signal 4]
-		// 
-		// Requiring that fences are always signalled in sequential order solves this.
-		// If the awaited value is less than the first Signal, the fence has already been signalled before the frame boundary.
-		//
-		check(Result.Value == MaxSignal.Value + 1);
-
-		// Signals should always advance in time
-		check(Result.GPUTimestampBOP >= MaxSignal.GPUTimestampBOP);
-
-		MaxSignal = Result;
-	}
-
-	TOptional<FEventSink::FResolvedWait> FEventSink::ResolveWait(FQueueState& LocalQueue, FEvent::FWaitFence const& WaitFenceEvent)
-	{
-		FQueueState const& RemoteQueue = *QueueStates.FindChecked(WaitFenceEvent.Queue);
-
-		if (RemoteQueue.MaxSignal.Value < WaitFenceEvent.Value)
-		{
-			// Fence has not yet been signalled on the remote queue
-			return {};
-		}
-		else
-		{
-			// Fence has been signalled, but it may be in the future.
-
-			FResolvedWait Result;
-			Result.CPUTimestamp = WaitFenceEvent.CPUTimestamp;
-
-			//
-			// The wait cannot be resolved any earlier than:
-			//
-			//		1) The wait command was issued to the driver (WaitFenceEvent.CPUTimestamp)
-			//		2) The GPU completed prior work on this queue (LocalQueue.LastGPUCycles)
-			//
-			Result.GPUTimestampTOP = FMath::Max(WaitFenceEvent.CPUTimestamp, LocalQueue.LastGPUCycles);
-			//
-			//      3) The wait maybe be further delayed by the remote queue the GPU is awaiting.
-			//
-			int32 Index = Algo::LowerBoundBy(RemoteQueue.Signals, WaitFenceEvent.Value, [](FResolvedSignal const& Signal) { return Signal.Value; });
-			if (RemoteQueue.Signals.IsValidIndex(Index))
-			{
-				FResolvedSignal const& Signal = RemoteQueue.Signals[Index];
-
-				//
-				// Only consider this signal's timestamp if the fence was not already signalled at the previous frame boundary.
-				// See comment in ResolveSignal() for details.
-				//
-				if (!(Index == 0 && WaitFenceEvent.Value < Signal.Value))
-				{
-					Result.GPUTimestampTOP = FMath::Max(Result.GPUTimestampTOP, Signal.GPUTimestampBOP);
-				}
-			}
-
-			return Result;
-		}
-	}
-
-	// Handles computing the "stat unit" GPU time, and "stat gpu" stats.
+	// Handles computing the "stat unit" GPU time, "stat gpu" stats, and "profilegpu".
 	struct FGPUProfilerSink_StatSystem final : public FEventSink
 	{
 		class FTimestampStream
@@ -1163,6 +1570,7 @@ namespace UE::RHI::GPUProfiler
 
 			void EmitResults(FQueue Queue
 			#if HAS_GPU_STATS
+				, FEndOfPipeStats* Stats
 				, FGPUStat& GPUStat
 			#endif
 			#if CSV_PROFILER_STATS
@@ -1171,9 +1579,9 @@ namespace UE::RHI::GPUProfiler
 			) const
 			{
 			#if HAS_GPU_STATS
-				SET_FLOAT_STAT_FName(GPUStat.GetStatId(Queue, FGPUStat::EType::Busy).GetName(), FPlatformTime::ToMilliseconds64(BusyCycles));
-				SET_FLOAT_STAT_FName(GPUStat.GetStatId(Queue, FGPUStat::EType::Idle).GetName(), FPlatformTime::ToMilliseconds64(IdleCycles));
-				SET_FLOAT_STAT_FName(GPUStat.GetStatId(Queue, FGPUStat::EType::Wait).GetName(), FPlatformTime::ToMilliseconds64(WaitCycles));
+				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Busy).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(BusyCycles));
+				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Idle).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(IdleCycles));
+				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Wait).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(WaitCycles));
 			#endif
 
 			#if CSV_PROFILER_STATS
@@ -1198,21 +1606,268 @@ namespace UE::RHI::GPUProfiler
 		#endif
 		};
 
-		struct FQueueState : public FEventSink::FQueueState
+		struct FResolvedWait
 		{
+			uint64 GPUTimestampTOP = 0;
+			uint64 CPUTimestamp = 0;
+		};
+
+		struct FResolvedSignal
+		{
+			uint64 GPUTimestampBOP = 0;
+			uint64 Value = 0;
+		};
+
+		struct FFrameState : TMap<FQueue, FQueueTimestamps>
+		{
+		#if STATS
+			TOptional<int64> StatsFrame;
+		#endif
+		};
+
+		struct FQueueState
+		{
+			FQueue const Queue;
+			TSpscQueue<FEventSink::FIterator> PendingStreams;
+
+			// Array of fence signal history. Events are kept until all queues have processed events
+			// later than the CPU timestamps of these signals. The old events are then trimmed.
+			TArray<FResolvedSignal> Signals;
+
+			// The value of the latest signaled fence on this queue.
+			FResolvedSignal MaxSignal;
+
+			// The GPU timestamp of the last event processed.
+			uint64 LastGPUCycles = 0;
+
 			FQueueTimestamps Timestamps;
-			uint64 CPUBeginWorkTime = 0;
+
+			bool bBusy = false;
 
 		#if WITH_RHI_BREADCRUMBS
 			TMap<FRHIBreadcrumbData_Stats, int32> ActiveStats;
 			FRHIBreadcrumbNode* Breadcrumb = nullptr;
 		#endif
 
-			bool bBusy = false;
+		#if WITH_PROFILEGPU
+			struct
+			{
+				TArray<TUniquePtr<FNode>> Nodes;
+				FNode* Current = nullptr;
+				FNode* Prev = nullptr;
+				FNode* First = nullptr;
+				bool bProfileFrame = false;
+
+				void PushNode(FString&& Name)
+				{
+					FNode* Parent = Current;
+					Current = Nodes.Emplace_GetRef(MakeUnique<FNode>(MoveTemp(Name))).Get();
+					Current->Parent = Parent;
+
+					if (!First)
+					{
+						First = Current;
+					}
+
+					if (Parent)
+					{
+						Parent->Children.Add(Current);
+					}
+
+					if (Prev)
+					{
+						Prev->Next = Current;
+					}
+					Prev = Current;
+				}
+
+				void PopNode()
+				{
+					check(Current && Current->Parent);
+					Current = Current->Parent;
+				}
+
+				void LogTree(FQueue Queue, uint32 FrameNumber) const
+				{
+					FTable Table;
+
+					EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GCVarProfileGPU_Sort.GetValueOnAnyThread(), 0, ((int32)EGPUProfileSortMode::Max - 1));
+					FWildcardString RootWildcard(GCVarProfileGPU_Root.GetValueOnAnyThread());
+					const bool bShowEmptyNodes = GCVarProfileGPU_ShowLeafEvents.GetValueOnAnyThread();
+					const double PercentThreshold = FMath::Clamp(GCVarProfileGPU_ThresholdPercent.GetValueOnAnyThread(), 0.0f, 100.0f);
+
+					if (SortMode != EGPUProfileSortMode::Chronological)
+					{
+						for (FNode* Node = First; Node; Node = Node->Next)
+						{
+							Node->Children.Sort([SortMode](FNode const& A, FNode const& B)
+							{
+								switch (SortMode)
+								{
+								default:
+								case EGPUProfileSortMode::TimeElapsed: return B.Inclusive.BusyCycles    < A.Inclusive.BusyCycles;
+								case EGPUProfileSortMode::NumPrims   : return B.Inclusive.NumPrimitives < A.Inclusive.NumPrimitives;
+								case EGPUProfileSortMode::NumVerts   : return B.Inclusive.NumVertices   < A.Inclusive.NumVertices;
+								}
+							});
+						}
+					}
+
+					auto Recurse = [&](auto& Recurse, FNode* Root, FNode* Current, bool bParentMatchedFilter, int32 Level) -> bool
+					{
+						// Percent that this node was of the total frame time
+						const double Percent = Root ? (Current->Inclusive.GetBusyMilliseconds() / Root->Inclusive.GetBusyMilliseconds()) * 100.0 : 100.0;
+
+						// Filter nodes according to cvar settings
+						const bool bAboveThreshold = Percent >= PercentThreshold;
+						const bool bNameMatches = bParentMatchedFilter || RootWildcard.IsMatch(Current->Name);
+						const bool bHasWork = bShowEmptyNodes || Current->Inclusive.HasWork();
+
+						const bool bDisplayEvent = bNameMatches && bHasWork && bAboveThreshold;
+			
+						if (bDisplayEvent)
+						{
+							if (Root == nullptr)
+							{
+								Root = Current;
+							}
+
+							Table.AddRow(
+								Root,
+								Current->Inclusive,
+								Current->Exclusive,
+								Current->Name,
+								Level
+							);
+						}
+
+						FNode::FStats OtherChildrenInclusive;
+						FNode::FStats OtherChildrenExclusive;
+						uint32 NumHiddenChildren = 0;
+
+						for (FNode* Child : Current->Children)
+						{
+							bool bChildShown = Recurse(Recurse, Root, Child, bDisplayEvent, bDisplayEvent ? Level + 1 : Level);
+							if (!bChildShown)
+							{
+								OtherChildrenInclusive += Child->Inclusive;
+								OtherChildrenExclusive += Child->Exclusive;
+
+								NumHiddenChildren++;
+							}
+						}
+
+						if (bDisplayEvent && NumHiddenChildren > 0)
+						{
+							// Don't show the "other children" node if their total inclusive time is still below the percent threshold
+							if ((double(OtherChildrenInclusive.BusyCycles) / Root->Inclusive.BusyCycles) >= PercentThreshold)
+							{
+								Table.AddRow(
+									Root,
+									OtherChildrenInclusive,
+									OtherChildrenExclusive,
+									FString::Printf(TEXT("%d Other %s"), NumHiddenChildren, NumHiddenChildren >= 2 ? TEXT("Children") : TEXT("Child")),
+									Level + 1
+								);
+							}
+						}
+			
+						return bDisplayEvent;
+					};
+
+					// Skip building the table if there was no useful work
+					if (First && First->Inclusive.BusyCycles > 0)
+					{
+						Recurse(Recurse, nullptr, First, false, 0);
+					}
+
+					FString Final = FString::Printf(
+						TEXT("\n")
+						TEXT("GPU Profile for Frame %d - GPU %d - %s %d\n")
+						TEXT("\n")
+						TEXT("    - %-30s: %.2fms\n")
+						TEXT("    - %-30s: \"%s\"\n")
+						TEXT("    - %-30s: %.2f%%\n")
+						TEXT("    - %-30s: %s\n")
+						TEXT("\n")
+						TEXT("%s")
+						, FrameNumber
+						, Queue.GPU
+						, Queue.GetTypeString()
+						, Queue.Index
+						, TEXT("Frame Time")
+						, First ? First->Inclusive.GetBusyMilliseconds() : 0.0
+						, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_Root.AsVariable())
+						, *RootWildcard
+						, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ThresholdPercent.AsVariable())
+						, PercentThreshold
+						, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ShowLeafEvents.AsVariable())
+						, bShowEmptyNodes ? TEXT("true") : TEXT("false")
+						, Table.HasRows() ? *Table.ToString() : TEXT("    No recorded work for this queue.\n")
+					);
+
+					TArray<FString> Lines;
+					Final.ParseIntoArrayLines(Lines, false);
+
+					for (FString const& Line : Lines)
+					{
+						UE_LOG(LogRHI, Display, TEXT("%s"), *Line);
+					}
+				}
+			} Profile;
+		#endif
 
 			FQueueState(FQueue const& Queue)
-				: FEventSink::FQueueState(Queue)
+				: Queue(Queue)
 			{}
+
+			void ResolveSignal(FEvent::FSignalFence const& Event)
+			{
+				FResolvedSignal& Result = Signals.Emplace_GetRef();
+		
+				//
+				// Take the max between the previous GPU EndWork event and the CPU timestamp. The signal cannot have happened on the GPU until the CPU has submitted the command to the driver.
+				// 
+				// An example would be a GPU queue that completes work and goes idle at time T. Later, the CPU issues a Signal without other prior work at time T + 100ms.
+				// The fence signal cannot have happened until time T + 100ms because the CPU hadn't instructed the GPU to do so until then.
+				// LastGPUCycles would still be set to time T, since that was the time of the preceeding EndWork event.
+				//
+				Result.GPUTimestampBOP = FMath::Max(LastGPUCycles, Event.CPUTimestamp);
+				Result.Value = Event.Value;
+
+				//
+				// Fences signals *MUST* be sequential, to remove ambiguity caused by trimming the Signals array.
+				// 
+				// To explain why, assume non-sequential signals are allowed, and consider the following example events on an arbitrary queue:
+				// 
+				//		     [Signal 2]
+				//		-- Frame Boundary --
+				//		     [Signal 4]
+				//
+				// Assume, after trimming events earlier than the frame boundary, that only [Signal 4] remains in the Signals array.
+				// Then, some other queue attempts to [Wait 3]. We need to compute when [Wait 3] is resolved with only the information about [Signal 4].
+				// 
+				// Given that fences resolve waits as soon as the signalled value is >= the wait value, we could assume the fence was resolved at [Signal 4].
+				// However, we don't know if the fence was already signalled to value 3 before the frame boundary and the trimming.
+				// 
+				// Without this information, it is ambiguous whether [Wait 3] is already resolved by a [Signal 3] before the frame boundary that is no longer
+				// in the Signals array, or won't be resolved until [Signal 4]. We could have had this sequence of events:
+				// 
+				//		     [Signal 2]
+				//		     [Signal 3]
+				//		-- Frame Boundary --
+				//		     [Signal 4]
+				// 
+				// Requiring that fences are always signalled in sequential order solves this.
+				// If the awaited value is less than the first Signal, the fence has already been signalled before the frame boundary.
+				//
+				check(Result.Value == MaxSignal.Value + 1);
+
+				// Signals should always advance in time
+				check(Result.GPUTimestampBOP >= MaxSignal.GPUTimestampBOP);
+
+				MaxSignal = Result;
+			}
 
 			void AccumulateTime(uint64 Busy, uint64 Wait, uint64 Idle)
 			{
@@ -1225,41 +1880,54 @@ namespace UE::RHI::GPUProfiler
 					Timestamps.Stats.FindChecked(Stat).Accumulate(Busy, Wait, Idle);
 				}
 			#endif
+
+			#if WITH_PROFILEGPU
+				for (FNode* Node = Profile.Current; Node; Node = Node->Parent)
+				{
+					Node->Inclusive.Accumulate(Busy, Wait, Idle);
+
+					if (Node == Profile.Current)
+					{
+						Node->Exclusive.Accumulate(Busy, Wait, Idle);
+					}
+				}
+			#endif
 			}
 
-			void BeginWork(uint64 GPUTimestampTOP, uint64 CPUTimestamp)
+			void BeginWork(FEvent::FBeginWork const& Event)
 			{
-				Timestamps.Queue.AddTimestamp(GPUTimestampTOP, true);
+				Timestamps.Queue.AddTimestamp(Event.GPUTimestampTOP, true);
 
-				uint64 Idle = CPUTimestamp > LastGPUCycles
-					? CPUTimestamp - LastGPUCycles
+				uint64 Idle = Event.CPUTimestamp > LastGPUCycles
+					? Event.CPUTimestamp - LastGPUCycles
 					: 0;
 
 				AccumulateTime(0, 0, Idle);
-				LastGPUCycles = FMath::Max(LastGPUCycles, GPUTimestampTOP);
+				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampTOP);
 			}
 
-			void EndWork(uint64 GPUTimestampBOP)
+			void EndWork(FEvent::FEndWork const& Event)
 			{
-				Timestamps.Queue.AddTimestamp(GPUTimestampBOP, false);
+				Timestamps.Queue.AddTimestamp(Event.GPUTimestampBOP, false);
 
-				uint64 Busy = GPUTimestampBOP > LastGPUCycles
-					? GPUTimestampBOP - LastGPUCycles
+				uint64 Busy = Event.GPUTimestampBOP > LastGPUCycles
+					? Event.GPUTimestampBOP - LastGPUCycles
 					: 0;
 
 				AccumulateTime(Busy, 0, 0);
-				LastGPUCycles = FMath::Max(LastGPUCycles, GPUTimestampBOP);
+				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampBOP);
 			}
 
-			void BeginStat(FRHIBreadcrumbData_Stats const& Stat, uint64 GPUTimestampTOP)
+			void BeginBreadcrumb(FEvent::FBeginBreadcrumb const& Event)
 			{
-				uint64 Busy = GPUTimestampTOP > LastGPUCycles
-					? GPUTimestampTOP - LastGPUCycles
+				uint64 Busy = Event.GPUTimestampTOP > LastGPUCycles
+					? Event.GPUTimestampTOP - LastGPUCycles
 					: 0;
 
 				AccumulateTime(Busy, 0, 0);
-				LastGPUCycles = FMath::Max(LastGPUCycles, GPUTimestampTOP);
+				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampTOP);
 
+				FRHIBreadcrumbData_Stats const& Stat = Event.Breadcrumb->Name.Data;
 				if (Stat.ShouldComputeStat())
 				{
 					// Disregard the stat if it is nested within itself (i.e. its already in the ActiveStats map with a non-zero ref count).
@@ -1270,17 +1938,29 @@ namespace UE::RHI::GPUProfiler
 						Timestamps.Stats.FindOrAdd(Stat);
 					}
 				}
+
+				Breadcrumb = Event.Breadcrumb;
+
+			#if WITH_PROFILEGPU
+				if (Profile.bProfileFrame)
+				{
+					// Push a new node
+					FRHIBreadcrumb::FBuffer Buffer;
+					Profile.PushNode(Breadcrumb->Name.GetTCHAR(Buffer));
+				}
+			#endif
 			}
 
-			void EndStat(FRHIBreadcrumbData_Stats const& Stat, uint64 GPUTimestampBOP)
+			void EndBreadcrumb(FEvent::FEndBreadcrumb const& Event)
 			{
-				uint64 Busy = GPUTimestampBOP > LastGPUCycles
-					? GPUTimestampBOP - LastGPUCycles
+				uint64 Busy = Event.GPUTimestampBOP > LastGPUCycles
+					? Event.GPUTimestampBOP - LastGPUCycles
 					: 0;
 
 				AccumulateTime(Busy, 0, 0);
-				LastGPUCycles = FMath::Max(LastGPUCycles, GPUTimestampBOP);
+				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampBOP);
 
+				FRHIBreadcrumbData_Stats const& Stat = Event.Breadcrumb->Name.Data;
 				if (Stat.ShouldComputeStat())
 				{
 					// Pop the stat when the refcount hits zero.
@@ -1290,6 +1970,30 @@ namespace UE::RHI::GPUProfiler
 						ActiveStats.FindAndRemoveChecked(Stat);
 					}
 				}
+
+				Breadcrumb = Event.Breadcrumb->GetParent();
+
+			#if WITH_PROFILEGPU
+				if (Profile.bProfileFrame)
+				{
+					Profile.PopNode();
+				}
+			#endif
+			}
+
+			void Stats(FEvent::FStats const& Event)
+			{
+			#if WITH_PROFILEGPU
+				if (Profile.Current)
+				{
+					Profile.Current->Exclusive += Event;
+
+					for (FNode* Node = Profile.Current; Node; Node = Node->Parent)
+					{
+						Node->Inclusive += Event;
+					}
+				}
+			#endif
 			}
 
 			void Wait(FResolvedWait const& ResolvedWait)
@@ -1321,20 +2025,130 @@ namespace UE::RHI::GPUProfiler
 					Signals.RemoveAt(0, Index, EAllowShrinking::No);
 				}
 			}
+
+			void FrameBoundary(FEvent::FFrameBoundary const& Event, FFrameState& FrameState, uint32 ProfileFrameNumber)
+			{
+				check(!bBusy);
+				Timestamps.CPUFrameBoundary = Event.CPUTimestamp;
+
+			#if WITH_PROFILEGPU
+				if (Profile.bProfileFrame)
+				{
+					Profile.LogTree(Queue, Event.FrameNumber);
+					Profile = {};
+				}
+			#endif
+
+				FrameState.Emplace(Queue, MoveTemp(Timestamps));
+
+			#if WITH_RHI_BREADCRUMBS
+				// Reinsert timestamp streams for the current active stats on 
+				// this queue, since these got moved into the frame state.
+				for (auto& [Stat, RefCount] : ActiveStats)
+				{
+					Timestamps.Stats.FindOrAdd(Stat);
+				}
+			#endif
+
+			#if WITH_PROFILEGPU
+				if (ProfileFrameNumber == Event.FrameNumber + 1)
+				{
+					Profile.bProfileFrame = true;
+
+					// Build the node tree 
+					Profile.PushNode(TEXT("<root>"));
+
+				#if WITH_RHI_BREADCRUMBS
+					auto Recurse = [&](auto& Recurse, FRHIBreadcrumbNode* Breadcrumb) -> void
+					{
+						if (!Breadcrumb)
+						{
+							return;
+						}
+
+						Recurse(Recurse, Breadcrumb->GetParent());
+
+						FRHIBreadcrumb::FBuffer Buffer;
+						Profile.PushNode(Breadcrumb->Name.GetTCHAR(Buffer));
+					};
+					Recurse(Recurse, Event.Breadcrumb);
+				#endif // WITH_RHI_BREADCRUMBS
+				}
+			#endif
+			}
 		};
 
-		virtual TUniquePtr<FEventSink::FQueueState> CreateQueueState(FQueue Queue) const override
+		std::atomic<bool> bTriggerProfile{ false };
+		uint32 ProfileFrameNumber = 0;
+		uint32 MaxFrameNumber = 0;
+
+		TMap<uint32, FFrameState> Frames;
+		TMap<FQueue, TUniquePtr<FQueueState>> QueueStates;
+
+	#if STATS
+		TOptional<int64> LastStatsFrame;
+	#endif
+
+		// Attempts to retrieve the CPU and GPU timestamps of when a fence wait is resolved by a signal on another queue.
+		TOptional<FResolvedWait> ResolveWait(FQueueState& LocalQueue, FEvent::FWaitFence const& WaitFenceEvent)
 		{
-			return MakeUnique<FQueueState>(Queue);
+			FQueueState const& RemoteQueue = static_cast<FQueueState const&>(*QueueStates.FindChecked(WaitFenceEvent.Queue));
+
+			if (RemoteQueue.MaxSignal.Value < WaitFenceEvent.Value)
+			{
+				// Fence has not yet been signalled on the remote queue
+				return {};
+			}
+			else
+			{
+				// Fence has been signalled, but it may be in the future.
+
+				FResolvedWait Result;
+				Result.CPUTimestamp = WaitFenceEvent.CPUTimestamp;
+
+				//
+				// The wait cannot be resolved any earlier than:
+				//
+				//		1) The wait command was issued to the driver (WaitFenceEvent.CPUTimestamp)
+				//		2) The GPU completed prior work on this queue (LocalQueue.LastGPUCycles)
+				//
+				Result.GPUTimestampTOP = FMath::Max(WaitFenceEvent.CPUTimestamp, LocalQueue.LastGPUCycles);
+				//
+				//      3) The wait maybe be further delayed by the remote queue the GPU is awaiting.
+				//
+				int32 Index = Algo::LowerBoundBy(RemoteQueue.Signals, WaitFenceEvent.Value, [](FResolvedSignal const& Signal) { return Signal.Value; });
+				if (RemoteQueue.Signals.IsValidIndex(Index))
+				{
+					FResolvedSignal const& Signal = RemoteQueue.Signals[Index];
+
+					//
+					// Only consider this signal's timestamp if the fence was not already signalled at the previous frame boundary.
+					// See comment in ResolveSignal() for details.
+					//
+					if (!(Index == 0 && WaitFenceEvent.Value < Signal.Value))
+					{
+						Result.GPUTimestampTOP = FMath::Max(Result.GPUTimestampTOP, Signal.GPUTimestampBOP);
+					}
+				}
+
+				return Result;
+			}
 		}
 
-		using FFrameState = TMap<FQueue, FQueueTimestamps>;
-		TMap<uint32, FFrameState> Frames;
-
-		bool ProcessStream(FEventSink::FQueueState& BaseQueueState, FIterator& Iterator) override
+		void InitializeQueues(TConstArrayView<FQueue> Queues) override
 		{
-			FQueueState& QueueState = static_cast<FQueueState&>(BaseQueueState);
+			for (FQueue Queue : Queues)
+			{
+				TUniquePtr<FQueueState>& Ptr = QueueStates.FindOrAdd(Queue);
+				if (!Ptr.IsValid())
+				{
+					Ptr = MakeUnique<FQueueState>(Queue);
+				}
+			}
+		}
 
+		bool ProcessQueue(FQueueState& QueueState, FIterator& Iterator)
+		{
 			while (FEvent const* Event = Iterator.Peek())
 			{
 				switch (Event->GetType())
@@ -1343,13 +2157,7 @@ namespace UE::RHI::GPUProfiler
 					{
 						check(!QueueState.bBusy);
 						QueueState.bBusy = true;
-
-						FEvent::FBeginWork const& BeginWork = Event->Value.Get<FEvent::FBeginWork>();
-
-						check(QueueState.LastCPUCycles <= BeginWork.CPUTimestamp);
-						QueueState.LastCPUCycles = BeginWork.CPUTimestamp;
-
-						QueueState.BeginWork(BeginWork.GPUTimestampTOP, BeginWork.CPUTimestamp);
+						QueueState.BeginWork(Event->Value.Get<FEvent::FBeginWork>());
 					}
 					break;
 
@@ -1357,9 +2165,7 @@ namespace UE::RHI::GPUProfiler
 					{
 						check(QueueState.bBusy);
 						QueueState.bBusy = false;
-
-						FEvent::FEndWork const& EndWork = Event->Value.Get<FEvent::FEndWork>();
-						QueueState.EndWork(EndWork.GPUTimestampBOP);
+						QueueState.EndWork(Event->Value.Get<FEvent::FEndWork>());
 					}
 					break;
 
@@ -1367,49 +2173,38 @@ namespace UE::RHI::GPUProfiler
 				case FEvent::EType::BeginBreadcrumb:
 					{
 						check(QueueState.bBusy);
-
-						FEvent::FBeginBreadcrumb const& BeginBreadcrumb = Event->Value.Get<FEvent::FBeginBreadcrumb>();
-						FRHIBreadcrumbData_Stats const& Stat = BeginBreadcrumb.Breadcrumb->Name.Data;
-
-						QueueState.BeginStat(Stat, BeginBreadcrumb.GPUTimestampTOP);
-						QueueState.Breadcrumb = BeginBreadcrumb.Breadcrumb;
+						QueueState.BeginBreadcrumb(Event->Value.Get<FEvent::FBeginBreadcrumb>());
 					}
 					break;
 
 				case FEvent::EType::EndBreadcrumb:
 					{
 						check(QueueState.bBusy);
-
-						FEvent::FEndBreadcrumb const& EndBreadcrumb = Event->Value.Get<FEvent::FEndBreadcrumb>();
-						FRHIBreadcrumbData_Stats const& Stat = EndBreadcrumb.Breadcrumb->Name.Data;
-
-						QueueState.EndStat(Stat, EndBreadcrumb.GPUTimestampBOP);
-						QueueState.Breadcrumb = EndBreadcrumb.Breadcrumb->GetParent();
+						QueueState.EndBreadcrumb(Event->Value.Get<FEvent::FEndBreadcrumb>());
 					}
 					break;
 			#endif // WITH_RHI_BREADCRUMBS
 
+			#if WITH_PROFILEGPU
+				case FEvent::EType::Stats:
+					{
+						check(QueueState.bBusy);
+						QueueState.Stats(Event->Value.Get<FEvent::FStats>());
+					}
+					break;
+			#endif // WITH_PROFILEGPU
+
 				case FEvent::EType::SignalFence:
 					{
 						check(!QueueState.bBusy);
-						FEvent::FSignalFence const& SignalFence = Event->Value.Get<FEvent::FSignalFence>();
-
-						check(QueueState.LastCPUCycles <= SignalFence.CPUTimestamp);
-						QueueState.LastCPUCycles = SignalFence.CPUTimestamp;
-
-						QueueState.ResolveSignal(SignalFence);
+						QueueState.ResolveSignal(Event->Value.Get<FEvent::FSignalFence>());
 					}
 					break;
 
 				case FEvent::EType::WaitFence:
 					{
 						check(!QueueState.bBusy);
-						FEvent::FWaitFence const& WaitFence = Event->Value.Get<FEvent::FWaitFence>();
-
-						check(QueueState.LastCPUCycles <= WaitFence.CPUTimestamp);
-						QueueState.LastCPUCycles = WaitFence.CPUTimestamp;
-
-						TOptional<FResolvedWait> ResolvedWait = ResolveWait(QueueState, WaitFence);
+						TOptional<FResolvedWait> ResolvedWait = ResolveWait(QueueState, Event->Value.Get<FEvent::FWaitFence>());
 
 						if (!ResolvedWait.IsSet())
 						{
@@ -1423,41 +2218,38 @@ namespace UE::RHI::GPUProfiler
 
 				case FEvent::EType::FrameBoundary:
 					{
-						check(!QueueState.bBusy);
 						FEvent::FFrameBoundary const& FrameBoundary = Event->Value.Get<FEvent::FFrameBoundary>();
-
-						check(QueueState.LastCPUCycles <= FrameBoundary.CPUTimestamp);
-						QueueState.LastCPUCycles = FrameBoundary.CPUTimestamp;
-
-						QueueState.Timestamps.CPUFrameBoundary = FrameBoundary.CPUTimestamp;
-
 						FFrameState& FrameState = Frames.FindOrAdd(FrameBoundary.FrameNumber);
-						FrameState.Emplace(QueueState.Queue, MoveTemp(QueueState.Timestamps));
 
-					#if WITH_RHI_BREADCRUMBS
-						// Reinsert timestamp streams for the current active stats on 
-						// this queue, since these got moved into the frame state.
-						for (auto& [Stat, RefCount] : QueueState.ActiveStats)
-						{
-							QueueState.Timestamps.Stats.FindOrAdd(Stat);
-						}
+					#if STATS
+						check(!FrameState.StatsFrame.IsSet() || FrameState.StatsFrame.GetValue() == FrameBoundary.StatsFrame);
+						FrameState.StatsFrame = FrameBoundary.StatsFrame;
 					#endif
+
+					#if WITH_PROFILEGPU
+						// Latch the index of the next frame to profile
+						MaxFrameNumber = FMath::Max(FrameBoundary.FrameNumber, MaxFrameNumber);
+						if (bTriggerProfile.exchange(false))
+						{
+							ProfileFrameNumber = MaxFrameNumber + 1;
+						}
+					#endif // WITH_PROFILEGPU
+
+						QueueState.FrameBoundary(FrameBoundary, FrameState, ProfileFrameNumber);
 
 						if (FrameState.Num() == QueueStates.Num())
 						{
 							// Trim the Signals array in each queue, up to the lowest frame boundary CPU timestamp.
-							uint64 MinFrameBoundary = TNumericLimits<uint64>::Max();
 							{
-								for (auto& [Queue, LocalQueueState] : FrameState)
+								uint64 MinFrameBoundary = TNumericLimits<uint64>::Max();
+								for (auto& [Queue, QueueTimestamps] : FrameState)
 								{
-									MinFrameBoundary = FMath::Min(MinFrameBoundary, LocalQueueState.CPUFrameBoundary);
+									MinFrameBoundary = FMath::Min(MinFrameBoundary, QueueTimestamps.CPUFrameBoundary);
 								}
-							}
 
-							{
 								for (auto& [Queue, LocalQueueState] : QueueStates)
 								{
-									static_cast<FQueueState&>(*LocalQueueState.Get()).TrimSignals(MinFrameBoundary);
+									LocalQueueState.Get()->TrimSignals(MinFrameBoundary);
 								}
 							}
 
@@ -1479,6 +2271,17 @@ namespace UE::RHI::GPUProfiler
 
 		void ProcessFrame(FFrameState& FrameState)
 		{
+		#if STATS
+			check(FrameState.StatsFrame.IsSet());
+			FEndOfPipeStats* Stats = FEndOfPipeStats::Get();
+
+			if (!LastStatsFrame.IsSet() || *LastStatsFrame < *FrameState.StatsFrame)
+			{
+				Stats->AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, *FrameState.StatsFrame);
+				LastStatsFrame = *FrameState.StatsFrame;
+			}
+		#endif
+
 		#if CSV_PROFILER_STATS
 			const bool bCsvStatsEnabled = !!CVarGPUCsvStatsEnabled.GetValueOnAnyThread();
 			FCsvProfiler* CsvProfiler = FCsvProfiler::Get();
@@ -1495,6 +2298,7 @@ namespace UE::RHI::GPUProfiler
 				{
 					StatState.EmitResults(Queue
 					#if HAS_GPU_STATS
+						, Stats
 						, *Stat.GPUStat
 					#endif
 					#if CSV_PROFILER_STATS
@@ -1507,6 +2311,7 @@ namespace UE::RHI::GPUProfiler
 				// Set the whole-frame per queue stat
 				QueueTimestamps.WholeQueueStat.EmitResults(Queue
 				#if HAS_GPU_STATS
+					, Stats
 					, GPUStat_Total
 				#endif
 				#if CSV_PROFILER_STATS
@@ -1528,912 +2333,66 @@ namespace UE::RHI::GPUProfiler
 
 			// @todo set global csv GPU time
 			//RHISetGPUStatTotals(bCsvStatsEnabled, FPlatformTime::ToMilliseconds64(WholeFrameUnion));
+
+		#if STATS
+			Stats->Flush();
+		#endif
 		}
 
+		void ProcessAllQueues()
+		{
+			// Process the queue as far as possible
+			bool bProgress;
+			do
+			{
+				bProgress = false;
+				for (auto& [Queue, QueueState] : QueueStates)
+				{
+					while (FIterator* Iterator = QueueState->PendingStreams.Peek())
+					{
+						FEvent const* Start = Iterator->Peek();
+
+						bool bPaused = !ProcessQueue(*QueueState.Get(), *Iterator);
+
+						FEvent const* End = Iterator->Peek();
+						bProgress |= End != Start;
+
+						if (bPaused)
+						{
+							// The queue was paused by a Wait event
+							check(End);
+							break;
+						}
+
+						if (!End)
+						{
+							// This stream has been fully processed.
+							QueueState->PendingStreams.Dequeue();
+						}
+					}
+				}
+			} while (bProgress);
+		}
+
+		void ProcessStreams(TConstArrayView<TSharedRef<FEventStream>> EventStreams) override
+		{
+			for (TSharedRef<FEventStream> const& Stream : EventStreams)
+			{
+				FQueueState& QueueState = *QueueStates.FindChecked(Stream->Queue);
+				QueueState.PendingStreams.Enqueue(FIterator(Stream));
+			}
+
+			ProcessAllQueues();
+		}
 	} GGPUProfilerSink_StatSystem;
 
 #if WITH_PROFILEGPU
-	struct FGPUProfilerSink_ProfileGPU final : public FEventSink
-	{
-		struct FNode
-		{
-			FString Name;
-
-			FNode* Parent = nullptr;
-			FNode* Next = nullptr;
-
-			TArray<FNode*> Children;
-
-			uint64 LastCycles = 0;
-
-			struct FStats
-			{
-				uint32 NumDraws      = 0;
-				uint32 NumDispatches = 0;
-				uint32 NumPrimitives = 0;
-				uint32 NumVertices   = 0;
-				uint64 BusyCycles    = 0;
-
-				double GetBusyMilliseconds() const
-				{
-					return FPlatformTime::ToMilliseconds64(BusyCycles);
-				}
-
-				bool HasWork() const
-				{
-					return NumDraws > 0 || NumDispatches > 0;
-				}
-
-				FStats& operator += (FStats const& Stats)
-				{
-					NumDraws      += Stats.NumDraws;
-					NumDispatches += Stats.NumDispatches;
-					NumPrimitives += Stats.NumPrimitives;
-					NumVertices   += Stats.NumVertices;
-					BusyCycles    += Stats.BusyCycles;
-					return *this;
-				}
-
-				FStats& operator += (FEvent::FStats const& Stats)
-				{
-					NumDraws      += Stats.NumDraws;
-					NumDispatches += Stats.NumDispatches;
-					NumPrimitives += Stats.NumPrimitives;
-					NumVertices   += Stats.NumVertices;
-
-					return *this;
-				}
-			};
-
-			// Exclusive stats for this node
-			FStats Exclusive;
-
-			// Sum of stats including all children
-			FStats Inclusive;
-
-			FNode(FString&& Name)
-				: Name(MoveTemp(Name))
-			{}
-		};
-
-		struct FQueueState : public FEventSink::FQueueState
-		{
-			enum class EMode
-			{
-				Idle,
-				WaitingFrame,
-				Active
-			};
-
-			struct
-			{
-				TArray<TUniquePtr<FNode>> Nodes;
-				FNode* Current = nullptr;
-				FNode* Prev    = nullptr;
-				FNode* First   = nullptr;
-
-				uint64 LastBeginCycles = 0;
-				uint64 LastEndCycles   = 0;
-
-				EMode Mode = EMode::Idle;
-
-				void PushNode(FString&& Name)
-				{
-					FNode* Parent = Current;
-					Current = Nodes.Emplace_GetRef(MakeUnique<FNode>(MoveTemp(Name))).Get();
-					Current->Parent = Parent;
-
-					if (!First)
-					{
-						First = Current;
-					}
-
-					if (Parent)
-					{
-						Parent->Children.Add(Current);
-					}
-
-					if (Prev)
-					{
-						Prev->Next = Current;
-					}
-					Prev = Current;
-				}
-
-				void PopNode()
-				{
-					check(Current && Current->Parent);
-					Current = Current->Parent;
-				}
-
-			} State {};
-
-			std::atomic<bool> bTriggerProfile { false };
-
-			FQueueState(FQueue Queue)
-				: FEventSink::FQueueState(Queue)
-			{}
-
-			void ProcessEvents(FIterator& Iterator);
-
-			void LogTree(uint32 FrameNumber);
-		};
-
-		virtual TUniquePtr<FEventSink::FQueueState> CreateQueueState(FQueue Queue) const override
-		{
-			return MakeUnique<FQueueState>(Queue);
-		}
-
-		bool ProcessStream(FEventSink::FQueueState& QueueState, FIterator& Iterator) override
-		{
-			static_cast<FQueueState&>(QueueState).ProcessEvents(Iterator);
-			return true;
-		}
-
-		void ProfileNextFrame()
-		{
-			for (auto& [Queue, State] : QueueStates)
-			{
-				static_cast<FQueueState&>(*State).bTriggerProfile = true;
-			}
-		}
-
-	} GGPUProfilerSink_ProfileGPU;
-
-	void FGPUProfilerSink_ProfileGPU::FQueueState::ProcessEvents(FIterator& Iterator)
-	{
-	Restart:
-		if (State.Mode == EMode::Idle)
-		{
-			if (bTriggerProfile.exchange(false))
-			{
-				State.Mode = EMode::WaitingFrame;
-			}
-			else
-			{
-				Iterator.PopAll();
-				return;
-			}
-		}
-
-		if (State.Mode == EMode::WaitingFrame)
-		{
-			// Discard all received events until we reach a FrameBoundary event
-			while (FEvent const* Event = Iterator.Pop())
-			{
-				if (Event->GetType() == FEvent::EType::FrameBoundary)
-				{
-					// Start profiling until we receive another FrameBoundary event
-					State.Mode = EMode::Active;
-
-					FEvent::FFrameBoundary const& FrameBoundary = Event->Value.Get<FEvent::FFrameBoundary>();
-
-					// Build the node tree 
-					State.PushNode(TEXT("<root>"));
-
-				#if WITH_RHI_BREADCRUMBS
-					auto Recurse = [&](auto& Recurse, FRHIBreadcrumbNode* Breadcrumb) -> void
-					{
-						if (!Breadcrumb)
-						{
-							return;
-						}
-
-						Recurse(Recurse, Breadcrumb->GetParent());
-
-						FRHIBreadcrumb::FBuffer Buffer;
-						State.PushNode(Breadcrumb->Name.GetTCHAR(Buffer));
-					};
-					Recurse(Recurse, FrameBoundary.Breadcrumb);
-				#endif // WITH_RHI_BREADCRUMBS
-
-					break;
-				}
-			}
-		}
-
-		if (State.Mode == EMode::Active)
-		{
-			auto BeginWork = [&](uint64 Timestamp)
-			{
-				for (FNode* Node = State.Current; Node; Node = Node->Parent)
-				{
-					Node->LastCycles = FMath::Max(Node->LastCycles, Timestamp);
-				}
-			};
-
-			auto EndWork = [&](uint64 Timestamp)
-			{
-				for (FNode* Node = State.Current; Node; Node = Node->Parent)
-				{
-					uint64 Delta = Timestamp > Node->LastCycles
-						? Timestamp - Node->LastCycles
-						: 0;
-
-					Node->LastCycles = FMath::Max(Node->LastCycles, Timestamp);
-					Node->Inclusive.BusyCycles += Delta;
-
-					if (Node == State.Current)
-					{
-						Node->Exclusive.BusyCycles += Delta;
-					}
-				}
-			};
-
-			while (FEvent const* Event = Iterator.Pop())
-			{
-				switch (Event->GetType())
-				{
-				case FEvent::EType::BeginWork:
-					BeginWork(Event->Value.Get<FEvent::FBeginWork>().GPUTimestampTOP);
-					break;
-
-				case FEvent::EType::EndWork:
-					EndWork(Event->Value.Get<FEvent::FEndWork>().GPUTimestampBOP);
-					break;
-
-			#if WITH_RHI_BREADCRUMBS
-				case FEvent::EType::BeginBreadcrumb:
-					{
-						FEvent::FBeginBreadcrumb const& BeginBreadcrumb = Event->Value.Get<FEvent::FBeginBreadcrumb>();
-
-						EndWork(BeginBreadcrumb.GPUTimestampTOP);
-
-						// Push a new node
-						FRHIBreadcrumb::FBuffer Buffer;
-						State.PushNode(BeginBreadcrumb.Breadcrumb->Name.GetTCHAR(Buffer));
-
-						BeginWork(BeginBreadcrumb.GPUTimestampTOP);
-					}
-					break;
-
-				case FEvent::EType::EndBreadcrumb:
-					{
-						FEvent::FEndBreadcrumb const& EndBreadcrumb = Event->Value.Get<FEvent::FEndBreadcrumb>();
-						EndWork(EndBreadcrumb.GPUTimestampBOP);
-
-						State.PopNode();
-
-						BeginWork(EndBreadcrumb.GPUTimestampBOP);
-					}
-					break;
-			#endif // WITH_RHI_BREADCRUMBS
-
-				case FEvent::EType::Stats:
-					{
-						FEvent::FStats const& Stats = Event->Value.Get<FEvent::FStats>();
-
-						check(State.Current);
-						State.Current->Exclusive += Stats;
-
-						for (FNode* Node = State.Current; Node; Node = Node->Parent)
-						{
-							Node->Inclusive += Stats;
-						}
-					}
-					break;
-
-				case FEvent::EType::FrameBoundary:
-					{
-						FEvent::FFrameBoundary const& FrameBoundary = Event->Value.Get<FEvent::FFrameBoundary>();
-						LogTree(FrameBoundary.FrameNumber);
-
-						// Reset tracking
-						State = {};
-						goto Restart;
-					}
-					break;
-				}
-			}
-		}
-	}
-
-	template <uint32 Width>
-	struct TUnicodeHorizontalBar
-	{
-		TCHAR Text[Width + 1];
-
-		// 0 <= Value <= 1
-		TUnicodeHorizontalBar(double Value)
-		{
-			TCHAR* Output = Text;
-			int32 Solid, Partial, Blank;
-			{
-				double Integer;
-				double Remainder = FMath::Modf(FMath::Clamp(Value, 0.0, 1.0) * Width, &Integer);
-
-				Solid = (int32)Integer;
-				Partial = (int32)FMath::Floor(Remainder * 8);
-				Blank = (Width - Solid - (Partial > 0 ? 1 : 0));
-			}
-
-			// Solid characters
-			for (int32 Index = 0; Index < Solid; ++Index)
-			{
-				*Output++ = TEXT('█');
-			}
-
-			// Partially filled character
-			if (Partial > 0)
-			{
-				static constexpr TCHAR const Data[] = TEXT("▏▎▍▌▋▊▉");
-				*Output++ = Data[Partial - 1];
-			}
-
-			// Blank Characters to pad out the width
-			for (int32 Index = 0; Index < Blank; ++Index)
-			{
-				*Output++ = TEXT(' ');
-			}
-
-			*Output++ = 0;
-			check(uintptr_t(Output) == (uintptr_t(Text) + sizeof(Text)));
-		}
-	};
-
-	void FGPUProfilerSink_ProfileGPU::FQueueState::LogTree(uint32 FrameNumber)
-	{
-		EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GCVarProfileGPU_Sort.GetValueOnAnyThread(), 0, ((int32)EGPUProfileSortMode::Max - 1));
-		FWildcardString RootWildcard(GCVarProfileGPU_Root.GetValueOnAnyThread());
-		const bool bShowEmptyNodes = GCVarProfileGPU_ShowLeafEvents.GetValueOnAnyThread();
-		const double PercentThreshold = FMath::Clamp(GCVarProfileGPU_ThresholdPercent.GetValueOnAnyThread(), 0.0f, 100.0f);
-
-		if (SortMode != EGPUProfileSortMode::Chronological)
-		{
-			for (FNode* Node = State.First; Node; Node = Node->Next)
-			{
-				Node->Children.Sort([SortMode](FNode const& A, FNode const& B)
-				{
-					switch (SortMode)
-					{
-					default:
-					case EGPUProfileSortMode::TimeElapsed: return B.Inclusive.BusyCycles    < A.Inclusive.BusyCycles;
-					case EGPUProfileSortMode::NumPrims   : return B.Inclusive.NumPrimitives < A.Inclusive.NumPrimitives;
-					case EGPUProfileSortMode::NumVerts   : return B.Inclusive.NumVertices   < A.Inclusive.NumVertices;
-					}
-				});
-			}
-		}
-
-		struct FTable
-		{
-			bool const bUnicodeOutput;
-
-			FTable()
-				: bUnicodeOutput(GCVarProfileGPU_UnicodeOutput.GetValueOnAnyThread())
-			{}
-
-			enum class EColumn : uint32
-			{
-				Exclusive_NumDraws,
-				Exclusive_NumDispatches,
-				Exclusive_NumPrimitives,
-				Exclusive_NumVertices,
-				Exclusive_Percent,
-				Exclusive_Time,
-
-				Inclusive_NumDraws,
-				Inclusive_NumDispatches,
-				Inclusive_NumPrimitives,
-				Inclusive_NumVertices,
-				Inclusive_Percent,
-				Inclusive_Time,
-
-				Events,
-
-				Num
-			};
-
-			uint32 GetColumnMinimumWidth(EColumn Column) const
-			{
-				switch (Column)
-				{
-				case EColumn::Events:
-					return 6;
-				}
-
-				return 0;
-			}
-
-			TCHAR const* GetColumnHeader(EColumn Column) const
-			{
-				switch (Column)
-				{
-				case EColumn::Exclusive_NumDraws:
-				case EColumn::Inclusive_NumDraws:
-					return TEXT("Draws");
-
-				case EColumn::Exclusive_NumDispatches:
-				case EColumn::Inclusive_NumDispatches:
-					return TEXT("Dsptch");
-				
-				case EColumn::Exclusive_NumPrimitives:
-				case EColumn::Inclusive_NumPrimitives:
-					return TEXT("Prim");
-
-				case EColumn::Exclusive_NumVertices:
-				case EColumn::Inclusive_NumVertices:
-					return TEXT("Vert");
-
-				case EColumn::Exclusive_Percent:
-				case EColumn::Inclusive_Percent:
-					return TEXT("Percent");
-				
-				case EColumn::Exclusive_Time:
-				case EColumn::Inclusive_Time:
-					return TEXT("Time");
-				}
-
-				return TEXT("");
-			}
-
-			uint32 GetColumnGroup(EColumn Column) const
-			{
-			switch (Column)
-				{
-				case EColumn::Exclusive_NumDraws:
-				case EColumn::Exclusive_NumDispatches:
-				case EColumn::Exclusive_NumPrimitives:
-				case EColumn::Exclusive_NumVertices:
-				case EColumn::Exclusive_Percent:
-				case EColumn::Exclusive_Time:
-					return 0;
-
-				case EColumn::Inclusive_NumDraws:
-				case EColumn::Inclusive_NumDispatches:
-				case EColumn::Inclusive_NumPrimitives:
-				case EColumn::Inclusive_NumVertices:
-				case EColumn::Inclusive_Percent:
-				case EColumn::Inclusive_Time:
-					return 1;
-
-				default:
-				case EColumn::Events:
-					return 2;
-				}
-			}
-
-			TCHAR const* GetGroupName(uint32 GroupIndex) const
-			{
-				switch (GroupIndex)
-				{
-				case 0: return TEXT("Exclusive");
-				case 1: return TEXT("Inclusive");
-				case 2: return TEXT("Events");
-				}
-				return TEXT("");
-			}
-
-			uint32 NumRows = 0;
-			TStaticArray<TArray<FString>, uint32(EColumn::Num)> Columns { InPlace };
-			TArray<bool> RowBreaks;
-
-			FString& Col(EColumn Column)
-			{
-				return Columns[uint32(Column)].Emplace_GetRef();
-			}
-
-			bool HasRows() const
-			{
-				return NumRows > 0;
-			}
-
-			void AddRow(FNode* Root, FNode::FStats const& Inclusive, FNode::FStats const& Exclusive, FString const& Name, uint32 Level)
-			{
-				double ExclusivePercent = double(Exclusive.BusyCycles) / Root->Inclusive.BusyCycles;
-				double InclusivePercent = double(Inclusive.BusyCycles) / Root->Inclusive.BusyCycles;
-
-				static constexpr uint32 BarWidth = 8;
-				TUnicodeHorizontalBar<BarWidth> ExclusiveBar = ExclusivePercent;
-				TUnicodeHorizontalBar<BarWidth> InclusiveBar = InclusivePercent;
-
-				static constexpr TCHAR const BarSeparator[] = TEXT(" ┊ ");
-
-				Col(EColumn::Exclusive_NumDraws     ) = FString::Printf(TEXT("%d"), Exclusive.NumDraws);
-				Col(EColumn::Exclusive_NumDispatches) = FString::Printf(TEXT("%d"), Exclusive.NumDispatches);
-				Col(EColumn::Exclusive_NumPrimitives) = FString::Printf(TEXT("%d"), Exclusive.NumPrimitives);
-				Col(EColumn::Exclusive_NumVertices  ) = FString::Printf(TEXT("%d"), Exclusive.NumVertices);
-				Col(EColumn::Exclusive_Percent      ) = FString::Printf(TEXT("%.1f%%%s%s"), ExclusivePercent * 100.0, bUnicodeOutput ? BarSeparator : TEXT(""), bUnicodeOutput ? ExclusiveBar.Text : TEXT(""));
-				Col(EColumn::Exclusive_Time         ) = FString::Printf(TEXT("%.3f ms"), FPlatformTime::ToMilliseconds64(Exclusive.BusyCycles));
-
-				Col(EColumn::Inclusive_NumDraws     ) = FString::Printf(TEXT("%d"), Inclusive.NumDraws);
-				Col(EColumn::Inclusive_NumDispatches) = FString::Printf(TEXT("%d"), Inclusive.NumDispatches);
-				Col(EColumn::Inclusive_NumPrimitives) = FString::Printf(TEXT("%d"), Inclusive.NumPrimitives);
-				Col(EColumn::Inclusive_NumVertices  ) = FString::Printf(TEXT("%d"), Inclusive.NumVertices);
-				Col(EColumn::Inclusive_Percent      ) = FString::Printf(TEXT("%.1f%%%s%s"), InclusivePercent * 100.0, bUnicodeOutput ? BarSeparator : TEXT(""), bUnicodeOutput ? InclusiveBar.Text : TEXT(""));
-				Col(EColumn::Inclusive_Time         ) = FString::Printf(TEXT("%.3f ms"), FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles));
-				
-				static constexpr uint32 SpacesPerIndent = 3;
-				Col(EColumn::Events) = FString::Printf(TEXT("%*s"), Name.Len() + (Level * SpacesPerIndent), *Name);
-
-				// Insert a horizontal rule before each root level row.
-				RowBreaks.Add(Level == 0);
-
-				NumRows++;
-			}
-
-			struct FChars
-			{
-				TCHAR const* Left;
-				TCHAR const* GroupSeparator;
-				TCHAR const* LastGroupSeparator;
-				TCHAR const* Right;
-				TCHAR const* CellSeparator;
-			};
-
-			struct FFormat
-			{
-				TCHAR const* LineMajor;
-				TCHAR const* LineMinor;
-
-				FChars const TopRow;
-				FChars const GroupNameRow;
-				FChars const GroupBorderRow;
-				FChars const ValueRow;
-				FChars const DividorRow;
-				FChars const BottomRow;
-			};
-
-			FString ToString() const
-			{
-				if (bUnicodeOutput)
-				{
-					static constexpr FFormat Unicode = 
-					{
-						.LineMajor  = TEXT("━"),
-						.LineMinor  = TEXT("─"),
-
-						//                     Left     GrpSep     LastGrp     Right     CellSep
-						.TopRow        { TEXT("    ┏"), TEXT("┳"), TEXT("┳"), TEXT("┓"), TEXT(" ") },
-						.GroupNameRow  { TEXT("    ┃"), TEXT("┃"), TEXT("┃"), TEXT("┃"), TEXT(" ") },
-						.GroupBorderRow{ TEXT("    ┠"), TEXT("╂"), TEXT("┨"), TEXT("┃"), TEXT("┬") },
-						.ValueRow      { TEXT("    ┃"), TEXT("┃"), TEXT("┃"), TEXT("┃"), TEXT("│") },
-						.DividorRow    { TEXT("    ┠"), TEXT("╂"), TEXT("╂"), TEXT("┨"), TEXT("┼") },
-						.BottomRow     { TEXT("    ┗"), TEXT("┻"), TEXT("┻"), TEXT("┛"), TEXT("┷") },
-					};
-
-					return ToStringInner(Unicode);
-				}
-				else
-				{
-					static constexpr FFormat Ascii = 
-					{
-						.LineMajor  = TEXT("-"),
-						.LineMinor  = TEXT("-"),
-
-						//                     Left     GrpSep     LastGrp     Right     CellSep
-						.TopRow        { TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("+"), TEXT(" ") },
-						.GroupNameRow  { TEXT("    |"), TEXT("|"), TEXT("|"), TEXT("|"), TEXT(" ") },
-						.GroupBorderRow{ TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("|"), TEXT("+") },
-						.ValueRow      { TEXT("    |"), TEXT("|"), TEXT("|"), TEXT("|"), TEXT("|") },
-						.DividorRow    { TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("+"), TEXT("+") },
-						.BottomRow     { TEXT("    +"), TEXT("+"), TEXT("+"), TEXT("+"), TEXT("+") },
-					};
-
-					return ToStringInner(Ascii);
-				}
-			}
-
-			FString ToStringInner(FFormat const& Format) const
-			{
-				struct FGroup  { uint32 Index, Width; };
-				struct FColumn { uint32 Index, Width; };
-
-				static constexpr uint32 NumGroups = 3;
-				static constexpr uint32 CellPadding = 1;
-
-				// Auto-size column widths to their contents
-				TStaticArray<int32, uint32(EColumn::Num)> ColumnWidths{ InPlace, 0 };
-				for (uint32 ColumnIndex = 0; ColumnIndex < uint32(EColumn::Num); ++ColumnIndex)
-				{
-					if (Columns[ColumnIndex].Num() == 0)
-						continue;
-
-					check(Columns[ColumnIndex].Num() == NumRows);
-
-					int32& Width = ColumnWidths[ColumnIndex];
-
-					// Auto-size column width
-					Width = GetColumnMinimumWidth(EColumn(ColumnIndex));
-					Width = FMath::Max(Width, FCString::Strlen(GetColumnHeader(EColumn(ColumnIndex))));
-
-					for (FString const& Cell : Columns[ColumnIndex])
-					{
-						Width = FMath::Max(Width, Cell.Len());
-					}
-				}
-
-				FString Result;
-
-				auto EmitGroupRow = [&](FChars const& Chars, TUniqueFunction<void(FGroup)> GroupCallback)
-				{
-					uint32 const CellSeparatorLength = FCString::Strlen(Chars.CellSeparator);
-
-					Result += Chars.Left;
-
-					uint32 GroupWidth = 0;
-					uint32 GroupIndex = 0;
-
-					for (uint32 ColumnIndex = 0; ColumnIndex < uint32(EColumn::Num); ++ColumnIndex)
-					{
-						if (Columns[ColumnIndex].Num() == 0)
-							continue;
-
-						GroupWidth += ColumnWidths[ColumnIndex] + CellPadding * 2;
-						GroupIndex = GetColumnGroup(EColumn(ColumnIndex));
-
-						if (GroupIndex != GetColumnGroup(EColumn(ColumnIndex + 1)))
-						{ 
-							// Group Change
-							GroupCallback({ GroupIndex, GroupWidth });
-
-							// Add the group separator character
-							Result += GroupIndex < NumGroups - 2
-								? Chars.GroupSeparator
-								: Chars.LastGroupSeparator;
-
-							GroupWidth = 0;
-						}
-						else if (ColumnIndex < uint32(EColumn::Num) - 1)
-						{
-							// Same group. Count the (missing) cell division
-							GroupWidth += CellSeparatorLength;
-						}
-					}
-
-					// Emit final group
-					GroupCallback({ GroupIndex, GroupWidth });
-
-					// Close the row
-					Result += Chars.Right;
-					Result += TEXT("\n");
-				};
-
-				auto EmitValueRow = [&](FChars const& Chars, TUniqueFunction<void(FColumn)> CellCallback)
-				{
-					Result += Chars.Left;
-
-					for (uint32 ColumnIndex = 0; ColumnIndex < uint32(EColumn::Num); ++ColumnIndex)
-					{
-						if (Columns[ColumnIndex].Num() == 0)
-							continue;
-
-						CellCallback({ ColumnIndex, ColumnWidths[ColumnIndex] + (CellPadding * 2) });
-
-						if (ColumnIndex < uint32(EColumn::Num) - 1)
-						{
-							uint32 GroupIndex = GetColumnGroup(EColumn(ColumnIndex));
-							if (GroupIndex != GetColumnGroup(EColumn(ColumnIndex + 1)))
-							{
-								// Group change, add the group separator
-								Result += GroupIndex < NumGroups - 2
-									? Chars.GroupSeparator
-									: Chars.LastGroupSeparator;
-							}
-							else
-							{
-								// Same group, add the cell separator
-								Result += Chars.CellSeparator;
-							}
-						}
-					}
-
-					// Close the row
-					Result += Chars.Right;
-					Result += TEXT("\n");
-				};
-
-				auto AlignCenter = [&](TCHAR const* Str, uint32 Width)
-				{
-					int32 PaddingLeft = FMath::Max(0, int32(Width) - FCString::Strlen(Str));
-					int32 PaddingRight = (PaddingLeft / 2) + (PaddingLeft & 1);
-					PaddingLeft /= 2;
-
-					Result += FString::Printf(TEXT("%*s%s%*s"), PaddingLeft, TEXT(""), Str, PaddingRight, TEXT(""));
-				};
-
-				// Top Border
-				EmitGroupRow(Format.TopRow, [&](FGroup Group)
-				{
-					while (Group.Width--)
-					{
-						Result += Format.LineMajor;
-					}
-				});
-
-				// Exclusive / Inclusive Group Row
-				EmitGroupRow(Format.GroupNameRow, [&](FGroup Group)
-				{
-					TCHAR const* Str = Group.Index != GetColumnGroup(EColumn::Events)
-						? GetGroupName(Group.Index)
-						: TEXT("");
-
-					AlignCenter(Str, Group.Width);
-				});
-
-				// Events Group Row
-				EmitValueRow(Format.GroupBorderRow, [&](FColumn Column)
-				{
-					if (Column.Index == uint32(EColumn::Events))
-					{
-						AlignCenter(GetGroupName(GetColumnGroup(EColumn::Events)), Column.Width);
-					}
-					else
-					{
-						while (Column.Width--)
-						{
-							Result += Format.LineMinor;
-						}
-					}
-				});
-
-				// Header Row
-				EmitValueRow(Format.ValueRow, [&](FColumn Column)
-				{
-					AlignCenter(GetColumnHeader(EColumn(Column.Index)), Column.Width);
-				});
-
-				// Header Border Row
-				EmitValueRow(Format.DividorRow, [&](FColumn Column)
-				{
-					while (Column.Width--)
-					{
-						Result += Format.LineMinor;
-					}
-				});
-
-				// Value rows
-				for (uint32 RowIndex = 0; RowIndex < NumRows; ++RowIndex)
-				{
-					if (RowIndex > 0 && RowBreaks[RowIndex])
-					{
-						// Add a horizontal rule
-						EmitValueRow(Format.DividorRow, [&](FColumn Column)
-						{
-							while (Column.Width--)
-							{
-								Result += Format.LineMinor;
-							}
-						});
-					}
-
-					EmitValueRow(Format.ValueRow, [&](FColumn Column)
-					{
-						int32 Width = Column.Width - (CellPadding * 2);
-						if (EColumn(Column.Index) == EColumn::Events)
-						{
-							Width = -Width; // Align left
-						}
-
-						FString const& Cell = Columns[Column.Index][RowIndex];
-						Result += FString::Printf(TEXT("%*s%*s%*s")
-							, CellPadding, TEXT("")
-							, Width, *Cell
-							, CellPadding, TEXT(""));
-					});
-				}
-
-				// Bottom Border
-				EmitValueRow(Format.BottomRow, [&](FColumn Column)
-				{
-					while (Column.Width--)
-					{
-						Result += Format.LineMajor;
-					}
-				});
-
-				return Result;
-			}
-		} Table;
-
-		auto Recurse = [&](auto& Recurse, FNode* Root, FNode* Current, bool bParentMatchedFilter, int32 Level) -> bool
-		{
-			// Percent that this node was of the total frame time
-			const double Percent = Root ? (Current->Inclusive.GetBusyMilliseconds() / Root->Inclusive.GetBusyMilliseconds()) * 100.0 : 100.0;
-
-			// Filter nodes according to cvar settings
-			const bool bAboveThreshold = Percent >= PercentThreshold;
-			const bool bNameMatches = bParentMatchedFilter || RootWildcard.IsMatch(Current->Name);
-			const bool bHasWork = bShowEmptyNodes || Current->Inclusive.HasWork();
-
-			const bool bDisplayEvent = bNameMatches && bHasWork && bAboveThreshold;
-			
-			if (bDisplayEvent)
-			{
-				if (Root == nullptr)
-				{
-					Root = Current;
-				}
-
-				Table.AddRow(
-					Root,
-					Current->Inclusive,
-					Current->Exclusive,
-					Current->Name,
-					Level
-				);
-			}
-
-			FNode::FStats OtherChildrenInclusive;
-			FNode::FStats OtherChildrenExclusive;
-			uint32 NumHiddenChildren = 0;
-
-			for (FNode* Child : Current->Children)
-			{
-				bool bChildShown = Recurse(Recurse, Root, Child, bDisplayEvent, bDisplayEvent ? Level + 1 : Level);
-				if (!bChildShown)
-				{
-					OtherChildrenInclusive += Child->Inclusive;
-					OtherChildrenExclusive += Child->Exclusive;
-
-					NumHiddenChildren++;
-				}
-			}
-
-			if (bDisplayEvent && NumHiddenChildren > 0)
-			{
-				// Don't show the "other children" node if their total inclusive time is still below the percent threshold
-				if ((double(OtherChildrenInclusive.BusyCycles) / Root->Inclusive.BusyCycles) >= PercentThreshold)
-				{
-					Table.AddRow(
-						Root,
-						OtherChildrenInclusive,
-						OtherChildrenExclusive,
-						FString::Printf(TEXT("%d Other %s"), NumHiddenChildren, NumHiddenChildren >= 2 ? TEXT("Children") : TEXT("Child")),
-						Level + 1
-					);
-				}
-			}
-			
-			return bDisplayEvent;
-		};
-
-		// Skip building the table if there was no useful work
-		if (State.First && State.First->Inclusive.BusyCycles > 0)
-		{
-			Recurse(Recurse, nullptr, State.First, false, 0);
-		}
-
-		FString Final = FString::Printf(
-			TEXT("\n")
-			TEXT("GPU Profile for Frame %d - GPU %d - %s %d\n")
-			TEXT("\n")
-			TEXT("    - %-30s: %.2fms\n")
-			TEXT("    - %-30s: \"%s\"\n")
-			TEXT("    - %-30s: %.2f%%\n")
-			TEXT("    - %-30s: %s\n")
-			TEXT("\n")
-			TEXT("%s")
-			, FrameNumber
-			, Queue.GPU
-			, Queue.GetTypeString()
-			, Queue.Index
-			, TEXT("Frame Time")
-			, State.First->Inclusive.GetBusyMilliseconds()
-			, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_Root.AsVariable())
-			, *RootWildcard
-			, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ThresholdPercent.AsVariable())
-			, PercentThreshold
-			, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ShowLeafEvents.AsVariable())
-			, bShowEmptyNodes ? TEXT("true") : TEXT("false")
-			, Table.HasRows() ? *Table.ToString() : TEXT("    No recorded work for this queue.\n")
-		);
-
-		TArray<FString> Lines;
-		Final.ParseIntoArrayLines(Lines, false);
-
-		for (FString const& Line : Lines)
-		{
-			UE_LOG(LogRHI, Display, TEXT("%s"), *Line);
-		}
-	}
-
 	static FAutoConsoleCommand GCommand_ProfileGPU(
 		TEXT("ProfileGPU"),
 		TEXT("Captures statistics about a frame of GPU work and prints the results to the log."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			GGPUProfilerSink_ProfileGPU.ProfileNextFrame();
+			GGPUProfilerSink_StatSystem.bTriggerProfile = true;
 		}));
 #endif // WITH_PROFILEGPU
 }

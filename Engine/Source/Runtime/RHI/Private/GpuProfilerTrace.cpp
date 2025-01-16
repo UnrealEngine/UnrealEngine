@@ -353,12 +353,21 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 		}
 	}
 
-	bool ProcessStream(FQueueState& QueueState, FIterator& Iterator) override
+	void InitializeQueues(TConstArrayView<FQueue> Queues) override
 	{
+		for (FQueue Queue : Queues)
+		{
+			CachedQueues.Add(Queue);
+		}
+	}
+
+	void ProcessStream(TSharedRef<FEventStream> const& EventStream)
+	{
+		FQueue Queue = EventStream->Queue;
 		if (!UE_TRACE_CHANNELEXPR_IS_ENABLED(GpuChannel))
 		{
-			CachedQueues.Add(QueueState.Queue);
-			return true;
+			CachedQueues.Add(Queue);
+			return;
 		}
 
 		if (!bInitialized)
@@ -372,8 +381,7 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 			CachedQueues.Empty();
 		}
 
-		FQueue Queue = QueueState.Queue;
-
+		FEventSink::FIterator Iterator = EventStream;
 		while (FEvent const* Event = Iterator.Pop())
 		{
 			switch (Event->GetType())
@@ -462,8 +470,14 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 				}
 			}
 		}
+	}
 
-		return true;
+	void ProcessStreams(TConstArrayView<TSharedRef<FEventStream>> EventStreams) override
+	{
+		for (TSharedRef<FEventStream> const& Stream : EventStreams)
+		{
+			ProcessStream(Stream);
+		}
 	}
 
 } GGPUProfilerSink_Trace;

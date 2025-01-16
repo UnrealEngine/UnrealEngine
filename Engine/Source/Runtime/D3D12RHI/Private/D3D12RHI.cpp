@@ -614,6 +614,9 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		#if WITH_RHI_BREADCRUMBS
 			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
 		#endif
+		#if STATS
+			, Args.StatsFrame
+		#endif
 		);
 	#endif
 	});

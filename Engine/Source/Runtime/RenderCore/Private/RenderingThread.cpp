@@ -345,8 +345,12 @@ static void AdvanceRenderingThreadStats(int64 StatsFrame, int32 DisableChangeTag
 	}
 	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventRenderThread, Frame);
 
-	// @todo remove this when the new GPU profiler is using the end-of-pipe stats timeline
+#if RHI_NEW_GPU_PROFILER
+	// Propagate the stats frame value down to the end-of-pipe thread.
+	GRHICommandList.SetStatsFrame(Frame);
+#else
 	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, Frame);
+#endif
 
 	if( IsInActualRenderingThread() )
 	{

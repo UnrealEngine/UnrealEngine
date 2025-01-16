@@ -235,9 +235,12 @@ public:
 		// Increments once per call to RHIEndFrame
 		uint32 FrameNumber;
 
-#if WITH_RHI_BREADCRUMBS
+	#if WITH_RHI_BREADCRUMBS
 		const TRHIPipelineArray<FRHIBreadcrumbNode*>& GPUBreadcrumbs;
-#endif
+	#endif
+	#if STATS
+		int64 StatsFrame;
+	#endif
 	};
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) = 0;
 

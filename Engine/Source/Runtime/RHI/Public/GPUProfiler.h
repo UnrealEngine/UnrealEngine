@@ -102,15 +102,27 @@ namespace UE::RHI::GPUProfiler
 			FRHIBreadcrumbNode* Breadcrumb;
 		#endif
 
-			FFrameBoundary(uint64 CPUTimestamp, uint32 FrameNumber
+		#if STATS
+			int64 StatsFrame;
+		#endif
+
+			FFrameBoundary(
+				  uint64 CPUTimestamp
+				, uint32 FrameNumber
 			#if WITH_RHI_BREADCRUMBS
 				, FRHIBreadcrumbNode* Breadcrumb
+			#endif
+			#if STATS
+				, int64 StatsFrame
 			#endif
 				)
 				: CPUTimestamp(CPUTimestamp)
 				, FrameNumber(FrameNumber)
 			#if WITH_RHI_BREADCRUMBS
 				, Breadcrumb(Breadcrumb)
+			#endif
+			#if STATS
+				, StatsFrame(StatsFrame)
 			#endif
 			{}
 		};
@@ -330,12 +342,18 @@ namespace UE::RHI::GPUProfiler
 		FChunk* Current = nullptr;
 
 	public:
-		FEventStream() = default;
+		FQueue const Queue;
+
+		FEventStream(FQueue const Queue)
+			: Queue(Queue)
+		{}
+
 		FEventStream(FEventStream const&) = delete;
 
 		FEventStream(FEventStream&& Other)
-			: First(Other.First)
+			: First  (Other.First)
 			, Current(Other.Current)
+			, Queue  (Other.Queue)
 		{
 			Other.First = nullptr;
 			Other.Current = nullptr;
@@ -399,6 +417,8 @@ namespace UE::RHI::GPUProfiler
 
 		void Append(FEventStream&& Other)
 		{
+			check(Queue == Other.Queue);
+
 			if (IsEmpty())
 			{
 				Current = Other.Current;
@@ -417,9 +437,7 @@ namespace UE::RHI::GPUProfiler
 
 	struct FEventSink
 	{
-		friend RHI_API void ProcessEvents(FQueue Queue, FEventStream EventStream);
-		friend RHI_API void InitializeQueues(TConstArrayView<FQueue> Queues);
-
+	protected:
 		struct FIterator
 		{
 			friend FEventSink;
@@ -430,12 +448,12 @@ namespace UE::RHI::GPUProfiler
 			FEventStream::FChunk* Current;
 			uint32 Index = 0;
 
+		public:
 			FIterator(TSharedRef<FEventStream> const& Stream)
 				: Stream(Stream)
 				, Current(Stream->First)
 			{}
 
-		public:
 			FEvent const* Peek() const
 			{
 				return Current ? Current->GetElement(Index) : nullptr;
@@ -457,55 +475,7 @@ namespace UE::RHI::GPUProfiler
 
 				return Result;
 			}
-
-			void PopAll()
-			{
-				Current = nullptr;
-				Index = 0;
-			}
 		};
-
-	protected:
-		struct FResolvedWait
-		{
-			uint64 GPUTimestampTOP = 0;
-			uint64 CPUTimestamp    = 0;
-		};
-
-		struct FResolvedSignal
-		{
-			uint64 GPUTimestampBOP = 0;
-			uint64 Value           = 0;
-		};
-
-		struct FQueueState
-		{
-			FQueue const Queue;
-
-			// Array of fence signal history. Events are kept until all queues have processed events
-			// later than the CPU timestamps of these signals. The old events are then trimmed.
-			TArray<FResolvedSignal> Signals;
-
-			// The value of the latest signaled fence on this queue.
-			FResolvedSignal MaxSignal;
-
-			// The GPU timestamp of the last event processed.
-			uint64 LastGPUCycles = 0;
-			uint64 LastCPUCycles = 0;
-
-			TSpscQueue<FIterator> PendingStreams;
-
-			FQueueState(FQueue const Queue)
-				: Queue(Queue)
-			{}
-
-			void ResolveSignal(FEvent::FSignalFence const& SignalFenceEvent);
-		};
-
-		TMap<FQueue, TUniquePtr<FQueueState>> QueueStates;
-
-		void AppendStream(FQueue Queue, TSharedRef<FEventStream> const& NewEventStream);
-		void ProcessStreams();
 
 		RHI_API FEventSink();
 		RHI_API ~FEventSink();
@@ -513,16 +483,12 @@ namespace UE::RHI::GPUProfiler
 		FEventSink(FEventSink const&) = delete;
 		FEventSink(FEventSink&&) = delete;
 
-		// Attempts to retrieve the CPU and GPU timestamps of when a fence wait is resolved by a signal on another queue.
-		TOptional<FResolvedWait> ResolveWait(FQueueState& QueueState, FEvent::FWaitFence const& WaitFenceEvent);
-
-		virtual TUniquePtr<FQueueState> CreateQueueState(FQueue Queue) const;
-
 	public:
-		virtual bool ProcessStream(FQueueState& QueueState, FIterator& Iterator) = 0;
+		virtual void ProcessStreams(TConstArrayView<TSharedRef<FEventStream>> EventStreams) = 0;
+		virtual void InitializeQueues(TConstArrayView<FQueue> Queues) = 0;
 	};
 
-	RHI_API void ProcessEvents(FQueue Queue, FEventStream EventStream);
+	RHI_API void ProcessEvents(TArrayView<FEventStream> EventStreams);
 	RHI_API void InitializeQueues(TConstArrayView<FQueue> Queues);
 
 	struct FGPUStat
