@@ -45,11 +45,7 @@ struct STATETREEMODULE_API FStateTreeTemporaryInstanceData
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
-	TObjectPtr<const UStateTree> StateTree = nullptr;
-
-	UPROPERTY()
-	FStateTreeStateHandle RootState = FStateTreeStateHandle::Invalid;
+	UE::StateTree::FActiveFrameId FrameId;
 
 	UPROPERTY()
 	FStateTreeDataHandle DataHandle = FStateTreeDataHandle::Invalid;
@@ -59,6 +55,16 @@ struct STATETREEMODULE_API FStateTreeTemporaryInstanceData
 	
 	UPROPERTY()
 	FInstancedStruct Instance;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Use the frame id to identify the frame.")
+	UPROPERTY()
+	TObjectPtr<const UStateTree> StateTree = nullptr;
+
+	UE_DEPRECATED(5.6, "Use the frame id to identify the frame.")
+	UPROPERTY()
+	FStateTreeStateHandle RootState = FStateTreeStateHandle::Invalid;
+#endif
 };
 
 

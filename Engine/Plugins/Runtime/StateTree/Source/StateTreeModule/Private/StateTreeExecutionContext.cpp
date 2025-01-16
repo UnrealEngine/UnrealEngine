@@ -1448,7 +1448,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(TConstArrayView<FStateTreeEx
 	{
 		FStateTreeTemporaryInstanceData* TempData = TempInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& Data)
 		{
-			return Data.StateTree == Frame.StateTree && Data.RootState == Frame.RootState && Data.DataHandle == DataHandle; 
+			return Data.FrameId == Frame.FrameId && Data.DataHandle == DataHandle;
 		});
 		return TempData ? &TempData->Instance : nullptr;
 	};
@@ -3253,7 +3253,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 		}
 		
 		FNodeInstanceDataScope DataScope(*this, &Eval, EvalIndex, Eval.InstanceDataHandle, EvalInstanceView);
-		// Copy bound properties.
+		// Copy bound properties with the temporary buffer.
 		if (Eval.BindingsBatch.IsValid())
 		{
 			CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.BindingsBatch);
@@ -3292,7 +3292,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 
 		FNodeInstanceDataScope DataScope(*this, &Task, TaskIndex, Task.InstanceDataHandle, TaskDataView);
 
-		// Copy bound properties.
+		// Copy bound properties with the temporary buffer.
 		if (Task.BindingsBatch.IsValid())
 		{
 			CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, TaskDataView, Task.BindingsBatch);
@@ -3332,7 +3332,7 @@ void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FSt
 	for (int32 Index = TempInstances.Num() - 1; Index >= 0; Index--)
 	{
 		FStateTreeTemporaryInstanceData& TempInstance = TempInstances[Index];
-		if (TempInstance.StateTree != CurrentFrame.StateTree || TempInstance.RootState != CurrentFrame.RootState)
+		if (TempInstance.FrameId != CurrentFrame.FrameId)
 		{
 			continue;
 		}

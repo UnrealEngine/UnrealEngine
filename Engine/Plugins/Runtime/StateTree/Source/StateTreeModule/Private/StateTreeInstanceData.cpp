@@ -256,8 +256,7 @@ FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, co
 {
 	FStateTreeTemporaryInstanceData* TempInstance = TemporaryInstances.FindByPredicate([&Frame, &OwnerNodeIndex, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
 	{
-		return TempInstance.StateTree == Frame.StateTree
-				&& TempInstance.RootState == Frame.RootState
+		return TempInstance.FrameId == Frame.FrameId
 				&& TempInstance.OwnerNodeIndex == OwnerNodeIndex
 				&& TempInstance.DataHandle == DataHandle;
 	});
@@ -273,8 +272,7 @@ FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, co
 	{
 		TempInstance = &TemporaryInstances.AddDefaulted_GetRef();
 		check(TempInstance);
-		TempInstance->StateTree = Frame.StateTree;
-		TempInstance->RootState = Frame.RootState;
+		TempInstance->FrameId = Frame.FrameId;
 		TempInstance->OwnerNodeIndex = OwnerNodeIndex;
 		TempInstance->DataHandle = DataHandle;
 		TempInstance->Instance = NewInstanceData;
@@ -295,8 +293,7 @@ FStructView FStateTreeInstanceStorage::GetMutableTemporaryStruct(const FStateTre
 {
 	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
 	{
-		return TempInstance.StateTree == Frame.StateTree
-				&& TempInstance.RootState == Frame.RootState
+		return TempInstance.FrameId == Frame.FrameId
 				&& TempInstance.DataHandle == DataHandle;
 	});
 	return ExistingInstance ? FStructView(ExistingInstance->Instance) : FStructView();
@@ -306,8 +303,7 @@ UObject* FStateTreeInstanceStorage::GetMutableTemporaryObject(const FStateTreeEx
 {
 	FStateTreeTemporaryInstanceData* ExistingInstance = TemporaryInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& TempInstance)
 	{
-		return TempInstance.StateTree == Frame.StateTree
-				&& TempInstance.RootState == Frame.RootState
+		return TempInstance.FrameId == Frame.FrameId
 				&& TempInstance.DataHandle == DataHandle;
 	});
 	if (ExistingInstance)
