@@ -6,7 +6,7 @@
 #include "NiagaraSimCache.h"
 #include "NiagaraBakerOutputSimCache.generated.h"
 
-UCLASS(meta = (DisplayName = "Simulation Cache Output (Experimental)"), MinimalAPI)
+UCLASS(meta = (DisplayName = "Simulation Cache Output"), MinimalAPI)
 class UNiagaraBakerOutputSimCache : public UNiagaraBakerOutput
 {
 	GENERATED_BODY()

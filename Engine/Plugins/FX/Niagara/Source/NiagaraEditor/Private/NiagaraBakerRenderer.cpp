@@ -14,6 +14,7 @@
 #include "NiagaraDataInterfaceGrid2DCollection.h"
 
 #include "Components/SceneCaptureComponent2D.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -37,9 +38,59 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Components/HeterogeneousVolumeComponent.h"
 
+DEFINE_LOG_CATEGORY(LogNiagaraBaker);
+
 //////////////////////////////////////////////////////////////////////////
 
-DEFINE_LOG_CATEGORY(LogNiagaraBaker);
+namespace NiagaraBakerRendererPrivate
+{
+	static void CreatePreviewScene(UNiagaraSystem* NiagaraSystem, TObjectPtr<UNiagaraComponent>& OutComponent, TSharedPtr<FAdvancedPreviewScene>& OutPreviewScene)
+	{
+		check(NiagaraSystem);
+		OutComponent = NewObject<UNiagaraComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		OutComponent->CastShadow = 1;
+		OutComponent->bCastDynamicShadow = 1;
+		OutComponent->SetAllowScalability(false);
+		OutComponent->SetAsset(NiagaraSystem);
+		OutComponent->SetForceSolo(true);
+		OutComponent->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
+		OutComponent->SetCanRenderWhileSeeking(true);
+		OutComponent->SetMaxSimTime(0.0f);
+		OutComponent->Activate(true);
+
+		OutPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
+		OutPreviewScene->SetFloorVisibility(false);
+		OutPreviewScene->AddComponent(OutComponent, OutComponent->GetRelativeTransform());
+	}
+
+	template<typename TComponentType>
+	static void CreatePreviewScene(TObjectPtr<TComponentType>& OutComponent, TSharedPtr<FAdvancedPreviewScene>& OutPreviewScene)
+	{
+		OutComponent = NewObject<TComponentType>(GetTransientPackage(), NAME_None, RF_Transient);
+
+		OutPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
+		OutPreviewScene->SetFloorVisibility(false);
+		OutPreviewScene->AddComponent(OutComponent, OutComponent->GetRelativeTransform());
+	}
+
+	template<typename TComponentType>
+	static void DestroyPreviewScene(TObjectPtr<TComponentType>& InOutComponent, TSharedPtr<FAdvancedPreviewScene>& InOutPreviewScene)
+	{
+		if (InOutPreviewScene && InOutComponent)
+		{
+			InOutPreviewScene->RemoveComponent(InOutComponent);
+			InOutPreviewScene = nullptr;
+		}
+
+		if (InOutComponent)
+		{
+			InOutComponent->DestroyComponent();
+			InOutComponent = nullptr;
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
 
 const FString FNiagaraBakerOutputBindingHelper::STRING_SceneCaptureSource("SceneCaptureSource");
 const FString FNiagaraBakerOutputBindingHelper::STRING_BufferVisualization("BufferVisualization");
@@ -276,6 +327,8 @@ void FNiagaraBakerOutputBindingHelper::GetParticleAttributeBindings(TArray<FNiag
 FNiagaraBakerRenderer::FNiagaraBakerRenderer(UNiagaraSystem* InNiagaraSystem)
 	: NiagaraSystem(InNiagaraSystem)
 {
+	using namespace NiagaraBakerRendererPrivate;
+
 	SceneCaptureComponent = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
 	SceneCaptureComponent->bTickInEditor = false;
 	SceneCaptureComponent->SetComponentTickEnabled(false);
@@ -288,20 +341,11 @@ FNiagaraBakerRenderer::FNiagaraBakerRenderer(UNiagaraSystem* InNiagaraSystem)
 
 FNiagaraBakerRenderer::~FNiagaraBakerRenderer()
 {
+	using namespace NiagaraBakerRendererPrivate;
 	DestroyPreviewScene(PreviewComponent, AdvancedPreviewScene);
 	DestroyPreviewScene(SimCachePreviewComponent, SimCacheAdvancedPreviewScene);
-
-	// Clean up SVT preview scene
-	if (SVTPreviewScene && SVTPreviewComponent)
-	{
-		SVTPreviewScene->RemoveComponent(SVTPreviewComponent);
-		SVTPreviewScene = nullptr;
-	}
-	if (SVTPreviewComponent)
-	{
-		SVTPreviewComponent->DestroyComponent();
-		SVTPreviewComponent = nullptr;
-	}
+	DestroyPreviewScene(StaticMeshPreviewComponent, StaticMeshPreviewScene);
+	DestroyPreviewScene(SVTPreviewComponent, SVTPreviewScene);
 }
 
 void FNiagaraBakerRenderer::SetAbsoluteTime(float AbsoluteTime, bool bShouldTickComponent)
@@ -614,6 +658,8 @@ void FNiagaraBakerRenderer::RenderParticleAttribute(UTextureRenderTarget2D* Rend
 
 void FNiagaraBakerRenderer::RenderSimCache(UTextureRenderTarget2D* RenderTarget, UNiagaraSimCache* SimCache) const
 {
+	using namespace NiagaraBakerRendererPrivate;
+
 	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
 	if (!SimCache)
 	{
@@ -714,6 +760,31 @@ void FNiagaraBakerRenderer::RenderSparseVolumeTexture(UTextureRenderTarget2D* Re
 	RenderSceneCapture(RenderTarget, SVTPreviewComponent, ESceneCaptureSource::SCS_SceneColorHDR);
 }
 
+void FNiagaraBakerRenderer::RenderStaticMesh(UTextureRenderTarget2D* RenderTarget, UStaticMesh* StaticMesh) const
+{
+	using namespace NiagaraBakerRendererPrivate;
+
+	UNiagaraBakerSettings* BakerSettings = GetBakerSettings();
+	if (!StaticMesh)
+	{
+		return;
+	}
+
+	if (StaticMeshPreviewComponent == nullptr)
+	{
+		CreatePreviewScene<UStaticMeshComponent>(StaticMeshPreviewComponent, StaticMeshPreviewScene);
+	}
+
+	StaticMeshPreviewComponent->SetStaticMesh(StaticMesh);
+
+	UWorld* World = StaticMeshPreviewComponent->GetWorld();
+	World->SendAllEndOfFrameUpdates();
+
+	RenderSceneCapture(RenderTarget, StaticMeshPreviewComponent, ESceneCaptureSource::SCS_SceneColorHDR);
+
+	StaticMeshPreviewComponent->SetStaticMesh(nullptr);
+}
+
 UWorld* FNiagaraBakerRenderer::GetWorld() const
 {
 	return PreviewComponent->GetWorld();
@@ -797,39 +868,6 @@ bool FNiagaraBakerRenderer::ExportImage(FStringView FilePath, FIntPoint ImageSiz
 	return FFileHelper::SaveArrayToFile(TempData, FilePath.GetData());
 }
 
-void FNiagaraBakerRenderer::CreatePreviewScene(UNiagaraSystem* NiagaraSystem, TObjectPtr<UNiagaraComponent>& OutComponent, TSharedPtr<FAdvancedPreviewScene>& OutPreviewScene)
-{
-	check(NiagaraSystem);
-	OutComponent = NewObject<UNiagaraComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-	OutComponent->CastShadow = 1;
-	OutComponent->bCastDynamicShadow = 1;
-	OutComponent->SetAllowScalability(false);
-	OutComponent->SetAsset(NiagaraSystem);
-	OutComponent->SetForceSolo(true);
-	OutComponent->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
-	OutComponent->SetCanRenderWhileSeeking(true);
-	OutComponent->SetMaxSimTime(0.0f);
-	OutComponent->Activate(true);
-
-	OutPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
-	OutPreviewScene->SetFloorVisibility(false);
-	OutPreviewScene->AddComponent(OutComponent, OutComponent->GetRelativeTransform());
-}
-
-void FNiagaraBakerRenderer::DestroyPreviewScene(TObjectPtr<UNiagaraComponent>& InOutComponent, TSharedPtr<FAdvancedPreviewScene>& InOutPreviewScene)
-{
-	if ( InOutPreviewScene && InOutComponent )
-	{
-		InOutPreviewScene->RemoveComponent(InOutComponent);
-		InOutPreviewScene = nullptr;
-	}
-
-	if ( InOutComponent )
-	{
-		InOutComponent->DestroyComponent();
-		InOutComponent = nullptr;
-	}
-}
 bool FNiagaraBakerRenderer::ExportVolume(FStringView FilePath, FIntVector ImageSize, TArrayView<FFloat16Color> ImageData)
 {
 	const FString FileExtension = FPaths::GetExtension(FilePath.GetData(), true);
@@ -844,8 +882,6 @@ bool FNiagaraBakerRenderer::ExportVolume(FStringView FilePath, FIntVector ImageS
 		return ExportImage(FilePath, FIntPoint(ImageSize.X, ImageSize.Y * ImageSize.Z), ImageData);
 	}
 }
-
-
 
 bool FVolumeDataInterfaceHelper::Initialize(const TArray<FString>& InputDataInterfacePath, UNiagaraComponent* InNiagaraComponent)
 {

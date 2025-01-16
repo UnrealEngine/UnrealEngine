@@ -10,6 +10,7 @@ class IDetailCategoryBuilder;
 class IPropertyHandle;
 
 class UNiagaraBakerOutputSimCache;
+class UNiagaraBakerOutputStaticMesh;
 class UNiagaraBakerOutputTexture2D;
 class UNiagaraBakerOutputVolumeTexture;
 class UNiagaraBakerOutputSparseVolumeTexture;
@@ -27,6 +28,16 @@ struct FNiagaraBakerOutputSimCacheDetails : public FNiagaraBakerOutputDetails
 
 	static FText BrowseAssetToolTipText(TWeakObjectPtr<UNiagaraBakerOutputSimCache> WeakOutput);
 	static FReply BrowseToAsset(TWeakObjectPtr<UNiagaraBakerOutputSimCache> WeakOutput);
+
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+};
+
+struct FNiagaraBakerOutputStaticMeshDetails : public FNiagaraBakerOutputDetails
+{
+	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	static FText BrowseAssetToolTipText(TWeakObjectPtr<UNiagaraBakerOutputStaticMesh> WeakOutput);
+	static FReply BrowseToAsset(TWeakObjectPtr<UNiagaraBakerOutputStaticMesh> WeakOutput);
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 };

@@ -3,10 +3,12 @@
 #include "NiagaraBakerOutputRegistry.h"
 #include "IDetailsView.h"
 #include "NiagaraBakerOutputSimCache.h"
+#include "NiagaraBakerOutputStaticMesh.h"
 #include "NiagaraBakerOutputTexture2D.h"
 #include "NiagaraBakerOutputVolumeTexture.h"
 #include "NiagaraBakerOutputSparseVolumeTexture.h"
 #include "NiagaraBakerRendererOutputSimCache.h"
+#include "NiagaraBakerRendererOutputStaticMesh.h"
 #include "NiagaraBakerRendererOutputTexture2D.h"
 #include "NiagaraBakerRendererOutputVolumeTexture.h"
 #include "NiagaraBakerRendererOutputSparseVolumeTexture.h"
@@ -25,6 +27,13 @@ FNiagaraBakerOutputRegistry& FNiagaraBakerOutputRegistry::Get()
 			Entry.WeakClass				= UNiagaraBakerOutputSimCache::StaticClass();
 			Entry.CreateRenderer		= []() -> FNiagaraBakerOutputRenderer* { return new FNiagaraBakerRendererOutputSimCache(); };
 			Entry.CreateCustomization	= FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraBakerOutputSimCacheDetails::MakeInstance);
+		}
+		// Static Mesh
+		{
+			FRegistryEntry& Entry = Singleton->Registry.AddDefaulted_GetRef();
+			Entry.WeakClass				= UNiagaraBakerOutputStaticMesh::StaticClass();
+			Entry.CreateRenderer		= []() -> FNiagaraBakerOutputRenderer* { return new FNiagaraBakerRendererOutputStaticMesh(); };
+			Entry.CreateCustomization	= FOnGetDetailCustomizationInstance::CreateStatic(&FNiagaraBakerOutputStaticMeshDetails::MakeInstance);
 		}
 		// Texture 2D
 		{

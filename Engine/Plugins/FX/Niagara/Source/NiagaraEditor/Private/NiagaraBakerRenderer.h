@@ -21,6 +21,8 @@ class FAdvancedPreviewScene;
 class FCanvas;
 class UAnimatedSparseVolumeTexture;
 class UHeterogeneousVolumeComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
 
 struct FNiagaraBakerFeedbackContext
 {
@@ -112,6 +114,7 @@ public:
 	void RenderParticleAttribute(UTextureRenderTarget2D* RenderTarget, FName BindingName) const;
 	void RenderSimCache(UTextureRenderTarget2D* RenderTarget, UNiagaraSimCache* SimCache) const;
 	void RenderSparseVolumeTexture(UTextureRenderTarget2D* RenderTarget, const FNiagaraBakerOutputFrameIndices Indices, UAnimatedSparseVolumeTexture *SVT) const;
+	void RenderStaticMesh(UTextureRenderTarget2D* RenderTarget, UStaticMesh* StaticMesh) const;
 
 	UWorld* GetWorld() const;
 	float GetWorldTime() const;
@@ -133,9 +136,6 @@ public:
 
 	static bool ExportImage(FStringView FilePath, FIntPoint ImageSize, TArrayView<FFloat16Color> ImageData);
 	static bool ExportVolume(FStringView FilePath, FIntVector ImageSize, TArrayView<FFloat16Color> ImageData);
-private:
-	static void CreatePreviewScene(UNiagaraSystem* NiagaraSystem, TObjectPtr<UNiagaraComponent>& OutComponent, TSharedPtr<FAdvancedPreviewScene>& OutPreviewScene);
-	static void DestroyPreviewScene(TObjectPtr<UNiagaraComponent>& InOutComponent, TSharedPtr<FAdvancedPreviewScene>& InOutPreviewScene);
 
 private:
 	TObjectPtr<UNiagaraSystem> NiagaraSystem = nullptr;
@@ -144,9 +144,12 @@ private:
 	TObjectPtr<USceneCaptureComponent2D> SceneCaptureComponent = nullptr;
 
 	mutable TObjectPtr<UNiagaraComponent> SimCachePreviewComponent = nullptr;
-	mutable TObjectPtr<UHeterogeneousVolumeComponent> SVTPreviewComponent = nullptr;
-
 	mutable TSharedPtr<FAdvancedPreviewScene> SimCacheAdvancedPreviewScene;
+
+	mutable TObjectPtr<UStaticMeshComponent> StaticMeshPreviewComponent = nullptr;
+	mutable TSharedPtr<FAdvancedPreviewScene> StaticMeshPreviewScene;
+
+	mutable TObjectPtr<UHeterogeneousVolumeComponent> SVTPreviewComponent = nullptr;
 	mutable TSharedPtr<FAdvancedPreviewScene> SVTPreviewScene;
 };
 

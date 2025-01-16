@@ -38,6 +38,8 @@ public class NiagaraEditor : ModuleRules
                 "AdvancedPreviewScene",
 				"Projects",
                 "MainFrame",
+				"MeshDescription",
+				"StaticMeshDescription",
 				"ToolMenus",
 				"Renderer",
 				"EditorWidgets",
