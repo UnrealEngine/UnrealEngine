@@ -548,8 +548,8 @@ FRDGTextureRef FMinimalSceneTextures::FindOrAddUserSceneTexture(FRDGBuilder& Gra
 		TransientUserTexture.AllocationOrder = TransientTextures->Num();
 		TransientUserTexture.bUsed = false;
 		TransientUserTexture.ViewMask = 0;
-	
-		FIntPoint Extent = FIntPoint::DivideAndRoundUp(Config.Extent, ResolutionDivisor);
+
+		FIntPoint Extent = OutputRect.Size();
 
 		FRDGTextureDesc Desc(Config.bRequireMultiView ?
 			FRDGTextureDesc::Create2DArray(Extent, Config.ColorFormat, Config.ColorClearValue, Config.ColorCreateFlags, 2) :
