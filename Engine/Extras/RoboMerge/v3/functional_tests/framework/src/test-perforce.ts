@@ -44,7 +44,9 @@ export class Perforce {
 		return this.exec(args)
 	}
 
-	edit(user: string, workspace: string, path: string) { return this.exec(['-u', user, '-c', workspace, 'edit', path]) }
+	edit(user: string, workspace: string, path: string, opts?: string[]) { 
+		return this.exec(['-u', user, '-c', workspace, 'edit', ...(opts || []), path]) 
+	}
 	delete(user: string, workspace: string, path: string) { return this.exec(['-u', user, '-c', workspace, 'delete', path]) }
 	sync(user: string, workspace: string) { return this.exec(['-u', user, '-c', workspace, 'sync']) }
 	populate(stream: string, description: string) { return this.exec(['populate', '-S', stream, '-r', '-d', description]) }

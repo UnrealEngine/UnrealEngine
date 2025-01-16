@@ -9,7 +9,6 @@ const RESERVED_BRANCH_NAMES = ['NONE', 'DEFAULT', 'IGNORE', 'DEADEND', ''];
 
 export interface BotConfig {
 	defaultStreamDepot: string | null
-	defaultIntegrationMethod: string | null
 	isDefaultBot: boolean
 	noStreamAliases: boolean
 	globalNotify: string[]
@@ -62,7 +61,7 @@ export type BranchBase = typeof branchBasePrototype
 
 export class IntegrationMethod {
 	static NORMAL = 'normal'
-	static CONVERT_TO_EDIT = 'convert-to-edit'
+	static SKIP_IF_UNCHANGED = 'skip-if-unchanged'
 
 	static all() {
 		const cls: any = IntegrationMethod
@@ -113,7 +112,6 @@ const nodeOptionFieldsPrototype = {
 	...commonOptionFieldsPrototype,
 
 	disabled: false,
-	integrationMethod: '',
 	forceAll: false,
 	visibility: '' as string[] | string,
 	blockAssetFlow: [''],
@@ -156,6 +154,7 @@ const edgeOptionFieldsPrototype = {
 	nagWhenBlocked: true,
 
 	terminal: false, // changes go along terminal edges but no further
+	integrationMethod: 'normal',
 
 	implicitCommands: [''],
 
@@ -263,16 +262,15 @@ export class BranchDefs {
 		return undefined
 	}
 
-	private static checkValidIntegrationMethod(outErrors: string[], method: string, branchName: string) {
+	private static checkValidIntegrationMethod(outErrors: string[], method: string, name: string) {
 		if (IntegrationMethod.all().indexOf(method.toLowerCase()) === -1) {
-			outErrors.push(`Unknown integrationMethod '${method}' in '${branchName}'`)
+			outErrors.push(`Unknown integrationMethod '${method}' in '${name}'`)
 		}
 	}
 
 	static async parseAndValidate(logger: ContextualLogger, outErrors: string[], branchSpecsText: string, isPreviewing?: boolean): Promise<ParseResult> {
 		const defaultConfigForWholeBot: BotConfig = {
 			defaultStreamDepot: null,
-			defaultIntegrationMethod: null,
 			isDefaultBot: false,
 			noStreamAliases: false,
 			globalNotify: [],
@@ -341,10 +339,6 @@ export class BranchDefs {
 				}
 				(defaultConfigForWholeBot as any)[key] = value
 			}
-		}
-
-		if (defaultConfigForWholeBot.defaultIntegrationMethod) {
-			BranchDefs.checkValidIntegrationMethod(outErrors, defaultConfigForWholeBot.defaultIntegrationMethod, 'config')
 		}
 
 		const namesToIgnore = defaultConfigForWholeBot.branchNamesToIgnore.map(s => s.toUpperCase())
@@ -434,10 +428,6 @@ export class BranchDefs {
 				addAlias(upperName, def.streamName.toUpperCase())
 			}
 
-			if (def.integrationMethod) {
-				BranchDefs.checkValidIntegrationMethod(outErrors, def.integrationMethod!, def.name!)
-			}
-
 			// check all properties are known (could make things case insensitive here)
 			for (const keyName of Object.keys(def)) {
 				if (!nodeOptionFieldNames.has(keyName)) {
@@ -470,6 +460,10 @@ export class BranchDefs {
 					if (!edge.approval.description || !edge.approval.channelId) {
 						throw new Error(`Invalid approval settings for edge ${edge.from}->${edge.to}`)
 					}
+				}
+
+				if (edge.integrationMethod) {
+					BranchDefs.checkValidIntegrationMethod(outErrors, edge.integrationMethod, `${edge.from}->${edge.to}`)
 				}
 
 				validateCommonOptions(edge)

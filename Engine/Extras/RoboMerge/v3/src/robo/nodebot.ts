@@ -2085,7 +2085,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					.map(s => s + '\n')
 					.join('')
 
-			const integrationResult = await targetEdge.performMerge(info, target, this.branch.convertIntegratesToEdits, additionalDescription)
+			const integrationResult = await targetEdge.performMerge(info, target, additionalDescription)
 
 			// wake up target nodebot, so look for further merges or conflict resolutions
 			const targetNodebot = target.branch.bot as NodeBot

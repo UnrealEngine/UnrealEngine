@@ -9,7 +9,7 @@ import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, Ed
 import { VersionReader } from "../common/version";
 import { EdgeBotInterface, IPCControls, ReconsiderArgs } from "./bot-interfaces";
 import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, ExclusiveFile, Failure, MergeAction, PendingChange } from "./branch-interfaces";
-import { EdgeOptions } from "./branchdefs";
+import { EdgeOptions, IntegrationMethod } from "./branchdefs";
 import { PersistentConflict } from "./conflict-interfaces";
 import { BotEventTriggers } from "./events";
 import { Gate } from "./gate";
@@ -317,7 +317,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.block(this.createEdgeBlockageInfo(failure, pending), pauseDurationSeconds)
 	}
 
-	performMerge(info: ChangeInfo, target: MergeAction, convertIntegratesToEdits: boolean, additionalDescription: string): Promise<EdgeIntegrationDetails> {
+	performMerge(info: ChangeInfo, target: MergeAction, additionalDescription: string): Promise<EdgeIntegrationDetails> {
 		// make sure we come back in here afterwords
 		this._log_action(`Merging CL ${info.cl} via ${this.fullName} (${target.mergeMode})`)
 
@@ -439,11 +439,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 		}
 
-		if (convertIntegratesToEdits) {
-			// just for visibility - not used by RoboMerge
-			description += '#ROBOMERGE-EDIGRATE\n'
-		}
-
 		target.description = description + additionalDescription
 
 		if (target.branch.config.streamServer != this.sourceBranch.config.streamServer) {
@@ -538,6 +533,16 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return workspaceName
 	}
 
+	private async SkipIntegration(pending: PendingChange, edgeServerAddress: string|undefined, msg: string) {
+		const event: AlreadyIntegrated = {change: pending.change, action: pending.action}
+		this.sourceNode.onAlreadyIntegrated(event)
+
+		// integration not necessary
+		this.edgeBotLogger.info(msg)
+		await this.p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+		return new EdgeIntegrationDetails('nothing to do', msg)		
+	}
+
 	private async integrate(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
 		const to_integrate = info.cl
 		this._log_action(`Integrating CL ${to_integrate} to ${this.targetBranch.name}`)
@@ -588,14 +593,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			case 'already_integrated':
 			case 'no_files': {
-				const msg = `Change ${to_integrate} was not necessary in ${this.targetBranch.name}`
-				const event: AlreadyIntegrated = {change: info, action: target}
-				this.sourceNode.onAlreadyIntegrated(event)
-
-				// integration not necessary
-				this.edgeBotLogger.info(msg)
-				await this.p4.deleteCl(info.targetWorkspace, changenum, edgeServerAddress)
-				return new EdgeIntegrationDetails('nothing to do', msg)
+				return await this.SkipIntegration(
+					pending,
+					edgeServerAddress,
+					`Change ${to_integrate} was not necessary in ${this.targetBranch.name}`
+				)
 			}
 		}
 
@@ -729,14 +731,15 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	async _resolveChangelist(pending: PendingChange, submitRetries  = 3) : Promise<EdgeIntegrationDetails> {
 		// do a resolve with P4
 		this._log_action(`Resolving CL ${pending.change.cl} against ${this.targetBranch.name}`)
-//		const detail: ResolveResultDetail = 'detailed'
+
+		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
 
 		const result = await this.p4.resolve(
 			pending.change.targetWorkspace,
 			pending.newCl,
 			pending.action.mergeMode,
 			false, // detail === 'quick',
-			pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
+			edgeServerAddress
 			)
 
 		if (pending.action.flags.has('manual') || pending.change.forceCreateAShelf) {
@@ -765,6 +768,37 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 		else
 		{
+			if (this.options.integrationMethod === IntegrationMethod.SKIP_IF_UNCHANGED) {
+				const opened = await this.p4.opened(pending.change.targetWorkspace, pending.newCl)
+
+				const PARALLEL_CHECKS = 25
+				let foundDiff = opened.some(x => x.action !== 'edit' && x.action !== 'integrate')
+				if (!foundDiff) {
+					const checkUnchanged = async (startIndex: number) => {
+						for (let i=startIndex; i < opened.length && !foundDiff; i += PARALLEL_CHECKS) {
+							if (await this.p4.hasDiff(pending.change.targetWorkspace, opened[i].depotFile)) {
+								foundDiff = true
+							}
+							else if (!foundDiff) { // abort if another parallel check found a diff to avoid unnecessary work
+								const fstat = (await this.p4.fstat(pending.change.targetWorkspace, opened[i].depotFile, true))[0]
+								if (fstat.headType != fstat.type) {
+									foundDiff = true
+								}
+							}
+						}
+					}
+					await Promise.all(Array.from(Array(PARALLEL_CHECKS).keys()).map(n => checkUnchanged(n)))
+				}
+				
+				if (!foundDiff) {
+					return await this.SkipIntegration(
+						pending,
+						edgeServerAddress,
+						`Skipping ${pending.change.cl} as all files are unchanged.`
+					)
+				}
+			}
+
 			if (this.options.approval) {
 				const approval = this.options.approval
 

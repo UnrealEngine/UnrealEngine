@@ -1814,6 +1814,11 @@ export class PerforceContext {
 		}
 	}
 
+	async hasDiff(roboWorkspace: RoboWorkspace, depotPath: string) {
+		const result = await this._execP4(roboWorkspace, ['diff', '-sr', depotPath], {quiet:true})
+		return result.length == 0
+	}
+
 	async fstat(roboWorkspace: RoboWorkspace, depotPath: string, quiet?: boolean) {
 		try {
 			return await this.execAndParse(roboWorkspace, ['fstat', depotPath], {quiet})

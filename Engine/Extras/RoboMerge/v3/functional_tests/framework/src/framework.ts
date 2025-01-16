@@ -71,8 +71,8 @@ export class P4Client {
 		return this.p4.add(this.user, this.workspace, Path.join(this.root, file), binary)
 	}
 
-	edit(file: string) {
-		return this.p4.edit(this.user, this.workspace, Path.join(this.root, file))
+	edit(file: string, opts?: string[]) {
+		return this.p4.edit(this.user, this.workspace, Path.join(this.root, file), opts)
 	}
 
 	delete(file: string) {
@@ -147,7 +147,6 @@ type RobomergeBranchOptions = {
 	////////////////////
 	// NodeOptionFields
 	disabled: boolean
-	integrationMethod: string
 	forceAll: boolean
 	visibility: string[] | string
 	blockAssetFlow: string[]
@@ -189,6 +188,7 @@ type EdgeOptionFields = {
 	additionalSlackChannel: string
 	initialCL: number
 	p4MaxRowsOverride: number // use with care and check with p4 admins
+	integrationMethod: string
 
 	disallowSkip: boolean
 	incognitoMode: boolean

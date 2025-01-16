@@ -105,7 +105,6 @@ export type EditableBranch = BranchBase & {
 	reachable?: string[]
 	forcedDownstream?: string[]
 	enabled: boolean
-	convertIntegratesToEdits: boolean
 	visibility: string[] | string
 	blockAssetTargets: Set<string>
 	allowDeadend: boolean

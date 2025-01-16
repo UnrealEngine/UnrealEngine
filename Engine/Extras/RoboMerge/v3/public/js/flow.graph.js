@@ -201,8 +201,7 @@ class Graph {
         const isGated = new Map(srcBranchStatus.def.edgeProperties).get(dst).lastGoodCLPath
         this.connectedNodes.add(srcInfo.id);
         this.connectedNodes.add(dstInfo.id);
-        const edgeStyle = srcBranchStatus.def.convertIntegratesToEdits ? 'roboshelf' :
-            isForced ? (isGated ? 'gated' : 'forced') :
+        const edgeStyle = isForced ? (isGated ? 'gated' : 'forced') :
                 hasEdge(srcInfo.defaultDests, dstInfo) ? 'defaultFlow' :
                     hasEdge(srcInfo.blockAssetDests, dstInfo) ? 'blockAssets' : 'onRequest';
         const styles = [...EDGE_STYLES[edgeStyle]];

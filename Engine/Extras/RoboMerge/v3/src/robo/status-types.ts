@@ -150,7 +150,6 @@ export type BranchDefForStatus = {
 	blockAssetTargets: string[]
 	bot: string
 	config: any //NodeOptions
-	convertIntegratesToEdits: boolean
 	defaultFlow: string[]
 	flowsTo: string[]
 	forceFlowTo: string[]

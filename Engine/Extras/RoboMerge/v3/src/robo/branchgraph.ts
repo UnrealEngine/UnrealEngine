@@ -3,7 +3,7 @@
 import { setDefault } from '../common/helper';
 import { BranchSpec } from '../common/perforce';
 import { Branch, BranchGraphInterface, EditableBranch } from './branch-interfaces';
-import { BotConfig, BranchDefs, BranchGraphDefinition, EdgeOptions, EdgeProperties, IntegrationMethod } from './branchdefs';
+import { BotConfig, BranchDefs, BranchGraphDefinition, EdgeOptions, EdgeProperties } from './branchdefs';
 import { NodeOptions, calculateStream } from './branchdefs';
 
 type ConfigBlendMode = 'override' | 'accumulate'
@@ -248,7 +248,6 @@ if (botname === '__TEST__') {
 			nagAcknowledgedSchedule: options.nagAcknowledgedSchedule || null,
 			nagAcknowledgedLeeway: options.nagAcknowledgedLeeway || null,
 			nagWhenBlocked: options.nagWhenBlocked || null,
-			convertIntegratesToEdits: (options.integrationMethod || this.config.defaultIntegrationMethod) === IntegrationMethod.CONVERT_TO_EDIT,
 			visibility: options.visibility || this.config.visibility,
 			get isMonitored() { return !!(this.bot && this.bot.isRunning) }
 		}
