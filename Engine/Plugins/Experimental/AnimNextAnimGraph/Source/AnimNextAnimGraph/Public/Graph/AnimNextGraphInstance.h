@@ -40,6 +40,7 @@ namespace UE::AnimNext
 	struct FStateTreeTrait;
 	struct FCachedBindingInfo;
 	struct FInjectionUtils;
+	struct FBlendSpacePlayerTrait;
 }
 
 using GraphInstanceComponentMapType = TMap<FName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>>;
@@ -245,6 +246,7 @@ private:
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;
 	friend UE::AnimNext::FInjectionUtils;
 	friend FAnimNextStateTreeRigVMConditionBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
+	friend UE::AnimNext::FBlendSpacePlayerTrait;
 };
 
 template<>
