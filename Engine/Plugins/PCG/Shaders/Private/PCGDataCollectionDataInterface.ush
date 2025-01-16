@@ -45,6 +45,9 @@
 
 RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 
+// Multiplier that can be configured on output pins.
+uint {DataInterfaceName}_ElementCountMultiplier;
+
 RWStructuredBuffer<uint> {DataInterfaceName}_ElementCountersBuffer;
 uint {DataInterfaceName}_ElementCountersPresent;
 
@@ -256,6 +259,11 @@ uint2 GetName_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int Attribu
 {
 	// Names are represented as ints.
 	return uint2((uint)GetInt_{DataInterfaceName}(DataIndex, ElementIndex, AttributeId), 0);
+}
+
+uint GetElementCountMultiplier_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_ElementCountMultiplier;
 }
 
 // #################### ATTRIBUTE SETTERS ##########################
