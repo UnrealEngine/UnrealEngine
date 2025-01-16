@@ -21,6 +21,10 @@ class TFunction;
 
 #define ANDROID_HAS_RTSIGNALS PLATFORM_USED_NDK_VERSION_INTEGER >= 21
 
+#ifndef ANDROID_PROFILING_ENABLED
+#define ANDROID_PROFILING_ENABLED !(UE_BUILD_SHIPPING)
+#endif
+
 enum class ECrashContextType;
 
 /**
