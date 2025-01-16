@@ -215,7 +215,7 @@ void FCinematicShotTrackEditor::RenderShots(const TArray<UMovieSceneCinematicSho
 
 FText FCinematicShotTrackEditor::GetSubTrackName() const
 {
-	return LOCTEXT("ShotTrackName", "Shot");
+	return LOCTEXT("ShotTrackName", "Shot Track");
 }
 
 FText FCinematicShotTrackEditor::GetSubTrackToolTip() const
