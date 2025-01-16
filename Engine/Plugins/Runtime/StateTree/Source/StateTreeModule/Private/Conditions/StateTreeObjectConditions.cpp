@@ -6,7 +6,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeObjectConditions)
 
-#define LOCTEXT_NAMESPACE "StateTreeEditor"
+#define LOCTEXT_NAMESPACE "StateTreeObjectCondition"
 
 
 //----------------------------------------------------------------------//
