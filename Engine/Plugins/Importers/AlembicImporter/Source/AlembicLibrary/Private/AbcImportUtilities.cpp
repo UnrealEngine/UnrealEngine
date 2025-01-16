@@ -717,15 +717,22 @@ void AbcImporterUtilities::ReadUVSetData(Alembic::AbcGeom::IV2fGeomParam &UVCoor
 	{
 		Alembic::Abc::UInt32ArraySamplePtr UVIndiceSample = UVCoordinateParameter.getIndexProperty().getValue(FrameSelector);
 		TArray<uint32> UVIndices;
-		RetrieveTypedAbcData<Alembic::Abc::UInt32ArraySamplePtr, uint32>(UVIndiceSample, UVIndices);
-
-		if (bNeedsTriangulation)
+		const bool bSuccess = RetrieveTypedAbcData<Alembic::Abc::UInt32ArraySamplePtr, uint32>(UVIndiceSample, UVIndices);
+		if (bSuccess)
 		{
-			TriangulateIndexBuffer(FaceCounts, UVIndices);
-		}
+			if (bNeedsTriangulation)
+			{
+				TriangulateIndexBuffer(FaceCounts, UVIndices);
+			}
 
-		// Expand UV array
-		ExpandVertexAttributeArray<FVector2f>(UVIndices, OutUVs);
+			// Expand UV array
+			ExpandVertexAttributeArray<FVector2f>(UVIndices, OutUVs);
+		}
+		else
+		{
+			// Fallback to ensure there's always UV data present since it's needed later to compute tangents
+			OutUVs.AddZeroed(MeshIndices.Num());
+		}
 	}
 	else if (OutUVs.Num())
 	{
