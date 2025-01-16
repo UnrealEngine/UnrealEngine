@@ -51,7 +51,7 @@ public:
 	void Start();
 
 	/** Get the number of gyms managed by the GymsManager. */
-	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
+	UFUNCTION(BlueprintPure, Category = "LearningAgents")
 	int32 GetGymsCount() const;
 
 private:
