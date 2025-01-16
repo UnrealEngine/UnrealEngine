@@ -14,7 +14,10 @@
 #include "Components/SkeletalMeshComponent.h"
 
 // CVar to enable performance optimizations within the anim node pose exchange
-TAutoConsoleVariable<int32> CVarControlRigEnableAnimNodePerformanceOptimizations(TEXT("ControlRig.EnableAnimNodePerformanceOptimizations"), 0, TEXT("if nonzero we enable the (experimental) execution performance optimizations of Control Rig AnimNodes."));
+TAutoConsoleVariable<int32> CVarControlRigEnableAnimNodePerformanceOptimizations(
+	TEXT("ControlRig.EnableAnimNodePerformanceOptimizations"),
+	1,
+	TEXT("if nonzero we enable the (experimental) execution performance optimizations of Control Rig AnimNodes."));
 
 
 void FControlRigHierarchyMappings::InitializeInstance()
