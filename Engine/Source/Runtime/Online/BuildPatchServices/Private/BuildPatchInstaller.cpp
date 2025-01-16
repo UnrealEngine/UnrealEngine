@@ -1411,6 +1411,9 @@ namespace BuildPatchServices
 			FCC.StagingDirectory = InstallStagingDir;
 			FCC.bDeleteChunkDBFilesAfterUse = Configuration.bDeleteChunkDbFilesAfterUse;
 			FCC.BackingStoreDirectory = DataStagingDir;
+			FCC.SpawnAdditionalIOThreads = Configuration.ConstructorSpawnAdditionalIOThreads;
+			FCC.IOBufferSizeMB = Configuration.ConstructorIOBufferSizeMB;
+			FCC.IOBatchSizeMB = Configuration.ConstructorIOBatchSizeMB;
 
 			TUniquePtr<FBuildPatchFileConstructor> FileConstructor(
 				new FBuildPatchFileConstructor(

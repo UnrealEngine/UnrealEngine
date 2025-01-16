@@ -60,7 +60,7 @@ namespace BuildPatchServices
 
 		virtual void Abort() = 0;
 
-		virtual void Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs) = 0;
+		virtual void Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs, uint32 InMaxDownloads) = 0;
 
 		// When downloads are complete we need a way to alert the main thread.
 		virtual void SetWakeupFunction(TUniqueFunction<void()>&& WakeupMainThreadFn) = 0;

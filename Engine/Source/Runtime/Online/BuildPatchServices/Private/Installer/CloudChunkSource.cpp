@@ -22,6 +22,7 @@
 #include "Installer/Statistics/DownloadServiceStatistics.h"
 #include "Memory/SharedBuffer.h"
 #include "Tasks/Task.h"
+#include "ProfilingDebugging/CountersTrace.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCloudChunkSource, Log, All);
 DEFINE_LOG_CATEGORY(LogCloudChunkSource);
@@ -867,6 +868,7 @@ namespace BuildPatchServices
 			int32 ExpectedSize = 0;
 			int32 RequestId = 0;
 			double SecondsAtRequested = 0;
+			int32 ReadId = 0;
 
 			// The time when we want to launch this retry, if RetryNum != 0
 			double RetryTime = 0;
@@ -908,6 +910,7 @@ namespace BuildPatchServices
 			Read->Destination = DestinationBuffer;
 			Read->CompleteFn = CompleteFn;
 			Read->UserPtr = UserPtr;
+			Read->ReadId = NextReadId.fetch_add(1, std::memory_order_relaxed);
 
 			ReadQueueCS.Lock();
 			ReadQueue.Add(Read);
@@ -927,7 +930,7 @@ namespace BuildPatchServices
 		}
 
 		virtual void Abort() override;
-		virtual void Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs) override;
+		virtual void Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs, uint32 InMaxDownloads) override;
 		virtual void SetWakeupFunction(TUniqueFunction<void()>&& InWakeupMainThreadFn) override
 		{
 			WakeupMainThreadFn = MoveTemp(InWakeupMainThreadFn);
@@ -972,6 +975,7 @@ namespace BuildPatchServices
 
 		// Tracking health and connection state
 		std::atomic<int64> CyclesAtLastData = 0;
+		std::atomic_int32_t NextReadId = 0;
 
 		// Communication from download thread to processing thread.
 		FCriticalSection CompletedDownloadsCS;
@@ -1032,17 +1036,20 @@ namespace BuildPatchServices
 	// to have a touchpoint on the main thread to dispatch and manage everything. This thread
 	// should do very little work! It should just be brokering things, not accomplishing anything.
 	//
-	void FConstructorCloudChunkSource::Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs)
+	void FConstructorCloudChunkSource::Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs, uint32 InMaxDownloads)
 	{
 		int32 StartingDownloadCount = InFlightDownloads.Num();
 
-		if (UE_LOG_ACTIVE(LogCloudChunkSource, Verbose))
 		{
 			int32 PendingCount;
 			{
 				FScopeLock _(&ReadQueueCS);
 				PendingCount = ReadQueue.Num();
 			}
+
+			TRACE_INT_VALUE(TEXT("BPS.Cloud.ActiveReads"), InFlightDownloads.Num());
+			TRACE_INT_VALUE(TEXT("BPS.Cloud.PendingReads"), PendingCount);
+
 			UE_LOG(LogCloudChunkSource, Verbose, TEXT("Cloud: Active: %d, Pending %d"), InFlightDownloads.Num(), PendingCount);
 		}
 
@@ -1195,8 +1202,9 @@ namespace BuildPatchServices
 
 		// Update connection status and health.
 		EBuildPatchDownloadHealth DownloadHealth;
+		bool bAnyDownloadsRetrying = false;
 		{
-			bool bAllDownloadsRetrying = false;
+			bool bAllDownloadsRetrying = true;
 			{
 				FScopeLock _(&ReadQueueCS);
 				bAllDownloadsRetrying = ReadQueue.Num() > 0;
@@ -1205,6 +1213,10 @@ namespace BuildPatchServices
 					if (!Read->RetryNum)
 					{
 						bAllDownloadsRetrying = false;
+					}
+					else
+					{
+						bAnyDownloadsRetrying = true;
 					}
 				}
 			}
@@ -1229,15 +1241,34 @@ namespace BuildPatchServices
 		}
 
 		// Start new downloads, if we aren't gated or paused
+		int32 WaitedForOldDownloads = 0;
+		int32 OldestReadId = TNumericLimits<int32>::Max();
+		int32 NewestReadId = 0;
+		for (TPair<int32, FCloudRead*>& InFlight : InFlightDownloads)
+		{
+			if (InFlight.Value->ReadId < OldestReadId)
+			{
+				OldestReadId = InFlight.Value->ReadId;
+			}
+			if (InFlight.Value->ReadId > NewestReadId)
+			{
+				NewestReadId = InFlight.Value->ReadId;
+			}
+		}
+		if (OldestReadId > NewestReadId)
+		{
+			OldestReadId = NewestReadId;
+		}
+
 		while (bStartNewDownloads)
 		{
-			FCloudRead* Read = nullptr;
-			const uint32 MaxDownloads = FMath::Max(1U, DownloadCount->GetAdjustedCount(InFlightDownloads.Num(), DownloadHealth));
+			const uint32 MaxDownloads = FMath::Min(InMaxDownloads, FMath::Max(1U, DownloadCount->GetAdjustedCount(InFlightDownloads.Num(), DownloadHealth)));
 			if ((uint32)InFlightDownloads.Num() >= MaxDownloads)
 			{
 				break;
 			}
 
+			FCloudRead* Read = nullptr;
 			{
 				FScopeLock _(&ReadQueueCS);
 
@@ -1267,9 +1298,10 @@ namespace BuildPatchServices
 			}
 		}
 
+		TRACE_INT_VALUE(TEXT("BPS.Cloud.OldestDownload"), NewestReadId - OldestReadId);
+
 		if (StartingDownloadCount != InFlightDownloads.Num())
 		{
-			//UE_LOG(LogTemp, Warning, TEXT("count: %d"), InFlightDownloads.Num());
 			CloudChunkSourceStat->OnActiveRequestCountUpdated(InFlightDownloads.Num());
 		}
 

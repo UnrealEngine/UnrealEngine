@@ -25,6 +25,7 @@ namespace BuildPatchServices
 
 		/**
 		 * Gets a set of all chunks referenced by the installation this tracker refers to.
+		 * This returns the _remaining_ referenced chunks!
 		 * @return set of GUID containing every chunk used.
 		 */
 		virtual TSet<FGuid> GetReferencedChunks() const = 0;
