@@ -451,9 +451,21 @@ void FEditableSkeleton::RenameSocket(const FName OldSocketName, const FName NewS
 	}
 }
 
-void FEditableSkeleton::SetSocketParent(const FName& SocketName, const FName& NewParentName, USkeletalMesh* InSkeletalMesh)
+void FEditableSkeleton::SetSocketParent(const FName& SocketName, const FName& NewParentName, USkeletalMesh* InSkeletalMesh, bool bKeepAbsoluteLocation)
 {
-	USkeletalMeshSocket* Socket = FindSocket(SocketName, InSkeletalMesh, Skeleton);
+	USkeletalMeshSocket* Socket = nullptr;
+	const FReferenceSkeleton* ReferenceSkeleton = nullptr;
+
+	if (InSkeletalMesh)
+	{
+		Socket = InSkeletalMesh->FindSocket(SocketName);
+		ReferenceSkeleton = &InSkeletalMesh->GetRefSkeleton();
+	}
+	if (!Socket && Skeleton)
+	{
+		Socket = Skeleton->FindSocket(SocketName);
+		ReferenceSkeleton = &Skeleton->GetReferenceSkeleton();
+	}
 	if (Socket)
 	{
 		// Create an undo transaction, re-parent the socket and rebuild the skeleton tree view
@@ -462,6 +474,22 @@ void FEditableSkeleton::SetSocketParent(const FName& SocketName, const FName& Ne
 		Socket->SetFlags(RF_Transactional);	// Undo doesn't work without this!
 		Socket->Modify();
 
+		if (bKeepAbsoluteLocation)
+		{
+			const int32 OldBoneIndex = ReferenceSkeleton->FindBoneIndex(Socket->BoneName);
+			const int32 NewBoneIndex = ReferenceSkeleton->FindBoneIndex(NewParentName);
+
+			if (OldBoneIndex != NewBoneIndex && OldBoneIndex != INDEX_NONE && NewBoneIndex != INDEX_NONE)
+			{
+				// Transform the relative positioning of the socket from the space of the old parent bone to the space of the
+				// new parent bone.
+				const FTransform OldRefTransform = ReferenceSkeleton->GetBoneAbsoluteTransform(OldBoneIndex);
+				const FTransform NewRefTransform = ReferenceSkeleton->GetBoneAbsoluteTransform(NewBoneIndex);
+
+				Socket->SetSocketLocalTransform(Socket->GetSocketLocalTransform() * OldRefTransform * NewRefTransform.Inverse());
+			}
+		}
+		
 		Socket->BoneName = NewParentName;
 
 		for (TWeakPtr<SSkeletonTree> SkeletonTree : SkeletonTrees)

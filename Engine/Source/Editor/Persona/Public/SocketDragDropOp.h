@@ -66,15 +66,18 @@ public:
 	FSelectedSocketInfo& GetSocketInfo() { return SocketInfo; }
 
 	/** Is this an alt-drag operation? */
-	bool IsAltDrag() { return bIsAltDrag; }
+	bool IsAltDrag() const { return ModifierKeysState.IsAltDown(); }
 
+	/** Is this an shift-drag operation? */
+	bool IsShiftDrag() const { return ModifierKeysState.IsShiftDown(); }
+	
 	/* Use this function to create a new one of me */
-	static TSharedRef<FSocketDragDropOp> New( FSelectedSocketInfo InSocketInfo, bool bInIsAltDrag )
+	static TSharedRef<FSocketDragDropOp> New( FSelectedSocketInfo InSocketInfo, FModifierKeysState InModifierKeysState )
 	{
 		check( InSocketInfo.Socket );
 		TSharedRef<FSocketDragDropOp> Operation = MakeShareable(new FSocketDragDropOp);
 		Operation->SocketInfo = InSocketInfo;
-		Operation->bIsAltDrag = bInIsAltDrag;
+		Operation->ModifierKeysState = InModifierKeysState;
 		Operation->SetIcon( FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error")) );
 		Operation->Construct();
 		return Operation;
@@ -82,11 +85,11 @@ public:
 
 private:
 	/** The icon to display before the text */
-	const FSlateBrush* CurrentIconBrush;
+	const FSlateBrush* CurrentIconBrush = nullptr;
 
 	/** The socket that we're dragging */
 	FSelectedSocketInfo SocketInfo;
 
-	/** Is this an alt-drag? */
-	bool bIsAltDrag;
+	/** What was the modifier state at the start of the drag? */
+	FModifierKeysState ModifierKeysState;
 };

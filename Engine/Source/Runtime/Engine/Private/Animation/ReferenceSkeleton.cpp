@@ -653,6 +653,83 @@ SIZE_T FReferenceSkeleton::GetDataSize() const
 	return ResourceSize;
 }
 
+namespace
+{
+void ComposeAbsoluteTransforms(
+	const FReferenceSkeleton& InRefSkeleton,
+	TConstArrayView<FTransform> InBoneSpaceTransforms,
+	TArray<FTransform>& OutAbsoluteTransforms
+	)
+{
+	OutAbsoluteTransforms.SetNumUninitialized(InBoneSpaceTransforms.Num());
+
+	for (int32 BoneIndex = 0; BoneIndex < InBoneSpaceTransforms.Num(); BoneIndex++)
+	{
+		const int32 ParentIndex = InRefSkeleton.GetParentIndex(BoneIndex);
+		if (ParentIndex >= 0)
+		{
+			OutAbsoluteTransforms[BoneIndex] = InBoneSpaceTransforms[BoneIndex] * OutAbsoluteTransforms[ParentIndex];
+		}
+		else
+		{
+			OutAbsoluteTransforms[BoneIndex] = InBoneSpaceTransforms[BoneIndex];
+		}
+	}
+}
+
+FTransform ComposeSingleAbsoluteTransform(
+	const int32 InBoneIndex,
+	const FReferenceSkeleton& InRefSkeleton,
+	TConstArrayView<FTransform> InBoneSpaceTransforms
+	)
+{
+	FTransform AbsolutePose = InBoneSpaceTransforms[InBoneIndex];
+
+	int32 ParentIndex = InRefSkeleton.GetParentIndex(InBoneIndex);
+
+	while(ParentIndex != INDEX_NONE)
+	{
+		AbsolutePose = AbsolutePose * InBoneSpaceTransforms[ParentIndex];
+		ParentIndex = InRefSkeleton.GetParentIndex(ParentIndex);
+	}
+
+	return AbsolutePose;
+}
+
+
+}
+
+
+void FReferenceSkeleton::GetRawBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const
+{
+	ComposeAbsoluteTransforms(*this, RawRefBonePose, OutAbsoluteTransforms);
+}
+
+void FReferenceSkeleton::GetBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const
+{
+	ComposeAbsoluteTransforms(*this, FinalRefBonePose, OutAbsoluteTransforms);
+}
+
+FTransform FReferenceSkeleton::GetRawBoneAbsoluteTransform(const int32 InRawBoneIndex) const
+{
+	if (ensure(IsValidRawIndex(InRawBoneIndex)))
+	{
+		return ComposeSingleAbsoluteTransform(InRawBoneIndex, *this, RawRefBonePose);
+	}
+
+	return FTransform::Identity;
+}
+
+FTransform FReferenceSkeleton::GetBoneAbsoluteTransform(const int32 InBoneIndex) const
+{
+	if (ensure(IsValidIndex(InBoneIndex)))
+	{
+		return ComposeSingleAbsoluteTransform(InBoneIndex, *this, FinalRefBonePose);
+	}
+
+	return FTransform::Identity;
+}
+
 void FReferenceSkeleton::GetRawChildrenIndicesCached(const int32 BoneIndex, TArray<int32>& OutChildren) const
 {
 	const int32 LastBranchIndex = GetCachedEndOfBranchIndex(BoneIndex);

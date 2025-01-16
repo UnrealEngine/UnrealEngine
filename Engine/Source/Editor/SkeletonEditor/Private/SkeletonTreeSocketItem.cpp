@@ -65,7 +65,8 @@ void FSkeletonTreeSocketItem::GenerateWidgetForNameColumn( TSharedPtr< SHorizont
 
 	const FSlateFontInfo TextFont = FCoreStyle::GetDefaultFontStyle("Regular", 10);
 
-	FText ToolTip = GetSocketToolTip();
+	FText ToolTip = FText::Format(LOCTEXT("SocketMainTreeItemTooltip", "{0}\n\nHold Alt to duplicate the socket.\nHold Shift to keep the same absolute location on the new parent bone."),
+		GetSocketToolTip());
 
 	TAttribute<FText> SocketNameAttr = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &FSkeletonTreeSocketItem::GetSocketNameAsText));
 	TSharedPtr< SInlineEditableTextBlock > InlineWidget;
@@ -233,13 +234,13 @@ FReply FSkeletonTreeSocketItem::OnDragDetected(const FGeometry& MyGeometry, cons
 	{
 		FSelectedSocketInfo SocketInfo( Socket, ParentType == ESocketParentType::Skeleton );
 
-		return FReply::Handled().BeginDragDrop( FSocketDragDropOp::New( SocketInfo, MouseEvent.IsAltDown() ) );
+		return FReply::Handled().BeginDragDrop( FSocketDragDropOp::New( SocketInfo, MouseEvent.GetModifierKeys() ) );
 	}
 
 	return FReply::Unhandled();
 }
 
-FText FSkeletonTreeSocketItem::GetSocketToolTip()
+FText FSkeletonTreeSocketItem::GetSocketToolTip() const
 {
 	FText ToolTip;
 
@@ -253,7 +254,7 @@ FText FSkeletonTreeSocketItem::GetSocketToolTip()
 	}
 	else if ( ParentType == ESocketParentType::Skeleton )
 	{
-		ToolTip = LOCTEXT( "SocketToolTipSkeleton", "This socket is on the skeleton (shared with all meshes that use the skeleton), and the current mesh has duplciated version of it" );
+		ToolTip = LOCTEXT( "SocketToolTipSkeleton", "This socket is on the skeleton (shared with all meshes that use the skeleton), and the current mesh has duplicated version of it" );
 	}
 	else
 	{

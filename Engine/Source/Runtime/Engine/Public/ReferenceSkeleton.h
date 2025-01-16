@@ -450,6 +450,20 @@ public:
 
 	SIZE_T GetDataSize() const;
 
+	/** Return all the non-virtual bone poses as absolute transforms (i.e. relative to the origin, rather than the parent bone).
+	  * This function will resize the array to store the transforms, with no re-allocation if shrinking */
+	ENGINE_API void GetRawBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const;
+	
+	/** Return all the bone poses as absolute transforms (i.e. relative to the origin, rather than the parent bone).
+	  * This function will resize the array to store the transforms, with no re-allocation if shrinking */
+	ENGINE_API void GetBoneAbsoluteTransforms(TArray<FTransform>& OutAbsoluteTransforms) const;
+
+	/** Return a single non-virtual bone's pose as absolute transform (i.e. relative to the origin, rather than the parent bone). */
+	ENGINE_API FTransform GetRawBoneAbsoluteTransform(const int32 InRawBoneIndex) const;
+	
+	/** Return a single bone's pose as absolute transform (i.e. relative to the origin, rather than the parent bone). */
+	ENGINE_API FTransform GetBoneAbsoluteTransform(const int32 InBoneIndex) const;
+
 	// lazy-cached for fast access to children and recursive children
 	void GetRawChildrenIndicesCached(const int32 BoneIndex, TArray<int32>& OutChildren) const;
 	void GetRawChildrenIndicesRecursiveCached(const int32 BoneIndex, TArray<int32>& OutChildren) const;

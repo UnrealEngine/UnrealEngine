@@ -58,7 +58,7 @@ private:
 	void OnCommitSocketName(const FText& InText, ETextCommit::Type CommitInfo);
 
 	/** Function that returns the current tooltip for this socket */
-	FText GetSocketToolTip();
+	FText GetSocketToolTip() const;
 
 	/** Get the color to display for the socket name */
 	FSlateColor GetTextColor() const;	
