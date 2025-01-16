@@ -123,7 +123,7 @@ public:
 	/** Struct to hold info about lines to render. */
 	struct FDebugLine
 	{
-		FDebugLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor, float InThickness = 0) 
+		FDebugLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor, const float InThickness = 0.f) 
 			: Start(InStart)
 			, End(InEnd)
 			, Color(InColor)
@@ -141,11 +141,13 @@ public:
 	/** Struct to hold info about circles to render. */
 	struct FCircle
 	{
-		FCircle(const FVector& InCenter, const FVector& InAxis, const float InRadius, const FColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FCircle(const FVector& InCenter, const FVector& InAxis, const float InRadius, const FColor& InColor, 
+			EDrawType InDrawTypeOverride = EDrawType::Invalid, const float InThickness = 0.f)
 			: Center(InCenter)
 			, Axis(InAxis)
 			, Radius(InRadius)
 			, Color(InColor)
+			, Thickness(InThickness)
 			, DrawTypeOverride(InDrawTypeOverride)
 		{}
 
@@ -155,21 +157,25 @@ public:
 		FVector Axis;
 		float Radius;
 		FColor Color;
+		float Thickness;
 		EDrawType DrawTypeOverride = EDrawType::Invalid;
 	};
 
 	/** Struct to hold info about boxes to render. */
 	struct FDebugBox
 	{
-		FDebugBox(const FBox& InBox, const FColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FDebugBox(const FBox& InBox, const FColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid, const float InThickness = 0.f)
 			: Box(InBox)
 			, Color(InColor)
+			, Thickness(InThickness)
 			, DrawTypeOverride(InDrawTypeOverride)
 		{}
 
-		FDebugBox(const FBox& InBox, const FColor& InColor, const FTransform& InTransform, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FDebugBox(const FBox& InBox, const FColor& InColor, const FTransform& InTransform, EDrawType InDrawTypeOverride = EDrawType::Invalid, 
+			const float InThickness = 0.f)
 			: Box(InBox)
 			, Color(InColor)
+			, Thickness(InThickness)
 			, Transform(InTransform)
 			, DrawTypeOverride(InDrawTypeOverride)
 		{}
@@ -178,6 +184,7 @@ public:
 
 		FBox Box;
 		FColor Color;
+		float Thickness;
 		FTransform Transform;
 		EDrawType DrawTypeOverride = EDrawType::Invalid;
 	};
@@ -185,12 +192,14 @@ public:
 	/** Struct to hold info about cylinders to render. */
 	struct FWireCylinder
 	{
-		FWireCylinder(const FVector& InBase, const FVector& InDirection, const float InRadius, const float InHalfHeight, const FColor &InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FWireCylinder(const FVector& InBase, const FVector& InDirection, const float InRadius, const float InHalfHeight, const FColor &InColor,
+			EDrawType InDrawTypeOverride = EDrawType::Invalid, const float InThickness = 0.f)
 			: Base(InBase)
 			, Direction(InDirection)
 			, Radius(InRadius)
 			, HalfHeight(InHalfHeight)
 			, Color(InColor) 
+			, Thickness(InThickness)
 			, DrawTypeOverride(InDrawTypeOverride)
 		{}
 
@@ -201,6 +210,7 @@ public:
 		float Radius;
 		float HalfHeight;
 		FColor Color;
+		float Thickness;
 		EDrawType DrawTypeOverride = EDrawType::Invalid;
 	};
 
@@ -296,11 +306,13 @@ public:
 	struct FCone
 	{
 		FCone() {}
-		FCone(const FMatrix& InConeToWorld, const float InAngle1, const float InAngle2, const FLinearColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FCone(const FMatrix& InConeToWorld, const float InAngle1, const float InAngle2, const FLinearColor& InColor,
+			EDrawType InDrawTypeOverride = EDrawType::Invalid, const float InThickness = 0.f)
 			: ConeToWorld(InConeToWorld)
 			, Angle1(InAngle1)
 			, Angle2(InAngle2)
-			, Color(InColor.ToFColor(true)) 
+			, Color(InColor.ToFColor(true))
+			, Thickness(InThickness)
 			, DrawTypeOverride(InDrawTypeOverride)
 		{}
 
@@ -310,6 +322,7 @@ public:
 		float Angle1;
 		float Angle2;
 		FColor Color;
+		float Thickness;
 		EDrawType DrawTypeOverride = EDrawType::Invalid;
 	};
 
@@ -324,10 +337,12 @@ public:
 	struct FCapsule
 	{
 		FCapsule() {}
-		FCapsule(const FVector& InBase, const float& InRadius, const FVector& x, const FVector& y, const FVector &z, const float& InHalfHeight, const FLinearColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FCapsule(const FVector& InBase, const float& InRadius, const FVector& x, const FVector& y, const FVector &z, const float& InHalfHeight,
+			const FLinearColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid, const float InThickness = 0.f)
 			: Radius(InRadius)
 			, Base(InBase)
 			, Color(InColor.ToFColor(true))
+			, Thickness(InThickness)
 			, HalfHeight(InHalfHeight)
 			, X(x)
 			, Y(y)
@@ -340,6 +355,7 @@ public:
 		float Radius;
 		FVector Base; //Center point of the base of the cylinder.
 		FColor Color;
+		float Thickness;
 		float HalfHeight;
 		FVector X, Y, Z; //X, Y, and Z alignment axes to draw along.
 		EDrawType DrawTypeOverride = EDrawType::Invalid;

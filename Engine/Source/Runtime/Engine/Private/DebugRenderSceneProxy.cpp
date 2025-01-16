@@ -440,7 +440,7 @@ void FDebugRenderSceneProxy::FDebugBox::Draw(FPrimitiveDrawInterface* PDI, EDraw
 {
 	if (InDrawType == SolidAndWireMeshes || InDrawType == WireMesh)
 	{
-		DrawWireBox(PDI, Transform.ToMatrixWithScale(), Box, Color, SDPG_World, InDrawType == SolidAndWireMeshes ? 2 : 0, 0, true);
+		DrawWireBox(PDI, Transform.ToMatrixWithScale(), Box, Color, SDPG_World, InDrawType == SolidAndWireMeshes ? 2 : Thickness, 0, true);
 	}
 	if (InDrawType == SolidAndWireMeshes || InDrawType == SolidMesh)
 	{
@@ -454,7 +454,7 @@ void FDebugRenderSceneProxy::FCircle::Draw(FPrimitiveDrawInterface* PDI, EDrawTy
 	Axis.FindBestAxisVectors(XAxis, YAxis);
 	if (InDrawType == SolidAndWireMeshes || InDrawType == WireMesh)
 	{
-		DrawCircle(PDI, Center, XAxis, YAxis, Color, Radius, (InDrawType == SolidAndWireMeshes) ? 9 : 12, SDPG_World, InDrawType == SolidAndWireMeshes ? 2 : 0, 0, true);
+		DrawCircle(PDI, Center, XAxis, YAxis, Color, Radius, (InDrawType == SolidAndWireMeshes) ? 9 : 12, SDPG_World, InDrawType == SolidAndWireMeshes ? 2 : Thickness, 0, true);
 	}
 
 	if (InDrawType == SolidAndWireMeshes || InDrawType == SolidMesh)
