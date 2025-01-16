@@ -32,6 +32,16 @@ struct FPropertyInfoOverride
 	FEdGraphPinType PinType;
 };
 
+namespace Meta::Private
+{
+// valid keywords for the UCLASS UPROPERTY and USTRUCT macro
+enum
+{
+	// [ClassMetadata] [PropertyMetadata] [StructMetadata] The property cannot be bound to (target of a binding).
+	NoBinding,
+};
+} // namespace Meta::Private
+
 const FLazyName MetaDataStructIDName("StructIDForPropertyBinding");
 const FLazyName MetaDataNoBindingName("NoBinding");
 

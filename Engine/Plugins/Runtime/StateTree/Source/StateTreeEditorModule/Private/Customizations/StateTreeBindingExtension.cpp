@@ -58,9 +58,19 @@ UObject* FindEditorBindingsOwner(UObject* InObject)
 }
 
 
-bool IsDelegateListenerProperty(const FProperty& Property)
+static bool IsDelegateDispatcherProperty(const FProperty* Property)
 {
-	if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+	{
+		return StructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct();
+	}
+
+	return false;
+}
+
+static bool IsDelegateListenerProperty(const FProperty* Property)
+{
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 	{
 		return StructProperty->Struct == FStateTreeDelegateListener::StaticStruct() || StructProperty->Struct == FStateTreeTransitionDelegateListener::StaticStruct();
 	}
@@ -179,7 +189,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 			return true;
 		}
 
-		if (IsDelegateListenerProperty(InProperty))
+		if (IsDelegateListenerProperty(&InProperty))
 		{
 			OutPinType.PinCategory = UEdGraphSchema_K2::PC_Delegate;
 			OutIconName = TEXT("Icons.Event");
@@ -334,6 +344,12 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 			}
 		}
 
+		// Listener can only bind to dispatcher (prevents listener to listener)
+		if (IsDelegateListenerProperty(GetPropertyHandle()->GetProperty()))
+		{
+			return IsDelegateDispatcherProperty(&SourceProperty);
+		}
+
 		return true;
 	}
 
@@ -402,7 +418,7 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 			bOutAreCompatible = PropertyRefHelpers::IsPropertyRefCompatibleWithProperty(*TargetStructProperty, *InSourceProperty, InTargetPropertyValue, InSourcePropertyValue);
 			return true;
 		}
-		else if (TargetStructProperty && IsDelegateListenerProperty(*TargetStructProperty))
+		else if (TargetStructProperty && IsDelegateListenerProperty(TargetStructProperty))
 		{
 			if (const FStructProperty* SourceStructProperty = CastField<FStructProperty>(InSourceProperty))
 			{
@@ -602,6 +618,7 @@ bool FStateTreeBindingExtension::GetPromotionToParameterOverrideInternal(const F
 		if (StructProperty->Struct && StructProperty->Struct->IsChildOf(FStateTreePropertyRef::StaticStruct()))
 		{
 			bOutOverride = false;
+			return true;
 		}
 	}
 	return false;

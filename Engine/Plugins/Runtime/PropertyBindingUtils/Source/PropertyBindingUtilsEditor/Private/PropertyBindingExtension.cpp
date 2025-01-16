@@ -1095,15 +1095,30 @@ bool FPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass
 		return false;
 	}
 
-	bool bCanBind = true;
-
+	// Does the container or property support bindings
 	TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle.AsShared();
 	while (CurrentPropertyHandle.IsValid())
 	{
+		if (const FProperty* MetaDataProperty = CurrentPropertyHandle->GetMetaDataProperty())
+		{
+			if (const FStructProperty* StructProperty = CastField<const FStructProperty>(MetaDataProperty))
+			{
+				if (StructProperty->Struct->HasMetaData(UE::PropertyBinding::MetaDataNoBindingName))
+				{
+					return false;
+				}
+			}
+			else if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(MetaDataProperty))
+			{
+				if (ObjectProperty->PropertyClass->HasMetaData(UE::PropertyBinding::MetaDataNoBindingName))
+				{
+					return false;
+				}
+			}
+		}
 		if (CurrentPropertyHandle->HasMetaData(UE::PropertyBinding::MetaDataNoBindingName))
 		{
-			bCanBind = false;
-			break;
+			return false;
 		}
 		CurrentPropertyHandle = CurrentPropertyHandle->GetParentHandle();
 	}
@@ -1124,15 +1139,18 @@ bool FPropertyBindingExtension::IsPropertyExtendable(const UClass* InObjectClass
 
 			if (!TargetPath.GetStructID().IsValid())
 			{
-				bCanBind = false;
+				return false;
 			}
 			else if (const IPropertyHandle* BindablePropertyHandle = SharedHandle.Get())
 			{
-				bCanBind = CanBindToProperty(TargetPath, *BindablePropertyHandle);
+				if (!CanBindToProperty(TargetPath, *BindablePropertyHandle))
+				{
+					return false;
+				}
 			}
 		}
 	}
-	return bCanBind;
+	return true;
 }
 
 void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> InPropertyHandle)
