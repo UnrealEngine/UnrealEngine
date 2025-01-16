@@ -3178,6 +3178,13 @@ bool FPackageName::IsTempPackage(FStringView InPackageName)
 	return FPathViews::IsParentPathOf(FLongPackagePathsSingleton::Get().TempRootPath, InPackageName);
 }
 
+bool FPackageName::IsInEngineTransientPackages(FStringView InPackageName)
+{
+	constexpr FStringView EngineTransientPrefix(TEXTVIEW("/Engine/Transient"));
+	return InPackageName.StartsWith(EngineTransientPrefix, ESearchCase::IgnoreCase) &&
+		(InPackageName.Len() == EngineTransientPrefix.Len() || InPackageName[EngineTransientPrefix.Len()] == '/');
+}
+
 bool FPackageName::IsLocalizedPackage(FStringView InPackageName)
 {
 	// Minimum valid package name length is "/A/L10N"

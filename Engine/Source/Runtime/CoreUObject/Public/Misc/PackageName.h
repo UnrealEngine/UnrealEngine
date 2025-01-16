@@ -855,6 +855,12 @@ public:
 	static COREUOBJECT_API bool IsTempPackage(FStringView InPackageName);
 
 	/**
+	 * Checks the root of the package's path to see if it is the EngineTransient package in specific, OR
+	 * one of the packages in the directory of EngineTransient packages.
+	 */
+	static COREUOBJECT_API bool IsInEngineTransientPackages(FStringView InPackageName);
+
+	/**
 	 * Checks the root of the package's path to see if it is a localized package
 	 * @return true if the root of the path matches any localized root path
 	 */
