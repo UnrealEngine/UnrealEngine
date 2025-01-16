@@ -143,8 +143,8 @@ struct FAsyncReader
 	virtual ~FAsyncReader()																			   = default;
 	virtual uint64 GetSize()																		   = 0;
 	virtual bool   IsValid()																		   = 0;
-	virtual bool   EnqueueRead(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback) = 0;
-	virtual void   Flush()																			   = 0;
+	virtual bool   EnqueueRead(uint64 SourceOffset, uint64 Size, uint64 UserData, IOCallback Callback) = 0; // NOT thread-safe
+	virtual void   Flush()																			   = 0; // NOT thread-safe
 };
 
 struct FIOReader : virtual FIOBase
@@ -215,7 +215,9 @@ private:
 
 	std::mutex Mutex;
 
-	void FlushAsyncReaders();
+	void								  FlushAsyncReaders();
+	void								  AddAsyncReader(FWindowsAsyncFileReader* Reader);
+	void								  RemoveAsyncReader(FWindowsAsyncFileReader* Reader);
 	std::vector<FWindowsAsyncFileReader*> AsyncReaders;
 };
 using FNativeFile = FWindowsFile;
