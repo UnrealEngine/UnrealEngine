@@ -7,6 +7,7 @@
 #include "Widgets/Images/SImage.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "SNiagaraLocalSpaceToggle"
 

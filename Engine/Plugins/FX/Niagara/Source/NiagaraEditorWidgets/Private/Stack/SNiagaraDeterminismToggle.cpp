@@ -10,6 +10,7 @@
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "SNiagaraDeterminismToggle"
 
