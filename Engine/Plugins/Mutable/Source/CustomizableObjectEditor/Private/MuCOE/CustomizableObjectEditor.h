@@ -187,9 +187,6 @@ public:
 	/** Callback to notify the editor when the PreviewInstance has been updated */
 	void OnUpdatePreviewInstance(UCustomizableObjectInstance* Instance);
 
-	/** Called when the Object Properties needs to be updated */
-	virtual void UpdateObjectProperties() override;
-
 	/** Debug the object as a raw mutable data in the internal tools. */
 	void DebugObject() const;
 
@@ -198,10 +195,9 @@ public:
 	
 private:
 	TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_ObjectProperties(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_InstanceProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Graph(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_GraphNodeProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_AdvancedPreviewSettings(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_TextureAnalyzer(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PerformanceAnalyzer(const FSpawnTabArgs& Args);
@@ -305,10 +301,9 @@ public:
 
 	/**	The tab ids for all the tabs used */
 	static const FName ViewportTabId;
-	static const FName ObjectPropertiesTabId;
+	static const FName DetailsTabId;
 	static const FName InstancePropertiesTabId;
 	static const FName GraphTabId;
-	static const FName GraphNodePropertiesTabId;
 	static const FName SystemPropertiesTabId;
 	static const FName AdvancedPreviewSettingsTabId;
 	static const FName TextureAnalyzerTabId;
@@ -332,12 +327,11 @@ private:
 	TSharedPtr<IDetailsView> CustomizableInstanceDetailsView;
 
 
-	/** Property View */
-	TSharedPtr<class IDetailsView> CustomizableObjectDetailsView;
+	/** Property View for Customizable Object and Nodes. */
+	TSharedPtr<class IDetailsView> ObjectDetailsView;
 
 	/** */
 	TSharedPtr<SGraphEditor> GraphEditor;
-	TSharedPtr<class IDetailsView> GraphNodeDetailsView;
 
 	/** Widget to select which node pins are visible. */
 	TSharedPtr<class SCustomizableObjectNodePinViewer> NodePinViewer;

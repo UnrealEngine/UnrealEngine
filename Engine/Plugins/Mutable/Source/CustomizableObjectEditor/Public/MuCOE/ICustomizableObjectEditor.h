@@ -29,8 +29,6 @@ public:
 
 	virtual void UpdateGraphNodeProperties() {}
 
-	virtual void UpdateObjectProperties() {}
-
 	// Make sure the graph editor selects a specific node
 	virtual void SelectNode(const UEdGraphNode* Node) {}
 

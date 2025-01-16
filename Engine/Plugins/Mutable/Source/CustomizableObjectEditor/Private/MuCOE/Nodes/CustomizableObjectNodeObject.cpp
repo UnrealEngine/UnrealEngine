@@ -695,13 +695,6 @@ void UCustomizableObjectNodeObject::SetParentObject(UCustomizableObject* Customi
 		if (CustomizableObject)
 		{
 			CustomizableObject->GetPrivate()->SetIsChildObject(ParentObject != nullptr);
-
-			TSharedPtr<ICustomizableObjectEditor> Editor = GetGraphEditor();
-
-			if (Editor.IsValid())
-			{
-				Editor->UpdateObjectProperties();
-			}
 		}
 	}
 }
