@@ -266,15 +266,16 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, int32 NumWorkers, FA
 	SetFilterEditorOnly(Header.bFilterEditorOnlyData);
 	FArchive::SetFilterEditorOnly(Header.bFilterEditorOnlyData); // Workaround for bug in FArchiveProxy
 
-	if (NumWorkers > 0)
+	// Use parallel loading if requested and available; the parallel path is only for latest version
+	if (NumWorkers > 0 && Header.Version == FAssetRegistryVersion::LatestVersion)
 	{
 		TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers);
 
 		FixedTagPrivate::FAsyncStoreLoader StoreLoader;
-		Task = StoreLoader.ReadInitialDataAndKickLoad(*this, NumWorkers);
+		Task = StoreLoader.ReadInitialDataAndKickLoad(*this, NumWorkers, Header.Version);
 		
 		Names = GetFutureNames();
-		Tags = StoreLoader.LoadFinalData(*this);
+		Tags = StoreLoader.LoadFinalData(*this, Header.Version);
 	}
 	else
 	{

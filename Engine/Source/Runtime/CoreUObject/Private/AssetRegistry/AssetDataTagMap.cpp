@@ -167,11 +167,15 @@ static FString LocalizeIfComplexString(const FString& Value)
 
 namespace FixedTagPrivate
 {
+	FMarshalledText::FMarshalledText(const FUtf8String& InComplexString)
+		: String(InComplexString)
+	{
+	}
 	FMarshalledText::FMarshalledText(const FString& InComplexString)
 		: String(InComplexString)
 	{
 	}
-	FMarshalledText::FMarshalledText(FString&& InComplexString)
+	FMarshalledText::FMarshalledText(FUtf8String&& InComplexString)
 		: String(MoveTemp(InComplexString))
 	{
 	}
@@ -184,14 +188,14 @@ namespace FixedTagPrivate
 	{
 	}
 
-	const FString& FMarshalledText::GetAsComplexString() const
+	const FUtf8String& FMarshalledText::GetAsComplexString() const
 	{
 		return String;
 	}
 
 	FText FMarshalledText::GetAsText() const
 	{
-		return FTextStringHelper::CreateFromBuffer(*String);
+		return FTextStringHelper::CreateFromBuffer(StringCast<TCHAR>(*String).Get());
 	}
 
 	int64 FMarshalledText::GetResourceSize() const
@@ -212,6 +216,11 @@ namespace FixedTagPrivate
 	uint32 HashCaseSensitive(const TCHAR* Str, int32 Len)		
 	{
 		return CityHash32(reinterpret_cast<const char*>(Str), sizeof(TCHAR) * Len);
+	}
+
+	uint32 HashCaseSensitive(const UTF8CHAR* Str, int32 Len)
+	{
+		return CityHash32(reinterpret_cast<const char*>(Str), sizeof(UTF8CHAR) * Len);
 	}
 
 	uint32 HashCombineQuick(uint32 A, uint32 B)
@@ -431,7 +440,7 @@ namespace FixedTagPrivate
 		case EValueType::NumberlessExportPath:	return Store.NumberlessExportPaths[Index].ToString();
 		case EValueType::ExportPath:			return Store.ExportPaths[Index].ToString();
 		case EValueType::LocalizedText:
-			return bForStorage ? Store.Texts[Index].GetAsComplexString()
+			return bForStorage ? StringCast<TCHAR>(*Store.Texts[Index].GetAsComplexString()).Get()
 				: Store.Texts[Index].GetAsText().ToString();
 		}
 
@@ -1045,7 +1054,7 @@ namespace FixedTagPrivate
 
 		template<> FAssetRegistryExportPath LoadItem()
 		{
-			if (Version >= FAssetRegistryVersion::ClassPaths)
+			if constexpr (Version >= FAssetRegistryVersion::ClassPaths)
 			{
 				FAssetRegistryExportPath ExportPath;
 				Ar << ExportPath;
@@ -1098,14 +1107,23 @@ namespace FixedTagPrivate
 		
 		void SaveItem(const FMarshalledText& Text)
 		{
-			Ar << const_cast<FString&>(Text.GetAsComplexString());
+			Ar << const_cast<FUtf8String&>(Text.GetAsComplexString());
 		}
 
 		template<> FMarshalledText LoadItem()
 		{
-			FString ComplexString;
-			Ar << ComplexString;
-			return FMarshalledText(MoveTemp(ComplexString));
+			if constexpr (Version >= FAssetRegistryVersion::MarshalledTextAsUTF8String)
+			{
+				FUtf8String ComplexString;
+				Ar << ComplexString;
+				return FMarshalledText(MoveTemp(ComplexString));
+			}
+			else
+			{
+				FString ComplexString;
+				Ar << ComplexString;
+				return FMarshalledText(ComplexString);
+			}
 		}
 		
 		template<typename T>
@@ -1292,6 +1310,7 @@ namespace FixedTagPrivate
 
 	void SaveStore(const FStoreData& Store, FArchive& Ar)
 	{
+		// Saving always uses the latest FAssetRegistryVersion
 		TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).Save(Store);
 	}
 
@@ -1308,14 +1327,18 @@ namespace FixedTagPrivate
 		// serialized with FAssetRegistryVersion::ClassPaths - 1 = FAssetRegistryVersion::AddedChunkHashes.
 		// The main purpose of hardcoding version value and passing it as template argument is to eliminate
 		// branches in performance critical serialization code.
-		// Note that we branch in this function only because it's the only fucntion used to load legacy 
+		// Note that we branch in this function only because it's the only function used to load legacy 
 		// asset registries in DiffAssetRegistries commandlet hence it's editor only code too
 		if (Version < FAssetRegistryVersion::ClassPaths)
 		{
 			TSerializer<FAssetRegistryVersion::AddedChunkHashes>(Ar).Load(*Store);
 		}
+		else if (Version <= FAssetRegistryVersion::AssetPackageDataHasPackageLocation)
+		{
+			TSerializer<FAssetRegistryVersion::AssetPackageDataHasPackageLocation>(Ar).Load(*Store);
+		}
 		else // Add more branches should serialization format change
-		{			
+		{
 			TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).Load(*Store);
 		}
 		
@@ -1326,8 +1349,10 @@ namespace FixedTagPrivate
 		: Store(GStores.CreateAndRegister())
 	{}
 
-	TFuture<void> FAsyncStoreLoader::ReadInitialDataAndKickLoad(FArchive& Ar, uint32 MaxWorkerTasks)
+	TFuture<void> FAsyncStoreLoader::ReadInitialDataAndKickLoad(FArchive& Ar, uint32 MaxWorkerTasks, FAssetRegistryVersion::Type HeaderVersion)
 	{
+		// should only load latest version of data
+		check(HeaderVersion == FAssetRegistryVersion::LatestVersion);
 		Order = TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).LoadHeader(*Store);
 
 		if (Order == ELoadOrder::TextFirst)
@@ -1347,10 +1372,12 @@ namespace FixedTagPrivate
 		return TFuture<void>();
 	}
 
-	TRefCountPtr<const FStore> FAsyncStoreLoader::LoadFinalData(FArchive& Ar)
+	TRefCountPtr<const FStore> FAsyncStoreLoader::LoadFinalData(FArchive& Ar, FAssetRegistryVersion::Type HeaderVersion)
 	{
 		if (Order.IsSet())
 		{
+			// should only load latest version of data
+			check(HeaderVersion == FAssetRegistryVersion::LatestVersion);
 			TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).LoadFinalData(/* Out */ *Store, Order.GetValue());
 
 			return TRefCountPtr<const FStore>(Store);
