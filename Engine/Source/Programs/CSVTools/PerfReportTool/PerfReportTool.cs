@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using System.Linq;
 using System.Text;
 using System.IO;
@@ -17,7 +16,6 @@ using System.Threading;
 using PerfSummaries;
 using CSVTools;
 
-
 using System.Text.Json;
 
 namespace PerfReportTool
@@ -25,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.244.2";
+        private static string VersionString = "4.244.3";
 
         public static string Get() { return VersionString; }
     };
@@ -2193,20 +2191,7 @@ namespace PerfReportTool
 
 		Process LaunchCsvToSvgAsync(string args)
 		{
-			string csvToolPath = "";
-			if (OperatingSystem.IsWindows())
-			{
-			 	csvToolPath = Path.Combine(GetBaseDirectory(), "CSVToSVG.exe");
-			}
-			else if (OperatingSystem.IsLinux())
-			{
-				csvToolPath = Path.Combine("Linux", "CSVToSVG.dll");
-			}
-			else if (OperatingSystem.IsMacOS())
-			{
-				csvToolPath = Path.Combine("Mac", "CSVToSVG.dll");
-			}
-
+			string csvToolPath = Path.Combine(GetBaseDirectory(), "CSVToSVG.exe");
 			string binary = csvToolPath;
 
 			if (Host == HostPlatform.Windows)
@@ -2216,12 +2201,9 @@ namespace PerfReportTool
 					binary = binary.Replace("\\perfreporttool\\", "\\CsvToSVG\\", StringComparison.InvariantCultureIgnoreCase);
 				}
 			}
-			else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+			else 
 			{
-				// Get the dotnet that we were running with and just spawn
-				// using the same one.
-				binary = Process.GetCurrentProcess().MainModule.FileName;
-				args = csvToolPath + " " + args;
+				throw new NotImplementedException("-CsvToSvgProcesses is deprecated and only supported on Windows");
 			}
 
 			// Generate the SVGs, multithreaded
