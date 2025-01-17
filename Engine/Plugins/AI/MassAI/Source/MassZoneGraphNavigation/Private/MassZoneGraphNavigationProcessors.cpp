@@ -15,6 +15,7 @@
 #include "MassSimulationLOD.h"
 #include "Engine/World.h"
 #include "MassDebugger.h"
+#include "MassNavigationDebug.h"
 
 #define UNSAFE_FOR_MT 1
 
