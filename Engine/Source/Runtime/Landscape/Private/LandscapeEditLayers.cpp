@@ -12070,6 +12070,16 @@ void ALandscapeProxy::DeleteUnusedLayers()
 
 bool ALandscapeProxy::RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers)
 {
+	bool bModified = false;
+	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+	if (!LandscapeSubsystem)
+	{
+		// Only available when the world has been initialized, and sometimes we are called from PostLoad
+		// before that happens. Skip for now and report no change made, it will be reexecuted later when
+		// registering the actor.
+		return bModified;
+	}
+
 	TSet<TPair<FGuid, FName>> ComponentLayers;
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
@@ -12078,11 +12088,6 @@ bool ALandscapeProxy::RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers)
 			Component->ForEachLayer([&](const FGuid& Guid, FLandscapeLayerComponentData& ComponentData) { ComponentLayers.Add(TPair<FGuid, FName>(Guid, ComponentData.DebugName)); });
 		}
 	}
-
-	bool bModified = false;
-
-	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
-	checkf(LandscapeSubsystem != nullptr, TEXT("RemoveObsoleteLayers can only be called when a subsystem is available"));
 
 	for (const TPair<FGuid, FName>& LayerGuidAndName : ComponentLayers)
 	{
