@@ -4501,9 +4501,9 @@ private:
 
             TSPtr<CExpressionBase> FuncBody = MakePropertyChangedInterfaceFuncInvocation(VarName, nullptr);
 
-            // we prefix the OnChanged function name with "___ParameterCollection_" to avoid naming collisions with potential
+            // we prefix the OnChanged function name with "___PropertyInterface_" to avoid naming collisions with potential
             // user-defined functions
-            const CSymbol OnChangedFuncName{_Program->GetSymbols()->AddChecked(CUTF8String{"___ParameterCollection_On_"} + VarName + "_Changed")};
+            const CSymbol OnChangedFuncName{_Program->GetSymbols()->AddChecked(CUTF8String{"___PropertyInterface_On_"} + VarName + "_Changed")};
             TSRef<CExpressionBase> FuncDef = AddVstMapping(
                 TSRef<CExprDefinition>::New(
                     AddVstMapping(
@@ -17616,7 +17616,7 @@ private:
         return IdentifierData;
     }
 
-    TSPtr<CExpressionBase> TryAnalyzeParameterCollectionVarAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
+    TSPtr<CExpressionBase> TryAnalyzePropertyInterfaceVarAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
     {
         TSPtr<CExprIdentifierData> PropertyInterfaceChangedVarLhs = FindPropertyInterfaceChangedVarLhs(Assignment);
         if (!PropertyInterfaceChangedVarLhs)
@@ -17625,7 +17625,7 @@ private:
         }
 
         // when we encounter an expression of the form set [Obj.]X = Y, where Obj (or implicit Self)
-        // is an instance of a subclass of parameter_collection, we emit an additional
+        // is an instance of a subclass of property_interface, we emit an additional
         // "On_X_Changed" after:
         //
         //   set [Obj.]X = Y
@@ -17699,7 +17699,7 @@ private:
                 ExprCtx.WithOuterIsAssignmentLhs(true),
                 SExprArgs{}));
 
-        if (TSPtr<CExpressionBase> R = TryAnalyzeParameterCollectionVarAssignment(Assignment, ExprCtx))
+        if (TSPtr<CExpressionBase> R = TryAnalyzePropertyInterfaceVarAssignment(Assignment, ExprCtx))
         {
             return R;
         }
