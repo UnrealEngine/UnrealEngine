@@ -64,6 +64,7 @@ public:
 	void SetDataflowGraph(TSharedPtr<UE::Dataflow::FGraph> InDataflowGraph) { DataflowGraph = InDataflowGraph; }
 
 	DATAFLOWENGINE_API void UpdatePinsFromDataflowNode();
+	DATAFLOWENGINE_API void UpdatePinsConnectionsFromDataflowNode();
 
 	FGuid GetDataflowNodeGuid() const { return DataflowNodeGuid; }
 	void SetDataflowNodeGuid(FGuid InGuid) { DataflowNodeGuid = InGuid; }
