@@ -21,7 +21,9 @@ FORCEINLINE float GetBasisDeterminantSign(const FVector& XAxis, const FVector& Y
 		FPlane(ZAxis, 0),
 		FPlane(0, 0, 0, 1)
 	);
-	return (Basis.Determinant() < 0) ? -1.0f : +1.0f;
+	// RotDeterminant is the determinant of the upper left 3x3 matrix and equivalent to the full 4x4 determinant for this matrix
+	// at one fourth the cost. 
+	return (Basis.RotDeterminant() < 0) ? -1.0f : +1.0f;
 }
 
 /**
