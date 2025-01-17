@@ -272,8 +272,15 @@ void UE::Geometry::UpdateTriangleSelectionViaRaycast(
 
 	ResultOut.bSelectionMissed = true;
 
+	IMeshSpatial::FQueryOptions SpatialQueryOptions;
+	if (!Editor->GetQueryConfig().bHitBackFaces)
+	{
+		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
+			return ColliderMesh->GetTriNormal(Tid).Dot(LocalRay.Direction) < 0;
+		};
+	}
 	double RayHitT; int32 HitTriangleID; FVector3d HitBaryCoords;
-	if (ColliderMesh->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords))
+	if (ColliderMesh->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords, SpatialQueryOptions))
 	{
 		HitTriangleID = ColliderMesh->GetSourceTriangleID(HitTriangleID);
 		if (HitTriangleID == IndexConstants::InvalidID)
@@ -346,8 +353,15 @@ void UE::Geometry::UpdateGroupSelectionViaRaycast(
 
 	ResultOut.bSelectionMissed = true;
 
+	IMeshSpatial::FQueryOptions SpatialQueryOptions;
+	if (!Editor->GetQueryConfig().bHitBackFaces)
+	{
+		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
+			return ColliderMesh->GetTriNormal(Tid).Dot(LocalRay.Direction) < 0;
+		};
+	}
 	double RayHitT; int32 HitTriangleID; FVector3d HitBaryCoords;
-	if (ColliderMesh->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords))
+	if (ColliderMesh->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords, SpatialQueryOptions))
 	{
 		HitTriangleID = ColliderMesh->GetSourceTriangleID(HitTriangleID);
 		if (HitTriangleID == IndexConstants::InvalidID)

@@ -212,6 +212,12 @@ struct DYNAMICMESH_API FGeometrySelectionHitQueryConfig
 	
 	/** If true, only "visible" elements are considered, otherwise query may return obscured elements (eg, hidden edges occluded by mesh surface) */
 	bool bOnlyVisible = true;
+
+	/**
+	 * When false, triangles that are facing away from the camera are not considered.
+	 * This can be useful when working with inside-out meshes, where we usually want to select the farther, visible wall.
+	 */
+	bool bHitBackFaces = false;
 };
 
 

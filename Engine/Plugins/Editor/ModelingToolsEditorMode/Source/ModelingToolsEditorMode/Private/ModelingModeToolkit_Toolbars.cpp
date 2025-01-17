@@ -407,6 +407,18 @@ void MakeSubMenu_Selection_LocalFrameMode(FMenuBuilder& MenuBuilder)
 	);
 }
 
+
+void MakeSubMenu_Selection_SelectionFilters(FMenuBuilder& MenuBuilder)
+{
+	const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
+	MenuBuilder.AddMenuEntry(
+		Commands.SelectionHitBackFaces,
+		NAME_None,
+		LOCTEXT("Selection_SelectionFilters_HitBackFaces", "Hit Back Faces"), 
+		LOCTEXT("Selection_SelectionFilters_HitBackFaces_Tooltip", "Hit triangles that are facing away from the camera"),
+		FSlateIcon(), NAME_None);
+}
+
 TSharedRef<SWidget> MakeMenu_SelectionConfigSettings(const FModelingToolsEditorModeToolkit* Toolkit)
 {
 	FMenuBuilder MenuBuilder(true, Toolkit->GetToolkitCommands());
@@ -421,6 +433,10 @@ TSharedRef<SWidget> MakeMenu_SelectionConfigSettings(const FModelingToolsEditorM
 
 	MenuBuilder.BeginSection("Section_LocalFrameMode", LOCTEXT("Section_LocalFrameMode", "Local Frame Mode"));
 	MakeSubMenu_Selection_LocalFrameMode(MenuBuilder);
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("Section_SelectionFilters", LOCTEXT("Section_SelectionFilters", "Selection Filters"));
+	MakeSubMenu_Selection_SelectionFilters(MenuBuilder);
 	MenuBuilder.EndSection();
 
 	TSharedRef<SWidget> MenuWidget = MenuBuilder.MakeWidget();

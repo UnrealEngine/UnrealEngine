@@ -955,6 +955,22 @@ void UModelingToolsEditorMode::Enter()
 	);
 	CommandList->MapAction(ToolManagerCommands.SelectionLocking, ToggleSelectionLocking);
 
+	// Register Selection Hit Back Faces Toggle
+	FUIAction ToggleHitBackFacesAction = FUIAction(
+		FExecuteAction::CreateLambda([this]
+		{
+			UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+			ModelingEditorSettings->bMeshSelectionHitBackFaces = !ModelingEditorSettings->bMeshSelectionHitBackFaces;
+			SelectionManager->SetHitBackFaces(ModelingEditorSettings->bMeshSelectionHitBackFaces);
+			ModelingEditorSettings->SaveConfig();
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return SelectionManager->GetHitBackFaces();
+		}));
+	CommandList->MapAction(ToolManagerCommands.SelectionHitBackFaces, ToggleHitBackFacesAction);
+
 	// register extensions
 	TArray<IModelingModeToolExtension*> Extensions = IModularFeatures::Get().GetModularFeatureImplementations<IModelingModeToolExtension>(
 		IModelingModeToolExtension::GetModularFeatureName());
@@ -1471,6 +1487,15 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 					LocalFrameModeSection.AddEntry(
 						FToolMenuEntry::InitMenuEntryWithCommandList(
 							FModelingToolsManagerCommands::Get().SelectionLocalFrameMode_Object, CommandList));
+				}
+
+				// Section for Selection Filters
+				{
+					FToolMenuSection& SelectionFilterSection =
+						Submenu->FindOrAddSection("Selection Filters", LOCTEXT("SelectionFiltersLabel", "Selection Filters"));
+					SelectionFilterSection.AddEntry(
+							FToolMenuEntry::InitMenuEntryWithCommandList(
+								FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
 				}
 
 				// Section for locking/unlocking target

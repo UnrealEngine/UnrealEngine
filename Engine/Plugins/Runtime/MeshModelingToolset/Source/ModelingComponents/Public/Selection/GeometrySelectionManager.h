@@ -453,6 +453,14 @@ protected:
 
 	UE::Geometry::FGeometrySelectionHitQueryConfig GetCurrentSelectionQueryConfig() const;
 
+public:
+	// Selection Filters
+	void SetHitBackFaces(bool bInHitBackFaces);
+	bool GetHitBackFaces() const { return bHitBackFaces; }
+	
+protected:
+	bool bHitBackFaces = true;
+	
 	// ITF references
 
 	UPROPERTY()

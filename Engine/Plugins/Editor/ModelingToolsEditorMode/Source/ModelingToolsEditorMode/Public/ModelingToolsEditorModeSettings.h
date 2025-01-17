@@ -388,6 +388,9 @@ public:
 
 	UPROPERTY(config)
 	int32 LastMeshSelectionLocalFrameMode = 0;
+	
+	UPROPERTY(config)
+	bool bMeshSelectionHitBackFaces = true;
 
 public:
 

@@ -220,10 +220,17 @@ bool FBaseDynamicMeshSelector::RayHitTest(
 
 	// todo: do we need to sometimes ignore surface hits here? maybe for Volumes in (eg) edge mode...
 
+	IMeshSpatial::FQueryOptions SpatialQueryOptions;
+	if (!QueryConfig.bHitBackFaces)
+	{
+		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
+			return GetColliderMesh()->GetTriNormal(Tid).Dot(RayInfo.WorldRay.Direction) < 0;
+		};
+	}
 	FTransformSRT3d WorldTransform = GetWorldTransformFunc();
 	FRay3d LocalRay = WorldTransform.InverseTransformRay(RayInfo.WorldRay);
 	double RayHitT; int32 HitTriangleID; FVector3d HitBaryCoords;
-	if (GetColliderMesh()->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords))
+	if (GetColliderMesh()->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords, SpatialQueryOptions))
 	{
 		HitResultOut.bHit = true;
 		HitResultOut.HitIdentifier = HitTriangleID;
@@ -351,14 +358,22 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(
 		return ToolSceneQueriesUtil::PointSnapQuery(RayInfo.CameraState,
 			WorldTransform.TransformPosition(A), WorldTransform.TransformPosition(B));
 	};
-
+	
+	IMeshSpatial::FQueryOptions SpatialQueryOptions;
+	if (!SelectionEditor.GetQueryConfig().bHitBackFaces)
+	{
+		SpatialQueryOptions.TriangleFilterF = [&](int32 Tid) {
+			return GetColliderMesh()->GetTriNormal(Tid).Dot(RayInfo.WorldRay.Direction) < 0;
+		};
+	}
+	
 	if (SelectionEditor.GetQueryConfig().bOnlyVisible)
 	{
 		// Compute mesh hit and then find nearest-segment to the mesh hit point. This filters out 'backface' hits
 		// and avoids complexity of determing "nearest visible" segment. However this will not work for segments
 		// on the mesh silhouette, or if the mesh surface is hidden, so this path should be optional...maybe controlled by the the SelectionEditor?
 		double RayHitT; int32 HitTriangleID; FVector3d HitBaryCoords;
-		bool bSurfaceMeshHit = GetColliderMesh()->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords);
+		bool bSurfaceMeshHit = GetColliderMesh()->FindNearestHitTriangle(LocalRay, RayHitT, HitTriangleID, HitBaryCoords, SpatialQueryOptions);
 		if (bSurfaceMeshHit)
 		{
 			FVector3d SurfaceHitPos = LocalRay.PointAt(RayHitT);
@@ -387,7 +402,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(
 	// find nearest segment to ray
 	FSegmentTree3::FSegment Segment;
 	FSegmentTree3::FRayNearestSegmentInfo SegmentInfo;
-	if (GetGroupEdgeSpatial()->FindNearestVisibleSegmentHitByRay(LocalRay, EdgeHitToleranceTest, Segment, SegmentInfo))
+	if (GetGroupEdgeSpatial()->FindNearestVisibleSegmentHitByRay(LocalRay, EdgeHitToleranceTest, Segment, SegmentInfo, SpatialQueryOptions))
 	{
 		int32 GroupEdgeID = GetGroupTopology()->FindGroupEdgeID(Segment.ID);
 		if (GroupEdgeID >= 0)
@@ -432,6 +447,7 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaShape(
 	FTransformSRT3d WorldTransform = GetWorldTransformFunc();
 	TArray<uint64> InsideElements;
 
+	// todo: support bHitBackFaces
 	// todo: this should be made more efficient using BVHs...
 
 	if ( SelectionEditor.GetTopologyType() == EGeometryTopologyType::Triangle )

@@ -390,14 +390,26 @@ EGeometryTopologyType UGeometrySelectionManager::GetSelectionTopologyType() cons
 }
 
 
-
-UE::Geometry::FGeometrySelectionHitQueryConfig UGeometrySelectionManager::GetCurrentSelectionQueryConfig() const
+FGeometrySelectionHitQueryConfig UGeometrySelectionManager::GetCurrentSelectionQueryConfig() const
 {
 	FGeometrySelectionHitQueryConfig HitQueryConfig;
 	HitQueryConfig.TopologyType = GetSelectionTopologyType();
 	HitQueryConfig.ElementType = GetSelectionElementType();
 	HitQueryConfig.bOnlyVisible = true;
+	HitQueryConfig.bHitBackFaces = GetHitBackFaces();
 	return HitQueryConfig;
+}
+
+
+void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
+{
+	bHitBackFaces = bInHitBackFaces;
+	for (const TSharedPtr<FGeometrySelectionTarget>& Target : ActiveTargetReferences)
+	{
+		FGeometrySelectionHitQueryConfig TargetQueryConfig = Target->SelectionEditor->GetQueryConfig();
+		TargetQueryConfig.bHitBackFaces = bHitBackFaces;
+		Target->SelectionEditor->UpdateQueryConfig(TargetQueryConfig, Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
+	}
 }
 
 
