@@ -190,7 +190,8 @@ half3 ColorLookupTable( half3 LinearColor )
 	{
 		// ST2084 expects to receive linear values 0-10000 in nits.
 		// So the linear value must be multiplied by a scale factor to convert to nits.
-		LUTEncodedColor = LinearToST2084(LinearColor * LinearToNitsScale);
+		// We don't send negative values to LinearToST2084 as it will result in NaN because of pow.
+		LUTEncodedColor = LinearToST2084(max(0, LinearColor) * LinearToNitsScale);
 	}
 	else
 	{
