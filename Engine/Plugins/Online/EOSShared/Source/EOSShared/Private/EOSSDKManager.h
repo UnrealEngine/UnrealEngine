@@ -126,6 +126,8 @@ protected:
 
 	/** Are we currently initialized */
 	bool bInitialized = false;
+	/** Tracks if the render init has completed. */
+	bool bRenderReady = false;
 	/** Index of the last ticked platform, used for round-robin ticking when ConfigTickIntervalSeconds > 0 */
 	uint8 PlatformTickIdx = 0;
 	/** Created platforms actively ticking */
@@ -143,25 +145,25 @@ protected:
 	FString DefaultPlatformConfigName;
 	/** Cache of named platform handles that have been created. */
 	TMap<FString, TMap<FName, IEOSPlatformHandleWeakPtr>> PlatformHandles;
+	/** If this is set, then we should ignore the config tick rate and tick at full speed. */
+	TWeakPtr<IEOSFastTickLock> FastTickLock;
 
-	// Config
+	/** Begin Config */
 	/** Interval between platform ticks. 0 means we tick every frame. */
 	double ConfigTickIntervalSeconds = 0.f;
 
-	/** Tracks if the render init has completed. */
-	bool bRenderReady = false;
-
 	/** Whether or not the integrated platform options container will be set at platform creation time */
 	bool bEnablePlatformIntegration = false;
+
+	/** Whether or not to integrate with the overlay (forward inputs, set up renderer callbacks etc) */
+	bool bEnableOverlayIntegration = false;
 
 	/** Button combination to bring up the overlay (only used in certain platforms) */
 	EOS_UI_EInputStateButtonFlags InvokeOverlayButtonCombination;
 
 	/** Management flags passed on as options in integrated platform setup */
 	EOS_EIntegratedPlatformManagementFlags IntegratedPlatformManagementFlags = {};
-
-	/** If this is set, then we should ignore the config tick rate and tick at full speed. */
-	TWeakPtr<IEOSFastTickLock> FastTickLock;
+	/** End Config */
 };
 
 struct FEOSPlatformHandle : public IEOSPlatformHandle

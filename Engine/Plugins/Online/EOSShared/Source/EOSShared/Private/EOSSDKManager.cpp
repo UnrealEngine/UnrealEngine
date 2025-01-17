@@ -564,8 +564,6 @@ IEOSPlatformHandlePtr FEOSSDKManager::CreatePlatform(const FString& PlatformConf
 	PlatformOptions.ApiVersion = 13;
 	UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_OPTIONS_API_LATEST, 14);
 	PlatformOptions.Reserved = nullptr;
-	ApplySystemSpecificOptions(PlatformOptions.SystemSpecificOptions);
-	ApplyIntegratedPlatformOptions(PlatformOptions.IntegratedPlatformOptionsContainerHandle);
 	PlatformOptions.ProductId = Utf8ProductId.Length() ? Utf8ProductId.Get() : nullptr;
 	PlatformOptions.SandboxId = Utf8SandboxId.Length() ? Utf8SandboxId.Get() : nullptr;
 	PlatformOptions.ClientCredentials.ClientId = Utf8ClientId.Length() ? Utf8ClientId.Get() : nullptr;
@@ -713,6 +711,10 @@ void FEOSSDKManager::LoadConfig()
 	bEnablePlatformIntegration = false;
 	GConfig->GetBool(SectionName, TEXT("bEnablePlatformIntegration"), bEnablePlatformIntegration, GEngineIni);
 
+	// This used to be part of bEnablePlatformIntegration, so to maintain backwards compatibility, default to that
+	bEnableOverlayIntegration = bEnablePlatformIntegration;
+	GConfig->GetBool(SectionName, TEXT("bEnableOverlayIntegration"), bEnableOverlayIntegration, GEngineIni);
+
 	InvokeOverlayButtonCombination = EOS_UI_EInputStateButtonFlags::EOS_UISBF_Special_Left;
 	FString ButtonCombinationStr;
 	GConfig->GetString(SectionName, TEXT("InvokeOverlayButtonCombination"), ButtonCombinationStr, GEngineIni);
@@ -800,7 +802,7 @@ void FEOSSDKManager::CallUIPrePresent(const EOS_UI_PrePresentOptions& Options)
 #if WITH_ENGINE
 bool FEOSSDKManager::IsRenderReady()
 {
-	if (bEnablePlatformIntegration)
+	if (bEnableOverlayIntegration)
 	{
 		if (bRenderReady)
 		{
@@ -831,7 +833,7 @@ bool FEOSSDKManager::IsRenderReady()
 
 void FEOSSDKManager::SetInvokeOverlayButton(const EOS_HPlatform PlatformHandle)
 {
-	if (bEnablePlatformIntegration)
+	if (bEnableOverlayIntegration)
 	{
 		if (EOS_HUI UIHandle = EOS_Platform_GetUIInterface(PlatformHandle))
 		{
@@ -864,7 +866,7 @@ void FEOSSDKManager::OnDisplaySettingsUpdated(const EOS_UI_OnDisplaySettingsUpda
 
 void FEOSSDKManager::RegisterDisplaySettingsUpdatedCallback(const EOS_HPlatform PlatformHandle)
 {
-	if (bEnablePlatformIntegration)
+	if (bEnableOverlayIntegration)
 	{
 		if (EOS_HUI UIHandle = EOS_Platform_GetUIInterface(PlatformHandle))
 		{
