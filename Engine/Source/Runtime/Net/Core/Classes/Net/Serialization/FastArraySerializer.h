@@ -419,6 +419,7 @@ struct FFastArraySerializer
 	TMap<int32, int32> ItemMap;
 
 	/** Counter used to assign IDs to new elements. */
+	UPROPERTY(NotReplicated, Transient)
 	int32 IDCounter;
 
 	/** Counter used to track array replication. */
