@@ -3289,12 +3289,15 @@ void USkeletalMeshComponent::SetEnableAnimation(bool bNewEnableAnimation)
 		{
 			if(USkeletalMeshComponent* Component = WeakComponent.Get())
 			{
-				Component->bEnableAnimation = bNewEnableAnimation;
-				Component->PrimaryComponentTick.bRunOnAnyThread = !bNewEnableAnimation;
-
-				if (bNewEnableAnimation && Component->IsRegistered())
+				if (bNewEnableAnimation != Component->bEnableAnimation)
 				{
-					Component->InitAnim(false);
+					Component->bEnableAnimation = bNewEnableAnimation;
+					Component->PrimaryComponentTick.bRunOnAnyThread = !bNewEnableAnimation;
+
+					if (bNewEnableAnimation && Component->IsRegistered())
+					{
+						Component->InitAnim(false);
+					}
 				}
 			}
 			return false;
