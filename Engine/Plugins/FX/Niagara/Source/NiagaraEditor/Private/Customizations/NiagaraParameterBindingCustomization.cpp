@@ -34,6 +34,77 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraParameterBindingCustomization"
 
+namespace NiagaraParameterBindingCustomizationPrivate
+{
+	FText JoinTypeArray(FText Delim, TConstArrayView<UClass*> TypeArray)
+	{
+		TArray<FText> TypeNamesText;
+		for (UClass* Class : TypeArray)
+		{
+			TypeNamesText.Add(Class->GetDisplayNameText());
+		}
+		return FText::Join(Delim, TypeNamesText);
+	}
+
+	FText JoinTypeArray(FText Delim, TConstArrayView<FNiagaraTypeDefinition> TypeArray)
+	{
+		TArray<FText> TypeNamesText;
+		for (const FNiagaraTypeDefinition& TypeDef : TypeArray)
+		{
+			TypeNamesText.Add(TypeDef.GetNameText());
+		}
+		return FText::Join(Delim, TypeNamesText);
+	}
+
+	template<typename TArrayType>
+	void BuildTypesText(FText& InOutString, FText TypesDescription, TArrayType TypeArray)
+	{
+		if (TypeArray.Num() == 0)
+		{
+			return;
+		}
+
+		InOutString = FText::Join(
+			FText::GetEmpty(),
+			TArray<FText>(
+				{
+					InOutString,
+					LOCTEXT("NewLine", "\n"),
+					TypesDescription,
+					JoinTypeArray(LOCTEXT("CommaSpace", ", "), TypeArray)
+				}
+			)
+		);
+	}
+
+	FText GetAllowedBindingTypesText(FNiagaraParameterBinding* ParameterBinding)
+	{
+		FText BoundTypes;
+		BuildTypesText(
+			BoundTypes,
+			LOCTEXT("BindingTooltip_DIFormat", "Data Interface Types: "),
+			ParameterBinding->GetAllowedDataInterfaces()
+		);
+		BuildTypesText(
+			BoundTypes,
+			LOCTEXT("BindingTooltip_ObjectFormat", "Object Types: "),
+			ParameterBinding->GetAllowedObjects()
+		);
+		BuildTypesText(
+			BoundTypes,
+			LOCTEXT("BindingTooltip_ObjectFormat", "Interface Types: "),
+			ParameterBinding->GetAllowedInterfaces()
+		);
+		BuildTypesText(
+			BoundTypes,
+			LOCTEXT("BindingTooltip_ObjectFormat", "Attribute Types: "),
+			ParameterBinding->GetAllowedTypeDefinitions()
+		);
+
+		return BoundTypes;
+	}
+}
+
 FNiagaraParameterBindingAction::FNiagaraParameterBindingAction()
 	: FEdGraphSchemaAction(FText(), FText(), FText(), 0)
 {
@@ -492,30 +563,39 @@ FText FNiagaraParameterBindingCustomization::GetTooltipText() const
 {
 	if ( FNiagaraParameterBinding* ParameterBinding = GetParameterBinding() )
 	{
+		TArray<FText> TooltipTexts;
 		if (ParameterBinding->AliasedParameter.GetName().IsNone())
 		{
 			if (ParameterBinding->HasDefaultValueEditorOnly())
 			{
 				const FNiagaraTypeDefinition ConstantType = ParameterBinding->GetDefaultAliasedParameter().GetType();
-				return FText::Format(LOCTEXT("BindingTooltip_BoundConstant", "Bound to constant value \"{0}\" type \"{1}\""),
-					FText::FromString(ConstantType.ToString(ParameterBinding->GetDefaultValueEditorOnly().GetData())),
-					FText::FromString(ConstantType.GetName())
+				TooltipTexts.Add(
+					FText::Format(
+						LOCTEXT("BindingTooltip_BoundConstant", "Bound to constant value \"{0}\" type \"{1}\""),
+						FText::FromString(ConstantType.ToString(ParameterBinding->GetDefaultValueEditorOnly().GetData())),
+						FText::FromString(ConstantType.GetName())
+					)
 				);
 			}
 			else
 			{
-				return LOCTEXT("BindingTooltip_UnboundParameter", "Not bound to any parameter.");
+				TooltipTexts.Add(LOCTEXT("BindingTooltip_UnboundParameter", "Not bound to any parameter."));
 			}
 		}
 		else
 		{
-			return FText::Format(LOCTEXT("BindingTooltip_BoundParameter", "Bound to parameter \"{0}\" type \"{1}\""),
-				FText::FromName(ParameterBinding->AliasedParameter.GetName()),
-				FText::FromString(ParameterBinding->AliasedParameter.GetType().GetName())
+			TooltipTexts.Add(
+				FText::Format(LOCTEXT("BindingTooltip_BoundParameter", "Bound to parameter \"{0}\" type \"{1}\""),
+					FText::FromName(ParameterBinding->AliasedParameter.GetName()),
+					FText::FromString(ParameterBinding->AliasedParameter.GetType().GetName())
+				)
 			);
 		}
+
+		TooltipTexts.Add(NiagaraParameterBindingCustomizationPrivate::GetAllowedBindingTypesText(ParameterBinding));
+		return FText::Join(LOCTEXT("NewLine", "\n"), TooltipTexts);
 	}
-	return FText::FromString(TEXT("Missing"));
+	return LOCTEXT("BindingTooltip_Invalid", "Binding is invalid");
 }
 
 FName FNiagaraParameterBindingCustomization::GetVariableName() const

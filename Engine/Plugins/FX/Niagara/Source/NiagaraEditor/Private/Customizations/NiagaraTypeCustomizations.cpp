@@ -626,12 +626,29 @@ FText FNiagaraUserParameterBindingCustomization::GetCurrentText() const
 
 FText FNiagaraUserParameterBindingCustomization::GetTooltipText() const
 {
-	if (IsValid() && TargetUserParameterBinding && TargetUserParameterBinding->Parameter.IsValid())
+	if (IsValid() && TargetUserParameterBinding)
 	{
-		FText TooltipDesc = FText::Format(LOCTEXT("UserParameterBindingTooltip", "Bound to the user parameter \"{0}\""), FText::FromName(TargetUserParameterBinding->Parameter.GetName()));
-		return TooltipDesc;
+		const FNiagaraTypeDefinition TypeDef = TargetUserParameterBinding->Parameter.GetType();
+		if (TypeDef.IsValid())
+		{
+			FText TooltipFormat;
+			if (TargetUserParameterBinding->Parameter.IsValid())
+			{
+				TooltipFormat = LOCTEXT("UserParameterTooltip_Bound", "Bound to parameter \"{0}\".\nCan be bound to parameters of type \"{1}\".");
+			}
+			else
+			{
+				TooltipFormat = LOCTEXT("UserParameterTooltip_Unbound", "Currently not bound to any parameter.\nCan be bound to parameters of type \"{1}\".");
+			}
+
+			return FText::Format(
+				TooltipFormat,
+				FText::FromName(TargetUserParameterBinding->Parameter.GetName()),
+				TypeDef.GetNameText()
+			);
+		}
 	}
-	return FText::FromString(TEXT("Missing"));
+	return LOCTEXT("InvalidBinding", "Binding is invalid");
 }
 
 TSharedRef<SWidget> FNiagaraUserParameterBindingCustomization::OnGetMenuContent() const
@@ -1492,10 +1509,16 @@ FText FNiagaraDataInterfaceBindingCustomization::GetCurrentText() const
 
 FText FNiagaraDataInterfaceBindingCustomization::GetTooltipText() const
 {
-	if (BaseStage && TargetDataInterfaceBinding && TargetDataInterfaceBinding->BoundVariable.IsValid())
+	if (BaseStage && TargetDataInterfaceBinding)
 	{
-		FText TooltipDesc = FText::Format(LOCTEXT("DataInterfaceBindingTooltip", "Bound to the user parameter \"{0}\""), FText::FromName(TargetDataInterfaceBinding->BoundVariable.GetName()));
-		return TooltipDesc;
+		if (TargetDataInterfaceBinding->BoundVariable.IsValid())
+		{
+			return FText::Format(LOCTEXT("DataInterfaceBindingTooltip", "Bound to the user parameter \"{0}\""), FText::FromName(TargetDataInterfaceBinding->BoundVariable.GetName()));
+		}
+		else
+		{
+			return LOCTEXT("DataInterfaceBindingTooltip_Unbound", "Currently not bound to any data interface");
+		}
 	}
 	return FText::FromString(TEXT("Missing"));
 }
