@@ -847,6 +847,13 @@ UEdGraphPin* FKismetCompilerUtilities::GenerateAssignmentNodes(class FKismetComp
 			if (!SetFunctionName.IsEmpty())
 			{
 				UFunction* SetFunction = ForClass->FindFunctionByName(*SetFunctionName);
+				if (SetFunction == nullptr)
+				{
+					if (UBlueprint* Generator = Cast<UBlueprint>(ForClass->ClassGeneratedBy))
+					{
+						SetFunction = Generator->SkeletonGeneratedClass->FindFunctionByName(*SetFunctionName);
+					}
+				}
 				checkf(SetFunction, TEXT("Failed to find SetFunction '%s' on class '%s'!"), *SetFunctionName, *ForClass->GetPathName());
 
 				// Add a cast node so we can call the Setter function with a pin of the right class
