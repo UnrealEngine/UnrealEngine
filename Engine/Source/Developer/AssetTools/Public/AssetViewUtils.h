@@ -234,8 +234,14 @@ namespace AssetViewUtils
 	/** Returns the relative path, from the workspace root, of the package */
 	ASSETTOOLS_API FString GetPackagePathWithinRoot(const FString& PackageName);
 
-	/** Returns the length of the computed cooked package name and path whether it's run on a build machine or locally */
-	ASSETTOOLS_API int32 GetPackageLengthForCooking(const FString& PackageName, bool bIsInternalBuild);
+	/**
+	 * Returns the length of the computed cooked package name and path whether it's run on a build machine or locally.
+	 *
+	 * @param bIsInternalBuild Whether to behave like this being used within Epic and make certain assumptions about paths
+	 * 	 					   instead of using the local machine's workspace root path.
+	 * @param CookSubPath Path relative to project root e.g. Saved/Cooked/SomePlatform
+	 */
+	ASSETTOOLS_API int32 GetPackageLengthForCooking(const FString& PackageName, bool bIsInternalBuild, FString CookSubPath={});
 
 	/** Checks to see whether the path is within the size restrictions for cooking */
 	ASSETTOOLS_API bool IsValidPackageForCooking(const FString& PackageName, FText& OutErrorMessage);
