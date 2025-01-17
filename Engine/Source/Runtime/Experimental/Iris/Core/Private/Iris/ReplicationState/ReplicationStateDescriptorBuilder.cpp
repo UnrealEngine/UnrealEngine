@@ -613,6 +613,7 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberCache(FBuilderContex
 {
 	EMemberPropertyTraits PropertyTraits = EMemberPropertyTraits::None;
 	EMemberPropertyTraits SharedPropertyTraits = (Members.Num() > 0 ? ~EMemberPropertyTraits(EMemberPropertyTraits::None) : EMemberPropertyTraits::None);
+	bool bAllMembersAreReplicated = Context.BuildParams.bAllMembersAreReplicated;
 
 	FMemberCache& MemberCache = Context.MemberCache;
 	MemberCache.SetNum(Members.Num());
@@ -623,6 +624,12 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberCache(FBuilderContex
 	{
 		const FNetSerializer* Serializer = Member.SerializerInfo->GetNetSerializer(Member.Property);
 		CurrentCacheEntry->Serializer = Serializer;
+
+		// Disqualify any member having a serializer with an Apply from being considered as AllMembersAreReplicated as we need to be sure Apply is called as expected.
+		if (EnumHasAnyFlags(Serializer->Traits, ENetSerializerTraits::HasApply))
+		{
+			bAllMembersAreReplicated = false;
+		}
 
 		// This is a property based struct, make sure we have a descriptor for it.
 		if (IsStructNetSerializer(Serializer))
@@ -663,7 +670,7 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberCache(FBuilderContex
 			if (!EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::AllMembersAreReplicated))
 			{
 				// If we are building a struct containing a struct that isn't fully replicated then this struct isn't fully replicated either.
-				Context.BuildParams.bAllMembersAreReplicated = false;
+				bAllMembersAreReplicated = false;
 			}
 
 			/**
@@ -700,7 +707,7 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberCache(FBuilderContex
 			if (!EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::AllMembersAreReplicated))
 			{
 				// If we are building a struct containing a struct that isn't fully replicated then this struct isn't fully replicated either.
-				Context.BuildParams.bAllMembersAreReplicated = false;
+				bAllMembersAreReplicated = false;
 			}
 
 			CurrentCacheEntry->ExternalSizeAndAlignment = { (SIZE_T)Member.Property->GetElementSize(), (SIZE_T)Member.Property->GetMinAlignment() };
@@ -736,6 +743,9 @@ void FPropertyReplicationStateDescriptorBuilder::BuildMemberCache(FBuilderContex
 
 	// If some members are property based we generate the property descriptor.
 	Context.bGeneratePropertyDescriptors = bSomeMembersAreProperties;
+
+	// 
+	Context.BuildParams.bAllMembersAreReplicated = bAllMembersAreReplicated;
 }
 
 void FPropertyReplicationStateDescriptorBuilder::BuildMemberTagCache(FMemberTagCache& MemberTagCache, const FMemberCache& MemberCache) const

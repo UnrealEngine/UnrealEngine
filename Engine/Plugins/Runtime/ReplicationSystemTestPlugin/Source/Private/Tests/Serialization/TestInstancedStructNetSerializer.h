@@ -140,5 +140,8 @@ public:
 
 	UPROPERTY(Replicated, Transient)
 	TArray<FInstancedStruct> InstancedStructArray;
+
+	UPROPERTY(Replicated, Transient)
+	FTestInstancedStructArray StructWithInstancedStructArray;
 };
 

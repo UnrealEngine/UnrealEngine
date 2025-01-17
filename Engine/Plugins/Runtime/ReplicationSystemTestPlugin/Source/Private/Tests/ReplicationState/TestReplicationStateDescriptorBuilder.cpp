@@ -6,6 +6,7 @@
 #include "Iris/ReplicationState/InternalReplicationStateDescriptorUtils.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Iris/ReplicationState/InternalPropertyReplicationState.h"
+#include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/Serialization/InternalNetSerializers.h"
 #include "Iris/Serialization/NetSerializers.h"
 // UnrealNetwork.h needed for DOREPLIFETIME macros.
@@ -1149,6 +1150,14 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, FTestReplicat
 	UE_NET_ASSERT_TRUE(EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::AllMembersAreReplicated));
 }
 
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, FTestReplicationStateDescriptor_StructWithCustomSerializerWithApply)
+{
+	InitDescriptorFromStruct(StaticStruct<FTestReplicationStateDescriptor_StructWithCustomSerializerWithApply>());
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+	UE_NET_ASSERT_EQ(Descriptor->MemberCount, uint16(1));
+	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::AllMembersAreReplicated));
+}
+
 UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, FTestReplicationStateDescriptor_StructWithArrayOfNotFullyReplicatedStruct)
 {
 	InitDescriptorFromStruct(StaticStruct<FTestReplicationStateDescriptor_StructWithArrayOfNotFullyReplicatedStruct>());
@@ -1163,6 +1172,14 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, FTestReplicat
 	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
 	UE_NET_ASSERT_EQ(Descriptor->MemberCount, uint16(1));
 	UE_NET_ASSERT_TRUE(EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::AllMembersAreReplicated));
+}
+
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, FTestReplicationStateDescriptor_StructWithArrayOfStructWithCustomSerializerWithApply)
+{
+	InitDescriptorFromStruct(StaticStruct<FTestReplicationStateDescriptor_StructWithArrayOfStructWithCustomSerializerWithApply>());
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+	UE_NET_ASSERT_EQ(Descriptor->MemberCount, uint16(1));
+	UE_NET_ASSERT_FALSE(EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::AllMembersAreReplicated));
 }
 
 UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicationStateDescriptor_TestClassWithNotFullyReplicatedStructAndArrays)
@@ -1558,4 +1575,75 @@ void UTestReplicationStateDescriptor_TestClassWithPushBasedAndNonPushBasedProper
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedA, LifetimeParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedB, LifetimeParams);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntNotPushBasedC, LifetimeParams);
+}
+
+
+namespace UE::Net
+{
+
+struct FTestReplicationStateDescriptor_StructWithCustomSerializerWithApplyNetSerializer
+{
+	// Version
+	static const uint32 Version = 0;
+
+	// Types
+	typedef FTestReplicationStateDescriptor_StructWithCustomSerializerWithApply SourceType;
+	typedef int QuantizedType;
+	typedef FNetSerializerConfig ConfigType;
+
+	inline static const ConfigType DefaultConfig;
+
+	// 
+	static void Serialize(FNetSerializationContext&, const FNetSerializeArgs&)
+	{
+	}
+
+	static void Deserialize(FNetSerializationContext&, const FNetDeserializeArgs&)
+	{
+	}
+
+	static void Quantize(FNetSerializationContext&, const FNetQuantizeArgs&)
+	{
+	}
+
+	static void Dequantize(FNetSerializationContext&, const FNetDequantizeArgs&)
+	{
+	}
+
+	static bool IsEqual(FNetSerializationContext&, const FNetIsEqualArgs&)
+	{
+		return true;
+	}
+
+	static void Apply(FNetSerializationContext&, const FNetApplyArgs&)
+	{
+	}
+
+private:
+	class FNetSerializerRegistryDelegates final : private UE::Net::FNetSerializerRegistryDelegates
+	{
+	public:
+		virtual ~FNetSerializerRegistryDelegates();
+
+	private:
+		virtual void OnPreFreezeNetSerializerRegistry() override;
+
+		inline static const FName TestReplicationStateDescriptor_StructWithCustomSerializerWithApply = FName("TestReplicationStateDescriptor_StructWithCustomSerializerWithApply");
+		UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(TestReplicationStateDescriptor_StructWithCustomSerializerWithApply, FTestReplicationStateDescriptor_StructWithCustomSerializerWithApplyNetSerializer);
+	};
+
+	inline static FTestReplicationStateDescriptor_StructWithCustomSerializerWithApplyNetSerializer::FNetSerializerRegistryDelegates NetSerializerRegistryDelegates;
+};
+UE_NET_IMPLEMENT_SERIALIZER(FTestReplicationStateDescriptor_StructWithCustomSerializerWithApplyNetSerializer);
+
+FTestReplicationStateDescriptor_StructWithCustomSerializerWithApplyNetSerializer::FNetSerializerRegistryDelegates::~FNetSerializerRegistryDelegates()
+{
+	UE_NET_UNREGISTER_NETSERIALIZER_INFO(TestReplicationStateDescriptor_StructWithCustomSerializerWithApply);
+}
+
+void FTestReplicationStateDescriptor_StructWithCustomSerializerWithApplyNetSerializer::FNetSerializerRegistryDelegates::OnPreFreezeNetSerializerRegistry()
+{
+	UE_NET_REGISTER_NETSERIALIZER_INFO(TestReplicationStateDescriptor_StructWithCustomSerializerWithApply);
+}
+
 }
