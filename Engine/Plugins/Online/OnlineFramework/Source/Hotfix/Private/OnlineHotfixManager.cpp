@@ -24,6 +24,7 @@
 #include "Curves/CurveLinearColor.h"
 #include "Engine/BlueprintGeneratedClass.h"
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "Serialization/AsyncLoadingFlushContext.h"
 #include "UObject/PropertyAccessUtil.h"
 
@@ -525,16 +526,20 @@ void UOnlineHotfixManager::CheckAvailability(FOnHotfixAvailableComplete& InCompl
 
 	OnlineTitleFile = Online::GetTitleFileInterface(OSSName.Len() ? FName(*OSSName, FNAME_Find) : NAME_None);
 
-	FOnEnumerateFilesCompleteDelegate OnEnumerateFilesForAvailabilityCompleteDelegate;
-	OnEnumerateFilesForAvailabilityCompleteDelegate.BindUObject(this, &UOnlineHotfixManager::OnEnumerateFilesForAvailabilityComplete, InCompletionDelegate);
-	OnEnumerateFilesForAvailabilityCompleteDelegateHandle = OnlineTitleFile->AddOnEnumerateFilesCompleteDelegate_Handle(OnEnumerateFilesForAvailabilityCompleteDelegate);
-
 	bHotfixingInProgress = true;
 
 	// Kick off an enumeration of the files that are available to download
 	if (OnlineTitleFile.IsValid())
 	{
-		OnlineTitleFile->EnumerateFiles();
+		FOnEnumerateFilesCompleteDelegate OnEnumerateFilesForAvailabilityCompleteDelegate;
+		OnEnumerateFilesForAvailabilityCompleteDelegate.BindUObject(this, &UOnlineHotfixManager::OnEnumerateFilesForAvailabilityComplete, InCompletionDelegate);
+		OnEnumerateFilesForAvailabilityCompleteDelegateHandle = OnlineTitleFile->AddOnEnumerateFilesCompleteDelegate_Handle(OnEnumerateFilesForAvailabilityCompleteDelegate);
+
+		// The hotfix process isn't purely reversible as it kicks off HTTP requests, so we defer the work until transaction commit time.
+		UE_AUTORTFM_ONCOMMIT(this)
+		{
+			OnlineTitleFile->EnumerateFiles();
+		};
 	}
 	else
 	{
