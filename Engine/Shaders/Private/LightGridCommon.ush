@@ -275,7 +275,7 @@ FDirectionalLightData GetDirectionalLightData(uint EyeIndex)
 }
 
 FForwardLightData GetForwardLightData_Internal(
-	uint LightIndex,
+	uint LightIndex, uint EyeIndex,
 	float4 InData0, float4 InData1, float4 InData2, float4 InData3, float4 InData4, float4 InData5)
 {
 	FForwardLightData Out = (FForwardLightData)0;
@@ -291,6 +291,22 @@ FForwardLightData GetForwardLightData_Internal(
 	Out.PrevLocalLightIndex							= int(asuint(InData5.w) & 0xFFFF) - 1;
 	Out.LightSceneId								= int(Out.LightColorAndIdAndFalloffExponent.z);
 
+#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
+	BRANCH
+	if (EyeIndex == 0)
+	{
+#endif
+		// Should always be (0,0,0) for non-instanced or primary views, but necessary for VSMs because they use secondary instanced view UBs directly.
+		Out.LightPositionAndInvRadius.xyz += ForwardLightStruct.PreViewTranslationOffsetISR.xyz;
+#if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
+	}
+	else
+	{
+		// Instanced views share one ForwardLightBuffer, and light positions (which are stored relative to the primary view) need to be offset to account for parallax
+		Out.LightPositionAndInvRadius.xyz += ForwardLightStructISR.PreViewTranslationOffsetISR.xyz;
+	}
+#endif
+
 	return Out;
 }
 
@@ -299,7 +315,7 @@ FForwardLightData GetForwardLightDataNonStereo(uint LightIndex)
 	const uint LightBaseIndex = LightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
 	return GetForwardLightData_Internal(
-		LightIndex,
+		LightIndex, 0,
 		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 0],
 		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 1],
 		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 2],
@@ -328,7 +344,7 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
 		Out.Internal = GetForwardLightData_Internal(
-			LocalLightIndex,
+			LocalLightIndex, EyeIndex,
 			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 0],
 			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 1],
 			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 2],
@@ -343,7 +359,7 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
 		Out.Internal = GetForwardLightData_Internal(
-			LocalLightIndex,
+			LocalLightIndex, EyeIndex,
 			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 0],
 			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 1],
 			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 2],

@@ -777,6 +777,21 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	{
 		FViewInfo& View = Views[ViewIndex];
 
+		// Get the associated secondary view if this is an instanced primary view, or vice/versa
+		const FViewInfo* SecondaryView = nullptr;
+		const FViewInfo* PrimaryView = nullptr;
+		if (View.bIsMobileMultiViewEnabled || View.bIsInstancedStereoEnabled)
+		{
+			if (View.StereoPass == EStereoscopicPass::eSSP_PRIMARY)
+			{
+				SecondaryView = View.GetInstancedView();
+			}
+			else if (View.StereoPass == EStereoscopicPass::eSSP_SECONDARY)
+			{
+				PrimaryView = View.GetPrimaryView();
+			}
+		}
+
 		View.ForwardLightingResources.SelectedForwardDirectionalLightProxy = nullptr;
 
 		FForwardLightUniformParameters* ForwardLightUniformParameters = PerViewForwardLightUniformParameters[ViewIndex];
@@ -842,7 +857,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				const FLightSceneInfo* const LightSceneInfo = SortedLightInfo.LightSceneInfo;
 				const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 
-				if (LightSceneInfo->ShouldRenderLight(View))
+				if (LightSceneInfo->ShouldRenderLight(View) ||
+					(SecondaryView && LightSceneInfo->ShouldRenderLight(*SecondaryView)) ||
+					(PrimaryView && LightSceneInfo->ShouldRenderLight(*PrimaryView)))
 				{
 					FLightRenderParameters LightParameters;
 					LightProxy->GetLightShaderParameters(LightParameters, LightShaderParameterFlags);
@@ -1132,16 +1149,29 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		static_assert(sizeof(FForwardLightData) % sizeof(FVector4f) == 0, "ForwardLightBuffer is used as a StructuredBuffer<float4> in the shader");
 		const uint32 ForwardLightDataSizeNumFloat4 = (NumLightsFinal * sizeof(FForwardLightData)) / sizeof(FVector4f);
 
-		FRDGBufferRef ForwardLightBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ForwardLightBuffer"),
-			TConstArrayView<FVector4f>(reinterpret_cast<const FVector4f*>(ForwardLightData.GetData()), ForwardLightDataSizeNumFloat4));
-
 		FRDGBufferRef DirectionalLightIndicesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("DirectionalLightIndicesBuffer"), DirectionalLightIndices);
 
 		View.bLightGridHasRectLights = bHasRectLights;
 		View.bLightGridHasTexturedLights = bHasTexturedLights;
 
 		const FIntPoint LightGridSizeXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GLightGridPixelSize);
-		ForwardLightUniformParameters->ForwardLightBuffer = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ForwardLightBuffer));
+
+		if (PrimaryView)
+		{
+			// The visibility lists should be exactly the same
+			//checkSlow(PrimaryView->ForwardLightingResources.LocalLightVisibleLightInfosIndex == LocalLightVisibleLightInfosIndex);
+			check(PerViewForwardLightUniformParameters[View.PrimaryViewIndex]->NumLocalLights == NumLightsFinal);
+			ForwardLightUniformParameters->ForwardLightBuffer = PerViewForwardLightUniformParameters[View.PrimaryViewIndex]->ForwardLightBuffer;
+			ForwardLightUniformParameters->PreViewTranslationOffsetISR = FVector4f(FVector3f(View.ViewMatrices.GetPreViewTranslation() - PrimaryView->ViewMatrices.GetPreViewTranslation()), 0.0f);
+		}
+		else
+		{
+			FRDGBufferRef ForwardLightBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("ForwardLocalLightBuffer"),
+				TConstArrayView<FVector4f>(reinterpret_cast<const FVector4f*>(ForwardLightData.GetData()), ForwardLightDataSizeNumFloat4));
+			ForwardLightUniformParameters->ForwardLightBuffer = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ForwardLightBuffer));
+			ForwardLightUniformParameters->PreViewTranslationOffsetISR = FVector4f(0.0f, 0.0f, 0.0f, 0.0f); // Light positions are stored relative to the primary view
+		}
+
 		ForwardLightUniformParameters->DirectionalLightIndices = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(DirectionalLightIndicesBuffer));
 		ForwardLightUniformParameters->NumLocalLights = NumVisibleLocalLights;
 		ForwardLightUniformParameters->NumDirectionalLights = DirectionalLightIndices.Num();
