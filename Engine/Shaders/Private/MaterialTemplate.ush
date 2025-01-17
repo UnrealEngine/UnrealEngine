@@ -32,6 +32,7 @@
 #include "/Engine/Shared/EnvironmentComponentsFlags.h"
 #include "/Engine/Private/MeshPaintTextureCommon.ush"
 #include "/Engine/Private/ColorSpace.ush"
+#include "/Engine/Private/VirtualTextureMaterial.ush"
 
 // Reduce latency of Nanite material base pass pixel shaders caused by register pressure due to the calculation of WPO
 #if PIXELSHADER && IS_NANITE_SHADING_PASS && IS_BASE_PASS

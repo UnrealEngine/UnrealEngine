@@ -181,6 +181,7 @@ namespace RuntimeVirtualTexture
 		const uint32 VirtualTextureSceneIndex = RuntimeVirtualTexture::GetRuntimeVirtualTextureSceneIndex_GameThread(InComponent);
 		const FTransform Transform = InComponent->GetComponentTransform();
 		const FBox Bounds = InComponent->Bounds.GetBox();
+		const FVector4f CustomMaterialData = InComponent->GetCustomMaterialData();
 		const FLinearColor FixedColor = InComponent->GetStreamingMipsFixedColor();
 
 		FVTProducerDescription VTDesc;
@@ -255,7 +256,8 @@ namespace RuntimeVirtualTexture
 					TileX, TileY,
 					TileSize, ImageSizeX, ImageSizeY, 
 					&FinalPixels,
-					FixedColor, &RenderTargetsCurrentState](FRHICommandListImmediate& RHICmdList)
+					CustomMaterialData, FixedColor,
+					&RenderTargetsCurrentState](FRHICommandListImmediate& RHICmdList)
 				{
 					const FBox2D TileBox(FVector2D(0, 0), FVector2D(TileSize, TileSize));
 					const FIntRect TileRect(0, 0, TileSize, TileSize);
@@ -273,6 +275,7 @@ namespace RuntimeVirtualTexture
 						Desc.bClearTextures = true;
 						Desc.bIsThumbnails = false;
 						Desc.FixedColor = FixedColor;
+						Desc.CustomMaterialData = CustomMaterialData;
 						Desc.NumPageDescs = 1;
 						for (int32 Layer = 0; Layer < NumLayers; Layer++)
 						{

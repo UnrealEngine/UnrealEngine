@@ -131,10 +131,11 @@ namespace RuntimeVirtualTexture
 	}
 
 	/** Parameters used when writing to the virtual texture. */
-	BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRuntimeVirtualTexturePassParameters, )
-		SHADER_PARAMETER(FVector2f, RuntimeVirtualTexturePackHeight)
-		SHADER_PARAMETER(FVector4f, RuntimeVirtualTextureDebugParams)
-	END_GLOBAL_SHADER_PARAMETER_STRUCT()
+	BEGIN_UNIFORM_BUFFER_STRUCT(FRuntimeVirtualTexturePassParameters, )
+		SHADER_PARAMETER(FVector4f, CustomMaterialData)
+		SHADER_PARAMETER(FVector4f, DebugParams)
+		SHADER_PARAMETER(FVector2f, PackHeight)
+	END_UNIFORM_BUFFER_STRUCT()
 
 	/** Uniform buffer for writing to the virtual texture. We reuse the DeferredDecals UB slot, which can't be used at the same time. This avoids the overhead of a new slot. */
 	IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FRuntimeVirtualTexturePassParameters, "RuntimeVirtualTexturePassParameters", DeferredDecals);
@@ -146,7 +147,7 @@ namespace RuntimeVirtualTexture
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRuntimeVirtualTexturePassParameters, RuntimeVirtualTexturePassUB)
+			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRuntimeVirtualTexturePassParameters, RuntimeVirtualTexturePassParameters)
 			SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 			RDG_TEXTURE_ACCESS(PhysicalTexture0, ERHIAccess::SRVGraphics)
 			RDG_TEXTURE_ACCESS(PhysicalTexture1, ERHIAccess::SRVGraphics)
@@ -176,7 +177,6 @@ namespace RuntimeVirtualTexture
 		FShader_VirtualTextureMaterialDraw(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer)
 			: FMeshMaterialShader(Initializer)
 		{
-			PassUniformBuffer.Bind(Initializer.ParameterMap, FRuntimeVirtualTexturePassParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
 		}
 	};
 
@@ -1517,7 +1517,8 @@ namespace RuntimeVirtualTexture
 		FBox2D const& UVRange,
 		uint8 vLevel,
 		uint8 MaxLevel,
-		FLinearColor const& FixedColor)
+		FLinearColor const& FixedColor, 
+		FVector4f const& CustomMaterialData)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "VirtualTextureDynamicCache");
 		CSV_CUSTOM_STAT(VirtualTexturing, RenderedPages, 1, ECsvCustomStatOp::Accumulate);
@@ -1598,9 +1599,10 @@ namespace RuntimeVirtualTexture
 			PassParameters->Scene = SceneRenderer->GetSceneUniformBufferRef(GraphBuilder);
 
 			FRuntimeVirtualTexturePassParameters* RuntimeVirtualTexturePassParameters = GraphBuilder.AllocParameters<FRuntimeVirtualTexturePassParameters>();
-			RuntimeVirtualTexturePassParameters->RuntimeVirtualTexturePackHeight = FVector2f(WorldHeightPackParameter);	// LWC_TODO: Precision loss
-			RuntimeVirtualTexturePassParameters->RuntimeVirtualTextureDebugParams = CVarVTMipColors.GetValueOnRenderThread() ? GetMipLevelColor(vLevel) : FixedColor;
-			PassParameters->RuntimeVirtualTexturePassUB = GraphBuilder.CreateUniformBuffer(RuntimeVirtualTexturePassParameters);
+			RuntimeVirtualTexturePassParameters->CustomMaterialData = CustomMaterialData;
+			RuntimeVirtualTexturePassParameters->DebugParams = CVarVTMipColors.GetValueOnRenderThread() ? GetMipLevelColor(vLevel) : FixedColor;
+			RuntimeVirtualTexturePassParameters->PackHeight = FVector2f(WorldHeightPackParameter);	// LWC_TODO: Precision loss
+ 			PassParameters->RuntimeVirtualTexturePassParameters = GraphBuilder.CreateUniformBuffer(RuntimeVirtualTexturePassParameters);
 
 			// When direct aliasing the output physical texture for compression, the texture gets managed by RDG.
 			// The texture needs to be transitioned to UAV during the compression pass.
@@ -1716,7 +1718,8 @@ namespace RuntimeVirtualTexture
 					PageDesc.UVRange,
 					PageDesc.vLevel,
 					InDesc.MaxLevel,
-					InDesc.FixedColor);
+					InDesc.FixedColor,
+					InDesc.CustomMaterialData);
 			}
 		}
 	}

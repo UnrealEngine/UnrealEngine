@@ -8757,6 +8757,17 @@ int32 FHLSLMaterialTranslator::VirtualTextureUnpack(int32 CodeIndex0, int32 Code
 	return CodeIndex0;
 }
 
+int32 FHLSLMaterialTranslator::VirtualTextureCustomData()
+{
+	if (bIsInRuntimeVirtualTextureOutput)
+	{
+		// Call hlsl helper function.
+		return AddInlinedCodeChunkZeroDeriv(MCT_Float4, TEXT("GetRuntimeVirtualTextureCustomData()"));
+	}
+	// Set zero if we are not writing RVT here.
+	return Constant4(0, 0, 0, 0);
+}
+
 int32 FHLSLMaterialTranslator::ExternalTexture(const FGuid& ExternalTextureGuid)
 {
 	bool bOnlyInPixelShader = GetFeatureLevel() < ERHIFeatureLevel::SM5;

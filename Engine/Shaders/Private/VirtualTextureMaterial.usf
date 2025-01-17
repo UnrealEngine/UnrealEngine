@@ -4,6 +4,7 @@
 
 #include "Common.ush"
 #include "GammaCorrectionCommon.ush"
+#include "VirtualTextureMaterial.ush"
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 
@@ -113,29 +114,29 @@ void FPixelShaderInOut_MainPS(
 #endif
 
 	// Apply any fixed color.
-	BaseColor =  lerp(BaseColor, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.xyz, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.w);
-	Displacement = lerp(Displacement, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.x, RuntimeVirtualTexturePassParameters.RuntimeVirtualTextureDebugParams.w);
+	BaseColor =  lerp(BaseColor, RuntimeVirtualTexturePassParameters.DebugParams.xyz, RuntimeVirtualTexturePassParameters.DebugParams.w);
+	Displacement = lerp(Displacement, RuntimeVirtualTexturePassParameters.DebugParams.x, RuntimeVirtualTexturePassParameters.DebugParams.w);
 
-#if defined(OUT_BASECOLOR)
+#if OUT_BASECOLOR
 	Out.MRT[0] = float4(BaseColor, 1.f) * Opacity;
-#elif defined(OUT_BASECOLOR_NORMAL_ROUGHNESS)
+#elif OUT_BASECOLOR_NORMAL_ROUGHNESS
 	float3 PackedNormal = PackNormal(Normal);
 	//store basecolor in srgb space to improve image quality
 	Out.MRT[0] = float4(LinearToSrgb(BaseColor), 1.f) * Opacity;
 	//not enough channels for sign of normal  z
 	Out.MRT[1] = float4(PackedNormal.x, Roughness, PackedNormal.y, 1.f) * Opacity;
-#elif defined(OUT_BASECOLOR_NORMAL_SPECULAR)
+#elif OUT_BASECOLOR_NORMAL_SPECULAR
 	float3 PackedNormal = PackNormal(Normal);
 	Out.MRT[0] = float4(BaseColor, 1.f) * Opacity;
 	Out.MRT[1] = float4(PackedNormal.xy, Mask, 1.f) * Opacity;
 	Out.MRT[2] = float4(Specular, Roughness, PackedNormal.z, 1.f) * Opacity;
-#elif defined(OUT_MASK4)
+#elif OUT_MASK4
 	Out.MRT[0] = float4(Mask4.xyz, 1.f) * Opacity;
 	Out.MRT[1] = float4(Mask4.w, 0.f, 0.f, 1.f) * Opacity;
-#elif defined(OUT_WORLDHEIGHT)
-	float PackedHeight = PackWorldHeight(WorldHeight, RuntimeVirtualTexturePassParameters.RuntimeVirtualTexturePackHeight);
+#elif OUT_WORLDHEIGHT
+	float PackedHeight = PackWorldHeight(WorldHeight, RuntimeVirtualTexturePassParameters.PackHeight);
 	Out.MRT[0] = float4(PackedHeight, 0.f, 0.f, 1.f);
-#elif defined(OUT_DISPLACEMENT)
+#elif OUT_DISPLACEMENT
 	Out.MRT[0] = float4(Displacement, 0.f, 0.f, 1.f) * Opacity;
 #endif
 }

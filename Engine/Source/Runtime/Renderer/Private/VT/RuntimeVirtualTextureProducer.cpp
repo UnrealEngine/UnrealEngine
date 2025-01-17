@@ -15,7 +15,8 @@ FRuntimeVirtualTextureFinalizer::FRuntimeVirtualTextureFinalizer(
 	bool InClearTextures, 
 	FSceneInterface* InScene, 
 	FTransform const& InUVToWorld,
-	FBox const& InWorldBounds)
+	FBox const& InWorldBounds,
+	FVector4f const& InCustomMaterialData)
 	: Desc(InDesc)
 	, ProducerId(InProducerId)
 	, RuntimeVirtualTextureMask(0)
@@ -24,6 +25,7 @@ FRuntimeVirtualTextureFinalizer::FRuntimeVirtualTextureFinalizer(
 	, Scene(InScene)
 	, UVToWorld(InUVToWorld)
 	, WorldBounds(InWorldBounds)
+	, CustomMaterialData(InCustomMaterialData)
 {
 }
 
@@ -71,6 +73,7 @@ void FRuntimeVirtualTextureFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 	RenderPageBatchDesc.bClearTextures = bClearTextures;
 	RenderPageBatchDesc.bIsThumbnails = false;
 	RenderPageBatchDesc.FixedColor = FLinearColor::Transparent;
+	RenderPageBatchDesc.CustomMaterialData = CustomMaterialData;
 	
 	for (int LayerIndex = 0; LayerIndex < RuntimeVirtualTexture::MaxTextureLayers; ++LayerIndex)
 	{
@@ -138,14 +141,27 @@ void FRuntimeVirtualTextureFinalizer::Finalize(FRDGBuilder& GraphBuilder)
 }
 
 FRuntimeVirtualTextureProducer::FRuntimeVirtualTextureProducer(
+	FVTProducerDescription const& InDesc,
+	uint32 InProducerId,
+	ERuntimeVirtualTextureMaterialType InMaterialType,
+	bool InClearTextures,
+	FSceneInterface* InScene,
+	FTransform const& InUVToWorld,
+	FBox const& InWorldBounds)
+	: Finalizer(InDesc, InProducerId, InMaterialType, InClearTextures, InScene, InUVToWorld, InWorldBounds, FVector4f::Zero())
+{
+}
+
+FRuntimeVirtualTextureProducer::FRuntimeVirtualTextureProducer(
 	FVTProducerDescription const& InDesc, 
 	uint32 InProducerId, 
 	ERuntimeVirtualTextureMaterialType InMaterialType, 
 	bool InClearTextures, 
 	FSceneInterface* InScene, 
 	FTransform const& InUVToWorld,
-	FBox const& InWorldBounds)
-	: Finalizer(InDesc, InProducerId, InMaterialType, InClearTextures, InScene, InUVToWorld, InWorldBounds)
+	FBox const& InWorldBounds,
+	FVector4f const& InCustomMaterialData)
+	: Finalizer(InDesc, InProducerId, InMaterialType, InClearTextures, InScene, InUVToWorld, InWorldBounds, InCustomMaterialData)
 {
 }
 

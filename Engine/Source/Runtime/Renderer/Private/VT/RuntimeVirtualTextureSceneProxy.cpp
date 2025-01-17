@@ -42,6 +42,7 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 			VirtualTexture = InComponent->GetVirtualTexture();
 			Transform = InComponent->GetComponentTransform();
 			const FBox Bounds = InComponent->Bounds.GetBox();
+			const FVector4f CustomMaterialData = InComponent->GetCustomMaterialData();
 
 			// The producer description is calculated using the transform to determine the aspect ratio
 			FVTProducerDescription ProducerDesc;
@@ -84,7 +85,7 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 			if (StreamingTexture == nullptr)
 			{
 				// Create the runtime virtual texture producer.
-				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, ProducerId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds);
+				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, ProducerId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds, CustomMaterialData);
 
 				// We only need to dirty flush up to the producer description MaxLevel which accounts for the RemoveLowMips
 				MaxDirtyLevel = ProducerDesc.MaxLevel;
@@ -111,7 +112,7 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 				}
 
 				// Create the runtime virtual texture producer.
-				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, ProducerId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds);
+				Producer = new FRuntimeVirtualTextureProducer(ProducerDesc, ProducerId, MaterialType, bClearTextures, SceneInterface, Transform, Bounds, CustomMaterialData);
 
 				// Bind the runtime virtual texture producer to the streaming producer.
 				const int32 NumLevels = (int32)FMath::CeilLogTwo(FMath::Max(ProducerDesc.BlockWidthInTiles, ProducerDesc.BlockHeightInTiles));

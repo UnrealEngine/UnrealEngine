@@ -78,6 +78,8 @@ namespace RuntimeVirtualTexture
 		bool bIsThumbnails;
 		/** Fixed BaseColor to apply. Uses alpha channel to blend with material output. */
 		FLinearColor FixedColor;
+		/** CustomData that can be read in the material. */
+		FVector4f CustomMaterialData;
 
 		/** Physical texture targets to render to. */
 		FRenderPageTarget Targets[RuntimeVirtualTexture::MaxTextureLayers];

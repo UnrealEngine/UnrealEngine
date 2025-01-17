@@ -58,6 +58,7 @@ static TAutoConsoleVariable<bool> CVarVTStreamingMipsUseAlways(
 
 URuntimeVirtualTextureComponent::URuntimeVirtualTextureComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, CustomMaterialData(FVector4f::Zero())
 	, EnableInGamePerPlatform(true)
 	, SceneProxy(nullptr)
 {

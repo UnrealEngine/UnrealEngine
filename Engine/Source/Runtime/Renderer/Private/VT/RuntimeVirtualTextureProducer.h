@@ -22,7 +22,8 @@ public:
 		bool InClearTextures, 
 		FSceneInterface* InScene, 
 		FTransform const& InUVToWorld,
-		FBox const& InWorldBounds);
+		FBox const& InWorldBounds,
+		FVector4f const& InCustomMaterialData);
 
 	virtual ~FRuntimeVirtualTextureFinalizer() {}
 
@@ -64,6 +65,8 @@ private:
 	FTransform UVToWorld;
 	/** Bounds of runtime virtual texture volume in world space. */
 	FBox WorldBounds;
+	/** Custom material data for the runtime virtual texture. */
+	FVector4f CustomMaterialData;
 	/** Array of tiles in the queue to finalize. */
 	TArray<FTileEntry> Tiles;
 };
@@ -72,6 +75,7 @@ private:
 class FRuntimeVirtualTextureProducer : public IVirtualTexture
 {
 public:
+	UE_DEPRECATED(5.6, "Use constructor that takes InCustomMaterialData.")
 	RENDERER_API FRuntimeVirtualTextureProducer(
 		FVTProducerDescription const& InDesc, 
 		uint32 InProducerId, 
@@ -80,7 +84,17 @@ public:
 		FSceneInterface* InScene, 
 		FTransform const& InUVToWorld,
 		FBox const& InWorldBounds);
-	
+
+	RENDERER_API FRuntimeVirtualTextureProducer(
+		FVTProducerDescription const& InDesc,
+		uint32 InProducerId,
+		ERuntimeVirtualTextureMaterialType InMaterialType,
+		bool InClearTextures,
+		FSceneInterface* InScene,
+		FTransform const& InUVToWorld,
+		FBox const& InWorldBounds,
+		FVector4f const& InCustomMaterialData);
+
 	virtual ~FRuntimeVirtualTextureProducer() {}
 
 	//~ Begin IVirtualTexture Interface.
