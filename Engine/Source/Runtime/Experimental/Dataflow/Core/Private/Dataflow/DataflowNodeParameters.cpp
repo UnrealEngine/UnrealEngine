@@ -79,11 +79,11 @@ namespace UE::Dataflow
 		Context.PopFromCallstack(Connection);
 	}
 
-	void BeginContextEvaluation(FContext& Context, const FDataflowNode* Node, const FDataflowOutput* Output)
+	void FContext::BeginContextEvaluation(const FDataflowNode * Node, const FDataflowOutput * Output)
 	{
 		if (Output)
 		{
-			Context.Evaluate(*Output);
+			Evaluate(*Output);
 		}
 		else if (Node)
 		{
@@ -91,7 +91,7 @@ namespace UE::Dataflow
 			{
 				for (const FDataflowOutput* const NodeOutput : Node->GetOutputs())
 				{
-					Context.Evaluate(*NodeOutput);
+					Evaluate(*NodeOutput);
 				}
 			}
 			// Note: If the node is deactivated and has an output (like above), then the output might still need to be forwarded.
@@ -103,7 +103,7 @@ namespace UE::Dataflow
 				//       The purpose of the node evaluation function is to evaluate outputs.
 				//       Therefore if a node has no outputs, then it shouldn't need any evaluation.
 				UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [nullptr], NodeTimestamp [%lu]"), *Node->GetName().ToString(), Node->GetTimestamp().Value);
-				Node->Evaluate(Context, nullptr);
+				Node->Evaluate(*this, nullptr);
 			}
 		}
 		else
@@ -114,7 +114,7 @@ namespace UE::Dataflow
 
 	void FContextSingle::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 	{
-		BeginContextEvaluation(*this, Node, Output);
+		BeginContextEvaluation(Node, Output);
 	}
 
 	bool FContextSingle::Evaluate(const FDataflowOutput& Connection)
@@ -127,7 +127,7 @@ namespace UE::Dataflow
 
 	void FContextThreaded::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 	{
-		BeginContextEvaluation(*this, Node, Output);
+		BeginContextEvaluation(Node, Output);
 	}
 
 	bool FContextThreaded::Evaluate(const FDataflowOutput& Connection)

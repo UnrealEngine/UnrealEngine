@@ -85,6 +85,9 @@ namespace UE::Dataflow
 		// InReferenceDataKey is the key of the cache element this function is called on 
 		virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const = 0;
 
+		// clone the cache entry
+		virtual TUniquePtr<FContextCacheElementBase> Clone(const FContext& Context) const = 0;
+
 		template<typename T>
 		inline const T& GetTypedData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const;
 
@@ -122,6 +125,11 @@ namespace UE::Dataflow
 			: FContextCacheElementBase(EType::CacheElementTyped, InNodeGuid, InProperty, InNodeHash, Timestamp)
 			, Data(Forward<T>(InData))
 		{}
+
+		TContextCacheElement(const TContextCacheElement<T>& Other)
+			: FContextCacheElementBase(EType::CacheElementTyped, Other.GetNodeGuid(), Other.GetProperty(), Other.GetNodeHash(), Other.GetTimestamp())
+			, Data(Other.Data)
+		{}
 		
 		inline const T& GetData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const;
 
@@ -133,6 +141,8 @@ namespace UE::Dataflow
 		const T& GetDataDirect() const { return Data; }
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
+
+		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const FContext& Context) const override;
 
 	private:
 		typedef typename TDecay<T>::Type FDataType;  // Using universal references here means T could be either const& or an rvalue reference
@@ -156,6 +166,8 @@ namespace UE::Dataflow
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
 
+		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const FContext& Context) const override;
+
 	private:
 		const FContextCacheKey DataKey; // this is a key to another cache element
 	};
@@ -175,6 +187,8 @@ namespace UE::Dataflow
 		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
+
+		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const FContext& Context) const override;
 	};
 
 	//--------------------------------------------------------------------
@@ -188,6 +202,11 @@ namespace UE::Dataflow
 			, ObjectPtr(InObjectPtr)
 		{}
 
+		TContextCacheElementUObject(const TContextCacheElementUObject<T>& Other)
+			: FContextCacheElementBase(EType::CacheElementUObject, Other.GetNodeGuid(), Other.GetProperty(), Other.GetNodeHash(), Other.GetTimestamp())
+			, ObjectPtr(Other.ObjectPtr)
+		{}
+
 		const T& GetData(const FContext& /*Context*/, const FProperty* /*PropertyIn*/, const T& /*Default*/) const
 		{
 			return ObjectPtr;
@@ -199,6 +218,8 @@ namespace UE::Dataflow
 		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
+
+		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const FContext& Context) const override;
 
 		//~ Begin FGCObject interface
 		virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObject(ObjectPtr); }
@@ -222,6 +243,12 @@ namespace UE::Dataflow
 			, ObjectPtrArray(Forward<ArrayT>(InObjectPtrArray))
 		{}
 
+
+		TContextCacheElementUObjectArray(const TContextCacheElementUObjectArray<T>& Other)
+			: FContextCacheElementBase(EType::CacheElementUObject, Other.GetNodeGuid(), Other.GetProperty(), Other.GetNodeHash(), Other.GetTimestamp())
+			, ObjectPtrArray(Other.ObjectPtrArray)
+		{}
+
 		const TArray<T>& GetData(const FContext& /*Context*/, const FProperty* /*PropertyIn*/, const TArray<T>& /*Default*/) const
 		{
 			return ObjectPtrArray;
@@ -233,6 +260,8 @@ namespace UE::Dataflow
 		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
+
+		inline virtual TUniquePtr<FContextCacheElementBase> Clone(const FContext& Context) const override;
 
 		//~ Begin FGCObject interface
 		virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObjects(ObjectPtrArray); }
@@ -337,7 +366,17 @@ namespace UE::Dataflow
 		{
 			if (IsA(T::StaticType()))
 			{
-				return (T*)this;
+				return static_cast<const T*>(this);
+			}
+			return nullptr;
+		}
+
+		template<class T>
+		T* AsType()
+		{
+			if (IsA(T::StaticType()))
+			{
+				return static_cast<T*>(this);
 			}
 			return nullptr;
 		}
@@ -449,6 +488,9 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API bool IsInCallstack(const FDataflowConnection* Connection) const;
 
 		DATAFLOWCORE_API bool IsCacheEntryAfterTimestamp(FContextCacheKey InKey, const FTimestamp InTimestamp) const;
+
+	protected:
+		DATAFLOWCORE_API void BeginContextEvaluation(const FDataflowNode* Node, const FDataflowOutput* Output);
 
 	private:
 #if DATAFLOW_EDITOR_EVALUATION
@@ -577,6 +619,12 @@ namespace UE::Dataflow
 	}
 
 	template<class T>
+	TUniquePtr<FContextCacheElementBase> TContextCacheElement<T>::Clone(const FContext& Context) const
+	{
+		return MakeUnique<TContextCacheElement<T>>(*this);
+	}
+
+	template<class T>
 	const T& TContextCacheElementReference<T>::GetData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const
 	{
 		return Context.GetData(DataKey, PropertyIn, Default);
@@ -594,10 +642,29 @@ namespace UE::Dataflow
 		return MakeUnique<TContextCacheElementReference<T>>(GetNodeGuid(), GetProperty(), InReferenceDataKey, GetNodeHash(), GetTimestamp());
 	}
 
+	template<class T>
+	TUniquePtr<FContextCacheElementBase> TContextCacheElementReference<T>::Clone(const FContext& Context) const
+	{
+		if (const TUniquePtr<FContextCacheElementBase>* ReferencedCacheEntry = Context.GetDataImpl(DataKey))
+		{
+			if (ReferencedCacheEntry && ReferencedCacheEntry->IsValid())
+			{
+				return (*ReferencedCacheEntry)->Clone(Context);
+			}
+		}
+		return MakeUnique<FContextCacheElementNull>(GetNodeGuid(), GetProperty(), FContextCacheKey(), GetNodeHash(), GetTimestamp());
+	}
+
 	inline TUniquePtr<FContextCacheElementBase> FContextCacheElementNull::CreateReference(FContextCacheKey InReferenceDataKey) const
 	{
 		// a null entry will always return a null entry as a reference
 		return MakeUnique<FContextCacheElementNull>(GetNodeGuid(), GetProperty(), InReferenceDataKey, GetNodeHash(), GetTimestamp());
+	}
+
+
+	TUniquePtr<FContextCacheElementBase> FContextCacheElementNull::Clone(const FContext& Context) const
+	{
+		return MakeUnique<FContextCacheElementNull>(GetNodeGuid(), GetProperty(), FContextCacheKey(), GetNodeHash(), GetTimestamp());
 	}
 
 	template<class T>
@@ -607,9 +674,21 @@ namespace UE::Dataflow
 	}
 
 	template<class T>
+	TUniquePtr<FContextCacheElementBase> TContextCacheElementUObject<T>::Clone(const FContext& Context) const
+	{
+		return MakeUnique<TContextCacheElementUObject<T>>(*this);
+	}
+
+	template<class T>
 	TUniquePtr<FContextCacheElementBase> TContextCacheElementUObjectArray<T>::CreateReference(FContextCacheKey InReferenceDataKey) const
 	{
 		return MakeUnique<TContextCacheElementReference<T>>(GetNodeGuid(), GetProperty(), InReferenceDataKey, GetNodeHash(), GetTimestamp());
+	}
+
+	template<class T>
+	TUniquePtr<FContextCacheElementBase> TContextCacheElementUObjectArray<T>::Clone(const FContext& Context) const
+	{
+		return MakeUnique<TContextCacheElementUObjectArray<T>>(*this);
 	}
 }
 
