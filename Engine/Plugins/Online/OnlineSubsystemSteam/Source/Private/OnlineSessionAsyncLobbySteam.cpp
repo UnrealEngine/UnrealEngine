@@ -111,6 +111,7 @@ static void GetLobbyKeyValuePairsFromSessionSettings(const FOnlineSessionSetting
 	SessionFlags |= (SessionSettings.bUsesStats ? 1 : 0) << BitShift++;
 	SessionFlags |= (SessionSettings.bAllowInvites ? 1 : 0) << BitShift++;
 	SessionFlags |= (SessionSettings.bUsesPresence ? 1 : 0) << BitShift++;
+	SessionFlags |= (SessionSettings.bUseLobbiesIfAvailable ? 1 : 0) << BitShift++;
 	SessionFlags |= (SessionSettings.bAllowJoinViaPresence ? 1 : 0) << BitShift++;
 	SessionFlags |= (SessionSettings.bAllowJoinViaPresenceFriendsOnly ? 1 : 0) << BitShift++;
 	SessionFlags |= (SessionSettings.bAntiCheatProtected ? 1 : 0) << BitShift++;
@@ -279,6 +280,7 @@ bool FillSessionFromLobbyData(FOnlineSubsystemSteam* SteamSubsystem, const FUniq
 			Session.SessionSettings.bUsesStats = (SessionFlags & (1 << BitShift++)) ? true : false;
 			Session.SessionSettings.bAllowInvites = (SessionFlags & (1 << BitShift++)) ? true : false;
 			Session.SessionSettings.bUsesPresence = (SessionFlags & (1 << BitShift++)) ? true : false;
+			Session.SessionSettings.bUseLobbiesIfAvailable = (SessionFlags & (1 << BitShift++)) ? true : false;
 			Session.SessionSettings.bAllowJoinViaPresence = (SessionFlags & (1 << BitShift++)) ? true : false;
 			Session.SessionSettings.bAllowJoinViaPresenceFriendsOnly = (SessionFlags & (1 << BitShift++)) ? true : false;
 			Session.SessionSettings.bAntiCheatProtected = (SessionFlags & (1 << BitShift++)) ? true : false;
