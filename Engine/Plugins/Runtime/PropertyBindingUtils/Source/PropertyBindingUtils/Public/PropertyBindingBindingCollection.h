@@ -68,18 +68,12 @@ struct FPropertyBindingBindingCollection
 	 * @param InTargetPath Binding target property path.
 	 */
 	PROPERTYBINDINGUTILS_API void AddBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath);
-	
-	/**
-	 * Adds binding.
-	 * @param InBinding Binding to be added.
-	*/
-	PROPERTYBINDINGUTILS_API void AddBinding(const FPropertyBindingBinding& InBinding);
 
 	/**
 	 * Removes all bindings to target path.
 	 * @param InTargetPath Target property path.
 	 * @param InSearchMode Requirement for InTargetPath to be considered a match for a binding
-	 */ 
+	 */
 	PROPERTYBINDINGUTILS_API void RemoveBindings(const FPropertyBindingPath& InTargetPath, ESearchMode InSearchMode = ESearchMode::Exact);
 
 	/**
@@ -128,7 +122,6 @@ struct FPropertyBindingBindingCollection
 protected:
 
 	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) PURE_VIRTUAL(FPropertyBindingBindingCollection::AddBindingInternal, return nullptr; );
-	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) PURE_VIRTUAL(FPropertyBindingBindingCollection::AddBindingInternal, );
 	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) PURE_VIRTUAL(FPropertyBindingBindingCollection::RemoveBindingsInternal, );
 	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const PURE_VIRTUAL(FPropertyBindingBindingCollection::HasBindingInternal, return false; );
 	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const PURE_VIRTUAL(FPropertyBindingBindingCollection::FindBindingInternal, return nullptr; );
@@ -298,9 +291,10 @@ public:
 	 * @param SourceIndirection Property path indirections of the copy source,
 	 * @param TargetIndirection Property path indirections of the copy target.
 	 * @param OutCopy Resulting copy type.
+	 * @param StructReferenceType Optional parameters to provide the type of struct that is used for struct reference (i.e., EPropertyCopyType::StructReference)
 	 * @return true if copy was resolved, or false if no copy could be resolved between paths.
 	 */
-	[[nodiscard]] PROPERTYBINDINGUTILS_API static bool ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FPropertyBindingCopyInfo& OutCopy, const UScriptStruct* StructReferenceType);
+	[[nodiscard]] PROPERTYBINDINGUTILS_API static bool ResolveCopyType(const FPropertyBindingPathIndirection& SourceIndirection, const FPropertyBindingPathIndirection& TargetIndirection, FPropertyBindingCopyInfo& OutCopy, const UScriptStruct* StructReferenceType = nullptr);
 
 protected:
 #if WITH_EDITOR || WITH_PROPERTYBINDINGUTILS_DEBUG

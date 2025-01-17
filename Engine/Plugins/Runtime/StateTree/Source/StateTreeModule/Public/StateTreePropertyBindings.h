@@ -235,11 +235,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 #endif // WITH_EDITOR
 
-	explicit FStateTreePropertyPathBinding(const FPropertyBindingBinding& Other)
-		: FPropertyBindingBinding(Other)
-	{
-	}
-
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
@@ -509,7 +504,6 @@ protected:
 
 #if WITH_EDITOR
 	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
-	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) override;
 	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
 	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
 	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;

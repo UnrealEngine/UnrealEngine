@@ -299,12 +299,6 @@ FPropertyBindingBinding* FStateTreePropertyBindings::AddBindingInternal(const FP
 	return nullptr;
 }
 
-void FStateTreePropertyBindings::AddBindingInternal(const FPropertyBindingBinding& InBinding)
-{
-	checkf(false, TEXT("Not expected to get called for StateTree runtime bindings."
-					" Editor operations for bindings are handled by FStateTreeEditorPropertyBindings"));
-}
-
 void FStateTreePropertyBindings::RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate)
 {
 	checkf(false, TEXT("Not expected to get called for StateTree runtime bindings."

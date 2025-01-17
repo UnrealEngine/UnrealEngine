@@ -5,7 +5,6 @@
 #include "UObject/Interface.h"
 #include "PropertyBindingExtension.h"
 #include "PropertyBindingBindingCollectionOwner.h"
-#include "PropertyBindingBindingCollectionOwner.h"
 #include "StateTreePropertyBindings.h"
 #include "StateTreeEditorNode.h"
 #include "StateTreeEditorPropertyBindings.generated.h"
@@ -32,6 +31,12 @@ struct STATETREEEDITORMODULE_API FStateTreeEditorPropertyBindings : public FProp
 	TArrayView<FStateTreePropertyPathBinding> GetMutableBindings()
 	{
 		return PropertyBindings;
+	}
+
+	void AddStateTreeBinding(FStateTreePropertyPathBinding&& InBinding)
+	{
+		RemoveBindings(InBinding.GetTargetPath(), ESearchMode::Exact);
+		PropertyBindings.Add(MoveTemp(InBinding));
 	}
 
 	//~ Begin FPropertyBindingBindingCollection overrides
@@ -143,7 +148,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 protected:
 	//~ Begin FPropertyBindingBindingCollection overrides
 	virtual FPropertyBindingBinding* AddBindingInternal(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override;
-	virtual void AddBindingInternal(const FPropertyBindingBinding& InBinding) override;
 	virtual void RemoveBindingsInternal(TFunctionRef<bool(FPropertyBindingBinding&)> InPredicate) override;
 	virtual bool HasBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;
 	virtual const FPropertyBindingBinding* FindBindingInternal(TFunctionRef<bool(const FPropertyBindingBinding&)> InPredicate) const override;

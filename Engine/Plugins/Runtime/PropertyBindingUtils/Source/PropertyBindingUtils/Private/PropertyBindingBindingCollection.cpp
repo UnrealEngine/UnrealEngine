@@ -34,13 +34,6 @@ void FPropertyBindingBindingCollection::AddBinding(const FPropertyBindingPath& I
 	}
 }
 
-void FPropertyBindingBindingCollection::AddBinding(const FPropertyBindingBinding& InBinding)
-{
-	RemoveBindings(InBinding.GetTargetPath(), ESearchMode::Exact);
-
-	AddBindingInternal(InBinding);
-}
-
 void FPropertyBindingBindingCollection::RemoveBindings(const FPropertyBindingPath& InTargetPath, ESearchMode InSearchMode)
 {
 	if (InSearchMode == ESearchMode::Exact)

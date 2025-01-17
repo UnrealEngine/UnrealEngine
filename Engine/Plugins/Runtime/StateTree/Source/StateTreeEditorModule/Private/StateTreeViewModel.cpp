@@ -59,7 +59,7 @@ namespace UE::StateTree::Editor
 		{
 			TArray<const FPropertyBindingBinding*> NodeBindings;
 			TreeData->GetPropertyEditorBindings()->FPropertyBindingBindingCollection::GetBindingsFor(Desc.ID, NodeBindings);
-			Algo::Transform(NodeBindings, AllBindings, [](const FPropertyBindingBinding* BindingPtr) { return FStateTreePropertyPathBinding(*BindingPtr); });
+			Algo::Transform(NodeBindings, AllBindings, [](const FPropertyBindingBinding* BindingPtr) { return *static_cast<const FStateTreePropertyPathBinding*>(BindingPtr); });
 			return EStateTreeVisitor::Continue;
 		});
 
@@ -1068,7 +1068,7 @@ void FStateTreeViewModel::PasteStatesAsChildrenFromText(const FString& TextToImp
 						Binding.GetMutableSourcePath().SetStructID(*NewSourceID);
 					}
 					
-					TreeData->GetPropertyEditorBindings()->AddBinding(MoveTemp(Binding));
+					TreeData->GetPropertyEditorBindings()->AddStateTreeBinding(MoveTemp(Binding));
 				}
 			}
 		}

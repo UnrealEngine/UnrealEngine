@@ -996,11 +996,6 @@ const FPropertyBindingBinding* FSmartObjectPropertyEditorBindings::FindBindingIn
 {
 	return GetPropertyBindings().FindByPredicate(InPredicate);
 }
-
-void FSmartObjectPropertyEditorBindings::AddBindingInternal(const FPropertyBindingBinding& InBinding)
-{
-	GetPropertyBindings().Add(FSmartObjectDefinitionPropertyBinding(InBinding));
-}
 #endif // WITH_EDITOR
 
 const FPropertyBindingBindableStructDescriptor* FSmartObjectPropertyEditorBindings::GetBindableStructDescriptorFromHandle(const FConstStructView InSourceHandleView) const

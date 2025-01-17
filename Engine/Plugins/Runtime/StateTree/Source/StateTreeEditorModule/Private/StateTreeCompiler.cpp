@@ -2054,20 +2054,20 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 	bool bSucceeded = true;
 
 	// Handle sources. Need to handle them now while we have the instance.
-	for (FPropertyBindingBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
+	for (FStateTreePropertyPathBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
 	{
 		if (Binding.GetSourcePath().GetStructID() == TargetStruct.ID)
 		{
 			if (IsPropertyOfTypeOrChild(*FStateTreeDelegateDispatcher::StaticStruct(), TargetStruct, Binding.GetSourcePath()))
 			{
-				FStateTreePropertyPathBinding& BindingCopy = OutValidatedBindings.DelegateDispatchers.Add_GetRef(FStateTreePropertyPathBinding(Binding));
+				FStateTreePropertyPathBinding& BindingCopy = OutValidatedBindings.DelegateDispatchers.Add_GetRef(Binding);
 				BindingCopy.SetSourceDataHandle(TargetStruct.DataHandle);
 			}
 		}
 	}
 
 	// Handle targets.
-	for (FPropertyBindingBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
+	for (FStateTreePropertyPathBinding& Binding : EditorData->EditorBindings.GetMutableBindings())
 	{
 		if (Binding.GetTargetPath().GetStructID() != TargetStruct.ID)
 		{
@@ -2166,7 +2166,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			continue;
 		}
 		
-		FStateTreePropertyPathBinding& BindingCopy = OutputBindings->Add_GetRef(FStateTreePropertyPathBinding(Binding));
+		FStateTreePropertyPathBinding& BindingCopy = OutputBindings->Add_GetRef(Binding);
 		BindingCopy.SetSourceDataHandle(SourceStruct->DataHandle);
 
 		// Special case for AnyEnum. StateTreeBindingExtension allows AnyEnums to bind to other enum types.

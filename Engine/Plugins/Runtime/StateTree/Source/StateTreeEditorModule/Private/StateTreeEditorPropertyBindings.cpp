@@ -61,11 +61,6 @@ const FPropertyBindingBinding* FStateTreeEditorPropertyBindings::FindBindingInte
 	return PropertyBindings.FindByPredicate(InPredicate);
 }
 
-void FStateTreeEditorPropertyBindings::AddBindingInternal(const FPropertyBindingBinding& InBinding)
-{
-	PropertyBindings.Add(FStateTreePropertyPathBinding(InBinding));
-}
-
 void FStateTreeEditorPropertyBindings::ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const
 {
 	for (const FStateTreePropertyPathBinding& Binding : PropertyBindings)
