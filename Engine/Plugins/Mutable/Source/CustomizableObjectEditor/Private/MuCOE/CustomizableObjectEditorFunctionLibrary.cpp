@@ -25,9 +25,6 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 		return ECustomizableObjectCompilationState::Failed;
 	}
 
-	// store package dirty state so that we can restore it - compile is not an edit:
-	const bool bPackageWasDirty = CustomizableObject->GetOutermost()->IsDirty();
-
 	const double StartTime = FPlatformTime::Seconds();
 
 	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject, false);
@@ -56,8 +53,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ICustomizableObjectEditorModule::GetChecked().CompileCustomizableObject(CompileRequest);
 
 	check(CompileRequest->GetCompilationState() == ECompilationStatePrivate::Completed);
-
-	CustomizableObject->GetOutermost()->SetDirtyFlag(bPackageWasDirty);
 
 	const bool bCompilationSuccess = CompileRequest->GetCompilationResult() == ECompilationResultPrivate::Success ||
 		CompileRequest->GetCompilationResult() == ECompilationResultPrivate::Warnings;
