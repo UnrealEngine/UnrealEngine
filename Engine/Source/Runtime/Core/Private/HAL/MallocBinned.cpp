@@ -1448,7 +1448,7 @@ void* FMallocBinned::Realloc( void* Ptr, SIZE_T NewSize, uint32 Alignment )
                 // Fall back to UE's allocator
                 Ptr = NewPtr;
                 NewPtr = Malloc(NewSize, Alignment);
-                FMemory::Memcpy(NewPtr, Ptr, OldSize);
+                FMemory::Memcpy(NewPtr, Ptr, FMath::Min(OldSize, NewSize));
                 Private::SmallOSFree(*this, Ptr, OldSize);
             }
 		}
