@@ -39,8 +39,15 @@ namespace UE::Editor::DataStorage
 		 */
 		TYPEDELEMENTFRAMEWORK_API const RowHandle* end() const;
 
+		/** Retrieves the row handle at the provided index or asserts if the index is out of bounds. */
+		TYPEDELEMENTFRAMEWORK_API RowHandle operator[](uint32 Index) const;
 		/** Returns the address of row handles in memory.*/
 		TYPEDELEMENTFRAMEWORK_API const RowHandle* GetData() const;
+		/**
+		 * If the view is not empty, this return the last row handle in the view. Calling this function on an empty view will cause an
+		 * assert.
+		 */
+		TYPEDELEMENTFRAMEWORK_API const RowHandle& First() const;
 		/**
 		 * If the view is not empty, this return the last row handle in the view. Calling this function on an empty view will cause an
 		 * assert.

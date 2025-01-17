@@ -16,16 +16,20 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "TedsRevisionControl",
+			"Name": "TedsAlerts",
 			"Type": "Editor"
 		},
 		{
-			"Name": "TedsAlerts",
-			"Type":  "Editor"
+			"Name": "TedsAssetData",
+			"Type": "Editor"
 		},
 		{
-			"Name": "TedsAssetData",
-			"Type":  "Editor"
+			"Name": "TedsContentBrowser",
+			"Type": "Editor"
+		},
+		{
+			"Name": "TedsDebugger",
+			"Type": "Editor"
 		},
 		{
 			"Name": "TedsOutliner",
@@ -36,7 +40,11 @@
 			"Type": "Editor"
 		},
 		{
-			"Name": "TedsDebugger",
+			"Name": "TedsQueryStack",
+			"Type": "Editor"
+		},
+		{
+			"Name": "TedsRevisionControl",
 			"Type": "Editor"
 		},
 		{
@@ -44,15 +52,11 @@
 			"Type": "Editor"
 		},
 		{
-			"Name": "TedsTableViewer",
-			"Type": "Editor"
-		},
-		{
-			"Name": "TedsContentBrowser",
-			"Type": "Editor"
-		},
-		{
 			"Name": "TedsStyling",
+			"Type": "Editor"
+		},
+		{
+			"Name": "TedsTableViewer",
 			"Type": "Editor"
 		}
 	],

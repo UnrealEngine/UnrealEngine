@@ -58,7 +58,7 @@ namespace UE::Editor::DataStorage
 			if (!Rows.IsEmpty())
 			{
 				RowHandle CurrentLast = Rows.Last();
-				RowHandle FirstNew = *AdditionalRows.begin();
+				RowHandle FirstNew = AdditionalRows.First();
 				bIsSorted = bIsSorted && AdditionalRows.IsSorted() && (CurrentLast <= FirstNew);
 				bIsUnique = bIsSorted && bIsUnique && AdditionalRows.IsUnique() && (CurrentLast < FirstNew);
 			}
@@ -71,6 +71,16 @@ namespace UE::Editor::DataStorage
 			int32 StartIndex = Rows.AddUninitialized(AdditionalRows.Num());
 			FMemory::Memcpy(Rows.GetData() + StartIndex, AdditionalRows.GetData(), AdditionalRows.NumBytes());
 		}
+	}
+
+	void FRowHandleArray::Reset(int32 NewSize)
+	{
+		Rows.Reset(NewSize);
+	}
+
+	void FRowHandleArray::Empty(int32 Slack)
+	{
+		Rows.Empty(Slack);
 	}
 
 	void FRowHandleArray::Sort()
@@ -111,10 +121,10 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FRowHandleArray::MakeIntersection()
+	void FRowHandleArray::ReduceToDuplicates()
 	{
 		static_assert(InvalidRowHandle != std::numeric_limits<RowHandle>::max(), 
-			"FRowHandleArray::MakeUnion() needs an unused value for the row handle and currently uses the max value of a RowHandle."
+			"FRowHandleArray::MakeIntersection() needs an unused value for the row handle and currently uses the max value of a RowHandle."
 			"If InvalidRowHandle is ever changed to be this value, the unused value needs to be set to another value.");
 
 		if (!bIsUnique && Rows.Num() > 1)

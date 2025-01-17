@@ -30,9 +30,21 @@ namespace UE::Editor::DataStorage
 		return Rows + RowCount;
 	}
 
+	RowHandle FRowHandleArrayView::operator[](uint32 Index) const
+	{
+		checkf(static_cast<int32>(Index) < RowCount && RowCount > 0, TEXT("Index (%u) out of bounds (%i)."), Index, RowCount);
+		return Rows[Index];
+	}
+
 	const RowHandle* FRowHandleArrayView::GetData() const
 	{
 		return Rows;
+	}
+
+	const RowHandle& FRowHandleArrayView::First() const
+	{
+		checkf(RowCount > 0, TEXT("Attempting to get the first element from an empty row handle array view."));
+		return Rows[0];
 	}
 
 	const RowHandle& FRowHandleArrayView::Last() const

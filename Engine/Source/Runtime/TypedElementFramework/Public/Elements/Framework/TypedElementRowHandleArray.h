@@ -43,6 +43,18 @@ namespace UE::Editor::DataStorage
 		 */
 		TYPEDELEMENTFRAMEWORK_API void Append(FRowHandleArrayView AdditionalRows);
 
+		/**
+		 * Removes all row handles, but keeps the allocated memory around. If the provided size is larger than the number of rows
+		 * that fit in the container then extra memory will be allocated so there's enough space for the new number of rows.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void Reset(int32 NewSize = 0);
+
+		/**
+		 * Removes all row handles and releases all allocated memory. If the provided slack size is not zero then memory is
+		 * reserved for at least the provided number of rows.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void Empty(int32 Slack = 0);
+
 		/** Sorts the row handles in numerical order from lowest to highest. */
 		TYPEDELEMENTFRAMEWORK_API void Sort();
 		/**
@@ -54,10 +66,10 @@ namespace UE::Editor::DataStorage
 		/** Goes through the array and removes any duplicate entries. If the array isn't sorted it will be sorted first. */
 		TYPEDELEMENTFRAMEWORK_API void MakeUnique();
 		/** 
-		 * Goes through the array and only keeps a single instance of any value that appears at least once. If the array 
+		 * Goes through the array and only keeps a single instance of any value that appears twice or more. If the array 
 		 * isn't sorted it will be sorted first. After this function completes the array only contains unique values.
 		 */
-		TYPEDELEMENTFRAMEWORK_API void MakeIntersection();
+		TYPEDELEMENTFRAMEWORK_API void ReduceToDuplicates();
 
 		/** Merges the provided array into the array while remaining sorted. The provided array is expected to be sorted. */
 		TYPEDELEMENTFRAMEWORK_API void SortedMerge(FRowHandleArrayView AddedRows);

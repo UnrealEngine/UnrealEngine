@@ -201,19 +201,11 @@ namespace UE::Editor::DataStorage::Legacy
 
 	bool FCommandBuffer::Execute_IsRowAvailable(const FMassEntityManager& MassEntityManager, RowHandle Row)
 	{
-		if (Row == InvalidRowHandle)
-		{
-			return false;
-		}
 		return MassEntityManager.IsEntityValid(FMassEntityHandle::FromNumber(Row));
 	}
 
 	bool FCommandBuffer::Execute_IsRowAssigned(const FMassEntityManager& MassEntityManager, RowHandle Row)
 	{
-		if (Row == InvalidRowHandle)
-		{
-			return false;
-		}
 		return MassEntityManager.IsEntityActive(FMassEntityHandle::FromNumber(Row));
 	}
 
