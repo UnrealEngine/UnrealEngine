@@ -2679,12 +2679,16 @@ bool FSceneRenderer::RenderVolumetricCloud(
 					continue;
 				}
 
-				FLocalCloudView& ViewToProcess = ViewsToProcess[ViewsToProcess.AddUninitialized()];
-				ViewToProcess.ViewInfo = &ViewInfo;
-				ViewToProcess.bShouldViewRenderVolumetricCloudRenderTarget = bShouldViewRenderVolumetricCloudRenderTarget;
-				ViewToProcess.bEnableAerialPerspectiveSampling = bEnableAerialPerspectiveSampling;
-				ViewToProcess.bShouldUseHighQualityAerialPerspective = bShouldUseHighQualityAerialPerspective;
-				ViewToProcess.bCloudDebugViewModeEnabled = bCloudDebugViewModeEnabled;
+				const bool bVRTValid = ViewInfo.ViewState != nullptr && ViewInfo.ViewState->VolumetricCloudRenderTarget.IsValid();
+				if (!bShouldViewRenderVolumetricCloudRenderTarget || bVRTValid)
+				{
+					FLocalCloudView& ViewToProcess = ViewsToProcess[ViewsToProcess.AddUninitialized()];
+					ViewToProcess.ViewInfo = &ViewInfo;
+					ViewToProcess.bShouldViewRenderVolumetricCloudRenderTarget = bVRTValid && bShouldViewRenderVolumetricCloudRenderTarget;
+					ViewToProcess.bEnableAerialPerspectiveSampling = bEnableAerialPerspectiveSampling;
+					ViewToProcess.bShouldUseHighQualityAerialPerspective = bShouldUseHighQualityAerialPerspective;
+					ViewToProcess.bCloudDebugViewModeEnabled = bCloudDebugViewModeEnabled;
+				}
 			}
 
 			const bool bHeightFogInScene = Scene->ExponentialFogs.Num() > 0;

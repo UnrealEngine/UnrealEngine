@@ -15,6 +15,7 @@
 #include "RendererUtils.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "EnvironmentComponentsFlags.h"
+#include "RendererModule.h"
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTarget(
 	TEXT("r.VolumetricRenderTarget"), 1,
@@ -70,6 +71,11 @@ static TAutoConsoleVariable<int32> CVarImprovedLargeScaleDistanceReconstruction(
 	TEXT("r.VolumetricRenderTarget.ImprovedLargeScaleDistanceReconstruction"), 0,
 	TEXT("Enable extra floating point precision (32-bit) for the depth buffer that is used for reconstruction. Disabled by default."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetSimulateNullResolution(
+	TEXT("r.VolumetricRenderTarget.SimulateNullResolution"), 0,
+	TEXT("Simulate a view port resolution of 0x0 for debugging."),
+	ECVF_RenderThreadSafe);
 
 static float GetUvNoiseSampleAcceptanceWeight()
 {
@@ -194,6 +200,7 @@ FVolumetricRenderTargetViewStateData::FVolumetricRenderTargetViewStateData()
 	, bFirstTimeUsed(true)
 	, bHistoryValid(false)
 	, bHoldoutValid(false)
+	, bValid(false)
 	, PreViewExposure(1.0f)
 	, FrameId(0)
 	, NoiseFrameIndex(0)
@@ -234,6 +241,13 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 	UpsamplingMode = Mode == 2 || Mode == 3 ? 2 : FMath::Clamp(InUpsamplingMode, 0, 4); // if we are using mode 2 then we cannot intersect with depth and upsampling should be 2 (simple on/off intersection)
 
 	bHoldoutValid = false;
+
+	bValid = TextureResolutionInCopy.X > 0 && TextureResolutionInCopy.Y > 0;
+	if (!bValid)
+	{
+		UE_LOG(LogRenderer, Warning, TEXT("Warning: A viewport of resolution 0x0 was specified - VolumetricCloud not rendered."));
+		return;
+	}
 
 	if (bFirstTimeUsed || bCameraCut)
 	{
@@ -582,6 +596,13 @@ void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FV
 		FIntPoint SceneTexturesExtent = ComputeVolumetricBufferResolution(SceneTextures.Config.Extent, VRTMode);
 		FIntPoint ViewRect = ComputeVolumetricBufferResolution(ViewInfo.ViewRect.Size(), VRTMode);
 
+#if !UE_BUILD_SHIPPING
+		if (CVarVolumetricRenderTargetSimulateNullResolution.GetValueOnRenderThread() > 0.0f)
+		{
+			SceneTexturesExtent = ViewRect = FIntPoint::ZeroValue;
+		}
+#endif
+
 		VolumetricCloudRT.Initialise(	// TODO this is going to reallocate a buffer each time dynamic resolution scaling is applied 
 			SceneTexturesExtent,
 			ViewRect,
@@ -724,6 +745,11 @@ void ReconstructVolumetricRenderTarget(
 		}
 
 		FVolumetricRenderTargetViewStateData& VolumetricCloudRT = ViewInfo.ViewState->VolumetricCloudRenderTarget;
+
+		if (!VolumetricCloudRT.IsValid())
+		{
+			continue;
+		}
 
 		if (VolumetricCloudRT.GetMode() == 1 || VolumetricCloudRT.GetMode() == 3)
 		{
@@ -945,6 +971,11 @@ void ComposeVolumetricRenderTargetOverScene(
 
 		FVolumetricRenderTargetViewStateData& VolumetricCloudRT = ViewInfo.ViewState->VolumetricCloudRenderTarget;
 
+		if (!VolumetricCloudRT.IsValid())
+		{
+			continue;
+		}
+
 		// When reconstructed and back buffer resolution matches, force using a pixel perfect upsampling.
 		const uint32 VRTMode = VolumetricCloudRT.GetMode();
 		int32 UpsamplingMode = GetCompositionUpsamplingMode(VRTMode, VolumetricCloudRT.GetUpsamplingMode());
@@ -1060,6 +1091,11 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 		const FSceneWithoutWaterTextures::FView& WaterPassViewData = WaterPassData.Views[ViewIndex];
 		FVolumetricRenderTargetViewStateData& VolumetricCloudRT = ViewInfo.ViewState->VolumetricCloudRenderTarget;
 
+		if (!VolumetricCloudRT.IsValid())
+		{
+			continue;
+		}
+
 		// When reconstructed and back buffer resolution matches, force using a pixel perfect upsampling.
 		const uint32 VRTMode = VolumetricCloudRT.GetMode();
 		int32 UpsamplingMode = GetCompositionUpsamplingMode(VRTMode, VolumetricCloudRT.GetUpsamplingMode());
@@ -1129,6 +1165,11 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 			continue;
 		}
 		FVolumetricRenderTargetViewStateData& VolumetricCloudRT = ViewInfo.ViewState->VolumetricCloudRenderTarget;
+
+		if (!VolumetricCloudRT.IsValid())
+		{
+			continue;
+		}
 
 		// When reconstructed and back buffer resolution matches, force using a pixel perfect upsampling.
 		const uint32 VRTMode = VolumetricCloudRT.GetMode();

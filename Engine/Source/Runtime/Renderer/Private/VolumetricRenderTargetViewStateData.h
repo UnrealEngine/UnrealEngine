@@ -61,6 +61,7 @@ public:
 	FRDGTextureRef GetOrCreateSrcVolumetricReconstructRTDepth(FRDGBuilder& GraphBuilder);
 	const FIntPoint& GetSrcVolumetricReconstructViewRect() const;
 
+	bool IsValid() const { return bValid; }
 
 	bool GetHistoryValid() const { return bHistoryValid; }
 	bool GetHoldoutValid() const { return bHoldoutValid; }
@@ -90,6 +91,7 @@ private:
 	bool bFirstTimeUsed;
 	bool bHistoryValid;
 	bool bHoldoutValid;
+	bool bValid;
 	float PreViewExposure;
 
 	int32 FrameId;
