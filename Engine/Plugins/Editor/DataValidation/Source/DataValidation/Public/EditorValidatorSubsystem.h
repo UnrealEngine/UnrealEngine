@@ -138,7 +138,18 @@ struct DATAVALIDATION_API FValidateAssetsSettings
 	/** If false, unloaded assets will get skipped from validation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
 	bool bLoadAssetsForValidation = true;
+
+	/** If true, will attempt to unload assets which were previously unloaded, and loaded for validation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
+	bool bUnloadAssetsLoadedForValidation = false;
 	
+	/** 
+	 * If false, external objects (e.g. actors stored separately from maps) will not be loaded when 
+	 * validating their associated asset (e.g. the map) 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
+	bool bLoadExternalObjectsForValidation = true;
+
 	/** If true, captures log warnings and errors from loading assets for validation and reports them as validation results */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
 	bool bCaptureAssetLoadLogs = true;

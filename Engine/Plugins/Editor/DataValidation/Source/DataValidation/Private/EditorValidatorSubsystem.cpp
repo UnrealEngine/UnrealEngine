@@ -19,6 +19,7 @@
 #include "Engine/Level.h"
 #include "IDirectoryWatcher.h"
 #include "ISourceControlModule.h"
+#include "LoadExternalObjectsForValidation.h"
 #include "Logging/MessageLog.h"
 #include "Misc/App.h"
 #include "Misc/DataValidation.h"
@@ -26,6 +27,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeExit.h"
+#include "PackageTools.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -451,6 +453,8 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	OutResults.NumRequested = AssetDataList.Num();
 	
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	// Loaded assets ought to have the standalone flag and so not be garbage collected, but keep weak pointers here for memory safety
+	TArray<TWeakObjectPtr<UPackage>> PackagesToUnload;	
 
 	// Now add to map or update as needed
 	for (const FAssetData& Data : AssetDataList)
@@ -508,7 +512,15 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		{
 			UE_LOG(LogContentValidation, Log, TEXT("Loading asset %s for validation"), *Data.ToSoftObjectPath().ToString());
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureAssetLoadLogs);
-			LoadedAsset = Data.GetAsset(); // Do not load external objects, validators should load external objects that they want via GetAssociatedExternalObjects in the validation context 
+			
+			// Don't pass the flag to load all external objects. Later we'll load external objects which are also part of the to-validate
+			// set if the settings allow for it.
+			LoadedAsset = Data.GetAsset(); 
+
+			if (InSettings.bUnloadAssetsLoadedForValidation && LoadedAsset)
+			{
+				PackagesToUnload.Emplace(LoadedAsset->GetPackage());
+			}
 
 			WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase);
 			
@@ -537,6 +549,8 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 
 		if (LoadedAsset)
 		{
+			UE::DataValidation::FScopedLoadExternalObjects ExternalObjectsLoader(LoadedAsset, ValidationContext, InSettings.bLoadExternalObjectsForValidation);
+
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureLogsDuringValidation);
 			AssetResult = IsObjectValidWithContext(LoadedAsset, ValidationContext);
 			
@@ -648,6 +662,13 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		DataValidationLog.Flush();
 		
 		Result = CombineDataValidationResults(Result, AssetResult);
+
+		if (PackagesToUnload.Num() > 0)
+		{
+			TArray<UPackage*> LocalPackages;
+			CopyFromWeakArray(LocalPackages, PackagesToUnload);
+			UPackageTools::UnloadPackages(LocalPackages);
+		}
 	}
 
 	// Broadcast now that we're complete so other systems can go back to their previous state.
