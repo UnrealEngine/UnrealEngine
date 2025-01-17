@@ -90,6 +90,7 @@ struct FMultiEndpointHttpClientConfig
 	uint32			MaxRetryCount = 0;
 	int32			TimeoutMs = 0;
 	EHttpRedirects	Redirects = EHttpRedirects::Follow;
+	bool			bEnableThreadSafetyChecks = false;
 };
 
 struct FMultiEndpointHttpClientResponse
@@ -162,6 +163,10 @@ private:
 	TArray<TUniquePtr<FConnection>>	Connections;
 	HTTP::FEventLoop				EventLoop;
 	TArray<FRequest>				Retries;
+
+#if UE_HTTPCLIENT_THREADSAFE_CHECKS
+	uint32							OwningThread = 0;
+#endif //UE_HTTPCLIENT_THREADSAFE_CHECKS
 };
 
 } // namespace UE::IoStore

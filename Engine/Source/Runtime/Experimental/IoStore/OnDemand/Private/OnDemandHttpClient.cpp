@@ -11,6 +11,12 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 
+#if UE_HTTPCLIENT_THREADSAFE_CHECKS
+	#define UE_CHECK_THREADSAFETY(MethodName) checkf(OwningThread == 0 || OwningThread == FPlatformTLS::GetCurrentThreadId(), #MethodName TEXT("was called on the on the wrong thread!"))
+#else
+	#define UE_CHECK_THREADSAFETY(MethodName)
+#endif //UE_HTTPCLIENT_THREADSAFE_CHECKS
+
 namespace UE::IoStore
 {
 
@@ -383,6 +389,13 @@ FMultiEndpointHttpClient::FMultiEndpointHttpClient(const FMultiEndpointHttpClien
 	: Config(InConfig)
 {
 	EventLoop.SetFailTimeout(Config.TimeoutMs);
+
+#if UE_HTTPCLIENT_THREADSAFE_CHECKS
+	if (Config.bEnableThreadSafetyChecks)
+	{
+		OwningThread = FPlatformTLS::GetCurrentThreadId();
+	}
+#endif //UE_HTTPCLIENT_THREADSAFE_CHECKS
 }
 
 TUniquePtr<FMultiEndpointHttpClient> FMultiEndpointHttpClient::Create(const FMultiEndpointHttpClientConfig& Config)
@@ -398,6 +411,8 @@ void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& Endpoint, FAnsiStri
 
 void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& Endpoint, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse)
 {
+	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::Get);
+
 	FConnection& Connection = GetConnection(Endpoint);
 
 	IssueRequest(FRequest
@@ -413,6 +428,8 @@ void FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& Endpoint, FAnsiStri
 
 bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 {
+	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::Tick);
+
 	EventLoop.Throttle(MaxKiBPerSecond);
 	const uint32 TicketCount = EventLoop.Tick(WaitTimeMs);
 
@@ -447,6 +464,8 @@ bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 
 void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 {
+	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::IssueRequest);
+
 	using namespace UE::IoStore::HTTP;
 
 	check(Request.Connection.HostGroup.IsEmpty() == false);
@@ -522,6 +541,8 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 
 void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 {
+	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::RetryRequest);
+
 	FConnection& Connection = Request.Connection;
 
 	// Try a different host URL after the first retry
@@ -549,6 +570,8 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 
 FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(const FOnDemandHostGroup& HostGroup)
 {
+	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::GetConnection);
+
 	for (TUniquePtr<FConnection>& Conn : Connections)
 	{
 		check(Conn.IsValid());
@@ -592,3 +615,5 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request)
 }
 
 } // namespace UE::IoStore
+
+#undef UE_CHECK_THREADSAFETY
