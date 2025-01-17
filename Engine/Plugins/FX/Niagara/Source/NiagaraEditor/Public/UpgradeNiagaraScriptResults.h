@@ -139,6 +139,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Scripting")
     NIAGARAEDITOR_API void SetEnumInput(const FString& InputName, FString Value);
+
+	UFUNCTION(BlueprintCallable, Category = "Scripting")
+	NIAGARAEDITOR_API void SetEnumInputFromInt(const FString& InputName, int32 Value);
     
     UFUNCTION(BlueprintCallable, Category = "Scripting")
     NIAGARAEDITOR_API void SetLinkedInput(const FString& InputName, FString Value);
