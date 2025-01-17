@@ -1292,6 +1292,145 @@ void UMovieGraphConfig::RecurseUpGlobalsBranchToFindOutputDirectory(const UMovie
 	}
 };
 
+const TArray<FName> UMovieGraphConfig::GetBranchNames() const
+{
+	TArray<FName> BranchNames;
+	for (UMovieGraphOutput* Output : GetOutputs())
+	{
+		if (Output->IsA<UMovieGraphOutputNode>())
+		{
+			BranchNames.AddUnique(FName(Output->GetMemberName()));
+		}
+	}
+	return BranchNames;
+}
+
+UMovieGraphSettingNode* UMovieGraphConfig::GetSettingForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch) const
+{
+	TArray<UMovieGraphSettingNode*> AllSettings = GetSettingsForBranch(InClass, InBranchName, bExactMatch);
+	if (AllSettings.Num() > 0)
+	{
+		return AllSettings[0];
+	}
+
+	return nullptr;
+}
+
+TArray<UMovieGraphSettingNode*> UMovieGraphConfig::GetSettingsForBranch(UClass* InClass, const FName& InBranchName, bool bExactMatch) const
+{
+	TArray<UMovieGraphSettingNode*> ResultNodes;
+
+	// We need to be able to detect when we've reached the end of traversal for the current branch,
+	// which will either be at the input node, or when there's nothing connected to the left of it.
+	bool bIsTraversingBranch = false;
+	UMovieGraphNode* LocalInputNode = GetInputNode();
+
+	VisitUpstreamNodes(GetOutputNode(), UMovieGraphConfig::FVisitNodesCallback::CreateLambda(
+		[&InBranchName, &bIsTraversingBranch, &ResultNodes, LocalInputNode, bExactMatch, InClass](const UMovieGraphNode* VisitedNode, const UMovieGraphPin* VisitedPin)
+		{
+			check(VisitedNode);
+			constexpr bool bFollowRerouteNodes = true;
+
+			// If we return true from this function, then we will follow that pin. Unfortunately it only visits the first
+			// child (ie: not the output node), so we have to check if the downstream pin was their desired pin
+			if (!bIsTraversingBranch)
+			{
+				UMovieGraphPin* FirstOutputPin = VisitedNode->GetFirstConnectedOutputPin();
+				if (FirstOutputPin)
+				{
+					for (UMovieGraphEdge* Edge : FirstOutputPin->Edges)
+					{
+						UMovieGraphPin* OtherPin = Edge->GetOtherPin(FirstOutputPin, bFollowRerouteNodes);
+						if (OtherPin)
+						{
+							const bool bBranchMatch = OtherPin->Properties.Label == InBranchName;
+							if (bBranchMatch)
+							{
+								bIsTraversingBranch = true;
+							}
+						}
+					}
+				}
+			}
+
+			if (bIsTraversingBranch)
+			{
+
+				// If there's nothing to our left on this node (or we're the Input node) then we've fully explored this branch
+				if (VisitedNode->GetInputPins().Num() == 0 || VisitedNode == LocalInputNode)
+				{
+					bIsTraversingBranch = false;
+				}
+				else
+				{
+					// If we started traversing the branch, we need to keep adding all the nodes we find, even if they're not directly connected
+					bool bMatches = bExactMatch ? VisitedNode->GetClass() == InClass : VisitedNode->IsA(InClass);
+					if (bMatches)
+					{
+						ResultNodes.AddUnique(CastChecked<UMovieGraphSettingNode>(const_cast<UMovieGraphNode*>(VisitedNode)));
+					}
+				}
+			}
+
+			// We return true here anywhere on the correct branch so that we keep going.
+			return bIsTraversingBranch; 
+		}));
+
+	return ResultNodes;
+}
+
+UMovieGraphSettingNode* UMovieGraphConfig::GetSettingForTag(const FString& ScriptTag, UClass* OptionalClassFilter, const FName OptionalBranchFilter, bool bExactMatch) const
+{
+	TArray<UMovieGraphSettingNode*> AllSettings = GetSettingsForTag(ScriptTag, OptionalClassFilter, OptionalBranchFilter, bExactMatch);
+	if (AllSettings.Num() > 0)
+	{
+		return AllSettings[0];
+	}
+
+	return nullptr;
+}
+
+TArray<UMovieGraphSettingNode*> UMovieGraphConfig::GetSettingsForTag(const FString& ScriptTag, UClass* OptionalClassFilter, const FName OptionalBranchFilter, bool bExactMatch) const
+{
+	TArray<UMovieGraphSettingNode*> AllSettingsToConsider;
+	if(OptionalBranchFilter != NAME_None)
+	{
+		UClass* ClassFilter = OptionalClassFilter ? OptionalClassFilter : UMovieGraphSettingNode::StaticClass();
+		AllSettingsToConsider = GetSettingsForBranch(ClassFilter, OptionalBranchFilter, bExactMatch);
+	}
+	else
+	{
+		AllSettingsToConsider.Reserve(GetNodes().Num());
+		for(const TObjectPtr<UMovieGraphNode>& Node : GetNodes())
+		{
+			if (UMovieGraphSettingNode* AsSetting = Cast<UMovieGraphSettingNode>(Node))
+			{
+				AllSettingsToConsider.Add(AsSetting);
+			}
+		}
+	}
+			
+	
+	TArray<UMovieGraphSettingNode*> AllSettingsWithTag;
+	for (UMovieGraphSettingNode* SettingNode : AllSettingsToConsider)
+	{
+		// We re-run the class filter here because if they weren't using branch filters, they didn't get class-filtered yet.
+		const bool bHasClassFilter = OptionalClassFilter != nullptr;
+		const bool bPassesClassFilter = bExactMatch ? SettingNode->GetClass() == OptionalClassFilter : SettingNode->IsA(OptionalClassFilter);
+
+		const bool bConsider = bHasClassFilter ? bPassesClassFilter : true;
+		if (bConsider)
+		{
+			if (SettingNode->ScriptTags.Contains(ScriptTag))
+			{
+				AllSettingsWithTag.Add(SettingNode);
+			}
+		}
+	}
+
+	return AllSettingsWithTag;
+}
+
 void UMovieGraphConfig::GetOutputDirectory(FString& OutOutputDirectory) const
 {
 	check (OutputNode);
