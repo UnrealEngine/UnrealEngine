@@ -63,7 +63,7 @@ protected:
 	void UnsubscribeFromPlayerChange();
 
 	UFUNCTION()
-	void OnPlayerChanged(UMediaStream* InMediaStream, TScriptInterface<IMediaStreamPlayer> InPlayer);
+	void OnSourceChanged(UMediaStream* InMediaStream);
 
 	void UpdatePlayer();
 

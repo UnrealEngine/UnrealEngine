@@ -49,7 +49,7 @@ void UMediaStreamComponent::PostInitProperties()
 
 	SetStaticMesh(UE::MediaStream::Private::GetStaticMesh());
 
-	MediaStream->GetOnPlayerChanged().AddDynamic(this, &UMediaStreamComponent::OnPlayerChanged);
+	MediaStream->GetOnSourceChanged().AddDynamic(this, &UMediaStreamComponent::OnSourceChanged);
 
 	InitPlayer();
 }
@@ -68,7 +68,7 @@ void UMediaStreamComponent::PostNetReceive()
 	InitPlayer();
 }
 
-void UMediaStreamComponent::OnPlayerChanged(UMediaStream* InMediaStream, TScriptInterface<IMediaStreamPlayer> InPlayer)
+void UMediaStreamComponent::OnSourceChanged(UMediaStream* InMediaStream)
 {
 	InitPlayer();
 }

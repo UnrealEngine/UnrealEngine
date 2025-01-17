@@ -50,9 +50,9 @@ TScriptInterface<IMediaStreamPlayer> UMediaStream::GetPlayer() const
 	return PlayerObject;
 }
 
-UMediaStream::FOnPlayerChanged& UMediaStream::GetOnPlayerChanged()
+UMediaStream::FOnSourceChanged& UMediaStream::GetOnSourceChanged()
 {
-	return OnPlayerChanged;
+	return OnSourceChanged;
 }
 
 #if WITH_EDITOR
@@ -220,9 +220,10 @@ bool UMediaStream::ApplySource()
 				Player->Deinitialize();
 				Player->OnSourceChanged(Source);
 
-				OnPlayerChanged.Broadcast(this, PlayerObject);
 			}
 		}
+
+		OnSourceChanged.Broadcast(this);
 
 		return false;
 	}
@@ -271,7 +272,7 @@ bool UMediaStream::ApplySource()
 		Player->OnSourceChanged(Source);
 	}
 
-	OnPlayerChanged.Broadcast(this, PlayerObject);
+	OnSourceChanged.Broadcast(this);
 
 	return true;
 }

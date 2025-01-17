@@ -31,7 +31,7 @@ protected:
 	TObjectPtr<UMaterialInstanceDynamic> MaterialInstance;
 
 	UFUNCTION()
-	void OnPlayerChanged(UMediaStream* InMediaStream, TScriptInterface<IMediaStreamPlayer> InPlayer);
+	void OnSourceChanged(UMediaStream* InMediaStream);
 
 	void InitPlayer();
 };

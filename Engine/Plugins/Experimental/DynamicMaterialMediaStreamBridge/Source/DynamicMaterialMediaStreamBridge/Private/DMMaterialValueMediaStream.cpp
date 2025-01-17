@@ -181,7 +181,7 @@ void UDMMaterialValueMediaStream::SubscribeToPlayerChange()
 {
 	if (IsValid(MediaStream))
 	{
-		MediaStream->GetOnPlayerChanged().AddDynamic(this, &UDMMaterialValueMediaStream::OnPlayerChanged);
+		MediaStream->GetOnSourceChanged().AddDynamic(this, &UDMMaterialValueMediaStream::OnSourceChanged);
 		SubscribedStreamWeak = MediaStream;
 	}
 	else
@@ -194,16 +194,16 @@ void UDMMaterialValueMediaStream::UnsubscribeFromPlayerChange()
 {
 	if (UMediaStream* SubscribedStream = SubscribedStreamWeak.Get())
 	{
-		SubscribedStream->GetOnPlayerChanged().RemoveAll(this);
+		SubscribedStream->GetOnSourceChanged().RemoveAll(this);
 	}
 
 	if (IsValid(MediaStream))
 	{
-		MediaStream->GetOnPlayerChanged().RemoveAll(this);
+		MediaStream->GetOnSourceChanged().RemoveAll(this);
 	}
 }
 
-void UDMMaterialValueMediaStream::OnPlayerChanged(UMediaStream* InMediaStream, TScriptInterface<IMediaStreamPlayer> InPlayer)
+void UDMMaterialValueMediaStream::OnSourceChanged(UMediaStream* InMediaStream)
 {
 	UpdatePlayer();
 

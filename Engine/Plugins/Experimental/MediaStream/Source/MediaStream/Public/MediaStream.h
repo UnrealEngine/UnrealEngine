@@ -59,8 +59,8 @@ public:
 	/**
 	 * Called when the Media Stream Player changes.
 	 */
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPlayerChanged, UMediaStream*, InMediaStream, TScriptInterface<IMediaStreamPlayer>, InPlayer);
-	MEDIASTREAM_API FOnPlayerChanged& GetOnPlayerChanged();
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSourceChanged, UMediaStream*, InMediaStream);
+	MEDIASTREAM_API FOnSourceChanged& GetOnSourceChanged();
 
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -98,7 +98,7 @@ protected:
 	TObjectPtr<UObject> PlayerObject = nullptr;
 
 	UPROPERTY(BlueprintAssignable)
-	FOnPlayerChanged OnPlayerChanged;
+	FOnSourceChanged OnSourceChanged;
 
 	FMediaStreamSource Source_PreUndo;
 
