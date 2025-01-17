@@ -208,6 +208,31 @@ namespace UE::Dataflow
 
 	}
 
+	bool FGraph::Connect(FDataflowConnection* ConnectionA, FDataflowConnection* ConnectionB)
+	{
+		using namespace UE::Dataflow;
+		if (ConnectionA && ConnectionB)
+		{
+			if (ConnectionA->GetDirection() == FPin::EDirection::OUTPUT
+				&& ConnectionB->GetDirection() == FPin::EDirection::INPUT)
+			{
+				FDataflowOutput* Output = static_cast<FDataflowOutput*>(ConnectionA);
+				FDataflowInput* Input = static_cast<FDataflowInput*>(ConnectionB);
+				Connect(Output, Input);
+				return true;
+			}
+			if (ConnectionA->GetDirection() == FPin::EDirection::INPUT
+				&& ConnectionB->GetDirection() == FPin::EDirection::OUTPUT)
+			{
+				FDataflowOutput* Output = static_cast<FDataflowOutput*>(ConnectionB);
+				FDataflowInput* Input = static_cast<FDataflowInput*>(ConnectionA);
+				Connect(Output, Input);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	void FGraph::Connect(FDataflowOutput* OutputConnection, FDataflowInput* InputConnection)
 	{
 		if (ensure(OutputConnection && InputConnection))
