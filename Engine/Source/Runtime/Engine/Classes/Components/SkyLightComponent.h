@@ -10,6 +10,7 @@
 #include "RenderingThread.h"
 #include "Components/LightComponentBase.h"
 #include "Math/SHMath.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "RenderDeferredCleanup.h"
 #include "SkyLightComponent.generated.h"
 
@@ -354,7 +355,7 @@ protected:
 	 */
 	static ENGINE_API TArray<USkyLightComponent*> SkyCapturesToUpdate;
 	static ENGINE_API TArray<USkyLightComponent*> SkyCapturesToUpdateBlendDestinations;
-	static ENGINE_API FCriticalSection SkyCapturesToUpdateLock;
+	static ENGINE_API FTransactionallySafeCriticalSection SkyCapturesToUpdateLock;
 
 	//~ Begin UActorComponent Interface
 	ENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
