@@ -94,6 +94,7 @@ public:
 	virtual void ResetSimulationProxy() override;
 	virtual void WriteToSimulation(const float DeltaTime, const bool bAsyncTask) override;
 	virtual void ReadFromSimulation(const float DeltaTime, const bool bAsyncTask) override;
+	virtual void ReadRestartData() override;
 	// End IDataflowPhysicsSolverInterface overrides
 
 	//~ Begin UObject Interface

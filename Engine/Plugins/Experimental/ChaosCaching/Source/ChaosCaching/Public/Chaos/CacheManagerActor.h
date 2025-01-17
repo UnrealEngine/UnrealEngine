@@ -286,8 +286,13 @@ public:
 
 	CHAOSCACHING_API void SetEditorIconVisibility(bool bVisibility);
 #endif
-	
-
+	void SetRestartSimulation(bool InbRestartSimulation) { bRestartSimulation = InbRestartSimulation; };
+	void SetRestartTimeRange(float InRestartTimeStart, float InRestartTimeEnd) {
+		RestartTimeStart = InRestartTimeStart; RestartTimeEnd = InRestartTimeEnd;
+	};
+	void SetIsSimulating(bool InbIsSimulating) { bIsSimulating = InbIsSimulating; };
+	/** sets state for all observed components at the restart time. */
+	CHAOSCACHING_API void ReadRestartData();
 
 protected:
 
@@ -393,6 +398,10 @@ private:
 
 	// since the object persists
 	float StartTimeAtBeginPlay;
+
+	bool bRestartSimulation = false; // if restart for a specified time range
+	float RestartTimeStart = TNumericLimits<double>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
+	float RestartTimeEnd = -TNumericLimits<double>::Max();
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)

@@ -59,6 +59,9 @@ namespace GeometryCollection::Facades
 		CHAOS_API bool IsValidGeometryIndex(const int32 Index) const { return 0 <= Index && Index < ConstCollection.NumElements(FGeometryCollection::GeometryGroup); };
 		CHAOS_API bool IsValidElementIndex(const int32 Index) const { return 0 <= Index && Index < ConstCollection.NumElements("Tetrahedral"); };
 		CHAOS_API int32 NumMuscles() const { return MuscleActivationElementAttribute.Num(); }
+		CHAOS_API int32 MuscleVertexOffset(const int32 MuscleIndex) const;
+		CHAOS_API int32 NumMuscleVertices(const int32 MuscleIndex) const;
+		CHAOS_API int32 RemoveInvalidMuscles();
 		CHAOS_API bool SetUpMuscleActivation(const TArray<int32>& Origin, const TArray<int32>& Insertion, float ContractionVolumeScale);
 		CHAOS_API TArray<TArray<TArray<FVector3f>>> BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
 			 int32 NumLinesMultiplier, int32 MaxStreamlineIterations, int32 MaxPointsPerLine);

@@ -55,6 +55,9 @@ namespace UE::Dataflow
 
 		/** Boolean to check if we are running the task in the background */
 		bool bAsyncCaching = true;
+
+		/** Boolean to check if we should restart the simulation in the range */
+		bool bRestartSimulation = false;
 	};
 
 	/** Async simulation resource that will be used while simulating */

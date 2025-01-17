@@ -193,12 +193,26 @@ namespace Chaos
 		virtual bool ValidForPlayback(UPrimitiveComponent* InComponent, UChaosCache* InCache) const = 0;
 
 		/**
+		 * if the cache adapter supports playback when recording
+		 */
+		virtual bool SupportsPlayWhileRecording() const { return false;  };
+		virtual bool SupportsRestartSimulation() const { return false; };
+		void SetRestartSimulation(bool InbRestartSimulation) { bRestartSimulation = InbRestartSimulation; };
+		void SetRestartTimeRange(float InRestartTimeStart, float InRestartTimeEnd) {
+			RestartTimeStart = InRestartTimeStart; RestartTimeEnd = InRestartTimeEnd;
+		};
+
+		/**
 		* Stall on any solver tasks that could broadcast events via the EventsSolver. Called from game thread.
 		* This is necessary so that the cache manager can teardown and setup new event handling.
 		*/
 		virtual void WaitForSolverTasks(UPrimitiveComponent* InComponent) const {};
 
 	protected:
+		bool bRestartSimulation = false;
+		float RestartTimeStart = TNumericLimits<double>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
+		float RestartTimeEnd = -TNumericLimits<double>::Max();
+
 	private:
 	};
 

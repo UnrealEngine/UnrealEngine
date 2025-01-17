@@ -95,7 +95,9 @@ namespace UE::ChaosCachingUSDUtil::Private {
 	void ComputeExtent(const pxr::VtArray<pxr::GfVec3f>& Points, pxr::VtVec3fArray& Extent);
 	bool SetPointsExtentAndPrimXform(pxr::UsdPrim& Prim, const pxr::GfMatrix4d& PrimXf, const pxr::VtArray<pxr::GfVec3f>& Points, const pxr::VtArray<pxr::GfVec3f>& Vels, const pxr::UsdTimeCode& Time = pxr::UsdTimeCode::Default());
 	bool SetPointsExtentAndPrimXform(pxr::UsdPrim& Prim, const pxr::GfMatrix4d& PrimXf, const pxr::VtArray<pxr::GfVec3f>& Points, const pxr::UsdTimeCode& Time = pxr::UsdTimeCode::Default());
-
+	bool SetActivations(pxr::UsdPrim& Prim, const pxr::VtArray<float>& Activations, const pxr::UsdTimeCode& Time);
+	bool DeletePointsInTimeRange(pxr::UsdPrim& Prim, float StartTime, float EndTime);
+	bool DeleteUsdAttributeInTimeRange(pxr::UsdAttribute Attribute, float StartTime, float EndTime);
 } // namespace UE::ChaosCachingUSDUtil::Private
 
 #endif // USE_USD_SDK

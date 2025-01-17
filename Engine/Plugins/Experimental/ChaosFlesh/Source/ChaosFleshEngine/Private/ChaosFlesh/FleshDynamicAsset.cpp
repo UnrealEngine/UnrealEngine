@@ -22,6 +22,7 @@ void UFleshDynamicAsset::Init()
 {
 	DynamicCollection->AddAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 	DynamicCollection->AddAttribute<int32>("ObjectState", FGeometryCollection::VerticesGroup);
+	DynamicCollection->AddAttribute<float>("Activation", FGeometryCollection::VerticesGroup);
 }
 
 void UFleshDynamicAsset::Reset(const FManagedArrayCollection* InCopyFrom)
@@ -60,3 +61,12 @@ TManagedArray<int32>& UFleshDynamicAsset::GetObjectState()
 	return DynamicCollection->ModifyAttribute<int32>("ObjectState", FGeometryCollection::VerticesGroup);
 }
 
+TManagedArray<float>& UFleshDynamicAsset::GetActivations()
+{
+	return DynamicCollection->ModifyAttribute<float>("Activation", FGeometryCollection::VerticesGroup);
+}
+
+const TManagedArray<float>* UFleshDynamicAsset::FindActivations() const
+{
+	return DynamicCollection->FindAttributeTyped<float>("Activation", FGeometryCollection::VerticesGroup);
+}

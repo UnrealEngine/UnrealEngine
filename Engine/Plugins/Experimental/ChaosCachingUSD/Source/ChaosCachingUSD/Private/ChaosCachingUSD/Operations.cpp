@@ -630,16 +630,16 @@ bool UE::ChaosCachingUSD::WritePoints(
 	const double Time, 
 	const TArray<Chaos::TVector<float, 3>>& Points, 
 	const TArray<Chaos::TVector<float, 3>>& Vels,
-	const FIntVector2& PointsRange)
+	const Chaos::FRange& PointsRange)
 {
 	FScopedUsdAllocs UsdAllocs; // Use USD memory allocator
 
-	const size_t NumPoints = PointsRange[1];
+	const size_t NumPoints = PointsRange.Count;
 
 	pxr::VtArray<pxr::GfVec3f> VtPoints(NumPoints);
 	pxr::VtArray<pxr::GfVec3f> VtVels(NumPoints);
 
-	int32 GlobalIndex = PointsRange[0];
+	int32 GlobalIndex = PointsRange.Start;
 	for (int32 LocalIndex = 0; LocalIndex < NumPoints; ++LocalIndex, ++GlobalIndex)
 	{
 		VtPoints[LocalIndex].Set(Points[GlobalIndex][0], Points[GlobalIndex][1], Points[GlobalIndex][2]);
@@ -647,6 +647,50 @@ bool UE::ChaosCachingUSD::WritePoints(
 	}
 
 	return WritePoints(Stage, PrimPath, Time, VtPoints, VtVels);
+}
+
+bool UE::ChaosCachingUSD::WriteActivations(
+	UE::FUsdStage& Stage,
+	const FString& PrimPath,
+	const double Time,
+	pxr::VtArray<float>& VtActivations)
+{
+	FScopedUsdAllocs UsdAllocs; // Use USD memory allocator
+
+	pxr::GfMatrix4d GfMat(1.0);
+
+	UE::FSdfPath Path(*PrimPath);
+	pxr::UsdPrim Prim = Stage.GetPrimAtPath(Path);
+	if (!Prim)
+	{
+		// We're authoring a prim that doesn't exist.  Use an override prim.
+		Prim = Stage.OverridePrim(Path);
+	}
+	return UE::ChaosCachingUSDUtil::Private::SetActivations(
+			Prim, VtActivations,
+			Time == -TNumericLimits<double>::Max() ? pxr::UsdTimeCode::Default() : pxr::UsdTimeCode(Time));
+}
+
+bool UE::ChaosCachingUSD::WriteActivations(
+	UE::FUsdStage& Stage,
+	const FString& PrimPath,
+	const double Time,
+	const TArray<float>& Activations,
+	const Chaos::FRange& PointsRange)
+{
+	FScopedUsdAllocs UsdAllocs; // Use USD memory allocator
+
+	const size_t NumPoints = PointsRange.Count;
+
+	pxr::VtArray<float> VtActivations(NumPoints);
+
+	int32 GlobalIndex = PointsRange.Start;
+	for (int32 LocalIndex = 0; LocalIndex < NumPoints; ++LocalIndex, ++GlobalIndex)
+	{
+		VtActivations[LocalIndex] = Activations[GlobalIndex];
+	}
+
+	return WriteActivations(Stage, PrimPath, Time, VtActivations);
 }
 
 bool
@@ -773,11 +817,17 @@ UE::ChaosCachingUSD::ReadPoints(
 	}
 
 	// VtArray is copy-on-write. Be careful to use const API.
-	static_cast<pxr::UsdAttribute&>(Attr).Get(
-		&VtPoints, 
-		Time == -TNumericLimits<double>::Max() ? pxr::UsdTimeCode::Default() : pxr::UsdTimeCode(Time));
-
-	return true;
+	if (Attr)
+	{
+		static_cast<pxr::UsdAttribute&>(Attr).Get(
+			&VtPoints,
+			Time == -TNumericLimits<double>::Max() ? pxr::UsdTimeCode::Default() : pxr::UsdTimeCode(Time));
+		return true;
+	}
+	else
+	{
+		return false;
+	}
 }
 
 bool 
@@ -815,8 +865,66 @@ UE::ChaosCachingUSD::ReadPoints(
 	pxr::VtArray<pxr::GfVec3f>& VtPoints,
 	pxr::VtArray<pxr::GfVec3f>& VtVels)
 {
+	//Velocity is optional, e.g. for quasistatics
 	ChaosCachingUSD::ReadPoints(Stage, PrimPath, FString(pxr::UsdGeomTokens->velocities.GetText()), Time, VtVels);
 	return ChaosCachingUSD::ReadPoints(Stage, PrimPath, FString(pxr::UsdGeomTokens->points.GetText()), Time, VtPoints);
 }
 
+bool
+UE::ChaosCachingUSD::ReadMuscleActivation(
+	const UE::FUsdStage& Stage,
+	const FString& PrimPath,
+	const FString& AttrName,
+	const double Time,
+	pxr::VtArray<float>& VtActivations)
+{
+	FScopedUsdAllocs UsdAllocs; // Use USD memory allocator
+
+	UE::FSdfPath Path(*PrimPath);
+	UE::FUsdPrim Prim = Stage.GetPrimAtPath(Path);
+	if (!Prim)
+	{
+		UE_LOG(LogUsd, Error, TEXT("No prim found at path '%s'."), *PrimPath);
+		return false;
+	}
+	UE::FUsdAttribute Attr = Prim.GetAttribute(*AttrName);
+	if (!Attr)
+	{
+		return false;
+	}
+
+	// VtArray is copy-on-write. Be careful to use const API.
+	static_cast<pxr::UsdAttribute&>(Attr).Get(
+		&VtActivations,
+		Time == -TNumericLimits<double>::Max() ? pxr::UsdTimeCode::Default() : pxr::UsdTimeCode(Time));
+
+	return true;
+}
+
+bool
+UE::ChaosCachingUSD::ReadMuscleActivation(
+	const UE::FUsdStage& Stage,
+	const FString& PrimPath,
+	const double Time,
+	pxr::VtArray<float>& VtActivations)
+{
+	return ChaosCachingUSD::ReadMuscleActivation(Stage, PrimPath, FString("activation"), Time, VtActivations);
+}
+
+bool
+UE::ChaosCachingUSD::DeletePointsInTimeRange(UE::FUsdStage& Stage, const FString& PrimPath, const double StartTime, const double EndTime)
+{
+	FScopedUsdAllocs UsdAllocs; // Use USD memory allocator
+
+	UE::FSdfPath Path(*PrimPath);
+	pxr::UsdPrim Prim = Stage.GetPrimAtPath(Path);
+	if (!Prim)
+	{
+		// We're authoring a prim that doesn't exist. Use an override prim.
+		Prim = Stage.OverridePrim(Path);
+		UE::ChaosCachingUSDUtil::Private::DefineAncestorTransforms(Stage, Path);
+	}
+	return UE::ChaosCachingUSDUtil::Private::DeletePointsInTimeRange(
+			Prim, StartTime, EndTime);
+}
 #endif // USE_USD_SDK

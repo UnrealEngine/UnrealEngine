@@ -429,6 +429,11 @@ void AChaosCacheManager::BeginEvaluate()
 		bool                    bRequiresRecord = false;
 		FComponentCacheAdapter* CurrAdapter     = ActiveAdapters[Index];
 		check(CurrAdapter);    // should definitely have added one above
+		if (CurrAdapter->SupportsRestartSimulation())
+		{
+			CurrAdapter->SetRestartSimulation(bRestartSimulation);
+			CurrAdapter->SetRestartTimeRange(RestartTimeStart, RestartTimeEnd);
+		}
 
 		// We only need to register callbacks if in play/record mode
 		if(CacheMode != ECacheMode::None)
@@ -682,8 +687,13 @@ void AChaosCacheManager::HandlePostSolve(Chaos::FReal InDt, Chaos::FPhysicsSolve
 			if (Observed.TimeSinceTrigger > InCache->GetDuration())
 			{
 				FPendingFrameWrite NewFrame;
-				NewFrame.Time = Observed.TimeSinceTrigger;
-				InAdapter->Record_PostSolve(Comp, Observed.TickRecord.GetSpaceTransform(), NewFrame, Observed.TimeSinceTrigger);
+				float ActualTime = Observed.TimeSinceTrigger;
+				if (bRestartSimulation)
+				{
+					ActualTime += RestartTimeStart;
+				}
+				NewFrame.Time = ActualTime;
+				InAdapter->Record_PostSolve(Comp, Observed.TickRecord.GetSpaceTransform(), NewFrame, ActualTime);
 
 				InCache->AddFrame_Concurrent(MoveTemp(NewFrame));
 			}
@@ -730,7 +740,7 @@ void AChaosCacheManager::OnStartFrameChanged(Chaos::FReal InTime)
 			}
 
 			FCacheUserToken Token = Observed.Cache->BeginPlayback();
-			if (Token.IsOpen())
+			if (Token.IsOpen() || Observed.BestFitAdapter->SupportsPlayWhileRecording())
 			{
 				if (Observed.BestFitAdapter->ValidForPlayback(Comp, Observed.Cache))
 				{
@@ -739,7 +749,54 @@ void AChaosCacheManager::OnStartFrameChanged(Chaos::FReal InTime)
 					Observed.BestFitAdapter->InitializeForLoad(Comp, Observed);
 					Observed.BestFitAdapter->SetRestState(Comp, Observed.Cache, GetTransform(), InTime);
 				}
-				Observed.Cache->EndPlayback(Token);
+				if (Token.IsOpen())
+				{
+					Observed.Cache->EndPlayback(Token);
+				}
+			}
+		}
+	}
+}
+
+void AChaosCacheManager::ReadRestartData()
+{
+	if (!CacheCollection)
+	{
+		return;
+	}
+	for (int32 ObservedIdx = 0; ObservedIdx < ObservedComponents.Num(); ++ObservedIdx)
+	{
+		FObservedComponent& Observed = ObservedComponents[ObservedIdx];
+		if (UPrimitiveComponent* Comp = Observed.GetComponent(this))
+		{
+			if (!Observed.BestFitAdapter)
+			{
+				// Cache the best fit adapater so that we don't need to look it up each time we evaluate a start time.
+				Observed.BestFitAdapter = Chaos::FAdapterUtil::GetBestAdapterForClass(Comp->GetClass(), false);
+			}
+
+			if (!Observed.Cache)
+			{
+				Observed.Cache = CacheCollection->FindCache(Observed.CacheName);
+			}
+
+			if (!Observed.Cache || !Observed.BestFitAdapter)
+			{
+				continue;
+			}
+
+			FCacheUserToken Token = Observed.Cache->BeginPlayback();
+			if (Token.IsOpen() || Observed.BestFitAdapter->SupportsPlayWhileRecording())
+			{
+				if (Observed.BestFitAdapter->ValidForPlayback(Comp, Observed.Cache))
+				{
+					Observed.BestFitAdapter->InitializeForLoad(Comp, Observed);
+					Observed.BestFitAdapter->SetRestState(Comp, Observed.Cache, GetTransform(), RestartTimeStart);
+				}
+				if (Token.IsOpen())
+				{
+					Observed.Cache->EndPlayback(Token);
+				}
 			}
 		}
 	}

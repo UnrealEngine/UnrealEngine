@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -72,6 +72,9 @@ public:
 
 	/** Read data received from the simulation proxy */
 	virtual void ReadFromSimulation(const float DeltaTime, const bool bAsyncTask) {};
+
+	/** Read restart data (positions) from simulation proxy */
+	virtual void ReadRestartData() {};
 
 	/** Postprocess data after simulation */
 	virtual void PostProcessSimulation(const float DeltaTime) {};

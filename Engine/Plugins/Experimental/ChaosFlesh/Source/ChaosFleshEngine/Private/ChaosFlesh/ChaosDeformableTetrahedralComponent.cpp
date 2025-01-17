@@ -320,11 +320,11 @@ FTransform UDeformableTetrahedralComponent::GetSimSpaceRestTransform() const
 	return ComponentToBone;
 }
 
-void UDeformableTetrahedralComponent::UpdateFromSimulation(const FDataMapValue* SimualtionBuffer)
+void UDeformableTetrahedralComponent::UpdateFromSimulation(const FDataMapValue* SimulationBuffer)
 {
 	PERF_SCOPE(STAT_ChaosDeformable_UDeformableTetrahedralComponent_UpdateFromSimualtion);
 
-	if (const FFleshThreadingProxy::FFleshOutputBuffer* FleshBuffer = (*SimualtionBuffer)->As<FFleshThreadingProxy::FFleshOutputBuffer>())
+	if (const FFleshThreadingProxy::FFleshOutputBuffer* FleshBuffer = (*SimulationBuffer)->As<FFleshThreadingProxy::FFleshOutputBuffer>())
 	{
 		if (GetDynamicCollection())
 		{
@@ -368,6 +368,16 @@ void UDeformableTetrahedralComponent::UpdateFromSimulation(const FDataMapValue* 
 			}
 		}
 	}
+}
+
+UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::WriteRestartDataToSimulation()
+{
+	if (!GetDynamicCollection())
+	{
+		ResetDynamicCollection();
+	}
+	return FDataMapValue(
+		new Chaos::Softs::FFleshThreadingProxy::FFleshRestartBuffer(*GetDynamicCollection()->GetCollection(), this));
 }
 
 void UDeformableTetrahedralComponent::UpdateLocalBounds()
@@ -550,12 +560,33 @@ void UDeformableTetrahedralComponent::RenderProceduralMesh()
 							{
 								TArray<FVector3f> RenderVertex;
 								Flesh.ComponentSpaceVertices(RenderVertex);
-
-								if (GetDynamicCollection())
+								const UFleshDynamicAsset* ConstDynamicCollection = GetDynamicCollection();
+								if (ConstDynamicCollection)
 								{
-									const TManagedArray<FVector3f>& DynamicVertex = GetDynamicCollection()->GetPositions();
-									if ((DynamicVertex.Num() > 0) && (DynamicVertex.Num() == RenderVertex.Num())) 
-										RenderVertex = DynamicVertex.GetConstArray();
+									const TManagedArray<FVector3f>* DynamicVertex = ConstDynamicCollection->FindPositions();
+									if ((DynamicVertex->Num() > 0) && (DynamicVertex->Num() == RenderVertex.Num())) 
+										RenderVertex = DynamicVertex->GetConstArray();
+									auto ActivationToColor = [](float Activation) { return FLinearColor(Activation, 0.f, 1.f - Activation); };
+									//update muscle activation color
+									const TManagedArray<float>* VertexActivations = ConstDynamicCollection->FindActivations();
+									if (VertexActivations && RenderMesh->Colors.Num() == 3 * NumFaces && VertexActivations->Num() == NumVertices)
+									{
+										for (int32 i = 0; i < NumFaces; ++i)
+										{
+											for (int j = 0; j < 3; ++j)
+											{
+												float Activation = (*VertexActivations)[Flesh.Indices[i][j]];
+												if (Activation >= 0)
+												{
+													RenderMesh->Colors[3 * i + j] = ActivationToColor(Activation);
+												}
+												else
+												{
+													RenderMesh->Colors[3 * i + j] = FLinearColor::White;
+												}
+											}
+										}
+									}
 								}
 								auto InRange = [](int32 Size, int32 Val) { return 0 <= Val && Val < Size; };
 
@@ -685,18 +716,19 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 	{
 		ChaosFlesh::BoundSurfacePositions(SkeletalMeshAsset, RestCollection->GetCollection(), RestVertices, RestVertices, Positions);
 
-		//@todo(Flesh Sections) : Add checks for multiple sections. 
 		int32 NumSections = MLDLOD.Sections.Num();
-		if (NumSections != 1)
-		{
-			UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("SkeletalMeshAsset should have only one section."));
-			return None;
-		}
-
+		int32 VertexOffset = 0;
+		int32 MLDVertexCount = 0;
 		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 		{
 			const FSkelMeshSection& MLDSection = MLDLOD.Sections[SectionIndex];
-			if (MLDSection.NumVertices != Positions.Num())
+			MLDVertexCount += MLDSection.NumVertices;
+		}
+		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+		{
+			const FSkelMeshSection& MLDSection = MLDLOD.Sections[SectionIndex];
+			if (MLDSection.NumVertices > Positions.Num()
+				|| (SectionIndex == NumSections - 1 && VertexOffset + MLDSection.NumVertices != Positions.Num()))
 			{
 				UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("SkeletalMeshAsset and FleshAsset have different number of vertices in section %d. Check if the assets have the same mesh."), SectionIndex);
 				return None;
@@ -705,12 +737,13 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 			for (int32 VertexIndex = 0; VertexIndex < MLDSection.NumVertices; ++VertexIndex)
 			{
 				const FVector3f& MLDPosition = MLDSection.SoftVertices[VertexIndex].Position;
-				const FVector3f& FleshPosition = Positions[VertexIndex];
+				const FVector3f& FleshPosition = Positions[VertexIndex + VertexOffset];
 				if (!MLDPosition.Equals(FleshPosition, UE_KINDA_SMALL_NUMBER))
 				{
 					UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("SkeletalMeshAsset and FleshAsset have different vertex positions. Check if the assets have the same vertex order or some points are not embedded."));
 				}
 			}
+			VertexOffset += MLDSection.NumVertices;
 		}
 	}
 

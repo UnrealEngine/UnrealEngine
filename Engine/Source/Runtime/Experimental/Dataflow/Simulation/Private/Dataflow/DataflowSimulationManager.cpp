@@ -411,6 +411,23 @@ void UDataflowSimulationManager::WriteSimulationInterfaces(const float DeltaTime
 	//Dataflow::PostSimulationTick(GetWorld(), GetWorld()->GetTimeSeconds(), DeltaTime);
 }
 
+void UDataflowSimulationManager::ReadRestartData()
+{
+	for (const TPair<TObjectPtr<UDataflow>, UE::Dataflow::Private::FDataflowSimulationData>& DataflowData : SimulationData)
+	{
+		for (const TPair<FString, TSet<IDataflowSimulationInterface*>>& SimulationInterfaces : DataflowData.Value.SimulationInterfaces)
+		{
+			for (IDataflowSimulationInterface* SimulationInterface : SimulationInterfaces.Value)
+			{
+				if (SimulationInterface)
+				{
+					SimulationInterface->ReadRestartData();
+				}
+			}
+		}
+	}
+}
+
 void UDataflowSimulationManager::AdvanceSimulationProxies(const float DeltaTime, const float SimulationTime)
 {
 	for(TPair<TObjectPtr<UDataflow>, UE::Dataflow::Private::FDataflowSimulationData>& DataflowData : SimulationData)

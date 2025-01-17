@@ -33,6 +33,8 @@ public:
 	TManagedArray<FVector3f>& GetPositions();
 	const TManagedArray<FVector3f>* FindPositions() const;
 	TManagedArray<int32>& GetObjectState();
+	TManagedArray<float>& GetActivations();
+	const TManagedArray<float>* FindActivations() const;
 
 	const FManagedArrayCollection* GetCollection() const { return DynamicCollection.Get(); }
 	FManagedArrayCollection* GetCollection() { return DynamicCollection.Get(); }

@@ -50,6 +50,9 @@ namespace Chaos::Softs
 			FPhysicsThreadAccess(FDeformableSolver* InSolver, const FPhysicsThreadAccessor&) : Solver(InSolver) {}
 			bool operator()() { return Solver != nullptr; }
 
+			/* Pre-Simulation Advance */
+			CHAOS_API void LoadRestartData();
+
 			/* Simulation Advance */
 			CHAOS_API void UpdateProxyInputPackages();
 			CHAOS_API void Simulate(FSolverReal DeltaTime);
@@ -75,6 +78,8 @@ namespace Chaos::Softs
 			TArrayCollectionArray<const UObject*>& GetObjectsMap() { return Solver->MObjects; }
 			const TArrayCollectionArray<const UObject*>& GetObjectsMap() const { return Solver->MObjects; }
 
+			/* Returns per-particle muscle activation: 0-1 for contractibles, -1 for non-contractibles */
+			CHAOS_API TArray<float> GetParticleMuscleActivation();
 
 		private:
 			FDeformableSolver* Solver;
@@ -93,7 +98,7 @@ namespace Chaos::Softs
 			CHAOS_API void AddProxy(FThreadingProxy* InObject);
 			CHAOS_API void RemoveProxy(FThreadingProxy* InObject);
 			CHAOS_API void PushInputPackage(int32 Frame, FDeformableDataMap&& InPackage);
-
+			CHAOS_API void PushRestartPackage(int32 Frame, FDeformableDataMap&& InPackage);
 			CHAOS_API void SetEnableSolver(bool InbEnableSolver);
 			CHAOS_API bool GetEnableSolver();
 
@@ -108,6 +113,11 @@ namespace Chaos::Softs
 		void SetEnableSolver(bool InbEnableSolver) {FScopeLock Lock(&SolverEnabledMutex); bEnableSolver = InbEnableSolver; }
 		bool GetEnableSolver() const { return bEnableSolver; }
 
+		/* Pre-Simulation Advance */
+		CHAOS_API void LoadRestartData();
+		CHAOS_API void UpdateProxyRestartPackages();
+		CHAOS_API void UpdateRestartParticlePositions();
+
 		/* Simulation Advance */
 		int32 GetFrame() const { return Frame; }
 		CHAOS_API void UpdateProxyInputPackages();
@@ -118,7 +128,8 @@ namespace Chaos::Softs
 		CHAOS_API void UpdateSimulationObjects(FSolverReal DeltaTime);
 		CHAOS_API void UpdateOutputState(FThreadingProxy&);
 		CHAOS_API void PushOutputPackage(int32 Frame, FDeformableDataMap&& Package);
-		CHAOS_API TUniquePtr<FDeformablePackage> PullInputPackage( );
+		CHAOS_API TUniquePtr<FDeformablePackage> PullInputPackage();
+		CHAOS_API TUniquePtr<FDeformablePackage> PullRestartPackage();
 
 		/* Iteration Advance */
 		CHAOS_API void InitializeSimulationSpace();
@@ -145,7 +156,6 @@ namespace Chaos::Softs
 		CHAOS_API void RemoveSimulationObjects();
 		CHAOS_API TArray<Chaos::TVec3<FSolverReal>> ComputeParticleTargets(const TArray<TArray<int32>>& ParticleIndices);
 
-
 		/*Debug Output*/
 		CHAOS_API void DebugDrawSimulationData();
 		CHAOS_API void DebugDrawTetrahedralParticles(FFleshThreadingProxy& Proxy);
@@ -158,6 +168,7 @@ namespace Chaos::Softs
 		CHAOS_API void RemoveProxy(FThreadingProxy* InObject);
 		CHAOS_API TUniquePtr<FDeformablePackage> PullOutputPackage();
 		CHAOS_API void PushInputPackage(int32 Frame, FDeformableDataMap&& InPackage);
+		CHAOS_API void PushRestartPackage(int32 InFrame, FDeformableDataMap&& InPackage);
 
 		const FDeformableSolverProperties& GetProperties() const { return Property; }
 
@@ -168,18 +179,21 @@ namespace Chaos::Softs
 		static CHAOS_API FCriticalSection	RemovalMutex; // @todo(flesh) : change to threaded commands to prevent the lock. 
 		static CHAOS_API FCriticalSection	PackageOutputMutex;
 		static CHAOS_API FCriticalSection	PackageInputMutex;
+		static CHAOS_API FCriticalSection   PackageRestartMutex;
 		static CHAOS_API FCriticalSection	SolverEnabledMutex;
 
 		TArray< FThreadingProxy* > RemovedProxys_Internal;
 		TArray< FThreadingProxy* > UninitializedProxys_Internal;
 		TArray< TUniquePtr<FDeformablePackage>  > BufferedInputPackages;
 		TArray< TUniquePtr<FDeformablePackage>  > BufferedOutputPackages;
+		TArray< TUniquePtr<FDeformablePackage>  > BufferedRestartPackages;
 		TUniquePtr < FDeformablePackage > CurrentInputPackage;
 		TUniquePtr < FDeformablePackage > PreviousInputPackage;
+		TUniquePtr < FDeformablePackage > CurrentRestartPackage;
+		bool bPendingRestart = false;
 
 		TSet< const UObject* > InitializedObjects_External;
 		TMap< FThreadingProxy::FKey, TUniquePtr<FThreadingProxy> > Proxies;
-
 
 		// User Configuration
 		FDeformableSolverProperties Property;

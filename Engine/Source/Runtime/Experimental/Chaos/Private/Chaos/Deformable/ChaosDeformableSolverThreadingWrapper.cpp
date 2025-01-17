@@ -39,6 +39,14 @@ namespace Chaos::Softs
 			Solver->Reset(InProps);
 	}
 
+	void FDeformableSolver::FPhysicsThreadAccess::LoadRestartData()
+	{
+		if (Solver)
+		{
+			Solver->LoadRestartData();
+		}
+	}
+
 	void FDeformableSolver::FPhysicsThreadAccess::AdvanceDt(FSolverReal DeltaTime)
 	{
 		if (Solver)
@@ -85,6 +93,14 @@ namespace Chaos::Softs
 	{
 		if(Solver) 
 			Solver->PushInputPackage(InFrame, MoveTemp(InPackage));
+	}
+
+	void FDeformableSolver::FGameThreadAccess::PushRestartPackage(int32 InFrame, FDeformableDataMap&& InPackage)
+	{
+		if (Solver)
+		{
+			Solver->PushRestartPackage(InFrame, MoveTemp(InPackage));
+		}	
 	}
 
 	TUniquePtr<FDeformablePackage> FDeformableSolver::FPhysicsThreadAccess::PullInputPackage()
@@ -156,4 +172,22 @@ namespace Chaos::Softs
 			Solver->UpdateOutputState(InProxy);
 	}
 
+	TArray<float> FDeformableSolver::FPhysicsThreadAccess::GetParticleMuscleActivation()
+	{
+		TArray<float> ParticleMuscleActivations;
+		ParticleMuscleActivations.Init(-1.f, Solver->Evolution->Particles().Size());
+		if (Solver->MuscleActivationConstraints)
+		{
+			for (int32 MuscleIndex = 0; MuscleIndex < Solver->MuscleActivationConstraints->NumMuscles(); ++MuscleIndex)
+			{
+				const int32 VertexOffset = Solver->MuscleActivationConstraints->GetMuscleVertexOffset(MuscleIndex);
+				const int32 VertexCount = Solver->MuscleActivationConstraints->GetMuscleVertexCount(MuscleIndex);
+				for (int32 VertexIdx = VertexOffset; VertexIdx < VertexOffset + VertexCount; ++VertexIdx)
+				{
+					ParticleMuscleActivations[VertexIdx] = Solver->MuscleActivationConstraints->GetMuscleActivation(MuscleIndex);
+				}
+			}
+		}
+		return ParticleMuscleActivations;
+	}
 }; // Namespace Chaos::Softs

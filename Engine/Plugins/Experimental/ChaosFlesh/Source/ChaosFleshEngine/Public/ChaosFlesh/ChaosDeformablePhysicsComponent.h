@@ -44,7 +44,7 @@ public:
 	virtual void PreSolverUpdate() {};
 	virtual FDataMapValue NewDeformableData() { return FDataMapValue(nullptr); }
 	virtual void UpdateFromSimulation(const FDataMapValue* SimulationBuffer) {}
-
+	virtual FDataMapValue WriteRestartDataToSimulation() { return FDataMapValue(nullptr); }
 
 	virtual void OnCreatePhysicsState() override;
 	virtual void OnDestroyPhysicsState() override;

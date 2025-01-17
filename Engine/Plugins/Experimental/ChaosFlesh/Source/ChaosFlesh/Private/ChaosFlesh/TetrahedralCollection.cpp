@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosFlesh/TetrahedralCollection.h"
 #include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
+#include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
 
 DEFINE_LOG_CATEGORY_STATIC(FTetrahedralCollectionLogging, Log, All);
 
@@ -366,24 +367,12 @@ void FTetrahedralCollection::RemoveVertices(const TArray<int32>& SortedVertexInd
 
 	// --- Incident Elements (Tetrahedral Dependency) --
 	InitIncidentElements();
-	/*for (int32 Idx = 0; Idx < NumVertices; Idx++)
-	{
-		TArray<int32> NewIncidentElements;
-		TArray<int32> NewIncidentElementsLocal;
-		for (int32 i = 0; i < IncidentElements[Idx].Num(); ++i)
-		{
-			const int32 NewTetIndex = TetrahedralElementsRemap[IncidentElements[Idx][i]];
-			if (NewTetIndex >= 0)
-			{
-				NewIncidentElements.Add(NewTetIndex);
-				NewIncidentElementsLocal.Add(IncidentElementsLocalIndex[Idx][i]);
-			}
-		}
-		IncidentElements[Idx] = NewIncidentElements;
-		IncidentElementsLocalIndex[Idx] = NewIncidentElementsLocal;
-	}*/
 
-	// --- Position Targets (Vertex dependency)--
+	// --- Position Targets (Vertex group dependency)--
 	GeometryCollection::Facades::FPositionTargetFacade PositionTargetFacade(*this);
 	PositionTargetFacade.RemoveInvalidPositionTarget();
+
+	// --- Muscle Activation (Geometry group dependency)--
+	GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(*this);
+	MuscleActivationFacade.RemoveInvalidMuscles();
 }

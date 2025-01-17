@@ -437,6 +437,32 @@ void UDeformableSolverComponent::ReadFromSimulation(float DeltaTime, const bool 
 	}
 }
 
+void UDeformableSolverComponent::ReadRestartData()
+{
+	if (FleshSolverProxy.Solver)
+	{
+		FDeformableSolver::FGameThreadAccess GameThreadSolver = GameThreadAccess();
+
+		Chaos::Softs::FDeformableDataMap DataMap;
+		for (TObjectPtr<UDeformablePhysicsComponent>& DeformableComponent : ConnectedObjects.DeformableComponents)
+		{
+			if (DeformableComponent)
+			{
+				if (IsSimulating(DeformableComponent))
+				{
+					DeformableComponent->PreSolverUpdate();
+					if (FDataMapValue Value = DeformableComponent->WriteRestartDataToSimulation())
+					{
+						DataMap.Add(DeformableComponent, Value);
+					}
+				}
+			}
+		}
+
+		GameThreadSolver.PushRestartPackage(GameThreadSolver.GetFrame(), MoveTemp(DataMap));
+	}
+}
+
 #if WITH_EDITOR
 
 bool UDeformableSolverComponent::CanEditChange(const FProperty* InProperty) const

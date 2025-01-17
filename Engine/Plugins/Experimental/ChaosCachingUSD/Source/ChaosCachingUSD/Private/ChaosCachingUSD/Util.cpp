@@ -97,4 +97,64 @@ UE::ChaosCachingUSDUtil::Private::SetPointsExtentAndPrimXform(
 	return UE::ChaosCachingUSDUtil::Private::SetPointsExtentAndPrimXform(Prim, PrimXf, Points, Vels, Time);
 }
 
+bool
+UE::ChaosCachingUSDUtil::Private::SetActivations(
+	pxr::UsdPrim& Prim,
+	const pxr::VtArray<float>& Activations,
+	const pxr::UsdTimeCode& Time)
+{
+	FScopedUsdAllocs UEAllocs; // Use USD memory allocator
+
+	if (auto ActivationAttr = Prim.CreateAttribute(
+		pxr::TfToken("activation"), pxr::SdfValueTypeNames->FloatArray))
+	{
+		ActivationAttr.Set(Activations, Time);
+		return true;
+	}
+	return false;
+}
+
+bool
+UE::ChaosCachingUSDUtil::Private::DeletePointsInTimeRange(pxr::UsdPrim& Prim, float StartTime, float EndTime)
+{
+	FScopedUsdAllocs UEAllocs; // Use USD memory allocator
+	
+	if (!Prim)
+	{
+		return false;
+	}
+
+	pxr::UsdGeomPointBased PointBased(Prim);
+
+	DeleteUsdAttributeInTimeRange(PointBased.MakeMatrixXform(), StartTime, EndTime);
+	DeleteUsdAttributeInTimeRange(PointBased.GetExtentAttr(), StartTime, EndTime);
+	DeleteUsdAttributeInTimeRange(PointBased.GetVelocitiesAttr(), StartTime, EndTime);
+	DeleteUsdAttributeInTimeRange(Prim.GetAttribute(pxr::TfToken("activation")), StartTime, EndTime);
+	return DeleteUsdAttributeInTimeRange(PointBased.GetPointsAttr(), StartTime, EndTime);
+}
+
+bool
+UE::ChaosCachingUSDUtil::Private::DeleteUsdAttributeInTimeRange(pxr::UsdAttribute Attribute, float StartTime, float EndTime)
+{
+	if (!Attribute)
+	{
+		return false;
+	}
+	// Get all time samples for the attribute
+	std::vector<double> TimeSamples;
+	if (!Attribute.GetTimeSamples(&TimeSamples))
+	{
+		return false; // No time samples available
+	}
+
+	// Iterate over time samples and remove those within the specified range
+	for (double TimeSample : TimeSamples)
+	{
+		if (TimeSample >= StartTime && TimeSample <= EndTime)
+		{
+			Attribute.ClearAtTime(TimeSample); // Remove the specific time sample
+		}
+	}
+	return true;
+}
 #endif // USE_USD_SDK

@@ -18,9 +18,9 @@ namespace UE::Dataflow
 {
 void FDataflowSimulationTask::DoWork()
 {
-	const int32 StartFrame = bAsyncCaching ? 1 : 0;
-	const int32 NumFrames = (MaxTime-MinTime) / DeltaTime;
-	for (int32 FrameIndex = StartFrame; FrameIndex < NumFrames; ++FrameIndex)
+	const int32 NumFrames = (MaxTime-MinTime+ UE_KINDA_SMALL_NUMBER) / DeltaTime;
+
+	for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
 	{
 		if (!TaskManager->bCancelled.load())
 		{
@@ -74,14 +74,24 @@ bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange
 	WorldContext.SetCurrentWorld(SimulationWorld);
 	
 	CacheManager = SimulationWorld->SpawnActor<AChaosCacheManager>();
+	UDataflowSimulationManager* DataflowManager = SimulationWorld->GetSubsystem<UDataflowSimulationManager>();
 
 	PreviewActor = UE::Dataflow::SpawnSimulatedActor(ActorClass, CacheManager, CacheAsset, true, DataflowContent, BlueprintTransform);
 	UE::Dataflow::SetupSkeletonAnimation(PreviewActor, bSkeletalMeshVisibility);
 
-	// Init the cache manager
+	// Set simulation restart time
+	if (SimulationTask->GetTask().bRestartSimulation)
+	{
+		CacheManager->SetRestartSimulation(SimulationTask->GetTask().bRestartSimulation);
+		CacheManager->SetRestartTimeRange(TimeRange[0], TimeRange[1]);
+		// Read restart positions
+		CacheManager->ReadRestartData();
+		DataflowManager->ReadRestartData();
+	}
 	CacheManager->SetObservedComponentProperties(CacheManager->CacheMode);
+	// Init the cache manager
 	CacheManager->BeginEvaluate();
-	
+
 	SimulationResource = MakeShared<FDataflowSimulationResource>();
 	SimulationResource->NumSimulatedFrames = &NumSimulatedFrames;
 	SimulationResource->bCancelled = &bCancelled;
@@ -94,14 +104,14 @@ bool FDataflowTaskManager::AllocateSimulationResource(const FVector2f& TimeRange
 		SimulationTask->GetTask().MaxTime = TimeRange[1];
 		SimulationTask->GetTask().DeltaTime = (TimeRange[1]-TimeRange[0]) / NumFrames;
 
-		UDataflowSimulationManager* DataflowManager = SimulationWorld->GetSubsystem<UDataflowSimulationManager>();
 		if(SimulationTask->GetTask().bAsyncCaching)
 		{
 			// Update all the skelmesh animations at the simulation time
-			UE::Dataflow::UpdateSkeletonAnimation(PreviewActor, SimulationTask->GetTask().MinTime+SimulationTask->GetTask().DeltaTime);
-				
+			UE::Dataflow::UpdateSkeletonAnimation(PreviewActor, SimulationTask->GetTask().MinTime);
+			
 			// Foreground task : Run the world ticking 
-			SimulationWorld->Tick(ELevelTick::LEVELTICK_All, SimulationTask->GetTask().DeltaTime);
+			// DeltaSeconds = 0 because this is the preroll, i.e., frame 0 simulation
+			SimulationWorld->Tick(ELevelTick::LEVELTICK_All, 0 /*DeltaSeconds*/);
 
 			// Init simulation proxies from interface
 			DataflowManager->InitSimulationInterfaces();
@@ -127,6 +137,7 @@ void FDataflowTaskManager::FreeSimulationResource()
 
 	if(CacheManager)
 	{
+		// Writes data into caches
 		CacheManager->EndEvaluate();
 
 		//  Clear the observed components
@@ -189,8 +200,9 @@ void FDataflowSimulationGenerator::StartGenerateSimulation()
 	TaskManager->SimulationTask = MakeUnique<FAsyncTask<FDataflowSimulationTask>>();
 	TaskManager->SimulationTask->GetTask().TaskManager = TaskManager;
 	TaskManager->SimulationTask->GetTask().bAsyncCaching = CacheParams.bAsyncCaching;
-	
-	TaskManager->AllocateSimulationResource(CacheParams.TimeRange, CacheParams.FrameRate, CacheAsset, BlueprintClass, DataflowContent, BlueprintTransform, bSkeletalMeshVisibility);
+	TaskManager->SimulationTask->GetTask().bRestartSimulation = CacheParams.bRestartSimulation;
+	FVector2f TimeRange = CacheParams.bRestartSimulation ? CacheParams.RestartTimeRange : CacheParams.TimeRange;
+	TaskManager->AllocateSimulationResource(TimeRange, CacheParams.FrameRate, CacheAsset, BlueprintClass, DataflowContent, BlueprintTransform, bSkeletalMeshVisibility);
 
 	if(CacheParams.bAsyncCaching)
 	{

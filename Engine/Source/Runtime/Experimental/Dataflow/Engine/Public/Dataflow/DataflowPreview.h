@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -22,9 +22,17 @@ public :
 	UPROPERTY(EditAnywhere, Category="Caching")
 	int32 FrameRate = 30;
 
-	/** Number of sampling frames per second for caching*/
+	/** Time range of the simulation*/
 	UPROPERTY(EditAnywhere, Category="Caching")
 	FVector2f TimeRange = FVector2f(0.0f, 5.0f);
+
+	/** If enabled, the simulation will restart on Time Range without modifying anything outside of Time Range */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Caching")
+	bool bRestartSimulation = false;
+
+	/** Time range of the restarted simulation*/
+	UPROPERTY(EditAnywhere, Category = "Caching", meta = (EditCondition = "bRestartSimulation"))
+	FVector2f RestartTimeRange = FVector2f(0.0f, 0.0f);
 
 	/** Boolean to check if the caching will be done on an async thread (if yes no GT dependency) */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Caching")

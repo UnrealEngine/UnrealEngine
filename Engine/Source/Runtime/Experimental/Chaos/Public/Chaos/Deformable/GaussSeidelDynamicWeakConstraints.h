@@ -45,16 +45,16 @@ namespace Chaos::Softs
 			}
 		}
 		
-		const GSConstraintHandle* AddSingleParticleTetrahedraConstraint(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const ParticleType& AllParticles, const GeometryCollection::Facades::TetrahedralParticleEmbedding& InIntersection, const int32 InConstraintIndex, const FIntVector2& SourceRange, const FIntVector2& TargetRange, const T PositionTargetStiffness)
+		const GSConstraintHandle* AddSingleParticleTetrahedraConstraint(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const ParticleType& AllParticles, const GeometryCollection::Facades::TetrahedralParticleEmbedding& InIntersection, const int32 InConstraintIndex, const Chaos::FRange& SourceRange, const Chaos::FRange& TargetRange, const T PositionTargetStiffness)
 		{
 			GSConstraintHandle* NewConstraintPtr = new GSConstraintHandle();
 			NewConstraintPtr -> ConstraintIndex = InConstraintIndex;
 			Handles[InConstraintIndex] = NewConstraintPtr;
 
-			const FIntVector4 TargetTet = InTargetGeom.Tetrahedron[InTargetGeom.TetrahedronStart[InIntersection.GeometryIndex] + InIntersection.TetrahedronIndex] + FIntVector4(TargetRange[0]);
+			const FIntVector4 TargetTet = InTargetGeom.Tetrahedron[InTargetGeom.TetrahedronStart[InIntersection.GeometryIndex] + InIntersection.TetrahedronIndex] + FIntVector4(TargetRange.Start);
 
 			FGaussSeidelWeakConstraintSingleData<T> SingleConstraintData;
-			SingleConstraintData.SingleIndices = { InIntersection.ParticleIndex + SourceRange[0] };
+			SingleConstraintData.SingleIndices = { InIntersection.ParticleIndex + SourceRange.Start };
 			SingleConstraintData.SingleSecondIndices =  {TargetTet[0], TargetTet[1], TargetTet[2], TargetTet[3]};
 			SingleConstraintData.SingleWeights = {(T)1.};
 			SingleConstraintData.SingleSecondWeights = {InIntersection.BarycentricWeights[0], InIntersection.BarycentricWeights[1], InIntersection.BarycentricWeights[2], InIntersection.BarycentricWeights[3]};
@@ -118,7 +118,7 @@ namespace Chaos::Softs
 			
 		}
 
-		TArray<const GSConstraintHandle*> AddParticleTetrahedraConstraints(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const ParticleType& AllParticles, const TArray<GeometryCollection::Facades::TetrahedralParticleEmbedding>& InIntersections, const FIntVector2& SourceRange, const FIntVector2& TargetRange, const T ConstraintStiffness)
+		TArray<const GSConstraintHandle*> AddParticleTetrahedraConstraints(const GeometryCollection::Facades::FTetrahedralFacade& InTargetGeom, const ParticleType& AllParticles, const TArray<GeometryCollection::Facades::TetrahedralParticleEmbedding>& InIntersections, const Chaos::FRange& SourceRange, const Chaos::FRange& TargetRange, const T ConstraintStiffness)
 		{
 			TArray<const GSConstraintHandle*> ConstraintHandles;
 			ConstraintHandles.SetNum(InIntersections.Num());

@@ -132,20 +132,64 @@ namespace GeometryCollection::Facades
 		return ReturnData;
 	}
 
+	int32 FMuscleActivationFacade::MuscleVertexOffset(const int32 MuscleIndex) const
+	{
+		const TManagedArray<int32>* VertexStart = ConstCollection.FindAttributeTyped<int32>("VertexStart", FGeometryCollection::GeometryGroup);
+		if (GeometryGroupIndexAttribute.IsValidIndex(MuscleIndex) && VertexStart->IsValidIndex(GeometryGroupIndexAttribute[MuscleIndex]))
+		{
+			return (*VertexStart)[GeometryGroupIndexAttribute[MuscleIndex]];
+		}
+		else
+		{
+			return 0;
+		}
+	}
+	
+	int32 FMuscleActivationFacade::NumMuscleVertices(const int32 MuscleIndex) const
+	{
+		const TManagedArray<int32>* VertexCount = ConstCollection.FindAttributeTyped<int32>("VertexCount", FGeometryCollection::GeometryGroup);
+		if (GeometryGroupIndexAttribute.IsValidIndex(MuscleIndex) && VertexCount->IsValidIndex(GeometryGroupIndexAttribute[MuscleIndex]))
+		{
+			return (*VertexCount)[GeometryGroupIndexAttribute[MuscleIndex]];
+		}
+		else
+		{
+			return 0;
+		}
+	}
+
+	int32 FMuscleActivationFacade::RemoveInvalidMuscles()
+	{
+		check(!IsConst());
+		TArray<int32> InvalidMuscleIndices;
+		if (IsValid())
+		{
+			for (int32 MuscleIndex = 0; MuscleIndex < GeometryGroupIndexAttribute.Num(); ++MuscleIndex)
+			{
+				if (GeometryGroupIndexAttribute[MuscleIndex] < 0)
+				{
+					InvalidMuscleIndices.Add(MuscleIndex);
+				}
+			}
+			Collection->RemoveElements(GroupName, InvalidMuscleIndices);
+		}
+		return InvalidMuscleIndices.Num();
+	}
+
 	bool FMuscleActivationFacade::SetUpMuscleActivation(const TArray<int32>& InOrigin, const TArray<int32>& Insertion,
 		float InContractionVolumeScale)
 	{
 		// Vertices and fiber field
 		if (!(InOrigin.Num() > 0
 			&& Insertion.Num() > 0
-			&& ConstCollection.FindAttribute<FVector3f>("Vertex", "Vertices")
+			&& ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup)
 			&& ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral")
 			&& ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral")))
 		{
 			return false;
 		}
 		TArray<int32> Origin = InOrigin;
-		const TArray<FVector3f>& Vertices = ConstCollection.FindAttribute<FVector3f>("Vertex", "Vertices")->GetConstArray();
+		const TArray<FVector3f>& Vertices = ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup)->GetConstArray();
 		const TArray<FIntVector4>& Elements = ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral")->GetConstArray();
 		const TArray<FVector3f>& FiberDirections = ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral")->GetConstArray();
 		TArray<TArray<int32>> MuscleActivationElements;
@@ -247,7 +291,7 @@ namespace GeometryCollection::Facades
 		TArray<TArray<TArray<FVector3f>>> MuscleLineSegments;
 		TArray<int32> StreamlineStartElements;
 		// Vertices and fiber field
-		if (!(ConstCollection.FindAttribute<FVector3f>("Vertex", "Vertices")
+		if (!(ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup)
 			&& ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral")
 			&& ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral")
 			&& ConstCollection.FindAttribute<int32>("TetrahedronStart", FGeometryCollection::GeometryGroup)
@@ -255,7 +299,7 @@ namespace GeometryCollection::Facades
 		{
 			return MuscleLineSegments;
 		}
-		const TArray<FVector3f>& Vertices = ConstCollection.FindAttribute<FVector3f>("Vertex", "Vertices")->GetConstArray();
+		const TArray<FVector3f>& Vertices = ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup)->GetConstArray();
 		const TArray<FIntVector4>& Elements = ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral")->GetConstArray();
 		const TArray<FVector3f>& FiberDirections = ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral")->GetConstArray();
 		const TArray<int32>& TetrahedronStart = ConstCollection.FindAttribute<int32>("TetrahedronStart", FGeometryCollection::GeometryGroup)->GetConstArray();

@@ -3,6 +3,7 @@
 #pragma once
 #if USE_USD_SDK
 
+#include "Chaos/Range.h"
 #include "Chaos/Vector.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArray.h"
@@ -16,6 +17,7 @@
 
 namespace UE::ChaosCachingUSD
 {
+
 	bool ValuesDiffer(const pxr::VtArray<pxr::GfVec3f>& A, const pxr::VtArray<pxr::GfVec3f>& B, const float Tolerance = 1.0e-8, const uint64 stride = 1)
 	{
 		if (A.size() != B.size()) return true;
@@ -130,8 +132,10 @@ namespace UE::ChaosCachingUSD
 	CHAOSCACHINGUSD_API bool WritePoints(UE::FUsdStage& Stage, const FString& PrimPath, const double Time, const TArray<Chaos::TVector<float, 3>>& Points, const TArray<Chaos::TVector<float, 3>>& Vels);
 
 	/** Copy \p Points and \p Vels within the specified indices range to \c VtArray (with USD memory allocator), then write to USD stage. */
-	CHAOSCACHINGUSD_API bool WritePoints(UE::FUsdStage& Stage, const FString& PrimPath, const double Time, const TArray<Chaos::TVector<float, 3>>& Points, const TArray<Chaos::TVector<float, 3>>& Vels, const FIntVector2& PointsRange);
+	CHAOSCACHINGUSD_API bool WritePoints(UE::FUsdStage& Stage, const FString& PrimPath, const double Time, const TArray<Chaos::TVector<float, 3>>& Points, const TArray<Chaos::TVector<float, 3>>& Vels, const Chaos::FRange& PointsRange);
 	
+	CHAOSCACHINGUSD_API bool WriteActivations(UE::FUsdStage& Stage, const FString& PrimPath, const double Time, pxr::VtArray<float>& VtActivations);
+	CHAOSCACHINGUSD_API bool WriteActivations(UE::FUsdStage& Stage, const FString& PrimPath, const double Time, const TArray<float>& Activations, const Chaos::FRange& PointsRange);
 
 	/** Get time samples for an attribute. */
 	CHAOSCACHINGUSD_API bool ReadTimeSamples(const UE::FUsdStage& Stage, const FString& PrimPath, const FString& AttrName, TArray<double>& TimeSamples);
@@ -150,5 +154,10 @@ namespace UE::ChaosCachingUSD
 	/** Get points from the points attribute. Default time is used if \p Time is \c -DBL_MAX. */
 	CHAOSCACHINGUSD_API bool ReadPoints(const UE::FUsdStage& Stage, const FString& PrimPath, const double Time, pxr::VtArray<pxr::GfVec3f>& Points, pxr::VtArray<pxr::GfVec3f>& VtVels);
 
+	CHAOSCACHINGUSD_API bool ReadMuscleActivation(const UE::FUsdStage& Stage, const FString& PrimPath, const FString& AttrName, const double Time, pxr::VtArray<float>& VtActivations);
+	CHAOSCACHINGUSD_API bool ReadMuscleActivation(const UE::FUsdStage& Stage, const FString& PrimPath, const double Time, pxr::VtArray<float>& VtActivations);
+	
+	CHAOSCACHINGUSD_API bool DeletePointsInTimeRange(UE::FUsdStage& Stage, const FString& PrimPath, const double StartTime, const double EndTime);
+	
 } // UE::ChaosCachingUSD
 #endif // USE_USD_SDK

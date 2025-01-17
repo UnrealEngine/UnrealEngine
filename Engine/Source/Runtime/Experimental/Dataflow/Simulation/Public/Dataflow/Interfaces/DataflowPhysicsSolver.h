@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "Dataflow/DataflowSimulationInterface.h"
@@ -21,7 +21,10 @@ struct DATAFLOWSIMULATION_API FDataflowPhysicsSolverProxy : public FDataflowSimu
 	{
 		return StaticStruct();
 	}
-	
+
+	/** Advance the solver datas in time */
+	virtual void ReadRestartData() {};
+
 	/** Advance the solver datas in time */
 	virtual void AdvanceSolverDatas(const float DeltaTime) {}
 

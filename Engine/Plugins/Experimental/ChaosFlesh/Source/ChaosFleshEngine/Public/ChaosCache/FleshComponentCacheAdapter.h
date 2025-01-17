@@ -6,7 +6,7 @@
 #include "Chaos/Deformable/ChaosDeformableSolver.h"
 #include "Chaos/Deformable/ChaosDeformableSolverProxy.h"
 #include "Chaos/Deformable/ChaosDeformableSolverTypes.h"
-
+#include "Chaos/Range.h"
 #if USE_USD_SDK && DO_USD_CACHING
 
 #include "UsdWrappers/UsdStage.h"
@@ -62,6 +62,7 @@ namespace Chaos
 		virtual uint8						GetPriority() const override;
 		virtual FGuid						GetGuid() const override;
 		virtual bool						ValidForPlayback(UPrimitiveComponent* InComponent, UChaosCache* InCache) const override;
+		virtual bool						SupportsPlayWhileRecording() const override { return true; };
 		virtual Chaos::FPhysicsSolver*		GetComponentSolver(UPrimitiveComponent* InComponent) const override;
 		virtual Chaos::FPhysicsSolverEvents* BuildEventsSolver(UPrimitiveComponent* InComponent) const override;
 		virtual void						SetRestState(UPrimitiveComponent* InComponent, UChaosCache* InCache, const FTransform& InRootTransform, Chaos::FReal InTime) const override;
@@ -81,13 +82,14 @@ namespace Chaos
 		static FDeformableSolver* GetDeformableSolver(UPrimitiveComponent* InComponent);
 
 		/** Get the particle indices range for the component in the evolution particles list on the physics thread */
-		static FIntVector2 GetParticleRange(UPrimitiveComponent* InComponent, const int32 NumParticles);
+		static Chaos::FRange GetParticleRange(UPrimitiveComponent* InComponent, const int32 NumParticles);
 		
-	private:
+		bool SupportsRestartSimulation() const override { return true; };
 
+	private:
 		/** Load the cache for a given component at a specific time */
 		void LoadCacheAtTime(UPrimitiveComponent* PrimitiveComponent, Chaos::FReal TargetTime, const int32 NumParticles, const bool bNeedsRange,
-				const TFunction<void(const int32, const int32, const FVector3f&, const FVector3f&)>& LoadFunction) const;
+				const TFunction<void(const int32, const int32, const FVector3f&, const FVector3f&, const float MuscleActivation)>& LoadFunction) const;
 		
 #if USE_USD_SDK && DO_USD_CACHING
 

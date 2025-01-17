@@ -12,16 +12,13 @@ namespace Chaos::Softs
 	typedef GeometryCollection::Facades::FMuscleActivationFacade Facade;
 	typedef GeometryCollection::Facades::FMuscleActivationData Data;
 	template <typename T, typename ParticleType>
-	struct FMuscleActivationConstraints
+	class FMuscleActivationConstraints
 	{
+	public:
 		//Handles muscle activation data
 		FMuscleActivationConstraints(){}
 
 		virtual ~FMuscleActivationConstraints() {}
-
-		void Init(const FSolverParticles& InParticles, const T Dt) const
-		{
-		}
 
 		void AddMuscles(const Facade& FMuscleActivation, int32 VertexOffset = 0, int32 ElementOffset = 0)
 		{
@@ -47,23 +44,23 @@ namespace Chaos::Softs
 					MuscleActivationData.OriginInsertionPair[1] += VertexOffset;
 					OriginInsertionPair.Add(MuscleActivationData.OriginInsertionPair);
 					OriginInsertionRestLength.Add(MuscleActivationData.OriginInsertionRestLength);
-					Activation.Add(0.f);
+					FiberLengthRatio.Add(1.f);
+
+					MuscleVertexOffset.Add(FMuscleActivation.MuscleVertexOffset(MuscleIdx));
+					MuscleVertexCount.Add(FMuscleActivation.NumMuscleVertices(MuscleIdx));
 				}
 			}
 		}
 
 		void UpdateLengthBasedMuscleActivation(const ParticleType& InParticles)
 		{
-			float AverageFiberLengthScale = 0;
 			for (int32 MuscleIdx = 0; MuscleIdx < MuscleActivationElement.Num(); MuscleIdx++)
 			{
 				if (ensureMsgf(MuscleActivationElement[MuscleIdx].Num() == FiberDirectionMatrix[MuscleIdx].Num(),
 					TEXT("MuscleActivationElement[%d].Num() = %d, not equal to FiberDirectionMatrix[%d].Num() = %d"), MuscleIdx, MuscleActivationElement[MuscleIdx].Num(), MuscleIdx, FiberDirectionMatrix[MuscleIdx].Num()))
 				{
-					//Infer activation
-					float CurrentFiberLengthScale = (InParticles.X(OriginInsertionPair[MuscleIdx][0]) - InParticles.X(OriginInsertionPair[MuscleIdx][1])).Size() / OriginInsertionRestLength[MuscleIdx];
-					AverageFiberLengthScale += CurrentFiberLengthScale;
-					Activation[MuscleIdx] = CurrentFiberLengthScale * CurrentFiberLengthScale;
+					//update origin/insertion length
+					FiberLengthRatio[MuscleIdx] = (InParticles.X(OriginInsertionPair[MuscleIdx][0]) - InParticles.X(OriginInsertionPair[MuscleIdx][1])).Size() / OriginInsertionRestLength[MuscleIdx];
 				}
 			}
 		}
@@ -77,18 +74,29 @@ namespace Chaos::Softs
 				{
 					for (int32 ElemIdx = 0; ElemIdx < MuscleActivationElement[MuscleIdx].Num(); ElemIdx++)
 					{
-						Constraints.ModifyDmInverseFromFiberLength(MuscleActivationElement[MuscleIdx][ElemIdx], Activation[MuscleIdx], FiberDirectionMatrix[MuscleIdx][ElemIdx], ContractionVolumeScale[MuscleIdx][ElemIdx]);
+						Constraints.ModifyDmInverseFromFiberLength(MuscleActivationElement[MuscleIdx][ElemIdx], FiberLengthRatio[MuscleIdx] * FiberLengthRatio[MuscleIdx], FiberDirectionMatrix[MuscleIdx][ElemIdx], ContractionVolumeScale[MuscleIdx][ElemIdx]);
 					}
 				}
 			}
 		}
-		
+
+		int32 NumMuscles() { return MuscleActivationElement.Num(); };
+		int32 GetMuscleVertexOffset(int32 MuscleIndex) { return MuscleVertexOffset[MuscleIndex]; };
+		int32 GetMuscleVertexCount(int32 MuscleIndex) { return MuscleVertexCount[MuscleIndex]; };
+
+		/* returns muscle activation in [0,1]. max muscle activation 1 at 0.75 fiber length ratio or less */
+		float GetMuscleActivation(int32 MuscleIndex) { return FMath::Max(FMath::Min(4.f * (1.f - FiberLengthRatio[MuscleIndex]), 1), 0); };
+
+	private:	
 		TArray<TArray<int32>> MuscleActivationElement;
 		TArray<FIntVector2> OriginInsertionPair;
 		TArray<float> OriginInsertionRestLength;
-		TArray<float> Activation;
+		TArray<float> FiberLengthRatio;
 		TArray<TArray<Chaos::PMatrix33d>> FiberDirectionMatrix;
 		TArray<TArray<float>> ContractionVolumeScale;
+
+		TArray<int32> MuscleVertexOffset;
+		TArray<int32> MuscleVertexCount;
 	};
 
 

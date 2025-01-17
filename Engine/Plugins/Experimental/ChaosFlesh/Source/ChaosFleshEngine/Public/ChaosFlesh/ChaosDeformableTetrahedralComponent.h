@@ -114,7 +114,8 @@ public:
 	/** Simulation Interface */
 	virtual FThreadingProxy* NewProxy() override;
 	virtual FDataMapValue NewDeformableData() override;
-	virtual void UpdateFromSimulation(const FDataMapValue* SimualtionBuffer) override;
+	virtual void UpdateFromSimulation(const FDataMapValue* SimulationBuffer) override;
+	virtual FDataMapValue WriteRestartDataToSimulation() override;
 
 	/** RestCollection */
 	UFUNCTION(BlueprintCallable, Category = "Physics")

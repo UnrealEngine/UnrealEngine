@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -90,6 +90,9 @@ public:
 
 	/** Read all the data from the simulation proxies and write the result onto the interfaces (received from PT->GT) */
 	void WriteSimulationInterfaces(const float DeltaTime, const bool bAsyncTask);
+
+	/** Read the restart data and Write it to the simulation proxies (to be send from GT->PT) */
+	void ReadRestartData();
 
 	/** Init all the simulation interfaces*/
 	void InitSimulationInterfaces();

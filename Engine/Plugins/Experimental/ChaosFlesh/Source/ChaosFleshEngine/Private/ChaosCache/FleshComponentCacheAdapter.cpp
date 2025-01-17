@@ -98,7 +98,7 @@ namespace Chaos
 					FScopedUsdAllocs UsdAllocs; // Use USD memory allocator
 
 					FPrimitiveStage& PrimitiveStage = PrimitiveStages.FindOrAdd(InComponent);
-					const FIntVector2 ParticleRange = GetParticleRange(InComponent, NumParticles);
+					const Chaos::FRange ParticleRange = GetParticleRange(InComponent, NumParticles);
 
 					// Update time range.
 					PrimitiveStage.MinTime = FMath::Min(InTime, PrimitiveStage.MinTime);
@@ -110,6 +110,16 @@ namespace Chaos
 						{
 							UE_LOG(LogChaosFleshCache, Error,
 								TEXT("Failed to write points '%s' at time %g to file: '%s'"),
+								*PrimitiveStage.PrimPath, InTime, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
+							return;
+						}
+
+						// Write muscle activation
+						const TArray<float> ParticleMuscleActivation = PhysicsThreadAccess.GetParticleMuscleActivation();
+						if (!UE::ChaosCachingUSD::WriteActivations(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, InTime, ParticleMuscleActivation, ParticleRange))
+						{
+							UE_LOG(LogChaosFleshCache, Error,
+								TEXT("Failed to write activations '%s' at time %g to file: '%s'"),
 								*PrimitiveStage.PrimPath, InTime, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
 							return;
 						}
@@ -170,7 +180,7 @@ namespace Chaos
 	}
 
 	void FFleshCacheAdapter::LoadCacheAtTime(UPrimitiveComponent* PrimitiveComponent, Chaos::FReal TargetTime, const int32 NumParticles, const bool bNeedsRange,
-		const TFunction<void(const int32, const int32, const FVector3f&, const FVector3f&)>& LoadFunction) const
+		const TFunction<void(const int32, const int32, const FVector3f&, const FVector3f&, const float Activation)>& LoadFunction) const
 	{
 #if USE_USD_SDK && DO_USD_CACHING
 
@@ -178,12 +188,13 @@ namespace Chaos
 		if (PrimitiveStage.MonolithStage)
 		{
 			// GetParticleRange only called in play/record mode (not load), so PT only
-			const FIntVector2 ParticleRange = bNeedsRange ? GetParticleRange(PrimitiveComponent, NumParticles) : FIntVector2(0,NumParticles);
-			const int32 NumComponentParticles = ParticleRange[1];
+			const Chaos::FRange ParticleRange = bNeedsRange ? GetParticleRange(PrimitiveComponent, NumParticles) : Chaos::FRange(0,NumParticles);
+			const int32 NumComponentParticles = ParticleRange.Count;
 			
 			FScopedUsdAllocs UEAllocs; // Use USD memory allocator
 			pxr::VtArray<pxr::GfVec3f> Points0, Points1;
 			pxr::VtArray<pxr::GfVec3f> Vels0, Vels1;
+			pxr::VtArray<float> Activations0, Activations1;
 
 			double Prev = -TNumericLimits<double>::Max();
 			double Next = -TNumericLimits<double>::Max();
@@ -214,6 +225,13 @@ namespace Chaos
 				return;
 			}
 
+			// load muscle activation
+			if (!UE::ChaosCachingUSD::ReadMuscleActivation(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, Prev, Activations0) ||
+				Points0.size() != Activations0.size())
+			{
+				Activations0.assign(Points0.size(), -1.f);
+			}
+
 			int32 NumCachedParticles = static_cast<int32>(Points0.size());
 			if (NumCachedParticles > NumComponentParticles)
 			{
@@ -232,7 +250,7 @@ namespace Chaos
 					const pxr::GfVec3f& Pos = Points0.cdata()[CachedIndex];
 					const pxr::GfVec3f& Vel = Vels0.cdata()[CachedIndex];
 
-					LoadFunction(CachedIndex, ParticleRange[0], FVector3f(Pos[0], Pos[1], Pos[2]), FVector3f(Vel[0], Vel[1], Vel[2]));
+					LoadFunction(CachedIndex, ParticleRange.Start, FVector3f(Pos[0], Pos[1], Pos[2]), FVector3f(Vel[0], Vel[1], Vel[2]), Activations0.cdata()[CachedIndex]);
 				}
 				return;
 			}
@@ -246,6 +264,14 @@ namespace Chaos
 					*PrimitiveStage.PrimPath, Next, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
 				return;
 			}
+
+			// load muscle activation
+			if (!UE::ChaosCachingUSD::ReadMuscleActivation(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, Prev, Activations1) ||
+				Points1.size() != Activations1.size())
+			{
+				Activations1.assign(Points1.size(), -1.f);
+			}
+
 			double Duration = Next - Prev;
 			double Alpha = Duration > UE_SMALL_NUMBER ? (TargetTime - Prev) / Duration : 0.5;
 			for (int32 CachedIndex = 0; CachedIndex < NumCachedParticles; ++CachedIndex)
@@ -258,8 +284,8 @@ namespace Chaos
 				const pxr::GfVec3f& V1 = Vels1.cdata()[CachedIndex];
 				pxr::GfVec3f Pos = (1.0 - Alpha) * P0 + Alpha * P1;
 				pxr::GfVec3f Vel = (1.0 - Alpha) * V0 + Alpha * V1;
-				
-				LoadFunction(CachedIndex, ParticleRange[0], FVector3f(Pos[0], Pos[1], Pos[2]), FVector3f(Vel[0], Vel[1], Vel[2]));
+				float Activation = (1.0 - Alpha) * Activations0.cdata()[CachedIndex] + Alpha * Activations1.cdata()[CachedIndex];
+				LoadFunction(CachedIndex, ParticleRange.Start, FVector3f(Pos[0], Pos[1], Pos[2]), FVector3f(Vel[0], Vel[1], Vel[2]), Activation);
 			}
 		}
 	#endif
@@ -283,7 +309,7 @@ namespace Chaos
 				Softs::FPAndInvM* ParticlePAndInvMs = &Particles.PAndInvM(0);
 				
 				LoadCacheAtTime(InComponent, InTime, NumParticles, true, [&ParticleXs, &ParticleVs, &ParticleInvMs, &ParticlePAndInvMs](
-					const int32 ParticleIndex, const int32 ParticleOffset, const FVector3f& ParticlePosition, const FVector3f& ParticleVelocity)
+					const int32 ParticleIndex, const int32 ParticleOffset, const FVector3f& ParticlePosition, const FVector3f& ParticleVelocity, const float MuscleActivation)
 				{
 					const int32 GlobalIndex = ParticleIndex + ParticleOffset;
 					
@@ -300,8 +326,8 @@ namespace Chaos
 					{
 						if (const Chaos::Softs::FFleshThreadingProxy* Proxy = PhysicsProxy->As<Chaos::Softs::FFleshThreadingProxy>())
 						{
-							FIntVector2 ParticleRange = Proxy->GetSolverParticleRange();
-							Evolution->ActivateParticleRange(ParticleRange[0], false);
+							Chaos::FRange ParticleRange = Proxy->GetSolverParticleRange();
+							Evolution->ActivateParticleRange(ParticleRange.Start, false);
 						}
 					}
 				}
@@ -390,9 +416,9 @@ namespace Chaos
 		return nullptr;
 	}
 
-	FIntVector2 FFleshCacheAdapter::GetParticleRange(UPrimitiveComponent* InComponent, const int32 NumParticles)
+	Chaos::FRange FFleshCacheAdapter::GetParticleRange(UPrimitiveComponent* InComponent, const int32 NumParticles)
 	{
-		FIntVector2 ParticleRange(0, NumParticles);
+		Chaos::FRange ParticleRange(0, NumParticles);
 		if(InComponent)
 		{
 			if(UFleshComponent* FleshComp = CastChecked<UFleshComponent>(InComponent))
@@ -470,13 +496,14 @@ namespace Chaos
 			if (UFleshDynamicAsset* DynamicCollection = FleshComp->GetDynamicCollection())
 			{
 				TManagedArray<FVector3f>& DynamicVertex = DynamicCollection->GetPositions();
+				TManagedArray<float>& DynamicVertexActivation = DynamicCollection->GetActivations();
 				const int32 NumDynamicVertex = DynamicVertex.Num();
 
 				auto UEVertd = [](Chaos::FVec3 V) { return FVector3d(V.X, V.Y, V.Z); };
 				auto UEVertf = [](FVector3d V) { return FVector3f((float)V.X, (float)V.Y, (float)V.Z); };
-				
-				LoadCacheAtTime(InComponent, InTime, NumDynamicVertex, false, [&DynamicVertex, FleshComp, UEVertd, UEVertf](
-					const int32 ParticleIndex, const int32 ParticleOffset, const FVector3f& ParticlePosition, const FVector3f&)
+
+				LoadCacheAtTime(InComponent, InTime, NumDynamicVertex, false, [&DynamicVertex, &DynamicVertexActivation, FleshComp, UEVertd, UEVertf](
+					const int32 ParticleIndex, const int32 ParticleOffset, const FVector3f& ParticlePosition, const FVector3f&, const float& MuscleActivation)
 				{
 					const int32 GlobalIndex = ParticleIndex + ParticleOffset;
 
@@ -484,6 +511,7 @@ namespace Chaos
 					DynamicVertex[GlobalIndex] =
 									UEVertf(FleshComp->GetComponentTransform().InverseTransformPosition(
 										UEVertd(DynamicVertex[GlobalIndex])));
+					DynamicVertexActivation[GlobalIndex] = MuscleActivation;
 				});
 			}
 
@@ -692,17 +720,27 @@ namespace Chaos
 								FString UniqueCompName = FString::Printf(TEXT("%s_%d.%s"), *CompName, i++, *Ext);
 								UniqueFilePath = FPaths::Combine(CacheDir, UniqueCompName);
 							} while (PlatformFile.FileExists(*UniqueFilePath));
-
-							if (!PlatformFile.MoveFile(*UniqueFilePath, *PrimitiveStage.FilePath))
+							if (bRestartSimulation)
 							{
-								UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to rename file from '%s' to '%s'."), *PrimitiveStage.FilePath, *UniqueFilePath);
-								return false;
+								if (!PlatformFile.CopyFile(*UniqueFilePath, *PrimitiveStage.FilePath))
+								{
+									UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to copy file from '%s' to '%s'."), *PrimitiveStage.FilePath, *UniqueFilePath);
+									return false;
+								}
+							}
+							else
+							{
+								if (!PlatformFile.MoveFile(*UniqueFilePath, *PrimitiveStage.FilePath))
+								{
+									UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to rename file from '%s' to '%s'."), *PrimitiveStage.FilePath, *UniqueFilePath);
+									return false;
+								}
 							}
 						}
 					}
 					else
 					{
-						if (!PlatformFile.DeleteFile(*PrimitiveStage.FilePath))
+						if (!bRestartSimulation && !PlatformFile.DeleteFile(*PrimitiveStage.FilePath))
 						{
 							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to remove existing cache file: '%s'"), *PrimitiveStage.FilePath);
 							return false;
@@ -713,15 +751,31 @@ namespace Chaos
 					{
 						UE::ChaosCachingUSD::CloseStage(PrimitiveStage.MonolithStage);
 					}
-					if (!UE::ChaosCachingUSD::NewStage(PrimitiveStage.FilePath, PrimitiveStage.MonolithStage))
+					if (bRestartSimulation)
 					{
-						UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to create new USD file: '%s'"), *PrimitiveStage.FilePath);
-						return false;
+						if (!UE::ChaosCachingUSD::OpenStage(PrimitiveStage.FilePath, PrimitiveStage.MonolithStage))
+						{
+							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to read restart USD file: '%s'"), *PrimitiveStage.FilePath);
+							return false;
+						}
+						if (!UE::ChaosCachingUSD::DeletePointsInTimeRange(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, RestartTimeStart, RestartTimeEnd))
+						{
+							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to delete USD data in file: '%s', delete range: [%f, %f]"), *PrimitiveStage.FilePath, RestartTimeStart, RestartTimeEnd);
+							return false;
+						}
 					}
-					if (!UE::ChaosCachingUSD::WriteTetMesh(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, *RestCollection))
+					else
 					{
-						UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to write tetrahedron mesh '%s' to USD file: '%s'"), *PrimitiveStage.PrimPath, *PrimitiveStage.FilePath);
-						return false;
+						if (!UE::ChaosCachingUSD::NewStage(PrimitiveStage.FilePath, PrimitiveStage.MonolithStage))
+						{
+							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to create new USD file: '%s'"), *PrimitiveStage.FilePath);
+							return false;
+						}
+						if (!UE::ChaosCachingUSD::WriteTetMesh(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, *RestCollection))
+						{
+							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to write tetrahedron mesh '%s' to USD file: '%s'"), *PrimitiveStage.PrimPath, *PrimitiveStage.FilePath);
+							return false;
+						}
 					}
 				}
 

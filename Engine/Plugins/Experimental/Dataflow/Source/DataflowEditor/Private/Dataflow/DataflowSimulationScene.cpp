@@ -246,7 +246,10 @@ void FDataflowSimulationScene::UpdateSimulationCache(float& DeltaSeconds)
 		if(!bIsRecordingCache)
 		{
 			// Update the cached simulation at some point in time
-			CacheManager->SetStartTime(SimulationTime);
+			if (SimulationTime != CacheManager->StartTime)
+			{
+				CacheManager->SetStartTime(SimulationTime);
+			}
 		}
 		else
 		{

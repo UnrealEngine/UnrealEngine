@@ -5,7 +5,7 @@
 #include "UObject/ObjectMacros.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-
+#include "Chaos/Range.h"
 #include "ChaosDeformableSolverProxy.generated.h"
 
 /**
@@ -86,7 +86,7 @@ namespace Chaos::Softs
 
 		const FManagedArrayCollection& Rest;
 		FManagedArrayCollection Dynamic;
-		FIntVector2 SolverParticleRange = FIntVector2(0, 0);
+		Chaos::FRange SolverParticleRange = Chaos::FRange(0, 0);
 		ChaosDeformableSimSpace SimSpace = ChaosDeformableSimSpace::World;
 		bool bIsCached = false;
 
@@ -235,11 +235,10 @@ namespace Chaos::Softs
 
 		void SetSolverParticleRange(int32 InStart, int32 InRange)
 		{
-			SolverParticleRange[0] = InStart;
-			SolverParticleRange[1] = InRange;
+			SolverParticleRange = Chaos::FRange(InStart, InRange);
 		}
 
-		const FIntVector2& GetSolverParticleRange() const
+		const Chaos::FRange& GetSolverParticleRange() const
 		{
 			return SolverParticleRange;
 		}
@@ -346,5 +345,22 @@ namespace Chaos::Softs
 			FManagedArrayCollection Dynamic;
 		};
 
+		class FFleshRestartBuffer : public FThreadingProxy::FBuffer
+		{
+			typedef FThreadingProxy::FBuffer Super;
+
+		public:
+			typedef FFleshThreadingProxy Source;
+			FFleshRestartBuffer(const FManagedArrayCollection& InDynamicCollection,
+				const UObject* InOwner = nullptr)
+				: Super(InOwner, FFleshThreadingProxy::TypeName())
+			{
+				Dynamic.AddAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+				Dynamic.CopyMatchingAttributesFrom(InDynamicCollection);
+			}
+			virtual ~FFleshRestartBuffer() {}
+
+			FManagedArrayCollection Dynamic;
+		};
 	};
 }// namespace Chaos::Softs
