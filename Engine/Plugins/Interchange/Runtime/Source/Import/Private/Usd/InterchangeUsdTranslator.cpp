@@ -5,6 +5,7 @@
 #include "Objects/USDInfoCache.h"
 #include "Objects/USDSchemaTranslator.h"
 #include "UnrealUSDWrapper.h"
+#include "Usd/InterchangeUsdContext.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
 #include "USDGeomMeshConversion.h"
@@ -328,7 +329,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		// ReleaseSource() clears this member, once translation is complete.
 		UE::FUsdStage UsdStage;
 		TSharedPtr<FUsdSchemaTranslationContext> TranslationContext;
-		TSharedPtr<FUsdInfoCache> InfoCache;
+		FUsdInfoCache* InfoCache = nullptr;
 
 		// We store temp stages in here that we open in order to parse stuff inside of inactive variants of our main UsdStage.
 		// We do this because the payload data are retrieved concurrently, and toggling variants mutates the current stage.
@@ -1212,23 +1213,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		TranslationContext->PurposesToLoad = EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide;
 		TranslationContext->RenderContext = Settings.RenderContext;
 		TranslationContext->MaterialPurpose = Settings.MaterialPurpose;
-	}
-
-	void UInterchangeUSDTranslatorImpl::SetupInfoCache()
-	{
-		if (!ensure(TranslationContext))
-		{
-			return;
-		}
-
-		if (!InfoCache)
-		{
-			InfoCache = MakeShared<FUsdInfoCache>();
-		}
-
-		TranslationContext->UsdInfoCache = InfoCache.Get();
-
-		InfoCache->RebuildCacheForSubtrees({UE::FSdfPath::AbsoluteRootPath()}, *TranslationContext);
 	}
 
 	bool DecompressUSDZFileToTempFolder(const FString& InUSDZFilePath, FString& OutDecompressedUSDZRoot)
@@ -3193,7 +3177,6 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	{
 		return false;
 	}
-	ImplPtr->CurrentTrackSet = nullptr;
 
 	UInterchangeUsdTranslatorSettings* Settings = Cast<UInterchangeUsdTranslatorSettings>(GetSettings());
 	if (!Settings)
@@ -3201,70 +3184,121 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		return false;
 	}
 
-	FString FilePath = GetSourceData()->GetFilename();
-	if (!FPaths::FileExists(FilePath))
+	if (!SourceData)
 	{
 		return false;
 	}
 
-	// If we're provided a USDZ path, for now we will decompress it into a temp dir and redirect our paths.
-	//
-	// This is mainly because the texture factories must receive a simple file path in order to produce the
-	// their payloads. It's not practical to make them handle USDZ files, and it's not yet possible
-	// to provide them with raw binary buffers directly either
-	if (FString DecompressedUSDZRoot; DecompressUSDZFileToTempFolder(FilePath, DecompressedUSDZRoot))
+	// Setup context
+	UObject* ContextObject = SourceData->GetContextObjectByTag(UE::Interchange::USD::USDContextTag);
+	UInterchangeUsdContext* Context = Cast<UInterchangeUsdContext>(ContextObject);
+	if (!Context)
 	{
-		ImplPtr->USDZFilePath = FilePath;
-		ImplPtr->DecompressedUSDZRoot = DecompressedUSDZRoot;
+		Context = NewObject<UInterchangeUsdContext>();
 
-		FilePath = DecompressedUSDZRoot;
+		ensureMsgf(
+			!ContextObject,
+			TEXT("Invalid ContextObject with tag '%s' will be removed and replaced with an UInterchangeUsdContext object"),
+			*UE::Interchange::USD::USDContextTag
+		);
+		SourceData->SetContextObjectByTag(UE::Interchange::USD::USDContextTag, Context);
 	}
 
-	// Import should always feel like it's directly from disk, so we ignore already loaded layers and stage cache
-	const bool bUseStageCache = false;
-	const bool bForceReloadLayersFromDisk = true;
-	ImplPtr->UsdStage = UnrealUSDWrapper::OpenStage(*FilePath, EUsdInitialLoadSet::LoadAll, bUseStageCache, bForceReloadLayersFromDisk);
-	if (!ImplPtr->UsdStage)
+	// Setup stage
+	FString USDZFilePath;
+	FString DecompressedUSDZRoot;
+	UE::FUsdStage StageToImport = Context->GetUsdStage();
 	{
-		return false;
-	}
-
-	// Apply stage settings
-	if (Settings)
-	{
-		// Apply coordinate system conversion to the stage if we have one
-		if (Settings->bOverrideStageOptions)
+		// Context didn't provide a stage: Try loading one from the provided file path
+		if (!StageToImport)
 		{
-			UsdUtils::SetUsdStageMetersPerUnit(ImplPtr->UsdStage, Settings->StageOptions.MetersPerUnit);
-			UsdUtils::SetUsdStageUpAxis(ImplPtr->UsdStage, Settings->StageOptions.UpAxis);
+			FString FilePath = SourceData->GetFilename();
+			if (!FPaths::FileExists(FilePath))
+			{
+				return false;
+			}
+
+			// If we're provided a USDZ path, for now we will decompress it into a temp dir and redirect our paths.
+			//
+			// This is mainly because the texture factories must receive a simple file path in order to produce the
+			// their payloads. It's not practical to make them handle USDZ files, and it's not yet possible
+			// to provide them with raw binary buffers directly either
+			if (DecompressUSDZFileToTempFolder(FilePath, DecompressedUSDZRoot))
+			{
+				USDZFilePath = FilePath;
+				FilePath = DecompressedUSDZRoot;
+			}
+
+			// Import should always feel like it's directly from disk, so we ignore already loaded layers and stage cache
+			const bool bUseStageCache = false;
+			const bool bForceReloadLayersFromDisk = true;
+			StageToImport = UnrealUSDWrapper::OpenStage(*FilePath, EUsdInitialLoadSet::LoadAll, bUseStageCache, bForceReloadLayersFromDisk);
 		}
 
-		ImplPtr->UsdStage.SetInterpolationType(Settings->InterpolationType);
+		if (!StageToImport)
+		{
+			return false;
+		}
+
+		if (Settings)
+		{
+			// Apply coordinate system conversion to the stage if we have one
+			if (Settings->bOverrideStageOptions)
+			{
+				UsdUtils::SetUsdStageMetersPerUnit(StageToImport, Settings->StageOptions.MetersPerUnit);
+				UsdUtils::SetUsdStageUpAxis(StageToImport, Settings->StageOptions.UpAxis);
+			}
+
+			StageToImport.SetInterpolationType(Settings->InterpolationType);
+		}
 	}
 
+	// Setup info cache
+	FUsdInfoCache* InfoCache = Context->GetInfoCache();
+	if (!InfoCache)
+	{
+		InfoCache = Context->CreateOwnedInfoCache();
+	}
+
+	// Fill in our context with our potentially-created-on-demand stage and info cache
+	ensure(Context->SetUsdStage(StageToImport));
+	Context->SetExternalInfoCache(*InfoCache);
+
+	// Setup impl
+	ImplPtr->UsdStage = StageToImport;
+	ImplPtr->InfoCache = InfoCache;
 	ImplPtr->SetupTranslationContext(*Settings);
-	ImplPtr->SetupInfoCache();
+	ImplPtr->TranslationContext->UsdInfoCache = ImplPtr->InfoCache;
+	ImplPtr->CurrentTrackSet = nullptr;
+	ImplPtr->USDZFilePath = USDZFilePath;
+	ImplPtr->DecompressedUSDZRoot = DecompressedUSDZRoot;
 
 	// Cache these so we don't have to keep converting these tokens over and over during translation
-	FUsdMeshConversionOptions& MeshOptions = ImplPtr->CachedMeshConversionOptions;
+	{
+		FUsdMeshConversionOptions& MeshOptions = ImplPtr->CachedMeshConversionOptions;
 
-	// We filter for this on the pipeline now
-	MeshOptions.PurposesToLoad = EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide;
+		// We filter for this on the pipeline now
+		MeshOptions.PurposesToLoad = EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide;
 
-	// TODO: Change FUsdMeshConversionOptions to not hold USD types directly, so we don't have to the conversion below everywhere.
-	// We can't use UsdToUnreal::ConvertToken() here because it returns a TUsdStore, and the template instantiation created in this module doesn't
-	// really do anything anyway as the module doesn't use IMPLEMENT_MODULE_USD!
-	// Luckily we can get around this here because pxr::TfToken doesn't allocate on its own: At most USD makes a copy of the string, which it should
-	// allocate/deallocate on its own allocator.
-	MeshOptions.RenderContext = Settings->RenderContext == UnrealIdentifiers::UniversalRenderContext
-									? pxr::UsdShadeTokens->universalRenderContext
-									: pxr::TfToken{TCHAR_TO_UTF8(*Settings->RenderContext.ToString())};
-	MeshOptions.MaterialPurpose = Settings->MaterialPurpose.IsNone() ? pxr::UsdShadeTokens->allPurpose
-																	 : pxr::TfToken{TCHAR_TO_UTF8(*Settings->MaterialPurpose.ToString())};
+		// TODO: Change FUsdMeshConversionOptions to not hold USD types directly, so we don't have to the conversion below everywhere.
+		// We can't use UsdToUnreal::ConvertToken() here because it returns a TUsdStore, and the template instantiation created in this module doesn't
+		// really do anything anyway as the module doesn't use IMPLEMENT_MODULE_USD!
+		// Luckily we can get around this here because pxr::TfToken doesn't allocate on its own: At most USD makes a copy of the string, which it
+		// should allocate/deallocate on its own allocator.
+		MeshOptions.RenderContext = Settings->RenderContext == UnrealIdentifiers::UniversalRenderContext
+										? pxr::UsdShadeTokens->universalRenderContext
+										: pxr::TfToken{TCHAR_TO_UTF8(*Settings->RenderContext.ToString())};
+		MeshOptions.MaterialPurpose = Settings->MaterialPurpose.IsNone() ? pxr::UsdShadeTokens->allPurpose
+																		 : pxr::TfToken{TCHAR_TO_UTF8(*Settings->MaterialPurpose.ToString())};
+	}
 
 	// Traverse stage and emit translated nodes
-	FTraversalInfo Info;
-	Traverse(ImplPtr->UsdStage.GetPseudoRoot(), *ImplPtr, NodeContainer, TranslatorSettings, Info);
+	{
+		ImplPtr->InfoCache->RebuildCacheForSubtrees({UE::FSdfPath::AbsoluteRootPath()}, *ImplPtr->TranslationContext);
+
+		FTraversalInfo Info;
+		Traverse(ImplPtr->UsdStage.GetPseudoRoot(), *ImplPtr, NodeContainer, TranslatorSettings, Info);
+	}
 
 	return true;
 #else
@@ -3282,7 +3316,7 @@ void UInterchangeUSDTranslator::ReleaseSource()
 
 	ImplPtr->TranslationContext.Reset();	// This holds a reference to the stage
 	ImplPtr->UsdStage = UE::FUsdStage{};
-	ImplPtr->InfoCache.Reset();
+	ImplPtr->InfoCache = nullptr;
 	ImplPtr->CurrentTrackSet = nullptr;
 
 	{

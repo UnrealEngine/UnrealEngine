@@ -6,6 +6,8 @@
 
 namespace UE::Interchange::USD
 {
+	const FString USDContextTag = TEXT("USD");
+
 	// Name of a custom attribute added to translated nodes to contain their geometry purpose (proxy, render, guide, etc.)
 	const FString GeometryPurposeIdentifier = TEXT("USD_Geometry_Purpose");
 

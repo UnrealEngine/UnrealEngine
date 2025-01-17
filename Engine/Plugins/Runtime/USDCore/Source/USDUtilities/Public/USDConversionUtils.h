@@ -120,6 +120,20 @@ namespace UsdUtils
 
 	USDUTILITIES_API int32 GetUsdStageNumFrames(const pxr::UsdStageRefPtr& Stage);
 
+	/**
+	 * Simple API to interact with the UsdUtils' singleton StageCache from modules not setup to interact with the USD SDK directly
+	 * like Interchange's Import module.
+	 *
+	 * Note: We do this instead of having a UsdStageCache wrapper type because when dealing with stage caches we are realistically going
+	 * to be using the UsdUtils' singleton instance. The wrapper types all *own* the USD version of their objects, and so having the
+	 * FUsdStageCache wrapper *refer* to an external, existing instance of the USD version of itself instead (the singleton instance)
+	 * would likely be very misleading and confusing.
+	 */
+	USDUTILITIES_API int64 GetUsdUtilsStageCacheStageId(const pxr::UsdStageRefPtr& Stage);
+	USDUTILITIES_API UE::FUsdStage FindUsdUtilsStageCacheStageId(int64 Id);
+	USDUTILITIES_API int64 InsertStageIntoUsdUtilsStageCache(const pxr::UsdStageRefPtr& Stage);
+	USDUTILITIES_API bool RemoveStageFromUsdUtilsStageCache(int64 StageId);
+
 	USDUTILITIES_API bool HasCompositionArcs(const pxr::UsdPrim& Prim);
 	USDUTILITIES_API bool HasCompositionArcs(const pxr::SdfPrimSpecHandle& PrimSpec);
 

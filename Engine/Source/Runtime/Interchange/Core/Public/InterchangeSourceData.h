@@ -22,18 +22,12 @@ UCLASS(BlueprintType, Blueprintable, MinimalAPI)
 class UInterchangeSourceData : public UObject
 {
 	 GENERATED_BODY()
-public:
-	UInterchangeSourceData()
-	{
-		Filename = TEXT("");
-		FileContentHashCache.Reset();
-	}
 
-	UInterchangeSourceData(FString InFilename)
-	{
-		SetFilename(InFilename);
-	}
-	
+public:
+	INTERCHANGECORE_API UInterchangeSourceData();
+
+	INTERCHANGECORE_API UInterchangeSourceData(FString InFilename);
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
 	FORCEINLINE FString GetFilename() const
 	{
@@ -81,17 +75,20 @@ public:
 		return FString();
 	}
 
-private:
-	void ComputeFileContentHashCache() const
-	{
-		FileContentHashCache.Reset();
-		if (!Filename.IsEmpty())
-		{
-			// @todo : this is slow and not multi-threaded.  Use FXxHash64::HashBufferChunked instead?
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
+	INTERCHANGECORE_API UObject* GetContextObjectByTag(const FString& Tag) const;
 
-			FileContentHashCache = FMD5Hash::HashFile(*Filename);
-		}
-	}
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
+	INTERCHANGECORE_API void SetContextObjectByTag(const FString& Tag, UObject* Object) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
+	INTERCHANGECORE_API TArray<FString> GetAllContextObjectTags() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
+	INTERCHANGECORE_API void RemoveAllContextObjects() const;
+
+private:
+	void INTERCHANGECORE_API ComputeFileContentHashCache() const;
 
 	UPROPERTY()
 	FString Filename;
@@ -103,4 +100,13 @@ private:
 	 * It also makes sure we do not waste CPU computing a cache in case no client uses GetFileContentHash().
 	 */
 	mutable TOptional<FMD5Hash> FileContentHashCache;
+
+	/**
+	 * UObjects that are accessible by the translators, pipelines, and the caller of the Interchange import.
+	 *
+	 * Use this to transmit additional information that is beneficial to reuse but can't be serialized, such as
+	 * external SDK memory objects, external assets, or large cached data.
+	 */
+	UPROPERTY()
+	mutable TMap<FString, TObjectPtr<UObject>> ContextObjectsByTag;
 };

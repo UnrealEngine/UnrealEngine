@@ -69,6 +69,7 @@
 #include "pxr/usd/usd/primCompositionQuery.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usd/stageCache.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/camera.h"
 #include "pxr/usd/usdGeom/gprim.h"
@@ -89,6 +90,7 @@
 #include "pxr/usd/usdSkel/cache.h"
 #include "pxr/usd/usdSkel/root.h"
 #include "pxr/usd/usdSkel/skeletonQuery.h"
+#include "pxr/usd/usdUtils/stageCache.h"
 #include "pxr/usd/usdVol/openVDBAsset.h"
 #include "pxr/usd/usdVol/volume.h"
 #include "USDIncludesEnd.h"
@@ -412,6 +414,32 @@ int32 UsdUtils::GetUsdStageNumFrames(const pxr::UsdStageRefPtr& Stage)
 {
 	// USD time code range is inclusive on both ends
 	return Stage ? FMath::Abs(FMath::CeilToInt32(Stage->GetEndTimeCode()) - FMath::FloorToInt32(Stage->GetStartTimeCode()) + 1) : 0;
+}
+
+int64 UsdUtils::GetUsdUtilsStageCacheStageId(const pxr::UsdStageRefPtr& Stage)
+{
+	pxr::UsdStageCache& StageCache = pxr::UsdUtilsStageCache::Get();
+	pxr::UsdStageCache::Id Id = StageCache.GetId(Stage);
+	return Id.IsValid() ? Id.ToLongInt() : INDEX_NONE;
+}
+
+UE::FUsdStage UsdUtils::FindUsdUtilsStageCacheStageId(int64 Id)
+{
+	pxr::UsdStageCache& StageCache = pxr::UsdUtilsStageCache::Get();
+	pxr::UsdStageRefPtr Stage = StageCache.Find(pxr::UsdStageCache::Id::FromLongInt(Id));
+	return UE::FUsdStage{Stage};
+}
+
+int64 UsdUtils::InsertStageIntoUsdUtilsStageCache(const pxr::UsdStageRefPtr& Stage)
+{
+	pxr::UsdStageCache& StageCache = pxr::UsdUtilsStageCache::Get();
+	return StageCache.Insert(Stage).ToLongInt();
+}
+
+bool UsdUtils::RemoveStageFromUsdUtilsStageCache(int64 StageId)
+{
+	pxr::UsdStageCache& StageCache = pxr::UsdUtilsStageCache::Get();
+	return StageCache.Erase(pxr::UsdStageCache::Id::FromLongInt(StageId));
 }
 
 bool UsdUtils::HasCompositionArcs(const pxr::UsdPrim& Prim)
