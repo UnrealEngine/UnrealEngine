@@ -24,6 +24,15 @@
 
 namespace MIR = UE::MIR;
 
+static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
+	TEXT("r.Material.Translator.DebugDump"),
+	0,
+	TEXT("Whether the material translator should dump debug information about the translated module IR.\n")
+	TEXT("0 (Default): No debug dump generated.\n")
+	TEXT("1: Dump the material IR instructions to readable a human readable textual representation (to '{SavedDir}/Materials/IRDump.txt').\n")
+	TEXT("2: Everything above, plus dump the 'Uses' graph in Graphviz Dot syntax (to '{SavedDir}/Materials/IRDumpUseGraph.dot').\n"),
+	ECVF_RenderThreadSafe);
+
 struct FAnalysisContext
 {
 	UMaterialExpressionMaterialFunctionCall* Call{};
@@ -532,7 +541,12 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	Impl.Step_LinkInstructions();
 	Impl.Step_Finalize();
 
-	UE::MIR::DebugDumpIRUseGraph(*TargetModule);
+	// Dump debugging information if requested 
+	switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
+	{
+		case 2: UE::MIR::DebugDumpIRUseGraph(*TargetModule); // fallthrough
+		case 1: UE::MIR::DebugDumpIR(Material->GetFullName(), *TargetModule); // fallthrough
+	}
 
 	return true;
 }

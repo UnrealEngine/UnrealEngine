@@ -64,22 +64,22 @@ struct FType
 	// Returns whether this type is a texture.
 	bool IsTexture() const;
 
-	// Returns this type upcast this type to ArithmeticType if it is one. Otherwise it returns nullptr.
+	// Returns this type upcast this type to PrimitiveType if it is one, otherwise nullptr.
 	FPrimitiveTypePtr AsPrimitive() const;
 
-	// Returns this type upcast this type to ArithmeticType if it's a scalar. Otherwise it returns nullptr.
+	// Returns this type upcast this type to PrimitiveType if it's a scalar, otherwise nullptr.
 	FPrimitiveTypePtr AsScalar() const;
 
-	// Returns this type upcast this type to ArithmeticType if it's a vector. Otherwise it returns nullptr.
+	// Returns this type upcast this type to PrimitiveType if it's a vector, otherwise nullptr.
 	FPrimitiveTypePtr AsVector() const;
 
-	// Returns this type upcast this type to ArithmeticType if it's a matrix. Otherwise it returns nullptr.
+	// Returns this type upcast this type to PrimitiveType if it's a matrix, otherwise nullptr.
 	FPrimitiveTypePtr AsMatrix() const;
 
 	// Returns the this type name spelling (e.g. float4x4).
 	FStringView GetSpelling() const;
 	
-	//
+	// Returns this type cast as a FObjectPtr if it is one, otherwise nullptr.
 	FObjectTypePtr AsObject() const;
 
 	// Converts this type to a UE::Shader::EValueType.
