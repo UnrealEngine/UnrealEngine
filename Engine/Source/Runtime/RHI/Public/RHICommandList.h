@@ -1530,6 +1530,9 @@ private:
 	inline void PatchTransitionsInPlace(TArrayView<const FRHITransition*> Transitions);
 	inline void UpdateTrackedAccessInPlace(TArrayView<const FRHITransition*> Transitions);
 
+	// (NeedsAllPlanes) Resource needs tracking while it's transitioning in case a RenderPass queries its state between Begin and End
+	RHI_API static bool TrackTransitioningResource(const FRHITransitionCreateInfoData& TransitionCreateInfoData, const FRHITransitionInfo& TransitionInfo);
+
 protected:
 	inline void ResolveNopAccessInPlace(FRHIRenderPassInfo& InInfo);
 	inline void TrackNopAccess(const FRHIRenderPassInfo& InInfo);
