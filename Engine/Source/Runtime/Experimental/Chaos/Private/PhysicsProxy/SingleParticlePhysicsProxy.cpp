@@ -33,6 +33,13 @@ FAutoConsoleVariableRef CVar_SyncKinematicOnGameThread(TEXT("P.Chaos.SyncKinemat
 		"their kinematic target is set. Any other value (e.g. the default -1) means that the behavior is "
 		"determined on a per-object basis with the UpdateKinematicFromSimulation flag in BodyInstance."));
 
+static bool bPullPhysicsStateForceUpdateBounds = false;
+static FAutoConsoleVariableRef CVar_PullPhysicsStateForceUpdateBounds(
+	TEXT("P.Chaos.PullPhysicsStateForceUpdateBounds"),
+	bPullPhysicsStateForceUpdateBounds,
+	TEXT("If true, updates rigid particle bounds regardless of if X or R changed. The optimal setting is false.")
+);
+
 FSingleParticlePhysicsProxy::FSingleParticlePhysicsProxy(TUniquePtr<PARTICLE_TYPE>&& InParticle, FParticleHandle* InHandle, UObject* InOwner)
 	: IPhysicsProxyBase(EPhysicsProxyType::SingleParticleProxy, InOwner, MakeShared<FSingleParticleProxyTimestamp>())
 	, Particle(MoveTemp(InParticle))
@@ -287,6 +294,7 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 	Chaos::FPBDRigidParticle* Rigid = Particle ? Particle->CastToRigidParticle() : nullptr;
 	if(Rigid)
 	{
+		bool bNeedUpdateShapeBounds = bPullPhysicsStateForceUpdateBounds;
 		// Note that kinematics should either be updated here (following simulation), or when the
 		// kinematic target is set in FChaosEngineInterface::SetKinematicTarget_AssumesLocked If the
 		// logic in one place is changed, it should be checked in the other place too.
@@ -375,7 +383,8 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 						}
 					}
 
-					Rigid->SetX(Target, false);					
+					Rigid->SetX(Target, false);
+					bNeedUpdateShapeBounds = true;
 				}
 
 				if (const FQuat* Prev = LerpHelper(PullData.R, ProxyTimestamp->OverWriteR))
@@ -386,6 +395,7 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 						Target = InterpData->GetErrorR(*Alpha) * Target;
 					}
 					Rigid->SetR(Target, false);
+					bNeedUpdateShapeBounds = true;
 				}
 				
 #if CHAOS_DEBUG_DRAW
@@ -450,11 +460,13 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 				if (SolverSyncTimestamp >= ProxyTimestamp->OverWriteX.Timestamp)
 				{
 					Rigid->SetX(PullData.X, false);
+					bNeedUpdateShapeBounds = true;
 				}
 
 				if (SolverSyncTimestamp >= ProxyTimestamp->OverWriteR.Timestamp)
 				{
 					Rigid->SetR(PullData.R, false);
+					bNeedUpdateShapeBounds = true;
 				}
 			}
 
@@ -474,7 +486,10 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 			}
 		}
 		
-		Rigid->UpdateShapeBounds();
+		if (bNeedUpdateShapeBounds)
+		{
+			Rigid->UpdateShapeBounds();
+		}
 	}
 	return true;
 }
