@@ -848,6 +848,15 @@ namespace UnrealGameSync
 		private void StreamChanged()
 		{
 			_owner.StreamChanged(this);
+
+			// Reset the current CL we have synced and the current Code CL we have tracked 
+			// since these no longer are accurate now we are targetting a new stream
+			_workspace?.ModifyState(x =>
+			{
+				x.CurrentChangeNumber = -1;
+				x.CurrentCodeChangeNumber = -1;
+			});
+
 			/*
 			StatusPanel.SuspendDisplay();
 
@@ -4466,12 +4475,6 @@ namespace UnrealGameSync
 					{
 						StatusPanel.SuspendLayout();
 						StreamChanged();
-
-						// Reset the last code change we found when switching streams
-						_workspace.ModifyState(x =>
-						{
-							x.CurrentCodeChangeNumber = -1;
-						});
 
 						StatusPanel.ResumeLayout();
 					}
