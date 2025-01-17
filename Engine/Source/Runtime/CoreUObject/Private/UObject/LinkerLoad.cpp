@@ -172,6 +172,17 @@ static FAutoConsoleVariableRef CVarAllowCookedDataInEditorBuilds(
 	ECVF_Default
 );
 
+#if WITH_EDITOR
+// force the cvar value in HybridCookerEditor mode
+FDelayedAutoRegisterHelper GInitDevice(EDelayedRegisterRunPhase::IniSystemReady, []
+	{
+		if (IsRunningHybridCookedEditor())
+		{
+			GAllowCookedDataInEditorBuilds = 1;
+		}
+	});
+#endif
+
 int32 GSkipAsyncLoaderForCookedData = 0;
 static FAutoConsoleVariableRef CVarSkipAsyncLoaderForCookedData(
 	TEXT("cook.SkipAsyncLoaderForCookedData"),

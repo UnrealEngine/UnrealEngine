@@ -359,6 +359,7 @@ public class ModifyStageContext
 public class MakeCookedEditor : BuildCommand
 {
 	protected bool bIsCookedCooker;
+	protected bool bIsHybridCE;
 	protected FileReference ProjectFile;
 
 	protected ConfigHelper ConfigHelper;
@@ -376,6 +377,7 @@ public class MakeCookedEditor : BuildCommand
 		Logger.LogInformation("************************* MakeCookedEditor");
 
 		bIsCookedCooker = ParseParam("cookedcooker");
+		bIsHybridCE = ParseParam("hybridcookededitor");
 		ProjectFile = ParseProjectParam();
 
 		// set up config sections and the like
@@ -1161,7 +1163,7 @@ public class MakeCookedEditor : BuildCommand
 		// control the server/client taregts
 		Params.ServerCookedTargets.Clear();
 		Params.ClientCookedTargets.Clear();
-		List<TargetPlatformDescriptor> TargetPlatformList = new List<TargetPlatformDescriptor>() { new TargetPlatformDescriptor(Platform, TargetPlatformType) };
+		List<TargetPlatformDescriptor> TargetPlatformList = new List<TargetPlatformDescriptor>() { new TargetPlatformDescriptor(Platform, bIsHybridCE ? "Editor" : TargetPlatformType) };
 		if (bIsCookedCooker)
 		{
 			Params.EditorTargets.Add(TargetName);
@@ -1190,6 +1192,11 @@ public class MakeCookedEditor : BuildCommand
 		// put into the AssetRegistry, so by default the DLC cooker will skip them. this will make the DLC cooker reevaluate these pacakges
 		// and choose to cook them or not (generally for editoronly assets)
 		Params.AdditionalCookerOptions += " -DlcReevaluateUncookedAssets";
+
+		if (bIsHybridCE)
+		{
+			Params.AdditionalCookerOptions += " -hybridcookededitor";
+		}
 
 		string AssetRegistryCacheRootFolder = ParseParamValue("AssetRegistryCacheRootFolder", "");
 		if (!string.IsNullOrEmpty(AssetRegistryCacheRootFolder))

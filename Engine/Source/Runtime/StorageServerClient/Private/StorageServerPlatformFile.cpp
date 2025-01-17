@@ -63,6 +63,17 @@ DEFINE_LOG_CATEGORY_STATIC(LogStorageServerPlatformFile, Log, All);
 
 static FDateTime GAssumedImmutableTimeStamp = FDateTime::Now();
 
+// If this is set, then StorageServer will not be used for non-assets (OpenRead, etc is used for non-assets; assets are handled via the IoDispatcher)
+static bool GPreferLocalForNonAssets = false;
+static FAutoConsoleVariableRef CVarPreferCookedPackagesInEditor(
+	TEXT("s.PreferLocalForNonAssets"),
+	GPreferLocalForNonAssets,
+	TEXT("Set to true to look at the local file sytem for files before loading from StorageServer"),
+	ECVF_Default
+);
+
+
+
 FStorageServerFileSystemTOC::~FStorageServerFileSystemTOC()
 {
 	FWriteScopeLock _(TocLock);
@@ -961,6 +972,14 @@ FAnsiString FStorageServerPlatformFile::MakeBaseURI()
 
 bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) const
 {
+	// in the non-fully-cooked-editor, we only want to use zen store when we are using HybridCookedEditor mode
+#if WITH_EDITOR && !UE_IS_COOKED_EDITOR
+	if (!IsRunningHybridCookedEditor())
+	{
+		return false;
+	}
+#endif
+
 #if WITH_COTF
 	UE::Cook::ICookOnTheFlyModule& CookOnTheFlyModule = FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly"));
 	TSharedPtr<UE::Cook::ICookOnTheFlyServerConnection> DefaultConnection = CookOnTheFlyModule.GetDefaultServerConnection();
@@ -1033,6 +1052,12 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 
 bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 {
+	// hybrid cooked editor wants to load any local files when possible, instead of any potential non-assets that were imported with a zen store
+	if (IsRunningHybridCookedEditor())
+	{
+		GPreferLocalForNonAssets = 1;
+	}
+
 	LowerLevel = Inner;
 	if (HostAddrs.Num() > 0)
 	{
@@ -1315,6 +1340,16 @@ IFileHandle* FStorageServerPlatformFile::OpenRead(const TCHAR* Filename, bool bA
 {
 	TStringBuilder<1024> StorageServerFilename;
 
+	// if we prefer local files, look local before checking if the file is in the ServerToc
+	if (GPreferLocalForNonAssets && LowerLevel && IsNonServerFilenameAllowed(Filename))
+	{
+		IFileHandle* Handle = LowerLevel->OpenRead(Filename, bAllowWrite);
+		if (Handle != nullptr)
+		{
+			return Handle;
+		}
+	}	
+
 	if (MakeStorageServerPath(Filename, StorageServerFilename))
 	{
 		FIoChunkId FileChunkId;
@@ -1324,7 +1359,8 @@ IFileHandle* FStorageServerPlatformFile::OpenRead(const TCHAR* Filename, bool bA
 			return InternalOpenFile(FileChunkId, RawSize, Filename);
 		}
 	}
-	return (LowerLevel && IsNonServerFilenameAllowed(Filename)) ? LowerLevel->OpenRead(Filename, bAllowWrite) : nullptr;
+	// if we preferred Server over Local, look in local if Server failed
+	return (!GPreferLocalForNonAssets && LowerLevel && IsNonServerFilenameAllowed(Filename)) ? LowerLevel->OpenRead(Filename, bAllowWrite) : nullptr;
 }
 
 bool FStorageServerPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)

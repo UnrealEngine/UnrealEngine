@@ -39,7 +39,8 @@ public:
 
 	virtual FString PlatformName() const override
 	{
-		static FString CachedPlatformName = this->GetTargetPlatformSettings()->IniPlatformName() + TEXT("CookedEditor");
+		static bool bIsCookingForHybridCE = FParse::Param(FCommandLine::Get(), TEXT("hybridcookededitor"));
+		static FString CachedPlatformName = this->GetTargetPlatformSettings()->IniPlatformName() + (bIsCookingForHybridCE  ? TEXT("Editor") : TEXT("CookedEditor"));
 		return CachedPlatformName;
 	}
 

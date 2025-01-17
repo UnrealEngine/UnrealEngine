@@ -80,3 +80,41 @@ public class MacCookedCooker : MacPlatform
 	}
 
 }
+
+
+// Placeholders while we figure out hybrid cooked editor solution for cooking
+public class WindowsEditor : Win64Platform
+{
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return "WindowsEditor";
+	}
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "Editor");
+	}
+}
+
+public class LinuxEditor : GenericLinuxPlatform
+{
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return "LinuxEditor";
+	}
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "Editor");
+	}
+}
+
+public class MacEditor : MacPlatform
+{
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return "MacEditor";
+	}
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "Editor");
+	}
+}

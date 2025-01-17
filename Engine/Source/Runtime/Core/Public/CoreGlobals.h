@@ -239,7 +239,20 @@ extern CORE_API bool GFirstFrameIntraFrameDebugging;
 #if WITH_EDITOR
 extern CORE_API bool PRIVATE_GIsRunningCookCommandlet;
 extern CORE_API bool PRIVATE_GIsRunningDLCCookCommandlet;
+extern CORE_API bool PRIVATE_GIsRunningHybridCookedEditor;
 #endif
+
+/**
+ * Check if the editor is running in Hybrid Cooked Editor mode (where it can dynamically choose between cooked assets and uncooked files
+ */
+FORCEINLINE bool IsRunningHybridCookedEditor()
+{
+#if WITH_EDITOR
+	return PRIVATE_GIsRunningHybridCookedEditor;
+#else
+	return false;
+#endif
+}
 
 /**
 * Check to see if this executable is running a commandlet (custom command-line processing code in an editor-like environment)

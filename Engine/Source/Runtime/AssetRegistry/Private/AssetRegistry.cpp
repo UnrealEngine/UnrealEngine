@@ -6916,7 +6916,9 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 		{
 			// Update package data
 			FAssetPackageData* PackageData = State.CreateOrGetAssetPackageData(Result.PackageName);
+			FPackageName::EPackageLocationFilter OriginalLocation = PackageData->GetPackageLocation();
 			*PackageData = Result.PackageData;
+			PackageData->SetPackageLocation(FPackageName::EPackageLocationFilter(uint8(PackageData->GetPackageLocation()) | uint8(OriginalLocation)));
 		}
 
 		if (Result.bHasDependencyData)
