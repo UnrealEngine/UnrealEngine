@@ -97,7 +97,7 @@ public:
 		, _MinDesiredWidth(0.0f)
 		, _Justification(ETextJustify::Left)
 		, _KeyboardType(Keyboard_Default)
-		, _PreventThrottling(false)
+		, _PreventThrottling(true)
 	{}
 
 	/** The style used to draw this spinbox */
