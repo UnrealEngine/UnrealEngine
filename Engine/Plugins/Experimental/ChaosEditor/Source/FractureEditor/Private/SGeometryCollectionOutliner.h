@@ -330,6 +330,7 @@ public:
 	void SetComponents(const TArray<UGeometryCollectionComponent*>& InNewComponents);
 	void SetBoneSelection(UGeometryCollectionComponent* RootComponent, const TArray<int32>& InSelection, bool bClearCurrentSelection, int32 FocusBoneIdx = -1);
 	int32 GetBoneSelectionCount() const;
+	int32 GetBoneDisplayedCount() const;
 
 	void SetInitialDynamicState(int32 InDynamicState);
 	void SetAnchored(bool bAnchored);

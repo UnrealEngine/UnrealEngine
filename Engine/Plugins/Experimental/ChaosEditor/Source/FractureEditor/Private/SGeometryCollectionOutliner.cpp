@@ -546,6 +546,11 @@ int32 SGeometryCollectionOutliner::GetBoneSelectionCount() const
 	return TreeView->GetSelectedItems().Num();
 }
 
+int32 SGeometryCollectionOutliner::GetBoneDisplayedCount() const
+{
+	return TreeView->GetNumGeneratedChildren();
+}
+
 void SGeometryCollectionOutliner::SetBoneSelection(UGeometryCollectionComponent* RootComponent, const TArray<int32>& InSelection, bool bClearCurrentSelection, int32 FocusBoneIdx)
 {
 	TGuardValue<bool> ExternalSelectionGuard(bPerformingSelection, true);
