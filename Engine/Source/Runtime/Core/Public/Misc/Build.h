@@ -472,10 +472,10 @@
 #ifndef UE_IS_COOKED_EDITOR
 #define UE_IS_COOKED_EDITOR 0
 #endif
-// Controls whether to enable loading cooked packages from I/O store in editor builds. Defaults to WITH_EDITOR as we can now
-// load from IoStore without needing to stage an entire cooked build
+// Controls whether to enable loading cooked packages from I/O store in editor builds. Defaults to UE_IS_COOKED_EDITOR
+// but can be defined separately if needed
 #ifndef WITH_IOSTORE_IN_EDITOR
-#define WITH_IOSTORE_IN_EDITOR WITH_EDITOR
+#define WITH_IOSTORE_IN_EDITOR UE_IS_COOKED_EDITOR
 #endif
 
 // Controls if iostore will be forced on

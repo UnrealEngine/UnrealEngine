@@ -441,17 +441,6 @@ static FAutoConsoleVariableRef CVarAllowLoadingPackagesFromFileSystem(
 	ECVF_Default
 	);
 
-// In editor builds, for packages that are both local and in zenstore, do we prefer uncooked (local) or cooked (zenstore) packages
-static bool GPreferCookedPackagesInEditor = false;
-static FAutoConsoleVariableRef CVarPreferCookedPackagesInEditor(
-	TEXT("s.PreferCookedPackagesInEditor"),
-	GPreferCookedPackagesInEditor,
-	TEXT("In editor builds, for packages that are both local and in zenstore, do we prefer uncooked (local) or cooked (zenstore) packages"),
-	ECVF_Default
-);
-
-
-
 #if WITH_EDITOR
 // This is important for the editor because the linker can end up recreating missing exports from its CreateImport function.
 // If we don't put the package in the zenloader loading queue, we can be left with objects in a RF_NeedLoad state that will never be actually loaded.
@@ -3999,19 +3988,11 @@ public:
 
 private:
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT || WITH_EDITOR
-	bool GetLinkerLoadInformationAndReturnIfRequired(FName& InOutPackageNameToLoad, FName& InOutUPackageName, FPackagePath& InOutPackagePath)
+	bool TryGetPackagePathFromFileSystem(FName& PackageNameToLoad, FName& UPackageName, FPackagePath& OutPackagePath)
 	{
 		// If disabling loading from the file system in a shipping/test build and we are not the Editor avoid doing this look-up
 		// As this can be expensive to call and can cause contention on the GameThread and ASyncLoadingThread
 		if (!GAllowLoadingPackageFromFileSystemInShipping && !WITH_EDITOR && (UE_BUILD_SHIPPING || UE_BUILD_TEST))
-		{
-			return false;
-		}
-
-		bool bExistsInIoStore = FIoDispatcher::Get().DoesChunkExist(CreatePackageDataChunkId(FPackageId::FromName(InOutPackagePath.GetPackageFName())));
-		// if we prefer cooked packages in the editor, then we don't want to use the linkerload version
-		// NOTE that we won't have fixed up the FNames, but if we aren't using linkerloads, it shouldn't matter
-		if (bExistsInIoStore && GIsEditor && GPreferCookedPackagesInEditor)
 		{
 			return false;
 		}
@@ -4027,24 +4008,19 @@ private:
 		constexpr bool bMatchCaseOnDisk = false;
 #endif
 
-		// make sure the package is available in filesystem
-		bool bExistsInFileSystem = false;
-		if (!InOutPackageNameToLoad.IsNone() &&
-			FPackageName::DoesPackageExistEx(InOutPackagePath, FPackageName::EPackageLocationFilter::FileSystem,
-				bMatchCaseOnDisk, &InOutPackagePath) != FPackageName::EPackageLocationFilter::None)
+		if (!PackageNameToLoad.IsNone() &&
+			FPackageName::DoesPackageExistEx(OutPackagePath, FPackageName::EPackageLocationFilter::FileSystem,
+				bMatchCaseOnDisk, &OutPackagePath) != FPackageName::EPackageLocationFilter::None)
 		{
-			bExistsInFileSystem = true;
-
-			FName CaseCorrectedPackageName = InOutPackagePath.GetPackageFName();
-			if (InOutPackageNameToLoad == InOutUPackageName)
+			FName CaseCorrectedPackageName = OutPackagePath.GetPackageFName();
+			if (PackageNameToLoad == UPackageName)
 			{
-				InOutUPackageName = CaseCorrectedPackageName;
+				UPackageName = CaseCorrectedPackageName;
 			}
-			InOutPackageNameToLoad = CaseCorrectedPackageName;
+			PackageNameToLoad = CaseCorrectedPackageName;
+			return true;
 		}
-
-		// if we prefer uncooked in the editor, then load from filesystem if it's there
-		return bExistsInFileSystem;
+		return false;
 	}
 #endif
 
@@ -4434,12 +4410,6 @@ void FAsyncLoadingThread2::InitializeLoading()
 		ParsePackageNames(VerbosePackageNamesString, GAsyncLoading2_VerbosePackageIds);
 		ParsePackageNames(DebugPackageNamesString, GAsyncLoading2_VerbosePackageIds);
 		GAsyncLoading2_VerboseLogFilter = GAsyncLoading2_VerbosePackageIds.Num() > 0 ? 1 : 2;
-
-		// force allowing cooked packages in hybrid cooked editor mode
-		if (IsRunningHybridCookedEditor())
-		{
-			GPreferCookedPackagesInEditor = true;
-		}
 	}
 
 	FileOpenLogWrapper = (FPlatformFileOpenLog*)(FPlatformFileManager::Get().FindPlatformFile(FPlatformFileOpenLog::GetTypeName()));
@@ -4875,7 +4845,7 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT
 			FPackagePath::TryFromPackageName(PackageNameToLoad, Request.PackagePath);
 
-			// Lookup if we have the package in the importstore already to avoid expensive calls in GetLinkerLoadInformationAndReturnIfRequired
+			// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
 			if (FLoadedPackageRef* PackageRef = GlobalImportStore.FindPackageRef(PackageIdToLoad))
 			{
 				if (!PackageRef->HasErrors())
@@ -4885,14 +4855,10 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 					PackageStatus = EPackageStoreEntryStatus::Ok;
 				}
 			}
-			else
+			else if (TryGetPackagePathFromFileSystem(PackageNameToLoad, UPackageName, Request.PackagePath))
 			{
-				// update some package names, and if linker loads are required, disable zen
-				if (GetLinkerLoadInformationAndReturnIfRequired(PackageNameToLoad, UPackageName, Request.PackagePath))
-				{
-					bIsZenPackage = false;
-					PackageStatus = EPackageStoreEntryStatus::Ok;
-				}
+				bIsZenPackage = false;
+				PackageStatus = EPackageStoreEntryStatus::Ok;
 			}
 #endif
 
@@ -5534,11 +5500,10 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT || WITH_EDITOR
 		bool bIsZenPackage = true;
 		bool bIsZenPackageImport = true;
-		bool bIsOnlyOnFileSystem = false;
 		FPackagePath::TryFromPackageName(ImportedPackageNameToLoad, ImportedPackagePath);
 		bIsZenPackage = !LinkerLoadState.IsSet();
 
-		// Lookup if we have the package in the importstore already to avoid expensive calls in GetLinkerLoadInformationAndReturnIfRequired
+		// Lookup if we have the package in the importstore already to avoid expensive calls in TryGetPackagePathFromFileSystem
 		if (FLoadedPackageRef* PackageRef = AsyncLoadingThread.GlobalImportStore.FindPackageRef(ImportedPackageId))
 		{
 			if (!PackageRef->HasErrors())
@@ -5548,14 +5513,10 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 				ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
 			}
 		}
-		else
+		else if (AsyncLoadingThread.TryGetPackagePathFromFileSystem(ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackagePath))
 		{
-			// update some package names, and if linker loads are required, disable zen
-			if (AsyncLoadingThread.GetLinkerLoadInformationAndReturnIfRequired(ImportedPackageNameToLoad, ImportedPackageUPackageName, ImportedPackagePath))
-			{
-				bIsZenPackageImport = false;
-				ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
-			}
+			bIsZenPackageImport = false;
+			ImportedPackageStatus = EPackageStoreEntryStatus::Ok;
 		}
 #else
 		constexpr bool bIsZenPackage = true;

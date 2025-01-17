@@ -1950,18 +1950,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		GShouldEmitVerboseNamedEvents = true;
 	}
 
-#if WITH_EDITOR
-	FString RunToken;
-	// we are running in HybridCookedEditor if it's on the commandline, and we aren't cooking in hybridce mode
-	// (if we are cooking then we don't want to load cooked data, but -hybridcookededitor is still on the commandline 
-	// because we need to modify the platform name from <Plat>CookedEditor to <Plat>Editor based on the param)
-	if (FParse::Param(CmdLine, TEXT("hybridcookededitor")) && 
-		(!FParse::Value(CmdLine, TEXT("-run="), RunToken) || RunToken != TEXT("Cook")))
-	{
-		PRIVATE_GIsRunningHybridCookedEditor = true;
-	}
-#endif
-
 	// Set the flag for whether we've build DebugGame instead of Development. The engine does not know this (whereas the launch module does) because it is always built in development.
 #if UE_BUILD_DEVELOPMENT && defined(UE_BUILD_DEVELOPMENT_WITH_DEBUGGAME) && UE_BUILD_DEVELOPMENT_WITH_DEBUGGAME
 	FApp::SetDebugGame(true);
