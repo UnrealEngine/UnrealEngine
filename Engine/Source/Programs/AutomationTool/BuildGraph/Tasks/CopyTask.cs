@@ -190,7 +190,7 @@ namespace AutomationTool.Tasks
 				}
 				if (filteredTargetToSourceFile.Count == 0)
 				{
-					Logger.LogWarning("All files already exist, exiting early.");
+					Logger.LogInformation("All files already exist, exiting early.");
 					return;
 				}
 				targetFileToSourceFile = filteredTargetToSourceFile;
