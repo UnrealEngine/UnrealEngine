@@ -180,7 +180,7 @@ void FFastBuildJobProcessor::MonitorFastBuildProcess()
 	}
 }
 
-void FFastBuildJobProcessor::WriteScriptFileToDisk(const TArray<FTask*>& PendingTasks, const FString& ScriptFilename, const FString& WorkerName) const
+void FFastBuildJobProcessor::WriteScriptFileToDisk(const TArray<FDistributedBuildTask*>& PendingTasks, const FString& ScriptFilename, const FString& WorkerName) const
 {
 	// Create the FASTBuild script file.
 	TUniquePtr<FArchive> ScriptFile(FastBuildUtilities::CreateFileHelper(ScriptFilename));
@@ -189,7 +189,7 @@ void FFastBuildJobProcessor::WriteScriptFileToDisk(const TArray<FTask*>& Pending
 		FastBuildUtilities::FASTBuildWriteScriptFileHeader(PendingTasks, *ScriptFile, WorkerName);
 		
 		// Write the task line for each shader batch
-		for (const FTask* CompilationTask : PendingTasks)
+		for (const FDistributedBuildTask* CompilationTask : PendingTasks)
 		{
 			FString WorkerAbsoluteDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*ControllerModule.GetWorkingDirectory());
 			FPaths::NormalizeDirectoryName(WorkerAbsoluteDirectory);
@@ -219,7 +219,7 @@ void FFastBuildJobProcessor::WriteScriptFileToDisk(const TArray<FTask*>& Pending
         );
 		ScriptFile->Serialize((void*)StringCast<ANSICHAR>(*AliasBuildTargetOpen, AliasBuildTargetOpen.Len()).Get(), sizeof(ANSICHAR) * AliasBuildTargetOpen.Len());
 
-		for (FTask* CompilationTask : PendingTasks)
+		for (FDistributedBuildTask* CompilationTask : PendingTasks)
 		{
 			const FString TargetExport = FString::Printf(TEXT("'ShaderBatch-%d', "), CompilationTask->ID);
 			ScriptFile->Serialize((void*)StringCast<ANSICHAR>(*TargetExport, TargetExport.Len()).Get(), sizeof(ANSICHAR) * TargetExport.Len());
@@ -245,8 +245,8 @@ void FFastBuildJobProcessor::SubmitPendingJobs()
 		return;
 	}
 
-	TArray<FTask*> TasksToSubmit;
-	FTask* PendingTask = nullptr;
+	TArray<FDistributedBuildTask*> TasksToSubmit;
+	FDistributedBuildTask* PendingTask = nullptr;
 	{
 		FScopeLock Lock(ControllerModule.GetTasksCS());
 		while (ControllerModule.AreTasksPending())
@@ -289,9 +289,9 @@ void FFastBuildJobProcessor::GatherBuildResults() const
 	IFileManager& FileManager = IFileManager::Get();
 	
 	TArray<uint32> CompletedTasks;
-	for (const TPair<uint32, FTask*>& DispatchedTaskEntry : ControllerModule.GetDispatchedTasks())
+	for (const TPair<uint32, FDistributedBuildTask*>& DispatchedTaskEntry : ControllerModule.GetDispatchedTasks())
 	{
-		FTask* CompileTask = DispatchedTaskEntry.Value;
+		FDistributedBuildTask* CompileTask = DispatchedTaskEntry.Value;
 
 		constexpr uint64 VersionAndFileSizeSize = sizeof(uint32) + sizeof(uint64);	
 		if (PlatformFile.FileExists(*CompileTask->CommandData.OutputFileName) &&

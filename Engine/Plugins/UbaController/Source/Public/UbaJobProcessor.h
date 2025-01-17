@@ -10,7 +10,7 @@
 
 class FUbaControllerModule;
 class FUbaHordeAgentManager;
-struct FTask;
+struct FDistributedBuildTask;
 
 class FUbaJobProcessor : public FRunnable, public TSharedFromThis<FUbaJobProcessor>
 {
@@ -27,9 +27,9 @@ public:
 	
 	/** Creates the threads and starts the main loop */
 	void StartThread();
-	bool ProcessOutputFile(FTask* CompileTask);
+	bool ProcessOutputFile(FDistributedBuildTask* CompileTask);
 
-	void HandleUbaJobFinished(FTask* CompileTask);
+	void HandleUbaJobFinished(FDistributedBuildTask* CompileTask);
 
 	/** Used to know when this thread has finished the main loop */
 	bool IsWorkDone() const { return bIsWorkDone;};
@@ -43,7 +43,7 @@ public:
 private:
 
 	void CalculateKnownInputs();
-	void RunTaskWithUba(FTask* Task);
+	void RunTaskWithUba(FDistributedBuildTask* Task);
 
 	void StartUba();
 	void ShutDownUba();

@@ -313,12 +313,12 @@ void FXGEControllerModule::ShutdownModule()
 		// Cancel any remaining tasks
 		for (auto Iter = DispatchedTasks.CreateIterator(); Iter; ++Iter)
 		{
-			FTask* Task = Iter.Value();
+			FDistributedBuildTask* Task = Iter.Value();
 			Task->Cancel();
 			delete Task;
 		}
 
-		FTask* Task;
+		FDistributedBuildTask* Task;
 		while (PendingTasks.Dequeue(Task))
 		{
 			Task->Cancel();
@@ -454,7 +454,7 @@ void FXGEControllerModule::WriteOutThreadProc()
 				break;
 
 			// Take one task from the pending queue.
-			FTask* Task = nullptr;
+			FDistributedBuildTask* Task = nullptr;
 			{
 				FScopeLock Lock(TasksCS);
 				PendingTasks.Dequeue(Task);
@@ -546,7 +546,7 @@ void FXGEControllerModule::ReadBackThreadProc()
 
 			// We've read a completed task response from the controller.
 			// Find the task in the map and complete the promise.
-			FTask* Task;
+			FDistributedBuildTask* Task;
 			{
 				FScopeLock Lock(TasksCS);
 				Task = DispatchedTasks.FindAndRemoveChecked(CompletedTaskResponse.ID);
@@ -576,7 +576,7 @@ TFuture<FDistributedBuildTaskResult> FXGEControllerModule::EnqueueTask(const FTa
 	TFuture<FDistributedBuildTaskResult> Future = Promise.GetFuture();
 
 	// Enqueue the new task
-	FTask* Task = new FTask(NextTaskID.Increment(), CommandData, MoveTemp(Promise));
+	FDistributedBuildTask* Task = new FDistributedBuildTask(NextTaskID.Increment(), CommandData, MoveTemp(Promise));
 	{
 		FScopeLock Lock(TasksCS);
 		PendingTasks.Enqueue(Task);

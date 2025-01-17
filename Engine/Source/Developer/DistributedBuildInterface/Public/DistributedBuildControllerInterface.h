@@ -31,13 +31,13 @@ struct FTaskCommandData
 	TArray<FString> AdditionalOutputFolders; // Optional additional folder(s) which task may write artifacts to
 };
 
-struct FTask
+struct FDistributedBuildTask
 {
 	uint32 ID;
 	FTaskCommandData CommandData;
 	TPromise<FDistributedBuildTaskResult> Promise;
 
-	FTask(uint32 ID, const FTaskCommandData& CommandData, TPromise<FDistributedBuildTaskResult>&& Promise)
+	FDistributedBuildTask(uint32 ID, const FTaskCommandData& CommandData, TPromise<FDistributedBuildTaskResult>&& Promise)
 		: ID(ID)
 		, CommandData(CommandData)
 		, Promise(MoveTemp(Promise))
@@ -62,6 +62,8 @@ struct FTask
 		Promise.SetValue(Result);
 	}
 };
+
+using FTask UE_DEPRECATED(5.6, "FTask from DistributedBUildControllerInterface.h has been renamed to FDistributedBuildTask in UE5.6") = FDistributedBuildTask;
 
 struct FTaskResponse
 {

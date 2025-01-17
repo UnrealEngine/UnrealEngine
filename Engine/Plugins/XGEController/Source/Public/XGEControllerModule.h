@@ -29,10 +29,10 @@ class FXGEControllerModule : public IDistributedBuildController
 	FCriticalSection* TasksCS;
 
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
-	TQueue<FTask*> PendingTasks;
+	TQueue<FDistributedBuildTask*> PendingTasks;
 
 	// Map of tasks dispatched to the controller and running within XGE, that have not yet finished.
-	TMap<uint32, FTask*> DispatchedTasks;
+	TMap<uint32, FDistributedBuildTask*> DispatchedTasks;
 
 	bool bShutdown;
 	bool bRestartWorker;

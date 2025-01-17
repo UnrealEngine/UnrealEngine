@@ -216,7 +216,7 @@ void FUbaControllerModule::ShutdownModule()
 			FPlatformProcess::ConditionalSleep([&](){ return JobDispatcherThread && JobDispatcherThread->IsWorkDone(); },0.1f);
 		}
 
-		FTask* Task;
+		FDistributedBuildTask* Task;
 		while (PendingRequestedCompilationTasks.Dequeue(Task))
 		{
 			Task->Cancel();
@@ -278,7 +278,7 @@ TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTa
 	TFuture<FDistributedBuildTaskResult> Future = Promise.GetFuture();
 
 	// Enqueue the new task
-	FTask* Task = new FTask(NextTaskID++, CommandData, MoveTemp(Promise));
+	FDistributedBuildTask* Task = new FDistributedBuildTask(NextTaskID++, CommandData, MoveTemp(Promise));
 	{
 		PendingRequestedCompilationTasks.Enqueue(Task);
 	}
@@ -293,7 +293,7 @@ bool FUbaControllerModule::PollStats(FDistributedBuildStats& OutStats)
 	return JobDispatcherThread != nullptr && JobDispatcherThread->PollStats(OutStats);
 }
 
-void FUbaControllerModule::ReportJobProcessed(const FTaskResponse& InTaskResponse, FTask* CompileTask)
+void FUbaControllerModule::ReportJobProcessed(const FTaskResponse& InTaskResponse, FDistributedBuildTask* CompileTask)
 {
 	if (CompileTask)
 	{

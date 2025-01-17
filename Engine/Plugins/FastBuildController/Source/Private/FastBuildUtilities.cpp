@@ -151,7 +151,7 @@ void FastBuildUtilities::WritePlatformCompilerDependenciesToFile(FArchive& Scrip
 	}
 }
 
-void FastBuildUtilities::WriteDependenciesForShaderToScript(const TArray<FTask*>& InCompilationTasks, FArchive& ScriptFile)
+void FastBuildUtilities::WriteDependenciesForShaderToScript(const TArray<FDistributedBuildTask*>& InCompilationTasks, FArchive& ScriptFile)
 {
 	TArray<FString> FullUniqueDependenciesArray;
 	if (FASTBuildControllerUtilitiesVariables::SendAllPossibleShaderDependencies)
@@ -178,7 +178,7 @@ void FastBuildUtilities::WriteDependenciesForShaderToScript(const TArray<FTask*>
 	else
 	{
 		{
-			for (FTask* CompilationTask : InCompilationTasks)
+			for (FDistributedBuildTask* CompilationTask : InCompilationTasks)
 			{
 				for (const FString& Dependency : CompilationTask->CommandData.Dependencies)
 				{
@@ -229,7 +229,7 @@ void FastBuildUtilities::WriteDependenciesForShaderToScript(const TArray<FTask*>
 	}
 }
 
-void FastBuildUtilities::FASTBuildWriteScriptFileHeader(const TArray<FTask*>& InCompilationTasks, FArchive& ScriptFile, const FString& WorkerName)
+void FastBuildUtilities::FASTBuildWriteScriptFileHeader(const TArray<FDistributedBuildTask*>& InCompilationTasks, FArchive& ScriptFile, const FString& WorkerName)
 {	
 	static constexpr TCHAR HeaderTemplate[] =
 		TEXT("Settings" LINE_TERMINATOR_ANSI)

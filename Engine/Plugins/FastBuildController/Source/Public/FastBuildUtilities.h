@@ -6,7 +6,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFile.h"
 
-struct FTask;
+struct FDistributedBuildTask;
 
 class FDependencyEnumerator : public IPlatformFile::FDirectoryVisitor
 {
@@ -74,7 +74,7 @@ class FastBuildUtilities
 {
 public:
 
-	static void FASTBuildWriteScriptFileHeader(const TArray<FTask*>& InCompilationTasks, FArchive& ScriptFile, const FString& WorkerName);
+	static void FASTBuildWriteScriptFileHeader(const TArray<FDistributedBuildTask*>& InCompilationTasks, FArchive& ScriptFile, const FString& WorkerName);
 	static FArchive* CreateFileHelper(const FString& InFileName);
 
 	static FString GetFastBuildExecutablePath();
@@ -86,5 +86,5 @@ protected:
 	static FString ReplaceEnvironmentVariablesInPath(const FString& ExtraFilePartialPath);
 	static void WriteDependenciesToFileUsingWildcardPath(FArchive& ScriptFile, FString ParsedPath);
 	static void WritePlatformCompilerDependenciesToFile(FArchive& ScriptFile);
-	static void WriteDependenciesForShaderToScript(const TArray<FTask*>& InCompilationTasks, FArchive& ScriptFile);
+	static void WriteDependenciesForShaderToScript(const TArray<FDistributedBuildTask*>& InCompilationTasks, FArchive& ScriptFile);
 };

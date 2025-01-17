@@ -28,7 +28,7 @@ public:
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
 	virtual bool PollStats(FDistributedBuildStats& OutStats) override;
 
-	void ReportJobProcessed(const FTaskResponse& InTaskResponse, FTask* CompileTask);
+	void ReportJobProcessed(const FTaskResponse& InTaskResponse, FDistributedBuildTask* CompileTask);
 	void CleanWorkingDirectory() const;
 
 	const FString& GetRootWorkingDirectory() const { return RootWorkingDirectory; }
@@ -38,7 +38,7 @@ public:
 	bool HasTasksDispatchedOrPending() const;
 
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
-	TQueue<FTask*, EQueueMode::Mpsc> PendingRequestedCompilationTasks;
+	TQueue<FDistributedBuildTask*, EQueueMode::Mpsc> PendingRequestedCompilationTasks;
 
 	static FString GetTempDir();
 

@@ -26,10 +26,10 @@ class FFastBuildControllerModule : public IDistributedBuildController
 	TSharedPtr<FCriticalSection> TasksCS;
 
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
-	TQueue<FTask*> PendingTasks;
+	TQueue<FDistributedBuildTask*> PendingTasks;
 
 	// Map of tasks dispatched to the controller and running within FastBuild, that have not yet finished.
-	TMap<uint32,FTask*> DispatchedTasks;
+	TMap<uint32, FDistributedBuildTask*> DispatchedTasks;
 
 	const FString RootWorkingDirectory;
 
@@ -61,13 +61,13 @@ public:
 	virtual FString CreateUniqueFilePath() override final;
 	virtual TFuture<FDistributedBuildTaskResult> EnqueueTask(const FTaskCommandData& CommandData) override final;
 
-	void EnqueueTask(FTask* Task);
-	FTask* DequeueTask();
+	void EnqueueTask(FDistributedBuildTask* Task);
+	FDistributedBuildTask* DequeueTask();
 
-	void RegisterDispatchedTask(FTask* DispatchedTask);
+	void RegisterDispatchedTask(FDistributedBuildTask* DispatchedTask);
 	void ReEnqueueDispatchedTasks();
 	void DeRegisterDispatchedTasks(const TArray<uint32>& InTasksID);
-	void ReportJobProcessed(FTask* CompletedTask, const FTaskResponse& InTaskResponse);
+	void ReportJobProcessed(FDistributedBuildTask* CompletedTask, const FTaskResponse& InTaskResponse);
 	
 	static FFastBuildControllerModule& Get();
 
@@ -97,7 +97,7 @@ public:
 
 	FString GetIntermediateShadersDirectory() const { return IntermediateShadersDirectory; }
 
-	const TMap<uint32, FTask*>& GetDispatchedTasks() const
+	const TMap<uint32, FDistributedBuildTask*>& GetDispatchedTasks() const
 	{
 		return DispatchedTasks;
 	}

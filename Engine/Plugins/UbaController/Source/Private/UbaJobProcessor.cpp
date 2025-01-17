@@ -247,7 +247,7 @@ void FUbaJobProcessor::CalculateKnownInputs()
 	KnownInputsBuffer.Add(0);
 }
 
-void FUbaJobProcessor::RunTaskWithUba(FTask* Task)
+void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 {
 	FTaskCommandData& Data = Task->CommandData;
 	SessionServer_RegisterNewFile(UbaSessionServer, TCHAR_TO_UBASTRING(*Data.InputFileName));
@@ -286,7 +286,7 @@ void FUbaJobProcessor::RunTaskWithUba(FTask* Task)
 		FUbaJobProcessor* Processor;
 		FString InputFile;
 		FString OutputFile;
-		FTask* Task;
+		FDistributedBuildTask* Task;
 	};
 
 	auto Info = new ExitedInfo;
@@ -578,7 +578,7 @@ void FUbaJobProcessor::StartThread()
 	Thread = FRunnableThread::Create(this, TEXT("UbaJobProcessor"), 0, TPri_SlightlyBelowNormal, FPlatformAffinity::GetPoolThreadMask());
 }
 
-bool FUbaJobProcessor::ProcessOutputFile(FTask* CompileTask)
+bool FUbaJobProcessor::ProcessOutputFile(FDistributedBuildTask* CompileTask)
 {
 	//TODO: This method is mostly taken from the other Distribution controllers
 	// As we get an explicit callback when the process ends, we should be able to simplify this to just check if the file exists
@@ -631,7 +631,7 @@ bool FUbaJobProcessor::ProcessOutputFile(FTask* CompileTask)
 	return true;
 }
 
-void FUbaJobProcessor::HandleUbaJobFinished(FTask* CompileTask)
+void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask)
 {
 	const bool bWasSuccessful = ProcessOutputFile(CompileTask);
 	if (!bWasSuccessful)
@@ -658,7 +658,7 @@ void FUbaJobProcessor::HandleTaskQueueUpdated(const FString& InputFileName)
 
 	while (true)
 	{
-		FTask* Task = nullptr;
+		FDistributedBuildTask* Task = nullptr;
 		if (!ControllerModule.PendingRequestedCompilationTasks.Dequeue(Task) || !Task)
 			break;
 		RunTaskWithUba(Task);
