@@ -739,6 +739,7 @@ struct FEventContext
 	bool bFileLoadedEventBroadcast = false;
 	bool bScanStartedEventBroadcast = false;
 	bool bHasSentFileLoadedEventBroadcast = false;
+	bool bKnownGathersCompleteEventBroadcast = false;
 
 	/** Remove all stored events */
 	void Clear();
