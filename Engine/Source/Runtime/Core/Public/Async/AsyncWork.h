@@ -363,6 +363,7 @@ protected:
 	void CheckIdle() const
 	{
 		check(WorkNotFinishedCounter.GetValue() == 0);
+		if (QueuedPool) FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		check(!QueuedPool);
 	}
 
