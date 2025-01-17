@@ -2767,7 +2767,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			// incremental cooks: if the generator is up to date, the incremental cook will explore the generator and
 			// all of its generated packages, but IterativeValidate will decide they need to be cooked and will queue
 			// them for cooking all at the same time.
-			TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData->GetParentGenerationHelper();
+			TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData->GetOrFindParentGenerationHelper();
 			if (!CookWorkerClient &&
 				(!ParentGenerationHelper || !ParentGenerationHelper->GetDirectorAPI().HasStartedQueueGeneratedPackages()))
 			{
