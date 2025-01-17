@@ -132,6 +132,7 @@ namespace PCGLog
 
 	namespace Settings
 	{
-		PCG_API void LogInvalidPreconfigurationWarning(const int32 PreconfigurationIndex, const FText& NodeTitle);
+		PCG_API void LogInvalidPreconfigurationWarning(int32 PreconfigurationIndex, const FText& NodeTitle);
+		PCG_API void LogInvalidConversionError(int32 PreconfigurationIndex, const FText& NodeTitle, const FText& Reason);
 	}
 }

@@ -77,6 +77,7 @@ FPCGConverterBase::FPCGConverterBase(UPCGGraph* InOutGraph)
 
 FPCGConverterBase::~FPCGConverterBase()
 {
+	// Implementation Note: Each converter should roll back any changes based on the step completed, if terminated early.
 #if WITH_EDITOR
 	if (bGraphIsDirty)
 	{
@@ -118,15 +119,29 @@ FPCGSingleNodeConverter::FPCGSingleNodeConverter(UPCGNode* InNode, TSubclassOf<U
 	}
 }
 
+FPCGSingleNodeConverter::~FPCGSingleNodeConverter()
+{
+	// Unravel the pre-structural changes, if cancelled early.
+	if (!AreStructuralChangesApplied())
+	{
+		if (SourceGraph && GeneratedNode)
+		{
+			SourceGraph->RemoveNode(GeneratedNode);
+		}
+
+		bGraphIsDirty = false;
+	}
+}
+
 bool FPCGSingleNodeConverter::ExecutePrepareData(bool& bOutMarkGraphAsDirty)
 {
 	if (ensure(IsValid()))
 	{
 		GeneratedNode = SourceGraph->AddNodeOfType(TargetSettingsClass, GeneratedSettings);
-		bOutMarkGraphAsDirty = true;
 
 		if (GeneratedNode && GeneratedSettings)
 		{
+			bOutMarkGraphAsDirty = true;
 			if (SourceNode->HasAuthoredTitle())
 			{
 				GeneratedNode->NodeTitle = SourceNode->NodeTitle;

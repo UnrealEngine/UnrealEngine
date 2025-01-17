@@ -99,6 +99,7 @@ class FPCGSingleNodeConverter : public FPCGConverterBase
 {
 public:
 	explicit FPCGSingleNodeConverter(UPCGNode* InNode, TSubclassOf<UPCGSettings> InTargetSettingsClass);
+	virtual ~FPCGSingleNodeConverter();
 
 	//~Begin FPCGConverterBase interface
 	/** The node conversion still has valid references. */
