@@ -37,5 +37,6 @@ namespace VerseFN
         inline bool DisallowNonClassEditableSubtypes(const uint32_t CurrentVersion)        { return CurrentVersion >= 3400; }
         inline bool DetectInaccessibleTypeDependenciesLate(const uint32_t CurrentVersion)  { return CurrentVersion >= 3400; }
         inline bool RelaxInstancedReferenceSemantics(const uint32_t CurrentVersion)        { return CurrentVersion >= 3420; }
+        inline bool DisallowSetExprOutsideAssignment(const uint32_t CurrentVersion)        { return CurrentVersion >= 3500; }
     }
 }

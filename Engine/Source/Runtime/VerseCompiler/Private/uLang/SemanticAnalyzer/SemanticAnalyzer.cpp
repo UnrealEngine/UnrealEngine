@@ -12259,6 +12259,7 @@ private:
 
     TSPtr<CExpressionBase> AnalyzeSet(const TSRef<CExprSet>& Set, SExprCtx ExprCtx)
     {
+        if (VerseFN::UploadedAtFNVersion::DisallowSetExprOutsideAssignment(_Context._Package->_UploadedAtFNVersion))
         {
             // disallow `set` outside of assignment:
             //
@@ -12271,7 +12272,7 @@ private:
                     *Set,
                     EDiagnostic::ErrSemantic_SetExprUsedOutsideAssignment,
                     CUTF8String("`set ...` cannot appear on its own; it can only be used in the "
-                                "left-hand side of an assignment, eg: `set X = 2`"));
+                                "left-hand side of an assignment, e.g. `set X = 2`"));
                 return ReplaceNodeWithError(Set);
             }
 
