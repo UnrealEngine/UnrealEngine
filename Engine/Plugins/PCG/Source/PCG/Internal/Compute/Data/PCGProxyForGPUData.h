@@ -38,7 +38,7 @@ public:
 		bool bComplete = false;
 
 		/** The data created from readback, null if read back failed. */
-		FPCGTaggedData TaggedData;
+		const UPCGData* Data = nullptr;
 	};
 
 	/** Populates a CPU data object representing the GPU data, performing a readback from GPU->CPU if required. */

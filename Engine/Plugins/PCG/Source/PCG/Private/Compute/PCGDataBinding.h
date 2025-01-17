@@ -60,7 +60,7 @@ class UPCGDataBinding : public UObject
 	GENERATED_BODY()
 
 public:
-	void Initialize(const UPCGComputeGraph* InComputeGraph, TWeakObjectPtr<UPCGComponent> InSourceComponent, const FPCGDataCollection& InComputeGraphElementInputData);
+	void Initialize(const UPCGComputeGraph* InComputeGraph, TWeakObjectPtr<UPCGComponent> InSourceComponent, const FPCGDataCollection& InComputeGraphElementInputData, const FPCGKernelAttributeTable& InAttributeStaticTable);
 
 	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const { return AttributeTable.GetAttributeId(InAttribute); }
 	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const { return AttributeTable.GetAttributeId(InName, InType); }
@@ -86,11 +86,9 @@ private:
 	void InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData);
 
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
-	void AddInputDataAttributesToTable();
+	void AddInputDataAttributesToTable(const FPCGDataCollection& InComputeGraphElementInputData);
 
-	void AddInputDataStringsToTable();
-
-	void AddInputDataTagsToTable();
+	void BuildStringTable();
 
 	void DebugLogDataDescriptions();
 

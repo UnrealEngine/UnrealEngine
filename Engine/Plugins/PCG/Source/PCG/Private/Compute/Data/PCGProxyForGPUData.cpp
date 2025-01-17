@@ -69,16 +69,16 @@ UPCGProxyForGPUData::FReadbackResult UPCGProxyForGPUData::GetCPUData(FPCGContext
 	{
 		UE_LOG(LogPCG, Error, TEXT("Data collection lost!"));
 
-		return FReadbackResult{ .bComplete = true };
+		return FReadbackResult{ .bComplete = true, .Data = nullptr };
 	}
 
-	FPCGTaggedData ResultData;
+	const UPCGData* ResultData = nullptr;
 	if (!DataOnGPU->GetCPUData(InContext, DataIndexInCollection, ResultData))
 	{
-		return FReadbackResult{ .bComplete = false };
+		return FReadbackResult{ .bComplete = false, .Data = nullptr };
 	}
 
-	return FReadbackResult{ .bComplete = true, .TaggedData = MoveTemp(ResultData) };
+	return FReadbackResult{ .bComplete = true, .Data = ResultData };
 }
 
 TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfo() const

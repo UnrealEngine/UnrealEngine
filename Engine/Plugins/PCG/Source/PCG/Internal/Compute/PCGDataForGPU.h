@@ -147,7 +147,7 @@ struct FPCGDataDesc
 public:
 	FPCGDataDesc() = default;
 	FPCGDataDesc(EPCGDataType InType, int32 InElementCount);
-	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
+	FPCGDataDesc(const UPCGData* InData, const UPCGDataBinding* InBinding);
 
 	uint64 ComputePackedSize() const;
 
@@ -161,7 +161,6 @@ public:
 	EPCGDataType Type = EPCGDataType::Point;
 	TArray<FPCGKernelAttributeDesc> AttributeDescs;
 	int32 ElementCount = 0;
-	TArray<int32, TInlineAllocator<4>> TagStringKeys;
 
 private:
 	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
@@ -188,7 +187,7 @@ struct FPCGDataCollectionDesc
 	void WriteHeader(TArray<uint32>& OutPackedDataCollectionHeader) const;
 
 	/** Pack a data collection into the GPU data format. DataDescs defines which attributes are packed. */
-	void PackDataCollection(const FPCGDataCollection& InDataCollection, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedDataCollection) const;
+	void PackDataCollection(const FPCGDataCollection& InDataCollection, FName InPin, const TArray<FString>& InStringTable, TArray<uint32>& OutPackedDataCollection) const;
 
 	/** Unpack a buffer of 8-bit uints to a data collection. */
 	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection) const;
@@ -221,7 +220,7 @@ public:
 	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const FPCGDataCollectionDesc& InDescription, const TArray<FString>& InStringTable);
 
 	/** Populates a CPU data object representing the GPU data for the given index, performing a readback from GPU->CPU if required. */
-	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, FPCGTaggedData& OutData);
+	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, const UPCGData*& OutData);
 
 	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return Buffer; }
 
@@ -245,8 +244,7 @@ protected:
 	TArray<FString> StringTable;
 
 	/** Read back data. Populated once upon first readback request. */
-	TArray<const FPCGTaggedData> ReadbackData;
-	TArray<TStrongObjectPtr<const UPCGData>> ReadbackDataRefs;
+	TArray<TStrongObjectPtr<const UPCGData>> ReadbackData;
 
 	TSharedPtr<FRHIGPUBufferReadback> ReadbackRequest;
 

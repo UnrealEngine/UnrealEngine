@@ -116,12 +116,6 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 						AddAttributesFromData(InputDataDesc, DataDesc);
 					}
 
-					// Add unique tags from this data.
-					for (const int32 TagStringKey : InputDataDesc.TagStringKeys)
-					{
-						DataDesc.TagStringKeys.AddUnique(TagStringKey);
-					}
-
 					DataDesc.ElementCount = TotalNumElements;
 				}
 			}
@@ -140,8 +134,6 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					{
 						AddAttributesFromData(InputDataDesc, DataDesc);
 					}
-
-					DataDesc.TagStringKeys = InputDataDesc.TagStringKeys;
 				}
 			}
 			// Take pairs of datas, where the pairs are given by each data of each pin to each data of every other pin.
@@ -185,24 +177,10 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 									checkNoEntry();
 								}
 
-								if (ensure(DataDesc))
+								if (ensure(DataDesc) && Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
 								{
-									if (Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
-									{
-										AddAttributesFromData(InputDataDesc, *DataDesc);
-										AddAttributesFromData(OtherInputDataDesc, *DataDesc);
-									}
-
-									// Add unique tags from both input data.
-									for (const int32 TagStringKey : InputDataDesc.TagStringKeys)
-									{
-										DataDesc->TagStringKeys.AddUnique(TagStringKey);
-									}
-
-									for (const int32 TagStringKey : OtherInputDataDesc.TagStringKeys)
-									{
-										DataDesc->TagStringKeys.AddUnique(TagStringKey);
-									}
+									AddAttributesFromData(InputDataDesc, *DataDesc);
+									AddAttributesFromData(OtherInputDataDesc, *DataDesc);
 								}
 							}
 						}
