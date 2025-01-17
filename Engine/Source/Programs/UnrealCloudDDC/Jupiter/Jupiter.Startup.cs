@@ -9,6 +9,7 @@ using System.Net.Security;
 using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Threading;
+using Amazon;
 using Amazon.Extensions.NETCore.Setup;
 using Amazon.Runtime;
 using Amazon.S3;
@@ -542,6 +543,9 @@ namespace Jupiter
 					if (s3Settings.ForceAWSPathStyle)
 					{
 						c.ForcePathStyle = true;
+						// this works around a issue with presigned urls when using minio to emulate S3 due to AWS SDK not defaulting to signature v4 for presigned urls outside of us-east-1
+						// see https://github.com/minio/minio/issues/19887
+						AWSConfigsS3.UseSignatureVersion4 = true;
 					}
 
 					if (s3Settings.UseArnRegion.HasValue)

@@ -142,8 +142,10 @@ namespace Jupiter.Controllers
 			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
 			await _buildStore.PutBuildAsync(ns, bucket, buildId, buildObject, ttl);
 
-			return Ok();
+			return Ok(new PutBuildResponse {ChunkSize = _blobStore.GetMultipartLimits(ns)?.IdealChunkSize ?? DefaultChunkSize});
 		}
+
+		private const int DefaultChunkSize = 32 * 1024 * 1024; // Default to 32 MB chunks
 
 		[HttpPost("{ns}/{bucket}/{buildId}/finalize")]
 		[ProducesDefaultResponseType]
@@ -713,7 +715,8 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] BucketId bucket,
 			[FromRoute][Required] CbObjectId buildId,
 #pragma warning restore IDE0060
-			[Required] ContentId id)
+			[Required] ContentId id,
+			[FromQuery] bool supportsRedirect = false)
 		{
 			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (result != null)
@@ -723,7 +726,7 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				(BlobContents blobContents, string mediaType) = await _blobStore.GetCompressedObjectAsync(ns, id, HttpContext.RequestServices, supportsRedirectUri: true);
+				(BlobContents blobContents, string mediaType) = await _blobStore.GetCompressedObjectAsync(ns, id, HttpContext.RequestServices, supportsRedirectUri: supportsRedirect);
 
 				StringValues acceptHeader = Request.Headers["Accept"];
 				if (!acceptHeader.Contains("*/*") && acceptHeader.Count != 0 && !acceptHeader.Contains(mediaType))
@@ -820,6 +823,135 @@ namespace Jupiter.Controllers
 			}
 		}
 
+		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}/startMultipartUpload")]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+
+		public async Task<IActionResult> StartBlobMultipartUploadAsync(
+			[FromRoute][Required] NamespaceId ns,
+			[FromRoute][Required] BucketId bucket,
+#pragma warning disable IDE0060
+			[FromRoute][Required] CbObjectId buildId,
+			[FromRoute][Required] BlobId id,
+			[FromBody] [Required] StartMultipartUploadRequest request)
+#pragma warning restore IDE0060
+		{
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			if (result != null)
+			{
+				return result;
+			}
+			
+			if (!_blobStore.IsMultipartUploadSupported(ns))
+			{
+				return BadRequest("Multipart uploads not supported on any storage implementation in use");
+			}
+
+			(string? uploadId, string? blobTempName) = await _blobStore.StartMultipartUploadAsync(ns);
+			if (uploadId == null || blobTempName == null)
+			{
+				throw new NotImplementedException("Failed to initialize multipart upload, no upload id returned");
+			}
+
+			// generate part ids for each chunk
+			List<MultipartByteRange> ranges = _blobStore.GetMultipartRanges(ns, blobTempName, uploadId, request.BlobLength);
+			List<MultipartPartDescription> parts = ranges.Select(r => new MultipartPartDescription {FirstByte = r.FirstByte, LastByte = r.LastByte, PartId = r.PartId, QueryString = $"?blobName={blobTempName}&uploadId={uploadId}&partId={r.PartId}"}).ToList();
+			return Ok(new MultipartUploadIdResponse {UploadId = uploadId, BlobName = blobTempName, Parts = parts});
+		}
+
+		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}/uploadMultipart")]
+		[DisableRequestSizeLimit]
+		[RequiredContentType(MediaTypeNames.Application.Octet)]
+
+		public async Task<IActionResult> PutBlobMultipartPartAsync(
+			[FromRoute][Required] NamespaceId ns,
+			[FromRoute][Required] BucketId bucket,
+#pragma warning disable IDE0060
+			[FromRoute][Required] CbObjectId buildId,
+			[FromRoute] [Required] BlobId id,
+#pragma warning restore IDE0060
+			[FromQuery] [Required] string blobName,
+			[FromQuery] [Required] string uploadId,
+			[FromQuery] [Required] string partId,
+			[FromQuery] bool supportsRedirect = false)
+		{
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			if (result != null)
+			{
+				return result;
+			}
+
+			if (!_blobStore.IsMultipartUploadSupported(ns))
+			{
+				return BadRequest("Multipart uploads not supported on any storage implementation in use");
+			}
+
+			if (supportsRedirect)
+			{
+				Uri? uri = await _blobStore.MaybePutMultipartUploadWithRedirectAsync(ns, blobName, uploadId, partId);
+				if (uri != null)
+				{
+					return Redirect(uri.ToString());
+				}
+			}
+
+			using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+			await using Stream s = payload.GetStream();
+			byte[] payloadData = await s.ReadAllBytesAsync();
+			await _blobStore.PutMultipartUploadAsync(ns, blobName, uploadId, partId, payloadData);
+			return Ok();
+		}
+		
+		[HttpPost("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}/completeMultipart")]
+		public async Task<IActionResult> CompleteBlobMultipartUploadAsync(
+			[FromRoute][Required] NamespaceId ns,
+			[FromRoute][Required] BucketId bucket,
+#pragma warning disable IDE0060
+			[FromRoute][Required] CbObjectId buildId,
+			[FromRoute] [Required] BlobId id,
+#pragma warning restore IDE0060
+			[FromBody] [Required] CompleteMultipartUploadRequest request)
+		{
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			if (result != null)
+			{
+				return result;
+			}
+
+			if (!_blobStore.IsMultipartUploadSupported(ns))
+			{
+				return BadRequest("Multipart uploads not supported on any storage implementation in use");
+			}
+
+			List<string> missingParts = new List<string>();
+			try
+			{
+				await _blobStore.CompleteMultipartUploadAsync(ns, request.BlobName, request.UploadId, request.PartIds);
+			}
+			catch (MissingMultipartPartsException e)
+			{
+				missingParts = e.MissingParts;
+			}
+			if (missingParts.Count > 0)
+			{
+				return BadRequest(new CompleteMultipartUploadResponse(missingParts));
+			}
+
+			try
+			{
+				await _blobStore.VerifyMultipartUpload(ns, id, request.BlobName, request.IsCompressed, cancellationToken: HttpContext.RequestAborted);
+			}
+			catch (HashMismatchException e)
+			{
+				return BadRequest(new ProblemDetails
+				{
+					Title =
+						$"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+				});
+			}
+			
+			return Ok(new CompleteMultipartUploadResponse(missingParts));
+			
+		}
 		#endregion
 
 		#region Block endpoints
@@ -943,41 +1075,48 @@ namespace Jupiter.Controllers
 			responseObject.BeginArray("blocks");
 
 			bool blocksFound = false;
-			await foreach (BlockMetadata blockMetadata in enumerable.Skip(skip).Take(count))
+			await Parallel.ForEachAsync(enumerable.Skip(skip).Take(count), async (blockMetadata, token) =>
 			{
 				blocksFound = true;
 				try
 				{
-					await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId);
-					byte[] b = await contents.Stream.ReadAllBytesAsync();
+					await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId, cancellationToken: token);
+					byte[] b = await contents.Stream.ReadAllBytesAsync(cancellationToken: token);
 					CbObject o = new CbObject(b);
-					responseObject.WriteObject(o);
+					lock (responseObject)
+					{
+						responseObject.WriteObject(o);
+					}
 				}
 				catch (BlobNotFoundException)
 				{
 					// ignore any blobs whose metadata we fail to retrieve
 				}
-			}
+			});
 
 			if (!blocksFound)
 			{
 				context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: true);
 				enumerable = _blockStore.ListBlockIndexAsync(ns, context);
-				
-				await foreach (BlockMetadata blockMetadata in enumerable.Skip(skip).Take(count))
+
+				await Parallel.ForEachAsync(enumerable.Skip(skip).Take(count), async (blockMetadata, token) =>
 				{
+					blocksFound = true;
 					try
 					{
-						await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId);
-						byte[] b = await contents.Stream.ReadAllBytesAsync();
+						await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId, cancellationToken: token);
+						byte[] b = await contents.Stream.ReadAllBytesAsync(cancellationToken: token);
 						CbObject o = new CbObject(b);
-						responseObject.WriteObject(o);
+						lock (responseObject)
+						{
+							responseObject.WriteObject(o);
+						}
 					}
 					catch (BlobNotFoundException)
 					{
 						// ignore any blobs whose metadata we fail to retrieve
 					}
-				}
+				});
 			}
 
 			responseObject.EndArray();
@@ -1008,6 +1147,79 @@ namespace Jupiter.Controllers
 		}
 		
 		#endregion
+	}
+
+	public class PutBuildResponse
+	{
+		[CbField("chunkSize")]
+		public uint ChunkSize { get; set; }
+	}
+
+	public class StartMultipartUploadRequest
+	{
+		[CbField("blobLength")]
+		public ulong BlobLength { get; set; }
+	}
+
+	public class CompleteMultipartUploadRequest
+	{
+		[CbField("blobName")]
+		public string BlobName { get; set; } = null!;
+
+		[CbField("uploadId")]
+		public string UploadId { get; set; } = null!;
+
+		[CbField("isCompressed")]
+		public bool IsCompressed { get; set; }
+
+		[CbField("partIds")]
+#pragma warning disable CA2227
+		public List<string> PartIds { get; set; } = new List<string>();
+#pragma warning restore CA2227
+	}
+
+	public class CompleteMultipartUploadResponse
+	{
+		public CompleteMultipartUploadResponse()
+		{
+		}
+		
+		public CompleteMultipartUploadResponse(List<string> missingParts)
+		{
+			MissingParts = missingParts;
+		}
+
+		[CbField("missingParts")]
+#pragma warning disable CA2227
+		public List<string> MissingParts { get; set; } = new List<string>();
+#pragma warning restore CA2227
+
+	}
+
+	public class MultipartUploadIdResponse
+	{
+		[CbField("uploadId")]
+		public string UploadId { get; set; } = null!;
+
+		[CbField("blobName")]
+		public string BlobName { get; set; } = null!;
+		
+		[CbField("parts")]
+#pragma warning disable CA2227
+		public List<MultipartPartDescription> Parts { get; set; } = new List<MultipartPartDescription>();
+#pragma warning restore CA2227
+	}
+
+	public class MultipartPartDescription
+	{
+		[CbField("firstByte")]
+		public ulong FirstByte { get; set; }
+		[CbField("lastByte")]
+		public ulong LastByte { get; set; }
+		[CbField("partId")]
+		public string PartId { get; set; } = null!;
+		[CbField("queryString")]
+		public string QueryString { get; set; } = null!;
 	}
 
 	public class GetTTLResponse

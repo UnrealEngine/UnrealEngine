@@ -10,6 +10,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
@@ -23,11 +24,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
+using Exception = System.Exception;
 using KeyNotFoundException = System.Collections.Generic.KeyNotFoundException;
 
 namespace Jupiter.Implementation
 {
-	public class AmazonS3Store : IBlobStore
+	public class AmazonS3Store : IBlobStore, IMultipartBlobStore
 	{
 		private readonly IAmazonS3 _amazonS3;
 		private readonly IBlobIndex _blobIndex;
@@ -69,7 +71,7 @@ namespace Jupiter.Implementation
 
 			return result;
 		}
-
+		
 		public async Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
 		{
 			Uri? uri = await GetBackend(ns).GetWriteRedirectAsync(identifier.AsS3Key());
@@ -188,6 +190,11 @@ namespace Jupiter.Implementation
 			IStorageBackend backend = GetBackend(ns);
 			await foreach ((string path, DateTime time) in backend.ListAsync())
 			{
+				// ignore objects in the temp prefix
+				if (path.StartsWith("Temp", StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
 				string identifierString = path.Substring(path.LastIndexOf("/", StringComparison.Ordinal) + 1);
 				yield return (new BlobId(identifierString), time);
 			}
@@ -211,6 +218,75 @@ namespace Jupiter.Implementation
 				await GetBackend(ns).DeleteAsync(blob.AsS3Key(), CancellationToken.None);
 			}
 		}
+		
+		#region IMultipartBlobStore
+		
+		
+		private const string TempMultipartPrefix = "Temp/Multipart";
+		public Task<string> StartMultipartUploadAsync(NamespaceId ns, string blobName)
+		{
+			return GetBackend(ns).StartMultipartUploadAsync($"{TempMultipartPrefix}/{blobName}");
+		}
+
+		public Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds)
+		{
+			return GetBackend(ns).CompleteMultipartUploadAsync($"{TempMultipartPrefix}/{blobName}", uploadId, partIds);
+		}
+
+		public Task<Uri?> GetWriteRedirectForPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier)
+		{
+			return Task.FromResult(GetBackend(ns).GetWriteRedirectForPart($"{TempMultipartPrefix}/{blobName}", uploadId, partIdentifier));
+		}
+		
+		public async Task<BlobContents?> GetMultipartObjectByNameAsync(NamespaceId ns, string blobName)
+		{
+			return await GetBackend(ns).TryReadAsync($"{TempMultipartPrefix}/{blobName}", LastAccessTrackingFlags.SkipTracking);
+		}
+
+		public async Task RenameMultipartBlobAsync(NamespaceId ns, string blobName, BlobId blobId)
+		{
+			await GetBackend(ns).RenameMultipartBlobAsync($"{TempMultipartPrefix}/{blobName}", blobId.AsS3Key());
+		}
+		public Task PutMultipartPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blob)
+		{
+			return GetBackend(ns).PutMultipartPartAsync($"{TempMultipartPrefix}/{blobName}", uploadId, partIdentifier, blob);
+		}
+
+		public List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string uploadId, ulong blobLength)
+		{
+			ulong countOfChunks = (blobLength / IdealS3ChunkSize) + 1;
+
+			if (Math.Min(countOfChunks, MaxS3Chunks) == MaxS3Chunks)
+			{
+				throw new Exception("Multipart blob would use more then max chunks in S3, this is not supported");
+			}
+
+			List<MultipartByteRange> parts = new();
+			ulong firstByte = 0;
+			ulong lastByte = IdealS3ChunkSize; // last byte is inclusive as per http range requests
+
+			for (int i = 1; i < (int)countOfChunks+1; i++)
+			{
+				// s3 parts start at 1 and max is 10_000 (inclusive)
+				// s3 part ids are simply incrementing numbers
+				parts.Add(new MultipartByteRange() {FirstByte = firstByte, LastByte = lastByte, PartId=i.ToString()});
+
+				firstByte += IdealS3ChunkSize;
+				lastByte = Math.Min(lastByte + IdealS3ChunkSize, blobLength);
+			}
+
+			return parts;
+		}
+
+		public MultipartLimits GetMultipartLimits(NamespaceId ns)
+		{
+			return new MultipartLimits { IdealChunkSize = IdealS3ChunkSize, MaxCountOfChunks = (int)MaxS3Chunks, MinChunkSize = 8 * 1024 * 1024 };
+		}
+
+		private const ulong MaxS3Chunks = 10_000;
+		private const int IdealS3ChunkSize = 32 * 1024 * 1024; // 32 MB parts - this means the largest file we can upload to S3 is 312GB
+
+		#endregion
 	}
 
 	public class AmazonStorageBackend : IStorageBackend
@@ -617,7 +693,7 @@ namespace Jupiter.Implementation
 		/// <summary>
 		/// Helper method to generate a presigned URL for a request
 		/// </summary>
-		Uri? GetPresignedUrl(string path, HttpVerb verb)
+		Uri? GetPresignedUrl(string path, HttpVerb verb, int? partNumber = null, string? uploadId = null)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan("s3.BuildPresignedUrl")
 				.SetAttribute("Path", path)
@@ -625,14 +701,22 @@ namespace Jupiter.Implementation
 
 			try
 			{
-				GetPreSignedUrlRequest newGetRequest = new GetPreSignedUrlRequest();
-				newGetRequest.BucketName = _bucketName;
-				newGetRequest.Key = path;
-				newGetRequest.Verb = verb;
-				newGetRequest.Protocol = _settings.CurrentValue.AssumeHttpForRedirectUri ? Protocol.HTTP : Protocol.HTTPS;
-				newGetRequest.Expires = DateTime.UtcNow.AddHours(3.0);
+				GetPreSignedUrlRequest signedUrlRequest = new GetPreSignedUrlRequest();
+				signedUrlRequest.BucketName = _bucketName;
+				signedUrlRequest.Key = path;
+				signedUrlRequest.Verb = verb;
+				signedUrlRequest.Protocol = _settings.CurrentValue.AssumeHttpForRedirectUri ? Protocol.HTTP : Protocol.HTTPS;
+				signedUrlRequest.Expires = DateTime.UtcNow.AddHours(3.0);
+				if (partNumber.HasValue)
+				{
+					signedUrlRequest.PartNumber = partNumber.Value;
+				}
+				if (uploadId != null)
+				{
+					signedUrlRequest.UploadId = uploadId;
+				}
 
-				string url = _amazonS3.GetPreSignedURL(newGetRequest);
+				string url = _amazonS3.GetPreSignedURL(signedUrlRequest);
 
 				return new Uri(url);
 			}
@@ -649,12 +733,7 @@ namespace Jupiter.Implementation
 			{
 				GetObjectAttributesResponse? metadata = await _amazonS3.GetObjectAttributesAsync(new GetObjectAttributesRequest
 				{
-					BucketName = _bucketName,
-					Key = path,
-					ObjectAttributes = new List<ObjectAttributes>()
-					{
-						ObjectAttributes.ObjectSize
-					}
+					BucketName = _bucketName, Key = path, ObjectAttributes = new List<ObjectAttributes>() { ObjectAttributes.ObjectSize }
 				});
 				if (metadata == null)
 				{
@@ -673,6 +752,115 @@ namespace Jupiter.Implementation
 
 				throw;
 			}
+			catch (XmlException)
+			{
+				// Multipart uploaded objects can cause invalid xml objects generated in S3
+				return null;
+			}
+		}
+
+		public async Task<string> StartMultipartUploadAsync(string path)
+		{
+			InitiateMultipartUploadResponse response = await _amazonS3.InitiateMultipartUploadAsync(new InitiateMultipartUploadRequest {BucketName = _bucketName, Key = path});
+
+			return response.UploadId;
+		}
+
+		public async Task CompleteMultipartUploadAsync(string path, string uploadId, List<string> partIds)
+		{
+			Dictionary<int, PartETag> etags = new ();
+
+			int? partNumberMarker = 0;
+			for (int i = 0; i < 10; i++)
+			{
+				// s3 only allows you to list 1000 parts per request, but supports up to 10_000 parts so we need to potentially list this 10 times to get all parts
+				ListPartsRequest listPartsRequest = new() {BucketName = _bucketName, Key = path, UploadId = uploadId, PartNumberMarker = partNumberMarker.ToString()};
+				ListPartsResponse partList = await _amazonS3.ListPartsAsync(listPartsRequest);
+				foreach (PartDetail? part in partList.Parts)
+				{
+					etags.Add(part.PartNumber, new PartETag(part.PartNumber, part.ETag));
+				}
+				if (!partList.IsTruncated)
+				{
+					break;
+				}
+				partNumberMarker = partList.NextPartNumberMarker;
+			}
+
+			// check if any part is missing
+			List<string> missingPartIds = new();
+			foreach (string partId in partIds)
+			{
+				if (!etags.ContainsKey(int.Parse(partId)))
+				{
+					missingPartIds.Add(partId);
+				}
+			}
+
+			if (missingPartIds.Count > 0)
+			{
+				throw new MissingMultipartPartsException(missingPartIds!);
+			}
+
+			await _amazonS3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest {BucketName = _bucketName, Key = path, UploadId = uploadId, PartETags = etags.Values.ToList()});
+		}
+
+		public async Task PutMultipartPartAsync(string path, string uploadId, string partIdentifier, byte[] data)
+		{
+			await _amazonS3.UploadPartAsync(new UploadPartRequest { BucketName = _bucketName, Key = path, UploadId = uploadId, PartNumber = int.Parse(partIdentifier), InputStream = new MemoryStream(data)});
+		}
+
+		public Uri? GetWriteRedirectForPart(string path, string uploadId, string partIdentifier)
+		{
+			Uri? uri = GetPresignedUrl(path, HttpVerb.PUT, partNumber: int.Parse(partIdentifier), uploadId: uploadId);
+
+			if (uri != null)
+			{
+				return uri;
+			}
+
+			return null;
+		}
+
+		public async Task RenameMultipartBlobAsync(string blobName, string targetBlobName)
+		{
+			GetObjectMetadataResponse metadata = await _amazonS3.GetObjectMetadataAsync(new GetObjectMetadataRequest {BucketName = _bucketName, Key = blobName, PartNumber = 1} );
+
+			InitiateMultipartUploadResponse startMultipartUpload = await _amazonS3.InitiateMultipartUploadAsync(_bucketName, targetBlobName);
+			string uploadId = startMultipartUpload.UploadId;
+			ConcurrentBag<PartETag> parts = new();
+			long chunkSize = metadata.ContentLength;
+			long objectLength = long.Parse(metadata.ContentRange.Split('/')[1]);
+
+			if (!metadata.PartsCount.HasValue)
+			{
+				throw new Exception($"No parts found on temp S3 multipart object \'{blobName}\', was this actually a multipart object?");
+			}
+
+			await Parallel.ForAsync(1,  metadata.PartsCount.Value + 1, async(int i, CancellationToken token) =>
+			{
+				long startOffset = (i - 1) * chunkSize;
+				long endOffset = (i * chunkSize)-1; // last byte is exclusive
+
+				endOffset = Math.Min(endOffset, objectLength-1);
+				CopyPartResponse response = await _amazonS3.CopyPartAsync(new CopyPartRequest()
+				{
+					SourceBucket = _bucketName,
+					DestinationBucket = _bucketName,
+					PartNumber = i,
+					SourceKey = blobName,
+					DestinationKey = targetBlobName,
+					UploadId = uploadId,
+					FirstByte = startOffset,
+					LastByte = endOffset, 
+				}, token);
+				parts.Add(new PartETag(i, response.ETag));
+			});
+
+			await _amazonS3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest {BucketName = _bucketName, UploadId = uploadId, Key = targetBlobName, PartETags = parts.ToList()});
+
+			// delete the old multipart object
+			await _amazonS3.DeleteObjectAsync(_bucketName, blobName);
 		}
 	}
 

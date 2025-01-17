@@ -1089,7 +1089,7 @@ namespace Jupiter.FunctionalTests.Builds
 			CbObjectId buildId = CbObjectId.Parse("d12ac1ba0000000250aca240");
 			
 			// we hardcode the partId so that we always overwrite it, thus we do not need to cleanup the db between runs of the test
-			CbObjectId objectId = CbObjectId.Parse("d12ac1ba0000000150aca240");
+			CbObjectId objectId = CbObjectId.Parse("d12ac1ce0000000150aca240");
 			string partName = "samplePart";
 
 			// register the build

@@ -23,7 +23,7 @@ using OpenTelemetry.Trace;
 
 namespace Jupiter.Implementation
 {
-	public class AzureBlobStore : IBlobStore
+	public class AzureBlobStore : IBlobStore // TODO: Implement multipart store for Azure , IMultipartBlobStore
 	{
 		private readonly IOptionsMonitor<AzureSettings> _settings;
 		private readonly ISecretResolver _secretResolver;

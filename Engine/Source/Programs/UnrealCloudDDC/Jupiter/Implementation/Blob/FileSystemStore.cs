@@ -84,7 +84,7 @@ namespace Jupiter.Implementation
 				throw new BlobNotFoundException(ns, blobId);
 			}
 		}
-
+		
 		public Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier)
 		{
 			// not supported

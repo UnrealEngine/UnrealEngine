@@ -10,7 +10,6 @@ using System.Net;
 using System.Net.Mime;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
-using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
 using Jupiter.Common;
@@ -164,7 +163,7 @@ namespace Jupiter.Controllers
 		{
 			try
 			{
-				return await _storage.GetObjectAsync(ns, blob, storageLayers, supportsRedirectUri, allowOndemandReplication, bucketHint: null);
+				return await _storage.GetObjectAsync(ns, blob, storageLayers, supportsRedirectUri: supportsRedirectUri, allowOndemandReplication: allowOndemandReplication, bucketHint: null);
 			}
 			catch (BlobNotFoundException)
 			{

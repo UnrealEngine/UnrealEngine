@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
 using EpicGames.Horde.Storage;
+using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Common.Implementation;
 using Jupiter.Controllers;
@@ -29,6 +30,7 @@ namespace Jupiter.Implementation;
 public class BlobService : IBlobService
 {
 	private List<IBlobStore> _blobStores;
+	private readonly IServiceProvider _provider;
 	private readonly IOptionsMonitor<UnrealCloudDDCSettings> _settings;
 	private readonly IBlobIndex _blobIndex;
 	private readonly IReplicationLog _replicationLog;
@@ -54,6 +56,7 @@ public class BlobService : IBlobService
 	public BlobService(IServiceProvider provider, IOptionsMonitor<UnrealCloudDDCSettings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, IBlobIndex blobIndex, IReplicationLog replicationLog, IPeerStatusService peerStatusService, IHttpClientFactory httpClientFactory, IServiceCredentials serviceCredentials, INamespacePolicyResolver namespacePolicyResolver, IHttpContextAccessor httpContextAccessor, IRequestHelper? requestHelper, Tracer tracer, BufferedPayloadFactory bufferedPayloadFactory, ILogger<BlobService> logger, Meter? meter)
 	{
 		_blobStores = GetBlobStores(provider, settings).ToList();
+		_provider = provider;
 		_settings = settings;
 		_blobIndex = blobIndex;
 		_replicationLog = replicationLog;
@@ -245,8 +248,14 @@ public class BlobService : IBlobService
 		return await PutObjectToStoresAsync(ns, bufferedPayload, identifier, bucketHint, bypassCache, cancellationToken);
 	}
 
-	public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, bool supportsRedirectUri = false, bool allowOndemandReplication = true, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
+	public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, bool supportsRedirectUri = false, bool allowOndemandReplication = true, BucketId? bucketHint = null, bool bypassCache = false, CancellationToken cancellationToken = default)
 	{
+		// when bypassing cache we only use the last layer in the storage hierarchy
+		if (bypassCache)
+		{
+			storageLayers = new List<string> { _blobStores.Select(store => store.GetType().Name).Last() };
+		}
+
 		try
 		{
 			return await GetObjectFromStoresAsync(ns, blob, storageLayers, supportsRedirectUri, cancellationToken);
@@ -295,7 +304,7 @@ public class BlobService : IBlobService
 					byte[] data = tempStream.ToArray();
 
 					await PutObjectAsync(ns, data, blob, bucketHint: null, bypassCache:false, cancellationToken);
-					return await GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
+					return await GetObjectAsync(ns, blob, storageLayers, supportsRedirectUri, allowOndemandReplication, bucketHint, bypassCache, cancellationToken);
 				}
 				catch (BlobNotFoundException)
 				{
@@ -307,7 +316,7 @@ public class BlobService : IBlobService
 			{
 				try
 				{
-					return await ReplicateObjectAsync(ns, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
+					return await ReplicateObjectAsync(ns, blob, supportsRedirectUri: supportsRedirectUri, bucketHint: bucketHint, cancellationToken: cancellationToken);
 				}
 				catch (BlobNotFoundException)
 				{
@@ -320,7 +329,7 @@ public class BlobService : IBlobService
 			{
 				try
 				{
-					return await ReplicateObjectAsync(policy.FallbackNamespace.Value, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
+					return await ReplicateObjectAsync(policy.FallbackNamespace.Value, blob, supportsRedirectUri: supportsRedirectUri, bucketHint: bucketHint, cancellationToken: cancellationToken);
 				}
 				catch (BlobNotFoundException)
 				{
@@ -569,7 +578,7 @@ public class BlobService : IBlobService
 		throw new BlobNotFoundException(ns, blobId);
 	}
 
-	public async Task<BlobContents> ReplicateObjectAsync(NamespaceId ns, BlobId blob, bool force = false, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
+	public async Task<BlobContents> ReplicateObjectAsync(NamespaceId ns, BlobId blob, bool supportsRedirectUri = false, bool force = false, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
 	{
 		if (!force && !ShouldFetchBlobOnDemand(ns))
 		{
@@ -637,12 +646,208 @@ public class BlobService : IBlobService
 			throw new BlobReplicationException(ns, blob, $"Failed to replicate {blob} in {ns} due to it not existing in any region");
 		}
 
-		return await GetObjectAsync(ns, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
+		return await GetObjectAsync(ns, blob, supportsRedirectUri: supportsRedirectUri, bucketHint: bucketHint, cancellationToken: cancellationToken);
 	}
 
 	public bool ShouldFetchBlobOnDemand(NamespaceId ns)
 	{
 		return _settings.CurrentValue.EnableOnDemandReplication && _namespacePolicyResolver.GetPoliciesForNs(ns).OnDemandReplication;
+	}
+
+	public bool IsMultipartUploadSupported(NamespaceId ns)
+	{
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	public async Task<(string?, string?)> StartMultipartUploadAsync(NamespaceId ns)
+	{
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore multipartBlobStore)
+			{
+				string blobStoreName = store.GetType().Name;
+
+				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.StartMultipartUpload")
+						.SetAttribute("operation.name", "HierarchicalStore.StartMultipartUpload")
+						.SetAttribute("BlobStore", blobStoreName)
+					;
+
+				string blobName = CbObjectId.NewObjectId().ToString();
+				scope.SetAttribute("resource.name", blobName);
+
+				return (await multipartBlobStore.StartMultipartUploadAsync(ns, blobName), blobName);
+			}
+		}
+
+		return (null, null);
+	}
+
+	public async Task CompleteMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, List<string> partIds)
+	{
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore multipartBlobStore)
+			{
+				string blobStoreName = store.GetType().Name;
+
+				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.CompleteMultipartUploadAsync")
+						.SetAttribute("operation.name", "HierarchicalStore.CompleteMultipartUploadAsync")
+						.SetAttribute("resource.name", blobName)
+						.SetAttribute("BlobStore", blobStoreName)
+					;
+
+				await multipartBlobStore.CompleteMultipartUploadAsync(ns, blobName, uploadId, partIds);
+				return;
+			}
+		}
+
+		throw new NotImplementedException("Multipart uploads not supported by any backend");
+	}
+
+	public async Task PutMultipartUploadAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blobData)
+	{
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore multipartBlobStore)
+			{
+				string blobStoreName = store.GetType().Name;
+
+				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PutMultipartUploadAsync")
+						.SetAttribute("operation.name", "HierarchicalStore.PutMultipartUploadAsync")
+						.SetAttribute("resource.name", blobName)
+						.SetAttribute("BlobStore", blobStoreName)
+					;
+
+				await multipartBlobStore.PutMultipartPartAsync(ns, blobName, uploadId, partIdentifier, blobData);
+				return;
+			}
+		}
+
+		throw new NotImplementedException("Multipart uploads not supported by any backend");
+	}
+
+	public async Task<Uri?> MaybePutMultipartUploadWithRedirectAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier)
+	{
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore multipartBlobStore)
+			{
+				string blobStoreName = store.GetType().Name;
+
+				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PutMultipartUploadAsync")
+					.SetAttribute("operation.name", "HierarchicalStore.PutMultipartUploadAsync")
+					.SetAttribute("resource.name", blobName)
+					.SetAttribute("BlobStore", blobStoreName);
+
+				return await multipartBlobStore.GetWriteRedirectForPartAsync(ns, blobName, uploadId, partIdentifier);
+			}
+		}
+
+		return null;
+	}
+
+	public async Task<(ContentId, BlobId)> VerifyMultipartUpload(NamespaceId ns, BlobId id, string blobName, bool isCompressed, CancellationToken cancellationToken = default)
+	{
+		IMultipartBlobStore? blobStore = null;
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore multipartBlobStore)
+			{
+				blobStore = multipartBlobStore;
+			}
+		}
+
+		if (blobStore == null)
+		{
+			throw new NotImplementedException("Multipart upload not supported by any backend");
+		}
+
+		string blobStoreName = blobStore.GetType().Name;
+
+		using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.VerifyMultipartUpload")
+			.SetAttribute("operation.name", "HierarchicalStore.VerifyMultipartUpload")
+			.SetAttribute("resource.name", id.ToString())
+			.SetAttribute("BlobStore", blobStoreName);
+
+		BlobContents? blobContents = await blobStore.GetMultipartObjectByNameAsync(ns, blobName);
+
+		if (blobContents == null)
+		{
+			throw new Exception($"Failed to find multipart blob {blobName}");
+		}
+
+		IBufferedPayload bufferedPayload = await _bufferedPayloadFactory.CreateFromStreamAsync(blobContents.Stream, blobContents.Length, cancellationToken);
+		ContentId cid;
+		BlobId blobId;
+		if (isCompressed)
+		{
+			(cid, blobId) = await this.PutCompressedObjectMetadataAsync(ns, bufferedPayload, ContentId.FromBlobIdentifier(id), _provider, cancellationToken: cancellationToken);
+
+		}
+		else
+		{
+			ContentHash hash = await VerifyContentMatchesHashAsync(blobContents.Stream, id, cancellationToken: cancellationToken);
+			blobId = BlobId.FromContentHash(hash);
+			cid = ContentId.FromContentHash(hash);
+		}
+
+		await blobStore.RenameMultipartBlobAsync(ns, blobName, blobId);
+		
+		return (cid, blobId);
+
+	}
+
+	public List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string uploadId, string blobName, ulong blobLength)
+	{
+		IMultipartBlobStore? blobStore = null;
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore multipartBlobStore)
+			{
+				blobStore = multipartBlobStore;
+			}
+		}
+
+		if (blobStore == null)
+		{
+			throw new NotImplementedException("Multipart upload not supported by any backend");
+		}
+
+		string blobStoreName = blobStore.GetType().Name;
+
+		using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.GetMultipartPartIds")
+			.SetAttribute("operation.name", "HierarchicalStore.GetMultipartPartIds")
+			.SetAttribute("resource.name", blobName)
+			.SetAttribute("BlobStore", blobStoreName);
+
+		return blobStore.GetMultipartRanges(ns, uploadId, blobLength);
+	}
+
+	public MultipartLimits? GetMultipartLimits(NamespaceId ns)
+	{
+		IMultipartBlobStore? blobStore = null;
+		foreach (IBlobStore store in _blobStores)
+		{
+			if (store is IMultipartBlobStore multipartBlobStore)
+			{
+				blobStore = multipartBlobStore;
+			}
+		}
+
+		if (blobStore == null)
+		{
+			return null;
+		}
+
+		return blobStore.GetMultipartLimits(ns);
 	}
 
 	private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri)
@@ -704,7 +909,7 @@ public class BlobService : IBlobService
 			foreach (IBlobStore store in _blobStores)
 			{
 				string blobStoreName = store.GetType().Name;
-				// check which storage layers to skip if we have a explicit list of storage layers to use
+				// check which storage layers to skip if we have an explicit list of storage layers to use
 				if (storageLayers != null && storageLayers.Count != 0)
 				{
 					bool found = false;

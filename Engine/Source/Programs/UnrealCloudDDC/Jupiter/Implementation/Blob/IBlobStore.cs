@@ -37,6 +37,42 @@ namespace Jupiter.Implementation
 		Task<Uri?> PutObjectWithRedirectAsync(NamespaceId ns, BlobId identifier);
 		Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId blob);
 		Task<BlobMetadata> GetObjectMetadataAsync(NamespaceId ns, BlobId blobId);
+
+	}
+
+	public interface IMultipartBlobStore
+	{
+		Task<string> StartMultipartUploadAsync(NamespaceId ns, string blobName);
+		Task CompleteMultipartUploadAsync(NamespaceId ns, string path, string uploadId, List<string> partIds);
+		Task PutMultipartPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier, byte[] blob);
+		Task<Uri?> GetWriteRedirectForPartAsync(NamespaceId ns, string blobName, string uploadId, string partIdentifier);
+		Task<BlobContents?> GetMultipartObjectByNameAsync(NamespaceId ns, string blobName);
+		Task RenameMultipartBlobAsync(NamespaceId ns, string blobName, BlobId blobId);
+		List<MultipartByteRange> GetMultipartRanges(NamespaceId ns, string uploadId, ulong blobLength);
+		MultipartLimits GetMultipartLimits(NamespaceId ns);
+	}
+
+	public class MissingMultipartPartsException : Exception
+	{
+		public MissingMultipartPartsException(List<string> missingParts)
+		{
+			MissingParts = missingParts;
+		}
+
+		public List<string> MissingParts { get; init; }
+	}
+
+	public record MultipartLimits
+	{
+		public uint MinChunkSize { get; set; }
+		public uint IdealChunkSize { get; set; }
+		public int MaxCountOfChunks { get; set; }
+	}
+	public record MultipartByteRange
+	{
+		public ulong FirstByte { get; set; }
+		public ulong LastByte { get; set; }
+		public string PartId { get; set; } = null!;
 	}
 
 	public interface IStorageBackend
