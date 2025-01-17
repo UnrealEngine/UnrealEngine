@@ -5,6 +5,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Docking/WorkspaceItem.h"
+#include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -21,15 +22,17 @@
 
 #define LOCTEXT_NAMESPACE "UE::Insights::NetworkingProfiler"
 
-namespace UE::Insights::NetworkingProfiler
-{
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 const FName FNetworkingProfilerTabs::PacketViewID(TEXT("PacketView"));
 const FName FNetworkingProfilerTabs::PacketContentViewID(TEXT("PacketContent"));
 const FName FNetworkingProfilerTabs::NetStatsViewID(TEXT("NetStats"));
 const FName FNetworkingProfilerTabs::NetStatsCountersViewID(TEXT("NetStatsCounters"));
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::Insights::NetworkingProfiler
+{
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -245,25 +248,40 @@ void SNetworkingProfilerWindow::RegisterTabSpawners()
 	check(GetWorkspaceMenuGroup().IsValid());
 	const TSharedRef<FWorkspaceItem> Group = GetWorkspaceMenuGroup().ToSharedRef();
 
-	TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::PacketViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_PacketView))
-		.SetDisplayName(LOCTEXT("PacketViewTabTitle", "Packet View"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PacketView"))
-		.SetGroup(Group);
+	IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::NetworkingProfilerTabId);
 
-	TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::PacketContentViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_PacketContentView))
-		.SetDisplayName(LOCTEXT("PacketContentViewTabTitle", "Packet Content"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PacketContentView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::PacketViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::PacketViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_PacketView))
+			.SetDisplayName(LOCTEXT("PacketViewTabTitle", "Packet View"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PacketView"))
+			.SetGroup(Group);
+	}
 
-	TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::NetStatsViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_NetStatsView))
-		.SetDisplayName(LOCTEXT("NetStatsViewTabTitle", "Net Stats"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::PacketContentViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::PacketContentViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_PacketContentView))
+			.SetDisplayName(LOCTEXT("PacketContentViewTabTitle", "Packet Content"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PacketContentView"))
+			.SetGroup(Group);
+	}
 
-	TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::NetStatsCountersViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_NetStatsCountersView))
-		.SetDisplayName(LOCTEXT("NetworkingProfiler.NetStatsCountersViewTabTitle", "NetStatsCounters"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::NetStatsViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::NetStatsViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_NetStatsView))
+			.SetDisplayName(LOCTEXT("NetStatsViewTabTitle", "Net Stats"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView"))
+			.SetGroup(Group);
+	}
+
+	if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::NetStatsCountersViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::NetStatsCountersViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_NetStatsCountersView))
+			.SetDisplayName(LOCTEXT("NetworkingProfiler.NetStatsCountersViewTabTitle", "NetStatsCounters"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -313,7 +331,10 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedRef<SWidget> SNetworkingProfilerWindow::CreateToolbar(TSharedPtr<FExtender> Extender)
 {
-	return SNew(SNetworkingProfilerToolbar, SharedThis(this))
+	IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::NetworkingProfilerTabId);
+
+	return SNew(SNetworkingProfilerToolbar, SharedThis(this), Config)
 		.ToolbarExtender(Extender);
 }
 

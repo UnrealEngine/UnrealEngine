@@ -33,26 +33,38 @@ SMemoryProfilerToolbar::~SMemoryProfilerToolbar()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SMemoryProfilerToolbar::Construct(const FArguments& InArgs)
+void SMemoryProfilerToolbar::Construct(const FArguments& InArgs, const FInsightsMajorTabConfig& Config)
 {
 	struct Local
 	{
-		static void FillViewToolbar(FToolBarBuilder& ToolbarBuilder, const FArguments &InArgs)
+		static void FillViewToolbar(FToolBarBuilder& ToolbarBuilder, const FArguments &InArgs, const FInsightsMajorTabConfig& Config)
 		{
 			ToolbarBuilder.BeginSection("View");
 			{
-				ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleTimingViewVisibility,
-					NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-					FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView.ToolBar"));
-				ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleMemInvestigationViewVisibility,
-					NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-					FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemInvestigationView.ToolBar"));
-				ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleMemTagTreeViewVisibility,
-					NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-					FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemTagTreeView.ToolBar"));
-				ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleModulesViewVisibility,
-					NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-					FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView.ToolBar"));
+				if (Config.ShouldRegisterMinorTab(FMemoryProfilerTabs::TimingViewID))
+				{
+					ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleTimingViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView.ToolBar"));
+				}
+				if (Config.ShouldRegisterMinorTab(FMemoryProfilerTabs::MemInvestigationViewID))
+				{
+					ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleMemInvestigationViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemInvestigationView.ToolBar"));
+				}
+				if (Config.ShouldRegisterMinorTab(FMemoryProfilerTabs::MemTagTreeViewID))
+				{
+					ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleMemTagTreeViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemTagTreeView.ToolBar"));
+				}
+				if (Config.ShouldRegisterMinorTab(FMemoryProfilerTabs::ModulesViewID))
+				{
+					ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleModulesViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView.ToolBar"));
+				}
 			}
 			ToolbarBuilder.EndSection();
 
@@ -83,7 +95,7 @@ void SMemoryProfilerToolbar::Construct(const FArguments& InArgs)
 
 	FSlimHorizontalToolBarBuilder ToolbarBuilder(CommandList.ToSharedRef(), FMultiBoxCustomization::None);
 	ToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "PrimaryToolbar");
-	Local::FillViewToolbar(ToolbarBuilder, InArgs);
+	Local::FillViewToolbar(ToolbarBuilder, InArgs, Config);
 
 	FSlimHorizontalToolBarBuilder RightSideToolbarBuilder(CommandList.ToSharedRef(), FMultiBoxCustomization::None);
 	RightSideToolbarBuilder.SetStyle(&FInsightsStyle::Get(), "PrimaryToolbar");

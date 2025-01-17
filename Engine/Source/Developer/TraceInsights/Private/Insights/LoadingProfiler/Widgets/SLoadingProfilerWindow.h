@@ -16,19 +16,6 @@ namespace UE::Insights::LoadingProfiler
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FLoadingProfilerTabs
-{
-	// Tab identifiers
-	static const FName TimingViewID;
-	static const FName EventAggregationTreeViewID;
-	static const FName ObjectTypeAggregationTreeViewID;
-	static const FName PackageDetailsTreeViewID;
-	static const FName ExportDetailsTreeViewID;
-	static const FName RequestsTreeViewID;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 /** Implements the Asset Loading Insights window. */
 class SLoadingProfilerWindow : public ::Insights::SMajorTabWindow
 {

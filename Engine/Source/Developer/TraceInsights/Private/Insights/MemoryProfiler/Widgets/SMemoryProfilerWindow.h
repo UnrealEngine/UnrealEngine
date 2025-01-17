@@ -32,18 +32,6 @@ class SMemAllocTableTreeView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FMemoryProfilerTabs
-{
-	// Tab identifiers
-	static const FName TimingViewID;
-	static const FName MemInvestigationViewID;
-	static const FName MemTagTreeViewID;
-	static const FName MemAllocTableTreeViewID; // base id
-	static const FName ModulesViewID;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 /** Implements the Memory Insights window. */
 class SMemoryProfilerWindow : public ::Insights::SMajorTabWindow
 {

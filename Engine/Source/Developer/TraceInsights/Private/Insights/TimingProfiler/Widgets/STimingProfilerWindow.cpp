@@ -5,6 +5,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Docking/WorkspaceItem.h"
+#include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -364,40 +365,64 @@ void STimingProfilerWindow::RegisterTabSpawners()
 	check(GetWorkspaceMenuGroup().IsValid());
 	const TSharedRef<FWorkspaceItem> Group = GetWorkspaceMenuGroup().ToSharedRef();
 
-	TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::FramesTrackID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_FramesTrack))
-		.SetDisplayName(LOCTEXT("FramesTrackTabTitle", "Frames"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack"))
-		.SetGroup(Group);
+	IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::TimingProfilerTabId);
 
-	TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::TimingViewID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_TimingView))
-		.SetDisplayName(LOCTEXT("TimingViewTabTitle", "Timing View"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::FramesTrackID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::FramesTrackID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_FramesTrack))
+			.SetDisplayName(LOCTEXT("FramesTrackTabTitle", "Frames"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.FramesTrack"))
+			.SetGroup(Group);
+	}
 
-	TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::TimersID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Timers))
-		.SetDisplayName(LOCTEXT("TimersTabTitle", "Timers"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimingViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::TimingViewID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_TimingView))
+			.SetDisplayName(LOCTEXT("TimingViewTabTitle", "Timing View"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView"))
+			.SetGroup(Group);
+	}
 
-	TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::CallersID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Callers))
-		.SetDisplayName(LOCTEXT("CallersTabTitle", "Callers"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CallersView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimersID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::TimersID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Timers))
+			.SetDisplayName(LOCTEXT("TimersTabTitle", "Timers"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView"))
+			.SetGroup(Group);
+	}
 
-	TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::CalleesID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Callees))
-		.SetDisplayName(LOCTEXT("CalleesTabTitle", "Callees"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CalleesView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::CallersID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::CallersID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Callers))
+			.SetDisplayName(LOCTEXT("CallersTabTitle", "Callers"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CallersView"))
+			.SetGroup(Group);
+	}
 
-	TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::StatsCountersID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_StatsCounters))
-		.SetDisplayName(LOCTEXT("StatsCountersTabTitle", "Counters"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CountersView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::CalleesID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::CalleesID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Callees))
+			.SetDisplayName(LOCTEXT("CalleesTabTitle", "Callees"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CalleesView"))
+			.SetGroup(Group);
+	}
 
-	TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::LogViewID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_LogView))
-		.SetDisplayName(LOCTEXT("LogViewTabTitle", "Log View"))
-		.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView"))
-		.SetGroup(Group);
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::StatsCountersID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::StatsCountersID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_StatsCounters))
+			.SetDisplayName(LOCTEXT("StatsCountersTabTitle", "Counters"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.CountersView"))
+			.SetGroup(Group);
+	}
+
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::LogViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::LogViewID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_LogView))
+			.SetDisplayName(LOCTEXT("LogViewTabTitle", "Log View"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LogView"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -473,7 +498,10 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedRef<SWidget> STimingProfilerWindow::CreateToolbar(TSharedPtr<FExtender> Extender)
 {
-	return SNew(STimingProfilerToolbar).ToolbarExtender(Extender);
+	IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
+	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::TimingProfilerTabId);
+
+	return SNew(STimingProfilerToolbar, Config).ToolbarExtender(Extender);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -23,17 +23,6 @@ class SNetStatsCountersView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FNetworkingProfilerTabs
-{
-	// Tab identifiers
-	static const FName PacketViewID;
-	static const FName PacketContentViewID;
-	static const FName NetStatsViewID;
-	static const FName NetStatsCountersViewID;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 /** Implements the Networking Insights window. */
 class SNetworkingProfilerWindow : public ::Insights::SMajorTabWindow
 {

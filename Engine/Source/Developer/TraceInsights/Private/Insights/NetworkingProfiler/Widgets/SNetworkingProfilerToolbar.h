@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FExtender;
+struct FInsightsMajorTabConfig;
 
 namespace UE::Insights::NetworkingProfiler
 {
@@ -30,7 +31,7 @@ public:
 	 *
 	 * @param InArgs The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedRef<SNetworkingProfilerWindow> InProfilerWindow);
+	void Construct(const FArguments& InArgs, TSharedRef<SNetworkingProfilerWindow> InProfilerWindow, const FInsightsMajorTabConfig& Config);
 };
 
 } // namespace UE::Insights::NetworkingProfiler

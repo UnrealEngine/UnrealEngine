@@ -59,6 +59,42 @@ struct TRACEINSIGHTS_API FTimingProfilerTabs
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+struct TRACEINSIGHTS_API FMemoryProfilerTabs
+{
+	// Tab identifiers
+	static const FName TimingViewID;
+	static const FName MemInvestigationViewID;
+	static const FName MemTagTreeViewID;
+	static const FName MemAllocTableTreeViewID; // base id
+	static const FName ModulesViewID;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct TRACEINSIGHTS_API FLoadingProfilerTabs
+{
+	// Tab identifiers
+	static const FName TimingViewID;
+	static const FName EventAggregationTreeViewID;
+	static const FName ObjectTypeAggregationTreeViewID;
+	static const FName PackageDetailsTreeViewID;
+	static const FName ExportDetailsTreeViewID;
+	static const FName RequestsTreeViewID;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct TRACEINSIGHTS_API FNetworkingProfilerTabs
+{
+	// Tab identifiers
+	static const FName PacketViewID;
+	static const FName PacketContentViewID;
+	static const FName NetStatsViewID;
+	static const FName NetStatsCountersViewID;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 /** Configuration for an Insights major tab */
 struct TRACEINSIGHTS_API FInsightsMajorTabConfig
 {
@@ -74,6 +110,11 @@ struct TRACEINSIGHTS_API FInsightsMajorTabConfig
 		FInsightsMajorTabConfig Config;
 		Config.bIsAvailable = false;
 		return Config;
+	}
+
+	bool ShouldRegisterMinorTab(FName MinorTabId) const
+	{
+		return !DisabledMinorTabIds.Contains(MinorTabId);
 	}
 
 	/** Identifier for this config */
@@ -96,6 +137,9 @@ struct TRACEINSIGHTS_API FInsightsMajorTabConfig
 
 	/** The menu workspace group to use. If not specified, the default will be used. */
 	TSharedPtr<FWorkspaceItem> WorkspaceGroup;
+
+	/** A denylist that can be used to suppress default minor tabs. */
+	TSet<FName> DisabledMinorTabIds;
 
 	/** Whether the tab is available for selection (i.e. registered with the tab manager) */
 	bool bIsAvailable;

@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FExtender;
+struct FInsightsMajorTabConfig;
 
 namespace UE::Insights::MemoryProfiler
 {
@@ -29,7 +30,7 @@ public:
 	 *
 	 * @param InArgs The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, const FInsightsMajorTabConfig& Config);
 };
 
 } // namespace UE::Insights::MemoryProfiler
