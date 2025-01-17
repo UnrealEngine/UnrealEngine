@@ -308,74 +308,97 @@ void FDefaultInstallBundleManager::TickInit()
 {
 	CSV_SCOPED_TIMING_STAT(InstallBundleManager, InstallBundleManager_TickInit);
 
+	auto HandleInitStopped = [this]()
+	{
+		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - %s"), LexToString(InitResult));
+		InitState = EInstallBundleManagerInitState::Failed;
+		InitCompleteDelegate.Broadcast(InitResult);
+	};
+
+	auto GetConfigInitRetryTimeSecondsMin = []() -> double
+	{
+		double InitRetryTimeSecondsMin = 0.1;
+		GConfig->GetDouble(TEXT("InstallBundleManager.MiscSettings"), TEXT("InitRetryTimeSecondsMin"), InitRetryTimeSecondsMin, GInstallBundleIni);
+		if (InitRetryTimeSecondsMin <= 0)
+		{
+			ensureMsgf(false, TEXT("InitRetryTimeSecondsMin must be greater than 0!"));
+			InitRetryTimeSecondsMin = 0.1;
+		}
+		return InitRetryTimeSecondsMin;
+	};
+
+	auto GetConfigInitRetryTimeSecondsMax = []() -> double
+	{
+		double InitRetryTimeSecondsMax = 5.0;
+		GConfig->GetDouble(TEXT("InstallBundleManager.MiscSettings"), TEXT("InitRetryTimeSecondsMax"), InitRetryTimeSecondsMax, GInstallBundleIni);
+		return InitRetryTimeSecondsMax;
+	};
+
 	while (InitState == EInstallBundleManagerInitState::NotInitialized && InitStepResult == EAsyncInitStepResult::Done)
 	{
 		if (bUnrecoverableInitError)
 		{
-			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - %s"), LexToString(InitResult));
-			InitState = EInstallBundleManagerInitState::Failed;
-			InitCompleteDelegate.Broadcast(InitResult);
+			HandleInitStopped();
 			break;
 		}
 
 		if (InitResult != EInstallBundleManagerInitResult::OK)
 		{
-			EInstallBundleManagerInitErrorHandlerResult HandlerResult = HandleAsyncInitError(InitResult);
-
 			if (LastInitStep != InitStep)
+			{
+				LastInitStep = InitStep;
+
+				// Reset retry timer for first retry
+				InitRetryTimeDeltaSeconds = 0;
+			}
+
+			// Attempt to try the step again
+			const double CurrentTime = FPlatformTime::Seconds();
+			if (LastInitRetryTimeSeconds <= 0)
+			{
+				LastInitRetryTimeSeconds = CurrentTime;
+			}
+
+			if (CurrentTime < LastInitRetryTimeSeconds + InitRetryTimeDeltaSeconds)
+			{
+				break;
+			}
+
+			// call error handler before allowing the retry
+			const EInstallBundleManagerInitErrorHandlerResult HandlerResult = HandleAsyncInitError(InitResult);
+
+			if (InitRetryTimeDeltaSeconds <= 0)
 			{
 				// Only fire init analytic for failures the first time we retry
 				AsyncInit_FireInitAnlaytic(HandlerResult != EInstallBundleManagerInitErrorHandlerResult::StopInitialization);
-				LastInitStep = InitStep;
 			}
 
 			if (HandlerResult == EInstallBundleManagerInitErrorHandlerResult::StopInitialization)
 			{
-				LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - %s"), LexToString(InitResult));
-				InitState = EInstallBundleManagerInitState::Failed;
-				InitCompleteDelegate.Broadcast(InitResult);
+				HandleInitStopped();
 				break;
 			}
-			else // Try the step again
-			{
-				double InitRetryTimeSecondsMin = 0.1;
-				GConfig->GetDouble(TEXT("InstallBundleManager.MiscSettings"), TEXT("InitRetryTimeSecondsMin"), InitRetryTimeSecondsMin, GInstallBundleIni);
-				if (InitRetryTimeSecondsMin <= 0)
-				{
-					ensureMsgf(false, TEXT("InitRetryTimeSecondsMin must be greater than 0!"));
-					InitRetryTimeSecondsMin = 0.1;
-				}
 
-				double InitRetryTimeSecondsMax = 5.0;
-				GConfig->GetDouble(TEXT("InstallBundleManager.MiscSettings"), TEXT("InitRetryTimeSecondsMax"), InitRetryTimeSecondsMax, GInstallBundleIni);
-				if (InitRetryTimeSecondsMax < InitRetryTimeSecondsMin)
+			if (InitStep != EAsyncInitStep::None) // Don't spam this for unrecoverable errors
+			{
+				LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Retrying initialization after %s - waited %f seconds"), LexToString(InitResult), InitRetryTimeDeltaSeconds);
+			}
+
+			const double ConfigInitRetryTimeSecondsMin = GetConfigInitRetryTimeSecondsMin();
+			if (InitRetryTimeDeltaSeconds <= 0)
+			{
+				InitRetryTimeDeltaSeconds = ConfigInitRetryTimeSecondsMin;
+			}
+			else
+			{
+				double ConfigInitRetryTimeSecondsMax = GetConfigInitRetryTimeSecondsMax();
+				if (ConfigInitRetryTimeSecondsMax < ConfigInitRetryTimeSecondsMin)
 				{
 					ensureMsgf(false, TEXT("InitRetryTimeSecondsMax must be greater than or equal to InitRetryTimeSecondsMin!"));
-					InitRetryTimeSecondsMax = InitRetryTimeSecondsMin;
+					ConfigInitRetryTimeSecondsMax = ConfigInitRetryTimeSecondsMin;
 				}
 
-				double CurrentTime = FPlatformTime::Seconds();
-				if (LastInitRetryTimeSeconds == 0)
-				{
-					LastInitRetryTimeSeconds = CurrentTime;
-				}
-
-				if (InitRetryTimeDeltaSeconds == 0)
-				{
-					InitRetryTimeDeltaSeconds = InitRetryTimeSecondsMin;
-				}
-
-				if (CurrentTime < LastInitRetryTimeSeconds + InitRetryTimeDeltaSeconds)
-				{
-					break;
-				}
-
-				if (InitStep != EAsyncInitStep::None) // Don't spam this for unrecoverable errors
-				{
-					LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Retrying initialization after %s - waited %f seconds"), LexToString(InitResult), InitRetryTimeDeltaSeconds);
-				}
-
-				InitRetryTimeDeltaSeconds = FMath::Min(InitRetryTimeDeltaSeconds * 2.0, InitRetryTimeSecondsMax);
+				InitRetryTimeDeltaSeconds = FMath::Min(InitRetryTimeDeltaSeconds * 2.0, ConfigInitRetryTimeSecondsMax);
 			}
 		}
 
