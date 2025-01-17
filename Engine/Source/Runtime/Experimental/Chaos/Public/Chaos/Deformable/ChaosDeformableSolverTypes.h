@@ -26,10 +26,8 @@ namespace Chaos::Softs
 			bool InbUseGridBasedConstraints = false,
 			FSolverReal InGridDx = (FSolverReal)1.,
 			bool InbDoQuasistatics = false,
-			FSolverReal InEMesh = (FSolverReal)100000.,
 			bool InbDoBlended = false,
 			FSolverReal InBlendedZeta = (FSolverReal).1,
-			FSolverReal InDamping = (FSolverReal)0,
 			bool InbEnableGravity = true,
 			bool InbEnableCorotatedConstraints = true,
 			bool InbEnablePositionTargets = true,
@@ -59,10 +57,8 @@ namespace Chaos::Softs
 			, bUseGridBasedConstraints(InbUseGridBasedConstraints)
 			, GridDx(InGridDx)
 			, bDoQuasistatics(InbDoQuasistatics)
-			, EMesh(InEMesh)
 			, bDoBlended(InbDoBlended)
 			, BlendedZeta(InBlendedZeta)
-			, Damping(InDamping)
 			, bEnableGravity(InbEnableGravity)
 			, bEnableCorotatedConstraints(InbEnableCorotatedConstraints)
 			, bEnablePositionTargets(InbEnablePositionTargets)
@@ -94,10 +90,8 @@ namespace Chaos::Softs
 		bool bUseGridBasedConstraints = false;
 		FSolverReal GridDx = (FSolverReal)1.;
 		bool bDoQuasistatics = false;
-		FSolverReal EMesh = (FSolverReal)100000.;
 		bool bDoBlended = false;
 		FSolverReal BlendedZeta = (FSolverReal)0.;
-		FSolverReal Damping = (FSolverReal)0.;
 		bool bEnableGravity = true;
 		bool bEnableCorotatedConstraints = true;
 		bool bEnablePositionTargets = true;

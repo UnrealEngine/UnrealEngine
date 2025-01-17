@@ -108,8 +108,8 @@ namespace Chaos::Softs
 	int32 GSParallelMax = 100;
 	FAutoConsoleVariableRef CVarDeformableGSParrelMax(TEXT("p.Chaos.Deformable.GSParallelMax"), GSParallelMax, TEXT("Minimal number of particles to process in parallel for Gauss Seidel constraints. [def: 100]"));
 
-	float MaxDxRatio = .01f;
-	FAutoConsoleVariableRef CVarDeformableGSMaxDxRatio(TEXT("p.Chaos.Deformable.GSMaxDxRatio"), MaxDxRatio, TEXT("Max size for dx in each iteration for Gauss Seidel constraints. [def: .01]"));
+	float MaxDxRatio = 1.f;
+	FAutoConsoleVariableRef CVarDeformableGSMaxDxRatio(TEXT("p.Chaos.Deformable.GSMaxDxRatio"), MaxDxRatio, TEXT("Max size for dx in each iteration for Gauss Seidel constraints. [def: 1]"));
 
 	FDeformableSolver::FDeformableSolver(FDeformableSolverProperties InProp)
 		: CurrentInputPackage(TUniquePtr < FDeformablePackage >(nullptr))
@@ -146,7 +146,7 @@ namespace Chaos::Softs
 			Property.NumSolverIterations, (FSolverReal)0.,
 			/*SelfCollisionsThickness = */(FSolverReal)0.,
 			/*CoefficientOfFriction = */(FSolverReal)0.,
-			/*FSolverReal Damping = */Property.Damping,
+			/*FSolverReal Damping = */(FSolverReal)0.,
 			/*FSolverReal LocalDamping = */(FSolverReal)0.,
 			Property.bDoQuasistatics, 
 			true));
@@ -205,7 +205,6 @@ namespace Chaos::Softs
 	void FDeformableSolver::Simulate(FSolverReal DeltaTime)
 	{
 		PERF_SCOPE(STAT_ChaosDeformableSolver_Simulate);
-
 		if (Property.NumSolverIterations)
 		{
 			RemoveSimulationObjects();
@@ -950,7 +949,7 @@ namespace Chaos::Softs
 				}
 				const TManagedArray<FSolverReal>* StiffnessArray = Rest.FindAttribute<FSolverReal>("Stiffness", FGeometryCollection::VerticesGroup);
 				TArray<FSolverReal> TetStiffness;
-				TetStiffness.Init(Property.EMesh, Elements.Num());
+				TetStiffness.Init(0.f, Elements.Num());
 				if (StiffnessArray)
 				{
 					for (int32 edx = 0; edx < Elements.Num(); edx++)
@@ -1149,7 +1148,7 @@ namespace Chaos::Softs
 				AllCorotatedCodEMeshArray->SetNum(AllCorotatedCodEMeshArray->Num() + AllUnconstrainedSurfaceElementsCorotatedCodRange[1]);
 				for (int32 i = AllUnconstrainedSurfaceElementsCorotatedCodRange[0]; i < AllUnconstrainedSurfaceElementsCorotatedCodRange[0] + AllUnconstrainedSurfaceElementsCorotatedCodRange[1]; i++)
 				{
-					(*AllCorotatedCodEMeshArray)[i] = Property.EMesh;
+					(*AllCorotatedCodEMeshArray)[i] = 0.f;
 				}
 			}
 		}
@@ -1160,7 +1159,7 @@ namespace Chaos::Softs
 				AllSkinEMeshArray->SetNum(AllSkinEMeshArray->Num() + AllUnconstrainedSurfaceElementsSkinRange[1]);
 				for (int32 i = AllUnconstrainedSurfaceElementsSkinRange[0]; i < AllUnconstrainedSurfaceElementsSkinRange[0] + AllUnconstrainedSurfaceElementsSkinRange[1]; i++)
 				{
-					(*AllSkinEMeshArray)[i] = Property.EMesh;
+					(*AllSkinEMeshArray)[i] = 0.f;
 				}
 			}
 		}

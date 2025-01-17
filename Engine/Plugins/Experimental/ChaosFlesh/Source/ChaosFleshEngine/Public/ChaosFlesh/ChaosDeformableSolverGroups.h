@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "ChaosFlesh/ChaosDeformableTypes.h"
@@ -217,14 +217,24 @@ struct FSolverForcesGroup
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Forces")
+	UE_DEPRECATED(5.6, "YoungModulus has been deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Please use SetFleshDefaultProperties dataflow node to set up vertex stiffness."))
 	float YoungModulus = 100000;
 
-	UPROPERTY(EditAnywhere, Category = "Forces")
+	UE_DEPRECATED(5.6, "Damping has been deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Please use SetFleshDefaultProperties dataflow node to set up vertex damping."))
 	float Damping = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Forces")
 	bool bEnableGravity = true;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FSolverForcesGroup() = default;
+	FSolverForcesGroup(const FSolverForcesGroup&) = default;
+	FSolverForcesGroup(FSolverForcesGroup&&) = default;
+	FSolverForcesGroup& operator=(const FSolverForcesGroup&) = default;
+	FSolverForcesGroup& operator=(FSolverForcesGroup&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT(BlueprintType)

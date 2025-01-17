@@ -138,28 +138,21 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 		// Set output(s)
 		//
 
-		TManagedArray<FVector3f>* FiberDirections =
-			InCollection.FindAttribute<FVector3f>("FiberDirection", FTetrahedralCollection::TetrahedralGroup);
-		if (!FiberDirections)
-		{
-			FiberDirections =
-				&InCollection.AddAttribute<FVector3f>("FiberDirection", FTetrahedralCollection::TetrahedralGroup);
-		}
-		(*FiberDirections) = MoveTemp(FiberDirs);
+		TManagedArray<FVector3f>& FiberDirections =
+			InCollection.AddAttribute<FVector3f>("FiberDirection", FTetrahedralCollection::TetrahedralGroup);
+		FiberDirections = MoveTemp(FiberDirs);
 
-		TManagedArray<FLinearColor>* Color =
-			InCollection.FindAttribute<FLinearColor>("Color", FGeometryCollection::VerticesGroup);
-		if (!Color)
+		if (bShowMuscleColor)
 		{
-			Color =
-				&InCollection.AddAttribute<FLinearColor>("Color", FGeometryCollection::VerticesGroup);
-		}
-		for (int32 i = 0; i < Color->Num(); ++i)
-		{
-			float s = MuscleAttachmentScalarFieldTArray[i];
-			if (s > 0) // 1 <= s <= 2 if muscle
+			TManagedArray<FLinearColor>& Color =
+				InCollection.AddAttribute<FLinearColor>("Color", FGeometryCollection::VerticesGroup);
+			for (int32 i = 0; i < Color.Num(); ++i)
 			{
-				(*Color)[i] = FLinearColor(FVector(s-1, 0, 2 - s));
+				float Value = MuscleAttachmentScalarFieldTArray[i];
+				if (Value >= 1) // 1 <= Value <= 2 if muscle with origin and insertion
+				{
+					Color[i] = FLinearColor(FVector(Value - 1, 0, 2 - Value));
+				}
 			}
 		}
 		Out->SetValue(MoveTemp(InCollection), Context);

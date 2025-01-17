@@ -50,6 +50,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	float Tolerance = 1.0e-7;
 
+	//If muscles are colored by the flow from origins (blue) to insertions (red). This becomes optional in 5.6
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	bool bShowMuscleColor = true;
+
 	FComputeFiberFieldNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{

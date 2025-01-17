@@ -300,6 +300,9 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 					GeometryGroupSelected.Add(TetMeshIdx);
 				}
 			}
+			TArray<int32> UsedTetsIndexToGlobalTetIndex;
+			TArray<int32> GlobalTetIndexToUsedTetsIndex;
+			GlobalTetIndexToUsedTetsIndex.Init(INDEX_NONE, Tetrahedron->Num());
 			for (const int32& TetMeshIdx: GeometryGroupSelected)
 			{
 				if (GeometryGroupGuidsLocal.Num() && Guids)
@@ -317,11 +320,13 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 					{
 						const int32 Idx = TetMeshStart + i;
 						const FIntVector4& Tet = (*Tetrahedron)[Idx];
+						GlobalTetIndexToUsedTetsIndex[Idx] = Tets.Num();
 						Tets.Add(Chaos::TTetrahedron<Chaos::FReal>(
 							(*Vertex)[Tet[0]],
 							(*Vertex)[Tet[1]],
 							(*Vertex)[Tet[2]],
 							(*Vertex)[Tet[3]]));
+						UsedTetsIndexToGlobalTetIndex.Add(Idx);
 					}
 
 					if (bDoSurfaceProjection)
@@ -391,20 +396,29 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 						const int32 TetIdx = TetIntersections[j];
 						if (!Tets[TetIdx].Outside(Pos, 0.f)) // includes boundary
 						{
-							TetHits++;
-							Parents[LOD][i] = (*Tetrahedron)[TetIdx];
 							Chaos::TVector<Chaos::FReal, 4> WeightsD = Tets[TetIdx].GetBarycentricCoordinates(Pos);
-							Weights[LOD][i] = FVector4f(WeightsD[0], WeightsD[1], WeightsD[2], WeightsD[3]);
-							Offsets[LOD][i] = FVector3f(0);
-							Masks[LOD][i] = 1.0; // Shader does sim for this vertex
-
+							const int32 GlobalTetIndex = UsedTetsIndexToGlobalTetIndex[TetIdx];
 							FVector3f EmbeddedPos =
-								(*Vertex)[Parents[LOD][i][0]] * Weights[LOD][i][0] +
-								(*Vertex)[Parents[LOD][i][1]] * Weights[LOD][i][1] +
-								(*Vertex)[Parents[LOD][i][2]] * Weights[LOD][i][2] +
-								(*Vertex)[Parents[LOD][i][3]] * Weights[LOD][i][3];
-							check((Pos - EmbeddedPos).SquaredLength() < UE_SMALL_NUMBER);
-							break;
+								(*Vertex)[(*Tetrahedron)[GlobalTetIndex][0]] * WeightsD[0] +
+								(*Vertex)[(*Tetrahedron)[GlobalTetIndex][1]] * WeightsD[1] +
+								(*Vertex)[(*Tetrahedron)[GlobalTetIndex][2]] * WeightsD[2] +
+								(*Vertex)[(*Tetrahedron)[GlobalTetIndex][3]] * WeightsD[3];
+							if ((Pos - EmbeddedPos).SquaredLength() < UE_SMALL_NUMBER)
+							{
+								TetHits++;
+								Parents[LOD][i] = (*Tetrahedron)[GlobalTetIndex];
+								Weights[LOD][i] = FVector4f(WeightsD[0], WeightsD[1], WeightsD[2], WeightsD[3]);
+								Offsets[LOD][i] = FVector3f(0);
+								Masks[LOD][i] = 1.0; // Shader does sim for this vertex
+								break;
+							}
+							else
+							{
+								UE_LOG(LogMeshBindings, Warning,
+									TEXT("Vertex position does not collocate with interpolated position in tetrahedron %d, distance = %.4f)"),
+									TetIdx,
+									(Pos - EmbeddedPos).Length());
+							}
 						}
 					}
 					if (j == TetIntersections.Num())
@@ -550,9 +564,10 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 									for (int32 k = 0; k < NeighborTets.Num(); k++)
 									{
 										const int32 TetIdx = NeighborTets[k];
-										if (ensure(Tets.IsValidIndex(TetIdx)))
+										const int32 UsedTetIdx = GlobalTetIndexToUsedTetsIndex[TetIdx];
+										if (ensure(Tets.IsValidIndex(UsedTetIdx)))
 										{
-											const Chaos::FTetrahedron& Tet = Tets[TetIdx];
+											const Chaos::FTetrahedron& Tet = Tets[UsedTetIdx];
 
 											Chaos::TVec4<Chaos::FReal> W;
 											Chaos::TVec3<Chaos::FReal> EmbeddedPos = Tet.FindClosestPointAndBary(PosD, W, 1.0e-4);

@@ -235,10 +235,8 @@ void UDeformableSolverComponent::ResetSimulationProperties(const FSolverTimingGr
 			, false /*SolverCollisions.SolverGridBasedCollisions.bUseGridBasedConstraints*/
 			, 25. /*SolverCollisions.SolverGridBasedCollisions.GridDx*/
 			, SolverEvolution.SolverQuasistatics.bDoQuasistatics
-			, SolverForces.YoungModulus
 			, SolverConstraints.CorotatedConstraints.bDoBlended
 			, SolverConstraints.CorotatedConstraints.BlendedZeta
-			, SolverForces.Damping
 			, SolverForces.bEnableGravity
 			, SolverConstraints.CorotatedConstraints.bEnableCorotatedConstraint
 			, SolverConstraints.bEnablePositionTargets
@@ -280,10 +278,8 @@ void UDeformableSolverComponent::BuildSimulationProxy()
 			, false /*SolverCollisions.SolverGridBasedCollisions.bUseGridBasedConstraints*/
 			, 25. /*SolverCollisions.SolverGridBasedCollisions.GridDx*/
 			, SolverEvolution.SolverQuasistatics.bDoQuasistatics
-			, SolverForces.YoungModulus
 			, SolverConstraints.CorotatedConstraints.bDoBlended
 			, SolverConstraints.CorotatedConstraints.BlendedZeta
-			, SolverForces.Damping
 			, SolverForces.bEnableGravity
 			, SolverConstraints.CorotatedConstraints.bEnableCorotatedConstraint
 			, SolverConstraints.bEnablePositionTargets
