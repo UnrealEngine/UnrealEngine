@@ -2,6 +2,8 @@
 
 #include "DMMediaStreamStageSourceMenuExtender.h"
 
+#include "Components/DMMaterialLayer.h"
+#include "Components/DMMaterialSlot.h"
 #include "Components/DMMaterialStage.h"
 #include "Components/DMMaterialStageBlend.h"
 #include "Components/DMMaterialStageThroughputLayerBlend.h"
@@ -17,7 +19,7 @@
 
 #define LOCTEXT_NAMESPACE "DMMEdiaStreamStageSourceMenuExtender"
 
-void FDMMEdiaStreamStageSourceMenuExtender::Integrate()
+void FDMMediaStreamStageSourceMenuExtender::Integrate()
 {
 	if (bIntegrated)
 	{
@@ -31,22 +33,34 @@ void FDMMEdiaStreamStageSourceMenuExtender::Integrate()
 		return;
 	}
 
-	UToolMenu* SourceMenu = ToolMenus->ExtendMenu(TEXT("MaterialDesigner.MaterialStage.ChangeSource.Advanced"));
-
-	if (!SourceMenu)
+	if (UToolMenu* AdvancedMenu = ToolMenus->ExtendMenu(TEXT("MaterialDesigner.MaterialStage.ChangeSource.Advanced")))
 	{
-		return;
+		AdvancedMenu->AddDynamicSection(
+			NAME_None,
+			FNewToolMenuDelegate::CreateRaw(this, &FDMMediaStreamStageSourceMenuExtender::ExtendMenu_ChangeSource)
+		);
 	}
 
-	SourceMenu->AddDynamicSection(
-		TEXT("Advanced"), 
-		FNewToolMenuDelegate::CreateRaw(this, &FDMMEdiaStreamStageSourceMenuExtender::ExtendMenu)
-	);
+	if (UToolMenu* AdvancedMenu = ToolMenus->ExtendMenu(TEXT("MaterialDesigner.MaterialStage.Advanced")))
+	{
+		AdvancedMenu->AddDynamicSection(
+			NAME_None,
+			FNewToolMenuDelegate::CreateRaw(this, &FDMMediaStreamStageSourceMenuExtender::ExtendMenu_ChangeSource)
+		);
+	}
+
+	if (UToolMenu* AdvancedMenu = ToolMenus->ExtendMenu(TEXT("MaterialDesigner.MaterialSlot.Layer.Advanced")))
+	{
+		AdvancedMenu->AddDynamicSection(
+			NAME_None,
+			FNewToolMenuDelegate::CreateRaw(this, &FDMMediaStreamStageSourceMenuExtender::ExtendMenu_AddLayer)
+		);
+	}
 
 	bIntegrated = true;
 }
 
-void FDMMEdiaStreamStageSourceMenuExtender::ExtendMenu(UToolMenu* InMenu)
+void FDMMediaStreamStageSourceMenuExtender::ExtendMenu_ChangeSource(UToolMenu* InMenu)
 {
 	UDMMenuContext* MenuContext = InMenu->FindContext<UDMMenuContext>();
 
@@ -55,23 +69,48 @@ void FDMMEdiaStreamStageSourceMenuExtender::ExtendMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& AdvancedSection = InMenu->AddSection(NAME_None);
+	FToolMenuSection& AdvancedSection = InMenu->FindOrAddSection(NAME_None);
+	AdvancedSection.Context.AddObject(MenuContext);
 
 	AdvancedSection.AddMenuEntry("MediaStream",
 		LOCTEXT("ChangeSourceMediaStream", "Media Stream"),
 		LOCTEXT("ChangeSourceMediaStreamTooltip", "Change the source of this stage to a Media Stream."),
 		GetDefault<UDMMaterialValueMediaStream>()->GetComponentIcon(),
 		FUIAction(
-			FExecuteAction::CreateRaw(
-				this,
-				&FDMMEdiaStreamStageSourceMenuExtender::ChangeSourceToMediaStreamFromContext,
+			FExecuteAction::CreateRaw(this,
+				&FDMMediaStreamStageSourceMenuExtender::ChangeSourceToMediaStreamFromContext,
 				MenuContext
 			)
 		)
 	);
 }
 
-void FDMMEdiaStreamStageSourceMenuExtender::ChangeSourceToMediaStreamFromContext(UDMMenuContext* InMenuContext)
+void FDMMediaStreamStageSourceMenuExtender::ExtendMenu_AddLayer(UToolMenu* InMenu)
+{
+	UDMMenuContext* MenuContext = InMenu->FindContext<UDMMenuContext>();
+
+	if (!ensure(MenuContext))
+	{
+		return;
+	}
+
+	FToolMenuSection& AdvancedSection = InMenu->FindOrAddSection(NAME_None);
+	AdvancedSection.Context.AddObject(MenuContext);
+
+	AdvancedSection.AddMenuEntry("MediaStream",
+		LOCTEXT("ChangeSourceMediaStream", "Media Stream"),
+		LOCTEXT("ChangeSourceMediaStreamTooltip", "Add a new layer based on a Media Stream."),
+		GetDefault<UDMMaterialValueMediaStream>()->GetComponentIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this,
+				&FDMMediaStreamStageSourceMenuExtender::AddMediaStreamLayerFromContext,
+				MenuContext
+			)
+		)
+	);
+}
+
+void FDMMediaStreamStageSourceMenuExtender::ChangeSourceToMediaStreamFromContext(UDMMenuContext* InMenuContext)
 {
 	if (!IsValid(InMenuContext))
 	{
@@ -143,9 +182,86 @@ void FDMMEdiaStreamStageSourceMenuExtender::ChangeSourceToMediaStreamFromContext
 	);
 }
 
-FDMMEdiaStreamStageSourceMenuExtender& FDMMEdiaStreamStageSourceMenuExtender::Get()
+void FDMMediaStreamStageSourceMenuExtender::AddMediaStreamLayerFromContext(UDMMenuContext* InMenuContext)
 {
-	static FDMMEdiaStreamStageSourceMenuExtender MenuExtension;
+	if (!IsValid(InMenuContext))
+	{
+		return;
+	}
+
+	UDMMaterialSlot* Slot = InMenuContext->GetSlot();
+
+	if (!Slot)
+	{
+		return;
+	}
+
+	UDMMaterialLayerObject* OldLayer = InMenuContext->GetLayer();
+
+	if (!OldLayer)
+	{
+		return;
+	}
+
+	if (GUndo)
+	{
+		Slot->Modify();
+	}
+
+	UDMMaterialLayerObject* NewLayer = nullptr;
+
+	const FDMUpdateGuard Guard;
+
+	NewLayer = Slot->AddDefaultLayer(OldLayer->GetMaterialProperty());
+
+	if (!ensure(NewLayer))
+	{
+		return;
+	}
+
+	UDMMaterialStage* Stage = NewLayer->GetStage(EDMMaterialLayerStage::Base);
+
+	if (!ensure(Stage))
+	{
+		return;
+	}
+
+	UDMMaterialStageInputExpression* NewExpression = UDMMaterialStageInputExpression::ChangeStageInput_Expression(
+		Stage,
+		UDMMaterialStageExpressionTextureSample::StaticClass(),
+		UDMMaterialStageBlend::InputB,
+		FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
+		0,
+		FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
+	);
+
+	if (!ensure(NewExpression))
+	{
+		return;
+	}
+
+	UDMMaterialSubStage* SubStage = NewExpression->GetSubStage();
+
+	if (!ensure(SubStage))
+	{
+		return;
+	}
+
+	UDMMaterialStageInputValue::ChangeStageInput_NewLocalValue(
+		SubStage,
+		0,
+		FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
+		UDMMaterialValueMediaStream::StaticClass(),
+		FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
+	);
+
+	NewLayer->Update(NewLayer, EDMUpdateType::Structure);
+
+}
+
+FDMMediaStreamStageSourceMenuExtender& FDMMediaStreamStageSourceMenuExtender::Get()
+{
+	static FDMMediaStreamStageSourceMenuExtender MenuExtension;
 	return MenuExtension;
 }
 

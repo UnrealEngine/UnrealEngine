@@ -8,7 +8,7 @@ class FName;
 class SDMMaterialSlotEditor;
 class SDMMaterialStage;
 class SWidget;
-class UToolMenu;
+struct FToolMenuSection;
 
 class FDMMaterialStageMenus final
 {
@@ -16,7 +16,7 @@ public:
 	static TSharedRef<SWidget> GenerateStageMenu(const TSharedPtr<SDMMaterialSlotEditor>& InSlotWidget, const TSharedPtr<SDMMaterialStage>& InStageWidget);
 
 private:
-	static void AddStageSettingsSection(UToolMenu* InMenu);
+	static void AddStageSettingsSection(FToolMenuSection& InSection);
 
-	static void AddStageSourceSection(UToolMenu* InMenu);
+	static void AddStageSourceSection(FToolMenuSection& InSection);
 };

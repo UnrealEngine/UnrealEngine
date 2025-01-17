@@ -59,7 +59,7 @@ TSharedRef<SWidget> FDMMaterialSlotLayerMenus::GenerateSlotLayerMenu(const TShar
 			return SNullWidget::NullWidget;
 		}
 
-		NewToolMenu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddAddLayerSection));
+		NewToolMenu->AddDynamicSection(TEXT("AddLayer"), FNewToolMenuDelegate::CreateStatic(&FDMMaterialSlotLayerMenus::AddAddLayerSection));
 
 		if constexpr (UE::DynamicMaterialEditor::bGlobalValuesEnabled)
 		{
@@ -216,7 +216,7 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(UToolMenu* InMenu)
 	}
 
 	NewSection.AddSubMenu(
-		NAME_None,
+		TEXT("Advanced"),
 		LOCTEXT("AddAdvancedStage", "Advanced"),
 		LOCTEXT("AddAdvancedStageTooltip", "Add an advanced Material Stage."),
 		FNewToolMenuDelegate::CreateStatic(&AddLayerMenu_Advanced)

@@ -13,7 +13,7 @@ void FDynamicMaterialMediaStreamBridgeEditorModule::StartupModule()
 	IDynamicMaterialEditorModule& DMEditorModule = IDynamicMaterialEditorModule::Get();
 	DMEditorModule.RegisterComponentPropertyRowGeneratorDelegate<UDMMaterialValueMediaStream, FDMMaterialValueMediaStreamPropertyRowGenerator>();
 
-	FDMMEdiaStreamStageSourceMenuExtender::Get().Integrate();
+	FDMMediaStreamStageSourceMenuExtender::Get().Integrate();
 }
 
 IMPLEMENT_MODULE(FDynamicMaterialMediaStreamBridgeEditorModule, DynamicMaterialMediaStreamBridgeEditor)
