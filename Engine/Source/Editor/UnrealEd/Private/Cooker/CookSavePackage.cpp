@@ -245,6 +245,11 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 	PlatFilename = Filename.Replace(TEXT("[Platform]"), *TargetPlatform->PlatformName());
 	bPlatformSetupSuccessful = false;
 
+	// It's safe to get this cook context even if we may fail to cook this package as the context is per-platform and not per-package.
+	CookContext = &COTFS.FindOrCreateSaveContext(TargetPlatform);
+	SavePackageContext = &CookContext->SaveContext;
+	PackageWriter = CookContext->PackageWriter;
+
 	if (CommitType == EReachability::Runtime)
 	{
 		ArchiveCookContext.Emplace(Package,
@@ -313,13 +318,16 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			}
 		}
 
-		const FString FullFilename = FPaths::ConvertRelativePathToFull(PlatFilename);
-		if (FullFilename.Len() >= FPlatformMisc::GetMaxPathLength())
+		if (!PackageWriter->GetCookCapabilities().bIgnorePathLengthLimits)
 		{
-			LogCookerMessage(FString::Printf(TEXT("Couldn't save package, filename is too long (%d >= %d): %s"),
-				FullFilename.Len(), FPlatformMisc::GetMaxPathLength(), *FullFilename), EMessageSeverity::Error);
-			SavePackageResult = ESavePackageResult::Error;
-			return;
+			const FString FullFilename = FPaths::ConvertRelativePathToFull(PlatFilename);
+			if (FullFilename.Len() >= FPlatformMisc::GetMaxPathLength())
+			{
+				LogCookerMessage(FString::Printf(TEXT("Couldn't save package, filename is too long (%d >= %d): %s"),
+					FullFilename.Len(), FPlatformMisc::GetMaxPathLength(), *FullFilename), EMessageSeverity::Error);
+				SavePackageResult = ESavePackageResult::Error;
+				return;
+			}
 		}
 
 		bEndianSwap = (!TargetPlatform->IsLittleEndian()) ^ (!PLATFORM_LITTLE_ENDIAN);
@@ -373,9 +381,6 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			TEXT("Committing BuildDependencies for %s"), *PackageName);
 	}
 
-	CookContext = &COTFS.FindOrCreateSaveContext(TargetPlatform);
-	SavePackageContext = &CookContext->SaveContext;
-	PackageWriter = CookContext->PackageWriter;
 	ICookedPackageWriter::FBeginPackageInfo Info;
 	Info.PackageName = Package->GetFName();
 	Info.LooseFilePath = PlatFilename;

@@ -101,6 +101,7 @@ public:
 		FCookCapabilities Result;
 		Result.bDiffModeSupported = true;
 		Result.bOplogAttachments = true;
+		Result.bIgnorePathLengthLimits = true;
 		Result.HeaderFormat = EPackageHeaderFormat::ZenPackageSummary;
 		return Result;
 	}

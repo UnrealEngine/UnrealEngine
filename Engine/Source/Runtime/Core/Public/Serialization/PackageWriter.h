@@ -280,6 +280,9 @@ public:
 		/** If true, this writer can save and load extra data for each package across cooks. */
 		bool bOplogAttachments = false;
 
+		/** If true, this writer can ignore the path length limits of the host platform and handle paths of arbitrary length in BeginPackage */
+		bool bIgnorePathLengthLimits = false;
+
 		/** What header format is produced as output by this writer. */
 		EPackageHeaderFormat HeaderFormat = EPackageHeaderFormat::PackageFileSummary;
 	};
