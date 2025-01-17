@@ -273,11 +273,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		ShadowCapsuleBoneIndices.Sort();
 	}
 
-	if (FeatureLevel > ERHIFeatureLevel::ES3_1) // TODO: support gpuscene for a mobile SkinVF
-	{
-		EnableGPUSceneSupportFlags();
-
-	}
+	EnableGPUSceneSupportFlags();
 
 	if (IsAllowingApproximateOcclusionQueries())
 	{		
