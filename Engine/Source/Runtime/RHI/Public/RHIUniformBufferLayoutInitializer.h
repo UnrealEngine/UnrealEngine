@@ -59,6 +59,12 @@ struct FRHIUniformBufferLayoutInitializer
 		return Hash;
 	}
 
+	/** 
+	 * This hash is stored with compiled shaders and is used for two things. 
+	 * 1. Validation that the data layout did not change between compilation and runtime.
+	 * 2. Passing to FindUniformBufferStructByLayoutHash() to find the associated uniform buffer layouts (and specifically the runtime slot mappings) for the shader.
+	 * Possibly it would be better to separate those concerns, but that would require more data stored per shader.
+	 */
 	void ComputeHash()
 	{
 		uint32 TmpHash = 0;
@@ -98,6 +104,11 @@ struct FRHIUniformBufferLayoutInitializer
 		{
 			TmpHash ^= Resources[--N].MemberType;
 		}
+
+		// Name is necessary to distinguish different uniform buffer declarations with matching layouts.
+		// Without it FindUniformBufferStructByLayoutHash() is vulnerable to hash collisions.
+		TmpHash ^= FCrc::StrCrc32(*Name);
+		
 		Hash = TmpHash;
 	}
 
