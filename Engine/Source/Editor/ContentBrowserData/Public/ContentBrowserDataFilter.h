@@ -70,6 +70,19 @@ enum class EContentBrowserItemAttributeFilter : uint8
 };
 ENUM_CLASS_FLAGS(EContentBrowserItemAttributeFilter);
 
+/*
+ * Structure used to filter folders by their path
+ * @note All implementations of this filter should copy all dependent data on creation such that all calls to HideFolderIfEmpty for a given path return the same value for a instance of the implementation.
+ */
+class CONTENTBROWSERDATA_API IContentBrowserHideFolderIfEmptyFilter
+{
+public:
+	IContentBrowserHideFolderIfEmptyFilter() = default;
+	virtual ~IContentBrowserHideFolderIfEmptyFilter() = default;
+
+	virtual bool HideFolderIfEmpty(FName Path, FStringView PathString) const = 0;
+};
+
 /**
  * A list of typed filter structs and their associated data.
  * This allows systems to add new filter types that the core Content Browser data module doesn't know about.
@@ -365,20 +378,20 @@ public:
 /*
  * Structure used to optionally filter folders by their broad contents
  */
-USTRUCT(BlueprintType)
 struct CONTENTBROWSERDATA_API FContentBrowserFolderContentsFilter
 {
-	GENERATED_BODY()
-
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentBrowser")
 	EContentBrowserItemTypeFilter ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeAll;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentBrowser")
 	EContentBrowserItemCategoryFilter ItemCategoryFilter = EContentBrowserItemCategoryFilter::IncludeAll;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ContentBrowser")
 	EContentBrowserItemAttributeFilter ItemAttributeFilter = EContentBrowserItemAttributeFilter::IncludeAll;
+
+	/**
+	* Used to filter out empty folders. All empty folders will get filtered out if this TSharedPtr is null.
+	* Intended for content folders that always exist but do not generally contain assets, such as /Game/Collections
+	*/
+	TSharedPtr<IContentBrowserHideFolderIfEmptyFilter> HideFolderIfEmptyFilter;
 };
 
 /**

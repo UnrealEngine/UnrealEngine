@@ -1412,6 +1412,8 @@ TArray<FContentBrowserItem> ContentBrowserUtils::GetChildItemsFromVirtualPath(
 	const SPathView& PathViewForFiltering 
 )
 {
+	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+
 	const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>();
 	bool bDisplayEmpty = ContentBrowserSettings->DisplayEmptyFolders;
 	// check to see if we have an instance config that overrides the default in UContentBrowserSettings
@@ -1422,14 +1424,15 @@ TArray<FContentBrowserItem> ContentBrowserUtils::GetChildItemsFromVirtualPath(
 	
 	EContentBrowserIsFolderVisibleFlags FolderFlags = ContentBrowserUtils::GetIsFolderVisibleFlags(bDisplayEmpty);
 
-	TOptional<FContentBrowserFolderContentsFilter> FolderFilter;
-	if (!bDisplayEmpty)
+	FContentBrowserFolderContentsFilter FolderFilter;
+	if (bDisplayEmpty)
 	{
-		FolderFilter = FContentBrowserFolderContentsFilter{};
-		FolderFilter->ItemCategoryFilter = ItemCategoryFilter;
+		FolderFilter.HideFolderIfEmptyFilter = ContentBrowserData->CreateHideFolderIfEmptyFilter();
 	}
-
-	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+	else
+	{
+		FolderFilter.ItemCategoryFilter = ItemCategoryFilter;
+	}
 
 	FContentBrowserDataFilter SubItemsFilter;
 	SubItemsFilter.ItemTypeFilter = EContentBrowserItemTypeFilter::IncludeFolders;

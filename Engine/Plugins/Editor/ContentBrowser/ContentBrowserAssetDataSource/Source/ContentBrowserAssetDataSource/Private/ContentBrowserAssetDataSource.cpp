@@ -2313,11 +2313,11 @@ bool UContentBrowserAssetDataSource::PrioritizeSearchPath(const FName InPath)
 	return true;
 }
 
-bool UContentBrowserAssetDataSource::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, TOptional<FContentBrowserFolderContentsFilter> InContentsFilter)
+bool UContentBrowserAssetDataSource::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& InContentsFilter)
 {
 	const TSharedPtr<FPathPermissionList>& ShowPrivateContentPermissionList = IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList();
 
-	auto IsInternalFolderVisible = [this, InContentsFilter, &ShowPrivateContentPermissionList](FName InternalFolderPath) {
+	auto IsInternalFolderVisible = [this, &InContentsFilter, &ShowPrivateContentPermissionList](FName InternalFolderPath) {
 		const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(InternalFolderPath);
 		if (EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::AlwaysVisible))
 		{
@@ -2337,22 +2337,22 @@ bool UContentBrowserAssetDataSource::IsFolderVisible(const FName InPath, const E
 			}
 		}
 
-		if (InContentsFilter.IsSet())
+		if (EnumHasAnyFlags(InContentsFilter.ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeAssets)
+			&& EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasAssets))
 		{
-			if (EnumHasAnyFlags(InContentsFilter->ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeAssets)
-				&& EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasAssets))
-			{
-				return true;
-			}
-			if (EnumHasAnyFlags(InContentsFilter->ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeRedirectors)
-				&& EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasRedirectors))
-			{
-				return true;
-			}
-			return false;
+			return true;
 		}
-
-		return true;
+		if (EnumHasAnyFlags(InContentsFilter.ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeRedirectors)
+			&& EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasRedirectors))
+		{
+			return true;
+		}
+		if (InContentsFilter.HideFolderIfEmptyFilter)
+		{
+			FNameBuilder InternalFolderPathBuilder(InternalFolderPath);
+			return !InContentsFilter.HideFolderIfEmptyFilter->HideFolderIfEmpty(InternalFolderPath, InternalFolderPathBuilder);
+		}
+		return false;
 	};
 
 	FName ConvertedPath;

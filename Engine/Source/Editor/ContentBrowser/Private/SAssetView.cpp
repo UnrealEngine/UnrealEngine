@@ -270,10 +270,13 @@ public:
 		, FolderFilter()
 		, bDisplayEmptyFolders(AssetView->IsShowingEmptyFolders())
 	{
-		if (!bDisplayEmptyFolders)
+		if (bDisplayEmptyFolders)
 		{
-			FolderFilter = FContentBrowserFolderContentsFilter{};
-			FolderFilter->ItemCategoryFilter = InAssetView->DetermineItemCategoryFilter();
+			FolderFilter.HideFolderIfEmptyFilter = ContentBrowserData->CreateHideFolderIfEmptyFilter();
+		}
+		else
+		{
+			FolderFilter.ItemCategoryFilter = InAssetView->DetermineItemCategoryFilter();
 		}
 	}
 
@@ -333,7 +336,7 @@ public:
 private:
 	SAssetView* AssetView = nullptr;
 	UContentBrowserDataSubsystem* ContentBrowserData = nullptr;
-	TOptional<FContentBrowserFolderContentsFilter> FolderFilter;
+	FContentBrowserFolderContentsFilter FolderFilter;
 	const bool bDisplayEmptyFolders = true;
 };
 

@@ -71,6 +71,69 @@ namespace ContentBrowserDataSubsystem
 			}
 		}
 	));
+
+	class FDefaultHideFolderIfEmptyFilter : public IContentBrowserHideFolderIfEmptyFilter
+	{
+	public:
+		FDefaultHideFolderIfEmptyFilter()
+			: GameDevelopersPath(FPackageName::FilenameToLongPackageName(FPaths::GameDevelopersDir()))
+		{
+		}
+
+		bool HideFolderIfEmpty(FName Path, FStringView PathString) const override
+		{
+			static const FName PublicCollectionsPath("/Game/Collections");
+
+			// Hide public collection folder.
+			if (Path == PublicCollectionsPath)
+			{
+				return true;
+			}
+
+			// Hide private collection folders.
+			if (PathString.StartsWith(GameDevelopersPath))
+			{
+				for (int32 Index = GameDevelopersPath.Len(); Index < PathString.Len(); ++Index)
+				{
+					// Scan past the developer name in /Game/Developers/<developer>/Collections.
+					if (PathString[Index] == TEXT('/'))
+					{
+						return PathString.RightChop(Index + 1).Equals(TEXT("Collections"));
+					}
+				}
+			}
+
+			return false;
+		}
+
+	private:
+		const FString GameDevelopersPath;
+	};
+
+	class FMergedHideFolderIfEmptyFilter : public IContentBrowserHideFolderIfEmptyFilter
+	{
+	public:
+		FMergedHideFolderIfEmptyFilter(TArray<TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>>&& InHideFolderIfEmptyFilters)
+			: HideFolderIfEmptyFilters(MoveTemp(InHideFolderIfEmptyFilters))
+		{
+		}
+
+		bool HideFolderIfEmpty(FName Path, FStringView PathString) const override
+		{
+			for (const TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>& HideFolderIfEmptyFilter : HideFolderIfEmptyFilters)
+			{
+				if (HideFolderIfEmptyFilter->HideFolderIfEmpty(Path, PathString))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+	private:
+		const TArray<TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>> HideFolderIfEmptyFilters;
+	};
 }
 
 UContentBrowserDataSubsystem::UContentBrowserDataSubsystem()
@@ -111,6 +174,8 @@ void UContentBrowserDataSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 	ModularFeatures.OnModularFeatureRegistered().AddUObject(this, &UContentBrowserDataSubsystem::HandleDataSourceRegistered);
 	ModularFeatures.OnModularFeatureUnregistered().AddUObject(this, &UContentBrowserDataSubsystem::HandleDataSourceUnregistered);
 
+	DefaultHideFolderIfEmptyFilter = MakeShared<ContentBrowserDataSubsystem::FDefaultHideFolderIfEmptyFilter>();
+
 	FEditorDelegates::BeginPIE.AddUObject(this, &UContentBrowserDataSubsystem::OnBeginPIE);
 	FEditorDelegates::EndPIE.AddUObject(this, &UContentBrowserDataSubsystem::OnEndPIE);
 
@@ -144,6 +209,7 @@ void UContentBrowserDataSubsystem::Deinitialize()
 	ActiveDataSources.Reset();
 	AvailableDataSources.Reset();
 	ActiveDataSourcesDiscoveringContent.Reset();
+	DefaultHideFolderIfEmptyFilter.Reset();
 
 	if (TickHandle.IsValid())
 	{
@@ -564,7 +630,7 @@ bool UContentBrowserDataSubsystem::PrioritizeSearchPath(const FName InPath)
 	return bDidPrioritize;
 }
 
-bool UContentBrowserDataSubsystem::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, TOptional<FContentBrowserFolderContentsFilter> InContentsFilter) const
+bool UContentBrowserDataSubsystem::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& InContentsFilter) const
 {
 	bool bIsKnownPath = false;
 	for (const auto& ActiveDataSourcePair : ActiveDataSources)
@@ -1094,6 +1160,55 @@ void UContentBrowserDataSubsystem::SetUsePluginVersePathDelegate(FContentBrowser
 FContentBrowserUsePluginVersePathDelegate& UContentBrowserDataSubsystem::GetUsePluginVersePathDelegate()
 {
 	return UsePluginVersePathDelegate;
+}
+
+TSharedPtr<IContentBrowserHideFolderIfEmptyFilter> UContentBrowserDataSubsystem::CreateHideFolderIfEmptyFilter() const
+{
+	if (CreateHideFolderIfEmptyFilterDelegates.IsEmpty())
+	{
+		return DefaultHideFolderIfEmptyFilter;
+	}
+
+	TArray<TSharedPtr<IContentBrowserHideFolderIfEmptyFilter>> HideFolderIfEmptyFilters;
+	HideFolderIfEmptyFilters.Reserve(1 + CreateHideFolderIfEmptyFilterDelegates.Num());
+
+	if (DefaultHideFolderIfEmptyFilter)
+	{
+		HideFolderIfEmptyFilters.Add(DefaultHideFolderIfEmptyFilter);
+	}
+
+	for (const FContentBrowserCreateHideFolderIfEmptyFilter& CreateHideFolderIfEmptyFilter : CreateHideFolderIfEmptyFilterDelegates)
+	{
+		TSharedPtr<IContentBrowserHideFolderIfEmptyFilter> HideFolderIfEmptyFilter = CreateHideFolderIfEmptyFilter.Execute();
+		if (HideFolderIfEmptyFilter.IsValid())
+		{
+			HideFolderIfEmptyFilters.Add(MoveTemp(HideFolderIfEmptyFilter));
+		}
+	}
+
+	if (HideFolderIfEmptyFilters.Num() == 1)
+	{
+		return HideFolderIfEmptyFilters[0];
+	}
+
+	return MakeShared<ContentBrowserDataSubsystem::FMergedHideFolderIfEmptyFilter>(MoveTemp(HideFolderIfEmptyFilters));
+}
+
+FDelegateHandle UContentBrowserDataSubsystem::RegisterCreateHideFolderIfEmptyFilter(FContentBrowserCreateHideFolderIfEmptyFilter Delegate)
+{
+	return CreateHideFolderIfEmptyFilterDelegates.Add_GetRef(MoveTemp(Delegate)).GetHandle();
+}
+
+void UContentBrowserDataSubsystem::UnregisterCreateHideFolderIfEmptyFilter(FDelegateHandle DelegateHandle)
+{
+	int32 Index = CreateHideFolderIfEmptyFilterDelegates.IndexOfByPredicate([DelegateHandle](const FContentBrowserCreateHideFolderIfEmptyFilter& Delegate)
+		{
+			return DelegateHandle == Delegate.GetHandle();
+		});
+	if (Index != INDEX_NONE)
+	{
+		CreateHideFolderIfEmptyFilterDelegates.RemoveAtSwap(Index);
+	}
 }
 
 const FString& UContentBrowserDataSubsystem::GetAllFolderPrefix() const

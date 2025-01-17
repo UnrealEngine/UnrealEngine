@@ -364,7 +364,7 @@ protected:
 
 	struct FEmptyFolderFilter
 	{
-		TOptional<FContentBrowserFolderContentsFilter> FolderFilter;
+		FContentBrowserFolderContentsFilter FolderFilter;
 		EContentBrowserIsFolderVisibleFlags FolderFlags;
 	};
 	FEmptyFolderFilter GetEmptyFolderFilter(const FContentBrowserDataCompiledFilter& CompiledDataFilter) const;
@@ -401,15 +401,18 @@ FPathViewData::FEmptyFolderFilter FPathViewData::GetEmptyFolderFilter(const FCon
 		bDisplayEmpty = EditorConfig->bShowEmptyFolders;
 	}
 
-	UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
-	TOptional<FContentBrowserFolderContentsFilter> FolderFilter;
-	if (!bDisplayEmpty)
+	FContentBrowserFolderContentsFilter FolderFilter;
+	if (bDisplayEmpty)
 	{
-		FolderFilter = FContentBrowserFolderContentsFilter{};
-		FolderFilter->ItemCategoryFilter = CompiledDataFilter.ItemCategoryFilter;
+		UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem();
+		FolderFilter.HideFolderIfEmptyFilter = ContentBrowserData->CreateHideFolderIfEmptyFilter();
+	}
+	else
+	{
+		FolderFilter.ItemCategoryFilter = CompiledDataFilter.ItemCategoryFilter;
 	}
 	EContentBrowserIsFolderVisibleFlags FolderFlags = ContentBrowserUtils::GetIsFolderVisibleFlags(bDisplayEmpty);
-	return { FolderFilter, FolderFlags };
+	return { MoveTemp(FolderFilter), FolderFlags };
 }
 
 void FPathViewData::PopulateFullFolderTree(const FContentBrowserDataCompiledFilter& CompiledDataFilter)

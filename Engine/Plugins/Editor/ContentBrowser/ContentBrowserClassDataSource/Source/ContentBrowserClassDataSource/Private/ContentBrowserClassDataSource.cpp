@@ -411,10 +411,10 @@ bool UContentBrowserClassDataSource::EnumerateItemsForObjects(const TArrayView<U
 	return true;
 }
 
-bool UContentBrowserClassDataSource::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, TOptional<FContentBrowserFolderContentsFilter> InContentsFilter)
+bool UContentBrowserClassDataSource::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& InContentsFilter)
 {
 	// We only contain classes, bail if the caller wants to filter out folders that contain only classes
-	if (InContentsFilter.IsSet() && !EnumHasAnyFlags(InContentsFilter->ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeClasses))
+	if (!EnumHasAnyFlags(InContentsFilter.ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeClasses))
 	{
 		return false;
 	}
@@ -445,7 +445,7 @@ bool UContentBrowserClassDataSource::IsFolderVisible(const FName InPath, const E
 	}
 
 	// Class flag was checked above - if we are filtering out folders that don't contain "class" elements, we are filtering out all empty folders from this provider
-	if (InContentsFilter.IsSet() && !NativeClassHierarchy->HasClasses(ConvertedPath, /*bRecursive*/ true))
+	if (!NativeClassHierarchy->HasClasses(ConvertedPath, /*bRecursive*/ true))
 	{
 		return false;
 	}

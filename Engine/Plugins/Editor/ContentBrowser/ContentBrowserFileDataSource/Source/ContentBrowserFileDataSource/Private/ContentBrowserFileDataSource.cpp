@@ -1065,9 +1065,9 @@ bool UContentBrowserFileDataSource::PrioritizeSearchPath(const FName InPath)
 	return true;
 }
 
-bool UContentBrowserFileDataSource::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, TOptional<FContentBrowserFolderContentsFilter> ContentsFilter)
+bool UContentBrowserFileDataSource::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& ContentsFilter)
 {
-	if (ContentsFilter.IsSet() && !EnumHasAllFlags(ContentsFilter->ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeMisc))
+	if (!EnumHasAllFlags(ContentsFilter.ItemCategoryFilter, EContentBrowserItemCategoryFilter::IncludeMisc))
 	{
 		return false;
 	}
@@ -1098,9 +1098,14 @@ bool UContentBrowserFileDataSource::IsFolderVisible(const FName InPath, const EC
 	{
 		return true;
 	}
-	// Misc flag was checked above - if we are filtering out folders that don't contain "misc" elements, we are filtering out all empty folders from this provider
-	if (ContentsFilter.IsSet() && EmptyFolders.ContainsByHash(InternalPathHash, InternalPathStrView))
+	// Misc flag was checked above - if we are filtering out folders that don't contain "misc" elements, we are filtering out all empty folders from this provider,
+	// unless a custom empty folder filter is provided, in which case we use that
+	if (EmptyFolders.ContainsByHash(InternalPathHash, InternalPathStrView))
 	{
+		if (ContentsFilter.HideFolderIfEmptyFilter)
+		{
+			return !ContentsFilter.HideFolderIfEmptyFilter->HideFolderIfEmpty(ConvertedPath, InternalPathStrView);
+		}
 		return false;
 	}
 	return true;

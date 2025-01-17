@@ -454,7 +454,7 @@ private:
 	/** Sum of all SearchTimes. */
 	float CumulativeGatherTime = 0.f;
 
-	/** The directories found during the search, unless they are hidden by DirLongPackageNamesToNotReport. */
+	/** The directories found during the search. */
 	TArray<FString> DiscoveredPaths;
 
 	/** The time spent in TickInternal since the last idle time. Used for performance metrics when reporting results. */

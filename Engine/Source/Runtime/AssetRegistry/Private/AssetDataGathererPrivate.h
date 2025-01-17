@@ -675,15 +675,6 @@ private:
 	 */
 	static EGatherableFileType GetFileType(FStringView FilePath);
 
-	/**
-	 * Return whether a directory with the given LongPackageName should be reported to the AssetRegistry
-	 * We do not report some directories because they should not enter the AssetRegistry list of paths if empty,
-	 * and reporting a path to the AssetRegistry adds it unconditionally to the list of paths.
-	 * If ShouldDirBeReported returns false, the directory will still be added to the catalog if non-empty,
-	 * because the AssetRegistry adds the path of every added file.
-	 */
-	bool ShouldDirBeReported(FStringView LongPackageName) const;
-
 	/** Handle the actions necessary for a single created file. */
 	void OnFileCreated(const FString& LocalPaths);
 	/** Helper for TrySetDirectoryProperties, called from within the critical section. */
@@ -730,8 +721,6 @@ private:
 	TArray<FString> LongPackageNamesDenyList;
 	/** DenyList of relative paths in each mount. Child paths will not be scanned unless requested to ignore DenyLists. */
 	TArray<FString> MountRelativePathsDenyList;
-	/** LongPackageNames for directories that should not be reported, see ShouldDirBeReported. */
-	TSet<FString> DirLongPackageNamesToNotReport;
 	/** Thread to run the discovery FRunnable on. Read-only while threading is possible. */
 	FRunnableThread* Thread;
 	/**

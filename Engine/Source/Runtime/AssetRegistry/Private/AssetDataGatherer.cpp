@@ -966,7 +966,7 @@ void FScanDir::SetScanResults(FStringView LocalAbsPath, const FInherited& Parent
 	{
 		FDiscoveredPathData& SubDirPath = InOutSubDirs[Index];
 		FScanDir& SubScanDir = FindOrAddSubDir(SubDirPath.RelPath);
-		bool bReportResult = SubScanDir.IsMonitored(Accumulated) && MountDir->GetDiscovery().ShouldDirBeReported(SubDirPath.LongPackageName);
+		bool bReportResult = SubScanDir.IsMonitored(Accumulated);
 		if (!bReportResult)
 		{
 			Swap(SubDirPath, InOutSubDirs.Last());
@@ -1573,8 +1573,6 @@ FAssetDataDiscovery::FAssetDataDiscovery(const TArray<FString>& InLongPackageNam
 	, IsPaused(0)
 	, NumDirectoriesToScan(0)
 {
-	DirLongPackageNamesToNotReport.Add(TEXT("/Game/Collections"));
-
 	if (bAsyncEnabled && !FPlatformProcess::SupportsMultithreading())
 	{
 		bAsyncEnabled = false;
@@ -2741,7 +2739,6 @@ SIZE_T FAssetDataDiscovery::GetAllocatedSize() const
 	SIZE_T Result = 0;
 	Result += GetArrayRecursiveAllocatedSize(LongPackageNamesDenyList);
 	Result += GetArrayRecursiveAllocatedSize(MountRelativePathsDenyList);
-	Result += GetArrayRecursiveAllocatedSize(DirLongPackageNamesToNotReport);
 	if (Thread)
 	{
 		// TODO: Thread->GetAllocatedSize()
@@ -2797,7 +2794,6 @@ void FAssetDataDiscovery::Shrink()
 	check(TickOwner.IsOwnedByCurrentThread());
 	CHECK_IS_LOCKED_CURRENT_THREAD(TreeLock);
 	CHECK_IS_LOCKED_CURRENT_THREAD(ResultsLock);
-	DirLongPackageNamesToNotReport.Shrink();
 	DiscoveredDirectories.Shrink();
 	DiscoveredFiles.Shrink();
 	DiscoveredSingleFiles.Shrink();
@@ -2930,12 +2926,6 @@ void FAssetDataDiscovery::OnDirectoryCreated(FStringView LocalAbsPath)
 	LongPackageName << MountDir->GetLongPackageName();
 	FPathViews::AppendPath(LongPackageName, MountRelPath);
 	if (FPackageName::DoesPackageNameContainInvalidCharacters(LongPackageName))
-	{
-		return;
-	}
-
-	// Skip reporting the directory if it is in the deny list of directories to not report
-	if (!ShouldDirBeReported(LongPackageName))
 	{
 		return;
 	}
@@ -3143,10 +3133,6 @@ FAssetDataDiscovery::FDirectoryResult::FDirectoryResult(FStringView InDirAbsPath
 		Files.Emplace(DiscoveredFile); // Emplace passes the FDiscoveredPathData to the FGatheredPathData explicit constructor for it
 	}
 
-}
-bool FAssetDataDiscovery::ShouldDirBeReported(FStringView LongPackageName) const
-{
-	return !DirLongPackageNamesToNotReport.ContainsByHash(GetTypeHash(LongPackageName), LongPackageName);
 }
 
 // Reads an FMemoryView once
