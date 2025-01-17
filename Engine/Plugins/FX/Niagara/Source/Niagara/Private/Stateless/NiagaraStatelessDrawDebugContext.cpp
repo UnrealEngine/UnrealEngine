@@ -65,7 +65,7 @@ void FNiagaraStatelessDrawDebugContext::DrawCylinder(float CylinderHeight, float
 
 void FNiagaraStatelessDrawDebugContext::DrawCircle(const FVector& InCenter, const float Radius, const FColor& Color) const
 {
-	if (ULineBatchComponent* LineBatcher = World->LineBatcher)
+	if (ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World))
 	{
 		int32 Segments = 16;
 		const float AngleStep = 2.f * UE_PI / float(Segments);

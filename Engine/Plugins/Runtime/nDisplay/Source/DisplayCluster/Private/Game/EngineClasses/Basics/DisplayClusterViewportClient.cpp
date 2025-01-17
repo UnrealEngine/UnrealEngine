@@ -807,15 +807,8 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 	MyWorld->UpdateLevelStreaming();
 
 	// Remove temporary debug lines.
-	if (MyWorld->LineBatcher != nullptr)
-	{
-		MyWorld->LineBatcher->Flush();
-	}
-
-	if (MyWorld->ForegroundLineBatcher != nullptr)
-	{
-		MyWorld->ForegroundLineBatcher->Flush();
-	}
+	constexpr const UWorld::ELineBatcherType LineBatchersToFlush[] = { UWorld::ELineBatcherType::World, UWorld::ELineBatcherType::Foreground };
+	World->FlushLineBatchers(LineBatchersToFlush);
 
 	// Draw FX debug information.
 	if (MyWorld->FXSystem)

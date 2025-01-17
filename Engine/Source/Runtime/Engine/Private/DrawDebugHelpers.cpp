@@ -93,9 +93,16 @@ void FlushPersistentDebugLines( const UWorld* InWorld )
 {
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		if (InWorld && InWorld->PersistentLineBatcher)
+		if (InWorld)
 		{
-			InWorld->PersistentLineBatcher->Flush();
+			if (ULineBatchComponent* WorldPersistentLineBatcher = InWorld->GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent))
+			{
+				WorldPersistentLineBatcher->Flush();
+			}
+			if (ULineBatchComponent* ForegroundPersistentLineBatcher = InWorld->GetLineBatcher(UWorld::ELineBatcherType::ForegroundPersistent))
+			{
+				ForegroundPersistentLineBatcher->Flush();
+			}
 		}
 	}
 #if WITH_EDITOR
@@ -117,7 +124,19 @@ void FlushPersistentDebugLines( const UWorld* InWorld )
 
 ULineBatchComponent* GetDebugLineBatcher( const UWorld* InWorld, bool bPersistentLines, float LifeTime, bool bDepthIsForeground )
 {
-	return (InWorld ? (bDepthIsForeground ? InWorld->ForegroundLineBatcher : (( bPersistentLines || (LifeTime > 0.f) ) ? InWorld->PersistentLineBatcher : InWorld->LineBatcher)) : nullptr);
+	if (InWorld)
+	{
+		if (bPersistentLines || LifeTime > 0.f)
+		{
+			return bDepthIsForeground ? InWorld->GetLineBatcher(UWorld::ELineBatcherType::ForegroundPersistent) : InWorld->GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent);
+		}
+		else
+		{
+			return bDepthIsForeground ? InWorld->GetLineBatcher(UWorld::ELineBatcherType::Foreground) : InWorld->GetLineBatcher(UWorld::ELineBatcherType::World);
+		}
+	}
+
+	return nullptr;
 }
 
 static float GetDebugLineLifeTime(ULineBatchComponent* LineBatcher, float LifeTime, bool bPersistent)

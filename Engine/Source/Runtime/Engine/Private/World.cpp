@@ -789,9 +789,11 @@ void UWorld::Serialize( FArchive& Ar )
 
 		Ar << NetDriver;
 		
-		Ar << LineBatcher;
-		Ar << PersistentLineBatcher;
-		Ar << ForegroundLineBatcher;  
+		for (TObjectPtr<ULineBatchComponent>& LineBatcher : LineBatchers)
+		{
+			Ar << LineBatcher;
+		}
+
 		Ar << PhysicsField;
 
 		Ar << MyParticleEventManager;
@@ -860,9 +862,10 @@ void UWorld::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 		Collector.AddReferencedObject( This->CurrentLevel, This );
 		Collector.AddReferencedObject( This->NetDriver, This );
 		Collector.AddReferencedObject( This->DemoNetDriver, This );
-		Collector.AddReferencedObject( This->LineBatcher, This );
-		Collector.AddReferencedObject( This->PersistentLineBatcher, This );
-		Collector.AddReferencedObject( This->ForegroundLineBatcher, This );
+		for (TObjectPtr<ULineBatchComponent>& LineBatcher : This->LineBatchers)
+		{
+			Collector.AddReferencedObject(LineBatcher, This);
+		}
 		Collector.AddReferencedObject( This->PhysicsField, This);
 		Collector.AddReferencedObject( This->MyParticleEventManager, This );
 		Collector.AddReferencedObject( This->GameState, This );
@@ -2663,19 +2666,12 @@ void UWorld::ClearWorldComponents()
 		Level->ClearLevelComponents();
 	}
 
-	if(LineBatcher && LineBatcher->IsRegistered())
+	for (TObjectPtr<ULineBatchComponent>& LineBatcher : LineBatchers)
 	{
-		LineBatcher->UnregisterComponent();
-	}
-
-	if(PersistentLineBatcher && PersistentLineBatcher->IsRegistered())
-	{
-		PersistentLineBatcher->UnregisterComponent();
-	}
-
-	if(ForegroundLineBatcher && ForegroundLineBatcher->IsRegistered())
-	{
-		ForegroundLineBatcher->UnregisterComponent();
+		if (LineBatcher && LineBatcher->IsRegistered())
+		{
+			LineBatcher->UnregisterComponent();
+		}
 	}
 
 	if (PhysicsField && PhysicsField->IsRegistered())
@@ -2695,37 +2691,21 @@ void UWorld::UpdateWorldComponents(bool bRerunConstructionScripts, bool bCurrent
 
 	if ( !IsRunningDedicatedServer() )
 	{
-		if(!LineBatcher)
+		for (TObjectPtr<ULineBatchComponent>& LineBatcher : LineBatchers)
 		{
-			LineBatcher = NewObject<ULineBatchComponent>();
-			LineBatcher->bCalculateAccurateBounds = false;
+			if (!LineBatcher)
+			{
+				LineBatcher = NewObject<ULineBatchComponent>();
+				LineBatcher->bCalculateAccurateBounds = false;
+			}
 		}
 
-		if(!LineBatcher->IsRegistered())
-		{	
-			LineBatcher->RegisterComponentWithWorld(this, Context);
-		}
-
-		if(!PersistentLineBatcher)
+		for (TObjectPtr<ULineBatchComponent>& LineBatcher : LineBatchers)
 		{
-			PersistentLineBatcher = NewObject<ULineBatchComponent>();
-			PersistentLineBatcher->bCalculateAccurateBounds = false;
-		}
-
-		if(!PersistentLineBatcher->IsRegistered())	
-		{
-			PersistentLineBatcher->RegisterComponentWithWorld(this, Context);
-		}
-
-		if(!ForegroundLineBatcher)
-		{
-			ForegroundLineBatcher = NewObject<ULineBatchComponent>();
-			ForegroundLineBatcher->bCalculateAccurateBounds = false;
-		}
-
-		if(!ForegroundLineBatcher->IsRegistered())	
-		{
-			ForegroundLineBatcher->RegisterComponentWithWorld(this, Context);
+			if (!LineBatcher->IsRegistered())
+			{
+				LineBatcher->RegisterComponentWithWorld(this, Context);
+			}
 		}
 
 		static IConsoleVariable* PhysicsFieldEnableClipmapCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PhysicsField.EnableField"));
@@ -3188,6 +3168,32 @@ static void ResetLevelFlagsOnLevelAddedToWorld(ULevel* Level)
 	Level->bAlreadySortedActorList = false;
 	Level->bAlreadyClearedActorsSeamlessTravelFlag = false;
 	Level->ResetRouteActorInitializationState();
+}
+
+ULineBatchComponent* UWorld::GetLineBatcher(ELineBatcherType Type) const
+{
+	ULineBatchComponent* LineBatcher = nullptr;
+
+	if (ensure(Type < ELineBatcherType::NUM))
+	{
+		LineBatcher = LineBatchers[(int32)Type].Get();
+	}
+
+	return LineBatcher;
+}
+
+void UWorld::FlushLineBatchers(const TArrayView<const UWorld::ELineBatcherType>& TypesToFlush)
+{
+	for (const UWorld::ELineBatcherType& BatcherType : TypesToFlush)
+	{
+		if (ULineBatchComponent* LineBatcher = GetLineBatcher(BatcherType))
+		{
+			if (LineBatcher->BatchedLines.Num() || LineBatcher->BatchedPoints.Num() || LineBatcher->BatchedMeshes.Num())
+			{
+				LineBatcher->Flush();
+			}
+		}
+	}
 }
 
 bool UWorld::SupportsMakingVisibleTransactionRequests() const
@@ -5231,7 +5237,8 @@ bool UWorld::HandleTraceTagCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 bool UWorld::HandleFlushPersistentDebugLinesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	PersistentLineBatcher->Flush();
+	GetLineBatcher(ELineBatcherType::WorldPersistent)->Flush();
+	GetLineBatcher(ELineBatcherType::ForegroundPersistent)->Flush();
 	return true;
 }
 
@@ -7427,19 +7434,12 @@ bool UWorld::SetNewWorldOrigin(FIntVector InNewOriginLocation)
 		}
 	}
 			
-	if (LineBatcher)
+	for (TObjectPtr<ULineBatchComponent>& LineBatcher : LineBatchers)
 	{
-		LineBatcher->ApplyWorldOffset(Offset, true);
-	}
-	
-	if (PersistentLineBatcher)
-	{
-		PersistentLineBatcher->ApplyWorldOffset(Offset, true);
-	}
-	
-	if (ForegroundLineBatcher)
-	{
-		ForegroundLineBatcher->ApplyWorldOffset(Offset, true);
+		if(LineBatcher)
+		{
+			LineBatcher->ApplyWorldOffset(Offset, true);
+		}
 	}
 
 	if (PhysicsField)

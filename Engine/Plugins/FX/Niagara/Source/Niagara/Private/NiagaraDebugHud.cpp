@@ -614,7 +614,7 @@ namespace NiagaraDebugLocal
 
 	void DrawWireframeBox(UWorld* World, const FVector& Location, const FVector& Extents, const FLinearColor& Color, float Thickness = 3.0f)
 	{
-		if (ULineBatchComponent* LineBatcher = World->LineBatcher)
+		if (ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World))
 		{
 			LineBatcher->DrawLine(Location + FVector(Extents.X, Extents.Y, Extents.Z), Location + FVector(Extents.X, -Extents.Y, Extents.Z), Color, 0, Thickness);
 			LineBatcher->DrawLine(Location + FVector(Extents.X, -Extents.Y, Extents.Z), Location + FVector(-Extents.X, -Extents.Y, Extents.Z), Color, 0, Thickness);
@@ -635,7 +635,7 @@ namespace NiagaraDebugLocal
 
 	void DrawBox(UWorld* World, const FVector& Location, const FVector& Extents, const FLinearColor& Color)
 	{
-		if (ULineBatchComponent* LineBatcher = World->LineBatcher)
+		if (ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World))
 		{
 			const FBox BoundsBox(-Extents, Extents);
 			FColor BoxColor = Color.ToFColor(false);

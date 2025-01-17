@@ -87,7 +87,10 @@ void AHUD::SetCanvas(class UCanvas* InCanvas, class UCanvas* InDebugCanvas)
 
 void AHUD::Draw3DLine(FVector Start, FVector End, FColor LineColor)
 {
-	GetWorld()->LineBatcher->DrawLine(Start, End, LineColor, SDPG_World);
+	if (ULineBatchComponent* LineBatcher = GetWorld()->GetLineBatcher(UWorld::ELineBatcherType::World))
+	{
+		LineBatcher->DrawLine(Start, End, LineColor, SDPG_World);
+	}
 }
 
 void AHUD::Draw2DLine(int32 X1, int32 Y1, int32 X2, int32 Y2, FColor LineColor)

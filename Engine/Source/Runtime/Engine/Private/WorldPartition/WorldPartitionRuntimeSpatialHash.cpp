@@ -953,8 +953,7 @@ void FSpatialHashStreamingGrid::DrawStreamingSource3D(UWorld* World, const FSphe
 	}
 	else
 	{
-		ULineBatchComponent* const LineBatcher = World->LineBatcher;
-		if (LineBatcher)
+		if (ULineBatchComponent* const LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World))
 		{
 			FSphericalSector Shape = InShape;
 			Shape.SetAxis(InTransform.TransformVector(Shape.GetAxis()));

@@ -1550,7 +1550,7 @@ void SDrawPrimitiveDebugger::SetShowDebugBoundsForEntry(FPrimitiveComponentId En
 		FPrimitiveDebuggerEntry* Entry = Entries.Find(EntryId);
 		if (Entry && bShowDebugBounds != Entry->bShowingDebugBounds)
 		{
-			if (ULineBatchComponent* const LineBatcher = ActiveWorld->PersistentLineBatcher)
+			if (ULineBatchComponent* const LineBatcher = ActiveWorld->GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent))
 			{
 				if (bShowDebugBounds && Entry->Data.IsValid() && Entry->Data->IsPrimitiveValid())
 				{
@@ -1589,7 +1589,7 @@ void SDrawPrimitiveDebugger::RedrawAllDebugBounds() const
 #if PRIMITIVE_DEBUGGER_SUPPORT_DEBUG_VISUALIZATIONS
 	if (ActiveWorld.IsValid())
 	{
-		if (ULineBatchComponent* const LineBatcher = ActiveWorld->PersistentLineBatcher)
+		if (ULineBatchComponent* const LineBatcher = ActiveWorld->GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent))
 		{
 			for (const FPrimitiveComponentId EntryId : EntriesShowingDebugBounds)
 			{
@@ -1614,7 +1614,7 @@ void SDrawPrimitiveDebugger::FlushAllDebugBounds()
 #if PRIMITIVE_DEBUGGER_SUPPORT_DEBUG_VISUALIZATIONS
 	if (ActiveWorld.IsValid())
 	{
-		if (ULineBatchComponent* const LineBatcher = ActiveWorld->PersistentLineBatcher)
+		if (ULineBatchComponent* const LineBatcher = ActiveWorld->GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent))
 		{
 			for (const FPrimitiveComponentId Entry : EntriesShowingDebugBounds)
 			{
@@ -1740,7 +1740,7 @@ void SDrawPrimitiveDebugger::ResetDebuggerChanges()
 		{
 			if (ActiveWorld.IsValid())
 			{
-				if (ULineBatchComponent* const LineBatcher = ActiveWorld->PersistentLineBatcher)
+				if (ULineBatchComponent* const LineBatcher = ActiveWorld->GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent))
 				{
 					LineBatcher->ClearBatch(PrimitiveId.PrimIDValue);
 				}

@@ -293,11 +293,9 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::Draw(const FSceneView* 
 	FEditorViewportClient::Draw(View, PDI);
 
 	// mimic the behaviour of the FEditorViewportClient call used in editor viewport
-	if (PreviewScene->GetWorld()->LineBatcher != NULL && (PreviewScene->GetWorld()->LineBatcher->BatchedLines.Num() || PreviewScene->GetWorld()->LineBatcher->BatchedPoints.Num() || PreviewScene->GetWorld()->LineBatcher->BatchedMeshes.Num()))
-	{
-		PreviewScene->GetWorld()->LineBatcher->Flush();
-	}
-	
+	constexpr const UWorld::ELineBatcherType LineBatchersToFlush[] = { UWorld::ELineBatcherType::World, UWorld::ELineBatcherType::Foreground };
+	PreviewScene->GetWorld()->FlushLineBatchers(LineBatchersToFlush);
+
 	bool bHitTesting = PDI->IsHitTesting();
 	AActor* PreviewActor = GetPreviewActor();
 	if (PreviewActor)

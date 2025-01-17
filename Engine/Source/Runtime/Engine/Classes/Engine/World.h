@@ -899,16 +899,19 @@ class ENGINE_API UWorld final : public UObject, public FNetworkNotify
 	TObjectPtr<class UNetDriver>							NetDriver;
 
 	/** Line Batchers. All lines to be drawn in the world. */
+	UE_DEPRECATED(5.6, "Please use GetLineBatcher(UWorld::ELineBatcherType::World")
 	UPROPERTY(Transient)
-	TObjectPtr<class ULineBatchComponent>					LineBatcher;
+	TObjectPtr<class ULineBatchComponent>					LineBatcher_DEPRECATED;
 
 	/** Persistent Line Batchers. They don't get flushed every frame.  */
+	UE_DEPRECATED(5.6, "Please use GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent")
 	UPROPERTY(Transient)
-	TObjectPtr<class ULineBatchComponent>					PersistentLineBatcher;
+	TObjectPtr<class ULineBatchComponent>					PersistentLineBatcher_DEPRECATED;
 
 	/** Foreground Line Batchers. This can't be Persistent.  */
+	UE_DEPRECATED(5.6, "Please use GetLineBatcher(UWorld::ELineBatcherType::Foreground")
 	UPROPERTY(Transient)
-	TObjectPtr<class ULineBatchComponent>					ForegroundLineBatcher;
+	TObjectPtr<class ULineBatchComponent>					ForegroundLineBatcher_DEPRECATED;
 
 	/** Instance of this world's game-specific networking management */
 	UPROPERTY(Transient)
@@ -947,6 +950,22 @@ private:
 	TObjectPtr<AServerStreamingLevelsVisibility> ServerStreamingLevelsVisibility;
 
 public:
+	enum class ELineBatcherType : uint8
+	{
+		World = 0,
+		WorldPersistent,
+		Foreground,
+		ForegroundPersistent,
+		// --- ---
+		NUM,
+		Invalid = NUM
+	};
+
+	/** Returns a pointer to the specified line batcher type */
+	ULineBatchComponent* GetLineBatcher(ELineBatcherType Type) const;
+	
+	/** Flush the specified Line Batcher types */
+	void FlushLineBatchers(const TArrayView<const UWorld::ELineBatcherType>& TypesToFlush);
 
 	/** Returns whether the world supports for a client to use "making visible" transaction requests to the server. */
 	bool SupportsMakingVisibleTransactionRequests() const;
@@ -1058,6 +1077,9 @@ public:
 #endif
 
 private:
+	/** Line Batchers. Persistent types don't get flushed every frame. */
+	UPROPERTY(Transient)
+	TObjectPtr<class ULineBatchComponent> LineBatchers[(int32)ELineBatcherType::NUM];
 
 	/** Sets level's PendingVisibilityState */
 	void SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState);

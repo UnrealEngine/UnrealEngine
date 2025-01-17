@@ -295,14 +295,8 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 	GEngine->EmitDynamicResolutionEvent(EDynamicResolutionStateEvent::EndDynamicResolutionRendering);
 
 	// Remove temporary debug lines.
-	if (World->LineBatcher)
-	{
-		World->LineBatcher->Flush();
-	}
-	if (World->ForegroundLineBatcher)
-	{
-		World->ForegroundLineBatcher->Flush();
-	}
+	constexpr const UWorld::ELineBatcherType LineBatchersToFlush[] = { UWorld::ELineBatcherType::World, UWorld::ELineBatcherType::Foreground };
+	World->FlushLineBatchers(LineBatchersToFlush);
 
 	// Render Stats HUD in the main canvas so that it gets captured
 	// and is displayed in the broadcast channel's outputs.

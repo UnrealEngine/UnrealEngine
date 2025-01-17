@@ -47,29 +47,28 @@ namespace NiagaraRendererDecalsLocal
 			ENamedThreads::GameThread,
 			[WeakWorld=MakeWeakObjectPtr(World), AllUpdateParams_GT=TArray<FDeferredDecalUpdateParams>(AllUpdateParams), WorldTime]
 			{
-				UWorld* World = WeakWorld.Get();
-				if (World == nullptr || World->LineBatcher == nullptr)
+				if (UWorld* World = WeakWorld.Get())
 				{
-					return;
-				}
-				ULineBatchComponent* LineBatcher = World->LineBatcher;
-				
-				for (const FDeferredDecalUpdateParams& UpdateParams : AllUpdateParams_GT)
-				{
-					if ( UpdateParams.OperationType == FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete )
+					if (ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World))
 					{
-						continue;
+						for (const FDeferredDecalUpdateParams& UpdateParams : AllUpdateParams_GT)
+						{
+							if ( UpdateParams.OperationType == FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete )
+							{
+								continue;
+							}
+
+							const float Fade = (WorldTime - UpdateParams.FadeStartDelay) / UpdateParams.FadeDuration;
+							const FBox BoundsBox(-FVector(1), FVector(1));
+							//const uint8 IntFade = FMath::Clamp(uint8(255.0f * Fade), 0, 255);
+							const FColor DecalColor = UpdateParams.DecalColor.ToFColor(false);
+							LineBatcher->DrawSolidBox(BoundsBox, UpdateParams.Transform, DecalColor, 0, 0.0f);
+
+							LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::XAxisVector, FVector::YAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
+							LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::XAxisVector, FVector::ZAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
+							LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::YAxisVector, FVector::ZAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
+						}
 					}
-
-					const float Fade = (WorldTime - UpdateParams.FadeStartDelay) / UpdateParams.FadeDuration;
-					const FBox BoundsBox(-FVector(1), FVector(1));
-					//const uint8 IntFade = FMath::Clamp(uint8(255.0f * Fade), 0, 255);
-					const FColor DecalColor = UpdateParams.DecalColor.ToFColor(false);
-					LineBatcher->DrawSolidBox(BoundsBox, UpdateParams.Transform, DecalColor, 0, 0.0f);
-
-					LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::XAxisVector, FVector::YAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
-					LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::XAxisVector, FVector::ZAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
-					LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::YAxisVector, FVector::ZAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
 				}
 			}
 		);
