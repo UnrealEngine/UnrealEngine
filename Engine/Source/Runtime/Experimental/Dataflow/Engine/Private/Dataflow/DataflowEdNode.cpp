@@ -269,8 +269,6 @@ void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 	{
 		if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(DataflowNodeGuid))
 		{
-			// remove pins that do not match inputs / outputs anymore
-			TArray<UEdGraphPin*> PinsToRemove;
 			for (UEdGraphPin* Pin : GetAllPins())
 			{
 				if (ensure(Pin))
