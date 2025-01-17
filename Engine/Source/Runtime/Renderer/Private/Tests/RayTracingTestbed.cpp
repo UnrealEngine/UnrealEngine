@@ -261,6 +261,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 			MakeArrayView(TransformUploadData, RayTracingSceneInitializationData.NumNativeCPUInstances * 3));
 		RHICmdList.UnlockBuffer(TransformUploadBuffer);
 		RHICmdList.UnlockBuffer(InstanceUploadBuffer);
+		RHICmdList.UnlockBuffer(InstanceGroupUploadBuffer);
 	}
 
 	for (uint32 GPUIndex : RHICmdList.GetGPUMask())
