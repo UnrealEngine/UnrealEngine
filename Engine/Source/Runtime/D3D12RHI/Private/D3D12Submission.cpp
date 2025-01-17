@@ -681,7 +681,7 @@ uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FPayloadArray& Payload
 	PayloadToSubmit->CompletionFenceValue = NextCompletionValue;
 	PayloadToSubmit->bAlwaysSignal |= bRequiresSignal;
 
-	if (PayloadToSubmit->bAlwaysSignal || PayloadToSubmit->SyncPointsToSignal.Num())
+	if (PayloadToSubmit->RequiresQueueFenceSignal())
 	{
 		++Fence.NextCompletionValue;
 	}
