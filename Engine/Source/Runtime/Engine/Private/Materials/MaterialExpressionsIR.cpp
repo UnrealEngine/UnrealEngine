@@ -467,6 +467,26 @@ static void BuildUnaryArithmeticOperatorFromInput(
 
 // TODO: Add the missing expressions
 
+void UMaterialExpressionAbs::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Abs, &Input);
+}
+
+void UMaterialExpressionCeil::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Ceil, &Input);
+}
+
+void UMaterialExpressionFloor::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Floor, &Input);
+}
+
+void UMaterialExpressionRound::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Round, &Input);
+}
+
 void UMaterialExpressionExponential::Build(UE::MIR::FEmitter& Emitter)
 {
 	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Exponential, &Input);
@@ -529,20 +549,12 @@ void UMaterialExpressionTangent::Build(UE::MIR::FEmitter& Emitter)
 
 /* Binary Operators */
 
-static void BuildBinaryArithmeticOperator(
+static void BuildBinaryOperatorFromValue(
 	MIR::FEmitter& Emitter,
 	MIR::EOperator Op,
-	FExpressionInput* LhsInput,
-	float LhsConst,
-	FExpressionInput* RhsInput,
-	float RhsConst)
+	MIR::FValue* LhsValue,
+	MIR::FValue* RhsValue)
 {
-	// Default inputs to their relative constants if disconnected, then get each input after checking it has primitive type.
-	MIR::FValue* LhsValue = Emitter.DefaultInputToFloatScalar(LhsInput, LhsConst).InputPrimitive(LhsInput);
-	MIR::FValue* RhsValue = Emitter.DefaultInputToFloatScalar(RhsInput, RhsConst).InputPrimitive(RhsInput);
-
-	UE_MIR_CHECKPOINT();
-
 	// Determine operation input/output type by looking at the first connected input and picking float1 otherwise.
 	MIR::FTypePtr ResultType = Emitter.GetCommonPrimitiveType(LhsValue->Type->AsPrimitive(), RhsValue->Type->AsPrimitive());
 
@@ -559,29 +571,66 @@ static void BuildBinaryArithmeticOperator(
 	Emitter.Output(0, Value);
 }
 
+static void BuildBinaryOperatorFromInputWithDefault(
+	MIR::FEmitter& Emitter,
+	MIR::EOperator Op,
+	FExpressionInput* LhsInput,
+	float LhsConst,
+	FExpressionInput* RhsInput,
+	float RhsConst)
+{
+	// Default inputs to their relative constants if disconnected, then get each input after checking it has primitive type.
+	MIR::FValue* LhsValue = Emitter.DefaultInputToFloatScalar(LhsInput, LhsConst).InputPrimitive(LhsInput);
+	MIR::FValue* RhsValue = Emitter.DefaultInputToFloatScalar(RhsInput, RhsConst).InputPrimitive(RhsInput);
+
+	UE_MIR_CHECKPOINT();
+
+	BuildBinaryOperatorFromValue(Emitter, Op, LhsValue, RhsValue);
+}
+
+static void BuildBinaryOperatorFromInput(
+	MIR::FEmitter& Emitter,
+	MIR::EOperator Op,
+	FExpressionInput* LhsInput,
+	FExpressionInput* RhsInput)
+{
+	// Default inputs to their relative constants if disconnected, then get each input after checking it has primitive type.
+	MIR::FValue* LhsValue = Emitter.Input(LhsInput);
+	MIR::FValue* RhsValue = Emitter.Input(RhsInput);
+
+	UE_MIR_CHECKPOINT();
+
+	BuildBinaryOperatorFromValue(Emitter, Op, LhsValue, RhsValue);
+}
+
 void UMaterialExpressionAdd::Build(MIR::FEmitter& Emitter)
 { 
-	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Add, &A, ConstA, &B, ConstB);
+	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Add, &A, ConstA, &B, ConstB);
+}
+
+void UMaterialExpressionFmod::Build(MIR::FEmitter& Emitter)
+{ 
+	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Fmod, &A, &B);
 }
 
 void UMaterialExpressionSubtract::Build(MIR::FEmitter& Emitter)
 { 
-	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Subtract, &A, ConstA, &B, ConstB);
+	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Subtract, &A, ConstA, &B, ConstB);
 }
 
 void UMaterialExpressionMultiply::Build(MIR::FEmitter& Emitter)
 { 
-	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Multiply, &A, ConstA, &B, ConstB);
+	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Multiply, &A, ConstA, &B, ConstB);
 }
 
 void UMaterialExpressionDivide::Build(MIR::FEmitter& Emitter)
 { 
-	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Divide, &A, ConstA, &B, ConstB);
+	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Divide, &A, ConstA, &B, ConstB);
 }
 
 void UMaterialExpressionMin::Build(MIR::FEmitter& Emitter)
 { 
-	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Min, &A, ConstA, &B, ConstB);
+	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Min, &A, ConstA, &B, ConstB);
 }
 
 void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Emitter)

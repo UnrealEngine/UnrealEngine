@@ -413,15 +413,19 @@ const TCHAR* OperatorToString(EOperator Op)
 		case O_Invalid: return TEXT("Invalid");
 
 		/* Unary Arithmetic */
+		case UO_Abs: return TEXT("Abs");
 		case UO_ACos: return TEXT("Arccosine");
 		case UO_ASin: return TEXT("Arcsine");
 		case UO_ATan: return TEXT("Arctangent");
+		case UO_Ceil: return TEXT("Ceil");
 		case UO_Cos: return TEXT("Cosine");
 		case UO_Exponential: return TEXT("Exponential");
 		case UO_Exponential2: return TEXT("Exponential2");
+		case UO_Floor: return TEXT("Floor");
 		case UO_Logarithm: return TEXT("Logarithm");
 		case UO_Logarithm2: return TEXT("Logarithm2");
 		case UO_Logarithm10: return TEXT("Logarithm10");
+		case UO_Round: return TEXT("Round");
 		case UO_Sin: return TEXT("Sine");
 		case UO_Tan: return TEXT("Tangent");
 		case UO_Truncate: return TEXT("Truncate");
@@ -436,6 +440,7 @@ const TCHAR* OperatorToString(EOperator Op)
 	
 		/* Binary Arithmetic */
 		case BO_Add: return TEXT("Add");
+		case BO_Fmod: return TEXT("Fmod");
 		case BO_Subtract: return TEXT("Subtract");
 		case BO_Multiply: return TEXT("Multiply");
 		case BO_Divide: return TEXT("Divide");

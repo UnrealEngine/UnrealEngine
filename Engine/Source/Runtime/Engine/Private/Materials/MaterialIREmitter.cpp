@@ -802,6 +802,29 @@ static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 {
 	switch (Operator)
 	{
+		case UO_Abs: return FGenericPlatformMath::Abs<T>(A);
+		case UO_Ceil:
+		{
+			if constexpr (std::is_same<T, float>::value || std::is_same<T, double>::value)
+			{
+				return FMath::CeilToFloat(A);
+			}
+			else if constexpr (std::is_same<T, TInteger>::value)
+			{
+				return A;
+			}
+		}
+		case UO_Floor:
+		{
+			if constexpr (std::is_same<T, float>::value || std::is_same<T, double>::value)
+			{
+				return FGenericPlatformMath::FloorToFloat(A);
+			}
+			else if constexpr (std::is_same<T, TInteger>::value)
+			{
+				return A;
+			}
+		}
 		case UO_Negate: return -A;
 		case UO_ACos: [[fallthrough]];
 		case UO_ASin: [[fallthrough]];
@@ -817,6 +840,17 @@ static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 		case UO_Logarithm: return FGenericPlatformMath::LogX(UE_EULERS_NUMBER, A);
 		case UO_Logarithm2: return FGenericPlatformMath::LogX(2.0f, A);
 		case UO_Logarithm10: return FGenericPlatformMath::LogX(10.0f, A);
+		case UO_Round:
+		{
+			if constexpr (std::is_same<T, float>::value || std::is_same<T, double>::value)
+			{
+				return FGenericPlatformMath::RoundToFloat(A);
+			}
+			else if constexpr (std::is_same<T, TInteger>::value)
+			{
+				return A;
+			}
+		}
 		case UO_Truncate:
 		{
 			if constexpr (std::is_same<T, float>::value)
@@ -832,7 +866,18 @@ static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 				UE_MIR_UNREACHABLE();
 			}
 		}
-		case BO_Add: return A + B;
+		case BO_Add: return A + B;\
+		case BO_Fmod:
+		{
+			if constexpr (std::is_same<T, float>::value || std::is_same<T, double>::value)
+			{
+				return FGenericPlatformMath::Fmod(A, B);
+			}
+			else if constexpr (std::is_same<T, TInteger>::value)
+			{
+				return 0.0f;
+			}
+		}
 		case BO_Subtract: return A - B;
 		case BO_Multiply: return A * B;
 		case BO_Divide: return A / B;
@@ -946,8 +991,13 @@ static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A,
 		case UO_Logarithm:
 		case UO_Logarithm2:
 		case UO_Logarithm10:
+		case BO_Fmod:
 		case BO_Min:
 		case BO_Max:
+		case UO_Abs:
+		case UO_Ceil:
+		case UO_Floor:
+		case UO_Round:
 			break;
 
 		default:

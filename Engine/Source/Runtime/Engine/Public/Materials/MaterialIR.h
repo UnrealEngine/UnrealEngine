@@ -313,15 +313,19 @@ enum EOperator
 	UO_Not,							// Logical negation: not(true) -> false
 	
 	/* Unary Intrinsic Operators */
+	UO_Abs,
 	UO_ACos,
 	UO_ASin,
 	UO_ATan,
+	UO_Ceil,
 	UO_Cos,
 	UO_Exponential,
 	UO_Exponential2,
+	UO_Floor,
 	UO_Logarithm,
 	UO_Logarithm2,
 	UO_Logarithm10,
+	UO_Round,
 	UO_Sin,
 	UO_Tan,
 	UO_Truncate,
@@ -346,6 +350,7 @@ enum EOperator
 	BO_Xor,
 
 	/* Binary Intrinsic Operators */
+	BO_Fmod,
 	BO_Max,
 	BO_Min,
 
