@@ -104,7 +104,6 @@ namespace UnrealBuildTool
 		{
 			DirectoryReference ProjectRootFolder = RootPath;
 
-			HashSet<UnrealTargetPlatform> ServerPlatforms = Utils.GetPlatformsInClass(UnrealPlatformClass.Server).ToHashSet();
 			ProcessProjectFiles(
 				InPlatforms,
 				InConfigurations,
@@ -187,7 +186,6 @@ namespace UnrealBuildTool
 			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData,
 			Func<UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget, Task> Handler)
 		{
-			HashSet<UnrealTargetPlatform> ServerPlatforms = Utils.GetPlatformsInClass(UnrealPlatformClass.Server).ToHashSet();
 			List<Task> Tasks = new List<Task>();
 			List<(UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget)> ret = new List<(UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget)>();
 			foreach (UnrealTargetConfiguration Configuration in InConfigurations)
@@ -217,8 +215,8 @@ namespace UnrealBuildTool
 							continue;
 						}
 
-						// Skip Server for all invalid platforms
-						if (ProjectTarget.TargetRules.Type == TargetType.Server && !ServerPlatforms.Contains(Platform))
+						// Skip invalid platforms for the current TargetType
+						if (!ProjectTarget.SupportedPlatforms.Contains(Platform))
 						{
 							continue;
 						}

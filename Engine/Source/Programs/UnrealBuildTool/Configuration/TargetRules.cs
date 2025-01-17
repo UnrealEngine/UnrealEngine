@@ -3369,6 +3369,10 @@ namespace UnrealBuildTool
 			{
 				return Utils.GetPlatformsInClass(UnrealPlatformClass.Editor);
 			}
+			else if (Type == TargetType.Server)
+			{
+				return Utils.GetPlatformsInClass(UnrealPlatformClass.Server);
+			}
 			else
 			{
 				return Utils.GetPlatformsInClass(UnrealPlatformClass.All);

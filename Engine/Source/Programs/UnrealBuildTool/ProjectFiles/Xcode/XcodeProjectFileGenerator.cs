@@ -543,17 +543,14 @@ namespace UnrealBuildTool
 
 				ProjectTarget CurTarget = TargetPair.Item2;
 
-				UnrealTargetPlatform[] PlatformsToGenerate = { UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS };
+				SortedSet<UnrealTargetPlatform> PlatformsToGenerate = [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
+				PlatformsToGenerate.IntersectWith(CurTarget.SupportedPlatforms);
+
 				foreach (UnrealTargetPlatform Platform in PlatformsToGenerate)
 				{
 					UnrealArch Arch = UnrealArch.Arm64;
-
-					if (!CurTarget.SupportedPlatforms.Any(x => x == Platform))
-					{
-						continue;
-					}
 					TargetDescriptor TargetDesc = new TargetDescriptor(CurTarget.UnrealProjectFilePath, CurTarget.Name, Platform, UnrealTargetConfiguration.Development,
-						new UnrealArchitectures(Arch), new CommandLineArguments(new string[] { "-skipclangvalidation" }));
+						new UnrealArchitectures(Arch), new CommandLineArguments(["-skipclangvalidation"]));
 					TargetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
 					DateTime Start = DateTime.UtcNow;
 

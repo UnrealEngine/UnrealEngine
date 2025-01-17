@@ -69,8 +69,6 @@ namespace UnrealBuildTool
 			DirectoryReference ProjectRootFolder = RootPath;
 			List<TargetEntry> FileToTarget = new List<TargetEntry>();
 
-			HashSet<UnrealTargetPlatform> ServerPlatforms = Utils.GetPlatformsInClass(UnrealPlatformClass.Server).ToHashSet();
-
 			foreach (UnrealTargetPlatform Platform in InPlatforms)
 			{
 				foreach (UnrealTargetConfiguration Configuration in InConfigurations)
@@ -96,8 +94,8 @@ namespace UnrealBuildTool
 							continue;
 						}
 
-						// Skip Server for all invalid platforms
-						if (ProjectTarget.TargetRules.Type == TargetType.Server && !ServerPlatforms.Contains(Platform))
+						// Skip invalid platforms for the current TargetType
+						if (!ProjectTarget.SupportedPlatforms.Contains(Platform))
 						{
 							continue;
 						}
