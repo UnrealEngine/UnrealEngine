@@ -90,7 +90,7 @@ public:
 class FLiveLinkUAssetRecordingPlayer : public ILiveLinkRecordingPlayer
 {
 public:
-	virtual void PreparePlayback(class ULiveLinkRecording* CurrentRecording) override;
+	virtual bool PreparePlayback(class ULiveLinkRecording* CurrentRecording) override;
 
 	virtual void ShutdownPlayback() override;
 	

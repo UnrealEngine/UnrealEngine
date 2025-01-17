@@ -181,7 +181,13 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 				TGuardValue<bool> PreparingPlaybackGuard(bIsPreparingPlayback, true);
 
 				RecordingToPlay.Reset(RecordingStrongPtr.Get());
-				RecordingPlayer->PreparePlayback(RecordingToPlay.Get());
+				if (!RecordingPlayer->PreparePlayback(RecordingToPlay.Get()))
+				{
+					// Something failed during playback, cancel out.
+					const FString FileName = RecordingToPlay.IsValid() ? RecordingToPlay.Get()->GetName() : "Unknown";
+					UE_LOG(LogLiveLinkHub, Error, TEXT("Playback failed for '%s', the file may be corrupted or unsupported."), *FileName);
+					return;
+				}
 
 				// The start and end of playback.
 				SetSelectionStartTime(FQualifiedFrameTime(FFrameTime::FromDecimal(0.f), GetFrameRate()));

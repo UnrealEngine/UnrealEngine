@@ -220,6 +220,12 @@ bool ULiveLinkUAssetRecording::WaitForBufferedFrames(int32 InMinFrame, int32 InM
 		// Max frames isn't set until after the initial load.
 		while (!bPerformedInitialLoad)
 		{
+			if (bCancelStream)
+			{
+				// Likely encountered an error.
+				UnloadRecordingData();
+				return false;
+			}
 			FPlatformProcess::Sleep(0.002);
 		}
 
@@ -496,7 +502,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 	{
 		// Always set to true. Some blocking operations wait for this, and in the case of a non-fatal error
 		// we want to display error logs and don't want the program to freeze.
-		bPerformedInitialLoad = true;
+		bPerformedInitialLoad = !bCancelStream;
 	};
 	
 	if (IsFrameRangeBuffered(RangeHelpers::Private::MakeInclusiveRange(InStartFrame, FMath::Min(EndFrame, MaxPossibleFrame > 0 ? MaxPossibleFrame : EndFrame))))
@@ -535,6 +541,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 			FrameData::Private::FFrameMetaData TemporaryFrameData;
 			if (!LoadInitialFrameData(TemporaryFrameData))
 			{
+				bCancelStream = true;
 				return;
 			}
 				
@@ -555,6 +562,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 			FrameData::Private::FFrameMetaData KeyPosition;
 			if (!LoadInitialFrameData(KeyPosition))
 			{
+				bCancelStream = true;
 				return;
 			}
 
@@ -722,7 +730,10 @@ bool ULiveLinkUAssetRecording::LoadInitialFrameData(UE::LiveLinkHub::FrameData::
 	{
 		const int32 LastFrame = OutFrameData.MaxFrames - 1;
 		double Timestamp;
-		LoadTimestampFromDisk(LastFrame, OutFrameData, Timestamp);
+		if (!LoadTimestampFromDisk(LastFrame, OutFrameData, Timestamp))
+		{
+			return false;
+		}
 		OutFrameData.LastTimestamp = Timestamp;
 
 		if (Timestamp > RecordingLastTimestamp)
@@ -1196,7 +1207,7 @@ bool ULiveLinkUAssetRecording::LoadTimestampFromDisk(const int32 InFrame, const 
 	Reader->GetMemoryReader() << ParsedFrameIdx;
 
 	// Ensure the parsed frame index matches the expected frame
-	if (!ensure(ParsedFrameIdx == InFrame))
+	if (ParsedFrameIdx != InFrame)
 	{
 		UE_LOG(LogLiveLinkHub, Error, TEXT("Frame index mismatch: expected %d, got %d"), InFrame, ParsedFrameIdx);
 		return false;

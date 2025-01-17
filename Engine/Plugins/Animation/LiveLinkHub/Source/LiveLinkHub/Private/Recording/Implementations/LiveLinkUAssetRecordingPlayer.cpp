@@ -333,7 +333,7 @@ FFrameRate FLiveLinkPlaybackTracks::GetInitialFrameRate() const
 	return FFrameRate(30, 1);
 }
 
-void FLiveLinkUAssetRecordingPlayer::PreparePlayback(ULiveLinkRecording* CurrentRecording)
+bool FLiveLinkUAssetRecordingPlayer::PreparePlayback(ULiveLinkRecording* CurrentRecording)
 {
 	// Ensure there nothing is playing and all settings are default. It's possible the CurrentRecording has settings that need to be cleared,
 	// such as if this was just recorded and is now being loaded.
@@ -344,7 +344,7 @@ void FLiveLinkUAssetRecordingPlayer::PreparePlayback(ULiveLinkRecording* Current
 	
 	CurrentRecordingPlayback = FLiveLinkPlaybackTracks();
 
-	StreamPlayback(0);
+	return StreamPlayback(0);
 }
 
 void FLiveLinkUAssetRecordingPlayer::ShutdownPlayback()

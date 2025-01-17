@@ -30,7 +30,7 @@ public:
 	virtual ~ILiveLinkRecordingPlayer() = default;
 
 	/** Initialize internal structures needed for playback of the recorded data. */
-	virtual void PreparePlayback(ULiveLinkRecording* Recording) = 0;
+	virtual bool PreparePlayback(ULiveLinkRecording* Recording) = 0;
 
 	/** Preform cleanup when exiting playback. */
 	virtual void ShutdownPlayback() = 0;
