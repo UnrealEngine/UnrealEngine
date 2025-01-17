@@ -9,6 +9,7 @@
 #include "Animation/BlendSpace.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Chooser/Internal/Chooser.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "StructUtils/InstancedStruct.h"
@@ -1159,6 +1160,39 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 	return true;
 }
 
+static void SynchronizeDatabaseChooser(UObject* Object)
+{
+	if (UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(Object))
+	{
+		Database->SynchronizeChooser();
+	}
+	else if (const UChooserTable* ChooserTable = Cast<UChooserTable>(Object))
+	{
+		const UChooserTable* RootChooser = ChooserTable->GetRootChooser();
+
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		TArray<FAssetIdentifier> Referencers;
+		AssetRegistry.GetReferencers(RootChooser->GetPackage()->GetFName(), Referencers);
+
+		for (const FAssetIdentifier& Referencer : Referencers)
+		{
+			TArray<FAssetData> Assets;
+			AssetRegistry.GetAssetsByPackageName(Referencer.PackageName, Assets);
+
+			for (const FAssetData& Asset : Assets)
+			{
+				if (Asset.IsInstanceOf(UPoseSearchDatabase::StaticClass()))
+				{
+					if (UPoseSearchDatabase* ReferencedDatabase = CastChecked<UPoseSearchDatabase>(Asset.FastGetAsset(true)))
+					{
+						ReferencedDatabase->SynchronizeChooser();
+					}
+				}
+			}
+		}
+	}
+}
+
 #if ENABLE_ANIM_DEBUG
 
 static void CompareChannelValues(int32 RecursionIndex, int32 PoseIndex, const TConstArrayView<float>& PoseA, const TConstArrayView<float>& PoseB, const TConstArrayView<TObjectPtr<UPoseSearchFeatureChannel>>& Channels, FStringBuilderBase& StringBuilder)
@@ -2130,6 +2164,8 @@ void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object)
 	CollectDatabasesToSynchronize(Object);
 
 	SynchronizeDatabases();
+
+	SynchronizeDatabaseChooser(Object);
 
 	ClearPreCancelled();
 }

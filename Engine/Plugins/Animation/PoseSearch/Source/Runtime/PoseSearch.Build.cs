@@ -16,6 +16,7 @@ public class PoseSearch : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Chooser",
 				"Core",
 				"CoreUObject",
 				"Engine",

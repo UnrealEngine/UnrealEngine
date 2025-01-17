@@ -15,6 +15,7 @@ class UAnimationAsset;
 class UAnimComposite;
 class UAnimMontage;
 class UBlendSpace;
+class UChooserTable;
 class UMultiAnimAsset;
 
 #if WITH_EDITORONLY_DATA
@@ -430,6 +431,11 @@ private:
 	UPROPERTY()
 	TArray<FInstancedStruct> AnimationAssets;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	// if Chooser is valid, all the AnimationAssets will come from it and AnimationAssets is not gonna be used AT ALL
+	UPROPERTY(EditAnywhere, Category = "Database|Experimental")
+	TObjectPtr<UChooserTable> Chooser;
+
 public:
 	/** Array of tags that can be used as metadata. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Database")
@@ -556,6 +562,11 @@ public:
 
 	void SynchronizeWithExternalDependencies();
 	void SynchronizeWithExternalDependencies(TConstArrayView<UAnimSequenceBase*> SequencesBase);
+	
+	// Experimental, this feature might be removed without warning, not for production use
+	void SynchronizeChooser();
+	// Experimental, this feature might be removed without warning, not for production use
+	const UChooserTable* GetChooser() const;
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG

@@ -6,6 +6,8 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/BlendSpace1D.h"
+#include "Chooser/Internal/Chooser.h"
+#include "IObjectChooser.h"
 #include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchContext.h"
@@ -739,6 +741,7 @@ void UPoseSearchDatabase::PostLoad()
 	using namespace UE::PoseSearch;
 
 	// todo: should we SynchronizeWithExternalDependencies() here?
+	SynchronizeChooser();
 
 	ERequestAsyncBuildFlag Flag = ERequestAsyncBuildFlag::NewRequest;
 #if WITH_ENGINE
@@ -926,6 +929,104 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 	}
 }
 
+const UChooserTable* UPoseSearchDatabase::GetChooser() const
+{
+	return Chooser;
+}
+
+void UPoseSearchDatabase::SynchronizeChooser()
+{
+	if (Chooser)
+	{
+		TArray<UObject*, TInlineAllocator<128>> ChooserAssets;
+		UChooserTable::IterateChooser(Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&ChooserAssets](UObject* Object)
+			{
+				if (Object)
+				{
+					if (Object->GetClass()->IsChildOf(UAnimSequence::StaticClass()) ||
+						Object->GetClass()->IsChildOf(UAnimComposite::StaticClass()) ||
+						Object->GetClass()->IsChildOf(UAnimMontage::StaticClass()) ||
+						Object->GetClass()->IsChildOf(UBlendSpace::StaticClass()) ||
+						Object->GetClass()->IsChildOf(UMultiAnimAsset::StaticClass()))
+					{
+						ChooserAssets.Add(Object);
+					}
+				}
+				return FObjectChooserBase::EIteratorStatus::Continue;
+			}));
+
+		TArray<UObject*, TInlineAllocator<128>> DatabaseAssets;
+		for (FInstancedStruct& AnimationAsset : AnimationAssets)
+		{
+			if (const FPoseSearchDatabaseAnimationAssetBase* AnimationAssetBase = AnimationAsset.GetPtr<FPoseSearchDatabaseAnimationAssetBase>())
+			{
+				DatabaseAssets.Add(AnimationAssetBase->GetAnimationAsset());
+			}
+		}
+
+		if (ChooserAssets != DatabaseAssets)
+		{
+			TArray<FInstancedStruct> AnimationAssetsBackup = MoveTemp(AnimationAssets);
+		
+			for (UObject* ChooserAsset : ChooserAssets)
+			{
+				// searching ChooserAsset in AnimationAssetsBackup
+				bool bFoundInAnimationAssetsBackup = false;
+				for (int32 AnimationAssetBackupIndex = 0; AnimationAssetBackupIndex < AnimationAssetsBackup.Num(); ++AnimationAssetBackupIndex)
+				{
+					if (const FPoseSearchDatabaseAnimationAssetBase* AnimationAssetBase = AnimationAssetsBackup[AnimationAssetBackupIndex].GetPtr<FPoseSearchDatabaseAnimationAssetBase>())
+					{
+						if (AnimationAssetBase->GetAnimationAsset() == ChooserAsset)
+						{
+							bFoundInAnimationAssetsBackup = true;
+							AnimationAssets.Add(AnimationAssetsBackup[AnimationAssetBackupIndex]);
+							AnimationAssetsBackup.RemoveAt(AnimationAssetBackupIndex);
+							break;
+						}
+					}
+				}
+
+				if (!bFoundInAnimationAssetsBackup)
+				{
+					if (UAnimSequence* Sequence = Cast<UAnimSequence>(ChooserAsset))
+					{
+						FPoseSearchDatabaseSequence DatabaseSequence;
+						DatabaseSequence.Sequence = Sequence;
+						AnimationAssets.Add(FInstancedStruct::Make(DatabaseSequence));
+					}
+					else if (UAnimComposite* AnimComposite = Cast<UAnimComposite>(ChooserAsset))
+					{
+						FPoseSearchDatabaseAnimComposite DatabaseAnimComposite;
+						DatabaseAnimComposite.AnimComposite = AnimComposite;
+						AnimationAssets.Add(FInstancedStruct::Make(DatabaseAnimComposite));
+					}
+					else if (UAnimMontage* AnimMontage = Cast<UAnimMontage>(ChooserAsset))
+					{
+						FPoseSearchDatabaseAnimMontage DatabaseAnimMontage;
+						DatabaseAnimMontage.AnimMontage = AnimMontage;
+						AnimationAssets.Add(FInstancedStruct::Make(DatabaseAnimMontage));
+					}
+					else if (UBlendSpace* BlendSpace = Cast<UBlendSpace>(ChooserAsset))
+					{
+						FPoseSearchDatabaseBlendSpace DatabaseBlendSpace;
+						DatabaseBlendSpace.BlendSpace = BlendSpace;
+						AnimationAssets.Add(FInstancedStruct::Make(DatabaseBlendSpace));
+					}
+					else if (UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(ChooserAsset))
+					{
+						FPoseSearchDatabaseMultiAnimAsset DatabaseMultiAnimAsset;
+						DatabaseMultiAnimAsset.MultiAnimAsset = MultiAnimAsset;
+						AnimationAssets.Add(FInstancedStruct::Make(DatabaseMultiAnimAsset));
+					}
+				}
+			}
+
+			Modify();
+			NotifySynchronizeWithExternalDependencies();
+		}
+	}
+}
+
 void UPoseSearchDatabase::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	using namespace UE::PoseSearch;
@@ -1040,6 +1141,28 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 	}
 #endif // WITH_EDITOR
 
+	// updating the SearchContext::AssetsToConsider from the UPoseSearchDatabase::Chooser evaluation 
+	// (and restore them with the original one CurrentAssetToConsider at the end of the method)
+	TConstArrayView<const UObject*> CurrentAssetToConsider = SearchContext.GetAssetsToConsider();
+	TArray<const UObject*, TInlineAllocator<128>> ChooserAssetToConsider;
+	if (Chooser && !SearchContext.GetAnimContexts().IsEmpty())
+	{
+		if (!CurrentAssetToConsider.IsEmpty())
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchDatabase::Search - database (%s) has an associated Chooser filtering the search down, so previous SearchContext.GetAssetsToConsider() context will be skipped"), *GetName());
+		}
+
+		// @todo: add MM interaction support. Maybe iterate over all the SearchContext.GetAnimContexts and use the union of the ChosenAssets?
+		FChooserEvaluationContext ChooserContext(const_cast<UObject*>(SearchContext.GetAnimContexts()[0]));
+		UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([this, &ChooserAssetToConsider](UObject* InResult)
+			{
+				ChooserAssetToConsider.Add(InResult);
+				return FObjectChooserBase::EIteratorStatus::Continue;
+			}));
+
+		SearchContext.SetAssetsToConsider(ChooserAssetToConsider);
+	}
+
 	switch (PoseSearchMode)
 	{
 	case EPoseSearchMode::BruteForce:
@@ -1084,6 +1207,8 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 	// in case we skipped the search, or we didn't find any candidates we still have to track we requested to evaluate this database, so we keep track of this
 	SearchContext.Track(this);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
+
+	SearchContext.SetAssetsToConsider(CurrentAssetToConsider);
 
 	return Result;
 }
