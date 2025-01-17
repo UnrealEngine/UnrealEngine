@@ -9,6 +9,7 @@
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
 #define SUBSTRATE_GLINTS_ALLOWED 0
+#define SUBSTREATE_SIMPLEVOLUME_ENVALBEDO_LUT_JITTERING 1
 
 // When tracing from compute, SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE=0 is not automatically detected, so we notify the use of raytracing here.
 #define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 0 
@@ -221,7 +222,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
 				float NextReflectionRayAlpha = 0.0f;
 				float SurfaceCoverage = Payload.GetBlendingMode() == RAY_TRACING_BLEND_MODE_OPAQUE ? 1.f : Payload.GetOpacity();
-				FLumenHitLightingMaterial LumenMaterial = SanitizeLumenMaterial(GetLumenHitLightingMaterial(Payload, Ray));
+				FLumenHitLightingMaterial LumenMaterial = SanitizeLumenMaterial(GetLumenHitLightingMaterial(Context, Payload, Ray));
 
 				// Accumulate roughness in order to terminate recursive rays earlier on rough surfaces
 				ReflectionPathRoughness = 1.0f - (1.0f - ReflectionPathRoughness) * (1.0f - LumenMaterial.TopLayerRoughness);
@@ -424,7 +425,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				if (bHitTranslucent)
 				{
 					float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
-					FLumenHitLightingMaterial LumenMaterial = SanitizeLumenMaterial(GetLumenHitLightingMaterial(Payload, Ray));
+					FLumenHitLightingMaterial LumenMaterial = SanitizeLumenMaterial(GetLumenHitLightingMaterial(Context, Payload, Ray));
 					bool bRefracted = true;
 
 					if (LumenMaterial.Ior > 1.0f)

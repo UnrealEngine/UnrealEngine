@@ -665,7 +665,7 @@ struct FLumenHitLightingMaterial
 	float Ior;
 };
 
-FLumenHitLightingMaterial GetLumenHitLightingMaterial(FPackedMaterialClosestHitPayload PackedPayload, FRayDesc Ray)
+FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext Context, FPackedMaterialClosestHitPayload PackedPayload, FRayDesc Ray)
 {
 	FLumenHitLightingMaterial LumenMaterial;
 	LumenMaterial.TopLayerSpecularColor = 0.0f;
@@ -694,6 +694,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FPackedMaterialClosestHitP
 			{
 				// Create the BSDF context
 				FSubstrateBSDFContext SubstrateBSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V);
+				SubstrateBSDFContext.PixelCoord = Context.TraceCoord;
 				const float3 BSDFThroughput = LuminanceWeight(SubstrateBSDFContext, BSDF);
 
 				// Evaluate environment lighting
@@ -945,7 +946,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				// Apply emissive material
 				float3 Radiance = Payload.GetRadiance();
 
-				FLumenHitLightingMaterial LumenMaterial = GetLumenHitLightingMaterial(Payload, Ray);
+				FLumenHitLightingMaterial LumenMaterial = GetLumenHitLightingMaterial(Context, Payload, Ray);
 
 				// Accumulate roughness in order to terminate recursive rays earlier on rough surfaces
 				ReflectionPathRoughness = 1.0f - (1.0f - ReflectionPathRoughness) * (1.0f - LumenMaterial.TopLayerRoughness);

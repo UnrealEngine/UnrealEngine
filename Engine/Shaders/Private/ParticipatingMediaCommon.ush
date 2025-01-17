@@ -13,7 +13,11 @@
 #define PARTICIPATING_MEDIA_MIN_EXTINCTION		0.000000000001f
 #define PARTICIPATING_MEDIA_MIN_TRANSMITTANCE	0.000000000001f
 
-
+// This can be used to hide color banding due to precision when sampling the low resolution SIMPLE_VOLUME LUT used with low diffuse color and boosted diffuse Lumen GI.
+// Make sure SubstrateBSDFContext.PixelCoord is correct for such use case. This define allow to selectively only pay that cost when it is really needed, e.g. ray traced translucent with LumenGI hit lighting.
+#ifndef SUBSTREATE_SIMPLEVOLUME_ENVALBEDO_LUT_JITTERING
+#define SUBSTREATE_SIMPLEVOLUME_ENVALBEDO_LUT_JITTERING 0
+#endif
 
 //---------------------------------------------
 // Participating media representation
@@ -330,7 +334,7 @@ float3 IsotropicMediumSlabTransmittance(FParticipatingMedia PM, float SlabThickn
 	return SafePathSegmentTransmittance;
 }
 
-float IsotropicMediumSlabEnvDirectionalAlbedoLUT(float MFP, float BaseColor, float NoV)
+float IsotropicMediumSlabEnvDirectionalAlbedoLUT(float MFP, float BaseColor, float NoV, float Jittering)
 {
 	// LUT content
 	//		View angle	from 0 to 7/8	with steps of 1/8 => 8  texels
@@ -351,6 +355,9 @@ float IsotropicMediumSlabEnvDirectionalAlbedoLUT(float MFP, float BaseColor, flo
 	const float ViewAngleNorm = saturate(acosFast(saturate(NoV)) / PIOver2);
 
 	float3 UVs = float3(MFP / 10.0f, BaseColor, ViewAngleNorm);	// Input parameters in [0,1]
+
+	UVs.z += Jittering * LUTDimInv.z;							// Add some jittering to break color resulting from precision issue when sampling the low resolution LUT (particularly visible in shadow, when GI diffuse color is boosted along NoV)
+
 	UVs = LUTMin + LUTLen * UVs;								// Correct in order to ignore texel border
 
 	float EnvDirectionalAlbedo = View.SimpleVolumeEnvTexture.SampleLevel(SharedSimpleVolumeEnvTextureSampler, UVs, 0);
@@ -359,19 +366,25 @@ float IsotropicMediumSlabEnvDirectionalAlbedoLUT(float MFP, float BaseColor, flo
 	return EnvDirectionalAlbedo * Fade;
 }
 
-float3 IsotropicMediumSlabEnvDirectionalAlbedoLUT(FParticipatingMedia PM, float NoV)
+float3 IsotropicMediumSlabEnvDirectionalAlbedoLUT(FParticipatingMedia PM, float NoV, uint2 PixelCoord)
 {
+#if SUBSTREATE_SIMPLEVOLUME_ENVALBEDO_LUT_JITTERING
+	const float Jittering = 1.0 * (InterleavedGradientNoise(PixelCoord, float(ResolvedView.StateFrameIndexMod8)) - 0.5);
+#else
+	const float Jittering = 0.0f;
+#endif
+
 	return float3(
-		IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM.MeanFreePath.r, PM.BaseColor.r, NoV),
-		IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM.MeanFreePath.g, PM.BaseColor.g, NoV),
-		IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM.MeanFreePath.b, PM.BaseColor.b, NoV)
+		IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM.MeanFreePath.r, PM.BaseColor.r, NoV, Jittering),
+		IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM.MeanFreePath.g, PM.BaseColor.g, NoV, Jittering),
+		IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM.MeanFreePath.b, PM.BaseColor.b, NoV, Jittering)
 	);
 }
 
-float3 IsotropicMediumSlabEnvDirectionalAlbedo(FParticipatingMedia PM, float NoV)
+float3 IsotropicMediumSlabEnvDirectionalAlbedo(FParticipatingMedia PM, float NoV, uint2 PixelCoord)
 {
 #if USE_LUT_SIMPLEVOLUME
-	float3 SlabEnvAlbedo = IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM, NoV);
+	float3 SlabEnvAlbedo = IsotropicMediumSlabEnvDirectionalAlbedoLUT(PM, NoV, PixelCoord);
 #else
 	// The environment response of has been measured for an hemisphere having a uniform radiance of 1. 
 	// This DirectionalAlbedo also contains the integral over the hemisphere according to the phase function.
