@@ -1483,7 +1483,6 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.VolumeSampleViewSize = VolumeSampleViewSize;
 			MegaLightsParameters.MegaLightsVolumeZParams = VolumetricFogParamaters.GridZParams;
 			MegaLightsParameters.MegaLightsVolumePixelSize = VolumetricFogParamaters.FogGridToPixelXY.X;
-			MegaLightsParameters.MegaLightsVolumePixelSizeShift = FMath::FloorLog2(MegaLightsParameters.MegaLightsVolumePixelSize);
 			MegaLightsParameters.VolumePhaseG = Scene->ExponentialFogs.Num() > 0 ? Scene->ExponentialFogs[0].VolumetricFogScatteringDistribution : 0.0f;
 			MegaLightsParameters.VolumeInverseSquaredLightDistanceBiasScale = GInverseSquaredLightDistanceBiasScale;
 			MegaLightsParameters.VolumeFrameJitterOffset = VolumetricFogTemporalRandom(View.Family->FrameNumber);
