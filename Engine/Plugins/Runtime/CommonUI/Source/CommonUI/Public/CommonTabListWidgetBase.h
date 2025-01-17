@@ -25,10 +25,6 @@ public:
 	UPROPERTY()
 	int32 TabIndex;
 	
-	/** The class of our TabButton widget */
-	UPROPERTY()
-	TSubclassOf<UCommonButtonBase> TabButtonClass;
-	
 	/** The actual button widget that represents this tab on-screen */
 	UPROPERTY()
 	TObjectPtr<UCommonButtonBase> TabButton;

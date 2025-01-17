@@ -95,7 +95,6 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	// Tab book-keeping.
 	FCommonRegisteredTabInfo NewTabInfo;
 	NewTabInfo.TabIndex = NewTabIndex;
-	NewTabInfo.TabButtonClass = ButtonWidgetType;
 	NewTabInfo.TabButton = NewTabButton;
 	NewTabInfo.ContentInstance = ContentWidget;
 	RegisteredTabsByID.Add(TabNameID, NewTabInfo);
@@ -157,13 +156,29 @@ bool UCommonTabListWidgetBase::RemoveTab(FName TabNameID)
 
 void UCommonTabListWidgetBase::RemoveAllTabs()
 {
-	TArray<FName> RegisteredTabIDs;
-	RegisteredTabsByID.GetKeys(RegisteredTabIDs);
-	for (const FName& RegisteredTabID : RegisteredTabIDs)
+	// We don't call RemoveTab_Internal(Iter->Key, Iter->Value); because that would individually remove TabButtonGroup buttons one by one
+	// Which is something we don't want when we are removing all tabs
+	if (TabButtonGroup)
 	{
-		// Go through the regular remove tab flow, so that we properly free up pooled widgets
-		RemoveTab(RegisteredTabID);
+		TabButtonGroup->RemoveAll();
 	}
+	
+	for (TMap<FName, FCommonRegisteredTabInfo>::TIterator Iter(RegisteredTabsByID); Iter; ++Iter)
+	{
+		if (UCommonButtonBase* const TabButton =  Iter->Value.TabButton)
+		{
+			TabButton->RemoveFromParent();
+			
+			const FName Key = Iter->Key;
+
+			RegisteredTabsByID.Remove(Key);
+			
+			HandleTabRemoval(Key, TabButton);
+			OnTabButtonRemoval.Broadcast(Key, TabButton);
+		}
+	}
+
+	TabButtonWidgetPool.ReleaseAll();
 }
 
 int32 UCommonTabListWidgetBase::GetTabCount() const
@@ -485,46 +500,37 @@ bool UCommonTabListWidgetBase::DeferredRebuildTabList(float DeltaTime)
 
 void UCommonTabListWidgetBase::RebuildTabList()
 {
-	// Mark that we're currently rebuilding the tab list
 	bIsRebuildingList = true;
 
-	// Cache the registered tabs, as we are about to clear them with RemoveAllTabs()
-	TMap<FName, FCommonRegisteredTabInfo> CachedRegisteredTabsByID = RegisteredTabsByID;
+	// Copy the registered tabs (as we are about to clear them) and sort by TabIndex.
+	TMap<FName, FCommonRegisteredTabInfo> SortedRegisteredTabsByID = RegisteredTabsByID;
+	SortedRegisteredTabsByID.ValueSort([](const FCommonRegisteredTabInfo& TabInfoA, const FCommonRegisteredTabInfo& TabInfoB)
+		{
+			return (TabInfoA.TabIndex < TabInfoB.TabIndex);
+		});
 
 	// Keep track of the current ActiveTabID so we can restore it after the list is rebuilt.
-	const FName CachedActiveTabID = ActiveTabID;
+	const FName CurrentActiveTabID = ActiveTabID;
 
 	// Disable selection required temporarily so we can deselect everything, rebuild the list, then select the tab we want.
 	TabButtonGroup->SetSelectionRequired(false);
 	TabButtonGroup->DeselectAll();
-
-	// Clear all tabs, releasing their widgets back to the widget pool
 	RemoveAllTabs();
 
-	// Re-Register tabs using CachedRegisteredTabsByID
-	for (const TPair<FName, FCommonRegisteredTabInfo>& Pair : CachedRegisteredTabsByID)
+	RegisteredTabsByID = SortedRegisteredTabsByID;
+
+	for (TPair<FName, FCommonRegisteredTabInfo>& Pair : RegisteredTabsByID)
 	{
-		const FName& TabID = Pair.Key;
-		const FCommonRegisteredTabInfo& TabInfo = Pair.Value;
-		RegisterTab(
-			TabID, 
-			TabInfo.TabButtonClass, 
-			TabInfo.ContentInstance, 
-			TabInfo.TabIndex
-		);
+		TabButtonGroup->AddWidget(Pair.Value.TabButton);
+		HandleTabCreation(Pair.Key, Pair.Value.TabButton);
 	}
 
-	// Done rebuilding our tab list
 	bIsRebuildingList = false;
 
-	// re-select the previously active tab
 	constexpr bool bSuppressClickFeedback = true;
-	SelectTabByID(CachedActiveTabID, bSuppressClickFeedback);
+	SelectTabByID(CurrentActiveTabID, bSuppressClickFeedback);
 
-	// Turn back on selection requirement
 	TabButtonGroup->SetSelectionRequired(true);
-	
-	// Broadcast our rebuilt delegate
 	OnTabListRebuilt.Broadcast();
 }
 
