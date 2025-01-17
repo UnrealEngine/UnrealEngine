@@ -1091,7 +1091,7 @@ namespace Gauntlet
 				Log.Warning("Failed to save artifacts. {Exception}", Ex);
 			}
 
-			if (CurrentPass + 1 == NumPasses)
+			if (UnrealApp != null && CurrentPass + 1 == NumPasses)
 			{
 				try
 				{
@@ -1651,7 +1651,12 @@ namespace Gauntlet
 		/// <returns></returns>
 		public virtual IEnumerable<UnrealRoleArtifacts> SaveRoleArtifacts(string OutputPath)
 		{
-			return UnrealApp.SaveRoleArtifacts(Context, TestInstance, ArtifactPath);
+			if (UnrealApp != null)
+			{
+				return UnrealApp.SaveRoleArtifacts(Context, TestInstance, ArtifactPath);
+			}
+
+			return Enumerable.Empty<UnrealRoleArtifacts>(); 
 		}
 
 		/// <summary>

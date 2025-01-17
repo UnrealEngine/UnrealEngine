@@ -1093,7 +1093,7 @@ namespace Gauntlet
 						}
 						catch (Exception Exception)
 						{
-							Log.Info("Encountered an {Exception} when deleting source artifacts at {SourceDirectory}. Artifacts will remain on the device.", Exception, SourceDirectory);
+							Log.Info("Encountered an exception when deleting source artifacts at {SourceDirectory}. Artifacts will remain on the device.\n\tError message: {Exception}", SourceDirectory, Exception.Message);
 						}
 					}
 				}
