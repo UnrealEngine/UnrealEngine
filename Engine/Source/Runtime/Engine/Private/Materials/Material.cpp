@@ -4608,10 +4608,13 @@ void UMaterial::PostLoad()
 	}
 	else if (IsDeferredDecal() || IsUIMaterial() || (MaterialDomain == MD_LightFunction) || IsPostProcessMaterial())
 	{
-		FPSOPrecacheParams PSOPrecacheParams;
-		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
+		// TODO: need to pass a correct vertex declaration for non-MVF platforms
+		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform)) 
+		{
+			FPSOPrecacheParams PSOPrecacheParams;
+			UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
+		}
 	}
-
 #if !WITH_EDITOR
 	CacheTexturesSamplingInfo();
 #endif

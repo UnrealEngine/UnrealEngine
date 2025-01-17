@@ -5499,11 +5499,17 @@ void ParticleGPUSimulationGlobalPSOCollector(const FSceneTexturesConfig& SceneTe
 	TShaderMapRef<TParticleSimulationPS<PCM_None> > NoCollisionPixelShader(GlobalShaderMap);
 	AddPSOInitializer(NoCollisionPixelShader.GetPixelShader());
 
-	TShaderMapRef<TParticleSimulationPS<PCM_DepthBuffer> > DepthCollisionPixelShader(GlobalShaderMap);
-	AddPSOInitializer(DepthCollisionPixelShader.GetPixelShader());
-
-	TShaderMapRef<TParticleSimulationPS<PCM_DistanceField> > DistanceFieldCollisionPixelShader(GlobalShaderMap);
-	AddPSOInitializer(DistanceFieldCollisionPixelShader.GetPixelShader());
+	if (IsParticleCollisionModeSupported(ShaderPlatform, PCM_DepthBuffer))
+	{
+		TShaderMapRef<TParticleSimulationPS<PCM_DepthBuffer> > DepthCollisionPixelShader(GlobalShaderMap);
+		AddPSOInitializer(DepthCollisionPixelShader.GetPixelShader());
+	}
+	
+	if (IsParticleCollisionModeSupported(ShaderPlatform, PCM_DistanceField))
+	{
+		TShaderMapRef<TParticleSimulationPS<PCM_DistanceField> > DistanceFieldCollisionPixelShader(GlobalShaderMap);
+		AddPSOInitializer(DistanceFieldCollisionPixelShader.GetPixelShader());
+	}
 }
 
 FRegisterGlobalPSOCollectorFunction RegisterParticleGPUSimulationGlobalPSOCollector(&ParticleGPUSimulationGlobalPSOCollector, TEXT("ParticleGPUSimulationGlobalPSOCollector"));
