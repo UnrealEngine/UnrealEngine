@@ -237,6 +237,15 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 		return ConstSharedFragmentBitSet.HasAll(InConstSharedFragmentBitSet);
 	}
 
+	/**
+	 * @return whether the stored shared fragment values exactly match shared fragment types indicated by InDescriptor
+	 */
+	bool DoesMatchComposition(const FMassArchetypeCompositionDescriptor& InDescriptor) const 
+	{
+		return HasExactSharedFragmentTypesMatch(InDescriptor.SharedFragments)
+			&& HasExactConstSharedFragmentTypesMatch(InDescriptor.ConstSharedFragments);
+	}
+
 	FORCEINLINE bool IsEquivalent(const FMassArchetypeSharedFragmentValues& OtherSharedFragmentValues) const
 	{
 		return GetTypeHash(*this) == GetTypeHash(OtherSharedFragmentValues);
@@ -323,6 +332,15 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	 * @return number of fragments types removed
 	 */
 	int32 Remove(const FMassConstSharedFragmentBitSet& ConstSharedFragmentToRemoveBitSet);
+
+	/**
+	 * Remove all the shared and const shared fragments indicated by InDescriptor
+	 * @return number of fragments types removed
+	 */
+	int32 Remove(const FMassArchetypeCompositionDescriptor& InDescriptor)
+	{
+		return Remove(InDescriptor.SharedFragments) + Remove(InDescriptor.ConstSharedFragments);
+	}
 
 	FORCEINLINE const TArray<FConstSharedStruct>& GetConstSharedFragments() const
 	{

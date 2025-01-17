@@ -255,12 +255,9 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 		if (SharedFragmentBitSet.Contains(*StructType))
 		{
 			const int32 FragmentIndex = SharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
-			if (testableEnsureMsgf(FragmentIndex != INDEX_NONE, TEXT("%hs trying to switch const fragment to non-const, type %s")
-				, __FUNCTION__, *StructType->GetName()))
-			{
-				SharedFragments[FragmentIndex] = SharedStruct;
-				++AddedOrModifiedCount;
-			}
+			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between shared fragment bitset and stored values"));
+			SharedFragments[FragmentIndex] = SharedStruct;
+			++AddedOrModifiedCount;
 		}
 		else
 		{
@@ -276,12 +273,9 @@ int32 FMassArchetypeSharedFragmentValues::Append(const FMassArchetypeSharedFragm
 		if (ConstSharedFragmentBitSet.Contains(*StructType))
 		{
 			const int32 FragmentIndex = ConstSharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
-			if (testableEnsureMsgf(FragmentIndex != INDEX_NONE, TEXT("%hs trying to switch non-const fragment to const, type %s")
-				, __FUNCTION__, *StructType->GetName()))
-			{
-				ConstSharedFragments[FragmentIndex] = SharedStruct;
-				++AddedOrModifiedCount;
-			}
+			checkf(FragmentIndex != INDEX_NONE, TEXT("Mismatch between const shared fragment bitset and stored values"));
+			ConstSharedFragments[FragmentIndex] = SharedStruct;
+			++AddedOrModifiedCount;
 		}
 		else
 		{

@@ -1112,7 +1112,7 @@ void FMassEntityManager::AddFragmentListToEntity(FMassEntityHandle Entity, TCons
 	}
 }
 
-void FMassEntityManager::AddCompositionToEntity_GetDelta(FMassEntityHandle Entity, FMassArchetypeCompositionDescriptor& InOutDescriptor)
+void FMassEntityManager::AddCompositionToEntity_GetDelta(FMassEntityHandle Entity, FMassArchetypeCompositionDescriptor& InOutDescriptor, const FMassArchetypeSharedFragmentValues* AddedSharedFragmentValues)
 {
 	CHECK_SYNC_API();
 
@@ -1124,7 +1124,9 @@ void FMassEntityManager::AddCompositionToEntity_GetDelta(FMassEntityHandle Entit
 	InOutDescriptor.Remove(OldArchetype->GetCompositionDescriptor());
 
 	ensureMsgf(InOutDescriptor.ChunkFragments.IsEmpty(), TEXT("Adding new chunk fragments is not supported"));
-	ensureMsgf(InOutDescriptor.SharedFragments.IsEmpty(), TEXT("Adding new shared fragments is not supported"));
+	ensureMsgf(InOutDescriptor.SharedFragments.IsEmpty() 
+		|| (AddedSharedFragmentValues && AddedSharedFragmentValues->DoesMatchComposition(InOutDescriptor))
+		, TEXT("When adding new shared fragments it's required to provide values for said fragments"));
 
 	if (InOutDescriptor.IsEmpty() == false)
 	{
@@ -1138,7 +1140,18 @@ void FMassEntityManager::AddCompositionToEntity_GetDelta(FMassEntityHandle Entit
 			// Move the entity over
 			FMassArchetypeData& NewArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle);
 			NewArchetype.CopyDebugNamesFrom(*OldArchetype);
-			OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
+			if (AddedSharedFragmentValues)
+			{
+				// we need to merge AddedSharedFragmentValues with OldArchetype's shared fragments
+				FMassArchetypeSharedFragmentValues CurrentSharedFragment = OldArchetype->GetSharedFragmentValues(Entity);
+				CurrentSharedFragment.Append(*AddedSharedFragmentValues);
+				CurrentSharedFragment.Sort();
+				OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype, &CurrentSharedFragment);
+			}
+			else
+			{
+				OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
+			}
 
 			GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 
@@ -1181,7 +1194,18 @@ void FMassEntityManager::RemoveCompositionFromEntity(FMassEntityHandle Entity, c
 				// Move the entity over
 				FMassArchetypeData& NewArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle);
 				NewArchetype.CopyDebugNamesFrom(*OldArchetype);
-				OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
+				if (InDescriptor.SharedFragments.IsEmpty() && InDescriptor.ConstSharedFragments.IsEmpty())
+				{
+					OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype);
+				}
+				else
+				{
+					// we need to remove the shared fragment values to match the new composition
+					FMassArchetypeSharedFragmentValues CurrentSharedFragment = OldArchetype->GetSharedFragmentValues(Entity);
+					CurrentSharedFragment.Remove(InDescriptor);
+					CurrentSharedFragment.Sort();
+					OldArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype, &CurrentSharedFragment);
+				}
 				GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 			}
 		}
