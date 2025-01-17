@@ -14,7 +14,7 @@ enum class ENSMInitialMeshOrientationMode
 	None,
 	Random,
 	//System,
-	OrientToAxis,
+	OrientToAxis UMETA(DisplayName="Orient To Vector"),
 	//OrientToMatrix,
 	//OrientToQuaternion,
 };
