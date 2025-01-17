@@ -365,14 +365,15 @@ class UKismetTextLibrary : public UBlueprintFunctionLibrary
 	 * 
 	 * @note This is an ADVANCED function that is ONLY safe to be used in environments where the modified text property will be gathered for localization (eg, in the editor, or a game mode that collects text properties to be localized).
 	 * 
-	 * @param TextOwner		The object that owns the given Text to be edited.
-	 * @param Text			The text property to edit. This must be a property that exists on TextOwner.
-	 * @param SourceString	The source string that the edited text property should use.
+	 * @param TextOwner			The object that owns the given Text to be edited.
+	 * @param Text				The text property to edit. This must be a property that exists on TextOwner.
+	 * @param SourceString		The source string that the edited text property should use.
+	 * @param bEmitChangeNotify	True to emit a pre/post edit change notify (in the editor). You should set this to false if editing text within a construction script.
 	 * 
 	 * @return True if edit was possible, or false if not.
 	 */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category="Utilities|Text", meta=(DefaultToSelf="TextOwner"))
-	static ENGINE_API bool EditTextSourceString(UObject* TextOwner, UPARAM(ref) FText& Text, const FString& SourceString);
+	static ENGINE_API bool EditTextSourceString(UObject* TextOwner, UPARAM(ref) FText& Text, const FString& SourceString, const bool bEmitChangeNotify = true);
 	DECLARE_FUNCTION(execEditTextSourceString);
 
 	/**
@@ -381,15 +382,16 @@ class UKismetTextLibrary : public UBlueprintFunctionLibrary
 	 * 
 	 * @note This is an ADVANCED function that is ONLY safe to be used in environments where the modified text property will be gathered for localization (eg, in the editor, or a game mode that collects text properties to be localized).
 	 * 
-	 * @param TextOwner		The object that owns the given Text to be edited.
-	 * @param PropertyName	The name of the text property to edit. This must be a property that exists on TextOwner.
-	 * @param SourceString	The source string that the edited text property should use.
+	 * @param TextOwner			The object that owns the given Text to be edited.
+	 * @param PropertyName		The name of the text property to edit. This must be a property that exists on TextOwner.
+	 * @param SourceString		The source string that the edited text property should use.
+	 * @param bEmitChangeNotify	True to emit a pre/post edit change notify (in the editor). You should set this to false if editing text within a construction script.
 	 * 
 	 * @return True if edit was possible, or false if not.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Utilities|Text", meta=(DefaultToSelf="TextOwner"))
-	static ENGINE_API bool EditTextPropertySourceString(UObject* TextOwner, const FName PropertyName, const FString& SourceString);
-	static bool Generic_EditTextPropertySourceString(UObject* TextOwner, const FTextProperty* TextProperty, const FString& SourceString);
+	static ENGINE_API bool EditTextPropertySourceString(UObject* TextOwner, const FName PropertyName, const FString& SourceString, const bool bEmitChangeNotify = true);
+	static bool Generic_EditTextPropertySourceString(UObject* TextOwner, const FTextProperty* TextProperty, const FString& SourceString, const bool bEmitChangeNotify);
 
 	/** Converts a generic value to localized formatted text using the user culture. */
 	UFUNCTION(BlueprintPure, CustomThunk, DisplayName = "To Text", Category = "Utilities|Text", meta = (CustomStructureParam = "Value", BlueprintInternalUseOnly = "true"))

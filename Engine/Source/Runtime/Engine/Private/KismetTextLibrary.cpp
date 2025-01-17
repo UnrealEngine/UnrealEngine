@@ -368,7 +368,7 @@ FText UKismetTextLibrary::PolyglotDataToText(const FPolyglotTextData& PolyglotDa
 	return PolyglotData.GetText();
 }
 
-bool UKismetTextLibrary::EditTextSourceString(UObject* TextOwner, FText& Text, const FString& SourceString)
+bool UKismetTextLibrary::EditTextSourceString(UObject* TextOwner, FText& Text, const FString& SourceString, const bool bEmitChangeNotify)
 {
 	// We should never hit this! Stubbed to avoid NoExport on the class.
 	check(0);
@@ -383,6 +383,8 @@ DEFINE_FUNCTION(UKismetTextLibrary::execEditTextSourceString)
 	const FTextProperty* TextProperty = CastField<FTextProperty>(Stack.MostRecentProperty);
 
 	P_GET_PROPERTY_REF(FStrProperty, SourceString);
+
+	P_GET_PROPERTY(FBoolProperty, bEmitChangeNotify);
 
 	P_FINISH;
 
@@ -402,7 +404,7 @@ DEFINE_FUNCTION(UKismetTextLibrary::execEditTextSourceString)
 			return;
 		}
 
-		if (Generic_EditTextPropertySourceString(TextOwner, TextProperty, SourceString))
+		if (Generic_EditTextPropertySourceString(TextOwner, TextProperty, SourceString, bEmitChangeNotify))
 		{
 			*(bool*)RESULT_PARAM = true;
 			Text = TextProperty->GetPropertyValue_InContainer(TextOwner);
@@ -411,7 +413,7 @@ DEFINE_FUNCTION(UKismetTextLibrary::execEditTextSourceString)
 	P_NATIVE_END;
 }
 
-bool UKismetTextLibrary::EditTextPropertySourceString(UObject* TextOwner, const FName PropertyName, const FString& SourceString)
+bool UKismetTextLibrary::EditTextPropertySourceString(UObject* TextOwner, const FName PropertyName, const FString& SourceString, const bool bEmitChangeNotify)
 {
 	if (!TextOwner)
 	{
@@ -426,10 +428,10 @@ bool UKismetTextLibrary::EditTextPropertySourceString(UObject* TextOwner, const 
 		return false;
 	}
 
-	return Generic_EditTextPropertySourceString(TextOwner, TextProperty, SourceString);
+	return Generic_EditTextPropertySourceString(TextOwner, TextProperty, SourceString, bEmitChangeNotify);
 }
 
-bool UKismetTextLibrary::Generic_EditTextPropertySourceString(UObject* TextOwner, const FTextProperty* TextProperty, const FString& SourceString)
+bool UKismetTextLibrary::Generic_EditTextPropertySourceString(UObject* TextOwner, const FTextProperty* TextProperty, const FString& SourceString, const bool bEmitChangeNotify)
 {
 	checkf(TextOwner, TEXT("TextOwner is null!"));
 	checkf(TextProperty, TEXT("TextProperty is null!"));
@@ -476,8 +478,11 @@ bool UKismetTextLibrary::Generic_EditTextPropertySourceString(UObject* TextOwner
 			PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue(TextProperty, TextOwner, InheritedInstances);
 		}
 
-		ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(TextProperty, TextOwner, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
-		PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
+		if (bEmitChangeNotify)
+		{
+			ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(TextProperty, TextOwner, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
+			PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
+		}
 	}
 
 	auto DeterministicTextKeyGenerator = [TextOwner, TextProperty, bIsEditingEditorObject]()
@@ -498,7 +503,10 @@ bool UKismetTextLibrary::Generic_EditTextPropertySourceString(UObject* TextOwner
 			}
 		}
 
-		PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
+		if (bEmitChangeNotify)
+		{
+			PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
+		}
 	}
 
 	return bEditedValue;
