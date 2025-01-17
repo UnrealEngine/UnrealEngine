@@ -10,12 +10,21 @@
 
 #include "Shader.h"
 
+static bool bPerfTest = false;
+static FAutoConsoleVariableRef CVarTest(
+	TEXT("fx.NiagaraStateless.PerfTest"),
+	bPerfTest,
+	TEXT(""),
+	ECVF_Scalability | ECVF_Default
+);
+
 namespace NiagaraStatelessEmitterInstancePrivate
 {
 	static const float DefaultLoopDuration		= 0.001f;
 	static const float DefaultLoopDelay			= 0.0f;
 	static const float DefaultSpawnRate			= 0.0f;
 	static const float DefaultSpawnProbability	= 0.0f;
+	static const int32 DefaultLoopCountLimit	= 1;
 	static const int32 DefaultSpawnAmount		= 0;
 
 	// Other areas work on built distributions so this is a helper function to work with a raw distribution
@@ -538,6 +547,11 @@ void FNiagaraStatelessEmitterInstance::SendRenderData()
 	const FTransform3f ParentTransform = FTransform3f(ParentSystemInstance->GetWorldTransform());
 	bNeedsShaderParametersUpdate |= EmitterTransforms.UpdateTransforms(ParentTransform);
 
+	if (bPerfTest && !bNeedsShaderParametersUpdate && !bSpawnInfosDirty)
+	{
+		return;
+	}
+
 	if (bNeedsShaderParametersUpdate)
 	{
 		DataForRenderThread.ShaderParameters = WeakStatelessEmitter->AllocateShaderParameters(EmitterTransforms, RendererBindings);
@@ -696,6 +710,15 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 		if (SpawnInfo.Type == ENiagaraStatelessSpawnInfoType::Rate || !SpawnInfo.IsValid(CurrentLoopDuration))
 		{
 			continue;
+		}
+
+		if (SpawnInfo.bLoopCountLimitEnabled)
+		{
+			const int32 LoopCountLimit = EvaluateDistribution(SpawnInfo.LoopCountLimit, RandomStream, RendererBindings, DefaultLoopCountLimit);
+			if (LoopCount >= LoopCountLimit)
+			{
+				continue;
+			}
 		}
 
 		if (SpawnInfo.bSpawnProbabilityEnabled)

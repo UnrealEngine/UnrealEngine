@@ -411,6 +411,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 				EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.Amount, 0);
 			}
 			EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.SpawnProbability, 0.0f);
+			EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.LoopCountLimit, 0);
 		}
 
 		// Prepare renderer bindings this avoids having to do this per instance spawned
