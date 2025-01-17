@@ -104,8 +104,15 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 			Layer.RayTracingSceneRHI = RHICreateRayTracingScene(MoveTemp(Initializer));
 		}
 
+		const uint32 NumInstanceGroups = Layer.InitializationData.NumGPUInstanceGroups + Layer.InitializationData.NumCPUInstanceGroups;
+		const uint32 NumInstanceGroupsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceGroups, 1U), AllocationGranularity) * AllocationGranularity;
+
+		const uint32 NumInstanceDescriptors = Layer.InitializationData.NumGPUInstanceDescriptors + Layer.InitializationData.NumCPUInstanceDescriptors;
+		const uint32 NumInstanceDescriptorsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceDescriptors, 1U), AllocationGranularity) * AllocationGranularity;
+
 		const uint32 NumNativeInstances = Layer.InitializationData.NumNativeGPUSceneInstances + Layer.InitializationData.NumNativeCPUInstances;
 		const uint32 NumNativeInstancesAligned = FMath::DivideAndRoundUp(FMath::Max(NumNativeInstances, 1U), AllocationGranularity) * AllocationGranularity;
+
 		const uint32 NumTransformsAligned = FMath::DivideAndRoundUp(FMath::Max(Layer.InitializationData.NumNativeCPUInstances, 1U), AllocationGranularity) * AllocationGranularity;
 
 		FRayTracingAccelerationStructureSize SizeInfo = Layer.RayTracingSceneRHI->GetSizeInfo();
@@ -158,8 +165,22 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		}
 
 		{
+			// Create/resize instance group upload buffer (if necessary)
+			const uint32 UploadBufferSize = NumInstanceGroupsAligned * sizeof(FRayTracingInstanceGroup);
+
+			if (!Layer.InstanceGroupUploadBuffer.IsValid()
+				|| UploadBufferSize > Layer.InstanceGroupUploadBuffer->GetSize()
+				|| UploadBufferSize < Layer.InstanceGroupUploadBuffer->GetSize() / 2)
+			{
+				FRHIResourceCreateInfo CreateInfo(TEXT("FRayTracingScene::InstanceGroupUploadBuffer"));
+				Layer.InstanceGroupUploadBuffer = RHICmdList.CreateStructuredBuffer(sizeof(FRayTracingInstanceGroup), UploadBufferSize, BUF_ShaderResource | BUF_Volatile, CreateInfo);
+				Layer.InstanceGroupUploadSRV = RHICmdList.CreateShaderResourceView(Layer.InstanceGroupUploadBuffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Layer.InstanceGroupUploadBuffer));
+			}
+		}
+
+		{
 			// Create/resize instance upload buffer (if necessary)
-			const uint32 UploadBufferSize = NumNativeInstancesAligned * sizeof(FRayTracingInstanceDescriptor);
+			const uint32 UploadBufferSize = NumInstanceDescriptorsAligned * sizeof(FRayTracingInstanceDescriptor);
 
 			if (!Layer.InstanceUploadBuffer.IsValid()
 				|| UploadBufferSize > Layer.InstanceUploadBuffer->GetSize()
@@ -261,23 +282,33 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 		{
 			// Fill instance upload buffer on separate thread since results are only needed in RHI thread
 			GraphBuilder.AddCommandListSetupTask(
-				[NumNativeInstances,
+				[NumInstanceDescriptors,
+				NumGPUInstanceGroups = Layer.InitializationData.NumGPUInstanceGroups,
+				NumCPUInstanceGroups = Layer.InitializationData.NumCPUInstanceGroups,
 				NumNativeGPUSceneInstances = Layer.InitializationData.NumNativeGPUSceneInstances,
 				NumNativeCPUInstances = Layer.InitializationData.NumNativeCPUInstances,
+				NumGPUInstanceDescriptors = Layer.InitializationData.NumGPUInstanceDescriptors,
+				NumCPUInstanceDescriptors = Layer.InitializationData.NumCPUInstanceDescriptors,
 				Instances = MakeArrayView(Layer.Instances),
 				InstanceGeometryIndices = MakeArrayView(Layer.InitializationData.InstanceGeometryIndices),
 				BaseUploadBufferOffsets = MakeArrayView(Layer.InitializationData.BaseUploadBufferOffsets),
 				BaseInstancePrefixSum = MakeArrayView(Layer.InitializationData.BaseInstancePrefixSum),
+				InstanceGroupEntryRefs = MakeArrayView(Layer.InitializationData.InstanceGroupEntryRefs),
 				RayTracingSceneRHI = Layer.RayTracingSceneRHI,
+				InstanceGroupUploadBuffer = Layer.InstanceGroupUploadBuffer,
 				InstanceUploadBuffer = Layer.InstanceUploadBuffer,
 				TransformUploadBuffer = Layer.TransformUploadBuffer,
 				PreViewTranslation = this->PreViewTranslation](FRHICommandList& RHICmdList)
 				{
 					FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-					const uint32 InstanceUploadBytes = NumNativeInstances * sizeof(FRayTracingInstanceDescriptor);
+					const uint32 NumInstanceGroups = NumGPUInstanceGroups + NumCPUInstanceGroups;
+
+					const uint32 InstanceGroupUploadBytes = NumInstanceGroups * sizeof(FRayTracingInstanceGroup);
+					const uint32 InstanceUploadBytes = NumInstanceDescriptors * sizeof(FRayTracingInstanceDescriptor);
 					const uint32 TransformUploadBytes = NumNativeCPUInstances * 3 * sizeof(FVector4f);
 
+					FRayTracingInstanceGroup* InstanceGroupUploadData = (FRayTracingInstanceGroup*)RHICmdList.LockBuffer(InstanceGroupUploadBuffer, 0, InstanceGroupUploadBytes, RLM_WriteOnly);
 					FRayTracingInstanceDescriptor* InstanceUploadData = (FRayTracingInstanceDescriptor*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBytes, RLM_WriteOnly);
 					FVector4f* TransformUploadData = (NumNativeCPUInstances > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
 
@@ -287,11 +318,16 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 						InstanceGeometryIndices,
 						BaseUploadBufferOffsets,
 						BaseInstancePrefixSum,
-						NumNativeGPUSceneInstances,
-						NumNativeCPUInstances,
-						MakeArrayView(InstanceUploadData, NumNativeInstances),
+						InstanceGroupEntryRefs,
+						NumGPUInstanceGroups,
+						NumCPUInstanceGroups,
+						NumGPUInstanceDescriptors,
+						NumCPUInstanceDescriptors,
+						MakeArrayView(InstanceGroupUploadData, NumInstanceGroups),
+						MakeArrayView(InstanceUploadData, NumInstanceDescriptors),
 						MakeArrayView(TransformUploadData, NumNativeCPUInstances * 3));
 
+					RHICmdList.UnlockBuffer(InstanceGroupUploadBuffer);
 					RHICmdList.UnlockBuffer(InstanceUploadBuffer);
 
 					if (NumNativeCPUInstances > 0)
@@ -345,6 +381,10 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 				GPUScene,
 				NumNativeGPUSceneInstances = Layer.InitializationData.NumNativeGPUSceneInstances,
 				NumNativeCPUInstances = Layer.InitializationData.NumNativeCPUInstances,
+				NumGPUInstanceGroups = Layer.InitializationData.NumGPUInstanceGroups,
+				NumCPUInstanceGroups = Layer.InitializationData.NumCPUInstanceGroups,
+				NumGPUInstanceDescriptors = Layer.InitializationData.NumGPUInstanceDescriptors,
+				NumCPUInstanceDescriptors = Layer.InitializationData.NumCPUInstanceDescriptors,
 				CullingParameters = View.RayTracingCullingParameters
 				](FRHICommandList& RHICmdList)
 				{
@@ -353,11 +393,16 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 						GPUScene,
 						FDFVector3(PreViewTranslation),
 						PassParams->InstanceBuffer->GetRHI(),
+						Layer.InstanceGroupUploadSRV,
 						Layer.InstanceUploadSRV,
 						Layer.AccelerationStructureAddressesBuffer.SRV,
 						Layer.TransformUploadSRV,
 						NumNativeGPUSceneInstances,
 						NumNativeCPUInstances,
+						NumGPUInstanceGroups,
+						NumCPUInstanceGroups,
+						NumGPUInstanceDescriptors,
+						NumCPUInstanceDescriptors,
 						&CullingParameters,
 						PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
 						PassParams->DebugInstanceGPUSceneIndexBuffer ? PassParams->DebugInstanceGPUSceneIndexBuffer->GetRHI() : nullptr);

@@ -36,10 +36,27 @@ struct FRayTracingInstanceDescriptor
 	uint32 bApplyLocalBoundsTransform;
 };
 
-using FRayTracingInstanceDescriptorInput UE_DEPRECATED(5.6, "Use FRayTracingInstanceDescriptor instead.") = FRayTracingInstanceDescriptor;
+struct FRayTracingInstanceGroup
+{
+	uint32 BaseInstanceIndex : 30;
+	uint32 bIncrementUserDataPerInstance : 1;
+	uint32 bReuseInstance : 1;
+};
+
+static_assert(sizeof(FRayTracingInstanceGroup) == sizeof(uint32), "FRayTracingInstanceGroup is expected be same size as uint32.");
+
+struct FRayTracingInstanceGroupEntryRef
+{
+	uint32 GroupIndex;
+	uint32 BaseIndexInGroup;
+};
 
 struct FRayTracingSceneInitializationData
 {
+	uint32 NumGPUInstanceGroups;
+	uint32 NumCPUInstanceGroups;
+	uint32 NumGPUInstanceDescriptors;
+	uint32 NumCPUInstanceDescriptors;
 	uint32 NumNativeGPUSceneInstances;
 	uint32 NumNativeCPUInstances;
 	uint32 TotalNumSegments;
@@ -50,6 +67,8 @@ struct FRayTracingSceneInitializationData
 	TArray<uint32> BaseUploadBufferOffsets;
 	// prefix sum of `Instance.NumTransforms` for all instances in this scene
 	TArray<uint32> BaseInstancePrefixSum;
+	// reference to corresponding instance group entry
+	TArray<FRayTracingInstanceGroupEntryRef> InstanceGroupEntryRefs;
 
 	// Unique list of geometries referenced by all instances in this scene.
 	// Any referenced geometry is kept alive while the scene is alive.
@@ -68,8 +87,12 @@ RENDERER_API void FillRayTracingInstanceUploadBuffer(
 	TConstArrayView<uint32> InstanceGeometryIndices,
 	TConstArrayView<uint32> BaseUploadBufferOffsets,
 	TConstArrayView<uint32> BaseInstancePrefixSum,
-	uint32 NumNativeGPUSceneInstances,
-	uint32 NumNativeCPUInstances,
+	TConstArrayView<FRayTracingInstanceGroupEntryRef> InstanceGroupEntryRefs,
+	uint32 NumGPUInstanceGroups,
+	uint32 NumCPUInstanceGroups,
+	uint32 NumGPUInstanceDescriptors,
+	uint32 NumCPUInstanceDescriptors,
+	TArrayView<FRayTracingInstanceGroup> OutInstanceGroupUploadData,
 	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
 	TArrayView<FVector4f> OutTransformData);
 
@@ -92,13 +115,37 @@ inline void FillRayTracingInstanceUploadBuffer(
 		InstanceGeometryIndices,
 		BaseUploadBufferOffsets,
 		BaseInstancePrefixSum,
+		{},
+		0,
+		0,
 		NumNativeGPUSceneInstances,
 		NumNativeCPUInstances,
+		{},
 		OutInstanceUploadData,
 		OutTransformData);
 }
 
 RENDERER_API void BuildRayTracingInstanceBuffer(
+	FRHICommandList& RHICmdList,
+	const FGPUScene* GPUScene,
+	const FDFVector3& PreViewTranslation,
+	FRHIUnorderedAccessView* InstancesUAV,
+	FRHIShaderResourceView* InstanceGroupUploadSRV,
+	FRHIShaderResourceView* InstanceUploadSRV,
+	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
+	FRHIShaderResourceView* CPUInstanceTransformSRV,
+	uint32 NumNativeGPUSceneInstances,
+	uint32 NumNativeCPUInstances,
+	uint32 NumGPUGroups,
+	uint32 NumCPUGroups,
+	uint32 NumGPUInstanceDescriptors,
+	uint32 NumCPUInstanceDescriptors,
+	const FRayTracingCullingParameters* CullingParameters,
+	FRHIUnorderedAccessView* OutputStatsUAV,
+	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV);
+
+UE_DEPRECATED(5.6, "Need to provide InstanceGroupUploadSRV.")
+inline void BuildRayTracingInstanceBuffer(
 	FRHICommandList& RHICmdList,
 	const FGPUScene* GPUScene,
 	const FDFVector3& PreViewTranslation,
@@ -110,6 +157,26 @@ RENDERER_API void BuildRayTracingInstanceBuffer(
 	uint32 NumNativeCPUInstances,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* OutputStatsUAV,
-	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV);
+	FRHIUnorderedAccessView* DebugInstanceGPUSceneIndexUAV)
+{
+	BuildRayTracingInstanceBuffer(
+		RHICmdList,
+		GPUScene,
+		PreViewTranslation,
+		InstancesUAV,
+		nullptr,
+		InstanceUploadSRV,
+		AccelerationStructureAddressesSRV,
+		CPUInstanceTransformSRV,
+		NumNativeGPUSceneInstances,
+		NumNativeCPUInstances,
+		0,
+		0,
+		0,
+		0,
+		CullingParameters,
+		OutputStatsUAV,
+		DebugInstanceGPUSceneIndexUAV);
+}
 
 #endif // RHI_RAYTRACING

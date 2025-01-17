@@ -25,6 +25,9 @@ struct FRayTracingInstanceDescriptor
 };
 
 uint NumInstances;
+uint NumGroups;
+uint NumInstanceDescriptors;
+uint BaseGroupDescriptorIndex;
 uint BaseInstanceDescriptorIndex;
 
 
@@ -35,6 +38,7 @@ float3 PreViewTranslationLow;
 
 RWStructuredBuffer<FPlatformRayTracingInstanceDescriptor> OutPlatformInstanceDescriptors;
 
+StructuredBuffer<uint> InstanceGroupDescriptors;
 StructuredBuffer<FRayTracingInstanceDescriptor> InstanceDescriptors;
 ByteAddressBuffer AccelerationStructureAddresses;
 // Transforms are float3x4 row-major matrices stored as 3 float4
@@ -110,6 +114,11 @@ bool IsTransformElementUnsafe(float Element)
 
 void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 {
+	if (InputDesc.OutputDescriptorIndex >= NumInstances)
+	{
+		return;
+	}
+
 	const FDFVector3 PreViewTranslation = MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);
 
 	bool bCulled = false;
@@ -217,11 +226,51 @@ void RayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex, uint
 	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
 
-	if (Index >= NumInstances)
+#if SUPPORT_INSTANCE_GROUPS
+	if (GroupIndex >= NumGroups)
+	{
+		return;
+	}
+
+	const uint PackedInstanceGroupDesc = InstanceGroupDescriptors[BaseGroupDescriptorIndex + GroupIndex];
+
+	const bool bIsRLEPacked = (PackedInstanceGroupDesc & 0x80000000) != 0;
+	const bool bIncrementUserDataPerInstance = (PackedInstanceGroupDesc & 0x40000000) != 0;
+	const uint GroupBaseInstanceDescIndex = PackedInstanceGroupDesc & 0x3FFFFFFF;
+
+	uint InstanceDescIndex = GroupBaseInstanceDescIndex;
+
+	if (!bIsRLEPacked)
+	{
+		InstanceDescIndex += GroupThreadIndex;
+	}
+
+	if (InstanceDescIndex >= NumInstanceDescriptors)
+	{
+		return;
+	}
+
+	FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[BaseInstanceDescriptorIndex + InstanceDescIndex];
+
+	if (bIsRLEPacked)
+	{
+		InputDesc.GPUSceneInstanceOrTransformIndex += GroupThreadIndex;
+		InputDesc.OutputDescriptorIndex += GroupThreadIndex;
+
+		if (bIncrementUserDataPerInstance)
+		{
+			InputDesc.InstanceId += GroupThreadIndex;
+		}
+	}
+
+	ProcessInstance(InputDesc);
+#else
+	if (Index >= NumInstanceDescriptors)
 	{
 		return;
 	}
 
 	FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[BaseInstanceDescriptorIndex + Index];
 	ProcessInstance(InputDesc);
+#endif
 }

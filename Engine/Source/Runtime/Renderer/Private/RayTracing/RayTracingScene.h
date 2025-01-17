@@ -180,6 +180,9 @@ private:
 		FRDGBufferRef RayTracingSceneBufferRDG;
 		FRDGBufferSRVRef RayTracingSceneBufferSRV;
 
+		FBufferRHIRef InstanceGroupUploadBuffer;
+		FShaderResourceViewRHIRef InstanceGroupUploadSRV;
+
 		FBufferRHIRef InstanceUploadBuffer;
 		FShaderResourceViewRHIRef InstanceUploadSRV;
 
