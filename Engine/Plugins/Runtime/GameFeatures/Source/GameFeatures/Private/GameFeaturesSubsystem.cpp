@@ -18,10 +18,11 @@
 #include "Interfaces/IPluginManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
-#include "Misc/FileHelper.h"
+#include "Misc/ScopeRWLock.h"
 #include "Serialization/JsonSerializer.h"
 #include "Stats/StatsMisc.h"
 #include "String/ParseTokens.h"
@@ -2390,7 +2391,7 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 
 	if (UE::GameFeatures::GCachePluginDetails)
 	{
-		FReadScopeLock ReadLock(CachedGameFeaturePluginDetailsLock);
+		UE::TReadScopeLock ReadLock(CachedGameFeaturePluginDetailsLock);
 
 		if (FCachedGameFeaturePluginDetails* ExistingDetails = CachedPluginDetailsByFilename.Find(PluginDescriptorFilename))
 		{
@@ -2502,7 +2503,7 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 
 	if (UE::GameFeatures::GCachePluginDetails)
 	{
-		FWriteScopeLock	WriteLock(CachedGameFeaturePluginDetailsLock);
+		UE::TWriteScopeLock WriteLock(CachedGameFeaturePluginDetailsLock);
 		CachedPluginDetailsByFilename.Add(PluginDescriptorFilename, FCachedGameFeaturePluginDetails(OutPluginDetails));
 	}
 
@@ -2511,7 +2512,7 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 
 void UGameFeaturesSubsystem::PruneCachedGameFeaturePluginDetails(const FString& PluginURL, const FString& PluginDescriptorFilename) const
 {
-	FWriteScopeLock WriteLock(CachedGameFeaturePluginDetailsLock);
+	UE::TWriteScopeLock WriteLock(CachedGameFeaturePluginDetailsLock);
 	CachedPluginDetailsByFilename.Remove(PluginDescriptorFilename);
 }
 

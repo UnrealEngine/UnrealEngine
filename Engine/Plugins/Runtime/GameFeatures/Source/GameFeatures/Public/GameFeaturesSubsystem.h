@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "GameFeatureTypesFwd.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #include "GameFeaturesSubsystem.generated.h"
 
@@ -935,7 +936,7 @@ private:
 		FCachedGameFeaturePluginDetails(const FGameFeaturePluginDetails& InDetails) : Details(InDetails) {}
 	};
 	mutable TMap<FString, FCachedGameFeaturePluginDetails> CachedPluginDetailsByFilename;
-	mutable FRWLock CachedGameFeaturePluginDetailsLock;
+	mutable FTransactionallySafeRWLock CachedGameFeaturePluginDetailsLock;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Observers;
