@@ -87,10 +87,12 @@ public:
 
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
-	// in PCG a pin is a data interface (multiple incident edges on an input pin will be merged using a DI).
-	// Possibly we shouldn't directly talk to UPCGDataBinding here
+	// Get description of data produced or consumed by a pin on a kernel.
 	bool ComputeKernelBindingDataDesc(int32 InKernelIndex, FName InPinLabel, bool bInIsInputPin, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
-	bool ComputeKernelBindingDataDesc(int32 InEdgeIndex, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
+
+	// Get description of data produced or consumed by a binding in the graph. In compute graph a binding is a single function that is exposed to a kernel.
+	// in PCG a pin is a data interface (multiple incident edges on an input pin will be merged using a DI).
+	bool ComputeKernelBindingDataDesc(int32 InBindingIndex, const UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const;
 
 	/** Bindings in compute graphs roughly map to a single API on a Data Interface, like GetNumData(). There can be multiple bindings per PCG edge. */
 	int32 GetBindingIndex(int32 InKernelIndex, FName InPinLabel, bool bInIsInput) const;

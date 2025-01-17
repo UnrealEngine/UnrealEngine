@@ -24,7 +24,6 @@ public:
 #endif
 	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const override;
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override;
-	virtual bool DoesOutputPinRequireElementCounters(FName InOutputPinLabel) const override { return true; }
 
 	/** Setup Procedural ISMCs. Returns true if at least one component was set up. */
 	virtual bool SetupProceduralISMComponents(FPCGContext* InContext, UPCGDataBinding* InBinding) const;

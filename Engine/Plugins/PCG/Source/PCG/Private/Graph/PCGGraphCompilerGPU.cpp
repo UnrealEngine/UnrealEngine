@@ -397,40 +397,20 @@ void FPCGGraphCompilerGPU::SetupVirtualPins(
 			}
 		}
 
-		if (!InTaskSuccessors.Contains(GPUTaskId))
+		// Create virtual pin labels for all output pins of GPU nodes. We could create them only for output pins that internal->external edges, however
+		// it is helpful for special cases like inspection-only to always have virtual labels for all external output pins.
+		// TODO update to use kernels once the GPU compiler flow is refactored.
+		if (const UPCGSettings* Settings = InCompiledTasks[GPUTaskId].Node ? InCompiledTasks[GPUTaskId].Node->GetSettings() : nullptr)
 		{
-			continue;
-		}
-
-		// Next consider output edges of the compute graph.
-		for (FPCGTaskId Successor : InTaskSuccessors[GPUTaskId])
-		{
-			if (InCollapsedTasks.Contains(Successor))
+			for (const FPCGPinProperties& PinProps : Settings->OutputPinProperties())
 			{
-				continue;
-			}
-
-			// Rewire inputs of this downstream CPU node to the outputs of the compute graph task.
-			const FPCGGraphTask& DownstreamCPUNode = InCompiledTasks[Successor];
-
-			for (int SuccessorInputIndex = 0; SuccessorInputIndex < DownstreamCPUNode.Inputs.Num(); ++SuccessorInputIndex)
-			{
-				// Skip irrelevant edges.
-				if (DownstreamCPUNode.Inputs[SuccessorInputIndex].TaskId != GPUTaskId)
+				const FNodePin PinKey = { GPUTaskId, PinProps.Label, /*Pin is input*/false };
+				if (!OutOriginalToVirtualPin.Contains(PinKey))
 				{
-					continue;
-				}
+					const FName VirtualLabel = *FString::Format(TEXT("{0}-VirtualOut{1}"), { PinProps.Label.ToString(), OutputCount });
+					OutOriginalToVirtualPin.Add(PinKey, VirtualLabel);
 
-				if (DownstreamCPUNode.Inputs[SuccessorInputIndex].UpstreamPin.IsSet())
-				{
-					const FNodePin PinKey = { GPUTaskId, DownstreamCPUNode.Inputs[SuccessorInputIndex].UpstreamPin->Label, /*Pin is input*/false };
-					if (!OutOriginalToVirtualPin.Contains(PinKey))
-					{
-						const FName VirtualLabel = *FString::Format(TEXT("{0}-VirtualOut{1}"), { DownstreamCPUNode.Inputs[SuccessorInputIndex].UpstreamPin->Label.ToString(), OutputCount });
-						OutOriginalToVirtualPin.Add(PinKey, VirtualLabel);
-
-						++OutputCount;
-					}
+					++OutputCount;
 				}
 			}
 		}

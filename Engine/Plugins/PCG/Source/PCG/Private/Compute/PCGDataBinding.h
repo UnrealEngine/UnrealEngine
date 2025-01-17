@@ -48,9 +48,10 @@ struct FPCGSpawnerPrimitives
 
 struct FPCGDataToDebug
 {
-	TStrongObjectPtr<const UPCGProxyForGPUData> Proxy;
+	TStrongObjectPtr<UPCGProxyForGPUData> Proxy;
 	TWeakObjectPtr<const UPCGSettings> ProducerSettings;
 	FName PinLabel;
+	FName PinLabelAlias;
 };
 
 UCLASS(Transient, Category = PCG)
@@ -71,7 +72,7 @@ public:
 	bool GetKernelPinDataDesc_GameThread(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput, FPCGDataCollectionDesc& OutDescription) const;
 	bool GetKernelPinDataDesc_GameThread(int32 InGraphBindingIndex, FPCGDataCollectionDesc& OutDescription) const;
 
-	void ReceiveDataFromGPU_GameThread(const UPCGProxyForGPUData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
+	void ReceiveDataFromGPU_GameThread(UPCGProxyForGPUData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
 
 	void ReceiveElementCountsFromGPU_GameThread(FName InPinLabel, const TArray<uint32>& InCounters);
 
@@ -113,10 +114,10 @@ public:
 	TArray<FPCGDataToDebug> DataToDebug;
 	TArray<FPCGDataToDebug> DataToInspect;
 
+protected:
 	/** Final element counts read back from GPU. */
 	TMap<FName, TArray<uint32>> PinToElementCounts;
 
-protected:
 	/** All attributes present in graph at execution time. Coherent across all graph branches. Seeded using statically known created attributes at compile time, then
 	 * augmented with incoming attributes from input data collection at runtime. */
 	UPROPERTY()

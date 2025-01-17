@@ -69,7 +69,7 @@ bool UPCGDataBinding::GetKernelPinDataDesc_GameThread(int32 InGraphBindingIndex,
 }
 
 void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
-	const UPCGProxyForGPUData* InData,
+	UPCGProxyForGPUData* InData,
 	const UPCGSettings* InProducerSettings,
 	EPCGExportMode InExportMode,
 	FName InPinLabel,
@@ -86,16 +86,16 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 
 	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
 	{
-		TStrongObjectPtr<const UPCGProxyForGPUData> Proxy;
+		TStrongObjectPtr<UPCGProxyForGPUData> Proxy;
 		Proxy.Reset(InData);
-		DataToDebug.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel });
+		DataToDebug.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
 	}
 
 	if (!!(InExportMode & EPCGExportMode::Inspection))
 	{
-		TStrongObjectPtr<const UPCGProxyForGPUData> Proxy;
+		TStrongObjectPtr<UPCGProxyForGPUData> Proxy;
 		Proxy.Reset(InData);
-		DataToInspect.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel });
+		DataToInspect.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
 	}
 }
 
@@ -116,6 +116,21 @@ void UPCGDataBinding::ApplyElementCounts_GameThread()
 			}
 		}
 	}
+
+	auto UpdateCountsOnDebugData = [This=this](TArray<FPCGDataToDebug>& DebugData)
+	{
+		for (FPCGDataToDebug& Data : DebugData)
+		{
+			const TArray<uint32>* FoundElementCounts = This->PinToElementCounts.Find(Data.PinLabelAlias);
+			if (FoundElementCounts && Data.Proxy)
+			{
+				Data.Proxy->UpdateElementCountsFromReadback(*FoundElementCounts);
+			}
+		}
+	};
+
+	UpdateCountsOnDebugData(DataToInspect);
+	UpdateCountsOnDebugData(DataToDebug);
 }
 
 void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData)
