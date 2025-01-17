@@ -671,7 +671,7 @@ void UPrimitiveComponent::OnRegister()
 {
 	Super::OnRegister();
 	
-	if (bCanEverAffectNavigation)
+	if (CanEverAffectNavigation())
 	{
 		const bool bNavRelevant = bNavigationRelevant = IsNavigationRelevant();
 		if (bNavRelevant)
@@ -717,7 +717,7 @@ void UPrimitiveComponent::OnUnregister()
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}
 
-	if (bCanEverAffectNavigation)
+	if (CanEverAffectNavigation())
 	{
 		FNavigationSystem::OnComponentUnregistered(*this);
 	}

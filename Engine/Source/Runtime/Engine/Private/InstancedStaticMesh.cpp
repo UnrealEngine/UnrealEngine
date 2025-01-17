@@ -2859,7 +2859,7 @@ void UInstancedStaticMeshComponent::UpdateBounds()
 		Super::UpdateBounds();
 	}
 
-	if (bCanEverAffectNavigation && (IsRegistered() || IsPreRegistering()))
+	if (CanEverAffectNavigation() && (IsRegistered() || IsPreRegistering()))
 	{
 		CalcAndCacheNavigationBounds();
 	}

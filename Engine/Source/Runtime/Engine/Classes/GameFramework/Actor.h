@@ -4330,6 +4330,15 @@ public:
 	 */
 	virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const { return true; }
 
+	/** 
+	 * Can this actor potentially influence navigation.
+	 * This function should always return the same value.
+	 */
+	ENGINE_API virtual bool CanActorTypeEverAffectNavigation() const
+	{
+		return true;
+	}
+
 private:
 	static ENGINE_API FMakeNoiseDelegate MakeNoiseDelegate;
 

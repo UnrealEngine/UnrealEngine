@@ -26,6 +26,21 @@ DEFINE_LOG_CATEGORY(LogAStar);
 
 namespace FNavigationSystem
 {
+	FORCEINLINE bool IsActorRelevantForNav(AActor& InActor)
+	{
+		return InActor.CanActorTypeEverAffectNavigation();
+	}
+
+	FORCEINLINE bool IsComponentRelevantForNav(UActorComponent& InComponent)
+	{
+		const AActor* Actor = InComponent.GetOwner();
+		if ((Actor && !Actor->CanActorTypeEverAffectNavigation()) || !InComponent.IsNavigationRelevant())
+		{
+			return false;
+		}
+		return true;
+	}
+
 	void DiscardNavigationDataChunks(UWorld& InWorld)
 	{
 		const auto& Levels = InWorld.GetLevels();
@@ -77,7 +92,7 @@ namespace FNavigationSystem
 
 	void AddNavigationSystemToWorld(UWorld& WorldOwner, const FNavigationSystemRunMode RunMode, UNavigationSystemConfig* NavigationSystemConfig, const bool bInitializeForWorld, const bool bOverridePreviousNavSys)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FNavigationSystem::AddNavigationSystemToWorld);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FNavigationSystemPerf::AddNavigationSystemToWorld);
 		UE_LOG(LogNavigation, Verbose, TEXT("%hs bOverridePreviousNavSys=%i (WorldOwner: %s)"), __FUNCTION__, bOverridePreviousNavSys, *WorldOwner.GetOuter()->GetName());
 
 		const FNavigationSystemRunMode ResolvedRunMode = (RunMode == FNavigationSystemRunMode::InferFromWorldMode) ? FindRunModeFromWorldType(WorldOwner) : RunMode;
@@ -262,21 +277,126 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void UnregisterNavRelevantObject(UObject& Object) { Delegates.UnregisterNavRelevantObject.Execute(Object); }
 	void OnObjectBoundsChanged(UObject& Object, const FBox& NewBounds, const TConstArrayView<FBox> DirtyAreas) { Delegates.OnObjectBoundsChanged.Execute(Object, NewBounds, DirtyAreas); }
 
-	void UpdateActorData(AActor& Actor) { Delegates.UpdateActorData.Execute(Actor); }
-	void UpdateComponentData(UActorComponent& Comp) { Delegates.UpdateComponentData.Execute(Comp); }
-	void UpdateActorAndComponentData(AActor& Actor, bool bUpdateAttachedActors) { Delegates.UpdateActorAndComponentData.Execute(Actor, bUpdateAttachedActors); }
-	void UpdateComponentDataAfterMove(USceneComponent& Comp) { Delegates.UpdateComponentDataAfterMove.Execute(Comp); }
-	void OnActorBoundsChanged(AActor& Actor) { Delegates.OnActorBoundsChanged.Execute(Actor); }
-	void OnPostEditActorMove(AActor& Actor) { Delegates.OnPostEditActorMove.Execute(Actor); }
-	void OnComponentBoundsChanged(UActorComponent& Comp, const FBox& NewBounds, const FBox& DirtyArea) { OnObjectBoundsChanged(Comp, NewBounds, { DirtyArea }); }
-	void OnComponentTransformChanged(USceneComponent& Comp) { Delegates.OnComponentTransformChanged.Execute(Comp); }
-	void OnActorRegistered(AActor& Actor) { Delegates.OnActorRegistered.Execute(Actor); }
-	void OnActorUnregistered(AActor& Actor) { Delegates.OnActorUnregistered.Execute(Actor); }
-	void OnComponentRegistered(UActorComponent& Comp) { Delegates.OnComponentRegistered.Execute(Comp); }
-	void OnComponentUnregistered(UActorComponent& Comp) { Delegates.OnComponentUnregistered.Execute(Comp); }
-	void RegisterComponent(UActorComponent& Comp) { Delegates.RegisterComponent.Execute(Comp); }
-	void UnregisterComponent(UActorComponent& Comp) { Delegates.UnregisterComponent.Execute(Comp); }
-	void RemoveActorData(AActor& Actor) { Delegates.RemoveActorData.Execute(Actor); }
+	void UpdateActorData(AActor& Actor)
+	{
+		if (IsActorRelevantForNav(Actor))
+		{
+			Delegates.UpdateActorData.Execute(Actor);
+		}
+	}
+	
+	void UpdateComponentData(UActorComponent& Comp)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			Delegates.UpdateComponentData.Execute(Comp);
+		}
+	}
+	
+	void UpdateActorAndComponentData(AActor& Actor, bool bUpdateAttachedActors)
+	{
+		if (IsActorRelevantForNav(Actor))
+		{
+			Delegates.UpdateActorAndComponentData.Execute(Actor, bUpdateAttachedActors);
+		}
+	}
+	
+	void UpdateComponentDataAfterMove(USceneComponent& Comp)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			Delegates.UpdateComponentDataAfterMove.Execute(Comp);
+		}
+	}
+	
+	void OnActorBoundsChanged(AActor& Actor)
+	{
+		if (IsActorRelevantForNav(Actor))
+		{
+			Delegates.OnActorBoundsChanged.Execute(Actor);
+		}
+	}
+	
+	void OnPostEditActorMove(AActor& Actor)
+	{
+		if (IsActorRelevantForNav(Actor))
+		{
+			Delegates.OnPostEditActorMove.Execute(Actor);
+		}
+	}
+	
+	void OnComponentBoundsChanged(UActorComponent& Comp, const FBox& NewBounds, const FBox& DirtyArea)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			OnObjectBoundsChanged(Comp, NewBounds, { DirtyArea });
+		}
+	}
+	
+	void OnComponentTransformChanged(USceneComponent& Comp)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			Delegates.OnComponentTransformChanged.Execute(Comp);
+		}
+	}
+	
+	void OnActorRegistered(AActor& Actor)
+	{
+		if (IsActorRelevantForNav(Actor))
+		{
+			Delegates.OnActorRegistered.Execute(Actor);
+		}
+	}
+	
+	void OnActorUnregistered(AActor& Actor)
+	{
+		if (IsActorRelevantForNav(Actor))
+		{
+			Delegates.OnActorUnregistered.Execute(Actor);
+		}
+	}
+	
+	void OnComponentRegistered(UActorComponent& Comp)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			Delegates.OnComponentRegistered.Execute(Comp);
+		}
+	}
+	
+	void OnComponentUnregistered(UActorComponent& Comp)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			Delegates.OnComponentUnregistered.Execute(Comp);
+		}
+	}
+	
+	void RegisterComponent(UActorComponent& Comp)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			Delegates.RegisterComponent.Execute(Comp);
+		}
+	}
+	
+	void UnregisterComponent(UActorComponent& Comp)
+	{
+		if (IsComponentRelevantForNav(Comp))
+		{
+			Delegates.UnregisterComponent.Execute(Comp);
+		}
+	}
+	
+	void RemoveActorData(AActor& Actor)
+	{
+		if (IsActorRelevantForNav(Actor))
+		{
+			Delegates.RemoveActorData.Execute(Actor);
+		}
+	}
+	
 	bool HasComponentData(UActorComponent& Comp) { return Delegates.HasComponentData.Execute(Comp);	}
 	const FNavDataConfig& GetDefaultSupportedAgent() { return Delegates.GetDefaultSupportedAgent.Execute(); }
 	const FNavDataConfig& GetBiggestSupportedAgent(const UWorld* World) { return Delegates.GetBiggestSupportedAgent.Execute(World); }
