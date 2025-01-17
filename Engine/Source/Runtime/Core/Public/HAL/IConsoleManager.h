@@ -1258,6 +1258,34 @@ private:
 
 
 /**
+ * Utility class to modify a console variable's value for a certain scope and restore it to its previous value afterwards.
+ * Type parameter may be any supported by IConsoleVariable::GetValue, i.e. bool, int32, float, FString.
+ */
+template <typename T>
+struct TGuardConsoleVariable
+{
+	T PreviousValue;
+	IConsoleVariable* ConsoleVariable;
+
+	TGuardConsoleVariable(const TCHAR* ConsoleVariableName, const T& NewValue)
+		: ConsoleVariable(IConsoleManager::Get().FindConsoleVariable(ConsoleVariableName))
+	{
+		if (ensureMsgf(ConsoleVariable, TEXT("TGuardConsoleVariable: Trying to set console variable \"%s\" but it doesn't exist"), ConsoleVariableName))
+		{
+			ConsoleVariable->GetValue(PreviousValue);
+			ConsoleVariable->Set(NewValue);
+		}
+	}
+	~TGuardConsoleVariable()
+	{
+		if (ConsoleVariable)
+		{
+			ConsoleVariable->Set(PreviousValue);
+		}
+	}
+};
+
+/**
  * auto registering console variable sinks (register a callback function that is called when ever a cvar is changes by the user, changes are grouped and happen in specific engine spots during the frame/main loop)
  */
 class FAutoConsoleVariableSink

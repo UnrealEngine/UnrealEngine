@@ -5335,10 +5335,9 @@ static void DumpGarbageReferencers(TConstArrayView<TUniquePtr<FWorkerContext>> C
 			for (FGarbageReferenceInfo& GarbageReference : Context->GarbageReferences)
 			{
 				// Note: EngineTest tests rely on the format of this message, see TestGarbageElimination
-				// TODO: Restore severity of this message to Warning once we have fixed the spurious occurrence of the warning during cook.
-				UE_LOG(LogGarbage, Display, TEXT("Reachable garbage object: %s"), *GarbageReference.GarbageObject->GetFullName());
-				UE_LOG(LogGarbage, Display, TEXT("Referenced by:            %s"), *GarbageReference.GetReferencingObjectInfo());
-				UE_LOG(LogGarbage, Display, TEXT(""));
+				UE_LOG(LogGarbage, Warning, TEXT("Reachable garbage object: %s"), *GarbageReference.GarbageObject->GetFullName());
+				UE_LOG(LogGarbage, Warning, TEXT("Referenced by:            %s"), *GarbageReference.GetReferencingObjectInfo());
+				UE_LOG(LogGarbage, Warning, TEXT(""));
 				NumGarbageReferences++;
 			}
 			Context->GarbageReferences.Reset();
@@ -5361,10 +5360,9 @@ static void DumpGarbageReferencers(TConstArrayView<TUniquePtr<FWorkerContext>> C
 				if (Seen.Contains(Key) == false)
 				{
 					// Note: EngineTest tests rely on the format of this message, see TestGarbageElimination
-					// TODO: Restore severity of this message to Warning once we have fixed the spurious occurrence of the warning during cook.
-					UE_LOG(LogGarbage, Display, TEXT("Reachable garbage object: %s"), *GarbageReference.GarbageObject->GetFullName());
-					UE_LOG(LogGarbage, Display, TEXT("Referenced by:            %s"), *GarbageReference.GetReferencingObjectInfo());
-					UE_LOG(LogGarbage, Display, TEXT(""));
+					UE_LOG(LogGarbage, Warning, TEXT("Reachable garbage object: %s"), *GarbageReference.GarbageObject->GetFullName());
+					UE_LOG(LogGarbage, Warning, TEXT("Referenced by:            %s"), *GarbageReference.GetReferencingObjectInfo());
+					UE_LOG(LogGarbage, Warning, TEXT(""));
 					Seen.Add(Key);
 					ReportedGarbageReferences++;
 				}
