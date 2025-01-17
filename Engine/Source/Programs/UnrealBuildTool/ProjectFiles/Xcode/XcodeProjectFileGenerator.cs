@@ -543,7 +543,7 @@ namespace UnrealBuildTool
 
 				ProjectTarget CurTarget = TargetPair.Item2;
 
-				SortedSet<UnrealTargetPlatform> PlatformsToGenerate = [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
+				HashSet<UnrealTargetPlatform> PlatformsToGenerate = [UnrealTargetPlatform.Mac, UnrealTargetPlatform.IOS];
 				PlatformsToGenerate.IntersectWith(CurTarget.SupportedPlatforms);
 
 				foreach (UnrealTargetPlatform Platform in PlatformsToGenerate)
