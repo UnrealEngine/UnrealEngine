@@ -195,11 +195,12 @@ namespace UE::Core::Private::Function
 			Owned->Destroy();
 		}
 
-		void* HeapAllocation;
 		#if TFUNCTION_USES_INLINE_STORAGE
 			// Inline storage for an owned object
-			TAlignedBytes<TFUNCTION_INLINE_SIZE, TFUNCTION_INLINE_ALIGNMENT> InlineAllocation;
+			alignas(TFUNCTION_INLINE_ALIGNMENT) uint8 InlineAllocation[TFUNCTION_INLINE_SIZE];
 		#endif
+
+		void* HeapAllocation;
 	};
 
 	template <bool bUnique>
