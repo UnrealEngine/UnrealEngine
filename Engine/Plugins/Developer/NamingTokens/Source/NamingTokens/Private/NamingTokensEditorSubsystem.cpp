@@ -3,6 +3,7 @@
 #include "NamingTokensEditorSubsystem.h"
 
 #include "NamingTokens.h"
+#include "NamingTokensLog.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
@@ -20,7 +21,7 @@ UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNa
 			UNamingTokens* NamingTokens = NewObject<UNamingTokens>(GetTransientPackage(), Class);
 			if (ensure(NamingTokens->GetNamespace() == InNamespace))
 			{
-				LoadedNamingTokens.Add(InNamespace, NamingTokens);
+				CachedNamingTokens.Add(InNamespace, NamingTokens);
 				return NamingTokens;
 			}
 		}
@@ -28,10 +29,12 @@ UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNa
 	};
 
 	// Check cache.
-	if (const TObjectPtr<UNamingTokens>* Tokens = LoadedNamingTokens.Find(InNamespace))
+	if (const TObjectPtr<UNamingTokens>* Tokens = CachedNamingTokens.Find(InNamespace))
 	{
 		return *Tokens;
 	}
+
+	UNamingTokens* FoundTokens = nullptr;
 
 	const UClass* TargetClass = UNamingTokens::StaticClass();
 	
@@ -50,7 +53,15 @@ UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNa
 				&& !DerivedClass->GetName().StartsWith(TEXT("REINST_"))
 				&& DerivedClass->GetDefaultObject<UNamingTokens>()->GetNamespace() == InNamespace)
 			{
-				return LoadNamingToken(DerivedClass);
+				if (!FoundTokens)
+				{
+					FoundTokens = LoadNamingToken(DerivedClass);
+				}
+				else
+				{
+					UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in native class '%s' and '%s'."),
+						*InNamespace, *FoundTokens->GetClass()->GetName(), *DerivedClass->GetName());
+				}
 			}
 		}
 	}
@@ -88,15 +99,59 @@ UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNa
 					if (AssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace)
 						&& FoundNamespace == InNamespace)
 					{
-						const TSoftClassPtr<UNamingTokens> SoftClassPath(ClassObjectPath.ToString());
-						return LoadNamingToken(SoftClassPath);
+						// Allow BP children to overwrite native classes.
+						auto IsAssetChildOfNativeToken = [&AssetRegistry, &InNamespace](const FTopLevelAssetPath& InAssetPath, const UNamingTokens* InParentTokens) -> bool
+						{
+							check(InParentTokens);
+							if (InParentTokens->GetClass()->IsNative())
+							{
+								// We need to make sure this BP is a child of the chosen native class.
+								TSet<FTopLevelAssetPath> NativeDerivedClassNames;
+								AssetRegistry.GetDerivedClassNames({ InParentTokens->GetClass()->GetClassPathName() },
+									{}, NativeDerivedClassNames);
+
+								if (NativeDerivedClassNames.Contains(InAssetPath))
+								{
+									UE_LOG(LogNamingTokens, Log, TEXT("Using namespace '%s' of BP child '%s' instead of native parent '%s'."),
+										*InNamespace, *InAssetPath.ToString(), *InParentTokens->GetClass()->GetName());
+									return true;
+								}
+							}
+							return false;
+						};
+						
+						if (!FoundTokens || IsAssetChildOfNativeToken(ClassObjectPath, FoundTokens))
+						{
+							const TSoftClassPtr<UNamingTokens> SoftClassPath(ClassObjectPath.ToString());
+							FoundTokens = LoadNamingToken(SoftClassPath);
+						}
+						else
+						{
+							UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in class '%s' and BP asset '%s'."),
+								*InNamespace, *FoundTokens->GetClass()->GetName(), *AssetData.PackageName.ToString());
+						}
 					}
 				}
 			}
 		}
 	}
 
-	return nullptr;
+	return FoundTokens;
+}
+
+TArray<UNamingTokens*> UNamingTokensEditorSubsystem::GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const
+{
+	TArray<UNamingTokens*> Result;
+	const TSet<FString> UniqueNamespaces(InNamespaces);
+	for (const FString& Namespace : UniqueNamespaces)
+	{
+		if (UNamingTokens* NamingTokens = GetNamingTokens(Namespace))
+		{
+			Result.Add(NamingTokens);
+		}
+	}
+
+	return Result;
 }
 
 FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, FNamingTokenFilterArgs InFilter)
@@ -130,12 +185,29 @@ FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const F
 
 void UNamingTokensEditorSubsystem::RegisterGlobalNamespace(const FString& InNamespace)
 {
+	if (IsGlobalNamespaceRegistered(InNamespace))
+	{
+		const FString UnregisterFunctionName = GET_FUNCTION_NAME_CHECKED(UNamingTokensEditorSubsystem, UnregisterGlobalNamespace).ToString();
+		UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' is already registered as a global namespace. Call '%s' first if you wish to overwrite the namespace."),
+			 *InNamespace, *UnregisterFunctionName);
+		return;
+	}
 	GlobalNamespaces.Add(InNamespace);
 }
 
 void UNamingTokensEditorSubsystem::UnregisterGlobalNamespace(const FString& InNamespace)
 {
 	GlobalNamespaces.Remove(InNamespace);
+}
+
+bool UNamingTokensEditorSubsystem::IsGlobalNamespaceRegistered(const FString& InNamespace) const
+{
+	return GlobalNamespaces.Contains(InNamespace);
+}
+
+TArray<FString> UNamingTokensEditorSubsystem::GetGlobalNamespaces() const
+{
+	return GlobalNamespaces.Array();
 }
 
 TSet<FString> UNamingTokensEditorSubsystem::GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter) const
@@ -185,4 +257,9 @@ FString UNamingTokensEditorSubsystem::GetFormattedTokensStringForDisplay(const F
 	}
 
 	return Result;
+}
+
+void UNamingTokensEditorSubsystem::ClearCachedNamingTokens()
+{
+	CachedNamingTokens.Empty();
 }

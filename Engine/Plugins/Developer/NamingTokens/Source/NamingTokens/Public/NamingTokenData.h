@@ -16,16 +16,16 @@ struct NAMINGTOKENS_API FNamingTokenResultData
 	GENERATED_BODY()
 	
 	/** Original string without any modifications. */
-	UPROPERTY(BlueprintReadWrite, Category = "NamingTokens")
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FString OriginalString;
 	/** The full string with evaluated tokens. */
-	UPROPERTY(BlueprintReadWrite, Category = "NamingTokens")
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FText EvaluatedText;
 	/** The evaluated folder(s) without the first forward slash or filename. */
-	UPROPERTY(BlueprintReadWrite, Category = "NamingTokens")
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FString FolderPath;
 	/** The evaluated filename. */
-	UPROPERTY(BlueprintReadWrite, Category = "NamingTokens")
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FString FileName;
 };
 

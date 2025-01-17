@@ -33,11 +33,24 @@ class NAMINGTOKENS_API UNamingTokensEditorSubsystem : public UEditorSubsystem
 
 public:
 	/**
-	 * Lookup naming tokens given a namespace.
+	 * Lookup naming tokens given a namespace. This will look first in cached naming tokens,
+	 * then native classes, then blueprint classes. Call ClearCachedNamingTokens to reset the cache
+	 * and force a full lookup.
+	 *
+	 * @param InNamespace The namespace of the tokens.
 	 * @return The found Naming Tokens object, or nullptr.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	UNamingTokens* GetNamingTokens(const FString& InNamespace) const;
+
+	/**
+	 * Lookup multiple naming tokens from multiple namespaces.
+	 *
+	 * @param InNamespaces An array of all token namespaces.
+	 * @return An array of matching tokens objects.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	TArray<UNamingTokens*> GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const;
 
 	/** Parse and evaluate a token string. */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
@@ -46,24 +59,45 @@ public:
 	/** Evaluate a token string for a specific token instance. */
 	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const UNamingTokens* InNamingTokens, bool bIncludeGlobal = true);
 
-	/** Register tokens as a global namespace. */
+	/**
+	 * Register tokens as a global namespace. This prevents the need to include the namespace in a token string.
+	 * @param InNamespace The namespace of the tokens to register.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	void RegisterGlobalNamespace(const FString& InNamespace);
 
-	/** Remove tokens from a global namespace. */
+	/**
+	 * Remove tokens from a global namespace.
+	 * @param InNamespace The namespace of the tokens to unregister.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	void UnregisterGlobalNamespace(const FString& InNamespace);
+
+	/** Checks if a namespace is registered globally. */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	bool IsGlobalNamespaceRegistered(const FString& InNamespace) const;
 	
+	/** Retrieve the registered global namespaces. */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	TArray<FString> GetGlobalNamespaces() const;
+
 	/** Locate all reference naming token namespaces from a given string. */
 	TSet<FString> GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs()) const;
 	
 	/** Creates a friendly display string of all tokens. */
 	FString GetFormattedTokensStringForDisplay(const FNamingTokenFilterArgs& InFilter) const;
+
+	/**
+	 * Clears all currently cached naming tokens. They will be loaded on demand when required.
+	 * This can avoid an editor restart if a namespace is adjusted on a BP asset, and you don't want the old namespace to access it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	void ClearCachedNamingTokens();
 	
 private:
 	/** Naming tokens currently loaded from assets. */
 	UPROPERTY(Transient)
-	mutable TMap<FString, TObjectPtr<UNamingTokens>> LoadedNamingTokens;
+	mutable TMap<FString, TObjectPtr<UNamingTokens>> CachedNamingTokens;
 
 	/** Namespaces considered global (don't need to include namespace to access). */
 	TSet<FString> GlobalNamespaces;

@@ -38,7 +38,13 @@ void FNamingTokensModule::OnPostEngineInit()
 {
 	if (GEditor)
 	{
-		GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->RegisterGlobalNamespace(UGlobalNamingTokens::GetGlobalNamespace());
+		if (UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>())
+		{
+			if (!NamingTokensSubsystem->IsGlobalNamespaceRegistered(UGlobalNamingTokens::GetGlobalNamespace()))
+			{
+				NamingTokensSubsystem->RegisterGlobalNamespace(UGlobalNamingTokens::GetGlobalNamespace());
+			}
+		}
 	}
 }
 
