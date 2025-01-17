@@ -1259,7 +1259,6 @@ namespace UnrealBuildTool
 						break;
 					case StaticAnalyzer.None:
 					case StaticAnalyzer.Clang:
-					case StaticAnalyzer.Default:
 						Target.WindowsPlatform.Compiler = WindowsCompiler.ClangRTFM;
 
 						// We always use clang linker with AutoRTFM.
