@@ -4,4 +4,6 @@
 
 #include "EOSSharedTypes.h"
 
+#include "Online/OnlineErrorEpicCommon.h"
+
 #define LOBBIESEOSGS_LOBBY_ID_OVERRIDE_ATTRIBUTE_KEY TEXT("LOBBY_ID_OVERRIDE")
