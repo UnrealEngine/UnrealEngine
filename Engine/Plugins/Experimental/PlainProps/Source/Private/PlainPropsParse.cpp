@@ -543,6 +543,7 @@ public:
 	FBuiltStruct* ParseMembers(FStructSchemaId SchemaId);
 
 private:
+	FDebugIds GetDebug() const { return FDebugIds(Names); }
 	bool HasMore() const { return MemberTokens.HasMore(); }
 	bool PeekKind(EMemberKind& MemberKind) const;
 	bool ParseAll();
@@ -1468,7 +1469,7 @@ bool FMemberParser::ParseDynamicStructType(FOptionalStructSchemaId& Out)
 FBuiltStruct* FMemberParser::BuildAndReset(FStructSchemaId Schema)
 {
 	const FStructDeclaration& StructDeclaration = Types.Get(static_cast<FStructSchemaId>(Schema));
-	return MemberBuilder.BuildAndReset(Scratch, StructDeclaration, Names);
+	return MemberBuilder.BuildAndReset(Scratch, StructDeclaration, GetDebug());
 }
 
 template<Arithmetic T>
@@ -1878,7 +1879,7 @@ public:
 void FBatchParser::Write(TArray64<uint8>& Out)
 {
 	FParseBindings Bindings;
-	FSchemasBuilder SchemaBuilders(Types, Bindings, Scratch, ESchemaFormat::StableNames);
+	FSchemasBuilder SchemaBuilders(Types, Names, Bindings, Scratch, ESchemaFormat::StableNames);
 	for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : Objects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);

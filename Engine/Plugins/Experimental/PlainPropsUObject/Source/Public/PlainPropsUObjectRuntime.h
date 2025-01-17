@@ -145,10 +145,11 @@ struct FGlobals
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
 	FNumeralGenerator			Numerals;
+	FDebugIds					Debug;
 };
 PLAINPROPSUOBJECT_API extern FGlobals GUE;
 
-struct FIds
+struct FRuntimeIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)			{ return GUE.Names.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)		{ return GUE.Names.NameMember(FName(Name)); }
@@ -157,12 +158,11 @@ struct FIds
 	static FEnumSchemaId		IndexEnum(FTypeId Type)					{ return GUE.Names.IndexEnum(Type); }
 	static FStructSchemaId		IndexStruct(FTypeId Type)				{ return GUE.Names.IndexStruct(Type); }
 	static FIdIndexerBase&		GetIndexer()							{ return GUE.Names; }
-	static const FDebugIds&		GetDebug()								{ return GUE.Names; }
 };
 
 struct FDefaultRuntime
 {
-	using Ids = FIds;
+	using Ids = FRuntimeIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
 	static FDeclarations&		GetTypes()			{ return GUE.Types; }
@@ -187,7 +187,7 @@ struct FFieldPathBinding : ICustomBinding
 	using Type = FFieldPath;
 	const FMemberId MemberIds[2];
 
-	FFieldPathBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Path, GUE.Members.Owner} {}
+	FFieldPathBinding(TCustomInit<FRuntimeIds>) : MemberIds{GUE.Members.Path, GUE.Members.Owner} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -199,7 +199,7 @@ struct FDelegateBinding : ICustomBinding
 	using Type = FScriptDelegate;
 	const FMemberId MemberIds[2];
 
-	FDelegateBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Object, GUE.Members.Function} {}
+	FDelegateBinding(TCustomInit<FRuntimeIds>) : MemberIds{GUE.Members.Object, GUE.Members.Function} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -211,7 +211,7 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 	using Type = FMulticastScriptDelegate;
 	const FMemberId MemberIds[1];
 
-	FMulticastInlineDelegateBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Invocations} {}
+	FMulticastInlineDelegateBinding(TCustomInit<FRuntimeIds>) : MemberIds{GUE.Members.Invocations} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -225,7 +225,7 @@ struct FVerseFunctionBinding : ICustomBinding
 	using Type =  FVerseFunction;
 	const FMemberId MemberIds[1];
 
-	FVerseFunctionBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Value} {}
+	FVerseFunctionBinding(TCustomInit<FRuntimeIds>) : MemberIds{GUE.Members.Value} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -237,7 +237,7 @@ struct FDynamicallyTypedValueBinding : ICustomBinding
 	using Type = ::UE::FDynamicallyTypedValue;
 	const FMemberId MemberIds[1];
 
-	FDynamicallyTypedValueBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Value} {}
+	FDynamicallyTypedValueBinding(TCustomInit<FRuntimeIds>) : MemberIds{GUE.Members.Value} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -250,7 +250,7 @@ struct FReferencePropertyBinding : ICustomBinding
 	using Type = FReferencePropertyValue;
 	const FMemberId MemberIds[1];
 
-	FReferencePropertyBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Value} {}
+	FReferencePropertyBinding(TCustomInit<FRuntimeIds>) : MemberIds{GUE.Members.Value} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -269,9 +269,9 @@ template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FRefer
 template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
 
 // Temporary way to tie certain types to /Script/Core scope
-template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.Core; }
-template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.Core; }
-template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.Core; }
-template<> FScopeId IndexNamespaceId<UE::FIds, TTypename<FLinearColor>>()	{ return UE::GUE.Scopes.Core; }
+template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FTransform>>()		{ return UE::GUE.Scopes.Core; }
+template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FGuid>>()			{ return UE::GUE.Scopes.Core; }
+template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FColor>>()			{ return UE::GUE.Scopes.Core; }
+template<> FScopeId IndexNamespaceId<UE::FRuntimeIds, TTypename<FLinearColor>>()	{ return UE::GUE.Scopes.Core; }
 
 }

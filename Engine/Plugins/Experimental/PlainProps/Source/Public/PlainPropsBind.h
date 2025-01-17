@@ -313,7 +313,7 @@ class FCustomBindingsBottom final : public FCustomBindings
 	mutable TArray<FInnerStruct>				AllInners;
 	PLAINPROPS_API virtual FCustomBindingHandle	Find(FStructSchemaId BindId) const override;	
 public:
-	explicit FCustomBindingsBottom(const FDebugIds& Dbg) : FCustomBindings(/* unconstructed */  AllInners, Dbg) {}
+	explicit FCustomBindingsBottom(FDebugIds Dbg) : FCustomBindings(/* unconstructed */  AllInners, Dbg) {}
 };
 
 class FCustomBindingsOverlay final : public FCustomBindings
@@ -605,7 +605,7 @@ class FSchemaBindings : public IStructBindIds
 {
 public:
 	UE_NONCOPYABLE(FSchemaBindings);
-	explicit FSchemaBindings(const FDebugIds& In) : Debug(In) {}
+	explicit FSchemaBindings(FDebugIds In) : Debug(In) {}
 	PLAINPROPS_API ~FSchemaBindings();
 
 	PLAINPROPS_API void						BindStruct(FStructSchemaId BindId, FStructSchemaId DeclId, TConstArrayView<FMemberBinding> Schema);
@@ -616,7 +616,7 @@ public:
 	PLAINPROPS_API virtual FStructSchemaId	GetDeclId(FStructSchemaId BindId) const override final;
 private:
 	TArray<TUniquePtr<FSchemaBinding>>		Bindings;
-	const FDebugIds&						Debug;
+	FDebugIds								Debug;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

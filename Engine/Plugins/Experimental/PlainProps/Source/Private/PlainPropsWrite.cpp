@@ -37,7 +37,7 @@ struct FWriteIds
 	TArray<FTypeId>						KeptParameters;
 	TArray<FNameId>						KeptNames;
 
-	const FDebugIds&					Debug;
+	FDebugIds							Debug;
 
 	FNameId								Remap(FNameId Old) const				{ return Names[Old.Idx].Get(); }
 	FMemberId							Remap(FMemberId Old) const				{ return { Remap(Old.Id) }; }

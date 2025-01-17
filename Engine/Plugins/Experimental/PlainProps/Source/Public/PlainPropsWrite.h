@@ -21,7 +21,7 @@ struct IStructBindIds;
 class FWriter
 {
 public:
-	PLAINPROPS_API FWriter(const FIdIndexerBase& DeclaredIds, const IStructBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format);
+	PLAINPROPS_API FWriter(const FIdIndexerBase& AllIds, const IStructBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format);
 	PLAINPROPS_API ~FWriter();
 	
 	PLAINPROPS_API TConstArrayView<FNameId>			GetUsedNames() const;
@@ -32,7 +32,7 @@ public:
 
 private:
 	const FBuiltSchemas&							Schemas;
-	const FDebugIds&								Debug;
+	FDebugIds										Debug;
 	TUniquePtr<FWriteIds>							NewIds;
 };
 

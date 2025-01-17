@@ -264,7 +264,7 @@ void AppendString(FUtf8StringBuilderBase& Out, const FAnsiString& Str)
 class FTestBatchBuilder : public TIdIndexer<FAnsiString>, public IStructBindIds
 {
 public:
-	FTestBatchBuilder(FScratchAllocator& InScratch) : Declarations(*this), Scratch(InScratch) {}
+	FTestBatchBuilder(FScratchAllocator& InScratch) : Declarations(FDebugIds(*this)), Scratch(InScratch) {}
 
 	FEnumSchemaId				DeclareEnum(FTypeId Type, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> Names, std::initializer_list<uint64> Constants);
 	FEnumSchemaId				DeclareEnum(const char* Scope, const char* Name, EEnumMode Mode, ELeafWidth Width, std::initializer_list<const char*> Names, std::initializer_list<uint64> Constants);
@@ -278,6 +278,8 @@ public:
 	void						AddObjects(FStructSchemaId Schema, std::initializer_list<FMemberBuilder&&> Objects);
 
 	TArray64<uint8>				Write();
+
+	FDebugIds					GetDebug() const { return FDebugIds(*this); }
 
 private:
 	TArray<TPair<FStructSchemaId, FBuiltStruct*>>	Objects;
@@ -342,13 +344,13 @@ FEnumSchemaId FTestBatchBuilder::DeclareEnum(const char* Scope, const char* Name
 
 void FTestBatchBuilder::AddObject(FStructSchemaId Schema, FMemberBuilder&& Members)
 {
-	Objects.Emplace(Schema, Members.BuildAndReset(Scratch, Declarations.Get(Schema), *this));
+	Objects.Emplace(Schema, Members.BuildAndReset(Scratch, Declarations.Get(Schema), GetDebug()));
 }
 
 TArray64<uint8> FTestBatchBuilder::Write()
 {
 	// Build partial schemas
-	FSchemasBuilder SchemaBuilders(Declarations, *this, Scratch, ESchemaFormat::StableNames);
+	FSchemasBuilder SchemaBuilders(Declarations, *this, *this, Scratch, ESchemaFormat::StableNames);
 	for (const TPair<FStructSchemaId, FBuiltStruct*>& Object : Objects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
@@ -442,7 +444,7 @@ private:
 	TArray<const char*> Names;
 };
 
-class FTestBatchNames : public FDebugIds
+class FTestBatchNames : public FIds
 {
 public:
 	FTestBatchNames(const FTestNameReader& InNames, const FSchemaBatch& InSchemas) : Names(InNames), Schemas(InSchemas) {}
@@ -452,7 +454,7 @@ public:
 	virtual FTypeId					Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
 	virtual FTypeId					Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
 
-	using FDebugIds::AppendString;
+	using FIds::AppendString;
 	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override final { Out.Append(Names[Name]); }
 
 private:
@@ -854,14 +856,14 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 			FMemberBuilder Members;
 			Members.Add(Batch.NameMember("I1"), 100);
-			FBuiltStruct* NestedInStruct = Members.BuildAndReset(Scratch, Batch.Get(NestedId), Batch);
+			FBuiltStruct* NestedInStruct = Members.BuildAndReset(Scratch, Batch.Get(NestedId), Batch.GetDebug());
 
 			Members.AddStruct(Batch.NameMember("Nested"), NestedId, MoveTemp(NestedInStruct));
 			Members.Add(Batch.NameMember("Leaf"), true);
-			FBuiltStruct* Struct = Members.BuildAndReset(Scratch, Batch.Get(StructId), Batch);
+			FBuiltStruct* Struct = Members.BuildAndReset(Scratch, Batch.Get(StructId), Batch.GetDebug());
 		
 			Members.Add(Batch.NameMember("I2"), 200);
-			FBuiltStruct* NestedInObject = Members.BuildAndReset(Scratch, Batch.Get(NestedId), Batch);
+			FBuiltStruct* NestedInObject = Members.BuildAndReset(Scratch, Batch.Get(NestedId), Batch.GetDebug());
 
 			Members.Add(Batch.NameMember("L1"), 123.f);
 			Members.AddStruct(Batch.NameMember("S"), StructId, MoveTemp(Struct));
@@ -1099,7 +1101,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			Structs[2].Add(Batch.NameMember("F"), 2.f);
 		
 			FMemberBuilder Members;
-			Members.AddRange(Batch.NameMember("Structs"), Structs.BuildAndReset(Scratch, Batch.Get(StructId), Batch));
+			Members.AddRange(Batch.NameMember("Structs"), Structs.BuildAndReset(Scratch, Batch.Get(StructId), Batch.GetDebug()));
 
 			Batch.AddObject(ObjectId, MoveTemp(Members));
 		}, 
@@ -1160,7 +1162,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			XYs[1].Add(Batch.NameMember("X"), 3.f);
 			XYs[1].Add(Batch.NameMember("Y"), 4.f);
 			FNestedRangeBuilder StructRs(MakeStructRangeSchema(ERangeSizeType::U64, XY), 1);
-			StructRs.Add(XYs.BuildAndReset(Scratch, Batch.Get(XY), Batch));
+			StructRs.Add(XYs.BuildAndReset(Scratch, Batch.Get(XY), Batch.GetDebug()));
 
 			FStructRangeBuilder ZWs(int16(3));
 			ZWs[0].Add(Batch.NameMember("Z"), 1.5f);
@@ -1168,7 +1170,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			ZWs[2].Add(Batch.NameMember("W"), 3.5f);
 			FMemberSchema ZWRangeSchema = MakeStructRangeSchema(ERangeSizeType::S16, ZW);
 			FNestedRangeBuilder ZWRs(ZWRangeSchema, 1);
-			ZWRs.Add(ZWs.BuildAndReset(Scratch, Batch.Get(ZW), Batch));
+			ZWRs.Add(ZWs.BuildAndReset(Scratch, Batch.Get(ZW), Batch.GetDebug()));
 			FNestedRangeBuilder StructRRs(MakeNestedRangeSchema(Scratch, ERangeSizeType::U32, ZWRangeSchema), 1);
 			StructRRs.Add(ZWRs.BuildAndReset(Scratch, ERangeSizeType::U32));
 
@@ -1268,7 +1270,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 
 			FMemberBuilder Members;
 			Members.AddRange(Batch.NameMember("Bools"), BuildLeafRange(Scratch, &True, true));
-			Members.AddRange(Batch.NameMember("Structs"), Structs.BuildAndReset(Scratch, Batch.Get(Struct), Batch));
+			Members.AddRange(Batch.NameMember("Structs"), Structs.BuildAndReset(Scratch, Batch.Get(Struct), Batch.GetDebug()));
 			Members.Add(Batch.NameMember("BF"), false);
 			Members.Add(Batch.NameMember("BT"), true);
 
@@ -1317,7 +1319,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 				{
 					FMemberBuilder Members;
 					Members.Add(Batch.NameMember("X"), X);
-					return Members.BuildAndReset(Scratch, Batch.Get(Struct), Batch);
+					return Members.BuildAndReset(Scratch, Batch.Get(Struct), Batch.GetDebug());
 				};
 
 			FMemberBuilder O1;
@@ -1364,7 +1366,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 				{
 					FStructRangeBuilder Members(1);
 					Members[0].Add(Batch.NameMember("X"), X);
-					return Members.BuildAndReset(Scratch, Batch.Get(Struct), Batch);
+					return Members.BuildAndReset(Scratch, Batch.Get(Struct), Batch.GetDebug());
 				};
 
 			
@@ -1381,8 +1383,8 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			FMemberBuilder O2;
 			O2.AddRange(Batch.NameMember("Same"), BuildStructRange(SA, 20));
 			O2.AddRange(Batch.NameMember("Diff"), BuildStructRange(SB, 22.f));
-			O2.AddRange(Batch.NameMember("SameEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SA), Batch));
-			O2.AddRange(Batch.NameMember("DiffEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SB), Batch));
+			O2.AddRange(Batch.NameMember("SameEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SA), Batch.GetDebug()));
+			O2.AddRange(Batch.NameMember("DiffEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SB), Batch.GetDebug()));
 			FNestedRangeBuilder NestedSB(MakeStructRangeSchema(ERangeSizeType::S32, SB), 1);
 			NestedSB.Add(BuildStructRange(SB, 200.f));
 			O2.AddRange(Batch.NameMember("DiffNested"), NestedSB.BuildAndReset(Scratch, ERangeSizeType::S32));
@@ -1424,20 +1426,20 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			
 			FMemberBuilder Members;
 			Members.Add(Batch.NameMember("LInt"), 123);
-			Members.BuildSuperStruct(Scratch, Batch.Get(Low), Batch);
+			Members.BuildSuperStruct(Scratch, Batch.Get(Low), Batch.GetDebug());
 			Members.Add(Batch.NameMember("MInt"), 456);
 			FMemberBuilder Nested;
 			Nested.Add(Batch.NameMember("LInt"), 1000);
-			Members.AddStruct(Batch.NameMember("MLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch));
-			Members.BuildSuperStruct(Scratch, Batch.Get(Mid), Batch);
+			Members.AddStruct(Batch.NameMember("MLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch.GetDebug()));
+			Members.BuildSuperStruct(Scratch, Batch.Get(Mid), Batch.GetDebug());
 			Members.Add(Batch.NameMember("TInt"), 789);
 			Nested.Add(Batch.NameMember("LInt"), 2000);
-			Members.AddStruct(Batch.NameMember("TLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch));
+			Members.AddStruct(Batch.NameMember("TLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch.GetDebug()));
 			FStructRangeBuilder NestedRange(1);
 			NestedRange[0].Add(Batch.NameMember("MInt"), 3000);
 			Nested.Add(Batch.NameMember("LInt"), 4000);
-			NestedRange[0].AddStruct(Batch.NameMember("MLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch));
-			Members.AddRange(Batch.NameMember("TMids"), NestedRange.BuildAndReset(Scratch, Batch.Get(Mid), Batch));
+			NestedRange[0].AddStruct(Batch.NameMember("MLow"), Low, Nested.BuildAndReset(Scratch, Batch.Get(Low), Batch.GetDebug()));
+			Members.AddRange(Batch.NameMember("TMids"), NestedRange.BuildAndReset(Scratch, Batch.Get(Mid), Batch.GetDebug()));
 
 			Batch.AddObject(Top, MoveTemp(Members));
 		}, 
@@ -1509,29 +1511,29 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			
 			FMemberBuilder A;
 			A.Add(Batch.NameMember("1"), 1);
-			A.BuildSuperStruct(Scratch, Batch.Get(B1), Batch);
+			A.BuildSuperStruct(Scratch, Batch.Get(B1), Batch.GetDebug());
 			A.Add(Batch.NameMember("4"), 4);
-			A.BuildSuperStruct(Scratch, Batch.Get(B4), Batch);
+			A.BuildSuperStruct(Scratch, Batch.Get(B4), Batch.GetDebug());
 			A.Add(Batch.NameMember("5"), 5);
-			A.BuildSuperStruct(Scratch, Batch.Get(B5), Batch);
+			A.BuildSuperStruct(Scratch, Batch.Get(B5), Batch.GetDebug());
 
 			FMemberBuilder B;
 			B.Add(Batch.NameMember("1"), 10);
-			B.BuildSuperStruct(Scratch, Batch.Get(B1), Batch);
+			B.BuildSuperStruct(Scratch, Batch.Get(B1), Batch.GetDebug());
 			B.Add(Batch.NameMember("2"), 20);
-			B.BuildSuperStruct(Scratch, Batch.Get(B2), Batch);
+			B.BuildSuperStruct(Scratch, Batch.Get(B2), Batch.GetDebug());
 			B.Add(Batch.NameMember("4"), 40);
-			B.BuildSuperStruct(Scratch, Batch.Get(B4), Batch);
+			B.BuildSuperStruct(Scratch, Batch.Get(B4), Batch.GetDebug());
 
 			FMemberBuilder C;
 			C.Add(Batch.NameMember("1"), 100);
-			C.BuildSuperStruct(Scratch, Batch.Get(B1), Batch);
+			C.BuildSuperStruct(Scratch, Batch.Get(B1), Batch.GetDebug());
 			C.Add(Batch.NameMember("2"), 200);
-			C.BuildSuperStruct(Scratch, Batch.Get(B2), Batch);
-			C.BuildSuperStruct(Scratch, Batch.Get(B3), Batch); // Empty -> noop
+			C.BuildSuperStruct(Scratch, Batch.Get(B2), Batch.GetDebug());
+			C.BuildSuperStruct(Scratch, Batch.Get(B3), Batch.GetDebug()); // Empty -> noop
 			C.Add(Batch.NameMember("4"), 400);
-			C.BuildSuperStruct(Scratch, Batch.Get(B4), Batch);
-			C.BuildSuperStruct(Scratch, Batch.Get(B5), Batch); // Empty -> noop
+			C.BuildSuperStruct(Scratch, Batch.Get(B4), Batch.GetDebug());
+			C.BuildSuperStruct(Scratch, Batch.Get(B5), Batch.GetDebug()); // Empty -> noop
 			
 			Batch.AddObject(B6, MoveTemp(A));
 			Batch.AddObject(B5, MoveTemp(B));

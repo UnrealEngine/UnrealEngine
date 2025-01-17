@@ -13,10 +13,10 @@
 namespace PlainProps
 {
 
-static FString PrintMemberSchema(const FDebugIds& Debug, FMemberType Type, FOptionalSchemaId InnerSchema, TConstArrayView<FMemberType> InnerRangeTypes)
+static FString PrintMemberSchema(const FIds& Ids, FMemberType Type, FOptionalSchemaId InnerSchema, TConstArrayView<FMemberType> InnerRangeTypes)
 {
 	TUtf8StringBuilder<256> Utf8SchemaStr;
-	PrintMemberSchema(Utf8SchemaStr, Debug, Type, InnerSchema, InnerRangeTypes);
+	PrintMemberSchema(Utf8SchemaStr, Ids, Type, InnerSchema, InnerRangeTypes);
 	FString SchemaStr(FStringView(StringCast<TCHAR>(Utf8SchemaStr.GetData(), Utf8SchemaStr.Len())));
 
 	FMemberType InnermostType = InnerRangeTypes.Num() > 0 ? InnerRangeTypes.Last() : Type;
@@ -40,9 +40,9 @@ static FString PrintMemberSchema(const FDebugIds& Debug, FMemberType Type, FOpti
 	return SchemaStr;
 }
 
-static FString PrintMemberSchema(const FDebugIds& Debug, FMemberSchema Schema)
+static FString PrintMemberSchema(const FIds& Ids, FMemberSchema Schema)
 {
-	return PrintMemberSchema(Debug, Schema.Type, Schema.InnerSchema, Schema.GetInnerRangeTypes());
+	return PrintMemberSchema(Ids, Schema.Type, Schema.InnerSchema, Schema.GetInnerRangeTypes());
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -67,7 +67,7 @@ struct FStructSchemaBuilder
 struct FEnumSchemaBuilder
 {
 	const FEnumDeclaration&						Declaration;
-	const FDebugIds&							Debug;
+	FDebugIds									Debug;
 	FEnumSchemaId								Id;
 	TOptional<ELeafWidth>						NotedWidth;
 	TSet<uint64>								NotedConstants;
@@ -79,17 +79,18 @@ struct FEnumSchemaBuilder
 
 //////////////////////////////////////////////////////////////////////////
 
-FSchemasBuilder::FSchemasBuilder(const FDeclarations& Types, const IStructBindIds& InBindIds, FScratchAllocator& InScratch, ESchemaFormat InFormat)
-: FSchemasBuilder(Types.GetStructs(), Types.GetEnums(), InBindIds, Types.GetDebug(), InScratch, InFormat)
+FSchemasBuilder::FSchemasBuilder(const FDeclarations& Types, const FIds& InIds, const IStructBindIds& InBindIds, FScratchAllocator& InScratch, ESchemaFormat InFormat)
+: FSchemasBuilder(Types.GetStructs(), Types.GetEnums(), InIds, InBindIds, InScratch, InFormat)
 {}
 
-FSchemasBuilder::FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const IStructBindIds& InBindIds, const FDebugIds& InDebug, FScratchAllocator& InScratch, ESchemaFormat InFormat)
+FSchemasBuilder::FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const FIds& InIds, const IStructBindIds& InBindIds, FScratchAllocator& InScratch, ESchemaFormat InFormat)
 : DeclaredStructs(InStructs)
 , DeclaredEnums(InEnums)
+, Ids(InIds)
 , BindIds(InBindIds)
 , Format(InFormat)
 , Scratch(InScratch)
-, Debug(InDebug)
+, Debug(InIds)
 {}
 
 FSchemasBuilder::~FSchemasBuilder() {}
@@ -257,8 +258,8 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 				checkf(NotedSchema == Member.Schema, TEXT("Member '%s' in '%s' first added as '%s' and later as '%s'."),
 					*AllSchemas.GetDebug().Print(Member.Name),
 					*AllSchemas.GetDebug().Print(Declaration.Type),
-					*PrintMemberSchema(AllSchemas.GetDebug(), NotedSchema),
-					*PrintMemberSchema(AllSchemas.GetDebug(), Member.Schema));
+					*PrintMemberSchema(AllSchemas.GetIds(), NotedSchema),
+					*PrintMemberSchema(AllSchemas.GetIds(), Member.Schema));
 			}
 		}
 		else
@@ -355,7 +356,7 @@ void FStructSchemaBuilder::NoteRangeRecursively(ERangeSizeType NumType, TConstAr
 
 FBuiltStructSchema FStructSchemaBuilder::Build() const
 {
-	FTypeId Type = Id == Declaration.Id ? Declaration.Type : AllSchemas.GetDebug().Resolve(Id);
+	FTypeId Type = Id == Declaration.Id ? Declaration.Type : AllSchemas.GetIds().Resolve(Id);
 	FBuiltStructSchema Out = { Type, Id, Declaration.Super, /* dense */ true };
 	
 	if (int32 Num = NotedMembers.CountSetBits())

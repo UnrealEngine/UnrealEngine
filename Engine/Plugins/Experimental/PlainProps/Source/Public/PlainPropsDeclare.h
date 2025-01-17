@@ -60,7 +60,7 @@ class FDeclarations
 {
 public:
 	UE_NONCOPYABLE(FDeclarations);
-	explicit FDeclarations(const FDebugIds& In) : Debug(In) {}
+	explicit FDeclarations(FDebugIds In) : Debug(In) {}
 
 	PLAINPROPS_API const FEnumDeclaration&			DeclareEnum(FEnumSchemaId DeclId, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
 	// Declare struct with ref count 1 or increment it and check that previous declaration matches
@@ -76,12 +76,12 @@ public:
 	
 	TConstArrayView<TUniquePtr<FEnumDeclaration>>	GetEnums() const				{ return DeclaredEnums; }
 	TConstArrayView<TUniquePtr<FStructDeclaration>>	GetStructs() const				{ return DeclaredStructs; }
-	const FDebugIds&								GetDebug() const				{ return Debug; }
+	FDebugIds										GetDebug() const				{ return Debug; }
 
 protected:
 	TArray<TUniquePtr<FEnumDeclaration>>			DeclaredEnums;
 	TArray<TUniquePtr<FStructDeclaration>>			DeclaredStructs;
-	const FDebugIds&								Debug;
+	FDebugIds										Debug;
 
 #if DO_CHECK
 	PLAINPROPS_API void								Check(FEnumSchemaId Id) const;

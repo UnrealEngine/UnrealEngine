@@ -420,10 +420,10 @@ enum class ESchemaFormat { StableNames, InMemoryNames };
 
 using FUtf8Builder = FUtf8StringBuilderBase;
 
-class FDebugIds
+class FIds
 {
 public:
-	virtual ~FDebugIds() {}
+	virtual ~FIds() {}
 
 	virtual FParametricTypeView			Resolve(FParametricTypeId Id) const = 0;
 	virtual FNestedScope				Resolve(FNestedScopeId Id) const = 0;
@@ -437,8 +437,14 @@ public:
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FScopeId Scope) const;
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FTypenameId Typename) const;
 	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FTypeId Type) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FEnumSchemaId Name) const;
-	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FStructSchemaId Name) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FEnumSchemaId Enum) const;
+	PLAINPROPS_API virtual void			AppendString(FUtf8Builder& Out, FStructSchemaId Struct) const;
+};
+
+class FDebugIds
+{
+public:
+	PLAINPROPS_API explicit	FDebugIds(const FIds& InIds) : Ids(InIds) {}
 
 	PLAINPROPS_API FString				Print(FNameId Name) const;
 	PLAINPROPS_API FString				Print(FMemberId Name) const;
@@ -447,8 +453,10 @@ public:
 	PLAINPROPS_API FString				Print(FTypenameId Typename) const;
 	PLAINPROPS_API FString				Print(FConcreteTypenameId Typename) const;
 	PLAINPROPS_API FString				Print(FTypeId Type) const;
-	PLAINPROPS_API FString				Print(FEnumSchemaId Name) const;
-	PLAINPROPS_API FString				Print(FStructSchemaId Name) const;
+	PLAINPROPS_API FString				Print(FEnumSchemaId Enum) const;
+	PLAINPROPS_API FString				Print(FStructSchemaId Struct) const;
+private:
+	const FIds& Ids;
 };
 
 } // namespace PlainProps

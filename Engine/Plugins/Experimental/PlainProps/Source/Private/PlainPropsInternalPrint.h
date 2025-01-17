@@ -30,7 +30,7 @@ using FYamlBuilderPtr = TUniquePtr<FYamlBuilder, FYamlBuilderDeleter>;
 class FBatchPrinter
 {
 public:
-	FBatchPrinter(FYamlBuilder& InTextBuilder, const FDebugIds& InNames);
+	FBatchPrinter(FYamlBuilder& InTextBuilder, const FIds& InIds);
 	~FBatchPrinter();
 
 	void PrintSchemas(FReadBatchId Batch);
@@ -45,7 +45,7 @@ private:
 	void PrintEnumConstants(TConstArrayView<FNameId> EnumNames, TConstArrayView<IntType> Constants, bool bFlagMode);
 
 	FYamlBuilder& TextBuilder;
-	const FDebugIds& Names;
+	const FIds& Ids;
 };
 
 ///////////////////////////////////////////////////////////////////////////////

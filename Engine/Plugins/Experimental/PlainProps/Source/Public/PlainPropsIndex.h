@@ -46,7 +46,7 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 
-class FIdIndexerBase : public FDebugIds
+class FIdIndexerBase : public FIds
 {
 public:
 	PLAINPROPS_API FScopeId				NestFlatScope(FScopeId Outer, FFlatScopeId Inner);

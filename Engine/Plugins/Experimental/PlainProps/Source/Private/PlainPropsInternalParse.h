@@ -137,7 +137,7 @@ class FBatchParser
 {
 public:
 	FBatchParser(FYamlTokenizer& InTokenizer, FScratchAllocator& InScratch)
-		: Tokenizer(InTokenizer), Scratch(InScratch), Types(Names)
+		: Tokenizer(InTokenizer), Scratch(InScratch), Types(FDebugIds(Names))
 	{ }
 
 	~FBatchParser() {};

@@ -31,12 +31,13 @@ namespace PlainProps::UE::Test
 {
 
 static TIdIndexer<FName>		GNames;
-static FDeclarations			GTypes(/* debug */ GNames);
-static FSchemaBindings			GSchemas(/* debug */ GNames);
-static FCustomBindingsBottom	GCustoms(/* debug */ GNames);
-static FCustomBindingsOverlay	GDeltaCustoms(/* base*/ GCustoms);
+static FDebugIds				GDebug(GNames);
+static FDeclarations			GTypes(GDebug);
+static FSchemaBindings			GSchemas(GDebug);
+static FCustomBindingsBottom	GCustoms(GDebug);
+static FCustomBindingsOverlay	GDeltaCustoms(GCustoms);
 
-struct FIds
+struct FRuntimeIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)		{ return GNames.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
@@ -45,14 +46,13 @@ struct FIds
 	static FEnumSchemaId		IndexEnum(FTypeId Type)				{ return GNames.IndexEnum(Type); }
 	static FStructSchemaId		IndexStruct(FTypeId Type)			{ return GNames.IndexStruct(Type); }
 	static FIdIndexerBase&		GetIndexer()						{ return GNames; }
-	static const FDebugIds&		GetDebug()							{ return GNames; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FDefaultRuntime
 {
-	using Ids = FIds;
+	using Ids = FRuntimeIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
 	static FDeclarations&			GetTypes()			{ return GTypes; }
@@ -87,15 +87,15 @@ using TScopedDefaultStructBinding = TScopedStructBinding<T, FDefaultRuntime>;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Maybe replace with macro, e.g. PP_DECLARE_CUSTOM_DENSE_STRUCT(FIds, FName, void, Idx)
+// Maybe replace with macro, e.g. PP_DECLARE_CUSTOM_DENSE_STRUCT(FRuntimeIds, FName, void, Idx)
 struct FNameDeclaration 
 {
 	FStructSchemaId		Id;
 	FMemberId			Idx;
 
-	FNameDeclaration(FTypeId Type = IndexStructName<FIds, ETypename::Decl, TTypename<FName>>())
-	: Id(FIds::IndexStruct(Type))
-	, Idx(FIds::IndexMember("Idx"))
+	FNameDeclaration(FTypeId Type = IndexStructName<FRuntimeIds, ETypename::Decl, TTypename<FName>>())
+	: Id(FRuntimeIds::IndexStruct(Type))
+	, Idx(FRuntimeIds::IndexMember("Idx"))
 	{
 		GTypes.DeclareStruct(Id, Type, MakeArrayView(&Idx, 1), EMemberPresence::RequireAll);
 	}
@@ -169,14 +169,14 @@ FBatchSaver::FBatchSaver(const FCustomBindings& Underlay)
 template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
-	FDualStructSchemaId Id = IndexStructDualId<FIds, TTypename<std::remove_reference_t<T>>>();
+	FDualStructSchemaId Id = IndexStructDualId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
 	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {GTypes, GSchemas, Customs, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
-	FDualStructSchemaId Id = IndexStructDualId<FIds, TTypename<std::remove_reference_t<T>>>();
+	FDualStructSchemaId Id = IndexStructDualId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
 	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {GTypes, GSchemas, Customs, Scratch}))
 	{
 		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
@@ -207,7 +207,7 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructSchemaId>* OutMemoryIds) const
 
 	// Build partial schemas
 	const FStructBindIds BindIds(Customs, GSchemas);
-	FSchemasBuilder SchemaBuilders(GTypes, BindIds, Scratch, Format);
+	FSchemasBuilder SchemaBuilders(GTypes, GNames, BindIds, Scratch, Format);
 	for (const IdBuiltStructPair& Object : SavedObjects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
@@ -264,7 +264,7 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructSchemaId>* OutMemoryIds) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FSchemaBatchIds : public FDebugIds
+class FSchemaBatchIds : public FIds
 {
 public:
 	FSchemaBatchIds(const FSchemaBatch& InSchemas) : Schemas(InSchemas) {}
@@ -300,23 +300,23 @@ public:
 	TConstArrayView<FName> Names;
 };
 
-class FLoadBatchNames : public FDebugIds
+class FLoadBatchNames : public FIds
 {
 public:
-	FLoadBatchNames(const FIdBinding& InBinding, const FSchemaBatch& InSchemas) : DebugIds(GNames), Binding(InBinding), Schemas(InSchemas) {}
+	FLoadBatchNames(const FIdBinding& InBinding, const FSchemaBatch& InSchemas) : Ids(GNames), Binding(InBinding), Schemas(InSchemas) {}
 
-	virtual FNestedScope		Resolve(FNestedScopeId Id) const override final		{ return DebugIds.Resolve(Binding.Remap(Id)); }
-	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override final	{ return DebugIds.Resolve(Binding.Remap(Id)); }
+	virtual FNestedScope		Resolve(FNestedScopeId Id) const override final		{ return Ids.Resolve(Binding.Remap(Id)); }
+	virtual FParametricTypeView	Resolve(FParametricTypeId Id) const override final	{ return Ids.Resolve(Binding.Remap(Id)); }
 	virtual FTypeId				Resolve(FEnumSchemaId Id) const override final		{ return ResolveEnumSchema(Schemas, Id).Type; }
 	virtual FTypeId				Resolve(FStructSchemaId Id) const override final	{ return ResolveStructSchema(Schemas, Id).Type; }
 
-	using FDebugIds::AppendString;
-	virtual void AppendString(FUtf8Builder& Out, FNameId Name) const override final			{ DebugIds.AppendString(Out, Name); }
-	virtual void AppendString(FUtf8Builder& Out, FTypenameId Typename) const override final	{ DebugIds.AppendString(Out, Typename); }
-	virtual void AppendString(FUtf8Builder& Out, FScopeId Scope) const override final		{ DebugIds.AppendString(Out, Scope); }
+	using FIds::AppendString;
+	virtual void AppendString(FUtf8Builder& Out, FNameId Name) const override final			{ Ids.AppendString(Out, Name); }
+	virtual void AppendString(FUtf8Builder& Out, FTypenameId Typename) const override final	{ Ids.AppendString(Out, Typename); }
+	virtual void AppendString(FUtf8Builder& Out, FScopeId Scope) const override final		{ Ids.AppendString(Out, Scope); }
 
 private:
-	const FDebugIds& DebugIds;
+	const FIds& Ids;
 	const FIdBinding& Binding;
 	const FSchemaBatch& Schemas;
 };

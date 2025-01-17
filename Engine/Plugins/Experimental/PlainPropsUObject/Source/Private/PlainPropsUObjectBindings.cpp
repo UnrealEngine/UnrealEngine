@@ -167,7 +167,7 @@ void FDefaultStructs::Bind(FStructSchemaId Id, const UScriptStruct* Struct)
 
 	ReserveFlags(Id.Idx);
 #if DO_CHECK
-	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Names.Print(Id));
+	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
 #endif
 
 	if (const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(Struct))
@@ -209,7 +209,7 @@ void FDefaultStructs::BindZeroes(FStructSchemaId Id, SIZE_T Size, uint32 Alignme
 {
 	ReserveFlags(Id.Idx);
 #if DO_CHECK
-	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Names.Print(Id));
+	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
 #endif
 	ReserveZeroes(Zeroes, Size, Alignment);
 }
@@ -218,7 +218,7 @@ void FDefaultStructs::BindStatic(FStructSchemaId Id, const void* Struct)
 {
 	ReserveFlags(Id.Idx);
 #if DO_CHECK
-	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Names.Print(Id));
+	checkf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUE.Debug.Print(Id));
 #endif
 	check(!Instanced[Id.Idx]);
 	check(GetInstance(MakeStaticInstance(Struct)) == Struct);
@@ -230,7 +230,7 @@ void FDefaultStructs::BindStatic(FStructSchemaId Id, const void* Struct)
 void FDefaultStructs::Drop(FStructSchemaId Id)
 {
 #if DO_CHECK
-	checkf(!Flip(Bound[Id.Idx]), TEXT("'%s' isn't bound"), *GUE.Names.Print(Id));
+	checkf(!Flip(Bound[Id.Idx]), TEXT("'%s' isn't bound"), *GUE.Debug.Print(Id));
 #endif
 	if (Instanced[Id.Idx])
 	{
@@ -242,7 +242,7 @@ void FDefaultStructs::Drop(FStructSchemaId Id)
 const void* FDefaultStructs::Get(FStructSchemaId Id)
 {
 #if DO_CHECK
-	checkf(Bound[Id.Idx], TEXT("'%s' lack default"), *GUE.Names.Print(Id));
+	checkf(Bound[Id.Idx], TEXT("'%s' lack default"), *GUE.Debug.Print(Id));
 #endif
 	return Instanced[Id.Idx] ? GetInstance(Instances.FindChecked(Id)) : Zeroes.GetData(); 
 }
@@ -326,14 +326,15 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FName>& Names)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGlobals::FGlobals() 
-: Types(Names)
-, Schemas(Names)
-, Customs(Names)
+: Types(FDebugIds(Names))
+, Schemas(FDebugIds(Names))
+, Customs(FDebugIds(Names))
 , DeltaCustoms(Customs)
 , Scopes(Names)
 , Structs(Scopes, Names)
 , Typenames(Names)
 , Members(Names)
+, Debug(Names)
 {}
 
 FGlobals GUE;
@@ -630,7 +631,7 @@ static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSa
 				if (Keep[Idx])
 				{
 					SaveUnicastDelegate(/* out */ Tmp, Src[Idx], Ctx);
-					Dst.AddItem(Tmp.BuildAndReset(Ctx.Scratch, ItemDecl, GUE.Names));
+					Dst.AddItem(Tmp.BuildAndReset(Ctx.Scratch, ItemDecl, GUE.Debug));
 				}
 			}
 			return Dst.Finalize(Schema);
@@ -2977,7 +2978,7 @@ private:
 		if (Inner.InnermostType.IsLeaf() && Inner.InnermostType.AsLeaf().Bind.Type == ELeafBindType::BitfieldBool)
 		{
 			UE_LOGFMT(LogPlainPropsUObject, Warning, "Property '{Property}' is a '{Container}' of bitfield bools, which make no sense. Binding as range of bools.", 
-				Property->GetFName(), GUE.Names.Print(RangeBinding.GetBindName()));
+				Property->GetFName(), GUE.Debug.Print(RangeBinding.GetBindName()));
 			Inner.InnermostType = FMemberBindType(ReflectArithmetic<bool>);
 		}
 
@@ -3517,7 +3518,7 @@ public:
 	{
 		// Build partial schemas
 		const FStructBindIds BindIds(GUE.DeltaCustoms, GUE.Schemas);
-		FSchemasBuilder SchemaBuilders(GUE.Types, BindIds, Scratch, ESchemaFormat::InMemoryNames);
+		FSchemasBuilder SchemaBuilders(GUE.Types, GUE.Names, BindIds, Scratch, ESchemaFormat::InMemoryNames);
 		for (const FSavedObject& Object : SavedObjects)
 		{
 			GDebugNoteObject = Object.Input;
@@ -4009,12 +4010,12 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 }
 
 // Stopgap debugger callable functions til natvis is added 
-extern FString _print(const PlainProps::FNameId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FMemberId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FOptionalMemberId& Id)		{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FScopeId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FTypenameId& Id)			{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FConcreteTypenameId& Id)	{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FTypeId& Id)				{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FEnumSchemaId& Id)			{ return PlainProps::UE::GUE.Names.Print(Id); }
-extern FString _print(const PlainProps::FStructSchemaId& Id)		{ return PlainProps::UE::GUE.Names.Print(Id); }
+extern FString _print(const PlainProps::FNameId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FMemberId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FOptionalMemberId& Id)		{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FScopeId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FTypenameId& Id)			{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FConcreteTypenameId& Id)	{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FTypeId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FEnumSchemaId& Id)			{ return PlainProps::UE::GUE.Debug.Print(Id); }
+extern FString _print(const PlainProps::FStructSchemaId& Id)		{ return PlainProps::UE::GUE.Debug.Print(Id); }

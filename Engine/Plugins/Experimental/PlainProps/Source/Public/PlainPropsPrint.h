@@ -22,17 +22,17 @@ PLAINPROPS_API FAnsiStringView ToString(ELeafWidth Width);
 
 PLAINPROPS_API void PrintMemberSchema(
 	FUtf8Builder& Out,
-	const FDebugIds& Names, 
+	const FIds& Ids, 
 	FMemberType Type,
 	FOptionalSchemaId InnerSchema,
 	TConstArrayView<FMemberType> InnerRangeTypes);
 
 PLAINPROPS_API void PrintYamlBatch(
 	FUtf8Builder& Out,
-	const FDebugIds& Names,
+	const FIds& Ids,
 	FReadBatchId Batch,
 	TConstArrayView<FStructView> Objects);
 
-PLAINPROPS_API void PrintDiff(FUtf8Builder& Out, const FDiffPath& Diff, const FDebugIds& Names);
+PLAINPROPS_API void PrintDiff(FUtf8Builder& Out, const FDiffPath& Diff, const FIds& Ids);
 
 } // namespace PlainProps
